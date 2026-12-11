@@ -1,0 +1,91 @@
+/* AFTERGLOW for the FM-1 – a sample bank: the format the PC tool writes and the engine plays.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * A bank is a person's own sounds (their NOISE packs, say), turned into a few small instruments by tools/bank on their
+ * computer and written into the FM-1's flash over USB. Nothing of it is in this repository or in a build.
+ *
+ * The bank is one run of bytes (its "logical" space) that the app lays over the flash windows it may write: the data
+ * area first, then sectors of the two extra windows, of which only the first 0xF00 bytes are used (the update loader's
+ * record lives in a sector's last bytes there). The engine sees it as a list of spans {pointer, length}.
+ *
+ * Little-endian. Everything from the header on is in 8-byte units, so no slice ever straddles two spans:
+ *   header      64 bytes (written last: a cut write leaves no bank)
+ *   sounds      n_sounds x 184 bytes
+ *   zones       n_zones x 24 bytes
+ *   samples     n_samples x 48 bytes
+ *   (to 8)
+ *   slices      each sample's, one after another: 8 bytes = 20 samples (QOA's slice: a 4-bit scale and twenty 3-bit
+ *               residuals, read as a big-endian 64-bit word), mono, at the sample's own rate
+ * A sample's LMS state (QOA's four history values and four weights) is kept for its start and for its loop's start, so
+ * a loop returns exactly to what the encoder had there. */
+#ifndef AG_BANK_H
+#define AG_BANK_H
+#include <stdint.h>
+
+#define AGB_MAGIC   0x31424741u        /* "AGB1" */
+#define AGB_VERSION 1u
+#define AGB_HEAD    64u
+#define AGB_SOUND   184u
+#define AGB_ZONE    24u
+#define AGB_SAMPLE  48u
+#define AGB_SOUNDS  16                 /* at most, in a bank */
+#define AGB_ZONES   512
+#define AGB_SAMPLES 512
+#define AGB_NO_LOOP 0xFFFFFFFFu
+#define AGB_CHUNK   512u               /* bytes of a bank in one SysEx frame from the computer (at most) */
+
+typedef struct {                       /* 64 bytes */
+  uint32_t magic, version;
+  uint32_t total;                      /* the bank's bytes, header too */
+  uint32_t crc;                        /* CRC-32 (zlib's) of bytes [AGB_HEAD, total) */
+  uint16_t n_sounds, n_zones, n_samples, flags;
+  uint32_t tables;                     /* bytes of the tables after the header (sounds, zones, samples, to 8) */
+  char name[32];                       /* the bank's name, 0-ended */
+  uint32_t hcrc;                       /* CRC-32 of the header's first 60 bytes */
+} agb_head;
+
+typedef struct { uint8_t src, dst, sq; int8_t amt; } agb_route;   /* as ag_route (ag_sounds.h) */
+typedef struct {                       /* 184 bytes: a sound, as ag_sound has it */
+  char name[16];
+  uint8_t cat, kit, mono; int8_t oct;
+  uint8_t ftype, lshape; uint16_t zone0;   /* its zones: zone0 .. zone0 + nzones - 1 */
+  uint16_t nzones; uint16_t pad0;
+  uint32_t col[2];                     /* its two colours, 0xRRGGBB */
+  char mac[3][12];                     /* the macros' names (K1..K3) */
+  float cut, res, ktrk, drive;
+  float a, d, s, r;
+  float a2, d2, s2, r2, e2cut;
+  float lrate, lvib, lcut;
+  float gain, cho, dly, rev;
+  agb_route rt[8];
+} agb_sound;
+
+typedef struct {                       /* 24 bytes */
+  uint8_t lokey, hikey, root, lovel, hivel, flags;
+  int8_t tune;                         /* cents */
+  int8_t gain;                         /* quarter dB */
+  uint16_t sample; uint8_t col[3];     /* a kit's pad: its colour (RGB) */
+  uint8_t pad1[3];
+  char name[8];                        /* a kit's pad: its name (not 0-ended when all 8 are used) */
+} agb_zone;
+
+typedef struct {                       /* 48 bytes */
+  uint32_t data;                       /* the first slice, a logical offset */
+  uint32_t slices;
+  uint32_t rate;                       /* Hz */
+  uint32_t loop;                       /* the slice the end returns to, or AGB_NO_LOOP */
+  int16_t h0[4], w0[4];                /* the LMS state at the start */
+  int16_t hl[4], wl[4];                /* and at the loop's slice */
+} agb_sample;
+
+/* the logical space as the engine reads it */
+typedef struct { const uint8_t *p; uint32_t n; } agb_span;
+#define AGB_SPANS 40
+
+uint32_t agb_crc32(uint32_t crc, const uint8_t *p, uint32_t n);   /* zlib's: crc32(0, ..) to start */
+uint32_t agb_capacity(const agb_span *sp, int nsp);                /* the bytes a bank may have there */
+uint32_t agb_crc_range(const agb_span *sp, int nsp, uint32_t off, uint32_t n);   /* the CRC of logical bytes */
+int agb_read(const agb_span *sp, int nsp, uint32_t off, void *dst, uint32_t n);   /* logical bytes: 0, -1 past the end */
+int agb_check(const agb_span *sp, int nsp, agb_head *h, int full); /* 0: a bank (full: its CRC too); else why not */
+
+#endif
