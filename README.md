@@ -5,11 +5,12 @@
 AFTERGLOW is a firmware for the Mvave FM-1 that plays the way ROLI's NOISE app played a Lightpad: four tracks, each a
 sound with two colours of its own, the pad lit in those colours with the root white and the scale showing, and every
 finger free to glide, press and slide. It takes what NOISE and ROLI Studio did well and rebuilds it on the FM-1's own
-chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, and
-ROLI Studio's fourteen touch effects.
+chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, ROLI
+Studio's fourteen touch effects, and Studio's two note modules, Smart Chords and the three-layer arp.
 
 Status: **0.3, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
-0.3 adds the FX page: Studio's touch effects, punched in from the FM-1's top row of keys.
+0.3 adds the FX page (Studio's touch effects, punched in from the FM-1's top row of keys), Smart Chords on SEQ and
+Studio's three-layer arp on ARP.
 
 ## Playing it
 
@@ -20,11 +21,12 @@ Status: **0.3, in development.** Not yet released. 0.2 added sample banks (your 
 | FX tapped | the FX page (from any page), or back: see below |
 | FX + a track's button | mute it, or bring it back |
 | PRESET | the selected track's sound (31: keys, plucks, basses, leads, pads, effects, 3 kits) |
-| SELECT | the track (on the FX page: the effect; on SETUP: the row; on PAD LINK: the pad) |
+| SELECT | the track (on the FX page: the effect; CHORDS: the chords' type; ARP: the preset; SETUP: the row; PAD LINK: the pad) |
 | K1 K2 K3 K4 | SOUND page: the sound's three macros (named for what they do) and SPACE |
-| ALGO, or HOME tapped | the knobs' page: SOUND, MIX (LEVEL, PAN, OCTAVE, TEMPO), KEY (KEY, SCALE, PAD NOTES, PAD FEEL), FX |
+| ALGO, or HOME tapped | the knobs' page: SOUND, MIX (LEVEL, PAN, OCTAVE, TEMPO), KEY (KEY, SCALE, PAD NOTES, PAD FEEL), FX, CHORDS, ARP |
 | OCT- / OCT+ | the keys and the pad an octave down or up (both: the middle); FX + OCT: the key |
-| ARP | tapped: notes ring on until the next tap; held: while it is held |
+| SEQ | tapped: the selected track's chords on or off; held: the CHORDS page (see below) |
+| ARP | tapped: the selected track's arp on or off; held: the ARP page (see below) |
 | PLAY | the selected track plays a phrase of its sound, round and round: a way to hear a sound without a pad |
 | GLO | PAD LINK (Bluetooth or the USB port behind a powered hub), then SETUP, then back |
 | HOME held | PAD CHECK: what the pad is and the five values of the last touch |
@@ -33,7 +35,8 @@ Status: **0.3, in development.** Not yet released. 0.2 added sample banks (your 
 The pad: a ROLI Lightpad Block (M) over Bluetooth MIDI, or on the USB port behind a powered hub. AFTERGLOW sets it up
 each time it links (MPE, bend range, slide, sensitivities, key, scale, grid) and loads its own program, AFTERGLOW GRID,
 into the pad's memory (never saved on the pad, never its firmware: unplugged, the pad runs its own program again).
-Any other MPE controller plays it too; a keyboard on MIDI channel 1 plays the selected track with its wheels and pedal.
+Any other MPE controller plays it too; a keyboard on MIDI channel 1 plays the selected track with its wheels and its
+sustain pedal.
 
 With nothing in the headphone jack the FM-1's speaker plays one channel, so AFTERGLOW sends it a mono mix.
 
@@ -62,6 +65,50 @@ lights do the same. Every effect is checked on the bench to be heard, every macr
 On a real FM-1, CHOIR (the heaviest voice) with ten keys held runs at 64 % load; one effect adds 3 to 6 %, all seven
 latched together 16 % (82 % at the peak), with no dropout. On the pad, an FX screen of its own comes once a Lightpad
 session has shaped it.
+
+## Chords and the arp
+
+ROLI Studio's two note modules sit between a touch and the sound, one of each per track, and SAVE keeps them.
+
+**Smart Chords** (SEQ tapped: on or off; held: the CHORDS page). Every note of the key plays the key's own chord on it,
+stacked in thirds from the scale: in C minor, C plays C minor, D plays D diminished, E flat plays E flat major. A note
+outside the key plays a dominant chord, the way out of it. INVERT turns each chord to the inversion nearest the one
+before, so a run of chords moves by small steps instead of jumping. The CHORDS page shows the key's seven chords as
+columns with their numerals (i, iio, III, iv, v, VI, VII), lights the one played and names it (Cm7, Ebmaj9, G7sus4 ..).
+A finger's glide, pressure and slide move every note of its chord. A kit plays no chords.
+
+| On the CHORDS page | What it does |
+| --- | --- |
+| K1 | SIZE (Studio's complexity): FIFTH, TRIAD, SEVENTH, NINTH, ELEVENTH, or DYNAMIC (a soft touch a triad, harder a seventh, hardest a ninth) |
+| K2 | STRUM: off in the middle; to the right the notes start one after another upwards, to the left downwards (up to 120 ms apart) |
+| K3 | ADD BASS: the root an octave under the chord |
+| K4 | INVERT (Studio's auto invert), on as it comes |
+| SELECT | the type: SMART (the key's own chords), or every note one shape: MAJOR, MINOR, DIM, HALF DIM, AUG, SUS2, SUS4 |
+
+**The arp** (ARP tapped: on or off; held: the ARP page). The notes held, a chord's too, play on Studio's three layers at
+once, each a Euclidean rhythm with a step length and a pattern of its own: the first layer at the notes, the second an
+octave down, the third an octave up, each note held to its layer's next hit. Studio's ten presets: BASIC 16THS, BASIC
+TRIPLETS, 2 PART 16THS, 2 PART DOTTED, 2 PART LINEAR, 2 PART DESCENDING, 3 PART LINEAR, MY TRIPLETS, TRIPLET MARCH and
+WONKY RHYTHM (AFTERGLOW's own start). Every arp keeps to one clock at TEMPO, so two tracks' arps play in time. The ARP
+page draws the three layers' steps, the hits in the track's colour and the step playing white. A kit's arp rolls its
+drums; keys held when ARP is tapped move over to the arp (or back) without being struck again. PLAY's phrase plays the
+sound plain.
+
+| On the ARP page | What it does |
+| --- | --- |
+| K1 | PATTERN: each layer the preset's own, or one for all three: UP, DOWN, UP DOWN, DOWN UP, UP UP DOWN, DOWN DOWN UP, AS PLAYED, RANDOM, PERMUTE |
+| K2 | DENSITY: fewer hits to the left, every step a hit to the right (50: the preset as made) |
+| K3 | OCTAVES: the notes over 1 to 4 octaves |
+| K4 | LATCH: the notes play on after the keys let go, until the next notes take their place |
+| SELECT | the preset |
+
+The presets, patterns and chord rules are Studio's own (its arpeggiator presets and its Smart Chords' behaviour, read on
+the computer that has it); `bench/modtest.c` checks them on the bench: the chord every key gets, its name and numeral,
+the voice leading, the strum's timing, every preset's three layers step for step, every pattern, latch, density, two
+arps on one grid, and that every note ends. On a real FM-1 the ten voices bound what they cost: with CHOIR (the
+heaviest voice), three chords held run at 65 % load, every preset of the arp at 61 to 66 %, the busiest arp (DENSITY
+100, OCTAVES 4, TEMPO 180, three chords held) at 66 % (67 % at the peak), two tracks' arps at once the same, with no
+dropout.
 
 ## Sounds
 
@@ -95,8 +142,8 @@ BANK row shows the one there.
 
 ## Building
 
-- `sh build.sh check`: the engine and the player on the bench (a C compiler and Node: a made-up test bank is coded by
-  `tools/bank`, then decoded and played by the engine). `PAD=1` adds the pad's program, compiled and run in ROLI's own
+- `sh build.sh check`: the engine, the player, the chords and the arp on the bench (a C compiler and Node: a made-up
+  test bank is coded by `tools/bank`, then decoded and played by the engine). `PAD=1` adds the pad's program, compiled and run in ROLI's own
   LittleFoot VM (g++ and git).
 - `sh build.sh host`: the app in fm1-base's host simulator, its scripts in `app/tests`.
 - `sh build.sh package`: the FM-1 package (JieLi's toolchain; `.github/workflows/fm1-build.yml` does it on GitHub).

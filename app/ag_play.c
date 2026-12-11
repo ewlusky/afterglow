@@ -5,7 +5,9 @@
  * its slide controller 74, and how fast it left the note-off's velocity (or, when the pad does not say, how hard it
  * still pressed a moment before). The FM-1's keys play with their velocity and their pressure. A keyboard on MIDI
  * channel 1 plays with its wheels and its pedal. The rules for the pad's MIDI are FINGERPAINT's (the same author),
- * measured on Evan's Lightpad. No hardware, no `double`, no maths library, no integer division. */
+ * measured on Evan's Lightpad. Every touch goes through ag_mods.h, Studio's two note modules: Smart Chords (a note
+ * becomes the key's chord on it) and the three-layer arp (the notes held, played on three Euclidean rhythms). No
+ * hardware, no `double`, no maths library, no integer division. */
 #include "ag_play.h"
 
 agp_set_t agp_set;
@@ -49,8 +51,14 @@ enum { SRC_KEYS = 1, SRC_KEYB, SRC_MPE, SRC_DEMO };
 typedef struct { uint8_t on, src, ch, key, track, kit, sus; uint32_t age; float lift; } ctouch;
 static ctouch CT[AG_TOUCH];
 static uint32_t ct_age;
-static int sustain;                                  /* ARP held or the pedal down: what lets go rings on */
+static int sustain;                                  /* the pedal down: what lets go rings on */
 static uint32_t id_of(int s) { return (uint32_t)s + 1u; }
+/* a touch's notes go through Smart Chords and the arp (ag_mods.h, below): as one note, a chord, or the arp's */
+static void tn_on(int s, int t, int note, float vel, int src);
+static void tn_off(int s, float lift);
+static void tn_bend(int s, float v);
+static void tn_press(int s, float v);
+static void tn_slide(int s, float v);
 
 static int ct_find(int src, int ch, int key)
 {
@@ -61,7 +69,7 @@ static void ct_off(int s, float lift)
 {
   if (s < 0 || !CT[s].on) return;
   CT[s].on = 0; CT[s].sus = 0;
-  ag_note_off(id_of(s), lift);
+  tn_off(s, lift);
 }
 static void ct_let_go(int s, float lift)             /* a finger or a key lets go: under SUSTAIN the note rings on */
 {
@@ -81,11 +89,11 @@ static int ct_on(int src, int ch, int key, int note, int track, float vel)   /* 
     for (int i = 0; i < AG_TOUCH && s < 0; i++) if (!CT[i].on) s = i;
     if (s < 0) { uint32_t old = 0; s = 0; for (int i = 0; i < AG_TOUCH; i++) if (ct_age - CT[i].age > old) { old = ct_age - CT[i].age; s = i; } }
   }
-  if (CT[s].on) ag_note_off(id_of(s), 0.5f);         /* (the same finger again, or the oldest touch given up) */
+  if (CT[s].on) tn_off(s, 0.5f);                     /* (the same finger again, or the oldest touch given up) */
   ctouch *t = &CT[s];
   t->on = 1; t->sus = 0; t->src = (uint8_t)src; t->ch = (uint8_t)ch; t->key = (uint8_t)key; t->track = (uint8_t)track;
   t->kit = (uint8_t)is_kit(track); t->age = ++ct_age;
-  ag_note_on(id_of(s), track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f));
+  tn_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src);
   agp_st.notes_n = agp_st.notes_n + 1u;
   return s;
 }
@@ -109,7 +117,7 @@ static void key_press(int k, int p)                  /* a held key leans in: it 
   int s = ct_find(SRC_KEYS, 0, k);
   if (s < 0 || !agp_set.key_press) return;
   float x = (float)p * (1.0f / 127.0f);
-  ag_note_press(id_of(s), x);
+  tn_press(s, x);
   agp_st.tm[TM_PRESS] = x;
 }
 
@@ -119,9 +127,9 @@ static void keyb_note(int ch, int note, int down, float vel)
 {
   if (!down) { ct_let_go(ct_find(SRC_KEYB, ch, note), 0.5f); return; }
   int s = ct_on(SRC_KEYB, ch, note, is_kit(sel) ? note : note + 12 * oct_of(sel), sel, vel);
-  if (kb_bend != 0) ag_note_bend(id_of(s), kb_bend);
-  if (kb_press > 0) ag_note_press(id_of(s), kb_press);
-  if (kb_slide != 0) ag_note_slide(id_of(s), kb_slide);
+  if (kb_bend != 0) tn_bend(s, kb_bend);
+  if (kb_press > 0) tn_press(s, kb_press);
+  if (kb_slide != 0) tn_slide(s, kb_slide);
   agp_st.tm[TM_STRIKE] = vel;
 }
 static void keyb_expr(int k, float v)                /* 0 bend (semitones), 1 press, 2 slide */
@@ -129,7 +137,7 @@ static void keyb_expr(int k, float v)                /* 0 bend (semitones), 1 pr
   if (k == 0) kb_bend = v; else if (k == 1) kb_press = v; else kb_slide = v;
   for (int s = 0; s < AG_TOUCH; s++) {
     if (!CT[s].on || CT[s].sus || CT[s].src != SRC_KEYB) continue;
-    if (k == 0) ag_note_bend(id_of(s), v); else if (k == 1) ag_note_press(id_of(s), v); else ag_note_slide(id_of(s), v);
+    if (k == 0) tn_bend(s, v); else if (k == 1) tn_press(s, v); else tn_slide(s, v);
   }
 }
 
@@ -164,9 +172,9 @@ static void surf_note(int ch, int note, int down, float vel)
     tm[TM_STRIKE] = vel; tm[TM_PRESS] = m->fp ? m->press : 0; tm[TM_GLIDE] = m->fb ? m->bend : 0; tm[TM_SLIDE] = slide_of(m);
     int play = is_kit(sel) ? 36 + surf_pad(note) : note + 12 * oct_of(sel);   /* a kit: the pad's corner is its first drum */
     int s = ct_on(SRC_MPE, ch, note, play, sel, vel);
-    if (m->fb) ag_note_bend(id_of(s), m->bend);
-    if (m->fp) ag_note_press(id_of(s), m->press);
-    if (m->fs) ag_note_slide(id_of(s), slide_of(m));
+    if (m->fb) tn_bend(s, m->bend);
+    if (m->fp) tn_press(s, m->press);
+    if (m->fs) tn_slide(s, slide_of(m));
     return;
   }
   /* LIFT: how fast the finger left. A pad that does not say (a note off without its speed) is read from the pressure:
@@ -189,7 +197,7 @@ static void surf_expr(int ch, int k, float v)        /* k: 0 glide (semitones), 
   if (MC[ch].nheld > 0) agp_st.tm[k == 0 ? TM_GLIDE : k == 1 ? TM_PRESS : TM_SLIDE] = v;
   for (int s = 0; s < AG_TOUCH; s++) {
     if (!CT[s].on || CT[s].sus || CT[s].src != SRC_MPE || CT[s].ch != ch) continue;
-    if (k == 0) ag_note_bend(id_of(s), v); else if (k == 1) ag_note_press(id_of(s), v); else ag_note_slide(id_of(s), v);
+    if (k == 0) tn_bend(s, v); else if (k == 1) tn_press(s, v); else tn_slide(s, v);
   }
 }
 /* nothing may hang when a controller says "all notes off" or the pad goes away */
@@ -199,10 +207,13 @@ static void surface_reset(void)
   fingers = 0;
 }
 static void demo_stop(void);
+static void mods_reset(void);
+static void mods_track_off(int t);
 static void release_all(int hard)
 {
   demo_stop();
   ag_all_off(hard);
+  mods_reset();
   for (int i = 0; i < AG_TOUCH; i++) CT[i].on = CT[i].sus = 0;
   sustain_set(0);
   surface_reset();
@@ -217,6 +228,7 @@ static void link_lost(void)
 static void track_off(int t)                          /* its sound changed: what it holds lets go, and the slots are free */
 {
   for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3)) { CT[i].on = CT[i].sus = 0; }
+  mods_track_off(t);
   ag_track_off(t);
 }
 
@@ -262,7 +274,7 @@ void agp_midi(int status, int d1, int d2)
   }
   if (st == 0xE0) { m->bend = (float)((d1 | (d2 << 7)) - 8192) * (1.0f / 8192.0f) * bend_range(); m->fb = 1; surf_expr(ch, 0, m->bend); }
   else if (st == 0xD0) { m->press = (float)d1 * (1.0f / 127.0f); m->fp = 1; m->ph[m->pn & 7] = m->press; m->pt[m->pn & 7] = now; m->pn++; surf_expr(ch, 1, m->press); }
-  else if (st == 0xA0) { int s = ct_find(SRC_MPE, ch, d1); if (s >= 0) ag_note_press(id_of(s), (float)d2 * (1.0f / 127.0f)); }
+  else if (st == 0xA0) { int s = ct_find(SRC_MPE, ch, d1); if (s >= 0) tn_press(s, (float)d2 * (1.0f / 127.0f)); }
   else if (st == 0xB0 && d1 == 74) {
     m->cc74 = d2; m->fs = 1;
     if (m->nheld > 0 && m->origin < 0) m->origin = d2;
@@ -411,7 +423,7 @@ static void demo_tick(void)                          /* an eighth: the notes tha
       if (demo_left[k] > 0) {
         int s = ct_find(SRC_DEMO, 0, k);
         demo_press[k] = (float)((st & 7) + 1) * 0.1f;
-        if (s >= 0) ag_note_press(id_of(s), demo_press[k]);
+        if (s >= 0) tn_press(s, demo_press[k]);
       }
   } else if (cat == CAT_PLUCK) {
     static const int8_t ARP[4] = { 0, 2, 4, 7 };
@@ -431,11 +443,15 @@ static void demo_block(int frames)
   if (demo_t <= 0) { demo_t += step; if (demo_t <= 0) demo_t = step; demo_tick(); }
 }
 
+/* ================================================================ Smart Chords and the arp ========================= */
+#include "ag_mods.h"
+
 /* ================================================================ the block ========================================= */
 void agp_init(float sr)
 {
   SR = sr > 8000.0f ? sr : 44100.0f;
   select_track(0);
+  mods_init();
   agp_st.bend_st = (int32_t)bend_learned;
 }
 void agp_block(int frames)
@@ -462,4 +478,5 @@ void agp_block(int frames)
   }
   pqr = w;
   demo_block(frames);
+  mods_block(frames);
 }

@@ -13,7 +13,9 @@
  * What it is: NOISE's idea on the FM-1. Four tracks, each a sound with two colours of its own; the pad and the keys
  * play the selected one; the pad shows it in its colours (a melodic sound: a gradient through the octave, the root
  * white; a kit: a colour a drum); the side button steps the tracks. Three macros a sound, named for what they do.
- * FX (0.3): Studio's fourteen touch effects in seven slots; FX opens their page, the top row's keys punch them in. */
+ * FX (0.3): Studio's fourteen touch effects in seven slots; FX opens their page, the top row's keys punch them in.
+ * SEQ and ARP (0.3): Studio's Smart Chords and its three-layer arp, a set each track; a tap turns them on or off, held
+ * they open their page. */
 #include <stddef.h>
 #include "ag_engine.h"
 #include "ag_play.h"
@@ -26,6 +28,11 @@ typedef struct {
     uint8_t sound, m[3], level, pan, mute;   /* a sound; its three macros, LEVEL and PAN 0..100 (50: as made, C) */
     int8_t oct;                          /* the track's octave, -2..2 */
 } gw_track_t;
+typedef struct {                         /* a track's Smart Chords and arp (ag_play.h agp_chords_t, agp_arp_t) */
+    uint8_t ch_on, ch_type, ch_cplx, ch_bass, ch_inv;
+    int8_t ch_strum;                     /* -100..100 */
+    uint8_t arp_on, arp_preset, arp_pat, arp_dens, arp_oct, arp_latch;
+} gw_mods_t;
 typedef struct {
     uint32_t magic;
     gw_track_t tr[AG_TRACKS];
@@ -36,15 +43,19 @@ typedef struct {
     uint8_t rsv2[3];
     uint8_t fx[AG_FX_SLOTS][4];          /* (0.3) the FX slots: an effect (ag_fx.h FX_*), its X, Y and Z 0..100. A latch is
                                             not kept: an effect never comes on by itself at power-on */
+    gw_mods_t md[AG_TRACKS];             /* (0.3) each track's Smart Chords and arp */
 } gw_set_t;
 #define GW_SET_02 ((int)offsetof(gw_set_t, fx))   /* the record as 0.1 and 0.2 saved it: kept, the FX slots as they come */
+#define GW_SET_03 ((int)offsetof(gw_set_t, md))   /* as the FX page's first build saved it: chords and arps as they come */
 static gw_set_t gw_set;
 static uint8_t gw_dirty;                 /* changed since the last save: SAVE is lit */
 static volatile uint8_t gw_tick_on;      /* the tick reads (app_ui_init: once the keys' readings are set up) */
 
 enum { GW_PG_MAIN, GW_PG_LINK, GW_PG_SETUP, GW_PG_N, GW_PG_CHECK = GW_PG_N };   /* (PAD CHECK: HOME held) */
-enum { GW_KP_SOUND, GW_KP_MIX, GW_KP_KEY, GW_KP_FX, GW_KP_N };
-static const char *const GW_KP_NAME[GW_KP_N] = {"SOUND", "MIX", "KEY", "FX"};
+enum { GW_KP_SOUND, GW_KP_MIX, GW_KP_KEY, GW_KP_FX, GW_KP_CHORDS, GW_KP_ARP, GW_KP_N };
+static const char *const GW_KP_NAME[GW_KP_N] = {"SOUND", "MIX", "KEY", "FX", "CHORDS", "ARP"};
+#define GW_KP_MOD(p) ((p) >= GW_KP_FX)          /* a module's page (FX, CHORDS, ARP): its own button opens it, SELECT is its */
+#define GW_HOLD_MS 400u                  /* SEQ, ARP held this long: their page */
 #define GW_FX_K0 (NKEYS - AG_FX_SLOTS)   /* the top row's seven keys (C#5..G5, no pressure): the FX page's slots */
 #define GW_TEMPO_LO 60
 #define GW_TEMPO_HI 180
@@ -61,10 +72,10 @@ static struct {
     uint8_t all;                         /* draw everything again */
     uint8_t started, usb_on;
     uint8_t fx_used;                     /* FX went with another control while it was down */
-    uint8_t arp_long, latched;           /* ARP held long enough: sustain while it is held; a tap latched it */
+    uint8_t arp_long, seq_long;          /* ARP, SEQ held long enough: their page opened (the let-go is not a tap) */
     uint8_t home_long;                   /* HOME held long enough: PAD CHECK opened */
-    uint8_t fx_cur, fx_lat, kp_back;     /* the FX page: the slot its knobs edit, the slots latched (a bit each), the
-                                            knobs' page before it opened */
+    uint8_t fx_cur, fx_lat, kp_back;     /* the FX page: the slot its knobs edit, the slots latched (a bit each); the
+                                            knobs' page before a module's page opened */
     uint32_t fx_n;                       /* the tick's slot touches, as last seen */
     uint32_t say_n;                      /* the player's message last shown */
     uint32_t knob_t[4];                  /* when each knob was last turned: its value is lit for a moment */
@@ -72,7 +83,8 @@ static struct {
     uint32_t pad_t, sta_t, calm_t;       /* the picture's and the status lines' last draw; the last look at the load */
     uint32_t surf_n, surf_t;             /* MIDI messages from a pad, and when their count last moved */
     uint32_t side_n;                     /* the pad's side button presses passed on to the player */
-    uint32_t home_t, arp_t;              /* when HOME, ARP went down (0: not held) */
+    uint32_t home_t, arp_t, seq_t;       /* when HOME, ARP, SEQ went down (0: not held) */
+    uint32_t ch_n, ch_t;                 /* the player's chords, as last seen, and when the last one came (it flashes) */
     uint32_t h_head, h_pad, h_knob, h_sta, h_stb, h_tile[AG_TRACKS], h_row[GW_ROWS];   /* what each strip shows */
 } gw_ui;
 
@@ -291,6 +303,20 @@ static void gw_fx_default(int i)         /* a slot as AFTERGLOW comes: filters t
     gw_fx_put(i, &f);
 }
 
+static void gw_md_default(int i)          /* a track's chords and arp as AFTERGLOW comes: both off, Smart triads turned to
+                                            the chord before, Studio's WONKY RHYTHM */
+{
+    gw_mods_t *m = &gw_set.md[i & 3];
+    memset(m, 0, sizeof *m);
+    m->ch_type = AGC_SCALE;
+    m->ch_cplx = AGC_TRIAD;
+    m->ch_inv = 1;
+    m->arp_preset = AGA_PRESETS - 1;
+    m->arp_pat = AGA_PRESET;
+    m->arp_dens = 50;
+    m->arp_oct = 1;
+}
+
 static void gw_defaults(void)
 {
     static const uint8_t SND[AG_TRACKS] = {0, 10, 21, 28};   /* AFTERGLOW, SUB PRESS, WARM PAD, GLOW 808 */
@@ -312,6 +338,8 @@ static void gw_defaults(void)
     gw_set.auto_link = 1;
     for (i = 0; i < AG_FX_SLOTS; i++)
         gw_fx_default((int)i);
+    for (i = 0; i < AG_TRACKS; i++)
+        gw_md_default((int)i);
 }
 
 static uint8_t gw_lim(uint32_t v, uint32_t max) { return (uint8_t)(v > max ? max : v); }
@@ -321,12 +349,29 @@ static void gw_load(void)                /* the saved settings, or the defaults 
 {
     uint32_t i;
     int n = plat_store_load(OBJ_SETTINGS, &gw_set, sizeof gw_set);
-    if ((n != (int)sizeof gw_set && n != GW_SET_02) || gw_set.magic != GW_MAGIC) {
+    if ((n != (int)sizeof gw_set && n != GW_SET_03 && n != GW_SET_02) || gw_set.magic != GW_MAGIC) {
         gw_defaults();
         return;
     }
+    for (i = 0; i < AG_TRACKS; i++) {
+        gw_mods_t *m = &gw_set.md[i];
+        if (n != (int)sizeof gw_set)                 /* (saved before chords and arps were in it) */
+            gw_md_default((int)i);
+        m->ch_on = gw_lim(m->ch_on, 1);
+        m->ch_type = gw_lim(m->ch_type, AGC_TYPES - 1);
+        m->ch_cplx = gw_lim(m->ch_cplx, AGC_CPLX - 1);
+        m->ch_bass = gw_lim(m->ch_bass, 1);
+        m->ch_inv = gw_lim(m->ch_inv, 1);
+        m->ch_strum = gw_lim8(m->ch_strum, -100, 100);
+        m->arp_on = gw_lim(m->arp_on, 1);
+        m->arp_preset = gw_lim(m->arp_preset, AGA_PRESETS - 1);
+        m->arp_pat = gw_lim(m->arp_pat, AGA_PATS - 1);
+        m->arp_dens = gw_lim(m->arp_dens, 100);
+        m->arp_oct = (uint8_t)clamp((int32_t)m->arp_oct, 1, 4);
+        m->arp_latch = gw_lim(m->arp_latch, 1);
+    }
     for (i = 0; i < AG_FX_SLOTS; i++) {
-        if (n != (int)sizeof gw_set)                 /* (saved by 0.1 or 0.2: no slots in it) */
+        if (n == GW_SET_02)                          /* (saved by 0.1 or 0.2: no slots in it) */
             gw_fx_default((int)i);
         gw_set.fx[i][0] = gw_lim(gw_set.fx[i][0], FX_N - 1);
         gw_set.fx[i][1] = gw_lim(gw_set.fx[i][1], 100);
@@ -389,6 +434,23 @@ static void gw_apply(void)
         p->pan = ((float)s->pan - 50.0f) * 0.02f;
         p->mute = s->mute;
         agp_set.tr_oct[i] = s->oct;
+    }
+    for (i = 0; i < AG_TRACKS; i++) {                /* chords and arps (the player reads them each block) */
+        const gw_mods_t *m = &gw_set.md[i];
+        agp_chords_t *c = &agp_set.ch[i];
+        agp_arp_t *a = &agp_set.arp[i];
+        c->type = m->ch_type;
+        c->cplx = m->ch_cplx;
+        c->strum = m->ch_strum;
+        c->bass = m->ch_bass;
+        c->invert = m->ch_inv;
+        c->on = m->ch_on;
+        a->preset = m->arp_preset;
+        a->pattern = m->arp_pat;
+        a->density = m->arp_dens;
+        a->octaves = m->arp_oct;
+        a->latch = m->arp_latch;
+        a->on = m->arp_on;
     }
     for (i = 0; i < AG_FX_SLOTS; i++) {              /* the FX slots (the engine reads them each block) */
         ag_fx_slot *f = &ag_prm.fx[i];
@@ -809,8 +871,26 @@ static void gw_speak(uint32_t now)
         gw_track_text(&t, sel);
         gw_ts(&t, " ");
         gw_ts(&t, ag_sound_name(gw_set.tr[sel].sound));
+        if (gw_set.md[sel].ch_on && gw_set.kpage != GW_KP_CHORDS)   /* (its own page says it below) */
+            gw_ts(&t, ", CHORDS");
+        if (gw_set.md[sel].arp_on && gw_set.kpage != GW_KP_ARP)
+            gw_ts(&t, ", ARP");
         gw_ts(&t, ". KNOBS ");
         gw_ts(&t, GW_KP_NAME[gw_set.kpage]);
+        if (gw_set.kpage == GW_KP_CHORDS) {          /* on or off, the type and the complexity */
+            const gw_mods_t *m = &gw_set.md[sel];
+            gw_ts(&t, m->ch_on ? ". CHORDS ON. " : ". CHORDS OFF. ");
+            gw_ts(&t, AGC_TYPE_NAME[m->ch_type % AGC_TYPES]);
+            gw_ts(&t, " ");
+            gw_ts(&t, AGC_CPLX_NAME[m->ch_cplx % AGC_CPLX]);
+        }
+        if (gw_set.kpage == GW_KP_ARP) {             /* on or off, the preset, latched */
+            const gw_mods_t *m = &gw_set.md[sel];
+            gw_ts(&t, m->arp_on ? ". ARP ON. " : ". ARP OFF. ");
+            gw_ts(&t, AGA_PRESET_NAME[m->arp_preset % AGA_PRESETS]);
+            if (m->arp_latch)
+                gw_ts(&t, ". LATCH");
+        }
         if (gw_set.kpage == GW_KP_FX) {              /* the slot its knobs edit, and whether it is latched */
             int s = gw_ui.fx_cur % AG_FX_SLOTS;
             gw_ts(&t, ". ");
@@ -1251,14 +1331,26 @@ static void gw_item(int it, int32_t d, gw_txt *o)
 }
 
 /* ------------------------------------------------------------------ knobs --- */
-/* Four pages of four (ALGO, or HOME on the main page; FX opens and closes the fourth): SOUND = the selected track's
- * three macros, named by its sound, and SPACE; MIX = the track's LEVEL, PAN and OCTAVE, and the TEMPO (the echo, a
- * kit's rolls, PLAY's phrase); KEY = KEY, SCALE, PAD NOTES and PAD FEEL; FX = the FX slot last touched: its effect's
- * X, Y and Z (named by the effect) and its LATCH (right: on without a touch, left: off). No two knobs do the same.
+/* Six pages of four (ALGO, or HOME on the main page; FX, SEQ held and ARP held open and close the last three): SOUND =
+ * the selected track's three macros, named by its sound, and SPACE; MIX = the track's LEVEL, PAN and OCTAVE, and the
+ * TEMPO (the echo, a kit's rolls, PLAY's phrase, the arps); KEY = KEY, SCALE, PAD NOTES and PAD FEEL; FX = the FX slot
+ * last touched: its effect's X, Y and Z (named by the effect) and its LATCH (right: on without a touch, left: off);
+ * CHORDS = the track's SIZE (Studio's complexity), STRUM, ADD BASS and INVERT (SELECT: the TYPE); ARP = its PATTERN, DENSITY,
+ * OCTAVES and LATCH (SELECT: the PRESET). No two knobs do the same.
  * Knob i of a page for track t: moved by d (0: only read), its name, its value as text */
 static int gw_knob_wide(int page, int i)          /* 0..100 */
 {
-    return page == GW_KP_SOUND || (page == GW_KP_MIX && i < 2) || (page == GW_KP_FX && i < 3);
+    return page == GW_KP_SOUND || (page == GW_KP_MIX && i < 2) || (page == GW_KP_FX && i < 3) || (page == GW_KP_ARP && i == 1);
+}
+static int32_t gw_onoff(uint8_t *p, int32_t d)    /* a switch on a knob: right on, left off */
+{
+    int32_t v = *p ? 1 : 0;
+    if ((d > 0 && !v) || (d < 0 && v)) {
+        v = !v;
+        *p = (uint8_t)v;
+        gw_dirty = 1;
+    }
+    return v;
 }
 static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_txt *o)
 {
@@ -1301,6 +1393,57 @@ static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_
             }
             gw_ti(o, v);
         }
+    } else if (page == GW_KP_CHORDS) {
+        gw_mods_t *m = &gw_set.md[t & 3];
+        if (i == 0) {
+            *name = "SIZE";                          /* (Studio's COMPLEXITY: the long name runs into STRUM) */
+            v = gw_step(&m->ch_cplx, d, AGC_CPLX - 1);
+            gw_ts(o, AGC_CPLX_NAME[v]);
+        } else if (i == 1) {                         /* STRUM: DOWN 100 .. OFF .. UP 100 */
+            *name = "STRUM";
+            v = clamp((int32_t)m->ch_strum + d, -100, 100);
+            if (v != (int32_t)m->ch_strum) {
+                m->ch_strum = (int8_t)v;
+                gw_dirty = 1;
+            }
+            if (!v)
+                gw_ts(o, "OFF");
+            else {
+                gw_ts(o, v > 0 ? "UP " : "DOWN ");
+                gw_ti(o, v > 0 ? v : -v);
+            }
+        } else if (i == 2) {
+            *name = "ADD BASS";
+            v = gw_onoff(&m->ch_bass, d);
+            gw_ts(o, v ? "ON" : "OFF");
+        } else {
+            *name = "INVERT";                        /* (AUTO INVERT) */
+            v = gw_onoff(&m->ch_inv, d);
+            gw_ts(o, v ? "ON" : "OFF");
+        }
+    } else if (page == GW_KP_ARP) {
+        gw_mods_t *m = &gw_set.md[t & 3];
+        if (i == 0) {
+            *name = "PATTERN";
+            v = gw_step(&m->arp_pat, d, AGA_PATS - 1);
+            gw_ts(o, AGA_PAT_NAME[v]);
+        } else if (i == 1) {
+            *name = "DENSITY";
+            v = gw_step(&m->arp_dens, d, 100);
+            gw_ti(o, v);
+        } else if (i == 2) {
+            *name = "OCTAVES";
+            v = clamp((int32_t)m->arp_oct + d, 1, 4);
+            if (v != (int32_t)m->arp_oct) {
+                m->arp_oct = (uint8_t)v;
+                gw_dirty = 1;
+            }
+            gw_ti(o, v);
+        } else {
+            *name = "LATCH";
+            v = gw_onoff(&m->arp_latch, d);
+            gw_ts(o, v ? "ON" : "OFF");
+        }
     } else if (page == GW_KP_FX) {
         int s = gw_ui.fx_cur % AG_FX_SLOTS;
         if (i < 3) {
@@ -1340,37 +1483,79 @@ static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_
     return v;
 }
 
-static void gw_kpage(int32_t d)          /* the knobs' page: SOUND, MIX, KEY, FX and round */
+static void gw_say_kpage(void)           /* a page's name, and what is special about it */
+{
+    int k = gw_set.kpage;
+    if (k == GW_KP_FX)
+        app_say("FX PAGE", "TOP ROW: 7 EFFECTS");
+    else if (k == GW_KP_CHORDS)
+        app_say("CHORDS PAGE", "SELECT: TYPE");
+    else if (k == GW_KP_ARP)
+        app_say("ARP PAGE", "SELECT: PRESET");
+    else
+        app_say("KNOBS", GW_KP_NAME[k]);
+}
+
+static void gw_kpage(int32_t d)          /* the knobs' page: SOUND, MIX, KEY, FX, CHORDS, ARP and round */
 {
     uint8_t was = gw_set.kpage;
     gw_set.kpage = (uint8_t)(((int32_t)gw_set.kpage + (d < 0 ? GW_KP_N - 1 : 1)) % GW_KP_N);
-    gw_ui.pad_t = 0;                                 /* (the picture: the FX page's or the pad's, at the next frame) */
-    if (gw_set.kpage == GW_KP_FX) {
+    gw_ui.pad_t = 0;                                 /* (the picture: the page's own, at the next frame) */
+    if (GW_KP_MOD(gw_set.kpage) && !GW_KP_MOD(was))
         gw_ui.kp_back = was;
-        app_say("FX PAGE", "TOP ROW: 7 EFFECTS");
-    } else {
-        app_say("KNOBS", GW_KP_NAME[gw_set.kpage]);
-    }
+    gw_say_kpage();
 }
 
-/* FX tapped: the FX page (from any page), or, on it, back to the knobs' page before it. On the FX page the top row's
-   seven keys are its slots (app_tick): held, an effect is on; the knobs edit the slot touched last; SELECT picks its
-   effect */
-static void gw_fx_page(void)
+/* FX tapped, SEQ or ARP held: that module's page (from any page), or, on it, back to the knobs' page before it. On the
+   FX page the top row's seven keys are its slots (app_tick): held, an effect is on; the knobs edit the slot touched
+   last; SELECT picks its effect. On CHORDS, SELECT picks the chords' type; on ARP, the arp's preset */
+static void gw_mod_page(int kp)
 {
-    gw_ui.pad_t = 0;                                 /* (the picture: the FX page's or the pad's, at the next frame) */
+    gw_ui.pad_t = 0;                                 /* (the picture: the page's own, at the next frame) */
     if (gw_ui.page != GW_PG_MAIN) {
         gw_ui.page = GW_PG_MAIN;
         gw_ui.all = 1;
-    } else if (gw_set.kpage == GW_KP_FX) {
-        gw_set.kpage = gw_ui.kp_back < GW_KP_FX ? gw_ui.kp_back : GW_KP_SOUND;
-        app_say("KNOBS", GW_KP_NAME[gw_set.kpage]);
+    } else if (gw_set.kpage == kp) {
+        gw_set.kpage = GW_KP_MOD(gw_ui.kp_back) ? GW_KP_SOUND : gw_ui.kp_back;
+        gw_say_kpage();
         return;
     }
-    if (gw_set.kpage != GW_KP_FX)
+    if (!GW_KP_MOD(gw_set.kpage))
         gw_ui.kp_back = gw_set.kpage;
-    gw_set.kpage = GW_KP_FX;
-    app_say("FX PAGE", "TOP ROW: 7 EFFECTS");
+    gw_set.kpage = (uint8_t)kp;
+    gw_say_kpage();
+}
+static void gw_fx_page(void) { gw_mod_page(GW_KP_FX); }
+
+/* SEQ tapped: the selected track's chords on or off; ARP tapped: its arp. A kit plays no chords (its arp rolls its
+   drums) */
+static void gw_mod_toggle(int arp)
+{
+    int sel = agp_st.sel & 3;
+    gw_mods_t *m = &gw_set.md[sel];
+    uint8_t *on = arp ? &m->arp_on : &m->ch_on;
+    *on = (uint8_t)!*on;
+    gw_dirty = 1;
+    gw_apply();
+    if (arp)
+        app_say(*on ? "ARP ON" : "ARP OFF", *on ? AGA_PRESET_NAME[m->arp_preset % AGA_PRESETS] : "");
+    else
+        app_say(*on ? "CHORDS ON" : "CHORDS OFF",
+                !*on ? "" : ag_sound_is_kit(gw_set.tr[sel].sound) ? "NOT ON A KIT" : AGC_TYPE_NAME[m->ch_type % AGC_TYPES]);
+}
+
+/* SELECT on CHORDS: the type (SMART, MAJOR ..); on ARP: the preset (Studio's ten) */
+static void gw_mod_pick(int arp, int32_t e)
+{
+    gw_mods_t *m = &gw_set.md[agp_st.sel & 3];
+    if (arp) {
+        gw_step(&m->arp_preset, e, AGA_PRESETS - 1);
+        app_say("PRESET", AGA_PRESET_NAME[m->arp_preset % AGA_PRESETS]);
+    } else {
+        gw_step(&m->ch_type, e, AGC_TYPES - 1);
+        app_say("TYPE", AGC_TYPE_NAME[m->ch_type % AGC_TYPES]);
+    }
+    gw_apply();
 }
 
 static void gw_fx_kind(int32_t e)         /* SELECT on the FX page: the slot's effect, its macros as that one comes */
@@ -1423,6 +1608,8 @@ static void gw_turn(int enc, int32_t e, uint32_t now)
     }
     if (enc == EN_SELECT && gw_set.kpage == GW_KP_FX) {
         gw_fx_kind(e);
+    } else if (enc == EN_SELECT && (gw_set.kpage == GW_KP_CHORDS || gw_set.kpage == GW_KP_ARP)) {
+        gw_mod_pick(gw_set.kpage == GW_KP_ARP, e);
     } else if (enc == EN_SELECT) {
         int to = clamp(sel + e, 0, AG_TRACKS - 1);
         gw_post(PE_SELECT, to, 0);
@@ -1443,7 +1630,8 @@ static void gw_turn(int enc, int32_t e, uint32_t now)
     } else if (enc >= EN_K1 && enc <= EN_K4) {
         const char *name;
         int i = enc - EN_K1, page = gw_set.kpage;
-        int32_t d = gw_knob_wide(page, i) ? e * (e > 2 || e < -2 ? 4 : 2) : page == GW_KP_MIX && i == 3 ? e * (e > 2 || e < -2 ? 4 : 1) : e;
+        int32_t d = gw_knob_wide(page, i) ? e * (e > 2 || e < -2 ? 4 : 2) : page == GW_KP_MIX && i == 3 ? e * (e > 2 || e < -2 ? 4 : 1)
+                  : page == GW_KP_CHORDS && i == 1 ? e * 5 : e;
         gw_knob(page, i, sel, d, &name, &t);
         gw_ui.knob_t[i] = now | 1u;
         if (ann_on()) {
@@ -1504,15 +1692,16 @@ static void gw_mute(int tr)              /* FX + a track's button: it goes quiet
     app_say(t.t, p->mute ? "MUTED" : "PLAYS");
 }
 
-/* the lights: the selected track's button (blinking while it is muted; a muted track's button dark), ARP while notes
- * ring on, PLAY green while the phrase plays, SAVE while something is not saved, GLO off the main page, FX on the FX
- * page (blinking elsewhere while an effect is latched); the keys: the held ones lit, the scale's roots at the middle
- * level and its other notes glowing (a kit: its sixteen drums); on the FX page the top row: a slot lit while its
- * effect is on, at the middle level while its tail rings, glowing otherwise */
+/* the lights: the selected track's button (blinking while it is muted; a muted track's button dark), ARP while its arp
+ * is on, SEQ while its chords are, PLAY green while the phrase plays, SAVE while something is not saved, GLO off the
+ * main page, FX on the FX page (blinking elsewhere while an effect is latched); the keys: the held ones lit, the
+ * scale's roots at the middle level and its other notes glowing (a kit: its sixteen drums), and with chords or an arp
+ * on, the notes they sound lit like a held key's; on the FX page the top row: a slot lit while its effect is on, at the
+ * middle level while its tail rings, glowing otherwise */
 static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
 {
     static const uint8_t TB[AG_TRACKS] = {B_SEL, B_ENV, B_LFO, B_EDIT};
-    uint32_t b = 0, dim, dk = 0, mk = 0, i, blink = (now >> 8) & 1u, all = (1u << NB) - 1u;
+    uint32_t b = 0, dim, dk = 0, mk = 0, ck = 0, i, blink = (now >> 8) & 1u, all = (1u << NB) - 1u;
     int sel = agp_st.sel & 3, fxp = gw_set.kpage == GW_KP_FX && gw_ui.page == GW_PG_MAIN;
     uint32_t dark = 0, top = ((1u << AG_FX_SLOTS) - 1u) << GW_FX_K0;
     for (i = 0; i < AG_TRACKS; i++) {
@@ -1521,8 +1710,10 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
         if ((int)i == sel && (!gw_set.tr[i].mute || blink))
             b |= 1u << TB[i];
     }
-    if (agp_st.sustain)
+    if (gw_set.md[sel].arp_on)
         b |= 1u << B_ARP;
+    if (gw_set.md[sel].ch_on)
+        b |= 1u << B_SEQ;
     if (gw_dirty)
         b |= 1u << B_SAVE;
     if (gw_ui.page != GW_PG_MAIN)
@@ -1545,6 +1736,14 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
                 dk |= 1u << i;
         }
     }
+    if (gw_set.md[sel].arp_on || gw_set.md[sel].ch_on) {   /* the notes chords and arps sound, lit where a key plays them */
+        int k0 = agp_key_note(0);                    /* (the keys: a semitone each from key 0) */
+        for (i = 0; i < AG_VOICES; i++) {
+            int k = ag_st.v_note[i] - k0;
+            if (ag_st.v_track[i] == sel && ag_st.v_amp[i] >= 0.02f && k >= 0 && k < NKEYS)
+                ck |= 1u << k;
+        }
+    }
     if (fxp) {                           /* the top row: the seven slots */
         dk &= ~top;
         mk &= ~top;
@@ -1558,6 +1757,7 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
                 dk |= bit;
         }
     }
+    keys |= fxp ? ck & ~top : ck;
     plat_lights(b, keys, dim, dk, 2);
     plat_lights_mid(0, mk & ~keys);
 }
@@ -1614,18 +1814,16 @@ static void gw_input(uint32_t now)
         int down = (btn & bit) != 0u;
         if (down == ((gw_ui.btn & bit) != 0u))
             continue;
-        if (k == B_ARP) {                            /* tapped: notes ring on until the next tap. Held: while it is held */
-            if (down) {
-                gw_ui.arp_t = now | 1u;
-            } else if (gw_ui.arp_long) {
-                gw_ui.latched = 0;
-                gw_post(PE_SUSTAIN, 0, 0);
-            } else if (gw_ui.arp_t) {
-                gw_ui.latched = (uint8_t)!gw_ui.latched;
-                gw_post(PE_SUSTAIN, gw_ui.latched, 0);
-            }
+        if (k == B_ARP || k == B_SEQ) {              /* tapped: the track's arp (ARP) or chords (SEQ) on or off. Held:
+                                                       * their page (or back from it) */
+            uint32_t *t0 = k == B_ARP ? &gw_ui.arp_t : &gw_ui.seq_t;
+            uint8_t *lng = k == B_ARP ? &gw_ui.arp_long : &gw_ui.seq_long;
+            if (down)
+                *t0 = now | 1u;
+            else if (*t0 && !*lng)
+                gw_mod_toggle(k == B_ARP);
             if (!down)
-                gw_ui.arp_t = gw_ui.arp_long = 0;
+                *t0 = *lng = 0;
         } else if (k == B_HOME) {                    /* tapped: the knobs' next page, or back. Held: PAD CHECK */
             if (down) {
                 gw_ui.home_t = now | 1u;
@@ -1673,14 +1871,21 @@ static void gw_input(uint32_t now)
             int on = !agp_st.demo;
             gw_post(PE_DEMO, on, 0);
             app_say("PHRASE", on ? "PLAYS" : "STOPS");
-        } else if (k == B_REC || k == B_SEQ) {
+        } else if (k == B_REC) {
             app_say("LOOPS", "COME IN 0.4");
         }
     }
-    if (gw_ui.arp_t && !gw_ui.arp_long && (int32_t)(now - gw_ui.arp_t) >= 250) {   /* ARP held: what lets go rings on */
+    if (gw_ui.arp_t && !gw_ui.arp_long && (int32_t)(now - gw_ui.arp_t) >= (int32_t)GW_HOLD_MS) {   /* ARP held: the ARP page */
         gw_ui.arp_long = 1;
-        if (!gw_ui.latched)
-            gw_post(PE_SUSTAIN, 1, 0);
+        gw_mod_page(GW_KP_ARP);
+    }
+    if (gw_ui.seq_t && !gw_ui.seq_long && (int32_t)(now - gw_ui.seq_t) >= (int32_t)GW_HOLD_MS) {   /* SEQ held: the CHORDS page */
+        gw_ui.seq_long = 1;
+        gw_mod_page(GW_KP_CHORDS);
+    }
+    if (agp_st.ch_n != gw_ui.ch_n) {                 /* a chord was played: the CHORDS page flashes its name */
+        gw_ui.ch_n = agp_st.ch_n;
+        gw_ui.ch_t = now | 1u;
     }
     if (gw_ui.home_t && !gw_ui.home_long && (int32_t)(now - gw_ui.home_t) >= 600) {   /* HOME held: what the pad sends, as it sends it */
         gw_ui.home_long = 1;
@@ -1902,6 +2107,156 @@ static void gw_draw_fx(int all)
     }
 }
 
+/* The CHORDS page, where the pad's picture is: the chords on or off and their type; the last chord's name (white as it
+ * comes); the key's seven chords as columns, a block a note, in the pad's colours for their roots (the one played last
+ * lit), the bass under them, their numerals; STRUM as a bar from the middle (right: up, left: down). */
+static void gw_chords_scene(uint32_t now)
+{
+    int sel = agp_st.sel & 3, d, k;
+    const gw_mods_t *m = &gw_set.md[sel];
+    int kit = ag_sound_is_kit(gw_set.tr[sel].sound), mine = agp_st.ch_track == sel && agp_st.ch_root >= 0;
+    int flash = gw_ui.ch_t && (int32_t)(now - gw_ui.ch_t) < 300, st = m->ch_strum;
+    uint32_t tc = gw_tcol(sel);
+    const char *ty = AGC_TYPE_NAME[m->ch_type % AGC_TYPES];
+    char nm[16];
+    cv_text(0, 0, &FONT_XS, m->ch_on ? "CHORDS ON" : "CHORDS OFF", m->ch_on ? gw_rgb(tc, 16u) : C_GRAY);
+    cv_text(GW_PAD - text_w(&FONT_XS, ty), 0, &FONT_XS, ty, C_HI);
+    if (kit) {
+        cv_text(0, 18, &FONT_XS, "A KIT PLAYS NO CHORDS", C_DIM);
+    } else if (mine) {
+        agp_chord_name(agp_st.ch_root, agp_st.ch_ivs, agp_st.ch_m, nm);
+        cv_text((GW_PAD - text_w(&FONT_B, nm)) / 2, 16, &FONT_B, nm, flash ? C_WHITE : gw_rgb(tc, 14u));
+    } else {
+        cv_text((GW_PAD - text_w(&FONT_XS, "PLAY A KEY")) / 2, 18, &FONT_XS, "PLAY A KEY", C_DIM);
+    }
+    for (d = 0; d < 7 && !kit; d++) {               /* the key's seven chords */
+        int32_t rpc, x = 1 + d * 17;
+        uint32_t ivs, c;
+        char nu[8];
+        int n = agp_degree_chord(sel, d, &rpc, &ivs), lit = mine && agp_st.ch_deg == d;
+        if (!n)
+            continue;
+        c = gw_note_col(sel, 60 + (int)rpc);
+        for (k = 0; k < n; k++)
+            cv_rect(x, 97 - (k + 1) * 8, 15, 7, gw_rgb(c, lit ? 16u : m->ch_on ? 7u : 3u));
+        if (m->ch_bass)
+            cv_rect(x, 98, 15, 2, gw_rgb(c, lit ? 16u : 5u));
+        agp_numeral(d, ivs, n, nu);
+        cv_text(x + (15 - (int32_t)text_w(&FONT_XS, nu)) / 2, 102, &FONT_XS, nu, lit ? C_WHITE : C_GRAY);
+    }
+    cv_rect(0, 117, GW_PAD, 1, C_LINE);              /* STRUM: from the middle */
+    cv_rect(GW_PAD / 2, 114, 1, 6, C_GRAY);
+    k = (st < 0 ? -st : st) * (GW_PAD / 2 - 2) / 100;
+    if (k)
+        cv_rect(st > 0 ? GW_PAD / 2 + 1 : GW_PAD / 2 - k, 116, k, 3, gw_rgb(tc, m->ch_on ? 14u : 6u));
+}
+
+static void gw_draw_chords(uint32_t now, int all)
+{
+    int sel = agp_st.sel & 3, mine = agp_st.ch_track == sel;
+    const gw_mods_t *m = &gw_set.md[sel];
+    uint32_t h = 2166136261u, b;
+    h = gw_h(h, (uint32_t)sel);
+    h = gw_h(h, gw_set.tr[sel].sound);
+    h = gw_h(h, (uint32_t)m->ch_on << 24 | (uint32_t)m->ch_type << 16 | (uint32_t)m->ch_cplx << 8 | m->ch_bass);
+    h = gw_h(h, (uint32_t)(m->ch_strum + 128));
+    h = gw_h(h, gw_set.key);
+    h = gw_h(h, gw_set.scale);
+    h = gw_h(h, mine ? agp_st.ch_n : 0u);
+    h = gw_h(h, (uint32_t)(gw_ui.ch_t && (int32_t)(now - gw_ui.ch_t) < 300));
+    h = gw_h(h, 0xC4u);                           /* (not the other pictures') */
+    if (!all && h == gw_ui.h_pad)
+        return;
+    gw_ui.h_pad = h;
+    for (b = 0; b < 2u; b++) {                    /* two halves, each within the canvas */
+        cv_begin(GW_PAD, GW_PAD / 2, C_BLACK);
+        cv_oy = -(int32_t)(b * (GW_PAD / 2));
+        gw_chords_scene(now);
+        cv_oy = 0;
+        cv_blit(GW_PX, GW_PY + b * (GW_PAD / 2));
+    }
+}
+
+/* The ARP page, where the pad's picture is: the arp on or off, what it holds, its preset; its three layers as rows of
+ * steps, the hits lit in the track's colour and the step playing now white; under each its step's length, its
+ * pattern and its octave. */
+static const char *gw_step_name(int32_t len96)
+{
+    return len96 == 16 ? "1/16T" : len96 == 24 ? "1/16" : len96 == 32 ? "1/8T" : len96 == 48 ? "1/8" : len96 == 72 ? "1/8." : "?";
+}
+static void gw_arp_scene(void)
+{
+    int sel = agp_st.sel & 3, l, i, run = (int)(agp_st.arp_run >> sel & 1u);
+    const gw_mods_t *m = &gw_set.md[sel];
+    uint32_t tc = gw_tcol(sel);
+    gw_txt t;
+    cv_text(0, 0, &FONT_XS, m->arp_on ? "ARP ON" : "ARP OFF", m->arp_on ? gw_rgb(tc, 16u) : C_GRAY);
+    gw_t0(&t);
+    if (run) {
+        gw_ti(&t, agp_st.arp_held[sel]);
+        gw_ts(&t, m->arp_latch ? " LATCHED" : " HELD");
+    } else if (m->arp_latch) {
+        gw_ts(&t, "LATCH");
+    }
+    cv_text(GW_PAD - text_w(&FONT_XS, t.t), 0, &FONT_XS, t.t, C_AMB);
+    cv_text(0, 13, &FONT_XS, AGA_PRESET_NAME[m->arp_preset % AGA_PRESETS], C_HI);
+    for (l = 0; l < AGA_LAYERS; l++) {
+        int32_t steps, tr, len, y = 32 + l * 30, pitch, x;
+        uint32_t hits;
+        int on = agp_arp_layer(sel, l, &steps, &hits, &tr, &len), pos = agp_st.arp_pos[sel][l];
+        char lab[2] = {(char)('1' + l), 0};
+        cv_text(0, y - 1, &FONT_XS, lab, on ? C_GRAY : C_DIM);
+        pitch = (GW_PAD - 10) / (steps > 0 ? steps : 16);
+        for (i = 0; i < steps; i++) {
+            int hit = (int)(hits >> i & 1u), cur = run && pos == i;
+            x = 10 + i * pitch;
+            if (hit)
+                cv_rect(x, y, pitch - 1, 10, cur ? C_WHITE : gw_rgb(tc, m->arp_on ? 11u : 5u));
+            else
+                cv_rect(x, y + 4, pitch - 1, 2, cur ? C_WHITE : RGB(44, 44, 52));
+        }
+        gw_t0(&t);
+        if (on) {
+            gw_ts(&t, gw_step_name(len));
+            gw_ts(&t, "  ");
+            gw_ts(&t, AGA_PAT_NAME[agp_arp_pattern(sel, l)]);
+            if (tr) {
+                gw_ts(&t, "  ");
+                gw_tsigned(&t, tr);
+            }
+        } else {
+            gw_ts(&t, "SILENT");
+        }
+        cv_text(10, y + 12, &FONT_XS, t.t, on ? C_GRAY : C_DIM);
+    }
+}
+
+static void gw_draw_arp(int all)
+{
+    int sel = agp_st.sel & 3, l;
+    const gw_mods_t *m = &gw_set.md[sel];
+    uint32_t h = 2166136261u, b;
+    h = gw_h(h, (uint32_t)sel);
+    h = gw_h(h, gw_set.tr[sel].sound);
+    h = gw_h(h, (uint32_t)m->arp_on << 24 | (uint32_t)m->arp_preset << 16 | (uint32_t)m->arp_pat << 8 | m->arp_dens);
+    h = gw_h(h, (uint32_t)m->arp_oct << 8 | m->arp_latch);
+    h = gw_h(h, agp_st.arp_run >> sel & 1u);
+    h = gw_h(h, (uint32_t)agp_st.arp_held[sel]);
+    for (l = 0; l < AGA_LAYERS; l++)
+        h = gw_h(h, (uint32_t)agp_st.arp_pos[sel][l]);
+    h = gw_h(h, 0xA9u);                           /* (not the other pictures') */
+    if (!all && h == gw_ui.h_pad)
+        return;
+    gw_ui.h_pad = h;
+    for (b = 0; b < 2u; b++) {                    /* two halves, each within the canvas */
+        cv_begin(GW_PAD, GW_PAD / 2, C_BLACK);
+        cv_oy = -(int32_t)(b * (GW_PAD / 2));
+        gw_arp_scene();
+        cv_oy = 0;
+        cv_blit(GW_PX, GW_PY + b * (GW_PAD / 2));
+    }
+}
+
 /* a track: its number and sound, its kind (or MUTED), its two colours as a bar, how loud it is */
 static void gw_draw_tile(int i, int all)
 {
@@ -1964,7 +2319,7 @@ static void gw_draw_knobs(uint32_t now, int all)
     cv_rect(0, 0, 240, 1, C_LINE);
     for (i = 0; i < 4; i++) {
         const felucca_font_t *f = text_w(&FONT_B, val[i].t) > 56 ? &FONT_XS : &FONT_B;   /* (SCALE's longer names) */
-        uint16_t nc = page == GW_KP_SOUND && i < 3 ? gw_rgb(gw_tcol(sel), 13u)
+        uint16_t nc = (page == GW_KP_SOUND && i < 3) || page == GW_KP_CHORDS || page == GW_KP_ARP ? gw_rgb(gw_tcol(sel), 13u)
                     : page == GW_KP_FX && i < 3 ? gw_rgb(ag_fx_col(gw_set.fx[gw_ui.fx_cur % AG_FX_SLOTS][0], 0), 13u) : C_GRAY;
         cv_text(6 + i * 60, 3, &FONT_XS, name[i], nc);
         cv_text(6 + i * 60, f == &FONT_B ? 15 : 18, f, val[i].t, lit[i] ? C_WHITE : C_HI);
@@ -1988,6 +2343,10 @@ static void gw_draw_status(uint32_t now, int all)
         gw_ts(&a, "PLAY THE PAD: ITS VALUES COME IN");
     } else if (gw_set.kpage == GW_KP_FX) {
         gw_ts(&a, "TOP ROW: FX, SELECT: EFFECT");
+    } else if (gw_set.kpage == GW_KP_CHORDS) {
+        gw_ts(&a, "SEQ: ON/OFF, SELECT: TYPE");
+    } else if (gw_set.kpage == GW_KP_ARP) {
+        gw_ts(&a, "ARP: ON/OFF, SELECT: PRESET");
     } else {
         gw_ts(&a, "KNOBS: ");
         gw_ts(&a, GW_KP_NAME[gw_set.kpage]);
@@ -2262,6 +2621,10 @@ static void gw_draw(uint32_t now)
             gw_ui.pad_t = now;
             if (gw_set.kpage == GW_KP_FX)
                 gw_draw_fx(all);
+            else if (gw_set.kpage == GW_KP_CHORDS)
+                gw_draw_chords(now, all);
+            else if (gw_set.kpage == GW_KP_ARP)
+                gw_draw_arp(all);
             else
                 gw_draw_pad(all);
             for (i = 0; i < AG_TRACKS; i++)
@@ -2486,6 +2849,42 @@ int app_expect(const char *what, int *got)
         else
             return 0;
     }
+    else if (!strcmp(what, "chn"))                   /* chords played */
+        *got = (int)agp_st.ch_n;
+    else if (!strcmp(what, "chroot"))                /* the last chord's root note (-1: none) */
+        *got = agp_st.ch_root;
+    else if (!strcmp(what, "chdeg"))                 /* the key's degree it stood on (-1: none) */
+        *got = agp_st.ch_deg;
+    else if (!strcmp(what, "arpn"))                  /* notes the arps played */
+        *got = (int)agp_st.arp_n;
+    else if (!strcmp(what, "arprun"))                /* the arps playing (a bit a track) */
+        *got = (int)agp_st.arp_run;
+    else if (!strncmp(what, "arpheld", 7))           /* the notes track N's arp holds */
+        *got = agp_st.arp_held[i];
+    else if (!strncmp(what, "chon", 4))              /* a track's chords and arp settings: chonN chtypeN chcplxN */
+        *got = gw_set.md[i].ch_on;                   /* chstrumN chbassN chinvN arponN arppreN arppatN arpdensN */
+    else if (!strncmp(what, "chtype", 6))            /* arpoctN arplatN */
+        *got = gw_set.md[i].ch_type;
+    else if (!strncmp(what, "chcplx", 6))
+        *got = gw_set.md[i].ch_cplx;
+    else if (!strncmp(what, "chstrum", 7))
+        *got = gw_set.md[i].ch_strum;
+    else if (!strncmp(what, "chbass", 6))
+        *got = gw_set.md[i].ch_bass;
+    else if (!strncmp(what, "chinv", 5))
+        *got = gw_set.md[i].ch_inv;
+    else if (!strncmp(what, "arpon", 5))
+        *got = gw_set.md[i].arp_on;
+    else if (!strncmp(what, "arppre", 6))
+        *got = gw_set.md[i].arp_preset;
+    else if (!strncmp(what, "arppat", 6))
+        *got = gw_set.md[i].arp_pat;
+    else if (!strncmp(what, "arpdens", 7))
+        *got = gw_set.md[i].arp_dens;
+    else if (!strncmp(what, "arpoct", 6))
+        *got = gw_set.md[i].arp_oct;
+    else if (!strncmp(what, "arplat", 6))
+        *got = gw_set.md[i].arp_latch;
     else if (!strcmp(what, "cuts"))                  /* canvases asked taller than the canvas is (gfx.c): none */
         *got = (int)cv_cuts;
     else

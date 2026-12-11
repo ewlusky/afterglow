@@ -99,7 +99,7 @@ expect mute0 0
 # ALGO comes round to it as well; FX from SETUP opens it on the main page
 turn ALGO 3
 expect kpage 3
-turn ALGO 1
+turn ALGO 3
 expect kpage 0
 tap GLO
 tap GLO

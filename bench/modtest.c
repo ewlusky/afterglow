@@ -1,0 +1,461 @@
+/* AFTERGLOW – Smart Chords and the arp on the bench: keys and fingers in, every note the player asks of the engine
+ * out (the engine's bench-only hook), checked against the chords a key should get and Studio's own arp presets.
+ * Not part of the firmware.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *   cc -O2 -std=c99 -DAG_NOTE_HOOK=mt_note -I app -o build/modtest bench/modtest.c app/ag_play.c app/ag_engine.c \
+ *      app/ag_bank.c -lm && build/modtest */
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include "ag_play.h"
+
+static int fails, checks;
+static void check(int ok, const char *what) { checks++; if (!ok) { fails++; printf("FAIL %s\n", what); } else printf("ok   %s\n", what); }
+
+/* ---- every note asked of the engine ---------------------------------------------------------------------------- */
+typedef struct { int blk, on; uint32_t id; int track, note; float v; } ev_t;
+#define EVN 40000
+static ev_t EV[EVN];
+static int nev, blk;
+void mt_note(int on, uint32_t id, int track, int note, float v)
+{
+  if (nev < EVN) { ev_t *e = &EV[nev++]; e->blk = blk; e->on = on; e->id = id; e->track = track; e->note = note; e->v = v; }
+}
+static float L[256], R[256];
+static void block(void)
+{
+  agp_block(256);
+  ag_block_begin(256); ag_block_voices(0, AG_SPLIT, 0); ag_block_voices(AG_SPLIT, AG_VOICES, 1); ag_block_end(L, R);
+  blk++;
+}
+static void blocks(int n) { for (int i = 0; i < n; i++) block(); }
+static int ons(int from, int track, int *note, int *at, uint32_t *id, int max)   /* the notes started since from */
+{
+  int n = 0;
+  for (int i = from; i < nev && n < max; i++)
+    if (EV[i].on && (track < 0 || EV[i].track == track)) { if (note) note[n] = EV[i].note; if (at) at[n] = EV[i].blk; if (id) id[n] = EV[i].id; n++; }
+  return n;
+}
+static void sorti(int *v, int n) { for (int i = 1; i < n; i++) { int x = v[i], j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; } }
+static int same(const int *a, const int *b, int n) { for (int i = 0; i < n; i++) if (a[i] != b[i]) return 0; return 1; }
+static void list(char *o, int on, const int *v, int n) { int at = 0; o[0] = 0; for (int i = 0; i < n && at < on - 6; i++) at += snprintf(o + at, (size_t)(on - at), "%s%d", i ? " " : "", v[i]); }
+
+static void reset(void)
+{
+  ag_engine_init(44100.0f); agp_init(44100.0f);
+  agp_post(PE_PANIC, 0, 0); blocks(2);
+  memset((void *)&agp_set, 0, sizeof agp_set);
+  ag_prm.tr[0].sound = 0; ag_prm.tr[1].sound = 21; ag_prm.tr[2].sound = 10; ag_prm.tr[3].sound = 28;   /* AFTERGLOW, WARM PAD, SUB PRESS, GLOW 808 */
+  ag_prm.tempo = 120.0f;
+  agp_set.scale = 1;                                 /* C MINOR */
+  for (int t = 0; t < AG_TRACKS; t++) {
+    agp_set.ch[t].type = AGC_SCALE; agp_set.ch[t].cplx = AGC_TRIAD;
+    agp_set.arp[t].preset = 0; agp_set.arp[t].density = 50; agp_set.arp[t].octaves = 1;
+  }
+  agp_post(PE_SELECT, 0, 0); blocks(4);
+  nev = 0;
+}
+static int key_of(int note) { return note - 53; }   /* the FM-1's keys: F3 = key 0, octave 0 */
+
+/* one key down and up: the chord it sounds, sorted */
+static int chord_of(int note, int vel, int *out)
+{
+  int from = nev;
+  agp_post(PE_KEY, key_of(note), vel); blocks(2);
+  int n = ons(from, -1, out, 0, 0, 16);
+  agp_post(PE_KEY, key_of(note), 0); blocks(2);
+  sorti(out, n);
+  return n;
+}
+static void want_chord(int note, int vel, const int *want, int wn, const char *what)
+{
+  int got[16], n = chord_of(note, vel, got);
+  char m[200], g[80], w[80];
+  list(g, sizeof g, got, n); list(w, sizeof w, want, wn);
+  snprintf(m, sizeof m, "%s: %s (want %s)", what, g, w);
+  check(n == wn && same(got, want, wn), m);
+}
+static void want_name(int root, int type, int cx, const char *want)
+{
+  int32_t rpc; uint32_t ivs; char nm[16], m[160];
+  agp_set.ch[0].type = type; agp_set.ch[0].cplx = cx;
+  agp_set.key = root;                                /* (degree 0 of the key: the shape on the key's root) */
+  int n = agp_degree_chord(0, 0, &rpc, &ivs);
+  agp_chord_name(rpc, ivs, n, nm);
+  snprintf(m, sizeof m, "name: %s %s on %s is %s (want %s)", AGC_TYPE_NAME[type], AGC_CPLX_NAME[cx], AGP_KEY_NAME[root], nm, want);
+  check(!strcmp(nm, want), m);
+}
+/* the arp's notes on track t between two marks: their notes, blocks, ids */
+static int arp_ons(int from, int t, int *note, int *at, int *layer, int max)
+{
+  int n = 0;
+  for (int i = from; i < nev && n < max; i++)
+    if (EV[i].on && EV[i].track == t && EV[i].id >= 0x400u) {
+      if (note) note[n] = EV[i].note;
+      if (at) at[n] = EV[i].blk;
+      if (layer) layer[n] = (int)(((EV[i].id - 0x400u) >> 4) % 3u);
+      n++;
+    }
+  return n;
+}
+
+int main(void)
+{
+  char m[240];
+  /* ===================================================================== Smart Chords */
+  reset();
+  { int got[16], n = chord_of(60, 100, got); check(n == 1 && got[0] == 60, "chords off: a key plays its one note"); }
+  agp_set.ch[0].on = 1;
+  { int w[] = { 60, 63, 67 }; want_chord(60, 100, w, 3, "C minor, SMART TRIAD on C"); }
+  { int w[] = { 62, 65, 68 }; want_chord(62, 100, w, 3, "on D: D diminished"); }
+  { int w[] = { 63, 67, 70 }; want_chord(63, 100, w, 3, "on E-flat: E-flat major"); }
+  { int w[] = { 67, 70, 74 }; want_chord(67, 100, w, 3, "on G: G minor (natural minor)"); }
+  { int w[] = { 66, 70, 73 }; want_chord(66, 100, w, 3, "on F#, not of the key: a major triad (a dominant's)"); }
+  agp_set.ch[0].cplx = AGC_SEVENTH;
+  { int w[] = { 60, 63, 67, 70 }; want_chord(60, 100, w, 4, "SEVENTH on C: Cm7"); }
+  { int w[] = { 68, 72, 75, 79 }; want_chord(68, 100, w, 4, "SEVENTH on A-flat: Abmaj7"); }
+  { int w[] = { 66, 70, 73, 76 }; want_chord(66, 100, w, 4, "SEVENTH on F#: a dominant seventh"); }
+  agp_set.ch[0].cplx = AGC_NINTH;
+  { int w[] = { 60, 63, 67, 70, 74 }; want_chord(60, 100, w, 5, "NINTH on C: Cm9"); }
+  agp_set.ch[0].cplx = AGC_ELEVENTH;
+  { int w[] = { 60, 63, 67, 70, 74, 77 }; want_chord(60, 100, w, 6, "ELEVENTH on C: Cm11"); }
+  agp_set.ch[0].cplx = AGC_FIFTH;
+  { int w[] = { 60, 67 }; want_chord(60, 100, w, 2, "FIFTH on C: two notes, C and G"); }
+  { int w[] = { 62, 68 }; want_chord(62, 100, w, 2, "FIFTH on D: the key's own fifth (A-flat)"); }
+  agp_set.ch[0].cplx = AGC_DYNAMIC;
+  { int g[16]; int a = chord_of(60, 30, g), b = chord_of(60, 80, g), c = chord_of(60, 125, g);
+    snprintf(m, sizeof m, "DYNAMIC: soft %d notes, middling %d, hard %d (want 3, 4, 5)", a, b, c); check(a == 3 && b == 4 && c == 5, m); }
+  agp_set.ch[0].cplx = AGC_TRIAD;
+  agp_set.ch[0].type = AGC_MAJOR; { int w[] = { 62, 66, 69 }; want_chord(62, 100, w, 3, "MAJOR on D: D major"); }
+  agp_set.ch[0].type = AGC_SUS4; { int w[] = { 60, 65, 67 }; want_chord(60, 100, w, 3, "SUS4 on C"); }
+  agp_set.ch[0].type = AGC_SUS2; { int w[] = { 60, 62, 67 }; want_chord(60, 100, w, 3, "SUS2 on C"); }
+  agp_set.ch[0].type = AGC_AUG; { int w[] = { 60, 64, 68 }; want_chord(60, 100, w, 3, "AUG on C"); }
+  agp_set.ch[0].cplx = AGC_SEVENTH;
+  agp_set.ch[0].type = AGC_DIM; { int w[] = { 60, 63, 66, 69 }; want_chord(60, 100, w, 4, "DIM SEVENTH on C: Cdim7"); }
+  agp_set.ch[0].type = AGC_M7B5; { int w[] = { 60, 63, 66, 70 }; want_chord(60, 100, w, 4, "HALF DIM SEVENTH on C: Cm7b5"); }
+  agp_set.ch[0].type = AGC_SCALE; agp_set.ch[0].cplx = AGC_TRIAD;
+  agp_set.ch[0].bass = 1; { int w[] = { 48, 60, 63, 67 }; want_chord(60, 100, w, 4, "ADD BASS: the root an octave under"); }
+  agp_set.ch[0].bass = 0;
+  agp_set.scale = 7; { int w[] = { 60, 63, 67 }; want_chord(60, 100, w, 3, "PENTA MIN: C gets C minor (from the minor scale)"); }
+  agp_set.scale = 8; { int w[] = { 66, 70, 73 }; want_chord(66, 100, w, 3, "BLUES: its F# is not of C minor: a major triad"); }
+  agp_set.scale = 9; { int w[] = { 62, 66, 69 }; want_chord(62, 100, w, 3, "CHROMATIC: every note a major triad"); }
+  agp_set.scale = 0; agp_set.key = 2;
+  { int w[] = { 64, 67, 71 }; want_chord(64, 100, w, 3, "D MAJOR: E gets E minor (ii)"); }
+  { int w[] = { 73, 76, 79 }; want_chord(73, 100, w, 3, "D MAJOR: C# gets C# diminished (vii)"); }
+  agp_set.key = 0; agp_set.scale = 1;
+
+  /* AUTO INVERT: each chord turned to the nearest of its inversions (after a restart: the first as played) */
+  reset(); agp_set.ch[0].on = 1; agp_set.ch[0].invert = 1;
+  { int w[] = { 60, 63, 67 }; want_chord(60, 100, w, 3, "AUTO INVERT: the first chord as played (Cm)"); }
+  { int w[] = { 60, 65, 68 }; want_chord(65, 100, w, 3, "then F minor turned to C F Ab, nearest Cm"); }
+  { int w[] = { 62, 67, 70 }; want_chord(67, 100, w, 3, "then G minor to D G Bb"); }
+  { int w[] = { 60, 63, 67 }; want_chord(60, 100, w, 3, "and back to C minor as it was"); }
+  { int g[16]; int far = 0;                          /* it never wanders: a walk round the circle of fifths stays near */
+    static const int8_t W[12] = { 60, 65, 70, 63, 68, 61, 66, 71, 64, 69, 62, 67 };
+    for (int r = 0; r < 3; r++) for (int i = 0; i < 12; i++) { int n = chord_of(W[i], 100, g); float c = 0; for (int j = 0; j < n; j++) c += (float)g[j]; c /= (float)n; if (c - (float)W[i] - 4.0f > 9.5f || (float)W[i] + 4.0f - c > 9.5f) far++; }
+    snprintf(m, sizeof m, "AUTO INVERT: 36 chords round the fifths, %d strayed over 9 semitones from where played", far); check(far == 0, m); }
+  agp_set.ch[0].invert = 0;
+
+  /* STRUM: up, 120 ms a note at 100 (5292 frames: 20.7 blocks); down at -50, 60 ms */
+  agp_set.ch[0].strum = 100;
+  { int from = nev, nt[8], at[8];
+    agp_post(PE_KEY, key_of(60), 100); blocks(60);
+    int n = ons(from, 0, nt, at, 0, 8);
+    snprintf(m, sizeof m, "STRUM 100: %d notes, %d %d %d at blocks +0 +%d +%d (want 60 63 67, about +21 +41)", n, nt[0], n > 1 ? nt[1] : -1, n > 2 ? nt[2] : -1, n > 1 ? at[1] - at[0] : -1, n > 2 ? at[2] - at[0] : -1);
+    check(n == 3 && nt[0] == 60 && nt[1] == 63 && nt[2] == 67 && at[1] - at[0] >= 20 && at[1] - at[0] <= 22 && at[2] - at[0] >= 40 && at[2] - at[0] <= 42, m);
+    agp_post(PE_KEY, key_of(60), 0); blocks(4); }
+  agp_set.ch[0].strum = -50;
+  { int from = nev, nt[8], at[8];
+    agp_post(PE_KEY, key_of(60), 100); blocks(30);
+    int n = ons(from, 0, nt, at, 0, 8);
+    snprintf(m, sizeof m, "STRUM -50: down, %d %d %d at +0 +%d +%d (want 67 63 60, about +10 +21)", nt[0], n > 1 ? nt[1] : -1, n > 2 ? nt[2] : -1, n > 1 ? at[1] - at[0] : -1, n > 2 ? at[2] - at[0] : -1);
+    check(n == 3 && nt[0] == 67 && nt[1] == 63 && nt[2] == 60 && at[1] - at[0] >= 9 && at[1] - at[0] <= 11 && at[2] - at[0] >= 20 && at[2] - at[0] <= 22, m);
+    agp_post(PE_KEY, key_of(60), 0); blocks(4); }
+  agp_set.ch[0].strum = 100;
+  { int from = nev;
+    agp_post(PE_KEY, key_of(60), 100); blocks(25); agp_post(PE_KEY, key_of(60), 0); blocks(60);
+    int n = ons(from, 0, 0, 0, 0, 8), offs = 0;
+    for (int i = from; i < nev; i++) if (!EV[i].on) offs++;
+    snprintf(m, sizeof m, "a strum let go half way: %d of 3 notes started, %d let go, the rest never start", n, offs);
+    check(n == 2 && offs == 2, m); }
+  agp_set.ch[0].strum = 0;
+  blocks(400);
+
+  /* the sounds that cannot: a mono bass plays its one note, a kit its drum */
+  agp_set.ch[2].on = 1; agp_post(PE_SELECT, 2, 0); blocks(1);
+  { int g[16]; int n = chord_of(60, 100, g); check(n == 1 && g[0] == 60, "a mono sound (SUB PRESS): chords on, one note"); }
+  agp_set.ch[3].on = 1; agp_post(PE_SELECT, 3, 0); blocks(1);
+  { int from = nev; agp_post(PE_KEY, 0, 100); blocks(2); int nt[8]; int n = ons(from, 3, nt, 0, 0, 8); agp_post(PE_KEY, 0, 0); blocks(2);
+    check(n == 1 && nt[0] == 36, "a kit: chords on, the key plays its drum"); }
+  agp_post(PE_SELECT, 0, 0); blocks(400);
+
+  /* a finger on the pad: its glide bends every note of its chord */
+  agp_set.pad_link = 1;
+  agp_midi_pad(0xB1, 74, 64); agp_midi_pad(0x91, 60, 90); blocks(2);
+  agp_midi_pad(0xE1, 0, 72); blocks(6);              /* 6 semitones up */
+  { int ok = 0, all = 0;
+    for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0) { all++; if (fabsf(ag_st.v_pitch[v] - (float)ag_st.v_note[v] - 6.0f) < 0.1f) ok++; }
+    snprintf(m, sizeof m, "a finger's glide bends all %d notes of its chord (%d of them 6 semitones up)", all, ok); check(all == 3 && ok == 3, m); }
+  agp_midi_pad(0x81, 60, 40); blocks(600);
+  check(ag_st.voices == 0, "and its chord ends with it");
+
+  /* the screen's chord: its name, its degree, the key's chords as numerals */
+  { int g[16]; chord_of(68, 100, g); char nm[16];
+    agp_chord_name(agp_st.ch_root, agp_st.ch_ivs, agp_st.ch_m, nm);
+    snprintf(m, sizeof m, "the last chord for the screen: %s on degree %d (want Ab on 5)", nm, agp_st.ch_deg); check(!strcmp(nm, "Ab") && agp_st.ch_deg == 5, m); }
+  { const char *WANT[7] = { "Cm", "Ddim", "Eb", "Fm", "Gm", "Ab", "Bb" }, *WN[7] = { "i", "iio", "III", "iv", "v", "VI", "VII" };
+    int ok = 1; char got[100] = "", nm[16], nu[8];
+    for (int d = 0; d < 7; d++) { int32_t r; uint32_t iv; int n = agp_degree_chord(0, d, &r, &iv); agp_chord_name(r, iv, n, nm); agp_numeral(d, iv, n, nu);
+      if (strcmp(nm, WANT[d]) || strcmp(nu, WN[d])) ok = 0;
+      strcat(got, nm); strcat(got, "/"); strcat(got, nu); strcat(got, " "); }
+    snprintf(m, sizeof m, "C minor's seven chords: %s", got); check(ok, m); }
+  want_name(0, AGC_SCALE, AGC_SEVENTH, "Cm7");      /* (key C, scale MINOR) */
+  agp_set.scale = 0;
+  want_name(0, AGC_SCALE, AGC_SEVENTH, "Cmaj7");
+  want_name(5, AGC_SCALE, AGC_ELEVENTH, "Fmaj11");  /* (F major's I: F A C E G Bb, the eleventh plain) */
+  agp_set.scale = 4;
+  want_name(7, AGC_SCALE, AGC_ELEVENTH, "G11");     /* (G mixolydian's I: G B D F A C) */
+  agp_set.scale = 0;
+  want_name(0, AGC_SCALE, AGC_NINTH, "Cmaj9");
+  want_name(0, AGC_MAJOR, AGC_ELEVENTH, "Cmaj9#11");
+  want_name(0, AGC_MINOR, AGC_ELEVENTH, "Cm11");
+  want_name(0, AGC_DIM, AGC_SEVENTH, "Cdim7");
+  want_name(0, AGC_M7B5, AGC_SEVENTH, "Cm7b5");
+  want_name(0, AGC_AUG, AGC_SEVENTH, "Caug7");
+  want_name(0, AGC_SUS4, AGC_NINTH, "C9sus4");
+  want_name(0, AGC_SUS2, AGC_SEVENTH, "C7sus2");
+  want_name(0, AGC_MAJOR, AGC_FIFTH, "C5");
+  want_name(10, AGC_MAJOR, AGC_TRIAD, "A#");        /* (a key named with a sharp keeps its sharps) */
+  agp_set.scale = 1;
+  want_name(10, AGC_MINOR, AGC_SEVENTH, "A#m7");
+  want_name(7, AGC_SCALE, AGC_TRIAD, "Gm");         /* (G minor: flats, but G is G) */
+  agp_set.key = 0; agp_set.ch[0].type = AGC_SCALE; agp_set.ch[0].cplx = AGC_TRIAD;
+
+  /* ===================================================================== the arp */
+  reset();
+  /* Studio's rhythm rule, from its own presets: the "linear" ones fill every step exactly once */
+  { static const int LIN[3] = { 2, 4, 6 };            /* 2 PART 16THS, 2 PART LINEAR, 3 PART LINEAR */
+    for (int q = 0; q < 3; q++) {
+      agp_set.arp[0].preset = LIN[q];
+      uint32_t all = 0, twice = 0; int32_t st, tr, ln; uint32_t b;
+      for (int l = 0; l < AGA_LAYERS; l++) { agp_arp_layer(0, l, &st, &b, &tr, &ln); twice |= all & b; all |= b; }
+      snprintf(m, sizeof m, "%s: its layers' hits fill all 16 steps once (all %04X, twice %04X)", AGA_PRESET_NAME[LIN[q]], all, twice);
+      check(all == 0xFFFFu && twice == 0, m);
+    }
+    agp_set.arp[0].preset = 9;
+    int32_t st, tr, ln; uint32_t b; char s1[40] = "";
+    agp_arp_layer(0, 0, &st, &b, &tr, &ln);
+    for (int i = 0; i < st; i++) s1[i] = (b >> i & 1u) ? 'x' : '.';
+    s1[st] = 0;
+    snprintf(m, sizeof m, "WONKY RHYTHM's first layer: E(11,16) %s", s1); check(!strcmp(s1, "x.xx.xx.xx.xx.xx") && ln == 24 && tr == 0, m);
+    agp_arp_layer(0, 1, &st, &b, &tr, &ln); check(st == 16 && ln == 72 && tr == -12, "its second: 16 dotted eighths, an octave down");
+    agp_arp_layer(0, 2, &st, &b, &tr, &ln); check(st == 24 && ln == 32 && tr == 12, "its third: 24 eighth triplets, an octave up");
+    agp_set.arp[0].preset = 0; }
+
+  /* BASIC 16THS at 120 BPM: a sixteenth = 5512.5 frames = 21.53 blocks; UP DOWN over C E G */
+  agp_set.arp[0].on = 1; blocks(2);
+  { int from = nev, nt[64], at[64];
+    agp_post(PE_KEY, key_of(60), 100); agp_post(PE_KEY, key_of(64), 100); agp_post(PE_KEY, key_of(67), 100);
+    blocks(22 * 8);
+    int n = arp_ons(from, 0, nt, at, 0, 64);
+    static const int W[8] = { 60, 64, 67, 64, 60, 64, 67, 64 };
+    char g[100]; list(g, sizeof g, nt, n < 8 ? n : 8);
+    snprintf(m, sizeof m, "BASIC 16THS, UP DOWN over C E G: %s (want 60 64 67 64 60 64 67 64)", g);
+    check(n >= 8 && same(nt, W, 8), m);
+    int bad = 0; for (int i = 1; i < 8; i++) if (at[i] - at[i - 1] < 21 || at[i] - at[i - 1] > 22) bad++;
+    snprintf(m, sizeof m, "a sixteenth apart: 21 or 22 blocks each (%d off)", bad); check(!bad, m);
+    check(agp_st.arp_run == 1u && agp_st.arp_held[0] == 3, "it runs, holding three notes");
+    int dir = 0; for (int i = from; i < nev; i++) { if (EV[i].track != 0 && EV[i].on) continue; }
+    (void)dir; }
+  /* no drift: the 64th sixteenth lands at 63 x 21.533 blocks after the first */
+  { int from = nev, at[200];
+    blocks(22 * 70);
+    int n = arp_ons(from, 0, 0, at, 0, 200);
+    double want = 63.0 * 5512.5 / 256.0;
+    snprintf(m, sizeof m, "64 sixteenths later: %d blocks (want %.1f, within 1)", n >= 64 ? at[63] - at[0] : -1, want);
+    check(n >= 64 && fabs((double)(at[63] - at[0]) - want) <= 1.0, m); }
+  /* tied: each note lets go just before the next */
+  { int from = nev, onb = -1, overlap = 0, cnt = 0; uint32_t cur = 0;
+    blocks(22 * 16);
+    for (int i = from; i < nev; i++) {
+      if (EV[i].track >= 0 && EV[i].track != 0) continue;
+      if (EV[i].on && EV[i].id >= 0x400u) { if (cur) overlap++; cur = EV[i].id; onb = EV[i].blk; cnt++; }
+      else if (!EV[i].on && EV[i].id == cur) { if (EV[i].blk - onb < 18) overlap += 100; cur = 0; }
+    }
+    snprintf(m, sizeof m, "tied: %d notes, each let go before the next starts and not before 18 blocks (%d wrong)", cnt, overlap); check(cnt >= 15 && !overlap, m); }
+  /* let go (no latch): it stops */
+  agp_post(PE_KEY, key_of(60), 0); agp_post(PE_KEY, key_of(64), 0); agp_post(PE_KEY, key_of(67), 0); blocks(2);
+  { int from = nev; blocks(100); check(arp_ons(from, 0, 0, 0, 0, 10) == 0 && agp_st.arp_run == 0, "let go: the arp stops"); }
+
+  /* patterns over C E G B: DOWN, UP UP DOWN, DOWN DOWN UP, two octaves, DOWN UP (each a cycle of its own length) */
+  { static const struct { int pat, oct, per; int want[8]; const char *name; } P[] = {
+      { AGA_DOWN, 1, 4, { 71, 67, 64, 60 }, "DOWN" },
+      { AGA_UPUPDOWN, 1, 8, { 60, 64, 67, 64, 67, 71, 67, 71 }, "UP UP DOWN" },
+      { AGA_DOWNDOWNUP, 1, 8, { 71, 67, 64, 67, 64, 60, 64, 60 }, "DOWN DOWN UP" },
+      { AGA_UP, 2, 8, { 60, 64, 67, 71, 72, 76, 79, 83 }, "UP over two octaves" },
+      { AGA_DOWNUP, 1, 6, { 71, 67, 64, 60, 64, 67 }, "DOWN UP" } };
+    for (unsigned q = 0; q < sizeof P / sizeof P[0]; q++) {
+      agp_set.arp[0].pattern = P[q].pat; agp_set.arp[0].octaves = P[q].oct;
+      int from;
+      agp_post(PE_KEY, key_of(60), 100); agp_post(PE_KEY, key_of(64), 100); agp_post(PE_KEY, key_of(67), 100); agp_post(PE_KEY, key_of(71), 100);
+      blocks(1); from = nev; blocks(22 * 12);
+      int nt[64], n = arp_ons(from, 0, nt, 0, 0, 64), ok = 0;
+      agp_post(PE_KEY, key_of(60), 0); agp_post(PE_KEY, key_of(64), 0); agp_post(PE_KEY, key_of(67), 0); agp_post(PE_KEY, key_of(71), 0); blocks(100);
+      for (int st = 0; st + 8 <= n && !ok; st++)       /* (8 notes running that follow the cycle, from any place in it) */
+        for (int r = 0; r < P[q].per && !ok; r++) { int g = 1; for (int i = 0; i < 8; i++) if (nt[st + i] != P[q].want[(r + i) % P[q].per]) g = 0; ok = g; }
+      char g[100]; list(g, sizeof g, nt, n < 9 ? n : 9);
+      snprintf(m, sizeof m, "pattern %s: %s", P[q].name, g); check(ok, m);
+    }
+    agp_set.arp[0].pattern = AGA_PRESET; agp_set.arp[0].octaves = 1; }
+  agp_set.arp[0].pattern = AGA_PLAYED;
+  { int from;
+    agp_post(PE_KEY, key_of(67), 100); blocks(3); agp_post(PE_KEY, key_of(60), 100); blocks(3); agp_post(PE_KEY, key_of(64), 100);
+    blocks(1); from = nev; blocks(22 * 7);
+    int nt[64], n = arp_ons(from, 0, nt, 0, 0, 64), ok = 0;
+    for (int st = 0; st + 6 <= n && !ok; st++) {
+      static const int W[3] = { 67, 60, 64 };
+      for (int r = 0; r < 3 && !ok; r++) { int g = 1; for (int i = 0; i < 6; i++) if (nt[st + i] != W[(r + i) % 3]) g = 0; ok = g; }
+    }
+    char g[100]; list(g, sizeof g, nt, n < 7 ? n : 7);
+    snprintf(m, sizeof m, "AS PLAYED: G, then C, then E: %s", g); check(ok, m);
+    agp_post(PE_KEY, key_of(67), 0); agp_post(PE_KEY, key_of(60), 0); agp_post(PE_KEY, key_of(64), 0); blocks(100); }
+  agp_set.arp[0].pattern = AGA_RANDOM;
+  { int from;
+    agp_post(PE_KEY, key_of(60), 100); agp_post(PE_KEY, key_of(64), 100); agp_post(PE_KEY, key_of(67), 100);
+    blocks(1); from = nev; blocks(22 * 64);
+    int nt[80], n = arp_ons(from, 0, nt, 0, 0, 80), rep = 0, seen[3] = { 0, 0, 0 };
+    for (int i = 1; i < n; i++) if (nt[i] == nt[i - 1]) rep++;
+    for (int i = 0; i < n; i++) seen[nt[i] == 60 ? 0 : nt[i] == 64 ? 1 : 2]++;
+    snprintf(m, sizeof m, "RANDOM: %d notes, never the same twice running (%d), each heard (%d %d %d)", n, rep, seen[0], seen[1], seen[2]);
+    check(n >= 60 && !rep && seen[0] > 10 && seen[1] > 10 && seen[2] > 10, m);
+    agp_set.arp[0].pattern = AGA_PERMUTE; from = nev; blocks(22 * 30);
+    n = arp_ons(from, 0, nt, 0, 0, 80);
+    int bad = 0, off = -1;
+    for (int st = 0; st < 3 && off < 0; st++) { int g = 1; for (int c = st; c + 3 <= n; c += 3) { int s2 = 0; for (int i = 0; i < 3; i++) s2 |= nt[c + i] == 60 ? 1 : nt[c + i] == 64 ? 2 : 4; if (s2 != 7) g = 0; } if (g) off = st; }
+    if (off < 0) bad = 1;
+    snprintf(m, sizeof m, "PERMUTE: every three notes all three, in an order of their own (%d notes)", n); check(n >= 27 && !bad, m);
+    agp_post(PE_KEY, key_of(60), 0); agp_post(PE_KEY, key_of(64), 0); agp_post(PE_KEY, key_of(67), 0); blocks(100); }
+  agp_set.arp[0].pattern = AGA_PRESET;
+
+  /* LATCH: the notes play on after the keys let go; new keys take their place; LATCH off: they go */
+  agp_set.arp[0].latch = 1; blocks(1);
+  agp_post(PE_KEY, key_of(60), 100); agp_post(PE_KEY, key_of(63), 100); blocks(30);
+  agp_post(PE_KEY, key_of(60), 0); agp_post(PE_KEY, key_of(63), 0); blocks(2);
+  { int from = nev; blocks(22 * 6); int n = arp_ons(from, 0, 0, 0, 0, 20);
+    snprintf(m, sizeof m, "LATCH: keys up, it plays on (%d notes, %d held)", n, agp_st.arp_held[0]); check(n >= 5 && agp_st.arp_held[0] == 2, m); }
+  agp_post(PE_KEY, key_of(67), 100); blocks(2); agp_post(PE_KEY, key_of(67), 0);
+  { int from = nev, nt[20]; blocks(22 * 4); int n = arp_ons(from, 0, nt, 0, 0, 20), only = n > 0;
+    for (int i = 0; i < n; i++) if (nt[i] != 67) only = 0;
+    snprintf(m, sizeof m, "a new key after they let go: it alone plays (%d notes, held %d)", n, agp_st.arp_held[0]); check(only && agp_st.arp_held[0] == 1, m); }
+  agp_set.arp[0].latch = 0; blocks(2);
+  { int from = nev; blocks(60); check(arp_ons(from, 0, 0, 0, 0, 10) == 0 && agp_st.arp_run == 0, "LATCH off: what was latched goes, the arp stops"); }
+
+  /* DENSITY: 100 brings the silent layers in (an octave down and up); 0 leaves the first layer one hit */
+  agp_set.arp[0].density = 100; blocks(1);
+  agp_post(PE_KEY, key_of(60), 100);
+  { int from = nev, nt[200], ly[200]; blocks(22 * 16 + 4); int n = arp_ons(from, 0, nt, 0, ly, 200), lo = 0, hi = 0, mid = 0;
+    for (int i = 0; i < n; i++) { if (nt[i] == 48) lo++; else if (nt[i] == 72) hi++; else if (nt[i] == 60) mid++; }
+    snprintf(m, sizeof m, "DENSITY 100: every step of all three layers (%d at C3, %d at C4, %d at C5 in a bar)", lo, mid, hi);
+    check(lo >= 15 && mid >= 15 && hi >= 15, m); }
+  agp_set.arp[0].density = 0; blocks(22 * 2);
+  { int from = nev; blocks(22 * 32); int n = arp_ons(from, 0, 0, 0, 0, 200);
+    snprintf(m, sizeof m, "DENSITY 0: one hit a bar (%d in two bars)", n); check(n == 2, m); }
+  agp_set.arp[0].density = 50;
+  agp_post(PE_KEY, key_of(60), 0); blocks(100);
+
+  /* WONKY RHYTHM: its three layers at their own lengths: sixteenths, dotted eighths (64.6 blocks), triplets (43.1) */
+  agp_set.arp[0].preset = 9;
+  agp_post(PE_KEY, key_of(60), 100); agp_post(PE_KEY, key_of(64), 100);
+  { int from = nev, nt[400], at[400], ly[400]; blocks(22 * 48);
+    int n = arp_ons(from, 0, nt, at, ly, 400), cnt[3] = { 0, 0, 0 }, wrong = 0, last[3] = { -1, -1, -1 };
+    for (int i = 0; i < n; i++) {
+      int l = ly[i]; cnt[l]++;
+      int want = l == 0 ? 0 : l == 1 ? -12 : 12;
+      if (nt[i] != 60 + want && nt[i] != 64 + want) wrong++;
+      if (last[l] >= 0) { double g = (double)(at[i] - last[l]) * 256.0 / 44100.0 * 8.0;   /* in sixteenths */
+        double unit = l == 0 ? 1.0 : l == 1 ? 3.0 : 4.0 / 3.0;
+        double k = g / unit; if (fabs(k - floor(k + 0.5)) * unit > 0.1) wrong++; }
+      last[l] = at[i];
+    }
+    /* three bars: layer 1 11 of 16 a bar = 33; layer 2 8 of 16 dotted eighths (12 beats) = 8; layer 3 8 of 24 triplets (8 beats) = 12 */
+    snprintf(m, sizeof m, "WONKY RHYTHM, 3 bars: %d / %d / %d notes a layer (want about 33 / 8 / 12), %d off their grid or octave", cnt[0], cnt[1], cnt[2], wrong);
+    check(cnt[0] >= 32 && cnt[0] <= 34 && cnt[1] >= 7 && cnt[1] <= 9 && cnt[2] >= 11 && cnt[2] <= 13 && !wrong, m); }
+  agp_post(PE_KEY, key_of(60), 0); agp_post(PE_KEY, key_of(64), 0); blocks(100);
+  agp_set.arp[0].preset = 0;
+
+  /* a second arp joins the first one's grid */
+  agp_set.arp[0].latch = 1; agp_set.arp[1].on = 1; agp_set.arp[1].latch = 1; blocks(1);
+  agp_post(PE_KEY, key_of(60), 100); blocks(2); agp_post(PE_KEY, key_of(60), 0); blocks(37);
+  agp_post(PE_SELECT, 1, 0); agp_post(PE_KEY, key_of(67), 100); blocks(2); agp_post(PE_KEY, key_of(67), 0);
+  { int from = nev, a0[100], a1[100]; blocks(22 * 8);
+    int n0 = arp_ons(from, 0, 0, a0, 0, 100), n1 = arp_ons(from, 1, 0, a1, 0, 100), same_b = 0;
+    for (int i = 0; i < n1; i++) for (int j = 0; j < n0; j++) if (a1[i] == a0[j]) { same_b++; break; }
+    snprintf(m, sizeof m, "a second track's arp joins the first's grid: %d of its %d notes with the first's (%d)", same_b, n1, n0);
+    check(n1 >= 6 && same_b == n1, m); }
+  agp_post(PE_PANIC, 0, 0); blocks(2);
+  { int from = nev; blocks(60); check(arp_ons(from, -1, 0, 0, 0, 10) == 0 && agp_st.arp_run == 0 && ag_st.voices == 0, "panic: every arp stops"); }
+  /* (the arp's notes: track 0 was checked above) */
+  agp_set.arp[1].on = 0; agp_set.arp[1].latch = 0; agp_post(PE_SELECT, 0, 0); blocks(2);
+
+  /* the sound changed under a latched arp: it plays on, with the new sound */
+  agp_post(PE_KEY, key_of(60), 100); blocks(2); agp_post(PE_KEY, key_of(60), 0); blocks(5);
+  agp_post(PE_TRACK_OFF, 0, 0); ag_prm.tr[0].sound = 1; blocks(2);
+  { int from = nev; blocks(22 * 4); int n = arp_ons(from, 0, 0, 0, 0, 20);
+    snprintf(m, sizeof m, "the sound changed under a latched arp: it plays on (%d notes)", n); check(n >= 3, m); }
+  agp_set.arp[0].latch = 0; blocks(100); ag_prm.tr[0].sound = 0;
+
+  /* chords into the arp: one key, its chord arpeggiated */
+  agp_set.ch[0].on = 1; agp_set.arp[0].pattern = AGA_UP; blocks(1);
+  agp_post(PE_KEY, key_of(60), 100);
+  { int from = nev, nt[64]; blocks(22 * 7); int n = arp_ons(from, 0, nt, 0, 0, 64), ok = n >= 6;
+    static const int W[3] = { 60, 63, 67 };
+    for (int i = 0; i < 6 && ok; i++) if (nt[i] != W[i % 3]) ok = 0;
+    char g[80]; list(g, sizeof g, nt, n < 6 ? n : 6);
+    snprintf(m, sizeof m, "chords into the arp: one key, C minor arpeggiated: %s", g); check(ok, m); }
+  /* the arp turned off under the held key: its chord sounds; back on: the arp again */
+  agp_set.arp[0].on = 0; blocks(3);
+  { int on = 0; for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0 && ag_st.v_amp[v] > 0.001f) on++;
+    int from = nev; blocks(22 * 3); int n = arp_ons(from, 0, 0, 0, 0, 10);
+    snprintf(m, sizeof m, "ARP off under a held key: its chord sounds (%d voices), no arp notes (%d)", on, n); check(on >= 3 && n == 0, m); }
+  agp_set.arp[0].on = 1;
+  { int from = nev; blocks(22 * 3); int n = arp_ons(from, 0, 0, 0, 0, 10); check(n >= 2, "ARP on again: the held chord goes back to it"); }
+  /* its notes move with the key's pressure */
+  agp_set.key_press = 1; agp_post(PE_KPRESS, key_of(60), 120); blocks(30);
+  { float pr = -1; for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0 && ag_st.v_amp[v] > 0.01f && ag_st.v_press[v] > pr) pr = ag_st.v_press[v];
+    snprintf(m, sizeof m, "the arp's notes press with the key (%.2f)", pr); check(pr > 0.8f, m); }
+  agp_post(PE_KEY, key_of(60), 0); blocks(100);
+  agp_set.ch[0].on = 0; agp_set.arp[0].pattern = AGA_PRESET;
+
+  /* a kit: the arp repeats its drums, no layer an octave away even with all of them in */
+  agp_set.arp[3].on = 1; agp_set.arp[3].density = 100; agp_post(PE_SELECT, 3, 0); blocks(1);
+  agp_post(PE_KEY, 0, 100);
+  { int from = nev, nt[200]; blocks(22 * 8); int n = arp_ons(from, 3, nt, 0, 0, 200), kicks = 0;
+    for (int i = 0; i < n; i++) if (nt[i] == 36) kicks++;
+    snprintf(m, sizeof m, "a kit: the arp rolls its kick on every layer (%d of %d notes the kick)", kicks, n); check(n >= 16 && kicks == n, m); }
+  agp_post(PE_KEY, 0, 0); blocks(100);
+  /* a mono bass: the arp plays it */
+  agp_set.arp[2].on = 1; agp_post(PE_SELECT, 2, 0); blocks(1);
+  agp_post(PE_KEY, key_of(48), 100); agp_post(PE_KEY, key_of(55), 100);
+  { int from = nev; blocks(22 * 6); int n = arp_ons(from, 2, 0, 0, 0, 50); snprintf(m, sizeof m, "a mono bass: the arp plays it (%d notes)", n); check(n >= 5, m); }
+  agp_post(PE_KEY, key_of(48), 0); agp_post(PE_KEY, key_of(55), 0); blocks(400);
+  check(ag_st.voices == 0, "and everything ends");
+
+  /* every preset at every pattern and density: no hang, no stuck note */
+  { int stuck = 0, played = 0;
+    for (int p = 0; p < AGA_PRESETS; p++)
+      for (int pat = 0; pat < AGA_PATS; pat += 3)
+        for (int d = 0; d <= 100; d += 50) {
+          reset(); agp_set.arp[0].on = 1; agp_set.arp[0].preset = p; agp_set.arp[0].pattern = pat; agp_set.arp[0].density = d; agp_set.arp[0].octaves = 1 + (p & 3);
+          blocks(1);
+          agp_post(PE_KEY, key_of(60), 90); agp_post(PE_KEY, key_of(63), 90); agp_post(PE_KEY, key_of(67), 90);
+          blocks(150);
+          played += arp_ons(0, 0, 0, 0, 0, 1000);
+          agp_post(PE_KEY, key_of(60), 0); agp_post(PE_KEY, key_of(63), 0); agp_post(PE_KEY, key_of(67), 0);
+          blocks(1500);
+          if (ag_st.voices != 0 || agp_st.arp_run) stuck++;
+        }
+    snprintf(m, sizeof m, "every preset x pattern x density: %d notes, %d left anything sounding", played, stuck); check(played > 1000 && !stuck, m); }
+
+  printf("%d of %d checks passed\n", checks - fails, checks);
+  return fails != 0;
+}

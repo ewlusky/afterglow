@@ -17,6 +17,42 @@ extern const char *const AGP_SCALE_NAME[AGP_SCALES];   /* the order ag_pad.c's a
 extern const char *const AGP_KEY_NAME[12];
 #define AGP_KEYS 27
 
+/* ---- Smart Chords and the arp: ROLI Studio's two note modules, a set each track (0.3) ----------------------------
+ * In Studio's order: a touch becomes a chord (Smart Chords), the chord's notes go to the arp, the arp plays them.
+ * Smart Chords: every note of the key gets the key's own chord on it (C minor: C plays C minor, D plays D diminished,
+ * E-flat plays E-flat major ...), or every note one shape; COMPLEXITY from a fifth (two notes) to an eleventh, or the
+ * strike picks; STRUM spreads the notes up or down; ADD BASS puts the root an octave under; AUTO INVERT turns each chord
+ * to sit nearest the one before. The arp: Studio's three layers, each a Euclidean rhythm of its own (steps, hits, an
+ * offset, a step length) playing the held notes in a pattern of its own, the second an octave down, the third an
+ * octave up; ten presets read from Studio's own files. */
+enum { AGC_SCALE, AGC_MAJOR, AGC_MINOR, AGC_DIM, AGC_M7B5, AGC_AUG, AGC_SUS2, AGC_SUS4, AGC_TYPES };
+enum { AGC_FIFTH, AGC_TRIAD, AGC_SEVENTH, AGC_NINTH, AGC_ELEVENTH, AGC_DYNAMIC, AGC_CPLX };
+enum { AGA_PRESET, AGA_UP, AGA_DOWN, AGA_UPDOWN, AGA_DOWNUP, AGA_UPUPDOWN, AGA_DOWNDOWNUP, AGA_PLAYED, AGA_RANDOM,
+       AGA_PERMUTE, AGA_PATS };
+#define AGA_PRESETS 10
+#define AGA_LAYERS 3
+#define AGC_STRUM_MS 120               /* STRUM at 100: this long from a note to the next */
+extern const char *const AGC_TYPE_NAME[AGC_TYPES];
+extern const char *const AGC_CPLX_NAME[AGC_CPLX];
+extern const char *const AGA_PAT_NAME[AGA_PATS];
+extern const char *const AGA_PRESET_NAME[AGA_PRESETS];
+typedef struct {
+  volatile int32_t on;                /* the track's touches become chords */
+  volatile int32_t type;              /* AGC_*: SCALE = the key's own chord on each note (Studio's Smart Chords), or one shape */
+  volatile int32_t cplx;              /* AGC_FIFTH .. AGC_ELEVENTH, or AGC_DYNAMIC: the strike picks (soft: a triad, hard: a ninth) */
+  volatile int32_t strum;             /* -100..100: 0 all at once; right: up, low to high; left: down */
+  volatile int32_t bass;              /* 1: the root an octave under the chord too */
+  volatile int32_t invert;            /* 1: each chord turned to sit nearest the one before (voice leading) */
+} agp_chords_t;
+typedef struct {
+  volatile int32_t on;
+  volatile int32_t preset;            /* 0..AGA_PRESETS-1: the three layers' rhythms, steps and patterns */
+  volatile int32_t pattern;           /* AGA_PRESET: each layer its own; else one pattern for all three */
+  volatile int32_t density;           /* 0..100: 50 = the preset's hits; less thins them out, more fills the steps */
+  volatile int32_t octaves;           /* 1..4: the held notes, then again an octave up, ... */
+  volatile int32_t latch;             /* 1: the notes play on after the fingers let go, until new ones come */
+} agp_arp_t;
+
 /* ---- what the main loop sets (it alone writes these) --------------------------------------------------------- */
 typedef struct {
   volatile int32_t key_press;         /* 1: a key's own pressure counts (the FM-1's keys feel it) */
@@ -29,6 +65,8 @@ typedef struct {
   volatile int32_t pad_notes;         /* the 5 x 5: 0 every note, the scale lit (NOISE); 1 only the scale's notes */
   volatile int32_t slide_rel;         /* 1: the pad measures slide from where the finger landed (64 there) */
   volatile int32_t tr_oct[AG_TRACKS]; /* each track's octave, -2..2 */
+  agp_chords_t ch[AG_TRACKS];         /* (0.3) each track's Smart Chords */
+  agp_arp_t arp[AG_TRACKS];           /* (0.3) and its arp */
 } agp_set_t;
 extern agp_set_t agp_set;
 
@@ -57,10 +95,19 @@ typedef struct {
   volatile uint32_t midi_n, surf_n;   /* MIDI messages in, and those of them that were fingers */
   volatile uint32_t mpe_seen;         /* bit c: a finger played on MIDI channel c + 1 */
   volatile int32_t fingers;           /* fingers on the pad now */
-  volatile int32_t sustain;           /* notes ring on (ARP held, or the sustain pedal) */
+  volatile int32_t sustain;           /* notes ring on (the sustain pedal) */
   volatile float tm[TM_COUNT];        /* the last touch: strike, press, glide (semitones), slide, lift */
   volatile uint32_t notes_n;          /* notes started (a test can count them) */
   volatile int32_t demo;              /* the phrase plays */
+  /* (0.3) the last chord heard: its track, its root note (-1: none yet), the key's degree it stands on (0..6; -1: not a
+     note of the key, or a shape), its intervals from the root (5 bits each, the first in the low bits) and how many,
+     the bass under it, and a count (a new chord: the picture flashes) */
+  volatile int32_t ch_track, ch_root, ch_deg, ch_m, ch_bass;
+  volatile uint32_t ch_ivs, ch_n;
+  volatile uint32_t arp_run;          /* bit t: track t's arp plays */
+  volatile int32_t arp_pos[AG_TRACKS][AGA_LAYERS];   /* each layer's step now */
+  volatile int32_t arp_held[AG_TRACKS];              /* the notes it plays from (held or latched) */
+  volatile uint32_t arp_n;            /* notes the arps played */
 } agp_state_t;
 extern agp_state_t agp_st;
 
@@ -80,5 +127,20 @@ void  agp_note_pos(int track, int note, float pitch, float *u, float *v);   /* w
 int   agp_in_scale(int note);
 int   agp_is_root(int note);
 int   agp_key_note(int key);                              /* the note a key of the FM-1 plays now */
+
+/* ---- chords and the arp, for the screen (they only read) ------------------------------------------------------ */
+/* a layer of track t's arp as its preset and DENSITY make it: its steps, its hits (bit i: step i), its transposition and
+   its step's length in 96ths of a beat; -> 1 when it plays at all */
+int   agp_arp_layer(int track, int layer, int32_t *steps, uint32_t *hits, int32_t *transpose, int32_t *len96);
+int   agp_arp_pattern(int track, int layer);              /* the pattern a layer walks (PRESET: the preset's own) */
+/* the chord that degree d (0..6) of the key gets on track t (Smart Chords; a shape: the shape on that degree's note;
+   DYNAMIC shown as a seventh): its root's pitch class and its intervals from the root (5 bits each, the first in the low
+   bits); -> how many notes, 0 when the scale has no such degree */
+int   agp_degree_chord(int track, int d, int32_t *root_pc, uint32_t *ivs);
+/* a chord's name from its root's pitch class and its intervals ("C", "Fm7", "Bbmaj9", "Bdim", "Gsus4", "A5"), spelt
+   with flats in a key that has them (C minor: Eb, Ab, Bb): out holds 16 */
+void  agp_chord_name(int root_pc, uint32_t ivs, int n, char *out);
+/* a degree's numeral as the chord on it is (I, ii, vii o, III+): out holds 8 */
+void  agp_numeral(int d, uint32_t ivs, int n, char *out);
 
 #endif
