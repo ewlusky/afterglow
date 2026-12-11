@@ -74,6 +74,8 @@ check() {
         echo "  node tools/bank/agbank.mjs test build/test.agb && node tools/bank/agbank.mjs hosttest build/test.agb > app/tests/5_bank.txt" >&2
         exit 1
     }
+    echo "== the page that writes a bank from Chrome (tools/bank/send.html) against agb.mjs and a stand-in FM-1"
+    node "$HERE/tools/bank/sendcheck.mjs" "$HERE/build/test.agb"
     if [ "${PAD:-0}" = 1 ]; then
         echo "== the pad's program, in ROLI's own VM"
         CHECK=1 sh "$HERE/pad/lfc/build.sh" "${LFC_WORK:-${TMPDIR:-/tmp}/ag-lfc}"

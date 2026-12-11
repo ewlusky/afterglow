@@ -13,8 +13,7 @@
 //   node agbank.mjs test OUT.agb               the made-up bank the tests use (sines and noise, nothing of anyone's)
 //   node agbank.mjs hosttest BANK.agb          the host simulator's script that writes that bank over USB and plays it
 //                                              (app/tests/5_bank.txt is its output: build.sh check keeps them in step)
-// The bank is written to the FM-1 over USB by the computer's own sender (a mode of the test tool that drives the FM-1);
-// agb.mjs makes its frames.
+// The bank is written to the FM-1 over USB by send.html (open it in Chrome or Edge); agb.mjs makes the same frames.
 //
 // CONFIG.json: { "name": "MY NOISE", "packs": "C:\\...\\noise-packs", "capacity": 386304,
 //                "sounds": [ "Pack Name/Preset Name", { "sound": "Pack/Preset", "name": "SHORT NAME", "cat": "pad",

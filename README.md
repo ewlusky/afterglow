@@ -56,9 +56,13 @@ made on your computer from sounds you own, such as your NOISE packs (any `.sfz` 
   3.2 bits a sample;
 - `info` says what a bank holds, `wav` writes its samples as the FM-1 plays them, to listen to first.
 
-The bank goes to the FM-1 over USB (SysEx, every frame answered and the whole checked before it is kept; the protocol
-is in `app/app.c`). A bank stays on the computer that made it and the FM-1 it was written to: nothing of it belongs in
-a repository or a build. SETUP's SAMPLE BANK row shows the one there.
+To write it, open `tools/bank/send.html` in Chrome or Edge (straight from the disk), press Connect, choose the `.agb`
+and press Write: over USB MIDI, every 512 bytes answered and the whole checked before the FM-1 keeps it (about 35 KB
+a second, so a full bank in 11 seconds; the sound may stutter while the flash is written). The protocol is in
+`app/app.c`, the page's half in `tools/bank/agb.mjs`. The bank stays when AFTERGLOW is reinstalled or updated; another
+firmware may write over that flash, and then AFTERGLOW simply has no bank until you write it again. A bank stays on the
+computer that made it and the FM-1 it was written to: nothing of it belongs in a repository or a build. SETUP's SAMPLE
+BANK row shows the one there.
 
 ## Building
 
