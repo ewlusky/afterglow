@@ -128,6 +128,7 @@ int ag_sound_in_bank(int s) { return s >= AG_NSOUNDS && s < AG_NSOUNDS + bank_n;
 const char *ag_sound_name(int s) { return SND(s)->name; }
 int ag_sound_cat(int s) { int c = SND(s)->cat; return c < CAT_N ? c : CAT_KEYS; }
 int ag_sound_is_kit(int s) { return SND(s)->kit != 0; }
+int ag_sound_mono(int s) { return SND(s)->mono != 0; }
 uint32_t ag_sound_col(int s, int i) { return SND(s)->col[i & 1]; }
 const char *ag_sound_macro(int s, int i) { return SND(s)->mac[i < 0 ? 0 : i > 2 ? 2 : i]; }
 int ag_sound_oct(int s) { return SND(s)->oct; }
@@ -460,11 +461,17 @@ static void glide_time(voice *v)                           /* a mono sound's leg
   v->gtime = v->s->glide * f_exp2(3.0f * route_sum(v->s, D_GLIDE, src));
 }
 
+#ifdef AG_NOTE_HOOK
+void AG_NOTE_HOOK(int on, uint32_t id, int track, int note, float v);   /* (a bench's ear on every note: never in the firmware) */
+#endif
 void ag_note_on(uint32_t id, int track, int note, float strike)
 {
   track &= 3;
   if (note < 0) note = 0;
   if (note > 127) note = 127;
+#ifdef AG_NOTE_HOOK
+  AG_NOTE_HOOK(1, id, track, note, strike);
+#endif
   const ag_sound *s = track_sound(track);
   voice *v;
   if (s->kit) {
@@ -520,6 +527,9 @@ void ag_note_off(uint32_t id, float lift)
 {
   int t = -1;
   if (!id) return;
+#ifdef AG_NOTE_HOOK
+  AG_NOTE_HOOK(0, id, -1, -1, lift);
+#endif
   if (held_find(id, &t)) held_drop(t, id);
   voice *v = voice_of(id);
   if (!v) return;

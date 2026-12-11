@@ -1,8 +1,8 @@
 # AFTERGLOW FM-1 in the host simulator: a ROLI Lightpad on the USB port (behind a powered hub), set up by AFTERGLOW.
 # When it links, AFTERGLOW's settings go out as ROLI's SysEx (MPE, channels, bend, slide, the sensitivities, key,
 # scale, octave, grid); the pad answers; its fingers then play on any channel (a pad left in single-channel mode still
-# glides); its side button steps the tracks; ARP held sustains; OCT moves the pad's grid with the keys, FX + OCT the
-# key; PAD FEEL goes to the pad; HOME held opens PAD CHECK. (The simulator's USB host is the only way in that takes
+# glides); its side button steps the tracks; ARP arpeggiates a finger held on the pad; OCT moves the pad's grid with
+# the keys, FX + OCT the key; PAD FEEL goes to the pad; HOME held opens PAD CHECK. (The simulator's USB host is the only way in that takes
 # SysEx from a script: Bluetooth is the same code past the link. The pad here never answers AFTERGLOW GRID's upload,
 # so its side button is read from ROLI's own program, as on a pad that refuses ours.)
 wait 1300
@@ -157,20 +157,32 @@ usbh pkt 070035F7
 wait 100
 expect pad_side 4
 expect sel 0
-# ARP held: a note rings on after the finger lets go, until ARP comes up; held is not a tap (no latch after)
-# (track 2's SUB PRESS: let go, it is gone in a fraction of a second)
+# ARP tapped: track 2's arp on; a finger held on the pad plays on the arp's three layers (SUB PRESS: one note at a
+# time) until it lets go. ARP held: the ARP page, and the arp stays on (held is not a tap); tapped again: off
 tap ENV
 expect sel 1
-press ARP
-wait 400
+tap ARP
+wait 30
+expect arpon1 1
 usbh midi 91 40 64
-wait 100
+wait 1200
+expect arprun 2
+expect arpheld1 1
+expect arpn >3
 usbh midi 81 40 40
-wait 800
-expect live >0
-release ARP
 wait 50
-expect sustain 0
+expect arprun 0
+press ARP
+wait 450
+expect kpage 5
+release ARP
+wait 30
+expect arpon1 1
+tap ARP
+wait 30
+expect arpon1 0
+tap HOME
+expect kpage 0
 wait 1000
 expect live 0
 tap SEL

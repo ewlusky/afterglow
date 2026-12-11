@@ -1,0 +1,226 @@
+# AFTERGLOW FM-1 in the host simulator: Smart Chords and Studio's three-layer arp, from the FM-1's own buttons.
+# SEQ tapped: the selected track's chords on or off (held: the CHORDS page); ARP tapped: its arp (held: the ARP page).
+# A key plays the key's own chord on that note (C minor: C plays Cm, D plays Ddim); the CHORDS page names it; its knobs
+# are COMPLEXITY, STRUM, ADD BASS and AUTO INVERT, SELECT the type. The arp plays the notes held on its preset's three
+# Euclidean layers; its knobs are PATTERN, DENSITY, OCTAVES and LATCH, SELECT the preset. SAVE keeps both, per track.
+wait 700
+master 4096
+wav chords_arp.wav
+peakreset
+expect sel 0
+expect kpage 0
+expect chon0 0
+expect arpon0 0
+# chords off: one key, one note
+key 7 down 100
+wait 100
+expect live 1
+key 7 up
+wait 2500
+expect live 0
+# SEQ tapped: track 1's chords on; C4 plays C minor (C Eb G), the key's first chord
+tap SEQ
+wait 30
+expect chon0 1
+key 7 down 100
+wait 100
+expect live 3
+expect chn 1
+expect chroot 60
+expect chdeg 0
+key 7 up
+wait 2500
+expect live 0
+# D4: D diminished (D F Ab), the second
+key 9 down 100
+wait 100
+expect live 3
+expect chn 2
+expect chroot 62
+expect chdeg 1
+key 9 up
+wait 2500
+# a note outside the key (C#4) still plays a chord: a major one, the way out
+key 8 down 100
+wait 100
+expect live 3
+expect chdeg -1
+key 8 up
+wait 2500
+# SEQ held: the CHORDS page, and the chords stay on (held is not a tap)
+press SEQ
+wait 450
+expect kpage 4
+release SEQ
+wait 30
+expect chon0 1
+# COMPLEXITY: SEVENTH, four notes; ADD BASS: the root an octave under them
+turn K1 1
+expect chcplx0 2
+key 7 down 100
+wait 100
+expect live 4
+wait 200
+shot chords_page.png
+key 7 up
+wait 2500
+turn K3 1
+expect chbass0 1
+key 10 down 100
+wait 100
+expect live 5
+expect chroot 63
+expect chdeg 2
+shot chords_bass.png
+key 10 up
+wait 2500
+turn K3 -1
+expect chbass0 0
+turn K1 -1
+expect chcplx0 1
+# STRUM up: the notes start one after another, low to high (UP 50: 60 ms apart)
+turn K2 10
+expect chstrum0 50
+key 7 down 100
+wait 20
+expect live 1
+wait 200
+expect live 3
+key 7 up
+wait 2500
+turn K2 -10
+expect chstrum0 0
+# SELECT: the type, MAJOR (any note plays its major chord), and back to SMART
+turn SELECT 1
+expect chtype0 1
+key 9 down 100
+wait 100
+expect live 3
+key 9 up
+wait 2500
+turn SELECT -1
+expect chtype0 0
+# a kit plays no chords: its keys are its drums
+tap EDIT
+expect sel 3
+tap SEQ
+wait 30
+expect chon3 1
+key 0 down 110
+wait 30
+expect live 1
+expect vnote 36
+key 0 up
+tap SEQ
+wait 30
+expect chon3 0
+wait 1500
+tap SEL
+expect sel 0
+# ARP tapped: track 1's arp on (WONKY RHYTHM). A key held: its chord's three notes on the preset's three layers
+tap ARP
+wait 30
+expect arpon0 1
+key 7 down 100
+wait 1500
+expect arprun 1
+expect arpheld0 3
+expect arpn >6
+key 7 up
+wait 50
+expect arprun 0
+wait 2500
+expect live 0
+# ARP held: the ARP page, the arp still on. SELECT: the preset (BASIC 16THS); PATTERN UP; OCTAVES 2; LATCH on
+press ARP
+wait 450
+expect kpage 5
+release ARP
+wait 30
+expect arpon0 1
+turn SELECT -9
+expect arppre0 0
+turn K1 1
+expect arppat0 1
+turn K3 1
+expect arpoct0 2
+turn K4 1
+expect arplat0 1
+# latched: the notes play on after the key lets go; a new key takes their place
+key 7 down 100
+wait 300
+key 7 up
+wait 900
+expect arprun 1
+expect arpheld0 3
+shot arp_page.png
+key 9 down 100
+wait 300
+key 9 up
+wait 300
+expect arprun 1
+expect arpheld0 3
+# DENSITY: fewer hits, then all of them
+turn K2 -25
+expect arpdens0 0
+wait 300
+turn K2 50
+expect arpdens0 100
+wait 300
+turn K2 -25
+expect arpdens0 50
+# ARP tapped: off, the latched notes stop
+tap ARP
+wait 50
+expect arpon0 0
+expect arprun 0
+wait 2500
+expect live 0
+# SAVE keeps the chords and the arp, a track each; a restart finds them
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 700
+expect kpage 5
+expect chon0 1
+expect chcplx0 1
+expect chinv0 1
+expect arpon0 0
+expect arppre0 0
+expect arppat0 1
+expect arpoct0 2
+expect arplat0 1
+expect arppre1 9
+expect chon3 0
+# a screen reader hears the page, the chords and the arp
+listen
+wait 100
+said TRACK 1 AFTERGLOW, CHORDS. KNOBS ARP. ARP OFF. BASIC 16THS. LATCH
+tap ARP
+wait 50
+said ARP ON BASIC 16THS
+tap ARP
+wait 50
+said ARP OFF
+press SEQ
+wait 450
+release SEQ
+wait 50
+said CHORDS PAGE SELECT: TYPE
+where
+wait 50
+said KNOBS CHORDS. CHORDS ON. SMART TRIAD
+turn SELECT 1
+wait 50
+said TYPE MAJOR
+turn SELECT -1
+wait 50
+tap SEQ
+wait 50
+said CHORDS OFF
+expect chon0 0
+wavstop
+expect peak_db_max -0.5
+expect peak_db_min -30
+expect cuts 0

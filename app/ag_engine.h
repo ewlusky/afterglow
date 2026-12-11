@@ -36,6 +36,7 @@ int ag_sound_count(void);
 const char *ag_sound_name(int s);
 int ag_sound_cat(int s);
 int ag_sound_is_kit(int s);
+int ag_sound_mono(int s);                     /* one note at a time, gliding (a bass, a lead) */
 uint32_t ag_sound_col(int s, int i);          /* its two colours (0xRRGGBB), as NOISE gave every sound two */
 const char *ag_sound_macro(int s, int i);     /* its three macros' names (K1..K3) */
 int ag_sound_oct(int s);                      /* where it plays from the note: a bass an octave down (-12) */
