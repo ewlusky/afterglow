@@ -1335,7 +1335,7 @@ static void gw_item(int it, int32_t d, gw_txt *o)
  * the selected track's three macros, named by its sound, and SPACE; MIX = the track's LEVEL, PAN and OCTAVE, and the
  * TEMPO (the echo, a kit's rolls, PLAY's phrase, the arps); KEY = KEY, SCALE, PAD NOTES and PAD FEEL; FX = the FX slot
  * last touched: its effect's X, Y and Z (named by the effect) and its LATCH (right: on without a touch, left: off);
- * CHORDS = the track's COMPLEXITY, STRUM, ADD BASS and AUTO INVERT (SELECT: the TYPE); ARP = its PATTERN, DENSITY,
+ * CHORDS = the track's SIZE (Studio's complexity), STRUM, ADD BASS and INVERT (SELECT: the TYPE); ARP = its PATTERN, DENSITY,
  * OCTAVES and LATCH (SELECT: the PRESET). No two knobs do the same.
  * Knob i of a page for track t: moved by d (0: only read), its name, its value as text */
 static int gw_knob_wide(int page, int i)          /* 0..100 */
@@ -1396,7 +1396,7 @@ static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_
     } else if (page == GW_KP_CHORDS) {
         gw_mods_t *m = &gw_set.md[t & 3];
         if (i == 0) {
-            *name = "COMPLEXITY";
+            *name = "SIZE";                          /* (Studio's COMPLEXITY: the long name runs into STRUM) */
             v = gw_step(&m->ch_cplx, d, AGC_CPLX - 1);
             gw_ts(o, AGC_CPLX_NAME[v]);
         } else if (i == 1) {                         /* STRUM: DOWN 100 .. OFF .. UP 100 */
@@ -1417,7 +1417,7 @@ static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_
             v = gw_onoff(&m->ch_bass, d);
             gw_ts(o, v ? "ON" : "OFF");
         } else {
-            *name = "AUTO INVERT";
+            *name = "INVERT";                        /* (AUTO INVERT) */
             v = gw_onoff(&m->ch_inv, d);
             gw_ts(o, v ? "ON" : "OFF");
         }

@@ -72,17 +72,17 @@ ROLI Studio's two note modules sit between a touch and the sound, one of each pe
 
 **Smart Chords** (SEQ tapped: on or off; held: the CHORDS page). Every note of the key plays the key's own chord on it,
 stacked in thirds from the scale: in C minor, C plays C minor, D plays D diminished, E flat plays E flat major. A note
-outside the key plays a dominant chord, the way out of it. AUTO INVERT turns each chord to the inversion nearest the one
+outside the key plays a dominant chord, the way out of it. INVERT turns each chord to the inversion nearest the one
 before, so a run of chords moves by small steps instead of jumping. The CHORDS page shows the key's seven chords as
 columns with their numerals (i, iio, III, iv, v, VI, VII), lights the one played and names it (Cm7, Ebmaj9, G7sus4 ..).
 A finger's glide, pressure and slide move every note of its chord. A kit plays no chords.
 
 | On the CHORDS page | What it does |
 | --- | --- |
-| K1 | COMPLEXITY: FIFTH, TRIAD, SEVENTH, NINTH, ELEVENTH, or DYNAMIC (a soft touch a triad, harder a seventh, hardest a ninth) |
+| K1 | SIZE (Studio's complexity): FIFTH, TRIAD, SEVENTH, NINTH, ELEVENTH, or DYNAMIC (a soft touch a triad, harder a seventh, hardest a ninth) |
 | K2 | STRUM: off in the middle; to the right the notes start one after another upwards, to the left downwards (up to 120 ms apart) |
 | K3 | ADD BASS: the root an octave under the chord |
-| K4 | AUTO INVERT, on as it comes |
+| K4 | INVERT (Studio's auto invert), on as it comes |
 | SELECT | the type: SMART (the key's own chords), or every note one shape: MAJOR, MINOR, DIM, HALF DIM, AUG, SUS2, SUS4 |
 
 **The arp** (ARP tapped: on or off; held: the ARP page). The notes held, a chord's too, play on Studio's three layers at

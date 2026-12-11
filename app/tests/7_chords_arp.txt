@@ -1,7 +1,7 @@
 # AFTERGLOW FM-1 in the host simulator: Smart Chords and Studio's three-layer arp, from the FM-1's own buttons.
 # SEQ tapped: the selected track's chords on or off (held: the CHORDS page); ARP tapped: its arp (held: the ARP page).
 # A key plays the key's own chord on that note (C minor: C plays Cm, D plays Ddim); the CHORDS page names it; its knobs
-# are COMPLEXITY, STRUM, ADD BASS and AUTO INVERT, SELECT the type. The arp plays the notes held on its preset's three
+# are SIZE (Studio's complexity), STRUM, ADD BASS and INVERT, SELECT the type. The arp plays the notes held on its preset's three
 # Euclidean layers; its knobs are PATTERN, DENSITY, OCTAVES and LATCH, SELECT the preset. SAVE keeps both, per track.
 wait 700
 master 4096
@@ -54,7 +54,7 @@ expect kpage 4
 release SEQ
 wait 30
 expect chon0 1
-# COMPLEXITY: SEVENTH, four notes; ADD BASS: the root an octave under them
+# SIZE: SEVENTH, four notes; ADD BASS: the root an octave under them
 turn K1 1
 expect chcplx0 2
 key 7 down 100
