@@ -121,7 +121,9 @@ export function prepare(x, rate, o) {
   let loop = -1
   if (!o.oneshot) {
     const want = Math.max(R(o.loop || 0.25), 4 * SLICE), X = Math.min(R(0.06), want / 2)
-    let S0 = Math.max(X, R(Math.max(o.keep ?? 0.5, a.attack + 0.05)))
+    // the loop starts after the attack, but a slow swell (a choir's 7 s) is not kept whole: at most 0.4 s more
+    const keep = o.keep ?? 0.5
+    let S0 = Math.max(X, R(Math.min(Math.max(keep, a.attack + 0.05), keep + 0.4)))
     if (S0 + want > y.length) S0 = Math.max(X, Math.floor((y.length - want) / SLICE) * SLICE)
     if (S0 >= X && S0 + want <= y.length) {
       // the start and length whose crossfade windows sound most alike (a start a slice either way, the length too)
@@ -320,25 +322,42 @@ function kitSound(name, colours, gain) {
       [S.M3, D.REL, 0, -90]] }
 }
 const shortName = (s, n = 15) => s.toUpperCase().replace(/[^ -~]/g, ' ').replace(/\s+(4X4|2X2)$/, '').replace(/\s+/g, ' ').trim().slice(0, n).trim()
-// a pad's name in 8 letters: the words the kit's own name has left out ("Test Kick" in "Test Kit" -> KICK)
-const padName = (s, kit = '') => {
+// a pad's name in 8 letters: the words the kit's own name has left out ("Test Kick" in "Test Kit" -> KICK), without
+// numbers and the words sample files carry ("001 Rza Roli Nor-Vin-Kit Kick Sl-01" -> KICK), shortened, whole words
+const PAD_DROP = new Set(['ROLI', 'NOR', 'VIN', 'KIT', 'SL', 'STEM', 'NORMAL', 'VINTAGE', 'NOISE', 'BLOCKS', 'SAMPLE', 'DRUM',
+  'DRUMS', 'ONESHOT', 'ONE', 'SHOT', 'HIT', 'WAV'])
+const PAD_SHORT = { HHC: 'HAT', HHO: 'OPEN HAT', HIHAT: 'HAT', CLOSED: 'CL', OPEN: 'OPEN', GUITAR: 'GTR', PIANO: 'PNO',
+  ACOUSTIC: 'AC', CYMBAL: 'CYM', PERCUSSION: 'PERC', TAMBOURINE: 'TAMB', COWBELL: 'COWBL', SHAKER: 'SHAKE', LOUDER: 'LOUD' }
+export const padName = (s, kit = '') => {
   const kw = new Set(kit.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean))
-  const w = s.toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(Boolean)
-  const own = w.filter((x) => !kw.has(x))
-  return (own.length ? own : w).join(' ').slice(0, 8).trim()
+  const w = s.toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter((x) => x && !/^\d+$/.test(x))
+  const keep = (list) => list.filter((x) => !PAD_DROP.has(x)).map((x) => PAD_SHORT[x] ?? x.replace(/(\D)\d+$/, '$1'))
+  let own = keep(w.filter((x) => !kw.has(x)))
+  if (!own.length) own = keep(w)
+  if (!own.length) own = w
+  let out = ''
+  for (const x of own) { const t = out ? `${out} ${x}` : x; if (t.length > 8) break; out = t }
+  return out || (own[0] || '').slice(0, 8)
 }
 
 // ---------------------------------------------------------------- a bank planned and fitted ----------------------
-// the zones a melodic sound keeps: one velocity layer (the one a firm touch plays), then at most n, spread over its range
-function thinZones(regions, n) {
+// the zones a melodic sound keeps: one velocity layer (the one a firm touch plays), then at most n, the ones nearest to n
+// notes spread over what is played (lo..hi: the FM-1's keys and a pad's reach, an octave either way, moved by the sound's
+// octave), so a zone is never stretched far where the hands are
+export function thinZones(regions, n, lo = 0, hi = 127) {
   const firm = regions.filter((r) => r.lovel <= 100 && r.hivel >= 100)
   let rs = (firm.length ? firm : regions).slice().sort((a, b) => a.root - b.root)
   const seen = new Set()
   rs = rs.filter((r) => { const k = r.root; if (seen.has(k)) return false; seen.add(k); return true })
   if (rs.length > n) {
-    const keep = []
-    for (let i = 0; i < n; i++) keep.push(rs[Math.round(i * (rs.length - 1) / Math.max(1, n - 1))])
-    rs = [...new Set(keep)]
+    const keep = new Set()
+    for (let i = 0; i < n; i++) {
+      const t = n > 1 ? lo + (hi - lo) * i / (n - 1) : (lo + hi) / 2
+      let best = null
+      for (const r of rs) if (!keep.has(r) && (!best || Math.abs(r.root - t) < Math.abs(best.root - t))) best = r
+      if (best) keep.add(best)
+    }
+    rs = [...keep].sort((a, b) => a.root - b.root)
   }
   // each kept zone covers the keys half way to its neighbours
   return rs.map((r, i) => ({ ...r, lokey: i ? Math.floor((rs[i - 1].root + r.root) / 2) + 1 : 0,
@@ -355,13 +374,16 @@ const STEPS = [
   { attack: 0.15, loop: 0.15, zones: 3, rate: 11025, low: 11025, kitlen: 0.5, kitrate: 16000 },
 ]
 const bytesFor = (secs, rate) => Math.ceil(secs * rate / SLICE) * 8
+// a pad's loop three times a struck sound's and a lead's twice (a short loop on an ensemble flutters); the notes played
+const loopFor = (s, st) => s.loop ?? st.loop * (s.cat === CAT.PAD ? 3 : s.cat === CAT.LEAD ? 2 : 1)
+const PLAY_LO = 41, PLAY_HI = 84
 function estimate(sounds, st) {             // the bytes a plan takes, before anything is decoded (an upper bound)
   let n = HEAD + 1024
   for (const s of sounds) {
     if (s.kind === 'kit') n += s.pads.length * (bytesFor(Math.min(s.kitlen ?? st.kitlen, 2), s.rate ?? st.kitrate) + 72)
     else {
       const z = Math.min(s.zones ?? st.zones, s.regions.length), low = s.cat === CAT.BASS || s.cat === CAT.PAD
-      n += z * (bytesFor((s.attack ?? st.attack) + (s.loop ?? st.loop) + 0.1, s.rate ?? (low ? st.low : st.rate)) + 72) + 184
+      n += z * (bytesFor((s.attack ?? st.attack) + 0.2 + loopFor(s, st) + 0.1, s.rate ?? (low ? st.low : st.rate)) + 72) + 184
     }
   }
   return n
@@ -424,7 +446,7 @@ function make(sounds, st, name, log) {
       log(`  ${shortName(s.name)}: kit, ${zones.length} pads, ${byFile.size} samples at ${rate} Hz`)
     } else {
       const low = s.cat === CAT.BASS || s.cat === CAT.PAD, rate = s.rate ?? (low ? st.low : st.rate)
-      const regs = thinZones(s.regions, s.zones ?? st.zones)
+      const regs = thinZones(s.regions, s.zones ?? st.zones, PLAY_LO + (s.oct || 0), PLAY_HI + (s.oct || 0))
       // first the decay: a struck sound (falling 1.5 dB a second or more) is flattened and its envelope decays instead
       const raw = regs.map((r) => {
         let x = decodeAudio(r.sample, rate)
@@ -439,7 +461,7 @@ function make(sounds, st, name, log) {
       const zones = []
       let mm = -200, mid = Math.floor(raw.length / 2)
       raw.forEach((q, i) => {
-        const w = prepare(q.x, rate, { keep: s.attack ?? st.attack, loop: s.loop ?? st.loop, flatten: struck ? slope : 0 })
+        const w = prepare(q.x, rate, { keep: s.attack ?? st.attack, loop: loopFor(s, st), flatten: struck ? slope : 0 })
         const si = bank.samples.length
         bank.samples.push({ pcm: w.pcm, rate, loop: w.loop })
         zones.push({ lokey: q.r.lokey, hikey: q.r.hikey, root: Math.max(0, Math.min(127, Math.round(q.r.root))), lovel: 1, hivel: 127,
