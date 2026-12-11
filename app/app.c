@@ -1344,6 +1344,7 @@ static void gw_kpage(int32_t d)          /* the knobs' page: SOUND, MIX, KEY, FX
 {
     uint8_t was = gw_set.kpage;
     gw_set.kpage = (uint8_t)(((int32_t)gw_set.kpage + (d < 0 ? GW_KP_N - 1 : 1)) % GW_KP_N);
+    gw_ui.pad_t = 0;                                 /* (the picture: the FX page's or the pad's, at the next frame) */
     if (gw_set.kpage == GW_KP_FX) {
         gw_ui.kp_back = was;
         app_say("FX PAGE", "TOP ROW: 7 EFFECTS");
@@ -1357,6 +1358,7 @@ static void gw_kpage(int32_t d)          /* the knobs' page: SOUND, MIX, KEY, FX
    effect */
 static void gw_fx_page(void)
 {
+    gw_ui.pad_t = 0;                                 /* (the picture: the FX page's or the pad's, at the next frame) */
     if (gw_ui.page != GW_PG_MAIN) {
         gw_ui.page = GW_PG_MAIN;
         gw_ui.all = 1;
