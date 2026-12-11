@@ -105,7 +105,10 @@ sound plain.
 The presets, patterns and chord rules are Studio's own (its arpeggiator presets and its Smart Chords' behaviour, read on
 the computer that has it); `bench/modtest.c` checks them on the bench: the chord every key gets, its name and numeral,
 the voice leading, the strum's timing, every preset's three layers step for step, every pattern, latch, density, two
-arps on one grid, and that every note ends.
+arps on one grid, and that every note ends. On a real FM-1 the ten voices bound what they cost: with CHOIR (the
+heaviest voice), three chords held run at 65 % load, every preset of the arp at 61 to 66 %, the busiest arp (DENSITY
+100, OCTAVES 4, TEMPO 180, three chords held) at 66 % (67 % at the peak), two tracks' arps at once the same, with no
+dropout.
 
 ## Sounds
 
