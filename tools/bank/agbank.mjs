@@ -285,7 +285,12 @@ export function kitPads(s) {
 
 // ---------------------------------------------------------------- a sound's wiring ---------------------------------
 const CATS = { keys: CAT.KEYS, pluck: CAT.PLUCK, bass: CAT.BASS, lead: CAT.LEAD, pad: CAT.PAD, fx: CAT.FX, drums: CAT.DRUMS }
-function guessCat(name, tags) {
+const FIRST_TAG = { bass: CAT.BASS, pad: CAT.PAD, strings: CAT.PAD, string: CAT.PAD, orchestral: CAT.PAD, vocal: CAT.PAD,
+  lead: CAT.LEAD, brass: CAT.LEAD, woodwind: CAT.LEAD, pluck: CAT.PLUCK, mallet: CAT.PLUCK, bells: CAT.PLUCK,
+  percussion: CAT.PLUCK, piano: CAT.KEYS, 'synth keys': CAT.KEYS, organ: CAT.KEYS, effect: CAT.FX }
+function guessCat(name, tags) {                // a NOISE preset's first tag says what it is (Bass, Pad, Pluck, ...)
+  const first = String(tags || '').split(',')[0].trim().toLowerCase()
+  if (first in FIRST_TAG) return FIRST_TAG[first]
   const t = `${name} ${tags}`.toLowerCase()
   if (/\bbass|\bsub\b|808/.test(t)) return CAT.BASS
   if (/\bpad|choir|string|ambient|atmos|drone|swell|texture/.test(t)) return CAT.PAD
