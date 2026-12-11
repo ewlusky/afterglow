@@ -1680,6 +1680,7 @@ void app_frame(void)
 {
     uint32_t now = plat_ms();
     gw_speaker = (uint8_t)(plat_headphones() == 0);
+    ag_prm.speaker = gw_speaker && !plat_usb_audio_rec();   /* (the speaker's voice: not in a computer's recording) */
     gw_input(now);
     gw_link(now);
     gw_pad(now);
@@ -1790,6 +1791,8 @@ int app_expect(const char *what, int *got)
         *got = gw_two;
     else if (!strcmp(what, "speaker"))               /* nothing in the jack: one channel out */
         *got = gw_speaker;
+    else if (!strcmp(what, "spkvoice"))              /* the engine voices the mix for the built-in speaker */
+        *got = ag_prm.speaker;
     else if (!strcmp(what, "demo"))                  /* PLAY's phrase plays */
         *got = agp_st.demo;
     else if (!strcmp(what, "sustain"))

@@ -173,6 +173,30 @@ int main(void)
   agp_post(PE_DEMO, 0, 0); agp_post(PE_SUSTAIN, 0, 0); blocks(2000);
   check(ag_st.voices == 0, "under SUSTAIN too");
 
+  /* the built-in speaker: one channel, without the lows it cannot play */
+  {
+    double on = 0, off = 0, lead_on = 0, lead_off = 0, side = 0;
+    for (int sp = 0; sp < 2; sp++) {
+      reset();
+      ag_prm.speaker = sp;
+      agp_set.octave = -1; agp_post(PE_SELECT, 2, 0); agp_post(PE_KEY, 0, 100); blocks(20);   /* SUB PRESS at F1 */
+      double e = 0, d = 0;
+      for (int b = 0; b < 40; b++) { block(); for (int k = 0; k < 256; k++) { e += (double)L[k] * L[k]; d += (double)(L[k] - R[k]) * (L[k] - R[k]); } }
+      if (sp) { on = e; side = d; } else off = e;
+      agp_post(PE_KEY, 0, 0); agp_set.octave = 0; blocks(200);
+      agp_post(PE_SELECT, 0, 0); agp_post(PE_KEY, 19, 100); blocks(20);                       /* AFTERGLOW at C5 */
+      e = 0;
+      for (int b = 0; b < 40; b++) { block(); for (int k = 0; k < 256; k++) e += (double)L[k] * L[k]; }
+      if (sp) lead_on = e; else lead_off = e;
+      agp_post(PE_KEY, 19, 0); blocks(600);
+    }
+    ag_prm.speaker = 0;
+    double db = 10.0 * log10((on + 1e-20) / (off + 1e-20)), dl = 10.0 * log10((lead_on + 1e-20) / (lead_off + 1e-20));
+    snprintf(m, sizeof m, "speaker: a sub at F1 loses %.1f dB (want over 10), the keys at C5 %.1f dB (want under 3)", -db, -dl);
+    check(db < -10.0 && dl > -3.0, m);
+    check(side < 1e-12, "speaker: both sides the same");
+  }
+
   printf("%d of %d checks passed\n", checks - fails, checks);
   return fails != 0;
 }

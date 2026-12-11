@@ -690,10 +690,47 @@ static int16_t rv_buf[AG_ROOM_N] AG_BIG; static int rv_off[RVN], rv_len[RVN], rv
 static float rv_lp[RVN], rv_z, rv_prev[2];
 static float ap_buf[2][256]; static int ap_len[2], ap_pos[2];
 static float dc_x[2], dc_y[2];                            /* the output's DC blocker */
+/* The built-in speaker (measured on Evan's FM-1, 12-10/11, RØDE NT1 at 15 cm): it plays the left channel only, nothing
+   under about 250 Hz (-22 dB at 300 Hz, -8 dB at 400 Hz), and rings at 560-700 Hz (+9 dB at 576 Hz). With ag_prm.speaker
+   the mix goes out as one channel through a high-pass (2nd-order Butterworth, 250 Hz) and a 4 dB cut at 590 Hz (Q 2.2), both
+   before the soft knee: what the speaker cannot play takes no headroom from what it can. */
+typedef struct { float b0, b1, b2, a1, a2, z1, z2; } spk_bq;
+static spk_bq spk_hp, spk_pk;
+static int32_t spk_on;
+static float spk_run(spk_bq *q, float x)
+{
+  float y = q->b0 * x + q->z1;
+  q->z1 = snap0(q->b1 * x - q->a1 * y + q->z2);
+  q->z2 = snap0(q->b2 * x - q->a2 * y);
+  return y;
+}
+static void sc_small(float w, float *s, float *c)          /* sin and cos of a small angle (under 0.3 rad), by series */
+{
+  float w2 = w * w;
+  *s = w * (1.0f - w2 * (1.0f / 6.0f - w2 * (1.0f / 120.0f - w2 * (1.0f / 5040.0f))));
+  *c = 1.0f - w2 * (0.5f - w2 * (1.0f / 24.0f - w2 * (1.0f / 720.0f - w2 * (1.0f / 40320.0f))));
+}
+static void spk_design(float sr)                          /* RBJ's cookbook: the high-pass and the peak */
+{
+  float s, c, al, a0, A;
+  sc_small(6.2831853f * 250.0f / sr, &s, &c);
+  al = s * 0.70710678f;                                  /* sin / (2 Q), Q = 1/sqrt(2) */
+  a0 = 1.0f / (1.0f + al);
+  spk_hp.b0 = spk_hp.b2 = 0.5f * (1.0f + c) * a0; spk_hp.b1 = -(1.0f + c) * a0;
+  spk_hp.a1 = -2.0f * c * a0; spk_hp.a2 = (1.0f - al) * a0;
+  sc_small(6.2831853f * 590.0f / sr, &s, &c);
+  al = s / (2.0f * 2.2f);                                /* Q 2.2, as the speaker's own ring */
+  A = f_exp2(-4.0f / 40.0f * 3.3219281f);                /* 10^(dB/40), dB = -4 */
+  a0 = 1.0f / (1.0f + al / A);
+  spk_pk.b0 = (1.0f + al * A) * a0; spk_pk.b1 = -2.0f * c * a0; spk_pk.b2 = (1.0f - al * A) * a0;
+  spk_pk.a1 = -2.0f * c * a0; spk_pk.a2 = (1.0f - al / A) * a0;
+  spk_hp.z1 = spk_hp.z2 = spk_pk.z1 = spk_pk.z2 = 0;
+}
 
 void ag_engine_init(float sr)
 {
   SR = sr; ISR = 1.0f / sr;
+  spk_design(sr); spk_on = 0;
   for (int i = 0; i <= 1025; i++) {
     int qd = (i >> 8) & 3, r = i & 255;
     float x = (float)((qd & 1) ? 256 - r : r) * (1.5707963f / 256.0f), x2 = x * x;
@@ -849,12 +886,15 @@ void ag_block_end(float *out_l, float *out_r)
       if (rv_quiet >= AG_ROOM_N / 2) { rv_z = rv_prev[0] = rv_prev[1] = 0; for (int a = 0; a < RVN; a++) rv_lp[a] = 0; memset(ap_buf, 0, sizeof ap_buf); }
     }
 
-    /* the output: no DC (a blocker at 3.5 Hz), a soft knee, never past the ends */
+    /* the output: no DC (a blocker at 3.5 Hz), the speaker's voice when it plays, a soft knee, never past the ends */
     float *ol = out_l + o, *orr = out_r + o, og = vol * 1.0f;
+    int spk = ag_prm.speaker != 0;
+    if (spk != spk_on) { spk_on = spk; spk_hp.z1 = spk_hp.z2 = spk_pk.z1 = spk_pk.z2 = 0; }
     for (int k = 0; k < AG_SUB; k++) {
       float xl = dl[k], xr = dr[k];
       dc_y[0] = xl - dc_x[0] + 0.9995f * dc_y[0]; dc_x[0] = xl; xl = dc_y[0] = snap0(dc_y[0]);
       dc_y[1] = xr - dc_x[1] + 0.9995f * dc_y[1]; dc_x[1] = xr; xr = dc_y[1] = snap0(dc_y[1]);
+      if (spk) { xl = xr = spk_run(&spk_pk, spk_run(&spk_hp, 0.5f * (xl + xr))); }
       float yl = f_tanh(xl * 1.1f) * og, yr = f_tanh(xr * 1.1f) * og;
       if (yl > 1) yl = 1;
       if (yl < -1) yl = -1;

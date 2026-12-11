@@ -54,6 +54,8 @@ typedef struct {
   float volume;                       /* 0..1 */
   int32_t feel;                       /* 0 SOFT, 1 MEDIUM, 2 FIRM: how a strike becomes a level */
   float tempo;                        /* beats a minute: the echo's time, a kit's rolls */
+  int32_t speaker;                    /* 1: the FM-1's own speaker plays (nothing in the jack, no computer recording): one
+                                         channel, without the lows it cannot play (ag_block_end) */
 } ag_params;
 extern ag_params ag_prm;
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */
