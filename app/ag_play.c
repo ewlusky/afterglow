@@ -453,7 +453,8 @@ void agp_block(int frames)
     else if (ev == PE_SIDE) { select_track((sel + 1) & (AG_TRACKS - 1)); say(SAY_SIDE, sel); }
     else if (ev == PE_SUSTAIN) { if ((a != 0) != sustain) { sustain_set(a != 0); say(SAY_SUSTAIN, a != 0); } }
     else if (ev == PE_TRACK_OFF) track_off(a);
-    else if (ev == PE_PANIC) { demo_stop(); release_all(1); agp_st.fingers = 0; }
+    else if (ev == PE_PANIC) { demo_stop(); release_all(1); ag_fx_off(1); agp_st.fingers = 0; }
+    else if (ev == PE_FX) ag_fx_touch(a, b != 0, 0.0f);
     else if (ev == PE_DEMO) {
       if (a && !demo_on) { demo_on = 1; demo_step = 0; demo_t = 0; agp_st.demo = 1; }
       else if (!a && demo_on) demo_stop();

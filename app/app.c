@@ -12,7 +12,9 @@
  *
  * What it is: NOISE's idea on the FM-1. Four tracks, each a sound with two colours of its own; the pad and the keys
  * play the selected one; the pad shows it in its colours (a melodic sound: a gradient through the octave, the root
- * white; a kit: a colour a drum); the side button steps the tracks. Three macros a sound, named for what they do. */
+ * white; a kit: a colour a drum); the side button steps the tracks. Three macros a sound, named for what they do.
+ * FX (0.3): Studio's fourteen touch effects in seven slots; FX opens their page, the top row's keys punch them in. */
+#include <stddef.h>
 #include "ag_engine.h"
 #include "ag_play.h"
 #include "ag_pad.h"
@@ -32,14 +34,18 @@ typedef struct {
     int8_t octave, grid_oct, curve, sens;
     char pad_name[21];                   /* the pad last linked by Bluetooth: looked for at power-on */
     uint8_t rsv2[3];
+    uint8_t fx[AG_FX_SLOTS][4];          /* (0.3) the FX slots: an effect (ag_fx.h FX_*), its X, Y and Z 0..100. A latch is
+                                            not kept: an effect never comes on by itself at power-on */
 } gw_set_t;
+#define GW_SET_02 ((int)offsetof(gw_set_t, fx))   /* the record as 0.1 and 0.2 saved it: kept, the FX slots as they come */
 static gw_set_t gw_set;
 static uint8_t gw_dirty;                 /* changed since the last save: SAVE is lit */
 static volatile uint8_t gw_tick_on;      /* the tick reads (app_ui_init: once the keys' readings are set up) */
 
 enum { GW_PG_MAIN, GW_PG_LINK, GW_PG_SETUP, GW_PG_N, GW_PG_CHECK = GW_PG_N };   /* (PAD CHECK: HOME held) */
-enum { GW_KP_SOUND, GW_KP_MIX, GW_KP_KEY, GW_KP_N };
-static const char *const GW_KP_NAME[GW_KP_N] = {"SOUND", "MIX", "KEY"};
+enum { GW_KP_SOUND, GW_KP_MIX, GW_KP_KEY, GW_KP_FX, GW_KP_N };
+static const char *const GW_KP_NAME[GW_KP_N] = {"SOUND", "MIX", "KEY", "FX"};
+#define GW_FX_K0 (NKEYS - AG_FX_SLOTS)   /* the top row's seven keys (C#5..G5, no pressure): the FX page's slots */
 #define GW_TEMPO_LO 60
 #define GW_TEMPO_HI 180
 #define GW_ROWS 7                        /* rows of a list page */
@@ -57,6 +63,9 @@ static struct {
     uint8_t fx_used;                     /* FX went with another control while it was down */
     uint8_t arp_long, latched;           /* ARP held long enough: sustain while it is held; a tap latched it */
     uint8_t home_long;                   /* HOME held long enough: PAD CHECK opened */
+    uint8_t fx_cur, fx_lat, kp_back;     /* the FX page: the slot its knobs edit, the slots latched (a bit each), the
+                                            knobs' page before it opened */
+    uint32_t fx_n;                       /* the tick's slot touches, as last seen */
     uint32_t say_n;                      /* the player's message last shown */
     uint32_t knob_t[4];                  /* when each knob was last turned: its value is lit for a moment */
     uint32_t hunt_until;                 /* the remembered pad is looked for until then (0: not) */
@@ -66,6 +75,11 @@ static struct {
     uint32_t home_t, arp_t;              /* when HOME, ARP went down (0: not held) */
     uint32_t h_head, h_pad, h_knob, h_sta, h_stb, h_tile[AG_TRACKS], h_row[GW_ROWS];   /* what each strip shows */
 } gw_ui;
+
+/* the tick's (app_tick): the top-row keys that went down as FX slots (their let-go is the slot's too, whatever the page
+   is by then), the slot touches counted and the last slot touched (the main loop makes it the FX page's) */
+static volatile uint32_t gw_fxk, gw_fx_tn;
+static volatile uint8_t gw_fx_tl;
 
 static void gw_post(int ev, int a, int b)    /* the main loop's word to the player: the tick (app_tick) posts too, */
 {                                            /* and the queue has one writer at a time */
@@ -263,6 +277,20 @@ void app_log(void (*line)(const char *t))
 void app_panic(void) { gw_post(PE_PANIC, 0, 0); }
 
 /* --------------------------------------------------------------- settings --- */
+static void gw_fx_put(int i, const ag_fx_slot *f)    /* a slot's effect and macros into the settings */
+{
+    gw_set.fx[i][0] = (uint8_t)f->kind;
+    gw_set.fx[i][1] = (uint8_t)(f->x * 100.0f + 0.5f);
+    gw_set.fx[i][2] = (uint8_t)(f->y * 100.0f + 0.5f);
+    gw_set.fx[i][3] = (uint8_t)(f->z * 100.0f + 0.5f);
+}
+static void gw_fx_default(int i)         /* a slot as AFTERGLOW comes: filters to the left, tails to the right */
+{
+    ag_fx_slot f;
+    ag_fx_default(i, &f);
+    gw_fx_put(i, &f);
+}
+
 static void gw_defaults(void)
 {
     static const uint8_t SND[AG_TRACKS] = {0, 10, 21, 28};   /* AFTERGLOW, SUB PRESS, WARM PAD, GLOW 808 */
@@ -282,6 +310,8 @@ static void gw_defaults(void)
     gw_set.scale = 1;                                        /* C MINOR, every note on the pad, the scale lit (NOISE) */
     gw_set.key_press = 1;
     gw_set.auto_link = 1;
+    for (i = 0; i < AG_FX_SLOTS; i++)
+        gw_fx_default((int)i);
 }
 
 static uint8_t gw_lim(uint32_t v, uint32_t max) { return (uint8_t)(v > max ? max : v); }
@@ -290,9 +320,18 @@ static int8_t gw_lim8(int32_t v, int32_t lo, int32_t hi) { return (int8_t)(v < l
 static void gw_load(void)                /* the saved settings, or the defaults when there are none or they are wrong */
 {
     uint32_t i;
-    if (plat_store_load(OBJ_SETTINGS, &gw_set, sizeof gw_set) != (int)sizeof gw_set || gw_set.magic != GW_MAGIC) {
+    int n = plat_store_load(OBJ_SETTINGS, &gw_set, sizeof gw_set);
+    if ((n != (int)sizeof gw_set && n != GW_SET_02) || gw_set.magic != GW_MAGIC) {
         gw_defaults();
         return;
+    }
+    for (i = 0; i < AG_FX_SLOTS; i++) {
+        if (n != (int)sizeof gw_set)                 /* (saved by 0.1 or 0.2: no slots in it) */
+            gw_fx_default((int)i);
+        gw_set.fx[i][0] = gw_lim(gw_set.fx[i][0], FX_N - 1);
+        gw_set.fx[i][1] = gw_lim(gw_set.fx[i][1], 100);
+        gw_set.fx[i][2] = gw_lim(gw_set.fx[i][2], 100);
+        gw_set.fx[i][3] = gw_lim(gw_set.fx[i][3], 100);
     }
     for (i = 0; i < AG_TRACKS; i++) {
         gw_track_t *p = &gw_set.tr[i];
@@ -350,6 +389,14 @@ static void gw_apply(void)
         p->pan = ((float)s->pan - 50.0f) * 0.02f;
         p->mute = s->mute;
         agp_set.tr_oct[i] = s->oct;
+    }
+    for (i = 0; i < AG_FX_SLOTS; i++) {              /* the FX slots (the engine reads them each block) */
+        ag_fx_slot *f = &ag_prm.fx[i];
+        f->kind = gw_set.fx[i][0];
+        f->x = (float)gw_set.fx[i][1] * 0.01f;
+        f->y = (float)gw_set.fx[i][2] * 0.01f;
+        f->z = (float)gw_set.fx[i][3] * 0.01f;
+        f->latch = (int32_t)((gw_ui.fx_lat >> i) & 1u);
     }
     ag_prm.space = (float)gw_set.space * 0.01f;
     ag_prm.volume = 0.8f;                            /* (MASTER is the volume) */
@@ -725,6 +772,19 @@ static void gw_say_track(int tr)         /* "TRACK 2  SUB PRESS" */
     app_say(t.t, ag_sound_name(gw_set.tr[tr & 3].sound));
 }
 
+static void gw_fx_text(gw_txt *t, int s)  /* "FX 3" */
+{
+    gw_ts(t, "FX ");
+    gw_ti(t, s + 1);
+}
+static void gw_say_fx(int s)             /* "FX 3  CRUSH LOW" */
+{
+    gw_txt t;
+    gw_t0(&t);
+    gw_fx_text(&t, s);
+    app_say(t.t, ag_fx_name(gw_set.fx[s % AG_FX_SLOTS][0]));
+}
+
 static void gw_player_says(void)         /* what the player has to say: the side button stepped the tracks, SUSTAIN */
 {
     uint32_t n = agp_st.say_n;
@@ -751,6 +811,15 @@ static void gw_speak(uint32_t now)
         gw_ts(&t, ag_sound_name(gw_set.tr[sel].sound));
         gw_ts(&t, ". KNOBS ");
         gw_ts(&t, GW_KP_NAME[gw_set.kpage]);
+        if (gw_set.kpage == GW_KP_FX) {              /* the slot its knobs edit, and whether it is latched */
+            int s = gw_ui.fx_cur % AG_FX_SLOTS;
+            gw_ts(&t, ". ");
+            gw_fx_text(&t, s);
+            gw_ts(&t, " ");
+            gw_ts(&t, ag_fx_name(gw_set.fx[s][0]));
+            if (gw_ui.fx_lat >> s & 1u)
+                gw_ts(&t, " LATCHED");
+        }
         if (agp_st.demo)
             gw_ts(&t, ". PHRASE PLAYS");
         if (ag_voice_limit < AG_VOICES) {            /* voices shed to keep the sound whole (the status line's MAX) */
@@ -924,7 +993,7 @@ static void gw_grid(uint32_t now)
         if (now - agrid.t_down < GW_SIDE_TAP)
             gw_post(PE_SIDE, 0, 0);                      /* the next track (the player says which) */
         else
-            app_say("SIDE HELD", "SCREENS COME IN 0.3");
+            app_say("SIDE HELD", "PAD SCREENS COME NEXT");
     }
     f = gw_set.feel > 2u ? 2 : (int)gw_set.feel;         /* PAD FEEL: SOFT bends light touches up most, glows under the lightest */
     if (f != gw_grid_feel) {
@@ -1182,11 +1251,15 @@ static void gw_item(int it, int32_t d, gw_txt *o)
 }
 
 /* ------------------------------------------------------------------ knobs --- */
-/* Three pages of four (ALGO, or HOME on the main page): SOUND = the selected track's three macros, named by its sound,
- * and SPACE; MIX = the track's LEVEL, PAN and OCTAVE, and the TEMPO (the echo, a kit's rolls, PLAY's phrase); KEY =
- * KEY, SCALE, PAD NOTES and PAD FEEL. No two knobs do the same. Knob i of a page for track t: moved by d (0: only read),
- * its name, its value as text */
-static int gw_knob_wide(int page, int i) { return page == GW_KP_SOUND || (page == GW_KP_MIX && i < 2); }   /* 0..100 */
+/* Four pages of four (ALGO, or HOME on the main page; FX opens and closes the fourth): SOUND = the selected track's
+ * three macros, named by its sound, and SPACE; MIX = the track's LEVEL, PAN and OCTAVE, and the TEMPO (the echo, a
+ * kit's rolls, PLAY's phrase); KEY = KEY, SCALE, PAD NOTES and PAD FEEL; FX = the FX slot last touched: its effect's
+ * X, Y and Z (named by the effect) and its LATCH (right: on without a touch, left: off). No two knobs do the same.
+ * Knob i of a page for track t: moved by d (0: only read), its name, its value as text */
+static int gw_knob_wide(int page, int i)          /* 0..100 */
+{
+    return page == GW_KP_SOUND || (page == GW_KP_MIX && i < 2) || (page == GW_KP_FX && i < 3);
+}
 static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_txt *o)
 {
     gw_track_t *p = &gw_set.tr[t & 3];
@@ -1228,6 +1301,21 @@ static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_
             }
             gw_ti(o, v);
         }
+    } else if (page == GW_KP_FX) {
+        int s = gw_ui.fx_cur % AG_FX_SLOTS;
+        if (i < 3) {
+            *name = ag_fx_macro(gw_set.fx[s][0], i);
+            v = gw_step(&gw_set.fx[s][1 + i], d, 100);
+            gw_ti(o, v);
+        } else {                                     /* LATCH: kept on until turned back (not saved) */
+            *name = "LATCH";
+            v = (int32_t)(gw_ui.fx_lat >> s & 1u);
+            if ((d > 0 && !v) || (d < 0 && v)) {
+                v = !v;
+                gw_ui.fx_lat ^= (uint8_t)(1u << s);
+            }
+            gw_ts(o, v ? "ON" : "OFF");
+        }
     } else {
         if (i == 0) {
             *name = "KEY";
@@ -1252,10 +1340,51 @@ static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_
     return v;
 }
 
-static void gw_kpage(int32_t d)          /* the knobs' page: SOUND, MIX, KEY and round */
+static void gw_kpage(int32_t d)          /* the knobs' page: SOUND, MIX, KEY, FX and round */
 {
+    uint8_t was = gw_set.kpage;
     gw_set.kpage = (uint8_t)(((int32_t)gw_set.kpage + (d < 0 ? GW_KP_N - 1 : 1)) % GW_KP_N);
-    app_say("KNOBS", GW_KP_NAME[gw_set.kpage]);
+    gw_ui.pad_t = 0;                                 /* (the picture: the FX page's or the pad's, at the next frame) */
+    if (gw_set.kpage == GW_KP_FX) {
+        gw_ui.kp_back = was;
+        app_say("FX PAGE", "TOP ROW: 7 EFFECTS");
+    } else {
+        app_say("KNOBS", GW_KP_NAME[gw_set.kpage]);
+    }
+}
+
+/* FX tapped: the FX page (from any page), or, on it, back to the knobs' page before it. On the FX page the top row's
+   seven keys are its slots (app_tick): held, an effect is on; the knobs edit the slot touched last; SELECT picks its
+   effect */
+static void gw_fx_page(void)
+{
+    gw_ui.pad_t = 0;                                 /* (the picture: the FX page's or the pad's, at the next frame) */
+    if (gw_ui.page != GW_PG_MAIN) {
+        gw_ui.page = GW_PG_MAIN;
+        gw_ui.all = 1;
+    } else if (gw_set.kpage == GW_KP_FX) {
+        gw_set.kpage = gw_ui.kp_back < GW_KP_FX ? gw_ui.kp_back : GW_KP_SOUND;
+        app_say("KNOBS", GW_KP_NAME[gw_set.kpage]);
+        return;
+    }
+    if (gw_set.kpage != GW_KP_FX)
+        gw_ui.kp_back = gw_set.kpage;
+    gw_set.kpage = GW_KP_FX;
+    app_say("FX PAGE", "TOP ROW: 7 EFFECTS");
+}
+
+static void gw_fx_kind(int32_t e)         /* SELECT on the FX page: the slot's effect, its macros as that one comes */
+{
+    int s = gw_ui.fx_cur % AG_FX_SLOTS;
+    int32_t v = clamp((int32_t)gw_set.fx[s][0] + e, 0, FX_N - 1);
+    if (v != (int32_t)gw_set.fx[s][0]) {
+        ag_fx_slot f;
+        ag_fx_kind_default((int)v, &f);
+        gw_fx_put(s, &f);
+        gw_dirty = 1;
+        gw_apply();
+    }
+    gw_say_fx(s);
 }
 
 /* ------------------------------------------------------------------ input --- */
@@ -1292,7 +1421,9 @@ static void gw_turn(int enc, int32_t e, uint32_t now)
         }
         return;
     }
-    if (enc == EN_SELECT) {
+    if (enc == EN_SELECT && gw_set.kpage == GW_KP_FX) {
+        gw_fx_kind(e);
+    } else if (enc == EN_SELECT) {
         int to = clamp(sel + e, 0, AG_TRACKS - 1);
         gw_post(PE_SELECT, to, 0);
         gw_say_track(to);
@@ -1374,14 +1505,16 @@ static void gw_mute(int tr)              /* FX + a track's button: it goes quiet
 }
 
 /* the lights: the selected track's button (blinking while it is muted; a muted track's button dark), ARP while notes
- * ring on, PLAY green while the phrase plays, SAVE while something is not saved, GLO off the main page; the keys: the
- * held ones lit, the scale's roots at the middle level and its other notes glowing (a kit: its sixteen drums) */
+ * ring on, PLAY green while the phrase plays, SAVE while something is not saved, GLO off the main page, FX on the FX
+ * page (blinking elsewhere while an effect is latched); the keys: the held ones lit, the scale's roots at the middle
+ * level and its other notes glowing (a kit: its sixteen drums); on the FX page the top row: a slot lit while its
+ * effect is on, at the middle level while its tail rings, glowing otherwise */
 static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
 {
     static const uint8_t TB[AG_TRACKS] = {B_SEL, B_ENV, B_LFO, B_EDIT};
     uint32_t b = 0, dim, dk = 0, mk = 0, i, blink = (now >> 8) & 1u, all = (1u << NB) - 1u;
-    int sel = agp_st.sel & 3;
-    uint32_t dark = 0;
+    int sel = agp_st.sel & 3, fxp = gw_set.kpage == GW_KP_FX && gw_ui.page == GW_PG_MAIN;
+    uint32_t dark = 0, top = ((1u << AG_FX_SLOTS) - 1u) << GW_FX_K0;
     for (i = 0; i < AG_TRACKS; i++) {
         if (gw_set.tr[i].mute)
             dark |= 1u << TB[i];
@@ -1394,7 +1527,7 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
         b |= 1u << B_SAVE;
     if (gw_ui.page != GW_PG_MAIN)
         b |= 1u << B_GLO;
-    if (btn >> B_FX & 1u)
+    if ((btn >> B_FX & 1u) || fxp || (gw_ui.fx_lat && blink))
         b |= 1u << B_FX;
     dim = all & ~b & ~dark;
     if (agp_st.demo)                     /* PLAY: its green LED */
@@ -1412,6 +1545,19 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
                 dk |= 1u << i;
         }
     }
+    if (fxp) {                           /* the top row: the seven slots */
+        dk &= ~top;
+        mk &= ~top;
+        for (i = 0; i < AG_FX_SLOTS; i++) {
+            uint32_t bit = 1u << (GW_FX_K0 + i);
+            if (ag_st.fx_lvl[i] > 0.05f || (gw_ui.fx_lat >> i & 1u))
+                keys |= bit;
+            else if (ag_st.fx_tail[i] > 0.02f)
+                mk |= bit;
+            else
+                dk |= bit;
+        }
+    }
     plat_lights(b, keys, dim, dk, 2);
     plat_lights_mid(0, mk & ~keys);
 }
@@ -1421,20 +1567,33 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
  * another amount */
 void app_tick(void)
 {
-    uint32_t keys, k;
+    uint32_t keys, k, fxp;
     if (!gw_tick_on)
         return;
     touch_poll();                        /* the sensed keys' presses, velocities and pressure */
     keys = touch_keys();
+    fxp = gw_set.kpage == GW_KP_FX && gw_ui.page == GW_PG_MAIN;   /* the FX page: the top row is its slots */
     for (k = 0; k < NKEYS; k++) {
         uint32_t bit = 1u << k;
         if ((keys & bit) && !(gw_ui.keys & bit)) {
             uint32_t v = touch_vel(k);
+            if (fxp && k >= (uint32_t)GW_FX_K0) {    /* a slot: its effect on while the key is held */
+                gw_fxk |= bit;
+                agp_post(PE_FX, (int)k - GW_FX_K0, 1);
+                gw_fx_tl = (uint8_t)(k - (uint32_t)GW_FX_K0);
+                gw_fx_tn = gw_fx_tn + 1u;
+                continue;
+            }
             gw_ui.prs[k] = 0;
             agp_post(PE_KEY, (int)k, (int)(v < 1u ? 1u : v > 127u ? 127u : v));
         } else if (!(keys & bit) && (gw_ui.keys & bit)) {
+            if (gw_fxk & bit) {                      /* (it went down as a slot: it lets go as one) */
+                gw_fxk &= ~bit;
+                agp_post(PE_FX, (int)k - GW_FX_K0, 0);
+                continue;
+            }
             agp_post(PE_KEY, (int)k, 0);
-        } else if ((keys & bit) && gw_set.key_press) {
+        } else if ((keys & bit) && gw_set.key_press && !(gw_fxk & bit)) {
             uint32_t p = touch_pressure(k), was = gw_ui.prs[k];
             if (p != was && (p == 0u || p >= 127u || p > was + 1u || p + 1u < was)) {   /* (a step of one: the sensor's own) */
                 gw_ui.prs[k] = (uint8_t)p;
@@ -1478,11 +1637,12 @@ static void gw_input(uint32_t now)
             }
             if (!down)
                 gw_ui.home_t = gw_ui.home_long = 0;
-        } else if (k == B_FX) {                      /* a modifier: FX + a track = mute, FX + OCT = the key */
+        } else if (k == B_FX) {                      /* tapped: the FX page, or back. A modifier: FX + a track = mute,
+                                                       * FX + OCT = the key */
             if (down)
                 gw_ui.fx_used = 0;
             else if (!gw_ui.fx_used)
-                app_say("FX PAD", "COMES IN 0.3");
+                gw_fx_page();
         } else if (!down) {
             continue;
         } else if (k == B_SEL || k == B_ENV || k == B_LFO || k == B_EDIT) {
@@ -1525,6 +1685,11 @@ static void gw_input(uint32_t now)
     if (gw_ui.home_t && !gw_ui.home_long && (int32_t)(now - gw_ui.home_t) >= 600) {   /* HOME held: what the pad sends, as it sends it */
         gw_ui.home_long = 1;
         gw_page(GW_PG_CHECK);
+    }
+    if (gw_fx_tn != gw_ui.fx_n) {                    /* a slot touched (the tick): the FX page's knobs edit it now */
+        gw_ui.fx_n = gw_fx_tn;
+        gw_ui.fx_cur = (uint8_t)(gw_fx_tl % AG_FX_SLOTS);
+        gw_say_fx(gw_ui.fx_cur);
     }
     for (k = 0; k < NE; k++)
         if ((e = plat_enc((int)k)) != 0)
@@ -1662,6 +1827,81 @@ static void gw_draw_pad(int all)
     }
 }
 
+/* The FX page, where the pad's picture is: the seven slots as chips along the top (each in its effect's colours, lit
+ * while it is on, latched or ringing; the one the knobs edit outlined), the slot's number and effect, then its X and Y
+ * as a dot on a square (X across, Y up: more of what the names say to the right and up; the dot grows while the
+ * effect is on, a halo while its tail rings) and Z as a bar beside it. */
+#define GW_FX_SQ 96                      /* the square: its side across, its top; the Z bar's left */
+#define GW_FX_SQY 32
+#define GW_FX_ZX 104
+static uint32_t gw_fx_lv(float v) { return v <= 0.0f ? 0u : v >= 1.0f ? 8u : (uint32_t)(v * 8.0f + 0.5f); }
+static void gw_fx_scene(void)
+{
+    int s = gw_ui.fx_cur % AG_FX_SLOTS, i, kind = gw_set.fx[s][0];
+    uint32_t c1 = ag_fx_col(kind, 0), c2 = ag_fx_col(kind, 1), on = gw_fx_lv(ag_st.fx_lvl[s]), tail = gw_fx_lv(ag_st.fx_tail[s]);
+    int32_t sh = GW_PAD - GW_FX_SQY, x, y, z, rad;
+    gw_txt t;
+    cv_rect(0, GW_FX_SQY, GW_FX_SQ, sh, RGB(20, 20, 26));    /* the square, a cross through its middle */
+    cv_rect(GW_FX_SQ / 2, GW_FX_SQY, 1, sh, C_LINE);
+    cv_rect(0, GW_FX_SQY + sh / 2, GW_FX_SQ, 1, C_LINE);
+    x = (int32_t)gw_set.fx[s][1] * (GW_FX_SQ - 1) / 100;
+    y = GW_FX_SQY + (100 - (int32_t)gw_set.fx[s][2]) * (sh - 1) / 100;
+    rad = 4 + (int32_t)on;
+    if (tail > on)                                /* its tail rings: a halo */
+        gw_disc(x, y, rad + 2 + (int32_t)tail, gw_rgb(c2, 2u + tail / 2u));
+    gw_disc(x, y, rad, gw_rgb(c1, on ? 16u : 9u));
+    cv_rect(x - 1, y - 1, 3, 3, C_WHITE);
+    cv_rect(0, 0, GW_PAD, GW_FX_SQY, C_BLACK);    /* (what of the dot went over the square's edges: cut off) */
+    cv_rect(GW_FX_SQ, GW_FX_SQY, GW_PAD - GW_FX_SQ, sh, C_BLACK);
+    for (i = 0; i < AG_FX_SLOTS; i++) {          /* the chips; a latched one with a white corner */
+        int k = gw_set.fx[i][0], cur = i == s;
+        uint32_t lit = gw_fx_lv(ag_st.fx_lvl[i]), rings = gw_fx_lv(ag_st.fx_tail[i]), lat = gw_ui.fx_lat >> i & 1u, lvl;
+        int32_t cx = i * 17, in = cur ? 2 : 0;
+        lvl = lat || lit > 4u ? 16u : rings > 1u ? 9u : 4u;
+        if (cur)
+            cv_rect(cx, 0, 16, 16, C_WHITE);
+        cv_rect(cx + in, in, 16 - 2 * in, 16 - 2 * in, gw_rgb(ag_fx_col(k, 0), lvl));
+        cv_rect(cx + 3, 11, 10, 2, gw_rgb(ag_fx_col(k, 1), lvl));
+        if (lat)
+            cv_rect(cx + 10, 2, 4, 4, C_WHITE);
+    }
+    gw_t0(&t);
+    gw_ti(&t, s + 1);
+    gw_ts(&t, "  ");
+    gw_ts(&t, ag_fx_name(kind));
+    cv_text(0, 19, &FONT_XS, t.t, gw_rgb(c1, 16u));
+    z = (int32_t)gw_set.fx[s][3] * sh / 100;      /* Z: a bar from the bottom */
+    cv_rect(GW_FX_ZX, GW_FX_SQY, GW_PAD - GW_FX_ZX, sh, RGB(20, 20, 26));
+    cv_rect(GW_FX_ZX, GW_PAD - z, GW_PAD - GW_FX_ZX, z, gw_rgb(c2, on ? 14u : 8u));
+}
+
+static void gw_draw_fx(int all)
+{
+    int s = gw_ui.fx_cur % AG_FX_SLOTS, i;
+    uint32_t h = 2166136261u, b;
+    h = gw_h(h, (uint32_t)s);
+    h = gw_h(h, gw_ui.fx_lat);
+    for (i = 0; i < AG_FX_SLOTS; i++) {
+        h = gw_h(h, gw_set.fx[i][0]);
+        h = gw_h(h, gw_fx_lv(ag_st.fx_lvl[i]));
+        h = gw_h(h, gw_fx_lv(ag_st.fx_tail[i]));
+    }
+    h = gw_h(h, gw_set.fx[s][1]);
+    h = gw_h(h, gw_set.fx[s][2]);
+    h = gw_h(h, gw_set.fx[s][3]);
+    h = gw_h(h, 0xF1u);                           /* (not the pad's picture's) */
+    if (!all && h == gw_ui.h_pad)
+        return;
+    gw_ui.h_pad = h;
+    for (b = 0; b < 2u; b++) {                    /* two halves, each within the canvas */
+        cv_begin(GW_PAD, GW_PAD / 2, C_BLACK);
+        cv_oy = -(int32_t)(b * (GW_PAD / 2));
+        gw_fx_scene();
+        cv_oy = 0;
+        cv_blit(GW_PX, GW_PY + b * (GW_PAD / 2));
+    }
+}
+
 /* a track: its number and sound, its kind (or MUTED), its two colours as a bar, how loud it is */
 static void gw_draw_tile(int i, int all)
 {
@@ -1715,6 +1955,8 @@ static void gw_draw_knobs(uint32_t now, int all)
         h = gw_h(h, lit[i]);
     }
     h = gw_h(h, gw_set.tr[sel].sound);
+    h = gw_h(h, (uint32_t)page);
+    h = gw_h(h, page == GW_KP_FX ? gw_set.fx[gw_ui.fx_cur % AG_FX_SLOTS][0] : 0u);
     if (!all && h == gw_ui.h_knob)
         return;
     gw_ui.h_knob = h;
@@ -1722,7 +1964,8 @@ static void gw_draw_knobs(uint32_t now, int all)
     cv_rect(0, 0, 240, 1, C_LINE);
     for (i = 0; i < 4; i++) {
         const felucca_font_t *f = text_w(&FONT_B, val[i].t) > 56 ? &FONT_XS : &FONT_B;   /* (SCALE's longer names) */
-        uint16_t nc = page == GW_KP_SOUND && i < 3 ? gw_rgb(gw_tcol(sel), 13u) : C_GRAY;
+        uint16_t nc = page == GW_KP_SOUND && i < 3 ? gw_rgb(gw_tcol(sel), 13u)
+                    : page == GW_KP_FX && i < 3 ? gw_rgb(ag_fx_col(gw_set.fx[gw_ui.fx_cur % AG_FX_SLOTS][0], 0), 13u) : C_GRAY;
         cv_text(6 + i * 60, 3, &FONT_XS, name[i], nc);
         cv_text(6 + i * 60, f == &FONT_B ? 15 : 18, f, val[i].t, lit[i] ? C_WHITE : C_HI);
     }
@@ -1743,6 +1986,8 @@ static void gw_draw_status(uint32_t now, int all)
         gw_ts(&a, "GLO: SETUP");
     } else if (gw_ui.page == GW_PG_CHECK) {
         gw_ts(&a, "PLAY THE PAD: ITS VALUES COME IN");
+    } else if (gw_set.kpage == GW_KP_FX) {
+        gw_ts(&a, "TOP ROW: FX, SELECT: EFFECT");
     } else {
         gw_ts(&a, "KNOBS: ");
         gw_ts(&a, GW_KP_NAME[gw_set.kpage]);
@@ -2015,7 +2260,10 @@ static void gw_draw(uint32_t now)
     if (gw_ui.page == GW_PG_MAIN) {
         if (all || now - gw_ui.pad_t >= 50u) {       /* the picture and the tracks: twenty times a second */
             gw_ui.pad_t = now;
-            gw_draw_pad(all);
+            if (gw_set.kpage == GW_KP_FX)
+                gw_draw_fx(all);
+            else
+                gw_draw_pad(all);
             for (i = 0; i < AG_TRACKS; i++)
                 gw_draw_tile(i, all);
         }
@@ -2072,6 +2320,8 @@ void app_frame(void)
 void app_host_reboot(void)               /* the script's "reboot": what the panel and the screen kept in RAM is forgotten */
 {
     memset(&gw_ui, 0, sizeof gw_ui);
+    gw_fxk = 0;
+    gw_ui.fx_n = gw_fx_tn;               /* (the last slot touch is not news after a power-on) */
     memset(&gw_bk, 0, sizeof gw_bk);     /* (a bank's write under way: gone with the power) */
     gw_ui.say_n = agp_st.say_n;          /* (the player's last word is not news after a power-on) */
     memset(gw_pi, 0, sizeof gw_pi);
@@ -2211,6 +2461,31 @@ int app_expect(const char *what, int *got)
         *got = gw_bk.writing;
     else if (!strcmp(what, "smp_live"))              /* voices playing its samples */
         *got = ag_smp_voices();
+    else if (!strncmp(what, "fx", 2) && what[2]) {   /* the FX slots, 0..6: fxkind fxx fxy fxz fxlat fxon fxtail */
+        int s = what[strlen(what) - 1] - '0';
+        if (s < 0 || s >= AG_FX_SLOTS)
+            s = 0;
+        if (!strcmp(what, "fxcur"))                  /* the slot the FX page's knobs edit */
+            *got = gw_ui.fx_cur;
+        else if (!strcmp(what, "fxbusy"))            /* the effects' processors running (a bit each) */
+            *got = ag_st.fx_busy;
+        else if (!strncmp(what, "fxkind", 6))
+            *got = gw_set.fx[s][0];
+        else if (!strncmp(what, "fxx", 3))
+            *got = gw_set.fx[s][1];
+        else if (!strncmp(what, "fxy", 3))
+            *got = gw_set.fx[s][2];
+        else if (!strncmp(what, "fxz", 3))
+            *got = gw_set.fx[s][3];
+        else if (!strncmp(what, "fxlat", 5))
+            *got = (int)(gw_ui.fx_lat >> s & 1u);
+        else if (!strncmp(what, "fxon", 4))          /* its effect open, in hundredths */
+            *got = (int)(ag_st.fx_lvl[s] * 100.0f + 0.5f);
+        else if (!strncmp(what, "fxtail", 6))
+            *got = (int)(ag_st.fx_tail[s] * 100.0f + 0.5f);
+        else
+            return 0;
+    }
     else if (!strcmp(what, "cuts"))                  /* canvases asked taller than the canvas is (gfx.c): none */
         *got = (int)cv_cuts;
     else

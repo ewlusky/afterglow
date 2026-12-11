@@ -1,5 +1,5 @@
 # AFTERGLOW FM-1 in fm1-base's host simulator (sh build.sh host): the start, the tracks, the sounds and their knobs,
-# the pages, mute, the octave and the key, saving, a restart, a screen reader.
+# the pages (SOUND, MIX, KEY, FX and round), mute, the octave and the key, saving, a restart, a screen reader.
 wait 700
 expect cuts 0
 expect page 0
@@ -78,9 +78,15 @@ expect scale 1
 expect pad_notes 0
 expect feel 0
 turn ALGO 1
+expect kpage 3
+turn ALGO 1
 expect kpage 0
 turn ALGO -1
+expect kpage 3
+turn ALGO -1
 expect kpage 2
+tap HOME
+expect kpage 3
 tap HOME
 expect kpage 0
 # FX + a track's button: it goes quiet, and comes back; the selection stays

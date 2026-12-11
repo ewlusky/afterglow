@@ -42,6 +42,7 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
        PE_TRACK_OFF,                  /* a = track: its notes let go (its sound changed) */
        PE_DEMO,                       /* a = 1: the selected track plays a phrase of its own, round and round (PLAY: what a
                                          sound is, heard without a pad); 0: it stops */
+       PE_FX,                         /* a = an FX slot 0..6 (ag_fx.h), b = 1 touched, 0 let go */
        PE_PANIC };                    /* everything stops, now */
 void agp_post(int ev, int a, int b);  /* the app's 1 kHz tick, or the main loop with the tick locked out */
 

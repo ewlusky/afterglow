@@ -8,7 +8,7 @@
  *
  *   ag_block_begin   one core   the parameters, glided; the voices beyond the limit let go
  *   ag_block_voices  any core   each voice, a control step (32 frames) at a time, into its core's bus
- *   ag_block_end     one core   both busses, the chorus, the echo, the room, the output
+ *   ag_block_end     one core   both busses, the chorus, the echo, the room, the FX pad (ag_fx_dsp.h), the output
  *
  * Between the steps nothing runs beside them, so no value here needs a lock. The maths helpers, the drums, the chorus,
  * the echo and the room come from FINGERPAINT's engine (the same author, MIT), where they were measured on the FM-1. */
@@ -907,6 +907,8 @@ static void spk_design(float sr)                          /* RBJ's cookbook: the
   spk_hp.z1 = spk_hp.z2 = spk_pk.z1 = spk_pk.z2 = 0;
 }
 
+#include "ag_fx_dsp.h"                                     /* the FX pad: Studio's fourteen Fused effects */
+
 void ag_engine_init(float sr)
 {
   bank_n = 0; bk_req = bk_ack = 0; bk_nsp = 0;                /* (no bank: the app attaches its own after this) */
@@ -931,7 +933,8 @@ void ag_engine_init(float sr)
   }
   ap_len[0] = (int)(142 * sr * (0.5f / 48000.0f)); ap_len[1] = (int)(379 * sr * (0.5f / 48000.0f));
   for (int i = 0; i < 2; i++) { if (ap_len[i] > 250) ap_len[i] = 250; if (ap_len[i] < 4) ap_len[i] = 4; }
-  cho_d1 = 0.012f * sr; cho_d2 = 0.016f * sr;
+  cho_d1 = 0.012f * sr; cho_d2 = 0.016f * sr; cho_p1 = 0.0f; cho_p2 = 0.3f; cho_w = 0; cho_live = 0;
+  dc_x[0] = dc_x[1] = dc_y[0] = dc_y[1] = 0.0f;              /* (a second start, as the bench makes, begins where the first did) */
   memset(V, 0, sizeof V); memset(held_n, 0, sizeof held_n);
   static const int DEF[AG_TRACKS] = { 0, 21, 10, 28 };   /* AFTERGLOW, WARM PAD, SUB PRESS, GLOW 808 */
   for (int i = 0; i < AG_TRACKS; i++) {
@@ -943,6 +946,7 @@ void ag_engine_init(float sr)
   beat_len = sr * 60.0f / 100.0f;
   ec_time = beat_len * 0.375f; while (ec_time > AG_ECHO_N - 8) ec_time *= 0.5f;
   ag_voice_limit = AG_VOICES;
+  fx_init();
 }
 
 /* ================================================================ a bank, attached ============================== */
@@ -1054,9 +1058,11 @@ void ag_block_end(float *out_l, float *out_r)
   float dtg = beat_len * 0.375f; while (dtg > AG_ECHO_N - 8) dtg *= 0.5f; if (dtg < 128) dtg = 128;
   const int half = AG_SUB / 2;
   float opk = 0;
+  fx_plan();                                               /* the FX pad: who has each processor; the macros glide */
   for (int s = 0; s < blk_sub; s++) {
-    float dl[AG_SUB], dr[AG_SUB], sv[AG_SUB];
+    float dl[AG_SUB], dr[AG_SUB], sv[AG_SUB], ev[AG_SUB];
     const int o = s * AG_SUB;
+    fx_tick();
     for (int k = 0; k < AG_SUB; k++) { dl[k] = b0->x[B_L][o + k] + b1->x[B_L][o + k]; dr[k] = b0->x[B_R][o + k] + b1->x[B_R][o + k]; sv[k] = b0->x[B_REV][o + k] + b1->x[B_REV][o + k]; }
 
     /* chorus */
@@ -1083,8 +1089,12 @@ void ag_block_end(float *out_l, float *out_r)
       cho_w = w;
     }
 
+    /* Variverb (the FX pad): the mix into the echo and the room while it is touched */
+    for (int k = 0; k < AG_SUB; k++) ev[k] = 0;
+    int evl = fx_room_send(dl, dr, sv, ev);
+
     /* the echo: ping-pong, a dotted eighth, a little darker each time round */
-    if (b0->used[B_DLY] || b1->used[B_DLY]) ec_quiet = 0;
+    if (b0->used[B_DLY] || b1->used[B_DLY] || evl) ec_quiet = 0;
     if (ec_quiet < AG_ECHO_N) {
       const float *e0 = b0->x[B_DLY] + o, *e1 = b1->x[B_DLY] + o;
       float fbk = 0.42f, eg = 0.6f, rs = 0.08f;
@@ -1092,7 +1102,7 @@ void ag_block_end(float *out_l, float *out_r)
       int w = ec_w, quiet = ec_quiet;
       for (int j = 0; j < half; j++) {
         int k = 2 * j;
-        float x0 = e0[k] + e1[k], x1 = e0[k + 1] + e1[k + 1];
+        float x0 = e0[k] + e1[k] + ev[k], x1 = e0[k + 1] + e1[k + 1] + ev[k + 1];
         float xin = 0.25f * z + 0.5f * x0 + 0.25f * x1; z = x1;
         tme += (dtg - tme) * 0.0008f;
         float rp = (float)(w + AG_ECHO_N) - tme; int i0 = (int)rp; float fr = rp - (float)i0;
@@ -1114,10 +1124,10 @@ void ag_block_end(float *out_l, float *out_r)
     } else ec_time += (dtg - ec_time) * 0.0127f;
 
     /* the room: SPACE is its size as well as how much goes in (in the middle, as each sound was made) */
-    if (b0->used[B_REV] || b1->used[B_REV] || ec_quiet < AG_ECHO_N) rv_quiet = 0;
+    if (b0->used[B_REV] || b1->used[B_REV] || ec_quiet < AG_ECHO_N || evl) rv_quiet = 0;
     if (rv_quiet < AG_ROOM_N / 2) {
-      float g = sp > 0.5f ? 0.86f + 0.24f * (sp - 0.5f) : 0.86f - 0.3f * (0.5f - sp);
-      float dmp = 0.42f, rg = 0.5f, z = rv_z, pl = rv_prev[0], pr = rv_prev[1];
+      float g = fx_room_g(sp > 0.5f ? 0.86f + 0.24f * (sp - 0.5f) : 0.86f - 0.3f * (0.5f - sp));   /* (Variverb takes it over) */
+      float dmp = fx_room_dmp(0.42f), rg = 0.5f, z = rv_z, pl = rv_prev[0], pr = rv_prev[1];
       int any = 0;
       for (int j = 0; j < half; j++) {
         int k = 2 * j;
@@ -1146,6 +1156,8 @@ void ag_block_end(float *out_l, float *out_r)
       rv_quiet = any ? 0 : rv_quiet + half;
       if (rv_quiet >= AG_ROOM_N / 2) { rv_z = rv_prev[0] = rv_prev[1] = 0; for (int a = 0; a < RVN; a++) rv_lp[a] = 0; memset(ap_buf, 0, sizeof ap_buf); }
     }
+
+    fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */
 
     /* the output: no DC (a blocker at 3.5 Hz), the speaker's voice when it plays, a soft knee, never past the ends */
     float *ol = out_l + o, *orr = out_r + o, og = vol * 1.0f;
@@ -1178,5 +1190,6 @@ void ag_block_end(float *out_l, float *out_r)
   ag_st.voices = nv;
   for (int t = 0; t < AG_TRACKS; t++) { float p = b0->pk[t] > b1->pk[t] ? b0->pk[t] : b1->pk[t]; ag_st.peak[t] = p; }
   ag_st.out_peak = opk;
+  fx_state();
   ag_st.blocks = ag_st.blocks + 1u;
 }

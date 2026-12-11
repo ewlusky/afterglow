@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "ag_bank.h"
+#include "ag_fx.h"
 
 #define AG_TRACKS  4
 #ifndef AG_VOICES
@@ -68,6 +69,7 @@ typedef struct {
   float tempo;                        /* beats a minute: the echo's time, a kit's rolls */
   int32_t speaker;                    /* 1: the FM-1's own speaker plays (nothing in the jack, no computer recording): one
                                          channel, without the lows it cannot play (ag_block_end) */
+  ag_fx_slot fx[AG_FX_SLOTS];         /* the FX pad's seven slots (ag_fx.h) */
 } ag_params;
 extern ag_params ag_prm;
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */
@@ -89,6 +91,9 @@ typedef struct {
   volatile float peak[AG_TRACKS], out_peak;
   volatile int32_t voices;
   volatile uint32_t blocks;
+  volatile float fx_lvl[AG_FX_SLOTS];          /* each FX slot: how open its effect is (0..1), and how much of it still rings */
+  volatile float fx_tail[AG_FX_SLOTS];
+  volatile int32_t fx_busy;                    /* bit f: processor f (FXF_*) runs */
 } ag_state_t;
 extern ag_state_t ag_st;
 
