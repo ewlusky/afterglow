@@ -4,7 +4,7 @@
 wait 700
 master 4096
 # nothing in the headphone jack: the speaker plays the left channel only, so one channel goes out, without the lows it
-# cannot play (the engine's speaker voice); headphones: stereo, all of it
+# cannot play (the engine's speaker voice); headphones, or a computer recording: stereo, all of it
 expect speaker 1
 expect spkvoice 1
 jack in
@@ -14,6 +14,13 @@ expect spkvoice 0
 jack out
 wait 20
 expect speaker 1
+expect spkvoice 1
+# a computer that records the USB audio gets stereo, unvoiced (the speaker still plays its left channel meanwhile)
+usb_rec usb.wav
+wait 50
+expect spkvoice 0
+usb_recstop
+wait 50
 expect spkvoice 1
 wav play.wav
 peakreset

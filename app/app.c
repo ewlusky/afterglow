@@ -190,7 +190,7 @@ static void gw_sx_in(uint32_t pkt, uint32_t cin)
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t pkt, i;
-    int port, on2, mono = gw_speaker;
+    int port, on2, mono = ag_prm.speaker != 0;   /* (the speaker alone: not with headphones, nor while a computer records) */
     float gain = (float)master_q12 * (8300000.0f / 4096.0f);
     if (n > APP_BLOCK)
         n = APP_BLOCK;
