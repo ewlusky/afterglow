@@ -1,0 +1,89 @@
+/* AFTERGLOW for the FM-1 – the sound engine's face: what the player, the panel and the screen may ask of it.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * The engine knows no hardware: no calls into the platform, no `double`, no maths library. The app calls it three
+ * times a block (begin, the voices – on one core or two –, end) and reads ag_st for the screen.
+ *
+ * A sound is NOISE's idea, rebuilt: two oscillators (a wave, a wavetable or an FM pair) with a sub and noise, a
+ * filter with drive, two envelopes, an LFO, and a matrix that wires the five dimensions of touch (strike, press,
+ * glide, slide, lift) and three named macros to what they move. A kit is sixteen synthesised drums, a pad each.
+ *
+ * Who writes what: the main loop writes ag_prm (one writer, every value 32 bits wide); the player (ag_play.c) calls
+ * the note functions in the audio interrupt, before ag_block_begin; the engine writes ag_st. */
+#ifndef AG_ENGINE_H
+#define AG_ENGINE_H
+#include <stdint.h>
+#include <stddef.h>
+
+#define AG_TRACKS  4
+#ifndef AG_VOICES
+#define AG_VOICES  10                 /* voices that may sound at once */
+#endif
+#ifndef AG_SPLIT
+#define AG_SPLIT   4                  /* voices 0..AG_SPLIT-1 are the first core's (it also runs the effects) */
+#endif
+#define AG_SUB     32                 /* the engine's control step inside a block */
+#define AG_BLOCK   256                /* the most frames a block may have (a multiple of AG_SUB) */
+#define AG_TOUCH   32                 /* touches held at once (a finger, a key) */
+
+enum { CAT_KEYS, CAT_PLUCK, CAT_BASS, CAT_LEAD, CAT_PAD, CAT_FX, CAT_DRUMS, CAT_N };
+extern const char *const AG_CAT_NAME[CAT_N];
+
+/* ---- the sounds -------------------------------------------------------------------------------------------------- */
+int ag_sound_count(void);
+const char *ag_sound_name(int s);
+int ag_sound_cat(int s);
+int ag_sound_is_kit(int s);
+uint32_t ag_sound_col(int s, int i);          /* its two colours (0xRRGGBB), as NOISE gave every sound two */
+const char *ag_sound_macro(int s, int i);     /* its three macros' names (K1..K3) */
+int ag_sound_oct(int s);                      /* where it plays from the note: a bass an octave down (-12) */
+uint32_t ag_kit_col(int s, int pad);          /* a kit's pad (0..15, bottom left first): its colour */
+const char *ag_kit_pad(int s, int pad);       /* and its name */
+
+/* ---- what the knobs say (the main loop writes, a block reads once) ------------------------------------------- */
+typedef struct {
+  int32_t sound;                      /* 0..ag_sound_count()-1 */
+  float m[3];                         /* the sound's three macros, 0..1 (0.5 = as the sound was made) */
+  float level;                        /* 0..1 */
+  float pan;                          /* -1..1 */
+  int32_t mute;
+} ag_track_prm;
+typedef struct {
+  ag_track_prm tr[AG_TRACKS];
+  float space;                        /* 0..1, 0.5 = each sound's own echo and room; past it more and a bigger room */
+  float volume;                       /* 0..1 */
+  int32_t feel;                       /* 0 SOFT, 1 MEDIUM, 2 FIRM: how a strike becomes a level */
+  float tempo;                        /* beats a minute: the echo's time, a kit's rolls */
+  int32_t speaker;                    /* 1: the FM-1's own speaker plays (nothing in the jack, no computer recording): one
+                                         channel, without the lows it cannot play (ag_block_end) */
+} ag_params;
+extern ag_params ag_prm;
+extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */
+
+/* ---- notes (the audio interrupt only, before ag_block_begin) ---------------------------------------------------- */
+/* id: who plays the note (a finger, a key: the player's touch slot and a count), unique while it is held */
+void ag_note_on(uint32_t id, int track, int note, float strike);   /* strike 0..1; a kit: note 36 + pad */
+void ag_note_bend(uint32_t id, float semis);  /* glide: semitones from the note */
+void ag_note_press(uint32_t id, float p);     /* 0..1 */
+void ag_note_slide(uint32_t id, float s);     /* -1..1 from where the finger landed */
+void ag_note_off(uint32_t id, float lift);    /* lift 0..1: how fast the finger left (0.5 if not known) */
+void ag_all_off(int hard);                    /* every note lets go (hard: silent at once) */
+void ag_track_off(int track);                 /* the notes of a track let go (its sound changed under them: they keep it) */
+
+/* ---- for the screen ------------------------------------------------------------------------------------------- */
+typedef struct {
+  volatile int32_t v_track[AG_VOICES], v_note[AG_VOICES];     /* -1: silent */
+  volatile float v_pitch[AG_VOICES], v_press[AG_VOICES], v_slide[AG_VOICES], v_amp[AG_VOICES];
+  volatile float peak[AG_TRACKS], out_peak;
+  volatile int32_t voices;
+  volatile uint32_t blocks;
+} ag_state_t;
+extern ag_state_t ag_st;
+
+/* ---- the block -------------------------------------------------------------------------------------------------- */
+void ag_engine_init(float sr);
+void ag_block_begin(int frames);              /* first core: the parameters, the voices' plans */
+void ag_block_voices(int first, int last, int bus);   /* any core: voices first..last-1 into bus 0 or 1 */
+void ag_block_end(float *out_l, float *out_r);        /* first core: both busses, the effects, the output (-1..1) */
+
+#endif

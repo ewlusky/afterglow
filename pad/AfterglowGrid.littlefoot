@@ -1,0 +1,390 @@
+/*
+    AFTERGLOW GRID: the Lightpad program AFTERGLOW uploads (into the block's RAM, never its firmware).
+    SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky). FINGERPAINT GRID's program (the same author), with
+    the soft-landing wait taken out (pad run 4 on Evan's pad showed it only made light taps late).
+
+    It plays like ROLI's Note Grid (5x5 MPE melodic grid, 4x4 / 2x2 / 1x1 drum grids, every finger its own channel,
+    pitch bend for glide, CC 74 for slide, channel pressure, release velocity for lift), and looks like NOISE: the host
+    paints every pad (a sound's two colours by note, a kit's drums, a screen's own layout), touches leave bright trails
+    with a floor so the lightest tap lights up, a screen change sweeps across the pad, and pads can pulse or blink. Its
+    own touch curve makes light touches count: strike, pressure and lift are bent up before they become MIDI.
+
+    Built on ROLI's NoteGridBase.littlefoot (ISC licence, roli_blocks_basics).
+
+    Host -> program, the heap (BLOCKS sharedDataChange, as NOISE painted its pads): a whole screen in one packet
+         heap 124 + 4 * pad: int 0xTTRRGGBB, TT = 0x80 when RRGGBB is the pad's own colour (else the grid's colour),
+                             plus its look in the low 3 bits (0 gradient, 1 solid, 2 outline, 3 pulsing, 4 blinking, 5 dark)
+         heap 224:           the host adds 1 after writing the pads: the program redraws them
+
+    Host -> program, program events (BLOCKS programEventMessage, three 32-bit ints, into handleMessage):
+         'COLR' slot, 0xRRGGBB          slot 0 root, 1 in-scale, 2 out-of-scale (the 5x5 grid's default look)
+         'PADC' pad, 0xAARRGGBB         a pad's own colour (pad 0 = top left, row by row); AA = 0 clears it
+         'PADX' 0, 0                    clear every pad's own colour and look
+         'PADF' pad, look               0 gradient (default), 1 solid, 2 outline, 3 pulsing, 4 blinking, 5 dark
+         'SCRN' direction, 0            a new screen: a sweep across the pad (0 up, 1 down, 2 left, 3 right)
+         'SENS' curve, floor            curve 0 (straight) .. 4 (light touches count most); floor 0..60: the least a
+                                        strike can be, in percent
+         'GLOW' gain, floor             touch trails: gain 8..96 (64: a firm press about as bright as ROLI's drum
+                                        grid at full), floor 0..100: the least a trail glows, in percent (40)
+         'BTNM' 1 or 0, 0               1: the side button also cycles the grid (as ROLI's); 0: it only reports
+         'PING' n, 0                    reply 'PONG', n, version
+    Config items as ROLI's (4 octave, 5 transpose, 20 grid size, 22 scale, 23 hide) are read every frame.
+
+    Program -> host: side button press / release as CC 102 (127 / 0) on the MPE master channel and as
+    sendMessageToHost ('BTN\0', index, 1 / 0).
+*/
+
+#heapsize: 225
+
+#include "NoteGridBase.littlefoot"
+
+const int version = 1;
+const int Heap_pad = 124;     // int x 25: each pad's own colour and look (0xTTRRGGBB, see above)
+const int Heap_gen = 224;     // the host's redraw count
+
+int colRoot, colScale, colOut;
+bool buttonCyclesGrid;
+bool needsRebuild;
+int lastScale, lastMode, lastOctave, lastHide, lastTranspose;
+
+int curveAmount;              // 0..4
+float floorLevel;             // 0..0.6
+float trailGain, trailFloor;  // 'GLOW'
+int sweepDir, sweepLeft;      // a screen change: direction, frames to go
+int frame;
+int lastGen;
+
+//==============================================================================
+void initialise()
+{
+    for (int i = 0; i < 25; ++i)
+        if (i != 8 && i != 9 && i != 21)
+            setLocalConfigActiveState (i, true, true);
+
+    setLocalConfigActiveState (30, true, true);
+    setLocalConfigActiveState (31, true, true);
+    setLocalConfigActiveState (32, true, true);
+
+    setLocalConfigItemRange (4, -4, 6);
+    setLocalConfigItemRange (7, 0, 2);
+    setLocalConfigItemRange (20, 1, 5);
+    setLocalConfigItemRange (22, 0, 18);
+    setLocalConfig (33, 1);   // gamma correction, as the factory program
+
+    NoteGridBase_initialise();
+    NoteGridBase_pressureMapEnabled = false;   // (the trails are drawn here, with a floor)
+    useMPEDuplicateFilter (true);
+
+    colRoot  = 0xffffffff;
+    colScale = 0xff7199ff;
+    colOut   = 0xff000000;
+    buttonCyclesGrid = true;
+    curveAmount = 3;
+    floorLevel = 0.25;
+    trailGain = 64.0;
+    trailFloor = 0.4;
+
+    for (int i = 0; i < 25; ++i)
+        setHeapInt (Heap_pad + i * 4, 0);
+
+    lastMode = -1;
+    needsRebuild = true;
+}
+
+//==============================================================================
+void rebuild()
+{
+    int gridSize = getLocalConfig (20);
+
+    if (gridSize < 1 || gridSize > 5)
+        gridSize = 5;
+
+    if (gridSize == 3)
+        gridSize = 4;
+
+    if (gridSize == 5)
+        NoteGridBase_initialisePads (5, getLocalConfig (22), getLocalConfig (5), getLocalConfig (4),
+                                     bool (getLocalConfig (23)), 0, 5, colScale, colScale);
+    else
+        NoteGridBase_initialisePads (gridSize, 18, 0, -1, false, 0, gridSize, colScale, colScale);
+
+    int root = gridSize == 5 ? getLocalConfig (5) : 0;
+
+    for (int pad = 0; pad < gridSize * gridSize; ++pad)
+    {
+        int colour = colScale;
+        int rel = mod (NoteGridBase_Pad_getNote (pad) - root, 12);
+
+        if (rel == 0)
+            colour = colRoot;
+        else if (! Scale_isPartOfScale (rel, NoteGridBase_scaleBitmask))
+            colour = colOut;
+
+        int word = getHeapInt (Heap_pad + pad * 4);
+
+        if ((word & 0x80000000) != 0)
+            colour = word;
+
+        NoteGridBase_padColour[pad] = colour | 0xff000000;
+    }
+
+    needsRebuild = false;
+}
+
+void checkConfig()
+{
+    if (getHeapByte (Heap_gen) != lastGen)
+    {
+        lastGen = getHeapByte (Heap_gen);
+        needsRebuild = true;
+    }
+
+    if (lastScale != getLocalConfig (22) || lastMode != getLocalConfig (20) || lastOctave != getLocalConfig (4)
+         || lastHide != getLocalConfig (23) || lastTranspose != getLocalConfig (5))
+    {
+        lastScale = getLocalConfig (22);
+        lastMode = getLocalConfig (20);
+        lastOctave = getLocalConfig (4);
+        lastHide = getLocalConfig (23);
+        lastTranspose = getLocalConfig (5);
+        needsRebuild = true;
+    }
+}
+
+//==============================================================================
+// the touch curve: light touches count more (1 - (1 - v)^(1 + curve)), never under the floor where asked
+float bend (float v, float least)
+{
+    v = v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
+    float u = 1.0 - v, p = u;
+
+    for (int i = 0; i < curveAmount; ++i)
+        p = p * u;
+
+    v = 1.0 - p;
+    return v < least ? least : v;
+}
+
+void trailPad (int pad, float x, float y, float z)
+{
+    if (pad < 0 || pad >= NoteGridBase_size * NoteGridBase_size)
+        return;
+
+    float level = z < trailFloor ? trailFloor : z;
+    addPressurePoint (NoteGridBase_getTrailColour (NoteGridBase_padColour[pad]), x, y, level * trailGain);
+}
+
+void trail (int touchIndex, float x, float y, float z)
+{
+    int pad = NoteGridBase_Touch_getPad (touchIndex);
+
+    if (pad != 0xff)
+        trailPad (pad, x, y, z);
+}
+
+void touchStart (int index, float x, float y, float z, float vz)
+{
+    float zz = bend (z, 0.0);
+    NoteGridBase_touchStart (index, x, y, zz, bend (vz, floorLevel));   // (NOISE: the lightest tap at about 25 %)
+    trail (index, x, y, zz > vz ? zz : bend (vz, 0.0));
+}
+
+void touchMove (int index, float x, float y, float z, float vz)
+{
+    float zz = bend (z, 0.0);
+    NoteGridBase_touchMove (index, x, y, zz, vz);
+    trail (index, x, y, zz);
+}
+
+void touchEnd (int index, float x, float y, float z, float vz)
+{
+    NoteGridBase_touchEnd (index, x, y, z, bend (vz, 0.0));
+}
+
+//==============================================================================
+void drawPads()
+{
+    int size = NoteGridBase_size;
+    int dimColour = NoteGridBase_dimFactor << 24;
+    int w = NoteGridBase_padWidth - NoteGridBase_padSpacing;
+    int pulse = (frame * 12) & 0x1ff;
+    pulse = pulse > 0xff ? 0x1ff - pulse : pulse;
+
+    if (size == 1)
+    {
+        NoteGridBase_drawPads();
+        return;
+    }
+
+    int padIndex = 0;
+
+    for (int padY = 0; padY < size; ++padY)
+    {
+        for (int padX = 0; padX < size; ++padX)
+        {
+            int look = (getHeapInt (Heap_pad + padIndex * 4) >> 24) & 7;
+            int over = NoteGridBase_Pad_isActive (padIndex) ? 0x99ffffff : dimColour;
+            int colour = blendARGB (NoteGridBase_padColour[padIndex], over);
+            int x0 = padX * NoteGridBase_padWidth, y0 = padY * NoteGridBase_padWidth;
+
+            if (look == 3)
+                colour = blendARGB (colour, makeARGB (200 - (pulse * 200) / 255, 0, 0, 0));
+            else if (look == 4 && ((frame >> 3) & 1) != 0)
+                colour = 0xff000000;
+            else if (look == 5)
+                colour = blendARGB (colour, 0xE0000000);
+
+            if (look == 1 || look == 3 || look == 4 || look == 5)
+            {
+                fillRect (colour, x0, y0, w, w);
+            }
+            else if (look == 2)
+            {
+                fillRect (colour, x0, y0, w, 1);
+                fillRect (colour, x0, y0 + w - 1, w, 1);
+                fillRect (colour, x0, y0 + 1, 1, w - 2);
+                fillRect (colour, x0 + w - 1, y0 + 1, 1, w - 2);
+            }
+            else
+            {
+                blendGradientRect (colour, blendARGB (colour, 0x5C000000), blendARGB (colour, 0xB8000000),
+                                   blendARGB (colour, 0x5C000000), x0, y0, w, w);
+            }
+
+            ++padIndex;
+        }
+    }
+}
+
+void drawSweep()
+{
+    if (sweepLeft <= 0)
+        return;
+
+    int pos = 15 - sweepLeft;          // 0 .. 14: the bright line's place
+    int a = 40 + sweepLeft * 12;
+
+    for (int i = 0; i < 3; ++i)
+    {
+        int p = pos - i;
+        int c = makeARGB (a >> i, 255, 255, 255);
+
+        if (p >= 0 && p < 15)
+        {
+            if (sweepDir == 0)      blendRect (c, 0, 14 - p, 15, 1);
+            else if (sweepDir == 1) blendRect (c, 0, p, 15, 1);
+            else if (sweepDir == 2) blendRect (c, 14 - p, 0, 1, 15);
+            else                    blendRect (c, p, 0, 1, 15);
+        }
+    }
+
+    sweepLeft -= 2;
+}
+
+void repaint()
+{
+    ++frame;
+    checkConfig();
+
+    if (needsRebuild)
+        rebuild();
+
+    clearDisplay();
+    NoteGridBase_updateDimFactor();
+
+    if (NoteGridBase_isEnabled)
+    {
+        drawPads();
+        drawPressureMap();
+    }
+
+    fadePressureMap();
+    drawSweep();
+
+    if (! isConnectedToHost())
+        clearDisplay();
+}
+
+//==============================================================================
+void handleButtonDown (int index)
+{
+    sendCC (getControlChannel(), 102, 127);
+    sendMessageToHost (0x42544E00, index, 1);
+
+    if (index == 0 && buttonCyclesGrid)
+    {
+        int gridSize = getLocalConfig (20) + 1;
+
+        if (gridSize > 5)
+            gridSize = 1;
+
+        if (gridSize == 3)
+            gridSize = 4;
+
+        setLocalConfig (20, gridSize);
+    }
+}
+
+void handleButtonUp (int index)
+{
+    sendCC (getControlChannel(), 102, 0);
+    sendMessageToHost (0x42544E00, index, 0);
+}
+
+//==============================================================================
+void handleMessage (int p1, int p2, int p3)
+{
+    if (p1 == 0x434F4C52)                        // 'COLR'
+    {
+        p3 = p3 | 0xff000000;
+        if (p2 == 0) colRoot = p3;
+        if (p2 == 1) colScale = p3;
+        if (p2 == 2) colOut = p3;
+        needsRebuild = true;
+    }
+    else if (p1 == 0x50414443)                   // 'PADC'
+    {
+        if (p2 >= 0 && p2 < 25)
+        {
+            int look = (getHeapInt (Heap_pad + p2 * 4) >> 24) & 7;
+            setHeapInt (Heap_pad + p2 * 4, (p3 & 0xff000000) != 0 ? ((p3 & 0xffffff) | 0x80000000 | (look << 24)) : (look << 24));
+        }
+
+        needsRebuild = true;
+    }
+    else if (p1 == 0x50414446)                   // 'PADF'
+    {
+        if (p2 >= 0 && p2 < 25)
+            setHeapInt (Heap_pad + p2 * 4, (getHeapInt (Heap_pad + p2 * 4) & 0x80ffffff) | ((p3 & 7) << 24));
+    }
+    else if (p1 == 0x50414458)                   // 'PADX'
+    {
+        for (int i = 0; i < 25; ++i)
+            setHeapInt (Heap_pad + i * 4, 0);
+
+        needsRebuild = true;
+    }
+    else if (p1 == 0x5343524E)                   // 'SCRN'
+    {
+        sweepDir = p2 & 3;
+        sweepLeft = 15;
+    }
+    else if (p1 == 0x53454E53)                   // 'SENS'
+    {
+        curveAmount = p2 < 0 ? 0 : (p2 > 4 ? 4 : p2);
+        floorLevel = float (p3 < 0 ? 0 : (p3 > 60 ? 60 : p3)) / 100.0;
+    }
+    else if (p1 == 0x474C4F57)                   // 'GLOW'
+    {
+        trailGain = float (p2 < 8 ? 8 : (p2 > 96 ? 96 : p2));
+        trailFloor = float (p3 < 0 ? 0 : (p3 > 100 ? 100 : p3)) / 100.0;
+    }
+    else if (p1 == 0x42544E4D)                   // 'BTNM'
+    {
+        buttonCyclesGrid = p2 != 0;
+    }
+    else if (p1 == 0x50494E47)                   // 'PING'
+    {
+        sendMessageToHost (0x504F4E47, p2, version);
+    }
+}

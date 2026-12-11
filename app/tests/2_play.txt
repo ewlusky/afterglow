@@ -1,0 +1,118 @@
+# AFTERGLOW FM-1 in the host simulator: the keys play the selected track with their velocity and pressure (a kit from
+# its first drum), ARP sustains (a tap latches it, held: while held), PLAY plays a phrase of the selected sound, and
+# the built-in speaker gets one channel.
+wait 700
+master 4096
+# nothing in the headphone jack: the speaker plays the left channel only, so one channel goes out, without the lows it
+# cannot play (the engine's speaker voice); headphones, or a computer recording: stereo, all of it
+expect speaker 1
+expect spkvoice 1
+jack in
+wait 20
+expect speaker 0
+expect spkvoice 0
+jack out
+wait 20
+expect speaker 1
+expect spkvoice 1
+# a computer that records the USB audio gets stereo, unvoiced (the speaker still plays its left channel meanwhile)
+usb_rec usb.wav
+wait 50
+expect spkvoice 0
+usb_recstop
+wait 50
+expect spkvoice 1
+wav play.wav
+peakreset
+# key 7 is C4: track 1 (AFTERGLOW) plays it; leant on, it presses harder
+key 7 down 100 90
+wait 600
+expect live 1
+expect vnote 60
+expect vtrack 0
+expect vpress >60
+shot key.png
+key 7 up
+wait 2500
+expect live 0
+# OCT+: an octave up
+tap OCT+
+key 7 down 90
+wait 60
+expect vnote 72
+key 7 up
+tap OCT-
+wait 2500
+# a kit: the keys are its drums, from the kick
+tap EDIT
+expect sel 3
+key 0 down 110
+wait 30
+expect vnote 36
+expect vtrack 3
+key 0 up
+key 2 down 100
+wait 30
+expect live >0
+key 2 up
+wait 1500
+# ARP tapped: notes ring on after the key lets go, until ARP again
+tap SEL
+expect sel 0
+tap ARP
+wait 30
+expect sustain 1
+key 7 down 100
+wait 60
+key 7 up
+wait 1500
+expect live 1
+tap ARP
+wait 30
+expect sustain 0
+wait 2500
+expect live 0
+# ARP held: while it is held
+press ARP
+wait 400
+expect sustain 1
+key 9 down 100
+wait 60
+key 9 up
+wait 1500
+expect live 1
+release ARP
+wait 50
+expect sustain 0
+wait 2500
+expect live 0
+# PLAY: the selected track plays a phrase of its sound, round and round; it follows the selection; PLAY again stops it
+tap PLAY
+wait 100
+expect demo 1
+expect live >0
+listen
+wait 100
+said KNOBS SOUND. PHRASE PLAYS
+shot phrase.png
+wait 1500
+tap EDIT
+wait 1200
+expect demo 1
+expect sel 3
+tap ENV
+wait 1200
+expect live >0
+tap LFO
+wait 2000
+expect live >0
+shot phrase_pad.png
+tap PLAY
+wait 50
+expect demo 0
+wait 4000
+expect live 0
+wavstop
+expect peak_db_max -0.5
+expect peak_db_min -30
+expect cuts 0

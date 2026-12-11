@@ -1,0 +1,304 @@
+# AFTERGLOW FM-1 in the host simulator: every sound plays. PRESET steps track 1 through all 31; a key each (a kit:
+# key 0, its kick, then key 2, its snare); something sounds, and nothing clips. The recording is in out/host.
+wait 700
+master 4096
+wav sounds.wav
+peakreset
+# 0 AFTERGLOW
+expect sound0 0
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+shot sound_first.png
+turn PRESET 1
+# 1 GLASS EP
+expect sound0 1
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 2 VELVET
+expect sound0 2
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 3 MUSIC BOX
+expect sound0 3
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 4 CLAV
+expect sound0 4
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 5 CLUB PLUCK
+expect sound0 5
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 6 KALIMBA
+expect sound0 6
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 7 SOFT PLUCK
+expect sound0 7
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 8 JAWARI
+expect sound0 8
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 9 CHIP PLUCK
+expect sound0 9
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 10 SUB PRESS
+expect sound0 10
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 11 REESE
+expect sound0 11
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 12 WOBBLE
+expect sound0 12
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 13 FM BASS
+expect sound0 13
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 14 PICK BASS
+expect sound0 14
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 15 SAW LEAD
+expect sound0 15
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 16 CHIP LEAD
+expect sound0 16
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 17 WHISTLE
+expect sound0 17
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 18 SYNC LEAD
+expect sound0 18
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 19 BRASS SWELL
+expect sound0 19
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 20 VOX
+expect sound0 20
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 21 WARM PAD
+expect sound0 21
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 22 GLASS PAD
+expect sound0 22
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 23 STRINGS
+expect sound0 23
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 24 CHOIR
+expect sound0 24
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 25 NIGHT DRONE
+expect sound0 25
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 26 LASER
+expect sound0 26
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 27 WIND
+expect sound0 27
+key 7 down 100 40
+wait 40
+expect live >0
+wait 400
+key 7 up
+wait 300
+turn PRESET 1
+# 28 GLOW 808
+expect sound0 28
+key 0 down 110
+wait 30
+expect live >0
+key 0 up
+wait 250
+key 2 down 100
+wait 30
+expect live >0
+key 2 up
+wait 400
+turn PRESET 1
+# 29 CRISP KIT
+expect sound0 29
+key 0 down 110
+wait 30
+expect live >0
+key 0 up
+wait 250
+key 2 down 100
+wait 30
+expect live >0
+key 2 up
+wait 400
+turn PRESET 1
+# 30 DUST KIT
+expect sound0 30
+key 0 down 110
+wait 30
+expect live >0
+key 0 up
+wait 250
+key 2 down 100
+wait 30
+expect live >0
+key 2 up
+wait 400
+shot sound_last.png
+wavstop
+expect peak_db_max -0.5
+expect peak_db_min -24
+turn PRESET -40
+expect sound0 0
+expect cuts 0
