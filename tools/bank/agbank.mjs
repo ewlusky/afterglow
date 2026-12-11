@@ -31,7 +31,13 @@ export const CAPACITY = 386304            // the FM-1's bank space (app/app.c: t
 const BUILTIN = 31                         // the engine's own sounds (AG_NSOUNDS): a bank's come after them
 
 // ---------------------------------------------------------------- audio in and out --------------------------------
+const DECODED = new Map()                   // each file once a rate (a bank is made again at each step while it is too big)
 function decodeAudio(path, rate) {          // any file ffmpeg reads -> mono Int16Array at rate
+  const key = `${rate}:${path}`
+  if (!DECODED.has(key)) DECODED.set(key, decodeOnce(path, rate))
+  return DECODED.get(key)
+}
+function decodeOnce(path, rate) {
   const r = spawnSync('ffmpeg', ['-v', 'error', '-nostdin', '-i', path, '-ac', '1', '-ar', String(rate), '-f', 's16le', '-acodec',
     'pcm_s16le', 'pipe:1'], { maxBuffer: 1 << 30 })
   if (r.error) throw new Error(`ffmpeg: ${r.error.message} (is it installed?)`)
@@ -411,8 +417,10 @@ export function build(config, log = console.log) {
     s.cat = typeof e.cat === 'string' ? CATS[e.cat.toLowerCase()] ?? CAT.KEYS : s.kind === 'kit' ? CAT.DRUMS : guessCat(s.name, s.tags)
     return s
   })
+  // the estimate is an upper bound (a kit's pads are mostly shorter than their longest): from two steps before the first
+  // it allows, made for real until one fits
   let st = STEPS.findIndex((p) => estimate(sounds, p) <= cap)
-  if (st < 0) st = STEPS.length - 1
+  st = st < 0 ? STEPS.length - 1 : Math.max(0, st - 2)
   for (; st < STEPS.length; st++) {
     const r = make(sounds, STEPS[st], config.name || 'MY BANK', log)
     if (r.bytes.length <= cap) { log(`fitted at step ${st + 1} of ${STEPS.length}: ${r.bytes.length} of ${cap} bytes`); return r }
