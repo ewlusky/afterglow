@@ -59,7 +59,9 @@ tape stopping over and over, into a delay) and VARIVERB (the room opened wide, h
 want the same kind of processor (two filters, say) the newest touch has it. The screen shows the slot's X and Y as a
 dot (more of what the names say to the right and up), Z as a bar, and the seven slots lit as they play; the top row's
 lights do the same. Every effect is checked on the bench to be heard, every macro to move it, and every tail to end.
-On the pad, an FX screen of its own comes once a Lightpad session has shaped it.
+On a real FM-1, CHOIR (the heaviest voice) with ten keys held runs at 64 % load; one effect adds 3 to 6 %, all seven
+latched together 16 % (82 % at the peak), with no dropout. On the pad, an FX screen of its own comes once a Lightpad
+session has shaped it.
 
 ## Sounds
 
