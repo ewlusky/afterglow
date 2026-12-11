@@ -233,6 +233,33 @@ void app_overload(void)                  /* audio interrupt: a block took over 9
         ag_voice_limit = ag_voice_limit - 1;
 }
 
+/* the development readout (F0 7D 4C 47 F7): the load now and its peak since the last readout, the voices sounding,
+ * the limit, the blocks that ran over and the xruns since the start. Main loop */
+static uint32_t gw_cpu_peak;
+void app_log(void (*line)(const char *t))
+{
+    gw_txt t;
+    gw_t0(&t);
+    gw_ts(&t, "ag cpu ");
+    gw_ti(&t, (int32_t)plat_cpu_pct());
+    gw_ts(&t, " peak ");
+    gw_ti(&t, (int32_t)gw_cpu_peak);
+    gw_ts(&t, " voices ");
+    gw_ti(&t, ag_st.voices);
+    line(t.t);
+    gw_t0(&t);
+    gw_ts(&t, "ag limit ");
+    gw_ti(&t, ag_voice_limit);
+    gw_ts(&t, " over ");
+    gw_ti(&t, (int32_t)gw_over_n);
+    gw_ts(&t, " xruns ");
+    gw_ti(&t, (int32_t)plat_xruns());
+    gw_ts(&t, " two ");
+    gw_ti(&t, gw_two);
+    line(t.t);
+    gw_cpu_peak = plat_cpu_pct();
+}
+
 void app_panic(void) { gw_post(PE_PANIC, 0, 0); }
 
 /* --------------------------------------------------------------- settings --- */
@@ -407,6 +434,16 @@ static void gw_speak(uint32_t now)
         gw_ts(&t, ag_sound_name(gw_set.tr[sel].sound));
         gw_ts(&t, ". KNOBS ");
         gw_ts(&t, GW_KP_NAME[gw_set.kpage]);
+        if (agp_st.demo)
+            gw_ts(&t, ". PHRASE PLAYS");
+        if (ag_voice_limit < AG_VOICES) {            /* voices shed to keep the sound whole (the status line's MAX) */
+            gw_ts(&t, ". MAX ");
+            gw_ti(&t, ag_voice_limit);
+        }
+        if (gw_ui.page == GW_PG_SETUP) {             /* the load, as SETUP's status line shows it */
+            gw_ts(&t, ". CPU ");
+            gw_ti(&t, (int32_t)plat_cpu_pct());
+        }
         ann_say(t.t, 0, ANN_NOW);
     }
     ann_tick(now);
@@ -1686,6 +1723,8 @@ void app_frame(void)
     gw_pad(now);
     gw_player_says();
     gw_speak(now);
+    if (plat_cpu_pct() > gw_cpu_peak)
+        gw_cpu_peak = plat_cpu_pct();
     if (now - gw_ui.calm_t >= 3000u) {   /* voices shed under load come back when there is room */
         gw_ui.calm_t = now;
         if (ag_voice_limit < AG_VOICES && plat_cpu_pct() < 65u)

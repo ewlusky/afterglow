@@ -173,5 +173,14 @@ said TRACK 2 SUB PRESS
 tap GLO
 wait 50
 said PAD LINK
+tap GLO
+wait 50
+where
+wait 50
+said SETUP. TRACK 2 SUB PRESS. KNOBS SOUND. CPU
 tap HOME
+wait 50
+where
+wait 50
+said TRACK 2 SUB PRESS. KNOBS SOUND
 expect cuts 0

@@ -15,6 +15,8 @@
 int gw_ble_off(void);
 #define APP_OVERLOAD                     /* a block that took too long: one voice fewer */
 void app_overload(void);
+#define APP_LOG                          /* the development readout: the load, the voices, the limit */
+void app_log(void (*line)(const char *t));
 
 /* the store: the settings, the panel calibration (the platform's), Bluetooth's address and pairings */
 enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_NOBJ };

@@ -84,6 +84,9 @@ tap PLAY
 wait 100
 expect demo 1
 expect live >0
+listen
+wait 100
+said KNOBS SOUND. PHRASE PLAYS
 shot phrase.png
 wait 1500
 tap EDIT
