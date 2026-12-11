@@ -7,7 +7,7 @@ sound with two colours of its own, the pad lit in those colours with the root wh
 finger free to glide, press and slide. It takes what NOISE and ROLI Studio did well and rebuilds it on the FM-1's own
 chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room.
 
-Status: **0.1, in development.** Not yet released.
+Status: **0.2, in development.** Not yet released. 0.2 adds sample banks: your own sounds next to the built-in ones.
 
 ## Playing it
 
@@ -43,10 +43,32 @@ groove), and every macro and touch is checked to be heard (`sh build.sh check`).
 
 No ROLI audio is in this repository or in any build of it.
 
+## Your own sounds: a sample bank
+
+The FM-1 keeps one sample bank in the flash its firmware leaves free (about 377 KB): up to 16 sounds of your own after
+the 31 built-in ones, chosen with PRESET like any other, played with the same touch, macros and colours. A bank is
+made on your computer from sounds you own, such as your NOISE packs (any `.sfz` too), by `tools/bank/agbank.mjs`:
+
+- `node tools/bank/agbank.mjs list FOLDER` lists the NOISE packs' sounds under a folder and which have their samples;
+- `node tools/bank/agbank.mjs build bank.json my.agb` makes a bank of the sounds `bank.json` names (the file's
+  header says how), fitted to the flash: a few zones an instrument, each a short attack and a seamless loop with the
+  natural decay carried by the envelope, and kits as one-shots with NOISE's own pad colours, all coded with QOA's
+  3.2 bits a sample;
+- `info` says what a bank holds, `wav` writes its samples as the FM-1 plays them, to listen to first.
+
+To write it, open `tools/bank/send.html` in Chrome or Edge (straight from the disk), press Connect, choose the `.agb`
+and press Write: over USB MIDI, every 512 bytes answered and the whole checked before the FM-1 keeps it (about 35 KB
+a second, so a full bank in 11 seconds; the sound may stutter while the flash is written). The protocol is in
+`app/app.c`, the page's half in `tools/bank/agb.mjs`. The bank stays when AFTERGLOW is reinstalled or updated; another
+firmware may write over that flash, and then AFTERGLOW simply has no bank until you write it again. A bank stays on the
+computer that made it and the FM-1 it was written to: nothing of it belongs in a repository or a build. SETUP's SAMPLE
+BANK row shows the one there.
+
 ## Building
 
-- `sh build.sh check`: the engine and the player on the bench (a C compiler). `PAD=1` adds the pad's program, compiled
-  and run in ROLI's own LittleFoot VM (g++ and git).
+- `sh build.sh check`: the engine and the player on the bench (a C compiler and Node: a made-up test bank is coded by
+  `tools/bank`, then decoded and played by the engine). `PAD=1` adds the pad's program, compiled and run in ROLI's own
+  LittleFoot VM (g++ and git).
 - `sh build.sh host`: the app in fm1-base's host simulator, its scripts in `app/tests`.
 - `sh build.sh package`: the FM-1 package (JieLi's toolchain; `.github/workflows/fm1-build.yml` does it on GitHub).
 

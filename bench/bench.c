@@ -10,6 +10,7 @@
  *   build/bench cpu                 the time a voice takes, per sound (this computer's, only to compare)
  *   build/bench stress              voices stolen, mono legato, every sound at once: no NaN, no jump, everything ends
  *   build/bench wav DIR             a WAV per sound (the loudness phrase) to listen to
+ *   build/bench bank FILE [WAVDIR]  a sample bank (tools/bank: its test bank) read, decoded, played and checked
  *
  * The engine is included whole, so the bench sees its tables. Notes start at block boundaries, as on the FM-1, where
  * the player runs before each block of 256 frames at 44.1 kHz. */
@@ -395,6 +396,185 @@ static int cmd_stress(void)
   printf(bad ? "STRESS: problems\n" : "STRESS: ok\n");
   return bad;
 }
+/* ---------------------------------------------------------------- a sample bank (tools/bank's test bank) --------- */
+/* bench bank FILE [WAVDIR]: the bank read through spans of odd sizes (as the FM-1's windows cut it), attached; every
+   sample decoded by the engine and compared with tools/bank's own decoder (WAVDIR: agbank.mjs wav, its loop twice); the
+   test tone's pitch at four notes; its loop held without a click; each kit pad ends where its sample does; ten sample
+   voices bent and slid at once (no NaN), their time; a detach cuts them; a bank with a bad record is refused */
+static uint8_t *BK_BUF;
+static uint32_t BK_LEN;
+static agb_span BK_TS[AGB_SPANS];
+static int BK_TN;
+static void bank_spans(uint32_t first)                    /* first bytes, then 3840-byte sectors: as app.c cuts the flash */
+{
+  uint32_t o = 0; BK_TN = 0;
+  while (o < BK_LEN && BK_TN < AGB_SPANS) {
+    uint32_t n = BK_TN == 0 ? first : 3840u;
+    if (n > BK_LEN - o) n = BK_LEN - o;
+    BK_TS[BK_TN].p = BK_BUF + o; BK_TS[BK_TN].n = n; BK_TN++; o += n;
+  }
+}
+static int16_t *wav_read(const char *path, uint32_t *n)  /* a mono 16-bit WAV as agbank.mjs writes it */
+{
+  FILE *f = fopen(path, "rb"); if (!f) return 0;
+  uint8_t h[44]; if (fread(h, 1, 44, f) != 44) { fclose(f); return 0; }
+  uint32_t bytes = (uint32_t)h[40] | (uint32_t)h[41] << 8 | (uint32_t)h[42] << 16 | (uint32_t)h[43] << 24;
+  int16_t *x = malloc(bytes + 2); *n = (uint32_t)(fread(x, 1, bytes, f) / 2); fclose(f);
+  return x;
+}
+static double pitch_of(int from, int to)                  /* the strongest frequency of the last play, frames from..to (Hz) */
+{
+  int n = 1; while (n * 2 <= to - from && n < 32768) n *= 2;
+  static double re[32768], im[32768];
+  for (int i = 0; i < n; i++) { double w = 0.5 - 0.5 * cos(2.0 * M_PI * i / n); re[i] = 0.5 * (OL[from + i] + OR_[from + i]) * w; im[i] = 0; }
+  fft(re, im, n);
+  int kb = 1; double pb = 0;
+  for (int k = 2; k < n / 2 - 1; k++) { double pw = re[k] * re[k] + im[k] * im[k]; if (pw > pb) { pb = pw; kb = k; } }
+  double a = log(re[kb - 1] * re[kb - 1] + im[kb - 1] * im[kb - 1] + 1e-30), b = log(pb + 1e-30), c = log(re[kb + 1] * re[kb + 1] + im[kb + 1] * im[kb + 1] + 1e-30);
+  double d = 0.5 * (a - c) / (a - 2 * b + c);             /* (a Hann window's peak, between its bins) */
+  return (kb + d) * FS / n;
+}
+static int cmd_bank(const char *path, const char *wavdir)
+{
+  int bad = 0;
+  FILE *f = fopen(path, "rb"); if (!f) { perror(path); return 1; }
+  fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
+  BK_LEN = ((uint32_t)len + 3839u) / 3840u * 3840u + 6000u;
+  BK_BUF = malloc(BK_LEN); memset(BK_BUF, 0xFF, BK_LEN);
+  if (fread(BK_BUF, 1, (size_t)len, f) != (size_t)len) { fclose(f); return 1; }
+  fclose(f);
+  bank_spans(6000);
+  agb_head h;
+  int rc = agb_check(BK_TS, BK_TN, &h, 1);
+  reset_engine(0);
+  int ns = ag_bank_attach(BK_TS, BK_TN);
+  printf("bank %s: %u bytes in %d spans, check %d, %d sounds attached (%s)\n", path, h.total, BK_TN, rc, ns, ag_bank_name());
+  if (rc || ns != h.n_sounds) return 1;
+  /* 1: the engine's decoder against the tool's, every sample, its loop twice */
+  if (wavdir) {
+    for (int i = 0; i < h.n_samples; i++) {
+      char wp[512]; snprintf(wp, sizeof wp, "%s/sample-%03d.wav", wavdir, i);
+      uint32_t wn = 0; int16_t *w = wav_read(wp, &wn);
+      if (!w) { printf("  no %s\n", wp); bad = 1; continue; }
+      voice tv; memset(&tv, 0, sizeof tv);
+      agb_zone z; memset(&z, 0, sizeof z); z.sample = (uint16_t)i; z.root = 60;
+      smp_start(&tv, &z); tv.sgain = 1.0f / 32768.0f;
+      const agb_sample *m = &BK_SM[i];
+      uint32_t want = m->slices * 20u + (m->loop == AGB_NO_LOOP ? 0u : 2u * (m->slices - m->loop) * 20u), diff = 0;
+      if (want != wn) { printf("  sample %d: %u samples, the tool's %u\n", i, want, wn); bad = 1; }
+      for (uint32_t k = 0; k < want && k < wn; k += 20) {
+        uint32_t d0 = tv.sdec; smp_slice(&tv);
+        for (uint32_t j = 0; j < 20 && k + j < wn; j++) { int v = (int)lrintf(tv.sbuf[(d0 + j) & 63u] * 32768.0f); if (v != w[k + j]) diff++; }
+      }
+      printf("  sample %2d: %6u samples at %5u Hz%s: %u differ from the tool's decoder\n", i, want, m->rate,
+             m->loop == AGB_NO_LOOP ? ", one-shot" : ", looped", diff);
+      bad |= diff != 0;
+      free(w);
+    }
+  }
+  int b0 = AG_NSOUNDS;                                    /* the bank's sounds follow the built-in ones */
+  /* 2: the test tone in tune (its sends off, so only it is heard) */
+  BANK_SND[0].cho = BANK_SND[0].dly = BANK_SND[0].rev = 0;
+  static const int NOTES[4] = { 57, 64, 69, 76 };
+  for (int q = 0; q < 4; q++) {
+    reset_engine(b0); ns = ag_bank_attach(BK_TS, BK_TN); BANK_SND[0].cho = BANK_SND[0].dly = BANK_SND[0].rev = 0;
+    NEV = 0; ev(0.0, E_ON, 1, 0, NOTES[q], 0.7f); ev(1.0, E_OFF, 1, 0, 0, 0.5f); play(1.5);
+    double hz = pitch_of((int)(0.3 * FS), (int)(0.95 * FS)), want = 440.0 * pow(2.0, (NOTES[q] - 69) / 12.0);
+    double cents = 1200.0 * log2(hz / want);
+    int ok = fabs(cents) < 3.0 && !NAN_N;
+    printf("  %s note %d: %.2f Hz (%+.2f cents)%s\n", ag_sound_name(b0), NOTES[q], hz, cents, ok ? "" : "  <-- check");
+    bad |= !ok;
+  }
+  /* 3: the loop held two seconds: no block's largest step stands out (a click would) */
+  reset_engine(b0); ag_bank_attach(BK_TS, BK_TN); BANK_SND[0].cho = BANK_SND[0].dly = BANK_SND[0].rev = 0;
+  NEV = 0; ev(0.0, E_ON, 1, 0, 69, 0.7f); ev(2.5, E_OFF, 1, 0, 0, 0.5f); play(3.0);
+  {
+    double mx[1024]; int nb = 0;
+    for (int o = (int)(0.3 * FS); o + BLK <= (int)(2.4 * FS) && nb < 1024; o += BLK, nb++) {
+      double m = 0; for (int i = o; i < o + BLK; i++) { double d = fabs(OL[i] - OL[i - 1]); if (d > m) m = d; }
+      mx[nb] = m;
+    }
+    double srt[1024]; memcpy(srt, mx, sizeof(double) * nb);
+    for (int i = 1; i < nb; i++) for (int j = i; j > 0 && srt[j] < srt[j - 1]; j--) { double t = srt[j]; srt[j] = srt[j - 1]; srt[j - 1] = t; }
+    double med = srt[nb / 2], top = srt[nb - 1];
+    int ok = top < 1.25 * med && !NAN_N;
+    printf("  the loop held 2 s: largest step %.4f, a block's median %.4f%s\n", top, med, ok ? "" : "  <-- a click?");
+    bad |= !ok;
+  }
+  /* 4: the kit: each pad sounds and ends where its sample ends (its release is long: the sample's end ends it) */
+  const ag_sound *kit = SND(b0 + 1);
+  for (int i = 0; i < kit->nzones; i++) {
+    const agb_zone *z = &BK_Z[kit->zone0 + i];
+    const agb_sample *m = &BK_SM[z->sample];
+    reset_engine(b0 + 1); ag_bank_attach(BK_TS, BK_TN);
+    NEV = 0; ev(0.0, E_ON, 1, 0, z->lokey, 0.8f); ev(0.05, E_OFF, 1, 0, 0, 0.5f); play(3.0);
+    loud_t r = measure();
+    double len_s = m->slices * 20.0 / m->rate;
+    int ok = LAST_ON > len_s - 0.02 && LAST_ON < len_s + 0.05 && !NAN_N && r.peak > -40;
+    printf("  %s pad %-8s (key %d): its sample %.3f s, the voice ends at %.3f s, peak %.1f dB%s\n", ag_sound_name(b0 + 1),
+           ag_kit_pad(b0 + 1, z->lokey - 36), z->lokey, len_s, LAST_ON, r.peak, ok ? "" : "  <-- check");
+    bad |= !ok;
+  }
+  /* 5: every voice playing a sample, bent, slid and pressed, up to the top of the keyboard: no NaN, they all end */
+  reset_engine(b0); ag_bank_attach(BK_TS, BK_TN); NEV = 0;
+  for (int i = 0; i < 12; i++) {
+    double t = 0.02 + 0.03 * i; uint32_t id = (uint32_t)(20 + i);
+    ev(t, E_ON, id, i & 1 ? 3 : 0, i & 1 ? 36 + (i % 16) : 30 + 8 * i, 0.4f + 0.05f * (float)i);
+    ramp(t + 0.01, t + 0.6, E_BEND, id, 0.0f, (float)((i % 5) - 2) * 12.0f);
+    ramp(t + 0.01, t + 0.6, E_SLIDE, id, -1.0f, 1.0f); ramp(t + 0.01, t + 0.6, E_PRESS, id, 0.0f, 1.0f);
+    ev(t + 0.9, E_OFF, id, 0, 0, 0.5f);
+  }
+  ag_prm.tr[3].sound = b0 + 1;
+  play(6.0);
+  printf("  12 notes on 10 voices, bent +-24, slid, pressed, up to key 118: most voices %d, NaN %d, ends %.2f s\n", VOICES_MAX, NAN_N, LAST_ON);
+  bad |= NAN_N > 0 || LAST_ON > 5.5;
+  /* 6: the time a sample voice takes (this machine), against the built-in WARM PAD's */
+  {
+    float l[BLK], r[BLK];
+    double us[2];
+    for (int w = 0; w < 2; w++) {
+      reset_engine(w ? 21 : b0); ag_bank_attach(BK_TS, BK_TN);
+      for (int i = 0; i < AG_VOICES; i++) { ag_note_on((uint32_t)(1 + i), 0, 48 + 3 * i, 0.8f); ag_note_press((uint32_t)(1 + i), 0.5f); }
+      for (int i = 0; i < 4; i++) { ag_block_begin(BLK); ag_block_voices(0, AG_SPLIT, 0); ag_block_voices(AG_SPLIT, AG_VOICES, 1); ag_block_end(l, r); }
+      double t0 = now_s(); int nb = 400;
+      for (int i = 0; i < nb; i++) { ag_block_begin(BLK); ag_block_voices(0, AG_SPLIT, 0); ag_block_voices(AG_SPLIT, AG_VOICES, 1); ag_block_end(l, r); }
+      us[w] = (now_s() - t0) / nb * 1e6;
+    }
+    printf("  ten voices: %s %.1f us a block, WARM PAD %.1f us (this machine)\n", ag_sound_name(b0), us[0], us[1]);
+  }
+  /* 7: a detach while they play: the next block cuts them, and the engine is idle again */
+  reset_engine(b0); ag_bank_attach(BK_TS, BK_TN);
+  {
+    float l[BLK], r[BLK];
+    for (int i = 0; i < 4; i++) ag_note_on((uint32_t)(1 + i), 0, 60 + i, 0.8f);
+    ag_block_begin(BLK); ag_block_voices(0, AG_SPLIT, 0); ag_block_voices(AG_SPLIT, AG_VOICES, 1); ag_block_end(l, r);
+    int before = ag_smp_voices(); ag_bank_detach(); int idle0 = ag_bank_idle();
+    ag_block_begin(BLK); ag_block_voices(0, AG_SPLIT, 0); ag_block_voices(AG_SPLIT, AG_VOICES, 1); ag_block_end(l, r);
+    int ok = before == 4 && !idle0 && ag_bank_idle() && ag_smp_voices() == 0 && ag_bank_sounds() == 0 && ag_sound_count() == AG_NSOUNDS;
+    printf("  detach: %d sample voices, idle %d then %d, %d left, %d sounds%s\n", before, idle0, ag_bank_idle(), ag_smp_voices(), ag_sound_count(), ok ? "" : "  <-- check");
+    bad |= !ok;
+  }
+  /* 8: a bank whose sample record is wrong (its loop past its end), its CRCs made right: refused; a byte changed: refused */
+  {
+    uint8_t *cp = malloc(BK_LEN); memcpy(cp, BK_BUF, BK_LEN);
+    uint32_t so = AGB_HEAD + (uint32_t)h.n_sounds * AGB_SOUND + (uint32_t)h.n_zones * AGB_ZONE;   /* the first sample record */
+    agb_sample sm; memcpy(&sm, cp + so, sizeof sm); sm.loop = sm.slices + 5u; memcpy(cp + so, &sm, sizeof sm);
+    agb_head hh; memcpy(&hh, cp, sizeof hh);
+    hh.crc = agb_crc32(0, cp + AGB_HEAD, hh.total - AGB_HEAD); hh.hcrc = agb_crc32(0, (const uint8_t *)&hh, 60); memcpy(cp, &hh, sizeof hh);
+    uint8_t *keep = BK_BUF; BK_BUF = cp; bank_spans(6000);
+    reset_engine(0);
+    int c1 = agb_check(BK_TS, BK_TN, &hh, 1), a1 = ag_bank_attach(BK_TS, BK_TN);
+    cp[h.total - 3] ^= 0x10;                              /* (now its CRC is wrong too) */
+    int c2 = agb_check(BK_TS, BK_TN, &hh, 1);
+    BK_BUF = keep; bank_spans(6000); free(cp);
+    int ok = c1 == 0 && a1 == 0 && c2 == 8;
+    printf("  a sample's loop past its end: check %d, attach %d sounds; a byte changed: check %d%s\n", c1, a1, c2, ok ? "" : "  <-- check");
+    bad |= !ok;
+  }
+  printf(bad ? "BANK: problems\n" : "BANK: ok\n");
+  return bad;
+}
+
 static void wav_write(const char *path)
 {
   FILE *f = fopen(path, "wb"); if (!f) { perror(path); return; }
@@ -427,6 +607,7 @@ int main(int argc, char **argv)
   if (!strcmp(c, "cpu")) return cmd_cpu();
   if (!strcmp(c, "stress")) return cmd_stress();
   if (!strcmp(c, "wav") && argc > 2) return cmd_wav(argv[2]);
-  fprintf(stderr, "bench sounds | gains TARGET | dims | drums | cpu | stress | wav DIR\n");
+  if (!strcmp(c, "bank") && argc > 2) return cmd_bank(argv[2], argc > 3 ? argv[3] : 0);
+  fprintf(stderr, "bench sounds | gains TARGET | dims | drums | cpu | stress | wav DIR | bank FILE [WAVDIR]\n");
   return 2;
 }

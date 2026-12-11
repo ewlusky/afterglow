@@ -14,6 +14,7 @@
 #define AG_ENGINE_H
 #include <stdint.h>
 #include <stddef.h>
+#include "ag_bank.h"
 
 #define AG_TRACKS  4
 #ifndef AG_VOICES
@@ -39,6 +40,17 @@ const char *ag_sound_macro(int s, int i);     /* its three macros' names (K1..K3
 int ag_sound_oct(int s);                      /* where it plays from the note: a bass an octave down (-12) */
 uint32_t ag_kit_col(int s, int pad);          /* a kit's pad (0..15, bottom left first): its colour */
 const char *ag_kit_pad(int s, int pad);       /* and its name */
+
+/* ---- a sample bank (ag_bank.h): its sounds follow the built-in ones -------------------------------------------- */
+int ag_builtin_count(void);                   /* the built-in sounds; a bank's are ag_builtin_count() .. ag_sound_count()-1 */
+int ag_bank_attach(const agb_span *sp, int nsp);   /* main loop, after ag_bank_idle: the bank there (its header and tables
+                                                 copied, every record checked); its sounds, or 0 (none, or not sane) */
+void ag_bank_detach(void);                    /* main loop: no bank from now; its voices are cut at the next block */
+int ag_bank_idle(void);                       /* 1: no voice plays the bank (after a detach: the audio has let go) */
+int ag_bank_sounds(void);
+const char *ag_bank_name(void);
+int ag_sound_in_bank(int s);
+int ag_smp_voices(void);                      /* voices playing a bank's samples now */
 
 /* ---- what the knobs say (the main loop writes, a block reads once) ------------------------------------------- */
 typedef struct {

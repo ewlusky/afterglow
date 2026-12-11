@@ -367,9 +367,326 @@ static int gw_store(void)                /* 0 = saved (a save stops the sound fo
 
 int gw_ble_off(void) { return gw_set.ble_off; }
 
+/* ------------------------------------------------------------ the sample bank --- */
+/* A bank (ag_bank.h: a person's own sounds, made into instruments by tools/bank on their computer) lives in the flash
+ * the app may write: the data area up to the store's objects (0x97000..0xDBFFF, one run), then the sectors of the two
+ * extra windows, of each only its first 0xF00 bytes (the update loader's record rule, plat.h): 386304 bytes in all.
+ * The computer writes it over USB SysEx (F0 7D 41 47 cmd .. F7, tools/bank/agb.mjs), every frame answered (cmd + 0x10):
+ *   HELLO          -> the protocol's version, writing or not, the room, the bank there (size, CRC, sounds), the
+ *                     built-in sounds, the bank's name
+ *   BEGIN size crc -> status: the bank there goes (its voices let go first: 7 = busy, ask again) and its first sector
+ *                     is erased, so a write cut short leaves no bank
+ *   DATA off n ..  -> off, status: n bytes (512 at most) at off; each sector erased as the data first reaches it; the
+ *                     header (the first 64 bytes) kept in RAM
+ *   END            -> status, sounds: the CRC checked over the flash, the header written last, the bank checked whole
+ *                     and played
+ *   ERASE          -> status: no bank
+ * Numbers in 7-bit groups, low first (5 for 32 bits, 2 for 14); data 7 bytes to 8 (a byte of the seven's top bits
+ * first). Statuses: 0 ok, 1 not writing, 2 too big or out of range, 3 the flash refused, 4 a bad frame, 5 the CRC does
+ * not match, 6 the bank refused, 7 busy. Main loop (app_sysex), as the platform's flash calls must be. */
+#define GW_BK_LO 0x97000u
+#define GW_BK_HI 0xDC000u                /* (the store's objects from here: APP_STORE_MAP) */
+#define GW_BK_USE 0xF00u                 /* of a sector of an extra window */
+#define GW_BK_BASE 0x90000u              /* (the sectors' bits count from here) */
+static agb_span gw_bk_sp[AGB_SPANS];
+static uint32_t gw_bk_ph[AGB_SPANS];     /* each span's flash offset */
+static int gw_bk_nsp;
+static uint32_t gw_bk_cap;
+static agb_head gw_bk_h;                 /* the bank attached: its header */
+static struct {
+    uint8_t writing;
+    uint32_t total, crc, said;           /* the bank coming: its size and CRC; its bytes when the progress was last said */
+    uint8_t head[AGB_HEAD];
+    uint32_t erased[4];                  /* the sectors erased since BEGIN, a bit each */
+    uint8_t buf[AGB_CHUNK];
+} gw_bk;
+
+static void gw_bank_spans(void)
+{
+    const uint8_t *p = plat_data(GW_BK_LO);
+    uint32_t a;
+    int n = 0;
+    if (p && plat_data(GW_BK_HI - 1u) == p + (GW_BK_HI - 1u - GW_BK_LO)) {   /* one run (the flash as it is mapped) */
+        gw_bk_sp[n].p = p;
+        gw_bk_sp[n].n = GW_BK_HI - GW_BK_LO;
+        gw_bk_ph[n++] = GW_BK_LO;
+    }
+    for (a = PLAT_XDATA0_LO; a + 0x1000u <= PLAT_XDATA0_HI && n < AGB_SPANS; a += 0x1000u)
+        if ((p = plat_data(a)) != 0) {
+            gw_bk_sp[n].p = p;
+            gw_bk_sp[n].n = GW_BK_USE;
+            gw_bk_ph[n++] = a;
+        }
+    for (a = PLAT_XDATA1_LO; a + 0x1000u <= PLAT_XDATA1_HI && n < AGB_SPANS; a += 0x1000u)
+        if ((p = plat_data(a)) != 0) {
+            gw_bk_sp[n].p = p;
+            gw_bk_sp[n].n = GW_BK_USE;
+            gw_bk_ph[n++] = a;
+        }
+    gw_bk_nsp = n;
+    gw_bk_cap = agb_capacity(gw_bk_sp, n);
+}
+
+static int gw_bank_attach(void)          /* the bank in the flash, checked whole: its sounds (0: none) */
+{
+    if (!gw_bk_nsp || agb_check(gw_bk_sp, gw_bk_nsp, &gw_bk_h, 1))
+        return 0;
+    return ag_bank_attach(gw_bk_sp, gw_bk_nsp);
+}
+
+static void gw_bank_tracks(void)         /* every track on a sound that is there (after a bank went, or came smaller) */
+{
+    uint32_t i, max = (uint32_t)ag_sound_count() - 1u;
+    for (i = 0; i < AG_TRACKS; i++)
+        if (gw_set.tr[i].sound > max)
+            gw_set.tr[i].sound = (uint8_t)max;
+    gw_apply();
+}
+
+static int gw_bk_at(uint32_t off, uint32_t *ph, uint32_t *room)   /* a bank's byte: its flash offset, the span's rest */
+{
+    int i;
+    for (i = 0; i < gw_bk_nsp; i++) {
+        if (off < gw_bk_sp[i].n) {
+            *ph = gw_bk_ph[i] + off;
+            *room = gw_bk_sp[i].n - off;
+            return 0;
+        }
+        off -= gw_bk_sp[i].n;
+    }
+    return -1;
+}
+
+static int gw_bk_erase(uint32_t ph)      /* the sector holding ph, erased once since BEGIN: 0 = done */
+{
+    uint32_t b = (ph - GW_BK_BASE) >> 12;
+    if (b >= 128u)
+        return -1;
+    if (!(gw_bk.erased[b >> 5] & (1u << (b & 31u)))) {
+        if (plat_data_erase(ph & ~0xFFFu))
+            return -1;
+        gw_bk.erased[b >> 5] |= 1u << (b & 31u);
+    }
+    return 0;
+}
+
+static int gw_bk_put(uint32_t off, const uint8_t *src, uint32_t n)   /* a bank's bytes into the flash: a status */
+{
+    while (n) {
+        uint32_t ph, room, k;
+        if (off < AGB_HEAD) {                        /* the header: kept for END */
+            k = AGB_HEAD - off < n ? AGB_HEAD - off : n;
+            memcpy(gw_bk.head + off, src, k);
+        } else {
+            if (gw_bk_at(off, &ph, &room))
+                return 2;
+            k = n < room ? n : room;
+            if (k > 0x1000u - (ph & 0xFFFu))
+                k = 0x1000u - (ph & 0xFFFu);         /* (to the sector's end: the next one may want its erase first) */
+            if (gw_bk_erase(ph) || plat_data_write(ph, src, k) || memcmp(plat_data(ph), src, k))
+                return 3;
+        }
+        off += k;
+        src += k;
+        n -= k;
+    }
+    return 0;
+}
+
+static uint32_t gw_g32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 7 | (uint32_t)p[2] << 14 | (uint32_t)p[3] << 21 | (uint32_t)p[4] << 28;
+}
+static uint32_t gw_p32(uint8_t *o, uint32_t v)
+{
+    o[0] = (uint8_t)(v & 127u);
+    o[1] = (uint8_t)((v >> 7) & 127u);
+    o[2] = (uint8_t)((v >> 14) & 127u);
+    o[3] = (uint8_t)((v >> 21) & 127u);
+    o[4] = (uint8_t)((v >> 28) & 15u);
+    return 5;
+}
+static void gw_bk_answer(uint8_t cmd, const uint8_t *b, uint32_t n)
+{
+    uint8_t f[64];
+    uint32_t i;
+    f[0] = 0xF0;
+    f[1] = 0x7D;
+    f[2] = 0x41;
+    f[3] = 0x47;
+    f[4] = cmd;
+    for (i = 0; i < n && i < 56u; i++)
+        f[5 + i] = b[i] & 0x7Fu;
+    f[5 + i] = 0xF7;
+    (void)plat_sysex_send(f, 6u + i);
+}
+static void gw_bk_status(uint8_t cmd, uint8_t st)
+{
+    gw_bk_answer(cmd, &st, 1);
+}
+static void gw_bk_said(const char *a, int32_t pct)   /* the bank's news on the screen (and to a screen reader) */
+{
+    gw_txt t;
+    gw_t0(&t);
+    if (pct >= 0) {
+        gw_ts(&t, "WRITING ");
+        gw_ti(&t, pct);
+        gw_ts(&t, " %");
+    } else {
+        gw_ts(&t, a);
+    }
+    app_say("SAMPLE BANK", t.t);
+}
+
+int app_sysex(const uint8_t *p, uint32_t n)
+{
+    uint8_t a[56];
+    uint32_t k = 0;
+    if (n < 4u || p[0] != 0x7Du || p[1] != 0x41u || p[2] != 0x47u)
+        return 0;
+    switch (p[3]) {
+    case 0x01: {                                     /* HELLO */
+        int on = ag_bank_sounds() > 0;
+        const char *nm = ag_bank_name();
+        a[k++] = 1;
+        a[k++] = gw_bk.writing;
+        k += gw_p32(a + k, gw_bk_cap);
+        k += gw_p32(a + k, on ? gw_bk_h.total : 0u);
+        k += gw_p32(a + k, on ? gw_bk_h.crc : 0u);
+        a[k++] = (uint8_t)ag_bank_sounds();
+        a[k++] = (uint8_t)ag_builtin_count();
+        while (k < sizeof a && *nm)
+            a[k++] = (uint8_t)*nm++;
+        gw_bk_answer(0x11, a, k);
+        break;
+    }
+    case 0x02: {                                     /* BEGIN size crc */
+        uint32_t total, ph, room;
+        if (n != 14u) {
+            gw_bk_status(0x12, 4);
+            break;
+        }
+        total = gw_g32(p + 4);
+        if (total < AGB_HEAD || total > gw_bk_cap || (total & 7u)) {
+            gw_bk_status(0x12, 2);
+            break;
+        }
+        ag_bank_detach();
+        if (!ag_bank_idle()) {                       /* (its voices are let go at the next block: ask again) */
+            gw_bk_status(0x12, 7);
+            break;
+        }
+        gw_bk.writing = 0;
+        memset(gw_bk.erased, 0, sizeof gw_bk.erased);
+        memset(gw_bk.head, 0xFF, sizeof gw_bk.head);
+        if (gw_bk_at(0, &ph, &room) || gw_bk_erase(ph)) {   /* the header's sector first: no bank from now on */
+            gw_bk_status(0x12, 3);
+            break;
+        }
+        gw_bk.total = total;
+        gw_bk.crc = gw_g32(p + 9);
+        gw_bk.said = 0;
+        gw_bk.writing = 1;
+        gw_bk_said(0, 0);
+        gw_bk_status(0x12, 0);
+        break;
+    }
+    case 0x03: {                                     /* DATA off n bytes */
+        uint32_t off, cnt, o = 0, i = 11, st;
+        if (n < 11u) {
+            gw_bk_status(0x13, 4);
+            break;
+        }
+        off = gw_g32(p + 4);
+        cnt = (uint32_t)p[9] | (uint32_t)p[10] << 7;
+        k = gw_p32(a, off);
+        while (i < n) {                              /* 8 bytes to 7 */
+            uint32_t hi = p[i++], j;
+            for (j = 0; j < 7u && i < n && o < AGB_CHUNK; j++)
+                gw_bk.buf[o++] = (uint8_t)(p[i++] | ((hi >> j) & 1u) << 7);
+            if (j < 7u && i < n)
+                break;
+        }
+        if (!gw_bk.writing)
+            st = 1;
+        else if (!cnt || cnt > AGB_CHUNK || o != cnt || i != n)
+            st = 4;
+        else if (off > gw_bk.total || cnt > gw_bk.total - off)
+            st = 2;
+        else
+            st = (uint32_t)gw_bk_put(off, gw_bk.buf, cnt);
+        if (st == 0 && off + cnt >= gw_bk.said + 65536u) {   /* how far, now and then */
+            gw_bk.said = off + cnt;
+            gw_bk_said(0, (int32_t)(gw_bk.said * 100u / gw_bk.total));   /* (386304 * 100 fits 32 bits) */
+        }
+        a[k++] = (uint8_t)st;
+        gw_bk_answer(0x13, a, k);
+        break;
+    }
+    case 0x04: {                                     /* END */
+        agb_head h;
+        uint32_t ph, room;
+        int ns = 0;
+        uint8_t st = 0;
+        memcpy(&h, gw_bk.head, sizeof h);
+        if (!gw_bk.writing) {
+            st = 1;
+        } else {
+            gw_bk.writing = 0;
+            if (agb_crc_range(gw_bk_sp, gw_bk_nsp, AGB_HEAD, gw_bk.total - AGB_HEAD) != gw_bk.crc)
+                st = 5;
+            else if (h.magic != AGB_MAGIC || h.total != gw_bk.total || h.crc != gw_bk.crc)
+                st = 6;
+            else if (gw_bk_at(0, &ph, &room) || plat_data_write(ph, gw_bk.head, AGB_HEAD) ||
+                     memcmp(plat_data(ph), gw_bk.head, AGB_HEAD))
+                st = 3;
+            else if ((ns = gw_bank_attach()) == 0)
+                st = 6;
+            gw_bank_tracks();
+            if (st == 0) {
+                gw_txt t;
+                gw_t0(&t);
+                gw_ts(&t, "READY: ");
+                gw_ti(&t, ns);
+                gw_ts(&t, ns == 1 ? " SOUND" : " SOUNDS");
+                gw_bk_said(t.t, -1);
+            } else {
+                gw_bk_said(st == 5 ? "DAMAGED: NOT KEPT" : "REFUSED", -1);
+            }
+        }
+        a[0] = st;
+        a[1] = (uint8_t)ns;
+        gw_bk_answer(0x14, a, 2);
+        break;
+    }
+    case 0x05: {                                     /* ERASE */
+        uint32_t ph, room;
+        ag_bank_detach();
+        if (!ag_bank_idle()) {
+            gw_bk_status(0x15, 7);
+            break;
+        }
+        gw_bk.writing = 0;
+        if (gw_bk_at(0, &ph, &room) || plat_data_erase(ph & ~0xFFFu)) {
+            gw_bk_status(0x15, 3);
+            break;
+        }
+        gw_bank_tracks();
+        gw_bk_said("ERASED", -1);
+        gw_bk_status(0x15, 0);
+        break;
+    }
+    default:
+        break;
+    }
+    return 1;
+}
+
 void app_init(void)
 {
     ag_engine_init(44100.0f);
+    gw_bank_spans();                                 /* the sample bank first: the tracks' sounds may be its own */
+    (void)gw_bank_attach();
     gw_load();
     gw_apply();
     agp_init(44100.0f);
@@ -743,10 +1060,10 @@ static void gw_link_text(gw_txt *o, uint32_t now)    /* the pad's link in a line
 /* ------------------------------------------------------------------ setup --- */
 /* (with a ROLI pad linked, MPE, BEND RANGE, SLIDE, KEY, SCALE, GRID OCTAVE, PAD FEEL and PAD NOTES go to the pad too) */
 enum { GW_S_KPRESS, GW_S_MPE, GW_S_BEND, GW_S_SLIDE, GW_S_KEY, GW_S_SCALE, GW_S_GOCT, GW_S_FEEL, GW_S_PNOTES, GW_S_VEL,
-       GW_S_SENS, GW_S_BLE, GW_S_AUTO, GW_S_USB, GW_S_ABOUT, GW_S_N };
+       GW_S_SENS, GW_S_BLE, GW_S_AUTO, GW_S_USB, GW_S_BANK, GW_S_ABOUT, GW_S_N };
 static const char *const GW_S_NAME[GW_S_N] = {"KEY PRESSURE", "MPE", "BEND RANGE", "SLIDE", "KEY", "SCALE", "GRID OCTAVE",
                                               "PAD FEEL", "PAD NOTES", "KEY VELOCITY", "KEY PRESSURE FEEL", "BLUETOOTH",
-                                              "AUTO LINK", "USB PORT", "VERSION"};
+                                              "AUTO LINK", "USB PORT", "SAMPLE BANK", "VERSION"};
 static const char *const GW_FEEL[3] = {"SOFT", "MEDIUM", "FIRM"};
 
 static int32_t gw_step(uint8_t *p, int32_t d, int32_t max)   /* a setting moved by d within 0..max */
@@ -838,6 +1155,23 @@ static void gw_item(int it, int32_t d, gw_txt *o)
         if (gw_step(&gw_set.usb_host, d, 1) != v)
             gw_usb_host(gw_set.usb_host);
         gw_ts(o, gw_set.usb_host ? "A PAD (POWERED HUB)" : "COMPUTER");
+        break;
+    case GW_S_BANK:                                  /* written from a computer (tools/bank): only shown here */
+        if (gw_bk.writing) {
+            gw_ts(o, "WRITING");
+        } else if (ag_bank_sounds() > 0) {
+            char nm[15];
+            const char *b = ag_bank_name();
+            uint32_t i;
+            for (i = 0; i < 14u && b[i]; i++)        /* (a long name cut to fit the row) */
+                nm[i] = b[i];
+            nm[i] = 0;
+            gw_ts(o, nm);
+            gw_ts(o, ", ");
+            gw_ti(o, ag_bank_sounds());
+        } else {
+            gw_ts(o, "NONE");
+        }
         break;
     default:
         gw_ts(o, "FM-1 " APP_VERSION);
@@ -1738,6 +2072,7 @@ void app_frame(void)
 void app_host_reboot(void)               /* the script's "reboot": what the panel and the screen kept in RAM is forgotten */
 {
     memset(&gw_ui, 0, sizeof gw_ui);
+    memset(&gw_bk, 0, sizeof gw_bk);     /* (a bank's write under way: gone with the power) */
     gw_ui.say_n = agp_st.say_n;          /* (the player's last word is not news after a power-on) */
     memset(gw_pi, 0, sizeof gw_pi);
     gw_dirty = 0;
@@ -1868,6 +2203,14 @@ int app_expect(const char *what, int *got)
         *got = agp_set.pad_link;
     else if (!strcmp(what, "grid_state"))           /* AFTERGLOW GRID on the pad: AGRID_* (5 = on) */
         *got = agrid.state;
+    else if (!strcmp(what, "bank_sounds"))           /* the sample bank's sounds playable now */
+        *got = ag_bank_sounds();
+    else if (!strcmp(what, "bank_total"))            /* its bytes */
+        *got = ag_bank_sounds() ? (int)gw_bk_h.total : 0;
+    else if (!strcmp(what, "bank_writing"))
+        *got = gw_bk.writing;
+    else if (!strcmp(what, "smp_live"))              /* voices playing its samples */
+        *got = ag_smp_voices();
     else if (!strcmp(what, "cuts"))                  /* canvases asked taller than the canvas is (gfx.c): none */
         *got = (int)cv_cuts;
     else

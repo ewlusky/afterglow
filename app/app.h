@@ -17,6 +17,8 @@ int gw_ble_off(void);
 void app_overload(void);
 #define APP_LOG                          /* the development readout: the load, the voices, the limit */
 void app_log(void (*line)(const char *t));
+#define APP_SYSEX                        /* a sample bank written from a computer (app.c: F0 7D 41 47 ..) */
+int app_sysex(const uint8_t *p, uint32_t n);
 
 /* the store: the settings, the panel calibration (the platform's), Bluetooth's address and pairings */
 enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_NOBJ };

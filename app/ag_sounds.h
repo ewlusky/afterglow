@@ -12,6 +12,7 @@
 
 /* the waves an oscillator plays */
 enum { W_NONE, W_SINE, W_TRI, W_SAW, W_PULSE, W_WT };           /* W_WT + n: wavetable n (ag_wt.h) */
+#define W_SMP 250                                               /* a bank's samples (ag_bank.h): oscillator A only */
 #define W_VOWELS (W_WT + FPW_VOWELS)
 #define W_SYNC   (W_WT + FPW_SYNC)
 #define W_CHIP   (W_WT + FPW_CHIP)
@@ -70,6 +71,7 @@ typedef struct {
   float glide;                    /* a mono sound's legato glide (s) */
   float pan, gain, cho, dly, rev; /* where it sits, its level, its sends */
   ag_route rt[AG_ROUTES];
+  uint16_t zone0, nzones;         /* a bank's sound (wa = W_SMP): its zones */
 } ag_sound;
 
 #define RGBX(r, g, b) (((uint32_t)(r) << 16) | ((uint32_t)(g) << 8) | (uint32_t)(b))

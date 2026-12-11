@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: MIT
 # AFTERGLOW for the FM-1: app/ built with fm1-base (github.com/charlesvestal/fm1-base, MPL-2.0) at a pinned commit, with
 # the felucca-bsp commit that fm1-base itself pins.
-#   sh build.sh check       the sound engine and the player on the bench (bench/): a C compiler, nothing else. Every
+#   sh build.sh check       the sound engine and the player on the bench (bench/): a C compiler and Node. Every
 #                           sound's loudness, DC, ending and NaNs; every macro and touch heard; a stress run; the
-#                           player's checks. With PAD=1 also the pad's program in ROLI's own VM (pad/: needs g++ and git)
+#                           player's checks; a sample bank made by tools/bank, played. With PAD=1 also the pad's program
+#                           in ROLI's own VM (pad/: needs g++ and git)
 #   sh build.sh prepare     fetch fm1-base and felucca-bsp into work/fm1-base (once)
-#   sh build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler and Python 3 with Pillow;
+#   sh build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler, Node and Python 3 with Pillow;
 #                           no FM-1, no toolchain. It runs app/tests/*.txt: the log, the screenshots and the recordings
 #                           are in out/host
 #   sh build.sh [package]   prepare, then the FM-1 package: out/afterglow-fm1-<version>.fwsc. It needs JieLi's
@@ -18,7 +19,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 PIN=0a31f39f6cf4d263e34debda6ebf03375c799ffb
 BSP_PIN=7a9d4da25e966b7635b6282f6da87025a4568e7e
-VERSION="${AFTERGLOW_FM1_VERSION:-0.1}"
+VERSION="${AFTERGLOW_FM1_VERSION:-0.2}"
 B="${FM1_BASE_DIR:-$HERE/work/fm1-base}"
 MODE="${1:-package}"
 
@@ -47,9 +48,9 @@ check() {
     F="-O2 -ffp-contract=off -std=c99 -D_POSIX_C_SOURCE=199309L -Wall -Wextra -Wno-unused-function -Wno-unused-parameter"
     mkdir -p "$HERE/build"
     # shellcheck disable=SC2086
-    $CC $F -o "$HERE/build/bench" "$HERE/bench/bench.c" -lm
+    $CC $F -I "$HERE/app" -o "$HERE/build/bench" "$HERE/bench/bench.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
-    $CC $F -I "$HERE/app" -o "$HERE/build/playtest" "$HERE/bench/playtest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" -lm
+    $CC $F -I "$HERE/app" -o "$HERE/build/playtest" "$HERE/bench/playtest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -c -o "$HERE/build/ag_pad.o" "$HERE/app/ag_pad.c"
     # shellcheck disable=SC2086
@@ -64,6 +65,17 @@ check() {
     "$HERE/build/bench" stress
     echo "== the time a voice takes (this machine)"
     "$HERE/build/bench" cpu
+    echo "== a sample bank: tools/bank's made-up test bank, coded by the tool, decoded and played by the engine"
+    node "$HERE/tools/bank/agbank.mjs" test "$HERE/build/test.agb"
+    node "$HERE/tools/bank/agbank.mjs" wav "$HERE/build/test.agb" "$HERE/build/testwav"
+    "$HERE/build/bench" bank "$HERE/build/test.agb" "$HERE/build/testwav"
+    node "$HERE/tools/bank/agbank.mjs" hosttest "$HERE/build/test.agb" | cmp -s - "$HERE/app/tests/5_bank.txt" || {
+        echo "build.sh: app/tests/5_bank.txt is not what tools/bank makes now:" >&2
+        echo "  node tools/bank/agbank.mjs test build/test.agb && node tools/bank/agbank.mjs hosttest build/test.agb > app/tests/5_bank.txt" >&2
+        exit 1
+    }
+    echo "== the page that writes a bank from Chrome (tools/bank/send.html) against agb.mjs and a stand-in FM-1"
+    node "$HERE/tools/bank/sendcheck.mjs" "$HERE/build/test.agb"
     if [ "${PAD:-0}" = 1 ]; then
         echo "== the pad's program, in ROLI's own VM"
         CHECK=1 sh "$HERE/pad/lfc/build.sh" "${LFC_WORK:-${TMPDIR:-/tmp}/ag-lfc}"
@@ -82,12 +94,13 @@ host)
     (cd "$HERE" && "$(py)" "$B/tools/build.py" app --host)
     OUT="$HERE/out/host"
     rm -rf "$OUT"
-    mkdir -p "$OUT"
+    mkdir -p "$OUT" "$HERE/build"
+    node "$HERE/tools/bank/agbank.mjs" test "$HERE/build/test.agb"   # (5_bank.txt puts it into the flash: "data")
     for t in "$HERE"/app/tests/*.txt; do
         n=$(basename "$t" .txt)
         mkdir -p "$OUT/$n"
         echo "== $n" | tee -a "$OUT/host.log"
-        "$HERE/app/build/host/afterglow_host" "$t" "$OUT/$n" 2>&1 | tee -a "$OUT/host.log" || true
+        (cd "$HERE" && "$HERE/app/build/host/afterglow_host" "$t" "$OUT/$n") 2>&1 | tee -a "$OUT/host.log" || true
     done
     "$(py)" "$HERE/tools/wavstat.py" "$OUT"/*/*.wav | tee -a "$OUT/host.log" || true
     n=$(grep -c '^host: ' "$OUT/host.log" || true)
