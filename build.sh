@@ -19,7 +19,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 PIN=0a31f39f6cf4d263e34debda6ebf03375c799ffb
 BSP_PIN=7a9d4da25e966b7635b6282f6da87025a4568e7e
-VERSION="${AFTERGLOW_FM1_VERSION:-0.2}"
+VERSION="${AFTERGLOW_FM1_VERSION:-0.3}"
 B="${FM1_BASE_DIR:-$HERE/work/fm1-base}"
 MODE="${1:-package}"
 
@@ -65,6 +65,12 @@ check() {
     "$HERE/build/bench" stress
     echo "== the time a voice takes (this machine)"
     "$HERE/build/bench" cpu
+    echo "== the 14 effects: heard, every macro moves them, tails end, taps, latch, stop all"
+    "$HERE/build/bench" fx
+    echo "== effects stress: 30 s of random touches, latches, macros and effects"
+    "$HERE/build/bench" fxstress
+    echo "== the time the effects take (this machine)"
+    "$HERE/build/bench" fxcpu
     echo "== a sample bank: tools/bank's made-up test bank, coded by the tool, decoded and played by the engine"
     node "$HERE/tools/bank/agbank.mjs" test "$HERE/build/test.agb"
     node "$HERE/tools/bank/agbank.mjs" wav "$HERE/build/test.agb" "$HERE/build/testwav"

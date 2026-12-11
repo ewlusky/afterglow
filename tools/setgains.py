@@ -4,7 +4,7 @@
 import re, subprocess, sys
 TARGET = sys.argv[1] if len(sys.argv) > 1 else "-11"
 H = "app/ag_sounds.h"
-CC = ["gcc", "-O2", "-ffp-contract=off", "-std=c99", "-D_POSIX_C_SOURCE=199309L", "-w", "-o", "build/bench", "bench/bench.c", "-lm"]
+CC = ["gcc", "-O2", "-ffp-contract=off", "-std=c99", "-D_POSIX_C_SOURCE=199309L", "-w", "-I", "app", "-o", "build/bench", "bench/bench.c", "app/ag_bank.c", "-lm"]
 for it in range(6):
     subprocess.run(CC, check=True)
     out = subprocess.run(["build/bench", "gains", TARGET], check=True, capture_output=True, text=True).stdout

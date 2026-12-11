@@ -1,0 +1,132 @@
+# AFTERGLOW FM-1 in the host simulator: the FX page (0.3). FX tapped opens it, from any page: the top row's seven
+# keys (C#5..G5) are seven slots of Studio's touch effects, a key held = its effect on, let go = its own tail; K1..K3
+# edit the slot touched last (its X, Y and Z, named by the effect), K4 is its LATCH; SELECT picks its effect (the
+# knobs as that effect comes). The twenty keys below play on. FX again: back. FX with another control is still a
+# modifier (mute, the key), not the page. A save keeps the slots, never a latch.
+wait 700
+master 4096
+wav fx.wav
+expect kpage 0
+expect fxkind0 0
+expect fxkind2 4
+expect fxkind6 13
+expect fxbusy 0
+tap FX
+expect kpage 3
+expect fxcur 0
+shot fx.png
+# the third slot (D#5, key 22: CRUSH LOW): on while it is held, and no note
+key 22 down 100
+wait 150
+expect live 0
+expect fxcur 2
+expect fxon2 >90
+expect fxbusy >0
+key 22 up
+wait 150
+expect fxon2 0
+# the twenty keys below still play, through it
+key 7 down 100 60
+wait 100
+key 22 down 100
+wait 300
+expect live 1
+expect vnote 60
+expect fxon2 >90
+shot fx_on.png
+key 22 up
+key 7 up
+wait 200
+# its knobs: CRUSH, CUTOFF, RATE (0..100, two a step)
+turn K1 3
+expect fxx2 61
+turn K2 -5
+expect fxy2 65
+turn K3 2
+expect fxz2 24
+expect dirty 1
+# SELECT: the next effect, CRUSH HIGH, its knobs as it comes
+turn SELECT 1
+expect fxkind2 5
+expect fxx2 55
+expect fxy2 40
+expect fxz2 20
+# LATCH: on without a key, then off
+turn K4 1
+expect fxlat2 1
+wait 150
+expect fxon2 >90
+turn K4 -1
+wait 150
+expect fxlat2 0
+expect fxon2 0
+# the dub delay (the fifth slot, key 24): held over a note, then let go: its repeats ring on (its tail)
+key 7 down 100 60
+wait 100
+key 24 down 100
+wait 300
+key 24 up
+key 7 up
+wait 200
+expect fxcur 4
+expect fxon4 0
+expect fxtail4 >50
+shot fx_tail.png
+# FX again: back to SOUND, and the top row plays notes again (D#5)
+tap FX
+expect kpage 0
+wait 3000
+key 22 down 100
+wait 100
+expect vnote 75
+key 22 up
+wait 100
+# FX with a track's button: a mute, not the page
+press FX
+wait 20
+tap SEL
+release FX
+wait 40
+expect mute0 1
+expect kpage 0
+press FX
+wait 20
+tap SEL
+release FX
+wait 40
+expect mute0 0
+# ALGO comes round to it as well; FX from SETUP opens it on the main page
+turn ALGO 3
+expect kpage 3
+turn ALGO 1
+expect kpage 0
+tap GLO
+tap GLO
+expect page 2
+tap FX
+expect page 0
+expect kpage 3
+# a latch is not kept: a save, then a restart
+turn K4 1
+expect fxlat4 1
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 700
+expect kpage 3
+expect fxkind2 5
+expect fxx2 55
+expect fxlat4 0
+expect fxbusy 0
+# a screen reader hears the FX page's slot, and each slot as it is touched
+listen
+wait 100
+said KNOBS FX. FX 1 LOW & HIGH
+key 26 down 100
+wait 50
+said FX 7 VARIVERB
+key 26 up
+wait 100
+expect cuts 0
+wavstop

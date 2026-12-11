@@ -9,7 +9,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 #define FS 44100
-#define MAXS (FS * 12)
+#define MAXS (FS * 20)
 /* ---------------------------------------------------------------- loudness: ITU-R BS.1770-4 ---------------------- */
 typedef struct { double b0, b1, b2, a1, a2, z1, z2; } bq;
 static double bq_run(bq *f, double x) { double y = f->b0 * x + f->z1; f->z1 = f->b1 * x - f->a1 * y + f->z2; f->z2 = f->b2 * x - f->a2 * y; return y; }

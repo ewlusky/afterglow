@@ -11,6 +11,10 @@
  *   build/bench stress              voices stolen, mono legato, every sound at once: no NaN, no jump, everything ends
  *   build/bench wav DIR             a WAV per sound (the loudness phrase) to listen to
  *   build/bench bank FILE [WAVDIR]  a sample bank (tools/bank: its test bank) read, decoded, played and checked
+ *   build/bench fx [WAVDIR]         the FX pad: every effect over a band, touched and let go: that it is heard, its
+ *                                   level, that each macro moves it, that its tail ends; NaNs; (WAVDIR: a WAV each)
+ *   build/bench fxcpu               the time each FX processor takes (this computer's, only to compare)
+ *   build/bench fxstress            thirty seconds of touches, latches and changes on every slot: no NaN, all ends
  *
  * The engine is included whole, so the bench sees its tables. Notes start at block boundaries, as on the FM-1, where
  * the player runs before each block of 256 frames at 44.1 kHz. */
@@ -28,7 +32,7 @@ static float OL[MAXS], OR_[MAXS];
 static int OUT_N;
 
 /* ---------------------------------------------------------------- a score: events at frames ---------------------- */
-enum { E_ON, E_OFF, E_PRESS, E_SLIDE, E_BEND, E_SPACE, E_MACRO, E_LIMIT };
+enum { E_ON, E_OFF, E_PRESS, E_SLIDE, E_BEND, E_SPACE, E_MACRO, E_LIMIT, E_FX, E_FXKIND, E_FXMAC, E_FXLATCH, E_FXOFF };
 typedef struct { int at, kind; uint32_t id; int track, note; float v; } ev_t;
 static ev_t EV[8192];
 static int NEV;
@@ -78,6 +82,11 @@ static void play(double secs)
       case E_SPACE: ag_prm.space = x->v; break;
       case E_MACRO: for (int t = 0; t < AG_TRACKS; t++) ag_prm.tr[t].m[x->note] = x->v; break;
       case E_LIMIT: ag_voice_limit = x->note; break;
+      case E_FX: ag_fx_touch(x->track, x->v > 0.0f, x->v > 0.0f ? x->v - 1.0f : 0.0f); break;   /* (v: 0 off, 1 + pressure on) */
+      case E_FXKIND: ag_prm.fx[x->track].kind = x->note; break;
+      case E_FXMAC: if (x->note == 0) ag_prm.fx[x->track].x = x->v; else if (x->note == 1) ag_prm.fx[x->track].y = x->v; else ag_prm.fx[x->track].z = x->v; break;
+      case E_FXLATCH: ag_prm.fx[x->track].latch = x->note; break;
+      case E_FXOFF: ag_fx_off(x->note); break;
       }
     }
     ag_block_begin(fr);
@@ -597,6 +606,176 @@ static int cmd_wav(const char *dir)
   return 0;
 }
 
+/* ---------------------------------------------------------------- the FX pad ------------------------------------ */
+/* A band at 110 for the effects to work on: keys arpeggiated (track 1), a bass (2), a pad (3), a groove (4) */
+static void fx_band(double len)
+{
+  static const int ROOT[4] = { 45, 41, 48, 43 }, KEYS[4][3] = { { 57, 60, 64 }, { 53, 57, 60 }, { 60, 64, 67 }, { 55, 59, 62 } };
+  double b = 60.0 / 110.0;
+  uint32_t id = 1000;
+  NEV = 0;
+  for (int bar = 0; bar * 4 * b < len; bar++) {
+    int c = bar & 3; double t0 = 0.02 + bar * 4 * b;
+    for (int i = 0; i < 3; i++) { ev(t0, E_ON, id, 2, KEYS[c][i], 0.45f); ev(t0 + 4 * b - 0.05, E_OFF, id, 0, 0, 0.5f); id++; }
+    for (int e = 0; e < 8; e++) {
+      double t = t0 + e * b / 2;
+      if (t > len) break;
+      ev(t, E_ON, id, 0, KEYS[c][e % 3] + 12 * (e >= 4), 0.5f); ev(t + b / 2 - 0.03, E_OFF, id, 0, 0, 0.5f); id++;
+      if (!(e & 1)) { ev(t, E_ON, id, 1, ROOT[c], 0.6f); ev(t + b - 0.05, E_OFF, id, 0, 0, 0.5f); id++; }
+      ev(t, E_ON, id, 3, 42, e & 1 ? 0.35f : 0.5f); ev(t + 0.05, E_OFF, id, 0, 0, 0.5f); id++;
+      if (e == 0 || e == 4) { ev(t, E_ON, id, 3, 36, 0.65f); ev(t + 0.1, E_OFF, id, 0, 0, 0.5f); id++; }
+      if (e == 2 || e == 6) { ev(t, E_ON, id, 3, 38, 0.6f); ev(t + 0.1, E_OFF, id, 0, 0, 0.5f); id++; }
+    }
+  }
+}
+static void fx_reset_band(void)
+{
+  static const int SND[4] = { 0, 10, 21, 28 };
+  reset_engine(0);
+  for (int t = 0; t < AG_TRACKS; t++) ag_prm.tr[t].sound = SND[t];
+  ag_prm.tempo = 110.0f;
+  for (int i = 0; i < 4; i++) ag_block_begin(BLK);
+}
+static float *FXA_L, *FXA_R;                               /* the band without the effect */
+static double fx_energy(const float *l, const float *r, double t0, double t1)
+{
+  int a = (int)(t0 * FS), b = (int)(t1 * FS); if (b > OUT_N) b = OUT_N; if (a < 0) a = 0;
+  double e = 0; for (int i = a; i < b; i++) e += (double)l[i] * l[i] + (double)r[i] * r[i];
+  return e / (b > a ? b - a : 1);
+}
+static double fx_diff(const float *al, const float *ar, double t0, double t1)   /* the last play minus another, its energy */
+{
+  int a = (int)(t0 * FS), b = (int)(t1 * FS); if (b > OUT_N) b = OUT_N; if (a < 0) a = 0;
+  double e = 0; for (int i = a; i < b; i++) { double x = OL[i] - al[i], y = OR_[i] - ar[i]; e += x * x + y * y; }
+  return e / (b > a ? b - a : 1);
+}
+static double db(double e) { return e > 1e-30 ? 10.0 * log10(e) : -300.0; }
+static double fx_lufs(const float *l, const float *r, double t0, double t1)
+{
+  double ig, mm; int a = (int)(t0 * FS), b = (int)(t1 * FS); if (b > OUT_N) b = OUT_N;
+  loudness_run(l + a, r + a, b - a, 0, &ig, &mm); return ig;
+}
+#define FX_ON 2.0
+#define FX_OFF 5.0
+#define FX_LEN 19.5
+/* the band with slot 0 holding effect k, macros x y z, touched FX_ON..FX_OFF */
+static void fx_take(int k, float x, float y, float z, float press)
+{
+  fx_reset_band(); fx_band(FX_LEN);
+  ag_prm.fx[0].kind = k; ag_prm.fx[0].x = x; ag_prm.fx[0].y = y; ag_prm.fx[0].z = z; ag_prm.fx[0].latch = 0;
+  ev(FX_ON, E_FX, 0, 0, 0, 1.0f + press); ev(FX_OFF, E_FX, 0, 0, 0, 0.0f);
+  play(FX_LEN);
+}
+static int cmd_fx(const char *wavdir)
+{
+  int bad = 0;
+  FXA_L = malloc(sizeof(float) * MAXS); FXA_R = malloc(sizeof(float) * MAXS);
+  fx_reset_band(); fx_band(FX_LEN); play(FX_LEN);
+  memcpy(FXA_L, OL, sizeof(float) * OUT_N); memcpy(FXA_R, OR_, sizeof(float) * OUT_N);
+  double ea = fx_energy(FXA_L, FXA_R, FX_ON + 0.3, FX_OFF + 0.6), la = fx_lufs(FXA_L, FXA_R, FX_ON + 0.3, FX_OFF);
+  printf("the band alone: %.1f LUFS over the touch, NaN %d\n", la, NAN_N);
+  printf("%-13s %7s %6s %6s %6s %6s %7s %7s %5s %4s\n", "effect", "heard", "dLU", "X", "Y", "Z", "ends", "after", "busy", "NaN");
+  for (int k = 0; k < FX_N; k++) {
+    ag_fx_slot d; ag_fx_default(0, &d);
+    float x = 0.5f, y = 0.5f, z = 0.3f;
+    for (int i = 0; i < AG_FX_SLOTS; i++) { ag_fx_default(i, &d); if (d.kind == k) { x = d.x; y = d.y; z = d.z; } }
+    fx_take(k, x, y, z, 0.0f);
+    int nan = NAN_N, busy = ag_st.fx_busy;
+    double tail = FXR[k].tail > 0 ? FXR[k].tail : FXR[k].rel;
+    if (k == FX_VARIVERB) tail += 1.5;                     /* (the hold, then the room glides back for 1.5 s) */
+    double heard = db(fx_diff(FXA_L, FXA_R, FX_ON + 0.3, FX_OFF + 0.6) / ea);
+    double dlu = fx_lufs(OL, OR_, FX_ON + 0.3, FX_OFF) - la;
+    double during = fx_diff(FXA_L, FXA_R, FX_ON + 0.3, FX_OFF + 0.6);
+    double t_end = FX_OFF + tail + 0.6, after = db(fx_diff(FXA_L, FXA_R, t_end, t_end + 1.0) / (during > 1e-30 ? during : 1e-30));
+    /* when it let go: the first 50 ms window after which the difference stays 60 dB under its level while touched */
+    double ends = -1;
+    for (double t = FX_LEN - 0.05; t > FX_OFF; t -= 0.05) if (db(fx_diff(FXA_L, FXA_R, t, t + 0.05) / during) > -60.0) { ends = t + 0.05 - FX_OFF; break; }
+    if (wavdir) { char pth[512]; snprintf(pth, sizeof pth, "%s/fx_%02d_%s.wav", wavdir, k, FXR[k].name); for (char *c = pth + strlen(wavdir) + 1; *c; c++) if (*c == ' ' || *c == '&' || *c == '/') *c = '_'; wav_write(pth); }
+    /* each macro, low and high, against each other: the waveforms must differ (-26 dB of the band's energy or more) */
+    double mac[3];
+    for (int m = 0; m < 3; m++) {
+      float v[3] = { x, y, z };
+      v[m] = 0.1f; fx_take(k, v[0], v[1], v[2], 0.0f);
+      float *lo_l = malloc(sizeof(float) * OUT_N), *lo_r = malloc(sizeof(float) * OUT_N);
+      memcpy(lo_l, OL, sizeof(float) * OUT_N); memcpy(lo_r, OR_, sizeof(float) * OUT_N);
+      v[m] = 0.9f; fx_take(k, v[0], v[1], v[2], 0.0f);
+      mac[m] = db(fx_diff(lo_l, lo_r, FX_ON + 0.3, FX_OFF + 0.6) / ea);
+      free(lo_l); free(lo_r);
+    }
+    int flag = nan || busy || heard < -24.0 || dlu > 6.0 || dlu < -18.0 || after > -50.0 || mac[0] < -26.0 || mac[1] < -26.0 || mac[2] < -26.0;
+    bad |= flag;
+    printf("%-13s %6.1fdB %+6.1f %6.1f %6.1f %6.1f %6.2fs %6.1fdB %5d %4d%s\n", FXR[k].name, heard, dlu, mac[0], mac[1], mac[2], ends, after, busy, nan, flag ? "  <-- check" : "");
+  }
+  printf("heard: what the effect changes, against the band (dB); dLU: its loudness while touched; X Y Z: each macro low against\n"
+         "high (dB of the band); ends: when the difference falls 60 dB under its level while touched, after the lift; after:\n"
+         "the difference past its tail; busy: processors running at the end\n");
+  /* a tap shorter than a block still opens it; a latch holds it without a touch; ag_fx_off(1) silences everything */
+  fx_reset_band(); fx_band(6.0); ag_prm.fx[0].kind = FX_DUB;
+  ev(1.0, E_FX, 0, 0, 0, 1.0f); ev(1.0005, E_FX, 0, 0, 0, 0.0f); ev(2.0, E_FX, 0, 0, 0, 1.0f); ev(2.06, E_FX, 0, 0, 0, 0.0f); play(4.0);
+  double tap = db(fx_diff(FXA_L, FXA_R, 1.0, 2.0) / ea), tap2 = db(fx_diff(FXA_L, FXA_R, 2.0, 4.0) / ea);
+  printf("taps on DUB DELAY: 0.5 ms (inside a block) heard %.1f dB, 60 ms %.1f dB%s\n", tap, tap2, tap < -200.0 || tap2 < -30.0 ? "  <-- check" : "");
+  bad |= tap < -200.0 || tap2 < -30.0;
+  fx_reset_band(); fx_band(6.0); ag_prm.fx[1].kind = FX_LOWPASS; ag_prm.fx[1].x = 0.2f;
+  ev(1.0, E_FXLATCH, 0, 1, 1, 0); ev(3.0, E_FXLATCH, 0, 1, 0, 0); play(4.0);
+  double lat = db(fx_diff(FXA_L, FXA_R, 1.3, 3.0) / ea), unl = db(fx_diff(FXA_L, FXA_R, 3.2, 4.0) / ea);
+  printf("LOW-PASS latched 1..3 s: heard %.1f dB, after %.1f dB (the output's DC blocker forgets slowly)%s\n", lat, unl, lat < -24.0 || unl > -60.0 ? "  <-- check" : "");
+  bad |= lat < -24.0 || unl > -60.0;
+  fx_reset_band(); fx_band(6.0); ag_prm.fx[4].kind = FX_DUB; ag_prm.fx[6].kind = FX_VARIVERB;
+  ev(1.0, E_FX, 0, 4, 0, 1.0f); ev(1.0, E_FX, 0, 6, 0, 1.0f); ev(2.0, E_FXOFF, 0, 0, 1, 0); play(2.1);
+  printf("DUB DELAY + VARIVERB, then everything off: processors running after %d%s\n", ag_st.fx_busy, ag_st.fx_busy ? "  <-- check" : ""); bad |= ag_st.fx_busy != 0;
+  printf(bad ? "FX: problems\n" : "FX: ok\n");
+  return bad;
+}
+static int cmd_fxcpu(void)
+{
+  float l[BLK], r[BLK];
+  double base = 0;
+  for (int run = -1; run <= FX_N; run++) {                 /* -1: none; FX_N: one of each processor at once */
+    fx_reset_band(); fx_band(12.0);
+    qsort(EV, NEV, sizeof EV[0], ev_cmp);
+    if (run >= 0 && run < FX_N) { ag_prm.fx[0].kind = run; ag_fx_touch(0, 1, 0.5f); }
+    if (run == FX_N) { static const int K[5] = { FX_HARD, FX_LOWHIGH, FX_EMULSION, FX_FRAGMENTS, FX_VARIVERB }; for (int i = 0; i < 5; i++) { ag_prm.fx[i].kind = K[i]; ag_fx_touch(i, 1, 0.5f); } }
+    int e = 0, nb = 1500; double tt = 0;
+    for (int b = 0; b < nb; b++) {
+      int o = b * BLK;
+      while (e < NEV && EV[e].at < o + BLK) { ev_t *x = &EV[e++]; if (x->kind == E_ON) ag_note_on(x->id, x->track, x->note, x->v); else if (x->kind == E_OFF) ag_note_off(x->id, x->v); }
+      ag_block_begin(BLK); ag_block_voices(0, AG_SPLIT, 0); ag_block_voices(AG_SPLIT, AG_VOICES, 1);
+      double t0 = now_s(); ag_block_end(l, r); tt += now_s() - t0;
+    }
+    double us = tt / nb * 1e6;
+    if (run < 0) { base = us; printf("the effects stage (chorus, echo, room) under the band: %.2f us a block\n", us); }
+    else printf("%-13s + %5.2f us a block\n", run < FX_N ? FXR[run].name : "ONE OF EACH", us - base);
+  }
+  return 0;
+}
+static int cmd_fxstress(void)
+{
+  int bad = 0;
+  fx_reset_band(); fx_band(30.0);
+  uint32_t rs = 12345;
+  for (double t = 0.5; t < 28.0; t += 0.07) {
+    rs = rs * 1664525u + 1013904223u; int slot = (int)(rs >> 29) % AG_FX_SLOTS;
+    rs = rs * 1664525u + 1013904223u; int what = (int)(rs >> 28);
+    rs = rs * 1664525u + 1013904223u; float v = (float)(rs >> 8) / 16777216.0f;
+    if (what < 6) ev(t, E_FX, 0, slot, 0, 1.0f + v);
+    else if (what < 11) ev(t, E_FX, 0, slot, 0, 0.0f);
+    else if (what < 13) ev(t, E_FXMAC, 0, slot, (int)(v * 2.99f), (float)((rs >> 3) & 1023) / 1023.0f);
+    else if (what < 14) ev(t, E_FXKIND, 0, slot, (int)(v * (FX_N - 0.01f)), 0);
+    else ev(t, E_FXLATCH, 0, slot, v < 0.5f, 0);
+  }
+  for (int i = 0; i < AG_FX_SLOTS; i++) { ev(28.0, E_FX, 0, i, 0, 0.0f); ev(28.0, E_FXLATCH, 0, i, 0, 0); }
+  /* (play holds 20 s at most: two halves, the second straight on) */
+  play(20.0);
+  int nan1 = NAN_N; double pk = 0; for (int i = 0; i < OUT_N; i++) { double a = fabs(OL[i]); if (a > pk) pk = a; }
+  for (int i = 0; i < NEV; i++) EV[i].at -= 20 * FS;
+  play(18.0);
+  int nan2 = NAN_N;
+  printf("thirty seconds of touches, latches, macros and changes on seven slots: NaN %d, peak %.3f, processors running at the end %d\n", nan1 + nan2, pk, ag_st.fx_busy);
+  bad = nan1 + nan2 > 0 || ag_st.fx_busy != 0;
+  printf(bad ? "FXSTRESS: problems\n" : "FXSTRESS: ok\n");
+  return bad;
+}
+
 int main(int argc, char **argv)
 {
   const char *c = argc > 1 ? argv[1] : "sounds";
@@ -608,6 +787,9 @@ int main(int argc, char **argv)
   if (!strcmp(c, "stress")) return cmd_stress();
   if (!strcmp(c, "wav") && argc > 2) return cmd_wav(argv[2]);
   if (!strcmp(c, "bank") && argc > 2) return cmd_bank(argv[2], argc > 3 ? argv[3] : 0);
-  fprintf(stderr, "bench sounds | gains TARGET | dims | drums | cpu | stress | wav DIR | bank FILE [WAVDIR]\n");
+  if (!strcmp(c, "fx")) return cmd_fx(argc > 2 ? argv[2] : 0);
+  if (!strcmp(c, "fxcpu")) return cmd_fxcpu();
+  if (!strcmp(c, "fxstress")) return cmd_fxstress();
+  fprintf(stderr, "bench sounds | gains TARGET | dims | drums | cpu | stress | wav DIR | bank FILE [WAVDIR] | fx [WAVDIR] | fxcpu | fxstress\n");
   return 2;
 }

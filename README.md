@@ -5,9 +5,11 @@
 AFTERGLOW is a firmware for the Mvave FM-1 that plays the way ROLI's NOISE app played a Lightpad: four tracks, each a
 sound with two colours of its own, the pad lit in those colours with the root white and the scale showing, and every
 finger free to glide, press and slide. It takes what NOISE and ROLI Studio did well and rebuilds it on the FM-1's own
-chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room.
+chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, and
+ROLI Studio's fourteen touch effects.
 
-Status: **0.2, in development.** Not yet released. 0.2 adds sample banks: your own sounds next to the built-in ones.
+Status: **0.3, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
+0.3 adds the FX page: Studio's touch effects, punched in from the FM-1's top row of keys.
 
 ## Playing it
 
@@ -15,11 +17,12 @@ Status: **0.2, in development.** Not yet released. 0.2 adds sample banks: your o
 | --- | --- |
 | Pad, keys | play the selected track (the keys with their velocity and pressure; a kit from its first drum) |
 | SEL, ENV, LFO, EDIT | select track 1 to 4 (the pad's side button steps them too) |
+| FX tapped | the FX page (from any page), or back: see below |
 | FX + a track's button | mute it, or bring it back |
 | PRESET | the selected track's sound (31: keys, plucks, basses, leads, pads, effects, 3 kits) |
-| SELECT | the track (on SETUP: the row; on PAD LINK: the pad) |
+| SELECT | the track (on the FX page: the effect; on SETUP: the row; on PAD LINK: the pad) |
 | K1 K2 K3 K4 | SOUND page: the sound's three macros (named for what they do) and SPACE |
-| ALGO, or HOME tapped | the knobs' page: SOUND, MIX (LEVEL, PAN, OCTAVE, TEMPO), KEY (KEY, SCALE, PAD NOTES, PAD FEEL) |
+| ALGO, or HOME tapped | the knobs' page: SOUND, MIX (LEVEL, PAN, OCTAVE, TEMPO), KEY (KEY, SCALE, PAD NOTES, PAD FEEL), FX |
 | OCT- / OCT+ | the keys and the pad an octave down or up (both: the middle); FX + OCT: the key |
 | ARP | tapped: notes ring on until the next tap; held: while it is held |
 | PLAY | the selected track plays a phrase of its sound, round and round: a way to hear a sound without a pad |
@@ -33,6 +36,30 @@ into the pad's memory (never saved on the pad, never its firmware: unplugged, th
 Any other MPE controller plays it too; a keyboard on MIDI channel 1 plays the selected track with its wheels and pedal.
 
 With nothing in the headphone jack the FM-1's speaker plays one channel, so AFTERGLOW sends it a mono mix.
+
+## Effects: the FX page
+
+ROLI Studio's touch effects (its Fused presets), rebuilt from Studio's own recipes: each comes on while it is touched
+and leaves its own tail when let go, as in Studio. Seven slots hold one each. Tap FX: the top row of keys (C#5 to G5)
+are the seven slots, and the twenty keys below go on playing.
+
+| On the FX page | What it does |
+| --- | --- |
+| a top-row key held | its slot's effect on; let go, its tail (a filter closes in 11 ms, the dub delay rings for 8 s) |
+| K1 K2 K3 | the slot touched last: its effect's two named macros (X, Y) and its depth (Z) |
+| K4 | LATCH: right, the effect stays on without a key; left, off again (never saved) |
+| SELECT | the slot's effect, its macros as that effect comes |
+| FX tapped | back to the knobs' page before |
+
+The fourteen: LOW & HIGH (low-pass to the left, high-pass to the right), LOW-PASS, HIGH-PASS, WOBBLE (an LFO on the
+cutoff, in time), CRUSH LOW and CRUSH HIGH (fewer bits, a lower rate, a filter), SOFT DRIVE and HARD DRIVE (their level
+held as the drive rises), EMULSION (two moving delays, a little drive), WOBBLER (wow, the tape dipping now and then),
+DUB DELAY (a touch opens it, the repeats build), FRAGMENTS (beat repeats and tape stops, at random), STRANGE DREAM (the
+tape stopping over and over, into a delay) and VARIVERB (the room opened wide, held for 9.75 s). When two engaged slots
+want the same kind of processor (two filters, say) the newest touch has it. The screen shows the slot's X and Y as a
+dot (more of what the names say to the right and up), Z as a bar, and the seven slots lit as they play; the top row's
+lights do the same. Every effect is checked on the bench to be heard, every macro to move it, and every tail to end.
+On the pad, an FX screen of its own comes once a Lightpad session has shaped it.
 
 ## Sounds
 
