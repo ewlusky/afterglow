@@ -1,0 +1,59 @@
+# AFTERGLOW
+
+*What still glows after NOISE went dark.*
+
+AFTERGLOW is a firmware for the Mvave FM-1 that plays the way ROLI's NOISE app played a Lightpad: four tracks, each a
+sound with two colours of its own, the pad lit in those colours with the root white and the scale showing, and every
+finger free to glide, press and slide. It takes what NOISE and ROLI Studio did well and rebuilds it on the FM-1's own
+chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room.
+
+Status: **0.1, in development.** Not yet released.
+
+## Playing it
+
+| Control | What it does |
+| --- | --- |
+| Pad, keys | play the selected track (the keys with their velocity and pressure; a kit from its first drum) |
+| SEL, ENV, LFO, EDIT | select track 1 to 4 (the pad's side button steps them too) |
+| FX + a track's button | mute it, or bring it back |
+| PRESET | the selected track's sound (31: keys, plucks, basses, leads, pads, effects, 3 kits) |
+| SELECT | the track (on SETUP: the row; on PAD LINK: the pad) |
+| K1 K2 K3 K4 | SOUND page: the sound's three macros (named for what they do) and SPACE |
+| ALGO, or HOME tapped | the knobs' page: SOUND, MIX (LEVEL, PAN, OCTAVE, TEMPO), KEY (KEY, SCALE, PAD NOTES, PAD FEEL) |
+| OCT- / OCT+ | the keys and the pad an octave down or up (both: the middle); FX + OCT: the key |
+| ARP | tapped: notes ring on until the next tap; held: while it is held |
+| PLAY | the selected track plays a phrase of its sound, round and round: a way to hear a sound without a pad |
+| GLO | PAD LINK (Bluetooth or the USB port behind a powered hub), then SETUP, then back |
+| HOME held | PAD CHECK: what the pad is and the five values of the last touch |
+| SAVE | keeps the settings (on PAD LINK: links the pad picked) |
+
+The pad: a ROLI Lightpad Block (M) over Bluetooth MIDI, or on the USB port behind a powered hub. AFTERGLOW sets it up
+each time it links (MPE, bend range, slide, sensitivities, key, scale, grid) and loads its own program, AFTERGLOW GRID,
+into the pad's memory (never saved on the pad, never its firmware: unplugged, the pad runs its own program again).
+Any other MPE controller plays it too; a keyboard on MIDI channel 1 plays the selected track with its wheels and pedal.
+
+With nothing in the headphone jack the FM-1's speaker plays one channel, so AFTERGLOW sends it a mono mix.
+
+## Sounds
+
+Every sound is synthesised on the FM-1: two oscillators (a wave, a wavetable or an FM pair) with a sub and noise, a
+filter with drive, two envelopes, an LFO and a matrix that the five dimensions of touch (strike, press, glide, slide,
+lift) and the three macros play. They are loudness-matched on the bench (-11 LUFS momentary for a note, kits -12 for a
+groove), and every macro and touch is checked to be heard (`sh build.sh check`).
+
+No ROLI audio is in this repository or in any build of it.
+
+## Building
+
+- `sh build.sh check`: the engine and the player on the bench (a C compiler). `PAD=1` adds the pad's program, compiled
+  and run in ROLI's own LittleFoot VM (g++ and git).
+- `sh build.sh host`: the app in fm1-base's host simulator, its scripts in `app/tests`.
+- `sh build.sh package`: the FM-1 package (JieLi's toolchain; `.github/workflows/fm1-build.yml` does it on GitHub).
+
+Built on [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal and felucca-bsp by Leo Kuroshita
+(MPL-2.0), with Henri David's Bluetooth stack. The pad's protocol follows ROLI's roli_blocks_basics (ISC). The player,
+the pad's setup and the wavetables come from [FINGERPAINT](https://github.com/ewlusky/fingerpaint), by the same author.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).

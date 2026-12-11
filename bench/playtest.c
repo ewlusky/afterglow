@@ -1,0 +1,178 @@
+/* AFTERGLOW – the player's checks: MIDI and the panel's keys in, what the engine plays out. Not part of the firmware.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *   cc -O2 -std=c99 -I app -o build/playtest bench/playtest.c app/ag_play.c app/ag_engine.c -lm && build/playtest */
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include "ag_play.h"
+
+static int fails, checks;
+static void check(int ok, const char *what) { checks++; if (!ok) { fails++; printf("FAIL %s\n", what); } else printf("ok   %s\n", what); }
+static float L[256], R[256];
+static void block(void)
+{
+  agp_block(256);
+  ag_block_begin(256); ag_block_voices(0, AG_SPLIT, 0); ag_block_voices(AG_SPLIT, AG_VOICES, 1); ag_block_end(L, R);
+}
+static int voices_on(int track) { int n = 0; for (int i = 0; i < AG_VOICES; i++) if (ag_st.v_track[i] == track) n++; return n; }
+static int has_note(int track, int note) { for (int i = 0; i < AG_VOICES; i++) if (ag_st.v_track[i] == track && ag_st.v_note[i] == note) return 1; return 0; }
+static int voice_note(int track) { for (int i = 0; i < AG_VOICES; i++) if (ag_st.v_track[i] == track) return ag_st.v_note[i]; return -1; }
+static float voice_field(int track, int which)
+{
+  for (int i = 0; i < AG_VOICES; i++) if (ag_st.v_track[i] == track) return which == 0 ? ag_st.v_press[i] : which == 1 ? ag_st.v_slide[i] : ag_st.v_pitch[i];
+  return -99;
+}
+static void blocks(int n) { for (int i = 0; i < n; i++) block(); }
+static void reset(void)
+{
+  ag_engine_init(44100.0f); agp_init(44100.0f);
+  agp_post(PE_PANIC, 0, 0); blocks(2);
+  memset((void *)&agp_set, 0, sizeof agp_set);
+  ag_prm.tr[0].sound = 0; ag_prm.tr[1].sound = 21; ag_prm.tr[2].sound = 10; ag_prm.tr[3].sound = 28;
+  agp_post(PE_SELECT, 0, 0); blocks(4);
+}
+
+int main(void)
+{
+  char m[160];
+  reset();
+  /* the FM-1's keys */
+  agp_post(PE_KEY, 7, 100); blocks(2);
+  check(voices_on(0) == 1 && voice_note(0) == 60, "key 7 (C4) plays C4 on track 1");
+  agp_set.key_press = 1; agp_post(PE_KPRESS, 7, 127); blocks(8);
+  check(voice_field(0, 0) > 0.8f, "leaning on the key presses the note");
+  agp_post(PE_KEY, 7, 0); blocks(2);
+  agp_set.octave = 1; agp_post(PE_KEY, 0, 90); blocks(2);
+  check(has_note(0, 65), "OCT+ : key 0 plays F4");
+  agp_post(PE_KEY, 0, 0); agp_set.octave = 0; blocks(400);
+  check(voices_on(0) == 0, "let go: the note ends");
+
+  /* the pad: MPE fingers */
+  agp_set.pad_link = 1;
+  agp_midi_pad(0xB1, 74, 64); agp_midi_pad(0x91, 62, 80);
+  blocks(2);
+  check(voices_on(0) == 1 && voice_note(0) == 62, "a finger on channel 2 plays its note");
+  agp_midi_pad(0xE1, 0, 72); blocks(4);    /* bend up: (72 << 7) - 8192 = 1024 -> 1024/8192 * 48 = 6 semitones */
+  snprintf(m, sizeof m, "its glide bends it (pitch %.2f, want 68)", voice_field(0, 2));
+  check(fabsf(voice_field(0, 2) - 68.0f) < 0.05f, m);
+  agp_midi_pad(0xB1, 74, 92); blocks(4);   /* slide from 64: +28 / 56 = 0.5 with the pad measuring from the touch */
+  agp_set.slide_rel = 1; agp_midi_pad(0xB1, 74, 92); blocks(2);
+  snprintf(m, sizeof m, "its slide moves it (slide %.2f, want 0.5)", voice_field(0, 1));
+  check(fabsf(voice_field(0, 1) - 0.5f) < 0.02f, m);
+  agp_midi_pad(0xD1, 100, 0); blocks(10);
+  check(voice_field(0, 0) > 0.7f, "its pressure presses it");
+  check(agp_st.fingers == 1, "one finger counted");
+  agp_midi_pad(0x81, 62, 0); blocks(2);
+  check(agp_st.tm[TM_LIFT] > 0.5f, "a quick lift (still pressing 60 ms before) reads as a fast lift");
+  check(agp_st.fingers == 0, "no finger left");
+  blocks(600);
+  check(voices_on(0) == 0, "the finger's note ends");
+
+  /* a second finger on the same channel number after the first left does not inherit its bend */
+  agp_midi_pad(0x91, 64, 80); blocks(2);
+  snprintf(m, sizeof m, "a new finger starts unbent (pitch %.2f)", voice_field(0, 2));
+  check(fabsf(voice_field(0, 2) - 64.0f) < 0.05f, m);
+  agp_midi_pad(0x81, 64, 40); blocks(600);
+
+  /* sustain */
+  agp_post(PE_SUSTAIN, 1, 0); agp_midi_pad(0x92, 60, 90); blocks(2); agp_midi_pad(0x82, 60, 40); blocks(200);
+  check(voices_on(0) == 1, "ARP held: a note lifted rings on");
+  agp_post(PE_SUSTAIN, 0, 0); blocks(600);
+  check(voices_on(0) == 0, "ARP let go: it ends");
+
+  /* the side button: the next track */
+  agp_post(PE_SIDE, 0, 0); blocks(1);
+  check(agp_st.sel == 1 && agp_st.say == SAY_SIDE, "side button: track 2");
+  agp_midi_pad(0x93, 60, 90); blocks(2);
+  check(voices_on(1) == 1, "the pad plays track 2 now");
+  agp_midi_pad(0x83, 60, 40);
+  agp_post(PE_SELECT, 3, 0); blocks(2);
+  /* a kit: the 4 x 4 from its first drum */
+  check(agp_grid_n() == 4, "a kit: the pad is a 4 x 4");
+  { int32_t g, h, k, o; agp_pad_wants(&g, &h, &k, &o); check(g == 4 && k == 0 && o == 0, "a kit asks the pad for 4 x 4 from C1"); }
+  agp_midi_pad(0x94, 36, 100); blocks(2);
+  check(voices_on(3) == 1 && voice_note(3) == 36, "the corner pad plays the kick");
+  agp_midi_pad(0x84, 36, 0);
+  agp_post(PE_KEY, 2, 100); blocks(2);
+  check(voice_note(3) == 38 || voices_on(3) == 2, "key 2 plays the snare");
+  agp_post(PE_KEY, 2, 0);
+
+  /* the grid */
+  agp_post(PE_SELECT, 0, 0); blocks(1);
+  agp_set.key = 0; agp_set.scale = 0; agp_set.grid_oct = 0; agp_set.pad_notes = 0;
+  check(agp_grid_n() == 5, "a melodic track: 5 x 5");
+  check(agp_grid_note(0, 0, 0) == 48 && agp_grid_note(0, 1, 0) == 49 && agp_grid_note(0, 0, 1) == 53, "every note: C3 up, rows a fourth apart");
+  agp_set.pad_notes = 1;
+  check(agp_grid_note(0, 1, 0) == 50 && agp_grid_note(0, 0, 1) == 57, "scale only: C3 D3 .. the next row from A3");
+  agp_set.key = 2; agp_set.scale = 1;
+  check(agp_grid_note(0, 0, 0) == 50 && agp_in_scale(53) && !agp_in_scale(54) && agp_is_root(62), "D minor: from D3, F in it, F# not");
+  { int32_t g, h, k, o; agp_pad_wants(&g, &h, &k, &o); check(g == 5 && h == 1 && k == 2, "the pad is asked for D, hide mode"); }
+  agp_set.key = 0; agp_set.scale = 0; agp_set.pad_notes = 0;
+  { float u, v; agp_note_pos(0, 60, 60.0f, &u, &v); snprintf(m, sizeof m, "C4 sits on pad (2, 2) of the 5 x 5 (u %.2f v %.2f)", u, v);
+    check(fabsf(u - 2.5f) < 0.01f && fabsf(v - 2.5f) < 0.01f, m); }
+
+  /* track octave */
+  agp_set.tr_oct[0] = 1; agp_midi_pad(0x91, 60, 90); blocks(2);
+  check(voice_note(0) == 72, "the track's octave +1: the pad's C4 plays C5");
+  agp_midi_pad(0x81, 60, 40); agp_set.tr_oct[0] = 0; blocks(400);
+
+  /* a keyboard on channel 1 (AUTO): its wheel bends what it holds */
+  agp_set.pad_link = 0; agp_set.mpe = 0;
+  agp_midi(0x90, 60, 100); blocks(2);
+  check(voices_on(0) == 1, "a keyboard on channel 1 plays");
+  agp_midi(0xE0, 0, 127); blocks(4);
+  snprintf(m, sizeof m, "its wheel bends 2 semitones (pitch %.2f)", voice_field(0, 2));
+  check(fabsf(voice_field(0, 2) - 62.0f) < 0.05f, m);
+  agp_midi(0xB0, 64, 127); agp_midi(0x80, 60, 0); blocks(200);
+  check(voices_on(0) == 1, "its sustain pedal holds the note");
+  agp_midi(0xB0, 64, 0); blocks(600);
+  check(voices_on(0) == 0, "pedal up: it ends");
+
+  /* all notes off, panic, and a lost link */
+  agp_midi(0x91, 60, 90); agp_midi(0x92, 64, 90); blocks(2);
+  agp_midi(0xB0, 123, 0); blocks(600);
+  check(voices_on(0) == 0, "ALL NOTES OFF lets everything go");
+  agp_set.pad_link = 1; agp_midi_pad(0x91, 60, 90); blocks(2); agp_post(PE_LINK_LOST, 0, 0); blocks(600);
+  check(voices_on(0) == 0 && agp_st.fingers == 0, "the pad goes away: its notes end");
+
+  /* a sound changed under a held key: the key's note lets go */
+  agp_post(PE_KEY, 7, 100); blocks(2); agp_post(PE_TRACK_OFF, 0, 0); blocks(600);
+  check(voices_on(0) == 0, "track off: the held key's note ends");
+  agp_post(PE_KEY, 7, 0); blocks(2);
+  agp_post(PE_KEY, 7, 100); blocks(2);
+  check(voices_on(0) == 1, "and the same key plays again");
+  agp_post(PE_KEY, 7, 0); blocks(400);
+
+  /* more fingers than slots: the oldest gives way, nothing hangs */
+  for (int i = 0; i < 40; i++) agp_midi_pad(0x90 | (1 + i % 15), 48 + i, 70);
+  blocks(2);
+  for (int i = 0; i < 40; i++) agp_midi_pad(0x80 | (1 + i % 15), 48 + i, 40);
+  blocks(800);
+  check(ag_st.voices == 0, "40 fingers on 32 slots and 10 voices: all end");
+
+  /* PLAY: the selected track plays a phrase of its kind (an eighth at 100 BPM = 13230 frames, about 52 blocks) */
+  reset();
+  agp_post(PE_DEMO, 1, 0); blocks(2);
+  check(agp_st.demo == 1 && voices_on(0) == 3, "PLAY on keys: a three-note chord");
+  agp_post(PE_DEMO, 0, 0); blocks(800);
+  check(agp_st.demo == 0 && voices_on(0) == 0, "PLAY again: the phrase stops and its notes end");
+  agp_post(PE_SELECT, 3, 0); agp_post(PE_DEMO, 1, 0); blocks(2);
+  check(has_note(3, 36), "a kit's phrase starts with the kick");
+  blocks(52 * 4);
+  check(has_note(3, 38), "then the snare on the second beat");
+  agp_post(PE_PANIC, 0, 0); blocks(800);
+  check(agp_st.demo == 0 && ag_st.voices == 0, "panic stops the phrase");
+  agp_post(PE_SELECT, 2, 0); agp_post(PE_DEMO, 1, 0); blocks(2);
+  snprintf(m, sizeof m, "a bass phrase: one low note (note %d)", voice_note(2));
+  check(voices_on(2) == 1 && voice_note(2) <= 48, m);
+  agp_post(PE_SELECT, 1, 0); blocks(52 * 8 + 2);
+  check(voices_on(1) == 3, "another track picked mid-phrase: the phrase follows it (a pad chord)");
+  agp_post(PE_DEMO, 0, 0); blocks(2000);
+  check(ag_st.voices == 0, "and stops clean");
+  agp_post(PE_SELECT, 0, 0); agp_post(PE_SUSTAIN, 1, 0); agp_post(PE_DEMO, 1, 0); blocks(52 * 3);
+  agp_post(PE_DEMO, 0, 0); agp_post(PE_SUSTAIN, 0, 0); blocks(2000);
+  check(ag_st.voices == 0, "under SUSTAIN too");
+
+  printf("%d of %d checks passed\n", checks - fails, checks);
+  return fails != 0;
+}

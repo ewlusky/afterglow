@@ -1,0 +1,127 @@
+# AFTERGLOW for the FM-1: tests it and builds its package on GitHub.
+#   check    the sound engine and the player on a bench of their own (bench/, sh build.sh check): every sound's
+#            loudness, DC, ending and NaNs, every macro and touch heard, a stress run, the player's checks; and the
+#            pad's program (pad/) compiled and run in ROLI's own LittleFoot VM: no fm1-base, no toolchain
+#   host     the app in fm1-base's host simulator on the runner: app/tests/*.txt press the buttons and the keys and
+#            send the pad's MIDI, the log says what was checked, the screenshots are in the log as base64 PNG
+#   package  the real thing: out/afterglow-fm1-<version>.fwsc, identity FM-1_954
+# Built with fm1-base (github.com/charlesvestal/fm1-base, MPL-2.0) at the commit build.sh pins, and the felucca-bsp
+# commit that fm1-base pins. The toolchain is fetched by fm1-base's own tools/setup_toolchain.sh, every download checked
+# against the hashes in its tools/toolchain.lock: JieLi's Linux toolchain from JieLi's server, three files of the JieLi
+# AC79 SDK from gitee.com at a fixed commit, uv and the Python packages of its uv.lock.
+# It releases nothing and writes nothing back to the repository.
+name: fm1-build
+
+on:
+  push:
+    branches: ['main', 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The engine, the player and the pad's program on the bench
+        run: PAD=1 sh build.sh check
+
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: fm1-base and felucca-bsp, pinned
+        run: sh build.sh prepare
+
+      - uses: actions/cache@v4
+        with:
+          path: work/fm1-base/.toolchain/downloads
+          key: fm1-host-${{ runner.os }}-${{ hashFiles('work/fm1-base/tools/toolchain.lock') }}
+
+      - name: Python for the build tool (pinned, hash-checked)
+        run: |
+          sudo apt-get install -y -qq libfribidi0
+          work/fm1-base/tools/setup_toolchain.sh --only uv,python
+
+      - name: The app in the host simulator, its scripts
+        run: sh build.sh host
+
+      # (as text in the log, between @@FILE and @@END: for a session that can read logs but not artifacts)
+      - name: The screenshots and the screen reader's words in the log (base64)
+        if: always()
+        run: |
+          for f in out/host/*/*.png app/web/words/*.json; do
+            [ -f "$f" ] || continue
+            echo "@@FILE ${f#out/host/} $(stat -c %s "$f")"
+            base64 -w 120 "$f"
+            echo "@@END"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: afterglow-fm1-host
+          path: |
+            out/host/
+            app/web/words/
+          if-no-files-found: warn
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: fm1-base and felucca-bsp, pinned
+        run: sh build.sh prepare
+
+      - uses: actions/cache@v4
+        with:
+          path: work/fm1-base/.toolchain/downloads
+          key: fm1-package-${{ runner.os }}-${{ hashFiles('work/fm1-base/tools/toolchain.lock') }}
+
+      - name: Toolchain, SDK files and Python (pinned, hash-checked)
+        run: |
+          sudo apt-get install -y -qq libfribidi0
+          work/fm1-base/tools/setup_toolchain.sh --only uv,python,jieli,ac79-sdk
+
+      - name: Build the package
+        run: sh build.sh package
+
+      - name: The package and its SHA-256
+        run: |
+          ls -l out/
+          sha256sum out/*.fwsc
+          cat app/build/firmware.json
+
+      - name: The package in the log (base64)
+        run: |
+          for f in out/*.fwsc; do
+            echo "@@FILE $(basename "$f") $(stat -c %s "$f")"
+            base64 -w 120 "$f"
+            echo "@@END"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: afterglow-fm1-fwsc
+          path: |
+            out/*.fwsc
+            app/build/firmware.json
+          if-no-files-found: error

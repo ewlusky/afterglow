@@ -1,0 +1,464 @@
+/* AFTERGLOW for the FM-1 – the player (see ag_play.h).
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * An MPE pad gives a finger a MIDI channel: its glide is the channel's pitch bend, its pressure the channel pressure,
+ * its slide controller 74, and how fast it left the note-off's velocity (or, when the pad does not say, how hard it
+ * still pressed a moment before). The FM-1's keys play with their velocity and their pressure. A keyboard on MIDI
+ * channel 1 plays with its wheels and its pedal. The rules for the pad's MIDI are FINGERPAINT's (the same author),
+ * measured on Evan's Lightpad. No hardware, no `double`, no maths library, no integer division. */
+#include "ag_play.h"
+
+agp_set_t agp_set;
+agp_state_t agp_st;
+const char *const AGP_KEY_NAME[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+const char *const AGP_SCALE_NAME[AGP_SCALES] = { "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "MIXOLYD", "HARM MIN", "PENTA MAJ", "PENTA MIN", "BLUES", "CHROMATIC" };
+static const uint8_t SC_N[AGP_SCALES] = { 7, 7, 7, 7, 7, 7, 5, 5, 6, 12 };
+static const uint8_t SC_IV[AGP_SCALES][12] = { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 9, 10 }, { 0, 1, 3, 5, 7, 8, 10 },
+  { 0, 2, 4, 5, 7, 9, 10 }, { 0, 2, 3, 5, 7, 8, 11 }, { 0, 2, 4, 7, 9 }, { 0, 3, 5, 7, 10 }, { 0, 3, 5, 6, 7, 10 }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } };
+
+static float SR = 44100.0f;
+static uint32_t now;                                 /* frames since the start; it goes round, only differences count */
+static int sel;
+static float bend_learned = 48.0f;
+
+static float f_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void say(int code, int arg) { agp_st.say_arg = arg; agp_st.say = code; agp_st.say_n = agp_st.say_n + 1u; }
+
+/* ================================================================ the panel's events (main loop -> here) ========= */
+#define PQN 128
+static volatile uint32_t pq[PQN];
+static volatile uint32_t pqw, pqr;
+void agp_post(int ev, int a, int b)
+{
+  uint32_t w = pqw, used = w - pqr;
+  if (used >= PQN || (ev == PE_KPRESS && used >= PQN / 2)) return;   /* (nearly full: a lean may be lost, a key never) */
+  pq[w % PQN] = (uint32_t)(ev & 255) | (uint32_t)(a & 255) << 8 | (uint32_t)(b & 255) << 16;
+  pqw = w + 1u;
+}
+
+/* ================================================================ tracks ========================================== */
+static int is_kit(int t) { return ag_sound_is_kit(ag_prm.tr[t & 3].sound); }
+static void select_track(int t) { sel = t < 0 ? 0 : t >= AG_TRACKS ? AG_TRACKS - 1 : t; agp_st.sel = sel; }
+static int oct_of(int t) { int o = agp_set.tr_oct[t & 3]; return o < -2 ? -2 : o > 2 ? 2 : o; }
+static int clamp_note(int n) { return n < 0 ? 0 : n > 127 ? 127 : n; }
+
+/* ================================================================ touches ========================================= */
+/* A touch is one finger on the pad, one key of the FM-1 or one key of a keyboard. Each gets a slot; its note in the
+   engine is the slot's id (slot + 1), so the engine can tell its notes apart. */
+enum { SRC_KEYS = 1, SRC_KEYB, SRC_MPE, SRC_DEMO };
+typedef struct { uint8_t on, src, ch, key, track, kit, sus; uint32_t age; float lift; } ctouch;
+static ctouch CT[AG_TOUCH];
+static uint32_t ct_age;
+static int sustain;                                  /* ARP held or the pedal down: what lets go rings on */
+static uint32_t id_of(int s) { return (uint32_t)s + 1u; }
+
+static int ct_find(int src, int ch, int key)
+{
+  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].src == src && CT[i].ch == ch && CT[i].key == key) return i;
+  return -1;
+}
+static void ct_off(int s, float lift)
+{
+  if (s < 0 || !CT[s].on) return;
+  CT[s].on = 0; CT[s].sus = 0;
+  ag_note_off(id_of(s), lift);
+}
+static void ct_let_go(int s, float lift)             /* a finger or a key lets go: under SUSTAIN the note rings on */
+{
+  if (s < 0 || !CT[s].on) return;
+  if (sustain) { CT[s].sus = 1; CT[s].lift = lift; return; }
+  ct_off(s, lift);
+}
+static void sustain_set(int on)
+{
+  sustain = on; agp_st.sustain = on;
+  if (!on) for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].sus) ct_off(i, CT[i].lift);
+}
+static int ct_on(int src, int ch, int key, int note, int track, float vel)   /* key: who it is; note: what it plays */
+{
+  int s = ct_find(src, ch, key);
+  if (s < 0) {
+    for (int i = 0; i < AG_TOUCH && s < 0; i++) if (!CT[i].on) s = i;
+    if (s < 0) { uint32_t old = 0; s = 0; for (int i = 0; i < AG_TOUCH; i++) if (ct_age - CT[i].age > old) { old = ct_age - CT[i].age; s = i; } }
+  }
+  if (CT[s].on) ag_note_off(id_of(s), 0.5f);         /* (the same finger again, or the oldest touch given up) */
+  ctouch *t = &CT[s];
+  t->on = 1; t->sus = 0; t->src = (uint8_t)src; t->ch = (uint8_t)ch; t->key = (uint8_t)key; t->track = (uint8_t)track;
+  t->kit = (uint8_t)is_kit(track); t->age = ++ct_age;
+  ag_note_on(id_of(s), track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f));
+  agp_st.notes_n = agp_st.notes_n + 1u;
+  return s;
+}
+
+/* ---- the FM-1's keys: chromatic from F3, a kit from its first drum ------------------------------------------------ */
+int agp_key_note(int k)
+{
+  int n = is_kit(sel) ? 36 + k : 53 + k + 12 * agp_set.octave + 12 * oct_of(sel);
+  return clamp_note(n);
+}
+static void key_event(int k, int vel)
+{
+  if (k < 0 || k >= AGP_KEYS) return;
+  if (!vel) { ct_let_go(ct_find(SRC_KEYS, 0, k), 0.5f); return; }
+  float v = (float)vel * (1.0f / 127.0f);
+  ct_on(SRC_KEYS, 0, k, agp_key_note(k), sel, v);
+  agp_st.tm[TM_STRIKE] = v;
+}
+static void key_press(int k, int p)                  /* a held key leans in: it swells, brightens, a drum rolls */
+{
+  int s = ct_find(SRC_KEYS, 0, k);
+  if (s < 0 || !agp_set.key_press) return;
+  float x = (float)p * (1.0f / 127.0f);
+  ag_note_press(id_of(s), x);
+  agp_st.tm[TM_PRESS] = x;
+}
+
+/* ---- a keyboard on MIDI (channel 1 in AUTO, or every channel with MPE off): its wheels move every note it holds ---- */
+static float kb_bend, kb_press, kb_slide;
+static void keyb_note(int ch, int note, int down, float vel)
+{
+  if (!down) { ct_let_go(ct_find(SRC_KEYB, ch, note), 0.5f); return; }
+  int s = ct_on(SRC_KEYB, ch, note, is_kit(sel) ? note : note + 12 * oct_of(sel), sel, vel);
+  if (kb_bend != 0) ag_note_bend(id_of(s), kb_bend);
+  if (kb_press > 0) ag_note_press(id_of(s), kb_press);
+  if (kb_slide != 0) ag_note_slide(id_of(s), kb_slide);
+  agp_st.tm[TM_STRIKE] = vel;
+}
+static void keyb_expr(int k, float v)                /* 0 bend (semitones), 1 press, 2 slide */
+{
+  if (k == 0) kb_bend = v; else if (k == 1) kb_press = v; else kb_slide = v;
+  for (int s = 0; s < AG_TOUCH; s++) {
+    if (!CT[s].on || CT[s].sus || CT[s].src != SRC_KEYB) continue;
+    if (k == 0) ag_note_bend(id_of(s), v); else if (k == 1) ag_note_press(id_of(s), v); else ag_note_slide(id_of(s), v);
+  }
+}
+
+/* ---- the pad (MPE: a channel a finger) ----------------------------------------------------------------------------- */
+typedef struct { float bend, press; int cc74, origin; uint8_t fb, fp, fs, rpn_m, rpn_l; int nheld; float ph[8]; uint32_t pt[8]; int pn; } mchan;
+static mchan MC[16];
+static int fingers;
+static float bend_range(void)
+{
+  static const float ST[5] = { 2.0f, 12.0f, 24.0f, 48.0f, 96.0f };
+  int b = agp_set.bend;
+  return b >= 1 && b <= 5 ? ST[b - 1] : bend_learned;
+}
+static int surf_pad(int note);
+/* slide: from where the finger landed (the pad set up to measure from the touch: 64 where it landed, about a pad away
+   is all the way, 56 steps; a pad that sends where the finger is on its whole surface: about 25 steps a pad, 36 is all
+   the way), or from the middle of the pad */
+static float slide_of(const mchan *m)
+{
+  float s = agp_set.slide_abs ? (float)(m->cc74 - 64) * (1.0f / 63.0f) : m->origin < 0 ? 0.0f
+          : (float)(m->cc74 - m->origin) * (agp_set.slide_rel ? 1.0f / 56.0f : 1.0f / 36.0f);
+  return s > 1 ? 1 : s < -1 ? -1 : s;
+}
+static void surf_note(int ch, int note, int down, float vel)
+{
+  mchan *m = &MC[ch];
+  float *tm = (float *)agp_st.tm;
+  if (down) {
+    agp_st.mpe_seen |= 1u << ch;
+    if (ct_find(SRC_MPE, ch, note) < 0) { m->nheld++; fingers++; }
+    m->origin = m->fs ? m->cc74 : -1;
+    tm[TM_STRIKE] = vel; tm[TM_PRESS] = m->fp ? m->press : 0; tm[TM_GLIDE] = m->fb ? m->bend : 0; tm[TM_SLIDE] = slide_of(m);
+    int play = is_kit(sel) ? 36 + surf_pad(note) : note + 12 * oct_of(sel);   /* a kit: the pad's corner is its first drum */
+    int s = ct_on(SRC_MPE, ch, note, play, sel, vel);
+    if (m->fb) ag_note_bend(id_of(s), m->bend);
+    if (m->fp) ag_note_press(id_of(s), m->press);
+    if (m->fs) ag_note_slide(id_of(s), slide_of(m));
+    return;
+  }
+  /* LIFT: how fast the finger left. A pad that does not say (a note off without its speed) is read from the pressure:
+     how hard the finger still pressed a moment (60 ms) before it left. A finger that leaves slowly has let go by then. */
+  float lift = vel > 0.001f ? vel : 0.5f;
+  if (vel <= 0.001f && m->pn > 0) {
+    uint32_t back = (uint32_t)(int32_t)(SR * 0.06f);
+    float ref = -1;
+    for (int k = 0; k < 8 && k < m->pn; k++) { int i = (m->pn - 1 - k) & 7; ref = m->ph[i]; if (now - m->pt[i] >= back) break; }
+    if (ref >= 0) lift = f_clamp(0.2f + 1.5f * ref, 0.0f, 1.0f);
+  }
+  int s = ct_find(SRC_MPE, ch, note);
+  tm[TM_LIFT] = lift; tm[TM_PRESS] = 0;
+  ct_let_go(s, lift);
+  if (s >= 0) { if (m->nheld > 0) m->nheld--; if (fingers > 0) fingers--; }
+  if (!m->nheld) { m->fb = m->fp = m->fs = 0; m->bend = 0; m->press = 0; m->pn = 0; }   /* what the channel said belongs to that finger only */
+}
+static void surf_expr(int ch, int k, float v)        /* k: 0 glide (semitones), 1 press 0..1, 2 slide -1..1 */
+{
+  if (MC[ch].nheld > 0) agp_st.tm[k == 0 ? TM_GLIDE : k == 1 ? TM_PRESS : TM_SLIDE] = v;
+  for (int s = 0; s < AG_TOUCH; s++) {
+    if (!CT[s].on || CT[s].sus || CT[s].src != SRC_MPE || CT[s].ch != ch) continue;
+    if (k == 0) ag_note_bend(id_of(s), v); else if (k == 1) ag_note_press(id_of(s), v); else ag_note_slide(id_of(s), v);
+  }
+}
+/* nothing may hang when a controller says "all notes off" or the pad goes away */
+static void surface_reset(void)
+{
+  for (int c = 0; c < 16; c++) { MC[c].nheld = 0; MC[c].pn = 0; MC[c].fb = MC[c].fp = MC[c].fs = 0; }
+  fingers = 0;
+}
+static void demo_stop(void);
+static void release_all(int hard)
+{
+  demo_stop();
+  ag_all_off(hard);
+  for (int i = 0; i < AG_TOUCH; i++) CT[i].on = CT[i].sus = 0;
+  sustain_set(0);
+  surface_reset();
+  kb_bend = kb_press = kb_slide = 0;
+}
+static void link_lost(void)
+{
+  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].src != SRC_KEYS) ct_off(i, 0.5f);
+  surface_reset();
+  kb_bend = kb_press = kb_slide = 0;
+}
+static void track_off(int t)                          /* its sound changed: what it holds lets go, and the slots are free */
+{
+  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3)) { CT[i].on = CT[i].sus = 0; }
+  ag_track_off(t);
+}
+
+/* ---- MIDI ---------------------------------------------------------------------------------------------------------- */
+static int from_pad;                                 /* (agp_midi_pad: this message came from the linked pad) */
+static int is_surface(int ch) { int m = agp_set.mpe; return from_pad || m == 1 ? 1 : m == 2 ? 0 : ch >= 1; }
+/* Everything the linked pad sends is a finger, whatever its channel: a Lightpad left in single-channel mode by another
+   app sends every finger on channel 1, and that must still glide, press and slide. AFTERGLOW asks it for MPE anyway. */
+void agp_midi_pad(int status, int d1, int d2) { from_pad = 1; agp_midi(status, d1, d2); from_pad = 0; }
+void agp_midi(int status, int d1, int d2)
+{
+  int st = status & 0xF0, ch = status & 15;
+  if (st < 0x80 || st == 0xF0) return;
+  d1 &= 127; d2 &= 127;
+  mchan *m = &MC[ch];
+  agp_st.midi_n = agp_st.midi_n + 1u;
+  if (is_surface(ch)) agp_st.surf_n = agp_st.surf_n + 1u;
+  if (st == 0x90 || st == 0x80) {
+    int down = st == 0x90 && d2 > 0;
+    float vel = (float)d2 * (1.0f / 127.0f);
+    if (is_surface(ch)) surf_note(ch, d1, down, down ? vel : st == 0x80 ? vel : 0.0f);
+    else keyb_note(ch, d1, down, vel);
+    agp_st.fingers = fingers;
+    return;
+  }
+  if (st == 0xB0) {
+    /* 123 ALL NOTES OFF lets the held notes go; 120 ALL SOUND OFF silences them at once */
+    if (d1 == 120 || d1 == 123) { release_all(d1 == 120); agp_st.fingers = 0; return; }
+    if (d1 == 101) { m->rpn_m = (uint8_t)d2; return; }
+    if (d1 == 100) { m->rpn_l = (uint8_t)d2; return; }
+    if (d1 == 6 && m->rpn_m == 0 && m->rpn_l == 0) {     /* the pad says how far its glide reaches (on its fingers' channels) */
+      if (ch >= 1 && d2 >= 1 && d2 <= 96) bend_learned = (float)d2;
+      return;
+    }
+    if (d1 == 64) { int on = d2 >= 64; if (on != sustain) { sustain_set(on); say(SAY_SUSTAIN, on); } return; }   /* a sustain pedal */
+    if (d1 == 102) return;                               /* (the Lightpad's side button: the app reads it from the pad itself) */
+  }
+  if (!is_surface(ch)) {                             /* a keyboard's wheels: for every note it holds */
+    if (st == 0xE0) keyb_expr(0, (float)((d1 | (d2 << 7)) - 8192) * (2.0f / 8192.0f));
+    else if (st == 0xB0 && d1 == 1) keyb_expr(2, (float)d2 * (1.0f / 127.0f));
+    else if (st == 0xD0) keyb_expr(1, (float)d1 * (1.0f / 127.0f));
+    return;
+  }
+  if (st == 0xE0) { m->bend = (float)((d1 | (d2 << 7)) - 8192) * (1.0f / 8192.0f) * bend_range(); m->fb = 1; surf_expr(ch, 0, m->bend); }
+  else if (st == 0xD0) { m->press = (float)d1 * (1.0f / 127.0f); m->fp = 1; m->ph[m->pn & 7] = m->press; m->pt[m->pn & 7] = now; m->pn++; surf_expr(ch, 1, m->press); }
+  else if (st == 0xA0) { int s = ct_find(SRC_MPE, ch, d1); if (s >= 0) ag_note_press(id_of(s), (float)d2 * (1.0f / 127.0f)); }
+  else if (st == 0xB0 && d1 == 74) {
+    m->cc74 = d2; m->fs = 1;
+    if (m->nheld > 0 && m->origin < 0) m->origin = d2;
+    surf_expr(ch, 2, slide_of(m));
+  }
+}
+
+/* ================================================================ the pad's grid =================================== */
+/* As the pad lays it out: a melodic track on the 5 x 5, from the key's C3 up, five pads a row; every pad the next
+   semitone (rows a fourth apart, NOISE's way), or with "scale only" the next note of the scale. A kit on the 4 x 4:
+   sixteen drums from C1 (36), the first in the bottom left corner. */
+enum { LY_KEY, LY_ALL, LY_4 };
+static int layout(void) { return is_kit(sel) ? LY_4 : agp_set.pad_notes ? LY_KEY : LY_ALL; }
+void agp_pad_wants(int32_t *grid, int32_t *hide, int32_t *key, int32_t *oct)
+{
+  int ly = layout();
+  *grid = ly == LY_4 ? 4 : 5; *hide = ly == LY_KEY;
+  *key = ly == LY_4 ? 0 : agp_set.key; *oct = ly == LY_4 ? 0 : agp_set.grid_oct;
+}
+int agp_grid_n(void) { return layout() == LY_4 ? 4 : 5; }
+static int sc_id(void) { int sc = agp_set.scale; return sc < 0 || sc >= AGP_SCALES ? AGP_SCALES - 1 : sc; }
+static int lay_scale(void) { return layout() == LY_KEY ? sc_id() : AGP_SCALES - 1; }   /* the scale the pads are laid out in */
+static int key_base(void) { return layout() == LY_4 ? 36 : 48 + 12 * agp_set.grid_oct + agp_set.key; }
+static float deg_to_pitch(float d)                   /* a place on the grid, in pads from the bottom left one -> a pitch */
+{
+  int sc = lay_scale(), N = SC_N[sc], D = (int)d;
+  if ((float)D > d) D--;
+  float fr = d - (float)D;
+  int o = (int)((float)(D + 120 * N) / (float)N + 0.0001f) - 120, i = D - o * N;   /* (no integer divide) */
+  if (i < 0) { i += N; o--; }
+  if (i >= N) { i -= N; o++; }
+  int a = SC_IV[sc][i], b = i + 1 < N ? SC_IV[sc][i + 1] : 12;
+  return (float)(key_base() + 12 * o + a) + fr * (float)(b - a);
+}
+static float pitch_to_deg(float p)
+{
+  int sc = lay_scale(), N = SC_N[sc];
+  float r = p - (float)key_base();
+  int o = (int)(r * (1.0f / 12.0f)); if ((float)o * 12.0f > r) o--;
+  r -= 12.0f * (float)o;
+  int i = N - 1; while (i > 0 && (float)SC_IV[sc][i] > r) i--;
+  int a = SC_IV[sc][i], b = i + 1 < N ? SC_IV[sc][i + 1] : 12;
+  return (float)(o * N + i) + (r - (float)a) / (float)(b - a);
+}
+static int mod12(int r)                              /* r within an octave, for r > -240 (through a float: no integer divide) */
+{
+  int o = (int)((float)(r + 240) * (1.0f / 12.0f) + 0.01f) - 20;
+  return r - 12 * o;
+}
+int agp_in_scale(int note)
+{
+  int sc = sc_id(), r = mod12(note - agp_set.key);
+  for (int i = 0; i < SC_N[sc]; i++) if (SC_IV[sc][i] == r) return 1;
+  return 0;
+}
+int agp_is_root(int note) { return mod12(note - agp_set.key) == 0; }
+int agp_grid_note(int track, int col, int row)
+{
+  int g = agp_grid_n();
+  int n = is_kit(track) ? 36 + col + row * g : (int)(deg_to_pitch((float)(col + row * g)) + 0.5f);
+  return clamp_note(n);
+}
+void agp_note_pos(int track, int note, float pitch, float *u, float *v)   /* where a sounding note sits on the grid, and where its glide took it */
+{
+  int g = agp_grid_n();
+  if (is_kit(track)) {
+    int rel = (note - 36) & 15;
+    if (rel >= g * g) rel &= g * g - 1;
+    int ry = rel >> 2, rx = rel & 3;
+    *u = (float)rx + 0.5f + pitch - (float)note; *v = (float)ry + 0.5f;
+    return;
+  }
+  float oct = 12.0f * (float)oct_of(track);
+  float dn = pitch_to_deg((float)note - oct), dp = pitch_to_deg(pitch - oct);
+  int N = SC_N[lay_scale()], D = (int)(dn + 0.5f); if ((float)D > dn + 0.5f) D--;
+  float x = dp - (float)D;
+  while (D < 0) D += N;
+  while (D >= g * g) D -= N;
+  if (D < 0) D = 0;
+  int row = (int)((float)D * 0.2f + 0.0001f);
+  *u = (float)(D - row * 5) + 0.5f + x; *v = (float)row + 0.5f;
+}
+static int surf_pad(int note)                        /* which of the pad's squares plays this note (0 = the bottom left one) */
+{
+  float d = pitch_to_deg((float)note);
+  int i = (int)(d + (d < 0 ? -0.5f : 0.5f)), g = agp_grid_n();
+  if (i < 0 || i >= g * g) i = (note - 36) & 15;
+  return i;
+}
+
+/* ================================================================ the phrase (PLAY) ================================ */
+/* What a sound is, heard without a pad: the selected track plays a phrase of its kind, two bars of eighths at the
+   tempo, in the key and the scale, round and round until PLAY again. Chords from the scale's degrees I vi IV V; a
+   pad swells under its press; a kit plays a beat. */
+typedef struct { int8_t deg, len; uint8_t vel; } dnote;
+static int demo_on, demo_step, demo_left[8], demo_t, demo_track;
+static float demo_press[8];
+static int deg_note(int d, int base)                  /* a degree of the scale (0 = the root) from base */
+{
+  int sc = sc_id(), N = SC_N[sc];
+  int o = (int)((float)(d + 40 * N) / (float)N + 0.0001f) - 40, i = d - o * N;
+  if (i < 0) { i += N; o--; }
+  if (i >= N) { i -= N; o++; }
+  return base + 12 * o + SC_IV[sc][i];
+}
+static void demo_play(int k, int note, int len, float vel, int track)
+{
+  if (k < 0 || k >= 8) return;
+  if (demo_left[k] > 0) ct_let_go(ct_find(SRC_DEMO, 0, k), 0.5f);
+  ct_on(SRC_DEMO, 0, k, note, track, vel);
+  demo_left[k] = len; demo_press[k] = 0;
+}
+static void demo_stop(void)
+{
+  for (int k = 0; k < 8; k++) if (demo_left[k] > 0) { ct_off(ct_find(SRC_DEMO, 0, k), 0.5f); demo_left[k] = 0; }
+  demo_on = 0; agp_st.demo = 0;
+}
+static void demo_tick(void)                          /* an eighth: the notes that end, then the step's notes */
+{
+  static const int8_t ROOT[4] = { 0, 5, 3, 4 };      /* I vi IV V */
+  static const int8_t LEAD[16] = { 7, 6, 4, 2, 4, 5, 4, 2, 0, 1, 2, 4, 2, 1, 0, -1 };
+  int t = sel, cat = ag_sound_cat(ag_prm.tr[t].sound), st = demo_step & 15, ch = st >> 2, r = ROOT[ch];
+  int base = 60 + agp_set.key + 12 * oct_of(t);
+  for (int k = 0; k < 8; k++) if (demo_left[k] > 0 && --demo_left[k] == 0) ct_let_go(ct_find(SRC_DEMO, 0, k), 0.5f);
+  demo_track = t;
+  if (is_kit(t)) {
+    if (st == 0 || st == 8 || st == 10) demo_play(0, 36, 1, st == 10 ? 0.55f : 0.8f, t);
+    if (st == 4 || st == 12) demo_play(1, 38, 1, 0.75f, t);
+    if (st == 12) demo_play(2, 39, 1, 0.5f, t);
+    if (st == 14) demo_play(3, 46, 2, 0.5f, t);
+    else if (!(st & 1)) demo_play(4, 42, 1, st & 2 ? 0.35f : 0.5f, t);
+    if (st == 15) demo_play(5, 40, 1, 0.45f, t);
+  } else if (cat == CAT_BASS) {
+    if ((st & 3) == 0) demo_play(0, deg_note(r, base - 12), 2, 0.75f, t);
+    if ((st & 3) == 2) demo_play(1, deg_note(r + 7, base - 12), 1, 0.55f, t);
+    if ((st & 3) == 3) demo_play(2, deg_note(r + 4, base - 12), 1, 0.6f, t);
+  } else if (cat == CAT_LEAD) {
+    demo_play(st & 1, deg_note(LEAD[st], base), 2, st & 1 ? 0.5f : 0.65f, t);   /* (each overlaps the next: legato) */
+  } else if (cat == CAT_PAD || cat == CAT_FX) {
+    int bar = st >> 3, rr = bar ? 3 : 0;
+    if ((st & 7) == 0) {
+      if (cat == CAT_FX) demo_play(0, deg_note(rr, base), 6, 0.6f, t);
+      else for (int k = 0; k < 3; k++) demo_play(k, deg_note(rr + 2 * k, base), 8, 0.45f, t);
+    }
+    for (int k = 0; k < 3; k++)                      /* a swell: the press rises through the chord */
+      if (demo_left[k] > 0) {
+        int s = ct_find(SRC_DEMO, 0, k);
+        demo_press[k] = (float)((st & 7) + 1) * 0.1f;
+        if (s >= 0) ag_note_press(id_of(s), demo_press[k]);
+      }
+  } else if (cat == CAT_PLUCK) {
+    static const int8_t ARP[4] = { 0, 2, 4, 7 };
+    demo_play(st & 3, deg_note(r + ARP[st & 3], base), 2, (st & 3) == 0 ? 0.7f : 0.5f, t);
+  } else {                                           /* keys: the chord, then its top note again */
+    if ((st & 3) == 0) for (int k = 0; k < 3; k++) demo_play(k, deg_note(r + 2 * k, base), 3, 0.6f, t);
+    if ((st & 3) == 3) demo_play(3, deg_note(r + 7, base), 1, 0.4f, t);
+  }
+  demo_step++;
+}
+static void demo_block(int frames)
+{
+  if (!demo_on) return;
+  float tempo = ag_prm.tempo < 40.0f ? 40.0f : ag_prm.tempo > 240.0f ? 240.0f : ag_prm.tempo;
+  int step = (int)(SR * 30.0f / tempo);              /* an eighth, in frames */
+  demo_t -= frames;
+  if (demo_t <= 0) { demo_t += step; if (demo_t <= 0) demo_t = step; demo_tick(); }
+}
+
+/* ================================================================ the block ========================================= */
+void agp_init(float sr)
+{
+  SR = sr > 8000.0f ? sr : 44100.0f;
+  select_track(0);
+  agp_st.bend_st = (int32_t)bend_learned;
+}
+void agp_block(int frames)
+{
+  now += (uint32_t)frames;
+  agp_st.bend_st = (int32_t)bend_range();
+  uint32_t w = pqw;
+  for (uint32_t k = pqr; k != w; k++) {
+    uint32_t e = pq[k % PQN];
+    int ev = (int)(e & 255u), a = (int)((e >> 8) & 255u), b = (int)((e >> 16) & 255u);
+    if (ev == PE_KEY) key_event(a, b);
+    else if (ev == PE_KPRESS) key_press(a, b);
+    else if (ev == PE_SELECT) select_track(a);
+    else if (ev == PE_LINK_LOST) { link_lost(); agp_st.fingers = 0; }
+    else if (ev == PE_SIDE) { select_track((sel + 1) & (AG_TRACKS - 1)); say(SAY_SIDE, sel); }
+    else if (ev == PE_SUSTAIN) { if ((a != 0) != sustain) { sustain_set(a != 0); say(SAY_SUSTAIN, a != 0); } }
+    else if (ev == PE_TRACK_OFF) track_off(a);
+    else if (ev == PE_PANIC) { demo_stop(); release_all(1); agp_st.fingers = 0; }
+    else if (ev == PE_DEMO) {
+      if (a && !demo_on) { demo_on = 1; demo_step = 0; demo_t = 0; agp_st.demo = 1; }
+      else if (!a && demo_on) demo_stop();
+    }
+  }
+  pqr = w;
+  demo_block(frames);
+}

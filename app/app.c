@@ -1,0 +1,1835 @@
+/* AFTERGLOW for the FM-1 – the app: the panel, the screen and the pad's link, around the player and the sound engine.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * Part of fm1-base's one compilation unit (device/unity.c, host/plat_host.c), after the platform: its drawing (gfx.c),
+ * the screen reader (announce.c), the keys' touch (lib/touch.c) and the Bluetooth device helper (lib/btdev.c) are in
+ * scope. The sound engine (ag_engine.c), the player (ag_play.c), the pad's setup (ag_pad.c) and its program (ag_grid.c)
+ * are units of their own.
+ *
+ * Who does what: the audio interrupt reads MIDI and runs the player and the engine (app_render); the 1 kHz tick reads
+ * the keys and posts what they did to the player (app_tick, agp_post); the main loop reads the rest of the panel, owns
+ * the settings, sets the pad up and paints it, and draws.
+ *
+ * What it is: NOISE's idea on the FM-1. Four tracks, each a sound with two colours of its own; the pad and the keys
+ * play the selected one; the pad shows it in its colours (a melodic sound: a gradient through the octave, the root
+ * white; a kit: a colour a drum); the side button steps the tracks. Three macros a sound, named for what they do. */
+#include "ag_engine.h"
+#include "ag_play.h"
+#include "ag_pad.h"
+#include "ag_grid.h"
+
+/* ---------------------------------------------------------------- settings --- */
+#define GW_MAGIC 0x31574741u             /* "AGW1": the settings record; another magic loads the defaults */
+typedef struct {
+    uint8_t sound, m[3], level, pan, mute;   /* a sound; its three macros, LEVEL and PAN 0..100 (50: as made, C) */
+    int8_t oct;                          /* the track's octave, -2..2 */
+} gw_track_t;
+typedef struct {
+    uint32_t magic;
+    gw_track_t tr[AG_TRACKS];
+    uint8_t space, tempo, key, scale, pad_notes, feel, kpage, key_press;
+    uint8_t mpe, bend, slide_abs, ble_off, auto_link, usb_host, rsv0, rsv1;
+    int8_t octave, grid_oct, curve, sens;
+    char pad_name[21];                   /* the pad last linked by Bluetooth: looked for at power-on */
+    uint8_t rsv2[3];
+} gw_set_t;
+static gw_set_t gw_set;
+static uint8_t gw_dirty;                 /* changed since the last save: SAVE is lit */
+static volatile uint8_t gw_tick_on;      /* the tick reads (app_ui_init: once the keys' readings are set up) */
+
+enum { GW_PG_MAIN, GW_PG_LINK, GW_PG_SETUP, GW_PG_N, GW_PG_CHECK = GW_PG_N };   /* (PAD CHECK: HOME held) */
+enum { GW_KP_SOUND, GW_KP_MIX, GW_KP_KEY, GW_KP_N };
+static const char *const GW_KP_NAME[GW_KP_N] = {"SOUND", "MIX", "KEY"};
+#define GW_TEMPO_LO 60
+#define GW_TEMPO_HI 180
+#define GW_ROWS 7                        /* rows of a list page */
+#define GW_ROW_H 22
+#define GW_SIDE_TAP 500u                 /* ms: the side button let go sooner is a tap (the next track) */
+
+static struct {
+    char msg[2][24];                     /* a short message over the header */
+    uint32_t msg_until;
+    uint32_t keys, btn;                  /* held at the last input (the keys: at the last tick, app_tick's) */
+    uint8_t prs[NKEYS];                  /* each key's pressure as last sent */
+    uint8_t page, row, top;              /* the page; SETUP's row, and the first row shown */
+    uint8_t all;                         /* draw everything again */
+    uint8_t started, usb_on;
+    uint8_t fx_used;                     /* FX went with another control while it was down */
+    uint8_t arp_long, latched;           /* ARP held long enough: sustain while it is held; a tap latched it */
+    uint8_t home_long;                   /* HOME held long enough: PAD CHECK opened */
+    uint32_t say_n;                      /* the player's message last shown */
+    uint32_t knob_t[4];                  /* when each knob was last turned: its value is lit for a moment */
+    uint32_t hunt_until;                 /* the remembered pad is looked for until then (0: not) */
+    uint32_t pad_t, sta_t, calm_t;       /* the picture's and the status lines' last draw; the last look at the load */
+    uint32_t surf_n, surf_t;             /* MIDI messages from a pad, and when their count last moved */
+    uint32_t side_n;                     /* the pad's side button presses passed on to the player */
+    uint32_t home_t, arp_t;              /* when HOME, ARP went down (0: not held) */
+    uint32_t h_head, h_pad, h_knob, h_sta, h_stb, h_tile[AG_TRACKS], h_row[GW_ROWS];   /* what each strip shows */
+} gw_ui;
+
+static void gw_post(int ev, int a, int b)    /* the main loop's word to the player: the tick (app_tick) posts too, */
+{                                            /* and the queue has one writer at a time */
+    uint32_t f = plat_lock();
+    agp_post(ev, a, b);
+    plat_unlock(f);
+}
+
+/* ------------------------------------------------------------------- text --- */
+#define GW_TXT 96u                       /* a line of text: the longest is what a screen reader hears of the page */
+typedef struct {
+    char t[GW_TXT];
+    uint32_t n;
+} gw_txt;
+static void gw_t0(gw_txt *x)
+{
+    x->n = 0;
+    x->t[0] = 0;
+}
+static void gw_ts(gw_txt *x, const char *s)
+{
+    while (s && *s && x->n < GW_TXT - 1u)
+        x->t[x->n++] = *s++;
+    x->t[x->n] = 0;
+}
+static void gw_ti(gw_txt *x, int32_t v)      /* signed, no padding */
+{
+    char t[12];
+    int n = 0;
+    uint32_t u = (uint32_t)(v < 0 ? -v : v);
+    do
+        t[n++] = (char)('0' + u % 10u);
+    while ((u /= 10u) && n < 11);
+    if (v < 0 && x->n < GW_TXT - 1u)
+        x->t[x->n++] = '-';
+    while (n && x->n < GW_TXT - 1u)
+        x->t[x->n++] = t[--n];
+    x->t[x->n] = 0;
+}
+static void gw_tsigned(gw_txt *x, int32_t v)  /* +2, -1, 0 */
+{
+    if (v > 0)
+        gw_ts(x, "+");
+    gw_ti(x, v);
+}
+static int gw_same(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+static uint32_t gw_h(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
+static uint32_t gw_hs(uint32_t h, const char *s)
+{
+    while (*s)
+        h = gw_h(h, (uint8_t)*s++);
+    return gw_h(h, 0xFFu);
+}
+static void gw_track_text(gw_txt *t, int tr)         /* "TRACK 2" */
+{
+    gw_ts(t, "TRACK ");
+    gw_ti(t, tr + 1);
+}
+
+/* ------------------------------------------------------------------ sound --- */
+static float gw_l[APP_BLOCK], gw_r[APP_BLOCK];
+static float gw_gain;                    /* glides to MASTER: no step at a block's edge */
+static uint8_t gw_two;                   /* the second core runs */
+static volatile uint32_t gw_over_n;      /* blocks that took too long */
+static volatile uint8_t gw_speaker;      /* nothing in the headphone jack: the built-in speaker plays, and it plays the left
+                                            channel only (measured on Evan's FM-1 12-10: PAN R50 silent), so the render goes
+                                            out as one channel, both sides the same (the USB recording too) */
+
+static void gw_job(uint32_t arg)         /* the second core's share: six voices, into a bus of their own */
+{
+    (void)arg;
+    ag_block_voices(AG_SPLIT, AG_VOICES, 1);
+}
+
+/* The pad's link, as the main loop sees it (gw_pad): where the pad is, and whether it is a ROLI pad that AFTERGLOW set
+ * up (then every channel of it is a finger: agp_midi_pad). The render reads them. */
+static volatile uint32_t gw_pad_to;      /* TO_BLE_DEV (Bluetooth), TO_USB (the port a host), 0: no pad linked */
+static volatile int32_t gw_pad_set;
+/* What the pad says in SysEx (its settings, its side button, its program's events) is put together here, a USB-MIDI
+ * packet at a time, and handed to the main loop whole (ag_pad.c runs there): a ring the render writes, the main loop reads */
+#define GW_SX_N 4u
+#define GW_SX_LEN 96u                    /* (a settings reply is about 30 bytes; anything longer is not one of ours) */
+static uint8_t gw_sx[GW_SX_N][GW_SX_LEN], gw_sx_len[GW_SX_N], gw_sx_cur[GW_SX_LEN], gw_sx_bad;
+static uint32_t gw_sx_n;
+static volatile uint32_t gw_sx_w, gw_sx_r;
+static void gw_sx_in(uint32_t pkt, uint32_t cin)
+{
+    uint32_t k, nb = cin == 4u || cin == 7u ? 3u : cin == 6u ? 2u : 1u;
+    for (k = 0; k < nb; k++) {
+        uint8_t b = (uint8_t)(pkt >> (8u + 8u * k));
+        if (b == 0xF0u) {
+            gw_sx_n = 0;
+            gw_sx_bad = 0;
+        } else if (!gw_sx_n && b != 0xF7u) {
+            return;                                  /* (not inside one: a lone system common) */
+        }
+        if (gw_sx_n < GW_SX_LEN)
+            gw_sx_cur[gw_sx_n++] = b;
+        else
+            gw_sx_bad = 1;
+        if (b == 0xF7u) {
+            if (!gw_sx_bad && gw_sx_n > 2u && gw_sx_w - gw_sx_r < GW_SX_N) {
+                uint32_t i, w = gw_sx_w % GW_SX_N;
+                for (i = 0; i < gw_sx_n; i++)
+                    gw_sx[w][i] = gw_sx_cur[i];
+                gw_sx_len[w] = (uint8_t)gw_sx_n;
+                gw_sx_w = gw_sx_w + 1u;
+            }
+            gw_sx_n = 0;
+            return;
+        }
+    }
+}
+
+void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+{
+    uint32_t pkt, i;
+    int port, on2, mono = gw_speaker;
+    float gain = (float)master_q12 * (8300000.0f / 4096.0f);
+    if (n > APP_BLOCK)
+        n = APP_BLOCK;
+    agp_block((int)n);                               /* the panel's events */
+    while (plat_midi_in(&pkt, &port)) {              /* then the pad: every finger's notes and moves */
+        uint32_t st = (pkt >> 8) & 0xFFu, cin = pkt & 15u, to = gw_pad_to;
+        int pad = to && (plat_midi_in_from() & to);
+        if (cin >= 4u && cin <= 7u) {                /* SysEx: the pad's answers */
+            if (pad)
+                gw_sx_in(pkt, cin);
+        } else if (st >= 0x80u && st < 0xF0u) {
+            if (pad && gw_pad_set)
+                agp_midi_pad((int)st, (int)((pkt >> 16) & 0x7Fu), (int)((pkt >> 24) & 0x7Fu));
+            else
+                agp_midi((int)st, (int)((pkt >> 16) & 0x7Fu), (int)((pkt >> 24) & 0x7Fu));
+        }
+    }
+    ag_block_begin((int)n);
+    on2 = gw_two && plat_cpu2_on() && plat_cpu2_run(gw_job, 0);
+    ag_block_voices(0, AG_SPLIT, 0);
+    if (!on2 || plat_cpu2_wait() != 0)
+        gw_job(0);                                   /* one core: its share here */
+    ag_block_end(gw_l, gw_r);
+    for (i = 0; i < n; i++) {
+        float l, r;
+        gw_gain += (gain - gw_gain) * 0.004f;
+        l = gw_l[i] * gw_gain;
+        r = gw_r[i] * gw_gain;
+        if (mono)                                    /* (the speaker: what is panned right and the echo's right repeats too) */
+            l = r = 0.5f * (l + r);
+        lr[2 * i] = (int32_t)(l > 8388000.0f ? 8388000.0f : l < -8388000.0f ? -8388000.0f : l);
+        lr[2 * i + 1] = (int32_t)(r > 8388000.0f ? 8388000.0f : r < -8388000.0f ? -8388000.0f : r);
+    }
+}
+
+void app_overload(void)                  /* audio interrupt: a block took over 90 % of its time */
+{
+    gw_over_n = gw_over_n + 1u;
+    if (ag_voice_limit > 3)
+        ag_voice_limit = ag_voice_limit - 1;
+}
+
+void app_panic(void) { gw_post(PE_PANIC, 0, 0); }
+
+/* --------------------------------------------------------------- settings --- */
+static void gw_defaults(void)
+{
+    static const uint8_t SND[AG_TRACKS] = {0, 10, 21, 28};   /* AFTERGLOW, SUB PRESS, WARM PAD, GLOW 808 */
+    static const uint8_t PAN[AG_TRACKS] = {46, 50, 54, 50};
+    uint32_t i;
+    memset(&gw_set, 0, sizeof gw_set);
+    gw_set.magic = GW_MAGIC;
+    for (i = 0; i < AG_TRACKS; i++) {
+        gw_track_t *p = &gw_set.tr[i];
+        p->sound = SND[i];
+        p->m[0] = p->m[1] = p->m[2] = 50;
+        p->level = 80;
+        p->pan = PAN[i];
+    }
+    gw_set.space = 50;
+    gw_set.tempo = 100;
+    gw_set.scale = 1;                                        /* C MINOR, every note on the pad, the scale lit (NOISE) */
+    gw_set.key_press = 1;
+    gw_set.auto_link = 1;
+}
+
+static uint8_t gw_lim(uint32_t v, uint32_t max) { return (uint8_t)(v > max ? max : v); }
+static int8_t gw_lim8(int32_t v, int32_t lo, int32_t hi) { return (int8_t)(v < lo ? lo : v > hi ? hi : v); }
+
+static void gw_load(void)                /* the saved settings, or the defaults when there are none or they are wrong */
+{
+    uint32_t i;
+    if (plat_store_load(OBJ_SETTINGS, &gw_set, sizeof gw_set) != (int)sizeof gw_set || gw_set.magic != GW_MAGIC) {
+        gw_defaults();
+        return;
+    }
+    for (i = 0; i < AG_TRACKS; i++) {
+        gw_track_t *p = &gw_set.tr[i];
+        p->sound = gw_lim(p->sound, (uint32_t)ag_sound_count() - 1u);
+        p->m[0] = gw_lim(p->m[0], 100);
+        p->m[1] = gw_lim(p->m[1], 100);
+        p->m[2] = gw_lim(p->m[2], 100);
+        p->level = gw_lim(p->level, 100);
+        p->pan = gw_lim(p->pan, 100);
+        p->mute = gw_lim(p->mute, 1);
+        p->oct = gw_lim8(p->oct, -2, 2);
+    }
+    gw_set.space = gw_lim(gw_set.space, 100);
+    gw_set.tempo = (uint8_t)clamp((int32_t)gw_set.tempo, GW_TEMPO_LO, GW_TEMPO_HI);
+    gw_set.key = gw_lim(gw_set.key, 11);
+    gw_set.scale = gw_lim(gw_set.scale, AGP_SCALES - 1);
+    gw_set.pad_notes = gw_lim(gw_set.pad_notes, 1);
+    gw_set.feel = gw_lim(gw_set.feel, 2);
+    gw_set.kpage = gw_lim(gw_set.kpage, GW_KP_N - 1);
+    gw_set.key_press = gw_lim(gw_set.key_press, 1);
+    gw_set.mpe = gw_lim(gw_set.mpe, 2);
+    gw_set.bend = gw_lim(gw_set.bend, 5);
+    gw_set.slide_abs = gw_lim(gw_set.slide_abs, 1);
+    gw_set.ble_off = gw_lim(gw_set.ble_off, 1);
+    gw_set.auto_link = gw_lim(gw_set.auto_link, 1);
+    gw_set.usb_host = gw_lim(gw_set.usb_host, 1);
+    gw_set.octave = gw_lim8(gw_set.octave, -2, 2);
+    gw_set.grid_oct = gw_lim8(gw_set.grid_oct, -2, 2);
+    gw_set.curve = gw_lim8(gw_set.curve, -5, 5);
+    gw_set.sens = gw_lim8(gw_set.sens, -5, 5);
+    gw_set.pad_name[20] = 0;
+}
+
+/* the settings to the player and the engine */
+static void gw_apply(void)
+{
+    uint32_t i;
+    agp_set.key_press = gw_set.key_press;
+    agp_set.octave = gw_set.octave;
+    agp_set.mpe = gw_set.mpe;
+    agp_set.bend = gw_set.bend;
+    agp_set.slide_abs = gw_set.slide_abs;
+    agp_set.key = gw_set.key;
+    agp_set.scale = gw_set.scale;
+    agp_set.grid_oct = gw_set.grid_oct;
+    agp_set.pad_notes = gw_set.pad_notes;
+    for (i = 0; i < AG_TRACKS; i++) {
+        const gw_track_t *s = &gw_set.tr[i];
+        ag_track_prm *p = &ag_prm.tr[i];
+        p->sound = s->sound;
+        p->m[0] = (float)s->m[0] * 0.01f;
+        p->m[1] = (float)s->m[1] * 0.01f;
+        p->m[2] = (float)s->m[2] * 0.01f;
+        p->level = (float)s->level * 0.01f;
+        p->pan = ((float)s->pan - 50.0f) * 0.02f;
+        p->mute = s->mute;
+        agp_set.tr_oct[i] = s->oct;
+    }
+    ag_prm.space = (float)gw_set.space * 0.01f;
+    ag_prm.volume = 0.8f;                            /* (MASTER is the volume) */
+    ag_prm.feel = gw_set.feel;
+    ag_prm.tempo = (float)gw_set.tempo;
+}
+
+static int gw_store(void)                /* 0 = saved (a save stops the sound for a moment: only when asked) */
+{
+    int rc = plat_store_save(OBJ_SETTINGS, &gw_set, sizeof gw_set);
+    if (rc == 0)
+        gw_dirty = 0;
+    return rc;
+}
+
+int gw_ble_off(void) { return gw_set.ble_off; }
+
+void app_init(void)
+{
+    ag_engine_init(44100.0f);
+    gw_load();
+    gw_apply();
+    agp_init(44100.0f);
+    if (plat_cpu2_set(1) == 0)
+        gw_two = 1;                                  /* else one core does it all */
+}
+
+/* --------------------------------------------------------------- messages --- */
+void app_say(const char *a, const char *b)
+{
+    uint32_t i;
+    for (i = 0; i < 23u && a && a[i]; i++)
+        gw_ui.msg[0][i] = a[i];
+    gw_ui.msg[0][i] = 0;
+    for (i = 0; i < 23u && b && b[i]; i++)
+        gw_ui.msg[1][i] = b[i];
+    gw_ui.msg[1][i] = 0;
+    gw_ui.msg_until = plat_ms() + 1400u;
+    if (ann_on()) {                                  /* and to a screen reader */
+        gw_txt t;
+        gw_t0(&t);
+        gw_ts(&t, gw_ui.msg[0]);
+        if (gw_ui.msg[1][0]) {
+            gw_ts(&t, " ");
+            gw_ts(&t, gw_ui.msg[1]);
+        }
+        ann_say(t.t, 0, ANN_NOW);
+    }
+}
+
+static void gw_say_track(int tr)         /* "TRACK 2  SUB PRESS" */
+{
+    gw_txt t;
+    gw_t0(&t);
+    gw_track_text(&t, tr);
+    app_say(t.t, ag_sound_name(gw_set.tr[tr & 3].sound));
+}
+
+static void gw_player_says(void)         /* what the player has to say: the side button stepped the tracks, SUSTAIN */
+{
+    uint32_t n = agp_st.say_n;
+    if (n == gw_ui.say_n)
+        return;
+    gw_ui.say_n = n;
+    if (agp_st.say == SAY_SIDE)
+        gw_say_track(agp_st.say_arg);
+    else if (agp_st.say == SAY_SUSTAIN)
+        app_say("SUSTAIN", agp_st.say_arg ? "ON" : "OFF");
+}
+
+/* a screen reader that has just started listening (or asks) hears where things stand */
+static void gw_speak(uint32_t now)
+{
+    if (ann_on() && ann_where()) {
+        gw_txt t;
+        int sel = agp_st.sel & 3;
+        gw_t0(&t);
+        gw_ts(&t, APP_NAME ". ");
+        gw_ts(&t, gw_ui.page == GW_PG_LINK ? "PAD LINK. " : gw_ui.page == GW_PG_SETUP ? "SETUP. " : gw_ui.page == GW_PG_CHECK ? "PAD CHECK. " : "");
+        gw_track_text(&t, sel);
+        gw_ts(&t, " ");
+        gw_ts(&t, ag_sound_name(gw_set.tr[sel].sound));
+        gw_ts(&t, ". KNOBS ");
+        gw_ts(&t, GW_KP_NAME[gw_set.kpage]);
+        ann_say(t.t, 0, ANN_NOW);
+    }
+    ann_tick(now);
+}
+
+/* ------------------------------------------------------------ the pad link --- */
+static void gw_usb_host(int on)          /* the USB port: a computer's (0) or a pad's, behind a powered hub (1) */
+{
+    plat_usb_host(on);
+    gw_ui.usb_on = (uint8_t)(on != 0);
+}
+
+static void gw_hunt(uint32_t now)        /* look for the pad linked last, for a minute */
+{
+    gw_ui.hunt_until = 0;
+    if (FM1B_BLE_CENTRAL && gw_set.auto_link && !gw_set.ble_off && gw_set.pad_name[0])
+        gw_ui.hunt_until = (now + 60000u) | 1u;
+}
+
+static void gw_link_save(void)           /* SAVE on the link page: link the pad picked, or let the linked one go */
+{
+    int ev;
+    if (!FM1B_BLE_CENTRAL || gw_set.ble_off) {
+        app_say("BLUETOOTH", "IS OFF");
+        return;
+    }
+    ev = btdev_save();
+    if (ev == BTDEV_LET_GO) {
+        gw_ui.hunt_until = 0;
+        gw_post(PE_LINK_LOST, 0, 0);    /* (a finger still down on the pad let go of: its note-off will not come) */
+    }
+    if (ev == BTDEV_CONNECTING)
+        app_say("LINKING", btdev_name());
+    else
+        app_say("PAD", btdev_word(ev));
+}
+
+static void gw_link(uint32_t now)
+{
+    int ev, m;
+    uint32_t n = agp_st.surf_n;
+    if (n != gw_ui.surf_n) {             /* a pad plays (by any way in) */
+        gw_ui.surf_n = n;
+        gw_ui.surf_t = now | 1u;
+    }
+    if (FM1B_BLE_CENTRAL) {
+        int hunting = gw_ui.hunt_until != 0u;
+        if (hunting && ((int32_t)(now - gw_ui.hunt_until) >= 0 || btdev_ready() || gw_set.ble_off || !gw_set.auto_link)) {
+            hunting = 0;
+            gw_ui.hunt_until = 0;
+        }
+        btdev_page((gw_ui.page == GW_PG_LINK || hunting) && !gw_set.ble_off);
+        if (hunting && !btdev_busy()) {  /* the remembered pad is there: link it */
+            int i, cnt = btdev_count();
+            char name[21];
+            for (i = 0; i < cnt; i++)
+                if (btdev_found(i, name, 0) && gw_same(name, gw_set.pad_name)) {
+                    btdev_choose(i);
+                    if (btdev_save() == BTDEV_CONNECTING)
+                        app_say("LINKING", name);
+                    break;
+                }
+        }
+        while ((ev = btdev_event()) != BTDEV_NONE) {
+            if (ev == BTDEV_CONNECTED) {
+                const char *nm = btdev_name();
+                gw_ui.hunt_until = 0;
+                app_say("PAD", "LINKED");
+                if (nm[0] && !gw_same(nm, gw_set.pad_name)) {    /* remembered: looked for at the next power-on */
+                    uint32_t i;
+                    for (i = 0; i < 20u && nm[i]; i++)
+                        gw_set.pad_name[i] = nm[i];
+                    gw_set.pad_name[i] = 0;
+                    gw_store();
+                }
+            } else if (ev == BTDEV_NO_ANSWER) {
+                if (!hunting)
+                    app_say("PAD", "NO ANSWER");
+            } else if (ev == BTDEV_LOST) {
+                app_say("PAD", "LOST");
+                gw_post(PE_LINK_LOST, 0, 0);
+                gw_ui.surf_t = 0;
+                gw_hunt(now);
+            } else if (ev == BTDEV_COMPUTER_GONE) {  /* a computer or a tablet that played over Bluetooth went away
+                                                       * mid-note: what its notes hold is let go (as for the pad) */
+                gw_post(PE_LINK_LOST, 0, 0);
+            }
+        }
+    }
+    m = plat_usb_host_msg();
+    if (m == USBH_MSG_MIDI) {
+        const char *nm = plat_usb_host_name();
+        app_say("USB PAD", nm && nm[0] ? nm : "LINKED");
+    } else if (m == USBH_MSG_NOMIDI) {
+        app_say("USB", "NOT A MIDI DEVICE");
+    } else if (m == USBH_MSG_LOW) {
+        app_say("USB", "LOW SPEED DEVICE");
+    } else if (m == USBH_MSG_LOST) {
+        app_say("USB PAD", "LOST");
+    }
+    if (plat_usb_lost()) {               /* a USB session ended: what its notes hold is let go */
+        gw_post(PE_LINK_LOST, 0, 0);
+        gw_ui.surf_t = 0;
+    }
+}
+
+/* The pad set up, every time it links (ag_pad.c): AFTERGLOW's settings out as ROLI's SysEx, its answers in, the
+ * player told when the pad is set up (every channel a finger) and when its side button went */
+static void gw_sysex_send(const uint8_t *m, int n, uint32_t to)     /* F0 .. F7 as USB-MIDI packets */
+{
+    int i = 0;
+    while (i < n) {
+        int left = n - i, k = left > 3 ? 3 : left;
+        uint32_t cin = left > 3 ? 4u : left == 3 ? 7u : left == 2 ? 6u : 5u;
+        uint32_t pkt = cin | (uint32_t)m[i] << 8 | (k > 1 ? (uint32_t)m[i + 1] << 16 : 0u) | (k > 2 ? (uint32_t)m[i + 2] << 24 : 0u);
+        plat_midi_send(pkt, to);
+        i += k;
+    }
+}
+
+/* AFTERGLOW GRID, our program in the pad's memory (ag_grid.c), painted the way NOISE painted the pad: a melodic sound
+ * in its two colours, a gradient through the octave from the key, the root white, the notes outside the scale a dim
+ * slate; a kit a colour a drum. A sweep across when the track changes. The side button: a tap is the next track. */
+static uint32_t gw_mix(uint32_t a, uint32_t b, int t256)
+{
+    uint32_t o = 0;
+    int s;
+    for (s = 0; s < 24; s += 8)
+        o |= ((((a >> s) & 255u) * (uint32_t)(256 - t256) + ((b >> s) & 255u) * (uint32_t)t256) >> 8) << s;
+    return o;
+}
+static int gw_pcl(int note) { return ((note - (int)gw_set.key) % 12 + 12) % 12; }   /* its place in the octave from the key */
+static uint32_t gw_note_col(int track, int note)     /* a pad's colour as NOISE gave it (0xRRGGBB) */
+{
+    int s = gw_set.tr[track & 3].sound;
+    if (agp_is_root(note))
+        return 0xFFFFFFu;
+    if (!agp_in_scale(note))
+        return 0x373744u;
+    return gw_mix(ag_sound_col(s, 0), ag_sound_col(s, 1), gw_pcl(note) * 256 / 12);
+}
+static int gw_grid_pad(int sq, int g) { return (g - 1 - sq / g) * g + sq % g; }   /* a square (bottom left 0) -> the pad's own number */
+static uint32_t gw_grid_key = 0xFFFFFFFFu, gw_grid_down, gw_grid_up;
+static int gw_grid_feel = -1, gw_grid_sel = -1;
+static void gw_grid(uint32_t now)
+{
+    static const int8_t CURVE[3] = {3, 1, 0}, FLOOR[3] = {25, 10, 0}, GLOWF[3] = {40, 25, 15};
+    uint32_t w[25], key = 2166136261u;
+    int i, g, sel, snd, sweep, f;
+    if (agrid.state != AGRID_ON) {
+        gw_grid_key = 0xFFFFFFFFu;
+        gw_grid_feel = -1;
+        gw_grid_sel = -1;
+        gw_grid_down = agrid.down_n;
+        gw_grid_up = agrid.up_n;
+        return;
+    }
+    gw_grid_down = agrid.down_n;                         /* (down: nothing yet; up says how long it was held) */
+    if (agrid.up_n != gw_grid_up) {
+        gw_grid_up = agrid.up_n;
+        if (now - agrid.t_down < GW_SIDE_TAP)
+            gw_post(PE_SIDE, 0, 0);                      /* the next track (the player says which) */
+        else
+            app_say("SIDE HELD", "SCREENS COME IN 0.3");
+    }
+    f = gw_set.feel > 2u ? 2 : (int)gw_set.feel;         /* PAD FEEL: SOFT bends light touches up most, glows under the lightest */
+    if (f != gw_grid_feel) {
+        gw_grid_feel = f;
+        agrid_touch(CURVE[f], FLOOR[f], 64, GLOWF[f]);
+    }
+    sel = (int)agp_st.sel & (AG_TRACKS - 1);
+    snd = gw_set.tr[sel].sound;
+    g = agp_grid_n();
+    key = gw_h(key, (uint32_t)sel);
+    key = gw_h(key, (uint32_t)snd);
+    key = gw_h(key, (uint32_t)g);
+    key = gw_h(key, gw_set.key);
+    key = gw_h(key, gw_set.scale);
+    key = gw_h(key, gw_set.pad_notes);
+    key = gw_h(key, (uint32_t)(gw_set.grid_oct + 8));
+    if (key == gw_grid_key)
+        return;
+    sweep = gw_grid_sel < 0 ? AGRID_DOWN : sel != gw_grid_sel ? (sel == ((gw_grid_sel + 1) & (AG_TRACKS - 1)) ? AGRID_RIGHT : AGRID_LEFT)
+          : AGRID_NONE;
+    gw_grid_key = key;
+    gw_grid_sel = sel;
+    for (i = 0; i < 25; i++)
+        w[i] = 0;
+    if (ag_sound_is_kit(snd)) {
+        for (i = 0; i < g * g; i++)
+            w[gw_grid_pad(i, g)] = AGRID_OWN | ag_kit_col(snd, i);
+    } else {
+        for (i = 0; i < g * g; i++)
+            w[gw_grid_pad(i, g)] = AGRID_OWN | gw_note_col(sel, agp_grid_note(sel, i % g, i / g));
+        agrid_colours(0xFFFFFFu, ag_sound_col(snd, 0), 0x373744u);
+    }
+    agrid_screen(w, g * g, sweep);
+}
+
+static void gw_pad(uint32_t now)
+{
+    static const int8_t BEND[6] = {48, 2, 12, 24, 48, 96};
+    uint32_t to = 0;
+    int32_t g, h, k, o;
+    int set;
+    if (FM1B_BLE_CENTRAL && btdev_ready())
+        to = TO_BLE_DEV;
+    else if (plat_usb_host_state() == USBH_CONNECTED)
+        to = TO_USB;
+    if (to != gw_pad_to) {               /* linked, gone, or moved from one way in to the other */
+        if (gw_pad_to) {
+            apad_link(0, now);
+            agrid_link(0, now);
+        }
+        gw_pad_set = 0;
+        gw_pad_to = to;
+        apad_hook = agrid_hook;
+        if (to) {
+            apad_link(1, now);
+            agrid_link(1, now);
+        }
+    }
+    while (gw_sx_r != gw_sx_w) {         /* what the pad said */
+        uint32_t r = gw_sx_r % GW_SX_N;
+        apad_rx(gw_sx[r], gw_sx_len[r], now);
+        gw_sx_r = gw_sx_r + 1u;
+    }
+    if (!to) {
+        agp_set.pad_link = 0;
+        agp_set.slide_rel = 0;
+        return;
+    }
+    agp_pad_wants(&g, &h, &k, &o);       /* what the pad shows: the track's grid, AFTERGLOW's key, scale, octave */
+    apad_want(APAD_GRID, g);
+    apad_want(APAD_HIDE, h);
+    apad_want(APAD_KEY, k);
+    apad_want(APAD_OCTAVE, o);
+    apad_want(APAD_SCALE, apad_scale_id(gw_set.scale));
+    apad_want(APAD_BEND, BEND[gw_set.bend < 6u ? gw_set.bend : 0]);
+    apad_want(APAD_SLIDE_MODE, gw_set.slide_abs ? 0 : 2);   /* FROM THE MIDDLE: where the finger is; else from the touch */
+    apad_want(APAD_MPE, gw_set.mpe == 2u ? 2 : 1);          /* (MPE OFF: the pad in single-channel mode, as asked) */
+    apad_feel(gw_set.feel);
+    {
+        uint32_t room = plat_midi_out_room(to);
+        if (room >= 8u) {                /* (a setting is six packets: one at a time, when they all fit) */
+            uint8_t m[256];
+            int n = apad_next(now, m);
+            if (!n && room >= 34u) {     /* AFTERGLOW GRID's packets: up to 96 bytes (32 packets), what the queue has room for */
+                int cap = (int)(room - 2u) * 3;
+                n = agrid_next(now, m, cap > 96 ? 96 : cap);
+            }
+            if (n > 0)
+                gw_sysex_send(m, n, to);
+        }
+    }
+    set = apad.answers == APAD_ASK_YES || apad.answers == APAD_ASK_API;
+    gw_pad_set = set && gw_set.mpe != 2u;            /* (MPE OFF: the pad is read as a keyboard, as asked) */
+    agp_set.pad_link = set;
+    agp_set.slide_rel = set && apad.got[APAD_SLIDE_MODE] == 2;
+    gw_grid(now);
+    if (agrid.state == AGRID_ON)         /* (AFTERGLOW GRID: the side button goes through gw_grid) */
+        gw_ui.side_n = apad.side_n;
+    else if (apad.side_n != gw_ui.side_n) {   /* the side button (ROLI's own program): the next track */
+        gw_ui.side_n = apad.side_n;
+        gw_post(PE_SIDE, 0, 0);
+    }
+}
+
+#define GW_SURF_MS 60000u                /* a pad that came in by MIDI (through a computer) is named this long after it played */
+static int gw_surf(uint32_t now) { return gw_ui.surf_t && now - gw_ui.surf_t < GW_SURF_MS; }
+
+static void gw_link_text(gw_txt *o, uint32_t now)    /* the pad's link in a line */
+{
+    gw_t0(o);
+    if (plat_usb_host_state() == USBH_CONNECTED) {
+        const char *nm = plat_usb_host_name();
+        gw_ts(o, "PAD: USB ");
+        gw_ts(o, nm);
+    } else if (FM1B_BLE_CENTRAL && btdev_ready()) {
+        gw_ts(o, "PAD: BT ");
+        gw_ts(o, btdev_name());
+    } else if (FM1B_BLE_CENTRAL && btdev_busy()) {
+        gw_ts(o, "LINKING ");
+        gw_ts(o, btdev_name());
+    } else if (gw_surf(now)) {
+        gw_ts(o, "PAD: MIDI IN");
+    } else if (gw_ui.hunt_until) {
+        gw_ts(o, "LOOKING FOR ");
+        gw_ts(o, gw_set.pad_name);
+    } else if (gw_ui.usb_on) {
+        gw_ts(o, "USB: LOOKING FOR A PAD");
+    } else {
+        gw_ts(o, gw_ui.page == GW_PG_MAIN ? "NO PAD: KEYS PLAY, GLO LINKS" : "NO PAD LINKED");
+    }
+}
+
+/* ------------------------------------------------------------------ setup --- */
+/* (with a ROLI pad linked, MPE, BEND RANGE, SLIDE, KEY, SCALE, GRID OCTAVE, PAD FEEL and PAD NOTES go to the pad too) */
+enum { GW_S_KPRESS, GW_S_MPE, GW_S_BEND, GW_S_SLIDE, GW_S_KEY, GW_S_SCALE, GW_S_GOCT, GW_S_FEEL, GW_S_PNOTES, GW_S_VEL,
+       GW_S_SENS, GW_S_BLE, GW_S_AUTO, GW_S_USB, GW_S_ABOUT, GW_S_N };
+static const char *const GW_S_NAME[GW_S_N] = {"KEY PRESSURE", "MPE", "BEND RANGE", "SLIDE", "KEY", "SCALE", "GRID OCTAVE",
+                                              "PAD FEEL", "PAD NOTES", "KEY VELOCITY", "KEY PRESSURE FEEL", "BLUETOOTH",
+                                              "AUTO LINK", "USB PORT", "VERSION"};
+static const char *const GW_FEEL[3] = {"SOFT", "MEDIUM", "FIRM"};
+
+static int32_t gw_step(uint8_t *p, int32_t d, int32_t max)   /* a setting moved by d within 0..max */
+{
+    int32_t v = clamp((int32_t)*p + d, 0, max);
+    if (v != (int32_t)*p) {
+        *p = (uint8_t)v;
+        gw_dirty = 1;
+    }
+    return v;
+}
+static int32_t gw_step8(int8_t *p, int32_t d, int32_t lo, int32_t hi)
+{
+    int32_t v = clamp((int32_t)*p + d, lo, hi);
+    if (v != (int32_t)*p) {
+        *p = (int8_t)v;
+        gw_dirty = 1;
+    }
+    return v;
+}
+
+/* setup row it: moved by d (0: only read), and its value as text */
+static void gw_item(int it, int32_t d, gw_txt *o)
+{
+    static const char *const MPE[3] = {"AUTO", "EVERY CHANNEL", "OFF"};
+    static const char *const BEND[6] = {"AUTO", "2", "12", "24", "48", "96"};
+    static const char *const ONOFF[2] = {"OFF", "ON"};
+    int32_t v;
+    gw_t0(o);
+    switch (it) {
+    case GW_S_KPRESS:
+        gw_ts(o, ONOFF[gw_step(&gw_set.key_press, d, 1)]);
+        break;
+    case GW_S_MPE:
+        gw_ts(o, MPE[gw_step(&gw_set.mpe, d, 2)]);
+        break;
+    case GW_S_BEND:
+        v = gw_step(&gw_set.bend, d, 5);
+        gw_ts(o, BEND[v]);
+        if (!v) {                                    /* what the pad said, or 48 */
+            gw_ts(o, " (");
+            gw_ti(o, agp_st.bend_st);
+            gw_ts(o, ")");
+        }
+        break;
+    case GW_S_SLIDE:
+        gw_ts(o, gw_step(&gw_set.slide_abs, d, 1) ? "FROM THE MIDDLE" : "FROM THE TOUCH");
+        break;
+    case GW_S_KEY:
+        gw_ts(o, AGP_KEY_NAME[gw_step(&gw_set.key, d, 11)]);
+        break;
+    case GW_S_SCALE:
+        gw_ts(o, AGP_SCALE_NAME[gw_step(&gw_set.scale, d, AGP_SCALES - 1)]);
+        break;
+    case GW_S_GOCT:
+        gw_tsigned(o, gw_step8(&gw_set.grid_oct, d, -2, 2));
+        break;
+    case GW_S_FEEL:                                  /* how hard the pad has to be played: our curves and its own */
+        gw_ts(o, GW_FEEL[gw_step(&gw_set.feel, d, 2)]);
+        break;
+    case GW_S_PNOTES:
+        gw_ts(o, gw_step(&gw_set.pad_notes, d, 1) ? "SCALE ONLY" : "ALL, SCALE LIT");
+        break;
+    case GW_S_VEL:
+        v = gw_step8(&gw_set.curve, d, -5, 5);
+        touch_curve(v);
+        gw_tsigned(o, v);
+        break;
+    case GW_S_SENS:
+        v = gw_step8(&gw_set.sens, d, -5, 5);
+        touch_sens(v);
+        gw_tsigned(o, v);
+        break;
+    case GW_S_BLE:
+        v = !gw_set.ble_off;
+        if ((d > 0 && !v) || (d < 0 && v)) {
+            v = !v;
+            gw_set.ble_off = (uint8_t)!v;
+            gw_dirty = 1;
+            plat_ble_enable(v);
+        }
+        gw_ts(o, ONOFF[v]);
+        break;
+    case GW_S_AUTO:
+        gw_ts(o, ONOFF[gw_step(&gw_set.auto_link, d, 1)]);
+        break;
+    case GW_S_USB:
+        v = gw_set.usb_host;
+        if (gw_step(&gw_set.usb_host, d, 1) != v)
+            gw_usb_host(gw_set.usb_host);
+        gw_ts(o, gw_set.usb_host ? "A PAD (POWERED HUB)" : "COMPUTER");
+        break;
+    default:
+        gw_ts(o, "FM-1 " APP_VERSION);
+        break;
+    }
+    if (d)
+        gw_apply();
+}
+
+/* ------------------------------------------------------------------ knobs --- */
+/* Three pages of four (ALGO, or HOME on the main page): SOUND = the selected track's three macros, named by its sound,
+ * and SPACE; MIX = the track's LEVEL, PAN and OCTAVE, and the TEMPO (the echo, a kit's rolls, PLAY's phrase); KEY =
+ * KEY, SCALE, PAD NOTES and PAD FEEL. No two knobs do the same. Knob i of a page for track t: moved by d (0: only read),
+ * its name, its value as text */
+static int gw_knob_wide(int page, int i) { return page == GW_KP_SOUND || (page == GW_KP_MIX && i < 2); }   /* 0..100 */
+static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_txt *o)
+{
+    gw_track_t *p = &gw_set.tr[t & 3];
+    int32_t v;
+    gw_t0(o);
+    if (page == GW_KP_SOUND) {
+        if (i < 3) {
+            *name = ag_sound_macro(p->sound, i);
+            v = gw_step(&p->m[i], d, 100);
+        } else {
+            *name = "SPACE";
+            v = gw_step(&gw_set.space, d, 100);
+        }
+        gw_ti(o, v);
+    } else if (page == GW_KP_MIX) {
+        if (i == 0) {
+            *name = "LEVEL";
+            v = gw_step(&p->level, d, 100);
+            gw_ti(o, v);
+        } else if (i == 1) {                         /* PAN: L50 .. C .. R50 */
+            *name = "PAN";
+            v = gw_step(&p->pan, d, 100);
+            if (v == 50)
+                gw_ts(o, "C");
+            else {
+                gw_ts(o, v < 50 ? "L" : "R");
+                gw_ti(o, v < 50 ? 50 - v : v - 50);
+            }
+        } else if (i == 2) {
+            *name = "OCTAVE";
+            v = gw_step8(&p->oct, d, -2, 2);
+            gw_tsigned(o, v);
+        } else {
+            *name = "TEMPO";
+            v = clamp((int32_t)gw_set.tempo + d, GW_TEMPO_LO, GW_TEMPO_HI);
+            if (v != (int32_t)gw_set.tempo) {
+                gw_set.tempo = (uint8_t)v;
+                gw_dirty = 1;
+            }
+            gw_ti(o, v);
+        }
+    } else {
+        if (i == 0) {
+            *name = "KEY";
+            v = gw_step(&gw_set.key, d, 11);
+            gw_ts(o, AGP_KEY_NAME[v]);
+        } else if (i == 1) {
+            *name = "SCALE";
+            v = gw_step(&gw_set.scale, d, AGP_SCALES - 1);
+            gw_ts(o, AGP_SCALE_NAME[v]);
+        } else if (i == 2) {
+            *name = "PAD NOTES";
+            v = gw_step(&gw_set.pad_notes, d, 1);
+            gw_ts(o, v ? "SCALE" : "ALL");
+        } else {
+            *name = "PAD FEEL";
+            v = gw_step(&gw_set.feel, d, 2);
+            gw_ts(o, GW_FEEL[v]);
+        }
+    }
+    if (d)
+        gw_apply();
+    return v;
+}
+
+static void gw_kpage(int32_t d)          /* the knobs' page: SOUND, MIX, KEY and round */
+{
+    gw_set.kpage = (uint8_t)(((int32_t)gw_set.kpage + (d < 0 ? GW_KP_N - 1 : 1)) % GW_KP_N);
+    app_say("KNOBS", GW_KP_NAME[gw_set.kpage]);
+}
+
+/* ------------------------------------------------------------------ input --- */
+static void gw_turn(int enc, int32_t e, uint32_t now)
+{
+    int sel = agp_st.sel & 3;
+    gw_txt t;
+    if (gw_ui.page == GW_PG_SETUP) {
+        if (enc == EN_SELECT) {
+            gw_ui.row = (uint8_t)clamp((int32_t)gw_ui.row + e, 0, GW_S_N - 1);
+            if (gw_ui.row < gw_ui.top)
+                gw_ui.top = gw_ui.row;
+            if (gw_ui.row >= gw_ui.top + GW_ROWS)
+                gw_ui.top = (uint8_t)(gw_ui.row - GW_ROWS + 1);
+            gw_item(gw_ui.row, 0, &t);
+        } else if (enc == EN_K1) {                   /* KNOB 1 alone changes the row: no two knobs do the same */
+            gw_item(gw_ui.row, e, &t);
+        } else {
+            return;
+        }
+        if (ann_on())
+            ann_say(GW_S_NAME[gw_ui.row], t.t, ANN_NOW);
+        return;
+    }
+    if (gw_ui.page == GW_PG_LINK) {
+        if (enc == EN_SELECT) {
+            char name[21];
+            btdev_choose(btdev_pick() + e);
+            if (ann_on() && btdev_found(btdev_pick(), name, 0))
+                ann_say("PAD", name, ANN_NOW);
+        } else if (enc == EN_K1) {                   /* KNOB 1 to the right: the USB port hosts a pad */
+            gw_item(GW_S_USB, e > 0 ? 1 : -1, &t);
+            app_say("USB PORT", gw_set.usb_host ? "A PAD" : "COMPUTER");
+        }
+        return;
+    }
+    if (enc == EN_SELECT) {
+        int to = clamp(sel + e, 0, AG_TRACKS - 1);
+        gw_post(PE_SELECT, to, 0);
+        gw_say_track(to);
+    } else if (enc == EN_ALGO) {
+        gw_kpage(e);
+    } else if (enc == EN_PRESET) {               /* the selected track's sound: its notes let go, its macros as made */
+        gw_track_t *p = &gw_set.tr[sel];
+        int32_t v = clamp((int32_t)p->sound + e, 0, ag_sound_count() - 1);
+        if (v != (int32_t)p->sound) {
+            gw_post(PE_TRACK_OFF, sel, 0);
+            p->sound = (uint8_t)v;
+            p->m[0] = p->m[1] = p->m[2] = 50;
+            gw_dirty = 1;
+            gw_apply();
+        }
+        gw_say_track(sel);
+    } else if (enc >= EN_K1 && enc <= EN_K4) {
+        const char *name;
+        int i = enc - EN_K1, page = gw_set.kpage;
+        int32_t d = gw_knob_wide(page, i) ? e * (e > 2 || e < -2 ? 4 : 2) : page == GW_KP_MIX && i == 3 ? e * (e > 2 || e < -2 ? 4 : 1) : e;
+        gw_knob(page, i, sel, d, &name, &t);
+        gw_ui.knob_t[i] = now | 1u;
+        if (ann_on()) {
+            gw_txt s;
+            gw_t0(&s);
+            gw_ts(&s, name);
+            gw_ts(&s, " ");
+            gw_ts(&s, t.t);
+            ann_later(s.t, 0, 300u, now);
+        }
+    }
+}
+
+static void gw_page(int page)
+{
+    gw_ui.page = (uint8_t)page;
+    gw_ui.all = 1;
+    app_say(page == GW_PG_LINK ? "PAD LINK" : page == GW_PG_SETUP ? "SETUP" : page == GW_PG_CHECK ? "PAD CHECK" : APP_NAME,
+            page == GW_PG_LINK ? "SAVE LINKS" : page == GW_PG_SETUP ? "SELECT + KNOB 1" : page == GW_PG_CHECK ? "PLAY THE PAD" : "");
+}
+
+/* OCT- / OCT+: the keys an octave down or up, and the pad's grid with them (its lights move). FX held: the key a
+   semitone down or up (the pad relights). Both at once: back to the middle */
+static void gw_octave(int32_t d, uint32_t btn)
+{
+    gw_txt t;
+    gw_t0(&t);
+    if (btn >> B_FX & 1u) {
+        gw_set.key = (uint8_t)((gw_set.key + 12u + (uint32_t)(d > 0 ? 1 : 11)) % 12u);
+        gw_dirty = 1;
+        gw_ui.fx_used = 1;
+        gw_apply();
+        app_say("KEY", AGP_KEY_NAME[gw_set.key]);
+        return;
+    }
+    if (btn >> (d > 0 ? B_OCTDN : B_OCTUP) & 1u) {   /* the other one is held too */
+        gw_step8(&gw_set.octave, -gw_set.octave, -2, 2);
+        gw_step8(&gw_set.grid_oct, -gw_set.grid_oct, -2, 2);
+    } else {
+        gw_step8(&gw_set.octave, d, -2, 2);
+        gw_step8(&gw_set.grid_oct, d, -2, 2);
+    }
+    gw_apply();
+    gw_tsigned(&t, gw_set.octave);
+    app_say("OCTAVE", t.t);
+}
+
+static void gw_mute(int tr)              /* FX + a track's button: it goes quiet, or comes back */
+{
+    gw_txt t;
+    gw_track_t *p = &gw_set.tr[tr & 3];
+    p->mute = (uint8_t)!p->mute;
+    gw_dirty = 1;
+    gw_ui.fx_used = 1;
+    gw_apply();
+    gw_t0(&t);
+    gw_track_text(&t, tr);
+    app_say(t.t, p->mute ? "MUTED" : "PLAYS");
+}
+
+/* the lights: the selected track's button (blinking while it is muted; a muted track's button dark), ARP while notes
+ * ring on, PLAY green while the phrase plays, SAVE while something is not saved, GLO off the main page; the keys: the
+ * held ones lit, the scale's roots at the middle level and its other notes glowing (a kit: its sixteen drums) */
+static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
+{
+    static const uint8_t TB[AG_TRACKS] = {B_SEL, B_ENV, B_LFO, B_EDIT};
+    uint32_t b = 0, dim, dk = 0, mk = 0, i, blink = (now >> 8) & 1u, all = (1u << NB) - 1u;
+    int sel = agp_st.sel & 3;
+    uint32_t dark = 0;
+    for (i = 0; i < AG_TRACKS; i++) {
+        if (gw_set.tr[i].mute)
+            dark |= 1u << TB[i];
+        if ((int)i == sel && (!gw_set.tr[i].mute || blink))
+            b |= 1u << TB[i];
+    }
+    if (agp_st.sustain)
+        b |= 1u << B_ARP;
+    if (gw_dirty)
+        b |= 1u << B_SAVE;
+    if (gw_ui.page != GW_PG_MAIN)
+        b |= 1u << B_GLO;
+    if (btn >> B_FX & 1u)
+        b |= 1u << B_FX;
+    dim = all & ~b & ~dark;
+    if (agp_st.demo)                     /* PLAY: its green LED */
+        b |= LED_PLAY_GREEN;
+    if (dim >> B_PLAY & 1u)
+        dim = (dim & ~(1u << B_PLAY)) | (agp_st.demo ? 0u : LED_PLAY_GREEN);
+    if (ag_sound_is_kit(gw_set.tr[sel].sound)) {
+        dk = 0xFFFFu;                    /* (keys 0..15: the kit's drums) */
+    } else {
+        for (i = 0; i < NKEYS; i++) {
+            int n = agp_key_note((int)i);
+            if (agp_is_root(n))
+                mk |= 1u << i;
+            else if (agp_in_scale(n))
+                dk |= 1u << i;
+        }
+    }
+    plat_lights(b, keys, dim, dk, 2);
+    plat_lights_mid(0, mk & ~keys);
+}
+
+/* The keys are read in the 1 kHz tick, not in the main loop: on the FM-1 a frame of the screen takes up to ~77 ms and
+ * the main loop stalls 26 ms a second without USB, so a note read there would come late by that much, each time by
+ * another amount */
+void app_tick(void)
+{
+    uint32_t keys, k;
+    if (!gw_tick_on)
+        return;
+    touch_poll();                        /* the sensed keys' presses, velocities and pressure */
+    keys = touch_keys();
+    for (k = 0; k < NKEYS; k++) {
+        uint32_t bit = 1u << k;
+        if ((keys & bit) && !(gw_ui.keys & bit)) {
+            uint32_t v = touch_vel(k);
+            gw_ui.prs[k] = 0;
+            agp_post(PE_KEY, (int)k, (int)(v < 1u ? 1u : v > 127u ? 127u : v));
+        } else if (!(keys & bit) && (gw_ui.keys & bit)) {
+            agp_post(PE_KEY, (int)k, 0);
+        } else if ((keys & bit) && gw_set.key_press) {
+            uint32_t p = touch_pressure(k), was = gw_ui.prs[k];
+            if (p != was && (p == 0u || p >= 127u || p > was + 1u || p + 1u < was)) {   /* (a step of one: the sensor's own) */
+                gw_ui.prs[k] = (uint8_t)p;
+                agp_post(PE_KPRESS, (int)k, (int)p);
+            }
+        }
+    }
+    gw_ui.keys = keys;
+}
+
+static void gw_input(uint32_t now)
+{
+    static const uint8_t TB[AG_TRACKS] = {B_SEL, B_ENV, B_LFO, B_EDIT};
+    uint32_t keys = gw_ui.keys, btn = plat_buttons(), k, i;  /* (the keys as the tick last read them) */
+    int32_t e;
+    for (k = 0; k < NB; k++) {
+        uint32_t bit = 1u << k;
+        int down = (btn & bit) != 0u;
+        if (down == ((gw_ui.btn & bit) != 0u))
+            continue;
+        if (k == B_ARP) {                            /* tapped: notes ring on until the next tap. Held: while it is held */
+            if (down) {
+                gw_ui.arp_t = now | 1u;
+            } else if (gw_ui.arp_long) {
+                gw_ui.latched = 0;
+                gw_post(PE_SUSTAIN, 0, 0);
+            } else if (gw_ui.arp_t) {
+                gw_ui.latched = (uint8_t)!gw_ui.latched;
+                gw_post(PE_SUSTAIN, gw_ui.latched, 0);
+            }
+            if (!down)
+                gw_ui.arp_t = gw_ui.arp_long = 0;
+        } else if (k == B_HOME) {                    /* tapped: the knobs' next page, or back. Held: PAD CHECK */
+            if (down) {
+                gw_ui.home_t = now | 1u;
+            } else if (!gw_ui.home_long && gw_ui.home_t) {
+                if (gw_ui.page != GW_PG_MAIN)
+                    gw_page(GW_PG_MAIN);
+                else
+                    gw_kpage(1);
+            }
+            if (!down)
+                gw_ui.home_t = gw_ui.home_long = 0;
+        } else if (k == B_FX) {                      /* a modifier: FX + a track = mute, FX + OCT = the key */
+            if (down)
+                gw_ui.fx_used = 0;
+            else if (!gw_ui.fx_used)
+                app_say("FX PAD", "COMES IN 0.3");
+        } else if (!down) {
+            continue;
+        } else if (k == B_SEL || k == B_ENV || k == B_LFO || k == B_EDIT) {
+            int tr = 0;
+            for (i = 0; i < AG_TRACKS; i++)
+                if (TB[i] == k)
+                    tr = (int)i;
+            if (btn >> B_FX & 1u)
+                gw_mute(tr);
+            else {
+                gw_post(PE_SELECT, tr, 0);
+                gw_say_track(tr);
+            }
+        } else if (k == B_SAVE) {                    /* the settings; on the link page: link the pad picked */
+            if (gw_ui.page == GW_PG_LINK)
+                gw_link_save();
+            else if (gw_store() == 0)
+                app_say("SAVED", "");
+            else
+                app_say("SAVE", "FAILED");
+        } else if (k == B_GLO) {
+            gw_page((gw_ui.page + 1) % GW_PG_N);
+        } else if (k == B_OCTDN) {
+            gw_octave(-1, btn);
+        } else if (k == B_OCTUP) {
+            gw_octave(1, btn);
+        } else if (k == B_PLAY) {                    /* the selected track plays a phrase: what its sound is, without a pad */
+            int on = !agp_st.demo;
+            gw_post(PE_DEMO, on, 0);
+            app_say("PHRASE", on ? "PLAYS" : "STOPS");
+        } else if (k == B_REC || k == B_SEQ) {
+            app_say("LOOPS", "COME IN 0.4");
+        }
+    }
+    if (gw_ui.arp_t && !gw_ui.arp_long && (int32_t)(now - gw_ui.arp_t) >= 250) {   /* ARP held: what lets go rings on */
+        gw_ui.arp_long = 1;
+        if (!gw_ui.latched)
+            gw_post(PE_SUSTAIN, 1, 0);
+    }
+    if (gw_ui.home_t && !gw_ui.home_long && (int32_t)(now - gw_ui.home_t) >= 600) {   /* HOME held: what the pad sends, as it sends it */
+        gw_ui.home_long = 1;
+        gw_page(GW_PG_CHECK);
+    }
+    for (k = 0; k < NE; k++)
+        if ((e = plat_enc((int)k)) != 0)
+            gw_turn((int)k, e, now);
+    gw_ui.btn = btn;
+    gw_leds(btn, keys, now);
+}
+
+void app_input_only(void) { gw_input(plat_ms()); }
+
+/* ------------------------------------------------------------------- draw --- */
+/* The screen, in strips no bigger than the canvas (app.h APP_CANVAS_PX): the header (28 rows), the pad's picture
+ * (120 x 120, in two halves) with the four tracks beside it, the four knobs, two status lines. A strip is drawn again
+ * only when what it shows has changed. */
+#define GW_PX 4                          /* the pad's picture: its left, its top, its side */
+#define GW_PY 32
+#define GW_PAD 120
+#define GW_PG 24                         /* the glow left behind: spots a side, 5 pixels each */
+static uint8_t gw_pi[GW_PG * GW_PG], gw_pp[GW_PG * GW_PG];   /* how bright each spot still is, and whose glow it is */
+
+static uint16_t gw_rgb(uint32_t c, uint32_t lvl)     /* 0xRRGGBB at a brightness of 0..16 */
+{
+    uint32_t r = ((c >> 16) & 255u) * lvl >> 4, g = ((c >> 8) & 255u) * lvl >> 4, b = (c & 255u) * lvl >> 4;
+    return RGB(r, g, b);
+}
+static uint32_t gw_tcol(int tr) { return ag_sound_col(gw_set.tr[tr & 3].sound, 0); }   /* a track's own colour */
+
+static void gw_disc(int32_t cx, int32_t cy, int32_t rad, uint16_t c)
+{
+    int32_t dy, w = rad;
+    for (dy = 0; dy <= rad; dy++) {      /* a row and its mirror; the half width shrinks as the rows go out */
+        while (w > 0 && w * w + dy * dy > rad * rad + rad)
+            w--;
+        cv_rect(cx - w, cy - dy, 2 * w + 1, 1, c);
+        if (dy)
+            cv_rect(cx - w, cy + dy, 2 * w + 1, 1, c);
+    }
+}
+
+/* the glow fades, and every sounding note leaves some where it is (as the pad's own trails); -> something still moves */
+static int gw_glow_step(void)
+{
+    int alive = 0, i, g = agp_grid_n();
+    for (i = 0; i < GW_PG * GW_PG; i++) {
+        uint32_t v = gw_pi[i];
+        if (v) {
+            gw_pi[i] = (uint8_t)(v - 1u - (v >> 3));
+            alive = 1;
+        }
+    }
+    for (i = 0; i < AG_VOICES; i++) {
+        int tr = ag_st.v_track[i];
+        float u, w, pr = ag_st.v_press[i];
+        int32_t x, y, lvl;
+        if (tr < 0 || tr >= AG_TRACKS || ag_st.v_amp[i] < 0.004f)
+            continue;
+        alive = 1;
+        agp_note_pos(tr, ag_st.v_note[i], ag_st.v_pitch[i], &u, &w);
+        x = (int32_t)(u * (float)GW_PG / (float)g);
+        y = (int32_t)(w * (float)GW_PG / (float)g);
+        if (x < 0 || x >= GW_PG || y < 0 || y >= GW_PG)
+            continue;
+        lvl = 24 + (int32_t)((pr < 0.0f ? 0.0f : pr > 1.0f ? 1.0f : pr) * 39.0f);
+        if ((uint32_t)lvl >= gw_pi[y * GW_PG + x]) {
+            gw_pi[y * GW_PG + x] = (uint8_t)lvl;
+            gw_pp[y * GW_PG + x] = (uint8_t)tr;
+        }
+    }
+    if (agp_st.fingers)
+        alive = 1;
+    return alive;
+}
+
+/* the pad as it is played: the selected track's grid in NOISE's colours (a kit: its drums), the glow, a dot for every
+ * sounding note – as big as it is pressed, moved by its glide, in its track's colour, a spark for its slide */
+static void gw_pad_scene(void)
+{
+    int g = agp_grid_n(), cs = GW_PAD / g, sel = agp_st.sel & 3, snd = gw_set.tr[sel].sound, c, r, i;
+    int kit = ag_sound_is_kit(snd);
+    for (r = 0; r < g; r++)
+        for (c = 0; c < g; c++) {
+            int idx = c + r * g, x = c * cs, y = GW_PAD - (r + 1) * cs;
+            uint16_t col;
+            if (kit) {
+                col = gw_rgb(ag_kit_col(snd, idx), 5u);
+            } else {
+                int n = agp_grid_note(sel, c, r);
+                col = agp_is_root(n) ? gw_rgb(0xFFFFFFu, 7u) : agp_in_scale(n) ? gw_rgb(gw_note_col(sel, n), 5u) : RGB(26, 26, 32);
+            }
+            cv_rect(x + 1, y + 1, cs - 2, cs - 2, col);
+        }
+    for (r = 0; r < GW_PG; r++)
+        for (c = 0; c < GW_PG; c++) {
+            uint32_t v = gw_pi[r * GW_PG + c];
+            if (v)
+                cv_rect(c * 5, GW_PAD - 5 - r * 5, 5, 5, gw_rgb(gw_tcol(gw_pp[r * GW_PG + c]), 2u + (v >> 3)));
+        }
+    for (i = 0; i < AG_VOICES; i++) {
+        int tr = ag_st.v_track[i];
+        float u, w, pr = ag_st.v_press[i], sl = ag_st.v_slide[i], amp = ag_st.v_amp[i];
+        int32_t x, y, rad;
+        if (tr < 0 || tr >= AG_TRACKS || amp < 0.004f)
+            continue;
+        agp_note_pos(tr, ag_st.v_note[i], ag_st.v_pitch[i], &u, &w);
+        pr = pr < 0.0f ? 0.0f : pr > 1.0f ? 1.0f : pr;
+        sl = sl < -1.0f ? -1.0f : sl > 1.0f ? 1.0f : sl;
+        x = clamp((int32_t)(u * (float)cs), 2, GW_PAD - 3);         /* (a long glide: it stays at the picture's edge) */
+        y = clamp(GW_PAD - (int32_t)(w * (float)cs), 2, GW_PAD - 3);
+        rad = clamp(3 + (int32_t)(pr * (float)(cs / 2 - 4)), 3, 28);
+        gw_disc(x, y, rad, gw_rgb(gw_tcol(tr), amp > 0.3f ? 16u : 12u));
+        cv_rect(x - 1, y - (int32_t)(sl * (float)rad) - 1, 3, 3, C_WHITE);   /* its slide: a spark up or down the dot */
+    }
+}
+
+static void gw_draw_pad(int all)
+{
+    int alive = gw_glow_step(), sel = agp_st.sel & 3;
+    uint32_t h = 2166136261u, b;
+    h = gw_h(h, (uint32_t)agp_grid_n());
+    h = gw_h(h, (uint32_t)sel);
+    h = gw_h(h, gw_set.key);
+    h = gw_h(h, gw_set.scale);
+    h = gw_h(h, gw_set.pad_notes);
+    h = gw_h(h, (uint32_t)(gw_set.grid_oct + 8));
+    h = gw_h(h, gw_set.tr[sel].sound);
+    if (!all && !alive && h == gw_ui.h_pad)
+        return;
+    gw_ui.h_pad = alive ? 0u : h;        /* (once more when it has all faded) */
+    for (b = 0; b < 2u; b++) {           /* two halves, each within the canvas */
+        cv_begin(GW_PAD, GW_PAD / 2, C_BLACK);
+        cv_oy = -(int32_t)(b * (GW_PAD / 2));
+        gw_pad_scene();
+        cv_oy = 0;
+        cv_blit(GW_PX, GW_PY + b * (GW_PAD / 2));
+    }
+}
+
+/* a track: its number and sound, its kind (or MUTED), its two colours as a bar, how loud it is */
+static void gw_draw_tile(int i, int all)
+{
+    const gw_track_t *p = &gw_set.tr[i];
+    int sel = (agp_st.sel & 3) == i, mute = p->mute, x;
+    uint32_t c1 = ag_sound_col(p->sound, 0), c2 = ag_sound_col(p->sound, 1), h = 2166136261u;
+    float peak = ag_st.peak[i];
+    int32_t pk = clamp((int32_t)((peak < 0.0f ? 0.0f : peak > 1.0f ? 1.0f : peak) * 26.0f), 0, 26);
+    gw_txt t;
+    h = gw_h(h, (uint32_t)sel);
+    h = gw_h(h, (uint32_t)mute);
+    h = gw_h(h, (uint32_t)pk);
+    h = gw_h(h, p->sound);
+    h = gw_h(h, (uint32_t)(p->oct + 8));
+    if (!all && h == gw_ui.h_tile[i])
+        return;
+    gw_ui.h_tile[i] = h;
+    cv_begin(108, 30, sel ? RGB(34, 34, 40) : C_BLACK);
+    cv_rect(0, 1, 4, 27, mute ? C_DIM : gw_rgb(c1, sel ? 16u : 7u));
+    gw_t0(&t);
+    gw_ti(&t, i + 1);
+    gw_ts(&t, " ");
+    gw_ts(&t, ag_sound_name(p->sound));
+    cv_text(9, 1, &FONT_XS, t.t, sel ? C_WHITE : C_GRAY);
+    gw_t0(&t);
+    gw_ts(&t, mute ? "MUTED" : AG_CAT_NAME[ag_sound_cat(p->sound)]);
+    if (p->oct) {
+        gw_ts(&t, "  OCT ");
+        gw_tsigned(&t, p->oct);
+    }
+    cv_text(9, 13, &FONT_XS, t.t, mute ? C_DIM : sel ? C_HI : C_AMB);
+    if (!mute)
+        for (x = 0; x < 92; x += 4)      /* its two colours, the way the pad blends them through the octave */
+            cv_rect(9 + x, 26, 4, 2, gw_rgb(gw_mix(c1, c2, x * 256 / 92), sel ? 14u : 6u));
+    if (pk)
+        cv_rect(104, 28 - pk, 3, pk, gw_rgb(c1, 14u));
+    cv_blit(128, GW_PY + 30u * (uint32_t)i);
+}
+
+/* the four knobs: what each one turns on this page (a sound's macros by their names), and its value (lit while turned) */
+static void gw_draw_knobs(uint32_t now, int all)
+{
+    int sel = agp_st.sel & 3, i, page = gw_set.kpage;
+    uint32_t h = 2166136261u, lit[4];
+    const char *name[4];
+    gw_txt val[4];
+    for (i = 0; i < 4; i++) {
+        gw_knob(page, i, sel, 0, &name[i], &val[i]);
+        lit[i] = gw_ui.knob_t[i] && now - gw_ui.knob_t[i] < 700u;
+        h = gw_hs(gw_hs(h, name[i]), val[i].t);
+        h = gw_h(h, lit[i]);
+    }
+    h = gw_h(h, gw_set.tr[sel].sound);
+    if (!all && h == gw_ui.h_knob)
+        return;
+    gw_ui.h_knob = h;
+    cv_begin(240, 32, C_BLACK);
+    cv_rect(0, 0, 240, 1, C_LINE);
+    for (i = 0; i < 4; i++) {
+        const felucca_font_t *f = text_w(&FONT_B, val[i].t) > 56 ? &FONT_XS : &FONT_B;   /* (SCALE's longer names) */
+        uint16_t nc = page == GW_KP_SOUND && i < 3 ? gw_rgb(gw_tcol(sel), 13u) : C_GRAY;
+        cv_text(6 + i * 60, 3, &FONT_XS, name[i], nc);
+        cv_text(6 + i * 60, f == &FONT_B ? 15 : 18, f, val[i].t, lit[i] ? C_WHITE : C_HI);
+    }
+    cv_blit(0, 156);
+}
+
+/* the two lines at the foot: the knobs' page and the track (a list page: what its controls do), what rings on; then
+ * the pad's link and the load */
+static void gw_draw_status(uint32_t now, int all)
+{
+    int sel = agp_st.sel & 3;
+    uint32_t h = 2166136261u, cpu = plat_cpu_pct();
+    gw_txt a, b, c;
+    gw_t0(&a);
+    if (gw_ui.page == GW_PG_SETUP) {
+        gw_ts(&a, "SELECT: ROW, KNOB 1: VALUE");
+    } else if (gw_ui.page == GW_PG_LINK) {
+        gw_ts(&a, "GLO: SETUP");
+    } else if (gw_ui.page == GW_PG_CHECK) {
+        gw_ts(&a, "PLAY THE PAD: ITS VALUES COME IN");
+    } else {
+        gw_ts(&a, "KNOBS: ");
+        gw_ts(&a, GW_KP_NAME[gw_set.kpage]);
+        if (gw_set.kpage != GW_KP_KEY) {
+            gw_ts(&a, ", ");
+            gw_track_text(&a, sel);
+        }
+    }
+    gw_t0(&b);
+    if (gw_ui.page == GW_PG_SETUP) {
+        gw_ts(&b, gw_dirty ? "SAVE KEEPS IT" : "HOME: BACK");
+    } else {
+        if (agp_st.demo)
+            gw_ts(&b, "PHRASE ");
+        if (agp_st.sustain)
+            gw_ts(&b, "SUSTAIN ");
+        if (gw_set.octave) {
+            gw_ts(&b, "OCT ");
+            gw_tsigned(&b, gw_set.octave);
+        }
+    }
+    h = gw_hs(gw_hs(h, a.t), b.t);
+    if (all || h != gw_ui.h_sta) {
+        gw_ui.h_sta = h;
+        cv_begin(240, 24, C_BLACK);
+        cv_rect(0, 0, 240, 1, C_LINE);
+        cv_text(6, 6, &FONT_XS, a.t, C_GRAY);
+        cv_text(234 - text_w(&FONT_XS, b.t), 6, &FONT_XS, b.t, C_AMB);
+        cv_blit(0, 190);
+    }
+    /* the second line: five times a second (the load's figure would flicker) */
+    if (!all && now - gw_ui.sta_t < 200u)
+        return;
+    gw_ui.sta_t = now;
+    gw_link_text(&a, now);
+    gw_t0(&c);
+    if (ag_voice_limit < AG_VOICES) {    /* voices were shed to keep the sound whole */
+        gw_ts(&c, "MAX ");
+        gw_ti(&c, ag_voice_limit);
+        gw_ts(&c, "  ");
+    }
+    if (gw_ui.page == GW_PG_SETUP) {     /* the load: on SETUP, not over the playing */
+        gw_ts(&c, "CPU ");
+        gw_ti(&c, (int32_t)cpu);
+    }
+    h = gw_hs(gw_hs(2166136261u, a.t), c.t);
+    if (all || h != gw_ui.h_stb) {
+        int linked = plat_usb_host_state() == USBH_CONNECTED || (FM1B_BLE_CENTRAL && btdev_ready()) || gw_surf(now);
+        gw_ui.h_stb = h;
+        cv_begin(240, 24, C_BLACK);
+        cv_text(6, 4, &FONT_XS, a.t, linked ? C_HI : C_GRAY);
+        cv_text(234 - text_w(&FONT_XS, c.t), 4, &FONT_XS, c.t, cpu > 85u ? RGB(255, 80, 70) : C_DIM);
+        cv_blit(0, 214);
+    }
+}
+
+static void gw_draw_head(uint32_t now, int all)
+{
+    int msg = gw_ui.msg_until && (int32_t)(now - gw_ui.msg_until) < 0;
+    uint32_t h = 2166136261u;
+    gw_txt k;
+    if (!msg)
+        gw_ui.msg_until = 0;
+    gw_t0(&k);                           /* the key and the scale, as the pad shows them */
+    gw_ts(&k, AGP_KEY_NAME[gw_set.key % 12u]);
+    gw_ts(&k, " ");
+    gw_ts(&k, AGP_SCALE_NAME[gw_set.scale < AGP_SCALES ? gw_set.scale : 0]);
+    h = gw_h(h, (uint32_t)msg);
+    if (msg)
+        h = gw_hs(gw_hs(h, gw_ui.msg[0]), gw_ui.msg[1]);
+    h = gw_hs(h, k.t);
+    h = gw_h(h, gw_ui.page);
+    if (!all && h == gw_ui.h_head)
+        return;
+    gw_ui.h_head = h;
+    cv_begin(240, 28, C_BLACK);
+    if (msg) {
+        int32_t x = cv_text(6, 5, &FONT_B, gw_ui.msg[0], C_WHITE);
+        cv_text(x + 7, 5, &FONT_B, gw_ui.msg[1], C_HI);
+    } else {
+        cv_text(6, 5, &FONT_B, gw_ui.page == GW_PG_LINK ? "PAD LINK" : gw_ui.page == GW_PG_SETUP ? "SETUP" : gw_ui.page == GW_PG_CHECK ? "PAD CHECK" : APP_NAME,
+                C_WHITE);
+        cv_text(234 - text_w(&FONT_B, k.t), 5, &FONT_B, k.t, C_HI);
+    }
+    cv_rect(0, 27, 240, 1, C_LINE);
+    cv_blit(0, 0);
+}
+
+/* a row of a list page: what it is on the left, its value on the right; the picked row lit */
+static void gw_row(int i, const char *left, const char *right, int sel, int all)
+{
+    uint32_t h = gw_hs(gw_hs(2166136261u, left), right);
+    h = gw_h(h, (uint32_t)sel);
+    if (!all && h == gw_ui.h_row[i])
+        return;
+    gw_ui.h_row[i] = h;
+    cv_begin(240, GW_ROW_H, sel ? RGB(34, 34, 40) : C_BLACK);
+    if (sel)
+        cv_rect(0, 0, 3, GW_ROW_H, C_HI);
+    cv_text(8, 5, &FONT_XS, left, sel ? C_WHITE : C_GRAY);
+    cv_text(234 - text_w(&FONT_XS, right), 5, &FONT_XS, right, sel ? C_HI : C_AMB);
+    cv_blit(0, GW_PY + (uint32_t)(i * GW_ROW_H));
+}
+
+static void gw_draw_setup(int all)
+{
+    int i;
+    for (i = 0; i < GW_ROWS; i++) {
+        int it = gw_ui.top + i;
+        gw_txt t;
+        if (it >= GW_S_N) {
+            gw_row(i, "", "", 0, all);
+            continue;
+        }
+        gw_item(it, 0, &t);
+        gw_row(i, GW_S_NAME[it], t.t, it == gw_ui.row, all);
+    }
+}
+
+/* the pad's link: Bluetooth's devices as they are found (SELECT picks one, SAVE links it; SAVE again lets it go), and
+ * the USB port (a knob: a computer's, or a pad's behind a powered hub) */
+static void gw_draw_link(int all)
+{
+    char title[32], name[21];
+    int i, r = 1, pk;
+    gw_txt t;
+    if (!FM1B_BLE_CENTRAL || gw_set.ble_off) {
+        gw_row(0, "BLUETOOTH IS OFF", "SETUP TURNS IT ON", 0, all);
+    } else {
+        btdev_title(title);
+        gw_row(0, title, "", 0, all);
+        if (btdev_busy()) {
+            gw_row(r++, btdev_name(), btdev_ready() ? "LINKED" : "LINKING", 1, all);
+            gw_row(r++, "SAVE LETS IT GO", "", 0, all);
+        } else {
+            int cnt = btdev_count(), pick = btdev_pick(), top = pick > 3 ? pick - 3 : 0;
+            for (i = top; i < cnt && r <= 4; i++)
+                if (btdev_found(i, name, 0))
+                    gw_row(r++, name, i == pick ? "SAVE LINKS IT" : "", i == pick, all);
+            if (!cnt) {
+                if (plat_usb_host_state() == USBH_CONNECTED)
+                    gw_row(r++, "THE PAD IS ON THE USB PORT", "", 0, all);
+                else
+                    gw_row(r++, "TURN THE PAD ON", "AND ITS BLUETOOTH", 0, all);
+            }
+        }
+        pk = plat_ble_passkey();
+        if (pk >= 0 && r <= 4) {                     /* a pad that wants a code typed on it */
+            gw_t0(&t);
+            gw_ti(&t, pk);
+            gw_row(r++, "THE PAD ASKS FOR", t.t, 0, all);
+        }
+    }
+    for (; r <= 4; r++)
+        gw_row(r, "", "", 0, all);
+    gw_t0(&t);
+    if (plat_usb_host_state() == USBH_CONNECTED) {
+        const char *nm = plat_usb_host_name();
+        gw_ts(&t, nm && nm[0] ? nm : "A PAD");
+    } else {
+        gw_ts(&t, gw_set.usb_host ? "LOOKING FOR A PAD" : "COMPUTER");
+    }
+    gw_row(5, "USB PORT (KNOB 1)", t.t, 0, all);
+    gw_row(6, "SELECT PICKS, SAVE LINKS", "HOME: BACK", 0, all);
+}
+
+/* PAD CHECK (HOME held): what the pad is and what AFTERGLOW made of it, and the last touch's five values as they came
+ * in. What to look at together in a playtest: if a value does not move, the pad does not send it */
+static void gw_tenths(gw_txt *o, int32_t v)       /* +1.5, -0.3 */
+{
+    gw_ts(o, v < 0 ? "-" : "+");
+    if (v < 0)
+        v = -v;
+    gw_ti(o, v / 10);
+    gw_ts(o, ".");
+    gw_ti(o, v % 10);
+}
+static void gw_check_text(int row, gw_txt *l, gw_txt *r)
+{
+    static const char *const ANS[4] = {"ASKING", "YES", "YES (API MODE)", "NO ANSWER"};
+    static const char *const GRID[7] = {"OFF", "WAITING", "API MODE", "LOADING", "HELLO", "ON", "FAILED"};
+    const volatile float *tm = agp_st.tm;
+    int32_t v;
+    gw_t0(l);
+    gw_t0(r);
+    switch (row) {
+    case 0:
+        gw_ts(l, "PAD");
+        if (gw_pad_to == TO_BLE_DEV) {
+            gw_ts(r, "BT ");
+            gw_ts(r, btdev_name());
+        } else if (gw_pad_to == TO_USB) {
+            const char *nm = plat_usb_host_name();
+            gw_ts(r, "USB ");
+            gw_ts(r, nm && nm[0] ? nm : "PAD");
+        } else {
+            gw_ts(r, gw_surf(plat_ms()) ? "MIDI IN (NOT SET UP)" : "NONE LINKED");
+        }
+        break;
+    case 1:
+        gw_ts(l, "SET UP, GRID");
+        gw_ts(r, gw_pad_to ? ANS[clamp(apad.answers, 0, 3)] : "-");
+        if (gw_pad_to) {
+            gw_ts(r, ", ");
+            gw_ts(r, GRID[clamp(agrid.state, 0, 6)]);
+        }
+        break;
+    case 2:
+        gw_ts(l, "MODE");
+        v = apad.got[APAD_MPE];
+        gw_ts(r, v == 1 ? "MPE" : v == 2 ? "ONE CHANNEL" : "?");
+        if (apad.got[APAD_BEND] != APAD_UNKNOWN) {
+            gw_ts(r, ", BEND ");
+            gw_ti(r, apad.got[APAD_BEND]);
+        }
+        break;
+    case 3:
+        gw_ts(l, "GRID, SLIDE");
+        v = apad.got[APAD_GRID];
+        if (v >= 1 && v <= 5) {
+            gw_ti(r, v);
+            gw_ts(r, "X");
+            gw_ti(r, v);
+        } else {
+            gw_ts(r, "?");
+        }
+        v = apad.got[APAD_SLIDE_MODE];
+        gw_ts(r, v == 2 || v == 1 ? ", FROM THE TOUCH" : v == 0 ? ", WHERE IT IS" : "");
+        break;
+    case 4:
+        gw_ts(l, "STRIKE, PRESS");
+        gw_ti(r, (int32_t)(tm[TM_STRIKE] * 127.0f + 0.5f));
+        gw_ts(r, "   ");
+        gw_ti(r, (int32_t)(tm[TM_PRESS] * 127.0f + 0.5f));
+        break;
+    case 5:
+        gw_ts(l, "GLIDE, SLIDE, LIFT");
+        gw_tenths(r, (int32_t)(tm[TM_GLIDE] * 10.0f + (tm[TM_GLIDE] < 0 ? -0.5f : 0.5f)));
+        gw_ts(r, "   ");
+        gw_tsigned(r, (int32_t)(tm[TM_SLIDE] * 100.0f));
+        gw_ts(r, "   ");
+        gw_ti(r, (int32_t)(tm[TM_LIFT] * 127.0f + 0.5f));
+        break;
+    default:
+        gw_ts(l, "FINGERS ");
+        gw_ti(l, agp_st.fingers);
+        gw_ts(l, ", SIDE BUTTON ");
+        gw_ti(l, (int32_t)(apad.side_n + agrid.up_n));
+        gw_ts(r, "HOME: BACK");
+        break;
+    }
+}
+static void gw_draw_check(int all)
+{
+    int i;
+    for (i = 0; i < GW_ROWS; i++) {
+        gw_txt l, r;
+        gw_check_text(i, &l, &r);
+        gw_row(i, l.t, r.t, 0, all);
+    }
+}
+
+static void gw_draw(uint32_t now)
+{
+    int all = gw_ui.all, i;
+    gw_ui.all = 0;
+    if (all)
+        lcd_fill(0, 28, 240, 212, C_BLACK);
+    gw_draw_head(now, all);
+    if (gw_ui.page == GW_PG_MAIN) {
+        if (all || now - gw_ui.pad_t >= 50u) {       /* the picture and the tracks: twenty times a second */
+            gw_ui.pad_t = now;
+            gw_draw_pad(all);
+            for (i = 0; i < AG_TRACKS; i++)
+                gw_draw_tile(i, all);
+        }
+        gw_draw_knobs(now, all);
+    } else if (gw_ui.page == GW_PG_LINK) {
+        gw_draw_link(all);
+    } else if (gw_ui.page == GW_PG_CHECK) {
+        gw_draw_check(all);
+    } else {
+        gw_draw_setup(all);
+    }
+    gw_draw_status(now, all);
+}
+
+void app_ui_init(void)
+{
+    gw_tick_on = 0;                      /* (the tick stands down while the keys' readings are set up) */
+    touch_on(1);                         /* velocity and pressure: the keys' readings on */
+    touch_curve(gw_set.curve);
+    touch_sens(gw_set.sens);
+    gw_tick_on = 1;
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    gw_ui.all = 1;
+    if (!gw_ui.started) {                /* once: the pad's link as it was left */
+        gw_ui.started = 1;
+        if (gw_set.usb_host)
+            gw_usb_host(1);
+        gw_hunt(plat_ms());
+    }
+}
+
+void app_frame(void)
+{
+    uint32_t now = plat_ms();
+    gw_speaker = (uint8_t)(plat_headphones() == 0);
+    gw_input(now);
+    gw_link(now);
+    gw_pad(now);
+    gw_player_says();
+    gw_speak(now);
+    if (now - gw_ui.calm_t >= 3000u) {   /* voices shed under load come back when there is room */
+        gw_ui.calm_t = now;
+        if (ag_voice_limit < AG_VOICES && plat_cpu_pct() < 65u)
+            ag_voice_limit = ag_voice_limit + 1;
+    }
+    gw_draw(now);
+}
+
+/* ------------------------------------------------------- the host's checks --- */
+#ifdef PLAT_HOST
+void app_host_reboot(void)               /* the script's "reboot": what the panel and the screen kept in RAM is forgotten */
+{
+    memset(&gw_ui, 0, sizeof gw_ui);
+    gw_ui.say_n = agp_st.say_n;          /* (the player's last word is not news after a power-on) */
+    memset(gw_pi, 0, sizeof gw_pi);
+    gw_dirty = 0;
+    gw_gain = 0.0f;
+    gw_grid_key = 0xFFFFFFFFu;
+    gw_grid_sel = gw_grid_feel = -1;
+}
+
+int app_expect(const char *what, int *got)
+{
+    int i = what[0] && what[1] ? what[strlen(what) - 1] - '0' : 0;   /* a name that ends in a track's number, from 0 */
+    int v, live = 0, first = -1;                     /* the notes sounding now, and the first of them */
+    if (i < 0 || i >= AG_TRACKS)
+        i = 0;
+    for (v = 0; v < AG_VOICES; v++)
+        if (ag_st.v_track[v] >= 0) {
+            if (first < 0)
+                first = v;
+            live++;
+        }
+    if (!strcmp(what, "live"))
+        *got = live;
+    else if (!strcmp(what, "vnote"))
+        *got = first < 0 ? -1 : ag_st.v_note[first];
+    else if (!strcmp(what, "vtrack"))
+        *got = first < 0 ? -1 : ag_st.v_track[first];
+    else if (!strcmp(what, "vpress"))                /* in hundredths */
+        *got = first < 0 ? -1 : (int)(ag_st.v_press[first] * 100.0f + 0.5f);
+    else if (!strcmp(what, "vslide"))
+        *got = first < 0 ? -1 : (int)(ag_st.v_slide[first] * 100.0f);
+    else if (!strcmp(what, "vpitch"))                /* in tenths of a semitone */
+        *got = first < 0 ? -1 : (int)(ag_st.v_pitch[first] * 10.0f + 0.5f);
+    else if (!strcmp(what, "sel"))
+        *got = agp_st.sel;
+    else if (!strcmp(what, "page"))
+        *got = gw_ui.page;
+    else if (!strcmp(what, "kpage"))
+        *got = gw_set.kpage;
+    else if (!strcmp(what, "row"))
+        *got = gw_ui.row;
+    else if (!strncmp(what, "sound", 5))
+        *got = gw_set.tr[i].sound;
+    else if (!strncmp(what, "level", 5))
+        *got = gw_set.tr[i].level;
+    else if (!strncmp(what, "pan", 3))
+        *got = gw_set.tr[i].pan;
+    else if (!strncmp(what, "toct", 4))              /* the track's octave */
+        *got = gw_set.tr[i].oct;
+    else if (!strncmp(what, "mute", 4))
+        *got = gw_set.tr[i].mute;
+    else if (!strncmp(what, "maca", 4))              /* the track's macros, 1 2 3 */
+        *got = gw_set.tr[i].m[0];
+    else if (!strncmp(what, "macb", 4))
+        *got = gw_set.tr[i].m[1];
+    else if (!strncmp(what, "macc", 4))
+        *got = gw_set.tr[i].m[2];
+    else if (!strcmp(what, "space"))
+        *got = gw_set.space;
+    else if (!strcmp(what, "tempo"))
+        *got = gw_set.tempo;
+    else if (!strcmp(what, "key"))
+        *got = gw_set.key;
+    else if (!strcmp(what, "scale"))
+        *got = gw_set.scale;
+    else if (!strcmp(what, "feel"))
+        *got = gw_set.feel;
+    else if (!strcmp(what, "pad_notes"))
+        *got = gw_set.pad_notes;
+    else if (!strcmp(what, "grid_oct"))
+        *got = gw_set.grid_oct;
+    else if (!strcmp(what, "octave"))
+        *got = gw_set.octave;
+    else if (!strcmp(what, "mpe"))
+        *got = gw_set.mpe;
+    else if (!strcmp(what, "ble_off"))
+        *got = gw_set.ble_off;
+    else if (!strcmp(what, "usb_host"))
+        *got = gw_set.usb_host;
+    else if (!strcmp(what, "hunting"))
+        *got = gw_ui.hunt_until != 0u;
+    else if (!strcmp(what, "padname"))
+        *got = gw_set.pad_name[0] != 0;
+    else if (!strcmp(what, "dirty"))
+        *got = gw_dirty;
+    else if (!strcmp(what, "voices"))
+        *got = ag_st.voices;
+    else if (!strcmp(what, "limit"))
+        *got = ag_voice_limit;
+    else if (!strcmp(what, "two"))
+        *got = gw_two;
+    else if (!strcmp(what, "speaker"))               /* nothing in the jack: one channel out */
+        *got = gw_speaker;
+    else if (!strcmp(what, "demo"))                  /* PLAY's phrase plays */
+        *got = agp_st.demo;
+    else if (!strcmp(what, "sustain"))
+        *got = agp_st.sustain;
+    else if (!strcmp(what, "fingers"))
+        *got = agp_st.fingers;
+    else if (!strcmp(what, "notes_n"))
+        *got = (int)agp_st.notes_n;
+    else if (!strcmp(what, "midi_n"))
+        *got = (int)agp_st.midi_n;
+    else if (!strcmp(what, "surf_n"))
+        *got = (int)agp_st.surf_n;
+    else if (!strcmp(what, "bend"))
+        *got = agp_st.bend_st;
+    else if (!strcmp(what, "grid_n"))                /* pads a side the selected track is laid out on */
+        *got = agp_grid_n();
+    else if (!strcmp(what, "pad_to"))               /* the pad's way in: 8 Bluetooth, 1 USB, 0 none */
+        *got = (int)gw_pad_to;
+    else if (!strcmp(what, "pad_set"))              /* set up by AFTERGLOW: its channels all fingers */
+        *got = (int)gw_pad_set;
+    else if (!strcmp(what, "pad_answers"))
+        *got = apad.answers;
+    else if (!strcmp(what, "pad_sent"))             /* SysEx messages sent to the pad */
+        *got = (int)apad.sent_n;
+    else if (!strcmp(what, "pad_heard"))
+        *got = (int)apad.heard_n;
+    else if (!strcmp(what, "pad_side"))
+        *got = (int)apad.side_n;
+    else if (!strcmp(what, "pad_done"))             /* every setting sent once since the link */
+        *got = apad.set_done;
+    else if (!strcmp(what, "pad_mpe"))
+        *got = apad.got[APAD_MPE];
+    else if (!strcmp(what, "pad_link"))
+        *got = agp_set.pad_link;
+    else if (!strcmp(what, "grid_state"))           /* AFTERGLOW GRID on the pad: AGRID_* (5 = on) */
+        *got = agrid.state;
+    else if (!strcmp(what, "cuts"))                  /* canvases asked taller than the canvas is (gfx.c): none */
+        *got = (int)cv_cuts;
+    else
+        return 0;
+    return 1;
+}
+#endif

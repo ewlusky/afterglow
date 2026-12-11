@@ -1,0 +1,177 @@
+# AFTERGLOW FM-1 in fm1-base's host simulator (sh build.sh host): the start, the tracks, the sounds and their knobs,
+# the pages, mute, the octave and the key, saving, a restart, a screen reader.
+wait 700
+expect cuts 0
+expect page 0
+expect sel 0
+expect sound0 0
+expect sound1 10
+expect sound2 21
+expect sound3 28
+expect two 1
+expect limit 10
+expect dirty 0
+expect kpage 0
+expect key 0
+expect scale 1
+shot boot.png
+# the tracks: their four buttons, and SELECT
+tap ENV
+expect sel 1
+turn SELECT 2
+expect sel 3
+expect grid_n 4
+turn SELECT -5
+expect sel 0
+expect grid_n 5
+tap EDIT
+expect sel 3
+tap LFO
+expect sel 2
+# SOUND's knobs: the selected track's three macros and SPACE
+turn K1 3
+expect maca2 56
+# PRESET: the track's sound; its macros back as the sound was made
+turn PRESET 1
+expect sound2 22
+expect maca2 50
+expect dirty 1
+shot sound.png
+turn K2 5
+expect macb2 60
+turn K3 -5
+expect macc2 40
+turn K4 2
+expect space 54
+# HOME: MIX (LEVEL PAN OCTAVE TEMPO)
+tap HOME
+expect kpage 1
+turn K1 -5
+expect level2 70
+turn K2 5
+expect pan2 64
+turn K3 1
+expect toct2 1
+turn K4 10
+expect tempo 110
+turn K4 -10
+expect tempo 100
+shot mix.png
+# ALGO: KEY (KEY SCALE PAD NOTES PAD FEEL)
+turn ALGO 1
+expect kpage 2
+turn K1 2
+expect key 2
+turn K2 1
+expect scale 2
+turn K3 1
+expect pad_notes 1
+turn K4 1
+expect feel 1
+shot keyknobs.png
+turn K1 -2
+turn K2 -1
+turn K3 -1
+turn K4 -1
+expect key 0
+expect scale 1
+expect pad_notes 0
+expect feel 0
+turn ALGO 1
+expect kpage 0
+turn ALGO -1
+expect kpage 2
+tap HOME
+expect kpage 0
+# FX + a track's button: it goes quiet, and comes back; the selection stays
+press FX
+wait 20
+tap SEL
+release FX
+wait 40
+expect mute0 1
+expect sel 2
+shot muted.png
+press FX
+wait 20
+tap SEL
+release FX
+wait 40
+expect mute0 0
+# the keys' octave, and the pad's grid with it; FX + OCT: the key
+tap OCT+
+expect octave 1
+expect grid_oct 1
+tap OCT-
+tap OCT-
+expect octave -1
+tap OCT+
+expect octave 0
+expect grid_oct 0
+press FX
+wait 20
+tap OCT+
+release FX
+wait 40
+expect key 1
+press FX
+wait 20
+tap OCT-
+release FX
+wait 40
+expect key 0
+# GLO: the pad's link, then SETUP, then back
+tap GLO
+expect page 1
+wait 100
+shot link.png
+tap GLO
+expect page 2
+shot setup.png
+turn SELECT 1
+expect row 1
+turn K1 1
+expect mpe 1
+turn K1 -1
+expect mpe 0
+turn SELECT 4
+expect row 5
+turn K1 1
+expect scale 2
+turn K1 -1
+expect scale 1
+turn SELECT 20
+expect row 14
+shot setup_end.png
+tap HOME
+expect page 0
+expect cuts 0
+# SAVE keeps the settings; a restart finds them
+tap SAVE
+wait 50
+expect dirty 0
+expect store_writes >0
+reboot
+wait 700
+expect sel 0
+expect sound2 22
+expect macb2 60
+expect macc2 40
+expect level2 70
+expect pan2 64
+expect toct2 1
+expect space 54
+expect kpage 0
+expect dirty 0
+# a screen reader hears where things stand, and what changes
+listen
+wait 100
+said AFTERGLOW. TRACK 1 AFTERGLOW. KNOBS SOUND
+tap ENV
+wait 50
+said TRACK 2 SUB PRESS
+tap GLO
+wait 50
+said PAD LINK
+tap HOME
+expect cuts 0

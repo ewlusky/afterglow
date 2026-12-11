@@ -1,0 +1,6 @@
+build/
+out/
+work/
+app/build/
+__pycache__/
+*.o
