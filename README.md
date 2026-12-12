@@ -147,6 +147,9 @@ BANK row shows the one there.
   LittleFoot VM (g++ and git).
 - `sh build.sh host`: the app in fm1-base's host simulator, its scripts in `app/tests`.
 - `sh build.sh package`: the FM-1 package (JieLi's toolchain; `.github/workflows/fm1-build.yml` does it on GitHub).
+  With `docs/screen.png` (the hub's card picture) it is a release build of the version `AFTERGLOW_FM1_VERSION` names.
+- A release: a version tag (`v0.4`) runs `release.sh` in The Firmware Hub's shared workflow
+  (`.github/workflows/release.yml`), which builds, signs and publishes the package. `fmhub.json` is the hub's card.
 
 Built on [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal and felucca-bsp by Leo Kuroshita
 (MPL-2.0), with Henri David's Bluetooth stack. The pad's protocol follows ROLI's roli_blocks_basics (ISC). The player,
