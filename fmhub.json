@@ -1,0 +1,14 @@
+{
+  "what": "A synth for a ROLI Lightpad or any MPE pad, played the way NOISE played it, or from the FM-1's own keys: four tracks, 31 sounds whose two colours light the pad, every finger gliding, pressing and sliding, 14 touch effects, Smart Chords and a three-layer arp.",
+  "author": "Evan",
+  "kinds": [
+    "synth"
+  ],
+  "devices": [
+    "m-vave-fm-1"
+  ],
+  "cheat": "https://github.com/ewlusky/afterglow#playing-it",
+  "image": "docs/screen.png",
+  "color": "#FFBA41",
+  "sounds": "own"
+}
