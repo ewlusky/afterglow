@@ -325,3 +325,74 @@ EXPORT("g_snap") float *g_snap(void)
   *p++ = (float)(agp_st.lp_notes & 0xFFFFFFu); *p++ = (float)agp_st.demo;
   return SNAP;
 }
+
+/* ---- a ROLI Lightpad, driven as the FM-1's AFTERGLOW drives it (the page's copy only: it never plays) -------------
+ * ag_pad.c keeps the pad's own settings in step with the engine's (MPE, glide range, slide mode, its key, scale, octave
+ * and grid, the feel); ag_grid.c puts AFTERGLOW GRID (pad/AfterglowGrid.littlefoot) into the pad's memory, never its
+ * firmware nor its default, and paints it. The page carries the SysEx both ways (Web MIDI) and gives the colours: the
+ * screen's own, so a person's own sounds show in their pack's colours. Main thread only, like app.c's gw_pad. */
+#include "ag_pad.h"
+#include "ag_grid.h"
+static uint8_t pad_io[256];                    /* a SysEx from the pad (g_pad_rx), or the next one for it (g_pad_tick) */
+static uint32_t pad_w[25];                     /* a screen's 25 words (ag_grid.h: pad 0 top left, AGRID_OWN | 0xRRGGBB) */
+static int pad_feel = -1;
+EXPORT("g_pad_io") uint8_t *g_pad_io(void) { return pad_io; }
+EXPORT("g_pad_words") uint32_t *g_pad_words(void) { return pad_w; }
+EXPORT("g_pad_link") void g_pad_link(int on, unsigned ms)
+{
+  apad_hook = agrid_hook;
+  apad_link(on, ms);
+  agrid_link(on, ms);
+  pad_feel = -1;
+}
+EXPORT("g_pad_rx") void g_pad_rx(int n, unsigned ms) { if (n > 0 && n <= (int)sizeof pad_io) apad_rx(pad_io, n, ms); }
+/* what the pad should have now (as app.c's gw_pad: the selected track's grid, the engine's key, scale and octave, the
+   glide range, the slide's mode, MPE, the feel), then the next SysEx for it: its length in pad_io, 0 nothing now */
+EXPORT("g_pad_tick") int g_pad_tick(unsigned ms)
+{
+  static const int8_t BEND[6] = { 48, 2, 12, 24, 48, 96 }, CURVE[3] = { 3, 1, 0 }, FLOOR[3] = { 25, 10, 0 }, GLOWF[3] = { 40, 25, 15 };
+  int32_t g, h, k, o;
+  int f = ag_prm.feel < 0 || ag_prm.feel > 2 ? 0 : (int)ag_prm.feel, n;
+  if (!apad.linked) return 0;
+  agp_pad_wants(&g, &h, &k, &o);
+  apad_want(APAD_GRID, g);
+  apad_want(APAD_HIDE, h);
+  apad_want(APAD_KEY, k);
+  apad_want(APAD_OCTAVE, o);
+  apad_want(APAD_SCALE, apad_scale_id(agp_set.scale));
+  apad_want(APAD_BEND, BEND[agp_set.bend >= 0 && agp_set.bend < 6 ? agp_set.bend : 0]);
+  apad_want(APAD_SLIDE_MODE, agp_set.slide_abs ? 0 : 2);
+  apad_want(APAD_MPE, agp_set.mpe == 2 ? 2 : 1);
+  apad_feel(f);
+  if (agrid.state != AGRID_ON) pad_feel = -1;
+  else if (f != pad_feel) { pad_feel = f; agrid_touch(CURVE[f], FLOOR[f], 64, GLOWF[f]); }   /* PAD FEEL, as gw_grid */
+  n = apad_next(ms, pad_io);
+  if (!n) n = agrid_next(ms, pad_io, 96);     /* (96: the FM-1's packets, which a Bluetooth link takes as well) */
+  return n;
+}
+EXPORT("g_pad_screen") void g_pad_screen(int n, int sweep) { agrid_screen(pad_w, n, sweep); }
+EXPORT("g_pad_colours") void g_pad_colours(unsigned root, unsigned scale, unsigned out) { agrid_colours(root, scale, out); }
+EXPORT("g_pad_info") int g_pad_info(int i)     /* what the page shows and decides on (lightpad.js INFO) */
+{
+  switch (i) {
+  case 0: return agrid.state;
+  case 1: return agrid.version;
+  case 2: return agrid.held;
+  case 3: return (int)agrid.down_n;
+  case 4: return (int)agrid.up_n;
+  case 5: return (int)agrid.t_down;
+  case 6: return apad.linked;
+  case 7: return apad.answers;
+  case 8: return (int)apad.side_n;
+  case 9: return apad.got[APAD_SLIDE_MODE];
+  case 10: return apad.got[APAD_MPE];
+  case 11: return apad.got[APAD_GRID];
+  case 12: return apad.set_done;
+  case 13: return (int)apad.sent_n;
+  case 14: return (int)apad.heard_n;
+  case 15: return (int)agrid.packets;
+  case 16: return (int)agrid.resends;
+  case 17: return agrid.fail;
+  }
+  return 0;
+}
