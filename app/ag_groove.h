@@ -114,7 +114,7 @@ static void gv_play(int t, int pad, float vel, int steps, int at)
   int k = -1;
   for (int i = 0; i < GV_OFFS && k < 0; i++) if (!GVO[i].id) k = i;
   if (k < 0) { k = 0; ag_note_off(GVO[0].id, 0.5f); }
-  uint32_t id = 0x10000u + (gv_n++ & 0xFFFFu);
+  uint32_t id = (1u << 16) + (gv_n++ & 65535u);   /* (its own ids, past the touches', chords' and arps') */
   ag_note_delay(at);
   ag_note_on(id, t, 36 + pad, vel < 0.05f ? 0.05f : vel > 1.0f ? 1.0f : vel);
   ag_note_delay(0);
