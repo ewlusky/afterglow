@@ -8,7 +8,10 @@ runs inside the FM-1, compiled to WebAssembly and played in an AudioWorklet.
   on a 5 x 5 grid (Studio's note-grid colours) that reads strike, press, glide and slide from a finger or an Apple
   Pencil, from a ROLI Lightpad, or from a MIDI keyboard. Since 0.2 a person's own sounds too, added from zip files
   on the iPad (MY SOUNDS). Test build 0.3: DRUMS beside the PLAYER, after Studio Drums (below).
-- **AFTERGLOW for iPad** – after NOISE (grid, song view, loops). Not started.
+- **AFTERGLOW for iPad** (`afterglow/`) – after NOISE. NOISE's 5 x 5 grid in the sound's two colours (roots white,
+  notes out of the key dark slate but playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
+  loop on each laid with one tap of the track's square: the same loops as AFTERGLOW on the FM-1 (`app/ag_loops.h`).
+  Test build 0.1 (below).
 
 Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 
@@ -25,6 +28,7 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `core/library.js` | a person's own sounds on the device (IndexedDB), decoded into a slot of the engine when chosen |
 | `core/flac.js` | a FLAC decoder in plain JavaScript: for a browser whose own decoder refuses FLAC |
 | `atelier/` | ATELIER's page (`atelier.js`; `drums.js`: DRUMS) |
+| `afterglow/` | AFTERGLOW for iPad's page (`afterglow.js`) |
 | `build.sh` | builds `dist/` (clang + wasm-ld, wasm32, freestanding; no libc, no maths library) |
 | `test/engine.mjs` | the WebAssembly engine under Node |
 | `test/smoke.mjs` | ATELIER in headless Chromium: plays, chords, arp, FX, kits, pictures at iPad sizes |
@@ -33,6 +37,8 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `test/flac.mjs` | flac.js against files ffmpeg made from made-up signals (`test/flac/`): every sample, every subframe kind |
 | `test/mine.mjs` | MY SOUNDS in headless Chromium: zips added, sounds played, kept after a reload, a pack removed (NOFLAC=1: as a browser that refuses FLAC); one's own kits in DRUMS |
 | `test/drums.mjs` | DRUMS in the engine under Node: a part of another kit on a pad, PITCH, DECAY, TONE, LEVEL, the hats' choke, the groove's timing, faders, swing, FILL |
+| `test/loops.mjs` | the loops in the iPad build under Node, as the song view drives them: the snapshot's loop part, the click, count-in, a take closed on the bar line, playback, layers, UNDO, REC held, mute, a second track, stop and play, clear |
+| `test/afterglow.mjs` | AFTERGLOW for iPad in headless Chromium: the grid's colours, a kit's 4 x 4, a loop laid and played back, layers, UNDO, mute, a second track, stop, clear, the switches, sounds, macros, levels, a reload, MY SOUNDS on two tracks, pictures at iPad sizes |
 | `test/drumspage.mjs` | DRUMS in headless Chromium: the switch, pads, part swap, knobs, parts browser, GROOVE page, PLAY, FILL, the groove under the keys, kept after a reload |
 | `tools/packcheck.mjs` | the same code over real packs on a computer: what each gives, the storage and memory it needs |
 
@@ -45,13 +51,15 @@ node ipad/test/packs.mjs
 node ipad/test/slots.mjs
 node ipad/test/flac.mjs
 node ipad/test/drums.mjs
+node ipad/test/loops.mjs
 python3 -m http.server -d ipad/dist 8099 &
 node ipad/test/smoke.mjs            # FALLBACK=1 tests the page without AudioWorklet
 node ipad/test/mine.mjs             # (and here)
 node ipad/test/drumspage.mjs        # (and here)
+node ipad/test/afterglow.mjs        # (and here)
 ```
 
-The built `dist/atelier/` is what goes on evanlusky.com/atelier/.
+The built `dist/atelier/` is what goes on evanlusky.com/atelier/, `dist/afterglow/` on evanlusky.com/afterglow/.
 
 ## Sounds
 
@@ -87,3 +95,36 @@ Player's browser to DRUMS (a kit the Player had is moved there once).
   to bar, the same each time round four bars) and the pads it plays. FILL, held, rolls the snare to the toms; the bar
   after it opens with a crash. It runs on the loops' clock (`app/ag_loops.h`), so a groove and the keys keep time
   together, and the PLAYER shows ■ GROOVE to stop it.
+
+## AFTERGLOW for iPad (0.1)
+
+After NOISE, played the way NOISE played, with AFTERGLOW's engine and its loops. The grid plays the selected track;
+the song view beside it (above it, upright) shows the four tracks.
+
+- **The grid.** 5 x 5 in fourths from the key's root (or only the scale's notes: SCALE ONLY). A pad's colour is the
+  sound's two colours round the octave (NOISE: the gradient at the note's place in the octave), the root white, a note
+  out of the key dark slate (NOISE's `0x373744`) and still playable. A kit plays on a 4 x 4 in its pads' own colours,
+  with their names. What a track plays lights its pads, a loop's notes too. The one-tap switches below it: OCT − / +
+  (the track's octave), SCALE ONLY, CHORDS (Smart Chords), ARP (the three-layer arp), SUSTAIN (held).
+- **The tracks.** Each: its number and sound (tap: the grid plays it; the header's ◀ ▶ and the sound's name choose
+  its sound, built-in or one's own), its loop's square, its line (bars and layers), its sound's three macros (drag
+  across; a double tap: the middle), its level (a fader with a meter in it; a double tap: 0.8), M (mute) and ✕ (two
+  taps: the loop goes). Defaults as the FM-1's: AFTERGLOW, WARM PAD, SUB PRESS, GLOW 808.
+- **A loop.** The track's square is the FM-1's REC button for that track (it also selects it): a tap on an empty one
+  gives a bar of count-in (a red dot with the beats to go), then the take (a red ring); a tap closes it on the bar line
+  nearest (1 to 8 bars; later loops 1, 2, 4 or 8 times the first one's bars, so they line up); a tap on a loop lays a
+  layer over it (red ring round the pie) until the next tap; held a second, the last layer goes (a white ring fills
+  while it is held). While a loop plays its square is a pie going round in the track's colour, its bars in the middle
+  and a dot a layer; stopped, it is filled. The loops keep the touches, so they play through Smart Chords and the arp
+  and follow the tempo.
+- **The transport.** PLAY (the loops stop, or play from the top; no loop yet: the selected sound's phrase), REC (the
+  selected track's, held a second: undo), UNDO, the bar and beat (or the count-in), CLICK (RECORDING, ALWAYS, COUNT-IN,
+  OFF: no count-in), CLEAR ALL (two taps). The player's messages show under it (as the FM-1's screen says them).
+- The loops live in memory: they go with a reload (keeping and exporting them comes later). The settings (sounds,
+  macros, levels, mutes, octaves, switches, key, tempo, click) are kept.
+- MY SOUNDS is ATELIER's: the same storage on the same site, so a pack added in either is in both.
+- The page's own copy of the engine never plays, so it never takes PE_SELECT: `g_view` (`agp_view`, iPad build only)
+  tells it the track the grid shows, so a kit's 4 x 4 and a melodic 5 x 5 come out right.
+- Found with it: a loop whose last block of a time round ended right on its end (at 48 kHz and 128 frames, every time
+  at 100 or 120 BPM) went silent from its second time round, on the FM-1 too (there now and then). `lp_block` now goes
+  round on `b == L`; `bench/looptest.c` and `test/loops.mjs` check it.

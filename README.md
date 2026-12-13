@@ -151,6 +151,9 @@ loops with it.
   red while it is laid; the status line shows the bar and the beat. REC is lit while a loop or a layer is laid and
   blinks through the count-in; PLAY is green while the loops or the phrase play.
 - The loops live in memory: they go when the FM-1 is switched off (keeping them comes later).
+- A block of audio that ends right on a loop's end takes it round too. (Before, the loop went silent from its second
+  time round when that happened: now and then on the FM-1, every time at 48 kHz on the iPad at 100 or 120 BPM. Found
+  by AFTERGLOW for iPad's tests; `bench/looptest.c` checks it.)
 
 ## The pad's screens
 

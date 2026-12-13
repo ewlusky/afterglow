@@ -45,7 +45,8 @@ static void block(void)
   blk++;
 }
 static void blocks(int n) { for (int i = 0; i < n; i++) block(); }
-static double beat_blocks(void) { return SRATE * 60.0 / (double)ag_prm.tempo / BLK; }   /* blocks a beat */
+static float srate = SRATE;                         /* (the last check runs at the iPad's 48 kHz) */
+static double beat_blocks(void) { return srate * 60.0 / (double)ag_prm.tempo / BLK; }   /* blocks a beat */
 static void wait_beats(double b) { blocks((int)(b * beat_blocks() + 0.5)); }
 static void key(int k, int vel) { agp_post(PE_KEY, k, vel); }
 static int ons(int from, int to, int track, int *note, int *at, int max)   /* the notes started in blocks [from, to) */
@@ -59,7 +60,7 @@ static int sounding(void) { int n = 0; for (int i = 0; i < AG_VOICES; i++) if (a
 
 static void reset(int click)
 {
-  ag_engine_init(SRATE); agp_init(SRATE);
+  ag_engine_init(srate); agp_init(srate);
   agp_post(PE_PANIC, 0, 0); blocks(2);
   memset((void *)&agp_set, 0, sizeof agp_set);
   ag_prm.tr[0].sound = 0; ag_prm.tr[1].sound = 21; ag_prm.tr[2].sound = 10; ag_prm.tr[3].sound = 28;   /* AFTERGLOW, WARM PAD, SUB PRESS, GLOW 808 */
@@ -457,6 +458,23 @@ int main(void)
     agp_set.ch[0].on = 0;
     agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
     CHECK(sounding() == 0, "cleared: nothing left sounding");
+  }
+  /* ---------------------------------------------------------------- a block that ends right on a loop's end */
+  /* (48 kHz, 256 frames a block, 120 BPM: a bar is 375 blocks, so the last block of every time round ends right on the
+     loop's end. It has to go round all the same, or from the second time on the loop is silent.) */
+  {
+    srate = 48000.0f;
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(2);
+    for (int i = 0; i < 3; i++) { key(5 + i, 100); wait_beats(0.5); key(5 + i, 0); wait_beats(0.5); }
+    wait_beats(0.8);
+    agp_post(PE_REC, 0, 0); wait_beats(0.5);
+    CHECK(agp_st.lp_st[0] == AGL_PLAY && agp_st.lp_bars[0] == 1, "48 kHz: a loop of 1 bar (st %d, %d bars)", agp_st.lp_st[0], agp_st.lp_bars[0]);
+    int from = blk; wait_beats(4 * 4);
+    int n = ons(from, blk, 0, 0, 0, 64);
+    CHECK(n == 12, "48 kHz, a bar a whole number of blocks: four times round, every time its three notes (%d of 12)", n);
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
+    srate = SRATE;
   }
   printf("%d of %d checks passed\n", checks - fails, checks);
   return fails ? 1 : 0;

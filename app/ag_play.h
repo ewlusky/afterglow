@@ -208,6 +208,10 @@ void agp_pad_wants(int32_t *grid, int32_t *hide, int32_t *key, int32_t *oct);
 
 /* ---- the grid, for the picture and the pad's colours (they only read) ----------------------------------------- */
 int   agp_grid_n(void);                                   /* pads a side: 5 or 4 (a kit) */
+#ifdef AG_PCM
+void  agp_view(int track);                               /* (the iPad page's copy that never plays) the track its
+                                                           grid shows: the selected one, as PE_SELECT makes it */
+#endif
 int   agp_grid_note(int track, int col, int row);         /* the note a pad plays (row 0 = the bottom one) */
 void  agp_note_pos(int track, int note, float pitch, float *u, float *v);   /* where a sounding note sits, in pads */
 int   agp_in_scale(int note);

@@ -23,7 +23,13 @@ jobs:
         run: node ipad/test/flac.mjs
       - name: Drums test (parts, their knobs, the groove)
         run: node ipad/test/drums.mjs
+      - name: Loops test (AFTERGLOW for iPad's song view)
+        run: node ipad/test/loops.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: atelier
           path: ipad/dist/atelier
+      - uses: actions/upload-artifact@v4
+        with:
+          name: afterglow-ipad
+          path: ipad/dist/afterglow

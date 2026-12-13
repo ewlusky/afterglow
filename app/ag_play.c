@@ -410,6 +410,9 @@ void agp_pad_wants(int32_t *grid, int32_t *hide, int32_t *key, int32_t *oct)
   *key = ly == LY_4 ? 0 : agp_set.key; *oct = ly == LY_4 ? 0 : agp_set.grid_oct;
 }
 int agp_grid_n(void) { return layout() == LY_4 ? 4 : 5; }
+#ifdef AG_PCM
+void agp_view(int track) { select_track(track); }
+#endif
 static int sc_id(void) { int sc = agp_set.scale; return sc < 0 || sc >= AGP_SCALES ? AGP_SCALES - 1 : sc; }
 static int lay_scale(void) { return layout() == LY_KEY ? sc_id() : AGP_SCALES - 1; }   /* the scale the pads are laid out in */
 static int key_base(void) { return layout() == LY_4 ? 36 : 48 + 12 * agp_set.grid_oct + agp_set.key; }
