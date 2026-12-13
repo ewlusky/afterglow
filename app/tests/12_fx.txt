@@ -1,0 +1,218 @@
+# AFTERGLOW FM-1 in the host simulator: the pad's FX screen (0.8, any AFTERGLOW GRID with screens: a 5 x 5 of ours).
+# Four XY zones, a quarter of the pad each (two by two pads, the middle row and column dark): the FX page's slots 1, 3,
+# 5 and 7 (LOW & HIGH, CRUSH LOW, DUB DELAY and VARIVERB as they come). A finger in a zone opens its effect where it
+# is: X left to right, Y bottom to top (the slot's own X and Y, as K1 and K2), pressing harder its depth on top of Z;
+# let go, the effect's own tail rings. Two taps latch a zone where the finger leaves it (pulsing), two more let it go.
+# A zone's LEDs are x 0..800 or 1200..2000 (y the same); the middle row and column are the nearest zone's edge.
+wait 700
+master 4096
+wav fx_screen.wav
+peakreset
+tap GLO
+expect page 1
+turn K1 1
+wait 50
+expect usb_host 1
+tap HOME
+expect page 0
+usbh plug Lightpad_Block
+wait 1500
+expect pad_to 1
+grid on
+wait 100
+expect grid_state 5
+listen
+# the five: FX made now (lit), then FX: a 5 x 5 of ours (MODE 1)
+grid side down
+wait 600
+expect pad_menu 1
+expect padlook3 1
+grid touch 1 0 1400 200 500
+grid touch 3 0 1400 200 0
+wait 30
+grid side up
+wait 30
+expect pad_scr 3
+expect pad_mode 1
+said PAD SCREEN FX
+# at rest: each zone dim in its effect's colour, solid; the pad where its X and Y are, whiter (LOW & HIGH X 25 Y 30:
+# its lower left; CRUSH LOW 55 75: upper right; DUB DELAY 40 90: upper left; VARIVERB 60 30: lower right)
+expect padlook0 1
+expect padrgb0 0x3F3A0B
+expect padrgb1 0x3F3A0B
+expect padrgb5 0x939075
+expect padrgb3 0x193E3D
+expect padlook4 1
+expect padrgb15 0x798893
+expect padrgb16 0x122C3F
+expect padlook24 1
+expect padlook2 -1
+expect padlook7 -1
+expect padlook10 -1
+expect padlook12 -1
+expect padlook14 -1
+expect padlook22 -1
+expect fxbusy 0
+shot fx_screen.png
+# a finger in the top left zone at x 400, y 400 (X 50, Y 50): LOW & HIGH opens there, bright, the knobs edit it
+key 7 down 100
+wait 100
+grid touch 1 1 400 400 500
+wait 200
+expect fxx0 50
+expect fxy0 50
+expect fxcur 0
+expect fxon0 >90
+expect fxpress0 0
+# (said with its macros' names where they fit the FM-1's top line, else as X and Y)
+said LOW & HIGH X 50 Y 50
+expect padrgb0 0xFFE82C
+expect padlook0 1
+shot fx_open.png
+# moved to the top left corner and pressed harder: X 0, Y 100, its depth up with the pressure
+grid touch 2 1 0 0 800
+wait 50
+expect fxx0 0
+expect fxy0 100
+expect fxpress0 80
+expect fxz0 20
+# let go: the filter closes in its own 11 ms; the FM-1 says where the finger left it
+grid touch 3 1 0 0 0
+wait 100
+expect fxon0 0
+expect fxpress0 0
+said LOW & HIGH X 0 Y 100
+# DUB DELAY (bottom left): open, then let go: its repeats ring on (the zone fades with them)
+grid touch 1 2 400 1600 500
+wait 300
+said DUB DELAY CUTOFF 50 RES/TIME 50
+expect fxx4 50
+expect fxy4 50
+expect fxon4 >90
+grid touch 3 2 400 1600 0
+wait 300
+expect fxon4 0
+expect fxtail4 >50
+expect padlook15 1
+# two taps on VARIVERB (bottom right): latched where the finger left it, on without a finger, pulsing
+grid touch 1 3 1600 1600 400
+wait 60
+grid touch 3 3 1600 1600 0
+wait 100
+grid touch 1 3 1600 1600 400
+wait 60
+said VARIVERB LATCHED
+grid touch 3 3 1600 1600 0
+wait 200
+expect fxlat6 1
+expect fxon6 >90
+expect padlook18 3
+expect padlook24 3
+expect padlook15 1
+shot fx_latched.png
+# a touch on a latched zone moves it and it stays latched: the top right corner, X 100 Y 100
+grid touch 1 4 2000 1200 400
+wait 50
+grid touch 3 4 2000 1200 0
+wait 400
+expect fxlat6 1
+expect fxx6 100
+expect fxy6 100
+# two taps again: let go; its room rings on
+grid touch 1 3 1600 1600 400
+wait 60
+grid touch 3 3 1600 1600 0
+wait 100
+grid touch 1 3 1600 1600 400
+wait 60
+said VARIVERB LET GO
+grid touch 3 3 1600 1600 0
+wait 200
+expect fxlat6 0
+expect fxon6 0
+expect fxtail6 >50
+expect padlook18 1
+# a slow tap is no tap: a slow one, then a quick one, latch nothing; nor two quick ones half a second apart
+grid touch 1 5 1600 400 400
+wait 400
+grid touch 3 5 1600 400 0
+wait 50
+grid touch 1 5 1600 400 400
+wait 60
+grid touch 3 5 1600 400 0
+wait 500
+grid touch 1 5 1600 400 400
+wait 60
+grid touch 3 5 1600 400 0
+wait 100
+expect fxlat2 0
+wait 400
+# the middle row and column: the nearest zone's edge (x 1050, y 900: CRUSH LOW, X 0 Y 0)
+grid touch 1 6 1050 900 500
+wait 50
+expect fxcur 2
+expect fxx2 0
+expect fxy2 0
+expect fxon2 >90
+grid touch 3 6 1050 900 0
+wait 100
+expect fxon2 0
+# two fingers on one zone: it lets go with the last of them
+grid touch 1 7 300 300 500
+grid touch 1 8 500 500 500
+wait 200
+expect fxon0 >90
+grid touch 3 7 300 300 0
+wait 100
+expect fxon0 >90
+grid touch 3 8 500 500 0
+wait 100
+expect fxon0 0
+# a finger still on a zone when the screen goes (PLAY from the five): its effect lets go
+grid touch 1 9 1600 400 500
+wait 100
+expect fxon2 >90
+grid side down
+wait 600
+grid touch 1 10 200 200 500
+grid touch 3 10 200 200 0
+wait 30
+grid side up
+wait 50
+expect pad_scr 0
+expect pad_mode 0
+wait 100
+expect fxon2 0
+grid touch 3 9 1600 400 0
+wait 50
+expect fxon2 0
+key 7 up
+# SAVE keeps the zones' X and Y (the slots' own), never a latch: DUB DELAY latched, saved, restarted
+grid side down
+wait 600
+grid touch 1 11 1400 200 500
+grid touch 3 11 1400 200 0
+wait 30
+grid side up
+wait 30
+expect pad_scr 3
+grid touch 1 12 800 1200 400
+wait 60
+grid touch 3 12 800 1200 0
+wait 100
+grid touch 1 12 800 1200 400
+wait 60
+grid touch 3 12 800 1200 0
+wait 100
+expect fxlat4 1
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 700
+expect fxx4 100
+expect fxy4 100
+expect fxx0 62
+expect fxy0 38
+expect fxlat4 0
+expect cuts 0

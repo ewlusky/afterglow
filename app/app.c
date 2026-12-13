@@ -2151,11 +2151,18 @@ static int gw_glow_step(void)
  * while the arp plays). A finger on a lane holds it (whiter): moved sideways it turns the hits a step for every two LEDs
  * (the dots follow the finger); up or down, a hit more or fewer for every LED (on top of DENSITY); a tap mutes the layer
  * or brings it back (grey: muted); held still a second, the layer is as its preset has it again. The FM-1 says the
- * layer's hits, its turn and whether it is muted; SAVE keeps them; another PRESET starts its layers afresh. */
+ * layer's hits, its turn and whether it is muted; SAVE keeps them; another PRESET starts its layers afresh.
+ * (0.8, any AFTERGLOW GRID with screens: drawn as a 5 x 5 of ours) FX: four XY zones, a quarter of the pad each (two by
+ * two pads; the middle row and column dark, a touch there the nearest zone's edge), the FX page's slots 1, 3, 5 and 7:
+ * LOW & HIGH, CRUSH LOW, DUB DELAY and VARIVERB as they come (four processors: all four can be on at once; SELECT on the
+ * FX page gives a slot another effect). A zone is its effect's colour: dim at rest, bright while open, fading with its
+ * tail; the pad where its X and Y are lit whiter. A finger in a zone opens its effect where it is: X left to right, Y
+ * bottom to top (the slot's first two knobs: they show where the finger left them), pressing harder its depth on top of
+ * Z; let go, its own tail rings. Two taps latch it where the finger leaves it (pulsing), two more let it go. */
 enum { GW_SCR_PLAY, GW_SCR_CHORDS, GW_SCR_ARP, GW_SCR_FX, GW_SCR_TRACKS, GW_SCRS };
 static const char *const GW_SCR_NAME[GW_SCRS] = {"PLAY", "CHORDS", "ARP", "FX", "TRACKS"};
 static const uint32_t GW_SCR_COL[GW_SCRS] = {0u, 0xFFB000u, 0x00C8FFu, 0xFF3CC8u, 0xFFFFFFu};   /* (PLAY: the track's) */
-#define GW_SCR_MADE ((1u << GW_SCR_PLAY) | (1u << GW_SCR_CHORDS) | (1u << GW_SCR_ARP) | (1u << GW_SCR_TRACKS))   /* made so far */
+#define GW_SCR_MADE ((1u << GW_SCRS) - 1u)   /* made so far: all five (0.8) */
 #define GW_PS_REC 1                      /* what a finger holds on TRACKS: a track's loop (its REC down), + the track */
 #define GW_PS_LEVEL 5                    /* a track's LEVEL, + the track */
 #define GW_PS_LANE 9                     /* (ARP) a lane, + the layer */
@@ -2163,6 +2170,10 @@ static const uint32_t GW_SCR_COL[GW_SCRS] = {0u, 0xFFB000u, 0x00C8FFu, 0xFF3CC8u
 #define GW_PS_LANE_HIT 133               /* a hit more or fewer for every LED moved up or down */
 #define GW_PS_LANE_LOCK 100              /* how far a finger moves before its way (sideways, up or down) is fixed */
 #define GW_PS_LANE_LEAD 320              /* the words' time on the way to the pad, in 1/16 ms (20 ms) */
+#define GW_PS_FX 12                      /* (FX) a zone: + the zone, 0..3 (top left, top right, bottom left, bottom right) */
+#define GW_PS_FX_SLOT(q) ((q) * 2)       /* its slot: the FX page's 1, 3, 5 and 7 (a filter, a crusher, a delay, the room) */
+#define GW_PS_FX_TAP 250u                /* a tap: down and up within (ms) */
+#define GW_PS_FX_TWO 350u                /* two taps: the second down within this of the first one's let-go (ms) */
 #define GW_PS_COL 16                     /* (CHORDS) a column's zone: + degree * 3 + zone (0 triad, 1 seventh, 2 ninth) */
 #define GW_PS_STRUM 40                   /* the strip */
 #define GW_PS_STR_MAX 16                 /* strings at most */
@@ -2184,6 +2195,13 @@ static struct {
     uint32_t w[25];                      /* the words painted, pad 0 top left (the FM-1's picture draws them) */
 } gw_ps = {GW_SCR_PLAY, 0, -1, -1};
 
+static struct {                         /* (FX) the zones' fingers and taps */
+    uint8_t n[4];                        /* fingers on each zone */
+    uint8_t two[16];                     /* a finger's landing was the second of two taps (it latched or let go) */
+    uint32_t tap[4];                     /* when a zone's last tap let go (0: none, or it was the second of two) */
+    uint32_t down[16];                   /* when each finger landed */
+} gw_fxz;
+static void gw_ps_fx_up(int id, int q, uint32_t now);
 static int gw_ps_up(void) { return agrid.state == AGRID_ON && (gw_ps.menu || gw_ps.scr != GW_SCR_PLAY); }
 static uint32_t gw_ps_word(int look, uint32_t c) { return AGRID_OWN | AGRID_LOOK(look) | (c & 0xFFFFFFu); }
 static void gw_ps_mode(int m, uint32_t now)  /* the pad told what it is: again every 2 s while a screen is up */
@@ -2200,6 +2218,8 @@ static void gw_ps_release(void)          /* what the fingers hold, let go (a loo
     for (i = 0; i < 16; i++) {
         if (gw_ps.held[i] >= GW_PS_REC && gw_ps.held[i] < GW_PS_REC + AG_TRACKS)
             gw_post(PE_BTN_REC, 0, 0);
+        else if (gw_ps.held[i] >= GW_PS_FX && gw_ps.held[i] < GW_PS_FX + 4)
+            gw_ps_fx_up(i, gw_ps.held[i] - GW_PS_FX, 0u);
         else if (gw_ps.held[i] >= GW_PS_COL)
             gw_post(PE_SCR_OFF, i, 128);
         gw_ps.held[i] = 0;
@@ -2419,6 +2439,89 @@ static void gw_ps_lanes_hold(uint32_t now)   /* a finger held still on a lane a 
         }
     }
 }
+/* FX: a finger's zone (the middle row and column go to the nearest), and where it is in it as the slot's X (left to
+   right) and Y (bottom to top), 0..100: a zone's LEDs are x 0..800 or 1200..2000, y the same; past them, its edge */
+static int gw_ps_fx_zone(int x, int y) { return (x >= 1000) + 2 * (y >= 1000); }
+static void gw_ps_fx_at(int q, const agrid_tch *t)
+{
+    int s = GW_PS_FX_SLOT(q);
+    int vx = clamp((t->x - ((q & 1) ? 1200 : 0)) / 8, 0, 100), vy = clamp(100 - (t->y - ((q & 2) ? 1200 : 0)) / 8, 0, 100);
+    gw_set.fx[s][1] = (uint8_t)vx;       /* (the slot's own X and Y, as K1 and K2 turn them; SAVE keeps them) */
+    gw_set.fx[s][2] = (uint8_t)vy;
+    ag_prm.fx[s].x = (float)vx * 0.01f;
+    ag_prm.fx[s].y = (float)vy * 0.01f;
+}
+static void gw_ps_fx_say(int s, const char *how)   /* "LOW & HIGH", then "CUTOFF 50 RESONANCE 30" (if it fits the
+                                                     FM-1's top line; else "X 50 Y 30"), or how */
+{
+    gw_txt a, b;
+    int k = gw_set.fx[s][0];
+    gw_t0(&a);
+    gw_ts(&a, ag_fx_name(k));
+    gw_t0(&b);
+    if (how)
+        gw_ts(&b, how);
+    else {
+        gw_ts(&b, ag_fx_macro(k, 0));
+        gw_ts(&b, " ");
+        gw_ti(&b, gw_set.fx[s][1]);
+        gw_ts(&b, " ");
+        gw_ts(&b, ag_fx_macro(k, 1));
+        gw_ts(&b, " ");
+        gw_ti(&b, gw_set.fx[s][2]);
+        if (b.n > 23u || 13 + text_w(&FONT_B, a.t) + text_w(&FONT_B, b.t) > 234) {   /* (too long: X and Y) */
+            gw_t0(&b);
+            gw_ts(&b, "X ");
+            gw_ti(&b, gw_set.fx[s][1]);
+            gw_ts(&b, " Y ");
+            gw_ti(&b, gw_set.fx[s][2]);
+        }
+    }
+    app_say(a.t, b.t);
+}
+static void gw_ps_fx_down(const agrid_tch *t, uint32_t now)
+{
+    int id = t->id & 15, q = gw_ps_fx_zone(t->x, t->y), s = GW_PS_FX_SLOT(q);
+    gw_ps.held[id] = (uint8_t)(GW_PS_FX + q);
+    gw_fxz.down[id] = now;
+    gw_fxz.two[id] = 0;
+    if (gw_fxz.n[q] < 16)
+        gw_fxz.n[q]++;
+    gw_ps_fx_at(q, t);
+    ag_prm.fx[s].press = 0.0f;
+    gw_ui.fx_cur = (uint8_t)s;           /* (the FX page's knobs edit it now) */
+    if (gw_fxz.tap[q] && now - gw_fxz.tap[q] <= GW_PS_FX_TWO) {   /* the second of two taps: latched, or let go */
+        gw_fxz.tap[q] = 0;
+        gw_fxz.two[id] = 1;
+        gw_ui.fx_lat ^= (uint8_t)(1u << s);
+        gw_apply();
+        gw_ps_fx_say(s, gw_ui.fx_lat >> s & 1u ? "LATCHED" : "LET GO");
+    } else
+        gw_ps_fx_say(s, 0);
+    gw_post(PE_FX, s, 1);
+}
+static void gw_ps_fx_move(const agrid_tch *t, int q)
+{
+    gw_ps_fx_at(q, t);                   /* (a finger keeps its zone wherever it goes: past it, the zone's edge) */
+    ag_prm.fx[GW_PS_FX_SLOT(q)].press = (float)clamp(t->z, 0, 1000) * 0.001f;
+}
+static void gw_ps_fx_up(int id, int q, uint32_t now)   /* (now 0: the screen went, not a let-go) */
+{
+    int s = GW_PS_FX_SLOT(q);
+    if (gw_fxz.n[q])
+        gw_fxz.n[q]--;
+    if (!gw_fxz.n[q] || !now) {          /* the last finger on it: its effect lets go, its tail rings (latched: on) */
+        gw_fxz.n[q] = 0;
+        gw_post(PE_FX, s, 0);
+        ag_prm.fx[s].press = 0.0f;
+    }
+    if (now) {
+        gw_fxz.tap[q] = !gw_fxz.two[id] && now - gw_fxz.down[id] <= GW_PS_FX_TAP ? (now | 1u) : 0u;
+        if (!gw_fxz.two[id])
+            gw_ps_fx_say(s, 0);          /* (where the finger left it) */
+    }
+    gw_fxz.two[id] = 0;
+}
 static void gw_ps_touch(const agrid_tch *t, uint32_t now)
 {
     int id = t->id & 15, col = clamp(t->x / 400, 0, 4), row = clamp(t->y / 400, 0, 4), h = gw_ps.held[id];
@@ -2427,10 +2530,17 @@ static void gw_ps_touch(const agrid_tch *t, uint32_t now)
         gw_ps.held[id] = 0;
         h = 0;
     }
+    if (h >= GW_PS_FX && h < GW_PS_FX + 4 && t->kind == 1) {
+        gw_ps_fx_up(id, h - GW_PS_FX, now);
+        gw_ps.held[id] = 0;
+        h = 0;
+    }
     if (t->kind == 3) {                  /* let go */
         gw_ps.held[id] = 0;
         if (h >= GW_PS_LANE && h < GW_PS_LANE + AGA_LAYERS)
             gw_ps_lanes_up(id, h - GW_PS_LANE);
+        else if (h >= GW_PS_FX && h < GW_PS_FX + 4)
+            gw_ps_fx_up(id, h - GW_PS_FX, now);
         else if (h >= GW_PS_COL)
             gw_post(PE_SCR_OFF, id, gw_ps_strike(t->z));
         else if (h >= GW_PS_REC && h < GW_PS_REC + AG_TRACKS)
@@ -2467,6 +2577,8 @@ static void gw_ps_touch(const agrid_tch *t, uint32_t now)
             gw_ps_level(h - GW_PS_LEVEL, t->y);
         else if (h >= GW_PS_LANE && h < GW_PS_LANE + AGA_LAYERS)
             gw_ps_lanes_move(t, h - GW_PS_LANE);
+        else if (h >= GW_PS_FX && h < GW_PS_FX + 4)
+            gw_ps_fx_move(t, h - GW_PS_FX);
         else if (h >= GW_PS_COL)
             gw_ps_chords_move(t, h, now);
         return;
@@ -2477,6 +2589,10 @@ static void gw_ps_touch(const agrid_tch *t, uint32_t now)
     }
     if (gw_ps.scr == GW_SCR_ARP) {
         gw_ps_lanes_down(t, now);
+        return;
+    }
+    if (gw_ps.scr == GW_SCR_FX) {
+        gw_ps_fx_down(t, now);
         return;
     }
     if (gw_ps.scr != GW_SCR_TRACKS) {    /* a touch for our screen with PLAY up: the pad missed MODE 0, it is told again */
@@ -2550,6 +2666,20 @@ static void gw_ps_tracks_words(uint32_t *w, uint32_t now)
         gw_ps.clear_t = 0;
     w[24] = gw_ps.clear_t ? gw_ps_word(AGRID_BLINK, GW_PS_RED)
           : agp_st.lp_any ? gw_ps_word(AGRID_DARK, GW_PS_RED) : 0u;
+}
+static void gw_ps_fx_words(uint32_t *w)  /* FX: four zones of two by two pads, the middle row and column dark */
+{
+    int q, i, j;
+    for (q = 0; q < 4; q++) {
+        int s = GW_PS_FX_SLOT(q), lat = (int)(gw_ui.fx_lat >> s & 1u);
+        int px = gw_set.fx[s][1] >= 50, py = gw_set.fx[s][2] < 50;   /* the pad where X and Y are: right; lower */
+        int b = ag_st.fx_lvl[s] > 0.05f ? 256 : 64 + 32 * (int)(ag_st.fx_tail[s] * 6.0f + 0.5f);   /* (a tail: 6 steps) */
+        uint32_t c = gw_mix(0u, ag_fx_col(gw_set.fx[s][0], 0), clamp(b, 0, 256));
+        for (j = 0; j < 2; j++)
+            for (i = 0; i < 2; i++)
+                w[((q >> 1) * 3 + j) * 5 + (q & 1) * 3 + i] =
+                    gw_ps_word(lat ? AGRID_PULSE : AGRID_SOLID, i == px && j == py ? gw_mix(c, 0xFFFFFFu, 112) : c);
+    }
 }
 static void gw_ps_chords_words(uint32_t *w)  /* MODE 2: seven columns (+ zones held), the strip's colour and strings */
 {
@@ -2654,7 +2784,9 @@ static int gw_screens(uint32_t now)
         gw_ps_lanes_hold(now);
         if (gw_ps_lanes_words(w))        /* (the pad's playheads set right again every 4 s) */
             key = gw_h(key, now >> 12);
-    } else
+    } else if (gw_ps.scr == GW_SCR_FX)
+        gw_ps_fx_words(w);
+    else
         gw_ps_tracks_words(w, now);
     key = gw_h(key, (uint32_t)lay);
     for (i = 0; i < 25; i++)
@@ -3773,6 +3905,8 @@ int app_expect(const char *what, int *got)
             *got = gw_set.fx[s][3];
         else if (!strncmp(what, "fxlat", 5))
             *got = (int)(gw_ui.fx_lat >> s & 1u);
+        else if (!strncmp(what, "fxpress", 7))      /* (0.8) a pad finger's pressure on it, in hundredths */
+            *got = (int)(ag_prm.fx[s].press * 100.0f + 0.5f);
         else if (!strncmp(what, "fxon", 4))          /* its effect open, in hundredths */
             *got = (int)(ag_st.fx_lvl[s] * 100.0f + 0.5f);
         else if (!strncmp(what, "fxtail", 6))

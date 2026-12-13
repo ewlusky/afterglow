@@ -32,7 +32,7 @@ wait 50
 expect sel 1
 expect pad_menu 0
 expect pad_scr 0
-# held: the five screen pads (PLAY pulses: it is up; CHORDS lit; ARP and FX dim: not made yet; TRACKS white); the pad
+# held: the five screen pads (PLAY pulses: it is up; CHORDS, ARP and FX lit; TRACKS white); the pad
 # shows our screen
 grid side down
 wait 400
@@ -44,7 +44,7 @@ said PAD SCREENS
 expect padlook0 3
 expect padlook1 1
 expect padlook2 1
-expect padlook3 5
+expect padlook3 1
 expect padlook4 1
 expect padrgb4 0xFFFFFF
 expect padlook5 -1
@@ -173,7 +173,7 @@ expect lpany 0
 said ALL LOOPS CLEARED
 expect padlook0 2
 expect padlook24 -1
-# a screen not made yet (FX): said so, TRACKS stays
+# FX (0.8): a 5 x 5 of ours too, so this pad's older program (version 2) has it; then TRACKS again
 grid side down
 wait 600
 expect pad_menu 1
@@ -183,10 +183,22 @@ wait 20
 grid side up
 wait 30
 expect pad_menu 0
-expect pad_scr 4
-said FX COMES NEXT
+expect pad_scr 3
+said PAD SCREEN FX
 grid touch 3 6 1400 200 0
 wait 20
+expect pad_scr 3
+expect pad_mode 1
+expect padlook0 1
+expect padlook12 -1
+expect fxon0 0
+grid side down
+wait 600
+grid touch 1 6 1800 200 500
+grid touch 3 6 1800 200 0
+wait 20
+grid side up
+wait 30
 expect pad_scr 4
 # CHORDS with this pad's older program (version 2: no chord columns): relink it, TRACKS stays
 grid side down
