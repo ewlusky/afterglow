@@ -76,7 +76,9 @@ typedef struct {
   int32_t feel;                       /* 0 SOFT, 1 MEDIUM, 2 FIRM: how a strike becomes a level */
   float tempo;                        /* beats a minute: the echo's time, a kit's rolls */
   int32_t speaker;                    /* 1: the FM-1's own speaker plays (nothing in the jack, no computer recording): one
-                                         channel, without the lows it cannot play (ag_block_end) */
+                                         channel, in the speaker's voice (spk_voice.h, ag_block_end) */
+  float room;                         /* how far past 1 the output may go before the app's output clips: 1 at MASTER's
+                                         top, more below it (at most 16). The speaker's voice limits to it */
   ag_fx_slot fx[AG_FX_SLOTS];         /* the FX pad's seven slots (ag_fx.h) */
 } ag_params;
 extern ag_params ag_prm;
