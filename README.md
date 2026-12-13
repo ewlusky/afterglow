@@ -8,9 +8,9 @@ finger free to glide, press and slide. It takes what NOISE and ROLI Studio did w
 chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, ROLI
 Studio's fourteen touch effects, and Studio's two note modules, Smart Chords and the three-layer arp.
 
-Status: **0.3, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
-0.3 adds the FX page (Studio's touch effects, punched in from the FM-1's top row of keys), Smart Chords on SEQ and
-Studio's three-layer arp on ARP.
+Status: **0.4, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
+0.3 the FX page (Studio's touch effects, punched in from the FM-1's top row of keys), Smart Chords on SEQ and Studio's
+three-layer arp on ARP; 0.4 adds a loop on every track, laid with REC and played with PLAY, in bars that line up.
 
 ## Playing it
 
@@ -27,7 +27,8 @@ Studio's three-layer arp on ARP.
 | OCT- / OCT+ | the keys and the pad an octave down or up (both: the middle); FX + OCT: the key |
 | SEQ | tapped: the selected track's chords on or off; held: the CHORDS page (see below) |
 | ARP | tapped: the selected track's arp on or off; held: the ARP page (see below) |
-| PLAY | the selected track plays a phrase of its sound, round and round: a way to hear a sound without a pad |
+| REC | lays the selected track's loop, or a layer over it; held a second: the last layer off; FX + REC: the loop goes (see Loops) |
+| PLAY | the loops stop, or play from the top; with no loop, the selected track plays a phrase of its sound, round and round (a way to hear a sound without a pad); FX + PLAY twice: every loop goes |
 | GLO | PAD LINK (Bluetooth or the USB port behind a powered hub), then SETUP, then back |
 | HOME held | PAD CHECK: what the pad is and the five values of the last touch |
 | SAVE | keeps the settings (on PAD LINK: links the pad picked) |
@@ -110,6 +111,36 @@ heaviest voice), three chords held run at 65 % load, every preset of the arp at 
 100, OCTAVES 4, TEMPO 180, three chords held) at 66 % (67 % at the peak), two tracks' arps at once the same, with no
 dropout.
 
+## Loops
+
+Every track keeps a loop, laid from the keys or the pad. A loop keeps the touches, not the sound: each note, its strike,
+every glide, press and slide, and how it let go. Played back, they go through the track's chords and arp as a hand's
+do, so a loop laid plain takes on chords when SEQ is turned on, and an arp plays a loop's held notes. TEMPO moves the
+loops with it.
+
+| Control | What it does |
+| --- | --- |
+| REC on an empty track | a bar of clicks, then the take (with nothing playing yet); REC again closes it on the nearest bar line, 1 to 8 bars (pressed before that line, the take goes on to it). While other loops play, the take starts at once |
+| REC on a track with a loop | a layer over it, from when REC comes up; REC again closes the layer (a layer with nothing played is not kept) |
+| REC held a second | the last layer comes off (a take or a layer being laid is called off) |
+| FX + REC | the selected track's loop goes |
+| PLAY | the loops stop, or play from the top (with no loop: the phrase) |
+| FX + PLAY, twice | every loop goes: the first asks, the second (within 2.5 s) clears |
+
+- The first loop sets the bars; every other one is 1, 2, 4 or 8 times as long, the nearest to how long it was laid, so
+  they all come round together. Up to 8 layers a track; the four tracks share 64 KB of loop memory (8192 events), and a
+  take or a layer that fills it closes.
+- While the loops play, the arps step on their clock, so an arp over a loop plays alike each time round. A loop's notes
+  start inside the audio block where they fall (to 32 samples), not at its edge: `bench/looptest.c` hears a kick come
+  round 24 samples from where it should at worst.
+- SETUP's CLICK: RECORDING (the default: a bar of clicks before the first loop, and the beats while one is laid),
+  ALWAYS, COUNT-IN (only the bar before) or OFF (no count-in: the take starts with REC). The click is a dry tick: the
+  effects and SPACE leave it alone.
+- On the screen each track shows its loop's bars (×2 and on: its layers) and a little clock of how far round it is,
+  red while it is laid; the status line shows the bar and the beat. REC is lit while a loop or a layer is laid and
+  blinks through the count-in; PLAY is green while the loops or the phrase play.
+- The loops live in memory: they go when the FM-1 is switched off (keeping them comes later).
+
 ## Sounds
 
 Every sound is synthesised on the FM-1: two oscillators (a wave, a wavetable or an FM pair) with a sub and noise, a
@@ -142,7 +173,7 @@ BANK row shows the one there.
 
 ## Building
 
-- `sh build.sh check`: the engine, the player, the chords and the arp on the bench (a C compiler and Node: a made-up
+- `sh build.sh check`: the engine, the player, the chords, the arp and the loops on the bench (a C compiler and Node: a made-up
   test bank is coded by `tools/bank`, then decoded and played by the engine). `PAD=1` adds the pad's program, compiled and run in ROLI's own
   LittleFoot VM (g++ and git).
 - `sh build.sh host`: the app in fm1-base's host simulator, its scripts in `app/tests`.

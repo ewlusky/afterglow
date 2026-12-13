@@ -4,7 +4,7 @@
 # the felucca-bsp commit that fm1-base itself pins.
 #   sh build.sh check       the sound engine and the player on the bench (bench/): a C compiler and Node. Every
 #                           sound's loudness, DC, ending and NaNs; every macro and touch heard; a stress run; the
-#                           player's checks; the chords' and the arp's; a sample bank made by tools/bank, played. With PAD=1 also the pad's program
+#                           player's checks; the chords', the arp's and the loops'; a sample bank made by tools/bank, played. With PAD=1 also the pad's program
 #                           in ROLI's own VM (pad/: needs g++ and git)
 #   sh build.sh prepare     fetch fm1-base and felucca-bsp into work/fm1-base (once)
 #   sh build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler, Node and Python 3 with Pillow;
@@ -54,6 +54,8 @@ check() {
     # shellcheck disable=SC2086
     $CC $F -DAG_NOTE_HOOK=mt_note -I "$HERE/app" -o "$HERE/build/modtest" "$HERE/bench/modtest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
+    $CC $F -DAG_NOTE_HOOK=lt_note -I "$HERE/app" -o "$HERE/build/looptest" "$HERE/bench/looptest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -c -o "$HERE/build/ag_pad.o" "$HERE/app/ag_pad.c"
     # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -c -o "$HERE/build/ag_grid.o" "$HERE/app/ag_grid.c"
@@ -61,6 +63,8 @@ check() {
     "$HERE/build/playtest"
     echo "== Smart Chords and the arp: the chord a key gets, its name, voice leading, strum; Studio's ten presets, the patterns, latch, density"
     "$HERE/build/modtest"
+    echo "== the loops: REC, the count-in, the bars, layers, UNDO, CLEAR, PLAY, the tempo, chords and the arp through a loop, memory, timing"
+    "$HERE/build/looptest"
     echo "== every sound: loudness, DC, ending, NaN"
     "$HERE/build/bench" sounds
     echo "== every macro and touch, heard"

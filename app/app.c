@@ -37,7 +37,9 @@ typedef struct {
     uint32_t magic;
     gw_track_t tr[AG_TRACKS];
     uint8_t space, tempo, key, scale, pad_notes, feel, kpage, key_press;
-    uint8_t mpe, bend, slide_abs, ble_off, auto_link, usb_host, rsv0, rsv1;
+    uint8_t mpe, bend, slide_abs, ble_off, auto_link, usb_host;
+    uint8_t click;                       /* (0.4) the loops' click: AGL_CLICK_* (0, RECORDING: where 0.3 kept a zero) */
+    uint8_t rsv1;
     int8_t octave, grid_oct, curve, sens;
     char pad_name[21];                   /* the pad last linked by Bluetooth: looked for at power-on */
     uint8_t rsv2[3];
@@ -86,6 +88,7 @@ static struct {
     uint32_t home_t, arp_t, seq_t;       /* when HOME, ARP, SEQ went down (0: not held) */
     uint32_t ch_n, ch_t;                 /* the player's chords, as last seen, and when the last one came (it flashes) */
     uint32_t h_head, h_pad, h_knob, h_sta, h_stb, h_tile[AG_TRACKS], h_row[GW_ROWS];   /* what each strip shows */
+    uint32_t leds;                       /* the buttons' bright lights last set (a test reads them) */
 } gw_ui;
 
 /* the tick's (app_tick): the top-row keys that went down as FX slots (their let-go is the slot's too, whatever the page
@@ -403,6 +406,7 @@ static void gw_load(void)                /* the saved settings, or the defaults 
     gw_set.ble_off = gw_lim(gw_set.ble_off, 1);
     gw_set.auto_link = gw_lim(gw_set.auto_link, 1);
     gw_set.usb_host = gw_lim(gw_set.usb_host, 1);
+    gw_set.click = gw_lim(gw_set.click, AGL_CLICKS - 1);
     gw_set.octave = gw_lim8(gw_set.octave, -2, 2);
     gw_set.grid_oct = gw_lim8(gw_set.grid_oct, -2, 2);
     gw_set.curve = gw_lim8(gw_set.curve, -5, 5);
@@ -423,6 +427,7 @@ static void gw_apply(void)
     agp_set.scale = gw_set.scale;
     agp_set.grid_oct = gw_set.grid_oct;
     agp_set.pad_notes = gw_set.pad_notes;
+    agp_set.click = gw_set.click;
     for (i = 0; i < AG_TRACKS; i++) {
         const gw_track_t *s = &gw_set.tr[i];
         ag_track_prm *p = &ag_prm.tr[i];
@@ -847,16 +852,102 @@ static void gw_say_fx(int s)             /* "FX 3  CRUSH LOW" */
     app_say(t.t, ag_fx_name(gw_set.fx[s % AG_FX_SLOTS][0]));
 }
 
-static void gw_player_says(void)         /* what the player has to say: the side button stepped the tracks, SUSTAIN */
+static void gw_bars_text(gw_txt *t, int n, const char *one, const char *more)   /* "1 BAR", "4 BARS" */
+{
+    gw_ti(t, n);
+    gw_ts(t, n == 1 ? one : more);
+}
+/* what the player has to say: the side button stepped the tracks, SUSTAIN, the phrase, the loops */
+static void gw_player_says(void)
 {
     uint32_t n = agp_st.say_n;
+    int code, arg, tr, cnt;
+    gw_txt a, b;
     if (n == gw_ui.say_n)
         return;
     gw_ui.say_n = n;
-    if (agp_st.say == SAY_SIDE)
-        gw_say_track(agp_st.say_arg);
-    else if (agp_st.say == SAY_SUSTAIN)
-        app_say("SUSTAIN", agp_st.say_arg ? "ON" : "OFF");
+    code = agp_st.say;
+    arg = agp_st.say_arg;
+    tr = arg & 3;
+    cnt = arg >> 4;
+    gw_t0(&a);
+    gw_t0(&b);
+    gw_track_text(&a, tr);
+    switch (code) {
+    case SAY_SIDE:
+        gw_say_track(arg);
+        return;
+    case SAY_SUSTAIN:
+        app_say("SUSTAIN", arg ? "ON" : "OFF");
+        return;
+    case SAY_PHRASE:
+        app_say("PHRASE", arg ? "PLAYS" : "STOPS");
+        return;
+    case SAY_ARMED:
+        gw_ts(&b, "COUNT-IN");
+        break;
+    case SAY_REC:
+        gw_ts(&b, "RECORDING");
+        break;
+    case SAY_CLOSES:                                 /* REC came before the bar line: the take goes on to it */
+        gw_ts(&b, "CLOSES AT ");
+        gw_bars_text(&b, cnt, " BAR", " BARS");
+        break;
+    case SAY_LOOP:
+        gw_ts(&b, "LOOP ");
+        gw_bars_text(&b, cnt, " BAR", " BARS");
+        break;
+    case SAY_LAYER:
+        gw_ts(&b, "LAYER ");
+        gw_ti(&b, cnt);
+        gw_ts(&b, " REC");
+        break;
+    case SAY_LAYER_DONE:
+        gw_bars_text(&b, cnt, " LAYER", " LAYERS");
+        break;
+    case SAY_UNDONE:
+        gw_ts(&b, cnt ? "LAYER OFF" : "LOOP OFF");
+        break;
+    case SAY_NOTHING_OFF:
+        gw_ts(&b, "NOTHING TO UNDO");
+        break;
+    case SAY_CANCELLED:
+        gw_ts(&b, "CALLED OFF");
+        break;
+    case SAY_CLEARED:
+        gw_ts(&b, "LOOP CLEARED");
+        break;
+    case SAY_FULL:
+        gw_ts(&b, "MEMORY FULL");
+        break;
+    case SAY_LAYERS_FULL:
+        gw_ts(&b, "8 LAYERS FULL");
+        break;
+    case SAY_EMPTY:
+        gw_ts(&b, "NO LOOP");
+        break;
+    case SAY_NOTHING_LAID:
+        gw_ts(&b, "NOTHING PLAYED");
+        break;
+    case SAY_ALL_CLEARED:
+        app_say("ALL LOOPS", "CLEARED");
+        return;
+    case SAY_CLEAR_ASK:
+        app_say("CLEAR ALL?", "FX+PLAY AGAIN");
+        return;
+    case SAY_NO_LOOPS:
+        app_say("NO LOOPS", "");
+        return;
+    case SAY_PLAY:
+        app_say("LOOPS", "PLAY");
+        return;
+    case SAY_STOP:
+        app_say("LOOPS", "STOP");
+        return;
+    default:
+        return;
+    }
+    app_say(a.t, b.t);
 }
 
 /* a screen reader that has just started listening (or asks) hears where things stand */
@@ -902,6 +993,16 @@ static void gw_speak(uint32_t now)
         }
         if (agp_st.demo)
             gw_ts(&t, ". PHRASE PLAYS");
+        if (agp_st.tp_count > 0) {                   /* (0.4) the loops */
+            gw_ts(&t, ". COUNT-IN");
+        } else if (agp_st.lp_rec >= 0) {
+            gw_ts(&t, ". RECORDING ");
+            gw_track_text(&t, agp_st.lp_rec & 3);
+        } else if (agp_st.tp_run) {
+            gw_ts(&t, ". LOOPS PLAY");
+        } else if (agp_st.lp_any) {
+            gw_ts(&t, ". LOOPS STOPPED");
+        }
         if (ag_voice_limit < AG_VOICES) {            /* voices shed to keep the sound whole (the status line's MAX) */
             gw_ts(&t, ". MAX ");
             gw_ti(&t, ag_voice_limit);
@@ -1209,10 +1310,10 @@ static void gw_link_text(gw_txt *o, uint32_t now)    /* the pad's link in a line
 /* ------------------------------------------------------------------ setup --- */
 /* (with a ROLI pad linked, MPE, BEND RANGE, SLIDE, KEY, SCALE, GRID OCTAVE, PAD FEEL and PAD NOTES go to the pad too) */
 enum { GW_S_KPRESS, GW_S_MPE, GW_S_BEND, GW_S_SLIDE, GW_S_KEY, GW_S_SCALE, GW_S_GOCT, GW_S_FEEL, GW_S_PNOTES, GW_S_VEL,
-       GW_S_SENS, GW_S_BLE, GW_S_AUTO, GW_S_USB, GW_S_BANK, GW_S_ABOUT, GW_S_N };
+       GW_S_SENS, GW_S_CLICK, GW_S_BLE, GW_S_AUTO, GW_S_USB, GW_S_BANK, GW_S_ABOUT, GW_S_N };
 static const char *const GW_S_NAME[GW_S_N] = {"KEY PRESSURE", "MPE", "BEND RANGE", "SLIDE", "KEY", "SCALE", "GRID OCTAVE",
-                                              "PAD FEEL", "PAD NOTES", "KEY VELOCITY", "KEY PRESSURE FEEL", "BLUETOOTH",
-                                              "AUTO LINK", "USB PORT", "SAMPLE BANK", "VERSION"};
+                                              "PAD FEEL", "PAD NOTES", "KEY VELOCITY", "KEY PRESSURE FEEL", "CLICK",
+                                              "BLUETOOTH", "AUTO LINK", "USB PORT", "SAMPLE BANK", "VERSION"};
 static const char *const GW_FEEL[3] = {"SOFT", "MEDIUM", "FIRM"};
 
 static int32_t gw_step(uint8_t *p, int32_t d, int32_t max)   /* a setting moved by d within 0..max */
@@ -1285,6 +1386,10 @@ static void gw_item(int it, int32_t d, gw_txt *o)
         v = gw_step8(&gw_set.sens, d, -5, 5);
         touch_sens(v);
         gw_tsigned(o, v);
+        break;
+    case GW_S_CLICK:                                 /* (0.4) the loops' click: a bar of it before a first loop, and on the
+                                                       beats while one is laid (RECORDING), always, the count-in only, never */
+        gw_ts(o, AGL_CLICK_NAME[gw_step(&gw_set.click, d, AGL_CLICKS - 1)]);
         break;
     case GW_S_BLE:
         v = !gw_set.ble_off;
@@ -1693,7 +1798,8 @@ static void gw_mute(int tr)              /* FX + a track's button: it goes quiet
 }
 
 /* the lights: the selected track's button (blinking while it is muted; a muted track's button dark), ARP while its arp
- * is on, SEQ while its chords are, PLAY green while the phrase plays, SAVE while something is not saved, GLO off the
+ * is on, SEQ while its chords are, PLAY green while the loops or the phrase play, REC while a loop or a layer is laid
+ * (blinking through the count-in), SAVE while something is not saved, GLO off the
  * main page, FX on the FX page (blinking elsewhere while an effect is latched); the keys: the held ones lit, the
  * scale's roots at the middle level and its other notes glowing (a kit: its sixteen drums), and with chords or an arp
  * on, the notes they sound lit like a held key's; on the FX page the top row: a slot lit while its effect is on, at the
@@ -1716,15 +1822,20 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
         b |= 1u << B_SEQ;
     if (gw_dirty)
         b |= 1u << B_SAVE;
+    if (agp_st.lp_rec >= 0) {            /* REC: laying; the count-in blinks it on the beats */
+        int st = agp_st.lp_st[agp_st.lp_rec & 3];
+        if (st == AGL_REC || st == AGL_DUB || (st == AGL_ARMED && (agp_st.tp_count & 1)))
+            b |= 1u << B_REC;
+    }
     if (gw_ui.page != GW_PG_MAIN)
         b |= 1u << B_GLO;
     if ((btn >> B_FX & 1u) || fxp || (gw_ui.fx_lat && blink))
         b |= 1u << B_FX;
     dim = all & ~b & ~dark;
-    if (agp_st.demo)                     /* PLAY: its green LED */
+    if (agp_st.demo || agp_st.tp_run)    /* PLAY: its green LED */
         b |= LED_PLAY_GREEN;
     if (dim >> B_PLAY & 1u)
-        dim = (dim & ~(1u << B_PLAY)) | (agp_st.demo ? 0u : LED_PLAY_GREEN);
+        dim = (dim & ~(1u << B_PLAY)) | (agp_st.demo || agp_st.tp_run ? 0u : LED_PLAY_GREEN);
     if (ag_sound_is_kit(gw_set.tr[sel].sound)) {
         dk = 0xFFFFu;                    /* (keys 0..15: the kit's drums) */
     } else {
@@ -1758,6 +1869,7 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
         }
     }
     keys |= fxp ? ck & ~top : ck;
+    gw_ui.leds = b;
     plat_lights(b, keys, dim, dk, 2);
     plat_lights_mid(0, mk & ~keys);
 }
@@ -1765,11 +1877,35 @@ static void gw_leds(uint32_t btn, uint32_t keys, uint32_t now)
 /* The keys are read in the 1 kHz tick, not in the main loop: on the FM-1 a frame of the screen takes up to ~77 ms and
  * the main loop stalls 26 ms a second without USB, so a note read there would come late by that much, each time by
  * another amount */
+/* (0.4) REC and PLAY are read here too, with FX as their modifier: a REC that starts a loop comes when it was
+ * pressed, not a frame of the screen later. The tick keeps its own word of FX going with them, so FX's let-go (the main
+ * loop's) does not open the FX page after FX + REC or FX + PLAY */
+#define GW_TICK_BTNS (1u << B_REC | 1u << B_PLAY | 1u << B_FX)
+static uint32_t gw_tbtn;                 /* REC, PLAY and FX held at the last tick */
+static volatile uint8_t gw_tfx_used;     /* FX went with REC or PLAY since it last went down */
+
 void app_tick(void)
 {
-    uint32_t keys, k, fxp;
+    uint32_t keys, k, fxp, btn;
     if (!gw_tick_on)
         return;
+    btn = plat_buttons() & GW_TICK_BTNS;
+    if (btn != gw_tbtn) {
+        uint32_t ch = btn ^ gw_tbtn, fx = btn >> B_FX & 1u;
+        if ((ch >> B_FX & 1u) && fx)
+            gw_tfx_used = 0;
+        if (ch >> B_REC & 1u) {
+            agp_post(PE_BTN_REC, (int)(btn >> B_REC & 1u), (int)fx);
+            if (fx && (btn >> B_REC & 1u))
+                gw_tfx_used = 1;
+        }
+        if (ch >> B_PLAY & 1u) {
+            agp_post(PE_BTN_PLAY, (int)(btn >> B_PLAY & 1u), (int)fx);
+            if (fx && (btn >> B_PLAY & 1u))
+                gw_tfx_used = 1;
+        }
+        gw_tbtn = btn;
+    }
     touch_poll();                        /* the sensed keys' presses, velocities and pressure */
     keys = touch_keys();
     fxp = gw_set.kpage == GW_KP_FX && gw_ui.page == GW_PG_MAIN;   /* the FX page: the top row is its slots */
@@ -1839,9 +1975,9 @@ static void gw_input(uint32_t now)
                                                        * FX + OCT = the key */
             if (down)
                 gw_ui.fx_used = 0;
-            else if (!gw_ui.fx_used)
+            else if (!gw_ui.fx_used && !gw_tfx_used)
                 gw_fx_page();
-        } else if (!down) {
+        } else if (!down || k == B_REC || k == B_PLAY) {   /* (REC and PLAY: the tick's) */
             continue;
         } else if (k == B_SEL || k == B_ENV || k == B_LFO || k == B_EDIT) {
             int tr = 0;
@@ -1867,12 +2003,6 @@ static void gw_input(uint32_t now)
             gw_octave(-1, btn);
         } else if (k == B_OCTUP) {
             gw_octave(1, btn);
-        } else if (k == B_PLAY) {                    /* the selected track plays a phrase: what its sound is, without a pad */
-            int on = !agp_st.demo;
-            gw_post(PE_DEMO, on, 0);
-            app_say("PHRASE", on ? "PLAYS" : "STOPS");
-        } else if (k == B_REC) {
-            app_say("LOOPS", "COME IN 0.4");
         }
     }
     if (gw_ui.arp_t && !gw_ui.arp_long && (int32_t)(now - gw_ui.arp_t) >= (int32_t)GW_HOLD_MS) {   /* ARP held: the ARP page */
@@ -2257,20 +2387,71 @@ static void gw_draw_arp(int all)
     }
 }
 
-/* a track: its number and sound, its kind (or MUTED), its two colours as a bar, how loud it is */
+/* how far round from twelve o'clock, clockwise, 0..1, of a point dx, dy from a centre (y down): the diamond angle, near
+   enough for a little clock */
+static float gw_round(int32_t dx, int32_t dy)
+{
+    float x = (float)dx, y = (float)-dy, a;
+    if (x >= 0.0f && y > 0.0f)
+        a = x / (x + y);
+    else if (x > 0.0f && y <= 0.0f)
+        a = 1.0f - y / (x - y);
+    else if (x <= 0.0f && y < 0.0f)
+        a = 2.0f - x / (-x - y);
+    else
+        a = 3.0f + y / (y - x);
+    return a * 0.25f;
+}
+/* (0.4) a track's loop as a little clock at cx, cy: lit as far round as the loop has gone (sixteenths), in the track's
+   colour (red while a layer is laid); a first take: a red dot; the count-in: a red ring on every other beat */
+static void gw_loop_clock(int32_t cx, int32_t cy, int st, int pos16, uint32_t col)
+{
+    int32_t dx, dy, r = 5;
+    if (st == AGL_REC) {
+        gw_disc(cx, cy, r, RGB(255, 61, 80));
+        return;
+    }
+    for (dy = -r; dy <= r; dy++)
+        for (dx = -r; dx <= r; dx++) {
+            int32_t d2 = dx * dx + dy * dy;
+            int lit;
+            if (d2 > r * r + r)
+                continue;
+            if (st == AGL_ARMED) {
+                if (d2 >= (r - 1) * (r - 1))
+                    cv_rect(cx + dx, cy + dy, 1, 1, RGB(255, 61, 80));
+                continue;
+            }
+            lit = (dx == 0 && dy == 0) || gw_round(dx, dy) * 16.0f < (float)(pos16 + 1);
+            cv_rect(cx + dx, cy + dy, 1, 1, lit ? (st == AGL_DUB ? RGB(255, 61, 80) : gw_rgb(col, 15u)) : gw_rgb(col, 4u));
+        }
+}
+
+/* a track: its number and sound, its kind (or MUTED), its two colours as a bar, how loud it is; (0.4) its loop: how
+   long, its layers, a little clock of how far round it is; REC, a layer laid, the count-in */
 static void gw_draw_tile(int i, int all)
 {
     const gw_track_t *p = &gw_set.tr[i];
     int sel = (agp_st.sel & 3) == i, mute = p->mute, x;
+    int lst = agp_st.lp_st[i], lbars = agp_st.lp_bars[i], lly = agp_st.lp_layers[i], lpos = agp_st.lp_pos[i] >> 4;
+    int loop = lbars > 0 || lst != AGL_EMPTY;
     uint32_t c1 = ag_sound_col(p->sound, 0), c2 = ag_sound_col(p->sound, 1), h = 2166136261u;
     float peak = ag_st.peak[i];
     int32_t pk = clamp((int32_t)((peak < 0.0f ? 0.0f : peak > 1.0f ? 1.0f : peak) * 26.0f), 0, 26);
     gw_txt t;
+    if (!agp_st.tp_run)
+        lpos = -1;                       /* (stopped: the clock dark) */
     h = gw_h(h, (uint32_t)sel);
     h = gw_h(h, (uint32_t)mute);
     h = gw_h(h, (uint32_t)pk);
     h = gw_h(h, p->sound);
     h = gw_h(h, (uint32_t)(p->oct + 8));
+    h = gw_h(h, (uint32_t)lst);
+    h = gw_h(h, (uint32_t)lbars);
+    h = gw_h(h, (uint32_t)lly);
+    h = gw_h(h, (uint32_t)(lpos + 1));
+    if (lst == AGL_REC || lst == AGL_ARMED)
+        h = gw_h(h, (uint32_t)(agp_st.tp_bar * 16 + agp_st.tp_count));
     if (!all && h == gw_ui.h_tile[i])
         return;
     gw_ui.h_tile[i] = h;
@@ -2282,12 +2463,33 @@ static void gw_draw_tile(int i, int all)
     gw_ts(&t, ag_sound_name(p->sound));
     cv_text(9, 1, &FONT_XS, t.t, sel ? C_WHITE : C_GRAY);
     gw_t0(&t);
-    gw_ts(&t, mute ? "MUTED" : AG_CAT_NAME[ag_sound_cat(p->sound)]);
-    if (p->oct) {
-        gw_ts(&t, "  OCT ");
-        gw_tsigned(&t, p->oct);
+    if (lst == AGL_ARMED) {
+        gw_ts(&t, "COUNT-IN");
+    } else if (lst == AGL_REC) {
+        gw_ts(&t, "REC BAR ");
+        gw_ti(&t, agp_st.tp_bar);
+    } else if (lst == AGL_DUB) {
+        gw_ts(&t, "REC LAYER ");
+        gw_ti(&t, lly);
+    } else if (lbars) {
+        if (mute)
+            gw_ts(&t, "MUTED ");
+        gw_bars_text(&t, lbars, " BAR", " BARS");
+        if (lly > 1) {
+            gw_ts(&t, " x");
+            gw_ti(&t, lly);
+        }
+    } else {
+        gw_ts(&t, mute ? "MUTED" : AG_CAT_NAME[ag_sound_cat(p->sound)]);
+        if (p->oct) {
+            gw_ts(&t, "  OCT ");
+            gw_tsigned(&t, p->oct);
+        }
     }
-    cv_text(9, 13, &FONT_XS, t.t, mute ? C_DIM : sel ? C_HI : C_AMB);
+    cv_text(9, 13, &FONT_XS, t.t, lst == AGL_REC || lst == AGL_DUB || lst == AGL_ARMED ? RGB(255, 90, 100)
+                                  : mute ? C_DIM : sel ? C_HI : C_AMB);
+    if (loop)
+        gw_loop_clock(96, 18, lst, lpos, c1);
     if (!mute)
         for (x = 0; x < 92; x += 4)      /* its two colours, the way the pad blends them through the octave */
             cv_rect(9 + x, 26, 4, 2, gw_rgb(gw_mix(c1, c2, x * 256 / 92), sel ? 14u : 6u));
@@ -2359,6 +2561,17 @@ static void gw_draw_status(uint32_t now, int all)
     if (gw_ui.page == GW_PG_SETUP) {
         gw_ts(&b, gw_dirty ? "SAVE KEEPS IT" : "HOME: BACK");
     } else {
+        if (agp_st.tp_count > 0) {               /* (0.4) the loops: the count-in's beats, or the bar and the beat */
+            gw_ts(&b, "COUNT-IN ");
+            gw_ti(&b, agp_st.tp_count);
+            gw_ts(&b, " ");
+        } else if (agp_st.tp_run) {
+            gw_ts(&b, agp_st.lp_rec >= 0 ? "REC " : "PLAY ");
+            gw_ti(&b, agp_st.tp_bar);
+            gw_ts(&b, ".");
+            gw_ti(&b, agp_st.tp_beat);
+            gw_ts(&b, " ");
+        }
         if (agp_st.demo)
             gw_ts(&b, "PHRASE ");
         if (agp_st.sustain)
@@ -2684,6 +2897,8 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
 {
     memset(&gw_ui, 0, sizeof gw_ui);
     gw_fxk = 0;
+    gw_tbtn = 0;                         /* (REC and PLAY as the tick last saw them) */
+    gw_tfx_used = 0;
     gw_ui.fx_n = gw_fx_tn;               /* (the last slot touch is not news after a power-on) */
     memset(&gw_bk, 0, sizeof gw_bk);     /* (a bank's write under way: gone with the power) */
     gw_ui.say_n = agp_st.say_n;          /* (the player's last word is not news after a power-on) */
@@ -2885,6 +3100,34 @@ int app_expect(const char *what, int *got)
         *got = gw_set.md[i].arp_oct;
     else if (!strncmp(what, "arplat", 6))
         *got = gw_set.md[i].arp_latch;
+    else if (!strcmp(what, "click"))                 /* (0.4) the loops: CLICK (AGL_CLICK_*) */
+        *got = gw_set.click;
+    else if (!strcmp(what, "tprun"))                 /* the loops' clock runs */
+        *got = agp_st.tp_run;
+    else if (!strcmp(what, "tpcount"))               /* the count-in's beats to go */
+        *got = agp_st.tp_count;
+    else if (!strcmp(what, "tpbar"))
+        *got = agp_st.tp_bar;
+    else if (!strcmp(what, "lprec"))                 /* the track being laid (-1: none) */
+        *got = agp_st.lp_rec;
+    else if (!strcmp(what, "lptarget"))              /* the bar its first take closes on (0: open) */
+        *got = agp_st.lp_target;
+    else if (!strcmp(what, "lpmem"))                 /* loop memory used, % */
+        *got = agp_st.lp_mem;
+    else if (!strcmp(what, "lpany"))
+        *got = agp_st.lp_any;
+    else if (!strcmp(what, "lpnotes"))               /* notes the loops started */
+        *got = (int)agp_st.lp_notes;
+    else if (!strcmp(what, "recled"))                /* REC's light (the count-in blinks it) */
+        *got = (int)(gw_ui.leds >> B_REC & 1u);
+    else if (!strcmp(what, "playgreen"))             /* PLAY's green light, bright */
+        *got = (gw_ui.leds & LED_PLAY_GREEN) != 0u;
+    else if (!strncmp(what, "lpst", 4))              /* track N's loop: AGL_* */
+        *got = agp_st.lp_st[i];
+    else if (!strncmp(what, "lpbars", 6))
+        *got = agp_st.lp_bars[i];
+    else if (!strncmp(what, "lplayers", 8))
+        *got = agp_st.lp_layers[i];
     else if (!strcmp(what, "cuts"))                  /* canvases asked taller than the canvas is (gfx.c): none */
         *got = (int)cv_cuts;
     else
