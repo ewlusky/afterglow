@@ -159,7 +159,7 @@ export function makeFixtures() {
     [P + 'Strobe2/Odd One.strobe', '<x/>'],
   ]);
   const renders = {}, rfiles = [];
-  for (const [kit, folder, f0] of [['NOISE Test Rendered 4x4', 'Test Rendered', 50], ['Other Kit', 'Other Kit', 70]]) {
+  for (const [kit, folder, f0] of [['NOISE Test Rendered 4x4', 'Test Rendered', 50], ['Some Pack / Other Kit', 'Other Kit', 70]]) {
     const parts = ['Kick', 'Snare', 'Closed Hat', 'Open Hat', 'Clap', 'Tom Low', 'Tom High', 'Crash', 'Ride', 'Shaker', 'Cowbell', 'Rim', 'Perc', 'FX', 'Kick 2', 'Snare 2'];
     renders[kit] = { folder, gain_db: 0, pads: parts.map((part, i) => ({ pad: i + 1, part, file: `${String(i + 1).padStart(2, '0')} ${part}.wav`, secs: 0.3, peak_db: -1 })) };
     parts.forEach((part, i) => rfiles.push([`${folder}/${String(i + 1).padStart(2, '0')} ${part}.wav`, wav(click(R, 0.3, 0.8, f0 + 40 * i))]));

@@ -195,7 +195,10 @@ async function renderedKits(zip, jsonName, has, zipName) {
   const pack = base ? baseOf(base.slice(0, -1)) : zipName;
   const sounds = [], skipped = [];
   for (const [kit, k] of Object.entries(j)) {
-    const kn = tidy(kit.replace(/^NOISE\s+/, '')), zones = [];
+    let kn = tidy(kit.replace(/^NOISE\s+/, '')), desc = '';
+    const from = /^(.*?)\s+\/\s+(.+)$/.exec(kn);   // (Pack / Kit: the kit's name, its pack said below it)
+    if (from) { kn = from[2]; desc = `from ${from[1]}`; }
+    const zones = [];
     for (const p of k.pads || []) {
       const f = has(normPath(`${base}${k.folder || kit}/${p.file}`));
       if (!f || !(p.pad >= 1 && p.pad <= 16)) continue;
@@ -204,7 +207,7 @@ async function renderedKits(zip, jsonName, has, zipName) {
     }
     if (!zones.length) { skipped.push({ name: kn, why: 'none of its pads is here' }); continue; }
     const c0 = zones[0].pcol, c1 = (zones.find((z) => z.pcol !== c0) || zones[0]).pcol;
-    sounds.push({ pack, name: kn, kind: 'kit', cat: CAT.DRUMS, tags: '', desc: '', col: [c0, c1], zones });
+    sounds.push({ pack, name: kn, kind: 'kit', cat: CAT.DRUMS, tags: '', desc, col: [c0, c1], zones });
   }
   return { id: pack, name: pack, kind: 'kits', sounds, skipped };
 }
@@ -314,7 +317,8 @@ export function pcmBytes(zones, meta, mono) {
 export function slotPlan(zones, meta, budget) {
   let zs = zones, firm = false, mono = false, cap = 0;
   if (zs.length > 512) { zs = firmLayer(zs).slice(0, 512); firm = true; }
-  if (pcmBytes(zs, meta, false) > budget) { mono = true; if (pcmBytes(zs, meta, true) > budget && !firm) { zs = firmLayer(zs); firm = true; } }
+  const layered = (x) => x.some((z) => z.lovel > 0 || z.hivel < 127);
+  if (pcmBytes(zs, meta, false) > budget) { mono = true; if (pcmBytes(zs, meta, true) > budget && !firm && layered(zs)) { zs = firmLayer(zs); firm = true; } }
   if (pcmBytes(zs, meta, mono) > budget) {
     const capped = (c) => pcmBytes(zs.map((z) => ({ ...z, cap: c })), meta, mono);
     let lo = 22050, hi = 0;                       // (half a second at the least)

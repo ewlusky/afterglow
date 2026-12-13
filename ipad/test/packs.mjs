@@ -61,7 +61,7 @@ plan = slotPlan(zs, metaOf(zs, 44100, 2), 10 * 44100 * 2);
 ok(!plan.fits, 'still more: it does not fit (the page says so)');
 zs = lay(88).map((z) => ({ ...z, lovel: 0, hivel: 127 }));     // (one layer of long one-shots, as Cinematica's Old Ghosts)
 plan = slotPlan(zs, metaOf(zs, 44100 * 20, 2), 128 * 1048576);
-ok(plan.mono && plan.cap >= 44100 * 15 && plan.cap < 44100 * 20 && plan.fits && plan.zones.every((z) => z.cap === plan.cap),
+ok(plan.mono && !plan.firm && plan.cap >= 44100 * 15 && plan.cap < 44100 * 20 && plan.fits && plan.zones.every((z) => z.cap === plan.cap),
   `long one-shots past the budget even in mono: shortened to ${(plan.cap / 44100).toFixed(1)} s, every key kept`);
 zs = lay(1000); plan = slotPlan(zs, metaOf(zs, 100, 1), 1e9);
 ok(plan.firm && plan.zones.length === 500 && plan.zones.every((z) => z.lovel === 0 && z.hivel === 127), 'past 512 zones: the firm layer, across all velocities');
@@ -85,7 +85,7 @@ zip = await open('Test Kits.zip');
 packs = await scanZip(zip, 'Test Kits');
 const K = packs[0];
 ok(packs.length === 1 && K.kind === 'kits' && K.name === 'Test Kits', 'rendered kits: one pack, named by the zip (renders.json at its top)');
-ok(K.sounds.map((s) => s.name).join(',') === 'Test Rendered,Other Kit', `its kits: ${K.sounds.map((s) => s.name).join(', ')} (NOISE and 4x4 left off)`);
+ok(K.sounds.map((s) => s.name).join(',') === 'Test Rendered,Other Kit' && K.sounds[1].desc === 'from Some Pack', `its kits: ${K.sounds.map((s) => s.name).join(', ')} (NOISE and 4x4 left off; Pack / Kit: the kit, from its pack)`);
 ok(K.skipped.length === 1 && K.skipped[0].name === 'Gone Kit', 'a kit whose files are missing is left out');
 const tr = K.sounds[0];
 ok(tr.zones.length === 16 && tr.zones[0].lokey === 36 && tr.zones[15].lokey === 51 && tr.zones[2].name === 'CL HAT' && tr.zones[0].pcol === 0xff6b3d,
