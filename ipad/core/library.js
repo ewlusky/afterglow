@@ -3,7 +3,7 @@
 // handed to the engine as 16-bit PCM (engine.js putSound). Shared by the iPad apps (ATELIER first).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { openZip, fileSource, browserInflate } from './zip.js';
-import { scanZip, packFiles, audioInfo, slotPlan, zoneKey as keyOf, CAT } from './packs.js';
+import { scanZip, packFiles, audioInfo, slotPlan, loopIn, zoneKey as keyOf, CAT } from './packs.js';
 
 const DB = 'atelier-library';
 const SEP = '\n';                                 // a file's key: its pack, SEP, its name in the zip
@@ -165,22 +165,24 @@ async function decodeAudio(buf) {
     if (p && p.then) p.then(res, () => {});
   });
 }
-// a zone's part of a decoded file, as 16-bit PCM (two channels at most, or the two as one) with its loop
+// a zone's part of a decoded file, as 16-bit PCM (two channels at most, or the two as one) with its loop; a note that
+// does not loop and is longer than its cap (slotPlan) ends there, faded
 export function cut(ab, z, mono) {
   const src = Math.min(2, ab.numberOfChannels), ch = mono ? 1 : src, off = Math.max(0, Math.min(ab.length, z.off || 0));
-  let end = z.end != null ? Math.min(ab.length, z.end + 1) : ab.length;
-  let ls = z.ls != null ? z.ls - off : null, le = z.le != null ? z.le - off : null;
-  if (le != null && (ls < 0 || le <= ls + 1 || off + le > end)) { ls = le = null; }
-  if (le != null) end = off + le;                 // (past a loop's end is never heard)
+  const L = loopIn(z, ab.length);
+  let end = L ? L.le : z.end != null ? Math.min(ab.length, z.end + 1) : ab.length;   // (past a loop's end is never heard)
+  if (!L && z.cap && end - off > z.cap) end = off + z.cap;
   const frames = Math.max(0, end - off), d = new Int16Array(frames * ch);
+  const fade = !L && z.cap && frames === z.cap ? Math.min(11025, frames >> 2) : 0;
+  const g = (i) => (fade && i >= frames - fade ? (frames - i) / fade : 1);
   if (ch === 1 && src === 2) {
     const x = ab.getChannelData(0), y = ab.getChannelData(1);
-    for (let i = 0; i < frames; i++) { const v = (x[off + i] + y[off + i]) * 16383.5; d[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : Math.round(v); }
+    for (let i = 0; i < frames; i++) { const v = (x[off + i] + y[off + i]) * 16383.5 * g(i); d[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : Math.round(v); }
   } else for (let c = 0; c < ch; c++) {
     const x = ab.getChannelData(c);
-    for (let i = 0; i < frames; i++) { const v = x[off + i] * 32767; d[i * ch + c] = v > 32767 ? 32767 : v < -32768 ? -32768 : Math.round(v); }
+    for (let i = 0; i < frames; i++) { const v = x[off + i] * 32767 * g(i); d[i * ch + c] = v > 32767 ? 32767 : v < -32768 ? -32768 : Math.round(v); }
   }
-  return { data: d, frames, rate: ab.sampleRate, ls: le != null ? ls : 0, le: le != null ? le : 0, ch };
+  return { data: d, frames, rate: ab.sampleRate, ls: L ? L.ls - off : 0, le: L ? L.le - off : 0, ch };
 }
 
 // ---------------------------------------------------------------- loudness (ITU-R BS.1770's K weighting) --------

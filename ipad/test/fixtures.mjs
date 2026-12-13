@@ -103,7 +103,7 @@ export const nodeInflate = async (x) => new Uint8Array(zlib.inflateRawSync(x));
 // ---------------------------------------------------------------- the packs ------------------------------------
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 export const FIX = {                              // what the tests expect of them
-  loopStart: 4410, loopEnd: 26459,                // s48's loop in the .sfz (loop_end: its last frame)
+  loopStart: 4410, loopEnd: 44100,                // s48's loop in the .sfz: loop_end its length, as many sets write it
   kitPads: 16,
 };
 export function makeFixtures() {

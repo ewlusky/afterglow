@@ -48,6 +48,15 @@ async function play(c, r, ms = 250) {               // a finger on cell (c, r) o
   await touch('touchEnd', []); await wait(300);
   return { voices, peak, notes: [...notes] };
 }
+async function hold(c, r, ms) {                      // a finger held on cell (c, r): -> { notes, voices } at the end
+  const grid = await page.locator('#grid').boundingBox(), G = await page.evaluate(() => window.__atelier.surface.G);
+  const x = grid.x + G.x + (c + 0.5) * G.cell, y = grid.y + G.y + G.side - (r + 0.5) * G.cell;
+  await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id: 2 }]); await wait(ms);
+  const s = await page.evaluate(() => window.__snap), notes = [];
+  for (let i = 0; i < 24; i++) if (s[16 + i * 8] >= 0) notes.push(s[16 + i * 8 + 1]);
+  await touch('touchEnd', []); await wait(400);
+  return { notes, voices: s[1], peak: s[0] };
+}
 const items = () => page.$$eval('#list .item .t', (e) => e.map((x) => x.textContent));
 const chips = () => page.$$eval('#packs button', (e) => e.map((x) => x.textContent));
 async function pick(name) {                           // a sound of one's own, from the browser: until it is in the engine
@@ -84,6 +93,10 @@ await page.click('#bclose');
 let p = await play(2, 2, 400);
 ok(p.voices >= 1 && p.peak > 0.02 && p.peak < 1, `a finger plays it (peak ${p.peak.toFixed(3)}, made as loud as the built-in sounds)`);
 await page.screenshot({ path: `${OUT}/mine-keys${tag}.png` });
+await page.click('#octDown');
+const h = await hold(0, 0, 1800);
+ok(h.voices >= 1 && h.notes.length && h.notes[0] < 60 && h.peak > 0.01, `held 1.8 s on its 1 s low sample (note ${h.notes[0]}): its loop holds (peak ${h.peak.toFixed(3)})`);
+await page.click('#octUp');
 
 // the NOISE-style kit: a 4 x 4 of its pads, its colours
 await page.click('#soundBtn');

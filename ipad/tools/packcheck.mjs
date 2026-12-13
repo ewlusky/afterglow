@@ -7,7 +7,7 @@ import fs from 'fs/promises';
 import zlib from 'zlib';
 import path from 'path';
 import { openZip } from '../core/zip.js';
-import { scanZip, packFiles, audioInfo, slotPlan, CAT } from '../core/packs.js';
+import { scanZip, packFiles, audioInfo, slotPlan, loopIn, CAT } from '../core/packs.js';
 import { BUDGET } from '../core/library.js';
 
 const args = process.argv.slice(2), zips = [], opt = {};
@@ -59,16 +59,17 @@ for (const zp of zips) {
         const layers = new Set(s.zones.map((z) => `${z.lovel}-${z.hivel}`)).size;
         for (const z of s.zones) {
           const m = meta[z.f];
-          if (m && z.le != null && z.le > m[1]) notes.push(`a loop past the end of ${path.basename(z.f)}`);
+          if (m && z.le != null && !loopIn(z, m[1])) notes.push(`a loop that does not fit ${path.basename(z.f)} (it plays once)`);
         }
         if (plan.mono) notes.push('plays in mono');
         if (plan.firm) notes.push('plays its firm layer only');
+        if (plan.cap) notes.push(`long notes end after ${(plan.cap / 44100).toFixed(1)} s`);
         if (!plan.fits) notes.push(`does not fit (${MB(plan.bytes)} MB)`);
         const rates = [...new Set(s.zones.map((z) => (meta[z.f] || [0])[0]))].join('/'), chans = [...new Set(s.zones.map((z) => (meta[z.f] || [0, 0, 0])[2]))].join('/');
         return { name: s.name, kind: s.kind, cat: s.kind === 'kit' ? 'KIT' : CATN[s.cat], zones: s.zones.length, layers,
           loops: s.zones.filter((z) => z.le != null).length, rates, chans, mb: +MB(plan.bytes), notes: [...new Set(notes)] };
       });
-      const unplayable = sounds.filter((s) => s.notes.some((n) => /does not fit|past the end/.test(n))).length;
+      const unplayable = sounds.filter((s) => s.notes.some((n) => /does not fit/.test(n))).length;
       problems += unplayable + bad.length;
       allSounds += sounds.length; allSkipped += p.skipped.length; allStore += store;
       r.packs.push({ name: p.name, kind: p.kind, sounds, skipped: p.skipped, files: files.length, storeMB: +MB(store), unreadable: bad });

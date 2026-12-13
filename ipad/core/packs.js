@@ -275,12 +275,22 @@ export function audioInfo(b) {
   }
   return null;
 }
-// a zone's frames of a file that holds `frames` (its offset, end and loop as cut() in library.js takes them)
+// a zone's loop in a file that holds `frames`: { ls, le } (frames from the file's start, le past the loop's last), or
+// null when it has none or it does not fit. Many sample sets give loop_end as the file's length, one past its last
+// frame: that loop ends at the file's end.
+export function loopIn(z, frames) {
+  if (z.ls == null || z.le == null) return null;
+  const off = Math.max(0, Math.min(frames, z.off || 0)), end = z.end != null ? Math.min(frames, z.end + 1) : frames;
+  let le = z.le;
+  if (le > end && le <= end + 2) le = end;
+  return z.ls < off || le <= z.ls + 1 || le > end ? null : { ls: z.ls, le };
+}
+// a zone's frames of a file that holds `frames` (its offset, end, loop and cap as cut() in library.js takes them)
 export function zoneFrames(z, frames) {
-  const off = Math.max(0, Math.min(frames, z.off || 0));
-  let end = z.end != null ? Math.min(frames, z.end + 1) : frames;
-  if (z.le != null && z.ls != null && z.ls >= off && z.le > z.ls + 1 && z.le <= end) end = z.le;
-  return Math.max(0, end - off);
+  const off = Math.max(0, Math.min(frames, z.off || 0)), L = loopIn(z, frames);
+  const end = L ? L.le : z.end != null ? Math.min(frames, z.end + 1) : frames;
+  const n = Math.max(0, end - off);
+  return z.cap && !L ? Math.min(n, z.cap) : n;
 }
 // the entries a pack's sounds play
 export const packFiles = (p) => [...new Set(p.sounds.flatMap((s) => s.zones.map((z) => z.f)))];
@@ -300,10 +310,20 @@ export function pcmBytes(zones, meta, mono) {
   }
   return n;
 }
+// past the budget: mono, then the firm layer, then long notes that do not loop shortened (to cap frames, faded)
 export function slotPlan(zones, meta, budget) {
-  let zs = zones, firm = false, mono = false;
+  let zs = zones, firm = false, mono = false, cap = 0;
   if (zs.length > 512) { zs = firmLayer(zs).slice(0, 512); firm = true; }
   if (pcmBytes(zs, meta, false) > budget) { mono = true; if (pcmBytes(zs, meta, true) > budget && !firm) { zs = firmLayer(zs); firm = true; } }
+  if (pcmBytes(zs, meta, mono) > budget) {
+    const capped = (c) => pcmBytes(zs.map((z) => ({ ...z, cap: c })), meta, mono);
+    let lo = 22050, hi = 0;                       // (half a second at the least)
+    for (const z of zs) hi = Math.max(hi, zoneFrames(z, (meta[z.f] || [0, 441000])[1]));
+    if (capped(lo) <= budget) {
+      while (hi - lo > 4410) { const mid = (lo + hi) >> 1; if (capped(mid) <= budget) lo = mid; else hi = mid; }
+      cap = lo; zs = zs.map((z) => ({ ...z, cap }));
+    }
+  }
   const bytes = pcmBytes(zs, meta, mono);
-  return { zones: zs, mono, firm, bytes, fits: bytes <= budget };
+  return { zones: zs, mono, firm, cap, bytes, fits: bytes <= budget };
 }
