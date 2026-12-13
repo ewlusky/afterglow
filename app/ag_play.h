@@ -53,6 +53,21 @@ typedef struct {
   volatile int32_t latch;             /* 1: the notes play on after the fingers let go, until new ones come */
 } agp_arp_t;
 
+/* ---- loops (0.4): a loop a track, on the tempo's bars (ag_loops.h) --------------------------------------------
+ * REC lays the selected track's loop: the first one after a bar of clicks, closing at the bar line nearest the second
+ * REC (one to eight bars: every later loop goes round in that many, or two, four or eight times as many); a track with
+ * a loop gets a layer over it (an overdub) until REC again. A loop keeps the touches themselves (when a finger or a key
+ * came down, how it glided, pressed and slid, when it let go), so it plays through Smart Chords and the arp as the
+ * fingers did, and follows the TEMPO knob. PLAY plays or stops them all, from the top. */
+enum { AGL_EMPTY, AGL_ARMED, AGL_REC, AGL_PLAY, AGL_DUB };   /* a track's loop: none; REC came, the count-in runs; its
+                                        first take is being laid; it plays; a layer is being laid over it */
+enum { AGL_CLICK_REC, AGL_CLICK_ON, AGL_CLICK_COUNT, AGL_CLICK_OFF, AGL_CLICKS };   /* the click: a bar before a recording
+                                        and while one runs; whenever the loops play; only the bar before; never (then
+                                        a recording starts at once) */
+#define AGL_LAYERS 8                  /* layers a track: its first take and seven over it */
+#define AGL_MAX_BARS 8                /* the first loop's longest: it closes by itself there */
+extern const char *const AGL_CLICK_NAME[AGL_CLICKS];
+
 /* ---- what the main loop sets (it alone writes these) --------------------------------------------------------- */
 typedef struct {
   volatile int32_t key_press;         /* 1: a key's own pressure counts (the FM-1's keys feel it) */
@@ -67,6 +82,7 @@ typedef struct {
   volatile int32_t tr_oct[AG_TRACKS]; /* each track's octave, -2..2 */
   agp_chords_t ch[AG_TRACKS];         /* (0.3) each track's Smart Chords */
   agp_arp_t arp[AG_TRACKS];           /* (0.3) and its arp */
+  volatile int32_t click;             /* (0.4) the loops' click: AGL_CLICK_* */
 } agp_set_t;
 extern agp_set_t agp_set;
 
@@ -81,12 +97,28 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
        PE_DEMO,                       /* a = 1: the selected track plays a phrase of its own, round and round (PLAY: what a
                                          sound is, heard without a pad); 0: it stops */
        PE_FX,                         /* a = an FX slot 0..6 (ag_fx.h), b = 1 touched, 0 let go */
+       PE_REC,                        /* (0.4) REC: a = the selected track. A recording or a count-in under way: it closes (or
+                                         is called off); else track a's loop is laid, or a layer over it */
+       PE_UNDO,                       /* a = track: the layer being laid is called off, or the last one taken off */
+       PE_CLEAR,                      /* a = track: its loop goes */
+       PE_CLEAR_ALL,                  /* every loop goes */
+       PE_TRANSPORT,                  /* a = 1: the loops play from the top; 0: they stop */
+       PE_BTN_REC,                    /* (0.4) the REC button (read in the tick): a = 1 down, 0 up; b = 1 FX is held. Tapped:
+                                         record, close, a layer; held a second: the last layer off; FX + REC: the selected
+                                         track's loop goes */
+       PE_BTN_PLAY,                   /* the PLAY button: a = 1 down, 0 up; b = FX held. The phrase stops, else the loops stop
+                                         or play from the top, and with no loop the phrase plays; FX + PLAY twice within
+                                         2.5 s: every loop goes */
        PE_PANIC };                    /* everything stops, now */
 void agp_post(int ev, int a, int b);  /* the app's 1 kHz tick, or the main loop with the tick locked out */
 
 /* ---- for the screen (the player writes) ------------------------------------------------------------------------- */
 enum { TM_STRIKE, TM_PRESS, TM_GLIDE, TM_SLIDE, TM_LIFT, TM_COUNT };
-enum { SAY_NONE, SAY_SIDE, SAY_SUSTAIN, SAY_COUNT };
+enum { SAY_NONE, SAY_SIDE, SAY_SUSTAIN,
+       /* (0.4) the loops: the argument is the track, and (SAY_LOOP, SAY_CLOSES, SAY_LAYER) a count times 16 */
+       SAY_ARMED, SAY_REC, SAY_CLOSES, SAY_LOOP, SAY_LAYER, SAY_LAYER_DONE, SAY_UNDONE, SAY_NOTHING_OFF, SAY_CANCELLED,
+       SAY_CLEARED, SAY_ALL_CLEARED, SAY_FULL, SAY_LAYERS_FULL, SAY_PLAY, SAY_STOP, SAY_EMPTY, SAY_NOTHING_LAID,
+       SAY_CLEAR_ASK, SAY_PHRASE, SAY_NO_LOOPS, SAY_COUNT };
 typedef struct {
   volatile int32_t sel;               /* the selected track */
   volatile int32_t bend_st;           /* semitones a full bend means now */
@@ -108,6 +140,14 @@ typedef struct {
   volatile int32_t arp_pos[AG_TRACKS][AGA_LAYERS];   /* each layer's step now */
   volatile int32_t arp_held[AG_TRACKS];              /* the notes it plays from (held or latched) */
   volatile uint32_t arp_n;            /* notes the arps played */
+  /* (0.4) the loops: the clock runs; beats of the count-in still to go (0: none); where the loops are: the bar (from 1,
+     counted from the top of the longest loop going round, or from the take's start while the first one is laid) and the
+     beat (1..4); each track's loop (AGL_*), its bars, its layers and how far round it is (0..255); the track being laid
+     (-1: none) and, for its first take, the bar it closes on (0: open); loop memory used (0..100) */
+  volatile int32_t tp_run, tp_count, tp_bar, tp_beat;
+  volatile int32_t lp_st[AG_TRACKS], lp_bars[AG_TRACKS], lp_layers[AG_TRACKS], lp_pos[AG_TRACKS];
+  volatile int32_t lp_rec, lp_target, lp_mem, lp_any;
+  volatile uint32_t lp_notes;         /* notes the loops played (a test counts them) */
 } agp_state_t;
 extern agp_state_t agp_st;
 

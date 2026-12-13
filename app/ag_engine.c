@@ -214,6 +214,7 @@ typedef struct {
   int32_t lh[4], lw[4];
   float sfr, smpk, sgain, sbuf[64];
   float amp;                                              /* for the screen */
+  uint8_t wait;                                           /* (0.4) control steps of its first block it waits before it sounds */
 } voice;
 static voice V[AG_VOICES];
 static uint32_t v_age;
@@ -411,12 +412,19 @@ static void drum_hit(voice *v, int d, float vel)
   v->d_ta = DRUMS[d].tone * vel; v->d_na = (DRUMS[d].nlev + (DRUMS[d].metal ? 1.0f : 0.0f)) * vel;
   v->roll = 0;
 }
+static uint8_t nd_wait;                                    /* (0.4) ag_note_delay: the next notes start this many steps late */
+void ag_note_delay(int frames)
+{
+  int w = frames > 0 ? frames >> 5 : 0;                    /* (AG_SUB = 32 frames a step) */
+  nd_wait = (uint8_t)(w > AG_BLOCK / AG_SUB - 1 ? AG_BLOCK / AG_SUB - 1 : w);
+}
 static void voice_start(voice *v, const ag_sound *s, int track, int note, float strike, uint32_t id)
 {
   float keep = v->on && !v->kit ? v->e1 : 0.0f;            /* a stolen voice starts from where it was: no click */
   float ph[4] = { v->pha, v->pha2, v->phb, v->phs };
   uint32_t nz = v->nz ? v->nz : 0x9E3779B9u ^ (v_age * 2654435761u);
   memset(v, 0, sizeof *v);
+  v->wait = nd_wait;
   v->on = 1; v->gate = 1; v->track = (uint8_t)track; v->note = (int8_t)note; v->id = id; v->age = ++v_age; v->s = s;
   v->strike = f_clamp(strike, 0.0f, 1.0f); v->nz = nz; v->rnd = noise(&v->nz);
   v->kit = s->kit != 0; v->mono = s->mono;
@@ -855,6 +863,7 @@ void ag_block_voices(int first, int last, int bus)
   for (int vi = first; vi < last; vi++) {
     voice *v = &V[vi];
     for (int s = 0; s < blk_sub && v->on; s++) {
+      if (v->wait) { v->wait--; continue; }                /* (a note that starts later in the block: silent until then) */
       if (v->kit && !v->smp) voice_drum(v, b, s * AG_SUB, AG_SUB); else voice_synth(v, b, s * AG_SUB, AG_SUB);
     }
   }
@@ -1061,6 +1070,30 @@ void ag_block_begin(int frames)
     if (V[i].on) { if (V[i].kit) V[i].choke = 1; else { voice_release(&V[i], 1.0f); V[i].r1c = f_coef(0.004f, SR); } }
 }
 
+/* the click (0.4, the loops' metronome): a short tone, an octave and a fifth up on a bar's first beat; not through the
+   effects, so it is the same dry tick whatever plays */
+static int ck_at = -1, ck_acc;
+static float ck_ph, ck_inc, ck_env, ck_dec = 0.998f;
+void ag_click(int at, int accent) { ck_at = at < 0 ? 0 : at; ck_acc = accent; }
+static void click_sub(float *dl, float *dr, int o)
+{
+  if (ck_at < 0 && ck_env < 1e-4f) return;
+  for (int k = 0; k < AG_SUB; k++) {
+    if (o + k == ck_at) {
+      ck_at = -1; ck_ph = 0;
+      ck_env = ck_acc ? 0.24f : 0.15f;
+      ck_inc = (ck_acc ? 1568.0f : 1046.5f) * ISR;
+      ck_dec = 1.0f - 1.0f / (0.010f * SR);                /* (about 10 ms: a tick, not a beep) */
+    }
+    if (ck_env < 1e-4f) continue;
+    float x = fsin(ck_ph) * ck_env;
+    ck_ph += ck_inc; if (ck_ph >= 1.0f) ck_ph -= 1.0f;
+    ck_env *= ck_dec;
+    dl[k] += x; dr[k] += x;
+  }
+  if (ck_env < 1e-4f) ck_env = 0;
+}
+
 void ag_block_end(float *out_l, float *out_r)
 {
   const bus_t *b0 = &BUS[0], *b1 = &BUS[1];
@@ -1168,6 +1201,7 @@ void ag_block_end(float *out_l, float *out_r)
     }
 
     fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */
+    click_sub(dl, dr, o);                                  /* (0.4) the loops' click */
 
     /* the output: no DC (a blocker at 3.5 Hz), the speaker's voice when it plays, a soft knee, never past the ends */
     float *ol = out_l + o, *orr = out_r + o, og = vol * 1.0f;
@@ -1200,6 +1234,8 @@ void ag_block_end(float *out_l, float *out_r)
   ag_st.voices = nv;
   for (int t = 0; t < AG_TRACKS; t++) { float p = b0->pk[t] > b1->pk[t] ? b0->pk[t] : b1->pk[t]; ag_st.peak[t] = p; }
   ag_st.out_peak = opk;
+  if (ck_at >= blk_sub * AG_SUB) ck_at = -1;               /* (a click asked past the block's end: not this time) */
+  nd_wait = 0;                                             /* (a delay is for the notes of one block) */
   fx_state();
   ag_st.blocks = ag_st.blocks + 1u;
 }

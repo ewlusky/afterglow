@@ -1,0 +1,201 @@
+# AFTERGLOW FM-1 in the host simulator: the loops (0.4), from the FM-1's own buttons. TEMPO 100: a beat 600 ms, a bar
+# 2400 ms. REC on an empty track: a bar of clicks first (CLICK RECORDING, the clock stopped), REC blinking, then the
+# take; REC again closes it on the bar line nearest (it goes on to that line when REC comes before it); the loop plays
+# round, PLAY green. REC on a track with a loop: a layer, when REC comes up; held a second: the last layer off. A
+# second track's loop: 1, 2, 4 or 8 times the first. FX + REC: the selected track's loop goes. PLAY: the loops stop, or
+# play from the top; with no loop, the phrase. FX + PLAY, and again within 2.5 s: every loop goes. SETUP's CLICK OFF:
+# no count-in, the take starts at once.
+wait 700
+master 4096
+wav loops.wav
+peakreset
+expect click 0
+expect tprun 0
+expect lpany 0
+expect sel 0
+expect recled 0
+expect playgreen 0
+listen
+# REC on track 1, nothing playing: a bar of clicks first
+tap REC
+wait 20
+expect lpst0 1
+expect lprec 0
+expect tpcount >0
+expect tprun 0
+said TRACK 1 COUNT-IN
+wait 1100
+expect lpst0 1
+shot countin.png
+wait 1320
+# the take: REC lit, the clock runs, PLAY green
+expect lpst0 2
+expect tprun 1
+expect recled 1
+expect playgreen 1
+key 7 down 100
+wait 300
+key 7 up
+wait 1650
+shot take.png
+# REC at 3.5 beats: the take goes on to the bar line, a 1-bar loop
+tap REC
+wait 20
+expect lptarget 1
+said CLOSES AT 1 BAR
+wait 400
+expect lpst0 3
+expect lpbars0 1
+expect lplayers0 1
+expect lprec -1
+expect recled 0
+expect playgreen 1
+said LOOP 1 BAR
+# the note comes round, and round again
+expect lpnotes 1
+expect live >0
+shot loop.png
+wait 2400
+expect lpnotes 2
+# PLAY: the loops stop; PLAY again: they play from the top
+tap PLAY
+wait 30
+expect tprun 0
+expect playgreen 0
+said LOOPS STOP
+tap PLAY
+wait 30
+expect tprun 1
+expect playgreen 1
+said LOOPS PLAY
+wait 300
+expect lpnotes 3
+# REC on a loop: no layer while it is held, a layer when it comes up
+press REC
+wait 300
+expect lpst0 3
+release REC
+wait 30
+expect lpst0 4
+expect recled 1
+said LAYER 2 REC
+key 10 down 100
+wait 200
+key 10 up
+wait 100
+tap REC
+wait 30
+expect lpst0 3
+expect lplayers0 2
+said 2 LAYERS
+shot layers.png
+# REC held a second: the last layer comes off; its let-go lays nothing
+press REC
+wait 1100
+expect lplayers0 1
+said LAYER OFF
+release REC
+wait 30
+expect lprec -1
+expect lplayers0 1
+# track 2 (SUB PRESS): REC while the loops play starts its take at once; closed near 2 bars it is 2 bars
+tap ENV
+wait 30
+expect sel 1
+tap REC
+wait 20
+expect lpst1 2
+key 7 down 110
+wait 250
+key 7 up
+wait 1000
+key 12 down 110
+wait 250
+key 12 up
+wait 2800
+tap REC
+wait 20
+expect lptarget 2
+wait 900
+expect lpst1 3
+expect lpbars1 2
+said LOOP 2 BARS
+shot two_tracks.png
+# the selected track's loop, muted (FX + its button), goes round unheard; back again
+press FX
+tap ENV
+release FX
+wait 30
+expect mute1 1
+expect lpbars1 2
+press FX
+tap ENV
+release FX
+wait 30
+expect mute1 0
+# FX + REC: track 2's loop goes; FX's let-go opens no FX page
+press FX
+tap REC
+release FX
+wait 30
+expect lpbars1 0
+expect lpst1 0
+expect lpbars0 1
+expect kpage 0
+said LOOP CLEARED
+# FX + PLAY once asks; again at once: every loop goes, the clock stops
+press FX
+tap PLAY
+wait 30
+expect lpany 1
+said CLEAR ALL?
+tap PLAY
+release FX
+wait 30
+expect lpany 0
+expect tprun 0
+expect playgreen 0
+expect kpage 0
+expect lpmem 0
+said ALL LOOPS CLEARED
+# PLAY with no loop: the phrase, as before
+tap PLAY
+wait 100
+expect demo 1
+expect playgreen 1
+said PHRASE PLAYS
+tap PLAY
+wait 50
+expect demo 0
+wait 3000
+expect live 0
+# SETUP's CLICK: OFF, then REC on track 2 starts the take at once (no count-in)
+tap GLO
+tap GLO
+expect page 2
+turn SELECT 11
+expect row 11
+turn K1 3
+expect click 3
+shot setup_click.png
+tap HOME
+expect page 0
+tap REC
+wait 20
+expect lpst1 2
+expect tprun 1
+expect tpcount 0
+key 7 down 100
+wait 200
+key 7 up
+wait 2100
+tap REC
+wait 400
+expect lpbars1 1
+# PLAY stops the loops and keeps them
+tap PLAY
+wait 30
+expect tprun 0
+expect lpany 1
+expect lpbars1 1
+expect cuts 0

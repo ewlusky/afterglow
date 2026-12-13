@@ -305,6 +305,7 @@ typedef struct {
   aheld h[AH_N];
   int n, run, first, was_on, was_latch;           /* first: its first step is played at the block's end (every key
                                                      that came with the first one is held by then) */
+  int first_at;                                      /* (0.4) frames into the block where that step starts */
   int left[AGA_LAYERS], pos[AGA_LAYERS];             /* ticks to the layer's next step; its step now */
   int wi[AGA_LAYERS], wdir[AGA_LAYERS], wo[AGA_LAYERS], wlast[AGA_LAYERS];   /* the patterns' walkers */
   uint8_t perm[AGA_LAYERS][AL_N]; int pn[AGA_LAYERS], pi[AGA_LAYERS];         /* PERMUTE's order this time round */
@@ -315,6 +316,13 @@ static atrack AT[AG_TRACKS];
 static uint32_t ah_ord, ar_rng = 0x2545F491u;
 static float ar_frac;                                /* the clock's ticks: what is left of one */
 static int ar_ph;                                    /* ticks round AR_CYCLE, shared: where a joining layer comes in */
+static int ar_lead = -1;                             /* (0.4) the loops' clock runs: its ticks in this block (ag_loops.h);
+                                                        -1: the arps keep their own time */
+static float ar_t0, ar_dt;                           /* (0.4) the clock's first tick: frames into the block; frames a tick */
+static int32_t ar_u;                                 /* (0.4) a loop's touch: units into the block where it falls (a hand's
+                                                        come where the block begins: 0) */
+static int ar_at, ar_d;                              /* and in frames; the step being played: frames into the block */
+static int32_t lp_clock(void);                       /* (ag_loops.h) the clock's units where the block begins */
 static uint32_t ar_rand(void) { uint32_t x = ar_rng; x ^= x << 13; x ^= x >> 17; x ^= x << 5; ar_rng = x; return x; }
 static int ar_below(int n) { int r = (int)((float)(ar_rand() >> 8) * (1.0f / 16777216.0f) * (float)n); return r >= n ? n - 1 : r; }
 static float ar_fpt(void)                            /* frames a tick */
@@ -423,25 +431,37 @@ static void arp_step(int t, int l)                   /* layer l of track t at a 
   a->cur[l] = id; a->cur_src[l] = h->up ? -1 : h->s;
   int gap = 1;                                       /* tied: held up to the layer's next hit, 99 % of the way */
   { int q = p + 1; if (q >= steps) q = 0; while (gap < steps && !(hits >> q & 1u)) { gap++; if (++q >= steps) q = 0; } }
-  a->off_left[l] = (int32_t)((float)(gap * len) * ar_fpt() * 0.99f);
+  a->off_left[l] = (int32_t)((float)(gap * len) * ar_fpt() * 0.99f) + ar_d;
   if (a->off_left[l] < 1) a->off_left[l] = 1;
   agp_st.arp_n = agp_st.arp_n + 1u;
 }
-static void arp_start(int t)                         /* its first notes now; with another arp playing, on that one's grid */
+/* its first notes now; with another arp playing, or the loops' clock running, on that grid: a touch up to a quarter of
+   a step late (at most 8 ticks) plays at once, a later one waits for the next step. Where the clock runs, the touch's
+   own place on it decides, so a loop's touch comes in the same way every time round. */
+static void arp_start(int t)
 {
   atrack *a = &AT[t];
   int others = (agp_st.arp_run & ~(1u << t)) != 0;
-  if (!others) { ar_ph = 0; ar_frac = 0; }
+  int32_t dx = 0, fr;                                /* ticks from the block's start to the touch; units into its tick */
+  if (ar_lead >= 0) {
+    int32_t c = lp_clock(), x = c + ar_u;
+    dx = (x >> 8) - (c >> 8); fr = x & 255;
+  } else {
+    if (!others) { ar_ph = 0; ar_frac = 0; }
+    fr = (int32_t)(ar_frac * 256.0f);
+  }
   walk_reset(a);
   a->run = 1; agp_st.arp_run |= 1u << t;
+  a->first_at = ar_at;
   for (int l = 0; l < AGA_LAYERS; l++) {
     int32_t steps, tr, len; uint32_t hits;
     agp_arp_layer(t, l, &steps, &hits, &tr, &len);
-    int ph = ar_ph;
+    int ph = ar_ph + (int)dx;
     while (ph >= len) ph -= len;
     a->cur[l] = 0; a->cur_src[l] = -1;
-    if (ph == 0) { a->pos[l] = 0; a->left[l] = len; a->first |= 1 << l; }
-    else { a->pos[l] = steps - 1; a->left[l] = len - ph; }
+    a->left[l] = len - ph + (int)dx;                 /* (the next step on the grid, counted from the block's start) */
+    if (ph * 256 + fr < (len < 32 ? len : 32) * 64) { a->pos[l] = 0; a->first |= 1 << l; }
+    else a->pos[l] = steps - 1;
   }
 }
 static void arp_stop(int t)
@@ -533,6 +553,7 @@ static void tn_off(int s, float lift)
 static void tn_expr(int s, int k, float v)           /* k: 0 bend (semitones), 1 press, 2 slide */
 {
   mtouch *m = &MT[s];
+  lr_expr(s, k, v);                                  /* (0.4: into the loop being laid) */
   if (k == 0) m->bend = v; else if (k == 1) m->press = v; else m->slide = v;
   if (m->mode == MD_DIRECT) ex_apply(id_of(s), k, v);
   else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ex_apply(ch_id(s, j), k, v); }
@@ -582,18 +603,25 @@ static void mods_block(int frames)
   for (int t = 0; t < AG_TRACKS; t++) {              /* an arp that started in this block: its first notes */
     atrack *a = &AT[t];
     if (!a->first) continue;
+    ar_d = a->first_at < 0 ? 0 : a->first_at >= frames ? frames - 1 : a->first_at;
+    ag_note_delay(ar_d);
     for (int l = 0; l < AGA_LAYERS; l++) if (a->run && (a->first >> l & 1)) arp_step(t, l);
     a->first = 0;
   }
+  ar_d = 0; ag_note_delay(0);
   float fpt = ar_fpt();
   for (int t = 0; t < AG_TRACKS; t++) {              /* the arps' notes that end in this block, before any starts */
     atrack *a = &AT[t];
     for (int l = 0; l < AGA_LAYERS; l++)
       if (a->cur[l] && a->off_left[l] > 0) { a->off_left[l] -= frames; if (a->off_left[l] <= 0) arp_note_off(a, l); }
   }
-  ar_frac += (float)frames / fpt;
-  while (ar_frac >= 1.0f) {                          /* the clock's ticks in this block */
-    ar_frac -= 1.0f;
+  int nt = ar_lead;                                  /* the loops' clock leads while it runs */
+  float tt = ar_t0;                                  /* (each step starts where its tick falls in the block) */
+  if (nt < 0) { tt = (1.0f - ar_frac) * fpt; ar_dt = fpt; ar_frac += (float)frames / fpt; nt = (int)ar_frac; ar_frac -= (float)nt; }
+  while (nt-- > 0) {                                 /* the clock's ticks in this block */
+    ar_d = (int)tt; if (ar_d < 0) ar_d = 0; if (ar_d >= frames) ar_d = frames - 1;
+    ag_note_delay(ar_d);
+    tt += ar_dt;
     if (++ar_ph >= AR_CYCLE) ar_ph = 0;
     for (int t = 0; t < AG_TRACKS; t++) {
       atrack *a = &AT[t];
@@ -610,6 +638,7 @@ static void mods_block(int frames)
       }
     }
   }
+  ar_d = 0; ag_note_delay(0);
 }
 static void mods_reset(void)                         /* everything stops (the notes: the caller's ag_all_off) */
 {

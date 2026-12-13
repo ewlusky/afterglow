@@ -83,6 +83,10 @@ void ag_note_press(uint32_t id, float p);     /* 0..1 */
 void ag_note_slide(uint32_t id, float s);     /* -1..1 from where the finger landed */
 void ag_note_off(uint32_t id, float lift);    /* lift 0..1: how fast the finger left (0.5 if not known) */
 void ag_all_off(int hard);                    /* every note lets go (hard: silent at once) */
+void ag_note_delay(int frames);               /* (0.4) the notes started from now on, until the block's end, start this many
+                                                 frames into the block (to a control step: 32 frames); 0: at its start */
+void ag_click(int at, int accent);            /* (0.4) the loops' click, this many frames into the block (accent: a bar's
+                                                 first beat) */
 void ag_track_off(int track);                 /* the notes of a track let go (its sound changed under them: they keep it) */
 
 /* ---- for the screen ------------------------------------------------------------------------------------------- */
