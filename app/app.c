@@ -220,7 +220,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t pkt, i;
     int port, on2, mono = ag_prm.speaker != 0;   /* (the speaker alone: not with headphones, nor while a computer records) */
-    float gain = (float)master_q12 * (8300000.0f / 4096.0f);
+    float gain = (float)master_q12 * (8300000.0f / 4096.0f), gm;
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     agp_block((int)n);                               /* the panel's events */
@@ -237,6 +237,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                 agp_midi((int)st, (int)((pkt >> 16) & 0x7Fu), (int)((pkt >> 24) & 0x7Fu));
         }
     }
+    gm = gain > gw_gain ? gain : gw_gain;             /* MASTER as it is or where it glides to, the louder: the speaker's voice
+                                                        runs before it, so it limits only what would clip at the output */
+    ag_prm.room = gm * 16.0f > 8300000.0f ? 8300000.0f / gm : 16.0f;
     ag_block_begin((int)n);
     on2 = gw_two && plat_cpu2_on() && plat_cpu2_run(gw_job, 0);
     ag_block_voices(0, AG_SPLIT, 0);

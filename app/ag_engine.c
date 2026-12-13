@@ -990,41 +990,16 @@ static float rv_lp[RVN], rv_z, rv_prev[2];
 static float ap_buf[2][256]; static int ap_len[2], ap_pos[2];
 static float dc_x[2], dc_y[2];                            /* the output's DC blocker */
 /* The built-in speaker (measured on Evan's FM-1, 12-10/11, RØDE NT1 at 15 cm): it plays the left channel only, nothing
-   under about 250 Hz (-22 dB at 300 Hz, -8 dB at 400 Hz), and rings at 560-700 Hz (+9 dB at 576 Hz). With ag_prm.speaker
-   the mix goes out as one channel through a high-pass (2nd-order Butterworth, 250 Hz) and a 4 dB cut at 590 Hz (Q 2.2), both
-   before the soft knee: what the speaker cannot play takes no headroom from what it can. */
-typedef struct { float b0, b1, b2, a1, a2, z1, z2; } spk_bq;
-static spk_bq spk_hp, spk_pk;
-static int32_t spk_on;
-static float spk_run(spk_bq *q, float x)
-{
-  float y = q->b0 * x + q->z1;
-  q->z1 = snap0(q->b1 * x - q->a1 * y + q->z2);
-  q->z2 = snap0(q->b2 * x - q->a2 * y);
-  return y;
-}
-static void sc_small(float w, float *s, float *c)          /* sin and cos of a small angle (under 0.3 rad), by series */
-{
-  float w2 = w * w;
-  *s = w * (1.0f - w2 * (1.0f / 6.0f - w2 * (1.0f / 120.0f - w2 * (1.0f / 5040.0f))));
-  *c = 1.0f - w2 * (0.5f - w2 * (1.0f / 24.0f - w2 * (1.0f / 720.0f - w2 * (1.0f / 40320.0f))));
-}
-static void spk_design(float sr)                          /* RBJ's cookbook: the high-pass and the peak */
-{
-  float s, c, al, a0, A;
-  sc_small(6.2831853f * 250.0f / sr, &s, &c);
-  al = s * 0.70710678f;                                  /* sin / (2 Q), Q = 1/sqrt(2) */
-  a0 = 1.0f / (1.0f + al);
-  spk_hp.b0 = spk_hp.b2 = 0.5f * (1.0f + c) * a0; spk_hp.b1 = -(1.0f + c) * a0;
-  spk_hp.a1 = -2.0f * c * a0; spk_hp.a2 = (1.0f - al) * a0;
-  sc_small(6.2831853f * 590.0f / sr, &s, &c);
-  al = s / (2.0f * 2.2f);                                /* Q 2.2, as the speaker's own ring */
-  A = f_exp2(-4.0f / 40.0f * 3.3219281f);                /* 10^(dB/40), dB = -4 */
-  a0 = 1.0f / (1.0f + al / A);
-  spk_pk.b0 = (1.0f + al * A) * a0; spk_pk.b1 = -2.0f * c * a0; spk_pk.b2 = (1.0f - al * A) * a0;
-  spk_pk.a1 = -2.0f * c * a0; spk_pk.a2 = (1.0f - al / A) * a0;
-  spk_hp.z1 = spk_hp.z2 = spk_pk.z1 = spk_pk.z2 = 0;
-}
+   under about 280 Hz (-22 dB at 300 Hz, -8 dB at 400 Hz), and rings at 560-700 Hz (+9 dB at 576 Hz). With ag_prm.speaker
+   the mix goes out as one channel through the speaker's voice that PIKOVIBE, FMLOOP and FINGERPAINT share (spk_voice.h:
+   a 4th-order high-pass at 270 Hz, half the 590 Hz bump taken out, +7 dB, and a limiter that looks 64 samples ahead),
+   in place of the soft knee: what the speaker cannot play takes no headroom from what it can. The voice runs before
+   MASTER, so its ceiling is set from MASTER (ag_prm.room): it limits only what would clip at the output, and leaves the
+   sound alone at every volume short of the top. Headphones in or out, the voice fades in or out over a few ms. */
+#include "spk_voice.h"
+static spk_voice_t spk_v;
+static float spk_mix;                                     /* the voice's share, glided 0..1 */
+static int32_t spk_run;                                   /* spk_v runs (else it starts afresh: its state would be stale) */
 
 #include "ag_fx_dsp.h"                                     /* the FX pad: Studio's fourteen Fused effects */
 
@@ -1037,7 +1012,7 @@ void ag_engine_init(float sr)
   bank_n = 0; bk_req = bk_ack = 0; bk_nsp = 0;                /* (no bank: the app attaches its own after this) */
 #endif
   SR = sr; ISR = 1.0f / sr;
-  spk_design(sr); spk_on = 0;
+  spk_run = 0; spk_mix = 0;
   for (int i = 0; i <= 1025; i++) {
     int qd = (i >> 8) & 3, r = i & 255;
     float x = (float)((qd & 1) ? 256 - r : r) * (1.5707963f / 256.0f), x2 = x * x;
@@ -1066,7 +1041,7 @@ void ag_engine_init(float sr)
     p->sound = DEF[i]; p->m[0] = p->m[1] = p->m[2] = 0.5f; p->level = 0.8f; p->pan = 0; p->mute = 0;
     TR[i].mb[0] = TR[i].mb[1] = TR[i].mb[2] = 0; TR[i].lvl = 0.8f; TR[i].pan = 0; TR[i].gain = 0.8f;
   }
-  ag_prm.space = 0.5f; ag_prm.volume = 0.8f; ag_prm.feel = 0; ag_prm.tempo = 100.0f;
+  ag_prm.space = 0.5f; ag_prm.volume = 0.8f; ag_prm.feel = 0; ag_prm.tempo = 100.0f; ag_prm.room = 1.0f;
   beat_len = sr * 60.0f / 100.0f;
   ec_time = beat_len * 0.375f; while (ec_time > AG_ECHO_N - 8) ec_time *= 0.5f;
   ag_voice_limit = AG_VOICES;
@@ -1362,22 +1337,47 @@ void ag_block_end(float *out_l, float *out_r)
     fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */
     click_sub(dl, dr, o);                                  /* (0.4) the loops' click */
 
-    /* the output: no DC (a blocker at 3.5 Hz), the speaker's voice when it plays, a soft knee, never past the ends */
+    /* the output: no DC (a blocker at 3.5 Hz); with headphones a soft knee, never past the ends; on the speaker its voice,
+       one channel, never past the ceiling MASTER leaves (ag_prm.room); the two fade into each other when the jack changes */
     float *ol = out_l + o, *orr = out_r + o, og = vol * 1.0f;
     int spk = ag_prm.speaker != 0;
-    if (spk != spk_on) { spk_on = spk; spk_hp.z1 = spk_hp.z2 = spk_pk.z1 = spk_pk.z2 = 0; }
     for (int k = 0; k < AG_SUB; k++) {
       float xl = dl[k], xr = dr[k];
-      dc_y[0] = xl - dc_x[0] + 0.9995f * dc_y[0]; dc_x[0] = xl; xl = dc_y[0] = snap0(dc_y[0]);
-      dc_y[1] = xr - dc_x[1] + 0.9995f * dc_y[1]; dc_x[1] = xr; xr = dc_y[1] = snap0(dc_y[1]);
-      if (spk) { xl = xr = spk_run(&spk_pk, spk_run(&spk_hp, 0.5f * (xl + xr))); }
-      float yl = f_tanh(xl * 1.1f) * og, yr = f_tanh(xr * 1.1f) * og;
-      if (yl > 1) yl = 1;
-      if (yl < -1) yl = -1;
-      if (yr > 1) yr = 1;
-      if (yr < -1) yr = -1;
-      ol[k] = yl; orr[k] = yr;
-      float a = yl < 0 ? -yl : yl, c = yr < 0 ? -yr : yr; if (c > a) a = c; if (a > opk) opk = a;
+      dc_y[0] = xl - dc_x[0] + 0.9995f * dc_y[0]; dc_x[0] = xl; dl[k] = dc_y[0] = snap0(dc_y[0]);
+      dc_y[1] = xr - dc_x[1] + 0.9995f * dc_y[1]; dc_x[1] = xr; dr[k] = dc_y[1] = snap0(dc_y[1]);
+    }
+    if (spk || spk_mix > 0.0005f) {
+      float vx[AG_SUB], room = ag_prm.room < 1.0f ? 1.0f : ag_prm.room > 16.0f ? 16.0f : ag_prm.room, ir = 1.0f / room;
+      if (!spk_run) { spk_voice_init(&spk_v); spk_run = 1; }
+      spk_v.ceiling = SV_CEIL * room / (og > 0.05f ? og : 0.05f);
+      for (int k = 0; k < AG_SUB; k++) vx[k] = 0.5f * (dl[k] + dr[k]);
+      spk_voice_block(&spk_v, vx, AG_SUB);
+      for (int k = 0; k < AG_SUB; k++) {
+        float v = vx[k] * og, yl = v, yr = v;
+        spk_mix += ((float)spk - spk_mix) * 0.004f;
+        if (spk && spk_mix > 0.9995f) spk_mix = 1.0f;
+        if (spk_mix < 1.0f) {                              /* (the knee as well, while they fade) */
+          yl = f_tanh(dl[k] * 1.1f) * og; yr = f_tanh(dr[k] * 1.1f) * og;
+          yl += (v - yl) * spk_mix; yr += (v - yr) * spk_mix;
+        }
+        if (yl > room) yl = room;
+        if (yl < -room) yl = -room;
+        if (yr > room) yr = room;
+        if (yr < -room) yr = -room;
+        ol[k] = yl; orr[k] = yr;
+        float a = yl < 0 ? -yl : yl, c = yr < 0 ? -yr : yr; if (c > a) a = c; a *= ir; if (a > opk) opk = a;
+      }
+    } else {
+      spk_run = 0; spk_mix = 0;
+      for (int k = 0; k < AG_SUB; k++) {
+        float yl = f_tanh(dl[k] * 1.1f) * og, yr = f_tanh(dr[k] * 1.1f) * og;
+        if (yl > 1) yl = 1;
+        if (yl < -1) yl = -1;
+        if (yr > 1) yr = 1;
+        if (yr < -1) yr = -1;
+        ol[k] = yl; orr[k] = yr;
+        float a = yl < 0 ? -yl : yl, c = yr < 0 ? -yr : yr; if (c > a) a = c; if (a > opk) opk = a;
+      }
     }
   }
 

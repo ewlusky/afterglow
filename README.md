@@ -39,7 +39,11 @@ into the pad's memory (never saved on the pad, never its firmware: unplugged, th
 Any other MPE controller plays it too; a keyboard on MIDI channel 1 plays the selected track with its wheels and its
 sustain pedal.
 
-With nothing in the headphone jack the FM-1's speaker plays one channel, so AFTERGLOW sends it a mono mix.
+With nothing in the headphone jack the FM-1's speaker plays one channel, so AFTERGLOW sends it a mono mix in the
+speaker's own voice, the one PIKOVIBE, FMLOOP and FINGERPAINT use (`app/spk_voice.h`). The bass the speaker cannot
+play is taken out, half of its 590 Hz bump goes, the rest is 7 dB louder, and a limiter keeps it under the top only near
+the top of MASTER. Headphones in or out, one fades into the other over a few milliseconds. Headphones and a computer
+recording the USB audio get the stereo mix as before.
 
 ## Effects: the FX page
 
