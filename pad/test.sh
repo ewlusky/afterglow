@@ -12,7 +12,7 @@ echo "$out" | grep -q "sendChannelPressure(1, 23)" && ok "light tap: pressure 0.
 echo "$out" | grep -q "sendCC(1, 74," && ok "slide CC 74 at the touch" || bad "slide"
 echo "$out" | grep -q "sendPitchBend(1, 82" && ok "glide: pitch bend on a move" || bad "glide"
 echo "$out" | grep -q "sendNoteOff(1, 68, 23)" && ok "lift: release velocity bent like the strike" || bad "lift"
-echo "$out" | grep -q "sendMessageToHost(1347374663, 7, 1)" && ok "PING 7 -> PONG 7, version 1" || bad "PONG"
+echo "$out" | grep -q "sendMessageToHost(1347374663, 7, 2)" && ok "PING 7 -> PONG 7, version 2 (host screens)" || bad "PONG"
 echo "$out" | grep -q "sendCC(0, 102, 127)" && ok "side button down: CC 102 127 on the master channel" || bad "button CC"
 echo "$out" | grep -q "sendMessageToHost(1112821248, 0, 0)" && ok "side button up reported to the host" || bad "button event"
 echo "$out" | grep -q "setLocalConfig(20" && bad "BTNM 0: the button still changes the grid" || ok "BTNM 0: the button leaves the grid alone"
@@ -29,4 +29,24 @@ row5=$(echo "$d" | sed -n 6p | awk '{print $5, $6, $7}'); row9=$(echo "$d" | sed
 h=$($LFC sim "$bin" cfg:20=4 init repaint "heap:124=0000FF81" "heap:144=00FF0082" "heap:224=01" repaint dump | grep -E "^  [0-9A-F]{6} ")
 [ "$(echo "$h" | sed -n 1p | awk '{print $1}')" = "FF0000" ] && [ "$(echo "$h" | sed -n 6p | awk '{print $5, $6, $7}')" = "00FF00 000000 00FF00" ] \
   && ok "heap screen: colours and looks from one write" || bad "heap screen"
+# a screen of the host's own ('MODE' 1): the 5 x 5 from the heap even when the grid is 4 x 4, colours only where the host set them
+M=$((0x4D4F4445)); T=$((0x544F5500))
+h=$($LFC sim "$bin" cfg:20=4 init "msg:$M,1,0" "heap:124=0000FF81" "heap:128=00FF0082" "heap:224=01" repaint dump | grep -E "^  [0-9A-F]{6} ")
+[ "$(echo "$h" | sed -n 2p | awk '{print $1, $3, $4, $5, $6, $7}')" = "FF0000 FF0000 00FF00 000000 00FF00 000000" ] \
+  && ok "MODE 1: the host's 5 x 5 over a 4 x 4 grid (pad 0 solid, pad 1 outline, pad 2 unset = dark)" || bad "MODE 1 screen"
+# its touches go to the host, not to notes: down (strike), moved (past the dead band only), up; x and y in thousandths
+s=$($LFC sim "$bin" cfg:20=5 init "msg:$M,1,0" "touch:0,0.3,0.3,0.05,0.25" "move:0,0.6,0.3,0.3,0.25" "move:0,0.605,0.3,0.3,0.25" \
+    "move:0,0.605,0.3,0.36,0.25" "end:0,0.6,0.3,0,0.2" | grep "event:")
+echo "$s" | grep -q "sendMessageToHost($((T + 1)), $((300 << 8 | 300 << 20)), 683)" && ok "screen touch down: x 300, y 300, strike" || bad "screen touch down"
+echo "$s" | grep -q "sendMessageToHost($((T + 2)), $((600 << 8 | 300 << 20)), 759)" && ok "screen touch moved: x 600" || bad "screen touch move"
+[ "$(echo "$s" | grep -c "sendMessageToHost($((T + 2)),")" = 2 ] && ok "a move inside the dead band is not sent, more pressure is" || bad "dead band"
+echo "$s" | grep -q "sendMessageToHost($((T + 3)), $((600 << 8 | 300 << 20)), 590)" && ok "screen touch up" || bad "screen touch up"
+echo "$s" | grep -q "Note" && bad "a screen touch played a note" || ok "a screen touch plays no note"
+# a touch keeps the mode it began in: a note held across MODE 1 ends as a note; a screen touch held across MODE 0 ends on the screen
+n=$($LFC sim "$bin" cfg:20=5 init "touch:0,0.3,0.3,0.05,0.25" "msg:$M,1,0" "end:0,0.3,0.3,0,0.2" | grep "event:")
+echo "$n" | grep -q "sendNoteOff" && ! echo "$n" | grep -q "$((T + 3))" && ok "a note held across MODE 1 ends as a note" || bad "note across MODE 1"
+n=$($LFC sim "$bin" cfg:20=5 init "msg:$M,1,0" "touch:1,0.3,0.3,0.05,0.25" "msg:$M,0,0" "move:1,0.9,0.3,0.3,0.2" "end:1,0.9,0.3,0,0.2" \
+    "touch:2,0.3,0.3,0.05,0.25" | grep "event:")
+echo "$n" | grep -q "sendMessageToHost($((T + 3)), $((1 | 900 << 8 | 300 << 20))," && [ "$(echo "$n" | grep -c NoteOn)" = 1 ] \
+  && ok "a screen touch held across MODE 0 ends on the screen; the next touch plays" || bad "screen touch across MODE 0"
 exit $fail

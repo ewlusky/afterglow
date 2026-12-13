@@ -28,17 +28,24 @@
                                         grid at full), floor 0..100: the least a trail glows, in percent (40)
          'BTNM' 1 or 0, 0               1: the side button also cycles the grid (as ROLI's); 0: it only reports
          'PING' n, 0                    reply 'PONG', n, version
+         'MODE' 1 or 0, 0               1: a screen of the host's own (version 2): the 5 x 5 the host painted, every
+                                        touch sent to the host (below) and no notes; 0: the grid plays again. A touch
+                                        keeps the mode it began in to its end (a note held across the change ends as a
+                                        note)
     Config items as ROLI's (4 octave, 5 transpose, 20 grid size, 22 scale, 23 hide) are read every frame.
 
     Program -> host: side button press / release as CC 102 (127 / 0) on the MPE master channel and as
-    sendMessageToHost ('BTN\0', index, 1 / 0).
+    sendMessageToHost ('BTN\0', index, 1 / 0). On a host screen every touch, as sendMessageToHost
+    ('TOU' + kind, touch | x << 8 | y << 20, z): kind 1 down (z its strike, bent like a note's), 2 moved (z its
+    pressure; sent when it moved 0.6 % of the pad or pressed 2.5 % more or less), 3 up (z the lift); x and y 0..2000
+    from the top left (the pad's 0..2), z 0..1000.
 */
 
 #heapsize: 225
 
 #include "NoteGridBase.littlefoot"
 
-const int version = 1;
+const int version = 2;
 const int Heap_pad = 124;     // int x 25: each pad's own colour and look (0xTTRRGGBB, see above)
 const int Heap_gen = 224;     // the host's redraw count
 
@@ -53,6 +60,9 @@ float trailGain, trailFloor;  // 'GLOW'
 int sweepDir, sweepLeft;      // a screen change: direction, frames to go
 int frame;
 int lastGen;
+int screenMode;               // 'MODE' 1: the host's own screen
+int screenTouches;            // a bit a touch that began on such a screen (its moves and its end go there too)
+int touchLast[16];            // each screen touch's last report: x | y << 11 | (z / 2) << 22
 
 //==============================================================================
 void initialise()
@@ -182,9 +192,52 @@ void trail (int touchIndex, float x, float y, float z)
         trailPad (pad, x, y, z);
 }
 
+//==============================================================================
+// a screen of the host's own: the 5 x 5 it painted (each pad's colour straight from the heap), the touches sent to it
+int screenColour (int pad)
+{
+    int word = getHeapInt (Heap_pad + pad * 4);
+    return (word & 0x80000000) != 0 ? (word | 0xff000000) : 0xff000000;
+}
+
+void screenTrail (float x, float y, float z)
+{
+    int pad = clamp (0, 4, int (y * 2.5)) * 5 + clamp (0, 4, int (x * 2.5));   // (clamp: low, high, value)
+    float level = z < trailFloor ? trailFloor : z;
+    addPressurePoint (NoteGridBase_getTrailColour (screenColour (pad)), x, y, level * trailGain);
+}
+
+void screenTouch (int kind, int index, float x, float y, float z)
+{
+    int xq = clamp (0, 2000, int (x * 1000.0)), yq = clamp (0, 2000, int (y * 1000.0)), zq = clamp (0, 1000, int (z * 1000.0));
+    int i = index & 15;
+
+    if (kind == 2)
+    {
+        int last = touchLast[i];
+
+        if (abs (xq - (last & 2047)) < 12 && abs (yq - ((last >> 11) & 2047)) < 12 && abs (zq - ((last >> 21) & 1022)) < 25)
+            return;
+    }
+
+    touchLast[i] = xq | (yq << 11) | ((zq >> 1) << 22);
+    sendMessageToHost (0x544F5500 | kind, i | (xq << 8) | (yq << 20), zq);
+}
+
 void touchStart (int index, float x, float y, float z, float vz)
 {
     float zz = bend (z, 0.0);
+    int bit = 1 << (index & 15);
+
+    if (screenMode != 0)
+    {
+        screenTouches = screenTouches | bit;
+        screenTouch (1, index, x, y, bend (vz, floorLevel));
+        screenTrail (x, y, zz > vz ? zz : bend (vz, 0.0));
+        return;
+    }
+
+    screenTouches = screenTouches & ~bit;
     NoteGridBase_touchStart (index, x, y, zz, bend (vz, floorLevel));   // (NOISE: the lightest tap at about 25 %)
     trail (index, x, y, zz > vz ? zz : bend (vz, 0.0));
 }
@@ -192,21 +245,39 @@ void touchStart (int index, float x, float y, float z, float vz)
 void touchMove (int index, float x, float y, float z, float vz)
 {
     float zz = bend (z, 0.0);
+
+    if ((screenTouches & (1 << (index & 15))) != 0)
+    {
+        screenTouch (2, index, x, y, zz);
+        screenTrail (x, y, zz);
+        return;
+    }
+
     NoteGridBase_touchMove (index, x, y, zz, vz);
     trail (index, x, y, zz);
 }
 
 void touchEnd (int index, float x, float y, float z, float vz)
 {
+    int bit = 1 << (index & 15);
+
+    if ((screenTouches & bit) != 0)
+    {
+        screenTouches = screenTouches & ~bit;
+        screenTouch (3, index, x, y, bend (vz, 0.0));
+        return;
+    }
+
     NoteGridBase_touchEnd (index, x, y, z, bend (vz, 0.0));
 }
 
 //==============================================================================
 void drawPads()
 {
-    int size = NoteGridBase_size;
+    int size = screenMode != 0 ? 5 : NoteGridBase_size;
     int dimColour = NoteGridBase_dimFactor << 24;
-    int w = NoteGridBase_padWidth - NoteGridBase_padSpacing;
+    int step = screenMode != 0 ? 3 : NoteGridBase_padWidth;
+    int w = screenMode != 0 ? 3 : NoteGridBase_padWidth - NoteGridBase_padSpacing;
     int pulse = (frame * 12) & 0x1ff;
     pulse = pulse > 0xff ? 0x1ff - pulse : pulse;
 
@@ -223,9 +294,9 @@ void drawPads()
         for (int padX = 0; padX < size; ++padX)
         {
             int look = (getHeapInt (Heap_pad + padIndex * 4) >> 24) & 7;
-            int over = NoteGridBase_Pad_isActive (padIndex) ? 0x99ffffff : dimColour;
-            int colour = blendARGB (NoteGridBase_padColour[padIndex], over);
-            int x0 = padX * NoteGridBase_padWidth, y0 = padY * NoteGridBase_padWidth;
+            int colour = screenMode != 0 ? screenColour (padIndex)
+                       : blendARGB (NoteGridBase_padColour[padIndex], NoteGridBase_Pad_isActive (padIndex) ? 0x99ffffff : dimColour);
+            int x0 = padX * step, y0 = padY * step;
 
             if (look == 3)
                 colour = blendARGB (colour, makeARGB (200 - (pulse * 200) / 255, 0, 0, 0));
@@ -382,6 +453,10 @@ void handleMessage (int p1, int p2, int p3)
     else if (p1 == 0x42544E4D)                   // 'BTNM'
     {
         buttonCyclesGrid = p2 != 0;
+    }
+    else if (p1 == 0x4D4F4445)                   // 'MODE'
+    {
+        screenMode = p2 != 0 ? 1 : 0;
     }
     else if (p1 == 0x50494E47)                   // 'PING'
     {

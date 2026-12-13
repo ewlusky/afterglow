@@ -24,6 +24,9 @@ static uint8_t gen;
 static uint32_t scr[25]; static int scr_dirty, scr_sweep = AGRID_NONE, sweep_after;
 typedef struct { uint32_t a, b, c; } ev_t;
 static ev_t q[32]; static int qh, qt;
+#ifdef PLAT_HOST
+static int host_pad;                                  /* (the simulator) a pad that runs the program: it ACKs at once */
+#endif
 
 /* ---- the encoder ------------------------------------------------------------------------------------------------ */
 typedef struct { uint8_t *b; int n, bits, cap; } gbw;
@@ -106,18 +109,34 @@ static void gev(uint32_t a, uint32_t b, uint32_t c)
   q[qh].a = a; q[qh].b = b; q[qh].c = c; qh = n;
 }
 void agrid_enable(int on) { enabled = on; }
+void agrid_mode(int screen) { gev(FC('M', 'O', 'D', 'E'), screen ? 1u : 0u, 0); }
+static agrid_tch tq[32];                              /* the touches on a host screen, for the main loop */
+static uint32_t tq_h, tq_t;
+int agrid_touch_get(agrid_tch *t)
+{
+  if (tq_t == tq_h) return 0;
+  *t = tq[tq_t & 31]; tq_t++;
+  return 1;
+}
 void agrid_link(int on, uint32_t ms)
 {
   uint32_t keep_down = agrid.down_n, keep_up = agrid.up_n;
   for (unsigned i = 0; i < sizeof agrid; i++) ((uint8_t *)&agrid)[i] = 0;
   agrid.down_n = keep_down; agrid.up_n = keep_up;
   wr_left = 0; wr_job = 0; pk = -1; in_flight = -1; last_ack = -1; hello_n = 0; qh = qt = 0; gen = 0;
+  tq_h = tq_t = 0;
+#ifdef PLAT_HOST
+  host_pad = 0;
+#endif
   gto(on && enabled ? AGRID_WAIT : AGRID_OFF, ms);
 }
 static int send_packet(int n, uint8_t *out, uint32_t ms)   /* a heap packet: kept until its ACK */
 {
   for (int i = 0; i < n; i++) flight[i] = out[i];
   flight_n = n; in_flight = pk; t_sent = ms; tries = 1; agrid.packets++;
+#ifdef PLAT_HOST
+  if (host_pad) in_flight = -1;
+#endif
   return n;
 }
 static void write_start(int job, int addr, const uint8_t *src, int n)
@@ -204,12 +223,27 @@ void agrid_hook(int type, uint32_t a, uint32_t b, uint32_t c, uint32_t ms)
       gev(FC('B', 'T', 'N', 'M'), 0, 0);               /* the side button is AFTERGLOW's */
       agrid_touch(3, 25, 64, 40);
     }
+    else if ((a & 0xFFFFFF00u) == FC('T', 'O', 'U', 0) && agrid.state == AGRID_ON && tq_h - tq_t < 32u) {
+      agrid_tch *t = &tq[tq_h & 31];                  /* (version 2) a touch on a host screen */
+      t->kind = (uint8_t)(a & 255u); t->id = (uint8_t)(b & 255u);
+      t->x = (uint16_t)((b >> 8) & 4095u); t->y = (uint16_t)((b >> 20) & 4095u); t->z = (uint16_t)(c > 1000u ? 1000u : c);
+      tq_h++;
+    }
   } else if ((type == 0x20 || type == 0x21) && agrid.state == AGRID_ON) {   /* the side button */
     int down = type == 0x20;
     if (down && !agrid.held) { agrid.held = 1; agrid.down_n++; agrid.t_down = ms; }
     else if (!down && agrid.held) { agrid.held = 0; agrid.up_n++; }
   }
 }
+
+#ifdef PLAT_HOST
+void agrid_host_on(int version, uint32_t ms)          /* (the simulator) the program loaded and answering PING */
+{
+  host_pad = 1; in_flight = -1; wr_left = 0; wr_job = 0;
+  gto(AGRID_HELLO, ms);
+  agrid_hook(0x28, FC('P', 'O', 'N', 'G'), 1u, (uint32_t)version, ms);
+}
+#endif
 
 /* ---- looks ------------------------------------------------------------------------------------------------------ */
 void agrid_screen(const uint32_t *words, int n, int sweep)
