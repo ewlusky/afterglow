@@ -15,12 +15,20 @@ fs.mkdirSync(OUT, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atelier-packs-'));
 const zips = Object.entries(makeFixtures()).map(([n, b]) => { const p = path.join(dir, n); fs.writeFileSync(p, b); return p; });
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
-const tag = process.env.FALLBACK ? '-fallback' : '';
+const tag = (process.env.FALLBACK ? '-fallback' : '') + (process.env.NOFLAC ? '-noflac' : '');
 
 const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
 if (process.env.FALLBACK) await ctx.addInitScript(() => { delete window.AudioWorkletNode; });
+if (process.env.NOFLAC) await ctx.addInitScript(() => {   // a browser that refuses FLAC (as Safari might): flac.js decodes
+  const orig = OfflineAudioContext.prototype.decodeAudioData;
+  OfflineAudioContext.prototype.decodeAudioData = function (buf, res, rej) {
+    const b = new Uint8Array(buf, 0, 4);
+    if (b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43) { const e = new DOMException('Unable to decode audio data', 'EncodingError'); if (rej) rej(e); return Promise.reject(e); }
+    return orig.call(this, buf, res, rej);
+  };
+});
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -89,6 +97,9 @@ await pick('Sine Keys');
 ok(await page.textContent('#soundCat') === 'Test Pack · KEYS' && await page.textContent('#soundName') === 'Sine Keys', 'Sine Keys is the sound (its pack and kind shown)');
 const id = await page.evaluate(() => window.__atelier.eng.soundIdOf('Test Pack/Sine Keys'));
 ok(id >= 31, `it plays from slot ${id - 31}`);
+const dec = await page.evaluate(() => ({ ...window.__atelier.decodes }));
+ok(process.env.NOFLAC ? dec.flac === 1 && dec.browser === 2 : dec.flac === 0 && dec.browser === 3,
+  `its three files decoded (${dec.browser} by the browser, ${dec.flac} FLAC by ATELIER's own decoder)`);
 await page.click('#bclose');
 let p = await play(2, 2, 400);
 ok(p.voices >= 1 && p.peak > 0.02 && p.peak < 1, `a finger plays it (peak ${p.peak.toFixed(3)}, made as loud as the built-in sounds)`);

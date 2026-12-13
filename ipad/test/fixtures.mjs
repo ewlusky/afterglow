@@ -70,6 +70,44 @@ export function flac(a) {
   return Buffer.concat(parts);
 }
 
+// ---------------------------------------------------------------- FLAC test files (test/flac/, made by ffmpeg) --
+// Each case's signal is made here, the same every time; `node ipad/test/fixtures.mjs --flac DIR` encodes them with
+// ffmpeg (lossless, so flac.mjs can compare the decoder's every sample). Made-up sound only.
+export const FLAC_CASES = [
+  { name: 'mono16-silence-start', rate: 44100, ch: 1, bits: 16, secs: 0.4, args: ['-compression_level', '8', '-frame_size', '1024'] },
+  { name: 'stereo16-mid-side', rate: 44100, ch: 2, bits: 16, secs: 0.3, args: ['-compression_level', '8', '-ch_mode', 'mid_side'] },
+  { name: 'stereo16-left-side', rate: 44100, ch: 2, bits: 16, secs: 0.3, args: ['-compression_level', '5', '-ch_mode', 'left_side'] },
+  { name: 'stereo16-right-side', rate: 44100, ch: 2, bits: 16, secs: 0.3, args: ['-compression_level', '5', '-ch_mode', 'right_side'] },
+  { name: 'stereo16-independent-fixed', rate: 44100, ch: 2, bits: 16, secs: 0.3, args: ['-ch_mode', 'indep', '-lpc_type', 'fixed'] },
+  { name: 'stereo24-lpc32', rate: 48000, ch: 2, bits: 24, secs: 0.3, args: ['-compression_level', '12', '-lpc_type', 'cholesky', '-exact_rice_parameters', '1'] },
+  { name: 'mono16-wasted-bits', rate: 22050, ch: 1, bits: 16, secs: 0.3, args: ['-compression_level', '5', '-frame_size', '4608'], wasted: 3 },
+];
+export function flacSignal(c) {                   // -> Int32Array, interleaved
+  const n = Math.round(c.rate * c.secs), d = new Int32Array(n * c.ch), full = Math.pow(2, c.bits - 1) - 1;
+  let seed = 12345 + c.name.length;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296 - 0.5; };
+  for (let i = 0; i < n; i++) {
+    const t = i / c.rate, quiet = c.name.includes('silence') && t < 0.12;
+    const l = quiet ? 0 : 0.45 * Math.sin(2 * Math.PI * 220 * t) + 0.2 * Math.sin(2 * Math.PI * 1375 * t) * Math.exp(-3 * t) + 0.08 * rnd();
+    const r = 0.7 * l + 0.2 * Math.sin(2 * Math.PI * 333 * t) + 0.05 * rnd();
+    for (let k = 0; k < c.ch; k++) {
+      let v = Math.round((k ? r : l) * full);
+      if (c.wasted) v = Math.round(v / (1 << c.wasted)) * (1 << c.wasted);
+      d[i * c.ch + k] = Math.max(-full - 1, Math.min(full, v));
+    }
+  }
+  return d;
+}
+function wavN(d, rate, ch, bits) {                // 16- or 24-bit PCM WAV of interleaved integers
+  const by = bits / 8, bytes = d.length * by, b = Buffer.alloc(44 + bytes);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + bytes, 4); b.write('WAVE', 8);
+  b.write('fmt ', 12); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(ch, 22); b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * ch * by, 28); b.writeUInt16LE(ch * by, 32); b.writeUInt16LE(bits, 34);
+  b.write('data', 36); b.writeUInt32LE(bytes, 40);
+  for (let i = 0; i < d.length; i++) b.writeIntLE(d[i], 44 + by * i, by);
+  return b;
+}
+
 // ---------------------------------------------------------------- zip ------------------------------------------
 const CRC = new Int32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c; });
 const crc32 = (b) => { let c = -1; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
@@ -175,7 +213,17 @@ export function makeFixtures() {
   return { 'Test Pack.zip': pack, 'Test Kits.zip': kits, 'Loose Sfz.zip': loose, 'Nothing.zip': nothing };
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()) && process.argv[2]) {
+if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()) && process.argv[2] === '--flac') {
+  const dir = process.argv[3], { execFileSync } = await import('child_process');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const c of FLAC_CASES) {
+    const tmp = `${dir}/${c.name}.wav`;
+    fs.writeFileSync(tmp, wavN(flacSignal(c), c.rate, c.ch, c.bits));
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', tmp, '-c:a', 'flac', ...c.args, `${dir}/${c.name}.flac`]);
+    fs.unlinkSync(tmp);
+  }
+  console.log('wrote', FLAC_CASES.length, 'FLAC files to', dir);
+} else if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()) && process.argv[2]) {
   fs.mkdirSync(process.argv[2], { recursive: true });
   for (const [n, b] of Object.entries(makeFixtures())) fs.writeFileSync(`${process.argv[2]}/${n}`, b);
   console.log('wrote', Object.keys(makeFixtures()).join(', '), 'to', process.argv[2]);

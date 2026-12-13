@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
-import { Library } from './library.js';
+import { Library, decodes } from './library.js';
 
 const T = 0;                                   // the Player's track in the engine
 const $ = (id) => document.getElementById(id);
@@ -445,4 +445,4 @@ $('go').onclick = async () => {
 try { lib = await Library.open(); libSounds = await lib.sounds(); libPacks = await lib.packs(); } catch (e) { lib = null; }
 if (wantLib && lib) setLib(wantLib, true);       // (the last sound of one's own, back: it waits for the start if need be)
 addEventListener('resize', () => { surface.layout(); drawRings(); });
-window.__atelier = { eng, st, surface, get lib() { return lib; }, setLib, get cur() { return cur; } };
+window.__atelier = { eng, st, surface, get lib() { return lib; }, setLib, get cur() { return cur; }, decodes };

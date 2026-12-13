@@ -16,6 +16,6 @@ clang --target=wasm32 -O2 -ffreestanding -nostdlib -std=c99 -Wall -Wno-unused-fu
   -o "$out/engine.wasm" "$here/core/glue.c" "$app/ag_engine.c" "$app/ag_play.c" "$app/ag_bank.c"
 if command -v wasm-objdump >/dev/null 2>&1; then wasm-objdump -x -j Import "$out/engine.wasm" | grep -q 'func\[' && { echo "engine.wasm imports something" >&2; exit 1; }; fi
 cp "$out/engine.wasm" "$out/atelier/engine.wasm"
-cp "$here/core/engine.js" "$here/core/worklet.js" "$here/core/surface.js" "$here/core/zip.js" "$here/core/packs.js" "$here/core/library.js" "$out/atelier/"
+cp "$here/core/engine.js" "$here/core/worklet.js" "$here/core/surface.js" "$here/core/zip.js" "$here/core/packs.js" "$here/core/library.js" "$here/core/flac.js" "$out/atelier/"
 cp "$here/atelier/index.html" "$here/atelier/atelier.css" "$here/atelier/atelier.js" "$here/atelier/manifest.webmanifest" "$here/atelier/sw.js" "$here/atelier/icon-180.png" "$here/atelier/icon-512.png" "$out/atelier/"
 ls -l "$out/atelier"

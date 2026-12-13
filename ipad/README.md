@@ -23,13 +23,15 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `core/zip.js` | a zip reader that reads only the entries it needs (a 350 MB pack is never read whole) |
 | `core/packs.js` | what a zip of sounds holds: NOISE packs, rendered drum kits (renders.json), any .sfz |
 | `core/library.js` | a person's own sounds on the device (IndexedDB), decoded into a slot of the engine when chosen |
+| `core/flac.js` | a FLAC decoder in plain JavaScript: for a browser whose own decoder refuses FLAC |
 | `atelier/` | ATELIER's page |
 | `build.sh` | builds `dist/` (clang + wasm-ld, wasm32, freestanding; no libc, no maths library) |
 | `test/engine.mjs` | the WebAssembly engine under Node |
 | `test/smoke.mjs` | ATELIER in headless Chromium: plays, chords, arp, FX, kits, pictures at iPad sizes |
 | `test/packs.mjs` | reading packs under Node (made-up packs from `test/fixtures.mjs`, laid out as the real ones) |
 | `test/slots.mjs` | sounds in the engine's slots: pitch, loops, one-shots, stereo, velocity layers, memory |
-| `test/mine.mjs` | MY SOUNDS in headless Chromium: zips added, sounds played, kept after a reload, a pack removed |
+| `test/flac.mjs` | flac.js against files ffmpeg made from made-up signals (`test/flac/`): every sample, every subframe kind |
+| `test/mine.mjs` | MY SOUNDS in headless Chromium: zips added, sounds played, kept after a reload, a pack removed (NOFLAC=1: as a browser that refuses FLAC) |
 | `tools/packcheck.mjs` | the same code over real packs on a computer: what each gives, the storage and memory it needs |
 
 ## Build and test
@@ -39,6 +41,7 @@ sh ipad/build.sh
 node ipad/test/engine.mjs
 node ipad/test/packs.mjs
 node ipad/test/slots.mjs
+node ipad/test/flac.mjs
 python3 -m http.server -d ipad/dist 8099 &
 node ipad/test/smoke.mjs            # FALLBACK=1 tests the page without AudioWorklet
 node ipad/test/mine.mjs             # (and here)

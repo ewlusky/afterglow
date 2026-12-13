@@ -3,6 +3,7 @@
 // handed to the engine as 16-bit PCM (engine.js putSound). Shared by the iPad apps (ATELIER first).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { openZip, fileSource, browserInflate } from './zip.js';
+import { decodeFlac, isFlac } from './flac.js';
 import { scanZip, packFiles, audioInfo, slotPlan, loopIn, zoneKey as keyOf, CAT } from './packs.js';
 
 const DB = 'atelier-library';
@@ -155,15 +156,27 @@ function nativeRate(b) {                          // a FLAC's or a WAV's own rat
   }
   return 0;
 }
+// a file decoded: the browser's own decoder first (at the file's own rate: nothing resampled); a FLAC it refuses goes
+// to flac.js. -> an AudioBuffer, or flac.js's stand-in for one
+export const decodes = { browser: 0, flac: 0 };
 async function decodeAudio(buf) {
   const r = nativeRate(new Uint8Array(buf, 0, Math.min(buf.byteLength, 4096)));
   const rate = r >= 8000 && r <= 192000 ? r : 44100;
   const AC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
-  const ctx = new AC(1, 1, rate);
-  return new Promise((res, rej) => {               // (the callback form too: older Safari)
-    const p = ctx.decodeAudioData(buf.slice(0), res, (e) => rej(e || new Error('a sample could not be decoded')));
-    if (p && p.then) p.then(res, () => {});
-  });
+  try {
+    const ctx = new AC(1, 1, rate);
+    const ab = await new Promise((res, rej) => {   // (the callback form too: older Safari)
+      const p = ctx.decodeAudioData(buf.slice(0), res, (e) => rej(e || new Error('a sample could not be decoded')));
+      if (p && p.then) p.then(res, () => {});
+    });
+    decodes.browser++;
+    return ab;
+  } catch (e) {
+    const b = new Uint8Array(buf);
+    if (!isFlac(b)) throw e;
+    decodes.flac++;
+    return decodeFlac(b);
+  }
 }
 // a zone's part of a decoded file, as 16-bit PCM (two channels at most, or the two as one) with its loop; a note that
 // does not loop and is longer than its cap (slotPlan) ends there, faded

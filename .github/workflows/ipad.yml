@@ -19,6 +19,8 @@ jobs:
         run: node ipad/test/packs.mjs
       - name: Sound slot test
         run: node ipad/test/slots.mjs
+      - name: FLAC decoder test
+        run: node ipad/test/flac.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: atelier
