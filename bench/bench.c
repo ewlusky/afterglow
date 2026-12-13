@@ -720,6 +720,25 @@ static int cmd_fx(const char *wavdir)
   double lat = db(fx_diff(FXA_L, FXA_R, 1.3, 3.0) / ea), unl = db(fx_diff(FXA_L, FXA_R, 3.2, 4.0) / ea);
   printf("LOW-PASS latched 1..3 s: heard %.1f dB, after %.1f dB (the output's DC blocker forgets slowly)%s\n", lat, unl, lat < -24.0 || unl > -60.0 ? "  <-- check" : "");
   bad |= lat < -24.0 || unl > -60.0;
+  {   /* (0.8) a finger's pressure on the pad's FX screen (ag_prm.fx[s].press, the main loop's) is a touch's own: the same
+         sound as a touch pressed as hard, and heard against one not pressed */
+    float *pl = malloc(sizeof(float) * MAXS), *pr = malloc(sizeof(float) * MAXS);
+    fx_take(FX_HARD, 0.45f, 0.65f, 0.3f, 0.7f);
+    memcpy(pl, OL, sizeof(float) * OUT_N); memcpy(pr, OR_, sizeof(float) * OUT_N);
+    fx_reset_band(); fx_band(FX_LEN);
+    ag_prm.fx[0].kind = FX_HARD; ag_prm.fx[0].x = 0.45f; ag_prm.fx[0].y = 0.65f; ag_prm.fx[0].z = 0.3f; ag_prm.fx[0].latch = 0;
+    ag_prm.fx[0].press = 0.7f;
+    ev(FX_ON, E_FX, 0, 0, 0, 1.0f); ev(FX_OFF, E_FX, 0, 0, 0, 0.0f);
+    play(FX_LEN);
+    ag_prm.fx[0].press = 0.0f;
+    double same = db(fx_diff(pl, pr, 0.0, FX_LEN) / ea);
+    fx_take(FX_HARD, 0.45f, 0.65f, 0.3f, 0.0f);
+    double moved = db(fx_diff(pl, pr, FX_ON + 0.3, FX_OFF) / ea);
+    printf("HARD DRIVE pressed 70 %% on the pad: against a touch pressed as hard %.1f dB, against one not pressed %.1f dB%s\n",
+           same, moved, same > -120.0 || moved < -30.0 ? "  <-- check" : "");
+    bad |= same > -120.0 || moved < -30.0;
+    free(pl); free(pr);
+  }
   fx_reset_band(); fx_band(6.0); ag_prm.fx[4].kind = FX_DUB; ag_prm.fx[6].kind = FX_VARIVERB;
   ev(1.0, E_FX, 0, 4, 0, 1.0f); ev(1.0, E_FX, 0, 6, 0, 1.0f); ev(2.0, E_FXOFF, 0, 0, 1, 0); play(2.1);
   printf("DUB DELAY + VARIVERB, then everything off: processors running after %d%s\n", ag_st.fx_busy, ag_st.fx_busy ? "  <-- check" : ""); bad |= ag_st.fx_busy != 0;

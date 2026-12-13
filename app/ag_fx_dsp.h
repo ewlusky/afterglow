@@ -83,6 +83,7 @@ void ag_fx_kind_default(int kind, ag_fx_slot *s)
   s->kind = k;
   s->x = (float)FX_KDEF[k][0] * 0.01f; s->y = (float)FX_KDEF[k][1] * 0.01f; s->z = (float)FX_KDEF[k][2] * 0.01f;
   s->latch = 0;
+  s->press = 0.0f;
 }
 void ag_fx_default(int slot, ag_fx_slot *s)
 {
@@ -495,7 +496,8 @@ static void fx_plan(void)                                  /* each block: who ha
     const ag_fx_slot *s = &ag_prm.fx[best];
     int k = fx_kind(s->kind);
     float tx = f_clamp(s->x, 0.0f, 1.0f), ty = f_clamp(s->y, 0.0f, 1.0f), tz = f_clamp(s->z, 0.0f, 1.0f);
-    tz += fx_press[best] * (1.0f - tz);
+    float pr = fx_press[best] > s->press ? fx_press[best] : s->press;   /* (a key's: none; a pad's finger: its own) */
+    tz += f_clamp(pr, 0.0f, 1.0f) * (1.0f - tz);
     if (!p->live) {                                        /* from silence: its own recipe and macros at once */
       p->kind = k; p->next = -1; p->sw = p->s0 = 1.0f;
       p->x = tx; p->y = ty; p->z = tz;
