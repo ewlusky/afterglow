@@ -1,25 +1,31 @@
-// ATELIER 0.1 – a Studio-style instrument for the iPad: a sound with three macros and an XY, then Studio's modules in
+// ATELIER 0.2 – a Studio-style instrument for the iPad: a sound with three macros and an XY, then Studio's modules in
 // Studio's order (Smart Chords, the three-layer arp, touch FX), played from the screen, a Lightpad or a MIDI keyboard.
+// 0.2: a person's own sounds (NOISE packs, rendered drum kits, any .sfz) added from zips and kept on the iPad.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-import { Engine, S, PE, readSnap } from './engine.js';
+import { Engine, S, PE, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
+import { Library } from './library.js';
 
 const T = 0;                                   // the Player's track in the engine
 const $ = (id) => document.getElementById(id);
 const KEYS = 'atelier.v1';
 const DEF = { sound: 0, m: [0.5, 0.5, 0.5], tone: 0.5, space: 0.5, vol: 0.8, key: 0, scale: 1, tempo: 100, oct: 0, hide: 0,
   ch: { on: 0, type: 0, cplx: 1, strum: 0, bass: 0, invert: 1 }, arp: { on: 0, preset: 9, pattern: 0, density: 50, octaves: 1, latch: 0 },
-  fx: [{ kind: 0, latch: 0 }, { kind: 10, latch: 0 }, { kind: 8, latch: 0 }, { kind: 13, latch: 0 }], tab: 'player', cat: 'KEYS' };
+  fx: [{ kind: 0, latch: 0 }, { kind: 10, latch: 0 }, { kind: 8, latch: 0 }, { kind: 13, latch: 0 }], tab: 'player', cat: 'KEYS',
+  lib: null, pack: '' };                         // lib: a sound of the person's own (its key in the library), or null
 let st;
 try { st = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEYS) || '{}')); } catch (e) { st = structuredClone(DEF); }
 let saveT = 0;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEYS, JSON.stringify(st)); } catch (e) { /* private mode */ } }, 300); };
 
 const eng = await Engine.load('.');
-const SOUNDS = eng.sounds();
+const SOUNDS = eng.sounds();                   // the built-in ones (a person's own come from the library)
 const FX = eng.fxList();
 const NV = eng.get(90);
-if (st.sound >= SOUNDS.length) st.sound = 0;
+if (st.sound >= SOUNDS.length) st.sound = 0;   // (a slot's sound: put back once the library has it again, below)
+let lib = null, libSounds = [], libPacks = [], cur = null;   // cur: the library sound playing (its names and colours)
+const CATNAMES = Array.from({ length: 7 }, (_, i) => eng.str(eng.E.g_cat_name(i)));   // the engine's categories by number
+const catName = (c) => CATNAMES[c] || CATNAMES[0];
 
 // ---- apply everything to the engine -------------------------------------------------------------------------------
 function applyAll() {
@@ -53,31 +59,64 @@ $('vol').value = st.vol; $('vol').oninput = (e) => { st.vol = +e.target.value; e
 function hold(btn, fn) { let t = 0; btn.addEventListener('pointerdown', () => { t = setTimeout(function rep() { fn(); t = setTimeout(rep, 180); }, 450); }); const stop = () => clearTimeout(t); btn.addEventListener('pointerup', stop); btn.addEventListener('pointercancel', stop); btn.addEventListener('pointerleave', stop); }
 
 // ---- sounds ------------------------------------------------------------------------------------------------------
-const playable = SOUNDS;                       // every sound, kits last (a kit plays as a 4 x 4: a first look at ATELIER Drums)
-function setSound(id) {
+// what plays: a built-in sound, or one of the person's own (cur, while it is in the engine)
+const info = () => (st.lib && cur ? cur : SOUNDS[st.sound] || SOUNDS[0]);
+function setSound(id) {                         // a built-in sound
+  st.lib = null; cur = null; useSound(id);
+}
+function useSound(id) {
   st.sound = id; st.m = [0.5, 0.5, 0.5];
   surface.releaseAll();
   eng.set(S.SOUND, T, id); st.m.forEach((v, i) => eng.set(S.MACRO, T | (i << 2), v));
   eng.post(PE.TRACK_OFF, T, 0);
   save(); showSound(); renderMacros(); refreshGrid(); renderDegrees(); renderRings();
 }
+let loading = 0;
+async function setLib(key, quiet) {             // one of the person's own: decoded, put in the engine, then played
+  const my = ++loading;
+  const s = libSounds.find((x) => x.id === key);
+  if (!s) { if (st.lib === key) { st.lib = null; save(); } return; }
+  st.lib = key; st.pack = s.pack; save();
+  $('soundName').textContent = s.name; $('soundCat').textContent = 'LOADING…';
+  $('soundSwatch').style.background = `linear-gradient(90deg, ${hex(s.col[0])}, ${hex(s.col[1])})`;
+  try {
+    let id = eng.soundIdOf(key);
+    if (id < 0) id = await eng.putSound(await lib.prepare(key));
+    if (my !== loading) return;                   // (another sound was chosen meanwhile)
+    cur = { name: s.name, pack: s.pack, cat: s.kind === 'kit' ? 'KIT' : catName(s.cat), kit: s.kind === 'kit', col: s.col.map(hex),
+      macros: s.kind === 'kit' ? ['TONE', 'PUNCH', 'LENGTH'] : ['TONE', 'SWELL', 'RELEASE'], desc: s.desc || '' };
+    useSound(id);
+  } catch (e) {
+    if (my !== loading) return;
+    st.lib = null; cur = null; save(); showSound();
+    if (!quiet) note(`${s.name} could not load: ${e.message || e}`);
+  }
+}
 function showSound() {
-  const s = SOUNDS[st.sound];
+  const s = info();
   $('soundName').textContent = s.name;
-  $('soundCat').textContent = s.kit ? 'KIT' : s.cat;
+  $('soundCat').textContent = st.lib ? `${s.pack} · ${s.cat}` : s.kit ? 'KIT' : s.cat;
   $('soundSwatch').style.background = `linear-gradient(90deg, ${s.col[0]}, ${s.col[1]})`;
 }
-$('prev').onclick = () => setSound((st.sound + playable.length - 1) % playable.length);
-$('next').onclick = () => setSound((st.sound + 1) % playable.length);
+const libOrder = () => libSounds.slice().sort((a, b) => a.pack.localeCompare(b.pack) || a.name.localeCompare(b.name));
+function step(d) {                              // ◀ ▶: through the built-in sounds, or through one's own
+  if (st.lib) { const L = libOrder(), i = L.findIndex((x) => x.id === st.lib); if (L.length) setLib(L[(i + d + L.length) % L.length].id); return; }
+  setSound((st.sound + d + SOUNDS.length) % SOUNDS.length);
+}
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
 $('soundBtn').onclick = () => openBrowser();
-const CATS = [...new Set(SOUNDS.map((s) => (s.kit ? 'KITS' : s.cat)))];
+const MINE = 'MY SOUNDS';
+const CATS = [...new Set(SOUNDS.map((s) => (s.kit ? 'KITS' : s.cat))), MINE];
 function openBrowser(cat) {
   const cats = $('cats'); cats.innerHTML = '';
-  const cur = SOUNDS[st.sound]; st.cat = cat || (cur.kit ? 'KITS' : cur.cat);
-  for (const c of CATS) { const b = document.createElement('button'); b.textContent = c; b.className = c === st.cat ? 'sel' : ''; b.onclick = () => openBrowser(c); cats.appendChild(b); }
+  const c0 = info(); st.cat = cat || (st.lib ? MINE : c0.kit ? 'KITS' : c0.cat);
+  for (const c of CATS) { const b = document.createElement('button'); b.textContent = c; b.className = (c === st.cat ? 'sel' : '') + (c === MINE ? ' mine' : ''); b.onclick = () => openBrowser(c); cats.appendChild(b); }
   const list = $('list'); list.innerHTML = '';
-  for (const s of SOUNDS.filter((s) => (s.kit ? 'KITS' : s.cat) === st.cat)) {
-    const b = document.createElement('button'); b.className = 'item' + (s.id === st.sound ? ' sel' : '');
+  $('mine').classList.toggle('hidden', st.cat !== MINE);
+  if (st.cat === MINE) renderMine(list);
+  else for (const s of SOUNDS.filter((s) => (s.kit ? 'KITS' : s.cat) === st.cat)) {
+    const b = document.createElement('button'); b.className = 'item' + (!st.lib && s.id === st.sound ? ' sel' : '');
     b.innerHTML = `<div class="sw" style="background:linear-gradient(90deg,${s.col[0]},${s.col[1]})"></div><div class="t"></div><div class="m"></div>`;
     b.querySelector('.t').textContent = s.name; b.querySelector('.m').textContent = s.macros.join(' · ');
     b.onclick = () => { setSound(s.id); openBrowser(st.cat); };
@@ -86,6 +125,62 @@ function openBrowser(cat) {
   $('browser').classList.remove('hidden');
 }
 $('bclose').onclick = () => $('browser').classList.add('hidden');
+
+// ---- MY SOUNDS: the person's own, by pack; added from zips in the Files app, kept on this iPad -------------------
+function renderMine(list) {
+  const packs = $('packs'); packs.innerHTML = '';
+  const sel = st.pack && libPacks.some((p) => p.id === st.pack) ? st.pack : '';
+  const chip = (id, label) => { const b = document.createElement('button'); b.textContent = label; b.className = id === sel ? 'sel' : ''; b.onclick = () => { st.pack = id; save(); openBrowser(MINE); }; packs.appendChild(b); };
+  if (libPacks.length) chip('', 'ALL');
+  for (const p of libPacks.slice().sort((a, b) => a.name.localeCompare(b.name))) chip(p.id, `${p.name} (${p.sounds})`);
+  $('removePack').classList.toggle('hidden', !sel);
+  $('removePack').textContent = 'REMOVE ' + (libPacks.find((p) => p.id === sel)?.name || '').toUpperCase();
+  if (!lib) { list.innerHTML = '<div class="empty">This browser keeps no storage for this page (a private window?), so your own sounds cannot be kept here.</div>'; return; }
+  if (!libSounds.length) { list.innerHTML = $('mineHelp').innerHTML; return; }
+  for (const s of libOrder().filter((x) => !sel || x.pack === sel)) {
+    const b = document.createElement('button'); b.className = 'item' + (st.lib === s.id ? ' sel' : '');
+    b.innerHTML = '<div class="sw"></div><div class="t"></div><div class="m"></div><div class="d"></div>';
+    b.querySelector('.sw').style.background = `linear-gradient(90deg,${hex(s.col[0])},${hex(s.col[1])})`;
+    b.querySelector('.t').textContent = s.name;
+    b.querySelector('.m').textContent = `${s.pack} · ${s.kind === 'kit' ? 'KIT' : catName(s.cat)}`;
+    b.querySelector('.d').textContent = s.desc || '';
+    b.onclick = () => { setLib(s.id); openBrowser(MINE); };
+    list.appendChild(b);
+  }
+}
+$('addSounds').onclick = () => $('addFiles').click();
+$('addFiles').onchange = async (e) => {
+  const files = [...e.target.files]; e.target.value = '';
+  if (!files.length || !lib) return;
+  const box = $('importing'), bar = box.querySelector('.fill'), txt = box.querySelector('.txt');
+  box.classList.remove('hidden'); txt.textContent = 'Reading…'; bar.style.width = '0%';
+  const rep = await lib.add(files, (p) => { txt.textContent = `Adding ${p.pack}: ${p.done} of ${p.total} files`; bar.style.width = (100 * p.done / p.total).toFixed(1) + '%'; });
+  box.classList.add('hidden');
+  libSounds = await lib.sounds(); libPacks = await lib.packs();
+  const lines = rep.map((r) => r.error ? `${r.zip}: ${r.error}` : r.packs.map((p) => `${p.name}: ${p.sounds} sound${p.sounds === 1 ? '' : 's'}${p.skipped.length ? ` (${p.skipped.length} left out: ${[...new Set(p.skipped.map((x) => x.why))].join('; ')})` : ''}`).join('\n'));
+  note(lines.join('\n'));
+  const added = rep.flatMap((r) => r.packs).find((p) => p.sounds);
+  if (added) st.pack = added.id;
+  openBrowser(MINE);
+};
+(function removeBtn() {
+  const b = $('removePack'); let armed = 0;
+  b.onclick = async () => {
+    if (!armed) { armed = setTimeout(() => { armed = 0; openBrowser(MINE); }, 3000); b.textContent = 'TAP AGAIN TO REMOVE'; return; }
+    clearTimeout(armed); armed = 0;
+    const id = st.pack;
+    if (st.lib && libSounds.find((x) => x.id === st.lib)?.pack === id) setSound(0);   // (it plays a built-in one first)
+    for (const s of libSounds.filter((x) => x.pack === id)) { const k = eng.soundIdOf(s.id); if (k >= 0) eng.clearSlot(k - eng.builtin); }
+    await lib.remove(id);
+    libSounds = await lib.sounds(); libPacks = await lib.packs(); st.pack = ''; save();
+    openBrowser(MINE);
+  };
+})();
+function note(text) {                           // a short message over the page (tap it away)
+  const n = $('note'); n.textContent = text; n.classList.remove('hidden');
+  clearTimeout(note.t); note.t = setTimeout(() => n.classList.add('hidden'), 9000);
+}
+$('note').onclick = () => $('note').classList.add('hidden');
 
 // ---- tabs --------------------------------------------------------------------------------------------------------
 function selTab(t) {
@@ -103,7 +198,7 @@ function tabLights() {
 
 // ---- PLAYER: three macros and the XY ------------------------------------------------------------------------------
 function renderMacros() {
-  const s = SOUNDS[st.sound], box = $('macros'); box.innerHTML = '';
+  const s = info(), box = $('macros'); box.innerHTML = '';
   s.macros.forEach((name, i) => {
     const d = document.createElement('div'); d.className = 'macro';
     d.innerHTML = '<div class="name"></div><div class="bar"><div class="fill"></div></div><div class="val"></div>';
@@ -263,7 +358,7 @@ function refreshGrid() {
 }
 const surface = new Surface($('grid'), {
   cells: () => {
-    const s = SOUNDS[st.sound], n = eng.gridN();
+    const s = info(), n = eng.gridN();
     if (s.kit) { const pads = eng.kitPads(st.sound); return { n, note: (c, r) => eng.gridNote(T, c, r), fill: (c, r) => pads[r * 4 + c].col, label: (c, r) => pads[r * 4 + c].name }; }
     return { n, note: (c, r) => eng.gridNote(T, c, r), fill: (c, r) => noteFill(eng.gridNote(T, c, r)) };
   },
@@ -339,11 +434,15 @@ async function midi() {
 }
 
 // ---- start --------------------------------------------------------------------------------------------------------
+const wantLib = st.lib;
+if (wantLib) { st.lib = null; st.sound = 0; eng.set(S.SOUND, T, 0); }   // (until the library has it again)
 showSound(); renderMacros(); chordsUI(); renderDegrees(); arpUI(); renderRings(); renderFx(); refreshGrid(); selTab(st.tab || 'player'); tabLights();
 $('go').onclick = async () => {
   try { await eng.start(); } catch (e) { $('go').textContent = 'Sound could not start: ' + e.message; return; }
   $('start').classList.add('hidden');
   midi();
 };
+try { lib = await Library.open(); libSounds = await lib.sounds(); libPacks = await lib.packs(); } catch (e) { lib = null; }
+if (wantLib && lib) setLib(wantLib, true);       // (the last sound of one's own, back: it waits for the start if need be)
 addEventListener('resize', () => { surface.layout(); drawRings(); });
-window.__atelier = { eng, st, surface };
+window.__atelier = { eng, st, surface, get lib() { return lib; }, setLib, get cur() { return cur; } };

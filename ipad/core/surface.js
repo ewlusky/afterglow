@@ -172,7 +172,7 @@ export class Surface {
       if (gl > 0.01 && !on) { ctx.globalAlpha = Math.min(0.85, gl); ctx.fillStyle = this.glowCol; roundRect(ctx, x, y, w, w, rad); ctx.fill(); }
       if (on) { ctx.globalAlpha = 0.4; ctx.fillStyle = '#ffffff'; roundRect(ctx, x, y, w, w, rad); ctx.fill(); }
       else if (this.dim > 0.01) { ctx.globalAlpha = this.dim; ctx.fillStyle = '#000000'; roundRect(ctx, x, y, w, w, rad); ctx.fill(); }
-      if (g.label) { const t = g.label(c, r); if (t) { ctx.globalAlpha = 0.75; ctx.fillStyle = '#0b0b12'; ctx.font = `600 ${Math.round(G.cell * 0.13)}px -apple-system, system-ui, sans-serif`; ctx.fillText(t, x + G.cell * 0.08, y + w - G.cell * 0.08); } }
+      if (g.label) { const t = g.label(c, r); if (t) { ctx.globalAlpha = 0.75; ctx.fillStyle = light(g.fill(c, r)) ? '#0b0b12' : '#f2f3f8'; ctx.font = `600 ${Math.round(G.cell * 0.13)}px -apple-system, system-ui, sans-serif`; ctx.fillText(t, x + G.cell * 0.08, y + w - G.cell * 0.08); } }
     }
     for (const t of this.trails) {      // trails: where the fingers went, fading
       ctx.globalAlpha = t.a * 0.5;
@@ -189,6 +189,12 @@ export class Surface {
     }
     ctx.globalAlpha = 1;
   }
+}
+function light(css) {                   // a pad's colour bright enough for dark letters (a #rrggbb; anything else: yes)
+  const m = /^#([0-9a-f]{6})$/i.exec(css || '');
+  if (!m) return true;
+  const v = parseInt(m[1], 16);
+  return 0.2126 * (v >> 16) + 0.7152 * ((v >> 8) & 255) + 0.0722 * (v & 255) > 90;
 }
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);

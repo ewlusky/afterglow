@@ -15,7 +15,7 @@
 </head>
 <body>
 <header id="top">
-  <div class="brand">ATELIER <span class="ver">0.1</span></div>
+  <div class="brand">ATELIER <span class="ver">0.2</span></div>
   <div class="sound">
     <button id="prev" aria-label="Previous sound">&#9664;</button>
     <button id="soundBtn"><span id="soundSwatch"></span><span id="soundName">…</span><span id="soundCat"></span></button>
@@ -78,12 +78,28 @@
 </main>
 <div id="browser" class="browser hidden">
   <div class="bhead"><div class="cats" id="cats"></div><button id="bclose">Done</button></div>
+  <div id="mine" class="mine hidden">
+    <div class="packs" id="packs"></div>
+    <button id="addSounds" class="add">+ ADD SOUNDS</button>
+    <button id="removePack" class="remove hidden">REMOVE</button>
+    <input type="file" id="addFiles" multiple accept=".zip,application/zip,application/x-zip-compressed" hidden>
+  </div>
   <div class="list" id="list"></div>
 </div>
+<template id="mineHelp"><div class="empty">
+  <p class="h">Your own sounds</p>
+  <p>Tap <b>+ ADD SOUNDS</b> and pick zip files in the Files app: NOISE sound packs, drum kits rendered to WAV (with a
+  <i>renders.json</i>), or any zip of <i>.sfz</i> instruments with their samples. Several at once is fine.</p>
+  <p>They are kept on this iPad, in this browser's storage for this page; nothing is uploaded. Safari and the MIDIWeb
+  Browser keep separate copies, so add them in the app you play in. Keep the zips in Files: if iPadOS ever clears this
+  site's data, add them again.</p>
+</div></template>
+<div id="importing" class="importing hidden"><div class="box"><div class="txt">Reading…</div><div class="bar"><div class="fill"></div></div><div class="small">Keep this page open until it is done.</div></div></div>
+<div id="note" class="note hidden" role="status"></div>
 <div id="start" class="start">
   <div class="card">
     <div class="logo">ATELIER</div>
-    <p>A Studio-style instrument for the iPad. Test build 0.1.</p>
+    <p>A Studio-style instrument for the iPad. Test build 0.2: your own sounds, added from zip files.</p>
     <button id="go">Tap to start</button>
     <p class="small">Everything plays on this iPad; nothing is sent anywhere. For a Lightpad or a MIDI keyboard, open this page in the MIDIWeb Browser app.</p>
   </div>

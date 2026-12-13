@@ -73,6 +73,30 @@ EXPORT("g_render") float *g_render(int frames)
   return OL;
 }
 EXPORT("g_out_l") float *g_out_l(void) { return OL; }
+#ifdef AG_PCM
+/* ---- a person's own sounds (ATELIER's library): the page decodes them and puts one in a slot of the engine's ------
+   Its tables go through the scratch: the sound (agb_sound, 184 bytes) at 0, its nz zones (agb_zone, 24 bytes each) at
+   184, then, in the copy that plays, its ns samples (ag_pcm, 24 bytes each: where the page put each one's PCM in this
+   memory, past g_heap_base). The page's other copy (names, colours, the grid) gets the tables without the samples. */
+extern unsigned char __heap_base;
+static unsigned char SCRATCH[32768] __attribute__((aligned(8)));
+_Static_assert(sizeof(agb_sound) == 184 && sizeof(agb_zone) == 24 && sizeof(ag_pcm) == 24, "the page writes these sizes");
+EXPORT("g_heap_base") unsigned g_heap_base(void) { return (unsigned)(unsigned long)&__heap_base; }
+EXPORT("g_scratch") unsigned char *g_scratch(void) { return SCRATCH; }
+EXPORT("g_scratch_len") int g_scratch_len(void) { return (int)sizeof SCRATCH; }
+EXPORT("g_slots") int g_slots(void) { return ag_pcm_slots(); }
+EXPORT("g_slot_zones") int g_slot_zones(void) { return ag_pcm_slot_zones(); }
+EXPORT("g_builtin_count") int g_builtin_count(void) { return ag_builtin_count(); }
+EXPORT("g_pcm_slot") int g_pcm_slot(int slot, int nz, int ns, int pcm)
+{
+  if (nz < 0 || ns < 0 || 184 + nz * 24 + ns * 24 > (int)sizeof SCRATCH) return 0;
+  const agb_sound *b = (const agb_sound *)SCRATCH;
+  const agb_zone *z = (const agb_zone *)(SCRATCH + 184);
+  const ag_pcm *m = (const ag_pcm *)(SCRATCH + 184 + nz * 24);
+  return ag_pcm_slot(slot, b, z, nz, pcm ? m : 0, pcm ? ns : 0);
+}
+EXPORT("g_pcm_clear") void g_pcm_clear(int slot) { ag_pcm_clear(slot); }
+#endif
 EXPORT("g_out_r") float *g_out_r(void) { return OR_; }
 
 /* MIDI in: a keyboard (channel 1 a keyboard, 2-16 fingers, as AFTERGLOW reads it) or the pad / the screen (every
