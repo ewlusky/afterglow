@@ -1,0 +1,15 @@
+{
+  "name": "AFTERGLOW",
+  "short_name": "AFTERGLOW",
+  "description": "NOISE's way of playing on the iPad: the grid, four tracks, a loop on each (test build)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0b0a10",
+  "theme_color": "#0b0a10",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

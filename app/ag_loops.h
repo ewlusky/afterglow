@@ -599,7 +599,8 @@ static void lp_block(int frames)
         ltrack *k = &LK[t];
         if (!k->bars || k->st == AGL_REC) continue;
         int32_t L = L_of(k), a = k->ph, b = a + du;
-        if (b <= L) lp_range(t, a, b, 0, fpu);
+        if (b < L) lp_range(t, a, b, 0, fpu);       /* (a block that ends right on the loop's end goes round too: else
+                                                        the laps start again nowhere, and the loop is silent from then on) */
         else { lp_range(t, a, L, 0, fpu); laps_top(k); lp_range(t, 0, b - L, L - a, fpu); }
       }
 #ifdef AG_GROOVE

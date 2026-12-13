@@ -123,6 +123,7 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case 12: ag_prm.feel = iv; break;
   case 13: ag_prm.tempo = v < 40 ? 40 : v > 240 ? 240 : v; break;
   case 14: tone_set(v); break;
+  case 15: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
   case 20: agp_set.key = iv % 12; break;
   case 21: agp_set.scale = iv % AGP_SCALES; break;
   case 22: agp_set.grid_oct = iv; break;
@@ -181,6 +182,7 @@ EXPORT("g_get") float g_get(int what, int a)
   case 11: return ag_prm.volume;
   case 13: return ag_prm.tempo;
   case 14: return tone;
+  case 15: return (float)agp_set.click;
   case 20: return (float)agp_set.key;
   case 21: return (float)agp_set.scale;
   case 30: return (float)agp_set.ch[t].on;
@@ -238,6 +240,7 @@ EXPORT("g_chord_type_name") const char *g_chord_type_name(int i) { return i >= 0
 EXPORT("g_chord_cplx_name") const char *g_chord_cplx_name(int i) { return i >= 0 && i < AGC_CPLX ? AGC_CPLX_NAME[i] : ""; }
 EXPORT("g_arp_pat_name") const char *g_arp_pat_name(int i) { return i >= 0 && i < AGA_PATS ? AGA_PAT_NAME[i] : ""; }
 EXPORT("g_arp_preset_name") const char *g_arp_preset_name(int i) { return i >= 0 && i < AGA_PRESETS ? AGA_PRESET_NAME[i] : ""; }
+EXPORT("g_click_name") const char *g_click_name(int i) { return i >= 0 && i < AGL_CLICKS ? AGL_CLICK_NAME[i] : ""; }
 EXPORT("g_fx_name") const char *g_fx_name(int k) { return ag_fx_name(k); }
 EXPORT("g_fx_macro") const char *g_fx_macro(int k, int i) { return ag_fx_macro(k, i); }
 EXPORT("g_fx_col") unsigned g_fx_col(int k, int i) { return ag_fx_col(k, i); }
@@ -248,6 +251,10 @@ EXPORT("g_groove_style_name") const char *g_groove_style_name(int i) { return i 
 
 /* ---- the grid, chords and the arp, for the screens -------------------------------------------------------------- */
 EXPORT("g_grid_n") int g_grid_n(void) { return agp_grid_n(); }
+#ifdef AG_PCM
+/* (the page's copy, which never plays and so never takes its events) the track the grid shows: a kit's is a 4 x 4 */
+EXPORT("g_view") void g_view(int track) { agp_view(track); }
+#endif
 EXPORT("g_grid_note") int g_grid_note(int track, int col, int row) { return agp_grid_note(track, col, row); }
 EXPORT("g_in_scale") int g_in_scale(int note) { return agp_in_scale(note); }
 EXPORT("g_is_root") int g_is_root(int note) { return agp_is_root(note); }
@@ -271,7 +278,8 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 
 /* ---- what is playing now, for the screens (the worklet sends it about 30 times a second) ------------------------ */
 #define SNAP_V 8                                /* per voice: track, note, pitch, press, slide, amp */
-static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + 24];
+#define SNAP_TAIL 52                            /* (glue's order below; engine.js readSnap reads it) */
+static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL];
 EXPORT("g_snap_len") int g_snap_len(void) { return (int)(sizeof SNAP / sizeof SNAP[0]); }
 EXPORT("g_snap") float *g_snap(void)
 {
@@ -304,5 +312,16 @@ EXPORT("g_snap") float *g_snap(void)
 #else
   *p++ = 0;
 #endif
+  /* the loops (AFTERGLOW for iPad's song view): beats of count-in to go, the bar; the track being laid (-1: none) and
+     the bar its first take closes on (0: open); loop memory used (0..100), any loop at all; the player's last message
+     (SAY_*), its argument and its count; then each track's loop: its state (AGL_*), bars, layers and how far round
+     (0..255); the notes the loops played; the phrase plays */
+  *p++ = (float)agp_st.tp_count; *p++ = (float)agp_st.tp_bar;
+  *p++ = (float)agp_st.lp_rec; *p++ = (float)agp_st.lp_target; *p++ = (float)agp_st.lp_mem; *p++ = (float)agp_st.lp_any;
+  *p++ = (float)agp_st.say; *p++ = (float)agp_st.say_arg; *p++ = (float)(agp_st.say_n & 0xFFFFFFu);
+  for (int t = 0; t < AG_TRACKS; t++) {
+    *p++ = (float)agp_st.lp_st[t]; *p++ = (float)agp_st.lp_bars[t]; *p++ = (float)agp_st.lp_layers[t]; *p++ = (float)agp_st.lp_pos[t];
+  }
+  *p++ = (float)(agp_st.lp_notes & 0xFFFFFFu); *p++ = (float)agp_st.demo;
   return SNAP;
 }

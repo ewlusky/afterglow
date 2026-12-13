@@ -4,7 +4,7 @@
 const dec = new TextDecoder();
 
 export const S = {                       // g_set / g_get ids (glue.c)
-  SOUND: 1, MACRO: 2, LEVEL: 3, PAN: 4, MUTE: 5, SPACE: 10, VOLUME: 11, FEEL: 12, TEMPO: 13, TONE: 14,
+  SOUND: 1, MACRO: 2, LEVEL: 3, PAN: 4, MUTE: 5, SPACE: 10, VOLUME: 11, FEEL: 12, TEMPO: 13, TONE: 14, CLICK: 15,
   KEY: 20, SCALE: 21, GRID_OCT: 22, TR_OCT: 23, PAD_NOTES: 24, SLIDE_REL: 25, BEND: 26, MPE: 27, PAD_LINK: 28,
   CH_ON: 30, CH_TYPE: 31, CH_CPLX: 32, CH_STRUM: 33, CH_BASS: 34, CH_INVERT: 35,
   ARP_ON: 40, ARP_PRESET: 41, ARP_PATTERN: 42, ARP_DENSITY: 43, ARP_OCTAVES: 44, ARP_LATCH: 45,
@@ -19,6 +19,12 @@ export const PE = { KEY: 1, KPRESS: 2, SELECT: 3, LINK_LOST: 4, SIDE: 5, SUSTAIN
   UNDO: 11, CLEAR: 12, CLEAR_ALL: 13, TRANSPORT: 14, BTN_REC: 15, BTN_PLAY: 16, PANIC: 17, SCR_ON: 18, SCR_EXPR: 19,
   SCR_OFF: 20, SCR_GAP: 21, GROOVE: 22, FILL: 23 };
 // a part's role (ag_engine.h AGR_*): what kind of drum it is, for its colour, the groove and the hats' choke
+// a track's loop (ag_play.h AGL_*): none; the count-in runs; its first take is laid; it plays; a layer is laid over it
+export const LOOP = { EMPTY: 0, ARMED: 1, REC: 2, PLAY: 3, DUB: 4 };
+// the player's messages (ag_play.h SAY_*)
+export const SAY = { NONE: 0, SIDE: 1, SUSTAIN: 2, ARMED: 3, REC: 4, CLOSES: 5, LOOP: 6, LAYER: 7, LAYER_DONE: 8, UNDONE: 9,
+  NOTHING_OFF: 10, CANCELLED: 11, CLEARED: 12, ALL_CLEARED: 13, FULL: 14, LAYERS_FULL: 15, PLAY: 16, STOP: 17, EMPTY: 18,
+  NOTHING_LAID: 19, CLEAR_ASK: 20, PHRASE: 21, NO_LOOPS: 22 };
 export const ROLE = { NONE: 0, KICK: 1, SNARE: 2, CLAP: 3, HAT: 4, OPEN: 5, CYMBAL: 6, TOM: 7, PERC: 8, FX: 9 };
 
 export class Engine {
@@ -197,6 +203,8 @@ export class Engine {
   kitPads(s) { const E = this.E, out = []; for (let p = 0; p < 16; p++) out.push({ col: hex(E.g_kit_col(s, p)), name: this.str(E.g_kit_pad(s, p)) }); return out; }
   grooveStyles() { const n = this.E.g_get(92, 0); return this.names(this.E.g_groove_style_name, n); }
   gridN() { return this.E.g_grid_n(); }
+  view(track) { if (this.E.g_view) this.E.g_view(track); }   // the track the grid shows (this copy never takes PE_SELECT)
+  clickNames() { return this.names(this.E.g_click_name, 4); }
   gridNote(track, col, row) { return this.E.g_grid_note(track, col, row); }
   inScale(note) { return !!this.E.g_in_scale(note); }
   isRoot(note) { return !!this.E.g_is_root(note); }
@@ -282,8 +290,14 @@ export function readSnap(s, voices) {
   const peak = [s[o], s[o + 1], s[o + 2], s[o + 3]];
   const ivs = ((s[o + 4] << 15) | s[10]) >>> 0;
   const gv = { run: !!s[o + 5], step: s[o + 6], bar: s[o + 7], fill: !!s[o + 8], hits: s[o + 11] };
-  const clock = { run: !!s[o + 9], beat: s[o + 10] };
+  const clock = { run: !!s[o + 9], beat: s[o + 10], count: s[o + 12], bar: s[o + 13] };
+  o += 14;
+  const loops = { rec: s[o], target: s[o + 1], mem: s[o + 2], any: !!s[o + 3], tracks: [] };
+  const say = { code: s[o + 4], arg: s[o + 5], n: s[o + 6] };
+  o += 7;
+  for (let t = 0; t < 4; t++, o += 4) loops.tracks.push({ st: s[o], bars: s[o + 1], layers: s[o + 2], pos: s[o + 3] / 256 });
+  loops.notes = s[o]; const demo = !!s[o + 1];
   return { outPeak: s[0], nVoices: s[1], sel: s[2], fingers: s[3], sustain: s[4],
     chord: { track: s[5], root: s[6], deg: s[7], m: s[8], bass: s[9], ivs, n: s[11] },
-    arp: { run: s[12], held: s[13], n: s[14], pos: arpPos }, notesN: s[15], voices: v, fx, tm, peak, gv, clock };
+    arp: { run: s[12], held: s[13], n: s[14], pos: arpPos }, notesN: s[15], voices: v, fx, tm, peak, gv, clock, loops, say, demo };
 }

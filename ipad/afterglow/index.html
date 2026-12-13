@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AFTERGLOW">
+<meta name="theme-color" content="#0b0a10">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="afterglow.css">
+<title>AFTERGLOW</title>
+</head>
+<body>
+<header id="top">
+  <div class="brand">AFTERGLOW <span class="ver">0.1</span></div>
+  <div class="sound">
+    <button id="prev" aria-label="Previous sound">&#9664;</button>
+    <button id="soundBtn"><span id="soundTrack" class="tbadge">1</span><span id="soundSwatch"></span><span id="soundName">…</span><span id="soundCat"></span></button>
+    <button id="next" aria-label="Next sound">&#9654;</button>
+  </div>
+  <label class="pick">KEY <select id="key"></select></label>
+  <label class="pick">SCALE <select id="scale"></select></label>
+  <div class="tempo"><button id="tdown">&minus;</button><span id="tempo">100</span><span class="unit">BPM</span><button id="tup">+</button></div>
+  <label class="vol">VOL <input id="vol" type="range" min="0" max="1" step="0.01"></label>
+  <div id="midi" class="midi" title="MIDI">MIDI</div>
+</header>
+<main id="main">
+  <section id="song">
+    <div id="tracks" class="tracks"></div>
+    <div class="transport">
+      <button id="playBtn" class="tbig">&#9654; PLAY</button>
+      <button id="recBtn" class="tbig rec" aria-label="Record on the selected track: tap to record or close, hold a second to undo">&#9679; REC</button>
+      <button id="undo">UNDO</button>
+      <div class="posbox"><div id="pos" class="pos">STOPPED</div><div id="mem" class="mem"></div></div>
+      <label class="pick">CLICK <select id="click"></select></label>
+      <button id="clearAll" class="clearall">CLEAR ALL</button>
+    </div>
+    <div id="say" class="say" role="status"></div>
+  </section>
+  <section id="playArea">
+    <div class="gridwrap"><canvas id="grid"></canvas></div>
+    <div class="playbar">
+      <button id="octDown">OCT &minus;</button><span id="octVal">0</span><button id="octUp">OCT +</button>
+      <button id="hide" class="toggle">SCALE ONLY</button>
+      <button id="chords" class="toggle pink">CHORDS</button>
+      <button id="arp" class="toggle yellow">ARP</button>
+      <button id="sustain" class="hold">SUSTAIN</button>
+    </div>
+  </section>
+</main>
+<div id="browser" class="browser hidden">
+  <div class="bhead"><span id="btitle" class="btitle">TRACK 1</span><div class="cats" id="cats"></div><button id="bclose">Done</button></div>
+  <div id="mine" class="mine hidden">
+    <div class="packs" id="packs"></div>
+    <button id="addSounds" class="add">+ ADD SOUNDS</button>
+    <button id="removePack" class="remove hidden">REMOVE</button>
+    <input type="file" id="addFiles" multiple accept=".zip,application/zip,application/x-zip-compressed" hidden>
+  </div>
+  <div class="list" id="list"></div>
+</div>
+<template id="mineHelp"><div class="empty">
+  <p class="h">Your own sounds</p>
+  <p>Tap <b>+ ADD SOUNDS</b> and pick zip files in the Files app: NOISE sound packs, drum kits rendered to WAV (with a
+  <i>renders.json</i>), or any zip of <i>.sfz</i> instruments with their samples. Several at once is fine.</p>
+  <p>They are kept on this iPad, in this browser's storage for this site, and nothing is uploaded. ATELIER on the same
+  site sees the same ones, so sounds added there are here too. Safari and the MIDIWeb Browser keep separate copies.</p>
+</div></template>
+<div id="importing" class="importing hidden"><div class="box"><div class="txt">Reading…</div><div class="bar"><div class="fill"></div></div><div class="small">Keep this page open until it is done.</div></div></div>
+<div id="note" class="note hidden" role="status"></div>
+<div id="start" class="start">
+  <div class="card">
+    <div class="logo">AFTERGLOW</div>
+    <p>NOISE's way of playing, on the iPad: the grid in your sound's colours, four tracks, and a loop on each.
+    Test build 0.1.</p>
+    <ul class="how">
+      <li>Tap a track's square to record: a bar of clicks, then play on the grid.</li>
+      <li>Tap it again and the loop closes on the nearest bar line.</li>
+      <li>Tap again for a layer over it. Hold it a second to take the last layer off.</li>
+    </ul>
+    <button id="go">Tap to start</button>
+    <p class="small">Everything plays on this iPad; nothing is sent anywhere. For a Lightpad or a MIDI keyboard, open this page in the MIDIWeb Browser app.</p>
+  </div>
+</div>
+<script type="module" src="afterglow.js"></script>
+<script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+</body>
+</html>
