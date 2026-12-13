@@ -25,7 +25,7 @@ expect pad_to 1
 grid on
 wait 100
 expect grid_state 5
-expect grid_version 3
+expect grid_version 4
 listen
 # the five (CHORDS made now: lit), then CHORDS: the pad told to draw columns (MODE 2)
 grid side down

@@ -75,11 +75,16 @@ static int arp_hits(int k, int n, int layer, int d)
   return clampi(h, 0, n);
 }
 static int arp_preset(int t) { return clampi(agp_set.arp[t & 3].preset, 0, AGA_PRESETS - 1); }
+/* (0.7) the ARP screen moves a layer on from the preset: hits added or taken off (after DENSITY), the hits turned later */
 int agp_arp_layer(int t, int l, int32_t *steps, uint32_t *hits, int32_t *tr, int32_t *len)
 {
-  const alayer *L = &APRE[arp_preset(t)][clampi(l, 0, AGA_LAYERS - 1)];
-  int k = arp_hits(L->k, L->n, l, clampi(agp_set.arp[t & 3].density, 0, 100));
-  *steps = L->n; *hits = eu_bits(L->n, k, L->off); *tr = is_kit(t) ? 0 : ALAYER_TR[clampi(l, 0, AGA_LAYERS - 1)]; *len = L->len;
+  const agp_arp_t *A = &agp_set.arp[t & 3];
+  l = clampi(l, 0, AGA_LAYERS - 1);
+  const alayer *L = &APRE[arp_preset(t)][l];
+  int k = clampi(arp_hits(L->k, L->n, l, clampi(A->density, 0, 100)) + clampi(A->lhits[l], -32, 32), 0, L->n);
+  int o = L->off + clampi(A->lturn[l], 0, 31);
+  while (o >= L->n) o -= L->n;
+  *steps = L->n; *hits = eu_bits(L->n, k, o); *tr = is_kit(t) ? 0 : ALAYER_TR[l]; *len = L->len;
   return *hits != 0;
 }
 
@@ -441,7 +446,7 @@ static void arp_step(int t, int l)                   /* layer l of track t at a 
   int p = a->pos[l];
   if (p >= steps) p = a->pos[l] = 0;
   agp_st.arp_pos[t][l] = p;
-  if (!(hits >> p & 1u)) return;
+  if (!(hits >> p & 1u) || (agp_set.arp[t].lmute >> l & 1)) return;   /* (0.7: a layer muted on the ARP screen) */
   int pat = agp_arp_pattern(t, l), N;
   int8_t notes[AL_N]; uint8_t src[AL_N];
   N = arp_list(t, pat == AGA_PLAYED, notes, src);
@@ -494,6 +499,18 @@ static void arp_stop(int t)
   for (int l = 0; l < AGA_LAYERS; l++) arp_note_off(a, l);
   a->run = 0; a->n = 0; a->first = 0;
   agp_st.arp_run &= ~(1u << t); agp_st.arp_held[t] = 0;
+}
+int agp_arp_now(int t, int l, int32_t *into)          /* (0.7, the screen: it only reads) */
+{
+  const atrack *a = &AT[t & 3];
+  int32_t steps, tr, len; uint32_t hits;
+  *into = 0;
+  if (!a->run) return -1;
+  l = clampi(l, 0, AGA_LAYERS - 1);
+  agp_arp_layer(t, l, &steps, &hits, &tr, &len);
+  int p = a->pos[l], x = len - a->left[l];
+  *into = x < 0 ? 0 : x >= len ? len - 1 : x;
+  return p < 0 || p >= steps ? 0 : p;
 }
 static void arp_add(int t, int s, int note, float vel)
 {

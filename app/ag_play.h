@@ -51,6 +51,9 @@ typedef struct {
   volatile int32_t density;           /* 0..100: 50 = the preset's hits; less thins them out, more fills the steps */
   volatile int32_t octaves;           /* 1..4: the held notes, then again an octave up, ... */
   volatile int32_t latch;             /* 1: the notes play on after the fingers let go, until new ones come */
+  volatile int32_t lhits[AGA_LAYERS]; /* (0.7) the ARP screen: hits added to a layer (below 0: taken off), on top of DENSITY */
+  volatile int32_t lturn[AGA_LAYERS]; /* (0.7) a layer's hits turned this many steps later (0..31) */
+  volatile int32_t lmute;             /* (0.7) bit l: layer l is silent (it keeps its hits) */
 } agp_arp_t;
 
 /* ---- loops (0.4): a loop a track, on the tempo's bars (ag_loops.h) --------------------------------------------
@@ -216,6 +219,9 @@ int   agp_key_note(int key);                              /* the note a key of t
    its step's length in 96ths of a beat; -> 1 when it plays at all */
 int   agp_arp_layer(int track, int layer, int32_t *steps, uint32_t *hits, int32_t *transpose, int32_t *len96);
 int   agp_arp_pattern(int track, int layer);              /* the pattern a layer walks (PRESET: the preset's own) */
+/* (0.7) the ARP screen's playhead: the step layer l of track t is on now and how many of the clock's ticks into it
+   (96 a beat); -> -1 when track t's arp is not playing */
+int   agp_arp_now(int track, int layer, int32_t *into);
 /* the chord that degree d (0..6) of the key gets on track t (Smart Chords; a shape: the shape on that degree's note;
    DYNAMIC shown as a seventh): its root's pitch class and its intervals from the root (5 bits each, the first in the low
    bits); -> how many notes, 0 when the scale has no such degree */

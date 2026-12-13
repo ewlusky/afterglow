@@ -383,6 +383,45 @@ int main(void)
   agp_post(PE_KEY, key_of(60), 0); agp_post(PE_KEY, key_of(64), 0); blocks(100);
   agp_set.arp[0].preset = 0;
 
+  /* (0.7) the pad's ARP screen moves a layer on from its preset: hits taken off or added (on top of DENSITY), turned
+     later, muted */
+  { int32_t st, tr, ln; uint32_t b;
+    agp_set.arp[0].lhits[0] = -8; agp_arp_layer(0, 0, &st, &b, &tr, &ln);
+    snprintf(m, sizeof m, "BASIC 16THS' first layer, 8 hits taken off: %04X (want 5555, every other step)", b); check(st == 16 && b == 0x5555u, m);
+    agp_set.arp[0].lturn[0] = 1; agp_arp_layer(0, 0, &st, &b, &tr, &ln);
+    snprintf(m, sizeof m, "and turned a step later: %04X (want AAAA)", b); check(b == 0xAAAAu, m);
+    agp_set.arp[0].lturn[0] = 17; agp_arp_layer(0, 0, &st, &b, &tr, &ln);
+    snprintf(m, sizeof m, "turned 17 steps of 16: as one (%04X)", b); check(b == 0xAAAAu, m);
+    agp_set.arp[0].lturn[0] = 0;
+    agp_set.arp[0].lhits[1] = 4; agp_arp_layer(0, 1, &st, &b, &tr, &ln);
+    snprintf(m, sizeof m, "its silent second layer, 4 hits added: %04X (want 1111, an octave down)", b); check(b == 0x1111u && tr == -12, m);
+    agp_set.arp[0].lhits[0] = 32; agp_arp_layer(0, 0, &st, &b, &tr, &ln);
+    snprintf(m, sizeof m, "hits added past every step: %04X (all 16)", b); check(b == 0xFFFFu, m);
+    agp_set.arp[0].lhits[0] = -32; agp_arp_layer(0, 0, &st, &b, &tr, &ln);
+    snprintf(m, sizeof m, "taken off past none: %04X (none)", b); check(b == 0u, m);
+    agp_set.arp[0].density = 0; agp_set.arp[0].lhits[0] = 3; agp_arp_layer(0, 0, &st, &b, &tr, &ln);
+    snprintf(m, sizeof m, "DENSITY 0 keeps one hit, 3 added: %04X (want 1111)", b); check(b == 0x1111u, m);
+    agp_set.arp[0].density = 50; agp_set.arp[0].lhits[0] = -8; }
+  /* muted: the layer plays nothing, the other plays on; back: both */
+  { int32_t into; check(agp_arp_now(0, 0, &into) == -1, "the playhead: none while the arp is not playing");
+    agp_set.arp[0].lmute = 1;
+    agp_post(PE_KEY, key_of(60), 100);
+    int from = nev, ly[100]; blocks(22 * 16 + 4); int n = arp_ons(from, 0, 0, 0, ly, 100), c0 = 0, c1 = 0;
+    for (int i = 0; i < n; i++) { if (ly[i] == 0) c0++; else if (ly[i] == 1) c1++; }
+    snprintf(m, sizeof m, "layer 1 muted: %d notes from it, %d from layer 2 in a bar and a step (want 0, and 4 or 5)", c0, c1); check(c0 == 0 && c1 >= 4 && c1 <= 5, m);
+    int s = agp_arp_now(0, 0, &into);
+    snprintf(m, sizeof m, "the playhead goes on under a muted layer: step %d, %d ticks in", s, (int)into); check(s >= 0 && s < 16 && into >= 0 && into < 24, m);
+    agp_set.arp[0].lmute = 0;
+    from = nev; blocks(22 * 16); n = arp_ons(from, 0, 0, 0, ly, 100); c0 = c1 = 0;
+    for (int i = 0; i < n; i++) { if (ly[i] == 0) c0++; else if (ly[i] == 1) c1++; }
+    snprintf(m, sizeof m, "back: %d and %d in a bar (want 8 and 4)", c0, c1); check(c0 >= 7 && c0 <= 9 && c1 >= 3 && c1 <= 5, m);
+    /* the playhead: where it was plus the time gone; 11 blocks are half a sixteenth (12 ticks) */
+    int s0 = agp_arp_now(0, 0, &into), i0 = (int)into; blocks(11); int s1 = agp_arp_now(0, 0, &into), i1 = (int)into;
+    int moved = (s1 - s0 + 16) % 16 * 24 + i1 - i0;
+    snprintf(m, sizeof m, "the playhead after 11 blocks: %d ticks on (want 12, within 1)", moved); check(moved >= 11 && moved <= 13, m);
+    agp_post(PE_KEY, key_of(60), 0); blocks(100); }
+  for (int l = 0; l < AGA_LAYERS; l++) { agp_set.arp[0].lhits[l] = 0; agp_set.arp[0].lturn[l] = 0; }
+
   /* a second arp joins the first one's grid */
   agp_set.arp[0].latch = 1; agp_set.arp[1].on = 1; agp_set.arp[1].latch = 1; blocks(1);
   agp_post(PE_KEY, key_of(60), 100); blocks(2); agp_post(PE_KEY, key_of(60), 0); blocks(37);
