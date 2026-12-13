@@ -1,0 +1,438 @@
+/* AFTERGLOW – the loops (0.4) on the bench: REC, the count-in and its clicks, the first loop's bars, a second track's,
+ * layers, UNDO, CLEAR, PLAY and stop, the TEMPO knob, a loop through Smart Chords and the arp, a muted track, a loop
+ * that runs out of memory, and how tight a loop's notes come round (to the sample, from the engine's output).
+ * Not part of the firmware.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *   cc -O2 -std=c99 -DAG_NOTE_HOOK=lt_note -I app -o build/looptest bench/looptest.c app/ag_play.c app/ag_engine.c \
+ *      app/ag_bank.c -lm && build/looptest */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include "ag_play.h"
+
+static int fails, checks;
+static void check(int ok, const char *what) { checks++; if (!ok) { fails++; printf("FAIL %s\n", what); } else printf("ok   %s\n", what); }
+static char msg[256];
+#define CHECK(c, ...) do { snprintf(msg, sizeof msg, __VA_ARGS__); check((c), msg); } while (0)
+
+#define SRATE 44100.0f
+#define BLK 256
+/* ---- every note asked of the engine -------------------------------------------------------------------------- */
+typedef struct { int blk, on; uint32_t id; int track, note; float v; } ev_t;
+#define EVN 200000
+static ev_t EV[EVN];
+static int nev, blk;
+void lt_note(int on, uint32_t id, int track, int note, float v)
+{
+  if (nev < EVN) { ev_t *e = &EV[nev++]; e->blk = blk; e->on = on; e->id = id; e->track = track; e->note = note; e->v = v; }
+}
+/* ---- the output, kept for the onsets ------------------------------------------------------------------------- */
+#define OUTN (44100 * 40)
+static float OUT[OUTN];
+static long outn;
+static float L[BLK], R[BLK];
+static float blk_peak;
+static void block(void)
+{
+  agp_block(BLK);
+  ag_block_begin(BLK); ag_block_voices(0, AG_SPLIT, 0); ag_block_voices(AG_SPLIT, AG_VOICES, 1); ag_block_end(L, R);
+  blk_peak = 0;
+  for (int i = 0; i < BLK; i++) {
+    float a = fabsf(L[i]); if (a > blk_peak) blk_peak = a;
+    if (outn < OUTN) OUT[outn++] = L[i];
+  }
+  blk++;
+}
+static void blocks(int n) { for (int i = 0; i < n; i++) block(); }
+static double beat_blocks(void) { return SRATE * 60.0 / (double)ag_prm.tempo / BLK; }   /* blocks a beat */
+static void wait_beats(double b) { blocks((int)(b * beat_blocks() + 0.5)); }
+static void key(int k, int vel) { agp_post(PE_KEY, k, vel); }
+static int ons(int from, int to, int track, int *note, int *at, int max)   /* the notes started in blocks [from, to) */
+{
+  int n = 0;
+  for (int i = 0; i < nev && n < max; i++)
+    if (EV[i].on && EV[i].blk >= from && EV[i].blk < to && (track < 0 || EV[i].track == track)) { if (note) note[n] = EV[i].note; if (at) at[n] = EV[i].blk; n++; }
+  return n;
+}
+static int sounding(void) { int n = 0; for (int i = 0; i < AG_VOICES; i++) if (ag_st.v_track[i] >= 0) n++; return n; }
+
+static void reset(int click)
+{
+  ag_engine_init(SRATE); agp_init(SRATE);
+  agp_post(PE_PANIC, 0, 0); blocks(2);
+  memset((void *)&agp_set, 0, sizeof agp_set);
+  ag_prm.tr[0].sound = 0; ag_prm.tr[1].sound = 21; ag_prm.tr[2].sound = 10; ag_prm.tr[3].sound = 28;   /* AFTERGLOW, WARM PAD, SUB PRESS, GLOW 808 */
+  for (int t = 0; t < AG_TRACKS; t++) { ag_prm.tr[t].level = 0.8f; ag_prm.tr[t].mute = 0; ag_prm.tr[t].m[0] = ag_prm.tr[t].m[1] = ag_prm.tr[t].m[2] = 0.5f; }
+  ag_prm.volume = 0.8f; ag_prm.space = 0.0f; ag_prm.tempo = 120.0f;
+  agp_set.scale = 1; agp_set.click = click; agp_set.key_press = 1;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    agp_set.ch[t].type = AGC_SCALE; agp_set.ch[t].cplx = AGC_TRIAD;
+    agp_set.arp[t].preset = 0; agp_set.arp[t].density = 50; agp_set.arp[t].octaves = 1;
+  }
+  agp_post(PE_SELECT, 0, 0); blocks(4);
+  nev = 0; outn = 0;
+}
+
+/* a short, sharp sound's onsets in OUT (a rise over a quiet stretch), to the sample */
+static int onsets(long from, long to, long *at, int max)
+{
+  int n = 0; long quiet = 100000;
+  for (long i = from; i < to && i < outn && n < max; i++) {
+    float a = fabsf(OUT[i]);
+    if (a < 0.002f) { quiet++; continue; }
+    if (quiet > 2000 && a >= 0.02f) at[n++] = i;
+    if (a >= 0.02f) quiet = 0;
+  }
+  return n;
+}
+
+int main(void)
+{
+  /* ---------------------------------------------------------------- the count-in and the first loop */
+  reset(AGL_CLICK_REC);
+  int b0 = blk;
+  agp_post(PE_REC, 0, 0); blocks(1);
+  CHECK(agp_st.lp_st[0] == AGL_ARMED && agp_st.tp_count == 4 && !agp_st.tp_run, "REC with the clock stopped: track 1 armed, a count-in of 4 beats (got st %d count %d run %d)", agp_st.lp_st[0], agp_st.tp_count, agp_st.tp_run);
+  /* the clicks: one a beat, the first higher (an accent): find them in the output */
+  {
+    long at[8]; int n = onsets(0, outn + (long)(4.2 * beat_blocks() * BLK), at, 8);
+    wait_beats(3.9);
+    n = onsets(0, outn, at, 8);
+    CHECK(n == 4, "the count-in: 4 clicks before the take (heard %d)", n);
+    if (n >= 2) { double gap = (double)(at[1] - at[0]) / SRATE; CHECK(fabs(gap - 0.5) < 0.002, "a click a beat at 120 (%.4f s apart)", gap); }
+    CHECK(agp_st.lp_st[0] == AGL_ARMED, "still armed in the count-in's last beat");
+  }
+  while (agp_st.lp_st[0] == AGL_ARMED && blk - b0 < 2000) block();
+  int top = blk - 1;                                  /* the block the take began in (the clock's top) */
+  CHECK(agp_st.lp_st[0] == AGL_REC && agp_st.tp_run, "after a bar: the take runs (st %d)", agp_st.lp_st[0]);
+  CHECK(fabs((top - b0) - 4 * beat_blocks()) <= 2, "the take begins a bar after REC (%d blocks, a bar is %.1f)", top - b0, 4 * beat_blocks());
+  /* lay: C4 on 1, Eb4 on 2, G4 on 3.5 of bar 1, then Bb4 on 1 of bar 2 */
+  int k_c = 7, k_eb = 10, k_g = 14, k_bb = 17;
+  int lay_at[4];
+  nev = 0;
+  lay_at[0] = blk; key(k_c, 100); blocks(10); key(k_c, 0);
+  blocks((int)(1.0 * beat_blocks()) - 10);
+  lay_at[1] = blk; key(k_eb, 90); blocks(10); key(k_eb, 0);
+  blocks((int)(2.5 * beat_blocks()) - (int)(1.0 * beat_blocks()) - 10);
+  lay_at[2] = blk; key(k_g, 80); blocks(20); key(k_g, 0);
+  while (blk < top + 1 + (int)(4.0 * beat_blocks() + 0.5)) block();
+  lay_at[3] = blk; key(k_bb, 110); blocks(30); key(k_bb, 0);
+  /* close at 2.2 bars: the bar line nearest is 2: it closes now */
+  while (blk < top + (int)(8.8 * beat_blocks())) block();
+  agp_post(PE_REC, 0, 0); blocks(1);
+  CHECK(agp_st.lp_st[0] == AGL_PLAY && agp_st.lp_bars[0] == 2, "REC at 2.2 bars: a 2-bar loop, playing (st %d bars %d)", agp_st.lp_st[0], agp_st.lp_bars[0]);
+  CHECK(agp_st.lp_layers[0] == 1, "one layer (%d)", agp_st.lp_layers[0]);
+  /* its next time round: the same notes, a loop's length later (the first time round: those after REC closed it) */
+  {
+    int L = (int)(8 * beat_blocks() + 0.5), note[16], at[16];
+    int from = top + L, n;
+    while (blk < from + L) block();
+    n = ons(top + (int)(8.8 * beat_blocks()) + 1, from + L - 1, 0, note, at, 16);
+    CHECK(n == 3 && note[0] == 63, "the time round it closed in: the 3 notes after it closed (%d, from %d)", n, n ? note[0] : -1);
+    from += L;
+    while (blk < from + L) block();
+    n = ons(from - 1, from + L - 1, 0, note, at, 16);
+    CHECK(n == 4, "the next time round: 4 notes (%d)", n);
+    for (int i = 0; i < 4; i++) lay_at[i] += L;
+    int want[4] = { 60, 63, 67, 70 }, okn = n == 4, okt = n == 4;
+    for (int i = 0; i < n && i < 4; i++) { okn &= note[i] == want[i]; okt &= abs(at[i] - (lay_at[i] + L)) <= 1; }
+    CHECK(okn, "the same notes, in order (%d %d %d %d)", note[0], note[1], note[2], note[3]);
+    CHECK(okt, "each a loop's length after it was laid (+-1 block: %d %d %d %d)", n > 0 ? at[0] - lay_at[0] - L : 99, n > 1 ? at[1] - lay_at[1] - L : 99, n > 2 ? at[2] - lay_at[2] - L : 99, n > 3 ? at[3] - lay_at[3] - L : 99);
+    /* the third time round too */
+    from += L;
+    while (blk < from + L) block();
+    n = ons(from - 1, from + L - 1, 0, note, at, 16);
+    CHECK(n == 4 && note[0] == 60 && note[3] == 70, "and the time after (%d notes)", n);
+  }
+  /* ---------------------------------------------------------------- a layer over it, and UNDO */
+  {
+    int L = (int)(8 * beat_blocks() + 0.5);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    CHECK(agp_st.lp_st[0] == AGL_DUB, "REC on a track with a loop: a layer over it (st %d)", agp_st.lp_st[0]);
+    int lay = blk; key(k_eb + 12, 100); blocks(15); key(k_eb + 12, 0);   /* Eb5 */
+    blocks(40);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    CHECK(agp_st.lp_st[0] == AGL_PLAY && agp_st.lp_layers[0] == 2, "REC again: the layer closes (layers %d)", agp_st.lp_layers[0]);
+    int note[16], at[16], n, from = blk;
+    while (blk < from + L + 2) block();
+    n = ons(from, blk, 0, note, at, 16);
+    int got75 = 0;
+    for (int i = 0; i < n; i++) if (note[i] == 75) { got75++; CHECK(abs(at[i] - (lay + L)) <= 1, "the layer's note comes a loop after it was laid (%+d blocks)", at[i] - lay - L); }
+    CHECK(n == 5 && got75 == 1, "the next time round: the 4 notes and the layer's (%d notes, Eb5 %d)", n, got75);
+    agp_post(PE_UNDO, 0, 0); blocks(1);
+    CHECK(agp_st.lp_layers[0] == 1, "UNDO: the layer taken off (layers %d)", agp_st.lp_layers[0]);
+    from = blk;
+    while (blk < from + L + 2) block();
+    n = ons(from, blk, 0, note, at, 16);
+    got75 = 0; for (int i = 0; i < n; i++) got75 += note[i] == 75;
+    CHECK(n == 4 && !got75, "and the time round after: the 4 notes only (%d, Eb5 %d)", n, got75);
+  }
+  /* ---------------------------------------------------------------- a second track, laid mid-loop */
+  {
+    int L = (int)(8 * beat_blocks() + 0.5);
+    agp_post(PE_SELECT, 2, 0); blocks(1);             /* SUB PRESS */
+    wait_beats(1.3);                                  /* (somewhere in the loop, not on its top) */
+    agp_post(PE_REC, 2, 0); blocks(1);
+    CHECK(agp_st.lp_st[2] == AGL_REC, "REC on track 3 while the loop plays: its take begins at once (st %d)", agp_st.lp_st[2]);
+    int lay = blk; key(0, 100); blocks(30); key(0, 0);   /* F3 -> a bass an octave down */
+    while (blk < lay + L - 30) block();               /* about one loop long */
+    agp_post(PE_REC, 2, 0); blocks(1);
+    CHECK(agp_st.lp_st[2] == AGL_REC && agp_st.lp_target == 2, "REC a little short of one time round: it closes at 2 bars, as long as the first (target %d)", agp_st.lp_target);
+    while (agp_st.lp_st[2] == AGL_REC && blk < lay + 2 * L) block();
+    CHECK(agp_st.lp_st[2] == AGL_PLAY && agp_st.lp_bars[2] == 2, "and it did (bars %d)", agp_st.lp_bars[2]);
+    int note[16], at[16], n;
+    while (blk < lay + 2 * L + 5) block();
+    n = ons(lay + L - 3, lay + L + 3, 2, note, at, 16);
+    CHECK(n == 1 && abs(at[0] - (lay + L)) <= 1, "its note comes round where it was laid (%d notes, %+d blocks)", n, n ? at[0] - lay - L : 99);
+    n = ons(lay + 2 * L - 3, lay + 2 * L + 3, 2, note, at, 16);
+    CHECK(n == 1, "and again a time round later (%d)", n);
+  }
+  /* ---------------------------------------------------------------- the TEMPO knob: a loop follows it */
+  {
+    int note[32], at[32], n;
+    ag_prm.tempo = 60.0f;
+    int from = blk;
+    blocks((int)(8 * beat_blocks()) * 2 + 4);         /* (two times round at 60) */
+    n = ons(from, blk, 0, note, at, 32);
+    int gap = -1;
+    for (int i = 0; i + 1 < n; i++) if (note[i] == 60 && note[i + 1] == 63) { gap = at[i + 1] - at[i]; break; }
+    CHECK(gap > 0 && fabs(gap - beat_blocks()) <= 1.5, "TEMPO 60: a beat between C and Eb is a second now (%d blocks, want %.1f)", gap, beat_blocks());
+    ag_prm.tempo = 120.0f;
+    blocks(10);
+  }
+  /* ---------------------------------------------------------------- PLAY stops them, and starts them from the top */
+  {
+    agp_post(PE_TRANSPORT, 0, 0); blocks(1);
+    CHECK(!agp_st.tp_run, "PLAY: the loops stop");
+    blocks(200);
+    int n = ons(blk - 150, blk, -1, 0, 0, 8);
+    CHECK(n == 0 && sounding() == 0, "nothing plays while stopped (%d notes, %d voices)", n, sounding());
+    int st = blk;
+    agp_post(PE_TRANSPORT, 1, 0); blocks(1);
+    CHECK(agp_st.tp_run, "PLAY again: they play");
+    int note[8], at[8];
+    blocks(5);
+    n = ons(st, blk, 0, note, at, 8);
+    CHECK(n >= 1 && note[0] == 60 && at[0] - st <= 1, "from the top: the first note where it was laid, a block in (%d, block %+d)", n ? note[0] : -1, n ? at[0] - st : 99);
+  }
+  /* ---------------------------------------------------------------- a muted track's loop goes round unheard */
+  {
+    ag_prm.tr[0].mute = 1;
+    int from = blk; blocks((int)(8 * beat_blocks()) + 2);
+    CHECK(ons(from, blk, 0, 0, 0, 8) == 0, "a muted track: its loop starts no note");
+    ag_prm.tr[0].mute = 0;
+    from = blk; blocks((int)(8 * beat_blocks()) + 2);
+    CHECK(ons(from, blk, 0, 0, 0, 8) == 4, "unmuted: its 4 notes again");
+  }
+  /* ---------------------------------------------------------------- a loop plays through Smart Chords as the keys do */
+  {
+    agp_set.ch[0].on = 1;
+    blocks(2);
+    int from = blk; blocks((int)(8 * beat_blocks()) + 2);
+    int n = ons(from, blk, 0, 0, 0, 32);
+    CHECK(n == 12, "SEQ on under the loop: each of its 4 touches plays a triad (%d notes)", n);
+    agp_set.ch[0].on = 0;
+    blocks(2);
+  }
+  /* ---------------------------------------------------------------- CLEAR, and the clock stops with the last loop */
+  {
+    agp_post(PE_CLEAR, 2, 0); blocks(1);
+    CHECK(agp_st.lp_st[2] == AGL_EMPTY && agp_st.lp_bars[2] == 0 && agp_st.tp_run, "CLEAR track 3: its loop goes, the others play on");
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(1);
+    CHECK(!agp_st.lp_any && !agp_st.tp_run && agp_st.lp_mem == 0, "CLEAR ALL: no loop, the clock stops, the memory free (mem %d)", agp_st.lp_mem);
+  }
+  /* ---------------------------------------------------------------- a take closed early waits for its bar line */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    CHECK(agp_st.lp_st[0] == AGL_REC && agp_st.tp_run, "CLICK OFF: REC lays at once, no count-in");
+    int t0 = blk - 1;
+    key(7, 100); blocks(20); key(7, 0);
+    while (blk < t0 + (int)(10.8 * beat_blocks())) block();   /* 2.7 bars */
+    agp_post(PE_REC, 0, 0); blocks(1);
+    CHECK(agp_st.lp_st[0] == AGL_REC && agp_st.lp_target == 3, "REC at 2.7 bars: it closes on bar 3's end (target %d)", agp_st.lp_target);
+    while (agp_st.lp_st[0] == AGL_REC && blk < t0 + 3000) block();
+    CHECK(agp_st.lp_bars[0] == 3 && fabs((blk - t0) - 12 * beat_blocks()) <= 2, "and it did, at 3 bars (%d bars, %d blocks)", agp_st.lp_bars[0], blk - t0);
+  }
+  /* ---------------------------------------------------------------- the first loop closes by itself at 8 bars */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    key(7, 100); blocks(20); key(7, 0);
+    blocks((int)(33 * beat_blocks()));
+    CHECK(agp_st.lp_st[0] == AGL_PLAY && agp_st.lp_bars[0] == AGL_MAX_BARS, "left laying: it closes by itself at %d bars (%d)", AGL_MAX_BARS, agp_st.lp_bars[0]);
+  }
+  /* ---------------------------------------------------------------- a key's press, laid and played back */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    int t0 = blk - 1;
+    key(7, 100); blocks(4);
+    for (int p = 10; p <= 120; p += 10) { agp_post(PE_KPRESS, 7, p); blocks(3); }
+    blocks(60); key(7, 0);
+    while (blk < t0 + (int)(3.5 * beat_blocks())) block();
+    agp_post(PE_REC, 0, 0); blocks(1);                /* 1 bar */
+    while (agp_st.lp_st[0] == AGL_REC && blk < t0 + 1000) block();
+    CHECK(agp_st.lp_bars[0] == 1, "a 1-bar loop (%d)", agp_st.lp_bars[0]);
+    int L = (int)(4 * beat_blocks() + 0.5);
+    while (blk < t0 + L + 4 + 12 * 3 + 10) block();
+    float pr = -1; for (int i = 0; i < AG_VOICES; i++) if (ag_st.v_track[i] == 0 && ag_st.v_note[i] == 60) pr = ag_st.v_press[i];
+    CHECK(pr > 0.8f, "the press comes round with it (the voice presses %.2f)", pr);
+  }
+  /* ---------------------------------------------------------------- the arp steps on the loops' clock: each time round alike */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_set.arp[1].on = 1;
+    agp_post(PE_SELECT, 1, 0); blocks(2);
+    agp_post(PE_REC, 1, 0); blocks(1);
+    int t0 = blk - 1;
+    key(7, 100); key(10, 100); key(14, 100);          /* C Eb G held a bar */
+    while (blk < t0 + (int)(3.9 * beat_blocks())) block();
+    key(7, 0); key(10, 0); key(14, 0);
+    while (blk < t0 + (int)(4.2 * beat_blocks())) block();
+    agp_post(PE_REC, 1, 0); blocks(1);
+    CHECK(agp_st.lp_bars[1] == 1, "an arp's bar laid (%d bars)", agp_st.lp_bars[1]);
+    int L = (int)(4 * beat_blocks() + 0.5), n1, n2, a1[64], a2[64], m1[64], m2[64];
+    int p1 = t0 + 2 * L, p2 = t0 + 3 * L;
+    while (blk < p2 + L) block();
+    n1 = ons(p1 - 2, p1 + L - 2, 1, m1, a1, 64);
+    n2 = ons(p2 - 2, p2 + L - 2, 1, m2, a2, 64);
+    int same = n1 == n2 && n1 > 8;
+    for (int i = 0; same && i < n1; i++) same = m1[i] == m2[i] && abs((a1[i] - p1) - (a2[i] - p2)) <= 1;
+    if (!same || getenv("LT_V")) {
+      printf("  pass 2:"); for (int i = 0; i < n1; i++) printf(" %d@%d", m1[i], a1[i] - p1); printf("\n");
+      printf("  pass 3:"); for (int i = 0; i < n2; i++) printf(" %d@%d", m2[i], a2[i] - p2); printf("\n");
+    }
+    CHECK(same, "the arp plays the loop's chord alike each time round (%d and %d notes)", n1, n2);
+    double sp = n1 > 1 ? (double)(a1[n1 - 1] - a1[0]) / (n1 - 1) : 0;
+    CHECK(n1 > 1 && fabs(sp - beat_blocks() / 4) < 1.0, "in sixteenths of the tempo (%.2f blocks apart, want %.2f)", sp, beat_blocks() / 4);
+  }
+  /* ---------------------------------------------------------------- tight: a kick comes round to the sample */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_SELECT, 3, 0); blocks(2);
+    agp_post(PE_REC, 3, 0); blocks(1);
+    int t0 = blk - 1;
+    blocks(37); key(0, 120); blocks(3); key(0, 0);    /* a kick some way into the bar */
+    while (blk < t0 + (int)(3.9 * beat_blocks())) block();
+    agp_post(PE_REC, 3, 0); blocks(1);
+    long l0 = outn;
+    blocks((int)(4 * 4 * beat_blocks()));             /* four times round */
+    long at[8]; int n = onsets(l0, outn, at, 8);
+    double Lf = 4.0 * SRATE * 60.0 / 120.0, worst = 0;
+    for (int i = 1; i < n; i++) { double d = fabs((double)(at[i] - at[i - 1]) - Lf); if (d > worst) worst = d; }
+    CHECK(n >= 3 && worst <= 40.0, "a kick comes round every %.0f samples, %d times, the worst %.0f samples off (want 40 or less)", Lf, n, worst);
+  }
+  /* ---------------------------------------------------------------- memory: a flood of moves fills it; the take closes cleanly */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    for (int k = 0; k < 4; k++) key(1 + 2 * k, 100);
+    int full = 0;
+    for (int i = 0; i < 2600 && agp_st.lp_st[0] == AGL_REC; i++) {
+      for (int k = 0; k < 4; k++) agp_post(PE_KPRESS, 1 + 2 * k, (i & 1) ? 120 : 5);
+      block();
+      if (agp_st.lp_mem >= 99) full = 1;
+    }
+    for (int k = 0; k < 4; k++) key(1 + 2 * k, 0);
+    blocks(10);
+    CHECK(full && agp_st.lp_st[0] == AGL_PLAY, "the memory fills: the take closes by itself (mem %d, st %d)", agp_st.lp_mem, agp_st.lp_st[0]);
+    blocks((int)(8 * 4 * beat_blocks()));
+    agp_post(PE_TRANSPORT, 0, 0); blocks(400);
+    CHECK(sounding() == 0, "stopped: no note hangs (%d voices)", sounding());
+    agp_post(PE_REC, 1, 0); blocks(1);
+    CHECK(agp_st.lp_st[1] == AGL_EMPTY, "no room: REC on another track is refused (st %d)", agp_st.lp_st[1]);
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(1);
+    CHECK(agp_st.lp_mem == 0, "CLEAR ALL frees it (%d)", agp_st.lp_mem);
+  }
+  /* ---------------------------------------------------------------- UNDO in a take calls it off; the clock stops with it */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    key(7, 100); blocks(30); key(7, 0); blocks(30);
+    agp_post(PE_UNDO, 0, 0); blocks(1);
+    CHECK(agp_st.lp_st[0] == AGL_EMPTY && !agp_st.tp_run && agp_st.lp_mem == 0, "UNDO in the first take: called off, the clock stops (st %d run %d mem %d)", agp_st.lp_st[0], agp_st.tp_run, agp_st.lp_mem);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    CHECK(agp_st.lp_target == 1 || agp_st.lp_bars[0] == 1, "REC twice at once: a 1-bar loop, the shortest (target %d bars %d)", agp_st.lp_target, agp_st.lp_bars[0]);
+  }
+  /* ---------------------------------------------------------------- the click: none with CLICK OFF, while laying with REC */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    long l0 = outn; wait_beats(4);
+    long at[8]; int n = onsets(l0, outn, at, 8);
+    CHECK(n == 0, "CLICK OFF: no click while laying (%d)", n);
+    reset(AGL_CLICK_REC);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    wait_beats(4.1);
+    l0 = outn; wait_beats(4);
+    n = onsets(l0, outn, at, 8);
+    CHECK(n == 4, "CLICK RECORDING: a click a beat while laying (%d)", n);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    while (agp_st.lp_st[0] == AGL_REC) block();
+    l0 = outn; wait_beats(4);
+    n = onsets(l0, outn, at, 8);
+    CHECK(n == 0, "and none once it plays (%d)", n);
+  }
+  /* ---------------------------------------------------------------- the buttons, as the tick sends them */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_BTN_REC, 1, 0); blocks(2);
+    CHECK(agp_st.lp_st[0] == AGL_REC, "REC down on an empty track: the take starts at once (%d)", agp_st.lp_st[0]);
+    agp_post(PE_BTN_REC, 0, 0); blocks(1);
+    key(7, 100); blocks(40); key(7, 0);
+    wait_beats(3.6);
+    agp_post(PE_BTN_REC, 1, 0); blocks(1); agp_post(PE_BTN_REC, 0, 0);
+    while (agp_st.lp_st[0] == AGL_REC) block();
+    CHECK(agp_st.lp_bars[0] == 1 && agp_st.lp_layers[0] == 1, "tapped again: a 1-bar loop (%d bars, %d layers)", agp_st.lp_bars[0], agp_st.lp_layers[0]);
+    agp_post(PE_BTN_REC, 1, 0); blocks(30);
+    CHECK(agp_st.lp_st[0] == AGL_PLAY && agp_st.lp_rec < 0, "REC down on a loop: no layer while it is held (%d)", agp_st.lp_st[0]);
+    agp_post(PE_BTN_REC, 0, 0); blocks(1);
+    CHECK(agp_st.lp_st[0] == AGL_DUB, "a layer starts when it comes up (%d)", agp_st.lp_st[0]);
+    agp_post(PE_BTN_REC, 1, 0); blocks(1); agp_post(PE_BTN_REC, 0, 0); blocks(1);
+    CHECK(agp_st.lp_st[0] == AGL_PLAY && agp_st.lp_layers[0] == 1 && agp_st.say == SAY_NOTHING_LAID,
+          "tapped with nothing played: no layer, and it says so (%d layers, say %d)", agp_st.lp_layers[0], agp_st.say);
+    agp_post(PE_BTN_REC, 1, 0); blocks(1); agp_post(PE_BTN_REC, 0, 0); blocks(1);
+    key(10, 100); blocks(20); key(10, 0); blocks(30);
+    agp_post(PE_BTN_REC, 1, 0); blocks(1); agp_post(PE_BTN_REC, 0, 0); blocks(1);
+    CHECK(agp_st.lp_layers[0] == 2, "a key in a layer: two layers (%d)", agp_st.lp_layers[0]);
+    agp_post(PE_BTN_REC, 1, 0); blocks((int)(1.05f * SRATE / BLK));
+    CHECK(agp_st.lp_layers[0] == 1 && agp_st.lp_st[0] == AGL_PLAY, "REC held a second: the last layer comes off (%d)", agp_st.lp_layers[0]);
+    agp_post(PE_BTN_REC, 0, 0); blocks(2);
+    CHECK(agp_st.lp_rec < 0 && agp_st.lp_layers[0] == 1, "and its let-go lays nothing (rec %d)", agp_st.lp_rec);
+    agp_post(PE_BTN_REC, 1, 1); blocks(1); agp_post(PE_BTN_REC, 0, 0); blocks(2);
+    CHECK(agp_st.lp_bars[0] == 0 && agp_st.lp_rec < 0 && !agp_st.tp_run, "FX + REC: the track's loop goes, its let-go lays nothing, the clock stops (%d bars)", agp_st.lp_bars[0]);
+  }
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_BTN_PLAY, 1, 0); blocks(1); agp_post(PE_BTN_PLAY, 0, 0); blocks(1);
+    CHECK(agp_st.demo == 1 && !agp_st.tp_run, "PLAY with no loop: the phrase (demo %d)", agp_st.demo);
+    agp_post(PE_BTN_REC, 1, 0); blocks(1); agp_post(PE_BTN_REC, 0, 0);
+    CHECK(agp_st.demo == 0, "REC: the phrase gives the track up");
+    key(7, 100); blocks(20); key(7, 0);
+    wait_beats(3.8);
+    agp_post(PE_BTN_REC, 1, 0); blocks(1); agp_post(PE_BTN_REC, 0, 0);
+    while (agp_st.lp_st[0] == AGL_REC) block();
+    agp_post(PE_BTN_PLAY, 1, 0); blocks(1); agp_post(PE_BTN_PLAY, 0, 0); blocks(1);
+    CHECK(!agp_st.tp_run && agp_st.lp_bars[0] == 1, "PLAY: the loops stop (run %d)", agp_st.tp_run);
+    agp_post(PE_BTN_PLAY, 1, 0); blocks(1); agp_post(PE_BTN_PLAY, 0, 0); blocks(1);
+    CHECK(agp_st.tp_run && agp_st.demo == 0, "PLAY again: they play from the top, not the phrase (run %d demo %d)", agp_st.tp_run, agp_st.demo);
+    agp_post(PE_BTN_PLAY, 1, 1); blocks(1); agp_post(PE_BTN_PLAY, 0, 1); blocks(1);
+    CHECK(agp_st.lp_bars[0] == 1 && agp_st.say == SAY_CLEAR_ASK, "FX + PLAY once: it asks (say %d)", agp_st.say);
+    blocks((int)(3.0f * SRATE / BLK));
+    agp_post(PE_BTN_PLAY, 1, 1); blocks(1); agp_post(PE_BTN_PLAY, 0, 1); blocks(1);
+    CHECK(agp_st.lp_bars[0] == 1 && agp_st.say == SAY_CLEAR_ASK, "three seconds later: it asks again, nothing goes");
+    agp_post(PE_BTN_PLAY, 1, 1); blocks(1); agp_post(PE_BTN_PLAY, 0, 1); blocks(1);
+    CHECK(agp_st.lp_bars[0] == 0 && !agp_st.tp_run && agp_st.lp_mem == 0 && agp_st.say == SAY_ALL_CLEARED,
+          "FX + PLAY again at once: every loop goes, the clock stops, the memory is free (mem %d)", agp_st.lp_mem);
+    agp_post(PE_BTN_PLAY, 1, 1); blocks(1);
+    CHECK(agp_st.say == SAY_NO_LOOPS, "FX + PLAY with no loop: nothing to clear (say %d)", agp_st.say);
+    int live = sounding();
+    blocks(400);
+    CHECK(sounding() == 0, "nothing left sounding (%d, then %d)", live, sounding());
+  }
+  printf("%d of %d checks passed\n", checks - fails, checks);
+  return fails ? 1 : 0;
+}

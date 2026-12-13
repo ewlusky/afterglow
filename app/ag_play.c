@@ -8,7 +8,9 @@
  * measured on Evan's Lightpad. Every touch goes through ag_mods.h, Studio's two note modules: Smart Chords (a note
  * becomes the key's chord on it) and the three-layer arp (the notes held, played on three Euclidean rhythms). No
  * hardware, no `double`, no maths library, no integer division. */
+#include <stddef.h>
 #include "ag_play.h"
+void *memset(void *, int, size_t);                   /* (no C library is needed: a page builds it freestanding) */
 
 agp_set_t agp_set;
 agp_state_t agp_st;
@@ -47,7 +49,7 @@ static int clamp_note(int n) { return n < 0 ? 0 : n > 127 ? 127 : n; }
 /* ================================================================ touches ========================================= */
 /* A touch is one finger on the pad, one key of the FM-1 or one key of a keyboard. Each gets a slot; its note in the
    engine is the slot's id (slot + 1), so the engine can tell its notes apart. */
-enum { SRC_KEYS = 1, SRC_KEYB, SRC_MPE, SRC_DEMO };
+enum { SRC_KEYS = 1, SRC_KEYB, SRC_MPE, SRC_DEMO, SRC_LOOP };   /* (a loop's touch: channel = its track) */
 typedef struct { uint8_t on, src, ch, key, track, kit, sus; uint32_t age; float lift; } ctouch;
 static ctouch CT[AG_TOUCH];
 static uint32_t ct_age;
@@ -59,6 +61,11 @@ static void tn_off(int s, float lift);
 static void tn_bend(int s, float v);
 static void tn_press(int s, float v);
 static void tn_slide(int s, float v);
+/* (0.4) the loops (ag_loops.h): a live touch laid into the loop being laid, as it begins, moves and ends */
+static void lr_on(int s, int t, int note, float vel, int src);
+static void lr_end(int s, float lift);
+static void lr_expr(int s, int kd, float v);
+static void lp_track_cut(int t);
 
 static int ct_find(int src, int ch, int key)
 {
@@ -68,6 +75,7 @@ static int ct_find(int src, int ch, int key)
 static void ct_off(int s, float lift)
 {
   if (s < 0 || !CT[s].on) return;
+  lr_end(s, lift);
   CT[s].on = 0; CT[s].sus = 0;
   tn_off(s, lift);
 }
@@ -89,11 +97,12 @@ static int ct_on(int src, int ch, int key, int note, int track, float vel)   /* 
     for (int i = 0; i < AG_TOUCH && s < 0; i++) if (!CT[i].on) s = i;
     if (s < 0) { uint32_t old = 0; s = 0; for (int i = 0; i < AG_TOUCH; i++) if (ct_age - CT[i].age > old) { old = ct_age - CT[i].age; s = i; } }
   }
-  if (CT[s].on) tn_off(s, 0.5f);                     /* (the same finger again, or the oldest touch given up) */
+  if (CT[s].on) { lr_end(s, 0.5f); tn_off(s, 0.5f); }   /* (the same finger again, or the oldest touch given up) */
   ctouch *t = &CT[s];
   t->on = 1; t->sus = 0; t->src = (uint8_t)src; t->ch = (uint8_t)ch; t->key = (uint8_t)key; t->track = (uint8_t)track;
   t->kit = (uint8_t)is_kit(track); t->age = ++ct_age;
   tn_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src);
+  lr_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src);
   agp_st.notes_n = agp_st.notes_n + 1u;
   return s;
 }
@@ -214,20 +223,22 @@ static void release_all(int hard)
   demo_stop();
   ag_all_off(hard);
   mods_reset();
-  for (int i = 0; i < AG_TOUCH; i++) CT[i].on = CT[i].sus = 0;
+  for (int i = 0; i < AG_TOUCH; i++) { if (CT[i].on) lr_end(i, 0.5f); CT[i].on = CT[i].sus = 0; }
+  for (int t = 0; t < AG_TRACKS; t++) lp_track_cut(t);
   sustain_set(0);
   surface_reset();
   kb_bend = kb_press = kb_slide = 0;
 }
-static void link_lost(void)
+static void link_lost(void)                          /* (the pad's and the keyboard's touches: not the keys', a loop's) */
 {
-  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].src != SRC_KEYS) ct_off(i, 0.5f);
+  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && (CT[i].src == SRC_MPE || CT[i].src == SRC_KEYB)) ct_off(i, 0.5f);
   surface_reset();
   kb_bend = kb_press = kb_slide = 0;
 }
 static void track_off(int t)                          /* its sound changed: what it holds lets go, and the slots are free */
 {
-  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3)) { CT[i].on = CT[i].sus = 0; }
+  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3)) { lr_end(i, 0.5f); CT[i].on = CT[i].sus = 0; }
+  lp_track_cut(t);
   mods_track_off(t);
   ag_track_off(t);
 }
@@ -387,6 +398,7 @@ static void demo_play(int k, int note, int len, float vel, int track)
   ct_on(SRC_DEMO, 0, k, note, track, vel);
   demo_left[k] = len; demo_press[k] = 0;
 }
+static void demo_go(void) { demo_on = 1; demo_step = 0; demo_t = 0; agp_st.demo = 1; }
 static void demo_stop(void)
 {
   for (int k = 0; k < 8; k++) if (demo_left[k] > 0) { ct_off(ct_find(SRC_DEMO, 0, k), 0.5f); demo_left[k] = 0; }
@@ -446,18 +458,23 @@ static void demo_block(int frames)
 /* ================================================================ Smart Chords and the arp ========================= */
 #include "ag_mods.h"
 
+/* ================================================================ the loops (0.4) =================================== */
+#include "ag_loops.h"
+
 /* ================================================================ the block ========================================= */
 void agp_init(float sr)
 {
   SR = sr > 8000.0f ? sr : 44100.0f;
   select_track(0);
   mods_init();
+  lp_init();
   agp_st.bend_st = (int32_t)bend_learned;
 }
 void agp_block(int frames)
 {
   now += (uint32_t)frames;
   agp_st.bend_st = (int32_t)bend_range();
+  lp_advance();                                      /* the loops' clock: by the block before */
   uint32_t w = pqw;
   for (uint32_t k = pqr; k != w; k++) {
     uint32_t e = pq[k % PQN];
@@ -469,14 +486,23 @@ void agp_block(int frames)
     else if (ev == PE_SIDE) { select_track((sel + 1) & (AG_TRACKS - 1)); say(SAY_SIDE, sel); }
     else if (ev == PE_SUSTAIN) { if ((a != 0) != sustain) { sustain_set(a != 0); say(SAY_SUSTAIN, a != 0); } }
     else if (ev == PE_TRACK_OFF) track_off(a);
-    else if (ev == PE_PANIC) { demo_stop(); release_all(1); ag_fx_off(1); agp_st.fingers = 0; }
+    else if (ev == PE_PANIC) { if (tp_run || tp_cin) clock_stop(); demo_stop(); release_all(1); ag_fx_off(1); agp_st.fingers = 0; }
+    else if (ev == PE_REC) lp_rec(a);
+    else if (ev == PE_UNDO) lp_undo(a);
+    else if (ev == PE_CLEAR) lp_clear(a, 0);
+    else if (ev == PE_CLEAR_ALL) lp_clear_all();
+    else if (ev == PE_TRANSPORT) lp_transport(a != 0);
+    else if (ev == PE_BTN_REC) lp_btn_rec(a != 0, b != 0);
+    else if (ev == PE_BTN_PLAY) lp_btn_play(a != 0, b != 0);
     else if (ev == PE_FX) ag_fx_touch(a, b != 0, 0.0f);
     else if (ev == PE_DEMO) {
-      if (a && !demo_on) { demo_on = 1; demo_step = 0; demo_t = 0; agp_st.demo = 1; }
+      if (a && !demo_on) demo_go();
       else if (!a && demo_on) demo_stop();
     }
   }
   pqr = w;
+  lp_hold_tick();
+  lp_block(frames);                                  /* the loops: the clicks and their events in this block */
   demo_block(frames);
   mods_block(frames);
 }
