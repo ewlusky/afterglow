@@ -38,7 +38,8 @@ const char *const AGL_CLICK_NAME[AGL_CLICKS] = { "RECORDING", "ALWAYS", "COUNT-I
 #define LP_LAPS 40                                   /* laps a track: its layers' times round */
 #define LP_POLY 16                                   /* a track's loop touches that sound at once */
 #define LP_SORT 48                                   /* a track's events in one block, put in time order */
-enum { LE_ON = 1, LE_OFF, LE_BEND, LE_PRESS, LE_SLIDE };
+enum { LE_ON = 1, LE_OFF, LE_BEND, LE_PRESS, LE_SLIDE, LE_ONX };   /* (0.6) LE_ONX + cx - 1: a touch that began as the
+                                                        CHORDS screen's (tn_on's cx 1..4: one note, a triad, a seventh, a ninth) */
 
 /* an event: w0 = its phase (24 bits) | its kind << 24; w1 = its touch's number in the layer << 16 | a value: ON the note
    and the strike (note | strike * 255 << 7), OFF the lift, BEND semitones * 256 + 32768, PRESS 0..65535, SLIDE
@@ -96,7 +97,7 @@ static void lp_init(void)                            /* (power-on) no loop, the 
   nfree = -1;
 }
 static int lp_any(void) { for (int t = 0; t < AG_TRACKS; t++) if (LK[t].bars) return 1; return 0; }
-static int is_live(int src) { return src == SRC_KEYS || src == SRC_KEYB || src == SRC_MPE; }
+static int is_live(int src) { return src == SRC_KEYS || src == SRC_KEYB || src == SRC_MPE || src == SRC_SCREEN; }
 
 /* ================================================================ memory ======================================== */
 static void pool_init(void)
@@ -132,7 +133,7 @@ static int lev_put(int t, int kind, int ser, int val, int32_t time)
 /* ================================================================ laying ========================================= */
 static int laying(int t) { return t >= 0 && rec_t == t && (LK[t].st == AGL_REC || LK[t].st == AGL_DUB); }
 static int32_t lay_time(int t) { const ltrack *k = &LK[t]; return k->st == AGL_REC ? k->rel : k->ph; }
-static void lr_on(int s, int t, int note, float vel, int src)   /* touch s began on track t */
+static void lr_on(int s, int t, int note, float vel, int src, int cx)   /* touch s began on track t */
 {
   LR[s].ser = -1;
   if (!is_live(src) || !laying(t)) return;
@@ -141,7 +142,7 @@ static void lr_on(int s, int t, int note, float vel, int src)   /* touch s began
   int v8 = (int)(vel * 255.0f + 0.5f);
   if (v8 < 1) v8 = 1;
   if (v8 > 255) v8 = 255;
-  if (!lev_put(t, LE_ON, k->ser, (note & 127) | v8 << 7, lay_time(t))) return;
+  if (!lev_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, k->ser, (note & 127) | v8 << 7, lay_time(t))) return;
   lrec *r = &LR[s];
   r->ser = k->ser++; r->t = t; r->last[0] = r->last[1] = r->last[2] = -1000.0f;
 }
@@ -186,7 +187,7 @@ static void lay_begin(int t)
   for (int s = 0; s < AG_TOUCH; s++) {               /* what is held already belongs to it, from where it begins */
     const mtouch *m = &MT[s];
     if (!CT[s].on || CT[s].track != t || !is_live(CT[s].src) || m->mode == MD_FREE) continue;
-    lr_on(s, t, m->root, m->vel, CT[s].src);
+    lr_on(s, t, m->root, m->vel, CT[s].src, m->cx);
     if (LR[s].ser < 0) continue;
     if (m->bend != 0) lr_expr(s, 0, m->bend);
     if (m->press > 0) lr_expr(s, 1, m->press);
@@ -222,13 +223,13 @@ static void lp_event(int t, int layer, const lev *e, int32_t u, float fpu)   /* 
 {
   int at = (int)((float)u * fpu);
   int kd = LEV_K(e), ser = LEV_S(e), val = LEV_V(e), j = ln_find(t, layer, ser);
-  if (kd == LE_ON) {
+  if (kd == LE_ON || kd >= LE_ONX) {
     if (ag_prm.tr[t].mute) return;                   /* (a muted track's loop goes round unheard) */
     if (j >= 0) ln_end(t, j, 0.5f);
     for (j = 0; j < LP_POLY && LN[t][j].on; j++) {}
     if (j >= LP_POLY) { j = 0; ln_end(t, 0, 0.5f); }
     ag_note_delay(at); ar_u = u; ar_at = at;        /* (an arp it starts: from where it falls) */
-    ct_on(SRC_LOOP, t, j, val & 127, t, (float)(val >> 7) * (1.0f / 255.0f));
+    ct_on_cx(SRC_LOOP, t, j, val & 127, t, (float)(val >> 7) * (1.0f / 255.0f), kd >= LE_ONX ? kd - LE_ONX + 1 : 0);
     ag_note_delay(0); ar_u = 0; ar_at = 0;
     LN[t][j].on = 1; LN[t][j].layer = (uint8_t)layer; LN[t][j].ser = (uint16_t)ser;
     lp_nn++;

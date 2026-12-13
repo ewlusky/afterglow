@@ -10,7 +10,7 @@ export const S = {                       // g_set / g_get ids (glue.c)
   ARP_ON: 40, ARP_PRESET: 41, ARP_PATTERN: 42, ARP_DENSITY: 43, ARP_OCTAVES: 44, ARP_LATCH: 45,
   FX_KIND: 50, FX_X: 51, FX_Y: 52, FX_Z: 53, FX_LATCH: 54, VOICE_LIMIT: 60,
 };
-export const PE = { KEY: 1, KPRESS: 2, SELECT: 3, LINK_LOST: 4, SIDE: 5, SUSTAIN: 6, TRACK_OFF: 7, DEMO: 8, FX: 9, PANIC: 10 };
+export const PE = { KEY: 1, KPRESS: 2, SELECT: 3, LINK_LOST: 4, SIDE: 5, SUSTAIN: 6, TRACK_OFF: 7, DEMO: 8, FX: 9, PANIC: 17 };   // (ag_play.h: the loops' events come between FX and PANIC)
 
 export class Engine {
   static async load(base = '.') {

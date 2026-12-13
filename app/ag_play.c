@@ -36,7 +36,7 @@ void agp_post(int ev, int a, int b)
 {
   uint32_t w = pqw, used = w - pqr;
   if (used >= PQN || (ev == PE_KPRESS && used >= PQN / 2)) return;   /* (nearly full: a lean may be lost, a key never) */
-  pq[w % PQN] = (uint32_t)(ev & 255) | (uint32_t)(a & 255) << 8 | (uint32_t)(b & 255) << 16;
+  pq[w % PQN] = (uint32_t)(ev & 255) | (uint32_t)(a & 255) << 8 | (uint32_t)(b & 0xFFFF) << 16;
   pqw = w + 1u;
 }
 
@@ -49,23 +49,29 @@ static int clamp_note(int n) { return n < 0 ? 0 : n > 127 ? 127 : n; }
 /* ================================================================ touches ========================================= */
 /* A touch is one finger on the pad, one key of the FM-1 or one key of a keyboard. Each gets a slot; its note in the
    engine is the slot's id (slot + 1), so the engine can tell its notes apart. */
-enum { SRC_KEYS = 1, SRC_KEYB, SRC_MPE, SRC_DEMO, SRC_LOOP };   /* (a loop's touch: channel = its track) */
+enum { SRC_KEYS = 1, SRC_KEYB, SRC_MPE, SRC_DEMO, SRC_LOOP,      /* (a loop's touch: channel = its track) */
+       SRC_SCREEN };                                 /* (0.6) the pad's CHORDS screen: channel = the finger, key = the
+                                                        string's note (a column's chord: SCR_CHORD) */
+#define SCR_CHORD 0xFF
 typedef struct { uint8_t on, src, ch, key, track, kit, sus; uint32_t age; float lift; } ctouch;
 static ctouch CT[AG_TOUCH];
 static uint32_t ct_age;
 static int sustain;                                  /* the pedal down: what lets go rings on */
 static uint32_t id_of(int s) { return (uint32_t)s + 1u; }
-/* a touch's notes go through Smart Chords and the arp (ag_mods.h, below): as one note, a chord, or the arp's */
-static void tn_on(int s, int t, int note, float vel, int src);
+/* a touch's notes go through Smart Chords and the arp (ag_mods.h, below): as one note, a chord, or the arp's. cx (0.6,
+   the CHORDS screen) says what it is whatever SEQ says: 0 as SEQ has it; 1 one note, no arp; 2..4 the note's triad,
+   seventh or ninth */
+static void tn_on(int s, int t, int note, float vel, int src, int cx);
 static void tn_off(int s, float lift);
 static void tn_bend(int s, float v);
 static void tn_press(int s, float v);
 static void tn_slide(int s, float v);
 /* (0.4) the loops (ag_loops.h): a live touch laid into the loop being laid, as it begins, moves and ends */
-static void lr_on(int s, int t, int note, float vel, int src);
+static void lr_on(int s, int t, int note, float vel, int src, int cx);
 static void lr_end(int s, float lift);
 static void lr_expr(int s, int kd, float v);
 static void lp_track_cut(int t);
+static void scr_reset(void);                         /* (0.6) the CHORDS screen's strings waiting: none */
 
 static int ct_find(int src, int ch, int key)
 {
@@ -90,7 +96,7 @@ static void sustain_set(int on)
   sustain = on; agp_st.sustain = on;
   if (!on) for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].sus) ct_off(i, CT[i].lift);
 }
-static int ct_on(int src, int ch, int key, int note, int track, float vel)   /* key: who it is; note: what it plays */
+static int ct_on_cx(int src, int ch, int key, int note, int track, float vel, int cx)   /* key: who it is; note: what it plays */
 {
   int s = ct_find(src, ch, key);
   if (s < 0) {
@@ -101,11 +107,12 @@ static int ct_on(int src, int ch, int key, int note, int track, float vel)   /* 
   ctouch *t = &CT[s];
   t->on = 1; t->sus = 0; t->src = (uint8_t)src; t->ch = (uint8_t)ch; t->key = (uint8_t)key; t->track = (uint8_t)track;
   t->kit = (uint8_t)is_kit(track); t->age = ++ct_age;
-  tn_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src);
-  lr_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src);
+  tn_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src, cx);
+  lr_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src, cx);
   agp_st.notes_n = agp_st.notes_n + 1u;
   return s;
 }
+static int ct_on(int src, int ch, int key, int note, int track, float vel) { return ct_on_cx(src, ch, key, note, track, vel, 0); }
 
 /* ---- the FM-1's keys: chromatic from F3, a kit from its first drum ------------------------------------------------ */
 int agp_key_note(int k)
@@ -227,11 +234,13 @@ static void release_all(int hard)
   for (int t = 0; t < AG_TRACKS; t++) lp_track_cut(t);
   sustain_set(0);
   surface_reset();
+  scr_reset();
   kb_bend = kb_press = kb_slide = 0;
 }
 static void link_lost(void)                          /* (the pad's and the keyboard's touches: not the keys', a loop's) */
 {
-  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && (CT[i].src == SRC_MPE || CT[i].src == SRC_KEYB)) ct_off(i, 0.5f);
+  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && (CT[i].src == SRC_MPE || CT[i].src == SRC_KEYB || CT[i].src == SRC_SCREEN)) ct_off(i, 0.5f);
+  scr_reset();
   surface_reset();
   kb_bend = kb_press = kb_slide = 0;
 }
@@ -292,6 +301,101 @@ void agp_midi(int status, int d1, int d2)
     surf_expr(ch, 2, slide_of(m));
   }
 }
+
+/* ---- (0.6) the pad's CHORDS screen: a finger on a column plays its chord, on the strip a string at a time --------- */
+/* A string waits for its turn: the strings one report of the pad crossed are spread over the time the finger took
+   (PE_SCR_GAP), each starting where it falls in its block. A finger's let-go waits for its strings still to come. */
+#define SCR_STRINGS 6                                /* strings a finger keeps sounding: past it, its oldest lets go */
+#define SCR_WAIT 24                                  /* strings (and let-gos) waiting */
+typedef struct { int32_t at; uint8_t id, note, off, t; float v; } swait;   /* at: frames from this block's start; off: a
+                                                        let-go (v its speed), else a string on track t (v its strike) */
+static swait SW[SCR_WAIT];
+static int sw_n;
+static int32_t sw_gap[16], sw_last[16];              /* a finger's strings: frames apart; its last one's start (frames
+                                                        from this block's start; long past: well under 0) */
+static void scr_string(int id, int t, int note, float vel)
+{
+  int n = 0, old = -1; uint32_t oa = 0;
+  for (int s = 0; s < AG_TOUCH; s++) {
+    const ctouch *c = &CT[s];
+    if (!c->on || c->sus || c->src != SRC_SCREEN || c->ch != id || c->key == SCR_CHORD || c->key == note) continue;
+    n++;
+    if (old < 0 || ct_age - c->age > oa) { oa = ct_age - c->age; old = s; }
+  }
+  if (n >= SCR_STRINGS) ct_let_go(old, 0.5f);
+  ct_on_cx(SRC_SCREEN, id, note, note, t, vel, 1);
+  agp_st.tm[TM_STRIKE] = vel;
+}
+static void scr_let_go(int id, float lift)
+{
+  for (int s = 0; s < AG_TOUCH; s++) if (CT[s].on && !CT[s].sus && CT[s].src == SRC_SCREEN && CT[s].ch == id) ct_let_go(s, lift);
+  agp_st.tm[TM_LIFT] = lift; agp_st.tm[TM_PRESS] = 0;
+}
+static void sw_add(int id, int note, int off, float v)
+{
+  int32_t at = sw_last[id] + sw_gap[id];
+  if (at < 0) at = 0;
+  if (sw_n >= SCR_WAIT) {                            /* (full: the first waiting goes now) */
+    swait w0 = SW[0];
+    for (int i = 1; i < sw_n; i++) SW[i - 1] = SW[i];
+    sw_n--;
+    if (w0.off) scr_let_go(w0.id, w0.v); else scr_string(w0.id, w0.t, w0.note, w0.v);
+  }
+  swait *w = &SW[sw_n++];
+  w->at = at; w->id = (uint8_t)id; w->note = (uint8_t)note; w->off = (uint8_t)off; w->t = (uint8_t)sel; w->v = v;
+  if (!off) sw_last[id] = at;
+}
+static void sw_flush(int id)                         /* finger id's strings and let-go waiting: now, in turn */
+{
+  int k = 0;
+  for (int i = 0; i < sw_n; i++) {
+    swait w = SW[i];
+    if (w.id != id) { SW[k++] = w; continue; }
+    if (w.off) scr_let_go(w.id, w.v); else scr_string(w.id, w.t, w.note, w.v);
+  }
+  sw_n = k;
+  sw_last[id] = -0x40000000;
+}
+static void scr_on(int id, int cx, int note, float vel)
+{
+  for (int i = 0; i < sw_n; i++) if (SW[i].id == id && SW[i].off) { sw_flush(id); break; }   /* (a new touch: the last
+                                                        one under this finger is over, its strings and let-go first) */
+  if (cx == 1) { sw_add(id, note, 0, vel); return; }
+  ct_on_cx(SRC_SCREEN, id, SCR_CHORD, note, sel, vel, cx);
+  agp_st.tm[TM_STRIKE] = vel;
+}
+static void scr_expr(int id, float press, float slide)
+{
+  for (int s = 0; s < AG_TOUCH; s++) {
+    if (!CT[s].on || CT[s].sus || CT[s].src != SRC_SCREEN || CT[s].ch != id) continue;
+    tn_press(s, press);
+    if (CT[s].key == SCR_CHORD) tn_slide(s, slide);
+  }
+  agp_st.tm[TM_PRESS] = press;
+}
+static void scr_off(int id, float lift)
+{
+  int waiting = 0;
+  for (int i = 0; i < sw_n; i++) if (SW[i].id == id && !SW[i].off) waiting = 1;
+  if (waiting) sw_add(id, 0, 1, lift);               /* (after its strings still to come) */
+  else scr_let_go(id, lift);
+  sw_gap[id] = 0;
+}
+static void scr_block(int frames)                    /* the strings and let-gos due in this block, where they fall */
+{
+  int k = 0;
+  for (int i = 0; i < sw_n; i++) {
+    swait w = SW[i];
+    if (w.at < frames) {
+      ag_note_delay(w.at);
+      if (w.off) scr_let_go(w.id, w.v); else scr_string(w.id, w.t, w.note, w.v);
+      ag_note_delay(0);
+    } else { w.at -= frames; SW[k++] = w; }
+  }
+  sw_n = k;
+  for (int i = 0; i < 16; i++) if (sw_last[i] > -0x40000000) sw_last[i] -= frames;
+}
+static void scr_reset(void) { sw_n = 0; for (int i = 0; i < 16; i++) { sw_last[i] = -0x40000000; sw_gap[i] = 0; } }
 
 /* ================================================================ the pad's grid =================================== */
 /* As the pad lays it out: a melodic track on the 5 x 5, from the key's C3 up, five pads a row; every pad the next
@@ -468,6 +572,7 @@ void agp_init(float sr)
   select_track(0);
   mods_init();
   lp_init();
+  scr_reset();
   agp_st.bend_st = (int32_t)bend_learned;
 }
 void agp_block(int frames)
@@ -478,7 +583,7 @@ void agp_block(int frames)
   uint32_t w = pqw;
   for (uint32_t k = pqr; k != w; k++) {
     uint32_t e = pq[k % PQN];
-    int ev = (int)(e & 255u), a = (int)((e >> 8) & 255u), b = (int)((e >> 16) & 255u);
+    int ev = (int)(e & 255u), a = (int)((e >> 8) & 255u), b = (int)((e >> 16) & 0xFFFFu);
     if (ev == PE_KEY) key_event(a, b);
     else if (ev == PE_KPRESS) key_press(a, b);
     else if (ev == PE_SELECT) select_track(a);
@@ -495,12 +600,17 @@ void agp_block(int frames)
     else if (ev == PE_BTN_REC) lp_btn_rec(a != 0, b != 0);
     else if (ev == PE_BTN_PLAY) lp_btn_play(a != 0, b != 0);
     else if (ev == PE_FX) ag_fx_touch(a, b != 0, 0.0f);
+    else if (ev == PE_SCR_ON) scr_on(a & 15, (a >> 4) & 7, b & 127, (float)((b >> 7) & 255) * (1.0f / 255.0f));
+    else if (ev == PE_SCR_EXPR) scr_expr(a & 15, (float)(b & 255) * (1.0f / 255.0f), (float)(((b >> 8) & 255) - 128) * (1.0f / 127.0f));
+    else if (ev == PE_SCR_OFF) scr_off(a & 15, (float)(b & 255) * (1.0f / 255.0f));
+    else if (ev == PE_SCR_GAP) sw_gap[a & 15] = (int32_t)((float)(b < 1 ? 1 : b > 30 ? 30 : b) * SR * 0.001f);
     else if (ev == PE_DEMO) {
       if (a && !demo_on) demo_go();
       else if (!a && demo_on) demo_stop();
     }
   }
   pqr = w;
+  scr_block(frames);                                 /* (0.6) the CHORDS screen's strings, where they fall */
   lp_hold_tick();
   lp_block(frames);                                  /* the loops: the clicks and their events in this block */
   demo_block(frames);

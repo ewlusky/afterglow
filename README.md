@@ -8,10 +8,11 @@ finger free to glide, press and slide. It takes what NOISE and ROLI Studio did w
 chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, ROLI
 Studio's fourteen touch effects, and Studio's two note modules, Smart Chords and the three-layer arp.
 
-Status: **0.5, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
+Status: **0.6, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
 0.3 the FX page (Studio's touch effects, punched in from the FM-1's top row of keys), Smart Chords on SEQ and Studio's
 three-layer arp on ARP; 0.4 a loop on every track, laid with REC and played with PLAY, in bars that line up, and 0.4.1
-the speaker's voice; 0.5 adds the pad's own screens (its side button held), TRACKS first.
+the speaker's voice; 0.5 the pad's own screens (its side button held), TRACKS first; 0.6 adds CHORDS: the key's chords
+in seven columns and a strip of strings to strum.
 
 ## Playing it
 
@@ -156,7 +157,20 @@ the side button with no finger on one and the screen stays. Tapped, the side but
 screen of AFTERGLOW's own is up the pad plays no notes: every touch goes to the FM-1 instead (a note held when the
 screen changed still ends as a note, and a touch on a screen ends on it).
 
-**PLAY** is the grid that plays. **TRACKS** is the loops at a glance, and by touch:
+**PLAY** is the grid that plays. **CHORDS** is the key's chords, one column a degree, the way an Omnichord's buttons and
+strum plate are laid out:
+
+| On CHORDS | What it does |
+| --- | --- |
+| seven columns, left to right | the key's seven degrees (C minor: Cm, Ddim, Eb, Fm, Gm, Ab, Bb), each in its own colour: I red, ii orange, iii yellow, IV green, V blue, vi purple, vii pink |
+| a column's bottom zone | its triad; the middle zone its seventh, the top its ninth (whiter as they go up). The key's own chords as SEQ makes them, whether SEQ is on or not, with SEQ's TYPE, STRUM, ADD BASS and AUTO INVERT; with ARP on, the arp plays them. A held zone lights up nearly white and the FM-1 names the chord (`v Gm7`) |
+| pressing harder, moving up or down | the chord swells under the pressure; moving the finger up from where it landed turns it (slide), down turns it back |
+| the strip along the bottom | strings: the tones of the last chord heard (on any track, a loop's too; none yet: the key's first chord) over two octaves from the key's note in middle C's octave, low on the left. A finger plucks the string it lands on and every string it sweeps across; each rings until the finger lets go (six at most a finger: then its oldest lets go). Pressing harder swells them |
+
+A loop keeps what the screen played as it was played: a column's chord stays that chord, a string stays one note, even
+when SEQ is changed later. On a kit the columns are grey and play nothing.
+
+**TRACKS** is the loops at a glance, and by touch:
 
 | On TRACKS | What it does |
 | --- | --- |
@@ -167,10 +181,11 @@ screen changed still ends as a note, and a touch on a screen ends on it).
 | right column, middle | the beat, white on the one |
 | right column, bottom | CLEAR ALL: a tap asks (it blinks), a second within 2.5 s clears every loop |
 
-CHORDS, ARP and FX screens come next. The FM-1's picture of the pad shows a screen as the pad has it. The pad's
-program (`pad/AfterglowGrid.littlefoot`, version 2) draws the 5 × 5 that AFTERGLOW writes into its memory and sends each
-touch on it (down, moved past a small dead band, up: where, and how hard); `pad/test.sh` checks that in ROLI's own VM,
-and `app/tests/9_screens.txt` plays the screens in the simulator.
+ARP and FX screens come next. The FM-1's picture of the pad shows a screen as the pad has it. The pad's program
+(`pad/AfterglowGrid.littlefoot`, version 3) draws the 5 × 5 that AFTERGLOW writes into its memory, or (CHORDS) the same
+words as seven columns and a strip, and sends each touch on it (down, moved past a small dead band, up: where, and how
+hard); `pad/test.sh` checks that in ROLI's own VM, and `app/tests/9_screens.txt` and `10_chords.txt` play the screens
+in the simulator.
 
 ## Sounds
 

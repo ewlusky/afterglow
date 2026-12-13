@@ -47,7 +47,9 @@ void agrid_touch(int curve, int floor_pc, int glow, int glow_floor_pc);   /* 'SE
    as they are (5 x 5 whatever its grid) and send every touch here instead of playing it; 'MODE' 0 plays again. A touch
    keeps the mode it began in to its end. */
 #define AGRID_SCREENS 2                                /* the program's version that has them */
-void agrid_mode(int screen);
+#define AGRID_COLUMNS 3                                /* (0.6) and its chord columns: 'MODE' 2 draws the words as seven
+                                                          columns of three zones and a strum strip (pad/AfterglowGrid) */
+void agrid_mode(int screen);                           /* 0 play, 1 the 5 x 5, 2 the chord columns */
 typedef struct { uint8_t kind, id; uint16_t x, y, z; } agrid_tch;   /* kind 1 down, 2 moved, 3 up; x, y 0..2000 from
                                                                         the top left; z 0..1000 (down: the strike, moved:
                                                                         the pressure, up: the lift) */

@@ -109,8 +109,21 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
        PE_BTN_PLAY,                   /* the PLAY button: a = 1 down, 0 up; b = FX held. The phrase stops, else the loops stop
                                          or play from the top, and with no loop the phrase plays; FX + PLAY twice within
                                          2.5 s: every loop goes */
-       PE_PANIC };                    /* everything stops, now */
-void agp_post(int ev, int a, int b);  /* the app's 1 kHz tick, or the main loop with the tick locked out */
+       PE_PANIC,                      /* everything stops, now */
+       /* (0.6) the pad's CHORDS screen (the app reads the fingers): a finger is a touch of its own, on the selected track,
+          laid into a loop like any other */
+       PE_SCR_ON,                     /* a = the finger (0..15) | what it plays << 4: 1 one note (a string of the strip), 2 the
+                                         note's triad, 3 its seventh, 4 its ninth (whether SEQ is on or not); b = the note |
+                                         the strike (0..255) << 7. A finger that plays a string while it holds others: each
+                                         rings on, the oldest past six lets go */
+       PE_SCR_EXPR,                   /* the finger moves: a = the finger, b = its pressure (0..255) | its slide << 8 (0..255,
+                                         128 none; a string takes the pressure alone) */
+       PE_SCR_OFF,                    /* the finger lets go: a = the finger, b = how fast (0..255); with strings still to come,
+                                         they are plucked first and all let go a gap after the last */
+       PE_SCR_GAP };                  /* the strings that follow for finger a (one report's): b ms apart (1..30), each after the
+                                         one before (a strum, not a block chord, however often the pad reports) */
+void agp_post(int ev, int a, int b);  /* the app's 1 kHz tick, or the main loop with the tick locked out (a: 0..255,
+                                         b: 0..65535) */
 
 /* ---- for the screen (the player writes) ------------------------------------------------------------------------- */
 enum { TM_STRIKE, TM_PRESS, TM_GLIDE, TM_SLIDE, TM_LIFT, TM_COUNT };
@@ -182,5 +195,12 @@ int   agp_degree_chord(int track, int d, int32_t *root_pc, uint32_t *ivs);
 void  agp_chord_name(int root_pc, uint32_t ivs, int n, char *out);
 /* a degree's numeral as the chord on it is (I, ii, vii o, III+): out holds 8 */
 void  agp_numeral(int d, uint32_t ivs, int n, char *out);
+/* (0.6) the CHORDS screen: column d (0..6, a degree of the key's 7-note scale; CHROMATIC: the major scale's) as cx (2
+   triad, 3 seventh, 4 ninth) plays it on track t: the note a finger there plays (from the pad's lowest C of the key, in
+   the track's octave) and the chord's intervals; -> how many notes, 0 on a kit */
+int   agp_scr_chord(int track, int d, int cx, int32_t *note, uint32_t *ivs);
+/* its strip's strings: the tones of the last chord heard on any track (none yet: the key's first triad) from the key's
+   note an octave over the chords' up two octaves, low to high; -> how many (at most max), 0 on a kit */
+int   agp_strings(int track, int32_t *notes, int max);
 
 #endif

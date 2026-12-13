@@ -168,11 +168,11 @@ static void voice_lead(int t, int *v, int m)
   sort_i(v, m);
 }
 /* the notes a touch of note on track t sounds as a chord -> how many (ascending, the bass first); the chord for the
-   screen into *iv / *m / *deg */
-static int chord_build(int t, int note, float vel, int *out, int *ivo, int *mo, int *deg)
+   screen into *iv / *m / *deg. force (0.6, the CHORDS screen): 2..4 a triad, a seventh, a ninth whatever COMPLEXITY says */
+static int chord_build(int t, int note, float vel, int force, int *out, int *ivo, int *mo, int *deg)
 {
   const agp_chords_t *c = &agp_set.ch[t & 3];
-  int cx = clampi(c->cplx, 0, AGC_CPLX - 1), iv[6], v[CH_MAX], n = 0;
+  int cx = force >= 2 ? clampi(force - 1, AGC_TRIAD, AGC_NINTH) : clampi(c->cplx, 0, AGC_CPLX - 1), iv[6], v[CH_MAX], n = 0;
   if (cx == AGC_DYNAMIC) cx = vel < 0.4f ? AGC_TRIAD : vel < 0.75f ? AGC_SEVENTH : AGC_NINTH;
   int m = chord_ivs(t, note, cx, iv, deg);
   for (int j = 0; j < m; j++) { v[j] = note + iv[j]; ivo[j] = iv[j]; }
@@ -210,6 +210,29 @@ int agp_degree_chord(int t, int d, int32_t *root_pc, uint32_t *ivs)
   *root_pc = mod12(note);
   *ivs = ivs_pack(iv, m);
   return m;
+}
+int agp_scr_chord(int t, int d, int cx, int32_t *note, uint32_t *ivs)
+{
+  int iv[6], deg, cs = chord_scale();
+  if (is_kit(t) || d < 0 || d > 6) return 0;
+  if (cs >= AGP_SCALES - 1) cs = 0;                  /* (CHROMATIC: the major scale's degrees) */
+  int root = clamp_note(48 + 12 * agp_set.grid_oct + agp_set.key + SC_IV[cs][d] + 12 * oct_of(t));
+  int m = chord_ivs(t, root, clampi(cx - 1, AGC_TRIAD, AGC_NINTH), iv, &deg);
+  *note = root; *ivs = ivs_pack(iv, m);
+  return m;
+}
+int agp_strings(int t, int32_t *out, int max)
+{
+  int32_t root; uint32_t ivs, n0; int m, n = 0, pcs = 0;
+  do {                                               /* (the last chord heard, read whole: the audio writes it) */
+    n0 = agp_st.ch_n; root = agp_st.ch_root; ivs = agp_st.ch_ivs; m = agp_st.ch_m;
+  } while (n0 != agp_st.ch_n);
+  if (is_kit(t)) return 0;
+  if (root < 0 || m < 2) m = agp_scr_chord(t, 0, 2, &root, &ivs);
+  for (int k = 0; k < m && k < 6; k++) pcs |= 1 << mod12(ivs_get(ivs, k));
+  int base = 60 + 12 * agp_set.grid_oct + agp_set.key + 12 * oct_of(t);
+  for (int p = base; p <= base + 24 && n < max; p++) if (pcs >> mod12(p - root) & 1) out[n++] = clamp_note(p);
+  return n;
 }
 static int key_flats(void)                           /* the key's chords are spelt with flats (C minor: Eb Ab Bb) */
 {
@@ -278,6 +301,7 @@ void agp_numeral(int d, uint32_t ivs, int n, char *out)
 enum { MD_FREE, MD_DIRECT, MD_CHORD, MD_ARP };
 typedef struct {
   uint8_t mode, track, n, src;
+  uint8_t cx;                                        /* (0.6) what it was asked to be (tn_on's cx) */
   uint8_t started;                                   /* bit j: note j sounds (a strum starts them one by one) */
   int16_t root;                                      /* the note the touch played */
   int8_t note[CH_MAX];
@@ -511,15 +535,16 @@ static void arp_expr(int t, int s, int k, float v)   /* the touch moves: its arp
 }
 
 /* ---- a touch ----------------------------------------------------------------------------------------------------- */
-static void tn_on(int s, int t, int note, float vel, int src)
+static void tn_on(int s, int t, int note, float vel, int src, int cx)
 {
   mtouch *m = &MT[s];
   int notes[CH_MAX], n = 1, iv[6], mm = 0, deg = -1;
-  int chords = src != SRC_DEMO && !is_kit(t) && agp_set.ch[t].on, arp = src != SRC_DEMO && agp_set.arp[t].on;
-  m->track = (uint8_t)t; m->src = (uint8_t)src; m->root = (int16_t)note; m->vel = vel;
+  int chords = src != SRC_DEMO && !is_kit(t) && (cx >= 2 || (!cx && agp_set.ch[t].on));
+  int arp = src != SRC_DEMO && cx != 1 && agp_set.arp[t].on;
+  m->track = (uint8_t)t; m->src = (uint8_t)src; m->root = (int16_t)note; m->vel = vel; m->cx = (uint8_t)cx;
   m->bend = m->press = m->slide = 0; m->n = 0; m->started = 0;
   notes[0] = note;
-  if (chords) n = chord_build(t, note, vel, notes, iv, &mm, &deg);
+  if (chords) n = chord_build(t, note, vel, cx, notes, iv, &mm, &deg);
   if (arp) {
     m->mode = MD_ARP;
     for (int j = 0; j < n; j++) arp_add(t, s, notes[j], vel);
@@ -571,11 +596,11 @@ static void arp_switch(int t, int on)
     mtouch *m = &MT[s];
     if (!CT[s].on || CT[s].track != t || m->mode == MD_FREE || m->src == SRC_DEMO) continue;
     if (on == (m->mode == MD_ARP)) continue;
-    int root = m->root, src = m->src; float vel = m->vel, b = m->bend, p = m->press, sl = m->slide;
+    int root = m->root, src = m->src, cx = m->cx; float vel = m->vel, b = m->bend, p = m->press, sl = m->slide;
     if (m->mode == MD_DIRECT) ag_note_off(id_of(s), 0.5f);
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ag_note_off(ch_id(s, j), 0.5f); }
     m->mode = MD_FREE;
-    tn_on(s, t, root, vel, src);
+    tn_on(s, t, root, vel, src, cx);
     m->bend = b; m->press = p; m->slide = sl;
     if (m->mode == MD_DIRECT) ex_all(id_of(s), m);
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ex_all(ch_id(s, j), m); }

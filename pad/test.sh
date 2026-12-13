@@ -12,7 +12,7 @@ echo "$out" | grep -q "sendChannelPressure(1, 23)" && ok "light tap: pressure 0.
 echo "$out" | grep -q "sendCC(1, 74," && ok "slide CC 74 at the touch" || bad "slide"
 echo "$out" | grep -q "sendPitchBend(1, 82" && ok "glide: pitch bend on a move" || bad "glide"
 echo "$out" | grep -q "sendNoteOff(1, 68, 23)" && ok "lift: release velocity bent like the strike" || bad "lift"
-echo "$out" | grep -q "sendMessageToHost(1347374663, 7, 2)" && ok "PING 7 -> PONG 7, version 2 (host screens)" || bad "PONG"
+echo "$out" | grep -q "sendMessageToHost(1347374663, 7, 3)" && ok "PING 7 -> PONG 7, version 3 (host screens, chord columns)" || bad "PONG"
 echo "$out" | grep -q "sendCC(0, 102, 127)" && ok "side button down: CC 102 127 on the master channel" || bad "button CC"
 echo "$out" | grep -q "sendMessageToHost(1112821248, 0, 0)" && ok "side button up reported to the host" || bad "button event"
 echo "$out" | grep -q "setLocalConfig(20" && bad "BTNM 0: the button still changes the grid" || ok "BTNM 0: the button leaves the grid alone"
@@ -49,4 +49,22 @@ n=$($LFC sim "$bin" cfg:20=5 init "msg:$M,1,0" "touch:1,0.3,0.3,0.05,0.25" "msg:
     "touch:2,0.3,0.3,0.05,0.25" | grep "event:")
 echo "$n" | grep -q "sendMessageToHost($((T + 3)), $((1 | 900 << 8 | 300 << 20))," && [ "$(echo "$n" | grep -c NoteOn)" = 1 ] \
   && ok "a screen touch held across MODE 0 ends on the screen; the next touch plays" || bad "screen touch across MODE 0"
+# (version 3) 'MODE' 2: the host's chord columns. Column 0 red, column 3 green with its triad held, the strip blue with
+# seven strings: each column's triad (rows 8-10) in its colour, its seventh (4-6) and ninth (0-2) whiter, a dark row
+# under each zone; a held zone nearly white; the strip dim with its strings bright, spread evenly
+h=$($LFC sim "$bin" cfg:20=5 init "msg:$M,2,0" "heap:124=0000FF80" "heap:136=00FF0081" "heap:152=FF000080" "heap:156=07000000" \
+    "heap:224=01" repaint dump | grep -E "^  [0-9A-F]{6} ")
+[ "$(echo "$h" | sed -n 9p | awk '{print $1, $2, $3}')" = "FF0000 FF0000 000000" ] \
+  && [ "$(echo "$h" | sed -n 5p | awk '{print $1}')" = "FF3030" ] && [ "$(echo "$h" | sed -n 1p | awk '{print $1}')" = "FF6060" ] \
+  && ok "MODE 2: a column's triad in its colour, its seventh and ninth whiter above" || bad "MODE 2 column zones"
+[ "$(echo "$h" | sed -n 4p | awk '{print $1}')" = "000000" ] && [ "$(echo "$h" | sed -n 12p | awk '{print $7}')" = "000000" ] \
+  && ok "MODE 2: a dark row under each zone" || bad "MODE 2 zone gaps"
+[ "$(echo "$h" | sed -n 9p | awk '{print $7, $8, $9, $10}')" = "C0FFC0 C0FFC0 C0FFC0 000000" ] \
+  && [ "$(echo "$h" | sed -n 5p | awk '{print $7}')" = "30FF30" ] && ok "MODE 2: the middle column three wide, its held triad nearly white" \
+  || bad "MODE 2 held zone"
+[ "$(echo "$h" | sed -n 14p | awk '{print $1, $2, $3, $14, $15}')" = "000037 0000FF 000037 0000FF 000037" ] \
+  && ok "MODE 2: the strum strip, seven strings" || bad "MODE 2 strip ($(echo "$h" | sed -n 14p))"
+s=$($LFC sim "$bin" cfg:20=5 init "msg:$M,2,0" "touch:0,1.1,1.8,0.5,0.6" "end:0,1.2,1.8,0,0.3" | grep "event:")
+echo "$s" | grep -q "sendMessageToHost($((T + 1)), $((1100 << 8 | 1800 << 20)), 974)" && echo "$s" | grep -q "sendMessageToHost($((T + 3)), " \
+  && ! echo "$s" | grep -q "Note" && ok "MODE 2: touches go to the host as on MODE 1, no notes" || bad "MODE 2 touches"
 exit $fail
