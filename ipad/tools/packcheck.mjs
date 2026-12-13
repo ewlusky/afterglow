@@ -1,7 +1,9 @@
 // Checks sound packs on a computer with the iPad apps' own code (zip.js, packs.js): which sounds each zip gives, what
 // is left out and why, how much storage the iPad needs for them and how each sound fits a slot of the engine. Reads
 // each zip's directory and only the first bytes of each sample; nothing is written, nothing is sent anywhere.
-//   node ipad/tools/packcheck.mjs ZIP... [--json report.json] [--quiet]
+//   node ipad/tools/packcheck.mjs ZIP... [--json report.json] [--quiet] [--decode]
+// --decode: every FLAC the packs play also decoded by core/flac.js (ATELIER's fallback decoder) and checked against the
+// MD5 its encoder stored (every sample right), with the time it took.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import fs from 'fs/promises';
 import zlib from 'zlib';
@@ -9,11 +11,28 @@ import path from 'path';
 import { openZip } from '../core/zip.js';
 import { scanZip, packFiles, audioInfo, slotPlan, loopIn, CAT } from '../core/packs.js';
 import { BUDGET } from '../core/library.js';
+import { decodeFlac, isFlac } from '../core/flac.js';
+import crypto from 'crypto';
+const dec = { files: 0, right: 0, wrong: [], noMd5: 0, samples: 0, ms: 0 };
+function checkFlac(name, b) {                     // flac.js against the MD5 in the file's STREAMINFO
+  const t0 = process.hrtime.bigint(), a = decodeFlac(b);
+  dec.ms += Number(process.hrtime.bigint() - t0) / 1e6; dec.files++;
+  const bps = (((b[20] & 1) << 4) | (b[21] >> 4)) + 1, by = Math.ceil(bps / 8), full = Math.pow(2, bps - 1);
+  const md5 = Buffer.from(b.subarray(26, 42));
+  dec.samples += a.length * a.numberOfChannels;
+  if (md5.every((x) => !x)) { dec.noMd5++; return; }
+  const out = Buffer.alloc(a.length * a.numberOfChannels * by), ch = [];
+  for (let c = 0; c < a.numberOfChannels; c++) ch.push(a.getChannelData(c));
+  let o = 0;
+  for (let i = 0; i < a.length; i++) for (let c = 0; c < ch.length; c++) { out.writeIntLE(Math.round(ch[c][i] * full), o, by); o += by; }
+  if (crypto.createHash('md5').update(out).digest().equals(md5)) dec.right++; else dec.wrong.push(name);
+}
 
 const args = process.argv.slice(2), zips = [], opt = {};
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--json') opt.json = args[++i];
   else if (args[i] === '--quiet') opt.quiet = true;
+  else if (args[i] === '--decode') opt.decode = true;
   else zips.push(args[i]);
 }
 if (!zips.length) { console.error('usage: node packcheck.mjs ZIP... [--json report.json] [--quiet]'); process.exit(2); }
@@ -51,6 +70,7 @@ for (const zp of zips) {
       for (const f of files) {
         store += zip.entries.get(f).usize;
         const a = audioInfo(await headOf(zip, src, f));
+        if (opt.decode && /\.flac$/i.test(f)) { const fb = await zip.bytes(f); if (isFlac(fb)) checkFlac(`${p.name}/${f}`, fb); }
         if (a) meta[f] = [a.rate, a.frames, a.ch];
         else bad.push(f);
       }
@@ -91,6 +111,11 @@ for (const r of report) {
     if (p.unreadable.length) console.log(`    ${p.unreadable.length} files whose header was not read (the iPad still decodes them): ${p.unreadable.slice(0, 3).join(', ')}`);
     if (!opt.quiet) for (const s of p.sounds) console.log(`    ${s.name.padEnd(28)} ${s.cat.padEnd(6)} ${String(s.zones).padStart(4)} zones ${s.layers} layers ${s.loops ? 'looped ' : ''}${s.rates} Hz ${s.chans} ch ${s.mb} MB${s.notes.length ? '  ' + s.notes.join('; ') : ''}`);
   }
+}
+if (opt.decode) {
+  console.log(`\nflac.js: ${dec.files} FLAC files decoded, ${dec.right} match their MD5, ${dec.wrong.length} do not, ${dec.noMd5} carry none; ${(dec.samples / dec.ms / 1000).toFixed(1)} M samples a second`);
+  for (const w of dec.wrong.slice(0, 10)) console.log('    wrong: ' + w);
+  problems += dec.wrong.length;
 }
 console.log(`\n${allSounds} sounds, ${allSkipped} left out, ${MB(allStore)} MB of storage on the iPad; ${problems} problems.`);
 if (opt.json) await fs.writeFile(opt.json, JSON.stringify(report, null, 1));
