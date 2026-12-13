@@ -32,7 +32,7 @@ wait 50
 expect sel 1
 expect pad_menu 0
 expect pad_scr 0
-# held: the five screen pads (PLAY pulses: it is up; CHORDS, ARP and FX dim: not made yet; TRACKS white); the pad
+# held: the five screen pads (PLAY pulses: it is up; CHORDS lit; ARP and FX dim: not made yet; TRACKS white); the pad
 # shows our screen
 grid side down
 wait 400
@@ -42,7 +42,7 @@ expect pad_menu 1
 expect pad_mode 1
 said PAD SCREENS
 expect padlook0 3
-expect padlook1 5
+expect padlook1 1
 expect padlook2 5
 expect padlook3 5
 expect padlook4 1
@@ -173,21 +173,31 @@ expect lpany 0
 said ALL LOOPS CLEARED
 expect padlook0 2
 expect padlook24 -1
-# a screen not made yet (CHORDS): said so, TRACKS stays
+# a screen not made yet (ARP): said so, TRACKS stays
 grid side down
 wait 600
 expect pad_menu 1
 expect padlook4 3
-grid touch 1 6 600 200 500
+grid touch 1 6 1000 200 500
 wait 20
 grid side up
 wait 30
 expect pad_menu 0
 expect pad_scr 4
-said CHORDS COMES NEXT
-grid touch 3 6 600 200 0
+said ARP COMES NEXT
+grid touch 3 6 1000 200 0
 wait 20
 expect pad_scr 4
+# CHORDS with this pad's older program (version 2: no chord columns): relink it, TRACKS stays
+grid side down
+wait 600
+grid touch 1 6 600 200 500
+grid touch 3 6 600 200 0
+wait 20
+grid side up
+wait 30
+expect pad_scr 4
+said CHORDS RELINK THE PAD
 # held and let go with no finger on one: the screen stays
 grid side down
 wait 600

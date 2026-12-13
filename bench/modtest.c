@@ -440,6 +440,95 @@ int main(void)
   agp_post(PE_KEY, key_of(48), 0); agp_post(PE_KEY, key_of(55), 0); blocks(400);
   check(ag_st.voices == 0, "and everything ends");
 
+  /* ===================================================================== (0.6) the pad's CHORDS screen */
+  reset();                                           /* C minor; SEQ off on every track */
+  { int32_t nt; uint32_t ivs; char nm[16];
+    int n = agp_scr_chord(0, 0, 2, &nt, &ivs); agp_chord_name(nt, ivs, n, nm);
+    snprintf(m, sizeof m, "screen column I, triad: %s on %d (want Cm on 48: the pad's lowest C)", nm, nt); check(n == 3 && nt == 48 && !strcmp(nm, "Cm"), m);
+    n = agp_scr_chord(0, 4, 3, &nt, &ivs); agp_chord_name(nt, ivs, n, nm);
+    snprintf(m, sizeof m, "column v, seventh: %s on %d (want Gm7 on 55)", nm, nt); check(n == 4 && nt == 55 && !strcmp(nm, "Gm7"), m);
+    n = agp_scr_chord(0, 2, 4, &nt, &ivs); agp_chord_name(nt, ivs, n, nm);
+    snprintf(m, sizeof m, "column III, ninth: %s (want Ebmaj9)", nm); check(n == 5 && !strcmp(nm, "Ebmaj9"), m);
+    check(agp_scr_chord(3, 0, 2, &nt, &ivs) == 0, "a kit has no chord columns");
+    int32_t st[16]; n = agp_strings(0, st, 16); char g[80]; int sv[16]; for (int i = 0; i < n; i++) sv[i] = st[i]; list(g, sizeof g, sv, n);
+    snprintf(m, sizeof m, "no chord heard yet: the strip strums the key's first triad from 60 up two octaves: %s", g);
+    check(n == 7 && st[0] == 60 && st[1] == 63 && st[6] == 84, m); }
+  { int32_t nt; uint32_t ivs; agp_scr_chord(0, 4, 3, &nt, &ivs);
+    int from = nev, got[16];
+    agp_post(PE_SCR_ON, 0 | 3 << 4, nt | 200 << 7); blocks(2);
+    int n = ons(from, 0, got, 0, 0, 16); sorti(got, n);
+    int w[] = { 55, 58, 62, 65 }; char g[80]; list(g, sizeof g, got, n);
+    snprintf(m, sizeof m, "a finger on column v's seventh, SEQ off: Gm7 sounds (%s)", g); check(n == 4 && same(got, w, 4), m);
+    agp_post(PE_SCR_EXPR, 0, 250 | 128 << 8); blocks(30);
+    float pr = -1; for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0 && ag_st.v_amp[v] > 0.01f && ag_st.v_press[v] > pr) pr = ag_st.v_press[v];
+    snprintf(m, sizeof m, "its pressure swells the whole chord (%.2f)", pr); check(pr > 0.9f, m);
+    int32_t st[16]; n = agp_strings(0, st, 16);
+    snprintf(m, sizeof m, "the strip follows the chord heard: %d strings, the first %d (want 8 from D 62)", n, n ? st[0] : -1); check(n == 8 && st[0] == 62 && st[7] == 82, m);
+    agp_post(PE_SCR_OFF, 0, 128); blocks(400);
+    check(ag_st.voices == 0, "the finger lets go: the chord ends"); }
+  agp_set.ch[0].on = 1; agp_set.ch[0].cplx = AGC_NINTH;
+  { int from = nev, got[16];
+    agp_post(PE_SCR_ON, 1 | 2 << 4, 48 | 200 << 7); blocks(2);
+    int n = ons(from, 0, got, 0, 0, 16);
+    snprintf(m, sizeof m, "SEQ on at NINTH: the screen's triad zone still plays a triad (%d notes)", n); check(n == 3, m);
+    from = nev; agp_post(PE_SCR_ON, 2 | 1 << 4, 67 | 200 << 7); blocks(2);
+    n = ons(from, 0, got, 0, 0, 16);
+    snprintf(m, sizeof m, "a string of the strip: one note though SEQ is on (%d: %d)", n, n ? got[0] : -1); check(n == 1 && got[0] == 67, m);
+    agp_post(PE_SCR_OFF, 1, 128); agp_post(PE_SCR_OFF, 2, 128); blocks(400); }
+  agp_set.ch[0].on = 0;
+  /* a finger strums eight strings: each rings on, the oldest past six lets go */
+  { int from = nev, offs = 0;
+    static const int S[8] = { 60, 63, 67, 72, 75, 79, 84, 87 };
+    for (int i = 0; i < 8; i++) { agp_post(PE_SCR_ON, 3 | 1 << 4, S[i] | 180 << 7); blocks(1); }
+    int n = ons(from, 0, 0, 0, 0, 32);
+    for (int i = from; i < nev; i++) if (!EV[i].on) offs++;   /* (a note off: no track) */
+    snprintf(m, sizeof m, "a strum across eight strings: %d notes, %d let go while it strums (want 8, 2)", n, offs); check(n == 8 && offs == 2, m);
+    agp_post(PE_SCR_ON, 3 | 1 << 4, 87 | 180 << 7); blocks(1);
+    int n2 = ons(from, 0, 0, 0, 0, 32), offs2 = 0;
+    for (int i = from; i < nev; i++) if (!EV[i].on) offs2++;
+    snprintf(m, sizeof m, "the same string again: struck again, nothing else lets go (%d notes, %d offs)", n2, offs2); check(n2 == 9 && offs2 == 3, m);
+    agp_post(PE_SCR_OFF, 3, 128); blocks(400);
+    check(ag_st.voices == 0, "the strumming finger lets go: its strings end"); }
+  /* one report crossed four strings (PE_SCR_GAP 10 ms): they start 10 ms apart, a strum; the let-go that came with them
+     comes a gap after the last */
+  { int from = nev, b0 = blk, at[8], offb = -1;
+    agp_post(PE_SCR_GAP, 7, 10);
+    static const int S[4] = { 60, 63, 67, 72 };
+    for (int i = 0; i < 4; i++) agp_post(PE_SCR_ON, 7 | 1 << 4, S[i] | 180 << 7);
+    agp_post(PE_SCR_OFF, 7, 128);
+    blocks(12);
+    int n = ons(from, 0, 0, at, 0, 8);
+    for (int i = from; i < nev; i++) if (!EV[i].on && offb < 0) offb = EV[i].blk;
+    snprintf(m, sizeof m, "four strings crossed in one report, 10 ms apart: blocks %d %d %d %d (want 0 1 3 5), the let-go a gap after the last at %d (6)",
+             n > 0 ? at[0] - b0 : -1, n > 1 ? at[1] - b0 : -1, n > 2 ? at[2] - b0 : -1, n > 3 ? at[3] - b0 : -1, offb - b0);
+    check(n == 4 && at[0] - b0 == 0 && at[1] - b0 == 1 && at[2] - b0 == 3 && at[3] - b0 == 5 && offb - b0 == 6, m);
+    blocks(400); check(ag_st.voices == 0, "and they all end"); }
+  /* a new touch under the same finger while its last one's strings still wait: they come first, then the new one */
+  { agp_post(PE_SCR_GAP, 8, 30); agp_post(PE_SCR_ON, 8 | 1 << 4, 60 | 180 << 7); agp_post(PE_SCR_ON, 8 | 1 << 4, 63 | 180 << 7);
+    agp_post(PE_SCR_ON, 8 | 1 << 4, 67 | 180 << 7); agp_post(PE_SCR_OFF, 8, 128); blocks(1);
+    int from = nev;
+    agp_post(PE_SCR_ON, 8 | 2 << 4, 48 | 200 << 7); blocks(2);
+    int got[16], n = ons(from, 0, got, 0, 0, 16), chord = 0, str = 0;
+    for (int i = 0; i < n; i++) { if (got[i] == 48 || got[i] == 51 || got[i] == 55) chord++; if (got[i] == 63 || got[i] == 67) str++; }
+    blocks(10);
+    int live = 0; for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0 && ag_st.v_amp[v] > 0.001f) live++;
+    snprintf(m, sizeof m, "the same finger again: its waiting strings (%d) and let-go first, then its chord (%d notes, %d voices on)", str, chord, live);
+    check(str == 2 && chord == 3, m);
+    agp_post(PE_SCR_OFF, 8, 128); blocks(400); check(ag_st.voices == 0, "and everything ends"); }
+  /* the arp: a column's chord goes to it, a string does not */
+  agp_set.arp[0].on = 1; blocks(1);
+  { agp_post(PE_SCR_ON, 4 | 2 << 4, 48 | 200 << 7); blocks(2);
+    int held = agp_st.arp_held[0], from = nev;
+    agp_post(PE_SCR_ON, 5 | 1 << 4, 72 | 200 << 7); blocks(2);
+    int direct = 0; for (int i = from; i < nev; i++) if (EV[i].on && EV[i].id < 0x100u && EV[i].note == 72) direct++;
+    snprintf(m, sizeof m, "ARP on: a column's triad held by the arp (%d notes), a string played straight (%d)", held, direct); check(held == 3 && direct == 1, m);
+    agp_post(PE_SCR_OFF, 4, 128); agp_post(PE_SCR_OFF, 5, 128); blocks(400);
+    check(ag_st.voices == 0 && !agp_st.arp_run, "both let go: the arp stops, nothing rings"); }
+  agp_set.arp[0].on = 0;
+  /* the pad goes away under a held chord: it lets go */
+  agp_post(PE_SCR_ON, 6 | 4 << 4, 48 | 200 << 7); blocks(2); agp_post(PE_LINK_LOST, 0, 0); blocks(400);
+  check(ag_st.voices == 0, "the pad goes away under a screen chord: it lets go");
+
   /* every preset at every pattern and density: no hang, no stuck note */
   { int stuck = 0, played = 0;
     for (int p = 0; p < AGA_PRESETS; p++)

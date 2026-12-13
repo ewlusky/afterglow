@@ -433,6 +433,31 @@ int main(void)
     blocks(400);
     CHECK(sounding() == 0, "nothing left sounding (%d, then %d)", live, sounding());
   }
+  /* ---------------------------------------------------------------- (0.6) the CHORDS screen's touches, laid in a loop */
+  {
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    int t0 = blk - 1;
+    agp_post(PE_SCR_ON, 0 | 3 << 4, 55 | 200 << 7); blocks(1);       /* column v's seventh: Gm7 */
+    blocks((int)beat_blocks()); agp_post(PE_SCR_EXPR, 0, 220 | 128 << 8);
+    blocks((int)beat_blocks()); agp_post(PE_SCR_OFF, 0, 128);
+    agp_post(PE_SCR_ON, 1 | 1 << 4, 72 | 180 << 7); blocks(10); agp_post(PE_SCR_OFF, 1, 128);   /* a string */
+    while (blk < t0 + (int)(3.9 * beat_blocks())) block();
+    agp_post(PE_REC, 0, 0); blocks(1);
+    while (agp_st.lp_st[0] == AGL_REC && blk < t0 + 3000) block();
+    CHECK(agp_st.lp_bars[0] == 1, "a screen chord and a string laid: a loop of a bar (%d)", agp_st.lp_bars[0]);
+    int from = blk; blocks((int)(4 * beat_blocks()) + 2);
+    int note[16], n = ons(from, blk, 0, note, 0, 16), g = 0, str = 0;
+    for (int i = 0; i < n; i++) { if (note[i] == 55 || note[i] == 58 || note[i] == 62 || note[i] == 65) g++; if (note[i] == 72) str++; }
+    CHECK(n == 5 && g == 4 && str == 1, "round again: Gm7 as laid (SEQ off) and the string's one note (%d notes, %d of Gm7, %d string)", n, g, str);
+    agp_set.ch[0].on = 1; agp_set.ch[0].cplx = AGC_NINTH; blocks(2);
+    from = blk; blocks((int)(4 * beat_blocks()) + 2);
+    n = ons(from, blk, 0, note, 0, 16);
+    CHECK(n == 5, "SEQ on at NINTH: the loop's screen chord stays a seventh, its string one note (%d notes)", n);
+    agp_set.ch[0].on = 0;
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
+    CHECK(sounding() == 0, "cleared: nothing left sounding");
+  }
   printf("%d of %d checks passed\n", checks - fails, checks);
   return fails ? 1 : 0;
 }

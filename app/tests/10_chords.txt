@@ -1,0 +1,227 @@
+# AFTERGLOW FM-1 in the host simulator: the pad's CHORDS screen (0.6, AFTERGLOW GRID version 3). Seven columns, a
+# degree of the key each (C minor: Cm, Ddim, Eb, Fm, Gm, Ab, Bb), each three zones (from the bottom: the triad, the
+# seventh, the ninth), whether SEQ is on or not; under them a strip of strings, the tones of the last chord heard over
+# two octaves from C4. "grid touch KIND ID X Y Z" is what the pad would send (kind 1 down, 2 moved, 3 up; x, y 0..2000
+# from the top left; z 0..1000). A column is 2 of the pad's 15 LEDs wide, the middle one 3: column 0 x 0..266, 2 x
+# 534..799, 3 x 800..1199, 4 x 1200..1466; the zones begin at y 0 (ninth), 533 (seventh), 1067 (triad); the strip at
+# 1600. TEMPO 100: a beat 600 ms, a bar 2400 ms.
+wait 700
+master 4096
+wav chords_screen.wav
+peakreset
+tap GLO
+expect page 1
+turn K1 1
+wait 50
+expect usb_host 1
+tap HOME
+expect page 0
+expect key 0
+expect scale 1
+expect chon0 0
+usbh plug Lightpad_Block
+wait 1500
+expect pad_to 1
+grid on
+wait 100
+expect grid_state 5
+expect grid_version 3
+listen
+# the five (CHORDS made now: lit), then CHORDS: the pad told to draw columns (MODE 2)
+grid side down
+wait 600
+expect pad_menu 1
+expect padlook1 1
+grid touch 1 0 600 200 500
+grid touch 3 0 600 200 0
+wait 30
+grid side up
+wait 30
+expect pad_scr 1
+expect pad_mode 2
+said PAD SCREEN CHORDS
+# seven columns in the degrees' colours (I red .. vii pink), none held; the strip with the key's first triad's seven
+# strings (C4 Eb4 G4 C5 Eb5 G5 C6)
+expect padrgb0 0xFF3030
+expect padrgb3 0x30E040
+expect padrgb6 0xFF40C0
+expect padlook0 0
+expect pad_strings 7
+expect notes_n 0
+# column i's triad (SEQ off): C minor from the pad's lowest C (C3), the zone held (nearly white on the pad)
+grid touch 1 1 100 1300 600
+wait 40
+expect live 3
+expect chroot 48
+expect chdeg 0
+expect chm 3
+expect padlook0 1
+said i Cm
+shot chords.png
+# pressing harder swells it; moving up turns it (slide)
+grid touch 2 1 100 1100 1000
+wait 120
+expect vpress >90
+expect vslide >30
+grid touch 3 1 100 1100 300
+wait 40
+expect padlook0 0
+wait 2500
+expect live 0
+# column v's seventh: Gm7 (G3 Bb3 D4 F4)
+grid touch 1 2 1300 800 700
+wait 40
+expect live 4
+expect chroot 55
+expect chm 4
+expect padlook4 2
+said v Gm7
+# with it held, column III's ninth with another finger: Ebmaj9 (five notes), both zones lit
+grid touch 1 3 600 200 700
+wait 40
+expect chroot 51
+expect chm 5
+expect live >7
+expect padlook2 4
+expect padlook4 2
+said III Ebmaj9
+grid touch 3 2 1300 800 300
+grid touch 3 3 600 200 300
+wait 2500
+expect live 0
+# the strip follows the chord heard: Ebmaj9's tones from C4 up two octaves, ten strings
+expect pad_strings 10
+expect notes_n 3
+shot strings.png
+# a finger lands on the strip's first string and sweeps to the last: every string plucked once, in turn
+grid touch 1 4 10 1800 600
+wait 20
+expect notes_n 4
+grid touch 2 4 1990 1800 600
+wait 40
+expect notes_n 13
+# and back to the middle: five strings again
+grid touch 2 4 1000 1800 500
+wait 40
+expect notes_n 18
+grid touch 3 4 1000 1800 300
+wait 3000
+expect live 0
+# SEQ on at SIZE NINTH (a key of the FM-1: five notes): the screen's zones still say what plays; a string is one note
+tap SEQ
+wait 30
+expect chon0 1
+press SEQ
+wait 450
+expect kpage 4
+release SEQ
+wait 30
+turn K1 2
+expect chcplx0 3
+key 7 down 100
+wait 100
+expect live 5
+key 7 up
+wait 2500
+grid touch 1 5 100 1300 600
+wait 40
+expect live 3
+grid touch 3 5 100 1300 300
+wait 2500
+grid touch 1 6 1500 1800 600
+wait 40
+expect live 1
+grid touch 3 6 1500 1800 300
+wait 2500
+turn K1 -2
+expect chcplx0 1
+tap SEQ
+wait 30
+expect chon0 0
+# a loop laid from the screen: REC, a bar of clicks, then Fm7 held two beats and a string; REC at 3.5 beats
+tap REC
+wait 2420
+expect lpst0 2
+grid touch 1 7 900 800 700
+wait 1200
+grid touch 3 7 900 800 300
+grid touch 1 8 1000 1800 600
+wait 100
+grid touch 3 8 1000 1800 300
+wait 800
+tap REC
+wait 400
+expect lpst0 3
+expect lpbars0 1
+said LOOP 1 BAR
+# round it comes: the chord as laid (Fm7 from F3), then the string
+wait 300
+expect chroot 53
+expect chm 4
+expect lpnotes 1
+wait 1200
+expect lpnotes 2
+tap PLAY
+wait 30
+expect tprun 0
+wait 2500
+expect live 0
+# a kit (track 4, a tap of the side button three times): grey columns, nothing played
+grid side down
+wait 100
+grid side up
+grid side down
+wait 100
+grid side up
+grid side down
+wait 100
+grid side up
+wait 50
+expect sel 3
+expect pad_scr 1
+expect padrgb0 0x282828
+expect pad_strings 0
+grid touch 1 9 100 1300 600
+wait 40
+expect live 0
+said CHORDS NOT ON A KIT
+grid touch 3 9 100 1300 300
+# back to track 1; a chord held when the pad goes: it lets go
+grid side down
+wait 100
+grid side up
+wait 50
+expect sel 0
+grid touch 1 10 100 1300 600
+wait 40
+expect live 3
+usbh unplug
+wait 100
+expect pad_scr 0
+wait 2500
+expect live 0
+# back again, and PLAY from the five: the pad plays its grid (MODE 0)
+usbh plug Lightpad_Block
+wait 1500
+grid on
+wait 100
+grid side down
+wait 600
+grid touch 1 11 600 200 500
+grid touch 3 11 600 200 0
+wait 30
+grid side up
+wait 30
+expect pad_mode 2
+grid side down
+wait 600
+grid touch 1 11 200 200 500
+grid touch 3 11 200 200 0
+wait 30
+grid side up
+wait 30
+expect pad_scr 0
+expect pad_mode 0
+said PAD SCREEN PLAY
+wavstop
+expect cuts 0

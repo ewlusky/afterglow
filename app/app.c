@@ -2110,19 +2110,34 @@ static int gw_glow_step(void)
  * that a finger moves (the bottom: silent); at the bottom its mute (its colour, soft: it plays; dark red: muted). The right
  * column: PLAY / STOP at the top (green while the loops or the phrase play, a green outline while there are loops to
  * play), the beat in the middle (white on the one), CLEAR ALL at the bottom (a tap, then another within 2.5 s). The
- * FM-1's picture of the pad shows the screen as the pad has it. */
+ * FM-1's picture of the pad shows the screen as the pad has it.
+ * (0.6, AFTERGLOW GRID version 3) CHORDS: seven columns, one a degree of the key in a colour of its own (I red, ii
+ * orange, iii yellow, IV green, V blue, vi purple, vii pink), each three zones: a finger on the bottom one plays the
+ * degree's triad, the middle its seventh, the top its ninth (the key's own chords as SEQ makes them, whether SEQ is on or
+ * not: its TYPE, STRUM, ADD BASS and AUTO INVERT, its arp when ARP is on); pressing harder swells it, moving up or down
+ * turns it (slide). Under them a strip of strings: the tones of the last chord heard (any track; none yet: the key's
+ * first) over two octaves from an octave above the chords' C, low on the left; a finger plucks the string it lands on
+ * and every string it crosses, each ringing until the finger lets go (six at most: then its oldest lets go). The FM-1
+ * says each chord's numeral and name. On a kit the columns are grey and play nothing. */
 enum { GW_SCR_PLAY, GW_SCR_CHORDS, GW_SCR_ARP, GW_SCR_FX, GW_SCR_TRACKS, GW_SCRS };
 static const char *const GW_SCR_NAME[GW_SCRS] = {"PLAY", "CHORDS", "ARP", "FX", "TRACKS"};
 static const uint32_t GW_SCR_COL[GW_SCRS] = {0u, 0xFFB000u, 0x00C8FFu, 0xFF3CC8u, 0xFFFFFFu};   /* (PLAY: the track's) */
-#define GW_SCR_MADE ((1u << GW_SCR_PLAY) | (1u << GW_SCR_TRACKS))   /* the screens there are so far */
+#define GW_SCR_MADE ((1u << GW_SCR_PLAY) | (1u << GW_SCR_CHORDS) | (1u << GW_SCR_TRACKS))   /* the screens there are so far */
 #define GW_PS_REC 1                      /* what a finger holds on TRACKS: a track's loop (its REC down), + the track */
 #define GW_PS_LEVEL 5                    /* a track's LEVEL, + the track */
+#define GW_PS_COL 16                     /* (CHORDS) a column's zone: + degree * 3 + zone (0 triad, 1 seventh, 2 ninth) */
+#define GW_PS_STRUM 40                   /* the strip */
+#define GW_PS_STR_MAX 16                 /* strings at most */
+static const uint32_t GW_DEG_COL[7] = {0xFF3030u, 0xFF8C00u, 0xFFD800u, 0x30E040u, 0x00B0FFu, 0x8040FFu, 0xFF40C0u};
 #define GW_PS_RED 0xFF2030u
 #define GW_PS_GREEN 0x20FF40u
 static struct {
     int8_t scr, menu, pick, mode;        /* the screen up (GW_SCR_*); the five screen pads are up; the one a finger is on
-                                            (-1: none); what the pad was last told: 1 a screen of ours, 0 play, -1 not known */
+                                            (-1: none); what the pad was last told: 1 a screen of ours, 2 the chord
+                                            columns, 0 play, -1 not known */
     uint8_t pick_id, held[16];           /* the finger on a screen pad (+1; 0: none); what each finger holds (GW_PS_*) */
+    uint8_t lay;                         /* the words painted are: 1 a 5 x 5, 2 chord columns (MODE 2) */
+    int16_t fx[16], fy[16];              /* (CHORDS) a finger's last x (the strip) and where it landed (a column) */
     uint32_t menu_n, key, mode_t, clear_t;   /* the side button's press that opened the five; the screen as painted (a
                                                 hash); when MODE went; CLEAR ALL asked at (0: not) */
     uint32_t w[25];                      /* the words painted, pad 0 top left (the FM-1's picture draws them) */
@@ -2138,12 +2153,14 @@ static void gw_ps_mode(int m, uint32_t now)  /* the pad told what it is: again e
         gw_ps.mode_t = now;
     }
 }
-static void gw_ps_release(void)          /* what the fingers hold, let go (a loop's REC up) */
+static void gw_ps_release(void)          /* what the fingers hold, let go (a loop's REC up, a chord or strings) */
 {
     int i;
     for (i = 0; i < 16; i++) {
         if (gw_ps.held[i] >= GW_PS_REC && gw_ps.held[i] < GW_PS_REC + AG_TRACKS)
             gw_post(PE_BTN_REC, 0, 0);
+        else if (gw_ps.held[i] >= GW_PS_COL)
+            gw_post(PE_SCR_OFF, i, 128);
         gw_ps.held[i] = 0;
     }
 }
@@ -2166,6 +2183,10 @@ static void gw_ps_open(int s)            /* a screen pad let go of */
         app_say(GW_SCR_NAME[s], "COMES NEXT");
         return;
     }
+    if (s == GW_SCR_CHORDS && agrid.version < AGRID_COLUMNS) {   /* (an older program on the pad: never ours) */
+        app_say("CHORDS", "RELINK THE PAD");
+        return;
+    }
     if (s != gw_ps.scr)
         gw_ps_release();
     gw_ps.scr = (int8_t)s;
@@ -2181,12 +2202,78 @@ static void gw_ps_level(int t, int y)    /* a finger on a track's LEVEL bar: y 5
     int32_t v = clamp((1500 - y) / 10, 0, 100);
     gw_knob(GW_KP_MIX, 0, t, v - (int32_t)gw_set.tr[t & 3].level, &name, &o);
 }
+/* CHORDS: what a finger plays. The strip's string under x, of n (the pad draws them evenly) */
+static int gw_ps_string(int x, int n) { return clamp(x * n / 2001, 0, n - 1); }
+static uint32_t gw_ps_tl[16];            /* each finger's last report (ms): the strip's plucks are spread over the time between */
+static int gw_ps_strike(int z) { return clamp(z * 255 / 1000, 1, 255); }
+static void gw_ps_chords_down(const agrid_tch *t, uint32_t now)
+{
+    int id = t->id & 15, sel = agp_st.sel & 3, lx = clamp(t->x * 15 / 2000, 0, 14), n;
+    int d = lx < 6 ? lx / 2 : lx < 9 ? 3 : (lx - 1) / 2, z = t->y < 533 ? 2 : t->y < 1067 ? 1 : 0;
+    int32_t note, st[GW_PS_STR_MAX];
+    uint32_t ivs;
+    char nm[16], nu[8];
+    if (ag_sound_is_kit(gw_set.tr[sel].sound)) {
+        app_say("CHORDS", "NOT ON A KIT");
+        return;
+    }
+    gw_ps.fx[id] = (int16_t)t->x;
+    gw_ps.fy[id] = (int16_t)t->y;
+    gw_ps_tl[id] = now;
+    if (t->y >= 1600) {                  /* the strip: the string it lands on */
+        n = agp_strings(sel, st, GW_PS_STR_MAX);
+        if (n > 0) {
+            gw_ps.held[id] = GW_PS_STRUM;
+            gw_post(PE_SCR_ON, id | 1 << 4, (int)st[gw_ps_string(t->x, n)] | gw_ps_strike(t->z) << 7);
+        }
+        return;
+    }
+    n = agp_scr_chord(sel, d, z + 2, &note, &ivs);
+    if (n <= 0)
+        return;
+    gw_ps.held[id] = (uint8_t)(GW_PS_COL + d * 3 + z);
+    gw_post(PE_SCR_ON, id | (z + 2) << 4, (int)note | gw_ps_strike(t->z) << 7);
+    agp_numeral(d, ivs, n, nu);
+    agp_chord_name((int)note, ivs, n, nm);
+    app_say(nu, nm);
+}
+static void gw_ps_chords_move(const agrid_tch *t, int h, uint32_t now)
+{
+    int id = t->id & 15, press = clamp(t->z * 255 / 1000, 0, 255);
+    if (h == GW_PS_STRUM) {              /* the strip: every string it crossed, in turn */
+        int32_t st[GW_PS_STR_MAX];
+        int n = agp_strings(agp_st.sel & 3, st, GW_PS_STR_MAX), a, b, k, vel = 77 + press * 178 / 255;
+        if (n > 0) {
+            a = gw_ps_string(gw_ps.fx[id], n);
+            b = gw_ps_string(t->x, n);
+            k = a > b ? a - b : b - a;
+            if (k)                       /* (the player spreads them over the time the finger took: a strum) */
+                gw_post(PE_SCR_GAP, id, clamp((int)(now - gw_ps_tl[id]) / k, 2, 15));
+            while (a != b) {
+                a += b > a ? 1 : -1;
+                gw_post(PE_SCR_ON, id | 1 << 4, (int)st[a] | vel << 7);
+            }
+        }
+        gw_ps.fx[id] = (int16_t)t->x;
+        gw_ps_tl[id] = now;
+        gw_post(PE_SCR_EXPR, id, press | 128 << 8);
+        return;
+    }
+    gw_post(PE_SCR_EXPR, id, press | clamp(128 + (gw_ps.fy[id] - t->y) * 127 / 400, 0, 255) << 8);   /* up: slide */
+}
 static void gw_ps_touch(const agrid_tch *t, uint32_t now)
 {
     int id = t->id & 15, col = clamp(t->x / 400, 0, 4), row = clamp(t->y / 400, 0, 4), h = gw_ps.held[id];
+    if (h >= GW_PS_COL && t->kind == 1) {   /* (its let-go was lost: it ends here) */
+        gw_post(PE_SCR_OFF, id, 128);
+        gw_ps.held[id] = 0;
+        h = 0;
+    }
     if (t->kind == 3) {                  /* let go */
         gw_ps.held[id] = 0;
-        if (h >= GW_PS_REC && h < GW_PS_REC + AG_TRACKS)
+        if (h >= GW_PS_COL)
+            gw_post(PE_SCR_OFF, id, gw_ps_strike(t->z));
+        else if (h >= GW_PS_REC && h < GW_PS_REC + AG_TRACKS)
             gw_post(PE_BTN_REC, 0, 0);
         else if (h >= GW_PS_LEVEL && h < GW_PS_LEVEL + AG_TRACKS) {
             gw_txt a, b;
@@ -2214,9 +2301,15 @@ static void gw_ps_touch(const agrid_tch *t, uint32_t now)
         }
         return;
     }
-    if (t->kind == 2) {                  /* moved: only a LEVEL follows the finger */
+    if (t->kind == 2) {                  /* moved: a LEVEL follows the finger, a chord swells, the strip plucks */
         if (h >= GW_PS_LEVEL && h < GW_PS_LEVEL + AG_TRACKS)
             gw_ps_level(h - GW_PS_LEVEL, t->y);
+        else if (h >= GW_PS_COL)
+            gw_ps_chords_move(t, h, now);
+        return;
+    }
+    if (gw_ps.scr == GW_SCR_CHORDS) {
+        gw_ps_chords_down(t, now);
         return;
     }
     if (gw_ps.scr != GW_SCR_TRACKS) {    /* a touch for our screen with PLAY up: the pad missed MODE 0, it is told again */
@@ -2291,11 +2384,31 @@ static void gw_ps_tracks_words(uint32_t *w, uint32_t now)
     w[24] = gw_ps.clear_t ? gw_ps_word(AGRID_BLINK, GW_PS_RED)
           : agp_st.lp_any ? gw_ps_word(AGRID_DARK, GW_PS_RED) : 0u;
 }
+static void gw_ps_chords_words(uint32_t *w)  /* MODE 2: seven columns (+ zones held), the strip's colour and strings */
+{
+    int sel = agp_st.sel & 3, i;
+    uint32_t held[7] = {0, 0, 0, 0, 0, 0, 0};
+    int32_t st[GW_PS_STR_MAX];
+    if (ag_sound_is_kit(gw_set.tr[sel].sound)) {   /* (a kit: grey, nothing to play) */
+        for (i = 0; i < 8; i++)
+            w[i] = AGRID_OWN | 0x282828u;
+        return;
+    }
+    for (i = 0; i < 16; i++) {
+        int h = gw_ps.held[i] - GW_PS_COL;
+        if (h >= 0 && h < 21)
+            held[h / 3] |= 1u << (h % 3);
+    }
+    for (i = 0; i < 7; i++)
+        w[i] = AGRID_OWN | AGRID_LOOK(held[i]) | GW_DEG_COL[i];
+    w[7] = AGRID_OWN | gw_tcol(sel);
+    w[8] = (uint32_t)agp_strings(sel, st, GW_PS_STR_MAX);
+}
 static int gw_screens(uint32_t now)
 {
     agrid_tch t;
     uint32_t w[25], key = 2166136261u;
-    int i, screens = agrid.version >= AGRID_SCREENS;
+    int i, lay, screens = agrid.version >= AGRID_SCREENS;
     if (agrid.held && screens && gw_ps.menu_n != agrid.down_n && now - agrid.t_down >= GW_SIDE_TAP) {
         gw_ps.menu_n = agrid.down_n;     /* held: the five screen pads */
         gw_ps.menu = 1;
@@ -2328,27 +2441,59 @@ static int gw_screens(uint32_t now)
     }
     for (i = 0; i < 25; i++)
         w[i] = 0;
+    lay = !gw_ps.menu && gw_ps.scr == GW_SCR_CHORDS ? 2 : 1;
     if (gw_ps.menu)
         gw_ps_menu_words(w);
+    else if (lay == 2)
+        gw_ps_chords_words(w);
     else
         gw_ps_tracks_words(w, now);
+    key = gw_h(key, (uint32_t)lay);
     for (i = 0; i < 25; i++)
         key = gw_h(key, w[i]);
     if (key != gw_ps.key) {
         gw_ps.key = key;
+        gw_ps.lay = (uint8_t)lay;
         for (i = 0; i < 25; i++)
             gw_ps.w[i] = w[i];
         agrid_screen(w, 25, AGRID_NONE);
     }
-    gw_ps_mode(1, now);
+    gw_ps_mode(lay, now);
     return 1;
 }
 
+static void gw_ps_cols_scene(void)       /* (CHORDS) the columns and the strip, 8 pixels an LED of the pad's 15 */
+{
+    static const uint8_t X0[8] = {0, 2, 4, 6, 9, 11, 13, 15};
+    int c, z, i, n = (int)gw_ps.w[8];
+    for (c = 0; c < 7; c++) {
+        uint32_t wd = gw_ps.w[c], col = wd & 0xFFFFFFu;
+        int32_t x = X0[c] * 8, w = (X0[c + 1] - X0[c]) * 8;
+        if (!(wd & AGRID_OWN))
+            continue;
+        for (z = 0; z < 3; z++) {
+            uint32_t cz = gw_mix(col, 0xFFFFFFu, z * 48);
+            if (wd >> (24 + z) & 1u)
+                cz = gw_mix(cz, 0xFFFFFFu, 192);
+            cv_rect(x + 1, (8 - z * 4) * 8 + 1, w - 2, 22, gw_rgb(cz, 16u));
+        }
+    }
+    if (gw_ps.w[7] & AGRID_OWN) {
+        uint32_t sc = gw_ps.w[7] & 0xFFFFFFu;
+        cv_rect(0, 97, GW_PAD, 22, gw_rgb(sc, 3u));
+        for (i = 0; i < n && i < GW_PS_STR_MAX; i++)
+            cv_rect(((2 * i + 1) * 15 / (2 * n)) * 8 + 2, 97, 4, 22, gw_rgb(sc, 16u));
+    }
+}
 /* the FM-1's picture of a screen of ours: the 25 pads as the pad has them (an outline as one; a dark one dim; the soft
- * gradient with a darker middle; one that pulses or blinks with a white corner) */
+ * gradient with a darker middle; one that pulses or blinks with a white corner); CHORDS' columns and strip */
 static void gw_ps_scene(void)
 {
     int i;
+    if (gw_ps.lay == 2) {
+        gw_ps_cols_scene();
+        return;
+    }
     for (i = 0; i < 25; i++) {
         uint32_t wd = gw_ps.w[i], c = wd & 0xFFFFFFu, look = wd >> 24 & 7u;
         int32_t x = (i % 5) * 24, y = (i / 5) * 24;
@@ -3326,14 +3471,19 @@ int app_expect(const char *what, int *got)
         *got = agrid.version;
     else if (!strcmp(what, "grid_events"))          /* program events sent to it */
         *got = (int)agrid.events;
-    else if (!strcmp(what, "pad_scr"))              /* (0.5) the pad's screen: 0 PLAY .. 4 TRACKS */
+    else if (!strcmp(what, "pad_scr"))              /* (0.5) the pad's screen: 0 PLAY, 1 CHORDS .. 4 TRACKS */
         *got = gw_ps.scr;
     else if (!strcmp(what, "pad_menu"))             /* the five screen pads are up */
         *got = gw_ps.menu;
     else if (!strcmp(what, "pad_pick"))             /* the one a finger is on (-1: none) */
         *got = gw_ps.pick;
-    else if (!strcmp(what, "pad_mode"))             /* what the pad was told: 1 a screen of ours, 0 play, -1 not known */
+    else if (!strcmp(what, "pad_mode"))             /* what the pad was told: 1 a screen of ours, 2 chord columns, 0 play,
+                                                       -1 not known */
         *got = gw_ps.mode;
+    else if (!strcmp(what, "pad_strings"))          /* (0.6) CHORDS: the strip's strings */
+        *got = gw_ps.lay == 2 ? (int)gw_ps.w[8] : -1;
+    else if (!strcmp(what, "chm"))                  /* the last chord's notes (bass apart) */
+        *got = agp_st.ch_m;
     else if (!strncmp(what, "padlook", 7))          /* padlookN, padrgbN: pad N's look and colour on a screen of ours */
         *got = gw_ps.w[clamp(atoi(what + 7), 0, 24)] & AGRID_OWN ? (int)(gw_ps.w[clamp(atoi(what + 7), 0, 24)] >> 24 & 7u) : -1;
     else if (!strncmp(what, "padrgb", 6))           /* (-1: not ours: dark) */
@@ -3443,7 +3593,7 @@ int app_expect(const char *what, int *got)
 }
 
 /* (0.5) the pad's program, from a script: the simulator's pad can't run it, so these say what it would.
- *   grid on [V]                  AFTERGLOW GRID loaded, answering as version V (2), every packet ACKed
+ *   grid on [V]                  AFTERGLOW GRID loaded, answering as version V (3), every packet ACKed
  *   grid side down|up            its side button
  *   grid touch KIND ID X Y Z     a touch on a screen of ours: kind 1 down, 2 moved, 3 up; x, y 0..2000 from the top
  *                                left; z 0..1000 */
@@ -3455,7 +3605,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     if (strcmp(cmd, "grid"))
         return 0;
     if (!strcmp(a, "on"))
-        agrid_host_on(b[0] ? atoi(b) : AGRID_SCREENS, now);
+        agrid_host_on(b[0] ? atoi(b) : AGRID_COLUMNS, now);
     else if (!strcmp(a, "side"))
         agrid_hook(strcmp(b, "up") ? 0x20 : 0x21, 0, 0, 0, now);
     else if (!strcmp(a, "touch")) {

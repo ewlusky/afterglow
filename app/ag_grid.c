@@ -109,7 +109,7 @@ static void gev(uint32_t a, uint32_t b, uint32_t c)
   q[qh].a = a; q[qh].b = b; q[qh].c = c; qh = n;
 }
 void agrid_enable(int on) { enabled = on; }
-void agrid_mode(int screen) { gev(FC('M', 'O', 'D', 'E'), screen ? 1u : 0u, 0); }
+void agrid_mode(int screen) { gev(FC('M', 'O', 'D', 'E'), screen == 2 ? 2u : screen ? 1u : 0u, 0); }
 static agrid_tch tq[32];                              /* the touches on a host screen, for the main loop */
 static uint32_t tq_h, tq_t;
 int agrid_touch_get(agrid_tch *t)
