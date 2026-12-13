@@ -9,8 +9,17 @@ export const S = {                       // g_set / g_get ids (glue.c)
   CH_ON: 30, CH_TYPE: 31, CH_CPLX: 32, CH_STRUM: 33, CH_BASS: 34, CH_INVERT: 35,
   ARP_ON: 40, ARP_PRESET: 41, ARP_PATTERN: 42, ARP_DENSITY: 43, ARP_OCTAVES: 44, ARP_LATCH: 45,
   FX_KIND: 50, FX_X: 51, FX_Y: 52, FX_Z: 53, FX_LATCH: 54, VOICE_LIMIT: 60,
+  // (Drums) a kit track's parts: PARTS_ON a = track; PART_* a = track | pad << 2 (ag_engine.h AGP_*)
+  PARTS_ON: 70, PART_SOUND: 71, PART_PAD: 72, PART_PITCH: 73, PART_DECAY: 74, PART_TONE: 75, PART_LEVEL: 76, PART_ROLE: 77,
+  // the groove (ag_play.h agp_groove_t): GV_DENS a = the group (KICK, SNARE, HATS, PERC); GV_LANES a bit a pad
+  GV_TRACK: 80, GV_STYLE: 81, GV_DENS: 82, GV_SWING: 83, GV_VARY: 84, GV_LANES: 85,
 };
-export const PE = { KEY: 1, KPRESS: 2, SELECT: 3, LINK_LOST: 4, SIDE: 5, SUSTAIN: 6, TRACK_OFF: 7, DEMO: 8, FX: 9, PANIC: 17 };   // (ag_play.h: the loops' events come between FX and PANIC)
+// the player's events (ag_play.h PE_*: the engine's own numbers; test/drums.mjs checks the last one against it)
+export const PE = { KEY: 1, KPRESS: 2, SELECT: 3, LINK_LOST: 4, SIDE: 5, SUSTAIN: 6, TRACK_OFF: 7, DEMO: 8, FX: 9, REC: 10,
+  UNDO: 11, CLEAR: 12, CLEAR_ALL: 13, TRANSPORT: 14, BTN_REC: 15, BTN_PLAY: 16, PANIC: 17, SCR_ON: 18, SCR_EXPR: 19,
+  SCR_OFF: 20, SCR_GAP: 21, GROOVE: 22, FILL: 23 };
+// a part's role (ag_engine.h AGR_*): what kind of drum it is, for its colour, the groove and the hats' choke
+export const ROLE = { NONE: 0, KICK: 1, SNARE: 2, CLAP: 3, HAT: 4, OPEN: 5, CYMBAL: 6, TOM: 7, PERC: 8, FX: 9 };
 
 export class Engine {
   static async load(base = '.') {
@@ -95,7 +104,7 @@ export class Engine {
   async putSound(d) {
     const have = this.soundIdOf(d.key);
     if (have >= 0) { this.slots[have - this.builtin].used = performance.now(); return have; }
-    const playing = new Set(this.log.filter((ev) => ev[0] === 2 && ev[1] === S.SOUND).map((ev) => ev[3] - this.builtin));
+    const playing = this.inUse();
     const free = () => this.slots.findIndex((x) => !x);
     const oldest = () => { let b = -1; this.slots.forEach((x, i) => { if (x && !playing.has(i) && (b < 0 || x.used < this.slots[b].used)) b = i; }); return b; };
     const total = () => this.slots.reduce((n, x) => n + (x ? x.bytes : 0), 0);
@@ -115,6 +124,11 @@ export class Engine {
     });
     if (!ok) { this.slots[k] = null; E.g_pcm_clear(k); throw new Error('no room for that sound now: try a smaller one, or reload the page'); }
     return this.builtin + k;
+  }
+  // the slots a track plays, or a drum part does: never reused while they are
+  inUse() {
+    return new Set(this.log.filter((ev) => ev[0] === 2 && (ev[1] === S.SOUND || ev[1] === S.PART_SOUND) && ev[3] >= this.builtin)
+      .map((ev) => ev[3] - this.builtin));
   }
   clearSlot(k) {
     this.slots[k] = null; this.E.g_pcm_clear(k);
@@ -181,6 +195,7 @@ export class Engine {
     return out;
   }
   kitPads(s) { const E = this.E, out = []; for (let p = 0; p < 16; p++) out.push({ col: hex(E.g_kit_col(s, p)), name: this.str(E.g_kit_pad(s, p)) }); return out; }
+  grooveStyles() { const n = this.E.g_get(92, 0); return this.names(this.E.g_groove_style_name, n); }
   gridN() { return this.E.g_grid_n(); }
   gridNote(track, col, row) { return this.E.g_grid_note(track, col, row); }
   inScale(note) { return !!this.E.g_in_scale(note); }
@@ -266,7 +281,9 @@ export function readSnap(s, voices) {
   const tm = [s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4]]; o += 5;
   const peak = [s[o], s[o + 1], s[o + 2], s[o + 3]];
   const ivs = ((s[o + 4] << 15) | s[10]) >>> 0;
+  const gv = { run: !!s[o + 5], step: s[o + 6], bar: s[o + 7], fill: !!s[o + 8], hits: s[o + 11] };
+  const clock = { run: !!s[o + 9], beat: s[o + 10] };
   return { outPeak: s[0], nVoices: s[1], sel: s[2], fingers: s[3], sustain: s[4],
     chord: { track: s[5], root: s[6], deg: s[7], m: s[8], bass: s[9], ivs, n: s[11] },
-    arp: { run: s[12], held: s[13], n: s[14], pos: arpPos }, notesN: s[15], voices: v, fx, tm, peak };
+    arp: { run: s[12], held: s[13], n: s[14], pos: arpPos }, notesN: s[15], voices: v, fx, tm, peak, gv, clock };
 }

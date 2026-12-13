@@ -47,6 +47,9 @@ EXPORT("g_init") void g_init(float sr)
     agp_set.arp[t].octaves = 1;
   }
   for (int i = 0; i < AG_FX_SLOTS; i++) ag_fx_default(i, &ag_prm.fx[i]);
+#ifdef AG_GROOVE
+  agp_groove_defaults();                         /* (the memset above cleared it) */
+#endif
   /* a one-pole split at ~700 Hz for TONE */
   float w = 6.2831853f * 700.0f / sr; tone_a = w / (1.0f + w);
   tz_l = tz_r = 0; tone_set(0.5f);
@@ -150,6 +153,21 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case 53: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].z = v; break;
   case 54: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].latch = iv; break;
   case 60: ag_voice_limit = iv; break;
+#ifdef AG_PARTS
+  /* (ATELIER Drums) a kit track's parts: 70 on/off; 71..77 a pad's part, a = track | pad << 2 (ag_engine.h AGP_*) */
+  case 70: ag_parts_on(t, iv); break;
+  case 71: case 72: case 73: case 74: case 75: case 76: case 77: ag_part_set(t, (a >> 2) & 15, what - 71, v); break;
+#endif
+#ifdef AG_GROOVE
+  /* the groove (ag_play.h agp_groove_t): 80 its track, 81 its style, 82 a group's fader (a = the group), 83 SWING,
+     84 VARY, 85 its lanes (a bit a pad) */
+  case 80: agp_set.gv.track = iv & 3; break;
+  case 81: agp_set.gv.style = iv < 0 || iv >= AGG_STYLES ? 0 : iv; break;
+  case 82: if (a >= 0 && a < AGG_GROUPS) agp_set.gv.dens[a] = v < 0 ? 0 : v > 1 ? 1 : v; break;
+  case 83: agp_set.gv.swing = v < 0 ? 0 : v > 1 ? 1 : v; break;
+  case 84: agp_set.gv.vary = v < 0 ? 0 : v > 1 ? 1 : v; break;
+  case 85: agp_set.gv.lanes = (uint32_t)iv & 0xFFFFu; break;
+#endif
   default: break;
   }
 }
@@ -182,8 +200,22 @@ EXPORT("g_get") float g_get(int what, int a)
   case 52: return ag_prm.fx[a % AG_FX_SLOTS].y;
   case 53: return ag_prm.fx[a % AG_FX_SLOTS].z;
   case 54: return (float)ag_prm.fx[a % AG_FX_SLOTS].latch;
+#ifdef AG_PARTS
+  case 70: return (float)ag_parts_are_on(t);
+  case 71: case 72: case 73: case 74: case 75: case 76: case 77: return ag_part_get(t, (a >> 2) & 15, what - 71);
+#endif
+#ifdef AG_GROOVE
+  case 80: return (float)agp_set.gv.track;
+  case 81: return (float)agp_set.gv.style;
+  case 82: return a >= 0 && a < AGG_GROUPS ? agp_set.gv.dens[a] : 0;
+  case 83: return agp_set.gv.swing;
+  case 84: return agp_set.gv.vary;
+  case 85: return (float)agp_set.gv.lanes;
+  case 92: return (float)AGG_STYLES;
+#endif
   case 90: return (float)AG_VOICES;
   case 91: return (float)AG_FX_SLOTS;
+  case 93: return (float)PE_LAST;
   default: return 0;
   }
 }
@@ -210,6 +242,9 @@ EXPORT("g_fx_name") const char *g_fx_name(int k) { return ag_fx_name(k); }
 EXPORT("g_fx_macro") const char *g_fx_macro(int k, int i) { return ag_fx_macro(k, i); }
 EXPORT("g_fx_col") unsigned g_fx_col(int k, int i) { return ag_fx_col(k, i); }
 EXPORT("g_fx_family") int g_fx_family(int k) { return ag_fx_family(k); }
+#ifdef AG_GROOVE
+EXPORT("g_groove_style_name") const char *g_groove_style_name(int i) { return i >= 0 && i < AGG_STYLES ? AGG_STYLE_NAME[i] : ""; }
+#endif
 
 /* ---- the grid, chords and the arp, for the screens -------------------------------------------------------------- */
 EXPORT("g_grid_n") int g_grid_n(void) { return agp_grid_n(); }
@@ -255,5 +290,19 @@ EXPORT("g_snap") float *g_snap(void)
   for (int l = 0; l < AGA_LAYERS; l++) *p++ = (float)agp_st.arp_pos[0][l];
   for (int k = 0; k < TM_COUNT; k++) *p++ = agp_st.tm[k];
   for (int t = 0; t < AG_TRACKS; t++) *p++ = ag_st.peak[t];
+  p++;                                           /* (the chord's intervals' high bits, above) */
+  /* the clock and the groove: it plays, its step (-1: stopped), the bars it played, FILL held; the clock runs, the
+     beat (1..4); the groove's notes so far */
+#ifdef AG_GROOVE
+  *p++ = (float)agp_st.gv_run; *p++ = (float)agp_st.gv_step; *p++ = (float)agp_st.gv_bar; *p++ = (float)agp_st.gv_fill;
+#else
+  *p++ = 0; *p++ = -1; *p++ = 0; *p++ = 0;
+#endif
+  *p++ = (float)agp_st.tp_run; *p++ = (float)agp_st.tp_beat;
+#ifdef AG_GROOVE
+  *p++ = (float)(agp_st.gv_hits & 0xFFFFFFu);
+#else
+  *p++ = 0;
+#endif
   return SNAP;
 }

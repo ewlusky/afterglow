@@ -1,10 +1,12 @@
-// ATELIER 0.2 – a Studio-style instrument for the iPad: a sound with three macros and an XY, then Studio's modules in
+// ATELIER 0.3 – a Studio-style instrument for the iPad: a sound with three macros and an XY, then Studio's modules in
 // Studio's order (Smart Chords, the three-layer arp, touch FX), played from the screen, a Lightpad or a MIDI keyboard.
 // 0.2: a person's own sounds (NOISE packs, rendered drum kits, any .sfz) added from zips and kept on the iPad.
+// 0.3: DRUMS beside the PLAYER (drums.js): the kits moved there, sixteen pads of any kit's parts, and the groove.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
 import { Library, decodes } from './library.js';
+import { createDrums, drumsDefault, DT } from './drums.js';
 
 const T = 0;                                   // the Player's track in the engine
 const $ = (id) => document.getElementById(id);
@@ -12,7 +14,7 @@ const KEYS = 'atelier.v1';
 const DEF = { sound: 0, m: [0.5, 0.5, 0.5], tone: 0.5, space: 0.5, vol: 0.8, key: 0, scale: 1, tempo: 100, oct: 0, hide: 0,
   ch: { on: 0, type: 0, cplx: 1, strum: 0, bass: 0, invert: 1 }, arp: { on: 0, preset: 9, pattern: 0, density: 50, octaves: 1, latch: 0 },
   fx: [{ kind: 0, latch: 0 }, { kind: 10, latch: 0 }, { kind: 8, latch: 0 }, { kind: 13, latch: 0 }], tab: 'player', cat: 'KEYS',
-  lib: null, pack: '' };                         // lib: a sound of the person's own (its key in the library), or null
+  lib: null, pack: '', inst: 'player', drums: null };   // lib: a sound of the person's own (its key in the library), or null
 let st;
 try { st = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEYS) || '{}')); } catch (e) { st = structuredClone(DEF); }
 let saveT = 0;
@@ -23,6 +25,20 @@ const SOUNDS = eng.sounds();                   // the built-in ones (a person's 
 const FX = eng.fxList();
 const NV = eng.get(90);
 if (st.sound >= SOUNDS.length) st.sound = 0;   // (a slot's sound: put back once the library has it again, below)
+const MEL = SOUNDS.filter((s) => !s.kit), KITS = SOUNDS.filter((s) => s.kit);   // the Player's sounds; the drums' kits
+// the drums' settings, kept; a kit the Player had (0.2 played kits there) becomes the drums' kit
+const savedDrums = !!(st.drums && st.drums.kit && Array.isArray(st.drums.parts) && st.drums.parts.length === 16);
+{
+  const D0 = drumsDefault(KITS[0].id);
+  if (savedDrums) {
+    const d = st.drums;
+    st.drums = Object.assign(D0, d, { gv: Object.assign(D0.gv, d.gv || {}), parts: d.parts.map((p, i) => Object.assign(D0.parts[i], p)) });
+    if (!Array.isArray(st.drums.gv.dens) || st.drums.gv.dens.length !== 4) st.drums.gv.dens = drumsDefault(0).gv.dens;
+    if (st.drums.kit.lib == null && !(SOUNDS[st.drums.kit.id] && SOUNDS[st.drums.kit.id].kit)) st.drums = drumsDefault(KITS[0].id);
+  } else st.drums = D0;
+  if (SOUNDS[st.sound] && SOUNDS[st.sound].kit) { if (!savedDrums) st.drums.kit = { id: st.sound }; st.sound = MEL[0].id; }
+  if (st.inst !== 'drums') st.inst = 'player';
+}
 let lib = null, libSounds = [], libPacks = [], cur = null;   // cur: the library sound playing (its names and colours)
 const CATNAMES = Array.from({ length: 7 }, (_, i) => eng.str(eng.E.g_cat_name(i)));   // the engine's categories by number
 const catName = (c) => CATNAMES[c] || CATNAMES[0];
@@ -77,8 +93,10 @@ async function setLib(key, quiet) {             // one of the person's own: deco
   const s = libSounds.find((x) => x.id === key);
   if (!s) { if (st.lib === key) { st.lib = null; save(); } return; }
   st.lib = key; st.pack = s.pack; save();
-  $('soundName').textContent = s.name; $('soundCat').textContent = 'LOADING…';
-  $('soundSwatch').style.background = `linear-gradient(90deg, ${hex(s.col[0])}, ${hex(s.col[1])})`;
+  if (st.inst !== 'drums') {
+    $('soundName').textContent = s.name; $('soundCat').textContent = 'LOADING…';
+    $('soundSwatch').style.background = `linear-gradient(90deg, ${hex(s.col[0])}, ${hex(s.col[1])})`;
+  }
   try {
     let id = eng.soundIdOf(key);
     if (id < 0) id = await eng.putSound(await lib.prepare(key));
@@ -93,29 +111,37 @@ async function setLib(key, quiet) {             // one of the person's own: deco
   }
 }
 function showSound() {
+  if (st.inst === 'drums') return;                // (the header shows the drums' kit)
   const s = info();
   $('soundName').textContent = s.name;
   $('soundCat').textContent = st.lib ? `${s.pack} · ${s.cat}` : s.kit ? 'KIT' : s.cat;
   $('soundSwatch').style.background = `linear-gradient(90deg, ${s.col[0]}, ${s.col[1]})`;
 }
-const libOrder = () => libSounds.slice().sort((a, b) => a.pack.localeCompare(b.pack) || a.name.localeCompare(b.name));
-function step(d) {                              // ◀ ▶: through the built-in sounds, or through one's own
+// a person's own sounds for what is showing: the kits in DRUMS, everything else in the PLAYER
+const mineKind = () => (st.inst === 'drums' ? (s) => s.kind === 'kit' : (s) => s.kind !== 'kit');
+const libOrder = () => libSounds.filter(mineKind()).sort((a, b) => a.pack.localeCompare(b.pack) || a.name.localeCompare(b.name));
+function step(d) {                              // ◀ ▶: through the built-in sounds, or through one's own; in DRUMS the kits
+  if (st.inst === 'drums') { drums.stepKit(d); return; }
   if (st.lib) { const L = libOrder(), i = L.findIndex((x) => x.id === st.lib); if (L.length) setLib(L[(i + d + L.length) % L.length].id); return; }
-  setSound((st.sound + d + SOUNDS.length) % SOUNDS.length);
+  const i = MEL.findIndex((s) => s.id === st.sound);
+  setSound(MEL[(i + d + MEL.length) % MEL.length].id);
 }
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 $('soundBtn').onclick = () => openBrowser();
-const MINE = 'MY SOUNDS';
-const CATS = [...new Set(SOUNDS.map((s) => (s.kit ? 'KITS' : s.cat))), MINE];
+const MINE = 'MY SOUNDS', MYKITS = 'MY KITS';
+const CATS = [...new Set(MEL.map((s) => s.cat)), MINE];
+let kcat = '';                                   // the kit browser's page (DRUMS): KITS or MY KITS
 function openBrowser(cat) {
+  if (st.inst === 'drums') { openKits(cat); return; }
   const cats = $('cats'); cats.innerHTML = '';
-  const c0 = info(); st.cat = cat || (st.lib ? MINE : c0.kit ? 'KITS' : c0.cat);
+  const c0 = info(); st.cat = cat || (st.lib ? MINE : c0.cat);
+  if (!CATS.includes(st.cat)) st.cat = CATS[0];
   for (const c of CATS) { const b = document.createElement('button'); b.textContent = c; b.className = (c === st.cat ? 'sel' : '') + (c === MINE ? ' mine' : ''); b.onclick = () => openBrowser(c); cats.appendChild(b); }
   const list = $('list'); list.innerHTML = '';
   $('mine').classList.toggle('hidden', st.cat !== MINE);
   if (st.cat === MINE) renderMine(list);
-  else for (const s of SOUNDS.filter((s) => (s.kit ? 'KITS' : s.cat) === st.cat)) {
+  else for (const s of MEL.filter((s) => s.cat === st.cat)) {
     const b = document.createElement('button'); b.className = 'item' + (!st.lib && s.id === st.sound ? ' sel' : '');
     b.innerHTML = `<div class="sw" style="background:linear-gradient(90deg,${s.col[0]},${s.col[1]})"></div><div class="t"></div><div class="m"></div>`;
     b.querySelector('.t').textContent = s.name; b.querySelector('.m').textContent = s.macros.join(' · ');
@@ -124,27 +150,50 @@ function openBrowser(cat) {
   }
   $('browser').classList.remove('hidden');
 }
+function openKits(cat) {                         // DRUMS: the built-in kits, and one's own
+  const cats = $('cats'); cats.innerHTML = '';
+  const k = st.drums.kit;
+  kcat = cat || kcat || (k.lib != null ? MYKITS : 'KITS');
+  for (const c of ['KITS', MYKITS]) { const b = document.createElement('button'); b.textContent = c; b.className = (c === kcat ? 'sel' : '') + (c === MYKITS ? ' mine' : ''); b.onclick = () => openKits(c); cats.appendChild(b); }
+  const list = $('list'); list.innerHTML = '';
+  $('mine').classList.toggle('hidden', kcat !== MYKITS);
+  if (kcat === MYKITS) renderMine(list);
+  else for (const s of KITS) {
+    const b = document.createElement('button'); b.className = 'item' + (k.lib == null && k.id === s.id ? ' sel' : '');
+    b.innerHTML = `<div class="sw" style="background:linear-gradient(90deg,${s.col[0]},${s.col[1]})"></div><div class="t"></div><div class="m"></div>`;
+    b.querySelector('.t').textContent = s.name; b.querySelector('.m').textContent = eng.kitPads(s.id).map((p) => p.name).filter(Boolean).slice(0, 6).join(' · ');
+    b.onclick = async () => { await drums.setKit({ id: s.id }); openKits(kcat); };
+    list.appendChild(b);
+  }
+  $('browser').classList.remove('hidden');
+}
+const reopen = () => (st.inst === 'drums' ? openKits(MYKITS) : openBrowser(MINE));
 $('bclose').onclick = () => $('browser').classList.add('hidden');
 
 // ---- MY SOUNDS: the person's own, by pack; added from zips in the Files app, kept on this iPad -------------------
 function renderMine(list) {
   const packs = $('packs'); packs.innerHTML = '';
-  const sel = st.pack && libPacks.some((p) => p.id === st.pack) ? st.pack : '';
-  const chip = (id, label) => { const b = document.createElement('button'); b.textContent = label; b.className = id === sel ? 'sel' : ''; b.onclick = () => { st.pack = id; save(); openBrowser(MINE); }; packs.appendChild(b); };
-  if (libPacks.length) chip('', 'ALL');
-  for (const p of libPacks.slice().sort((a, b) => a.name.localeCompare(b.name))) chip(p.id, `${p.name} (${p.sounds})`);
+  const kits = st.inst === 'drums', mine = libOrder(), n = new Map();
+  for (const s of mine) n.set(s.pack, (n.get(s.pack) || 0) + 1);
+  const shown = libPacks.filter((p) => n.has(p.id));
+  const sel = st.pack && shown.some((p) => p.id === st.pack) ? st.pack : '';
+  const chip = (id, label) => { const b = document.createElement('button'); b.textContent = label; b.className = id === sel ? 'sel' : ''; b.onclick = () => { st.pack = id; save(); reopen(); }; packs.appendChild(b); };
+  if (shown.length) chip('', 'ALL');
+  for (const p of shown.sort((a, b) => a.name.localeCompare(b.name))) chip(p.id, `${p.name} (${n.get(p.id)})`);
   $('removePack').classList.toggle('hidden', !sel);
   $('removePack').textContent = 'REMOVE ' + (libPacks.find((p) => p.id === sel)?.name || '').toUpperCase();
   if (!lib) { list.innerHTML = '<div class="empty">This browser keeps no storage for this page (a private window?), so your own sounds cannot be kept here.</div>'; return; }
-  if (!libSounds.length) { list.innerHTML = $('mineHelp').innerHTML; return; }
-  for (const s of libOrder().filter((x) => !sel || x.pack === sel)) {
-    const b = document.createElement('button'); b.className = 'item' + (st.lib === s.id ? ' sel' : '');
+  if (!mine.length) { list.innerHTML = $(kits ? 'kitsHelp' : 'mineHelp').innerHTML; return; }
+  const dk = st.drums.kit;
+  for (const s of mine.filter((x) => !sel || x.pack === sel)) {
+    const on = kits ? dk.lib === s.id : st.lib === s.id;
+    const b = document.createElement('button'); b.className = 'item' + (on ? ' sel' : '');
     b.innerHTML = '<div class="sw"></div><div class="t"></div><div class="m"></div><div class="d"></div>';
     b.querySelector('.sw').style.background = `linear-gradient(90deg,${hex(s.col[0])},${hex(s.col[1])})`;
     b.querySelector('.t').textContent = s.name;
     b.querySelector('.m').textContent = `${s.pack} · ${s.kind === 'kit' ? 'KIT' : catName(s.cat)}`;
     b.querySelector('.d').textContent = s.desc || '';
-    b.onclick = () => { setLib(s.id); openBrowser(MINE); };
+    b.onclick = kits ? async () => { await drums.setKit({ lib: s.id }); openKits(MYKITS); } : () => { setLib(s.id); openBrowser(MINE); };
     list.appendChild(b);
   }
 }
@@ -161,19 +210,22 @@ $('addFiles').onchange = async (e) => {
   note(lines.join('\n'));
   const added = rep.flatMap((r) => r.packs).find((p) => p.sounds);
   if (added) st.pack = added.id;
-  openBrowser(MINE);
+  await drums.libChanged();
+  reopen();
 };
 (function removeBtn() {
   const b = $('removePack'); let armed = 0;
   b.onclick = async () => {
-    if (!armed) { armed = setTimeout(() => { armed = 0; openBrowser(MINE); }, 3000); b.textContent = 'TAP AGAIN TO REMOVE'; return; }
+    if (!armed) { armed = setTimeout(() => { armed = 0; reopen(); }, 3000); b.textContent = 'TAP AGAIN TO REMOVE'; return; }
     clearTimeout(armed); armed = 0;
     const id = st.pack;
-    if (st.lib && libSounds.find((x) => x.id === st.lib)?.pack === id) setSound(0);   // (it plays a built-in one first)
-    for (const s of libSounds.filter((x) => x.pack === id)) { const k = eng.soundIdOf(s.id); if (k >= 0) eng.clearSlot(k - eng.builtin); }
+    if (st.lib && libSounds.find((x) => x.id === st.lib)?.pack === id) setSound(MEL[0].id);   // (it plays a built-in one first)
+    const gone = libSounds.filter((x) => x.pack === id);
     await lib.remove(id);
     libSounds = await lib.sounds(); libPacks = await lib.packs(); st.pack = ''; save();
-    openBrowser(MINE);
+    await drums.libChanged();                     // (the drums let go of its kits and parts first)
+    for (const s of gone) { const k = eng.soundIdOf(s.id); if (k >= 0) eng.clearSlot(k - eng.builtin); }
+    reopen();
   };
 })();
 function note(text) {                           // a short message over the page (tap it away)
@@ -182,9 +234,13 @@ function note(text) {                           // a short message over the page
 }
 $('note').onclick = () => $('note').classList.add('hidden');
 
-// ---- tabs --------------------------------------------------------------------------------------------------------
+// ---- tabs (the PLAYER's: SOUND, CHORDS, ARP, FX; the DRUMS': PADS, GROOVE, FX) ----------------------------------
+const TABS = { player: ['player', 'chords', 'arp', 'fx'], drums: ['pads', 'groove', 'fx'] };
 function selTab(t) {
-  st.tab = t; save();
+  const d = st.inst === 'drums', L = TABS[d ? 'drums' : 'player'];
+  if (!L.includes(t)) t = L[0];
+  if (d) st.drums.tab = t; else st.tab = t;
+  save();
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('sel', b.dataset.tab === t));
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('sel', p.id === 'panel-' + t));
   if (t === 'arp') renderRings();
@@ -356,13 +412,16 @@ function refreshGrid() {
   $('octVal').textContent = (st.oct > 0 ? '+' : '') + st.oct; toggle($('hide'), st.hide);
   surface.layout();
 }
+let drums = null;                                // (DRUMS: made below, once the surface is)
 const surface = new Surface($('grid'), {
   cells: () => {
+    if (drums && st.inst === 'drums') return drums.cells();
     const s = info(), n = eng.gridN();
     if (s.kit) { const pads = eng.kitPads(st.sound); return { n, note: (c, r) => eng.gridNote(T, c, r), fill: (c, r) => pads[r * 4 + c].col, label: (c, r) => pads[r * 4 + c].name }; }
     return { n, note: (c, r) => eng.gridNote(T, c, r), fill: (c, r) => noteFill(eng.gridNote(T, c, r)) };
   },
   emit: (s, d1, d2) => eng.midi(s, d1, d2, true),
+  onTouch: (v) => { if (drums && st.inst === 'drums') drums.touched(v.cell); },   // DRUMS: a pad touched is the one its knobs show
 });
 function noteFill(note) {
   if (note < 0) return '#101118';
@@ -395,6 +454,12 @@ $('hide').onclick = () => { st.hide ^= 1; eng.set(S.PAD_NOTES, 0, st.hide); save
 let lastChordN = -1;
 eng.onSnap((raw) => {
   const s = readSnap(raw, NV);
+  drums.onSnap(s);
+  if (st.inst === 'drums') surface.setGlow(drums.glow(s), '#ffffff');
+  else glowPlayer(s);
+  fxGlow.forEach((g, i) => { if (!g) return; const f = s.fx[i], a = Math.max(f.lvl, f.tail * 0.6); g.style.background = `rgba(255,255,255,${(0.22 * a).toFixed(3)})`; });
+});
+function glowPlayer(s) {
   const g = surface.o.cells(), map = new Map();
   const cellsOf = new Map();
   for (let r = 0; r < g.n; r++) for (let c = 0; c < g.n; c++) { const n = g.note(c, r); if (!cellsOf.has(n)) cellsOf.set(n, []); cellsOf.get(n).push(c + ',' + r); }
@@ -409,10 +474,9 @@ eng.onSnap((raw) => {
     if (lastChordN >= 0 && s.chord.deg >= 0 && degEls[s.chord.deg]) { const el = degEls[s.chord.deg]; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 220); }
     lastChordN = s.chord.n;
   }
-  fxGlow.forEach((g, i) => { if (!g) return; const f = s.fx[i], a = Math.max(f.lvl, f.tail * 0.6); g.style.background = `rgba(255,255,255,${(0.22 * a).toFixed(3)})`; });
   const run = !!(s.arp.run & 1);
   if (run !== arpRun || s.arp.pos.some((p, i) => p !== arpPos[i])) { arpRun = run; arpPos = s.arp.pos; if (st.tab === 'arp') drawRings(); }
-});
+}
 
 // ---- MIDI: a Lightpad or a keyboard (Web MIDI: the MIDIWeb Browser app on an iPad, Chrome on a computer) ----------
 async function midi() {
@@ -433,16 +497,44 @@ async function midi() {
   } catch (e) { el.textContent = 'MIDI OFF'; }
 }
 
+// ---- DRUMS: sixteen pads of any kit's parts, and the groove (drums.js) --------------------------------------------
+drums = createDrums({ eng, st, save, note, $, surface, builtins: SOUNDS, lib: () => lib, libSounds: () => libSounds, libPacks: () => libPacks,
+  running: () => eng.running });
+function setInst(m) {                            // the header's PLAYER | DRUMS: what the screen and the header play
+  m = m === 'drums' ? 'drums' : 'player';
+  surface.releaseAll();
+  st.inst = m; save();
+  document.body.classList.toggle('mode-drums', m === 'drums');
+  document.querySelectorAll('#inst button').forEach((b) => b.classList.toggle('sel', b.dataset.inst === m));
+  eng.post(PE.SELECT, m === 'drums' ? DT : T, 0);
+  $('browser').classList.add('hidden'); $('parts').classList.add('hidden');
+  if (m === 'drums') { drums.render(); selTab(st.drums.tab); } else { showSound(); selTab(st.tab); }
+  surface.layout();
+}
+document.querySelectorAll('#inst button').forEach((b) => (b.onclick = () => { if (b.dataset.inst !== st.inst) setInst(b.dataset.inst); }));
+
 // ---- start --------------------------------------------------------------------------------------------------------
 const wantLib = st.lib;
-if (wantLib) { st.lib = null; st.sound = 0; eng.set(S.SOUND, T, 0); }   // (until the library has it again)
-showSound(); renderMacros(); chordsUI(); renderDegrees(); arpUI(); renderRings(); renderFx(); refreshGrid(); selTab(st.tab || 'player'); tabLights();
+if (wantLib) { st.lib = null; st.sound = MEL[0].id; eng.set(S.SOUND, T, st.sound); }   // (until the library has it again)
+eng.set(S.SOUND, T, st.sound);
+showSound(); renderMacros(); chordsUI(); renderDegrees(); arpUI(); renderRings(); renderFx(); refreshGrid(); tabLights();
+setInst(st.inst);
 $('go').onclick = async () => {
   try { await eng.start(); } catch (e) { $('go').textContent = 'Sound could not start: ' + e.message; return; }
+  eng.post(PE.SELECT, st.inst === 'drums' ? DT : T, 0);   // (the playing copy starts with the settings, not with this)
   $('start').classList.add('hidden');
   midi();
 };
 try { lib = await Library.open(); libSounds = await lib.sounds(); libPacks = await lib.packs(); } catch (e) { lib = null; }
-if (wantLib && lib) setLib(wantLib, true);       // (the last sound of one's own, back: it waits for the start if need be)
+if (wantLib && lib) {                            // the last sound of one's own, back (it waits for the start if need be)
+  const s = libSounds.find((x) => x.id === wantLib);
+  if (s && s.kind === 'kit') {                   // (0.2 played kits in the Player: that kit is now the drums')
+    if (!savedDrums) { st.drums.kit = { lib: wantLib }; st.drums.lanesSet = false; }
+    save();
+  } else setLib(wantLib, true);
+}
+await drums.libChanged();
+drums.applyAll();                                // (the kit and its parts: one's own are read from the library first)
 addEventListener('resize', () => { surface.layout(); drawRings(); });
-window.__atelier = { eng, st, surface, get lib() { return lib; }, setLib, get cur() { return cur; }, decodes };
+window.__atelier = { eng, st, surface, drums, setInst, get lib() { return lib; }, setLib, get cur() { return cur; }, decodes,
+  readSnap: (raw) => readSnap(raw, NV) };

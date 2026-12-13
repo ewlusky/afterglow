@@ -64,6 +64,16 @@ static float f_sqrt(float x)
   return y;
 }
 static inline float snap0(float x) { return (x < 1e-9f && x > -1e-9f) ? 0.0f : x; }
+#ifdef AG_PARTS
+static float f_log2(float x)                               /* x > 0; right to about a ten-thousandth */
+{
+  fbits b; b.f = x;
+  int e = (int)((b.u >> 23) & 255u) - 127;
+  b.u = (b.u & 0x7FFFFFu) | 0x3F800000u;                   /* the mantissa, 1..2 */
+  float m = b.f;
+  return (float)e - 1.7417939f + (2.8212026f + (-1.4699568f + (0.44717955f - 0.056570851f * m) * m) * m) * m;
+}
+#endif
 static inline float noise(uint32_t *s) { uint32_t x = *s; x ^= x << 13; x ^= x >> 17; x ^= x << 5; *s = x; return (float)(int32_t)x * (1.0f / 2147483648.0f); }
 static inline float pblep(float t, float dt)
 {
@@ -225,9 +235,128 @@ typedef struct {
 #endif
   float amp;                                              /* for the screen */
   uint8_t wait;                                           /* (0.4) control steps of its first block it waits before it sounds */
+#ifdef AG_PARTS
+  uint8_t part, dj;                                       /* the pad it plays as (0: none, else the pad + 1); its TONE's
+                                                             filter now: 0 none, 1 a low-pass, 2 a high-pass */
+  float djc, dj1, dj2, dj3, dj4;                          /* that filter's cutoff (a note number, gliding) and its state */
+  float pdg, pfl, ppk, psg, plg;                          /* DECAY: the fade's gain; the tail's lift: the level, its peak,
+                                                             the lift; LEVEL's gain, as the last step left it */
+#endif
 } voice;
 static voice V[AG_VOICES];
 static uint32_t v_age;
+
+#ifdef AG_PARTS
+#ifndef AG_PCM
+#error "AG_PARTS is the iPad's (AG_PCM) build's"
+#endif
+/* ================================================================ parts (ATELIER Drums) ========================== */
+/* A kit track's pads as parts (ag_engine.h): what each pad plays and how. Written between blocks (the page's settings),
+   read by the voices every control step, so a part's knobs move a drum that is already ringing. */
+typedef struct { int32_t sound; int8_t pad, role; float pitch, decay, tone, level; } part_t;
+static part_t PT[AG_TRACKS][16];
+static int32_t PT_ON[AG_TRACKS];
+static void parts_reset(int t)                             /* every pad its own kit's, as it was made */
+{
+  for (int p = 0; p < 16; p++) {
+    part_t *q = &PT[t & 3][p];
+    q->sound = -1; q->pad = (int8_t)p; q->role = AGR_NONE; q->pitch = 0; q->decay = 0; q->tone = 0; q->level = 0.8f;
+  }
+}
+void ag_parts_on(int track, int on) { PT_ON[track & 3] = on ? 1 : 0; }
+int ag_parts_are_on(int track) { return PT_ON[track & 3]; }
+void ag_part_set(int track, int pad, int what, float v)
+{
+  if (pad < 0 || pad > 15 || v != v) return;
+  part_t *q = &PT[track & 3][pad];
+  int iv = (int)(v < 0 ? v - 0.5f : v + 0.5f);
+  switch (what) {
+  case AGP_SOUND: q->sound = iv < 0 ? -1 : iv; break;      /* (-1: the track's own kit) */
+  case AGP_PAD: q->pad = (int8_t)(iv & 15); break;
+  case AGP_PITCH: q->pitch = f_clamp(v, -24.0f, 24.0f); break;
+  case AGP_DECAY: q->decay = f_clamp(v, -1.0f, 1.0f); break;
+  case AGP_TONE: q->tone = f_clamp(v, -1.0f, 1.0f); break;
+  case AGP_LEVEL: q->level = f_clamp(v, 0.0f, 1.0f); break;
+  case AGP_ROLE: q->role = (int8_t)(iv > 0 && iv < AGR_N ? iv : AGR_NONE); break;
+  default: break;
+  }
+}
+float ag_part_get(int track, int pad, int what)
+{
+  if (pad < 0 || pad > 15) return 0;
+  const part_t *q = &PT[track & 3][pad];
+  switch (what) {
+  case AGP_SOUND: return (float)q->sound;
+  case AGP_PAD: return (float)q->pad;
+  case AGP_PITCH: return q->pitch;
+  case AGP_DECAY: return q->decay;
+  case AGP_TONE: return q->tone;
+  case AGP_LEVEL: return q->level;
+  case AGP_ROLE: return (float)q->role;
+  default: return 0;
+  }
+}
+int ag_part_role(int track, int pad) { return PT_ON[track & 3] && pad >= 0 && pad < 16 ? PT[track & 3][pad].role : AGR_NONE; }
+static inline float part_level(float l) { return l * l * 1.5625f; }   /* (as a track's level: 0.8 is as made) */
+
+/* A part's knobs on one control step of its voice (n frames of y, and of yR for a stereo sample's right channel; a
+   synthesised drum's decay is its own, voice_drum's). -> 0 when the voice has faded away.
+   DECAY under the middle: a fade after a short hold, from about 20 ms at the bottom to seconds near the middle. Over it,
+   the tail lifted, as a transient shaper's sustain: the further the sound has fallen from its peak, the more it is
+   raised (at the top a tail 24 dB down comes up 12 dB, never more), so a short sample rings longer without its hit
+   getting louder.
+   TONE: a low-pass closing under the middle, a high-pass opening over it (a DJ's filter, a little resonant at its ends).
+   Each filter comes in from silence at the end where it lets everything through, so crossing the middle makes no step.
+   LEVEL: as a track's level. */
+static int part_post(voice *v, const part_t *pp, float *y, float *yR, int n, int sample)
+{
+  int i, alive = 1;
+  float g0 = v->psg * v->plg, g1 = 1.0f, d = pp->decay;
+  if (sample && d < -0.01f) {
+    float tau = 0.02f * f_exp2(8.0f * (1.0f + d));
+    if (v->t > 0.01f) v->pdg *= f_exp2(-1.442695f * (float)n * ISR / tau);
+    if (v->pdg < 0.001f) alive = 0;
+    g1 = v->pdg;
+  } else if (sample && d > 0.01f) {
+    float m = 0;
+    for (i = 0; i < n; i++) { float a = f_abs(y[i]); if (a > m) m = a; }
+    if (yR) for (i = 0; i < n; i++) { float a = f_abs(yR[i]); if (a > m) m = a; }
+    v->pfl = m > v->pfl ? m : v->pfl * 0.9f;
+    if (v->pfl > v->ppk) v->ppk = v->pfl;
+    float lo = v->ppk * 0.004f, r = v->ppk > 1e-7f ? v->ppk / (v->pfl > lo ? v->pfl : lo) : 1.0f;
+    float lift = f_exp2(0.5f * d * f_log2(r < 1.0f ? 1.0f : r));
+    if (lift > 4.0f) lift = 4.0f;
+    g1 = v->pdg = v->pdg + (lift - v->pdg) * 0.15f;
+  } else if (sample) g1 = v->pdg = v->pdg + (1.0f - v->pdg) * 0.15f;
+  v->psg = g1;
+  float lg = part_level(pp->level);
+  v->plg += (lg - v->plg) * 0.3f;
+  g1 *= v->plg;
+  if (g0 != 1.0f || g1 != 1.0f) {
+    float g = g0, dg = (g1 - g0) * (1.0f / (float)n);
+    for (i = 0; i < n; i++) { g += dg; y[i] *= g; }
+    if (yR) { g = g0; for (i = 0; i < n; i++) { g += dg; yR[i] *= g; } }
+  }
+  /* TONE */
+  float tone = pp->tone;
+  int mode = tone < -0.02f ? 1 : tone > 0.02f ? 2 : 0;
+  if (mode != v->dj) { v->dj = (uint8_t)mode; v->dj1 = v->dj2 = v->dj3 = v->dj4 = 0; v->djc = mode == 1 ? 136.0f : 16.0f; }
+  if (mode) {
+    float want = mode == 1 ? 136.0f + tone * 92.0f : 16.0f + tone * 92.0f;
+    v->djc += (want - v->djc) * 0.3f;
+    svfc c; svf_set(&c, f_mtof(v->djc), 0.75f + 0.9f * f_abs(tone));
+    float i1 = v->dj1, i2 = v->dj2, v1, v2;
+    for (i = 0; i < n; i++) { float in = y[i]; SVF_STEP(i1, i2, c.a1, c.a2, c.a3, in, v1, v2); y[i] = mode == 1 ? v2 : in - c.k * v1 - v2; }
+    v->dj1 = snap0(i1); v->dj2 = snap0(i2);
+    if (yR) {
+      i1 = v->dj3; i2 = v->dj4;
+      for (i = 0; i < n; i++) { float in = yR[i]; SVF_STEP(i1, i2, c.a1, c.a2, c.a3, in, v1, v2); yR[i] = mode == 1 ? v2 : in - c.k * v1 - v2; }
+      v->dj3 = snap0(i1); v->dj4 = snap0(i2);
+    }
+  }
+  return alive;
+}
+#endif
 
 /* ================================================================ a bank's samples =============================== */
 #ifndef AG_PCM
@@ -536,6 +665,25 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
 #endif
   const ag_sound *s = track_sound(track);
   voice *v;
+#ifdef AG_PARTS
+  if (s->kit && PT_ON[track]) {                            /* a pad as its part: any kit's pad, with its own knobs */
+    int p = drum_of(note);
+    const part_t *pp = &PT[track][p];
+    const ag_sound *ps = pp->sound >= 0 ? SND(pp->sound) : s;
+    int src = pp->pad & 15;
+    if (!ps->kit) { ps = s; src = p; }                     /* (its kit is no longer there: the track's own pad) */
+    if (pp->role == AGR_HAT)                               /* a closed hat chokes the open ones */
+      for (int i = 0; i < AG_VOICES; i++)
+        if (V[i].on && V[i].track == track && V[i].part && PT[track][V[i].part - 1].role == AGR_OPEN) V[i].choke = 1;
+    v = &V[voice_alloc(track)];
+    voice_start(v, ps, track, 36 + src, strike, id);
+    if (v->on) {
+      v->part = (uint8_t)(p + 1); v->note = (int8_t)(36 + p);   /* (the screen lights the pad it was played on) */
+      v->pdg = 1; v->psg = 1; v->plg = part_level(pp->level);
+    }
+    return;
+  }
+#endif
   if (s->kit) {
     int d = drum_of(note);
     if (s->wa != W_SMP && (d == 6 || d == 8))              /* a closed hat chokes the open one */
@@ -691,6 +839,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   const float dts = (float)n * ISR;
   float src[S_N], D[D_N], lvl = 1.0f;
   int i;
+#ifdef AG_PARTS
+  const part_t *pp = v->part ? &PT[v->track][v->part - 1] : 0;
+#endif
   if (v->choke && v->st1 && v->st1 != 3) { v->gate = 0; v->st1 = 3; v->r1c = f_coef(0.004f, SR); }   /* (a sampled kit's) */
   /* the touch, the second envelope, the LFO, the vibrato */
   v->press += (v->press_t - v->press) * 0.22f; v->press = snap0(v->press);
@@ -747,6 +898,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   } else v->pitch = v->target;
   float vib = f_clamp(D[D_VIB], 0.0f, 2.0f) * fsin(v->vph);
   float p = v->pitch + v->bend + s->e2pitch * e2 + s->lvib * ld * lfo + D[D_PITCH] * 12.0f + D[D_FINE] + vib;
+#ifdef AG_PARTS
+  if (pp) p += pp->pitch;
+#endif
   float f = f_mtof(p); if (f > SR * 0.45f) f = SR * 0.45f;
   float dta = f * ISR;
   if (v->dta <= 0) v->dta = dta;
@@ -866,6 +1020,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     yR[i] = outR * e1 * g0;
 #endif
   }
+#ifdef AG_PARTS
+  if (pp && !part_post(v, pp, y, two ? yR : 0, n, v->smp)) st = 0;
+#endif
 #ifdef AG_PCM
   if (two) {                                               /* a stereo sample: the pan a balance; the sends get both, as one */
     for (i = 0; i < n; i++) { gl0 += dgl; gr0 += dgr; L[i] += y[i] * gl0; R[i] += yR[i] * gr0; y[i] = 0.5f * (y[i] + yR[i]); }
@@ -901,6 +1058,10 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
   v->press += (v->press_t - v->press) * 0.22f;
   float decm = kt->decay * f_exp2(v->slide * 1.6f + t->mb[1] * 1.3f) * (v->choke ? 0.12f : 1.0f);
   float pr = f_exp2((v->bend + t->mb[0] * 7.0f) * (1.0f / 12.0f)) * kt->pitch;
+#ifdef AG_PARTS
+  const part_t *pp = v->part ? &PT[v->track][v->part - 1] : 0;
+  if (pp) { decm *= f_exp2(pp->decay < 0 ? 3.0f * pp->decay : 2.0f * pp->decay); pr *= f_exp2(pp->pitch * (1.0f / 12.0f)); }
+#endif
   float tco = f_coef(d->tdec * decm * 0.45f, SR), nco = f_coef(d->ndec * decm * (v->gate || v->drum != 10 ? 1.0f : 0.25f) * 0.45f, SR);
   float sw = d->sweep * kt->sweep, swc = f_coef(d->tsw * 0.6f, SR);
   float f0 = d->f0 * pr * f_exp2(v->slide * 0.25f) * ISR;
@@ -938,6 +1099,9 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
     }
     y[i] = out * g;
   }
+#ifdef AG_PARTS
+  if (pp) part_post(v, pp, y, 0, n, 0);
+#endif
   v->f1 = snap0(ic1); v->f2 = snap0(ic2); v->d_ta = d_ta; v->d_na = d_na; v->d_ph = d_ph; v->nz = nz;
   v->d_t += dts;
   float pan = f_clamp(t->pan + (float)((v->drum & 3) - 1.5f) * 0.12f, -1.0f, 1.0f);
@@ -1045,6 +1209,9 @@ void ag_engine_init(float sr)
   beat_len = sr * 60.0f / 100.0f;
   ec_time = beat_len * 0.375f; while (ec_time > AG_ECHO_N - 8) ec_time *= 0.5f;
   ag_voice_limit = AG_VOICES;
+#ifdef AG_PARTS
+  for (int t = 0; t < AG_TRACKS; t++) { parts_reset(t); PT_ON[t] = 0; }
+#endif
   fx_init();
 }
 

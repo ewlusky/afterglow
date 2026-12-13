@@ -564,6 +564,10 @@ static void demo_block(int frames)
 
 /* ================================================================ the loops (0.4) =================================== */
 #include "ag_loops.h"
+#ifdef AG_GROOVE
+/* ================================================================ the groove (the iPad's) ========================== */
+#include "ag_groove.h"
+#endif
 
 /* ================================================================ the block ========================================= */
 void agp_init(float sr)
@@ -573,6 +577,9 @@ void agp_init(float sr)
   mods_init();
   lp_init();
   scr_reset();
+#ifdef AG_GROOVE
+  gv_init();
+#endif
   agp_st.bend_st = (int32_t)bend_learned;
 }
 void agp_block(int frames)
@@ -591,7 +598,17 @@ void agp_block(int frames)
     else if (ev == PE_SIDE) { select_track((sel + 1) & (AG_TRACKS - 1)); say(SAY_SIDE, sel); }
     else if (ev == PE_SUSTAIN) { if ((a != 0) != sustain) { sustain_set(a != 0); say(SAY_SUSTAIN, a != 0); } }
     else if (ev == PE_TRACK_OFF) track_off(a);
-    else if (ev == PE_PANIC) { if (tp_run || tp_cin) clock_stop(); demo_stop(); release_all(1); ag_fx_off(1); agp_st.fingers = 0; }
+    else if (ev == PE_PANIC) {
+      if (tp_run || tp_cin) clock_stop();
+      demo_stop(); release_all(1); ag_fx_off(1); agp_st.fingers = 0;
+#ifdef AG_GROOVE
+      gv_halt(); gv_fill_set(0); gv_crash = 0;
+#endif
+    }
+#ifdef AG_GROOVE
+    else if (ev == PE_GROOVE) gv_transport(a != 0);
+    else if (ev == PE_FILL) gv_fill_set(a != 0);
+#endif
     else if (ev == PE_REC) lp_rec(a);
     else if (ev == PE_UNDO) lp_undo(a);
     else if (ev == PE_CLEAR) lp_clear(a, 0);

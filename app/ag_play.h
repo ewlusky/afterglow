@@ -68,6 +68,23 @@ enum { AGL_CLICK_REC, AGL_CLICK_ON, AGL_CLICK_COUNT, AGL_CLICK_OFF, AGL_CLICKS }
 #define AGL_MAX_BARS 8                /* the first loop's longest: it closes by itself there */
 extern const char *const AGL_CLICK_NAME[AGL_CLICKS];
 
+#ifdef AG_GROOVE
+/* (the iPad's ATELIER Drums: ag_groove.h) a drummer for a kit track, on the loops' clock: a style's two bars of weights,
+   four faders for how busy each group is, its lanes (the pads it plays), SWING, VARY, and FILL (PE_FILL) */
+enum { AGG_KICK, AGG_SNARE, AGG_HATS, AGG_PERC, AGG_GROUPS };
+#define AGG_STYLES 5
+extern const char *const AGG_STYLE_NAME[AGG_STYLES];
+typedef struct {
+  volatile int32_t track;             /* the track it plays (a kit with its parts on: ag_engine.h AG_PARTS) */
+  volatile int32_t style;             /* 0..AGG_STYLES-1 */
+  volatile float dens[AGG_GROUPS];    /* how busy each group is, 0 (silent) .. 1 */
+  volatile float swing;               /* 0 straight .. 1 every second sixteenth half a step late (a dotted feel) */
+  volatile float vary;                /* 0 every bar alike .. 1 the bars of its four-bar phrase differ the most */
+  volatile uint32_t lanes;            /* bit p: pad p plays in the groove */
+} agp_groove_t;
+void agp_groove_defaults(void);       /* (agp_set.gv as it comes: BREAK, the faders part way, every lane in) */
+#endif
+
 /* ---- what the main loop sets (it alone writes these) --------------------------------------------------------- */
 typedef struct {
   volatile int32_t key_press;         /* 1: a key's own pressure counts (the FM-1's keys feel it) */
@@ -83,6 +100,9 @@ typedef struct {
   agp_chords_t ch[AG_TRACKS];         /* (0.3) each track's Smart Chords */
   agp_arp_t arp[AG_TRACKS];           /* (0.3) and its arp */
   volatile int32_t click;             /* (0.4) the loops' click: AGL_CLICK_* */
+#ifdef AG_GROOVE
+  agp_groove_t gv;                    /* (the iPad's ATELIER Drums) the groove */
+#endif
 } agp_set_t;
 extern agp_set_t agp_set;
 
@@ -120,8 +140,13 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
                                          128 none; a string takes the pressure alone) */
        PE_SCR_OFF,                    /* the finger lets go: a = the finger, b = how fast (0..255); with strings still to come,
                                          they are plucked first and all let go a gap after the last */
-       PE_SCR_GAP };                  /* the strings that follow for finger a (one report's): b ms apart (1..30), each after the
+       PE_SCR_GAP,                    /* the strings that follow for finger a (one report's): b ms apart (1..30), each after the
                                          one before (a strum, not a block chord, however often the pad reports) */
+       PE_GROOVE,                     /* (the iPad's, AG_GROOVE) a = 1: the groove plays (the clock starts, or it joins the
+                                         clock that runs); 0: it stops (and the clock, if no loop plays) */
+       PE_FILL,                       /* a = 1: the groove's snares and toms play a fill while it is held; 0: let go (the
+                                         next bar opens with a crash) */
+       PE_LAST = PE_FILL };
 void agp_post(int ev, int a, int b);  /* the app's 1 kHz tick, or the main loop with the tick locked out (a: 0..255,
                                          b: 0..65535) */
 
@@ -161,6 +186,11 @@ typedef struct {
   volatile int32_t lp_st[AG_TRACKS], lp_bars[AG_TRACKS], lp_layers[AG_TRACKS], lp_pos[AG_TRACKS];
   volatile int32_t lp_rec, lp_target, lp_mem, lp_any;
   volatile uint32_t lp_notes;         /* notes the loops played (a test counts them) */
+#ifdef AG_GROOVE
+  volatile int32_t gv_run, gv_step, gv_bar, gv_fill;   /* the groove plays; its step (0..31, two bars of sixteenths),
+                                         the bars it has played, a fill is held */
+  volatile uint32_t gv_hits;          /* the notes it played */
+#endif
 } agp_state_t;
 extern agp_state_t agp_st;
 
