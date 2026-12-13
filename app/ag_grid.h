@@ -49,7 +49,9 @@ void agrid_touch(int curve, int floor_pc, int glow, int glow_floor_pc);   /* 'SE
 #define AGRID_SCREENS 2                                /* the program's version that has them */
 #define AGRID_COLUMNS 3                                /* (0.6) and its chord columns: 'MODE' 2 draws the words as seven
                                                           columns of three zones and a strum strip (pad/AfterglowGrid) */
-void agrid_mode(int screen);                           /* 0 play, 1 the 5 x 5, 2 the chord columns */
+#define AGRID_LANES 4                                  /* (0.7) and its arp lanes: 'MODE' 3 draws the words as three
+                                                          lanes of steps and runs their playheads itself */
+void agrid_mode(int screen);                           /* 0 play, 1 the 5 x 5, 2 the chord columns, 3 the arp lanes */
 typedef struct { uint8_t kind, id; uint16_t x, y, z; } agrid_tch;   /* kind 1 down, 2 moved, 3 up; x, y 0..2000 from
                                                                         the top left; z 0..1000 (down: the strike, moved:
                                                                         the pressure, up: the lift) */

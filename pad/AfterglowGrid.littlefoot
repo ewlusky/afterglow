@@ -28,16 +28,25 @@
                                         grid at full), floor 0..100: the least a trail glows, in percent (40)
          'BTNM' 1 or 0, 0               1: the side button also cycles the grid (as ROLI's); 0: it only reports
          'PING' n, 0                    reply 'PONG', n, version
-         'MODE' 1, 2 or 0, 0            1: a screen of the host's own (version 2): the 5 x 5 the host painted, every
+         'MODE' 1, 2, 3 or 0, 0         1: a screen of the host's own (version 2): the 5 x 5 the host painted, every
                                         touch sent to the host (below) and no notes; 2: the same, drawn as the host's
-                                        chord columns (version 3, below); 0: the grid plays again. A touch keeps the
-                                        mode it began in to its end (a note held across the change ends as a note)
+                                        chord columns (version 3, below); 3: as its arp lanes (version 4, below); 0: the
+                                        grid plays again. A touch keeps the mode it began in to its end (a note held
+                                        across the change ends as a note)
     'MODE' 2 (version 3), the heap read another way: seven columns across the top twelve rows (2 2 2 3 2 2 2 LEDs wide),
     each a scale degree's chord in three zones of three rows with a dark row under each: from the bottom the triad, the
     seventh, the ninth (whiter as they go up); under them a strip of three rows the host strums.
          heap 124 + 4 * c (c 0..6): column c, 0x80RRGGBB | held << 24 (bit 0 its triad is held, 1 its seventh, 2 its
                              ninth: drawn nearly white); without 0x80 the column is dark
          heap 152:           the strip's colour (0x80RRGGBB), heap 156: its strings (0..16), drawn as brighter lines
+    'MODE' 3 (version 4), the heap read as three lanes of five rows, an arp layer each from the top: its steps as dots,
+    eight a row two LEDs apart (16 steps: two rows, 24: three), its hits in its colour, the others dim, the step playing
+    white. The program runs the playhead itself from the host's last write, on its own millisecond clock.
+         heap 124 + 16 * l:  lane l, 0x80000000 | steps << 24 | 0xRRGGBB (steps 1..24; the host greys a muted lane and
+                             whitens one a finger holds); without 0x80000000 the lane is dark
+         heap 128 + 16 * l:  its hits, bit i step i
+         heap 132 + 16 * l:  a step's length in 1/16 ms (0: the arp is not playing, no playhead)
+         heap 136 + 16 * l:  where it was in its round when the host wrote it, in 1/16 ms
     Config items as ROLI's (4 octave, 5 transpose, 20 grid size, 22 scale, 23 hide) are read every frame.
 
     Program -> host: side button press / release as CC 102 (127 / 0) on the MPE master channel and as
@@ -51,7 +60,7 @@
 
 #include "NoteGridBase.littlefoot"
 
-const int version = 3;
+const int version = 4;
 const int Heap_pad = 124;     // int x 25: each pad's own colour and look (0xTTRRGGBB, see above)
 const int Heap_gen = 224;     // the host's redraw count
 
@@ -66,7 +75,8 @@ float trailGain, trailFloor;  // 'GLOW'
 int sweepDir, sweepLeft;      // a screen change: direction, frames to go
 int frame;
 int lastGen;
-int screenMode;               // 'MODE' 1: the host's own screen; 2: its chord columns
+int screenMode;               // 'MODE' 1: the host's own screen; 2: its chord columns; 3: its arp lanes
+int laneT0;                   // (MODE 3) when the host last wrote the heap, on this program's clock
 int screenTouches;            // a bit a touch that began on such a screen (its moves and its end go there too)
 int touchLast[16];            // each screen touch's last report: x | y << 11 | (z / 2) << 22
 
@@ -152,6 +162,7 @@ void checkConfig()
     if (getHeapByte (Heap_gen) != lastGen)
     {
         lastGen = getHeapByte (Heap_gen);
+        laneT0 = getMillisecondCounter();
         needsRebuild = true;
     }
 
@@ -209,7 +220,8 @@ int screenColour (int pad)
 void screenTrail (float x, float y, float z)
 {
     int lx = clamp (0, 14, int (x * 7.5));                                      // (clamp: low, high, value)
-    int pad = screenMode == 2 ? (y >= 1.6 ? 7 : (lx < 6 ? lx / 2 : (lx < 9 ? 3 : (lx - 1) / 2)))   // a column, the strip
+    int pad = screenMode == 3 ? clamp (0, 2, int (y * 1.5)) * 4                                     // a lane
+            : screenMode == 2 ? (y >= 1.6 ? 7 : (lx < 6 ? lx / 2 : (lx < 9 ? 3 : (lx - 1) / 2)))   // a column, the strip
                               : clamp (0, 4, int (y * 2.5)) * 5 + clamp (0, 4, int (x * 2.5));
     float level = z < trailFloor ? trailFloor : z;
     addPressurePoint (NoteGridBase_getTrailColour (screenColour (pad)), x, y, level * trailGain);
@@ -318,11 +330,46 @@ void drawColumns()
     }
 }
 
+// 'MODE' 3: the host's arp lanes, the step playing now worked out from its last write
+void drawLanes()
+{
+    for (int l = 0; l < 3; ++l)
+    {
+        int a = Heap_pad + l * 16;
+        int word = getHeapInt (a);
+        int n = (word >> 24) & 31;
+        int hits = getHeapInt (a + 4);
+        int period = getHeapInt (a + 8);
+        int cur = -1;
+
+        if (word >= 0 || n == 0)
+            continue;
+
+        if (period > 0)
+            cur = ((getHeapInt (a + 12) + (getMillisecondCounter() - laneT0) * 16) % (n * period)) / period;
+
+        int colour = word | 0xff000000;
+
+        for (int i = 0; i < n; ++i)
+        {
+            bool hit = ((hits >> i) & 1) != 0;
+            fillPixel (i == cur ? (hit ? 0xffffffff : 0xff505050) : (hit ? colour : blendARGB (colour, 0xD0000000)),
+                       (i & 7) * 2, l * 5 + 2 - (n - 1) / 8 + (i >> 3) * 2);
+        }
+    }
+}
+
 void drawPads()
 {
     if (screenMode == 2)
     {
         drawColumns();
+        return;
+    }
+
+    if (screenMode == 3)
+    {
+        drawLanes();
         return;
     }
 
@@ -508,7 +555,7 @@ void handleMessage (int p1, int p2, int p3)
     }
     else if (p1 == 0x4D4F4445)                   // 'MODE'
     {
-        screenMode = p2 == 1 || p2 == 2 ? p2 : 0;
+        screenMode = p2 >= 1 && p2 <= 3 ? p2 : 0;
     }
     else if (p1 == 0x50494E47)                   // 'PING'
     {

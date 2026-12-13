@@ -33,6 +33,11 @@ typedef struct {                         /* a track's Smart Chords and arp (ag_p
     int8_t ch_strum;                     /* -100..100 */
     uint8_t arp_on, arp_preset, arp_pat, arp_dens, arp_oct, arp_latch;
 } gw_mods_t;
+typedef struct {                         /* (0.7) a track's arp layers as the pad's ARP screen moved them on (agp_arp_t) */
+    int8_t hits[AGA_LAYERS];             /* hits added to a layer, on top of DENSITY (below 0: taken off), -32..32 */
+    uint8_t turn[AGA_LAYERS];            /* its hits turned this many steps later, 0..31 */
+    uint8_t mute, rsv;                   /* bit l: layer l is silent */
+} gw_lanes_t;
 typedef struct {
     uint32_t magic;
     gw_track_t tr[AG_TRACKS];
@@ -46,9 +51,12 @@ typedef struct {
     uint8_t fx[AG_FX_SLOTS][4];          /* (0.3) the FX slots: an effect (ag_fx.h FX_*), its X, Y and Z 0..100. A latch is
                                             not kept: an effect never comes on by itself at power-on */
     gw_mods_t md[AG_TRACKS];             /* (0.3) each track's Smart Chords and arp */
+    gw_lanes_t ln[AG_TRACKS];            /* (0.7) each track's arp layers as the ARP screen moved them on */
 } gw_set_t;
 #define GW_SET_02 ((int)offsetof(gw_set_t, fx))   /* the record as 0.1 and 0.2 saved it: kept, the FX slots as they come */
 #define GW_SET_03 ((int)offsetof(gw_set_t, md))   /* as the FX page's first build saved it: chords and arps as they come */
+#define GW_SET_06 ((int)offsetof(gw_set_t, ln))   /* as 0.3 to 0.6 saved it: the arps' layers as their presets make them */
+typedef char gw_set_06_is_156[GW_SET_06 == 156 ? 1 : -1];   /* (0.3 to 0.6 saved 156 bytes: they still load) */
 static gw_set_t gw_set;
 static uint8_t gw_dirty;                 /* changed since the last save: SAVE is lit */
 static volatile uint8_t gw_tick_on;      /* the tick reads (app_ui_init: once the keys' readings are set up) */
@@ -355,14 +363,23 @@ static void gw_load(void)                /* the saved settings, or the defaults 
 {
     uint32_t i;
     int n = plat_store_load(OBJ_SETTINGS, &gw_set, sizeof gw_set);
-    if ((n != (int)sizeof gw_set && n != GW_SET_03 && n != GW_SET_02) || gw_set.magic != GW_MAGIC) {
+    if ((n != (int)sizeof gw_set && n != GW_SET_06 && n != GW_SET_03 && n != GW_SET_02) || gw_set.magic != GW_MAGIC) {
         gw_defaults();
         return;
     }
     for (i = 0; i < AG_TRACKS; i++) {
         gw_mods_t *m = &gw_set.md[i];
-        if (n != (int)sizeof gw_set)                 /* (saved before chords and arps were in it) */
+        gw_lanes_t *ln = &gw_set.ln[i];
+        int l;
+        if (n <= GW_SET_03)                          /* (saved before chords and arps were in it) */
             gw_md_default((int)i);
+        if (n < (int)sizeof gw_set)                  /* (saved before the ARP screen: every layer as its preset has it) */
+            memset(ln, 0, sizeof *ln);
+        for (l = 0; l < AGA_LAYERS; l++) {
+            ln->hits[l] = gw_lim8(ln->hits[l], -32, 32);
+            ln->turn[l] = gw_lim(ln->turn[l], 31);
+        }
+        ln->mute &= (1u << AGA_LAYERS) - 1u;
         m->ch_on = gw_lim(m->ch_on, 1);
         m->ch_type = gw_lim(m->ch_type, AGC_TYPES - 1);
         m->ch_cplx = gw_lim(m->ch_cplx, AGC_CPLX - 1);
@@ -458,6 +475,11 @@ static void gw_apply(void)
         a->density = m->arp_dens;
         a->octaves = m->arp_oct;
         a->latch = m->arp_latch;
+        for (int l = 0; l < AGA_LAYERS; l++) {      /* (0.7) the ARP screen's moves */
+            a->lhits[l] = gw_set.ln[i].hits[l];
+            a->lturn[l] = gw_set.ln[i].turn[l];
+        }
+        a->lmute = gw_set.ln[i].mute;
         a->on = m->arp_on;
     }
     for (i = 0; i < AG_FX_SLOTS; i++) {              /* the FX slots (the engine reads them each block) */
@@ -1655,7 +1677,10 @@ static void gw_mod_pick(int arp, int32_t e)
 {
     gw_mods_t *m = &gw_set.md[agp_st.sel & 3];
     if (arp) {
+        uint8_t was = m->arp_preset;
         gw_step(&m->arp_preset, e, AGA_PRESETS - 1);
+        if (m->arp_preset != was)                    /* (0.7) a new preset: its layers as it has them */
+            memset(&gw_set.ln[agp_st.sel & 3], 0, sizeof gw_set.ln[0]);
         app_say("PRESET", AGA_PRESET_NAME[m->arp_preset % AGA_PRESETS]);
     } else {
         gw_step(&m->ch_type, e, AGC_TYPES - 1);
@@ -2118,13 +2143,26 @@ static int gw_glow_step(void)
  * turns it (slide). Under them a strip of strings: the tones of the last chord heard (any track; none yet: the key's
  * first) over two octaves from an octave above the chords' C, low on the left; a finger plucks the string it lands on
  * and every string it crosses, each ringing until the finger lets go (six at most: then its oldest lets go). The FM-1
- * says each chord's numeral and name. On a kit the columns are grey and play nothing. */
+ * says each chord's numeral and name. On a kit the columns are grey and play nothing.
+ * (0.7, AFTERGLOW GRID version 4) ARP: the track's three arp layers as three lanes, top to bottom (the second an octave
+ * down, the third an octave up), each its steps as dots, eight a row (16 steps: two rows, 24: three), its hits in the
+ * sound's colours (the first lane its first colour, the second its second, the third the first, lighter), the rest dim,
+ * the step playing white (the pad runs the playhead from the last words sent: they are sent again every few seconds
+ * while the arp plays). A finger on a lane holds it (whiter): moved sideways it turns the hits a step for every two LEDs
+ * (the dots follow the finger); up or down, a hit more or fewer for every LED (on top of DENSITY); a tap mutes the layer
+ * or brings it back (grey: muted); held still a second, the layer is as its preset has it again. The FM-1 says the
+ * layer's hits, its turn and whether it is muted; SAVE keeps them; another PRESET starts its layers afresh. */
 enum { GW_SCR_PLAY, GW_SCR_CHORDS, GW_SCR_ARP, GW_SCR_FX, GW_SCR_TRACKS, GW_SCRS };
 static const char *const GW_SCR_NAME[GW_SCRS] = {"PLAY", "CHORDS", "ARP", "FX", "TRACKS"};
 static const uint32_t GW_SCR_COL[GW_SCRS] = {0u, 0xFFB000u, 0x00C8FFu, 0xFF3CC8u, 0xFFFFFFu};   /* (PLAY: the track's) */
-#define GW_SCR_MADE ((1u << GW_SCR_PLAY) | (1u << GW_SCR_CHORDS) | (1u << GW_SCR_TRACKS))   /* the screens there are so far */
+#define GW_SCR_MADE ((1u << GW_SCR_PLAY) | (1u << GW_SCR_CHORDS) | (1u << GW_SCR_ARP) | (1u << GW_SCR_TRACKS))   /* made so far */
 #define GW_PS_REC 1                      /* what a finger holds on TRACKS: a track's loop (its REC down), + the track */
 #define GW_PS_LEVEL 5                    /* a track's LEVEL, + the track */
+#define GW_PS_LANE 9                     /* (ARP) a lane, + the layer */
+#define GW_PS_LANE_TURN 267              /* a step turned for every two LEDs moved sideways (of 2000 across) */
+#define GW_PS_LANE_HIT 133               /* a hit more or fewer for every LED moved up or down */
+#define GW_PS_LANE_LOCK 100              /* how far a finger moves before its way (sideways, up or down) is fixed */
+#define GW_PS_LANE_LEAD 320              /* the words' time on the way to the pad, in 1/16 ms (20 ms) */
 #define GW_PS_COL 16                     /* (CHORDS) a column's zone: + degree * 3 + zone (0 triad, 1 seventh, 2 ninth) */
 #define GW_PS_STRUM 40                   /* the strip */
 #define GW_PS_STR_MAX 16                 /* strings at most */
@@ -2136,8 +2174,11 @@ static struct {
                                             (-1: none); what the pad was last told: 1 a screen of ours, 2 the chord
                                             columns, 0 play, -1 not known */
     uint8_t pick_id, held[16];           /* the finger on a screen pad (+1; 0: none); what each finger holds (GW_PS_*) */
-    uint8_t lay;                         /* the words painted are: 1 a 5 x 5, 2 chord columns (MODE 2) */
-    int16_t fx[16], fy[16];              /* (CHORDS) a finger's last x (the strip) and where it landed (a column) */
+    uint8_t lay;                         /* the words painted are: 1 a 5 x 5, 2 chord columns (MODE 2), 3 arp lanes (MODE 3) */
+    int16_t fx[16], fy[16];              /* (CHORDS) a finger's last x (the strip) and where it landed (a column); (ARP)
+                                            where its lane moved last */
+    uint8_t ax[16];                      /* (ARP) a finger's way: 0 not yet, 1 sideways (turn), 2 up or down (hits), 3 done
+                                            (the layer set back) */
     uint32_t menu_n, key, mode_t, clear_t;   /* the side button's press that opened the five; the screen as painted (a
                                                 hash); when MODE went; CLEAR ALL asked at (0: not) */
     uint32_t w[25];                      /* the words painted, pad 0 top left (the FM-1's picture draws them) */
@@ -2183,8 +2224,8 @@ static void gw_ps_open(int s)            /* a screen pad let go of */
         app_say(GW_SCR_NAME[s], "COMES NEXT");
         return;
     }
-    if (s == GW_SCR_CHORDS && agrid.version < AGRID_COLUMNS) {   /* (an older program on the pad: never ours) */
-        app_say("CHORDS", "RELINK THE PAD");
+    if ((s == GW_SCR_CHORDS && agrid.version < AGRID_COLUMNS) || (s == GW_SCR_ARP && agrid.version < AGRID_LANES)) {
+        app_say(GW_SCR_NAME[s], "RELINK THE PAD");   /* (an older program on the pad: never ours) */
         return;
     }
     if (s != gw_ps.scr)
@@ -2261,6 +2302,123 @@ static void gw_ps_chords_move(const agrid_tch *t, int h, uint32_t now)
     }
     gw_post(PE_SCR_EXPR, id, press | clamp(128 + (gw_ps.fy[id] - t->y) * 127 / 400, 0, 255) << 8);   /* up: slide */
 }
+/* ARP: a lane's layer of the selected track, as it plays: its steps, hits and how many */
+static int gw_ps_lane(int l, int32_t *steps, uint32_t *hits)
+{
+    int32_t tr, len;
+    uint32_t b;
+    int k = 0;
+    agp_arp_layer(agp_st.sel & 3, l, steps, hits, &tr, &len);
+    for (b = *hits; b; b &= b - 1u)
+        k++;
+    return k;
+}
+static void gw_ps_lane_say(int l)        /* the FM-1 says a lane's layer: "ARP LAYER 2", "5 OF 16, TURNED 3" or "MUTED" */
+{
+    int sel = agp_st.sel & 3;
+    int32_t steps;
+    uint32_t hits;
+    int k = gw_ps_lane(l, &steps, &hits);
+    gw_txt a, b;
+    gw_t0(&a);
+    gw_ts(&a, "ARP LAYER ");
+    gw_ti(&a, l + 1);
+    gw_t0(&b);
+    if (gw_set.ln[sel].mute >> l & 1u)
+        gw_ts(&b, "MUTED");
+    else {
+        gw_ti(&b, k);
+        gw_ts(&b, " OF ");
+        gw_ti(&b, steps);
+        if (gw_set.ln[sel].turn[l]) {
+            gw_ts(&b, ", TURNED ");
+            gw_ti(&b, gw_set.ln[sel].turn[l]);
+        }
+    }
+    app_say(a.t, b.t);
+}
+static void gw_ps_lanes_down(const agrid_tch *t, uint32_t now)
+{
+    int id = t->id & 15, l = clamp(t->y * 3 / 2000, 0, AGA_LAYERS - 1);
+    gw_ps.held[id] = (uint8_t)(GW_PS_LANE + l);
+    gw_ps.fx[id] = (int16_t)t->x;
+    gw_ps.fy[id] = (int16_t)t->y;
+    gw_ps.ax[id] = 0;
+    gw_ps_tl[id] = now;
+    gw_ps_lane_say(l);
+}
+static void gw_ps_lanes_move(const agrid_tch *t, int l)
+{
+    int id = t->id & 15, sel = agp_st.sel & 3, dx = t->x - gw_ps.fx[id], dy = gw_ps.fy[id] - t->y, moved = 0;
+    gw_lanes_t *ln = &gw_set.ln[sel];
+    int32_t steps;
+    uint32_t hits;
+    if (gw_ps.ax[id] == 0) {             /* its way is fixed once it has gone far enough */
+        if ((dx < 0 ? -dx : dx) < GW_PS_LANE_LOCK && (dy < 0 ? -dy : dy) < GW_PS_LANE_LOCK)
+            return;
+        gw_ps.ax[id] = (uint8_t)((dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy) ? 1 : 2);
+    }
+    if (gw_ps.ax[id] == 1) {             /* sideways: the hits turn with the finger, a step for every two LEDs */
+        gw_ps_lane(l, &steps, &hits);
+        while (dx >= GW_PS_LANE_TURN || dx <= -GW_PS_LANE_TURN) {
+            int d = dx > 0 ? 1 : -1;
+            ln->turn[l] = (uint8_t)(((int)ln->turn[l] + d + (int)steps) % (int)(steps > 0 ? steps : 1));
+            gw_ps.fx[id] = (int16_t)(gw_ps.fx[id] + d * GW_PS_LANE_TURN);
+            dx -= d * GW_PS_LANE_TURN;
+            moved = 1;
+        }
+    } else if (gw_ps.ax[id] == 2) {      /* up: a hit more; down: one fewer (as far as none, or every step) */
+        while (dy >= GW_PS_LANE_HIT || dy <= -GW_PS_LANE_HIT) {
+            int d = dy > 0 ? 1 : -1, k0 = gw_ps_lane(l, &steps, &hits);
+            ln->hits[l] = gw_lim8(ln->hits[l] + d, -32, 32);
+            gw_apply();
+            if (gw_ps_lane(l, &steps, &hits) == k0)   /* (at the end already: not counted on) */
+                ln->hits[l] = (int8_t)(ln->hits[l] - d);
+            else
+                moved = 1;
+            gw_ps.fy[id] = (int16_t)(gw_ps.fy[id] - d * GW_PS_LANE_HIT);
+            dy -= d * GW_PS_LANE_HIT;
+        }
+        gw_apply();                      /* (one not counted on: the player as the settings are) */
+    }
+    if (moved) {
+        gw_dirty = 1;
+        gw_apply();
+        gw_ps_lane_say(l);
+    }
+}
+static void gw_ps_lanes_up(int id, int l)
+{
+    int sel = agp_st.sel & 3;
+    if (gw_ps.ax[id] == 0) {             /* a tap: the layer muted, or back */
+        gw_set.ln[sel].mute ^= (uint8_t)(1u << l);
+        gw_dirty = 1;
+        gw_apply();
+        gw_ps_lane_say(l);
+    }
+}
+static void gw_ps_lanes_hold(uint32_t now)   /* a finger held still on a lane a second: the layer as its preset has it */
+{
+    int id, sel = agp_st.sel & 3;
+    for (id = 0; id < 16; id++) {
+        int l = gw_ps.held[id] - GW_PS_LANE;
+        if (l < 0 || l >= AGA_LAYERS || gw_ps.ax[id] != 0 || now - gw_ps_tl[id] < 1000u)
+            continue;
+        gw_ps.ax[id] = 3;
+        gw_set.ln[sel].hits[l] = 0;
+        gw_set.ln[sel].turn[l] = 0;
+        gw_set.ln[sel].mute &= (uint8_t)~(1u << l);
+        gw_dirty = 1;
+        gw_apply();
+        {
+            gw_txt a;
+            gw_t0(&a);
+            gw_ts(&a, "ARP LAYER ");
+            gw_ti(&a, l + 1);
+            app_say(a.t, "AS THE PRESET");
+        }
+    }
+}
 static void gw_ps_touch(const agrid_tch *t, uint32_t now)
 {
     int id = t->id & 15, col = clamp(t->x / 400, 0, 4), row = clamp(t->y / 400, 0, 4), h = gw_ps.held[id];
@@ -2271,7 +2429,9 @@ static void gw_ps_touch(const agrid_tch *t, uint32_t now)
     }
     if (t->kind == 3) {                  /* let go */
         gw_ps.held[id] = 0;
-        if (h >= GW_PS_COL)
+        if (h >= GW_PS_LANE && h < GW_PS_LANE + AGA_LAYERS)
+            gw_ps_lanes_up(id, h - GW_PS_LANE);
+        else if (h >= GW_PS_COL)
             gw_post(PE_SCR_OFF, id, gw_ps_strike(t->z));
         else if (h >= GW_PS_REC && h < GW_PS_REC + AG_TRACKS)
             gw_post(PE_BTN_REC, 0, 0);
@@ -2301,15 +2461,22 @@ static void gw_ps_touch(const agrid_tch *t, uint32_t now)
         }
         return;
     }
-    if (t->kind == 2) {                  /* moved: a LEVEL follows the finger, a chord swells, the strip plucks */
+    if (t->kind == 2) {                  /* moved: a LEVEL follows the finger, a chord swells, the strip plucks, a lane
+                                            turns or gains hits */
         if (h >= GW_PS_LEVEL && h < GW_PS_LEVEL + AG_TRACKS)
             gw_ps_level(h - GW_PS_LEVEL, t->y);
+        else if (h >= GW_PS_LANE && h < GW_PS_LANE + AGA_LAYERS)
+            gw_ps_lanes_move(t, h - GW_PS_LANE);
         else if (h >= GW_PS_COL)
             gw_ps_chords_move(t, h, now);
         return;
     }
     if (gw_ps.scr == GW_SCR_CHORDS) {
         gw_ps_chords_down(t, now);
+        return;
+    }
+    if (gw_ps.scr == GW_SCR_ARP) {
+        gw_ps_lanes_down(t, now);
         return;
     }
     if (gw_ps.scr != GW_SCR_TRACKS) {    /* a touch for our screen with PLAY up: the pad missed MODE 0, it is told again */
@@ -2404,6 +2571,43 @@ static void gw_ps_chords_words(uint32_t *w)  /* MODE 2: seven columns (+ zones h
     w[7] = AGRID_OWN | gw_tcol(sel);
     w[8] = (uint32_t)agp_strings(sel, st, GW_PS_STR_MAX);
 }
+/* MODE 3: the three lanes (steps, colour, hits), and while the arp plays a step's length and where it is, in 1/16 ms */
+static uint32_t gw_ps_lane_col(int l)
+{
+    int sel = agp_st.sel & 3, snd = gw_set.tr[sel].sound;
+    uint32_t c = l == 1 ? ag_sound_col(snd, 1) : l == 2 ? gw_mix(ag_sound_col(snd, 0), 0xFFFFFFu, 112) : ag_sound_col(snd, 0);
+    int i;
+    if (gw_set.ln[sel].mute >> l & 1u)
+        return 0x404040u;
+    for (i = 0; i < 16; i++)             /* a finger on it: whiter */
+        if (gw_ps.held[i] == GW_PS_LANE + l)
+            return gw_mix(c, 0xFFFFFFu, 96);
+    return c;
+}
+static int gw_ps_lanes_words(uint32_t *w)    /* -> 1 while the arp plays (the words go again every few seconds) */
+{
+    int sel = agp_st.sel & 3, l, run = 0;
+    float tick = 10000.0f / (ag_prm.tempo < 40.0f ? 40.0f : ag_prm.tempo);   /* a tick (96 a beat) in 1/16 ms */
+    for (l = 0; l < AGA_LAYERS; l++) {
+        int32_t steps, tr, len, into, step;
+        uint32_t hits;
+        agp_arp_layer(sel, l, &steps, &hits, &tr, &len);
+        steps = clamp(steps, 1, 24);
+        w[l * 4] = 0x80000000u | (uint32_t)steps << 24 | gw_ps_lane_col(l);
+        w[l * 4 + 1] = hits;
+        step = agp_arp_now(sel, l, &into);
+        if (step >= 0) {
+            int32_t period = (int32_t)((float)len * tick + 0.5f), pos;
+            if (period < 1)
+                period = 1;
+            pos = (int32_t)((float)(step * len + into) * tick + 0.5f) + GW_PS_LANE_LEAD;
+            w[l * 4 + 2] = (uint32_t)period;
+            w[l * 4 + 3] = (uint32_t)(pos % (period * steps));
+            run = 1;
+        }
+    }
+    return run;
+}
 static int gw_screens(uint32_t now)
 {
     agrid_tch t;
@@ -2441,16 +2645,21 @@ static int gw_screens(uint32_t now)
     }
     for (i = 0; i < 25; i++)
         w[i] = 0;
-    lay = !gw_ps.menu && gw_ps.scr == GW_SCR_CHORDS ? 2 : 1;
+    lay = gw_ps.menu ? 1 : gw_ps.scr == GW_SCR_CHORDS ? 2 : gw_ps.scr == GW_SCR_ARP ? 3 : 1;
     if (gw_ps.menu)
         gw_ps_menu_words(w);
     else if (lay == 2)
         gw_ps_chords_words(w);
-    else
+    else if (lay == 3) {
+        gw_ps_lanes_hold(now);
+        if (gw_ps_lanes_words(w))        /* (the pad's playheads set right again every 4 s) */
+            key = gw_h(key, now >> 12);
+    } else
         gw_ps_tracks_words(w, now);
     key = gw_h(key, (uint32_t)lay);
     for (i = 0; i < 25; i++)
-        key = gw_h(key, w[i]);
+        if (lay != 3 || i >= 12 || (i & 3) != 3)  /* (a lane's place in its round changes all the time: not by itself) */
+            key = gw_h(key, w[i]);
     if (key != gw_ps.key) {
         gw_ps.key = key;
         gw_ps.lay = (uint8_t)lay;
@@ -2485,13 +2694,35 @@ static void gw_ps_cols_scene(void)       /* (CHORDS) the columns and the strip, 
             cv_rect(((2 * i + 1) * 15 / (2 * n)) * 8 + 2, 97, 4, 22, gw_rgb(sc, 16u));
     }
 }
+static void gw_ps_lanes_scene(void)      /* (ARP) the lanes as the pad has them, the playheads where the arp is */
+{
+    int l, i;
+    for (l = 0; l < AGA_LAYERS; l++) {
+        uint32_t wd = gw_ps.w[l * 4], hits = gw_ps.w[l * 4 + 1], c = wd & 0xFFFFFFu;
+        int n = (int)(wd >> 24 & 31u), y0, cur;
+        int32_t into;
+        if (!(wd & 0x80000000u) || !n)
+            continue;
+        cur = agp_arp_now(agp_st.sel & 3, l, &into);
+        y0 = l * 5 + 2 - (n - 1) / 8;
+        for (i = 0; i < n; i++) {
+            int hit = (int)(hits >> i & 1u);
+            uint32_t col = i == cur ? (hit ? 0xFFFFFFu : 0x505050u) : hit ? c : gw_mix(c, 0u, 208);
+            cv_rect((i & 7) * 16 + 1, (y0 + (i >> 3) * 2) * 8 + 1, 6, 6, gw_rgb(col, 16u));
+        }
+    }
+}
 /* the FM-1's picture of a screen of ours: the 25 pads as the pad has them (an outline as one; a dark one dim; the soft
- * gradient with a darker middle; one that pulses or blinks with a white corner); CHORDS' columns and strip */
+ * gradient with a darker middle; one that pulses or blinks with a white corner); CHORDS' columns and strip; ARP's lanes */
 static void gw_ps_scene(void)
 {
     int i;
     if (gw_ps.lay == 2) {
         gw_ps_cols_scene();
+        return;
+    }
+    if (gw_ps.lay == 3) {
+        gw_ps_lanes_scene();
         return;
     }
     for (i = 0; i < 25; i++) {
@@ -2516,6 +2747,11 @@ static void gw_ps_scene(void)
 static void gw_draw_ps(int all)
 {
     uint32_t h = gw_h(gw_ps.key, 0xF2u), b;    /* (not the pad's picture's) */
+    int l;
+    int32_t into;
+    if (gw_ps.lay == 3)                  /* (ARP: the playheads move) */
+        for (l = 0; l < AGA_LAYERS; l++)
+            h = gw_h(h, (uint32_t)(agp_arp_now(agp_st.sel & 3, l, &into) + 1));
     if (!all && h == gw_ui.h_pad)
         return;
     gw_ui.h_pad = h;
@@ -2768,6 +3004,7 @@ static void gw_arp_scene(void)
         int32_t steps, tr, len, y = 32 + l * 30, pitch, x;
         uint32_t hits;
         int on = agp_arp_layer(sel, l, &steps, &hits, &tr, &len), pos = agp_st.arp_pos[sel][l];
+        int mute = (int)(gw_set.ln[sel].mute >> l & 1u);   /* (0.7: muted on the pad's ARP screen) */
         char lab[2] = {(char)('1' + l), 0};
         cv_text(0, y - 1, &FONT_XS, lab, on ? C_GRAY : C_DIM);
         pitch = (GW_PAD - 10) / (steps > 0 ? steps : 16);
@@ -2775,12 +3012,14 @@ static void gw_arp_scene(void)
             int hit = (int)(hits >> i & 1u), cur = run && pos == i;
             x = 10 + i * pitch;
             if (hit)
-                cv_rect(x, y, pitch - 1, 10, cur ? C_WHITE : gw_rgb(tc, m->arp_on ? 11u : 5u));
+                cv_rect(x, y, pitch - 1, 10, cur ? C_WHITE : mute ? RGB(60, 60, 66) : gw_rgb(tc, m->arp_on ? 11u : 5u));
             else
                 cv_rect(x, y + 4, pitch - 1, 2, cur ? C_WHITE : RGB(44, 44, 52));
         }
         gw_t0(&t);
-        if (on) {
+        if (on && mute) {
+            gw_ts(&t, "MUTED");
+        } else if (on) {
             gw_ts(&t, gw_step_name(len));
             gw_ts(&t, "  ");
             gw_ts(&t, AGA_PAT_NAME[agp_arp_pattern(sel, l)]);
@@ -2804,6 +3043,8 @@ static void gw_draw_arp(int all)
     h = gw_h(h, gw_set.tr[sel].sound);
     h = gw_h(h, (uint32_t)m->arp_on << 24 | (uint32_t)m->arp_preset << 16 | (uint32_t)m->arp_pat << 8 | m->arp_dens);
     h = gw_h(h, (uint32_t)m->arp_oct << 8 | m->arp_latch);
+    for (l = 0; l < AGA_LAYERS; l++)             /* (0.7: the ARP screen's moves) */
+        h = gw_h(h, (uint32_t)(gw_set.ln[sel].hits[l] + 64) << 16 | (uint32_t)gw_set.ln[sel].turn[l] << 8 | gw_set.ln[sel].mute);
     h = gw_h(h, agp_st.arp_run >> sel & 1u);
     h = gw_h(h, (uint32_t)agp_st.arp_held[sel]);
     for (l = 0; l < AGA_LAYERS; l++)
@@ -3482,6 +3723,24 @@ int app_expect(const char *what, int *got)
         *got = gw_ps.mode;
     else if (!strcmp(what, "pad_strings"))          /* (0.6) CHORDS: the strip's strings */
         *got = gw_ps.lay == 2 ? (int)gw_ps.w[8] : -1;
+    else if (!strncmp(what, "lanesteps", 9))         /* (0.7) ARP: lane N's steps, hits, colour, step length as painted */
+        *got = gw_ps.lay == 3 ? (int)(gw_ps.w[clamp(atoi(what + 9), 0, 2) * 4] >> 24 & 31u) : -1;
+    else if (!strncmp(what, "lanek", 5)) {           /* (laneperiodN 0: no playhead) */
+        uint32_t b = gw_ps.lay == 3 ? gw_ps.w[clamp(atoi(what + 5), 0, 2) * 4 + 1] : 0u;
+        for (*got = 0; b; b &= b - 1u)
+            ++*got;
+    } else if (!strncmp(what, "lanergb", 7))
+        *got = gw_ps.lay == 3 ? (int)(gw_ps.w[clamp(atoi(what + 7), 0, 2) * 4] & 0xFFFFFFu) : -1;
+    else if (!strncmp(what, "laneperiod", 10))
+        *got = gw_ps.lay == 3 ? (int)gw_ps.w[clamp(atoi(what + 10), 0, 2) * 4 + 2] : -1;
+    else if (!strncmp(what, "lanebits", 8))          /* its hits, as a number (bit i: step i) */
+        *got = gw_ps.lay == 3 ? (int)gw_ps.w[clamp(atoi(what + 8), 0, 2) * 4 + 1] : -1;
+    else if (!strncmp(what, "laneturn", 8))          /* the selected track's layer N: turned, hits added, muted (a bit each) */
+        *got = gw_set.ln[agp_st.sel & 3].turn[clamp(atoi(what + 8), 0, 2)];
+    else if (!strncmp(what, "lanehits", 8))
+        *got = gw_set.ln[agp_st.sel & 3].hits[clamp(atoi(what + 8), 0, 2)];
+    else if (!strcmp(what, "lanemute"))
+        *got = gw_set.ln[agp_st.sel & 3].mute;
     else if (!strcmp(what, "chm"))                  /* the last chord's notes (bass apart) */
         *got = agp_st.ch_m;
     else if (!strncmp(what, "padlook", 7))          /* padlookN, padrgbN: pad N's look and colour on a screen of ours */
@@ -3593,7 +3852,7 @@ int app_expect(const char *what, int *got)
 }
 
 /* (0.5) the pad's program, from a script: the simulator's pad can't run it, so these say what it would.
- *   grid on [V]                  AFTERGLOW GRID loaded, answering as version V (3), every packet ACKed
+ *   grid on [V]                  AFTERGLOW GRID loaded, answering as version V (4), every packet ACKed
  *   grid side down|up            its side button
  *   grid touch KIND ID X Y Z     a touch on a screen of ours: kind 1 down, 2 moved, 3 up; x, y 0..2000 from the top
  *                                left; z 0..1000 */
@@ -3605,7 +3864,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     if (strcmp(cmd, "grid"))
         return 0;
     if (!strcmp(a, "on"))
-        agrid_host_on(b[0] ? atoi(b) : AGRID_COLUMNS, now);
+        agrid_host_on(b[0] ? atoi(b) : AGRID_LANES, now);
     else if (!strcmp(a, "side"))
         agrid_hook(strcmp(b, "up") ? 0x20 : 0x21, 0, 0, 0, now);
     else if (!strcmp(a, "touch")) {

@@ -12,7 +12,7 @@ echo "$out" | grep -q "sendChannelPressure(1, 23)" && ok "light tap: pressure 0.
 echo "$out" | grep -q "sendCC(1, 74," && ok "slide CC 74 at the touch" || bad "slide"
 echo "$out" | grep -q "sendPitchBend(1, 82" && ok "glide: pitch bend on a move" || bad "glide"
 echo "$out" | grep -q "sendNoteOff(1, 68, 23)" && ok "lift: release velocity bent like the strike" || bad "lift"
-echo "$out" | grep -q "sendMessageToHost(1347374663, 7, 3)" && ok "PING 7 -> PONG 7, version 3 (host screens, chord columns)" || bad "PONG"
+echo "$out" | grep -q "sendMessageToHost(1347374663, 7, 4)" && ok "PING 7 -> PONG 7, version 4 (host screens, chord columns, arp lanes)" || bad "PONG"
 echo "$out" | grep -q "sendCC(0, 102, 127)" && ok "side button down: CC 102 127 on the master channel" || bad "button CC"
 echo "$out" | grep -q "sendMessageToHost(1112821248, 0, 0)" && ok "side button up reported to the host" || bad "button event"
 echo "$out" | grep -q "setLocalConfig(20" && bad "BTNM 0: the button still changes the grid" || ok "BTNM 0: the button leaves the grid alone"
@@ -67,4 +67,28 @@ h=$($LFC sim "$bin" cfg:20=5 init "msg:$M,2,0" "heap:124=0000FF80" "heap:136=00F
 s=$($LFC sim "$bin" cfg:20=5 init "msg:$M,2,0" "touch:0,1.1,1.8,0.5,0.6" "end:0,1.2,1.8,0,0.3" | grep "event:")
 echo "$s" | grep -q "sendMessageToHost($((T + 1)), $((1100 << 8 | 1800 << 20)), 974)" && echo "$s" | grep -q "sendMessageToHost($((T + 3)), " \
   && ! echo "$s" | grep -q "Note" && ok "MODE 2: touches go to the host as on MODE 1, no notes" || bad "MODE 2 touches"
+# (version 4) 'MODE' 3: the host's arp lanes. Lane 0: 16 steps, green, every other step a hit (two rows of eight dots, two
+# LEDs apart, rows 1 and 3); lane 1 not there; lane 2: 24 steps, blue, step 0 its only hit (rows 10, 12, 14). No
+# playhead while the step's length is 0
+h=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "heap:124=00FF0090" "heap:128=55550000" "heap:156=FF000098" "heap:160=01000000" \
+    "heap:224=01" repaint dump | grep -E "^  [0-9A-F]{6} ")
+[ "$(echo "$h" | sed -n 2p | awk '{print $1, $2, $3, $4, $5, $15}')" = "00FF00 000000 002F00 000000 00FF00 002F00" ] \
+  && [ "$(echo "$h" | sed -n 4p | awk '{print $1, $3, $13}')" = "00FF00 002F00 00FF00" ] \
+  && [ "$(echo "$h" | sed -n 1p | awk '{print $1}')$(echo "$h" | sed -n 3p | awk '{print $1}')$(echo "$h" | sed -n 6p | awk '{print $1}')" = "000000000000000000" ] \
+  && ok "MODE 3: a 16-step lane as two rows of eight dots, its hits bright, the rest dim, nothing between" || bad "MODE 3 lane 0 ($(echo "$h" | sed -n 2p))"
+[ "$(echo "$h" | sed -n 11p | awk '{print $1, $3}')" = "0000FF 00002F" ] && [ "$(echo "$h" | sed -n 15p | awk '{print $1, $15}')" = "00002F 00002F" ] \
+  && [ "$(echo "$h" | sed -n 9p | awk '{print $1}')" = "000000" ] && ok "MODE 3: a 24-step lane in three rows; a lane not sent stays dark" || bad "MODE 3 lane 2"
+# the playhead: 125 ms a step (2000 sixteenths of a ms); written at step 0, after 290 ms it is on step 2 (a hit: white);
+# written 1000 into step 15, it goes round to step 1 (a rest: grey)
+h=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "heap:124=00FF0090" "heap:128=55550000" "heap:132=D0070000" "heap:224=01" repaint dump \
+    wait:250 repaint dump | grep -E "^  [0-9A-F]{6} ")
+[ "$(echo "$h" | sed -n 2p | awk '{print $1, $5}')" = "FFFFFF 00FF00" ] && [ "$(echo "$h" | sed -n 17p | awk '{print $1, $5}')" = "00FF00 FFFFFF" ] \
+  && ok "MODE 3: the program runs the playhead from the host's write (step 0, then step 2 after 290 ms)" || bad "MODE 3 playhead"
+h=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "heap:124=00FF0090" "heap:128=55550000" "heap:132=D0070000" "heap:136=18790000" \
+    "heap:224=01" repaint wait:250 repaint dump | grep -E "^  [0-9A-F]{6} ")
+[ "$(echo "$h" | sed -n 2p | awk '{print $1, $3}')" = "00FF00 505050" ] && ok "MODE 3: round the end of the lane, a rest under the playhead grey" \
+  || bad "MODE 3 playhead round the end ($(echo "$h" | sed -n 2p))"
+s=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "touch:0,0.4,0.2,0.5,0.6" "move:0,0.8,0.2,0.5,0.6" "end:0,0.8,0.2,0,0.3" | grep "event:")
+echo "$s" | grep -q "sendMessageToHost($((T + 1)), $((400 << 8 | 200 << 20)), 974)" && echo "$s" | grep -q "sendMessageToHost($((T + 2)), " \
+  && ! echo "$s" | grep -q "Note" && ok "MODE 3: touches go to the host, no notes" || bad "MODE 3 touches"
 exit $fail

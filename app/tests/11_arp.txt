@@ -1,0 +1,151 @@
+# AFTERGLOW FM-1 in the host simulator: the pad's ARP screen (0.7, AFTERGLOW GRID version 4). The track's three arp
+# layers as three lanes, top to bottom, each its steps as dots (eight a row), its hits lit, the step playing white (the
+# pad runs the playhead from the words: a step's length and where the layer was, in 1/16 ms). A finger on a lane holds
+# it: sideways it turns the hits (a step for every two LEDs, 267 of 2000), up or down a hit more or fewer (every LED,
+# 133), a tap mutes the layer or brings it back, held still a second the layer is as its preset has it again. The lanes
+# are y 0..666, 667..1333, 1334..2000. WONKY RHYTHM (AFTERGLOW's own): 11 of 16 sixteenths; 8 of 16 dotted eighths an
+# octave down; 8 of 24 eighth triplets an octave up. TEMPO 100: a tick (96 a beat) is 100 sixteenths of a ms.
+wait 700
+master 4096
+wav arp_screen.wav
+peakreset
+tap GLO
+expect page 1
+turn K1 1
+wait 50
+expect usb_host 1
+tap HOME
+expect page 0
+usbh plug Lightpad_Block
+wait 1500
+expect pad_to 1
+grid on
+wait 100
+expect grid_state 5
+expect grid_version 4
+listen
+# the five (ARP made now: lit), then ARP: the pad told to draw lanes (MODE 3)
+grid side down
+wait 600
+expect pad_menu 1
+expect padlook2 1
+grid touch 1 0 1000 200 500
+grid touch 3 0 1000 200 0
+wait 30
+grid side up
+wait 30
+expect pad_scr 2
+expect pad_mode 3
+said PAD SCREEN ARP
+# the three lanes as the preset has them; the arp not playing: no playhead
+expect lanesteps0 16
+expect lanek0 11
+expect lanesteps1 16
+expect lanek1 8
+expect lanesteps2 24
+expect lanek2 8
+expect lanebits2 9586980
+expect laneperiod0 0
+expect notes_n 0
+# ARP on and a key held: the playheads run, a step's length from the tempo (a sixteenth 150 ms, a dotted eighth
+# 450, an eighth triplet 200)
+tap ARP
+wait 30
+expect arpon0 1
+key 7 down 100
+wait 600
+expect arprun 1
+expect laneperiod0 2400
+expect laneperiod1 7200
+expect laneperiod2 3200
+shot arp.png
+# lane 1 pushed up three LEDs: three hits more (11 -> 14); the FM-1 says so
+grid touch 1 1 700 600 500
+wait 30
+said ARP LAYER 1 11 OF 16
+grid touch 2 1 700 150 500
+wait 30
+expect lanehits0 3
+expect lanek0 14
+said ARP LAYER 1 14 OF 16
+# down past where it began (the finger keeps its lane wherever it goes): six fewer, 8
+grid touch 2 1 700 1000 500
+wait 30
+expect lanehits0 -3
+expect lanek0 8
+grid touch 3 1 700 1000 0
+wait 30
+expect lanemute 0
+# lane 3 moved sideways two LEDs: its hits a step later (bits 2 5 8 .. 23 -> 0 3 6 .. 21); a little up or down on the
+# way changes nothing (the way is fixed: sideways)
+grid touch 1 2 300 1600 500
+grid touch 2 2 617 1640 500
+wait 30
+expect laneturn2 1
+expect lanehits2 0
+expect lanebits2 2396745
+said ARP LAYER 3 8 OF 24, TURNED 1
+grid touch 3 2 617 1640 0
+wait 30
+# a tap on lane 2: muted (grey), its notes stop; the others play on
+grid touch 1 3 500 1000 500
+grid touch 3 3 500 1000 0
+wait 30
+expect lanemute 2
+expect lanergb1 0x404040
+said ARP LAYER 2 MUTED
+wait 100
+shot arp_muted.png
+grid touch 1 3 500 1000 500
+grid touch 3 3 500 1000 0
+wait 30
+expect lanemute 0
+said ARP LAYER 2 8 OF 16
+# held still a second on lane 1: as the preset has it again
+grid touch 1 4 400 300 500
+wait 1200
+expect lanehits0 0
+expect lanek0 11
+said ARP LAYER 1 AS THE PRESET
+grid touch 3 4 400 300 0
+wait 30
+expect lanemute 0
+key 7 up
+wait 50
+expect arprun 0
+wait 300
+expect laneperiod0 0
+# SAVE keeps the lanes' moves, a track each; a restart finds them
+tap SAVE
+wait 50
+expect dirty 0
+reboot
+wait 700
+expect laneturn2 1
+expect lanehits0 0
+# another PRESET starts its layers afresh: SELECT on the ARP page (ARP held)
+press ARP
+wait 450
+release ARP
+wait 50
+expect kpage 5
+turn SELECT -1
+wait 50
+expect arppre0 8
+expect laneturn2 0
+# a pad running an older program (version 3): ARP asks for the pad to be linked again
+usbh plug Lightpad_Block
+wait 1500
+grid on 3
+wait 100
+expect grid_version 3
+grid side down
+wait 600
+grid touch 1 5 1000 200 500
+grid touch 3 5 1000 200 0
+wait 30
+grid side up
+wait 30
+said ARP RELINK THE PAD
+expect pad_scr 0
+expect cuts 0

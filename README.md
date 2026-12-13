@@ -8,11 +8,12 @@ finger free to glide, press and slide. It takes what NOISE and ROLI Studio did w
 chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, ROLI
 Studio's fourteen touch effects, and Studio's two note modules, Smart Chords and the three-layer arp.
 
-Status: **0.6, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
+Status: **0.7, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
 0.3 the FX page (Studio's touch effects, punched in from the FM-1's top row of keys), Smart Chords on SEQ and Studio's
 three-layer arp on ARP; 0.4 a loop on every track, laid with REC and played with PLAY, in bars that line up, and 0.4.1
-the speaker's voice; 0.5 the pad's own screens (its side button held), TRACKS first; 0.6 adds CHORDS: the key's chords
-in seven columns and a strip of strings to strum.
+the speaker's voice; 0.5 the pad's own screens (its side button held), TRACKS first; 0.6 CHORDS: the key's chords in
+seven columns and a strip of strings to strum; 0.7 adds ARP: the arp's three layers as lanes of steps, turned, thinned,
+filled and muted by touch while they play.
 
 ## Playing it
 
@@ -108,7 +109,10 @@ sound plain.
 | K2 | DENSITY: fewer hits to the left, every step a hit to the right (50: the preset as made) |
 | K3 | OCTAVES: the notes over 1 to 4 octaves |
 | K4 | LATCH: the notes play on after the keys let go, until the next notes take their place |
-| SELECT | the preset |
+| SELECT | the preset (its layers as it has them: what the pad's ARP screen did to them goes) |
+
+Where the pad's picture is, the ARP page shows the three layers as rows of steps, the hits in the track's colour and the
+step playing white; a layer muted on the pad's ARP screen is grey and says MUTED.
 
 The presets, patterns and chord rules are Studio's own (its arpeggiator presets and its Smart Chords' behaviour, read on
 the computer that has it); `bench/modtest.c` checks them on the bench: the chord every key gets, its name and numeral,
@@ -170,6 +174,23 @@ strum plate are laid out:
 A loop keeps what the screen played as it was played: a column's chord stays that chord, a string stays one note, even
 when SEQ is changed later. On a kit the columns are grey and play nothing.
 
+**ARP** is the selected track's arp, its three layers as lanes, top to bottom: the first, the second (an octave down)
+and the third (an octave up). Each lane shows its layer's steps as dots, eight a row (16 steps: two rows; 24: three),
+its hits in the sound's colours (the first lane its first colour, the second its second, the third the first, lighter),
+the other steps dim and the step playing now white. The notes come from what plays the track (the pad's PLAY grid, the
+FM-1's keys, a loop, LATCH) with ARP on; the screen shapes the rhythm while they play:
+
+| On ARP | What it does |
+| --- | --- |
+| a finger on a lane | holds that layer (the lane whitens) and the FM-1 says it: `ARP LAYER 2`, `8 OF 16, TURNED 3` |
+| moved sideways | turns its hits later or earlier, a step for every two LEDs: the dots follow the finger |
+| moved up or down | a hit more for every LED up, one fewer for every LED down, spread evenly (Euclid's way), on top of DENSITY; from none to every step |
+| a tap | mutes the layer (grey), or brings it back |
+| held still a second | the layer as its preset has it again |
+
+A finger's first move decides its way (sideways, or up and down) for the rest of that touch, so turning never changes
+the hits by accident. SAVE keeps a track's lanes; another PRESET starts its layers afresh.
+
 **TRACKS** is the loops at a glance, and by touch:
 
 | On TRACKS | What it does |
@@ -181,11 +202,12 @@ when SEQ is changed later. On a kit the columns are grey and play nothing.
 | right column, middle | the beat, white on the one |
 | right column, bottom | CLEAR ALL: a tap asks (it blinks), a second within 2.5 s clears every loop |
 
-ARP and FX screens come next. The FM-1's picture of the pad shows a screen as the pad has it. The pad's program
-(`pad/AfterglowGrid.littlefoot`, version 3) draws the 5 × 5 that AFTERGLOW writes into its memory, or (CHORDS) the same
-words as seven columns and a strip, and sends each touch on it (down, moved past a small dead band, up: where, and how
-hard); `pad/test.sh` checks that in ROLI's own VM, and `app/tests/9_screens.txt` and `10_chords.txt` play the screens
-in the simulator.
+The FX screen comes next. The FM-1's picture of the pad shows a screen as the pad has it. The pad's program
+(`pad/AfterglowGrid.littlefoot`, version 4) draws the 5 × 5 that AFTERGLOW writes into its memory, or (CHORDS) the same
+words as seven columns and a strip, or (ARP) as three lanes whose playheads it runs itself on its own clock from the
+last words sent (each lane's step length and where it was, sent again every few seconds while the arp plays), and sends
+each touch on it (down, moved past a small dead band, up: where, and how hard); `pad/test.sh` checks that in ROLI's own
+VM, and `app/tests/9_screens.txt`, `10_chords.txt` and `11_arp.txt` play the screens in the simulator.
 
 ## Sounds
 
