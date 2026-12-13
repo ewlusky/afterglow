@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include "../app/spk_voice.h"                   /* (SV_CEIL) */
 #include "ag_play.h"
 
 static int fails, checks;
@@ -195,6 +196,43 @@ int main(void)
     snprintf(m, sizeof m, "speaker: a sub at F1 loses %.1f dB (want over 10), the keys at C5 %.1f dB (want under 3)", -db, -dl);
     check(db < -10.0 && dl > -3.0, m);
     check(side < 1e-12, "speaker: both sides the same");
+  }
+
+  /* the speaker's voice (spk_voice.h): never past the ceiling MASTER leaves (ag_prm.room 1, MASTER at its top: SV_CEIL);
+     at half MASTER (room 2) the peaks are left alone up to twice that; headphones in or out mid-chord fade from one to
+     the other with no step that a click would make */
+  {
+    float pk[3] = {0, 0, 0}, st_on = 0, st_sw = 0, prev = 0;
+    static const int CH[5] = {7, 11, 14, 17, 21};
+    for (int pass = 0; pass < 3; pass++) {
+      reset();
+      ag_prm.speaker = pass > 0; ag_prm.room = pass == 2 ? 2.0f : 1.0f;
+      for (int i = 0; i < 5; i++) agp_post(PE_KEY, CH[i], 127);
+      blocks(20);
+      for (int b = 0; b < 60; b++) {
+        block();
+        for (int k = 0; k < 256; k++) { float a = fabsf(L[k]) > fabsf(R[k]) ? fabsf(L[k]) : fabsf(R[k]); if (a > pk[pass]) pk[pass] = a; }
+      }
+      if (pass == 1) {
+        prev = L[255];
+        for (int b = 0; b < 20; b++) { block(); for (int k = 0; k < 256; k++) { float d = fabsf(L[k] - prev); prev = L[k]; if (d > st_on) st_on = d; } }
+        for (int sw = 0; sw < 2; sw++) {
+          ag_prm.speaker = sw;                       /* headphones in, then out again */
+          for (int b = 0; b < 20; b++) { block(); for (int k = 0; k < 256; k++) { float d = fabsf(L[k] - prev); prev = L[k]; if (d > st_sw) st_sw = d; } }
+        }
+      }
+      for (int i = 0; i < 5; i++) agp_post(PE_KEY, CH[i], 0);
+      blocks(600);
+    }
+    ag_prm.speaker = 0; ag_prm.room = 1.0f;
+    printf("  speaker's voice: a chord's peak %.3f in headphones, %.3f on the speaker at MASTER's top, %.3f at half; steps %.4f, %.4f across the jack\n",
+           pk[0], pk[1], pk[2], st_on, st_sw);
+    snprintf(m, sizeof m, "speaker's voice at MASTER's top: no sample past its ceiling (%.3f, ceiling %.3f)", pk[1], SV_CEIL);
+    check(pk[1] <= SV_CEIL + 1e-4f && pk[1] > 0.3f, m);
+    snprintf(m, sizeof m, "speaker's voice at half MASTER: never limited harder than at the top, never past twice the ceiling (%.3f)", pk[2]);
+    check(pk[2] >= pk[1] - 1e-4f && pk[2] <= 2.0f * SV_CEIL + 1e-4f, m);
+    snprintf(m, sizeof m, "headphones in and out mid-chord: a fade, no click (largest step %.4f, %.4f playing)", st_sw, st_on);
+    check(st_sw < 2.0f * st_on, m);
   }
 
   printf("%d of %d checks passed\n", checks - fails, checks);
