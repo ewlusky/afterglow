@@ -15,6 +15,10 @@ jobs:
         run: sh ipad/build.sh
       - name: Engine test
         run: node ipad/test/engine.mjs
+      - name: Pack reading test
+        run: node ipad/test/packs.mjs
+      - name: Sound slot test
+        run: node ipad/test/slots.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: atelier

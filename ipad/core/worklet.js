@@ -1,8 +1,57 @@
 // AFTERGLOW's engine inside the audio thread: one WebAssembly instance that plays, fed by the page's messages.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 // Messages from the page: an array of [op, a, b, c]: op 0 MIDI (keyboard), 1 MIDI (pad or screen: every channel a
-// finger), 2 a setting (g_set what, a, value), 3 a player event (g_post), 9 stop. Back to the page, about 30 times a
-// second: what plays now (g_snap, as a Float32Array).
+// finger), 2 a setting (g_set what, a, value), 3 a player event (g_post), 9 stop. Or a person's sound for a slot:
+// { slot, key, sound, zones, nz, pcm: [{ data: Int16Array, frames, rate, ls, le, ch }] } (library.js prepare), or
+// { clear: slot }. Back to the page, about 30 times a second: what plays now (g_snap, as a Float32Array); after a slot,
+// { slot, key, ok }.
+// (engine.js has the same slot code for the page's fallback: keep the two in step.)
+
+// the engine's memory past its own data, handed out for samples (first fit, freed ones joined up); it grows as needed
+class Heap {
+  constructor(E) { this.E = E; const a = (E.g_heap_base() + 15) & ~15; this.free = [[a, E.memory.buffer.byteLength]]; }
+  alloc(n) {
+    n = (n + 15) & ~15;
+    for (let k = 0; k < 2; k++) {
+      for (let i = 0; i < this.free.length; i++) {
+        const [a, b] = this.free[i];
+        if (b - a >= n) { if (b - a === n) this.free.splice(i, 1); else this.free[i] = [a + n, b]; return a; }
+      }
+      const mem = this.E.memory, old = mem.buffer.byteLength;
+      try { mem.grow(Math.ceil((n + 65536) / 65536)); } catch (e) { return 0; }
+      this.release(old, mem.buffer.byteLength - old);
+    }
+    return 0;
+  }
+  release(a, n) {
+    this.free.push([a, a + ((n + 15) & ~15)]);       // (sizes as alloc rounded them)
+    this.free.sort((x, y) => x[0] - y[0]);
+    const f = [];
+    for (const r of this.free) { const l = f[f.length - 1]; if (l && l[1] >= r[0]) l[1] = Math.max(l[1], r[1]); else f.push(r.slice()); }
+    this.free = f;
+  }
+}
+// a sound into a slot: the voices playing the slot stop, its old samples' memory is freed, the new ones copied in
+function slotLoad(E, heap, mem, m) {
+  E.g_pcm_clear(m.slot);
+  for (const [a, n] of mem[m.slot] || []) heap.release(a, n);
+  mem[m.slot] = [];
+  const recs = [];
+  for (const p of m.pcm) {
+    const n = p.data.byteLength, a = n ? heap.alloc(n) : 0;
+    if (n && !a) { for (const [x, k] of mem[m.slot]) heap.release(x, k); mem[m.slot] = []; return 0; }
+    if (n) { new Int16Array(E.memory.buffer, a, p.data.length).set(p.data); mem[m.slot].push([a, n]); }
+    recs.push([a, p.frames, p.rate, p.ls, p.le, p.ch]);
+  }
+  const sc = E.g_scratch(), b = new Uint8Array(E.memory.buffer), dv = new DataView(E.memory.buffer);
+  b.set(new Uint8Array(m.sound), sc); b.set(new Uint8Array(m.zones), sc + 184);
+  let o = sc + 184 + m.nz * 24;
+  for (const r of recs) { for (let k = 0; k < 6; k++) dv.setUint32(o + 4 * k, r[k] >>> 0, true); o += 24; }
+  const ok = E.g_pcm_slot(m.slot, m.nz, recs.length, 1);
+  if (!ok) { for (const [x, k] of mem[m.slot]) heap.release(x, k); mem[m.slot] = []; }
+  return ok;
+}
+
 class GlowEngine extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -15,7 +64,13 @@ class GlowEngine extends AudioWorkletProcessor {
     this.n = 0;
     this.alive = true;
     this.buf = null;
-    this.port.onmessage = (e) => { for (const ev of e.data) this.apply(ev); };
+    this.heap = new Heap(this.E); this.mem = [];
+    this.port.onmessage = (e) => {
+      const d = e.data;
+      if (Array.isArray(d)) { for (const ev of d) this.apply(ev); return; }
+      if (d && d.slot != null) this.port.postMessage({ slot: d.slot, key: d.key, ok: slotLoad(this.E, this.heap, this.mem, d) });
+      else if (d && d.clear != null) { this.E.g_pcm_clear(d.clear); for (const [a, n] of this.mem[d.clear] || []) this.heap.release(a, n); this.mem[d.clear] = []; }
+    };
   }
   apply(ev) {
     const E = this.E, op = ev[0];
@@ -25,7 +80,7 @@ class GlowEngine extends AudioWorkletProcessor {
     else if (op === 3) E.g_post(ev[1], ev[2], ev[3]);
     else if (op === 9) this.alive = false;
   }
-  views(n) {                                           // (the engine never grows its memory: the views stay good)
+  views(n) {                                           // (anew after the memory grew: a sound came in)
     const E = this.E, mem = E.memory.buffer;
     if (this.buf !== mem || this.vn !== n) {
       this.buf = mem; this.vn = n;

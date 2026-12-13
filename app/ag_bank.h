@@ -28,9 +28,15 @@
 #define AGB_SOUND   184u
 #define AGB_ZONE    24u
 #define AGB_SAMPLE  48u
+#ifndef AGB_SOUNDS                    /* (the iPad's build has more: its sounds come from the page, not the flash) */
 #define AGB_SOUNDS  16                 /* at most, in a bank */
+#endif
+#ifndef AGB_ZONES
 #define AGB_ZONES   512
+#endif
+#ifndef AGB_SAMPLES
 #define AGB_SAMPLES 512
+#endif
 #define AGB_NO_LOOP 0xFFFFFFFFu
 #define AGB_CHUNK   512u               /* bytes of a bank in one SysEx frame from the computer (at most) */
 
@@ -77,6 +83,18 @@ typedef struct {                       /* 48 bytes */
   int16_t h0[4], w0[4];                /* the LMS state at the start */
   int16_t hl[4], wl[4];                /* and at the loop's slice */
 } agb_sample;
+
+#ifdef AG_PCM
+/* the iPad's samples (ipad/, built with AG_PCM): no flash and no QOA there, but 16-bit PCM the page decoded from a
+   person's own files and put in the engine's memory, mono or stereo (left, right, left, ...), at its own rate. A sound's
+   zones name them as a bank's zones name its samples. 24 bytes (wasm32), the page writes them (ipad/core/worklet.js). */
+typedef struct {
+  const int16_t *p;                    /* frames x ch values */
+  uint32_t frames, rate;
+  uint32_t ls, le;                     /* the loop: frames [ls, le); le = 0: none (a one-shot, played to its end) */
+  uint32_t ch;                         /* 1 or 2 */
+} ag_pcm;
+#endif
 
 /* the logical space as the engine reads it */
 typedef struct { const uint8_t *p; uint32_t n; } agb_span;

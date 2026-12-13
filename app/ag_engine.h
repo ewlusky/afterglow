@@ -53,6 +53,13 @@ int ag_bank_sounds(void);
 const char *ag_bank_name(void);
 int ag_sound_in_bank(int s);
 int ag_smp_voices(void);                      /* voices playing a bank's samples now */
+#ifdef AG_PCM
+/* the iPad's build: no bank in flash; the page puts a person's sounds in slots instead (ag_engine.c, ag_bank.h ag_pcm) */
+int ag_pcm_slots(void);                       /* slots (sound ag_builtin_count() + k is slot k's) */
+int ag_pcm_slot_zones(void);                  /* zones (and samples) a slot may have */
+int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *sm, int ns);   /* 1: done */
+void ag_pcm_clear(int slot);
+#endif
 
 /* ---- what the knobs say (the main loop writes, a block reads once) ------------------------------------------- */
 typedef struct {

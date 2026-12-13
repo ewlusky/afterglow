@@ -23,6 +23,10 @@ export class Engine {
     e.log = [];                          // every setting so far: the worklet replays them when it starts
     e.node = null; e.ctx = null; e.snapCbs = [];
     e.snapLen = e.E.g_snap_len();
+    e.builtin = e.E.g_builtin_count();
+    e.slots = Array.from({ length: e.E.g_slots() }, () => null);   // a person's sounds in the engine: { key, bytes, used }
+    e.pending = [];                      // slots filled before the sound started: sent when it does
+    e.waits = new Map();                 // a slot's load, answered by the worklet
     return e;
   }
   str(p) { const b = new Uint8Array(this.E.memory.buffer); let e = p; while (b[e]) e++; return dec.decode(b.subarray(p, e)); }
@@ -58,27 +62,74 @@ export class Engine {
       const first = new Promise((res, rej) => {
         const t = setTimeout(() => rej(new Error('the worklet made no sound')), 3000);
         node.onprocessorerror = () => { clearTimeout(t); rej(new Error('the worklet failed')); };
-        node.port.onmessage = (e) => { clearTimeout(t); res(); this.snap(e.data); node.port.onmessage = (e2) => this.snap(e2.data); };
+        node.port.onmessage = (e) => { clearTimeout(t); res(); this.fromWorklet(e.data); node.port.onmessage = (e2) => this.fromWorklet(e2.data); };
       });
       node.connect(ctx.destination);
       this.node = node;
       await resumed;
       await first;
       this.mode = 'worklet';
+      this.flush();
     } catch (e) {
       console.warn('ATELIER: AudioWorklet unavailable, playing from the page instead:', e && e.message);
       if (this.node && this.node.disconnect) try { this.node.disconnect(); } catch (x) { /* */ }
       this.startScript(ctx);
       await resumed;
+      this.flush();
     }
     document.addEventListener('visibilitychange', () => {   // back from the Home Screen: iPadOS may have paused it
       if (document.visibilityState === 'visible' && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     });
   }
   snap(s) { for (const cb of this.snapCbs) cb(s); }
+  fromWorklet(d) {
+    if (d instanceof Float32Array) { this.snap(d); return; }
+    if (d && d.slot != null) { const w = this.waits.get(d.slot); if (w) { this.waits.delete(d.slot); w(!!d.ok); } }
+  }
+
+  // ---- a person's own sounds (library.js prepare): into a slot of both copies of the engine ----
+  // -> the sound's id for S.SOUND (a promise: the playing copy answers once it has the samples, false if there was no
+  // room). A sound already in a slot is used again. Slots are reused oldest first, never one a track plays, and the
+  // samples kept stay under 256 MB.
+  soundIdOf(key) { const k = this.slots.findIndex((x) => x && x.key === key); return k < 0 ? -1 : this.builtin + k; }
+  async putSound(d) {
+    const have = this.soundIdOf(d.key);
+    if (have >= 0) { this.slots[have - this.builtin].used = performance.now(); return have; }
+    const playing = new Set(this.log.filter((ev) => ev[0] === 2 && ev[1] === S.SOUND).map((ev) => ev[3] - this.builtin));
+    const free = () => this.slots.findIndex((x) => !x);
+    const oldest = () => { let b = -1; this.slots.forEach((x, i) => { if (x && !playing.has(i) && (b < 0 || x.used < this.slots[b].used)) b = i; }); return b; };
+    const total = () => this.slots.reduce((n, x) => n + (x ? x.bytes : 0), 0);
+    while (total() + d.bytes > 256 * 1048576) { const o = oldest(); if (o < 0) break; this.clearSlot(o); }
+    let k = free();
+    if (k < 0) { k = oldest(); if (k < 0) throw new Error('every slot is playing'); this.clearSlot(k); }
+    this.slots[k] = { key: d.key, bytes: d.bytes, used: performance.now() };
+    // the copy for names, colours and the grid: the tables, no samples
+    const E = this.E, sc = E.g_scratch(), b = new Uint8Array(E.memory.buffer);
+    b.set(d.sound, sc); b.set(d.zones, sc + 184);
+    E.g_pcm_slot(k, d.nz, 0, 0);
+    const msg = { slot: k, key: d.key, sound: d.sound.buffer, zones: d.zones.buffer, nz: d.nz, pcm: d.pcm };
+    const ok = await new Promise((res) => {
+      this.waits.set(k, res);
+      if (this.node) this.send(msg); else this.pending.push(msg);
+      if (!this.node) { this.waits.delete(k); res(true); }   // (sent when the sound starts)
+    });
+    if (!ok) { this.slots[k] = null; E.g_pcm_clear(k); throw new Error('no room for that sound now: try a smaller one, or reload the page'); }
+    return this.builtin + k;
+  }
+  clearSlot(k) {
+    this.slots[k] = null; this.E.g_pcm_clear(k);
+    this.pending = this.pending.filter((m) => m.slot !== k);
+    if (this.node) this.node.port.postMessage({ clear: k });
+  }
+  send(msg) {
+    if (this.mode === 'script') { this.fromWorklet({ slot: msg.slot, ok: slotLoad(this.X, this.heap, this.mem, msg) }); return; }
+    this.node.port.postMessage(msg, [msg.sound, msg.zones, ...msg.pcm.map((p) => p.data.buffer)]);
+  }
+  flush() { const p = this.pending; this.pending = []; for (const m of p) this.send(m); }
   startScript(ctx) {
     const X = new WebAssembly.Instance(new WebAssembly.Module(this.bytes), {}).exports;
     X.g_init(ctx.sampleRate);
+    this.X = X; this.heap = new Heap(X); this.mem = [];
     for (const ev of this.log) applyEv(X, ev);
     const sp = ctx.createScriptProcessor(512, 0, 2);
     let since = 0;
@@ -94,7 +145,10 @@ export class Engine {
       if (since >= ctx.sampleRate / 30) { since = 0; this.snap(new Float32Array(X.memory.buffer, X.g_snap(), this.snapLen).slice()); }
     };
     sp.connect(ctx.destination);
-    this.node = { port: { postMessage: (evs) => { for (const ev of evs) applyEv(X, ev); } } };
+    this.node = { port: { postMessage: (evs) => {
+      if (Array.isArray(evs)) for (const ev of evs) applyEv(X, ev);
+      else if (evs && evs.clear != null) { X.g_pcm_clear(evs.clear); for (const [a, n] of this.mem[evs.clear] || []) this.heap.release(a, n); this.mem[evs.clear] = []; }
+    } } };
     this.mode = 'script';
   }
   latencyMs() {
@@ -143,6 +197,50 @@ export class Engine {
     const E = this.E, on = E.g_arp_layer(track, l);
     return { on: !!on, steps: E.g_arp_steps(), hits: E.g_arp_hits() >>> 0, len96: E.g_arp_len96() };
   }
+}
+
+// (the same as worklet.js's: the page's fallback plays from here, and the tests use them)
+export class Heap {
+  constructor(E) { this.E = E; const a = (E.g_heap_base() + 15) & ~15; this.free = [[a, E.memory.buffer.byteLength]]; }
+  alloc(n) {
+    n = (n + 15) & ~15;
+    for (let k = 0; k < 2; k++) {
+      for (let i = 0; i < this.free.length; i++) {
+        const [a, b] = this.free[i];
+        if (b - a >= n) { if (b - a === n) this.free.splice(i, 1); else this.free[i] = [a + n, b]; return a; }
+      }
+      const mem = this.E.memory, old = mem.buffer.byteLength;
+      try { mem.grow(Math.ceil((n + 65536) / 65536)); } catch (e) { return 0; }
+      this.release(old, mem.buffer.byteLength - old);
+    }
+    return 0;
+  }
+  release(a, n) {
+    this.free.push([a, a + ((n + 15) & ~15)]);       // (sizes as alloc rounded them)
+    this.free.sort((x, y) => x[0] - y[0]);
+    const f = [];
+    for (const r of this.free) { const l = f[f.length - 1]; if (l && l[1] >= r[0]) l[1] = Math.max(l[1], r[1]); else f.push(r.slice()); }
+    this.free = f;
+  }
+}
+export function slotLoad(E, heap, mem, m) {
+  E.g_pcm_clear(m.slot);
+  for (const [a, n] of mem[m.slot] || []) heap.release(a, n);
+  mem[m.slot] = [];
+  const recs = [];
+  for (const p of m.pcm) {
+    const n = p.data.byteLength, a = n ? heap.alloc(n) : 0;
+    if (n && !a) { for (const [x, k] of mem[m.slot]) heap.release(x, k); mem[m.slot] = []; return 0; }
+    if (n) { new Int16Array(E.memory.buffer, a, p.data.length).set(p.data); mem[m.slot].push([a, n]); }
+    recs.push([a, p.frames, p.rate, p.ls, p.le, p.ch]);
+  }
+  const sc = E.g_scratch(), b = new Uint8Array(E.memory.buffer), dv = new DataView(E.memory.buffer);
+  b.set(new Uint8Array(m.sound), sc); b.set(new Uint8Array(m.zones), sc + 184);
+  let o = sc + 184 + m.nz * 24;
+  for (const r of recs) { for (let k = 0; k < 6; k++) dv.setUint32(o + 4 * k, r[k] >>> 0, true); o += 24; }
+  const ok = E.g_pcm_slot(m.slot, m.nz, recs.length, 1);
+  if (!ok) { for (const [x, k] of mem[m.slot]) heap.release(x, k); mem[m.slot] = []; }
+  return ok;
 }
 
 function applyEv(E, ev) {

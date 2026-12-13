@@ -107,9 +107,14 @@ static void svf_set(svfc *c, float fc, float q)
 /* a bank's sounds (ag_bank.h), made into ag_sounds when it is attached: they follow the built-in ones */
 static agb_head BK_HEAD;
 static agb_zone BK_Z[AGB_ZONES];
+#ifdef AG_PCM
+static ag_pcm BK_PCM[AGB_SAMPLES];                        /* the iPad's: PCM the page put in memory (ag_bank.h) */
+static void pcm_empty(int slot);
+#else
 static agb_sample BK_SM[AGB_SAMPLES];
 static agb_span BK_SP[AGB_SPANS];
 static int bk_nsp;
+#endif
 static ag_sound BANK_SND[AGB_SOUNDS];
 static char BK_NAME[AGB_SOUNDS][17], BK_MAC[AGB_SOUNDS][3][13];
 static volatile int32_t bank_n;                           /* the bank's sounds that may be played (0: none) */
@@ -209,10 +214,15 @@ typedef struct {
   float d_t, d_ta, d_na, d_ph, d_hold, d_fz, roll; float d_mph[4]; int d_clap, d_cnt;
   /* a sample (a bank's sound): where its slices are read, the decoder's state, what is decoded */
   uint8_t smp; int8_t sk;
+#ifdef AG_PCM
+  const ag_pcm *pm; uint32_t ppos, send;                  /* the iPad's: the frame it reads, its end reached */
+  float pfr, smpk, sgain, j1, j2, j3, j4;                 /* (j: a stereo sample's right channel through the filter) */
+#else
   const agb_sample *sm; const uint8_t *sp, *se;
   uint32_t sleft, sdec, sip, send;
   int32_t lh[4], lw[4];
   float sfr, smpk, sgain, sbuf[64];
+#endif
   float amp;                                              /* for the screen */
   uint8_t wait;                                           /* (0.4) control steps of its first block it waits before it sounds */
 } voice;
@@ -220,6 +230,7 @@ static voice V[AG_VOICES];
 static uint32_t v_age;
 
 /* ================================================================ a bank's samples =============================== */
+#ifndef AG_PCM
 /* QOA's dequantisation (Dominic Szablewski's Quite OK Audio, MIT): round(scale * {0.75, -0.75, 2.5, -2.5, 4.5, -4.5,
    7, -7}), the scales round((s + 1) ^ 2.75); tools/bank/qoa.mjs encodes with the same tables */
 static const int16_t QOA_DQ[16][8] = {
@@ -240,6 +251,7 @@ static int bk_seek(uint32_t off, const uint8_t **p, const uint8_t **e)   /* a lo
   }
   return -1;
 }
+#endif
 /* the zone a note plays: its key and strike inside the zone's ranges; else the zone whose root is nearest */
 static const agb_zone *bk_zone(const ag_sound *s, int note, float strike)
 {
@@ -257,6 +269,7 @@ static const agb_zone *bk_zone(const ag_sound *s, int note, float strike)
   }
   return best < 0 ? 0 : &BK_Z[s->zone0 + best];
 }
+#ifndef AG_PCM
 static void smp_start(voice *v, const agb_zone *z)
 {
   const agb_sample *sm = &BK_SM[z->sample];
@@ -335,6 +348,47 @@ static void smp_fill(voice *v, float st0, float st1, float *out, int n)
   }
   v->sip = ip; v->sfr = fr;
 }
+#else /* AG_PCM: the iPad's samples, 16-bit PCM straight from memory, mono or stereo */
+static void smp_start(voice *v, const agb_zone *z)
+{
+  const ag_pcm *m = &BK_PCM[z->sample];
+  v->smp = 1; v->pm = m; v->ppos = 0; v->pfr = 0; v->send = m->frames ? 0u : 1u;
+  v->smpk = (float)m->rate / f_mtof((float)z->root + (float)z->tune * 0.01f);
+  v->sgain = f_exp2((float)z->gain * (0.25f / 6.0206f)) * (1.0f / 32768.0f);
+}
+/* a frame past the loop's end, back inside the loop; a frame past a one-shot's end reads as silence */
+static inline uint32_t pcm_wrap(const ag_pcm *m, uint32_t i) { return m->le && i >= m->le ? m->ls + (i - m->le) % (m->le - m->ls) : i; }
+static inline float pcm_at(const ag_pcm *m, uint32_t i, uint32_t c) { return i < m->frames ? (float)m->p[i * m->ch + c] : 0.0f; }
+/* the sample, n frames, read at a step gliding from st0 to st1 (source frames a frame), Hermite between frames; a stereo
+   sample's right channel into R. -> 2 for a stereo sample, else 1 */
+static int smp_fill(voice *v, float st0, float st1, float *L, float *R, int n)
+{
+  const ag_pcm *m = v->pm;
+  uint32_t ip = v->ppos;
+  float fr = v->pfr, st = st0, dst = (st1 - st0) * (1.0f / (float)n), g = v->sgain;
+  int two = m->ch == 2, i = 0;
+  for (; i < n; i++) {
+    if (!m->le && ip >= m->frames) break;                  /* a one-shot played to its end */
+    uint32_t im = ip ? pcm_wrap(m, ip - 1u) : ip, i1 = pcm_wrap(m, ip + 1u), i2 = pcm_wrap(m, ip + 2u);
+    float xm = pcm_at(m, im, 0), x0 = pcm_at(m, ip, 0), x1 = pcm_at(m, i1, 0), x2 = pcm_at(m, i2, 0);
+    float c1 = 0.5f * (x1 - xm), c2 = xm - 2.5f * x0 + 2.0f * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm) + 1.5f * (x0 - x1);
+    L[i] = (((c3 * fr + c2) * fr + c1) * fr + x0) * g;
+    if (two) {
+      xm = pcm_at(m, im, 1); x0 = pcm_at(m, ip, 1); x1 = pcm_at(m, i1, 1); x2 = pcm_at(m, i2, 1);
+      c1 = 0.5f * (x1 - xm); c2 = xm - 2.5f * x0 + 2.0f * x1 - 0.5f * x2; c3 = 0.5f * (x2 - xm) + 1.5f * (x0 - x1);
+      R[i] = (((c3 * fr + c2) * fr + c1) * fr + x0) * g;
+    }
+    st += dst;
+    if (st > 8.0f) st = 8.0f;
+    fr += st;
+    uint32_t adv = (uint32_t)fr; ip += adv; fr -= (float)adv;
+    if (m->le && ip >= m->le) ip = pcm_wrap(m, ip);
+  }
+  if (i < n) { v->send = 1; for (; i < n; i++) { L[i] = 0; if (two) R[i] = 0; } }
+  v->ppos = ip; v->pfr = fr;
+  return two ? 2 : 1;
+}
+#endif
 
 /* a mono sound's held notes: the newest sounds, letting go of it goes back to the one before (legato) */
 typedef struct { uint32_t id; int8_t note; float press, slide, bend; } held_t;
@@ -706,10 +760,17 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   float sub = f_clamp(s->sub + D[D_SUB], 0.0f, 1.0f), nl = f_clamp(s->noise + D[D_NOISE], 0.0f, 1.0f);
   float spread = s->spread + D[D_DET] * 50.0f; if (spread < 0) spread = 0;
   float oa[AG_SUB], ob[AG_SUB], x[AG_SUB];
+#ifdef AG_PCM
+  float oR[AG_SUB], xR[AG_SUB], xpre[AG_SUB], yR[AG_SUB]; int two = 0;   /* a stereo sample's right channel */
+#endif
   int hasb = s->wb != W_NONE && (mix > 0.0005f || fm > 0.0005f);
   if (hasb) osc_fill(s->wb, v->pos0, pos, &v->phb, v->dtb, dtb, 0, 0, ob, n);
   if (s->wa == W_SMP) {
+#ifdef AG_PCM
+    if (v->smp) two = smp_fill(v, v->dta * v->smpk, dta * v->smpk, oa, oR, n) == 2; else for (i = 0; i < n; i++) oa[i] = 0;
+#else
     if (v->smp) smp_fill(v, v->dta * v->smpk, dta * v->smpk, oa, n); else for (i = 0; i < n; i++) oa[i] = 0;
+#endif
   } else if (s->wa != W_NONE) {
     osc_fill(s->wa, v->pos0, pos, &v->pha, v->dta, dta, hasb && fm > 0.0005f ? ob : 0, fm * 0.25f, oa, n);
     if (s->spread > 0) {                                   /* the unison pair: a second A, spread cents above */
@@ -722,15 +783,25 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     float ma = s->wa != W_NONE ? 1.0f - (hasb ? mix : 0.0f) : 0.0f, mb = hasb ? mix : 0.0f;
     for (i = 0; i < n; i++) x[i] = oa[i] * ma + ob[i] * mb;
     if (!hasb) for (i = 0; i < n; i++) x[i] = oa[i] * ma;
+#ifdef AG_PCM
+    if (two) for (i = 0; i < n; i++) xR[i] = oR[i] * ma + (hasb ? ob[i] * mb : 0.0f);
+    if (two) for (i = 0; i < n; i++) xpre[i] = x[i];
+#endif
   }
   if (sub > 0.0005f) { float ph = v->phs, d0 = v->dta * 0.5f, dd = (dta - v->dta) * 0.5f / (float)n; for (i = 0; i < n; i++) { d0 += dd; ph += d0; if (ph >= 1) ph -= 1; x[i] += fsin(ph) * sub; } v->phs = ph; }
   if (nl > 0.0005f) { uint32_t nz = v->nz; for (i = 0; i < n; i++) x[i] += noise(&nz) * nl; v->nz = nz; }
+#ifdef AG_PCM
+  if (two) for (i = 0; i < n; i++) xR[i] += x[i] - xpre[i];  /* (the sub and the noise, in both channels) */
+#endif
   v->dta = dta; v->dtb = dtb; v->pos0 = pos;
   /* drive */
   float drive = f_clamp(s->drive + D[D_DRIVE], 0.0f, 1.0f);
   if (drive > 0.002f) {
     float dg = 1.0f + 6.0f * drive, idg = 1.0f / f_sqrt(dg);
     for (i = 0; i < n; i++) x[i] = f_tanh(x[i] * dg) * idg;
+#ifdef AG_PCM
+    if (two) for (i = 0; i < n; i++) xR[i] = f_tanh(xR[i] * dg) * idg;
+#endif
   }
   /* the filter: its coefficients glide across the step */
   float cutn = s->cut + s->ktrk * ((float)v->note - 60.0f) + s->e2cut * e2 + s->lcut * ld * lfo + D[D_CUT] * 60.0f;
@@ -757,6 +828,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   float dk = 0, dA1 = 0, dA2 = 0, dA3 = 0;
   if (ft != F_OFF) { float in = 1.0f / (float)n; dk = (c.k - k) * in; dA1 = (c.a1 - A1) * in; dA2 = (c.a2 - A2) * in; dA3 = (c.a3 - A3) * in; }
   float *L = b->x[B_L] + o, *R = b->x[B_R] + o, y[AG_SUB];
+#ifdef AG_PCM
+  float j1 = v->j1, j2 = v->j2, j3 = v->j3, j4 = v->j4;
+#endif
   for (i = 0; i < n; i++) {
     float in = x[i], out;
     k += dk; A1 += dA1; A2 += dA2; A3 += dA3;
@@ -767,6 +841,19 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     case F_HP: SVF_STEP(i1, i2, A1, A2, A3, in, v1, v2); out = in - k * v1 - v2; break;
     default: out = in; break;
     }
+#ifdef AG_PCM
+    float outR = 0;
+    if (two) {                                             /* the right channel, through the same filter */
+      float inR = xR[i], u1, u2;
+      switch (ft) {
+      case F_LP: SVF_STEP(j1, j2, A1, A2, A3, inR, u1, u2); outR = u2; break;
+      case F_LP24: SVF_STEP(j1, j2, A1, A2, A3, inR, u1, u2); { float w1, w2; SVF_STEP(j3, j4, A1, A2, A3, u2, w1, w2); outR = w2; } break;
+      case F_BP: SVF_STEP(j1, j2, A1, A2, A3, inR, u1, u2); outR = u1 * (0.5f + 0.5f * k); break;
+      case F_HP: SVF_STEP(j1, j2, A1, A2, A3, inR, u1, u2); outR = inR - k * u1 - u2; break;
+      default: outR = inR; break;
+      }
+    }
+#endif
     switch (st) {
     case 1: e1 += a1i; if (e1 >= 1.0f) { e1 = 1.0f; st = 2; } break;
     case 2: e1 = sus + (e1 - sus) * d1c; break;
@@ -775,7 +862,16 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     }
     g0 += dg;
     y[i] = out * e1 * g0;
+#ifdef AG_PCM
+    yR[i] = outR * e1 * g0;
+#endif
   }
+#ifdef AG_PCM
+  if (two) {                                               /* a stereo sample: the pan a balance; the sends get both, as one */
+    for (i = 0; i < n; i++) { gl0 += dgl; gr0 += dgr; L[i] += y[i] * gl0; R[i] += yR[i] * gr0; y[i] = 0.5f * (y[i] + yR[i]); }
+    v->j1 = snap0(j1); v->j2 = snap0(j2); v->j3 = snap0(j3); v->j4 = snap0(j4);
+  } else
+#endif
   for (i = 0; i < n; i++) { gl0 += dgl; gr0 += dgr; L[i] += y[i] * gl0; R[i] += y[i] * gr0; }
   if (sc > 0.001f) { float *C = b->x[B_CHO] + o; for (i = 0; i < n; i++) C[i] += y[i] * sc; b->used[B_CHO] = 1; }
   if (sd > 0.001f) { float *E = b->x[B_DLY] + o; for (i = 0; i < n; i++) E[i] += y[i] * sd; b->used[B_DLY] = 1; }
@@ -785,7 +881,11 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   v->g = g; v->gl = gl; v->gr = gr; v->e1 = e1; v->st1 = (uint8_t)st;
   if (st == 2 && sus <= 0.0f && e1 < 2e-4f) v->st1 = st = 0;   /* a struck sound that has died away under a held key */
   if (st == 3 && e1 < 1e-3f) v->st1 = st = 0;             /* 60 dB down: gone */
+#ifdef AG_PCM
+  if (v->smp && v->send) v->st1 = st = 0;                  /* a sample played to its end */
+#else
   if (v->smp && v->send && v->sip > v->send + 2u) v->st1 = st = 0;   /* a sample played to its end */
+#endif
   if (!st) v->on = 0;
   v->amp = e1 * g;
   { float pk = e1 * g; if (pk > b->pk[v->track]) b->pk[v->track] = pk; }
@@ -930,7 +1030,12 @@ static void spk_design(float sr)                          /* RBJ's cookbook: the
 
 void ag_engine_init(float sr)
 {
+#ifdef AG_PCM
+  bank_n = 0; bk_req = bk_ack = 0;
+  for (int i = 0; i < AGB_SOUNDS; i++) pcm_empty(i);       /* (every slot a sound with no zones: silent, named "") */
+#else
   bank_n = 0; bk_req = bk_ack = 0; bk_nsp = 0;                /* (no bank: the app attaches its own after this) */
+#endif
   SR = sr; ISR = 1.0f / sr;
   spk_design(sr); spk_on = 0;
   for (int i = 0; i <= 1025; i++) {
@@ -976,6 +1081,82 @@ static void bk_name(char *d, const char *s, int n)        /* upper case, printab
   for (; i < n && s[i]; i++) { char c = s[i]; if (c >= 'a' && c <= 'z') c = (char)(c - 32); d[i] = c >= 32 && c < 127 ? c : ' '; }
   d[i] = 0;
 }
+/* a bank's sound i made into the engine's (its values checked: one out of range gets the usual value) */
+static void bk_make(int i, const agb_sound *b)
+{
+  ag_sound *q = &BANK_SND[i];
+  memset(q, 0, sizeof *q);
+  bk_name(BK_NAME[i], b->name, 16); q->name = BK_NAME[i];
+  for (int m = 0; m < 3; m++) { bk_name(BK_MAC[i][m], b->mac[m], 12); q->mac[m] = BK_MAC[i][m]; }
+  q->cat = b->cat < CAT_N ? b->cat : CAT_KEYS; q->kit = b->kit ? 1 : 0; q->mono = b->mono ? 1 : 0;
+  q->oct = (int8_t)(b->oct < -24 ? -24 : b->oct > 24 ? 24 : b->oct);
+  q->col[0] = b->col[0] & 0xFFFFFFu; q->col[1] = b->col[1] & 0xFFFFFFu;
+  q->wa = W_SMP; q->wb = W_NONE;
+  q->ftype = b->ftype <= F_HP ? b->ftype : F_LP; q->lshape = b->lshape <= L_SAW ? b->lshape : L_SINE;
+  q->cut = bk_f(b->cut, 0, 136, 132); q->res = bk_f(b->res, 0, 1, 0); q->ktrk = bk_f(b->ktrk, -1, 2, 0);
+  q->drive = bk_f(b->drive, 0, 1, 0);
+  q->a = bk_f(b->a, 0, 20, 0.002f); q->d = bk_f(b->d, 0, 30, 1); q->s = bk_f(b->s, 0, 1, 1); q->r = bk_f(b->r, 0, 20, 0.3f);
+  q->a2 = bk_f(b->a2, 0, 20, 0.002f); q->d2 = bk_f(b->d2, 0, 30, 0.5f); q->s2 = bk_f(b->s2, 0, 1, 0); q->r2 = bk_f(b->r2, 0, 20, 0.3f);
+  q->e2cut = bk_f(b->e2cut, -96, 96, 0);
+  q->lrate = bk_f(b->lrate, 0, 40, 0); q->lvib = bk_f(b->lvib, -12, 12, 0); q->lcut = bk_f(b->lcut, -60, 60, 0);
+  q->gain = bk_f(b->gain, 0, 8, 1); q->cho = bk_f(b->cho, 0, 1, 0); q->dly = bk_f(b->dly, 0, 1, 0); q->rev = bk_f(b->rev, 0, 1, 0);
+  for (int r = 0; r < AG_ROUTES; r++) {
+    const agb_route *a = &b->rt[r];
+    if (a->src < S_N && a->dst < D_N) { q->rt[r].src = a->src; q->rt[r].dst = a->dst; q->rt[r].sq = a->sq ? 1 : 0; q->rt[r].amt = a->amt; }
+  }
+  q->zone0 = b->zone0; q->nzones = b->nzones;
+}
+#ifdef AG_PCM
+/* ---- the iPad's sound slots: the page decodes a person's sounds and puts one in a slot at a time (between two blocks:
+   the AudioWorklet's messages never come while a block is made). Slot k is sound ag_builtin_count() + k; its zones and
+   samples have places of their own in the tables, PCM_ZPS and PCM_SPS of each. */
+#define PCM_ZPS (AGB_ZONES / AGB_SOUNDS)
+#define PCM_SPS (AGB_SAMPLES / AGB_SOUNDS)
+static void pcm_empty(int slot)
+{
+  ag_sound *q = &BANK_SND[slot];
+  memset(q, 0, sizeof *q);
+  BK_NAME[slot][0] = 0; q->name = BK_NAME[slot];
+  for (int m = 0; m < 3; m++) { BK_MAC[slot][m][0] = 0; q->mac[m] = BK_MAC[slot][m]; }
+  q->wa = W_SMP; q->wb = W_NONE; q->gain = 1; q->s = 1; q->r = 0.3f;
+  q->zone0 = (uint16_t)(slot * PCM_ZPS); q->nzones = 0;
+}
+static void pcm_cut(int slot)                               /* the voices that play the slot's sound: silent now */
+{
+  const ag_sound *q = &BANK_SND[slot];
+  for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].s == q) V[i].on = 0;
+}
+int ag_pcm_slots(void) { return AGB_SOUNDS; }
+int ag_pcm_slot_zones(void) { return PCM_ZPS; }
+/* the sound b in a slot: its zones (their samples counted from 0, the slot's own) and its samples (sm = 0: the sound's
+   names, colours and zones only, no audio: the page's second copy of the engine, which never plays). 1, or 0 when
+   something is out of range (the slot is then empty) */
+int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *sm, int ns)
+{
+  if (slot < 0 || slot >= AGB_SOUNDS) return 0;
+  pcm_cut(slot); pcm_empty(slot);
+  if (!b || !z || nz <= 0 || nz > PCM_ZPS || ns < 0 || ns > PCM_SPS || (sm && !ns)) return 0;
+  for (int i = 0; i < nz; i++)
+    if (z[i].sample >= (sm ? ns : PCM_SPS) || z[i].lokey > z[i].hikey || z[i].hikey > 127 || z[i].lovel > z[i].hivel) return 0;
+  for (int i = 0; sm && i < ns; i++) {
+    const ag_pcm *m = &sm[i];
+    if ((m->frames && !m->p) || m->rate < 2000u || m->rate > 192000u || (m->ch != 1 && m->ch != 2)) return 0;
+    if (m->le && (m->le > m->frames || m->ls >= m->le)) return 0;
+  }
+  int z0 = slot * PCM_ZPS, s0 = slot * PCM_SPS;
+  for (int i = 0; i < PCM_SPS; i++) {
+    ag_pcm *d = &BK_PCM[s0 + i];
+    if (sm && i < ns) *d = sm[i];
+    else { memset(d, 0, sizeof *d); d->rate = 44100; d->ch = 1; }
+  }
+  for (int i = 0; i < nz; i++) { BK_Z[z0 + i] = z[i]; BK_Z[z0 + i].sample = (uint16_t)(s0 + z[i].sample); }
+  bk_make(slot, b);
+  BANK_SND[slot].zone0 = (uint16_t)z0; BANK_SND[slot].nzones = (uint16_t)nz;
+  if (slot + 1 > bank_n) bank_n = slot + 1;
+  return 1;
+}
+void ag_pcm_clear(int slot) { if (slot >= 0 && slot < AGB_SOUNDS) { pcm_cut(slot); pcm_empty(slot); } }
+#else
 int ag_bank_attach(const agb_span *sp, int nsp)
 {
   static agb_sound S[AGB_SOUNDS];
@@ -1006,35 +1187,13 @@ int ag_bank_attach(const agb_span *sp, int nsp)
     if (!S[i].nzones || (uint32_t)S[i].zone0 + S[i].nzones > h.n_zones) return 0;
   for (int i = 0; i < nsp; i++) BK_SP[i] = sp[i];
   bk_nsp = nsp;
-  for (int i = 0; i < h.n_sounds; i++) {
-    const agb_sound *b = &S[i];
-    ag_sound *q = &BANK_SND[i];
-    memset(q, 0, sizeof *q);
-    bk_name(BK_NAME[i], b->name, 16); q->name = BK_NAME[i];
-    for (int m = 0; m < 3; m++) { bk_name(BK_MAC[i][m], b->mac[m], 12); q->mac[m] = BK_MAC[i][m]; }
-    q->cat = b->cat < CAT_N ? b->cat : CAT_KEYS; q->kit = b->kit ? 1 : 0; q->mono = b->mono ? 1 : 0;
-    q->oct = (int8_t)(b->oct < -24 ? -24 : b->oct > 24 ? 24 : b->oct);
-    q->col[0] = b->col[0] & 0xFFFFFFu; q->col[1] = b->col[1] & 0xFFFFFFu;
-    q->wa = W_SMP; q->wb = W_NONE;
-    q->ftype = b->ftype <= F_HP ? b->ftype : F_LP; q->lshape = b->lshape <= L_SAW ? b->lshape : L_SINE;
-    q->cut = bk_f(b->cut, 0, 136, 132); q->res = bk_f(b->res, 0, 1, 0); q->ktrk = bk_f(b->ktrk, -1, 2, 0);
-    q->drive = bk_f(b->drive, 0, 1, 0);
-    q->a = bk_f(b->a, 0, 20, 0.002f); q->d = bk_f(b->d, 0, 30, 1); q->s = bk_f(b->s, 0, 1, 1); q->r = bk_f(b->r, 0, 20, 0.3f);
-    q->a2 = bk_f(b->a2, 0, 20, 0.002f); q->d2 = bk_f(b->d2, 0, 30, 0.5f); q->s2 = bk_f(b->s2, 0, 1, 0); q->r2 = bk_f(b->r2, 0, 20, 0.3f);
-    q->e2cut = bk_f(b->e2cut, -96, 96, 0);
-    q->lrate = bk_f(b->lrate, 0, 40, 0); q->lvib = bk_f(b->lvib, -12, 12, 0); q->lcut = bk_f(b->lcut, -60, 60, 0);
-    q->gain = bk_f(b->gain, 0, 8, 1); q->cho = bk_f(b->cho, 0, 1, 0); q->dly = bk_f(b->dly, 0, 1, 0); q->rev = bk_f(b->rev, 0, 1, 0);
-    for (int r = 0; r < AG_ROUTES; r++) {
-      const agb_route *a = &b->rt[r];
-      if (a->src < S_N && a->dst < D_N) { q->rt[r].src = a->src; q->rt[r].dst = a->dst; q->rt[r].sq = a->sq ? 1 : 0; q->rt[r].amt = a->amt; }
-    }
-    q->zone0 = b->zone0; q->nzones = b->nzones;
-  }
+  for (int i = 0; i < h.n_sounds; i++) bk_make(i, &S[i]);
   BK_HEAD = h;
   BK_HEAD.name[sizeof BK_HEAD.name - 1] = 0;
   bank_n = h.n_sounds;                                     /* (published last: the sounds may now be played) */
   return bank_n;
 }
+#endif
 void ag_bank_detach(void) { if (bank_n) { bank_n = 0; bk_req = bk_req + 1u; } }   /* (none attached: nothing to let go) */
 int ag_smp_voices(void)                                   /* voices playing a bank's samples now */
 {
