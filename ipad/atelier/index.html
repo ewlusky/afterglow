@@ -15,14 +15,15 @@
 </head>
 <body>
 <header id="top">
-  <div class="brand">ATELIER <span class="ver">0.2.1</span></div>
+  <div class="brand">ATELIER <span class="ver">0.3</span></div>
+  <div id="inst" class="inst"><button data-inst="player">PLAYER</button><button data-inst="drums">DRUMS</button></div>
   <div class="sound">
     <button id="prev" aria-label="Previous sound">&#9664;</button>
     <button id="soundBtn"><span id="soundSwatch"></span><span id="soundName">…</span><span id="soundCat"></span></button>
     <button id="next" aria-label="Next sound">&#9654;</button>
   </div>
-  <label class="pick">KEY <select id="key"></select></label>
-  <label class="pick">SCALE <select id="scale"></select></label>
+  <label class="pick p-only">KEY <select id="key"></select></label>
+  <label class="pick p-only">SCALE <select id="scale"></select></label>
   <div class="tempo"><button id="tdown">&minus;</button><span id="tempo">100</span><span class="unit">BPM</span><button id="tup">+</button></div>
   <label class="vol">VOL <input id="vol" type="range" min="0" max="1" step="0.01"></label>
   <div id="midi" class="midi" title="MIDI">MIDI</div>
@@ -30,9 +31,11 @@
 <main id="main">
   <section id="modules">
     <nav id="tabs">
-      <button data-tab="player" class="tab">PLAYER</button>
-      <button data-tab="chords" class="tab chords">CHORDS<i class="dot"></i></button>
-      <button data-tab="arp" class="tab arp">ARP<i class="dot"></i></button>
+      <button data-tab="player" class="tab p-only">SOUND</button>
+      <button data-tab="chords" class="tab chords p-only">CHORDS<i class="dot"></i></button>
+      <button data-tab="arp" class="tab arp p-only">ARP<i class="dot"></i></button>
+      <button data-tab="pads" class="tab d-only">PADS</button>
+      <button data-tab="groove" class="tab groove d-only">GROOVE<i class="dot"></i></button>
       <button data-tab="fx" class="tab fx">FX<i class="dot"></i></button>
     </nav>
     <div id="panel-player" class="panel">
@@ -63,6 +66,28 @@
         <div class="seg" id="arpOct"><span>OCTAVES</span></div>
       </div>
     </div>
+    <div id="panel-pads" class="panel">
+      <div class="parthead">
+        <div id="pSwatch" class="pswatch"></div>
+        <div class="pnames"><div id="pName" class="pname">…</div><div id="pFrom" class="pfrom"></div></div>
+        <button id="pPrev" aria-label="The part before, of this kind">&#9664;</button>
+        <button id="pBrowse">PARTS</button>
+        <button id="pNext" aria-label="The next part, of this kind">&#9654;</button>
+      </div>
+      <div id="pKnobs" class="macros pknobs"></div>
+      <div class="row">
+        <button id="pLane" class="toggle green">IN THE GROOVE</button>
+        <button id="pReset">BACK TO THE KIT'S OWN</button>
+      </div>
+    </div>
+    <div id="panel-groove" class="panel">
+      <div class="row styles" id="gvStyles"></div>
+      <div class="gvmain">
+        <div id="gvFaders" class="macros gvfaders"></div>
+        <div class="gvlanes"><div class="gvhead">THE PADS IT PLAYS</div><div id="gvLanes" class="lanes"></div></div>
+      </div>
+      <div class="gvsteps"><div id="gvSteps" class="steps"></div><span id="gvBar"></span></div>
+    </div>
     <div id="panel-fx" class="panel">
       <div id="fxpads" class="fxpads"></div>
     </div>
@@ -70,9 +95,12 @@
   <section id="play">
     <div class="gridwrap"><canvas id="grid"></canvas></div>
     <div class="playbar">
-      <button id="octDown">OCT &minus;</button><span id="octVal">0</span><button id="octUp">OCT +</button>
-      <button id="hide" class="toggle">SCALE ONLY</button>
-      <button id="sustain" class="hold">SUSTAIN</button>
+      <button id="octDown" class="p-only">OCT &minus;</button><span id="octVal" class="p-only">0</span><button id="octUp" class="p-only">OCT +</button>
+      <button id="hide" class="toggle p-only">SCALE ONLY</button>
+      <button id="sustain" class="hold p-only">SUSTAIN</button>
+      <button id="gvPlay" class="gvplay">&#9654; GROOVE</button>
+      <button id="gvFill" class="hold d-only">FILL</button>
+      <span id="gvStyleName" class="gvname d-only"></span>
     </div>
   </section>
 </main>
@@ -86,6 +114,10 @@
   </div>
   <div class="list" id="list"></div>
 </div>
+<div id="parts" class="browser hidden">
+  <div class="bhead"><div class="ptitle" id="ptitle"></div><div class="cats" id="ptypes"></div><button id="pclose">Done</button></div>
+  <div class="list" id="plist"></div>
+</div>
 <template id="mineHelp"><div class="empty">
   <p class="h">Your own sounds</p>
   <p>Tap <b>+ ADD SOUNDS</b> and pick zip files in the Files app: NOISE sound packs, drum kits rendered to WAV (with a
@@ -94,12 +126,19 @@
   Browser keep separate copies, so add them in the app you play in. Keep the zips in Files: if iPadOS ever clears this
   site's data, add them again.</p>
 </div></template>
+<template id="kitsHelp"><div class="empty">
+  <p class="h">Your own kits</p>
+  <p>Tap <b>+ ADD SOUNDS</b> and pick zip files in the Files app: the kits of a NOISE sound pack, or drum kits rendered
+  to WAV (with a <i>renders.json</i>). Every pad of every kit you add becomes a part you can put on any pad here.</p>
+  <p>They are kept on this iPad, in this browser's storage for this page; nothing is uploaded.</p>
+</div></template>
 <div id="importing" class="importing hidden"><div class="box"><div class="txt">Reading…</div><div class="bar"><div class="fill"></div></div><div class="small">Keep this page open until it is done.</div></div></div>
 <div id="note" class="note hidden" role="status"></div>
 <div id="start" class="start">
   <div class="card">
     <div class="logo">ATELIER</div>
-    <p>A Studio-style instrument for the iPad. Test build 0.2.1: your own sounds, added from zip files.</p>
+    <p>A Studio-style instrument for the iPad. Test build 0.3: DRUMS, sixteen pads made of any kit's parts, and a groove
+    that plays itself under the keys.</p>
     <button id="go">Tap to start</button>
     <p class="small">Everything plays on this iPad; nothing is sent anywhere. For a Lightpad or a MIDI keyboard, open this page in the MIDIWeb Browser app.</p>
   </div>

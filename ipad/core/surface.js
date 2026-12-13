@@ -15,7 +15,8 @@ const VEL_FLOOR = 18, STRIKE_WAIT = 20, GLIDE_DEAD = 0.18, BEND_RANGE = 48;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 export class Surface {
-  // opts: { cells(): {n, note(c, r), fill(c, r) -> css colour, label?(c, r)}, emit(status, d1, d2), onTouch?(v) }
+  // opts: { cells(): {n, note(c, r), fill(c, r) -> css colour, label?(c, r), ring?(c, r) -> css colour or null},
+  //         emit(status, d1, d2), onTouch?(v) }
   constructor(canvas, opts) {
     this.cv = canvas; this.o = opts;
     this.voices = new Map();           // touch id -> voice
@@ -173,6 +174,7 @@ export class Surface {
       if (on) { ctx.globalAlpha = 0.4; ctx.fillStyle = '#ffffff'; roundRect(ctx, x, y, w, w, rad); ctx.fill(); }
       else if (this.dim > 0.01) { ctx.globalAlpha = this.dim; ctx.fillStyle = '#000000'; roundRect(ctx, x, y, w, w, rad); ctx.fill(); }
       if (g.label) { const t = g.label(c, r); if (t) { ctx.globalAlpha = 0.75; ctx.fillStyle = light(g.fill(c, r)) ? '#0b0b12' : '#f2f3f8'; ctx.font = `600 ${Math.round(G.cell * 0.13)}px -apple-system, system-ui, sans-serif`; ctx.fillText(t, x + G.cell * 0.08, y + w - G.cell * 0.08); } }
+      if (g.ring) { const rc = g.ring(c, r); if (rc) { ctx.globalAlpha = 1; ctx.lineWidth = Math.max(2, G.cell * 0.035); ctx.strokeStyle = rc; roundRect(ctx, x + 1, y + 1, w - 2, w - 2, rad); ctx.stroke(); } }
     }
     for (const t of this.trails) {      // trails: where the fingers went, fading
       ctx.globalAlpha = t.a * 0.5;

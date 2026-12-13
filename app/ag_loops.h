@@ -27,6 +27,12 @@
  * No `double`, no maths library, no integer division: everything here runs in the audio interrupt. */
 
 const char *const AGL_CLICK_NAME[AGL_CLICKS] = { "RECORDING", "ALWAYS", "COUNT-IN", "OFF" };
+#ifdef AG_GROOVE
+static int gv_run;                                   /* (ag_groove.h, the iPad's) the groove plays: the clock runs for it */
+static void gv_top(void);
+static void gv_block(int32_t du, float fpu);
+static void gv_halt(void);
+#endif
 
 #define U_TICK 256                                   /* units an arp tick */
 #define U_BEAT (AR_PPQ * U_TICK)                     /* 24576 */
@@ -295,6 +301,9 @@ static void clock_start(void)                        /* every loop from its top 
   tp_run = 1; tp_pos = 0; beat_u = 0; tp_beat = 0; tp_cin = 0;
   for (int t = 0; t < AG_TRACKS; t++) { lp_notes_off(t, -1); LK[t].ph = 0; laps_top(&LK[t]); }
   arp_regrid();
+#ifdef AG_GROOVE
+  gv_top();
+#endif
 }
 /* the bars a first take closes on, from how long it was laid: the bar line nearest (1 .. AGL_MAX_BARS) for the first
    loop of all; else M, 2M, 4M or 8M, the nearest */
@@ -370,7 +379,11 @@ static void layer_drop(int t)                        /* the last layer goes (its
 static void lp_none_left(void)                       /* no loop left: the clock stops, the next loop sets the bars */
 {
   if (lp_any() || rec_t >= 0) return;
-  M = 0; tp_run = 0; tp_cin = 0;
+  M = 0;
+#ifdef AG_GROOVE
+  if (gv_run) return;                                /* (the groove plays on: its clock runs) */
+#endif
+  tp_run = 0; tp_cin = 0;
 }
 static void lay_cancel(int t)                        /* the layer being laid, or the count-in, is called off */
 {
@@ -394,6 +407,9 @@ static void clock_stop(void)
   }
   tp_run = 0; tp_cin = 0;
   for (int t = 0; t < AG_TRACKS; t++) lp_notes_off(t, -1);
+#ifdef AG_GROOVE
+  gv_halt();
+#endif
 }
 
 /* ================================================================ the panel ====================================== */
@@ -586,6 +602,9 @@ static void lp_block(int frames)
         if (b <= L) lp_range(t, a, b, 0, fpu);
         else { lp_range(t, a, L, 0, fpu); laps_top(k); lp_range(t, 0, b - L, L - a, fpu); }
       }
+#ifdef AG_GROOVE
+      gv_block(du, fpu);
+#endif
       ar_lead = (int)(((tp_pos + du) >> 8) - (tp_pos >> 8));   /* the arps' ticks: the clock's, in this block */
       ar_t0 = (float)(((tp_pos >> 8) + 1) * 256 - tp_pos) * fpu; ar_dt = 256.0f * fpu;
     }

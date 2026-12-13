@@ -60,6 +60,21 @@ int ag_pcm_slot_zones(void);                  /* zones (and samples) a slot may 
 int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *sm, int ns);   /* 1: done */
 void ag_pcm_clear(int slot);
 #endif
+#ifdef AG_PARTS
+/* (the iPad's build, ATELIER Drums) a kit track's sixteen pads as parts: each pad plays any kit's pad (its sound and
+   its pad there), with a pitch, a decay, a tone and a level of its own, and a role (what kind of drum it is: the groove
+   reads it, and a closed hat chokes the open ones). With the parts off (the default) a kit plays its own pads. */
+enum { AGR_NONE, AGR_KICK, AGR_SNARE, AGR_CLAP, AGR_HAT, AGR_OPEN, AGR_CYMBAL, AGR_TOM, AGR_PERC, AGR_FX, AGR_N };
+enum { AGP_SOUND, AGP_PAD, AGP_PITCH, AGP_DECAY, AGP_TONE, AGP_LEVEL, AGP_ROLE, AGP_N };
+/* AGP_PITCH semitones (-24..24); AGP_DECAY -1..1 (0 as it was made, less shorter, more longer: a drum's own decay, a
+   sample's tail lifted); AGP_TONE -1..1 (0 open, less a low-pass closing, more a high-pass opening); AGP_LEVEL 0..1 (0.8
+   as made, as a track's level) */
+void ag_parts_on(int track, int on);
+int ag_parts_are_on(int track);
+void ag_part_set(int track, int pad, int what, float v);
+float ag_part_get(int track, int pad, int what);
+int ag_part_role(int track, int pad);         /* AGR_* (parts off: AGR_NONE) */
+#endif
 
 /* ---- what the knobs say (the main loop writes, a block reads once) ------------------------------------------- */
 typedef struct {

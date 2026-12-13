@@ -70,13 +70,14 @@ await page.mouse.move(fa.x + fa.width * 0.3, fa.y + fa.height * 0.4); await page
 s = await snap(); const fxo = 16 + 24 * 8; ok(s[fxo] > 0.2, `an FX pad engages its effect (level ${s[fxo].toFixed(2)})`);
 await page.screenshot({ path: OUT + '/fx-1366.png' });
 await page.mouse.up(); await touch('touchEnd', []); await wait(300);
-// player page + browser + a kit
+// player page + browser; the kits are in DRUMS (0.3)
 await page.click('[data-tab=player]'); await wait(200);
 await page.screenshot({ path: OUT + '/player-1366.png' });
 await page.click('#soundBtn'); await wait(200); await page.screenshot({ path: OUT + '/browser-1366.png' });
-await page.locator('.cats button', { hasText: 'KITS' }).click(); await page.locator('.item').first().click(); await page.click('#bclose');
-await wait(200);
-const n = await page.evaluate(() => window.__atelier.surface.G.n); ok(n === 4, 'a kit plays on a 4 x 4');
+ok(await page.locator('#cats button', { hasText: /^KITS$/ }).count() === 0, "the Player's browser has no kits (they are in DRUMS)");
+await page.click('#bclose');
+await page.click('#inst [data-inst=drums]'); await wait(300);
+const n = await page.evaluate(() => window.__atelier.surface.G.n); ok(n === 4, 'DRUMS: a kit plays on a 4 x 4');
 const G2 = await page.evaluate(() => window.__atelier.surface.G);
 const kits = [];
 for (const [c, r] of [[0, 0], [1, 0], [0, 1], [3, 3]]) {
@@ -89,7 +90,7 @@ for (const [c, r] of [[0, 0], [1, 0], [0, 1], [3, 3]]) {
 ok(kits[0] === 36 && kits[1] === 37 && kits[2] === 40 && kits[3] === 51, `kit pads play their drums (notes ${kits.join(' ')})`);
 await page.screenshot({ path: OUT + '/kit-1366.png' });
 // other sizes
-await page.click('#prev'); await wait(100);
+await page.click('#inst [data-inst=player]'); await wait(100);
 for (const [w, h, name] of [[1133, 744, 'mini-landscape'], [1024, 1366, 'pro-portrait']]) {
   await page.setViewportSize({ width: w, height: h }); await wait(300);
   await page.screenshot({ path: `${OUT}/player-${name}.png` });
