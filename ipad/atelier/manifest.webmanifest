@@ -1,0 +1,15 @@
+{
+  "name": "ATELIER",
+  "short_name": "ATELIER",
+  "description": "A Studio-style instrument for the iPad (test build)",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0d0e13",
+  "theme_color": "#0d0e13",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

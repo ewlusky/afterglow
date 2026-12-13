@@ -4,3 +4,4 @@ work/
 app/build/
 __pycache__/
 *.o
+ipad/dist/
