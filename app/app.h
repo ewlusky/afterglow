@@ -40,3 +40,5 @@ void app_tick(void);
 int app_expect(const char *what, int *got);
 #define APP_HOST_REBOOT
 void app_host_reboot(void);
+#define APP_HOST_CMD                     /* (0.5) "grid ...": what the pad's program would say (app.c) */
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d);

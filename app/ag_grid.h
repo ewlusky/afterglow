@@ -43,6 +43,20 @@ void agrid_screen(const uint32_t *words, int n, int sweep);   /* a whole screen:
 void agrid_colours(uint32_t root, uint32_t scale, uint32_t out);   /* the melodic grid's root, scale and other notes */
 void agrid_touch(int curve, int floor_pc, int glow, int glow_floor_pc);   /* 'SENS' + 'GLOW' (defaults 3, 25, 64, 40) */
 
+/* (0.5, the program's version 2) a screen of the host's own: 'MODE' 1 makes the pad draw the 25 words of agrid_screen
+   as they are (5 x 5 whatever its grid) and send every touch here instead of playing it; 'MODE' 0 plays again. A touch
+   keeps the mode it began in to its end. */
+#define AGRID_SCREENS 2                                /* the program's version that has them */
+void agrid_mode(int screen);
+typedef struct { uint8_t kind, id; uint16_t x, y, z; } agrid_tch;   /* kind 1 down, 2 moved, 3 up; x, y 0..2000 from
+                                                                        the top left; z 0..1000 (down: the strike, moved:
+                                                                        the pressure, up: the lift) */
+int  agrid_touch_get(agrid_tch *t);                    /* the next touch on a host screen (1), or none (0) */
+#ifdef PLAT_HOST
+void agrid_host_on(int version, uint32_t ms);          /* (the simulator) the program loaded and answering, every packet
+                                                          ACKed: what a pad running it would do */
+#endif
+
 /* the encoders (the bench checks them against the PC tool's bytes, pad/host/lpproto.mjs) */
 int  agrid_enc_heap(int packet, int offset, const uint8_t *data, int n, int last, uint8_t *out);
 int  agrid_enc_fill(int packet, int offset, int count, int last, uint8_t *out);   /* count zeros at offset */

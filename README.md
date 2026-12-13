@@ -8,9 +8,10 @@ finger free to glide, press and slide. It takes what NOISE and ROLI Studio did w
 chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, ROLI
 Studio's fourteen touch effects, and Studio's two note modules, Smart Chords and the three-layer arp.
 
-Status: **0.4, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
+Status: **0.5, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
 0.3 the FX page (Studio's touch effects, punched in from the FM-1's top row of keys), Smart Chords on SEQ and Studio's
-three-layer arp on ARP; 0.4 adds a loop on every track, laid with REC and played with PLAY, in bars that line up.
+three-layer arp on ARP; 0.4 a loop on every track, laid with REC and played with PLAY, in bars that line up, and 0.4.1
+the speaker's voice; 0.5 adds the pad's own screens (its side button held), TRACKS first.
 
 ## Playing it
 
@@ -18,6 +19,7 @@ three-layer arp on ARP; 0.4 adds a loop on every track, laid with REC and played
 | --- | --- |
 | Pad, keys | play the selected track (the keys with their velocity and pressure; a kit from its first drum) |
 | SEL, ENV, LFO, EDIT | select track 1 to 4 (the pad's side button steps them too) |
+| the pad's side button | tapped: the next track; held: the pad's five screens (see The pad's screens) |
 | FX tapped | the FX page (from any page), or back: see below |
 | FX + a track's button | mute it, or bring it back |
 | PRESET | the selected track's sound (31: keys, plucks, basses, leads, pads, effects, 3 kits) |
@@ -144,6 +146,31 @@ loops with it.
   red while it is laid; the status line shows the bar and the beat. REC is lit while a loop or a layer is laid and
   blinks through the count-in; PLAY is green while the loops or the phrase play.
 - The loops live in memory: they go when the FM-1 is switched off (keeping them comes later).
+
+## The pad's screens
+
+Hold the Lightpad's side button for half a second and its top row lights five screen pads, as NOISE's did: PLAY (in
+the selected track's colour), CHORDS (amber), ARP (sky blue), FX (pink) and TRACKS (white). The screen that is up
+pulses; one not made yet is dim. Let go of one to open it, or let go of the side button with a finger on it; let go of
+the side button with no finger on one and the screen stays. Tapped, the side button is still the next track. While a
+screen of AFTERGLOW's own is up the pad plays no notes: every touch goes to the FM-1 instead (a note held when the
+screen changed still ends as a note, and a touch on a screen ends on it).
+
+**PLAY** is the grid that plays. **TRACKS** is the loops at a glance, and by touch:
+
+| On TRACKS | What it does |
+| --- | --- |
+| top row, a track's pad (1 to 4 from the left) | its loop in its colour, dimmer each quarter as it goes round; an outline when there is none, red blinking through the count-in, red pulsing while its first take is laid, orange pulsing under a new layer. A touch is REC on that track (it is selected); held a second, its last layer off |
+| the three pads under it | its LEVEL as a bar: a finger on it sets the level and moves it (at the bottom: silent) |
+| bottom row | its mute: in its colour, soft, while it plays; dark red when muted. A tap mutes it, or brings it back |
+| right column, top | PLAY / STOP, as the PLAY button: green while the loops or the phrase play, a green outline while there are loops to play |
+| right column, middle | the beat, white on the one |
+| right column, bottom | CLEAR ALL: a tap asks (it blinks), a second within 2.5 s clears every loop |
+
+CHORDS, ARP and FX screens come next. The FM-1's picture of the pad shows a screen as the pad has it. The pad's
+program (`pad/AfterglowGrid.littlefoot`, version 2) draws the 5 × 5 that AFTERGLOW writes into its memory and sends each
+touch on it (down, moved past a small dead band, up: where, and how hard); `pad/test.sh` checks that in ROLI's own VM,
+and `app/tests/9_screens.txt` plays the screens in the simulator.
 
 ## Sounds
 
