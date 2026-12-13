@@ -1,0 +1,349 @@
+// ATELIER 0.1 – a Studio-style instrument for the iPad: a sound with three macros and an XY, then Studio's modules in
+// Studio's order (Smart Chords, the three-layer arp, touch FX), played from the screen, a Lightpad or a MIDI keyboard.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+import { Engine, S, PE, readSnap } from './engine.js';
+import { Surface } from './surface.js';
+
+const T = 0;                                   // the Player's track in the engine
+const $ = (id) => document.getElementById(id);
+const KEYS = 'atelier.v1';
+const DEF = { sound: 0, m: [0.5, 0.5, 0.5], tone: 0.5, space: 0.5, vol: 0.8, key: 0, scale: 1, tempo: 100, oct: 0, hide: 0,
+  ch: { on: 0, type: 0, cplx: 1, strum: 0, bass: 0, invert: 1 }, arp: { on: 0, preset: 9, pattern: 0, density: 50, octaves: 1, latch: 0 },
+  fx: [{ kind: 0, latch: 0 }, { kind: 10, latch: 0 }, { kind: 8, latch: 0 }, { kind: 13, latch: 0 }], tab: 'player', cat: 'KEYS' };
+let st;
+try { st = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEYS) || '{}')); } catch (e) { st = structuredClone(DEF); }
+let saveT = 0;
+const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEYS, JSON.stringify(st)); } catch (e) { /* private mode */ } }, 300); };
+
+const eng = await Engine.load('.');
+const SOUNDS = eng.sounds();
+const FX = eng.fxList();
+const NV = eng.get(90);
+if (st.sound >= SOUNDS.length) st.sound = 0;
+
+// ---- apply everything to the engine -------------------------------------------------------------------------------
+function applyAll() {
+  eng.set(S.SOUND, T, st.sound);
+  st.m.forEach((v, i) => eng.set(S.MACRO, T | (i << 2), v));
+  eng.set(S.TONE, 0, st.tone); eng.set(S.SPACE, 0, st.space); eng.set(S.VOLUME, 0, st.vol);
+  eng.set(S.KEY, 0, st.key); eng.set(S.SCALE, 0, st.scale); eng.set(S.TEMPO, 0, st.tempo);
+  eng.set(S.GRID_OCT, 0, st.oct); eng.set(S.PAD_NOTES, 0, st.hide);
+  eng.set(S.SLIDE_REL, 0, 1); eng.set(S.PAD_LINK, 0, 1);
+  const c = st.ch, a = st.arp;
+  eng.set(S.CH_ON, T, c.on); eng.set(S.CH_TYPE, T, c.type); eng.set(S.CH_CPLX, T, c.cplx); eng.set(S.CH_STRUM, T, c.strum);
+  eng.set(S.CH_BASS, T, c.bass); eng.set(S.CH_INVERT, T, c.invert);
+  eng.set(S.ARP_ON, T, a.on); eng.set(S.ARP_PRESET, T, a.preset); eng.set(S.ARP_PATTERN, T, a.pattern);
+  eng.set(S.ARP_DENSITY, T, a.density); eng.set(S.ARP_OCTAVES, T, a.octaves); eng.set(S.ARP_LATCH, T, a.latch);
+  st.fx.forEach((f, i) => { eng.set(S.FX_KIND, i, f.kind); eng.set(S.FX_LATCH, i, f.latch); });
+  for (let i = 4; i < 7; i++) eng.set(S.FX_KIND, i, 0);
+}
+applyAll();
+
+// ---- the header ----------------------------------------------------------------------------------------------------
+const opt = (sel, names, val) => { sel.innerHTML = ''; names.forEach((n, i) => { const o = document.createElement('option'); o.value = i; o.textContent = n; sel.appendChild(o); }); sel.value = val; };
+opt($('key'), Array.from({ length: 12 }, (_, i) => eng.keyName(i)), st.key);
+opt($('scale'), eng.scaleNames(), st.scale);
+$('key').onchange = (e) => { st.key = +e.target.value; eng.set(S.KEY, 0, st.key); save(); refreshGrid(); renderDegrees(); };
+$('scale').onchange = (e) => { st.scale = +e.target.value; eng.set(S.SCALE, 0, st.scale); save(); refreshGrid(); renderDegrees(); };
+const setTempo = (t) => { st.tempo = Math.max(40, Math.min(240, Math.round(t))); $('tempo').textContent = st.tempo; eng.set(S.TEMPO, 0, st.tempo); save(); };
+$('tdown').onclick = () => setTempo(st.tempo - 1); $('tup').onclick = () => setTempo(st.tempo + 1);
+hold($('tdown'), () => setTempo(st.tempo - 5)); hold($('tup'), () => setTempo(st.tempo + 5));
+$('tempo').textContent = st.tempo;
+$('vol').value = st.vol; $('vol').oninput = (e) => { st.vol = +e.target.value; eng.set(S.VOLUME, 0, st.vol); save(); };
+function hold(btn, fn) { let t = 0; btn.addEventListener('pointerdown', () => { t = setTimeout(function rep() { fn(); t = setTimeout(rep, 180); }, 450); }); const stop = () => clearTimeout(t); btn.addEventListener('pointerup', stop); btn.addEventListener('pointercancel', stop); btn.addEventListener('pointerleave', stop); }
+
+// ---- sounds ------------------------------------------------------------------------------------------------------
+const playable = SOUNDS;                       // every sound, kits last (a kit plays as a 4 x 4: a first look at ATELIER Drums)
+function setSound(id) {
+  st.sound = id; st.m = [0.5, 0.5, 0.5];
+  surface.releaseAll();
+  eng.set(S.SOUND, T, id); st.m.forEach((v, i) => eng.set(S.MACRO, T | (i << 2), v));
+  eng.post(PE.TRACK_OFF, T, 0);
+  save(); showSound(); renderMacros(); refreshGrid(); renderDegrees(); renderRings();
+}
+function showSound() {
+  const s = SOUNDS[st.sound];
+  $('soundName').textContent = s.name;
+  $('soundCat').textContent = s.kit ? 'KIT' : s.cat;
+  $('soundSwatch').style.background = `linear-gradient(90deg, ${s.col[0]}, ${s.col[1]})`;
+}
+$('prev').onclick = () => setSound((st.sound + playable.length - 1) % playable.length);
+$('next').onclick = () => setSound((st.sound + 1) % playable.length);
+$('soundBtn').onclick = () => openBrowser();
+const CATS = [...new Set(SOUNDS.map((s) => (s.kit ? 'KITS' : s.cat)))];
+function openBrowser(cat) {
+  const cats = $('cats'); cats.innerHTML = '';
+  const cur = SOUNDS[st.sound]; st.cat = cat || (cur.kit ? 'KITS' : cur.cat);
+  for (const c of CATS) { const b = document.createElement('button'); b.textContent = c; b.className = c === st.cat ? 'sel' : ''; b.onclick = () => openBrowser(c); cats.appendChild(b); }
+  const list = $('list'); list.innerHTML = '';
+  for (const s of SOUNDS.filter((s) => (s.kit ? 'KITS' : s.cat) === st.cat)) {
+    const b = document.createElement('button'); b.className = 'item' + (s.id === st.sound ? ' sel' : '');
+    b.innerHTML = `<div class="sw" style="background:linear-gradient(90deg,${s.col[0]},${s.col[1]})"></div><div class="t"></div><div class="m"></div>`;
+    b.querySelector('.t').textContent = s.name; b.querySelector('.m').textContent = s.macros.join(' · ');
+    b.onclick = () => { setSound(s.id); openBrowser(st.cat); };
+    list.appendChild(b);
+  }
+  $('browser').classList.remove('hidden');
+}
+$('bclose').onclick = () => $('browser').classList.add('hidden');
+
+// ---- tabs --------------------------------------------------------------------------------------------------------
+function selTab(t) {
+  st.tab = t; save();
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('sel', b.dataset.tab === t));
+  document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('sel', p.id === 'panel-' + t));
+  if (t === 'arp') renderRings();
+}
+document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => selTab(b.dataset.tab)));
+function tabLights() {
+  document.querySelector('.tab.chords').classList.toggle('on', !!st.ch.on);
+  document.querySelector('.tab.arp').classList.toggle('on', !!st.arp.on);
+  document.querySelector('.tab.fx').classList.toggle('on', st.fx.some((f) => f.latch) || fxHeld.size > 0);
+}
+
+// ---- PLAYER: three macros and the XY ------------------------------------------------------------------------------
+function renderMacros() {
+  const s = SOUNDS[st.sound], box = $('macros'); box.innerHTML = '';
+  s.macros.forEach((name, i) => {
+    const d = document.createElement('div'); d.className = 'macro';
+    d.innerHTML = '<div class="name"></div><div class="bar"><div class="fill"></div></div><div class="val"></div>';
+    d.querySelector('.name').textContent = name || 'MACRO ' + (i + 1);
+    const bar = d.querySelector('.bar'), fill = d.querySelector('.fill'), val = d.querySelector('.val');
+    const col = s.col[i === 2 ? 1 : 0];
+    const show = () => { fill.style.height = (st.m[i] * 100).toFixed(1) + '%'; fill.style.background = `linear-gradient(${s.col[1]}, ${col})`; val.textContent = Math.round(st.m[i] * 100); };
+    show();
+    let last = 0;
+    const setFrom = (e) => { const r = bar.getBoundingClientRect(); st.m[i] = Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height)); eng.set(S.MACRO, T | (i << 2), st.m[i]); show(); save(); };
+    bar.addEventListener('pointerdown', (e) => { bar.setPointerCapture(e.pointerId); const now = performance.now();
+      if (now - last < 300) { st.m[i] = 0.5; eng.set(S.MACRO, T | (i << 2), 0.5); show(); save(); last = 0; return; }   // double tap: as the sound was made
+      last = now; setFrom(e); });
+    bar.addEventListener('pointermove', (e) => { if (bar.hasPointerCapture(e.pointerId)) setFrom(e); });
+    box.appendChild(d);
+  });
+}
+(function xy() {
+  const pad = $('xy'), puck = pad.querySelector('.puck');
+  const show = () => { puck.style.left = (st.tone * 100) + '%'; puck.style.top = ((1 - st.space) * 100) + '%'; };
+  const setFrom = (e) => { const r = pad.getBoundingClientRect();
+    st.tone = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); st.space = Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height));
+    eng.set(S.TONE, 0, st.tone); eng.set(S.SPACE, 0, st.space); show(); save(); };
+  let last = 0;
+  pad.addEventListener('pointerdown', (e) => { pad.setPointerCapture(e.pointerId); const now = performance.now();
+    if (now - last < 300) { st.tone = 0.5; st.space = 0.5; eng.set(S.TONE, 0, 0.5); eng.set(S.SPACE, 0, 0.5); show(); save(); last = 0; return; }
+    last = now; setFrom(e); });
+  pad.addEventListener('pointermove', (e) => { if (pad.hasPointerCapture(e.pointerId)) setFrom(e); });
+  show();
+})();
+
+// ---- CHORDS: Smart Chords, the key's own chord on every degree ---------------------------------------------------
+const toggle = (el, on) => el.classList.toggle('on', !!on);
+opt($('chType'), eng.chordTypes(), st.ch.type);
+opt($('chCplx'), eng.chordCplx(), st.ch.cplx);
+$('chOn').onclick = () => { st.ch.on ^= 1; eng.set(S.CH_ON, T, st.ch.on); chordsUI(); save(); };
+$('chBass').onclick = () => { st.ch.bass ^= 1; eng.set(S.CH_BASS, T, st.ch.bass); chordsUI(); save(); };
+$('chInv').onclick = () => { st.ch.invert ^= 1; eng.set(S.CH_INVERT, T, st.ch.invert); chordsUI(); save(); };
+$('chType').onchange = (e) => { st.ch.type = +e.target.value; eng.set(S.CH_TYPE, T, st.ch.type); save(); renderDegrees(); };
+$('chCplx').onchange = (e) => { st.ch.cplx = +e.target.value; eng.set(S.CH_CPLX, T, st.ch.cplx); save(); renderDegrees(); };
+$('chStrum').value = st.ch.strum;
+$('chStrum').oninput = (e) => { st.ch.strum = +e.target.value; eng.set(S.CH_STRUM, T, st.ch.strum); save(); };
+function chordsUI() { toggle($('chOn'), st.ch.on); toggle($('chBass'), st.ch.bass); toggle($('chInv'), st.ch.invert); tabLights(); }
+const degEls = [];
+function renderDegrees() {
+  const box = $('degrees'); box.innerHTML = ''; degEls.length = 0;
+  for (let d = 0; d < 7; d++) {
+    const c = eng.degree(T, d);
+    const el = document.createElement('div'); el.className = 'deg';
+    if (!c) { el.style.opacity = 0.25; box.appendChild(el); degEls.push(el); continue; }
+    el.innerHTML = '<div class="bar"></div><div class="num"></div><div class="nm"></div>';
+    el.querySelector('.bar').style.height = Math.round(18 + 13 * c.n) + '%';
+    el.querySelector('.num').textContent = c.numeral; el.querySelector('.nm').textContent = c.name;
+    // touch a degree: its chord plays (Smart Chords turns on if it was off)
+    const ids = new Map();
+    el.addEventListener('pointerdown', (e) => {
+      el.setPointerCapture(e.pointerId);
+      if (!st.ch.on) { st.ch.on = 1; eng.set(S.CH_ON, T, 1); chordsUI(); save(); }
+      const note = degreeNote(c.root);
+      const r = el.getBoundingClientRect(), y = (r.bottom - e.clientY) / r.height;
+      ids.set(e.pointerId, surface.noteOn(note, Math.round(40 + 87 * Math.max(0, Math.min(1, y)))));
+      el.classList.add('held');
+    });
+    const up = (e) => { const v = ids.get(e.pointerId); if (v) surface.noteOff(v); ids.delete(e.pointerId); if (!ids.size) el.classList.remove('held'); };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+    box.appendChild(el); degEls.push(el);
+  }
+}
+function degreeNote(rootPc) {                  // the degree's root, in the grid's lowest octave
+  const base = eng.gridNote(T, 0, 0);
+  return base - ((base - st.key) % 12 + 12) % 12 + ((rootPc - st.key + 12) % 12);
+}
+
+// ---- ARP: three Euclidean layers --------------------------------------------------------------------------------
+opt($('arpPreset'), eng.arpPresets(), st.arp.preset);
+opt($('arpPat'), eng.arpPatterns().map((n, i) => (i === 0 ? 'AS THE RHYTHM' : n)), st.arp.pattern);
+$('arpOn').onclick = () => { st.arp.on ^= 1; eng.set(S.ARP_ON, T, st.arp.on); arpUI(); save(); };
+$('arpLatch').onclick = () => { st.arp.latch ^= 1; eng.set(S.ARP_LATCH, T, st.arp.latch); arpUI(); save(); };
+$('arpPreset').onchange = (e) => { st.arp.preset = +e.target.value; eng.set(S.ARP_PRESET, T, st.arp.preset); save(); renderRings(); };
+$('arpPat').onchange = (e) => { st.arp.pattern = +e.target.value; eng.set(S.ARP_PATTERN, T, st.arp.pattern); save(); };
+$('arpDens').value = st.arp.density;
+$('arpDens').oninput = (e) => { st.arp.density = +e.target.value; eng.set(S.ARP_DENSITY, T, st.arp.density); save(); renderRings(); };
+(function octs() { const box = $('arpOct'); for (let o = 1; o <= 4; o++) { const b = document.createElement('button'); b.textContent = o; b.dataset.o = o; b.onclick = () => { st.arp.octaves = o; eng.set(S.ARP_OCTAVES, T, o); arpUI(); save(); }; box.appendChild(b); } })();
+function arpUI() { toggle($('arpOn'), st.arp.on); toggle($('arpLatch'), st.arp.latch); $('arpOct').querySelectorAll('button').forEach((b) => toggle(b, +b.dataset.o === st.arp.octaves)); tabLights(); }
+let layers = [];
+function renderRings() { layers = [0, 1, 2].map((l) => eng.arpLayer(T, l)); drawRings(); }
+let arpPos = [0, 0, 0], arpRun = false, arpFlash = [0, 0, 0], lastPos = [-1, -1, -1];
+function drawRings() {
+  const cv = $('rings'); if (!cv.offsetWidth) return;
+  const dpr = Math.min(3, devicePixelRatio || 1), W = cv.offsetWidth, H = cv.offsetHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const names = ['LAYER 1', 'LAYER 2  −12', 'LAYER 3  +12'];
+  const R = Math.min(W / 6.6, H / 2.5);
+  layers.forEach((L, l) => {
+    const cx = W * (l * 2 + 1) / 6, cy = H / 2 + 6;
+    ctx.globalAlpha = L.on ? 1 : 0.3;
+    ctx.strokeStyle = '#2f3142'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.2832); ctx.stroke();
+    ctx.fillStyle = '#8a8fa6'; ctx.font = '700 11px -apple-system, system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(names[l], cx, cy - R - 10 > 10 ? cy - R - 10 : 12);
+    if (L.on) ctx.fillText(`${popcount(L.hits)} / ${L.steps}`, cx, cy + 4);
+    for (let i = 0; i < L.steps; i++) {
+      const a = -Math.PI / 2 + i * 2 * Math.PI / L.steps, x = cx + R * Math.cos(a), y = cy + R * Math.sin(a);
+      const hit = (L.hits >>> i) & 1, cur = arpRun && L.on && arpPos[l] === i;
+      ctx.fillStyle = cur ? '#ffffff' : hit ? '#ffc93c' : '#3a3d52';
+      ctx.beginPath(); ctx.arc(x, y, cur ? 8 : hit ? 6 : 3.5, 0, 6.2832); ctx.fill();
+    }
+  });
+  ctx.globalAlpha = 1;
+}
+const popcount = (x) => { let n = 0; while (x) { n += x & 1; x >>>= 1; } return n; };
+
+// ---- FX: four XY pads, Studio's touch-to-engage effects --------------------------------------------------------------
+const fxHeld = new Map();
+const fxGlow = [];
+function renderFx() {
+  const box = $('fxpads'); box.innerHTML = '';
+  st.fx.forEach((f, slot) => {
+    const k = FX[f.kind];
+    const d = document.createElement('div'); d.className = 'fxpad';
+    d.innerHTML = '<div class="fxhead"><select></select><button class="latch">LATCH</button></div><div class="area"><div class="glow"></div><span class="lbl ly"></span><span class="lbl lx"></span><div class="mk"></div></div>';
+    const sel = d.querySelector('select'); opt(sel, FX.map((x) => x.name), f.kind);
+    sel.onchange = (e) => { f.kind = +e.target.value; eng.set(S.FX_KIND, slot, f.kind); save(); renderFx(); };
+    const lb = d.querySelector('.latch'); toggle(lb, f.latch);
+    lb.onclick = () => { f.latch ^= 1; eng.set(S.FX_LATCH, slot, f.latch); toggle(lb, f.latch); tabLights(); save(); };
+    const area = d.querySelector('.area'), mk = d.querySelector('.mk');
+    fxGlow[slot] = d.querySelector('.glow');
+    area.style.background = `linear-gradient(135deg, ${k.col[0]}55, ${k.col[1]}33), #0f1017`;
+    area.style.borderColor = k.col[0] + '88';
+    d.querySelector('.lx').textContent = k.macros[0] + ' →'; d.querySelector('.ly').textContent = '↑ ' + k.macros[1];
+    const at = (e) => { const r = area.getBoundingClientRect(); return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (r.bottom - e.clientY) / r.height))]; };
+    const place = (x, y) => { mk.style.display = 'block'; mk.style.left = (x * 100) + '%'; mk.style.top = ((1 - y) * 100) + '%'; };
+    area.addEventListener('pointerdown', (e) => {
+      area.setPointerCapture(e.pointerId);
+      const [x, y] = at(e); eng.set(S.FX_X, slot, x); eng.set(S.FX_Y, slot, y);
+      eng.set(S.FX_Z, slot, e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.6);
+      eng.post(PE.FX, slot, 1); fxHeld.set(e.pointerId, slot); place(x, y); tabLights();
+    });
+    area.addEventListener('pointermove', (e) => {
+      if (!area.hasPointerCapture(e.pointerId)) return;
+      const [x, y] = at(e); eng.set(S.FX_X, slot, x); eng.set(S.FX_Y, slot, y); place(x, y);
+      if (e.pointerType === 'pen' && e.pressure > 0) eng.set(S.FX_Z, slot, e.pressure);
+    });
+    const up = (e) => { if (!fxHeld.has(e.pointerId)) return; fxHeld.delete(e.pointerId); eng.post(PE.FX, slot, 0); if (!f.latch) mk.style.display = 'none'; tabLights(); };
+    area.addEventListener('pointerup', up); area.addEventListener('pointercancel', up);
+    box.appendChild(d);
+  });
+}
+
+// ---- the playing surface: Studio's note grid (blue by degree, roots white, notes out of the key dark) -------------
+const BLUE = [0x71, 0x99, 0xff], CYAN = [0x6f, 0xe6, 0xff];
+let scalePcs = [];
+function refreshGrid() {
+  scalePcs = []; for (let i = 0; i < 12; i++) if (eng.inScale(60 + st.key + i)) scalePcs.push(i);
+  $('octVal').textContent = (st.oct > 0 ? '+' : '') + st.oct; toggle($('hide'), st.hide);
+  surface.layout();
+}
+const surface = new Surface($('grid'), {
+  cells: () => {
+    const s = SOUNDS[st.sound], n = eng.gridN();
+    if (s.kit) { const pads = eng.kitPads(st.sound); return { n, note: (c, r) => eng.gridNote(T, c, r), fill: (c, r) => pads[r * 4 + c].col, label: (c, r) => pads[r * 4 + c].name }; }
+    return { n, note: (c, r) => eng.gridNote(T, c, r), fill: (c, r) => noteFill(eng.gridNote(T, c, r)) };
+  },
+  emit: (s, d1, d2) => eng.midi(s, d1, d2, true),
+});
+function noteFill(note) {
+  if (note < 0) return '#101118';
+  if (eng.isRoot(note)) return '#f4f6ff';
+  if (!eng.inScale(note)) return '#1d1e27';
+  const deg = scalePcs.indexOf(((note - st.key) % 12 + 12) % 12), t = scalePcs.length > 2 ? Math.max(0, deg - 1) / (scalePcs.length - 2) : 0;
+  const c = BLUE.map((b, i) => Math.round(b + (CYAN[i] - b) * t));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+// surface.noteOn / noteOff for the chord strip: a finger of its own on the same MPE channels
+surface.noteOn = function (note, vel) {
+  const v = { id: 'x' + Math.random(), cell: { c: -1, r: -1 }, note, x0: 0, y0: 0, x: 0, y: 0, r: 0, f: 0, mouse: true, t0: performance.now(), on: true, sounding: false };
+  const c = this.allocCh(); if (!c) return null;
+  c.busy = v; v.ch = c.ch; this.voices.set(v.id, v);
+  this.o.emit(0xE0 | v.ch, 0, 64); this.o.emit(0xB0 | v.ch, 74, 64); this.o.emit(0xD0 | v.ch, 50, 0); this.o.emit(0x90 | v.ch, note, vel);
+  v.sounding = true; v.bend = 8192; v.cc = 64; v.pr = 50; return v;
+};
+surface.noteOff = function (v) { if (v) this.release(v); };
+$('octDown').onclick = () => { st.oct = Math.max(-2, st.oct - 1); eng.set(S.GRID_OCT, 0, st.oct); save(); refreshGrid(); };
+$('octUp').onclick = () => { st.oct = Math.min(2, st.oct + 1); eng.set(S.GRID_OCT, 0, st.oct); save(); refreshGrid(); };
+$('hide').onclick = () => { st.hide ^= 1; eng.set(S.PAD_NOTES, 0, st.hide); save(); refreshGrid(); };
+(function sustain() {
+  const b = $('sustain');
+  b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); eng.post(PE.SUSTAIN, 1, 0); b.classList.add('on'); });
+  const up = () => { eng.post(PE.SUSTAIN, 0, 0); b.classList.remove('on'); };
+  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+})();
+
+// ---- what plays: lights on the grid, the chord that flashed, the arp's steps -------------------------------------
+let lastChordN = -1;
+eng.onSnap((raw) => {
+  const s = readSnap(raw, NV);
+  const g = surface.o.cells(), map = new Map();
+  const cellsOf = new Map();
+  for (let r = 0; r < g.n; r++) for (let c = 0; c < g.n; c++) { const n = g.note(c, r); if (!cellsOf.has(n)) cellsOf.set(n, []); cellsOf.get(n).push(c + ',' + r); }
+  for (const v of s.voices) {
+    if (v.track !== T) continue;
+    let hit = null;
+    for (const k of [0, 12, -12, 24, -24]) { if (cellsOf.has(v.note + k)) { hit = cellsOf.get(v.note + k); break; } }
+    if (hit) for (const key of hit) map.set(key, Math.max(map.get(key) || 0, Math.min(1, 0.35 + v.amp * 2.5)));
+  }
+  surface.setGlow(map, st.arp.on ? '#ffc93c' : st.ch.on ? '#ff5fa8' : '#bcd3ff');
+  if (s.chord.n !== lastChordN) {
+    if (lastChordN >= 0 && s.chord.deg >= 0 && degEls[s.chord.deg]) { const el = degEls[s.chord.deg]; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 220); }
+    lastChordN = s.chord.n;
+  }
+  fxGlow.forEach((g, i) => { if (!g) return; const f = s.fx[i], a = Math.max(f.lvl, f.tail * 0.6); g.style.background = `rgba(255,255,255,${(0.22 * a).toFixed(3)})`; });
+  const run = !!(s.arp.run & 1);
+  if (run !== arpRun || s.arp.pos.some((p, i) => p !== arpPos[i])) { arpRun = run; arpPos = s.arp.pos; if (st.tab === 'arp') drawRings(); }
+});
+
+// ---- MIDI: a Lightpad or a keyboard (Web MIDI: the MIDIWeb Browser app on an iPad, Chrome on a computer) ----------
+async function midi() {
+  const el = $('midi');
+  if (!navigator.requestMIDIAccess) { el.textContent = 'NO MIDI'; el.title = 'Safari has no Web MIDI: open this page in the MIDIWeb Browser app for a Lightpad or a keyboard'; return; }
+  try {
+    const acc = await navigator.requestMIDIAccess({ sysex: false });
+    const hook = () => {
+      let n = 0, pad = false;
+      for (const inp of acc.inputs.values()) {
+        const isPad = /lightpad|block/i.test(inp.name || '');
+        inp.onmidimessage = (e) => { const d = e.data; if (d.length >= 2 && d[0] < 0xF0) eng.midi(d[0], d[1], d.length > 2 ? d[2] : 0, isPad); };
+        n++; pad = pad || isPad;
+      }
+      el.textContent = n ? (pad ? 'LIGHTPAD' : 'MIDI ' + n) : 'MIDI'; el.classList.toggle('on', n > 0);
+    };
+    acc.onstatechange = hook; hook();
+  } catch (e) { el.textContent = 'MIDI OFF'; }
+}
+
+// ---- start --------------------------------------------------------------------------------------------------------
+showSound(); renderMacros(); chordsUI(); renderDegrees(); arpUI(); renderRings(); renderFx(); refreshGrid(); selTab(st.tab || 'player'); tabLights();
+$('go').onclick = async () => {
+  try { await eng.start(); } catch (e) { $('go').textContent = 'Sound could not start: ' + e.message; return; }
+  $('start').classList.add('hidden');
+  midi();
+};
+addEventListener('resize', () => { surface.layout(); drawRings(); });
+window.__atelier = { eng, st, surface };

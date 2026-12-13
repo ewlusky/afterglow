@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ATELIER">
+<meta name="theme-color" content="#0d0e13">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="atelier.css">
+<title>ATELIER</title>
+</head>
+<body>
+<header id="top">
+  <div class="brand">ATELIER <span class="ver">0.1</span></div>
+  <div class="sound">
+    <button id="prev" aria-label="Previous sound">&#9664;</button>
+    <button id="soundBtn"><span id="soundSwatch"></span><span id="soundName">…</span><span id="soundCat"></span></button>
+    <button id="next" aria-label="Next sound">&#9654;</button>
+  </div>
+  <label class="pick">KEY <select id="key"></select></label>
+  <label class="pick">SCALE <select id="scale"></select></label>
+  <div class="tempo"><button id="tdown">&minus;</button><span id="tempo">100</span><span class="unit">BPM</span><button id="tup">+</button></div>
+  <label class="vol">VOL <input id="vol" type="range" min="0" max="1" step="0.01"></label>
+  <div id="midi" class="midi" title="MIDI">MIDI</div>
+</header>
+<main id="main">
+  <section id="modules">
+    <nav id="tabs">
+      <button data-tab="player" class="tab">PLAYER</button>
+      <button data-tab="chords" class="tab chords">CHORDS<i class="dot"></i></button>
+      <button data-tab="arp" class="tab arp">ARP<i class="dot"></i></button>
+      <button data-tab="fx" class="tab fx">FX<i class="dot"></i></button>
+    </nav>
+    <div id="panel-player" class="panel">
+      <div class="macros" id="macros"></div>
+      <div class="xywrap"><div class="xyhead"><span>TONE &harr;</span><span>SPACE &uarr;</span></div><div id="xy" class="xy"><div class="puck"></div></div></div>
+    </div>
+    <div id="panel-chords" class="panel">
+      <div class="row">
+        <button id="chOn" class="toggle pink">CHORDS</button>
+        <label class="pick">SHAPE <select id="chType"></select></label>
+        <label class="pick">NOTES <select id="chCplx"></select></label>
+        <button id="chBass" class="toggle pink">ADD BASS</button>
+        <button id="chInv" class="toggle pink">VOICE LEADING</button>
+      </div>
+      <div id="degrees" class="degrees"></div>
+      <div class="strum"><span>STRUM</span><span class="hint">down</span><input id="chStrum" type="range" min="-100" max="100" step="1"><span class="hint">up</span></div>
+    </div>
+    <div id="panel-arp" class="panel">
+      <div class="row">
+        <button id="arpOn" class="toggle yellow">ARP</button>
+        <label class="pick">RHYTHM <select id="arpPreset"></select></label>
+        <label class="pick">ORDER <select id="arpPat"></select></label>
+        <button id="arpLatch" class="toggle yellow">LATCH</button>
+      </div>
+      <div class="ringwrap"><canvas id="rings"></canvas></div>
+      <div class="row sliders">
+        <label class="slider">DENSITY <input id="arpDens" type="range" min="0" max="100" step="1"></label>
+        <div class="seg" id="arpOct"><span>OCTAVES</span></div>
+      </div>
+    </div>
+    <div id="panel-fx" class="panel">
+      <div id="fxpads" class="fxpads"></div>
+    </div>
+  </section>
+  <section id="play">
+    <div class="gridwrap"><canvas id="grid"></canvas></div>
+    <div class="playbar">
+      <button id="octDown">OCT &minus;</button><span id="octVal">0</span><button id="octUp">OCT +</button>
+      <button id="hide" class="toggle">SCALE ONLY</button>
+      <button id="sustain" class="hold">SUSTAIN</button>
+    </div>
+  </section>
+</main>
+<div id="browser" class="browser hidden">
+  <div class="bhead"><div class="cats" id="cats"></div><button id="bclose">Done</button></div>
+  <div class="list" id="list"></div>
+</div>
+<div id="start" class="start">
+  <div class="card">
+    <div class="logo">ATELIER</div>
+    <p>A Studio-style instrument for the iPad. Test build 0.1.</p>
+    <button id="go">Tap to start</button>
+    <p class="small">Everything plays on this iPad; nothing is sent anywhere. For a Lightpad or a MIDI keyboard, open this page in the MIDIWeb Browser app.</p>
+  </div>
+</div>
+<script type="module" src="atelier.js"></script>
+<script>if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+</body>
+</html>

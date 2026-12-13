@@ -1,0 +1,174 @@
+// The page's side of AFTERGLOW's engine: a copy on the main thread for names, colours and grid notes, and the one in
+// the AudioWorklet that plays. Every setting goes to both. Shared by the iPad apps (ATELIER first).
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+const dec = new TextDecoder();
+
+export const S = {                       // g_set / g_get ids (glue.c)
+  SOUND: 1, MACRO: 2, LEVEL: 3, PAN: 4, MUTE: 5, SPACE: 10, VOLUME: 11, FEEL: 12, TEMPO: 13, TONE: 14,
+  KEY: 20, SCALE: 21, GRID_OCT: 22, TR_OCT: 23, PAD_NOTES: 24, SLIDE_REL: 25, BEND: 26, MPE: 27, PAD_LINK: 28,
+  CH_ON: 30, CH_TYPE: 31, CH_CPLX: 32, CH_STRUM: 33, CH_BASS: 34, CH_INVERT: 35,
+  ARP_ON: 40, ARP_PRESET: 41, ARP_PATTERN: 42, ARP_DENSITY: 43, ARP_OCTAVES: 44, ARP_LATCH: 45,
+  FX_KIND: 50, FX_X: 51, FX_Y: 52, FX_Z: 53, FX_LATCH: 54, VOICE_LIMIT: 60,
+};
+export const PE = { KEY: 1, KPRESS: 2, SELECT: 3, LINK_LOST: 4, SIDE: 5, SUSTAIN: 6, TRACK_OFF: 7, DEMO: 8, FX: 9, PANIC: 10 };
+
+export class Engine {
+  static async load(base = '.') {
+    const bytes = await (await fetch(base + '/engine.wasm', { cache: 'no-cache' })).arrayBuffer();
+    const e = new Engine();
+    e.bytes = bytes;
+    e.base = base;
+    e.E = (await WebAssembly.instantiate(bytes, {})).instance.exports;
+    e.E.g_init(48000);
+    e.log = [];                          // every setting so far: the worklet replays them when it starts
+    e.node = null; e.ctx = null; e.snapCbs = [];
+    e.snapLen = e.E.g_snap_len();
+    return e;
+  }
+  str(p) { const b = new Uint8Array(this.E.memory.buffer); let e = p; while (b[e]) e++; return dec.decode(b.subarray(p, e)); }
+  set(what, a, v) {
+    this.E.g_set(what, a, v);
+    const ev = [2, what, a, v];
+    const i = this.log.findIndex((x) => x[1] === what && x[2] === a);
+    if (i >= 0) this.log[i] = ev; else this.log.push(ev);
+    if (this.node) this.node.port.postMessage([ev]);
+  }
+  get(what, a = 0) { return this.E.g_get(what, a); }
+  post(ev, a = 0, b = 0) { this.E.g_post(ev, a, b); if (this.node) this.node.port.postMessage([[3, ev, a, b]]); }
+  midi(s, d1, d2, pad) { if (this.node) this.node.port.postMessage([[pad ? 1 : 0, s, d1 | 0, d2 | 0]]); }
+  onSnap(cb) { this.snapCbs.push(cb); }
+  get running() { return !!(this.ctx && this.ctx.state === 'running'); }
+
+  // Starts the sound. Call it from a tap: iPadOS only lets a page make sound after one. The engine plays in an
+  // AudioWorklet; if that fails (an older browser), it plays from the page itself through a ScriptProcessor.
+  async start() {
+    if (this.ctx) { if (this.ctx.state !== 'running') await this.ctx.resume(); return; }
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* older Safari */ }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC({ latencyHint: 'interactive' });
+    this.ctx = ctx;
+    const resumed = ctx.state === 'running' ? Promise.resolve() : ctx.resume();
+    try {
+      if (!ctx.audioWorklet) throw new Error('no AudioWorklet');
+      await ctx.audioWorklet.addModule(this.base + '/worklet.js');
+      const node = new AudioWorkletNode(ctx, 'glow-engine', {
+        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+        processorOptions: { wasm: this.bytes, settings: this.log.slice() },
+      });
+      const first = new Promise((res, rej) => {
+        const t = setTimeout(() => rej(new Error('the worklet made no sound')), 3000);
+        node.onprocessorerror = () => { clearTimeout(t); rej(new Error('the worklet failed')); };
+        node.port.onmessage = (e) => { clearTimeout(t); res(); this.snap(e.data); node.port.onmessage = (e2) => this.snap(e2.data); };
+      });
+      node.connect(ctx.destination);
+      this.node = node;
+      await resumed;
+      await first;
+      this.mode = 'worklet';
+    } catch (e) {
+      console.warn('ATELIER: AudioWorklet unavailable, playing from the page instead:', e && e.message);
+      if (this.node && this.node.disconnect) try { this.node.disconnect(); } catch (x) { /* */ }
+      this.startScript(ctx);
+      await resumed;
+    }
+    document.addEventListener('visibilitychange', () => {   // back from the Home Screen: iPadOS may have paused it
+      if (document.visibilityState === 'visible' && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    });
+  }
+  snap(s) { for (const cb of this.snapCbs) cb(s); }
+  startScript(ctx) {
+    const X = new WebAssembly.Instance(new WebAssembly.Module(this.bytes), {}).exports;
+    X.g_init(ctx.sampleRate);
+    for (const ev of this.log) applyEv(X, ev);
+    const sp = ctx.createScriptProcessor(512, 0, 2);
+    let since = 0;
+    sp.onaudioprocess = (e) => {
+      const L = e.outputBuffer.getChannelData(0), R = e.outputBuffer.getChannelData(1);
+      for (let o = 0; o < L.length; o += 128) {
+        const n = Math.min(128, L.length - o);
+        X.g_render(n);
+        L.set(new Float32Array(X.memory.buffer, X.g_out_l(), n), o);
+        R.set(new Float32Array(X.memory.buffer, X.g_out_r(), n), o);
+      }
+      since += L.length;
+      if (since >= ctx.sampleRate / 30) { since = 0; this.snap(new Float32Array(X.memory.buffer, X.g_snap(), this.snapLen).slice()); }
+    };
+    sp.connect(ctx.destination);
+    this.node = { port: { postMessage: (evs) => { for (const ev of evs) applyEv(X, ev); } } };
+    this.mode = 'script';
+  }
+  latencyMs() {
+    if (!this.ctx) return 0;
+    return Math.round(((this.ctx.baseLatency || 0) + (this.ctx.outputLatency || 0)) * 1000);
+  }
+
+  // ---- names and colours ----
+  sounds() {
+    const E = this.E, out = [];
+    for (let s = 0; s < E.g_sound_count(); s++) {
+      out.push({ id: s, name: this.str(E.g_sound_name(s)), cat: this.str(E.g_cat_name(E.g_sound_cat(s))),
+        kit: !!E.g_sound_is_kit(s), mono: !!E.g_sound_mono(s),
+        col: [E.g_sound_col(s, 0), E.g_sound_col(s, 1)].map(hex),
+        macros: [0, 1, 2].map((i) => this.str(E.g_sound_macro(s, i))) });
+    }
+    return out;
+  }
+  keyName(k) { return this.str(this.E.g_key_name(k)); }
+  scaleNames() { const n = []; for (let i = 0; i < this.E.g_scale_count(); i++) n.push(this.str(this.E.g_scale_name(i))); return n; }
+  names(fn, count) { const n = []; for (let i = 0; i < count; i++) n.push(this.str(fn(i))); return n; }
+  chordTypes() { return this.names(this.E.g_chord_type_name, 8); }
+  chordCplx() { return this.names(this.E.g_chord_cplx_name, 6); }
+  arpPatterns() { return this.names(this.E.g_arp_pat_name, 10); }
+  arpPresets() { return this.names(this.E.g_arp_preset_name, 10); }
+  fxList() {
+    const E = this.E, out = [];
+    for (let k = 0; k < 14; k++) out.push({ id: k, name: this.str(E.g_fx_name(k)), family: E.g_fx_family(k),
+      macros: [0, 1, 2].map((i) => this.str(E.g_fx_macro(k, i))), col: [E.g_fx_col(k, 0), E.g_fx_col(k, 1)].map(hex) });
+    return out;
+  }
+  kitPads(s) { const E = this.E, out = []; for (let p = 0; p < 16; p++) out.push({ col: hex(E.g_kit_col(s, p)), name: this.str(E.g_kit_pad(s, p)) }); return out; }
+  gridN() { return this.E.g_grid_n(); }
+  gridNote(track, col, row) { return this.E.g_grid_note(track, col, row); }
+  inScale(note) { return !!this.E.g_in_scale(note); }
+  isRoot(note) { return !!this.E.g_is_root(note); }
+  degree(track, d) {
+    const E = this.E, n = E.g_degree_chord(track, d);
+    if (!n) return null;
+    const root = E.g_degree_root(), ivs = E.g_degree_ivs();
+    const notes = []; for (let i = 0; i < n; i++) notes.push((ivs >>> (5 * i)) & 31);
+    return { n, root, ivs, notes, name: this.str(E.g_chord_name(root, ivs, n)), numeral: this.str(E.g_numeral(d, ivs, n)).replace(/o$/, '°') };
+  }
+  chordName(root, ivs, n) { return this.str(this.E.g_chord_name(root, ivs, n)); }
+  arpLayer(track, l) {
+    const E = this.E, on = E.g_arp_layer(track, l);
+    return { on: !!on, steps: E.g_arp_steps(), hits: E.g_arp_hits() >>> 0, len96: E.g_arp_len96() };
+  }
+}
+
+function applyEv(E, ev) {
+  const op = ev[0];
+  if (op === 0) E.g_midi(ev[1], ev[2], ev[3]);
+  else if (op === 1) E.g_midi_pad(ev[1], ev[2], ev[3]);
+  else if (op === 2) E.g_set(ev[1], ev[2], ev[3]);
+  else if (op === 3) E.g_post(ev[1], ev[2], ev[3]);
+}
+
+export function hex(c) { return '#' + ((c >>> 0) & 0xffffff).toString(16).padStart(6, '0'); }
+
+// The snapshot's layout (glue.c g_snap)
+export function readSnap(s, voices) {
+  const v = [];
+  for (let i = 0; i < voices; i++) {
+    const o = 16 + i * 8;
+    if (s[o] >= 0 && s[o + 1] >= 0) v.push({ track: s[o], note: s[o + 1], pitch: s[o + 2], press: s[o + 3], slide: s[o + 4], amp: s[o + 5] });
+  }
+  let o = 16 + voices * 8;
+  const fx = []; for (let i = 0; i < 7; i++) { fx.push({ lvl: s[o], tail: s[o + 1] }); o += 2; }
+  const arpPos = [s[o], s[o + 1], s[o + 2]]; o += 3;
+  const tm = [s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4]]; o += 5;
+  const peak = [s[o], s[o + 1], s[o + 2], s[o + 3]];
+  const ivs = ((s[o + 4] << 15) | s[10]) >>> 0;
+  return { outPeak: s[0], nVoices: s[1], sel: s[2], fingers: s[3], sustain: s[4],
+    chord: { track: s[5], root: s[6], deg: s[7], m: s[8], bass: s[9], ivs, n: s[11] },
+    arp: { run: s[12], held: s[13], n: s[14], pos: arpPos }, notesN: s[15], voices: v, fx, tm, peak };
+}

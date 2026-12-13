@@ -1,0 +1,21 @@
+name: iPad apps
+on:
+  push:
+    paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_sounds.h', 'app/ag_wt.h', '.github/workflows/ipad.yml']
+  pull_request:
+    paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_sounds.h', 'app/ag_wt.h', '.github/workflows/ipad.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (clang, wasm-ld)
+        run: sudo apt-get update -q && sudo apt-get install -y -q clang lld
+      - name: Build
+        run: sh ipad/build.sh
+      - name: Engine test
+        run: node ipad/test/engine.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atelier
+          path: ipad/dist/atelier
