@@ -1,9 +1,9 @@
 name: iPad apps
 on:
   push:
-    paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', '.github/workflows/ipad.yml']
+    paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
   pull_request:
-    paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', '.github/workflows/ipad.yml']
+    paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,6 +25,8 @@ jobs:
         run: node ipad/test/drums.mjs
       - name: Loops test (AFTERGLOW for iPad's song view)
         run: node ipad/test/loops.mjs
+      - name: Lightpad test (the FM-1's driver against a pretend pad)
+        run: node ipad/test/lightpad.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: atelier

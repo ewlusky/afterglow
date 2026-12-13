@@ -2,11 +2,13 @@
 // Studio's order (Smart Chords, the three-layer arp, touch FX), played from the screen, a Lightpad or a MIDI keyboard.
 // 0.2: a person's own sounds (NOISE packs, rendered drum kits, any .sfz) added from zips and kept on the iPad.
 // 0.3: DRUMS beside the PLAYER (drums.js): the kits moved there, sixteen pads of any kit's parts, and the groove.
+// 0.3.1: a Lightpad lit with the grid (lightpad.js, the FM-1's own driver); its side button switches PLAYER and DRUMS.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
 import { Library, decodes } from './library.js';
 import { createDrums, drumsDefault, DT } from './drums.js';
+import { Lightpad, hookMidi, midiLabel, midiTitle } from './lightpad.js';
 
 const T = 0;                                   // the Player's track in the engine
 const $ = (id) => document.getElementById(id);
@@ -479,23 +481,28 @@ function glowPlayer(s) {
 }
 
 // ---- MIDI: a Lightpad or a keyboard (Web MIDI: the MIDIWeb Browser app on an iPad, Chrome on a computer) ----------
-async function midi() {
+// With SysEx allowed a Lightpad is driven as the FM-1's AFTERGLOW drives it (lightpad.js): set up, our grid program put
+// into its memory, and this screen's grid painted on it (the PLAYER's notes, or the DRUMS' pads); its side button
+// switches between the two.
+const lp = new Lightpad(eng, {
+  screen: () => {
+    const g = surface.o.cells(), n = g.n, fills = [];
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) fills.push(g.fill(c, r));
+    return { n, fills, kit: st.inst === 'drums' || !!g.label, col: '#7199ff' };
+  },
+  track: () => (st.inst === 'drums' ? 1 : 0), tracks: 2,
+  side: () => setInst(st.inst === 'drums' ? 'player' : 'drums'),
+  changed: () => showMidi(),
+});
+setInterval(() => lp.tick(), 10);
+let midiNow = null;
+function showMidi(m) {
+  if (m) midiNow = m;
   const el = $('midi');
-  if (!navigator.requestMIDIAccess) { el.textContent = 'NO MIDI'; el.title = 'Safari has no Web MIDI: open this page in the MIDIWeb Browser app for a Lightpad or a keyboard'; return; }
-  try {
-    const acc = await navigator.requestMIDIAccess({ sysex: false });
-    const hook = () => {
-      let n = 0, pad = false;
-      for (const inp of acc.inputs.values()) {
-        const isPad = /lightpad|block/i.test(inp.name || '');
-        inp.onmidimessage = (e) => { const d = e.data; if (d.length >= 2 && d[0] < 0xF0) eng.midi(d[0], d[1], d.length > 2 ? d[2] : 0, isPad); };
-        n++; pad = pad || isPad;
-      }
-      el.textContent = n ? (pad ? 'LIGHTPAD' : 'MIDI ' + n) : 'MIDI'; el.classList.toggle('on', n > 0);
-    };
-    acc.onstatechange = hook; hook();
-  } catch (e) { el.textContent = 'MIDI OFF'; }
+  el.textContent = midiLabel(lp, midiNow); el.title = midiTitle(lp, midiNow);
+  el.classList.toggle('on', !!(midiNow && midiNow.n > 0));
 }
+const midi = () => hookMidi(eng, lp, showMidi);
 
 // ---- DRUMS: sixteen pads of any kit's parts, and the groove (drums.js) --------------------------------------------
 drums = createDrums({ eng, st, save, note, $, surface, builtins: SOUNDS, lib: () => lib, libSounds: () => libSounds, libPacks: () => libPacks,
@@ -506,7 +513,7 @@ function setInst(m) {                            // the header's PLAYER | DRUMS:
   st.inst = m; save();
   document.body.classList.toggle('mode-drums', m === 'drums');
   document.querySelectorAll('#inst button').forEach((b) => b.classList.toggle('sel', b.dataset.inst === m));
-  eng.post(PE.SELECT, m === 'drums' ? DT : T, 0);
+  eng.post(PE.SELECT, m === 'drums' ? DT : T, 0); eng.view(m === 'drums' ? DT : T);
   $('browser').classList.add('hidden'); $('parts').classList.add('hidden');
   if (m === 'drums') { drums.render(); selTab(st.drums.tab); } else { showSound(); selTab(st.tab); }
   surface.layout();
@@ -537,4 +544,4 @@ await drums.libChanged();
 drums.applyAll();                                // (the kit and its parts: one's own are read from the library first)
 addEventListener('resize', () => { surface.layout(); drawRings(); });
 window.__atelier = { eng, st, surface, drums, setInst, get lib() { return lib; }, setLib, get cur() { return cur; }, decodes,
-  readSnap: (raw) => readSnap(raw, NV) };
+  readSnap: (raw) => readSnap(raw, NV), lp };

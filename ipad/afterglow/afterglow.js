@@ -1,12 +1,14 @@
-// AFTERGLOW for iPad 0.1 – NOISE's way of playing, grown up: the 5 x 5 grid in the sound's two colours (roots white,
+// AFTERGLOW for iPad 0.2 – NOISE's way of playing, grown up: the 5 x 5 grid in the sound's two colours (roots white,
 // notes out of the key dark but still playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
 // loop on each that you lay with one tap: a bar of clicks, then play; tap again and it closes on the bar line; tap again
 // for a layer over it; hold a second to take the last one off. The loops are AFTERGLOW's own (the FM-1's ag_loops.h):
 // they keep the touches, so they play through Smart Chords and the arp and follow the tempo.
+// 0.2: a Lightpad lit with this grid (lightpad.js, the FM-1's own driver), NOISE's way; its side button steps the tracks.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, LOOP, SAY, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
 import { Library } from './library.js';
+import { Lightpad, hookMidi, midiLabel, midiTitle } from './lightpad.js';
 
 const NT = 4;                                    // tracks (the engine's AG_TRACKS)
 const $ = (id) => document.getElementById(id);
@@ -326,7 +328,7 @@ function noteFill(note, col) {                   // NOISE: the sound's two colou
   if (note < 0 || note > 127) return '#000000';
   if (eng.isRoot(note)) return '#ffffff';
   if (!eng.inScale(note)) return OUT_OF_KEY;
-  return mix(col[0], col[1], (note % 12) / 12);
+  return mix(col[0], col[1], ((((note - st.key) % 12) + 12) % 12) / 12);   // (round the octave from the key, as the FM-1)
 }
 const surface = new Surface($('grid'), {
   cells: () => {
@@ -487,23 +489,23 @@ function text(ctx, s, x, y, size, col, bold) {
 (function frame(now) { drawClips(now); requestAnimationFrame(frame); })(performance.now());
 
 // ---- MIDI: a Lightpad or a keyboard (Web MIDI: the MIDIWeb Browser app on an iPad, Chrome on a computer) -------------
-async function midi() {
+// A Lightpad gets more than its notes read: with SysEx allowed, the FM-1's own driver (lightpad.js) sets it up and puts
+// AFTERGLOW GRID into its memory, so it lights up with this grid, NOISE's way, and its side button steps the tracks.
+const lp = new Lightpad(eng, {
+  screen: () => { const m = gridModel(); return { n: m.n, fills: m.fills, kit: m.kit, col: info(st.sel).col[0] }; },
+  track: () => st.sel, tracks: NT,
+  side: () => select((st.sel + 1) % NT),
+  changed: () => showMidi(),
+});
+setInterval(() => lp.tick(), 10);
+let midiNow = null;
+function showMidi(m) {
+  if (m) midiNow = m;
   const el = $('midi');
-  if (!navigator.requestMIDIAccess) { el.textContent = 'NO MIDI'; el.title = 'Safari has no Web MIDI: open this page in the MIDIWeb Browser app for a Lightpad or a keyboard'; return; }
-  try {
-    const acc = await navigator.requestMIDIAccess({ sysex: false });
-    const hook = () => {
-      let n = 0, pad = false;
-      for (const inp of acc.inputs.values()) {
-        const isPad = /lightpad|block/i.test(inp.name || '');
-        inp.onmidimessage = (e) => { const d = e.data; if (d.length >= 2 && d[0] < 0xF0) eng.midi(d[0], d[1], d.length > 2 ? d[2] : 0, isPad); };
-        n++; pad = pad || isPad;
-      }
-      el.textContent = n ? (pad ? 'LIGHTPAD' : 'MIDI ' + n) : 'MIDI'; el.classList.toggle('on', n > 0);
-    };
-    acc.onstatechange = hook; hook();
-  } catch (e) { el.textContent = 'MIDI OFF'; }
+  el.textContent = midiLabel(lp, midiNow); el.title = midiTitle(lp, midiNow);
+  el.classList.toggle('on', !!(midiNow && midiNow.n > 0));
 }
+const midi = () => hookMidi(eng, lp, showMidi);
 
 // ---- start ----------------------------------------------------------------------------------------------------------
 for (let t = 0; t < NT; t++) showTrack(t);
@@ -521,4 +523,4 @@ for (let t = 0; t < NT; t++) {                   // each track's own sound back 
 }
 addEventListener('resize', () => surface.layout());
 window.__afterglow = { eng, st, surface, select, setSound, setLib, get lib() { return lib; }, libCur, readSnap: (raw) => readSnap(raw, NV),
-  snap: () => snapS, info };
+  snap: () => snapS, info, lp };

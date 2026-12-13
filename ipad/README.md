@@ -7,11 +7,12 @@ runs inside the FM-1, compiled to WebAssembly and played in an AudioWorklet.
   then Studio's modules in Studio's order: Smart Chords, the three-layer Euclidean arp, four touch-effect pads. Played
   on a 5 x 5 grid (Studio's note-grid colours) that reads strike, press, glide and slide from a finger or an Apple
   Pencil, from a ROLI Lightpad, or from a MIDI keyboard. Since 0.2 a person's own sounds too, added from zip files
-  on the iPad (MY SOUNDS). Test build 0.3: DRUMS beside the PLAYER, after Studio Drums (below).
+  on the iPad (MY SOUNDS). Test build 0.3: DRUMS beside the PLAYER, after Studio Drums (below); 0.3.1: a Lightpad lit
+  with the grid, its side button switching PLAYER and DRUMS (below).
 - **AFTERGLOW for iPad** (`afterglow/`) – after NOISE. NOISE's 5 x 5 grid in the sound's two colours (roots white,
   notes out of the key dark slate but playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
   loop on each laid with one tap of the track's square: the same loops as AFTERGLOW on the FM-1 (`app/ag_loops.h`).
-  Test build 0.1 (below).
+  Test build 0.2: a Lightpad lit with the grid, NOISE's way, its side button stepping the tracks (below).
 
 Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 
@@ -27,6 +28,7 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `core/packs.js` | what a zip of sounds holds: NOISE packs, rendered drum kits (renders.json), any .sfz |
 | `core/library.js` | a person's own sounds on the device (IndexedDB), decoded into a slot of the engine when chosen |
 | `core/flac.js` | a FLAC decoder in plain JavaScript: for a browser whose own decoder refuses FLAC |
+| `core/lightpad.js` | a ROLI Lightpad driven as the FM-1 drives it (the FM-1's `app/ag_pad.c` + `app/ag_grid.c` in the engine): SysEx through Web MIDI, the page's grid painted on it, its side button; the MIDI hookup both pages share |
 | `atelier/` | ATELIER's page (`atelier.js`; `drums.js`: DRUMS) |
 | `afterglow/` | AFTERGLOW for iPad's page (`afterglow.js`) |
 | `build.sh` | builds `dist/` (clang + wasm-ld, wasm32, freestanding; no libc, no maths library) |
@@ -39,6 +41,9 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `test/drums.mjs` | DRUMS in the engine under Node: a part of another kit on a pad, PITCH, DECAY, TONE, LEVEL, the hats' choke, the groove's timing, faders, swing, FILL |
 | `test/loops.mjs` | the loops in the iPad build under Node, as the song view drives them: the snapshot's loop part, the click, count-in, a take closed on the bar line, playback, layers, UNDO, REC held, mute, a second track, stop and play, clear |
 | `test/afterglow.mjs` | AFTERGLOW for iPad in headless Chromium: the grid's colours, a kit's 4 x 4, a loop laid and played back, layers, UNDO, mute, a second track, stop, clear, the switches, sounds, macros, levels, a reload, MY SOUNDS on two tracks, pictures at iPad sizes |
+| `test/fakepad.mjs` | a pretend Lightpad for the tests: settings, API mode, packets written and acknowledged, our program answering once it is all there, its side button; notes anything saved on it |
+| `test/lightpad.mjs` | the Lightpad driver under Node against the pretend pad: set up, program in, the grid painted (and the next one), the side button, key/scale/SCALE ONLY/octave, a page hidden and back, a pad that answers nothing or takes no program |
+| `test/lightpadpage.mjs` | both pages in headless Chromium with made-up Web MIDI and the pretend pad: LIGHTPAD ✓, the pad holding the screen's grid, the side button (tracks; PLAYER and DRUMS), its notes, no SysEx allowed |
 | `test/drumspage.mjs` | DRUMS in headless Chromium: the switch, pads, part swap, knobs, parts browser, GROOVE page, PLAY, FILL, the groove under the keys, kept after a reload |
 | `tools/packcheck.mjs` | the same code over real packs on a computer: what each gives, the storage and memory it needs |
 
@@ -52,11 +57,13 @@ node ipad/test/slots.mjs
 node ipad/test/flac.mjs
 node ipad/test/drums.mjs
 node ipad/test/loops.mjs
+node ipad/test/lightpad.mjs
 python3 -m http.server -d ipad/dist 8099 &
 node ipad/test/smoke.mjs            # FALLBACK=1 tests the page without AudioWorklet
 node ipad/test/mine.mjs             # (and here)
 node ipad/test/drumspage.mjs        # (and here)
 node ipad/test/afterglow.mjs        # (and here)
+node ipad/test/lightpadpage.mjs
 ```
 
 The built `dist/atelier/` is what goes on evanlusky.com/atelier/, `dist/afterglow/` on evanlusky.com/afterglow/.
@@ -95,6 +102,25 @@ Player's browser to DRUMS (a kit the Player had is moved there once).
   to bar, the same each time round four bars) and the pads it plays. FILL, held, rolls the snare to the toms; the bar
   after it opens with a crash. It runs on the loops' clock (`app/ag_loops.h`), so a groove and the keys keep time
   together, and the PLAYER shows ■ GROOVE to stop it.
+
+## A Lightpad on the iPad (AFTERGLOW for iPad 0.2, ATELIER 0.3.1)
+
+In the MIDIWeb Browser app (Web MIDI with SysEx; Safari has none) a Lightpad is driven by the FM-1's own driver,
+compiled into the iPad engine and run by the page's copy of it (`g_pad_*` in `core/glue.c`, `core/lightpad.js`):
+
+- `app/ag_pad.c` sets the pad up and keeps it in step: MPE on channels 2-16, glide range 48, slide on CC 74 measured
+  from where the finger lands, the feel, and its own key, scale, octave and grid (5 x 5, or 4 x 4 for a kit) the same
+  as the screen's, so its notes are the screen's notes.
+- `app/ag_grid.c` puts AFTERGLOW GRID (`pad/AfterglowGrid.littlefoot`) into the pad's memory, never its firmware and
+  never as its default program (the pad runs its own again when it is let go), then the page paints its grid on it:
+  the screen's own colours (a person's own sounds in their pack's colours), a new track sweeping in from its side.
+- The side button: AFTERGLOW for iPad's next track; ATELIER's PLAYER and DRUMS. A pad that takes no program still
+  plays, and its side button (which then steps its own grid) still steps the tracks.
+- The header says LIGHTPAD … while it is set up, LIGHTPAD ✓ when it shows the grid, LIGHTPAD when it only plays (no
+  SysEx allowed, or no answer). A page hidden more than 3 s links again (the pad lets our program go 5 s after the
+  last ping, and the page's timers stop while it is hidden).
+- Not yet tried with the real pad from an iPad: Bluetooth (and USB through a camera adapter) are the open questions.
+  The FM-1 runs the same driver over USB.
 
 ## AFTERGLOW for iPad (0.1)
 
