@@ -44,6 +44,10 @@ await page.evaluate(() => {
     lastS = t; window.__snap = Array.from(s);
     if (s[3] >= 1 && W.__t0 && !W.__tv) W.__tv = t - W.__t0;
   });
+  const S = window.__atelier.surface, d = S.draw.bind(S), b = S.start.bind(S);   // what takes long: a frame's drawing,
+  W.__mon.long = [];                                                          // a finger's landing
+  S.draw = () => { const t = performance.now(); d(); const dt = performance.now() - t; if (dt > 30) W.__mon.long.push(`drawing ${Math.round(dt)} ms at ${Math.round(t - W.__mon.t0)} (trails ${S.trails.length}, fingers ${S.voices.size})`); };
+  S.start = (...a) => { const t = performance.now(); b(...a); const dt = performance.now() - t; if (dt > 30) W.__mon.long.push(`a landing ${Math.round(dt)} ms at ${Math.round(t - W.__mon.t0)}`); };
   const o = window.__atelier.surface.o, em = o.emit;
   o.emit = (a, b, c) => { if ((a & 0xf0) === 0x90 && W.__t0 && !W.__ton) W.__ton = performance.now() - W.__t0; em(a, b, c); };
 });
@@ -63,6 +67,7 @@ console.log(`  fingers at [${at.join(' ')}] ms: sent [${ton.map((x) => x.toFixed
 const mon = await page.evaluate(() => window.__mon);
 console.log(`  the page stalled (> 50 ms) ${mon.main.length} times: ${mon.main.map(([a, d]) => `${d} ms at ${a}`).join(', ') || 'never'}`);
 console.log(`  the engine's snapshots stalled (> 80 ms) ${mon.snap.length} times: ${mon.snap.map(([a, d]) => `${d} ms at ${a}`).join(', ') || 'never'}`);
+console.log(`  long work: ${mon.long.join('; ') || 'none'}`);
 const rt = await page.evaluate(async () => {   // a message to the engine and its answer (keepSave: nothing to keep here)
   const e = window.__atelier.eng, a = [];
   for (let i = 0; i < 40; i++) { const t = performance.now(); await e.keepSave(); a.push(performance.now() - t); await new Promise((r) => setTimeout(r, 25)); }
