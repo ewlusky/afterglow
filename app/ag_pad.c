@@ -17,8 +17,8 @@ const uint8_t APAD_ID[APAD_N] = { 2, 0, 1, 3, 6, 7, 15, 10, 11, 12, 13, 14, 22, 
 static int32_t want[APAD_N], sent[APAD_N];
 static uint8_t have_want[APAD_N];
 #define NOT_SENT (-2000)
-static uint32_t t_tx, t_link, t_ping, t_grid_set, t_ask_grid, t_heard, t_first_ask, t_btn;
-static int api, asks_unanswered, checked;
+static uint32_t t_tx, t_link, t_ping, t_grid_set, t_ask_grid, t_heard, t_first_ask, t_btn, t_topo;
+static int api, asks_unanswered, checked, topo_asks;
 
 /* ---- the encoder ------------------------------------------------------------------------------------------------ */
 typedef struct { uint8_t b[20]; int n, bits; } bw;
@@ -104,9 +104,25 @@ void apad_link(int on, uint32_t ms)
   defaults();
   for (int i = 0; i < APAD_N; i++) { sent[i] = NOT_SENT; apad.got[i] = APAD_UNKNOWN; }
   apad.linked = on; apad.answers = APAD_ASK_NOT_YET; apad.set_done = 0;
+  apad.kind = APAD_KIND_ASKING; apad.serial[0] = 0; topo_asks = 0; t_topo = ms - 1000u;
   api = 0; asks_unanswered = 0; checked = 0;
   t_link = ms; t_tx = ms; t_ping = ms; t_ask_grid = ms; t_heard = ms; t_first_ask = 0; t_btn = ms - 10000u;
 }
+
+static int has_word(const char *s, const char *w)  /* w (lower case) in s, any case */
+{
+  for (; s && *s; s++) {
+    int i = 0;
+    while (w[i] && (s[i] | 0x20) == w[i]) i++;
+    if (!w[i]) return 1;
+  }
+  return 0;
+}
+void apad_named(const char *name)
+{
+  if (apad.linked && apad.kind == APAD_KIND_ASKING && has_word(name, "lightpad")) apad.kind = APAD_KIND_PAD;
+}
+static int is_pad_serial(const char *s) { return s[0] == 'L' && s[1] == 'P' && (s[2] == 'B' || s[2] == 'M'); }
 
 void apad_api(void) { api = 1; asks_unanswered = 0; }   /* ROLI's API mode was asked for (ag_grid.c): keep pinging */
 
@@ -117,6 +133,13 @@ int apad_next(uint32_t ms, uint8_t *out)
 {
   if (!apad.linked || ms - t_link < FIRST_MS || ms - t_tx < GAP_MS) return 0;
   int n = 0;
+  if (apad.kind != APAD_KIND_PAD) {                  /* (0.10) not known for a Lightpad: asked what it is, nothing else */
+    if (apad.kind == APAD_KIND_OTHER || ms - t_topo < 500u) return 0;
+    if (topo_asks >= 4) { apad.kind = APAD_KIND_OTHER; return 0; }
+    n = apad_enc_cmd(1, out);                        /* requestTopology */
+    t_topo = ms; topo_asks++; t_tx = ms; apad.sent_n = apad.sent_n + 1u;
+    return n;
+  }
   if (api && ms - t_ping >= 1000u) { n = apad_enc_cmd(3, out); t_ping = ms; }      /* API mode lasts 5 s without a ping */
   for (int i = 0; i < APAD_N && !n; i++)
     if (have_want[i] && want[i] != sent[i]) {
@@ -201,6 +224,16 @@ void apad_rx(const uint8_t *m, int n, uint32_t ms)
       uint32_t a = get(&r, 32), b = get(&r, 32), c = get(&r, 32);
       if (apad_hook) apad_hook(t, a, b, c, ms);
     }
-    else break;                                      /* topology, version, name, touches: not ours */
+    else if (t == 0x01) {                            /* (0.10) the topology: the blocks there, the first the one linked */
+      get(&r, 8);                                    /* (ROLI's protocol version) */
+      uint32_t nd = get(&r, 7);
+      get(&r, 8);                                    /* (the connections between blocks) */
+      if (!nd || left(&r) < 16 * 7) break;
+      for (int i = 0; i < 16; i++) { uint32_t c = get(&r, 7); apad.serial[i] = (char)(c >= 32u && c < 127u ? c : '?'); }
+      apad.serial[16] = 0;
+      if (apad.kind == APAD_KIND_ASKING) apad.kind = is_pad_serial(apad.serial) ? APAD_KIND_PAD : APAD_KIND_OTHER;
+      break;                                         /* (the other blocks, the connections: not ours) */
+    }
+    else break;                                      /* version, name, touches: not ours */
   }
 }

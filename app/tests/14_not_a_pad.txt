@@ -1,0 +1,91 @@
+# AFTERGLOW FM-1 in the host simulator (0.10): only a Lightpad gets AFTERGLOW's settings and its program. A device
+# whose name says Lightpad is set up at once (3_lightpad); any other is asked what it is with ROLI's topology request
+# and gets nothing else. A LUMI keyboard (the ROLI Piano M, serial LKB) answers that it is not a Lightpad: it is left
+# alone (on it the same setting numbers are its transpose, its mode, its octave, kept in its flash), and its keys play
+# AFTERGLOW as any MIDI keyboard's. A device that never answers (a MIDI keyboard of anyone's) is asked four times, then
+# left alone too. A Lightpad by another name answers LPB or LPM and is set up as the pad.
+wait 1300
+master 4096
+tap GLO
+expect page 1
+turn K1 1
+wait 50
+expect usb_host 1
+tap HOME
+expect page 0
+# a LUMI keyboard: asked what it is, nothing else
+usbh plug ROLI_Piano_M
+wait 400
+expect usbh 2
+expect pad_to 1
+expect pad_kind 0
+expect pad_sent 0
+wait 800
+expect pad_sent >0
+expect pad_kind 0
+expect_out USBH F0 00 21
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04404407
+usbh pkt 04001010
+usbh pkt 04200000
+usbh pkt 04662561
+usbh pkt 04185919
+usbh pkt 045A1A5B
+usbh pkt 041B5C1C
+usbh pkt 04582061
+usbh pkt 0421400F
+usbh pkt 07000CF7
+wait 50
+expect pad_kind 2
+wait 3000
+expect pad_sent <3
+expect pad_done 0
+expect pad_set 0
+expect grid_events 0
+# its keys play all the same
+usbh pkt 09903C64
+wait 60
+expect midi_n >0
+usbh pkt 08803C00
+wait 60
+usbh unplug
+wait 300
+expect pad_to 0
+# a device that never answers and has no Lightpad in its name: asked four times, then left alone (the count goes on
+# from the LUMI's one ask)
+usbh plug USB_Keys
+wait 400
+expect pad_to 1
+wait 3200
+expect pad_kind 2
+expect pad_sent 5
+wait 2000
+expect pad_sent 5
+expect pad_done 0
+usbh unplug
+wait 300
+# a Lightpad by another name: its serial says LPM, so it is the pad and is set up
+usbh plug BLOCK
+wait 1300
+expect pad_kind 0
+expect pad_sent >0
+usbh pkt 04F00021
+usbh pkt 04107740
+usbh pkt 04404407
+usbh pkt 04001010
+usbh pkt 04200000
+usbh pkt 04266826
+usbh pkt 04181818
+usbh pkt 04181818
+usbh pkt 04181818
+usbh pkt 04181858
+usbh pkt 0418400F
+usbh pkt 07003EF7
+wait 50
+expect pad_kind 1
+wait 1500
+expect pad_sent >10
+expect pad_done 1
+usbh unplug
+wait 300

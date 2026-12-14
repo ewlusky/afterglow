@@ -1482,6 +1482,7 @@ static void gw_pad(uint32_t now)
         apad_hook = agrid_hook;
         if (to) {
             apad_link(1, now);
+            apad_named(to == TO_USB ? plat_usb_host_name() : FM1B_BLE_CENTRAL ? btdev_name() : "");   /* (0.10) a Lightpad */
             agrid_link(1, now);
         }
     }
@@ -3812,6 +3813,10 @@ static void gw_check_text(int row, gw_txt *l, gw_txt *r)
         break;
     case 1:
         gw_ts(l, "SET UP, GRID");
+        if (gw_pad_to && apad.kind == APAD_KIND_OTHER) {   /* (0.10) a LUMI keyboard, say: its notes play, nothing sent */
+            gw_ts(r, "NOT A LIGHTPAD: LEFT AS IT IS");
+            break;
+        }
         gw_ts(r, gw_pad_to ? ANS[clamp(apad.answers, 0, 3)] : "-");
         if (gw_pad_to) {
             gw_ts(r, ", ");
@@ -4077,6 +4082,8 @@ int app_expect(const char *what, int *got)
         *got = apad.answers;
     else if (!strcmp(what, "pad_sent"))             /* SysEx messages sent to the pad */
         *got = (int)apad.sent_n;
+    else if (!strcmp(what, "pad_kind"))             /* (0.10) 0 asking, 1 a Lightpad, 2 another device (left alone) */
+        *got = apad.kind;
     else if (!strcmp(what, "pad_heard"))
         *got = (int)apad.heard_n;
     else if (!strcmp(what, "pad_side"))
