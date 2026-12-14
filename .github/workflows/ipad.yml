@@ -69,10 +69,20 @@ jobs:
           BROWSER: webkit
           OUT: /tmp/webkit-shots
         run: |
+          sudo mdutil -a -i off > /dev/null 2>&1 || true   # (Spotlight off: less going on beside the browser)
           python3 -m http.server -d ipad/dist 8099 > /tmp/http.log 2>&1 &
           sleep 1
+          uptime
           fail=0
-          run() { echo "::group::$*"; if env "$@"; then echo "::endgroup::"; else echo "::endgroup::"; echo "::error::$* failed in WebKit"; fail=1; fi; }
+          # This Mac's WebKit stalls now and then for most of a second (the page and its sound both; probe.mjs shows
+          # it), so a test that fails runs once more: a fault of the page fails both times, and a second run says so.
+          run() {
+            echo "::group::$*"
+            if env "$@"; then echo "::endgroup::"; return; fi
+            echo "::endgroup::"; echo "::group::$* (again)"
+            if env "$@"; then echo "::endgroup::"; echo "::warning::$* passed only the second time in WebKit"
+            else echo "::endgroup::"; echo "::error::$* failed twice in WebKit"; fail=1; fi
+          }
           node ipad/test/probe.mjs || true
           for t in decode smoke mine drumspage afterglow bounce lightpadpage; do run node ipad/test/$t.mjs; done
           for t in smoke afterglow bounce; do run FALLBACK=1 node ipad/test/$t.mjs; done
