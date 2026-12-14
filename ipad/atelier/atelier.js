@@ -3,12 +3,14 @@
 // 0.2: a person's own sounds (NOISE packs, rendered drum kits, any .sfz) added from zips and kept on the iPad.
 // 0.3: DRUMS beside the PLAYER (drums.js): the kits moved there, sixteen pads of any kit's parts, and the groove.
 // 0.3.1: a Lightpad lit with the grid (lightpad.js, the FM-1's own driver); its side button switches PLAYER and DRUMS.
+// 0.3.2: BOUNCE (bounce.js): what plays, into a WAV file.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
 import { Library, decodes } from './library.js';
 import { createDrums, drumsDefault, DT } from './drums.js';
 import { Lightpad, hookMidi, midiLabel, midiTitle } from './lightpad.js';
+import { bounceButton } from './bounce.js';
 
 const T = 0;                                   // the Player's track in the engine
 const $ = (id) => document.getElementById(id);
@@ -503,6 +505,7 @@ function showMidi(m) {
   el.classList.toggle('on', !!(midiNow && midiNow.n > 0));
 }
 const midi = () => hookMidi(eng, lp, showMidi);
+const bounce = bounceButton(eng, $('bounce'), 'ATELIER');     // BOUNCE: what plays, into a WAV file (bounce.js)
 
 // ---- DRUMS: sixteen pads of any kit's parts, and the groove (drums.js) --------------------------------------------
 drums = createDrums({ eng, st, save, note, $, surface, builtins: SOUNDS, lib: () => lib, libSounds: () => libSounds, libPacks: () => libPacks,
@@ -544,4 +547,4 @@ await drums.libChanged();
 drums.applyAll();                                // (the kit and its parts: one's own are read from the library first)
 addEventListener('resize', () => { surface.layout(); drawRings(); });
 window.__atelier = { eng, st, surface, drums, setInst, get lib() { return lib; }, setLib, get cur() { return cur; }, decodes,
-  readSnap: (raw) => readSnap(raw, NV), lp };
+  readSnap: (raw) => readSnap(raw, NV), lp, bounce };

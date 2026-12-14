@@ -86,6 +86,9 @@ input[type=range] { accent-color: var(--glow); }
 .pos { font-weight: 800; font-size: 14px; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 .pos.count { color: var(--red); }
 .mem { font-size: 10px; color: var(--yellow); }
+.bounce { font-size: 13px; font-weight: 800; letter-spacing: .04em; font-variant-numeric: tabular-nums; min-width: 92px; }
+.bounce.on { border-color: var(--red); color: #fff; animation: blink .8s infinite alternate; }
+.bounce.ready { background: var(--glow); border-color: var(--glow); color: #0b0a10; }
 .clearall { margin-left: auto; font-size: 13px; color: var(--dim); }
 .clearall.arm { background: #5a1f27; border-color: var(--red); color: #fff; }
 .say { min-height: 22px; font-size: 13px; font-weight: 800; letter-spacing: .06em; color: var(--glow); opacity: 0; transition: opacity .5s; }
@@ -156,4 +159,12 @@ input[type=range] { accent-color: var(--glow); }
   .tbtns button { min-height: 32px; }
   .transport button, .transport select { min-height: 36px; padding-top: 5px; padding-bottom: 5px; }
   .thead { min-height: 34px; }
+}
+/* (an iPad mini upright: the transport in one row, BOUNCE beside CLEAR ALL) */
+@media (max-width: 820px) {
+  .transport { gap: 6px; }
+  .transport button { padding-left: 9px; padding-right: 9px; }
+  .tbig { min-width: 80px; }
+  .posbox { min-width: 78px; }
+  .bounce { min-width: 76px; }
 }

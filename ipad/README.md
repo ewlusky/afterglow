@@ -28,6 +28,7 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `core/packs.js` | what a zip of sounds holds: NOISE packs, rendered drum kits (renders.json), any .sfz |
 | `core/library.js` | a person's own sounds on the device (IndexedDB), decoded into a slot of the engine when chosen |
 | `core/flac.js` | a FLAC decoder in plain JavaScript: for a browser whose own decoder refuses FLAC |
+| `core/bounce.js` | BOUNCE: what plays (kept by `engine.js` as it plays, from the worklet or the fallback) into a 16-bit WAV, saved through the share sheet or downloaded |
 | `core/lightpad.js` | a ROLI Lightpad driven as the FM-1 drives it (the FM-1's `app/ag_pad.c` + `app/ag_grid.c` in the engine): SysEx through Web MIDI, the page's grid painted on it, its side button; the MIDI hookup both pages share |
 | `atelier/` | ATELIER's page (`atelier.js`; `drums.js`: DRUMS) |
 | `afterglow/` | AFTERGLOW for iPad's page (`afterglow.js`) |
@@ -44,6 +45,7 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `test/fakepad.mjs` | a pretend Lightpad for the tests: settings, API mode, packets written and acknowledged, our program answering once it is all there, its side button; notes anything saved on it |
 | `test/lightpad.mjs` | the Lightpad driver under Node against the pretend pad: set up, program in, the grid painted (and the next one), the side button, key/scale/SCALE ONLY/octave, a page hidden and back, a pad that answers nothing or takes no program |
 | `test/lightpadpage.mjs` | both pages in headless Chromium with made-up Web MIDI and the pretend pad: LIGHTPAD ✓, the pad holding the screen's grid, the side button (tracks; PLAYER and DRUMS), its notes, no SysEx allowed |
+| `test/bounce.mjs` | BOUNCE in both pages in headless Chromium: start, a pad, stop, save; the WAV's format, length, the pad in it, only dither before it |
 | `test/drumspage.mjs` | DRUMS in headless Chromium: the switch, pads, part swap, knobs, parts browser, GROOVE page, PLAY, FILL, the groove under the keys, kept after a reload |
 | `tools/packcheck.mjs` | the same code over real packs on a computer: what each gives, the storage and memory it needs |
 
@@ -64,6 +66,7 @@ node ipad/test/mine.mjs             # (and here)
 node ipad/test/drumspage.mjs        # (and here)
 node ipad/test/afterglow.mjs        # (and here)
 node ipad/test/lightpadpage.mjs
+node ipad/test/bounce.mjs           # FALLBACK=1 too
 ```
 
 The built `dist/atelier/` is what goes on evanlusky.com/atelier/, `dist/afterglow/` on evanlusky.com/afterglow/.
@@ -102,6 +105,14 @@ Player's browser to DRUMS (a kit the Player had is moved there once).
   to bar, the same each time round four bars) and the pads it plays. FILL, held, rolls the snare to the toms; the bar
   after it opens with a crash. It runs on the loops' clock (`app/ag_loops.h`), so a groove and the keys keep time
   together, and the PLAYER shows ■ GROOVE to stop it.
+
+## BOUNCE (AFTERGLOW for iPad 0.2.1, ATELIER 0.3.2)
+
+A tap starts it, a tap stops it, a tap saves it: what plays goes into a 16-bit stereo WAV at the iPad's own rate
+(48 kHz), named after the app and the time. An iPad offers the share sheet (Save to Files, AirDrop, another app); a
+computer downloads it; if the share sheet is closed the take is kept for another tap. The worklet sends the output a
+quarter of a second at a time while it runs (the fallback keeps it directly), dithered to 16 bits on the page; at most
+10 minutes (about 115 MB in memory), then it says FULL.
 
 ## A Lightpad on the iPad (AFTERGLOW for iPad 0.2, ATELIER 0.3.1)
 

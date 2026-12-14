@@ -3,8 +3,9 @@
 // Messages from the page: an array of [op, a, b, c]: op 0 MIDI (keyboard), 1 MIDI (pad or screen: every channel a
 // finger), 2 a setting (g_set what, a, value), 3 a player event (g_post), 9 stop. Or a person's sound for a slot:
 // { slot, key, sound, zones, nz, pcm: [{ data: Int16Array, frames, rate, ls, le, ch }] } (library.js prepare), or
-// { clear: slot }. Back to the page, about 30 times a second: what plays now (g_snap, as a Float32Array); after a slot,
-// { slot, key, ok }.
+// { clear: slot }, or { cap: 1 / 0 } (BOUNCE: what plays, sent back as it plays). Back to the page, about 30 times a
+// second: what plays now (g_snap, as a Float32Array); after a slot, { slot, key, ok }; while BOUNCE runs, about four
+// times a second { capL, capR } (Float32Arrays), and { capEnd: true } after the last of them.
 // (engine.js has the same slot code for the page's fallback: keep the two in step.)
 
 // the engine's memory past its own data, handed out for samples (first fit, freed ones joined up); it grows as needed
@@ -70,7 +71,27 @@ class GlowEngine extends AudioWorkletProcessor {
       if (Array.isArray(d)) { for (const ev of d) this.apply(ev); return; }
       if (d && d.slot != null) this.port.postMessage({ slot: d.slot, key: d.key, ok: slotLoad(this.E, this.heap, this.mem, d) });
       else if (d && d.clear != null) { this.E.g_pcm_clear(d.clear); for (const [a, n] of this.mem[d.clear] || []) this.heap.release(a, n); this.mem[d.clear] = []; }
+      else if (d && d.cap != null) { if (d.cap) this.capStart(); else { this.capSend(); this.cap = null; this.port.postMessage({ capEnd: true }); } }
     };
+    this.cap = null;
+  }
+  // BOUNCE: the output, a quarter of a second at a time, to the page (which keeps it)
+  capStart() { const n = Math.round(sampleRate / 4); this.cap = { L: new Float32Array(n), R: new Float32Array(n), at: 0 }; }
+  capSend() {
+    const c = this.cap; if (!c || !c.at) return;
+    const L = c.L.slice(0, c.at), R = c.R.slice(0, c.at);
+    this.port.postMessage({ capL: L, capR: R }, [L.buffer, R.buffer]);
+    c.at = 0;
+  }
+  capPush(l, r) {
+    const c = this.cap;
+    let i = 0;
+    while (i < l.length) {
+      const k = Math.min(l.length - i, c.L.length - c.at);
+      c.L.set(l.subarray(i, i + k), c.at); c.R.set(r.subarray(i, i + k), c.at);
+      c.at += k; i += k;
+      if (c.at >= c.L.length) this.capSend();
+    }
   }
   apply(ev) {
     const E = this.E, op = ev[0];
@@ -96,6 +117,7 @@ class GlowEngine extends AudioWorkletProcessor {
     this.views(n);
     L.set(this.l);
     if (out[1]) out[1].set(this.r);
+    if (this.cap) this.capPush(this.l, this.r);
     if (++this.n >= this.every) {
       this.n = 0;
       this.port.postMessage(new Float32Array(E.memory.buffer, E.g_snap(), this.snapLen).slice());
