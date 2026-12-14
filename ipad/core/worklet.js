@@ -3,9 +3,10 @@
 // Messages from the page: an array of [op, a, b, c]: op 0 MIDI (keyboard), 1 MIDI (pad or screen: every channel a
 // finger), 2 a setting (g_set what, a, value), 3 a player event (g_post), 9 stop. Or a person's sound for a slot:
 // { slot, key, sound, zones, nz, pcm: [{ data: Int16Array, frames, rate, ls, le, ch }] } (library.js prepare), or
-// { clear: slot }, or { cap: 1 / 0 } (BOUNCE: what plays, sent back as it plays). Back to the page, about 30 times a
-// second: what plays now (g_snap, as a Float32Array); after a slot, { slot, key, ok }; while BOUNCE runs, about four
-// times a second { capL, capR } (Float32Arrays), and { capEnd: true } after the last of them.
+// { clear: slot }, or { cap: 1 / 0 } (BOUNCE: what plays, sent back as it plays), or { keep: 'save' | 'load', id,
+// bytes } (the loops' image). Back to the page, about 30 times a second: what plays now (g_snap, as a Float32Array);
+// after a slot, { slot, key, ok }; while BOUNCE runs, about four times a second { capL, capR } (Float32Arrays), and
+// { capEnd: true } after the last of them; after keep, { kept: id, v } (the image, or what g_keep_* answered).
 // (engine.js has the same slot code for the page's fallback: keep the two in step.)
 
 // the engine's memory past its own data, handed out for samples (first fit, freed ones joined up); it grows as needed
@@ -53,6 +54,18 @@ function slotLoad(E, heap, mem, m) {
   return ok;
 }
 
+// the loops' image out of the engine and into it (engine.js has the same for the page's fallback)
+function keepSave(E) {
+  const n = E.g_keep_save();
+  return n > 0 ? new Uint8Array(E.memory.buffer, E.g_keep_buf(), n).slice() : n;
+}
+function keepLoad(E, bytes) {
+  const b = new Uint8Array(bytes);
+  if (!b.length || b.length > E.g_keep_cap()) return 0;
+  new Uint8Array(E.memory.buffer, E.g_keep_buf(), b.length).set(b);
+  return E.g_keep_load(b.length);
+}
+
 class GlowEngine extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -71,6 +84,10 @@ class GlowEngine extends AudioWorkletProcessor {
       if (Array.isArray(d)) { for (const ev of d) this.apply(ev); return; }
       if (d && d.slot != null) this.port.postMessage({ slot: d.slot, key: d.key, ok: slotLoad(this.E, this.heap, this.mem, d) });
       else if (d && d.clear != null) { this.E.g_pcm_clear(d.clear); for (const [a, n] of this.mem[d.clear] || []) this.heap.release(a, n); this.mem[d.clear] = []; }
+      else if (d && d.keep) {                     // the loops' image: out (save), or in (load)
+        const v = d.keep === 'save' ? keepSave(this.E) : keepLoad(this.E, d.bytes);
+        this.port.postMessage({ kept: d.id, v }, v && v.buffer ? [v.buffer] : []);
+      }
       else if (d && d.cap != null) { if (d.cap) this.capStart(); else { this.capSend(); this.cap = null; this.port.postMessage({ capEnd: true }); } }
     };
     this.cap = null;

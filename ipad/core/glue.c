@@ -326,6 +326,18 @@ EXPORT("g_snap") float *g_snap(void)
   return SNAP;
 }
 
+/* ---- the loops as bytes (ag_play.h agp_keep_*: the "AGLK" image the FM-1 keeps through a power-off): AFTERGLOW for
+   iPad keeps them through a reload. In the copy that plays: g_keep_save puts the image in g_keep_buf (its size; 0 no
+   loop; -1 a take or a layer is being laid, or a count-in runs; -2 too big, never: the most is 16 + 344 bytes a track
+   + 8 an event of the 8192, 69 KB at 8 tracks); g_keep_load takes the n bytes the page put there (1: the loops are
+   back, stopped; 0: refused, and no loop at all). */
+#define KEEP_MAX 73728
+static uint8_t keep_buf[KEEP_MAX] __attribute__((aligned(8)));
+EXPORT("g_keep_buf") uint8_t *g_keep_buf(void) { return keep_buf; }
+EXPORT("g_keep_cap") int g_keep_cap(void) { return KEEP_MAX; }
+EXPORT("g_keep_save") int g_keep_save(void) { return agp_keep_save(keep_buf, KEEP_MAX); }
+EXPORT("g_keep_load") int g_keep_load(int n) { return n > 0 && n <= KEEP_MAX ? agp_keep_load(keep_buf, n) : 0; }
+
 /* ---- a ROLI Lightpad, driven as the FM-1's AFTERGLOW drives it (the page's copy only: it never plays) -------------
  * ag_pad.c keeps the pad's own settings in step with the engine's (MPE, glide range, slide mode, its key, scale, octave
  * and grid, the feel); ag_grid.c puts AFTERGLOW GRID (pad/AfterglowGrid.littlefoot) into the pad's memory, never its

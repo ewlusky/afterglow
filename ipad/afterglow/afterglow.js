@@ -1,10 +1,11 @@
-// AFTERGLOW for iPad 0.2.1 – NOISE's way of playing, grown up: the 5 x 5 grid in the sound's two colours (roots white,
+// AFTERGLOW for iPad 0.3 – NOISE's way of playing, grown up: the 5 x 5 grid in the sound's two colours (roots white,
 // notes out of the key dark but still playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
 // loop on each that you lay with one tap: a bar of clicks, then play; tap again and it closes on the bar line; tap again
 // for a layer over it; hold a second to take the last one off. The loops are AFTERGLOW's own (the FM-1's ag_loops.h):
 // they keep the touches, so they play through Smart Chords and the arp and follow the tempo.
 // 0.2: a Lightpad lit with this grid (lightpad.js, the FM-1's own driver), NOISE's way; its side button steps the tracks.
 // 0.2.1: BOUNCE (bounce.js): what plays, into a WAV file.
+// 0.3: the loops kept through a reload (the engine's image of them, as the FM-1 keeps them through a power-off).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, LOOP, SAY, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
@@ -392,6 +393,7 @@ eng.onSnap((raw) => {
     e.vu.style.height = Math.min(100, Math.sqrt(e.vuv) * 100).toFixed(1) + '%';
   }
   if (s.say.n !== sayN) { if (sayN >= 0) sayText(sayOf(s.say)); sayN = s.say.n; }
+  keepWatch(s);
 });
 const bars = (n) => `${n} BAR${n === 1 ? '' : 'S'}`;
 function put(el, txt) { if (el.textContent !== txt) el.textContent = txt; }   // (30 times a second: only what changed)
@@ -510,6 +512,38 @@ function showMidi(m) {
 }
 const midi = () => hookMidi(eng, lp, showMidi);
 
+// ---- the loops, kept through a reload: after each change (a take or a layer closed, UNDO, a clear) the page asks the
+// engine for its image of them (the FM-1 keeps the same one through a power-off) and keeps it; at the start it hands
+// it back, and they come back stopped (PLAY plays them). Nothing is kept while a take or a layer is laid.
+const LOOPS = 'afterglow.loops.v1', ADOPT = 'adopt';
+let keptSig = null, keeping = false, keepAt = 0;  // keptSig: what the kept image holds (null: not yet back from it)
+const loopSig = (L) => L.tracks.map((x) => x.bars + '/' + x.layers).join(' ') + ' ' + L.mem;
+const toB64 = (u8) => { let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(t); };
+const fromB64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+function keepWatch(s) {
+  const L = s.loops, sig = loopSig(L);
+  if (keptSig === ADOPT) { keptSig = sig; return; }   // (what the engine holds right after the start: the kept image)
+  if (keptSig === null || sig === keptSig || keeping || L.rec >= 0 || s.clock.count > 0 || performance.now() - keepAt < 300) return;
+  keepLoops(sig);
+}
+async function keepLoops(sig) {
+  keeping = true;
+  try {
+    const img = await eng.keepSave();
+    if (img instanceof Uint8Array) localStorage.setItem(LOOPS, toB64(img));
+    else if (img === 0) localStorage.removeItem(LOOPS);
+    else return;                                  // (being laid, or no answer: the next change tries again)
+    keptSig = sig;
+  } catch (e) { keptSig = sig; }                  // (no room in the page's storage, or private browsing: not kept)
+  finally { keeping = false; keepAt = performance.now(); }
+}
+async function loopsBack() {
+  let img = null;
+  try { const t = localStorage.getItem(LOOPS); if (t) img = fromB64(t); } catch (e) { img = null; }
+  if (img && img.length && await eng.keepLoad(img) === 1) sayText('LOOPS BACK · PLAY PLAYS THEM');
+  keptSig = ADOPT;                                 // (a refused image stays kept until the loops change)
+}
+
 // ---- start ----------------------------------------------------------------------------------------------------------
 for (let t = 0; t < NT; t++) showTrack(t);
 showHeader(); switches();
@@ -518,6 +552,7 @@ $('go').onclick = async () => {
   eng.post(PE.SELECT, st.sel, 0);                // (the playing copy starts with the settings, not with this)
   $('start').classList.add('hidden');
   midi();
+  loopsBack();
 };
 try { lib = await Library.open(); libSounds = await lib.sounds(); libPacks = await lib.packs(); } catch (e) { lib = null; }
 for (let t = 0; t < NT; t++) {                   // each track's own sound back (they wait for the start if need be)
@@ -526,4 +561,4 @@ for (let t = 0; t < NT; t++) {                   // each track's own sound back 
 }
 addEventListener('resize', () => surface.layout());
 window.__afterglow = { eng, st, surface, select, setSound, setLib, get lib() { return lib; }, libCur, readSnap: (raw) => readSnap(raw, NV),
-  snap: () => snapS, info, lp, bounce };
+  snap: () => snapS, info, lp, bounce, get keptSig() { return keptSig; }, LOOPS };

@@ -1,11 +1,12 @@
 // AFTERGLOW for iPad's song view in the engine (the iPad build), under Node: what the page reads of the loops (the
 // snapshot's loop part, the click mode, the grid of the track it shows) and the loops themselves as the page drives
 // them: a count-in, a first take closed at the bar line nearest, playback with no fingers, a layer over it, UNDO (and
-// REC held a second), mute, a second track's loop on the first one's bars, stop and play, clear and clear all.
+// REC held a second), mute, a second track's loop on the first one's bars, stop and play, the loops kept through a
+// reload (the engine's image into a new engine: back stopped, the same notes, a damaged one refused), clear and clear all.
 // Run after `sh ipad/build.sh`: node ipad/test/loops.mjs
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import fs from 'fs';
-import { S, PE, LOOP, SAY, readSnap } from '../core/engine.js';
+import { S, PE, LOOP, SAY, readSnap, keepSave, keepLoad } from '../core/engine.js';
 const here = new URL('.', import.meta.url).pathname;
 const bytes = fs.readFileSync(here + '../dist/engine.wasm');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
@@ -126,6 +127,34 @@ post(PE.TRANSPORT, 1); render(0.05); s = snap();
 ok(s.clock.run && said(SAY.PLAY, s), 'PLAY: from the top');
 render(2.0); ok(snap().loops.notes > l3, 'and they play again');
 
+// kept through a reload: the image (engine.js keepSave / keepLoad, as the worklet does it) into a new engine
+{
+  const renderOn = (X, secs) => { for (let o = 0; o < Math.round(secs * SR / 128); o++) X.g_render(128); };
+  const snapOf = (X) => readSnap(new Float32Array(X.memory.buffer, X.g_snap(), X.g_snap_len()), NV);
+  const img = keepSave(E);
+  ok(img instanceof Uint8Array && img.length > 16 && dec.decode(img.subarray(0, 4)) === 'AGLK' && img.length <= E.g_keep_cap(),
+    `the loops as bytes: ${img.length} of them ("AGLK")`);
+  const fresh = () => { const X = make(); X.g_set(S.TEMPO, 0, 120); X.g_set(S.VOLUME, 0, 0.6); renderOn(X, 0.05); return X; };
+  const X = fresh();
+  ok(keepLoad(X, img) === 1, 'a new engine (the page reloaded) takes them');
+  renderOn(X, 0.02); let x = snapOf(X);
+  ok(!x.clock.run && x.loops.any && x.loops.tracks[0].bars === 1 && x.loops.tracks[0].layers === 1 && x.loops.tracks[2].bars === 2
+    && x.loops.tracks[1].bars === 0 && x.loops.tracks[3].bars === 0, 'they are back as they were, stopped');
+  post(PE.TRANSPORT, 0); render(0.05); post(PE.TRANSPORT, 1); const n0 = snap().loops.notes; render(4.0); const n1 = snap().loops.notes - n0;
+  const m0 = x.loops.notes; X.g_post(PE.TRANSPORT, 1, 0); renderOn(X, 4.0); x = snapOf(X); const m1 = x.loops.notes - m0;
+  ok(x.clock.run && m1 === n1 && n1 > 0, `PLAY plays them: the same notes from the top as before (${m1} of ${n1})`);
+  const again = keepSave(X);
+  ok(again instanceof Uint8Array && again.length === img.length && again.every((b, i) => b === img[i]), 'kept again, the image is the same, byte for byte');
+  const Y = fresh(), bad = img.slice(); bad[img.length - 5] ^= 0x7f;      // an event out of its loop
+  ok(keepLoad(Y, bad) === 0 && !(renderOn(Y, 0.02), snapOf(Y)).loops.any, 'a damaged image is refused (no loop at all)');
+  ok(keepLoad(Y, img.subarray(0, img.length - 8)) === 0 && keepLoad(Y, new Uint8Array(0)) === 0, 'and so is one cut short, or none');
+  ok(keepLoad(Y, img) === 1, 'the good one still goes in after');
+  post(PE.SELECT, 1); post(PE.REC, 1); render(0.02);
+  ok(keepSave(E) === -1, 'while a take is laid there is nothing to keep yet (-1)');
+  post(PE.UNDO, 1); render(0.02);
+  ok(keepSave(E) instanceof Uint8Array, 'once it is called off, there is');
+}
+
 // clear one, clear all
 post(PE.CLEAR, 2); render(0.02); s = snap();
 ok(s.loops.tracks[2].st === LOOP.EMPTY && s.loops.tracks[2].bars === 0 && said(SAY.CLEARED, s) && s.clock.run, 'CLEAR: track 3 has no loop, the others play on');
@@ -133,6 +162,7 @@ post(PE.CLEAR_ALL); render(0.02); s = snap();
 ok(s.loops.tracks.every((t) => t.st === LOOP.EMPTY) && !s.loops.any && !s.clock.run && said(SAY.ALL_CLEARED, s), 'CLEAR ALL: no loops, the clock stops');
 post(PE.TRANSPORT, 1); render(0.02); s = snap();
 ok(!s.clock.run && said(SAY.EMPTY, s), 'PLAY with no loop: nothing to play');
+ok(keepSave(E) === 0, 'and nothing to keep (0): the page forgets the kept ones');
 
 // the click OFF: REC starts at once
 set(S.CLICK, 0, 3); post(PE.SELECT, 1); post(PE.REC, 1); render(0.02); s = snap();
