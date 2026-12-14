@@ -42,6 +42,7 @@ export class Engine {
     e.slots = Array.from({ length: e.E.g_slots() }, () => null);   // a person's sounds in the engine: { key, bytes, used }
     e.pending = [];                      // slots filled before the sound started: sent when it does
     e.waits = new Map();                 // a slot's load, answered by the worklet
+    e.answers = new Map(); e.askN = 0;   // the worklet's answers (the loops' keeping)
     return e;
   }
   str(p) { const b = new Uint8Array(this.E.memory.buffer); let e = p; while (b[e]) e++; return dec.decode(b.subarray(p, e)); }
@@ -101,6 +102,7 @@ export class Engine {
     if (d instanceof Float32Array) { this.snap(d); return; }
     if (d && d.capL) { this.capPush(d.capL, d.capR); return; }
     if (d && d.capEnd) { if (this.capDone) this.capDone(); return; }
+    if (d && d.kept != null) { const f = this.answers.get(d.kept); if (f) { this.answers.delete(d.kept); f(d.v); } return; }
     if (d && d.slot != null) { const w = this.waits.get(d.slot); if (w) { this.waits.delete(d.slot); w(!!d.ok); } }
   }
 
@@ -173,6 +175,27 @@ export class Engine {
       else if (evs && evs.clear != null) { X.g_pcm_clear(evs.clear); for (const [a, n] of this.mem[evs.clear] || []) this.heap.release(a, n); this.mem[evs.clear] = []; }
     } } };
     this.mode = 'script';
+  }
+  // ---- the loops as bytes (the engine's "AGLK" image, as the FM-1 keeps them through a power-off), from the copy that
+  // plays: keepSave() -> the image (a Uint8Array), 0 (no loop), -1 (a take or a layer is being laid, or a count-in runs);
+  // keepLoad(bytes) -> 1 (the loops are back, stopped: PLAY plays them) or 0 (refused: no loop at all). -3: no answer.
+  keepSave() {
+    if (this.mode === 'script') return Promise.resolve(keepSave(this.X));
+    return this.node ? this.ask({ keep: 'save' }) : Promise.resolve(0);
+  }
+  keepLoad(bytes) {
+    if (this.mode === 'script') return Promise.resolve(keepLoad(this.X, bytes));
+    if (!this.node) return Promise.resolve(0);
+    const b = Uint8Array.from(bytes);
+    return this.ask({ keep: 'load', bytes: b.buffer }, [b.buffer]);
+  }
+  ask(msg, transfer = []) {
+    const id = ++this.askN;
+    return new Promise((res) => {
+      const t = setTimeout(() => { this.answers.delete(id); res(-3); }, 3000);
+      this.answers.set(id, (v) => { clearTimeout(t); res(v); });
+      this.node.port.postMessage({ ...msg, id }, transfer);
+    });
   }
   // ---- BOUNCE: what plays, kept as it plays (16-bit stereo, at most maxSecs), then a WAV file -----------------------
   get bouncing() { return !!(this.cap && this.cap.on); }
@@ -277,6 +300,17 @@ export class Heap {
     for (const r of this.free) { const l = f[f.length - 1]; if (l && l[1] >= r[0]) l[1] = Math.max(l[1], r[1]); else f.push(r.slice()); }
     this.free = f;
   }
+}
+// the loops' image out of an engine and into one (worklet.js has the same: keep the two in step)
+export function keepSave(E) {
+  const n = E.g_keep_save();
+  return n > 0 ? new Uint8Array(E.memory.buffer, E.g_keep_buf(), n).slice() : n;
+}
+export function keepLoad(E, bytes) {
+  const b = new Uint8Array(bytes);
+  if (!b.length || b.length > E.g_keep_cap()) return 0;
+  new Uint8Array(E.memory.buffer, E.g_keep_buf(), b.length).set(b);
+  return E.g_keep_load(b.length);
 }
 export function slotLoad(E, heap, mem, m) {
   E.g_pcm_clear(m.slot);

@@ -35,3 +35,60 @@ jobs:
         with:
           name: afterglow-ipad
           path: ipad/dist/afterglow
+  webkit:
+    # The page tests in WebKit, Safari's engine, on a Mac: the nearest thing to an iPad short of one. Fingers are made in
+    # the page there the way an iPad sends them (ipad/test/browser.mjs).
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: atelier
+          path: ipad/dist/atelier
+      - uses: actions/download-artifact@v4
+        with:
+          name: afterglow-ipad
+          path: ipad/dist/afterglow
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright's WebKit
+        run: npm i --no-save --no-package-lock playwright@1.63.0 && npx playwright install webkit
+      - name: Sound out (a runner may have no output; BlackHole is a virtual one)
+        continue-on-error: true
+        run: |
+          system_profiler SPAudioDataType | head -30
+          if ! system_profiler SPAudioDataType | grep -q "Output Channels"; then
+            brew install --cask blackhole-2ch && sudo killall coreaudiod; sleep 5
+            system_profiler SPAudioDataType | head -30
+          fi
+      - name: Page tests in WebKit
+        env:
+          BROWSER: webkit
+          OUT: /tmp/webkit-shots
+        run: |
+          sudo mdutil -a -i off > /dev/null 2>&1 || true   # (Spotlight off: less going on beside the browser)
+          python3 -m http.server -d ipad/dist 8099 > /tmp/http.log 2>&1 &
+          sleep 1
+          uptime
+          fail=0
+          # This Mac's WebKit stalls now and then for most of a second (the page and its sound both; probe.mjs shows
+          # it), so a test that fails runs once more: a fault of the page fails both times, and a second run says so.
+          run() {
+            echo "::group::$*"
+            if env "$@"; then echo "::endgroup::"; return; fi
+            echo "::endgroup::"; echo "::group::$* (again)"
+            if env "$@"; then echo "::endgroup::"; echo "::warning::$* passed only the second time in WebKit"
+            else echo "::endgroup::"; echo "::error::$* failed twice in WebKit"; fail=1; fi
+          }
+          node ipad/test/probe.mjs || true
+          for t in decode smoke mine drumspage afterglow bounce lightpadpage; do run node ipad/test/$t.mjs; done
+          for t in smoke afterglow bounce; do run FALLBACK=1 node ipad/test/$t.mjs; done
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webkit-shots
+          path: /tmp/webkit-shots

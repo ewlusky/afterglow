@@ -1,17 +1,17 @@
-// AFTERGLOW for iPad in headless Chromium: the page starts; NOISE's grid (roots white, out of the key dark, a kit on a
-// 4 x 4); a loop laid with the track's square (count-in, closed on the bar line, played back with no finger, the grid
-// lit by it), a layer and UNDO, REC held a second, mute, a second track's loop, stop and play, clear and clear all, the
-// click OFF; the switches (CHORDS, OCT); the sounds browser, a macro, a level; everything but the loops kept after a
-// reload; made-up packs in MY SOUNDS on two tracks (back after a reload, gone with their pack); pictures at iPad sizes.
+// AFTERGLOW for iPad in headless Chromium (or WebKit: BROWSER=webkit): the page starts; NOISE's grid (roots white, out
+// of the key dark, a kit on a 4 x 4); a loop laid with the track's square (count-in, closed on the bar line, played
+// back with no finger, the grid lit by it), a layer and UNDO, REC held a second, mute, a second track's loop, stop and
+// play, clear and clear all, the click OFF; the switches (CHORDS, OCT); the sounds browser, a macro, a level;
+// everything kept after a reload, the loops too (back stopped; CLEAR ALL forgets them; a damaged image refused); made-
+// up packs in MY SOUNDS on two tracks (back after a reload, gone with their pack); pictures at iPad sizes.
 // Run from the repo, with the built page served:
 //   python3 -m http.server -d ipad/dist 8099 & node ipad/test/afterglow.mjs        (FALLBACK=1: without AudioWorklet)
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-import { createRequire } from 'module';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { makeFixtures } from './fixtures.mjs';
-const { chromium } = createRequire(import.meta.url)('playwright');
+import { launch, context, toucher, NAME } from './browser.mjs';
 const URL = process.env.URL || 'http://127.0.0.1:8099/afterglow/';
 const OUT = process.env.OUT || '/tmp/afterglow-shots';
 fs.mkdirSync(OUT, { recursive: true });
@@ -19,16 +19,15 @@ const tag = process.env.FALLBACK ? '-fallback' : '';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 const LOOP = { EMPTY: 0, ARMED: 1, REC: 2, PLAY: 3, DUB: 4 };
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, deviceScaleFactor: 1 });
+const browser = await launch();
+const ctx = await context(browser);
 if (process.env.FALLBACK) await ctx.addInitScript(() => { delete window.AudioWorkletNode; });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 const wait = (ms) => page.waitForTimeout(ms);
-const cdp = await ctx.newCDPSession(page);
-const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+const touch = await toucher(ctx, page);
 async function start() {
   await page.waitForFunction(() => window.__afterglow && window.__afterglow.eng);
   await page.click('#go');
@@ -182,12 +181,34 @@ ok(nxt !== bass, `▶: the next sound (${nxt})`);
 await page.click('#prev'); await wait(150);
 await page.mouse.move(mb.x + mb.width * 0.8, mb.y + mb.height / 2); await page.mouse.down(); await page.mouse.up(); await wait(400);
 
-// ---- a reload: all but the loops kept -------------------------------------------------------------------------------
+// ---- a reload: everything kept, the loops too (back stopped: PLAY plays them) -------------------------------------
+await clip(0); await until((x) => x.loops.tracks[0].st === LOOP.REC, 1000);   // (the click is OFF: at once)
+await finger(1, 2, 200); await wait(250); await finger(3, 3, 200); await wait(250);
+await clip(0); await until((x) => x.loops.tracks[0].st === LOOP.PLAY, 4000);
+await clip(0); await until((x) => x.loops.tracks[0].st === LOOP.DUB, 1000); await finger(2, 1, 150); await clip(0);
+s = await until((x) => x.loops.tracks[0].layers === 2 && x.loops.tracks[0].st === LOOP.PLAY, 4000);
+const was = `${s.loops.tracks[0].bars}/${s.loops.tracks[0].layers}`;
+await page.waitForFunction((w) => (window.__afterglow.keptSig || '').startsWith(w + ' '), was, { timeout: 4000 }).catch(() => {});
+const keptLen = await page.evaluate(() => (localStorage.getItem(window.__afterglow.LOOPS) || '').length);
+ok(keptLen > 0 && (await page.evaluate(() => window.__afterglow.keptSig || '')).startsWith(was + ' '), `a loop and a layer, kept as they close (${keptLen} characters in the page's storage)`);
 await page.reload(); await start();
 let S2 = await st();
 ok(S2.tracks[0].sound === S2.tracks[0].sound && await page.textContent('#soundName') === bass, `after a reload track 1 plays ${bass}`);
 ok(Math.abs(await page.evaluate(() => window.__afterglow.eng.get(2, 0)) - 0.8) < 0.05 && Math.abs(S2.tracks[0].level - 0.3) < 0.05 && S2.click === 3, 'its macro, its level and the click as they were');
-s = await snap(); ok(!s.loops.any, 'the loops are not kept (this build keeps them in memory only)');
+s = await until((x) => x.loops.any, 3000);
+ok(`${s.loops.tracks[0].bars}/${s.loops.tracks[0].layers}` === was && !s.clock.run && /LOOPS BACK/.test(await page.textContent('#say')),
+  `and its loop is back (${s.loops.tracks[0].bars} bar, ${s.loops.tracks[0].layers} layers), stopped: "${await page.textContent('#say')}"`);
+const back0 = s.loops.notes; await page.click("#playBtn"); s = await until((x) => x.loops.notes > back0 + 1, 5000);
+ok(s.clock.run && s.loops.notes > back0 + 1, `PLAY plays it (${s.loops.notes - back0} notes so far)`);
+await page.click('#clearAll'); await wait(100); await page.click('#clearAll'); await until((x) => !x.loops.any, 1000);
+await page.waitForFunction((k) => !localStorage.getItem(k), await page.evaluate(() => window.__afterglow.LOOPS), { timeout: 3000 }).catch(() => {});
+await page.reload(); await start(); await wait(700);
+ok(!(await snap()).loops.any && !await page.evaluate(() => localStorage.getItem(window.__afterglow.LOOPS)), 'CLEAR ALL forgets the kept loops too');
+await page.evaluate(() => localStorage.setItem(window.__afterglow.LOOPS, btoa('AGLK' + 'x'.repeat(44))));   // a damaged image
+await page.reload(); await start(); await wait(700);
+ok(!(await snap()).loops.any && await page.evaluate(() => !!localStorage.getItem(window.__afterglow.LOOPS)) && !errors.length,
+  'a damaged one is refused (no loops, nothing breaks) and left until the loops change');
+await page.evaluate(() => localStorage.removeItem(window.__afterglow.LOOPS));
 
 // ---- MY SOUNDS: made-up packs on two tracks ------------------------------------------------------------------------
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afterglow-packs-'));

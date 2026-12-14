@@ -1,17 +1,17 @@
-// BOUNCE in AFTERGLOW for iPad and ATELIER, in headless Chromium: tap to start, a pad played, tap to stop, tap to save.
+// BOUNCE in AFTERGLOW for iPad and ATELIER, in headless Chromium (or WebKit: BROWSER=webkit): tap to start, a pad played, tap to stop, tap to save
+// (a computer downloads it; an iPad's share sheet, made up here, is handed the file, and closing it keeps the take).
 // The file is a 16-bit stereo WAV at the page's own rate, as long as it ran, with the pad in it (only dither before).
 // Run from the repo, with the built page served:
 //   python3 -m http.server -d ipad/dist 8099 & node ipad/test/bounce.mjs        (FALLBACK=1: without AudioWorklet)
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-import { createRequire } from 'module';
 import fs from 'fs';
-const { chromium } = createRequire(import.meta.url)('playwright');
+import { launch, context, toucher, NAME } from './browser.mjs';
 const BASE = process.env.BASE || 'http://127.0.0.1:8099/';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await launch();
 for (const app of ['afterglow', 'atelier']) {
-  const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, acceptDownloads: true });
+  const ctx = await context(browser, { acceptDownloads: true });
   if (process.env.FALLBACK) await ctx.addInitScript(() => { delete window.AudioWorkletNode; });
   const page = await ctx.newPage();
   const errors = [];
@@ -33,15 +33,16 @@ for (const app of ['afterglow', 'atelier']) {
   // a pad, held most of a second (the grid's bottom left: the root)
   const grid = await page.locator('#grid').boundingBox(), G = await page.evaluate(() => (window.__afterglow || window.__atelier).surface.G);
   const x = grid.x + G.x + 0.5 * G.cell, y = grid.y + G.y + G.side - 0.5 * G.cell;
-  const cdp = await ctx.newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 12, radiusY: 12, id: 1 }] });
+  const touch = await toucher(ctx, page);
+  await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id: 1 }]);
   await wait(800);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch('touchEnd', []);
   await wait(1200);
   await page.click('#bounce');
   await page.waitForFunction(() => /^SAVE/.test(document.getElementById('bounce').textContent), null, { timeout: 5000 });
   const label = await page.textContent('#bounce');
   ok(/^SAVE 0:0[2-4]$/.test(label), `stopped: ${label}`);
+  await page.evaluate(() => { navigator.share = undefined; navigator.canShare = undefined; });   // (a computer's way first)
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#bounce')]);
   const name = dl.suggestedFilename(), path = `/tmp/bounce-${app}.wav`;
   await dl.saveAs(path);
@@ -63,6 +64,26 @@ for (const app of ['afterglow', 'atelier']) {
   }
   ok(peak > 2000, `the pad is in it (peak ${(peak / 327.67).toFixed(0)} %)`);
   ok(early < 40, `and only dither before it (${early})`);
+
+  // the iPad's way: the share sheet (made up here, noting what it was handed), closed once without saving
+  await page.evaluate(() => {
+    window.__shared = [];
+    navigator.canShare = (d) => !!(d && d.files && d.files.length);
+    navigator.share = async (d) => {
+      const f = d.files[0]; window.__shared.push({ name: f.name, type: f.type, size: f.size });
+      if (window.__shared.length === 1) throw new DOMException('Share canceled', 'AbortError');
+    };
+  });
+  await page.click('#bounce'); await wait(300);
+  await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id: 2 }]); await wait(500); await touch('touchEnd', []); await wait(300);
+  await page.click('#bounce');
+  await page.waitForFunction(() => /^SAVE/.test(document.getElementById('bounce').textContent), null, { timeout: 5000 });
+  await page.click('#bounce'); await wait(200);
+  ok(/^SAVE/.test(await page.textContent('#bounce')), 'the share sheet closed without saving: the take is still there');
+  await page.click('#bounce'); await wait(200);
+  const shared = await page.evaluate(() => window.__shared), last = shared[shared.length - 1] || {};
+  ok(shared.length === 2 && last.type === 'audio/wav' && last.size > 44 + 0.5 * rate * 4 && last.name.startsWith(app.toUpperCase() + ' ')
+    && await page.textContent('#bounce') === 'BOUNCE', `then into the share sheet: ${JSON.stringify(last)}`);
   ok(!errors.length, 'no errors on the page' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }

@@ -145,23 +145,36 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v | 0));
 
 // ---------------------------------------------------------------- decoding ---------------------------------------
 function nativeRate(b) {                          // a FLAC's or a WAV's own rate (else the browser picks: 44100)
-  if (b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43) return (b[18] << 12) | (b[19] << 4) | (b[20] >> 4);
-  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57) {
-    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-    for (let o = 12; o + 8 <= b.length;) {
-      const len = dv.getUint32(o + 4, true);
-      if (b[o] === 0x66 && b[o + 1] === 0x6d && b[o + 2] === 0x74) return dv.getUint32(o + 12, true);
-      o += 8 + len + (len & 1);
-    }
-  }
-  return 0;
+  if (isFlac(b)) return (b[18] << 12) | (b[19] << 4) | (b[20] >> 4);
+  const o = wavChunk(b, 'fmt ');
+  return o >= 0 ? new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(o + 12, true) : 0;
 }
-// a file decoded: the browser's own decoder first (at the file's own rate: nothing resampled); a FLAC it refuses goes
-// to flac.js. -> an AudioBuffer, or flac.js's stand-in for one
+function nativeFrames(b, size) {                  // the frames a FLAC's or a WAV's header says it holds (0: it does not say,
+  if (isFlac(b)) return b.length >= 26 ? (b[21] & 15) * 4294967296 + ((b[22] << 24 | b[23] << 16 | b[24] << 8 | b[25]) >>> 0) : 0;
+  const f = wavChunk(b, 'fmt '), d = wavChunk(b, 'data');   // or a WAV's says more than the file holds: written as
+  if (f < 0 || d < 0) return 0;                             // a stream)
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), align = dv.getUint16(f + 20, true);
+  const n = align ? Math.floor(dv.getUint32(d + 4, true) / align) : 0;
+  return n > 0 && n <= (size - d - 8) / align ? n : 0;
+}
+function wavChunk(b, id) {                        // where a RIFF WAVE's chunk starts (in the bytes we have), or -1
+  if (!(b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57)) return -1;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  for (let o = 12; o + 8 <= b.length;) {
+    if (String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]) === id) return o + 24 <= b.length || id === 'data' ? o : -1;
+    const len = dv.getUint32(o + 4, true);
+    o += 8 + len + (len & 1);
+  }
+  return -1;
+}
+// a file decoded: the browser's own decoder first (at the file's own rate: nothing resampled). WebKit (Safari) may
+// hand back an empty buffer for a FLAC it cannot read instead of refusing it, so what it gives is checked against
+// the frames the file's header says it holds; a FLAC it gets wrong goes to flac.js. -> an AudioBuffer, or flac.js's
+// stand-in for one
 export const decodes = { browser: 0, flac: 0 };
-async function decodeAudio(buf) {
-  const r = nativeRate(new Uint8Array(buf, 0, Math.min(buf.byteLength, 4096)));
-  const rate = r >= 8000 && r <= 192000 ? r : 44100;
+export async function decodeAudio(buf) {
+  const head = new Uint8Array(buf, 0, Math.min(buf.byteLength, 4096));
+  const r = nativeRate(head), rate = r >= 8000 && r <= 192000 ? r : 44100, want = nativeFrames(head, buf.byteLength);
   const AC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
   try {
     const ctx = new AC(1, 1, rate);
@@ -169,6 +182,7 @@ async function decodeAudio(buf) {
       const p = ctx.decodeAudioData(buf.slice(0), res, (e) => rej(e || new Error('a sample could not be decoded')));
       if (p && p.then) p.then(res, () => {});
     });
+    if (!ab.length || (want && Math.abs(ab.length - want) > 2)) throw new Error(`the browser made ${ab.length} of its ${want || 'some'} frames`);
     decodes.browser++;
     return ab;
   } catch (e) {

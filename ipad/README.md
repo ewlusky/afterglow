@@ -38,15 +38,18 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `test/packs.mjs` | reading packs under Node (made-up packs from `test/fixtures.mjs`, laid out as the real ones) |
 | `test/slots.mjs` | sounds in the engine's slots: pitch, loops, one-shots, stereo, velocity layers, memory |
 | `test/flac.mjs` | flac.js against files ffmpeg made from made-up signals (`test/flac/`): every sample, every subframe kind |
-| `test/mine.mjs` | MY SOUNDS in headless Chromium: zips added, sounds played, kept after a reload, a pack removed (NOFLAC=1: as a browser that refuses FLAC); one's own kits in DRUMS |
+| `test/mine.mjs` | MY SOUNDS in headless Chromium: zips added, sounds played, kept after a reload, a pack removed (NOFLAC=1: as a browser that refuses FLAC; NOFLAC=empty: one that hands back an empty sound for it, as WebKit can); one's own kits in DRUMS |
 | `test/drums.mjs` | DRUMS in the engine under Node: a part of another kit on a pad, PITCH, DECAY, TONE, LEVEL, the hats' choke, the groove's timing, faders, swing, FILL |
 | `test/loops.mjs` | the loops in the iPad build under Node, as the song view drives them: the snapshot's loop part, the click, count-in, a take closed on the bar line, playback, layers, UNDO, REC held, mute, a second track, stop and play, clear |
 | `test/afterglow.mjs` | AFTERGLOW for iPad in headless Chromium: the grid's colours, a kit's 4 x 4, a loop laid and played back, layers, UNDO, mute, a second track, stop, clear, the switches, sounds, macros, levels, a reload, MY SOUNDS on two tracks, pictures at iPad sizes |
 | `test/fakepad.mjs` | a pretend Lightpad for the tests: settings, API mode, packets written and acknowledged, our program answering once it is all there, its side button; notes anything saved on it |
 | `test/lightpad.mjs` | the Lightpad driver under Node against the pretend pad: set up, program in, the grid painted (and the next one), the side button, key/scale/SCALE ONLY/octave, a page hidden and back, a pad that answers nothing or takes no program |
 | `test/lightpadpage.mjs` | both pages in headless Chromium with made-up Web MIDI and the pretend pad: LIGHTPAD ✓, the pad holding the screen's grid, the side button (tracks; PLAYER and DRUMS), its notes, no SysEx allowed |
-| `test/bounce.mjs` | BOUNCE in both pages in headless Chromium: start, a pad, stop, save; the WAV's format, length, the pad in it, only dither before it |
+| `test/bounce.mjs` | BOUNCE in both pages in headless Chromium: start, a pad, stop, save (downloaded; and through a made-up share sheet, closed once); the WAV's format, length, the pad in it, only dither before it |
 | `test/drumspage.mjs` | DRUMS in headless Chromium: the switch, pads, part swap, knobs, parts browser, GROOVE page, PLAY, FILL, the groove under the keys, kept after a reload |
+| `test/decode.mjs` | the apps' decoding in a browser (the browser's own decoder at the file's rate, checked against the file's header; flac.js when it gets a FLAC wrong) against made-up FLACs and WAVs: length, rate, channels, every sample |
+| `test/probe.mjs` | a browser's timing as numbers (no checks): timers, frames, the engine's snapshots, a finger to its note |
+| `test/browser.mjs` | which browser the page tests run in (BROWSER=webkit: WebKit, Safari's engine) and their fingers (Chromium's own touch input, or made in the page as an iPad sends them: FINGERS=page tries that in Chromium) |
 | `tools/packcheck.mjs` | the same code over real packs on a computer: what each gives, the storage and memory it needs |
 
 ## Build and test
@@ -67,7 +70,12 @@ node ipad/test/drumspage.mjs        # (and here)
 node ipad/test/afterglow.mjs        # (and here)
 node ipad/test/lightpadpage.mjs
 node ipad/test/bounce.mjs           # FALLBACK=1 too
+node ipad/test/decode.mjs
 ```
+
+Every page test also runs in WebKit, Safari's engine: `BROWSER=webkit node ipad/test/smoke.mjs` (after `npx playwright
+install webkit`). CI does that on a Mac (the `webkit` job in `.github/workflows/ipad.yml`), the nearest thing to an iPad
+short of one.
 
 The built `dist/atelier/` is what goes on evanlusky.com/atelier/, `dist/afterglow/` on evanlusky.com/afterglow/.
 
