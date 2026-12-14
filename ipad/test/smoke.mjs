@@ -87,6 +87,11 @@ for (const [c, r] of [[0, 0], [1, 0], [0, 1], [3, 3]]) {
 }
 ok(kits[0] === 36 && kits[1] === 37 && kits[2] === 40 && kits[3] === 51, `kit pads play their drums (notes ${kits.join(' ')})`);
 await page.screenshot({ path: OUT + '/kit-1366.png' });
+// the sound paused (the iPad locked, a call, another app took the sound): the next tap brings it back, no reload
+await page.evaluate(() => window.__atelier.eng.ctx.suspend());
+await page.waitForFunction(() => window.__atelier.eng.ctx.state !== 'running');
+await page.click('#top .brand'); await page.waitForFunction(() => window.__atelier.eng.ctx.state === 'running', null, { timeout: 3000 }).catch(() => {});
+ok(await page.evaluate(() => window.__atelier.eng.ctx.state) === 'running', 'paused sound comes back on the next tap');
 // other sizes
 await page.click('#inst [data-inst=player]'); await wait(100);
 for (const [w, h, name] of [[1133, 744, 'mini-landscape'], [1024, 1366, 'pro-portrait']]) {
