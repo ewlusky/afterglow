@@ -73,7 +73,8 @@ jobs:
           sleep 1
           fail=0
           run() { echo "::group::$*"; if env "$@"; then echo "::endgroup::"; else echo "::endgroup::"; echo "::error::$* failed in WebKit"; fail=1; fi; }
-          for t in smoke mine drumspage afterglow bounce lightpadpage; do run node ipad/test/$t.mjs; done
+          node ipad/test/probe.mjs || true
+          for t in decode smoke mine drumspage afterglow bounce lightpadpage; do run node ipad/test/$t.mjs; done
           for t in smoke afterglow bounce; do run FALLBACK=1 node ipad/test/$t.mjs; done
           exit $fail
       - uses: actions/upload-artifact@v4

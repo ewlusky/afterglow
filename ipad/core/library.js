@@ -159,7 +159,7 @@ function nativeRate(b) {                          // a FLAC's or a WAV's own rat
 // a file decoded: the browser's own decoder first (at the file's own rate: nothing resampled); a FLAC it refuses goes
 // to flac.js. -> an AudioBuffer, or flac.js's stand-in for one
 export const decodes = { browser: 0, flac: 0 };
-async function decodeAudio(buf) {
+export async function decodeAudio(buf) {
   const r = nativeRate(new Uint8Array(buf, 0, Math.min(buf.byteLength, 4096)));
   const rate = r >= 8000 && r <= 192000 ? r : 44100;
   const AC = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
