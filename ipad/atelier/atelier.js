@@ -4,6 +4,7 @@
 // 0.3: DRUMS beside the PLAYER (drums.js): the kits moved there, sixteen pads of any kit's parts, and the groove.
 // 0.3.1: a Lightpad lit with the grid (lightpad.js, the FM-1's own driver); its side button switches PLAYER and DRUMS.
 // 0.3.2: BOUNCE (bounce.js): what plays, into a WAV file.
+// 0.3.3: what Safari decodes is checked against the file (it can hand back an empty sound for a FLAC): flac.js then.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
