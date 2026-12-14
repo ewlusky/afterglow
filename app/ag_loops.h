@@ -100,7 +100,7 @@ static void lp_init(void)                            /* (power-on) no loop, the 
   memset(LK, 0, sizeof LK); memset(LN, 0, sizeof LN);
   for (int s = 0; s < AG_TOUCH; s++) { LR[s].ser = -1; LR[s].t = -1; }
   tp_run = 0; M = 0; rec_t = -1; tp_cin = tp_pos = tp_du = beat_u = 0; tp_beat = 0; tp_frac = 0; ar_lead = -1;
-  nfree = -1;
+  nfree = -1; lp_nn = 0;
 }
 static int lp_any(void) { for (int t = 0; t < AG_TRACKS; t++) if (LK[t].bars) return 1; return 0; }
 static int is_live(int src) { return src == SRC_KEYS || src == SRC_KEYB || src == SRC_MPE || src == SRC_SCREEN; }
@@ -625,3 +625,151 @@ static void lp_block(int frames)
   agp_st.lp_mem = nfree < 0 ? 0 : (int32_t)((float)(LP_CHUNKS - nfree) * (100.0f / (float)LP_CHUNKS) + 0.5f);
   agp_st.lp_any = lp_any(); agp_st.lp_notes = lp_nn;
 }
+
+/* ================================================================ keeping (0.9) ================================== */
+/* The loops as bytes (ag_play.h agp_keep_*), to keep them through a power-off (app.c: the FM-1's flash, SAVE held) or a
+   page that reloads (the iPad). Only closed loops: nothing while a take or a layer is being laid, or a count-in runs.
+   Little-endian 32-bit words (the FM-1, the host and WebAssembly are all little-endian):
+     the head  4 words: "AGLK"; the version (1) | the tracks with a loop (bit t) << 8 | M << 16; the events in all; 0
+     a track   (each with a loop, in order) 4 words: its bars | its layers << 8 | its laps << 16; its events; 0; 0
+               its layers' first laps: AGL_LAYERS bytes (0 past the last layer)
+               its laps, 2 words each: its first event | its layer << 24; its events
+               its events, 2 words each, as they are in memory (lev)
+   A loaded image is checked whole before it counts: every number in range, the laps one after another and each in
+   time, every event's phase inside its loop. */
+#define KP_MAGIC 0x4B4C4741u                         /* "AGLK" */
+#define KP_VER 1u
+static int kp_has(int t) { return LK[t].bars > 0 && LK[t].nl > 0; }
+static uint32_t kp_mask(void) { uint32_t m = 0; for (int t = 0; t < AG_TRACKS; t++) if (kp_has(t)) m |= 1u << t; return m; }
+int agp_keep_size(void)
+{
+  if (rec_t >= 0 || tp_cin > 0) return -1;
+  int n = 0;
+  for (int t = 0; t < AG_TRACKS; t++) if (kp_has(t)) n += 16 + AGL_LAYERS + 8 * (LK[t].nlap + LK[t].nev);
+  return n ? 16 + n : 0;
+}
+typedef struct { uint8_t *d; uint32_t off, at; int got, n; } kp_cur;   /* a read: where it is, and the image's piece */
+static void kp_put(kp_cur *c, const void *src, uint32_t len)   /* the next piece of the image: what of it the read wants */
+{
+  const uint8_t *s = (const uint8_t *)src;
+  if (c->got < c->n && c->off >= c->at && c->off < c->at + len) {
+    uint32_t a = c->off - c->at;
+    while (a < len && c->got < c->n) c->d[c->got++] = s[a++];
+    c->off = c->at + a;
+  }
+  c->at += len;
+}
+int agp_keep_read(uint32_t off, void *dst, int n)
+{
+  kp_cur c; uint32_t w[4], mask = kp_mask(); uint8_t ly[AGL_LAYERS]; int all = 0;
+  if (n <= 0 || agp_keep_size() <= 0) return 0;
+  c.d = (uint8_t *)dst; c.off = off; c.at = 0; c.got = 0; c.n = n;
+  for (int t = 0; t < AG_TRACKS; t++) if (mask >> t & 1u) all += LK[t].nev;
+  w[0] = KP_MAGIC; w[1] = KP_VER | mask << 8 | (uint32_t)M << 16; w[2] = (uint32_t)all; w[3] = 0;
+  kp_put(&c, w, 16);
+  for (int t = 0; t < AG_TRACKS && c.got < n; t++) {
+    if (!(mask >> t & 1u)) continue;
+    const ltrack *k = &LK[t];
+    w[0] = (uint32_t)k->bars | (uint32_t)k->nl << 8 | (uint32_t)k->nlap << 16; w[1] = (uint32_t)k->nev; w[2] = w[3] = 0;
+    kp_put(&c, w, 16);
+    for (int i = 0; i < AGL_LAYERS; i++) ly[i] = i < k->nl ? k->ly0[i] : 0;
+    kp_put(&c, ly, AGL_LAYERS);
+    for (int i = 0; i < k->nlap && c.got < n; i++) {
+      w[0] = (uint32_t)k->lp[i].ev0 | (uint32_t)k->lp[i].layer << 24; w[1] = (uint32_t)k->lp[i].n;
+      kp_put(&c, w, 8);
+    }
+    for (int i = 0; i * LP_CH < k->nev && c.got < n; i++) {
+      int m = k->nev - i * LP_CH;
+      kp_put(&c, LEV[k->ch[i]], (uint32_t)(m > LP_CH ? LP_CH : m) * (uint32_t)sizeof(lev));
+    }
+  }
+  return c.got;
+}
+int agp_keep_save(uint8_t *out, int cap)
+{
+  int n = agp_keep_size();
+  if (n <= 0) return n;
+  if (n > cap) return -2;
+  return agp_keep_read(0, out, n) == n ? n : -2;
+}
+static void kp_clear(void)                           /* no loop at all, nothing being laid, the clock stopped */
+{
+  if (nfree < 0) pool_init();
+  if (rec_t >= 0) lay_cancel(rec_t);
+  if (tp_run || tp_cin) clock_stop();                /* (and the groove with it, on the iPad) */
+  for (int t = 0; t < AG_TRACKS; t++) lp_clear(t, 1);
+  M = 0; tp_run = 0; tp_cin = 0; tp_pos = 0; beat_u = 0; tp_beat = 0; tp_frac = 0;
+}
+static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint32_t *at)   /* track t's loop from the
+                                                       image at *at: 1 = laid in, 0 = refused */
+{
+  ltrack *k = &LK[t];
+  uint32_t w[4]; uint8_t ly[AGL_LAYERS];
+  if (*at + 16u + AGL_LAYERS > n || get(ctx, *at, w, 16) || get(ctx, *at + 16u, ly, AGL_LAYERS)) return 0;
+  *at += 16u + AGL_LAYERS;
+  int bars = (int)(w[0] & 255u), nl = (int)(w[0] >> 8 & 255u), nlap = (int)(w[0] >> 16 & 255u), nv = (int)w[1], ok = 0;
+  for (int x = 1; x <= 8; x <<= 1) if (bars == m * x) ok = 1;   /* (M, 2M, 4M or 8M bars, as a loop gets them) */
+  if (!ok || w[0] >> 24 || w[1] > (uint32_t)(LP_CHUNKS * LP_CH) || w[2] || w[3] || nl < 1 || nl > AGL_LAYERS ||
+      nlap < nl || nlap > LP_LAPS || (uint32_t)(nlap + nv) * 8u > n - *at || ((nv + LP_CH - 1) >> 6) > nfree) return 0;
+  if (ly[0] != 0) return 0;                          /* each layer's first lap: the first one's 0, then on up */
+  for (int i = 1; i < AGL_LAYERS; i++)
+    if (i < nl ? ly[i] <= ly[i - 1] || ly[i] >= nlap : ly[i] != 0) return 0;
+  int sum = 0, layer = 0;
+  for (int i = 0; i < nlap; i++) {                   /* the laps: one after another, each its layer's */
+    if (get(ctx, *at, w, 8)) return 0;
+    *at += 8u;
+    while (layer + 1 < nl && ly[layer + 1] <= i) layer++;
+    if ((int)(w[0] & 0xFFFFFFu) != sum || (int)(w[0] >> 24) != layer || w[1] > (uint32_t)(nv - sum)) return 0;
+    k->lp[i].ev0 = sum; k->lp[i].n = (int32_t)w[1]; k->lp[i].cur = 0; k->lp[i].layer = (uint8_t)layer; k->lp[i].open = 0;
+    sum += (int)w[1];
+  }
+  if (sum != nv) return 0;
+  for (int i = 0; i * LP_CH < nv; i++) {             /* the events, a piece of the memory at a time */
+    int c = nv - i * LP_CH;
+    if (c > LP_CH) c = LP_CH;
+    k->ch[k->nch++] = lfree[--nfree];
+    if (get(ctx, *at, LEV[k->ch[i]], (uint32_t)c * (uint32_t)sizeof(lev))) return 0;
+    *at += (uint32_t)c * (uint32_t)sizeof(lev);
+  }
+  k->nev = nv;                                       /* (from here a refusal gives the pieces back: lp_clear) */
+  int32_t L = bars * U_BAR;
+  for (int i = 0; i < nlap; i++) {                   /* every event inside its loop, a kind there is, in time */
+    int32_t last = 0;
+    for (int j = 0; j < k->lp[i].n; j++) {
+      const lev *e = lev_at(k, k->lp[i].ev0 + j);
+      int kd = LEV_K(e);
+      if (LEV_T(e) >= L || LEV_T(e) < last || kd < LE_ON || kd > LE_ONX + 3) return 0;
+      last = LEV_T(e);
+    }
+  }
+  for (int i = 0; i < AGL_LAYERS; i++) k->ly0[i] = ly[i];
+  k->bars = bars; k->nl = nl; k->nlap = nlap; k->st = AGL_PLAY; k->ph = 0; k->rel = 0; k->ph0 = 0; k->target = 0;
+  k->ser = 0; k->full = 0;
+  return 1;
+}
+int agp_keep_load_from(agp_keep_get get, void *ctx, uint32_t n)
+{
+  uint32_t w[4], at = 16, mask; int m, ok = 1;
+  kp_clear();
+  if (n < 16u || get(ctx, 0, w, 16)) return 0;
+  mask = w[1] >> 8 & 255u; m = (int)(w[1] >> 16 & 255u);
+  if (w[0] != KP_MAGIC || (w[1] & 255u) != KP_VER || w[1] >> 24 || !mask || mask >> AG_TRACKS || m < 1 ||
+      m > AGL_MAX_BARS || w[3]) return 0;
+  for (int t = 0; t < AG_TRACKS && ok; t++) if (mask >> t & 1u) ok = kp_track(t, m, get, ctx, n, &at);
+  uint32_t all = 0;
+  for (int t = 0; t < AG_TRACKS; t++) all += (uint32_t)LK[t].nev;
+  if (!ok || at != n || all != w[2]) {               /* (a refusal: no loop at all, and the memory free again) */
+    for (int t = 0; t < AG_TRACKS; t++) { LK[t].nev = 0; lp_clear(t, 1); }
+    M = 0;
+    return 0;
+  }
+  M = m;
+  return 1;
+}
+static int kp_mem(void *ctx, uint32_t off, void *dst, uint32_t n)
+{
+  const uint8_t *s = (const uint8_t *)ctx + off; uint8_t *d = (uint8_t *)dst;
+  while (n--) *d++ = *s++;
+  return 0;
+}
+int agp_keep_load(const uint8_t *in, int n) { return n > 0 && in ? agp_keep_load_from(kp_mem, (void *)in, (uint32_t)n) : (kp_clear(), 0); }

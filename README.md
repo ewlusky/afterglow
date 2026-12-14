@@ -8,12 +8,13 @@ finger free to glide, press and slide. It takes what NOISE and ROLI Studio did w
 chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, ROLI
 Studio's fourteen touch effects, and Studio's two note modules, Smart Chords and the three-layer arp.
 
-Status: **0.8, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
+Status: **0.9, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
 0.3 the FX page (Studio's touch effects, punched in from the FM-1's top row of keys), Smart Chords on SEQ and Studio's
 three-layer arp on ARP; 0.4 a loop on every track, laid with REC and played with PLAY, in bars that line up, and 0.4.1
 the speaker's voice; 0.5 the pad's own screens (its side button held), TRACKS first; 0.6 CHORDS: the key's chords in
 seven columns and a strip of strings to strum; 0.7 ARP: the arp's three layers as lanes of steps, turned, thinned,
-filled and muted by touch while they play; 0.8 adds FX: four of the effects as XY zones, a quarter of the pad each.
+filled and muted by touch while they play; 0.8 FX: four of the effects as XY zones, a quarter of the pad each; 0.9
+keeps the loops through a power-off (SAVE held).
 
 ## Playing it
 
@@ -35,7 +36,7 @@ filled and muted by touch while they play; 0.8 adds FX: four of the effects as X
 | PLAY | the loops stop, or play from the top; with no loop, the selected track plays a phrase of its sound, round and round (a way to hear a sound without a pad); FX + PLAY twice: every loop goes |
 | GLO | PAD LINK (Bluetooth or the USB port behind a powered hub), then SETUP, then back |
 | HOME held | PAD CHECK: what the pad is and the five values of the last touch |
-| SAVE | keeps the settings (on PAD LINK: links the pad picked) |
+| SAVE | tapped: keeps the settings; held: the loops too, through a power-off (see Loops). On PAD LINK: links the pad picked |
 
 The pad: a ROLI Lightpad Block (M) over Bluetooth MIDI, or on the USB port behind a powered hub. AFTERGLOW sets it up
 each time it links (MPE, bend range, slide, sensitivities, key, scale, grid) and loads its own program, AFTERGLOW GRID,
@@ -137,6 +138,7 @@ loops with it.
 | FX + REC | the selected track's loop goes |
 | PLAY | the loops stop, or play from the top (with no loop: the phrase) |
 | FX + PLAY, twice | every loop goes: the first asks, the second (within 2.5 s) clears |
+| SAVE held (0.6 s) | the loops kept through a power-off, with the settings (see below) |
 
 - The first loop sets the bars; every other one is 1, 2, 4 or 8 times as long, the nearest to how long it was laid, so
   they all come round together. Up to 8 layers a track; the four tracks share 64 KB of loop memory (8192 events), and a
@@ -150,7 +152,18 @@ loops with it.
 - On the screen each track shows its loop's bars (×2 and on: its layers) and a little clock of how far round it is,
   red while it is laid; the status line shows the bar and the beat. REC is lit while a loop or a layer is laid and
   blinks through the count-in; PLAY is green while the loops or the phrase play.
-- The loops live in memory: they go when the FM-1 is switched off (keeping them comes later).
+- **Kept through a power-off (0.9).** Hold SAVE: the FM-1 says `KEEPING THE LOOPS`, the loops stop for a moment (a
+  take or a layer being laid closes first, and is kept), go into the flash with the settings, and play on from the top:
+  `LOOPS KEPT + SETTINGS`. Switched on again, they come back stopped (`LOOPS BACK`, `PLAY PLAYS THEM`). SAVE tapped
+  keeps the settings alone, as before; SAVE held with no loop forgets the loops kept. The loops keep their place in the
+  flash through installing another firmware and coming back (no install erases it). They share it with a sample bank:
+  the bank comes first, so a bank big enough to reach them forgets them when it is written (`KEPT LOOPS GONE`), and
+  with such a bank on the FM-1 loops that do not fit beside it are not kept (`NO ROOM: SAMPLE BANK`, the settings
+  saved). Nothing else leaves the bank less room: a bank as big as the flash allows still fits. One copy is kept: a
+  power cut in the second it takes to write them loses the loops kept (the ones before too).
+- Kept as bytes (`agp_keep_*` in `app/ag_play.h`: each track's layers, laps and touches, checked whole when they come
+  back; AFTERGLOW for iPad's build has the same calls). Over USB, `F0 7D 41 47 06 F7` keeps the
+  loops without the settings and `07` forgets them (for tests and a computer's own tools): `app/tests/13_keep.txt`.
 - A block of audio that ends right on a loop's end takes it round too. (Before, the loop went silent from its second
   time round when that happened: now and then on the FM-1, every time at 48 kHz on the iPad at 100 or 120 BPM. Found
   by AFTERGLOW for iPad's tests; `bench/looptest.c` checks it.)

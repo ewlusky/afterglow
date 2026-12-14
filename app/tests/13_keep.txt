@@ -1,0 +1,199 @@
+# AFTERGLOW FM-1 in the host simulator (0.9): SAVE held keeps the loops through a power-off. A tap of SAVE keeps the
+# settings alone, when it comes up; held, the loops stop, go into the flash with the settings and play on from the top.
+# After a restart they are back as they were (byte for byte), stopped: PLAY plays them. A take being laid when SAVE is
+# held closes and is kept too. KEEP and FORGET over USB (F0 7D 41 47 06 / 07). SAVE held with no loop forgets the
+# loops kept. The sample bank comes first: a bank begun over their sectors forgets them, and while one is being
+# written there is no room for them. TEMPO 100: a beat 600 ms, a bar 2400 ms.
+wait 700
+master 4096
+listen
+expect kept -1
+expect back 0
+expect keeprc -1
+expect keeproom 23
+# track 1: a bar of one note (after the count-in's bar), then a layer of another
+tap REC
+wait 2420
+expect lpst0 2
+key 7 down 100
+wait 300
+key 7 up
+wait 1650
+tap REC
+wait 500
+expect lpst0 3
+expect lpbars0 1
+press REC
+wait 100
+release REC
+wait 30
+expect lpst0 4
+key 11 down 90
+wait 200
+key 11 up
+wait 2400
+tap REC
+wait 30
+expect lplayers0 2
+# track 2: a take of its own, closed near a bar: a bar
+tap ENV
+wait 30
+expect sel 1
+tap REC
+wait 20
+expect lpst1 2
+key 4 down 110
+wait 300
+key 4 up
+wait 1900
+tap REC
+wait 600
+expect lpst1 3
+expect lpbars1 1
+# a tap of SAVE: the settings alone
+tap SAVE
+wait 50
+said SAVED
+expect dirty 0
+expect kept -1
+expect keeprc -1
+# SAVE held: the loops stop, go into the flash with the settings, and play on from the top
+press SAVE
+wait 750
+expect keeprc 0
+expect kept >100
+expect keepsecs 1
+expect keepsame 1
+said LOOPS KEPT + SETTINGS
+release SAVE
+wait 50
+unsaid SAVED
+unsaid LOOPS PLAY
+expect tprun 1
+expect lpbars0 1
+expect lplayers0 2
+expect lpbars1 1
+shot kept.png
+# a restart (the flash kept, the RAM forgotten): the loops are back, stopped, byte for byte as they were kept
+reboot
+wait 700
+listen
+expect back 1
+expect tprun 0
+expect lpst0 3
+expect lpbars0 1
+expect lplayers0 2
+expect lpst1 3
+expect lpbars1 1
+expect keepsame 1
+expect live 0
+shot back.png
+# PLAY plays them: track 1's first note at once, and in a bar all three notes (track 2's where its take began)
+tap PLAY
+wait 60
+expect tprun 1
+said LOOPS PLAY
+expect live 1
+wait 2300
+expect lpnotes 3
+# KEEP over USB while they play: kept again (without the settings), and they play on
+sysex_out
+sysex F0 7D 41 47 06 F7
+wait 120
+expect_sysex F0 7D 41 47 16 00 F7
+expect keeprc 0
+expect keepsame 1
+expect tprun 1
+said LOOPS KEPT
+# SAVE held while track 3's take is being laid: the take closes on its bar and is kept with the others
+tap LFO
+wait 30
+expect sel 2
+tap REC
+wait 20
+expect lpst2 2
+key 9 down 100
+wait 300
+key 9 up
+wait 400
+press SAVE
+wait 750
+expect lpst2 3
+expect lpbars2 1
+expect keeprc 0
+expect keepsame 1
+release SAVE
+wait 50
+expect tprun 1
+# FORGET over USB: nothing kept, and a restart finds no loop
+sysex_out
+sysex F0 7D 41 47 07 F7
+expect_sysex F0 7D 41 47 17 00 F7
+expect kept -1
+reboot
+wait 700
+listen
+expect back 0
+expect lpany 0
+expect tprun 0
+# a loop again, kept; a bank begun over the whole room forgets it
+tap REC
+wait 2420
+key 7 down 100
+wait 300
+key 7 up
+wait 1650
+tap REC
+wait 500
+expect lpbars0 1
+press SAVE
+wait 750
+release SAVE
+wait 50
+expect keeprc 0
+expect kept >0
+sysex_out
+sysex F0 7D 41 47 02 00 4A 17 00 00 00 00 00 00 00 F7
+expect_sysex F0 7D 41 47 12 00 F7
+said KEPT LOOPS GONE THE BANK NEEDS THE ROOM
+expect kept -1
+expect keeproom 0
+expect lpbars0 1
+# SAVE held while that bank is being written: no room for the loops, the settings saved
+press SAVE
+wait 750
+release SAVE
+wait 50
+expect keeprc 3
+said LOOPS NOT KEPT NO ROOM: SAMPLE BANK
+expect kept -1
+# END with nothing written: no bank, the room whole again; the loops kept once more
+sysex_out
+sysex F0 7D 41 47 04 F7
+expect_sysex F0 7D 41 47 14 05 00 F7
+expect keeproom 23
+press SAVE
+wait 750
+release SAVE
+wait 50
+expect keeprc 0
+expect keepsame 1
+# SAVE held with no loop (FX + PLAY twice: every loop gone): the loops kept before are forgotten, the settings saved
+press FX
+tap PLAY
+tap PLAY
+release FX
+wait 30
+expect lpany 0
+press SAVE
+wait 750
+release SAVE
+wait 50
+expect keeprc 4
+expect kept -1
+said SETTINGS SAVED NO LOOPS TO KEEP
+reboot
+wait 700
+expect back 0
+expect lpany 0
+expect cuts 0

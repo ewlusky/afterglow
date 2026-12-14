@@ -476,6 +476,109 @@ int main(void)
     agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
     srate = SRATE;
   }
+  /* ---------------------------------------------------------------- (0.9) the loops kept: as bytes, and back */
+  {
+    static uint8_t img[80000], img2[80000], bad[80000];
+    reset(AGL_CLICK_OFF);
+    CHECK(agp_keep_size() == 0 && agp_keep_save(img, (int)sizeof img) == 0 && agp_keep_read(0, img, 16) == 0, "no loop: nothing to keep");
+    /* track 1: a bar with two notes, one pressed harder and back as it sounds, then a layer of a third note */
+    agp_post(PE_REC, 0, 0); blocks(2);
+    key(7, 100); wait_beats(0.25);
+    for (int i = 0; i < 40; i++) { agp_post(PE_KPRESS, 7, i < 20 ? i * 6 : (39 - i) * 6); blocks(1); }
+    key(7, 0); wait_beats(1.0); key(10, 90); wait_beats(0.5); key(10, 0); wait_beats(0.9);
+    CHECK(agp_keep_size() == -1 && agp_keep_save(img, (int)sizeof img) == -1, "a take being laid: nothing kept (-1)");
+    agp_post(PE_REC, 0, 0); blocks(1);
+    while (agp_st.lp_st[0] == AGL_REC) block();
+    agp_post(PE_REC, 0, 0); blocks(1);
+    key(14, 80); wait_beats(0.5); key(14, 0); wait_beats(3.6);
+    agp_post(PE_REC, 0, 0); blocks(2);
+    /* track 2: two bars (2M), laid from its first beat */
+    agp_post(PE_SELECT, 1, 0); blocks(1);
+    while (agp_st.tp_bar != 1 || agp_st.tp_beat != 4) block();
+    while (agp_st.tp_beat == 4) block();
+    agp_post(PE_REC, 1, 0); blocks(1);
+    key(5, 100); wait_beats(1.0); key(5, 0); wait_beats(4.0); key(9, 70); wait_beats(0.5); key(9, 0); wait_beats(2.3);
+    agp_post(PE_REC, 1, 0); blocks(1);
+    while (agp_st.lp_st[1] == AGL_REC) block();
+    CHECK(agp_st.lp_bars[0] == 1 && agp_st.lp_layers[0] == 2 && agp_st.lp_bars[1] == 2 && agp_st.lp_layers[1] == 1,
+          "laid: track 1 a bar of two layers, track 2 two bars (%d/%d, %d/%d)", agp_st.lp_bars[0], agp_st.lp_layers[0], agp_st.lp_bars[1], agp_st.lp_layers[1]);
+    int n = agp_keep_size(), mem = agp_st.lp_mem;
+    CHECK(n > 16 && agp_keep_save(img, (int)sizeof img) == n && !memcmp(img, "AGLK", 4), "kept as an image of %d bytes, \"AGLK\" first", n);
+    CHECK(agp_keep_save(img2, n - 1) == -2, "a buffer a byte short: -2");
+    {
+      uint8_t piece[100]; int ok = 1;
+      for (int off = 0; off < n; off += 100) {
+        int want = n - off < 100 ? n - off : 100, m = agp_keep_read((uint32_t)off, piece, 100);
+        if (m != want || memcmp(piece, img + off, (size_t)want)) ok = 0;
+      }
+      CHECK(ok && agp_keep_read((uint32_t)n, piece, 100) == 0, "read in pieces of 100: the same bytes, none past its end");
+    }
+    /* what they play from the top, for two bars */
+    agp_post(PE_TRANSPORT, 0, 0); blocks(2); agp_post(PE_TRANSPORT, 1, 0); blocks(1);
+    int from1 = blk, note1[64], at1[64]; wait_beats(8.0);
+    int n1 = ons(from1, blk, -1, note1, at1, 64);
+    agp_post(PE_TRANSPORT, 0, 0); blocks(400);
+    /* a power-off: the player starts afresh, the image comes back */
+    reset(AGL_CLICK_OFF);
+    CHECK(agp_keep_load(img, n) == 1, "a fresh start: the image loads");
+    blocks(1);
+    CHECK(agp_st.lp_bars[0] == 1 && agp_st.lp_layers[0] == 2 && agp_st.lp_bars[1] == 2 && agp_st.lp_layers[1] == 1 && !agp_st.tp_run &&
+          agp_st.lp_mem == mem && agp_st.lp_rec < 0, "back as they were, stopped, the same memory (%d%%, was %d%%)", agp_st.lp_mem, mem);
+    CHECK(agp_keep_save(img2, (int)sizeof img2) == n && !memcmp(img, img2, (size_t)n), "kept again: byte for byte the same image");
+    agp_post(PE_TRANSPORT, 1, 0); blocks(1);
+    int from2 = blk, note2[64], at2[64]; wait_beats(8.0);
+    int n2 = ons(from2, blk, -1, note2, at2, 64), same = n1 == n2 && n1 > 0;
+    for (int i = 0; i < n1 && i < n2; i++) if (note1[i] != note2[i] || at1[i] - from1 != at2[i] - from2) same = 0;
+    CHECK(same, "PLAY: the same notes at the same blocks as before the power-off (%d, then %d)", n1, n2);
+    /* one loaded over loops that play and a layer being laid: they all go, the image's come in */
+    agp_post(PE_REC, 0, 0); blocks(2);
+    key(3, 100); blocks(10);
+    CHECK(agp_st.lp_rec == 0, "a layer being laid (rec %d)", agp_st.lp_rec);
+    CHECK(agp_keep_load(img, n) == 1 && agp_keep_save(img2, (int)sizeof img2) == n && !memcmp(img, img2, (size_t)n), "loaded over them: the image's loops alone");
+    key(3, 0); blocks(400);
+    CHECK(sounding() == 0 && agp_st.lp_rec < 0 && !agp_st.tp_run, "nothing left sounding, nothing laid, stopped");
+    /* damaged images: refused, and then no loop at all */
+    {
+      struct { int at; uint8_t v; const char *what; } dmg[] = {
+        { 0, 'X', "its name" }, { 4, 2, "its version" }, { 5, 0x10, "a track that is not" }, { 6, 0, "M of 0" },
+        { 8, 0, "the events in all" }, { 16, 3, "track 1's bars (3 of a 1-bar M)" }, { 17, 0, "track 1 with no layer" },
+        { 17, 9, "nine layers" }, { 18, 1, "track 1's laps fewer than its layers" }, { 33, 0, "its second layer on lap 0" },
+        { 40, 1, "its first lap starting late" }, { 43, 1, "its first lap on layer 1" }, { 44, 0xFF, "a lap of more events than there are" },
+      };
+      int all = 1;
+      for (unsigned d = 0; d < sizeof dmg / sizeof dmg[0]; d++) {
+        memcpy(bad, img, (size_t)n); bad[dmg[d].at] = dmg[d].v;
+        if (bad[dmg[d].at] == img[dmg[d].at]) { all = 0; printf("     no damage at %d: %s\n", dmg[d].at, dmg[d].what); }
+        agp_keep_load(img, n); blocks(1);
+        int r = agp_keep_load(bad, n); blocks(1);
+        if (r != 0 || agp_st.lp_any || agp_st.lp_mem != 0 || agp_keep_size() != 0) { all = 0; printf("     refused? %s: %d (any %d mem %d)\n", dmg[d].what, r, agp_st.lp_any, agp_st.lp_mem); }
+      }
+      CHECK(all, "13 kinds of damage refused, and nothing left of the loops");
+      int r1, r2, r3, r4;
+      agp_keep_load(img, n); r1 = agp_keep_load(img, n - 1);
+      memcpy(bad, img, (size_t)n); bad[n] = 0; agp_keep_load(img, n); r2 = agp_keep_load(bad, n + 1);
+      /* the last event: its phase past its loop's end, then its kind one there is not */
+      memcpy(bad, img, (size_t)n); bad[n - 8] = 0xFF; bad[n - 7] = 0xFF; bad[n - 6] = 0xFF; r3 = agp_keep_load(bad, n);
+      memcpy(bad, img, (size_t)n); bad[n - 5] = 12; r4 = agp_keep_load(bad, n);
+      CHECK(!r1 && !r2 && !r3 && !r4 && agp_keep_size() == 0, "a byte short, a byte over, an event past its loop, an event of no kind: refused (%d %d %d %d)", r1, r2, r3, r4);
+      CHECK(agp_keep_load(img, n) == 1 && agp_keep_load(0, 0) == 0 && agp_keep_size() == 0, "nothing loaded: no loop");
+    }
+    /* a big one: a take full of presses (thousands of events), kept and back */
+    reset(AGL_CLICK_OFF);
+    agp_post(PE_REC, 0, 0); blocks(2);
+    key(7, 100);
+    for (int i = 0; i < 2600; i++) { agp_post(PE_KPRESS, 7, (i & 1) ? 120 : 10); blocks(1); }
+    key(7, 0); blocks(2);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    while (agp_st.lp_st[0] == AGL_REC) block();
+    int big = agp_keep_size(), bmem = agp_st.lp_mem;
+    CHECK(big > 20000 && agp_keep_save(img, (int)sizeof img) == big, "a take of thousands of presses: %d bytes (memory %d%%)", big, bmem);
+    reset(AGL_CLICK_OFF);
+    CHECK(agp_keep_load(img, big) == 1 && agp_keep_save(img2, (int)sizeof img2) == big && !memcmp(img, img2, (size_t)big), "and back, byte for byte");
+    blocks(1);
+    CHECK(agp_st.lp_mem == bmem, "the same memory (%d%%)", agp_st.lp_mem);
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
+  }
   printf("%d of %d checks passed\n", checks - fails, checks);
   return fails ? 1 : 0;
 }
