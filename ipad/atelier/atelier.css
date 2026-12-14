@@ -16,8 +16,9 @@ input[type=range] { accent-color: var(--blue); }
 .sound { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 #soundBtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; justify-content: flex-start; font-weight: 700; font-size: 16px; }
 #soundSwatch { width: 34px; height: 22px; border-radius: 6px; flex: none; }
-#soundName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#soundCat { color: var(--dim); font-size: 12px; font-weight: 500; }
+#soundName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 3em; }
+/* (short of room, the category gives way before the sound's name does) */
+#soundCat { color: var(--dim); font-size: 12px; font-weight: 500; flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
 .pick { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 6px; }
 .pick select { color: var(--txt); }
 .tempo { display: flex; align-items: center; gap: 4px; }
@@ -191,3 +192,9 @@ body.mode-drums .inst button.sel { background: #ff4f8b; color: #0d0e13; }
 .tab.groove.on .dot { background: #3fcf8e; box-shadow: 0 0 10px #3fcf8e; }
 .ptitle { font-weight: 800; letter-spacing: .06em; margin-right: 6px; white-space: nowrap; }
 .item.part { min-height: 70px; }
+/* 0.3.4: the header keeps room for the sound's name (a long name was cut short on the 12.9", every name on a mini) */
+.brand { letter-spacing: .14em; }
+.tempo button { min-width: 34px; }
+.inst button { padding: 6px 10px; }
+@media (max-width: 1400px) and (min-width: 1101px) { #top { gap: 10px; } .vol input { width: 80px; } }
+@media (max-width: 1200px) and (min-width: 1101px) { #top { gap: 8px; } .vol input { width: 64px; } #soundCat { display: none; } }

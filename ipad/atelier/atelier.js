@@ -5,6 +5,7 @@
 // 0.3.1: a Lightpad lit with the grid (lightpad.js, the FM-1's own driver); its side button switches PLAYER and DRUMS.
 // 0.3.2: BOUNCE (bounce.js): what plays, into a WAV file.
 // 0.3.3: what Safari decodes is checked against the file (it can hand back an empty sound for a FLAC): flac.js then.
+// 0.3.4: the sound back on the next tap after iPadOS paused it (engine.js); the header keeps room for the sound's name.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';

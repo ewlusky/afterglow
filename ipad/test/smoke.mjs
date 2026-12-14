@@ -27,9 +27,12 @@ const G = await page.evaluate(() => window.__atelier.surface.G);
 const cellXY = (c, r) => [grid.x + G.x + (c + 0.5) * G.cell, grid.y + G.y + G.side - (r + 0.5) * G.cell];
 const snap = () => page.evaluate(() => window.__snap);
 const wait = (ms) => page.waitForTimeout(ms);
-// one finger on the centre pad
+// one finger on the centre pad (the first one waits up to 1.5 s to sound: WebKit on the CI Mac stalls the whole page
+// for ~0.4-0.8 s around it, probe.mjs; the checks after it keep their short times)
 let [x, y] = cellXY(2, 2);
-await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id: 1 }]); await wait(250);
+await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id: 1 }]);
+await page.waitForFunction(() => window.__snap && window.__snap[1] >= 1 && window.__snap[0] > 0.005, null, { timeout: 1500 }).catch(() => {});
+await wait(100);
 let s = await snap();
 ok(s[1] >= 1 && s[0] > 0.005, `a finger plays (voices ${s[1]}, peak ${s[0].toFixed(3)})`);
 await touch('touchMove', [{ x: x + G.cell * 0.9, y: y - G.cell * 0.6, radiusX: 16, radiusY: 16, id: 1 }]); await wait(150);
@@ -87,6 +90,11 @@ for (const [c, r] of [[0, 0], [1, 0], [0, 1], [3, 3]]) {
 }
 ok(kits[0] === 36 && kits[1] === 37 && kits[2] === 40 && kits[3] === 51, `kit pads play their drums (notes ${kits.join(' ')})`);
 await page.screenshot({ path: OUT + '/kit-1366.png' });
+// the sound paused (the iPad locked, a call, another app took the sound): the next tap brings it back, no reload
+await page.evaluate(() => window.__atelier.eng.ctx.suspend());
+await page.waitForFunction(() => window.__atelier.eng.ctx.state !== 'running');
+await page.click('#top .brand'); await page.waitForFunction(() => window.__atelier.eng.ctx.state === 'running', null, { timeout: 3000 }).catch(() => {});
+ok(await page.evaluate(() => window.__atelier.eng.ctx.state) === 'running', 'paused sound comes back on the next tap');
 // other sizes
 await page.click('#inst [data-inst=player]'); await wait(100);
 for (const [w, h, name] of [[1133, 744, 'mini-landscape'], [1024, 1366, 'pro-portrait']]) {

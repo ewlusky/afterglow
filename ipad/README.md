@@ -8,11 +8,13 @@ runs inside the FM-1, compiled to WebAssembly and played in an AudioWorklet.
   on a 5 x 5 grid (Studio's note-grid colours) that reads strike, press, glide and slide from a finger or an Apple
   Pencil, from a ROLI Lightpad, or from a MIDI keyboard. Since 0.2 a person's own sounds too, added from zip files
   on the iPad (MY SOUNDS). Test build 0.3: DRUMS beside the PLAYER, after Studio Drums (below); 0.3.1: a Lightpad lit
-  with the grid, its side button switching PLAYER and DRUMS (below).
+  with the grid, its side button switching PLAYER and DRUMS (below); 0.3.4: the sound back on the next tap after
+  iPadOS paused it (a lock, a call, another app).
 - **AFTERGLOW for iPad** (`afterglow/`) – after NOISE. NOISE's 5 x 5 grid in the sound's two colours (roots white,
   notes out of the key dark slate but playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
   loop on each laid with one tap of the track's square: the same loops as AFTERGLOW on the FM-1 (`app/ag_loops.h`).
-  Test build 0.2: a Lightpad lit with the grid, NOISE's way, its side button stepping the tracks (below).
+  Test build 0.2: a Lightpad lit with the grid, NOISE's way, its side button stepping the tracks (below); 0.3: the
+  loops kept through a reload; 0.3.1: the sound back on the next tap after iPadOS paused it.
 
 Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 
@@ -34,7 +36,7 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `afterglow/` | AFTERGLOW for iPad's page (`afterglow.js`) |
 | `build.sh` | builds `dist/` (clang + wasm-ld, wasm32, freestanding; no libc, no maths library) |
 | `test/engine.mjs` | the WebAssembly engine under Node |
-| `test/smoke.mjs` | ATELIER in headless Chromium: plays, chords, arp, FX, kits, pictures at iPad sizes |
+| `test/smoke.mjs` | ATELIER in headless Chromium: plays, chords, arp, FX, kits, a paused sound back on a tap, pictures at iPad sizes |
 | `test/packs.mjs` | reading packs under Node (made-up packs from `test/fixtures.mjs`, laid out as the real ones) |
 | `test/slots.mjs` | sounds in the engine's slots: pitch, loops, one-shots, stereo, velocity layers, memory |
 | `test/flac.mjs` | flac.js against files ffmpeg made from made-up signals (`test/flac/`): every sample, every subframe kind |

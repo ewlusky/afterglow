@@ -7,6 +7,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15   # (a runner hung once in a test that takes a second; don't hold a run for hours)
     steps:
       - uses: actions/checkout@v4
       - name: Tools (clang, wasm-ld)

@@ -93,9 +93,12 @@ export class Engine {
       await resumed;
       this.flush();
     }
-    document.addEventListener('visibilitychange', () => {   // back from the Home Screen: iPadOS may have paused it
-      if (document.visibilityState === 'visible' && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-    });
+    // Back from the Home Screen, a lock, a call or another app that took the sound (AUM, a video): iPadOS may have
+    // paused or interrupted it. It comes back when the page shows again, or else on the next tap, which is what
+    // iPadOS waits for (no reload needed).
+    const wake = () => { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+    for (const t of ['pointerup', 'touchend', 'mousedown', 'keydown']) document.addEventListener(t, wake, { capture: true, passive: true });
   }
   snap(s) { for (const cb of this.snapCbs) cb(s); }
   fromWorklet(d) {

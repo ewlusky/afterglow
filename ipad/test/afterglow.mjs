@@ -41,9 +41,11 @@ async function cellXY(c, r) {
   return [grid.x + G.x + (c + 0.5) * G.cell, grid.y + G.y + G.side - (r + 0.5) * G.cell];
 }
 let tid = 10;
-async function finger(c, r, ms = 200) {          // a finger on pad (c, r), held ms
+async function finger(c, r, ms = 200) {          // a finger on pad (c, r), held ms from when the engine has it
   const [x, y] = await cellXY(c, r), id = tid++;
-  await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id }]); await wait(ms);
+  await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id }]);
+  await until((s) => s.fingers >= 1, 1500, 20);  // (WebKit on the CI Mac can stall the whole page for ~0.4-0.8 s: probe.mjs)
+  await wait(ms);
   const s = await snap();
   await touch('touchEnd', []);
   return s;
