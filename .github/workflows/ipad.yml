@@ -35,3 +35,49 @@ jobs:
         with:
           name: afterglow-ipad
           path: ipad/dist/afterglow
+  webkit:
+    # The page tests in WebKit, Safari's engine, on a Mac: the nearest thing to an iPad short of one. Fingers are made in
+    # the page there the way an iPad sends them (ipad/test/browser.mjs).
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: atelier
+          path: ipad/dist/atelier
+      - uses: actions/download-artifact@v4
+        with:
+          name: afterglow-ipad
+          path: ipad/dist/afterglow
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright's WebKit
+        run: npm i --no-save --no-package-lock playwright@1.63.0 && npx playwright install webkit
+      - name: Sound out (a runner may have no output; BlackHole is a virtual one)
+        continue-on-error: true
+        run: |
+          system_profiler SPAudioDataType | head -30
+          if ! system_profiler SPAudioDataType | grep -q "Output Channels"; then
+            brew install --cask blackhole-2ch && sudo killall coreaudiod; sleep 5
+            system_profiler SPAudioDataType | head -30
+          fi
+      - name: Page tests in WebKit
+        env:
+          BROWSER: webkit
+          OUT: /tmp/webkit-shots
+        run: |
+          python3 -m http.server -d ipad/dist 8099 > /tmp/http.log 2>&1 &
+          sleep 1
+          fail=0
+          run() { echo "::group::$*"; if env "$@"; then echo "::endgroup::"; else echo "::endgroup::"; echo "::error::$* failed in WebKit"; fail=1; fi; }
+          for t in smoke mine drumspage afterglow bounce lightpadpage; do run node ipad/test/$t.mjs; done
+          for t in smoke afterglow bounce; do run FALLBACK=1 node ipad/test/$t.mjs; done
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webkit-shots
+          path: /tmp/webkit-shots

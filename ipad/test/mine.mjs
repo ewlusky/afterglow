@@ -1,15 +1,14 @@
-// ATELIER's MY SOUNDS in headless Chromium, with made-up packs (fixtures.mjs): zips added as from the Files app, the
+// ATELIER's MY SOUNDS in headless Chromium (or WebKit: BROWSER=webkit), with made-up packs (fixtures.mjs): zips added as from the Files app, the
 // report, packs and sounds in the browser, a NOISE-style keys sound; in DRUMS (MY KITS) a rendered kit and a NOISE-style
 // kit played on the screen, a part of one put on the other, both back after a reload, packs removed (the drums let go
 // of their kits and parts). Run from the repo, with the built page served:
 //   python3 -m http.server -d ipad/dist 8099 & node ipad/test/mine.mjs        (FALLBACK=1: without AudioWorklet)
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-import { createRequire } from 'module';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { makeFixtures } from './fixtures.mjs';
-const { chromium } = createRequire(import.meta.url)('playwright');
+import { launch, context, toucher, NAME } from './browser.mjs';
 const URL = process.env.URL || 'http://127.0.0.1:8099/atelier/';
 const OUT = process.env.OUT || '/tmp/atelier-shots';
 fs.mkdirSync(OUT, { recursive: true });
@@ -18,8 +17,8 @@ const zips = Object.entries(makeFixtures()).map(([n, b]) => { const p = path.joi
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 const tag = (process.env.FALLBACK ? '-fallback' : '') + (process.env.NOFLAC ? '-noflac' : '');
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, deviceScaleFactor: 1 });
+const browser = await launch();
+const ctx = await context(browser);
 const page = await ctx.newPage();
 if (process.env.FALLBACK) await ctx.addInitScript(() => { delete window.AudioWorkletNode; });
 if (process.env.NOFLAC) await ctx.addInitScript(() => {   // a browser that refuses FLAC (as Safari might): flac.js decodes
@@ -41,8 +40,7 @@ async function start() {
   await page.evaluate(() => { window.__snap = null; window.__atelier.eng.onSnap((s) => (window.__snap = Array.from(s))); });
   await page.waitForFunction(() => window.__snap);
 }
-const cdp = await ctx.newCDPSession(page);
-const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+const touch = await toucher(ctx, page);
 async function play(c, r, ms = 250) {               // a finger on cell (c, r) of the grid: -> { voices, peak, notes }
   const grid = await page.locator('#grid').boundingBox(), G = await page.evaluate(() => window.__atelier.surface.G);
   const x = grid.x + G.x + (c + 0.5) * G.cell, y = grid.y + G.y + G.side - (r + 0.5) * G.cell;

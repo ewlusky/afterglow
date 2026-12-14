@@ -45,8 +45,9 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `test/fakepad.mjs` | a pretend Lightpad for the tests: settings, API mode, packets written and acknowledged, our program answering once it is all there, its side button; notes anything saved on it |
 | `test/lightpad.mjs` | the Lightpad driver under Node against the pretend pad: set up, program in, the grid painted (and the next one), the side button, key/scale/SCALE ONLY/octave, a page hidden and back, a pad that answers nothing or takes no program |
 | `test/lightpadpage.mjs` | both pages in headless Chromium with made-up Web MIDI and the pretend pad: LIGHTPAD ✓, the pad holding the screen's grid, the side button (tracks; PLAYER and DRUMS), its notes, no SysEx allowed |
-| `test/bounce.mjs` | BOUNCE in both pages in headless Chromium: start, a pad, stop, save; the WAV's format, length, the pad in it, only dither before it |
+| `test/bounce.mjs` | BOUNCE in both pages in headless Chromium: start, a pad, stop, save (downloaded; and through a made-up share sheet, closed once); the WAV's format, length, the pad in it, only dither before it |
 | `test/drumspage.mjs` | DRUMS in headless Chromium: the switch, pads, part swap, knobs, parts browser, GROOVE page, PLAY, FILL, the groove under the keys, kept after a reload |
+| `test/browser.mjs` | which browser the page tests run in (BROWSER=webkit: WebKit, Safari's engine) and their fingers (Chromium's own touch input, or made in the page as an iPad sends them: FINGERS=page tries that in Chromium) |
 | `tools/packcheck.mjs` | the same code over real packs on a computer: what each gives, the storage and memory it needs |
 
 ## Build and test
@@ -68,6 +69,10 @@ node ipad/test/afterglow.mjs        # (and here)
 node ipad/test/lightpadpage.mjs
 node ipad/test/bounce.mjs           # FALLBACK=1 too
 ```
+
+Every page test also runs in WebKit, Safari's engine: `BROWSER=webkit node ipad/test/smoke.mjs` (after `npx playwright
+install webkit`). CI does that on a Mac (the `webkit` job in `.github/workflows/ipad.yml`), the nearest thing to an iPad
+short of one.
 
 The built `dist/atelier/` is what goes on evanlusky.com/atelier/, `dist/afterglow/` on evanlusky.com/afterglow/.
 

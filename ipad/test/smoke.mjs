@@ -1,14 +1,13 @@
-// ATELIER smoke test in headless Chromium: the page starts, the screen plays, chords, the arp and an FX pad work, and
+// ATELIER smoke test in headless Chromium (or WebKit: BROWSER=webkit): the page starts, the screen plays, chords, the arp and an FX pad work, and
 // pictures of each page at iPad sizes. Run from the repo: python3 -m http.server -d ipad/dist 8099 & node ipad/test/smoke.mjs
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-import { createRequire } from 'module';
-const { chromium } = createRequire(import.meta.url)('playwright');
+import { launch, context, toucher, NAME } from './browser.mjs';
 const URL = process.env.URL || 'http://127.0.0.1:8099/atelier/';
 const OUT = process.env.OUT || '/tmp/atelier-shots';
 import fs from 'fs'; fs.mkdirSync(OUT, { recursive: true });
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, deviceScaleFactor: 1 });
+const browser = await launch();
+const ctx = await context(browser);
 const page = await ctx.newPage();
 if (process.env.FALLBACK) await page.addInitScript(() => { delete window.AudioWorkletNode; });
 const errors = [];
@@ -22,11 +21,10 @@ await page.evaluate(() => { window.__snap = null; window.__atelier.eng.onSnap((s
 await page.waitForFunction(() => window.__snap);
 ok(true, 'the sound starts (' + await page.evaluate(() => window.__atelier.eng.mode + ' at ' + window.__atelier.eng.ctx.sampleRate) + ' Hz)');
 if (process.env.FALLBACK) ok(await page.evaluate(() => window.__atelier.eng.mode) === 'script', 'without AudioWorklet it plays from the page');
-const cdp = await ctx.newCDPSession(page);
+const touch = await toucher(ctx, page);
 const grid = await page.locator('#grid').boundingBox();
 const G = await page.evaluate(() => window.__atelier.surface.G);
 const cellXY = (c, r) => [grid.x + G.x + (c + 0.5) * G.cell, grid.y + G.y + G.side - (r + 0.5) * G.cell];
-const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
 const snap = () => page.evaluate(() => window.__snap);
 const wait = (ms) => page.waitForTimeout(ms);
 // one finger on the centre pad

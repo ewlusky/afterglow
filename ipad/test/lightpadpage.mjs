@@ -1,4 +1,4 @@
-// AFTERGLOW for iPad with a Lightpad, in headless Chromium: Web MIDI is made up (a "Lightpad BLOCK" port pair with the
+// AFTERGLOW for iPad with a Lightpad, in headless Chromium (or WebKit: BROWSER=webkit): Web MIDI is made up (a "Lightpad BLOCK" port pair with the
 // pretend pad of fakepad.mjs behind it), so the page's whole path runs: SysEx asked for, the pad found, set up, AFTERGLOW
 // GRID put into it, the header saying LIGHTPAD ✓, the pad holding the grid the screen shows (and the next one when the
 // track or the key changes), its side button stepping the tracks, its notes playing the selected track. Then a browser
@@ -7,9 +7,8 @@
 // Run from the repo, with the built page served:
 //   python3 -m http.server -d ipad/dist 8099 & node ipad/test/lightpadpage.mjs
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-import { createRequire } from 'module';
 import fs from 'fs';
-const { chromium } = createRequire(import.meta.url)('playwright');
+import { launch, context, toucher, NAME } from './browser.mjs';
 const here = new URL('.', import.meta.url).pathname;
 const BASE = process.env.BASE || 'http://127.0.0.1:8099/';
 const OUT = process.env.OUT || '/tmp/afterglow-shots';
@@ -40,9 +39,9 @@ const midiScript = (cfg) => `(() => {
   };
 })();`;
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+const browser = await launch();
 async function open(sysex, app = 'afterglow') {
-  const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, deviceScaleFactor: 1 });
+  const ctx = await context(browser);
   await ctx.addInitScript(midiScript({ program, sysex }));
   const page = await ctx.newPage();
   const errors = [];

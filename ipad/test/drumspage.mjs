@@ -1,20 +1,19 @@
-// ATELIER's DRUMS in headless Chromium, with the built-in kits: the PLAYER | DRUMS switch, a pad touched is the one its
+// ATELIER's DRUMS in headless Chromium (or WebKit: BROWSER=webkit), with the built-in kits: the PLAYER | DRUMS switch, a pad touched is the one its
 // knobs show, ◀ ▶ swap its part for the next of its kind in another kit, the knobs, the parts browser, the GROOVE page
 // (styles, faders, the pads it plays), PLAY and FILL, the groove under the keys, what is kept after a reload, a 0.2
 // kit moved from the Player to DRUMS, and pictures at iPad sizes. Run from the repo, with the built page served:
 //   python3 -m http.server -d ipad/dist 8099 & node ipad/test/drumspage.mjs        (FALLBACK=1: without AudioWorklet)
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-import { createRequire } from 'module';
 import fs from 'fs';
-const { chromium } = createRequire(import.meta.url)('playwright');
+import { launch, context, toucher, NAME } from './browser.mjs';
 const URL = process.env.URL || 'http://127.0.0.1:8099/atelier/';
 const OUT = process.env.OUT || '/tmp/atelier-shots';
 fs.mkdirSync(OUT, { recursive: true });
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 const tag = process.env.FALLBACK ? '-fallback' : '';
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, deviceScaleFactor: 1 });
+const browser = await launch();
+const ctx = await context(browser);
 const page = await ctx.newPage();
 if (process.env.FALLBACK) await ctx.addInitScript(() => { delete window.AudioWorkletNode; });
 const errors = [];
@@ -39,8 +38,7 @@ const S = () => page.evaluate(() => window.__S);
 const seen = () => page.evaluate(() => { const r = { notes: [...window.__seen.notes], loud: [...window.__seen.loud], tracks: [...window.__seen.tracks], peak: window.__seen.peak };
   window.__seen = { notes: new Set(), loud: new Set(), tracks: new Set(), peak: 0 }; return r; });
 const st = (f) => page.evaluate(f);
-const cdp = await ctx.newCDPSession(page);
-const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+const touch = await toucher(ctx, page);
 async function tap(c, r, ms = 200) {               // a finger on pad (c, r) of the screen
   const grid = await page.locator('#grid').boundingBox(), G = await page.evaluate(() => window.__atelier.surface.G);
   const x = grid.x + G.x + (c + 0.5) * G.cell, y = grid.y + G.y + G.side - (r + 0.5) * G.cell;

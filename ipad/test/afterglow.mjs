@@ -1,4 +1,4 @@
-// AFTERGLOW for iPad in headless Chromium: the page starts; NOISE's grid (roots white, out of the key dark, a kit on a
+// AFTERGLOW for iPad in headless Chromium (or WebKit: BROWSER=webkit): the page starts; NOISE's grid (roots white, out of the key dark, a kit on a
 // 4 x 4); a loop laid with the track's square (count-in, closed on the bar line, played back with no finger, the grid
 // lit by it), a layer and UNDO, REC held a second, mute, a second track's loop, stop and play, clear and clear all, the
 // click OFF; the switches (CHORDS, OCT); the sounds browser, a macro, a level; everything but the loops kept after a
@@ -6,12 +6,11 @@
 // Run from the repo, with the built page served:
 //   python3 -m http.server -d ipad/dist 8099 & node ipad/test/afterglow.mjs        (FALLBACK=1: without AudioWorklet)
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-import { createRequire } from 'module';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { makeFixtures } from './fixtures.mjs';
-const { chromium } = createRequire(import.meta.url)('playwright');
+import { launch, context, toucher, NAME } from './browser.mjs';
 const URL = process.env.URL || 'http://127.0.0.1:8099/afterglow/';
 const OUT = process.env.OUT || '/tmp/afterglow-shots';
 fs.mkdirSync(OUT, { recursive: true });
@@ -19,16 +18,15 @@ const tag = process.env.FALLBACK ? '-fallback' : '';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
 const LOOP = { EMPTY: 0, ARMED: 1, REC: 2, PLAY: 3, DUB: 4 };
 
-const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
-const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, hasTouch: true, deviceScaleFactor: 1 });
+const browser = await launch();
+const ctx = await context(browser);
 if (process.env.FALLBACK) await ctx.addInitScript(() => { delete window.AudioWorkletNode; });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 const wait = (ms) => page.waitForTimeout(ms);
-const cdp = await ctx.newCDPSession(page);
-const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+const touch = await toucher(ctx, page);
 async function start() {
   await page.waitForFunction(() => window.__afterglow && window.__afterglow.eng);
   await page.click('#go');
