@@ -19,6 +19,8 @@ void app_overload(void);
 void app_log(void (*line)(const char *t));
 #define APP_SYSEX                        /* a sample bank written from a computer (app.c: F0 7D 41 47 ..) */
 int app_sysex(const uint8_t *p, uint32_t n);
+#define FM1B_SD_EXFAT 1                  /* (0.10) a USB stick as it comes: exFAT (64 GB and up) as well as FAT32 (FatFs in
+                                          * fm1-base lib/fatfs: this header comes first in the build, before ffconf.h) */
 
 /* the store: the settings, the panel calibration (the platform's), Bluetooth's address and pairings */
 enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_NOBJ };

@@ -13,6 +13,13 @@
 //   node agbank.mjs test OUT.agb               the made-up bank the tests use (sines and noise, nothing of anyone's)
 //   node agbank.mjs hosttest BANK.agb          the host simulator's script that writes that bank over USB and plays it
 //                                              (app/tests/5_bank.txt is its output: build.sh check keeps them in step)
+//   node agbank.mjs stick PACKS OUT [PACK..]   (0.10) the library for a USB stick: OUT/AFTERGLOW/<pack>.agl, every sound
+//                                              of every pack (or of the packs named) that has its samples, each at
+//                                              every size the FM-1 may need; the FM-1 makes its bank of any of them
+//   node agbank.mjs stickinfo LIB.agl          what a library file holds
+//   node agbank.mjs sticktest OUT              the made-up library of the tests: OUT/AFTERGLOW/TEST PACK ONE.agl, TWO
+//   node agbank.mjs merge OUT.agb CAP LIB.agl N [LIB.agl N ..]   the bank the FM-1 makes of those sounds (sound N of
+//                                              each file, counted from 0), fitted to CAP bytes as it fits them
 // The bank is written to the FM-1 over USB by send.html (open it in Chrome or Edge); agb.mjs makes the same frames.
 //
 // CONFIG.json: { "name": "MY NOISE", "packs": "C:\\...\\noise-packs", "capacity": 386304,
@@ -25,6 +32,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pack, read, render, CAT, F, S, D, HEAD, NO_LOOP, CHUNK, hello, begin, data, end, erase, u32 } from './agb.mjs'
 import { SLICE } from './qoa.mjs'
+import { libraryBytes, readLibrary, fit, merge, mergedName, mergedBytes, AGL_STEPS } from './agl.mjs'
 
 export const CAPACITY = 386304            // the FM-1's bank space (app/app.c: the data area to 0xDC000, then XDATA0 and XDATA1)
 const BUILTIN = 31                         // the engine's own sounds (AG_NSOUNDS): a bank's come after them
@@ -485,6 +493,111 @@ function make(sounds, st, name, log) {
   return { bytes: r.bytes, bank }
 }
 
+// ---------------------------------------------------------------- the library for a USB stick (0.10) ------------
+// each sound of a pack, alone, at every step (a one-sound bank a step): the FM-1 picks the steps that fit (agl.mjs fit)
+function readySound(s) {                    // as build() makes a sound ready
+  if (s.kind === 'kit') s.pads = kitPads(s)
+  else s.regions = parseSfz(readFileSync(s.sfz, 'utf8'), dirname(s.sfz))
+  s.cat = s.kind === 'kit' ? CAT.DRUMS : guessCat(s.name, s.tags)
+  return s
+}
+const safeFile = (s) => s.replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim() || 'PACK'
+export function packLibrary(dir, log = console.log) {
+  const all = packSounds(dir), sounds = []
+  let pack = all[0]?.pack || basename(dir)
+  for (const s0 of all) {
+    if (s0.kind !== 'melodic' && s0.kind !== 'kit') continue
+    try {
+      const s = readySound({ ...s0 })
+      if (s.kind === 'kit' && !s.pads.length) throw new Error('no pads')
+      if (s.kind !== 'kit' && !s.regions.length) throw new Error('no regions')
+      const variants = []
+      for (let st = 0; st < STEPS.length && st < AGL_STEPS; st++) variants.push(make([s], STEPS[st], shortName(s.name), () => {}).bytes)
+      const one = read(variants[0]).sounds[0]
+      sounds.push({ name: shortName(s.name), cat: one.cat, kit: one.kit, col: one.col, variants })
+      log(`  ${shortName(s.name)}: ${variants.map((v) => v.length).join(' ')} bytes`)
+    } catch (e) {
+      log(`  ${s0.name}: left out (${e.message})`)
+    }
+    DECODED.clear()                         // (a pack's samples are not kept: the next sound's are others)
+  }
+  return sounds.length ? { name: shortName(pack, 31), file: safeFile(pack) + '.agl', bytes: libraryBytes(shortName(pack, 31), sounds) } : null
+}
+export function stickLibrary(packsDir, out, only = [], log = console.log) {
+  const dir = join(out, 'AFTERGLOW')
+  mkdirSync(dir, { recursive: true })
+  const want = only.map((x) => x.toLowerCase())
+  let n = 0
+  for (const d of packsUnder(packsDir)) {
+    if (want.length && !want.includes(basename(d).toLowerCase())) continue
+    log(`${basename(d)}:`)
+    const L = packLibrary(d, log)
+    if (!L) { log('  (no sound with its samples)'); continue }
+    writeFileSync(join(dir, L.file), L.bytes)
+    log(`  -> ${join(dir, L.file)}: ${L.bytes.length} bytes`)
+    n++
+  }
+  return n
+}
+
+// the made-up library of the tests: two packs of computed sounds, each at a few steps (nothing recorded)
+export function testLibrary() {
+  const tone = (period, rate, n, loopAt, amp = 26000) => {
+    const x = new Int16Array(n)
+    for (let i = 0; i < n; i++) {
+      const p = 2 * Math.PI * i / period, env = i < loopAt ? 1 - 0.3 * i / loopAt : 0.7
+      x[i] = Math.round(amp * env * (0.8 * Math.sin(p) + 0.2 * Math.sin(2 * p)) * Math.min(1, i / 40))
+    }
+    return x
+  }
+  const ring = (rate, secs, hz, k) => { const n = Math.round(secs * rate), x = new Int16Array(n); for (let i = 0; i < n; i++) x[i] = Math.round(Math.sin(2 * Math.PI * hz * i / rate) * Math.exp(-k * i / rate) * 28000); return x }
+  let seed = 777
+  const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return ((seed >>> 8) / 8388608) - 1 }
+  const hit = (rate, secs, f) => { const n = Math.round(secs * rate), x = new Int16Array(n); for (let i = 0; i < n; i++) x[i] = Math.round(Math.max(-1, Math.min(1, f(i / rate))) * 30000); return x }
+  const env = { d: 1, s: 1, r: 0.3, gain: 0.5 }
+  // a tone of two zones: at 22050 Hz (periods of 100 and 50 samples), or at 11025 (50 and 25): loops of whole periods
+  const toneBank = (rate) => {
+    const k = rate / 22050, A = Math.round(3300 * k / SLICE) * SLICE, LP = 4400 * k    // (a loop starts on a slice)
+    return pack({ name: 'V', sounds: [{ ...melodicSound('TEST TONE', CAT.KEYS, [0x3d8bff, 0xff8a3d], env),
+      zones: [{ lokey: 0, hikey: 62, root: 57, tune: 4, gain: 0, sample: 0 }, { lokey: 63, hikey: 127, root: 69, tune: 4, gain: 0, sample: 1 }] }],
+    samples: [{ pcm: tone(100 * k, rate, A + LP, A), rate, loop: A }, { pcm: tone(50 * k, rate, A + LP, A), rate, loop: A }] }).bytes
+  }
+  // a long held pad of one zone (0.8 s, then a loop of about 1.2 s: whole periods and whole slices), at 22050, 16000 and
+  // 11025 Hz (periods of 80, 58 and 40 samples)
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a)
+  const padBank = (rate, period) => {
+    const at = Math.round(0.8 * rate / SLICE) * SLICE, L = period * SLICE / gcd(period, SLICE), len = Math.round(1.2 * rate / L) * L
+    return pack({ name: 'V', sounds: [{ ...melodicSound('TEST PAD', CAT.PAD, [0x9d6bff, 0x6bffd0], { ...env, r: 1.2 }), zones: [{ lokey: 0, hikey: 127, root: 60, tune: 0, gain: 0, sample: 0 }] }],
+      samples: [{ pcm: tone(period, rate, at + len, at, 20000), rate, loop: at }] }).bytes
+  }
+  const kitBank = () => {
+    const R = 11025
+    let ph = 0
+    const sm = [hit(R, 0.3, (t) => { ph += 2 * Math.PI * (50 + 120 * Math.exp(-t * 30)) / R; return Math.sin(ph) * Math.exp(-t * 9) }),
+      hit(R, 0.2, (t) => (0.6 * rnd() + 0.4 * Math.sin(2 * Math.PI * 190 * t)) * Math.exp(-t * 18)),
+      hit(R, 0.06, (t) => 0.5 * rnd() * Math.exp(-t * 60)), hit(R, 0.8, (t) => Math.sin(2 * Math.PI * 441 * t) * Math.exp(-t * 4))]
+    const pads = [[36, 'KICK', [255, 107, 61]], [38, 'SNARE', [255, 210, 63]], [42, 'HAT', [123, 255, 224]], [49, 'LONG', [181, 123, 255]]]
+    return pack({ name: 'V', sounds: [{ ...kitSound('TEST KIT', [0xff6b3d, 0xffd23f], 0.6),
+      zones: pads.map(([k, n, c], i) => ({ lokey: k, hikey: k, root: k, tune: 0, gain: 0, sample: i, col: c, name: n })) }],
+    samples: sm.map((pcm) => ({ pcm, rate: R, loop: -1 })) }).bytes
+  }
+  const bellBank = (rate) => pack({ name: 'V', sounds: [{ ...melodicSound('TEST BELL', CAT.PLUCK, [0xffd23f, 0xff3d9a], { ...env, d: 1.5, s: 0 }),
+    zones: [{ lokey: 0, hikey: 127, root: 69, tune: 0, gain: 0, sample: 0 }] }], samples: [{ pcm: ring(rate, 1.0, 440, 3), rate, loop: -1 }] }).bytes
+  const one = (name, cat, kit, col, byStep) => ({ name, cat, kit, col, variants: Array.from({ length: AGL_STEPS }, (_, i) => byStep[i] || null) })
+  const L1 = libraryBytes('TEST PACK ONE', [
+    one('TEST TONE', CAT.KEYS, 0, [0x3d8bff, 0xff8a3d], { 0: toneBank(22050), 3: toneBank(11025) }),
+    one('TEST KIT', CAT.DRUMS, 1, [0xff6b3d, 0xffd23f], { 0: kitBank() }),
+    one('TEST PAD', CAT.PAD, 0, [0x9d6bff, 0x6bffd0], { 0: padBank(22050, 80), 2: padBank(16000, 58), 5: padBank(11025, 40) })])
+  const L2 = libraryBytes('TEST PACK TWO', [one('TEST BELL', CAT.PLUCK, 0, [0xffd23f, 0xff3d9a], { 0: bellBank(22050), 1: bellBank(22050), 4: bellBank(11025) })])
+  return [{ file: 'TEST PACK ONE.agl', bytes: L1 }, { file: 'TEST PACK TWO.agl', bytes: L2 }]
+}
+function stickInfo(bytes) {
+  const L = readLibrary(bytes), CN = Object.keys(CATS)
+  const lines = [`${L.name}: ${bytes.length} bytes, ${L.sounds.length} sounds`]
+  for (const s of L.sounds) lines.push(`  ${s.name.padEnd(15)} ${CN[s.cat] || '?'}${s.kit ? ' kit' : ''}: ${s.vars.map((v) => v ? v.bytes : '-').join(' ')}`)
+  return lines.join('\n')
+}
+
 // ---------------------------------------------------------------- the made-up bank of the tests --------------------
 // TEST TONE: two zones (A3 and A4) of a tone whose period is a whole number of samples, so a loop of whole periods is
 // seamless; TEST KIT: four one-shots (a kick, a snare, a hat, a long ring). Everything computed, nothing recorded.
@@ -606,6 +719,31 @@ async function main(argv) {
     for (const d of packsUnder(a)) for (const s of packSounds(d)) console.log(`${s.pack}/${s.name}\t${s.kind}${s.set ? `\t${s.set}` : ''}${s.tags ? `\t[${s.tags}]` : ''}`)
     return
   }
+  if (cmd === 'stick' && a && b) {
+    const n = stickLibrary(a, b, argv.slice(3))
+    console.log(`${n} library files in ${join(b, 'AFTERGLOW')}`); return
+  }
+  if (cmd === 'stickinfo' && a) { console.log(stickInfo(new Uint8Array(readFileSync(a)))); return }
+  if (cmd === 'sticktest' && a) {
+    const dir = join(a, 'AFTERGLOW')
+    mkdirSync(dir, { recursive: true })
+    for (const L of testLibrary()) { writeFileSync(join(dir, L.file), L.bytes); console.log(`${join(dir, L.file)}: ${L.bytes.length} bytes`) }
+    return
+  }
+  if (cmd === 'merge' && a && b && argv.length >= 5) {
+    const libs = [], picks = []
+    for (let i = 3; i + 1 < argv.length; i += 2) {
+      const lib = new Uint8Array(readFileSync(argv[i])), L = readLibrary(lib), k = Number(argv[i + 1])
+      if (!L.sounds[k]) throw new Error(`${argv[i]} has no sound ${k}`)
+      libs.push(L.name); picks.push({ lib, sound: k, vars: L.sounds[k].vars })
+    }
+    const steps = fit(picks, Number(b))
+    if (!steps) throw new Error(`these sounds do not fit ${b} bytes even at their smallest`)
+    const bank = merge(picks.map((p, i) => ({ ...p, step: steps[i] })), mergedName(libs))
+    writeFileSync(a, bank)
+    console.log(`${a}: ${bank.length} bytes, steps ${steps.map((x) => x + 1).join(' ')}`)
+    return
+  }
   if (cmd === 'build' && a && b) {
     const cfg = JSON.parse(readFileSync(a, 'utf8'))
     const r = build(cfg)
@@ -613,7 +751,8 @@ async function main(argv) {
     console.log(info(r.bytes))
     return
   }
-  console.error('agbank list PACKS | build CONFIG.json OUT.agb | info BANK.agb | wav BANK.agb DIR | test OUT.agb | hosttest BANK.agb')
+  console.error('agbank list PACKS | build CONFIG.json OUT.agb | info BANK.agb | wav BANK.agb DIR | test OUT.agb | hosttest BANK.agb |\n' +
+    '       stick PACKS OUT [PACK ..] | stickinfo LIB.agl | sticktest OUT | merge OUT.agb CAP LIB.agl N [LIB.agl N ..]')
   process.exitCode = 2
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

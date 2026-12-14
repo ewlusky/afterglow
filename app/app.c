@@ -21,6 +21,10 @@
 #include "ag_play.h"
 #include "ag_pad.h"
 #include "ag_grid.h"
+#include "ag_stick.h"
+#if FM1B_USB_DRIVE
+#include "fatfs/ff.h"
+#endif
 
 /* ---------------------------------------------------------------- settings --- */
 #define GW_MAGIC 0x31574741u             /* "AGW1": the settings record; another magic loads the defaults */
@@ -61,7 +65,8 @@ static gw_set_t gw_set;
 static uint8_t gw_dirty;                 /* changed since the last save: SAVE is lit */
 static volatile uint8_t gw_tick_on;      /* the tick reads (app_ui_init: once the keys' readings are set up) */
 
-enum { GW_PG_MAIN, GW_PG_LINK, GW_PG_SETUP, GW_PG_N, GW_PG_CHECK = GW_PG_N };   /* (PAD CHECK: HOME held) */
+enum { GW_PG_MAIN, GW_PG_LINK, GW_PG_SETUP, GW_PG_N, GW_PG_CHECK = GW_PG_N, GW_PG_STICK };   /* (PAD CHECK: HOME held;
+                                                       * STICK: SETUP's USB STICK row) */
 enum { GW_KP_SOUND, GW_KP_MIX, GW_KP_KEY, GW_KP_FX, GW_KP_CHORDS, GW_KP_ARP, GW_KP_N };
 static const char *const GW_KP_NAME[GW_KP_N] = {"SOUND", "MIX", "KEY", "FX", "CHORDS", "ARP"};
 #define GW_KP_MOD(p) ((p) >= GW_KP_FX)          /* a module's page (FX, CHORDS, ARP): its own button opens it, SELECT is its */
@@ -157,6 +162,21 @@ static int gw_same(const char *a, const char *b)
         b++;
     }
     return *a == *b;
+}
+static uint32_t gw_slen(const char *s)   /* (0.10) strlen and strcmp: the FM-1's build has no C library's */
+{
+    uint32_t n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+static int gw_scmp(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return (int)(uint8_t)*a - (int)(uint8_t)*b;
 }
 static uint32_t gw_h(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 static uint32_t gw_hs(uint32_t h, const char *s)
@@ -892,6 +912,546 @@ static void gw_keep_load(void)           /* power-on: the loops kept, stopped */
     plat_unlock(lk);
 }
 
+/* ------------------------------------------------------------ a bank from a USB stick (0.10) --- */
+/* SETUP's USB STICK row (KNOB 1) opens the STICK page: the USB port is the stick's (a pad on it gives way, and comes
+ * back after; the stick needs power: a powered hub, or an OTG Y-cable with a charger), its folder AFTERGLOW is read
+ * (a library file a pack, made on a computer by tools/bank: "agbank.mjs stick"), and every pack and its sounds are
+ * listed. SELECT moves, KNOB 1 puts the sound in (right) or takes it out (left), on a pack's row all of its sounds; up to
+ * 16. SAVE makes the bank of them (ag_stick.h: each sound at the biggest size that lets them all fit; beside the loops
+ * kept when that can be done, else over them), a piece each frame, the old bank gone first, the header last, as the
+ * computer's writes do. HOME (or GLO) leaves: the port goes back to the pad, or the computer. No stick within a minute:
+ * the page closes by itself. Main loop only, as the platform's file and flash calls must be. */
+#define GW_ST_FILES 24
+#define GW_ST_ROWS 200
+#define GW_ST_NAME 64                    /* a file's name, at most */
+enum { GW_ST_OFF, GW_ST_PORT, GW_ST_LOOK, GW_ST_READ, GW_ST_LIST, GW_ST_MAKE, GW_ST_CLOSE };
+static struct {
+    uint8_t st, pad_usb, nf, np, sub, root, beside, gone;   /* state; the pad's USB to give back; files; picks; the
+                                           step within a state; the files at the stick's root; the fit beside the loops
+                                           kept; the kept loops go */
+    uint16_t nr, row, top;               /* sounds listed; the page's row (packs' and sounds'); the first shown */
+    uint32_t t, fit, said;               /* the state's start; the bank's bytes as fitted (0: too big); progress said */
+    int rc, open_f;                      /* plat_sd_start's answer; the file open (-1: none) */
+    char why[32];                        /* the page's news */
+    struct { char file[GW_ST_NAME], name[32]; uint16_t first, n; } f[GW_ST_FILES];
+    struct { char name[16]; uint8_t file, idx, cat, in; } r[GW_ST_ROWS];
+    agl_pick pk[AGB_SOUNDS];
+    agl_merge m;
+#if FM1B_USB_DRIVE
+    FIL fil;
+#endif
+} gw_st;
+static void gw_page(int page);
+static void gw_usb_host(int on);
+
+static int gw_stick_on(void) { return gw_st.st != GW_ST_OFF; }
+static void gw_st_why(const char *a)
+{
+    uint32_t i;
+    for (i = 0; i + 1u < sizeof gw_st.why && a && a[i]; i++)
+        gw_st.why[i] = (char)(a[i] >= 'a' && a[i] <= 'z' ? a[i] - 32 : a[i]);
+    gw_st.why[i] = 0;
+}
+static void gw_st_go(int st, uint32_t now)
+{
+    gw_st.st = (uint8_t)st;
+    gw_st.t = now;
+    gw_st.sub = 0;
+    gw_ui.all = 1;
+}
+static int gw_st_rows(void) { return gw_st.nf + gw_st.nr; }
+static int gw_st_at(int row, int *k)     /* a row of the page: its file, and its sound there (-1: the pack's own row) */
+{
+    int f;
+    for (f = 0; f < gw_st.nf; f++) {
+        if (row == 0) {
+            *k = -1;
+            return f;
+        }
+        row--;
+        if (row < gw_st.f[f].n) {
+            *k = row;
+            return f;
+        }
+        row -= gw_st.f[f].n;
+    }
+    *k = -1;
+    return -1;
+}
+
+#if FM1B_USB_DRIVE
+static void gw_st_shut(void)             /* the file open: closed */
+{
+    if (gw_st.open_f >= 0)
+        f_close(&gw_st.fil);
+    gw_st.open_f = -1;
+}
+static int gw_st_path(int f, char *p)    /* "AFTERGLOW/name": 0, or -1 (too long) */
+{
+    const char *d = gw_st.root ? "" : "AFTERGLOW/";
+    uint32_t i = 0, j;
+    for (j = 0; d[j]; j++)
+        p[i++] = d[j];
+    for (j = 0; gw_st.f[f].file[j]; j++)
+        p[i++] = gw_st.f[f].file[j];
+    p[i] = 0;
+    return 0;
+}
+static int gw_st_rd(void *ctx, int f, uint32_t off, void *dst, uint32_t n)   /* the stick's bytes (agl_rd) */
+{
+    UINT got = 0;
+    (void)ctx;
+    if (f < 0 || f >= gw_st.nf || !plat_drive_usb())
+        return -1;
+    if (f != gw_st.open_f) {
+        char p[GW_ST_NAME + 12];
+        gw_st_shut();
+        gw_st_path(f, p);
+        if (f_open(&gw_st.fil, p, FA_READ) != FR_OK)
+            return -1;
+        gw_st.open_f = f;
+    }
+    if (f_tell(&gw_st.fil) != off && f_lseek(&gw_st.fil, off) != FR_OK)
+        return -1;
+    if (f_read(&gw_st.fil, dst, n, &got) != FR_OK || got != n)
+        return -1;
+    return 0;
+}
+#endif
+static int gw_st_wr(void *ctx, uint32_t off, const void *src, uint32_t n)   /* the bank's bytes into the flash (agl_wr) */
+{
+    (void)ctx;
+    return off < AGB_HEAD ? -1 : gw_bk_put(off, (const uint8_t *)src, n);
+}
+
+static uint32_t gw_st_room_below(uint32_t ph)   /* the bank's bytes before the sector at ph (all of them: ph not in it) */
+{
+    uint32_t off = 0;
+    int i;
+    for (i = 0; i < gw_bk_nsp; i++) {
+        if (gw_bk_ph[i] <= ph && ph < gw_bk_ph[i] + 0x1000u)
+            return off;
+        off += gw_bk_sp[i].n;
+    }
+    return off;
+}
+static void gw_st_refit(void)            /* the picks fitted: beside the loops kept when that can be, else over them */
+{
+    const gw_kp_head *kh = gw_kp_now();
+    uint32_t below = kh ? gw_st_room_below(gw_kp_sec(kh->secs - 1u)) : gw_bk_cap;
+    gw_st.beside = gw_st.gone = 0;
+    gw_st.fit = 0;
+    if (!gw_st.np)
+        return;
+    if (kh && (gw_st.fit = agl_fit(gw_st.pk, gw_st.np, below)) != 0) {
+        gw_st.beside = 1;
+        return;
+    }
+    gw_st.fit = agl_fit(gw_st.pk, gw_st.np, gw_bk_cap);
+    gw_st.gone = kh && gw_st.fit;
+}
+static int gw_st_picked(int f, int k)    /* its place among the picks (-1: not picked) */
+{
+    int i;
+    for (i = 0; i < gw_st.np; i++)
+        if (gw_st.pk[i].file == f && gw_st.pk[i].idx == k)
+            return i;
+    return -1;
+}
+static int gw_st_pick(int row, int on)   /* a sound's row in (1) or out (0): 1 = it changed */
+{
+    int i, k, f = gw_st_at(row, &k), at;
+    if (f < 0 || k < 0)
+        return 0;
+    at = gw_st_picked(f, k);
+    if (!on) {
+        if (at < 0)
+            return 0;
+        for (i = at; i + 1 < gw_st.np; i++)  /* (the order they were picked in stays: it is the bank's) */
+            gw_st.pk[i] = gw_st.pk[i + 1];
+        gw_st.np--;
+        gw_st.r[gw_st.f[f].first + k].in = 0;
+        return 1;
+    }
+    if (at >= 0 || gw_st.np >= AGB_SOUNDS)
+        return 0;
+#if FM1B_USB_DRIVE
+    {
+        agl_head h;
+        agl_pick *p = &gw_st.pk[gw_st.np];
+        memset(p, 0, sizeof *p);
+        if (gw_st_rd(0, f, 0, &h, sizeof h) || gw_st_rd(0, f, agl_vars_at(&h, k), p->v, sizeof p->v)) {
+            gw_st_why("THE STICK DID NOT ANSWER");
+            return 0;
+        }
+        gw_st_shut();
+        p->file = (uint8_t)f;
+        p->idx = (uint8_t)k;
+    }
+#else
+    return 0;
+#endif
+    gw_st.np++;
+    gw_st.r[gw_st.f[f].first + k].in = 1;
+    return 1;
+}
+static void gw_st_knob(int32_t e)        /* KNOB 1 on the page: the row's sound in or out, or the pack's sounds */
+{
+    int k, f = gw_st_at(gw_st.row, &k), ch = 0, i;
+    if (gw_st.st != GW_ST_LIST || f < 0)
+        return;
+    if (k >= 0) {
+        ch = gw_st_pick(gw_st.row, e > 0);
+        if (!ch && e > 0 && gw_st.np >= AGB_SOUNDS)
+            app_say("16 SOUNDS", "A BANK'S MOST");
+    } else {
+        for (i = 0; i < gw_st.f[f].n; i++)
+            ch |= gw_st_pick(gw_st.row + 1 + i, e > 0);
+    }
+    if (ch) {
+        gw_st_refit();
+        gw_st.why[0] = 0;
+    }
+}
+static void gw_st_select(int32_t e)
+{
+    int n = gw_st_rows();
+    if (!n)
+        return;
+    gw_st.row = (uint16_t)clamp((int32_t)gw_st.row + e, 0, n - 1);
+    if (gw_st.row < gw_st.top)
+        gw_st.top = gw_st.row;
+    if (gw_st.row >= gw_st.top + GW_ROWS)
+        gw_st.top = (uint16_t)(gw_st.row - GW_ROWS + 1);
+}
+
+static void gw_stick_open(uint32_t now)  /* SETUP's USB STICK row: the page, and the port the stick's */
+{
+    memset(&gw_st, 0, sizeof gw_st);
+    gw_st.open_f = -1;
+    gw_page(GW_PG_STICK);
+    gw_st.pad_usb = gw_ui.usb_on;
+    if (gw_ui.usb_on)
+        gw_usb_host(0);                  /* (the pad's session ends; the drive is asked for once the port is free) */
+    gw_st_go(GW_ST_PORT, now);
+}
+static void gw_stick_close(uint32_t now) /* leaving the page: the port back as it was */
+{
+    if (!gw_stick_on() || gw_st.st == GW_ST_CLOSE)
+        return;
+#if FM1B_USB_DRIVE
+    gw_st_shut();
+    plat_drive_select(PLAT_DRIVE_MCARD);
+#endif
+    gw_st_go(GW_ST_CLOSE, now);
+}
+
+static void gw_st_read_dir(void)         /* the stick's library files, sorted by name */
+{
+#if FM1B_USB_DRIVE
+    static FILINFO fi;
+    DIR d;
+    int pass, i, j;
+    gw_st.nf = 0;
+    for (pass = 0; pass < 2 && !gw_st.nf; pass++) {   /* the folder AFTERGLOW, else the stick's top */
+        if (f_opendir(&d, pass ? "" : "AFTERGLOW") != FR_OK)
+            continue;
+        gw_st.root = (uint8_t)pass;
+        while (gw_st.nf < GW_ST_FILES && f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
+            uint32_t n = gw_slen(fi.fname);
+            const char *x = fi.fname + (n > 4u ? n - 4u : 0u);
+            if ((fi.fattrib & AM_DIR) || n < 5u || n >= GW_ST_NAME || x[0] != '.' || (x[1] | 0x20) != 'a' ||
+                (x[2] | 0x20) != 'g' || (x[3] | 0x20) != 'l')
+                continue;
+            memcpy(gw_st.f[gw_st.nf].file, fi.fname, n + 1u);
+            gw_st.nf++;
+        }
+        f_closedir(&d);
+    }
+    for (i = 1; i < gw_st.nf; i++)       /* (by name: as a computer lists them) */
+        for (j = i; j > 0 && gw_scmp(gw_st.f[j - 1].file, gw_st.f[j].file) > 0; j--) {
+            char t[GW_ST_NAME];
+            memcpy(t, gw_st.f[j].file, GW_ST_NAME);
+            memcpy(gw_st.f[j].file, gw_st.f[j - 1].file, GW_ST_NAME);
+            memcpy(gw_st.f[j - 1].file, t, GW_ST_NAME);
+        }
+#endif
+}
+static int gw_st_read_file(int f)        /* a library file's head and index: its sounds listed (0), or not one (-1) */
+{
+#if FM1B_USB_DRIVE
+    agl_head h;
+    uint8_t *b = gw_bk.buf;
+    uint32_t at, crc = 0, k;
+    int s = 0;
+    gw_st.f[f].first = gw_st.nr;
+    gw_st.f[f].n = 0;
+    if (gw_st_rd(0, f, 0, &h, sizeof h) || agl_head_ok(&h, (uint32_t)f_size(&gw_st.fil)))
+        return -1;
+    for (at = AGL_HEAD; at < h.index_end; at += k) {   /* the index, its CRC checked; the sounds' names from it */
+        k = h.index_end - at < AGB_CHUNK ? h.index_end - at : AGB_CHUNK;
+        if (gw_st_rd(0, f, at, b, k))
+            return -1;
+        crc = agb_crc32(crc, b, k);
+        while (s < h.n_sounds && AGL_HEAD + (uint32_t)(s + 1) * AGL_SOUND <= at + k) {
+            const agl_sound *e = (const agl_sound *)(b + (AGL_HEAD + (uint32_t)s * AGL_SOUND - at));
+            if (AGL_HEAD + (uint32_t)s * AGL_SOUND >= at && gw_st.nr < GW_ST_ROWS) {
+                memcpy(gw_st.r[gw_st.nr].name, e->name, 15);
+                gw_st.r[gw_st.nr].name[15] = 0;
+                gw_st.r[gw_st.nr].file = (uint8_t)f;
+                gw_st.r[gw_st.nr].idx = (uint8_t)s;
+                gw_st.r[gw_st.nr].cat = e->kit ? 6u : e->cat;
+                gw_st.r[gw_st.nr].in = 0;
+                gw_st.nr++;
+                gw_st.f[f].n++;
+            }
+            s++;
+        }
+    }
+    if (crc != h.icrc) {                 /* (a damaged index: none of its sounds) */
+        gw_st.nr = gw_st.f[f].first;
+        gw_st.f[f].n = 0;
+        return -1;
+    }
+    memcpy(gw_st.f[f].name, h.name, 31);
+    gw_st.f[f].name[31] = 0;
+    return 0;
+#else
+    (void)f;
+    return -1;
+#endif
+}
+
+static void gw_st_name(char *o)          /* the bank's name: its sounds' pack, or the first's and how many more */
+{
+    int i, j, u = 0;
+    for (i = 0; i < gw_st.np; i++) {     /* (packs counted by name, as the computer counts them) */
+        for (j = 0; j < i && !gw_same(gw_st.f[gw_st.pk[j].file].name, gw_st.f[gw_st.pk[i].file].name); j++)
+            ;
+        if (j == i)
+            u++;
+    }
+    {
+        const char *a = gw_st.f[gw_st.pk[0].file].name;
+        gw_txt t;
+        uint32_t keep = 31u, n;
+        gw_t0(&t);
+        if (u > 1) {
+            gw_ts(&t, " +");
+            gw_ti(&t, u - 1);
+            keep = 31u - t.n;
+        }
+        for (n = 0; n < keep && a[n]; n++)
+            o[n] = a[n];
+        while (n && o[n - 1] == ' ')
+            n--;
+        o[n] = 0;
+        if (u > 1)
+            memcpy(o + n, t.t, t.n + 1u);
+    }
+}
+
+static void gw_st_failed(const char *why, uint32_t now)   /* a bank cut short: none (its header went first) */
+{
+#if FM1B_USB_DRIVE
+    gw_st_shut();
+#endif
+    gw_bk.writing = 0;
+    gw_bank_tracks();
+    gw_st_why(why);
+    app_say("NO BANK NOW", why);
+    gw_st_go(plat_drive_usb() ? GW_ST_LIST : GW_ST_LOOK, now);
+}
+static void gw_stick_save(uint32_t now)  /* SAVE on the page: the bank made of the sounds picked */
+{
+    if (gw_st.st != GW_ST_LIST)
+        return;
+    if (!gw_st.np) {
+        app_say("NO SOUNDS PICKED", "KNOB 1: IN");
+        return;
+    }
+    gw_st_refit();
+    if (!gw_st.fit) {
+        app_say("TOO MANY SOUNDS", "TAKE ONE OUT");
+        return;
+    }
+    gw_st.why[0] = 0;
+    gw_st_go(GW_ST_MAKE, now);
+}
+static void gw_st_make(uint32_t now)     /* the bank, a piece a frame */
+{
+    uint32_t ph, room;
+    if (gw_st.sub == 0) {                /* the bank there let go (its voices at the next block) */
+        ag_bank_detach();
+        if (!ag_bank_idle())
+            return;
+        gw_bk.writing = 2;
+        memset(gw_bk.erased, 0, sizeof gw_bk.erased);
+        memset(gw_bk.head, 0xFF, sizeof gw_bk.head);
+        if (gw_bk_at(0, &ph, &room) || gw_bk_erase(ph)) {   /* the header's sector first: no bank from now on */
+            gw_st_failed("THE FLASH REFUSED", now);
+            return;
+        }
+        {                                /* a bank that reaches the loops kept: they go (as the computer's) */
+            const gw_kp_head *kh = gw_kp_now();
+            if (kh && !gw_bk_at(gw_st.fit - 1u, &ph, &room) && ph >= PLAT_XDATA1_LO &&
+                (ph & ~0xFFFu) >= gw_kp_sec(kh->secs - 1u) && gw_kp_forget() == 0)
+                app_say("KEPT LOOPS GONE", "THE BANK NEEDS THE ROOM");
+        }
+        agl_merge_begin(&gw_st.m, gw_st.pk, gw_st.np);
+        gw_st.said = 0;
+        gw_st.sub = 1;
+        return;
+    }
+#if FM1B_USB_DRIVE
+    {
+        int rc = agl_merge_step(&gw_st.m, gw_st_rd, gw_st_wr, 0, gw_bk.buf, AGB_CHUNK, 8192u);   /* (two sectors
+                                          * erased at most: the main loop held ~0.2 s a frame, the sound plays on) */
+        uint32_t pct = agl_merge_all(&gw_st.m) ? agl_merge_done(&gw_st.m) * 100u / agl_merge_all(&gw_st.m) : 100u;
+        if (rc == 1) {
+            if (pct >= gw_st.said + 10u) {
+                gw_st.said = pct;
+                gw_bk_said(0, (int32_t)pct);
+            }
+            return;
+        }
+        gw_st_shut();
+        if (rc < 0) {
+            gw_st_failed(rc == -1 ? "THE STICK STOPPED" : rc == -2 ? "THE FLASH REFUSED" : "A FILE IS DAMAGED", now);
+            return;
+        }
+    }
+    {                                    /* the header last, its CRC of the flash as written, then the bank played */
+        agb_head h;
+        char name[32];
+        int ns;
+        gw_st_name(name);
+        agl_merge_head(&gw_st.m, name, agb_crc_range(gw_bk_sp, gw_bk_nsp, AGB_HEAD, gw_st.m.total - AGB_HEAD), &h);
+        memcpy(gw_bk.head, &h, AGB_HEAD);
+        if (gw_bk_at(0, &ph, &room) || plat_data_write(ph, gw_bk.head, AGB_HEAD) || memcmp(plat_data(ph), gw_bk.head, AGB_HEAD)) {
+            gw_st_failed("THE FLASH REFUSED", now);
+            return;
+        }
+        gw_bk.writing = 0;
+        ns = gw_bank_attach();
+        gw_bank_tracks();
+        if (!ns) {
+            gw_st_failed("THE BANK WAS REFUSED", now);
+            return;
+        }
+        {
+            gw_txt t;
+            gw_t0(&t);
+            gw_ts(&t, "READY: ");
+            gw_ti(&t, ns);
+            gw_ts(&t, ns == 1 ? " SOUND" : " SOUNDS");
+            gw_bk_said(t.t, -1);
+            gw_st_why(t.t);
+        }
+        gw_st_go(GW_ST_LIST, now);
+    }
+#endif
+}
+
+static void gw_stick_tick(uint32_t now)  /* the page's work, each frame */
+{
+    uint32_t in = now - gw_st.t;
+    if (!gw_stick_on())
+        return;
+#if FM1B_USB_DRIVE
+    if (gw_st.st == GW_ST_CLOSE) {       /* the port free again: the pad's, if it was */
+        if (plat_usb_host_state() == USBH_OFF || in > 3000u) {
+            if (gw_st.pad_usb)
+                gw_usb_host(1);
+            gw_st.st = GW_ST_OFF;
+        }
+        return;
+    }
+    if (gw_st.st == GW_ST_PORT) {        /* the pad's session over: the drive asked for */
+        if (plat_usb_host_state() != USBH_OFF && in < 3000u)
+            return;
+        plat_drive_select(PLAT_DRIVE_USB);
+        gw_st_why("");
+        gw_st_go(GW_ST_LOOK, now);
+        return;
+    }
+    if (gw_st.st > GW_ST_LOOK && !plat_drive_usb()) {   /* the stick pulled out */
+        if (gw_st.st == GW_ST_MAKE && gw_st.sub) {
+            gw_st_failed("THE STICK WENT", now);
+            return;
+        }
+        if (gw_st.st == GW_ST_MAKE) {    /* (let go, nothing erased yet: the bank there plays on) */
+            gw_bank_attach();
+            gw_bank_tracks();
+        }
+        gw_st_shut();
+        gw_st.nf = 0;
+        gw_st.nr = 0;
+        gw_st.np = 0;
+        gw_st.row = gw_st.top = 0;
+        gw_st_why("THE STICK WENT");
+        gw_st_go(GW_ST_LOOK, now);
+        return;
+    }
+    switch (gw_st.st) {
+    case GW_ST_LOOK:
+        if (!plat_drive_usb()) {
+            if (in > 60000u) {           /* none in a minute: the page closes, the port back */
+                app_say("NO STICK FOUND", "PAGE CLOSED");
+                gw_page(GW_PG_SETUP);
+            }
+            return;
+        }
+        if (gw_st.sub && now - gw_st.said < 3000u)
+            return;                      /* (a stick that would not start: asked again every 3 s, the page still open) */
+        gw_st.rc = plat_sd_start();      /* (up to a second) */
+        if (gw_st.rc != 0) {
+            gw_st_why(gw_st.rc == SD_E_NOFS ? "FORMAT IT FAT32 OR EXFAT" : plat_sd_what(gw_st.rc));
+            gw_st.sub = 1;
+            gw_st.said = now;
+            return;
+        }
+        gw_st_why("READING");
+        gw_st_go(GW_ST_READ, now);
+        break;
+    case GW_ST_READ:                     /* the folder in one frame, then a file a frame */
+        if (gw_st.sub == 0) {
+            gw_st_read_dir();
+            gw_st.nr = 0;
+            gw_st.sub = 1;
+            return;
+        }
+        if (gw_st.sub - 1 < gw_st.nf) {
+            int f = gw_st.sub - 1;
+            gw_st.sub++;
+            if (gw_st_read_file(f)) {    /* (not a library file we read: left out) */
+                int j;
+                for (j = f; j + 1 < gw_st.nf; j++)
+                    gw_st.f[j] = gw_st.f[j + 1];
+                for (j = 0; j < gw_st.nr; j++)
+                    if (gw_st.r[j].file > f)
+                        gw_st.r[j].file--;
+                gw_st.nf--;
+                gw_st.sub--;
+            }
+            gw_st_shut();
+            return;
+        }
+        gw_st_why(gw_st.nf ? "" : "NO AFTERGLOW SOUNDS ON IT");
+        gw_st.row = gw_st.top = 0;
+        gw_st_go(GW_ST_LIST, now);
+        break;
+    case GW_ST_MAKE:
+        gw_st_make(now);
+        break;
+    default:
+        break;
+    }
+#else
+    (void)in;
+#endif
+}
+
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     uint8_t a[56];
@@ -1355,6 +1915,8 @@ static void gw_link(uint32_t now)
         }
     }
     m = plat_usb_host_msg();
+    if (gw_stick_on())                   /* (0.10) the port is the stick's: its page says what it does */
+        m = USBH_MSG_NONE;
     if (m == USBH_MSG_MIDI) {
         const char *nm = plat_usb_host_name();
         app_say("USB PAD", nm && nm[0] ? nm : "LINKED");
@@ -1469,7 +2031,7 @@ static void gw_pad(uint32_t now)
     int set;
     if (FM1B_BLE_CENTRAL && btdev_ready())
         to = TO_BLE_DEV;
-    else if (plat_usb_host_state() == USBH_CONNECTED)
+    else if (plat_usb_host_state() == USBH_CONNECTED && !gw_stick_on())   /* (0.10: not the stick) */
         to = TO_USB;
     if (to != gw_pad_to) {               /* linked, gone, or moved from one way in to the other */
         if (gw_pad_to) {
@@ -1482,6 +2044,7 @@ static void gw_pad(uint32_t now)
         apad_hook = agrid_hook;
         if (to) {
             apad_link(1, now);
+            apad_named(to == TO_USB ? plat_usb_host_name() : FM1B_BLE_CENTRAL ? btdev_name() : "");   /* (0.10) a Lightpad */
             agrid_link(1, now);
         }
     }
@@ -1562,10 +2125,10 @@ static void gw_link_text(gw_txt *o, uint32_t now)    /* the pad's link in a line
 /* ------------------------------------------------------------------ setup --- */
 /* (with a ROLI pad linked, MPE, BEND RANGE, SLIDE, KEY, SCALE, GRID OCTAVE, PAD FEEL and PAD NOTES go to the pad too) */
 enum { GW_S_KPRESS, GW_S_MPE, GW_S_BEND, GW_S_SLIDE, GW_S_KEY, GW_S_SCALE, GW_S_GOCT, GW_S_FEEL, GW_S_PNOTES, GW_S_VEL,
-       GW_S_SENS, GW_S_CLICK, GW_S_BLE, GW_S_AUTO, GW_S_USB, GW_S_BANK, GW_S_ABOUT, GW_S_N };
+       GW_S_SENS, GW_S_CLICK, GW_S_BLE, GW_S_AUTO, GW_S_USB, GW_S_BANK, GW_S_STICK, GW_S_ABOUT, GW_S_N };
 static const char *const GW_S_NAME[GW_S_N] = {"KEY PRESSURE", "MPE", "BEND RANGE", "SLIDE", "KEY", "SCALE", "GRID OCTAVE",
                                               "PAD FEEL", "PAD NOTES", "KEY VELOCITY", "KEY PRESSURE FEEL", "CLICK",
-                                              "BLUETOOTH", "AUTO LINK", "USB PORT", "SAMPLE BANK", "VERSION"};
+                                              "BLUETOOTH", "AUTO LINK", "USB PORT", "SAMPLE BANK", "USB STICK", "VERSION"};
 static const char *const GW_FEEL[3] = {"SOFT", "MEDIUM", "FIRM"};
 
 static int32_t gw_step(uint8_t *p, int32_t d, int32_t max)   /* a setting moved by d within 0..max */
@@ -1678,6 +2241,13 @@ static void gw_item(int it, int32_t d, gw_txt *o)
         } else {
             gw_ts(o, "NONE");
         }
+        break;
+    case GW_S_STICK:                                 /* (0.10) the bank made of a USB stick's sounds: KNOB 1 opens its page */
+        if (d) {
+            gw_stick_open(plat_ms());
+            d = 0;
+        }
+        gw_ts(o, "KNOB 1: ITS SOUNDS");
         break;
     default:
         gw_ts(o, "FM-1 " APP_VERSION);
@@ -1937,6 +2507,13 @@ static void gw_turn(int enc, int32_t e, uint32_t now)
 {
     int sel = agp_st.sel & 3;
     gw_txt t;
+    if (gw_ui.page == GW_PG_STICK) {                 /* (0.10) SELECT: the row; KNOB 1: its sound in or out */
+        if (enc == EN_SELECT)
+            gw_st_select(e);
+        else if (enc == EN_K1)
+            gw_st_knob(e);
+        return;
+    }
     if (gw_ui.page == GW_PG_SETUP) {
         if (enc == EN_SELECT) {
             gw_ui.row = (uint8_t)clamp((int32_t)gw_ui.row + e, 0, GW_S_N - 1);
@@ -2007,10 +2584,17 @@ static void gw_turn(int enc, int32_t e, uint32_t now)
 
 static void gw_page(int page)
 {
+    if (gw_ui.page == GW_PG_STICK && page != GW_PG_STICK) {   /* (0.10) the stick's page left: the port back */
+        if (gw_st.st == GW_ST_MAKE) {
+            app_say("WAIT", "THE BANK IS BEING MADE");
+            return;
+        }
+        gw_stick_close(plat_ms());
+    }
     gw_ui.page = (uint8_t)page;
     gw_ui.all = 1;
-    app_say(page == GW_PG_LINK ? "PAD LINK" : page == GW_PG_SETUP ? "SETUP" : page == GW_PG_CHECK ? "PAD CHECK" : APP_NAME,
-            page == GW_PG_LINK ? "SAVE LINKS" : page == GW_PG_SETUP ? "SELECT + KNOB 1" : page == GW_PG_CHECK ? "PLAY THE PAD" : "");
+    app_say(page == GW_PG_LINK ? "PAD LINK" : page == GW_PG_SETUP ? "SETUP" : page == GW_PG_CHECK ? "PAD CHECK" : page == GW_PG_STICK ? "USB STICK" : APP_NAME,
+            page == GW_PG_LINK ? "SAVE LINKS" : page == GW_PG_SETUP ? "SELECT + KNOB 1" : page == GW_PG_CHECK ? "PLAY THE PAD" : page == GW_PG_STICK ? "LOOKING" : "");
 }
 
 /* OCT- / OCT+: the keys an octave down or up, and the pad's grid with them (its lights move). FX held: the key a
@@ -2220,7 +2804,7 @@ static void gw_input(uint32_t now)
                 gw_ui.home_t = now | 1u;
             } else if (!gw_ui.home_long && gw_ui.home_t) {
                 if (gw_ui.page != GW_PG_MAIN)
-                    gw_page(GW_PG_MAIN);
+                    gw_page(gw_ui.page == GW_PG_STICK ? GW_PG_SETUP : GW_PG_MAIN);
                 else
                     gw_kpage(1);
             }
@@ -2232,6 +2816,9 @@ static void gw_input(uint32_t now)
                 gw_ui.fx_used = 0;
             else if (!gw_ui.fx_used && !gw_tfx_used)
                 gw_fx_page();
+        } else if (k == B_SAVE && gw_ui.page == GW_PG_STICK) {   /* (0.10) the stick's page: the bank of its sounds */
+            if (!down)
+                gw_stick_save(now);
         } else if (k == B_SAVE && (!down || gw_ui.page != GW_PG_LINK)) {   /* (0.9) tapped: the settings, when it
                                                        * comes up; held: the loops too (below) */
             if (down) {
@@ -3588,7 +4175,9 @@ static void gw_draw_status(uint32_t now, int all)
     uint32_t h = 2166136261u, cpu = plat_cpu_pct();
     gw_txt a, b, c;
     gw_t0(&a);
-    if (gw_ui.page == GW_PG_SETUP) {
+    if (gw_ui.page == GW_PG_STICK) {             /* (0.10) */
+        gw_ts(&a, gw_st.st == GW_ST_MAKE ? "MAKING THE BANK" : gw_st.st == GW_ST_LIST ? "SELECT, KNOB 1: IN OR OUT" : "HOME: BACK");
+    } else if (gw_ui.page == GW_PG_SETUP) {
         gw_ts(&a, "SELECT: ROW, KNOB 1: VALUE");
     } else if (gw_ui.page == GW_PG_LINK) {
         gw_ts(&a, "GLO: SETUP");
@@ -3609,7 +4198,14 @@ static void gw_draw_status(uint32_t now, int all)
         }
     }
     gw_t0(&b);
-    if (gw_ui.page == GW_PG_SETUP) {
+    if (gw_ui.page == GW_PG_STICK) {
+        if (gw_st.st == GW_ST_MAKE && agl_merge_all(&gw_st.m)) {
+            gw_ti(&b, (int32_t)(agl_merge_done(&gw_st.m) * 100u / agl_merge_all(&gw_st.m)));
+            gw_ts(&b, " %");
+        } else if (gw_st.st == GW_ST_LIST && gw_st.np) {
+            gw_ts(&b, "SAVE: MAKE IT");
+        }
+    } else if (gw_ui.page == GW_PG_SETUP) {
         gw_ts(&b, gw_dirty ? "SAVE KEEPS IT" : "HOME: BACK");
     } else {
         if (agp_st.tp_count > 0) {               /* (0.4) the loops: the count-in's beats, or the bar and the beat */
@@ -3646,6 +4242,26 @@ static void gw_draw_status(uint32_t now, int all)
         return;
     gw_ui.sta_t = now;
     gw_link_text(&a, now);
+    if (gw_ui.page == GW_PG_STICK) {     /* (0.10) the picks: how they fit, or the page's news */
+        gw_t0(&a);
+        if (gw_st.why[0]) {
+            gw_ts(&a, gw_st.why);
+        } else if (gw_st.np && gw_st.st == GW_ST_LIST) {
+            gw_ti(&a, gw_st.np);
+            gw_ts(&a, gw_st.np == 1 ? " SOUND" : " SOUNDS");
+            if (!gw_st.fit) {
+                gw_ts(&a, ": TOO MANY, TAKE ONE OUT");
+            } else if (gw_st.gone) {
+                gw_ts(&a, ": THE KEPT LOOPS WOULD GO");
+            } else {
+                gw_ts(&a, ", ");
+                gw_ti(&a, (int32_t)(gw_st.fit * 100u / (gw_bk_cap ? gw_bk_cap : 1u)));
+                gw_ts(&a, " % OF THE ROOM");
+            }
+        } else if (gw_st.st == GW_ST_LIST) {
+            gw_ts(&a, "KNOB 1 PUTS A SOUND IN");
+        }
+    }
     gw_t0(&c);
     if (ag_voice_limit < AG_VOICES) {    /* voices were shed to keep the sound whole */
         gw_ts(&c, "MAX ");
@@ -3691,7 +4307,7 @@ static void gw_draw_head(uint32_t now, int all)
         int32_t x = cv_text(6, 5, &FONT_B, gw_ui.msg[0], C_WHITE);
         cv_text(x + 7, 5, &FONT_B, gw_ui.msg[1], C_HI);
     } else {
-        cv_text(6, 5, &FONT_B, gw_ui.page == GW_PG_LINK ? "PAD LINK" : gw_ui.page == GW_PG_SETUP ? "SETUP" : gw_ui.page == GW_PG_CHECK ? "PAD CHECK" : APP_NAME,
+        cv_text(6, 5, &FONT_B, gw_ui.page == GW_PG_LINK ? "PAD LINK" : gw_ui.page == GW_PG_SETUP ? "SETUP" : gw_ui.page == GW_PG_CHECK ? "PAD CHECK" : gw_ui.page == GW_PG_STICK ? "USB STICK" : APP_NAME,
                 C_WHITE);
         cv_text(234 - text_w(&FONT_B, k.t), 5, &FONT_B, k.t, C_HI);
     }
@@ -3812,6 +4428,10 @@ static void gw_check_text(int row, gw_txt *l, gw_txt *r)
         break;
     case 1:
         gw_ts(l, "SET UP, GRID");
+        if (gw_pad_to && apad.kind == APAD_KIND_OTHER) {   /* (0.10) a LUMI keyboard, say: its notes play, nothing sent */
+            gw_ts(r, "NOT A LIGHTPAD: LEFT AS IT IS");
+            break;
+        }
         gw_ts(r, gw_pad_to ? ANS[clamp(apad.answers, 0, 3)] : "-");
         if (gw_pad_to) {
             gw_ts(r, ", ");
@@ -3873,6 +4493,51 @@ static void gw_draw_check(int all)
     }
 }
 
+/* (0.10) the USB stick's page: its packs, each followed by its sounds (IN: picked for the bank); before the stick is
+ * read, what it needs */
+static void gw_draw_stick(int all)
+{
+    static const char *const CAT[7] = {"KEYS", "PLUCK", "BASS", "LEAD", "PAD", "FX", "KIT"};
+    int i;
+    if (gw_st.st != GW_ST_LIST && gw_st.st != GW_ST_MAKE) {
+        gw_row(0, gw_st.st == GW_ST_READ ? "READING THE STICK" : gw_st.st == GW_ST_CLOSE ? "THE PORT GOES BACK" : "PLUG IN A USB STICK",
+               "", 1, all);
+        gw_row(1, gw_st.why[0] || gw_st.st != GW_ST_LOOK ? gw_st.why : "NOTHING FOUND YET", "", 0, all);
+        gw_row(2, "IT NEEDS POWER: A POWERED HUB,", "", 0, all);
+        gw_row(3, "OR AN OTG Y-CABLE AND A CHARGER", "", 0, all);
+        gw_row(4, "ITS SOUNDS: THE FOLDER AFTERGLOW,", "", 0, all);
+        gw_row(5, "MADE ON THE PC: AGBANK STICK", "", 0, all);
+        gw_row(6, "HOME: BACK", "", 0, all);
+        return;
+    }
+    for (i = 0; i < GW_ROWS; i++) {
+        int row = gw_st.top + i, k, f = gw_st_at(row, &k);
+        gw_txt l, r;
+        gw_t0(&l);
+        gw_t0(&r);
+        if (f < 0) {
+            gw_row(i, "", "", 0, all);
+            continue;
+        }
+        if (k < 0) {                     /* a pack: how many of its sounds are in */
+            int j, in = 0;
+            for (j = 0; j < gw_st.f[f].n; j++)
+                in += gw_st.r[gw_st.f[f].first + j].in;
+            gw_ts(&l, gw_st.f[f].name);
+            gw_ti(&r, in ? in : gw_st.f[f].n);
+            gw_ts(&r, in ? " IN" : gw_st.f[f].n == 1 ? " SOUND" : " SOUNDS");
+        } else {
+            const uint8_t c = gw_st.r[gw_st.f[f].first + k].cat;
+            gw_ts(&l, "   ");
+            gw_ts(&l, gw_st.r[gw_st.f[f].first + k].name);
+            if (gw_st.r[gw_st.f[f].first + k].in)
+                gw_ts(&r, "IN, ");
+            gw_ts(&r, CAT[c < 7u ? c : 0u]);
+        }
+        gw_row(i, l.t, r.t, row == gw_st.row, all);
+    }
+}
+
 static void gw_draw(uint32_t now)
 {
     int all = gw_ui.all, i;
@@ -3899,6 +4564,8 @@ static void gw_draw(uint32_t now)
         gw_draw_link(all);
     } else if (gw_ui.page == GW_PG_CHECK) {
         gw_draw_check(all);
+    } else if (gw_ui.page == GW_PG_STICK) {
+        gw_draw_stick(all);
     } else {
         gw_draw_setup(all);
     }
@@ -3930,6 +4597,7 @@ void app_frame(void)
     gw_speaker = (uint8_t)(plat_headphones() == 0);
     ag_prm.speaker = gw_speaker && !plat_usb_audio_rec();   /* (the speaker's voice: not in a computer's recording) */
     gw_input(now);
+    gw_stick_tick(now);                  /* (0.10) the USB stick's page: the port, the library, a bank being made */
     gw_keep_tick(now);                   /* (0.9) SAVE held: the loops kept, once they stopped */
     gw_link(now);
     gw_pad(now);
@@ -3956,6 +4624,8 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
     gw_ui.fx_n = gw_fx_tn;               /* (the last slot touch is not news after a power-on) */
     memset(&gw_bk, 0, sizeof gw_bk);     /* (a bank's write under way: gone with the power) */
     memset(&gw_kp, 0, sizeof gw_kp);     /* (0.9) a keep asked for: gone too (the copy kept stays in the flash) */
+    memset(&gw_st, 0, sizeof gw_st);     /* (0.10) the stick's page: closed */
+    gw_st.open_f = -1;
     gw_kp.last = -1;
     gw_ui.say_n = agp_st.say_n;          /* (the player's last word is not news after a power-on) */
     memset(gw_pi, 0, sizeof gw_pi);
@@ -4077,6 +4747,28 @@ int app_expect(const char *what, int *got)
         *got = apad.answers;
     else if (!strcmp(what, "pad_sent"))             /* SysEx messages sent to the pad */
         *got = (int)apad.sent_n;
+    else if (!strcmp(what, "stick_state"))          /* (0.10) the USB stick's page: GW_ST_* (0 off .. 4 list, 5 making) */
+        *got = gw_st.st;
+    else if (!strcmp(what, "stick_files"))          /* library files read */
+        *got = gw_st.nf;
+    else if (!strcmp(what, "stick_sounds"))         /* their sounds listed */
+        *got = gw_st.nr;
+    else if (!strcmp(what, "stick_picks"))
+        *got = gw_st.np;
+    else if (!strcmp(what, "stick_fit"))            /* the bank's bytes as fitted (0: too big) */
+        *got = (int)gw_st.fit;
+    else if (!strcmp(what, "stick_beside"))         /* fitted beside the loops kept */
+        *got = gw_st.beside;
+    else if (!strcmp(what, "stick_rc"))             /* plat_sd_start's last answer (0: the stick's files read) */
+        *got = gw_st.rc;
+    else if (!strcmp(what, "stick_row"))
+        *got = gw_st.row;
+    else if (!strncmp(what, "stick_step", 10)) {    /* a pick's step (stick_stepN: pick N, from 0; -1: no such pick) */
+        int k = atoi(what + 10);
+        *got = k >= 0 && k < gw_st.np ? gw_st.pk[k].step : -1;
+    }
+    else if (!strcmp(what, "pad_kind"))             /* (0.10) 0 asking, 1 a Lightpad, 2 another device (left alone) */
+        *got = apad.kind;
     else if (!strcmp(what, "pad_heard"))
         *got = (int)apad.heard_n;
     else if (!strcmp(what, "pad_side"))
