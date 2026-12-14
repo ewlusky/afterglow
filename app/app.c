@@ -94,6 +94,8 @@ static struct {
     uint32_t surf_n, surf_t;             /* MIDI messages from a pad, and when their count last moved */
     uint32_t side_n;                     /* the pad's side button presses passed on to the player */
     uint32_t home_t, arp_t, seq_t;       /* when HOME, ARP, SEQ went down (0: not held) */
+    uint32_t save_t;                     /* (0.9) when SAVE went down (0: not held); held long enough: the loops kept */
+    uint8_t save_long;
     uint32_t ch_n, ch_t;                 /* the player's chords, as last seen, and when the last one came (it flashes) */
     uint32_t h_head, h_pad, h_knob, h_sta, h_stb, h_tile[AG_TRACKS], h_row[GW_ROWS];   /* what each strip shows */
     uint32_t leds;                       /* the buttons' bright lights last set (a test reads them) */
@@ -677,6 +679,219 @@ static void gw_bk_said(const char *a, int32_t pct)   /* the bank's news on the s
     app_say("SAMPLE BANK", t.t);
 }
 
+/* ------------------------------------------------------------ the loops kept (0.9) --- */
+/* SAVE held: the settings, and the loops (ag_play.h agp_keep_*: each track's layers, laps and touches), kept through a
+ * power-off. Their place: the second extra window (PLAT_XDATA1, 0xE5000..0xFBFFF) from its top sector down, the first
+ * 0xF00 bytes of each (the update loader's rule, as the bank's): 23 sectors, 88 KB, more than the loops' memory ever
+ * holds (65 KB). No install erases that window and no other firmware of Evan's keeps anything there, so the loops stay
+ * through another firmware and back. The sample bank fills the same window from the bottom up when it is big, and the
+ * bank comes first: a bank written over the kept loops' sectors forgets them (and says so), and the loops take the
+ * sectors a bank leaves; when those are too few, SAVE held says so and keeps the settings alone.
+ * One copy: a header (the image's bytes, a CRC-32 of them, the sectors, its own CRC) at the top sector's start, written
+ * last, after the bytes were read back and checked. The header's sector is erased first, so a power cut while they are
+ * written leaves no loops kept (the flash has no room for two copies beside a bank). The loops stop while they are
+ * written (an erase silences the sound for 8-17 ms) and play on from the top after; nothing starts a layer meanwhile
+ * (the tick stands down). At power-on they come back stopped: PLAY plays them. SAVE held with no loop forgets the
+ * loops kept before. Over USB (F0 7D 41 47, for tests and a computer's tools): KEEP 06 keeps the loops without the
+ * settings, answered 16 status (0 kept, 1 they changed, 2 the flash refused, 3 no room, 4 none to keep: the kept ones
+ * forgotten, 5 busy); FORGET 07, answered 17 status. */
+#define GW_KP_TOP (PLAT_XDATA1_HI - 0x1000u)             /* 0xFB000: the copy's first sector, its header at its start */
+#define GW_KP_SECS ((PLAT_XDATA1_HI - PLAT_XDATA1_LO) >> 12)   /* 23 */
+#define GW_KP_USE 0xF00u                                 /* of a sector (as the bank's) */
+#define GW_KP_HEAD 32u
+#define GW_KP_MAGIC 0x504B4741u                          /* "AGKP" */
+#define GW_KP_HOLD 600u                                  /* ms SAVE is held for the loops */
+enum { GW_KP_KEPT, GW_KP_CHANGED, GW_KP_FLASH, GW_KP_NOROOM, GW_KP_NONE, GW_KP_BUSY };
+typedef struct {
+    uint32_t magic, len, crc, secs, rsv[3];
+    uint32_t hcrc;                                       /* of the 28 bytes before it */
+} gw_kp_head;
+static struct {
+    uint8_t step;                        /* 1: asked, the loops asked to stop; kept at the frame that finds them stopped */
+    uint8_t was, sx, back;               /* they played; asked over USB (no settings, an answer); came back at power-on */
+    uint32_t t;                          /* when asked */
+    uint32_t hush;                       /* the player's LOOPS STOP / PLAY not shown until then (the keep's own words) */
+    int32_t last;                        /* the last keep's result (GW_KP_*; -1 none yet) */
+} gw_kp = {0, 0, 0, 0, 0, 0, -1};
+
+static uint32_t gw_kp_sec(uint32_t i) { return GW_KP_TOP - (i << 12); }   /* the copy's sector i (0: the top one) */
+static uint32_t gw_kp_secs_for(uint32_t len) { return (GW_KP_HEAD + len + GW_KP_USE - 1u) / GW_KP_USE; }
+static uint32_t gw_kp_crc(uint32_t len)  /* the CRC-32 of the image's len bytes, as the flash holds them */
+{
+    uint32_t crc = 0, o = GW_KP_HEAD, end = GW_KP_HEAD + len;
+    while (o < end) {
+        uint32_t i = o / GW_KP_USE, j = o - i * GW_KP_USE, k = GW_KP_USE - j;
+        const uint8_t *p = plat_data(gw_kp_sec(i) + j);
+        if (!p)
+            return ~crc;
+        if (k > end - o)
+            k = end - o;
+        crc = agb_crc32(crc, p, k);
+        o += k;
+    }
+    return crc;
+}
+static const gw_kp_head *gw_kp_now(void) /* the copy kept: its header when it is whole (its CRC too), else 0 */
+{
+    const gw_kp_head *h = (const gw_kp_head *)(const void *)plat_data(GW_KP_TOP);
+    if (!h || h->magic != GW_KP_MAGIC || h->hcrc != agb_crc32(0, (const uint8_t *)h, 28u) || !h->len ||
+        h->len > GW_KP_SECS * GW_KP_USE - GW_KP_HEAD || h->secs != gw_kp_secs_for(h->len) || gw_kp_crc(h->len) != h->crc)
+        return 0;
+    return h;
+}
+static int gw_kp_get(void *ctx, uint32_t off, void *dst, uint32_t n)   /* the image's bytes from the flash */
+{
+    uint8_t *d = (uint8_t *)dst;
+    uint32_t o = GW_KP_HEAD + off;
+    (void)ctx;
+    while (n) {
+        uint32_t i = o / GW_KP_USE, j = o - i * GW_KP_USE, k = GW_KP_USE - j;
+        const uint8_t *p = i < GW_KP_SECS ? plat_data(gw_kp_sec(i) + j) : 0;
+        if (!p)
+            return -1;
+        if (k > n)
+            k = n;
+        memcpy(d, p, k);
+        d += k;
+        o += k;
+        n -= k;
+    }
+    return 0;
+}
+static uint32_t gw_kp_room(void)         /* the sectors the loops may have: from the top down to the sample bank's last */
+{
+    uint32_t ph, room;
+    if (gw_bk.writing)
+        return 0;                        /* (a bank being written may want them all) */
+    if (ag_bank_sounds() <= 0 || gw_bk_at(gw_bk_h.total - 1u, &ph, &room) || ph < PLAT_XDATA1_LO)
+        return GW_KP_SECS;
+    return (GW_KP_TOP - (ph & ~0xFFFu)) >> 12;
+}
+static int gw_kp_forget(void)            /* no loops kept: 0 = none now */
+{
+    const uint32_t *w = (const uint32_t *)(const void *)plat_data(GW_KP_TOP);
+    uint32_t i;
+    if (!w)
+        return -1;
+    for (i = 0; i < GW_KP_HEAD / 4u; i++)
+        if (w[i] != 0xFFFFFFFFu)
+            return plat_data_erase(GW_KP_TOP);   /* (the header's sector: the rest is nothing without it) */
+    return 0;
+}
+static int gw_keep_write(void)           /* the loops into the flash (the main loop, the loops stopped): GW_KP_* */
+{
+    static uint8_t buf[256];             /* (a page of the flash at a time) */
+    gw_kp_head nh;
+    uint32_t lk, need, secs, i, crc = 0;
+    int size, n;
+    lk = plat_lock();                    /* (the audio interrupt owns the loops: it waits while they are read) */
+    size = agp_keep_size();
+    plat_unlock(lk);
+    if (size < 0)
+        return GW_KP_CHANGED;
+    if (size == 0)
+        return gw_kp_forget() ? GW_KP_FLASH : GW_KP_NONE;
+    need = GW_KP_HEAD + (uint32_t)size;
+    secs = gw_kp_secs_for((uint32_t)size);
+    if (secs > gw_kp_room())
+        return GW_KP_NOROOM;
+    if (plat_data_erase(GW_KP_TOP))      /* the header's sector first: from here no loops are kept until the end */
+        return GW_KP_FLASH;
+    for (i = 0; i < secs; i++) {
+        uint32_t lo = i * GW_KP_USE, hi = lo + GW_KP_USE, at;   /* the sector's bytes of the copy */
+        if (i && plat_data_erase(gw_kp_sec(i)))
+            return GW_KP_FLASH;
+        if (lo < GW_KP_HEAD)
+            lo = GW_KP_HEAD;             /* (the header's room stays erased until the end) */
+        if (hi > need)
+            hi = need;
+        for (at = lo; at < hi; at += (uint32_t)n) {
+            n = (int)(hi - at > sizeof buf ? sizeof buf : hi - at);
+            lk = plat_lock();
+            if (agp_keep_read(at - GW_KP_HEAD, buf, n) != n)
+                n = -1;
+            plat_unlock(lk);
+            if (n < 0)
+                return GW_KP_CHANGED;
+            if (plat_data_write(gw_kp_sec(i) + (at - i * GW_KP_USE), buf, (uint32_t)n))
+                return GW_KP_FLASH;
+            crc = agb_crc32(crc, buf, (uint32_t)n);
+        }
+    }
+    lk = plat_lock();
+    n = agp_keep_size();
+    plat_unlock(lk);
+    if (n != size)
+        return GW_KP_CHANGED;
+    if (gw_kp_crc((uint32_t)size) != crc)
+        return GW_KP_FLASH;              /* (read back: what the flash holds) */
+    memset(&nh, 0, sizeof nh);
+    nh.magic = GW_KP_MAGIC;
+    nh.len = (uint32_t)size;
+    nh.crc = crc;
+    nh.secs = secs;
+    nh.hcrc = agb_crc32(0, (const uint8_t *)&nh, 28u);
+    if (plat_data_write(GW_KP_TOP, &nh, sizeof nh) || gw_kp_now() == 0)
+        return GW_KP_FLASH;
+    return GW_KP_KEPT;
+}
+static int gw_kp_busy(void) { return agp_st.tp_run || agp_st.tp_count > 0 || agp_st.lp_rec >= 0; }
+static void gw_keep_ask(uint32_t now, int sx)   /* SAVE held (or KEEP over USB): the loops stop, then they are kept */
+{
+    if (gw_kp.step) {
+        if (sx)
+            gw_bk_status(0x16, GW_KP_BUSY);
+        return;
+    }
+    gw_kp.step = 1;
+    gw_kp.sx = (uint8_t)sx;
+    gw_kp.t = now;
+    gw_kp.was = (uint8_t)(agp_st.tp_run != 0);
+    gw_kp.hush = now + 400u;
+    if (gw_kp_busy())
+        gw_post(PE_TRANSPORT, 0, 0);     /* (what is being laid closes as REC closes it: kept too) */
+    app_say("KEEPING", "THE LOOPS");
+}
+static void gw_keep_tick(uint32_t now)   /* (the main loop) the loops stopped: kept now */
+{
+    int rc, st = 0;
+    if (!gw_kp.step || (gw_kp_busy() && now - gw_kp.t < 500u))
+        return;
+    gw_kp.step = 0;
+    if (gw_kp_busy()) {                  /* (PLAY again before they stopped) */
+        rc = GW_KP_CHANGED;
+    } else {
+        gw_tick_on = 0;                  /* (REC and PLAY wait while the flash is written: nothing lays a layer) */
+        if (!gw_kp.sx)
+            st = gw_store();
+        rc = gw_keep_write();
+        gw_tick_on = 1;
+        if (gw_kp.was) {
+            gw_kp.hush = plat_ms() + 400u;
+            gw_post(PE_TRANSPORT, 1, 0);
+        }
+    }
+    gw_kp.last = rc;
+    if (gw_kp.sx)
+        gw_bk_status(0x16, (uint8_t)rc);
+    if (rc == GW_KP_KEPT)
+        app_say("LOOPS KEPT", gw_kp.sx ? "" : st ? "SETTINGS NOT SAVED" : "+ SETTINGS");
+    else if (rc == GW_KP_NONE)
+        app_say(gw_kp.sx ? "NO LOOPS KEPT" : st ? "SAVE FAILED" : "SETTINGS SAVED", "NO LOOPS TO KEEP");
+    else
+        app_say("LOOPS NOT KEPT", rc == GW_KP_NOROOM ? "NO ROOM: SAMPLE BANK" : rc == GW_KP_CHANGED ? "TRY AGAIN" : "THE FLASH REFUSED");
+}
+static void gw_keep_load(void)           /* power-on: the loops kept, stopped */
+{
+    const gw_kp_head *h = gw_kp_now();
+    uint32_t lk;
+    if (!h)
+        return;
+    lk = plat_lock();
+    gw_kp.back = (uint8_t)agp_keep_load_from(gw_kp_get, 0, h->len);
+    plat_unlock(lk);
+}
+
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     uint8_t a[56];
@@ -726,7 +941,14 @@ int app_sysex(const uint8_t *p, uint32_t n)
         gw_bk.crc = gw_g32(p + 9);
         gw_bk.said = 0;
         gw_bk.writing = 1;
-        gw_bk_said(0, 0);
+        {                                            /* (0.9) a bank that reaches the loops kept: they go */
+            const gw_kp_head *kh = gw_kp_now();
+            if (kh && !gw_bk_at(total - 1u, &ph, &room) && ph >= PLAT_XDATA1_LO &&
+                (ph & ~0xFFFu) >= gw_kp_sec(kh->secs - 1u) && gw_kp_forget() == 0)
+                app_say("KEPT LOOPS GONE", "THE BANK NEEDS THE ROOM");
+            else
+                gw_bk_said(0, 0);
+        }
         gw_bk_status(0x12, 0);
         break;
     }
@@ -815,6 +1037,12 @@ int app_sysex(const uint8_t *p, uint32_t n)
         gw_bk_status(0x15, 0);
         break;
     }
+    case 0x06:                                       /* (0.9) KEEP: the loops without the settings (answered once kept) */
+        gw_keep_ask(plat_ms(), 1);
+        break;
+    case 0x07:                                       /* FORGET: no loops kept */
+        gw_bk_status(0x17, (uint8_t)(gw_kp.step ? GW_KP_BUSY : gw_kp_forget() ? GW_KP_FLASH : 0));
+        break;
     default:
         break;
     }
@@ -829,6 +1057,7 @@ void app_init(void)
     gw_load();
     gw_apply();
     agp_init(44100.0f);
+    gw_keep_load();                                  /* (0.9) the loops kept with SAVE held, stopped */
     if (plat_cpu2_set(1) == 0)
         gw_two = 1;                                  /* else one core does it all */
 }
@@ -964,10 +1193,10 @@ static void gw_player_says(void)
         app_say("NO LOOPS", "");
         return;
     case SAY_PLAY:
-        app_say("LOOPS", "PLAY");
-        return;
     case SAY_STOP:
-        app_say("LOOPS", "STOP");
+        if ((int32_t)(gw_kp.hush - plat_ms()) > 0)  /* (0.9) the keep stops them and plays them on: its own words */
+            return;
+        app_say("LOOPS", code == SAY_PLAY ? "PLAY" : "STOP");
         return;
     default:
         return;
@@ -2003,6 +2232,21 @@ static void gw_input(uint32_t now)
                 gw_ui.fx_used = 0;
             else if (!gw_ui.fx_used && !gw_tfx_used)
                 gw_fx_page();
+        } else if (k == B_SAVE && (!down || gw_ui.page != GW_PG_LINK)) {   /* (0.9) tapped: the settings, when it
+                                                       * comes up; held: the loops too (below) */
+            if (down) {
+                gw_ui.save_t = now | 1u;
+                gw_ui.save_long = 0;
+            } else {
+                if (gw_ui.save_t && !gw_ui.save_long) {
+                    if (gw_store() == 0)
+                        app_say("SAVED", "");
+                    else
+                        app_say("SAVE", "FAILED");
+                }
+                gw_ui.save_t = 0;
+                gw_ui.save_long = 0;
+            }
         } else if (!down || k == B_REC || k == B_PLAY) {   /* (REC and PLAY: the tick's) */
             continue;
         } else if (k == B_SEL || k == B_ENV || k == B_LFO || k == B_EDIT) {
@@ -2016,13 +2260,8 @@ static void gw_input(uint32_t now)
                 gw_post(PE_SELECT, tr, 0);
                 gw_say_track(tr);
             }
-        } else if (k == B_SAVE) {                    /* the settings; on the link page: link the pad picked */
-            if (gw_ui.page == GW_PG_LINK)
-                gw_link_save();
-            else if (gw_store() == 0)
-                app_say("SAVED", "");
-            else
-                app_say("SAVE", "FAILED");
+        } else if (k == B_SAVE) {                    /* on the link page: link the pad picked */
+            gw_link_save();
         } else if (k == B_GLO) {
             gw_page((gw_ui.page + 1) % GW_PG_N);
         } else if (k == B_OCTDN) {
@@ -2042,6 +2281,11 @@ static void gw_input(uint32_t now)
     if (agp_st.ch_n != gw_ui.ch_n) {                 /* a chord was played: the CHORDS page flashes its name */
         gw_ui.ch_n = agp_st.ch_n;
         gw_ui.ch_t = now | 1u;
+    }
+    if (gw_ui.save_t && !gw_ui.save_long && (int32_t)(now - gw_ui.save_t) >= (int32_t)GW_KP_HOLD) {   /* (0.9) SAVE held:
+                                                       * the loops kept too */
+        gw_ui.save_long = 1;
+        gw_keep_ask(now, 0);
     }
     if (gw_ui.home_t && !gw_ui.home_long && (int32_t)(now - gw_ui.home_t) >= 600) {   /* HOME held: what the pad sends, as it sends it */
         gw_ui.home_long = 1;
@@ -3675,6 +3919,8 @@ void app_ui_init(void)
         if (gw_set.usb_host)
             gw_usb_host(1);
         gw_hunt(plat_ms());
+        if (gw_kp.back)                              /* (0.9) the loops kept came back */
+            app_say("LOOPS BACK", "PLAY PLAYS THEM");
     }
 }
 
@@ -3684,6 +3930,7 @@ void app_frame(void)
     gw_speaker = (uint8_t)(plat_headphones() == 0);
     ag_prm.speaker = gw_speaker && !plat_usb_audio_rec();   /* (the speaker's voice: not in a computer's recording) */
     gw_input(now);
+    gw_keep_tick(now);                   /* (0.9) SAVE held: the loops kept, once they stopped */
     gw_link(now);
     gw_pad(now);
     gw_player_says();
@@ -3708,6 +3955,8 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
     gw_tfx_used = 0;
     gw_ui.fx_n = gw_fx_tn;               /* (the last slot touch is not news after a power-on) */
     memset(&gw_bk, 0, sizeof gw_bk);     /* (a bank's write under way: gone with the power) */
+    memset(&gw_kp, 0, sizeof gw_kp);     /* (0.9) a keep asked for: gone too (the copy kept stays in the flash) */
+    gw_kp.last = -1;
     gw_ui.say_n = agp_st.say_n;          /* (the player's last word is not news after a power-on) */
     memset(gw_pi, 0, sizeof gw_pi);
     gw_dirty = 0;
@@ -3914,6 +4163,25 @@ int app_expect(const char *what, int *got)
         else
             return 0;
     }
+    else if (!strcmp(what, "kept")) {                /* (0.9) the bytes of the loops kept (-1: none) */
+        const gw_kp_head *h = gw_kp_now();
+        *got = h ? (int)h->len : -1;
+    } else if (!strcmp(what, "keepsame")) {          /* the loops now are byte for byte the copy kept (1) */
+        static uint8_t a[GW_KP_SECS * GW_KP_USE], b[GW_KP_SECS * GW_KP_USE];
+        const gw_kp_head *h = gw_kp_now();
+        uint32_t lk = plat_lock();
+        int n = agp_keep_save(a, (int)sizeof a);
+        plat_unlock(lk);
+        *got = h && n > 0 && (uint32_t)n == h->len && !gw_kp_get(0, 0, b, h->len) && !memcmp(a, b, h->len);
+    } else if (!strcmp(what, "keeprc"))              /* the last keep's result (GW_KP_*; -1: none since the start) */
+        *got = gw_kp.last;
+    else if (!strcmp(what, "keepsecs")) {            /* the sectors the copy kept takes (0: none) */
+        const gw_kp_head *h = gw_kp_now();
+        *got = h ? (int)h->secs : 0;
+    } else if (!strcmp(what, "keeproom"))            /* the sectors the loops may have (the sample bank's leave) */
+        *got = (int)gw_kp_room();
+    else if (!strcmp(what, "back"))                  /* the loops kept came back at power-on */
+        *got = gw_kp.back;
     else if (!strcmp(what, "chn"))                   /* chords played */
         *got = (int)agp_st.ch_n;
     else if (!strcmp(what, "chroot"))                /* the last chord's root note (-1: none) */

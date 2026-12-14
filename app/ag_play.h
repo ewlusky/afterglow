@@ -243,4 +243,18 @@ int   agp_scr_chord(int track, int d, int cx, int32_t *note, uint32_t *ivs);
    note an octave over the chords' up two octaves, low to high; -> how many (at most max), 0 on a kit */
 int   agp_strings(int track, int32_t *notes, int max);
 
+/* ---- (0.9) the loops kept: as bytes, through a power-off (the FM-1's flash, SAVE held) or a page that reloads (the
+   iPad's storage). Only closed loops: nothing while a take or a layer is being laid or a count-in runs. The image is
+   versioned ("AGLK" 1, ag_loops.h has its layout); one loaded replaces every loop, and they come back stopped (PLAY
+   plays them from the top). The caller holds the audio off (the FM-1: plat_lock; the iPad: inside the worklet) ---- */
+int   agp_keep_size(void);                                /* the image's bytes; 0: no loop; -1: one is being laid */
+int   agp_keep_read(uint32_t off, void *dst, int n);      /* its bytes from off: how many (fewer at its end, 0 past it) */
+int   agp_keep_save(uint8_t *out, int cap);               /* the whole image: its size, 0 no loop, -1 being laid, -2
+                                                             cap too small */
+int   agp_keep_load(const uint8_t *in, int n);            /* the loops from an image, in place of any: 1 done; 0 not an
+                                                             image of ours, or a damaged one (then no loop at all) */
+typedef int (*agp_keep_get)(void *ctx, uint32_t off, void *dst, uint32_t n);   /* the image's bytes: 0 = read */
+int   agp_keep_load_from(agp_keep_get get, void *ctx, uint32_t n);   /* the same, read through get (the FM-1's flash
+                                                             keeps it in pieces) */
+
 #endif
