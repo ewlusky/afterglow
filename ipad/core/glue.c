@@ -354,6 +354,7 @@ EXPORT("g_pad_link") void g_pad_link(int on, unsigned ms)
 {
   apad_hook = agrid_hook;
   apad_link(on, ms);
+  apad_named("Lightpad");                      /* (lightpad.js links only a port named Lightpad: no topology asked first) */
   agrid_link(on, ms);
   pad_feel = -1;
 }
