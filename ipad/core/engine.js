@@ -99,6 +99,8 @@ export class Engine {
   snap(s) { for (const cb of this.snapCbs) cb(s); }
   fromWorklet(d) {
     if (d instanceof Float32Array) { this.snap(d); return; }
+    if (d && d.capL) { this.capPush(d.capL, d.capR); return; }
+    if (d && d.capEnd) { if (this.capDone) this.capDone(); return; }
     if (d && d.slot != null) { const w = this.waits.get(d.slot); if (w) { this.waits.delete(d.slot); w(!!d.ok); } }
   }
 
@@ -161,6 +163,7 @@ export class Engine {
         L.set(new Float32Array(X.memory.buffer, X.g_out_l(), n), o);
         R.set(new Float32Array(X.memory.buffer, X.g_out_r(), n), o);
       }
+      if (this.cap && this.capScript) this.capPush(L, R);
       since += L.length;
       if (since >= ctx.sampleRate / 30) { since = 0; this.snap(new Float32Array(X.memory.buffer, X.g_snap(), this.snapLen).slice()); }
     };
@@ -170,6 +173,35 @@ export class Engine {
       else if (evs && evs.clear != null) { X.g_pcm_clear(evs.clear); for (const [a, n] of this.mem[evs.clear] || []) this.heap.release(a, n); this.mem[evs.clear] = []; }
     } } };
     this.mode = 'script';
+  }
+  // ---- BOUNCE: what plays, kept as it plays (16-bit stereo, at most maxSecs), then a WAV file -----------------------
+  get bouncing() { return !!(this.cap && this.cap.on); }
+  get bounceSecs() { return this.cap ? this.cap.frames / this.cap.rate : 0; }
+  bounceStart(maxSecs = 600) {
+    if (!this.ctx || !this.node) return false;
+    this.cap = { on: true, rate: this.ctx.sampleRate, parts: [], frames: 0, max: Math.round(maxSecs * this.ctx.sampleRate), full: false };
+    if (this.mode === 'script') this.capScript = true; else this.node.port.postMessage({ cap: 1 });
+    return true;
+  }
+  capPush(L, R) {                                  // floats -> 16-bit, interleaved, with a little noise to dither
+    const c = this.cap; if (!c || !c.on) return;
+    const n = Math.min(L.length, c.max - c.frames);
+    if (n <= 0) { c.full = true; return; }
+    const o = new Int16Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      const a = L[i] * 32767 + Math.random() - Math.random(), b = R[i] * 32767 + Math.random() - Math.random();
+      o[2 * i] = a > 32767 ? 32767 : a < -32768 ? -32768 : Math.round(a);
+      o[2 * i + 1] = b > 32767 ? 32767 : b < -32768 ? -32768 : Math.round(b);
+    }
+    c.parts.push(o); c.frames += n;
+  }
+  // -> a WAV Blob (null: nothing was kept)
+  async bounceStop() {
+    const c = this.cap; if (!c || !c.on) return null;
+    if (this.mode === 'script') this.capScript = false;
+    else await new Promise((res) => { const t = setTimeout(res, 1000); this.capDone = () => { clearTimeout(t); res(); }; this.node.port.postMessage({ cap: 0 }); });
+    this.capDone = null; c.on = false; this.cap = null;
+    return c.frames ? wavBlob(c.parts, c.frames, c.rate) : null;
   }
   latencyMs() {
     if (!this.ctx) return 0;
@@ -277,6 +309,15 @@ function applyEv(E, ev) {
 export function hex(c) { return '#' + ((c >>> 0) & 0xffffff).toString(16).padStart(6, '0'); }
 
 // The snapshot's layout (glue.c g_snap)
+// a 16-bit stereo WAV from interleaved parts
+export function wavBlob(parts, frames, rate) {
+  const h = new DataView(new ArrayBuffer(44)), bytes = frames * 4;
+  const tag = (o, t) => { for (let i = 0; i < 4; i++) h.setUint8(o + i, t.charCodeAt(i)); };
+  tag(0, 'RIFF'); h.setUint32(4, 36 + bytes, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 2, true); h.setUint32(24, rate, true);
+  h.setUint32(28, rate * 4, true); h.setUint16(32, 4, true); h.setUint16(34, 16, true); tag(36, 'data'); h.setUint32(40, bytes, true);
+  return new Blob([h.buffer, ...parts], { type: 'audio/wav' });
+}
 export function readSnap(s, voices) {
   const v = [];
   for (let i = 0; i < voices; i++) {

@@ -1,14 +1,16 @@
-// AFTERGLOW for iPad 0.2 – NOISE's way of playing, grown up: the 5 x 5 grid in the sound's two colours (roots white,
+// AFTERGLOW for iPad 0.2.1 – NOISE's way of playing, grown up: the 5 x 5 grid in the sound's two colours (roots white,
 // notes out of the key dark but still playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
 // loop on each that you lay with one tap: a bar of clicks, then play; tap again and it closes on the bar line; tap again
 // for a layer over it; hold a second to take the last one off. The loops are AFTERGLOW's own (the FM-1's ag_loops.h):
 // they keep the touches, so they play through Smart Chords and the arp and follow the tempo.
 // 0.2: a Lightpad lit with this grid (lightpad.js, the FM-1's own driver), NOISE's way; its side button steps the tracks.
+// 0.2.1: BOUNCE (bounce.js): what plays, into a WAV file.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, LOOP, SAY, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
 import { Library } from './library.js';
 import { Lightpad, hookMidi, midiLabel, midiTitle } from './lightpad.js';
+import { bounceButton } from './bounce.js';
 
 const NT = 4;                                    // tracks (the engine's AG_TRACKS)
 const $ = (id) => document.getElementById(id);
@@ -298,6 +300,7 @@ $('playBtn').onclick = () => eng.post(PE.BTN_PLAY, 1, 0);
 $('undo').onclick = () => eng.post(PE.UNDO, st.sel, 0);
 opt($('click'), eng.clickNames(), st.click);
 $('click').onchange = (e) => { st.click = +e.target.value; eng.set(S.CLICK, 0, st.click); save(); };
+const bounce = bounceButton(eng, $('bounce'), 'AFTERGLOW');   // BOUNCE: what plays, into a WAV file (bounce.js)
 (function clearAll() {
   const b = $('clearAll'); let armed = 0;
   b.onclick = () => {
@@ -523,4 +526,4 @@ for (let t = 0; t < NT; t++) {                   // each track's own sound back 
 }
 addEventListener('resize', () => surface.layout());
 window.__afterglow = { eng, st, surface, select, setSound, setLib, get lib() { return lib; }, libCur, readSnap: (raw) => readSnap(raw, NV),
-  snap: () => snapS, info, lp };
+  snap: () => snapS, info, lp, bounce };

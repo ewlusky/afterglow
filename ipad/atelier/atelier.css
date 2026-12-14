@@ -28,6 +28,10 @@ input[type=range] { accent-color: var(--blue); }
 .vol input { width: 110px; }
 .midi { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 8px; padding: 4px 7px; }
 .midi.on { color: #0d0e13; background: #6fe6a0; border-color: #6fe6a0; }
+.bounce { font-size: 11px; font-weight: 800; letter-spacing: .04em; min-height: 0; padding: 4px 8px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.bounce.on { border-color: #ff5d6c; color: #fff; animation: bblink .8s infinite alternate; }
+.bounce.ready { background: #7199ff; border-color: #7199ff; color: #0d0e13; }
+@keyframes bblink { from { background: #3a1820; } to { background: #1f1d28; } }
 #main { display: flex; height: calc(100% - 58px - env(safe-area-inset-top)); }
 #modules { flex: 1 1 50%; display: flex; flex-direction: column; padding: 10px 10px 10px calc(10px + env(safe-area-inset-left)); min-width: 0; }
 #play { flex: 1 1 50%; display: flex; flex-direction: column; padding: 10px calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) 0; min-width: 0; }
