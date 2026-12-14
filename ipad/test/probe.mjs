@@ -31,21 +31,42 @@ console.log(`frames: ${st(env.fr)}`);
 console.log(`snapshots from the engine: ${st(env.sn)}`);
 
 const touch = await toucher(ctx, page);
+// while fingers play: the page's own stalls (a 5 ms interval's gaps), the engine's (gaps between its snapshots), and
+// per finger: its note sent, and the engine holding it (the snapshot's fingers)
 await page.evaluate(() => {
-  window.__snap = null; window.__atelier.eng.onSnap((s) => { window.__snap = Array.from(s); if (s[3] >= 1 && window.__t0 && !window.__tv) window.__tv = performance.now() - window.__t0; });
+  const W = window; W.__mon = { main: [], snap: [], t0: performance.now() };
+  let lastI = performance.now(), lastS = 0;
+  setInterval(() => { const t = performance.now(); if (t - lastI > 50) W.__mon.main.push([Math.round(lastI - W.__mon.t0), Math.round(t - lastI)]); lastI = t; }, 5);
+  window.__snap = null;
+  window.__atelier.eng.onSnap((s) => {
+    const t = performance.now();
+    if (lastS && t - lastS > 80) W.__mon.snap.push([Math.round(lastS - W.__mon.t0), Math.round(t - lastS)]);
+    lastS = t; window.__snap = Array.from(s);
+    if (s[3] >= 1 && W.__t0 && !W.__tv) W.__tv = t - W.__t0;
+  });
   const o = window.__atelier.surface.o, em = o.emit;
-  o.emit = (a, b, c) => { if ((a & 0xf0) === 0x90 && window.__t0 && !window.__ton) window.__ton = performance.now() - window.__t0; em(a, b, c); };
+  o.emit = (a, b, c) => { if ((a & 0xf0) === 0x90 && W.__t0 && !W.__ton) W.__ton = performance.now() - W.__t0; em(a, b, c); };
 });
 const grid = await page.locator('#grid').boundingBox(), G = await page.evaluate(() => window.__atelier.surface.G);
-const ton = [], tv = [];
-for (let k = 0; k < 8; k++) {
+const ton = [], tv = [], at = [];
+for (let k = 0; k < 16; k++) {
   const x = grid.x + G.x + (k % 5 + 0.5) * G.cell, y = grid.y + G.y + G.side - 2.5 * G.cell;
-  await page.evaluate(() => { window.__ton = 0; window.__tv = 0; window.__t0 = performance.now(); });
+  at.push(await page.evaluate(() => { window.__ton = 0; window.__tv = 0; window.__t0 = performance.now(); return Math.round(window.__t0 - window.__mon.t0); }));
   await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id: 50 + k }]);
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(800);
   const r = await page.evaluate(() => [window.__ton || -1, window.__tv || -1]);
   ton.push(r[0]); tv.push(r[1]);
-  await touch('touchEnd', []); await page.waitForTimeout(400);
+  await touch('touchEnd', []); await page.waitForTimeout(300);
 }
-console.log(`a finger to its note sent: ${st(ton)}; to the engine playing it: ${st(tv)} [${ton.map((x) => x.toFixed(0)).join(' ')}] [${tv.map((x) => x.toFixed(0)).join(' ')}]`);
+console.log(`a finger to its note sent: ${st(ton)}; to the engine holding it: ${st(tv)}`);
+console.log(`  fingers at [${at.join(' ')}] ms: sent [${ton.map((x) => x.toFixed(0)).join(' ')}], held [${tv.map((x) => x.toFixed(0)).join(' ')}]`);
+const mon = await page.evaluate(() => window.__mon);
+console.log(`  the page stalled (> 50 ms) ${mon.main.length} times: ${mon.main.map(([a, d]) => `${d} ms at ${a}`).join(', ') || 'never'}`);
+console.log(`  the engine's snapshots stalled (> 80 ms) ${mon.snap.length} times: ${mon.snap.map(([a, d]) => `${d} ms at ${a}`).join(', ') || 'never'}`);
+const rt = await page.evaluate(async () => {   // a message to the engine and its answer (keepSave: nothing to keep here)
+  const e = window.__atelier.eng, a = [];
+  for (let i = 0; i < 40; i++) { const t = performance.now(); await e.keepSave(); a.push(performance.now() - t); await new Promise((r) => setTimeout(r, 25)); }
+  return a;
+});
+console.log(`a message to the engine and back: ${st(rt)} [${rt.map((x) => x.toFixed(0)).join(' ')}]`);
 await browser.close();
