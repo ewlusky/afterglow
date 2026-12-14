@@ -1,0 +1,227 @@
+# AFTERGLOW FM-1 in the host simulator (0.10): a bank made on the FM-1 from a USB stick. A computer makes a library
+# file a pack (node tools/bank/agbank.mjs stick: every sound at seven sizes); build.sh host puts the made-up one of the
+# tests (agbank.mjs sticktest: TEST PACK ONE with TEST TONE, TEST KIT and TEST PAD; TEST PACK TWO with TEST BELL) in
+# AFTERGLOW/ on build/stick-fat.img (FAT32) and at the top of build/stick-exfat.img (exFAT); build/stick-raw.img has no
+# FAT. SETUP's USB STICK row (KNOB 1) opens the STICK page: a pad on the USB port gives way, the stick's packs and sounds
+# are listed, KNOB 1 puts them in, SAVE makes the bank, HOME leaves and the port is the pad's again. build.sh checks that
+# each bank made is the computer's merge of the same picks, byte for byte (build/stick-big.agb, build/stick-two.agb).
+# The simulator's port holds one device at a time: the pad is unplugged for the stick (behind the FM-1's hub the stick
+# is looked at first).
+wait 700
+master 4096
+listen
+expect bank_sounds 0
+expect stick_state 0
+# the pad on the USB port
+tap GLO
+expect page 1
+turn K1 1
+wait 50
+expect usb_host 1
+tap HOME
+expect page 0
+usbh plug Lightpad_Block_M
+wait 1300
+expect pad_to 1
+expect pad_kind 1
+# SETUP's USB STICK row: KNOB 1 opens the page; the pad's session ends and the port looks for a stick
+tap GLO
+tap GLO
+expect page 2
+turn SELECT 16
+turn K1 1
+wait 200
+expect page 4
+said USB STICK
+expect stick_state 2
+expect pad_to 0
+wait 1000
+expect stick_state 2
+shot looking.png
+# SAVE with nothing listed does nothing
+tap SAVE
+wait 50
+expect stick_state 2
+expect bank_sounds 0
+# the stick: two packs, four sounds
+usbh unplug
+usbdrive build/stick-fat.img
+wait 400
+expect stick_rc 0
+expect stick_state 4
+expect stick_files 2
+expect stick_sounds 4
+expect stick_picks 0
+shot listed.png
+# SAVE with no sound picked: says so
+tap SAVE
+wait 50
+said NO SOUNDS PICKED
+expect stick_state 4
+# KNOB 1 on a pack's row: all of its sounds in; then TEST BELL. Four sounds at their biggest size: 40024 bytes
+turn K1 1
+expect stick_picks 3
+turn SELECT 5
+expect stick_row 5
+turn K1 1
+expect stick_picks 4
+expect stick_fit 40024
+expect stick_step0 0
+expect stick_step3 0
+expect stick_beside 0
+# taken out and put in again: the order they were picked in is the bank's
+turn K1 -1
+expect stick_picks 3
+turn K1 1
+expect stick_picks 4
+shot picked.png
+# SAVE: the bank made, a piece a frame, its header last; then it plays
+tap SAVE
+wait 600
+expect stick_state 4
+expect bank_writing 0
+expect bank_sounds 4
+expect bank_total 40024
+said READY: 4 SOUNDS
+shot ready.png
+flash_dump build/stick-flash.bin
+# the stick pulled out: the page looks again, the list gone
+usbdrive out
+wait 200
+expect stick_state 2
+expect stick_files 0
+expect stick_picks 0
+expect bank_sounds 4
+# HOME: the page left, the port the pad's again
+tap HOME
+wait 300
+expect page 2
+expect stick_state 0
+usbh plug Lightpad_Block_M
+wait 1300
+expect pad_to 1
+expect pad_kind 1
+tap HOME
+expect page 0
+# the bank's first sound on track 1 (PRESET past the 31 built-in ones): a sample voice
+turn PRESET 31
+expect sound0 31
+key 7 down 100
+wait 300
+expect smp_live 1
+key 7 up
+wait 1500
+# a stick with no FAT: says so, and the page stays open until HOME
+tap GLO
+tap GLO
+expect page 2
+turn K1 1
+wait 200
+expect page 4
+usbh unplug
+usbdrive build/stick-raw.img
+wait 400
+expect stick_state 2
+expect stick_rc -10
+shot nofat.png
+usbdrive out
+wait 100
+# an exFAT stick with the packs at its top: TEST PAD, then TEST BELL; the bank before is gone, two sounds now
+usbdrive build/stick-exfat.img
+wait 3500
+expect stick_rc 0
+expect stick_state 4
+expect stick_files 2
+expect stick_sounds 4
+turn SELECT 3
+turn K1 1
+turn SELECT 2
+turn K1 1
+expect stick_picks 2
+expect stick_fit 27048
+tap SAVE
+wait 600
+expect bank_sounds 2
+expect bank_total 27048
+said READY: 2 SOUNDS
+flash_dump build/stick-flash2.bin
+usbdrive out
+wait 100
+tap HOME
+wait 300
+expect stick_state 0
+usbh plug Lightpad_Block_M
+wait 1300
+expect pad_to 1
+tap HOME
+# the loops kept (SAVE held) stay when the stick's bank fits beside them
+tap REC
+wait 2420
+key 7 down 100
+wait 300
+key 7 up
+wait 1650
+tap REC
+wait 600
+press SAVE
+wait 750
+release SAVE
+wait 50
+expect keeprc 0
+expect kept >0
+tap GLO
+tap GLO
+turn K1 1
+wait 200
+usbh unplug
+usbdrive build/stick-fat.img
+wait 400
+expect stick_state 4
+turn SELECT 1
+turn K1 1
+expect stick_picks 1
+expect stick_beside 1
+tap SAVE
+wait 400
+expect bank_sounds 1
+expect kept >0
+unsaid KEPT LOOPS GONE
+# the stick pulled out as SAVE is let go, before anything is erased: the bank there plays on
+turn SELECT 2
+turn K1 1
+expect stick_picks 2
+press SAVE
+release SAVE
+usbdrive out
+wait 100
+expect stick_state 2
+expect bank_sounds 1
+expect bank_writing 0
+usbdrive build/stick-fat.img
+wait 400
+expect stick_state 4
+expect stick_picks 0
+turn SELECT 1
+turn K1 1
+turn SELECT 2
+turn K1 1
+expect stick_picks 2
+# a stick pulled out while the bank is being made: no bank (its header went first), and the page looks again
+press SAVE
+release SAVE
+wait 40
+usbdrive out
+wait 200
+expect bank_sounds 0
+expect bank_writing 0
+expect stick_state 2
+said NO BANK NOW
+# no stick within a minute: the page closes by itself, the port the pad's again
+wait 61000
+said NO STICK FOUND
+expect page 2
+expect stick_state 0
+usbh plug Lightpad_Block_M
+wait 1300
+expect pad_to 1
+expect pad_kind 1

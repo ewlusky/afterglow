@@ -155,7 +155,7 @@ expect scale 2
 turn K1 -1
 expect scale 1
 turn SELECT 20
-expect row 16
+expect row 17
 shot setup_end.png
 tap HOME
 expect page 0

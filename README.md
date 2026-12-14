@@ -8,13 +8,14 @@ finger free to glide, press and slide. It takes what NOISE and ROLI Studio did w
 chip: a small synth engine with a touch matrix for every sound, three named macros a sound, kits, echo and room, ROLI
 Studio's fourteen touch effects, and Studio's two note modules, Smart Chords and the three-layer arp.
 
-Status: **0.9, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
+Status: **0.10, in development.** Not yet released. 0.2 added sample banks (your own sounds next to the built-in ones);
 0.3 the FX page (Studio's touch effects, punched in from the FM-1's top row of keys), Smart Chords on SEQ and Studio's
 three-layer arp on ARP; 0.4 a loop on every track, laid with REC and played with PLAY, in bars that line up, and 0.4.1
 the speaker's voice; 0.5 the pad's own screens (its side button held), TRACKS first; 0.6 CHORDS: the key's chords in
 seven columns and a strip of strings to strum; 0.7 ARP: the arp's three layers as lanes of steps, turned, thinned,
 filled and muted by touch while they play; 0.8 FX: four of the effects as XY zones, a quarter of the pad each; 0.9
-keeps the loops through a power-off (SAVE held).
+keeps the loops through a power-off (SAVE held); 0.10 makes the bank on the FM-1 from a USB stick, and leaves any
+device that is not a Lightpad (a LUMI keyboard) as it is.
 
 ## Playing it
 
@@ -41,8 +42,11 @@ keeps the loops through a power-off (SAVE held).
 The pad: a ROLI Lightpad Block (M) over Bluetooth MIDI, or on the USB port behind a powered hub. AFTERGLOW sets it up
 each time it links (MPE, bend range, slide, sensitivities, key, scale, grid) and loads its own program, AFTERGLOW GRID,
 into the pad's memory (never saved on the pad, never its firmware: unplugged, the pad runs its own program again).
-Any other MPE controller plays it too; a keyboard on MIDI channel 1 plays the selected track with its wheels and its
-sustain pedal.
+Only a Lightpad gets any of that: a device whose name doesn't say Lightpad is asked what it is first (ROLI's topology
+request) and set up only if its serial says LPB or LPM. A LUMI keyboard (ROLI Piano M), which keeps the same setting
+numbers as its transpose, mode and octave, is left as it is (PAD CHECK: NOT A LIGHTPAD), and so is a device that
+never answers. Any other MPE controller plays it too; a keyboard on MIDI channel 1 plays the selected track with its
+wheels and its sustain pedal.
 
 With nothing in the headphone jack the FM-1's speaker plays one channel, so AFTERGLOW sends it a mono mix in the
 speaker's own voice, the one PIKOVIBE, FMLOOP and FINGERPAINT use (`app/spk_voice.h`). The bass the speaker cannot
@@ -273,12 +277,34 @@ firmware may write over that flash, and then AFTERGLOW simply has no bank until 
 computer that made it and the FM-1 it was written to: nothing of it belongs in a repository or a build. SETUP's SAMPLE
 BANK row shows the one there.
 
+### From a USB stick (0.10)
+
+The bank can also be made on the FM-1 itself, from a USB stick, with no computer at hand. Once, on the computer:
+
+- `node tools/bank/agbank.mjs stick PACKS OUT [PACK ..]` makes a library file a pack, `OUT/AFTERGLOW/<pack>.agl`,
+  from the NOISE packs under `PACKS` (or the ones named): every sound there that has its samples, each made at seven
+  sizes (from 22 kHz with all its zones down to a small one), so the FM-1 can fit any 16 of them without coding a
+  thing. `stickinfo` says what a library file holds.
+- Copy the folder `AFTERGLOW` to the top of a stick formatted FAT32 or exFAT.
+
+On the FM-1: the stick on the USB port with power, behind a powered hub or on an OTG Y-cable with a charger (the
+FM-1's port gives none). SETUP, row USB STICK, KNOB 1: the STICK page. The port is the stick's while the page is open
+(a pad on it gives way and links again after; no computer meanwhile). Every pack and its sounds are listed: SELECT
+moves, KNOB 1 right puts a sound in (on a pack's row, all of its sounds), left takes it out; the foot says how much of
+the room they take. SAVE makes the bank: each sound at the biggest of its sizes that lets them all fit, in the order
+they were picked, copied a piece at a time (the old bank goes first, the header is written last and the whole is
+checked, as from the computer). It fits beside loops kept with SAVE held when it can; when it can't, the foot says
+the kept loops would go. HOME leaves; with no stick found in a minute the page closes by itself. The FM-1 makes exactly
+the bank `agbank.mjs merge OUT.agb CAP LIB.agl N ..` makes on the computer, byte for byte (`build.sh host` checks it).
+The library files are made from the sounds you own and stay on your computer and your stick, as a bank does.
+
 ## Building
 
 - `sh build.sh check`: the engine, the player, the chords, the arp and the loops on the bench (a C compiler and Node: a made-up
   test bank is coded by `tools/bank`, then decoded and played by the engine). `PAD=1` adds the pad's program, compiled and run in ROLI's own
   LittleFoot VM (g++ and git).
-- `sh build.sh host`: the app in fm1-base's host simulator, its scripts in `app/tests`.
+- `sh build.sh host`: the app in fm1-base's host simulator, its scripts in `app/tests` (`bench/mkstick.c` makes the
+  FAT32 and exFAT stick images that `15_stick.txt` plugs in).
 - `sh build.sh package`: the FM-1 package (JieLi's toolchain; `.github/workflows/fm1-build.yml` does it on GitHub).
 
 Built on [fm1-base](https://github.com/charlesvestal/fm1-base) by Charles Vestal and felucca-bsp by Leo Kuroshita

@@ -25,8 +25,14 @@ extern const uint8_t APAD_ID[APAD_N];
 #define APAD_UNKNOWN (-1000)
 
 enum { APAD_ASK_NOT_YET, APAD_ASK_YES, APAD_ASK_API, APAD_ASK_NO };   /* does the pad answer what we ask? */
+/* (0.10) what the device that linked is: only a Lightpad gets AFTERGLOW's settings and its program. ROLI's other BLOCKS
+   take the same setting numbers for other things and keep them (a LUMI keyboard, now the ROLI Piano M: 5 is its
+   transpose, 20 its mode, 4 its octave), and a MIDI keyboard of anyone's has no use for ROLI's SysEx */
+enum { APAD_KIND_ASKING, APAD_KIND_PAD, APAD_KIND_OTHER };
 typedef struct {
   int32_t linked;                     /* a pad is linked */
+  int32_t kind;                       /* APAD_KIND_*: its name says Lightpad, or ROLI's topology does (its serial) */
+  char serial[17];                    /* the block's serial, as its topology gave it ("LPM...": a Lightpad M) */
   int32_t answers;                    /* APAD_ASK_* */
   int32_t got[APAD_N];                /* what the pad said it has (APAD_UNKNOWN: not said yet) */
   uint32_t side_n;                    /* side button presses seen */
@@ -36,6 +42,9 @@ typedef struct {
 extern apad_state_t apad;
 
 void apad_link(int on, uint32_t ms);  /* a pad linked (1) or went away (0): everything is sent again on the next link */
+void apad_named(const char *name);    /* the linked device's own name (its USB product string, its Bluetooth name): with
+                                         "Lightpad" in it, the pad at once; else it is asked what it is (ROLI's topology:
+                                         a serial LPB or LPM is a Lightpad), and what does not answer in 2 s is not one */
 void apad_want(int item, int32_t v);  /* the value AFTERGLOW wants on the pad; it goes out when it differs */
 int  apad_next(uint32_t ms, uint8_t *out);   /* the next SysEx to send now (its length, at most 24), 0: nothing yet */
 void apad_rx(const uint8_t *m, int n, uint32_t ms);   /* a whole SysEx (F0 .. F7) that came from the pad */

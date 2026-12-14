@@ -4,7 +4,8 @@
 # the felucca-bsp commit that fm1-base itself pins.
 #   sh build.sh check       the sound engine and the player on the bench (bench/): a C compiler and Node. Every
 #                           sound's loudness, DC, ending and NaNs; every macro and touch heard; a stress run; the
-#                           player's checks; the chords', the arp's and the loops'; a sample bank made by tools/bank, played. With PAD=1 also the pad's program
+#                           player's checks; the chords', the arp's and the loops'; a sample bank made by tools/bank, played;
+#                           a bank made of a USB stick's library as the FM-1 makes it (0.10). With PAD=1 also the pad's program
 #                           in ROLI's own VM (pad/: needs g++ and git)
 #   sh build.sh prepare     fetch fm1-base and felucca-bsp into work/fm1-base (once)
 #   sh build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler, Node and Python 3 with Pillow;
@@ -56,6 +57,8 @@ check() {
     # shellcheck disable=SC2086
     $CC $F -DAG_NOTE_HOOK=lt_note -I "$HERE/app" -o "$HERE/build/looptest" "$HERE/bench/looptest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
+    $CC $F -I "$HERE/app" -o "$HERE/build/sticktest" "$HERE/bench/sticktest.c" "$HERE/app/ag_stick.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -c -o "$HERE/build/ag_pad.o" "$HERE/app/ag_pad.c"
     # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -c -o "$HERE/build/ag_grid.o" "$HERE/app/ag_grid.c"
@@ -88,6 +91,16 @@ check() {
         echo "  node tools/bank/agbank.mjs test build/test.agb && node tools/bank/agbank.mjs hosttest build/test.agb > app/tests/5_bank.txt" >&2
         exit 1
     }
+    echo "== (0.10) a bank made on the FM-1 from a USB stick's library: its fit and merge against the computer's, then played"
+    rm -rf "$HERE/build/stick"
+    node "$HERE/tools/bank/agbank.mjs" sticktest "$HERE/build/stick"
+    L1="$HERE/build/stick/AFTERGLOW/TEST PACK ONE.agl"
+    L2="$HERE/build/stick/AFTERGLOW/TEST PACK TWO.agl"
+    node "$HERE/tools/bank/agbank.mjs" merge "$HERE/build/stick-big.agb" 386304 "$L1" 0 "$L1" 1 "$L1" 2 "$L2" 0
+    node "$HERE/tools/bank/agbank.mjs" merge "$HERE/build/stick-small.agb" 40000 "$L1" 0 "$L1" 1 "$L1" 2 "$L2" 0
+    "$HERE/build/sticktest" "$L1" "$L2" "$HERE/build/stick-big.agb" "$HERE/build/stick-small.agb"
+    node "$HERE/tools/bank/agbank.mjs" wav "$HERE/build/stick-big.agb" "$HERE/build/stickwav"
+    "$HERE/build/bench" bank "$HERE/build/stick-big.agb" "$HERE/build/stickwav"
     echo "== the page that writes a bank from Chrome (tools/bank/send.html) against agb.mjs and a stand-in FM-1"
     node "$HERE/tools/bank/sendcheck.mjs" "$HERE/build/test.agb"
     if [ "${PAD:-0}" = 1 ]; then
@@ -110,6 +123,20 @@ host)
     rm -rf "$OUT"
     mkdir -p "$OUT" "$HERE/build"
     node "$HERE/tools/bank/agbank.mjs" test "$HERE/build/test.agb"   # (5_bank.txt puts it into the flash: "data")
+    # (0.10) 15_stick.txt's USB sticks: the made-up library in AFTERGLOW/ on a FAT32 one, at the top of an exFAT one, and
+    # one with no FAT; the computer's merges of the same picks, which the flash must hold byte for byte after
+    "${CC:-cc}" -std=c99 -O1 -DFF_USE_MKFS=1 -DFM1B_SD_EXFAT=1 -I "$B/lib" -o "$HERE/build/mkstick" "$HERE/bench/mkstick.c"
+    rm -rf "$HERE/build/stick" "$HERE"/build/stick-*.img "$HERE"/build/stick-flash*.bin
+    node "$HERE/tools/bank/agbank.mjs" sticktest "$HERE/build/stick"
+    L1="$HERE/build/stick/AFTERGLOW/TEST PACK ONE.agl"
+    L2="$HERE/build/stick/AFTERGLOW/TEST PACK TWO.agl"
+    "$HERE/build/mkstick" "$HERE/build/stick-fat.img" 40 fat32 "AFTERGLOW/TEST PACK ONE.agl=$L1" "AFTERGLOW/TEST PACK TWO.agl=$L2"
+    "$HERE/build/mkstick" "$HERE/build/stick-exfat.img" 8 exfat "TEST PACK ONE.agl=$L1" "TEST PACK TWO.agl=$L2"
+    "$HERE/build/mkstick" "$HERE/build/stick-fat.img" ls AFTERGLOW
+    "$HERE/build/mkstick" "$HERE/build/stick-exfat.img" ls ""
+    head -c 2097152 /dev/zero > "$HERE/build/stick-raw.img"
+    node "$HERE/tools/bank/agbank.mjs" merge "$HERE/build/stick-big.agb" 386304 "$L1" 0 "$L1" 1 "$L1" 2 "$L2" 0
+    node "$HERE/tools/bank/agbank.mjs" merge "$HERE/build/stick-two.agb" 386304 "$L1" 2 "$L2" 0
     for t in "$HERE"/app/tests/*.txt; do
         n=$(basename "$t" .txt)
         mkdir -p "$OUT/$n"
@@ -117,14 +144,23 @@ host)
         (cd "$HERE" && "$HERE/app/build/host/afterglow_host" "$t" "$OUT/$n") 2>&1 | tee -a "$OUT/host.log" || true
     done
     "$(py)" "$HERE/tools/wavstat.py" "$OUT"/*/*.wav | tee -a "$OUT/host.log" || true
+    for m in "stick-flash.bin stick-big.agb" "stick-flash2.bin stick-two.agb"; do   # (0.10) the banks the FM-1 made
+        set -- $m
+        node -e '
+            const fs = require("fs"), [f, b] = process.argv.slice(1), d = fs.readFileSync(f), w = fs.readFileSync(b);
+            const at = 0x97000, same = Buffer.compare(d.subarray(at, at + w.length), w) === 0;
+            console.log(same ? `host: ${b.split("/").pop()}: the bank the FM-1 made from the stick is the one the computer made, byte for byte (${w.length} bytes)`
+                             : `FAIL ${b.split("/").pop()}: the bank the FM-1 made from the stick is not the one the computer made`);
+        ' "$HERE/build/$1" "$HERE/build/$2" 2>&1 | tee -a "$OUT/host.log" || echo "FAIL $1: no flash dump" | tee -a "$OUT/host.log"
+    done
     n=$(grep -c '^host: ' "$OUT/host.log" || true)
-    want=$(ls "$HERE"/app/tests/*.txt | wc -l)
+    want=$(( $(ls "$HERE"/app/tests/*.txt | wc -l) + 2 ))   # (the scripts, and the two banks made from a stick)
     if grep -q '^FAIL' "$OUT/host.log" || [ "$n" != "$want" ]; then
         echo "build.sh: the host simulator's checks failed ($n of $want scripts ran to their end):" >&2
         grep '^FAIL' "$OUT/host.log" >&2 || true
         exit 1
     fi
-    echo "build.sh: $want scripts, every check passed" ;;
+    echo "build.sh: $((want - 2)) scripts and the stick's two banks, every check passed" ;;
 package)
     prepare
     rm -f "$HERE"/app/build/*.fwsc
