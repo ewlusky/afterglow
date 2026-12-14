@@ -163,6 +163,21 @@ static int gw_same(const char *a, const char *b)
     }
     return *a == *b;
 }
+static uint32_t gw_slen(const char *s)   /* (0.10) strlen and strcmp: the FM-1's build has no C library's */
+{
+    uint32_t n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+static int gw_scmp(const char *a, const char *b)
+{
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return (int)(uint8_t)*a - (int)(uint8_t)*b;
+}
 static uint32_t gw_h(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }
 static uint32_t gw_hs(uint32_t h, const char *s)
 {
@@ -1143,7 +1158,7 @@ static void gw_st_read_dir(void)         /* the stick's library files, sorted by
             continue;
         gw_st.root = (uint8_t)pass;
         while (gw_st.nf < GW_ST_FILES && f_readdir(&d, &fi) == FR_OK && fi.fname[0]) {
-            uint32_t n = (uint32_t)strlen(fi.fname);
+            uint32_t n = gw_slen(fi.fname);
             const char *x = fi.fname + (n > 4u ? n - 4u : 0u);
             if ((fi.fattrib & AM_DIR) || n < 5u || n >= GW_ST_NAME || x[0] != '.' || (x[1] | 0x20) != 'a' ||
                 (x[2] | 0x20) != 'g' || (x[3] | 0x20) != 'l')
@@ -1154,7 +1169,7 @@ static void gw_st_read_dir(void)         /* the stick's library files, sorted by
         f_closedir(&d);
     }
     for (i = 1; i < gw_st.nf; i++)       /* (by name: as a computer lists them) */
-        for (j = i; j > 0 && strcmp(gw_st.f[j - 1].file, gw_st.f[j].file) > 0; j--) {
+        for (j = i; j > 0 && gw_scmp(gw_st.f[j - 1].file, gw_st.f[j].file) > 0; j--) {
             char t[GW_ST_NAME];
             memcpy(t, gw_st.f[j].file, GW_ST_NAME);
             memcpy(gw_st.f[j].file, gw_st.f[j - 1].file, GW_ST_NAME);
@@ -1211,7 +1226,7 @@ static void gw_st_name(char *o)          /* the bank's name: its sounds' pack, o
 {
     int i, j, u = 0;
     for (i = 0; i < gw_st.np; i++) {     /* (packs counted by name, as the computer counts them) */
-        for (j = 0; j < i && strcmp(gw_st.f[gw_st.pk[j].file].name, gw_st.f[gw_st.pk[i].file].name); j++)
+        for (j = 0; j < i && !gw_same(gw_st.f[gw_st.pk[j].file].name, gw_st.f[gw_st.pk[i].file].name); j++)
             ;
         if (j == i)
             u++;
@@ -1224,7 +1239,7 @@ static void gw_st_name(char *o)          /* the bank's name: its sounds' pack, o
         if (u > 1) {
             gw_ts(&t, " +");
             gw_ti(&t, u - 1);
-            keep = 31u - (uint32_t)strlen(t.t);
+            keep = 31u - t.n;
         }
         for (n = 0; n < keep && a[n]; n++)
             o[n] = a[n];
@@ -1232,7 +1247,7 @@ static void gw_st_name(char *o)          /* the bank's name: its sounds' pack, o
             n--;
         o[n] = 0;
         if (u > 1)
-            memcpy(o + n, t.t, strlen(t.t) + 1u);
+            memcpy(o + n, t.t, t.n + 1u);
     }
 }
 
