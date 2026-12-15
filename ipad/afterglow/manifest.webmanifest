@@ -1,7 +1,7 @@
 {
   "name": "AFTERGLOW",
   "short_name": "AFTERGLOW",
-  "description": "NOISE's way of playing on the iPad: the grid, four tracks, a loop on each (test build)",
+  "description": "NOISE's way of playing on the iPad and the iPhone: the grid, four tracks, a loop on each (test build)",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

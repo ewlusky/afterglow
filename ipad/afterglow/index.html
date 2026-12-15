@@ -15,7 +15,7 @@
 </head>
 <body>
 <header id="top">
-  <div class="brand">AFTERGLOW <span class="ver">0.3.1</span></div>
+  <div class="brand">AFTERGLOW <span class="ver">0.4</span></div>
   <div class="sound">
     <button id="prev" aria-label="Previous sound">&#9664;</button>
     <button id="soundBtn"><span id="soundTrack" class="tbadge">1</span><span id="soundSwatch"></span><span id="soundName">…</span><span id="soundCat"></span></button>
@@ -34,7 +34,8 @@
       <button id="playBtn" class="tbig">&#9654; PLAY</button>
       <button id="recBtn" class="tbig rec" aria-label="Record on the selected track: tap to record or close, hold a second to undo">&#9679; REC</button>
       <button id="undo">UNDO</button>
-      <div class="posbox"><div id="pos" class="pos">STOPPED</div><div id="mem" class="mem"></div></div>
+      <div class="posbox"><div id="pos" class="pos">STOPPED</div><div id="mem" class="mem hidden"><span class="wide">LOOP </span><span id="memTxt"></span></div></div>
+      <button id="mix" class="toggle mixbtn" aria-label="MIX: each track's macros, level, mute and clear, with the key and the tempo, in place of the grid">MIX</button>
       <label class="pick">CLICK <select id="click"></select></label>
       <button id="bounce" class="bounce" title="BOUNCE: what plays, into a WAV file (tap to start, tap to stop, tap to save)">BOUNCE</button>
       <button id="clearAll" class="clearall">CLEAR ALL</button>
@@ -66,24 +67,25 @@
   <p class="h">Your own sounds</p>
   <p>Tap <b>+ ADD SOUNDS</b> and pick zip files in the Files app: NOISE sound packs, drum kits rendered to WAV (with a
   <i>renders.json</i>), or any zip of <i>.sfz</i> instruments with their samples. Several at once is fine.</p>
-  <p>They are kept on this iPad, in this browser's storage for this site, and nothing is uploaded. ATELIER on the same
-  site sees the same ones, so sounds added there are here too. Safari and the MIDIWeb Browser keep separate copies.</p>
+  <p>They are kept on this device, in this browser's storage for this site, and nothing is uploaded. ATELIER on the same
+  site sees the same ones, so sounds added there are here too. Safari, the Home Screen app and the MIDIWeb Browser each
+  keep their own.</p>
 </div></template>
 <div id="importing" class="importing hidden"><div class="box"><div class="txt">Reading…</div><div class="bar"><div class="fill"></div></div><div class="small">Keep this page open until it is done.</div></div></div>
 <div id="note" class="note hidden" role="status"></div>
 <div id="start" class="start">
   <div class="card">
     <div class="logo">AFTERGLOW</div>
-    <p>NOISE's way of playing, on the iPad: the grid in your sound's colours, four tracks, and a loop on each.
-    Test build 0.3.1: your loops are still there after a reload, and if the sound stops (the iPad locked, another app
-    took it), your next tap brings it back. BOUNCE turns what you play into a WAV file.</p>
+    <p>NOISE's way of playing, on the iPad and the iPhone: the grid in your sound's colours, four tracks, and a loop
+    on each. Test build 0.4: it fits an iPhone. There, MIX swaps the grid for each track's macros and level.</p>
     <ul class="how">
       <li>Tap a track's square to record: a bar of clicks, then play on the grid.</li>
       <li>Tap it again and the loop closes on the nearest bar line.</li>
       <li>Tap again for a layer over it. Hold it a second to take the last layer off.</li>
     </ul>
     <button id="go">Tap to start</button>
-    <p class="small">Everything plays on this iPad; nothing is sent anywhere. For a Lightpad or a MIDI keyboard, open this page in the MIDIWeb Browser app: a Lightpad then lights up with this grid, and its side button steps the tracks.</p>
+    <p id="homeHint" class="small home hidden">In Safari, tap Share, then Add to Home Screen: from there it opens full screen, like an app.</p>
+    <p class="small">Everything plays on this device; nothing is sent anywhere. For a Lightpad or a MIDI keyboard, open this page in the MIDIWeb Browser app: a Lightpad then lights up with this grid, and its side button steps the tracks.</p>
   </div>
 </div>
 <script type="module" src="afterglow.js"></script>

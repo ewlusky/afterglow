@@ -7,6 +7,7 @@
 // 0.2.1: BOUNCE (bounce.js): what plays, into a WAV file.
 // 0.3: the loops kept through a reload (the engine's image of them, as the FM-1 keeps them through a power-off).
 // 0.3.1: the sound back on the next tap after iPadOS paused it (engine.js).
+// 0.4: an iPhone (afterglow.css): the grid as wide as the screen under the four tracks' squares; MIX swaps it for the mixer.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, LOOP, SAY, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
@@ -228,12 +229,12 @@ for (let t = 0; t < NT; t++) {
   const d = document.createElement('div'); d.className = 'trk'; d.dataset.t = t;
   d.innerHTML = `<button class="thead" aria-label="Play track ${t + 1}"><span class="trow"><span class="tnum">${t + 1}</span><span class="tdots"><i class="dch" title="CHORDS"></i><i class="darp" title="ARP"></i></span></span><span class="tname"></span></button>
     <div class="clipwrap"><canvas class="clip" aria-label="Track ${t + 1}'s loop: tap to record, tap again to close it; hold a second to take the last layer off"></canvas></div>
-    <div class="tinfo"></div>
+    <div class="tinfo"><span class="i1"></span><span class="is"></span><span class="i2"></span></div>
     <div class="macs">${[0, 1, 2].map((i) => `<div class="mac" data-i="${i}"><span class="ml"></span><div class="mb"><div class="mf"></div></div></div>`).join('')}</div>
     <div class="fader" aria-label="Track ${t + 1}'s level"><div class="ffill"></div><div class="vu"></div></div>
     <div class="tbtns"><button class="mute" aria-label="Mute track ${t + 1}">M</button><button class="clr" aria-label="Clear track ${t + 1}'s loop">&#10005;</button></div>`;
   $('tracks').appendChild(d);
-  const e = { el: d, head: d.querySelector('.thead'), name: d.querySelector('.tname'), clip: d.querySelector('.clip'), info: d.querySelector('.tinfo'),
+  const e = { el: d, head: d.querySelector('.thead'), name: d.querySelector('.tname'), clip: d.querySelector('.clip'), info: [...d.querySelectorAll('.tinfo span')],
     fader: d.querySelector('.fader'), fill: d.querySelector('.ffill'), vu: d.querySelector('.vu'), mute: d.querySelector('.mute'), clr: d.querySelector('.clr'),
     dch: d.querySelector('.dch'), darp: d.querySelector('.darp'), macs: [...d.querySelectorAll('.mac')], vuv: 0, down: 0, armClr: 0 };
   trk.push(e);
@@ -361,6 +362,13 @@ $('arp').onclick = () => { const t = st.sel, tr = st.tracks[t]; tr.arp ^= 1; eng
   const up = () => { eng.post(PE.SUSTAIN, 0, 0); b.classList.remove('on'); };
   b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
 })();
+// MIX (a phone only: the stylesheet shows the button there): the mixer in place of the grid, and back. Not kept: the
+// page opens on the grid.
+$('mix').onclick = () => {
+  const on = document.body.classList.toggle('mix');
+  $('mix').classList.toggle('on', on);
+  if (on) surface.releaseAll();                  // (a finger still on the grid would never be seen to lift)
+};
 
 // ---- what plays: the loops' squares, the grid's lights, the mixer's meters, the player's messages -------------------
 let snapS = null, sayN = -1;
@@ -385,11 +393,14 @@ eng.onSnap((raw) => {
   $('recBtn').classList.toggle('armed', rec === LOOP.ARMED);
   put($('pos'), s.clock.count > 0 ? `COUNT-IN ${s.clock.count}` : run ? `BAR ${s.clock.bar} · ${s.clock.beat}` : 'STOPPED');
   $('pos').classList.toggle('count', s.clock.count > 0);
-  put($('mem'), L.mem >= 50 ? `LOOP MEMORY ${L.mem} %` : '');
+  put($('memTxt'), L.mem >= 50 ? `MEMORY ${L.mem} %` : ''); $('mem').classList.toggle('hidden', L.mem < 50);
   for (let t = 0; t < NT; t++) {
     const x = L.tracks[t], e = trk[t];
-    put(e.info, x.st === LOOP.ARMED ? 'COUNT-IN' : x.st === LOOP.REC ? (L.target ? `CLOSES AT ${bars(L.target)}` : `RECORDING · BAR ${s.clock.bar}`)
-      : x.st === LOOP.DUB ? `LAYER ${x.layers + 1} · ${bars(x.bars)}` : x.bars ? `${bars(x.bars)} · ${x.layers} LAYER${x.layers === 1 ? '' : 'S'}` : t === st.sel ? 'TAP TO RECORD' : 'NO LOOP');
+    // (the loop's line in two halves: an iPad shows them in a row, a phone's narrow track one over the other)
+    const two = x.st === LOOP.ARMED ? ['COUNT-IN'] : x.st === LOOP.REC ? (L.target ? ['CLOSES AT', ' ', bars(L.target)] : ['RECORDING', ' · ', `BAR ${s.clock.bar}`])
+      : x.st === LOOP.DUB ? [`LAYER ${x.layers + 1}`, ' · ', bars(x.bars)] : x.bars ? [bars(x.bars), ' · ', `${x.layers} LAYER${x.layers === 1 ? '' : 'S'}`]
+      : t === st.sel ? ['TAP TO', ' ', 'RECORD'] : ['NO LOOP'];
+    for (let i = 0; i < 3; i++) put(e.info[i], two[i] || '');
     e.vuv = Math.max(s.peak[t], e.vuv * 0.8);
     e.vu.style.height = Math.min(100, Math.sqrt(e.vuv) * 100).toFixed(1) + '%';
   }
@@ -548,6 +559,9 @@ async function loopsBack() {
 // ---- start ----------------------------------------------------------------------------------------------------------
 for (let t = 0; t < NT; t++) showTrack(t);
 showHeader(); switches();
+// (Safari on an iPhone or iPad, not yet on the Home Screen: say how; from there it opens full screen, with no bars.
+//  Not in the MIDIWeb Browser, which has Web MIDI and is where a Lightpad is played from.)
+if (navigator.maxTouchPoints > 0 && 'standalone' in navigator && !navigator.standalone && !navigator.requestMIDIAccess) $('homeHint').classList.remove('hidden');
 $('go').onclick = async () => {
   try { await eng.start(); } catch (e) { $('go').textContent = 'Sound could not start: ' + e.message; return; }
   eng.post(PE.SELECT, st.sel, 0);                // (the playing copy starts with the settings, not with this)

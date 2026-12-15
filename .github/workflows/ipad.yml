@@ -85,7 +85,7 @@ jobs:
             else echo "::endgroup::"; echo "::error::$* failed twice in WebKit"; fail=1; fi
           }
           node ipad/test/probe.mjs || true
-          for t in decode smoke mine drumspage afterglow bounce lightpadpage; do run node ipad/test/$t.mjs; done
+          for t in decode smoke mine drumspage afterglow phone bounce lightpadpage; do run node ipad/test/$t.mjs; done
           for t in smoke afterglow bounce; do run FALLBACK=1 node ipad/test/$t.mjs; done
           exit $fail
       - uses: actions/upload-artifact@v4

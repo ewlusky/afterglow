@@ -14,9 +14,23 @@ runs inside the FM-1, compiled to WebAssembly and played in an AudioWorklet.
   notes out of the key dark slate but playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
   loop on each laid with one tap of the track's square: the same loops as AFTERGLOW on the FM-1 (`app/ag_loops.h`).
   Test build 0.2: a Lightpad lit with the grid, NOISE's way, its side button stepping the tracks (below); 0.3: the
-  loops kept through a reload; 0.3.1: the sound back on the next tap after iPadOS paused it.
+  loops kept through a reload; 0.3.1: the sound back on the next tap after iPadOS paused it; 0.4: an iPhone (below).
 
 Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
+
+## AFTERGLOW on an iPhone (0.4)
+
+The same page, laid out for a phone (`afterglow.css`, the last block; a screen up to 520 px wide, or up to 520 px tall
+on its side). Upright: the selected track's sound, the four tracks (number, name, the loop's square, its line in two
+halves), the transport (PLAY, REC, UNDO, where the song is, MIX), then the grid as wide as the screen with its switches
+in two rows. On its side: the song beside the grid, the grid as tall as the screen, its switches in a column. **MIX**
+swaps the grid for the mixer: each track's three macros, its level, M and the clear, with the key, the scale, the
+tempo, the volume, the click, BOUNCE and CLEAR ALL. A finger still on the grid is let go when MIX takes it away.
+
+It needs no install: open the page in Safari, then Share, Add to Home Screen, and it opens full screen (the start
+card says so in Safari). Safari has no Web MIDI, so a Lightpad or a keyboard is played from the MIDIWeb Browser app,
+as on the iPad. The screen's own edges (the island, the home bar) are the CSS variables `--sat`, `--sar`, `--sab`
+and `--sal`, so `test/phone.mjs` can give a desktop browser an iPhone's.
 
 ## Layout
 
@@ -33,7 +47,7 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `core/bounce.js` | BOUNCE: what plays (kept by `engine.js` as it plays, from the worklet or the fallback) into a 16-bit WAV, saved through the share sheet or downloaded |
 | `core/lightpad.js` | a ROLI Lightpad driven as the FM-1 drives it (the FM-1's `app/ag_pad.c` + `app/ag_grid.c` in the engine): SysEx through Web MIDI, the page's grid painted on it, its side button; the MIDI hookup both pages share |
 | `atelier/` | ATELIER's page (`atelier.js`; `drums.js`: DRUMS) |
-| `afterglow/` | AFTERGLOW for iPad's page (`afterglow.js`) |
+| `afterglow/` | AFTERGLOW for iPad's page (`afterglow.js`); on an iPhone too since 0.4 |
 | `build.sh` | builds `dist/` (clang + wasm-ld, wasm32, freestanding; no libc, no maths library) |
 | `test/engine.mjs` | the WebAssembly engine under Node |
 | `test/smoke.mjs` | ATELIER in headless Chromium: plays, chords, arp, FX, kits, a paused sound back on a tap, pictures at iPad sizes |
@@ -44,6 +58,7 @@ Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 | `test/drums.mjs` | DRUMS in the engine under Node: a part of another kit on a pad, PITCH, DECAY, TONE, LEVEL, the hats' choke, the groove's timing, faders, swing, FILL |
 | `test/loops.mjs` | the loops in the iPad build under Node, as the song view drives them: the snapshot's loop part, the click, count-in, a take closed on the bar line, playback, layers, UNDO, REC held, mute, a second track, stop and play, clear |
 | `test/afterglow.mjs` | AFTERGLOW for iPad in headless Chromium: the grid's colours, a kit's 4 x 4, a loop laid and played back, layers, UNDO, mute, a second track, stop, clear, the switches, sounds, macros, levels, a reload, MY SOUNDS on two tracks, pictures at iPad sizes |
+| `test/phone.mjs` | AFTERGLOW at iPhone sizes in headless Chromium, upright and on its side, with an iPhone's own edges: the start card, nothing off the screen, over another part or cut, pads big enough, MIX and back, the phone turned; on the biggest both ways up a pad, a loop, the mixer, the sounds; the Home Screen hint in Safari only |
 | `test/fakepad.mjs` | a pretend Lightpad for the tests: settings, API mode, packets written and acknowledged, our program answering once it is all there, its side button; notes anything saved on it |
 | `test/lightpad.mjs` | the Lightpad driver under Node against the pretend pad: set up, program in, the grid painted (and the next one), the side button, key/scale/SCALE ONLY/octave, a page hidden and back, a pad that answers nothing or takes no program |
 | `test/lightpadpage.mjs` | both pages in headless Chromium with made-up Web MIDI and the pretend pad: LIGHTPAD ✓, the pad holding the screen's grid, the side button (tracks; PLAYER and DRUMS), its notes, no SysEx allowed |
@@ -70,6 +85,7 @@ node ipad/test/smoke.mjs            # FALLBACK=1 tests the page without AudioWor
 node ipad/test/mine.mjs             # (and here)
 node ipad/test/drumspage.mjs        # (and here)
 node ipad/test/afterglow.mjs        # (and here)
+node ipad/test/phone.mjs
 node ipad/test/lightpadpage.mjs
 node ipad/test/bounce.mjs           # FALLBACK=1 too
 node ipad/test/decode.mjs
