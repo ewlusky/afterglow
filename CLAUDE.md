@@ -1,0 +1,39 @@
+# Working in this repo
+
+One sound engine, three products:
+
+- `app/` + `pad/`: **AFTERGLOW on the Mvave FM-1** (fm1-base), played with a ROLI Lightpad. The engine itself is
+  `app/ag_engine.c` and `app/ag_play.c` (plain freestanding C, no libc), with the Lightpad driver in `app/ag_pad.c`
+  and `app/ag_grid.c`.
+- `ipad/`: **ATELIER** (after ROLI Studio) and **AFTERGLOW for iPad** (after NOISE), the same C compiled to
+  WebAssembly. Live test builds: evanlusky.com/atelier/ and /afterglow/ (site repo ewlusky/evanlusky.com, `public/`).
+- `apple/`: the **native iPhone and iPad apps** (Swift, an AUAudioUnit around the same engine). Started in draft PR 25
+  (GlowCore, `apple/Core`); paused on 15 Dec 2026 and to be resumed from that PR's head.
+
+Plans, history and the owner's standing rules live in the owner's private repo `ewlusky/noisier-handoff`
+(START-HERE.md). Ask the owner for access if it is not attached.
+
+## Build and test
+
+- `sh build.sh check`: engine, player, chords, arp and loops on the bench (C compiler + Node). `PAD=1` adds the pad
+  program in ROLI's LittleFoot VM.
+- `sh ipad/build.sh`, then the Node and browser tests listed in `ipad/README.md`. Page tests also run in WebKit on a
+  Mac in CI (`.github/workflows/ipad.yml`, job `webkit`): layouts must pass there, not only in Chromium.
+- The FM-1 package is built only by `.github/workflows/fm1-build.yml` (it runs on every push to `main` and
+  `claude/**`). Do not fetch the JieLi toolchain or AC79 SDK into a cloud session, and do not route around the proxy
+  to get them. The package comes out of the job log (`@@FILE` base64 between markers, SHA-256 printed).
+- Engine changes keep the web build's `engine.wasm` and the FM-1 package unchanged unless the change means to alter
+  them; say so in the PR when they move. Native builds compile the engine with `-ffp-contract=off` (arm64 FMA
+  contraction changes the sound).
+
+## Rules that never move
+
+- No ROLI audio, no pack from anyone's library and no sample bank made from them ever enters this repo, a build, a
+  release or a CI artifact. Tests use made-up signals and packs.
+- Signed iOS builds carry device identifiers: never upload one as a public artifact or release. Signing keys live in
+  GitHub secrets only and are never printed.
+- No GPL or AGPL code in this MIT repo: from such projects (Surge, Vital, Cardinal, JUCE's AGPL edition ...) take
+  ideas, measurements and algorithms in our own words, never code.
+- ROLI's names and logos are not used as product names; READMEs name the hardware with a disclaimer.
+- On the owner's PC: close everything you open, play nothing out loud unannounced, and do not install an old-pin
+  FM-1 build straight after a new-pin one (fm1-base boot guard; all current builds are new-pin, a62027d).
