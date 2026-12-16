@@ -1,0 +1,309 @@
+/* GlowCore – AFTERGLOW's engine for a native host (include/glowcore.h says what this is and who may call what).
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * Plain C11 with its atomics; no Apple header, no lock, and on the audio thread no allocation and no system call. */
+#include "glow_engine.h"
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define Q_DEFAULT 32                    /* the engine's own step (AG_SUB): the least it makes at a time */
+#define Q_MAX 256                       /* AG_BLOCK */
+#define RING 1024                       /* events a port holds between two blocks (a power of two) */
+#define RT_EVENTS 512                   /* messages of the host's own list in one block */
+#define SNAP_MAX 512                    /* floats in a picture, at most (g_snap_len says how many: 274 now) */
+#define CACHE 128                       /* bytes no two threads' counters share (Apple's chips: 128) */
+#define FAR_NS 2000000000ull            /* an event stamped further ahead than this is not on our clock: it plays at once */
+#define POSTS 120                       /* the player's events the engine takes before a block (ag_play.c holds 128 and
+                                           drops the rest without a word): more wait for the next 32 frames */
+
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET };
+typedef struct { uint64_t when; int32_t x, y, z; float v; uint32_t op; } cmd_t;
+
+/* a port's queue: one thread puts, the audio thread takes */
+typedef struct {
+  _Alignas(CACHE) _Atomic uint32_t tail;              /* the sender's: events put so far */
+  _Alignas(CACHE) _Atomic uint32_t head;              /* the audio thread's: events taken so far */
+  _Alignas(CACHE) cmd_t q[RING];
+} port_t;
+
+struct glow {
+  const glow_engine *rt, *ui;           /* the copy that plays; the screens' copy */
+  int pair;
+  float sr;
+  int q;                                /* frames the engine makes at a time */
+  double ns_frame;                      /* nanoseconds a frame */
+  int snap_len, snap_every;
+
+  port_t port[GLOW_PORTS];
+
+  /* ---- the screens' thread ---- */
+  cmd_t *wait; size_t wait_n, wait_cap; /* the screen's events that found its queue full, in order */
+  int snap_r;                           /* the picture the screens hold */
+
+  /* ---- the audio thread ---- */
+  _Alignas(CACHE) const float *left_l;  /* what the last 32 frames made and the host has not taken yet */
+  const float *left_r;
+  int left_n;
+  int snap_since, snap_w;
+  int rt_n;
+  struct { int32_t offset; uint8_t pad, status, d1, d2; } rt_ev[RT_EVENTS];   /* the host's list, for the next block */
+
+  /* ---- both: the pictures (three of them: the audio thread writes one, the screens hold one, one waits between) ---- */
+  _Alignas(CACHE) _Atomic uint32_t snap_mid;          /* the one between | SNAP_NEW when the screens have not seen it */
+  _Alignas(CACHE) float snap[3][SNAP_MAX];
+
+  /* ---- counted by the audio thread (dropped and waited: by the senders), read by anyone ---- */
+  _Alignas(CACHE) _Atomic uint64_t n_frames, n_blocks, n_events;
+  _Atomic uint32_t n_longest, n_snaps;
+  _Alignas(CACHE) _Atomic uint64_t n_dropped, n_waited;
+};
+#define SNAP_NEW 4u
+
+/* ---- the engines of this build: who has each, and each copy as the program found it -------------------------- */
+#define PAIRS_MAX 16
+static _Atomic int pair_used[PAIRS_MAX];
+static unsigned char *pristine[PAIRS_MAX * 2];        /* a copy's values that do not start at zero, kept at its first open */
+static int touched[PAIRS_MAX * 2];
+
+int glow_engines(void) { int n = glow_copies_n / 2; return n > PAIRS_MAX ? PAIRS_MAX : n; }
+
+/* a copy as it was when the program started: its zeros back, its starting values back */
+static int copy_fresh(int k)
+{
+  const glow_engine *e = glow_copies[k];
+  size_t nd = (size_t)(e->data_end - e->data), nb = (size_t)(e->bss_end - e->bss);
+  if (!touched[k]) {
+    if (nd) { pristine[k] = (unsigned char *)malloc(nd); if (!pristine[k]) return 0; memcpy(pristine[k], e->data, nd); }
+    touched[k] = 1;
+    return 1;
+  }
+  memset(e->bss, 0, nb);
+  if (nd) memcpy(e->data, pristine[k], nd);
+  return 1;
+}
+
+glow *glow_open(const glow_config *cfg)
+{
+  if (!cfg || !(cfg->sample_rate >= 8000.0f && cfg->sample_rate <= 192000.0f)) return 0;
+  int q = cfg->quantum ? cfg->quantum : Q_DEFAULT;
+  if (q < Q_DEFAULT || q > Q_MAX || q % Q_DEFAULT) return 0;
+  if (cfg->snap_frames < 0) return 0;
+  int pair = -1;
+  for (int i = 0; i < glow_engines(); i++) {
+    int no = 0;
+    if (atomic_compare_exchange_strong(&pair_used[i], &no, 1)) { pair = i; break; }
+  }
+  if (pair < 0) return 0;
+  glow *g = 0;
+  size_t size = (sizeof *g + CACHE - 1) / CACHE * CACHE;
+  g = (glow *)aligned_alloc(CACHE, size);
+  if (!g) { atomic_store(&pair_used[pair], 0); return 0; }
+  memset(g, 0, size);
+  if (!copy_fresh(2 * pair) || !copy_fresh(2 * pair + 1)) { free(g); atomic_store(&pair_used[pair], 0); return 0; }
+  g->pair = pair;
+  g->rt = glow_copies[2 * pair]; g->ui = glow_copies[2 * pair + 1];
+  g->sr = cfg->sample_rate; g->q = q;
+  g->ns_frame = 1e9 / (double)cfg->sample_rate;
+  g->rt->g_init(g->sr);
+  g->ui->g_init(g->sr);
+  g->snap_len = g->rt->g_snap_len();
+  if (g->snap_len > SNAP_MAX) { glow_close(g); return 0; }
+  g->snap_every = cfg->snap_frames ? cfg->snap_frames : 384;
+  g->snap_w = 0; g->snap_r = 2;
+  atomic_store(&g->snap_mid, 1u);
+  for (int p = 0; p < GLOW_PORTS; p++) { atomic_store(&g->port[p].head, 0u); atomic_store(&g->port[p].tail, 0u); }
+  return g;
+}
+
+void glow_close(glow *g)
+{
+  if (!g) return;
+  int pair = g->pair;
+  free(g->wait);
+  free(g);
+  atomic_store(&pair_used[pair], 0);
+}
+
+float glow_sample_rate(const glow *g) { return g->sr; }
+int glow_quantum(const glow *g) { return g->q; }
+const glow_names *glow_names_of(const glow *g) { return &g->ui->names; }
+int glow_snap_len(const glow *g) { return g->snap_len; }
+
+/* ---- a port's queue ------------------------------------------------------------------------------------------- */
+static int port_put(port_t *p, const cmd_t *c)        /* the port's thread */
+{
+  uint32_t t = atomic_load_explicit(&p->tail, memory_order_relaxed);
+  uint32_t h = atomic_load_explicit(&p->head, memory_order_acquire);
+  if (t - h >= RING) return 0;
+  p->q[t & (RING - 1)] = *c;
+  atomic_store_explicit(&p->tail, t + 1u, memory_order_release);
+  return 1;
+}
+/* the audio thread: the port's next event, or 0 (it stays in the queue until port_took) */
+static const cmd_t *port_next(port_t *p)
+{
+  uint32_t h = atomic_load_explicit(&p->head, memory_order_relaxed);
+  uint32_t t = atomic_load_explicit(&p->tail, memory_order_acquire);
+  return h == t ? 0 : &p->q[h & (RING - 1)];
+}
+static void port_took(port_t *p)
+{
+  atomic_store_explicit(&p->head, atomic_load_explicit(&p->head, memory_order_relaxed) + 1u, memory_order_release);
+}
+
+/* the screen's port never drops: what finds the queue full waits here, in order, and nothing overtakes it */
+void glow_pump(glow *g)
+{
+  size_t i = 0;
+  while (i < g->wait_n && port_put(&g->port[GLOW_PORT_SCREEN], &g->wait[i])) i++;
+  if (i) { memmove(g->wait, g->wait + i, (g->wait_n - i) * sizeof *g->wait); g->wait_n -= i; }
+}
+static int screen_put(glow *g, const cmd_t *c)
+{
+  if (g->wait_n) glow_pump(g);
+  if (!g->wait_n && port_put(&g->port[GLOW_PORT_SCREEN], c)) return 1;
+  if (g->wait_n == g->wait_cap) {
+    size_t cap = g->wait_cap ? g->wait_cap * 2 : 256;
+    cmd_t *w = (cmd_t *)realloc(g->wait, cap * sizeof *w);
+    if (!w) { atomic_fetch_add_explicit(&g->n_dropped, 1u, memory_order_relaxed); return 0; }
+    g->wait = w; g->wait_cap = cap;
+  }
+  g->wait[g->wait_n++] = *c;
+  atomic_fetch_add_explicit(&g->n_waited, 1u, memory_order_relaxed);
+  return 1;
+}
+static int put(glow *g, int port, const cmd_t *c)
+{
+  if (port == GLOW_PORT_SCREEN) return screen_put(g, c);
+  if (port < 0 || port >= GLOW_PORTS) return 0;
+  if (port_put(&g->port[port], c)) return 1;
+  atomic_fetch_add_explicit(&g->n_dropped, 1u, memory_order_relaxed);
+  return 0;
+}
+
+int glow_midi(glow *g, int port, uint64_t when_ns, int pad, int status, int d1, int d2)
+{
+  cmd_t c = { when_ns, status & 255, d1 & 127, d2 & 127, 0.0f, pad ? CMD_MIDI_PAD : CMD_MIDI };
+  return put(g, port, &c);
+}
+int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
+{
+  cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST };
+  return put(g, port, &c);
+}
+void glow_set(glow *g, int what, int a, float v)
+{
+  cmd_t c = { 0, what, a, 0, v, CMD_SET };
+  g->ui->g_set(what, a, v);
+  screen_put(g, &c);
+}
+float glow_get(const glow *g, int what, int a) { return g->ui->g_get(what, a); }
+void glow_view(glow *g, int track) { g->ui->g_view(track); }
+
+int glow_idle(const glow *g)
+{
+  if (g->wait_n) return 0;
+  for (int p = 0; p < GLOW_PORTS; p++)
+    if (atomic_load_explicit(&g->port[p].head, memory_order_acquire) != atomic_load_explicit(&g->port[p].tail, memory_order_acquire)) return 0;
+  return 1;
+}
+
+/* ---- the audio thread ----------------------------------------------------------------------------------------- */
+static void play(glow *g, const cmd_t *c)
+{
+  const glow_engine *e = g->rt;
+  switch (c->op) {
+  case CMD_MIDI: e->g_midi(c->x, c->y, c->z); break;
+  case CMD_MIDI_PAD: e->g_midi_pad(c->x, c->y, c->z); break;
+  case CMD_POST: e->g_post(c->x, c->y, c->z); break;
+  case CMD_SET: e->g_set(c->x, c->y, c->v); break;
+  default: break;
+  }
+}
+
+void glow_render_midi(glow *g, int32_t offset, int pad, int status, int d1, int d2)
+{
+  if (g->rt_n >= RT_EVENTS) { atomic_fetch_add_explicit(&g->n_dropped, 1u, memory_order_relaxed); return; }
+  int i = g->rt_n++;
+  g->rt_ev[i].offset = offset; g->rt_ev[i].pad = (uint8_t)(pad != 0); g->rt_ev[i].status = (uint8_t)status;
+  g->rt_ev[i].d1 = (uint8_t)(d1 & 127); g->rt_ev[i].d2 = (uint8_t)(d2 & 127);
+}
+
+static void snap_publish(glow *g)
+{
+  memcpy(g->snap[g->snap_w], g->rt->g_snap(), (size_t)g->snap_len * sizeof(float));
+  uint32_t was = atomic_exchange_explicit(&g->snap_mid, (uint32_t)g->snap_w | SNAP_NEW, memory_order_acq_rel);
+  g->snap_w = (int)(was & 3u);
+  atomic_fetch_add_explicit(&g->n_snaps, 1u, memory_order_relaxed);
+}
+
+void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
+{
+  const glow_engine *e = g->rt;
+  const int q = g->q;
+  int32_t done = 0;
+  uint64_t played = 0;
+  if (frames <= 0) return;
+  if (g->left_n) {                                    /* what the last 32 frames left over */
+    int k = g->left_n < frames ? g->left_n : frames;
+    memcpy(l, g->left_l, (size_t)k * sizeof(float)); memcpy(r, g->left_r, (size_t)k * sizeof(float));
+    g->left_l += k; g->left_r += k; g->left_n -= k; done = k;
+  }
+  while (done < frames) {
+    /* the engine's next frames are the host's [done, done + q): every event due before their end plays now */
+    const int32_t end = done + q;
+    int i = 0;
+    for (; i < g->rt_n && g->rt_ev[i].offset < end; i++) {
+      if (g->rt_ev[i].pad) e->g_midi_pad(g->rt_ev[i].status, g->rt_ev[i].d1, g->rt_ev[i].d2);
+      else e->g_midi(g->rt_ev[i].status, g->rt_ev[i].d1, g->rt_ev[i].d2);
+      played++;
+    }
+    if (i) { g->rt_n -= i; memmove(g->rt_ev, g->rt_ev + i, (size_t)g->rt_n * sizeof g->rt_ev[0]); }
+    const uint64_t due = now_ns ? now_ns + (uint64_t)((double)end * g->ns_frame) : UINT64_MAX;
+    int posts = 0;
+    for (int p = 0; p < GLOW_PORTS; p++) {
+      const cmd_t *c;
+      while ((c = port_next(&g->port[p])) != 0 && (c->when < due || c->when - due > FAR_NS)) {
+        if (c->op == CMD_POST && ++posts > POSTS) break;   /* (the port's later events keep their place behind it) */
+        play(g, c); port_took(&g->port[p]); played++;
+      }
+    }
+    const float *L = e->g_render(q), *R = e->g_out_r();
+    int k = frames - done < q ? frames - done : q;
+    memcpy(l + done, L, (size_t)k * sizeof(float)); memcpy(r + done, R, (size_t)k * sizeof(float));
+    if (k < q) { g->left_l = L + k; g->left_r = R + k; g->left_n = q - k; }
+    done += k;
+    atomic_fetch_add_explicit(&g->n_frames, (uint64_t)q, memory_order_relaxed);
+    g->snap_since += q;
+    if (g->snap_since >= g->snap_every) { g->snap_since = 0; snap_publish(g); }
+  }
+  for (int i = 0; i < g->rt_n; i++) g->rt_ev[i].offset -= frames;   /* (a block that needed no new frames: its list waits) */
+  if (played) atomic_fetch_add_explicit(&g->n_events, played, memory_order_relaxed);
+  atomic_fetch_add_explicit(&g->n_blocks, 1u, memory_order_relaxed);
+  if ((uint32_t)frames > atomic_load_explicit(&g->n_longest, memory_order_relaxed))
+    atomic_store_explicit(&g->n_longest, (uint32_t)frames, memory_order_relaxed);
+}
+
+/* ---- for the screens -------------------------------------------------------------------------------------------- */
+int glow_snapshot(glow *g, float *out, int cap)
+{
+  glow_pump(g);                                       /* (the screens ask every frame: what waited goes on its way) */
+  if (!(atomic_load_explicit(&g->snap_mid, memory_order_acquire) & SNAP_NEW)) return 0;
+  uint32_t was = atomic_exchange_explicit(&g->snap_mid, (uint32_t)g->snap_r, memory_order_acq_rel);
+  g->snap_r = (int)(was & 3u);
+  int n = g->snap_len < cap ? g->snap_len : cap;
+  if (n > 0) memcpy(out, g->snap[g->snap_r], (size_t)n * sizeof(float));
+  return 1;
+}
+
+void glow_stats_read(const glow *g, glow_stats *out)
+{
+  out->frames = atomic_load_explicit(&g->n_frames, memory_order_relaxed);
+  out->blocks = atomic_load_explicit(&g->n_blocks, memory_order_relaxed);
+  out->events = atomic_load_explicit(&g->n_events, memory_order_relaxed);
+  out->dropped = atomic_load_explicit(&g->n_dropped, memory_order_relaxed);
+  out->waited = atomic_load_explicit(&g->n_waited, memory_order_relaxed);
+  out->longest = atomic_load_explicit(&g->n_longest, memory_order_relaxed);
+  out->snaps = atomic_load_explicit(&g->n_snaps, memory_order_relaxed);
+}

@@ -3,10 +3,16 @@
  *
  * Built with clang for wasm32, freestanding (no libc, no maths library: the engine needs neither), by ipad/build.sh.
  * The same module runs twice in a page: in the AudioWorklet, where it plays, and on the main thread, where the screens
- * read names, colours, chord names and grid notes from it. The page applies every setting to both. */
+ * read names, colours, chord names and grid notes from it. The page applies every setting to both.
+ *
+ * The native apps (apple/) build this file as plain C, also twice in one program (apple/Core has how): there the
+ * exports are ordinary functions (glue.h lists them), the C library is the system's, and a person's own sounds reach
+ * ag_pcm_slot without the page's scratch. */
 #include "ag_play.h"
 #include "ag_fx.h"
+#include "glue.h"
 
+#ifdef __wasm__
 #define EXPORT(n) __attribute__((export_name(n)))
 
 /* the C library the compiler may call for a struct copy or a clear (freestanding: nothing else is needed) */
@@ -19,6 +25,10 @@ void *memmove(void *d, const void *s, unsigned long n)
   if (p < q) while (n--) *p++ = *q++; else { p += n; q += n; while (n--) *--p = *--q; }
   return d;
 }
+#else
+#include <string.h>
+#define EXPORT(n)
+#endif
 
 static float OL[AG_BLOCK], OR_[AG_BLOCK];
 static float tone = 0.5f, tz_l, tz_r;          /* TONE (the PLAYER page's XY, across): a tilt from dark to bright */
@@ -81,15 +91,18 @@ EXPORT("g_out_l") float *g_out_l(void) { return OL; }
    Its tables go through the scratch: the sound (agb_sound, 184 bytes) at 0, its nz zones (agb_zone, 24 bytes each) at
    184, then, in the copy that plays, its ns samples (ag_pcm, 24 bytes each: where the page put each one's PCM in this
    memory, past g_heap_base). The page's other copy (names, colours, the grid) gets the tables without the samples. */
+#ifdef __wasm__
 extern unsigned char __heap_base;
 static unsigned char SCRATCH[32768] __attribute__((aligned(8)));
 _Static_assert(sizeof(agb_sound) == 184 && sizeof(agb_zone) == 24 && sizeof(ag_pcm) == 24, "the page writes these sizes");
 EXPORT("g_heap_base") unsigned g_heap_base(void) { return (unsigned)(unsigned long)&__heap_base; }
 EXPORT("g_scratch") unsigned char *g_scratch(void) { return SCRATCH; }
 EXPORT("g_scratch_len") int g_scratch_len(void) { return (int)sizeof SCRATCH; }
+#endif
 EXPORT("g_slots") int g_slots(void) { return ag_pcm_slots(); }
 EXPORT("g_slot_zones") int g_slot_zones(void) { return ag_pcm_slot_zones(); }
 EXPORT("g_builtin_count") int g_builtin_count(void) { return ag_builtin_count(); }
+#ifdef __wasm__
 EXPORT("g_pcm_slot") int g_pcm_slot(int slot, int nz, int ns, int pcm)
 {
   if (nz < 0 || ns < 0 || 184 + nz * 24 + ns * 24 > (int)sizeof SCRATCH) return 0;
@@ -98,6 +111,7 @@ EXPORT("g_pcm_slot") int g_pcm_slot(int slot, int nz, int ns, int pcm)
   const ag_pcm *m = (const ag_pcm *)(SCRATCH + 184 + nz * 24);
   return ag_pcm_slot(slot, b, z, nz, pcm ? m : 0, pcm ? ns : 0);
 }
+#endif
 EXPORT("g_pcm_clear") void g_pcm_clear(int slot) { ag_pcm_clear(slot); }
 #endif
 EXPORT("g_out_r") float *g_out_r(void) { return OR_; }
@@ -113,61 +127,61 @@ EXPORT("g_set") void g_set(int what, int a, float v)
 {
   int t = a & 3, iv = (int)(v < 0 ? v - 0.5f : v + 0.5f);
   switch (what) {
-  case 1: ag_prm.tr[t].sound = iv; break;                       /* a track's sound */
-  case 2: ag_prm.tr[t].m[(a >> 2) % 3] = v; break;              /* a macro: a = track | macro << 2, 0..1 */
-  case 3: ag_prm.tr[t].level = v; break;
-  case 4: ag_prm.tr[t].pan = v; break;
-  case 5: ag_prm.tr[t].mute = iv; break;
-  case 10: ag_prm.space = v; break;
-  case 11: ag_prm.volume = v; break;
-  case 12: ag_prm.feel = iv; break;
-  case 13: ag_prm.tempo = v < 40 ? 40 : v > 240 ? 240 : v; break;
-  case 14: tone_set(v); break;
-  case 15: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
-  case 20: agp_set.key = iv % 12; break;
-  case 21: agp_set.scale = iv % AGP_SCALES; break;
-  case 22: agp_set.grid_oct = iv; break;
-  case 23: agp_set.tr_oct[t] = iv; break;
-  case 24: agp_set.pad_notes = iv; break;
-  case 25: agp_set.slide_rel = iv; break;
-  case 26: agp_set.bend = iv; break;
-  case 27: agp_set.mpe = iv; break;
-  case 28: agp_set.pad_link = iv; break;
+  case GS_SOUND: ag_prm.tr[t].sound = iv; break;                       /* a track's sound */
+  case GS_MACRO: ag_prm.tr[t].m[(a >> 2) % 3] = v; break;              /* a macro: a = track | macro << 2, 0..1 */
+  case GS_LEVEL: ag_prm.tr[t].level = v; break;
+  case GS_PAN: ag_prm.tr[t].pan = v; break;
+  case GS_MUTE: ag_prm.tr[t].mute = iv; break;
+  case GS_SPACE: ag_prm.space = v; break;
+  case GS_VOLUME: ag_prm.volume = v; break;
+  case GS_FEEL: ag_prm.feel = iv; break;
+  case GS_TEMPO: ag_prm.tempo = v < 40 ? 40 : v > 240 ? 240 : v; break;
+  case GS_TONE: tone_set(v); break;
+  case GS_CLICK: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
+  case GS_KEY: agp_set.key = iv % 12; break;
+  case GS_SCALE: agp_set.scale = iv % AGP_SCALES; break;
+  case GS_GRID_OCT: agp_set.grid_oct = iv; break;
+  case GS_TR_OCT: agp_set.tr_oct[t] = iv; break;
+  case GS_PAD_NOTES: agp_set.pad_notes = iv; break;
+  case GS_SLIDE_REL: agp_set.slide_rel = iv; break;
+  case GS_BEND: agp_set.bend = iv; break;
+  case GS_MPE: agp_set.mpe = iv; break;
+  case GS_PAD_LINK: agp_set.pad_link = iv; break;
   /* Smart Chords, track t */
-  case 30: agp_set.ch[t].on = iv; break;
-  case 31: agp_set.ch[t].type = iv; break;
-  case 32: agp_set.ch[t].cplx = iv; break;
-  case 33: agp_set.ch[t].strum = iv; break;
-  case 34: agp_set.ch[t].bass = iv; break;
-  case 35: agp_set.ch[t].invert = iv; break;
+  case GS_CH_ON: agp_set.ch[t].on = iv; break;
+  case GS_CH_TYPE: agp_set.ch[t].type = iv; break;
+  case GS_CH_CPLX: agp_set.ch[t].cplx = iv; break;
+  case GS_CH_STRUM: agp_set.ch[t].strum = iv; break;
+  case GS_CH_BASS: agp_set.ch[t].bass = iv; break;
+  case GS_CH_INVERT: agp_set.ch[t].invert = iv; break;
   /* the arp, track t */
-  case 40: agp_set.arp[t].on = iv; break;
-  case 41: agp_set.arp[t].preset = iv; break;
-  case 42: agp_set.arp[t].pattern = iv; break;
-  case 43: agp_set.arp[t].density = iv; break;
-  case 44: agp_set.arp[t].octaves = iv; break;
-  case 45: agp_set.arp[t].latch = iv; break;
+  case GS_ARP_ON: agp_set.arp[t].on = iv; break;
+  case GS_ARP_PRESET: agp_set.arp[t].preset = iv; break;
+  case GS_ARP_PATTERN: agp_set.arp[t].pattern = iv; break;
+  case GS_ARP_DENSITY: agp_set.arp[t].density = iv; break;
+  case GS_ARP_OCTAVES: agp_set.arp[t].octaves = iv; break;
+  case GS_ARP_LATCH: agp_set.arp[t].latch = iv; break;
   /* an FX slot: a = slot */
-  case 50: if (a >= 0 && a < AG_FX_SLOTS) { int l = ag_prm.fx[a].latch; ag_fx_kind_default(iv, &ag_prm.fx[a]); ag_prm.fx[a].latch = l; } break;
-  case 51: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].x = v; break;
-  case 52: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].y = v; break;
-  case 53: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].z = v; break;
-  case 54: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].latch = iv; break;
-  case 60: ag_voice_limit = iv; break;
+  case GS_FX_KIND: if (a >= 0 && a < AG_FX_SLOTS) { int l = ag_prm.fx[a].latch; ag_fx_kind_default(iv, &ag_prm.fx[a]); ag_prm.fx[a].latch = l; } break;
+  case GS_FX_X: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].x = v; break;
+  case GS_FX_Y: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].y = v; break;
+  case GS_FX_Z: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].z = v; break;
+  case GS_FX_LATCH: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].latch = iv; break;
+  case GS_VOICE_LIMIT: ag_voice_limit = iv; break;
 #ifdef AG_PARTS
   /* (ATELIER Drums) a kit track's parts: 70 on/off; 71..77 a pad's part, a = track | pad << 2 (ag_engine.h AGP_*) */
-  case 70: ag_parts_on(t, iv); break;
-  case 71: case 72: case 73: case 74: case 75: case 76: case 77: ag_part_set(t, (a >> 2) & 15, what - 71, v); break;
+  case GS_PARTS_ON: ag_parts_on(t, iv); break;
+  case GS_PART_SOUND: case GS_PART_PAD: case GS_PART_PITCH: case GS_PART_DECAY: case GS_PART_TONE: case GS_PART_LEVEL: case GS_PART_ROLE: ag_part_set(t, (a >> 2) & 15, what - GS_PART_SOUND, v); break;
 #endif
 #ifdef AG_GROOVE
   /* the groove (ag_play.h agp_groove_t): 80 its track, 81 its style, 82 a group's fader (a = the group), 83 SWING,
      84 VARY, 85 its lanes (a bit a pad) */
-  case 80: agp_set.gv.track = iv & 3; break;
-  case 81: agp_set.gv.style = iv < 0 || iv >= AGG_STYLES ? 0 : iv; break;
-  case 82: if (a >= 0 && a < AGG_GROUPS) agp_set.gv.dens[a] = v < 0 ? 0 : v > 1 ? 1 : v; break;
-  case 83: agp_set.gv.swing = v < 0 ? 0 : v > 1 ? 1 : v; break;
-  case 84: agp_set.gv.vary = v < 0 ? 0 : v > 1 ? 1 : v; break;
-  case 85: agp_set.gv.lanes = (uint32_t)iv & 0xFFFFu; break;
+  case GS_GV_TRACK: agp_set.gv.track = iv & 3; break;
+  case GS_GV_STYLE: agp_set.gv.style = iv < 0 || iv >= AGG_STYLES ? 0 : iv; break;
+  case GS_GV_DENS: if (a >= 0 && a < AGG_GROUPS) agp_set.gv.dens[a] = v < 0 ? 0 : v > 1 ? 1 : v; break;
+  case GS_GV_SWING: agp_set.gv.swing = v < 0 ? 0 : v > 1 ? 1 : v; break;
+  case GS_GV_VARY: agp_set.gv.vary = v < 0 ? 0 : v > 1 ? 1 : v; break;
+  case GS_GV_LANES: agp_set.gv.lanes = (uint32_t)iv & 0xFFFFu; break;
 #endif
   default: break;
   }
@@ -176,48 +190,48 @@ EXPORT("g_get") float g_get(int what, int a)
 {
   int t = a & 3;
   switch (what) {
-  case 1: return (float)ag_prm.tr[t].sound;
-  case 2: return ag_prm.tr[t].m[(a >> 2) % 3];
-  case 10: return ag_prm.space;
-  case 11: return ag_prm.volume;
-  case 13: return ag_prm.tempo;
-  case 14: return tone;
-  case 15: return (float)agp_set.click;
-  case 20: return (float)agp_set.key;
-  case 21: return (float)agp_set.scale;
-  case 30: return (float)agp_set.ch[t].on;
-  case 31: return (float)agp_set.ch[t].type;
-  case 32: return (float)agp_set.ch[t].cplx;
-  case 33: return (float)agp_set.ch[t].strum;
-  case 34: return (float)agp_set.ch[t].bass;
-  case 35: return (float)agp_set.ch[t].invert;
-  case 40: return (float)agp_set.arp[t].on;
-  case 41: return (float)agp_set.arp[t].preset;
-  case 42: return (float)agp_set.arp[t].pattern;
-  case 43: return (float)agp_set.arp[t].density;
-  case 44: return (float)agp_set.arp[t].octaves;
-  case 45: return (float)agp_set.arp[t].latch;
-  case 50: return (float)ag_prm.fx[a % AG_FX_SLOTS].kind;
-  case 51: return ag_prm.fx[a % AG_FX_SLOTS].x;
-  case 52: return ag_prm.fx[a % AG_FX_SLOTS].y;
-  case 53: return ag_prm.fx[a % AG_FX_SLOTS].z;
-  case 54: return (float)ag_prm.fx[a % AG_FX_SLOTS].latch;
+  case GS_SOUND: return (float)ag_prm.tr[t].sound;
+  case GS_MACRO: return ag_prm.tr[t].m[(a >> 2) % 3];
+  case GS_SPACE: return ag_prm.space;
+  case GS_VOLUME: return ag_prm.volume;
+  case GS_TEMPO: return ag_prm.tempo;
+  case GS_TONE: return tone;
+  case GS_CLICK: return (float)agp_set.click;
+  case GS_KEY: return (float)agp_set.key;
+  case GS_SCALE: return (float)agp_set.scale;
+  case GS_CH_ON: return (float)agp_set.ch[t].on;
+  case GS_CH_TYPE: return (float)agp_set.ch[t].type;
+  case GS_CH_CPLX: return (float)agp_set.ch[t].cplx;
+  case GS_CH_STRUM: return (float)agp_set.ch[t].strum;
+  case GS_CH_BASS: return (float)agp_set.ch[t].bass;
+  case GS_CH_INVERT: return (float)agp_set.ch[t].invert;
+  case GS_ARP_ON: return (float)agp_set.arp[t].on;
+  case GS_ARP_PRESET: return (float)agp_set.arp[t].preset;
+  case GS_ARP_PATTERN: return (float)agp_set.arp[t].pattern;
+  case GS_ARP_DENSITY: return (float)agp_set.arp[t].density;
+  case GS_ARP_OCTAVES: return (float)agp_set.arp[t].octaves;
+  case GS_ARP_LATCH: return (float)agp_set.arp[t].latch;
+  case GS_FX_KIND: return (float)ag_prm.fx[a % AG_FX_SLOTS].kind;
+  case GS_FX_X: return ag_prm.fx[a % AG_FX_SLOTS].x;
+  case GS_FX_Y: return ag_prm.fx[a % AG_FX_SLOTS].y;
+  case GS_FX_Z: return ag_prm.fx[a % AG_FX_SLOTS].z;
+  case GS_FX_LATCH: return (float)ag_prm.fx[a % AG_FX_SLOTS].latch;
 #ifdef AG_PARTS
-  case 70: return (float)ag_parts_are_on(t);
-  case 71: case 72: case 73: case 74: case 75: case 76: case 77: return ag_part_get(t, (a >> 2) & 15, what - 71);
+  case GS_PARTS_ON: return (float)ag_parts_are_on(t);
+  case GS_PART_SOUND: case GS_PART_PAD: case GS_PART_PITCH: case GS_PART_DECAY: case GS_PART_TONE: case GS_PART_LEVEL: case GS_PART_ROLE: return ag_part_get(t, (a >> 2) & 15, what - GS_PART_SOUND);
 #endif
 #ifdef AG_GROOVE
-  case 80: return (float)agp_set.gv.track;
-  case 81: return (float)agp_set.gv.style;
-  case 82: return a >= 0 && a < AGG_GROUPS ? agp_set.gv.dens[a] : 0;
-  case 83: return agp_set.gv.swing;
-  case 84: return agp_set.gv.vary;
-  case 85: return (float)agp_set.gv.lanes;
-  case 92: return (float)AGG_STYLES;
+  case GS_GV_TRACK: return (float)agp_set.gv.track;
+  case GS_GV_STYLE: return (float)agp_set.gv.style;
+  case GS_GV_DENS: return a >= 0 && a < AGG_GROUPS ? agp_set.gv.dens[a] : 0;
+  case GS_GV_SWING: return agp_set.gv.swing;
+  case GS_GV_VARY: return agp_set.gv.vary;
+  case GS_GV_LANES: return (float)agp_set.gv.lanes;
+  case GS_N_GROOVE_STYLES: return (float)AGG_STYLES;
 #endif
-  case 90: return (float)AG_VOICES;
-  case 91: return (float)AG_FX_SLOTS;
-  case 93: return (float)PE_LAST;
+  case GS_N_VOICES: return (float)AG_VOICES;
+  case GS_N_FX_SLOTS: return (float)AG_FX_SLOTS;
+  case GS_PE_LAST: return (float)PE_LAST;
   default: return 0;
   }
 }
@@ -388,24 +402,24 @@ EXPORT("g_pad_colours") void g_pad_colours(unsigned root, unsigned scale, unsign
 EXPORT("g_pad_info") int g_pad_info(int i)     /* what the page shows and decides on (lightpad.js INFO) */
 {
   switch (i) {
-  case 0: return agrid.state;
-  case 1: return agrid.version;
-  case 2: return agrid.held;
-  case 3: return (int)agrid.down_n;
-  case 4: return (int)agrid.up_n;
-  case 5: return (int)agrid.t_down;
-  case 6: return apad.linked;
-  case 7: return apad.answers;
-  case 8: return (int)apad.side_n;
-  case 9: return apad.got[APAD_SLIDE_MODE];
-  case 10: return apad.got[APAD_MPE];
-  case 11: return apad.got[APAD_GRID];
-  case 12: return apad.set_done;
-  case 13: return (int)apad.sent_n;
-  case 14: return (int)apad.heard_n;
-  case 15: return (int)agrid.packets;
-  case 16: return (int)agrid.resends;
-  case 17: return agrid.fail;
+  case GPAD_STATE: return agrid.state;
+  case GPAD_VERSION: return agrid.version;
+  case GPAD_HELD: return agrid.held;
+  case GPAD_DOWN_N: return (int)agrid.down_n;
+  case GPAD_UP_N: return (int)agrid.up_n;
+  case GPAD_T_DOWN: return (int)agrid.t_down;
+  case GPAD_LINKED: return apad.linked;
+  case GPAD_ANSWERS: return apad.answers;
+  case GPAD_SIDE_N: return (int)apad.side_n;
+  case GPAD_GOT_SLIDE_MODE: return apad.got[APAD_SLIDE_MODE];
+  case GPAD_GOT_MPE: return apad.got[APAD_MPE];
+  case GPAD_GOT_GRID: return apad.got[APAD_GRID];
+  case GPAD_SET_DONE: return apad.set_done;
+  case GPAD_SENT_N: return (int)apad.sent_n;
+  case GPAD_HEARD_N: return (int)apad.heard_n;
+  case GPAD_PACKETS: return (int)agrid.packets;
+  case GPAD_RESENDS: return (int)agrid.resends;
+  case GPAD_FAIL: return agrid.fail;
   }
   return 0;
 }
