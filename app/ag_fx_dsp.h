@@ -508,7 +508,7 @@ static void fx_plan(void)                                  /* each block: who ha
     } else p->next = -1;
     if (p->owner != best && (f == FXF_DELAY)) { XL.left = 0; XL.cyc = 0; }   /* a new touch starts the tape's dice afresh */
     p->owner = p->last = best;
-    p->x += (tx - p->x) * 0.3f; p->y += (ty - p->y) * 0.3f; p->z += (tz - p->z) * 0.3f;
+    p->x += (tx - p->x) * BLK_GLIDE; p->y += (ty - p->y) * BLK_GLIDE; p->z += (tz - p->z) * BLK_GLIDE;   /* (ag_engine.c) */
   }
 }
 

@@ -774,6 +774,16 @@ enum { B_L, B_R, B_CHO, B_DLY, B_REV, B_N };
 typedef struct { float x[B_N][AG_BLOCK]; float pk[AG_TRACKS]; int used[B_N]; } bus_t;
 static bus_t BUS[2];
 static int blk_frames, blk_sub;
+/* The knobs glide a little each block: by three tenths of what is left (the FM-1's blocks of 256 frames and a page's of
+   128 were made with that). A host whose blocks are shorter (the native apps', AG_SUB frames each: apple/) says which
+   block the three tenths belong to, in frames at 48 kHz (AG_GLIDE_REF), and a block of any length then glides as far
+   as that one would in the same time. */
+#ifdef AG_GLIDE_REF
+static float blk_glide = 0.3f;
+#define BLK_GLIDE blk_glide
+#else
+#define BLK_GLIDE 0.3f
+#endif
 
 /* an oscillator, n frames: its step glides from dt0 to dt1 and its place (a wavetable's, a pulse's width) from p0 to
    p1. pm: what modulates its phase (FM), times pmi; a sawtooth or a pulse that is modulated is read plainly */
@@ -1353,6 +1363,12 @@ void ag_block_begin(int frames)
   }
   if (frames > AG_BLOCK) frames = AG_BLOCK;
   blk_sub = (frames + AG_SUB - 1) / AG_SUB; blk_frames = frames;
+#ifdef AG_GLIDE_REF
+  {                                                        /* 1 - 0.7 ^ (this block's time / the reference block's) */
+    float part = (float)frames * 48000.0f / ((float)(AG_GLIDE_REF) * SR);
+    blk_glide = part > 0.999f && part < 1.001f ? 0.3f : 1.0f - f_exp2(-0.51457317f * part);
+  }
+#endif
   float tempo = f_clamp(ag_prm.tempo, 40.0f, 240.0f);
   beat_len = SR * 60.0f / tempo;
   float sp = f_clamp(ag_prm.space, 0.0f, 1.0f);
@@ -1360,11 +1376,11 @@ void ag_block_begin(int frames)
   for (int t = 0; t < AG_TRACKS; t++) {                    /* the knobs glide: no step where a block begins */
     const ag_track_prm *p = &ag_prm.tr[t];
     trk_t *q = &TR[t];
-    for (int m = 0; m < 3; m++) { float want = (f_clamp(p->m[m], 0.0f, 1.0f) - 0.5f) * 2.0f; q->mb[m] += (want - q->mb[m]) * 0.3f; q->mb[m] = snap0(q->mb[m]); }
+    for (int m = 0; m < 3; m++) { float want = (f_clamp(p->m[m], 0.0f, 1.0f) - 0.5f) * 2.0f; q->mb[m] += (want - q->mb[m]) * BLK_GLIDE; q->mb[m] = snap0(q->mb[m]); }
     float lv = p->mute ? 0.0f : f_clamp(p->level, 0.0f, 1.0f);
-    q->lvl += (lv - q->lvl) * 0.3f; q->lvl = snap0(q->lvl);
+    q->lvl += (lv - q->lvl) * BLK_GLIDE; q->lvl = snap0(q->lvl);
     q->gain = q->lvl * q->lvl * 1.5625f;                   /* (0.8, the default, is unity) */
-    q->pan += (f_clamp(p->pan, -1.0f, 1.0f) - q->pan) * 0.3f;
+    q->pan += (f_clamp(p->pan, -1.0f, 1.0f) - q->pan) * BLK_GLIDE;
   }
   int lim = ag_voice_limit; if (lim < 1) lim = 1; if (lim > AG_VOICES) lim = AG_VOICES;
   for (int i = lim; i < AG_VOICES; i++)                    /* over the limit: let go, quickly */

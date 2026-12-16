@@ -1,0 +1,19 @@
+/* GlowCore – how the native apps build AFTERGLOW's engine.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * As the pages build it (ipad/build.sh: 24 voices, a person's own sounds as PCM in 24 slots, ATELIER Drums' parts and
+ * groove), and with what only a native host asks for. Every file of a copy of the engine is compiled with these. */
+#ifndef GLOW_BUILD_H
+#define GLOW_BUILD_H
+#define AG_VOICES 24
+#define AG_SPLIT 12
+#define AG_PCM
+#define AG_PARTS
+#define AG_GROOVE
+#define AGB_SOUNDS 24
+#define AGB_ZONES 12288
+#define AGB_SAMPLES 12288
+/* GlowCore asks the engine for blocks of 32 frames, whatever the host's buffers are (glowcore.c). The knobs then glide
+   as they do in a page's blocks of 128 frames at 48 kHz (app/ag_engine.c). */
+#define AG_GLIDE_REF 128
+#endif
