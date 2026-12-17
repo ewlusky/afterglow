@@ -34,6 +34,7 @@ targets:
     platform: iOS
     sources:
       - path: Core/glowcore.c
+      - path: Core/glow_roli.c
       - path: Core/copies
         excludes: ["*.h"]
       - path: AU/glow_au.m
@@ -66,6 +67,8 @@ targets:
         DEFINES_MODULE: YES
         SKIP_INSTALL: YES
 
+  # The tests run inside the app (it stays idle under them: App/AfterglowApp.swift), because Core MIDI gives ports of
+  # its own only to an app that may play in the background, and the pretend instruments of RoliTests need them.
   GlowKitTests:
     type: bundle.unit-test
     platform: iOS
@@ -74,11 +77,18 @@ targets:
       - path: Core/test/golden
         buildPhase: resources
     dependencies:
+      - target: Afterglow
       - target: GlowKit
+        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.GlowKitTests
         GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Afterglow.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Afterglow"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        # the pretend instruments are C (KitTests/Pretend.c, from Core/test/roli_fakes.h)
+        SWIFT_OBJC_BRIDGING_HEADER: KitTests/Pretend.h
+        GCC_C_LANGUAGE_STANDARD: c11
 
   # AFTERGLOW for the iPhone. For now: the proof screen of step 1.
   Afterglow:

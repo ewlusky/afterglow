@@ -1,0 +1,577 @@
+/* GlowCore – ROLI's instruments for a native host (include/glow_roli.h says what this is and who may call what).
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ * The bit packing, the checksum and the message layouts follow ROLI's roli_blocks_basics (ISC, (c) 2020 ROLI Ltd).
+ *
+ * Plain C11 with its atomics; no Apple header. */
+#include "glow_engine.h"
+#include "include/glow_roli.h"
+#include "ag_pad.h"                     /* (only their numbers: APAD_ASK_*, AGRID_*. The drivers themselves are the */
+#include "ag_grid.h"                    /*  engine's own, reached through a copy's table) */
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+_Static_assert(GLOW_PAD_OFF == AGRID_OFF && GLOW_PAD_ON == AGRID_ON && GLOW_PAD_FAIL == AGRID_FAIL, "GLOW_PAD_* are ag_grid.h's AGRID_*");
+
+#define AWAY_MS 3000u                   /* no tick for this long (the app was stopped): link again */
+
+/* ==== SysEx on its way in ======================================================================================== */
+#define SX_RING 8192u                   /* bytes waiting for the screens (a power of two): each message with its length */
+struct glow_sx {
+  /* the instrument's thread: the message being put together */
+  uint8_t part[GLOW_SX_MAX];
+  int part_n, open, over;
+  /* its thread puts, the screens take */
+  _Alignas(128) _Atomic uint32_t tail;
+  _Alignas(128) _Atomic uint32_t head;
+  _Alignas(128) _Atomic uint32_t lost;
+  uint8_t q[SX_RING];
+};
+
+glow_sx *glow_sx_new(void)
+{
+  size_t size = (sizeof(glow_sx) + 127) / 128 * 128;
+  glow_sx *s = (glow_sx *)aligned_alloc(128, size);
+  if (s) memset(s, 0, size);
+  return s;
+}
+void glow_sx_free(glow_sx *s) { free(s); }
+uint32_t glow_sx_lost(const glow_sx *s) { return atomic_load_explicit(&s->lost, memory_order_relaxed); }
+
+static void sx_done(glow_sx *s)                       /* a whole message: to the screens, or counted as lost */
+{
+  uint32_t n = (uint32_t)s->part_n;
+  uint32_t t = atomic_load_explicit(&s->tail, memory_order_relaxed);
+  uint32_t h = atomic_load_explicit(&s->head, memory_order_acquire);
+  if (s->over || SX_RING - (t - h) < n + 2u) { atomic_fetch_add_explicit(&s->lost, 1u, memory_order_relaxed); return; }
+  s->q[t & (SX_RING - 1u)] = (uint8_t)(n & 255u); s->q[(t + 1u) & (SX_RING - 1u)] = (uint8_t)(n >> 8);
+  for (uint32_t i = 0; i < n; i++) s->q[(t + 2u + i) & (SX_RING - 1u)] = s->part[i];
+  atomic_store_explicit(&s->tail, t + 2u + n, memory_order_release);
+}
+/* A SysEx packet: type 3 in the top four bits, then the group, what part of the message it is (0 all of it, 1 its
+   start, 2 more, 3 its end), how many bytes it has (0..6), and the bytes, F0 and F7 left out. */
+void glow_sx_ump(glow_sx *s, uint32_t w0, uint32_t w1)
+{
+  int part = (int)((w0 >> 20) & 15u), n = (int)((w0 >> 16) & 15u);
+  if ((w0 >> 28) != 3u || part > 3 || n > 6) return;
+  if (part == 0 || part == 1) { s->part[0] = 0xF0; s->part_n = 1; s->open = 1; s->over = 0; }
+  else if (!s->open) return;                          /* (the middle of a message whose start was never seen) */
+  const uint8_t b[6] = { (uint8_t)(w0 >> 8), (uint8_t)w0, (uint8_t)(w1 >> 24), (uint8_t)(w1 >> 16), (uint8_t)(w1 >> 8), (uint8_t)w1 };
+  for (int i = 0; i < n; i++) {
+    if (s->part_n < GLOW_SX_MAX - 1) s->part[s->part_n++] = b[i] & 0x7F; else s->over = 1;
+  }
+  if (part == 0 || part == 3) { s->part[s->part_n++] = 0xF7; s->open = 0; sx_done(s); }
+}
+int glow_sx_take(glow_sx *s, uint8_t *out, int cap)
+{
+  for (;;) {
+    uint32_t h = atomic_load_explicit(&s->head, memory_order_relaxed);
+    uint32_t t = atomic_load_explicit(&s->tail, memory_order_acquire);
+    if (h == t) return 0;
+    uint32_t n = (uint32_t)s->q[h & (SX_RING - 1u)] | (uint32_t)s->q[(h + 1u) & (SX_RING - 1u)] << 8;
+    int fits = cap > 0 && n <= (uint32_t)cap;
+    if (fits) for (uint32_t i = 0; i < n; i++) out[i] = s->q[(h + 2u + i) & (SX_RING - 1u)];
+    atomic_store_explicit(&s->head, h + 2u + n, memory_order_release);
+    if (fits) return (int)n;                          /* (one too long for the caller is passed over) */
+  }
+}
+int glow_sx_words(const uint8_t *msg, int n, int group, uint32_t *words, int cap)
+{
+  if (n < 2 || msg[0] != 0xF0 || msg[n - 1] != 0xF7) return 0;
+  int left = n - 2, at = 1, k = 0, first = 1;
+  if (((left + 5) / 6 + (left ? 0 : 1)) * 2 > cap) return 0;
+  do {
+    int take = left > 6 ? 6 : left, last = left <= 6;
+    uint32_t part = first ? (last ? 0u : 1u) : (last ? 3u : 2u);
+    uint8_t b[6] = { 0, 0, 0, 0, 0, 0 };
+    for (int i = 0; i < take; i++) b[i] = msg[at + i] & 0x7F;
+    words[k++] = 3u << 28 | (uint32_t)(group & 15) << 24 | part << 20 | (uint32_t)take << 16 | (uint32_t)b[0] << 8 | b[1];
+    words[k++] = (uint32_t)b[2] << 24 | (uint32_t)b[3] << 16 | (uint32_t)b[4] << 8 | b[5];
+    at += take; left -= take; first = 0;
+  } while (left > 0);
+  return k;
+}
+
+/* ==== the grid as the screens paint it =========================================================================== */
+int glow_grid(const glow *g, uint32_t *fill, int *kit)
+{
+  const glow_engine *e = glow_ui_(g);
+  const int t = glow_view_(g), n = e->names.g_grid_n(), s = (int)e->g_get(GS_SOUND, t), key = (int)e->g_get(GS_KEY, 0);
+  const int is_kit = n == 4;                          /* (a kit's grid is the engine's 4 x 4, as it plays it) */
+  const uint32_t a = e->names.g_sound_col(s, 0), b = e->names.g_sound_col(s, 1);
+  for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+    uint32_t c;
+    if (is_kit) c = e->names.g_kit_col(s, y * 4 + x) & 0xFFFFFFu;
+    else {
+      const int note = e->names.g_grid_note(t, x, y);
+      if (note < 0 || note > 127) c = 0;
+      else if (e->names.g_is_root(note)) c = GLOW_GRID_ROOT;
+      else if (!e->names.g_in_scale(note)) c = GLOW_GRID_OUT;
+      else {                                          /* the sound's two colours round the octave from the key */
+        const double k = (double)(((note - key) % 12 + 12) % 12) / 12.0;
+        c = 0;
+        for (int sh = 0; sh <= 16; sh += 8)
+          c |= (uint32_t)((double)((a >> sh) & 255u) * (1.0 - k) + (double)((b >> sh) & 255u) * k + 0.5) << sh;
+      }
+    }
+    fill[y * n + x] = c;
+  }
+  if (kit) *kit = is_kit;
+  return n;
+}
+
+/* ==== a Lightpad ================================================================================================== */
+struct glow_pad {
+  glow *g;
+  const glow_engine *e;                 /* the screens' copy: the driver's own state is there */
+  int on;                               /* a pad's port is there */
+  int state, shows;                     /* as glow_pad_tick last told them */
+  uint32_t last;                        /* the last tick or send */
+  uint32_t painted; int painted_any;
+  int shown;                            /* the track on the pad, -1 none yet */
+  int have, have_n, have_kit; uint32_t have_fill[25];   /* the screen on the pad */
+  int up, side;                         /* the side button's counts, as last read */
+  int set, rel;                         /* what the playing engine was told of the pad */
+};
+
+glow_pad *glow_pad_new(glow *g)
+{
+  glow_pad *p = (glow_pad *)calloc(1, sizeof *p);
+  if (!p) return 0;
+  p->g = g; p->e = glow_ui_(g); p->shown = -1;
+  return p;
+}
+void glow_pad_free(glow_pad *p) { free(p); }
+
+/* the playing copy: every channel the pad sends on is a finger; slide measured from where the finger landed */
+static void pad_engine(glow_pad *p, int set, int rel)
+{
+  if (set != p->set) { p->set = set; glow_set(p->g, GS_PAD_LINK, 0, (float)set); }
+  if (rel != p->rel) { p->rel = rel; glow_set(p->g, GS_SLIDE_REL, 0, (float)rel); }
+}
+static void pad_link(glow_pad *p, uint32_t ms)
+{
+  p->e->g_pad_link(1, ms);
+  p->have = 0; p->shown = -1; p->last = ms; p->painted_any = 0;
+  p->up = p->e->g_pad_info(GPAD_UP_N); p->side = p->e->g_pad_info(GPAD_SIDE_N);
+}
+static void pad_awake(glow_pad *p, uint32_t ms)
+{
+  if (ms - p->last > AWAY_MS) { p->e->g_pad_link(0, ms); pad_link(p, ms); }
+  p->last = ms;
+}
+void glow_pad_attach(glow_pad *p, uint32_t ms)
+{
+  if (p->on) return;
+  p->on = 1;
+  pad_link(p, ms);
+}
+void glow_pad_detach(glow_pad *p, uint32_t ms)
+{
+  if (!p->on) return;
+  p->e->g_pad_link(0, ms);
+  p->on = 0;
+  pad_engine(p, 0, 0);
+}
+void glow_pad_rx(glow_pad *p, const uint8_t *msg, int n, uint32_t ms)
+{
+  if (!p->on || n <= 0 || n > 256) return;
+  memcpy(p->e->g_pad_io(), msg, (size_t)n);
+  p->e->g_pad_rx(n, ms);
+}
+int glow_pad_next(glow_pad *p, uint32_t ms, uint8_t *out, int cap)
+{
+  if (!p->on) return 0;
+  pad_awake(p, ms);
+  int n = p->e->g_pad_tick(ms);
+  if (n <= 0 || n > cap) return 0;
+  memcpy(out, p->e->g_pad_io(), (size_t)n);
+  return n;
+}
+/* the screen's grid on the pad (app.c's gw_grid, lightpad.js's paint): pad 0 is top left, the grid's row 0 at the
+   bottom; a new track sweeps in from the side it came from */
+static void pad_paint(glow_pad *p, int tracks)
+{
+  uint32_t fill[25] = { 0 }; int kit = 0;
+  const int n = glow_grid(p->g, fill, &kit), t = glow_view_(p->g);
+  if (p->have && n == p->have_n && kit == p->have_kit && t == p->shown && !memcmp(fill, p->have_fill, (size_t)(n * n) * sizeof fill[0])) return;
+  const int nt = tracks > 0 ? tracks : 4;
+  const int sweep = p->shown < 0 ? AGRID_DOWN : t != p->shown ? (t == (p->shown + 1) % nt ? AGRID_RIGHT : AGRID_LEFT) : AGRID_NONE;
+  uint32_t *w = p->e->g_pad_words();
+  for (int i = 0; i < 25; i++) w[i] = 0;
+  for (int r = 0; r < n; r++) for (int c = 0; c < n; c++) w[(n - 1 - r) * n + c] = AGRID_OWN | fill[r * n + c];
+  if (!kit) {
+    uint32_t col = p->e->names.g_sound_col((int)p->e->g_get(GS_SOUND, t), 0) & 0xFFFFFFu;
+    p->e->g_pad_colours(GLOW_GRID_ROOT, col ? col : 0xFFBA41u, GLOW_GRID_OUT);
+  }
+  p->e->g_pad_screen(n * n, sweep);
+  p->have = 1; p->have_n = n; p->have_kit = kit; memcpy(p->have_fill, fill, sizeof fill); p->shown = t;
+}
+static int pad_shows_now(const glow_pad *p, int st)
+{
+  if (!p->on) return GLOW_SHOWS_NOTHING;
+  if (st == AGRID_ON) return GLOW_SHOWS_LIT;
+  return st == AGRID_FAIL || p->e->g_pad_info(GPAD_ANSWERS) == APAD_ASK_NO ? GLOW_SHOWS_PLAYS : GLOW_SHOWS_WAIT;
+}
+int glow_pad_tick(glow_pad *p, uint32_t ms, int tracks)
+{
+  int flags = 0, st = GLOW_PAD_OFF;
+  if (p->on) {
+    pad_awake(p, ms);
+    st = p->e->g_pad_info(GPAD_STATE);
+    if (st != AGRID_ON) p->have = 0;
+    else if (!p->painted_any || ms - p->painted >= 40u) { p->painted = ms; p->painted_any = 1; pad_paint(p, tracks); }   /* (25 times a second) */
+    /* the side button: AFTERGLOW GRID reports it pressed and let go; ROLI's own program changes its grid with it */
+    const int up = p->e->g_pad_info(GPAD_UP_N), side = p->e->g_pad_info(GPAD_SIDE_N);
+    if (up != p->up) { p->up = up; if (st == AGRID_ON) flags |= GLOW_PAD_SIDE; }
+    if (side != p->side) { p->side = side; if (st != AGRID_ON) flags |= GLOW_PAD_SIDE; }
+    const int ans = p->e->g_pad_info(GPAD_ANSWERS), set = ans == APAD_ASK_YES || ans == APAD_ASK_API;
+    pad_engine(p, set, set && p->e->g_pad_info(GPAD_GOT_SLIDE_MODE) == 2);
+  }
+  const int shows = pad_shows_now(p, st);
+  if (st != p->state || shows != p->shows) { p->state = st; p->shows = shows; flags |= GLOW_PAD_CHANGED; }
+  return flags;
+}
+int glow_pad_state(const glow_pad *p) { return p->on ? p->e->g_pad_info(GPAD_STATE) : GLOW_PAD_OFF; }
+int glow_pad_shows(const glow_pad *p) { return pad_shows_now(p, glow_pad_state(p)); }
+int glow_pad_info(const glow_pad *p, int i) { return i == GLOW_PAD_TOLD_LINK ? p->set : i == GLOW_PAD_TOLD_SLIDE ? p->rel : p->e->g_pad_info(i); }
+
+/* ==== BLOCKS messages, for any block (the Lightpad's driver has its own, to block 0) ============================= */
+typedef struct { uint8_t b[20]; int n, bits; } bw_t;
+static void bw_put(bw_t *w, uint32_t v, int n)        /* the low n bits of v, low bits first, 7 to a byte */
+{
+  while (n > 0) {
+    if (!w->bits) w->b[w->n++] = 0;
+    int take = 7 - w->bits; if (take > n) take = n;
+    w->b[w->n - 1] |= (uint8_t)((v & ((1u << take) - 1u)) << w->bits);
+    v >>= take; n -= take; w->bits += take; if (w->bits >= 7) w->bits = 0;
+  }
+}
+static uint8_t cks(const uint8_t *p, int n)
+{
+  uint8_t c = (uint8_t)n;
+  for (int i = 0; i < n; i++) c = (uint8_t)(c + c * 2 + p[i]);
+  return c & 0x7F;
+}
+static int bw_frame(int index, const bw_t *w, uint8_t *out)
+{
+  static const uint8_t H[5] = { 0xF0, 0x00, 0x21, 0x10, 0x77 };
+  int n = 0;
+  for (int i = 0; i < 5; i++) out[n++] = H[i];
+  out[n++] = (uint8_t)(index & 0x3F);
+  for (int i = 0; i < w->n; i++) out[n++] = w->b[i];
+  out[n++] = cks(w->b, w->n);
+  out[n++] = 0xF7;
+  return n;
+}
+static int enc_set(int index, int item, int32_t v, uint8_t *out)   /* setConfig */
+{
+  bw_t w = { { 0 }, 0, 0 };
+  bw_put(&w, 0x10, 7); bw_put(&w, 0, 4); bw_put(&w, (uint32_t)item, 8); bw_put(&w, (uint32_t)v, 32);
+  return bw_frame(index, &w, out);
+}
+static int enc_ask(int index, int item, uint8_t *out)             /* requestConfig */
+{
+  bw_t w = { { 0 }, 0, 0 };
+  bw_put(&w, 0x10, 7); bw_put(&w, 1, 4); bw_put(&w, 0, 32); bw_put(&w, (uint32_t)item, 8);
+  return bw_frame(index, &w, out);
+}
+static int enc_sync(int index, uint8_t *out)                      /* requestFactorySync: every setting it has */
+{
+  bw_t w = { { 0 }, 0, 0 };
+  bw_put(&w, 0x10, 7); bw_put(&w, 2, 4);
+  return bw_frame(index, &w, out);
+}
+static int enc_topology(uint8_t *out)                             /* requestTopology, of the block the host is on */
+{
+  bw_t w = { { 0 }, 0, 0 };
+  bw_put(&w, 0x01, 7); bw_put(&w, 1, 9);
+  return bw_frame(0, &w, out);
+}
+typedef struct { const uint8_t *d; int n, i, b; } br_t;
+static uint32_t br_get(br_t *r, int n)
+{
+  uint32_t v = 0; int s = 0;
+  while (n > 0 && r->i < r->n) {
+    int take = 7 - r->b; if (take > n) take = n;
+    v |= (uint32_t)((r->d[r->i] >> r->b) & ((1u << take) - 1u)) << s;
+    s += take; n -= take; r->b += take;
+    if (r->b >= 7) { r->b = 0; r->i++; }
+  }
+  return v;
+}
+static int br_left(const br_t *r) { return (r->n - r->i) * 7 - r->b; }
+
+/* ==== a LUMI keyboard ============================================================================================= */
+/* What AFTERGLOW keeps on it. The mode and a mode's colour scheme are looked at once, when it links: the scale's and
+   the root's colours show only in a mode whose scheme is User, so a mode that has it is chosen, and only when none has
+   is mode 1's scheme changed. After that the keyboard's own mode button is the person's. */
+enum { K_MIDI, K_BEND, K_SCALE, K_KEY, K_COL, K_ROOT, K_MODE, K_SCHEME, K_N };
+#define K_NONE INT32_MIN
+#define K_GAP_MS 25u                    /* between two messages (the link's room is the fingers') */
+#define K_FIRST_MS 600u                 /* after the link: let it settle */
+#define K_SETTLE_MS 150u                /* a setting goes out when it has stood this long (a knob on its way is not written) */
+#define K_AGAIN_MS 500u                 /* and one setting is written at most twice a second: a LUMI keeps them in flash */
+#define K_SCHEME_USER 1
+struct glow_keys {
+  glow *g;
+  const glow_engine *e;
+  int on, state;
+  int told_state, told_shows;           /* as glow_keys_tick last told them */
+  uint32_t last, t_link, t_tx, t_ask, t_sync;
+  int asks, syncs, moded;
+  int index, battery, charging;
+  char serial[17], version[16];
+  int32_t want[K_N], sent[K_N], got[K_N], found[K_N];
+  int32_t scheme[4], scheme_found[4];
+  int32_t brightness;
+  int scheme_mode;                      /* the mode whose scheme K_SCHEME is (-1: none wanted) */
+  uint32_t t_want[K_N], t_set[K_N];
+  uint8_t check[K_N];                   /* asked again after it was written */
+  uint32_t n_read, n_written, n_sent, n_heard;
+};
+static const uint8_t K_ID[K_N] = { GLOW_LUMI_MIDI_MODE, GLOW_LUMI_BEND, GLOW_LUMI_SCALE, GLOW_LUMI_KEY, GLOW_LUMI_COLOUR,
+                                   GLOW_LUMI_ROOT_COLOUR, GLOW_LUMI_MODE, GLOW_LUMI_SCHEME };
+
+glow_keys *glow_keys_new(glow *g)
+{
+  glow_keys *k = (glow_keys *)calloc(1, sizeof *k);
+  if (!k) return 0;
+  k->g = g; k->e = glow_ui_(g); k->index = -1; k->scheme_mode = -1;
+  return k;
+}
+void glow_keys_free(glow_keys *k) { free(k); }
+
+static void keys_link(glow_keys *k, uint32_t ms)
+{
+  for (int i = 0; i < K_N; i++) {
+    k->want[i] = K_NONE; k->sent[i] = K_NONE; k->got[i] = GLOW_KEYS_UNKNOWN; k->found[i] = GLOW_KEYS_UNKNOWN;
+    k->t_want[i] = ms; k->t_set[i] = ms - K_AGAIN_MS; k->check[i] = 0;
+  }
+  for (int m = 0; m < 4; m++) { k->scheme[m] = GLOW_KEYS_UNKNOWN; k->scheme_found[m] = GLOW_KEYS_UNKNOWN; }
+  k->brightness = GLOW_KEYS_UNKNOWN;
+  k->state = GLOW_KEYS_ASKING; k->index = -1; k->battery = -1; k->charging = 0; k->serial[0] = 0; k->version[0] = 0;
+  k->asks = 0; k->syncs = 0; k->moded = 0; k->scheme_mode = -1;
+  k->last = ms; k->t_link = ms; k->t_tx = ms; k->t_ask = ms - 1000u; k->t_sync = ms - 2000u;
+  k->n_read = 0; k->n_written = 0;
+}
+void glow_keys_attach(glow_keys *k, uint32_t ms)
+{
+  if (k->on) return;
+  k->on = 1;
+  keys_link(k, ms);
+}
+void glow_keys_detach(glow_keys *k, uint32_t ms)
+{
+  (void)ms;
+  k->on = 0; k->state = GLOW_KEYS_OFF;
+}
+static void keys_awake(glow_keys *k, uint32_t ms)    /* back after a while: another app may have set it meanwhile */
+{
+  if (ms - k->last > AWAY_MS) keys_link(k, ms);
+  k->last = ms;
+}
+
+static int key_of(int item)                          /* a setting's place among the ones kept, -1: not one */
+{
+  for (int i = 0; i < K_SCHEME; i++) if (K_ID[i] == item) return i;
+  return -1;
+}
+static int scheme_of(int item)                       /* the mode whose colour scheme the setting is, -1: not one */
+{
+  return item >= GLOW_LUMI_SCHEME && item < GLOW_LUMI_SCHEME + 28 && (item - GLOW_LUMI_SCHEME) % 7 == 0 ? (item - GLOW_LUMI_SCHEME) / 7 : -1;
+}
+static void keys_config(glow_keys *k, int item, int32_t v)
+{
+  const int i = key_of(item), m = scheme_of(item);
+  if (item == GLOW_LUMI_BRIGHTNESS) k->brightness = v;
+  if (i >= 0) k->got[i] = v;
+  else if (m >= 0) { k->scheme[m] = v; if (m == k->scheme_mode) k->got[K_SCHEME] = v; }
+  else return;
+  k->n_read = k->n_read + 1u;
+}
+/* it told what it has: that is what it had before AFTERGLOW wrote anything, and where its modes are decided */
+static void keys_read(glow_keys *k)
+{
+  if (k->state != GLOW_KEYS_READING) return;
+  for (int i = 0; i < K_SCHEME; i++) k->found[i] = k->got[i];
+  for (int m = 0; m < 4; m++) k->scheme_found[m] = k->scheme[m];
+  k->state = GLOW_KEYS_ON;
+}
+void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
+{
+  (void)ms;
+  if (!k->on || n < 13 || m[0] != 0xF0 || m[1] || m[2] != 0x21 || m[3] != 0x10 || m[4] != 0x77 || m[n - 1] != 0xF7 || !(m[5] & 0x40)) return;
+  if (cks(m + 6, n - 8) != m[n - 2]) return;
+  const int from = m[5] & 0x3F;
+  br_t r = { m + 6, n - 8, 0, 0 };
+  br_get(&r, 32);                                     /* (its time) */
+  k->n_heard = k->n_heard + 1u;
+  while (br_left(&r) >= 7) {
+    const int t = (int)br_get(&r, 7);
+    if (!t) break;
+    if (t == 0x02) br_get(&r, 10);                    /* (a packet acknowledged: its heartbeat) */
+    else if (t == 0x01 || t == 0x04) {                /* the topology: the blocks there, each with its serial and number */
+      br_get(&r, 8);                                  /* (ROLI's protocol version) */
+      const int nd = (int)br_get(&r, 7);
+      const int nc = (int)br_get(&r, 8);
+      int lumi = 0, any = 0;
+      for (int d = 0; d < nd && br_left(&r) >= 16 * 7 + 13; d++) {
+        char s[17];
+        for (int i = 0; i < 16; i++) { uint32_t c = br_get(&r, 7); s[i] = (char)(c >= 32u && c < 127u ? c : '?'); }
+        s[16] = 0;
+        const int idx = (int)br_get(&r, 7), batt = (int)br_get(&r, 5), chg = (int)br_get(&r, 1);
+        if (k->state != GLOW_KEYS_ASKING || lumi) continue;
+        if (!any) memcpy(k->serial, s, sizeof s);     /* (what answered, if it is no LUMI) */
+        any = 1;
+        if (s[0] == 'L' && s[1] == 'K' && s[2] == 'B') {
+          lumi = 1; memcpy(k->serial, s, sizeof s); k->index = idx; k->battery = batt; k->charging = chg;
+        }
+      }
+      if (k->state == GLOW_KEYS_ASKING && any) k->state = lumi ? GLOW_KEYS_READING : GLOW_KEYS_OTHER;
+      for (int c = 0; c < nc && br_left(&r) >= 24; c++) br_get(&r, 24);   /* (which block's side touches which: not ours) */
+    }
+    else if (t == 0x06 || t == 0x07) {                /* a block's firmware version, or its name */
+      const int idx = (int)br_get(&r, 7), len = (int)br_get(&r, 7);
+      if (br_left(&r) < 7 * len) break;
+      for (int i = 0; i < len; i++) {
+        uint32_t c = br_get(&r, 7);
+        if (t == 0x06 && idx == k->index && i < (int)sizeof k->version - 1) { k->version[i] = (char)(c >= 32u && c < 127u ? c : 0); k->version[i + 1] = 0; }
+      }
+    }
+    else if (t == 0x18) {                             /* settings, of the block the message is from */
+      const int cmd = (int)br_get(&r, 4), ours = k->index >= 0 && from == k->index;
+      if (cmd == 4) { int id = (int)br_get(&r, 8); int32_t v = (int32_t)br_get(&r, 32); br_get(&r, 32); br_get(&r, 32); if (ours) keys_config(k, id, v); }
+      else if (cmd == 0) { int id = (int)br_get(&r, 8); int32_t v = (int32_t)br_get(&r, 32); if (ours) keys_config(k, id, v); }
+      else if (cmd == 7) { if (ours && k->syncs) keys_read(k); }   /* that was all of them */
+      else if (cmd != 9) break;
+    }
+    else break;                                       /* touches, a program's events: not ours */
+  }
+}
+
+/* what it has, as far as is known: what it told, else what it was last given */
+static int32_t keys_has(const glow_keys *k, int i) { return k->got[i] != GLOW_KEYS_UNKNOWN ? k->got[i] : k->sent[i]; }
+/* A setting is written when it is neither what the keyboard told nor what it was last given. So nothing is ever written
+   twice running: a keyboard that will not take a value is not asked over and over, and what a person changes on the
+   keyboard itself, or another app does, stays until AFTERGLOW wants something new. */
+static int keys_due(const glow_keys *k, int i) { return k->want[i] != K_NONE && k->sent[i] != k->want[i] && k->got[i] != k->want[i]; }
+static void keys_want(glow_keys *k, int i, int32_t v, uint32_t ms)
+{
+  if (k->want[i] == v) return;
+  k->want[i] = v; k->t_want[i] = ms;
+}
+/* its modes, once it told them: a mode that shows the two colours */
+static void keys_modes(glow_keys *k, uint32_t ms)
+{
+  if (k->moded || k->state != GLOW_KEYS_ON) return;
+  k->moded = 1;
+  const int32_t act = k->got[K_MODE];
+  if (act < 0 || act > 3 || k->scheme[act] == GLOW_KEYS_UNKNOWN) return;   /* (it did not tell: its modes are left alone) */
+  if (k->scheme[act] == K_SCHEME_USER) return;
+  for (int m = 0; m < 4; m++) if (k->scheme[m] == K_SCHEME_USER) { keys_want(k, K_MODE, m, ms - K_SETTLE_MS); return; }
+  k->scheme_mode = 0; k->got[K_SCHEME] = k->scheme[0];
+  keys_want(k, K_SCHEME, K_SCHEME_USER, ms - K_SETTLE_MS);
+  keys_want(k, K_MODE, 0, ms - K_SETTLE_MS);
+}
+static int keys_in_step(const glow_keys *k)
+{
+  if (k->state != GLOW_KEYS_ON) return 0;
+  for (int i = 0; i < K_N; i++) if (k->want[i] != K_NONE && keys_has(k, i) != k->want[i]) return 0;
+  return 1;
+}
+static int keys_shows_now(const glow_keys *k)
+{
+  switch (k->on ? k->state : GLOW_KEYS_OFF) {
+  case GLOW_KEYS_ASKING: case GLOW_KEYS_READING: return GLOW_SHOWS_WAIT;
+  case GLOW_KEYS_ON: return keys_in_step(k) ? GLOW_SHOWS_LIT : GLOW_SHOWS_WAIT;
+  case GLOW_KEYS_OTHER: case GLOW_KEYS_SILENT: return GLOW_SHOWS_PLAYS;
+  default: return GLOW_SHOWS_NOTHING;
+  }
+}
+int glow_keys_tick(glow_keys *k, uint32_t ms)
+{
+  if (k->on) {
+    /* AFTERGLOW's scales in ROLI's numbers (ag_pad.c apad_scale_id: MAJOR MINOR DORIAN PHRYGIAN MIXOLYD HARM MIN PENTA
+       MAJ PENTA MIN BLUES CHROMATIC), and what a full bend means (ag_play.h: AUTO 48, 2, 12, 24, 48, 96) */
+    static const uint8_t SCALE[10] = { 0, 1, 7, 8, 10, 2, 4, 5, 6, 18 }, BEND[6] = { 48, 2, 12, 24, 48, 96 };
+    keys_awake(k, ms);
+    const glow_engine *e = k->e;
+    const int t = glow_view_(k->g), s = (int)e->g_get(GS_SOUND, t), kit = e->names.g_sound_is_kit(s);
+    const int sc = (int)e->g_get(GS_SCALE, 0), key = (int)e->g_get(GS_KEY, 0), b = glow_bend_(k->g);
+    keys_want(k, K_MIDI, glow_mpe_(k->g) == 2 ? 2 : 1, ms);
+    keys_want(k, K_BEND, BEND[b >= 0 && b < 6 ? b : 0], ms);
+    keys_want(k, K_SCALE, kit ? 18 : SCALE[sc >= 0 && sc < 10 ? sc : 9], ms);   /* (a kit: every key a drum, every key lit) */
+    keys_want(k, K_KEY, kit ? 0 : (key % 12 + 12) % 12, ms);
+    keys_want(k, K_COL, (int32_t)(0xFF000000u | (e->names.g_sound_col(s, 0) & 0xFFFFFFu)), ms);
+    keys_want(k, K_ROOT, (int32_t)(0xFF000000u | GLOW_GRID_ROOT), ms);
+    keys_modes(k, ms);
+  }
+  const int st = k->on ? k->state : GLOW_KEYS_OFF, shows = keys_shows_now(k);
+  if (st == k->told_state && shows == k->told_shows) return 0;
+  k->told_state = st; k->told_shows = shows;
+  return 1;
+}
+int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap)
+{
+  if (!k->on || cap < 24) return 0;
+  keys_awake(k, ms);
+  if (ms - k->t_link < K_FIRST_MS || ms - k->t_tx < K_GAP_MS) return 0;
+  int n = 0;
+  if (k->state == GLOW_KEYS_ASKING) {                 /* what are you? Six times, half a second apart */
+    if (ms - k->t_ask < 500u) return 0;
+    if (k->asks >= 6) { k->state = GLOW_KEYS_SILENT; return 0; }
+    n = enc_topology(out); k->asks++; k->t_ask = ms;
+  } else if (k->state == GLOW_KEYS_READING) {         /* what have you? Twice; then on without knowing */
+    if (k->syncs && k->n_read && ms - k->t_sync >= 1200u) { keys_read(k); return 0; }   /* (it told, and never said that was all) */
+    if (ms - k->t_sync < 2000u) return 0;
+    if (k->syncs >= 2) { keys_read(k); return 0; }
+    n = enc_sync(k->index, out); k->syncs++; k->t_sync = ms;
+  } else if (k->state == GLOW_KEYS_ON) {
+    for (int i = 0; i < K_N && !n; i++) {
+      if (!keys_due(k, i) || ms - k->t_want[i] < K_SETTLE_MS || ms - k->t_set[i] < K_AGAIN_MS) continue;
+      const int item = i == K_SCHEME ? GLOW_LUMI_SCHEME + 7 * k->scheme_mode : K_ID[i];
+      n = enc_set(k->index, item, k->want[i], out);
+      k->sent[i] = k->want[i]; k->got[i] = GLOW_KEYS_UNKNOWN;    /* (until it tells: it is asked below) */
+      k->t_set[i] = ms; k->check[i] = 1; k->n_written = k->n_written + 1u;
+      if (i == K_SCHEME) k->scheme[k->scheme_mode] = k->want[i];
+    }
+    for (int i = 0; i < K_N && !n; i++) {             /* and read back what was written, once it has had a moment */
+      if (!k->check[i] || ms - k->t_set[i] < 100u) continue;
+      k->check[i] = 0;
+      n = enc_ask(k->index, i == K_SCHEME ? GLOW_LUMI_SCHEME + 7 * k->scheme_mode : K_ID[i], out);
+    }
+  }
+  if (n) { k->t_tx = ms; k->n_sent = k->n_sent + 1u; }
+  return n;
+}
+int glow_keys_state(const glow_keys *k) { return k->on ? k->state : GLOW_KEYS_OFF; }
+int glow_keys_shows(const glow_keys *k) { return keys_shows_now(k); }
+const char *glow_keys_serial(const glow_keys *k) { return k->serial; }
+const char *glow_keys_version(const glow_keys *k) { return k->version; }
+int glow_keys_info(const glow_keys *k, int i)
+{
+  switch (i) {
+  case GLOW_KEYS_INDEX: return k->index;
+  case GLOW_KEYS_BATTERY: return k->battery;
+  case GLOW_KEYS_CHARGING: return k->charging;
+  case GLOW_KEYS_READ: return (int)k->n_read;
+  case GLOW_KEYS_WRITTEN: return (int)k->n_written;
+  case GLOW_KEYS_SENT: return (int)k->n_sent;
+  case GLOW_KEYS_HEARD: return (int)k->n_heard;
+  case GLOW_KEYS_IN_STEP: return keys_in_step(k);
+  }
+  return 0;
+}
+int32_t glow_keys_found(const glow_keys *k, int item)
+{
+  const int i = key_of(item), m = scheme_of(item);
+  return i >= 0 ? k->found[i] : m >= 0 ? k->scheme_found[m] : GLOW_KEYS_UNKNOWN;
+}
+int32_t glow_keys_has(const glow_keys *k, int item)
+{
+  const int i = key_of(item), m = scheme_of(item);
+  if (item == GLOW_LUMI_BRIGHTNESS) return k->brightness;
+  if (i >= 0) { const int32_t v = keys_has(k, i); return v == K_NONE ? GLOW_KEYS_UNKNOWN : v; }
+  return m >= 0 ? k->scheme[m] : GLOW_KEYS_UNKNOWN;
+}

@@ -1,4 +1,4 @@
-// AFTERGLOW for the iPhone – step 1: the proof screen's views.
+// AFTERGLOW for the iPhone – the proof screen's views.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -17,6 +17,13 @@ struct ProofView: View {
           Spacer()
           Text(model.status).font(.footnote).foregroundStyle(.secondary)
         }
+
+        Picker("Track", selection: Binding(get: { model.track }, set: { model.choose(track: $0) })) {
+          ForEach(0..<ProofModel.tracks, id: \.self) { index in
+            Text("Track \(index + 1)").tag(index)
+          }
+        }
+        .pickerStyle(.segmented)
 
         if !model.sounds.isEmpty {
           Picker("Sound", selection: Binding(get: { model.sound }, set: { model.choose(sound: $0) })) {
@@ -40,10 +47,15 @@ struct ProofView: View {
             Text("No MIDI source yet.").font(.footnote).foregroundStyle(.secondary)
           }
           ForEach(model.sources) { source in
-            HStack {
-              Text(source.name)
-              Spacer()
-              Text(source.isPad ? "pad" : "keys").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+              HStack {
+                Text(source.name)
+                Spacer()
+                Text(ProofView.word(for: source)).foregroundStyle(source.shows == .lit ? Color.green : Color.secondary)
+              }
+              if !source.detail.isEmpty {
+                Text(source.detail).foregroundStyle(.secondary)
+              }
             }
             .font(.footnote)
           }
@@ -69,15 +81,33 @@ struct ProofView: View {
   }
 }
 
+extension ProofView {
+  /// What the list says of a source: what it is, and whether its own lights are AFTERGLOW's.
+  static func word(for source: GlowMIDI.Source) -> String {
+    let what: String
+    switch source.kind {
+    case .lightpad: what = "Lightpad"
+    case .lumi: what = "LUMI"
+    case .surface: what = "pad"
+    case .keyboard: what = "keys"
+    }
+    switch source.shows {
+    case .lit: return what + " ✓"
+    case .wait: return what + " …"
+    default: return what
+    }
+  }
+}
+
 struct PadGrid: View {
   @EnvironmentObject private var model: ProofModel
 
   var body: some View {
     VStack(spacing: 6) {
-      ForEach(Array(model.grid.enumerated()), id: \.offset) { row, notes in
+      ForEach(Array(model.grid.enumerated()), id: \.offset) { row, pads in
         HStack(spacing: 6) {
-          ForEach(Array(notes.enumerated()), id: \.offset) { column, note in
-            PadCell(note: note, finger: 1 + (row * notes.count + column) % 15, root: model.roots.contains(note))
+          ForEach(Array(pads.enumerated()), id: \.offset) { column, pad in
+            PadCell(note: pad.note, finger: 1 + (row * pads.count + column) % 15, fill: pad.fill)
           }
         }
       }
@@ -90,12 +120,19 @@ struct PadCell: View {
   @EnvironmentObject private var model: ProofModel
   let note: Int
   let finger: Int
-  let root: Bool
+  /// 0xRRGGBB, the colour a Lightpad shows for this pad.
+  let fill: UInt32
   @State private var down = false
+
+  private var colour: Color {
+    Color(red: Double((fill >> 16) & 255) / 255, green: Double((fill >> 8) & 255) / 255, blue: Double(fill & 255) / 255)
+  }
 
   var body: some View {
     RoundedRectangle(cornerRadius: 10)
-      .fill(down ? Color.orange : (root ? Color(white: 0.32) : Color(white: 0.18)))
+      .fill(colour)
+      .opacity(down ? 1 : 0.62)
+      .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(down ? 0.9 : 0), lineWidth: 2))
       .gesture(
         DragGesture(minimumDistance: 0)
           .onChanged { _ in

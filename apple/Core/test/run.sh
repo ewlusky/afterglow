@@ -2,7 +2,8 @@
 # GlowCore's tests – builds the native engine and checks it against the page's.
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 #
-#   sh apple/Core/test/run.sh            the plain build: golden (every mode), the layer's checks, threads
+#   sh apple/Core/test/run.sh            the plain build: golden (every mode), the layer's checks, a pretend Lightpad
+#                                        and a pretend LUMI keyboard, threads
 #   sh apple/Core/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/test/run.sh arm64      the golden scripts built for arm64 Linux and run in qemu (the iPhone's and the
@@ -29,8 +30,12 @@ out="$root/build/glow-$kind"
 mkdir -p "$out"
 # shellcheck disable=SC2086
 $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/glowtest" \
-  "$here/glowtest.c" "$core/glowcore.c" "$core"/copies/*.c $LIBS
+  "$here/glowtest.c" "$core/glowcore.c" "$core/glow_roli.c" "$core"/copies/*.c $LIBS
+# shellcheck disable=SC2086
+$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/rolitest" \
+  "$here/rolitest.c" "$core/glowcore.c" "$core/glow_roli.c" "$core"/copies/*.c $LIBS
 T="$RUN $out/glowtest"
+R="$RUN $out/rolitest"
 fails=0
 
 if [ "$kind" != tsan ]; then
@@ -58,6 +63,11 @@ if [ "$kind" != tsan ]; then
     done
   done
 fi
+if [ "$kind" != tsan ]; then
+  # a Lightpad and a LUMI keyboard, each a pretend one, through the native layer (rolitest.c)
+  # shellcheck disable=SC2086
+  $R unit "$root/pad/afterglow-grid.bin" || fails=$((fails + 1))
+fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then
     # shellcheck disable=SC2086
@@ -65,5 +75,7 @@ if [ "$kind" != arm64 ]; then
   fi
   # shellcheck disable=SC2086
   $T threads "${GLOW_THREAD_SECS:-3}" || fails=$((fails + 1))
+  # shellcheck disable=SC2086
+  $R threads "${GLOW_THREAD_SECS:-3}" || fails=$((fails + 1))
 fi
 if [ "$fails" -eq 0 ]; then echo "run.sh $kind: all passed"; else echo "run.sh $kind: $fails FAILED"; exit 1; fi

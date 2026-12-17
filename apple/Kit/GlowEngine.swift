@@ -55,6 +55,11 @@ public final class GlowEngine {
   public func get<W: BinaryInteger>(_ what: W, _ a: Int = 0) -> Float { glow_get(raw, Int32(what), Int32(a)) }
   /// The track the screens' grid shows.
   public func view(track: Int) { glow_view(raw, Int32(track)) }
+  /// Another track is played from now on, and shown (the player's PE_SELECT, app/ag_play.h).
+  public func select(track: Int) {
+    glow_post(raw, GlowPort.screen.rawValue, 0, 3, Int32(track), 0)
+    glow_view(raw, Int32(track))
+  }
 
   // MARK: notes and the player's events
 
@@ -106,4 +111,13 @@ public final class GlowEngine {
   public var gridSide: Int { Int(names.g_grid_n()) }
   public func gridNote(track: Int, column: Int, row: Int) -> Int { Int(names.g_grid_note(Int32(track), Int32(column), Int32(row))) }
   public func isRoot(note: Int) -> Bool { names.g_is_root(Int32(note)) != 0 }
+
+  /// The grid of the track on view as the screens paint it and a Lightpad shows it (Core/include/glow_roli.h
+  /// glow_grid): `side` pads a side, `fills[row * side + column]` with row 0 at the bottom, each 0xRRGGBB.
+  public func grid() -> (side: Int, kit: Bool, fills: [UInt32]) {
+    var fills = [UInt32](repeating: 0, count: 25)
+    var kit: Int32 = 0
+    let side = Int(glow_grid(raw, &fills, &kit))
+    return (side, kit != 0, Array(fills.prefix(side * side)))
+  }
 }

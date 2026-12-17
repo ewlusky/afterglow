@@ -1,9 +1,11 @@
 # AFTERGLOW and ATELIER as native apps (apple/): tests the engine's native core and builds the app.
-#   core      Linux: the core against the page's engine (golden scripts, to the last bit), under AddressSanitizer and
-#             ThreadSanitizer, and built for arm64 and run in qemu
+#   core      Linux: the core against the page's engine (golden scripts, to the last bit) and its Lightpad and LUMI
+#             drivers against pretend instruments, under AddressSanitizer and ThreadSanitizer, and built for arm64 and
+#             run in qemu
 #   mac-core  a Mac: the same C tests with Apple's compiler on Apple's chip
-#   mac-app   a Mac with Xcode: the project made by XcodeGen, the Audio Unit's tests in an iPhone simulator, AFTERGLOW
-#             built for a real device, unsigned
+#   mac-app   a Mac with Xcode: the project made by XcodeGen, the app's tests in an iPhone simulator (the Audio Unit
+#             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI), AFTERGLOW built for a real
+#             device, unsigned
 # Nothing is signed here and no app is uploaded: a signed build carries device identifiers and never leaves TestFlight.
 # It releases nothing and writes nothing back to the repository.
 name: apple
@@ -77,13 +79,13 @@ jobs:
           brew install xcodegen
       - name: The Xcode project
         run: cd apple && xcodegen generate
-      - name: The Audio Unit's tests in an iPhone simulator
+      - name: The app's tests in an iPhone simulator
         run: |
           set -o pipefail
           cd apple
           xcodebuild test -project Afterglow.xcodeproj -scheme Afterglow -derivedDataPath DerivedData \
             -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' 2>&1 | tee /tmp/test.log \
-            | grep -E "error:|warning: unre|Test (Case|Suite)|Executed|\*\* |Testing (started|failed)" || true
+            | grep -E "error:|warning: unre|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
       - name: AFTERGLOW for a real device (unsigned)
         run: |

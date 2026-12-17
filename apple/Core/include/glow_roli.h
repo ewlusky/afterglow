@@ -1,0 +1,129 @@
+/* GlowCore – ROLI's instruments for a native host: a Lightpad and a LUMI keyboard (now the ROLI Piano M) at once.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * Both speak ROLI's BLOCKS SysEx (roli_blocks_basics, ISC, (c) 2020 ROLI Ltd) beside their notes. The host (Core MIDI in
+ * the apps, a pretend instrument in test/) only carries bytes; everything that decides is here, in plain C, so that it
+ * is tested on Linux against pretend instruments and is the same in both apps:
+ *   - glow_sx: an instrument's SysEx on its way in. Core MIDI hands it over in pieces on its own thread; whole messages
+ *     come out on the screens' thread, without a lock;
+ *   - glow_pad: a Lightpad, driven as the FM-1 and the pages drive it. The engine's own driver (app/ag_pad.c and
+ *     app/ag_grid.c, in the screens' copy) sets the pad up and puts AFTERGLOW GRID into its memory (RAM only: never its
+ *     firmware, never its default program; let go, the pad runs its own again); this paints the screen's grid on it and
+ *     hands over its side button, as ipad/core/lightpad.js does for a page;
+ *   - glow_keys: a LUMI keyboard. Its own lights follow AFTERGLOW's key and scale in the sound's colour. It is first
+ *     asked what it is and what it has, and only what differs is written, because a LUMI keeps what it is given.
+ * Neither ever gets the other's messages: the same setting numbers mean other things on each (20 is the Lightpad's grid
+ * and the LUMI's mode, 5 the Lightpad's key and the LUMI's transpose).
+ *
+ * Who may call what: glow_sx_ump on the thread that brings an instrument's MIDI in (one thread an instrument);
+ * glow_sx_words on any thread; everything else on the screens' thread. */
+#ifndef GLOW_ROLI_H
+#define GLOW_ROLI_H
+#include "glowcore.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+#if defined(__clang__)
+#pragma clang assume_nonnull begin
+#endif
+
+/* ---- SysEx on its way in ---------------------------------------------------------------------------------------- */
+#define GLOW_SX_MAX 512                  /* the longest message carried, F0 and F7 with it (ROLI's are at most 256) */
+typedef struct glow_sx glow_sx;
+glow_sx *GLOW_NULLABLE glow_sx_new(void);
+void glow_sx_free(glow_sx *GLOW_NULLABLE s);
+/* the instrument's thread: one Universal MIDI Packet of SysEx (type 3: two words), as Core MIDI gives MIDI 1.0 */
+void glow_sx_ump(glow_sx *s, uint32_t w0, uint32_t w1);
+/* the screens' thread: the next whole message (F0 .. F7) into out -> its length, 0 when there is none */
+int glow_sx_take(glow_sx *s, uint8_t *out, int cap);
+uint32_t glow_sx_lost(const glow_sx *s); /* messages that found no room, or were longer than GLOW_SX_MAX */
+/* a whole message (F0 .. F7, n bytes) as Universal MIDI Packets for the way out -> how many words (two a packet, six
+   bytes each), 0 when it is not a SysEx or cap is too small ((n + 3) / 6 * 2 words are enough) */
+int glow_sx_words(const uint8_t *msg, int n, int group, uint32_t *words, int cap);
+
+/* ---- the grid as the screens paint it --------------------------------------------------------------------------- */
+/* The grid of the track glow_view was last given, NOISE's way: a sound's two colours round the octave from the key, the
+   root white, what is out of the key dark; a kit a colour a drum. fill[row * n + column], row 0 at the bottom, 0xRRGGBB.
+   -> n, the pads a side (5, or 4 for a kit); *kit 1 for a kit */
+int glow_grid(const glow *g, uint32_t *fill, int *kit);
+#define GLOW_GRID_ROOT 0xFFFFFFu
+#define GLOW_GRID_OUT 0x373744u          /* NOISE's dark slate: out of the key, still playable */
+
+/* ---- a Lightpad -------------------------------------------------------------------------------------------------- */
+/* (ag_grid.h's AGRID_*: the pad plays in every one of them; from GLOW_PAD_ON it shows the screen's grid) */
+enum { GLOW_PAD_OFF, GLOW_PAD_WAIT, GLOW_PAD_API, GLOW_PAD_LOAD, GLOW_PAD_HELLO, GLOW_PAD_ON, GLOW_PAD_FAIL };
+enum { GLOW_PAD_SIDE = 1,                /* glow_pad_tick: its side button was tapped (the app's next track) */
+       GLOW_PAD_CHANGED = 2 };           /* and: what glow_pad_state or glow_pad_shows says changed */
+enum { GLOW_SHOWS_NOTHING,               /* glow_pad_shows, glow_keys_shows: no instrument */
+       GLOW_SHOWS_WAIT,                  /* being set up (it plays meanwhile) */
+       GLOW_SHOWS_LIT,                   /* set up: its lights are AFTERGLOW's */
+       GLOW_SHOWS_PLAYS };               /* it plays, with its own lights: it answered nothing, or took nothing */
+typedef struct glow_pad glow_pad;
+/* one Lightpad an engine (the driver lives in the engine's screens' copy) */
+glow_pad *GLOW_NULLABLE glow_pad_new(glow *g);
+void glow_pad_free(glow_pad *GLOW_NULLABLE p);
+void glow_pad_attach(glow_pad *p, uint32_t ms);       /* a Lightpad's port is there (a port named Lightpad) */
+void glow_pad_detach(glow_pad *p, uint32_t ms);       /* it went */
+void glow_pad_rx(glow_pad *p, const uint8_t *msg, int n, uint32_t ms);   /* a whole SysEx it sent */
+/* the next SysEx to send it now -> its length (at most 256), 0: nothing more now. Up to eight a tick. */
+int glow_pad_next(glow_pad *p, uint32_t ms, uint8_t *out, int cap);
+/* every 10 ms or so, after the sends: the screen's grid goes on the pad when it changed (a new track sweeps in from its
+   side; tracks: how many there are), its side button and its state are read -> GLOW_PAD_SIDE | GLOW_PAD_CHANGED.
+   A host that was away for three seconds finds the pad running its own program again: it is linked afresh. */
+int glow_pad_tick(glow_pad *p, uint32_t ms, int tracks);
+int glow_pad_state(const glow_pad *p);                /* GLOW_PAD_* */
+int glow_pad_shows(const glow_pad *p);                /* GLOW_SHOWS_* */
+int glow_pad_info(const glow_pad *p, int i);          /* glue.h's GPAD_*, and past them: */
+enum { GLOW_PAD_TOLD_LINK = 100,         /* what the engine that plays was told of the pad: every channel it sends on is a */
+       GLOW_PAD_TOLD_SLIDE = 101 };      /* finger (GS_PAD_LINK), its slide is measured from where a finger landed (GS_SLIDE_REL) */
+
+/* ---- a LUMI keyboard --------------------------------------------------------------------------------------------- */
+enum { GLOW_KEYS_OFF,
+       GLOW_KEYS_ASKING,                 /* asked what it is (ROLI's topology: a serial LKB is a LUMI) */
+       GLOW_KEYS_READING,                /* a LUMI: asked what it has */
+       GLOW_KEYS_ON,                     /* its settings are kept in step with AFTERGLOW's */
+       GLOW_KEYS_OTHER,                  /* it answered and is no LUMI: left as it is */
+       GLOW_KEYS_SILENT };               /* it answered nothing: left as it is */
+/* ROLI's setting numbers on a LUMI, the ones read here (glow_keys_found, glow_keys_has) */
+enum { GLOW_LUMI_MIDI_MODE = 2,          /* 0 multi-channel, 1 MPE, 2 one channel */
+       GLOW_LUMI_BEND = 3, GLOW_LUMI_MODE = 20, GLOW_LUMI_SCALE = 22, GLOW_LUMI_KEY = 27,
+       GLOW_LUMI_COLOUR = 34,            /* the scale's keys, 0xAARRGGBB (shown in a mode whose colour scheme is User) */
+       GLOW_LUMI_ROOT_COLOUR = 35, GLOW_LUMI_BRIGHTNESS = 36,
+       GLOW_LUMI_SCHEME = 100 };         /* mode m's colour scheme is 100 + 7 * m: 0 Pro, 1 User, 2 Piano, 3 Stage, 4 Rainbow */
+#define GLOW_KEYS_UNKNOWN (-1000)
+enum { GLOW_KEYS_INDEX,                  /* glow_keys_info: its number among ROLI's blocks (its messages carry it) */
+       GLOW_KEYS_BATTERY,                /* 0..31, as it said when asked what it is */
+       GLOW_KEYS_CHARGING,
+       GLOW_KEYS_READ,                   /* settings it told */
+       GLOW_KEYS_WRITTEN,                /* settings written to it since it linked */
+       GLOW_KEYS_SENT, GLOW_KEYS_HEARD,  /* SysEx sent to it, BLOCKS messages heard from it */
+       GLOW_KEYS_IN_STEP };              /* 1: it has everything AFTERGLOW wants it to have, as far as it told */
+typedef struct glow_keys glow_keys;
+/* a keyboard of an engine: any number (each LUMI one of its own) */
+glow_keys *GLOW_NULLABLE glow_keys_new(glow *g);
+void glow_keys_free(glow_keys *GLOW_NULLABLE k);
+void glow_keys_attach(glow_keys *k, uint32_t ms);     /* a port that may be a LUMI is there */
+void glow_keys_detach(glow_keys *k, uint32_t ms);
+void glow_keys_rx(glow_keys *k, const uint8_t *msg, int n, uint32_t ms);
+int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap);    /* as glow_pad_next (at most 24 bytes) */
+/* every 10 ms or so: what the keyboard should have now, from the engine (its key and scale, the colour of the sound on
+   the track glow_view was given, MPE and the bend range) -> 1 when glow_keys_state or glow_keys_shows changed */
+int glow_keys_tick(glow_keys *k, uint32_t ms);
+int glow_keys_state(const glow_keys *k);              /* GLOW_KEYS_* */
+int glow_keys_shows(const glow_keys *k);              /* GLOW_SHOWS_* */
+int glow_keys_info(const glow_keys *k, int i);
+const char *glow_keys_serial(const glow_keys *k);     /* "" until it said */
+const char *glow_keys_version(const glow_keys *k);    /* its firmware, "" when it did not say */
+/* a setting (GLOW_LUMI_*) as the keyboard had it when it linked, before anything was written: the app keeps these so
+   that a person's own colours can be put back. GLOW_KEYS_UNKNOWN when it did not tell. */
+int32_t glow_keys_found(const glow_keys *k, int item);
+int32_t glow_keys_has(const glow_keys *k, int item);  /* and as it has it now, as far as it told or was given */
+
+#if defined(__clang__)
+#pragma clang assume_nonnull end
+#endif
+#ifdef __cplusplus
+}
+#endif
+#endif

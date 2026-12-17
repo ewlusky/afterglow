@@ -1,20 +1,21 @@
 # AFTERGLOW and ATELIER as native apps (work in progress)
 
-The native iPhone and iPad apps: Swift on top of the same C engine the FM-1 and the web apps play. This is step 1, the
-proof: the engine inside an Audio Unit inside an app, checked against the web engine to the last bit. There is no real
-app yet, only a proof screen, and nothing here has run on a real iPhone or iPad.
+The native iPhone and iPad apps: Swift on top of the same C engine the FM-1 and the web apps play. So far: the engine
+inside an Audio Unit inside an app, checked against the web engine to the last bit, and a ROLI Lightpad and a LUMI
+keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments. There is no real app yet,
+only a proof screen, and nothing here has run on a real iPhone or iPad or with a real instrument.
 
 | Folder | What |
 |---|---|
-| `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host. No Apple header: built and tested on Linux too. |
+| `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, and what drives ROLI's instruments (`glow_roli.c`). No Apple header: built and tested on Linux too. |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
-| `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth). |
-| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. |
-| `App/` | AFTERGLOW for the iPhone. For now the proof screen: the sounds, a grid for fingers, the MIDI sources, and what the hardware and the audio thread report. |
+| `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit). |
+| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. And a pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. |
+| `App/` | AFTERGLOW for the iPhone. For now the proof screen: four tracks and their sounds, a grid for fingers in the colours a Lightpad shows, the MIDI sources with what each one's lights show, and what the hardware and the audio thread report. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
-`.github/workflows/apple.yml` runs all of it on every push: the C tests on Linux and on a Mac, the Audio Unit's tests in
-an iPhone simulator, and an unsigned build of the app for a real device. No signed build is ever uploaded.
+`.github/workflows/apple.yml` runs all of it on every push: the C tests on Linux and on a Mac, the app's tests in an
+iPhone simulator, and an unsigned build of the app for a real device. No signed build is ever uploaded.
 
 ## Building it on a Mac
 
@@ -40,7 +41,28 @@ gets a fresh engine at that rate.
 - **Messages without locks.** Four single-writer queues (screen, MIDI, pad, one spare) carry notes and settings to the
   audio thread with a time each; a snapshot for the meters and the clock comes back through a three-buffer mailbox.
 
-`include/glowcore.h` is the whole public face and says which thread may call what.
+`include/glowcore.h` is the engine's public face and says which thread may call what.
+
+## The Lightpad and the LUMI keyboard
+
+Both speak ROLI's BLOCKS SysEx beside their notes. Core MIDI only carries bytes (`AU/glow_au.m`, `Kit/GlowMIDI.swift`);
+what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the same in both apps and is tested on Linux:
+
+- **A Lightpad** is driven as the FM-1 and the web apps drive it, by the engine's own driver (`app/ag_pad.c`,
+  `app/ag_grid.c`): set to MPE, given the track's grid, key and scale, and our pad program is put into its memory (RAM
+  only: never its firmware, never its default program; let go, it runs its own again). The screen's grid is painted on
+  it in the sound's colours, and its side button steps the tracks. One Lightpad an engine for now.
+- **A LUMI keyboard** lights AFTERGLOW's key and scale in the sound's colour, with the root white. A LUMI keeps what it
+  is given, so it is first asked what it is (only a serial that starts LKB is touched) and what it has, and only what
+  differs is written: on a keyboard that is already right, nothing. A setting on its way (a knob being turned) is not
+  written until it stands still. The colours only show in a mode whose colour scheme is "User": a mode that has it is
+  chosen, and a mode's scheme is changed only when none has. What the keyboard had when it first linked is kept in the
+  app's settings (`lumi.found.<serial>`), so a person's own colours can be put back.
+- Neither ever gets the other's messages. The same setting numbers mean other things on each (20 is the Lightpad's
+  grid and the LUMI's mode, 5 the Lightpad's key and the LUMI's transpose), so each driver only talks to what it knows
+  to be its own kind, by its port's name and, for the LUMI, by what it answers.
+
+A source is taken for a Lightpad when its name has "lightpad" in it, for a LUMI when it has "lumi" or "piano m".
 
 ## Checking it
 
@@ -50,6 +72,12 @@ node apple/Core/test/golden.mjs     # the judge still gives the committed expect
 sh apple/Core/test/run.sh plain     # the native build against them (also: asan, tsan, arm64)
 sh apple/Core/tools/gen.sh --check  # the generated files are what the sources make
 ```
+
+`run.sh` also runs `test/rolitest.c`: a pretend Lightpad (the web apps' `ipad/test/fakepad.mjs` in C) and a pretend
+LUMI keyboard that answers as a real ROLI Piano M did, with every SysEx carried as Core MIDI carries it. The Lightpad's
+checks are the web apps' own (`ipad/test/lightpad.mjs`); the LUMI's include the exact bytes ROLI Dashboard sends, a
+keyboard that answers nothing, one that is no LUMI (a real Seaboard Block's answer), and that nothing of the Lightpad's
+ever reaches the keyboard.
 
 `test/golden/*.txt` are scripts (notes, settings, loops, effects, drums; no recorded audio). `golden.mjs` plays them
 through the page's engine and writes a hash of the sound at each checkpoint into `*.expect`. `run.sh` builds the native
@@ -62,9 +90,14 @@ bit-identical to the page's.
 
 ## Not checked yet
 
-- Anything on a real iPhone or iPad: latency, load, Bluetooth, the Lightpad and the LUMI keys. That needs a signed
-  build, which waits for the Apple Developer membership.
-- The ROLI instruments' own protocol (the lights, the Lightpad's modes): the driver in `app/ag_pad.c` is in the engine
-  but not yet wired to Core MIDI. For now a pad or keyboard plays through plain MIDI and MPE.
+- Anything on a real iPhone or iPad: latency, load, Bluetooth. That needs a signed build, which waits for the Apple
+  Developer membership.
+- A real Lightpad or LUMI through Core MIDI. The Lightpad's driver is the one the FM-1 runs with a real pad; the LUMI's
+  is written from ROLI's protocol, captured Dashboard messages and what one real ROLI Piano M answered, and has only
+  met the pretend one. Not known: the names the instruments come with over Bluetooth on iOS, whether a LUMI answers a
+  single setting being asked back (the driver does not depend on it), and a Lightpad snapped onto a LUMI (one port,
+  two blocks: the LUMI is found, the Lightpad is not driven).
+- Two Lightpads at once (the engine holds one driver), and per-key colours on the LUMI (that needs a program in the
+  keyboard, as ROLI's own apps load one).
 - How a 32-frame quantum sounds next to the page's 128 (`glowtest diff` measures it).
 - Denormals on the audio thread, and the jitter of Bluetooth MIDI.

@@ -1,8 +1,9 @@
-// AFTERGLOW for the iPhone – step 1: the proof screen.
+// AFTERGLOW for the iPhone – the proof screen.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// Not the app yet. One screen that shows the engine playing on the device: the sounds, a grid to play with fingers,
-// every MIDI source connected (cable and Bluetooth), and what the hardware and the audio thread report.
+// Not the app yet. One screen that shows the engine playing on the device: the four tracks and their sounds, a grid to
+// play with fingers in the colours a Lightpad shows, every MIDI source connected (cable and Bluetooth) with what its
+// own lights show (a Lightpad and a LUMI keyboard are driven), and what the hardware and the audio thread report.
 
 import SwiftUI
 import GlowKit
@@ -26,12 +27,20 @@ struct Fact: Identifiable {
   let value: String
 }
 
+/// A pad of the grid on the screen: the note it plays and its colour (0xRRGGBB).
+struct Pad: Equatable {
+  let note: Int
+  let fill: UInt32
+}
+
 final class ProofModel: ObservableObject {
+  static let tracks = 4
+
   @Published var status = "Starting the sound"
   @Published var sounds: [String] = []
+  @Published var track = 0
   @Published var sound = 0
-  @Published var grid: [[Int]] = []          // rows of notes, the highest row first
-  @Published var roots: Set<Int> = []
+  @Published var grid: [[Pad]] = []          // rows of pads, the highest row first
   @Published var facts: [Fact] = []
   @Published var sources: [GlowMIDI.Source] = []
 
@@ -41,6 +50,11 @@ final class ProofModel: ObservableObject {
   private var timer: Timer?
 
   init() {
+    // (the tests run inside the app: there it starts nothing, they make their own engines and their own MIDI)
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+      status = "Under test"
+      return
+    }
     host.start { [weak self] result in
       guard let self = self else { return }
       switch result {
@@ -50,10 +64,14 @@ final class ProofModel: ObservableObject {
         self.engine = engine
         self.status = "Playing"
         self.sounds = (0..<engine.soundCount).map { engine.soundName($0) }
-        self.sound = Int(engine.get(GS_SOUND, 0))
-        self.readGrid()
+        self.choose(track: 0)
         let midi = GlowMIDI(engine: engine)
+        midi?.tracks = ProofModel.tracks
         midi?.onChange = { [weak self] in self?.sources = self?.midi?.sources ?? [] }
+        midi?.onSide = { [weak self] in
+          guard let self = self else { return }
+          self.choose(track: (self.track + 1) % ProofModel.tracks)     // the Lightpad's side button: the next track
+        }
         self.midi = midi
         self.sources = midi?.sources ?? []
         self.timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
@@ -62,9 +80,17 @@ final class ProofModel: ObservableObject {
     }
   }
 
+  func choose(track index: Int) {
+    guard let engine = engine else { return }
+    engine.select(track: index)
+    track = index
+    sound = Int(engine.get(GS_SOUND, index))
+    readGrid()
+  }
+
   func choose(sound index: Int) {
     guard let engine = engine else { return }
-    engine.set(GS_SOUND, 0, Float(index))
+    engine.set(GS_SOUND, track, Float(index))
     sound = index
     readGrid()
   }
@@ -80,17 +106,12 @@ final class ProofModel: ObservableObject {
 
   private func readGrid() {
     guard let engine = engine else { return }
-    engine.view(track: 0)
-    let side = engine.gridSide
-    var rows: [[Int]] = []
-    var rootNotes: Set<Int> = []
-    for row in stride(from: side - 1, through: 0, by: -1) {
-      let notes = (0..<side).map { engine.gridNote(track: 0, column: $0, row: row) }
-      for n in notes where engine.isRoot(note: n) { rootNotes.insert(n) }
-      rows.append(notes)
+    let g = engine.grid()
+    var rows: [[Pad]] = []
+    for row in stride(from: g.side - 1, through: 0, by: -1) {
+      rows.append((0..<g.side).map { Pad(note: engine.gridNote(track: track, column: $0, row: row), fill: g.fills[row * g.side + $0]) })
     }
     grid = rows
-    roots = rootNotes
   }
 
   private func refresh() {

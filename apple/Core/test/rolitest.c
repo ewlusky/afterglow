@@ -1,0 +1,433 @@
+/* GlowCore's tests – a Lightpad and a LUMI keyboard, each a pretend one, driven through the native layer (glow_roli.h).
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ *   rolitest unit <pad/afterglow-grid.bin>   everything below
+ *   rolitest threads [seconds]               SysEx in from one thread, taken on another (for -fsanitize=thread)
+ *
+ * The pretend instruments are roli_fakes.h's; the Lightpad's checks are ipad/test/lightpad.mjs's, through the native
+ * layer instead of the page's lightpad.js. Every SysEx goes both ways as Universal MIDI Packets, as Core MIDI carries
+ * it. test/run.sh builds and runs this. */
+#define _POSIX_C_SOURCE 200809L
+#include "glow_roli.h"
+#include "roli_fakes.h"
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+static int fails;
+#define OK(c, ...) do { int ok_ = (c); printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
+enum { PE_SELECT = 3 };
+
+/* ---- the rig: an engine, the links, the pretend instruments, and the SysEx carried as Core MIDI carries it --------- */
+typedef struct {
+  glow *g; glow_pad *lp; glow_keys *kb;
+  glow_sx *from_pad, *to_pad, *from_keys;
+  fpad *pad; fkeys *keys;
+  uint32_t now; int sel, sides, changes, kchanges;
+} rig_t;
+static const uint8_t *PROGRAM; static int PROGRAM_N;
+static int rig_open(rig_t *r, int with_pad, int with_keys, int keys_index)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  memset(r, 0, sizeof *r);
+  r->g = glow_open(&cfg);
+  if (!r->g) return 0;
+  r->now = 1000;
+  r->from_pad = glow_sx_new(); r->to_pad = glow_sx_new(); r->from_keys = glow_sx_new();
+  if (with_pad) { r->lp = glow_pad_new(r->g); r->pad = (fpad *)malloc(sizeof(fpad)); fp_init(r->pad, PROGRAM, PROGRAM_N); }
+  if (with_keys) { r->kb = glow_keys_new(r->g); r->keys = (fkeys *)malloc(sizeof(fkeys)); fk_init(r->keys, keys_index); }
+  return 1;
+}
+static void rig_close(rig_t *r)
+{
+  glow_pad_free(r->lp); glow_keys_free(r->kb);
+  glow_sx_free(r->from_pad); glow_sx_free(r->to_pad); glow_sx_free(r->from_keys);
+  free(r->pad); free(r->keys);
+  glow_close(r->g);
+}
+/* a message as Universal MIDI Packets into a wire, as Core MIDI's thread would */
+static void carry(glow_sx *s, const uint8_t *m, int n)
+{
+  uint32_t w[200];
+  const int nw = glow_sx_words(m, n, 0, w, 200);
+  for (int i = 0; i < nw; i += 2) glow_sx_ump(s, w[i], w[i + 1]);
+}
+/* time passes, 10 ms a step: the instruments' answers come in, the links send and tick */
+static void run(rig_t *r, int ms, int tick)
+{
+  uint8_t m[GLOW_SX_MAX]; int n;
+  for (int t = 0; t < ms; t += 10) {
+    r->now += 10;
+    if (r->pad) {
+      fp_at(r->pad, r->now);
+      for (int i = 0; i < r->pad->out.n; i++) carry(r->from_pad, r->pad->out.m[i], r->pad->out.len[i]);
+      r->pad->out.n = 0;
+      while ((n = glow_sx_take(r->from_pad, m, sizeof m)) > 0) glow_pad_rx(r->lp, m, n, r->now);
+    }
+    if (r->keys) {
+      for (int i = 0; i < r->keys->out.n; i++) carry(r->from_keys, r->keys->out.m[i], r->keys->out.len[i]);
+      r->keys->out.n = 0;
+      while ((n = glow_sx_take(r->from_keys, m, sizeof m)) > 0) glow_keys_rx(r->kb, m, n, r->now);
+    }
+    if (!tick) continue;
+    if (r->lp) {
+      for (int k = 0; k < 8 && (n = glow_pad_next(r->lp, r->now, m, sizeof m)) > 0; k++) {
+        uint8_t back[GLOW_SX_MAX];
+        carry(r->to_pad, m, n);                      /* (out through the packets too: what the pad gets is what was meant) */
+        const int nb = glow_sx_take(r->to_pad, back, sizeof back);
+        fp_receive(r->pad, back, nb, r->now);
+      }
+      const int f = glow_pad_tick(r->lp, r->now, 4);
+      if (f & GLOW_PAD_SIDE) { r->sides++; r->sel = (r->sel + 1) % 4; glow_view(r->g, r->sel); glow_post(r->g, GLOW_PORT_SCREEN, 0, PE_SELECT, r->sel, 0); }
+      if (f & GLOW_PAD_CHANGED) r->changes++;
+    }
+    if (r->kb) {
+      for (int k = 0; k < 8 && (n = glow_keys_next(r->kb, r->now, m, sizeof m)) > 0; k++) fk_receive(r->keys, m, n, r->now);
+      if (glow_keys_tick(r->kb, r->now)) r->kchanges++;
+    }
+  }
+}
+static int until_pad(rig_t *r, int state, int ms) { for (int t = 0; t < ms && glow_pad_state(r->lp) != state; t += 10) run(r, 10, 1); return glow_pad_state(r->lp) == state; }
+static int until_keys(rig_t *r, int shows, int ms) { for (int t = 0; t < ms && glow_keys_shows(r->kb) != shows; t += 10) run(r, 10, 1); return glow_keys_shows(r->kb) == shows; }
+/* the words the pad should hold for the screen's grid now */
+static void expect(rig_t *r, uint32_t w[25])
+{
+  uint32_t fill[25]; int kit;
+  const int n = glow_grid(r->g, fill, &kit);
+  for (int i = 0; i < 25; i++) w[i] = 0;
+  for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) w[(n - 1 - y) * n + x] = 0x80000000u | fill[y * n + x];
+}
+static int same(rig_t *r) { uint32_t w[25]; expect(r, w); for (int i = 0; i < 25; i++) if (fp_word(r->pad, i) != w[i]) return 0; return 1; }
+static int last_sweep(rig_t *r) { uint32_t b = 99; fp_events(r->pad, FC('S', 'C', 'R', 'N'), &b, 0); return (int)b; }
+static void press(rig_t *r) { fp_press(r->pad, 1); run(r, 80, 1); fp_press(r->pad, 0); run(r, 60, 1); }
+#define C(id) (r.pad->cfg[id])
+#define K(id) (r.keys->cfg[id])
+
+/* ---- SysEx on its way in and out ------------------------------------------------------------------------------------ */
+static void test_sx(void)
+{
+  glow_sx *s = glow_sx_new();
+  uint8_t m[700], back[700]; uint32_t w[300];
+  int good = 1, words_ok = 1;
+  for (int n = 2; n <= 300; n++) {
+    m[0] = 0xF0; for (int i = 1; i < n - 1; i++) m[i] = (uint8_t)((i * 7 + n) & 0x7F); m[n - 1] = 0xF7;
+    const int nw = glow_sx_words(m, n, 3, w, 300);
+    words_ok &= nw == (n == 2 ? 2 : (n - 2 + 5) / 6 * 2);
+    for (int i = 0; i < nw; i += 2) { words_ok &= (w[i] >> 28) == 3u && ((w[i] >> 24) & 15u) == 3u; glow_sx_ump(s, w[i], w[i + 1]); }
+    const int nb = glow_sx_take(s, back, sizeof back);
+    good &= nb == n && !memcmp(m, back, (size_t)n);
+  }
+  OK(good && words_ok, "a SysEx of any length (2 .. 300 bytes) out as packets of six bytes and in again is the same message");
+  OK(glow_sx_take(s, back, sizeof back) == 0 && glow_sx_lost(s) == 0, "nothing more waits, nothing was lost");
+  { static const uint8_t one[] = { 0xF0, 0x00, 0x21, 0x10, 0x77, 0x00, 0x01, 0x01, 0x00, 0x5D, 0xF7 };
+    glow_sx_words(one, sizeof one, 0, w, 300);
+    OK(w[0] == 0x30160021u && w[1] == 0x10770001u && w[2] == 0x30330100u && w[3] == 0x5D000000u,
+       "ROLI's question as Core MIDI wants it: %08X %08X %08X %08X", (unsigned)w[0], (unsigned)w[1], (unsigned)w[2], (unsigned)w[3]); }
+  OK(glow_sx_words(m, 1, 0, w, 300) == 0 && glow_sx_words(m + 1, 5, 0, w, 300) == 0 && glow_sx_words(m, 300, 0, w, 10) == 0, "what is no SysEx, or has no room, makes no packets");
+  glow_sx_ump(s, 0x30260102u, 0x03040506u); glow_sx_ump(s, 0x30310700u, 0);
+  OK(glow_sx_take(s, back, sizeof back) == 0, "the middle and the end of a message whose start never came are dropped");
+  glow_sx_ump(s, 0x20903C64u, 0); glow_sx_ump(s, 0x30F60102u, 0x03040506u);
+  OK(glow_sx_take(s, back, sizeof back) == 0, "and what is no SysEx packet");
+  glow_sx_ump(s, 0x30160102u, 0x03040506u); glow_sx_ump(s, 0x30120708u, 0);     /* a start, then another start: the first is let go */
+  glow_sx_ump(s, 0x30310900u, 0);
+  OK(glow_sx_take(s, back, sizeof back) == 5 && back[1] == 7 && back[2] == 8 && back[3] == 9 && back[4] == 0xF7, "a message that starts before the last one ended takes its place");
+  m[0] = 0xF0; memset(m + 1, 5, 698); m[699] = 0xF7;
+  { uint32_t big[300]; int nw = glow_sx_words(m, 700, 0, big, 300); for (int i = 0; i < nw; i += 2) glow_sx_ump(s, big[i], big[i + 1]); }
+  OK(glow_sx_take(s, back, sizeof back) == 0 && glow_sx_lost(s) == 1, "a message longer than %d bytes is dropped and counted", GLOW_SX_MAX);
+  { int sent = 0, got = 0; m[0] = 0xF0; m[255] = 0xF7;
+    for (int k = 0; k < 40; k++) { m[1] = (uint8_t)k; int nw = glow_sx_words(m, 256, 0, w, 300); for (int i = 0; i < nw; i += 2) glow_sx_ump(s, w[i], w[i + 1]); sent++; }
+    int in_order = 1, nb;
+    while ((nb = glow_sx_take(s, back, sizeof back)) > 0) { in_order &= nb == 256 && back[1] == got; got++; }
+    OK(got == 31 && in_order && glow_sx_lost(s) == 1u + (uint32_t)(sent - got), "40 of 256 bytes with nobody taking: %d wait in order, the rest are dropped and counted (%u)", got, (unsigned)glow_sx_lost(s));
+    glow_sx_words(m, 256, 0, w, 300); for (int i = 0; i < 86; i += 2) glow_sx_ump(s, w[i], w[i + 1]);
+    OK(glow_sx_take(s, back, 100) == 0 && glow_sx_take(s, back, sizeof back) == 0, "a message the taker has no room for is passed over"); }
+  glow_sx_free(s);
+}
+
+/* ---- the Lightpad (ipad/test/lightpad.mjs, through the native layer) ---------------------------------------------- */
+static void test_pad(void)
+{
+  rig_t r;
+  if (!rig_open(&r, 1, 0, 0)) { OK(0, "an engine for the Lightpad"); return; }
+  OK(glow_pad_state(r.lp) == GLOW_PAD_OFF && glow_pad_shows(r.lp) == GLOW_SHOWS_NOTHING && glow_pad_next(r.lp, r.now, (uint8_t[256]){ 0 }, 256) == 0, "no Lightpad: nothing to show, nothing to send");
+  glow_pad_attach(r.lp, r.now);
+  OK(glow_pad_state(r.lp) == GLOW_PAD_WAIT && glow_pad_shows(r.lp) == GLOW_SHOWS_WAIT, "linked: it waits for the pad");
+  run(&r, 300, 1);
+  OK(r.pad->sets_n == 0 && r.changes == 1, "nothing is sent in the first moments (the link settles)");
+  until_pad(&r, GLOW_PAD_ON, 8000);
+  OK(C(2) == 1 && C(0) == 2 && C(1) == 16, "the pad is set to MPE on channels 2-16 (it had them all on one: %d, %d-%d)", C(2), C(0), C(1));
+  OK(C(3) == 48 && C(6) == 74 && C(7) == 2, "glide range 48, slide on CC 74 from where the finger lands (%d, %d, %d)", C(3), C(6), C(7));
+  OK(C(20) == 5 && C(5) == 0 && C(4) == 0 && C(22) == 1 && C(23) == 0, "its grid: 5 x 5 in C minor from the engine (grid %d, key %d, octave %d, scale %d, hide %d)", C(20), C(5), C(4), C(22), C(23));
+  OK(r.pad->asks >= 3, "and read back (%d questions)", r.pad->asks);
+  OK(glow_pad_info(r.lp, GLOW_PAD_TOLD_LINK) == 1 && glow_pad_info(r.lp, GLOW_PAD_TOLD_SLIDE) == 1,
+     "the playing engine is told: every channel the pad sends on is a finger; slide from where it landed");
+  OK(glow_pad_state(r.lp) == GLOW_PAD_ON && glow_pad_shows(r.lp) == GLOW_SHOWS_LIT, "AFTERGLOW GRID is in the pad and answers (%.2f s)", (double)(r.now - 1000) / 1000.0);
+  OK(r.pad->running && !memcmp(r.pad->mem, PROGRAM, (size_t)PROGRAM_N), "every byte of the program is in its memory (%d bytes, %d packets)", PROGRAM_N, r.pad->packets);
+  OK(glow_pad_info(r.lp, GPAD_RESENDS) == 0 && !r.pad->bad[0], "no packet resent, nothing the pad could not read (%s)", r.pad->bad[0] ? r.pad->bad : "none");
+  run(&r, 200, 1);
+  OK(fp_events(r.pad, FC('B', 'T', 'N', 'M'), 0, 0) == 1, "the side button is handed to AFTERGLOW (BTNM)");
+  OK(fp_events(r.pad, FC('S', 'E', 'N', 'S'), 0, 0) >= 1 && fp_events(r.pad, FC('G', 'L', 'O', 'W'), 0, 0) >= 1, "with its feel: the touch curve and the glow (SENS, GLOW)");
+  OK(same(&r), "the pad holds the screen's grid: roots white, the scale in the sound's colours, out of the key dark");
+  { uint32_t w[25]; expect(&r, w);
+    OK(fp_word(r.pad, 20) == (0x80000000u | 0xFFFFFFu) && fp_word(r.pad, 0) == w[0], "pad 20 (bottom left) is C, white; pad 0 (top left) is %x", (unsigned)(fp_word(r.pad, 0) & 0xFFFFFFu)); }
+  OK(last_sweep(&r) == 1, "the first screen sweeps down");
+  { uint32_t c = 0; int n = fp_events(r.pad, FC('C', 'O', 'L', 'R'), 0, &c);
+    OK(n == 3 && c == GLOW_GRID_OUT, "and the grid's own colours go with it (root, scale, out of the key)"); }
+
+  /* the side button */
+  const int screens0 = fp_screens(r.pad);
+  press(&r);
+  OK(r.sides == 1 && r.sel == 1, "a tap on the side button: the next track");
+  run(&r, 200, 1);
+  OK(same(&r) && fp_screens(r.pad) > screens0, "its grid on the pad (screen %d)", fp_screens(r.pad));
+  OK(last_sweep(&r) == 3, "swept in from the right");
+  press(&r); press(&r); run(&r, 300, 1);
+  OK(r.sel == 3 && C(20) == 4, "track 4, a kit: the pad's grid goes 4 x 4 (%d)", C(20));
+  { int tail = 1, own = 1; for (int i = 16; i < 25; i++) tail &= fp_word(r.pad, i) == 0; for (int i = 0; i < 16; i++) own &= (fp_word(r.pad, i) & 0x80000000u) != 0;
+    OK(same(&r) && tail && own, "in its drums' colours, pad by pad"); }
+  OK(C(5) == 0 && C(4) == 0, "from C1 whatever the key");
+  press(&r); run(&r, 300, 1);
+  OK(r.sel == 0 && C(20) == 5 && last_sweep(&r) == 3, "and round to track 1 again (5 x 5, from the right)");
+
+  /* key, scale, SCALE ONLY, the octave */
+  glow_set(r.g, GS_KEY, 0, 2); run(&r, 400, 1);
+  OK(C(5) == 2 && same(&r), "KEY D: the pad's key follows (%d) and its colours (the root moved)", C(5));
+  glow_set(r.g, GS_SCALE, 0, 2); run(&r, 400, 1);
+  OK(C(22) == 7 && same(&r), "DORIAN: its scale follows (ROLI's number for it: %d)", C(22));
+  glow_set(r.g, GS_PAD_NOTES, 0, 1); run(&r, 400, 1);
+  OK(C(23) == 1 && same(&r), "SCALE ONLY: the pad lays out only the scale's notes, as the screen does");
+  glow_set(r.g, GS_PAD_NOTES, 0, 0); glow_set(r.g, GS_GRID_OCT, 0, 1); run(&r, 400, 1);
+  OK(C(23) == 0 && C(4) == 1 && same(&r), "an octave up: the pad's octave follows (%d)", C(4));
+  { const int before = fp_screens(r.pad); run(&r, 1000, 1);
+    OK(fp_screens(r.pad) == before, "nothing changes: nothing is sent again"); }
+
+  /* the app stopped, then back */
+  run(&r, 6000, 0);
+  OK(!r.pad->api, "the app stopped for 6 s: the pad lets our program go by itself (it runs its own)");
+  { const int pk = r.pad->packets;
+    run(&r, 20, 1);
+    OK(glow_pad_state(r.lp) == GLOW_PAD_WAIT, "back: it links again at once");
+    until_pad(&r, GLOW_PAD_ON, 8000); run(&r, 300, 1);
+    OK(glow_pad_state(r.lp) == GLOW_PAD_ON && r.pad->packets > pk && same(&r) && last_sweep(&r) == 1, "the program put in again, the grid painted again"); }
+
+  /* let go */
+  { const int ch = r.changes;
+    glow_pad_detach(r.lp, r.now); run(&r, 20, 1);
+    OK(glow_pad_state(r.lp) == GLOW_PAD_OFF && glow_pad_shows(r.lp) == GLOW_SHOWS_NOTHING && r.changes == ch + 1
+       && glow_pad_info(r.lp, GLOW_PAD_TOLD_LINK) == 0 && glow_pad_info(r.lp, GLOW_PAD_TOLD_SLIDE) == 0,
+       "unplugged: the playing engine no longer takes its channels for fingers"); }
+  OK(!r.pad->bad[0], "never a program saved as the pad's default, never a write outside its program area, never a keyboard's setting (%s)", r.pad->bad[0] ? r.pad->bad : "none");
+  rig_close(&r);
+
+  /* a pad that answers nothing; a pad that takes no program */
+  { rig_t q; rig_open(&q, 1, 0, 0); q.pad->silent = 1; glow_pad_attach(q.lp, q.now); run(&q, 8000, 1);
+    OK(glow_pad_state(q.lp) == GLOW_PAD_WAIT && glow_pad_shows(q.lp) == GLOW_SHOWS_PLAYS && glow_pad_info(q.lp, GLOW_PAD_TOLD_LINK) == 0,
+       "a pad that answers nothing: no program sent, it plays as it is");
+    rig_close(&q); }
+  { rig_t p; rig_open(&p, 1, 0, 0); p.pad->no_ack = 1; glow_pad_attach(p.lp, p.now);
+    until_pad(&p, GLOW_PAD_FAIL, 15000);
+    OK(glow_pad_state(p.lp) == GLOW_PAD_FAIL && glow_pad_shows(p.lp) == GLOW_SHOWS_PLAYS && !p.pad->api, "a pad that takes no program: given up, let go to its own program");
+    fp_press(p.pad, 1); run(&p, 600, 1); fp_press(p.pad, 0); run(&p, 400, 1);
+    OK(p.sides == 1 && p.sel == 1, "its side button (it steps its own grid) still steps the tracks");
+    run(&p, 600, 1);
+    OK(p.pad->cfg[20] == 5, "and its grid is put back to the track's");
+    rig_close(&p); }
+}
+
+/* ---- the LUMI keyboard ---------------------------------------------------------------------------------------------- */
+static void test_keys(void)
+{
+  rig_t r;
+  if (!rig_open(&r, 0, 1, 46)) { OK(0, "an engine for the keyboard"); return; }
+  const glow_names *q = glow_names_of(r.g);
+  const uint32_t col0 = q->g_sound_col((int)glow_get(r.g, GS_SOUND, 0), 0) & 0xFFFFFFu;
+  OK(glow_keys_state(r.kb) == GLOW_KEYS_OFF && glow_keys_shows(r.kb) == GLOW_SHOWS_NOTHING, "no keyboard: nothing to show");
+  glow_keys_attach(r.kb, r.now);
+  run(&r, 500, 1);
+  OK(r.keys->frames_n == 0 && glow_keys_state(r.kb) == GLOW_KEYS_ASKING && glow_keys_shows(r.kb) == GLOW_SHOWS_WAIT, "linked: nothing is sent in the first moments");
+  until_keys(&r, GLOW_SHOWS_LIT, 6000);
+  OK(fk_frame_is(r.keys, 0, "F0 00 21 10 77 00 01 01 00 5D F7"), "first it is asked what it is (ROLI's topology request, byte for byte)");
+  OK(!strcmp(glow_keys_serial(r.kb), "LKBTESTKEYS00001") && glow_keys_info(r.kb, GLOW_KEYS_INDEX) == 46 && !strcmp(glow_keys_version(r.kb), "1.3.9")
+     && glow_keys_info(r.kb, GLOW_KEYS_BATTERY) == 31 && glow_keys_info(r.kb, GLOW_KEYS_CHARGING) == 1,
+     "a LUMI: serial %s, block %d, firmware %s, its battery full and charging", glow_keys_serial(r.kb), glow_keys_info(r.kb, GLOW_KEYS_INDEX), glow_keys_version(r.kb));
+  OK(fk_frame_is(r.keys, 1, "F0 00 21 10 77 2E 10 02 44 F7") && r.keys->syncs == 1, "then what it has (the factory sync ROLI Dashboard asks, byte for byte, to its own block)");
+  OK(glow_keys_found(r.kb, GLOW_LUMI_SCALE) == 15 && glow_keys_found(r.kb, GLOW_LUMI_COLOUR) == (int32_t)0xFFDB1EF0 && glow_keys_found(r.kb, GLOW_LUMI_ROOT_COLOUR) == (int32_t)0xFF18F046
+     && glow_keys_found(r.kb, GLOW_LUMI_SCHEME) == 1 && glow_keys_found(r.kb, GLOW_LUMI_SCHEME + 14) == 4 && glow_keys_found(r.kb, GLOW_LUMI_MODE) == 0,
+     "what it had is kept for the app: Japanese, a person's own two colours, the modes' schemes");
+  OK(glow_keys_state(r.kb) == GLOW_KEYS_ON && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT && glow_keys_info(r.kb, GLOW_KEYS_IN_STEP), "its lights are AFTERGLOW's (%.2f s)", (double)(r.now - 1000) / 1000.0);
+  OK(K(22) == 1 && K(27) == 0 && (uint32_t)K(34) == (0xFF000000u | col0) && (uint32_t)K(35) == 0xFFFFFFFFu,
+     "C minor from the engine, the scale's keys in the sound's colour (%06x), the root white", (unsigned)col0);
+  OK(r.keys->sets_n == 3 && fk_set_of(r.keys, 22) == 1 && fk_set_of(r.keys, 34) == 1 && fk_set_of(r.keys, 35) == 1,
+     "only what differed was written: the scale and the two colours (%d settings; MPE, the bend range, the key and its modes were right)", r.keys->sets_n);
+  run(&r, 500, 1);
+  OK(r.keys->asks == 3 && glow_keys_has(r.kb, GLOW_LUMI_SCALE) == 1 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT, "and each read back (%d questions)", r.keys->asks);
+  { const int sent = glow_keys_info(r.kb, GLOW_KEYS_SENT); run(&r, 5000, 1);
+    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent && sent == 8, "nothing changes for 5 s: nothing at all is sent (%d messages since it linked)", sent); }
+
+  /* key and scale follow */
+  glow_set(r.g, GS_KEY, 0, 1); run(&r, 400, 1);
+  OK(K(27) == 1 && fk_frame_inner(r.keys, "10 30 23 00 00 00 00 00"), "KEY C#: its key follows, in the bytes ROLI Dashboard sent for it");
+  glow_set(r.g, GS_SCALE, 0, 9); run(&r, 400, 1);
+  OK(K(22) == 18 && fk_frame_inner(r.keys, "10 60 42 04 00 00 00 00"), "CHROMATIC: its scale follows (ROLI's 18), in Dashboard's bytes");
+  glow_set(r.g, GS_SCALE, 0, 2); run(&r, 800, 1);
+  OK(K(22) == 7, "DORIAN: 7");
+  { const int w0 = fk_set_of(r.keys, 27);
+    for (int k = 0; k < 100; k++) { glow_set(r.g, GS_KEY, 0, (float)(k % 12)); run(&r, 10, 1); }
+    glow_set(r.g, GS_KEY, 0, 7); run(&r, 1200, 1);
+    OK(K(27) == 7 && fk_set_of(r.keys, 27) - w0 <= 4, "the key turned through a hundred values in a second: %d written (a LUMI keeps them in flash), the last one stands", fk_set_of(r.keys, 27) - w0); }
+  /* the sound's colour, a kit */
+  { glow_set(r.g, GS_SOUND, 0, 5); run(&r, 800, 1);
+    const uint32_t c5 = q->g_sound_col(5, 0) & 0xFFFFFFu;
+    OK((uint32_t)K(34) == (0xFF000000u | c5) && c5 != col0, "another sound: the scale's keys take its colour (%06x)", (unsigned)c5); }
+  glow_view(r.g, 3); run(&r, 800, 1);
+  { const int s3 = (int)glow_get(r.g, GS_SOUND, 3);
+    OK(q->g_sound_is_kit(s3) && K(22) == 18 && K(27) == 0 && (uint32_t)K(34) == (0xFF000000u | (q->g_sound_col(s3, 0) & 0xFFFFFFu)), "track 4, a kit: every key a drum, every key lit, in the kit's colour"); }
+  glow_view(r.g, 0); run(&r, 800, 1);
+  OK(K(22) == 7 && K(27) == 7 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT, "back on track 1: its scale and key again");
+  /* MPE and the bend range are the engine's */
+  glow_set(r.g, GS_BEND, 0, 2); glow_set(r.g, GS_MPE, 0, 2); run(&r, 800, 1);
+  OK(K(3) == 12 && K(2) == 2, "a full bend set to 12 semitones, and no channel a finger: the keyboard's bend range and MIDI mode follow (%d, %d)", K(3), K(2));
+  glow_set(r.g, GS_BEND, 0, 0); glow_set(r.g, GS_MPE, 0, 0); run(&r, 800, 1);
+  OK(K(3) == 48 && K(2) == 1, "and back: 48 semitones, MPE");
+  /* its own mode button is the person's */
+  { const int w20 = fk_set_of(r.keys, 20), w100 = fk_set_of(r.keys, 100);
+    fk_mode_button(r.keys); run(&r, 2000, 1);
+    OK(K(20) == 1 && fk_set_of(r.keys, 20) == w20 && fk_set_of(r.keys, 100) == w100 && glow_keys_has(r.kb, GLOW_LUMI_MODE) == 1,
+       "its mode button pressed (a mode with ROLI's own colours): left there, no scheme changed"); }
+  /* the app stopped, then back: read again, nothing written */
+  { const int w = r.keys->sets_n, sy = r.keys->syncs;
+    run(&r, 5000, 0); run(&r, 4000, 1);
+    OK(r.keys->syncs == sy + 1 && glow_keys_state(r.kb) == GLOW_KEYS_ON, "the app stopped for 5 s and back: the keyboard is asked again what it has");
+    OK(r.keys->sets_n - w == 1 && fk_set_of(r.keys, 20) == 1 && K(20) == 0, "it had everything but the mode (still ROLI's colours): the mode that shows AFTERGLOW's is chosen again, nothing else written"); }
+  glow_keys_detach(r.kb, r.now); run(&r, 20, 1);
+  OK(glow_keys_state(r.kb) == GLOW_KEYS_OFF && glow_keys_shows(r.kb) == GLOW_SHOWS_NOTHING, "unplugged: nothing to show (what it was given stays on it)");
+  OK(!r.keys->bad[0], "never ROLI's API mode, a program, or a Lightpad's setting (%s)", r.keys->bad[0] ? r.keys->bad : "none");
+  rig_close(&r);
+
+  /* its modes */
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->cfg[20] = 2; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(m.keys->cfg[20] == 0 && fk_set_of(m.keys, 20) == 1 && fk_set_of(m.keys, 100) + fk_set_of(m.keys, 107) + fk_set_of(m.keys, 114) + fk_set_of(m.keys, 121) == 0,
+       "found in its Rainbow mode: the mode that shows a person's colours is chosen (mode 1), no mode's scheme is changed");
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->cfg[20] = 3; m.keys->cfg[100] = 2; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(m.keys->cfg[20] == 0 && m.keys->cfg[100] == 1 && m.keys->cfg[107] == 0 && m.keys->cfg[114] == 4 && m.keys->cfg[121] == 3 && glow_keys_found(m.kb, GLOW_LUMI_SCHEME) == 2,
+       "no mode has the User scheme: mode 1 gets it (it had Piano: kept for the app) and is chosen; the other three stay");
+    OK(!m.keys->bad[0], "(nothing it must not get: %s)", m.keys->bad[0] ? m.keys->bad : "none");
+    rig_close(&m); }
+  /* a keyboard that never says that was all; one that tells nothing; one that answers nothing */
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->no_end = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 8000);
+    OK(glow_keys_shows(m.kb) == GLOW_SHOWS_LIT && m.keys->syncs == 1 && m.keys->sets_n == 3, "a keyboard that tells its settings and never says that was all: on after a moment, the same three written");
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->no_sync = 1; glow_keys_attach(m.kb, m.now); run(&m, 9000, 1);
+    OK(glow_keys_state(m.kb) == GLOW_KEYS_ON && m.keys->syncs == 2 && m.keys->sets_n == 6 && fk_set_of(m.keys, 20) == 0 && fk_set_of(m.keys, 100) == 0 && glow_keys_found(m.kb, GLOW_LUMI_SCALE) == GLOW_KEYS_UNKNOWN,
+       "a LUMI that does not tell its settings (asked twice): the six are written once, its modes left alone");
+    const int sent = glow_keys_info(m.kb, GLOW_KEYS_SENT); run(&m, 5000, 1);
+    OK(glow_keys_info(m.kb, GLOW_KEYS_SENT) == sent && !m.keys->bad[0], "and nothing more");
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->clamp_bend = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000);
+    glow_set(m.g, GS_BEND, 0, 5); run(&m, 6000, 1);
+    OK(fk_set_of(m.keys, 3) == 1 && m.keys->cfg[3] == 48 && glow_keys_has(m.kb, GLOW_LUMI_BEND) == 48 && glow_keys_shows(m.kb) == GLOW_SHOWS_WAIT,
+       "a setting the keyboard will not take (a bend of 96): written once, never again; the app sees it is not in step");
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->silent = 1; glow_keys_attach(m.kb, m.now); run(&m, 9000, 1);
+    int all_topology = 1; for (int i = 0; i < m.keys->frames_n; i++) all_topology &= fk_frame_is(m.keys, i, "F0 00 21 10 77 00 01 01 00 5D F7");
+    OK(glow_keys_state(m.kb) == GLOW_KEYS_SILENT && glow_keys_shows(m.kb) == GLOW_SHOWS_PLAYS && m.keys->frames_n == 6 && all_topology,
+       "a keyboard that answers nothing (any MIDI keyboard): asked six times what it is, then left alone; it plays");
+    rig_close(&m); }
+  /* no LUMI: a real Seaboard Block's answer (captured, GRAB's PROTOCOL.md) */
+  { static const uint8_t SEABOARD[] = { 0xF0, 0x00, 0x21, 0x10, 0x77, 0x6E, 0x00, 0x00, 0x00, 0x00, 0x10, 0x10, 0x20, 0x00, 0x40, 0x29, 0x21, 0x61, 0x6A, 0x64, 0x1A, 0x28, 0x61, 0x6B,
+      0x1A, 0x2C, 0x58, 0x19, 0x6C, 0x6A, 0x1C, 0x57, 0x5F, 0x41, 0x4B, 0x21, 0x4C, 0x0B, 0x4D, 0x6B, 0x0C, 0x60, 0x41, 0x2B, 0x00, 0x00, 0x7A, 0xF7 };
+    rig_t m; rig_open(&m, 0, 1, 38); m.keys->silent = 1; glow_keys_attach(m.kb, m.now); run(&m, 800, 1);
+    glow_keys_rx(m.kb, SEABOARD, sizeof SEABOARD, m.now); run(&m, 5000, 1);
+    OK(glow_keys_state(m.kb) == GLOW_KEYS_OTHER && !strcmp(glow_keys_serial(m.kb), "SBBUI5PBW5X03XU9") && glow_keys_shows(m.kb) == GLOW_SHOWS_PLAYS && m.keys->frames_n == 1,
+       "what a real Seaboard Block answered: read (serial %s), no LUMI: nothing more is sent to it", glow_keys_serial(m.kb));
+    rig_close(&m); }
+  /* a Lightpad snapped onto it answers first in the topology: the LUMI is still found, by its own number */
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->with_pad_first = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000);
+    OK(glow_keys_info(m.kb, GLOW_KEYS_INDEX) == 38 && !strncmp(glow_keys_serial(m.kb), "LKB", 3) && m.keys->cfg[22] == 1 && !m.keys->bad[0], "two blocks in the topology, a Lightpad first: the LUMI is found and written by its own number (%d)", glow_keys_info(m.kb, GLOW_KEYS_INDEX));
+    rig_close(&m); }
+}
+
+/* ---- both at once ---------------------------------------------------------------------------------------------------- */
+static void test_both(void)
+{
+  rig_t r;
+  if (!rig_open(&r, 1, 1, 38)) { OK(0, "an engine for both"); return; }
+  const glow_names *q = glow_names_of(r.g);
+  glow_pad_attach(r.lp, r.now); glow_keys_attach(r.kb, r.now);
+  until_pad(&r, GLOW_PAD_ON, 8000); until_keys(&r, GLOW_SHOWS_LIT, 6000); run(&r, 300, 1);
+  OK(glow_pad_shows(r.lp) == GLOW_SHOWS_LIT && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT && same(&r) && K(22) == 1,
+     "a Lightpad and a LUMI on one engine: both lit, the pad with the grid, the keys in C minor");
+  press(&r); run(&r, 800, 1);
+  { const int s1 = (int)glow_get(r.g, GS_SOUND, 1);
+    OK(r.sel == 1 && same(&r) && (uint32_t)K(34) == (0xFF000000u | (q->g_sound_col(s1, 0) & 0xFFFFFFu)), "the pad's side button: the next track on the pad, and the keys take its sound's colour"); }
+  glow_set(r.g, GS_KEY, 0, 4); glow_set(r.g, GS_SCALE, 0, 0); run(&r, 800, 1);
+  OK(C(5) == 4 && C(22) == 0 && K(27) == 4 && K(22) == 0 && same(&r), "KEY E, MAJOR: both follow, each by its own setting (the pad's 5, the keyboard's 27)");
+  OK(K(5) == 0 && K(4) == 0 && K(20) == 0 && !r.pad->has[27] && !r.pad->has[34] && !r.pad->has[35] && C(20) == 5,
+     "the keyboard's transpose, octave and mode are untouched; the pad never got a key colour");
+  OK(!r.pad->bad[0] && !r.keys->bad[0], "neither got anything of the other's (pad: %s; keys: %s)", r.pad->bad[0] ? r.pad->bad : "none", r.keys->bad[0] ? r.keys->bad : "none");
+  { glow_stats st; static float l[4800], rr[4800];
+    glow_render(r.g, l, rr, 4800, 0); glow_stats_read(r.g, &st);
+    OK(glow_idle(r.g) && st.dropped == 0 && st.events >= 5, "what the links told the engine that plays reached it (%llu events)", (unsigned long long)st.events); }
+  rig_close(&r);
+}
+
+/* ---- threads: SysEx in on one thread, taken on another ---------------------------------------------------------------- */
+static glow_sx *TS; static _Atomic uint32_t t_sent, t_taken; static _Atomic int t_stop;
+static void nap(long ns) { struct timespec t = { 0, ns }; nanosleep(&t, 0); }
+static void *sx_main(void *x)
+{
+  uint8_t m[300]; uint32_t w[120]; uint32_t k = 0;
+  (void)x;
+  while (!atomic_load(&t_stop)) {
+    while (k - atomic_load(&t_taken) > 16u && !atomic_load(&t_stop)) nap(20000);   /* (never more than the wire holds) */
+    const int n = 3 + (int)(k * 37u % 250u);
+    m[0] = 0xF0; m[1] = (uint8_t)(k & 127u); for (int i = 2; i < n - 1; i++) m[i] = (uint8_t)((k + (uint32_t)i) & 127u); m[n - 1] = 0xF7;
+    const int nw = glow_sx_words(m, n, 0, w, 120);
+    for (int i = 0; i < nw; i += 2) glow_sx_ump(TS, w[i], w[i + 1]);
+    k++; atomic_store(&t_sent, k);
+  }
+  return 0;
+}
+static void threads(double secs)
+{
+  pthread_t th; uint8_t m[GLOW_SX_MAX]; uint32_t k = 0; int good = 1;
+  TS = glow_sx_new();
+  pthread_create(&th, 0, sx_main, 0);
+  struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+  for (;;) {
+    int n = glow_sx_take(TS, m, sizeof m);
+    if (n > 0) {
+      const int want = 3 + (int)(k * 37u % 250u);
+      good &= n == want && m[1] == (uint8_t)(k & 127u) && m[n - 2] == (n > 3 ? (uint8_t)((k + (uint32_t)(n - 2)) & 127u) : m[1]) && m[n - 1] == 0xF7;
+      k++; atomic_store(&t_taken, k);
+      continue;
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    if ((double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9 >= secs) break;
+    nap(50000);
+  }
+  atomic_store(&t_stop, 1); pthread_join(th, 0);
+  while (glow_sx_take(TS, m, sizeof m) > 0) k++;
+  OK(good && k == atomic_load(&t_sent) && glow_sx_lost(TS) == 0 && k > 1000u, "SysEx in on one thread, taken on another: %u messages, each whole and in order, none lost", (unsigned)k);
+  glow_sx_free(TS);
+}
+
+int main(int argc, char **argv)
+{
+  if (argc >= 3 && !strcmp(argv[1], "unit")) {
+    static uint8_t program[AREA];
+    FILE *f = fopen(argv[2], "rb");
+    if (!f) { fprintf(stderr, "rolitest: no %s\n", argv[2]); return 2; }
+    PROGRAM_N = (int)fread(program, 1, sizeof program, f); fclose(f); PROGRAM = program;
+    test_sx(); test_pad(); test_keys(); test_both();
+    printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+    return fails ? 1 : 0;
+  }
+  if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 2.0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  fprintf(stderr, "rolitest unit <afterglow-grid.bin> | threads [seconds]\n");
+  return 2;
+}
