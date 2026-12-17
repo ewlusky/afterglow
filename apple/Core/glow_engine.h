@@ -32,4 +32,11 @@ typedef struct glow_engine {
 extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
 extern const int glow_copies_n;                  /* (two for each engine: 2 * glow_engines()) */
 
+/* for the layer's own files (glow_roli.c), on the screens' thread: an engine's screens' copy, the track glow_view was
+   last given, and GS_BEND and GS_MPE as glow_set last had them (the engine keeps them but does not tell) */
+const glow_engine *GLOW_NONNULL glow_ui_(const glow *GLOW_NONNULL g);
+int glow_view_(const glow *GLOW_NONNULL g);
+int glow_bend_(const glow *GLOW_NONNULL g);
+int glow_mpe_(const glow *GLOW_NONNULL g);
+
 #endif

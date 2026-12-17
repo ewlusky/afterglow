@@ -40,6 +40,8 @@ struct glow {
   /* ---- the screens' thread ---- */
   cmd_t *wait; size_t wait_n, wait_cap; /* the screen's events that found its queue full, in order */
   int snap_r;                           /* the picture the screens hold */
+  int view, set_bend, set_mpe;          /* what the screens last set that the engine does not tell back: the track
+                                           their grid shows, GS_BEND and GS_MPE (an instrument's driver follows them) */
 
   /* ---- the audio thread ---- */
   _Alignas(CACHE) const float *left_l;  /* what the last 32 frames made and the host has not taken yet */
@@ -223,10 +225,16 @@ void glow_set(glow *g, int what, int a, float v)
 {
   cmd_t c = { 0, what, a, 0, v, CMD_SET };
   g->ui->g_set(what, a, v);
+  if (what == GS_BEND) g->set_bend = (int)v; else if (what == GS_MPE) g->set_mpe = (int)v;
   screen_put(g, &c);
 }
 float glow_get(const glow *g, int what, int a) { return g->ui->g_get(what, a); }
-void glow_view(glow *g, int track) { g->ui->g_view(track); }
+void glow_view(glow *g, int track) { g->ui->g_view(track); g->view = track < 0 ? 0 : track > 3 ? 3 : track; }   /* (as the engine: four tracks) */
+/* (for the layer's own files: glow_engine.h) */
+const glow_engine *glow_ui_(const glow *g) { return g->ui; }
+int glow_view_(const glow *g) { return g->view; }
+int glow_bend_(const glow *g) { return g->set_bend; }
+int glow_mpe_(const glow *g) { return g->set_mpe; }
 
 int glow_idle(const glow *g)
 {
