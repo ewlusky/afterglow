@@ -1,0 +1,109 @@
+// GlowKit – AFTERGLOW's engine for Swift.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+//
+// A thin face on GlowCore (Core/include/glowcore.h, which says which thread may call what). Everything here is for the
+// screens' thread, the main thread, except `midi` and `post` on a port other than `.screen`, which belong to that
+// port's one thread. The audio thread never comes through this file: it runs glow_au_render (AU/glow_au.m).
+
+import Foundation
+import GlowCore
+
+/// Where an event comes from. Each port has a queue of its own to the audio thread; one thread at a time sends on it.
+public enum GlowPort: Int32 {
+  case screen = 0, midi = 1, pad = 2, aux = 3
+}
+
+public final class GlowEngine {
+  /// GlowCore's engine. The same from `init` to `deinit` unless `reopen` is called.
+  public private(set) var raw: OpaquePointer
+  public private(set) var sampleRate: Double
+  /// Frames the engine makes at a time (32 in the apps; a test asks for 128 to compare with a page's blocks).
+  public let quantum: Int
+  private var picture: [Float]
+
+  /// Nil when every engine of this build is open already, or the sample rate is none.
+  public init?(sampleRate: Double = 48_000, quantum: Int = 0) {
+    var cfg = glow_config(sample_rate: Float(sampleRate), quantum: Int32(quantum), snap_frames: 0)
+    guard let g = glow_open(&cfg) else { return nil }
+    raw = g
+    self.sampleRate = sampleRate
+    self.quantum = Int(glow_quantum(g))
+    picture = [Float](repeating: 0, count: Int(glow_snap_len(g)))
+  }
+
+  deinit { glow_close(raw) }
+
+  /// A fresh engine at another sample rate, in this one's place: everything set so far is gone. Only while nothing
+  /// renders and no other thread holds `raw` (an Audio Unit before its render resources are allocated).
+  func reopen(sampleRate rate: Double) -> Bool {
+    glow_close(raw)
+    var cfg = glow_config(sample_rate: Float(rate), quantum: Int32(quantum), snap_frames: 0)
+    if let g = glow_open(&cfg) {
+      raw = g
+      sampleRate = rate
+      return true
+    }
+    cfg.sample_rate = Float(sampleRate)
+    guard let g = glow_open(&cfg) else { fatalError("GlowEngine: the engine did not open again") }
+    raw = g
+    return false
+  }
+
+  // MARK: settings (ipad/core/glue.h's GS_*)
+
+  public func set<W: BinaryInteger>(_ what: W, _ a: Int = 0, _ v: Float) { glow_set(raw, Int32(what), Int32(a), v) }
+  public func get<W: BinaryInteger>(_ what: W, _ a: Int = 0) -> Float { glow_get(raw, Int32(what), Int32(a)) }
+  /// The track the screens' grid shows.
+  public func view(track: Int) { glow_view(raw, Int32(track)) }
+
+  // MARK: notes and the player's events
+
+  /// A MIDI message. `pad`: every channel is a finger (a pad, the screen); else a keyboard (channel 1 keys, 2 to 16
+  /// fingers). `whenNs` 0 plays at once. False when the port's queue was full (never the screen's).
+  @discardableResult
+  public func midi(_ port: GlowPort = .screen, whenNs: UInt64 = 0, pad: Bool, _ status: Int, _ d1: Int, _ d2: Int) -> Bool {
+    glow_midi(raw, port.rawValue, whenNs, pad ? 1 : 0, Int32(status), Int32(d1), Int32(d2)) != 0
+  }
+
+  /// One of the player's events (app/ag_play.h PE_*).
+  @discardableResult
+  public func post(_ port: GlowPort = .screen, whenNs: UInt64 = 0, _ event: Int, _ a: Int, _ b: Int) -> Bool {
+    glow_post(raw, port.rawValue, whenNs, Int32(event), Int32(a), Int32(b)) != 0
+  }
+
+  /// What waited for room in the screen's queue goes on its way.
+  public func pump() { glow_pump(raw) }
+  /// The audio thread has taken everything sent so far.
+  public var idle: Bool { glow_idle(raw) != 0 }
+
+  // MARK: for the screens
+
+  /// The newest picture of what plays (ipad/core/glue.c g_snap has its layout), or nil when there is none newer.
+  public func snapshot() -> [Float]? {
+    let n = Int32(picture.count)
+    let got = picture.withUnsafeMutableBufferPointer { p -> Int32 in
+      guard let base = p.baseAddress else { return 0 }
+      return glow_snapshot(raw, base, n)
+    }
+    return got != 0 ? picture : nil
+  }
+
+  public var stats: glow_stats {
+    var s = glow_stats()
+    glow_stats_read(raw, &s)
+    return s
+  }
+
+  // MARK: names and the grid (the screens' copy of the engine)
+
+  private var names: glow_names { glow_names_of(raw).pointee }
+  private func text(_ p: UnsafePointer<CChar>?) -> String { p.map { String(cString: $0) } ?? "" }
+
+  public var soundCount: Int { Int(names.g_sound_count()) }
+  public func soundName(_ sound: Int) -> String { text(names.g_sound_name(Int32(sound))) }
+  public func soundIsKit(_ sound: Int) -> Bool { names.g_sound_is_kit(Int32(sound)) != 0 }
+  /// The side of the grid of the track on view: 5 for a melodic sound, 4 for a kit.
+  public var gridSide: Int { Int(names.g_grid_n()) }
+  public func gridNote(track: Int, column: Int, row: Int) -> Int { Int(names.g_grid_note(Int32(track), Int32(column), Int32(row))) }
+  public func isRoot(note: Int) -> Bool { names.g_is_root(Int32(note)) != 0 }
+}

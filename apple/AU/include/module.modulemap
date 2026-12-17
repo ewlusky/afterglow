@@ -1,0 +1,5 @@
+// GlowAU for Swift: what the audio thread and Core MIDI's thread run, in C, so that no Swift runs there.
+module GlowAU {
+  header "glow_au.h"
+  export *
+}

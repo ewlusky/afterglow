@@ -6,3 +6,6 @@ __pycache__/
 *.o
 ipad/dist/
 /firmware.json
+apple/*.xcodeproj/
+apple/App/Info.plist
+apple/DerivedData/

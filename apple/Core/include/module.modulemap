@@ -1,0 +1,5 @@
+// GlowCore for Swift: the whole public face is glowcore.h (and through it ipad/core/glue.h's numbers).
+module GlowCore {
+  header "glowcore.h"
+  export *
+}

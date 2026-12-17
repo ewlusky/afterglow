@@ -1,0 +1,35 @@
+/* GlowCore, inside – one copy of the engine as a table of its functions, and the copies this build holds.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky). */
+#ifndef GLOW_ENGINE_H
+#define GLOW_ENGINE_H
+#include "glow_build.h"
+#include <stdint.h>
+#include <stddef.h>
+#include "ag_bank.h"
+#include "include/glowcore.h"                 /* (glue.h's lists and numbers, and glow_names: the table's first part) */
+
+#if defined(__clang__)
+#pragma clang assume_nonnull begin
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnullability-completeness"
+#endif
+typedef struct glow_engine {
+  glow_names names;                           /* what the screens may ask a copy (glowcore.h) */
+  GLUE_PLAY(GLOW_FIELD)
+  GLUE_PCM(GLOW_FIELD)
+  GLUE_PAD(GLOW_FIELD)
+  /* a person's own sound into a slot, from this host's own tables (ag_engine.h ag_pcm_slot) */
+  int (*pcm_slot)(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *GLOW_NULLABLE sm, int ns);
+  /* everything the copy may change: what starts at zero [bss, bss_end) and what starts with a value [data, data_end).
+     glowcore.c puts a copy back as the program found it before it is opened again. */
+  unsigned char *bss, *bss_end, *data, *data_end;
+} glow_engine;
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#pragma clang assume_nonnull end
+#endif
+
+extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
+extern const int glow_copies_n;                  /* (two for each engine: 2 * glow_engines()) */
+
+#endif
