@@ -95,8 +95,8 @@ typedef struct {
   uint32_t ch;                         /* 1 or 2 */
 } ag_pcm;
 /* a slot's sound that is a synth voice instead of samples (ag_pcm_slot_synth: a pack's synthesis preset, read on the
-   person's own device): the oscillators' side of ag_sound, which a bank's sound has no place for. 76 bytes. */
-#define AGB_SYNTH 76u
+   person's own device): the oscillators' side of ag_sound, which a bank's sound has no place for. 80 bytes. */
+#define AGB_SYNTH 80u
 typedef struct {
   uint8_t wa, wb;                      /* the waves (ag_sounds.h W_NONE .. W_PULSE, W_WT + n) */
   uint8_t fall, rel;                   /* the level's fall and release that are over on time (ag_sound.fall, rel) */
@@ -105,6 +105,7 @@ typedef struct {
   float ldelay, lamp, lpos;            /* the LFO: its wait, and what it moves besides pitch and cutoff */
   float glide, pan;
   float lzero, e2zero;                 /* how much of the LFO's and envelope 2's reach waits for the matrix (0..1) */
+  uint8_t fall2, rel2, pad3[2];        /* envelope 2's fall and release that are over on time (ag_sound.fall2, rel2) */
 } agb_synth;
 #endif
 

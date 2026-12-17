@@ -504,6 +504,9 @@ function waysZip() {
     [...AMP, ['Envelope 2:0', 'Filter 1 Cutoff:0', 0.5]], { tags: 'Pluck' }));
   // a release that is nothing until the finger's lift makes it one
   add('Lift Off', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 1, 'Amp EnvelopeRelease': 0 }, [...AMP, ['Lift 1:0', 'Amp Envelope:3', 0.6]], { tags: 'Lead' }));
+  // envelope 2 takes the pitch down an octave in a straight line over a second
+  add('Pitch Drop', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 1, 'Envelope 2Decay': Math.sqrt(1 / 5), 'Envelope 2Sustain': 0 },
+    [...AMP, ['Envelope 2:0', 'Oscillator Coarse:0', 0.25]], { tags: 'Lead' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);

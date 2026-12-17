@@ -528,6 +528,21 @@ static double after(glow *g, double secs)
   }
   return n ? sqrt(x2 / n) : 0;
 }
+/* the pitch (Hz) of the next secs, by where the wave crosses zero going up */
+static double pitch_of(glow *g, double secs)
+{
+  static float L[128], R[128];
+  double first = -1, last = -1, prev = 0; long n = 0, at = 0;
+  int steps = (int)(secs * 375.0 + 0.5);
+  for (int k = 0; k < steps; k++) {
+    glow_render(g, L, R, 128, 0);
+    for (int i = 0; i < 128; i++, at++) {
+      if (at && prev <= 0 && L[i] > 0) { double x = (double)at - 1 + prev / (prev - L[i]); if (first < 0) first = x; last = x; n++; }
+      prev = L[i];
+    }
+  }
+  return n > 1 ? (n - 1) * 48000.0 / (last - first) : 0;
+}
 /* the same after secs with the finger slid to a place (controller 74: 64 is where it came down) */
 static double slid(glow *g, int place, double secs)
 {
@@ -544,10 +559,10 @@ static void ways(const char *dir)
   enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_HP = 4, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
          D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_ATK = 16, D_REL = 18, D_E2 = 19, D_SUS = 24 };
   enum { R_CUT, R_A = 4, R_D, R_S, R_R, R_D2 = 9, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
-  enum { WAYS = 36 };
+  enum { WAYS = 37 };
   static const char *const NAMES[WAYS] = { "Two Gates", "Side Door", "Side By Side", "Other Way", "Off Switch", "Ring Bell", "Soft Hiss", "Breath", "Dull Breath",
     "Late Press", "Held Open", "Wobble", "Slide Rel", "Slide Abs", "Other Envelope", "Hold Me", "Two Layers", "Gate", "Once", "Round", "Full", "Late Hold", "Knob Loop",
-    "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off" };
+    "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off", "Pitch Drop" };
   const uint8_t *r[WAYS], *y[WAYS];
   do_zip(dir, "Synth Ways.zip"); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
@@ -657,9 +672,11 @@ static void ways(const char *dir)
   /* envelopes that are bent, and a release the lift makes */
   {
     double rel = rec_f(r[35], R_R) * pow(2, 4 * 0.5 * route(r[35], S_LIFT, D_REL) / 100.0);
-    OK(y[34][2] >= 250 && rec_f(r[34], R_D) > 0.3 && rec_f(r[34], R_D) < 0.4 && near(rec_f(r[34], R_D2), 0.2225, 0.01),
-       "Bent Down: a fall bent as far as it goes is steep first and ever slower, yet over on time: the engine's steepest curve (%d) over most of the envelope's time (%.3f of 0.45 s); the filter's envelope, bent half as far, is half way in a quarter of the time a straight one takes (written as %.3f)",
-       y[34][2], rec_f(r[34], R_D), rec_f(r[34], R_D2));
+    OK(y[34][2] >= 250 && rec_f(r[34], R_D) > 0.3 && rec_f(r[34], R_D) < 0.4 && near(rec_f(r[34], R_D2), 0.45, 0.005) && y[34][76] == 151,
+       "Bent Down: a fall bent as far as it goes is steep first and ever slower, yet over on time: the engine's steepest curve (%d) over most of the envelope's time (%.3f of 0.45 s); the filter's envelope, bent half as far, over its whole time (%.3f s) by the curve the original has (%d)",
+       y[34][2], rec_f(r[34], R_D), rec_f(r[34], R_D2), y[34][76]);
+    OK(near(syn_f(y[36], 8), 12, 1e-6) && near(rec_f(r[36], R_D2), 1, 0.005) && y[36][76] == 64,
+       "Pitch Drop: envelope 2 on the pitch takes it down an octave (%.1f semitones) in a straight line (%d) over its whole time (%.3f s)", syn_f(y[36], 8), y[36][76], rec_f(r[36], R_D2));
     OK(route(r[35], S_LIFT, D_REL) > 0 && near(rel, 0.45, 0.03) && abs(y[35][3] - 88) <= 1,
        "Lift Off: a release that only the finger's lift makes is read at a lift neither quick nor slow (%.3f s there, LIFT to REL %d), over on time by the curve a level is heard by (%d)",
        rel, route(r[35], S_LIFT, D_REL), y[35][3]);
@@ -716,6 +733,34 @@ static void ways(const char *dir)
            "Lift Off on an engine: held %.4f; a tenth of a second after a quick lift %.4f and half a second after %.4f; after a lift neither quick nor slow %.4f (%.2f of it) and %.6f; after a slow one %.6f",
            a0, a[0], b[0], a[1], a[1] / a0, b[1], a[2]);
       }
+    }
+    if (g) glow_close(g);
+  }
+  /* on an engine: envelope 2 is over on time too, in a straight line where the original's is */
+  {
+    const char *why = 0, *name = "Pitch Drop"; glow_made m;
+    glow_sound *snd = glow_pack_prepare(zip, named(p, name), 128.0 * 1048576, 0, 0, &m, &why);
+    glow_config cfg = { 48000.0f, 0, 0 };
+    glow *g = snd ? glow_open(&cfg) : 0;
+    int put = g && glow_put(g, 0, snd);
+    if (!put && snd && !g) glow_sound_free(snd);
+    OK(put, "%s is made ready and put in a slot", name);
+    if (put) {
+      static float L[128], R[128];
+      glow_set(g, GS_SPACE, 0, 0);
+      glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)glow_names_of(g)->g_builtin_count());
+      glow_render(g, L, R, 128, 0);
+      glow_set(g, GS_LEVEL, 0, 0.2f);
+      after(g, 0.3);
+      glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 100);
+      after(g, 0.48);
+      double h = pitch_of(g, 0.04);                    /* (0.48 to 0.52 s: half way down) */
+      after(g, 0.58);
+      double e = pitch_of(g, 0.1);                     /* (1.1 to 1.2 s: down) */
+      glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 64);
+      double c = 440.0 * pow(2, -9 / 12.0);
+      OK(near(12 * log2(h / c), 6, 0.35) && near(12 * log2(e / c), 0, 0.1),
+         "Pitch Drop on an engine: half way through envelope 2's time %.2f semitones over the key (a straight line: 6), once it is over %.2f", 12 * log2(h / c), 12 * log2(e / c));
     }
     if (g) glow_close(g);
   }

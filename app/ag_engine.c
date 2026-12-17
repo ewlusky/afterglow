@@ -222,6 +222,7 @@ typedef struct {
   float q1, susn;                                         /* (a sound with SUS) how much of the fall is left; where the level stays now */
   float r0; uint8_t fl, rl;                               /* (a fall or release that is over on time: fl, rl as the sound's fall, rel)
                                                              d1c, r1c are then steps of q1, and r0 the level the key was let go at */
+  float q2, r20; uint8_t fl2, rl2;                        /* (the same for envelope 2, at the control rate: d2c, r2c steps of q2) */
 #endif
   float lph, lsh, t, vph, tph;                            /* the LFO, its sample-and-hold, the time, the vibrato and tremolo */
   float g, gl, gr, sc, sd, sr;                            /* the last step's gains and sends */
@@ -590,6 +591,10 @@ static void env_times(voice *v)                            /* the envelopes' rat
   v->d2c = f_coef((s->d2 > 0 ? s->d2 : 0.5f) * kd * 0.4f, SR / (float)AG_SUB);
   v->sus2 = s->s2;
   v->r2c = f_coef((s->r2 < 0.004f ? 0.004f : s->r2) * 0.4f, SR / (float)AG_SUB);
+#ifdef AG_SYNTH_SLOTS
+  v->q2 = 1.0f; v->fl2 = s->fall2; v->rl2 = 0;
+  if (v->fl2) v->d2c = (float)AG_SUB / ((s->d2 > 0.002f ? s->d2 : 0.002f) * kd * SR);   /* (so much of the fall a step) */
+#endif
 }
 static void voice_release(voice *v, float lift)
 {
@@ -604,6 +609,10 @@ static void voice_release(voice *v, float lift)
   v->r1c = f_coef(r * 0.4f, SR);
 #ifdef AG_SYNTH_SLOTS
   if (v->s->rel) { v->rl = v->s->rel; v->r0 = v->e1; v->q1 = 1.0f; v->r1c = 1.0f / (r * SR); }   /* (from where it is to nothing, on time) */
+  if (v->s->rel2 && v->st2) {
+    float r2 = v->s->r2 < 0.004f ? 0.004f : v->s->r2;
+    v->rl2 = v->s->rel2; v->r20 = v->e2; v->q2 = 1.0f; v->r2c = (float)AG_SUB / (r2 * SR);
+  }
 #endif
   v->st1 = 3; v->st2 = v->st2 ? 3 : 0;
 }
@@ -903,8 +912,25 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   v->t += dts;
   switch (v->st2) {
   case 1: v->e2 += v->a2i; if (v->e2 >= 1.0f) { v->e2 = 1.0f; v->st2 = 2; } break;
+#ifdef AG_SYNTH_SLOTS
+  case 2:
+    if (v->fl2) {                                            /* (over on time: ag_sound.fall2) */
+      float lb = (float)(v->fl2 - 64) * (1.0f / 12.0f);
+      v->q2 -= v->d2c; if (v->q2 < 0.0f) v->q2 = 0.0f;
+      v->e2 = v->sus2 + (1.0f - v->sus2) * bow(v->q2, lb, lb != 0.0f ? 1.0f / (f_exp2(f_abs(lb)) - 1.0f) : 0.0f);
+    } else v->e2 = v->sus2 + (v->e2 - v->sus2) * v->d2c;
+    break;
+  case 3:
+    if (v->rl2) {                                            /* (ag_sound.rel2) */
+      float lb = (float)(v->rl2 - 64) * (1.0f / 12.0f);
+      v->q2 -= v->r2c; if (v->q2 <= 0.0f) { v->q2 = 0.0f; v->e2 = 0; v->st2 = 0; break; }
+      v->e2 = v->r20 * bow(v->q2, lb, lb != 0.0f ? 1.0f / (f_exp2(f_abs(lb)) - 1.0f) : 0.0f);
+    } else { v->e2 *= v->r2c; if (v->e2 < 1e-4f) { v->e2 = 0; v->st2 = 0; } }
+    break;
+#else
   case 2: v->e2 = v->sus2 + (v->e2 - v->sus2) * v->d2c; break;
   case 3: v->e2 *= v->r2c; if (v->e2 < 1e-4f) { v->e2 = 0; v->st2 = 0; } break;
+#endif
   default: break;
   }
   for (i = 0; i < S_N; i++) src[i] = 0;
@@ -1426,7 +1452,7 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o)
   q->ldelay = bk_f(o->ldelay, 0, 20, 0); q->lamp = bk_f(o->lamp, 0, 1, 0); q->lpos = bk_f(o->lpos, -1, 1, 0);
   q->glide = bk_f(o->glide, 0, 10, 0); q->pan = bk_f(o->pan, -1, 1, 0);
   q->lzero = bk_f(o->lzero, 0, 1, 0); q->e2zero = bk_f(o->e2zero, 0, 1, 0);
-  q->fall = o->fall; q->rel = o->rel;
+  q->fall = o->fall; q->rel = o->rel; q->fall2 = o->fall2; q->rel2 = o->rel2;
   for (int r = 0; r < AG_ROUTES; r++) if (q->rt[r].sq && b->rt[r].sq < 64 && (b->rt[r].sq & 15) < 10) q->rt[r].sq = b->rt[r].sq;   /* (bent: the ways a synth voice has) */
   if (slot + 1 > bank_n) bank_n = slot + 1;
   return 1;
@@ -1512,7 +1538,7 @@ void ag_block_begin(int frames)
     if (V[i].on) {
       if (V[i].kit) V[i].choke = 1; else { voice_release(&V[i], 1.0f); V[i].r1c = f_coef(0.004f, SR); }
 #ifdef AG_SYNTH_SLOTS
-      V[i].rl = 0;                                         /* (gone at once, whatever its release is) */
+      V[i].rl = 0; V[i].rl2 = 0;                           /* (gone at once, whatever its release is) */
 #endif
     }
 }
