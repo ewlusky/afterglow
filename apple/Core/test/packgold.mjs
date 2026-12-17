@@ -405,6 +405,55 @@ function hardZip() {                              // a zip written the hard ways
   ], { zip64: true });
 }
 
+// ---------------------------------------------------------------- synth sounds wired in other ways --------------
+// More made-up presets, one for each way of wiring that the reader of synth sounds has to know (packtest's `ways`):
+// two filters one after the other or side by side, a filter that is switched off, an oscillator that is not heard
+// itself, the ring, the noise's own filter, a pressure that starts late or holds an envelope up, a wobble that waits
+// for a knob, and a slide that counts from where the finger came down or from the key's lower edge.
+function waysZip() {
+  const P = 'Synth Ways/', E = [], order = [];
+  const AMP = [0, 1, 2].map((o) => ['Amp Envelope:0', `Oscillator Level:${o}`, 1]);
+  const SAW = { 'OSC 1Enabled': 1, 'OSC 1Waveform': 4 };
+  const add = (name, text) => { order.push(name); E.push([`${P}Equator/Presets/${name}.equatorpreset`, text]); };
+  const curve = (tag, pts) => `  <${tag}>` + pts.map(([x, y]) => `<Point X="${x}" Y="${y}" Coefficient="0"/>`).join('') + `</${tag}>\n`;
+  // one after the other: filter 1 is opened by envelope 2, filter 2 behind it never lets more through than it does
+  add('Two Gates', synthPreset({ ...SAW, 'Filter Block Configuration': 0, 'Filter 1CutOff': 0.35, 'Filter 2Enabled': 1, 'Filter 2CutOff': 0.6, 'Envelope 2Sustain': 0 },
+    [...AMP, ['Envelope 2:0', 'Filter 1 Cutoff:0', 0.5]], { tags: 'Bass' }));
+  // one after the other: what is sent to filter 2 alone is not heard (here an oscillator an octave up)
+  add('Side Door', synthPreset({ ...SAW, 'OSC 2Enabled': 1, 'OSC 2Coarse': 0.25, 'OSC 2Filter 1': 0, 'OSC 2Filter 2': 1, 'Filter 2Enabled': 1 }, AMP, { tags: 'Lead' }));
+  // side by side: as much goes round the low-pass as through it, so there is no filter to speak of
+  add('Side By Side', synthPreset({ ...SAW, 'Filter Block Configuration': 1, 'Filter 1CutOff': 0.4, 'OSC 1Filter 2': 0.9 }, AMP, { tags: 'Lead' }));
+  // side by side: the second way is the louder one, and its filter is the sound's
+  add('Other Way', synthPreset({ ...SAW, 'Filter Block Configuration': 1, 'Filter 1CutOff': 0.4, 'OSC 1Filter 1': 0.2, 'OSC 1Filter 2': 1, 'Filter 2Enabled': 1, 'Filter 2Type': 4,
+    'Filter 2CutOff': 0.7, 'Input 1 to FX': 1, 'Input 2 to FX': 1 }, AMP, { tags: 'Lead' }));
+  // a filter that is switched off passes the sound on
+  add('Off Switch', synthPreset({ ...SAW, 'Filter 1Enabled': 0, 'Filter 1CutOff': 0.2 }, AMP, { tags: 'Lead' }));
+  // the ring: two sines that are not heard themselves, a twelfth apart, make a tone an octave over the lower; a third sine sounds under it
+  add('Ring Bell', synthPreset({ 'OSC 1Enabled': 1, 'OSC 2Enabled': 1, 'OSC 3Enabled': 1, 'OSC 1Filter 1': 0, 'OSC 2Filter 1': 0, 'OSC 2Coarse': 19 / 48, 'OSC 3Coarse': -0.25,
+    RingModEnabled: 1, 'RingModFilter 1': 1 }, AMP, { tags: 'Bell' }));
+  // noise alone through its own low-pass: that is the sound's filter
+  add('Soft Hiss', synthPreset({ NoiseEnabled: 1, NoiseWaveform: 0, 'Noise FilterEnabled': 1, 'Noise FilterType': 0, 'Noise FilterCutOff': 0.65, 'Noise FilterResonance': 0, 'Filter 1Enabled': 0 },
+    [['Amp Envelope:0', 'Noise Level:0', 1]], { tags: 'effect' }));
+  // a saw with noise beside it, twice: the noise as it is, and behind a low-pass of its own that leaves little of it
+  const BREATH = { ...SAW, NoiseEnabled: 1, NoiseWaveform: 0, NoiseLevel: 0.5 };
+  add('Breath', synthPreset(BREATH, [...AMP, ['Amp Envelope:0', 'Noise Level:0', 1]], { tags: 'Lead' }));
+  add('Dull Breath', synthPreset({ ...BREATH, 'Noise FilterEnabled': 1, 'Noise FilterType': 0, 'Noise FilterCutOff': 0.4 }, [...AMP, ['Amp Envelope:0', 'Noise Level:0', 1]], { tags: 'Lead' }));
+  // pressure that does nothing over its first six tenths
+  add('Late Press', synthPreset({ ...SAW, 'Filter 1CutOff': 0.4 }, [...AMP, ['Press 1:0', 'Filter 1 Cutoff:0', 0.4]],
+    { tags: 'Lead', more: curve('PRESS0', [[0, 0], [0.6, 0], [1, 1]]) }));
+  // pressure that holds envelope 2 up, and envelope 2 opens the filter
+  add('Held Open', synthPreset({ ...SAW, 'Filter 1CutOff': 0.3, 'Envelope 2Sustain': 0 }, [...AMP, ['Envelope 2:0', 'Filter 1 Cutoff:0', 0.5], ['Press 1:0', 'Envelope 2:2', 1]], { tags: 'Lead' }));
+  // a wobble of the filter that only goes upwards, and of which there is none until a knob brings it
+  add('Wobble', synthPreset({ ...SAW, 'Filter 1CutOff': 0.4, 'LFO 1Polarity': 0, 'LFO 1Level': 0 }, [...AMP, ['LFO 1:0', 'Filter 1 Cutoff:0', 0.4], ['Macro:0', 'LFO 1:1', 1]],
+    { tags: 'Lead', names: ['Wobble', '', '', '', ''] }));
+  // the slide opens the filter: counted from where the finger came down (a preset that does not say), and from the key's lower edge
+  add('Slide Rel', synthPreset({ ...SAW, 'Filter 1CutOff': 0.4 }, [...AMP, ['Slide 1:0', 'Filter 1 Cutoff:0', 0.3]], { tags: 'Lead' }));
+  add('Slide Abs', synthPreset({ ...SAW, 'Filter 1CutOff': 0.4, 'Slide Absolute To Relative Mode Enabled': 0 }, [...AMP, ['Slide 1:0', 'Filter 1 Cutoff:0', 0.3]], { tags: 'Lead' }));
+  E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
+    order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
+  return zipOf(E);
+}
+
 // ---------------------------------------------------------------- what the pages' code answers ------------------
 async function zipLines(name, buf, shares = [0.9, 0.7, 0.45, 0.3, 0.12]) {
   lines.push(`> zip ${q(name)}`);
@@ -526,7 +575,7 @@ if (real) {
   console.log(`  at the page's budget (${mb(BUDGET)} a sound): ${tally.made} of ${tally.asked} made ready; ${tally.large} too large even shortened, ${tally.unread} with a sample that does not read`);
   console.log(`  of those made: ${tally.mono} as mono, ${tally.firm} their firm layer only, ${tally.short} with long notes shortened; ${mb(tally.bytes)} in all, the largest ${mb(tally.most)}`);
 } else {
-  const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip(), 'Synth Pack.zip': synthZip() };
+  const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip(), 'Synth Pack.zip': synthZip(), 'Synth Ways.zip': waysZip() };
   zips['Host.zip'] = zipOf([['Host Keys/Host Keys.sfz', '<region> sample=tone.caf pitch_keycenter=60\n'], ['Host Keys/tone.caf', cafOf(tone(4000, 1, 44100, 100, 0, 77))]]);
   const whole = zips['Test Pack.zip'];
   zips['Not A Zip.zip'] = Buffer.from('this is not a zip file at all, only some text that is long enough');

@@ -109,7 +109,7 @@ static int element(str t, const char *name, size_t *at, str *el, str *body)
 
 /* ---- the preset ------------------------------------------------------------------------------------------------------ */
 enum { K_STRIKE, K_PRESS, K_SLIDE, K_LIFT, K_GLIDE, K_MACRO, K_ENV, K_LFO, K_KEY };
-enum { T_LEVEL, T_COARSE, T_FINE, T_PW, T_OSCMIX, T_NOISE, T_NOISEMIX, T_CUT, T_RES, T_FM, T_LFO, T_ENV, T_FX };
+enum { T_LEVEL, T_COARSE, T_FINE, T_PW, T_OSCMIX, T_NOISE, T_NOISEMIX, T_RINGMIX, T_CUT, T_RES, T_FM, T_LFO, T_ENV, T_FX };
 enum { FX_REV, FX_CHO, FX_DLYL, FX_DLYR, FX_DRIVE, FX_N };
 enum { CV_STRIKE, CV_PRESS, CV_SLIDE, CV_LIFT, CV_N };
 #define CONNS 384
@@ -118,10 +118,11 @@ typedef struct { uint8_t sk, si, dk, di; double w; } conn;
 typedef struct { int n; double x[KNOTS], y[KNOTS], c[KNOTS]; } curve;
 typedef struct { int n, mode; double x[KNOTS], y[KNOTS]; } track;
 typedef struct {
-  double on[3], lvl[3], wave[3], coarse[3], fine[3], pw[3], send[3][5];
-  double fm_on, fm_cfg, fm_depth[2], ring_on, ring_send;
+  double on[3], lvl[3], wave[4], coarse[3], fine[3], pw[3], send[3][5];   /* (wave[3]: the ring's, see eval) */
+  double fm_on, fm_cfg, fm_depth[2], ring_on, r_send[5];
   double n_on, n_lvl, n_wave, n_send[5];
-  double f_on[2], f_type[2], f_cut[2], f_res[2];
+  double f_on[3], f_type[3], f_cut[3], f_res[3];      /* filter 1, filter 2, and the noise's own */
+  double block, in[2];                 /* 0: filter 1, then filter 2; else side by side. How much of each one's output goes on */
   double l_pol[2], l_shape[2], l_lvl[2], l_freq[2], l_fade[2], l_sync[2];
   double e_type[5], e_a[5], e_d[5], e_s[5], e_r[5], e_lvl[5], e_ds[5], e_rs[5], e_sync[5];
   double oct, mono, relative;
@@ -179,7 +180,9 @@ static int dest_of(str s, conn *c)
     { "Oscillator Level", T_LEVEL, 0, 2 }, { "Oscillator Coarse", T_COARSE, 0, 2 }, { "Oscillator Fine", T_FINE, 0, 2 },
     { "Oscillator Pulse Width", T_PW, 0, 2 }, { "Oscillator 1 Mixer Gain", T_OSCMIX, 0, 4 }, { "Oscillator 2 Mixer Gain", T_OSCMIX, 8, 4 },
     { "Oscillator 3 Mixer Gain", T_OSCMIX, 16, 4 }, { "Noise Level", T_NOISE, 0, 0 }, { "Noise Mixer Gain", T_NOISEMIX, 0, 4 },
-    { "Filter 1 Cutoff", T_CUT, 0, 0 }, { "Filter 2 Cutoff", T_CUT, 1, 0 }, { "Filter 1 Resonance", T_RES, 0, 0 }, { "Filter 2 Resonance", T_RES, 1, 0 },
+    { "Ring Modulator Mixer Gain", T_RINGMIX, 0, 4 },
+    { "Filter 1 Cutoff", T_CUT, 0, 0 }, { "Filter 2 Cutoff", T_CUT, 1, 0 }, { "Noise Filter Cutoff", T_CUT, 2, 0 },
+    { "Filter 1 Resonance", T_RES, 0, 0 }, { "Filter 2 Resonance", T_RES, 1, 0 }, { "Noise Filter Resonance", T_RES, 2, 0 },
     { "FM Depth A", T_FM, 0, 0 }, { "FM Depth B", T_FM, 1, 0 }, { "LFO 1", T_LFO, 0, 1 }, { "LFO 2", T_LFO, 4, 1 },
     { "Amp Envelope", T_ENV, 0, 4 }, { "Envelope 2", T_ENV, 8, 4 }, { "Envelope 3", T_ENV, 16, 4 }, { "Envelope 4", T_ENV, 24, 4 }, { "Envelope 5", T_ENV, 32, 4 },
     { "Reverb Wet", T_FX, FX_REV, 0 }, { "Chorus Wet", T_FX, FX_CHO, 0 }, { "Delay Level Left", T_FX, FX_DLYL, 0 }, { "Delay Level Right", T_FX, FX_DLYR, 0 },
@@ -219,12 +222,26 @@ static void parse(patch *P, str t)
   P->fm_on = param(t, "FMEnabled", 0); P->fm_cfg = param(t, "FM Configuration", 0);
   P->fm_depth[0] = clamp01(param(t, "FM Depth A", 0)); P->fm_depth[1] = clamp01(param(t, "FM Depth B", 0));
   P->ring_on = param(t, "RingModEnabled", 0);
-  for (int k = 0; k < 5; k++) { snprintf(id, sizeof id, "RingMod%s", SEND[k]); double v = clamp01(param(t, id, 0)); if (v > P->ring_send) P->ring_send = v; }
+  P->wave[3] = (int)floor(P->wave[0] + 0.5) != 1 ? P->wave[0] : P->wave[1];   /* (what is not a sine gives the ring its edge) */
+  for (int k = 0; k < 5; k++) { snprintf(id, sizeof id, "RingMod%s", SEND[k]); P->r_send[k] = clamp01(param(t, id, 0)); }
   P->n_on = param(t, "NoiseEnabled", 0); P->n_lvl = clamp01(param(t, "NoiseLevel", 0)); P->n_wave = param(t, "NoiseWaveform", 0);
   for (int k = 0; k < 5; k++) { snprintf(id, sizeof id, "Noise%s", SEND[k]); P->n_send[k] = clamp01(param(t, id, 0)); }
-  for (int f = 0; f < 2; f++) {
-    P->f_on[f] = param2(t, "Filter ", f + 1, "Enabled", 0); P->f_type[f] = param2(t, "Filter ", f + 1, "Type", 0);
-    P->f_cut[f] = clamp01(param2(t, "Filter ", f + 1, "CutOff", 1)); P->f_res[f] = clamp01(param2(t, "Filter ", f + 1, "Resonance", 0));
+  for (int f = 0; f < 3; f++) {
+    static const char *const FILTER[3] = { "Filter 1", "Filter 2", "Noise Filter" };
+#define FP(what, def) (snprintf(id, sizeof id, "%s%s", FILTER[f], what), param(t, id, def))
+    P->f_on[f] = FP("Enabled", 0); P->f_type[f] = FP("Type", 0); P->f_cut[f] = clamp01(FP("CutOff", 1)); P->f_res[f] = clamp01(FP("Resonance", 0));
+#undef FP
+  }
+  P->block = param(t, "Filter Block Configuration", 0);
+  for (int f = 0; f < 2; f++) {                       /* (to the effects, the reverb or past them: on, either way) */
+    static const char *const TO[3] = { "FX", "Reverb", "Dry" };
+    int said = 0;
+    for (int k = 0; k < 3; k++) {
+      snprintf(id, sizeof id, "Input %d to %s", f + 1, TO[k]);
+      double v = param(t, id, NAN);
+      if (v == v) { said = 1; if (clamp01(v) > P->in[f]) P->in[f] = clamp01(v); }
+    }
+    if (!said) P->in[f] = 1;
   }
   for (int l = 0; l < 2; l++) {
     P->l_pol[l] = param2(t, "LFO ", l + 1, "Polarity", 0); P->l_shape[l] = param2(t, "LFO ", l + 1, "WaveShape", 3);
@@ -239,7 +256,8 @@ static void parse(patch *P, str t)
 #undef EP
   }
   P->oct = clampd(floor(param(t, "Octave Shift", 0) + 0.5), -4, 4);
-  P->mono = param(t, "Voice Mode", 0); P->relative = param(t, "Slide Absolute To Relative Mode Enabled", 0);
+  P->mono = param(t, "Voice Mode", 0);
+  P->relative = param(t, "Slide Absolute To Relative Mode Enabled", 1);   /* (a preset that does not say: from where the finger came down) */
   P->fx[FX_REV] = on(param(t, "ReverbEnabled", 0)) ? clamp01(param(t, "Reverb Wet", 0)) : 0;
   P->fx[FX_CHO] = on(param(t, "ChorusEnabled", 0)) ? clamp01(param(t, "Chorus Amount", 0)) : 0;
   P->fx[FX_DLYL] = on(param(t, "DelayEnabled", 0)) ? clamp01(param(t, "LevelLeft", 0)) : 0;
@@ -348,8 +366,8 @@ typedef struct {
 typedef struct {
   double llev[2], lfreq[2], llev_own[2];      /* (own: the level the preset gives under this touch, when another is given) */
   double el[5], el_own[5], ea[5], ed[5], es[5], er[5];
-  double lv[3], amp[3], semi[3], pw[3], route[3][2];
-  double namp, nroute[2], fmd[2], cut[2], res[2], fx[FX_N];
+  double lv[3], amp[4], semi[4], pw[4], route[4][2];  /* (the fourth: what the ring makes of the first two) */
+  double namp, nroute[2], fmd[2], cut[3], res[3], fx[FX_N];
 } out;
 
 static double src_of(const patch *P, const state *S, const out *O, const conn *c)
@@ -414,34 +432,50 @@ static void eval(const patch *P, const state *S, out *O)
     O->ea[k] = clamp01(P->e_a[k] + mods(P, S, O, T_ENV, k * 8)); O->ed[k] = clamp01(P->e_d[k] + mods(P, S, O, T_ENV, k * 8 + 1));
     O->es[k] = clamp01(P->e_s[k] + mods(P, S, O, T_ENV, k * 8 + 2)); O->er[k] = clamp01(P->e_r[k] + mods(P, S, O, T_ENV, k * 8 + 3));
   }
+  /* Where a sound goes. Filter 1 and filter 2 stand one after the other (as most presets have them: what is sent to
+     filter 1 goes through both, and what is sent to filter 2 alone is not heard) or side by side; a filter that is
+     switched off passes what comes in as it came; what leaves a filter is heard as far as its output is sent on. */
+  const int serial = P->block < 0.5;
+  const double path[5] = { heard(P->in[0]), serial ? 0 : heard(P->in[1]), 1, 1, 1 };
   for (int o = 0; o < 3; o++) {
     double best = 0;
     O->lv[o] = on(P->on[o]) ? level_of(P, S, O, T_LEVEL, o, P->lvl[o]) : 0;
     for (int k = 0; k < 5; k++) {
-      double r = clamp01(P->send[o][k] + mods(P, S, O, T_OSCMIX, o * 8 + k));
+      double r = clamp01(P->send[o][k] + mods(P, S, O, T_OSCMIX, o * 8 + k)) * path[k];
       if (k < 2) O->route[o][k] = r;
-      if (k < 2 && !on(P->f_on[k])) continue;         /* (a filter that is off passes nothing on) */
       if (r > best) best = r;
     }
-    if (on(P->ring_on) && o < 2 && best < 0.5 * P->ring_send) best = 0.5 * P->ring_send;   /* (heard through the ring only) */
     O->amp[o] = heard(O->lv[o]) * best;
     O->semi[o] = 12 * P->oct + floor(48 * P->coarse[o] + 0.5) + 48 * mods(P, S, O, T_COARSE, o)
                + 0.99 * (P->fine[o] * P->fine[o] * P->fine[o] + mods(P, S, O, T_FINE, o));
     O->pw[o] = clamp01(P->pw[o] + mods(P, S, O, T_PW, o));
   }
+  /* The ring: oscillator 1 times oscillator 2. Of two sines that is a tone at the sum of their pitches and one at the
+     difference, each half as strong; the engine plays one of them as an oscillator of its own: the lower, unless the
+     two are so near that it is no tone (then they beat, an octave up). */
+  O->pw[3] = 0.5;
+  if (on(P->ring_on) && on(P->on[0]) && on(P->on[1])) {
+    double best = 0, f1 = pow(2, O->semi[0] / 12), f2 = pow(2, O->semi[1] / 12), d = fabs(f1 - f2);
+    for (int k = 0; k < 5; k++) {
+      double r = clamp01(P->r_send[k] + mods(P, S, O, T_RINGMIX, k)) * path[k];
+      if (k < 2) O->route[3][k] = r;
+      if (r > best) best = r;
+    }
+    O->semi[3] = 12 * log2(d >= 0.25 * (f1 < f2 ? f1 : f2) ? d : f1 + f2);
+    O->amp[3] = 0.5 * heard(O->lv[0]) * heard(O->lv[1]) * best;
+  }
   if (on(P->n_on)) {
     double best = 0;
     for (int k = 0; k < 5; k++) {
-      double r = clamp01(P->n_send[k] + mods(P, S, O, T_NOISEMIX, k));
+      double r = clamp01(P->n_send[k] + mods(P, S, O, T_NOISEMIX, k)) * path[k];
       if (k < 2) O->nroute[k] = r;
-      if (k < 2 && !on(P->f_on[k])) continue;
       if (r > best) best = r;
     }
     /* beside a sine of the same level: white noise measures 1.52 times as much, pink 0.27 */
     O->namp = heard(level_of(P, S, O, T_NOISE, 0, P->n_lvl)) * best * (P->n_wave < 0.5 ? 1.52 : 0.27);
   }
   for (int i = 0; i < 2; i++) O->fmd[i] = on(P->fm_on) ? clamp01(P->fm_depth[i] + mods(P, S, O, T_FM, i)) : 0;
-  for (int f = 0; f < 2; f++) { O->cut[f] = clamp01(P->f_cut[f] + mods(P, S, O, T_CUT, f)); O->res[f] = clamp01(P->f_res[f] + mods(P, S, O, T_RES, f)); }
+  for (int f = 0; f < 3; f++) { O->cut[f] = clamp01(P->f_cut[f] + mods(P, S, O, T_CUT, f)); O->res[f] = clamp01(P->f_res[f] + mods(P, S, O, T_RES, f)); }
   for (int i = 0; i < FX_N; i++) O->fx[i] = clamp01(P->fx[i] + (P->fx[i] > 0 || i == FX_DRIVE ? mods(P, S, O, T_FX, i) : 0));
 }
 
@@ -464,6 +498,34 @@ static double place_of(const patch *P, int o, double pw)   /* an oscillator's pl
   if ((int)floor(P->wave[o] + 0.5) == 0) return clamp01((0.5 - (pw < 1 - pw ? pw : 1 - pw)) / 0.46);
   return wave_of(P->wave[o])->pos;
 }
+/* the original's thirteen filters as the engine's kinds (a notch and a comb take nothing away that it could) */
+static const uint8_t KIND[13] = { F_LP, F_LP24, F_BP, F_OFF, F_HP, F_HP, F_OFF, F_LP, F_BP, F_HP, F_LP24, F_BP, F_HP };
+static int kind_of(const patch *P, int f)
+{
+  int ty = (int)floor(P->f_type[f] + 0.5);
+  return !on(P->f_on[f]) || ty < 0 || ty > 12 ? F_OFF : KIND[ty];
+}
+static double note_of(double cut) { return 15.49 + 114.61 * cut; }
+/* how many octaves a filter takes away from a sound whose lowest part is at the note `low` */
+static double takes(int kind, double note, double low)
+{
+  if (kind == F_LP || kind == F_LP24) return note < 126 ? (126 - note) / 12 : 0;
+  if (kind == F_HP) return note > low ? 0.5 + (note - low) / 12 : 0;
+  return kind == F_BP ? 3 : 0;
+}
+/* How much of the noise its own filter leaves, beside what the sound's filter (open up to the note `top`) lets
+   through anyway: white noise has as much in every hertz, pink in every octave. */
+static double noise_left(const patch *P, const out *O, double top)
+{
+  int kind = kind_of(P, 2);
+  double fc = 20 * pow(750.0, O->cut[2]), hi = clampd(440 * pow(2, (top - 69) / 12), 40, 16000), a = 20, b = hi;
+  if (kind == F_LP || kind == F_LP24) b = fc < hi ? fc : hi;
+  else if (kind == F_HP) a = fc > a ? fc : a;
+  else if (kind == F_BP) { a = fc / 1.5 > a ? fc / 1.5 : a; b = fc * 1.5 < hi ? fc * 1.5 : hi; }
+  else return 1;
+  if (b <= a) return 0.03;
+  return sqrt(clampd(P->n_wave < 0.5 ? (b - a) / (hi - 20) : log(b / a) / log(hi / 20), 0.001, 1));
+}
 static const int8_t FM_PAIR[4][2][2] = { { { 0, 1 }, { 1, 2 } }, { { 1, 0 }, { 0, 2 } }, { { 0, 2 }, { 1, 2 } }, { { 0, 1 }, { 0, 2 } } };   /* who moves whom */
 
 typedef struct {
@@ -471,8 +533,12 @@ typedef struct {
   int fm;                              /* the FM depth B moves A by (0, 1), or -1 */
   int filt, lfo, env2;                 /* which filter, LFO and envelope are the engine's (-1: none) */
   int place;                           /* the oscillator whose place is the sound's */
+  double cap;                          /* the note a second low-pass in the sound's way never lets the filter open past */
 } roles;
-typedef struct { double cut, res, fm, fmtop, pitch, det, mix, pos, amp, noise, lrate, llev, atk, dec, rel, el2, space, drive, sus; } vec;
+typedef struct {
+  double cut, res, fm, fmtop, pitch, det, mix, pos, amp, noise, lrate, llev, atk, dec, rel, el2, space, drive, sus;
+  double sus2, reach2;                 /* the chosen envelope under this touch: where it stays, and how far it opens the filter */
+} vec;
 
 static double res_of(double r) { return clampd(0.25 + 0.72 * r + 0.2 * r * r, 0, 1); }
 static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
@@ -492,7 +558,15 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
   if (R->place >= 0) v->pos = place_of(P, R->place, O.pw[R->place]);
   if (R->lfo >= 0) { v->lrate = lfo_hz(O.lfreq[R->lfo], on(P->l_sync[R->lfo])); v->llev = O.llev_own[R->lfo]; }
   v->atk = seconds(O.ea[0]); v->dec = seconds(O.ed[0]) * (on(P->e_sync[0]) ? 0.18 : 1); v->rel = seconds(O.er[0]);
-  if (R->env2 >= 0) v->el2 = O.el_own[R->env2];
+  if (R->env2 >= 0) {
+    v->el2 = O.el_own[R->env2]; v->sus2 = O.es[R->env2];
+    if (R->filt >= 0) {                               /* (with the level the preset gives it under this touch) */
+      state Q = S; out U;
+      Q.force &= ~(1 << (8 + R->env2)); Q.pin |= 1 << R->env2;
+      Q.e[R->env2] = 1; eval(P, &Q, &U); v->reach2 = 114.61 * U.cut[R->filt];
+      Q.e[R->env2] = 0; eval(P, &Q, &U); v->reach2 -= 114.61 * U.cut[R->filt];
+    }
+  }
   v->space = 0.9 * O.fx[FX_REV] + 0.35 * (O.fx[FX_DLYL] + O.fx[FX_DLYR]);
   v->drive = clampd(0.8 * O.fx[FX_DRIVE], 0, 1);
   /* how loud: every envelope at its top, the level's own half way to where it stays (so a touch that holds the note
@@ -504,7 +578,7 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
   if (R->fm >= 0 && R->B >= 0) v->fmtop = 50 * L.fmd[R->fm] * heard(L.lv[R->B]) / 1.5708;
   double a = R->A >= 0 ? L.amp[R->A] : 0, b = R->B >= 0 ? L.amp[R->B] : 0, top = a + b + (R->A < 0 ? L.namp : 0);
   v->mix = a + b > 1e-9 ? b / (a + b) : 0;
-  v->noise = R->A < 0 ? 1 : a + b > 1e-9 ? clampd(1.225 * (P->n_wave < 0.5 ? 1 : 0.5) * L.namp / (a + b), 0, 2) : 0;
+  v->noise = R->A < 0 ? 1 : a + b > 1e-9 ? clampd(1.225 * (P->n_wave < 0.5 ? 1 : 0.5) * L.namp * noise_left(P, &L, v->cut) / (a + b), 0, 2) : 0;
   S.e[0] = O.es[0]; eval(P, &S, &L);
   double held = (R->A >= 0 ? L.amp[R->A] : 0) + (R->B >= 0 ? L.amp[R->B] : 0) + (R->A < 0 ? L.namp : 0);
   v->sus = top > 1e-9 ? clamp01(held / top) : 0;
@@ -537,7 +611,11 @@ static double octaves(double far, double rest) { return log2((far > 0.004 ? far 
 static void changes(cands *cs, const roles *R, int src, const vec *rest, const vec *far, double at, int bipolar, double lref, double eref)
 {
   double d;
-  if (R->filt >= 0 && fabs(d = far->cut - rest->cut) >= 1.5) offer(cs, src, D_CUT, d / 60 * 100, fabs(d) / 6, d * at);
+  /* (a touch that moves where the filter's envelope stays moves the filter of a held note: the engine's envelope
+     stays where it is, so the touch opens the filter itself by as much) */
+  d = far->cut - rest->cut;
+  if (R->filt >= 0 && R->env2 >= 0 && src != S_STRIKE && src != S_LIFT) d += (far->sus2 - rest->sus2) * far->reach2;
+  if (R->filt >= 0 && fabs(d) >= 1.5) offer(cs, src, D_CUT, d / 60 * 100, fabs(d) / 6, (far->cut - rest->cut) * at);
   if (R->filt >= 0 && fabs(d = far->res - rest->res) >= 0.04) offer(cs, src, D_RES, d * 100, fabs(d) * 4, d * at);
   if (R->A >= 0 && fabs(d = far->pitch - rest->pitch) >= 0.05) {
     if (fabs(d) > 1.27) offer(cs, src, D_PITCH, d / 12 * 100, 2 + fabs(d) / 6, d * at); else offer(cs, src, D_FINE, d * 100, 0.5 + fabs(d) * 2, d * at);
@@ -561,6 +639,37 @@ static void changes(cands *cs, const roles *R, int src, const vec *rest, const v
   if (fabs(d = octaves(far->rel, rest->rel)) >= 0.3) offer(cs, src, D_REL, d / 4 * 100, fabs(d), 0);
   if (rest->space > 0.05 && fabs(d = far->space / rest->space - 1) >= 0.1) offer(cs, src, D_SPACE, d * 100, fabs(d) > 1 ? 1.5 : fabs(d) * 1.5, 0);
   if (fabs(d = far->drive - rest->drive) >= 0.05) offer(cs, src, D_DRIVE, d * 100, fabs(d) * 3, d * at);
+}
+
+/* A touch whose first half does little (a curve that waits, as most of the originals' pressure curves do): its routes
+   take the source squared. What a route's destination is at a state, to see how far half the touch has brought it. */
+static double field(const vec *v, int dst)
+{
+  switch (dst) {
+  case D_CUT: return v->cut + v->sus2 * v->reach2;
+  case D_RES: return v->res;
+  case D_PITCH: case D_FINE: return v->pitch;
+  case D_DET: return v->det;
+  case D_MIX: return v->mix;
+  case D_FM: return v->fmtop;
+  case D_POS: return v->pos;
+  case D_NOISE: return v->noise;
+  case D_LEVEL: return v->amp;
+  case D_LDEPTH: return v->llev;
+  case D_E2: return v->el2;
+  case D_DRIVE: return v->drive;
+  case D_SPACE: return v->space;
+  default: return 0;
+  }
+}
+static void gentle(cands *cs, int from, const vec *rest, const vec *half, const vec *far)
+{
+  for (int i = from; i < cs->n; i++) {
+    cand *c = &cs->c[i];
+    double a = field(rest, c->dst), h = field(half, c->dst), b = field(far, c->dst);
+    if (c->dst == D_ATK || c->dst == D_DEC || c->dst == D_REL || c->dst == D_LRATE || fabs(b - a) < 1e-9) continue;
+    if ((h - a) / (b - a) < 0.34) c->sq = 1;
+  }
 }
 
 /* ---- the record ---------------------------------------------------------------------------------------------------------- */
@@ -587,15 +696,15 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   for (int l = 0; l < 2; l++) T.lf[l] = on(P->l_pol[l]) ? 0 : 0.5;
 
   /* ---- who is who ---- */
-  roles R = { -1, -1, -1, -1, -1, -1, -1, -1 };
+  roles R = { -1, -1, -1, -1, -1, -1, -1, -1, 200 };
   {
     state S = T;
     S.pin = 31; for (int k = 0; k < 5; k++) S.e[k] = 1;
     eval(P, &S, &O);
-    int loud = -1, order[3] = { 0, 1, 2 };
-    for (int o = 0; o < 3; o++) if (O.amp[o] > 0.002 && (loud < 0 || O.amp[o] > O.amp[loud])) loud = o;
+    int loud = -1, order[4] = { 0, 1, 2, 3 };
+    for (int o = 0; o < 4; o++) if (O.amp[o] > 0.002 && (loud < 0 || O.amp[o] > O.amp[loud])) loud = o;
     if (loud < 0 && !(O.namp > 0.002)) goto out;     /* nothing of it is heard */
-    for (int i = 0; i < 3; i++) for (int j = i + 1; j < 3; j++) if (O.amp[order[j]] > O.amp[order[i]]) { int q = order[i]; order[i] = order[j]; order[j] = q; }
+    for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) if (O.amp[order[j]] > O.amp[order[i]]) { int q = order[i]; order[i] = order[j]; order[j] = q; }
     if (loud >= 0) {
       /* FM, if a pair of them has it and its carrier is one of the loud ones: as far as a touch or a macro takes it */
       double best = 0.08;
@@ -613,27 +722,44 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
         }
         if (reach > best) { best = reach; R.fm = i; R.A = ca; R.B = mo; }
       }
-      if (R.fm >= 0) { for (int o = 0; o < 3; o++) if (o != R.A && o != R.B && O.amp[o] > 0.002) R.C = o; }
+      if (R.fm >= 0) { for (int o = 0; o < 4; o++) if (o != R.A && o != R.B && O.amp[o] > 0.002 && (R.C < 0 || O.amp[o] > O.amp[R.C])) R.C = o; }
       else {
         R.A = order[0];
         if (O.amp[order[1]] > 0.03 * O.amp[R.A]) R.B = order[1];
         if (R.B >= 0 && O.amp[order[2]] > 0.03 * O.amp[R.A]) R.C = order[2];
       }
     }
-    /* the filter: the one the sound goes through, a low-pass or a band-pass before a high-pass */
-    static const uint8_t KIND[13] = { F_LP, F_LP24, F_BP, F_OFF, F_HP, F_HP, F_OFF, F_LP, F_BP, F_HP, F_LP24, F_BP, F_HP };
-    int kind[2], fed[2];
-    for (int f = 0; f < 2; f++) {
-      int ty = (int)floor(P->f_type[f] + 0.5);
-      kind[f] = ty < 0 || ty > 12 ? F_OFF : KIND[ty];
-      fed[f] = on(P->f_on[f]) && (R.A >= 0 ? O.route[R.A][f] : O.nroute[f]) > 0.05 && kind[f] != F_OFF;
-    }
-    R.filt = fed[0] && kind[0] != F_HP ? 0 : fed[1] && kind[1] != F_HP ? 1 : fed[0] ? 0 : fed[1] ? 1 : -1;
-    if (R.filt >= 0) {                                /* (one that stands wide open and is never moved is no filter) */
-      int moved = 0;
-      for (int i = 0; i < P->nc; i++) moved |= P->c[i].dk == T_CUT && P->c[i].di == R.filt;
-      double c = P->f_cut[R.filt];
-      if (!moved && (kind[R.filt] == F_HP ? c < 0.2 : kind[R.filt] != F_BP && c > 0.97)) R.filt = -1;
+    /* The filter. The engine has one: of those in the way of the sound's loudest part, the one that takes the most
+       away where the sound rests (one that a touch or an envelope moves counts for more: that is its character). A
+       second low-pass in the same way is then the highest the engine's ever opens. Side by side, the way is the one
+       more of the sound takes, and if nearly as much goes round a filter that takes nothing, there is none. The
+       noise has a filter of its own before these: the engine's, when noise is all there is. */
+    {
+      state Q = T; out U;
+      eval(P, &Q, &U);
+      for (int k = 0; k < 5; k++) Q.e[k] = U.es[k];
+      Q.pin = 31; eval(P, &Q, &U);
+      const int serial = P->block < 0.5;
+      double r[2] = { R.A >= 0 ? U.route[R.A][0] : U.nroute[0], R.A >= 0 ? U.route[R.A][1] : U.nroute[1] };
+      double low = 60 + (R.A >= 0 ? U.semi[R.A] : 0), score[3] = { 0, 0, 0 }, note[3];
+      int in[3], moved[3] = { 0, 0, 0 }, kind[3], main = serial || r[0] >= r[1] ? 0 : 1;
+      in[0] = serial ? r[0] > 0.05 : main == 0 && r[0] > 0.05;
+      in[1] = serial ? r[0] > 0.05 : main == 1 && r[1] > 0.05;
+      in[2] = R.A < 0;
+      for (int i = 0; i < P->nc; i++) if (P->c[i].dk == T_CUT && P->c[i].di < 3) moved[P->c[i].di] = 1;
+      for (int f = 0; f < 3; f++) {
+        kind[f] = kind_of(P, f); note[f] = note_of(U.cut[f]);
+        if (!in[f] || kind[f] == F_OFF) continue;
+        score[f] = takes(kind[f], note[f], low);
+        if (moved[f]) score[f] = (score[f] > 0.5 ? score[f] : 0.5) + 1;
+      }
+      int best = -1;
+      for (int f = 0; f < 3; f++) if (score[f] > 0.25 && (best < 0 || score[f] > score[best])) best = f;
+      if (!serial && best >= 0 && best < 2 && r[1 - main] > 0.7 * r[main] && takes(kind_of(P, 1 - main), note[1 - main], low) < 0.25) best = -1;
+      R.filt = best; R.cap = 200;
+      if (best >= 0 && (kind[best] == F_LP || kind[best] == F_LP24))
+        for (int f = 0; f < 3; f++)
+          if (f != best && in[f] && !moved[f] && (kind[f] == F_LP || kind[f] == F_LP24) && note[f] < R.cap) R.cap = note[f];
     }
     R.place = R.A >= 0 && (wave_of(P->wave[R.A])->w >= W_PULSE) ? R.A : R.B >= 0 && (wave_of(P->wave[R.B])->w >= W_PULSE) ? R.B : -1;
   }
@@ -682,6 +808,15 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   if (R.env2 >= 0) { B.pin |= 1 << R.env2; B.e[R.env2] = 0; B.force |= 1 << (8 + R.env2); B.f_el[R.env2] = eref[R.env2]; }
   vec base; vec_of(P, &R, &B, &base);
   double e2cut = 0, e2pitch = 0, e2fm = 0, e2pos = 0, lvib = 0, lcut = 0, lamp = 0, lpos = 0;
+  /* An LFO that only goes one way (0 to 1) moves what it moves around the middle of its reach, and the engine's goes
+     both ways around the sound's own: so the sound rests in that middle. With as much of the LFO as there is at
+     rest, not with all a touch can bring in (above: for its reach), or a filter would rest far too open. */
+  double rest_cut = 0, rest_pitch = 0, rest_pos = 0;
+  if (R.lfo >= 0) {
+    state S = B; vec own;
+    S.force &= ~(1 << R.lfo); vec_of(P, &R, &S, &own);
+    rest_cut = own.cut - base.cut; rest_pitch = own.pitch - base.pitch; rest_pos = own.pos - base.pos;
+  }
   if (R.env2 >= 0) {
     state S = B; S.e[R.env2] = 1; vec_of(P, &R, &S, &v1);
     e2cut = v1.cut - base.cut; e2pitch = v1.pitch - base.pitch; e2fm = v1.fm - base.fm; e2pos = v1.pos - base.pos;
@@ -707,14 +842,23 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
       a = clampd(a, -0.6, 1);
       if (fabs(a) >= 0.08) offer(cs, S_STRIKE, D_LEVEL, a * 100, 1 + fabs(a) * 2, 0);
     }
-    S = B; S.p = 1; vec_of(P, &R, &S, &hi);
-    changes(cs, &R, S_PRESS, &base, &hi, 0, 0, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
+    {
+      int before = cs->n;
+      S = B; S.p = 1; vec_of(P, &R, &S, &hi);
+      S.p = 0.5; vec_of(P, &R, &S, &half);
+      changes(cs, &R, S_PRESS, &base, &hi, 0, 0, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
+      gentle(cs, before, &base, &half, &hi);
+    }
     S = B; S.y = 1; vec_of(P, &R, &S, &hi);
     S.y = on(P->relative) ? -1 : 0; vec_of(P, &R, &S, &lo);
     {
       int before = cs->n;
       changes(cs, &R, S_SLIDE, &base, &hi, 0, 1, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
-      if (cs->n == before) changes(cs, &R, S_SLIDE, &lo, &base, 0, 1, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);   /* (only downwards) */
+      if (cs->n > before) { S.y = 0.5 * (B.y + 1); vec_of(P, &R, &S, &half); gentle(cs, before, &base, &half, &hi); }
+      else {                                          /* (only downwards) */
+        changes(cs, &R, S_SLIDE, &lo, &base, 0, 1, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
+        S.y = 0.5 * (B.y + (on(P->relative) ? -1 : 0)); vec_of(P, &R, &S, &half); gentle(cs, before, &base, &half, &lo);
+      }
     }
     S = B; S.l = 1; vec_of(P, &R, &S, &hi);
     {
@@ -766,6 +910,10 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
       if (best < 0) break;
       keep[nk++] = &cs->c[best];
     }
+  base.cut += rest_cut; base.pitch += rest_pitch; base.pos += rest_pos;
+  if (base.cut > R.cap) base.cut = R.cap;             /* (a second low-pass in the way: no further than that) */
+  if (base.cut + e2cut > R.cap) e2cut = R.cap - base.cut;
+  if (base.cut + fabs(lcut) > R.cap) lcut = (lcut < 0 ? -1 : 1) * (R.cap - base.cut);
   /* the base gives up what a kept route of the strike already brings at the typical strike */
   double lzero = 0, e2zero = 0;
   int ldepth = 0, e2depth = 0;
@@ -813,11 +961,10 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     const wave_t *wc = wave_of(P->wave[R.C]);
     double d = (O.semi[R.C] + wc->up) - (O.semi[R.A] + wa->up);
     if (wc->w == wa->w && fabs(d) < 0.6 && fabs(d) > 0.005) spread = clampd(fabs(d) * 100, 3, 100);
-    else if (fabs(d + 12) < 0.6 && (wc->w == W_SINE || wc->w == W_TRI) && O.amp[R.A] > 1e-9) sub = clamp01(O.amp[R.C] / O.amp[R.A]);
+    else if (fabs(d + 12) < 0.6 && O.amp[R.A] > 1e-9) sub = clamp01(O.amp[R.C] / O.amp[R.A]);   /* (whatever its wave: the engine's is a sine) */
   }
   int e = R.env2 >= 0 ? R.env2 : 1, l = R.lfo;
   int amp_type = (int)floor(P->e_type[0] + 0.5), e2_type = (int)floor(P->e_type[e] + 0.5);
-  static const uint8_t KIND2[13] = { F_LP, F_LP24, F_BP, F_OFF, F_HP, F_HP, F_OFF, F_LP, F_BP, F_HP, F_LP24, F_BP, F_HP };
   static const uint8_t SHAPE[7] = { L_SQR, L_SAW, L_SAW, L_SINE, L_TRI, L_SH, L_SH };
   int lshape = l >= 0 ? (int)clampd(floor(P->l_shape[l] + 0.5), 0, 6) : 3;
   double ktrk = 0;
@@ -826,7 +973,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     ktrk = clampd((v1.cut - v2.cut) / 48, -1, 2);
   }
   sound[R_MONO] = (uint8_t)(P->mono > 0.5); sound[R_OCT] = (uint8_t)(int8_t)oct;
-  sound[R_FTYPE] = (uint8_t)(R.filt >= 0 ? KIND2[(int)clampd(floor(P->f_type[R.filt] + 0.5), 0, 12)] : F_OFF);
+  sound[R_FTYPE] = (uint8_t)(R.filt >= 0 ? kind_of(P, R.filt) : F_OFF);
   sound[R_LSHAPE] = (uint8_t)(l >= 0 ? SHAPE[lshape] : L_SINE);
   for (int k = 0; k < 3; k++) {
     char nm[12];

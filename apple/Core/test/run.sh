@@ -90,6 +90,14 @@ if [ "$kind" != tsan ]; then
       $P "$out/packs" fuzz "$fuzz" || fails=$((fails + 1))
       # and the judge of a person's own packs (real.sh), on the made-up ones: a folder of zips read where it lies
       if [ "$kind" = plain ]; then sh "$here/real.sh" "$out/packs" 0.45 > "$out/real.log" 2>&1 && tail -n 3 "$out/real.log" || { echo "FAIL real.sh over the made-up packs"; tail -n 12 "$out/real.log"; fails=$((fails + 1)); }; fi
+      # and the judge of a pack's synth voices (tools/voices.c), on the made-up ones: an engine opened again is the same
+      # engine, and every voice is played into its files
+      if [ "$kind" = plain ]; then
+        rm -rf "$out/synth" "$out/played"; mkdir -p "$out/synth"; cp "$out/packs/Synth Pack.zip" "$out/packs/Synth Ways.zip" "$out/synth/"
+        { CC="$CC" sh "$core/tools/voices.sh" "$out/voices" && "$out/voices/voices" self && "$out/voices/voices" "$out/synth" "$out/played"; } > "$out/voices.log" 2>&1 \
+          && tail -n 1 "$out/voices.log" || { echo "FAIL voices over the made-up synth packs"; tail -n 12 "$out/voices.log"; fails=$((fails + 1)); }
+        rm -rf "$out/played"
+      fi
     else
       echo "FAIL the pages' pack reader did not read the made-up packs (packgold.mjs)"; fails=$((fails + 1))
     fi

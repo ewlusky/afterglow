@@ -818,6 +818,7 @@ static void noise_pack(glow_scan *sc, int man)
         if (v && glow_preset_voice(pre.p, pre.n, v->sound, v->synth)) {
           glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
                                  ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, 0, 0);
+          v->file = p;
           s->voice = v;
           continue;
         }

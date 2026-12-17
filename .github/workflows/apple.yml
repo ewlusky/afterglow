@@ -55,6 +55,8 @@ jobs:
         run: sh apple/Core/test/run.sh arm64
       - name: The tool that puts the drivers before real instruments on a Windows PC still builds
         run: sh apple/Core/tools/rolitap.sh build/rolitap
+      - name: The tool that plays a pack's synth voices into files on a Windows PC still builds
+        run: sh apple/Core/tools/voices.sh build/voices win
 
   mac-core:
     runs-on: xcode-27
