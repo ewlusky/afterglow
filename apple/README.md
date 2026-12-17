@@ -57,8 +57,9 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   only: never its firmware, never its default program; let go, it runs its own again). The screen's grid is painted on
   it in the sound's colours, and its side button steps the tracks. One Lightpad an engine for now.
 - **A LUMI keyboard** lights AFTERGLOW's key and scale in the sound's colour, with the root white. A LUMI keeps what it
-  is given, so it is first asked what it is (only a serial that starts LKB is touched) and what it has, and only what
-  differs is written: on a keyboard that is already right, nothing. A setting on its way (a knob being turned) is not
+  is given, so it is first asked what it is (only a serial that starts LKB is touched) and what it has (all it tells
+  of itself, then, one by one, what a real one leaves out of that: its mode, its modes' colour schemes, its bend
+  range), and only what differs is written: on a keyboard that is already right, nothing. A setting on its way (a knob being turned) is not
   written until it stands still. The colours only show in a mode whose colour scheme is "User": a mode that has it is
   chosen, and a mode's scheme is changed only when none has. What the keyboard had when it first linked is kept in the
   app's settings (`lumi.found.<serial>`), so a person's own colours can be put back.
@@ -152,6 +153,17 @@ LUMI keyboard that answers as a real ROLI Piano M did, with every SysEx carried 
 checks are the web apps' own (`ipad/test/lightpad.mjs`); the LUMI's include the exact bytes ROLI Dashboard sends, a
 keyboard that answers nothing, one that is no LUMI (a real Seaboard Block's answer), and that nothing of the Lightpad's
 ever reaches the keyboard.
+
+`tools/rolitap.c` puts the same drivers before real instruments, from a Windows PC they are plugged into
+(`sh apple/Core/tools/rolitap.sh OUT` builds `rolitap.exe` on Linux with mingw; CI builds it too, so that it keeps
+compiling). `rolitap look LOG` only asks: what each instrument is, and what a LUMI has. `rolitap play LOG` runs both
+drivers as the app does, with an engine behind them and no sound, changes the track, the key and the scale, then puts
+every setting it changed on the LUMI back as it was found and reads it back. Whatever a driver hands over is read
+again before it goes out, and what is not on a short list is not sent (never a firmware packet, a reset, a name or a
+program saved as the default). On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
+through it by cable: the Lightpad had our grid in 7.5 s (160 packets, none sent twice), the keyboard was lit in 1.7 s
+and followed every change. That run is where the pretend LUMI's answers come from: a real one tells ten settings when
+asked for all of them and the rest only one by one. Core MIDI and Bluetooth are not tested by it.
 
 `test/golden/*.txt` are scripts (notes, settings, loops, effects, drums; no recorded audio). `golden.mjs` plays them
 through the page's engine and writes a hash of the sound at each checkpoint into `*.expect`. `run.sh` builds the native

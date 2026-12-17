@@ -178,6 +178,7 @@ final class RoliTests: XCTestCase {
   /// The names the instruments come with, and what each is taken for.
   func testInstrumentsAreKnownByTheirNames() {
     XCTAssertEqual(GlowMIDI.kind(of: "Lightpad BLOCK 6VGS"), .lightpad)
+    XCTAssertEqual(GlowMIDI.kind(of: "Lightpad Block"), .lightpad)   // (as a real Lightpad M names itself by cable)
     XCTAssertEqual(GlowMIDI.kind(of: "Lightpad M 1A2B"), .lightpad)
     XCTAssertEqual(GlowMIDI.kind(of: "LUMI Keys BLOCK"), .lumi)
     XCTAssertEqual(GlowMIDI.kind(of: "ROLI Piano M"), .lumi)

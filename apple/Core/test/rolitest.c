@@ -257,15 +257,19 @@ static void test_keys(void)
   OK(glow_keys_found(r.kb, GLOW_LUMI_SCALE) == 15 && glow_keys_found(r.kb, GLOW_LUMI_COLOUR) == (int32_t)0xFFDB1EF0 && glow_keys_found(r.kb, GLOW_LUMI_ROOT_COLOUR) == (int32_t)0xFF18F046
      && glow_keys_found(r.kb, GLOW_LUMI_SCHEME) == 1 && glow_keys_found(r.kb, GLOW_LUMI_SCHEME + 14) == 4 && glow_keys_found(r.kb, GLOW_LUMI_MODE) == 0,
      "what it had is kept for the app: Japanese, a person's own two colours, the modes' schemes");
+  OK(fk_frame_inner(r.keys, "10 01 00 00 00 00 06 00") && fk_frame_inner(r.keys, "10 01 00 00 00 00 28 00") && fk_frame_inner(r.keys, "10 01 00 00 00 00 48 00")
+     && fk_frame_inner(r.keys, "10 01 00 00 00 00 48 01") && glow_keys_found(r.kb, GLOW_LUMI_BEND) == 48 && glow_keys_has(r.kb, GLOW_LUMI_BRIGHTNESS) == 100,
+     "what its sync leaves out was asked for, a setting at a time (a real one tells neither its bend range, its mode, its modes' schemes nor its brightness there)");
   OK(glow_keys_state(r.kb) == GLOW_KEYS_ON && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT && glow_keys_info(r.kb, GLOW_KEYS_IN_STEP), "its lights are AFTERGLOW's (%.2f s)", (double)(r.now - 1000) / 1000.0);
   OK(K(22) == 1 && K(27) == 0 && (uint32_t)K(34) == (0xFF000000u | col0) && (uint32_t)K(35) == 0xFFFFFFFFu,
      "C minor from the engine, the scale's keys in the sound's colour (%06x), the root white", (unsigned)col0);
   OK(r.keys->sets_n == 3 && fk_set_of(r.keys, 22) == 1 && fk_set_of(r.keys, 34) == 1 && fk_set_of(r.keys, 35) == 1,
      "only what differed was written: the scale and the two colours (%d settings; MPE, the bend range, the key and its modes were right)", r.keys->sets_n);
   run(&r, 500, 1);
-  OK(r.keys->asks == 3 && glow_keys_has(r.kb, GLOW_LUMI_SCALE) == 1 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT, "and each read back (%d questions)", r.keys->asks);
+  OK(r.keys->asks == 10 && glow_keys_has(r.kb, GLOW_LUMI_SCALE) == 1 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT,
+     "and each read back (%d questions: seven for what its sync left out, three for what was written)", r.keys->asks);
   { const int sent = glow_keys_info(r.kb, GLOW_KEYS_SENT); run(&r, 5000, 1);
-    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent && sent == 8, "nothing changes for 5 s: nothing at all is sent (%d messages since it linked)", sent); }
+    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent && sent == 15, "nothing changes for 5 s: nothing at all is sent (%d messages since it linked)", sent); }
 
   /* key and scale follow */
   glow_set(r.g, GS_KEY, 0, 1); run(&r, 400, 1);
@@ -322,8 +326,18 @@ static void test_keys(void)
     OK(glow_keys_shows(m.kb) == GLOW_SHOWS_LIT && m.keys->syncs == 1 && m.keys->sets_n == 3, "a keyboard that tells its settings and never says that was all: on after a moment, the same three written");
     rig_close(&m); }
   { rig_t m; rig_open(&m, 0, 1, 38); m.keys->no_sync = 1; glow_keys_attach(m.kb, m.now); run(&m, 9000, 1);
+    OK(glow_keys_state(m.kb) == GLOW_KEYS_ON && m.keys->syncs == 2 && m.keys->sets_n == 3 && glow_keys_found(m.kb, GLOW_LUMI_SCALE) == 15 && glow_keys_found(m.kb, GLOW_LUMI_SCHEME) == 1
+       && glow_keys_shows(m.kb) == GLOW_SHOWS_LIT && !m.keys->bad[0],
+       "a LUMI that tells nothing of itself (asked twice) and answers each setting: every one is asked for, the same three written");
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->no_ask = 1; glow_keys_attach(m.kb, m.now); run(&m, 9000, 1);
+    OK(glow_keys_state(m.kb) == GLOW_KEYS_ON && m.keys->syncs == 1 && m.keys->sets_n == 4 && fk_set_of(m.keys, 3) == 1 && fk_set_of(m.keys, 20) == 0 && fk_set_of(m.keys, 100) == 0
+       && glow_keys_found(m.kb, GLOW_LUMI_BEND) == GLOW_KEYS_UNKNOWN && glow_keys_found(m.kb, GLOW_LUMI_SCALE) == 15 && !m.keys->bad[0],
+       "one that answers no single question (asked twice round): on with what its sync told; the bend range is written, its modes left alone");
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->no_sync = 1; m.keys->no_ask = 1; glow_keys_attach(m.kb, m.now); run(&m, 9000, 1);
     OK(glow_keys_state(m.kb) == GLOW_KEYS_ON && m.keys->syncs == 2 && m.keys->sets_n == 6 && fk_set_of(m.keys, 20) == 0 && fk_set_of(m.keys, 100) == 0 && glow_keys_found(m.kb, GLOW_LUMI_SCALE) == GLOW_KEYS_UNKNOWN,
-       "a LUMI that does not tell its settings (asked twice): the six are written once, its modes left alone");
+       "a LUMI that does not tell its settings at all: the six are written once, its modes left alone");
     const int sent = glow_keys_info(m.kb, GLOW_KEYS_SENT); run(&m, 5000, 1);
     OK(glow_keys_info(m.kb, GLOW_KEYS_SENT) == sent && !m.keys->bad[0], "and nothing more");
     rig_close(&m); }
