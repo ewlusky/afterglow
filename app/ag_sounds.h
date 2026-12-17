@@ -79,6 +79,12 @@ typedef struct {
 #ifdef AG_SYNTH_SLOTS
   float lzero, e2zero;            /* (a slot's synth voice) how much of what the LFO and envelope 2 move is not there
                                      until the matrix brings it (LDEPTH, E2): 0 all of it is, 1 none */
+  uint8_t fall, rel;              /* (a slot's synth voice) a fall of the level's envelope, and its release, that is
+                                     over on time: d or r is then the whole of its time, and its curve is
+                                     (b^q - 1) / (b - 1) with q going from 1 to 0 and b = 2^((n - 64) / 12): n = 64 a
+                                     straight line, 88 as a level is heard (b = 4), more: steeper first; less than
+                                     64: the same turned round (slow first, steep at its end). 0: the engine's own,
+                                     which comes ever nearer and is never there */
 #endif
 } ag_sound;
 

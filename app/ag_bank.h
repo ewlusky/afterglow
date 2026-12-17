@@ -98,7 +98,8 @@ typedef struct {
    person's own device): the oscillators' side of ag_sound, which a bank's sound has no place for. 76 bytes. */
 #define AGB_SYNTH 76u
 typedef struct {
-  uint8_t wa, wb, pad2[2];             /* the waves (ag_sounds.h W_NONE .. W_PULSE, W_WT + n) */
+  uint8_t wa, wb;                      /* the waves (ag_sounds.h W_NONE .. W_PULSE, W_WT + n) */
+  uint8_t fall, rel;                   /* the level's fall and release that are over on time (ag_sound.fall, rel) */
   float pos, semi, det, mix, fm, spread, sub, noise;
   float e2pitch, e2fm, e2pos;          /* what envelope 2 moves besides the cutoff */
   float ldelay, lamp, lpos;            /* the LFO: its wait, and what it moves besides pitch and cutoff */

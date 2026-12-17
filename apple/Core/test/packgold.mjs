@@ -499,6 +499,11 @@ function waysZip() {
   // pressure makes the release long (and the attack, which no finger has pressed on when a note starts)
   add('Press On', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 1, 'Amp EnvelopeRelease': 0.1 },
     [...AMP, ['Press 1:0', 'Amp Envelope:3', 0.5], ['Press 1:0', 'Amp Envelope:0', 0.5]], { tags: 'Lead' }));
+  // envelopes that are bent: the level's steep first, as steep as there is, and the filter's half as much
+  add('Bent Down', synthPreset({ ...SAW, 'Filter 1CutOff': 0.3, 'Amp EnvelopeSustain': 0, 'Amp EnvelopeDecay Slope': -1, 'Envelope 2Sustain': 0, 'Envelope 2Decay Slope': -0.5 },
+    [...AMP, ['Envelope 2:0', 'Filter 1 Cutoff:0', 0.5]], { tags: 'Pluck' }));
+  // a release that is nothing until the finger's lift makes it one
+  add('Lift Off', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 1, 'Amp EnvelopeRelease': 0 }, [...AMP, ['Lift 1:0', 'Amp Envelope:3', 0.6]], { tags: 'Lead' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);
