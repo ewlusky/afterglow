@@ -88,6 +88,8 @@ if [ "$kind" != tsan ]; then
       fuzz="${GLOW_FUZZ:-60}"; [ "$kind" = arm64 ] && fuzz="${GLOW_FUZZ:-10}"   # (qemu is slow, and asan is the judge of these)
       # shellcheck disable=SC2086
       $P "$out/packs" fuzz "$fuzz" || fails=$((fails + 1))
+      # and the judge of a person's own packs (real.sh), on the made-up ones: a folder of zips read where it lies
+      if [ "$kind" = plain ]; then sh "$here/real.sh" "$out/packs" 0.45 > "$out/real.log" 2>&1 && tail -n 3 "$out/real.log" || { echo "FAIL real.sh over the made-up packs"; tail -n 12 "$out/real.log"; fails=$((fails + 1)); }; fi
     else
       echo "FAIL the pages' pack reader did not read the made-up packs (packgold.mjs)"; fails=$((fails + 1))
     fi

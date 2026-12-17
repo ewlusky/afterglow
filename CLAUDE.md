@@ -29,7 +29,8 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   remade. A change to how the pages read a pack (`ipad/core`) is made in `apple/Core/glow_packs.c` too. Swift is built and
   tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift.
   On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
-  their made-up packs.
+  their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
+  (both readers over every zip in the folder; what it writes stays outside the repo and is removed).
 - The FM-1 package is built only by `.github/workflows/fm1-build.yml` (it runs on every push to `main` and
   `claude/**`). Do not fetch the JieLi toolchain or AC79 SDK into a cloud session, and do not route around the proxy
   to get them. The package comes out of the job log (`@@FILE` base64 between markers, SHA-256 printed).
