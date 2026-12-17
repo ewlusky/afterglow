@@ -206,7 +206,7 @@ static float *play(glow_sound *snd, uint32_t *frames, double *peak)
 static int words(const char *dir, const char *name, const uint8_t *s, const uint8_t *y)
 {
   static const char *const SRC[] = { "STRIKE", "PRESS", "SLIDE", "LIFT", "M1", "M2", "M3" };
-  static const char *const DST[] = { "-", "CUT", "RES", "PITCH", "FINE", "MIX", "FM", "POS", "LEVEL", "DRIVE", "NOISE", "SUB", "VIB", "TREM", "LRATE", "LDEPTH", "ATK", "DEC", "REL", "E2", "DET", "PAN", "SPACE", "GLIDE" };
+  static const char *const DST[] = { "-", "CUT", "RES", "PITCH", "FINE", "MIX", "FM", "POS", "LEVEL", "DRIVE", "NOISE", "SUB", "VIB", "TREM", "LRATE", "LDEPTH", "ATK", "DEC", "REL", "E2", "DET", "PAN", "SPACE", "GLIDE", "SUS" };
   static const char *const RF[] = { "cut", "res", "ktrk", "drive", "a", "d", "s", "r", "a2", "d2", "s2", "r2", "e2cut", "lrate", "lvib", "lcut", "gain", "cho", "dly", "rev" };
   static const char *const YF[] = { "pos", "semi", "det", "mix", "fm", "spread", "sub", "noise", "e2pitch", "e2fm", "e2pos", "ldelay", "lamp", "lpos", "glide", "pan", "lzero", "e2zero" };
   static const char *const WAVE[] = { "none", "sine", "triangle", "saw", "pulse", "VOWELS", "SYNC", "CHIP", "GLASS", "GROWL", "BARS" };
@@ -221,7 +221,7 @@ static int words(const char *dir, const char *name, const uint8_t *s, const uint
   fprintf(f, "\n");
   for (int i = 0; i < 18; i++) { float v; memcpy(&v, y + 4 + 4 * i, 4); fprintf(f, "%s%s %.4g", i ? ", " : "", YF[i], (double)v); }
   fprintf(f, "\nroutes:");
-  for (int k = 0; k < 8; k++) { const uint8_t *r = s + 152 + 4 * k; if (r[1]) fprintf(f, " %s>%s %d%s", r[0] < 7 ? SRC[r[0]] : "?", r[1] < 24 ? DST[r[1]] : "?", (int)(int8_t)r[3], r[2] ? " squared" : ""); }
+  for (int k = 0; k < 8; k++) { const uint8_t *r = s + 152 + 4 * k; if (r[1]) fprintf(f, " %s>%s %d%s", r[0] < 7 ? SRC[r[0]] : "?", r[1] < 25 ? DST[r[1]] : "?", (int)(int8_t)r[3], r[2] ? " squared" : ""); }
   fprintf(f, "\n");
   return fclose(f) == 0;
 }

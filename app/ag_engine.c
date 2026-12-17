@@ -218,6 +218,9 @@ typedef struct {
   float f1, f2, f3, f4;                                   /* the filter (two stages) */
   float ck, ca1, ca2, ca3; int cset;                      /* its last coefficients */
   float e1, e2, a1i, d1c, r1c, sus1, a2i, d2c, r2c, sus2; /* the envelopes (envelope 2 at the control rate) */
+#ifdef AG_SYNTH_SLOTS
+  float q1, susn;                                         /* (a sound with SUS) how much of the fall is left; where the level stays now */
+#endif
   float lph, lsh, t, vph, tph;                            /* the LFO, its sample-and-hold, the time, the vibrato and tremolo */
   float g, gl, gr, sc, sd, sr;                            /* the last step's gains and sends */
   /* a drum */
@@ -559,6 +562,9 @@ static void env_times(voice *v)                            /* the envelopes' rat
   v->d1c = f_coef((s->d > 0 ? s->d : 0.5f) * kd * 0.4f, SR);
   v->sus1 = s->s;
   v->r1c = f_coef((s->r < 0.004f ? 0.004f : s->r) * 0.4f, SR);
+#ifdef AG_SYNTH_SLOTS
+  v->q1 = 1.0f; v->susn = f_clamp(s->s + route_sum(s, D_SUS, src), 0.0f, 1.0f);
+#endif
   float a2 = s->a2 * ka; if (a2 < 0.0005f) a2 = 0.0005f;
   v->a2i = (float)AG_SUB / (a2 * SR);
   v->d2c = f_coef((s->d2 > 0 ? s->d2 : 0.5f) * kd * 0.4f, SR / (float)AG_SUB);
@@ -849,6 +855,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   const float dts = (float)n * ISR;
   float src[S_N], D[D_N], lvl = 1.0f;
   int i;
+#ifdef AG_SYNTH_SLOTS
+  int holds = 0;                                           /* a touch moves where the level stays (SUS) */
+#endif
 #ifdef AG_PARTS
   const part_t *pp = v->part ? &PT[v->track][v->part - 1] : 0;
 #endif
@@ -896,6 +905,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     if (rt->sq) x = x * f_abs(x);
     if (rt->dst == D_LEVEL) { float u = is_bi(rt->src) ? 0.5f * (x + 1.0f) : x; lvl *= a > 0 ? 1.0f - a + a * u : 1.0f + a * u; }
     else D[rt->dst] += a * x;
+#ifdef AG_SYNTH_SLOTS
+    if (rt->dst == D_SUS) holds = 1;
+#endif
   }
 #ifdef AG_SYNTH_SLOTS
   float ld = 1.0f - s->lzero + D[D_LDEPTH]; if (ld < 0) ld = 0;
@@ -993,6 +1005,17 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   float g0 = v->g, dg = (g - g0) * (1.0f / (float)n);
   float gl0 = v->gl, dgl = (gl - gl0) * (1.0f / (float)n), gr0 = v->gr, dgr = (gr - gr0) * (1.0f / (float)n);
   float e1 = v->e1, sus = v->sus1, a1i = v->a1i, d1c = v->d1c, r1c = v->r1c; int st = v->st1;
+#ifdef AG_SYNTH_SLOTS
+  /* A touch that moves where the level stays (the pressure that holds a struck sound up, as the synth presets of the
+     packs have it). The fall is from the top to wherever that is at the moment, so once the sound has fallen the
+     level is the touch's own, up and down with it (a hundredth of a second behind, gliding across the step). */
+  float q1 = v->q1, dsus = 0;
+  if (holds) {
+    float to = f_clamp(sus + D[D_SUS], 0.0f, 1.0f);
+    sus = v->susn; v->susn = snap0(sus + (to - sus) * 0.07f);
+    dsus = (v->susn - sus) * (1.0f / (float)n);
+  }
+#endif
   float i1 = v->f1, i2 = v->f2, i3 = v->f3, i4 = v->f4, v1, v2, k = v->ck, A1 = v->ca1, A2 = v->ca2, A3 = v->ca3;
   float dk = 0, dA1 = 0, dA2 = 0, dA3 = 0;
   if (ft != F_OFF) { float in = 1.0f / (float)n; dk = (c.k - k) * in; dA1 = (c.a1 - A1) * in; dA2 = (c.a2 - A2) * in; dA3 = (c.a3 - A3) * in; }
@@ -1025,7 +1048,11 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #endif
     switch (st) {
     case 1: e1 += a1i; if (e1 >= 1.0f) { e1 = 1.0f; st = 2; } break;
+#ifdef AG_SYNTH_SLOTS
+    case 2: if (holds) { sus += dsus; q1 *= d1c; e1 = sus + (1.0f - sus) * q1; } else e1 = sus + (e1 - sus) * d1c; break;
+#else
     case 2: e1 = sus + (e1 - sus) * d1c; break;
+#endif
     case 3: e1 *= r1c; break;
     default: e1 = 0; break;
     }
@@ -1051,7 +1078,12 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   v->f1 = snap0(i1); v->f2 = snap0(i2); v->f3 = snap0(i3); v->f4 = snap0(i4);
   v->ck = k; v->ca1 = A1; v->ca2 = A2; v->ca3 = A3;
   v->g = g; v->gl = gl; v->gr = gr; v->e1 = e1; v->st1 = (uint8_t)st;
+#ifdef AG_SYNTH_SLOTS
+  v->q1 = snap0(q1);
+  if (st == 2 && sus <= 0.0f && e1 < 2e-4f && !holds) v->st1 = st = 0;   /* (one that a touch may still bring back waits for it) */
+#else
   if (st == 2 && sus <= 0.0f && e1 < 2e-4f) v->st1 = st = 0;   /* a struck sound that has died away under a held key */
+#endif
   if (st == 3 && e1 < 1e-3f) v->st1 = st = 0;             /* 60 dB down: gone */
 #ifdef AG_PCM
   if (v->smp && v->send) v->st1 = st = 0;                  /* a sample played to its end */

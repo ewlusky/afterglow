@@ -449,6 +449,20 @@ function waysZip() {
   // the slide opens the filter: counted from where the finger came down (a preset that does not say), and from the key's lower edge
   add('Slide Rel', synthPreset({ ...SAW, 'Filter 1CutOff': 0.4 }, [...AMP, ['Slide 1:0', 'Filter 1 Cutoff:0', 0.3]], { tags: 'Lead' }));
   add('Slide Abs', synthPreset({ ...SAW, 'Filter 1CutOff': 0.4, 'Slide Absolute To Relative Mode Enabled': 0 }, [...AMP, ['Slide 1:0', 'Filter 1 Cutoff:0', 0.3]], { tags: 'Lead' }));
+  // the level on an envelope that is not the first, a pluck (the first, which stays, is wired to nothing)
+  add('Other Envelope', synthPreset({ ...SAW, 'Envelope 2Sustain': 0 }, [['Envelope 2:0', 'Oscillator Level:0', 1]], { tags: 'Pluck' }));
+  // a pluck that pressure holds up: the pressure is on where the level's envelope stays
+  add('Hold Me', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 0 }, [...AMP, ['Press 1:0', 'Amp Envelope:2', 1]], { tags: 'Pluck' }));
+  // two layers: a sine that stays and, an octave up, one that is a pluck of envelope 3's
+  add('Two Layers', synthPreset({ 'OSC 1Enabled': 1, 'OSC 2Enabled': 1, 'OSC 2Coarse': 0.25, 'Amp EnvelopeSustain': 1, 'Envelope 3Decay': 0.2, 'Envelope 3Sustain': 0 },
+    [['Amp Envelope:0', 'Oscillator Level:0', 1], ['Envelope 3:0', 'Oscillator Level:1', 1]], { tags: 'Keys' }));
+  // a level that no envelope moves: there while the key is down, and gone with it
+  add('Gate', synthPreset({ ...SAW }, [], { tags: 'Lead' }));
+  // an envelope that plays its course once whatever the key does, and one that goes round while the key is down
+  add('Once', synthPreset({ ...SAW, 'Amp EnvelopeRepeatType': 1 }, AMP, { tags: 'Pluck' }));
+  add('Round', synthPreset({ ...SAW, 'Amp EnvelopeRepeatType': 2 }, AMP, { tags: 'Lead' }));
+  // two envelopes on one level add up, and the level is never more than all of it
+  add('Full', synthPreset({ ...SAW, 'Envelope 2Sustain': 0 }, [...AMP, ['Envelope 2:0', 'Oscillator Level:0', 1]], { tags: 'Lead' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);
