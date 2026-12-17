@@ -31,7 +31,26 @@ public final class GlowAudioUnit: AUAudioUnit {
     AUAudioUnit.registerSubclass(GlowAudioUnit.self, as: componentDescription, name: "Evan Lusky: AFTERGLOW", version: 1)
   }
 
-  /// The engine this unit plays. Settings, the screen's notes and the names go through it, on the main thread.
+  private static let handOver = NSLock()
+  private static var waiting: GlowEngine?
+  /// The engine the next unit made is to play, in place of a fresh one of its own: the app's, when iOS's audio has to
+  /// be built again around it (GlowHost.rebuild). The unit it played through before must have stopped rendering. Nil
+  /// takes the offer back.
+  public static func adopt(_ engine: GlowEngine?) {
+    handOver.lock()
+    waiting = engine
+    handOver.unlock()
+  }
+  private static func adopted() -> GlowEngine? {
+    handOver.lock()
+    defer { handOver.unlock() }
+    let engine = waiting
+    waiting = nil
+    return engine
+  }
+
+  /// The engine this unit plays. Settings, the screen's notes and the names go through it, on the main thread. It
+  /// may outlive the unit: whoever else holds it keeps it.
   public let engine: GlowEngine
 
   private let kernel: UnsafeMutablePointer<glow_au>
@@ -41,7 +60,7 @@ public final class GlowAudioUnit: AUAudioUnit {
   private var scratch: UnsafeMutablePointer<Float>?
 
   public override init(componentDescription: AudioComponentDescription, options: AudioComponentInstantiationOptions = []) throws {
-    guard let e = GlowEngine(sampleRate: 48_000, quantum: GlowAudioUnit.quantum) else {
+    guard let e = GlowAudioUnit.adopted() ?? GlowEngine(sampleRate: 48_000, quantum: GlowAudioUnit.quantum) else {
       throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FailedInitialization))
     }
     engine = e
@@ -75,11 +94,9 @@ public final class GlowAudioUnit: AUAudioUnit {
   public override func allocateRenderResources() throws {
     let rate = bus.format.sampleRate
     if rate != engine.sampleRate {
-      // A host that runs at another rate: a fresh engine at that rate (what was set before this is gone).
-      kernel.pointee.g = nil
-      let opened = engine.reopen(sampleRate: rate)
-      kernel.pointee.g = engine.raw
-      if !opened { throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FormatNotSupported)) }
+      // A host that runs at another rate: the engine starts again at that rate, where it is (its settings are gone,
+      // its slots' sounds stay; nobody who holds it is left with an engine that is no more).
+      if !engine.reopen(sampleRate: rate) { throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FormatNotSupported)) }
     }
     let cap = Int(maximumFramesToRender)
     scratch?.deallocate()

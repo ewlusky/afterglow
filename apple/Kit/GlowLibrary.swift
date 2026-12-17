@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // The library is a folder of zips and nothing more: the app's Documents folder, which the Files app shows and a
-// computer fills over a cable. Every zip in it is mapped where it lies and read by GlowCore
-// (Core/include/glow_packs.h: the reader the web apps have, in C, with the same answers): NOISE packs, folders of
-// rendered kits, .sfz instruments. A sound is decoded only when it is asked for (`prepare`, on any thread), and then
-// goes into one of the engine's slots (`GlowSlots`). Nothing is sent anywhere, and nothing is kept but the zips.
+// computer fills over a cable. Every zip in it is mapped and read by GlowCore (Core/include/glow_packs.h: the reader
+// the web apps have, in C, with the same answers): NOISE packs, folders of rendered kits, .sfz instruments. What is
+// mapped is a copy of the app's own that nobody else can reach (`GlowZip`): a file of that folder may be cut short or
+// written over under the app's feet. A sound is decoded only when it is asked for (`prepare`, on any thread), and
+// then goes into one of the engine's slots (`GlowSlots`). Nothing is sent anywhere, and nothing is kept but the zips.
 
 import AVFoundation
 import Foundation
 import GlowCore
+import os
+import UIKit
 
 /// A sound a pack holds. It is not decoded yet: `GlowLibrary.prepare` does that.
 public struct GlowPackSound: Identifiable {
@@ -101,8 +104,14 @@ public final class GlowReady {
   }
 }
 
-/// A zip of the folder, mapped where it lies, with what GlowCore found in it. It is never changed once made, so any
-/// thread may read it; it lives as long as the library or any sound of it does.
+/// A zip of the folder, mapped, with what GlowCore found in it. It is never changed once made, so any thread may
+/// read it; it lives as long as the library or any sound of it does.
+///
+/// The bytes mapped are not the file in the folder but a copy of it in the app's Caches. On an iPhone's disk such a
+/// copy is a clone: no byte is copied and no room is taken while the two are the same. The folder's file is the
+/// person's: the Files app, a cable or another app may cut it short or write over it at any time, and a page mapped
+/// from beyond a file's new end ends the app. Nobody else reaches the copy, and its name is taken away as soon as it
+/// is mapped, so that it is gone with the mapping, whatever becomes of the app.
 final class GlowZip {
   let file: String
   let size: Int
@@ -115,9 +124,7 @@ final class GlowZip {
     file = url.lastPathComponent
     self.size = size
     self.changed = changed
-    guard let mapped = try? NSData(contentsOf: url, options: .alwaysMapped), mapped.length > 0 else {
-      throw GlowLibrary.Failure("it could not be opened")
-    }
+    let mapped = try GlowZip.map(url)
     var why: UnsafePointer<CChar>?
     guard let z = glow_zip_open(mapped.bytes.assumingMemoryBound(to: UInt8.self), mapped.length, &why) else {
       throw GlowLibrary.Failure(GlowLibrary.text(why, or: "it is not a zip"))
@@ -135,6 +142,27 @@ final class GlowZip {
   deinit {
     glow_scan_free(scan)
     glow_zip_close(zip)
+  }
+
+  /// Where the copies lie for the moment between their making and their mapping.
+  static let shadows = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("GlowZips", isDirectory: true)
+  /// What this run of the app names its own files with: a later run knows by it what an earlier one left behind.
+  static let mine = "\(ProcessInfo.processInfo.processIdentifier)-"
+
+  private static func map(_ url: URL) throws -> NSData {
+    let files = FileManager.default
+    try? files.createDirectory(at: shadows, withIntermediateDirectories: true)
+    let shadow = shadows.appendingPathComponent(mine + UUID().uuidString + ".zip")
+    do {
+      try files.copyItem(at: url, to: shadow)
+    } catch {
+      throw GlowLibrary.Failure("it could not be opened")
+    }
+    defer { try? files.removeItem(at: shadow) }
+    guard let mapped = try? NSData(contentsOf: shadow, options: .alwaysMapped), mapped.length > 0 else {
+      throw GlowLibrary.Failure("it could not be opened")
+    }
+    return mapped
   }
 
   /// Its packs, as the library lists them.
@@ -210,6 +238,20 @@ public final class GlowLibrary {
     let files = FileManager.default
     self.folder = folder ?? files.urls(for: .documentDirectory, in: .userDomainMask)[0]
     try? files.createDirectory(at: self.folder, withIntermediateDirectories: true)
+    GlowLibrary.sweep(self.folder)
+  }
+
+  /// What an earlier run of the app left behind when it was ended in the middle of something: half a copy of a zip
+  /// in the folder (a hidden .part file), a zip's copy that was not mapped yet. This run's own are left alone.
+  private static func sweep(_ folder: URL) {
+    let files = FileManager.default
+    for url in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [])) ?? [] {
+      let name = url.lastPathComponent
+      if name.hasPrefix(".") && name.hasSuffix(".part") && !name.hasPrefix("." + GlowZip.mine) { try? files.removeItem(at: url) }
+    }
+    for url in (try? files.contentsOfDirectory(at: GlowZip.shadows, includingPropertiesForKeys: nil, options: [])) ?? [] {
+      if !url.lastPathComponent.hasPrefix(GlowZip.mine) { try? files.removeItem(at: url) }
+    }
   }
 
   // MARK: the folder
@@ -303,13 +345,21 @@ public final class GlowLibrary {
     let files = FileManager.default
     let to = folder.appendingPathComponent(url.lastPathComponent)
     if url.standardizedFileURL.path == to.standardizedFileURL.path { return to }      // (it lies in the folder already)
-    // (copied beside its place first: a zip that is mapped is never written over, and half a copy is never read)
-    let part = folder.appendingPathComponent("." + UUID().uuidString + ".part")
-    do {
-      try files.copyItem(at: url, to: part)
-      if files.fileExists(atPath: to.path) { try files.removeItem(at: to) }
-      try files.moveItem(at: part, to: to)
-    } catch {
+    // (copied beside its place first: half a copy is never read. And read as iOS asks a file of somebody else's to
+    // be read: one that lies in iCloud and is not on the device yet is fetched first, and nobody writes it meanwhile)
+    let part = folder.appendingPathComponent("." + GlowZip.mine + UUID().uuidString + ".part")
+    var refused: NSError?
+    var failed: Error?
+    NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &refused) { readable in
+      do {
+        try files.copyItem(at: readable, to: part)
+        if files.fileExists(atPath: to.path) { try files.removeItem(at: to) }
+        try files.moveItem(at: part, to: to)
+      } catch {
+        failed = error
+      }
+    }
+    if let error = failed ?? (refused as Error?) {
       try? files.removeItem(at: part)
       throw Failure("it could not be copied: " + error.localizedDescription)
     }
@@ -367,28 +417,55 @@ public final class GlowLibrary {
     return GlowReady(sound: sound, raw: raw, made: made)
   }
 
+  /// The samples' bytes a sound will take once made ready, known from its files' first bytes: nothing is decoded.
+  /// 0 for a sound that will not fit even cut down.
+  public static func plannedBytes(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) -> Int {
+    var plan = glow_plan()
+    guard glow_pack_plan(sound.zip.zip, sound.raw, budget, &plan) != 0 else { return 0 }
+    free(plan.zones)
+    return plan.fits != 0 ? Int(plan.bytes) : 0
+  }
+
+  /// Frames iOS's decoder is asked for at a time (a test asks for few, to see a file read in many pieces).
+  public static var decodeChunk = 32_768
+
   /// A sound file GlowCore does not read, decoded by iOS: at most two channels, as floats, in memory from malloc
-  /// that GlowCore frees. 1, or 0 when iOS does not read it either.
+  /// that GlowCore frees. 1, or 0 when iOS does not read it either. It is read a piece at a time straight into that
+  /// memory, so that at no moment more of it is held than what comes out.
   static func hostDecode(_ name: UnsafePointer<CChar>?, _ bytes: UnsafePointer<UInt8>?, _ count: Int, _ out: UnsafeMutablePointer<glow_audio>?) -> Int32 {
     guard let bytes = bytes, let out = out, count > 0 else { return 0 }
-    // (AVAudioFile reads files, and tells a file's kind by its name's ending)
+    // (AVAudioFile reads files, and tells a file's kind by its name's ending; the bytes are written as they lie)
     let ending = (text(name) as NSString).pathExtension
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("glow-" + UUID().uuidString + (ending.isEmpty ? "" : "." + ending))
-    guard (try? Data(bytes: bytes, count: count).write(to: url)) != nil else { return 0 }
+    let packed = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none)
+    guard (try? packed.write(to: url)) != nil else { return 0 }
     defer { try? FileManager.default.removeItem(at: url) }
     guard let file = try? AVAudioFile(forReading: url) else { return 0 }
     let format = file.processingFormat
     let channels = Int(format.channelCount)
+    let chunk = AVAudioFrameCount(max(1, decodeChunk))
     guard channels > 0, file.length > 0, file.length < Int64(UInt32.max),
-          let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)) else { return 0 }
-    guard (try? file.read(into: buffer)) != nil, let heard = buffer.floatChannelData else { return 0 }
-    let frames = Int(buffer.frameLength)
+          let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk) else { return 0 }
+    let total = Int(file.length)
     let kept = min(channels, 2)
-    guard frames > 0, let room = malloc(frames * kept * MemoryLayout<Float>.size) else { return 0 }
-    let x = room.bindMemory(to: Float.self, capacity: frames * kept)
-    for c in 0..<kept {
-      let from = heard[c]
-      for i in 0..<frames { x[i * kept + c] = from[i] }
+    guard let room = malloc(total * kept * MemoryLayout<Float>.size) else { return 0 }
+    let x = room.bindMemory(to: Float.self, capacity: total * kept)
+    var frames = 0
+    while frames < total {
+      buffer.frameLength = 0
+      // (a piece that does not come: the file ends before it said it would, and what came before it is the sound)
+      guard (try? file.read(into: buffer, frameCount: min(chunk, AVAudioFrameCount(total - frames)))) != nil else { break }
+      let n = min(Int(buffer.frameLength), total - frames)
+      guard n > 0, let heard = buffer.floatChannelData else { break }
+      for c in 0..<kept {
+        let from = heard[c]
+        for i in 0..<n { x[(frames + i) * kept + c] = from[i] }
+      }
+      frames += n
+    }
+    guard frames > 0 else {
+      free(room)
+      return 0
     }
     out.pointee.rate = UInt32(format.sampleRate.rounded())
     out.pointee.ch = UInt32(kept)
@@ -411,7 +488,8 @@ private let hostDecoder: glow_decoder = { _, name, bytes, count, out in
 
 /// Which of a person's sounds an engine holds: its slots (24), each a sound the tracks can play like a built-in one.
 /// A sound asked for again is found where it is; when room is needed, the sound that was asked for longest ago and
-/// that no track plays makes way. Main thread.
+/// that no track plays makes way. How much room there is depends on the device (`room`), and when iOS says memory
+/// is short every sound that no track plays leaves at once (`shed`). Main thread.
 public final class GlowSlots {
   public struct Held {
     /// `GlowPackSound.id`.
@@ -427,18 +505,68 @@ public final class GlowSlots {
   /// What each slot holds.
   public private(set) var held: [Held?]
   /// The samples of all slots together stay under this while a slot that no track plays can make way.
-  public var limit = 512 * 1_048_576
+  public var limit = GlowSlots.room()
   /// How many tracks the app has: what their GS_SOUND says is never taken away.
   public var tracks = 4
+  /// Called when sounds left their slots without being asked to (`shed`).
+  public var onChange: (() -> Void)?
 
   private var asked: [Int]
   private var clock = 0
   private let work = DispatchQueue(label: "com.evanlusky.glow.slots", qos: .userInitiated)
+  private var warned: NSObjectProtocol?
 
   public init(engine: GlowEngine) {
     self.engine = engine
     held = Array(repeating: nil, count: engine.slotCount)
     asked = Array(repeating: 0, count: engine.slotCount)
+    warned = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.shed()
+    }
+  }
+
+  deinit {
+    if let warned = warned { NotificationCenter.default.removeObserver(warned) }
+  }
+
+  /// Bytes for a person's sounds on this device: four tenths of what iOS still lets the app take when it is asked
+  /// (at launch: nearly all an app may have), not under 256 MB and not over 2 GB; 512 MB where iOS does not say (a
+  /// simulator).
+  public static func room() -> Int {
+    let mb = 1_048_576
+    let free = Int(os_proc_available_memory())
+    guard free > 0 else { return 512 * mb }
+    return min(max(free / 10 * 4, 256 * mb), 2048 * mb)
+  }
+
+  /// iOS says memory is short: every sound that no track plays leaves its slot now, and the limit is halved (not
+  /// under 256 MB). A sound that left is decoded again when it is next asked for.
+  public func shed() {
+    let busy = playing()
+    var left = false
+    for slot in 0..<held.count where held[slot] != nil && !busy.contains(slot) {
+      engine.clear(slot: slot)
+      held[slot] = nil
+      left = true
+    }
+    engine.pump()
+    limit = max(limit / 2, 256 * 1_048_576)
+    if left { onChange?() }
+  }
+
+  /// The samples' bytes the slots hold.
+  public var bytes: Int {
+    var total = 0
+    for case let h? in held { total += h.bytes }
+    return total
+  }
+
+  /// The slots whose sounds the tracks play.
+  private func playing() -> Set<Int> {
+    let base = engine.builtinCount
+    var busy = Set<Int>()
+    for t in 0..<tracks { busy.insert(Int(engine.get(GS_SOUND, t)) - base) }
+    return busy
   }
 
   /// The engine's number of a sound that a slot holds.
@@ -455,6 +583,11 @@ public final class GlowSlots {
       done(.success(n))
       return
     }
+    // Room is made before the sound is decoded, not after: its size is known from its files' first bytes, and what
+    // leaves a slot is only freed once the audio thread has let go of it, which it does while the decoding goes on.
+    // What the engine has not freed yet counts here, whatever the slots say.
+    engine.pump()
+    makeWay(for: GlowLibrary.plannedBytes(sound), beside: engine.soundBytes)
     work.async {
       let ready: GlowReady
       do {
@@ -480,15 +613,8 @@ public final class GlowSlots {
       touch(n - base)
       return n
     }
-    var busy = Set<Int>()
-    for t in 0..<tracks { busy.insert(Int(engine.get(GS_SOUND, t)) - base) }
-    var total = 0
-    for case let h? in held { total += h.bytes }
-    while total + ready.bytes > limit, let out = oldest(notIn: busy) {
-      total -= held[out]?.bytes ?? 0
-      engine.clear(slot: out)
-      held[out] = nil
-    }
+    let busy = playing()
+    makeWay(for: ready.bytes, beside: self.bytes)
     guard let slot = held.firstIndex(where: { $0 == nil }) ?? oldest(notIn: busy) else {
       throw GlowLibrary.Failure("every slot holds a sound that a track plays")
     }
@@ -506,6 +632,18 @@ public final class GlowSlots {
     guard slot >= 0, slot < held.count, held[slot] != nil else { return }
     engine.clear(slot: slot)
     held[slot] = nil
+  }
+
+  /// Sounds that no track plays leave, the one asked for longest ago first, until `bytes` more fit under the limit
+  /// beside the `total` there is.
+  private func makeWay(for bytes: Int, beside total: Int) {
+    let busy = playing()
+    var total = total
+    while total + bytes > limit, let out = oldest(notIn: busy) {
+      total -= held[out]?.bytes ?? 0
+      engine.clear(slot: out)
+      held[out] = nil
+    }
   }
 
   private func touch(_ slot: Int) {

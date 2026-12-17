@@ -65,7 +65,7 @@ final class ProofModel: ObservableObject {
   private let library = GlowLibrary()
   private var slots: GlowSlots?
   private var builtIn: [Choice] = []
-  private var watching: NSObjectProtocol?
+  private var watching: [NSObjectProtocol] = []
   private var midi: GlowMIDI?
   private(set) var engine: GlowEngine?
   private var timer: Timer?
@@ -88,13 +88,23 @@ final class ProofModel: ObservableObject {
         self.sounds = self.builtIn
         let slots = GlowSlots(engine: engine)
         slots.tracks = ProofModel.tracks
+        slots.onChange = { [weak self] in                 // (iOS was short of memory: sounds no track plays have left)
+          self?.readHeld()
+          self?.note = "Memory was short: the sounds no track plays were let go"
+        }
         self.slots = slots
         self.choose(track: 0)
         self.lookAtLibrary()
-        // (zips may have come into the folder while the app was away: through the Files app, or over a cable)
-        self.watching = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        let center = NotificationCenter.default
+        // (zips may have come into the folder while the app was away: through the Files app, or over a cable; and
+        // nobody reads the facts while it is away, so they are not gathered then)
+        self.watching.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
           self?.lookAtLibrary()
-        }
+          self?.watchFacts(true)
+        })
+        self.watching.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+          self?.watchFacts(false)
+        })
         let midi = GlowMIDI(engine: engine)
         midi?.tracks = ProofModel.tracks
         midi?.onChange = { [weak self] in self?.sources = self?.midi?.sources ?? [] }
@@ -104,10 +114,24 @@ final class ProofModel: ObservableObject {
         }
         self.midi = midi
         self.sources = midi?.sources ?? []
-        self.timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
-        self.refresh()
+        // (in the background the sound stays awake while somebody can still play it: GlowHost)
+        self.host.instrumentConnected = { [weak self] in !(self?.sources.isEmpty ?? true) }
+        self.host.onChange = { [weak self] in self?.refresh() }
+        self.watchFacts(true)
       }
     }
+  }
+
+  deinit {
+    timer?.invalidate()
+    watching.forEach { NotificationCenter.default.removeObserver($0) }
+  }
+
+  /// The facts are read four times a second while the screen can be seen.
+  private func watchFacts(_ on: Bool) {
+    timer?.invalidate()
+    timer = on ? Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() } : nil
+    if on { refresh() }
   }
 
   func choose(track index: Int) {
@@ -214,7 +238,7 @@ final class ProofModel: ObservableObject {
     let r = host.report
     let s = engine.stats
     facts = [
-      Fact(id: "Sound", value: r.running ? "running" : "stopped"),
+      Fact(id: "Sound", value: r.asleep ? "asleep" : r.running ? "running" : "stopped"),
       Fact(id: "Output", value: r.route.isEmpty ? "none" : r.route),
       Fact(id: "Hardware", value: "\(Int(r.sampleRate)) Hz, \(r.bufferFrames) frames (" + String(format: "%.1f", r.bufferMs) + " ms)"),
       Fact(id: "Output latency", value: String(format: "%.1f ms", r.outputLatencyMs)),
@@ -222,7 +246,8 @@ final class ProofModel: ObservableObject {
       Fact(id: "Longest block asked", value: "\(s.longest) frames"),
       Fact(id: "Blocks", value: "\(s.blocks)"),
       Fact(id: "Events played", value: "\(s.events)"),
-      Fact(id: "Events dropped", value: "\(s.dropped)")
+      Fact(id: "Events dropped", value: "\(s.dropped)"),
+      Fact(id: "Your sounds", value: "\(engine.soundBytes / 1_048_576) MB held, room for \((slots?.limit ?? 0) / 1_048_576) MB")
     ]
   }
 }
