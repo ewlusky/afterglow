@@ -14,7 +14,8 @@
  * oscillators' parts, the filter, the level through a whole note), and what changes when one thing moves alone (the
  * strike, the pressure, the slide each way, the lift, a macro, an envelope, an LFO, the key). Each change that matters
  * becomes the engine's own means for it: a depth of envelope 2 or of the LFO, or a route of the matrix. Eight routes
- * are kept (what the playing hand does first), and the three macros that do the most.
+ * are kept (what the playing hand does first), and the three macros that do the most. The level's fall and release
+ * are over on time, as the original's are, by the engine's curve that passes nearest (ag_sound.fall, rel).
  *
  * What is lost: a third oscillator that is neither a unison partner nor a sub, oscillators whose levels follow
  * different envelopes (one curve for all), pressure or slide on an attack or a fall, comb and notch filters, the
@@ -362,11 +363,29 @@ static double lfo_hz(double f, int sync)                                 /* (in 
   double hz = !sync ? 40 * f : f <= 0.7 ? pow(2.0, 10 * f - 3.585) : 10.89 * pow(2.0, 7.6 * (f - 0.7));
   return clampd(hz, 0.02, 40);
 }
-static double slope(double s) { return s < 0 ? 1 + 0.85 * s : 1 + 0.6 * s; }   /* how much sooner a bent fall is half way */
+/* An envelope's fall and its release can be bent (their "Slope", -1 to 1). Measured on the original: where a straight
+   one has q of its way left (q going from 1 to 0 over the stage's time), a bent one has (e^(kq) - 1) / (e^k - 1) with
+   k = -10 times the slope: below nothing steep first and ever slower, yet over at the same moment; above nothing the
+   same turned round, slow first and steep at its end. */
+static double bent(double q, double s)
+{
+  double k = -10 * s;
+  if (k > 0.01) return expm1(k * q) / expm1(k);
+  if (k < -0.01) return 1 - expm1(-k * (1 - q)) / expm1(-k);
+  return q;
+}
+static double slope(double s)                        /* how much sooner than a straight fall a bent one is half way */
+{
+  double k = -10 * s;
+  if (k > 0.01) return 2 * (1 - log(1 + 0.5 * expm1(k)) / k);
+  if (k < -0.01) return 2 * log(1 + 0.5 * expm1(-k)) / -k;
+  return 1;
+}
 
 /* ---- the preset at a state of touch ------------------------------------------------------------------------------------ */
 typedef struct {
   double s, p, y, l, m[5], e[5], lf[2], note;
+  double lgo;                          /* the lift the key is let go with (l: the lift there is while it is down, none) */
   int pin;                             /* the envelopes whose value is given here (bit k), not taken at their sustain */
   int gone;                            /* the key has been let go */
   int force; double f_llev[2], f_el[5];   /* an LFO's level (bit n) and an envelope's (bit 8 + k), given */
@@ -558,35 +577,39 @@ static double noise_left(const patch *P, const out *O, double top)
   return sqrt(clampd(P->n_wave < 0.5 ? (b - a) / (hi - 20) : log(b / a) / log(hi / 20), 0.001, 1));
 }
 /* ---- the envelopes in time ---------------------------------------------------------------------------------------------- */
-/* An envelope goes straight up to its top, straight down to where it stays, and from wherever it is straight down to
-   nothing when the key is let go, each in its own time (a level that follows it is heard through the level's law). */
+/* An envelope goes straight up to its top, down to where it stays, and from wherever it is down to nothing when the
+   key is let go, each in its own time: straight down, or by the curve its slope bends it to (a level that follows it
+   is heard through the level's law). */
 /* Of its four kinds, one plays its course once whatever the key does (up, down to where the others stay, down to
    nothing), one goes round (up, down to nothing, up again) while the key is down, and one differs from the plain one
    by a blip as the key is let go. */
 static int kind_env(const patch *P, int k) { return (int)floor(P->e_type[k] + 0.5); }
 static double stay_of(const patch *P, const out *O, int k) { int ty = kind_env(P, k); return ty == 1 ? 0 : ty == 2 ? 0.55 : O->es[k]; }
-static double fall_of(const patch *P, const out *O, int k) { return seconds(O->ed[k]) * (on(P->e_sync[k]) ? 0.18 : 1) * slope(P->e_ds[k]); }
-static double gone_of(const patch *P, const out *O, int k) { return seconds(O->er[k]) * slope(P->e_rs[k]); }
+/* the whole time of its fall and of its release, and the time a straight one would take that is half way when it is */
+static double fall_all(const patch *P, const out *O, int k) { return seconds(O->ed[k]) * (on(P->e_sync[k]) ? 0.18 : 1); }
+static double gone_all(const out *O, int k) { return seconds(O->er[k]); }
+static double fall_of(const patch *P, const out *O, int k) { return fall_all(P, O, k) * slope(P->e_ds[k]); }
+static double gone_of(const patch *P, const out *O, int k) { return gone_all(O, k) * slope(P->e_rs[k]); }
 static double env_at(const patch *P, const out *O, int k, double t)   /* t seconds into a held note */
 {
-  double a = seconds(O->ea[k]), d = fall_of(P, O, k), s = O->es[k];
+  double a = seconds(O->ea[k]), d = fall_all(P, O, k), s = O->es[k];
   int ty = kind_env(P, k);
   if (ty == 2) {
     if (!(a + d > 1e-4)) return 0.55;
     t = fmod(t, a + d);
-    return t < a ? t / a : 1 - (t - a) / d;
+    return t < a ? t / a : bent(1 - (t - a) / d, P->e_ds[k]);
   }
   if (t < a) return t / a;
-  if (t - a < d) return 1 + (s - 1) * (t - a) / d;
-  if (ty == 1) { double r = gone_of(P, O, k); t -= a + d; return t < r ? s * (1 - t / r) : 0; }
+  if (t - a < d) return s + (1 - s) * bent(1 - (t - a) / d, P->e_ds[k]);
+  if (ty == 1) { double r = gone_all(O, k); t -= a + d; return t < r ? s * bent(1 - t / r, P->e_rs[k]) : 0; }
   return s;
 }
 /* where it is u seconds after the key was let go at t (t < 0: after it had long been down) */
 static double env_gone(const patch *P, const out *O, int k, double t, double u)
 {
-  double r = gone_of(P, O, k), from = t < 0 ? stay_of(P, O, k) : env_at(P, O, k, t);
+  double r = gone_all(O, k), from = t < 0 ? stay_of(P, O, k) : env_at(P, O, k, t);
   if (kind_env(P, k) == 1) return t < 0 ? 0 : env_at(P, O, k, t + u);
-  return u <= 0 ? from : u < r ? from * (1 - u / r) : 0;
+  return u <= 0 ? from : u < r ? from * bent(1 - u / r, P->e_rs[k]) : 0;
 }
 /* where it is in the body of a note: a third of a second after its top (what is over by then still counts a little) */
 static double body_of(const patch *P, const out *O, int k)
@@ -605,6 +628,8 @@ typedef struct {
   int place;                           /* the oscillator whose place is the sound's */
   int lev;                             /* the envelope that most of the sound's level follows (-1: none does) */
   int tap;                             /* the sound dies away under a held key (its release is a short note's); -1: not known yet */
+  int fall, gone;                      /* the curve of the level's fall and of its release, as the engine has it (ag_sound.fall, rel:
+                                          64 a straight line, 88 as a level is heard, 0 the engine's own); -1: not known yet */
   double cap;                          /* the note a second low-pass in the sound's way never lets the filter open past */
 } roles;
 typedef struct {
@@ -617,7 +642,8 @@ typedef struct {
    what is sent on from it, added or one upon the other: so the level is followed through a note (what is heard of
    the oscillators that are the engine's, with every envelope where it is at that moment), and the engine's attack,
    fall, stay and release are the ones whose curve passes where that one does: half way up and nearly up, half way
-   down and most of the way down. The engine's rise is a straight line, its falls are exponential. */
+   down and most of the way down. The engine's rise is a straight line; its falls come ever nearer and are never
+   there, or (what these voices are given) are over on time, by a curve. */
 static double level_at(const patch *P, const roles *R, state *S, const double e[5])
 {
   out U;
@@ -647,11 +673,39 @@ static double passes(follow *f, const double *t, const double *L, int from, int 
   }
   return -1;
 }
-#define HOLD_N 32
+#define HOLD_N 40
 #define FALL_N 17
-typedef struct { double top, sus, atk, dec, rel; int tap; } shape;
+typedef struct { double top, sus, atk, dec, rel; int tap, fall, gone; } shape;
+/* A fall that is over on time, as the engine has it (ag_sound.fall): q going from 1 to 0 in a straight line, the
+   level by (b^q - 1) / (b - 1) with b = 2^lb, and for an lb below nothing the same turned round. How far along its
+   time such a fall has come down to `at` of its height: */
+static double fall_when(double lb, double at)
+{
+  if (lb > 0.01) return 1 - log2(1 + at * (pow(2, lb) - 1)) / lb;
+  if (lb < -0.01) return log2(1 + (1 - at) * (pow(2, -lb) - 1)) / -lb;
+  return 1 - at;
+}
+/* the curve of a fall that is half way down after th and most of the way (86 hundredths) after tq, as the engine's
+   number for it, and the whole of its time; the curve given (n > 0), only the time */
+static int fall_fit(double th, double tq, int n, double *whole)
+{
+  double lb;
+  if (n <= 0) {
+    double lo = -5.25, hi = 15.9, want = tq / th;
+    for (int i = 0; i < 26; i++) { double m = 0.5 * (lo + hi); if (fall_when(m, 0.14) / fall_when(m, 0.5) < want) lo = m; else hi = m; }
+    n = 64 + (int)floor(12 * 0.5 * (lo + hi) + 0.5);
+    if (n < 1) n = 1;
+    if (n > 255) n = 255;
+  }
+  lb = (n - 64) / 12.0;
+  *whole = tq > 0 ? 0.5 * (th / fall_when(lb, 0.5) + tq / fall_when(lb, 0.14)) : th / fall_when(lb, 0.5);
+  return n;
+}
 static void shape_of(const patch *P, const roles *R, const state *S0, const out *O, shape *h)
 {
+  out G = *O;                                        /* (as O, but let go of with this touch's lift) */
+  if (S0->lgo != S0->l) { state X = *S0; out Q; X.l = S0->lgo; eval(P, &X, &Q); memcpy(G.er, Q.er, sizeof G.er); }
+  O = &G;
   follow f = { P, R, O, *S0, -1, 0 };
   double e[5], t[HOLD_N], L[HOLD_N], held, top = 0;
   int lev = R->lev >= 0 ? R->lev : 0, n = 0;
@@ -659,8 +713,8 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
   /* the moments looked at: from a thousandth of a second to twelve, and where each envelope turns */
   for (int i = 0; i < 22; i++) t[n++] = i ? 0.001 * pow(1.6, i - 1) : 0;
   for (int k = 0; k < 5; k++)
-    for (int c = 0; c < 2; c++) {
-      double at = seconds(O->ea[k]) + (c ? fall_of(P, O, k) : 0);
+    for (int c = 0; c < 3; c++) {                    /* (its top, half way down, and down) */
+      double at = seconds(O->ea[k]) + (c == 1 ? 0.5 * fall_of(P, O, k) : c ? fall_all(P, O, k) : 0);
       int i = n;
       if (!(at > 0.0005 && at < 12)) continue;
       while (i > 0 && t[i - 1] > at) { t[i] = t[i - 1]; i--; }
@@ -673,7 +727,15 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
   h->top = top;
   h->sus = top > 1e-9 ? clamp01(held / top) : 0;
   h->tap = R->tap >= 0 ? R->tap : held < 0.05 * top;
-  h->atk = 1.19 * seconds(O->ea[lev]); h->dec = 1.086 * fall_of(P, O, lev); h->rel = R->lev >= 0 ? 1.086 * gone_of(P, O, lev) : 0;
+  /* The original's falls are over on time: an envelope goes down in a straight line or by the curve its slope
+     bends it to, and what is heard of it is bent once more, as a level is. The engine can fall so (a line, or bent
+     as much as is wanted, either way), or as its own sounds do (a curve that comes ever nearer and is never there).
+     Which, and how bent, is said once for a sound, at its typical touch: by where the level is half way down and
+     where most of the way. */
+  h->fall = R->fall >= 0 ? R->fall : 0; h->gone = R->gone >= 0 ? R->gone : 0;
+  h->atk = 1.19 * seconds(O->ea[lev]);
+  h->dec = h->fall ? fall_all(P, O, lev) : 1.086 * fall_of(P, O, lev);
+  h->rel = R->lev < 0 ? 0 : h->gone ? gone_all(O, lev) : 1.086 * gone_of(P, O, lev);
   if (!(top > 1e-9)) return;
   int ip = 0;
   while (ip < n - 1 && L[ip] < 0.985 * top) ip++;
@@ -683,9 +745,14 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
   }
   if (h->sus < 0.97 && L[ip] >= 0.985 * top) {
     double th = passes(&f, t, L, ip, n, held + 0.5 * (top - held), 1), tq = passes(&f, t, L, ip, n, held + 0.14 * (top - held), 1);
-    if (th < 0) th = 14;
-    if (tq < 0) tq = th > 5 ? 2.8 * th : 14;
-    h->dec = 0.5 * ((th - t[ip]) / 0.693 + (tq - t[ip]) / 1.966) / 0.4;
+    if ((R->fall < 0 && th > t[ip] && tq > th) || R->fall > 0) {
+      if (th < 0) th = 14;
+      h->fall = fall_fit(th - t[ip], tq < 0 ? -1 : tq - t[ip], R->fall, &h->dec);
+    } else {
+      if (th < 0) th = 14;
+      if (tq < 0) tq = th > 5 ? 2.8 * th : 14;
+      h->dec = 0.5 * ((th - t[ip]) / 0.693 + (tq - t[ip]) / 1.966) / 0.4;
+    }
   }
   /* let go: of a sound that stays, from where it stays; of one that dies away, as a short note is (or at its top,
      if nothing is left of it by then). Which of the two a sound is, is said once for it (at its typical touch): a
@@ -700,9 +767,14 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
   for (int j = 0; j < FALL_N; j++) { u[j] = j ? 0.004 * pow(1.6, j - 1) : 0; F[j] = j ? follow_at(&f, u[j]) : L0; }   /* (to 4.6 s) */
   {
     double uh = passes(&f, u, F, 0, FALL_N, 0.5 * L0, 1), uq = passes(&f, u, F, 0, FALL_N, 0.14 * L0, 1);
-    if (uh < 0) uh = 6;
-    if (uq < 0) uq = uh > 2 ? 2.8 * uh : 6;
-    h->rel = 0.5 * (uh / 0.693 + uq / 1.966) / 0.4;
+    if ((R->gone < 0 && uh > 0 && uq > uh) || R->gone > 0) {
+      if (uh < 0) uh = 6;
+      h->gone = fall_fit(uh, uq, R->gone, &h->rel);
+    } else {
+      if (uh < 0) uh = 6;
+      if (uq < 0) uq = uh > 2 ? 2.8 * uh : 6;
+      h->rel = 0.5 * (uh / 0.693 + uq / 1.966) / 0.4;
+    }
   }
 }
 
@@ -775,6 +847,7 @@ static double level_amt(double rest, double far, int bipolar)
   if (r <= 1) return 100 * (bipolar ? 2 * (1 - r) : 1 - r);
   return 100 * (bipolar ? (1 - r) / (r - 0.5) : 1 / r - 1);
 }
+static const double LIFT = 0.5;                      /* how fast a finger typically leaves */
 static double octaves(double far, double rest) { return log2((far > 0.004 ? far : 0.004) / (rest > 0.004 ? rest : 0.004)); }
 /* what a source changes between two states, as routes offered (src: the engine's; at: where the source stands at
    the base, for a base that must lose what the source already gives there) */
@@ -809,9 +882,12 @@ static void changes(cands *cs, const roles *R, int src, const vec *rest, const v
   /* (the engine sets a note's attack and fall as the note starts, when no finger has pressed or slid yet, and its
      release by where the finger was as it left, which in playing is seldom far: such a route comes after the others) */
   int hand = src == S_PRESS || src == S_SLIDE;
-  if (!hand && fabs(d = octaves(far->atk, rest->atk)) >= 0.3) offer(cs, src, D_ATK, d / 4 * 100, fabs(d), 0);
-  if (!hand && fabs(d = octaves(far->dec, rest->dec)) >= 0.3) offer(cs, src, D_DEC, d / 4 * 100, fabs(d) * 0.7, 0);
-  if (fabs(d = octaves(far->rel, rest->rel)) >= 0.3) offer(cs, src, D_REL, d / 4 * 100, hand ? 0.35 * (fabs(d) > 4 ? 4 : fabs(d)) : fabs(d), 0);
+  /* (the base's times are those of the typical strike and lift: a kept route's share of them is taken off, in octaves) */
+  double tat = src == S_LIFT ? LIFT : at;
+  if (!hand && fabs(d = octaves(far->atk, rest->atk)) >= 0.3) offer(cs, src, D_ATK, d / 4 * 100, fabs(d), clampd(d, -5.08, 5.08) * tat);
+  if (!hand && fabs(d = octaves(far->dec, rest->dec)) >= 0.3) offer(cs, src, D_DEC, d / 4 * 100, fabs(d) * 0.7, clampd(d, -5.08, 5.08) * tat);
+  if (fabs(d = octaves(far->rel, rest->rel)) >= 0.3)
+    offer(cs, src, D_REL, d / 4 * 100, hand ? 0.35 * (fabs(d) > 4 ? 4 : fabs(d)) : fabs(d), clampd(d, -5.08, 5.08) * tat);
   if (rest->space > 0.05 && fabs(d = far->space / rest->space - 1) >= 0.1) offer(cs, src, D_SPACE, d * 100, fabs(d) > 1 ? 1.5 : fabs(d) * 1.5, 0);
   if (fabs(d = far->drive - rest->drive) >= 0.05) offer(cs, src, D_DRIVE, d * 100, fabs(d) * 3, d * at);
 }
@@ -860,7 +936,7 @@ static void gentle(cands *cs, int from, const vec *rest, const vec part[PARTS], 
 static void put_f(uint8_t *o, double v) { float f = (float)v; memcpy(o, &f, 4); }
 enum { R_MONO = 18, R_OCT = 19, R_FTYPE = 20, R_LSHAPE = 21, R_MAC = 36, R_F = 72, R_RT = 152 };
 enum { F_CUT, F_RES, F_KTRK, F_DRIVE, F_A, F_D, F_S, F_R, F_A2, F_D2, F_S2, F_R2, F_E2CUT, F_LRATE, F_LVIB, F_LCUT, F_GAIN, F_CHO, F_DLY, F_REV };
-enum { Y_WA = 0, Y_WB = 1, Y_F = 4 };
+enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4 };
 enum { Y_POS, Y_SEMI, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2PITCH, Y_E2FM, Y_E2POS, Y_LDELAY, Y_LAMP, Y_LPOS, Y_GLIDE, Y_PAN, Y_LZERO, Y_E2ZERO };
 
 int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES], uint8_t synth[GLOW_SYNTH_BYTES])
@@ -871,16 +947,17 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   if (!P || !cs || !text) goto out;
   parse(P, (str){ text, n });
 
-  /* a typical touch: a firm strike, no pressure, the finger where it came down, the macros as the preset has them */
+  /* a typical touch: a firm strike, no pressure, the finger where it came down and lifted neither fast nor slowly,
+     the macros as the preset has them */
   const double STRIKE = 0.75, slide0 = on(P->relative) ? 0 : 0.5;
   state T; out O;
   memset(&T, 0, sizeof T);
-  T.s = STRIKE; T.y = slide0; T.note = 60;
+  T.s = STRIKE; T.y = slide0; T.note = 60; T.lgo = LIFT;
   for (int m = 0; m < 5; m++) T.m[m] = P->macro[m];
   for (int l = 0; l < 2; l++) T.lf[l] = on(P->l_pol[l]) ? 0 : 0.5;
 
   /* ---- who is who ---- */
-  roles R = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 200 };
+  roles R = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 200 };
   {
     state S = T;
     eval(P, &S, &O);                                 /* (every envelope where it is in the body of a note) */
@@ -982,9 +1059,9 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   /* does it die away under a held key, at its typical touch? */
   {
     state S = T; shape h;
-    eval(P, &S, &O); shape_of(P, &R, &S, &O, &h); R.tap = h.tap;
+    eval(P, &S, &O); shape_of(P, &R, &S, &O, &h); R.tap = h.tap; R.fall = h.fall; R.gone = h.gone;
     SAY("typical touch: top %.4f stays %.4f attack %.4f fall %.4f release %.4f\n", h.top, h.sus, h.atk, h.dec, h.rel);
-    SAY("roles: A %d B %d C %d pair %d fm %d filter %d level's envelope %d dies away %d\n", R.A, R.B, R.C, R.U, R.fm, R.filt, R.lev, R.tap);
+    SAY("roles: A %d B %d C %d pair %d fm %d filter %d level's envelope %d dies away %d falls %d lets go %d\n", R.A, R.B, R.C, R.U, R.fm, R.filt, R.lev, R.tap, R.fall, R.gone);
   }
 
   /* how far each LFO's and envelope's level ever comes (a touch or a macro may bring one in from nothing) */
@@ -1112,10 +1189,11 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
       }
       free(sl);
     }
-    S = B; S.l = 1; vec_of(P, &R, &S, &hi);
+    S = B; S.lgo = 0; vec_of(P, &R, &S, &lo);
+    S = B; S.l = 1; S.lgo = 1; vec_of(P, &R, &S, &hi);
     {
       int before = cs->n;
-      changes(cs, &R, S_LIFT, &base, &hi, 0, 0, 0, 0);
+      changes(cs, &R, S_LIFT, &lo, &hi, 0, 0, 0, 0);
       for (int i = before; i < cs->n; i++) if (cs->c[i].dst != D_REL && cs->c[i].dst != D_CUT && cs->c[i].dst != D_PITCH && cs->c[i].dst != D_FINE) cs->c[i].weight = -1;
     }
   }
@@ -1180,7 +1258,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   if (base.cut + e2cut > R.cap) e2cut = R.cap - base.cut;
   if (base.cut + fabs(lcut) > R.cap) lcut = (lcut < 0 ? -1 : 1) * (R.cap - base.cut);
   /* the base gives up what a kept route of the strike already brings at the typical strike */
-  double lzero = 0, e2zero = 0;
+  double lzero = 0, e2zero = 0, ka2 = 1, kd2 = 1;      /* (the engine's routes to ATK and DEC are envelope 2's too) */
   int ldepth = 0, e2depth = 0;
   for (int k = 0; k < nk; k++) {
     cand *c = keep[k];
@@ -1196,6 +1274,9 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     case D_NOISE: base.noise -= c->fix; break;
     case D_DRIVE: base.drive -= c->fix; break;
     case D_SUS: base.sus -= c->fix; break;
+    case D_ATK: base.atk *= pow(2, -c->fix); ka2 *= pow(2, -c->fix); break;
+    case D_DEC: base.dec *= pow(2, -c->fix); kd2 *= pow(2, -c->fix); break;
+    case D_REL: base.rel *= pow(2, -c->fix); break;
     default: break;
     }
   }
@@ -1258,7 +1339,8 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   RF(F_S, clamp01(base.sus)); RF(F_R, clampd(base.rel, 0.01, 20));
   {
     state S = B; eval(P, &S, &O);                     /* (envelope 2's own times at the base; a straight line is half way at 1.8 here) */
-    RF(F_A2, clampd(seconds(O.ea[e]), 0.001, 20)); RF(F_D2, clampd(1.8 * fall_of(P, &O, e), 0.005, 30));
+    { state X = B; out Q; X.l = B.lgo; eval(P, &X, &Q); memcpy(O.er, Q.er, sizeof O.er); }   /* (let go of with the typical lift) */
+    RF(F_A2, clampd(seconds(O.ea[e]) * ka2, 0.001, 20)); RF(F_D2, clampd(1.8 * fall_of(P, &O, e) * kd2, 0.005, 30));
     RF(F_S2, stay_of(P, &O, e)); RF(F_R2, clampd(1.8 * gone_of(P, &O, e), 0.01, 20));
   }
   RF(F_E2CUT, clampd(e2cut, -96, 96));
@@ -1273,6 +1355,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     o[0] = (uint8_t)keep[k]->src; o[1] = (uint8_t)keep[k]->dst; o[2] = (uint8_t)keep[k]->sq; o[3] = (uint8_t)(int8_t)floor(keep[k]->amt + 0.5);
   }
   synth[Y_WA] = (uint8_t)(wa ? wa->w : W_NONE); synth[Y_WB] = (uint8_t)(wb ? wb->w : W_NONE);
+  synth[Y_FALL] = (uint8_t)(R.fall > 0 ? R.fall : 0); synth[Y_GONE] = (uint8_t)(R.gone > 0 ? R.gone : 0);
   YF(Y_POS, clamp01(base.pos)); YF(Y_SEMI, semi); YF(Y_DET, det); YF(Y_MIX, clamp01(base.mix)); YF(Y_FM, clampd(base.fm, 0, 40));
   YF(Y_SPREAD, spread); YF(Y_SUB, sub); YF(Y_NOISE, clampd(base.noise, 0, 2));
   YF(Y_E2PITCH, clampd(e2pitch, -48, 48)); YF(Y_E2FM, clampd(e2fm, -40, 40)); YF(Y_E2POS, clampd(e2pos, -1, 1));

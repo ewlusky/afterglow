@@ -516,6 +516,18 @@ static double under(glow *g, int pressure, double secs)
   }
   return n ? sqrt(x2 / n) : 0;
 }
+/* how loud the last fiftieth of a second is after secs more */
+static double after(glow *g, double secs)
+{
+  static float L[128], R[128];
+  double x2 = 0;
+  int n = 0, steps = (int)(secs * 375.0 + 0.5);
+  for (int k = 0; k < steps; k++) {
+    glow_render(g, L, R, 128, 0);
+    for (int i = 0; i < 128 && k >= steps - 8; i++) { x2 += (double)L[i] * (double)L[i]; n++; }
+  }
+  return n ? sqrt(x2 / n) : 0;
+}
 /* the same after secs with the finger slid to a place (controller 74: 64 is where it came down) */
 static double slid(glow *g, int place, double secs)
 {
@@ -531,11 +543,11 @@ static void ways(const char *dir)
 {
   enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_HP = 4, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
          D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_ATK = 16, D_REL = 18, D_E2 = 19, D_SUS = 24 };
-  enum { R_CUT, R_A = 4, R_D, R_S, R_R, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
-  enum { WAYS = 34 };
+  enum { R_CUT, R_A = 4, R_D, R_S, R_R, R_D2 = 9, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
+  enum { WAYS = 36 };
   static const char *const NAMES[WAYS] = { "Two Gates", "Side Door", "Side By Side", "Other Way", "Off Switch", "Ring Bell", "Soft Hiss", "Breath", "Dull Breath",
     "Late Press", "Held Open", "Wobble", "Slide Rel", "Slide Abs", "Other Envelope", "Hold Me", "Two Layers", "Gate", "Once", "Round", "Full", "Late Hold", "Knob Loop",
-    "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On" };
+    "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off" };
   const uint8_t *r[WAYS], *y[WAYS];
   do_zip(dir, "Synth Ways.zip"); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
@@ -572,19 +584,22 @@ static void ways(const char *dir)
      "Slide Rel, Slide Abs: a slide counts from where the finger came down unless the preset says otherwise (filter at %.1f, SLIDE to CUT %d); from the key's edge, the filter rests half way (%.1f, %d)",
      rec_f(r[12], R_CUT), route(r[12], S_SLIDE, D_CUT), rec_f(r[13], R_CUT), route(r[13], S_SLIDE, D_CUT));
   /* the level in time: the engine's one envelope is the one whose curve passes where the preset's level does */
-  OK(near(rec_f(r[14], R_S), 0, 1e-6) && near(rec_f(r[14], R_D), 0.489, 0.005) && near(rec_f(r[14], R_R), 0.240, 0.005),
-     "Other Envelope: a level on envelope 2 alone is a pluck of envelope 2's (dies away, fall %.3f, let go %.3f), whatever the first envelope says", rec_f(r[14], R_D), rec_f(r[14], R_R));
+  OK(near(rec_f(r[14], R_S), 0, 1e-6) && near(rec_f(r[14], R_D), 0.45, 0.005) && near(rec_f(r[14], R_R), 0.2, 0.005) && abs(y[14][2] - 88) <= 1 && y[14][3] > 64 && y[14][3] < 88,
+     "Other Envelope: a level on envelope 2 alone is a pluck of envelope 2's, whatever the first envelope says: it dies away in the envelope's own time (%.3f s), over when that is, by the curve a level is heard by (%d); let go of early, gone in its release's time (%.3f s)",
+     rec_f(r[14], R_D), y[14][2], rec_f(r[14], R_R));
   OK(near(rec_f(r[15], R_S), 0, 1e-6) && route(r[15], S_PRESS, D_SUS) == 100 && squared(r[15], S_PRESS, D_SUS) == 1 && route(r[15], S_PRESS, D_LEVEL) == 0,
      "Hold Me: a pluck that pressure holds up: the pressure is on where the level stays (PRESS to SUS %d, squared as a level is heard), not on the level", route(r[15], S_PRESS, D_SUS));
-  OK(y[16][0] == W_SINE && y[16][1] == W_SINE && near(syn_f(y[16], Y_SEMI), 12, 1e-6) && near(rec_f(r[16], R_S), 0.5, 0.005) && near(rec_f(r[16], R_D), 0.217, 0.005) && near(syn_f(y[16], Y_MIX), 0.121, 0.005),
+  OK(y[16][0] == W_SINE && y[16][1] == W_SINE && near(syn_f(y[16], Y_SEMI), 12, 1e-6) && near(rec_f(r[16], R_S), 0.5, 0.005) && near(rec_f(r[16], R_D), 0.2, 0.005) && near(syn_f(y[16], Y_MIX), 0.121, 0.005),
      "Two Layers: one that stays and a pluck of another envelope's over it: the level falls to %.2f as fast as the pluck does (%.3f), and little of the pluck is in the body of the note (%.3f)",
      rec_f(r[16], R_S), rec_f(r[16], R_D), syn_f(y[16], Y_MIX));
   OK(near(rec_f(r[17], R_S), 1, 1e-6) && rec_f(r[17], R_A) <= 0.0011 && rec_f(r[17], R_R) <= 0.011, "Gate: a level that no envelope moves is there while the key is down and gone with it (let go %.3f)", rec_f(r[17], R_R));
-  OK(near(rec_f(r[18], R_S), 0, 1e-6) && near(rec_f(r[18], R_D), 1.25, 0.02) && rec_f(r[18], R_R) > 0.8,
-     "Once: an envelope that plays its course once does not stay, and does not hurry when the key is let go (fall %.2f, let go %.2f)", rec_f(r[18], R_D), rec_f(r[18], R_R));
-  OK(near(rec_f(r[19], R_S), 0.381, 0.005) && near(rec_f(r[19], R_D), 0.26, 0.005), "Round: one that goes round stays, for the engine, in its middle (%.3f of the level)", rec_f(r[19], R_S));
-  OK(near(rec_f(r[20], R_S), 0.677, 0.005) && near(rec_f(r[20], R_D), 1.02, 0.02) && near(rec_f(r[20], R_A), 0.00119, 5e-5),
-     "Full: two envelopes on one level add up, and the level is never more than all of it: up twice as fast (%.4f s), full until one of them has nearly gone (fall %.2f)", rec_f(r[20], R_A), rec_f(r[20], R_D));
+  OK(near(rec_f(r[18], R_S), 0, 1e-6) && near(rec_f(r[18], R_D), 0.63, 0.03) && y[18][2] > 0 && y[18][2] < 40 && rec_f(r[18], R_R) > 0.4,
+     "Once: an envelope that plays its course once does not stay (slowly down to where the others stay, then quickly to nothing: %.2f s in all, by a curve that is slow first, %d), and does not hurry when the key is let go (%.2f)",
+     rec_f(r[18], R_D), y[18][2], rec_f(r[18], R_R));
+  OK(near(rec_f(r[19], R_S), 0.381, 0.005) && near(rec_f(r[19], R_D), 0.2, 0.01), "Round: one that goes round stays, for the engine, in its middle (%.3f of the level)", rec_f(r[19], R_S));
+  OK(near(rec_f(r[20], R_S), 0.677, 0.005) && near(rec_f(r[20], R_D), 0.47, 0.03) && y[20][2] > 0 && y[20][2] < 20 && near(rec_f(r[20], R_A), 0.00119, 5e-5),
+     "Full: two envelopes on one level add up, and the level is never more than all of it: up twice as fast (%.4f s), full until one of them has nearly gone, then down at once (%.2f s, by the engine's curve that is slowest first, %d)",
+     rec_f(r[20], R_A), rec_f(r[20], R_D), y[20][2]);
   OK(near(rec_f(r[21], R_S), 0, 1e-6) && route(r[21], S_PRESS, D_SUS) == 100 && squared(r[21], S_PRESS, D_SUS) == 7,
      "Late Hold: the same pluck under a pressure that does nothing over its first seven tenths: PRESS to SUS %d, waits %d tenths", route(r[21], S_PRESS, D_SUS), squared(r[21], S_PRESS, D_SUS));
   OK(near(rec_f(r[22], R_S), 0, 1e-6) && route(r[22], S_M1, D_SUS) > 20 && route(r[22], S_M1, D_E2) == 100,
@@ -636,6 +651,71 @@ static void ways(const char *dir)
       glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 0);
       OK(a0 > 0.01 && near(a1 / a0, 1, 0.05) && near(up / a0, way == 2 ? 1 : 4, way == 2 ? 0.05 : 0.4) && near(dn / a0, way == 1 ? 1 : 4, way == 1 ? 0.05 : 0.4),
          "%s on an engine: the finger where it came down %.3f, slid up %.3f, back %.3f, slid down %.3f", name, a0, up, a1, dn);
+    }
+    if (g) glow_close(g);
+  }
+  /* envelopes that are bent, and a release the lift makes */
+  {
+    double rel = rec_f(r[35], R_R) * pow(2, 4 * 0.5 * route(r[35], S_LIFT, D_REL) / 100.0);
+    OK(y[34][2] >= 250 && rec_f(r[34], R_D) > 0.3 && rec_f(r[34], R_D) < 0.4 && near(rec_f(r[34], R_D2), 0.2225, 0.01),
+       "Bent Down: a fall bent as far as it goes is steep first and ever slower, yet over on time: the engine's steepest curve (%d) over most of the envelope's time (%.3f of 0.45 s); the filter's envelope, bent half as far, is half way in a quarter of the time a straight one takes (written as %.3f)",
+       y[34][2], rec_f(r[34], R_D), rec_f(r[34], R_D2));
+    OK(route(r[35], S_LIFT, D_REL) > 0 && near(rel, 0.45, 0.03) && abs(y[35][3] - 88) <= 1,
+       "Lift Off: a release that only the finger's lift makes is read at a lift neither quick nor slow (%.3f s there, LIFT to REL %d), over on time by the curve a level is heard by (%d)",
+       rel, route(r[35], S_LIFT, D_REL), y[35][3]);
+  }
+  /* on an engine: a fall and a release are over when the preset's envelope is, and half way through its time the
+     level is where a level is heard at half (a third of it), not where a straight line or the engine's own fall has it */
+  for (int which = 0; which < 5; which++) {
+    const char *why = 0, *name = which == 4 ? "Lift Off" : which == 3 ? "Bent Down" : which == 2 ? "Once" : which ? "Either Way" : "Other Envelope"; glow_made m;
+    glow_sound *snd = glow_pack_prepare(zip, named(p, name), 128.0 * 1048576, 0, 0, &m, &why);
+    glow_config cfg = { 48000.0f, 0, 0 };
+    glow *g = snd ? glow_open(&cfg) : 0;
+    int put = g && glow_put(g, 0, snd);
+    if (!put && snd && !g) glow_sound_free(snd);
+    OK(put, "%s is made ready and put in a slot", name);
+    if (put) {
+      static float L[128], R[128];
+      glow_set(g, GS_SPACE, 0, 0);
+      glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)glow_names_of(g)->g_builtin_count());
+      glow_render(g, L, R, 128, 0);
+      glow_set(g, GS_LEVEL, 0, 0.2f);
+      after(g, 0.3);                                   /* (the track's level takes a moment to get there) */
+      glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0xB1, 74, 64);
+      glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 100);
+      if (!which) {
+        double a0 = after(g, 0.025), a1 = after(g, 0.2125), a2 = after(g, 0.25);   /* (at 0.015, 0.2275 and 0.4775 s, each the middle of its fiftieth) */
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 64);
+        OK(a0 > 0.005 && near(a1 / a0, 0.345, 0.04) && a2 < 0.001 * a0,
+           "Other Envelope on an engine: struck %.4f; half way through the envelope's time %.4f (%.2f of it); as the envelope ends %.6f", a0, a1, a1 / a0, a2);
+      } else if (which == 1) {
+        double a0 = after(g, 0.3);
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 64);
+        double a1 = after(g, 0.11), a2 = after(g, 0.12);                            /* (0.1 and 0.22 s after the key) */
+        OK(a0 > 0.005 && a1 > 0.3 * a0 && a1 < 0.5 * a0 && a2 < 0.001 * a0,
+           "Either Way on an engine: held %.4f; half way through the release %.4f (%.2f of it); as the release ends %.6f", a0, a1, a1 / a0, a2);
+      } else if (which == 2) {
+        double a0 = after(g, 0.025), a1 = after(g, 0.295), a2 = after(g, 0.35);     /* (at 0.015, 0.31 and 0.66 s) */
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 64);
+        OK(a0 > 0.005 && a1 > 0.7 * a0 && a1 < 0.92 * a0 && a2 < 0.001 * a0,
+           "Once on an engine: struck %.4f; half way through its course still %.4f (%.2f of it: slow first); as its course ends %.6f", a0, a1, a1 / a0, a2);
+      } else if (which == 3) {
+        double a0 = after(g, 0.0225), a1 = after(g, 0.045), a2 = after(g, 0.4);     /* (at 0.0125, 0.0575 and 0.4575 s) */
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 64);
+        OK(a0 > 0.003 && near(a1 / a0, 0.25, 0.05) && a2 < 0.001 * a0,
+           "Bent Down on an engine: just struck %.4f; a tenth of the envelope's time on %.4f (%.2f of it, where the original has 0.25); as the envelope ends %.6f", a0, a1, a1 / a0, a2);
+      } else {
+        double a0 = after(g, 0.3), a[3], b[3];
+        for (int k = 0; k < 3; k++) {                                               /* let go of quickly, neither way, slowly */
+          if (k) { glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 100); after(g, 0.3); }
+          glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, k == 0 ? 127 : k == 1 ? 64 : 1);
+          a[k] = after(g, 0.11); b[k] = after(g, 0.4);                              /* (0.1 and 0.5 s after the key) */
+          after(g, 3.0);
+        }
+        OK(a0 > 0.005 && a[0] > 0.85 * a0 && b[0] > 0.4 * a0 && near(a[1] / a0, 0.65, 0.06) && b[1] < 0.001 * a0 && a[2] < 0.001 * a0,
+           "Lift Off on an engine: held %.4f; a tenth of a second after a quick lift %.4f and half a second after %.4f; after a lift neither quick nor slow %.4f (%.2f of it) and %.6f; after a slow one %.6f",
+           a0, a[0], b[0], a[1], a[1] / a0, b[1], a[2]);
+      }
     }
     if (g) glow_close(g);
   }

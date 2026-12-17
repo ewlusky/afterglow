@@ -117,8 +117,11 @@ with their names, then the pressure's and the slide's second), the rest left out
 
 The engine has one envelope for the level and a preset up to five, any of them on any oscillator's level, added or
 one upon the other, of four kinds (one plays its course once, one goes round while the key is down). So the level is
-followed through a whole note, every envelope where it is at each moment, and the engine's attack, fall, stay and
-release are those whose curve passes where that one does. Of what is wired otherwise than the engine is, this much is
+followed through a whole note, every envelope where it is at each moment (down in a straight line, or by the curve
+its slope bends it to: steep first and ever slower, or the other way round, and over on time either way), and the
+engine's attack, fall, stay and release are those whose curve passes where that one does. A release that the finger's
+lift makes longer or shorter is read at a lift that is neither quick nor slow. Of what is wired otherwise than the
+engine is, this much is
 read: two filters one after the other (the engine's is the one that shapes the sound; the other, if it is a low-pass,
 is as far as it ever opens) or side by side; a filter that is switched off; the noise's own filter; ring modulation
 (as a tone at the difference of the two oscillators); a slide counted from where the finger came down or from the
@@ -134,7 +137,10 @@ envelope stays under a held key (`D_SUS`: the pressure that holds a struck sound
 the packs have); a route whose source waits (`sq` 2 to 9: nothing for so many tenths of its way, then straight to
 all of it, as most of the originals' pressure curves are drawn: half a press does nothing); a route that takes a
 slide either way alike, or one way only (`sq` bits 4 and 5); a release that goes by the pressure and the slide the
-finger had as it left; and a voice set up to four octaves from the key (a sampled sound: two).
+finger had as it left; a voice set up to four octaves from the key (a sampled sound: two); and a fall and a release
+that are over on time, as the originals' are (`ag_sound.fall`, `rel`: the time is then the whole of it, by a curve
+from a straight line to one that is steep first, or slow first; the engine's own falls come ever nearer and are never
+there, which is right for its own sounds and too long a tail for these).
 
 The engine got a second kind of slot for it (`ag_pcm_slot_synth`, in native builds only: `AG_SYNTH_SLOTS`; the web
 build's `engine.wasm` and the FM-1 package do not move): a slot's sound may be a synth voice instead of samples
@@ -256,7 +262,7 @@ bit-identical to the page's.
   that play, the same in both to the last bit, also when given less memory), and made-up ones. Sounds whose samples
   lie in another zip of the library are left out by both.
 - How close a pack's synth sounds come to the originals. The owner's 72 have been held against ROLI's own player on
-  his PC by measure, seven times, the reader corrected after each: all 72 play, and two are the same on every count
+  his PC by measure, ten times, the reader corrected after each: all 72 play, and two are the same on every count
   (tone, pitch, the level through a note, what each touch does). No ear has judged them. A sampled preset's own
   wiring (its filter, envelopes and connections around the samples) is not read at all yet: every sampled sound gets
   the same routes.

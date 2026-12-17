@@ -220,6 +220,8 @@ typedef struct {
   float e1, e2, a1i, d1c, r1c, sus1, a2i, d2c, r2c, sus2; /* the envelopes (envelope 2 at the control rate) */
 #ifdef AG_SYNTH_SLOTS
   float q1, susn;                                         /* (a sound with SUS) how much of the fall is left; where the level stays now */
+  float r0; uint8_t fl, rl;                               /* (a fall or release that is over on time: fl, rl as the sound's fall, rel)
+                                                             d1c, r1c are then steps of q1, and r0 the level the key was let go at */
 #endif
   float lph, lsh, t, vph, tph;                            /* the LFO, its sample-and-hold, the time, the vibrato and tremolo */
   float g, gl, gr, sc, sd, sr;                            /* the last step's gains and sends */
@@ -580,6 +582,8 @@ static void env_times(voice *v)                            /* the envelopes' rat
   v->r1c = f_coef((s->r < 0.004f ? 0.004f : s->r) * 0.4f, SR);
 #ifdef AG_SYNTH_SLOTS
   v->q1 = 1.0f; v->susn = f_clamp(s->s + route_sum(s, D_SUS, src), 0.0f, 1.0f);
+  v->fl = s->fall; v->rl = 0;
+  if (v->fl) v->d1c = 1.0f / ((s->d > 0.002f ? s->d : 0.002f) * kd * SR);   /* (so much of the fall a sample) */
 #endif
   float a2 = s->a2 * ka; if (a2 < 0.0005f) a2 = 0.0005f;
   v->a2i = (float)AG_SUB / (a2 * SR);
@@ -598,6 +602,9 @@ static void voice_release(voice *v, float lift)
 #endif
   float r = v->s->r * f_exp2(4.0f * route_sum(v->s, D_REL, src)); if (r < 0.004f) r = 0.004f;
   v->r1c = f_coef(r * 0.4f, SR);
+#ifdef AG_SYNTH_SLOTS
+  if (v->s->rel) { v->rl = v->s->rel; v->r0 = v->e1; v->q1 = 1.0f; v->r1c = 1.0f / (r * SR); }   /* (from where it is to nothing, on time) */
+#endif
   v->st1 = 3; v->st2 = v->st2 ? 3 : 0;
 }
 static int voice_alloc(int track)
@@ -866,6 +873,16 @@ static void osc_fill(int w, float p0, float p1, float *php, float dt0, float dt1
   *php = ph;
 }
 
+#ifdef AG_SYNTH_SLOTS
+/* the curve of a fall that is over on time (ag_sound.fall, rel), where q of its time is left: lb is the curve's bend
+   in octaves (nothing: a straight line; above: steep first; below: the same turned round), iv = 1 / (2^|lb| - 1) */
+static inline float bow(float q, float lb, float iv)
+{
+  if (lb > 0.0f) return (f_exp2(lb * q) - 1.0f) * iv;
+  if (lb < 0.0f) return 1.0f - (f_exp2(-lb * (1.0f - q)) - 1.0f) * iv;
+  return q;
+}
+#endif
 /* a synth voice, one control step (n frames from o) into bus b */
 static void voice_synth(voice *v, bus_t *b, int o, int n)
 {
@@ -1036,6 +1053,12 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
      packs have it). The fall is from the top to wherever that is at the moment, so once the sound has fallen the
      level is the touch's own, up and down with it (a hundredth of a second behind, gliding across the step). */
   float q1 = v->q1, dsus = 0;
+  /* a fall or a release that is over on time (ag_sound.fall, rel): q1 goes from 1 to 0 in a straight line, and the
+     level by a curve of it */
+  const int fl = v->fl, rl = v->rl;
+  const float lbd = fl ? (float)(fl - 64) * (1.0f / 12.0f) : 0.0f, ivd = lbd != 0.0f ? 1.0f / (f_exp2(f_abs(lbd)) - 1.0f) : 0.0f;
+  const float lbr = rl ? (float)(rl - 64) * (1.0f / 12.0f) : 0.0f, ivr = lbr != 0.0f ? 1.0f / (f_exp2(f_abs(lbr)) - 1.0f) : 0.0f;
+  const float r0 = v->r0;
   if (holds) {
     float to = f_clamp(sus + D[D_SUS], 0.0f, 1.0f);
     sus = v->susn; v->susn = snap0(sus + (to - sus) * 0.07f);
@@ -1075,11 +1098,23 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     switch (st) {
     case 1: e1 += a1i; if (e1 >= 1.0f) { e1 = 1.0f; st = 2; } break;
 #ifdef AG_SYNTH_SLOTS
-    case 2: if (holds) { sus += dsus; q1 *= d1c; e1 = sus + (1.0f - sus) * q1; } else e1 = sus + (e1 - sus) * d1c; break;
+    case 2:
+      if (fl) {
+        sus += dsus;
+        if (q1 > 0.0f) { q1 -= d1c; if (q1 < 0.0f) q1 = 0.0f; e1 = sus + (1.0f - sus) * bow(q1, lbd, ivd); }
+        else e1 = sus;
+      }
+      else if (holds) { sus += dsus; q1 *= d1c; e1 = sus + (1.0f - sus) * q1; }
+      else e1 = sus + (e1 - sus) * d1c;
+      break;
+    case 3:
+      if (rl) { q1 -= r1c; if (q1 < 0.0f) q1 = 0.0f; e1 = r0 * bow(q1, lbr, ivr); }
+      else e1 *= r1c;
+      break;
 #else
     case 2: e1 = sus + (e1 - sus) * d1c; break;
-#endif
     case 3: e1 *= r1c; break;
+#endif
     default: e1 = 0; break;
     }
     g0 += dg;
@@ -1391,6 +1426,7 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o)
   q->ldelay = bk_f(o->ldelay, 0, 20, 0); q->lamp = bk_f(o->lamp, 0, 1, 0); q->lpos = bk_f(o->lpos, -1, 1, 0);
   q->glide = bk_f(o->glide, 0, 10, 0); q->pan = bk_f(o->pan, -1, 1, 0);
   q->lzero = bk_f(o->lzero, 0, 1, 0); q->e2zero = bk_f(o->e2zero, 0, 1, 0);
+  q->fall = o->fall; q->rel = o->rel;
   for (int r = 0; r < AG_ROUTES; r++) if (q->rt[r].sq && b->rt[r].sq < 64 && (b->rt[r].sq & 15) < 10) q->rt[r].sq = b->rt[r].sq;   /* (bent: the ways a synth voice has) */
   if (slot + 1 > bank_n) bank_n = slot + 1;
   return 1;
@@ -1473,7 +1509,12 @@ void ag_block_begin(int frames)
   }
   int lim = ag_voice_limit; if (lim < 1) lim = 1; if (lim > AG_VOICES) lim = AG_VOICES;
   for (int i = lim; i < AG_VOICES; i++)                    /* over the limit: let go, quickly */
-    if (V[i].on) { if (V[i].kit) V[i].choke = 1; else { voice_release(&V[i], 1.0f); V[i].r1c = f_coef(0.004f, SR); } }
+    if (V[i].on) {
+      if (V[i].kit) V[i].choke = 1; else { voice_release(&V[i], 1.0f); V[i].r1c = f_coef(0.004f, SR); }
+#ifdef AG_SYNTH_SLOTS
+      V[i].rl = 0;                                         /* (gone at once, whatever its release is) */
+#endif
+    }
 }
 
 /* the click (0.4, the loops' metronome): a short tone, an octave and a fifth up on a bar's first beat; not through the

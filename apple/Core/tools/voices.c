@@ -223,6 +223,7 @@ static void say(FILE *f, const uint8_t *s, const uint8_t *y)
   for (int i = 0; i < 20; i++) { float v; memcpy(&v, s + 72 + 4 * i, 4); fprintf(f, "%s%s %.4g", i ? ", " : "", RF[i], (double)v); }
   fprintf(f, "\n");
   for (int i = 0; i < 18; i++) { float v; memcpy(&v, y + 4 + 4 * i, 4); fprintf(f, "%s%s %.4g", i ? ", " : "", YF[i], (double)v); }
+  fprintf(f, ", falls %d, lets go %d", (int)y[2], (int)y[3]);   /* (0 the engine's own way; 1 a straight line over on time, more: bent) */
   fprintf(f, "\nroutes:");
   for (int k = 0; k < 8; k++) { const uint8_t *r = s + 152 + 4 * k; if (r[1]) fprintf(f, " %s>%s %d%s", r[0] < 7 ? SRC[r[0]] : "?", r[1] < 25 ? DST[r[1]] : "?", (int)(int8_t)r[3], (r[2] & 15) == 1 ? " squared" : (r[2] & 15) ? " waits" : ""); if (r[1] && (r[2] & 15) > 1) fprintf(f, " %d", r[2] & 15);
     if (r[1] && r[2] >> 4) fprintf(f, " %s", SIDE[r[2] >> 4 & 3]); }
