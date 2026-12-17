@@ -1,0 +1,117 @@
+# AFTERGLOW and ATELIER as native apps: the Xcode project, made by XcodeGen (brew install xcodegen):
+#   cd apple && xcodegen generate
+# Afterglow.xcodeproj and App/Info.plist are made from this file and are not committed.
+# SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+name: Afterglow
+options:
+  bundleIdPrefix: com.evanlusky
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Every target sees GlowCore's and GlowAU's headers and module maps (Swift imports them as modules).
+    HEADER_SEARCH_PATHS:
+      - $(SRCROOT)/Core
+      - $(SRCROOT)/Core/include
+      - $(SRCROOT)/AU/include
+      - $(SRCROOT)/../app
+      - $(SRCROOT)/../ipad/core
+    SWIFT_INCLUDE_PATHS:
+      - $(SRCROOT)/Core/include
+      - $(SRCROOT)/AU/include
+
+targets:
+  # The engine (app/ and ipad/core/glue.c, compiled once for each copy), GlowCore around it, and what runs on the
+  # audio thread and on Core MIDI's thread.
+  GlowCore:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Core/glowcore.c
+      - path: Core/copies
+        excludes: ["*.h"]
+      - path: AU/glow_au.m
+    settings:
+      base:
+        GCC_C_LANGUAGE_STANDARD: c11
+        # -ffp-contract=off: with fused multiply-adds (clang's default on arm64) the sound is no longer the page's
+        # and the FM-1's to the last bit. -O2 in every configuration: a debug build must still play.
+        OTHER_CFLAGS: ["-ffp-contract=off", "-fno-common"]
+        GCC_OPTIMIZATION_LEVEL: "2"
+        SKIP_INSTALL: YES
+
+  # Swift's face on the engine: GlowEngine, the Audio Unit, the audio session, Core MIDI.
+  GlowKit:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Kit
+    dependencies:
+      - target: GlowCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.GlowKit
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+
+  GlowKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: KitTests
+      - path: Core/test/golden
+        buildPhase: resources
+    dependencies:
+      - target: GlowKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.GlowKitTests
+        GENERATE_INFOPLIST_FILE: YES
+
+  # AFTERGLOW for the iPhone. For now: the proof screen of step 1.
+  Afterglow:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - target: GlowKit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: AFTERGLOW
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.afterglow
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+schemes:
+  Afterglow:
+    build:
+      targets:
+        Afterglow: all
+        GlowKitTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - GlowKitTests

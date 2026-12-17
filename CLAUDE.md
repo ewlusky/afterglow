@@ -7,8 +7,8 @@ One sound engine, three products:
   and `app/ag_grid.c`.
 - `ipad/`: **ATELIER** (after ROLI Studio) and **AFTERGLOW for iPad** (after NOISE), the same C compiled to
   WebAssembly. Live test builds: evanlusky.com/atelier/ and /afterglow/ (site repo ewlusky/evanlusky.com, `public/`).
-- `apple/`: the **native iPhone and iPad apps** (Swift, an AUAudioUnit around the same engine). Started in draft PR 25
-  (GlowCore, `apple/Core`); paused on 15 Dec 2026 and to be resumed from that PR's head.
+- `apple/`: the **native iPhone and iPad apps** (Swift, an AUAudioUnit around the same engine): GlowCore (`apple/Core`,
+  C), GlowKit (`apple/Kit`, Swift) and a proof screen so far. `apple/README.md` says what each folder is.
 
 Plans, history and the owner's standing rules live in the owner's private repo `ewlusky/noisier-handoff`
 (START-HERE.md). Ask the owner for access if it is not attached.
@@ -19,6 +19,9 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   program in ROLI's LittleFoot VM.
 - `sh ipad/build.sh`, then the Node and browser tests listed in `ipad/README.md`. Page tests also run in WebKit on a
   Mac in CI (`.github/workflows/ipad.yml`, job `webkit`): layouts must pass there, not only in Chromium.
+- `sh apple/Core/test/run.sh plain` (also `asan`, `tsan`, `arm64`) and `sh apple/Core/tools/gen.sh --check` for the
+  native core; they need `sh ipad/build.sh` first only when the golden expectations are remade. Swift is built and
+  tested only in CI (`.github/workflows/apple.yml`, job `mac`, runner `xcode-27`): a cloud session has no Swift.
 - The FM-1 package is built only by `.github/workflows/fm1-build.yml` (it runs on every push to `main` and
   `claude/**`). Do not fetch the JieLi toolchain or AC79 SDK into a cloud session, and do not route around the proxy
   to get them. The package comes out of the job log (`@@FILE` base64 between markers, SHA-256 printed).

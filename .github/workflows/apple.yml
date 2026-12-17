@@ -1,0 +1,94 @@
+# AFTERGLOW and ATELIER as native apps (apple/): tests the engine's native core and builds the app.
+#   core   Linux: the core against the page's engine (golden scripts, to the last bit), under AddressSanitizer and
+#          ThreadSanitizer, and built for arm64 and run in qemu
+#   mac    a Mac with Xcode: the same C tests with Apple's compiler on Apple's chip; the Xcode project made by XcodeGen;
+#          the Audio Unit's tests in an iPhone simulator; AFTERGLOW built for a real device, unsigned
+# Nothing is signed here and no app is uploaded: a signed build carries device identifiers and never leaves TestFlight.
+# It releases nothing and writes nothing back to the repository.
+name: apple
+
+on:
+  push:
+    branches: ['main', 'claude/**']
+    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', '.github/workflows/apple.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (clang with its sanitizers, wasm-ld, the arm64 C library, qemu)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang lld libclang-rt-18-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+          sudo sysctl -w vm.mmap_rnd_bits=28   # (ThreadSanitizer cannot map its shadow with more)
+          clang --version | head -1
+      - name: The page's engine (the judge) still gives the committed expectations
+        run: |
+          sh ipad/build.sh > /dev/null
+          sha256sum ipad/dist/engine.wasm
+          node apple/Core/test/golden.mjs
+      - name: The generated files are what the engine's sources make
+        run: sh apple/Core/tools/gen.sh --check
+      - name: The native core against the page's engine
+        run: sh apple/Core/test/run.sh plain
+      - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer
+        run: sh apple/Core/test/run.sh asan
+      - name: The threads under ThreadSanitizer
+        run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
+      - name: Built for arm64 and run in qemu
+        run: sh apple/Core/test/run.sh arm64
+
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sw_vers
+          xcodebuild -version
+          clang --version | head -2
+          uname -m
+          brew install xcodegen
+      - name: The native core with Apple's compiler, on Apple's chip
+        run: sh apple/Core/test/run.sh plain
+      - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer
+        run: sh apple/Core/test/run.sh asan
+      - name: The threads under ThreadSanitizer
+        run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
+      - name: The Xcode project
+        run: cd apple && xcodegen generate
+      - name: The Audio Unit's tests in an iPhone simulator
+        run: |
+          set -o pipefail
+          cd apple
+          xcodebuild test -project Afterglow.xcodeproj -scheme Afterglow -derivedDataPath DerivedData \
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' 2>&1 | tee /tmp/test.log \
+            | grep -E "error|warning: (unre|var|imm)|Test (Case|Suite)|Executed|\*\* |BUILD|Testing (started|failed)" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
+      - name: AFTERGLOW for a real device (unsigned)
+        run: |
+          set -o pipefail
+          cd apple
+          xcodebuild build -project Afterglow.xcodeproj -scheme Afterglow -configuration Release -derivedDataPath DerivedData \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee /tmp/build.log \
+            | grep -E "error|\*\* |BUILD" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build.log
+          app=DerivedData/Build/Products/Release-iphoneos/Afterglow.app
+          du -sh "$app"
+          # each copy of the engine keeps what it may change in sections of its own: they are in the framework
+          otool -l "$app/Frameworks/GlowKit.framework/GlowKit" | grep -E "sectname __glow" | sort | uniq -c
+      - name: The logs when something failed
+        if: failure()
+        run: |
+          for f in /tmp/test.log /tmp/build.log; do [ -f "$f" ] && { echo "==== $f (the last 300 lines)"; tail -300 "$f"; }; done; true

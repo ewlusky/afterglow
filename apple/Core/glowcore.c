@@ -68,18 +68,45 @@ static int touched[PAIRS_MAX * 2];
 
 int glow_engines(void) { int n = glow_copies_n / 2; return n > PAIRS_MAX ? PAIRS_MAX : n; }
 
+/* A copy's sections are read and written whole, from their first byte to their last. AddressSanitizer puts guard bytes
+   between the globals in them and calls a read across those an overflow, so under it the bytes are moved one at a
+   time by code it does not watch (the guards' own bytes mean nothing: what they guard is kept elsewhere). */
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define GLOW_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(GLOW_ASAN)
+#define GLOW_ASAN 1
+#endif
+#ifdef GLOW_ASAN
+__attribute__((no_sanitize("address"))) static void sect_copy(unsigned char *d, const unsigned char *s, size_t n)
+{
+  volatile unsigned char *to = d; const volatile unsigned char *from = s;
+  for (size_t i = 0; i < n; i++) to[i] = from[i];
+}
+__attribute__((no_sanitize("address"))) static void sect_zero(unsigned char *d, size_t n)
+{
+  volatile unsigned char *to = d;
+  for (size_t i = 0; i < n; i++) to[i] = 0;
+}
+#else
+static void sect_copy(unsigned char *d, const unsigned char *s, size_t n) { memcpy(d, s, n); }
+static void sect_zero(unsigned char *d, size_t n) { memset(d, 0, n); }
+#endif
+
 /* a copy as it was when the program started: its zeros back, its starting values back */
 static int copy_fresh(int k)
 {
   const glow_engine *e = glow_copies[k];
   size_t nd = (size_t)(e->data_end - e->data), nb = (size_t)(e->bss_end - e->bss);
   if (!touched[k]) {
-    if (nd) { pristine[k] = (unsigned char *)malloc(nd); if (!pristine[k]) return 0; memcpy(pristine[k], e->data, nd); }
+    if (nd) { pristine[k] = (unsigned char *)malloc(nd); if (!pristine[k]) return 0; sect_copy(pristine[k], e->data, nd); }
     touched[k] = 1;
     return 1;
   }
-  memset(e->bss, 0, nb);
-  if (nd) memcpy(e->data, pristine[k], nd);
+  sect_zero(e->bss, nb);
+  if (nd) sect_copy(e->data, pristine[k], nd);
   return 1;
 }
 
