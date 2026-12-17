@@ -9,7 +9,11 @@
  *   packtest DIR fuzz N     the same zips and sound files, each damaged N different ways (bytes changed, cut short):
  *                           whatever they hold, reading them must end, and touch no memory that is not its own
  *                           (run.sh asan is where that shows)
- * No sound of anybody's is here: all of it is made up by packgold.mjs. */
+ *   packtest DIR real FOLDER   a person's own packs: DIR/expect.txt is what `node packgold.mjs DIR real FOLDER` wrote of
+ *                           the zips in FOLDER, which are read here and compared in the same way. Nothing is played and
+ *                           nothing written (test/real.sh does both halves; with test/nocopies.c the program needs no
+ *                           engine, and so builds for a Windows PC too).
+ * No sound of anybody's is here: all of it is made up by packgold.mjs, and a person's own stay where they are. */
 #include "glow_packs.h"
 enum { PE_SELECT = 3 };                              /* (app/ag_play.h: the track to select) */
 #include <math.h>
@@ -17,6 +21,10 @@ enum { PE_SELECT = 3 };                              /* (app/ag_play.h: the trac
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <wchar.h>
+#endif
 
 static int fails = 0;
 #define OK(c, ...) do { int ok_ = (c); printf("%s ", ok_ ? "ok  " : "FAIL"); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
@@ -88,7 +96,12 @@ static uint8_t *slurp(const char *dir, const char *name, size_t *n)
 {
   char path[1024];
   snprintf(path, sizeof path, "%s/%s", dir, name);
+#ifdef _WIN32
+  wchar_t wide[1024];                                /* (the judge's names are UTF-8; Windows' own fopen is not) */
+  FILE *f = MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 1024) ? _wfopen(wide, L"rb") : 0;
+#else
   FILE *f = fopen(path, "rb");
+#endif
   if (!f) return 0;
   fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
   uint8_t *b = (uint8_t *)malloc((size_t)sz + 1);
@@ -129,7 +142,7 @@ static void do_zip(const char *dir, const char *name)
   }
   snprintf(stem, sizeof stem, "%s", name);
   size_t sl = strlen(stem);
-  if (sl > 4 && !strcmp(stem + sl - 4, ".zip")) stem[sl - 4] = 0;
+  if (sl > 4 && stem[sl - 4] == '.' && (stem[sl - 3] | 32) == 'z' && (stem[sl - 2] | 32) == 'i' && (stem[sl - 1] | 32) == 'p') stem[sl - 4] = 0;
   scan = glow_scan_zip(zip, stem, &why);
   if (!scan) { say("scan fails"); end(); return; }
   say("packs %d", glow_scan_packs(scan)); end();
@@ -202,9 +215,10 @@ static void do_audio(const char *dir, const char *name)
 }
 
 /* ---- the judge's lines, a command at a time --------------------------------------------------------------------------- */
-static int compare(const char *dir)
+static int compare(const char *dir, const char *from, int real)   /* from: where the zips and sound files are */
 {
   size_t n = 0; lines want = { 0, 0, 0 };
+  int shown = 0, tpreps = 0, tmade = 0, trefused = 0, tbad = 0;
   char *text = (char *)slurp(dir, "expect.txt", &n);
   if (!text) { fprintf(stderr, "packtest: %s/expect.txt is not there (node apple/Core/test/packgold.mjs %s)\n", dir, dir); return 0; }
   for (size_t i = 0, j; i < n; i = j + 1) { for (j = i; j < n && text[j] != '\n'; j++) { } add(&want, text + i, j - i); }
@@ -216,12 +230,13 @@ static int compare(const char *dir)
     int j = i + 1, bad = -1;
     while (j < want.n && strncmp(want.l[j], "> ", 2)) j++;
     drop(&got);
-    if (!strncmp(c, "> zip ", 6)) { char *nm = unquote(c + 6, 0); snprintf(zname, sizeof zname, "%s", nm); do_zip(dir, nm); free(nm); }
+    if (!strncmp(c, "> zip ", 6)) { char *nm = unquote(c + 6, 0); snprintf(zname, sizeof zname, "%s", nm); do_zip(from, nm); free(nm); }
     else if (!strncmp(c, "> prepare ", 10)) { int pi = 0, si = 0; double budget = 0; sscanf(c + 10, "%d %d %lf", &pi, &si, &budget); do_prepare(pi, si, budget); }
-    else if (!strncmp(c, "> audio ", 8)) { char *nm = unquote(c + 8, 0); do_audio(dir, nm); free(nm); }
+    else if (!strncmp(c, "> audio ", 8)) { char *nm = unquote(c + 8, 0); do_audio(from, nm); free(nm); }
     else if (strncmp(c, "> ", 2)) { printf("FAIL expect.txt begins with something that is not a command: %s\n", c); fails++; break; }
     for (int k = 0; k < got.n || k < j - i - 1; k++) if (k >= got.n || k >= j - i - 1 || !same(got.l[k], want.l[i + 1 + k])) { bad = k; break; }
-    if (bad >= 0) {
+    if (bad >= 0 && real && ++shown > 40) fails++;    /* (of a person's hundreds of sounds, the first forty are enough to say) */
+    else if (bad >= 0) {
       const char *w = bad < j - i - 1 ? want.l[i + 1 + bad] : "(nothing more)", *g = bad < got.n ? got.l[bad] : "(nothing more)";
       size_t d = 0;
       while (w[d] && w[d] == g[d]) d++;
@@ -235,13 +250,17 @@ static int compare(const char *dir)
       preps = pbad = made = refused = 0;
       zips++; zok += bad < 0;
       if (bad < 0) printf("ok   %s: read as the page reads it (%d lines: its entries, packs, sounds, zones and what is left out)\n", c + 6, j - i - 1);
-    } else if (c[2] == 'p') { preps++; pbad += bad >= 0; if (got.n && !strcmp(got.l[got.n - 1], "fails")) refused++; else made++; }
+    } else if (c[2] == 'p') {
+      preps++; pbad += bad >= 0; tpreps++; tbad += bad >= 0;
+      if (got.n && !strcmp(got.l[got.n - 1], "fails")) refused++, trefused++; else made++, tmade++;
+    }
     else { audios++; abad += bad >= 0; }
     i = j;
   }
   if (preps) OK(!pbad, "     its sounds made ready %d times: %d as the page makes them, %d not made", preps, made - pbad, refused);
   OK(zips > 0 && zok == zips, "%d of %d zips read as the pages read them", zok, zips);
-  OK(audios > 0 && !abad, "%d sound files (FLAC, WAV, AIFF; whole, damaged, cut short) decoded as the pages decode them: %d differ", audios, abad);
+  if (real) OK(tpreps > 0 && !tbad, "their sounds made ready %d times in all: %d as the pages make them, to the last bit of every sample; %d not made, as on the pages; %d differ", tpreps, tmade - tbad, trefused, tbad);
+  else OK(audios > 0 && !abad, "%d sound files (FLAC, WAV, AIFF; whole, damaged, cut short) decoded as the pages decode them: %d differ", audios, abad);
   drop(&got); drop(&want); free(want.l);
   return 1;
 }
@@ -395,7 +414,7 @@ int packtest_run(const char *dir);
 int packtest_run(const char *dir)
 {
   fails = 0; decoder_calls = 0;
-  if (!compare(dir)) return 2;
+  if (!compare(dir, dir, 0)) return 2;
   plays(dir);
   printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
   return fails;
@@ -403,9 +422,10 @@ int packtest_run(const char *dir)
 #else
 int main(int argc, char **argv)
 {
-  if (argc < 2) { fprintf(stderr, "packtest DIR [fuzz N]\n"); return 2; }
+  if (argc < 2) { fprintf(stderr, "packtest DIR [fuzz N | real FOLDER]\n"); return 2; }
   if (argc >= 4 && !strcmp(argv[2], "fuzz")) fuzz(argv[1], atoi(argv[3]));
-  else { if (!compare(argv[1])) return 2; plays(argv[1]); }
+  else if (argc >= 4 && !strcmp(argv[2], "real")) { if (!compare(argv[1], argv[3], 1)) return 2; zip_shut(); }
+  else { if (!compare(argv[1], argv[1], 0)) return 2; plays(argv[1]); }
   free(linebuf); free(got.l);
   printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
   return fails ? 1 : 0;

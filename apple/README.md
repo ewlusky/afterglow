@@ -3,9 +3,9 @@
 The native iPhone and iPad apps: Swift on top of the same C engine the FM-1 and the web apps play. So far: the engine
 inside an Audio Unit inside an app, checked against the web engine to the last bit, and a ROLI Lightpad and a LUMI
 keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments, and a reader of a person's
-own sound packs, checked against the web apps' reader on made-up packs: a zip in the app's folder is a pack, and any
-of its sounds goes onto a track. There is no real app yet, only a proof screen, and nothing here has run on a real
-iPhone or iPad, with a real instrument or on a real pack.
+own sound packs, checked against the web apps' reader on made-up packs and on one person's twenty real ones: a zip in
+the app's folder is a pack, and any of its sounds goes onto a track. There is no real app yet, only a proof screen, and
+nothing here has run on a real iPhone or iPad or with a real instrument.
 
 | Folder | What |
 |---|---|
@@ -138,6 +138,14 @@ under AddressSanitizer) and wants no crash, no read past a file's end and no end
 the repository but the two programs. The same comparison runs once more inside the iPhone simulator, on the reader as
 Xcode builds it for a device (`KitTests/LibraryTests.swift`; `mac-app` makes the packs into `apple/Made/Packs` first).
 
+A person's own packs are judged where they lie, by the same two programs: `sh apple/Core/test/real.sh FOLDER` has the
+pages' code and GlowCore's read every zip in `FOLDER` and compares them in the same way (what each zip holds, and every
+sound made ready, to the last bit of every sample; with shares such as `0.6,0.3,0.1` after the folder, also at those
+shares of each sound's size, to see it give way). It writes nothing to the folder, keeps the pages' answers outside
+the repository and removes them afterwards, and says counts. It builds no engine (`test/nocopies.c`), so the same
+files make a Windows program with a cross-compiler for a PC that has none: the script's first lines say how.
+`run.sh plain` runs it over the made-up packs, so it stays in working order.
+
 The build needs `-ffp-contract=off`: with fused multiply-adds (clang's default on arm64) the sound is no longer
 bit-identical to the page's.
 
@@ -150,8 +158,9 @@ bit-identical to the page's.
   met the pretend one. Not known: the names the instruments come with over Bluetooth on iOS, whether a LUMI answers a
   single setting being asked back (the driver does not depend on it), and a Lightpad snapped onto a LUMI (one port,
   two blocks: the LUMI is found, the Lightpad is not driven).
-- A real pack. The reader has only met made-up ones. A person's own packs are checked on their own machine, both
-  readers side by side, and stay there.
+- More than one person's packs. Both readers have read the owner's twenty (on his PC, where they stayed: 167 sounds
+  that play, the same in both to the last bit, also when given less memory), and made-up ones. Sounds that are synth
+  settings with no samples are left out by both, and so are sounds whose samples lie in another zip of the library.
 - The library on a device: the Files app and a cable filling the folder, a zip opened from another app, how long a
   large sound takes to decode, and how much memory the slots may really take on an iPhone (a sound is held in memory
   whole; a file of decoded samples mapped from disk would be the way past that).

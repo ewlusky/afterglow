@@ -5,6 +5,12 @@
 // every kind of deflate block, an .sfz full of traps, kits named awkwardly, a sound too large for its slot).
 //   node apple/Core/test/packgold.mjs DIR     writes the zips, the sound files and DIR/expect.txt
 // Nothing is kept in the repository: run.sh makes them anew each time, with whatever Node is at hand.
+//   node apple/Core/test/packgold.mjs DIR real FOLDER [SHARES]
+//                                             a person's own packs: every zip in FOLDER read by the pages' code and
+//                                             DIR/expect.txt written for `packtest DIR real FOLDER`. Nothing is written
+//                                             to FOLDER, and DIR is theirs to keep off any repository (test/real.sh).
+//                                             Each sound is made ready at the page's budget, and at SHARES of its own
+//                                             size besides (say 0.45,0.12) to see it give way.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // expect.txt, a line each: "> ..." is what packtest is to do (> zip NAME, > prepare PACK SOUND BUDGET, > audio NAME),
@@ -13,6 +19,7 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
+import { fileURLToPath } from 'url';
 import { openZip } from '../../../ipad/core/zip.js';
 import { scanZip, packFiles, audioInfo, slotPlan, zoneKey } from '../../../ipad/core/packs.js';
 import { cut, momentaryMax, melodicSound, kitSound, packSound, packZones, BUDGET } from '../../../ipad/core/library.js';
@@ -20,11 +27,14 @@ import { decodeFlac, isFlac } from '../../../ipad/core/flac.js';
 import { makeFixtures, bufferSource, nodeInflate, wav, flac, FLAC_CASES } from '../../../ipad/test/fixtures.mjs';
 import { made, hex } from './made.mjs';
 
-const dir = process.argv[2];
-if (!dir) { console.error('packgold.mjs DIR'); process.exit(2); }
+const dir = process.argv[2], real = process.argv[3] === 'real' ? process.argv[4] : null;
+if (!dir || (process.argv[3] && !real)) { console.error('packgold.mjs DIR [real FOLDER [SHARES]]'); process.exit(2); }
 fs.mkdirSync(dir, { recursive: true });
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const lines = [];
+// what was found, counted (said at the end for a person's own packs)
+const tally = { packs: 0, sounds: 0, kits: 0, zones: 0, skipped: {}, asked: 0, made: 0, large: 0, unread: 0, mono: 0, firm: 0, short: 0, bytes: 0, most: 0 };
+const count = (o, k) => { o[k] = (o[k] || 0) + 1; };
 
 // ---------------------------------------------------------------- how things are written down -------------------
 const q = (s) => '"' + String(s).replace(/[\\"]/g, '\\$&').replace(/[\x00-\x1f\x7f]/g, (c) => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0')) + '"';
@@ -334,7 +344,7 @@ function hardZip() {                              // a zip written the hard ways
 }
 
 // ---------------------------------------------------------------- what the pages' code answers ------------------
-async function zipLines(name, buf) {
+async function zipLines(name, buf, shares = [0.9, 0.7, 0.45, 0.3, 0.12]) {
   lines.push(`> zip ${q(name)}`);
   let zip;
   try { zip = await openZip(bufferSource(buf), nodeInflate); } catch (e) { lines.push(`no ${q(e.message)}`); return; }
@@ -349,7 +359,10 @@ async function zipLines(name, buf) {
   lines.push(`packs ${packs.length}`);
   for (const p of packs) {
     lines.push(`pack ${q(p.id)} ${q(p.name)} ${p.kind} ${p.sounds.length} ${p.skipped.length}`);
+    tally.packs++;
+    for (const k of p.skipped) count(tally.skipped, k.why.startsWith('its samples (') ? 'its samples are not in this pack' : k.why);
     for (const s of p.sounds) {
+      tally.sounds++; tally.kits += s.kind === 'kit'; tally.zones += s.zones.length;
       lines.push(`sound ${q(s.id)} ${q(s.pack)} ${q(s.name)} ${s.kind === 'kit' ? 1 : 0} ${s.cat} ${hex6(s.col[0])} ${hex6(s.col[1])} ${q(s.tags)} ${q(s.desc)} ${opt(s.release)} ${s.zones.length}`);
       for (const z of s.zones) lines.push(`zone ${q(z.f)} ${num(z.lokey)} ${num(z.hikey)} ${num(z.root)} ${num(z.lovel)} ${num(z.hivel)} ${num(z.tune)} ${num(z.vol)} ${num(z.off || 0)} ` +
         `${opt(z.end)} ${opt(z.ls)} ${opt(z.le)} ${z.pad == null ? '-' : z.pad} ${z.pcol == null ? '-' : hex6(z.pcol)} ${q(z.name || '')}`);
@@ -363,7 +376,7 @@ async function zipLines(name, buf) {
     for (const n of packFiles(p)) { let a = null; try { a = audioInfo((await zip.bytes(n)).subarray(0, 65536)); } catch (e) { /* (it fails again below) */ } if (a) meta[n] = [a.rate, a.frames, a.ch]; }
     for (let si = 0; si < p.sounds.length; si++) {
       const s = p.sounds[si], full = slotPlan(s.zones, meta, BUDGET).bytes;
-      const budgets = [BUDGET, ...[0.9, 0.7, 0.45, 0.3, 0.12].map((k) => Math.round(full * k))];
+      const budgets = [BUDGET, ...shares.map((k) => Math.round(full * k))];
       for (const budget of budgets) await prepareLines(zip, pi, si, s, meta, budget);
     }
   }
@@ -372,7 +385,9 @@ async function prepareLines(zip, pi, si, s, meta, budget) {
   lines.push(`> prepare ${pi} ${si} ${budget}`);
   const plan = slotPlan(s.zones, meta, budget), zones = plan.zones, mono = plan.mono;
   lines.push(`plan ${zones.length} ${+mono} ${+plan.firm} ${num(plan.cap)} ${num(plan.bytes)} ${+plan.fits}`);
-  if (!plan.fits) { lines.push('fails'); return; }
+  const whole = budget === BUDGET;                // (the counts are of the page's own budget)
+  if (whole) tally.asked++;
+  if (!plan.fits) { lines.push('fails'); if (whole) tally.large++; return; }
   const samples = [], at = new Map(), byFile = new Map();
   for (const z of zones) {
     const k = zoneKey(z);
@@ -386,8 +401,9 @@ async function prepareLines(zip, pi, si, s, meta, budget) {
       const ab = decode(await zip.bytes(f));
       for (const z of zs) samples[at.get(zoneKey(z))] = cut(ab, z, mono);
     }
-  } catch (e) { lines.push('fails'); return; }
+  } catch (e) { lines.push('fails'); if (whole) tally.unread++; return; }
   const bytes = samples.reduce((n, m) => n + m.data.byteLength, 0), kit = s.kind === 'kit';
+  if (whole) { tally.made++; tally.mono += !!mono; tally.firm += !!plan.firm; tally.short += !!plan.cap; tally.bytes += bytes; tally.most = Math.max(tally.most, bytes); }
   let lu = -200;
   if (kit) for (const z of zones) lu = Math.max(lu, momentaryMax(samples[at.get(zoneKey(z))]) + (z.vol || 0));
   else {
@@ -427,41 +443,63 @@ function cafOf(a) {
   return b;
 }
 
-const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip() };
-zips['Host.zip'] = zipOf([['Host Keys/Host Keys.sfz', '<region> sample=tone.caf pitch_keycenter=60\n'], ['Host Keys/tone.caf', cafOf(tone(4000, 1, 44100, 100, 0, 77))]]);
-const whole = zips['Test Pack.zip'];
-zips['Not A Zip.zip'] = Buffer.from('this is not a zip file at all, only some text that is long enough');
-zips['Cut Short.zip'] = whole.subarray(0, whole.length >> 1);
-zips['Bad Directory.zip'] = (() => { const b = Buffer.from(whole), cd = b.readUInt32LE(b.length - 22 + 16); b[cd + 200] ^= 0xff; b[cd] = 0; return b; })();
-zips['No Locator.zip'] = (() => { const b = Buffer.from(whole); b.writeUInt16LE(0xffff, b.length - 22 + 10); b.writeUInt16LE(0xffff, b.length - 22 + 8); return b; })();
-zips['Broken Text.zip'] = zipOf([['A/A.manifest', '<SoundPack name="A"/>', { raw: Buffer.from([0xff, 0xff, 0xff]), usize: 20 }]]);
-zips['Bad Json.zip'] = zipOf([['renders.json', '{"Kit": {"pads": [1, 2,]}}']]);
-zips['Empty.zip'] = zipOf([]);
-for (const [n, b] of Object.entries(zips)) { fs.writeFileSync(path.join(dir, n), b); await zipLines(n, b); }
+if (real) {
+  // A person's own packs. Only expect.txt is written, a zip at a time (the answers of one are gone from memory before
+  // the next is read), and what is said aloud is counts: no name of a sound, nothing of what is in one.
+  const out = path.join(dir, 'expect.txt'), shares = (process.argv[5] || '').split(',').filter(Boolean).map(Number);
+  const names = fs.readdirSync(real).filter((n) => /\.zip$/i.test(n)).sort();
+  fs.writeFileSync(out, '');
+  let total = 0, n = 0;
+  for (const name of names) {
+    const t0 = Date.now(), before = { ...tally };
+    await zipLines(name, fs.readFileSync(path.join(real, name)), shares);
+    fs.appendFileSync(out, lines.join('\n') + '\n');
+    total += lines.length; lines.length = 0;
+    console.log(`packgold: ${++n} of ${names.length}: ${tally.packs - before.packs} pack(s), ${tally.sounds - before.sounds} sounds, ${tally.made - before.made} made ready, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  }
+  const mb = (b) => (b / 1048576).toFixed(1) + ' MB';
+  console.log(`packgold: ${names.length} zips of a person's own read by the pages' code: ${total} lines for packtest in ${dir}`);
+  console.log(`  packs ${tally.packs}; sounds ${tally.sounds} (${tally.kits} kits, ${tally.zones} zones); left out ${Object.values(tally.skipped).reduce((a, b) => a + b, 0)}`);
+  for (const [why, k] of Object.entries(tally.skipped).sort((a, b) => b[1] - a[1])) console.log(`    ${k} x ${why}`);
+  console.log(`  at the page's budget (${mb(BUDGET)} a sound): ${tally.made} of ${tally.asked} made ready; ${tally.large} too large even shortened, ${tally.unread} with a sample that does not read`);
+  console.log(`  of those made: ${tally.mono} as mono, ${tally.firm} their firm layer only, ${tally.short} with long notes shortened; ${mb(tally.bytes)} in all, the largest ${mb(tally.most)}`);
+} else {
+  const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip() };
+  zips['Host.zip'] = zipOf([['Host Keys/Host Keys.sfz', '<region> sample=tone.caf pitch_keycenter=60\n'], ['Host Keys/tone.caf', cafOf(tone(4000, 1, 44100, 100, 0, 77))]]);
+  const whole = zips['Test Pack.zip'];
+  zips['Not A Zip.zip'] = Buffer.from('this is not a zip file at all, only some text that is long enough');
+  zips['Cut Short.zip'] = whole.subarray(0, whole.length >> 1);
+  zips['Bad Directory.zip'] = (() => { const b = Buffer.from(whole), cd = b.readUInt32LE(b.length - 22 + 16); b[cd + 200] ^= 0xff; b[cd] = 0; return b; })();
+  zips['No Locator.zip'] = (() => { const b = Buffer.from(whole); b.writeUInt16LE(0xffff, b.length - 22 + 10); b.writeUInt16LE(0xffff, b.length - 22 + 8); return b; })();
+  zips['Broken Text.zip'] = zipOf([['A/A.manifest', '<SoundPack name="A"/>', { raw: Buffer.from([0xff, 0xff, 0xff]), usize: 20 }]]);
+  zips['Bad Json.zip'] = zipOf([['renders.json', '{"Kit": {"pads": [1, 2,]}}']]);
+  zips['Empty.zip'] = zipOf([]);
+  for (const [n, b] of Object.entries(zips)) { fs.writeFileSync(path.join(dir, n), b); await zipLines(n, b); }
 
-fs.writeFileSync(path.join(dir, 'Odd Stored.zip'), oddZip(true));   // (for packtest's damage: its texts lie open in it)
-for (const c of FLAC_CASES) audioLines(`${c.name}.flac`, fs.readFileSync(path.join(here, '../../../ipad/test/flac', `${c.name}.flac`)));
-{
-  const good = fs.readFileSync(path.join(here, '../../../ipad/test/flac/stereo16-mid-side.flac'));
-  const hurt = Buffer.from(good); hurt[hurt.length >> 1] ^= 0x5a;         // (a frame whose check fails is left out)
-  audioLines('hurt.flac', hurt);
-  audioLines('cut.flac', good.subarray(0, Math.floor(good.length * 0.6)));
-  const t = tone(5000, 2, 48000, 64, 0, 9);
-  audioLines('verbatim.flac', flac(t));
-  for (const k of ['i8', 'i16', 'i24', 'i32', 'f32', 'f64']) audioLines(`${k}.wav`, wavOf(t, k));
-  audioLines('ext24.wav', wavOf(t, 'i24', { ext: true }));
-  audioLines('extf32.wav', wavOf(tone(700, 1, 96000, 31, 0, 2), 'f32', { ext: true }));
-  audioLines('listed.wav', wavOf(tone(900, 1, 11025, 25, 0, 3), 'i16', { before: 'INFOabc' }));
-  audioLines('streamed.wav', wavOf(tone(800, 2, 44100, 40, 0, 4), 'i16', { says: 0x3fffffff }));
-  audioLines('three.wav', wavOf(tone(600, 3, 44100, 30, 0, 5), 'i16'));
-  audioLines('cut.wav', wavOf(t, 'i16').subarray(0, 44 + 4001));
-  audioLines('m16.aiff', aiffOf(tone(3000, 1, 44100, 70, 0, 6), 16));
-  audioLines('s24.aiff', aiffOf(tone(3000, 2, 48000, 70, 0, 7), 24, null, 6));
-  audioLines('m8.aiff', aiffOf(tone(1000, 1, 22050, 44, 0, 8), 8));
-  audioLines('sowt.aifc', aiffOf(tone(2000, 2, 44100, 90, 0, 9), 16, 'sowt'));
-  audioLines('fl32.aifc', aiffOf(tone(2000, 1, 32000, 90, 0, 10), 32, 'fl32'));
-  audioLines('none.aifc', aiffOf(tone(2000, 1, 44100, 90, 0, 11), 16, 'NONE'));
-  audioLines('not.ogg', Buffer.from('OggS and then nothing that is sound'));
+  fs.writeFileSync(path.join(dir, 'Odd Stored.zip'), oddZip(true));   // (for packtest's damage: its texts lie open in it)
+  for (const c of FLAC_CASES) audioLines(`${c.name}.flac`, fs.readFileSync(path.join(here, '../../../ipad/test/flac', `${c.name}.flac`)));
+  {
+    const good = fs.readFileSync(path.join(here, '../../../ipad/test/flac/stereo16-mid-side.flac'));
+    const hurt = Buffer.from(good); hurt[hurt.length >> 1] ^= 0x5a;         // (a frame whose check fails is left out)
+    audioLines('hurt.flac', hurt);
+    audioLines('cut.flac', good.subarray(0, Math.floor(good.length * 0.6)));
+    const t = tone(5000, 2, 48000, 64, 0, 9);
+    audioLines('verbatim.flac', flac(t));
+    for (const k of ['i8', 'i16', 'i24', 'i32', 'f32', 'f64']) audioLines(`${k}.wav`, wavOf(t, k));
+    audioLines('ext24.wav', wavOf(t, 'i24', { ext: true }));
+    audioLines('extf32.wav', wavOf(tone(700, 1, 96000, 31, 0, 2), 'f32', { ext: true }));
+    audioLines('listed.wav', wavOf(tone(900, 1, 11025, 25, 0, 3), 'i16', { before: 'INFOabc' }));
+    audioLines('streamed.wav', wavOf(tone(800, 2, 44100, 40, 0, 4), 'i16', { says: 0x3fffffff }));
+    audioLines('three.wav', wavOf(tone(600, 3, 44100, 30, 0, 5), 'i16'));
+    audioLines('cut.wav', wavOf(t, 'i16').subarray(0, 44 + 4001));
+    audioLines('m16.aiff', aiffOf(tone(3000, 1, 44100, 70, 0, 6), 16));
+    audioLines('s24.aiff', aiffOf(tone(3000, 2, 48000, 70, 0, 7), 24, null, 6));
+    audioLines('m8.aiff', aiffOf(tone(1000, 1, 22050, 44, 0, 8), 8));
+    audioLines('sowt.aifc', aiffOf(tone(2000, 2, 44100, 90, 0, 9), 16, 'sowt'));
+    audioLines('fl32.aifc', aiffOf(tone(2000, 1, 32000, 90, 0, 10), 32, 'fl32'));
+    audioLines('none.aifc', aiffOf(tone(2000, 1, 44100, 90, 0, 11), 16, 'NONE'));
+    audioLines('not.ogg', Buffer.from('OggS and then nothing that is sound'));
+  }
+  fs.writeFileSync(path.join(dir, 'expect.txt'), lines.join('\n') + '\n');
+  console.log(`packgold: ${Object.keys(zips).length} zips and their sounds read by the pages' code: ${lines.length} lines for packtest in ${dir}`);
 }
-fs.writeFileSync(path.join(dir, 'expect.txt'), lines.join('\n') + '\n');
-console.log(`packgold: ${Object.keys(zips).length} zips and their sounds read by the pages' code: ${lines.length} lines for packtest in ${dir}`);
