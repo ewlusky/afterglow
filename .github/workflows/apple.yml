@@ -43,6 +43,8 @@ jobs:
           node apple/Core/test/golden.mjs
       - name: The generated files are what the engine's sources make
         run: sh apple/Core/tools/gen.sh --check
+      - name: Every required-reason API the app calls is in its privacy manifest
+        run: sh apple/tools/privacy.sh
       - name: The native core against the page's engine
         run: sh apple/Core/test/run.sh plain
       - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer (each made-up pack damaged 400 ways)
@@ -103,6 +105,8 @@ jobs:
           grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build.log
           app=DerivedData/Build/Products/Release-iphoneos/Afterglow.app
           du -sh "$app"
+          # App Store Connect refuses an app without its privacy manifest (ITMS-91053)
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
           # each copy of the engine keeps what it may change in sections of its own: they are in the framework
           otool -l "$app/Frameworks/GlowKit.framework/GlowKit" | grep -E "sectname __glow" | sort | uniq -c
       - name: What failed, with what stands around it
