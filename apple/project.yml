@@ -58,6 +58,7 @@ targets:
       - path: Kit
     dependencies:
       - target: GlowCore
+        link: true          # (XcodeGen links a static library into an app by itself, into a framework only when told)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.GlowKit

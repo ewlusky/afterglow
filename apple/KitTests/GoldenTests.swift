@@ -303,8 +303,8 @@ final class GoldenTests: XCTestCase {
     }
   }
 
-  func testTheEngineAnswersTheScreens() throws {
-    try autoreleasepool {
+  func testTheEngineAnswersTheScreens() {
+    autoreleasepool {
       guard let engine = GlowEngine() else { XCTFail("the engine opens"); return }
       XCTAssertEqual(engine.quantum, 32)
       XCTAssertGreaterThanOrEqual(engine.soundCount, 31)
