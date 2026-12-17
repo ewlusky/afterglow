@@ -139,7 +139,10 @@ OSStatus glow_au_render(const glow_au *k, const AudioTimeStamp *ts, uint32_t fra
   } else {
     const int64_t t0 = (ts->mFlags & kAudioTimeStampSampleTimeValid) ? (int64_t)ts->mSampleTime : 0;
     for (const AURenderEvent *e = events; e; e = e->head.next) {
-      int64_t off = e->head.eventSampleTime - t0;
+      /* an event at AUEventSampleTimeImmediate + n is n frames into this buffer, whatever the time stamp says */
+      const int64_t at = e->head.eventSampleTime;
+      int64_t off = at >= (int64_t)AUEventSampleTimeImmediate && at < (int64_t)AUEventSampleTimeImmediate + (1 << 30)
+                    ? at - (int64_t)AUEventSampleTimeImmediate : at - t0;
       if (off < 0) off = 0;
       if (off >= (int64_t)frames) off = (int64_t)frames - 1;
       if (e->head.eventType == AURenderEventMIDI) {

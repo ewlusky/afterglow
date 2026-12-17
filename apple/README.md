@@ -105,7 +105,16 @@ sh ipad/build.sh                    # the page's engine (wasm): the judge
 node apple/Core/test/golden.mjs     # the judge still gives the committed expectations
 sh apple/Core/test/run.sh plain     # the native build against them (also: asan, tsan, arm64); needs Node too
 sh apple/Core/tools/gen.sh --check  # the generated files are what the sources make
+sh apple/tools/privacy.sh           # every required-reason API the app calls is in its privacy manifest
 ```
+
+### Privacy manifest
+
+`App/PrivacyInfo.xcprivacy` says the app tracks nobody and collects nothing, and gives Apple's reason for each
+"required reason" API it calls: UserDefaults (a LUMI's own settings, CA92.1), file timestamps (when a zip in Documents
+changed, C617.1) and the boot-time clock (CLOCK_MONOTONIC for the instruments, 35F9.1). App Store Connect refuses an
+upload (ITMS-91053) that calls one not listed there, even for TestFlight. `tools/privacy.sh` (CI, `core`) fails when the
+code calls a kind the manifest does not name, and `mac-app` checks that the device build carries the file.
 
 `run.sh` also runs `test/rolitest.c`: a pretend Lightpad (the web apps' `ipad/test/fakepad.mjs` in C) and a pretend
 LUMI keyboard that answers as a real ROLI Piano M did, with every SysEx carried as Core MIDI carries it. The Lightpad's
