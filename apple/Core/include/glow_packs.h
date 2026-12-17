@@ -77,8 +77,9 @@ typedef struct glow_pzone {
   int32_t pcol;                        /* its colour, 0xRRGGBB */
   char name[12];                       /* its name, at most 8 letters */
 } glow_pzone;
-/* a synth voice: what the engine's sound is, but for its name, colours and level (glow_pack_prepare gives those) */
-typedef struct glow_pvoice { uint8_t sound[GLOW_SOUND_BYTES], synth[GLOW_SYNTH_BYTES]; } glow_pvoice;
+/* a synth voice: what the engine's sound is, but for its name, colours and level (glow_pack_prepare gives those),
+   and the zip's entry it was read from (its preset) */
+typedef struct glow_pvoice { uint8_t sound[GLOW_SOUND_BYTES], synth[GLOW_SYNTH_BYTES]; int32_t file; } glow_pvoice;
 typedef struct glow_psound {
   const char *id, *pack, *name, *tags, *desc;
   int32_t kit, cat;

@@ -111,9 +111,30 @@ envelopes, one LFO, eight routes, three macros), so a preset is not run as it is
 state of touch, by laws measured on the original (what a level, a time, a cutoff, a curve and a connection's weight
 mean, and how connections to one number combine), and asked one question at a time: what is heard at a typical touch,
 and what changes when the strike, the pressure, the slide, the lift, a macro, an envelope or an LFO moves alone. Each
-change that matters becomes the engine's own means for it, the eight strongest as routes, the three busiest macros
-kept with their names. What does not fit is left out: a third oscillator that is neither a unison pair nor a sub,
-ring modulation, the second filter, comb and notch filters, the bit crusher and the equaliser.
+change that matters becomes the engine's own means for it, eight of them as routes (what the playing hand does
+first: the strongest of the pressure, the slide and the strike, then one for each of the three busiest macros, kept
+with their names, then the pressure's and the slide's second), the rest left out.
+
+The engine has one envelope for the level and a preset up to five, any of them on any oscillator's level, added or
+one upon the other, of four kinds (one plays its course once, one goes round while the key is down). So the level is
+followed through a whole note, every envelope where it is at each moment, and the engine's attack, fall, stay and
+release are those whose curve passes where that one does. Of what is wired otherwise than the engine is, this much is
+read: two filters one after the other (the engine's is the one that shapes the sound; the other, if it is a low-pass,
+is as far as it ever opens) or side by side; a filter that is switched off; the noise's own filter; ring modulation
+(as a tone at the difference of the two oscillators); a slide counted from where the finger came down or from the
+key's edge; the key on a number by a curve that adds, scales or limits; three oscillators of which two are a unison
+pair (the pair is the engine's first oscillator and its partner, wherever the third is); FM only where its carrier
+is one of the loud ones (a louder oscillator is not given up for a little of it). What does not fit is left out: a
+third oscillator that is neither a unison partner nor a sub, oscillators whose levels follow different envelopes (one
+curve for all, their parts as in the body of a note), pressure or slide on an attack or a fall (the engine sets both
+as a note starts, when no finger has moved yet), comb and notch filters, the bit crusher and the equaliser.
+
+What the engine learned for these voices (in native builds only, as the slots are): a route to where the level's
+envelope stays under a held key (`D_SUS`: the pressure that holds a struck sound up, which most plucked sounds of
+the packs have); a route whose source waits (`sq` 2 to 9: nothing for so many tenths of its way, then straight to
+all of it, as most of the originals' pressure curves are drawn: half a press does nothing); a route that takes a
+slide either way alike, or one way only (`sq` bits 4 and 5); a release that goes by the pressure and the slide the
+finger had as it left; and a voice set up to four octaves from the key (a sampled sound: two).
 
 The engine got a second kind of slot for it (`ag_pcm_slot_synth`, in native builds only: `AG_SYNTH_SLOTS`; the web
 build's `engine.wasm` and the FM-1 package do not move): a slot's sound may be a synth voice instead of samples
@@ -122,10 +143,15 @@ on an engine nobody hears (middle C, a firm touch that presses on) and brings it
 that needs one of the build's two engines to be free, and the app runs one. In a pack's list a synth sound stands
 where the pack has it (`glow_psound.voice`, `GlowPackSound.isSynth`).
 
-No preset of anybody's is in the repository: the tests make their own (`packgold.mjs`, "Synth Pack"), a page's answer
-for each is that it is left out, and `packtest.c` checks the voices on their own (what each became, that it plays as
-loud as the sampled sound beside it, that pressure does what the preset says). How close a translated sound comes to
-the original is judged only where a person's packs and ROLI's own player are: on their PC.
+No preset of anybody's is in the repository: the tests make their own (`packgold.mjs`, "Synth Pack" and, one preset
+for each way of wiring the reader knows, "Synth Ways"), a page's answer for each is that it is left out, and
+`packtest.c` checks the voices on their own (what each became, that it plays as loud as the sampled sound beside it,
+that pressure does what the preset says, on an engine too). Every law in the reader was measured on the original with
+made-up presets, and a new one gets its made-up preset and its check. How close a translated sound comes to the
+original is judged only where a person's packs and ROLI's own player are, on their PC: `tools/voices.c` plays every
+synth voice of a folder of packs into files, each with the same eight touches (`sh tools/voices.sh OUT win` builds it
+for a Windows PC; `voices read PRESET` says what the reader made of one preset and how it came to it), for whoever
+has the original to play it the same touches and hold the two against each other.
 
 Only made-up sounds are in the tests. No ROLI audio and nobody's pack is in this repository or in what it builds.
 
@@ -229,8 +255,9 @@ bit-identical to the page's.
 - More than one person's packs. Both readers have read the owner's twenty (on his PC, where they stayed: 167 sounds
   that play, the same in both to the last bit, also when given less memory), and made-up ones. Sounds whose samples
   lie in another zip of the library are left out by both.
-- How close a pack's synth sounds come to the originals. The translation has met made-up presets only; each of the
-  owner's 72 is still to be held against ROLI's own player on his PC, by ear and by measure. A sampled preset's own
+- How close a pack's synth sounds come to the originals. The owner's 72 have been held against ROLI's own player on
+  his PC by measure, seven times, the reader corrected after each: all 72 play, and two are the same on every count
+  (tone, pitch, the level through a note, what each touch does). No ear has judged them. A sampled preset's own
   wiring (its filter, envelopes and connections around the samples) is not read at all yet: every sampled sound gets
   the same routes.
 - The library on a device: the Files app and a cable filling the folder, a zip opened from another app, how long a

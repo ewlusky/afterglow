@@ -28,8 +28,12 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   against the pages' own in `test/packtest.c`: `test/packgold.mjs` makes the made-up packs and the pages' answers
   afresh each run, so `run.sh` needs Node); they need `sh ipad/build.sh` first only when the golden expectations are
   remade. A change to how the pages read a pack (`ipad/core`) is made in `apple/Core/glow_packs.c` too. A synth voice
-  is tested apart (`packtest.c` `voices`, on the made-up "Synth Pack"): a page leaves such a sound out, and `packtest`
-  prints it as the page's own line, so the comparison with the pages stays whole. Swift is built and
+  is tested apart (`packtest.c` `voices` and `ways`, on the made-up "Synth Pack" and "Synth Ways"): a page leaves such
+  a sound out, and `packtest` prints it as the page's own line, so the comparison with the pages stays whole. What the
+  reader knows of the synthesizer those presets were made for was measured on it with made-up presets: a new law gets
+  a made-up preset in "Synth Ways" and a check. `apple/Core/tools/voices.c` plays every synth voice of a folder of
+  packs into files, to be held against the original where a person's packs are (`sh apple/Core/tools/voices.sh OUT
+  win` builds it for a Windows PC; `voices read PRESET` says how the reader came to one voice). Swift is built and
   tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift.
   On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
   their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`

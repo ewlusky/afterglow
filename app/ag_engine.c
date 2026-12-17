@@ -218,6 +218,9 @@ typedef struct {
   float f1, f2, f3, f4;                                   /* the filter (two stages) */
   float ck, ca1, ca2, ca3; int cset;                      /* its last coefficients */
   float e1, e2, a1i, d1c, r1c, sus1, a2i, d2c, r2c, sus2; /* the envelopes (envelope 2 at the control rate) */
+#ifdef AG_SYNTH_SLOTS
+  float q1, susn;                                         /* (a sound with SUS) how much of the fall is left; where the level stays now */
+#endif
   float lph, lsh, t, vph, tph;                            /* the LFO, its sample-and-hold, the time, the vibrato and tremolo */
   float g, gl, gr, sc, sd, sr;                            /* the last step's gains and sends */
   /* a drum */
@@ -532,13 +535,29 @@ static float space_g = 1.0f;                              /* SPACE: the sends' s
 
 static const ag_sound *track_sound(int t) { return SND(ag_prm.tr[t & 3].sound); }
 static int is_bi(int src) { return src == S_SLIDE || (src >= S_M1 && src <= S_KEY) || src == S_RAND || src == S_LFO; }
+#ifdef AG_SYNTH_SLOTS
+/* (a slot's synth voice) more ways for a route to take its source. In sq's low four bits, 2 to 9: a source that
+   waits (nothing for so many tenths of its way, then straight to all of it). In its bits 4 and 5, of a source that
+   goes both ways: only how far it is from its middle (1), only its upper half (2), only its lower (3). */
+static float bent(float x, int sq)
+{
+  int side = sq >> 4, k = sq & 15;
+  if (side == 1) x = f_abs(x); else if (side == 2) x = x > 0 ? x : 0.0f; else if (side == 3) x = x < 0 ? -x : 0.0f;
+  if (k > 1) { float w = 0.1f * (float)k, m = f_abs(x) - w; return m > 0 ? (x < 0 ? -m : m) / (1.0f - w) : 0.0f; }
+  return k ? x * f_abs(x) : x;
+}
+#endif
 static float route_sum(const ag_sound *s, int dst, const float *src)   /* one destination, from every route to it */
 {
   float d = 0;
   for (int r = 0; r < AG_ROUTES; r++) {
     const ag_route *rt = &s->rt[r];
     if (!rt->amt || rt->dst != dst) continue;
-    float x = src[rt->src]; if (rt->sq) x = x * f_abs(x);
+    float x = src[rt->src];
+#ifdef AG_SYNTH_SLOTS
+    if (rt->sq > 1) x = bent(x, rt->sq); else
+#endif
+    if (rt->sq) x = x * f_abs(x);
     d += (float)rt->amt * 0.01f * x;
   }
   return d;
@@ -559,6 +578,9 @@ static void env_times(voice *v)                            /* the envelopes' rat
   v->d1c = f_coef((s->d > 0 ? s->d : 0.5f) * kd * 0.4f, SR);
   v->sus1 = s->s;
   v->r1c = f_coef((s->r < 0.004f ? 0.004f : s->r) * 0.4f, SR);
+#ifdef AG_SYNTH_SLOTS
+  v->q1 = 1.0f; v->susn = f_clamp(s->s + route_sum(s, D_SUS, src), 0.0f, 1.0f);
+#endif
   float a2 = s->a2 * ka; if (a2 < 0.0005f) a2 = 0.0005f;
   v->a2i = (float)AG_SUB / (a2 * SR);
   v->d2c = f_coef((s->d2 > 0 ? s->d2 : 0.5f) * kd * 0.4f, SR / (float)AG_SUB);
@@ -571,6 +593,9 @@ static void voice_release(voice *v, float lift)
   v->gate = 0; v->lift = f_clamp(lift, 0.0f, 1.0f); v->id = 0;
   if (v->kit) return;
   float src[S_N]; note_sources(v, src);
+#ifdef AG_SYNTH_SLOTS
+  src[S_PRESS] = v->press; src[S_SLIDE] = v->slide;        /* (a synth voice's release may go by where the finger was when it left) */
+#endif
   float r = v->s->r * f_exp2(4.0f * route_sum(v->s, D_REL, src)); if (r < 0.004f) r = 0.004f;
   v->r1c = f_coef(r * 0.4f, SR);
   v->st1 = 3; v->st2 = v->st2 ? 3 : 0;
@@ -849,6 +874,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   const float dts = (float)n * ISR;
   float src[S_N], D[D_N], lvl = 1.0f;
   int i;
+#ifdef AG_SYNTH_SLOTS
+  int holds = 0;                                           /* a touch moves where the level stays (SUS) */
+#endif
 #ifdef AG_PARTS
   const part_t *pp = v->part ? &PT[v->track][v->part - 1] : 0;
 #endif
@@ -893,9 +921,19 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     const ag_route *rt = &s->rt[r];
     if (!rt->amt) continue;
     float x = src[rt->src], a = (float)rt->amt * 0.01f;
+#ifdef AG_SYNTH_SLOTS
+    if (rt->sq > 1) x = bent(x, rt->sq); else
+#endif
     if (rt->sq) x = x * f_abs(x);
+#ifdef AG_SYNTH_SLOTS
+    if (rt->dst == D_LEVEL && rt->sq >= 16) lvl *= a > 0 ? 1.0f - a + a * x : 1.0f + a * x;   /* (one side of a source: from nothing to all) */
+    else
+#endif
     if (rt->dst == D_LEVEL) { float u = is_bi(rt->src) ? 0.5f * (x + 1.0f) : x; lvl *= a > 0 ? 1.0f - a + a * u : 1.0f + a * u; }
     else D[rt->dst] += a * x;
+#ifdef AG_SYNTH_SLOTS
+    if (rt->dst == D_SUS) holds = 1;
+#endif
   }
 #ifdef AG_SYNTH_SLOTS
   float ld = 1.0f - s->lzero + D[D_LDEPTH]; if (ld < 0) ld = 0;
@@ -993,6 +1031,17 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   float g0 = v->g, dg = (g - g0) * (1.0f / (float)n);
   float gl0 = v->gl, dgl = (gl - gl0) * (1.0f / (float)n), gr0 = v->gr, dgr = (gr - gr0) * (1.0f / (float)n);
   float e1 = v->e1, sus = v->sus1, a1i = v->a1i, d1c = v->d1c, r1c = v->r1c; int st = v->st1;
+#ifdef AG_SYNTH_SLOTS
+  /* A touch that moves where the level stays (the pressure that holds a struck sound up, as the synth presets of the
+     packs have it). The fall is from the top to wherever that is at the moment, so once the sound has fallen the
+     level is the touch's own, up and down with it (a hundredth of a second behind, gliding across the step). */
+  float q1 = v->q1, dsus = 0;
+  if (holds) {
+    float to = f_clamp(sus + D[D_SUS], 0.0f, 1.0f);
+    sus = v->susn; v->susn = snap0(sus + (to - sus) * 0.07f);
+    dsus = (v->susn - sus) * (1.0f / (float)n);
+  }
+#endif
   float i1 = v->f1, i2 = v->f2, i3 = v->f3, i4 = v->f4, v1, v2, k = v->ck, A1 = v->ca1, A2 = v->ca2, A3 = v->ca3;
   float dk = 0, dA1 = 0, dA2 = 0, dA3 = 0;
   if (ft != F_OFF) { float in = 1.0f / (float)n; dk = (c.k - k) * in; dA1 = (c.a1 - A1) * in; dA2 = (c.a2 - A2) * in; dA3 = (c.a3 - A3) * in; }
@@ -1025,7 +1074,11 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #endif
     switch (st) {
     case 1: e1 += a1i; if (e1 >= 1.0f) { e1 = 1.0f; st = 2; } break;
+#ifdef AG_SYNTH_SLOTS
+    case 2: if (holds) { sus += dsus; q1 *= d1c; e1 = sus + (1.0f - sus) * q1; } else e1 = sus + (e1 - sus) * d1c; break;
+#else
     case 2: e1 = sus + (e1 - sus) * d1c; break;
+#endif
     case 3: e1 *= r1c; break;
     default: e1 = 0; break;
     }
@@ -1051,7 +1104,12 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   v->f1 = snap0(i1); v->f2 = snap0(i2); v->f3 = snap0(i3); v->f4 = snap0(i4);
   v->ck = k; v->ca1 = A1; v->ca2 = A2; v->ca3 = A3;
   v->g = g; v->gl = gl; v->gr = gr; v->e1 = e1; v->st1 = (uint8_t)st;
+#ifdef AG_SYNTH_SLOTS
+  v->q1 = snap0(q1);
+  if (st == 2 && sus <= 0.0f && e1 < 2e-4f && !holds) v->st1 = st = 0;   /* (one that a touch may still bring back waits for it) */
+#else
   if (st == 2 && sus <= 0.0f && e1 < 2e-4f) v->st1 = st = 0;   /* a struck sound that has died away under a held key */
+#endif
   if (st == 3 && e1 < 1e-3f) v->st1 = st = 0;             /* 60 dB down: gone */
 #ifdef AG_PCM
   if (v->smp && v->send) v->st1 = st = 0;                  /* a sample played to its end */
@@ -1324,6 +1382,7 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o)
   bk_make(slot, b);
   ag_sound *q = &BANK_SND[slot];
   q->kit = 0; q->zone0 = (uint16_t)(slot * PCM_ZPS); q->nzones = 0;
+  q->oct = (int8_t)(b->oct < -48 ? -48 : b->oct > 48 ? 48 : b->oct);   /* (an oscillator may be set further from the key than a sample is) */
   q->wa = o->wa; q->wb = o->wb;
   q->pos = bk_f(o->pos, 0, 1, 0); q->semi = bk_f(o->semi, -60, 60, 0); q->det = bk_f(o->det, -100, 100, 0);
   q->mix = bk_f(o->mix, 0, 1, 0); q->fm = bk_f(o->fm, 0, 40, 0); q->spread = bk_f(o->spread, 0, 100, 0);
@@ -1332,6 +1391,7 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o)
   q->ldelay = bk_f(o->ldelay, 0, 20, 0); q->lamp = bk_f(o->lamp, 0, 1, 0); q->lpos = bk_f(o->lpos, -1, 1, 0);
   q->glide = bk_f(o->glide, 0, 10, 0); q->pan = bk_f(o->pan, -1, 1, 0);
   q->lzero = bk_f(o->lzero, 0, 1, 0); q->e2zero = bk_f(o->e2zero, 0, 1, 0);
+  for (int r = 0; r < AG_ROUTES; r++) if (q->rt[r].sq && b->rt[r].sq < 64 && (b->rt[r].sq & 15) < 10) q->rt[r].sq = b->rt[r].sq;   /* (bent: the ways a synth voice has) */
   if (slot + 1 > bank_n) bank_n = slot + 1;
   return 1;
 }

@@ -44,9 +44,13 @@ enum { D_NONE,
        D_PAN,      /* all the way */
        D_SPACE,    /* the sound's echo and room sends, twice as much at 100 */
        D_GLIDE,    /* a mono sound's legato glide time, 3 octaves */
+#ifdef AG_SYNTH_SLOTS
+       D_SUS,      /* (a slot's synth voice) where the level's envelope stays under a held key: all of it at 100 */
+#endif
        D_N };
 
-typedef struct { uint8_t src, dst, sq; int8_t amt; } ag_route;     /* sq: the source squared (a gentler start) */
+typedef struct { uint8_t src, dst, sq; int8_t amt; } ag_route;     /* sq: the source squared (a gentler start); in a slot's
+                                                                      synth voice more ways (ag_engine.c, bent) */
 #define AG_ROUTES 8
 typedef struct {
   const char *name;
