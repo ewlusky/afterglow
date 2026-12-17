@@ -16,4 +16,6 @@
 /* GlowCore asks the engine for blocks of 32 frames, whatever the host's buffers are (glowcore.c). The knobs then glide
    as they do in a page's blocks of 128 frames at 48 kHz (app/ag_engine.c). */
 #define AG_GLIDE_REF 128
+/* a slot may hold a synth voice instead of samples (ag_engine.h ag_pcm_slot_synth): a pack's synthesis preset */
+#define AG_SYNTH_SLOTS
 #endif

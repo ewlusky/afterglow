@@ -58,6 +58,10 @@ int ag_smp_voices(void);                      /* voices playing a bank's samples
 int ag_pcm_slots(void);                       /* slots (sound ag_builtin_count() + k is slot k's) */
 int ag_pcm_slot_zones(void);                  /* zones (and samples) a slot may have */
 int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *sm, int ns);   /* 1: done */
+#ifdef AG_SYNTH_SLOTS                           /* (the native apps' build: apple/Core/glow_build.h) */
+/* a synth voice in a slot: b as above (its zones are not read), o the oscillators. 1, or 0 (the slot is then empty) */
+int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o);
+#endif
 void ag_pcm_clear(int slot);
 #endif
 #ifdef AG_PARTS

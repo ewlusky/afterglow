@@ -321,6 +321,68 @@ ${eq('Not There')}
   E.push(['Deaf/Deaf.sfz', '<region> sample=noise.ogg\n'], ['Deaf/noise.ogg', Buffer.from('OggS, but not really')]);
   return zipOf(E, { comment: 'odd packs', stored });
 }
+// ---------------------------------------------------------------- a pack with synth sounds ----------------------
+// Presets without samples, in the shape NOISE's packs have them (the names of the numbers are the format's; every
+// value here is made up, and no preset of anybody's was looked at to choose one). A page leaves each out as "a synth
+// sound (no samples)"; the native reader plays them as voices of the engine (glow_preset.c), which packtest checks on
+// its own, and prints them as the page's lines so that everything a page answers is still compared.
+function synthPreset(params, conns = [], { macros = [0, 0, 0, 0, 0], names = ['', '', '', '', ''], tags = '', desc = '', more = '' } = {}) {
+  const base = {};
+  for (const o of [1, 2, 3]) Object.assign(base, { [`OSC ${o}Enabled`]: 0, [`OSC ${o}Level`]: 1, [`OSC ${o}Waveform`]: 1, [`OSC ${o}Coarse`]: 0, [`OSC ${o}Fine`]: 0,
+    [`OSC ${o}PulseWidth`]: 0.25, [`OSC ${o}Filter 1`]: 1, [`OSC ${o}Filter 2`]: 0, [`OSC ${o}FX`]: 0, [`OSC ${o}Reverb`]: 0, [`OSC ${o}Dry`]: 0 });
+  Object.assign(base, { FMEnabled: 0, 'FM Configuration': 0, 'FM Depth A': 0, 'FM Depth B': 0, RingModEnabled: 0, NoiseEnabled: 0, NoiseLevel: 0.9,
+    NoiseWaveform: 1, 'NoiseFilter 1': 1, 'Octave Shift': 0, 'Voice Mode': 0, PresetLevel: 0.66, 'Sampler 1Enabled': 0, 'Sampler 2Enabled': 0 });
+  for (const f of [1, 2]) Object.assign(base, { [`Filter ${f}Enabled`]: f === 1 ? 1 : 0, [`Filter ${f}Type`]: 0, [`Filter ${f}CutOff`]: 1, [`Filter ${f}Resonance`]: 0.1 });
+  for (const l of [1, 2]) Object.assign(base, { [`LFO ${l}Polarity`]: 1, [`LFO ${l}WaveShape`]: 3, [`LFO ${l}Level`]: 1, [`LFO ${l}Frequency`]: 0.1, [`LFO ${l}Fade`]: 0, [`LFO ${l}BPM Sync Enabled`]: 0 });
+  for (const e of ['Amp Envelope', 'Envelope 2', 'Envelope 3', 'Envelope 4', 'Envelope 5']) Object.assign(base, { [e + 'RepeatType']: 0, [e + 'Attack']: 0.02, [e + 'Decay']: 0.3,
+    [e + 'Sustain']: 0.8, [e + 'Release']: 0.2, [e + 'Level']: 1, [e + 'Decay Slope']: 0, [e + 'Release Slope']: 0, [e + 'BPM Sync Enabled']: 0 });
+  Object.assign(base, { ReverbEnabled: 0, 'Reverb Wet': 0.3, ChorusEnabled: 0, 'Chorus Amount': 0.5, DelayEnabled: 0, LevelLeft: 0.3, LevelRight: 0.3,
+    DistortionEnabled: 0, 'Distortion Drive': 0.5, 'Distortion Blend': 1 }, params);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<EQUATOR_PRESET version="1.1" uuid="made-up" tags="${tags}" description="${desc}">\n` +
+    Object.entries(base).map(([k, v]) => `  <PARAM id="${k}" value="${v}"/>\n`).join('') +
+    '  <MODMATRIX>\n' + conns.map(([a, b, w]) => `    <CONNECTION source="${a}" dest="${b}" weight="${w}" mapping="0"/>\n`).join('') + '  </MODMATRIX>\n' +
+    '  <MacroValues>' + macros.map((v, i) => `<Macro:${i} Value="${v}"/>`).join('') + '</MacroValues>\n' +
+    '  <MacroDescriptions>' + names.map((v, i) => `<MacroDescripton:${i} Value="${v}"/>`).join('') + '</MacroDescriptions>\n' + more + '</EQUATOR_PRESET>\n';
+}
+function synthZip(stored = false) {
+  const P = 'Synth Pack/', E = [], order = [];
+  const AMP = [0, 1, 2].map((o) => ['Amp Envelope:0', `Oscillator Level:${o}`, 1]);
+  const add = (name, text, file = name) => { order.push([name, file]); if (text != null) E.push([`${P}Equator/Presets/${file}.equatorpreset`, text]); };
+  // a sine, wide open
+  add('Glass Sine', synthPreset({ 'OSC 1Enabled': 1 }, AMP, { tags: 'Keys', desc: 'One oscillator.' }));
+  // a saw an octave down through a low-pass that envelope 2 opens, pressure opens further and a macro opens; a hard
+  // strike is louder; the lift lengthens the release
+  add('Deep Saw', synthPreset({ 'OSC 1Enabled': 1, 'OSC 1Waveform': 4, 'Amp EnvelopeLevel': 0.5, 'Filter 1CutOff': 0.45, 'Filter 1Resonance': 0.3, 'Filter 1Type': 1,
+    'Octave Shift': -1, 'Envelope 2Decay': 0.4, 'Envelope 2Sustain': 0.2 },
+    [...AMP, ['Envelope 2:0', 'Filter 1 Cutoff:0', 0.3], ['Press 1:0', 'Filter 1 Cutoff:0', 0.25], ['Strike 1:0', 'Amp Envelope:4', 0.5], ['Macro:0', 'Filter 1 Cutoff:0', 0.2],
+      ['Lift 1:0', 'Amp Envelope:3', 0.4]], { macros: [0.2, 0, 0, 0, 0], names: ['Bright', '', '', '', ''], tags: 'Bass, Dark' }));
+  // a sampled sound among them (and one whose sampler is on although its oscillators are too: its samples are it)
+  add('Keys', synthPreset({ 'Sampler 1Enabled': 1, 'OSC 1Enabled': 1 }, AMP, { tags: 'Keys', more: '  <Module_0><Instrument Type="Sampler" Name="Tone"/></Module_0>\n' }));
+  // FM: oscillator 2, an octave up and itself unheard, moves oscillator 1, more with pressure; a vibrato the slide brings in
+  add('Bell FM', synthPreset({ 'OSC 1Enabled': 1, 'OSC 2Enabled': 1, 'OSC 2Coarse': 0.25, 'OSC 2Filter 1': 0, FMEnabled: 1, 'FM Configuration': 1, 'FM Depth A': 0.05,
+    'LFO 1Level': 0, 'LFO 1Frequency': 0.15 },
+    [...AMP, ['Press 1:0', 'FM Depth A:0', 0.1], ['LFO 1:0', 'Oscillator Fine:0', 0.3], ['Slide 1:0', 'LFO 1:1', 1]], { tags: 'Pluck' }));
+  // two detuned saws and a sine an octave under, chorus and reverb; its name is the sampled sound's but for a letter's case
+  add('keys', synthPreset({ 'OSC 1Enabled': 1, 'OSC 2Enabled': 1, 'OSC 3Enabled': 1, 'OSC 1Waveform': 4, 'OSC 2Waveform': 4, 'OSC 2Fine': 0.5, 'OSC 3Coarse': -0.25,
+    'OSC 3Level': 0.6, 'Amp EnvelopeAttack': 0.4, 'Amp EnvelopeRelease': 0.5, ReverbEnabled: 1, ChorusEnabled: 1, 'Filter 1CutOff': 0.7 }, AMP, { tags: 'Pad' }), 'keys pad');
+  // noise alone
+  add('Hiss', synthPreset({ NoiseEnabled: 1, NoiseWaveform: 0 }, [['Amp Envelope:0', 'Noise Level:0', 1]], { tags: 'effect' }));
+  // nothing of it is heard: left out here as on a page
+  add('Nothing', synthPreset({}, AMP));
+  // a slow one: four seconds to come up
+  add('Slow Swell', synthPreset({ 'OSC 1Enabled': 1, 'OSC 1Waveform': 3, 'Amp EnvelopeAttack': 0.9, 'Amp EnvelopeSustain': 1 }, AMP, { tags: 'Pad' }));
+  // the first one's name again, and a preset that is no preset at all
+  add('Glass Sine', synthPreset({ 'OSC 1Enabled': 1, 'OSC 1Waveform': 3 }, AMP, { tags: 'Lead' }), 'Glass Sine again');
+  add('Torn', '<EQUATOR_PRESET tags="x"><PARAM id="OSC 1Enabled" value="1"/><PARAM id="OSC 1Level" value="oops"/><MODMATRIX><CONNECTION source="Amp Envelope:0" dest="Oscillator Level:0" weight="1"');
+  E.push([P + 'Synth.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Pack">\n` +
+    order.map(([n, f]) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${f}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
+  // the sampled sound's sample: middle C, two seconds, a plain sine at four tenths of full
+  const fr = 44100, t = { data: new Int16Array(fr), rate: 22050, ch: 1, frames: fr };
+  for (let i = 0; i < fr; i++) t.data[i] = Math.round(0.4 * 32767 * Math.sin(2 * Math.PI * 261.6256 * i / 22050));
+  E.push([P + 'Equator/Samples/Tone/Tone.sfz', '<region> sample=tone.wav pitch_keycenter=60\n'], [P + 'Equator/Samples/Tone/tone.wav', wavOf(t, 'i16')]);
+  return zipOf(E, { stored });
+}
+
 function hardZip() {                              // a zip written the hard ways
   const long = Buffer.alloc(300000);              // (far matches, long runs, bytes that do not pack)
   for (let i = 0; i < long.length; i++) long[i] = i < 100000 ? (Math.imul(i, 2654435761) >>> 24) : i < 200000 ? long[i - 32768 + (i % 7)] : (i >> 12) & 255;
@@ -464,7 +526,7 @@ if (real) {
   console.log(`  at the page's budget (${mb(BUDGET)} a sound): ${tally.made} of ${tally.asked} made ready; ${tally.large} too large even shortened, ${tally.unread} with a sample that does not read`);
   console.log(`  of those made: ${tally.mono} as mono, ${tally.firm} their firm layer only, ${tally.short} with long notes shortened; ${mb(tally.bytes)} in all, the largest ${mb(tally.most)}`);
 } else {
-  const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip() };
+  const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip(), 'Synth Pack.zip': synthZip() };
   zips['Host.zip'] = zipOf([['Host Keys/Host Keys.sfz', '<region> sample=tone.caf pitch_keycenter=60\n'], ['Host Keys/tone.caf', cafOf(tone(4000, 1, 44100, 100, 0, 77))]]);
   const whole = zips['Test Pack.zip'];
   zips['Not A Zip.zip'] = Buffer.from('this is not a zip file at all, only some text that is long enough');
@@ -477,6 +539,7 @@ if (real) {
   for (const [n, b] of Object.entries(zips)) { fs.writeFileSync(path.join(dir, n), b); await zipLines(n, b); }
 
   fs.writeFileSync(path.join(dir, 'Odd Stored.zip'), oddZip(true));   // (for packtest's damage: its texts lie open in it)
+  fs.writeFileSync(path.join(dir, 'Synth Stored.zip'), synthZip(true));
   for (const c of FLAC_CASES) audioLines(`${c.name}.flac`, fs.readFileSync(path.join(here, '../../../ipad/test/flac', `${c.name}.flac`)));
   {
     const good = fs.readFileSync(path.join(here, '../../../ipad/test/flac/stereo16-mid-side.flac'));

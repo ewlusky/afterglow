@@ -10,7 +10,8 @@ One sound engine, three products:
 - `apple/`: the **native iPhone and iPad apps** (Swift, an AUAudioUnit around the same engine): GlowCore (`apple/Core`,
   C, with the Lightpad and LUMI keyboard drivers in `glow_roli.c` and the reader of sound packs in `glow_zip.c`,
   `glow_audio.c` and `glow_packs.c`, a port of `ipad/core/zip.js`, `flac.js`, `packs.js` and `library.js` that must
-  answer as they do), GlowKit (`apple/Kit`, Swift) and a proof screen so
+  answer as they do; beyond the pages, `glow_preset.c` reads a pack's synth sounds, which have no samples, as voices
+  of the engine), GlowKit (`apple/Kit`, Swift) and a proof screen so
   far. `apple/README.md` says what each folder is.
 
 Plans, history and the owner's standing rules live in the owner's private repo `ewlusky/noisier-handoff`
@@ -26,7 +27,9 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   native core (the golden scripts, a pretend Lightpad and LUMI keyboard in `test/rolitest.c`, and the pack reader
   against the pages' own in `test/packtest.c`: `test/packgold.mjs` makes the made-up packs and the pages' answers
   afresh each run, so `run.sh` needs Node); they need `sh ipad/build.sh` first only when the golden expectations are
-  remade. A change to how the pages read a pack (`ipad/core`) is made in `apple/Core/glow_packs.c` too. Swift is built and
+  remade. A change to how the pages read a pack (`ipad/core`) is made in `apple/Core/glow_packs.c` too. A synth voice
+  is tested apart (`packtest.c` `voices`, on the made-up "Synth Pack"): a page leaves such a sound out, and `packtest`
+  prints it as the page's own line, so the comparison with the pages stays whole. Swift is built and
   tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift.
   On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
   their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
@@ -41,7 +44,9 @@ Plans, history and the owner's standing rules live in the owner's private repo `
 ## Rules that never move
 
 - No ROLI audio, no pack from anyone's library and no sample bank made from them ever enters this repo, a build, a
-  release or a CI artifact. Tests use made-up signals and packs.
+  release or a CI artifact. Tests use made-up signals and packs. The same goes for a preset of anyone's pack, what a
+  translator makes of one, and tables measured from ROLI's waves: the repo holds what a preset's numbers mean, never
+  a preset.
 - Signed iOS builds carry device identifiers: never upload one as a public artifact or release. Signing keys live in
   GitHub secrets only and are never printed.
 - No GPL or AGPL code in this MIT repo: from such projects (Surge, Vital, Cardinal, JUCE's AGPL edition ...) take

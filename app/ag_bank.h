@@ -94,6 +94,17 @@ typedef struct {
   uint32_t ls, le;                     /* the loop: frames [ls, le); le = 0: none (a one-shot, played to its end) */
   uint32_t ch;                         /* 1 or 2 */
 } ag_pcm;
+/* a slot's sound that is a synth voice instead of samples (ag_pcm_slot_synth: a pack's synthesis preset, read on the
+   person's own device): the oscillators' side of ag_sound, which a bank's sound has no place for. 76 bytes. */
+#define AGB_SYNTH 76u
+typedef struct {
+  uint8_t wa, wb, pad2[2];             /* the waves (ag_sounds.h W_NONE .. W_PULSE, W_WT + n) */
+  float pos, semi, det, mix, fm, spread, sub, noise;
+  float e2pitch, e2fm, e2pos;          /* what envelope 2 moves besides the cutoff */
+  float ldelay, lamp, lpos;            /* the LFO: its wait, and what it moves besides pitch and cutoff */
+  float glide, pan;
+  float lzero, e2zero;                 /* how much of the LFO's and envelope 2's reach waits for the matrix (0..1) */
+} agb_synth;
 #endif
 
 /* the logical space as the engine reads it */

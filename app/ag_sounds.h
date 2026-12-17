@@ -72,6 +72,10 @@ typedef struct {
   float pan, gain, cho, dly, rev; /* where it sits, its level, its sends */
   ag_route rt[AG_ROUTES];
   uint16_t zone0, nzones;         /* a bank's sound (wa = W_SMP): its zones */
+#ifdef AG_SYNTH_SLOTS
+  float lzero, e2zero;            /* (a slot's synth voice) how much of what the LFO and envelope 2 move is not there
+                                     until the matrix brings it (LDEPTH, E2): 0 all of it is, 1 none */
+#endif
 } ag_sound;
 
 #define RGBX(r, g, b) (((uint32_t)(r) << 16) | ((uint32_t)(g) << 8) | (uint32_t)(b))

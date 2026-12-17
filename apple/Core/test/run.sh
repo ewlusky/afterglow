@@ -41,7 +41,7 @@ $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o 
   "$here/rolitest.c" "$core/glowcore.c" "$core/glow_roli.c" "$core"/copies/*.c $LIBS
 # shellcheck disable=SC2086
 $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/packtest" \
-  "$here/packtest.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core"/copies/*.c $LIBS
+  "$here/packtest.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$core"/copies/*.c $LIBS
 T="$RUN $out/glowtest"
 R="$RUN $out/rolitest"
 P="$RUN $out/packtest"
