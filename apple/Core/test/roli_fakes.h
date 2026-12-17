@@ -170,7 +170,7 @@ static int fp_set_of(const fpad *p, int id) { int n = 0; for (int i = 0; i < p->
 typedef struct {
   int index; char serial[17]; const char *version;
   int32_t cfg[256]; uint8_t has[256];
-  int silent, no_sync, no_end, clamp_bend, with_pad_first;
+  int silent, no_sync, no_end, no_ask, clamp_bend, with_pad_first;
   uint32_t now;
   struct { int id; int32_t v; } sets[2048]; int sets_n;
   int asks, syncs, topos;
@@ -184,7 +184,7 @@ static void fk_bad(fkeys *k, const char *what) { if (strlen(k->bad) + strlen(wha
 static void fk_init(fkeys *k, int index)
 {
   static const int32_t C[][2] = { { 0, 2 }, { 1, 16 }, { 2, 1 }, { 3, 48 }, { 4, 0 }, { 5, 0 }, { 9, 15 }, { 10, 100 }, { 13, 64 }, { 14, 64 },
-    { 15, 0 }, { 16, 127 }, { 20, 0 }, { 22, 15 }, { 27, 0 }, { 30, 1 }, { 32, 1 }, { 34, (int32_t)0xFFDB1EF0 }, { 35, (int32_t)0xFF18F046 },
+    { 15, 0 }, { 16, 127 }, { 20, 0 }, { 22, 15 }, { 24, 0 }, { 27, 0 }, { 30, 1 }, { 32, 1 }, { 34, (int32_t)0xFFDB1EF0 }, { 35, (int32_t)0xFF18F046 },
     { 36, 100 }, { 40, 0 }, { 100, 1 }, { 102, 1 }, { 103, 1 }, { 107, 0 }, { 109, 1 }, { 110, 1 }, { 114, 4 }, { 116, 1 }, { 117, 1 },
     { 121, 3 }, { 123, 1 } };
   memset(k, 0, sizeof *k);
@@ -235,19 +235,22 @@ static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
     if (k->sets_n < 2048) { k->sets[k->sets_n].id = id; k->sets[k->sets_n].v = v; k->sets_n++; }
   } else if (cmd == 1) {
     rget(&r, 32); const int id = (int)rget(&r, 8); k->asks++;
+    if (k->no_ask) return;
     wb_t w; dev_begin(&w, now); fk_config(k, &w, id); dev_end(&k->out, k->index, &w);
-  } else if (cmd == 2) {                             /* all its settings: a reset, then six a packet, then the end */
+  } else if (cmd == 2) {
+    /* What it tells of itself, as Evan's did on 17 December 2026 (tools/rolitap.c): a reset, ten settings in this
+       order, five a packet, and the end in a packet of its own. Its mode, its modes' colour schemes, its bend range
+       and its brightness are not among them: each is told when asked for. */
+    static const uint8_t TOLD[10] = { 2, 4, 9, 40, 22, 24, 27, 34, 35, 32 };
     k->syncs++;
     if (k->no_sync) return;
     wb_t w; dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 9, 4);
-    int in = 0;
-    for (int id = 0; id < 256; id++) {
-      if (!k->has[id]) continue;
-      fk_config(k, &w, id);
-      if (++in == 6) { dev_end(&k->out, k->index, &w); dev_begin(&w, now); in = 0; }
+    for (int i = 0; i < 10; i++) {
+      if (k->has[TOLD[i]]) fk_config(k, &w, TOLD[i]);
+      if (i == 4) { dev_end(&k->out, k->index, &w); dev_begin(&w, now); }
     }
-    if (!k->no_end) { wput(&w, 0x18, 7); wput(&w, 7, 4); }
     dev_end(&k->out, k->index, &w);
+    if (!k->no_end) { dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 7, 4); dev_end(&k->out, k->index, &w); }
   } else fk_bad(k, "a config command it does not know");
 }
 static int fk_set_of(const fkeys *k, int id) { int n = 0; for (int i = 0; i < k->sets_n; i++) n += k->sets[i].id == id; return n; }

@@ -318,8 +318,9 @@ struct glow_keys {
   const glow_engine *e;
   int on, state;
   int told_state, told_shows;           /* as glow_keys_tick last told them */
-  uint32_t last, t_link, t_tx, t_ask, t_sync;
+  uint32_t last, t_link, t_tx, t_ask, t_sync, t_rest;
   int asks, syncs, moded;
+  int synced, rest_at, rest_pass;       /* its sync is through; where the asking for the rest is, and which round */
   int index, battery, charging;
   char serial[17], version[16];
   int32_t want[K_N], sent[K_N], got[K_N], found[K_N];
@@ -352,7 +353,8 @@ static void keys_link(glow_keys *k, uint32_t ms)
   k->brightness = GLOW_KEYS_UNKNOWN;
   k->state = GLOW_KEYS_ASKING; k->index = -1; k->battery = -1; k->charging = 0; k->serial[0] = 0; k->version[0] = 0;
   k->asks = 0; k->syncs = 0; k->moded = 0; k->scheme_mode = -1;
-  k->last = ms; k->t_link = ms; k->t_tx = ms; k->t_ask = ms - 1000u; k->t_sync = ms - 2000u;
+  k->synced = 0; k->rest_at = 0; k->rest_pass = 0;
+  k->last = ms; k->t_link = ms; k->t_tx = ms; k->t_ask = ms - 1000u; k->t_sync = ms - 2000u; k->t_rest = ms;
   k->n_read = 0; k->n_written = 0;
 }
 void glow_keys_attach(glow_keys *k, uint32_t ms)
@@ -443,10 +445,38 @@ void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
       const int cmd = (int)br_get(&r, 4), ours = k->index >= 0 && from == k->index;
       if (cmd == 4) { int id = (int)br_get(&r, 8); int32_t v = (int32_t)br_get(&r, 32); br_get(&r, 32); br_get(&r, 32); if (ours) keys_config(k, id, v); }
       else if (cmd == 0) { int id = (int)br_get(&r, 8); int32_t v = (int32_t)br_get(&r, 32); if (ours) keys_config(k, id, v); }
-      else if (cmd == 7) { if (ours && k->syncs) keys_read(k); }   /* that was all of them */
+      else if (cmd == 7) { if (ours && k->syncs) k->synced = 1; }  /* that was all it tells of itself */
       else if (cmd != 9) break;
     }
     else break;                                       /* touches, a program's events: not ours */
+  }
+}
+
+/* What its sync leaves out is asked for, a setting at a time. A real one (a ROLI Piano M, firmware 1.3.9, 17 December
+   2026) tells ten settings in its sync and neither its mode, its modes' colour schemes, its bend range nor its
+   brightness, and answers each of those within a hundredth of a second when asked. Twice round at most; then on,
+   without what it would not tell. */
+static const uint8_t K_REST[] = { GLOW_LUMI_MIDI_MODE, GLOW_LUMI_BEND, GLOW_LUMI_SCALE, GLOW_LUMI_KEY, GLOW_LUMI_COLOUR, GLOW_LUMI_ROOT_COLOUR,
+                                  GLOW_LUMI_MODE, GLOW_LUMI_BRIGHTNESS, GLOW_LUMI_SCHEME, GLOW_LUMI_SCHEME + 7, GLOW_LUMI_SCHEME + 14,
+                                  GLOW_LUMI_SCHEME + 21 };
+#define K_RESTS ((int)sizeof K_REST)
+#define K_REST_MS 300u                  /* for the answers of a round */
+static int keys_told(const glow_keys *k, int item)
+{
+  const int i = key_of(item), m = scheme_of(item);
+  if (item == GLOW_LUMI_BRIGHTNESS) return k->brightness != GLOW_KEYS_UNKNOWN;
+  return i >= 0 ? k->got[i] != GLOW_KEYS_UNKNOWN : m >= 0 && k->scheme[m] != GLOW_KEYS_UNKNOWN;
+}
+static int keys_rest(glow_keys *k, uint32_t ms, uint8_t *out)   /* -> the next question's length, 0: none now */
+{
+  for (;;) {
+    while (k->rest_at < K_RESTS && keys_told(k, K_REST[k->rest_at])) k->rest_at++;
+    if (k->rest_at < K_RESTS) { k->t_rest = ms; return enc_ask(k->index, K_REST[k->rest_at++], out); }
+    int untold = 0;
+    for (int j = 0; j < K_RESTS; j++) untold |= !keys_told(k, K_REST[j]);
+    if (!untold || (k->rest_pass >= 1 && ms - k->t_rest >= K_REST_MS)) { keys_read(k); return 0; }
+    if (ms - k->t_rest < K_REST_MS) return 0;         /* (its answers are on their way) */
+    k->rest_pass++; k->rest_at = 0;                   /* once more, for what it has not told */
   }
 }
 
@@ -522,11 +552,14 @@ int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap)
     if (ms - k->t_ask < 500u) return 0;
     if (k->asks >= 6) { k->state = GLOW_KEYS_SILENT; return 0; }
     n = enc_topology(out); k->asks++; k->t_ask = ms;
-  } else if (k->state == GLOW_KEYS_READING) {         /* what have you? Twice; then on without knowing */
-    if (k->syncs && k->n_read && ms - k->t_sync >= 1200u) { keys_read(k); return 0; }   /* (it told, and never said that was all) */
-    if (ms - k->t_sync < 2000u) return 0;
-    if (k->syncs >= 2) { keys_read(k); return 0; }
-    n = enc_sync(k->index, out); k->syncs++; k->t_sync = ms;
+  } else if (k->state == GLOW_KEYS_READING) {         /* what have you? All it tells of itself, asked for twice at most */
+    if (!k->synced) {
+      if (k->syncs && k->n_read && ms - k->t_sync >= 1200u) k->synced = 1;   /* (it told, and never said that was all) */
+      else if (ms - k->t_sync < 2000u) return 0;
+      else if (k->syncs >= 2) k->synced = 1;          /* (it tells nothing of itself: every setting is asked for) */
+      else { n = enc_sync(k->index, out); k->syncs++; k->t_sync = ms; }
+    }
+    if (k->synced) n = keys_rest(k, ms, out);         /* then the rest, one by one; then it is on */
   } else if (k->state == GLOW_KEYS_ON) {
     for (int i = 0; i < K_N && !n; i++) {
       if (!keys_due(k, i) || ms - k->t_want[i] < K_SETTLE_MS || ms - k->t_set[i] < K_AGAIN_MS) continue;

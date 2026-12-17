@@ -33,7 +33,7 @@ jobs:
       - name: Tools (clang with its sanitizers, wasm-ld, the arm64 C library, qemu)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q clang lld libclang-rt-18-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+          sudo apt-get install -y -q clang lld libclang-rt-18-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user gcc-mingw-w64-x86-64-win32
           sudo sysctl -w vm.mmap_rnd_bits=28   # (ThreadSanitizer cannot map its shadow with more)
           clang --version | head -1
       - name: The page's engine (the judge) still gives the committed expectations
@@ -53,6 +53,8 @@ jobs:
         run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
       - name: Built for arm64 and run in qemu
         run: sh apple/Core/test/run.sh arm64
+      - name: The tool that puts the drivers before real instruments on a Windows PC still builds
+        run: sh apple/Core/tools/rolitap.sh build/rolitap
 
   mac-core:
     runs-on: xcode-27
