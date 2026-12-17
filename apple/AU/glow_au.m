@@ -1,7 +1,8 @@
 /* GlowAU – GlowCore under Apple's audio and MIDI (include/glow_au.h says what this is).
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
  *
- * Plain C in an Objective-C file. Nothing here locks, allocates or calls the system. */
+ * Plain C in an Objective-C file. Nothing on the audio thread or Core MIDI's thread locks, allocates or calls the
+ * system; glow_au_send and glow_au_received, on the screens' thread, hand a message to Core MIDI. */
 #import "glow_au.h"
 #include <mach/mach_time.h>
 #include <string.h>
@@ -21,22 +22,25 @@ uint64_t glow_au_ns(uint64_t host_time)
 
 /* ---- where a MIDI message goes: the host's own list for the next block, or a port's queue ---------------------- */
 typedef struct {
-  glow *g;
+  glow *g;                             /* (null: notes are passed over) */
   int host;                            /* 1: glow_render_midi at offset; 0: glow_midi on port at when */
   int port, pad;
   int32_t offset;
   uint64_t when;
   int sent;
+  glow_sx *sx;                         /* where SysEx is put together, or null */
 } sink_t;
 
 static void sink_put(sink_t *s, int status, int d1, int d2)
 {
+  if (!s->g) return;
   if (s->host) { glow_render_midi(s->g, s->offset, s->pad, status, d1, d2); s->sent++; }
   else s->sent += glow_midi(s->g, s->port, s->when, s->pad, status, d1, d2);
 }
 
 /* Universal MIDI Packets: MIDI 1.0 channel voice messages as they are; MIDI 2.0 ones brought down to 7 bits (a port
-   opened for MIDI 1.0 never gets those, a host's list may hold them); everything else is passed over. */
+   opened for MIDI 1.0 never gets those, a host's list may hold them); SysEx to where it is put together, if anywhere;
+   everything else is passed over. */
 static void sink_words(sink_t *s, const uint32_t *w, uint32_t n)
 {
   static const uint8_t LEN[16] = { 1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4 };
@@ -44,6 +48,7 @@ static void sink_words(sink_t *s, const uint32_t *w, uint32_t n)
     const uint32_t x = w[i], type = x >> 28, len = LEN[type];
     if (i + len > n) break;
     if (type == 2) sink_put(s, (int)((x >> 16) & 0xFF), (int)((x >> 8) & 0x7F), (int)(x & 0x7F));
+    else if (type == 3) { if (s->sx) glow_sx_ump(s->sx, x, w[i + 1]); }
     else if (type == 4) {
       const int status = (int)((x >> 16) & 0xFF), a = (int)((x >> 8) & 0x7F);
       const uint32_t v = w[i + 1];
@@ -73,9 +78,49 @@ static void sink_list(sink_t *s, const MIDIEventList *list, int stamped)
 
 int glow_au_midi_in(glow *g, int port, int pad, const MIDIEventList *list)
 {
-  sink_t s = { g, 0, port, pad != 0, 0, 0, 0 };
+  sink_t s = { g, 0, port, pad != 0, 0, 0, 0, 0 };
   sink_list(&s, list, 1);
   return s.sent;
+}
+
+int glow_au_source_in(const glow_au_source *src, const MIDIEventList *list)
+{
+  sink_t s = { src->g, 0, src->port, src->pad != 0, 0, 0, 0, src->sx };
+  sink_list(&s, list, 1);
+  return s.sent;
+}
+
+/* ---- SysEx out: a whole message as Universal MIDI Packets in one event list ------------------------------------- */
+#define SX_WORDS ((GLOW_SX_MAX / 6 + 1) * 2)
+/* (room for every piece of the longest message in a packet of its own, should Core MIDI not put them together: a
+   packet is its time, its length and its two words) */
+typedef union {
+  MIDIEventList list;
+  uint8_t room[sizeof(MIDIEventList) + (SX_WORDS / 2) * (sizeof(MIDITimeStamp) + 3 * sizeof(UInt32))];
+} sx_list_t;
+
+static const MIDIEventList *sx_list(sx_list_t *u, const uint8_t *msg, int n)
+{
+  uint32_t words[SX_WORDS];
+  const int nw = glow_sx_words(msg, n, 0, words, SX_WORDS);
+  if (!nw) return 0;
+  MIDIEventPacket *p = MIDIEventListInit(&u->list, kMIDIProtocol_1_0);
+  for (int at = 0; at < nw && p; at += 2) p = MIDIEventListAdd(&u->list, sizeof *u, p, 0, 2, words + at);
+  return p ? &u->list : 0;
+}
+
+OSStatus glow_au_send(MIDIPortRef port, MIDIEndpointRef dest, const uint8_t *msg, int n)
+{
+  sx_list_t u;
+  const MIDIEventList *list = sx_list(&u, msg, n);
+  return list ? MIDISendEventList(port, dest, list) : kAudio_ParamError;
+}
+
+OSStatus glow_au_received(MIDIEndpointRef source, const uint8_t *msg, int n)
+{
+  sx_list_t u;
+  const MIDIEventList *list = sx_list(&u, msg, n);
+  return list ? MIDIReceivedEventList(source, list) : kAudio_ParamError;
 }
 
 OSStatus glow_au_render(const glow_au *k, const AudioTimeStamp *ts, uint32_t frames, AudioBufferList *out,
@@ -102,7 +147,7 @@ OSStatus glow_au_render(const glow_au *k, const AudioTimeStamp *ts, uint32_t fra
         if (m->length >= 1 && (m->data[0] & 0x80) && m->data[0] < 0xF0)
           glow_render_midi(g, (int32_t)off, m->cable == 1, m->data[0], m->length > 1 ? m->data[1] : 0, m->length > 2 ? m->data[2] : 0);
       } else if (e->head.eventType == AURenderEventMIDIEventList) {
-        sink_t s = { g, 1, 0, e->MIDIEventsList.cable == 1, (int32_t)off, 0, 0 };
+        sink_t s = { g, 1, 0, e->MIDIEventsList.cable == 1, (int32_t)off, 0, 0, 0 };
         sink_list(&s, &e->MIDIEventsList.eventList, 0);
       }
     }

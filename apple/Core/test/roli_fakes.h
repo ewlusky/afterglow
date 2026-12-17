@@ -1,0 +1,277 @@
+/* GlowCore's tests – a pretend Lightpad and a pretend LUMI keyboard: what each does with a host's SysEx.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * For a test's one C file (every function here is static): test/rolitest.c on Linux and on a Mac, and the apps' own
+ * tests (apple/KitTests/Pretend.c), where the same two stand behind Core MIDI ports in a simulator.
+ *
+ * The pretend Lightpad is ipad/test/fakepad.mjs in C: what a Lightpad Block running ROLI's firmware does, as far as
+ * AFTERGLOW's driver needs it (settings kept and read back, API mode let go after 5 s without a ping, packets written
+ * into its program area and acknowledged, our program answering PING once every byte of it is in place, its side
+ * button). The pretend LUMI answers as Evan's ROLI Piano M did on 14 December 2026 (its topology, a factory sync of its
+ * settings; the values are the ones it had). Both note what a test must never see: a program saved as a pad's default,
+ * a write outside its program area, anything of the Lightpad's sent to the keyboard, anything of the keyboard's sent to
+ * the Lightpad. The messages follow ROLI's roli_blocks_basics (ISC, (c) 2020 ROLI Ltd). */
+#ifndef ROLI_FAKES_H
+#define ROLI_FAKES_H
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define FC(a, b, c, d) ((uint32_t)(a) << 24 | (uint32_t)(b) << 16 | (uint32_t)(c) << 8 | (uint32_t)(d))
+
+/* ---- bits: 7 to a byte, low bits first ----------------------------------------------------------------------------- */
+typedef struct { uint8_t b[512]; int n, w; } wb_t;
+static void wput(wb_t *w, uint32_t v, int n)
+{
+  while (n > 0) {
+    if (w->w == 0) w->b[w->n++] = 0;
+    int take = 7 - w->w; if (take > n) take = n;
+    w->b[w->n - 1] |= (uint8_t)((v & ((1u << take) - 1u)) << w->w);
+    v >>= take; n -= take; w->w = (w->w + take) % 7;
+  }
+}
+typedef struct { const uint8_t *b; int len, i, bit; } rb_t;
+static uint32_t rget(rb_t *r, int n)
+{
+  uint32_t v = 0; int s = 0;
+  while (n > 0 && r->i < r->len) {
+    int take = 7 - r->bit; if (take > n) take = n;
+    v |= (uint32_t)((r->b[r->i] >> r->bit) & ((1u << take) - 1u)) << s;
+    s += take; n -= take; r->bit += take;
+    if (r->bit >= 7) { r->bit = 0; r->i++; }
+  }
+  return v;
+}
+static uint8_t checksum(const uint8_t *p, int n)
+{
+  uint8_t c = (uint8_t)n;
+  for (int i = 0; i < n; i++) c = (uint8_t)(c + c * 2 + p[i]);
+  return c & 0x7F;
+}
+/* what a pretend instrument sends back, for the test to deliver */
+typedef struct { uint8_t m[48][400]; int len[48]; int n; } outq_t;
+static void dev_begin(wb_t *w, uint32_t now) { memset(w, 0, sizeof *w); wput(w, now, 32); }
+static void dev_end(outq_t *q, int index, wb_t *w)
+{
+  wput(w, 0, 7);
+  if (q->n >= 48) return;
+  uint8_t *m = q->m[q->n]; int n = 0;
+  m[n++] = 0xF0; m[n++] = 0x00; m[n++] = 0x21; m[n++] = 0x10; m[n++] = 0x77; m[n++] = (uint8_t)(0x40 | index);
+  memcpy(m + n, w->b, (size_t)w->n); n += w->n;
+  m[n++] = checksum(w->b, w->n); m[n++] = 0xF7;
+  q->len[q->n++] = n;
+}
+static int is_blocks(const uint8_t *d, int n) { return n >= 9 && d[0] == 0xF0 && !d[1] && d[2] == 0x21 && d[3] == 0x10 && d[4] == 0x77 && d[n - 1] == 0xF7; }
+
+/* ---- a pretend Lightpad (fakepad.mjs) ------------------------------------------------------------------------------ */
+#define AREA 7200
+#define HEAP_PAD 124
+typedef struct {
+  const uint8_t *program; int program_n, version;
+  uint8_t mem[AREA];
+  int32_t cfg[256]; uint8_t has[256];
+  int api, running, last_packet, silent, no_ack;
+  uint32_t api_at, now;
+  struct { uint32_t a, b, c; } ev[8192]; int ev_n;
+  struct { int id; int32_t v; } sets[2048]; int sets_n;
+  int asks, packets, pings;
+  char bad[256];
+  outq_t out;
+} fpad;
+static void fp_bad(fpad *p, const char *what) { if (strlen(p->bad) + strlen(what) + 3 < sizeof p->bad) { if (p->bad[0]) strcat(p->bad, ", "); strcat(p->bad, what); } }
+static void fp_init(fpad *p, const uint8_t *program, int n)
+{
+  /* its settings as ROLI Dashboard left them (MPE on one channel, the 4 x 4 grid) */
+  static const int16_t C[][2] = { { 2, 1 }, { 0, 1 }, { 1, 1 }, { 3, 48 }, { 6, 74 }, { 7, 2 }, { 20, 4 }, { 22, 0 }, { 23, 0 }, { 5, 0 }, { 4, 0 } };
+  memset(p, 0, sizeof *p);
+  p->program = program; p->program_n = n; p->version = 5;
+  for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { p->cfg[C[i][0]] = C[i][1]; p->has[C[i][0]] = 1; }
+}
+static void fp_ack(fpad *p, int pk) { wb_t w; dev_begin(&w, p->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)pk, 10); dev_end(&p->out, 1, &w); }
+static void fp_let_go(fpad *p) { p->api = 0; p->running = 0; }
+static void fp_set(fpad *p, int *at, int *last, int v)
+{
+  if (*at < 0 || *at >= AREA) { fp_bad(p, "a write outside its program area"); return; }
+  p->mem[(*at)++] = (uint8_t)v; *last = v;
+}
+static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a SysEx from the host */
+{
+  p->now = now;
+  if (!is_blocks(d, n)) { fp_bad(p, "not BLOCKS"); return; }
+  if (checksum(d + 6, n - 8) != d[n - 2]) { fp_bad(p, "checksum"); return; }
+  for (int i = 1; i < n - 1; i++) if (d[i] > 127) { fp_bad(p, "a byte over 127"); return; }
+  if (p->silent) return;
+  rb_t r = { d + 6, n - 8, 0, 0 };
+  const int type = (int)rget(&r, 7);
+  if (type == 0x01) {                               /* a device command */
+    const int cmd = (int)rget(&r, 9);
+    if (cmd == 0) { p->api = 1; p->api_at = now; }
+    else if (cmd == 2) fp_let_go(p);
+    else if (cmd == 3) { if (p->api) p->api_at = now; p->pings++; fp_ack(p, p->last_packet); }
+    else if (cmd == 1) fp_bad(p, "asked what it is (a port named Lightpad needs no asking)");
+    else fp_bad(p, cmd == 5 ? "its program saved as its default" : "a command it must never get");
+  } else if (type == 0x10) {                        /* a setting */
+    const int cmd = (int)rget(&r, 4);
+    if (cmd == 0) {
+      const int id = (int)rget(&r, 8); const int32_t v = (int32_t)rget(&r, 32);
+      if (id == 27 || id >= 30) fp_bad(p, "a keyboard's setting");
+      p->cfg[id] = v; p->has[id] = 1;
+      if (p->sets_n < 2048) { p->sets[p->sets_n].id = id; p->sets[p->sets_n].v = v; p->sets_n++; }
+    } else if (cmd == 1) {
+      rget(&r, 32); const int id = (int)rget(&r, 8); const int32_t v = p->has[id] ? p->cfg[id] : 0; p->asks++;
+      wb_t w; dev_begin(&w, p->now); wput(&w, 0x18, 7); wput(&w, 4, 4); wput(&w, (uint32_t)id, 8); wput(&w, (uint32_t)v, 32);
+      wput(&w, (uint32_t)-10, 32); wput(&w, 127, 32); dev_end(&p->out, 1, &w);
+    } else fp_bad(p, cmd == 2 ? "asked for all its settings (a keyboard's question)" : "a config command it does not know");
+  } else if (type == 0x02) {                        /* packets of the shared memory: written, then acknowledged */
+    if (!p->api) { fp_bad(p, "a write outside API mode"); return; }
+    const int pk = (int)(rget(&r, 16) & 1023u); int at = 0, last = 0;
+    for (;;) {
+      const int op = (int)rget(&r, 3);
+      if (op == 0 || op == 1) break;
+      if (op == 2) at += (int)rget(&r, 4);
+      else if (op == 3) at += (int)rget(&r, 8);
+      else if (op == 4) { for (;;) { fp_set(p, &at, &last, (int)rget(&r, 8)); if (!rget(&r, 1)) break; } }
+      else if (op == 5) { int c = (int)rget(&r, 4), v = (int)rget(&r, 8); for (int i = 0; i < c; i++) fp_set(p, &at, &last, v); }
+      else if (op == 6) { int c = (int)rget(&r, 4), v = last; for (int i = 0; i < c; i++) fp_set(p, &at, &last, v); }
+      else { int c = (int)rget(&r, 8), v = (int)rget(&r, 8); for (int i = 0; i < c; i++) fp_set(p, &at, &last, v); }
+    }
+    if (p->no_ack) return;
+    p->packets++; p->last_packet = pk;
+    p->running = !memcmp(p->mem, p->program, (size_t)p->program_n);
+    fp_ack(p, pk);
+  } else if (type == 0x03) {                        /* a message to the program */
+    const uint32_t a = rget(&r, 32), b = rget(&r, 32), c = rget(&r, 32);
+    if (p->ev_n < 8192) { p->ev[p->ev_n].a = a; p->ev[p->ev_n].b = b; p->ev[p->ev_n].c = c; p->ev_n++; }
+    if (p->api && p->running && a == FC('P', 'I', 'N', 'G')) {
+      wb_t w; dev_begin(&w, p->now); wput(&w, 0x28, 7); wput(&w, FC('P', 'O', 'N', 'G'), 32); wput(&w, b, 32); wput(&w, (uint32_t)p->version, 32); dev_end(&p->out, 1, &w);
+    }
+  } else fp_bad(p, "a message type it does not know");
+}
+/* time passes: API mode ends 5 s after the last ping, and the pad runs its own program again */
+static void fp_at(fpad *p, uint32_t now) { p->now = now; if (p->api && now - p->api_at > 5000u) fp_let_go(p); }
+/* its side button: in API mode it is reported; else ROLI's program steps its grid 1, 2, 4, 5 with it */
+static void fp_press(fpad *p, int down)
+{
+  if (p->api) { wb_t w; dev_begin(&w, p->now); wput(&w, down ? 0x20 : 0x21, 7); wput(&w, 0, 5); wput(&w, 0, 12); dev_end(&p->out, 1, &w); return; }
+  if (down) { static const int G[4] = { 1, 2, 4, 5 }; int g = p->cfg[20] ? p->cfg[20] : 5, i = 0; while (i < 3 && G[i] != g) i++; p->cfg[20] = G[(i + 1) % 4]; }
+}
+/* what our program would paint: the 25 words AFTERGLOW put into its heap, and how many screens it has been given */
+static uint32_t fp_word(const fpad *p, int i) { const uint8_t *m = p->mem + p->program_n + HEAP_PAD + i * 4; return (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16 | (uint32_t)m[3] << 24; }
+static int fp_screens(const fpad *p) { return p->mem[p->program_n + HEAP_PAD + 100]; }
+static int fp_events(const fpad *p, uint32_t name, uint32_t *last_b, uint32_t *last_c)
+{
+  int n = 0;
+  for (int i = 0; i < p->ev_n; i++) if (p->ev[i].a == name) { n++; if (last_b) *last_b = p->ev[i].b; if (last_c) *last_c = p->ev[i].c; }
+  return n;
+}
+static int fp_set_of(const fpad *p, int id) { int n = 0; for (int i = 0; i < p->sets_n; i++) n += p->sets[i].id == id; return n; }
+
+/* ---- a pretend LUMI keyboard --------------------------------------------------------------------------------------- */
+typedef struct {
+  int index; char serial[17]; const char *version;
+  int32_t cfg[256]; uint8_t has[256];
+  int silent, no_sync, no_end, clamp_bend, with_pad_first;
+  uint32_t now;
+  struct { int id; int32_t v; } sets[2048]; int sets_n;
+  int asks, syncs, topos;
+  uint8_t frames[256][24]; int frame_len[256]; int frames_n;    /* everything it was sent, as it came */
+  char bad[256];
+  outq_t out;
+} fkeys;
+static void fk_bad(fkeys *k, const char *what) { if (strlen(k->bad) + strlen(what) + 3 < sizeof k->bad) { if (k->bad[0]) strcat(k->bad, ", "); strcat(k->bad, what); } }
+/* Evan's ROLI Piano M as `pianom.py info` found it: MPE, bend 48, 15 channels, Japanese in C, mode 1 with the User
+   scheme and his two colours, modes 2-4 Pro, Rainbow, Stage, brightness 100 */
+static void fk_init(fkeys *k, int index)
+{
+  static const int32_t C[][2] = { { 0, 2 }, { 1, 16 }, { 2, 1 }, { 3, 48 }, { 4, 0 }, { 5, 0 }, { 9, 15 }, { 10, 100 }, { 13, 64 }, { 14, 64 },
+    { 15, 0 }, { 16, 127 }, { 20, 0 }, { 22, 15 }, { 27, 0 }, { 30, 1 }, { 32, 1 }, { 34, (int32_t)0xFFDB1EF0 }, { 35, (int32_t)0xFF18F046 },
+    { 36, 100 }, { 40, 0 }, { 100, 1 }, { 102, 1 }, { 103, 1 }, { 107, 0 }, { 109, 1 }, { 110, 1 }, { 114, 4 }, { 116, 1 }, { 117, 1 },
+    { 121, 3 }, { 123, 1 } };
+  memset(k, 0, sizeof *k);
+  k->index = index; strcpy(k->serial, "LKBTESTKEYS00001"); k->version = "1.3.9";
+  for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { k->cfg[C[i][0]] = C[i][1]; k->has[C[i][0]] = 1; }
+}
+static void fk_device(wb_t *w, const char *serial, int index, int battery, int charging)
+{
+  for (int i = 0; i < 16; i++) wput(w, (uint32_t)serial[i], 7);
+  wput(w, (uint32_t)index, 7); wput(w, (uint32_t)battery, 5); wput(w, (uint32_t)charging, 1);
+}
+static void fk_config(fkeys *k, wb_t *w, int id)
+{
+  wput(w, 0x18, 7); wput(w, 4, 4); wput(w, (uint32_t)id, 8); wput(w, (uint32_t)k->cfg[id], 32); wput(w, 0, 32); wput(w, 127, 32);
+}
+static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
+{
+  k->now = now;
+  if (!is_blocks(d, n)) { fk_bad(k, "not BLOCKS"); return; }
+  if (checksum(d + 6, n - 8) != d[n - 2]) { fk_bad(k, "checksum"); return; }
+  if (k->frames_n < 256 && n <= 24) { memcpy(k->frames[k->frames_n], d, (size_t)n); k->frame_len[k->frames_n++] = n; }
+  if (k->silent) return;
+  rb_t r = { d + 6, n - 8, 0, 0 };
+  const int to = d[5] & 0x3F, type = (int)rget(&r, 7);
+  if (type == 0x01) {
+    const int cmd = (int)rget(&r, 9);
+    if (cmd == 1) {                                  /* what are you? Its topology, and its firmware's version */
+      k->topos++;
+      wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, k->with_pad_first ? 2 : 1, 7); wput(&w, 0, 8);
+      if (k->with_pad_first) fk_device(&w, "LPMTESTPAD000001", k->index + 1, 20, 0);
+      fk_device(&w, k->serial, k->index, 31, 1);
+      wput(&w, 0x06, 7); wput(&w, (uint32_t)k->index, 7); wput(&w, (uint32_t)strlen(k->version), 7);
+      for (const char *c = k->version; *c; c++) wput(&w, (uint32_t)*c, 7);
+      dev_end(&k->out, k->index, &w);
+    } else if (cmd == 3) { wb_t w; dev_begin(&w, now); wput(&w, 0x02, 7); wput(&w, 0, 10); dev_end(&k->out, k->index, &w); }
+    else fk_bad(k, cmd == 0 ? "ROLI's API mode (the Lightpad's)" : "a command it must never get");
+    return;
+  }
+  if (type == 0x02 || type == 0x03) { fk_bad(k, "a program or a program's message (the Lightpad's)"); return; }
+  if (type != 0x10) { fk_bad(k, "a message type it does not know"); return; }
+  if (to != k->index) { fk_bad(k, "a setting for another block"); return; }
+  const int cmd = (int)rget(&r, 4);
+  if (cmd == 0) {
+    const int id = (int)rget(&r, 8); int32_t v = (int32_t)rget(&r, 32);
+    if (id == 5 || id == 4 || id == 23 || id == 6 || id == 7 || id == 0 || id == 1 || (id >= 10 && id <= 15)) fk_bad(k, "a Lightpad's setting");
+    if (id == 3 && k->clamp_bend && v > 48) v = 48;
+    k->cfg[id] = v; k->has[id] = 1;
+    if (k->sets_n < 2048) { k->sets[k->sets_n].id = id; k->sets[k->sets_n].v = v; k->sets_n++; }
+  } else if (cmd == 1) {
+    rget(&r, 32); const int id = (int)rget(&r, 8); k->asks++;
+    wb_t w; dev_begin(&w, now); fk_config(k, &w, id); dev_end(&k->out, k->index, &w);
+  } else if (cmd == 2) {                             /* all its settings: a reset, then six a packet, then the end */
+    k->syncs++;
+    if (k->no_sync) return;
+    wb_t w; dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 9, 4);
+    int in = 0;
+    for (int id = 0; id < 256; id++) {
+      if (!k->has[id]) continue;
+      fk_config(k, &w, id);
+      if (++in == 6) { dev_end(&k->out, k->index, &w); dev_begin(&w, now); in = 0; }
+    }
+    if (!k->no_end) { wput(&w, 0x18, 7); wput(&w, 7, 4); }
+    dev_end(&k->out, k->index, &w);
+  } else fk_bad(k, "a config command it does not know");
+}
+static int fk_set_of(const fkeys *k, int id) { int n = 0; for (int i = 0; i < k->sets_n; i++) n += k->sets[i].id == id; return n; }
+/* its own mode button: the next mode, and it says so */
+static void fk_mode_button(fkeys *k)
+{
+  k->cfg[20] = (k->cfg[20] + 1) % 4;
+  wb_t w; dev_begin(&w, k->now); wput(&w, 0x18, 7); wput(&w, 0, 4); wput(&w, 20, 8); wput(&w, (uint32_t)k->cfg[20], 32); dev_end(&k->out, k->index, &w);
+}
+static int fk_frame_is(const fkeys *k, int i, const char *hex)
+{
+  char got[80] = "";
+  if (i < 0 || i >= k->frames_n) return 0;
+  for (int b = 0; b < k->frame_len[i]; b++) snprintf(got + strlen(got), sizeof got - strlen(got), b ? " %02X" : "%02X", k->frames[i][b]);
+  return !strcmp(got, hex);
+}
+static int fk_frame_inner(const fkeys *k, const char *hex)   /* a frame with this body was sent */
+{
+  for (int i = 0; i < k->frames_n; i++) {
+    char got[80] = "";
+    for (int b = 6; b < k->frame_len[i] - 2; b++) snprintf(got + strlen(got), sizeof got - strlen(got), b > 6 ? " %02X" : "%02X", k->frames[i][b]);
+    if (!strcmp(got, hex)) return 1;
+  }
+  return 0;
+}
+
+#endif
