@@ -85,6 +85,7 @@ typedef struct {
                                      straight line, 88 as a level is heard (b = 4), more: steeper first; less than
                                      64: the same turned round (slow first, steep at its end). 0: the engine's own,
                                      which comes ever nearer and is never there */
+  uint8_t fall2, rel2;            /* (a slot's synth voice) the same for envelope 2 */
 #endif
 } ag_sound;
 

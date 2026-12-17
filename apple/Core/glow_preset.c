@@ -374,6 +374,12 @@ static double bent(double q, double s)
   if (k < -0.01) return 1 - expm1(-k * (1 - q)) / expm1(-k);
   return q;
 }
+/* the engine's number for that curve (ag_sound.fall2, rel2: 2^((n - 64) / 12) is e^k): as near as it goes */
+static uint8_t bend_n(double s)
+{
+  double n = 64 + 12 * (-10 * s / log(2));
+  return (uint8_t)(n < 1 ? 1 : n > 255 ? 255 : floor(n + 0.5));
+}
 static double slope(double s)                        /* how much sooner than a straight fall a bent one is half way */
 {
   double k = -10 * s;
@@ -936,7 +942,7 @@ static void gentle(cands *cs, int from, const vec *rest, const vec part[PARTS], 
 static void put_f(uint8_t *o, double v) { float f = (float)v; memcpy(o, &f, 4); }
 enum { R_MONO = 18, R_OCT = 19, R_FTYPE = 20, R_LSHAPE = 21, R_MAC = 36, R_F = 72, R_RT = 152 };
 enum { F_CUT, F_RES, F_KTRK, F_DRIVE, F_A, F_D, F_S, F_R, F_A2, F_D2, F_S2, F_R2, F_E2CUT, F_LRATE, F_LVIB, F_LCUT, F_GAIN, F_CHO, F_DLY, F_REV };
-enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4 };
+enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4, Y_FALL2 = 76, Y_GONE2 = 77 };
 enum { Y_POS, Y_SEMI, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2PITCH, Y_E2FM, Y_E2POS, Y_LDELAY, Y_LAMP, Y_LPOS, Y_GLIDE, Y_PAN, Y_LZERO, Y_E2ZERO };
 
 int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES], uint8_t synth[GLOW_SYNTH_BYTES])
@@ -1338,10 +1344,15 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   RF(F_A, clampd(base.atk, 0.001, 20)); RF(F_D, clampd(base.dec, 0.005, 30));
   RF(F_S, clamp01(base.sus)); RF(F_R, clampd(base.rel, 0.01, 20));
   {
-    state S = B; eval(P, &S, &O);                     /* (envelope 2's own times at the base; a straight line is half way at 1.8 here) */
+    state S = B; eval(P, &S, &O);                     /* (envelope 2's own times at the base) */
     { state X = B; out Q; X.l = B.lgo; eval(P, &X, &Q); memcpy(O.er, Q.er, sizeof O.er); }   /* (let go of with the typical lift) */
-    RF(F_A2, clampd(seconds(O.ea[e]) * ka2, 0.001, 20)); RF(F_D2, clampd(1.8 * fall_of(P, &O, e) * kd2, 0.005, 30));
-    RF(F_S2, stay_of(P, &O, e)); RF(F_R2, clampd(1.8 * gone_of(P, &O, e), 0.01, 20));
+    /* (what it moves, it moves by its value: its fall and release are over on time, straight or bent as the preset
+       bends them; one that goes round has the engine's own) */
+    int timed = kind_env(P, e) != 2;
+    RF(F_A2, clampd(seconds(O.ea[e]) * ka2, 0.001, 20));
+    RF(F_D2, clampd((timed ? fall_all(P, &O, e) : 1.8 * fall_of(P, &O, e)) * kd2, 0.005, 30));
+    RF(F_S2, stay_of(P, &O, e)); RF(F_R2, clampd(timed ? gone_all(&O, e) : 1.8 * gone_of(P, &O, e), 0.01, 20));
+    if (timed) { synth[Y_FALL2] = bend_n(P->e_ds[e]); synth[Y_GONE2] = bend_n(P->e_rs[e]); }
   }
   RF(F_E2CUT, clampd(e2cut, -96, 96));
   RF(F_LRATE, l >= 0 ? base.lrate : 0); RF(F_LVIB, clampd(lvib, -12, 12)); RF(F_LCUT, clampd(lcut, -60, 60));
