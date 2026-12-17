@@ -210,6 +210,8 @@ struct PadCell: View {
   /// 0xRRGGBB, the colour a Lightpad shows for this pad.
   let fill: UInt32
   @State private var down = false
+  /// The note this finger started, released as it was: the grid can change under a held finger (a track change).
+  @State private var held = 0
 
   private var colour: Color {
     Color(red: Double((fill >> 16) & 255) / 255, green: Double((fill >> 8) & 255) / 255, blue: Double(fill & 255) / 255)
@@ -225,14 +227,19 @@ struct PadCell: View {
           .onChanged { _ in
             if !down {
               down = true
+              held = note
               model.note(on: true, note: note, finger: finger)
             }
           }
-          .onEnded { _ in
-            down = false
-            model.note(on: false, note: note, finger: finger)
-          }
+          .onEnded { _ in release() }
       )
+      .onDisappear { release() }
+  }
+
+  private func release() {
+    guard down else { return }
+    down = false
+    model.note(on: false, note: held, finger: finger)
   }
 }
 
