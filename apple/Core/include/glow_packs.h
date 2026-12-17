@@ -1,0 +1,125 @@
+/* GlowCore – a person's own sounds, read from the zips they come in.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ * What the pages do in JavaScript (ipad/core/zip.js, packs.js, flac.js and library.js), in plain C for the native
+ * apps, and tested against the pages' own answers (test/packtest.c, test/packgold.mjs): a zip of sounds is a NOISE
+ * pack (its manifest, Equator presets that name a sample set's .sfz, Multisynth drum kits with their .resources folder,
+ * NOISE's colours), a folder of rendered drum kits (renders.json, one WAV a pad), or any .sfz. Scanning says which
+ * sounds a zip holds and which of its files each one plays; preparing one decodes those files (FLAC, WAV and AIFF
+ * here; a host may bring a decoder for others) and makes the sound the engine takes (glowcore.h glow_put), the same
+ * to the last bit as a page makes it.
+ *
+ * Nothing here touches an engine, a thread or a file: a zip is memory the host keeps (a file it has mapped) until
+ * glow_zip_close and everything made from it are done with. Any thread may call these; two threads may read one zip
+ * at once. No sound of anybody's is in this repository: the tests make their own. */
+#ifndef GLOW_PACKS_H
+#define GLOW_PACKS_H
+#include <stdint.h>
+#include <stddef.h>
+#include "glowcore.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+#if defined(__clang__)
+#pragma clang assume_nonnull begin
+#endif
+
+/* ---- a zip ---------------------------------------------------------------------------------------------------- */
+typedef struct glow_zip glow_zip;
+/* data stays the host's and must outlive the zip. 0: not a zip, or a damaged one (*why says which, in a few words) */
+glow_zip *GLOW_NULLABLE glow_zip_open(const uint8_t *data, size_t size, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+void glow_zip_close(glow_zip *GLOW_NULLABLE z);
+int glow_zip_count(const glow_zip *z);                /* its entries (folders left out), in the directory's order */
+const char *glow_zip_name(const glow_zip *z, int i);  /* (with / between folders, whoever made the zip) */
+uint64_t glow_zip_size(const glow_zip *z, int i);     /* an entry's bytes, unpacked */
+int glow_zip_find(const glow_zip *z, const char *name);   /* an entry by its name, letter case aside: or -1 */
+/* An entry's bytes. One that was stored is handed out where it lies in the zip (*own = 0); one that was deflated is
+   unpacked into memory of its own (*own: free() it). 0: *why says what is wrong with it */
+const uint8_t *GLOW_NULLABLE glow_zip_bytes(const glow_zip *z, int i, size_t *n, void *GLOW_NULLABLE *GLOW_NONNULL own,
+                                            const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+size_t glow_zip_head(const glow_zip *z, int i, uint8_t *out, size_t cap);   /* its first bytes (at most cap) */
+
+/* ---- a sound file ---------------------------------------------------------------------------------------------- */
+typedef struct glow_ainfo { uint32_t rate, ch, bits; uint64_t frames; } glow_ainfo;
+/* what a file holds, from its first bytes (a FLAC's STREAMINFO, a WAV's fmt and data chunks, an AIFF's COMM): 1, or 0
+   when it is something else or does not say */
+int glow_audio_info(const uint8_t *b, size_t n, glow_ainfo *out);
+/* a file decoded: frames x ch values, left then right, -1..1 as a page's decoder gives them (ch: 1 or 2, a file's
+   further channels left out) */
+typedef struct glow_audio { uint32_t rate, ch; uint64_t frames; float *GLOW_NULLABLE x; } glow_audio;
+/* FLAC (to 24 bits), WAV (8 to 32 bits, float) and AIFF: 1, or 0 and *why. glow_audio_free the result */
+int glow_audio_decode(const uint8_t *b, size_t n, glow_audio *out, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+void glow_audio_free(glow_audio *a);
+/* the loudest 400 ms of 16-bit PCM (its channels as one), LUFS (ITU-R BS.1770's K weighting) */
+double glow_loudness(const int16_t *d, uint32_t frames, uint32_t ch, uint32_t rate);
+
+/* ---- what a zip of sounds holds -------------------------------------------------------------------------------- */
+enum { GLOW_CAT_KEYS, GLOW_CAT_PLUCK, GLOW_CAT_BASS, GLOW_CAT_LEAD, GLOW_CAT_PAD, GLOW_CAT_FX, GLOW_CAT_DRUMS };   /* the engine's (ag_sounds.h) */
+enum { GLOW_PACK_NOISE, GLOW_PACK_KITS, GLOW_PACK_SFZ };
+#define GLOW_NONE (-1)                 /* a zone's pad or colour that is not given */
+/* A zone's numbers are held as a page holds them (a file's own, not yet made to fit: glow_pack_prepare does that). */
+typedef struct glow_pzone {
+  int32_t file;                        /* the zip's entry it plays */
+  int32_t has_end, has_loop;           /* end is given; ls and le are */
+  double lokey, hikey, root, lovel, hivel;
+  double tune, vol;                    /* cents; dB */
+  double off, end, ls, le;             /* frames of the file: where it starts, its last frame, its loop [ls, le) */
+  double cap;                          /* (glow_pack_plan) a long note that does not loop ends after so many frames: 0 no */
+  int32_t pad;                         /* a kit's pad, 0..15 from the bottom left */
+  int32_t pcol;                        /* its colour, 0xRRGGBB */
+  char name[12];                       /* its name, at most 8 letters */
+} glow_pzone;
+typedef struct glow_psound {
+  const char *id, *pack, *name, *tags, *desc;
+  int32_t kit, cat;
+  uint32_t col[2];
+  int32_t has_release; double release; /* a melodic sound's release in seconds, where its .sfz gives one */
+  int32_t nz; const glow_pzone *zones;
+} glow_psound;
+typedef struct glow_pskip { const char *name, *why; } glow_pskip;   /* a sound that is not played here, and why */
+typedef struct glow_ppack {
+  const char *id, *name;
+  int32_t kind;
+  int32_t nsounds; const glow_psound *sounds;
+  int32_t nskipped; const glow_pskip *skipped;
+} glow_ppack;
+typedef struct glow_scan glow_scan;
+/* The packs of a zip (zip_name: the zip's own name without ".zip", for what has no name of its own). The zip is
+   only read; a zone names its file by the entry's place in this zip (or in the same file opened again). 0: no memory,
+   or a text of it does not unpack or does not read (*why). A zip with nothing to play gives no packs; a pack may hold
+   no sound (all of its manifest left out, each with its why). */
+glow_scan *GLOW_NULLABLE glow_scan_zip(const glow_zip *z, const char *zip_name, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+int glow_scan_packs(const glow_scan *s);
+const glow_ppack *glow_scan_pack(const glow_scan *s, int i);
+void glow_scan_free(glow_scan *GLOW_NULLABLE s);
+
+/* ---- a sound of it, made ready for the engine ------------------------------------------------------------------ */
+/* How a sound goes into a slot: a slot holds 512 zones (past that: its firm layer only), and its samples as 16-bit
+   PCM stay under budget bytes (past that: mono, then the firm layer, then long notes that do not loop shortened). */
+typedef struct glow_plan {
+  int32_t nz; glow_pzone *GLOW_NULLABLE zones;       /* the zones it will have (free() them) */
+  int32_t mono, firm; double cap;
+  double bytes; int32_t fits;
+} glow_plan;
+int glow_pack_plan(const glow_zip *z, const glow_psound *s, double budget, glow_plan *out);   /* 1, or 0: no memory */
+/* a decoder the host brings for files this one does not read (an MP3, an .m4a): 1 and *out filled (x from malloc) */
+typedef int (*glow_decoder)(void *GLOW_NULLABLE ctx, const char *name, const uint8_t *b, size_t n, glow_audio *out);
+typedef struct glow_made {
+  int32_t nz, ns, mono, firm; double cap;
+  uint64_t bytes;
+  double lufs, gain;                   /* how loud its measure is, and the gain that brings it to the engine's level */
+  uint8_t sound[GLOW_SOUND_BYTES];     /* its record (app/ag_bank.h agb_sound) */
+} glow_made;
+/* The sound for glow_put, or 0 and *why. made (if given) says what was done to fit it. */
+glow_sound *GLOW_NULLABLE glow_pack_prepare(const glow_zip *z, const glow_psound *s, double budget,
+                                            glow_decoder GLOW_NULLABLE decode, void *GLOW_NULLABLE ctx,
+                                            glow_made *GLOW_NULLABLE made, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+
+#if defined(__clang__)
+#pragma clang assume_nonnull end
+#endif
+#ifdef __cplusplus
+}
+#endif
+#endif

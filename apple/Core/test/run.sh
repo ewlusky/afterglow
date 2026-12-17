@@ -3,13 +3,16 @@
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 #
 #   sh apple/Core/test/run.sh            the plain build: golden (every mode), the layer's checks, a pretend Lightpad
-#                                        and a pretend LUMI keyboard, threads
+#                                        and a pretend LUMI keyboard, threads, and the pack reader against the pages'
+#                                        own over made-up packs (whole, and damaged GLOW_FUZZ ways each: 60, on arm64 10)
 #   sh apple/Core/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/test/run.sh tsan       the threads under ThreadSanitizer
-#   sh apple/Core/test/run.sh arm64      the golden scripts built for arm64 Linux and run in qemu (the iPhone's and the
-#                                        iPad's kind of chip; needs gcc-aarch64-linux-gnu's libc and qemu-user)
-# CC chooses the compiler (clang: glow_copy.h needs its pragma), RUN what runs the program. The judge is golden.mjs:
-# the page's engine made golden/*.expect, and `node apple/Core/test/golden.mjs` checks that it still does.
+#   sh apple/Core/test/run.sh arm64      the golden scripts and the pack reader built for arm64 Linux and run in qemu
+#                                        (the iPhone's and the iPad's kind of chip; needs gcc-aarch64-linux-gnu's libc
+#                                        and qemu-user)
+# CC chooses the compiler (clang: glow_copy.h needs its pragma), RUN what runs the program. The judge of the engine is
+# golden.mjs: the page's engine made golden/*.expect, and `node apple/Core/test/golden.mjs` checks that it still does.
+# The judge of the pack reader is packgold.mjs: Node makes the made-up packs and the pages' answers afresh each run.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 core=$(cd "$here/.." && pwd)
@@ -21,7 +24,9 @@ FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wn
 LIBS="-lm -lpthread"
 case "$kind" in
   plain) ;;
-  asan) FLAGS="$FLAGS -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" ;;
+  asan) FLAGS="$FLAGS -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+        # too large a request gets no memory, as on a phone, instead of ending the run: the "no memory" paths are run too
+        ASAN_OPTIONS="${ASAN_OPTIONS:-allocator_may_return_null=1}"; export ASAN_OPTIONS ;;
   tsan) FLAGS="$FLAGS -fsanitize=thread" ;;
   arm64) CC="${CC_ARM64:-clang --target=aarch64-linux-gnu}"; RUN="${RUN:-qemu-aarch64 -L /usr/aarch64-linux-gnu}" ;;
   *) echo "run.sh: plain, asan, tsan or arm64" >&2; exit 2 ;;
@@ -34,8 +39,12 @@ $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o 
 # shellcheck disable=SC2086
 $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/rolitest" \
   "$here/rolitest.c" "$core/glowcore.c" "$core/glow_roli.c" "$core"/copies/*.c $LIBS
+# shellcheck disable=SC2086
+$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/packtest" \
+  "$here/packtest.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core"/copies/*.c $LIBS
 T="$RUN $out/glowtest"
 R="$RUN $out/rolitest"
+P="$RUN $out/packtest"
 fails=0
 
 if [ "$kind" != tsan ]; then
@@ -68,13 +77,31 @@ if [ "$kind" != tsan ]; then
   # shellcheck disable=SC2086
   $R unit "$root/pad/afterglow-grid.bin" || fails=$((fails + 1))
 fi
+if [ "$kind" != tsan ]; then
+  # a person's own sounds: zips of made-up packs read here and by the pages' own code (packgold.mjs), then the same
+  # files damaged every which way (packtest.c)
+  if command -v node > /dev/null 2>&1; then
+    rm -rf "$out/packs"
+    if node "$here/packgold.mjs" "$out/packs"; then
+      # shellcheck disable=SC2086
+      $P "$out/packs" || fails=$((fails + 1))
+      fuzz="${GLOW_FUZZ:-60}"; [ "$kind" = arm64 ] && fuzz="${GLOW_FUZZ:-10}"   # (qemu is slow, and asan is the judge of these)
+      # shellcheck disable=SC2086
+      $P "$out/packs" fuzz "$fuzz" || fails=$((fails + 1))
+    else
+      echo "FAIL the pages' pack reader did not read the made-up packs (packgold.mjs)"; fails=$((fails + 1))
+    fi
+  else
+    echo "FAIL the pack reader is not tested: Node makes the made-up packs and the pages' answers (packgold.mjs), and there is none here"; fails=$((fails + 1))
+  fi
+fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then
     # shellcheck disable=SC2086
     $T unit "$here/golden" || fails=$((fails + 1))
   fi
   # shellcheck disable=SC2086
-  $T threads "${GLOW_THREAD_SECS:-3}" || fails=$((fails + 1))
+  $T threads "${GLOW_THREAD_SECS:-3}" "$here/golden" || fails=$((fails + 1))
   # shellcheck disable=SC2086
   $R threads "${GLOW_THREAD_SECS:-3}" || fails=$((fails + 1))
 fi
