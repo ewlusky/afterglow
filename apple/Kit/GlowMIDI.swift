@@ -5,8 +5,9 @@
 // What a source sends is handed to the engine on Core MIDI's own thread by C (AU/glow_au.m glow_au_source_in), with
 // the time Core MIDI gave it; a ROLI instrument's SysEx is put together there too and waits for the main thread.
 // Everything that decides what an instrument is sent is C as well (Core/glow_roli.c, tested against pretend
-// instruments): this class keeps the list of sources, connects them, finds each one's way back, and every 10 ms
-// carries bytes between Core MIDI and the drivers. Main thread only.
+// instruments): this class keeps the list of sources, connects them, finds each one's way back, and, while one of
+// ROLI's instruments is there to be driven, every 10 ms carries bytes between Core MIDI and the drivers (with none
+// there is nothing to carry, and no timer runs). Main thread only.
 
 import CoreMIDI
 import Foundation
@@ -62,7 +63,7 @@ public final class GlowMIDI {
     let id: Int32
     let name: String
     let kind: Kind
-    /// What the receiving thread is given (the connection's own value); freed a while after the source went.
+    /// What the receiving thread is given (the connection's own value); kept a good while after the source went.
     let context: UnsafeMutablePointer<glow_au_source>
     /// Where its SysEx waits for the main thread (glow_sx); nil for a source that is not driven.
     let wire: OpaquePointer?
@@ -92,6 +93,10 @@ public final class GlowMIDI {
   private var pad: OpaquePointer?
   private var padLink: Link?
   private var timer: DispatchSourceTimer?
+  /// What Core MIDI's thread was given for sources that have gone. It may still be inside a message of one when the
+  /// source is let go of, and nothing says when it is out: so these are kept, the newest 32 of them, and freed when
+  /// that many more sources have gone, or with this object, after Core MIDI's client.
+  private var retired: [(context: UnsafeMutablePointer<glow_au_source>, wire: OpaquePointer?)] = []
   private var buffer = [UInt8](repeating: 0, count: 512)
   private var published: UInt32 = 0
 
@@ -115,11 +120,6 @@ public final class GlowMIDI {
     var o: MIDIPortRef = 0
     if MIDIOutputPortCreate(c, "AFTERGLOW out" as CFString, &o) == noErr { outPort = o }
     pad = glow_pad_new(engine.raw)
-    let t = DispatchSource.makeTimerSource(queue: .main)
-    t.schedule(deadline: .now() + .milliseconds(10), repeating: .milliseconds(10), leeway: .milliseconds(2))
-    t.setEventHandler { [weak self] in self?.tick() }
-    t.resume()
-    timer = t
     rescan()
   }
 
@@ -128,9 +128,25 @@ public final class GlowMIDI {
     if client != 0 { MIDIClientDispose(client) }       // (its ports go with it: nothing more is received)
     for link in links {
       if let keys = link.keys { glow_keys_free(keys) }
-      GlowMIDI.release(link)
+      GlowMIDI.release(context: link.context, wire: link.wire)
     }
+    for gone in retired { GlowMIDI.release(context: gone.context, wire: gone.wire) }
     if let pad = pad { glow_pad_free(pad) }
+  }
+
+  /// The 10 ms timer runs while an instrument is there to be driven, and only then.
+  private func keepTime() {
+    let wanted = links.contains { $0.wire != nil }
+    if wanted, timer == nil {
+      let t = DispatchSource.makeTimerSource(queue: .main)
+      t.schedule(deadline: .now() + .milliseconds(10), repeating: .milliseconds(10), leeway: .milliseconds(2))
+      t.setEventHandler { [weak self] in self?.tick() }
+      t.resume()
+      timer = t
+    } else if !wanted, let t = timer {
+      t.cancel()
+      timer = nil
+    }
   }
 
   /// Milliseconds on a clock that runs on while the device sleeps: what the drivers count in.
@@ -175,6 +191,7 @@ public final class GlowMIDI {
         link.attached = true
       }
     }
+    keepTime()
     publish()
   }
 
@@ -206,18 +223,17 @@ public final class GlowMIDI {
       link.keys = nil
     }
     link.attached = false
-    // (Core MIDI's thread may still be in a message of this source: what it was given is freed a moment later)
-    let context = link.context
-    let wire = link.wire
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-      if let wire = wire { glow_sx_free(wire) }
-      context.deallocate()
+    // (Core MIDI's thread may still be in a message of this source: what it was given is kept, see `retired`)
+    retired.append((context: link.context, wire: link.wire))
+    while retired.count > 32 {
+      let old = retired.removeFirst()
+      GlowMIDI.release(context: old.context, wire: old.wire)
     }
   }
 
-  private static func release(_ link: Link) {
-    if let wire = link.wire { glow_sx_free(wire) }
-    link.context.deallocate()
+  private static func release(context: UnsafeMutablePointer<glow_au_source>, wire: OpaquePointer?) {
+    if let wire = wire { glow_sx_free(wire) }
+    context.deallocate()
   }
 
   /// Every 10 ms: what the instruments sent goes to their drivers, what the drivers have for them goes out.

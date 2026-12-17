@@ -12,7 +12,7 @@ nothing here has run on a real iPhone or iPad or with a real instrument.
 | `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`). No Apple header: built and tested on Linux too. |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
-| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. |
+| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. |
 | `App/` | AFTERGLOW for the iPhone. For now the proof screen: four tracks and their sounds, a grid for fingers in the colours a Lightpad shows, a person's own packs, the MIDI sources with what each one's lights show, and what the hardware and the audio thread report. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
@@ -29,7 +29,8 @@ cd apple && xcodegen generate && open Afterglow.xcodeproj
 
 The engine always runs at 48 kHz, as it does on the FM-1 and in the pages, so a sound is the same sound everywhere. In
 the app, AVAudioEngine converts when the hardware runs at another rate. A host that runs the Audio Unit at another rate
-gets a fresh engine at that rate.
+has the engine start again at that rate, where it is: its settings are an engine's first ones again, a person's sounds
+stay in their slots, and whoever holds the engine holds it still.
 
 ## What GlowCore does
 
@@ -86,17 +87,47 @@ asked of the host through a hook (`glow_decoder`): the app will hand it to Apple
 
 In the apps the library is a folder of zips and nothing else (`Kit/GlowLibrary.swift`): the app's Documents folder,
 which the Files app shows as AFTERGLOW's and a computer can fill over a cable. A zip can also be picked in the app or
-opened with it from another app; it is copied into the folder. Every zip there is mapped where it lies and read each
-time the app comes to the front; there is no database to go wrong. A sound is decoded when it is first put on a track,
-off the main thread, and then held in one of the engine's 24 slots (`GlowSlots`): asked for again it is there at once,
-and when the slots' samples pass 512 MB the sound asked for longest ago that no track plays makes way. A sound takes at
-most 128 MB, the pages' limit, and is cut to fit exactly as a page cuts it. A file GlowCore does not decode goes
-through iOS's own decoders (`AVAudioFile`). The zips are left out of the device's backups: a pack can be added again.
+opened with it from another app; it is copied into the folder. Every zip there is read each time the app comes to the
+front; there is no database to go wrong. A sound is decoded when it is first put on a track, off the main thread, and
+then held in one of the engine's 24 slots (`GlowSlots`): asked for again it is there at once, and when the slots'
+samples pass the room there is, the sound asked for longest ago that no track plays makes way, before the new one is
+decoded (what it will take is known from its files' first bytes). The room is four tenths of what iOS lets the app
+take, between 256 MB and 2 GB. A sound takes at most 128 MB, the pages' limit, and is cut to fit exactly as a page cuts
+it. A file GlowCore does not decode goes through iOS's own decoders (`AVAudioFile`), a piece at a time. The zips are
+left out of the device's backups: a pack can be added again.
 
 A zip is somebody's file and may be damaged, so nothing a file says is believed before it is checked: no size is asked
 of memory that the file's own bytes could not fill.
 
 Only made-up sounds are in the tests. No ROLI audio and nobody's pack is in this repository or in what it builds.
+
+## An app's life
+
+What iOS does to an app that makes sound, and what the app does about it (`Kit/GlowHost.swift`, `Kit/GlowLibrary.swift`,
+`Kit/GlowMIDI.swift`; `KitTests/LifecycleTests.swift` posts what iOS would post and checks each line here):
+
+- **The engine is made once and outlives everything of iOS's around it.** When iOS resets its media services, every
+  audio object an app holds is dead. The session, the AVAudioEngine and the Audio Unit are then made again around the
+  same engine (`GlowHost.rebuild`, `GlowAudioUnit.adopt`): its settings, its loops, a person's sounds in their slots
+  and everyone's hold of it (Core MIDI's sources, the instruments' drivers) are untouched.
+- **In the background the sound sleeps when nobody can want it.** While something is heard, or was touched a moment
+  ago, it plays on. Once it has been quiet (`glow_stats.quiet`: under -80 dB) and untouched for 3 seconds with no
+  instrument connected, or for ten minutes with one, the notes are let go, the AVAudioEngine stops and the session is
+  given back, so that iOS can suspend the app. It wakes when the app comes back. With no instrument connected the
+  notes held are let go as soon as the app leaves the screen: nobody can be holding them.
+- **A call, another app's sound, a new output:** the held notes are let go when the sound is interrupted, so none
+  hangs when it comes back, and the sound starts again when the interruption ends. An AVAudioEngine that does not
+  start again is made again.
+- **Memory:** when iOS says it is short, every one of a person's sounds that no track plays leaves its slot at once and
+  the room is halved (not under 256 MB). A sound that left is decoded again when it is next asked for.
+- **A zip is a person's file.** The Files app, a cable or another app may cut it short or write over it at any time,
+  and a page mapped from beyond a file's new end ends an app. So what is mapped is the app's own copy in its Caches (a
+  clone: on an iPhone's disk it takes no room while the two are the same), whose name is removed as soon as it is
+  mapped. A zip from somewhere else is read the way iOS asks (`NSFileCoordinator`), so one in iCloud is fetched first.
+- **Ended in the middle:** half a copy of a zip (a hidden `.part` file in the folder) and a copy not yet mapped carry
+  the number of the run that made them, and the next run removes what is not its own.
+- **Core MIDI:** the 10 ms timer runs only while one of ROLI's instruments is there to be driven. What Core MIDI's
+  thread was given for a source that has gone is kept (the newest 32) instead of freed after a guessed while.
 
 ## Checking it
 
@@ -163,7 +194,13 @@ bit-identical to the page's.
   settings with no samples are left out by both, and so are sounds whose samples lie in another zip of the library.
 - The library on a device: the Files app and a cable filling the folder, a zip opened from another app, how long a
   large sound takes to decode, and how much memory the slots may really take on an iPhone (a sound is held in memory
-  whole; a file of decoded samples mapped from disk would be the way past that).
+  whole; a file of decoded samples mapped from disk would be the way past that). In a simulator iOS does not say how
+  much memory an app may take, so the room by the device has only been seen at its fallback of 512 MB.
+- An app's life on a device: a real reset of the media services (Settings, Developer, Reset Media Services), a real
+  call, how soon iOS suspends the app once the sound sleeps, and whether a zip's copy is a clone there. In the tests
+  the notifications are posted by hand and the AVAudioEngine renders when asked.
+- Swift's strict concurrency checking is off: GlowKit says "main thread only" in words, not yet with `@MainActor`.
+- As an AUv3 in another app, the unit does not yet hand its state to the host (`fullState`) or publish parameters.
 - Which track plays which pack sound is not kept from one launch to the next.
 - Two Lightpads at once (the engine holds one driver), and per-key colours on the LUMI (that needs a program in the
   keyboard, as ROLI's own apps load one).

@@ -89,8 +89,10 @@ struct glow {
   /* ---- counted by the audio thread (dropped and waited: by the senders), read by anyone ---- */
   _Alignas(CACHE) _Atomic uint64_t n_frames, n_blocks, n_events;
   _Atomic uint32_t n_longest, n_snaps;
+  _Atomic uint64_t n_quiet;             /* frames given since the last one that could be heard */
   _Alignas(CACHE) _Atomic uint64_t n_dropped, n_waited;
 };
+#define QUIET 1e-4f                     /* a frame under this (-80 dB of full scale) is not heard */
 #define SNAP_NEW 4u
 
 /* ---- the engines of this build: who has each, and each copy as the program found it -------------------------- */
@@ -143,12 +145,33 @@ static int copy_fresh(int k)
   return 1;
 }
 
-glow *glow_open(const glow_config *cfg)
+static int sane(const glow_config *cfg)
 {
   if (!cfg || !(cfg->sample_rate >= 8000.0f && cfg->sample_rate <= 192000.0f)) return 0;
+  const int q = cfg->quantum ? cfg->quantum : Q_DEFAULT;
+  return q >= Q_DEFAULT && q <= Q_MAX && q % Q_DEFAULT == 0 && cfg->snap_frames >= 0;
+}
+/* an engine of zeros with its pair, made what glow_open gives: both copies as they start, at the config's rate */
+static int start(glow *g, const glow_config *cfg, int q)
+{
+  g->rt = glow_copies[2 * g->pair]; g->ui = glow_copies[2 * g->pair + 1];
+  g->sr = cfg->sample_rate; g->q = q;
+  g->ns_frame = 1e9 / (double)cfg->sample_rate;
+  g->rt->g_init(g->sr);
+  g->ui->g_init(g->sr);
+  g->snap_len = g->rt->g_snap_len();
+  if (g->snap_len > SNAP_MAX) return 0;
+  g->snap_every = cfg->snap_frames ? cfg->snap_frames : 384;
+  g->snap_w = 0; g->snap_r = 2;
+  atomic_store(&g->snap_mid, 1u);
+  for (int p = 0; p < GLOW_PORTS; p++) { atomic_store(&g->port[p].head, 0u); atomic_store(&g->port[p].tail, 0u); }
+  return 1;
+}
+
+glow *glow_open(const glow_config *cfg)
+{
+  if (!sane(cfg)) return 0;
   int q = cfg->quantum ? cfg->quantum : Q_DEFAULT;
-  if (q < Q_DEFAULT || q > Q_MAX || q % Q_DEFAULT) return 0;
-  if (cfg->snap_frames < 0) return 0;
   int pair = -1;
   for (int i = 0; i < glow_engines(); i++) {
     int no = 0;
@@ -162,21 +185,41 @@ glow *glow_open(const glow_config *cfg)
   memset(g, 0, size);
   if (!copy_fresh(2 * pair) || !copy_fresh(2 * pair + 1)) { free(g); atomic_store(&pair_used[pair], 0); return 0; }
   g->pair = pair;
-  g->rt = glow_copies[2 * pair]; g->ui = glow_copies[2 * pair + 1];
-  g->sr = cfg->sample_rate; g->q = q;
-  g->ns_frame = 1e9 / (double)cfg->sample_rate;
-  g->rt->g_init(g->sr);
-  g->ui->g_init(g->sr);
-  g->snap_len = g->rt->g_snap_len();
-  if (g->snap_len > SNAP_MAX) { glow_close(g); return 0; }
-  g->snap_every = cfg->snap_frames ? cfg->snap_frames : 384;
-  g->snap_w = 0; g->snap_r = 2;
-  atomic_store(&g->snap_mid, 1u);
-  for (int p = 0; p < GLOW_PORTS; p++) { atomic_store(&g->port[p].head, 0u); atomic_store(&g->port[p].tail, 0u); }
+  if (!start(g, cfg, q)) { glow_close(g); return 0; }
   return g;
 }
 
 static void sound_free(glow_sound *s);
+static void unlist(glow *g, glow_sound *s);
+/* The same engine at another rate, where it is: whoever holds g holds it still. Each slot keeps the sound last put
+   there; a sound that only waited for the audio thread's word is freed, for no audio thread is left to give it. */
+int glow_reopen(glow *g, const glow_config *cfg)
+{
+  if (!g || !sane(cfg)) return 0;
+  glow_sound *keep[SLOTS];
+  memcpy(keep, g->ui_slot, sizeof keep);
+  for (glow_sound *s = g->sounds, *next; s; s = next) {
+    int held = 0;
+    next = s->next;
+    for (int k = 0; k < SLOTS; k++) held |= keep[k] == s;
+    if (!held) { unlist(g, s); sound_free(s); }
+  }
+  const int pair = g->pair;
+  glow_sound *const sounds = g->sounds;
+  cmd_t *const wait = g->wait; const size_t wait_cap = g->wait_cap;
+  memset(g, 0, (sizeof *g + CACHE - 1) / CACHE * CACHE);
+  g->pair = pair; g->sounds = sounds; g->wait = wait; g->wait_cap = wait_cap;
+  copy_fresh(2 * pair); copy_fresh(2 * pair + 1);     /* (both were opened before: nothing is asked of memory) */
+  start(g, cfg, cfg->quantum ? cfg->quantum : Q_DEFAULT);
+  for (int k = 0; k < SLOTS; k++) {
+    glow_sound *s = keep[k];
+    if (!s) continue;
+    if (g->ui->pcm_slot(k, &s->b, s->z, s->nz, 0, s->ns) && g->rt->pcm_slot(k, &s->b, s->z, s->nz, s->sm, s->ns)) g->ui_slot[k] = g->rt_slot[k] = s;
+    else { g->ui->g_pcm_clear(k); g->rt->g_pcm_clear(k); unlist(g, s); sound_free(s); }   /* (cannot be: it was sane) */
+  }
+  return 1;
+}
+
 void glow_close(glow *g)
 {
   if (!g) return;
@@ -406,6 +449,13 @@ size_t glow_slot_bytes(glow *g, int slot)
   slots_collect(g);
   return slot >= 0 && slot < SLOTS && g->ui_slot[slot] ? g->ui_slot[slot]->bytes : 0;
 }
+size_t glow_sounds_bytes(glow *g)
+{
+  size_t n = 0;
+  slots_collect(g);
+  for (const glow_sound *s = g->sounds; s; s = s->next) n += s->bytes;
+  return n;
+}
 
 int glow_idle(const glow *g)
 {
@@ -498,6 +548,14 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
   atomic_fetch_add_explicit(&g->n_blocks, 1u, memory_order_relaxed);
   if ((uint32_t)frames > atomic_load_explicit(&g->n_longest, memory_order_relaxed))
     atomic_store_explicit(&g->n_longest, (uint32_t)frames, memory_order_relaxed);
+  float top = 0.0f;                                   /* how long nothing has been heard: a host may let the sound sleep */
+  for (int32_t i = 0; i < frames; i++) {
+    const float a = l[i] < 0.0f ? -l[i] : l[i], b = r[i] < 0.0f ? -r[i] : r[i];
+    if (a > top) top = a;
+    if (b > top) top = b;
+  }
+  if (top > QUIET) atomic_store_explicit(&g->n_quiet, 0u, memory_order_relaxed);
+  else atomic_fetch_add_explicit(&g->n_quiet, (uint64_t)frames, memory_order_relaxed);
 }
 
 /* ---- for the screens -------------------------------------------------------------------------------------------- */
@@ -519,6 +577,7 @@ void glow_stats_read(const glow *g, glow_stats *out)
   out->events = atomic_load_explicit(&g->n_events, memory_order_relaxed);
   out->dropped = atomic_load_explicit(&g->n_dropped, memory_order_relaxed);
   out->waited = atomic_load_explicit(&g->n_waited, memory_order_relaxed);
+  out->quiet = atomic_load_explicit(&g->n_quiet, memory_order_relaxed);
   out->longest = atomic_load_explicit(&g->n_longest, memory_order_relaxed);
   out->snaps = atomic_load_explicit(&g->n_snaps, memory_order_relaxed);
 }

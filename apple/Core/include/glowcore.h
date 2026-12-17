@@ -14,9 +14,9 @@
  *   - an engine that opens exactly as the program first found it, every time.
  *
  * Who may call what:
- *   the screens' thread  glow_open, glow_close, glow_set, glow_get, glow_view, glow_names_of, glow_snapshot, glow_idle,
- *                        glow_pump, glow_put, glow_clear, glow_slot, glow_slot_bytes, and glow_midi / glow_post on
- *                        GLOW_PORT_SCREEN
+ *   the screens' thread  glow_open, glow_reopen, glow_close, glow_set, glow_get, glow_view, glow_names_of,
+ *                        glow_snapshot, glow_idle, glow_pump, glow_put, glow_clear, glow_slot, glow_slot_bytes,
+ *                        glow_sounds_bytes, and glow_midi / glow_post on GLOW_PORT_SCREEN
  *   any one thread       glow_sound_new .. glow_sound_free on a sound that no engine has yet (the thread that decodes)
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
@@ -64,6 +64,11 @@ int glow_engines(void);                /* the engines this build holds: so many 
 /* An engine, silent, with AFTERGLOW's settings as it starts: 0 when every engine is open or the config is not sane.
    Opened again after a close it is the same engine to the last bit (test/: restart). */
 glow *GLOW_NULLABLE glow_open(const glow_config *cfg);
+/* The same engine at another rate, where it is: everyone who holds g holds it still. It starts again as glow_open
+   gives it (its settings, its loops and what waited in its queues are gone), but each slot keeps the sound last put
+   there. Only while nothing renders and no other thread sends: a host that changes an Audio Unit's rate before its
+   render resources are allocated. 1; or 0 for a config that is not sane, and g is as it was. */
+int glow_reopen(glow *g, const glow_config *cfg);
 void glow_close(glow *GLOW_NULLABLE g);   /* the audio thread has stopped calling glow_render before this */
 float glow_sample_rate(const glow *g);
 int glow_quantum(const glow *g);
@@ -148,6 +153,9 @@ int glow_clear(glow *g, int slot);       /* the slot empty (its voices stop): 1,
 enum { GLOW_SLOT_EMPTY, GLOW_SLOT_COMING, GLOW_SLOT_PLAYS };   /* COMING: the audio thread has not taken it yet */
 int glow_slot(glow *g, int slot);
 size_t glow_slot_bytes(glow *g, int slot);   /* the samples' bytes of the sound last put there */
+/* the samples' bytes of every sound the engine has and has not freed: what its slots hold, and what was taken out of
+   one but the audio thread has not let go of yet (it does with its next frames; if it does not run, they stay) */
+size_t glow_sounds_bytes(glow *g);
 
 /* ---- the audio thread --------------------------------------------------------------------------------------- */
 /* A MIDI message from the host's own event list (an Audio Unit's render events), offset frames into the block that
@@ -170,6 +178,8 @@ typedef struct glow_stats {
   uint64_t events;                     /* events played, of every port and the host's list */
   uint64_t dropped;                    /* events a full queue refused (never the screen's) */
   uint64_t waited;                     /* events of the screen that had to wait for room */
+  uint64_t quiet;                      /* frames given to the host since the last one that could be heard (over -80 dB
+                                          of full scale): how long the sound has been silent */
   uint32_t longest;                    /* the most frames one glow_render was asked for */
   uint32_t snaps;                      /* pictures published */
 } glow_stats;

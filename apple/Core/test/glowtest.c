@@ -362,6 +362,33 @@ static void unit(const char *golden_dir)
         render(g, 64); glow_pump(g);
         int plays = 0; for (int k = 0; k < 24; k++) plays += glow_slot(g, k) == GLOW_SLOT_PLAYS;
         OK(glow_idle(g) && plays == 24 && freed_n - f0 == 6 + 40 + 1, "taken with the next frames: 24 slots play, the 40 they replaced and the pad are freed (%d)", freed_n - f0); }
+      /* what the engine's sounds weigh: its slots', and what the audio thread has not let go of yet */
+      { glow_sound *a = zop_sound(zs[0]), *b = zop_sound(zs[1]); made_n += 2;
+        const size_t w3 = glow_slot_bytes(g, 9), wa = glow_sound_bytes(a), wb = glow_sound_bytes(b); int f0 = freed_n;
+        OK(w3 > 0 && glow_sounds_bytes(g) == 24 * w3, "the engine's sounds weigh what its 24 slots hold (%zu bytes)", glow_sounds_bytes(g));
+        int p1 = glow_put(g, 0, a); size_t before = glow_sounds_bytes(g);
+        render(g, 64);
+        OK(p1 && before == 24 * w3 + wa && glow_sounds_bytes(g) == 23 * w3 + wa && freed_n == f0 + 1,
+           "a sound put over another: both weigh until the audio thread has let go of the first");
+        /* the same engine at another rate, where it is */
+        glow_set(g, GS_SOUND, 3, (float)(B + 5));
+        int p2 = glow_put(g, 1, b);                   /* (the audio thread never takes this one: no frames before the reopen) */
+        glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 60, 100);
+        glow_config c44 = { 44100.0f, 0, 0 }, none = { 100.0f, 0, 0 };
+        OK(p2 && glow_reopen(g, &none) == 0 && glow_sample_rate(g) == 48000.0f && glow_slot(g, 1) == GLOW_SLOT_COMING, "a reopen at a rate that is none is refused: the engine is as it was");
+        int ok = glow_reopen(g, &c44); q = glow_names_of(g);
+        int plays = 0; for (int k = 0; k < 24; k++) plays += glow_slot(g, k) == GLOW_SLOT_PLAYS;
+        glow_stats_read(g, &st);
+        OK(ok == 1 && glow_sample_rate(g) == 44100.0f && glow_quantum(g) == 32 && glow_idle(g) && st.frames == 0 && glow_get(g, GS_SOUND, 3) != (float)(B + 5),
+           "opened again at 44.1 kHz in its place: a fresh engine, nothing waits in its queues");
+        OK(plays == 24 && !strcmp(q->g_sound_name(B), "MADE KEYS") && !strcmp(q->g_sound_name(B + 1), "MADE PAD") && glow_sounds_bytes(g) == 22 * w3 + wa + wb && freed_n == f0 + 2,
+           "its 24 slots hold what was last put in them (%s, %s, ...), and the sound that waited to be let go is freed", q->g_sound_name(B), q->g_sound_name(B + 1));
+        heard_reset(); render(g, 4410); glow_stats_read(g, &st);
+        OK(pk == 0.0 && st.quiet == 4410 && st.frames >= 4410, "a tenth of a second of nothing: the engine says it has been quiet for 4410 frames");
+        glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)B);
+        render(g, 64); glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 50, 100);
+        heard_reset(); render(g, 4410); glow_stats_read(g, &st);
+        OK(pk > 0.02 && st.quiet < 4410, "and a slot's sound plays at the new rate (peak %.3f): quiet no longer (%llu frames)", pk, (unsigned long long)st.quiet); }
       glow_close(g);
       OK(freed_n == made_n, "closed: every sound made was freed once (%d of %d)", freed_n, made_n);
     }

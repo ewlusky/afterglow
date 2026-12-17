@@ -14,8 +14,9 @@ public enum GlowPort: Int32 {
 }
 
 public final class GlowEngine {
-  /// GlowCore's engine. The same from `init` to `deinit` unless `reopen` is called.
-  public private(set) var raw: OpaquePointer
+  /// GlowCore's engine: the same from `init` to `deinit`, for everyone who holds it (an Audio Unit, Core MIDI's
+  /// sources, an instrument's driver), also through `reopen`.
+  public let raw: OpaquePointer
   public private(set) var sampleRate: Double
   /// Frames the engine makes at a time (32 in the apps; a test asks for 128 to compare with a page's blocks).
   public let quantum: Int
@@ -33,20 +34,14 @@ public final class GlowEngine {
 
   deinit { glow_close(raw) }
 
-  /// A fresh engine at another sample rate, in this one's place: everything set so far is gone. Only while nothing
-  /// renders and no other thread holds `raw` (an Audio Unit before its render resources are allocated).
+  /// The engine at another sample rate, where it is: its settings and its loops start again, the sounds in its slots
+  /// stay. Only while nothing renders and no other thread sends to it (an Audio Unit before its render resources are
+  /// allocated). False for a rate that is none: the engine is as it was.
   func reopen(sampleRate rate: Double) -> Bool {
-    glow_close(raw)
     var cfg = glow_config(sample_rate: Float(rate), quantum: Int32(quantum), snap_frames: 0)
-    if let g = glow_open(&cfg) {
-      raw = g
-      sampleRate = rate
-      return true
-    }
-    cfg.sample_rate = Float(sampleRate)
-    guard let g = glow_open(&cfg) else { fatalError("GlowEngine: the engine did not open again") }
-    raw = g
-    return false
+    guard glow_reopen(raw, &cfg) != 0 else { return false }
+    sampleRate = rate
+    return true
   }
 
   // MARK: settings (ipad/core/glue.h's GS_*)
@@ -76,6 +71,10 @@ public final class GlowEngine {
     glow_post(raw, port.rawValue, whenNs, Int32(event), Int32(a), Int32(b)) != 0
   }
 
+  /// Every note held on an instrument or on the screen lets go (the player's PE_LINK_LOST); the loops play on. For
+  /// when the sound is about to stop for a while: nothing hangs when it comes back.
+  public func letGo() { glow_post(raw, GlowPort.screen.rawValue, 0, 4, 0, 0) }
+
   /// What waited for room in the screen's queue goes on its way.
   public func pump() { glow_pump(raw) }
   /// The audio thread has taken everything sent so far.
@@ -98,6 +97,10 @@ public final class GlowEngine {
     glow_stats_read(raw, &s)
     return s
   }
+
+  /// Seconds since the engine last gave the host a frame that could be heard (counted in frames given: it stands
+  /// still while the host asks for none).
+  public var quietSeconds: Double { Double(stats.quiet) / sampleRate }
 
   // MARK: a person's own sounds (the engine's slots; Kit/GlowLibrary.swift makes the sounds and GlowSlots keeps count)
 
@@ -129,6 +132,10 @@ public final class GlowEngine {
   /// A slot emptied.
   @discardableResult
   public func clear(slot: Int) -> Bool { glow_clear(raw, Int32(slot)) != 0 }
+
+  /// The samples' bytes of every sound the engine has not freed: what its slots hold, and what left a slot but the
+  /// audio thread has not let go of yet (it does with its next frames).
+  public var soundBytes: Int { Int(glow_sounds_bytes(raw)) }
 
   // MARK: names and the grid (the screens' copy of the engine)
 

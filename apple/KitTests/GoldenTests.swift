@@ -89,11 +89,18 @@ final class Rig {
   let r: UnsafeMutablePointer<Float>
   static let cap = 4096
 
-  init(quantum: Int) throws {
+  /// A unit of its own (its engine makes `quantum` frames at a time: 0 for the usual 32).
+  convenience init(quantum: Int) throws {
     GlowAudioUnit.register()
     GlowAudioUnit.quantum = quantum
-    unit = try GlowAudioUnit(componentDescription: GlowAudioUnit.componentDescription, options: [])
+    let made = Result(catching: { try GlowAudioUnit(componentDescription: GlowAudioUnit.componentDescription, options: []) })
     GlowAudioUnit.quantum = 0
+    try self.init(unit: try made.get())
+  }
+
+  /// A unit there is, whose render resources are not allocated yet: they are here, as a host does it.
+  init(unit made: GlowAudioUnit) throws {
+    unit = made
     try unit.allocateRenderResources()
     render = unit.renderBlock
     guard let midi = unit.scheduleMIDIEventBlock else {

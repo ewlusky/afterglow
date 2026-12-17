@@ -12,9 +12,10 @@ import AVFoundation
 import GlowCore
 import GlowKit
 
-final class LibraryTests: XCTestCase {
+/// What the tests of a person's sounds share: the made-up packs, a library folder of them, a sound of one, a note.
+extension XCTestCase {
   /// The made-up packs in the test bundle.
-  private func madeUp() throws -> URL {
+  func madeUp() throws -> URL {
     guard let url = Bundle(for: LibraryTests.self).url(forResource: "Packs", withExtension: nil),
           FileManager.default.fileExists(atPath: url.appendingPathComponent("expect.txt").path) else {
       throw NSError(domain: "LibraryTests", code: 1, userInfo: [NSLocalizedDescriptionKey:
@@ -24,7 +25,7 @@ final class LibraryTests: XCTestCase {
   }
 
   /// A library folder of its own with some of the made-up zips in it, read.
-  private func library(_ names: [String]) throws -> GlowLibrary {
+  func library(_ names: [String]) throws -> GlowLibrary {
     let files = FileManager.default
     let folder = files.temporaryDirectory.appendingPathComponent("glow-library-" + UUID().uuidString)
     try files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -38,7 +39,7 @@ final class LibraryTests: XCTestCase {
     return library
   }
 
-  private func sound(_ library: GlowLibrary, _ pack: String, _ name: String) throws -> GlowPackSound {
+  func sound(_ library: GlowLibrary, _ pack: String, _ name: String) throws -> GlowPackSound {
     guard let found = library.packs.first(where: { $0.name == pack })?.sounds.first(where: { $0.name == name }) else {
       throw NSError(domain: "LibraryTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "no sound \(name) in a pack \(pack)"])
     }
@@ -46,7 +47,7 @@ final class LibraryTests: XCTestCase {
   }
 
   /// A note of one of the engine's sounds on track 1, through the unit: the loudest sample it made.
-  private func loudest(_ rig: Rig, at position: inout Int, sound: Int, note: Int) -> Double {
+  func loudest(_ rig: Rig, at position: inout Int, sound: Int, note: Int) -> Double {
     let engine = rig.unit.engine
     engine.select(track: 0)
     engine.set(GS_SOUND, 0, Float(sound))
@@ -66,7 +67,9 @@ final class LibraryTests: XCTestCase {
     }
     return peak
   }
+}
 
+final class LibraryTests: XCTestCase {
   /// Every made-up zip and sound file, read by the reader this build holds: the pages' answers, line for line.
   func testTheReaderAnswersAsThePagesDo() throws {
     let folder = try madeUp()
