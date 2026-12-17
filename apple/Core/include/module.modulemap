@@ -1,7 +1,8 @@
-// GlowCore for Swift: the whole public face is glowcore.h (and through it ipad/core/glue.h's numbers) and
-// glow_roli.h (a Lightpad and a LUMI keyboard).
+// GlowCore for Swift: the whole public face is glowcore.h (and through it ipad/core/glue.h's numbers), glow_roli.h
+// (a Lightpad and a LUMI keyboard) and glow_packs.h (a person's own sounds, read from the zips they come in).
 module GlowCore {
   header "glowcore.h"
   header "glow_roli.h"
+  header "glow_packs.h"
   export *
 }

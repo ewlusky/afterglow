@@ -10,7 +10,8 @@
  *       host    MIDI through the host's own list with frame offsets (an Audio Unit's render events)
  *       With quantum 128 every mode must print exactly golden/<name>.expect.
  *   glowtest unit      the layer's own checks
- *   glowtest threads [seconds]   a screen, a MIDI thread and the audio thread at once (for -fsanitize=thread)
+ *   glowtest threads [seconds] [golden dir]   a screen, a MIDI thread and the audio thread at once (for
+ *       -fsanitize=thread); with the scripts' folder, a person's sounds come and go in the slots meanwhile
  *   glowtest diff <a.f32> <b.f32>   how far two dumps are apart
  * test/run.sh builds and runs all of it. */
 #define _POSIX_C_SOURCE 200809L
@@ -30,17 +31,78 @@ static int fails;
 #define OK(c, ...) do { int ok_ = (c); printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
 
 /* ---- a script ---------------------------------------------------------------------------------------------------- */
-typedef struct { char op; long a, b, c; uint32_t bits; char name[48]; } op_t;
+/* a made-up sound for a slot ('z'): its record, its zones, and how each of its samples is made (made.mjs's rule) */
+typedef struct { uint32_t frames, rate, ls, le, ch, period, decay, seed; } zsm_t;
+typedef struct { int slot, nz, ns; uint8_t sound[GLOW_SOUND_BYTES]; uint8_t *zones; zsm_t *sm; } zop_t;
+typedef struct { char op; long a, b, c; uint32_t bits; char name[48]; zop_t *z; } op_t;
 static op_t *ops; static int nops;
+static int unhex(const char *t, uint8_t *out, size_t n)
+{
+  if (!t || strlen(t) != 2 * n) return 0;
+  for (size_t i = 0; i < n; i++) { unsigned v; if (sscanf(t + 2 * i, "%2x", &v) != 1) return 0; out[i] = (uint8_t)v; }
+  return 1;
+}
+static zop_t *zop_read(char *text)
+{
+  zop_t *z = (zop_t *)calloc(1, sizeof *z); char *save = 0, *t = strtok_r(text, " \t\r\n", &save);
+  if (!t) return 0;
+  z->slot = atoi(t);
+  t = strtok_r(0, " \t\r\n", &save); z->nz = t ? atoi(t) : 0;
+  if (!z->nz) return z;
+  t = strtok_r(0, " \t\r\n", &save); z->ns = t ? atoi(t) : 0;
+  z->zones = (uint8_t *)malloc((size_t)z->nz * GLOW_ZONE_BYTES); z->sm = (zsm_t *)calloc((size_t)z->ns + 1, sizeof *z->sm);
+  if (!unhex(strtok_r(0, " \t\r\n", &save), z->sound, sizeof z->sound)) return 0;
+  if (!unhex(strtok_r(0, " \t\r\n", &save), z->zones, (size_t)z->nz * GLOW_ZONE_BYTES)) return 0;
+  for (int k = 0; k < z->ns; k++) {
+    uint32_t *v = &z->sm[k].frames;
+    for (int j = 0; j < 8; j++) { t = strtok_r(0, " \t\r\n", &save); if (!t) return 0; v[j] = (uint32_t)strtoul(t, 0, 10); }
+  }
+  return z;
+}
+static long long fdiv(long long a, long long b) { long long q = a / b; if (a % b && (a < 0) != (b < 0)) q--; return q; }
+static void made(int16_t *d, const zsm_t *m)
+{
+  for (uint32_t i = 0; i < m->frames; i++) {
+    long long env = m->decay ? 32768 - (long long)((uint64_t)i * m->decay / 16u) : 32768;
+    if (env < 0) env = 0;
+    for (uint32_t c = 0; c < m->ch; c++) {
+      uint32_t ph = (uint32_t)((uint64_t)((i + c * (m->period >> 2)) % m->period) * 65536u / m->period);
+      long long tri = ph < 32768u ? (long long)ph * 2 - 32768 : 98303 - (long long)ph * 2;
+      uint32_t h = (i * 2u + c + m->seed) * 2654435761u;
+      h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+      long long v = fdiv(tri * 3 + ((long long)(h & 0x3fffu) - 8192), 4);
+      d[i * m->ch + c] = (int16_t)fdiv(v * env, 32768);
+    }
+  }
+}
+static int freed_n;                                   /* sounds the engine has freed (unit counts them) */
+static void freed(void *x) { (void)x; freed_n++; }
+static glow_sound *zop_sound(const zop_t *z)
+{
+  glow_sound *s = glow_sound_new(z->sound, z->zones, z->nz, z->ns);
+  if (!s) return 0;
+  glow_sound_on_free(s, freed, 0);
+  for (int k = 0; k < z->ns; k++) {
+    const zsm_t *m = &z->sm[k];
+    int16_t *p = glow_sound_sample(s, k, m->frames, m->ch, m->rate, m->ls, m->le);
+    if (!p) { glow_sound_free(s); return 0; }
+    made(p, m);
+  }
+  return s;
+}
+static int zop_play(glow *g, const zop_t *z) { return z->nz ? glow_put(g, z->slot, zop_sound(z)) : glow_clear(g, z->slot); }
+
 static int load(const char *path)
 {
-  FILE *f = fopen(path, "r"); char line[256]; int cap = 0;
+  FILE *f = fopen(path, "r"); char *line = 0; size_t lcap = 0; int cap = 0;
   if (!f) { fprintf(stderr, "glowtest: no %s\n", path); return 0; }
+  for (int i = 0; i < nops; i++) if (ops[i].z) { free(ops[i].z->zones); free(ops[i].z->sm); free(ops[i].z); }
   nops = 0;
-  while (fgets(line, sizeof line, f)) {
+  while (getline(&line, &lcap, f) > 0) {
     op_t o; memset(&o, 0, sizeof o); o.op = line[0];
     unsigned long u = 0;
     switch (o.op) {
+    case 'z': o.z = zop_read(line + 1); if (!o.z) { fprintf(stderr, "glowtest: a sound's line of %s does not read\n", path); fclose(f); return 0; } break;
     case 'i': case 'r': sscanf(line + 1, "%ld", &o.a); break;
     case 's': sscanf(line + 1, "%ld %ld %lx", &o.a, &o.b, &u); o.bits = (uint32_t)u; break;
     case 'e': case 'm': case 'p': sscanf(line + 1, "%ld %ld %ld", &o.a, &o.b, &o.c); break;
@@ -50,6 +112,7 @@ static int load(const char *path)
     if (nops == cap) { cap = cap ? cap * 2 : 1024; ops = (op_t *)realloc(ops, (size_t)cap * sizeof *ops); }
     ops[nops++] = o;
   }
+  free(line);
   fclose(f);
   return 1;
 }
@@ -119,12 +182,14 @@ static int play(int quantum, int mode, uint32_t seed, char *out, size_t cap)
         float v; memcpy(&v, &q->bits, 4);
         uint64_t when = mode == STAMP ? BASE_NS + (uint64_t)((double)pos * nsf) : 0;
         if (q->op == 's') glow_set(g, (int)q->a, (int)q->b, v);
+        else if (q->op == 'z') { if (!zop_play(g, q->z)) { fprintf(stderr, "glowtest: slot %d did not take its sound\n", q->z->slot); good = 0; } }
         else if (q->op == 'e') glow_post(g, GLOW_PORT_SCREEN, when, (int)q->a, (int)q->b, (int)q->c);
         else glow_midi(g, GLOW_PORT_SCREEN, when, q->op == 'p', (int)q->a, (int)q->b, (int)q->c);
         continue;
       }
-      /* after some sound: only a mode that can say when (and never a setting, which has no time of its own) */
-      if (mode == PLAIN || mode == CHUNKS || q->op == 's' || (mode == HOST && q->op == 'e') || nev == 400 || frames > 6000) break;
+      /* after some sound: only a mode that can say when (and never a setting or a sound, which have no time of
+         their own) */
+      if (mode == PLAIN || mode == CHUNKS || q->op == 's' || q->op == 'z' || (mode == HOST && q->op == 'e') || nev == 400 || frames > 6000) break;
       ev[nev].at = frames; ev[nev].o = q; ev[nev].idx = j; nev++; inside = 1;
     }
     /* (host) a message at the very end of the window's sound has no frame of this window to fall in: it opens the next */
@@ -236,6 +301,72 @@ static void unit(const char *golden_dir)
     glow_render(g, BL, BR, 64, T0 + (uint64_t)(1024 * nsf)); OK(glow_idle(g), "an event an hour ahead is on no clock of ours: it plays at once"); }
   glow_close(g);
 
+  /* a person's own sounds in the slots (the made-up ones of golden/slots.txt) */
+  { char path[512]; const zop_t *zs[8]; int nzs = 0;
+    snprintf(path, sizeof path, "%s/slots.txt", golden_dir);
+    if (load(path)) for (int k = 0; k < nops && nzs < 8; k++) if (ops[k].op == 'z' && ops[k].z->nz) zs[nzs++] = ops[k].z;
+    g = nzs >= 4 ? glow_open(&cfg) : 0;
+    OK(g != 0, "the made-up sounds of %s: %d", path, nzs);
+    if (g) {
+      q = glow_names_of(g);
+      const int B = q->g_builtin_count(); int made_n = 0; freed_n = 0;
+      OK(q->g_slots() == 24 && q->g_slot_zones() == 512 && B == 31, "%d slots of %d zones after the %d built-in sounds", q->g_slots(), q->g_slot_zones(), B);
+      glow_sound *s = zop_sound(zs[0]); made_n++;
+      size_t bytes = s ? glow_sound_bytes(s) : 0;
+      OK(bytes == (size_t)(24000 + 2 * 30000 + 9000) * 2 && glow_slot(g, 2) == GLOW_SLOT_EMPTY, "a sound of three samples is made: %zu bytes", bytes);
+      OK(glow_put(g, 2, s) == 1 && glow_slot(g, 2) == GLOW_SLOT_COMING && glow_slot_bytes(g, 2) == bytes && !strcmp(q->g_sound_name(B + 2), "MADE KEYS") && !q->g_sound_is_kit(B + 2),
+         "put in slot 3, the screens' copy names it at once (%s); the audio thread has not taken it yet", q->g_sound_name(B + 2));
+      OK(glow_put(g, 3, s) == 0 && freed_n == 0, "a sound an engine has is not put twice");
+      glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)(B + 2));
+      glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 50, 100);
+      heard_reset(); render(g, 9600);
+      OK(glow_slot(g, 2) == GLOW_SLOT_PLAYS && pk > 0.02, "with the next frames it plays (peak %.3f)", pk);
+      /* another sound into the slot while the note rings */
+      OK(glow_put(g, 2, zop_sound(zs[1])) == 1 && freed_n == 0, "another put in its slot: the first is not freed while the audio thread may read it"); made_n++;
+      render(g, 4800); while (glow_snapshot(g, snap, 1024)) { }
+      OK(freed_n == 1 && snap[1] == 0.0f && !strcmp(q->g_sound_name(B + 2), "MADE PAD"), "after the next frames the note has stopped and the first sound is freed, once, on this thread");
+      /* what is not sane is refused, and freed */
+      { uint8_t zb[3 * GLOW_ZONE_BYTES]; memcpy(zb, zs[0]->zones, sizeof zb); zb[GLOW_ZONE_BYTES + 8] = 7;
+        zop_t bad = *zs[0]; bad.zones = zb;
+        int f0 = freed_n;
+        int r1 = glow_put(g, 2, zop_sound(&bad)); made_n++;                       /* a zone names a sample that is not there */
+        glow_sound *half = glow_sound_new(zs[0]->sound, zs[0]->zones, 3, 3); glow_sound_on_free(half, freed, 0); made_n++;
+        int16_t *p0 = glow_sound_sample(half, 0, 100, 1, 48000, 0, 0);
+        int twice = glow_sound_sample(half, 0, 100, 1, 48000, 0, 0) != 0, loop = glow_sound_sample(half, 1, 100, 1, 48000, 50, 101) != 0;
+        int chans = glow_sound_sample(half, 1, 100, 3, 48000, 0, 0) != 0, rate = glow_sound_sample(half, 1, 100, 1, 100, 0, 0) != 0, far = glow_sound_sample(half, 3, 100, 1, 48000, 0, 0) != 0;
+        int r2 = glow_put(g, 2, half);                                             /* two of its samples were never given */
+        int r3 = glow_put(g, 24, zop_sound(zs[0])), r4 = glow_put(g, -1, zop_sound(zs[0])); made_n += 2;
+        static uint8_t many[513 * GLOW_ZONE_BYTES]; for (int k = 0; k < 513; k++) memcpy(many + k * GLOW_ZONE_BYTES, zs[1]->zones, GLOW_ZONE_BYTES);
+        zop_t wide = *zs[1]; wide.zones = many; wide.nz = 513;
+        int r5 = glow_put(g, 2, zop_sound(&wide)); made_n++;
+        OK(p0 && !twice && !loop && !chans && !rate && !far, "a sample given twice, a loop past its end, three channels, a rate of 100 Hz, a sample past the last: refused");
+        OK(!r1 && !r2 && !r3 && !r4 && !r5 && freed_n - f0 == 5, "a zone without its sample, a sound not whole, a slot that is none, 513 zones: refused, and each freed (%d)", freed_n - f0);
+        render(g, 64);
+        OK(glow_slot(g, 2) == GLOW_SLOT_PLAYS && !strcmp(q->g_sound_name(B + 2), "MADE PAD"), "and the slot holds what it held"); }
+      /* samples the host keeps */
+      { static int16_t mine[4000]; zsm_t m = { 2000, 48000, 0, 0, 2, 60, 0, 5 }; made(mine, &m);
+        glow_sound *h = glow_sound_new(zs[1]->sound, zs[1]->zones, 1, 1); glow_sound_on_free(h, freed, 0); made_n++;
+        int at = glow_sound_sample_at(h, 0, mine, 2000, 2, 48000, 500, 1500), f0 = freed_n;
+        OK(at && glow_put(g, 7, h) == 1, "a sound whose samples the host keeps is put");
+        glow_set(g, GS_SOUND, 1, (float)(B + 7)); glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 1, 0);
+        render(g, 64);                                /* (a track is selected with the next frames: then its note) */
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x92, 57, 110);
+        heard_reset(); render(g, 9600);
+        OK(pk > 0.02 && glow_clear(g, 7) == 1 && glow_slot(g, 7) == GLOW_SLOT_EMPTY && freed_n == f0, "it plays from there (peak %.3f); its slot emptied, it is not told yet", pk);
+        heard_reset(); render(g, 64); render(g, 48000 * 3); heard_reset(); render(g, 4800); glow_pump(g);
+        OK(freed_n == f0 + 1 && pk < 1e-4, "after the next frames the host is told once that its memory is free, and its note has ended (%d told, peak %.6f)", freed_n - f0, pk); }
+      /* an audio thread that is not running: 64 sounds may wait for it, no more */
+      { int took = 0, f0 = freed_n;
+        for (int k = 0; k < 70; k++) { took += glow_put(g, k % 24, zop_sound(zs[3])); made_n++; }
+        OK(took == 64 && freed_n - f0 == 6 && !glow_idle(g), "70 puts with no sound between: 64 wait for the audio thread, 6 are refused and freed");
+        render(g, 64); glow_pump(g);
+        int plays = 0; for (int k = 0; k < 24; k++) plays += glow_slot(g, k) == GLOW_SLOT_PLAYS;
+        OK(glow_idle(g) && plays == 24 && freed_n - f0 == 6 + 40 + 1, "taken with the next frames: 24 slots play, the 40 they replaced and the pad are freed (%d)", freed_n - f0); }
+      glow_close(g);
+      OK(freed_n == made_n, "closed: every sound made was freed once (%d of %d)", freed_n, made_n);
+    }
+  }
+
   /* opened again, the engine is the one the program started with: a whole script after another equals it alone */
   { char first[4096], again[4096], path[512];
     snprintf(path, sizeof path, "%s/player.txt", golden_dir);
@@ -271,12 +402,17 @@ static void *midi_main(void *x)
   }
   return 0;
 }
-static void threads(double secs)
+static void threads(double secs, const char *golden_dir)
 {
   static float snap[1024];
   glow_config cfg = { 48000.0f, 0, 0 };
+  const zop_t *zs[8]; int nzs = 0, made_n = 0, turn = 0; char path[512];
+  snprintf(path, sizeof path, "%s/slots.txt", golden_dir ? golden_dir : ".");
+  if (golden_dir && load(path)) for (int k = 0; k < nops && nzs < 8; k++) if (ops[k].op == 'z' && ops[k].z->nz) zs[nzs++] = ops[k].z;
   TG = glow_open(&cfg);
   if (!TG) { OK(0, "the engine opens"); return; }
+  const int B = glow_names_of(TG)->g_builtin_count();
+  freed_n = 0;
   pthread_t a, m; uint32_t s = 3; int pictures = 0; uint64_t mine = 0;
   pthread_create(&a, 0, audio_main, 0); pthread_create(&m, 0, midi_main, 0);
   struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
@@ -284,6 +420,11 @@ static void threads(double secs)
     s = s * 1664525u + 1013904223u;
     int ch = 1 + (int)((s >> 8) % 8u), n = 50 + (int)((s >> 12) % 20u);
     glow_set(TG, GS_MACRO, (int)((s >> 20) % 12u), (float)((s >> 8) & 255u) / 255.0f); mine++;
+    if (nzs && ++turn % 6 == 0) {                     /* a person's sounds come and go under the notes */
+      int slot = (turn / 6) % 3;
+      if ((turn / 6) % 7 == 6) mine += (uint64_t)glow_clear(TG, slot);
+      else { made_n++; mine += (uint64_t)glow_put(TG, slot, zop_sound(zs[(turn / 6) % nzs])); glow_set(TG, GS_SOUND, (int)((s >> 5) & 3u), (float)(B + slot)); mine++; }
+    }
     glow_midi(TG, GLOW_PORT_SCREEN, 0, 1, 0x90 | ch, n, 90); mine++;
     glow_midi(TG, GLOW_PORT_SCREEN, 0, 1, 0xD0 | ch, (int)((s >> 9) & 127u), 0); mine++;
     pictures += glow_snapshot(TG, snap, 1024);
@@ -301,7 +442,10 @@ static void threads(double secs)
   OK(st.events + st.dropped == mine + atomic_load(&sent_n) + st.dropped && st.events == mine + atomic_load(&sent_n),
      "three threads for %.1f s: every event sent was played once (%llu), %llu dropped by a full queue", secs, (unsigned long long)st.events, (unsigned long long)st.dropped);
   OK(pictures > 10 && st.snaps >= (uint32_t)pictures, "the screen got %d pictures of %u", pictures, st.snaps);
+  glow_pump(TG);
+  int before = freed_n;
   glow_close(TG);
+  if (nzs) OK(made_n > 3 && before >= made_n - 3 - 64 && freed_n == made_n, "%d made-up sounds came and went in three slots under the notes: %d freed while it played, all of them once closed", made_n, before);
 }
 
 /* ---- how far two dumps are apart ------------------------------------------------------------------------------- */
@@ -335,8 +479,8 @@ int main(int argc, char **argv)
     return good ? 0 : 1;
   }
   if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
-  if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
-  fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] | diff a b\n");
+  fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");
   return 2;
 }

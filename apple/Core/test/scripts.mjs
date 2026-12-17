@@ -9,11 +9,18 @@
 //   e <event> <a> <b>        one of the player's events (ag_play.h PE_*)
 //   p <status> <d1> <d2>     a MIDI message from a pad or the screen (every channel a finger)
 //   m <status> <d1> <d2>     a MIDI message from a keyboard
+//   z <slot> <zones> <samples> <sound> <zones' bytes> then, for each sample: <frames> <rate> <loop start> <loop end>
+//     <channels> <period> <decay> <seed>
+//                            a made-up sound into a slot of a person's own sounds: its record and its zones in hex
+//                            (app/ag_bank.h agb_sound and agb_zone, as the pages write them), each sample made by
+//                            made.mjs's rule. `z <slot> 0`: the slot empty
 //   r <frames>               so many frames of sound (always a multiple of 128)
 //   c <name> <floor>         a checkpoint: the sound so far must hash the same everywhere, and the part since the last
 //                            checkpoint must be at least this loud (its RMS in millionths: no silent pass)
 // Nothing here is recorded sound: every note comes from the engine's own synthesis.
 import fs from 'node:fs';
+import { packSound, packZones, melodicSound, kitSound } from '../../../ipad/core/library.js';
+import { hex } from './made.mjs';
 const here = new URL('.', import.meta.url).pathname;
 const E = (await WebAssembly.instantiate(fs.readFileSync(here + '../../../ipad/dist/engine.wasm'), {})).instance.exports;
 E.g_init(48000);
@@ -47,6 +54,10 @@ function script(name, seed, body) {
     render: (blocks) => L.push(`r ${Math.max(1, Math.round(blocks)) * 128}`),
     secs: (t) => L.push(`r ${Math.max(1, Math.round(t * 48000 / 128)) * 128}`),
     check: (label, floor = 0) => L.push(`c ${label} ${floor}`),
+    // a made-up sound into a slot: def (library.js melodicSound / kitSound), zones [{ lokey, hikey, root, lovel, hivel,
+    // tune, vol, s (its sample), name, pcol }], samples [[frames, rate, ls, le, ch, period, decay, seed]]
+    slot: (k, def, zones, samples) => L.push(`z ${k} ${zones.length} ${samples.length} ${hex(packSound(def))} ${hex(packZones(zones, (z) => z.s))} ${samples.map((m) => m.join(' ')).join(' ')}`),
+    empty: (k) => L.push(`z ${k} 0`),
   };
   // a finger on the grid: where it lands (slide), how hard it rests, the note; it moves; it lets go
   api.finger = (ch, note, vel, hold, move = true) => {
@@ -155,6 +166,50 @@ script('fx', 0xf0f0, (t) => {
     t.secs(1.2); t.check(`fx${k}`, 300);
   }
   t.quiet(2.5); t.check('quiet');
+});
+
+// 6. a person's own sounds in the engine's slots: made-up samples, mono and stereo, looped and struck, at rates of
+// their own; a kit; a slot filled again and emptied while its notes ring
+script('slots', 0x51075, (t) => {
+  const B = E.g_builtin_count();
+  const zone = (o) => ({ lokey: 0, hikey: 127, root: 60, lovel: 0, hivel: 127, tune: 0, vol: 0, ...o });
+  const keys = melodicSound({ name: 'Made Keys', cat: 0, col: [0x22aaff, 0xff2288], release: 0.3 }, 0.45);
+  const pad = melodicSound({ name: 'Made Pad', cat: 4, col: [0x9bff5b, 0x5ce1ff], release: 1.5 }, 0.3);
+  const kit = kitSound({ name: 'Made Kit', col: [0xff6b3d, 0xffd23f] }, 0.6);
+  t.set(S.VOLUME, 0, 0.7);
+  // slot 0: three samples over the keys (a loop at 48 kHz, a stereo one-shot at 44.1 kHz, a soft layer at 22.05 kHz)
+  t.slot(0, keys, [zone({ hikey: 59, root: 48, s: 0 }), zone({ lokey: 60, root: 72, lovel: 64, s: 1 }), zone({ lokey: 60, root: 66, hivel: 63, tune: 12, vol: -3, s: 2 })],
+    [[24000, 48000, 9600, 19200, 1, 96, 0, 11], [30000, 44100, 0, 0, 2, 50, 9, 22], [9000, 22050, 0, 0, 1, 40, 30, 33]]);
+  t.post(PE.SELECT, 0); t.set(S.SOUND, 0, B + 0); t.render(2);
+  for (let k = 0; k < 6; k++) { t.finger(1 + k, 40 + 6 * k, 30 + 18 * k, t.int(12, 40)); t.render(t.int(4, 12)); }
+  t.render(40); t.check('keys', 300);
+  // slot 5: a stereo loop for a pad, held under moving fingers; its macros moved
+  t.slot(5, pad, [zone({ root: 57, s: 0 })], [[48000, 48000, 12000, 36000, 2, 120, 0, 44]]);
+  t.post(PE.SELECT, 1); t.set(S.SOUND, 1, B + 5); t.render(2);
+  t.pad(0x91, 52, 90); t.pad(0x92, 59, 70); t.pad(0x93, 64, 110); t.secs(1.2);
+  t.pad(0xD1, 100, 0); t.pad(0xB2, 74, 110); t.pad(0xE3, 0, 80); t.set(S.MACRO, 1 | (0 << 2), 0.9); t.set(S.MACRO, 1 | (1 << 2), 0.2); t.secs(1.3);
+  t.check('pad-held', 300);
+  // slot 1: a kit, a made-up hit a pad; struck soft and hard
+  t.slot(1, kit, Array.from({ length: 16 }, (_, p) => zone({ lokey: 36 + p, hikey: 36 + p, root: 36 + p, s: p, pad: p, name: `HIT ${p + 1}`, pcol: 0x102030 * (p + 1) })),
+    Array.from({ length: 16 }, (_, p) => [3000 + 700 * p, p & 1 ? 44100 : 32000, 0, 0, p % 5 === 4 ? 2 : 1, 30 + 11 * p, 20 + 3 * p, 100 + p]));
+  t.post(PE.SELECT, 3); t.set(S.SOUND, 3, B + 1); t.render(2);
+  for (let p = 0; p < 16; p++) { t.pad(0x94 + (p & 3), 36 + p, 50 + 5 * p); t.render(10); t.pad(0x84 + (p & 3), 36 + p, 0); t.render(3); }
+  t.render(30); t.check('kit-over-pad', 300);
+  // the pad's slot filled again while its three notes ring: they stop there, and the new sound plays the next
+  t.slot(5, keys, [zone({ root: 64, s: 0 })], [[20000, 48000, 0, 0, 1, 64, 12, 55]]);
+  t.render(1);
+  t.pad(0x81, 52, 0); t.pad(0x82, 59, 0); t.pad(0x83, 64, 0);
+  t.post(PE.SELECT, 1); t.render(1);                  // (a track is selected with the next frames: then its notes)
+  for (let k = 0; k < 4; k++) { t.finger(1 + k, 57 + 5 * k, 100, 16); t.render(6); }
+  t.check('filled-again', 300);
+  // the first slot emptied under a held note: silence there; the kit still plays
+  t.post(PE.SELECT, 0); t.render(1); t.pad(0x95, 45, 100); t.render(30);
+  t.empty(0); t.render(8);
+  t.pad(0x85, 45, 0); t.post(PE.SELECT, 3); t.render(1);
+  for (let p = 0; p < 8; p++) { t.pad(0x91, 36 + 2 * p, 110); t.render(9); t.pad(0x81, 36 + 2 * p, 0); t.render(3); }
+  t.check('emptied', 200);
+  t.empty(1); t.empty(5);
+  t.quiet(); t.check('quiet');
 });
 
 // 5. drums: a kit's pads as parts of any kit with their own knobs, and the groove with its faders, swing and a fill

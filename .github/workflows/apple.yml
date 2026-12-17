@@ -1,7 +1,7 @@
 # AFTERGLOW and ATELIER as native apps (apple/): tests the engine's native core and builds the app.
-#   core      Linux: the core against the page's engine (golden scripts, to the last bit) and its Lightpad and LUMI
-#             drivers against pretend instruments, under AddressSanitizer and ThreadSanitizer, and built for arm64 and
-#             run in qemu
+#   core      Linux: the core against the page's engine (golden scripts, to the last bit), its Lightpad and LUMI
+#             drivers against pretend instruments, and its reader of sound packs against the pages' own over made-up
+#             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu
 #   mac-core  a Mac: the same C tests with Apple's compiler on Apple's chip
 #   mac-app   a Mac with Xcode: the project made by XcodeGen, the app's tests in an iPhone simulator (the Audio Unit
 #             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI), AFTERGLOW built for a real
@@ -13,7 +13,7 @@ name: apple
 on:
   push:
     branches: ['main', 'claude/**']
-    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', '.github/workflows/apple.yml']
+    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'ipad/test/fixtures.mjs', 'ipad/test/flac/**', '.github/workflows/apple.yml']
   workflow_dispatch:
 
 permissions:
@@ -44,8 +44,8 @@ jobs:
         run: sh apple/Core/tools/gen.sh --check
       - name: The native core against the page's engine
         run: sh apple/Core/test/run.sh plain
-      - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer
-        run: sh apple/Core/test/run.sh asan
+      - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer (each made-up pack damaged 400 ways)
+        run: GLOW_FUZZ=400 sh apple/Core/test/run.sh asan
       - name: The threads under ThreadSanitizer
         run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
       - name: Built for arm64 and run in qemu
@@ -61,6 +61,8 @@ jobs:
           sw_vers
           clang --version | head -2
           uname -m
+          command -v node > /dev/null || brew install node   # (the pack reader's judge is the pages' own code)
+          node --version
       - name: The native core with Apple's compiler, on Apple's chip
         run: sh apple/Core/test/run.sh plain
       - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer

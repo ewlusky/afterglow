@@ -2,12 +2,13 @@
 
 The native iPhone and iPad apps: Swift on top of the same C engine the FM-1 and the web apps play. So far: the engine
 inside an Audio Unit inside an app, checked against the web engine to the last bit, and a ROLI Lightpad and a LUMI
-keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments. There is no real app yet,
-only a proof screen, and nothing here has run on a real iPhone or iPad or with a real instrument.
+keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments, and a reader of a person's
+own sound packs in C, checked against the web apps' reader on made-up packs. There is no real app yet, only a proof
+screen, and nothing here has run on a real iPhone or iPad, with a real instrument or on a real pack.
 
 | Folder | What |
 |---|---|
-| `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, and what drives ROLI's instruments (`glow_roli.c`). No Apple header: built and tested on Linux too. |
+| `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`). No Apple header: built and tested on Linux too. |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit). |
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. And a pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. |
@@ -64,12 +65,34 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
 
 A source is taken for a Lightpad when its name has "lightpad" in it, for a LUMI when it has "lumi" or "piano m".
 
+## A person's own sounds
+
+The web apps read a zip of sounds in the browser (`ipad/core/zip.js`, `packs.js`, `flac.js`, `library.js`). The native
+apps read the same zips to the same answers, in C (`include/glow_packs.h`):
+
+- `glow_zip.c`: a zip read where it lies (ZIP64, stored and deflated entries, a name found whatever its case).
+- `glow_audio.c`: FLAC, WAV and AIFF decoded, and the loudness measure that levels a sound against the built-in ones.
+- `glow_packs.c`: what a zip holds (a NOISE pack by its manifest, kits listed in a `renders.json`, loose SFZ
+  instruments), a plan for what fits the memory a sound may take (stereo to mono, then fewer layers, then long notes
+  that do not loop cut shorter, in the page's order), and a sound made ready: `glow_pack_prepare` gives a `glow_sound`,
+  and `glow_put` puts it in one of the engine's 24 slots beside the built-in sounds (`include/glowcore.h`).
+
+It is a port of the pages' code, number for number: zone numbers are kept as JavaScript keeps them and every pattern
+the page matches is matched the same way, so a pack is the same instrument on the page and in the app. The one known
+difference: names are compared without case for ASCII letters only. A sound file C does not decode here (Ogg, MP3) is
+asked of the host through a hook (`glow_decoder`): the app will hand it to Apple's decoders.
+
+A zip is somebody's file and may be damaged, so nothing a file says is believed before it is checked: no size is asked
+of memory that the file's own bytes could not fill.
+
+Only made-up sounds are in the tests. No ROLI audio and nobody's pack is in this repository or in what it builds.
+
 ## Checking it
 
 ```sh
 sh ipad/build.sh                    # the page's engine (wasm): the judge
 node apple/Core/test/golden.mjs     # the judge still gives the committed expectations
-sh apple/Core/test/run.sh plain     # the native build against them (also: asan, tsan, arm64)
+sh apple/Core/test/run.sh plain     # the native build against them (also: asan, tsan, arm64); needs Node too
 sh apple/Core/tools/gen.sh --check  # the generated files are what the sources make
 ```
 
@@ -85,6 +108,15 @@ core with clang and wants the same hashes at a quantum of 128 frames, however th
 messages arrive, then checks that the 32-frame quantum gives one sound in all those ways, then runs the unit and the
 thread tests.
 
+The pack reader's judge is `test/packgold.mjs`: each run, Node makes zips of made-up packs and made-up sound files
+(the page tests' own from `ipad/test/fixtures.mjs`, and odd ones: ZIP64, entries that name each other wrongly, SFZ full
+of traps, kits with missing pads, damaged files) and writes down what the pages' own code answers for each: what a zip
+holds, every sound made ready at six memory budgets (its record, its zones, a hash of its samples, its level), and
+every sound file decoded. `test/packtest.c` must give the same lines (a level may differ in its last digits, nothing
+else in anything), then plays a pack's sounds in an engine, then damages every file `GLOW_FUZZ` ways (60, more in CI
+under AddressSanitizer) and wants no crash, no read past a file's end and no endless loop. Nothing of this is kept in
+the repository but the two programs.
+
 The build needs `-ffp-contract=off`: with fused multiply-adds (clang's default on arm64) the sound is no longer
 bit-identical to the page's.
 
@@ -97,6 +129,11 @@ bit-identical to the page's.
   met the pretend one. Not known: the names the instruments come with over Bluetooth on iOS, whether a LUMI answers a
   single setting being asked back (the driver does not depend on it), and a Lightpad snapped onto a LUMI (one port,
   two blocks: the LUMI is found, the Lightpad is not driven).
+- A real pack. The reader has only met made-up ones. A person's own packs are checked on their own machine, both
+  readers side by side, and stay there.
+- The app cannot open a pack yet: the reader is C only so far (the library screen is next), and a sound the size of a
+  grand piano is held in memory whole (the page's limit of 128 MB a sound; an iPhone wants less, or a file mapped
+  from disk).
 - Two Lightpads at once (the engine holds one driver), and per-key colours on the LUMI (that needs a program in the
   keyboard, as ROLI's own apps load one).
 - How a 32-frame quantum sounds next to the page's 128 (`glowtest diff` measures it).

@@ -10,11 +10,14 @@
  *   - blocks of any length from an engine that always makes 32 frames at a time, so the sound and the timing are the
  *     same whatever buffer the host asks for;
  *   - a picture of what plays (glue.c's snapshot), handed to the screens without a lock;
+ *   - a person's own sounds (samples) put into the engine's slots, and taken out again, while it plays;
  *   - an engine that opens exactly as the program first found it, every time.
  *
  * Who may call what:
  *   the screens' thread  glow_open, glow_close, glow_set, glow_get, glow_view, glow_names_of, glow_snapshot, glow_idle,
- *                        glow_pump, and glow_midi / glow_post on GLOW_PORT_SCREEN
+ *                        glow_pump, glow_put, glow_clear, glow_slot, glow_slot_bytes, and glow_midi / glow_post on
+ *                        GLOW_PORT_SCREEN
+ *   any one thread       glow_sound_new .. glow_sound_free on a sound that no engine has yet (the thread that decodes)
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
  *   the audio thread     glow_render_midi and glow_render
@@ -103,6 +106,48 @@ int glow_midi(glow *g, int port, uint64_t when_ns, int pad, int status, int d1, 
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b);
 void glow_pump(glow *g);                 /* the screens' thread: what waited goes to the queue */
 int glow_idle(const glow *g);            /* 1: the audio thread has taken everything sent so far */
+
+/* ---- a person's own sounds -------------------------------------------------------------------------------------
+   The engine has slots for them (glow_names: g_slots of them, each of at most g_slot_zones zones and as many samples;
+   slot k is the engine's sound g_builtin_count() + k). A sound is made first, on any thread (the one that decodes
+   it): its record and its zones as the pages write them (app/ag_bank.h agb_sound, 184 bytes; agb_zone, 24 bytes each,
+   a zone's sample counted from 0 in the sound), then each sample's 16-bit PCM, mono or stereo (left, right, ...), at
+   its own rate. Then the screens' thread puts it in a slot: the screens' copy has its name, colours and zones at once,
+   the copy that plays gets it before its next 32 frames, in the order of the settings (so a GS_SOUND after a glow_put
+   finds the sound). The voices that played what the slot held stop there. Memory is freed on the screens' thread,
+   never on the audio thread, and only when the audio thread has let go of it. */
+typedef struct glow_sound glow_sound;
+#define GLOW_SOUND_BYTES 184
+#define GLOW_ZONE_BYTES 24
+/* nz zones (1 or more) and ns samples (every one given below before glow_put): 0 when there is no memory for it */
+glow_sound *GLOW_NULLABLE glow_sound_new(const uint8_t *sound, const uint8_t *zones, int nz, int ns);
+/* sample i: memory for frames x ch values, the sound's own (freed with it), to fill before glow_put. rate in Hz;
+   the loop is frames [ls, le), le = 0: none (a one-shot). 0: out of range, no memory, or the sample is given already */
+int16_t *GLOW_NULLABLE glow_sound_sample(glow_sound *s, int i, uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le);
+/* sample i as memory the host keeps (a file it has mapped, say): it stays until on_free is called. 1, or 0 */
+int glow_sound_sample_at(glow_sound *s, int i, const int16_t *p, uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le);
+/* fn(ctx) is called once, on the thread that frees the sound, after its last use */
+void glow_sound_on_free(glow_sound *s, void (*GLOW_NULLABLE fn)(void *GLOW_NULLABLE ctx), void *GLOW_NULLABLE ctx);
+/* its record given again, before glow_put (a gain that is known only once its samples are in): 1, or 0 once it is put */
+int glow_sound_describe(glow_sound *s, const uint8_t *sound);
+size_t glow_sound_bytes(const glow_sound *s);        /* its samples' bytes */
+/* what a sound holds, for whoever made it (before glow_put: after it the sound is the engine's): its record, its
+   zones (*nz of them), and sample i (0 when there is none) */
+const uint8_t *glow_sound_record(const glow_sound *s);
+const uint8_t *glow_sound_zones(const glow_sound *s, int *nz);
+int glow_sound_samples(const glow_sound *s);
+const int16_t *GLOW_NULLABLE glow_sound_pcm(const glow_sound *s, int i, uint32_t *frames, uint32_t *ch, uint32_t *rate, uint32_t *ls, uint32_t *le);
+void glow_sound_free(glow_sound *GLOW_NULLABLE s);   /* one that was never given to glow_put */
+
+/* The screens' thread. The sound into a slot: the engine has it from here and frees it, also when it is refused.
+   1; 0 when the slot is none, the sound is not whole or not sane (a zone's sample that is not there, a loop past its
+   sample's end ...), or too many sounds are on their way to an audio thread that is not running (64). After a 0 the
+   slot holds what it held. */
+int glow_put(glow *g, int slot, glow_sound *s);
+int glow_clear(glow *g, int slot);       /* the slot empty (its voices stop): 1, or 0 as glow_put */
+enum { GLOW_SLOT_EMPTY, GLOW_SLOT_COMING, GLOW_SLOT_PLAYS };   /* COMING: the audio thread has not taken it yet */
+int glow_slot(glow *g, int slot);
+size_t glow_slot_bytes(glow *g, int slot);   /* the samples' bytes of the sound last put there */
 
 /* ---- the audio thread --------------------------------------------------------------------------------------- */
 /* A MIDI message from the host's own event list (an Audio Unit's render events), offset frames into the block that

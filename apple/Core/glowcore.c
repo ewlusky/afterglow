@@ -17,8 +17,29 @@
 #define POSTS 120                       /* the player's events the engine takes before a block (ag_play.c holds 128 and
                                            drops the rest without a word): more wait for the next 32 frames */
 
-enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET };
-typedef struct { uint64_t when; int32_t x, y, z; float v; uint32_t op; } cmd_t;
+#define SLOTS AGB_SOUNDS                /* a person's own sounds in the engine (glow_build.h) */
+#define SLOT_ZONES (AGB_ZONES / AGB_SOUNDS)
+#define SLOT_SAMPLES (AGB_SAMPLES / AGB_SOUNDS)
+#define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
+
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT };
+typedef struct { uint64_t when; int32_t x, y, z; float v; uint32_t op; glow_sound *snd; } cmd_t;
+
+/* a person's sound: its tables as the engine takes them (ag_engine.h ag_pcm_slot) and its samples' memory. Whole and
+   never changed once glow_put has it; the screens' thread frees it when the audio thread has said it let go. */
+_Static_assert(sizeof(agb_sound) == GLOW_SOUND_BYTES && sizeof(agb_zone) == GLOW_ZONE_BYTES, "the tables as the pages write them");
+struct glow_sound {
+  agb_sound b;
+  int nz, ns;
+  agb_zone *z;
+  ag_pcm *sm;                           /* (ch 0: not given yet) */
+  void **own;                           /* a sample's memory, where it is the sound's own */
+  size_t bytes;
+  void (*on_free)(void *); void *ctx;
+  glow_sound *next, *prev;              /* its engine's list, once put */
+  int put;                              /* an engine has it */
+};
+typedef struct { glow_sound *old, *bad; } ack_t;
 
 /* a port's queue: one thread puts, the audio thread takes */
 typedef struct {
@@ -42,6 +63,10 @@ struct glow {
   int snap_r;                           /* the picture the screens hold */
   int view, set_bend, set_mpe;          /* what the screens last set that the engine does not tell back: the track
                                            their grid shows, GS_BEND and GS_MPE (an instrument's driver follows them) */
+  glow_sound *sounds;                   /* every sound this engine has and has not freed yet */
+  glow_sound *ui_slot[SLOTS];           /* the sound last put in each slot */
+  uint8_t out_slot[ACKS]; uint32_t out_head, out_n;   /* the slots of what is on its way, in the order sent */
+  uint16_t coming[SLOTS];               /* and how many of them are each slot's */
 
   /* ---- the audio thread ---- */
   _Alignas(CACHE) const float *left_l;  /* what the last 32 frames made and the host has not taken yet */
@@ -50,6 +75,12 @@ struct glow {
   int snap_since, snap_w;
   int rt_n;
   struct { int32_t offset; uint8_t pad, status, d1, d2; } rt_ev[RT_EVENTS];   /* the host's list, for the next block */
+  glow_sound *rt_slot[SLOTS];           /* the sound the copy that plays has in each slot */
+
+  /* ---- both: what the audio thread has let go of (it puts, the screens' thread takes and frees) ---- */
+  _Alignas(CACHE) _Atomic uint32_t ack_tail;
+  _Alignas(CACHE) _Atomic uint32_t ack_head;
+  ack_t ack[ACKS];
 
   /* ---- both: the pictures (three of them: the audio thread writes one, the screens hold one, one waits between) ---- */
   _Alignas(CACHE) _Atomic uint32_t snap_mid;          /* the one between | SNAP_NEW when the screens have not seen it */
@@ -145,10 +176,12 @@ glow *glow_open(const glow_config *cfg)
   return g;
 }
 
+static void sound_free(glow_sound *s);
 void glow_close(glow *g)
 {
   if (!g) return;
   int pair = g->pair;
+  while (g->sounds) { glow_sound *s = g->sounds; g->sounds = s->next; s->next = s->prev = 0; sound_free(s); }
   free(g->wait);
   free(g);
   atomic_store(&pair_used[pair], 0);
@@ -182,9 +215,11 @@ static void port_took(port_t *p)
 }
 
 /* the screen's port never drops: what finds the queue full waits here, in order, and nothing overtakes it */
+static void slots_collect(glow *g);
 void glow_pump(glow *g)
 {
   size_t i = 0;
+  slots_collect(g);
   while (i < g->wait_n && port_put(&g->port[GLOW_PORT_SCREEN], &g->wait[i])) i++;
   if (i) { memmove(g->wait, g->wait + i, (g->wait_n - i) * sizeof *g->wait); g->wait_n -= i; }
 }
@@ -213,17 +248,17 @@ static int put(glow *g, int port, const cmd_t *c)
 
 int glow_midi(glow *g, int port, uint64_t when_ns, int pad, int status, int d1, int d2)
 {
-  cmd_t c = { when_ns, status & 255, d1 & 127, d2 & 127, 0.0f, pad ? CMD_MIDI_PAD : CMD_MIDI };
+  cmd_t c = { when_ns, status & 255, d1 & 127, d2 & 127, 0.0f, pad ? CMD_MIDI_PAD : CMD_MIDI, 0 };
   return put(g, port, &c);
 }
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
 {
-  cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST };
+  cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST, 0 };
   return put(g, port, &c);
 }
 void glow_set(glow *g, int what, int a, float v)
 {
-  cmd_t c = { 0, what, a, 0, v, CMD_SET };
+  cmd_t c = { 0, what, a, 0, v, CMD_SET, 0 };
   g->ui->g_set(what, a, v);
   if (what == GS_BEND) g->set_bend = (int)v; else if (what == GS_MPE) g->set_mpe = (int)v;
   screen_put(g, &c);
@@ -235,6 +270,142 @@ const glow_engine *glow_ui_(const glow *g) { return g->ui; }
 int glow_view_(const glow *g) { return g->view; }
 int glow_bend_(const glow *g) { return g->set_bend; }
 int glow_mpe_(const glow *g) { return g->set_mpe; }
+
+/* ---- a person's own sounds ---------------------------------------------------------------------------------------- */
+glow_sound *glow_sound_new(const uint8_t *sound, const uint8_t *zones, int nz, int ns)
+{
+  if (!sound || !zones || nz < 1 || nz > 65535 || ns < 0 || ns > 65535) return 0;
+  size_t zb = (size_t)nz * sizeof(agb_zone), sb = (size_t)ns * sizeof(ag_pcm), ob = (size_t)ns * sizeof(void *);
+  glow_sound *s = (glow_sound *)calloc(1, sizeof *s + zb + sb + ob);
+  if (!s) return 0;
+  s->sm = (ag_pcm *)(s + 1);                          /* (the widest first: each part is aligned for what it holds) */
+  s->own = (void **)(s->sm + ns);
+  s->z = (agb_zone *)(s->own + ns);
+  memcpy(&s->b, sound, sizeof s->b);
+  memcpy(s->z, zones, zb);
+  s->nz = nz; s->ns = ns;
+  return s;
+}
+static int sample_sane(uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le)
+{
+  if ((ch != 1u && ch != 2u) || rate < 2000u || rate > 192000u || frames > 0x7FFFFFFFu / ch) return 0;
+  return !le || (le <= frames && ls < le);
+}
+int glow_sound_sample_at(glow_sound *s, int i, const int16_t *p, uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le)
+{
+  if (!s || i < 0 || i >= s->ns || s->sm[i].ch || !p || !sample_sane(frames, ch, rate, ls, le)) return 0;
+  ag_pcm *m = &s->sm[i];
+  m->p = p; m->frames = frames; m->rate = rate; m->ls = le ? ls : 0; m->le = le; m->ch = ch;
+  s->bytes += (size_t)frames * ch * sizeof(int16_t);
+  return 1;
+}
+int16_t *glow_sound_sample(glow_sound *s, int i, uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le)
+{
+  if (!s || i < 0 || i >= s->ns || s->sm[i].ch || !sample_sane(frames, ch, rate, ls, le)) return 0;
+  size_t n = (size_t)frames * ch;
+  int16_t *p = (int16_t *)malloc((n ? n : 1) * sizeof *p);
+  if (!p) return 0;
+  if (!n) p[0] = 0;
+  s->own[i] = p;
+  glow_sound_sample_at(s, i, p, frames, ch, rate, ls, le);
+  return p;
+}
+void glow_sound_on_free(glow_sound *s, void (*fn)(void *), void *ctx) { s->on_free = fn; s->ctx = ctx; }
+int glow_sound_describe(glow_sound *s, const uint8_t *sound)
+{
+  if (!s || s->put || !sound) return 0;
+  memcpy(&s->b, sound, sizeof s->b);
+  return 1;
+}
+size_t glow_sound_bytes(const glow_sound *s) { return s->bytes; }
+const uint8_t *glow_sound_record(const glow_sound *s) { return (const uint8_t *)&s->b; }
+const uint8_t *glow_sound_zones(const glow_sound *s, int *nz) { *nz = s->nz; return (const uint8_t *)s->z; }
+int glow_sound_samples(const glow_sound *s) { return s->ns; }
+const int16_t *glow_sound_pcm(const glow_sound *s, int i, uint32_t *frames, uint32_t *ch, uint32_t *rate, uint32_t *ls, uint32_t *le)
+{
+  if (i < 0 || i >= s->ns || !s->sm[i].ch) return 0;
+  const ag_pcm *m = &s->sm[i];
+  *frames = m->frames; *ch = m->ch; *rate = m->rate; *ls = m->ls; *le = m->le;
+  return m->p;
+}
+static void sound_free(glow_sound *s)
+{
+  for (int i = 0; i < s->ns; i++) free(s->own[i]);
+  if (s->on_free) s->on_free(s->ctx);
+  free(s);
+}
+void glow_sound_free(glow_sound *s) { if (s && !s->put) sound_free(s); }
+
+/* whole, and as the engine will take it (ag_engine.c ag_pcm_slot checks the same again) */
+static int sound_sane(const glow_sound *s)
+{
+  if (s->nz > SLOT_ZONES || s->ns > SLOT_SAMPLES) return 0;
+  for (int i = 0; i < s->ns; i++) if (!s->sm[i].ch) return 0;
+  for (int i = 0; i < s->nz; i++) {
+    const agb_zone *z = &s->z[i];
+    if (z->sample >= s->ns || z->lokey > z->hikey || z->hikey > 127 || z->lovel > z->hivel) return 0;
+  }
+  return 1;
+}
+static void unlist(glow *g, glow_sound *s)
+{
+  if (s->prev) s->prev->next = s->next; else g->sounds = s->next;
+  if (s->next) s->next->prev = s->prev;
+  s->next = s->prev = 0;
+}
+/* what the audio thread has let go of since the last look: freed here, on the screens' thread */
+static void slots_collect(glow *g)
+{
+  uint32_t h = atomic_load_explicit(&g->ack_head, memory_order_relaxed);
+  uint32_t t = atomic_load_explicit(&g->ack_tail, memory_order_acquire);
+  for (; h != t && g->out_n; h++) {
+    ack_t a = g->ack[h & (ACKS - 1)];
+    int slot = g->out_slot[g->out_head & (ACKS - 1)];
+    g->out_head++; g->out_n--; g->coming[slot]--;
+    if (a.bad) {                                      /* (the engine refused it: the slot is empty in both copies) */
+      if (g->ui_slot[slot] == a.bad) { g->ui_slot[slot] = 0; g->ui->g_pcm_clear(slot); }
+      unlist(g, a.bad); sound_free(a.bad);
+    }
+    if (a.old && a.old != a.bad) { if (g->ui_slot[slot] == a.old) g->ui_slot[slot] = 0; unlist(g, a.old); sound_free(a.old); }
+  }
+  atomic_store_explicit(&g->ack_head, h, memory_order_release);
+}
+static int slot_send(glow *g, int slot, glow_sound *s)
+{
+  cmd_t c = { 0, slot, 0, 0, 0.0f, CMD_SLOT, s };
+  slots_collect(g);
+  if (slot < 0 || slot >= SLOTS || g->out_n >= ACKS || !screen_put(g, &c)) return 0;
+  g->out_slot[(g->out_head + g->out_n) & (ACKS - 1)] = (uint8_t)slot; g->out_n++; g->coming[slot]++;
+  return 1;
+}
+int glow_put(glow *g, int slot, glow_sound *s)
+{
+  if (!s || s->put) return 0;                         /* (none, or one an engine has already) */
+  if (!sound_sane(s) || !slot_send(g, slot, s)) { sound_free(s); return 0; }
+  s->put = 1;
+  s->next = g->sounds; if (g->sounds) g->sounds->prev = s; g->sounds = s;
+  g->ui_slot[slot] = s;
+  if (!g->ui->pcm_slot(slot, &s->b, s->z, s->nz, 0, s->ns)) { glow_clear(g, slot); return 0; }   /* (cannot be: sound_sane) */
+  return 1;
+}
+int glow_clear(glow *g, int slot)
+{
+  if (!slot_send(g, slot, 0)) return 0;
+  g->ui_slot[slot] = 0;
+  g->ui->g_pcm_clear(slot);
+  return 1;
+}
+int glow_slot(glow *g, int slot)
+{
+  slots_collect(g);
+  if (slot < 0 || slot >= SLOTS || !g->ui_slot[slot]) return GLOW_SLOT_EMPTY;
+  return g->coming[slot] ? GLOW_SLOT_COMING : GLOW_SLOT_PLAYS;
+}
+size_t glow_slot_bytes(glow *g, int slot)
+{
+  slots_collect(g);
+  return slot >= 0 && slot < SLOTS && g->ui_slot[slot] ? g->ui_slot[slot]->bytes : 0;
+}
 
 int glow_idle(const glow *g)
 {
@@ -253,6 +424,15 @@ static void play(glow *g, const cmd_t *c)
   case CMD_MIDI_PAD: e->g_midi_pad(c->x, c->y, c->z); break;
   case CMD_POST: e->g_post(c->x, c->y, c->z); break;
   case CMD_SET: e->g_set(c->x, c->y, c->v); break;
+  case CMD_SLOT: {                                    /* a sound into a slot, or the slot empty: what it held, and a
+                                                         sound the engine refuses, go back to the screens' thread */
+    glow_sound *s = c->snd, *old = g->rt_slot[c->x], *bad = 0;
+    if (s && e->pcm_slot(c->x, &s->b, s->z, s->nz, s->sm, s->ns)) g->rt_slot[c->x] = s;
+    else { e->g_pcm_clear(c->x); g->rt_slot[c->x] = 0; bad = s; }
+    uint32_t t = atomic_load_explicit(&g->ack_tail, memory_order_relaxed);
+    g->ack[t & (ACKS - 1)].old = old; g->ack[t & (ACKS - 1)].bad = bad;   /* (room: glow_put sends no more than ACKS) */
+    atomic_store_explicit(&g->ack_tail, t + 1u, memory_order_release);
+    break; }
   default: break;
   }
 }
