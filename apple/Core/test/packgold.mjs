@@ -413,7 +413,22 @@ function audioLines(name, buf) {
   lines.push(`audio ${ab.sampleRate} ${ab.numberOfChannels} ${ab.length} ${hash(bytesOf(x))}`);
 }
 
+// a CAF of 16-bit whole numbers, Apple's own kind of file: neither the pages' code nor GlowCore decodes it, so the sound
+// is not made here, and in the apps it is the one that goes through iOS's decoders (KitTests/LibraryTests.swift)
+function cafOf(a) {
+  const n = a.frames * a.ch, b = Buffer.alloc(8 + 12 + 32 + 12 + 4 + n * 2);
+  let o = 0;
+  b.write('caff', o); o += 4; b.writeUInt16BE(1, o); o += 2; b.writeUInt16BE(0, o); o += 2;
+  b.write('desc', o); o += 4; b.writeBigInt64BE(32n, o); o += 8;
+  b.writeDoubleBE(a.rate, o); o += 8; b.write('lpcm', o); o += 4; b.writeUInt32BE(0, o); o += 4;   // (flags 0: big-endian whole numbers)
+  b.writeUInt32BE(a.ch * 2, o); o += 4; b.writeUInt32BE(1, o); o += 4; b.writeUInt32BE(a.ch, o); o += 4; b.writeUInt32BE(16, o); o += 4;
+  b.write('data', o); o += 4; b.writeBigInt64BE(BigInt(4 + n * 2), o); o += 8; b.writeUInt32BE(0, o); o += 4;
+  for (let i = 0; i < n; i++, o += 2) b.writeInt16BE(a.data[i], o);
+  return b;
+}
+
 const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip() };
+zips['Host.zip'] = zipOf([['Host Keys/Host Keys.sfz', '<region> sample=tone.caf pitch_keycenter=60\n'], ['Host Keys/tone.caf', cafOf(tone(4000, 1, 44100, 100, 0, 77))]]);
 const whole = zips['Test Pack.zip'];
 zips['Not A Zip.zip'] = Buffer.from('this is not a zip file at all, only some text that is long enough');
 zips['Cut Short.zip'] = whole.subarray(0, whole.length >> 1);

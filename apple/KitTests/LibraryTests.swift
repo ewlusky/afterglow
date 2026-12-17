@@ -1,0 +1,263 @@
+// GlowKit's tests – a person's own sounds: zips in a folder, read, made ready, held in the engine's slots, played.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+//
+// The packs are made up, and made before the build by the pages' own code, which also writes down what it reads in
+// them (`node apple/Core/test/packgold.mjs apple/Made/Packs`; nothing of it is committed). First the reader's own C
+// test runs here over all of it (Core/test/packtest.c): the reader as Xcode builds it for a device must answer as the
+// pages do. Then the Swift on top: a library folder, a sound through iOS's own decoder, the slots, and a pack's
+// sounds played through the Audio Unit.
+
+import XCTest
+import AVFoundation
+import GlowCore
+import GlowKit
+
+final class LibraryTests: XCTestCase {
+  /// The made-up packs in the test bundle.
+  private func madeUp() throws -> URL {
+    guard let url = Bundle(for: LibraryTests.self).url(forResource: "Packs", withExtension: nil),
+          FileManager.default.fileExists(atPath: url.appendingPathComponent("expect.txt").path) else {
+      throw NSError(domain: "LibraryTests", code: 1, userInfo: [NSLocalizedDescriptionKey:
+        "no made-up packs in the test bundle: run `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate`"])
+    }
+    return url
+  }
+
+  /// A library folder of its own with some of the made-up zips in it, read.
+  private func library(_ names: [String]) throws -> GlowLibrary {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent("glow-library-" + UUID().uuidString)
+    try files.createDirectory(at: folder, withIntermediateDirectories: true)
+    addTeardownBlock { _ = try? FileManager.default.removeItem(at: folder) }
+    let from = try madeUp()
+    for name in names {
+      try files.copyItem(at: from.appendingPathComponent(name), to: folder.appendingPathComponent(name))
+    }
+    let library = GlowLibrary(folder: folder)
+    library.reload()
+    return library
+  }
+
+  private func sound(_ library: GlowLibrary, _ pack: String, _ name: String) throws -> GlowPackSound {
+    guard let found = library.packs.first(where: { $0.name == pack })?.sounds.first(where: { $0.name == name }) else {
+      throw NSError(domain: "LibraryTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "no sound \(name) in a pack \(pack)"])
+    }
+    return found
+  }
+
+  /// A note of one of the engine's sounds on track 1, through the unit: the loudest sample it made.
+  private func loudest(_ rig: Rig, at position: inout Int, sound: Int, note: Int) -> Double {
+    let engine = rig.unit.engine
+    engine.select(track: 0)
+    engine.set(GS_SOUND, 0, Float(sound))
+    XCTAssertEqual(rig.make(128, at: position), noErr)
+    position += 128
+    rig.midi(Op(op: "p", a: 0x91, b: note, c: 110), at: position)
+    var peak = 0.0
+    for _ in 0..<75 {
+      XCTAssertEqual(rig.make(128, at: position), noErr)
+      position += 128
+      for i in 0..<128 { peak = max(peak, Double(abs(rig.l[i])), Double(abs(rig.r[i]))) }
+    }
+    rig.midi(Op(op: "p", a: 0x81, b: note, c: 0), at: position)
+    for _ in 0..<40 {
+      XCTAssertEqual(rig.make(128, at: position), noErr)
+      position += 128
+    }
+    return peak
+  }
+
+  /// Every made-up zip and sound file, read by the reader this build holds: the pages' answers, line for line.
+  func testTheReaderAnswersAsThePagesDo() throws {
+    let folder = try madeUp()
+    XCTAssertEqual(packtest_run(folder.path), 0, "the pack reader built for the device against the pages' own (the lines above say what differs)")
+  }
+
+  func testAFolderOfZipsIsTheLibrary() throws {
+    let library = try self.library(["Test Pack.zip", "Test Kits.zip", "Loose Sfz.zip", "Odd.zip", "Not A Zip.zip", "Nothing.zip"])
+    XCTAssertEqual(library.packs.map { $0.name }.sorted(), ["Loose Sfz", "Odd", "Odd & Ends", "Odd Kits", "Test Kits", "Test Pack"], "its packs")
+    XCTAssertEqual(library.packs.first?.name, "Loose Sfz", "by name")
+    XCTAssertEqual(library.packs.last?.name, "Test Pack")
+
+    let pack = try XCTUnwrap(library.packs.first { $0.name == "Test Pack" })
+    XCTAssertEqual(pack.file, "Test Pack.zip")
+    XCTAssertEqual(pack.sounds.map { $0.name }, ["Sine Keys", "Test Kit"])
+    XCTAssertEqual(pack.sounds.map { $0.isKit }, [false, true])
+    XCTAssertEqual(pack.sounds[0].colours, [0x22AAFF, 0xFF2288], "a sound's own colours")
+    XCTAssertEqual(pack.sounds[0].tags, "Synth Keys, Soft")
+    XCTAssertEqual(pack.sounds[0].zones, 3)
+    XCTAssertEqual(pack.sounds[0].id, "Test Pack.zip/Test Pack/Sine Keys")
+    XCTAssertEqual(pack.skipped.count, 4, "what the pack lists that does not play here")
+    XCTAssertTrue(pack.skipped.allSatisfy { !$0.name.isEmpty && !$0.why.isEmpty }, "each with its name and why")
+    XCTAssertEqual(library.packs.filter { $0.file == "Odd.zip" }.count, 3, "one zip may hold several packs")
+
+    XCTAssertEqual(library.unread.map { $0.id }.sorted(), ["Not A Zip.zip", "Nothing.zip"], "what is no zip, and a zip with nothing to play")
+    XCTAssertTrue(library.unread.allSatisfy { !$0.why.isEmpty }, "each says why")
+
+    // a zip taken out of the folder: its packs go with it
+    try library.remove(file: "Odd.zip")
+    XCTAssertFalse(library.packs.contains { $0.file == "Odd.zip" })
+    XCTAssertFalse(FileManager.default.fileExists(atPath: library.folder.appendingPathComponent("Odd.zip").path))
+    library.reload()
+    XCTAssertEqual(library.packs.map { $0.name }.sorted(), ["Loose Sfz", "Test Kits", "Test Pack"], "and the folder read again says the same")
+  }
+
+  func testAZipIsAddedFromAnywhere() throws {
+    let library = try self.library([])
+    XCTAssertTrue(library.packs.isEmpty)
+    let from = try madeUp()
+
+    try library.add(from.appendingPathComponent("Loose Sfz.zip"))
+    XCTAssertEqual(library.packs.map { $0.name }, ["Loose Sfz"])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: library.folder.appendingPathComponent("Loose Sfz.zip").path), "the zip is copied into the folder")
+
+    // the same one again takes its place; what is no zip of sounds does not stay
+    try library.add(from.appendingPathComponent("Loose Sfz.zip"))
+    XCTAssertEqual(library.packs.count, 1)
+    XCTAssertThrowsError(try library.add(from.appendingPathComponent("Not A Zip.zip")), "what is no zip is refused")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: library.folder.appendingPathComponent("Not A Zip.zip").path), "and does not stay in the folder")
+    XCTAssertTrue(library.unread.isEmpty)
+
+    // several at once, off the main thread, as the app adds them
+    let added = expectation(description: "the zips are in")
+    var problems: [String] = []
+    library.add([from.appendingPathComponent("Test Pack.zip"), from.appendingPathComponent("Cut Short.zip")]) { said in
+      problems = said
+      added.fulfill()
+    }
+    wait(for: [added], timeout: 30)
+    XCTAssertEqual(library.packs.map { $0.name }.sorted(), ["Loose Sfz", "Test Pack"])
+    XCTAssertEqual(problems.count, 1, "the zip that is cut short is said to be: \(problems)")
+    XCTAssertTrue(problems.first?.hasPrefix("Cut Short.zip: ") ?? false)
+  }
+
+  func testAPacksSoundsPlayThroughTheUnit() throws {
+    let library = try self.library(["Test Pack.zip"])
+    let rig = try Rig(quantum: 0)
+    let engine = rig.unit.engine
+    let slots = GlowSlots(engine: engine)
+    let base = engine.builtinCount
+    XCTAssertEqual(slots.held.count, engine.slotCount)
+    XCTAssertGreaterThanOrEqual(engine.slotCount, 24)
+
+    let keys = try GlowLibrary.prepare(try sound(library, "Test Pack", "Sine Keys"))
+    XCTAssertEqual(keys.zones, 3)
+    XCTAssertGreaterThan(keys.bytes, 0)
+    XCTAssertFalse(keys.mono || keys.firmOnly || keys.shortened, "a small sound is taken as it is")
+    let kit = try GlowLibrary.prepare(try sound(library, "Test Pack", "Test Kit"))
+    XCTAssertTrue(kit.isKit)
+
+    let keysBytes = keys.bytes
+    let first = try slots.hold(keys)
+    let second = try slots.hold(kit)
+    XCTAssertEqual([first, second], [base, base + 1], "they are the engine's next two sounds")
+    XCTAssertEqual(engine.slotState(0), .coming, "until the audio thread has taken it, a sound is on its way")
+    var position = 0
+    XCTAssertEqual(rig.make(256, at: position), noErr)
+    position += 256
+    XCTAssertEqual(engine.slotState(0), .plays)
+    XCTAssertEqual(engine.slotState(1), .plays)
+    XCTAssertEqual(engine.slotState(2), .empty)
+    XCTAssertEqual(engine.slotBytes(0), keysBytes)
+    XCTAssertEqual(engine.soundName(first), "SINE KEYS")
+    XCTAssertFalse(engine.soundIsKit(first))
+    XCTAssertTrue(engine.soundIsKit(second))
+    XCTAssertEqual(engine.soundColour(first, 0), 0x22AAFF, "the engine paints it in the sound's own colour")
+
+    let low = loudest(rig, at: &position, sound: first, note: 48)
+    let high = loudest(rig, at: &position, sound: first, note: 72)
+    let kick = loudest(rig, at: &position, sound: second, note: 36)
+    XCTAssertTrue(low > 0.05 && low < 0.9 && high > 0.05 && high < 0.9, "the keys play, low and high (\(low), \(high))")
+    XCTAssertTrue(kick > 0.05 && kick < 0.99, "the kit plays (\(kick))")
+    engine.select(track: 0)
+    XCTAssertEqual(engine.grid().side, 4, "a kit of a pack has a kit's grid")
+
+    // a sound asked for again is where it is: nothing is decoded and no other slot is taken
+    let done = expectation(description: "the sound is found")
+    var again = -1
+    slots.load(try sound(library, "Test Pack", "Sine Keys")) { result in
+      if case .success(let n) = result { again = n }
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 30)
+    XCTAssertEqual(again, first)
+    XCTAssertNil(slots.held[2])
+  }
+
+  func testASoundTheReaderDoesNotDecodeGoesThroughIOS() throws {
+    let library = try self.library(["Host.zip", "Odd.zip"])
+    let rig = try Rig(quantum: 0)
+    let slots = GlowSlots(engine: rig.unit.engine)
+
+    // a .caf of 4000 frames, mono: neither the pages nor GlowCore read it, AVAudioFile does
+    let ready = try GlowLibrary.prepare(try sound(library, "Host", "Host Keys"))
+    XCTAssertEqual(ready.samples, 1)
+    XCTAssertEqual(ready.bytes, 8000, "4000 frames of one channel, 16 bits each")
+    let loading = expectation(description: "the sound is held")
+    var number = -1
+    slots.load(try sound(library, "Host", "Host Keys")) { result in
+      if case .success(let n) = result { number = n }
+      loading.fulfill()
+    }
+    wait(for: [loading], timeout: 30)
+    XCTAssertEqual(number, rig.unit.engine.builtinCount, "decoded off the main thread and put in the first slot")
+    var position = 0
+    let peak = loudest(rig, at: &position, sound: number, note: 60)
+    XCTAssertTrue(peak > 0.05 && peak < 0.99, "and it plays (\(peak))")
+
+    // a file that only says it is sound: iOS does not read it either, and the sound is not made
+    XCTAssertThrowsError(try GlowLibrary.prepare(try sound(library, "Odd", "Deaf"))) { error in
+      XCTAssertFalse(error.localizedDescription.isEmpty)
+    }
+  }
+
+  func testSlotsMakeWayForNewSoundsButNotUnderATrack() throws {
+    let library = try self.library(["Test Pack.zip", "Test Kits.zip", "Loose Sfz.zip"])
+    let rig = try Rig(quantum: 0)
+    let engine = rig.unit.engine
+    let slots = GlowSlots(engine: engine)
+    let base = engine.builtinCount
+    let keys = try sound(library, "Test Pack", "Sine Keys")
+    let kit = try sound(library, "Test Pack", "Test Kit")
+    let bell = try sound(library, "Loose Sfz", "Bell")
+    let rendered = try sound(library, "Test Kits", "Test Rendered")
+
+    let a = try slots.hold(try GlowLibrary.prepare(keys))
+    XCTAssertEqual(a, base)
+    slots.limit = 1                                    // (no room at all from here on: every new sound needs a slot to make way)
+
+    // a track plays the keys: they stay, and the kit is held beside them
+    engine.set(GS_SOUND, 0, Float(a))
+    let b = try slots.hold(try GlowLibrary.prepare(kit))
+    XCTAssertEqual(b, base + 1)
+    XCTAssertEqual(slots.number(of: keys.id), a, "a sound a track plays is never taken away")
+
+    // the track moves to the kit: the keys make way for the bell, and the kit stays
+    engine.set(GS_SOUND, 0, Float(b))
+    let c = try slots.hold(try GlowLibrary.prepare(bell))
+    XCTAssertNil(slots.number(of: keys.id), "the sound no track plays has made way")
+    XCTAssertEqual(slots.number(of: kit.id), b)
+    XCTAssertEqual(c, base, "and the new one has its slot")
+    XCTAssertEqual(engine.soundName(c), "BELL")
+
+    // of two that no track plays, the one asked for longest ago goes: the bell was just asked for again
+    engine.set(GS_SOUND, 0, 0)
+    XCTAssertEqual(try slots.hold(try GlowLibrary.prepare(bell)), c)
+    slots.limit = 512 * 1_048_576
+    let d = try slots.hold(try GlowLibrary.prepare(rendered))
+    XCTAssertEqual(d, base + 2, "with room again, a free slot is taken and nothing makes way")
+    XCTAssertEqual(slots.held.compactMap { $0?.name }, ["Bell", "Test Kit", "Test Rendered"])
+    let again = try GlowLibrary.prepare(keys)
+    slots.limit = slots.held.compactMap { $0?.bytes }.reduce(0, +) + again.bytes - 1     // (room for it once one has gone)
+    XCTAssertEqual(try slots.hold(again), base + 1)
+    XCTAssertNil(slots.number(of: kit.id), "the kit was asked for longest ago, so it is the one that made way")
+    XCTAssertNotNil(slots.number(of: bell.id))
+    XCTAssertNotNil(slots.number(of: rendered.id))
+
+    var position = 0
+    XCTAssertEqual(rig.make(256, at: position), noErr)
+    position += 256
+    let peak = loudest(rig, at: &position, sound: c, note: 67)                             // (the bell's one key)
+    XCTAssertTrue(peak > 0.02, "what is held still plays (\(peak))")
+  }
+}

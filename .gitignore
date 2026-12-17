@@ -9,3 +9,4 @@ ipad/dist/
 apple/*.xcodeproj/
 apple/App/Info.plist
 apple/DerivedData/
+apple/Made/

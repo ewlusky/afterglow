@@ -79,6 +79,14 @@ targets:
       - path: KitTests
       - path: Core/test/golden
         buildPhase: resources
+      # the pack reader's own C test, run in the simulator (KitTests/LibraryTests.swift), over made-up packs that are
+      # made before this project is (`node apple/Core/test/packgold.mjs apple/Made/Packs`; never committed)
+      - path: Core/test/packtest.c
+        compilerFlags: ["-DPACKTEST_LIB=1"]
+      - path: Made/Packs
+        type: folder
+        buildPhase: resources
+        optional: true
     dependencies:
       - target: Afterglow
       - target: GlowKit
@@ -107,6 +115,15 @@ targets:
         CFBundleDisplayName: AFTERGLOW
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
+        # the app's Documents folder is its library of sound packs: the Files app shows it, a computer fills it over a
+        # cable, and a zip can be opened with AFTERGLOW from anywhere
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Sound pack
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.zip-archive]
         NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations:
