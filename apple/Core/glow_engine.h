@@ -20,6 +20,8 @@ typedef struct glow_engine {
   GLUE_PAD(GLOW_FIELD)
   /* a person's own sound into a slot, from this host's own tables (ag_engine.h ag_pcm_slot) */
   int (*pcm_slot)(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *GLOW_NULLABLE sm, int ns);
+  /* and a synth voice into one (ag_engine.h ag_pcm_slot_synth) */
+  int (*pcm_synth)(int slot, const agb_sound *b, const agb_synth *o);
   /* everything the copy may change: what starts at zero [bss, bss_end) and what starts with a value [data, data_end).
      glowcore.c puts a copy back as the program found it before it is opened again. */
   unsigned char *bss, *bss_end, *data, *data_end;

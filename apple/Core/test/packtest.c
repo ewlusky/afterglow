@@ -149,9 +149,13 @@ static void do_zip(const char *dir, const char *name)
   for (int pi = 0; pi < glow_scan_packs(scan); pi++) {
     static const char *const KIND[3] = { "noise", "kits", "sfz" };
     const glow_ppack *p = glow_scan_pack(scan, pi);
-    say("pack"); quoted(p->id); quoted(p->name); say(" %s %d %d", KIND[p->kind], p->nsounds, p->nskipped); end();
+    /* a synth voice is this reader's own: a page leaves the sound out, so here it is said as the page says it */
+    int voices = 0;
+    for (int si = 0; si < p->nsounds; si++) voices += p->sounds[si].voice != 0;
+    say("pack"); quoted(p->id); quoted(p->name); say(" %s %d %d", KIND[p->kind], p->nsounds - voices, p->nskipped + voices); end();
     for (int si = 0; si < p->nsounds; si++) {
       const glow_psound *s = &p->sounds[si];
+      if (s->voice) continue;
       say("sound"); quoted(s->id); quoted(s->pack); quoted(s->name); say(" %d %d %06x %06x", s->kit, s->cat, s->col[0], s->col[1]);
       quoted(s->tags); quoted(s->desc); opt(s->has_release, s->release); say(" %d", s->nz); end();
       for (int k = 0; k < s->nz; k++) {
@@ -164,14 +168,19 @@ static void do_zip(const char *dir, const char *name)
         quoted(z->name); end();
       }
     }
-    for (int k = 0; k < p->nskipped; k++) { say("skip"); quoted(p->skipped[k].name); quoted(p->skipped[k].why); end(); }
+    for (int k = 0, si = 0; k < p->nskipped || si < p->nsounds;) {   /* (in the pack's order, as a page lists them) */
+      while (si < p->nsounds && !p->sounds[si].voice) si++;
+      if (si < p->nsounds && (k >= p->nskipped || p->sounds[si].at < p->skipped[k].at)) { say("skip"); quoted(p->sounds[si].given); quoted("a synth sound (no samples)"); end(); si++; }
+      else if (k < p->nskipped) { say("skip"); quoted(p->skipped[k].name); quoted(p->skipped[k].why); end(); k++; }
+    }
   }
 }
-static const glow_psound *sound_at(int pi, int si)
+static const glow_psound *sound_at(int pi, int si)      /* a pack's sound as a page counts them: the synth voices left out */
 {
   if (!scan || pi < 0 || pi >= glow_scan_packs(scan)) return 0;
   const glow_ppack *p = glow_scan_pack(scan, pi);
-  return si >= 0 && si < p->nsounds ? &p->sounds[si] : 0;
+  for (int i = 0; si >= 0 && i < p->nsounds; i++) if (!p->sounds[i].voice && !si--) return &p->sounds[i];
+  return 0;
 }
 static void do_prepare(int pi, int si, double budget)
 {
@@ -327,6 +336,172 @@ static void plays(const char *dir)
   glow_close(g);
 }
 
+/* ---- synth voices: the sounds a page leaves out and this reader plays --------------------------------------------------- */
+static float rec_f(const uint8_t *rec, int i) { float v; memcpy(&v, rec + 72 + 4 * i, 4); return v; }       /* (app/ag_bank.h agb_sound) */
+static float syn_f(const uint8_t *syn, int i) { float v; memcpy(&v, syn + 4 + 4 * i, 4); return v; }        /* (agb_synth) */
+static int route(const uint8_t *rec, int src, int dst)   /* the amount of the route from src to dst, 0: none */
+{
+  for (int k = 0; k < 8; k++) if (rec[152 + 4 * k] == src && rec[153 + 4 * k] == dst && rec[155 + 4 * k]) return (int8_t)rec[155 + 4 * k];
+  return 0;
+}
+static int near(double a, double b, double tol) { return fabs(a - b) <= tol; }
+static const glow_psound *named(const glow_ppack *p, const char *name)
+{
+  for (int i = 0; i < p->nsounds; i++) if (!strcmp(p->sounds[i].name, name)) return &p->sounds[i];
+  return 0;
+}
+/* how loud a sound comes out of an engine: middle C, a firm touch that presses on, held secs; its loudest 400 ms */
+static double level(glow *g, int sound, double secs, double *peak)
+{
+  static float L[128], R[128];
+  uint32_t frames = (uint32_t)(secs * 48000.0); frames -= frames % 128u;
+  int16_t *d = (int16_t *)malloc((size_t)frames * 2 * sizeof *d);
+  double pk = 0, lu;
+  if (!d) return -200;
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)sound);
+  glow_render(g, L, R, 128, 0);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 100); glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0xD1, 64, 0);
+  for (uint32_t at = 0; at < frames; at += 128) {
+    glow_render(g, L, R, 128, 0);
+    for (int i = 0; i < 128; i++) {
+      double l = L[i], r = R[i];
+      if (fabs(l) > pk) pk = fabs(l);
+      if (fabs(r) > pk) pk = fabs(r);
+      d[2 * (at + (uint32_t)i)] = (int16_t)(l > 1 ? 32767 : l < -1 ? -32767 : l * 32767); d[2 * (at + (uint32_t)i) + 1] = (int16_t)(r > 1 ? 32767 : r < -1 ? -32767 : r * 32767);
+    }
+  }
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 0);
+  for (int k = 0; k < 1500; k++) glow_render(g, L, R, 128, 0);          /* (four seconds: its release and its echoes gone) */
+  lu = glow_loudness(d, frames, 2, 48000);
+  if (frames > 4u * 48000u) { double end = glow_loudness(d + 2 * (size_t)(frames - 4u * 48000u), 4u * 48000u, 2, 48000); if (end > lu) lu = end; }
+  free(d);
+  if (peak) *peak = pk;
+  return lu;
+}
+/* how bright it is under a pressure: what changes from one frame to the next, beside what is there */
+static double bright(glow *g, int sound, int pressure)
+{
+  static float L[128], R[128];
+  double d2 = 0, x2 = 0, last = 0;
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)sound);
+  glow_render(g, L, R, 128, 0);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 100); glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0xD1, pressure, 0);
+  for (int k = 0; k < 375; k++) {                     /* a second: the last half of it is measured */
+    glow_render(g, L, R, 128, 0);
+    for (int i = 0; i < 128 && k >= 188; i++) { d2 += ((double)L[i] - last) * ((double)L[i] - last); x2 += (double)L[i] * (double)L[i]; last = L[i]; }
+  }
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 0);
+  for (int k = 0; k < 1500; k++) glow_render(g, L, R, 128, 0);
+  return x2 > 0 ? d2 / x2 : 0;
+}
+static void voices(const char *dir)
+{
+  enum { W_SINE = 1, W_TRI, W_SAW, F_LP24 = 2, S_STRIKE = 0, S_PRESS, S_SLIDE, S_LIFT, S_M1, D_CUT = 1, D_FM = 6, D_LEVEL = 8, D_LDEPTH = 15, D_REL = 18 };
+  enum { R_CUT, R_A = 4, R_S = 6, R_E2CUT = 12, R_LRATE, R_LVIB, R_GAIN = 16, R_CHO, R_REV = 19, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SUB = 6, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
+  static const char *const NAMES[7] = { "Glass Sine", "Deep Saw", "Bell FM", "keys 2", "Hiss", "Slow Swell", "Glass Sine 2" };
+  const char *why = 0;
+  do_zip(dir, "Synth Pack.zip"); drop(&got);
+  const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
+  OK(p && p->nsounds == 8 && p->nskipped == 2, "Synth Pack: %d sounds and %d left out, where a page has 1 and 9", p ? p->nsounds : -1, p ? p->nskipped : -1);
+  if (!p || p->nsounds != 8 || p->nskipped != 2) return;
+  const glow_psound *v[7], *keys = named(p, "Keys");
+  int all = keys && !keys->voice && keys->nz == 1, order = 1;
+  for (int i = 0; i < 7; i++) { v[i] = named(p, NAMES[i]); all = all && v[i] && v[i]->voice && v[i]->nz == 0 && !v[i]->kit; }
+  for (int i = 0; i + 1 < p->nsounds; i++) order = order && p->sounds[i].at < p->sounds[i + 1].at;
+  OK(all, "seven of them are synth voices, each with a name of its own; the eighth is the sampled one");
+  if (!all) return;
+  OK(order && v[0]->at == 0 && keys->at == 2 && v[5]->at == 7 && p->skipped[0].at == 6 && p->skipped[1].at == 9 && !strcmp(p->skipped[0].name, "Nothing") && !strcmp(p->skipped[1].name, "Torn"),
+     "in the pack's own order, the two that are left out counted (nothing of %s is heard; %s does not read)", p->skipped[0].name, p->skipped[1].name);
+  OK(!strcmp(v[3]->given, "keys") && !strcmp(v[3]->id, "Synth Pack/keys 2") && !strcmp(v[6]->given, "Glass Sine") && !strcmp(keys->name, "Keys") && !strcmp(keys->id, "Synth Pack/Keys"),
+     "a voice named as another sound is NAME 2 (%s, %s); the sampled sound keeps the name a page gives it", v[3]->name, v[6]->name);
+  OK(v[0]->cat == GLOW_CAT_KEYS && v[1]->cat == GLOW_CAT_BASS && v[2]->cat == GLOW_CAT_PLUCK && v[3]->cat == GLOW_CAT_PAD && v[4]->cat == GLOW_CAT_FX && v[6]->cat == GLOW_CAT_LEAD,
+     "each of the kind its first tag says");
+  {
+    const uint8_t *r = v[0]->voice->sound, *y = v[0]->voice->synth;
+    OK(y[0] == W_SINE && y[1] == 0 && r[20] == 0 && (int8_t)r[19] == 0 && near(rec_f(r, R_A), 0.002, 1e-4) && near(rec_f(r, R_S), 0.677, 0.01) && route(r, S_STRIKE, D_LEVEL) == -50,
+       "Glass Sine: one sine, no filter, the level's envelope as written (attack %.3f s, held at %.3f); its strike makes it no louder (STRIKE to LEVEL %d takes the engine's own away)",
+       rec_f(r, R_A), rec_f(r, R_S), route(r, S_STRIKE, D_LEVEL));
+    r = v[1]->voice->sound; y = v[1]->voice->synth;
+    OK(y[0] == W_SAW && (int8_t)r[19] == -12 && r[20] == F_LP24 && near(rec_f(r, R_CUT), 71.6, 0.2) && near(rec_f(r, R_E2CUT), 34.4, 0.2) && !strncmp((const char *)r + 36, "BRIGHT", 7),
+       "Deep Saw: a saw an octave down through a 24 dB low-pass at note %.1f, which envelope 2 opens by %.1f semitones; its macro is %.11s", rec_f(r, R_CUT), rec_f(r, R_E2CUT), r + 36);
+    OK(route(r, S_PRESS, D_CUT) == 48 && route(r, S_M1, D_CUT) == 31 && route(r, S_LIFT, D_REL) == 79 && route(r, S_STRIKE, D_LEVEL) == 13,
+       "its routes: PRESS to CUT %d, the macro to CUT %d, LIFT to REL %d, STRIKE to LEVEL %d", route(r, S_PRESS, D_CUT), route(r, S_M1, D_CUT), route(r, S_LIFT, D_REL), route(r, S_STRIKE, D_LEVEL));
+    r = v[2]->voice->sound; y = v[2]->voice->synth;
+    OK(y[0] == W_SINE && y[1] == W_SINE && near(syn_f(y, Y_SEMI), 12, 1e-6) && near(syn_f(y, Y_MIX), 0, 1e-6) && near(syn_f(y, Y_E2FM), 1.59, 0.02) && route(r, S_PRESS, D_FM) == 80,
+       "Bell FM: a sine moved by one an octave up that is not heard itself, as far as the level's envelope has come (%.2f quarter turns), further with pressure (PRESS to FM %d)",
+       syn_f(y, Y_E2FM), route(r, S_PRESS, D_FM));
+    OK(near(rec_f(r, R_LRATE), 6, 0.01) && near(rec_f(r, R_LVIB), 0.297, 0.005) && near(syn_f(y, Y_LZERO), 0.5, 0.01) && route(r, S_SLIDE, D_LDEPTH) == 50,
+       "its vibrato (%.1f Hz, %.2f semitones) waits for the slide: half of it at rest, SLIDE to LDEPTH %d", rec_f(r, R_LRATE), rec_f(r, R_LVIB), route(r, S_SLIDE, D_LDEPTH));
+    r = v[3]->voice->sound; y = v[3]->voice->synth;
+    OK(y[0] == W_SAW && y[1] == W_SAW && near(syn_f(y, Y_DET), 12.4, 0.2) && near(syn_f(y, Y_MIX), 0.5, 0.01) && near(syn_f(y, Y_SUB), 0.43, 0.02) && near(rec_f(r, R_A), 0.8, 0.01)
+       && near(rec_f(r, R_CHO), 0.35, 0.01) && near(rec_f(r, R_REV), 0.27, 0.01),
+       "keys 2: two saws %.1f cents apart, the third oscillator as the sub (%.2f), chorus and room", syn_f(y, Y_DET), syn_f(y, Y_SUB));
+    y = v[4]->voice->synth;
+    OK(y[0] == 0 && y[1] == 0 && near(syn_f(y, Y_NOISE), 1, 1e-6), "Hiss: no oscillator, all noise");
+    OK(v[5]->voice->synth[0] == W_TRI && near(rec_f(v[5]->voice->sound, R_A), 4.05, 0.01), "Slow Swell: %.2f s to come up", rec_f(v[5]->voice->sound, R_A));
+  }
+  /* made ready: no samples, no memory; its level from an engine nobody hears */
+  glow_sound *made[8]; glow_made m[8]; glow_plan plan;
+  int ready = 1, measured = 1, plans = 1;
+  for (int i = 0; i < 8; i++) {
+    const glow_psound *s = i < 7 ? v[i] : keys;
+    plans = plans && glow_pack_plan(zip, s, 1000, &plan) && (i == 7 || (plan.nz == 0 && plan.bytes == 0 && plan.fits));
+    free(plan.zones);
+    made[i] = glow_pack_prepare(zip, s, 128.0 * 1048576, 0, 0, &m[i], &why);
+    ready = ready && made[i] && glow_sound_is_synth(made[i]) == (i < 7);
+    if (i < 7) measured = measured && m[i].measured && m[i].nz == 0 && m[i].ns == 0 && m[i].bytes == 0 && m[i].gain > 0.05 && m[i].gain < 4 && near(rec_f(m[i].sound, R_GAIN), m[i].gain, 1e-6);
+  }
+  OK(ready && plans, "all eight made ready; a voice asks for no memory at any budget");
+  OK(ready && measured && !strncmp((const char *)m[3].sound, "KEYS 2", 7) && m[3].sound[16] == GLOW_CAT_PAD,
+     "each voice's level measured on a spare engine (gains %.2f %.2f %.2f %.2f %.2f %.2f %.2f); its record has its name and kind", m[0].gain, m[1].gain, m[2].gain, m[3].gain, m[4].gain, m[5].gain, m[6].gain);
+  if (!ready) { for (int i = 0; i < 8; i++) glow_sound_free(made[i]); zip_shut(); return; }
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg), *more[16];
+  int taken = 0;
+  while (taken < 16 && (more[taken] = glow_open(&cfg)) != 0) taken++;   /* (every engine this build has left) */
+  OK(g != 0, "an engine to play them");
+  if (g) {                                            /* with none to spare: a usual level, and it says so */
+    glow_made mu;
+    glow_sound *u = glow_pack_prepare(zip, v[0], 0, 0, 0, &mu, &why);
+    OK(u && !mu.measured && near(mu.gain, 0.7, 1e-6) && near(rec_f(mu.sound, R_GAIN), 0.7, 1e-6), "with no engine to spare a voice is still made, at a usual level (gain %.2f)", mu.gain);
+    glow_sound_free(u);
+  }
+  while (taken) glow_close(more[--taken]);
+  if (g) {
+    const glow_names *q = glow_names_of(g);
+    const int B = q->g_builtin_count();
+    int put = q->g_slots() >= 8, loud = 1, sane = 1, given = 0;
+    double lu[8], pk[8];
+    glow_set(g, GS_SPACE, 0, 0);                      /* (dry: the levels are of the sounds, not of their echoes) */
+    for (; given < 8 && put; given++) put = glow_put(g, given, made[given]);   /* (a sound it refuses, glow_put frees) */
+    for (int i = given; i < 8; i++) glow_sound_free(made[i]);
+    OK(put && !strcmp(q->g_sound_name(B), "GLASS SINE") && !strcmp(q->g_sound_name(B + 3), "KEYS 2") && !q->g_sound_is_kit(B + 2), "and put in the engine's slots, which names them (%s ... %s)",
+       put ? q->g_sound_name(B) : "?", put ? q->g_sound_name(B + 6) : "?");
+    if (put) {
+      for (int i = 0; i < 8; i++) lu[i] = level(g, B + i, i == 5 ? 8.0 : 2.0, &pk[i]);
+      for (int i = 0; i < 7; i++) { loud = loud && near(lu[i], lu[7], i == 3 ? 2.5 : 1.5); sane = sane && pk[i] > 0.05 && pk[i] < 0.95; }
+      OK(loud && sane, "every voice plays as loud as the sampled sound beside it (%.1f LUFS): %.1f %.1f %.1f %.1f %.1f %.1f %.1f (peaks %.2f to %.2f)", lu[7], lu[0], lu[1], lu[2], lu[3], lu[4], lu[5], lu[6],
+         fmin(fmin(fmin(pk[0], pk[1]), fmin(pk[2], pk[3])), fmin(fmin(pk[4], pk[5]), pk[6])), fmax(fmax(fmax(pk[0], pk[1]), fmax(pk[2], pk[3])), fmax(fmax(pk[4], pk[5]), pk[6])));
+      /* what the routes do is heard: pressure opens Deep Saw's filter and deepens Bell FM; the plain sine stays as it is */
+      double saw0 = bright(g, B + 1, 0), saw1 = bright(g, B + 1, 127), fm0 = bright(g, B + 2, 0), fm1 = bright(g, B + 2, 127), si0 = bright(g, B, 0), si1 = bright(g, B, 127);
+      OK(saw1 > 3 * saw0 && fm1 > 3 * fm0 && si1 < 1.2 * si0 && si1 > 0.8 * si0,
+         "pressure brightens Deep Saw %.0f times and Bell FM %.0f times, and leaves Glass Sine as it is (%.2f)", saw1 / saw0, fm1 / fm0, si1 / si0);
+      glow_stats st; glow_stats_read(g, &st);
+      OK(st.quiet > 48000, "and each ends when its key is let go");
+      /* a voice that names a wave the engine does not have is refused, and the slot keeps its sound */
+      uint8_t bad[GLOW_SYNTH_BYTES];
+      memcpy(bad, v[0]->voice->synth, sizeof bad); bad[0] = 11;
+      glow_sound *b = glow_sound_synth(m[0].sound, bad);
+      OK(b && !glow_put(g, 0, b) && glow_slot(g, 0) == GLOW_SLOT_PLAYS && play(g, B, 60) > 0.05, "a voice with a wave that is none is refused; the slot plays what it held");
+      /* the engine at another rate (a host that changes it): the voices are still in their slots, and play */
+      glow_config other = { 44100.0f, 0, 0 };
+      OK(glow_reopen(g, &other) && !strcmp(q->g_sound_name(B + 1), "DEEP SAW") && play(g, B + 1, 48) > 0.05 && play(g, B + 4, 60) > 0.05, "at another rate the engine has them still");
+    }
+    glow_close(g);
+  } else for (int i = 0; i < 8; i++) glow_sound_free(made[i]);
+  zip_shut();
+}
+
 /* ---- damaged files -------------------------------------------------------------------------------------------------------
    Each file of DIR, hurt a different way each time: bytes changed (a few, or a run), or cut short. Nothing is expected
    of what comes out but that it comes: no crash, no read outside its memory (asan), no endless loop. */
@@ -347,7 +522,7 @@ static void hurt(uint8_t *b, size_t *n, const uint8_t *from, size_t n0)
 }
 static void fuzz(const char *dir, int turns)
 {
-  static const char *const ZIPS[] = { "Test Pack.zip", "Test Kits.zip", "Loose Sfz.zip", "Odd.zip", "Hard.zip", "Odd Stored.zip" };
+  static const char *const ZIPS[] = { "Test Pack.zip", "Test Kits.zip", "Loose Sfz.zip", "Odd.zip", "Hard.zip", "Odd Stored.zip", "Synth Pack.zip", "Synth Stored.zip" };
   static const char *const AUDIO[] = { "stereo16-mid-side.flac", "stereo24-lpc32.flac", "mono16-wasted-bits.flac", "verbatim.flac", "i16.wav", "i24.wav", "f32.wav",
     "ext24.wav", "listed.wav", "m16.aiff", "s24.aiff", "sowt.aifc", "fl32.aifc" };
   long opened = 0, scanned = 0, sounds = 0, prepared = 0, decoded = 0, files = 0;
@@ -371,6 +546,7 @@ static void fuzz(const char *dir, int turns)
             const glow_ppack *p = glow_scan_pack(sc, pi);
             for (int si = 0; si < p->nsounds && si < 6; si++) {
               glow_made made;
+              if (p->sounds[si].voice && (t + si) % 8) continue;         /* (a voice is played for its level: one in eight will do) */
               glow_sound *s = glow_pack_prepare(z, &p->sounds[si], (t & 1) ? 128.0 * 1048576 : 60000.0, silent_decoder, 0, &made, &why);
               sounds++; prepared += s != 0;
               glow_sound_free(s);
@@ -416,6 +592,7 @@ int packtest_run(const char *dir)
   fails = 0; decoder_calls = 0;
   if (!compare(dir, dir, 0)) return 2;
   plays(dir);
+  voices(dir);
   printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
   return fails;
 }
@@ -425,7 +602,7 @@ int main(int argc, char **argv)
   if (argc < 2) { fprintf(stderr, "packtest DIR [fuzz N | real FOLDER]\n"); return 2; }
   if (argc >= 4 && !strcmp(argv[2], "fuzz")) fuzz(argv[1], atoi(argv[3]));
   else if (argc >= 4 && !strcmp(argv[2], "real")) { if (!compare(argv[1], argv[3], 1)) return 2; zip_shut(); }
-  else { if (!compare(argv[1], argv[1], 0)) return 2; plays(argv[1]); }
+  else { if (!compare(argv[1], argv[1], 0)) return 2; plays(argv[1]); voices(argv[1]); }
   free(linebuf); free(got.l);
   printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
   return fails ? 1 : 0;

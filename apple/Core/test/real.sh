@@ -31,7 +31,7 @@ if [ -z "$out" ]; then out=$(mktemp -d); mine=1; fi
 trap 'rm -rf "$bin"; if [ -n "$mine" ]; then rm -rf "$out"; fi' EXIT
 # shellcheck disable=SC2086
 ${CC:-clang} -std=c11 -O2 -ffp-contract=off -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$bin/packtest" \
-  "$here/packtest.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$here/nocopies.c" -lm
+  "$here/packtest.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$here/nocopies.c" -lm
 # shellcheck disable=SC2086
 node "$here/packgold.mjs" "$out" real "$folder" $shares
 "$bin/packtest" "$out" real "$folder"

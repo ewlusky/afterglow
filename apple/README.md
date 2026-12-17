@@ -4,12 +4,13 @@ The native iPhone and iPad apps: Swift on top of the same C engine the FM-1 and 
 inside an Audio Unit inside an app, checked against the web engine to the last bit, and a ROLI Lightpad and a LUMI
 keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments, and a reader of a person's
 own sound packs, checked against the web apps' reader on made-up packs and on one person's twenty real ones: a zip in
-the app's folder is a pack, and any of its sounds goes onto a track. There is no real app yet, only a proof screen, and
-nothing here has run on a real iPhone or iPad or with a real instrument.
+the app's folder is a pack, and any of its sounds goes onto a track, also a pack's synth sounds that have no samples
+(read as voices of the engine's own). There is no real app yet, only a proof screen. Nothing here has run on a real
+iPhone or iPad; the two instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
 
 | Folder | What |
 |---|---|
-| `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`). No Apple header: built and tested on Linux too. |
+| `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`, and `glow_preset.c` for a pack's synth sounds). No Apple header: built and tested on Linux too. |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. |
@@ -99,6 +100,32 @@ left out of the device's backups: a pack can be added again.
 
 A zip is somebody's file and may be damaged, so nothing a file says is believed before it is checked: no size is asked
 of memory that the file's own bytes could not fill.
+
+### A pack's synth sounds
+
+Some sounds of a NOISE pack have no samples: each is a preset of ROLI's Equator synthesizer (three oscillators with FM
+between them, noise, two filters, five envelopes, two LFOs and a list of connections from touch, macros, envelopes and
+LFOs to almost any number). The pages leave these out. The native reader plays them, as a translation
+(`glow_preset.c`): the engine here is smaller (two oscillators with FM, a sub, a unison pair, noise, one filter, two
+envelopes, one LFO, eight routes, three macros), so a preset is not run as it is. It is worked out as numbers at a
+state of touch, by laws measured on the original (what a level, a time, a cutoff, a curve and a connection's weight
+mean, and how connections to one number combine), and asked one question at a time: what is heard at a typical touch,
+and what changes when the strike, the pressure, the slide, the lift, a macro, an envelope or an LFO moves alone. Each
+change that matters becomes the engine's own means for it, the eight strongest as routes, the three busiest macros
+kept with their names. What does not fit is left out: a third oscillator that is neither a unison pair nor a sub,
+ring modulation, the second filter, comb and notch filters, the bit crusher and the equaliser.
+
+The engine got a second kind of slot for it (`ag_pcm_slot_synth`, in native builds only: `AG_SYNTH_SLOTS`; the web
+build's `engine.wasm` and the FM-1 package do not move): a slot's sound may be a synth voice instead of samples
+(`glow_sound_synth`), which takes no memory. No sample says how loud a voice is, so `glow_pack_prepare` plays it once
+on an engine nobody hears (middle C, a firm touch that presses on) and brings it to the level a sampled sound has;
+that needs one of the build's two engines to be free, and the app runs one. In a pack's list a synth sound stands
+where the pack has it (`glow_psound.voice`, `GlowPackSound.isSynth`).
+
+No preset of anybody's is in the repository: the tests make their own (`packgold.mjs`, "Synth Pack"), a page's answer
+for each is that it is left out, and `packtest.c` checks the voices on their own (what each became, that it plays as
+loud as the sampled sound beside it, that pressure does what the preset says). How close a translated sound comes to
+the original is judged only where a person's packs and ROLI's own player are: on their PC.
 
 Only made-up sounds are in the tests. No ROLI audio and nobody's pack is in this repository or in what it builds.
 
@@ -196,14 +223,16 @@ bit-identical to the page's.
 
 - Anything on a real iPhone or iPad: latency, load, Bluetooth. That needs a signed build, which waits for the Apple
   Developer membership.
-- A real Lightpad or LUMI through Core MIDI. The Lightpad's driver is the one the FM-1 runs with a real pad; the LUMI's
-  is written from ROLI's protocol, captured Dashboard messages and what one real ROLI Piano M answered, and has only
-  met the pretend one. Not known: the names the instruments come with over Bluetooth on iOS, whether a LUMI answers a
-  single setting being asked back (the driver does not depend on it), and a Lightpad snapped onto a LUMI (one port,
-  two blocks: the LUMI is found, the Lightpad is not driven).
+- A real Lightpad or LUMI through Core MIDI. Both drivers have run on the real instruments, but from a Windows PC by
+  cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS, and a
+  Lightpad snapped onto a LUMI (one port, two blocks: the LUMI is found, the Lightpad is not driven).
 - More than one person's packs. Both readers have read the owner's twenty (on his PC, where they stayed: 167 sounds
-  that play, the same in both to the last bit, also when given less memory), and made-up ones. Sounds that are synth
-  settings with no samples are left out by both, and so are sounds whose samples lie in another zip of the library.
+  that play, the same in both to the last bit, also when given less memory), and made-up ones. Sounds whose samples
+  lie in another zip of the library are left out by both.
+- How close a pack's synth sounds come to the originals. The translation has met made-up presets only; each of the
+  owner's 72 is still to be held against ROLI's own player on his PC, by ear and by measure. A sampled preset's own
+  wiring (its filter, envelopes and connections around the samples) is not read at all yet: every sampled sound gets
+  the same routes.
 - The library on a device: the Files app and a cable filling the folder, a zip opened from another app, how long a
   large sound takes to decode, and how much memory the slots may really take on an iPhone (a sound is held in memory
   whole; a file of decoded samples mapped from disk would be the way past that). In a simulator iOS does not say how

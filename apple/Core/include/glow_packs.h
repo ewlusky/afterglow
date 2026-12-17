@@ -9,9 +9,16 @@
  * here; a host may bring a decoder for others) and makes the sound the engine takes (glowcore.h glow_put), the same
  * to the last bit as a page makes it.
  *
- * Nothing here touches an engine, a thread or a file: a zip is memory the host keeps (a file it has mapped) until
- * glow_zip_close and everything made from it are done with. Any thread may call these; two threads may read one zip
- * at once. No sound of anybody's is in this repository: the tests make their own. */
+ * One kind of sound the pages leave out and this reader plays: a NOISE pack's Equator preset that has no samples at
+ * all, only oscillators. glow_preset.h reads it as a synth voice of the engine's own (a translation: the engine's
+ * oscillators, filter, two envelopes, one LFO and eight routes are not the original's, and what does not fit is left
+ * out), and the sound says so with its voice.
+ *
+ * Nothing here touches a thread or a file: a zip is memory the host keeps (a file it has mapped) until glow_zip_close
+ * and everything made from it are done with. An engine is touched once: a synth voice has no sample to say how loud
+ * it is, so glow_pack_prepare plays it for a moment on an engine nobody hears (glow_open: one must be free, or a
+ * usual level is taken). Any thread may call these; two threads may read one zip at once. No sound of anybody's is
+ * in this repository: the tests make their own. */
 #ifndef GLOW_PACKS_H
 #define GLOW_PACKS_H
 #include <stdint.h>
@@ -70,18 +77,23 @@ typedef struct glow_pzone {
   int32_t pcol;                        /* its colour, 0xRRGGBB */
   char name[12];                       /* its name, at most 8 letters */
 } glow_pzone;
+/* a synth voice: what the engine's sound is, but for its name, colours and level (glow_pack_prepare gives those) */
+typedef struct glow_pvoice { uint8_t sound[GLOW_SOUND_BYTES], synth[GLOW_SYNTH_BYTES]; } glow_pvoice;
 typedef struct glow_psound {
   const char *id, *pack, *name, *tags, *desc;
   int32_t kit, cat;
   uint32_t col[2];
   int32_t has_release; double release; /* a melodic sound's release in seconds, where its .sfz gives one */
-  int32_t nz; const glow_pzone *zones;
+  int32_t nz; const glow_pzone *zones; /* (a synth voice: none) */
+  const glow_pvoice *GLOW_NULLABLE voice;   /* a synth voice, not samples (a page leaves such a sound out) */
+  const char *given;                   /* its name as the pack has it (name: no two of a pack alike) */
+  int32_t at;                          /* its place in the pack's own list, the sounds left out counted too */
 } glow_psound;
-typedef struct glow_pskip { const char *name, *why; } glow_pskip;   /* a sound that is not played here, and why */
+typedef struct glow_pskip { const char *name, *why; int32_t at; } glow_pskip;   /* a sound that is not played here, and why */
 typedef struct glow_ppack {
   const char *id, *name;
   int32_t kind;
-  int32_t nsounds; const glow_psound *sounds;
+  int32_t nsounds; const glow_psound *sounds;     /* in the pack's own order */
   int32_t nskipped; const glow_pskip *skipped;
 } glow_ppack;
 typedef struct glow_scan glow_scan;
@@ -110,8 +122,10 @@ typedef struct glow_made {
   uint64_t bytes;
   double lufs, gain;                   /* how loud its measure is, and the gain that brings it to the engine's level */
   uint8_t sound[GLOW_SOUND_BYTES];     /* its record (app/ag_bank.h agb_sound) */
+  int32_t measured;                    /* a synth voice: 1 when an engine was free to play it for its level */
 } glow_made;
-/* The sound for glow_put, or 0 and *why. made (if given) says what was done to fit it. */
+/* The sound for glow_put, or 0 and *why. made (if given) says what was done to fit it. A synth voice needs no
+   memory, no budget and no decoder (its plan: no zones, no bytes, fits). */
 glow_sound *GLOW_NULLABLE glow_pack_prepare(const glow_zip *z, const glow_psound *s, double budget,
                                             glow_decoder GLOW_NULLABLE decode, void *GLOW_NULLABLE ctx,
                                             glow_made *GLOW_NULLABLE made, const char *GLOW_NULLABLE *GLOW_NULLABLE why);

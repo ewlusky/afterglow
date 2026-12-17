@@ -897,8 +897,13 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     if (rt->dst == D_LEVEL) { float u = is_bi(rt->src) ? 0.5f * (x + 1.0f) : x; lvl *= a > 0 ? 1.0f - a + a * u : 1.0f + a * u; }
     else D[rt->dst] += a * x;
   }
+#ifdef AG_SYNTH_SLOTS
+  float ld = 1.0f - s->lzero + D[D_LDEPTH]; if (ld < 0) ld = 0;
+  float e2s = 1.0f - s->e2zero + D[D_E2]; if (e2s < 0) e2s = 0;
+#else
   float ld = 1.0f + D[D_LDEPTH]; if (ld < 0) ld = 0;
   float e2s = 1.0f + D[D_E2]; if (e2s < 0) e2s = 0;
+#endif
   float e2 = v->e2 * e2s;
   /* pitch */
   if (v->mono && v->gtime > 0.0005f) {
@@ -1307,6 +1312,30 @@ int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const a
   if (slot + 1 > bank_n) bank_n = slot + 1;
   return 1;
 }
+#ifdef AG_SYNTH_SLOTS
+/* a synth voice in a slot: the engine's own oscillators with the values of o, everything else as b says (a value out
+   of range gets the usual one, a wave that is none of ours leaves the slot empty). No zones, no samples, never a kit. */
+static int syn_wave(int w) { return w <= W_PULSE || (w >= W_WT && w < W_WT + FPW_TABLES); }
+int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o)
+{
+  if (slot < 0 || slot >= AGB_SOUNDS) return 0;
+  pcm_cut(slot); pcm_empty(slot);
+  if (!b || !o || !syn_wave(o->wa) || !syn_wave(o->wb)) return 0;
+  bk_make(slot, b);
+  ag_sound *q = &BANK_SND[slot];
+  q->kit = 0; q->zone0 = (uint16_t)(slot * PCM_ZPS); q->nzones = 0;
+  q->wa = o->wa; q->wb = o->wb;
+  q->pos = bk_f(o->pos, 0, 1, 0); q->semi = bk_f(o->semi, -60, 60, 0); q->det = bk_f(o->det, -100, 100, 0);
+  q->mix = bk_f(o->mix, 0, 1, 0); q->fm = bk_f(o->fm, 0, 40, 0); q->spread = bk_f(o->spread, 0, 100, 0);
+  q->sub = bk_f(o->sub, 0, 1, 0); q->noise = bk_f(o->noise, 0, 2, 0);
+  q->e2pitch = bk_f(o->e2pitch, -48, 48, 0); q->e2fm = bk_f(o->e2fm, -40, 40, 0); q->e2pos = bk_f(o->e2pos, -1, 1, 0);
+  q->ldelay = bk_f(o->ldelay, 0, 20, 0); q->lamp = bk_f(o->lamp, 0, 1, 0); q->lpos = bk_f(o->lpos, -1, 1, 0);
+  q->glide = bk_f(o->glide, 0, 10, 0); q->pan = bk_f(o->pan, -1, 1, 0);
+  q->lzero = bk_f(o->lzero, 0, 1, 0); q->e2zero = bk_f(o->e2zero, 0, 1, 0);
+  if (slot + 1 > bank_n) bank_n = slot + 1;
+  return 1;
+}
+#endif
 void ag_pcm_clear(int slot) { if (slot >= 0 && slot < AGB_SOUNDS) { pcm_cut(slot); pcm_empty(slot); } }
 #else
 int ag_bank_attach(const agb_span *sp, int nsp)

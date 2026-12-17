@@ -187,6 +187,70 @@ final class LibraryTests: XCTestCase {
     XCTAssertNil(slots.held[2])
   }
 
+  /// A NOISE pack's sounds without samples: a page leaves them out, here each is a voice of the engine's own.
+  func testAPacksSynthSoundsAreVoicesOfTheEngine() throws {
+    let library = try self.library(["Synth Pack.zip"])
+    let pack = try XCTUnwrap(library.packs.first { $0.name == "Synth Pack" })
+    XCTAssertEqual(pack.sounds.map { $0.name }, ["Glass Sine", "Deep Saw", "Keys", "Bell FM", "keys 2", "Hiss", "Slow Swell", "Glass Sine 2"],
+                   "in the pack's own order, the sampled sound among them; a name taken already gets a 2")
+    XCTAssertEqual(pack.sounds.map { $0.isSynth }, [true, true, false, true, true, true, true, true])
+    XCTAssertEqual(pack.skipped.map { $0.name }, ["Nothing", "Torn"], "what is still left out: a preset of which nothing is heard, one that does not read")
+
+    let saw = try sound(library, "Synth Pack", "Deep Saw")
+    XCTAssertEqual(saw.zones, 0, "a voice has no zones")
+    XCTAssertEqual(saw.category, Int(GLOW_CAT_BASS), "its kind is its first tag's, as a sampled sound's is")
+    XCTAssertEqual(saw.id, "Synth Pack.zip/Synth Pack/Deep Saw")
+    XCTAssertEqual(GlowLibrary.plannedBytes(saw), 0, "and asks for no memory")
+
+    let rig = try Rig(quantum: 0)
+    let engine = rig.unit.engine
+    let slots = GlowSlots(engine: engine)
+    let base = engine.builtinCount
+
+    // made ready: nothing is decoded; its level is measured on the engine this build has to spare
+    let ready = try GlowLibrary.prepare(saw)
+    XCTAssertTrue(ready.isSynth)
+    XCTAssertTrue(ready.measured, "the second engine was free to play it for its level")
+    XCTAssertEqual([ready.bytes, ready.zones, ready.samples], [0, 0, 0])
+    XCTAssertTrue(ready.gain > 0.05 && ready.gain < 4, "a gain that is a gain (\(ready.gain))")
+    let keys = try GlowLibrary.prepare(try sound(library, "Synth Pack", "Keys"))
+    XCTAssertFalse(keys.isSynth)
+    XCTAssertGreaterThan(keys.bytes, 0)
+
+    let first = try slots.hold(ready)
+    let second = try slots.hold(keys)
+    XCTAssertEqual([first, second], [base, base + 1], "a voice takes a slot as any sound does")
+    var position = 0
+    XCTAssertEqual(rig.make(256, at: position), noErr)
+    position += 256
+    XCTAssertEqual(engine.slotState(0), .plays)
+    XCTAssertEqual(engine.slotBytes(0), 0)
+    XCTAssertEqual(engine.soundName(first), "DEEP SAW")
+    XCTAssertFalse(engine.soundIsKit(first))
+    let low = loudest(rig, at: &position, sound: first, note: 48)
+    let sampled = loudest(rig, at: &position, sound: second, note: 60)
+    XCTAssertTrue(low > 0.05 && low < 0.95, "the voice plays (\(low))")
+    XCTAssertTrue(sampled > 0.05 && sampled < 0.95, "beside the sampled sound of its pack (\(sampled))")
+
+    // off the main thread, as the app asks for a sound
+    let done = expectation(description: "the voice is held")
+    var number = -1
+    slots.load(try sound(library, "Synth Pack", "Bell FM")) { result in
+      if case .success(let n) = result { number = n }
+      done.fulfill()
+    }
+    wait(for: [done], timeout: 30)
+    XCTAssertEqual(number, base + 2)
+    XCTAssertEqual(slots.bytes, keys.bytes, "the voices add nothing to what the slots hold")
+    let bell = loudest(rig, at: &position, sound: number, note: 72)
+    XCTAssertTrue(bell > 0.05 && bell < 0.95, "and it plays (\(bell))")
+
+    // a slow one comes up in its own time: after a fifth of a second it is still on its way
+    let swell = try slots.hold(try GlowLibrary.prepare(try sound(library, "Synth Pack", "Slow Swell")))
+    let early = loudest(rig, at: &position, sound: swell, note: 60)
+    XCTAssertTrue(early > 0.001 && early < low, "four seconds of attack are not over in a fifth of one (\(early))")
+  }
+
   func testASoundTheReaderDoesNotDecodeGoesThroughIOS() throws {
     let library = try self.library(["Host.zip", "Odd.zip"])
     let rig = try Rig(quantum: 0)

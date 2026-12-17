@@ -8,8 +8,13 @@
  * is quoted beside its port). Letters are folded as ASCII only, where a page folds all of Unicode: the one difference,
  * and it shows only where names differ in the case of letters outside ASCII.
  *
- * The NOISE layout facts are those of tools/bank/agbank.mjs (the FM-1's bank tool), which was checked on real packs. */
+ * The NOISE layout facts are those of tools/bank/agbank.mjs (the FM-1's bank tool), which was checked on real packs.
+ *
+ * Beyond the pages: a preset with no samples at all is read as a synth voice (glow_preset.c), where a page leaves it
+ * out as "a synth sound (no samples)". Nothing a page answers changes by it: such a sound is named after the sampled
+ * ones are, and test/packtest.c prints it as the page's own line. */
 #include "include/glow_packs.h"
+#include "glow_preset.h"
 #include <math.h>
 #include <setjmp.h>
 #include <stdlib.h>
@@ -579,22 +584,22 @@ static uint32_t *colours(arena *a, str text, int *count)   /* every argb="AARRGG
 }
 
 /* ---- the packs being made ------------------------------------------------------------------------------------------ */
-typedef struct { glow_psound *s; int n, cap; glow_pskip *skip; int nskip, cskip; } making;
+typedef struct { glow_psound *s; int n, cap; glow_pskip *skip; int nskip, cskip, at; } making;
 
 static void skipped(glow_scan *sc, making *m, str name, str why)
 {
   glow_pskip *k = PUSH(&sc->keep, m->skip, m->nskip, m->cskip);
-  k->name = dup_s(&sc->keep, name); k->why = dup_s(&sc->keep, why);
+  k->name = dup_s(&sc->keep, name); k->why = dup_s(&sc->keep, why); k->at = m->at++;
 }
 static glow_psound *sound(glow_scan *sc, making *m, str name, int kit, int cat, str tags, str desc, uint32_t c0, uint32_t c1,
                           const glow_pzone *zones, int nz)
 {
   glow_psound *s = PUSH(&sc->keep, m->s, m->n, m->cap);
   memset(s, 0, sizeof *s);
-  s->name = dup_s(&sc->keep, name); s->tags = dup_s(&sc->keep, tags); s->desc = dup_s(&sc->keep, desc);
-  s->kit = kit; s->cat = cat; s->col[0] = c0; s->col[1] = c1;
-  glow_pzone *z = (glow_pzone *)get(&sc->keep, (size_t)nz * sizeof *z);
-  memcpy(z, zones, (size_t)nz * sizeof *z);
+  s->given = s->name = dup_s(&sc->keep, name); s->tags = dup_s(&sc->keep, tags); s->desc = dup_s(&sc->keep, desc);
+  s->kit = kit; s->cat = cat; s->col[0] = c0; s->col[1] = c1; s->at = m->at++;
+  glow_pzone *z = (glow_pzone *)get(&sc->keep, (size_t)(nz > 0 ? nz : 1) * sizeof *z);
+  if (nz > 0) memcpy(z, zones, (size_t)nz * sizeof *z);
   s->zones = z; s->nz = nz;
   return s;
 }
@@ -602,13 +607,16 @@ static void pack_done(glow_scan *sc, making *m, str id, int kind)
 {
   glow_ppack *p = PUSH(&sc->keep, sc->packs, sc->npacks, sc->cpacks);
   const char *pid = dup_s(&sc->keep, id);
-  for (int i = 0; i < m->n; i++) {                   /* (two sounds of one name in a pack: the second is NAME 2) */
+  /* (two sounds of one name in a pack: the second is NAME 2. The sampled ones first, among themselves as on a page;
+     then the synth voices, each unlike every name there is by then) */
+  for (int voices = 0; voices < 2; voices++) for (int i = 0; i < m->n; i++) {
     glow_psound *s = &m->s[i];
+    if ((s->voice != 0) != voices) continue;
     str base = cstr(s->name), n = base;
     for (int k = 2;; k++) {
       int j;
-      for (j = 0; j < i; j++) if (eqi(cstr(m->s[j].name), n)) break;
-      if (j == i) break;
+      for (j = 0; j < m->n; j++) if (j != i && (j < i || (voices && !m->s[j].voice)) && (voices || !m->s[j].voice) && eqi(cstr(m->s[j].name), n)) break;
+      if (j == m->n) break;
       char num[16]; int d = 0, v = k;
       num[15] = 0;
       do num[14 - d++] = (char)('0' + v % 10); while ((v /= 10) != 0);
@@ -805,6 +813,14 @@ static void noise_pack(glow_scan *sc, int man)
         sfz = has(sc, norm_path(oa, join(oa, join(oa, base, LIT("Equator/Samples/"), set), LIT("/"), join(oa, set, LIT(".sfz"), LIT("")))));
       }
       if (sfz < 0) {
+        /* no samples at all: its oscillators as a voice of the engine's own, if anything of them is heard */
+        glow_pvoice *v = set.n ? 0 : (glow_pvoice *)get(&sc->keep, sizeof *v);
+        if (v && glow_preset_voice(pre.p, pre.n, v->sound, v->synth)) {
+          glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
+                                 ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, 0, 0);
+          s->voice = v;
+          continue;
+        }
         skipped(sc, &m, name, set.n ? join(oa, LIT("its samples ("), set, LIT(") are not in this pack")) : LIT("a synth sound (no samples)"));
         continue;
       }
@@ -1283,6 +1299,78 @@ static double loudness_of(const glow_sound *snd, int k)
   const int16_t *d = glow_sound_pcm(snd, k, &fr, &ch, &rate, &ls, &le);
   return d ? glow_loudness(d, fr, ch, rate) : -200;
 }
+/* ---- a synth voice ------------------------------------------------------------------------------------------------- */
+/* its record: what the preset's reader wrote (the filter, the envelopes, the LFO, the routes, the macros' names), with
+   the sound's name, kind and colours, and its level */
+static void voice_record(uint8_t b[GLOW_SOUND_BYTES], const glow_psound *s, double gain)
+{
+  float g = (float)gain; uint32_t u;
+  memcpy(b, s->voice->sound, GLOW_SOUND_BYTES);
+  ascii(b, cstr(s->name), 15); b[15] = 0;
+  b[16] = (uint8_t)s->cat; b[17] = 0;
+  put32(b + 28, s->col[0] & 0xffffffu); put32(b + 32, s->col[1] & 0xffffffu);
+  memcpy(&u, &g, 4); put32(b + 72 + 4 * 16, u);
+}
+/* How loud a voice is, no sample can say: so it is played once where nobody hears it. An engine that is free (the
+   apps keep one for this) plays middle C with a firm touch that goes on pressing, dry, at a quarter of its level so
+   that nothing is held back at the output, as long as its attack takes and a second more; its loudest 400 ms are
+   measured as a sample's are. 1 and *lufs (what it would measure at its full level), or 0: no engine is free. */
+enum { PE_SELECT = 3 };                               /* (app/ag_play.h: the track to select) */
+#define VOICE_RATE 48000
+static int voice_loudness(const glow_psound *s, double *lufs)
+{
+  static const glow_config cfg = { (float)VOICE_RATE, 0, 0 };
+  uint8_t rec[GLOW_SOUND_BYTES];
+  float atk, zero = 0, l[128], r[128];
+  voice_record(rec, s, 0.25);
+  memcpy(rec + 72 + 4 * 17, &zero, 4); memcpy(rec + 72 + 4 * 18, &zero, 4); memcpy(rec + 72 + 4 * 19, &zero, 4);   /* (no chorus, echo or room) */
+  memcpy(&atk, rec + 72 + 4 * 4, 4);
+  if (!(atk >= 0)) atk = 0;
+  uint32_t frames = (uint32_t)((atk > 8 ? 8 : atk) * 1.5 * VOICE_RATE) + VOICE_RATE + VOICE_RATE / 2, at = 0;
+  frames -= frames % 128u;
+  int16_t *d = (int16_t *)malloc((size_t)frames * 2 * sizeof *d);
+  glow *g = d ? glow_open(&cfg) : 0;
+  glow_sound *snd = g ? glow_sound_synth(rec, s->voice->synth) : 0;
+  if (!snd || !glow_put(g, 0, snd)) { if (g) glow_close(g); free(d); return 0; }   /* (glow_put frees what it refuses) */
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0);
+  glow_set(g, GS_SOUND, 0, (float)glow_names_of(g)->g_builtin_count());
+  glow_render(g, l, r, 128, 0);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 100);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0xD1, 64, 0);
+  for (; at < frames; at += 128) {
+    glow_render(g, l, r, 128, 0);
+    for (int i = 0; i < 128; i++) { d[2 * (at + (uint32_t)i)] = pcm16((double)l[i] * 32767); d[2 * (at + (uint32_t)i) + 1] = pcm16((double)r[i] * 32767); }
+  }
+  glow_close(g);
+  double lu = glow_loudness(d, frames, 2, VOICE_RATE);          /* (which hears a sound's first four seconds) */
+  if (frames > 4u * VOICE_RATE) lu = jmax(lu, glow_loudness(d + 2 * (size_t)(frames - 4u * VOICE_RATE), 4u * VOICE_RATE, 2, VOICE_RATE));
+  *lufs = lu + 12.0412;
+  free(d);
+  return 1;
+}
+/* A sampled sound whose sample measures -11 LUFS comes out of that same engine, played the same way, at VOICE_LEVEL
+   (test/packtest.c holds the two against each other): a voice is brought there. With no engine to ask, the level of
+   a usual voice (two oscillators through a filter half open). */
+#define VOICE_LEVEL (-13.8)
+#define VOICE_USUAL 0.7
+static glow_sound *voice_prepare(const glow_psound *s, glow_made *made, const char **why)
+{
+  uint8_t rec[GLOW_SOUND_BYTES];
+  double lu = 0, gain = VOICE_USUAL;
+  int measured = voice_loudness(s, &lu);
+  if (measured) gain = jmin(4, jmax(0.05, pow(10, (VOICE_LEVEL - lu) / 20)));
+  if (!(gain == gain)) gain = VOICE_USUAL;
+  voice_record(rec, s, gain);
+  glow_sound *snd = glow_sound_synth(rec, s->voice->synth);
+  if (!snd) { if (why) *why = "no memory"; return 0; }
+  if (made) {
+    made->lufs = measured ? lu - VOICE_LEVEL - 11 : -11 - 20 * log10(VOICE_USUAL);   /* (as a sample's measure would read) */
+    made->gain = gain; made->measured = measured;
+    memcpy(made->sound, rec, sizeof rec);
+  }
+  return snd;
+}
+
 /* A sound decoded for the engine. One file is decoded at a time and cut into its zones' samples straight away. How
    loud: a melodic sound's middle zone (a firm touch), a kit's loudest pad, to -11 / -12 LUFS as the FM-1's banks. */
 glow_sound *glow_pack_prepare(const glow_zip *z, const glow_psound *s, double budget, glow_decoder decode, void *ctx,
@@ -1296,6 +1384,7 @@ glow_sound *glow_pack_prepare(const glow_zip *z, const glow_psound *s, double bu
   uint8_t *zb = 0, *done = 0, rec[GLOW_SOUND_BYTES];
   if (made) memset(made, 0, sizeof *made);
   if (why) *why = 0;
+  if (s->voice) return voice_prepare(s, made, why);
   if (s->nz < 1) { if (why) *why = "a sound without a sample"; return 0; }
   if (!glow_pack_plan(z, s, budget, &plan)) { if (why) *why = "no memory"; return 0; }
   nz = plan.nz;

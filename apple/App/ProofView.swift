@@ -174,6 +174,9 @@ struct SoundRow: View {
         if sound.isKit {
           Text("kit").foregroundStyle(.secondary)
         }
+        if sound.isSynth {
+          Text("synth").foregroundStyle(.secondary)
+        }
         Spacer()
         if model.loading == sound.id {
           ProgressView()

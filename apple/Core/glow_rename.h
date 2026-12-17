@@ -52,6 +52,7 @@
 #define ag_parts_on GLOW_NS(ag_parts_on)
 #define ag_pcm_clear GLOW_NS(ag_pcm_clear)
 #define ag_pcm_slot GLOW_NS(ag_pcm_slot)
+#define ag_pcm_slot_synth GLOW_NS(ag_pcm_slot_synth)
 #define ag_pcm_slot_zones GLOW_NS(ag_pcm_slot_zones)
 #define ag_pcm_slots GLOW_NS(ag_pcm_slots)
 #define ag_prm GLOW_NS(ag_prm)

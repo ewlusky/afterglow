@@ -126,6 +126,12 @@ typedef struct glow_sound glow_sound;
 #define GLOW_ZONE_BYTES 24
 /* nz zones (1 or more) and ns samples (every one given below before glow_put): 0 when there is no memory for it */
 glow_sound *GLOW_NULLABLE glow_sound_new(const uint8_t *sound, const uint8_t *zones, int nz, int ns);
+/* a sound that is a synth voice, not samples (a pack's synthesis preset, read by glow_packs.h): its record as above
+   and the oscillators' side (app/ag_bank.h agb_synth, 76 bytes). No zones, no samples, no memory to speak of: it is
+   whole at once and goes to glow_put like any other. glow_sound_is_synth tells the two kinds apart. */
+#define GLOW_SYNTH_BYTES 76
+glow_sound *GLOW_NULLABLE glow_sound_synth(const uint8_t *sound, const uint8_t *synth);
+int glow_sound_is_synth(const glow_sound *s);
 /* sample i: memory for frames x ch values, the sound's own (freed with it), to fill before glow_put. rate in Hz;
    the loop is frames [ls, le), le = 0: none (a one-shot). 0: out of range, no memory, or the sample is given already */
 int16_t *GLOW_NULLABLE glow_sound_sample(glow_sound *s, int i, uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le);

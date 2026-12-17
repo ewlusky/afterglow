@@ -7,6 +7,9 @@
 // mapped is a copy of the app's own that nobody else can reach (`GlowZip`): a file of that folder may be cut short or
 // written over under the app's feet. A sound is decoded only when it is asked for (`prepare`, on any thread), and
 // then goes into one of the engine's slots (`GlowSlots`). Nothing is sent anywhere, and nothing is kept but the zips.
+//
+// A NOISE pack's sounds that have no samples, only oscillators, are here too (`isSynth`): GlowCore reads each as a
+// voice of the engine's own, which is a translation and not the original (Core/glow_preset.c says what is kept).
 
 import AVFoundation
 import Foundation
@@ -30,6 +33,8 @@ public struct GlowPackSound: Identifiable {
   public let about: String
   /// The zones it has in its file (a slot may take fewer: `GlowReady.zones`).
   public let zones: Int
+  /// A synth voice read from a preset of oscillators, not samples: no zones, and no memory to speak of.
+  public let isSynth: Bool
 
   /// Its zip (kept mapped as long as this sound is) and GlowCore's own record of it there.
   let zip: GlowZip
@@ -47,7 +52,7 @@ public struct GlowPack: Identifiable {
     case sfz
   }
 
-  /// A sound it lists that does not play here, and why (a preset that is all synthesis, a sample that is missing).
+  /// A sound it lists that does not play here, and why (a sample that is missing, a preset of which nothing is heard).
   public struct Skipped: Identifiable {
     public let id: Int
     public let name: String
@@ -80,6 +85,10 @@ public final class GlowReady {
   /// How loud its measure was (LUFS), and the gain that brings it to the built-in sounds' level.
   public let lufs: Double
   public let gain: Double
+  /// A synth voice. No sample says how loud one is, so it was played once on a spare engine that nobody hears;
+  /// `measured` is false when no engine was free for that and a usual level was taken.
+  public let isSynth: Bool
+  public let measured: Bool
 
   /// GlowCore's sound; nil once an engine has it.
   var raw: OpaquePointer?
@@ -96,6 +105,8 @@ public final class GlowReady {
     shortened = made.cap > 0
     lufs = made.lufs
     gain = made.gain
+    isSynth = sound.isSynth
+    measured = !sound.isSynth || made.measured != 0
     self.raw = raw
   }
 
@@ -185,6 +196,7 @@ final class GlowZip {
           tags: GlowLibrary.text(s.tags),
           about: GlowLibrary.text(s.desc),
           zones: Int(s.nz),
+          isSynth: s.voice != nil,
           zip: self,
           raw: raw))
       }
@@ -408,6 +420,8 @@ public final class GlowLibrary {
 
   /// A sound decoded and made ready for a slot. Any thread; it takes as long as its samples are large. FLAC, WAV and
   /// AIFF are decoded by GlowCore as the pages decode them, anything else by iOS (an .m4a, an .mp3, a .caf).
+  /// A synth voice has nothing to decode: it is played for a moment, unheard, for its level (GlowCore opens a second
+  /// engine for that and closes it again: the app runs one, so one is free).
   public static func prepare(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) throws -> GlowReady {
     var made = glow_made()
     var why: UnsafePointer<CChar>?
@@ -418,7 +432,7 @@ public final class GlowLibrary {
   }
 
   /// The samples' bytes a sound will take once made ready, known from its files' first bytes: nothing is decoded.
-  /// 0 for a sound that will not fit even cut down.
+  /// 0 for a sound that will not fit even cut down, and for a synth voice, which has none.
   public static func plannedBytes(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) -> Int {
     var plan = glow_plan()
     guard glow_pack_plan(sound.zip.zip, sound.raw, budget, &plan) != 0 else { return 0 }
