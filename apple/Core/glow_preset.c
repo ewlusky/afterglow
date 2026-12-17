@@ -11,20 +11,27 @@
  * How: the preset is worked out as numbers at a state of touch (eval: every level, pitch, cutoff, FM depth, time),
  * by the laws measured on the original (what a level, a time, a cutoff, a curve, a connection's weight mean; how the
  * connections to one number combine). Then it is asked a question at a time: what is heard at a typical touch (the
- * oscillators' parts, the filter, the envelopes), and what changes when one thing moves alone (the strike, the
- * pressure, the slide, the lift, a macro, an envelope, an LFO, the key). Each change that matters becomes the
- * engine's own means for it: a depth of envelope 2 or of the LFO, or a route of the matrix. The eight routes that
- * move the most are kept, and the three macros that do the most.
+ * oscillators' parts, the filter, the level through a whole note), and what changes when one thing moves alone (the
+ * strike, the pressure, the slide each way, the lift, a macro, an envelope, an LFO, the key). Each change that matters
+ * becomes the engine's own means for it: a depth of envelope 2 or of the LFO, or a route of the matrix. Eight routes
+ * are kept (what the playing hand does first), and the three macros that do the most.
  *
- * What is lost: a third oscillator that is neither a unison pair nor a sub, ring modulation, the second filter,
- * comb and notch filters, the envelopes and LFO that were not chosen, key tracking of levels (taken at middle C),
- * the bit crusher and the equaliser. No sound, no wave and no number of anybody's preset is in this file: only what
- * the numbers mean. */
+ * What is lost: a third oscillator that is neither a unison pair nor a sub, oscillators whose levels follow different
+ * envelopes (one curve for all), comb and notch filters, the envelopes and LFO that were not chosen, key tracking of
+ * levels (taken at middle C), the bit crusher and the equaliser. No sound, no wave and no number of anybody's preset
+ * is in this file: only what the numbers mean. */
 #include "glow_preset.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+
+#ifdef GLOW_PRESET_TRACE                              /* (the tools' build: what was read of a preset, said as numbers) */
+FILE *glow_preset_trace;
+#define SAY(...) do { if (glow_preset_trace) fprintf(glow_preset_trace, __VA_ARGS__); } while (0)
+#else
+#define SAY(...) do { } while (0)
+#endif
 
 /* ---- the engine's side (app/ag_sounds.h, app/ag_bank.h) ------------------------------------------------------------ */
 enum { W_NONE, W_SINE, W_TRI, W_SAW, W_PULSE, W_VOWELS, W_SYNC, W_CHIP, W_GLASS, W_GROWL, W_BARS };
@@ -385,11 +392,30 @@ static double src_of(const patch *P, const state *S, const out *O, const conn *c
   default: return 0;
   }
 }
-static double mods(const patch *P, const state *S, const out *O, int dk, int di)   /* everything that moves a number: added */
+/* A number with everything that moves it: each added to it. The key moves it by its curve's kind: added as the
+   others are; or scaling what the others add (alone, it adds itself: measured, as all of this); or the most or the
+   least that may be added. */
+static double moved(const patch *P, const state *S, const out *O, int dk, int di, double base)
 {
-  double v = 0;
-  for (int i = 0; i < P->nc; i++) if (P->c[i].dk == dk && P->c[i].di == di) v += P->c[i].w * src_of(P, S, O, &P->c[i]);
-  return v;
+  double sum = 0, mul = 1, lo = -1e9, hi = 1e9;
+  int any = 0, scaled = 0;
+  for (int i = 0; i < P->nc; i++) {
+    const conn *c = &P->c[i];
+    if (c->dk != dk || c->di != di) continue;
+    double x = c->w * src_of(P, S, O, c);
+    if (c->sk == K_KEY) {
+      const track *t = &P->kt[c->si];
+      if (!t->n) continue;
+      if (t->mode == 1) { mul *= clampd(x, 0, 4); scaled = 1; continue; }
+      if (t->mode == 2) { if (x < hi) hi = x; continue; }
+      if (t->mode == 3) { if (x > lo) lo = x; continue; }
+    }
+    sum += x; any = 1;
+  }
+  if (scaled) sum = (any ? sum : 1) * mul;
+  if (hi < 1e8) { if (!any && !scaled) sum = 1; if (sum > hi) sum = hi; }
+  if (sum < lo) sum = lo;
+  return base + sum;
 }
 /* A level is moved otherwise: the weights of what moves it add up to how much of it there is (an envelope alone at
    weight 1: all of it; nothing connected: all of it), an LFO multiplies, the key scales or limits. A level that no
@@ -425,16 +451,16 @@ static void eval(const patch *P, const state *S, out *O)
   memset(O, 0, sizeof *O);
   for (int n = 0; n < 2; n++) O->llev[n] = P->l_lvl[n];
   for (int k = 0; k < 5; k++) O->el[k] = P->e_lvl[k];
-  for (int n = 0; n < 2; n++) llev[n] = clamp01(P->l_lvl[n] + mods(P, S, O, T_LFO, n * 4 + 1));
-  for (int k = 0; k < 5; k++) el[k] = clamp01(P->e_lvl[k] + mods(P, S, O, T_ENV, k * 8 + 4));
+  for (int n = 0; n < 2; n++) llev[n] = clamp01(moved(P, S, O, T_LFO, n * 4 + 1, P->l_lvl[n]));
+  for (int k = 0; k < 5; k++) el[k] = clamp01(moved(P, S, O, T_ENV, k * 8 + 4, P->e_lvl[k]));
   memcpy(O->llev_own, llev, sizeof llev); memcpy(O->el_own, el, sizeof el);
   for (int n = 0; n < 2; n++) if (S->force >> n & 1) llev[n] = S->f_llev[n];
   for (int k = 0; k < 5; k++) if (S->force >> (8 + k) & 1) el[k] = S->f_el[k];
   memcpy(O->llev, llev, sizeof llev); memcpy(O->el, el, sizeof el);
-  for (int n = 0; n < 2; n++) O->lfreq[n] = clamp01(P->l_freq[n] + mods(P, S, O, T_LFO, n * 4));
+  for (int n = 0; n < 2; n++) O->lfreq[n] = clamp01(moved(P, S, O, T_LFO, n * 4, P->l_freq[n]));
   for (int k = 0; k < 5; k++) {
-    O->ea[k] = clamp01(P->e_a[k] + mods(P, S, O, T_ENV, k * 8)); O->ed[k] = clamp01(P->e_d[k] + mods(P, S, O, T_ENV, k * 8 + 1));
-    O->es[k] = clamp01(P->e_s[k] + mods(P, S, O, T_ENV, k * 8 + 2)); O->er[k] = clamp01(P->e_r[k] + mods(P, S, O, T_ENV, k * 8 + 3));
+    O->ea[k] = clamp01(moved(P, S, O, T_ENV, k * 8, P->e_a[k])); O->ed[k] = clamp01(moved(P, S, O, T_ENV, k * 8 + 1, P->e_d[k]));
+    O->es[k] = clamp01(moved(P, S, O, T_ENV, k * 8 + 2, P->e_s[k])); O->er[k] = clamp01(moved(P, S, O, T_ENV, k * 8 + 3, P->e_r[k]));
   }
   /* Where a sound goes. Filter 1 and filter 2 stand one after the other (as most presets have them: what is sent to
      filter 1 goes through both, and what is sent to filter 2 alone is not heard) or side by side; a filter that is
@@ -445,14 +471,14 @@ static void eval(const patch *P, const state *S, out *O)
     double best = 0;
     O->lv[o] = on(P->on[o]) ? level_of(P, S, O, T_LEVEL, o, P->lvl[o]) : 0;
     for (int k = 0; k < 5; k++) {
-      double r = clamp01(P->send[o][k] + mods(P, S, O, T_OSCMIX, o * 8 + k)) * path[k];
+      double r = clamp01(moved(P, S, O, T_OSCMIX, o * 8 + k, P->send[o][k])) * path[k];
       if (k < 2) O->route[o][k] = r;
       if (r > best) best = r;
     }
     O->amp[o] = heard(O->lv[o]) * best;
-    O->semi[o] = 12 * P->oct + floor(48 * P->coarse[o] + 0.5) + 48 * mods(P, S, O, T_COARSE, o)
-               + 0.99 * (P->fine[o] * P->fine[o] * P->fine[o] + mods(P, S, O, T_FINE, o));
-    O->pw[o] = clamp01(P->pw[o] + mods(P, S, O, T_PW, o));
+    O->semi[o] = 12 * P->oct + floor(48 * P->coarse[o] + 0.5) + 48 * moved(P, S, O, T_COARSE, o, 0)
+               + 0.99 * (P->fine[o] * P->fine[o] * P->fine[o] + moved(P, S, O, T_FINE, o, 0));
+    O->pw[o] = clamp01(moved(P, S, O, T_PW, o, P->pw[o]));
   }
   /* The ring: oscillator 1 times oscillator 2. Of two sines that is a tone at the sum of their pitches and one at the
      difference, each half as strong; the engine plays one of them as an oscillator of its own: the lower, unless the
@@ -461,7 +487,7 @@ static void eval(const patch *P, const state *S, out *O)
   if (on(P->ring_on) && on(P->on[0]) && on(P->on[1])) {
     double best = 0, f1 = pow(2, O->semi[0] / 12), f2 = pow(2, O->semi[1] / 12), d = fabs(f1 - f2);
     for (int k = 0; k < 5; k++) {
-      double r = clamp01(P->r_send[k] + mods(P, S, O, T_RINGMIX, k)) * path[k];
+      double r = clamp01(moved(P, S, O, T_RINGMIX, k, P->r_send[k])) * path[k];
       if (k < 2) O->route[3][k] = r;
       if (r > best) best = r;
     }
@@ -471,7 +497,7 @@ static void eval(const patch *P, const state *S, out *O)
   if (on(P->n_on)) {
     double best = 0;
     for (int k = 0; k < 5; k++) {
-      double r = clamp01(P->n_send[k] + mods(P, S, O, T_NOISEMIX, k)) * path[k];
+      double r = clamp01(moved(P, S, O, T_NOISEMIX, k, P->n_send[k])) * path[k];
       if (k < 2) O->nroute[k] = r;
       if (k < 2) r *= 0.5;                             /* (measured: into a filter the noise goes at half of what it is dry) */
       if (r > best) best = r;
@@ -479,9 +505,9 @@ static void eval(const patch *P, const state *S, out *O)
     /* beside a sine of the same level: white noise measures 1.52 times as much, pink 0.27 */
     O->namp = heard(level_of(P, S, O, T_NOISE, 0, P->n_lvl)) * best * (P->n_wave < 0.5 ? 1.52 : 0.27);
   }
-  for (int i = 0; i < 2; i++) O->fmd[i] = on(P->fm_on) ? clamp01(P->fm_depth[i] + mods(P, S, O, T_FM, i)) : 0;
-  for (int f = 0; f < 3; f++) { O->cut[f] = clamp01(P->f_cut[f] + mods(P, S, O, T_CUT, f)); O->res[f] = clamp01(P->f_res[f] + mods(P, S, O, T_RES, f)); }
-  for (int i = 0; i < FX_N; i++) O->fx[i] = clamp01(P->fx[i] + (P->fx[i] > 0 || i == FX_DRIVE ? mods(P, S, O, T_FX, i) : 0));
+  for (int i = 0; i < 2; i++) O->fmd[i] = on(P->fm_on) ? clamp01(moved(P, S, O, T_FM, i, P->fm_depth[i])) : 0;
+  for (int f = 0; f < 3; f++) { O->cut[f] = clamp01(moved(P, S, O, T_CUT, f, P->f_cut[f])); O->res[f] = clamp01(moved(P, S, O, T_RES, f, P->f_res[f])); }
+  for (int i = 0; i < FX_N; i++) O->fx[i] = clamp01(P->fx[i] > 0 || i == FX_DRIVE ? moved(P, S, O, T_FX, i, P->fx[i]) : P->fx[i]);
 }
 
 /* ---- what the engine's sound would be at a state ----------------------------------------------------------------------- */
@@ -577,6 +603,7 @@ typedef struct {
   int filt, lfo, env2;                 /* which filter, LFO and envelope are the engine's (-1: none) */
   int place;                           /* the oscillator whose place is the sound's */
   int lev;                             /* the envelope that most of the sound's level follows (-1: none does) */
+  int tap;                             /* the sound dies away under a held key (its release is a short note's); -1: not known yet */
   double cap;                          /* the note a second low-pass in the sound's way never lets the filter open past */
 } roles;
 typedef struct {
@@ -621,12 +648,13 @@ static double passes(follow *f, const double *t, const double *L, int from, int 
 }
 #define HOLD_N 32
 #define FALL_N 17
-typedef struct { double top, sus, atk, dec, rel; } shape;
+typedef struct { double top, sus, atk, dec, rel; int tap; } shape;
 static void shape_of(const patch *P, const roles *R, const state *S0, const out *O, shape *h)
 {
   follow f = { P, R, O, *S0, -1, 0 };
   double e[5], t[HOLD_N], L[HOLD_N], held, top = 0;
   int lev = R->lev >= 0 ? R->lev : 0, n = 0;
+  f.S.force &= 3;                                    /* (every envelope with the level it has under this touch, not with all it could have) */
   /* the moments looked at: from a thousandth of a second to twelve, and where each envelope turns */
   for (int i = 0; i < 22; i++) t[n++] = i ? 0.001 * pow(1.6, i - 1) : 0;
   for (int k = 0; k < 5; k++)
@@ -643,6 +671,7 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
   if (held > top) top = held;
   h->top = top;
   h->sus = top > 1e-9 ? clamp01(held / top) : 0;
+  h->tap = R->tap >= 0 ? R->tap : held < 0.05 * top;
   h->atk = 1.19 * seconds(O->ea[lev]); h->dec = 1.086 * fall_of(P, O, lev); h->rel = R->lev >= 0 ? 1.086 * gone_of(P, O, lev) : 0;
   if (!(top > 1e-9)) return;
   int ip = 0;
@@ -658,10 +687,11 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
     h->dec = 0.5 * ((th - t[ip]) / 0.693 + (tq - t[ip]) / 1.966) / 0.4;
   }
   /* let go: of a sound that stays, from where it stays; of one that dies away, as a short note is (or at its top,
-     if nothing is left of it by then) */
+     if nothing is left of it by then). Which of the two a sound is, is said once for it (at its typical touch): a
+     touch that holds it up does not make its release another. */
   double L0 = held, u[FALL_N], F[FALL_N];
   f.gone = 1;
-  if (held < 0.05 * top) {
+  if (h->tap) {
     f.at = 0.15; L0 = follow_at(&f, 0);
     if (L0 < 0.05 * top) { f.at = t[ip]; L0 = L[ip]; }
   }
@@ -713,7 +743,8 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
   for (int k = 0; k < 5; k++) S.e[k] = 1;
   eval(P, &S, &L);
   if (R->fm >= 0 && R->B >= 0) v->fmtop = 50 * L.fmd[R->fm] * heard(L.lv[R->B]) / 1.5708;
-  /* the parts of the sound, in the body of a note */
+  /* the parts of the sound, in the body of a note (the envelopes as loud as they are under this touch) */
+  S.force &= 3;
   for (int k = 0; k < 5; k++) S.e[k] = body_of(P, &O, k);
   eval(P, &S, &L);
   double a = R->A >= 0 ? L.amp[R->A] : 0, b = R->B >= 0 ? L.amp[R->B] : 0;
@@ -722,14 +753,14 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
 }
 
 /* ---- the routes ---------------------------------------------------------------------------------------------------------- */
-typedef struct { int src, dst, sq; double amt, weight, fix; int first; } cand;   /* fix: what the base loses when it is kept */
+typedef struct { int src, dst, sq; double amt, weight, fix; } cand;   /* fix: what the base loses when it is kept */
 #define CANDS 160
 typedef struct { cand c[CANDS]; int n; } cands;
 static void offer(cands *cs, int src, int dst, double amt, double weight, double fix)
 {
   if (cs->n >= CANDS || !(amt == amt) || fabs(amt) < 2) return;
   cand *c = &cs->c[cs->n++];
-  c->src = src; c->dst = dst; c->sq = 0; c->amt = clampd(amt, -127, 127); c->weight = weight; c->fix = fix; c->first = 0;
+  c->src = src; c->dst = dst; c->sq = 0; c->amt = clampd(amt, -127, 127); c->weight = weight; c->fix = fix;
 }
 /* the level a source brings: the engine's LEVEL goes from (1 - a) to all of it (a < 0: it ducks to 1 + a), for a
    source that goes both ways around its middle */
@@ -778,8 +809,10 @@ static void changes(cands *cs, const roles *R, int src, const vec *rest, const v
   if (fabs(d = far->drive - rest->drive) >= 0.05) offer(cs, src, D_DRIVE, d * 100, fabs(d) * 3, d * at);
 }
 
-/* A touch whose first half does little (a curve that waits, as most of the originals' pressure curves do): its routes
-   take the source squared. What a route's destination is at a state, to see how far half the touch has brought it. */
+/* A touch whose first part does little (a curve that waits, as most of the originals' pressure curves do): its routes
+   take the source squared, or, where nothing has happened by half way, a source that waits (sq tenths of its way,
+   then straight to all of it). What a route's destination is at a state, to see how far a part of the touch has
+   brought it. */
 static double field(const vec *v, int dst)
 {
   switch (dst) {
@@ -800,13 +833,19 @@ static double field(const vec *v, int dst)
   default: return 0;
   }
 }
-static void gentle(cands *cs, int from, const vec *rest, const vec *half, const vec *far)
+#define PARTS 4
+static const double PART[PARTS] = { 0.25, 0.5, 0.75, 0.875 };   /* of the way from where the touch rests to its end */
+static void gentle(cands *cs, int from, const vec *rest, const vec part[PARTS], const vec *far)
 {
   for (int i = from; i < cs->n; i++) {
     cand *c = &cs->c[i];
-    double a = field(rest, c->dst), h = field(half, c->dst), b = field(far, c->dst);
+    double a = field(rest, c->dst), b = field(far, c->dst), g[PARTS];
     if (c->dst == D_ATK || c->dst == D_DEC || c->dst == D_REL || c->dst == D_LRATE || fabs(b - a) < 1e-9) continue;
-    if ((h - a) / (b - a) < 0.34) c->sq = 1;
+    for (int q = 0; q < PARTS; q++) g[q] = (field(&part[q], c->dst) - a) / (b - a);
+    if (g[1] >= 0.34) continue;
+    if (g[1] >= 0.12) { c->sq = 1; continue; }
+    int q = g[2] >= 0.08 ? 2 : 3;
+    c->sq = (int)clampd(floor(10 * (PART[q] - g[q]) / (1 - (g[q] < 0.9 ? g[q] : 0.9)) + 0.5), 5, 9);
   }
 }
 
@@ -834,7 +873,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   for (int l = 0; l < 2; l++) T.lf[l] = on(P->l_pol[l]) ? 0 : 0.5;
 
   /* ---- who is who ---- */
-  roles R = { -1, -1, -1, -1, -1, -1, -1, -1, -1, 200 };
+  roles R = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 200 };
   {
     state S = T;
     eval(P, &S, &O);                                 /* (every envelope where it is in the body of a note) */
@@ -912,6 +951,15 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
           if (f != best && in[f] && !moved[f] && (kind[f] == F_LP || kind[f] == F_LP24) && note[f] < R.cap) R.cap = note[f];
     }
     R.place = R.A >= 0 && (wave_of(P->wave[R.A])->w >= W_PULSE) ? R.A : R.B >= 0 && (wave_of(P->wave[R.B])->w >= W_PULSE) ? R.B : -1;
+    SAY("in the body: amp %.4f %.4f %.4f ring %.4f noise %.4f, semi %.2f %.2f %.2f, levels %.3f %.3f %.3f\n", O.amp[0], O.amp[1], O.amp[2], O.amp[3], O.namp,
+        O.semi[0], O.semi[1], O.semi[2], O.lv[0], O.lv[1], O.lv[2]);
+  }
+  /* does it die away under a held key, at its typical touch? */
+  {
+    state S = T; shape h;
+    eval(P, &S, &O); shape_of(P, &R, &S, &O, &h); R.tap = h.tap;
+    SAY("typical touch: top %.4f stays %.4f attack %.4f fall %.4f release %.4f\n", h.top, h.sus, h.atk, h.dec, h.rel);
+    SAY("roles: A %d B %d C %d fm %d filter %d level's envelope %d dies away %d\n", R.A, R.B, R.C, R.fm, R.filt, R.lev, R.tap);
   }
 
   /* how far each LFO's and envelope's level ever comes (a touch or a macro may bring one in from nothing) */
@@ -952,6 +1000,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     }
   }
 
+  SAY("roles: lfo %d envelope 2 %d\n", R.lfo, R.env2);
   /* ---- the base: the typical touch, the chosen envelope at nothing, the chosen LFO in its middle ---- */
   state B = T;
   if (R.lfo >= 0) { B.force |= 1 << R.lfo; B.f_llev[R.lfo] = lref[R.lfo]; }
@@ -992,23 +1041,51 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
       a = clampd(a, -0.6, 1);
       if (fabs(a) >= 0.08) offer(cs, S_STRIKE, D_LEVEL, a * 100, 1 + fabs(a) * 2, 0);
     }
+    vec part[PARTS];
     {
       int before = cs->n;
       S = B; S.p = 1; vec_of(P, &R, &S, &hi);
-      S.p = 0.5; vec_of(P, &R, &S, &half);
       changes(cs, &R, S_PRESS, &base, &hi, 0, 0, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
-      gentle(cs, before, &base, &half, &hi);
-    }
-    S = B; S.y = 1; vec_of(P, &R, &S, &hi);
-    S.y = on(P->relative) ? -1 : 0; vec_of(P, &R, &S, &lo);
-    {
-      int before = cs->n;
-      changes(cs, &R, S_SLIDE, &base, &hi, 0, 1, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
-      if (cs->n > before) { S.y = 0.5 * (B.y + 1); vec_of(P, &R, &S, &half); gentle(cs, before, &base, &half, &hi); }
-      else {                                          /* (only downwards) */
-        changes(cs, &R, S_SLIDE, &lo, &base, 0, 1, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
-        S.y = 0.5 * (B.y + (on(P->relative) ? -1 : 0)); vec_of(P, &R, &S, &half); gentle(cs, before, &base, &half, &lo);
+      if (cs->n > before) {
+        for (int q = 0; q < PARTS; q++) { S.p = PART[q]; vec_of(P, &R, &S, &part[q]); }
+        gentle(cs, before, &base, part, &hi);
       }
+    }
+    /* The slide, up and down from where the finger rests. A preset draws its own curve for it: down the other way
+       of up (as the engine's own slide is), the same either way, or one way only. Which, is told for each thing it
+       moves by what each end does to it. */
+    {
+      const double ends[2] = { 1, on(P->relative) ? -1 : 0 };
+      const double lr = R.lfo >= 0 ? lref[R.lfo] : 0, er = R.env2 >= 0 ? eref[R.env2] : 0;
+      cands *sl = (cands *)calloc(4, sizeof *sl);
+      vec end[2];
+      if (!sl) goto out;
+      for (int d = 0; d < 2; d++) {                   /* each way alone: from nothing to all of it */
+        S = B; S.y = ends[d]; vec_of(P, &R, &S, &end[d]);
+        changes(&sl[d], &R, S_SLIDE, &base, &end[d], 0, 0, lr, er);
+        if (!sl[d].n) continue;
+        for (int q = 0; q < PARTS; q++) { S.y = B.y + PART[q] * (ends[d] - B.y); vec_of(P, &R, &S, &part[q]); }
+        gentle(&sl[d], 0, &base, part, &end[d]);
+      }
+      changes(&sl[2], &R, S_SLIDE, &base, &end[0], 0, 1, lr, er);   /* (both ways around the middle: a level's amount is another then) */
+      changes(&sl[3], &R, S_SLIDE, &end[1], &base, 0, 1, lr, er);
+      for (int dst = 1; dst <= D_SUS; dst++) {
+        const cand *way[4] = { 0, 0, 0, 0 };
+        for (int d = 0; d < 4; d++) for (int k = sl[d].n - 1; k >= 0; k--) if (sl[d].c[k].dst == dst) way[d] = &sl[d].c[k];
+        if (!way[0] && !way[1]) continue;
+        double au = way[0] ? way[0]->amt : 0, ad = way[1] ? way[1]->amt : 0;
+        int up = fabs(au) >= fabs(ad);
+        double big = up ? fabs(au) : fabs(ad), small = up ? fabs(ad) : fabs(au);
+        cand c = *way[up ? 0 : 1];
+        if (small >= 0.3 * big && au * ad < 0) {
+          if (dst != D_LEVEL) c.amt = 0.5 * (au - ad);
+          else c.amt = way[2] && way[3] ? 0.5 * (way[2]->amt + way[3]->amt) : way[2] ? way[2]->amt : way[3] ? way[3]->amt : c.amt;
+        }
+        else if (small >= 0.3 * big) { c.amt = 0.5 * (au + ad); c.sq |= 16; }
+        else c.sq |= up ? 32 : 48;
+        if (cs->n < CANDS) cs->c[cs->n++] = c;
+      }
+      free(sl);
     }
     S = B; S.l = 1; vec_of(P, &R, &S, &hi);
     {
@@ -1040,26 +1117,39 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
       for (int i = 0; i < ms[mac[k]].n && cs->n < CANDS; i++) { cs->c[cs->n] = ms[mac[k]].c[i]; cs->c[cs->n++].src = S_M1 + k; }
     free(ms);
   }
-  /* eight routes: each source's strongest first, then whatever moves the most */
+  /* Eight routes. What the playing hand does comes first: the strongest of the pressure, of the slide and of the
+     strike; then each macro's strongest; then the second of the pressure and of the slide, if it is no small thing;
+     then whatever moves the most (a macro's further routes counting for less, and the lift among them). */
   cand *keep[8]; int nk = 0;
-  for (int src = S_STRIKE; src <= S_M3; src++) {
-    int best = -1;
-    for (int i = 0; i < cs->n; i++) if (cs->c[i].src == src && cs->c[i].weight > 0 && (best < 0 || cs->c[i].weight > cs->c[best].weight)) best = i;
-    if (best >= 0) cs->c[best].first = 1;
-  }
-  for (int pass = 0; pass < 2; pass++)
-    while (nk < 8) {
-      int best = -1;
+  for (int round = 0; round < 4 && nk < 8; round++)
+    for (;;) {
+      int best = -1; double bw = 0;
+      if (nk >= 8) break;
       for (int i = 0; i < cs->n; i++) {
         cand *c = &cs->c[i];
-        if (c->weight <= 0 || (pass == 0 && !c->first)) continue;
-        int taken = 0;
-        for (int k = 0; k < nk; k++) taken |= keep[k] == c;
-        if (!taken && (best < 0 || c->weight > cs->c[best].weight)) best = i;
+        int taken = 0, own = 0, mac_src = c->src >= S_M1;
+        double w = c->weight;
+        if (w <= 0) continue;
+        for (int k = 0; k < nk; k++) { taken |= keep[k] == c; own += keep[k]->src == c->src; }
+        if (taken) continue;
+        if (round == 0 && (own || mac_src || c->src == S_LIFT)) continue;
+        if (round == 1 && (own || !mac_src)) continue;
+        if (round == 2 && (own != 1 || (c->src != S_PRESS && c->src != S_SLIDE) || w < 0.5)) continue;
+        if (round == 3 && mac_src) w *= 0.6;
+        if (best < 0 || w > bw) { best = i; bw = w; }
       }
       if (best < 0) break;
       keep[nk++] = &cs->c[best];
     }
+#ifdef GLOW_PRESET_TRACE
+  for (int i = 0; i < cs->n; i++) {
+    static const char *const SRC[7] = { "STRIKE", "PRESS", "SLIDE", "LIFT", "M1", "M2", "M3" };
+    const cand *c = &cs->c[i];
+    int kept = 0;
+    for (int k = 0; k < nk; k++) kept |= keep[k] == c;
+    SAY("%s %s>%d %.0f sq %d weight %.2f\n", kept ? "kept   " : "offered", SRC[c->src], c->dst, c->amt, c->sq, c->weight);
+  }
+#endif
   base.cut += rest_cut; base.pitch += rest_pitch; base.pos += rest_pos;
   if (base.cut > R.cap) base.cut = R.cap;             /* (a second low-pass in the way: no further than that) */
   if (base.cut + e2cut > R.cap) e2cut = R.cap - base.cut;

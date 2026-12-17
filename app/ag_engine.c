@@ -535,13 +535,29 @@ static float space_g = 1.0f;                              /* SPACE: the sends' s
 
 static const ag_sound *track_sound(int t) { return SND(ag_prm.tr[t & 3].sound); }
 static int is_bi(int src) { return src == S_SLIDE || (src >= S_M1 && src <= S_KEY) || src == S_RAND || src == S_LFO; }
+#ifdef AG_SYNTH_SLOTS
+/* (a slot's synth voice) more ways for a route to take its source. In sq's low four bits, 2 to 9: a source that
+   waits (nothing for so many tenths of its way, then straight to all of it). In its bits 4 and 5, of a source that
+   goes both ways: only how far it is from its middle (1), only its upper half (2), only its lower (3). */
+static float bent(float x, int sq)
+{
+  int side = sq >> 4, k = sq & 15;
+  if (side == 1) x = f_abs(x); else if (side == 2) x = x > 0 ? x : 0.0f; else if (side == 3) x = x < 0 ? -x : 0.0f;
+  if (k > 1) { float w = 0.1f * (float)k, m = f_abs(x) - w; return m > 0 ? (x < 0 ? -m : m) / (1.0f - w) : 0.0f; }
+  return k ? x * f_abs(x) : x;
+}
+#endif
 static float route_sum(const ag_sound *s, int dst, const float *src)   /* one destination, from every route to it */
 {
   float d = 0;
   for (int r = 0; r < AG_ROUTES; r++) {
     const ag_route *rt = &s->rt[r];
     if (!rt->amt || rt->dst != dst) continue;
-    float x = src[rt->src]; if (rt->sq) x = x * f_abs(x);
+    float x = src[rt->src];
+#ifdef AG_SYNTH_SLOTS
+    if (rt->sq > 1) x = bent(x, rt->sq); else
+#endif
+    if (rt->sq) x = x * f_abs(x);
     d += (float)rt->amt * 0.01f * x;
   }
   return d;
@@ -902,7 +918,14 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     const ag_route *rt = &s->rt[r];
     if (!rt->amt) continue;
     float x = src[rt->src], a = (float)rt->amt * 0.01f;
+#ifdef AG_SYNTH_SLOTS
+    if (rt->sq > 1) x = bent(x, rt->sq); else
+#endif
     if (rt->sq) x = x * f_abs(x);
+#ifdef AG_SYNTH_SLOTS
+    if (rt->dst == D_LEVEL && rt->sq >= 16) lvl *= a > 0 ? 1.0f - a + a * x : 1.0f + a * x;   /* (one side of a source: from nothing to all) */
+    else
+#endif
     if (rt->dst == D_LEVEL) { float u = is_bi(rt->src) ? 0.5f * (x + 1.0f) : x; lvl *= a > 0 ? 1.0f - a + a * u : 1.0f + a * u; }
     else D[rt->dst] += a * x;
 #ifdef AG_SYNTH_SLOTS
@@ -1364,6 +1387,7 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o)
   q->ldelay = bk_f(o->ldelay, 0, 20, 0); q->lamp = bk_f(o->lamp, 0, 1, 0); q->lpos = bk_f(o->lpos, -1, 1, 0);
   q->glide = bk_f(o->glide, 0, 10, 0); q->pan = bk_f(o->pan, -1, 1, 0);
   q->lzero = bk_f(o->lzero, 0, 1, 0); q->e2zero = bk_f(o->e2zero, 0, 1, 0);
+  for (int r = 0; r < AG_ROUTES; r++) if (q->rt[r].sq && b->rt[r].sq < 64 && (b->rt[r].sq & 15) < 10) q->rt[r].sq = b->rt[r].sq;   /* (bent: the ways a synth voice has) */
   if (slot + 1 > bank_n) bank_n = slot + 1;
   return 1;
 }

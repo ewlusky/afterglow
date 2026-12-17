@@ -11,12 +11,15 @@
  *   voices FOLDER        what each zip of FOLDER holds: its sounds, how many of them are synth voices, how many are
  *                        left out
  *   voices FOLDER OUT    every synth voice, numbered in the order of the zips' names and of each pack's own list:
- *                        OUT/NNN.wav       the engine playing it (44.1 kHz, 32-bit float, the touches one after another)
+ *                        OUT/NNN.wav       the engine playing it (44.1 kHz, 32-bit float, the touches one after another;
+ *                                          its track 12 dB down, under where the engine's output rounds a sound off)
  *                        OUT/NNN-dry.wav   the same without chorus, echo and room
  *                        OUT/NNN.preset    its preset as the pack has it (for whoever plays the original beside it)
  *                        OUT/NNN.txt       what the reader made of it: the engine's sound in words and numbers
  *                        OUT/voices.tsv    number, zip, pack, sound, kind, gain, measured
  *                        OUT/touches.json  the touches: when each starts, and every MIDI event of the whole
+ *   voices read PRESET.. one preset file after another (an OUT/NNN.preset): what the reader made of it, and how it came
+ *                        to it (what it took for the sound's parts, every route it thought of), printed
  *   voices self          this build's own check: an engine opened again is the same engine to the last bit
  *
  * OUT holds a person's own sounds and what was made from them: it stays on their machine, as the packs do. What is
@@ -28,6 +31,7 @@
 #define _FILE_OFFSET_BITS 64
 #endif
 #include "glow_packs.h"
+#include "glow_preset.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -184,7 +188,9 @@ static float *play(glow_sound *snd, uint32_t *frames, double *peak)
   if (!g || !glow_put(g, 0, snd)) { if (g) glow_close(g); else glow_sound_free(snd); free(x); return 0; }
   glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0);
   glow_set(g, GS_SOUND, 0, (float)glow_names_of(g)->g_builtin_count());
-  for (int i = 0; i < 4; i++) glow_render(g, l, r, Q, 0);
+  glow_set(g, GS_LEVEL, 0, 0.4f);                      /* (the track 12 dB down: the engine's output rounds a loud sound off, and what
+                                                          each touch does to the level is to be heard as the voice does it) */
+  for (int i = 0; i < 64; i++) glow_render(g, l, r, Q, 0);
   int e = 0; double pk = 0;
   for (uint32_t at = 0; at < total; at += Q) {
     for (; e < nev && EV[e].t * RATE < at + Q; e++) {
@@ -203,7 +209,7 @@ static float *play(glow_sound *snd, uint32_t *frames, double *peak)
   return x;
 }
 /* what the reader made of a preset, to read beside what is heard (app/ag_bank.h: agb_sound, agb_synth) */
-static int words(const char *dir, const char *name, const uint8_t *s, const uint8_t *y)
+static void say(FILE *f, const uint8_t *s, const uint8_t *y)
 {
   static const char *const SRC[] = { "STRIKE", "PRESS", "SLIDE", "LIFT", "M1", "M2", "M3" };
   static const char *const DST[] = { "-", "CUT", "RES", "PITCH", "FINE", "MIX", "FM", "POS", "LEVEL", "DRIVE", "NOISE", "SUB", "VIB", "TREM", "LRATE", "LDEPTH", "ATK", "DEC", "REL", "E2", "DET", "PAN", "SPACE", "GLIDE", "SUS" };
@@ -211,18 +217,24 @@ static int words(const char *dir, const char *name, const uint8_t *s, const uint
   static const char *const YF[] = { "pos", "semi", "det", "mix", "fm", "spread", "sub", "noise", "e2pitch", "e2fm", "e2pos", "ldelay", "lamp", "lpos", "glide", "pan", "lzero", "e2zero" };
   static const char *const WAVE[] = { "none", "sine", "triangle", "saw", "pulse", "VOWELS", "SYNC", "CHIP", "GLASS", "GROWL", "BARS" };
   static const char *const FILT[] = { "off", "LP", "LP24", "BP", "HP" };
-  char path[2048];
-  snprintf(path, sizeof path, "%s/%s", dir, name);
-  FILE *f = OPEN_W(path);
-  if (!f) return 0;
+  static const char *const SIDE[] = { "", "either way", "up only", "down only" };
   fprintf(f, "waves %s + %s, oct %d, mono %d, filter %s, lfo shape %d, macros [%.11s|%.11s|%.11s]\n", y[0] < 11 ? WAVE[y[0]] : "?", y[1] < 11 ? WAVE[y[1]] : "?",
           (int)(int8_t)s[19], (int)s[18], s[20] < 5 ? FILT[s[20]] : "?", (int)s[21], (const char *)s + 36, (const char *)s + 48, (const char *)s + 60);
   for (int i = 0; i < 20; i++) { float v; memcpy(&v, s + 72 + 4 * i, 4); fprintf(f, "%s%s %.4g", i ? ", " : "", RF[i], (double)v); }
   fprintf(f, "\n");
   for (int i = 0; i < 18; i++) { float v; memcpy(&v, y + 4 + 4 * i, 4); fprintf(f, "%s%s %.4g", i ? ", " : "", YF[i], (double)v); }
   fprintf(f, "\nroutes:");
-  for (int k = 0; k < 8; k++) { const uint8_t *r = s + 152 + 4 * k; if (r[1]) fprintf(f, " %s>%s %d%s", r[0] < 7 ? SRC[r[0]] : "?", r[1] < 25 ? DST[r[1]] : "?", (int)(int8_t)r[3], r[2] ? " squared" : ""); }
+  for (int k = 0; k < 8; k++) { const uint8_t *r = s + 152 + 4 * k; if (r[1]) fprintf(f, " %s>%s %d%s", r[0] < 7 ? SRC[r[0]] : "?", r[1] < 25 ? DST[r[1]] : "?", (int)(int8_t)r[3], (r[2] & 15) == 1 ? " squared" : (r[2] & 15) ? " waits" : ""); if (r[1] && (r[2] & 15) > 1) fprintf(f, " %d", r[2] & 15);
+    if (r[1] && r[2] >> 4) fprintf(f, " %s", SIDE[r[2] >> 4 & 3]); }
   fprintf(f, "\n");
+}
+static int words(const char *dir, const char *name, const uint8_t *s, const uint8_t *y)
+{
+  char path[2048];
+  snprintf(path, sizeof path, "%s/%s", dir, name);
+  FILE *f = OPEN_W(path);
+  if (!f) return 0;
+  say(f, s, y);
   return fclose(f) == 0;
 }
 static void tsv(FILE *f, const char *s)               /* a cell: no tab, no line end */
@@ -340,11 +352,32 @@ static int self(void)
   return ok ? 0 : 1;
 }
 
+/* a preset file read alone: what the reader made of it, and (a build that has it) how */
+#ifdef GLOW_PRESET_TRACE
+extern FILE *glow_preset_trace;
+#endif
+static int read_one(const char *path)
+{
+  static uint8_t t[1 << 20];
+  uint8_t s[GLOW_SOUND_BYTES], y[GLOW_SYNTH_BYTES];
+  FILE *f = OPEN_R(path);
+  size_t n = f ? fread(t, 1, sizeof t, f) : 0;
+  if (f) fclose(f);
+  if (!n) { printf("== %s: not read\n", path); return 1; }
+  printf("== %s\n", path);
+#ifdef GLOW_PRESET_TRACE
+  glow_preset_trace = stdout;
+#endif
+  if (glow_preset_voice((const char *)t, n, s, y)) say(stdout, s, y); else printf("nothing of it would be heard\n");
+  return 0;
+}
+
 int main(int argc, char **argv)
 {
   events();
   if (argc == 2 && !strcmp(argv[1], "self")) return self();
+  if (argc >= 3 && !strcmp(argv[1], "read")) { int bad = 0; for (int i = 2; i < argc; i++) bad |= read_one(argv[i]); return bad; }
   if (argc == 2 || argc == 3) return run(argv[1], argc == 3 ? argv[2] : 0);
-  fprintf(stderr, "voices FOLDER        what each zip holds\nvoices FOLDER OUT    every synth voice played into OUT (it stays on this machine)\nvoices self          this build's own check\n");
+  fprintf(stderr, "voices FOLDER        what each zip holds\nvoices FOLDER OUT    every synth voice played into OUT (it stays on this machine)\nvoices read PRESET.. what the reader made of a preset file\nvoices self          this build's own check\n");
   return 2;
 }

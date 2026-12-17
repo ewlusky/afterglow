@@ -49,7 +49,8 @@ enum { D_NONE,
 #endif
        D_N };
 
-typedef struct { uint8_t src, dst, sq; int8_t amt; } ag_route;     /* sq: the source squared (a gentler start) */
+typedef struct { uint8_t src, dst, sq; int8_t amt; } ag_route;     /* sq: the source squared (a gentler start); in a slot's
+                                                                      synth voice more ways (ag_engine.c, bent) */
 #define AG_ROUTES 8
 typedef struct {
   const char *name;

@@ -16,7 +16,7 @@ I="-I $core -I $core/include -I $root/app -I $root/ipad/core"
 mkdir -p "$out/obj"
 if [ "$kind" = here ]; then
   # shellcheck disable=SC2086
-  ${CC:-clang} -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function $I -o "$out/voices" \
+  ${CC:-clang} -std=c11 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -DGLOW_PRESET_TRACE $I -o "$out/voices" \
     "$here/voices.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$core"/copies/*.c -lm -lpthread
   echo "$out/voices"
   exit 0
@@ -24,7 +24,7 @@ fi
 [ "$kind" = win ] || { echo "voices.sh OUT [win]" >&2; exit 2; }
 CC="${CC_WIN:-x86_64-w64-mingw32-gcc}"
 OBJCOPY="${OBJCOPY_WIN:-x86_64-w64-mingw32-objcopy}"
-F="-std=c11 -O2 -ffp-contract=off -Wall -Wno-unknown-pragmas -Wno-enum-compare -Wno-unused-function -D__USE_MINGW_ANSI_STDIO=1 $I"
+F="-std=c11 -O2 -ffp-contract=off -Wall -Wno-unknown-pragmas -Wno-enum-compare -Wno-unused-function -D__USE_MINGW_ANSI_STDIO=1 -DGLOW_PRESET_TRACE $I"
 objs=""
 for c in "$core"/copies/*.c; do
   name=$(basename "$c" .c)

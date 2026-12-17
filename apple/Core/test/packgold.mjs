@@ -409,7 +409,8 @@ function hardZip() {                              // a zip written the hard ways
 // More made-up presets, one for each way of wiring that the reader of synth sounds has to know (packtest's `ways`):
 // two filters one after the other or side by side, a filter that is switched off, an oscillator that is not heard
 // itself, the ring, the noise's own filter, a pressure that starts late or holds an envelope up, a wobble that waits
-// for a knob, and a slide that counts from where the finger came down or from the key's lower edge.
+// for a knob, a slide that counts from where the finger came down or from the key's lower edge, levels on other
+// envelopes than the first, envelopes of other kinds, and more wired than the engine has routes for.
 function waysZip() {
   const P = 'Synth Ways/', E = [], order = [];
   const AMP = [0, 1, 2].map((o) => ['Amp Envelope:0', `Oscillator Level:${o}`, 1]);
@@ -463,6 +464,28 @@ function waysZip() {
   add('Round', synthPreset({ ...SAW, 'Amp EnvelopeRepeatType': 2 }, AMP, { tags: 'Lead' }));
   // two envelopes on one level add up, and the level is never more than all of it
   add('Full', synthPreset({ ...SAW, 'Envelope 2Sustain': 0 }, [...AMP, ['Envelope 2:0', 'Oscillator Level:0', 1]], { tags: 'Lead' }));
+  // the same pluck under a pressure that does nothing over its first seven tenths: half a press does not hold it
+  add('Late Hold', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 0 }, [...AMP, ['Press 1:0', 'Amp Envelope:2', 1]],
+    { tags: 'Pluck', more: curve('PRESS0', [[0, 0], [0.7, 0], [1, 1]]) }));
+  // a pluck, and an envelope that goes round on its level and on the filter, of which there is none until a knob brings it
+  add('Knob Loop', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 0, 'Filter 1CutOff': 0.4, 'Envelope 4RepeatType': 2, 'Envelope 4Level': 0 },
+    [...AMP, ['Envelope 4:0', 'Oscillator Level:0', 1], ['Envelope 4:0', 'Filter 1 Cutoff:0', 0.3], ['Macro:0', 'Envelope 4:4', 0.8]], { tags: 'Pluck', names: ['Loop', '', '', '', ''] }));
+  // more wired than the engine has routes for: the pressure and the slide two things each, three knobs two or three each, the strike, the lift
+  add('Busy Hands', synthPreset({ ...SAW, 'Filter 1CutOff': 0.4, 'Amp EnvelopeSustain': 0.3 },
+    [...AMP, ['Press 1:0', 'Filter 1 Cutoff:0', 0.3], ['Press 1:0', 'Amp Envelope:2', 0.6], ['Slide 1:0', 'Filter 1 Resonance:0', 0.5], ['Slide 1:0', 'Oscillator Fine:0', 0.5],
+      ['Macro:0', 'Filter 1 Cutoff:0', 0.5], ['Macro:0', 'Filter 1 Resonance:0', 0.8], ['Macro:1', 'Oscillator Coarse:0', 0.5], ['Macro:1', 'Amp Envelope:1', 0.5],
+      ['Macro:2', 'Amp Envelope:0', 0.5], ['Macro:2', 'Amp Envelope:3', 0.5], ['Strike 1:0', 'Amp Envelope:4', 0.5], ['Lift 1:0', 'Amp Envelope:3', 0.4]],
+    { tags: 'Lead', names: ['Open', 'Up', 'Slow', '', ''] }));
+  // the key on the filter by a curve that scales: it scales what the knob adds (here to half), and alone it adds itself
+  const HALF = '  <KEYTRACKING mode="1"><NODE pitch="0" amount="0.5"/><NODE pitch="1" amount="0.5"/></KEYTRACKING>\n';
+  add('Key Scale', synthPreset({ ...SAW, 'Filter 1CutOff': 0.2 }, [...AMP, ['Macro:0', 'Filter 1 Cutoff:0', 0.6], ['Keytracking 1:0', 'Filter 1 Cutoff:0', 1]],
+    { tags: 'Lead', macros: [0.5, 0, 0, 0, 0], names: ['Open', '', '', '', ''], more: HALF }));
+  add('Key Alone', synthPreset({ ...SAW, 'Filter 1CutOff': 0.2 }, [...AMP, ['Keytracking 1:0', 'Filter 1 Cutoff:0', 1]], { tags: 'Lead', more: HALF }));
+  // a slide that makes the sound louder, by curves of three kinds: the same either way, upwards only, downwards only
+  const LOUDER = [{ ...SAW, 'Amp EnvelopeSustain': 1, 'Amp EnvelopeLevel': 0.4 }, [...AMP, ['Slide 1:0', 'Amp Envelope:4', 0.6]]];
+  add('Either Way', synthPreset(...LOUDER, { tags: 'Lead', more: curve('RISEY0', [[-1, 1], [0, 0], [1, 1]]) }));
+  add('One Way', synthPreset(...LOUDER, { tags: 'Lead', more: curve('RISEY0', [[-1, 0], [0, 0], [1, 1]]) }));
+  add('Down Way', synthPreset(...LOUDER, { tags: 'Lead', more: curve('RISEY0', [[-1, 1], [0, 0], [1, 0]]) }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);
