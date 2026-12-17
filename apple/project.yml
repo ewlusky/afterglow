@@ -42,8 +42,12 @@ targets:
         GCC_C_LANGUAGE_STANDARD: c11
         # -ffp-contract=off: with fused multiply-adds (clang's default on arm64) the sound is no longer the page's
         # and the FM-1's to the last bit. -O2 in every configuration: a debug build must still play.
-        OTHER_CFLAGS: ["-ffp-contract=off", "-fno-common"]
+        OTHER_CFLAGS: ["-ffp-contract=off", "-fno-common", "-D_FORTIFY_SOURCE=0"]
         GCC_OPTIMIZATION_LEVEL: "2"
+        # The engine's files declare memset and memcpy themselves. Apple's fortified <string.h> makes those names
+        # macros, and with modules on a #define in the file cannot switch that off (Core/glow_copy.h tries): so the
+        # flag above, and plain textual headers for this target.
+        CLANG_ENABLE_MODULES: NO
         SKIP_INSTALL: YES
 
   # Swift's face on the engine: GlowEngine, the Audio Unit, the audio session, Core MIDI.
