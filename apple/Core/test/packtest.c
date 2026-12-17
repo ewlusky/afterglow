@@ -388,6 +388,19 @@ static void fuzz(const char *dir, int turns)
   OK(files == (long)(sizeof AUDIO / sizeof *AUDIO) && decoded > 0, "%ld sound files, each damaged %d ways: %ld still decoded; every one came to an end", files, turns * 4, decoded);
 }
 
+#ifdef PACKTEST_LIB
+/* Inside another program (the apps' own tests in an iPhone simulator, KitTests/LibraryTests.swift: the reader as Xcode
+   builds it for a device): everything but the damage, once. 0 when all of it is as the pages have it. */
+int packtest_run(const char *dir);
+int packtest_run(const char *dir)
+{
+  fails = 0; decoder_calls = 0;
+  if (!compare(dir)) return 2;
+  plays(dir);
+  printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
+  return fails;
+}
+#else
 int main(int argc, char **argv)
 {
   if (argc < 2) { fprintf(stderr, "packtest DIR [fuzz N]\n"); return 2; }
@@ -397,3 +410,4 @@ int main(int argc, char **argv)
   printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
   return fails ? 1 : 0;
 }
+#endif

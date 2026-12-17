@@ -1,4 +1,5 @@
-/* GlowKit's tests – a pretend Lightpad and a pretend LUMI keyboard for Swift (this test bundle's bridging header).
+/* GlowKit's tests – a pretend Lightpad and a pretend LUMI keyboard for Swift, and the pack reader's judge (this test
+ * bundle's bridging header).
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
  *
  * The two of Core/test/roli_fakes.h, which the C tests drive directly (Core/test/rolitest.c). Here each stands behind
@@ -21,5 +22,10 @@ int pretend_sets(const pretend *p);                                          /* 
 int pretend_running(const pretend *p);                                       /* the pad: our program is in place and runs */
 uint32_t pretend_word(const pretend *p, int i);                              /* the pad: the i-th of its screen's 25 words */
 const char *pretend_bad(const pretend *p);                                   /* what it must never get, if it got any; else "" */
+
+/* Core/test/packtest.c, built into this bundle (-DPACKTEST_LIB): the pack reader as Xcode builds it for a device,
+   against the pages' own answers. dir: what `node apple/Core/test/packgold.mjs` made. 0 when all is as the pages
+   have it; what differs is printed. */
+int packtest_run(const char *dir);
 
 #endif

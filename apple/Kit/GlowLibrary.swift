@@ -1,0 +1,526 @@
+// GlowKit – a person's own sounds: the zips in the app's folder, what each one holds, and a sound of one made ready.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+//
+// The library is a folder of zips and nothing more: the app's Documents folder, which the Files app shows and a
+// computer fills over a cable. Every zip in it is mapped where it lies and read by GlowCore
+// (Core/include/glow_packs.h: the reader the web apps have, in C, with the same answers): NOISE packs, folders of
+// rendered kits, .sfz instruments. A sound is decoded only when it is asked for (`prepare`, on any thread), and then
+// goes into one of the engine's slots (`GlowSlots`). Nothing is sent anywhere, and nothing is kept but the zips.
+
+import AVFoundation
+import Foundation
+import GlowCore
+
+/// A sound a pack holds. It is not decoded yet: `GlowLibrary.prepare` does that.
+public struct GlowPackSound: Identifiable {
+  /// The same from one launch to the next: its zip's file name and the sound's own id in it.
+  public let id: String
+  public let name: String
+  /// Its pack's name.
+  public let pack: String
+  public let isKit: Bool
+  /// The engine's category (GLOW_CAT_*: keys, pluck, bass, lead, pad, fx, drums).
+  public let category: Int
+  /// Its two colours, each 0xRRGGBB.
+  public let colours: [UInt32]
+  public let tags: String
+  public let about: String
+  /// The zones it has in its file (a slot may take fewer: `GlowReady.zones`).
+  public let zones: Int
+
+  /// Its zip (kept mapped as long as this sound is) and GlowCore's own record of it there.
+  let zip: GlowZip
+  let raw: UnsafePointer<glow_psound>
+}
+
+/// A pack of the library: what one zip holds under one name.
+public struct GlowPack: Identifiable {
+  public enum Kind {
+    /// A NOISE pack, by its manifest.
+    case noise
+    /// Kits rendered one WAV a pad, listed in a renders.json.
+    case kits
+    /// .sfz instruments.
+    case sfz
+  }
+
+  /// A sound it lists that does not play here, and why (a preset that is all synthesis, a sample that is missing).
+  public struct Skipped: Identifiable {
+    public let id: Int
+    public let name: String
+    public let why: String
+  }
+
+  public let id: String
+  public let name: String
+  public let kind: Kind
+  /// The zip it came in: a file's name in the library's folder. One zip may hold several packs.
+  public let file: String
+  public let sounds: [GlowPackSound]
+  public let skipped: [Skipped]
+}
+
+/// A sound decoded and cut to fit a slot. `GlowEngine.put` gives it to an engine; one never given is freed with this.
+public final class GlowReady {
+  public let id: String
+  public let name: String
+  public let isKit: Bool
+  /// Its samples' bytes in memory (16-bit PCM).
+  public let bytes: Int
+  public let zones: Int
+  public let samples: Int
+  /// What was done to fit it (the pages' order): stereo made mono, only the layer a firm touch plays kept, long notes
+  /// that do not loop cut shorter.
+  public let mono: Bool
+  public let firmOnly: Bool
+  public let shortened: Bool
+  /// How loud its measure was (LUFS), and the gain that brings it to the built-in sounds' level.
+  public let lufs: Double
+  public let gain: Double
+
+  /// GlowCore's sound; nil once an engine has it.
+  var raw: OpaquePointer?
+
+  init(sound: GlowPackSound, raw: OpaquePointer, made: glow_made) {
+    id = sound.id
+    name = sound.name
+    isKit = sound.isKit
+    bytes = Int(made.bytes)
+    zones = Int(made.nz)
+    samples = Int(made.ns)
+    mono = made.mono != 0
+    firmOnly = made.firm != 0
+    shortened = made.cap > 0
+    lufs = made.lufs
+    gain = made.gain
+    self.raw = raw
+  }
+
+  deinit {
+    if let raw = raw { glow_sound_free(raw) }
+  }
+}
+
+/// A zip of the folder, mapped where it lies, with what GlowCore found in it. It is never changed once made, so any
+/// thread may read it; it lives as long as the library or any sound of it does.
+final class GlowZip {
+  let file: String
+  let size: Int
+  let changed: Date
+  let zip: OpaquePointer
+  private let scan: OpaquePointer
+  private let data: NSData
+
+  init(url: URL, size: Int, changed: Date) throws {
+    file = url.lastPathComponent
+    self.size = size
+    self.changed = changed
+    guard let mapped = try? NSData(contentsOf: url, options: .alwaysMapped), mapped.length > 0 else {
+      throw GlowLibrary.Failure("it could not be opened")
+    }
+    var why: UnsafePointer<CChar>?
+    guard let z = glow_zip_open(mapped.bytes.assumingMemoryBound(to: UInt8.self), mapped.length, &why) else {
+      throw GlowLibrary.Failure(GlowLibrary.text(why, or: "it is not a zip"))
+    }
+    guard let s = glow_scan_zip(z, url.deletingPathExtension().lastPathComponent, &why) else {
+      let said = GlowLibrary.text(why, or: "it could not be read")
+      glow_zip_close(z)
+      throw GlowLibrary.Failure(said)
+    }
+    data = mapped
+    zip = z
+    scan = s
+  }
+
+  deinit {
+    glow_scan_free(scan)
+    glow_zip_close(zip)
+  }
+
+  /// Its packs, as the library lists them.
+  func packs() -> [GlowPack] {
+    var out: [GlowPack] = []
+    for i in 0..<Int(glow_scan_packs(scan)) {
+      let p = glow_scan_pack(scan, Int32(i)).pointee
+      let packName = GlowLibrary.text(p.name)
+      var sounds: [GlowPackSound] = []
+      for j in 0..<Int(p.nsounds) {
+        let raw = p.sounds + j
+        let s = raw.pointee
+        sounds.append(GlowPackSound(
+          id: file + "/" + GlowLibrary.text(s.id),
+          name: GlowLibrary.text(s.name),
+          pack: packName,
+          isKit: s.kit != 0,
+          category: Int(s.cat),
+          colours: [s.col.0 & 0xFF_FFFF, s.col.1 & 0xFF_FFFF],
+          tags: GlowLibrary.text(s.tags),
+          about: GlowLibrary.text(s.desc),
+          zones: Int(s.nz),
+          zip: self,
+          raw: raw))
+      }
+      var skipped: [GlowPack.Skipped] = []
+      for j in 0..<Int(p.nskipped) {
+        let k = (p.skipped + j).pointee
+        skipped.append(GlowPack.Skipped(id: j, name: GlowLibrary.text(k.name), why: GlowLibrary.text(k.why)))
+      }
+      let kind: GlowPack.Kind = p.kind == Int32(GLOW_PACK_NOISE) ? .noise : p.kind == Int32(GLOW_PACK_KITS) ? .kits : .sfz
+      out.append(GlowPack(id: file + "/" + GlowLibrary.text(p.id), name: packName, kind: kind, file: file, sounds: sounds, skipped: skipped))
+    }
+    return out
+  }
+}
+
+public final class GlowLibrary {
+  public struct Failure: LocalizedError {
+    public let text: String
+    public init(_ text: String) { self.text = text }
+    public var errorDescription: String? { text }
+  }
+
+  /// A zip of the folder that is not read, or holds nothing that plays here, and why.
+  public struct Unread: Identifiable {
+    /// The file's name.
+    public let id: String
+    public let why: String
+  }
+
+  /// A sound's samples at most, as 16-bit PCM: the pages' limit (ipad/core/library.js BUDGET), so that a sound too
+  /// large is cut to fit here exactly as it is there.
+  public static let budget = 128.0 * 1_048_576
+
+  public let folder: URL
+  /// What the folder's zips hold, by name. Main thread.
+  public private(set) var packs: [GlowPack] = []
+  public private(set) var unread: [Unread] = []
+
+  private var zips: [String: GlowZip] = [:]
+  private let work = DispatchQueue(label: "com.evanlusky.glow.library", qos: .userInitiated)
+
+  /// What a look at the folder found.
+  private struct Shelf {
+    var zips: [String: GlowZip] = [:]
+    var packs: [GlowPack] = []
+    var unread: [Unread] = []
+  }
+
+  /// `folder` nil: the app's Documents folder. `reload` or `refresh` reads it.
+  public init(folder: URL? = nil) {
+    let files = FileManager.default
+    self.folder = folder ?? files.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    try? files.createDirectory(at: self.folder, withIntermediateDirectories: true)
+  }
+
+  // MARK: the folder
+
+  /// Every zip of the folder read, here and now (a zip that has not changed is not read again). Main thread.
+  public func reload() {
+    take(GlowLibrary.read(folder, known: zips))
+  }
+
+  /// The same off the main thread; `done` is called on it when `packs` is what the folder holds.
+  public func refresh(_ done: @escaping () -> Void) {
+    let folder = self.folder
+    let known = zips
+    work.async {
+      let shelf = GlowLibrary.read(folder, known: known)
+      DispatchQueue.main.async {
+        self.take(shelf)
+        done()
+      }
+    }
+  }
+
+  /// Zips from anywhere (the Files app's picker, another app) copied into the folder; one of the same name is
+  /// replaced. `done` is called on the main thread with what went wrong, one line a file: nothing when all are in.
+  /// A file that turns out to be no zip of sounds does not stay.
+  public func add(_ urls: [URL], done: @escaping ([String]) -> Void) {
+    let folder = self.folder
+    work.async {
+      var names: [String] = []
+      var failed: [String] = []
+      for url in urls {
+        do {
+          names.append(try GlowLibrary.copy(url, into: folder).lastPathComponent)
+        } catch {
+          failed.append(url.lastPathComponent + ": " + error.localizedDescription)
+        }
+      }
+      let copied = names
+      let notCopied = failed
+      DispatchQueue.main.async {
+        for name in copied { self.zips[name] = nil }
+        self.refresh {
+          done(notCopied + self.dropUnread(copied))
+        }
+      }
+    }
+  }
+
+  /// One zip copied in and read, here and now: for a small one. Throws what is wrong with it; it does not stay then.
+  public func add(_ url: URL) throws {
+    let name = try GlowLibrary.copy(url, into: folder).lastPathComponent
+    zips[name] = nil
+    reload()
+    if let said = dropUnread([name]).first { throw Failure(said) }
+  }
+
+  /// A zip out of the folder for good, with every pack it holds. A sound of it that an engine has plays on.
+  public func remove(file: String) throws {
+    do {
+      try FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+    } catch {
+      throw Failure("it could not be removed: " + error.localizedDescription)
+    }
+    zips[file] = nil
+    packs.removeAll { $0.file == file }
+    unread.removeAll { $0.id == file }
+  }
+
+  private func take(_ shelf: Shelf) {
+    zips = shelf.zips
+    packs = shelf.packs
+    unread = shelf.unread
+  }
+
+  /// Of the files just added, those that are not read: each leaves the folder, and what was wrong with it is said.
+  private func dropUnread(_ names: [String]) -> [String] {
+    var said: [String] = []
+    for name in names {
+      guard let bad = unread.first(where: { $0.id == name }) else { continue }
+      said.append(name + ": " + bad.why)
+      try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+      unread.removeAll { $0.id == name }
+      zips[name] = nil
+    }
+    return said
+  }
+
+  private static func copy(_ url: URL, into folder: URL) throws -> URL {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    let files = FileManager.default
+    let to = folder.appendingPathComponent(url.lastPathComponent)
+    if url.standardizedFileURL.path == to.standardizedFileURL.path { return to }      // (it lies in the folder already)
+    // (copied beside its place first: a zip that is mapped is never written over, and half a copy is never read)
+    let part = folder.appendingPathComponent("." + UUID().uuidString + ".part")
+    do {
+      try files.copyItem(at: url, to: part)
+      if files.fileExists(atPath: to.path) { try files.removeItem(at: to) }
+      try files.moveItem(at: part, to: to)
+    } catch {
+      try? files.removeItem(at: part)
+      throw Failure("it could not be copied: " + error.localizedDescription)
+    }
+    return to
+  }
+
+  private static func read(_ folder: URL, known: [String: GlowZip]) -> Shelf {
+    var shelf = Shelf()
+    let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
+    let found = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+    for url in found where url.pathExtension.lowercased() == "zip" {
+      let values = try? url.resourceValues(forKeys: keys)
+      guard values?.isRegularFile ?? false else { continue }
+      let name = url.lastPathComponent
+      let size = values?.fileSize ?? 0
+      let changed = values?.contentModificationDate ?? Date.distantPast
+      var zip = known[name]
+      if let old = zip, old.size != size || old.changed != changed { zip = nil }
+      if zip == nil {
+        do {
+          zip = try GlowZip(url: url, size: size, changed: changed)
+        } catch {
+          shelf.unread.append(Unread(id: name, why: error.localizedDescription))
+          continue
+        }
+        // (a pack can be added again from where it came: it does not have to fill a backup of the device)
+        var mark = URLResourceValues()
+        mark.isExcludedFromBackup = true
+        var file = url
+        try? file.setResourceValues(mark)
+      }
+      guard let read = zip else { continue }
+      shelf.zips[name] = read
+      let packs = read.packs()
+      if packs.isEmpty {
+        shelf.unread.append(Unread(id: name, why: "nothing in it plays here"))
+      }
+      shelf.packs.append(contentsOf: packs)
+    }
+    shelf.packs.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    shelf.unread.sort { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+    return shelf
+  }
+
+  // MARK: a sound made ready
+
+  /// A sound decoded and made ready for a slot. Any thread; it takes as long as its samples are large. FLAC, WAV and
+  /// AIFF are decoded by GlowCore as the pages decode them, anything else by iOS (an .m4a, an .mp3, a .caf).
+  public static func prepare(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) throws -> GlowReady {
+    var made = glow_made()
+    var why: UnsafePointer<CChar>?
+    guard let raw = glow_pack_prepare(sound.zip.zip, sound.raw, budget, hostDecoder, nil, &made, &why) else {
+      throw Failure(text(why, or: "it could not be made ready"))
+    }
+    return GlowReady(sound: sound, raw: raw, made: made)
+  }
+
+  /// A sound file GlowCore does not read, decoded by iOS: at most two channels, as floats, in memory from malloc
+  /// that GlowCore frees. 1, or 0 when iOS does not read it either.
+  static func hostDecode(_ name: UnsafePointer<CChar>?, _ bytes: UnsafePointer<UInt8>?, _ count: Int, _ out: UnsafeMutablePointer<glow_audio>?) -> Int32 {
+    guard let bytes = bytes, let out = out, count > 0 else { return 0 }
+    // (AVAudioFile reads files, and tells a file's kind by its name's ending)
+    let ending = (text(name) as NSString).pathExtension
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("glow-" + UUID().uuidString + (ending.isEmpty ? "" : "." + ending))
+    guard (try? Data(bytes: bytes, count: count).write(to: url)) != nil else { return 0 }
+    defer { try? FileManager.default.removeItem(at: url) }
+    guard let file = try? AVAudioFile(forReading: url) else { return 0 }
+    let format = file.processingFormat
+    let channels = Int(format.channelCount)
+    guard channels > 0, file.length > 0, file.length < Int64(UInt32.max),
+          let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)) else { return 0 }
+    guard (try? file.read(into: buffer)) != nil, let heard = buffer.floatChannelData else { return 0 }
+    let frames = Int(buffer.frameLength)
+    let kept = min(channels, 2)
+    guard frames > 0, let room = malloc(frames * kept * MemoryLayout<Float>.size) else { return 0 }
+    let x = room.bindMemory(to: Float.self, capacity: frames * kept)
+    for c in 0..<kept {
+      let from = heard[c]
+      for i in 0..<frames { x[i * kept + c] = from[i] }
+    }
+    out.pointee.rate = UInt32(format.sampleRate.rounded())
+    out.pointee.ch = UInt32(kept)
+    out.pointee.frames = UInt64(frames)
+    out.pointee.x = x
+    return 1
+  }
+
+  /// A C text, or `or` where there is none.
+  static func text(_ p: UnsafePointer<CChar>?, or none: String = "") -> String {
+    guard let p = p else { return none }
+    return String(cString: p)
+  }
+}
+
+/// What GlowCore calls for a file it does not decode (Core/include/glow_packs.h glow_decoder).
+private let hostDecoder: glow_decoder = { _, name, bytes, count, out in
+  GlowLibrary.hostDecode(name, bytes, count, out)
+}
+
+/// Which of a person's sounds an engine holds: its slots (24), each a sound the tracks can play like a built-in one.
+/// A sound asked for again is found where it is; when room is needed, the sound that was asked for longest ago and
+/// that no track plays makes way. Main thread.
+public final class GlowSlots {
+  public struct Held {
+    /// `GlowPackSound.id`.
+    public let id: String
+    public let name: String
+    public let isKit: Bool
+    public let bytes: Int
+    /// The engine's number for it: what a track's GS_SOUND is set to.
+    public let sound: Int
+  }
+
+  public let engine: GlowEngine
+  /// What each slot holds.
+  public private(set) var held: [Held?]
+  /// The samples of all slots together stay under this while a slot that no track plays can make way.
+  public var limit = 512 * 1_048_576
+  /// How many tracks the app has: what their GS_SOUND says is never taken away.
+  public var tracks = 4
+
+  private var asked: [Int]
+  private var clock = 0
+  private let work = DispatchQueue(label: "com.evanlusky.glow.slots", qos: .userInitiated)
+
+  public init(engine: GlowEngine) {
+    self.engine = engine
+    held = Array(repeating: nil, count: engine.slotCount)
+    asked = Array(repeating: 0, count: engine.slotCount)
+  }
+
+  /// The engine's number of a sound that a slot holds.
+  public func number(of id: String) -> Int? {
+    for case let h? in held where h.id == id { return h.sound }
+    return nil
+  }
+
+  /// A sound of the library decoded off the main thread, then held: `done` gets the engine's number for it, on the
+  /// main thread.
+  public func load(_ sound: GlowPackSound, done: @escaping (Result<Int, Error>) -> Void) {
+    if let n = number(of: sound.id) {
+      touch(n - engine.builtinCount)
+      done(.success(n))
+      return
+    }
+    work.async {
+      let ready: GlowReady
+      do {
+        ready = try GlowLibrary.prepare(sound)
+      } catch {
+        DispatchQueue.main.async { done(.failure(error)) }
+        return
+      }
+      DispatchQueue.main.async {
+        do {
+          done(.success(try self.hold(ready)))
+        } catch {
+          done(.failure(error))
+        }
+      }
+    }
+  }
+
+  /// A sound made ready goes into a slot: the engine's number for it.
+  public func hold(_ ready: GlowReady) throws -> Int {
+    let base = engine.builtinCount
+    if let n = number(of: ready.id) {
+      touch(n - base)
+      return n
+    }
+    var busy = Set<Int>()
+    for t in 0..<tracks { busy.insert(Int(engine.get(GS_SOUND, t)) - base) }
+    var total = 0
+    for case let h? in held { total += h.bytes }
+    while total + ready.bytes > limit, let out = oldest(notIn: busy) {
+      total -= held[out]?.bytes ?? 0
+      engine.clear(slot: out)
+      held[out] = nil
+    }
+    guard let slot = held.firstIndex(where: { $0 == nil }) ?? oldest(notIn: busy) else {
+      throw GlowLibrary.Failure("every slot holds a sound that a track plays")
+    }
+    let id = ready.id, name = ready.name, isKit = ready.isKit, bytes = ready.bytes
+    guard engine.put(ready, slot: slot) else {
+      throw GlowLibrary.Failure("the engine did not take it")
+    }
+    held[slot] = Held(id: id, name: name, isKit: isKit, bytes: bytes, sound: base + slot)
+    touch(slot)
+    return base + slot
+  }
+
+  /// A slot emptied (the voices that play its sound stop).
+  public func drop(slot: Int) {
+    guard slot >= 0, slot < held.count, held[slot] != nil else { return }
+    engine.clear(slot: slot)
+    held[slot] = nil
+  }
+
+  private func touch(_ slot: Int) {
+    guard slot >= 0, slot < asked.count else { return }
+    clock += 1
+    asked[slot] = clock
+  }
+
+  /// The slot whose sound was asked for longest ago, of those no track plays.
+  private func oldest(notIn busy: Set<Int>) -> Int? {
+    var best: Int?
+    for slot in 0..<held.count where held[slot] != nil && !busy.contains(slot) {
+      if let b = best, asked[b] <= asked[slot] { continue }
+      best = slot
+    }
+    return best
+  }
+}

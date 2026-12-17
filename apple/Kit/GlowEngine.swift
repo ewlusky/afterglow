@@ -99,6 +99,37 @@ public final class GlowEngine {
     return s
   }
 
+  // MARK: a person's own sounds (the engine's slots; Kit/GlowLibrary.swift makes the sounds and GlowSlots keeps count)
+
+  /// The built-in sounds are 0 ..< builtinCount; slot k's sound is builtinCount + k.
+  public var builtinCount: Int { Int(names.g_builtin_count()) }
+  public var slotCount: Int { Int(names.g_slots()) }
+
+  public enum SlotState: Int32 {
+    case empty = 0
+    /// The audio thread has not taken its sound yet.
+    case coming = 1
+    case plays = 2
+  }
+
+  public func slotState(_ slot: Int) -> SlotState { SlotState(rawValue: glow_slot(raw, Int32(slot))) ?? .empty }
+  /// The samples' bytes of the sound last put in a slot.
+  public func slotBytes(_ slot: Int) -> Int { Int(glow_slot_bytes(raw, Int32(slot))) }
+
+  /// A sound made ready goes into a slot, in place of what the slot held (the voices that played that stop). The
+  /// engine has it from here, also when it refuses it. False: the slot is none, the sound was given before or is
+  /// not sane, or too many wait for an audio thread that does not run.
+  @discardableResult
+  public func put(_ sound: GlowReady, slot: Int) -> Bool {
+    guard let s = sound.raw else { return false }
+    sound.raw = nil
+    return glow_put(raw, Int32(slot), s) != 0
+  }
+
+  /// A slot emptied.
+  @discardableResult
+  public func clear(slot: Int) -> Bool { glow_clear(raw, Int32(slot)) != 0 }
+
   // MARK: names and the grid (the screens' copy of the engine)
 
   private var names: glow_names { glow_names_of(raw).pointee }
@@ -107,6 +138,8 @@ public final class GlowEngine {
   public var soundCount: Int { Int(names.g_sound_count()) }
   public func soundName(_ sound: Int) -> String { text(names.g_sound_name(Int32(sound))) }
   public func soundIsKit(_ sound: Int) -> Bool { names.g_sound_is_kit(Int32(sound)) != 0 }
+  /// A sound's two colours (i: 0 or 1), 0xRRGGBB.
+  public func soundColour(_ sound: Int, _ i: Int) -> UInt32 { UInt32(names.g_sound_col(Int32(sound), Int32(i))) & 0xFF_FFFF }
   /// The side of the grid of the track on view: 5 for a melodic sound, 4 for a kit.
   public var gridSide: Int { Int(names.g_grid_n()) }
   public func gridNote(track: Int, column: Int, row: Int) -> Int { Int(names.g_grid_note(Int32(track), Int32(column), Int32(row))) }

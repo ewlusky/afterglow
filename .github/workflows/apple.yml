@@ -4,8 +4,9 @@
 #             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu
 #   mac-core  a Mac: the same C tests with Apple's compiler on Apple's chip
 #   mac-app   a Mac with Xcode: the project made by XcodeGen, the app's tests in an iPhone simulator (the Audio Unit
-#             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI), AFTERGLOW built for a real
-#             device, unsigned
+#             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI; the pack reader as Xcode
+#             builds it against the pages' own, and a library folder of made-up packs played through the unit),
+#             AFTERGLOW built for a real device, unsigned
 # Nothing is signed here and no app is uploaded: a signed build carries device identifiers and never leaves TestFlight.
 # It releases nothing and writes nothing back to the repository.
 name: apple
@@ -79,6 +80,9 @@ jobs:
         run: |
           xcodebuild -version
           brew install xcodegen
+          command -v node > /dev/null || brew install node   # (the pack reader's judge is the pages' own code)
+      - name: Made-up sound packs for the tests, and what the pages' own code reads in them
+        run: node apple/Core/test/packgold.mjs apple/Made/Packs
       - name: The Xcode project
         run: cd apple && xcodegen generate
       - name: The app's tests in an iPhone simulator

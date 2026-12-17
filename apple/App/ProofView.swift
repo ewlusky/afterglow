@@ -3,11 +3,14 @@
 
 import SwiftUI
 import CoreAudioKit
+import UniformTypeIdentifiers
 import GlowKit
 
 struct ProofView: View {
   @EnvironmentObject private var model: ProofModel
   @State private var bluetooth = false
+  @State private var adding = false
+  @State private var removing: GlowPack?
 
   var body: some View {
     ScrollView {
@@ -27,14 +30,55 @@ struct ProofView: View {
 
         if !model.sounds.isEmpty {
           Picker("Sound", selection: Binding(get: { model.sound }, set: { model.choose(sound: $0) })) {
-            ForEach(Array(model.sounds.enumerated()), id: \.offset) { index, name in
-              Text(name).tag(index)
+            ForEach(model.sounds) { choice in
+              Text(choice.name).tag(choice.id)
             }
           }
           .pickerStyle(.menu)
         }
 
         PadGrid()
+
+        VStack(alignment: .leading, spacing: 8) {
+          HStack {
+            Text("Your sounds").font(.headline)
+            Spacer()
+            Button("Add a pack") { adding = true }
+          }
+          if model.packs.isEmpty {
+            Text("No pack yet. Add a zip of sounds here, or put it into AFTERGLOW's folder in the Files app.")
+              .font(.footnote).foregroundStyle(.secondary)
+          }
+          if !model.note.isEmpty {
+            Text(model.note).font(.footnote).foregroundStyle(.orange)
+          }
+          ForEach(model.packs) { pack in
+            DisclosureGroup {
+              VStack(alignment: .leading, spacing: 10) {
+                ForEach(pack.sounds) { sound in
+                  SoundRow(sound: sound)
+                }
+                ForEach(pack.skipped) { skipped in
+                  Text("\(skipped.name): \(skipped.why)").foregroundStyle(.secondary)
+                }
+                Button("Remove \(pack.file)", role: .destructive) { removing = pack }
+              }
+              .font(.footnote)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.top, 6)
+            } label: {
+              HStack {
+                Text(pack.name)
+                Spacer()
+                Text(pack.sounds.count == 1 ? "1 sound" : "\(pack.sounds.count) sounds").foregroundStyle(.secondary)
+              }
+              .font(.subheadline)
+            }
+          }
+          ForEach(model.unread) { zip in
+            Text("\(zip.id): \(zip.why)").font(.footnote).foregroundStyle(.secondary)
+          }
+        }
 
         VStack(alignment: .leading, spacing: 8) {
           HStack {
@@ -78,6 +122,17 @@ struct ProofView: View {
     .sheet(isPresented: $bluetooth, onDismiss: { model.rescan() }) {
       BluetoothMIDI().ignoresSafeArea()
     }
+    .fileImporter(isPresented: $adding, allowedContentTypes: [UTType.zip], allowsMultipleSelection: true) { result in
+      if case .success(let urls) = result { model.add(urls) }
+    }
+    .confirmationDialog("Remove this zip from AFTERGLOW?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+      Button("Remove", role: .destructive) {
+        if let pack = removing { model.remove(pack) }
+        removing = nil
+      }
+    } message: {
+      Text("\(removing?.file ?? "") leaves AFTERGLOW's folder on this device, with every pack in it. Sounds of it that are on a track play on until the app closes.")
+    }
   }
 }
 
@@ -96,6 +151,38 @@ extension ProofView {
     case .wait: return what + " …"
     default: return what
     }
+  }
+}
+
+/// A sound of a pack: a tap puts it on the track on view.
+struct SoundRow: View {
+  @EnvironmentObject private var model: ProofModel
+  let sound: GlowPackSound
+
+  private var colour: Color {
+    let c = sound.colours.first ?? 0x7199FF
+    return Color(red: Double((c >> 16) & 255) / 255, green: Double((c >> 8) & 255) / 255, blue: Double(c & 255) / 255)
+  }
+
+  var body: some View {
+    Button {
+      model.play(sound)
+    } label: {
+      HStack(spacing: 8) {
+        Circle().fill(colour).frame(width: 10, height: 10)
+        Text(sound.name)
+        if sound.isKit {
+          Text("kit").foregroundStyle(.secondary)
+        }
+        Spacer()
+        if model.loading == sound.id {
+          ProgressView()
+        } else if model.held.contains(sound.id) {
+          Image(systemName: "checkmark").foregroundStyle(.green)
+        }
+      }
+    }
+    .disabled(model.loading != nil)
   }
 }
 
