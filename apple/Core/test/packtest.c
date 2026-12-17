@@ -433,9 +433,9 @@ static void voices(const char *dir)
     OK(near(rec_f(r, R_LRATE), 6, 0.01) && near(rec_f(r, R_LVIB), 0.297, 0.005) && near(syn_f(y, Y_LZERO), 1, 0.01) && route(r, S_SLIDE, D_LDEPTH) == 100,
        "its vibrato (%.1f Hz, %.2f semitones) waits for the slide: none of it where the finger comes down, SLIDE to LDEPTH %d", rec_f(r, R_LRATE), rec_f(r, R_LVIB), route(r, S_SLIDE, D_LDEPTH));
     r = v[3]->voice->sound; y = v[3]->voice->synth;
-    OK(y[0] == W_SAW && y[1] == W_SAW && near(syn_f(y, Y_DET), 12.4, 0.2) && near(syn_f(y, Y_MIX), 0.5, 0.01) && near(syn_f(y, Y_SUB), 0.45, 0.02) && near(rec_f(r, R_A), 0.95, 0.01)
+    OK(y[0] == W_SAW && y[1] == W_SAW && near(syn_f(y, Y_DET), 12.4, 0.2) && near(syn_f(y, Y_MIX), 0.5, 0.01) && near(syn_f(y, Y_SUB), 0.225, 0.01) && near(rec_f(r, R_A), 0.95, 0.01)
        && near(rec_f(r, R_CHO), 0.35, 0.01) && near(rec_f(r, R_REV), 0.27, 0.01),
-       "keys 2: two saws %.1f cents apart, the third oscillator as the sub (%.2f), chorus and room", syn_f(y, Y_DET), syn_f(y, Y_SUB));
+       "keys 2: two saws %.1f cents apart, the third oscillator as the sub, as loud beside the two of them as it was (%.3f), chorus and room", syn_f(y, Y_DET), syn_f(y, Y_SUB));
     y = v[4]->voice->synth;
     OK(y[0] == 0 && y[1] == 0 && near(syn_f(y, Y_NOISE), 1, 1e-6), "Hiss: no oscillator, all noise");
     OK(v[5]->voice->synth[0] == W_TRI && near(rec_f(v[5]->voice->sound, R_A), 4.81, 0.02), "Slow Swell: %.2f s to come up", rec_f(v[5]->voice->sound, R_A));
@@ -529,13 +529,13 @@ static int squared(const uint8_t *rec, int src, int dst)  /* how the route from 
 }
 static void ways(const char *dir)
 {
-  enum { W_NONE = 0, W_SINE = 1, W_SAW = 3, F_OFF = 0, F_LP = 1, F_HP = 4, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
-         D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_E2 = 19, D_SUS = 24 };
-  enum { R_CUT, R_A = 4, R_D, R_S, R_R, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_NOISE = 7, Y_LZERO = 16 };
-  enum { WAYS = 29 };
+  enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_HP = 4, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
+         D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_ATK = 16, D_REL = 18, D_E2 = 19, D_SUS = 24 };
+  enum { R_CUT, R_A = 4, R_D, R_S, R_R, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
+  enum { WAYS = 34 };
   static const char *const NAMES[WAYS] = { "Two Gates", "Side Door", "Side By Side", "Other Way", "Off Switch", "Ring Bell", "Soft Hiss", "Breath", "Dull Breath",
     "Late Press", "Held Open", "Wobble", "Slide Rel", "Slide Abs", "Other Envelope", "Hold Me", "Two Layers", "Gate", "Once", "Round", "Full", "Late Hold", "Knob Loop",
-    "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way" };
+    "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On" };
   const uint8_t *r[WAYS], *y[WAYS];
   do_zip(dir, "Synth Ways.zip"); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
@@ -605,6 +605,16 @@ static void ways(const char *dir)
      && route(r[28], S_SLIDE, D_LEVEL) == 75 && squared(r[28], S_SLIDE, D_LEVEL) == 48,
      "Either Way, One Way, Down Way: a slide by a curve that does the same either way, or works one way only, is a route that takes its source so (SLIDE to LEVEL %d, %d, %d)",
      route(r[26], S_SLIDE, D_LEVEL), route(r[27], S_SLIDE, D_LEVEL), route(r[28], S_SLIDE, D_LEVEL));
+  OK(y[29][0] == W_SAW && y[29][1] == W_TRI && near(syn_f(y[29], Y_SEMI), -24, 1e-6) && near(syn_f(y[29], Y_SPREAD), 6.34, 0.05) && near(syn_f(y[29], Y_MIX), 0.4142, 0.005)
+     && near(syn_f(y[29], Y_SUB), 0, 1e-6),
+     "Thick Low: two saws %.1f cents apart are one oscillator and its partner, the triangle two octaves under them the other (%.0f), as loud beside the pair as it was (mix %.3f)",
+     syn_f(y[29], Y_SPREAD), syn_f(y[29], Y_SEMI), syn_f(y[29], Y_MIX));
+  OK(y[30][0] == W_SAW && y[30][1] == W_SINE && (int8_t)r[30][19] == 12 && near(syn_f(y[30], Y_SEMI), -12, 1e-6) && near(syn_f(y[30], Y_SPREAD), 12.4, 0.1)
+     && near(syn_f(y[30], Y_MIX), 0.564, 0.015),
+     "High Pair: a sine and, quieter each, two saws an octave over it: the pair is the first oscillator all the same (spread %.1f), the sine the second (%.0f, mix %.3f)",
+     syn_f(y[30], Y_SPREAD), syn_f(y[30], Y_SEMI), syn_f(y[30], Y_MIX));
+  OK(y[31][0] == W_SAW && y[31][1] == W_SINE && near(syn_f(y[31], Y_FM), 0, 1e-6) && near(syn_f(y[31], Y_E2FM), 0, 1e-6) && near(syn_f(y[31], Y_MIX), 0.404, 0.01),
+     "Faint Bell: a little FM on the quieter oscillator: the louder one is not given up for it (a saw first, the sine beside it at %.3f, no FM)", syn_f(y[31], Y_MIX));
   for (int way = 0; way < 3; way++) {
     const char *why = 0, *name = NAMES[26 + way]; glow_made m;
     glow_sound *snd = glow_pack_prepare(zip, named(p, name), 128.0 * 1048576, 0, 0, &m, &why);
@@ -650,6 +660,47 @@ static void ways(const char *dir)
       OK(a0 > 0.02 && a1 < 0.01 * a0 && a2 > 0.9 * a0 && (late ? a3 < 0.02 * a2 : near(a3 / a2, 0.25, 0.03)) && a4 < 0.02 * a2 && a5 > 0.9 * a2 && a6 < 0.01 * a2,
          "%s on an engine: struck %.3f, left alone under the held key %.5f, pressed %.3f, half pressed %.3f, pressure gone %.5f, pressed again %.3f, key let go %.5f",
          name, a0, a1, a2, a3, a4, a5, a6);
+    }
+    if (g) glow_close(g);
+  }
+  OK((int8_t)r[32][19] == 34 && route(r[33], S_PRESS, D_REL) == 127 && !route(r[33], S_PRESS, D_ATK),
+     "High Up, Press On: a voice %d semitones over the key is written there; pressure on the release is a route (PRESS to REL %d), on the attack none (no finger has pressed when a note starts)",
+     (int8_t)r[32][19], route(r[33], S_PRESS, D_REL));
+  for (int which = 0; which < 2; which++) {
+    const char *why = 0, *name = NAMES[32 + which]; glow_made m;
+    glow_sound *snd = glow_pack_prepare(zip, named(p, name), 128.0 * 1048576, 0, 0, &m, &why);
+    glow_config cfg = { 48000.0f, 0, 0 };
+    glow *g = snd ? glow_open(&cfg) : 0;
+    int put = g && glow_put(g, 0, snd);
+    if (!put && snd && !g) glow_sound_free(snd);
+    OK(put, "%s is made ready and put in a slot", name);
+    if (put) {
+      static float L[128], R[128];
+      glow_set(g, GS_SPACE, 0, 0);
+      glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)glow_names_of(g)->g_builtin_count());
+      glow_render(g, L, R, 128, 0);
+      glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 100);
+      if (!which) {
+        int ups = 0; float last = 0;
+        under(g, 0, 0.2);
+        for (int k = 0; k < 375; k++) {                 /* (a second of it) */
+          glow_render(g, L, R, 128, 0);
+          for (int i = 0; i < 128; i++) { if (last <= 0 && L[i] > 0) ups++; last = L[i]; }
+        }
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 0);
+        OK(near(ups, 440.0 * pow(2, (60 + 34 - 69) / 12.0), 3), "High Up on an engine: middle C sounds at %d Hz, %d semitones up", ups, (int8_t)r[32][19]);
+      } else {
+        double a0 = under(g, 127, 0.3);
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 0);
+        double a1 = under(g, 127, 0.3), a2 = under(g, 127, 6.0);
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 100);
+        double b0 = (under(g, 127, 0.2), under(g, 0, 0.3));
+        glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 0);
+        double b1 = under(g, 0, 0.3);
+        OK(a0 > 0.02 && a1 > 0.4 * a0 && a2 < 0.02 * a0 && near(b0 / a0, 1, 0.1) && b1 < 0.01 * a0,
+           "Press On on an engine: held and pressed %.3f; let go of with the finger pressed down, 0.3 s on %.3f (6 s on %.5f); let go of with no pressure left, 0.3 s on %.5f",
+           a0, a1, a2, b1);
+      }
     }
     if (g) glow_close(g);
   }

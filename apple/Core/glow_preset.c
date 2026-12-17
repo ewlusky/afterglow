@@ -16,9 +16,9 @@
  * becomes the engine's own means for it: a depth of envelope 2 or of the LFO, or a route of the matrix. Eight routes
  * are kept (what the playing hand does first), and the three macros that do the most.
  *
- * What is lost: a third oscillator that is neither a unison pair nor a sub, oscillators whose levels follow different
- * envelopes (one curve for all), comb and notch filters, the envelopes and LFO that were not chosen, key tracking of
- * levels (taken at middle C), the bit crusher and the equaliser. No sound, no wave and no number of anybody's preset
+ * What is lost: a third oscillator that is neither a unison partner nor a sub, oscillators whose levels follow
+ * different envelopes (one curve for all), pressure or slide on an attack or a fall, comb and notch filters, the
+ * envelopes and LFO that were not chosen, key tracking of levels (taken at middle C), the bit crusher and the equaliser. No sound, no wave and no number of anybody's preset
  * is in this file: only what the numbers mean. */
 #include "glow_preset.h"
 #include <math.h>
@@ -599,6 +599,7 @@ static const int8_t FM_PAIR[4][2][2] = { { { 0, 1 }, { 1, 2 } }, { { 1, 0 }, { 0
 
 typedef struct {
   int A, B, C;                         /* the oscillators that become the engine's A and B, and a third (-1: none) */
+  int U;                               /* A's partner in a unison pair, when the third is the engine's B (-1: none) */
   int fm;                              /* the FM depth B moves A by (0, 1), or -1 */
   int filt, lfo, env2;                 /* which filter, LFO and envelope are the engine's (-1: none) */
   int place;                           /* the oscillator whose place is the sound's */
@@ -622,7 +623,7 @@ static double level_at(const patch *P, const roles *R, state *S, const double e[
   out U;
   for (int k = 0; k < 5; k++) S->e[k] = e[k];
   eval(P, S, &U);
-  return (R->A >= 0 ? U.amp[R->A] : 0) + (R->B >= 0 ? U.amp[R->B] : 0) + (R->A < 0 ? U.namp : 0);
+  return (R->A >= 0 ? U.amp[R->A] : 0) + (R->B >= 0 ? U.amp[R->B] : 0) + (R->U >= 0 ? U.amp[R->U] : 0) + (R->A < 0 ? U.namp : 0);
 }
 /* the level at a moment: t seconds into a held note, or (gone) t seconds after the key was let go at `at` */
 typedef struct { const patch *P; const roles *R; const out *O; state S; double at; int gone; } follow;
@@ -747,7 +748,10 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
   S.force &= 3;
   for (int k = 0; k < 5; k++) S.e[k] = body_of(P, &O, k);
   eval(P, &S, &L);
+  /* (a unison pair is as loud as the two of it together are, which are not in step: the engine's pair is as loud as
+     one oscillator) */
   double a = R->A >= 0 ? L.amp[R->A] : 0, b = R->B >= 0 ? L.amp[R->B] : 0;
+  if (R->U >= 0) a = sqrt(a * a + L.amp[R->U] * L.amp[R->U]);
   v->mix = a + b > 1e-9 ? b / (a + b) : 0;
   v->noise = R->A < 0 ? 1 : a + b > 1e-9 ? clampd(1.225 * (P->n_wave < 0.5 ? 1 : 0.5) * L.namp * noise_left(P, &L, v->cut) / (a + b), 0, 2) : 0;
 }
@@ -802,9 +806,12 @@ static void changes(cands *cs, const roles *R, int src, const vec *rest, const v
     if (lref > 1e-6 && fabs(d = (far->llev - rest->llev) / lref) >= 0.05) offer(cs, src, D_LDEPTH, d * 100, fabs(d) * 3, 0);
   }
   if (R->env2 >= 0 && eref > 1e-6 && fabs(d = (far->el2 - rest->el2) / eref) >= 0.05) offer(cs, src, D_E2, d * 100, fabs(d) * 3, 0);
-  if (fabs(d = octaves(far->atk, rest->atk)) >= 0.3) offer(cs, src, D_ATK, d / 4 * 100, fabs(d), 0);
-  if (fabs(d = octaves(far->dec, rest->dec)) >= 0.3) offer(cs, src, D_DEC, d / 4 * 100, fabs(d) * 0.7, 0);
-  if (fabs(d = octaves(far->rel, rest->rel)) >= 0.3) offer(cs, src, D_REL, d / 4 * 100, fabs(d), 0);
+  /* (the engine sets a note's attack and fall as the note starts, when no finger has pressed or slid yet, and its
+     release by where the finger was as it left, which in playing is seldom far: such a route comes after the others) */
+  int hand = src == S_PRESS || src == S_SLIDE;
+  if (!hand && fabs(d = octaves(far->atk, rest->atk)) >= 0.3) offer(cs, src, D_ATK, d / 4 * 100, fabs(d), 0);
+  if (!hand && fabs(d = octaves(far->dec, rest->dec)) >= 0.3) offer(cs, src, D_DEC, d / 4 * 100, fabs(d) * 0.7, 0);
+  if (fabs(d = octaves(far->rel, rest->rel)) >= 0.3) offer(cs, src, D_REL, d / 4 * 100, hand ? 0.35 * (fabs(d) > 4 ? 4 : fabs(d)) : fabs(d), 0);
   if (rest->space > 0.05 && fabs(d = far->space / rest->space - 1) >= 0.1) offer(cs, src, D_SPACE, d * 100, fabs(d) > 1 ? 1.5 : fabs(d) * 1.5, 0);
   if (fabs(d = far->drive - rest->drive) >= 0.05) offer(cs, src, D_DRIVE, d * 100, fabs(d) * 3, d * at);
 }
@@ -873,7 +880,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   for (int l = 0; l < 2; l++) T.lf[l] = on(P->l_pol[l]) ? 0 : 0.5;
 
   /* ---- who is who ---- */
-  roles R = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 200 };
+  roles R = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 200 };
   {
     state S = T;
     eval(P, &S, &O);                                 /* (every envelope where it is in the body of a note) */
@@ -889,7 +896,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
       int cfg = (int)clampd(floor(P->fm_cfg + 0.5), 0, 3);
       for (int i = 0; i < 2 && on(P->fm_on); i++) {
         int mo = FM_PAIR[cfg][i][0], ca = FM_PAIR[cfg][i][1];
-        if (!(O.amp[ca] > 0.002) || O.amp[ca] < 0.5 * O.amp[loud]) continue;
+        if (!(O.amp[ca] > 0.002)) continue;
         double reach = 50 * O.fmd[i] * heard(O.lv[mo]);
         for (int q = 0; q < 7; q++) {
           state X = S; out Q;
@@ -898,6 +905,8 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
           double r = 50 * Q.fmd[i] * heard(Q.lv[mo]);
           if (r > reach) reach = r;
         }
+        /* (a louder oscillator is given up for it only where there is much of it, and never one twice as loud) */
+        if (O.amp[ca] < (reach > 1 ? 0.5 : 0.9) * O.amp[loud]) continue;
         if (reach > best) { best = reach; R.fm = i; R.A = ca; R.B = mo; }
       }
       if (R.fm >= 0) { for (int o = 0; o < 4; o++) if (o != R.A && o != R.B && O.amp[o] > 0.002 && (R.C < 0 || O.amp[o] > O.amp[R.C])) R.C = o; }
@@ -905,6 +914,22 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
         R.A = order[0];
         if (O.amp[order[1]] > 0.03 * O.amp[R.A]) R.B = order[1];
         if (R.B >= 0 && O.amp[order[2]] > 0.03 * O.amp[R.A]) R.C = order[2];
+        /* Three of them, two of which are a unison pair (the same wave a few cents apart): the pair is the engine's A
+           with its partner, the other one its B. (Two as A and B with a third an octave under A, the engine's sub,
+           stay that.) */
+        if (R.C >= 0 && R.A < 3 && R.B < 3 && R.C < 3) {
+          int t[3] = { R.A, R.B, R.C };
+          double up[3], d01, d02, d12;
+          for (int i = 0; i < 3; i++) up[i] = O.semi[t[i]] + wave_of(P->wave[t[i]])->up;
+          d01 = fabs(up[1] - up[0]); d02 = fabs(up[2] - up[0]); d12 = fabs(up[2] - up[1]);
+#define SAME(i, j) (wave_of(P->wave[t[i]])->w == wave_of(P->wave[t[j]])->w)
+#define PAIR(i, j, d) (SAME(i, j) && (d) > 0.005 && (d) < 0.6)
+          if (PAIR(0, 2, d02)) { R.U = t[2]; R.C = -1; }
+          else if (PAIR(0, 1, d01) && !(SAME(0, 2) && d02 < 0.6) && fabs(up[2] - up[0] + 12) >= 0.6) { R.U = t[1]; R.B = t[2]; R.C = -1; }
+          else if (PAIR(1, 2, d12) && d01 >= 0.6 && d02 >= 0.6) { R.A = t[1]; R.U = t[2]; R.B = t[0]; R.C = -1; }
+#undef PAIR
+#undef SAME
+        }
       }
     }
     /* the envelope that most of the level follows: the one without which the most of it is gone */
@@ -959,7 +984,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     state S = T; shape h;
     eval(P, &S, &O); shape_of(P, &R, &S, &O, &h); R.tap = h.tap;
     SAY("typical touch: top %.4f stays %.4f attack %.4f fall %.4f release %.4f\n", h.top, h.sus, h.atk, h.dec, h.rel);
-    SAY("roles: A %d B %d C %d fm %d filter %d level's envelope %d dies away %d\n", R.A, R.B, R.C, R.fm, R.filt, R.lev, R.tap);
+    SAY("roles: A %d B %d C %d pair %d fm %d filter %d level's envelope %d dies away %d\n", R.A, R.B, R.C, R.U, R.fm, R.filt, R.lev, R.tap);
   }
 
   /* how far each LFO's and envelope's level ever comes (a touch or a macro may bring one in from nothing) */
@@ -1189,22 +1214,23 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   memset(sound, 0, GLOW_SOUND_BYTES); memset(synth, 0, GLOW_SYNTH_BYTES);
   const wave_t *wa = R.A >= 0 ? wave_of(P->wave[R.A]) : 0, *wb = R.B >= 0 ? wave_of(P->wave[R.B]) : 0;
   double pitch = R.A >= 0 ? base.pitch + wa->up : 0, oct = floor(pitch + 0.5);
-  while (oct > 24) oct -= 12;
-  while (oct < -24) oct += 12;
+  while (oct > 48) oct -= 12;
+  while (oct < -48) oct += 12;
   double semi = 0, det = 0, spread = 0, sub = 0;
   if (R.B >= 0) {
     double d = base.det / 100 + wb->up - wa->up;
     semi = clampd(floor(d + 0.5), -60, 60); det = clampd((d - semi) * 100, -100, 100);
   }
-  if (R.C >= 0 && R.A >= 0) {                         /* a third oscillator: a unison pair, a sub, or left out */
+  if ((R.C >= 0 || R.U >= 0) && R.A >= 0) {           /* a third oscillator: a unison pair, a sub, or left out */
     state S = B;
     eval(P, &S, &O);
-    S.pin = 31; for (int k = 0; k < 5; k++) S.e[k] = body_of(P, &O, k);
+    S.pin = 31; S.force &= 3; for (int k = 0; k < 5; k++) S.e[k] = body_of(P, &O, k);
     eval(P, &S, &O);
-    const wave_t *wc = wave_of(P->wave[R.C]);
-    double d = (O.semi[R.C] + wc->up) - (O.semi[R.A] + wa->up);
-    if (wc->w == wa->w && fabs(d) < 0.6 && fabs(d) > 0.005) spread = clampd(fabs(d) * 100, 3, 100);
-    else if (fabs(d + 12) < 0.6 && O.amp[R.A] > 1e-9) sub = clamp01(O.amp[R.C] / O.amp[R.A]);   /* (whatever its wave: the engine's is a sine) */
+    int c = R.U >= 0 ? R.U : R.C;
+    const wave_t *wc = wave_of(P->wave[c]);
+    double d = (O.semi[c] + wc->up) - (O.semi[R.A] + wa->up), all = O.amp[R.A] + (R.B >= 0 ? O.amp[R.B] : 0);
+    if (R.U >= 0 || (wc->w == wa->w && fabs(d) < 0.6 && fabs(d) > 0.005)) spread = clampd(fabs(d) * 100, 3, 100);
+    else if (fabs(d + 12) < 0.6 && all > 1e-9) sub = clamp01(O.amp[c] / all);   /* (whatever its wave: the engine's is a sine; beside all of A and B) */
   }
   int e = R.env2 >= 0 ? R.env2 : 1, l = R.lfo;
   static const uint8_t SHAPE[7] = { L_SQR, L_SAW, L_SAW, L_SINE, L_TRI, L_SH, L_SH };

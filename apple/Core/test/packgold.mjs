@@ -486,6 +486,19 @@ function waysZip() {
   add('Either Way', synthPreset(...LOUDER, { tags: 'Lead', more: curve('RISEY0', [[-1, 1], [0, 0], [1, 1]]) }));
   add('One Way', synthPreset(...LOUDER, { tags: 'Lead', more: curve('RISEY0', [[-1, 0], [0, 0], [1, 1]]) }));
   add('Down Way', synthPreset(...LOUDER, { tags: 'Lead', more: curve('RISEY0', [[-1, 1], [0, 0], [1, 0]]) }));
+  // two saws a few cents apart and a triangle two octaves under them, all as loud: the pair is one voice and its partner, the triangle the other
+  add('Thick Low', synthPreset({ ...SAW, 'OSC 2Enabled': 1, 'OSC 2Waveform': 4, 'OSC 2Fine': 0.4, 'OSC 3Enabled': 1, 'OSC 3Waveform': 3, 'OSC 3Coarse': -0.5 }, AMP, { tags: 'Bass' }));
+  // a sine, and quieter each but a pair, two saws an octave over it
+  add('High Pair', synthPreset({ 'OSC 1Enabled': 1, 'OSC 2Enabled': 1, 'OSC 2Waveform': 4, 'OSC 2Level': 0.7, 'OSC 2Coarse': 0.25, 'OSC 3Enabled': 1, 'OSC 3Waveform': 4,
+    'OSC 3Level': 0.7, 'OSC 3Coarse': 0.25, 'OSC 3Fine': 0.5 }, AMP, { tags: 'Lead' }));
+  // a little FM on a quieter oscillator beside a louder one that has none: the louder one is not given up for it
+  add('Faint Bell', synthPreset({ 'OSC 1Enabled': 1, 'OSC 1Level': 0.8, 'OSC 2Enabled': 1, 'OSC 2Coarse': 0.25, 'OSC 2Filter 1': 0, 'OSC 3Enabled': 1, 'OSC 3Waveform': 4,
+    FMEnabled: 1, 'FM Configuration': 1, 'FM Depth A': 0.01 }, AMP, { tags: 'Keys' }));
+  // a sine set nearly three octaves over the key: it plays there
+  add('High Up', synthPreset({ 'OSC 1Enabled': 1, 'OSC 1Coarse': 34 / 48 }, AMP, { tags: 'Lead' }));
+  // pressure makes the release long (and the attack, which no finger has pressed on when a note starts)
+  add('Press On', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 1, 'Amp EnvelopeRelease': 0.1 },
+    [...AMP, ['Press 1:0', 'Amp Envelope:3', 0.5], ['Press 1:0', 'Amp Envelope:0', 0.5]], { tags: 'Lead' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);

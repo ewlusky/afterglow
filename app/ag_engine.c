@@ -593,6 +593,9 @@ static void voice_release(voice *v, float lift)
   v->gate = 0; v->lift = f_clamp(lift, 0.0f, 1.0f); v->id = 0;
   if (v->kit) return;
   float src[S_N]; note_sources(v, src);
+#ifdef AG_SYNTH_SLOTS
+  src[S_PRESS] = v->press; src[S_SLIDE] = v->slide;        /* (a synth voice's release may go by where the finger was when it left) */
+#endif
   float r = v->s->r * f_exp2(4.0f * route_sum(v->s, D_REL, src)); if (r < 0.004f) r = 0.004f;
   v->r1c = f_coef(r * 0.4f, SR);
   v->st1 = 3; v->st2 = v->st2 ? 3 : 0;
@@ -1379,6 +1382,7 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o)
   bk_make(slot, b);
   ag_sound *q = &BANK_SND[slot];
   q->kit = 0; q->zone0 = (uint16_t)(slot * PCM_ZPS); q->nzones = 0;
+  q->oct = (int8_t)(b->oct < -48 ? -48 : b->oct > 48 ? 48 : b->oct);   /* (an oscillator may be set further from the key than a sample is) */
   q->wa = o->wa; q->wb = o->wb;
   q->pos = bk_f(o->pos, 0, 1, 0); q->semi = bk_f(o->semi, -60, 60, 0); q->det = bk_f(o->det, -100, 100, 0);
   q->mix = bk_f(o->mix, 0, 1, 0); q->fm = bk_f(o->fm, 0, 40, 0); q->spread = bk_f(o->spread, 0, 100, 0);

@@ -122,14 +122,19 @@ release are those whose curve passes where that one does. Of what is wired other
 read: two filters one after the other (the engine's is the one that shapes the sound; the other, if it is a low-pass,
 is as far as it ever opens) or side by side; a filter that is switched off; the noise's own filter; ring modulation
 (as a tone at the difference of the two oscillators); a slide counted from where the finger came down or from the
-key's edge; the key on a number by a curve that adds, scales or limits. What does not fit is left out: a third
-oscillator that is neither a unison pair nor a sub, oscillators whose levels follow different envelopes (one curve
-for all, their parts as in the body of a note), comb and notch filters, the bit crusher and the equaliser.
+key's edge; the key on a number by a curve that adds, scales or limits; three oscillators of which two are a unison
+pair (the pair is the engine's first oscillator and its partner, wherever the third is); FM only where its carrier
+is one of the loud ones (a louder oscillator is not given up for a little of it). What does not fit is left out: a
+third oscillator that is neither a unison partner nor a sub, oscillators whose levels follow different envelopes (one
+curve for all, their parts as in the body of a note), pressure or slide on an attack or a fall (the engine sets both
+as a note starts, when no finger has moved yet), comb and notch filters, the bit crusher and the equaliser.
 
-Two things the engine learned for these voices (in native builds only, as the slots are): a route to where the
-level's envelope stays under a held key (`D_SUS`: the pressure that holds a struck sound up, which most plucked
-sounds of the packs have), and a route whose source waits (`sq` 2 to 9: nothing for so many tenths of its way, then
-straight to all of it, as most of the originals' pressure curves are drawn: half a press does nothing).
+What the engine learned for these voices (in native builds only, as the slots are): a route to where the level's
+envelope stays under a held key (`D_SUS`: the pressure that holds a struck sound up, which most plucked sounds of
+the packs have); a route whose source waits (`sq` 2 to 9: nothing for so many tenths of its way, then straight to
+all of it, as most of the originals' pressure curves are drawn: half a press does nothing); a route that takes a
+slide either way alike, or one way only (`sq` bits 4 and 5); a release that goes by the pressure and the slide the
+finger had as it left; and a voice set up to four octaves from the key (a sampled sound: two).
 
 The engine got a second kind of slot for it (`ag_pcm_slot_synth`, in native builds only: `AG_SYNTH_SLOTS`; the web
 build's `engine.wasm` and the FM-1 package do not move): a slot's sound may be a synth voice instead of samples
@@ -251,8 +256,8 @@ bit-identical to the page's.
   that play, the same in both to the last bit, also when given less memory), and made-up ones. Sounds whose samples
   lie in another zip of the library are left out by both.
 - How close a pack's synth sounds come to the originals. The owner's 72 have been held against ROLI's own player on
-  his PC by measure, four times, the reader corrected after each: all 72 play, and none is yet the same on every
-  count (tone, pitch, the level through a note, what each touch does). No ear has judged them. A sampled preset's own
+  his PC by measure, seven times, the reader corrected after each: all 72 play, and two are the same on every count
+  (tone, pitch, the level through a note, what each touch does). No ear has judged them. A sampled preset's own
   wiring (its filter, envelopes and connections around the samples) is not read at all yet: every sampled sound gets
   the same routes.
 - The library on a device: the Files app and a cable filling the folder, a zip opened from another app, how long a
