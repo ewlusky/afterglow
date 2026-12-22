@@ -104,7 +104,8 @@ public final class GlowMIDI {
     inPort = p
     var o: MIDIPortRef = 0
     if MIDIOutputPortCreate(c, "AFTERGLOW out" as CFString, &o) == noErr { outPort = o }
-    for view in engine.views > 1 ? Array(1..<engine.views) : [0] {
+    let views = engine.views > 1 ? Array(1..<engine.views) : [0]
+    for view in views {
       if let pad = glow_pad_new_at(engine.raw, Int32(view)) { pads.append(pad) }
     }
     rescan()

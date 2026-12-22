@@ -4,6 +4,8 @@
 // A thin face on GlowCore (Core/include/glowcore.h, which says which thread may call what). Everything here is for the
 // screens' thread, the main thread, except `midi` and `post` on a port other than `.screen`, which belong to that
 // port's one thread. The audio thread never comes through this file: it runs glow_au_render (AU/glow_au.m).
+// Nothing here is Apple's: this file, GlowSources.swift and GlowStage.swift are compiled and tested on Linux too
+// (KitTests/linux.sh).
 
 import Foundation
 import GlowCore
@@ -123,7 +125,8 @@ public final class GlowEngine {
   /// still while the host asks for none).
   public var quietSeconds: Double { Double(stats.quiet) / sampleRate }
 
-  // MARK: a person's own sounds (the engine's slots; Kit/GlowLibrary.swift makes the sounds and GlowSlots keeps count)
+  // MARK: a person's own sounds (the engine's slots; Kit/GlowLibrary.swift makes the sounds, puts one into a slot
+  // (`put`, there) and GlowSlots keeps count)
 
   /// The built-in sounds are 0 ..< builtinCount; slot k's sound is builtinCount + k.
   public var builtinCount: Int { Int(names.g_builtin_count()) }
@@ -139,16 +142,6 @@ public final class GlowEngine {
   public func slotState(_ slot: Int) -> SlotState { SlotState(rawValue: glow_slot(raw, Int32(slot))) ?? .empty }
   /// The samples' bytes of the sound last put in a slot.
   public func slotBytes(_ slot: Int) -> Int { Int(glow_slot_bytes(raw, Int32(slot))) }
-
-  /// A sound made ready goes into a slot, in place of what the slot held (the voices that played that stop). The
-  /// engine has it from here, also when it refuses it. False: the slot is none, the sound was given before or is
-  /// not sane, or too many wait for an audio thread that does not run.
-  @discardableResult
-  public func put(_ sound: GlowReady, slot: Int) -> Bool {
-    guard let s = sound.raw else { return false }
-    sound.raw = nil
-    return glow_put(raw, Int32(slot), s) != 0
-  }
 
   /// A slot emptied.
   @discardableResult

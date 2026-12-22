@@ -196,7 +196,8 @@ final class StageTests: XCTestCase {
 
     // a different instrument in each seat, as it comes
     XCTAssertEqual(p.strips.count, 4)
-    XCTAssertEqual(p.strips.map { $0.title }, ["LEFT PAD", "KEYS", "RIGHT PAD", "TRACK 4"])
+    XCTAssertEqual(p.strips.map { $0.title }, ["LEFT PAD", "KEYS", "RIGHT PAD", "EXTRA"])
+    XCTAssertEqual(p.selected, 3, "the extra track is the selected one: what has no seat plays it")
     XCTAssertTrue(p.strips[0].kit, "the left pad comes with the kit")
     XCTAssertEqual(p.strips[0].side, 4)
     XCTAssertEqual(p.strips[0].notes.first, 36, "a kit's pads play from note 36")
@@ -210,7 +211,6 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(p.strips.map { $0.level }, [0.8, 0.8, 0.8, 0.8])
 
     // each seat's surface plays its own track, whichever track is selected
-    stage.select(track: 3)
     let drum = p.strips[0].notes[0], key = p.strips[1].notes[7], lead = p.strips[2].notes[12]
     stage.touch(.left, finger: 0, note: drum, on: true)
     stage.touch(.keys, finger: 0, note: key, on: true)
@@ -373,10 +373,11 @@ final class StageTests: XCTestCase {
     XCTAssertFalse(holds(second, engine, track: 0))
     let keysColour = 0xFF00_0000 | engine.soundColour(Int(engine.get(GS_SOUND, 1)), 0)
     XCTAssertEqual(UInt32(bitPattern: pretend_config(lumi, 34)), keysColour, "the keyboard's scale keys are in the colour of the keys' own sound")
-    stage.select(track: 3)
+    stage.select(track: 2)
     run(wires, 1500)
     XCTAssertTrue(holds(first, engine, track: 0) && holds(second, engine, track: 2), "another track selected on the screen moves neither pad")
     XCTAssertEqual(UInt32(bitPattern: pretend_config(lumi, 34)), keysColour, "nor the keyboard's colour")
+    stage.select(track: 3)
 
     // each plays its own track, whatever is selected (their notes as Core MIDI's thread hands them over)
     engine.midi(.midi, from: a.port, pad: true, 0x91, 36, 110)
@@ -443,6 +444,21 @@ final class StageTests: XCTestCase {
     engine.midi(.midi, from: k.port, pad: false, 0x80, 62, 0)
     play(engine, stage, frames: 48_000)
 
+    // a Lightpad in no seat: it wears the selected track, and its side button is REC for that track's loop
+    if let pad = one(b) {
+      stage.move(pad, to: nil)
+      run(wires, 1500)
+      XCTAssertNil(stage.seats[b.id])
+      XCTAssertTrue(holds(second, engine, track: 3), "out of its seat the Lightpad holds the extra track's grid")
+      if let now = one(b) { stage.sideButton(now) }
+      p = play(engine, stage)
+      XCTAssertEqual(p.strips[3].loop.state, .recording, "and its side button lays the extra track's loop")
+      stage.undo(track: 3)
+      play(engine, stage)
+      stage.move(pad, to: .left)
+      run(wires, 1500)
+    }
+
     // one Lightpad is unplugged: the other stays where it is
     a.pull(ms: ms)
     run(wires, 300)
@@ -495,7 +511,6 @@ final class StageTests: XCTestCase {
     XCTAssertTrue(holds(left, engine, track: 1) && holds(right, engine, track: 1), "both Lightpads hold the keys' grid")
     let colour = 0xFF00_0000 | engine.soundColour(Int(engine.get(GS_SOUND, 1)), 0)
     XCTAssertEqual(UInt32(bitPattern: pretend_config(lumi, 34)), colour)
-    stage.select(track: 3)
     engine.midi(.midi, from: w.port, pad: false, 0x91, 64, 100)
     var p = play(engine, stage)
     XCTAssertEqual(p.strips.map { $0.sounding }, [[], [64], [], []])

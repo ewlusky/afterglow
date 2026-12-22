@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // Three seats in a row, as the instruments lie on a table: the left pad, the keys, the right pad. A seat is a track of
-// the engine (its first three; the fourth is free), and whatever sits in a seat plays that track, whichever track is
-// selected, and shows it on its own lights (Core/glowcore.c glow_source_track; a Lightpad's driver in a view of its
-// own). A seat that has no instrument is played on the screen's own surface for it, which is a source of MIDI like
-// any other. This class decides who sits where and remembers it, keeps the mixer and what is on each track, gives the
+// the engine (its first three), and whatever sits in a seat plays that track, whichever track is selected, and shows
+// it on its own lights (Core/glowcore.c glow_source_track; a Lightpad's driver in a view of its own). The fourth
+// track is the extra one: it is the selected track as a stage starts, so every instrument that has no seat plays it.
+// A seat that has no instrument is played on the screen's own surface for it, which is a source of MIDI like any
+// other. This class decides who sits where and remembers it, keeps the mixer and what is on each track, gives the
 // loops their buttons, and reads the engine's picture for the screen.
 //
 // What cannot be done yet: blocks that are snapped together come in through one port, so all of them play one track
@@ -33,6 +34,8 @@ public final class GlowStage {
   }
 
   public static let tracks = 4
+  /// The track that has no seat: what the screens call it.
+  public static let extra = "EXTRA"
 
   /// A track's loop (app/ag_play.h AGL_*).
   public enum LoopState: Int {
@@ -59,7 +62,7 @@ public final class GlowStage {
   public struct Strip: Equatable, Identifiable {
     public var id: Int { track }
     public let track: Int
-    /// Its seat's name, or TRACK 4.
+    /// Its seat's name, or EXTRA.
     public var title = ""
     /// The engine's number of its sound, and what the engine calls it.
     public var sound = 0
@@ -97,6 +100,46 @@ public final class GlowStage {
     public var click = 0
     /// What the player last said, for a few seconds.
     public var said = ""
+
+    public init() {}
+
+    /// What of it moves all the time, for the few views that must follow it.
+    public var live: Live {
+      Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, positions: strips.map { $0.loop.position }, beat: beat, countIn: countIn)
+    }
+
+    /// The same picture without what moves all the time: it changes when a person or an instrument did something,
+    /// so a screen made from it is not made again thirty times a second.
+    public var still: Picture {
+      var p = self
+      p.beat = 0
+      p.countIn = 0
+      for i in p.strips.indices {
+        p.strips[i].peak = 0
+        p.strips[i].sounding = []
+        p.strips[i].loop.position = 0
+      }
+      return p
+    }
+  }
+
+  /// What moves all the time (Picture.live), a value for each track.
+  public struct Live: Equatable {
+    public var peaks: [Float] = []
+    public var sounding: [[Int]] = []
+    /// How far round each loop is, 0 ..< 1.
+    public var positions: [Double] = []
+    public var beat = 0
+    public var countIn = 0
+
+    public init() {}
+    init(peaks: [Float], sounding: [[Int]], positions: [Double], beat: Int, countIn: Int) {
+      self.peaks = peaks
+      self.sounding = sounding
+      self.positions = positions
+      self.beat = beat
+      self.countIn = countIn
+    }
   }
 
   public let engine: GlowEngine
@@ -106,7 +149,8 @@ public final class GlowStage {
   /// The instruments that are there, as `update` was last told, and where each sits (in no seat: not in here).
   public private(set) var sources: [GlowSource] = []
   public private(set) var seats: [Int32: Seat] = [:]
-  public private(set) var selected = 0
+  /// The track every instrument without a seat plays: the extra one, until `select` says another.
+  public private(set) var selected = GlowStage.tracks - 1
   public private(set) var levels: [Float]
   public private(set) var muted: [Bool]
   /// A track's sound when it is a pack's: the pack sound's id (GlowPackSound.id), "" for a built-in one. The app
@@ -265,14 +309,10 @@ public final class GlowStage {
     for source in sources where seats[source.id] == nil { seat?(source, nil, selected) }
   }
 
-  /// A Lightpad's side button (GlowMIDI's `onSideOf`): in a seat it is REC for the seat's own loop, in none it is
-  /// the next track, as it always was.
+  /// A Lightpad's side button (GlowMIDI's `onSideOf`): REC for the loop of the track that pad plays, its seat's or,
+  /// in no seat, the selected one. (Without a stage the button is the next track; a stage has seats for that.)
   public func sideButton(_ source: GlowSource) {
-    if let seat = seats[source.id] {
-      record(track: seat.rawValue)
-    } else {
-      select(track: (selected + 1) % GlowStage.tracks)
-    }
+    record(track: seats[source.id]?.rawValue ?? selected)
   }
 
   // MARK: the screen's own surfaces
@@ -349,7 +389,7 @@ public final class GlowStage {
     for t in 0..<n {
       let sound = Int(engine.get(GS_SOUND, t))
       let grid = engine.grid(track: t)
-      strips[t].title = Seat(rawValue: t)?.title ?? "TRACK \(t + 1)"
+      strips[t].title = Seat(rawValue: t)?.title ?? GlowStage.extra
       strips[t].sound = sound
       strips[t].name = engine.soundName(sound)
       strips[t].kit = grid.kit
@@ -404,7 +444,7 @@ public final class GlowStage {
   /// The player's message in words (app/ag_play.h SAY_*), as the pages put it, with a seat's name for its track.
   static func said(_ code: Int, _ argument: Int) -> String {
     let t = argument & 3, n = argument >> 4
-    let who = (Seat(rawValue: t)?.title ?? "TRACK \(t + 1)") + " · "
+    let who = (Seat(rawValue: t)?.title ?? GlowStage.extra) + " · "
     func bars(_ n: Int) -> String { "\(n) BAR" + (n == 1 ? "" : "S") }
     switch code {
     case 2: return "SUSTAIN " + (argument != 0 ? "ON" : "OFF")
