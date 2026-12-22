@@ -128,12 +128,12 @@ const rk_fx rk_fx_pitcheq = { "PitchEQ", "VPitchEQ", peq_ctl, Q_N, eq_start, peq
  * notches one after the other. Measured on one take (only band 2 sounding, 900 Hz, Res 85 %): a band is not one
  * band-pass but a resonant high-pass just under its frequency into a resonant low-pass just over it (24 dB an octave
  * below, 12 above, 14.9 dB up at the top), 0.347 at "0 dB"; and a high-pass near Freq1 cuts band 2 although band 1
- * is silent. LAW: that this cut follows Freq1 and sits before all four bands; resonance to damping away from 85 %;
- * the notches' width. */
+ * is silent. LAW: that this cut follows Freq1 and sits before all four bands; the notches' width. */
 #define FORM_GAIN 0.347
 #define FORM_UNDER 0.9751      /* the band's high-pass, as a share of its frequency */
 #define FORM_OVER 1.025        /* and its low-pass */
-#define FORM_DAMP 1.72         /* damping = this x (1 - Res): 0.258 at 85 % */
+#define FORM_DAMP 1.72         /* damping = this x (1 - Res) from 76 % up (75, 85 and 97 % measured); below, rising to
+                                * 0.65 at 0 (LAW between the takes at 0, 25 and 50 %) */
 #define FORM_PRE 0.972         /* the cut before the bands, as a share of Freq1, and its damping */
 #define FORM_PRE_DAMP 0.873
 enum { A_WET, A_POWER, A_NOTCH, A_SCALE, A_F1, A_F2, A_F3, A_F4, A_RES, A_G1, A_G2, A_G3, A_G4, A_N };
@@ -145,7 +145,8 @@ typedef struct { rk_svf pre[2], hp[2][4], lp[2][4]; float g[4]; int notch, on; }
 RK_FITS(form_st);
 static void form_set(rk_place *p) {
   form_st *s = RK_ST_OF(form_st, p); const float *v = p->v;
-  double damp = FORM_DAMP * (1.0 - rk_clamp(v[A_RES] / 100.0, 0, 0.99)), scale = rk_st(v[A_SCALE]);
+  double x = 1.0 - rk_clamp(v[A_RES] / 100.0, 0, 0.99), scale = rk_st(v[A_SCALE]);
+  double damp = x <= 0.24 ? FORM_DAMP * x : 0.65 - 0.237 * exp(-2.95 * (x - 0.24));
   s->notch = v[A_NOTCH] > 0.5f; s->on = v[A_POWER] > 0.5f;
   for (int c = 0; c < 2; c++) rk_svf_set(&s->pre[c], FORM_PRE * v[A_F1] * scale, 1.0 / FORM_PRE_DAMP, p->rate);
   for (int b = 0; b < 4; b++) {

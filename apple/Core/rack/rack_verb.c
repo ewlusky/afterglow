@@ -70,6 +70,15 @@ static const float xe_g[X_NE][2] = { { .0299f, .0075f }, { .0075f, .0299f }, { .
   { .0254f, .0065f }, { .0252f, .0063f }, { .0062f, .0247f }, { .0064f, .0256f }, { .0252f, .0064f }, { .0063f, .0251f }, { .0250f, .0063f }, { .0063f, .0251f },
   { .0247f, .0062f } };
 #define X_EARLY_MORE 1.033     /* the reflections above hold 94 % of the early part's energy */
+#ifndef X_LATE_MORE
+#define X_LATE_MORE 1.161      /* the late part's sizes above, read again by deconvolving: all 1.161 x larger */
+#endif
+#ifndef X_BODY_MORE
+#define X_BODY_MORE 1.35       /* LAW: the built dense part and loop, set again to the level (within 0.3 dB) */
+#endif
+#ifndef X_LOOP_MORE
+#define X_LOOP_MORE 1.4
+#endif
 /* LAW, set so that the built parts give what the takes give (energy every 20 ms, ring by octave, sides alike) */
 #define X_NB 4
 #define X_INJ 12
@@ -98,7 +107,7 @@ static void fxverb_set(rk_place *p) {
   double g = rk_clamp(v[X_DECAY], 0, 100) / 100.0, shelf, corner, dg = rk_clamp(v[X_DAMPG], 0, 100), round = X_ROUND * sl * p->rate;
   double pre = 120.0 * pow(rk_clamp(v[X_PRE], 0, 100) / 100.0, 2) * ms;
   s->gin = pow(rk_clamp(v[X_IN], 0, 100) / 50.0, 3); s->gout = pow(rk_clamp(v[X_OUT], 0, 100) / 50.0, 3);
-  s->early = X_EARLY_MORE * rk_clamp(v[X_EARLY], 0, 100) / 100.0; s->late = rk_clamp(v[X_LATE], 0, 100) / 100.0;
+  s->early = X_EARLY_MORE * rk_clamp(v[X_EARLY], 0, 100) / 100.0; s->late = X_LATE_MORE * rk_clamp(v[X_LATE], 0, 100) / 100.0;
   for (int i = 0; i < X_NT; i++) {   /* a curve through the three Densities measured */
     double a = xt_g[0][i], m = xt_g[1][i], c = xt_g[2][i];
     s->tl[i] = fit_len(&s->in, xt_at[i] * sl * k); s->tg[i] = (float)(m + 0.5 * (c - a) * dens + 0.5 * (c + a - 2 * m) * dens * dens);
@@ -144,8 +153,8 @@ static void fxverb_run(rk_place *p, float *l, float *r, int n) {
     sum *= 0.25;
     { double f = s->keep * rk_dl_at(&s->feed, s->feed_len); for (int k = 0; k < 8; k++) rk_dl_put(&s->t[k].d, (float)(f + o[k] - sum + RK_TINY)); }
     la = o[0] - o[2] + o[4] - o[6]; lb = o[1] - o[3] + o[5] - o[7];
-    l[i] = (float)(s->gout * (s->late * (s->tg[0] * x0 + taps + X_BODY_GAIN * (ba + X_SIDES * bb) + X_LOOP_GAIN * (la + X_SIDES * lb)) + s->early * el));
-    r[i] = (float)(s->gout * (s->late * (s->tg[0] * x1 + taps + X_BODY_GAIN * (bb + X_SIDES * ba) + X_LOOP_GAIN * (lb + X_SIDES * la)) + s->early * er));
+    l[i] = (float)(s->gout * (s->late * (s->tg[0] * x0 + taps + X_BODY_MORE * X_BODY_GAIN * (ba + X_SIDES * bb) + X_LOOP_MORE * X_LOOP_GAIN * (la + X_SIDES * lb)) + s->early * el));
+    r[i] = (float)(s->gout * (s->late * (s->tg[0] * x1 + taps + X_BODY_MORE * X_BODY_GAIN * (bb + X_SIDES * ba) + X_LOOP_MORE * X_LOOP_GAIN * (lb + X_SIDES * la)) + s->early * er));
   }
 }
 const rk_fx rk_fx_fxverb = { "FXverb", "VDSPFXpansionReverb", fxverb_ctl, X_N, fxverb_start, fxverb_set, fxverb_run, 0 };
