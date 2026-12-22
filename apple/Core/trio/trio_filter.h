@@ -18,12 +18,53 @@
 #ifndef LAW_LAD_CUT_J
 #define LAW_LAD_CUT_J 7.5
 #endif
+#ifndef LAW_RING_KJ             /* the ladders' feedback past 4 at 100 % */
+#define LAW_RING_KJ 0.028
+#endif
+#ifndef LAW_RING_KM
+#define LAW_RING_KM 0.02
+#endif
+#ifndef LAW_RING_KX
+#define LAW_RING_KX 0.11
+#endif
+#ifndef LAW_RING_SX             /* MgX's feedback past 100 % */
+#define LAW_RING_SX 2.4
+#endif
+#ifndef LAW_RING_SS             /* how Svf's and Fat's damping runs on past 100 % */
+#define LAW_RING_SS 0.3225
+#endif
+#ifndef LAW_RING_SF
+#define LAW_RING_SF 0.6
+#endif
+#ifndef LAW_RING_SF4
+#define LAW_RING_SF4 0.255
+#endif
+#ifndef LAW_RING_BS             /* how their damping grows with the ring */
+#define LAW_RING_BS 0.0085
+#endif
+#ifndef LAW_RING_BF
+#define LAW_RING_BF 0.0126
+#endif
+#ifndef LAW_RING_BF4
+#define LAW_RING_BF4 0.039
+#endif
+#ifndef LAW_RING_VJ             /* where their input stage bends */
+#define LAW_RING_VJ 19.3
+#endif
+#ifndef LAW_RING_VM
+#define LAW_RING_VM 8.6
+#endif
+#ifndef LAW_RING_VX
+#define LAW_RING_VX 4.8
+#endif
 
 typedef struct {
   int kind, mode, out;          /* FT_..., FM_...; out: what a stage gives (0 low, 1 band, 2 high, 3 peak, 4 notch) */
   double g, k1, k2, kf, gin;    /* tan of the cutoff, the two state-variable stages' damping, the ladder's feedback, gain in */
   double s[4];                  /* the state: two per state-variable stage, one per ladder stage */
   double hg, hs;                /* the ladder kinds' low cut: its tan and its state (hg 0: none) */
+  double vs;                    /* where the loop's input stage bends (0: it does not) */
+  double beta;                  /* a state-variable stage's damping growing with its ring (0: it does not) */
 } tr_filt;
 
 /* LAW svf resonance (fitted on `filter/Svf L2|B2|H2 res N`, 0.04-0.17 dB rms): Res against the Q of the first stage,
@@ -53,39 +94,60 @@ static double tr_filt_tab(const double *y, double r, int logs) {
 /* set a filter for a cutoff in hertz, Res (0..1.3), Drive (a gain) and the voice rate */
 static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, double drive, double fs) {
   int kind = modeval / FM_PER, mode = modeval % FM_PER; double r = res < 0 ? 0 : res, fe;
-  f->kind = kind; f->mode = mode; f->hg = 0;
+  f->kind = kind; f->mode = mode; f->hg = 0; f->vs = 0; f->beta = 0;
   if (kind == FT_FAT) {
     int four = !(mode == FM_L2 || mode == FM_B2 || mode == FM_H2); double k0 = 1 / tr_filt_tab(TR_FAT_Q, r, 1);
     f->k1 = 1 / tr_filt_tab(four ? TR_FAT_Q1 : TR_FAT_Q, r, 1); f->k2 = 1 / tr_filt_tab(TR_FAT_Q2, r, 1);
-    if (r > 1) f->k1 = 0.002;
+    /* LAW fat ring (`ringlook`): past 100 % the first stage's damping runs on below nothing, so the 4-pole modes ring
+     * from 110 %, the 2-pole ones from 130 %; held as Svf's ring is. Its ring is harder than Svf's (3rd overtone -18 dB
+     * under it in L2, -11 in L4): not yet so here. 10 cents low at 110 %, 30 at 130 %, against its cutoff at rest */
+    if (r > 1) { f->k1 = 1 / (four ? TR_FAT_Q1[7] : TR_FAT_Q[7]) - (four ? LAW_RING_SF4 : LAW_RING_SF) * (r - 1); f->beta = four ? LAW_RING_BF4 : LAW_RING_BF; }
     fe = hz * (1 + 0.05 * k0);
+    if (r > 1) fe *= pow(2, -100 * (r - 1) / 1200);
     f->out = (mode == FM_L2 || mode == FM_L4) ? 0 : (mode == FM_B2 || mode == FM_B4) ? 1 : (mode == FM_H2 || mode == FM_H4) ? 2 : mode == FM_P4 ? 3 : 4;
     f->gin = drive * (mode == FM_B2 ? -0.86 : mode == FM_B4 ? 0.77 : 1);   /* its B2 turned over, as the ladder's */
   } else if (kind == FT_SVF) {
     double q = r <= 1 ? tr_filt_tab(TR_SVF_Q, r, 1) : 0;
-    f->k1 = r <= 1 ? 1 / q : 1 / TR_SVF_Q[7] - 0.536 * (r - 1);   /* LAW: the slope between 90 and 100 %, carried on */
-    if (f->k1 < 0.002) f->k1 = 0.002;
+    f->k1 = r <= 1 ? 1 / q : 1 / TR_SVF_Q[7] - LAW_RING_SS * (r - 1);   /* LAW: the slope between 90 and 100 %, carried on */
+    /* LAW svf ring (`ringlook`, `ringcmp`: level within 0.8 dB, pitch 2.5 cents): the damping runs below nothing from
+     * 107 %, so it rings on its own at 110 and 130 % (not at 100 %), right on the cutoff, low, band and high alike;
+     * held where the damping, growing with the square of the ring (as a Van der Pol oscillator's does), comes back to
+     * nothing. Theirs grows to 90 % in 27 ms at 110 %, ours in 58 */
+    if (r > 1) f->beta = LAW_RING_BS;
+    else if (f->k1 < 0.002) f->k1 = 0.002;
     /* LAW svf second stage (the 4-pole modes, fitted on `Svf L4|B4|H4|N4 res N`): Q 0.59 at rest, near 0.95 above 40 % */
     f->k2 = 1 / (0.59 + 0.36 * (1 - exp(-r / 0.25)));
     /* LAW svf cutoff (the same fits): the middle stands 2.2 % of the damping above the cutoff */
-    fe = hz * (1 + 0.022 * f->k1);
+    fe = hz * (1 + 0.022 * (f->k1 > 0 ? f->k1 : 0));
     f->out = (mode == FM_L2 || mode == FM_L4) ? 0 : (mode == FM_B2 || mode == FM_B4) ? 1 : (mode == FM_H2 || mode == FM_H4) ? 2 : mode == FM_P4 ? 3 : 4;
     /* LAW svf gain: what goes in, as Drive sets it (no make-up: Drive -30 dB is 30 dB down) */
     f->gin = drive;
   } else if (kind == FT_MGF || kind == FT_MGX || kind == FT_JPT) {
     double rr = r > 1 ? 1 : r;
     /* LAW ladder feedback (fitted on `Jpt|Mgf L2|L4|B2 res N`, 0.1-0.5 dB rms): 4 x Res, as a ladder that rings at 4 */
-    f->kf = kind == FT_MGX ? (r <= 1 ? tr_filt_tab(TR_MGX_K, r, 0) : 4.0 + 1.8 * (r - 1)) : 0.04 + 3.96 * r;
-    if (f->kf > 3.98) f->kf = 3.98;
+    double kb = kind == FT_MGX ? (r <= 1 ? tr_filt_tab(TR_MGX_K, r, 0) : 4.0 + LAW_RING_SX * (r - 1)) : 0.04 + 3.96 * r;
+    double kc = kb > 3.98 ? 3.98 : kb, w = (r - 0.95) / 0.05, c[3];
     /* LAW ladder gain: Jpt 3.6 dB over Drive and nothing made up; Mgf 0.4 dB under, made up by 1 + 0.87 x the
      * feedback; MgX 0.4 dB over, made up by (1 + feedback)^0.75 */
-    f->gin = drive * (kind == FT_JPT ? 1.514 : kind == FT_MGF ? 0.955 * (1 + 0.87 * f->kf) : 1.047 * pow(1 + f->kf, 0.75));
+    f->gin = drive * (kind == FT_JPT ? 1.514 : kind == FT_MGF ? 0.955 * (1 + 0.87 * kc) : 1.047 * pow(1 + kc, 0.75));
+    /* LAW ladder ring (`ringlook`, the filter group's takes at Res 100, 110 and 130 %): every ladder rings on its own
+     * from 100 %, near the cutoff asked for. The loop's input stage bends as V tanh(u / V), which holds the ring
+     * where the bend's gain times the feedback comes back to 4; the feedback passes 4 by a little at 100 % (Jpt, Mgf,
+     * MgX: their rings at 100 % are 10.4, 13.2, 4.0 dB under those at 110 %), and the ring's pitch is pulled by a
+     * few cents (Mgf: down 41 at 110 %, 80 at 130 %) */
+    w = w < 0 ? 0 : w > 1 ? 1 : w;
+    f->kf = kb + w * (kind == FT_JPT ? LAW_RING_KJ : kind == FT_MGF ? LAW_RING_KM : LAW_RING_KX);
+    f->vs = kind == FT_JPT ? LAW_RING_VJ : kind == FT_MGF ? LAW_RING_VM : LAW_RING_VX;
+    if (kind == FT_JPT) { c[0] = -2.1; c[1] = -5.0; c[2] = -9.1; }
+    else if (kind == FT_MGF) { c[0] = -2.5; c[1] = -40.6; c[2] = -80.0; }
+    else { c[0] = 2.1; c[1] = 2.5; c[2] = 3.7; }
     /* LAW ladder low cut (phase of the low overtones, `phaselook`, Mgf/MgX/Jpt L4 at Res 0, 50, 90): one pole, the same
      * at every resonance, so in the sound's own path: 20 Hz in Mgf and MgX (+31, +17, +11, +9 degrees at 33, 65, 98,
      * 131 Hz; -1.22 dB at 33 Hz, -1.27 expected), 7.5 Hz in Jpt. Before the ladder or after it is not settled */
     f->hg = tan(TR_PI * (kind == FT_JPT ? LAW_LAD_CUT_J : LAW_LAD_CUT) / fs);
     /* LAW ladder cutoff (the same fits): 3.8 % low at rest, on the mark at 100 % */
     fe = hz * (0.962 + 0.038 * rr * sqrt(rr));
+    if (r >= 1) fe *= pow(2, (r < 1.1 ? c[0] + (c[1] - c[0]) * (r - 1) / 0.1 : c[1] + (c[2] - c[1]) * (r - 1.1) / 0.2) / 1200);
   } else { f->gin = 1; f->g = 0; return; }
   if (fe < 10) fe = 10;
   if (fe > 0.45 * fs) fe = 0.45 * fs;
@@ -112,14 +174,16 @@ static inline double tr_filt_run(tr_filt *f, double x) {
   x *= f->gin;
   if (f->hg > 0) { double v = (x - f->hs) * f->hg / (1 + f->hg), lp = v + f->hs; f->hs = lp + v; x -= lp; }
   if (f->kind == FT_SVF || f->kind == FT_FAT) {
-    double y = tr_svf1(s, f->g, f->k1, x, f->out);
+    double y = tr_svf1(s, f->g, f->beta > 0 ? f->k1 + f->beta * s[0] * s[0] : f->k1, x, f->out);
     if (f->mode == FM_L2 || f->mode == FM_B2 || f->mode == FM_H2) return y;
     return tr_svf1(s + 2, f->g, f->k2, y, f->out);
   }
   if (f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
     double g = f->g, G = g / (1 + g), b = 1 / (1 + g), G4 = G * G * G * G, S, u, y[5], o = 0; const double *c = TR_TAPS[f->mode];
     S = b * (G * G * G * s[0] + G * G * s[1] + G * s[2] + s[3]);
-    u = x - f->kf * (G4 * x + S) / (1 + f->kf * G4); y[0] = u;
+    u = x - f->kf * (G4 * x + S) / (1 + f->kf * G4);
+    if (f->vs > 0) u = f->vs * tanh(u / f->vs);
+    y[0] = u;
     for (int n = 0; n < 4; n++) { double v = (y[n] - s[n]) * G; y[n + 1] = v + s[n]; s[n] = y[n + 1] + v; }
     for (int n = 0; n < 5; n++) o += c[n] * y[n];
     return o;
