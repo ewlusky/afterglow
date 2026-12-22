@@ -168,7 +168,7 @@ typedef struct {
   tr_env env[3]; tr_lfo lfo[2]; tr_ramp ramp[2]; tr_maths maths[4];
   float curve[8]; int curve_set;
   float rand[2], mrand[2], vmrand[2], alt[2], drift, driftto;
-  float sv[S_COUNT], slot[TR_SLOTS];
+  float sv[S_COUNT], slot[TR_SLOTS]; int slots_ok;        /* slots_ok: slot[] holds this note's last look */
   double val[P_COUNT];
 } tr_voice;
 
@@ -315,12 +315,26 @@ static void gate_all(trio *t, tr_voice *v, int first_key) {
   { int g = (int)N[P_RampGate]; if (g != G_MONO || first_key) for (int r = 0; r < 2; r++) { v->ramp[r].on = 1; v->ramp[r].t = 0; v->ramp[r].y = 0; } }
 }
 
+/* every control a slot moves, from the slots as they stand (statements 2 and 3) */
+static void slots_move(const trio *t, tr_voice *v) {
+  const tr_patch *pt = &t->patch; double *V = v->val;
+  if (pt->nmods) {
+    static double d[P_COUNT];
+    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] = 0;
+    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] += v->slot[pt->mods[i].slot] * t->modd[i];
+    for (int i = 0; i < pt->nmods; i++) { int p = pt->mods[i].p; V[p] = nat(t, p, tr_clamp(t->dom[p] + d[p], t->lo[p], t->hi[p])); }
+  }
+}
 static void voice_look(trio *t, tr_voice *v, double dt) {
   const tr_patch *pt = &t->patch; float *sv = v->sv; double *V = v->val; const double *N = t->nat0;
   int ch = v->ch & 15, U = (int)N[P_UnisonCount];
+  /* LAW slots on the sources (the real "BR" brass preset: a lift that lengthens the amp's release was not heard at
+     all): the envelopes', LFOs', ramps', glide's and Maths' own settings follow the slots too, as the slots stood at
+     the last look (16 samples before); a new note looks twice before it sounds, so it starts with its slots in place */
+  if (v->slots_ok) slots_move(t, v);
   /* glide (SOLO's reading of LinTime: a straight line in pitch, on time) */
   if (v->glide_q < 1) {
-    double T = N[P_PitchGlide];
+    double T = V[P_PitchGlide];
     v->glide_q = T < 1e-4 ? 1 : v->glide_q + dt / T; if (v->glide_q > 1) v->glide_q = 1;
     v->keynow = v->keyfrom + (v->key - v->keyfrom) * v->glide_q;
   } else v->keynow = v->key;
@@ -414,12 +428,7 @@ static void voice_look(trio *t, tr_voice *v, double dt) {
   }
   /* the slots, then every control a slot moves (statements 2 and 3) */
   for (int i = 0; i < TR_SLOTS; i++) v->slot[i] = pt->mute[i] ? 0 : formed(&pt->src[i], sv) * formed(&pt->scale[i], sv);
-  if (pt->nmods) {
-    static double d[P_COUNT];
-    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] = 0;
-    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] += v->slot[pt->mods[i].slot] * t->modd[i];
-    for (int i = 0; i < pt->nmods; i++) { int p = pt->mods[i].p; V[p] = nat(t, p, tr_clamp(t->dom[p] + d[p], t->lo[p], t->hi[p])); }
-  }
+  slots_move(t, v); v->slots_ok = 1;
   v->first = 0;
 }
 
@@ -598,7 +607,7 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
       v->wait = (t->fresh ? LAW_WAIT_FIRST : LAW_WAIT) * t->rate * TR_OS;
     }
     memcpy(v->val, t->nat0, sizeof v->val);
-    voice_look(t, v, 0); voice_set(t, v, 1, 1);
+    v->slots_ok = 0; voice_look(t, v, 0); v->first = 1; voice_look(t, v, 0); voice_set(t, v, 1, 1);
   }
 }
 void trio_note_on(trio *t, int ch, int key, double strike) {
