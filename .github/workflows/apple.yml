@@ -10,12 +10,14 @@
 # Nothing is signed here and no app is uploaded. What passes here on main is then signed and sent to the owner's own
 # TestFlight by testflight.yml; a signed build goes nowhere else.
 # It releases nothing and writes nothing back to the repository.
+# (Words alone do not start it, nor does the script that asks App Store Connect, which nothing here runs: Macs are
+# scarce.)
 name: apple
 
 on:
   push:
     branches: ['main', 'claude/**', 'ewl/**']
-    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'ipad/test/fixtures.mjs', 'ipad/test/flac/**', '.github/workflows/apple.yml']
+    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'ipad/test/fixtures.mjs', 'ipad/test/flac/**', '.github/workflows/apple.yml', '!apple/**/*.md', '!apple/tools/asc.mjs']
   workflow_dispatch:
 
 permissions:
