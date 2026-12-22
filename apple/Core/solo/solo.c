@@ -352,6 +352,22 @@ static inline double nat(const so_voice *v, int p) { return so_nat(so_kind(p), v
 static inline double clampd(double x, double a, double b) { return x >= a ? (x <= b ? x : b) : a; }      /* NaN gives a */
 
 static int groups(const solo *s, int *uni);
+/* LAW lfo rate: a rate set in beats stays on the note values when a slot moves it (moved lfo 2, 1/4 to 1/16 note at
+   25/50/75 %: 2.667, 4.000, 5.333 Hz, not 2.83 and 5.66): the move is made in octaves, then the note value nearest in
+   hertz is taken, from 1/64 note to 2 bars, plain, dotted and triplet */
+#ifndef LAW_LFO_SNAP
+#define LAW_LFO_SNAP 1          /* 1 nearest in hertz, 2 the next slower (the takes cannot tell them apart), 0 none */
+#endif
+static double lfo_hz(const so_patch *pt, double lhz, double bpm) {
+  double hz = exp(lhz), best = hz, bd = 1e300;
+  if (!LAW_LFO_SNAP || pt->base[P_LfoSync] < 0.5 || bpm <= 0) return hz;
+  for (int k = 0; k < 8; k++)
+    for (int t = 0; t < 3; t++) {
+      double beats = (1 << k) / 16.0 * (t == 1 ? 1.5 : t == 2 ? 2.0 / 3 : 1), f = bpm / 60 / beats, d = LAW_LFO_SNAP == 2 ? (f <= hz * (1 + 1e-9) ? hz - f : 1e300) : fabs(f - hz);
+      if (d < bd) { bd = d; best = f; }
+    }
+  return bd < 1e300 ? best : hz;
+}
 static void voice_look(solo *s, so_voice *v, double dt) {
   so_patch *pt = &s->patch; const double *V = v->val; float sv[S_COUNT];
   int ch = v->ch & 15;
@@ -383,7 +399,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], exp(V[P_AmpR]), pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
   env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], exp(V[P_ModR]), pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
   so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;      /* LAW lfo: one for all = voice 1's */
-  if (L == &v->lfo && ldt > 0) so_lfo_run(L, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, exp(V[P_LfoRate]), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
+  if (L == &v->lfo && ldt > 0) so_lfo_run(L, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, V[P_LfoRate], s->bpm), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
   /* sources */
   memset(sv, 0, sizeof sv);
   sv[S_CONST] = 1; sv[S_PERF1] = s->macro[0]; sv[S_PERF2] = s->macro[1]; sv[S_PERF3] = s->macro[2]; sv[S_PERFX] = s->macro[3]; sv[S_PERFY] = s->macro[4];
@@ -841,7 +857,7 @@ static void render_part(solo *s, float *left, float *right, int frames) {
     s->lfoc.vrate = s->rate * SO_OS; s->lfoc.bpm = s->bpm;
     if (look && !s->v[0].active) {                    /* LAW lfo: voice 1's LFO runs from load, key or no key */
       const double *D = pt->dom;
-      so_lfo_run(&s->v[0].lfo, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, exp(D[P_LfoRate]), (int)(D[P_LfoMode] + 0.5), D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(D[P_LfoSubRate] + 0.5)));
+      so_lfo_run(&s->v[0].lfo, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, D[P_LfoRate], s->bpm), (int)(D[P_LfoMode] + 0.5), D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(D[P_LfoSubRate] + 0.5)));
     }
     memset(s->busl, 0, sizeof(float) * (size_t)(n * SO_OS)); memset(s->busr, 0, sizeof(float) * (size_t)(n * SO_OS));
     for (int i = 0; i < SO_MAXV; i++) {
