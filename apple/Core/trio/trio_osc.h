@@ -81,10 +81,10 @@ static inline void tr_wave_set(tr_wave *w, double wave) {
   }
 }
 
-/* LAW sine (statement 12; the heights measured, the curve a guess to be fitted on `osc/sine wave 0`): with Sine on the
- * triangle is bent to a near sine whose odd overtones stand 35.8, 50.3, 58.9 and 65.0 dB under the first. The bend is
- * x - c x^3, made to reach 1 at 1. */
-#define LAW_SINE_C 0.3
+/* LAW sine (statement 12, measured): with Sine on the triangle is bent to a near sine, x - c x^3 made to reach 1 at 1.
+ * c = 0.323 puts its odd overtones 35.9, 50.3, 58.6 and 64.2 dB under the first, where the original's stand 35.8, 50.3,
+ * 58.9 and 65.0 (`osc/sine wave 0`), and its first overtone where the original's is (to 0.03 dB; amp/env takes). */
+#define LAW_SINE_C 0.323
 static inline double tr_sine_bend(double x) { return x * (1 - LAW_SINE_C * x * x) * (1 / (1 - LAW_SINE_C)); }
 
 /* ---- one oscillator ---- */

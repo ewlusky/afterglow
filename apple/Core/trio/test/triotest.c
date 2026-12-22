@@ -145,6 +145,27 @@ int main(void) {
     d = part(x, C5, 0.8, 40) / part(x, C5, 0.105, 4);
     check(fabs(d - 0.25) < 0.01, "Linear sustain 25 % is a quarter of the height", "LAW env sustain", d);
   }
+  /* LAW env, the curved shapes: each a curve along the straight way (trio_move.h) */
+  {
+    double top, d;
+    x = play("AmpMode=Cubic;AmpS=0 %", 72, 0.1, 1.8, 2.0, 0); top = part(x, C5, 0.105, 4);
+    d = part(x, C5, 0.1025 + 1.0, 8) / top;
+    check(fabs(d - 0.125) < 0.006, "Cubic decay is at 1/8 at the end of its time", "LAW env Cubic", d);
+    x = play("AmpMode=Cubic;AmpA=500 ms", 72, 0.1, 1.8, 2.0, 0); top = part(x, C5, 1.0, 40);
+    d = part(x, C5, 0.1 + 0.125, 4) / top;
+    check(fabs(d - 0.875) < 0.01, "Cubic attack 500 ms is at 7/8 at 125 ms", "LAW env Cubic", d);
+    d = part(x, C5, 0.1 + 0.26, 4) / top;
+    check(fabs(d - 1) < 0.005, "and at the top half way", "LAW env Cubic", d);
+    x = play("AmpMode=Natural;AmpR=1 s", 72, 0.1, 0.5, 2.0, 0); top = part(x, C5, 0.45, 20);
+    d = part(x, C5, 0.5 + 1.2, 8) / top;
+    check(fabs(d - 0.8 / 6) < 0.004, "Natural release ends in a straight tail, (2 - x)/6", "LAW env Natural", d);
+    x = play("AmpMode=Exp;AmpR=1 s", 72, 0.1, 0.5, 2.0, 0); top = part(x, C5, 0.45, 20);
+    d = 20 * log10(part(x, C5, 0.5 + 0.5, 8) / top);
+    check(fabs(d + 16.16) < 0.3, "Exp release is 16.2 dB down half way", "LAW env Exp", d);
+    x = play("AmpMode=Natural;AmpS=10 %;AmpD=100 ms", 72, 0.1, 1.8, 2.0, 0); top = part(x, C5, 0.105, 4);
+    d = part(x, C5, 0.1025 + 0.05, 4) / top;
+    check(fabs(d - 0.5105) < 0.01, "Natural decay to 10 % goes along the straight way's 90 ms", "LAW env sustain", d);
+  }
   /* other rates play the same note */
   {
     trio *t = trio_new(48000); const char *xml = preset(""); static float l[48000], r[48000]; double re = 0, im = 0;

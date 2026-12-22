@@ -16,48 +16,113 @@ static inline float tr_rnd1(unsigned *s) { return (float)(tr_rnd(s) >> 8) * (2.0
 static inline double tr_clamp(double x, double a, double b) { return x < a ? a : x > b ? b : x; }
 
 /* ---- envelope: all four shapes run side by side ----
- * LAW env (SOLO, measured on the Strobe2 kind): the curved attack is a charge towards 1.5 cut off at 1, reached at the
- * attack time; curved decay and release fall by 40 dB in their time and go on falling. The straight shape is a fixed
- * slope of the whole height over the time. Which of Cypher2's Natural, Exp and Cubic is that curved one is not known:
- * Exp is taken to be it, Natural the same (guess), Cubic a cube of the straight one's way (guess). */
-typedef struct { int stage; double q; double y[EM_COUNT]; } tr_env;     /* stage 0 idle, 1 attack, 2 decay and sustain, 4 release */
-#define LAW_ENV_OVER 1.5
-#define LAW_ENV_FALL 4.605170186
-#define LAW_ENV_END 1e-5
-static inline void tr_env_gate(tr_env *e, int on) {
-  if (on) { e->stage = 1; e->q = 0; }                   /* a note struck again starts from where the envelope stands */
-  else if (e->stage && e->stage != 4) { e->stage = 4; e->q = 0; }
+ * LAW env (measured, lab `amp/env SHAPE attack 500`, `decay 1000`, `release 1000`, `sustain 10..75`; the amp's
+ * envelope on a sine, 22 Dec 2026). Every shape is one curve laid over the same straight way:
+ *  - Linear is the straight way itself: the attack rises the whole height in A, decay and release fall the whole
+ *    height in D and R (so a decay to S takes D x (1 - S), a release from L takes R x L). Exact on the takes.
+ *  - The other three run their own curve along that way: in decay and release the way's progress x (0 at the start,
+ *    1 where the straight one arrives) gives the level S + (start - S) x FALL(x), and the curves go on past 1.
+ *    Shown on the sustain takes: a 100 ms decay to 10 % follows the 1 s decay's curve at x = t / 90 ms to 0.5 %.
+ *  - Cubic: FALL = (1 - x/2)^3, so it is at 1/8 where the straight one ends and at nothing at 2; the attack is
+ *    1 - (1 - 2p)^3 and is at the top half way through A (p = time / A). Both to 0.3 % of the takes.
+ *  - Natural: the straight fall to about half way, then a bend into a slow straight tail (2 - x)/6 that ends at 2;
+ *    the attack rises at 1.5 to 0.75 half way, then bends over to the top at A. As measured (TR_NATF, TR_NATA).
+ *  - Exp: a fall that steepens from 2.6 to 6 nepers a stage and eases to 3.9 at its end, where it is at -38 dB and
+ *    goes on falling; the attack climbs steeply and is at the top at about 0.9 A. As measured (TR_EXPF, TR_EXPA).
+ * A note struck again starts each shape's attack from where that shape stands (at the point of its own curve that
+ * is that high). Open (guesses): a curved release from below the top takes the straight way's time from there (R x L);
+ * Cubic's decay waits for the end of A, though its attack is at the top at A/2; the loop starts again after D. */
+enum { TR_ENV_IDLE, TR_ENV_ATTACK, TR_ENV_DECAY, TR_ENV_RELEASE = 4 };
+typedef struct { int stage; unsigned char st[EM_COUNT]; double p[EM_COUNT], from[EM_COUNT], y[EM_COUNT]; } tr_env;
+#define LAW_ENV_END 1e-5        /* a release below this (-100 dB) is over */
+#define LAW_EXP_TAIL 3.9        /* nepers a stage: Exp's fall past the end of its table */
+/* the curves every 1/20 of the stage (FALL from 0 to 1.3 for Exp, to 1 for Natural; the attacks from 0 to 1) */
+static const double TR_EXPF[27] = { 1, .8674, .7442, .6336, .5357, .4480, .3713, .3049, .2467, .1973, .1556, .1207, .0924,
+  .0698, .0520, .0387, .0290, .0222, .0176, .0147, .0125, .0108, .0092, .0077, .0064, .0053, .0043 };
+static const double TR_EXPA[21] = { 0, .1560, .2923, .4111, .5183, .6084, .6820, .7505, .8060, .8469, .8868, .9195, .9390,
+  .9607, .9770, .9880, .9950, .9990, 1, 1, 1 };
+static const double TR_NATF[21] = { 1, .9602, .9136, .8645, .8151, .7629, .7101, .6579, .6046, .5527, .5021, .4524, .4056,
+  .3614, .3197, .2825, .2491, .2202, .1969, .1790, 1 / 6. };
+static const double TR_NATA[21] = { 0, .0685, .1391, .2118, .2884, .3648, .4400, .5200, .5980, .6715, .7496, .7920, .8265,
+  .8644, .8999, .9234, .9502, .9746, .9846, .9952, 1 };
+static inline double tr_tab(const double *T, int n, double x) {         /* T every 1/20, held at its ends */
+  double i = x * 20; int k;
+  if (i <= 0) return T[0];
+  if (i >= n - 1) return T[n - 1];
+  k = (int)i; return T[k] + (T[k + 1] - T[k]) * (i - k);
 }
+static inline double tr_tabln(const double *T, int n, double x) {       /* the same, the steps taken in the log */
+  double i = x * 20; int k;
+  if (i <= 0) return T[0];
+  if (i >= n - 1) return T[n - 1];
+  k = (int)i; return T[k] * pow(T[k + 1] / T[k], i - k);
+}
+static inline double tr_env_fall(int m, double x) {                     /* 1 at x = 0, falling; 0 when over */
+  double r;
+  switch (m) {
+  case EM_LINEAR: return x >= 1 ? 0 : 1 - x;
+  case EM_CUBIC: r = 1 - 0.5 * x; return r <= 0 ? 0 : r * r * r;
+  case EM_NATURAL: return x <= 1 ? tr_tab(TR_NATF, 21, x) : x >= 2 ? 0 : (2 - x) / 6;
+  default: return x <= 1.3 ? tr_tabln(TR_EXPF, 27, x) : TR_EXPF[26] * exp(-LAW_EXP_TAIL * (x - 1.3));
+  }
+}
+static inline double tr_env_rise(int m, double p) {                     /* 0 at p = 0, 1 at the top */
+  double r;
+  if (p >= 1) return 1;
+  switch (m) {
+  case EM_LINEAR: return p;
+  case EM_CUBIC: r = 1 - 2 * p; return r <= 0 ? 1 : 1 - r * r * r;
+  case EM_NATURAL: return tr_tab(TR_NATA, 21, p);
+  default: return tr_tab(TR_EXPA, 21, p);
+  }
+}
+static inline double tr_env_unrise(int m, double y) {                   /* where on its attack a shape is that high */
+  double lo = 0, hi = 1;
+  if (y <= 0) return 0;
+  if (y >= 1) return 1;
+  if (m == EM_LINEAR) return y;
+  for (int i = 0; i < 30; i++) { double mid = 0.5 * (lo + hi); if (tr_env_rise(m, mid) < y) lo = mid; else hi = mid; }
+  return lo;
+}
+static inline void tr_env_gate(tr_env *e, int on) {
+  for (int m = 0; m < EM_COUNT; m++) {
+    if (on) { e->st[m] = TR_ENV_ATTACK; e->p[m] = tr_env_unrise(m, e->y[m]); }
+    else if (e->st[m] && e->st[m] != TR_ENV_RELEASE) { e->st[m] = TR_ENV_RELEASE; e->p[m] = 0; e->from[m] = e->y[m]; }
+  }
+  e->stage = on ? TR_ENV_ATTACK : e->stage ? TR_ENV_RELEASE : TR_ENV_IDLE;
+}
+static inline int tr_env_quiet(const tr_env *e, int m) { return e->st[m < 0 || m >= EM_COUNT ? 0 : m] == TR_ENV_IDLE; }
 static inline void tr_env_run(tr_env *e, double dt, double A, double D, double S, double R, int loop) {
-  double *y = e->y, k;
+  int busy = 0;
   S = tr_clamp(S, 0, 1);
   if (A < 1e-5) A = 1e-5;
   if (D < 1e-5) D = 1e-5;
   if (R < 1e-5) R = 1e-5;
-  switch (e->stage) {
-  case 1:
-    k = exp(-log(LAW_ENV_OVER / (LAW_ENV_OVER - 1)) * dt / A);
-    y[EM_LINEAR] += dt / A; if (y[EM_LINEAR] > 1) y[EM_LINEAR] = 1;
-    y[EM_EXP] = LAW_ENV_OVER - (LAW_ENV_OVER - y[EM_EXP]) * k; if (y[EM_EXP] > 1) y[EM_EXP] = 1;
-    y[EM_NATURAL] = LAW_ENV_OVER - (LAW_ENV_OVER - y[EM_NATURAL]) * k; if (y[EM_NATURAL] > 1) y[EM_NATURAL] = 1;
-    e->q += dt / A; { double r = 1 - tr_clamp(e->q, 0, 1); y[EM_CUBIC] = y[EM_CUBIC] > 1 - r * r * r ? y[EM_CUBIC] : 1 - r * r * r; }
-    if (e->q >= 1) { e->stage = 2; e->q = 0; for (int i = 0; i < EM_COUNT; i++) y[i] = 1; }
-    break;
-  case 2:
-    e->q += dt / D; k = exp(-LAW_ENV_FALL * dt / D);
-    y[EM_LINEAR] -= dt / D; if (y[EM_LINEAR] < S) y[EM_LINEAR] = S;
-    y[EM_EXP] = S + (y[EM_EXP] - S) * k; y[EM_NATURAL] = S + (y[EM_NATURAL] - S) * k;
-    { double r = 1 - tr_clamp(e->q, 0, 1); y[EM_CUBIC] = S + (1 - S) * r * r * r; }
-    if (loop && e->q >= 1) { e->stage = 1; e->q = 0; }  /* LAW env loop: starts again after the decay time (guess) */
-    break;
-  case 4:
-    k = exp(-LAW_ENV_FALL * dt / R);
-    y[EM_LINEAR] -= dt / R; if (y[EM_LINEAR] < 0) y[EM_LINEAR] = 0;
-    y[EM_EXP] *= k; y[EM_NATURAL] *= k; y[EM_CUBIC] *= exp(-3 * dt / R);
-    if (y[EM_LINEAR] <= 0 && y[EM_EXP] < LAW_ENV_END) { e->stage = 0; for (int i = 0; i < EM_COUNT; i++) y[i] = 0; }
-    break;
-  default: for (int i = 0; i < EM_COUNT; i++) y[i] = 0;
+  for (int m = 0; m < EM_COUNT; m++) {
+    double *y = &e->y[m], *p = &e->p[m];
+    switch (e->st[m]) {
+    case TR_ENV_ATTACK:
+      *p += dt / A; *y = tr_env_rise(m, *p);
+      if (*p >= 1) { e->st[m] = TR_ENV_DECAY; *p = 0; *y = 1; }
+      break;
+    case TR_ENV_DECAY:
+      if (S >= 1) { *y = 1; *p += dt / D; }
+      else { *p += dt / (D * (1 - S)); *y = S + (1 - S) * tr_env_fall(m, *p); }
+      if (loop && *p * (1 - S) >= 1) { e->st[m] = TR_ENV_ATTACK; *p = tr_env_unrise(m, *y); }
+      break;
+    case TR_ENV_RELEASE: {
+      double L = e->from[m];
+      if (L <= LAW_ENV_END) { *y = 0; e->st[m] = TR_ENV_IDLE; break; }
+      *p += dt / (R * L); *y = L * tr_env_fall(m, *p);
+      if (*y <= LAW_ENV_END) { *y = 0; e->st[m] = TR_ENV_IDLE; }
+      break;
+    }
+    default: *y = 0;
+    }
+    busy |= e->st[m] != TR_ENV_IDLE;
   }
+  if (!busy) e->stage = TR_ENV_IDLE;
+  else if (e->stage == TR_ENV_ATTACK && e->st[EM_LINEAR] == TR_ENV_DECAY) e->stage = TR_ENV_DECAY;
 }
 
 /* ---- LFO with its second self ----

@@ -165,7 +165,11 @@ trio *trio_new(double rate) {
   }
   t->cap = 256;
   for (int b = 0; b < 4; b++) if (!(t->bus[b] = calloc((size_t)t->cap * TR_OS, sizeof(float)))) { trio_free(t); return 0; }
-  for (int i = 0; i < TR_MAXV; i++) { t->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); t->v[i].vmrand[0] = tr_rnd1(&t->rng); t->v[i].vmrand[1] = tr_rnd1(&t->rng); }
+  /* an LFO's noise needs a seed that is not 0 (a xorshift at 0 stays at 0) */
+  for (int l = 0; l < 2; l++) t->glfo[l].seed = (0x85EBCA6Bu + 0x27D4EB2Fu * (unsigned)l) | 1u;
+  for (int i = 0; i < TR_MAXV; i++) {
+    for (int l = 0; l < 2; l++) t->v[i].lfo[l].seed = (0x68E31DA4u ^ (0x9E3779B9u * (unsigned)(2 * i + l + 1))) | 1u;
+    t->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); t->v[i].vmrand[0] = tr_rnd1(&t->rng); t->v[i].vmrand[1] = tr_rnd1(&t->rng); }
   for (int i = 0; i < 16; i++) t->ch[i].slide = 0.5f;
   tr_patch_init(&t->patch); retempo(t);
   for (int i = 0; i < 5; i++) t->macro[i] = 0;
@@ -457,7 +461,8 @@ void trio_note_on(trio *t, int ch, int key, double strike) {
       }
       if (better) g = i;
     }
-    for (int u = 0; u < U; u++) if (t->v[g * U + u].held) { t->v[g * U + u].held = 0; t->nheld--; }
+    if (t->v[g * U].held && t->nheld > 0) t->nheld--;                  /* one note gives way, however many voices it had */
+    for (int u = 0; u < U; u++) t->v[g * U + u].held = 0;
   }
   /* LAW glide (SOLO's reading: only between overlapped notes) */
   group_start(t, g, key, ch, (float)tr_clamp(strike, 0, 1), first_key, !first_key && t->nat0[P_PitchGlide] > 1e-4);
@@ -496,7 +501,7 @@ void trio_render_buses(trio *t, float *al, float *ar, float *bl, float *br, int 
         tr_voice *v = &t->v[i];
         memcpy(v->val, t->nat0, sizeof v->val);
         voice_look(t, v, dt); voice_set(t, v, TR_CTL * TR_OS, 0);
-        if (!v->held && v->env[2].stage == 0) v->active = 0;
+        if (!v->held && tr_env_quiet(&v->env[2], (int)t->nat0[P_AmpMode])) v->active = 0;
       }
     }
     for (int b = 0; b < 4; b++) memset(t->bus[b], 0, sizeof(float) * (size_t)n2);
