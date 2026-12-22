@@ -3,6 +3,7 @@
  *
  * Plain C11 with its atomics; no Apple header, no lock, and on the audio thread no allocation and no system call. */
 #include "glow_engine.h"
+#include "ag_play.h"                     /* PE_LINK_LOST */
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,8 +25,8 @@
                                            (app/ag_sounds.h W_WT + app/ag_wt.h FPW_TABLES; the engine checks again) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
-enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT };
-typedef struct { uint64_t when; int32_t x, y, z; float v; uint32_t op; glow_sound *snd; } cmd_t;
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE };
+typedef struct { uint64_t when; int32_t x, y, z; float v; uint16_t op, src; glow_sound *snd; } cmd_t;   /* (src: whose MIDI, 0 unnamed) */
 
 /* a person's sound: its tables as the engine takes them (ag_engine.h ag_pcm_slot) and its samples' memory. Whole and
    never changed once glow_put has it; the screens' thread frees it when the audio thread has said it let go. */
@@ -44,6 +45,18 @@ struct glow_sound {
   int put;                              /* an engine has it */
 };
 typedef struct { glow_sound *old, *bad; } ack_t;
+
+/* One channel of one source of MIDI, as the audio thread keeps it (fingers_in): the engine's channel its notes are on
+   while it holds any, and, while it holds none, what it said that its next note starts with. */
+typedef struct {
+  uint32_t held[4];                     /* its notes, a bit each */
+  uint8_t n, out;                       /* how many; the engine's channel for them (while n) */
+  uint8_t said, bend_l, bend_h, press, slide;   /* SAID_*: the ones it said since it last held a note */
+  uint8_t pad;                          /* its notes were a pad's (every channel a finger) */
+  uint8_t rpn_m, rpn_l, rpn;            /* the parameter it chose (CC 101, 100); rpn: RPN_* of the two it has said */
+} finger_t;
+enum { SAID_BEND = 1, SAID_PRESS = 2, SAID_SLIDE = 4 };
+enum { RPN_M = 1, RPN_L = 2 };
 
 /* a port's queue: one thread puts, the audio thread takes */
 typedef struct {
@@ -80,6 +93,10 @@ struct glow {
   int rt_n;
   struct { int32_t offset; uint8_t pad, status, d1, d2; } rt_ev[RT_EVENTS];   /* the host's list, for the next block */
   glow_sound *rt_slot[SLOTS];           /* the sound the copy that plays has in each slot */
+  finger_t finger[GLOW_SOURCES][16];    /* every named source's channels ([0]: the unnamed one's notes, counted only) */
+  uint8_t gone[GLOW_SOURCES];           /* the source went: what still comes from it is passed over */
+  uint8_t busy[16];                     /* how many sources' channels are on each of the engine's channels */
+  uint32_t let_go[16], let_go_n;        /* when each of the engine's was last left, by count */
 
   /* ---- both: what the audio thread has let go of (it puts, the screens' thread takes and frees) ---- */
   _Alignas(CACHE) _Atomic uint32_t ack_tail;
@@ -299,19 +316,29 @@ static int put(glow *g, int port, const cmd_t *c)
   return 0;
 }
 
+int glow_midi_from(glow *g, int port, int src, uint64_t when_ns, int pad, int status, int d1, int d2)
+{
+  cmd_t c = { when_ns, status & 255, d1 & 127, d2 & 127, 0.0f, pad ? CMD_MIDI_PAD : CMD_MIDI, src > 0 && src < GLOW_SOURCES ? (uint16_t)src : 0, 0 };
+  return put(g, port, &c);
+}
 int glow_midi(glow *g, int port, uint64_t when_ns, int pad, int status, int d1, int d2)
 {
-  cmd_t c = { when_ns, status & 255, d1 & 127, d2 & 127, 0.0f, pad ? CMD_MIDI_PAD : CMD_MIDI, 0 };
-  return put(g, port, &c);
+  return glow_midi_from(g, port, 0, when_ns, pad, status, d1, d2);
+}
+void glow_source(glow *g, int src, int here)
+{
+  if (src <= 0 || src >= GLOW_SOURCES) return;
+  cmd_t c = { 0, here != 0, 0, 0, 0.0f, CMD_SOURCE, (uint16_t)src, 0 };
+  screen_put(g, &c);
 }
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
 {
-  cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST, 0 };
+  cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST, 0, 0 };
   return put(g, port, &c);
 }
 void glow_set(glow *g, int what, int a, float v)
 {
-  cmd_t c = { 0, what, a, 0, v, CMD_SET, 0 };
+  cmd_t c = { 0, what, a, 0, v, CMD_SET, 0, 0 };
   g->ui->g_set(what, a, v);
   if (what == GS_BEND) g->set_bend = (int)v; else if (what == GS_MPE) g->set_mpe = (int)v;
   screen_put(g, &c);
@@ -438,7 +465,7 @@ static void slots_collect(glow *g)
 }
 static int slot_send(glow *g, int slot, glow_sound *s)
 {
-  cmd_t c = { 0, slot, 0, 0, 0.0f, CMD_SLOT, s };
+  cmd_t c = { 0, slot, 0, 0, 0.0f, CMD_SLOT, 0, s };
   slots_collect(g);
   if (slot < 0 || slot >= SLOTS || g->out_n >= ACKS || !screen_put(g, &c)) return 0;
   g->out_slot[(g->out_head + g->out_n) & (ACKS - 1)] = (uint8_t)slot; g->out_n++; g->coming[slot]++;
@@ -489,13 +516,116 @@ int glow_idle(const glow *g)
 }
 
 /* ---- the audio thread ----------------------------------------------------------------------------------------- */
+/* ---- several instruments at once ------------------------------------------------------------------------------- */
+/* The engine keeps a finger's glide, press and slide by its MIDI channel, and every MPE instrument counts its fingers
+   from channel 2: a Lightpad and a LUMI played together would bend each other's notes. So each named source's channel
+   gets a channel of the engine's for as long as it holds a note: its own number when nothing else is on it, else the
+   one left longest ago. What a channel says before its note (MPE puts a finger's bend, press and slide there) waits
+   for the note, for only then is it known where it goes. The unnamed source (0) is never moved; the others keep off
+   the channels it holds. A keyboard's channel 1 is no finger and stays. */
+static void midi_out(glow *g, int pad, int status, int d1, int d2)
+{
+  if (pad) g->rt->g_midi_pad(status, d1, d2); else g->rt->g_midi(status, d1, d2);
+}
+static int is_finger(int pad, int ch) { return pad || ch > 0; }
+static void finger_left(glow *g, finger_t *f)         /* it holds nothing any more */
+{
+  if (is_finger(f->pad, f->out)) { if (g->busy[f->out]) g->busy[f->out]--; g->let_go[f->out] = ++g->let_go_n; }
+  memset(f->held, 0, sizeof f->held);
+  f->n = f->out = f->said = f->pad = 0;               /* (the parameter it chose is the channel's, not the finger's) */
+}
+static int finger_channel(const glow *g, int src, int pad, int ch)   /* the engine's channel for a source's */
+{
+  if (!src || !is_finger(pad, ch) || !g->busy[ch]) return ch;
+  int best = -1;
+  for (int c = 1; c < 16; c++) if (!g->busy[c] && (best < 0 || g->let_go[c] < g->let_go[best])) best = c;
+  return best < 0 ? ch : best;                        /* (fifteen fingers down already: two share, as they would have) */
+}
+static void source_off(glow *g, int src)              /* every note it holds lets go */
+{
+  for (int ch = 0; ch < 16; ch++) {
+    finger_t *f = &g->finger[src][ch];
+    if (f->n) {
+      for (int k = 0; k < 128; k++) if (f->held[k >> 5] >> (k & 31) & 1u) midi_out(g, f->pad, 0x80 | f->out, k, 64);
+      finger_left(g, f);
+    }
+    f->said = f->rpn = 0;
+  }
+}
+static int alone(const glow *g, int src)              /* no other source holds a note */
+{
+  for (int s = 0; s < GLOW_SOURCES; s++) for (int ch = 0; ch < 16; ch++) if (s != src && g->finger[s][ch].n) return 0;
+  return 1;
+}
+static void midi_in(glow *g, int src, int pad, int status, int d1, int d2)
+{
+  const int st = status & 0xF0, ch = status & 15;
+  finger_t *f = &g->finger[src][ch];
+  if (g->gone[src]) return;
+  if (st == 0x80 || st == 0x90) {
+    const uint32_t bit = 1u << (d1 & 31);
+    if (st == 0x90 && d2) {
+      if (!f->n) {
+        const int out = finger_channel(g, src, pad, ch);
+        f->out = (uint8_t)out; f->pad = (uint8_t)pad;
+        if (is_finger(pad, out)) g->busy[out]++;
+        if (f->said & SAID_BEND) midi_out(g, pad, 0xE0 | out, f->bend_l, f->bend_h);
+        if (f->said & SAID_PRESS) midi_out(g, pad, 0xD0 | out, f->press, 0);
+        if (f->said & SAID_SLIDE) midi_out(g, pad, 0xB0 | out, 74, f->slide);
+        f->said = 0;
+      }
+      if (!(f->held[d1 >> 5] & bit)) { f->held[d1 >> 5] |= bit; f->n++; }
+      midi_out(g, pad, 0x90 | f->out, d1, d2);
+    } else {
+      /* A named source's lift of a note it holds no more is passed over: its notes were ended for it (source_off,
+         PE_LINK_LOST) and the key came up afterwards, and its channel's number may by now be another's finger. */
+      if (src && !(f->held[d1 >> 5] & bit)) return;
+      midi_out(g, pad, st | (f->n ? f->out : ch), d1, d2);
+      if (f->held[d1 >> 5] & bit) { f->held[d1 >> 5] &= ~bit; if (!--f->n) finger_left(g, f); }
+    }
+    return;
+  }
+  if (src && st == 0xA0 && !(f->held[d1 >> 5] >> (d1 & 31) & 1u)) return;   /* (so is its pressure on such a key) */
+  if (st == 0xB0 && (d1 == 120 || d1 == 123)) {       /* all notes off: this source's own, when another plays too */
+    if (!src || alone(g, src)) { midi_out(g, pad, status, d1, d2); for (int c = 0; c < 16; c++) if (g->finger[src][c].n) finger_left(g, &g->finger[src][c]); }
+    else source_off(g, src);
+    return;
+  }
+  /* How far a full bend goes is said in three messages (RPN 0: CC 101, 100, then 6). Another source's may come between
+     them, and a note may move the channel: so they are put together here and go to the engine as one, closed again
+     behind them. Any other parameter's value is nothing the engine knows. */
+  if (src && st == 0xB0 && (d1 == 6 || (d1 >= 98 && d1 <= 101))) {
+    if (d1 == 101) { f->rpn_m = (uint8_t)d2; f->rpn |= RPN_M; }
+    else if (d1 == 100) { f->rpn_l = (uint8_t)d2; f->rpn |= RPN_L; }
+    else if (d1 != 6) f->rpn = 0;                     /* (an NRPN) */
+    else if (f->rpn == (RPN_M | RPN_L) && !f->rpn_m && !f->rpn_l) {
+      const int out = 0xB0 | (f->n ? f->out : ch);
+      midi_out(g, pad, out, 101, 0); midi_out(g, pad, out, 100, 0); midi_out(g, pad, out, 6, d2);
+      midi_out(g, pad, out, 101, 127); midi_out(g, pad, out, 100, 127);
+    }
+    return;
+  }
+  if (src && !f->n && is_finger(pad, ch)) {
+    if (st == 0xE0) { f->said |= SAID_BEND; f->bend_l = (uint8_t)d1; f->bend_h = (uint8_t)d2; return; }
+    if (st == 0xD0) { f->said |= SAID_PRESS; f->press = (uint8_t)d1; return; }
+    if (st == 0xB0 && d1 == 74) { f->said |= SAID_SLIDE; f->slide = (uint8_t)d2; return; }
+  }
+  /* (What is left for a channel without a note of this source's is nothing the engine keeps by the channel: a pedal,
+     a keyboard's wheels on channel 1, how far a bend goes.) */
+  midi_out(g, pad, st == 0xF0 ? status : st | (f->n ? f->out : ch), d1, d2);
+}
+
 static void play(glow *g, const cmd_t *c)
 {
   const glow_engine *e = g->rt;
   switch (c->op) {
-  case CMD_MIDI: e->g_midi(c->x, c->y, c->z); break;
-  case CMD_MIDI_PAD: e->g_midi_pad(c->x, c->y, c->z); break;
-  case CMD_POST: e->g_post(c->x, c->y, c->z); break;
+  case CMD_MIDI: midi_in(g, c->src, 0, c->x, c->y, c->z); break;
+  case CMD_MIDI_PAD: midi_in(g, c->src, 1, c->x, c->y, c->z); break;
+  case CMD_SOURCE: source_off(g, c->src); g->gone[c->src] = c->x == 0; break;
+  case CMD_POST:
+    e->g_post(c->x, c->y, c->z);
+    if (c->x == PE_LINK_LOST) for (int s = 0; s < GLOW_SOURCES; s++) for (int ch = 0; ch < 16; ch++) { if (g->finger[s][ch].n) finger_left(g, &g->finger[s][ch]); g->finger[s][ch].said = 0; }
+    break;
   case CMD_SET: e->g_set(c->x, c->y, c->v); break;
   case CMD_SLOT: {                                    /* a sound into a slot, or the slot empty: what it held, and a
                                                          sound the engine refuses, go back to the screens' thread */
@@ -543,8 +673,7 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
     const int32_t end = done + q;
     int i = 0;
     for (; i < g->rt_n && g->rt_ev[i].offset < end; i++) {
-      if (g->rt_ev[i].pad) e->g_midi_pad(g->rt_ev[i].status, g->rt_ev[i].d1, g->rt_ev[i].d2);
-      else e->g_midi(g->rt_ev[i].status, g->rt_ev[i].d1, g->rt_ev[i].d2);
+      midi_in(g, 0, g->rt_ev[i].pad, g->rt_ev[i].status, g->rt_ev[i].d1, g->rt_ev[i].d2);
       played++;
     }
     if (i) { g->rt_n -= i; memmove(g->rt_ev, g->rt_ev + i, (size_t)g->rt_n * sizeof g->rt_ev[0]); }

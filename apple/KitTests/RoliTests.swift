@@ -31,7 +31,7 @@ final class PretendPort {
     guard let wire = glow_sx_new() else { throw XCTSkip("no memory for a pretend instrument") }
     self.wire = wire
     context = UnsafeMutablePointer<glow_au_source>.allocate(capacity: 1)
-    context.initialize(to: glow_au_source(g: nil, port: 0, pad: 0, sx: wire))
+    context.initialize(to: glow_au_source(g: nil, port: 0, from: 0, pad: 0, sx: wire))
     let c = context
     var d: MIDIEndpointRef = 0
     var status = MIDIDestinationCreateWithProtocol(client, name as CFString, ._1_0, &d) { list, _ in
@@ -175,6 +175,24 @@ final class RoliTests: XCTestCase {
     XCTAssertTrue(spin(5, []) { source(.lightpad) == nil && source(.lumi) == nil }, "their ports gone, they leave the list")
   }
 
+  /// A block a person renamed: its port says no more than "block", its serial says Lightpad.
+  func testALightpadWithANameOfItsOwn() throws {
+    var client: MIDIClientRef = 0
+    let made = MIDIClientCreateWithBlock("pretend instrument" as CFString, &client, nil)
+    guard made == noErr else { throw XCTSkip("Core MIDI gives this test no client (\(made))") }
+    defer { MIDIClientDispose(client) }
+    let pad = try PretendPort(client: client, name: "Night Block PRTD", it: pretend_pad())
+    defer { pad.close(); pretend_free(pad.it) }
+    guard let engine = GlowEngine(sampleRate: 48_000) else { return XCTFail("the engine did not open") }
+    guard let midi = GlowMIDI(engine: engine) else { throw XCTSkip("Core MIDI gives the app's own class no client") }
+    func source() -> GlowMIDI.Source? { midi.sources.first { $0.name.hasSuffix("PRTD") } }
+    spin(1, [pad]) { source() != nil }
+    guard source() != nil else { throw XCTSkip("the pretend instrument's port is not among Core MIDI's sources here") }
+    let lit = spin(40, [pad]) { source()?.kind == .lightpad && source()?.shows == .lit }
+    XCTAssertTrue(lit, "known by its serial and lit within 40 s: \(source()?.detail ?? "gone") (heard \(pad.heard), answered \(pad.answered))")
+    XCTAssertEqual(String(cString: pretend_bad(pad.it)), "", "it got nothing it must never get")
+  }
+
   /// The names the instruments come with, and what each is taken for.
   func testInstrumentsAreKnownByTheirNames() {
     XCTAssertEqual(GlowMIDI.kind(of: "Lightpad BLOCK 6VGS"), .lightpad)
@@ -183,6 +201,7 @@ final class RoliTests: XCTestCase {
     XCTAssertEqual(GlowMIDI.kind(of: "LUMI Keys BLOCK"), .lumi)
     XCTAssertEqual(GlowMIDI.kind(of: "ROLI Piano M"), .lumi)
     XCTAssertEqual(GlowMIDI.kind(of: "Seaboard BLOCK"), .surface)
+    XCTAssertEqual(GlowMIDI.kind(of: "Night Block"), .surface)       // (a name of a person's own: asked what it is)
     XCTAssertEqual(GlowMIDI.kind(of: "KeyStep 37"), .keyboard)
   }
 }

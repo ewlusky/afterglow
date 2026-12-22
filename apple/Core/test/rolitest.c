@@ -219,7 +219,7 @@ static void test_pad(void)
     OK(glow_pad_state(r.lp) == GLOW_PAD_OFF && glow_pad_shows(r.lp) == GLOW_SHOWS_NOTHING && r.changes == ch + 1
        && glow_pad_info(r.lp, GLOW_PAD_TOLD_LINK) == 0 && glow_pad_info(r.lp, GLOW_PAD_TOLD_SLIDE) == 0,
        "unplugged: the playing engine no longer takes its channels for fingers"); }
-  OK(!r.pad->bad[0], "never a program saved as the pad's default, never a write outside its program area, never a keyboard's setting (%s)", r.pad->bad[0] ? r.pad->bad : "none");
+  OK(!r.pad->bad[0] && !r.pad->topos, "never a program saved as the pad's default, never a write outside its program area, never a keyboard's setting (%s)", r.pad->bad[0] ? r.pad->bad : "none");
   rig_close(&r);
 
   /* a pad that answers nothing; a pad that takes no program */
@@ -389,6 +389,125 @@ static void test_both(void)
   rig_close(&r);
 }
 
+/* ---- a pad that goes silent with our grid on it, and comes back ------------------------------------------------------ */
+static void test_silent(void)
+{
+  rig_t r; rig_open(&r, 1, 0, 0); glow_pad_attach(r.lp, r.now); until_pad(&r, GLOW_PAD_ON, 8000); run(&r, 300, 1);
+  fp_let_go(r.pad); memset(r.pad->mem, 0, sizeof r.pad->mem); r.pad->silent = 1;       /* it started anew: its memory is empty */
+  run(&r, 7000, 1);
+  OK(glow_pad_state(r.lp) != GLOW_PAD_ON && glow_pad_shows(r.lp) != GLOW_SHOWS_LIT, "a pad that starts anew with its port still there: seven silent seconds, and it is no longer taken for lit");
+  run(&r, 20000, 1);
+  OK(glow_pad_shows(r.lp) == GLOW_SHOWS_PLAYS, "silent on: given up");
+  r.pad->silent = 0; fp_ack(r.pad, 0);
+  until_pad(&r, GLOW_PAD_ON, 12000); run(&r, 300, 1);
+  OK(glow_pad_shows(r.lp) == GLOW_SHOWS_LIT && r.pad->running && same(&r) && !r.pad->bad[0], "heard again, it is set up again and has the grid");
+  rig_close(&r);
+}
+
+/* ---- what is on a cable ---------------------------------------------------------------------------------------------- */
+typedef struct { glow_cable *c; fchain f; glow_sx *in; } crig_t;
+static void crun(rig_t *r, crig_t **cs, int n, int ms)
+{
+  uint8_t m[GLOW_SX_MAX]; int k;
+  for (int t = 0; t < ms; t += 10) {
+    r->now += 10;
+    for (int i = 0; i < n; i++) {
+      crig_t *x = cs[i]; outq_t *q[3] = { &x->f.out, x->f.pad ? &x->f.pad->out : 0, x->f.keys ? &x->f.keys->out : 0 };
+      if (x->f.pad) fp_at(x->f.pad, r->now);
+      for (int j = 0; j < 3; j++) if (q[j]) { for (int a = 0; a < q[j]->n; a++) carry(x->in, q[j]->m[a], q[j]->len[a]); q[j]->n = 0; }
+      while ((k = glow_sx_take(x->in, m, sizeof m)) > 0) glow_cable_rx(x->c, m, k, r->now);
+      for (int a = 0; a < 8 && (k = glow_cable_next(x->c, r->now, m, sizeof m)) > 0; a++) fc_receive(&x->f, m, k, r->now);
+      const int f = glow_cable_tick(x->c, r->now, 4);
+      if (f & GLOW_PAD_SIDE) { r->sides++; r->sel = (r->sel + 1) % 4; glow_view(r->g, r->sel); }
+      if (f & GLOW_PAD_CHANGED) r->changes++;
+    }
+  }
+}
+static int pad_lit(const crig_t *x) { glow_pad *p = glow_cable_pad(x->c); return p && glow_pad_shows(p) == GLOW_SHOWS_LIT; }
+static int keys_lit(const crig_t *x) { glow_keys *k = glow_cable_keys(x->c); return k && glow_keys_shows(k) == GLOW_SHOWS_LIT; }
+static void cable_open(rig_t *r, crig_t *x, int src, int named, fpad *p, fkeys *k)
+{
+  memset(x, 0, sizeof *x);
+  x->c = glow_cable_new(r->g, r->lp, src, named); x->in = glow_sx_new(); x->f.pad = p; x->f.keys = k;
+  glow_cable_attach(x->c, r->now);
+}
+static void cable_close(crig_t *x) { glow_cable_free(x->c); glow_sx_free(x->in); }
+static float fingers(glow *g) { static float s[1024], l[4800], rr[4800]; glow_render(g, l, rr, 4800, 0); while (glow_snapshot(g, s, 1024)) { } return s[3]; }
+static void test_cable(void)
+{
+  rig_t r; crig_t a, b; crig_t *one[1] = { &a }, *two[2] = { &a, &b };
+  if (!rig_open(&r, 1, 1, 38)) { OK(0, "an engine for a cable"); return; }
+  /* a LUMI on the cable, a Lightpad snapped onto it */
+  cable_open(&r, &a, 2, GLOW_CABLE_LUMI, r.pad, r.keys); a.f.keys_first = 1; r.pad->index = 11;
+  crun(&r, one, 1, 12000);
+  OK(glow_cable_blocks(a.c) == 2 && pad_lit(&a) && keys_lit(&a), "a LUMI on the cable with a Lightpad snapped onto it: both lit through one port");
+  OK(r.pad->running && same(&r) && K(22) == 1 && K(20) == 0 && !r.pad->bad[0] && !r.keys->bad[0] && !a.f.wrong,
+     "each got its own, by its own number, and nothing of the other's (pad: %s; keys: %s)", r.pad->bad[0] ? r.pad->bad : "none", r.keys->bad[0] ? r.keys->bad : "none");
+  { glow_block k; OK(glow_cable_block(a.c, 1, &k) && k.kind == GLOW_BLOCK_LIGHTPAD && k.index == 11 && k.battery == 20 && !strcmp(k.serial, "LPMTESTPAD000001") && !glow_cable_block(a.c, 2, &k), "the app can say which: the Lightpad's serial and its battery"); }
+  { const int sides = r.sides; fk_mode_button(r.keys); crun(&r, one, 1, 1500); fk_mode_button(r.keys); crun(&r, one, 1, 1500);
+    OK(r.sides == sides && r.sel == 0, "the LUMI's own mode button (its setting 20, the number of the pad's grid) is not the pad's side button");
+    fp_press(r.pad, 1); crun(&r, one, 1, 80); fp_press(r.pad, 0); crun(&r, one, 1, 600);
+    OK(r.sides == sides + 1 && same(&r), "the pad's is: the next track"); }
+  /* the pad taken off with a finger down, then snapped on again */
+  glow_midi_from(r.g, GLOW_PORT_MIDI, 2, 0, 0, 0x91, 60, 100);
+  const float down = fingers(r.g);
+  { const int before = r.keys->sets_n;
+    a.f.pad = 0; fc_topology(&a.f, r.now); crun(&r, one, 1, 300);
+    OK(!glow_cable_pad(a.c) && glow_pad_shows(r.lp) == GLOW_SHOWS_NOTHING && keys_lit(&a) && down == 1.0f && fingers(r.g) == 0.0f, "the pad taken off with a finger down: it is gone at once, its note lets go, the LUMI stays lit");
+    fp_let_go(r.pad); memset(r.pad->mem, 0, sizeof r.pad->mem); a.f.pad = r.pad; r.pad->index = 12; fc_topology(&a.f, r.now); crun(&r, one, 1, 9000);
+    OK(pad_lit(&a) && same(&r) && keys_lit(&a) && r.keys->sets_n == before && !a.f.wrong, "and snapped on again, with another number: the grid is on it again, nothing written to the LUMI"); }
+  { const int asked = a.f.asked; crun(&r, one, 1, 61000); OK(a.f.asked - asked == 2 && pad_lit(&a), "a minute on, what is there was asked twice"); }
+  glow_cable_detach(a.c, r.now);
+  OK(!glow_cable_pad(a.c) && !glow_cable_keys(a.c) && glow_cable_blocks(a.c) == 0, "unplugged: nothing there");
+  cable_close(&a); rig_close(&r);
+
+  /* a pad that takes no program tells its side button by its setting 20; a pad that goes silent beside a LUMI that talks on */
+  rig_open(&r, 1, 1, 38); cable_open(&r, &a, 2, GLOW_CABLE_LUMI, r.pad, r.keys); a.f.keys_first = 1; r.pad->index = 11; r.pad->no_ack = 1;
+  crun(&r, one, 1, 14000);
+  { const int plays = glow_cable_pad(a.c) && glow_pad_shows(r.lp) == GLOW_SHOWS_PLAYS;
+    fk_mode_button(r.keys); crun(&r, one, 1, 1500);
+    OK(plays && r.sides == 0, "a snapped pad that takes no program: the LUMI's mode button is still not its side button");
+    fp_press(r.pad, 1); crun(&r, one, 1, 1000); OK(r.sides == 1, "its own still is"); }
+  cable_close(&a); rig_close(&r);
+  rig_open(&r, 1, 1, 38); cable_open(&r, &a, 2, GLOW_CABLE_LUMI, r.pad, r.keys); a.f.keys_first = 1; r.pad->index = 11;
+  crun(&r, one, 1, 12000); r.pad->silent = 1;
+  for (int i = 0; i < 80; i++) { fk_mode_button(r.keys); crun(&r, one, 1, 100); }
+  OK(keys_lit(&a) && !pad_lit(&a), "a snapped pad gone silent is noticed, though the LUMI on the same cable talks on");
+  cable_close(&a); rig_close(&r);
+
+  /* the other way round, and the LUMI taken off */
+  rig_open(&r, 1, 1, 38); cable_open(&r, &a, 2, GLOW_CABLE_LIGHTPAD, r.pad, r.keys);
+  crun(&r, one, 1, 12000);
+  OK(pad_lit(&a) && keys_lit(&a) && same(&r) && !r.pad->bad[0] && !r.keys->bad[0], "a Lightpad on the cable with a LUMI snapped onto it: both lit");
+  { const int packets = r.pad->packets; a.f.keys = 0; fc_topology(&a.f, r.now); crun(&r, one, 1, 1000);
+    OK(!glow_cable_keys(a.c) && pad_lit(&a) && r.pad->packets == packets, "the LUMI taken off: the pad stays as it is, nothing is loaded again"); }
+  cable_close(&a); rig_close(&r);
+
+  /* a Lightpad a person gave a name of their own; a port that never tells; a Seaboard */
+  rig_open(&r, 1, 0, 0); cable_open(&r, &a, 2, GLOW_CABLE_ROLI, r.pad, 0);
+  crun(&r, one, 1, 9000);
+  OK(pad_lit(&a) && same(&r) && !r.pad->bad[0], "a Lightpad whose name does not say so is known by its serial, and lit");
+  cable_close(&a); rig_close(&r);
+  rig_open(&r, 1, 0, 0); cable_open(&r, &a, 2, GLOW_CABLE_LIGHTPAD, r.pad, 0); a.f.no_topology = 1;
+  crun(&r, one, 1, 12000);
+  OK(pad_lit(&a) && a.f.asked == 4, "a port named Lightpad that never tells what is on it: asked four times, lit by its name");
+  cable_close(&a); rig_close(&r);
+  rig_open(&r, 1, 0, 0); cable_open(&r, &a, 2, GLOW_CABLE_ROLI, 0, 0); a.f.seaboard = 1;
+  crun(&r, one, 1, 5000);
+  { glow_block k; OK(glow_cable_block(a.c, 0, &k) && k.kind == GLOW_BLOCK_SEABOARD && !glow_cable_pad(a.c) && !glow_cable_keys(a.c) && a.f.asked == 1 && !a.f.wrong, "a Seaboard Block: asked what it is, then left alone"); }
+  cable_close(&a); rig_close(&r);
+
+  /* two Lightpads, a cable each: one is driven; when it goes, the other is */
+  rig_open(&r, 1, 0, 0); { fpad *second = (fpad *)malloc(sizeof *second); fp_init(second, PROGRAM, PROGRAM_N);
+    cable_open(&r, &a, 2, GLOW_CABLE_LIGHTPAD, r.pad, 0); cable_open(&r, &b, 3, GLOW_CABLE_LIGHTPAD, second, 0);
+    crun(&r, two, 2, 9000);
+    OK(pad_lit(&a) && !glow_cable_pad(b.c) && second->sets_n == 0, "two Lightpads: the first has the grid, the second keeps its own");
+    glow_cable_detach(a.c, r.now); crun(&r, two, 2, 9000);
+    OK(pad_lit(&b) && second->running && !second->bad[0], "the first unplugged: the second gets it");
+    cable_close(&a); cable_close(&b); free(second); }
+  rig_close(&r);
+}
+
 /* ---- threads: SysEx in on one thread, taken on another ---------------------------------------------------------------- */
 static glow_sx *TS; static _Atomic uint32_t t_sent, t_taken; static _Atomic int t_stop;
 static void nap(long ns) { struct timespec t = { 0, ns }; nanosleep(&t, 0); }
@@ -437,7 +556,7 @@ int main(int argc, char **argv)
     FILE *f = fopen(argv[2], "rb");
     if (!f) { fprintf(stderr, "rolitest: no %s\n", argv[2]); return 2; }
     PROGRAM_N = (int)fread(program, 1, sizeof program, f); fclose(f); PROGRAM = program;
-    test_sx(); test_pad(); test_keys(); test_both();
+    test_sx(); test_pad(); test_keys(); test_both(); test_silent(); test_cable();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
   }

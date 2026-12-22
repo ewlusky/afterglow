@@ -91,7 +91,20 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   grid and the LUMI's mode, 5 the Lightpad's key and the LUMI's transpose), so each driver only talks to what it knows
   to be its own kind, by its port's name and, for the LUMI, by what it answers.
 
-A source is taken for a Lightpad when its name has "lightpad" in it, for a LUMI when it has "lumi" or "piano m".
+- **What is on a cable** (`glow_cable`). Blocks that are snapped together share one port, and a person can rename a
+  block. So every port with one of ROLI's names is asked what is on it (their topology: each block's serial says what
+  it is, and the number its messages carry), and the Lightpad and the LUMI there are each driven by their own number.
+  Until a port has told, its name decides: "lightpad" in it, or "lumi" or "piano m". What is there is asked again twice
+  a minute, and a block taken off lets its notes go.
+- **A Lightpad that goes silent** with our grid on it (it started anew, its link stalled) for six seconds is set up
+  again, as soon as it is heard.
+
+**Several instruments at once.** Every MPE instrument counts its fingers from channel 2, and the engine keeps a finger's
+glide, press and slide by its channel: a Lightpad and a LUMI played together would bend each other's notes. So each
+source has a number (`glow_midi_from`), and its fingers get channels of the engine's that no other source is on
+(`glowcore.c` `midi_in`). One instrument alone plays exactly as before, to the last bit; two sound as with their
+channels kept apart by hand (`glowtest unit` holds both). ALL NOTES OFF from one, or its cable pulled, lets only its own
+notes go. Two blocks on one cable still share its channels.
 
 ## A person's own sounds
 
@@ -278,8 +291,9 @@ bit-identical to the page's.
 
 - Anything on a real iPhone or iPad: latency, load, Bluetooth.
 - A real Lightpad or LUMI through Core MIDI. Both drivers have run on the real instruments, but from a Windows PC by
-  cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS, and a
-  Lightpad snapped onto a LUMI (one port, two blocks: the LUMI is found, the Lightpad is not driven).
+  cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS.
+- A Lightpad and a LUMI snapped together, on the real ones. Both light up through one port with the pretend pair, made
+  from ROLI's own sources; how the two share the port's channels for their fingers is not known.
 - More than one person's packs. Both readers have read the owner's twenty (on his PC, where they stayed: 167 sounds
   that play, the same in both to the last bit, also when given less memory), and made-up ones. Sounds whose samples
   lie in another zip of the library are left out by both.

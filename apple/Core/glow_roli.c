@@ -132,13 +132,22 @@ struct glow_pad {
   int have, have_n, have_kit; uint32_t have_fill[25];   /* the screen on the pad */
   int up, side;                         /* the side button's counts, as last read */
   int set, rel;                         /* what the playing engine was told of the pad */
+  uint32_t t_link, t_heard;             /* when it was last linked; when it last said anything */
+  int again;                            /* times it was linked afresh since it last showed the grid */
+  int index;                            /* its number on a cable with other blocks, -1: alone on it (glow_cable) */
+  const void *cable;                    /* the cable that has it (glow_cable), 0 none */
 };
+#define PAD_SILENT_MS 6000u             /* it answers something a few times a second: silent this long, it went or started anew
+                                           (ROLI's own host gives a block up after as long) */
+#define PAD_AGAIN_MS 5000u              /* a pad given up that is heard again is tried again: this long after it was last */
+#define PAD_REFUSED_MS 30000u           /* linked if it had answered nothing, this long if it had taken no program; twice as
+                                           long each time (32 times at most) */
 
 glow_pad *glow_pad_new(glow *g)
 {
   glow_pad *p = (glow_pad *)calloc(1, sizeof *p);
   if (!p) return 0;
-  p->g = g; p->e = glow_ui_(g); p->shown = -1;
+  p->g = g; p->e = glow_ui_(g); p->shown = -1; p->index = -1;
   return p;
 }
 void glow_pad_free(glow_pad *p) { free(p); }
@@ -152,7 +161,7 @@ static void pad_engine(glow_pad *p, int set, int rel)
 static void pad_link(glow_pad *p, uint32_t ms)
 {
   p->e->g_pad_link(1, ms);
-  p->have = 0; p->shown = -1; p->last = ms; p->painted_any = 0;
+  p->have = 0; p->shown = -1; p->last = ms; p->painted_any = 0; p->t_link = ms; p->t_heard = ms;
   p->up = p->e->g_pad_info(GPAD_UP_N); p->side = p->e->g_pad_info(GPAD_SIDE_N);
 }
 static void pad_awake(glow_pad *p, uint32_t ms)
@@ -163,19 +172,39 @@ static void pad_awake(glow_pad *p, uint32_t ms)
 void glow_pad_attach(glow_pad *p, uint32_t ms)
 {
   if (p->on) return;
-  p->on = 1;
+  p->on = 1; p->again = 0;
   pad_link(p, ms);
 }
 void glow_pad_detach(glow_pad *p, uint32_t ms)
 {
   if (!p->on) return;
   p->e->g_pad_link(0, ms);
-  p->on = 0;
+  p->on = 0; p->index = -1;
   pad_engine(p, 0, 0);
+}
+static int pad_try_again(const glow_pad *p, uint32_t ms)
+{
+  const uint32_t since = ms - p->t_link; const int twice = p->again < 5 ? p->again : 5;
+  if (p->e->g_pad_info(GPAD_STATE) == AGRID_FAIL) return since >= PAD_REFUSED_MS << twice;
+  return p->e->g_pad_info(GPAD_ANSWERS) == APAD_ASK_NO && since >= PAD_AGAIN_MS << twice;
+}
+static int is_blocks(const uint8_t *m, int n)        /* a whole message of one of ROLI's blocks */
+{
+  return n >= 13 && m[0] == 0xF0 && !m[1] && m[2] == 0x21 && m[3] == 0x10 && m[4] == 0x77 && m[n - 1] == 0xF7 && (m[5] & 0x40);
 }
 void glow_pad_rx(glow_pad *p, const uint8_t *msg, int n, uint32_t ms)
 {
   if (!p->on || n <= 0 || n > 256) return;
+  if (is_blocks(msg, n)) {
+    if (p->index >= 0 && (msg[5] & 0x3F) != p->index) return;     /* another block's, relayed on the same cable: its
+                                                                      settings have the same numbers and other meanings */
+    p->t_heard = ms;
+    if (pad_try_again(p, ms)) {
+      p->again++;
+      p->e->g_pad_link(0, ms); pad_link(p, ms);
+      return;
+    }
+  }
   memcpy(p->e->g_pad_io(), msg, (size_t)n);
   p->e->g_pad_rx(n, ms);
 }
@@ -186,6 +215,8 @@ int glow_pad_next(glow_pad *p, uint32_t ms, uint8_t *out, int cap)
   int n = p->e->g_pad_tick(ms);
   if (n <= 0 || n > cap) return 0;
   memcpy(out, p->e->g_pad_io(), (size_t)n);
+  if (p->index >= 0 && n > 5) out[5] = (uint8_t)(p->index & 0x3F);   /* (the driver writes to block 0, the one on the
+                                                                         cable; the checksum does not cover the number) */
   return n;
 }
 /* the screen's grid on the pad (app.c's gw_grid, lightpad.js's paint): pad 0 is top left, the grid's row 0 at the
@@ -219,6 +250,11 @@ int glow_pad_tick(glow_pad *p, uint32_t ms, int tracks)
   if (p->on) {
     pad_awake(p, ms);
     st = p->e->g_pad_info(GPAD_STATE);
+    if (st == AGRID_ON && ms - p->t_heard >= PAD_SILENT_MS) {     /* gone quiet with our grid on it: linked afresh */
+      p->e->g_pad_link(0, ms); pad_link(p, ms);
+      st = p->e->g_pad_info(GPAD_STATE);
+    }
+    if (st == AGRID_ON) p->again = 0;
     if (st != AGRID_ON) p->have = 0;
     else if (!p->painted_any || ms - p->painted >= 40u) { p->painted = ms; p->painted_any = 1; pad_paint(p, tracks); }   /* (25 times a second) */
     /* the side button: AFTERGLOW GRID reports it pressed and let go; ROLI's own program changes its grid with it */
@@ -607,4 +643,171 @@ int32_t glow_keys_has(const glow_keys *k, int item)
   if (item == GLOW_LUMI_BRIGHTNESS) return k->brightness;
   if (i >= 0) { const int32_t v = keys_has(k, i); return v == K_NONE ? GLOW_KEYS_UNKNOWN : v; }
   return m >= 0 ? k->scheme[m] : GLOW_KEYS_UNKNOWN;
+}
+
+/* ==== what is on a cable ========================================================================================== */
+/* ROLI's blocks snap together, and only one of them is on the cable (or the air): the others' messages go through it.
+   Its topology names them all, each with its serial, whose first letters say what it is whatever a person named it,
+   and the number its messages carry. As ROLI's own host does (roli_blocks_basics ConnectedDeviceGroup): asked up to
+   four times a second apart, again every half a minute, and a list that cannot be whole is not believed. */
+#define CB_ASK_MS 1000u
+#define CB_ASKS 4
+#define CB_AGAIN_MS 30000u
+struct glow_cable {
+  glow *g; glow_pad *pad;
+  glow_keys *keys; int keys_on;
+  int src, named, on, changed;
+  int pad_first;                        /* the Lightpad is the block on the cable, as far as is known */
+  int asks; uint32_t t_link, t_ask, t_known, t_last;
+  int known, n, next_n, next_links;     /* its blocks; the ones of a list on its way in, and its connections */
+  glow_block block[GLOW_BLOCKS], next[GLOW_BLOCKS];
+};
+glow_cable *glow_cable_new(glow *g, glow_pad *pad, int src, int named)
+{
+  glow_cable *c = (glow_cable *)calloc(1, sizeof *c);
+  if (!c) return 0;
+  c->g = g; c->pad = pad; c->src = src; c->named = named;
+  return c;
+}
+static int cable_has_pad(const glow_cable *c) { return c->pad && c->pad->cable == c; }
+static void cable_notes_off(glow_cable *c) { glow_source(c->g, c->src, 0); glow_source(c->g, c->src, 1); }
+static void cable_pad_off(glow_cable *c, uint32_t ms)
+{
+  if (!cable_has_pad(c)) return;
+  glow_pad_detach(c->pad, ms);
+  c->pad->cable = 0; c->changed = 1;
+}
+static void cable_keys_off(glow_cable *c, uint32_t ms)
+{
+  if (!c->keys_on) return;
+  glow_keys_detach(c->keys, ms);
+  c->keys_on = 0; c->changed = 1;
+}
+void glow_cable_free(glow_cable *c)
+{
+  if (!c) return;
+  if (cable_has_pad(c)) cable_pad_off(c, c->pad->last);
+  glow_keys_free(c->keys);
+  free(c);
+}
+static const glow_block *cable_find(const glow_cable *c, int kind)
+{
+  for (int i = 0; i < c->n; i++) if (c->block[i].kind == kind) return &c->block[i];
+  return 0;
+}
+/* the drivers follow what is there: by its name until it told, then by what it told */
+static void cable_follow(glow_cable *c, uint32_t ms)
+{
+  const glow_block *pad = cable_find(c, GLOW_BLOCK_LIGHTPAD), *lumi = cable_find(c, GLOW_BLOCK_LUMI);
+  const int want_pad = c->known ? pad != 0 : c->named == GLOW_CABLE_LIGHTPAD;
+  const int want_keys = c->known ? lumi != 0 : c->named == GLOW_CABLE_LUMI;
+  if (!want_pad && cable_has_pad(c)) { cable_pad_off(c, ms); cable_notes_off(c); }
+  if (want_pad && c->pad && !c->pad->cable) { c->pad->cable = c; c->pad_first = 1; glow_pad_attach(c->pad, ms); c->changed = 1; }
+  if (cable_has_pad(c)) {
+    const int index = c->known && c->n > 1 ? pad->index : -1, first = !c->known || pad == &c->block[0];
+    if (index != c->pad->index) {                     /* another block was snapped on or taken off, or it moved along */
+      if (!first || !c->pad_first) { glow_pad_detach(c->pad, ms); glow_pad_attach(c->pad, ms); }   /* (the one on the
+                                                         cable is the same pad by either number: nothing starts anew) */
+      c->pad->index = index; c->changed = 1;
+    }
+    c->pad_first = first;
+  }
+  if (!want_keys) { if (c->keys_on) { cable_keys_off(c, ms); cable_notes_off(c); } return; }
+  if (c->keys_on && lumi && glow_keys_state(c->keys) != GLOW_KEYS_ASKING
+      && (glow_keys_info(c->keys, GLOW_KEYS_INDEX) != lumi->index || strcmp(glow_keys_serial(c->keys), lumi->serial))) cable_keys_off(c, ms);
+  if (!c->keys_on) {
+    if (!c->keys) c->keys = glow_keys_new(c->g);
+    if (c->keys) { glow_keys_attach(c->keys, ms); c->keys_on = 1; c->changed = 1; }
+  }
+}
+void glow_cable_attach(glow_cable *c, uint32_t ms)
+{
+  if (c->on) return;
+  c->on = 1; c->known = 0; c->n = 0; c->asks = 0; c->next_n = 0; c->next_links = 0;
+  c->t_link = ms; c->t_last = ms; c->t_ask = ms - CB_ASK_MS;
+  cable_follow(c, ms);
+}
+void glow_cable_detach(glow_cable *c, uint32_t ms)
+{
+  if (!c->on) return;
+  cable_pad_off(c, ms); cable_keys_off(c, ms);
+  c->on = 0; c->known = 0; c->n = 0; c->changed = 1;
+}
+static int block_kind(const char *s)                 /* by its serial, as ROLI's host tells them */
+{
+  if (s[0] == 'L' && s[1] == 'P' && (s[2] == 'B' || s[2] == 'M')) return GLOW_BLOCK_LIGHTPAD;
+  if (s[0] == 'L' && s[1] == 'K' && s[2] == 'B') return GLOW_BLOCK_LUMI;
+  if (s[0] == 'S' && s[1] == 'B' && s[2] == 'B') return GLOW_BLOCK_SEABOARD;
+  return GLOW_BLOCK_OTHER;
+}
+static void cable_list(glow_cable *c, uint32_t ms)    /* a whole list came in */
+{
+  if (!c->next_n || c->next_links < c->next_n - 1) return;       /* (one that cannot be: it is asked for again) */
+  if (!c->known || c->n != c->next_n || memcmp(c->block, c->next, (size_t)c->next_n * sizeof c->block[0])) c->changed = 1;
+  memcpy(c->block, c->next, sizeof c->block);
+  c->n = c->next_n; c->known = 1; c->asks = 0; c->t_known = ms;
+}
+static void cable_read(glow_cable *c, const uint8_t *m, int n, uint32_t ms)
+{
+  if (!is_blocks(m, n) || cks(m + 6, n - 8) != m[n - 2]) return;
+  br_t r = { m + 6, n - 8, 0, 0 };
+  br_get(&r, 32);
+  const int t = (int)br_get(&r, 7);                   /* (a list is the first thing in its message, when there is one) */
+  if (t == 0x05) { cable_list(c, ms); return; }       /* the end of a list in several messages */
+  if (t != 0x01 && t != 0x04) return;
+  br_get(&r, 8);
+  const int nd = (int)br_get(&r, 7), nc = (int)br_get(&r, 8);
+  if (br_left(&r) < nd * (16 * 7 + 13) + nc * 24) return;
+  if (t == 0x01) { memset(c->next, 0, sizeof c->next); c->next_n = 0; c->next_links = 0; }
+  for (int d = 0; d < nd; d++) {
+    glow_block b; memset(&b, 0, sizeof b);
+    for (int i = 0; i < 16; i++) { const uint32_t ch = br_get(&r, 7); b.serial[i] = (char)(ch >= 32u && ch < 127u ? ch : '?'); }
+    b.index = (int32_t)br_get(&r, 7); b.battery = (int32_t)br_get(&r, 5); b.charging = (int32_t)br_get(&r, 1);
+    b.kind = block_kind(b.serial);
+    if (c->next_n < GLOW_BLOCKS) c->next[c->next_n++] = b;
+  }
+  c->next_links += nc;
+  if (nd < 6 && nc < 24) cable_list(c, ms);           /* (a full message: more follow, then the end) */
+}
+void glow_cable_rx(glow_cable *c, const uint8_t *msg, int n, uint32_t ms)
+{
+  if (!c->on) return;
+  cable_read(c, msg, n, ms);
+  cable_follow(c, ms);
+  if (cable_has_pad(c)) glow_pad_rx(c->pad, msg, n, ms);
+  if (c->keys_on) glow_keys_rx(c->keys, msg, n, ms);
+}
+int glow_cable_next(glow_cable *c, uint32_t ms, uint8_t *out, int cap)
+{
+  int n = 0;
+  if (!c->on || cap < 24) return 0;
+  if (ms - c->t_link >= K_FIRST_MS && ms - c->t_ask >= CB_ASK_MS && c->asks < CB_ASKS && (!c->known || ms - c->t_known >= CB_AGAIN_MS)) {
+    c->t_ask = ms; c->asks++;
+    return enc_topology(out);
+  }
+  if (cable_has_pad(c)) n = glow_pad_next(c->pad, ms, out, cap);
+  if (!n && c->keys_on) n = glow_keys_next(c->keys, ms, out, cap);
+  return n;
+}
+int glow_cable_tick(glow_cable *c, uint32_t ms, int tracks)
+{
+  int flags = 0;
+  if (c->on) {
+    if (ms - c->t_last > AWAY_MS) { c->asks = 0; c->t_known = ms - CB_AGAIN_MS; }
+    c->t_last = ms;
+    cable_follow(c, ms);
+    if (cable_has_pad(c)) flags |= glow_pad_tick(c->pad, ms, tracks);
+    if (c->keys_on && glow_keys_tick(c->keys, ms)) flags |= GLOW_PAD_CHANGED;
+  }
+  if (c->changed) { c->changed = 0; flags |= GLOW_PAD_CHANGED; }
+  return flags;
+}
+glow_pad *glow_cable_pad(const glow_cable *c) { return cable_has_pad(c) ? c->pad : 0; }
+glow_keys *glow_cable_keys(const glow_cable *c) { return c->keys_on ? c->keys : 0; }
+int glow_cable_blocks(const glow_cable *c) { return c->n; }
+int glow_cable_block(const glow_cable *c, int i, glow_block *out)
+{
+  if (i < 0 || i >= c->n) return 0;
+  *out = c->block[i];
+  return 1;
 }
