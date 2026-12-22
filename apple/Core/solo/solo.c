@@ -263,12 +263,8 @@ struct solo {
 #define LAW_MAIN 1.0033f        /* LAW level: saw and pulse stand this much taller than a sub wave before its shaper (measured: 1.0705 x the shaped sine) */
 #define LAW_LOWCUT 30.0         /* LAW low cut: one pole, 2.68 dB down at 32.7 Hz, 0.83 at 65.4 (measured on a saw at key 24) */
 #define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
-#define LAW_DRIVE_MOST 7.943f   /* LAW drive: what comes out is made up by 2 / drive, but by no more than 18 dB: below -12 dB of drive the level falls with it (at -30 dB the filter costs 12.04 dB) */
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
-#define LAW_FILT_IN 1.0f        /* LAW filter: how hard a 100 % wave hits the first stage at 0 dB drive */
-#define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (the pass band falls as 1/(1 + 4 Res); peaks at Res 50 to 95 % fit 4.035 to 0.3 dB, the faint whistle at exactly 100 % fits 4.02) */
-#define LAW_FILT_PASS 2.0f      /* LAW filter: with the filter on the pass band stands 6.02 dB higher, in every mode, at every drive from -12 to +18 dB (a full sine comes out 5.64 dB up: the rest is the press that follows) */
-#define LAW_CUT_TOP 17740.0     /* LAW filter: the cutoff's ceiling (Cutoff 84 and 96 st sound alike; fitted stage = 73 st) */
+#define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (read: k = 4.03 Res, held to 0..32; measured before: peaks at Res 50 to 95 % fit 4.035 to 0.3 dB) */
 #define LAW_AMP_IN 0.1253f      /* LAW amp: how hard a 100 % sine hits the amp at 0 dB (measured from its third harmonic) */
 #define LAW_RAMP_TIME (8.0 / 9.0) /* LAW ramp: its wait and rise run 8/9 of the time set, in ms and in beats alike (rise 0.3, 0.5, 2 s, wait 0.2 s: 0.889 to 0.894) */
 #define LAW_VELGLIDE_TAU 0.5     /* LAW strike glide: its time constant is half the time set (100 ms: 50 ms, read on three notes) */
@@ -498,14 +494,19 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   /* the filter */
   v->filt_on = pt->base[P_FiltPwr] != 0;
   v->lca = (float)(1 - exp(-2 * PI * LAW_LOWCUT / osr)); v->fca = (float)(1 - exp(-2 * PI * LAW_FILT_CUT / osr));
-  v->filt.bk = (float)(1 - exp(-1 / (LAW_FILT_BIAS_T * osr)));
   double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + V[P_CutoffLfo] * lfo + V[P_CutoffEnv] * env;
   double fc = V[P_Tune] * pow(2, (LAW_CUT_REF - 69 + cst) / 12);
-  if (fc < 5) fc = 5; if (fc > LAW_CUT_TOP) fc = LAW_CUT_TOP;
-  double tg = tan(PI * fc / (2 * osr)); float g = (float)(2 * tg / (1 + tg));
+  if (fc < 5) fc = 5;
+  /* LAW filter (read): c = cutoff / the voice rate, held to 0.2; a = 1 - exp(-2 pi c); the stage's gain is a times a
+     short polynomial in a, and P(a) takes the place of 1 - 0.75 g^2 on the way back */
+  double cc = fc / osr; if (cc > 0.2) cc = 0.2;
+  double fa = 1 - exp(-2 * PI * cc); float g = (float)(fa * (0.99155 + 0.111105 * fa - 0.131474 * fa * fa + 0.393442 * fa * fa * fa));
+  double fp = 1.00175 - 0.0635353 * fa - 0.0408209 * fa * fa - 0.22 * fa * fa * fa;
   int mode = (int)(V[P_FiltMode] + 0.5); if (mode < 0) mode = 0; if (mode >= FM_COUNT) mode = FM_COUNT - 1;
   memcpy(v->c, so_fmodes[mode].c, sizeof v->c);
-  v->k = (float)(LAW_FILT_K * clampd(V[P_Res], 0, 1.5)); v->drive = (float)clampd(so_dbgain(V[P_FiltDrive]), 0, 1000) * LAW_FILT_IN; { double lk = clampd(V[P_FiltLeak], 0, 1); v->leak = (float)(lk * lk * lk); }   /* LAW leak: the bare wave, as it goes in, added at the cube of the control (measured: 5, 10, 25, 50 % = -78.1, -60.0, -36.1, -18.1 dB, flat, no turn) */
+  { double kk = LAW_FILT_K * V[P_Res]; if (kk < 0) kk = 0; if (kk > 32) kk = 32; v->k = (float)(0.4 * kk * fp); }      /* LAW filter (read): k = 4.03 Res, held to 0..32 (Res is not held at 109 %: the rings at 110, 120, 130 % differ in pitch as the model says) */
+  v->drive = (float)clampd(so_dbgain(V[P_FiltDrive]), 0, 1000);
+  { double lk = clampd(V[P_FiltLeak], 0, 1); v->leak = (float)(lk * lk * lk); }   /* LAW leak: the bare wave, as it goes in, added at the cube of the control (measured: 5, 10, 25, 50 % = -78.1, -60.0, -36.1, -18.1 dB, flat, no turn) */
   /* the amp */
   float amp = (float)(clampd(so_dbgain(V[P_Amp]), 0, 100) * v->aenv.y) * LAW_AMP_IN;
   double pan = clampd(V[P_Pan], -1, 1), lev = clampd(so_dbgain(V[P_Level]), 0, 100) * LAW_OUT / LAW_AMP_IN;
@@ -568,9 +569,10 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
     if (v->filt_on) {
       float d = v->drive;                                   /* LAW drive: what goes in is raised and what comes out lowered by the same, down to about -12 dB; below that only what goes in falls */
       float xd = x * d; v->filt.dc[0] += v->fca * (xd - v->filt.dc[0]); xd -= v->filt.dc[0];
-      y = filt_run(&v->filt, xd, v->g, v->k, v->c, v->fca) * (d * LAW_DRIVE_MOST > LAW_FILT_PASS ? LAW_FILT_PASS / d : LAW_DRIVE_MOST);
+      y = filt_read(&v->filt, xd * 0.5f, v->g, v->k, v->c, v->fca) * (d * 8 > 2 ? 2 / d : 8);      /* LAW filter (read): in at drive / 2, the mix doubled, made up by 2 / drive up to 8 */
       { float a = LAW_FOLLOW_OVER * fabsf(y), p = v->filt.p * LAW_FOLLOW_FALL; if (a > p) p += LAW_FOLLOW_RISE * (a - p); v->filt.p = p; if (p > 1) y /= p; }
-      y = y / (1 + LAW_FILT_KINK * fabsf(y)); v->filt.dc[2] += v->fca * (y - v->filt.dc[2]); y -= v->filt.dc[2]; y += v->leak * x;
+      { float w = y > 16 ? 16 : y < -16 ? -16 : y; y = w - w * fabsf(w) * (1.f / 32); }                  /* LAW filter (read): out = 8 Q(w / 8) */
+      v->filt.dc[2] += v->fca * (y - v->filt.dc[2]); y -= v->filt.dc[2]; y += v->leak * x;
     }
     y = tanhf(y * v->amp);                                  /* LAW amp: the amp's own overdrive, */
     { float a = fabsf(y); if (a > LAW_AMP_KNEE) { a = a < 2 * LAW_AMP_TOP - LAW_AMP_KNEE ? a - (a - LAW_AMP_KNEE) * (a - LAW_AMP_KNEE) / (4 * (LAW_AMP_TOP - LAW_AMP_KNEE)) : LAW_AMP_TOP; y = y < 0 ? -a : a; } }   /* then a ceiling it bends into */
