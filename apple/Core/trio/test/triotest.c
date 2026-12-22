@@ -231,15 +231,26 @@ int main(void) {
         }
       }
       check(worst < 0.0001, "Fat gives the code reader's numbers (L4, H2, N4, B4)", "LAW fat", worst); }
-    /* the comb +VeD at Res 75 %, tuned to 523 Hz: +6.97 dB on its pitch, -4.48 dB half way to the next peak (784 Hz),
-     * as H = C L z / (1 - g C L z) gives with the law's numbers */
-    { const char *comb = "Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=+VeD:Comb;Filt1Res=75 %;Filt1Scale=+12.0000 st";
+    /* the comb +VeD at Res 75 %, tuned to 523 Hz, at Drive -30 dB (below its bend, as the lab's takes): +6.84 dB on its
+     * pitch, -4.44 dB half way to the next peak (784 Hz), each less the 30 dB, as H = C L z / (1 - g C L z) gives with
+     * the law's numbers (g = 1.06 x 0.75^2) */
+    { const char *comb = "Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=+VeD:Comb;Filt1Res=75 %;Filt1Scale=+12.0000 st;Filt1Drive=-30 dB";
       memcpy(dry, play(sine, 72, 0.1, 1.5, 1.6, 0), sizeof dry); x = play(comb, 72, 0.1, 1.5, 1.6, 0);
       d = db(part(x, C5, 0.8, 200), part(dry, C5, 0.8, 200));
-      check(fabs(d - 6.97) < 0.5, "comb +VeD at Res 75 % lifts its own pitch", "LAW comb", d);
+      check(fabs(d - 6.84 + 30) < 0.5, "comb +VeD at Res 75 % lifts its own pitch", "LAW comb", d);
       memcpy(dry, play(sine, 79, 0.1, 1.5, 1.6, 0), sizeof dry); x = play(comb, 79, 0.1, 1.5, 1.6, 0);
       d = db(part(x, 783.990872, 0.8, 200), part(dry, 783.990872, 0.8, 200));
-      check(fabs(d + 4.48) < 0.5, "comb +VeD at Res 75 % lowers what falls between its peaks", "LAW comb", d); }
+      check(fabs(d + 4.44 + 30) < 0.5, "comb +VeD at Res 75 % lowers what falls between its peaks", "LAW comb", d); }
+    /* past 100 % the comb rings on its own (feedback 1.06 x Res^2 passes 1), held by the bend on what goes into its
+     * delay; turned over (-Ve) its loop is half as long, so it still rings at its cutoff, with odd overtones only
+     * (`comb/-Ve res 110`) */
+    { const char *cb = "Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=-Ve:Comb;Filt1Key=0 %;Filt1Scale=+12.0000 st";
+      char c90[256], c110[256]; double q1, p0, p1, p2, p3;
+      snprintf(c90, sizeof c90, "%s;Filt1Res=90 %%", cb); snprintf(c110, sizeof c110, "%s;Filt1Res=110 %%", cb);
+      x = play(c90, 48, 0.1, 1.5, 1.6, 0); q1 = part(x, C5, 0.8, 200) + 1e-12;
+      x = play(c110, 48, 0.1, 1.5, 1.6, 0);
+      p1 = part(x, C5, 0.8, 200), p0 = part(x, C5 / 2, 0.8, 100), p2 = part(x, 2 * C5, 0.8, 400), p3 = part(x, 3 * C5, 0.8, 600);
+      check(p1 > 100 * q1 && p1 > 30 * p0 && p1 > 30 * p2 && p3 > 0.2 * p1, "a -Ve comb past 100 % rings at its cutoff, odd overtones", "LAW comb -Ve", db(p1, q1)); }
     /* MgX's feedback clip stands off its middle: a fresh voice swells low at once and the swell dies with the cut after
      * the filter (64 ms), whatever goes in (`filter/MgX L4 res N`, `ring/MgX moved by osc 3`) */
     { x = play("Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:MgX;Filt1Res=60 %", 60, 0.1, 1.5, 1.6, 0);

@@ -66,8 +66,20 @@
 #ifndef LAW_COMB_T              /* the comb's loop, the filter in it included, against the cutoff's period */
 #define LAW_COMB_T 0.9927
 #endif
-#ifndef LAW_COMB_G              /* its feedback against Res */
-#define LAW_COMB_G 0.804
+#ifndef LAW_COMB_G              /* its feedback against Res: G x Res^P */
+#define LAW_COMB_G 1.06
+#endif
+#ifndef LAW_COMB_P
+#define LAW_COMB_P 2.0
+#endif
+#ifndef LAW_COMB_SAT            /* the bend on what is written into the delay (0: none) */
+#define LAW_COMB_SAT 2.3
+#endif
+#ifndef LAW_COMB_N              /* its knee: 0 tanh, else v / (1 + |v|^N)^(1/N) */
+#define LAW_COMB_N 4
+#endif
+#ifndef LAW_COMB_NEG            /* the -Ve modes' loop against the +Ve ones' */
+#define LAW_COMB_NEG 0.5
 #endif
 #ifndef LAW_COMB_D              /* D's low-pass against the cutoff */
 #define LAW_COMB_D 3.805
@@ -228,16 +240,23 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
      * 47 Hz that also sits in the loop, so H = C L z / (1 - g C L z). D's loop filter is a one-pole low-pass 3.8 x the
      * cutoff; the loop with it lasts 0.993 of the cutoff's period; the feedback was +0.603 at 75 %, taken here as
      * 0.804 x Res; gain in = Drive. -Ve feeds back turned over. L's and H's filters (here a low-pass at the cutoff and
-     * a high-pass at half of it) and the plain modes' length are guesses until the group `comb` is read */
+     * a high-pass at half of it) are guesses (`comb` L and H takes still 5-10 dB off; asked of the code reader).
+     * LAW comb feedback (`combg` on `+VeD res 25..95`: 0.066, 0.267, 0.597, 0.942): 1.06 x Res^2, so it passes 1 near
+     * 97 % and the comb rings on its own above. LAW comb bend (`judgev`, `comb` res 110 and drive takes): what is
+     * written into the delay bends as v / (1 + |v|^4)^(1/4) at 2.3; theirs rings at 110 % as a square at the
+     * cutoff's pitch (odd overtones 9.3, 13.5, 16.6 dB under: a square's), and at Drive +18 it holds its level,
+     * rising as the oscillators' slow offset dies away. LAW comb -Ve (the judge's lag, half the period at every
+     * cutoff): the -Ve modes' loop is half as long, so turned over it still rings at the cutoff, odd overtones only.
+     * 88 `comb` takes 8.4 -> 4.3 dB; +Ve, +VeD, -Ve, -VeD within 1.2-1.7 dB (were 5.9-7.0) */
     int m = mode & 3; double t;
     fe = hz < fs / (TR_COMB_N - 4) ? fs / (TR_COMB_N - 4) : hz > 0.45 * fs ? 0.45 * fs : hz;
     f->chp = m == 3; f->ca = 0;
     if (m) { double fd = m == 1 ? LAW_COMB_D * fe : m == 2 ? fe : 0.5 * fe; if (fd > 0.45 * fs) fd = 0.45 * fs; t = tan(TR_PI * fd / fs); f->ca = t / (1 + t); }
-    t = LAW_COMB_T * fs / fe;
+    t = (mode >= 4 ? LAW_COMB_NEG : 1.0) * LAW_COMB_T * fs / fe;
     if (m == 1 || m == 2) t -= atan(fe / (m == 1 ? LAW_COMB_D * fe : fe)) / (2 * TR_PI) * fs / fe;   /* the low-pass's own lag */
     f->cn0 = t; f->fe = fe; f->fs = fs;
     f->cn = t < 2 ? 2 : t > TR_COMB_N - 4 ? TR_COMB_N - 4 : t;
-    f->cg = (mode >= 4 ? -1 : 1) * LAW_COMB_G * (r > 1.3 ? 1.3 : r);
+    f->cg = (mode >= 4 ? -1 : 1) * LAW_COMB_G * pow(r > 1.3 ? 1.3 : r, LAW_COMB_P);
     t = tan(TR_PI * LAW_COMB_CUT / fs); f->g = t / (1 + t);   /* the comb's low cut */
     f->gin = drive * LAW_COMB_GIN; return;
   } else { f->gin = 1; f->g = 0; return; }
@@ -291,7 +310,8 @@ static inline double tr_filt_run(tr_filt *f, double x) {
     d = f->cd[i0] + fr * (f->cd[(i0 + 1) & (TR_COMB_N - 1)] - f->cd[i0]);
     if (f->ca > 0) { double v = (d - f->s[0]) * f->ca, lp = v + f->s[0]; f->s[0] = lp + v; d = f->chp ? d - lp : lp; }
     { double v = (d - f->s[1]) * f->g, lp = v + f->s[1]; f->s[1] = lp + v; d -= lp; }
-    f->cd[f->cw] = (float)(x + f->cg * d); f->cw = (f->cw + 1) & (TR_COMB_N - 1);
+    { double w = x + f->cg * d; if (LAW_COMB_SAT > 0) { double v = w / LAW_COMB_SAT; w = LAW_COMB_SAT * (LAW_COMB_N > 0 ? v / pow(1 + pow(fabs(v), LAW_COMB_N), 1.0 / LAW_COMB_N) : tanh(v)); }
+      f->cd[f->cw] = (float)w; } f->cw = (f->cw + 1) & (TR_COMB_N - 1);
     return d;
   }
   if (f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
