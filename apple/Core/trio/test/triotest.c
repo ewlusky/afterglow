@@ -9,6 +9,7 @@
 #include "../trio_filter.h"
 #include "../trio_shaper.h"
 #include "../trio_dirt.h"
+#include "../trio_dice.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -436,6 +437,24 @@ int main(void) {
     x = play("Lfo1Rate=3 Hz;Lfo1SubRate=1;Lfo1SubRateMod2=2;ModSource1=Perf1+;Perf1=100 %;OscPitchMod1=+12.0000 st;ModSource0=Lfo1Sub\xc2\xb1", 60, 0.1, 1.5, 1.6, 0);
     for (int i = 0; i < (int)(1.6 * RATE); i++) worst = fmax(worst, fabs(x[i] - a[i]));
     check(worst < 1e-6, "a slot moves an LFO's sub rate: 1 moved all the way to 2 plays as 2", "LAW sub rate by a slot", worst);
+  }
+  /* the random sources (trio_dice.h): the code reader's rows from a fresh voice (trio-lab `questions/cypher2-q9-answer.md`,
+   * "Numbers to check a build with"): Rand1+, Rand2+, MRand1+, MRand2+ by note, Noise1 and Noise2 by block; VMRand is
+   * MRand's second column */
+  {
+    static const double ROW[6][8] = {
+      { 0.9958, 0.5747, 0.4964, 0.6061, 0.0418, 0.4036, 0.8912, 0.3040 }, { 0.6044, 0.5794, 0.4941, 0.4311, 0.5998, 0.5903, 0.4802, 0.4859 },
+      { 1.0000, 0.6491, 0.3731, 0.5034, 0.7895, 0.8327, 0.8612, 0.9460 }, { 0.4944, 0.4881, 0.6168, 0.5044, 0.8392, 0.6446, 0.7283, 0.6063 },
+      { 0.9916, 0.1493, -0.0072, 0.2122, -0.9163, -0.1928, 0.7825, -0.3919 }, { 0.2088, 0.1588, -0.0119, -0.1378, 0.1995, 0.1805, -0.0395, -0.0282 } };
+    tr_dice r, m, nz; double worst = 0;
+    tr_dice_load(&r); tr_dice_load(&m); tr_dice_load(&nz);
+    for (int n = 0; n < 8; n++) {
+      double m1, m2, u = tr_dice_draw(&r), p = tr_dice_pink(&r), w = tr_dice_draw(&nz), q = tr_dice_pink(&nz), got[6];
+      tr_dice_m(&m, &m1, &m2);
+      got[0] = u / 2 + 0.5; got[1] = p + 0.5; got[2] = m1 + 0.5; got[3] = m2 + 0.5; got[4] = w; got[5] = 2 * q;
+      for (int k = 0; k < 6; k++) worst = fmax(worst, fabs(got[k] - ROW[k][n]));
+    }
+    check(worst < 6e-5, "Rand, MRand and Noise give the reader's rows", "LAW dice", worst);
   }
   /* Rand1 (lab `source/twelve notes Rand1`, Rand1 at +-1 on +12 st): the original's first eight notes after a load, in
    * semitones from the key, read from its pitch; the n-th note draws 3n from a counter set when the engine loads */
