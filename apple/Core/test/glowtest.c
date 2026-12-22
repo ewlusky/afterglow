@@ -628,6 +628,70 @@ static double looped(int who, int *on_kit, int *on_keys, int *selected_after)
   glow_close(g);
   return loud;
 }
+/* The same judge over a long time: three players who never stop, each with four fingers of its own that glide, press
+   and slide, and the keyboard's own keys on channel 1 beside them; a made-up score from one seed, so both ways get the
+   same. how 0: every instrument a source with its track; 1: by hand, as stage(). -> the sound's hash (*peak: how loud
+   it got; *st: what the engine counted; *sent: the events given; *hung: voices that still sound three seconds after
+   every finger lifted) */
+static uint32_t soak(int how, double secs, double *peak, glow_stats *st, long *sent_out, int *hung)
+{
+  enum { TURN = 2400, FING = 4 };
+  static const int LOW[4] = { 0, 36, 48, 60 }, SPAN[4] = { 0, 16, 25, 25 };
+  static float snap[1024];
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = how ? glow_open(&cfg) : glow_open_views(&cfg, 3);
+  if (!g) return 0;
+  int note[4][FING + 1];                              /* the note each finger holds, 0: none ([0]: the keyboard's key on channel 1) */
+  uint32_t s = 20261222u; long sent = 0;
+  memset(note, 0, sizeof note);
+  glow_set(g, GS_SOUND, 0, 0); glow_set(g, GS_SOUND, 1, 5); glow_set(g, GS_SOUND, 2, 9);
+  glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, 2, 0);
+  if (!how) for (int k = S_LEFT; k <= S_RIGHT; k++) glow_source_track(g, k, SEAT[k]);
+  render(g, 4800);
+  heard_reset();
+  const long turns = (long)(secs * 48000.0 / TURN);
+#define SEND(status, d1, d2) do { const int st_ = (status); \
+    sent += how ? glow_midi(g, GLOW_PORT_MIDI, 0, pad, pad || (st_ & 15) ? st_ + APART[who] : st_, (d1), (d2)) \
+                : glow_midi_from(g, GLOW_PORT_MIDI, who, 0, pad, st_, (d1), (d2)); } while (0)
+  for (long t = 0; t < turns + 3; t++) {
+    const int closing = t >= turns;                   /* the last three turns: each player lifts every finger */
+    s = s * 1664525u + 1013904223u;
+    const int who = closing ? 1 + (int)(t - turns) : 1 + (int)((s >> 9) % 3u), pad = who != S_KEYS;
+    if (how) glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, SEAT[who], 0);
+    render(g, 32);
+    for (int k = 0, n = closing ? FING + 1 : 1 + (int)((s >> 13) % 3u); k < n; k++) {
+      s = s * 1664525u + 1013904223u;
+      const int f = closing ? k : pad ? 1 + (int)((s >> 8) % FING) : (int)((s >> 8) % (FING + 1u));
+      const int v = (int)((s >> 16) & 127u), act = (int)((s >> 23) % 8u);
+      if (pad && !f) continue;                        /* (a pad has no channel 1 key here) */
+      if (!note[who][f]) {
+        const int n2 = LOW[who] + (int)((s >> 4) % (unsigned)SPAN[who]);
+        int held = closing;
+        for (int j = 0; j <= FING; j++) held |= note[who][j] == n2;
+        if (held) continue;                           /* (no instrument sends one note from two fingers) */
+        if (f) { SEND(0xE0 | f, 0, 64); SEND(0xB0 | f, 74, v); }
+        SEND(0x90 | f, n2, 40 + (v & 63));
+        note[who][f] = n2;
+      } else if (closing || act >= 5) {
+        SEND(0x80 | f, note[who][f], 0);
+        note[who][f] = 0;
+      } else if (f && act < 2) SEND(0xE0 | f, (int)(s & 127u), 40 + (v % 48));     /* it glides: up to three quarters of its range */
+      else if (f && act < 4) SEND(0xD0 | f, v, 0);                                 /* it presses */
+      else if (f) SEND(0xB0 | f, 74, v);                                           /* it slides */
+    }
+    render(g, TURN - 32);
+  }
+#undef SEND
+  render(g, 3 * 48000);
+  const uint32_t sound = h1; const double top = pk;
+  while (glow_snapshot(g, snap, 1024)) { }
+  *hung = 0;
+  for (int v = 0, nv = (int)glow_get(g, GS_N_VOICES, 0); v < nv; v++) { const float *q = snap + 16 + v * 8; *hung += q[0] >= 0.0f && q[1] >= 0.0f && q[5] > 0.01f; }
+  glow_stats_read(g, st);
+  glow_close(g);
+  *peak = top; *sent_out = sent;
+  return sound;
+}
 static void staged(void)
 {
   glow_config cfg = { 48000.0f, 0, 0 };
@@ -644,6 +708,20 @@ static void staged(void)
     const double drums = looped(S_LEFT, &kit, &keyed, &sel), keys = looped(S_KEYS, &kit2, &keyed2, &sel2);
     OK(drums > 0.02 && kit > 0 && !keyed && sel == 2, "the left pad's drums laid into the kit's loop while the keys play over them and another track is selected: the loop plays the drums back (peak %.3f) and no key", drums);
     OK(keys >= 0.0 && keys < 1e-4 && !kit2 && !keyed2, "and with the keys alone during the take the loop is empty: a loop takes its own track's notes (peak %.6f)", keys); }
+  { /* ten minutes of it (GLOW_SOAK_SECS says how long: the sanitizers' builds and qemu take a minute) */
+    const char *env = getenv("GLOW_SOAK_SECS");
+    const double secs = env && atof(env) > 0 ? atof(env) : 600.0;
+    double loud = 0, loud2 = 0; glow_stats st, st2; long sent = 0, sent2 = 0; int hung = -1, hung2 = -1;
+    struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+    const uint32_t told2 = soak(0, secs, &loud, &st, &sent, &hung);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    const uint32_t hand2 = soak(1, secs, &loud2, &st2, &sent2, &hung2);
+    const double took = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
+    OK(told2 && told2 == hand2 && loud > 0.02, "three players for %.0f s, twelve fingers that glide, press and slide and the keyboard's own keys (%ld events): "
+       "to the last bit the engine's own sound with each one's track selected by hand, so no finger bent another's note (peak %.3f)", secs, sent, loud);
+    OK(sent > (long)(secs * 20.0) && st.dropped == 0 && sent2 == sent, "every one of those events was taken, none dropped (%llu dropped)", (unsigned long long)st.dropped);
+    OK(hung == 0 && hung2 == 0, "three seconds after the last finger lifted nothing sounds: no note hung (%d voices)", hung);
+    printf("     (those %.0f s were made in %.1f s: %.0f times as fast as they play, on this machine)\n", secs, took, took > 0 ? secs / took : 0.0); }
   /* views: so many screens' copies, each showing a track of its own */
   OK(glow_open_views(&cfg, 0) == 0 && glow_open_views(&cfg, GLOW_VIEWS + 1) == 0, "an engine of no view, or of more than %d, is refused", GLOW_VIEWS);
   { glow *a = glow_open_views(&cfg, 3), *more[16]; int got = 0, n = glow_engines();
