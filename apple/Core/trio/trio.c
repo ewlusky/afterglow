@@ -220,6 +220,13 @@ static void retempo(trio *t) {
     /* LAW past the end (statement 4; a depth written "!!1.5" was heard to sound as one at the top, lab `past`): a
        setting past its end stands at the end */
     t->nat0[p] = nat(t, p, tr_clamp(t->dom[p], t->lo[p], t->hi[p]));
+    /* LAW dB as written (lab `drive`, "... drive -40": the original passes the sound at -40 dB, where reading it as
+       silence put ours 19 to 23 dB off): a setting in dB is its own gain however low, and only -oo is silence; -40 dB is
+       the floor of a slot's line (LAW db scale), not of the setting */
+    if (tr_kind(p) == K_DB && pt->base[p].unit == U_PLAIN) {
+      double x = pt->base[p].v;
+      if (x > -HUGE_VAL && x >= tr_lo(p) && x <= tr_hi(p)) t->nat0[p] = pow(10, x / 20);
+    }
   }
   memset(t->moved, 0, sizeof t->moved);
   for (int i = 0; i < pt->nmods; i++) {
@@ -382,7 +389,10 @@ static void lfo_look(trio *t, tr_voice *v, double dt) {
         if (L->gate < 0.5f && x >= 0.5f) tr_lfo_restart(L);
         L->gate = x;
       }
-      tr_lfo_block(L, live, f * dt, tr_sub_ratio((int)N[l ? P_Lfo2SubRate : P_Lfo1SubRate]), V[l ? P_Lfo2Phase : P_Lfo1Phase],
+      /* LAW sub rate by a slot (a real preset whose touch moves its LFO's sub rate: its pitch moment to moment 16.6 ->
+         2.0 cents from the original's): a slot moves the sub's place in its list of ratios, to the nearest (nearest or
+         lower: that preset cannot tell) */
+      tr_lfo_block(L, live, f * dt, tr_sub_ratio((int)lround(V[l ? P_Lfo2SubRate : P_Lfo1SubRate])), V[l ? P_Lfo2Phase : P_Lfo1Phase],
                    (int)N[P0], (int)N[l ? P_Lfo2SubMode : P_Lfo1SubMode], V[l ? P_Lfo2Swing : P_Lfo1Swing], tr_lfo_k(V[l ? P_Lfo2Pw : P_Lfo1Pw]));
     }
     sv[S0] = L->out[LO_MAIN]; sv[S0 + 1] = L->out[LO_SUB];

@@ -40,7 +40,7 @@ static inline double tr_clamp(double x, double a, double b) { return x < a ? a :
 enum { TR_ENV_IDLE, TR_ENV_ATTACK, TR_ENV_DECAY, TR_ENV_RELEASE = 4 };
 typedef struct {
   int stage, loop, ls;          /* ls: where a looped one is in its round: 0 rising, 1 at the top, 2 falling */
-  double w, w0, wrel, time, lt, ft, y[EM_COUNT], yrel[EM_COUNT];
+  double w, w0, wrel, rrel, time, lt, ft, y[EM_COUNT], yrel[EM_COUNT];     /* rrel: R as the release began */
 } tr_env;
 #define LAW_ENV_END 1e-5        /* a release below this (-100 dB) is over */
 #define LAW_ENV_LOOP_JUMP 0.03  /* a looped envelope with an attack shorter than this starts again at the top */
@@ -73,7 +73,7 @@ static inline void tr_env_gate(tr_env *e, int on, int loop) {
     if (!w0) for (int m = 0; m < EM_COUNT; m++) e->y[m] = 0;
   }
   else if (e->stage && e->stage != TR_ENV_RELEASE) {
-    e->stage = TR_ENV_RELEASE; e->wrel = e->w; e->time = 0;
+    e->stage = TR_ENV_RELEASE; e->wrel = e->w; e->rrel = -1; e->time = 0;
     for (int m = 0; m < EM_COUNT; m++) e->yrel[m] = e->y[m];
   }
 }
@@ -124,7 +124,12 @@ static inline void tr_env_run(tr_env *e, double dt, double A, double D, double S
     break;
   }
   default: {                                            /* the release */
+    /* LAW release time held (a real preset whose key-up lift lengthens its amp's release: the original's release does
+       not follow the lift; that preset's fall 15.6 -> 9.3 dB from the original's): R is taken as the release begins,
+       from the slots as they stood a block before, and held */
     double x, most = 0;
+    if (e->rrel < 0) e->rrel = R;
+    R = e->rrel;
     e->time += dt; e->w = tr_pos(e->wrel - e->time / R); x = e->time / (R * fmax(e->wrel, 0.01));
     for (int m = 0; m < EM_COUNT; m++) { e->y[m] = e->yrel[m] * tr_env_fall(m, x); most = fmax(most, e->y[m]); }
     if (most <= LAW_ENV_END) tr_env_still(e);

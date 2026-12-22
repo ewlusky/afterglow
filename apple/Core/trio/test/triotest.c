@@ -417,8 +417,25 @@ int main(void) {
     x = play("AmpMod1=18.0000 dB;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.5, 1.6, 0); a1 = part(x, A4, 0.8, 40);
     x = play("Amp=-oo dB;AmpMod1=6.0000 dB;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.5, 1.6, 0); a2 = part(x, A4, 0.8, 40);
     check(fabs(db(a1, a0) - 21) < 0.3 && fabs(db(a2, a0) - 7) < 0.3, "a slot moves Amp in dB, -oo counted as -40 dB", "LAW db scale", db(a1, a0));
+    x = play("Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Scale=+48.0000 st;Filt1Drive=0.0000 dB", 69, 0.1, 1.5, 1.6, 0); a1 = part(x, A4, 0.8, 40);
+    x = play("Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Scale=+48.0000 st;Filt1Drive=-40.0000 dB", 69, 0.1, 1.5, 1.6, 0); a2 = part(x, A4, 0.8, 40) + 1e-12;
+    check(fabs(db(a2, a1) + 40) < 1, "a drive written at -40 dB is 40 dB down, not silence (only -oo is)", "LAW dB as written", db(a2, a1));
     x = play("OscPitchMod1=+12.0000 st;ModSource0=PlBend+", 69, 0.1, 1.5, 1.6, 0); f = freq(x, 0.8, 0.2);
     check(fabs(f - A4) < 0.5, "a bend's plus form is 0 at rest", "LAW bend plus", f);
+  }
+  /* a release keeps the time it began with: a slot from the key-up's lift does not lengthen it (a real preset); a slot
+   * moves an LFO's sub rate in its list of ratios (a real preset): 1 moved all the way to 2 plays as 2 */
+  {
+    static float a[MAXN]; double l0, l1, worst = 0;
+    x = play("AmpR=20 ms", 69, 0.1, 1.0, 1.2, 0); memcpy(a, x, sizeof a);
+    x = play("AmpR=20 ms;AmpRMod1=2 s;ModSource0=OffVel+", 69, 0.1, 1.0, 1.2, 0);
+    l0 = 0; l1 = 0;
+    for (int i = (int)(1.02 * RATE); i < (int)(1.06 * RATE); i++) { l0 += a[i] * a[i]; l1 += x[i] * x[i]; }
+    check(fabs(db(sqrt(l1) + 1e-12, sqrt(l0) + 1e-12)) < 0.5, "a release does not follow a slot fed by the key-up's lift", "LAW release time held", db(sqrt(l1) + 1e-12, sqrt(l0) + 1e-12));
+    x = play("Lfo1Rate=3 Hz;Lfo1SubRate=2;OscPitchMod1=+12.0000 st;ModSource0=Lfo1Sub\xc2\xb1", 60, 0.1, 1.5, 1.6, 0); memcpy(a, x, sizeof a);
+    x = play("Lfo1Rate=3 Hz;Lfo1SubRate=1;Lfo1SubRateMod2=2;ModSource1=Perf1+;Perf1=100 %;OscPitchMod1=+12.0000 st;ModSource0=Lfo1Sub\xc2\xb1", 60, 0.1, 1.5, 1.6, 0);
+    for (int i = 0; i < (int)(1.6 * RATE); i++) worst = fmax(worst, fabs(x[i] - a[i]));
+    check(worst < 1e-6, "a slot moves an LFO's sub rate: 1 moved all the way to 2 plays as 2", "LAW sub rate by a slot", worst);
   }
   /* Rand1 (lab `source/twelve notes Rand1`, Rand1 at +-1 on +12 st): the original's first eight notes after a load, in
    * semitones from the key, read from its pitch; the n-th note draws 3n from a counter set when the engine loads */
