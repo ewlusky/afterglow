@@ -189,7 +189,8 @@ int main(void) {
     memcpy(dry, play(sine, 24, 0.1, 1.5, 1.6, 0), sizeof dry);
     x = play("Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=50 %;Filt1Scale=+36 st", 24, 0.1, 1.5, 1.6, 0);
     d = db(part(x, LAW_C4_HZ / 8, 0.8, 20), part(dry, LAW_C4_HZ / 8, 0.8, 20));
-    check(fabs(d + 6.0) < 0.2, "Jpt L4 at Res 50 % holds its pass band down 6 dB", "LAW ladder gain", d);
+    /* 6 dB down, and 0.22 dB more from Jpt's 7.5 Hz low cut at 32.7 Hz */
+    check(fabs(d + 6.22) < 0.2, "Jpt L4 at Res 50 % holds its pass band down 6 dB", "LAW ladder gain", d);
   }
   /* other rates play the same note */
   {

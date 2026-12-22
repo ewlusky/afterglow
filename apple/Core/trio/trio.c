@@ -186,7 +186,7 @@ static void what_is_missing(trio *t) {
     if (b[f ? P_Filt2Pwr : P_Filt1Pwr].v == 0) continue;
     { int kind = (int)b[f ? P_Filt2Mode : P_Filt1Mode].v / FM_PER;
       if (kind == FT_COMB) todo(t, "the comb filter");
-      if (kind == FT_FAT) todo(t, "the Fat filter (plays as Svf)"); }
+      if (kind == FT_FAT && (int)b[f ? P_Filt2Mode : P_Filt1Mode].v % FM_PER >= FM_H2) todo(t, "the Fat filter's high-pass, peak and notch"); }
     if (b[f ? P_Filt2Res : P_Filt1Res].v > 1) todo(t, "a filter ringing on its own (resonance past 100 %)");
     if (b[f ? P_Filt2Fm3 : P_Filt1Fm3].v != 0) todo(t, "a filter moved by oscillator 3");
   }
