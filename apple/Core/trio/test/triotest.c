@@ -420,6 +420,30 @@ int main(void) {
     x = play("OscPitchMod1=+12.0000 st;ModSource0=PlBend+", 69, 0.1, 1.5, 1.6, 0); f = freq(x, 0.8, 0.2);
     check(fabs(f - A4) < 0.5, "a bend's plus form is 0 at rest", "LAW bend plus", f);
   }
+  /* Rand1 (lab `source/twelve notes Rand1`, Rand1 at +-1 on +12 st): the original's first eight notes after a load, in
+   * semitones from the key, read from its pitch; the n-th note draws 3n from a counter set when the engine loads */
+  {
+    static const double THEIRS[8] = { 11.90, 1.79, -0.08, 2.55, -11.01, -2.31, 9.39, -4.71 };
+    static float o[RATE * 7], r[RATE * 7];
+    const char *xml = preset("VoiceCount=6;OscPitchMod1=+12.0000 st;ModSource0=Rand1\xc2\xb1"); trio *t = trio_new(RATE);
+    double worst = 0; int n = (int)(8 * 0.8 * RATE), at = 0;
+    if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the Rand1 preset did not load\n"); exit(1); }
+    while (at < n) {
+      int k = at / (int)(0.8 * RATE), ph = at % (int)(0.8 * RATE), m = 400;
+      if (ph == (int)(0.1 * RATE)) trio_note_on(t, 1, 60, 1.0);
+      if (ph == (int)(0.4 * RATE)) trio_note_off(t, 1, 60, 0.5);
+      if (ph < (int)(0.1 * RATE) && (int)(0.1 * RATE) - ph < m) m = (int)(0.1 * RATE) - ph;
+      else if (ph >= (int)(0.1 * RATE) && ph < (int)(0.4 * RATE) && (int)(0.4 * RATE) - ph < m) m = (int)(0.4 * RATE) - ph;
+      else if (ph >= (int)(0.4 * RATE) && (int)(0.8 * RATE) - ph < m) m = (int)(0.8 * RATE) - ph;
+      trio_render(t, o + at, r + at, m); at += m; (void)k;
+    }
+    trio_free(t);
+    for (int k = 0; k < 8; k++) {
+      double f = freq(o, k * 0.8 + 0.25, 0.2), st = 12 * log2(f / LAW_C4_HZ);
+      if (fabs(st - THEIRS[k]) > worst) worst = fabs(st - THEIRS[k]);
+    }
+    check(worst < 0.05, "Rand1: every note's value as the original's, from the load on", "LAW Rand1", worst);
+  }
   /* analogue noise (trio_dirt.h): the code reader's numbers (trio-lab `questions/cypher2-q5-answer.md`, its last
    * tables: blocks of exactly 64 from step 0, at rest, x 1000), then a made-up voice with no oscillator */
   {

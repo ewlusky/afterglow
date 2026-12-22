@@ -196,7 +196,7 @@ struct trio {
   int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
   tr_chan ch[16]; float macro[5], wheel, breath, expr;
   tr_voice v[TR_MAXV];
-  unsigned clock, rng, altn; int lastkey, nheld, phase, blen;   /* phase: frames into a block of blen */
+  unsigned clock, rng, altn, dice; int lastkey, nheld, phase, blen;   /* phase: frames into a block of blen; dice: Rand1's */
   long song;                                        /* frames since the load: the song's clock ticks on it */
   int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
   tr_dec dec[4]; double hpa[2];
@@ -262,7 +262,7 @@ trio *trio_new(double rate) {
   trio *t = calloc(1, sizeof *t);
   if (!t) return 0;
   tables();
-  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60; t->fresh = 1;
+  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->dice = LAW_LFO_SEED; t->lastkey = 60; t->fresh = 1;
   for (int i = 0; i < 2; i++) t->hpa[i] = 1 - exp(-2 * TR_PI * (i ? LAW_LOWCUT2 : LAW_LOWCUT1) / (t->rate * TR_OS));
   for (int c = 0; c < 8; c++) {
     for (int k = 0; k < SP_N; k++) t->cp[c][k] = curve_param(c, CURVE_TAIL[k]);
@@ -300,6 +300,10 @@ int trio_load(trio *t, const char *xml, size_t len) {
     for (int i = 0; i < TR_MAXV; i++) for (int l = 0; l < 2; l++) tr_lfo_load(&t->v[i].lfo[l]);
     t->song = 0; t->phase = 0;
     /* LAW dirt: the noise's counter starts when the sound starts to run, and only voices that have played let it in */
+    /* LAW Rand1 (lab `source/Rand1 plus`, `Rand1 both`, `twelve notes Rand1`: all 16 notes to 1/1000): one counter, set
+       to the engine's seed when it loads, gives the n-th note after the load draw 3n; the other two draws of a note are
+       not known yet (Rand2 is not one of them) */
+    t->dice = LAW_LFO_SEED;
     tr_dirt_load(&t->dirt); tr_dirt_set(&t->dirt, tr_clamp(t->nat0[P_AnalogNoiseBal], 0, 1), tr_clamp(t->nat0[P_AnalogNoiseTone], 0, 1), t->rate * TR_OS);
     t->dirt_on = t->nat0[P_AnalogNoise] > 0 || t->moved[P_AnalogNoise];
     for (int i = 0; i < TR_MAXV; i++) { t->v[i].played = 0; t->v[i].dm = 0; t->v[i].dirt_amp = 0; t->v[i].dleft = -1; }
@@ -665,8 +669,10 @@ static int groups(const trio *t, int *uni) {
   *uni = U; return G;
 }
 static void group_start(trio *t, int g, int key, int ch, float vel, int first_key, int glide) {
-  int U, G = groups(t, &U); const double *N = t->nat0; float r0 = tr_rnd1(&t->rng), r1 = tr_rnd1(&t->rng);
+  int U, G = groups(t, &U); const double *N = t->nat0; float r0, r1 = tr_rnd1(&t->rng);
   (void)G;
+  r0 = (float)((double)(t->dice >> 9) / 4194304.0 - 1);
+  for (int k = 0; k < 3; k++) t->dice = t->dice * 196314163u + 907633515u;
   t->altn++;
   for (int u = 0; u < U; u++) {
     tr_voice *v = &t->v[g * U + u]; int was = v->active;
