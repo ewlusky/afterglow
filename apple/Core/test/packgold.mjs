@@ -563,9 +563,9 @@ function openPacksZip() {
   // set one: three samples that take turns on one key, a loop, two layers, a place in the stereo, a rate each; the
   // same sound twice, as FLAC and as a WAV (`sets` holds what it decodes against the WAV's own bytes)
   const hall = tone(9000, 2, 48000, 100, 0, 21), dry = [1, 2, 3].map((k) => tone(3000 + 100 * k, 1, 44100, 50 + k, 30, 30 + k)), soft = tone(5000, 1, 96000, 77, 0, 25);
-  E.push([`${A}${IN2}Set One/Set One.sfz`, '<group> lokey=0 hikey=47 pitch_keycenter=36 seq_length=3 loop_mode=one_shot\n' +
+  E.push([`${A}${IN2}Set One/Set One.sfz`, '<group> lokey=0 hikey=47 pitch_keycenter=36 seq_length=3 loop_mode=one_shot ampeg_release=0.5\n' +
     [1, 2, 3].map((k) => `<region> sample=turn${k}.flac seq_position=${k}\n`).join('') +
-    '<group> lokey=48 hikey=127 loop_mode=loop_continuous\n<region> sample=hall.flac pitch_keycenter=72 transpose=12 lovel=64 hivel=127 loop_start=1000 loop_end=8999 tune=-7 volume=-3.5 pan=-20\n' +
+    '<group> lokey=48 hikey=127 loop_mode=loop_continuous ampeg_release=2\n<region> sample=hall.flac pitch_keycenter=72 transpose=12 lovel=64 hivel=127 loop_start=1000 loop_end=8999 tune=-7 volume=-3.5 pan=-20\n' +
     '<region> sample=soft.flac pitch_keycenter=c4 lovel=0 hivel=63 offset=100 end=3999 loop_start=200 loop_end=3000\n<region> sample=lost.flac key=60\n<region> sample=hall.wav key=127 lovel=1 hivel=1\n']);
   dry.forEach((t, k) => E.push([`${A}${IN2}Set One/turn${k + 1}.flac`, flac(t)], [`${A}${IN2}Set One/turn${k + 1}.wav`, wavOf(t, 'i16')]));
   E.push([`${A}${IN2}Set One/hall.flac`, flac(hall)], [`${A}${IN2}Set One/hall.wav`, wavOf(hall, 'i16')], [`${A}${IN2}Set One/soft.flac`, flac(soft)], [`${A}${IN2}Set One/soft.wav`, wavOf(soft, 'i16')]);

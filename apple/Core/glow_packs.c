@@ -634,9 +634,25 @@ static void pack_done(glow_scan *sc, making *m, str id, int kind)
   p->id = p->name = pid; p->kind = kind;
   p->sounds = m->s; p->nsounds = m->n; p->skipped = m->skip; p->nskipped = m->nskip;
 }
+/* A zone of a set tuned by a preset's knobs (packs.js tuned): a sampler plays the sample of the key that sounds, not of
+   the key that is held, so a zone's keys move as its root does. The first and last zones keep the ends of the keyboard;
+   0 = no key reaches it any more. */
+typedef struct { double semis, cents; } tuning;
+static int tuned(glow_pzone *o, tuning t)
+{
+  if (t.semis != 0) {
+    o->lokey = o->lokey <= 0 ? 0 : o->lokey - t.semis; o->hikey = o->hikey >= 127 ? 127 : o->hikey - t.semis;
+    if (o->lokey > 127 || o->hikey < 0) return 0;
+    if (o->lokey < 0) o->lokey = 0;
+    if (o->hikey > 127) o->hikey = 127;
+    o->root -= t.semis;
+  }
+  if (t.cents != 0) o->tune += t.cents;
+  return 1;
+}
 /* a melodic sound's zones from an .sfz's regions: those whose sample is in the zip, and of samples that take turns the
-   first (a slot would play them all at once) */
-static glow_pzone *sfz_zones(glow_scan *sc, arena *a, int sfz, int *count, int *has_release, double *release)
+   first (a slot would play them all at once), tuned as the preset says; the release is the first's that says one */
+static glow_pzone *sfz_zones(glow_scan *sc, arena *a, int sfz, tuning how, int *count, int *has_release, double *release)
 {
   int nr = 0, n = 0;
   region *r = parse_sfz(a, text_of(sc, a, sfz), dir_of(name_of(sc, sfz)), &nr);
@@ -645,12 +661,14 @@ static glow_pzone *sfz_zones(glow_scan *sc, arena *a, int sfz, int *count, int *
   for (int i = 0; i < nr; i++) {
     int f = has(sc, r[i].sample);
     if (f < 0 || r[i].seq > 1) continue;
-    glow_pzone *o = &z[n++];
+    glow_pzone *o = &z[n];
     memset(o, 0, sizeof *o);
     o->file = f; o->lokey = r[i].lokey; o->hikey = r[i].hikey; o->root = r[i].root; o->lovel = r[i].lovel; o->hivel = r[i].hivel;
     o->tune = r[i].tune; o->vol = r[i].volume; o->off = r[i].offset;
     o->has_end = r[i].has_end; o->end = r[i].end; o->has_loop = r[i].has_loop; o->ls = r[i].ls; o->le = r[i].le;
     o->pad = GLOW_NONE; o->pcol = GLOW_NONE;
+    if (!tuned(o, how)) continue;
+    n++;
     if (!*has_release && r[i].has_release) { *has_release = 1; *release = r[i].release; }
   }
   *count = n;
@@ -788,7 +806,7 @@ static int module_set(str pre, int k, str *out, str *tag)
     }
   }
 }
-/* ---- sample sets by their id (packs.js setsById, idOf, knob, coarse, fine, tuned, equator2) ---- */
+/* ---- sample sets by their id (packs.js setsById, idOf, knob, coarse, fine, equator2) ---- */
 static void sets_by_id(glow_scan *sc)
 {
   int f = glow_zip_find(sc->z, "glowsets.txt");
@@ -850,26 +868,6 @@ static double knob(str pre, const char *id, int k, double none)
 static double coarse(str pre, const char *id, int k) { double v = jround(48 * knob(pre, id, k, 0)); return truthy(v) ? v : 0; }
 /* cents its fine knob adds: slow about the middle, 99 at either end */
 static double fine(str pre, const char *id, int k) { double v = knob(pre, id, k, 0); v = 99 * v * v * v; return truthy(v) ? v : 0; }
-/* A set tuned by a preset's knobs (packs.js tuned): a sampler plays the sample of the key that sounds, not of the key that
-   is held, so a zone's keys move as its root does. The first and last zones keep the ends of the keyboard; a zone that no
-   key reaches goes. Gives how many zones are left. */
-typedef struct { double semis, cents; } tuning;
-static int tuned(glow_pzone *z, int n, tuning t)
-{
-  int left = 0;
-  for (int i = 0; i < n; i++) {
-    glow_pzone o = z[i];
-    if (t.semis != 0) {
-      o.lokey = o.lokey <= 0 ? 0 : o.lokey - t.semis; o.hikey = o.hikey >= 127 ? 127 : o.hikey - t.semis;
-      if (o.lokey > 127 || o.hikey < 0) continue;
-      if (o.lokey < 0) o.lokey = 0;
-      if (o.hikey > 127) o.hikey = 127;
-    }
-    o.root -= t.semis; o.tune += t.cents;
-    z[left++] = o;
-  }
-  return left;
-}
 static int is_equator2(str head)                    /* /\sversion="2/ */
 {
   for (size_t at = 0; (at = find(head, LIT("version=\"2"), at)) != NPOS; at++) if (at > 0 && ws_before(head.p, at)) return 1;
@@ -958,8 +956,7 @@ static void noise_pack(glow_scan *sc, int man)
         continue;
       }
       int nz = 0, has_release = 0; double release = 0;
-      glow_pzone *z = sfz_zones(sc, oa, sfz, &nz, &has_release, &release);
-      nz = tuned(z, nz, how);
+      glow_pzone *z = sfz_zones(sc, oa, sfz, how, &nz, &has_release, &release);
       if (!nz) { skipped(sc, &m, name, LIT("its .sfz names no sample that is here")); continue; }
       glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
                              ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, z, nz);
@@ -1193,7 +1190,7 @@ static void sfz_sounds(glow_scan *sc, const int *list, int n, str zip_name)
     drop(oa);
     str name = base_of(name_of(sc, list[i]));
     if (endsi(name, LIT(".sfz"))) name.n -= 4;
-    glow_pzone *z = sfz_zones(sc, oa, list[i], &nz, &has_release, &release);
+    glow_pzone *z = sfz_zones(sc, oa, list[i], (tuning){ 0, 0 }, &nz, &has_release, &release);
     if (!nz) { skipped(sc, &m, name, LIT("its samples are not in the zip")); continue; }
     glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, LIT("")), LIT(""), LIT(""), 0x7199ffu, 0x6fe6ffu, z, nz);
     s->has_release = has_release; s->release = release;

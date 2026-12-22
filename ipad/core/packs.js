@@ -138,14 +138,15 @@ const fine = (pre, id) => { const v = knob(pre, id, 0); return 99 * v * v * v ||
 function tuned(regions, { semis, cents }) {
   const out = [];
   for (const r of regions) {
-    let { lokey, hikey } = r;
+    let { lokey, hikey, root } = r;
     if (semis) {
       lokey = lokey <= 0 ? 0 : lokey - semis; hikey = hikey >= 127 ? 127 : hikey - semis;
       if (lokey > 127 || hikey < 0) continue;
       if (lokey < 0) lokey = 0;
       if (hikey > 127) hikey = 127;
+      root -= semis;
     }
-    out.push({ ...r, lokey, hikey, root: r.root - semis, tune: r.tune + cents });
+    out.push({ ...r, lokey, hikey, root, tune: cents ? r.tune + cents : r.tune });
   }
   return out;
 }
