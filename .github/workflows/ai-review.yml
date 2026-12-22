@@ -51,8 +51,9 @@ jobs:
           plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
           plugins: "code-review@claude-plugins-official"
           prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number || inputs.pr }}"
-          # Sonnet runs the review; the plugin itself sends its bug hunters and checkers to Opus and its chores to
-          # Haiku. Set the repository variable AI_REVIEW_MODEL to change the first.
+          # Sonnet runs the review and must use the plugin's own agents (left alone it reviewed small diffs by itself);
+          # the plugin sends its bug hunters and checkers to Opus and its chores to Haiku. Set the repository variable AI_REVIEW_MODEL to change the first.
           claude_args: >-
             --model ${{ vars.AI_REVIEW_MODEL || 'claude-sonnet-5-5' }}
             --allowedTools "mcp__github_inline_comment__create_inline_comment"
+            --append-system-prompt "Run every step of the code-review command as written, whatever the size of the pull request: launch its separate review agents and its validation agents, and do not review the diff alone in their place. A pull request counts as already reviewed only if github-actions[bot] or claude has already posted a comment that starts with '## Code review' or an inline review comment."
