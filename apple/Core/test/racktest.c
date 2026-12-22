@@ -3,7 +3,7 @@
  * Every one of the 29 kinds, at its defaults, in a made-up preset: numbers only, the same in any blocks, the same after
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
- * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's click, gains and ring, the shifter's
+ * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
  * quarter turn. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
@@ -151,25 +151,24 @@ static void laws(void) {
     check(fabs(ol[lmax] - 0.5) < 0.01, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
-  /* FXverb: the click on its own side at 0.3838 (measured 0.384), (x / 50)^3 on Input Gain, the ring by Decay at middle pitches */
-  {
-    int n = (int)(3 * rate); float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
-    rack *r = with(rate, "FXverb", "VDSPFXpansionReverb", NULL);
-    double e1 = 0, e2 = 0;
-    l[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
-    snprintf(what, sizeof what, "FXverb: the click comes through at 0.3838 on its own side (%.4f) and not on the other (%.4f)", ol[0], orr[0]);
-    check(fabs(ol[0] - 0.3838) < 1e-4 && fabs(orr[0]) < 1e-6, what);
-    /* the ring: energy from 1 to 1.5 s against 1.5 to 2 s, all pitches (the loop's 1.06 s / -ln 0.6 = 2.07 s at the
-     * middle; the top rings shorter, so the whole falls a little faster) */
-    for (int i = (int)(1.0 * rate); i < (int)(1.5 * rate); i++) e1 += ol[i] * ol[i];
-    for (int i = (int)(1.5 * rate); i < (int)(2.0 * rate); i++) e2 += ol[i] * ol[i];
-    { double rt = 60 * 0.5 / (10 * log10(e1 / e2));
-      snprintf(what, sizeof what, "FXverb Decay 60 %%: rings 1.6 to 2.3 s (%.2f s)", rt); check(rt > 1.6 && rt < 2.3, what); }
-    rack_free(r);
-    r = with(rate, "FXverb", "VDSPFXpansionReverb", "Input Gain=25 %");
-    rack_render(r, l, rr, NULL, NULL, ol, orr, 64);
-    snprintf(what, sizeof what, "FXverb Input Gain 25 %%: an eighth (%.4f)", ol[0] / 0.3838);
-    check(fabs(ol[0] / 0.3838 - 0.125) < 1e-3, what);
+  /* FXverb, as the code reader wrote its network down: its own check numbers (one frame of 1 on the left and 0.25 on
+   * the right, all wet), at the frames the moving all-passes do not reach (the click itself, the first pass of the
+   * ring through both all-passes' straight paths, the first pair of early taps) and the energy before the ring's echoes */
+  for (int c = 0; c < 2; c++) {
+    int n = 20000, fa[5] = { 0, 4092, 4464, 15259, 16479 }, fb[3] = { 0, 1954, 2131 }, *f = c ? fb : fa, nf = c ? 3 : 5, ok = 1;
+    static const double wa[5][2] = { { 0.306508, 0.094627 }, { 0.051023, 0.051023 }, { 0.051023, 0.051023 }, { 0.028636, 0.007160 }, { 0.002165, 0.008661 } },
+                        wb[3][2] = { { 0.397794, 0.124615 }, { 0.116947, 0.116947 }, { 0.116947, 0.116947 } };
+    float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    rack *r = with(rate, "FXverb", "VDSPFXpansionReverb", c ? "Room Size=30 %;Decay=90 %;Density=90 %;Damping Gain=20 %;Damping Freq=80 %;Predelay=50 %"
+                                                             : "Room Size=75 %;Decay=60 %;Density=50 %;Damping Gain=50 %;Damping Freq=50 %;Predelay=0 %");
+    double e0 = 0, e1 = 0;
+    l[0] = 1; rr[0] = 0.25f; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    for (int i = 0; i < nf; i++) { const double *w = c ? wb[i] : wa[i]; if (fabs(ol[f[i]] - w[0]) > 2e-6 || fabs(orr[f[i]] - w[1]) > 2e-6) ok = 0; }
+    for (int i = 4000; i < 8000; i++) { e0 += ol[i] * ol[i]; e1 += orr[i] * orr[i]; }
+    if (!c && (fabs(e0 - 0.022752) > 2e-6 || fabs(e1 - 0.022752) > 2e-6)) ok = 0;
+    snprintf(what, sizeof what, "FXverb case %c: the reader's check numbers (frame 0: %.6f %.6f; frame %d: %.6f%s)", 'A' + c, ol[0], orr[0], f[1], ol[f[1]],
+             c ? "" : "; energy 4000-7999 0.022752 a side");
+    check(ok, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
   /* Flanger at Depth 0, no Feedback, Pos 5 ms: half the click one frame of 44.1 kHz late on its own side, then its

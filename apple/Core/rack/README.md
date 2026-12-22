@@ -46,12 +46,14 @@ in most kinds, while the Delay and TinCanVerb keep both at full up to the middle
 the original's null under -49 dB but for the highest corner and Res 95 %) is described in `rack_mod.c`; in the lab the
 player's song stands at beat 1 at a take's first frame. The Delay hears only its left input unless SumInput is on (then
 the two sides' mean), and its swung side sits at 0.5099 of the time up to a quarter of a second, coming back to a half by
-two thirds of a second (13 note lengths, to the frame). The FXverb is rebuilt from 56 takes: the first 340 ms of its
-late part do not feed back (the click on its own side, twenty taps whose sizes follow Density, a dense part), then a
-loop keeps Decay / 100 every 153 ms with a high shelf per round for the damping; every time goes with (Room Size + 11);
-the early part is 31 reflections that Predelay alone moves, by 120 ms x (Predelay / 100)^2; Input and Output Gain go
-as (x / 50)^3. Its lines move: 64 clicks a quarter second apart show every late tap after the first two swinging on
-one sine of 1.4945 Hz (each within a frame), so the taps swing as measured and the built lines with them.
+two thirds of a second (13 note lengths, to the frame). The FXverb is now the original's own network, as the
+lab's code reader wrote it down and its check numbers confirm (ours give every one to six places): a soft clip after
+each gain; an early part of two 16-tap lines that hear themselves; four fixed all-passes in front that never move on in
+memory and so are only a gain (why Density never spreads the click); a ring of four lines, each two all-passes and a
+plain delay, damped by two RBJ shelves after lines 2 and 4; and one sine, counted up in 32-bit floats that round down
+(1.49472 Hz from the song's start), swinging the eight all-passes by 2 % of their lengths, block by block. Its 58
+repeatable takes null at -41.6 dB (median; it was about -1 with our own built network), levels within 0.04 dB but one
+noise take that no render repeats; blocks that also end at the song's ticks, as the original's do, are worth 4.5 dB of it.
 
 Amber Chorus is read from saw takes, one impulse response per period of a 33 Hz saw, which shows each line's delay
 moment by moment: every Mode is its own chorus (1975 and 1977 three bucket-brigade lines with a wave each, 1981 three
@@ -107,7 +109,7 @@ right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the com
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-click, Input Gain and ring, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, the shifter's quarter
+check numbers, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, the shifter's quarter
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps
