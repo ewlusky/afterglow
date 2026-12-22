@@ -124,65 +124,78 @@ static void peq_set(rk_place *p) {
 const rk_fx rk_fx_pitcheq = { "PitchEQ", "VPitchEQ", peq_ctl, Q_N, eq_start, peq_set, eq_run, 0 };
 
 /* ================================================================= Amber Formants ============================ */
-/* Four resonant bands side by side after one high-pass at Freq1 (Q 1, the bilinear kind), one resonance for all, each
- * band with its own level; "Notch" turns the four into notches one after the other. Read from the cross-spectra of
- * saw takes (band 2 alone at every Res, at FreqScale -21..+22 st, at three levels), fitted as poles and zeros: a band is
- * a resonant high-pass (bilinear) into Chamberlin's resonant low-pass read one frame late, so the two sounding through
- * a zero-free top and two frames' delay (-57..-68 dB against each take, where the old trapezoid pair gave -28..-39).
- * With Res the two sections narrow and meet: at 0 % they sit at 0.73 and 1.33 of the frequency, almost critically
- * damped; by 85 % both are at it with damping 0.27. Between the measured points (0, 25, 50, 75, 85 %) straight lines;
- * above 85 % LAW (the 97 % take saturates, see below) the damping heads for zero at 100 %.
- * Open: the original saturates inside (a loud sine at 85 % is held near 0.78 with 3.4 % third overtone, so not at the
- * output); the four bands together do not add up as four single bands (the top band answers inverted and broad);
- * Notch's sections pass a whole turn of phase each and do not fit these forms. */
-#define FORM_NP 6
-static const double form_tab[FORM_NP][6] = {  /* Res %, gain, high-pass place and damping, low-pass place and damping */
-  { 0, 1.1271, 0.7338, 1.9548, 1.3349, 1.8646 }, { 25, 1.2393, 0.9280, 1.5150, 1.0673, 1.4684 },
-  { 50, 0.8553, 0.9680, 0.9892, 1.0274, 0.9743 }, { 75, 0.5011, 0.9918, 0.4718, 1.0058, 0.4697 },
-  { 85, 0.3809, 0.9988, 0.2763, 0.9996, 0.2575 }, { 100, 0.2006, 1.0, 0.004, 1.0, 0.004 } };
+/* As the lab's code reader read it (rack-q3; its model nulls 22 of 26 takes at -67 dB or better). Eight small sections
+ * of Chamberlin's filter, each saturating: low += w S(band); high = v - low - q band - (band - D(band)); band += w
+ * S(high), S(u) = u - u^3 / 36 + |u| u^3 / 432 on u held to -6..6 (flat at 3), D the Diode curve of Drive (so a loud
+ * band damps its own ringing). A section hands on its band, its high, or low + high (a notch), smoothed: out = now +
+ * (w / 4)(last frame's now - now), and every hand-over is a frame late. Inside the sound is 0.98387 of the recordings'.
+ *   - w0 = 2 pi r - (2 pi r)^3 / 24, r = Freq x FreqScale / rate (both through the original's 2^x) held to 0..0.22;
+ *     q0 = 2 - 2.04 Res held to -1..2; e = max(q0, 0) w0^2 / 6; w = w0 - e, q = q0 - e.
+ *   - A high-pass at Freq1 (q0 1, whatever Res) hears half the input at once; bands 1 to 3 are two band-pass sections
+ *     each after it, band 4 one, fed the high-pass's high of the frame before turned over. Each band's gain is
+ *     2 max(0, 1 - 2/3 Res)^2 x its Gain, held to 4; the wet sound is twice their sum.
+ *   - Notch: eight notch sections in a row, two at each Freq, the q of Res, the first hearing half the input; the wet
+ *     sound is twice the last one's.
+ *   - Power off hands the input through; the sections stand still. Set once a block, no glide. Not here: the analogue
+ *     noise (a quarter of the voice's, beside the input of every S), which the rack has no voice for. */
+#ifndef FORM_UNIT
+#define FORM_UNIT 0.98387
+#endif
 enum { A_WET, A_POWER, A_NOTCH, A_SCALE, A_F1, A_F2, A_F3, A_F4, A_RES, A_G1, A_G2, A_G3, A_G4, A_N };
 static const rk_ctl form_ctl[A_N] = { WET, ONOFF("Power", 1), ONOFF("Notch", 0), { "FreqScale", RK_ST, RT_LIN, -24, 24, 0, NULL },
   { "Freq1", RK_HZ, RT_LOG, 20, 20000, 300, NULL }, { "Freq2", RK_HZ, RT_LOG, 20, 20000, 900, NULL }, { "Freq3", RK_HZ, RT_LOG, 20, 20000, 2000, NULL }, { "Freq4", RK_HZ, RT_LOG, 20, 20000, 3500, NULL },
   { "Res", RK_PCT, RT_LIN, 0, 100, 85, NULL },
   { "Gain1", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain2", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain3", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain4", RK_DB, RT_DBOO, -60, 6, 0, NULL } };
-typedef struct { rk_svf pre[2], hp[2][4], nt[2][4]; rk_csvf lp[2][4]; float g[4]; int notch, on; } form_st;
+typedef struct { double lo, bd, now, o, hi; } form_sec;
+typedef struct { form_sec sec[2][8]; double w[8], q[8], g[4]; int notch, on; } form_st;
 RK_FITS(form_st);
+static void form_wq(double hz, double scale, double rate, double q0, double *w, double *q) {
+  double r = rk_clamp(rk_pow2(log2(hz > 1e-3 ? hz : 1e-3)) * scale / rate, 0, 0.22), w0 = 2 * RK_PI * r, e;
+  w0 -= w0 * w0 * w0 / 24; e = (q0 > 0 ? q0 : 0) * w0 * w0 / 6;
+  *w = w0 - e; *q = q0 - e;
+}
 static void form_set(rk_place *p) {
   form_st *s = RK_ST_OF(form_st, p); const float *v = p->v;
-  double res = rk_clamp(v[A_RES], 0, 100), scale = rk_st(v[A_SCALE]), t[6];
-  int i = 0;
-  while (i < FORM_NP - 2 && res > form_tab[i + 1][0]) i++;
-  for (int c = 1; c < 6; c++) {
-    double u = (res - form_tab[i][0]) / (form_tab[i + 1][0] - form_tab[i][0]);
-    t[c] = form_tab[i][c] + u * (form_tab[i + 1][c] - form_tab[i][c]);
-  }
+  double res = rk_clamp(v[A_RES] / 100.0, 0, 1), scale = rk_pow2(rk_clamp(v[A_SCALE], -48, 48) / 12.0), q0 = rk_clamp(2 - 2.04 * res, -1, 2);
+  double gr = 1 - 2.0 / 3.0 * res; gr = gr > 0 ? 2 * gr * gr : 0;
   s->notch = v[A_NOTCH] > 0.5f; s->on = v[A_POWER] > 0.5f;
-  for (int c = 0; c < 2; c++) rk_svf_set(&s->pre[c], v[A_F1] * scale, 1.0, p->rate);
-  for (int b = 0; b < 4; b++) {
-    double hz = v[A_F1 + b] * scale;
-    for (int c = 0; c < 2; c++) {
-      rk_svf_set(&s->hp[c][b], t[2] * hz, 1.0 / t[3], p->rate); rk_csvf_set(&s->lp[c][b], t[4] * hz, t[5], p->rate);
-      rk_svf_set(&s->nt[c][b], 0.9751 * hz, 1.0 / (t[3] < 0.05 ? 0.05 : t[3]), p->rate);
-    }
-    s->g[b] = (float)(t[1] * rk_lin(v[A_G1 + b]));
+  if (s->notch) for (int k = 0; k < 8; k++) form_wq(v[A_F1 + k / 2], scale, p->rate, q0, &s->w[k], &s->q[k]);
+  else {
+    static const int at[8] = { 0, 0, 0, 1, 1, 2, 2, 3 };   /* the high-pass, then bands 1 to 3 two sections each, band 4 one */
+    for (int k = 0; k < 8; k++) form_wq(v[A_F1 + at[k]], scale, p->rate, k ? q0 : 1.0, &s->w[k], &s->q[k]);
   }
+  for (int b = 0; b < 4; b++) { double g = gr * rk_lin(v[A_G1 + b]); s->g[b] = g > 4 ? 4 : g; }
 }
-static void form_start(rk_place *p) { form_set(p); }
+static void form_start(rk_place *p) { rk_diode_tables(); form_set(p); }
+static inline double form_S(double u) { double u3; if (u > 6) u = 6; else if (u < -6) u = -6; u3 = u * u * u; return u - u3 / 36 + fabs(u) * u3 / 432; }
+/* one frame of a section: kind 0 band, 1 high, 2 low + high */
+static inline void form_run1(form_sec *c, double v, double w, double q, int kind) {
+  double now;
+  c->lo += w * form_S(c->bd);
+  c->hi = v - c->lo - q * c->bd - (c->bd - rk_diode(c->bd));
+  c->bd += w * form_S(c->hi);
+  now = kind == 0 ? c->bd : kind == 1 ? c->hi : c->lo + c->hi;
+  c->o = now + 0.25 * w * (c->now - now); c->now = now;
+}
 static void form_run(rk_place *p, float *l, float *r, int n) {
   form_st *s = RK_ST_OF(form_st, p); float *io[2] = { l, r };
   if (!s->on) return;
-  for (int c = 0; c < 2; c++) for (int i = 0; i < n; i++) {
-    double x = io[c][i], lp, bp, hp, y = 0;
-    if (s->notch) { y = x; for (int b = 0; b < 4; b++) { rk_svf_run(&s->nt[c][b], y, &lp, &bp, &hp); y = lp + hp; } }
-    else {
-      rk_svf_run(&s->pre[c], x, &lp, &bp, &hp); x = hp;
-      for (int b = 0; b < 4; b++) {
-        double late = s->lp[c][b].lo;                       /* Chamberlin's low-pass as it stood a frame ago */
-        rk_svf_run(&s->hp[c][b], x, &lp, &bp, &hp); rk_csvf_run(&s->lp[c][b], hp, &lp, &bp, &bp);
-        y += s->g[b] * late;
+  for (int c = 0; c < 2; c++) {
+    form_sec *z = s->sec[c];
+    for (int i = 0; i < n; i++) {
+      double x = 0.5 * FORM_UNIT * io[c][i], in[8], y;
+      if (s->notch) {
+        in[0] = x; for (int k = 1; k < 8; k++) in[k] = z[k - 1].o;   /* each hears the one before as it was a frame ago */
+        for (int k = 0; k < 8; k++) form_run1(&z[k], in[k], s->w[k], s->q[k], 2);
+        y = z[7].o;
+      } else {
+        in[0] = x; in[1] = in[3] = in[5] = z[0].o; in[2] = z[1].o; in[4] = z[3].o; in[6] = z[5].o; in[7] = -z[0].hi;
+        form_run1(&z[0], in[0], s->w[0], s->q[0], 1);
+        for (int k = 1; k < 8; k++) form_run1(&z[k], in[k], s->w[k], s->q[k], 0);
+        y = s->g[0] * z[2].o + s->g[1] * z[4].o + s->g[2] * z[6].o + s->g[3] * z[7].o;
       }
+      io[c][i] = (float)(2 * y / FORM_UNIT);
     }
-    io[c][i] = (float)y;
   }
 }
 const rk_fx rk_fx_formants = { "Amber Formants", "VFilterString", form_ctl, A_N, form_start, form_set, form_run, 0 };

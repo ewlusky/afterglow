@@ -106,6 +106,11 @@ static inline double rk_bq_run(const rk_bq *c, rk_bqz *z, double x) {
   double y = c->b0 * x + z->z1; z->z1 = c->b1 * x - c->a1 * y + z->z2; z->z2 = c->b2 * x - c->a2 * y; return y;
 }
 enum { BQ_LP, BQ_HP, BQ_BP, BQ_NOTCH, BQ_PEAK, BQ_LOSHELF, BQ_HISHELF, BQ_AP, BQ_LP1, BQ_HP1 };
+/* the original's own curves, shared by kinds (rack_dirt.c): its Diode curve as Drive reads it (a place every 1/32,
+ * straight between, held at |u| = 31.94; rk_diode_tables first, once) and its cubic for 2^x, in plain numbers */
+void rk_diode_tables(void);
+double rk_diode(double u);
+double rk_pow2(double x);
 void rk_bq_set(rk_bq *c, int kind, double hz, double q, double db, double rate);
 static inline void rk_bq_flat(rk_bq *c) { c->b0 = 1; c->b1 = c->b2 = c->a1 = c->a2 = 0; }
 double rk_bq_gain(const rk_bq *c, double hz, double rate);        /* what it does to a sine of hz, as a factor */

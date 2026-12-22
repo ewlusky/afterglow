@@ -79,6 +79,12 @@ static inline double dr_table(const float *t, double u) {
   x = u * 32; i = (int)x;           /* towards nought: below nought it leans on the place above (part of the sound) */
   return t[i + DR_TAB] + (x - i) * (t[i + 1 + DR_TAB] - t[i + DR_TAB]);
 }
+void rk_diode_tables(void) { drive_tables(); }
+double rk_diode(double u) { return dr_table(drive_tab[1], u); }
+double rk_pow2(double x) {
+  double n = floor(x), r = x - n;
+  return ldexp(1 + r * (0.69606566 + r * (0.22449434 + r * 0.079440236)), (int)n);
+}
 static inline double rough(int mode, double u) {
   double z = 20.1 * u;
   switch (mode) {

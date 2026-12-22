@@ -101,13 +101,20 @@ stands above k times its own 88.2 Hz level (k = 12, -4, -20, -36 for the four Mo
 0.98872 x Amount of that: its ramps null at -60 to -89 dB, its saws only at -24 to -46 (the original's top over 22
 kHz, which the recordings do not have; statement 2).
 
-Amber Formants' bands were read from the cross-spectra of its saw takes as poles and zeros: after one high-pass at
-Freq1 (Q 1), each band is a resonant high-pass (bilinear) into Chamberlin's resonant low-pass read a frame late, the
-two sections spread apart and damped near critically at Res 0 and meeting at the band's frequency by Res 85 (a table
-of five measured Res). Every single-band take from Res 0 to 85 now nulls at -54 to -61 dB (the group's median went
-from -16 to -56). Not yet: the original saturates inside (a loud sine is held near 0.78 with a little third
-overtone), the four bands together do not add up as four single bands, and Notch passes a whole turn of phase per
-notch; these wait on a reading of the original's code.
+Amber Formants is as the code reader read it (rack-q3): eight small sections of Chamberlin's filter, each saturating
+in both its sums (a soft cubic, flat at 3) and in its damping (Drive's Diode curve, so a loud band damps its own
+ringing), each hearing the one before it a frame late. A high-pass at Freq1 feeds bands 1 to 3, two band-pass sections
+each, and band 4, one section fed the high-pass's high turned over; Notch is eight notch sections in a row, two at each
+Freq. Res sets the damping (2 - 2.04 Res) and the bands' gain (2 (1 - 2/3 Res)^2). The group nulls at -72.1 dB (median;
+it was -56.3 with our pole fits, -16 before), the loudest takes at -50 to -60, and ours give the reader's check
+numbers to the seventh place.
+
+PatternDelay's taps, read from a click's first echo against the click: each is Chamberlin's filter times 0.5, its
+Blend running unfiltered, low-pass, band-pass, high-pass and at 100 % the input less the band; its damping 2.104 (1 -
+Res^0.808), its tuning a little higher as Res rises. The taps hear the left input only, and Pan is a straight line
+with twice the level on one side at its ends. Its repeat's filters are RBJ high- and low-passes at Q 0.7, a frame
+later than its steps. The group nulls at -64.2 dB (median; it was -28.8 before the repeat was rewired), the worst
+take -28.8 (StepLength 1/32).
 
 Comp VCA's ramps say InGain lifts only what its curve hears (a quiet sound comes out as it went in) and that it takes
 less than 1 - 1 / Ratio of each dB over Threshold (0.49 at Ratio 2, 0.66 at 4, 0.75 at 10); its group nulls at -43 dB
@@ -131,7 +138,7 @@ right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the com
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-check numbers, the code reader's check numbers for Amber Chorus, Drive and the Enhancer's four Modes, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's lift in Modes I and II, Amber Formants' band, RingMod's Drive curve, Filter Mod's low-pass, the shifter's quarter
+check numbers, the code reader's check numbers for Amber Chorus, Drive and the Enhancer's four Modes, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's lift in Modes I and II, the reader's check numbers for Amber Formants, RingMod's Drive curve, Filter Mod's low-pass, the shifter's quarter
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps

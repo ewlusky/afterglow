@@ -227,18 +227,31 @@ static void laws(void) {
     check(fabs(one - 10.4) < 0.15 && fabs(two - 5.3) < 0.15, what);
     rack_free(r);
   }
-  /* Amber Formants, band 2 alone (900 Hz, Freq1 300 Hz): the high-pass at Freq1 (Q 1), then the band's resonant high-pass
-   * and Chamberlin's low-pass with the places, dampings and gain read from the takes at Res 85 % and 0 % */
+  /* Amber Formants, the code reader's check numbers (rack-q3): Freq1..4 300, 900, 2000, 3500 Hz, Res 85 %, wet only,
+   * 0.1 in frame 0 and then nothing; frames 1 to 200 at 88.2 kHz, times 10000, all four bands, band 2 alone, band 4
+   * alone (one section fed the high-pass's high turned over) and Notch (eight sections in a row: nothing before frame 7) */
   {
-    static const char *alone = "Freq1=300 Hz;Freq2=900 Hz;Freq3=2 kHz;Freq4=3.5 kHz;Gain1=-oo dB;Gain2=0 dB;Gain3=-oo dB;Gain4=-oo dB;";
-    char sets[300]; double at, up, wide;
-    snprintf(sets, sizeof sets, "%sRes=85 %%", alone);
-    rack *r = with(rate, "Amber Formants", "VFilterString", sets);
-    at = through(r, rate, 900); up = (rack_reset(r), through(r, rate, 2000)); rack_free(r);
-    snprintf(sets, sizeof sets, "%sRes=0 %%", alone);
-    r = with(rate, "Amber Formants", "VFilterString", sets); wide = through(r, rate, 900); rack_free(r);
-    snprintf(what, sizeof what, "Amber Formants band 2: Res 85 %% +15.03 dB at 900 Hz (%.3f), -18.34 at 2 kHz (%.3f); Res 0 %% -5.46 (%.3f)", at, up, wide);
-    check(fabs(at - 15.032) < 0.05 && fabs(up + 18.339) < 0.05 && fabs(wide + 5.461) < 0.05, what);
+    static const char *const sets[4] = { "Res=85 %", "Res=85 %;Gain1=-oo dB;Gain3=-oo dB;Gain4=-oo dB", "Res=85 %;Gain1=-oo dB;Gain2=-oo dB;Gain3=-oo dB", "Res=85 %;Notch=on" };
+    static const char *const way[4] = { "all four", "band 2", "band 4", "Notch" };
+    static const int at[10] = { 1, 2, 3, 4, 5, 10, 20, 50, 100, 200 };
+    static const double want[4][10] = { { -86.685, -71.008, -45.620, -18.898, 7.600, 91.599, -53.053, 4.727, 8.051, 12.379 },
+                                        { 0, 1.478, 2.917, 4.251, 5.469, 9.622, 7.570, -22.930, 29.919, 24.475 },
+                                        { -86.685, -79.610, -62.377, -42.491, -21.329, 60.563, -17.290, -19.303, -3.744, -0.059 },
+                                        { 0, 0, 0, 0, 0, -165.166, 52.529, -18.947, -10.352, 1.117 } };
+    int n = 201; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int k = 0; k < 4; k++) {
+      char s2[160]; double worst = 0;
+      snprintf(s2, sizeof s2, "WetMix=100 %%;%s", sets[k]);
+      rack *r = with(88200, "Amber Formants", "VFilterString", s2);
+      memset(l, 0, (size_t)n * 4); memset(rr, 0, (size_t)n * 4); l[0] = rr[0] = 0.1f;
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int q = 0; q < 10; q++) if (fabs(ol[at[q]] * 1e4 - want[k][q]) > worst) worst = fabs(ol[at[q]] * 1e4 - want[k][q]);
+      if (k == 3 && fabs(ol[7] * 1e4 - 785.167) > worst) worst = fabs(ol[7] * 1e4 - 785.167);
+      snprintf(what, sizeof what, "Amber Formants %s: the reader's check numbers to frame 200 (off by %.4f in 10000ths)", way[k], worst);
+      check(worst < 0.005 && ol[0] == 0, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
   }
   /* Comp VCA at Threshold -20 dB, Ratio 4: a sine of 261.63 Hz peaking 12 dB over it comes out within 0.2 dB of the take's -15.85 dB (0.658 x 12 dB down), and
    * InGain 6 dB takes about 0.658 x 6 dB more without lifting the sound (take: -19.84) */
