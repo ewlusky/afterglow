@@ -276,7 +276,12 @@ int glow_pad_shows(const glow_pad *p) { return pad_shows_now(p, glow_pad_state(p
 int glow_pad_info(const glow_pad *p, int i) { return i == GLOW_PAD_TOLD_LINK ? p->set : i == GLOW_PAD_TOLD_SLIDE ? p->rel : p->e->g_pad_info(i); }
 
 /* ==== BLOCKS messages, for any block (the Lightpad's driver has its own, to block 0) ============================= */
-typedef struct { uint8_t b[256 - 8]; int n, bits; } bw_t;
+/* What an encoder writes: its bits and a frame's eight bytes. A setting, a question, a command or an event is SX_SMALL
+   bytes at the most; a change to a block's memory up to SX_BIG. The sizes stand in the parameters (out[static ..]), so
+   that a compiler refuses an array too small for the message: nothing else bounds what is written to out. */
+#define SX_SMALL 24
+#define SX_BIG 256
+typedef struct { uint8_t b[SX_BIG - 8]; int n, bits; } bw_t;
 static void bw_put(bw_t *w, uint32_t v, int n)        /* the low n bits of v, low bits first, 7 to a byte */
 {
   while (n > 0) {
@@ -303,37 +308,37 @@ static int bw_frame(int index, const bw_t *w, uint8_t *out)
   out[n++] = 0xF7;
   return n;
 }
-static int enc_set(int index, int item, int32_t v, uint8_t *out)   /* setConfig */
+static int enc_set(int index, int item, int32_t v, uint8_t out[static SX_SMALL])   /* setConfig */
 {
   bw_t w = { { 0 }, 0, 0 };
   bw_put(&w, 0x10, 7); bw_put(&w, 0, 4); bw_put(&w, (uint32_t)item, 8); bw_put(&w, (uint32_t)v, 32);
   return bw_frame(index, &w, out);
 }
-static int enc_ask(int index, int item, uint8_t *out)             /* requestConfig */
+static int enc_ask(int index, int item, uint8_t out[static SX_SMALL])   /* requestConfig */
 {
   bw_t w = { { 0 }, 0, 0 };
   bw_put(&w, 0x10, 7); bw_put(&w, 1, 4); bw_put(&w, 0, 32); bw_put(&w, (uint32_t)item, 8);
   return bw_frame(index, &w, out);
 }
-static int enc_sync(int index, uint8_t *out)                      /* requestFactorySync: every setting it has */
+static int enc_sync(int index, uint8_t out[static SX_SMALL])       /* requestFactorySync: every setting it has */
 {
   bw_t w = { { 0 }, 0, 0 };
   bw_put(&w, 0x10, 7); bw_put(&w, 2, 4);
   return bw_frame(index, &w, out);
 }
-static int enc_topology(uint8_t *out)                             /* requestTopology, of the block the host is on */
+static int enc_topology(uint8_t out[static SX_SMALL])              /* requestTopology, of the block the host is on */
 {
   bw_t w = { { 0 }, 0, 0 };
   bw_put(&w, 0x01, 7); bw_put(&w, 1, 9);
   return bw_frame(0, &w, out);
 }
-static int enc_command(int index, int cmd, uint8_t *out)          /* 0 beginAPIMode, 2 endAPIMode, 3 ping */
+static int enc_command(int index, int cmd, uint8_t out[static SX_SMALL])   /* 0 beginAPIMode, 2 endAPIMode, 3 ping */
 {
   bw_t w = { { 0 }, 0, 0 };
   bw_put(&w, 0x01, 7); bw_put(&w, (uint32_t)cmd, 9);
   return bw_frame(index, &w, out);
 }
-static int enc_event(int index, uint32_t a, uint32_t b, uint32_t c, uint8_t *out)   /* into a program's handleMessage */
+static int enc_event(int index, uint32_t a, uint32_t b, uint32_t c, uint8_t out[static SX_SMALL])   /* into a program's handleMessage */
 {
   bw_t w = { { 0 }, 0, 0 };
   bw_put(&w, 0x03, 7); bw_put(&w, a, 32); bw_put(&w, b, 32); bw_put(&w, c, 32);
@@ -349,7 +354,7 @@ static void bw_skip(bw_t *w, int n)
     n -= k;
   }
 }
-static int enc_memory(int index, int packet, uint8_t *have, const uint8_t *want, int size, uint8_t *out)
+static int enc_memory(int index, int packet, uint8_t *have, const uint8_t *want, int size, uint8_t out[static SX_BIG])
 {
   bw_t w = { { 0 }, 0, 0 };
   int at = 0, end = 0, any = 0;                       /* end: where the block's own place in its memory is */
@@ -371,7 +376,7 @@ static int enc_memory(int index, int packet, uint8_t *have, const uint8_t *want,
   bw_put(&w, at >= size, 3);                          /* (1: the last of a change, 0: more follows) */
   return any ? bw_frame(index, &w, out) : 0;
 }
-static int enc_clear(int index, int packet, int size, uint8_t *out)   /* a block's whole memory to zeros */
+static int enc_clear(int index, int packet, int size, uint8_t out[static SX_BIG])   /* a block's whole memory to zeros */
 {
   bw_t w = { { 0 }, 0, 0 };
   bw_put(&w, 0x02, 7); bw_put(&w, (uint32_t)packet & 1023u, 16);
@@ -425,7 +430,7 @@ typedef struct {
   int flight, flight_n, tries;          /* the packet that waits for its acknowledgement, -1 none */
   int other;                            /* heartbeats in a row that named another packet than our last */
   uint32_t t_state, t_sent, t_ping, t_heard, packets, resends;
-  uint8_t out[256];
+  uint8_t out[SX_BIG];
   uint8_t have[KEYS_BIN_N + KL_HEAP], mem[KEYS_BIN_N + KL_HEAP];
 } lights_t;
 
@@ -607,7 +612,7 @@ static int keys_told(const glow_keys *k, int item)
   if (item == GLOW_LUMI_BRIGHTNESS) return k->brightness != GLOW_KEYS_UNKNOWN;
   return i >= 0 ? k->got[i] != GLOW_KEYS_UNKNOWN : m >= 0 && k->scheme[m] != GLOW_KEYS_UNKNOWN;
 }
-static int keys_rest(glow_keys *k, uint32_t ms, uint8_t *out)   /* -> the next question's length, 0: none now */
+static int keys_rest(glow_keys *k, uint32_t ms, uint8_t out[static SX_SMALL])   /* -> the next question's length, 0: none now */
 {
   for (;;) {
     while (k->rest_at < K_RESTS && keys_told(k, K_REST[k->rest_at])) k->rest_at++;
@@ -699,7 +704,7 @@ static int lights_send(lights_t *l, int n, const uint8_t *out, uint32_t ms)   /*
   l->flight = l->packet; l->flight_n = n; l->tries = 1; l->t_sent = ms; l->packets++;
   return n;
 }
-static int lights_next(glow_keys *k, uint32_t ms, uint8_t *out)   /* -> the next message's length, 0: none now */
+static int lights_next(glow_keys *k, uint32_t ms, uint8_t out[static SX_BIG])   /* -> the next message's length, 0: none now */
 {
   lights_t *l = &k->li;
   if (l->state == GLOW_LIGHTS_OFF) { lights_to(l, GLOW_LIGHTS_NO, ms); return enc_command(k->index, 2, out); }
@@ -797,7 +802,7 @@ int glow_keys_tick(glow_keys *k, uint32_t ms)
 }
 int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap)
 {
-  if (!k->on || cap < 24) return 0;
+  if (!k->on || cap < SX_SMALL) return 0;
   keys_awake(k, ms);
   if (ms - k->t_link < K_FIRST_MS || ms - k->t_tx < K_GAP_MS) return 0;
   int n = 0;
@@ -827,7 +832,7 @@ int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap)
       k->check[i] = 0;
       n = enc_ask(k->index, i == K_SCHEME ? GLOW_LUMI_SCHEME + 7 * k->scheme_mode : K_ID[i], out);
     }
-    if (!n && cap >= 256) n = lights_next(k, ms, out);
+    if (!n && cap >= SX_BIG) n = lights_next(k, ms, out);
   }
   if (n) { k->t_tx = ms; k->n_sent = k->n_sent + 1u; }
   return n;
@@ -1002,7 +1007,7 @@ void glow_cable_rx(glow_cable *c, const uint8_t *msg, int n, uint32_t ms)
 int glow_cable_next(glow_cable *c, uint32_t ms, uint8_t *out, int cap)
 {
   int n = 0;
-  if (!c->on || cap < 24) return 0;
+  if (!c->on || cap < SX_SMALL) return 0;
   if (ms - c->t_link >= K_FIRST_MS && ms - c->t_ask >= CB_ASK_MS && c->asks < CB_ASKS && (!c->known || ms - c->t_known >= CB_AGAIN_MS)) {
     c->t_ask = ms; c->asks++;
     return enc_topology(out);

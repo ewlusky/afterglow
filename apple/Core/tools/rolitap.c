@@ -726,7 +726,7 @@ static int lights(const char *log, int hold)
 
 static int self(void)                                 /* the gates on themselves: what may pass does, the rest does not */
 {
-  uint8_t m[32]; int bad = 0, n;
+  uint8_t m[GLOW_SX_MAX]; int bad = 0, n;       /* (the longest it frames here: a whole memory cleared, 91 bytes) */
   n = enc_topology(m); if (allowed_keys(m, n, 0) != 1 || allowed_pad(m, n) != 5) bad++;
   n = enc_sync(5, m); if (allowed_keys(m, n, 0) != 2 || allowed_keys(m, n, 1) != 2) bad++;
   n = enc_ask(3, GLOW_LUMI_MODE, m); if (allowed_keys(m, n, 0) != 3) bad++;
