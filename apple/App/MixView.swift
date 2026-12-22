@@ -1,5 +1,5 @@
 // AFTERGLOW for the iPhone – MIX: each track's three macros, its level and its meter, mute and clear; then the song's
-// key, scale, tempo, volume and click, and CLEAR ALL. It takes the grid's place (MIX again brings the grid back).
+// key, scale, tempo, volume and click, CLEAR ALL, and the smoother room to try. It takes the grid's place (MIX again brings the grid back).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -260,6 +260,10 @@ private struct SongSettings: View {
           .buttonStyle(Pill(on: allArmed, tint: .rec, height: 38, size: 11))
           .frame(width: 104)
       }
+      Button { app.smoothRoom.toggle() } label: { Text("SMOOTHER ROOM") }
+        .buttonStyle(Pill(on: app.smoothRoom, height: 34, size: 11))
+        .accessibilityLabel("Smoother room")
+        .accessibilityValue(app.smoothRoom ? "on" : "off")
     }
   }
 

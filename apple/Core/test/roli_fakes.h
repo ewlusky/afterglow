@@ -90,10 +90,26 @@ static void fp_init(fpad *p, const uint8_t *program, int n)
 }
 static void fp_ack(fpad *p, int pk) { wb_t w; dev_begin(&w, p->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)pk, 10); dev_end(&p->out, p->index, &w); }
 static void fp_let_go(fpad *p) { p->api = 0; p->running = 0; }
-static void fp_set(fpad *p, int *at, int *last, int v)
+/* a packet of a block's memory: what it says is written -> 0 when any of it falls outside the program's area */
+static int mem_put(uint8_t *mem, int *at, int *last, int v)
 {
-  if (*at < 0 || *at >= AREA) { fp_bad(p, "a write outside its program area"); return; }
-  p->mem[(*at)++] = (uint8_t)v; *last = v;
+  if (*at < 0 || *at >= AREA) return 0;
+  mem[(*at)++] = (uint8_t)v; *last = v;
+  return 1;
+}
+static int mem_packet(uint8_t *mem, rb_t *r)
+{
+  int at = 0, last = 0, ok = 1;
+  for (;;) {
+    const int op = (int)rget(r, 3);
+    if (op == 0 || op == 1) return ok;
+    if (op == 2) at += (int)rget(r, 4);
+    else if (op == 3) at += (int)rget(r, 8);
+    else if (op == 4) { for (;;) { ok &= mem_put(mem, &at, &last, (int)rget(r, 8)); if (!rget(r, 1)) break; } }
+    else if (op == 5) { int c = (int)rget(r, 4), v = (int)rget(r, 8); for (int i = 0; i < c; i++) ok &= mem_put(mem, &at, &last, v); }
+    else if (op == 6) { int c = (int)rget(r, 4), v = last; for (int i = 0; i < c; i++) ok &= mem_put(mem, &at, &last, v); }
+    else { int c = (int)rget(r, 8), v = (int)rget(r, 8); for (int i = 0; i < c; i++) ok &= mem_put(mem, &at, &last, v); }
+  }
 }
 static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a SysEx from the host */
 {
@@ -130,17 +146,8 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
     } else fp_bad(p, cmd == 2 ? "asked for all its settings (a keyboard's question)" : "a config command it does not know");
   } else if (type == 0x02) {                        /* packets of the shared memory: written, then acknowledged */
     if (!p->api) { fp_bad(p, "a write outside API mode"); return; }
-    const int pk = (int)(rget(&r, 16) & 1023u); int at = 0, last = 0;
-    for (;;) {
-      const int op = (int)rget(&r, 3);
-      if (op == 0 || op == 1) break;
-      if (op == 2) at += (int)rget(&r, 4);
-      else if (op == 3) at += (int)rget(&r, 8);
-      else if (op == 4) { for (;;) { fp_set(p, &at, &last, (int)rget(&r, 8)); if (!rget(&r, 1)) break; } }
-      else if (op == 5) { int c = (int)rget(&r, 4), v = (int)rget(&r, 8); for (int i = 0; i < c; i++) fp_set(p, &at, &last, v); }
-      else if (op == 6) { int c = (int)rget(&r, 4), v = last; for (int i = 0; i < c; i++) fp_set(p, &at, &last, v); }
-      else { int c = (int)rget(&r, 8), v = (int)rget(&r, 8); for (int i = 0; i < c; i++) fp_set(p, &at, &last, v); }
-    }
+    const int pk = (int)(rget(&r, 16) & 1023u);
+    if (!mem_packet(p->mem, &r)) fp_bad(p, "a write outside its program area");
     if (p->no_ack) return;
     p->packets++; p->last_packet = pk;
     p->running = !memcmp(p->mem, p->program, (size_t)p->program_n);
@@ -180,6 +187,9 @@ typedef struct {
   uint32_t now;
   struct { int id; int32_t v; } sets[2048]; int sets_n;
   int asks, syncs, topos;
+  /* (when it may be given a program: AFTERGLOW KEYS' bytes) its memory, as the pretend Lightpad's */
+  const uint8_t *program; int program_n, api, running, last_packet, lose, no_ack, no_pong, begins, packets, big; uint32_t api_at;
+  uint8_t mem[AREA];
   uint8_t frames[256][24]; int frame_len[256]; int frames_n;    /* everything it was sent, as it came */
   char bad[256];
   outq_t out;
@@ -206,6 +216,18 @@ static void fk_config(fkeys *k, wb_t *w, int id)
 {
   wput(w, 0x18, 7); wput(w, 4, 4); wput(w, (uint32_t)id, 8); wput(w, (uint32_t)k->cfg[id], 32); wput(w, 0, 32); wput(w, 127, 32);
 }
+static void fk_ack(fkeys *k) { wb_t w; dev_begin(&w, k->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)k->last_packet, 10); dev_end(&k->out, k->index, &w); }
+/* time passes: as the Lightpad, 5 s without a ping and it runs its own program again */
+static void fk_at(fkeys *k, uint32_t now) { k->now = now; if (k->api && now - k->api_at > 5000u) { k->api = 0; k->running = 0; } }
+/* what AFTERGLOW KEYS would show for a note: its resting colour, its light's colour, how bright that is (0..7) */
+static uint32_t fk_colour(const fkeys *k, int place) { const uint8_t *m = k->mem + k->program_n + 256 + 4 * place; return (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16; }
+static uint32_t fk_rest(const fkeys *k, int note) { const int c = k->mem[k->program_n + note]; return c ? fk_colour(k, c) : 0; }
+static int fk_light(const fkeys *k, int note, uint32_t *colour)
+{
+  const int c = k->mem[k->program_n + 128 + note];
+  if (colour) *colour = fk_colour(k, c & 31);
+  return c >> 5;
+}
 static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
 {
   k->now = now;
@@ -225,8 +247,28 @@ static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
       wput(&w, 0x06, 7); wput(&w, (uint32_t)k->index, 7); wput(&w, (uint32_t)strlen(k->version), 7);
       for (const char *c = k->version; *c; c++) wput(&w, (uint32_t)*c, 7);
       dev_end(&k->out, k->index, &w);
-    } else if (cmd == 3) { wb_t w; dev_begin(&w, now); wput(&w, 0x02, 7); wput(&w, 0, 10); dev_end(&k->out, k->index, &w); }
+    } else if (cmd == 3) { if (k->api) k->api_at = now; fk_ack(k); }
+    else if (k->program && to == k->index && cmd == 0) { k->api = 1; k->api_at = now; k->begins++; }
+    else if (k->program && to == k->index && cmd == 2) { k->api = 0; k->running = 0; }
     else fk_bad(k, cmd == 0 ? "ROLI's API mode (the Lightpad's)" : "a command it must never get");
+    return;
+  }
+  if (k->program && to == k->index && type == 0x02) {  /* its memory: written, then acknowledged */
+    if (!k->api) { fk_bad(k, "a write outside API mode"); return; }
+    if (n > k->big) k->big = n;
+    if (k->no_ack) return;
+    if (k->lose && ++k->packets % k->lose == 0) return;   /* (one lost on its way) */
+    k->last_packet = (int)(rget(&r, 16) & 1023u);
+    if (!mem_packet(k->mem, &r)) fk_bad(k, "a write outside its program area");
+    k->running = !memcmp(k->mem, k->program, (size_t)k->program_n);
+    fk_ack(k);
+    return;
+  }
+  if (k->program && to == k->index && type == 0x03) {
+    const uint32_t a = rget(&r, 32), b = rget(&r, 32);
+    if (a != FC('P', 'I', 'N', 'G')) { fk_bad(k, "a message its program does not know"); return; }
+    if (!k->api || !k->running || k->no_pong) return;
+    wb_t w; dev_begin(&w, now); wput(&w, 0x28, 7); wput(&w, FC('P', 'O', 'N', 'G'), 32); wput(&w, b, 32); wput(&w, 1, 32); dev_end(&k->out, k->index, &w);
     return;
   }
   if (type == 0x02 || type == 0x03) { fk_bad(k, "a program or a program's message (the Lightpad's)"); return; }

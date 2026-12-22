@@ -97,6 +97,11 @@ final class Afterglow: ObservableObject {
     var id: Int { rawValue }
   }
   @Published var sheet: Sheet?
+  /// The room dense from its first moment (GS_ROOM_DENSE): off is the room as it was, on the one to be judged by ear
+  /// (a trial until Evan picks one: not kept with the song).
+  @Published var smoothRoom = false {
+    didSet { engine?.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0) }
+  }
 
   // the library
   @Published private(set) var packs: [GlowPack] = []
@@ -267,6 +272,7 @@ final class Afterglow: ObservableObject {
     engine.set(GS_VOLUME, 0, Float(song.volume))
     engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
     engine.set(GS_CLICK, 0, Float(song.click))
+    engine.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0)
     engine.select(track: song.selected)
     for t in 0..<Afterglow.tracks { readLook(t) }
     readGrid()

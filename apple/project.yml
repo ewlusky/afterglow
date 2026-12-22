@@ -140,7 +140,7 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: KitTests/Pretend.h
         GCC_C_LANGUAGE_STANDARD: c11
 
-  # AFTERGLOW for the iPhone. For now: the proof screen of step 1.
+  # AFTERGLOW for the iPhone: its own screens (App/).
   Afterglow:
     templates: [GlowApp]
     sources:

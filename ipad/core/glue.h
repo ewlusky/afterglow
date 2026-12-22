@@ -17,6 +17,7 @@ enum {
   GS_SPACE = 10, GS_VOLUME = 11, GS_FEEL = 12, GS_TEMPO = 13,
   GS_TONE = 14,                /* the tilt from dark to bright, 0..1 */
   GS_CLICK = 15,               /* the loops' click (AGL_CLICK_*) */
+  GS_ROOM_DENSE = 16,          /* (AG_ROOM_DENSE: the native apps) 1: the room is dense from its first moment */
   GS_KEY = 20, GS_SCALE = 21, GS_GRID_OCT = 22,
   GS_TR_OCT = 23,              /* a track's octave */
   GS_PAD_NOTES = 24, GS_SLIDE_REL = 25, GS_BEND = 26, GS_MPE = 27, GS_PAD_LINK = 28,

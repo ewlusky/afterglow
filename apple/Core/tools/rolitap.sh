@@ -8,7 +8,9 @@ core=$(cd "$here/.." && pwd)
 root=$(cd "$core/../.." && pwd)
 out="${1:?rolitap.sh OUT}"
 CC="${CC_WIN:-x86_64-w64-mingw32-gcc}"
-F="-std=c11 -O2 -ffp-contract=off -Wall -Wno-unknown-pragmas -Wno-enum-compare -D__USE_MINGW_ANSI_STDIO=1 -include $here/rolitap.h -I $core -I $core/include -I $root/app -I $root/ipad/core"
+# (-Werror=stringop-overflow: an array handed to one of glow_roli.c's encoders that is smaller than the encoder says it
+#  writes, out[static N], stops the build)
+F="-std=c11 -O2 -ffp-contract=off -Wall -Werror=stringop-overflow -Wno-unknown-pragmas -Wno-enum-compare -Wno-unused-function -D__USE_MINGW_ANSI_STDIO=1 -include $here/rolitap.h -I $core -I $core/include -I $root/app -I $root/ipad/core"
 mkdir -p "$out/obj"
 objs=""
 for n in 0 1; do

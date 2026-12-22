@@ -100,11 +100,35 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' 2>&1 | tee /tmp/test.log \
             | grep -E "error:|warning: unre|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
+      - name: Both apps for a real device (unsigned), with what App Store Connect wants in them
+        # (a minute or two; a limit of its own, so that a build that hangs still leaves this job's log to read)
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          cd apple
+          for name in Afterglow Atelier; do
+            xcodebuild build -project Afterglow.xcodeproj -scheme $name -configuration Release -derivedDataPath DerivedData \
+              -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee /tmp/build-$name.log \
+              | grep -E "error:|\*\* " || true
+            grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build-$name.log
+            sh tools/appcheck.sh DerivedData/Build/Products/Release-iphoneos/$name.app
+          done
+          # each copy of the engine keeps what it may change in sections of its own: they are in the framework
+          otool -l DerivedData/Build/Products/Release-iphoneos/Afterglow.app/Frameworks/GlowKit.framework/GlowKit | grep -E "sectname __glow" | sort | uniq -c
+      - name: What failed, with what stands around it
+        if: failure()
+        run: |
+          for f in /tmp/test.log /tmp/build-*.log; do
+            [ -f "$f" ] || continue
+            echo "==== $f"
+            grep -n -B3 -A14 -E "error:|XCTAssert|failed -|Fatal error|\*\* .* FAILED" "$f" | cut -c1-600 | head -700
+          done
+          true
       - name: Pictures of the screens in the simulator (into this log, between @@SHOT and @@END, as JPEG in base64)
         # A debug build only: AFTERGLOW_SHOT names the state the app opens in (App/Model.swift shot()). No sound pack
         # and nothing signed is in it; the pictures are the built-in sounds' screens. Pictures never hold the job up:
-        # each simulator command has a time it may take (a stuck one held the whole job once), and a step that fails
-        # here does not fail the job.
+        # each simulator command has a time it may take (a stuck one held the whole job once), a step that fails
+        # here does not fail the job, and it comes last, after the builds for a device.
         timeout-minutes: 12
         continue-on-error: true
         run: |
@@ -146,25 +170,3 @@ jobs:
           }
           shoot "iPhone 18 Pro Max" grid play mix sounds kit instruments
           shoot "iPad mini (A17 Pro)" grid mix
-      - name: Both apps for a real device (unsigned), with what App Store Connect wants in them
-        run: |
-          set -o pipefail
-          cd apple
-          for name in Afterglow Atelier; do
-            xcodebuild build -project Afterglow.xcodeproj -scheme $name -configuration Release -derivedDataPath DerivedData \
-              -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee /tmp/build-$name.log \
-              | grep -E "error:|\*\* " || true
-            grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build-$name.log
-            sh tools/appcheck.sh DerivedData/Build/Products/Release-iphoneos/$name.app
-          done
-          # each copy of the engine keeps what it may change in sections of its own: they are in the framework
-          otool -l DerivedData/Build/Products/Release-iphoneos/Afterglow.app/Frameworks/GlowKit.framework/GlowKit | grep -E "sectname __glow" | sort | uniq -c
-      - name: What failed, with what stands around it
-        if: failure()
-        run: |
-          for f in /tmp/test.log /tmp/build-*.log; do
-            [ -f "$f" ] || continue
-            echo "==== $f"
-            grep -n -B3 -A14 -E "error:|XCTAssert|failed -|Fatal error|\*\* .* FAILED" "$f" | cut -c1-600 | head -700
-          done
-          true
