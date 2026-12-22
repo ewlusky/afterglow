@@ -4,7 +4,7 @@
  * kind and mode at many resonances and nine cutoffs, held against the same saw with the filter off, each mode's gain at
  * the saw's 600 overtones fitted by an analog model to 0.04-0.5 dB rms below 14 kHz.
  * Later groups (`drive`, `ring`, `comb`) gave the bends, the rings past 100 % and the comb; the Fat filter is the code
- * reader's (trio-lab `questions/cypher2-q1-answer.md`). Not yet in: the comb's L and H modes (guessed). */
+ * reader's (trio-lab `questions/cypher2-q1-answer.md`), the comb too (`questions/cypher2-q3-answer.md`). */
 #ifndef TRIO_FILTER_H
 #define TRIO_FILTER_H
 #include "trio_int.h"
@@ -62,33 +62,6 @@
 #define LAW_RING_VX 1.13
 #endif
 
-#ifndef LAW_COMB_T              /* the comb's loop, the filter in it included, against the cutoff's period */
-#define LAW_COMB_T 0.9927
-#endif
-#ifndef LAW_COMB_G              /* its feedback against Res: G x Res^P */
-#define LAW_COMB_G 1.06
-#endif
-#ifndef LAW_COMB_P
-#define LAW_COMB_P 2.0
-#endif
-#ifndef LAW_COMB_SAT            /* the bend on what is written into the delay (0: none) */
-#define LAW_COMB_SAT 2.3
-#endif
-#ifndef LAW_COMB_N              /* its knee: 0 tanh, else v / (1 + |v|^N)^(1/N) */
-#define LAW_COMB_N 4
-#endif
-#ifndef LAW_COMB_NEG            /* the -Ve modes' loop against the +Ve ones' */
-#define LAW_COMB_NEG 0.5
-#endif
-#ifndef LAW_COMB_D              /* D's low-pass against the cutoff */
-#define LAW_COMB_D 3.805
-#endif
-#ifndef LAW_COMB_GIN            /* gain in, over Drive */
-#define LAW_COMB_GIN 1.015
-#endif
-#ifndef LAW_COMB_CUT            /* the low cut after its delay, in the loop and on the way out */
-#define LAW_COMB_CUT 47.3
-#endif
 /* LAW mgx bias (`judgev`, 108 MgX takes of `filter`, `drive` and `ring`: wave 0.68 -> 0.94, level 4.5 -> 1.1 dB;
  * `ringcmp`): MgX's clip in the feedback stands off its middle. Left standing, that leaves -k V tanh(b) / (1 + k) at
  * the way out, which a cut after the filter (2.5 Hz, the oscillators' own 64 ms) turns into the swell a fresh voice
@@ -110,7 +83,7 @@
 #ifndef LAW_MGX_DC              /* a cut of MgX's own (Hz): none, the path's cut after it does this (LAW cut after) */
 #define LAW_MGX_DC 0
 #endif
-#define TR_COMB_N 4096          /* the longest comb: 21.5 Hz at 88.2 kHz */
+#define TR_COMB_N 16384         /* the longest comb: 5.4 Hz at 88.2 kHz, as the original's line */
 
 typedef struct {
   int kind, mode, out;          /* FT_..., FM_...; out: what a stage gives (0 low, 1 band, 2 high, 3 peak, 4 notch) */
@@ -119,11 +92,12 @@ typedef struct {
   double hg, hs;                /* the ladder kinds' low cut: its tan and its state (hg 0: none) */
   double vs;                    /* where the loop's input stage bends (0: it does not) */
   double beta;                  /* a state-variable stage's damping growing with its ring (0: it does not) */
-  double cn, cg, ca;            /* the comb: its delay in samples, its feedback, its loop filter's tan (0: none) */
+  double cn, cg, ce;            /* the comb: its delay in samples, its feedback, L's gain */
+  double cm, cl[2], co[2];      /* the comb's low cut, its damping (D, H), its outside filter (L, H) */
   double fe, fs, cn0;           /* the cutoff as set (Hz), the rate, the comb's delay as set: what tr_filt_move moves */
   double da, ds;                /* MgX's cut after it: its coefficient (0: none) and state */
   double fk, fa, fc, fm, fst[2][3]; /* Fat: feedback, its split, the cut's coefficient and state, each stage's p, q, last S(q) */
-  int cw, chp;                  /* where it writes; its loop filter is a high-pass */
+  int cw, cmd, cneg;            /* where the comb writes; its mode (0 plain, 1 D, 2 L, 3 H); turned over (-Ve) */
   float cd[TR_COMB_N];          /* its delay line */
 } tr_filt;
 
@@ -168,6 +142,11 @@ static inline double tr_fat_stage(double *st, double g, double k, double a, doub
 }
 
 /* set a filter for a cutoff in hertz, Res (0..1.3), Drive (a gain) and the voice rate */
+/* the comb's bend: held to 2.281, v - (0.4 v)^3, twice; flat at 1.296 (LAW comb) */
+static inline double tr_comb_P1(double v) { v = v > 2.281 ? 2.281 : v < -2.281 ? -2.281 : v; return v - 0.064 * v * v * v; }
+static inline double tr_comb_P(double v) { return tr_comb_P1(tr_comb_P1(v)); }
+static inline double tr_comb_C(double k, double N) { double c = k / N; return c < 0.7 ? c : 0.7; }
+
 static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, double drive, double fs) {
   int kind = modeval / FM_PER, mode = modeval % FM_PER; double r = res < 0 ? 0 : res, fe;
   f->kind = kind; f->mode = mode; f->hg = 0; f->vs = 0; f->beta = 0;
@@ -234,30 +213,22 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     fe = hz * (0.962 + 0.038 * rr * sqrt(rr));
     if (r >= 1) fe *= pow(2, (r < 1.1 ? c[0] + (c[1] - c[0]) * (r - 1) / 0.1 : c[1] + (c[2] - c[1]) * (r - 1.1) / 0.2) / 1200);
   } else if (kind == FT_COMB) {
-    /* LAW comb (`combfit`, one take so far, `comb/+VeD res 75`: 480 overtones of a saw at key 24 within about 4 %,
-     * phase too): what comes out of a delay that is fed back, after the filter in the loop and a one-pole low cut at
-     * 47 Hz that also sits in the loop, so H = C L z / (1 - g C L z). D's loop filter is a one-pole low-pass 3.8 x the
-     * cutoff; the loop with it lasts 0.993 of the cutoff's period; the feedback was +0.603 at 75 %, taken here as
-     * 0.804 x Res; gain in = Drive. -Ve feeds back turned over. L's and H's filters (here a low-pass at the cutoff and
-     * a high-pass at half of it) are guesses (`comb` L and H takes still 5-10 dB off; asked of the code reader).
-     * LAW comb feedback (`combg` on `+VeD res 25..95`: 0.066, 0.267, 0.597, 0.942): 1.06 x Res^2, so it passes 1 near
-     * 97 % and the comb rings on its own above. LAW comb bend (`judgev`, `comb` res 110 and drive takes): what is
-     * written into the delay bends as v / (1 + |v|^4)^(1/4) at 2.3; theirs rings at 110 % as a square at the
-     * cutoff's pitch (odd overtones 9.3, 13.5, 16.6 dB under: a square's), and at Drive +18 it holds its level,
-     * rising as the oscillators' slow offset dies away. LAW comb -Ve (the judge's lag, half the period at every
-     * cutoff): the -Ve modes' loop is half as long, so turned over it still rings at the cutoff, odd overtones only.
-     * 88 `comb` takes 8.4 -> 4.3 dB; +Ve, +VeD, -Ve, -VeD within 1.2-1.7 dB (were 5.9-7.0) */
-    int m = mode & 3; double t;
-    fe = hz < fs / (TR_COMB_N - 4) ? fs / (TR_COMB_N - 4) : hz > 0.45 * fs ? 0.45 * fs : hz;
-    f->chp = m == 3; f->ca = 0;
-    if (m) { double fd = m == 1 ? LAW_COMB_D * fe : m == 2 ? fe : 0.5 * fe; if (fd > 0.45 * fs) fd = 0.45 * fs; t = tan(TR_PI * fd / fs); f->ca = t / (1 + t); }
-    t = (mode >= 4 ? LAW_COMB_NEG : 1.0) * LAW_COMB_T * fs / fe;
-    if (m == 1 || m == 2) t -= atan(fe / (m == 1 ? LAW_COMB_D * fe : fe)) / (2 * TR_PI) * fs / fe;   /* the low-pass's own lag */
-    f->cn0 = t; f->fe = fe; f->fs = fs;
+    /* LAW comb (statements 1-5 of the code reading trio-lab `questions/cypher2-q3-answer.md`, held against the lab's 88
+     * `comb` takes: overtones to 12 kHz within 0.02 dB, Drive takes 0.06 dB, the ring at 110 % within 0.01 dB and
+     * 0.01 cent). In the original's unit (LAW_FAT_IN), one step a sample: the line is read N steps back with a cubic;
+     * a low cut, y -= m, m += C(0.25) y; in D and H two like low-passes, s += C(32) (in - s); the mode's output from y;
+     * into the line goes P(g y + P(D x)). C(k) = min(k / N, 0.7), so every filter follows the pitch. g = 1.025 Res^2,
+     * Res held to 120 %, turned over in the -Ve modes. N = rate / f', f' = f, 1.05 f in D and H (the damping's lag),
+     * twice that in the -Ve modes (a turned-over loop sounds an octave down). L and H filter outside the loop: L takes
+     * e y + 2 e^2 w (e = 0.5 / (1 + g at +), y turned over in -VeL, w what went into the line 3 steps back) through two
+     * like low-passes at C(16), on the plain loop; H takes y through two like low cuts at C(4), on D's loop. Not read
+     * yet: how g and N glide within a note (statement 7), and inputs shared by all voices that were zero here */
+    int m = mode & 3; double r2 = r > 1.2 ? 1.2 : r, fp = (hz < 1 ? 1 : hz) * (mode >= 4 ? 2 : 1) * (m == 1 || m == 3 ? 1.05 : 1), t;
+    f->cmd = m; f->cneg = mode >= 4;
+    t = fs / fp; f->cn0 = t; f->fe = fp; f->fs = fs;
     f->cn = t < 2 ? 2 : t > TR_COMB_N - 4 ? TR_COMB_N - 4 : t;
-    f->cg = (mode >= 4 ? -1 : 1) * LAW_COMB_G * pow(r > 1.3 ? 1.3 : r, LAW_COMB_P);
-    t = tan(TR_PI * LAW_COMB_CUT / fs); f->g = t / (1 + t);   /* the comb's low cut */
-    f->gin = drive * LAW_COMB_GIN; return;
+    f->cg = (f->cneg ? -1 : 1) * 1.025 * r2 * r2; f->ce = 0.5 / (1 + 1.025 * r2 * r2);
+    f->gin = drive * LAW_FAT_IN; return;
   } else { f->gin = 1; f->g = 0; return; }
   f->fe = fe; f->fs = fs;
   if (fe < 10) fe = 10;
@@ -303,15 +274,20 @@ static inline double tr_filt_run(tr_filt *f, double x) {
     return tr_svf1(s + 2, f->g, f->k2, y, f->out);
   }
   if (f->kind == FT_COMB) {
-    double p = f->cw - f->cn, fr, d; int i0;
-    if (p < 0) p += TR_COMB_N;
-    i0 = (int)p; fr = p - i0;
-    d = f->cd[i0] + fr * (f->cd[(i0 + 1) & (TR_COMB_N - 1)] - f->cd[i0]);
-    if (f->ca > 0) { double v = (d - f->s[0]) * f->ca, lp = v + f->s[0]; f->s[0] = lp + v; d = f->chp ? d - lp : lp; }
-    { double v = (d - f->s[1]) * f->g, lp = v + f->s[1]; f->s[1] = lp + v; d -= lp; }
-    { double w = x + f->cg * d; if (LAW_COMB_SAT > 0) { double v = w / LAW_COMB_SAT; w = LAW_COMB_SAT * (LAW_COMB_N > 0 ? v / pow(1 + pow(fabs(v), LAW_COMB_N), 1.0 / LAW_COMB_N) : tanh(v)); }
-      f->cd[f->cw] = (float)w; } f->cw = (f->cw + 1) & (TR_COMB_N - 1);
-    return d;
+    double N = f->cn, t, y, o, a; int i = (int)N; const float *L = f->cd; const int K = TR_COMB_N - 1, w = f->cw;
+    t = N - i;                  /* the cubic through the samples i - 1 .. i + 2 steps back */
+    y = -t * (t - 1) * (t - 2) / 6 * L[(w - i + 1) & K] + (t + 1) * (t - 1) * (t - 2) / 2 * L[(w - i) & K]
+        - (t + 1) * t * (t - 2) / 2 * L[(w - i - 1) & K] + (t + 1) * t * (t - 1) / 6 * L[(w - i - 2) & K];
+    y -= f->cm; f->cm += tr_comb_C(0.25, N) * y;
+    if (f->cmd & 1) { a = tr_comb_C(32, N); f->cl[0] += a * (y - f->cl[0]); f->cl[1] += a * (f->cl[0] - f->cl[1]); y = f->cl[1]; }
+    if (f->cmd == 2) {
+      double u = (f->cneg ? -f->ce : f->ce) * y + 2 * f->ce * f->ce * L[(w - 3) & K];
+      a = tr_comb_C(16, N); f->co[0] += a * (u - f->co[0]); f->co[1] += a * (f->co[0] - f->co[1]); o = f->co[1];
+    } else if (f->cmd == 3) {
+      a = tr_comb_C(4, N); f->co[0] += a * (y - f->co[0]); o = y - f->co[0]; f->co[1] += a * (o - f->co[1]); o -= f->co[1];
+    } else o = y;
+    f->cd[w] = (float)tr_comb_P(f->cg * y + tr_comb_P(x)); f->cw = (w + 1) & K;
+    return o / LAW_FAT_IN;
   }
   if (f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
     double g = f->g, G = g / (1 + g), b = 1 / (1 + g), G4 = G * G * G * G, S, u, y[5], o = 0; const double *c = TR_TAPS[f->mode];

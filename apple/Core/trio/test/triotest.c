@@ -256,19 +256,29 @@ int main(void) {
         }
       }
       check(worst < 0.0001, "the nine shapers give the code reader's numbers", "LAW shapers", worst); }
-    /* the comb +VeD at Res 75 %, tuned to 523 Hz, at Drive -30 dB (below its bend, as the lab's takes): +6.84 dB on its
-     * pitch, -4.44 dB half way to the next peak (784 Hz), each less the 30 dB, as H = C L z / (1 - g C L z) gives with
-     * the law's numbers (g = 1.06 x 0.75^2) */
-    { const char *comb = "Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=+VeD:Comb;Filt1Res=75 %;Filt1Scale=+12.0000 st;Filt1Drive=-30 dB";
-      memcpy(dry, play(sine, 72, 0.1, 1.5, 1.6, 0), sizeof dry); x = play(comb, 72, 0.1, 1.5, 1.6, 0);
-      d = db(part(x, C5, 0.8, 200), part(dry, C5, 0.8, 200));
-      check(fabs(d - 6.84 + 30) < 0.5, "comb +VeD at Res 75 % lifts its own pitch", "LAW comb", d);
-      memcpy(dry, play(sine, 79, 0.1, 1.5, 1.6, 0), sizeof dry); x = play(comb, 79, 0.1, 1.5, 1.6, 0);
-      d = db(part(x, 783.990872, 0.8, 200), part(dry, 783.990872, 0.8, 200));
-      check(fabs(d + 4.44 + 30) < 0.5, "comb +VeD at Res 75 % lowers what falls between its peaks", "LAW comb", d); }
-    /* past 100 % the comb rings on its own (feedback 1.06 x Res^2 passes 1), held by the bend on what goes into its
-     * delay; turned over (-Ve) its loop is half as long, so it still rings at its cutoff, with odd overtones only
-     * (`comb/-Ve res 110`) */
+    /* the comb gives the code reader's numbers (trio-lab `questions/cypher2-q3-answer.md`): 0.5 sin(2 pi n / 300) in
+     * from n = 0, at 88.2 kHz from rest, in the original's unit; samples 50, 100, 200, 400, 700, 1000, all eight modes */
+    { static const struct { int mode; double res, db, f, v[6]; } T[] = {
+        { 0, .75, 0, 1046.5, { 0.0000, 0.1571, 0.3640, -0.0971, -0.0201, 0.0002 } },
+        { 1, 1.10, 0, 523.25, { 0.0000, 0.0000, 0.2884, 0.0012, -0.2590, -0.6164 } },
+        { 2, .75, 18, 1046.5, { 0.2118, 0.4004, 0.1710, 0.2139, 0.2756, 0.2930 } },
+        { 3, .95, 0, 2093, { 0.0311, -0.0005, -0.0224, -0.0061, -0.0026, -0.0037 } },
+        { 4, .75, 0, 1046.5, { 0.0801, 0.2859, -0.2309, 0.2912, 0.2994, 0.3023 } },
+        { 5, .50, 12, 523.25, { 0.0000, 0.5902, 0.4920, 0.8755, 0.9035, 0.9166 } },
+        { 6, .95, 0, 1046.5, { 0.0359, -0.0403, 0.0328, -0.0375, -0.0263, -0.0383 } },
+        { 7, 1.10, 18, 2093, { -0.0902, 0.0380, -0.0431, 0.1255, -0.0906, 0.0792 } } };
+      static const int at[6] = { 50, 100, 200, 400, 700, 1000 };
+      static tr_filt f; double worst = 0;
+      for (int r = 0; r < 8; r++) {
+        memset(&f, 0, sizeof f); tr_filt_set(&f, FT_COMB * FM_PER + T[r].mode, T[r].f, T[r].res, pow(10, T[r].db / 20), 88200);
+        for (int n = 0, j = 0; n <= 1000; n++) {
+          double y = tr_filt_run(&f, 0.5 * sin(2 * TR_PI * n / 300) / LAW_FAT_IN) * LAW_FAT_IN;
+          if (n == at[j]) { if (fabs(y - T[r].v[j]) > worst) worst = fabs(y - T[r].v[j]); j++; }
+        }
+      }
+      check(worst < 0.0001, "the comb gives the code reader's numbers (all eight modes)", "LAW comb", worst); }
+    /* in a voice: past 100 % the comb rings on its own (feedback 1.025 x Res^2 passes 1), held by its bend; turned over
+     * (-Ve) its loop is half as long, so it still rings at its cutoff, with odd overtones only (`comb/-Ve res 110`) */
     { const char *cb = "Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=-Ve:Comb;Filt1Key=0 %;Filt1Scale=+12.0000 st";
       char c90[256], c110[256]; double q1, p0, p1, p2, p3;
       snprintf(c90, sizeof c90, "%s;Filt1Res=90 %%", cb); snprintf(c110, sizeof c110, "%s;Filt1Res=110 %%", cb);

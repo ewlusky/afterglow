@@ -211,11 +211,6 @@ static void retempo(trio *t) {
 static void what_is_missing(trio *t) {
   const tr_patch *pt = &t->patch; const tr_val *b = pt->base;
   t->ntodo = 0;
-  for (int f = 0; f < 2; f++) {
-    if (b[f ? P_Filt2Pwr : P_Filt1Pwr].v == 0) continue;
-    { int kind = (int)b[f ? P_Filt2Mode : P_Filt1Mode].v / FM_PER;
-      if (kind == FT_COMB && (int)b[f ? P_Filt2Mode : P_Filt1Mode].v % 4 >= 2) todo(t, "the comb's L and H modes (guessed)"); }
-  }
   if (b[P_AnalogNoise].v > 0) todo(t, "analogue noise");
   if (b[P_FiltSpread].v != 0) todo(t, "filter width");
   for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
