@@ -78,11 +78,24 @@ const rk_fx rk_fx_compbus = { "Comp Bus", "VCompressorSSLMixbusS", compbus_ctl, 
 enum { CV_WET, CV_ATTACK, CV_RELEASE, CV_THR, CV_INGAIN, CV_OUTGAIN, CV_RATIO, CV_SC, CV_N };
 static const rk_ctl compvca_ctl[CV_N] = { WET, { "Attack", RK_MS, RT_LOG, 0.1f, 100, 1, NULL }, { "Release", RK_MS, RT_LOG, 10, 2000, 100, NULL }, { "Threshold", RK_DB, RT_LIN, -60, 0, -20, NULL },
   { "InGain", RK_DB, RT_LIN, -24, 24, 0, NULL }, { "OutGain", RK_DB, RT_LIN, -24, 24, 0, NULL }, { "Ratio", RK_NUM, RT_LOG, 1, 50, 4, NULL }, ONOFF("Sidechain", 0) };
+/* Measured on its ramps (sine, 22 Dec 2026): InGain lifts only what the curve hears (a quiet sound comes out as it went
+ * in; 6 dB more of a loud one takes 4.5 dB more away), and the curve takes less than 1 - 1 / Ratio of each dB over
+ * Threshold: 0.492 at Ratio 2, 0.658 at 4 (Threshold -10, -20, -28 alike), 0.753 at 10; between them straight in
+ * the log of Ratio, past 10 LAW. Group null -43 dB (was -19). */
+static double vca_slope(double ratio) {
+  static const double at[5][2] = { { 1, 0 }, { 2, 0.492 }, { 4, 0.658 }, { 10, 0.753 }, { 50, 0.86 } };
+  int i = 0;
+  if (ratio <= 1) return 0;
+  while (i < 3 && ratio > at[i + 1][0]) i++;
+  double u = log(ratio / at[i][0]) / log(at[i + 1][0] / at[i][0]);
+  return at[i][1] + (u > 1 ? 1 : u) * (at[i + 1][1] - at[i][1]);
+}
 static void compvca_set(rk_place *p) {
-  dyn_st *s = RK_ST_OF(dyn_st, p); const float *v = p->v;
-  s->on = 1; s->c.key_on = 0; s->c.pre = rk_lin(v[CV_INGAIN]);
+  dyn_st *s = RK_ST_OF(dyn_st, p); const float *v = p->v; double in = rk_lin(v[CV_INGAIN]);
+  s->on = 1; s->c.key_on = 0; s->c.pre = in;
   comp_set(&s->c, v[CV_THR], v[CV_RATIO], 0.0, v[CV_ATTACK], 1.75 * v[CV_RELEASE], p->rate);
-  s->c.post = rk_lin(v[CV_OUTGAIN]);
+  s->c.slope = vca_slope(v[CV_RATIO]);
+  s->c.post = rk_lin(v[CV_OUTGAIN]) / (in > 1e-9 ? in : 1e-9);
 }
 const rk_fx rk_fx_compvca = { "Comp VCA", "VCompressorFastS", compvca_ctl, CV_N, dyn_start, compvca_set, dyn_run, 0 };
 

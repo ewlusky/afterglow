@@ -106,6 +106,10 @@ from -16 to -56). Not yet: the original saturates inside (a loud sine is held ne
 overtone), the four bands together do not add up as four single bands, and Notch passes a whole turn of phase per
 notch; these wait on a reading of the original's code.
 
+Comp VCA's ramps say InGain lifts only what its curve hears (a quiet sound comes out as it went in) and that it takes
+less than 1 - 1 / Ratio of each dB over Threshold (0.49 at Ratio 2, 0.66 at 4, 0.75 at 10); its group nulls at -43 dB
+(was -19).
+
 TinCanVerb's click answers, deconvolved by the dry take, give it away as Jezar's Freeverb (public domain): each side
 alone, eight combs with a one-pole in each loop, then four Schroeder all-passes, Freeverb's lengths (+23 on the
 right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the combs; Squeeze draws the combs toward

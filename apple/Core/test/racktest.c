@@ -239,6 +239,24 @@ static void laws(void) {
     snprintf(what, sizeof what, "Amber Formants band 2: Res 85 %% +15.03 dB at 900 Hz (%.3f), -18.34 at 2 kHz (%.3f); Res 0 %% -5.46 (%.3f)", at, up, wide);
     check(fabs(at - 15.032) < 0.05 && fabs(up + 18.339) < 0.05 && fabs(wide + 5.461) < 0.05, what);
   }
+  /* Comp VCA at Threshold -20 dB, Ratio 4: a sine of 261.63 Hz peaking 12 dB over it comes out within 0.2 dB of the take's -15.85 dB (0.658 x 12 dB down), and
+   * InGain 6 dB takes about 0.658 x 6 dB more without lifting the sound (take: -19.84) */
+  {
+    const char *sets[2] = { "Threshold=-20 dB;Ratio=4.0;InGain=0 dB", "Threshold=-20 dB;Ratio=4.0;InGain=6 dB" };
+    double got[2];
+    int n = (int)(1.0 * rate), from = (int)(0.7 * rate); float *l = malloc(n * 4), *rr = malloc(n * 4), *ol = malloc(n * 4), *orr = malloc(n * 4);
+    for (int k = 0; k < 2; k++) {
+      rack *r = with(rate, "Comp VCA", "VCompressorFastS", sets[k]); double c = 0, sn = 0;
+      for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(pow(10, -8 / 20.0) * sin(2 * 3.14159265358979 * 261.63 * i / rate));
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = from; i < n; i++) c += (double)ol[i] * ol[i];      /* as the takes were read: the root of twice the mean square */
+      got[k] = 10 * log10(2 * c / (n - from)); (void)sn;
+      rack_free(r);
+    }
+    snprintf(what, sizeof what, "Comp VCA -20 dB, 4: a -8 dB sine out at -15.85 dB (%.2f), InGain 6 dB at -19.84 (%.2f)", got[0], got[1]);
+    check(fabs(got[0] + 15.85) < 0.2 && fabs(got[1] + 19.84) < 0.2, what);
+    free(l); free(rr); free(ol); free(orr);
+  }
   /* Chorus at Depth 0: half the click at once on its own side, then all of it 15 ms later on both sides (the four
    * lines meet at 15 ms; a left click reaches the right through the lines alone) */
   {
