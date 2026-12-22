@@ -204,6 +204,15 @@ int main(void) {
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=100 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
       d = db(r110, part(x, 2093.0045, 1.0, 400));
       check(d > 40, "Svf L2 rings at Res 110 %, not at 100 %", "LAW svf ring", d); }
+    /* the comb +VeD at Res 75 %, tuned to 523 Hz: +6.97 dB on its pitch, -4.48 dB half way to the next peak (784 Hz),
+     * as H = C L z / (1 - g C L z) gives with the law's numbers */
+    { const char *comb = "Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=+VeD:Comb;Filt1Res=75 %;Filt1Scale=+12.0000 st";
+      memcpy(dry, play(sine, 72, 0.1, 1.5, 1.6, 0), sizeof dry); x = play(comb, 72, 0.1, 1.5, 1.6, 0);
+      d = db(part(x, C5, 0.8, 200), part(dry, C5, 0.8, 200));
+      check(fabs(d - 6.97) < 0.5, "comb +VeD at Res 75 % lifts its own pitch", "LAW comb", d);
+      memcpy(dry, play(sine, 79, 0.1, 1.5, 1.6, 0), sizeof dry); x = play(comb, 79, 0.1, 1.5, 1.6, 0);
+      d = db(part(x, 783.990872, 0.8, 200), part(dry, 783.990872, 0.8, 200));
+      check(fabs(d + 4.48) < 0.5, "comb +VeD at Res 75 % lowers what falls between its peaks", "LAW comb", d); }
   }
   /* other rates play the same note */
   {
