@@ -19,7 +19,7 @@ struct AtelierApp: App {
 
   var body: some Scene {
     WindowGroup {
-      StageView()
+      Root()
         .environmentObject(model)
         .environmentObject(model.live)
         .preferredColorScheme(.dark)
@@ -27,6 +27,38 @@ struct AtelierApp: App {
     }
   }
 }
+
+/// The stage. (A debug build asked for a picture of it on its side, where nothing turns the iPad, draws it turned
+/// inside the upright screen: AtelierModel.shot.)
+struct Root: View {
+  var body: some View {
+#if DEBUG
+    if AtelierModel.shotTurned {
+      Turned { StageView() }
+    } else {
+      StageView()
+    }
+#else
+    StageView()
+#endif
+  }
+}
+
+#if DEBUG
+/// A screen laid out as wide as the iPad is tall, and turned a quarter to fit the upright screen.
+struct Turned<Content: View>: View {
+  @ViewBuilder let content: () -> Content
+
+  var body: some View {
+    GeometryReader { g in
+      content()
+        .frame(width: g.size.height, height: g.size.width)
+        .rotationEffect(.degrees(90))
+        .position(x: g.size.width / 2, y: g.size.height / 2)
+    }
+  }
+}
+#endif
 
 struct Fact: Identifiable, Equatable {
   let id: String
@@ -401,9 +433,14 @@ final class AtelierModel: ObservableObject {
 #if DEBUG
   // MARK: for a picture of the stage where nobody can touch it
 
+  /// A picture was asked for whose name ends in "-turned" (see `shot`).
+  static let shotTurned = ProcessInfo.processInfo.environment["ATELIER_SHOT"]?.hasSuffix("-turned") ?? false
+
   /// CI photographs the stage in a simulator (.github/workflows/apple.yml): ATELIER_SHOT in the launch's environment
   /// names the state to show. "seated": made-up instruments in the three seats, a loop going round under the left
-  /// pad, a chord held at the keys. A name that ends in "-wide" turns the iPad on its side. Not in a release build.
+  /// pad, a chord held at the keys. A name that ends in "-wide" asks iOS to turn the iPad on its side; one that ends
+  /// in "-turned" draws the stage as it is on its side inside the upright screen (`Turned`), for where iOS turns
+  /// nothing. Not in a release build.
   private func shot() {
     guard let what = ProcessInfo.processInfo.environment["ATELIER_SHOT"], let stage = stage else { return }
     func after(_ seconds: Double, _ work: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work) }

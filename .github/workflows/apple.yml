@@ -148,7 +148,9 @@ jobs:
           within 30 xcrun simctl status_bar "$dev" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
           echo "$name: installing"
           within 120 xcrun simctl install "$dev" "$app" || { echo "$name: not installed"; exit 1; }
-          for shot in stage seated-wide seated; do
+          # ("-turned": the stage as it is on an iPad on its side, drawn a quarter turned in the upright screen; "-wide"
+          # asks iOS itself to turn, last, in case the simulator stays turned)
+          for shot in stage seated seated-turned seated-wide; do
             echo "$name: $shot"
             within 30 xcrun simctl terminate "$dev" com.evanlusky.atelier 2>/dev/null || true
             SIMCTL_CHILD_ATELIER_SHOT=$shot within 60 xcrun simctl launch "$dev" com.evanlusky.atelier > /dev/null || { echo "  not launched"; continue; }
