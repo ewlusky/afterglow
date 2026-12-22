@@ -49,19 +49,30 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #define LAW_FM 1.0              /* LAW fm (guess, statement 14): the depth at 100 % as a factor on the frequency */
 /* LAW start (statement 7, measured on 40 takes): every oscillator's wave stands one full size low (a saw runs -2..0 in
  * the units where its size is 1) and is cut by a one-pole low cut of its own, which starts from rest only the first time
- * a voice ever sounds after a load. So a fresh voice opens with a step of minus its own size that dies away (time
- * constant 58 ms), the same for every wave and key, in proportion to Out, Amp and Level, carried into Ring as it is;
+ * a voice ever sounds after a load. So a fresh voice opens with a step of minus its own size that dies away (the cut at
+ * 2.5 Hz, time constant 64 ms), the same for every wave and key, in proportion to Out, Amp and Level, carried into Ring as it is;
  * later notes of the same voice find the cut settled and show no step (lab `onset/saw reset off`). A second, slower
- * one-pole cut after it makes the small swing the other way that lasts about a second. Both sit before the amp: once a
+ * one-pole cut after it (0.165 Hz) makes the small swing the other way that lasts about a second. The three numbers
+ * fitted together on `osc/same 1`, `osc/triangle wave 0` and `amp/amp sine 0`: what is left after the first 4 ms is
+ * 42, 53 and 48 dB under the original. Both sit before the amp: once a
  * note's release is over the output is exactly zero, with no tail of either. */
 #ifndef LAW_OSC_SHIFT           /* each LAW can be set from outside (-DLAW_...=x) so that the lab can fit it */
 #define LAW_OSC_SHIFT (-1.0)
 #endif
 #ifndef LAW_LOWCUT1
-#define LAW_LOWCUT1 2.74
+#define LAW_LOWCUT1 2.5
 #endif
 #ifndef LAW_LOWCUT2
-#define LAW_LOWCUT2 0.163
+#define LAW_LOWCUT2 0.165
+#endif
+/* LAW wait (measured on `pitch/keys`, `osc/same 1`, `amp/chord`): with Reset on, the waves stand still at their start
+ * for a moment after the amp has begun: 8.9 samples at 44.1 kHz on every key from 36 to 96, 16.7 on the first note
+ * after a preset is loaded. (Keys 108 and up show -1.6: open.) */
+#ifndef LAW_WAIT
+#define LAW_WAIT (8.9 / 44100)
+#endif
+#ifndef LAW_WAIT_FIRST
+#define LAW_WAIT_FIRST (16.7 / 44100)
 #endif
 /* LAW fader (guess, statements 19 and 30: the cube of its setting, as on the Strobe2 kind) */
 static inline float fader(double x) { x = tr_clamp(x, 0, 2); return (float)(x * x * x); }
@@ -78,6 +89,7 @@ typedef struct {
   double inc[3], dinc[3], wave3, p0[3];
   float last[3], gO[3], gH[3], gN[3], ringk[3], lev1[3], lev2[3], pink[3][3];
   double cut[3][2];             /* each oscillator's own two low cuts (LAW start), at rest only before the voice's first note */
+  double wait;                  /* voice-rate samples the waves still stand at their start (LAW wait) */
   float fm12, fm13, fm23, wm32, sync2, sync3;
   int sine[3], pwr[3], pinkon[3], reset[3];
   float amp, damp, gl[2], gr[2], dry[2], wet[2], toB[2];
@@ -99,6 +111,7 @@ struct trio {
   tr_voice v[TR_MAXV];
   tr_lfo glfo[2];                                   /* the LFOs when they are one for all voices */
   unsigned clock, rng, altn; int lastkey, nheld, phase;
+  int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
   tr_dec dec[4]; double hpa[2];
   float *bus[4]; int cap;
   int ntodo; const char *todo[TR_TODO];
@@ -157,7 +170,7 @@ trio *trio_new(double rate) {
   trio *t = calloc(1, sizeof *t);
   if (!t) return 0;
   tables();
-  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60;
+  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60; t->fresh = 1;
   for (int i = 0; i < 2; i++) t->hpa[i] = 1 - exp(-2 * TR_PI * (i ? LAW_LOWCUT2 : LAW_LOWCUT1) / (t->rate * TR_OS));
   for (int c = 0; c < 8; c++) {
     for (int k = 0; k < SP_N; k++) t->cp[c][k] = curve_param(c, CURVE_TAIL[k]);
@@ -186,7 +199,7 @@ int trio_load(trio *t, const char *xml, size_t len) {
   r = tr_parse(pt, xml, len);
   if (!r) {
     static const int M[5] = { P_Perf1, P_Perf2, P_Perf3, P_PerfX, P_PerfY };
-    t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t);
+    t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t); t->fresh = 1;
     for (int i = 0; i < 5; i++) t->macro[i] = (float)tr_clamp(t->nat0[M[i]], 0, 1);
     for (int i = 0; i < TR_MAXV; i++) { t->v[i].vmrand[0] = tr_rnd1(&t->rng); t->v[i].vmrand[1] = tr_rnd1(&t->rng); memset(t->v[i].osc, 0, sizeof t->v[i].osc); }
   }
@@ -376,6 +389,7 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
     for (int k = 0; k < 3; k++) v->inc[k] += v->dinc[k];
     /* LAW fm (statement 14): the frequency times (1 + depth x the modulator's wave), through zero and backwards */
     i1 = v->inc[0] * (1 + v->fm12 * v->last[1] + v->fm13 * v->last[2]); i2 = v->inc[1] * (1 + v->fm23 * v->last[2]); i3 = v->inc[2];
+    if (v->wait > 0) { double go = v->wait >= 1 ? 0 : 1 - v->wait; i1 *= go; i2 *= go; i3 *= go; v->wait -= 1; }
     tr_osc_step(&v->osc[0], &v->wave[0], i, i1, -1, 0, v->last[1]);
     sf = v->osc[0].wrapped ? v->osc[0].wrap_f : -1;
     /* LAW wm (statement 15): oscillator 3's wave is its setting plus the depth times oscillator 2's wave */
@@ -437,6 +451,7 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
     for (int k = 0; k < 3; k++) if (N[P_Osc1Reset + k] != 0) {
       static const int PH[3] = { P_Osc1Phase, P_Osc2Phase, P_Osc3Phase };
       double p = N[PH[k]]; v->osc[k].p = p - floor(p); v->osc[k].held = 0;
+      v->wait = (t->fresh ? LAW_WAIT_FIRST : LAW_WAIT) * t->rate * TR_OS;
     }
     memcpy(v->val, t->nat0, sizeof v->val);
     voice_look(t, v, 0); voice_set(t, v, 1, 1);
@@ -466,7 +481,7 @@ void trio_note_on(trio *t, int ch, int key, double strike) {
   }
   /* LAW glide (SOLO's reading: only between overlapped notes) */
   group_start(t, g, key, ch, (float)tr_clamp(strike, 0, 1), first_key, !first_key && t->nat0[P_PitchGlide] > 1e-4);
-  t->nheld += 1; t->lastkey = key;
+  t->nheld += 1; t->lastkey = key; t->fresh = 0;
 }
 void trio_note_off(trio *t, int ch, int key, double lift) {
   int U, G = groups(t, &U);
