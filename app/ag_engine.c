@@ -212,6 +212,8 @@ typedef struct {
   uint32_t id, age;
   const ag_sound *s;
   float strike, press_t, press, slide, bend, lift, rnd;   /* the touch */
+  float bend_t, bend_i, slide_t, slide_i;                 /* where the finger is, and the step a control step takes to it */
+  uint8_t bend_n, slide_n, landed;                        /* how many such steps are left; the note has not sounded yet */
   float pitch, target, gtime;                             /* where it plays (a mono sound glides to target) */
   float pha, pha2, phb, phs; uint32_t nz;                 /* the oscillators */
   float dta, dtb, pos0, rb;                               /* the last step's, for gliding between steps */
@@ -642,6 +644,30 @@ void ag_note_delay(int frames)
   int w = frames > 0 ? frames >> 5 : 0;                    /* (AG_SUB = 32 frames a step) */
   nd_wait = (uint8_t)(w > AG_BLOCK / AG_SUB - 1 ? AG_BLOCK / AG_SUB - 1 : w);
 }
+/* A finger's place comes as messages: a Lightpad sends one about every 28 ms, a screen every 8 to 17. Taken as they come
+   an octave in a quarter of a second is a run of whole tones, so the voice goes to each place in a straight line over
+   FINGER_S (as madronalib does). What is said before the note has sounded is where the finger landed: there at once. */
+#define FINGER_S 0.02f
+static uint8_t finger_line(int landed, float to, float *now, float *target, float *step)
+{
+  int n = (int)(FINGER_S * SR / (float)AG_SUB + 0.5f);
+  *target = to;
+  if (landed || n < 2) { *now = to; return 0; }
+  if (n > 255) n = 255;
+  *step = (to - *now) / (float)n;
+  return (uint8_t)n;
+}
+static void touch_at(voice *v, float bend, float slide)
+{
+  v->bend = v->bend_t = bend; v->slide = v->slide_t = slide; v->bend_n = v->slide_n = 0;
+}
+static inline void touch_step(voice *v)                    /* a control step of the touch */
+{
+  v->press += (v->press_t - v->press) * 0.22f; v->press = snap0(v->press);
+  if (v->bend_n) v->bend = --v->bend_n ? v->bend + v->bend_i : v->bend_t;
+  if (v->slide_n) v->slide = --v->slide_n ? v->slide + v->slide_i : v->slide_t;
+  v->landed = 0;
+}
 static void voice_start(voice *v, const ag_sound *s, int track, int note, float strike, uint32_t id)
 {
   float keep = v->on && !v->kit ? v->e1 : 0.0f;            /* a stolen voice starts from where it was: no click */
@@ -649,7 +675,7 @@ static void voice_start(voice *v, const ag_sound *s, int track, int note, float 
   uint32_t nz = v->nz ? v->nz : 0x9E3779B9u ^ (v_age * 2654435761u);
   memset(v, 0, sizeof *v);
   v->wait = nd_wait;
-  v->on = 1; v->gate = 1; v->track = (uint8_t)track; v->note = (int8_t)note; v->id = id; v->age = ++v_age; v->s = s;
+  v->on = 1; v->gate = 1; v->landed = 1; v->track = (uint8_t)track; v->note = (int8_t)note; v->id = id; v->age = ++v_age; v->s = s;
   v->strike = f_clamp(strike, 0.0f, 1.0f); v->nz = nz; v->rnd = noise(&v->nz);
   v->kit = s->kit != 0; v->mono = s->mono;
   if (s->wa == W_SMP) {                                    /* a bank's sound: the zone for the note, kit or not */
@@ -741,7 +767,7 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
     v = mono_voice(track, s);
     if (v && v->gate) {                                    /* legato: the voice glides to the new note */
       v->id = id; v->note = (int8_t)note; v->target = (float)(note + s->oct);
-      v->press_t = 0; v->slide = 0; v->bend = 0; v->strike = f_clamp(strike, 0.0f, 1.0f);
+      v->press_t = 0; touch_at(v, 0, 0); v->landed = 1; v->strike = f_clamp(strike, 0.0f, 1.0f);
       glide_time(v);
       return;
     }
@@ -760,7 +786,7 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
 void ag_note_bend(uint32_t id, float semis)
 {
   held_t *h = held_find(id, 0); if (h) h->bend = semis;
-  voice *v = voice_of(id); if (v) v->bend = semis;
+  voice *v = voice_of(id); if (v) v->bend_n = finger_line(v->landed, semis, &v->bend, &v->bend_t, &v->bend_i);
 }
 void ag_note_press(uint32_t id, float p)
 {
@@ -772,7 +798,7 @@ void ag_note_slide(uint32_t id, float sl)
 {
   sl = f_clamp(sl, -1.0f, 1.0f);
   held_t *h = held_find(id, 0); if (h) h->slide = sl;
-  voice *v = voice_of(id); if (v) v->slide = sl;
+  voice *v = voice_of(id); if (v) v->slide_n = finger_line(v->landed, sl, &v->slide, &v->slide_t, &v->slide_i);
 }
 void ag_note_off(uint32_t id, float lift)
 {
@@ -787,7 +813,7 @@ void ag_note_off(uint32_t id, float lift)
   if (v->mono && held_n[v->track] > 0) {                   /* back to the note held before, legato */
     held_t *h = &HELD[v->track][held_n[v->track] - 1];
     v->id = h->id; v->note = h->note; v->target = (float)(h->note + v->s->oct);
-    v->press_t = h->press; v->slide = h->slide; v->bend = h->bend;
+    v->press_t = h->press; touch_at(v, h->bend, h->slide);
     glide_time(v);
     return;
   }
@@ -908,7 +934,7 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #endif
   if (v->choke && v->st1 && v->st1 != 3) { v->gate = 0; v->st1 = 3; v->r1c = f_coef(0.004f, SR); }   /* (a sampled kit's) */
   /* the touch, the second envelope, the LFO, the vibrato */
-  v->press += (v->press_t - v->press) * 0.22f; v->press = snap0(v->press);
+  touch_step(v);
   v->t += dts;
   switch (v->st2) {
   case 1: v->e2 += v->a2i; if (v->e2 >= 1.0f) { v->e2 = 1.0f; v->st2 = 2; } break;
@@ -1189,7 +1215,7 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
   const ag_sound *s = v->s; const trk_t *t = &TR[v->track];
   const drumdef *d = &DRUMS[v->drum & 15]; const kitdef *kt = &KITS[(s->kit - 1) % 3];
   float dts = (float)n * ISR;
-  v->press += (v->press_t - v->press) * 0.22f;
+  touch_step(v);
   float decm = kt->decay * f_exp2(v->slide * 1.6f + t->mb[1] * 1.3f) * (v->choke ? 0.12f : 1.0f);
   float pr = f_exp2((v->bend + t->mb[0] * 7.0f) * (1.0f / 12.0f)) * kt->pitch;
 #ifdef AG_PARTS

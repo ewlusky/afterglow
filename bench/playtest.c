@@ -57,11 +57,24 @@ int main(void)
   snprintf(m, sizeof m, "its glide bends it (pitch %.2f, want 68)", voice_field(0, 2));
   check(fabsf(voice_field(0, 2) - 68.0f) < 0.05f, m);
   agp_midi_pad(0xB1, 74, 92); blocks(4);   /* slide from 64: +28 / 56 = 0.5 with the pad measuring from the touch */
-  agp_set.slide_rel = 1; agp_midi_pad(0xB1, 74, 92); blocks(2);
+  agp_set.slide_rel = 1; agp_midi_pad(0xB1, 74, 92); blocks(4);
   snprintf(m, sizeof m, "its slide moves it (slide %.2f, want 0.5)", voice_field(0, 1));
   check(fabsf(voice_field(0, 1) - 0.5f) < 0.02f, m);
   agp_midi_pad(0xD1, 100, 0); blocks(10);
   check(voice_field(0, 0) > 0.7f, "its pressure presses it");
+  /* the pad sends a finger's place about every 28 ms: the voice goes there in a line of 20 ms, not in a jump */
+  {
+    float at[5]; at[0] = voice_field(0, 2);
+    agp_midi_pad(0xE1, 0, 80);             /* from 6 semitones up to 12 */
+    for (int i = 1; i < 5; i++) { blocks(1); at[i] = voice_field(0, 2); }
+    snprintf(m, sizeof m, "a glide between two messages is a line, not a jump (%.2f %.2f %.2f %.2f %.2f)", at[0], at[1], at[2], at[3], at[4]);
+    check(at[1] > at[0] + 1.0f && at[1] < at[0] + 2.5f && at[2] > at[1] + 1.0f && at[2] < at[1] + 2.5f && at[3] > at[2] + 1.0f && at[4] == 74.0f, m);
+    float sl = voice_field(0, 1);
+    agp_midi_pad(0xB1, 74, 64); blocks(1);
+    snprintf(m, sizeof m, "and so is a slide (%.2f, then %.2f on its way to 0)", sl, voice_field(0, 1));
+    check(voice_field(0, 1) < sl - 0.05f && voice_field(0, 1) > 0.2f, m);
+    agp_midi_pad(0xB1, 74, 92); agp_midi_pad(0xE1, 0, 72); blocks(4);
+  }
   check(agp_st.fingers == 1, "one finger counted");
   agp_midi_pad(0x81, 62, 0); blocks(2);
   check(agp_st.tm[TM_LIFT] > 0.5f, "a quick lift (still pressing 60 ms before) reads as a fast lift");
@@ -74,6 +87,10 @@ int main(void)
   snprintf(m, sizeof m, "a new finger starts unbent (pitch %.2f)", voice_field(0, 2));
   check(fabsf(voice_field(0, 2) - 64.0f) < 0.05f, m);
   agp_midi_pad(0x81, 64, 40); blocks(600);
+  agp_midi_pad(0xE3, 0, 72); agp_midi_pad(0x93, 50, 80); blocks(1);
+  snprintf(m, sizeof m, "a finger that lands bent sounds bent from the start (pitch %.2f, want 56)", voice_field(0, 2));
+  check(fabsf(voice_field(0, 2) - 56.0f) < 0.05f, m);
+  agp_midi_pad(0x83, 50, 40); blocks(600);
 
   /* the bend range: RPN 0 sets it; a CC 6 of its own or one after an NRPN does not */
   {
