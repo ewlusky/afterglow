@@ -77,13 +77,32 @@ static inline double env_run(so_env *e, double dt, double A, double D, double S,
   return e->y;
 }
 
-/* ---- LFO with its second, slower or faster self ---- */
-typedef struct { double ph, pw, bend; float out, sub, gate; float r0, r1, s0, s1, br, sbr; long cyc, scyc; unsigned seed; } so_lfo;
-/* LAW lfo: a reset starts every random shape from 0 and draws its first new point only when the second turn begins */
-static inline void lfo_reset(so_lfo *l) { l->ph = 0; l->cyc = l->scyc = -2; l->r0 = l->r1 = l->s0 = l->s1 = 0; }
+/* ---- LFO with its second, slower or faster self (the sub) ----
+   LAW lfo (a code reading of the player, held against the Cypher2 lab's 85 lfo takes, and ours on Strobe2's 81): the
+   LFO moves once a block, a block being 64 voice samples, cut short at each buffer the host asks for (512 frames), each
+   tick of the song's clock (96 a beat) and each note event. The value worked out at a block's start is where the
+   output arrives at the end of the next block, in a straight line. Its noises come from dice that start from one fixed
+   number when the engine loads, never again, so they repeat after each load. */
+typedef struct {
+  double cnt, sc;               /* main and sub counts, in turns over a pair of turns (0..2) */
+  double pw, k;                 /* the Width the bend k was worked out for */
+  float out, sub, gate;         /* what the sources read */
+  float from[2], to[2], next[2];  /* the output's line in this block, and the value waiting for the next */
+  float v[2];                   /* the last block's place in the turn, main and sub (a held noise draws when it falls under 1/2) */
+  float line[2][5], last[2];    /* held noises: the line of five, and the newest draw */
+  float pk[16], psum, walk;     /* pink's places and sum, brown's walk: one LFO's outputs share them */
+  unsigned x, pcount;           /* the dice, pink's call count */
+  int bpos, blen, restart;      /* voice samples into this block and its planned length; a restart waiting */
+  long long at, cutseen;        /* voice samples since load at this LFO's last step; the last note event that cut its block */
+} so_lfo;
+#define LAW_LFO_DICE 4277009102u
+static inline void lfo_init(so_lfo *l) { memset(l, 0, sizeof *l); l->x = LAW_LFO_DICE; l->pcount = 1; l->v[0] = l->v[1] = 1; l->pw = 9; l->cutseen = -1; }
+/* what the engine around tells every LFO: the voice rate, the tempo, and where blocks are cut */
+typedef struct { double vrate, bpm; long long cut; } so_lfoctx;
 float so_lfo_shape(int mode, double p, float r0, float r1);
-double so_lfo_bend(double pw);
-void so_lfo_run(so_lfo *l, double dt, double hz, int mode, double pw, double swing, double phase, int submode, double ratio);
+double so_lfo_k(double pw);
+double so_lfo_v(double c, double swing, double k);
+void so_lfo_run(so_lfo *l, const so_lfoctx *c, long long at, int n, double hz, int mode, double pw, double swing, double phase, int submode, double ratio);
 
 /* ---- ramp: at a trigger it drops to 0, waits, then rises to 1 ---- */
 typedef struct { double t; float y; int on; } so_ramp;

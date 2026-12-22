@@ -13,6 +13,7 @@
 #include <string.h>
 
 static int fails;
+double so_lfo_k(double pw); double so_lfo_v(double c, double swing, double k);
 static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
 
 /* a made-up voice: a saw and a sub sine through the filter with some resonance and drive, two voices, a macro on the
@@ -128,6 +129,20 @@ static void test_solo(void) {
   }
   check(ok, "solo: every cut of the preset is read or refused, and what plays is a number");
   solo_free(s);
+}
+
+/* the LFO's Width and Swing against the numbers the code reading of the player gave (noisier-handoff engines/, the
+   reader's tables: k to five places, v to four) */
+static void test_lfo(void) {
+  const double w[] = { -0.9, -0.5, 0, 0.25, 0.9 }, K[] = { -19.85055, -3.51651, 0.01, 1.50655, 19.85055 };
+  const double t[] = { 0.1, 0.25, 0.5, 0.75, 0.9 };
+  const double V[5][5] = { { .7474, .9679, .9990, 1, 1 }, { .2370, .5, .7718, .9196, .9736 }, { .0997, .2494, .4991, .7493, .8997 },
+                           { .0598, .1620, .3724, .6454, .8470 }, { 0, 0, .0010, .0321, .2526 } };
+  int ok = 1;
+  for (int i = 0; i < 5; i++) { double k = so_lfo_k(w[i]); ok &= fabs(k - K[i]) < 6e-6; for (int j = 0; j < 5; j++) ok &= fabs(so_lfo_v(t[j], 0, k) - V[i][j]) < 6e-5; }
+  check(ok, "lfo: Width bends the turn as the player's two Newton steps do (-90 to 90 %)");
+  check(fabs(so_lfo_v(0.75, 1, 0.01) - so_lfo_v(0.5, 0, 0.01)) < 1e-9 && fabs(so_lfo_v(1.75, 1, 0.01) - so_lfo_v(0.5, 0, 0.01)) < 1e-9,
+        "lfo: Swing 100 % makes the first turn of a pair three quarters, the second one quarter");
 }
 
 static void test_rack(void) {
@@ -249,6 +264,7 @@ static void test_arp(void) {
 
 int main(void) {
   test_solo();
+  test_lfo();
   test_rack();
   test_damaged();
   test_arp();
