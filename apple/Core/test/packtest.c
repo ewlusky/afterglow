@@ -598,11 +598,11 @@ static void ways(const char *dir)
   enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_HP = 4, F_LAD12 = 5, F_LAD24 = 6, F_LHP12 = 7, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
          D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_ATK = 16, D_REL = 18, D_E2 = 19, D_SUS = 24 };
   enum { R_CUT, R_RES, R_KTRK, R_A = 4, R_D, R_S, R_R, R_D2 = 9, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
-  enum { WAYS = 40 };
+  enum { WAYS = 42 };
   static const char *const NAMES[WAYS] = { "Two Gates", "Side Door", "Side By Side", "Other Way", "Off Switch", "Ring Bell", "Soft Hiss", "Breath", "Dull Breath",
     "Late Press", "Held Open", "Wobble", "Slide Rel", "Slide Abs", "Other Envelope", "Hold Me", "Two Layers", "Gate", "Once", "Round", "Full", "Late Hold", "Knob Loop",
     "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off", "Pitch Drop",
-    "Ladder Low", "Ladder High", "No Ladder" };
+    "Ladder Low", "Ladder High", "No Ladder", "In Time", "Free Time" };
   const uint8_t *r[WAYS], *y[WAYS];
   do_zip(dir, "Synth Ways.zip"); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
@@ -869,6 +869,10 @@ static void ways(const char *dir)
     }
     if (g) glow_close(g);
   }
+  OK(near(rec_f(r[40], R_A), 1.19 / 12, 0.002) && near(rec_f(r[40], R_A), rec_f(r[41], R_A), 1e-4) && near(rec_f(r[40], R_D), rec_f(r[41], R_D), 0.01 * rec_f(r[41], R_D)) &&
+     near(rec_f(r[40], R_R), rec_f(r[41], R_R), 1e-4),
+     "In Time: an envelope in time with the tempo comes up and falls on note lengths (attack %.3f s, fall %.3f s), as one given those times in seconds (%.3f, %.3f); its release its own",
+     rec_f(r[40], R_A), rec_f(r[40], R_D), rec_f(r[41], R_A), rec_f(r[41], R_D));
   /* The ladder: the record names it and takes the preset's resonance as it is; on an engine, what it takes from each
      harmonic of a saw (beside the same saw with no filter) is what the formula says, within a few tenths of a dB. */
   OK(r[37][20] == F_LAD24 && near(rec_f(r[37], R_RES), 0.6, 1e-6) && near(rec_f(r[37], R_CUT), 15.49 + 114.61 * 0.5, 0.05) &&

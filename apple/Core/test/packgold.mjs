@@ -513,6 +513,11 @@ function waysZip() {
   add('Ladder Low', synthPreset({ ...STILL, 'Filter 1Type': 1, 'Filter 1CutOff': 0.5, 'Filter 1Resonance': 0.6 }, AMP, { tags: 'Bass' }));
   add('Ladder High', synthPreset({ ...STILL, 'Filter 1Type': 4, 'Filter 1CutOff': 0.42, 'Filter 1Resonance': 0.3 }, AMP, { tags: 'Lead' }));
   add('No Ladder', synthPreset({ ...STILL, 'Filter 1Enabled': 0 }, AMP, { tags: 'Lead' }));
+  // an envelope in time with the tempo: its attack and fall on note lengths (0.3: a sixth of a beat; 0.5: two thirds),
+  // and the same envelope with those times given in seconds (at 120 BPM: 1/12 s and 1/3 s)
+  const TIMED = { ...SAW, 'Filter 1Enabled': 0, 'Amp EnvelopeSustain': 0.3, 'Amp EnvelopeRelease': 0.3 };
+  add('In Time', synthPreset({ ...TIMED, 'Amp EnvelopeBPM Sync Enabled': 1, 'Amp EnvelopeAttack': 0.3, 'Amp EnvelopeDecay': 0.5 }, AMP, { tags: 'Lead' }));
+  add('Free Time', synthPreset({ ...TIMED, 'Amp EnvelopeAttack': Math.sqrt(1 / 60), 'Amp EnvelopeDecay': Math.sqrt(1 / 15) }, AMP, { tags: 'Lead' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);
