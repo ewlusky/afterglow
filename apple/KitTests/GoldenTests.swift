@@ -155,7 +155,8 @@ final class GoldenTests: XCTestCase {
     switch o.op {
     case "s": engine.set(o.a, o.b, Float(bitPattern: o.bits))
     case "e": engine.post(.screen, o.a, o.b, o.c)
-    default: engine.midi(.screen, pad: o.op == "p", o.a, o.b, o.c)
+    // (from 0, as what stands in the unit's own list: a script is one player, and its fingers must not be told apart)
+    default: engine.midi(.screen, from: 0, pad: o.op == "p", o.a, o.b, o.c)
     }
   }
 
