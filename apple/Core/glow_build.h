@@ -18,4 +18,6 @@
 #define AG_GLIDE_REF 128
 /* a slot may hold a synth voice instead of samples (ag_engine.h ag_pcm_slot_synth): a pack's synthesis preset */
 #define AG_SYNTH_SLOTS
+/* the room can be dense from its first moment (ag_engine.c, glue.h GS_ROOM_DENSE): a switch, off until it is set */
+#define AG_ROOM_DENSE
 #endif
