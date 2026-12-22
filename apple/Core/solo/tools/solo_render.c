@@ -30,6 +30,10 @@ int main(int argc, char **argv) {
   long total = (long)(secs * rate + 0.5), at = 0; int k = 0;
   FILE *o = fopen(argv[3], "wb"); if (!o) { perror(argv[3]); return 1; }
   static float l[4096], r[4096], io[8192];
+  { /* as the lab plays it: half a second of silence after loading before the take (the LFOs' dice and voice 1's LFO
+       have run that long when the take starts); SOLO_PREROLL=seconds changes it */
+    const char *pr = getenv("SOLO_PREROLL"); long pre = (long)((pr ? atof(pr) : 0.5) * rate + 0.5);
+    while (pre > 0) { int m = pre > 512 ? 512 : (int)pre; solo_render(s, l, r, m); pre -= m; } }
   while (at < total) {
     while (k < ne && (long)(E[k].t * rate + 0.5) <= at) {
       ev *e = &E[k++]; int ch = (e->ch - 1) & 15;

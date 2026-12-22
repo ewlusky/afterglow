@@ -112,7 +112,7 @@ static const struct { const char *name; unsigned char id, form; } SRC[] = {
   { "PlStrikeCurve", S_STRIKEC, F_RAW }, { "PlPressCurve", S_PRESSC, F_RAW }, { "PlSlideCurve", S_SLIDEC, F_RAW }, { "PlGlideCurve", S_GLIDEC, F_RAW },
   { "PlLiftCurve", S_LIFTC, F_RAW }, { "OnVel+", S_ONVEL, F_RAW }, { "OffVel+", S_OFFVEL, F_RAW }, { "PlBend+", S_PLBEND, F_RAW },
   { "PlSlide+", S_PLSLIDE, F_RAW }, { "PlSlideAbs+", S_PLSLIDEABS, F_RAW }, { "PlSlideAbsOn+", S_PLSLIDEABSON, F_RAW }, { "Press+", S_PRESS, F_RAW },
-  { "MnPress+", S_MNPRESS, F_RAW }, { "MnBend+", S_MNBEND, F_UNI }, { "MnBend\xc2\xb1", S_MNBEND, F_BI }, { "Mod+", S_MODWHEEL, F_RAW },
+  { "MnPress+", S_MNPRESS, F_RAW }, { "MnBend+", S_MNBEND, F_RAW }, { "MnBend\xc2\xb1", S_MNBEND, F_BI }, { "Mod+", S_MODWHEEL, F_RAW },
   { "Expr+", S_EXPR, F_RAW }, { "Breath+", S_BREATH, F_RAW }, { "Pitch\xc2\xb1", S_PITCH, F_BI },
   { "KeyZone1+", S_KEYZONE1, F_RAW }, { "KeyZone1\xc2\xb1", S_KEYZONE1, F_BI }, { "KeyZone2+", S_KEYZONE2, F_RAW }, { "KeyZone2\xc2\xb1", S_KEYZONE2, F_BI },
   { "ScaleNote+", S_SCALENOTE, F_RAW },

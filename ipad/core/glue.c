@@ -137,6 +137,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_FEEL: ag_prm.feel = iv; break;
   case GS_TEMPO: ag_prm.tempo = v < 40 ? 40 : v > 240 ? 240 : v; break;
   case GS_TONE: tone_set(v); break;
+#ifdef AG_ROOM_DENSE
+  case GS_ROOM_DENSE: ag_prm.dense = iv != 0; break;
+#endif
   case GS_CLICK: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
   case GS_KEY: agp_set.key = iv % 12; break;
   case GS_SCALE: agp_set.scale = iv % AGP_SCALES; break;
@@ -154,6 +157,7 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_CH_STRUM: agp_set.ch[t].strum = iv; break;
   case GS_CH_BASS: agp_set.ch[t].bass = iv; break;
   case GS_CH_INVERT: agp_set.ch[t].invert = iv; break;
+  case GS_CH_SLIDE: agp_set.ch[t].slide = iv; break;
   /* the arp, track t */
   case GS_ARP_ON: agp_set.arp[t].on = iv; break;
   case GS_ARP_PRESET: agp_set.arp[t].preset = iv; break;
@@ -205,6 +209,7 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_CH_STRUM: return (float)agp_set.ch[t].strum;
   case GS_CH_BASS: return (float)agp_set.ch[t].bass;
   case GS_CH_INVERT: return (float)agp_set.ch[t].invert;
+  case GS_CH_SLIDE: return (float)agp_set.ch[t].slide;
   case GS_ARP_ON: return (float)agp_set.arp[t].on;
   case GS_ARP_PRESET: return (float)agp_set.arp[t].preset;
   case GS_ARP_PATTERN: return (float)agp_set.arp[t].pattern;

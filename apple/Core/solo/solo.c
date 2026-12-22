@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "solo_dsp.h"
 #include "../rack/rack.h"
+#include "../band/band_arp.h"
 
 /* ================= the way down to the output rate ================= */
 /* LAW way down: a half-band filter made of two chains of all-passes, nine coefficients, a twentieth of the voices'
@@ -88,57 +89,137 @@ float so_lfo_shape(int mode, double p, float r0, float r1) {
   default: return r1;
   }
 }
-static float lfo_next(int mode, float prev, float *brown, unsigned *seed) {
-  float w = so_rnd1(seed);
+/* LAW lfo: the dice. A draw is floor(x / 512) / 2^22 - 1, then x = x * 196314163 + 907633515 (32 bits) */
+static float lfo_draw(so_lfo *l) { float r = (float)((double)(l->x >> 9) / 4194304.0 - 1); l->x = l->x * 196314163u + 907633515u; return r; }
+static int lfo_kind(int mode) {               /* 0 none, 1 white, 2 pink, 3 brown */
   switch (mode) {
-  case LF_SNHP: case LF_STABP: case LF_RAMPP: case LF_PINK: return 0.5f * prev + 0.5f * w;
-  case LF_SNHB: case LF_STABB: case LF_RAMPB: case LF_BROWN: *brown += 0.35f * w; if (*brown > 1) *brown = 2 - *brown; if (*brown < -1) *brown = -2 - *brown; return *brown;
+  case LF_SNHW: case LF_STABW: case LF_RAMPW: case LF_WHITE: return 1;
+  case LF_SNHP: case LF_STABP: case LF_RAMPP: case LF_PINK: return 2;
+  case LF_SNHB: case LF_STABB: case LF_RAMPB: case LF_BROWN: return 3;
   }
-  return w;
+  return 0;
 }
-/* LAW lfo: Width bends the whole cycle's phase along an exponential, p -> (e^(a p) - 1) / (e^a - 1), with a set so that
-   the cycle's middle falls at 1/2 + Width/2 of it (a > 0 for a positive Width, mirrored for a negative one). Measured
-   on a sine, a triangle and a saw at +-50 and +-90 %: within 0.013 on average of the original's swing. */
-double so_lfo_bend(double pw) {
-  double w = 0.5 + 0.5 * fabs(pw), a;
-  if (fabs(pw) < 1e-7) return 0;
-  a = log(2.0) / (1 - w);
-  for (int i = 0; i < 40; i++) {
-    double ew = expm1(a * w), e1 = expm1(a), h = log(ew) - log(e1) + log(2.0), d = w * (ew + 1) / ew - (e1 + 1) / e1, na = a - h / d;
-    if (!(na > 0)) na = 0.5 * a;
-    if (fabs(na - a) <= 1e-12 * a) { a = na; break; }
-    a = na;
+/* LAW lfo: pink takes two draws a and b; of 16 places it uses the one numbered by how often 2 divides the call count,
+   the sum gains a and loses what that place held (kept to -4..4), a goes in, and pink = (sum + b) / 5. Brown is a walk
+   kept to -20..20, heard at a tenth. */
+static float lfo_gen(so_lfo *l, int kind) {
+  if (kind == 1) return lfo_draw(l);
+  if (kind == 2) {
+    float a = lfo_draw(l), b = lfo_draw(l); unsigned c = l->pcount++; int i = 0;
+    while (!(c & 1) && i < 15) { c >>= 1; i++; }
+    l->psum += a - l->pk[i]; if (l->psum > 4) l->psum = 4; if (l->psum < -4) l->psum = -4; l->pk[i] = a;
+    return 0.2f * (l->psum + b);
   }
-  return pw < 0 ? -a : a;
+  l->walk += lfo_draw(l); if (l->walk > 20) l->walk = 20; if (l->walk < -20) l->walk = -20;
+  return l->walk / 10;
 }
-void so_lfo_run(so_lfo *l, double dt, double hz, int mode, double pw, double swing, double phase, int submode, double ratio) {
-  l->ph += hz * dt;
-  double P = l->ph + phase, pair = P * 0.5, fl = floor(pair), pf = (pair - fl) * 2, p;
-  long cyc = (long)fl * 2;
-  swing *= 0.5;                                      /* LAW lfo: Swing 100 % makes the first turn of a pair 1.5 long, the second 0.5 */
-  if (swing > 0.95) swing = 0.95; if (swing < -0.95) swing = -0.95;
-  if (pf < 1 + swing) p = pf / (1 + swing); else { p = (pf - 1 - swing) / (1 - swing); cyc++; }
-  if (pw > 0.995) pw = 0.995; if (pw < -0.995) pw = -0.995;
-  if (pw != l->pw) { l->pw = pw; l->bend = so_lfo_bend(pw); }
-  if (l->bend != 0) p = expm1(l->bend * p) / expm1(l->bend);
-  if (l->cyc == -2) l->cyc = cyc;
-  if (cyc != l->cyc || mode >= LF_WHITE) { l->cyc = cyc; l->r0 = l->r1; l->r1 = lfo_next(mode, l->r1, &l->br, &l->seed); }
-  l->out = so_lfo_shape(mode, p, l->r0, l->r1); l->gate = p < 0.5 ? 1.f : 0.f;
-  double S = l->ph * ratio, sf = floor(S);
-  if (l->scyc == -2) l->scyc = (long)sf;
-  if ((long)sf != l->scyc || submode >= LF_WHITE) { l->scyc = (long)sf; l->s0 = l->s1; l->s1 = lfo_next(submode, l->s1, &l->sbr, &l->seed); }
-  l->sub = so_lfo_shape(submode, S - sf, l->s0, l->s1);
+/* LAW lfo: Width bends time inside the turn, v = (R(k t) - 1) / (2^k - 1), R a rough 2^x, with k from exactly two Newton steps
+   towards v(1/2 + Width/2) = 1/2, from k = 1 (or -1 for a minus Width); k nearer 0 than 0.01 is 0.01 */
+double so_lfo_k(double pw) {
+  double x = 0.5 + pw / 2, k = pw >= 0 ? 1 : -1, L2 = log(2.0);
+  if (x < 0.01) x = 0.01; if (x > 0.99) x = 0.99;
+  for (int i = 0; i < 2; i++) {
+    double ex = exp2(k * x), e1 = exp2(k), g = (ex - 1) / (e1 - 1) - 0.5;
+    double d = L2 * (x * ex * (e1 - 1) - (ex - 1) * e1) / ((e1 - 1) * (e1 - 1));
+    if (d == 0 || !isfinite(d)) break;
+    k -= g / d;
+  }
+  if (fabs(k) < 0.01) k = 0.01;
+  return k;
+}
+/* the place in the turn, 0..1, from a count over a pair of turns: Swing first, then Width.
+   LAW lfo: Swing s makes the first turn of each pair last 1 + s/2 and the second 1 - s/2 (s/2 kept to 0.98) */
+double so_lfo_v(double c, double swing, double k) {
+  double s = swing / 2, t;
+  if (s > 0.98) s = 0.98; if (s < -0.98) s = -0.98;
+  c -= 2 * floor(c / 2);
+  t = c < 1 + s ? c / (1 + s) : (c - 1 - s) / (1 - s);
+  if (t >= 1) t = 0.999999999;
+  double x = k * t, n = floor(x), f = x - n;          /* LAW lfo: the bend's 2^(k t) is a rough cubic 2^x (2^k is exact) */
+  double v = (ldexp(1 + f * (0.69606566 + f * (0.22449434 + f * 0.079440236)), (int)n) - 1) / (exp2(k) - 1);
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+/* one output's value for this block; o = 0 main, 1 sub; draw = this block draws for it */
+static float lfo_value(so_lfo *l, int o, int mode, double v, int draw) {
+  int kind = lfo_kind(mode);
+  if (!kind) return so_lfo_shape(mode, v, 0, 0);
+  if (draw) {
+    float r = lfo_gen(l, kind); l->last[o] = r;
+    if (mode < LF_WHITE) { memmove(l->line[o], l->line[o] + 1, 4 * sizeof(float)); l->line[o][4] = r; }
+  }
+  if (mode >= LF_WHITE || mode == LF_SNHB) return l->last[o];      /* LAW lfo: SnH-Brown takes its new value at once */
+  float F = l->line[o][0], G = l->line[o][1];                        /* LAW lfo: held noises play a line of five: four turns late */
+  if (mode == LF_SNHW || mode == LF_SNHP) return F;
+  if (mode == LF_STABW || mode == LF_STABP || mode == LF_STABB) return (float)(G + (F - G) * v);
+  return (float)(F + (G - F) * v);
+}
+#ifndef LAW_LFO_BLOCK
+#define LAW_LFO_BLOCK 64      /* voice samples in a block */
+#endif
+#ifndef LAW_LFO_ROUND
+#define LAW_LFO_ROUND 128     /* LAW lfo: over 10 Hz a turn lasts a whole number of 128 output frames (Strobe2: 20, 40, 64 Hz
+                                 run at 20.27, 38.28, 68.91 Hz; Cypher2's reading says 64 voice samples) */
+#endif
+static void lfo_block(so_lfo *l, const so_lfoctx *c, long long at, double hz, int mode, double pw, double swing, double phase, int submode, double ratio) {
+  double br = c->vrate / SO_OS / LAW_LFO_ROUND;
+  if (hz > 10.00001) hz = br / floor(br / hz + 0.5);           /* LAW lfo: over 10 Hz (10 itself runs true) a turn is a whole number of LAW_LFO_ROUND frames */
+  if (l->blen > 0) { double d = hz * l->bpos / c->vrate; l->cnt += d; l->sc += d * ratio; }      /* the last block's move */
+  l->cnt -= 2 * floor(l->cnt / 2); l->sc -= 2 * floor(l->sc / 2);
+  int re = l->restart;
+  if (re) { l->cnt = phase; l->sc = 0; l->restart = 0; }       /* LAW lfo: a restart puts the main at Phase, the sub at 0 */
+  if (pw != l->pw) { l->pw = pw; l->k = so_lfo_k(pw); }
+  double vm = so_lfo_v(l->cnt, swing, l->k), vs = so_lfo_v(l->sc, swing, l->k);
+  /* LAW lfo: draws, main first then sub: plain noises every block, held ones when their turn starts, all at a restart */
+  int dm = re ? lfo_kind(mode) != 0 : mode >= LF_WHITE ? 1 : lfo_kind(mode) && l->v[0] >= 0.5 && vm < 0.5;
+  float am = lfo_value(l, 0, mode, vm, dm);
+  int ds = re ? lfo_kind(submode) != 0 : submode >= LF_WHITE ? 1 : lfo_kind(submode) && l->v[1] >= 0.5 && vs < 0.5;
+  float as = lfo_value(l, 1, submode, vs, ds);
+  l->v[0] = (float)vm; l->v[1] = (float)vs;
+  l->gate = vm < 0.5 ? 1.f : 0.f;
+  /* the plan for this block: buffers of 512 frames, the clock's ticks, at most 64 */
+  long long len = LAW_LFO_BLOCK, bufv = 512 * 2, nb = (at / bufv + 1) * bufv;
+  if (nb - at < len) len = nb - at;
+  { double T = c->vrate / 2 * 60 / (c->bpm > 1 ? c->bpm : 120) / 96;          /* a tick, in output frames */
+    long long o = at / 2, k = (long long)floor(o / T) + 1, nt;
+    while ((nt = 2 * (long long)floor(k * T)) <= at) k++;
+    if (nt - at < len) len = nt - at; }
+  float now0 = l->out, now1 = l->sub;
+  l->from[0] = now0; l->from[1] = now1;
+#if LAW_LFO_SOON
+  l->to[0] = am; l->to[1] = as;
+#else
+  l->to[0] = l->next[0]; l->to[1] = l->next[1];
+#endif
+  l->next[0] = am; l->next[1] = as;
+  l->blen = (int)len; l->bpos = 0;
+}
+void so_lfo_run(so_lfo *l, const so_lfoctx *c, long long at, int n, double hz, int mode, double pw, double swing, double phase, int submode, double ratio) {
+  long long end = at + n, cut = c->cut;
+  if (at < l->at) at = l->at;                     /* (a voice that stood still does not catch up: it stood still) */
+  if (cut >= 0 && cut <= l->cutseen) cut = -1;     /* a cut already made */
+  if (cut >= 0 && cut < at) cut = at;              /* an event since the last look: the block is cut here */
+  while (at < end) {
+    if (at == cut) { l->cutseen = c->cut; cut = -1; if (l->bpos > 0 || l->restart) lfo_block(l, c, at, hz, mode, pw, swing, phase, submode, ratio); }
+    if (l->bpos >= l->blen || l->restart) lfo_block(l, c, at, hz, mode, pw, swing, phase, submode, ratio);
+    long long step = l->blen - l->bpos; if (step > end - at) step = end - at;
+    if (cut > at && cut - at < step) step = cut - at;
+    if (step < 1) step = 1;
+    l->bpos += (int)step; at += step;
+    double q = l->blen > 0 ? (double)l->bpos / l->blen : 1; if (q > 1) q = 1;
+    l->out = (float)(l->from[0] + (l->to[0] - l->from[0]) * q); l->sub = (float)(l->from[1] + (l->to[1] - l->from[1]) * q);
+  }
+  l->at = end;
 }
 
 /* ================= the voice ================= */
 typedef struct { double pm, ps; } so_unit;
 enum { W_MAIN, W_SIN, W_TRI, W_SAW, W_PLS };
 typedef struct {
-  int active, gate, key, ch, uni, group, fresh;
+  int active, gate, key, ch, uni, group, fresh, late, latl, moff;   /* late, latl, moff: looks until the mod envelope, the LFO and a key's lifting reach the voice */
   unsigned born, nseed, vseed, rng;
   float vel, veltarget, velfrom, lift, slide_on;
   float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
-  double keynow, keyfrom, keyto, glideq, velq;
+  double keynow, keyfrom, keyto, glideq, glidet, velq;
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
   float lc, lca, fca;
   float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, vpos, eux, euy;
@@ -165,18 +246,23 @@ struct solo {
   struct { unsigned char key, ch; float vel; unsigned order; } held[64];
   int nheld; unsigned order, alt, rng, vmseed;
   int lastkey, tick, loaded;
-  so_lfo glfo; float stepval;
-  double sph, mph;              /* the LFO's turns since the start (Song gate) and since the first key after silence (Mono gate) */
+  float lastvel;                /* the strike of the last note started: where the next one's strike glide starts from */
+  float stepval;
+  so_lfoctx lfoc;               /* what the LFOs need from around them: rates, tempo, where the last note event cut their block */
+  long long frames;             /* frames since load (or reset) */
   so_voice v[SO_MAXV];
   so_dec dl, dr; double hql, hqr, hqa;
   rack *fx; int fxon;           /* the six effects, at the voices' rate, before the way down; fxon = the preset has them */
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
+  band_arp arp; band_arp_set aset;  /* the arpeggiator and its lane (band/band_arp.c), set from the preset's ArpNode */
+  unsigned char arpch[128];     /* the finger's channel each key came in on, for the notes the arpeggiator makes of it */
+  band_arp_event aev[64]; int naev, iaev;
 };
 
 #define LAW_OUT 0.1352f         /* LAW level: a sub sine at 100 %, amp and level at 0 dB, comes out 0.1267 tall (measured), after the 5.3 % the shaper takes */
 #define LAW_MAIN 1.0033f        /* LAW level: saw and pulse stand this much taller than a sub wave before its shaper (measured: 1.0705 x the shaped sine) */
 #define LAW_LOWCUT 30.0         /* LAW low cut: one pole, 2.68 dB down at 32.7 Hz, 0.83 at 65.4 (measured on a saw at key 24) */
-#define LAW_FILT_CUT 2.2        /* LAW filter: its two own low cuts after the mix. OPEN: the thump's shape asks for about 2.2 Hz each, the steady tone's lead (2 atan(3.7 Hz / f), level untouched to 0.03 dB) for 3.7 */
+#define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
 #define LAW_DRIVE_MOST 7.943f   /* LAW drive: what comes out is made up by 2 / drive, but by no more than 18 dB: below -12 dB of drive the level falls with it (at -30 dB the filter costs 12.04 dB) */
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
 #define LAW_FILT_IN 1.0f        /* LAW filter: how hard a 100 % wave hits the first stage at 0 dB drive */
@@ -184,6 +270,8 @@ struct solo {
 #define LAW_FILT_PASS 2.0f      /* LAW filter: with the filter on the pass band stands 6.02 dB higher, in every mode, at every drive from -12 to +18 dB (a full sine comes out 5.64 dB up: the rest is the press that follows) */
 #define LAW_CUT_TOP 17740.0     /* LAW filter: the cutoff's ceiling (Cutoff 84 and 96 st sound alike; fitted stage = 73 st) */
 #define LAW_AMP_IN 0.1253f      /* LAW amp: how hard a 100 % sine hits the amp at 0 dB (measured from its third harmonic) */
+#define LAW_RAMP_TIME (8.0 / 9.0) /* LAW ramp: its wait and rise run 8/9 of the time set, in ms and in beats alike (rise 0.3, 0.5, 2 s, wait 0.2 s: 0.889 to 0.894) */
+#define LAW_VELGLIDE_TAU 0.5     /* LAW strike glide: its time constant is half the time set (100 ms: 50 ms, read on three notes) */
 #define LAW_AMP_KNEE 0.70f      /* LAW amp: above this part of its full swing the amp leaves the tanh and bends, a parabola, into */
 #define LAW_AMP_TOP 0.817f      /* LAW amp: its ceiling (a sine at Amp 0 to 36 dB: size within 0.1 dB, third overtone within 0.7 dB) */
 /* LAW tone: a tilt of the second order that follows the pitch. At Tone t (0..1) the top gains 8 t dB and the bottom
@@ -202,6 +290,24 @@ static const double STACK_AT[SO_STACK] = { 0, 1, -0.5, 0.5, -1.0 / 3 };
 
 #define LAW_SINE_C 0.3355
 #define LAW_SUB_START 0.25
+/* LAW start: held against each other, the main waves run 17 samples (at 44.1 kHz) ahead of where they start here and the
+ * sub waves 15 behind, whatever the key (group onset, keys 36 to 108, and osc "saw and sub saw": the original's mix of the
+ * two is the sum of each alone to -83 dB, so it is only where each wave stands in its turn) */
+/* LAW follower: after the make-up each voice keeps a slow meter p of its filter's level and divides by p when p passes 1.
+ * Each step (88.2 kHz) p falls to 0.999 p and, when 1.1 |y| stands above that, goes 0.001 of the way up to it (rises in
+ * 5.7 ms, falls in 11.3). It holds a whistle (Res past 100 %) at one level whatever Res, drive or mode, and acts on any
+ * note loud enough. Read from the code; held against group ring (110 to 130 %: 8.2 dB off before, 0.5 now) */
+#define LAW_FOLLOW_OVER 1.1f
+#define LAW_FOLLOW_FALL 0.999f
+#define LAW_FOLLOW_RISE 0.001f
+#define LAW_MAIN_LEAD 17.0
+#define LAW_SUB_LAG 15.0
+#define LAW_MOD_LATE 40       /* LAW start: the mod envelope hears a key go down and come up 40 samples late (groups env and
+                                * lfo: a pitch moved by it lagged 30 to 36 samples at both ends, held against ours) */
+#ifndef LAW_LFO_LATE
+#define LAW_LFO_LATE 0
+#endif
+#define LAW_LFO_LATE_WAS 56       /* LAW start: a voice's own LFO sets out 56 samples after its note (lfo rates 5 to 10 Hz, beats) */
 static inline float wave(int kind, double p, float pw, float saw, float pls) {
   switch (kind) {
   case W_MAIN: return saw * (float)(2 * p - 1) + pls * (p < pw ? -1.f : 1.f);      /* LAW pulse: low for the first Pw of a turn (measured) */
@@ -257,28 +363,39 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   if (v->glideq < 1) {
     double T = exp(V[P_PitchGlide]); int gm = (int)pt->base[P_GlideMode];
     if (gm == GL_LINRATE) T *= fabs(v->keyto - v->keyfrom) / 12;                                 /* LAW glide: LinRate = the time an octave takes */
-    v->glideq = T < 1e-3 ? 1 : v->glideq + dt / T; if (v->glideq > 1) v->glideq = 1;
-    v->keynow = v->keyfrom + (v->keyto - v->keyfrom) * (gm >= GL_EXP1 ? so_bend(v->glideq, 4.6) : v->glideq);
+    if (gm >= GL_EXP1) {           /* LAW glide (group glide, 270 ms and apart takes): Exp1 falls away as exp(-t / tau), tau = time / 2; */
+      double tau = T * (gm == GL_EXP1 ? 0.5 : 0.25), x, r;     /* Exp2 as two such in a row, tau = time / 4: (1 + t / tau) exp(-t / tau) */
+      v->glidet += dt; x = tau < 1e-4 ? 1e9 : v->glidet / tau; r = gm == GL_EXP1 ? exp(-x) : (1 + x) * exp(-x);
+      if (r < 1e-5) { v->glideq = 1; v->keynow = v->keyto; } else v->keynow = v->keyto + (v->keyfrom - v->keyto) * r;
+    } else {
+      v->glideq = T < 1e-3 ? 1 : v->glideq + dt / T; if (v->glideq > 1) v->glideq = 1;
+      v->keynow = v->keyfrom + (v->keyto - v->keyfrom) * v->glideq;
+    }
   }
-  if (v->velq < 1) {
-    double T = exp(V[P_VelGlide]); v->velq = T < 1e-3 ? 1 : v->velq + dt / T; if (v->velq > 1) v->velq = 1;
-    v->vel = v->velfrom + (v->veltarget - v->velfrom) * (float)v->velq;
+  if (v->velq > 0) {             /* LAW strike glide (group glide, strike takes): from the last note's strike, falling away as */
+    double T = exp(V[P_VelGlide]) * LAW_VELGLIDE_TAU;          /* exp(-t / tau), tau half the time set, in every glide mode */
+    v->velq = T < 1e-4 ? 0 : v->velq * exp(-dt / T); if (v->velq < 1e-5) v->velq = 0;
+    v->vel = v->veltarget + (v->velfrom - v->veltarget) * (float)v->velq;
   }
   /* envelopes, ramp, LFO */
-  double mult = clampd(V[P_RampMultiplier], 0, 4);
+  /* LAW start: the mod envelope and the voice's LFO stand still until the note reaches them, and a key let go reaches
+   * the mod envelope as late (counted in looks, SO_CTL frames each) */
+  double mdt = v->late > 0 ? 0 : dt, ldt = v->latl > 0 ? 0 : dt;
+  if (dt > 0) { if (v->late > 0) v->late--; if (v->latl > 0) v->latl--; if (v->moff > 0 && --v->moff == 0) env_gate(&v->menv, 0); }
+  double mult = clampd(V[P_RampMultiplier], 0, 4) * LAW_RAMP_TIME;
   ramp_run(&v->ramp, dt, exp(V[P_RampDelay]) * mult * (pt->base[P_RampDelay] == 0 ? 0 : 1), exp(V[P_RampRise]) * mult, pt->base[P_RampLoop] != 0);
   env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], exp(V[P_AmpR]), pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
-  env_run(&v->menv, dt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], exp(V[P_ModR]), pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
-  so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->glfo : &v->lfo;
-  if (L == &v->lfo) so_lfo_run(L, dt, exp(V[P_LfoRate]), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
+  env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], exp(V[P_ModR]), pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
+  so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;      /* LAW lfo: one for all = voice 1's */
+  if (L == &v->lfo && ldt > 0) so_lfo_run(L, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, exp(V[P_LfoRate]), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
   /* sources */
   memset(sv, 0, sizeof sv);
   sv[S_CONST] = 1; sv[S_PERF1] = s->macro[0]; sv[S_PERF2] = s->macro[1]; sv[S_PERF3] = s->macro[2]; sv[S_PERFX] = s->macro[3]; sv[S_PERFY] = s->macro[4];
   sv[S_MODENV] = (float)v->menv.y; sv[S_AMPENV] = (float)v->aenv.y;
   sv[S_LFO] = L->out; sv[S_LFOSUB] = L->sub; sv[S_LFOBOTH] = 0.5f * (L->out + L->sub); sv[S_LFOGATE] = L->gate;
-  sv[S_RAMP] = v->ramp.y; { float r = 1 - v->ramp.y; sv[S_RAMPTRANS] = r * r * (3 - 2 * r); }      /* LAW ramp: RampTrans' rounding */
+  sv[S_RAMP] = v->ramp.y; { float r = 1 - v->ramp.y; sv[S_RAMPTRANS] = r * r * r; }      /* LAW ramp: RampTrans falls as (1 - u)^3 (group ramp, 500 and 2000 ms) */
   sv[S_STEPSEQ] = s->stepval;
-  sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PLBEND] = 0.5f + 0.5f * s->ch[ch].bend;
+  sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PLBEND] = s->ch[ch].bend;      /* LAW source: PlBend+ is the bend itself, -1..1, 0 at rest (source "PlBend plus") */
   { float d = (s->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }      /* LAW slide: from where the finger came down, either way */
   sv[S_PLSLIDEABS] = s->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on; sv[S_PRESS] = s->ch[ch].press;
   sv[S_MNPRESS] = s->ch[0].press; sv[S_MNBEND] = s->ch[0].bend; sv[S_MODWHEEL] = s->ch[0].cc1; sv[S_BREATH] = s->ch[0].cc2; sv[S_EXPR] = s->ch[0].cc11;
@@ -295,7 +412,12 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   /* the five touch curves: fed by what the preset names, bent, then slewed */
   for (int i = 0; i < TC_N; i++) {
     int at = P_SplineStrike_y_0 + i * SP_N;
-    float y = (float)so_spline(pt->base + at, formed(&pt->aux[i], sv)); double sl = pt->base[at + SP_SLEW];
+    float x = formed(&pt->aux[i], sv), y;
+    if (i == TC_GLIDE && pt->aux[i].id == S_PLBEND) {      /* LAW curve (group curve, Pitch takes): the bend's size goes through the */
+      float b = x;                                          /* curve and its side is kept: a bend down gives minus the curve */
+      y = (b < 0 ? -1.f : 1.f) * (float)so_spline(pt->base + at, fabsf(b));
+    } else y = (float)so_spline(pt->base + at, x);
+    double sl = pt->base[at + SP_SLEW];
     if (!v->tcset || sl < 0.0005) v->tc[i] = y; else v->tc[i] += (y - v->tc[i]) * (float)(1 - exp(-dt / sl));       /* LAW curve: the slew's shape */
   }
   v->tcset = 1;
@@ -334,7 +456,7 @@ static inline float fader(double x) { x = clampd(x, 0, 2); return (float)(x * x 
 /* from the controls to what the sound loop needs; n = voice-rate samples until the next look */
 static void voice_set(solo *s, so_voice *v, int n, int jump) {
   const so_patch *pt = &s->patch; const double *V = v->val; double osr = s->rate * SO_OS;
-  so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->glfo : &v->lfo;
+  so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;
   double lfo = L->out, env = v->menv.y, keyrel = v->keynow - 60;
   int hzmode = pt->base[P_DetuneHz] != 0;
   double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + V[P_PitchLfo] * lfo + V[P_PitchEnv] * env;
@@ -402,6 +524,15 @@ static inline float shaper(float x, float a) {
   float u = d * x, y = 4 * u * (1 - fabsf(u));
   return d < 0.25f ? y / (4 * d) : y;
 }
+static double turn(double p) { return p - floor(p); }
+static void voice_lead(so_voice *v) {               /* LAW start: move each wave to where the original's stands */
+  for (int e = 0; e < v->ne; e++) {
+    double im = fabs(v->inc * v->ratio[e] + v->hz[e]); if (im > 0.45) im = 0.45;
+    v->mu[e].pm = turn(v->mu[e].pm + LAW_MAIN_LEAD * SO_OS * im); v->mu[e].ps = turn(v->mu[e].ps + LAW_MAIN_LEAD * SO_OS * im * (v->sync > 1 ? v->sync : 1));
+    if (v->link) for (int k = 0; k < 4; k++) { double sm = im / (1 << v->oct[k]); v->su[e][k].pm = turn(v->su[e][k].pm - LAW_SUB_LAG * SO_OS * sm); v->su[e][k].ps = v->su[e][k].pm; }
+  }
+  if (!v->link) for (int k = 0; k < 4; k++) { double sm = v->inc / (1 << v->oct[k]); v->su[0][k].pm = turn(v->su[0][k].pm - LAW_SUB_LAG * SO_OS * sm); v->su[0][k].ps = v->su[0][k].pm; }
+}
 static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
   for (int i = 0; i < n; i++) {
     v->inc += v->dinc; v->g += v->dg; v->amp += v->damp;
@@ -436,8 +567,10 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
     v->lc += v->lca * (x - v->lc); x -= v->lc; y = x;       /* LAW low cut: the 30 Hz one lies before the filter and the amp (the filter's thump passes it by; a sine driven flat keeps a level top: only the 2.5 Hz one droops it) */
     if (v->filt_on) {
       float d = v->drive;                                   /* LAW drive: what goes in is raised and what comes out lowered by the same, down to about -12 dB; below that only what goes in falls */
-      y = filt_run(&v->filt, x * d, v->g, v->k, v->c, v->fca) * (d * LAW_DRIVE_MOST > LAW_FILT_PASS ? LAW_FILT_PASS / d : LAW_DRIVE_MOST);
-      y = y / (1 + LAW_FILT_KINK * fabsf(y)) + v->leak * x;
+      float xd = x * d; v->filt.dc[0] += v->fca * (xd - v->filt.dc[0]); xd -= v->filt.dc[0];
+      y = filt_run(&v->filt, xd, v->g, v->k, v->c, v->fca) * (d * LAW_DRIVE_MOST > LAW_FILT_PASS ? LAW_FILT_PASS / d : LAW_DRIVE_MOST);
+      { float a = LAW_FOLLOW_OVER * fabsf(y), p = v->filt.p * LAW_FOLLOW_FALL; if (a > p) p += LAW_FOLLOW_RISE * (a - p); v->filt.p = p; if (p > 1) y /= p; }
+      y = y / (1 + LAW_FILT_KINK * fabsf(y)); v->filt.dc[2] += v->fca * (y - v->filt.dc[2]); y -= v->filt.dc[2]; y += v->leak * x;
     }
     y = tanhf(y * v->amp);                                  /* LAW amp: the amp's own overdrive, */
     { float a = fabsf(y); if (a > LAW_AMP_KNEE) { a = a < 2 * LAW_AMP_TOP - LAW_AMP_KNEE ? a - (a - LAW_AMP_KNEE) * (a - LAW_AMP_KNEE) / (4 * (LAW_AMP_TOP - LAW_AMP_KNEE)) : LAW_AMP_TOP; y = y < 0 ? -a : a; } }   /* then a ceiling it bends into */
@@ -450,12 +583,14 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
 static void voice_blank(solo *s, int i) {
   so_voice *v = &s->v[i];
   memset(v, 0, sizeof *v);
-  v->rng = so_hash((unsigned)i, 77) | 1; v->vseed = so_hash((unsigned)i, s->vmseed); v->lfo.seed = so_hash((unsigned)i, 5) | 1;
+  v->rng = so_hash((unsigned)i, 77) | 1; v->vseed = so_hash((unsigned)i, s->vmseed); lfo_init(&v->lfo);
   for (int e = 0; e < SO_STACK; e++) {
     v->mu[e].pm = v->mu[e].ps = 0.5 * (so_rnd1(&v->rng) + 1) * 0.999;
     for (int k = 0; k < 4; k++) v->su[e][k].pm = v->su[e][k].ps = 0.5 * (so_rnd1(&v->rng) + 1) * 0.999;
   }
 }
+static void arp_setup(solo *s);
+static double arp_step(const so_patch *pt, double bpm);
 solo *solo_new(double rate) {
   solo *s = (solo *)calloc(1, sizeof *s);
   if (!s) return 0;
@@ -463,19 +598,20 @@ solo *solo_new(double rate) {
   s->rate = rate > 8000 ? rate : 44100;
   s->fx = rack_new(s->rate * SO_OS);
   if (!s->fx) { free(s); return 0; }
-  s->hqa = 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60;
+  s->hqa = 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60; s->lastvel = 0.5f;
   so_patch_init(&s->patch);
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
-  s->glfo.seed = 99; lfo_reset(&s->glfo);
   for (int c = 0; c < 16; c++) s->ch[c].slide = 0.5f;
+  band_arp_init(&s->arp, 1); arp_setup(s);
   return s;
 }
 void solo_free(solo *s) { if (s) { rack_free(s->fx); free(s); } }
 void solo_reset(solo *s) {
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
-  s->nheld = 0; s->tick = 0; s->time = 0; s->sph = s->mph = 0; lfo_reset(&s->glfo);
+  s->nheld = 0; s->tick = 0; s->time = 0; s->frames = 0; s->lfoc.cut = -1;
   memset(&s->dl, 0, sizeof s->dl); memset(&s->dr, 0, sizeof s->dr); s->hql = s->hqr = 0;
   rack_reset(s->fx);
+  band_arp_init(&s->arp, 1); s->naev = s->iaev = 0; s->stepval = 0;     /* the same seed every time: Rnd plays the same after a load */
 }
 int solo_load(solo *s, const char *xml, size_t len) {
   so_patch *pt = (so_patch *)malloc(sizeof *pt);
@@ -485,12 +621,12 @@ int solo_load(solo *s, const char *xml, size_t len) {
   so_patch_tempo(&s->patch, s->bpm);
   s->fxon = rack_load(s->fx, xml, len) == 0; rack_tempo(s->fx, s->bpm);
   for (int i = 0; i < 5; i++) s->macro[i] = (float)clampd(s->patch.base[(int[]){ P_Perf1, P_Perf2, P_Perf3, P_PerfX, P_PerfY }[i]], 0, 1);
-  solo_reset(s); s->loaded = 1;
+  arp_setup(s); solo_reset(s); s->loaded = 1;
   return 0;
 }
 int solo_unknown(const solo *s) { return s->patch.nunknown; }
 const char *solo_unknown_name(const solo *s, int i) { return i >= 0 && i < s->patch.nunknown && i < 16 ? s->patch.unknown[i] : ""; }
-void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); } }
+void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); s->aset.step = arp_step(&s->patch, bpm); } }
 void solo_macro(solo *s, int i, double v) { if (i >= 0 && i < 5) s->macro[i] = (float)clampd(v, 0, 1); }
 double solo_macro_get(const solo *s, int i) { return i >= 0 && i < 5 ? s->macro[i] : 0; }
 void solo_press(solo *s, int ch, double v) { s->ch[ch & 15].press = (float)clampd(v, 0, 1); }
@@ -517,37 +653,41 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
     double from = was || !legato ? (was ? v->keynow : s->lastkey) : key;
     if (legato && !again) from = key;                               /* fingered glide: only when two keys overlap */
     if (!was) {
-      unsigned a = v->rng, b = v->vseed, c = v->lfo.seed; so_unit mu[SO_STACK], su[SO_STACK][4];
+      unsigned a = v->rng, b = v->vseed; so_lfo keepl = v->lfo; so_unit mu[SO_STACK], su[SO_STACK][4];
       so_filt keep = v->filt; float lc = v->lc;     /* LAW thump: a voice's filter is never cleared between its notes, so only its first note thumps (group thump: "silent twice") */
       memcpy(mu, v->mu, sizeof mu); memcpy(su, v->su, sizeof su);
-      memset(v, 0, sizeof *v); v->rng = a; v->vseed = b; v->lfo.seed = c; memcpy(v->mu, mu, sizeof mu); memcpy(v->su, su, sizeof su);
+      memset(v, 0, sizeof *v); v->rng = a; v->vseed = b; v->lfo = keepl; memcpy(v->mu, mu, sizeof mu); memcpy(v->su, su, sizeof su);
       v->filt = keep; v->lc = lc;
-      v->fresh = 1; v->vel = vel; v->velq = 1;
+      v->fresh = 1; v->vel = vel; v->velq = 0; v->latl = LAW_LFO_LATE / SO_CTL;
       if (pt->base[P_PhaseReset] != 0) {                 /* LAW start: the main waves from the top of their turn, the sub waves a quarter in (measured) */
         memset(v->mu, 0, sizeof v->mu); memset(v->su, 0, sizeof v->su);
         for (int e = 0; e < SO_STACK; e++) for (int k = 0; k < 4; k++)      /* sine and triangle always; saw and pulse only at their own octave */
           v->su[e][k].pm = v->su[e][k].ps = k < 2 || (int)pt->base[k == 2 ? P_SubSawOct : P_SubPlsOct] == 0 ? LAW_SUB_START : 0;
+        v->fresh = 2;                                    /* and once its pitch is known, each wave is moved on (voice_lead) */
       }
     }
     v->active = 1; v->gate = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->born = s->order;
-    v->keyfrom = from; v->keyto = key; v->glideq = from == key ? 1 : 0; if (v->glideq >= 1) v->keynow = key;
-    v->velfrom = v->vel; v->veltarget = vel; v->velq = was ? 0 : 1; if (!was) v->vel = vel;
+    v->keyfrom = from; v->keyto = key; v->glideq = from == key ? 1 : 0; v->glidet = 0; if (v->glideq >= 1) v->keynow = key;
+    v->velfrom = was ? v->vel : s->lastvel; v->veltarget = vel;
+    if (exp(pt->dom[P_VelGlide]) * LAW_VELGLIDE_TAU < 1e-4 || v->velfrom == vel) { v->vel = vel; v->velq = 0; } else { v->vel = v->velfrom; v->velq = 1; }
     v->slide_on = s->ch[ch & 15].slide; v->vpos = G > 1 ? -1 + 2.f * g / (G - 1) : 0;
-    { int gm = (int)pt->base[P_LfoGate];                /* LAW lfo gate (the manual's words, judged on group lfo) */
-      if (gm == G_SONG || (gm == G_MONO && s->nheld > 1)) { if (!was) { lfo_reset(&v->lfo); v->lfo.ph = gm == G_SONG ? s->sph : s->mph; } }
-      else if (gm == G_MONO) { s->mph = 0; lfo_reset(&v->lfo); }
-      else if (fire || gm == G_POLYON) lfo_reset(&v->lfo); }
+    { int gm = (int)pt->base[P_LfoGate], one = pt->base[P_LfoMono] != 0;
+      so_lfo *L = one ? &s->v[0].lfo : &v->lfo;
+      /* LAW lfo gate: Song: no key restarts it (voice 1's runs from load, the others stand still between notes). Mono:
+         only the first key when none is down. Poly, PolyOn: the voice's own key. One for all: only voice 1's keys. */
+      if (gm == G_SONG) ;
+      else if (!one || v == &s->v[0]) { if (gm == G_MONO ? s->nheld <= 1 : (fire || gm == G_POLYON)) L->restart = 1; } }
     if (fire) {
       v->nseed = so_rnd(&s->rng); v->rand1 = so_rnd1(&s->rng); v->rand2 = 0.5f * (so_rnd1(&s->rng) + so_rnd1(&s->rng));
       v->alt1 = (s->alt & 1) ? -1.f : 1.f; v->alt2 = (float)((int)(s->alt % 3) - 1);
-      env_gate(&v->aenv, 1); env_gate(&v->menv, 1); v->ramp.on = 1; v->ramp.t = 0;
+      v->moff = 0; v->late = LAW_MOD_LATE / SO_CTL; env_gate(&v->aenv, 1); env_gate(&v->menv, 1); v->ramp.on = 1; v->ramp.t = 0;
     }
   }
-  s->lastkey = key;
+  s->lastkey = key; s->lastvel = vel;
 }
 static void group_release(solo *s, int g, float lift) {
   int U; groups(s, &U);
-  for (int u = 0; u < U; u++) { so_voice *v = &s->v[g * U + u]; if (v->active && v->gate) { v->gate = 0; v->lift = lift; env_gate(&v->aenv, 0); env_gate(&v->menv, 0); } }
+  for (int u = 0; u < U; u++) { so_voice *v = &s->v[g * U + u]; if (v->active && v->gate) { v->gate = 0; v->lift = lift; env_gate(&v->aenv, 0); v->moff = LAW_MOD_LATE / SO_CTL; if (!v->moff) env_gate(&v->menv, 0); } }
 }
 static int held_best(const solo *s) {                  /* which held key a single voice plays */
   int pr = (int)s->patch.base[P_Priority], best = -1;
@@ -559,16 +699,23 @@ static int held_best(const solo *s) {                  /* which held key a singl
   }
   return best;
 }
-void solo_note_on(solo *s, int ch, int key, double strike) {
+static void play_on(solo *s, int ch, int key, double strike) {
   ch &= 15;
+  s->lfoc.cut = 2 * s->frames;                     /* LAW lfo: a note event cuts the LFOs' block */
   int U, G = groups(s, &U); float vel = (float)clampd(strike, 0, 1);
   if (key < 0 || key > 127) return;
+  int re = 0;
+  for (int i = 0; i < s->nheld; i++)                         /* LAW keys (group glide, retrigger takes): the same key on the same */
+    if (s->held[i].key == key && s->held[i].ch == ch) {      /* channel pressed again counts once, so one lift lets it go, and */
+      memmove(s->held + i, s->held + i + 1, (size_t)(s->nheld - i - 1) * sizeof s->held[0]); s->nheld--; re = 1; break;
+    }                                                        /* it strikes afresh, Retrigger on or off */
   if (s->nheld == 64) { memmove(s->held, s->held + 1, 63 * sizeof s->held[0]); s->nheld--; }
   s->held[s->nheld].key = (unsigned char)key; s->held[s->nheld].ch = (unsigned char)(ch & 15); s->held[s->nheld].vel = vel; s->held[s->nheld].order = ++s->order; s->nheld++;
   s->tick = 0;
   if (G == 1) {
     int b = held_best(s), again = s->v[0].active && s->v[0].gate;
-    if (again && (s->v[0].key != s->held[b].key || s->v[0].ch != s->held[b].ch || b == s->nheld - 1)) group_start(s, 0, s->held[b].key, s->held[b].ch, s->held[b].vel, 1);
+    if (again && re && s->v[0].key == key && s->v[0].ch == ch && s->held[b].key == key && s->held[b].ch == ch) group_start(s, 0, key, ch, vel, 0);
+    else if (again && (s->v[0].key != s->held[b].key || s->v[0].ch != s->held[b].ch || b == s->nheld - 1)) group_start(s, 0, s->held[b].key, s->held[b].ch, s->held[b].vel, 1);
     else if (!again) group_start(s, 0, s->held[b].key, s->held[b].ch, s->held[b].vel, 0);
     return;
   }
@@ -579,7 +726,8 @@ void solo_note_on(solo *s, int ch, int key, double strike) {
   for (int u = 0; u < U; u++) s->v[g * U + u].active = 0;      /* a stolen voice starts as a new one, every voice of its group (its sound is cut: LAW steal) */
   group_start(s, g, key, ch, vel, 0);
 }
-void solo_note_off(solo *s, int ch, int key, double lift) {
+static void play_off(solo *s, int ch, int key, double lift) {
+  s->lfoc.cut = 2 * s->frames;
   ch &= 15;
   int U, G = groups(s, &U), at = -1; float lf = (float)clampd(lift, 0, 1);
   for (int i = s->nheld - 1; i >= 0; i--) if (s->held[i].key == key && s->held[i].ch == (ch & 15)) { at = i; break; }
@@ -609,23 +757,96 @@ static void fx_look(solo *s) {
   for (int i = 0; i < SO_SLOTS; i++) c.slot[i] = nv ? nv->slot[i] : 0;
   rack_set(s->fx, &c);
 }
+/* ---- the arpeggiator page: the preset's ArpNode as band_arp_set; keys go to it when it is on, its notes to the voices */
+static const char *arp_val(const so_patch *pt, const char *name) {
+  for (int i = 0; i < pt->arp.n; i++) if (!strcmp(pt->arp.p[i].name, name)) return pt->arp.p[i].val;
+  return 0;
+}
+static double arp_num(const so_patch *pt, const char *name, double dflt) {
+  const char *v = arp_val(pt, name); char *e; double x = v ? strtod(v, &e) : 0;
+  return !v || e == v || !isfinite(x) ? dflt : x;
+}
+static int arp_flag(const so_patch *pt, const char *name, int dflt) {
+  const char *v = arp_val(pt, name);
+  return !v ? dflt : !strcmp(v, "on") ? 1 : !strcmp(v, "off") ? 0 : atof(v) != 0;
+}
+static int arp_pick(const so_patch *pt, const char *name, const char *const *names, int n, int dflt) {
+  const char *v = arp_val(pt, name);
+  if (v) for (int i = 0; i < n; i++) if (!strcmp(v, names[i])) return i;
+  return dflt;
+}
+/* ArpRate as seconds a step: "1/16 note" at the tempo (a whole note is four beats; "d" dotted, "t" triplet), or "8 Hz" */
+static double arp_step(const so_patch *pt, double bpm) {
+  const char *v = arp_val(pt, "ArpRate"); char *e; double a = v ? strtod(v, &e) : 0, sixteenth = 15 / bpm;
+  if (!v || e == v || !(a > 0) || !isfinite(a)) return sixteenth;
+  if (*e == '/') {
+    double b = strtod(e + 1, &e); if (!(b > 0) || !isfinite(b)) return sixteenth;
+    double t = a / b * 240 / bpm; return *e == 'd' ? t * 1.5 : *e == 't' ? t * 2 / 3 : t;
+  }
+  while (*e == ' ') e++;
+  return *e == 'H' ? 1 / a : sixteenth;
+}
+static void arp_setup(solo *s) {
+  const so_patch *pt = &s->patch; band_arp_set *a = &s->aset;
+  static const char *const modes[] = { "Fwd", "FwdRev", "Rnd", "Manual" }, *const prio[] = { "Newest", "Oldest", "Highest", "Lowest", "Hardest", "Softest" };
+  memset(a, 0, sizeof *a);
+  a->power = pt->base[P_GlobalArpPower] != 0 && pt->arp.n > 0;
+  a->input = arp_flag(pt, "ArpInputEnable", 0); a->hold = arp_flag(pt, "ArpHold", 0);
+  a->mode = arp_pick(pt, "ArpMode", modes, 4, ARP_FWD); a->priority = arp_pick(pt, "ArpPriority", prio, 6, ARP_NEWEST);
+  a->range = (int)clampd(arp_num(pt, "ArpRange", 1), 1, 4); a->step = arp_step(pt, s->bpm);
+  a->swing = clampd(arp_num(pt, "ArpSwing", 0) / 100, 0, 1); a->gate = clampd(arp_num(pt, "ArpGateTime", 50) / 100, 0.01, 4);
+  a->length = (int)clampd(arp_num(pt, "ArpSequenceLength", 16), 1, BAND_ARP_STEPS); a->slew = clampd(arp_num(pt, "ArpSequenceSlew", 0) / 100, 0, 1);
+  for (int i = 0; i < BAND_ARP_STEPS; i++) a->lane[i] = (float)clampd(pt->step[i], 0, 1);
+  a->retrig = arp_flag(pt, "ArpRetrig", 1); a->arp_resets_seq = arp_flag(pt, "ArpResetSeq", 0); a->seq_resets_arp = arp_flag(pt, "ArpSeqResetArp", 0);
+}
+void solo_note_on(solo *s, int ch, int key, double strike) {
+  if (key < 0 || key > 127) return;
+  ch &= 15; s->arpch[key] = (unsigned char)ch;
+  if (band_arp_key(&s->arp, &s->aset, key, clampd(strike, 0, 1), 1) == 0) return;      /* the arpeggiator took it */
+  play_on(s, ch, key, strike);
+}
+void solo_note_off(solo *s, int ch, int key, double lift) {
+  if (key < 0 || key > 127) return;
+  if (band_arp_key(&s->arp, &s->aset, key, 0, 0) == 0) return;
+  play_off(s, ch & 15, key, lift);
+}
+/* the frame of the part an arpeggiator note falls on; a note whose time lands on a whole frame stays on it however the
+ * parts were cut (a hair under counts as on it) */
+static int arp_frame(const solo *s, int i) { double f = s->aev[i].t * s->rate + 1e-6; return f < 0 ? 0 : (int)f; }
+static void render_part(solo *s, float *left, float *right, int frames);
 void solo_render(solo *s, float *left, float *right, int frames) {
+  for (int done = 0; done < frames;) {                /* in parts of at most 256 frames: the arpeggiator's notes for each first */
+    int m = frames - done < 256 ? frames - done : 256, keep = s->naev - s->iaev;
+    memmove(s->aev, s->aev + s->iaev, sizeof s->aev[0] * (size_t)keep);     /* notes that fell on the last part's end come first */
+    s->naev = keep + (s->aset.power ? band_arp_run(&s->arp, &s->aset, m / s->rate, s->aev + keep, 64 - keep) : 0); s->iaev = 0;
+    render_part(s, left + done, right + done, m);
+    for (int i = s->iaev; i < s->naev; i++) s->aev[i].t -= m / s->rate;
+    s->stepval = (float)band_arp_lane(&s->arp);
+    done += m;
+  }
+}
+static void render_part(solo *s, float *left, float *right, int frames) {
   const so_patch *pt = &s->patch; int done = 0;
   float master = (float)pow(10, clampd(pt->base[P_MasterVolume], -200, 24) / 20);
   while (done < frames) {
+    while (s->iaev < s->naev && arp_frame(s, s->iaev) <= done) {      /* the arpeggiator's notes due now */
+      const band_arp_event *e = &s->aev[s->iaev++];
+      if (e->on) play_on(s, s->arpch[e->key & 127], e->key, e->strike); else play_off(s, s->arpch[e->key & 127], e->key, 0);
+    }
     int look = s->tick == 0, n = SO_CTL - s->tick; if (n > frames - done) n = frames - done;
+    if (s->iaev < s->naev) { int at = arp_frame(s, s->iaev); if (at > done && at - done < n) n = at - done; }
     double dt = (double)SO_CTL / s->rate;
-    if (look) { double hz = exp(pt->dom[P_LfoRate]) * dt; s->sph += hz; s->mph += hz; }
-    if (look && pt->base[P_LfoMono] != 0) {
-      const double *D = pt->dom;                     /* one LFO for all: moved only by what all voices share */
-      so_lfo_run(&s->glfo, dt, exp(D[P_LfoRate]), (int)D[P_LfoMode], D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)D[P_LfoSubMode], so_sub_ratio((int)D[P_LfoSubRate]));
+    s->lfoc.vrate = s->rate * SO_OS; s->lfoc.bpm = s->bpm;
+    if (look && !s->v[0].active) {                    /* LAW lfo: voice 1's LFO runs from load, key or no key */
+      const double *D = pt->dom;
+      so_lfo_run(&s->v[0].lfo, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, exp(D[P_LfoRate]), (int)(D[P_LfoMode] + 0.5), D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(D[P_LfoSubRate] + 0.5)));
     }
     memset(s->busl, 0, sizeof(float) * (size_t)(n * SO_OS)); memset(s->busr, 0, sizeof(float) * (size_t)(n * SO_OS));
     for (int i = 0; i < SO_MAXV; i++) {
       so_voice *v = &s->v[i];
       if (!v->active) continue;
       if (look) {
-        if (v->fresh) { memcpy(v->val, pt->dom, sizeof v->val); voice_look(s, v, 0); voice_look(s, v, 0); voice_set(s, v, 1, 1); v->fresh = 0; }
+        if (v->fresh) { memcpy(v->val, pt->dom, sizeof v->val); voice_look(s, v, 0); voice_look(s, v, 0); voice_set(s, v, 1, 1); if (v->fresh == 2) voice_lead(v); v->fresh = 0; }
         voice_look(s, v, dt); voice_set(s, v, SO_CTL * SO_OS, 0);
       }
       voice_sound(s, v, s->busl, s->busr, n * SO_OS);
@@ -645,6 +866,6 @@ void solo_render(solo *s, float *left, float *right, int frames) {
         memset(left + done, 0, sizeof(float) * (size_t)(frames - done)); memset(right + done, 0, sizeof(float) * (size_t)(frames - done));
         solo_reset(s); return; } }
     done += n; s->tick += n; if (s->tick >= SO_CTL) s->tick = 0;
-    s->time += n / s->rate;
+    s->time += n / s->rate; s->frames += n;
   }
 }

@@ -15,12 +15,11 @@
          heap 124 + 4 * pad: int 0xTTRRGGBB, TT = 0x80 when RRGGBB is the pad's own colour (else the grid's colour),
                              plus its look in the low 3 bits (0 gradient, 1 solid, 2 outline, 3 pulsing, 4 blinking, 5 dark)
          heap 224:           the host adds 1 after writing the pads: the program redraws them
+    (Pad 0 is the top left one, row by row. The heap is the only way to a pad's colour and look: the three program
+    events that once set them one pad at a time, 'PADC', 'PADX' and 'PADF', are gone, for the room they took.)
 
     Host -> program, program events (BLOCKS programEventMessage, three 32-bit ints, into handleMessage):
          'COLR' slot, 0xRRGGBB          slot 0 root, 1 in-scale, 2 out-of-scale (the 5x5 grid's default look)
-         'PADC' pad, 0xAARRGGBB         a pad's own colour (pad 0 = top left, row by row); AA = 0 clears it
-         'PADX' 0, 0                    clear every pad's own colour and look
-         'PADF' pad, look               0 gradient (default), 1 solid, 2 outline, 3 pulsing, 4 blinking, 5 dark
          'SCRN' direction, 0            a new screen: a sweep across the pad (0 up, 1 down, 2 left, 3 right)
          'SENS' curve, floor            curve 0 (straight) .. 4 (light touches count most); floor 0..60: the least a
                                         strike can be, in percent
@@ -510,28 +509,6 @@ void handleMessage (int p1, int p2, int p3)
         if (p2 == 0) colRoot = p3;
         if (p2 == 1) colScale = p3;
         if (p2 == 2) colOut = p3;
-        needsRebuild = true;
-    }
-    else if (p1 == 0x50414443)                   // 'PADC'
-    {
-        if (p2 >= 0 && p2 < 25)
-        {
-            int look = (getHeapInt (Heap_pad + p2 * 4) >> 24) & 7;
-            setHeapInt (Heap_pad + p2 * 4, (p3 & 0xff000000) != 0 ? ((p3 & 0xffffff) | 0x80000000 | (look << 24)) : (look << 24));
-        }
-
-        needsRebuild = true;
-    }
-    else if (p1 == 0x50414446)                   // 'PADF'
-    {
-        if (p2 >= 0 && p2 < 25)
-            setHeapInt (Heap_pad + p2 * 4, (getHeapInt (Heap_pad + p2 * 4) & 0x80ffffff) | ((p3 & 7) << 24));
-    }
-    else if (p1 == 0x50414458)                   // 'PADX'
-    {
-        for (int i = 0; i < 25; ++i)
-            setHeapInt (Heap_pad + i * 4, 0);
-
         needsRebuild = true;
     }
     else if (p1 == 0x5343524E)                   // 'SCRN'

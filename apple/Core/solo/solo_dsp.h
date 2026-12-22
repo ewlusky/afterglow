@@ -77,13 +77,32 @@ static inline double env_run(so_env *e, double dt, double A, double D, double S,
   return e->y;
 }
 
-/* ---- LFO with its second, slower or faster self ---- */
-typedef struct { double ph, pw, bend; float out, sub, gate; float r0, r1, s0, s1, br, sbr; long cyc, scyc; unsigned seed; } so_lfo;
-/* LAW lfo: a reset starts every random shape from 0 and draws its first new point only when the second turn begins */
-static inline void lfo_reset(so_lfo *l) { l->ph = 0; l->cyc = l->scyc = -2; l->r0 = l->r1 = l->s0 = l->s1 = 0; }
+/* ---- LFO with its second, slower or faster self (the sub) ----
+   LAW lfo (a code reading of the player, held against the Cypher2 lab's 85 lfo takes, and ours on Strobe2's 81): the
+   LFO moves once a block, a block being 64 voice samples, cut short at each buffer the host asks for (512 frames), each
+   tick of the song's clock (96 a beat) and each note event. The value worked out at a block's start is where the
+   output arrives at the end of the next block, in a straight line. Its noises come from dice that start from one fixed
+   number when the engine loads, never again, so they repeat after each load. */
+typedef struct {
+  double cnt, sc;               /* main and sub counts, in turns over a pair of turns (0..2) */
+  double pw, k;                 /* the Width the bend k was worked out for */
+  float out, sub, gate;         /* what the sources read */
+  float from[2], to[2], next[2];  /* the output's line in this block, and the value waiting for the next */
+  float v[2];                   /* the last block's place in the turn, main and sub (a held noise draws when it falls under 1/2) */
+  float line[2][5], last[2];    /* held noises: the line of five, and the newest draw */
+  float pk[16], psum, walk;     /* pink's places and sum, brown's walk: one LFO's outputs share them */
+  unsigned x, pcount;           /* the dice, pink's call count */
+  int bpos, blen, restart;      /* voice samples into this block and its planned length; a restart waiting */
+  long long at, cutseen;        /* voice samples since load at this LFO's last step; the last note event that cut its block */
+} so_lfo;
+#define LAW_LFO_DICE 4277009102u
+static inline void lfo_init(so_lfo *l) { memset(l, 0, sizeof *l); l->x = LAW_LFO_DICE; l->pcount = 1; l->v[0] = l->v[1] = 1; l->pw = 9; l->cutseen = -1; }
+/* what the engine around tells every LFO: the voice rate, the tempo, and where blocks are cut */
+typedef struct { double vrate, bpm; long long cut; } so_lfoctx;
 float so_lfo_shape(int mode, double p, float r0, float r1);
-double so_lfo_bend(double pw);
-void so_lfo_run(so_lfo *l, double dt, double hz, int mode, double pw, double swing, double phase, int submode, double ratio);
+double so_lfo_k(double pw);
+double so_lfo_v(double c, double swing, double k);
+void so_lfo_run(so_lfo *l, const so_lfoctx *c, long long at, int n, double hz, int mode, double pw, double swing, double phase, int submode, double ratio);
 
 /* ---- ramp: at a trigger it drops to 0, waits, then rises to 1 ---- */
 typedef struct { double t; float y; int on; } so_ramp;
@@ -98,7 +117,11 @@ static inline float ramp_run(so_ramp *r, double dt, double delay, double rise, i
 }
 
 /* ---- a touch curve: (0,y0) (x1,y1) (x2,y2) (1,y3), each stretch bent by p ---- */
-#define LAW_SPLINE_K 4.0        /* LAW curve: how far p = 1 bends a stretch */
+/* LAW curve (measured on group curve: a pressure ramp through a bent curve into pitch): a stretch bends as
+   y = (1 + q) u / (1 - q + 2 q u), u and y 0..1 across it, q = 0.913 p; p > 0 bows it up (a fast start), p < 0
+   down. Read at u = 0.5 for p = 0.25, 0.5, 0.75, 1 and -0.75, q / p is 0.912, 0.916, 0.915, 0.903, 0.92; the form
+   holds along the whole stretch to within the reading (0.01). */
+#define LAW_SPLINE_Q 0.913
 static inline double so_spline(const double *c, double x) {
   double x0, x1, y0, y1, p;
   x = x < 0 ? 0 : x > 1 ? 1 : x;
@@ -107,7 +130,8 @@ static inline double so_spline(const double *c, double x) {
   else { x0 = c[SP_X2]; x1 = 1; y0 = c[SP_Y2]; y1 = c[SP_Y3]; p = c[SP_P23]; }
   if (x1 - x0 < 1e-9) return y1;
   double u = (x - x0) / (x1 - x0);
-  return y0 + (y1 - y0) * so_bend(u, -LAW_SPLINE_K * p);
+  p = (p > 1 ? 1 : p < -1 ? -1 : p) * LAW_SPLINE_Q;
+  return y0 + (y1 - y0) * ((1 + p) * u / (1 - p + 2 * p * u));
 }
 
 /* ---- the filter: four equal stages in a row, a way back around them, and a mix of what stands between them ----
@@ -119,7 +143,7 @@ static inline double so_spline(const double *c, double x) {
  * What goes in carries a small fixed offset: it is what gives the drive its even overtones, and, since two slow low
  * cuts after the mix take it out again, what makes the slow thump at the start of a note in every mode that lets the
  * bottom through. */
-typedef struct { float y[4], h[2], dc[2], bias, bk; } so_filt;      /* bias: the offset as it has come in so far; bk: how fast it comes */
+typedef struct { float y[4], h[2], dc[3], bias, bk, p; } so_filt;      /* dc: the three low cuts; bias: the offset as it has come in so far; bk: how fast it comes; p: the level follower's meter */
 typedef struct { float c[5]; } so_fmode;                             /* mix of what goes in and what stands after stages 1..4 */
 extern const so_fmode so_fmodes[FM_COUNT];
 #define LAW_FILT_SAG 0.75f      /* LAW filter: the way back weakens as k (1 - 0.75 g^2), which keeps a peak's height up to the ceiling (fitted at Res 90 %, Cutoff 60 to 96 st) */
@@ -144,7 +168,7 @@ static inline float filt_run(so_filt *f, float x, float g, float k, const float 
   }
   f->y[0] = y0; f->y[1] = y1; f->y[2] = y2; f->y[3] = y3; f->h[0] = h0; f->h[1] = h1;
   acc *= 0.5f;
-  f->dc[0] += cut * (acc - f->dc[0]); acc -= f->dc[0]; f->dc[1] += cut * (acc - f->dc[1]); acc -= f->dc[1];
+  f->dc[1] += cut * (acc - f->dc[1]); acc -= f->dc[1];
   return acc;
 }
 #endif

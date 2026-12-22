@@ -19,12 +19,11 @@ echo "$out" | grep -q "setLocalConfig(20" && bad "BTNM 0: the button still chang
 # a soft landing (the pad says strike ~0 when a finger lands before any pressure) plays at once, at the floor
 d=$($LFC sim "$bin" cfg:20=5 init repaint "touch:0,0.3,0.3,0,0.01" | grep NoteOn)
 echo "$d" | grep -q "sendNoteOn(1, 68, 31)" && ok "a soft landing plays at once, at the floor" || bad "soft landing ($d)"
-# pad looks: PADC on pad 5, PADF 2 (outline) leaves its middle dark; PADF 5 (dark) dims pad 10
-P=$((0x50414443)); F=$((0x50414446))
-d=$($LFC sim "$bin" cfg:20=4 init "msg:$P,5,$((0xff00ff00))" "msg:$F,5,2" "msg:$F,10,5" repaint dump | grep -E "^  [0-9A-F]{6} ")
+# pad looks, each a word in the heap: pad 5 its own green as an outline (its middle stays dark), pad 10 the grid's colour made dark
+d=$($LFC sim "$bin" cfg:20=4 init "heap:144=00FF0082" "heap:164=00000005" "heap:224=01" repaint dump | grep -E "^  [0-9A-F]{6} ")
 row5=$(echo "$d" | sed -n 6p | awk '{print $5, $6, $7}'); row9=$(echo "$d" | sed -n 9p | awk '{print $9}')
-[ "$row5" = "00FF00 000000 00FF00" ] && ok "PADC + PADF outline" || bad "outline look ($row5)"
-[ "$row9" = "0D121F" ] && ok "PADF dark" || bad "dark look ($row9)"
+[ "$row5" = "00FF00 000000 00FF00" ] && ok "a pad's own colour as an outline" || bad "outline look ($row5)"
+[ "$row9" = "0D121F" ] && ok "a pad made dark" || bad "dark look ($row9)"
 # a screen written straight into the heap (NOISE's way): pad 0 red solid, pad 5 green outline, then the redraw count
 h=$($LFC sim "$bin" cfg:20=4 init repaint "heap:124=0000FF81" "heap:144=00FF0082" "heap:224=01" repaint dump | grep -E "^  [0-9A-F]{6} ")
 [ "$(echo "$h" | sed -n 1p | awk '{print $1}')" = "FF0000" ] && [ "$(echo "$h" | sed -n 6p | awk '{print $5, $6, $7}')" = "00FF00 000000 00FF00" ] \
