@@ -173,6 +173,20 @@ glow_samples *GLOW_NULLABLE glow_samples_open(const glow_scan *s, const char *uu
 int glow_samples_decode(glow_samples *set, int sample, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
 void glow_samples_free(glow_samples *GLOW_NULLABLE set);
 
+/* ---- a wavetable, for the same engine ----------------------------------------------------------------------------- */
+/* Single waves of one cycle each, one after another: an oscillator plays one round and round and moves through them. */
+#define GLOW_CYCLE 2048                /* samples of a wave */
+typedef struct glow_table {
+  int32_t cycles;                      /* how many waves */
+  const int16_t *pcm;                  /* cycles * GLOW_CYCLE samples, as they are in the file */
+} glow_table;
+/* The wavetable whose id is `id` (as a preset writes it: 32 hex digits, dashes or none; a preset may also name a plain
+   shape there, "sine": that is the engine's own to make). 0: *why (none of that id in this zip, or a file that does not
+   hold whole waves). It is decoded here and stays when the zip and the scan are gone. */
+glow_table *GLOW_NULLABLE glow_table_open(const glow_scan *s, const char *id,
+                                          const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+void glow_table_free(glow_table *GLOW_NULLABLE t);
+
 #if defined(__clang__)
 #pragma clang assume_nonnull end
 #endif

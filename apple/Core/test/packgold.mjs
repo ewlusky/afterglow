@@ -529,7 +529,8 @@ function waysZip() {
 // ask for (glowsets.txt) and not by name. Its presets are one of each kind there is: sounds that are nothing but
 // samples (one source, two of which the louder is played, tuned by whole octaves), sounds for the Equator2 engine,
 // one whose set is nowhere, one with every source off; and an Equator preset whose set has another name than it says.
-// Its texts lie open in it (stored), for packtest's damage. packtest's `sets` takes the sets out whole.
+// Its texts lie open in it (stored), for packtest's damage. packtest's `sets` takes the sets out whole, `tables` the
+// wavetables.
 function openPacksZip() {
   const E = [], A = 'First Pack/', B = 'Second Pack/', IN2 = 'Equator2/Samples/', IN1 = 'Equator/Samples/';
   const ONE = '0123456789abcdef0123456789abcdef', TWO = 'fedcba98765432100123456789abcdef', OLD = '00000000000000000000000000000abc';
@@ -570,6 +571,12 @@ function openPacksZip() {
   dry.forEach((t, k) => E.push([`${A}${IN2}Set One/turn${k + 1}.flac`, flac(t)], [`${A}${IN2}Set One/turn${k + 1}.wav`, wavOf(t, 'i16')]));
   E.push([`${A}${IN2}Set One/hall.flac`, flac(hall)], [`${A}${IN2}Set One/hall.wav`, wavOf(hall, 'i16')], [`${A}${IN2}Set One/soft.flac`, flac(soft)], [`${A}${IN2}Set One/soft.wav`, wavOf(soft, 'i16')]);
   E.push([`${B}${IN2}Set Two/Set Two.sfz`, '<region> sample=low.flac pitch_keycenter=48 loop_start=0 loop_end=3999\n'], [`${B}${IN2}Set Two/low.flac`, flac(tone(4000, 1, 44100, 80, 0, 26))]);
+  // two wavetables, one of them as FLAC and as a WAV, and what is none: a stereo file, one that is no whole number of
+  // waves, a line whose file is not there (packtest's `tables`)
+  const WT = `${A}Equator2/Wavetables/`, id = (c) => c.repeat(32), five = tone(5 * 2048, 1, 44100, 128, 0, 41);
+  E.push(['glowtables.txt', `${id('a')} ${WT}Five.flac\n${id('b')} ${WT}one wave.WAV\r\n${id('c')} ${WT}Two Sides.flac\n${id('d')} ${WT}Not Whole.wav\n${id('e')} ${WT}lost.flac\n${id('a')} ${WT}One Wave.wav\n${id('f')} ${A}First Pack.manifest\n`]);
+  E.push([`${WT}Five.flac`, flac(five)], [`${WT}Five.wav`, wavOf(five, 'i16')], [`${WT}One Wave.wav`, wavOf(tone(2048, 1, 44100, 2048, 0, 42), 'i16')],
+    [`${WT}Two Sides.flac`, flac(tone(4096, 2, 44100, 128, 0, 43))], [`${WT}Not Whole.wav`, wavOf(tone(4097, 1, 44100, 128, 0, 44), 'i16')]);
   E.push([`${B}${IN1}Old Set/Old Set.sfz`, '<region> sample=old.wav pitch_keycenter=60\n'], [`${B}${IN1}Old Set/old.wav`, wavOf(tone(6000, 1, 44100, 90, 30, 27), 'i16')]);
   return zipOf(E, { stored: true });
 }

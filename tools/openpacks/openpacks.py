@@ -8,25 +8,28 @@ SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
 PACKS holds a folder a pack: its .manifest (in it, or one folder further in), its presets, and its sample sets, each a folder with an .sfz, the .wav files
 that names, and the original key map (.roliinstrument), of which only the first 40 bytes are read: they say the set's id,
-by which presets ask for it. No locked file is opened.
+by which presets ask for it. A pack's wavetables, where they lie open, are a folder of .wav files and an index.csv that
+gives each its id. No locked file is opened.
 
 OUT gets the zips. Packs of Equator presets alone get a zip each, with every set their presets ask for. Packs of Equator2
 presets share sets (a piano of one is played by a dozen others), so all of them go into one zip and each set lies in it
 once. In a zip: the pack's manifest (its 5D presets), the presets, NOISE's colours, the pictures, each set's .sfz and its
 samples as FLAC (the same sound to the last bit, about a third of the size: every file is checked against its MD5), and
-glowsets.txt, a line a set: its id and where its .sfz lies.
+glowsets.txt, a line a set: its id and where its .sfz lies. The wavetables its presets play go in the same way, and into
+glowtables.txt.
 
-A set goes in only when all its files hold sound. A file whose bytes are spread evenly is no sound, whatever its header
+A set goes in only when all its files hold sound, a wavetable the same. A file whose bytes are spread evenly is no sound, whatever its header
 says: played, it is noise at full level. Such a set is left out and named.
 
 Nothing here plays anything. What it writes is audio of a person's own packs: it stays on their own machines and never
 goes into a repository, a build or a release."""
-import argparse, collections, concurrent.futures, hashlib, json, os, re, shutil, struct, subprocess, zipfile
+import argparse, collections, concurrent.futures, csv, hashlib, json, os, re, shutil, struct, subprocess, zipfile
 from xml.sax.saxutils import quoteattr, unescape
 import numpy as np
 
 HEAD = 32768                                      # bytes looked at, twice a file, to tell sound from scrambled data
 EVEN = 4.5                                        # chi-square a degree of freedom of the bytes: scrambled 1..4, sound over 5
+CYCLE = 2048                                      # samples of one wave of a wavetable
 NEXT = .2                                         # how a frame goes with the next one: scrambled 0; a sound so loud that its bytes are even, near 1
 
 # ---------------------------------------------------------------- what is there ----------------------------------
@@ -108,6 +111,27 @@ def find_sets(root, loose=()):
             out.append(s)
     return out
 
+def find_tables(root):
+    """every wavetable that lies open: {id: {id, pack, name, path, head, bad: why it is left out, or None}}, by the lists
+    (index.csv: a wave file and its id in each line) that lie beside them"""
+    out = {}
+    for pack, top in roots(root).items():
+        for d, ds, fs in os.walk(top):
+            ds.sort()
+            for f in (f for f in fs if f.lower() == 'index.csv'):
+                with open(os.path.join(d, f), encoding='utf-8-sig', errors='replace', newline='') as g: rows = list(csv.DictReader(g))
+                for r in rows:
+                    i, w = re.sub('[^0-9a-f]', '', (r.get('id') or '').lower()), r.get('wav') or ''
+                    if len(i) != 32 or not w: continue
+                    p = os.path.join(d, os.path.basename(w.replace('\\', '/'))); h = wav_head(p) if os.path.exists(p) else None; bad = None
+                    if not h: bad = 'missing, or no 16-bit .wav'
+                    elif h['ch'] != 1 or not h['frames'] or h['frames'] % CYCLE: bad = 'not whole waves of %d samples' % CYCLE
+                    else:
+                        v = evenness(p, h)
+                        if v is not None and v < EVEN: bad = 'scrambled data, not sound'
+                    if i not in out or out[i]['bad'] and not bad: out[i] = dict(id=i, pack=pack, name=os.path.basename(p)[:-4], path=p, head=h, bad=bad)
+    return out
+
 def test_sound(sets, jobs):
     """a set of which any file is not sound is left out"""
     todo = [(s, w) for s in sets if not s['bad'] for w in s['wavs']]
@@ -138,6 +162,16 @@ def asks(text):
         got.append((re.sub(r'[^0-9a-f]', '', i[1].lower()) if i else '', unescape(n[1], {'&quot;': '"', '&apos;': "'"}) if n else ''))
     return ver, got
 
+def waves(text):
+    """the wavetables an Equator2 preset plays, by their ids (a slot may name a plain shape in place of one: that is the
+    engine's own)"""
+    P = dict(re.findall(r'<PARAM\s+id="([^"]*)"\s+value="([^"]*)"', text)); block = re.search(r'<WAVETABLE>(.*?)</WAVETABLE>', text, re.S | re.I); out = []
+    num = lambda k: float(P.get(k) or 0)
+    for n, i in re.findall(r'<SLOT(\d+)\s[^>]*?\bid="([^"]*)"', block[1] if block else '', re.I):
+        i = i.lower().replace('-', ''); k = int(n) + 1      # (SLOTn belongs to source n + 1, which plays a table as type 0)
+        if re.fullmatch('[0-9a-f]{32}', i) and num('Source %d Enabled' % k) > 0 and int(num('Source %d Type' % k)) == 0 and i not in out: out.append(i)
+    return out
+
 def attrs(tag): return {k: unescape(v, {'&quot;': '"', '&apos;': "'"}) for k, v in re.findall(r'\b([A-Za-z0-9_]+)="([^"]*)"', tag)}
 
 def find_packs(root, loose):
@@ -152,8 +186,8 @@ def find_packs(root, loose):
             if not re.match(r'equator', a.get('engine', ''), re.I) or re.search(r'/(Standard|2D)/', path): continue
             p = os.path.join(d, *path.split('/'))
             if not os.path.exists(p) or path.lower() in seen: continue      # (some manifests list a preset twice)
-            seen.add(path.lower()); ver, want = asks(open(p, encoding='utf-8-sig', errors='replace').read())
-            P.append(dict(name=a.get('name', '?'), engine=a['engine'], path=path, file=p, uuid=re.sub('[^0-9a-f]', '', a.get('uuid', '').lower()), ver=ver, asks=want, more={k: a[k].replace('\\', '/') for k in ('colours', 'learn') if a.get(k)}))
+            seen.add(path.lower()); text = open(p, encoding='utf-8-sig', errors='replace').read(); ver, want = asks(text)
+            P.append(dict(name=a.get('name', '?'), engine=a['engine'], path=path, file=p, uuid=re.sub('[^0-9a-f]', '', a.get('uuid', '').lower()), ver=ver, asks=want, waves=waves(text), more={k: a[k].replace('\\', '/') for k in ('colours', 'learn') if a.get(k)}))
         head = re.search(r'<SoundPack\b[^>]*>', t); art = re.search(r'<CoverArt\b[^>]*?/>|<CoverArt\b.*?</CoverArt>', t, re.S)
         if P: out.append(dict(name=attrs(head[0]).get('name', pack) if head else pack, folder=pack, dir=d, presets=P, art=art[0] if art else ''))
     have = {p['uuid'] for k in out for p in k['presets'] if p['uuid']}
@@ -169,7 +203,7 @@ def find_packs(root, loose):
                 if u: have.add(u)
                 n = f[:-14]; seen[n.lower()] += 1
                 if seen[n.lower()] > 1: n += ' %d' % seen[n.lower()]
-                P.append(dict(name=n, engine='Equator2' if ver.startswith('2') else 'Equator', path='Equator%s/Presets/%s.equatorpreset' % ('2' if ver.startswith('2') else '', n), file=os.path.join(d, f), uuid=u, ver=ver, asks=want, more={}))
+                P.append(dict(name=n, engine='Equator2' if ver.startswith('2') else 'Equator', path='Equator%s/Presets/%s.equatorpreset' % ('2' if ver.startswith('2') else '', n), file=os.path.join(d, f), uuid=u, ver=ver, asks=want, waves=waves(t), more={}))
         out.append(dict(name=name, folder=name, dir=os.path.join(root, folder), presets=P, art=''))
     return out
 
@@ -272,6 +306,16 @@ def make_set(s, loops, work, ffmpeg):
     with open(done, 'w', encoding='utf-8') as f: f.write(mark)
     return d
 
+def make_table(t, work, ffmpeg):
+    """a wavetable as a FLAC, made once: its path"""
+    d = os.path.join(work, 'tables'); p = os.path.join(d, t['id'] + '.flac'); x = pcm_of(t['path'], t['head']).tobytes()
+    if os.path.exists(p):
+        with open(p, 'rb') as f:
+            if f.read(42)[26:] == hashlib.md5(x).digest(): return p
+    os.makedirs(d, exist_ok=True); b = flac(x, 1, t['head']['rate'], ffmpeg, os.path.join(d, 'part'))
+    with open(p, 'wb') as f: f.write(b)
+    return p
+
 # ---------------------------------------------------------------- the zips ----------------------------------------
 def plan(packs, sets):
     """[(zip name, [pack], {id asked for: set}, {id: the pack it lies under})]"""
@@ -303,8 +347,9 @@ def manifest(p):
     rows = ['<Preset engine=%s name=%s path=%s uuid=%s%s/>' % (quoteattr(q['engine']), quoteattr(q['name']), quoteattr(q['path']), quoteattr(q['uuid']), more(q)) for q in p['presets']]
     return '<?xml version="1.0" encoding="UTF-8"?>\n\n<SoundPack name=%s>\n%s%s\n</SoundPack>\n' % (quoteattr(p['name']), p['art'] + '\n' if p['art'] else '', '\n'.join(rows))
 
-def write_zip(path, name, packs, need, under, made):
-    part = path + '.part'; sets = {}; used = set(); n = 0
+def write_zip(path, name, packs, need, under, made, tables):
+    """tables: [(a wavetable, its FLAC)]"""
+    part = path + '.part'; sets = {}; used = set(); n = 0; at = []; folders = {p['folder'] for p in packs}
     def put(z, arc, data, stored):
         i = zipfile.ZipInfo(arc, (1980, 1, 1, 0, 0, 0)); i.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED; i.external_attr = 0o644 << 16
         z.writestr(i, data)
@@ -317,6 +362,11 @@ def write_zip(path, name, packs, need, under, made):
                 while (d if q < 2 else '%s %d' % (d, q)).lower() in used: q += 1      # (another set of the same name)
                 sets[k] = (d if q < 2 else '%s %d' % (d, q)) + '/'; used.add(sets[k][:-1].lower())
         put(z, 'glowsets.txt', ''.join('%s %s%s.sfz\n' % (key, sets[s['id'] or flat(s['name'])], s['name']) for key, s in sorted(need.items())), False)
+        for t, f in tables:
+            d, q = '%s/Equator2/Wavetables/%s' % (t['pack'] if t['pack'] in folders else packs[0]['folder'], t['name']), 1
+            while (d if q < 2 else '%s %d' % (d, q)).lower() in used: q += 1
+            at.append((d if q < 2 else '%s %d' % (d, q)) + '.flac'); used.add(at[-1][:-5].lower())
+        if at: put(z, 'glowtables.txt', ''.join('%s %s\n' % x for x in sorted((t['id'], a) for (t, f), a in zip(tables, at))), False)
         for p in packs:
             put(z, '%s/%s.manifest' % (p['folder'], p['folder']), manifest(p), False)
             for q in p['presets']:
@@ -338,6 +388,8 @@ def write_zip(path, name, packs, need, under, made):
                 with open(os.path.join(d, w[:-4] + '.flac'), 'rb') as f: put(z, sets[k] + w[:-4].replace('\\', '/') + '.flac', f.read(), True)
                 n += 1
             sets[k] = None
+        for (t, f), a in zip(tables, at):
+            with open(f, 'rb') as g: put(z, a, g.read(), True)
     os.replace(part, path)
     return n
 
@@ -349,17 +401,22 @@ def main():
     if not a.check and not a.out: ap.error('where to? (or --check)')
     loose = [tuple(x.split('=', 1)) for x in a.loose]
     packs = find_packs(a.packs, loose); sets = find_sets(a.packs, loose)
-    test_sound(sets, max(4, a.jobs))
+    test_sound(sets, max(4, a.jobs)); tables = find_tables(a.packs)
     bad = collections.defaultdict(list)
     for s in sets:
         if s['bad']: bad[s['pack'], re.sub(r' \(.*', '', s['bad'])].append(s['name'])
     print('%d packs, %d presets, %d sample sets' % (len(packs), sum(len(p['presets']) for p in packs), len(sets)))
     for (p, why), v in sorted(bad.items()): print('  left out: %d sets of %s: %s' % (len(v), p, why))
+    for t in tables.values():
+        if t['bad']: print('  left out: the wavetable %s of %s: %s' % (t['name'], t['pack'], t['bad']))
+    good = {i for i, t in tables.items() if not t['bad']}
     todo = [x for x in plan(packs, sets) if not a.only or x[0] in a.only]
     loops = json.load(open(a.loops, encoding='utf-8')) if a.loops else {}
     for name, ps, need, under in todo:
         q = [r for p in ps for r in p['presets']]; u = {id(s): s for s in need.values()}.values()
         print('%-32s %3d presets: %3d with all their samples, %3d without samples, %3d lack some; %3d sets, %.0f MB as PCM' % (name, len(q), sum(bool(r['asks']) and not r.get('lost') for r in q), sum(not r['asks'] for r in q), sum(bool(r.get('lost')) for r in q), len(u), sum(h['frames'] * h['ch'] * 2 for s in u for h in s['wavs'].values()) / 1e6))
+        w = {i for r in q for i in r['waves']}
+        if w: print('%-32s %3d play wavetables: %d of the %d they ask for are here; %d presets have all their samples and wavetables, %d lack only a wavetable' % ('', sum(bool(r['waves']) for r in q), len(w & good), len(w), sum(not r.get('lost') and good.issuperset(r['waves']) for r in q), sum(not r.get('lost') and not good.issuperset(r['waves']) for r in q)))
     if a.check: return
     work = os.path.join(a.out, '_work'); os.makedirs(work, exist_ok=True)
     every = collections.OrderedDict((s['id'] or flat(s['name']), s) for x in todo for s in x[2].values()); made = {}
@@ -370,7 +427,8 @@ def main():
             if n % 25 == 24: print('  %d of %d sets made' % (n + 1, len(fs)), flush=True)
     for name, ps, need, under in todo:
         path = os.path.join(a.out, re.sub(r'[\\/:*?"<>|]', '_', name) + '.zip')
-        n = write_zip(path, name, ps, need, under, made)
-        print('%-32s %5d samples, %.0f MB' % (os.path.basename(path), n, os.path.getsize(path) / 1e6), flush=True)
+        its = [(tables[i], make_table(tables[i], work, a.ffmpeg)) for i in sorted({i for p in ps for r in p['presets'] for i in r['waves']} & good)]
+        n = write_zip(path, name, ps, need, under, made, its)
+        print('%-32s %5d samples, %s%.0f MB' % (os.path.basename(path), n, '%d wavetables, ' % len(its) if its else '', os.path.getsize(path) / 1e6), flush=True)
 
 if __name__ == '__main__': main()

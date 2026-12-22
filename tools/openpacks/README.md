@@ -29,6 +29,10 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
   its zone: 24 semitones down, middle C plays the samples of the C two octaves below. Measured on Equator2 against the
   original's recordings of one note (the share of the recording that a plain filter makes out of the right sample: 0.998,
   out of the sample at the held key: 0.61). The readers do this, the zips hold the sets as they are.
+- **Wavetables go by ids too.** An Equator2 preset names one in its list (`<WAVETABlE>`, spelled so): slot n belongs to
+  source n + 1, which plays a table as type 0; what is no id there is the name of a plain shape, the engine's own to
+  make. An open table is a mono `.wav` of whole waves, 2048 samples each, beside an `index.csv` whose columns `wav` and
+  `id` say which is which. It is tested as a sample is, and one that is no whole number of waves is left out and named.
 - **Each preset is there twice**, for a 5D player and (under `Standard` or `2D`) for plain keys. The first is taken.
 - **Loops.** The `.sfz` here give a loop's end as its last frame. The originals count it one way in some sets and
   another way in others, so the end that fits is taken where one frame more or less fits clearly better. In about forty
@@ -40,11 +44,13 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
 | | |
 |---|---|
 | `glowsets.txt` | a line a set: the id (32 hex digits), a space, where its `.sfz` lies in the zip |
+| `glowtables.txt` | the same for the wavetables its presets play, where they are open: the id, a space, the file |
 | `<Pack>/<Pack>.manifest` | the pack's name, its picture, its 5D presets |
 | `<Pack>/Equator[2]/Presets/` | the presets as they are, with their colours and touch demos where the pack has them |
 | `<Pack>/Equator[2]/Samples/<Set>/` | the set's `.sfz` and its samples |
+| `<Pack>/Equator2/Wavetables/` | the wavetables |
 
-Samples are FLAC: the same sound to the last bit (each is checked against the MD5 it carries) at about a third of the
+Samples and wavetables are FLAC: the same sound to the last bit (each is checked against the MD5 it carries) at about a third of the
 size. Every file has blocks of one size and a seek point for each, so that a player may start anywhere in a sample, or
 read only its beginning until a key is played.
 
@@ -53,4 +59,4 @@ read only its beginning until a key is played.
 `ipad/core/packs.js` in the web apps and `apple/Core/glow_packs.c` in the native ones, the same to the last bit. An
 Equator sound goes into a slot of our own engine with its samples, tuned as its sampler is. Of the Equator2 sounds a
 slot plays those that are nothing but samples; the rest are for an engine of their own, which takes a set whole and
-untouched (`glow_samples_open` in `apple/Core/include/glow_packs.h`).
+untouched, and a wavetable the same way (`glow_samples_open`, `glow_table_open` in `apple/Core/include/glow_packs.h`).

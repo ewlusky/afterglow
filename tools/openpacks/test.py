@@ -34,9 +34,20 @@ def keymap(root, folder, name, zones, waves):
     put(os.path.join(d, name + '.sfz'), '// made up\n' + '\n'.join('<region> sample=%s.wav\n%s' % z for z in zones) + '\n')
     put(os.path.join(d, name + '.roliinstrument'), b'ROLI\1\0\0\0' + ID[name].encode() + b'\0' + b'the rest is not read')
     for n, b in waves.items(): put(os.path.join(d, n + '.wav'), b)
-def v2(*sources):
+TABLES = {n: hashlib.md5(('table ' + n).encode()).hexdigest() for n in ('Open', 'Loud', 'Unasked', 'Odd', 'Static', 'Locked')}
+def cycles(k, loud=.8):
+    """k waves of 2048 samples, each a little brighter than the one before"""
+    t = np.arange(2048) / 2048.; x = np.concatenate([np.sin(2 * np.pi * t) + (i + 1.) / k * .4 * np.sin(6 * np.pi * t) for i in range(k)])
+    return x / np.abs(x).max() * loud
+def saws(k):
+    """k waves again, saws at full level: their bytes are spread as evenly as static's"""
+    return np.concatenate([(np.arange(2048) / 1024. - 1) * (.99 - .01 * (i % 8)) for i in range(k)])
+def table(*ids):
+    """a preset's list of wavetables, its tag spelled as the original spells it; a source that plays none names a shape"""
+    return '<WAVETABlE>' + ''.join('<SLOT%d id="%s"/>' % (k, i) for k, i in enumerate(ids)) + '</WAVETABlE>'
+def v2(*sources, waves=''):
     return '<EQUATOR_PRESET version="2.0" name="x" tags="Keys"><PARAMS>' + ''.join('<PARAM id="Source %d Enabled" value="1"/><PARAM id="Source %d Type" value="%d"/><PARAM id="Source %d Level" value="0.5"/>' % (k + 1, k + 1, t, k + 1) for k, (t, n) in enumerate(sources)) + \
-        '</PARAMS><SAMPLER>' + ''.join('<MODULE%d><INSTRUMENT name="%s" uuid="%s"/></MODULE%d>' % (k, n + ' as it was called', dash(ID[n]), k) for k, (t, n) in enumerate(sources) if n) + '</SAMPLER></EQUATOR_PRESET>'
+        '</PARAMS><SAMPLER>' + ''.join('<MODULE%d><INSTRUMENT name="%s" uuid="%s"/></MODULE%d>' % (k, n + ' as it was called', dash(ID[n]), k) for k, (t, n) in enumerate(sources) if n) + '</SAMPLER>' + waves + '</EQUATOR_PRESET>'
 def v1(name, uuid):
     return '<EQUATOR_PRESET name="x" uuid="%s" tags="Lead"><PARAM id="Sampler 1Enabled" value="1"/><Module_0><Instrument UUID="%s" Name="%s"/></Module_0></EQUATOR_PRESET>' % (uuid, dash(ID[name]) if name in ID else '', name)
 def pack(root, name, presets, more=''):
@@ -70,7 +81,15 @@ def main():
         keymap(root, 'Beta/Beta/Equator2/Samples', 'Low', [('low %d' % k, 'lokey=0 hikey=127 pitch_keycenter=36 seq_length=2 seq_position=%d loop_mode=one_shot' % k) for k in (1, 2)], {'low %d' % k: wav(tone(9000 + k, 300, 6), R) for k in (1, 2)})
         keymap(root, 'Beta/Beta/Equator2/Samples', 'Organ', [('organ', 'lokey=0 hikey=127 pitch_keycenter=60 loop_mode=no_loop')], {'organ': wav(tone(2 * R, 168), R)})
         keymap(root, 'Beta/Beta/Equator2/Samples', 'Bell', [('bell', 'lokey=0 hikey=127 pitch_keycenter=60 loop_mode=no_loop')], {'bell': wav(tone(2 * R, 168, 1.6) * (1 + .2 * np.sin(np.arange(2 * R) / 3000.)), R)})
-        pack(root, 'Alpha', {'Hall Keys': ('2', v2((1, 'Hall')), ''), 'Hall And Low': ('2', v2((1, 'Hall'), (1, 'Low')), ''), 'Grains': ('2', v2((3, 'Low')), ''), 'Broken': ('2', v2((1, 'Static')), ''), 'Lost': ('2', v2((1, 'Nobody')), ''), 'Wave': ('2', v2((0, None)), '')})
+        pack(root, 'Alpha', {'Hall Keys': ('2', v2((1, 'Hall')), ''), 'Hall And Low': ('2', v2((1, 'Hall'), (1, 'Low')), ''), 'Grains': ('2', v2((3, 'Low')), ''), 'Broken': ('2', v2((1, 'Static')), ''), 'Lost': ('2', v2((1, 'Nobody')), ''), 'Wave': ('2', v2((0, None), (0, None), (0, None), waves=table(TABLES['Open'], dash(TABLES['Loud']), 'sawtooth')), ''),
+            'Waves And Hall': ('2', v2((1, 'Hall'), (0, None), waves=table(TABLES['Unasked'], TABLES['Open'])), ''), 'Locked Wave': ('2', v2((0, None), (0, None), waves=table(TABLES['Locked'], TABLES['Static'])), ''), 'Odd Wave': ('2', v2((0, None), waves=table(TABLES['Odd'])), '')})
+        # its open wavetables, with the list that says their ids: one as loud as can be, one no preset asks for (a source
+        # that samples names it), one that is no whole number of waves, one of static, one whose file is not there
+        T = os.path.join(root, 'Alpha/Equator2/Samples/Wavetables-WAV'); tabs = {'Open': cycles(5), 'Loud': saws(256), 'Unasked': cycles(2), 'Odd': cycles(3)[:-7]}
+        for n, x in tabs.items(): put(os.path.join(T, n + ' Table.wav'), wav(x, R))
+        ok(op.evenness(os.path.join(T, 'Loud Table.wav'), op.wav_head(os.path.join(T, 'Loud Table.wav'))) is None, "(the loud wavetable's bytes are as even as static's: told apart by its neighbours)")
+        put(os.path.join(T, 'Static Table.wav'), wav(cycles(8), R, rng.integers(0, 256, 8 * 4096, dtype='u1').tobytes()))
+        put(os.path.join(T, 'index.csv'), b'\xef\xbb\xbfwav,source,category,id\r\n' + ''.join('%s Table.wav,"a, b",Made up,%s\r\n' % (n, i) for n, i in TABLES.items()).encode())
         # a sound whose bytes are spread as evenly as static's, and which is none: a ramp at full level, up and down
         ramp = np.abs((np.arange(60000) * 7 / 1300.) % 2 - 1) * 2 - 1
         keymap(root, 'Beta/Beta/Equator2/Samples', 'Ramp', [('ramp', 'lokey=0 hikey=127 pitch_keycenter=60 loop_mode=one_shot')], {'ramp': wav(ramp, R)})
@@ -90,8 +109,10 @@ def main():
         loops = os.path.join(t, 'loops.json')
 
         r = run(os.path.join(HERE, 'openpacks.py'), root, '--check', '--loose', 'Loose Ones=Loose')
-        ok(r.returncode == 0 and 'left out: 1 sets of Alpha: scrambled data, not sound' in r.stdout and r.stdout.count('left out') == 1 and not os.path.exists(out), 'what is there: the set of static is named (and not a loud ramp, whose bytes are as even), and nothing is written')
-        ok('4 packs, 13 presets, 9 sample sets' in r.stdout, 'each preset once (its twin for plain keys is not another), and a folder without a manifest is not looked into: ' + r.stdout.split('\n')[0] + r.stderr[-300:])
+        ok(r.returncode == 0 and 'left out: 1 sets of Alpha: scrambled data, not sound' in r.stdout and r.stdout.count('left out: 1 sets') == r.stdout.count('sets of') == 1 and not os.path.exists(out), 'what is there: the set of static is named (and not a loud ramp, whose bytes are as even), and nothing is written')
+        ok('4 packs, 16 presets, 9 sample sets' in r.stdout, 'each preset once (its twin for plain keys is not another), and a folder without a manifest is not looked into: ' + r.stdout.split('\n')[0] + r.stderr[-300:])
+        ok(all('the wavetable %s Table of Alpha: %s' % w in r.stdout for w in (('Odd', 'not whole waves of 2048 samples'), ('Static', 'scrambled data, not sound'), ('Locked', 'missing, or no 16-bit .wav'))) and r.stdout.count('left out: the wavetable') == 3 and
+           '4 play wavetables: 2 of the 5 they ask for are here; 8 presets have all their samples and wavetables, 2 lack only a wavetable' in r.stdout, 'its wavetables: the three that are none are named, and what the presets lack is counted: ' + ' '.join(x for x in r.stdout.split('\n') if 'play wavetables' in x).strip())
         r = run(os.path.join(HERE, 'putloops.py'), root, loops, '--noise', noise, '--jobs', '2'); L = json.load(open(loops)) if r.returncode == 0 else {}
         ok(set(L) == {ID['Organ'], ID['Choir']}, 'lost loops: the organ and the choir get one; what has a loop, plays once or rings out does not' + r.stderr[-300:])
         ok(L.get(ID['Choir'], {}).get('Ahh C3.wav', [0])[:3] == [4000, 35999, 0], "the choir's is NOISE's own, its end counted our way")
@@ -115,6 +136,10 @@ def main():
         ok((z['Hall Keys']['ls'], z['Hall Keys']['le']) == (5000, 25000), 'a loop whose end was counted one too many ends where it fits')
         ok((z['Ahhs']['ls'], z['Ahhs']['le']) == (4000, 36000) and (z['Organ']['ls'], z['Organ']['le']) == (s, e + 1) and z['Bell']['ls'] is None, 'the lost loops are in their zones')
         import base64
+        wt = {n: two['flacs'].pop(n) for n in list(two['flacs']) if '/Wavetables/' in n}
+        with zipfile.ZipFile(os.path.join(out, zips[0])) as f: said = f.read('glowtables.txt').decode(); rest = [z for z in zips[1:] if 'glowtables.txt' in zipfile.ZipFile(os.path.join(out, z)).namelist()]
+        ok(not rest and said == ''.join(sorted('%s Alpha/Equator2/Wavetables/%s Table.flac\n' % (TABLES[n], n) for n in ('Open', 'Loud'))) and set(wt) == {l.split(' ', 1)[1] for l in said.strip().split('\n')}, 'the two open wavetables that presets play lie in the zip, and glowtables.txt says where: the loud one is no static, the one nobody asks for stays out')
+        ok(all(v[:2] == [R, 1] and base64.b64decode(v[2]) == wav(tabs[n.split('/')[-1][:-11]], R)[44:] for n, v in wt.items()), 'and hold the .wav files to the last bit')
         flacs = {**two['flacs'], **gamma['flacs'], **{n: v for n, v in loose['flacs'].items() if '/Factory/' in n}}; same = good = 0
         for name, (rate, ch, x) in flacs.items():
             parts = name.replace('Beta/', 'Beta/Beta/').replace('Loose/Equator/', 'Loose Ones/').split('/'); w = os.path.join(root, *parts)[:-5] + '.wav'; h = op.wav_head(w)
@@ -127,7 +152,11 @@ def main():
         ids = dict(l.split(' ', 1) for l in zipfile.ZipFile(os.path.join(out, zips[0])).read('glowsets.txt').decode().strip().split('\n'))
         ok(ids == {ID['Hall']: 'Alpha/Equator2/Samples/Hall/Hall.sfz', ID['Low']: 'Beta/Equator2/Samples/Low/Low.sfz', ID['Organ']: 'Beta/Equator2/Samples/Organ/Organ.sfz', ID['Bell']: 'Beta/Equator2/Samples/Bell/Bell.sfz', ID['Ramp']: 'Beta/Equator2/Samples/Ramp/Ramp.sfz'}, 'glowsets.txt says where each set lies')
         before = {f: os.stat(os.path.join(out, '_work', ID['Hall'], f)).st_mtime_ns for f in os.listdir(os.path.join(out, '_work', ID['Hall']))}
+        tab = os.path.join(out, '_work', 'tables', TABLES['Open'] + '.flac'); was = os.stat(tab).st_mtime_ns
+        put(os.path.join(T, 'Loud Table.wav'), wav(cycles(4, .5), R))
         r = run(os.path.join(HERE, 'openpacks.py'), root, out, '--loops', loops, '--only', 'Equator2 packs')
+        with zipfile.ZipFile(os.path.join(out, zips[0])) as f: new = f.read('Alpha/Equator2/Wavetables/Loud Table.flac')
+        ok(was == os.stat(tab).st_mtime_ns and new[26:42] == hashlib.md5(wav(cycles(4, .5), R)[44:]).digest(), 'made again: a wavetable that changed is made anew, the other not')
         ok(r.returncode == 0 and before == {f: os.stat(os.path.join(out, '_work', ID['Hall'], f)).st_mtime_ns for f in before}, 'made again: a set that has not changed is not made twice')
 
 main()

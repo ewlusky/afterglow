@@ -138,7 +138,8 @@ It is a port of the pages' code, number for number: zone numbers are kept as Jav
 the page matches is matched the same way, so a pack is the same instrument on the page and in the app. The one known
 difference: names are compared without case for ASCII letters only. A zip made by `tools/openpacks` says in its
 `glowsets.txt` where each sample set lies by its id, so packs share sets; an engine with a sampler of its own takes a set
-whole and untouched (`glow_samples_open`, `glow_samples_decode`: every zone, 16 bits, each sample at its own rate).
+whole and untouched (`glow_samples_open`, `glow_samples_decode`: every zone, 16 bits, each sample at its own rate), and
+its wavetables the same way (`glowtables.txt`, `glow_table_open`: waves of 2048 samples).
 A sound file C does not decode here (Ogg, MP3) is asked of the host through a hook (`glow_decoder`): the app will hand it
 to Apple's decoders.
 

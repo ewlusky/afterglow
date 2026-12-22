@@ -212,10 +212,11 @@ static str join(arena *a, str x, str y, str z)
   return (str){ o, x.n + y.n + z.n };
 }
 
-typedef struct { char id[32]; int sfz; } setrow;
+typedef struct { char id[32]; int f; } idrow;            /* an id and the entry it stands for */
+typedef struct { idrow *v; int n, cap; } idlist;
 struct glow_scan {
   arena keep, pack, one;                /* what is handed out; a pack's texts while it is read; one sound's */
-  setrow *sets; int nsets, csets;       /* the sample sets the zip lists by their ids (glowsets.txt) */
+  idlist sets, tables;                  /* what the zip lists by ids: its sample sets' .sfz (glowsets.txt), its wavetables (glowtables.txt) */
   jmp_buf out;
   const glow_zip *z;
   const char *why;
@@ -806,10 +807,10 @@ static int module_set(str pre, int k, str *out, str *tag)
     }
   }
 }
-/* ---- sample sets by their id (packs.js setsById, idOf, knob, coarse, fine, equator2) ---- */
-static void sets_by_id(glow_scan *sc)
+/* ---- sample sets by their id (packs.js setsById, idOf, knob, coarse, fine, equator2), and wavetables ---- */
+static void list_by_id(glow_scan *sc, const char *name, idlist *o)
 {
-  int f = glow_zip_find(sc->z, "glowsets.txt");
+  int f = glow_zip_find(sc->z, name);
   if (f < 0) return;
   str t = text_of(sc, &sc->keep, f);
   for (size_t at = 0; at <= t.n;) {
@@ -821,13 +822,13 @@ static void sets_by_id(glow_scan *sc)
     while (n < l.n && n < 32 && (is_digit(l.p[n]) || (l.p[n] >= 'a' && l.p[n] <= 'f'))) n++;
     if (n < 32 || l.n < 34 || l.p[32] != ' ' || memchr(l.p, '\r', l.n)) continue;
     int s = has(sc, cstr(dup_s(&sc->keep, sub(l, 33, l.n)))), k;
-    for (k = 0; k < sc->nsets; k++) if (!memcmp(sc->sets[k].id, l.p, 32)) break;
-    if (s < 0 || k < sc->nsets) continue;
-    setrow *o = PUSH(&sc->keep, sc->sets, sc->nsets, sc->csets);
-    memcpy(o->id, l.p, 32); o->sfz = s;
+    for (k = 0; k < o->n; k++) if (!memcmp(o->v[k].id, l.p, 32)) break;
+    if (s < 0 || k < o->n) continue;
+    idrow *r = PUSH(&sc->keep, o->v, o->n, o->cap);
+    memcpy(r->id, l.p, 32); r->f = s;
   }
 }
-static int set_of(const glow_scan *sc, const char *id, size_t n)   /* the .sfz of an id written with or without its dashes, or -1 */
+static int by_id(const idlist *l, const char *id, size_t n)   /* the entry of an id written with or without its dashes, or -1 */
 {
   char h[32]; size_t k = 0;
   for (size_t i = 0; i < n; i++) {
@@ -835,7 +836,7 @@ static int set_of(const glow_scan *sc, const char *id, size_t n)   /* the .sfz o
     if (k == 32) return -1;
     h[k++] = (char)low(id[i]);
   }
-  if (k == 32) for (int i = 0; i < sc->nsets; i++) if (!memcmp(sc->sets[i].id, h, 32)) return sc->sets[i].sfz;
+  if (k == 32) for (int i = 0; i < l->n; i++) if (!memcmp(l->v[i].id, h, 32)) return l->v[i].f;
   return -1;
 }
 static int set_by_tag(const glow_scan *sc, str tag) /* the set a preset's tag names by its uuid="..." (any letter case), or -1 */
@@ -843,7 +844,7 @@ static int set_by_tag(const glow_scan *sc, str tag) /* the set a preset's tag na
   for (size_t at = 0; (at = findi(tag, LIT("uuid=\""), at)) != NPOS; at++) {
     if (at > 0 && is_word((unsigned char)tag.p[at - 1])) continue;
     const char *v = tag.p + at + 6, *q = (const char *)memchr(v, '"', tag.n - at - 6);
-    if (q) return set_of(sc, v, (size_t)(q - v));
+    if (q) return by_id(&sc->sets, v, (size_t)(q - v));
   }
   return -1;
 }
@@ -1209,7 +1210,7 @@ glow_scan *glow_scan_zip(const glow_zip *z, const char *zip_name, const char **w
   int code = setjmp(sc->out);
   if (code) { if (why) *why = code == 1 ? "no memory" : sc->why; glow_scan_free(sc); return 0; }
   int total = glow_zip_count(z), nloose = 0, nman = 0;
-  sets_by_id(sc);
+  list_by_id(sc, "glowsets.txt", &sc->sets); list_by_id(sc, "glowtables.txt", &sc->tables);
   for (int i = 0; i < total; i++) if (endsi(name_of(sc, i), LIT(".manifest"))) { nman++; noise_pack(sc, i); }
   for (int i = 0; i < total; i++) if (eqi(base_of(name_of(sc, i)), LIT("renders.json"))) rendered_kits(sc, i, cstr(zip_name));
   int *loose = (int *)get(&sc->pack, (size_t)(total ? total : 1) * sizeof *loose);
@@ -1603,7 +1604,7 @@ glow_samples *glow_samples_open(const glow_scan *s, const char *uuid, const char
   sc->z = s->z; sc->keep.out = sc->pack.out = sc->one.out = &sc->out;
   int code = setjmp(sc->out);
   if (code) { if (why) *why = code == 1 ? "no memory" : sc->why; glow_samples_free(&w->set); return 0; }
-  int sfz = set_of(s, uuid, strlen(uuid)), nr = 0, total = glow_zip_count(s->z), nz = 0, ns = 0;
+  int sfz = by_id(&s->sets, uuid, strlen(uuid)), nr = 0, total = glow_zip_count(s->z), nz = 0, ns = 0;
   if (sfz < 0) { if (why) *why = "a sample set that is not in this zip"; glow_samples_free(&w->set); return 0; }
   region *r = parse_sfz(&sc->one, text_of(sc, &sc->one, sfz), dir_of(name_of(sc, sfz)), &nr);
   glow_szone *z = (glow_szone *)get(&sc->keep, (size_t)(nr ? nr : 1) * sizeof *z);
@@ -1675,3 +1676,30 @@ void glow_samples_free(glow_samples *set)
   drop(&w->sc.keep); drop(&w->sc.one);
   free(w);
 }
+
+/* ---- a wavetable ---------------------------------------------------------------------------------------------------- */
+glow_table *glow_table_open(const glow_scan *s, const char *id, const char **why)
+{
+  int f = by_id(&s->tables, id, strlen(id));
+  size_t n = 0; void *own = 0;
+  glow_audio ab;
+  glow_table *t = 0;
+  if (why) *why = 0;
+  if (f < 0) { if (why) *why = "a wavetable that is not in this zip"; return 0; }
+  const uint8_t *b = glow_zip_bytes(s->z, f, &n, &own, why);
+  if (!b) return 0;
+  memset(&ab, 0, sizeof ab);
+  int ok = glow_audio_decode(b, n, &ab, why);
+  free(own);
+  if (!ok) return 0;
+  if (ab.ch != 1 || !ab.frames || ab.frames % GLOW_CYCLE || ab.frames / GLOW_CYCLE > 4096) { if (why) *why = "a wavetable that is not whole waves of 2048 samples"; }
+  else if (!(t = (glow_table *)malloc(sizeof *t + (size_t)ab.frames * sizeof(int16_t)))) { if (why) *why = "no memory"; }
+  else {
+    int16_t *d = (int16_t *)(void *)(t + 1);            /* (in one piece with it) */
+    for (uint64_t i = 0; i < ab.frames; i++) d[i] = pcm16((double)ab.x[i] * 32768);
+    t->cycles = (int32_t)(ab.frames / GLOW_CYCLE); t->pcm = d;
+  }
+  glow_audio_free(&ab);
+  return t;
+}
+void glow_table_free(glow_table *t) { free(t); }

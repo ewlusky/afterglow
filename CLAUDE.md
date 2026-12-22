@@ -44,7 +44,8 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   (both readers over every zip in the folder; what it writes stays outside the repo and is removed).
 - `python3 tools/openpacks/test.py` (numpy, ffmpeg, Node): the tool that makes the owner's Equator and Equator2 packs
   into zips for the apps, on made-up packs. Both readers find a set by its id in a zip's `glowsets.txt` ("Open Packs"
-  in `packgold.mjs`); `packtest.c` `sets` checks a set handed over whole (`glow_samples_open`).
+  in `packgold.mjs`); `packtest.c` `sets` checks a set handed over whole (`glow_samples_open`), `tables` a wavetable
+  (`glowtables.txt`, `glow_table_open`).
 - Both native apps reach the owner's devices only through `.github/workflows/testflight.yml`: a commit on `main` that
   `apple.yml` passes is signed, sent to TestFlight (internal testers only) and seen through Apple's processing. So merge
   to `main` only what runs. `apple/README.md` ("To a device, through TestFlight") has the setup.
