@@ -83,7 +83,9 @@ manual, the measurement wins.
 - **ours** It moves on one step at each tick of the clock. Before the first tick it stands at step 1 (`lane[0]`). The
   clock ticks every `step` seconds after `band_arp_init` (not at 0), also while no arpeggio runs. An arpeggio's start
   is a tick, and the clock counts its steps from there.
-- **manual** Retrigger: the lane goes back to step 1 when an arpeggio starts from no keys (input on). **measured** A
+- **manual** Retrigger: the lane goes back to step 1 when an arpeggio starts from no keys (input on). **measured** With
+  input off too: a key going down while no key is down starts the clock and the lane again from that moment (step 1
+  at once, the next step a whole step later). Seen on real presets whose lane drives the sound with the arpeggio off. **measured** A
   step value v with a pitch slot of +12 st plays v x 12 semitones (k/12 gives k semitones).
 - **manual** Arp Resets Seq: the lane goes back to step 1 on the arpeggio's first note. **ours, measured** Every time
   the arpeggio plays the first place of its list, not only when it starts.

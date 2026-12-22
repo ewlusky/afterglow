@@ -27,7 +27,8 @@ typedef struct {
   int length;           /* ArpSequenceLength: 1..32 steps of the lane */
   float lane[BAND_ARP_STEPS];   /* Step_0 .. Step_31: 0..1 */
   double slew;          /* ArpSequenceSlew: 0..1 */
-  int retrig;           /* ArpRetrig: an arpeggio starting from no keys starts the clock and the lane again (off: waits for the next step) */
+  int retrig;           /* ArpRetrig: an arpeggio starting from no keys starts the clock and the lane again (off: waits for the next step);
+                           with input off, a key going down from no keys does the same for the lane (measured) */
   int arp_resets_seq;   /* ArpResetSeq: the lane goes back to step 1 on the first note of the arpeggio */
   int seq_resets_arp;   /* ArpSeqResetArp: the arpeggio goes back to its first note when the lane reaches step 1 */
 } band_arp_set;
@@ -53,6 +54,7 @@ typedef struct {
   /* the note that sounds */
   int sounding; double offin;   /* key sounding (-1 none), seconds until it ends */
   unsigned rng;
+  int ndown, relane;            /* keys down while input is off; 1 = the clock and lane start again at the next run */
   double reserve[16];           /* free for the implementation */
 } band_arp;
 

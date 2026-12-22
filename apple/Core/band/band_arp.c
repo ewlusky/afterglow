@@ -324,6 +324,10 @@ void band_arp_init(band_arp *a, unsigned seed) {
 int band_arp_key(band_arp *a, const band_arp_set *s, int key, double strike, int on) {
   int off = !s->power || !s->input;
   if (key < 0 || key > 127) return off ? 1 : 0;
+  if (off) {                              /* input off: the keys go to the voices, but the lane still hears them (measured) */
+    if (on) { if (a->ndown == 0 && s->power) a->relane = 1; a->ndown++; }
+    else if (a->ndown > 0) a->ndown--;
+  } else a->ndown = 0;
   if (!on) {
     int i = find_key(a, key);
     if (i >= 0) {
@@ -377,6 +381,10 @@ int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event
     a->lane_out = a->lane_to = s->lane[a->lanepos];
   }
   if (!s->input) drop(&c);                /* input off: no arpeggio, the lane still runs */
+  if (a->relane) {                        /* a key went down from none with input off: with retrigger the clock and */
+    a->relane = 0;                        /* the lane start again from it, as an arpeggio would (measured on real presets) */
+    if (s->retrig && !s->input) { a->until = c.step; set_lane(&c, 0); }
+  }
   if (!a->running && a->sounding >= 0) end_sounding(&c);   /* stopped: its end at t = 0 */
 
   if (a->reserve[R_START]) {              /* keys went down while nothing ran (or replaced a held list) */
