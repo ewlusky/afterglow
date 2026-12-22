@@ -6,7 +6,7 @@ set -eu
 cd "$(dirname "$0")/.."
 manifest=App/PrivacyInfo.xcprivacy
 [ -f "$manifest" ] || { echo "privacy: $manifest is missing"; exit 1; }
-code="App Kit AU Core/*.c Core/*.h Core/include"
+code="App Atelier Kit AU Core/*.c Core/*.h Core/include"
 bad=0
 check() { # check <category> <pattern>
   hits=$(grep -rnE "$2" $code --include='*.swift' --include='*.m' --include='*.c' --include='*.h' 2>/dev/null || true)
