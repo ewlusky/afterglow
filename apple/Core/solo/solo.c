@@ -189,6 +189,7 @@ struct solo {
 #define LAW_FILT_PASS 2.0f      /* LAW filter: with the filter on the pass band stands 6.02 dB higher, in every mode, at every drive from -12 to +18 dB (a full sine comes out 5.64 dB up: the rest is the press that follows) */
 #define LAW_CUT_TOP 17740.0     /* LAW filter: the cutoff's ceiling (Cutoff 84 and 96 st sound alike; fitted stage = 73 st) */
 #define LAW_AMP_IN 0.1253f      /* LAW amp: how hard a 100 % sine hits the amp at 0 dB (measured from its third harmonic) */
+#define LAW_RAMP_TIME (8.0 / 9.0) /* LAW ramp: its wait and rise run 8/9 of the time set, in ms and in beats alike (rise 0.3, 0.5, 2 s, wait 0.2 s: 0.889 to 0.894) */
 #define LAW_VELGLIDE_TAU 0.5     /* LAW strike glide: its time constant is half the time set (100 ms: 50 ms, read on three notes) */
 #define LAW_AMP_KNEE 0.70f      /* LAW amp: above this part of its full swing the amp leaves the tanh and bends, a parabola, into */
 #define LAW_AMP_TOP 0.817f      /* LAW amp: its ceiling (a sine at Amp 0 to 36 dB: size within 0.1 dB, third overtone within 0.7 dB) */
@@ -297,7 +298,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
    * the mod envelope as late (counted in looks, SO_CTL frames each) */
   double mdt = v->late > 0 ? 0 : dt, ldt = v->latl > 0 ? 0 : dt;
   if (dt > 0) { if (v->late > 0) v->late--; if (v->latl > 0) v->latl--; if (v->moff > 0 && --v->moff == 0) env_gate(&v->menv, 0); }
-  double mult = clampd(V[P_RampMultiplier], 0, 4);
+  double mult = clampd(V[P_RampMultiplier], 0, 4) * LAW_RAMP_TIME;
   ramp_run(&v->ramp, dt, exp(V[P_RampDelay]) * mult * (pt->base[P_RampDelay] == 0 ? 0 : 1), exp(V[P_RampRise]) * mult, pt->base[P_RampLoop] != 0);
   env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], exp(V[P_AmpR]), pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
   env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], exp(V[P_ModR]), pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
@@ -308,7 +309,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   sv[S_CONST] = 1; sv[S_PERF1] = s->macro[0]; sv[S_PERF2] = s->macro[1]; sv[S_PERF3] = s->macro[2]; sv[S_PERFX] = s->macro[3]; sv[S_PERFY] = s->macro[4];
   sv[S_MODENV] = (float)v->menv.y; sv[S_AMPENV] = (float)v->aenv.y;
   sv[S_LFO] = L->out; sv[S_LFOSUB] = L->sub; sv[S_LFOBOTH] = 0.5f * (L->out + L->sub); sv[S_LFOGATE] = L->gate;
-  sv[S_RAMP] = v->ramp.y; { float r = 1 - v->ramp.y; sv[S_RAMPTRANS] = r * r * (3 - 2 * r); }      /* LAW ramp: RampTrans' rounding */
+  sv[S_RAMP] = v->ramp.y; { float r = 1 - v->ramp.y; sv[S_RAMPTRANS] = r * r * r; }      /* LAW ramp: RampTrans falls as (1 - u)^3 (group ramp, 500 and 2000 ms) */
   sv[S_STEPSEQ] = s->stepval;
   sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PLBEND] = 0.5f + 0.5f * s->ch[ch].bend;
   { float d = (s->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }      /* LAW slide: from where the finger came down, either way */
