@@ -84,14 +84,14 @@ struct SoundBrowser: View {
     .fileImporter(isPresented: $adding, allowedContentTypes: [UTType.zip], allowsMultipleSelection: true) { result in
       if case .success(let urls) = result { app.add(urls) }
     }
-    .confirmationDialog("Remove this zip from AFTERGLOW?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+    .confirmationDialog("Remove this zip from \(Brand.name)?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
       Button("Remove", role: .destructive) {
         if let p = removing { app.remove(p) }
         removing = nil
         pack = ""
       }
     } message: {
-      Text("\(removing?.file ?? "") leaves AFTERGLOW's folder on this device, with every pack in it. A track that plays one of its sounds goes back to its own.")
+      Text("\(removing?.file ?? "") leaves \(Brand.name)'s folder on this device, with every pack in it. A track that plays one of its sounds goes back to its own.")
     }
     .onDisappear {
       if hearing && app.transport.phrase { app.phrase(false) }   // (the phrase this browser started stops with it)
@@ -195,7 +195,7 @@ private struct MySounds: View {
       }
       List {
         if packs.isEmpty && !app.adding {
-          Text("No pack yet. ADD takes zips of sounds from Files; or put them into AFTERGLOW's folder in the Files app, or from a computer over a cable. NOISE packs, our own packs, and folders of WAV, FLAC or AIFF samples all play.")
+          Text("No pack yet. ADD takes zips of sounds from Files; or put them into \(Brand.name)'s folder in the Files app, or from a computer over a cable. NOISE packs, our own packs, and folders of WAV, FLAC or AIFF samples all play.")
             .font(.system(size: 13))
             .foregroundColor(.faint)
             .listRowBackground(Color.clear)

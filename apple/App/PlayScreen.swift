@@ -274,7 +274,7 @@ struct StartingView: View {
     ZStack {
       Color.ground.ignoresSafeArea()
       VStack(spacing: 14) {
-        Text("AFTERGLOW").font(.system(size: 28, weight: .black)).foregroundColor(.ink)
+        Text(Brand.name).font(.system(size: 28, weight: .black)).foregroundColor(.ink)
         Text(app.status).font(.system(size: 14, weight: .semibold)).foregroundColor(.faint).multilineTextAlignment(.center)
         if app.status.hasPrefix("Starting") { ProgressView().tint(.switchOn) }
       }

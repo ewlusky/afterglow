@@ -3,6 +3,11 @@
 
 import SwiftUI
 
+/// The app's name as its screens show it: here alone, so that it changes in one place.
+enum Brand {
+  static let name = "AFTERGLOW"
+}
+
 /// A colour as the engine gives it: 0xRRGGBB.
 struct RGB: Equatable, Hashable {
   var r: Double
