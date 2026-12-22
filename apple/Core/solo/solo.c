@@ -221,6 +221,7 @@ typedef struct {
   float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
   double keynow, keyfrom, keyto, glideq, glidet, velq;
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
+  double ar, mr;                /* the release times the last look before key-up read (LAW_REL_HOLD) */
   float lc, lca, fca;
   float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, vpos, eux, euy;
   int tcset;
@@ -357,6 +358,11 @@ static int groups(const solo *s, int *uni);
 /* LAW lfo rate: a rate set in beats stays on the note values when a slot moves it (moved lfo 2, 1/4 to 1/16 note at
    25/50/75 %: 2.667, 4.000, 5.333 Hz, not 2.83 and 5.66): the move is made in octaves, then the note value nearest in
    hertz is taken, from 1/64 note to 2 bars, plain, dotted and triplet */
+#ifndef LAW_REL_HOLD
+#define LAW_REL_HOLD 0          /* 1 the amp release, 2 the mod envelope's, 3 both keep their time from key-up. Cypher2 holds it;
+                                   Strobe2 does NOT: on three real presets whose AmpR slots are fed by lift or key-up speed, holding
+                                   it made the fall 20 dB wrong (3 dB without); the mod envelope's changed nothing measured */
+#endif
 #ifndef LAW_LFO_SNAP
 #define LAW_LFO_SNAP 1          /* 1 nearest in hertz, 2 the next slower (the takes cannot tell them apart), 0 none */
 #endif
@@ -398,8 +404,12 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   if (dt > 0) { if (v->late > 0) v->late--; if (v->latl > 0) v->latl--; if (v->moff > 0 && --v->moff == 0) env_gate(&v->menv, 0); }
   double mult = clampd(V[P_RampMultiplier], 0, 4) * LAW_RAMP_TIME;
   ramp_run(&v->ramp, dt, exp(V[P_RampDelay]) * mult * (pt->base[P_RampDelay] == 0 ? 0 : 1), exp(V[P_RampRise]) * mult, pt->base[P_RampLoop] != 0);
-  env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], exp(V[P_AmpR]), pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
-  env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], exp(V[P_ModR]), pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
+  /* LAW release: in Strobe2 a release follows its slots, lift and key-up speed included (LAW_REL_HOLD, measured on real
+   * presets); Cypher2 keeps the time it began with */
+  if (v->gate || !(LAW_REL_HOLD & 1)) v->ar = exp(V[P_AmpR]);
+  if (v->gate || !(LAW_REL_HOLD & 2)) v->mr = exp(V[P_ModR]);
+  env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], v->ar, pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
+  env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], v->mr, pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
   so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;      /* LAW lfo: one for all = voice 1's */
   if (L == &v->lfo && ldt > 0) so_lfo_run(L, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, V[P_LfoRate], s->bpm), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
   /* sources */
