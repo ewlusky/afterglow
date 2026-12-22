@@ -133,8 +133,10 @@ const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N
  *   delay = 15 ms - A sin(2 pi Freq t + k pi/2) + 2 A drift, never under 15 ms - 2 A; A = 0.93 ms x (Depth / 50)^3
  *   (0.116 ms at 25 %, 7.4 at 100 %); t the song's time when the sound leaves the line (the sine at its middle going
  *   down at song time 0, with every Freq);
- *   drift: a straight glide to a new goal between -1 and 1 every three turns of the sine; the same goals at every
- *   Freq and every take (not chance), the first four as measured, later ones from our own generator (LAW);
+ *   drift: a straight glide to a new goal every three turns of the sine, the turns counted from the song's start; the
+ *   goals fall evenly between -1 and 1 (a 30 s take at 5 Hz: 200 goals, glides straight to 0.013); the four short
+ *   takes share their first goals, a later 30 s render does not, so they are the original's own random numbers: the
+ *   first four as the short takes have them, later ones from our own generator;
  *   sides (Spread s): line 0 L 1/4 (1 + s) R 1/4 (1 - s), line 2 the mirror; line 1 L 1/4 (1 + s/2) R 1/4 (1 - s/2),
  *   line 3 the mirror (1/2, 3/8, 1/8 at 100 %, all 1/4 at 0 %); a left-only input is heard on both sides. */
 enum { H_WET, H_FREQ, H_DEPTH, H_SPREAD, H_N };

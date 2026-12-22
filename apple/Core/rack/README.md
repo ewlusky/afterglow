@@ -67,9 +67,11 @@ under it.
 The Chorus is read the same way, more finely: each falling edge of the saw is a click, deconvolved by the dry
 take's own edge, so every 30 ms shows four lines round 15 ms beside half the input. The four share one sine at Freq,
 a quarter turn apart, swinging 0.93 ms x (Depth / 50)^3 on the song's clock, and each drifts on a straight glide to a
-new goal every three turns, never under 15 ms less twice the swing. The goals are the same at every Freq and in every
-take (not chance); the first four of each line are as measured, later ones come from our own generator. One fit puts
-every line within 0.015 ms over three Freqs; the group nulls at -37 dB (Depth 0 exact).
+new goal every three turns, never under 15 ms less twice the swing. The goals fall evenly between -1 and 1 (a 30 s take
+at 5 Hz shows 200 of them and the glides straight to 0.013); the short takes share their first goals but a later 30 s
+render does not, so they are the original's own random numbers: the first four of each line are as the short takes
+have them, later ones come from our own generator. One fit puts every line within 0.015 ms over three Freqs; the group
+nulls at -37 dB (Depth 0 exact).
 
 The Flanger, read the same way, has a line for each side. Each line's delay follows a raised cosine, Pos + (Depth /
 50) x 2.52 x (1 + cos) ms, on the song's clock, through a one-pole low pass whose time is an eighth of a turn: from 0
