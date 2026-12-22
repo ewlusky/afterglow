@@ -213,7 +213,6 @@ static void what_is_missing(trio *t) {
   const tr_patch *pt = &t->patch; const tr_val *b = pt->base;
   t->ntodo = 0;
   if (b[P_AnalogNoise].v > 0) todo(t, "analogue noise");
-  if (b[P_FiltSpread].v != 0) todo(t, "filter width");
   for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
     int id = i < TR_SLOTS ? pt->src[i].id : pt->aux[i - TR_SLOTS].id;
     if (id >= S_STEPSEQ && id <= S_STEPSEQ3) todo(t, "sequencer lanes");
@@ -447,7 +446,12 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
       v->fon[p] = V[q ? P_Filt2Pwr : P_Filt1Pwr] != 0;
       if (v->fon[p]) tr_filt_set(&v->filt[p], (int)V[q ? P_Filt2Mode : P_Filt1Mode], LAW_C4 * pow(2, st / 12), V[q ? P_Filt2Res : P_Filt1Res], V[q ? P_Filt2Drive : P_Filt1Drive], osr);
       v->ffm[p] = (float)ffm_depth(V[q ? P_Filt2Fm3 : P_Filt1Fm3]);
-      v->gl[p] = l; v->gr[p] = r;
+      /* LAW width (statement 29, `route/spread -100, -50, 50, 100`, path 1 and path 2 side by side: theirs L and R
+       * within 0.4 dB of this): Width spreads the two paths, a straight pan of each about the middle, path 1 to the
+       * left as it rises (Width w: path 1 L x (1 + w), R x (1 - w), path 2 the other way), side by side only (the
+       * manual's words; in 1>2 and 2>1 a guess) */
+      { double w = (V[P_FiltRouting] < 1.5 ? tr_clamp(V[P_FiltSpread], -1, 1) : 0) * (p ? -1 : 1);
+        v->gl[p] = (float)(l * (1 + w)); v->gr[p] = (float)(r * (1 - w)); }
       v->dry[p] = fader(V[p ? P_Mix2Dry : P_Mix1Dry]); v->wet[p] = fader(V[p ? P_Mix2Wet : P_Mix1Wet]);
       v->toB[p] = (float)tr_clamp(V[p ? P_Mix2Route : P_Mix1Route], 0, 1);
       /* LAW shapers (trio_shaper.h): shaper 1 in path 1, shaper 2 in path 2, the K types' tilt and the folds' split

@@ -61,7 +61,7 @@ static inline double tr_shp_bq(const double *b, const double *a, double *x1, dou
 
 /* the settings: type, Post, Drive (a gain), Tone (Hz), the key's frequency (Hz), the rate; n samples until the next look
  * (0: jump there, as at a voice's start) */
-static void tr_shp_set(tr_shp *s, int on, int post, int type, double drive, double tone, double keyhz, double fs, int n) {
+static inline void tr_shp_set(tr_shp *s, int on, int post, int type, double drive, double tone, double keyhz, double fs, int n) {
   double a = 1 - exp(-2 * TR_PI * tone / fs);
   s->on = on; s->post = post; s->type = type < 0 ? 0 : type > SH_SOFTK ? SH_SOFTK : type;
   if (n <= 0) { s->D = drive; s->a = a; s->dD = s->da = 0; }
@@ -84,7 +84,7 @@ static void tr_shp_set(tr_shp *s, int on, int post, int type, double drive, doub
   }
 }
 
-static void tr_shp_reset(tr_shp *s) {
+static inline void tr_shp_reset(tr_shp *s) {
   s->s = s->h[0] = s->h[1] = 0;
   s->tx[0] = s->tx[1] = s->ty[0] = s->ty[1] = s->lx[0] = s->lx[1] = s->ly[0] = s->ly[1] = 0;
 }
