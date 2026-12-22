@@ -409,6 +409,17 @@ int main(void) {
       x = play(s1, 60, 0.1, 1.5, 1.6, 0); a1 = part(x, 4 * LAW_C4_HZ, 0.8, 200);
       check(db(a1, a0) > 30, "oscillator 3 moves a filter's cutoff (FM 3)", "LAW filter fm", db(a1, a0)); }
   }
+  /* a slot on a control in dB moves it in dB, -oo counting as -40 dB (lab `moved/07`, `08`); a bend's "+" form is the
+   * bend itself, 0 at rest (lab `source/PlBend plus`) */
+  {
+    double a0, a1, a2, f;
+    x = play("", 69, 0.1, 1.5, 1.6, 0); a0 = part(x, A4, 0.8, 40);
+    x = play("AmpMod1=18.0000 dB;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.5, 1.6, 0); a1 = part(x, A4, 0.8, 40);
+    x = play("Amp=-oo dB;AmpMod1=6.0000 dB;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.5, 1.6, 0); a2 = part(x, A4, 0.8, 40);
+    check(fabs(db(a1, a0) - 21) < 0.3 && fabs(db(a2, a0) - 7) < 0.3, "a slot moves Amp in dB, -oo counted as -40 dB", "LAW db scale", db(a1, a0));
+    x = play("OscPitchMod1=+12.0000 st;ModSource0=PlBend+", 69, 0.1, 1.5, 1.6, 0); f = freq(x, 0.8, 0.2);
+    check(fabs(f - A4) < 0.5, "a bend's plus form is 0 at rest", "LAW bend plus", f);
+  }
   /* analogue noise (trio_dirt.h): the code reader's numbers (trio-lab `questions/cypher2-q5-answer.md`, its last
    * tables: blocks of exactly 64 from step 0, at rest, x 1000), then a made-up voice with no oscillator */
   {
