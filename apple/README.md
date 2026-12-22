@@ -256,8 +256,13 @@ keyboard that answers nothing, one that is no LUMI (a real Seaboard Block's answ
 ever reaches the keyboard.
 
 `tools/rolitap.c` puts the same drivers before real instruments, from a Windows PC they are plugged into
-(`sh apple/Core/tools/rolitap.sh OUT` builds `rolitap.exe` on Linux with mingw; CI builds it too, so that it keeps
-compiling). `rolitap look LOG` only asks: what each instrument is, and what a LUMI has. `rolitap play LOG` runs both
+(`sh apple/Core/tools/rolitap.sh OUT` builds `rolitap.exe` on Linux with mingw; CI builds it too). The tool has code
+of its own (its gates, its buffers, what it puts back), so `run.sh` runs it as well, on Linux: `test/tapsim.c` answers
+the few Windows calls it makes (`test/win/`) with the pretend instruments, time is pretend, and every way of the tool
+runs in a moment, plain and under the sanitizers, down to a keyboard that acknowledges nothing. What the tool leaves
+behind is judged there too: the keyboard's settings as they were found, nothing in API mode, no port open. The
+encoders of `glow_roli.c` say how much they write (`out[static N]`), and both builds stop when an array handed to one
+is smaller. `rolitap look LOG` only asks: what each instrument is, and what a LUMI has. `rolitap play LOG` runs both
 drivers as the app does, with an engine behind them and no sound, changes the track, the key and the scale, then puts
 every setting it changed on the LUMI back as it was found and reads it back. Whatever a driver hands over is read
 again before it goes out, and what is not on a short list is not sent (never a firmware packet, a reset, a name or a
