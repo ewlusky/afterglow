@@ -1225,7 +1225,7 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #ifdef AG_SYNTH_SLOTS
   if (s->pfx) {                                            /* a preset's own effects: into its track's chain, the rest dry */
     const agb_pfx *p = &PFX[s->pfx - 1];
-    float *F = b->tfx[v->track] + o, *Q = b->trv[v->track] + o, pf = p->fx, pr = p->rv, pd = p->dry;
+    float *F = b->tfx[v->track] + o, *Q = b->trv[v->track] + o, pf = p->fx * sp * space_g, pr = p->rv * sp * space_g, pd = p->dry;   /* (SPACE scales them as it does the shared sends: none at 0) */
     if (!b->tused[v->track]) { int nf = blk_sub * AG_SUB; for (i = 0; i < nf; i++) b->tfx[v->track][i] = b->trv[v->track][i] = 0; }
     for (i = 0; i < n; i++) { F[i] += y[i] * pf; Q[i] += y[i] * pr; y[i] *= pd; }
     b->tused[v->track] = 1; b->tp[v->track] = p;
@@ -1727,7 +1727,15 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
   for (int t = 0; t < AG_TRACKS; t++) {
     pfx_t *T = &PFT[t];
     const int in = b0->tused[t] || b1->tused[t];
-    if (in) { T->p = b1->tp[t] ? b1->tp[t] : b0->tp[t]; T->live = (int)(14.0f * SR); }
+    if (in) {
+      const agb_pfx *np = b1->tp[t] ? b1->tp[t] : b0->tp[t];
+      if (np != T->p && T->p) {                            /* another sound's effects: the last one's echoes and room end here */
+        memset(T->cbuf, 0, sizeof T->cbuf); memset(T->dbuf, 0, sizeof T->dbuf); memset(T->pre, 0, sizeof T->pre);
+        memset(T->comb, 0, sizeof T->comb); memset(T->cst, 0, sizeof T->cst); memset(T->ap, 0, sizeof T->ap);
+        T->hp_x = T->hp_y = T->lp_y = 0; T->dt[0] = T->dt[1] = 0;
+      }
+      T->p = np; T->live = (int)(14.0f * SR);
+    }
     if (T->live <= 0 || !T->p) continue;
     T->live -= AG_SUB;
     const agb_pfx *p = T->p;

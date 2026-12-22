@@ -910,7 +910,7 @@ static void ways(const char *dir)
     float *L = (float *)malloc(4 * 48000 * sizeof *L), *Rt = (float *)malloc(4 * 48000 * sizeof *Rt);
     if (put && L && Rt) {
       const int B = glow_names_of(g)->g_builtin_count();
-      glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_LEVEL, 0, 0.2f);
+      glow_set(g, GS_SPACE, 0, 0.5f); glow_set(g, GS_LEVEL, 0, 0.2f);   /* (SPACE in the middle: the sends as the presets have them) */
       capture(g, B, 60, 0.05, 3.0, L, Rt);
       double blip = rms_at(L, 0, 0.05), gap = rms_at(L, 0.2, 0.45), e1 = rms_at(L, 0.48, 0.56), e2 = rms_at(L, 0.98, 1.06);
       OK(blip > 0.005 && e1 > 20 * gap && near(e2 / e1, 0.5, 0.1), "Own Echo on an engine: the blip %.4f, nothing after it %.5f, its echo at 0.5 s %.4f, the next at 1 s %.2f of that", blip, gap, e1, e2 / e1);
@@ -922,6 +922,9 @@ static void ways(const char *dir)
       for (int i = 48000; i < 96000; i++) { lr += (double)L[i] * Rt[i]; ll += (double)L[i] * L[i]; rr += (double)Rt[i] * Rt[i]; }
       double corr = lr / sqrt(ll * rr + 1e-30);
       OK(ll > 0 && corr < 0.995 && corr > 0.3, "Own Chorus on an engine: its two sides differ (correlation %.3f)", corr);
+      glow_set(g, GS_SPACE, 0, 0);
+      capture(g, B, 60, 0.05, 3.0, L, Rt);
+      OK(rms_at(L, 0.48, 0.56) < 0.002 * rms_at(L, 0, 0.05) && rms_at(L, 0, 0.05) > 0.005, "and with SPACE at nothing, Own Echo is the blip alone (%.4f; at 0.5 s %.6f), as the shared effects are then none", rms_at(L, 0, 0.05), rms_at(L, 0.48, 0.56));
     } else OK(0, "the three with their own effects are made ready and put in slots");
     free(L); free(Rt);
     if (g) glow_close(g);
