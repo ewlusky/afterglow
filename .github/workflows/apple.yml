@@ -6,8 +6,9 @@
 #   mac-app   a Mac with Xcode: the project made by XcodeGen, the app's tests in an iPhone simulator (the Audio Unit
 #             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI; the pack reader as Xcode
 #             builds it against the pages' own, and a library folder of made-up packs played through the unit),
-#             AFTERGLOW built for a real device, unsigned
-# Nothing is signed here and no app is uploaded: a signed build carries device identifiers and never leaves TestFlight.
+#             AFTERGLOW and ATELIER built for a real device, unsigned
+# Nothing is signed here and no app is uploaded. What passes here on main is then signed and sent to the owner's own
+# TestFlight by testflight.yml; a signed build goes nowhere else.
 # It releases nothing and writes nothing back to the repository.
 name: apple
 
@@ -99,24 +100,23 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' 2>&1 | tee /tmp/test.log \
             | grep -E "error:|warning: unre|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
-      - name: AFTERGLOW for a real device (unsigned)
+      - name: Both apps for a real device (unsigned), with what App Store Connect wants in them
         run: |
           set -o pipefail
           cd apple
-          xcodebuild build -project Afterglow.xcodeproj -scheme Afterglow -configuration Release -derivedDataPath DerivedData \
-            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee /tmp/build.log \
-            | grep -E "error:|\*\* " || true
-          grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build.log
-          app=DerivedData/Build/Products/Release-iphoneos/Afterglow.app
-          du -sh "$app"
-          # App Store Connect refuses an app without its privacy manifest (ITMS-91053)
-          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          for name in Afterglow Atelier; do
+            xcodebuild build -project Afterglow.xcodeproj -scheme $name -configuration Release -derivedDataPath DerivedData \
+              -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee /tmp/build-$name.log \
+              | grep -E "error:|\*\* " || true
+            grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build-$name.log
+            sh tools/appcheck.sh DerivedData/Build/Products/Release-iphoneos/$name.app
+          done
           # each copy of the engine keeps what it may change in sections of its own: they are in the framework
-          otool -l "$app/Frameworks/GlowKit.framework/GlowKit" | grep -E "sectname __glow" | sort | uniq -c
+          otool -l DerivedData/Build/Products/Release-iphoneos/Afterglow.app/Frameworks/GlowKit.framework/GlowKit | grep -E "sectname __glow" | sort | uniq -c
       - name: What failed, with what stands around it
         if: failure()
         run: |
-          for f in /tmp/test.log /tmp/build.log; do
+          for f in /tmp/test.log /tmp/build-*.log; do
             [ -f "$f" ] || continue
             echo "==== $f"
             grep -n -B3 -A14 -E "error:|XCTAssert|failed -|Fatal error|\*\* .* FAILED" "$f" | cut -c1-600 | head -700

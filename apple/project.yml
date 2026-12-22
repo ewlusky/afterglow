@@ -1,6 +1,8 @@
 # AFTERGLOW and ATELIER as native apps: the Xcode project, made by XcodeGen (brew install xcodegen):
 #   cd apple && xcodegen generate
-# Afterglow.xcodeproj and App/Info.plist are made from this file and are not committed.
+# Afterglow.xcodeproj, App/Info.plist and Made/ are made from this file and are not committed.
+# Two apps on one engine: Afterglow (App/, iPhone and iPad) and Atelier (Atelier/, iPad). Nothing here names a signing
+# team or a certificate: the signed builds are made by .github/workflows/testflight.yml with the owner's key.
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 name: Afterglow
 options:
@@ -25,6 +27,42 @@ settings:
     SWIFT_INCLUDE_PATHS:
       - $(SRCROOT)/Core/include
       - $(SRCROOT)/AU/include
+
+# What the two apps have in common.
+targetTemplates:
+  GlowApp:
+    type: application
+    platform: iOS
+    dependencies:
+      - target: GlowKit
+    info:
+      properties:
+        # (XcodeGen writes 1.0 and 1 by itself: TestFlight takes a build only when its number is a new one, so both
+        # come from the settings, and testflight.yml gives the number)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        # the app's Documents folder is its library of sound packs: the Files app shows it, a computer fills it over a
+        # cable, and a zip can be opened with the app from anywhere
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Sound pack
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.zip-archive]
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
 targets:
   # The engine (app/ and ipad/core/glue.c, compiled once for each copy), GlowCore around it, and what runs on the
@@ -104,40 +142,35 @@ targets:
 
   # AFTERGLOW for the iPhone. For now: the proof screen of step 1.
   Afterglow:
-    type: application
-    platform: iOS
+    templates: [GlowApp]
     sources:
       - path: App
-    dependencies:
-      - target: GlowKit
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: AFTERGLOW
-        UILaunchScreen: {}
-        UIBackgroundModes: [audio]
-        # the app's Documents folder is its library of sound packs: the Files app shows it, a computer fills it over a
-        # cable, and a zip can be opened with AFTERGLOW from anywhere
-        UIFileSharingEnabled: true
-        LSSupportsOpeningDocumentsInPlace: true
-        CFBundleDocumentTypes:
-          - CFBundleTypeName: Sound pack
-            CFBundleTypeRole: Viewer
-            LSHandlerRank: Alternate
-            LSItemContentTypes: [public.zip-archive]
         NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
-        ITSAppUsesNonExemptEncryption: false
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.afterglow
         TARGETED_DEVICE_FAMILY: "1,2"
+
+  # ATELIER for the iPad. For now: the same proof screen under its own name, so that it has its own place on the device
+  # and in TestFlight before its own screens come.
+  Atelier:
+    templates: [GlowApp]
+    sources:
+      - path: Atelier
+      - path: App/PrivacyInfo.xcprivacy       # (one manifest: both apps are the same Kit and Core)
+    info:
+      path: Made/Atelier-Info.plist
+      properties:
+        CFBundleDisplayName: ATELIER
+        NSBluetoothAlwaysUsageDescription: ATELIER plays and lights your Bluetooth MIDI instruments.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.atelier
+        TARGETED_DEVICE_FAMILY: "2"
 
 schemes:
   Afterglow:
@@ -151,3 +184,9 @@ schemes:
       config: Debug
       targets:
         - GlowKitTests
+  Atelier:
+    build:
+      targets:
+        Atelier: all
+    run:
+      config: Debug
