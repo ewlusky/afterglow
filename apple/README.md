@@ -16,6 +16,11 @@ screen. Checked with pretend instruments only: three at once against the engine'
 ten minutes of three scripted players. Not yet with two real Lightpads; and blocks that are snapped together still come
 in through one port and so play one track (`glow_source_channels` is there for giving each block channels of its own).
 
+How long a note waits is counted in the core (`glow_waits`): from the time Core MIDI stamped on a note to the time the
+frames it first sounds in are due out, for a cable's notes apart from Bluetooth's (`GlowMIDI` tells them apart by the
+driver Core MIDI names). ATELIER's sheet shows the median, the worst and how many waited longer than 5 ms, with the
+output latency iOS reports added. The counting is tested; what the numbers are on a real iPad nobody has read yet.
+
 | Folder | What |
 |---|---|
 | `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`, and `glow_preset.c` for a pack's synth sounds). No Apple header: built and tested on Linux too. |
