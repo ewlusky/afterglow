@@ -414,7 +414,9 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
 /* Where a free wave stands: read from six RingMod takes (Pitch -48 to +24 st), the wave's place at a take's first frame
  * is f x 1.417 s to within 0.007 rad, as if it set out at 0 that long before; the lab's song stands at 0.5 s there,
  * so such waves are placed from the song's clock plus 0.917 s, then count on by themselves. */
-#define RING_T0 0.91696
+#ifndef RING_T0
+#define RING_T0 0.917005   /* 0.91696 when judged with a sharp cut; the original's way down from 88.2 kHz is 4 frames late */
+#endif
 #define RING_UC 1.75303   /* where the curve's top is */
 #define RING_TOP 0.9963246
 #ifndef RING_TRI
@@ -440,7 +442,8 @@ static const rk_ctl freqshift_ctl[S_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 3
 #define SHIFT_P0 0.125   /* measured: an eighth of a turn at song time 0 (every 0 st take -84 dB) */
 #endif
 #ifndef SHIFT_T0
-#define SHIFT_T0 -3.8e-5  /* measured: the wave stands where it would 3.4 frames earlier (five takes, -36 to +24 st) */
+#define SHIFT_T0 1.5e-5  /* measured: the wave stands where it would 1.3 frames later (judged with the way down's own
+                             delay, as the original comes down from 88.2 kHz; with a sharp cut it had seemed 3.4 frames early) */
 #endif
 typedef struct { double q[2][32], ph, inc, amp; int placed; } shift_st;
 RK_FITS(shift_st);
