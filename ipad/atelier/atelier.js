@@ -5,6 +5,7 @@
 // 0.3.1: a Lightpad lit with the grid (lightpad.js, the FM-1's own driver); its side button switches PLAYER and DRUMS.
 // 0.3.2: BOUNCE (bounce.js): what plays, into a WAV file.
 // 0.3.3: what Safari decodes is checked against the file (it can hand back an empty sound for a FLAC): flac.js then.
+// 0.3.5: CHORDS has SLIDE (each chord slides in from the one before) and VOICES FOUR.
 // 0.3.4: the sound back on the next tap after iPadOS paused it (engine.js); the header keeps room for the sound's name.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, readSnap, hex } from './engine.js';
@@ -18,11 +19,12 @@ const T = 0;                                   // the Player's track in the engi
 const $ = (id) => document.getElementById(id);
 const KEYS = 'atelier.v1';
 const DEF = { sound: 0, m: [0.5, 0.5, 0.5], tone: 0.5, space: 0.5, vol: 0.8, key: 0, scale: 1, tempo: 100, oct: 0, hide: 0,
-  ch: { on: 0, type: 0, cplx: 1, strum: 0, bass: 0, invert: 1 }, arp: { on: 0, preset: 9, pattern: 0, density: 50, octaves: 1, latch: 0 },
+  ch: { on: 0, type: 0, cplx: 1, strum: 0, bass: 0, invert: 1, slide: 0 }, arp: { on: 0, preset: 9, pattern: 0, density: 50, octaves: 1, latch: 0 },
   fx: [{ kind: 0, latch: 0 }, { kind: 10, latch: 0 }, { kind: 8, latch: 0 }, { kind: 13, latch: 0 }], tab: 'player', cat: 'KEYS',
   lib: null, pack: '', inst: 'player', drums: null };   // lib: a sound of the person's own (its key in the library), or null
 let st;
 try { st = Object.assign(structuredClone(DEF), JSON.parse(localStorage.getItem(KEYS) || '{}')); } catch (e) { st = structuredClone(DEF); }
+st.ch = Object.assign({}, DEF.ch, st.ch);      // (what a build before this one did not keep)
 let saveT = 0;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEYS, JSON.stringify(st)); } catch (e) { /* private mode */ } }, 300); };
 
@@ -59,7 +61,7 @@ function applyAll() {
   eng.set(S.SLIDE_REL, 0, 1); eng.set(S.PAD_LINK, 0, 1);
   const c = st.ch, a = st.arp;
   eng.set(S.CH_ON, T, c.on); eng.set(S.CH_TYPE, T, c.type); eng.set(S.CH_CPLX, T, c.cplx); eng.set(S.CH_STRUM, T, c.strum);
-  eng.set(S.CH_BASS, T, c.bass); eng.set(S.CH_INVERT, T, c.invert);
+  eng.set(S.CH_BASS, T, c.bass); eng.set(S.CH_INVERT, T, c.invert); eng.set(S.CH_SLIDE, T, c.slide);
   eng.set(S.ARP_ON, T, a.on); eng.set(S.ARP_PRESET, T, a.preset); eng.set(S.ARP_PATTERN, T, a.pattern);
   eng.set(S.ARP_DENSITY, T, a.density); eng.set(S.ARP_OCTAVES, T, a.octaves); eng.set(S.ARP_LATCH, T, a.latch);
   st.fx.forEach((f, i) => { eng.set(S.FX_KIND, i, f.kind); eng.set(S.FX_LATCH, i, f.latch); });
@@ -298,12 +300,15 @@ opt($('chType'), eng.chordTypes(), st.ch.type);
 opt($('chCplx'), eng.chordCplx(), st.ch.cplx);
 $('chOn').onclick = () => { st.ch.on ^= 1; eng.set(S.CH_ON, T, st.ch.on); chordsUI(); save(); };
 $('chBass').onclick = () => { st.ch.bass ^= 1; eng.set(S.CH_BASS, T, st.ch.bass); chordsUI(); save(); };
-$('chInv').onclick = () => { st.ch.invert ^= 1; eng.set(S.CH_INVERT, T, st.ch.invert); chordsUI(); save(); };
+opt($('chInv'), ['AS PLAYED', 'NEAREST', 'FOUR'], st.ch.invert);   // (as played; turned to the nearest inversion; four voices led)
+$('chInv').onchange = (e) => { st.ch.invert = +e.target.value; eng.set(S.CH_INVERT, T, st.ch.invert); save(); };
 $('chType').onchange = (e) => { st.ch.type = +e.target.value; eng.set(S.CH_TYPE, T, st.ch.type); save(); renderDegrees(); };
 $('chCplx').onchange = (e) => { st.ch.cplx = +e.target.value; eng.set(S.CH_CPLX, T, st.ch.cplx); save(); renderDegrees(); };
 $('chStrum').value = st.ch.strum;
 $('chStrum').oninput = (e) => { st.ch.strum = +e.target.value; eng.set(S.CH_STRUM, T, st.ch.strum); save(); };
-function chordsUI() { toggle($('chOn'), st.ch.on); toggle($('chBass'), st.ch.bass); toggle($('chInv'), st.ch.invert); tabLights(); }
+$('chSlide').value = st.ch.slide;
+$('chSlide').oninput = (e) => { st.ch.slide = +e.target.value; eng.set(S.CH_SLIDE, T, st.ch.slide); save(); };
+function chordsUI() { toggle($('chOn'), st.ch.on); toggle($('chBass'), st.ch.bass); tabLights(); }
 const degEls = [];
 function renderDegrees() {
   const box = $('degrees'); box.innerHTML = ''; degEls.length = 0;

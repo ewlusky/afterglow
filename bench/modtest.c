@@ -156,6 +156,38 @@ int main(void)
     snprintf(m, sizeof m, "AUTO INVERT: 36 chords round the fifths, %d strayed over 9 semitones from where played", far); check(far == 0, m); }
   agp_set.ch[0].invert = 0;
 
+  /* FOUR VOICES: the root in the bass, three voices over it led as a choir's */
+  reset(); agp_set.ch[0].on = 1; agp_set.ch[0].invert = 2;
+  { int g[16], n = chord_of(60, 100, g); snprintf(m, sizeof m, "FOUR VOICES: C minor is %d notes, %d %d %d %d", n, g[0], n > 1 ? g[1] : -1, n > 2 ? g[2] : -1, n > 3 ? g[3] : -1); check(n == 4 && g[0] == 48, m); }
+  for (int cx = AGC_TRIAD; cx <= AGC_ELEVENTH; cx++) {  /* 1500 changes: the key's chords as they come, in every scale of seven */
+    static const int8_t NAT[7] = { 0, 2, 3, 5, 7, 8, 10 };
+    uint32_t r = 7; int par = 0, four = 0, foreign = 0, far = 0, apart = 0, lo = 127, hi = 0, d0 = 0, p[16] = { 0 }, g[16]; float moved = 0;
+    agp_set.ch[0].cplx = cx; chord_of(60, 100, p);
+    for (int i = 0; i < 1500; i++) {
+      int d; do { r = r * 1664525u + 1013904223u; d = (int)((r >> 16) % 7u); } while (d == d0);
+      d0 = d;
+      int root = 60 + NAT[d], n = chord_of(root, 100, g); float mid = 0;
+      if (n == 4 && (g[0] == root || g[0] == root - 12)) four++;
+      for (int j = 0; j < n; j++) {
+        int in = 0; for (int q = 0; q < 7; q++) if (g[j] % 12 == NAT[q]) in = 1;
+        if (!in) foreign++;
+        if (g[j] < lo) lo = g[j];
+        if (g[j] > hi) hi = g[j];
+        if (j) { mid += (float)g[j] / 3.0f; moved += fabsf((float)(g[j] - p[j])) / 3.0f; }
+      }
+      if (fabsf(mid - (float)root - 6.0f) > 9.01f) far++;
+      if (g[1] - g[0] < 3 || g[1] - g[0] > 12 || g[2] - g[1] > 12 || g[3] - g[2] > 12) apart++;
+      for (int a = 0; a < 3; a++) for (int b = a + 1; b < 4; b++) {
+        int da = g[a] - p[a], db = g[b] - p[b], i0 = (p[b] - p[a]) % 12, i1 = (g[b] - g[a]) % 12;
+        if (((da > 0 && db > 0) || (da < 0 && db < 0)) && (i0 == 0 || i0 == 7) && (i1 == 0 || i1 == 7)) { par++; a = 3; break; }
+      }
+      memcpy(p, g, sizeof p); nev = 0;
+    }
+    snprintf(m, sizeof m, "FOUR VOICES, %s: 1500 changes, %d in four voices, %d with parallel fifths or octaves, %.2f semitones a voice, notes %d..%d, %d out of place", AGC_CPLX_NAME[cx], four, par, (double)(moved / 1500.0f), lo, hi, far + apart + foreign);
+    check(four == 1500 && par <= (cx == AGC_TRIAD ? 30 : 150) && !foreign && !far && !apart, m);
+  }
+  agp_set.ch[0].cplx = AGC_TRIAD; agp_set.ch[0].invert = 0;
+
   /* STRUM: up, 120 ms a note at 100 (5292 frames: 20.7 blocks); down at -50, 60 ms */
   agp_set.ch[0].strum = 100;
   { int from = nev, nt[8], at[8];
@@ -198,6 +230,87 @@ int main(void)
     snprintf(m, sizeof m, "a finger's glide bends all %d notes of its chord (%d of them 6 semitones up)", all, ok); check(all == 3 && ok == 3, m); }
   agp_midi_pad(0x81, 60, 40); blocks(600);
   check(ag_st.voices == 0, "and its chord ends with it");
+
+  /* SLIDE: each chord slides in from the one before; its notes start where the old ones sound and arrive on time */
+  for (int snd = 0; snd < 2; snd++) for (int held = 0; held < 2; held++) {
+    float pk = 0;                                     /* (the steepest step of the same change just played) */
+    for (int pass = 0; pass < 2; pass++) {
+    reset(); if (snd) { ag_prm.tr[0].sound = 21; }
+    agp_set.ch[0].on = 1; agp_set.ch[0].invert = 1; agp_set.ch[0].slide = 100 * pass; blocks(8);
+    agp_post(PE_KEY, key_of(60), 100); blocks(192);   /* C minor, for a second */
+    float jump = 0, l0 = L[255];
+    if (!held) agp_post(PE_KEY, key_of(60), 0);
+    agp_post(PE_KEY, key_of(65), 100);                /* F minor: C F Ab. Eb goes to F, G to Ab, C stays */
+    static float at[400][3]; int at_n = 0, sound = 0;
+    for (int i = 0; i < 200; i++) {
+      block(); at_n++; at[i][0] = at[i][1] = at[i][2] = -1;
+      if (i < 40) for (int k = 0; k < 256; k++) { float d = fabsf(L[k] - l0); if (d > jump) jump = d; l0 = L[k]; }
+      for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0) { if (i == 3) sound++; int n = ag_st.v_note[v]; if (n == 60) at[i][0] = ag_st.v_pitch[v]; if (n == 65) at[i][1] = ag_st.v_pitch[v]; if (n == 68) at[i][2] = ag_st.v_pitch[v]; }
+    }
+    if (!pass) { pk = jump; continue; }
+    int there = 0, back = 0; float step = 0;
+    for (int i = 1; i < at_n; i++) { float d = at[i][1] - at[i - 1][1]; if (d < -0.0001f) back = 1; if (d > step) step = d; if (!there && at[i][1] > 64.99f) there = i; }
+    float want = (0.3f * 1.115f + 0.4f * (1.0f - 100.0f / 127.0f)) * 1.2f, took = (float)there * 256.0f / 44100.0f;
+    snprintf(m, sizeof m, "SLIDE 100, %s, the old chord %s: F starts at %.2f, Ab at %.2f, C at %.2f; there in %.2f s (want %.2f), %d voices", snd ? "WARM PAD" : "AFTERGLOW", held ? "held" : "let go", (double)at[0][1], (double)at[0][2], (double)at[0][0], (double)took, (double)want, sound);
+    check(at[0][1] < 63.2f && at[0][2] < 67.2f && fabsf(at[0][0] - 60.0f) < 0.01f && !back && step < 0.2f && fabsf(took - want) < 0.05f && sound == 3, m);
+    snprintf(m, sizeof m, "  no click where it is handed over: the steepest step %.4f (%.4f just played)", (double)jump, (double)pk); check(jump < 1.5f * pk, m);
+    agp_post(PE_KEY, key_of(65), 0); if (held) agp_post(PE_KEY, key_of(60), 0); blocks(1200);
+    check(ag_st.voices == 0, "  and it all ends");
+    }
+  }
+  { reset(); agp_set.ch[0].on = 1; agp_set.ch[0].slide = 100; blocks(8);   /* a triad to a seventh: two notes part from one */
+    agp_post(PE_KEY, key_of(60), 100); blocks(172); agp_post(PE_KEY, key_of(60), 0); agp_set.ch[0].cplx = AGC_SEVENTH; blocks(1);
+    agp_post(PE_KEY, key_of(60), 100); block(); float a = 0; int n = 0;
+    for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0) { n++; if (ag_st.v_note[v] == 70) a = ag_st.v_pitch[v]; }
+    snprintf(m, sizeof m, "SLIDE, a triad to its seventh: %d voices, Bb parts from G (at %.2f)", n, (double)a); check(n == 4 && a > 66.9f && a < 67.2f, m);
+    agp_post(PE_KEY, key_of(60), 0); blocks(100);     /* let go for more than half a second: the next is just played */
+    agp_post(PE_KEY, key_of(62), 100); block(); int off = 0;
+    for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0 && (ag_st.v_note[v] == 62 || ag_st.v_note[v] == 65) && fabsf(ag_st.v_pitch[v] - (float)ag_st.v_note[v]) > 0.01f) off++;
+    check(off == 0, "SLIDE: a chord more than half a second later is just played");
+    agp_post(PE_KEY, key_of(62), 0); blocks(900); }
+  { reset(); agp_set.ch[0].on = 1; agp_set.ch[0].slide = 100; blocks(8);   /* two chords at once come from the same one */
+    agp_post(PE_KEY, key_of(60), 100); blocks(100); agp_post(PE_KEY, key_of(60), 0);
+    agp_post(PE_KEY, key_of(62), 100); blocks(2); agp_post(PE_KEY, key_of(67), 100); block(); int bad = 0, n = 0;
+    for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0) { n++; if (ag_st.v_pitch[v] > 67.6f) bad++; }
+    snprintf(m, sizeof m, "SLIDE: two chords together slide from the same one: %d voices, %d elsewhere", n, bad); check(n == 6 && !bad, m);
+    agp_post(PE_KEY, key_of(62), 0); agp_post(PE_KEY, key_of(67), 0); blocks(900); }
+  for (int way = 0; way < 3; way++) {                /* under a finger that glides: where it had the chord is in the slide, */
+    static const char *WAY[3] = { "a key plays the next", "the next finger lands straight", "the next finger lands 6 semitones bent" };
+    reset(); agp_set.ch[0].on = 1; agp_set.ch[0].slide = 100; agp_set.pad_link = 1; blocks(8);   /* and what the next says comes in a line */
+    agp_midi_pad(0xB1, 74, 64); agp_midi_pad(0x91, 60, 90); blocks(150);   /* C minor under a finger: C Eb G */
+    agp_midi_pad(0xB1, 74, 110); blocks(6);          /* it has gone up the pad, */
+    agp_midi_pad(0xE1, 0, 72); block();              /* and glides 6 semitones up: a block (6 ms) on its way of 20 */
+    float was = 0, sl0 = 0, p1 = 0, sl1 = 0, far = 0, bent = way == 2 ? 6.0f : 0.0f; int n = 0, off = 0;
+    for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0 && ag_st.v_note[v] == 60) { was = ag_st.v_pitch[v]; sl0 = ag_st.v_slide[v]; }
+    agp_midi_pad(0x81, 60, 40);
+    if (!way) agp_post(PE_KEY, key_of(65), 100);     /* F minor: F Ab C */
+    else { agp_midi_pad(0xB2, 74, 64); agp_midi_pad(0xE2, 0, way == 2 ? 72 : 64); agp_midi_pad(0x92, 65, 90); }
+    block();
+    for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0) { n++; if (ag_st.v_note[v] == 65) { p1 = ag_st.v_pitch[v]; sl1 = ag_st.v_slide[v]; } }
+    blocks(4);
+    for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0 && fabsf(ag_st.v_slide[v]) > 0.001f) off++;
+    blocks(300);
+    for (int v = 0; v < AG_VOICES; v++) if (ag_st.v_track[v] == 0) { float d = fabsf(ag_st.v_pitch[v] - (float)ag_st.v_note[v] - bent); if (d > far) far = d; }
+    snprintf(m, sizeof m, "SLIDE under a finger that was gliding, %s: C at %.2f goes on from %.2f (%d voices), and ends %.3f from its note",
+             WAY[way], (double)was, (double)p1, n, (double)far);
+    check(was > 61.0f && was < 63.0f && fabsf(p1 - was) < (way == 2 ? 2.2f : 0.3f) && n == 3 && far < 0.01f, m);
+    snprintf(m, sizeof m, "  and where the old finger was on the pad goes out in a line (%.2f, a block later %.2f, then gone)", (double)sl0, (double)sl1);
+    check(sl0 > 0.5f && sl1 > 0.5f * sl0 && sl1 < 0.9f * sl0 && !off, m);
+    if (!way) agp_post(PE_KEY, key_of(65), 0); else agp_midi_pad(0x82, 65, 40);
+    blocks(900);
+    check(ag_st.voices == 0, "  and it all ends");
+  }
+  { reset(); agp_set.ch[0].on = 1; agp_set.ch[0].slide = 80; agp_set.ch[0].invert = 2; agp_set.ch[0].strum = 20; agp_set.arp[1].on = 1; uint32_t r = 5; int bad = 0;
+    for (int i = 0; i < 3000; i++) {                 /* anything at all: every note ends, every number is one */
+      r = r * 1664525u + 1013904223u; nev = 0;
+      int k = (int)((r >> 8) % 27u); agp_post(PE_KEY, k, (r >> 20) & 1 ? 1 + (int)((r >> 21) & 126u) : 0); blocks((int)((r >> 14) & 7u));
+      if (!(r >> 28)) { agp_set.ch[0].invert = (int)((r >> 5) % 3u); agp_set.ch[0].cplx = (int)((r >> 9) % 6u); agp_set.ch[0].bass = (int)((r >> 3) & 1u); }
+      if (!(L[7] < 4.0f && L[7] > -4.0f)) bad++;
+    }
+    for (int k = 0; k < 27; k++) agp_post(PE_KEY, k, 0);
+    blocks(1200);
+    snprintf(m, sizeof m, "SLIDE, 3000 keys at random: %d bad samples, %d voices left", bad, (int)ag_st.voices); check(!bad && ag_st.voices == 0, m); }
+  reset(); agp_set.ch[0].on = 1; blocks(8);
 
   /* the screen's chord: its name, its degree, the key's chords as numerals */
   { int g[16]; chord_of(68, 100, g); char nm[16];
