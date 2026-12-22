@@ -29,6 +29,12 @@ double trio_macro_get(const trio *t, int i);
 void trio_render_buses(trio *t, float *al, float *ar, float *bl, float *br, int frames);
 /* the same with no effects behind it: A and B summed and the master volume applied */
 void trio_render(trio *t, float *left, float *right, int frames);
+/* The voice looks at what moves once a block (64 samples at its own rate), and a block ends at the end of each call
+ * above: call them for each buffer the host asks for, split only at note events, as the original's blocks are cut at
+ * buffer starts and note events. A pressure, slide, bend, controller or macro is heard from the next block on: to put
+ * one in its place, play up to it a block at a time with this, which makes the rest of the block under way (or the
+ * whole next one, at most `most` frames, ending there) and returns how many frames it made */
+int trio_render_block(trio *t, float *left, float *right, int most);
 /* what the reader made of the last preset, for tools and tests */
 int trio_unknown(const trio *t);                  /* names it did not know, and texts it could not read */
 const char *trio_unknown_name(const trio *t, int i);

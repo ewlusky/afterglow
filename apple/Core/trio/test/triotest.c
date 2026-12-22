@@ -209,6 +209,63 @@ int main(void) {
     { static const double want[5] = { 0.49996, 0.99968, 1.99744, 3.97960, 7.83865 }; double worst = 0;    /* the reader's numbers, x 2 for our unit */
       for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(tr_comb_P(0.05 * (1 << i) * 0.5) / 0.05 - want[i]));
       check(worst < 0.00001, "the amp's bend gives the code reader's numbers", "LAW amp bend", worst); }
+    /* the LFO gives the code reader's numbers (trio-lab `questions/cypher2-q4-answer.md`, its last tables) */
+    { static const double W[5] = { -0.9, -0.5, 0, 0.25, 0.9 }, K[5] = { -19.85055, -3.51651, 0.01, 1.50655, 19.85055 };
+      static const double T[5] = { 0.1, 0.25, 0.5, 0.75, 0.9 }, V[5][5] = { { 0.7474, 0.9679, 0.9990, 1, 1 },
+        { 0.2370, 0.5, 0.7718, 0.9196, 0.9736 }, { 0.0997, 0.2494, 0.4991, 0.7493, 0.8997 },
+        { 0.0598, 0.1620, 0.3724, 0.6454, 0.8470 }, { 0, 0, 0.0010, 0.0321, 0.2526 } };
+      double worst = 0;
+      for (int i = 0; i < 5; i++) {
+        double k = tr_lfo_k(W[i]); worst = fmax(worst, fabs(k - K[i]) / 100);
+        for (int j = 0; j < 5; j++) worst = fmax(worst, fabs(tr_lfo_bend(T[j], k) - V[i][j]));
+      }
+      check(worst < 0.0001, "the LFO's Width gives the reader's k and bends", "LAW lfo width", worst); }
+    { static const double AV[5] = { 0.05, 0.2, 0.4, 0.6, 0.9 }, AS[5] = { 0.1282, 0.5903, 0.2620, -0.2620, -0.2620 }, AC[5] = { 0.5903, 0.1282, -0.4097, -0.4097, 0.4097 };
+      tr_lfo l; double worst = 0;
+      tr_lfo_load(&l);
+      for (int i = 0; i < 5; i++) worst = fmax(worst, fmax(fabs(tr_lfo_shape(&l, 0, LF_ARCS, AV[i], 0) - AS[i]), fabs(tr_lfo_shape(&l, 0, LF_ARCC, AV[i], 0) - AC[i])));
+      check(worst < 0.0001, "the arcs give the reader's numbers", "LAW lfo shapes", worst); }
+    { static const double WH[8] = { 0.99164, 0.85054, 0.19348, 0.14935, -0.45051, 0.39402, -0.00717, -0.57044 };
+      static const double PK[8] = { 0.36844, 0.26689, 0.02740, -0.16693, 0.27203, 0.25727, -0.06837, 0.11937 };
+      static const double BR[8] = { 0.09916, 0.18422, 0.20357, 0.21850, 0.17345, 0.21285, 0.21213, 0.15509 };
+      tr_lfo a, b, c; double worst = 0;
+      tr_lfo_load(&a); tr_lfo_load(&b); tr_lfo_load(&c);
+      for (int i = 0; i < 8; i++) worst = fmax(worst, fmax(fabs(tr_lfo_noise(&a, 0) - WH[i]), fmax(fabs(tr_lfo_noise(&b, 1) - PK[i]), fabs(tr_lfo_noise(&c, 2) - BR[i]))));
+      check(worst < 0.00001, "the LFO's dice give the reader's white, pink and brown", "LAW lfo dice", worst); }
+    { double a = tr_lfo_rate(20, 88200), b = tr_lfo_rate(40, 88200), c = tr_lfo_rate(64, 88200), d = tr_lfo_rate(exp(log(10.)), 88200);
+      double worst = fmax(fmax(fabs(a - 19.973), fabs(b - 40.533)), fmax(fabs(c - 62.642), fabs(d - 10)));
+      check(worst < 0.001, "above 10 Hz a turn is whole blocks: 20, 40, 64 Hz run at 19.973, 40.533, 62.642", "LAW lfo rate", worst); }
+    /* main at 100 Hz (98.4375: 14 blocks a turn), sub Tri-S, blocks of 64, a restart in block 0: main and 180 */
+    { static const int B[7] = { 48, 60, 75, 90, 104, 120, 135 }, M[4] = { LF_SNHW, LF_SNHB, LF_STABP, LF_RAMPW };
+      static const double WANT[4][7][2] = {
+        { { 0, 0 }, { 0.9916, 0.1493 }, { -0.5147, 0.9616 }, { 0.9884, 0.8665 }, { -0.9889, -0.1915 }, { 0.8427, -0.4172 }, { -0.6588, 0.8949 } },
+        { { 0.2749, 0.3276 }, { 0.5598, 0.4248 }, { 0.6672, 0.6326 }, { 0.9144, 0.8821 }, { 1.0472, 1.0577 }, { 0.8366, 0.8241 }, { 0.8978, 0.8671 } },
+        { { 0.2108, -0.0120 }, { 0.2941, -0.0440 }, { 0.2751, 0.4502 }, { 0.3152, 0.7180 }, { 0.2228, 0.6631 }, { 0.0428, 0.1257 }, { -0.1725, -0.2363 } },
+        { { 0.4241, 0.1386 }, { 0.5623, 0.7871 }, { 0.0209, 0.8801 }, { 0.1427, -0.1157 }, { -0.2055, 0.1548 }, { -0.0140, -0.3238 }, { 0.2550, 0.8560 } } };
+      double worst = 0, f = tr_lfo_rate(100, 88200), adv = f * 64 / 88200, k = tr_lfo_k(0);
+      for (int m = 0; m < 4; m++) {
+        tr_lfo l; int j = 0;
+        tr_lfo_load(&l); tr_lfo_restart(&l);
+        for (int b = 0; b <= 135; b++) {
+          tr_lfo_block(&l, 1, adv, 1, 0, M[m], LF_TRIS, 0, k);
+          if (b == B[j]) { worst = fmax(worst, fmax(fabs(l.out[LO_MAIN] - WANT[m][j][0]), fabs(l.out[LO_180] - WANT[m][j][1]))); j++; }
+        }
+      }
+      check(worst < 0.00006, "SnH, Stab and Ramp give the reader's block table", "LAW lfo noises", worst); }
+    /* Tri-S, a Saw-Up sub at 3 times, 5 Hz, Swing 50 %, Width -50 %, Phase 90, blocks of 64, a restart in block 0 */
+    { static const int B[4] = { 0, 100, 300, 699 };
+      static const double WANT[4][LO_N] = {        /* main, 90, 120, 180, 240, 270, sub, sub 90 */
+        { 0.3089, 0.0000, -0.1191, -0.4801, -0.8995, -0.4380, -1.0000, -0.1544 },
+        { -0.9438, -0.2227, 0.1585, 0.8655, -0.0733, -0.2152, 0.9291, -0.4526 },
+        { 0.9051, -0.1418, -0.2344, -0.4715, -0.7997, -0.9916, -0.8937, 0.2662 },
+        { -0.5634, -0.8420, -0.5701, 0.1261, 0.9103, 0.2976, 0.5072, 0.8879 } };
+      double worst = 0, adv = tr_lfo_rate(5, 88200) * 64 / 88200, k = tr_lfo_k(-0.5); tr_lfo l; int j = 0;
+      tr_lfo_load(&l); tr_lfo_restart(&l);
+      for (int b = 0; b <= 699; b++) {
+        tr_lfo_block(&l, 1, adv, 3, 0.25, LF_TRIS, LF_SAWUP, 0.5, k);
+        if (b == B[j]) { for (int o = 0; o < LO_N; o++) worst = fmax(worst, fabs(l.out[o] - WANT[j][o])); j++; }
+      }
+      check(worst < 0.00006, "Swing, Width, Phase, the sub and the turned outputs give the reader's table", "LAW lfo", worst); }
     { double cv[SP_N] = { 0, 0, 0, -0.5, 1, 1, 0, 0, 1 };
       w = tr_spline(cv, 0.5); check(fabs(w - 0.272) < 0.001, "a curve bent -0.5 is at 0.272 half way", "LAW curve", w); }
   }

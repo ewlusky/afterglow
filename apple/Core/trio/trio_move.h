@@ -10,7 +10,7 @@
 #define TRIO_MOVE_H
 #include "trio_int.h"
 
-static const double TR_PI = 3.14159265358979323846;
+static const double TR_PI = 3.14159265358979323846, TR_LN2 = 0.69314718055994530942;
 static inline unsigned tr_rnd(unsigned *s) { unsigned x = *s; x ^= x << 13; x ^= x >> 17; x ^= x << 5; return *s = x; }
 static inline float tr_rnd1(unsigned *s) { return (float)(tr_rnd(s) >> 8) * (2.0f / 16777216.0f) - 1.0f; }      /* -1..1 */
 static inline double tr_clamp(double x, double a, double b) { return x < a ? a : x > b ? b : x; }
@@ -125,63 +125,108 @@ static inline void tr_env_run(tr_env *e, double dt, double A, double D, double S
   else if (e->stage == TR_ENV_ATTACK && e->st[EM_LINEAR] == TR_ENV_DECAY) e->stage = TR_ENV_DECAY;
 }
 
-/* ---- LFO with its second self ----
- * LAW lfo (guesses, from the manual's words): Sin starts at 0 rising, Cos at its top, Tri-S at 0 rising, Tri-C at its
- * top, the arcs are the triangles bent to parabolas, Saw-Up runs -1 to 1, Sqr is high first. The noises: SnH a new
- * value each turn, Stab a jump that falls back, Ramp a slide to a new value each turn. Pw moves the middle of a turn,
- * Swing makes of two turns a long and a short one. */
-typedef struct { double ph; long turn; float r0, r1, brown, pink[3]; double sph; long sturn; float s0, s1, sbrown, spink[3]; unsigned seed; } tr_lfo;
-static inline void tr_lfo_reset(tr_lfo *l, double phase) { l->ph = phase - floor(phase); l->turn = 0; l->sph = 0; l->sturn = 0; }
-static inline float tr_lfo_noise(int mode, float *brown, float *pink, unsigned *seed) {
-  float w = tr_rnd1(seed);
-  switch (mode) {
-  case LF_SNHP: case LF_STABP: case LF_RAMPP: case LF_PINK:
-    pink[0] = 0.99765f * pink[0] + w * 0.0990460f; pink[1] = 0.96300f * pink[1] + w * 0.2965164f; pink[2] = 0.57000f * pink[2] + w * 1.0526913f;
-    return (float)tr_clamp((pink[0] + pink[1] + pink[2] + w * 0.1848f) * 0.25, -1, 1);
-  case LF_SNHB: case LF_STABB: case LF_RAMPB: case LF_BROWN:
-    *brown = (float)tr_clamp(*brown + w * 0.35f, -1, 1); return *brown;
+/* ---- LFO with its second self (code reading, cypher2-q4-answer.md, statements 1 to 12; the lab's 85 `lfo` and 17
+ * `source` takes agree with the reader's model to 0.001 % of their power, and this one gives the reader's check numbers)
+ * An LFO moves once a block, by the block's length (statement 7). Its count runs over two turns, because Swing makes
+ * the first of a pair last 1 + s/2 turns and the second 1 - s/2 (statement 3). Within a turn, Width bends time the
+ * same way for every shape, v = (2^(k t) - 1) / (2^k - 1), with k from exactly two Newton steps (statement 2). Eight
+ * outputs: main, the main read 1/4, 1/3, 1/2, 2/3 and 3/4 of a turn earlier (90 ... 270), the sub on its own count,
+ * the sub read 1/4 ahead (statement 6). The noises draw from one 32-bit counter per LFO per voice, set once at load
+ * (statements 10 to 12). */
+#define LAW_LFO_SEED 4277009102u
+#define LAW_LFO_BLOCK 64                                /* voice samples (at 88.2 kHz) */
+enum { LO_MAIN, LO_90, LO_120, LO_180, LO_240, LO_270, LO_SUB, LO_SUB90, LO_N };
+typedef struct {
+  double c, sc;                 /* main and sub counts, 0..2 (two turns) */
+  int still, fresh;             /* a restart: the next block stands where it put the LFO, and every noise output draws */
+  double oldv[LO_N]; float line[LO_N][5], held[LO_N], out[LO_N], gate;
+  unsigned x, pn; double psum, pl[16], walk;
+} tr_lfo;
+static inline void tr_lfo_load(tr_lfo *l) {
+  memset(l, 0, sizeof *l); l->x = LAW_LFO_SEED; l->pn = 1;
+  for (int o = 0; o < LO_N; o++) l->oldv[o] = 1;      /* before the first block the old v counts as 1 */
+}
+static inline void tr_lfo_restart(tr_lfo *l) { l->c = 0; l->sc = 0; l->still = 1; l->fresh = 1; }
+static inline double tr_lfo_draw(tr_lfo *l) {
+  double r = (double)(l->x >> 9) / 4194304.0 - 1; l->x = l->x * 196314163u + 907633515u; return r;
+}
+/* kind 0 white, 1 pink, 2 brown; pink's and brown's sums are the LFO's, shared by its eight outputs (statement 11) */
+static inline double tr_lfo_noise(tr_lfo *l, int kind) {
+  if (kind == 1) {
+    double a = tr_lfo_draw(l), b = tr_lfo_draw(l); unsigned n = l->pn++; int p = 0;
+    while (!(n & 1) && p < 15) { n >>= 1; p++; }
+    l->psum = tr_clamp(l->psum + a - l->pl[p], -4, 4); l->pl[p] = a;
+    return 0.2 * (l->psum + b);
   }
-  return w;
+  if (kind == 2) { l->walk = tr_clamp(l->walk + tr_lfo_draw(l), -20, 20); return l->walk / 10; }
+  return tr_lfo_draw(l);
 }
-static inline float tr_lfo_shape(int mode, double p, float r0, float r1) {
-  float x;
-  switch (mode) {
-  case LF_SIN: return (float)sin(2 * TR_PI * p);
-  case LF_COS: return (float)cos(2 * TR_PI * p);
-  case LF_TRIS: return (float)(p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : 4 * p - 4);
-  case LF_TRIC: return (float)(p < 0.5 ? 1 - 4 * p : 4 * p - 3);
-  case LF_ARCS: x = (float)(p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : 4 * p - 4); return x * (2 - fabsf(x));
-  case LF_ARCC: x = (float)(p < 0.5 ? 1 - 4 * p : 4 * p - 3); return x * (2 - fabsf(x));
-  case LF_SAWUP: return (float)(2 * p - 1);
-  case LF_SAWDN: return (float)(1 - 2 * p);
-  case LF_SQR: return p < 0.5 ? 1.f : -1.f;
-  case LF_SNHW: case LF_SNHP: case LF_SNHB: return r1;
-  case LF_STABW: case LF_STABP: case LF_STABB: return (float)(r1 * (1 - p));
-  case LF_RAMPW: case LF_RAMPP: case LF_RAMPB: return (float)(r0 + (r1 - r0) * p);
+/* Width w (-1..1) to k: x = 0.5 + w/2 should land on v = 0.5; two Newton steps from k = +-1, not the exact answer */
+static inline double tr_lfo_k(double w) {
+  double x = tr_clamp(0.5 + 0.5 * w, 0.01, 0.99), k = w >= 0 ? 1 : -1;
+  for (int i = 0; i < 2; i++) {
+    double A = exp2(k * x), B = exp2(k), g = (A - 1) / (B - 1) - 0.5;
+    double dg = (TR_LN2 * x * A * (B - 1) - (A - 1) * TR_LN2 * B) / ((B - 1) * (B - 1));
+    k -= g / dg;
   }
-  return r1;                                            /* the noises themselves: a new value every look */
+  return fabs(k) < 0.01 ? 0.01 : k;
 }
-/* where in its turn a bent turn stands: Pw (-1..1) moves the middle */
-static inline double tr_lfo_bend(double p, double pw) {
-  double m = 0.5 + 0.5 * tr_clamp(pw, -0.98, 0.98);
-  return p < m ? 0.5 * p / m : 0.5 + 0.5 * (p - m) / (1 - m);
+static inline double tr_lfo_bend(double t, double k) { return (exp2(k * t) - 1) / (exp2(k) - 1); }
+/* where in its turn a count over two turns stands, after Swing s (-1..1) */
+static inline double tr_lfo_place(double c, double s) {
+  double h = tr_clamp(0.5 * s, -0.98, 0.98);
+  c -= 2 * floor(0.5 * c);
+  return c < 1 + h ? c / (1 + h) : (c - 1 - h) / (1 - h);
 }
-static inline void tr_lfo_run(tr_lfo *l, double dt, double hz, int mode, int submode, double ratio, double swing) {
-  double d = hz * dt;
-  if (swing != 0) d *= (l->turn & 1) ? 1 / (1 - 0.5 * tr_clamp(swing, -0.95, 0.95)) : 1 / (1 + 0.5 * tr_clamp(swing, -0.95, 0.95));
-  l->ph += d; l->sph += d * ratio;
-  if (mode >= LF_WHITE) l->r1 = tr_lfo_noise(mode, &l->brown, l->pink, &l->seed);
-  if (submode >= LF_WHITE) l->s1 = tr_lfo_noise(submode, &l->sbrown, l->spink, &l->seed);
-  while (l->ph >= 1) { l->ph -= 1; l->turn++; l->r0 = l->r1; if (mode >= LF_SNHW && mode < LF_WHITE) l->r1 = tr_lfo_noise(mode, &l->brown, l->pink, &l->seed); }
-  while (l->sph >= 1) { l->sph -= 1; l->sturn++; l->s0 = l->s1; if (submode >= LF_SNHW && submode < LF_WHITE) l->s1 = tr_lfo_noise(submode, &l->sbrown, l->spink, &l->seed); }
+static inline double tr_lfo_tri(double v) { v -= floor(v); return v < 0.25 ? 4 * v : v < 0.75 ? 2 - 4 * v : 4 * v - 4; }
+/* above 10 Hz a turn is a whole number of blocks (statement 4): f = R / nearest(R / f), R the blocks in a second */
+static inline double tr_lfo_rate(double f, double vrate) {
+  double R = vrate / LAW_LFO_BLOCK;
+  return f > 10 * (1 + 1e-9) ? R / floor(R / f + 0.5) : f;     /* (lab `lfo/rate 10`: 10 Hz itself is kept) */
 }
-static inline float tr_lfo_at(const tr_lfo *l, int mode, double pw, double turned) {
-  double p = l->ph + turned; p -= floor(p);
-  return tr_lfo_shape(mode, tr_lfo_bend(p, pw), l->r0, l->r1);
+static inline float tr_lfo_shape(tr_lfo *l, int o, int mode, double v, int draw) {
+  int kind;
+  switch (mode) {
+  case LF_SIN: return (float)sin(2 * TR_PI * v);
+  case LF_COS: return (float)sin(2 * TR_PI * (v + 0.25));
+  case LF_TRIS: return (float)tr_lfo_tri(v);
+  case LF_TRIC: return (float)tr_lfo_tri(v + 0.25);
+  case LF_ARCS: return (float)(2 / TR_PI * asin(tr_clamp(tr_lfo_tri(v), -1, 1)));
+  case LF_ARCC: return (float)(2 / TR_PI * asin(tr_clamp(tr_lfo_tri(v + 0.25), -1, 1)));
+  case LF_SAWUP: return (float)(2 * v - 1);
+  case LF_SAWDN: return (float)(1 - 2 * v);
+  case LF_SQR: return v < 0.5 ? 1.f : -1.f;
+  case LF_WHITE: case LF_PINK: case LF_BROWN:
+    if (draw) l->held[o] = (float)tr_lfo_noise(l, mode - LF_WHITE);
+    return l->held[o];
+  }
+  /* SnH, Stab, Ramp: a draw when v falls through 0.5, and at a restart; values go in at the end of a line of five */
+  kind = (mode - LF_SNHW) % 3;
+  if (draw && (l->fresh || (l->oldv[o] >= 0.5 && v < 0.5))) {
+    float n = (float)tr_lfo_noise(l, kind);
+    if (mode == LF_SNHB) l->held[o] = n;               /* SnH-Brown alone takes its value at once */
+    else { memmove(l->line[o], l->line[o] + 1, 4 * sizeof(float)); l->line[o][4] = n; }
+  }
+  if (mode == LF_SNHB) return l->held[o];
+  {
+    float F = l->line[o][0], G = l->line[o][1];
+    if (mode <= LF_SNHB) return F;
+    if (mode <= LF_STABB) return (float)(G + (F - G) * v);
+    return (float)(F + (G - F) * v);
+  }
 }
-static inline float tr_lfo_sub_at(const tr_lfo *l, int submode, double turned) {
-  double p = l->sph + turned; p -= floor(p);
-  return tr_lfo_shape(submode, p, l->s0, l->s1);
+/* one block: move by adv turns (the sub by ratio times as much), unless the block is the first after a restart, then
+ * work out the eight outputs. live 0 only looks (a note's look before it sounds): nothing moves and nothing draws.
+ * phase (turns) is added when the count is read, so a Phase that moves makes the LFO jump with it. */
+static inline void tr_lfo_block(tr_lfo *l, int live, double adv, double ratio, double phase, int mode, int sub, double swing, double k) {
+  static const double OFF[LO_N] = { 0, -0.25, -1 / 3., -0.5, -2 / 3., -0.75, 0, 0.25 };
+  if (live && !l->still) { l->c += adv; l->c -= 2 * floor(0.5 * l->c); l->sc += adv * ratio; l->sc -= 2 * floor(0.5 * l->sc); }
+  for (int o = 0; o < LO_N; o++) {
+    double v = tr_lfo_bend(tr_lfo_place((o < LO_SUB ? l->c + phase : l->sc) + OFF[o], swing), k);
+    l->out[o] = tr_lfo_shape(l, o, o < LO_SUB ? mode : sub, v, live);
+    if (live) l->oldv[o] = v;
+  }
+  if (live) { l->still = 0; l->fresh = 0; }
 }
 
 /* ---- ramp: at a trigger it drops to 0, waits, then rises to 1; with loop on it rises again and again, the wait only once.
