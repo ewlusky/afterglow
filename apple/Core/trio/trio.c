@@ -117,8 +117,9 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #ifndef LAW_PINK
 #define LAW_PINK 1.226
 #endif
-/* LAW fader (guess, statements 19 and 30: the cube of its setting, as on the Strobe2 kind) */
-static inline float fader(double x) { x = tr_clamp(x, 0, 2); return (float)(x * x * x); }
+/* LAW fader (statement 30, `route/dry 25, 50, 75` and `wet 25, 50, 75`: the cube was 24, 12 and 5 dB low, exactly
+ * 40 log10 of the setting): a filter mix's Dry and Wet are straight faders, as the oscillators' levels are */
+static inline float fader(double x) { x = tr_clamp(x, 0, 2); return (float)x; }
 static double fm_depth(double x) { double a = fabs(x), k = LAW_FM_A * a * a + LAW_FM_B * pow(a, LAW_FM_N); return x < 0 ? -k : k; }
 /* LAW filter fm (statement 27; `fitffm`, `ffmlook`, `judgev` on `ring/KIND moved by osc 3 at 10, 40, 100`, a saw at
  * key 48 through L4 at Res 60 %, osc 3 at 3 hm: spectrum 4.1 -> 1.8 dB over Svf, Mgf, Jpt): oscillator 3's plain wave
