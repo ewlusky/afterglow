@@ -91,6 +91,21 @@ s=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "touch:0,0.4,0.2,0.5,0.6" "move:0
 echo "$s" | grep -q "sendMessageToHost($((T + 1)), $((400 << 8 | 200 << 20)), 974)" && echo "$s" | grep -q "sendMessageToHost($((T + 2)), " \
   && ! echo "$s" | grep -q "Note" && ok "MODE 3: touches go to the host, no notes" || bad "MODE 3 touches"
 
+# SCALE ONLY in every scale: a finger on each of the 25 squares plays, by ROLI's own grid and scale code, the note the
+# player's grid has there (bench/gridtest.c prints it), so what the screen shows is what the pad plays
+g=$(mktemp -d); trap 'rm -rf "$g"' EXIT
+${CC:-cc} -O1 -ffp-contract=off -std=c99 -w -I "$pad/../app" -o "$g/gridtest" "$pad/../bench/gridtest.c" "$pad/../app/ag_play.c" \
+  "$pad/../app/ag_engine.c" "$pad/../app/ag_bank.c" "$pad/../app/ag_pad.c" -lm && "$g/gridtest" > "$g/ours"
+touches=$(awk 'BEGIN { for (k = 0; k < 25; k++) { p = sprintf("0,%.1f,%.1f", 0.2 + 0.4 * (k % 5), 1.8 - 0.4 * int(k / 5)); print "touch:" p ",0.5,0.5"; print "end:" p ",0,0.2" } }')
+scales=0
+while read -r id name notes; do
+  # shellcheck disable=SC2086
+  r=$("$LFC" sim "$bin" cfg:20=5 cfg:22="$id" cfg:23=1 cfg:5=2 init repaint $touches </dev/null | sed -n 's/.*sendNoteOn([0-9]*, \([0-9]*\),.*/\1/p' | tr '\n' ' ')
+  [ "$r" = "$notes " ] && scales=$((scales + 1)) || bad "SCALE ONLY, $name (ROLI's $id): the pad plays $r, the screen shows $notes"
+done < "$g/ours"
+[ "$scales" = 19 ] && [ "$(cut -d' ' -f1 "$g/ours" | sort -un | wc -l)" = 19 ] \
+  && ok "SCALE ONLY: in each of the 19 scales the pad plays what the screen shows, square by square" || bad "SCALE ONLY: $scales of 19 scales agree"
+
 # ---- AFTERGLOW KEYS (a LUMI keyboard): the heap says what every note looks like
 K=$pad/afterglow-keys.bin
 keys() { "$LFC" sim "$K" init "$@" | grep -v "^>"; }

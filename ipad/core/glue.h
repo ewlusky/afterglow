@@ -79,6 +79,7 @@ enum {
   X(const char *, g_key_name, (int k)) \
   X(const char *, g_scale_name, (int s)) \
   X(int, g_scale_count, (void)) \
+  X(int, g_scale_menu, (int i))                         /* the scale in place i of a menu: like with like */ \
   X(const char *, g_chord_type_name, (int i)) \
   X(const char *, g_chord_cplx_name, (int i)) \
   X(const char *, g_arp_pat_name, (int i)) \

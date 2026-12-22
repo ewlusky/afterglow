@@ -247,6 +247,7 @@ export class Engine {
   }
   keyName(k) { return this.str(this.E.g_key_name(k)); }
   scaleNames() { const n = []; for (let i = 0; i < this.E.g_scale_count(); i++) n.push(this.str(this.E.g_scale_name(i))); return n; }
+  scaleMenu() { return Array.from({ length: this.E.g_scale_count() }, (_, i) => this.E.g_scale_menu(i)); }   // the order a person reads them in
   names(fn, count) { const n = []; for (let i = 0; i < count; i++) n.push(this.str(fn(i))); return n; }
   chordTypes() { return this.names(this.E.g_chord_type_name, 8); }
   chordCplx() { return this.names(this.E.g_chord_cplx_name, 6); }
