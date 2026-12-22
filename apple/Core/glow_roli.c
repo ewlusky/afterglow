@@ -904,6 +904,7 @@ int32_t glow_keys_has(const glow_keys *k, int item)
 /* a Lightpad of the cable's with its driver: whose it is (its serial, "" while only the port's name says there is one),
    and whether the driver has so far written to the block on the cable (block 0), which that Lightpad then is */
 typedef struct { glow_pad *pad; char serial[20]; int first; } cpad_t;
+_Static_assert(sizeof ((cpad_t *)0)->serial == sizeof ((glow_block *)0)->serial, "a driver's serial is a block's, byte for byte");
 struct glow_cable {
   glow *g;
   glow_pad *pool[CB_PADS]; int pool_n;  /* the engine's Lightpad drivers, shared by its cables: one may be taken for each
@@ -990,7 +991,7 @@ static void cable_follow(glow_cable *c, uint32_t ms)
       else for (int k = 0; k < nw; k++) if (!of[k] && !strcmp(s->serial, want[k]->serial)) { j = k; break; }
       if (j < 0) { cable_pad_off(c, s, ms); gone = 1; continue; }
       of[j] = s;
-      if (!s->serial[0]) { strncpy(s->serial, want[j]->serial, sizeof s->serial - 1); c->changed = 1; }
+      if (!s->serial[0]) { memcpy(s->serial, want[j]->serial, sizeof s->serial); s->serial[sizeof s->serial - 1] = 0; c->changed = 1; }
     }
     for (int k = 0; k < nw; k++) {
       cpad_t *s = of[k] ? of[k] : cable_pad_on(c, want[k]->serial, ms);
