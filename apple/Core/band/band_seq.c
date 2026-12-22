@@ -202,6 +202,9 @@ double band_seq_draw(band_seq *q) {
 void band_seq_init(band_seq *q, double rate) {
   memset(q, 0, sizeof *q);
   q->rate = rate; q->dice = LAW_SEQ_DICE; q->last_note = q->last_raw = -1000;
+  /* LAW lanes at rest (lab `source/StepSeq plus`, `StepSeq both`, ArpSequenceLength 0, which stops the page): every
+     lane, the main one too, is a half until a step sets it */
+  for (int k = 0; k < 4; k++) q->glide[k].from = q->glide[k].to = 0.5;
 }
 int band_seq_takes_keys(const band_seq_set *s) { return s->found && s->power && s->input && s->mode != SEQ_OFF; }
 

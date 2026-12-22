@@ -291,7 +291,8 @@ int trio_load(trio *t, const char *xml, size_t len) {
   if (!r) {
     static const int M[5] = { P_Perf1, P_Perf2, P_Perf3, P_PerfX, P_PerfY };
     /* the step page counts its steps and its dice from the load (q6 statements 4 and 5) */
-    band_seq_read(&t->page, xml, len); band_seq_init(&t->seq, t->rate); memset(t->lane, 0, sizeof t->lane);
+    band_seq_read(&t->page, xml, len); band_seq_init(&t->seq, t->rate);
+    for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
     t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t); t->fresh = 1;
     for (int i = 0; i < 5; i++) t->macro[i] = (float)tr_clamp(t->nat0[M[i]], 0, 1);
     for (int i = 0; i < TR_MAXV; i++) { t->v[i].vmrand[0] = tr_rnd1(&t->rng); t->v[i].vmrand[1] = tr_rnd1(&t->rng); memset(t->v[i].osc, 0, sizeof t->v[i].osc); }

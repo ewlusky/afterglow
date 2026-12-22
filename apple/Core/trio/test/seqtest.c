@@ -83,6 +83,11 @@ int main(void) {
     band_seq_init(&q, 44100);
     for (int i = 0; i < 6; i++) worst = fmax(worst, fabs(band_seq_draw(&q) - U[i]));
     check(worst < 5e-7, "the page's counter gives the reader's first six draws", "seq statement 4", worst); }
+  /* every lane is a half until a step sets it (lab `source/StepSeq plus`: StepSeq+ reads 0.5 with the page stopped) */
+  { band_seq q; double worst = 0;
+    band_seq_init(&q, 44100);
+    for (int k = 0; k < 4; k++) worst = fmax(worst, fabs(band_seq_lane(&q, k) - 0.5));
+    check(worst == 0, "every lane is a half before its first step", "LAW lanes at rest", worst); }
   /* the reader's scale table (statement 10): raw notes played in order from a fresh page */
   { static const int RAW[12] = { 60, 61, 62, 63, 63, 64, 66, 66, 59, 58, 67, 68 };
     static const char *const SET[4] = { "Scale1Type=Major", "Scale1Type=Blues6 Min", "Scale1Type=Blues6 Min;Scale1Key=D", "Scale1Type=Major;Scale1Key=A" };
