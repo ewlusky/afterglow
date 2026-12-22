@@ -617,11 +617,12 @@ static void ways(const char *dir)
   enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_LP24 = 2, F_HP = 4, F_LAD12 = 5, F_LAD24 = 6, F_LHP12 = 7, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
          D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_ATK = 16, D_REL = 18, D_E2 = 19, D_SUS = 24 };
   enum { R_CUT, R_RES, R_KTRK, R_A = 4, R_D, R_S, R_R, R_D2 = 9, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
-  enum { WAYS = 49 };
+  enum { WAYS = 52 };
   static const char *const NAMES[WAYS] = { "Two Gates", "Side Door", "Side By Side", "Other Way", "Off Switch", "Ring Bell", "Soft Hiss", "Breath", "Dull Breath",
     "Late Press", "Held Open", "Wobble", "Slide Rel", "Slide Abs", "Other Envelope", "Hold Me", "Two Layers", "Gate", "Once", "Round", "Full", "Late Hold", "Knob Loop",
     "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off", "Pitch Drop",
-    "Ladder Low", "Ladder High", "No Ladder", "In Time", "Free Time", "Own Echo", "Own Room", "Own Chorus", "Echo Unsent", "SV Low", "SV Low 24", "Echo In Time" };
+    "Ladder Low", "Ladder High", "No Ladder", "In Time", "Free Time", "Own Echo", "Own Room", "Own Chorus", "Echo Unsent", "SV Low", "SV Low 24", "Echo In Time", "Echo Linked",
+    "Echo Steps", "Half Room" };
   const uint8_t *r[WAYS], *y[WAYS];
   do_zip(dir, "Synth Ways.zip"); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
@@ -895,16 +896,22 @@ static void ways(const char *dir)
   /* Its own effects: written as the preset has them; on an engine, the echo half a second after the blip, the next one
      half as loud, a room that rings on, a chorus that makes the two sides differ */
   {
-    float t0, fb, tl, tr;
+    float t0, fb, tl, tr, k[6], s0, s1, w0, w1;
     memcpy(&t0, y[42] + 84 + 4 * 7, 4); memcpy(&fb, y[42] + 84 + 4 * 9, 4); memcpy(&tl, y[48] + 84 + 4 * 7, 4); memcpy(&tr, y[48] + 84 + 4 * 8, 4);
-    OK(y[42][80] == 2 && near(t0, 0.5, 1e-6) && near(fb, 0.5, 1e-6) && y[43][80] == 4 && y[44][80] == 1 && y[45][80] == 0 && y[48][80] == (2 | 8) && near(tl, 2 / 3.0, 1e-6) && near(tr, 2, 1e-6),
-       "Own Echo, Own Room, Own Chorus: each preset's own effects are written as it has them (a delay of %.2f s, feedback %.2f; in time: %.3f and %.0f beats); with nothing sent to them, none", t0, fb, tl, tr);
+    for (int i = 0; i < 6; i++) memcpy(&k[i], y[49] + 84 + 4 * (7 + i), 4);
+    memcpy(&s0, y[50] + 84 + 4 * 7, 4); memcpy(&s1, y[50] + 84 + 4 * 8, 4); memcpy(&w0, y[43] + 84 + 4 * 16, 4); memcpy(&w1, y[51] + 84 + 4 * 16, 4);
+    OK(y[42][80] == 2 && near(t0, 0.5, 1e-6) && near(fb, 0.5, 1e-6) && y[43][80] == 4 && y[44][80] == 1 && y[45][80] == 2 && y[48][80] == (2 | 8) && near(tl, 2 / 3.0, 1e-6) && near(tr, 8 / 3.0, 1e-6),
+       "Own Echo, Own Room, Own Chorus: each preset's own effects are written as it has them (a delay of %.2f s, feedback %.2f; in time: %.3f and %.3f beats); the delay of one that goes out by the Reverb way is on all the same", t0, fb, tl, tr);
+    OK(near(k[0], 1, 1e-6) && near(k[1], 1, 1e-6) && near(k[2], 0.25, 1e-6) && near(k[3], 0.25, 1e-6) && near(k[4], 0.5, 1e-6) && near(k[5], 0.5, 1e-6) &&
+       near(s0, 1.5, 1e-6) && near(s1, 6, 1e-6) && near(w0, 1, 1e-6) && near(w1, 0.25, 1e-6),
+       "Echo Linked, Echo Steps, Half Room: linked, both sides are the right's (%.2f s, feedback %.2f, level %.2f); a synced step half way goes to the even one (%.1f and %.0f beats); the wet is its square (%.2f)",
+       k[1], k[3], k[5], s0, s1, w1);
     glow_config cfg = { 48000.0f, 0, 0 };
     glow *g = glow_open(&cfg);
     int put = g != 0;
-    for (int i = 0; i < 3 && put; i++) {
+    for (int i = 0; i < 4 && put; i++) {
       const char *why = 0; glow_made m;
-      glow_sound *snd = glow_pack_prepare(zip, named(p, NAMES[42 + i]), 128.0 * 1048576, 0, 0, &m, &why);
+      glow_sound *snd = glow_pack_prepare(zip, named(p, NAMES[i < 3 ? 42 + i : 51]), 128.0 * 1048576, 0, 0, &m, &why);
       put = snd && glow_put(g, i, snd);
     }
     float *L = (float *)malloc(4 * 48000 * sizeof *L), *Rt = (float *)malloc(4 * 48000 * sizeof *Rt);
@@ -917,15 +924,18 @@ static void ways(const char *dir)
       capture(g, B + 1, 60, 0.05, 3.0, L, Rt);
       double r0 = rms_at(L, 0, 0.05), r1 = rms_at(L, 0.5, 1.0), r2 = rms_at(L, 2.0, 2.5);
       OK(r1 > 0.05 * r0 && r2 < r1 && r2 > 0.001 * r1, "Own Room on an engine: after the blip (%.4f) the room rings on (%.4f half a second later), dying away (%.5f at 2 s)", r0, r1, r2);
+      capture(g, B + 3, 60, 0.05, 3.0, L, Rt);
+      double h0 = rms_at(L, 0, 0.05), h1 = rms_at(L, 0.5, 1.0);
+      OK(near((h1 / h0) / (r1 / r0), 0.25, 0.01), "Half Room on an engine: beside its blip the room is a quarter of Own Room's (%.3f; each sound brought to the same loudness first)", (h1 / h0) / (r1 / r0));
       capture(g, B + 2, 69, 2.5, 3.0, L, Rt);
       double lr = 0, ll = 0, rr = 0;
       for (int i = 48000; i < 96000; i++) { lr += (double)L[i] * Rt[i]; ll += (double)L[i] * L[i]; rr += (double)Rt[i] * Rt[i]; }
       double corr = lr / sqrt(ll * rr + 1e-30);
-      OK(ll > 0 && corr < 0.995 && corr > 0.3, "Own Chorus on an engine: its two sides differ (correlation %.3f)", corr);
+      OK(ll > 0 && corr < 0.9 && corr > -0.9, "Own Chorus on an engine: at full width its two sides differ (correlation %.3f)", corr);
       glow_set(g, GS_SPACE, 0, 0);
       capture(g, B, 60, 0.05, 3.0, L, Rt);
       OK(rms_at(L, 0.48, 0.56) < 0.002 * rms_at(L, 0, 0.05) && rms_at(L, 0, 0.05) > 0.005, "and with SPACE at nothing, Own Echo is the blip alone (%.4f; at 0.5 s %.6f), as the shared effects are then none", rms_at(L, 0, 0.05), rms_at(L, 0.48, 0.56));
-    } else OK(0, "the three with their own effects are made ready and put in slots");
+    } else OK(0, "the four with their own effects are made ready and put in slots");
     free(L); free(Rt);
     if (g) glow_close(g);
   }

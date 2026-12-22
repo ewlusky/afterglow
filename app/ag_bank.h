@@ -100,7 +100,7 @@ typedef struct {
 #define AGB_SYNTH 152u
 typedef struct {                       /* a preset's own effects, on its track (72 bytes) */
   uint8_t on, pad4[3];                 /* 1 chorus, 2 delay, 4 reverb; 8: the delay's times are beats */
-  float dry, fx, rv;                   /* how much of the voice goes to the output, into the chorus and delay, into the reverb */
+  float dry, fx, rv;                   /* how much of the voice goes to the output, and through the chain (rv: not read) */
   float ch_amt, ch_depth, ch_speed, ch_width;   /* the chorus, each 0 .. 1 as the preset says it */
   float dl_t[2], dl_fb[2], dl_lv[2];   /* the delay, left and right: its time (seconds, or beats), feedback, level */
   float rv_size, rv_damp, rv_pre, rv_wet;       /* the reverb: size and damping 0 .. 1, pre-delay in seconds, its level */

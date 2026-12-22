@@ -870,7 +870,7 @@ enum { B_L, B_R, B_CHO, B_DLY, B_REV, B_N };
 typedef struct {
   float x[B_N][AG_BLOCK]; float pk[AG_TRACKS]; int used[B_N];
 #ifdef AG_SYNTH_SLOTS
-  float tfx[AG_TRACKS][AG_BLOCK], trv[AG_TRACKS][AG_BLOCK];   /* a preset's own effects: what goes into its track's chain */
+  float tfx[AG_TRACKS][AG_BLOCK];                              /* a preset's own effects: what goes into its track's chain */
   const agb_pfx *tp[AG_TRACKS]; int tused[AG_TRACKS];          /* (whose, the last voice's) */
 #endif
 } bus_t;
@@ -1223,11 +1223,11 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   if (pp && !part_post(v, pp, y, two ? yR : 0, n, v->smp)) st = 0;
 #endif
 #ifdef AG_SYNTH_SLOTS
-  if (s->pfx) {                                            /* a preset's own effects: into its track's chain, the rest dry */
+  if (s->pfx) {                                            /* a preset's own effects: the voice goes through its track's chain */
     const agb_pfx *p = &PFX[s->pfx - 1];
-    float *F = b->tfx[v->track] + o, *Q = b->trv[v->track] + o, pf = p->fx * sp * space_g, pr = p->rv * sp * space_g, pd = p->dry;   /* (SPACE scales them as it does the shared sends: none at 0) */
-    if (!b->tused[v->track]) { int nf = blk_sub * AG_SUB; for (i = 0; i < nf; i++) b->tfx[v->track][i] = b->trv[v->track][i] = 0; }
-    for (i = 0; i < n; i++) { F[i] += y[i] * pf; Q[i] += y[i] * pr; y[i] *= pd; }
+    float *F = b->tfx[v->track] + o, pf = p->fx * sp * space_g, pd = p->dry;   /* (SPACE scales what they add, as it does the shared sends: none at 0) */
+    if (!b->tused[v->track]) { int nf = blk_sub * AG_SUB; for (i = 0; i < nf; i++) b->tfx[v->track][i] = 0; }
+    for (i = 0; i < n; i++) { F[i] += y[i] * pf; y[i] *= pd; }
     b->tused[v->track] = 1; b->tp[v->track] = p;
   }
 #endif
@@ -1337,7 +1337,7 @@ void ag_block_voices(int first, int last, int bus)
   for (int t = 0; t < AG_TRACKS; t++) b->pk[t] = 0;
 #ifdef AG_SYNTH_SLOTS
   for (int t = 0; t < AG_TRACKS; t++) {
-    if (b->tused[t]) for (int i = 0; i < nf; i++) b->tfx[t][i] = b->trv[t][i] = 0;
+    if (b->tused[t]) for (int i = 0; i < nf; i++) b->tfx[t][i] = 0;
     b->tused[t] = 0; b->tp[t] = 0;
   }
 #endif
@@ -1693,10 +1693,13 @@ void ag_click(int at, int accent) { ck_at = at < 0 ? 0 : at; ck_acc = accent; }
 #ifdef AG_SYNTH_SLOTS
 /* ================================================================ a preset's own effects, on its track ============= */
 /* A synth voice that brings its preset's effects (agb_pfx) has them on its track, after the voices and beside the shared
-   ones: a chorus and then a delay on what it sends to them, and a reverb on what it sends there. Each adds itself to what
-   comes in, which the voice has played already: only what they add is added here. How each is built is the synthesizer's as far as it is known (noisier-handoff research/roli/notes/
-   solstice-vs-our-equator-laws.md): the reverb eight damped combs into four all-passes a side, the delay a line a side
-   with its feedback and level, the chorus three taps on one line, a third of a turn apart. */
+   ones: a chorus, then a delay, then a reverb, one after the other on all that the voice plays (the original sums its
+   ways out, FX, Reverb and Dry, and its effects sit after that: measured on it with made-up presets, 22 Dec). Each
+   passes what comes in, which the voice has played already: only what the chain adds is added here. How each is built
+   is the synthesizer's as far as it is measured (noisier-handoff research/roli/notes/solstice-vs-our-equator-laws.md):
+   the reverb eight damped combs into four all-passes a side (its decay with size, its pre-delay and its wet level
+   squared as measured), the delay a line a side with its feedback and level (both straight), the chorus three taps on
+   one line a third of a turn apart, 14 ms in with depth widening it to 20, the dry giving way to it (0.3 at full). */
 #define PD_N (1 << 18)                                     /* the delay's line: 5.4 s at 48 kHz */
 #define PR_N 10240                                         /* the reverb's pre-delay: 0.1 s at up to 96 kHz */
 #define PC_N 4096                                          /* the chorus's line: 40 ms at up to 96 kHz */
@@ -1739,16 +1742,14 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
     if (T->live <= 0 || !T->p) continue;
     T->live -= AG_SUB;
     const agb_pfx *p = T->p;
-    float xf[AG_SUB], xr[AG_SUB];
+    float xf[AG_SUB], cl[AG_SUB], cr[AG_SUB];
     for (int k = 0; k < AG_SUB; k++) {
       xf[k] = in ? (b0->tused[t] ? b0->tfx[t][o + k] : 0.0f) + (b1->tused[t] ? b1->tfx[t][o + k] : 0.0f) : 0.0f;
-      xr[k] = in ? (b0->tused[t] ? b0->trv[t][o + k] : 0.0f) + (b1->tused[t] ? b1->trv[t][o + k] : 0.0f) : 0.0f;
     }
-    if (p->on & 3) {                                       /* the chorus, then the delay */
-      float cl[AG_SUB], cr[AG_SUB];
+    {                                                      /* the chorus, then the delay */
       if (p->on & 1) {
-        const float hz = 0.1f + 0.9f * p->ch_speed, sw = (0.001f + 0.004f * p->ch_depth) * SR, mid = 0.015f * SR;
-        const float off = (60.0f / 360.0f) * p->ch_width * p->ch_width, amt = p->ch_amt * (1.0f / 3.0f);
+        const float hz = 0.1f + 0.9f * p->ch_speed, sw = 0.003f * p->ch_depth * SR, mid = (0.014f + 0.003f * p->ch_depth) * SR;
+        const float off = 0.5f * p->ch_width * p->ch_width * p->ch_width, amt = 1.2f * p->ch_amt * (1.0f / 3.0f), dr0 = 1.0f - 0.7f * p->ch_amt;
         const float ah = 1.0f - 2.0f * 3.14159265f * 72.0f * ISR, al = 1.0f - f_exp2(-2.0f * 3.14159265f * 2100.0f * ISR * 1.442695f);
         float ph = T->cph, hx = T->hp_x, hy = T->hp_y, ly = T->lp_y; int w = T->cw;
         for (int k = 0; k < AG_SUB; k++) {
@@ -1764,7 +1765,7 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
             float a1 = T->cbuf[i1 & (PC_N - 1)], a2 = T->cbuf[i2 & (PC_N - 1)];
             sl += a1 + (T->cbuf[(i1 + 1) & (PC_N - 1)] - a1) * f1; sr += a2 + (T->cbuf[(i2 + 1) & (PC_N - 1)] - a2) * f2;
           }
-          cl[k] = x + sl * amt; cr[k] = x + sr * amt;
+          cl[k] = x * dr0 + sl * amt; cr[k] = x * dr0 + sr * amt;
           w = (w + 1) & (PC_N - 1);
         }
         T->cph = ph; T->hp_x = snap0(hx); T->hp_y = snap0(hy); T->lp_y = snap0(ly); T->cw = w;
@@ -1790,16 +1791,15 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
         }
         T->dw = (w + AG_SUB) & (PD_N - 1);
       }
-      for (int k = 0; k < AG_SUB; k++) { dl[k] += cl[k] - xf[k]; dr[k] += cr[k] - xf[k]; }   /* (what comes in is the voice's own, heard already) */
     }
-    if (p->on & 4) {                                       /* the reverb */
+    if (p->on & 4) {                                       /* the reverb, on what the delay gives (both sides, as one) */
       const float fb = 0.7f + 0.28f * p->rv_size, dmp = 0.4f * p->rv_damp, wet = 3.0f * p->rv_wet;
       int pd = (int)(p->rv_pre * SR); if (pd < 0) pd = 0; if (pd > PR_N - 1) pd = PR_N - 1;
       int pw = T->pw;
       for (int k = 0; k < AG_SUB; k++) {
-        T->pre[pw] = xr[k];
+        T->pre[pw] = cl[k] + cr[k];
         int rp = pw - pd; if (rp < 0) rp += PR_N;
-        float x = T->pre[rp] * 0.03f;
+        float x = T->pre[rp] * 0.015f;
         if (++pw >= PR_N) pw = 0;
         float out[2];
         for (int c = 0; c < 2; c++) {
@@ -1819,10 +1819,11 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
           }
           out[c] = acc;
         }
-        dl[k] += out[0] * wet; dr[k] += out[1] * wet;
+        cl[k] += out[0] * wet; cr[k] += out[1] * wet;
       }
       T->pw = pw;
     }
+    for (int k = 0; k < AG_SUB; k++) { dl[k] += cl[k] - xf[k]; dr[k] += cr[k] - xf[k]; }   /* (what comes in is the voice's own, heard already) */
   }
 }
 #endif

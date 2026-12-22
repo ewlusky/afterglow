@@ -519,7 +519,8 @@ function waysZip() {
   add('In Time', synthPreset({ ...TIMED, 'Amp EnvelopeBPM Sync Enabled': 1, 'Amp EnvelopeAttack': 0.3, 'Amp EnvelopeDecay': 0.5 }, AMP, { tags: 'Lead' }));
   add('Free Time', synthPreset({ ...TIMED, 'Amp EnvelopeAttack': Math.sqrt(1 / 60), 'Amp EnvelopeDecay': Math.sqrt(1 / 15) }, AMP, { tags: 'Lead' }));
   // its own effects: a short blip through filter 1 (switched off) into the delay (0.5 s, feedback 0.5) or the reverb, and
-  // a held sine into the chorus; a blip with the effects on but nothing sent to them; the delay in time with the tempo
+  // a held sine into the chorus; a blip that goes out by the Reverb way alone, its delay heard all the same (the effects
+  // follow the sum of the ways); the delay in time with the tempo
   const BLIP = { ...SAW, 'Filter 1Enabled': 0, 'Amp EnvelopeSustain': 0, 'Amp EnvelopeDecay': 0.05, 'Amp EnvelopeRelease': 0, 'OSC 1Filter 1': 1, 'OSC 1Dry': 0,
     'Input 1 to FX': 1, 'Output gain to FX': 1, 'Output gain to Dry': 1, 'Input 1 to Output': 1 };
   add('Own Echo', synthPreset({ ...BLIP, DelayEnabled: 1, DelayBPMSyncEnabled: 0, DelayLeft: 0.25, DelayRight: 0.25, FeedbackLeft: 0.5, FeedbackRight: 0.5, LevelLeft: 1, LevelRight: 1 }, AMP, { tags: 'Lead' }));
@@ -532,6 +533,11 @@ function waysZip() {
   add('SV Low', synthPreset({ ...STILL, 'Filter 1Type': 7, 'Filter 1CutOff': 0.5, 'Filter 1Resonance': 0.5 }, AMP, { tags: 'Lead' }));
   add('SV Low 24', synthPreset({ ...STILL, 'Filter 1Type': 10, 'Filter 1CutOff': 0.5, 'Filter 1Resonance': 0.5 }, AMP, { tags: 'Lead' }));
   add('Echo In Time', synthPreset({ ...BLIP, DelayEnabled: 1, DelayBPMSyncEnabled: 1, DelayLeft: 0.5, DelayRight: 0.7, FeedbackLeft: 0.3, FeedbackRight: 0.3, LevelLeft: 1, LevelRight: 1 }, AMP, { tags: 'Lead' }));
+  // the two sides linked (both the right's); synced steps that fall half way (to the even one: 3/2 and 6 beats); a room
+  // at half wet (heard as a quarter)
+  add('Echo Linked', synthPreset({ ...BLIP, DelayEnabled: 1, LRLinkEnabled: 1, DelayLeft: 0.3, DelayRight: 0.5, FeedbackLeft: 0, FeedbackRight: 0.25, LevelLeft: 1, LevelRight: 0.5 }, AMP, { tags: 'Lead' }));
+  add('Echo Steps', synthPreset({ ...BLIP, DelayEnabled: 1, DelayBPMSyncEnabled: 1, DelayLeft: 0.625, DelayRight: 0.875, LevelLeft: 1, LevelRight: 1 }, AMP, { tags: 'Lead' }));
+  add('Half Room', synthPreset({ ...BLIP, 'Input 1 to Reverb': 1, 'Output gain to Reverb': 1, ReverbEnabled: 1, 'Reverb Size': 0.8, 'Reverb Damping': 0.3, 'Reverb Wet': 0.5, 'Reverb Pre Delay': 0.5 }, AMP, { tags: 'Lead' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);

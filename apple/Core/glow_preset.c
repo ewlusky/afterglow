@@ -47,6 +47,14 @@ typedef struct { const char *p; size_t n; } str;
 #define NPOS ((size_t)-1)
 static int is_word(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 static double clampd(double v, double a, double b) { return !(v == v) ? a : v < a ? a : v > b ? b : v; }
+/* a value 0 .. 1 as one of 29 steps, the nearest of 28, a half going to the even one (as the original rounds) */
+static int beat_step(double v)
+{
+  double x = 28 * clampd(v, 0, 1), f = floor(x);
+  int k = (int)f;
+  if (x - f > 0.5 || (x - f == 0.5 && (k & 1))) k++;
+  return k > 28 ? 28 : k;
+}
 static double clamp01(double v) { return clampd(v, 0, 1); }
 static size_t find(str h, const char *nd, size_t from)
 {
@@ -273,13 +281,12 @@ static void parse(patch *P, str t)
   P->fx[FX_DLYR] = on(param(t, "DelayEnabled", 0)) ? clamp01(param(t, "LevelRight", 0)) : 0;
   P->fx[FX_DRIVE] = on(param(t, "DistortionEnabled", 0)) ? clamp01(param(t, "Distortion Drive", 0)) * clamp01(param(t, "Distortion Blend", 1)) : 0;
   {
-    /* Its own effects. Three ways out of the voice: to the effects (chorus, delay), to the reverb and straight out. Each
-       hears every source (oscillators, ring, noise) by its level, straight (its own FX, Reverb and Dry sends) and
-       through the filters (Filter 1 and 2 sends, then "Input n to ..."), times "Output gain to ..." (1 where a preset
-       does not say). Each way also passes what it hears on (the synthesizer's effects add themselves to what comes
-       in), so all three are the voice as it is heard, and the effects are given beside that. (How the original routes
-       is still being measured: a typical preset sends its filters to the effects alone, with its reverb on but nothing
-       sent to it.) */
+    /* Its own effects. Three ways out of the voice, FX, Reverb and Dry: each hears every source (oscillators, ring,
+       noise) by its level, straight (its own FX, Reverb and Dry sends) and through the filters (Filter 1 and 2 sends,
+       then "Input n to ..."), times "Output gain to ..." (1 where a preset does not say). As measured on the original
+       (22 Dec, made-up presets): the three ways are summed, and the chorus, the delay and the reverb that are switched
+       on follow one another on that sum, whichever way the sound took (a reverb with nothing sent "to Reverb" is
+       heard all the same). So the whole voice goes through its chain. */
     double w[5], snd[5][5];
     for (int o = 0; o < 3; o++) { w[o] = on(P->on[o]) ? P->lvl[o] : 0; memcpy(snd[o], P->send[o], sizeof snd[o]); }
     w[3] = on(P->ring_on) ? 1 : 0; memcpy(snd[3], P->r_send, sizeof snd[3]);
@@ -293,20 +300,26 @@ static void parse(patch *P, str t)
     }
     int ch = on(param(t, "ChorusEnabled", 0)), dl = on(param(t, "DelayEnabled", 0)), rv = on(param(t, "ReverbEnabled", 0));
     double ref = way[0] + way[1] + way[2];
-    P->pfx_on = ref > 1e-6 && (((ch || dl) && way[0] > 1e-6) || (rv && way[1] > 1e-6)) ? (ch ? 1 : 0) | (dl ? 2 : 0) | (rv ? 4 : 0) : 0;
+    P->pfx_on = ref > 1e-6 ? (ch ? 1 : 0) | (dl ? 2 : 0) | (rv ? 4 : 0) : 0;
     if (P->pfx_on) {
-      static const double BEATS[17] = { 0, 1 / 24.0, 1 / 16.0, 1 / 12.0, 1 / 8.0, 3 / 16.0, 1 / 4.0, 3 / 8.0, 2 / 3.0, 1, 3 / 2.0, 2, 3, 16 / 3.0, 8, 12, 16 };
-      int sync = on(param(t, "DelayBPMSyncEnabled", 0));
+      /* a synced delay's time: 29 note lengths in beats, the value's step the nearest of 28 (a half to the even one) */
+      static const double BEATS[29] = { 0, 1 / 32.0, 1 / 24.0, 3 / 64.0, 1 / 16.0, 1 / 12.0, 3 / 32.0, 1 / 8.0, 1 / 6.0, 3 / 16.0,
+                                        1 / 4.0, 1 / 3.0, 3 / 8.0, 1 / 2.0, 2 / 3.0, 3 / 4.0, 1, 4 / 3.0, 3 / 2.0, 2, 8 / 3.0, 3, 4,
+                                        16 / 3.0, 6, 8, 32 / 3.0, 12, 16 };
+      int sync = on(param(t, "DelayBPMSyncEnabled", 0)), link = on(param(t, "LRLinkEnabled", 0));
       double *q = P->pfx, tl = clamp01(param(t, "DelayLeft", 0.25)), tr = clamp01(param(t, "DelayRight", 0.25));
+      double fl = clampd(param(t, "FeedbackLeft", 0), 0, 0.99), fr = clampd(param(t, "FeedbackRight", 0), 0, 0.99);
+      double ll = clamp01(param(t, "LevelLeft", 0)), lr = clamp01(param(t, "LevelRight", 0));
+      if (link) { tl = tr; fl = fr; ll = lr; }          /* (linked, both sides take the right's: measured for the time) */
       if (sync) P->pfx_on |= 8;
-      q[0] = 1; q[1] = (ch || dl) ? way[0] / ref : 0; q[2] = rv ? way[1] / ref : 0;
+      q[0] = 1; q[1] = 1; q[2] = 0;
       q[3] = clamp01(param(t, "Chorus Amount", 0)); q[4] = clamp01(param(t, "Chorus Depth", 0.5)); q[5] = clamp01(param(t, "Chorus Speed", 0.5)); q[6] = clamp01(param(t, "Chorus Width", 1));
-      q[7] = sync ? BEATS[(int)floor(16 * tl + 0.5)] : 2 * tl; q[8] = sync ? BEATS[(int)floor(16 * tr + 0.5)] : 2 * tr;   /* (free: 2 s at 1; synced: note lengths in 16 steps) */
-      q[9] = clampd(param(t, "FeedbackLeft", 0), 0, 0.99); q[10] = clampd(param(t, "FeedbackRight", 0), 0, 0.99);
-      q[11] = clamp01(param(t, "LevelLeft", 0)); q[12] = clamp01(param(t, "LevelRight", 0));
+      q[7] = sync ? BEATS[beat_step(tl)] : 2 * tl; q[8] = sync ? BEATS[beat_step(tr)] : 2 * tr;   /* (free: 2 s at 1) */
+      q[9] = fl; q[10] = fr; q[11] = ll; q[12] = lr;
       if (!dl) q[11] = q[12] = 0;
       q[13] = clamp01(param(t, "Reverb Size", 0.5)); q[14] = clamp01(param(t, "Reverb Damping", 0.5));
-      q[15] = 0.1 * clamp01(param(t, "Reverb Pre Delay", 0)); q[16] = clamp01(param(t, "Reverb Wet", 0));
+      double wet = clamp01(param(t, "Reverb Wet", 0));
+      q[15] = 0.1 * clamp01(param(t, "Reverb Pre Delay", 0)); q[16] = wet * wet;   /* (the wet heard as its square) */
     }
   }
 
