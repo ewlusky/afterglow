@@ -15,6 +15,10 @@
 #define R_LINIT 4    /* 1 once the lane has taken its first value */
 #define R_START 5    /* 1 when a key went down while the arpeggio was not running */
 #define R_HOLD 6     /* hold as the last run saw it (1 = on) */
+#define R_RESTART 7  /* 1 when a new key replaced a held list whose keys were all up: the arpeggio starts again */
+#define R_TAIL 8     /* 8..15: up to 4 notes still sounding past the next note's start (gate over 1): key (-1 none), seconds left */
+#define NTAIL 4
+#define GATE_MAX 4.0 /* a note lasts at most 4 steps, so at most 5 sound at once */
 
 typedef struct {
   band_arp *a;
@@ -35,7 +39,7 @@ static int seqlen(const band_arp_set *s) {
 static double gate_of(const band_arp_set *s) {
   double g = s->gate;
   if (!(g >= 0.01)) g = 0.01;
-  if (g > 1) g = 1;
+  if (g > GATE_MAX) g = GATE_MAX;
   return g;
 }
 
@@ -84,22 +88,44 @@ static void end_sounding(ctx *c) {
   c->a->sounding = -1;
 }
 
-/* a note starts now. Same key as the one sounding: its end comes first. Another key: the new start comes
- * first and the old end after it (legato) */
-static void note_on(ctx *c, int key, double strike) {
-  band_arp *a = c->a;
-  int legato = a->sounding >= 0 && a->sounding != key;
-  if (a->sounding >= 0 && !legato) end_sounding(c);
-  put(c, 1, key, strike);
-  if (legato) end_sounding(c);
-  a->sounding = key;
-  a->offin = gate_of(c->s) * c->step;
+static void end_tail(ctx *c, int i) {
+  put(c, 0, (int)c->a->reserve[R_TAIL + 2 * i], 0.0);
+  c->a->reserve[R_TAIL + 2 * i] = -1;
 }
+
+/* a note starts now and lasts len seconds. A note of the same key still sounding ends first. Another key whose
+ * time is not up (gate over 1) sounds on to its own end; one whose time is up ends just after the new start (legato) */
+static void note_on(ctx *c, int key, double strike, double len) {
+  band_arp *a = c->a;
+  int old = a->sounding, legato = 0;
+  for (int i = 0; i < NTAIL; i++)
+    if ((int)a->reserve[R_TAIL + 2 * i] == key) end_tail(c, i);
+  if (old >= 0) {
+    if (old == key) end_sounding(c);
+    else {
+      int f = -1;
+      for (int i = 0; i < NTAIL && f < 0; i++)
+        if (a->reserve[R_TAIL + 2 * i] < 0) f = i;
+      if (a->offin > EPS && f >= 0) {
+        a->reserve[R_TAIL + 2 * f] = old;
+        a->reserve[R_TAIL + 2 * f + 1] = a->offin;
+      } else legato = 1;
+      a->sounding = -1;
+    }
+  }
+  put(c, 1, key, strike);
+  if (legato) put(c, 0, old, 0.0);
+  a->sounding = key;
+  a->offin = len;
+}
+
+/* the swing's delay: swing x step / 2 */
+static double swing_d(const ctx *c) { return clamp01(c->s->swing) * c->step * 0.5; }
 
 static void fire_pending(ctx *c) {
   band_arp *a = c->a;
   a->reserve[R_PST] = -1;
-  note_on(c, (int)a->reserve[R_PKEY], a->reserve[R_PSTRIKE]);
+  note_on(c, (int)a->reserve[R_PKEY], a->reserve[R_PSTRIKE], gate_of(c->s) * (c->step - swing_d(c)));
 }
 
 /* the lane goes to step pos; with slew it glides there over slew x step seconds from where it is */
@@ -133,10 +159,10 @@ static void advance_lane(ctx *c, double dt) {
 
 static int before(const band_arp *a, const band_arp_set *s, int x, int y) {
   switch (s->priority) {
-  case ARP_HIGHEST: return a->keys[x] < a->keys[y];
-  case ARP_LOWEST: return a->keys[x] > a->keys[y];
-  case ARP_HARDEST: return a->strikes[x] < a->strikes[y];
-  case ARP_SOFTEST: return a->strikes[x] > a->strikes[y];
+  case ARP_HIGHEST: return a->keys[x] > a->keys[y];        /* measured: the named key FIRST (Lowest rises) */
+  case ARP_LOWEST: return a->keys[x] < a->keys[y];
+  case ARP_HARDEST: return a->strikes[x] > a->strikes[y];
+  case ARP_SOFTEST: return a->strikes[x] < a->strikes[y];
   default: return 0;
   }
 }
@@ -232,34 +258,40 @@ static void tick(ctx *c, int is_start) {
     if (n > 0) {
       int idx = choose(c, n);
       long k = a->stepno++;
-      if ((k & 1) && s->swing > 0) {          /* off-beat note: late by swing x step / 2 */
+      double d = swing_d(c);
+      if (!(k & 1) && d > 0) {                /* the 1st, 3rd ... note: late by d, its step d shorter */
         if (a->reserve[R_PST] >= 0) fire_pending(c);
-        a->reserve[R_PST] = clamp01(s->swing) * c->step * 0.5;
+        a->reserve[R_PST] = d;
         a->reserve[R_PKEY] = ex[idx];
         a->reserve[R_PSTRIKE] = exs[idx];
-      } else {
-        note_on(c, ex[idx], exs[idx]);
+      } else {                                /* the 2nd, 4th ...: on time, its step d longer */
+        note_on(c, ex[idx], exs[idx], gate_of(s) * (c->step + d));
       }
       if (idx == 0 && s->arp_resets_seq) set_lane(c, 0);
     }
   }
 }
 
-/* keys all go; a sounding note ends now */
+/* keys all go; sounding notes end now */
 static void drop(ctx *c) {
   band_arp *a = c->a;
   a->running = 0;
   a->reserve[R_PST] = -1;
   a->nheld = 0;
   a->reserve[R_START] = 0;
+  a->reserve[R_RESTART] = 0;
   if (a->sounding >= 0) end_sounding(c);
+  for (int i = 0; i < NTAIL; i++)
+    if (a->reserve[R_TAIL + 2 * i] >= 0) end_tail(c, i);
 }
 
-/* the last key went up: nothing more starts; a sounding note ends at t = 0 of the next run */
+/* the last key went up: nothing more starts; sounding notes end at t = 0 of the next run */
 static void stop_arp(band_arp *a) {
   a->running = 0;
   a->reserve[R_PST] = -1;
   if (a->sounding >= 0) a->offin = 0;
+  for (int i = 0; i < NTAIL; i++)
+    if (a->reserve[R_TAIL + 2 * i] >= 0) a->reserve[R_TAIL + 2 * i + 1] = 0;
 }
 
 /* hold went from on to off: every key that is physically up leaves the list at once; keys still down stay */
@@ -271,6 +303,14 @@ static void hold_off(band_arp *a) {
   if (a->nheld == 0) stop_arp(a);
 }
 
+static void pass_tails(band_arp *a, double dt) {
+  for (int i = 0; i < NTAIL; i++)
+    if (a->reserve[R_TAIL + 2 * i] >= 0) {
+      a->reserve[R_TAIL + 2 * i + 1] -= dt;
+      if (a->reserve[R_TAIL + 2 * i + 1] < 0) a->reserve[R_TAIL + 2 * i + 1] = 0;
+    }
+}
+
 void band_arp_init(band_arp *a, unsigned seed) {
   memset(a, 0, sizeof *a);
   a->until = -1;                 /* the clock starts at the first run, when s->step is known */
@@ -278,6 +318,7 @@ void band_arp_init(band_arp *a, unsigned seed) {
   a->sounding = -1;
   a->reserve[R_PST] = -1;
   a->rng = seed ? seed : 0x9E3779B9u;
+  for (int i = 0; i < NTAIL; i++) a->reserve[R_TAIL + 2 * i] = -1;
 }
 
 int band_arp_key(band_arp *a, const band_arp_set *s, int key, double strike, int on) {
@@ -298,14 +339,17 @@ int band_arp_key(band_arp *a, const band_arp_set *s, int key, double strike, int
   int anydown = 0;
   for (int j = 0; j < a->nheld; j++)
     if (a->down[j]) anydown = 1;
-  if (!anydown) a->nheld = 0;             /* every key up: a new press replaces the held list */
+  if (!anydown && a->nheld > 0) {         /* every key up: a new press replaces the held list and starts again */
+    a->nheld = 0;
+    a->reserve[R_RESTART] = 1;
+  }
   if (a->nheld < BAND_ARP_KEYS) {
     int j = a->nheld++;
     a->keys[j] = key;
     a->strikes[j] = clamp01(strike);
     a->down[j] = 1;
   }
-  if (!a->running) a->reserve[R_START] = 1;
+  if (!a->running || a->reserve[R_RESTART]) a->reserve[R_START] = 1;
   return 0;
 }
 
@@ -335,15 +379,18 @@ int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event
   if (!s->input) drop(&c);                /* input off: no arpeggio, the lane still runs */
   if (!a->running && a->sounding >= 0) end_sounding(&c);   /* stopped: its end at t = 0 */
 
-  if (a->reserve[R_START]) {              /* keys went down while nothing ran: the arpeggio starts at t = 0 */
+  if (a->reserve[R_START]) {              /* keys went down while nothing ran (or replaced a held list) */
+    int re = a->reserve[R_RESTART] != 0;
     a->reserve[R_START] = 0;
-    if (a->nheld > 0 && !a->running) {
+    a->reserve[R_RESTART] = 0;
+    if (a->nheld > 0 && (!a->running || re)) {
       a->running = 1;
       a->stepno = 0;
       a->pos = -1;
       a->dir = 1;
-      tick(&c, 1);
-    }
+      a->reserve[R_PST] = -1;
+      if (s->retrig) tick(&c, 1);         /* the clock starts again: the first note at t = 0 */
+    }                                     /* retrigger off: the first note waits for the clock's next step */
   }
 
   double rem = span;
@@ -351,6 +398,12 @@ int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event
     double dtick = a->until > 0 ? a->until : 0;
     double dpst = a->reserve[R_PST] >= 0 ? a->reserve[R_PST] : INFINITY;
     double dend = a->sounding >= 0 ? (a->offin > 0 ? a->offin : 0) : INFINITY;
+    int te = -1;                          /* the tail that ends first, if it ends before the sounding note */
+    for (int i = 0; i < NTAIL; i++)
+      if (a->reserve[R_TAIL + 2 * i] >= 0) {
+        double x = a->reserve[R_TAIL + 2 * i + 1] > 0 ? a->reserve[R_TAIL + 2 * i + 1] : 0;
+        if (x < dend) { dend = x; te = i; }
+      }
     double ds = dtick < dpst ? dtick : dpst;
     int starts = ds <= dend + EPS;        /* a start and an end at the same time: the start first */
     double dt = starts ? ds : dend;
@@ -367,8 +420,9 @@ int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event
       a->offin -= dt;
       if (a->offin < 0) a->offin = 0;
     }
+    pass_tails(a, dt);
     advance_lane(&c, dt);
-    if (!starts) end_sounding(&c);
+    if (!starts) { if (te >= 0) end_tail(&c, te); else end_sounding(&c); }
     else if (dtick <= dpst) tick(&c, 0);
     else fire_pending(&c);
   }
@@ -385,6 +439,7 @@ int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event
       a->offin -= rem;
       if (a->offin < 0) a->offin = 0;
     }
+    pass_tails(a, rem);
     advance_lane(&c, rem);
   }
   return c.n;

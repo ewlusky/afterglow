@@ -3,7 +3,7 @@
 Strobe2 and Cypher2 presets have an "Arpeggiator page": an arpeggiator that turns held keys into a rhythm of notes, and
 a step sequencer (the "lane") that runs beside it on the same clock and gives a value for modulation. The interface is
 `band_arp.h`; `band_arp.c` is plain C11 (no libc beyond `<math.h>` and `<string.h>`, no allocation, no globals). The
-check is `../test/arp_check.c` (36 cases), run by `sh apple/Core/test/run.sh`. `band_arp.c` was first written by a
+check is `../test/arp_check.c` (38 cases), run by `sh apple/Core/test/run.sh`. `band_arp.c` was first written by a
 cheaper model from this page alone and passed the check, which was fixed before it saw it.
 
 Strobe2 and Cypher2 are synthesizers by FXpansion, later part of ROLI. This project is not made, approved or supported
@@ -11,20 +11,23 @@ by them; the names only say which presets these rules serve. The rules come from
 written in our own words.
 
 What the maker's manual says is marked **manual**. Where it leaves a choice open we have made one, marked **ours**:
-those will be measured against the original later and may change, but the check holds you to them now.
+those will be measured against the original later and may change, but the check holds you to them now. What was
+measured on the original (32 made-up arpeggiator takes, 22 Dec 2026) is marked **measured**; where it differs from the
+manual, the measurement wins.
 
 ## The arpeggio (the list of notes it plays)
 
 - **manual** Priority sets the order of the held keys: the named key is placed at the END of the list.
-  - Highest: the highest key last, so the list rises (60 64 67).
-  - Lowest: the lowest key last, so the list falls (67 64 60).
-  - Newest: the most recently pressed key last: the list is the order of pressing.
-  - Oldest: the earliest pressed key last: the reverse of the order of pressing.
-  - Hardest: the hardest strike last (rising strike). Softest: the softest strike last (falling strike).
+  **measured** Not so for four of the six: Lowest and Highest, Hardest and Softest put the named key FIRST.
+  - Lowest: the lowest key first, so the list rises (60 64 67).
+  - Highest: the highest key first, so the list falls (67 64 60).
+  - Newest: the most recently pressed key last: the list is the order of pressing (measured).
+  - Oldest: the earliest pressed key last: the reverse of the order of pressing (measured).
+  - Hardest: the hardest strike first (falling strike). Softest: the softest strike first (rising strike).
   - **ours** Equal strikes keep the order of pressing.
 - **manual** Range 1..4: the list is repeated over rising octaves. **ours** Range 2 = the list, then the same list 12
-  keys up (60 64 67 72 76 79 for Highest); keys above 127 are left out. The repeat keeps the base list's order (Lowest
-  range 2 = 67 64 60 79 76 72).
+  keys up (60 64 67 72 76 79 for Lowest, measured for ranges 2 and 3); keys above 127 are left out. The repeat keeps
+  the base list's order (Highest range 2 = 67 64 60 79 76 72).
 - **manual** Mode:
   - Fwd: from the first note of the list to the last, then again from the first.
   - FwdRev: forwards, then backwards, then again. **ours** The ends are not played twice: 60 64 67 64 60 64 67 ...
@@ -37,15 +40,21 @@ those will be measured against the original later and may change, but the check 
 ## The clock
 
 - `s->step` seconds per step (the caller works it out from ArpRate and the tempo).
-- **ours** When a key is pressed while no arpeggio is running, the arpeggio starts at the start of the next
-  `band_arp_run`: its first note starts at t = 0 of that call, and steps follow every `step` seconds from there.
-- **manual** Swing delays the off-beat steps (the 2nd, 4th, 6th ... note). **ours** By swing x step / 2: at swing 1
-  an off-beat note starts halfway between its own place and the next step. The on-beat notes stay on the grid. The lane and the choice of note keep to the grid; only the off-beat note's start
-  (and so its end) moves.
+- With retrigger on: when a key is pressed while no arpeggio is running, the arpeggio starts at the start of the
+  next `band_arp_run`: its first note starts at t = 0 of that call, and steps follow every `step` seconds from there
+  (measured: the first note comes with the key, not on a beat of the song).
+- **measured** With retrigger off the clock is not started again: the first note waits for the clock's next step
+  (the lane runs on too). In the original the clock's phase is the player's own, so it cannot be matched from outside.
+- **manual** Swing delays the off-beat steps. **measured** It is the 1st, 3rd, 5th ... note of the arpeggio that is
+  late, by d = swing x step / 2 (31 ms at 1/16, 120 BPM, swing 50 %; 62 ms at 100 %); the 2nd, 4th ... start on the
+  grid. Each note lasts gate x its own swung step: a late note gate x (step - d), the next one gate x (step + d).
+  The lane and the choice of note keep to the grid.
 - **manual** Gate is the length of each note as a share of a step. **ours** A note lasts gate x step seconds, counted
-  from its own start (a swung note too). Gate below 0.01 counts as 0.01. At gate 1 (100 %) a note ends at the same moment
+  from its own start. Gate below 0.01 counts as 0.01. At gate 1 (100 %) a note ends at the same moment
   the next note starts, and the end comes after the next start in the list of events (so a voice can glide, legato).
-  If the next note is the same key, its end comes first instead.
+  If the next note is the same key, its end comes first instead. **measured** Gate over 100 % (some presets hold
+  such values) lets notes overlap: each sounds to its own end while the next ones play (two voices at once at
+  150 %). Kept to at most 4 steps here.
 - A note's strike is the strike of the held key it comes from.
 
 ## Keys
@@ -60,6 +69,7 @@ those will be measured against the original later and may change, but the check 
   more starts.
 - **manual** With hold, releases are ignored and the arpeggio goes on. **ours** When every key is physically up and a
   new key is pressed, the held list is replaced by that key (and the keys pressed with it, before the next run).
+  **measured** And the arpeggio starts again from that key, as from no keys (its first note comes with the key).
 - **ours** When hold goes from on to off (seen at the start of a run), every key that is physically up leaves the list
   at once. Keys still down stay, and the arpeggio goes on with them; the note sounding plays out its gate. If no key is
   left, it is as when the last key is released: the sounding note ends at t = 0 of that run and nothing more starts.
@@ -73,10 +83,14 @@ those will be measured against the original later and may change, but the check 
 - **ours** It moves on one step at each tick of the clock. Before the first tick it stands at step 1 (`lane[0]`). The
   clock ticks every `step` seconds after `band_arp_init` (not at 0), also while no arpeggio runs. An arpeggio's start
   is a tick, and the clock counts its steps from there.
-- **manual** Retrigger: the lane goes back to step 1 when an arpeggio starts from no keys (input on).
-- **manual** Arp Resets Seq: the lane goes back to step 1 on the arpeggio's first note. **ours** Every time the
-  arpeggio plays the first place of its list, not only when it starts.
-- **manual** Seq Resets Arp: when the lane reaches step 1, the arpeggio goes back to the first place of its list.
+- **manual** Retrigger: the lane goes back to step 1 when an arpeggio starts from no keys (input on). **measured** A
+  step value v with a pitch slot of +12 st plays v x 12 semitones (k/12 gives k semitones).
+- **manual** Arp Resets Seq: the lane goes back to step 1 on the arpeggio's first note. **ours, measured** Every time
+  the arpeggio plays the first place of its list, not only when it starts.
+- **manual, measured** Seq Resets Arp: when the lane reaches step 1, the arpeggio goes back to the first place of its
+  list.
+- **measured** The arpeggio follows the song's tempo, not ArpTempo. Rnd repeats the same notes each time it is played
+  (the original's generator is its own; ours differs note for note).
 - **ours** Order within a step: the lane moves (or is reset), then Seq Resets Arp acts, then the note is chosen, then
   Arp Resets Seq acts.
 - **manual** Slew glides between the lane's values. **ours** With slew 0 the value jumps at the step. With slew s the

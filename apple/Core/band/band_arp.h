@@ -23,11 +23,11 @@ typedef struct {
   int range;            /* ArpRange: 1..4 octaves */
   double step;          /* seconds per step (the caller turns ArpRate and the tempo into seconds); > 0 */
   double swing;         /* ArpSwing: 0..1 */
-  double gate;          /* ArpGateTime: 0..1 of a step (1 = each note lasts until just after the next one starts) */
+  double gate;          /* ArpGateTime: 0.01..4 of a step (1 = each note lasts until just after the next one starts; over 1 notes overlap) */
   int length;           /* ArpSequenceLength: 1..32 steps of the lane */
   float lane[BAND_ARP_STEPS];   /* Step_0 .. Step_31: 0..1 */
   double slew;          /* ArpSequenceSlew: 0..1 */
-  int retrig;           /* ArpRetrig: the lane goes back to step 1 when an arpeggio starts from no keys */
+  int retrig;           /* ArpRetrig: an arpeggio starting from no keys starts the clock and the lane again (off: waits for the next step) */
   int arp_resets_seq;   /* ArpResetSeq: the lane goes back to step 1 on the first note of the arpeggio */
   int seq_resets_arp;   /* ArpSeqResetArp: the arpeggio goes back to its first note when the lane reaches step 1 */
 } band_arp_set;

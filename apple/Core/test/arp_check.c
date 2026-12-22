@@ -1,5 +1,6 @@
 /* arp_check - holds band/band_arp.c to band/arpeggiator.md with made-up key patterns. Prints one line a case and
- * "N of M cases pass"; exit code 0 only when all pass. Do not change this file.
+ * "N of M cases pass"; exit code 0 only when all pass. A drafting model does not change this file; its owner changes it
+ * only to follow a measurement of the original (22 Dec: priority, swing, gate over 1, hold, retrigger off).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "../band/band_arp.h"
 #include <math.h>
@@ -22,7 +23,7 @@ static void play(const band_arp_set *s, const act *A, int na, double total, doub
 }
 static band_arp_set base(void) {
   band_arp_set s; memset(&s, 0, sizeof s);
-  s.power = 1; s.input = 1; s.mode = ARP_FWD; s.priority = ARP_HIGHEST; s.range = 1; s.step = 0.125; s.gate = 0.5;
+  s.power = 1; s.input = 1; s.mode = ARP_FWD; s.priority = ARP_LOWEST; s.range = 1; s.step = 0.125; s.gate = 0.5;
   s.length = 16; s.retrig = 1; return s;
 }
 static const act chord[] = { { 0, 64, 0.9, 1 }, { 0, 60, 0.5, 1 }, { 0, 67, 0.7, 1 } };
@@ -43,23 +44,29 @@ static void grid(double *t, int n, double step) { for (int i = 0; i < n; i++) t[
 
 int main(void) {
   band_arp_set s; double t[64]; char why[300];
-  { s = base(); play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 60, 64, 67, 60, 64 }; double st[] = { .5, .9, .7, .5, .9, .7, .5, .9 }; grid(t, 8, .125); starts("Highest rises, every step, strikes kept", k, t, 8, st); }
-  { s = base(); s.priority = ARP_LOWEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 67, 64, 60, 67, 64, 60 }; grid(t, 6, .125); starts("Lowest falls", k, t, 6, NULL); }
+  { s = base(); play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 60, 64, 67, 60, 64 }; double st[] = { .5, .9, .7, .5, .9, .7, .5, .9 }; grid(t, 8, .125); starts("Lowest rises, every step, strikes kept", k, t, 8, st); }
+  { s = base(); s.priority = ARP_HIGHEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 67, 64, 60, 67, 64, 60 }; grid(t, 6, .125); starts("Highest falls", k, t, 6, NULL); }
   { s = base(); s.priority = ARP_NEWEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 64, 60, 67, 64, 60, 67 }; grid(t, 6, .125); starts("Newest: the order of pressing", k, t, 6, NULL); }
   { s = base(); s.priority = ARP_OLDEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 67, 60, 64, 67, 60, 64 }; grid(t, 6, .125); starts("Oldest: the order of pressing, reversed", k, t, 6, NULL); }
-  { s = base(); s.priority = ARP_HARDEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 67, 64, 60, 67, 64 }; grid(t, 6, .125); starts("Hardest last", k, t, 6, NULL); }
-  { s = base(); s.priority = ARP_SOFTEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 64, 67, 60, 64, 67, 60 }; grid(t, 6, .125); starts("Softest last", k, t, 6, NULL); }
-  { s = base(); s.range = 2; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 72, 76, 79, 60, 64 }; grid(t, 8, .125); starts("Range 2, Highest", k, t, 8, NULL); }
-  { s = base(); s.range = 2; s.priority = ARP_LOWEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 67, 64, 60, 79, 76, 72, 67 }; grid(t, 7, .125); starts("Range 2, Lowest", k, t, 7, NULL); }
+  { s = base(); s.priority = ARP_HARDEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 64, 67, 60, 64, 67, 60 }; grid(t, 6, .125); starts("Hardest first", k, t, 6, NULL); }
+  { s = base(); s.priority = ARP_SOFTEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 67, 64, 60, 67, 64 }; grid(t, 6, .125); starts("Softest first", k, t, 6, NULL); }
+  { s = base(); s.range = 2; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 72, 76, 79, 60, 64 }; grid(t, 8, .125); starts("Range 2, Lowest", k, t, 8, NULL); }
+  { s = base(); s.range = 2; s.priority = ARP_HIGHEST; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 67, 64, 60, 79, 76, 72, 67 }; grid(t, 7, .125); starts("Range 2, Highest", k, t, 7, NULL); }
   { s = base(); s.range = 4; act hi[] = { { 0, 100, .8, 1 }, { 0, 110, .8, 1 } }; play(&s, hi, 2, 1.0, 1.0, 1); int k[] = { 100, 110, 112, 122, 124, 100 }; grid(t, 6, .125); starts("Range 4 leaves out keys above 127", k, t, 6, NULL); }
   { s = base(); s.mode = ARP_FWDREV; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 64, 60, 64, 67, 64 }; grid(t, 8, .125); starts("FwdRev does not play the ends twice", k, t, 8, NULL); }
   { s = base(); s.mode = ARP_FWDREV; play(&s, chord, 2, 1.0, 1.0, 1); int k[] = { 60, 64, 60, 64, 60 }; grid(t, 5, .125); starts("FwdRev with two keys alternates", k, t, 5, NULL); }
   { s = base(); s.mode = ARP_MANUAL; s.length = 4; s.lane[0] = .1f; s.lane[1] = .9f; s.lane[2] = .5f; s.lane[3] = .34f;
     play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 67, 64, 64, 60, 67, 64, 64 }; grid(t, 8, .125); starts("Manual: the lane's value picks the note", k, t, 8, NULL); }
-  { s = base(); s.swing = 1; s.gate = .25; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 60, 64 }; double tt[] = { 0, .1875, .25, .4375, .5 };
-    int ok = starts("Swing 1 moves the off-beat notes half a step", k, tt, 5, NULL);
-    double off = -1; for (int i = 0; i < ng; i++) if (!got[i].on && got[i].key == 64) { off = got[i].t; break; }
-    snprintf(why, sizeof why, "the swung note ends at %.6f s, wanted %.6f", off, .1875 + .03125); if (ok) check("a swung note keeps its own length", fabs(off - .21875) < TOL, why); }
+  { s = base(); s.swing = 1; s.gate = .25; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 60, 64 }; double tt[] = { .0625, .125, .3125, .375, .5625 };
+    int ok = starts("Swing 1 moves the 1st, 3rd ... note half a step late", k, tt, 5, NULL);
+    double off[2] = { -1, -1 }; for (int i = 0; i < ng; i++) if (!got[i].on) { if (got[i].key == 60 && off[0] < 0) off[0] = got[i].t; if (got[i].key == 64 && off[1] < 0) off[1] = got[i].t; }
+    snprintf(why, sizeof why, "the first notes end at %.6f and %.6f s, wanted 0.078125 and 0.171875", off[0], off[1]);
+    if (ok) check("a swung note lasts gate x its own swung step", fabs(off[0] - .078125) < TOL && fabs(off[1] - .171875) < TOL, why); }
+  { s = base(); s.gate = 1.5; play(&s, chord, 3, .5, .5, 1); int ok = 0, early = 0;
+    for (int i = 0; i < ng; i++) { if (!got[i].on && got[i].key == 60 && fabs(got[i].t - .1875) < TOL) ok = 1; if (!got[i].on && got[i].t < .1875 - TOL) early = 1; }
+    check("gate 1.5: a note sounds on half a step past the next start", ok && !early, "wanted the end of 60 at 0.1875 s and no end before it"); }
+  { s = base(); s.retrig = 0; act A[] = { { .3, 60, .5, 1 } }; play(&s, A, 1, .7, .7, 1); double tt[] = { .375, .5, .625 }; int k[] = { 60, 60, 60 };
+    starts("retrigger off: the first note waits for the clock's next step", k, tt, 3, NULL); }
   { s = base(); s.gate = .3; play(&s, chord, 3, .5, .5, 1); int ok = 1; for (int i = 0; i < ng; i++) if (!got[i].on) { double on = -1; for (int j = i - 1; j >= 0; j--) if (got[j].on && got[j].key == got[i].key) { on = got[j].t; break; } if (fabs(got[i].t - on - .0375) > TOL) ok = 0; }
     check("gate 0.3: each note lasts 0.3 of a step", ok, "a note's length is not 0.0375 s"); }
   { s = base(); s.gate = 1; play(&s, chord, 3, .4, .4, 1); int ok = 0;
@@ -72,8 +79,8 @@ int main(void) {
     play(&s, A, 6, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 60, 64 }; grid(t, 5, .125); int ok = starts("a released key leaves the arpeggio from the next step", k, t, 5, NULL);
     int last = 0, lateon = 0; for (int i = 0; i < ng; i++) { if (got[i].on && got[i].t > .55) lateon = 1; if (!got[i].on && got[i].key == 64 && fabs(got[i].t - .55) < TOL) last = 1; }
     if (ok) check("the last release ends the sounding note at once and stops", last && !lateon, "wanted the end of 64 at 0.55 s and no start after it"); }
-  { s = base(); s.hold = 1; act A[] = { { 0, 60, .5, 1 }, { 0, 64, .5, 1 }, { .2, 60, 0, 0 }, { .2, 64, 0, 0 }, { 1.05, 72, .6, 1 } }; /* 72 comes in at the step after 1.05 s */
-    play(&s, A, 5, 1.5, 1.5, 1); int k[] = { 60, 64, 60, 64, 60, 64, 60, 64, 60, 72, 72, 72 }; grid(t, 12, .125); starts("hold: releases ignored, a new key after all are up replaces them", k, t, 12, NULL); }
+  { s = base(); s.hold = 1; act A[] = { { 0, 60, .5, 1 }, { 0, 64, .5, 1 }, { .2, 60, 0, 0 }, { .2, 64, 0, 0 }, { 1.05, 72, .6, 1 } }; /* 72 starts the arpeggio again at 1.05 s */
+    play(&s, A, 5, 1.5, 1.5, 1); int k[] = { 60, 64, 60, 64, 60, 64, 60, 64, 60, 72, 72, 72 }; grid(t, 9, .125); t[9] = 1.05; t[10] = 1.175; t[11] = 1.3; starts("hold: releases ignored, a new key after all are up replaces them", k, t, 12, NULL); }
   { /* hold switched off: the keys that are up leave; none left = the arpeggio stops at once */
     s = base(); s.hold = 1; band_arp a; band_arp_init(&a, 1); band_arp_event ev[64]; int n = 0, ons = 0, endat = 0, late = 0;
     band_arp_key(&a, &s, 60, .5, 1); band_arp_key(&a, &s, 64, .5, 1); n = band_arp_run(&a, &s, .2, ev, 64);

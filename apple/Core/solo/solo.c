@@ -685,7 +685,7 @@ static void arp_setup(solo *s) {
   a->input = arp_flag(pt, "ArpInputEnable", 0); a->hold = arp_flag(pt, "ArpHold", 0);
   a->mode = arp_pick(pt, "ArpMode", modes, 4, ARP_FWD); a->priority = arp_pick(pt, "ArpPriority", prio, 6, ARP_NEWEST);
   a->range = (int)clampd(arp_num(pt, "ArpRange", 1), 1, 4); a->step = arp_step(pt, s->bpm);
-  a->swing = clampd(arp_num(pt, "ArpSwing", 0) / 100, 0, 1); a->gate = clampd(arp_num(pt, "ArpGateTime", 50) / 100, 0.01, 1);
+  a->swing = clampd(arp_num(pt, "ArpSwing", 0) / 100, 0, 1); a->gate = clampd(arp_num(pt, "ArpGateTime", 50) / 100, 0.01, 4);
   a->length = (int)clampd(arp_num(pt, "ArpSequenceLength", 16), 1, BAND_ARP_STEPS); a->slew = clampd(arp_num(pt, "ArpSequenceSlew", 0) / 100, 0, 1);
   for (int i = 0; i < BAND_ARP_STEPS; i++) a->lane[i] = (float)clampd(pt->step[i], 0, 1);
   a->retrig = arp_flag(pt, "ArpRetrig", 1); a->arp_resets_seq = arp_flag(pt, "ArpResetSeq", 0); a->seq_resets_arp = arp_flag(pt, "ArpSeqResetArp", 0);
