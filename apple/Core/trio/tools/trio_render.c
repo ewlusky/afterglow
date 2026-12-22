@@ -1,11 +1,13 @@
 /* trio_render - play a preset through TRIO from a list of events into a file of raw samples (32-bit float, left and
  * right in turn), for the bench and for the judge that holds it against a recording of the original.
- *   trio_render PRESET EVENTS OUT.f32 [rate=44100] [seconds=last event + 2] [lead=0.5] [buffer=512]
+ *   trio_render PRESET EVENTS OUT.f32 [rate=44100] [seconds=last event + 2] [lead=0.5] [buffer=512] [each=0]
  * EVENTS, a line each: SECONDS KIND CH A [B]    KIND: on (key, strike 0-127), off (key, lift 0-127), press (0-127),
  *   cc (number, 0-127), bend (0-16383), macro (CH unused: A = 1..5, B = 0..100), tempo (A = bpm)
  * CH is the MIDI channel, 1..16. What the reader did not know and what the engine does not play yet goes to stderr.
  * It plays as the lab played the original: `lead` seconds of silence after the load (not written), then the events,
- * in buffers of `buffer` frames, each cut at its note events; any other event is heard from the next block on.
+ * in buffers of `buffer` frames, each cut at its note events; any other event is heard from the next block on. With
+ * `each` the lab's calls are kept too: one call of `each` seconds for the events, then calls of one second for the
+ * tail, each starting its buffers afresh (a buffer's end cuts a block, and the hum of analogue noise shows every cut).
  * The same form as solo_render, so one judge drives both. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "../trio.h"
 #include <stdio.h>
@@ -25,12 +27,13 @@ static void apply(trio *t, const ev *e) {
   else if (!strcmp(e->kind, "tempo")) trio_tempo(t, e->a);
 }
 int main(int argc, char **argv) {
-  double rate, secs, lead; FILE *f, *o; long n, total, at = 0, buf; char *xml, line[256]; trio *t; static ev E[20000]; int ne = 0, k = 0;
+  double rate, secs, lead, each; FILE *f, *o; long n, total, at = 0, buf, call0, call; char *xml, line[256]; trio *t; static ev E[20000]; int ne = 0, k = 0;
   static float l[65536], r[65536], io[8192];
-  if (argc < 4) { fprintf(stderr, "trio_render PRESET EVENTS OUT.f32 [rate] [seconds] [lead] [buffer]\n"); return 2; }
+  if (argc < 4) { fprintf(stderr, "trio_render PRESET EVENTS OUT.f32 [rate] [seconds] [lead] [buffer] [each]\n"); return 2; }
   rate = argc > 4 ? atof(argv[4]) : 44100; secs = argc > 5 ? atof(argv[5]) : -1;
   lead = argc > 6 ? atof(argv[6]) : 0.5; buf = argc > 7 ? atol(argv[7]) : 512;
   if (buf < 1 || buf > 65536) buf = 512;
+  each = argc > 8 ? atof(argv[8]) : 0;
   f = fopen(argv[1], "rb"); if (!f) { perror(argv[1]); return 1; }
   fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
   xml = malloc((size_t)n + 1); if (!xml || fread(xml, 1, (size_t)n, f) != (size_t)n) return 1;
@@ -50,8 +53,10 @@ int main(int argc, char **argv) {
   /* the silence the lab plays after the load, in its buffers: the voice's first LFO and the dice run through it */
   for (long s = 0, m, L = (long)(lead * rate + 0.5); s < L; s += m) { m = L - s < buf ? L - s : buf; trio_render(t, l, r, (int)m); }
   o = fopen(argv[3], "wb"); if (!o) { perror(argv[3]); return 1; }
-  for (long b0 = 0; b0 < total; b0 += buf) {
-    long end = b0 + buf < total ? b0 + buf : total;
+  call0 = each > 0 ? (long)(each * rate + 0.5) : total; call = (long)(rate + 0.5);
+  for (long b0 = 0, c1 = call0; b0 < total; ) {
+    long end = b0 + buf < c1 ? b0 + buf : c1;
+    if (end > total) end = total;
     while (at < end) {
       long cut = end, m;
       while (k < ne && E[k].at <= at) apply(t, &E[k++]);
@@ -65,6 +70,8 @@ int main(int argc, char **argv) {
       }
       at += m;
     }
+    b0 = end;
+    if (b0 >= c1) c1 += call;               /* the next call */
   }
   fclose(o); trio_free(t); free(xml);
   return 0;
