@@ -256,6 +256,8 @@ struct solo {
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
   band_arp arp; band_arp_set aset;  /* the arpeggiator and its lane (band/band_arp.c), set from the preset's ArpNode */
   unsigned char arpch[128];     /* the finger's channel each key came in on, for the notes the arpeggiator makes of it */
+  unsigned char arpon[128];     /* the channel each sounding arpeggiator note was started on: its end goes there (a key pressed again
+                                   on another finger meanwhile must not move it) */
   band_arp_event aev[64]; int naev, iaev;
 };
 
@@ -849,7 +851,8 @@ static void render_part(solo *s, float *left, float *right, int frames) {
   while (done < frames) {
     while (s->iaev < s->naev && arp_frame(s, s->iaev) <= done) {      /* the arpeggiator's notes due now */
       const band_arp_event *e = &s->aev[s->iaev++];
-      if (e->on) play_on(s, s->arpch[e->key & 127], e->key, e->strike); else play_off(s, s->arpch[e->key & 127], e->key, 0);
+      if (e->on) { int c = s->arpch[e->key & 127]; s->arpon[e->key & 127] = (unsigned char)c; play_on(s, c, e->key, e->strike); }
+      else play_off(s, s->arpon[e->key & 127], e->key, 0);
     }
     int look = s->tick == 0, n = SO_CTL - s->tick; if (n > frames - done) n = frames - done;
     if (s->iaev < s->naev) { int at = arp_frame(s, s->iaev); if (at > done && at - done < n) n = at - done; }
