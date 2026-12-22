@@ -32,12 +32,17 @@ typedef struct glow_engine {
 #endif
 
 extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
-extern const int glow_copies_n;                  /* (two for each engine: 2 * glow_engines()) */
+extern const int glow_copies_n;                  /* (two for each engine of one view: 2 * glow_engines()) */
 
 /* for the layer's own files (glow_roli.c), on the screens' thread: an engine's screens' copy, the track glow_view was
    last given, and GS_BEND and GS_MPE as glow_set last had them (the engine keeps them but does not tell) */
 const glow_engine *GLOW_NONNULL glow_ui_(const glow *GLOW_NONNULL g);
 int glow_view_(const glow *GLOW_NONNULL g);
+/* the same of another view (a view that is none: the first), and what a view's Lightpad driver says of its pad: every
+   channel it sends on is a finger (GS_PAD_LINK), its slide is measured from where a finger landed (GS_SLIDE_REL) */
+const glow_engine *GLOW_NONNULL glow_vw_(const glow *GLOW_NONNULL g, int view);
+int glow_view_of_(const glow *GLOW_NONNULL g, int view);
+void glow_pad_told_(glow *GLOW_NONNULL g, int view, int set, int rel);
 int glow_bend_(const glow *GLOW_NONNULL g);
 int glow_mpe_(const glow *GLOW_NONNULL g);
 int glow_oct_(const glow *GLOW_NONNULL g, int track);   /* (GS_TR_OCT too) */

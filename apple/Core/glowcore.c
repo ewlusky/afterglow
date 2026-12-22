@@ -25,7 +25,8 @@
                                            (app/ag_sounds.h W_WT + app/ag_wt.h FPW_TABLES; the engine checks again) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
-enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE };
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK };
+#define TRACKS 4                        /* (AG_TRACKS: as the engine has them) */
 typedef struct { uint64_t when; int32_t x, y, z; float v; uint16_t op, src; glow_sound *snd; } cmd_t;   /* (src: whose MIDI, 0 unnamed) */
 
 /* a person's sound: its tables as the engine takes them (ag_engine.h ag_pcm_slot) and its samples' memory. Whole and
@@ -66,8 +67,9 @@ typedef struct {
 } port_t;
 
 struct glow {
-  const glow_engine *rt, *ui;           /* the copy that plays; the screens' copy */
-  int pair;
+  const glow_engine *rt, *ui;           /* the copy that plays; the screens' copy (the first of them) */
+  const glow_engine *vw[GLOW_VIEWS];    /* every screens' copy: a view each (vw[0] is ui) */
+  int views, copy[1 + GLOW_VIEWS];      /* how many; which of the build's copies this engine has (the first plays) */
   float sr;
   int q;                                /* frames the engine makes at a time */
   double ns_frame;                      /* nanoseconds a frame */
@@ -80,8 +82,10 @@ struct glow {
   int snap_r;                           /* the picture the screens hold */
   uint32_t snap_seq, snap_told;         /* how many they have held; the last one glow_snapshot gave */
   int set_oct[4];                       /* every track's octave (GS_TR_OCT), and */
-  int view, set_bend, set_mpe;          /* what the screens last set that the engine does not tell back: the track
-                                           their grid shows, GS_BEND and GS_MPE (an instrument's driver follows them) */
+  int view[GLOW_VIEWS], set_bend, set_mpe;   /* what the screens last set that the engine does not tell back: the track
+                                           each view shows, GS_BEND and GS_MPE (an instrument's driver follows them) */
+  uint8_t pad_set[GLOW_VIEWS], pad_rel[GLOW_VIEWS];   /* what each view's Lightpad says of itself (glow_pad_told_), */
+  int told_set, told_rel;               /* and what the engine was told of them all */
   glow_sound *sounds;                   /* every sound this engine has and has not freed yet */
   glow_sound *ui_slot[SLOTS];           /* the sound last put in each slot */
   uint8_t out_slot[ACKS]; uint32_t out_head, out_n;   /* the slots of what is on its way, in the order sent */
@@ -99,6 +103,10 @@ struct glow {
   uint8_t gone[GLOW_SOURCES];           /* the source went: what still comes from it is passed over */
   uint8_t busy[16];                     /* how many sources' channels are on each of the engine's channels */
   uint32_t let_go[16], let_go_n;        /* when each of the engine's was last left, by count */
+  uint8_t seat[GLOW_SOURCES][16];       /* the track a source's channel plays, + 1 (0: the selected one) */
+  uint8_t cur;                          /* and that of the message on its way to the engine (midi_in) */
+  uint8_t focus, focus_next;            /* the track the engine has selected; the one it will have once it has taken
+                                           the events it was posted (it takes them with its next frames) */
 
   /* ---- both: what the audio thread has let go of (it puts, the screens' thread takes and frees) ---- */
   _Alignas(CACHE) _Atomic uint32_t ack_tail;
@@ -118,13 +126,27 @@ struct glow {
 #define QUIET 1e-4f                     /* a frame under this (-80 dB of full scale) is not heard */
 #define SNAP_NEW 4u
 
-/* ---- the engines of this build: who has each, and each copy as the program found it -------------------------- */
-#define PAIRS_MAX 16
-static _Atomic int pair_used[PAIRS_MAX];
-static unsigned char *pristine[PAIRS_MAX * 2];        /* a copy's values that do not start at zero, kept at its first open */
-static int touched[PAIRS_MAX * 2];
+/* ---- the copies of this build: who has each, and each copy as the program found it --------------------------- */
+#define COPIES_MAX 32
+static _Atomic int copy_used[COPIES_MAX];
+static unsigned char *pristine[COPIES_MAX];           /* a copy's values that do not start at zero, kept at its first open */
+static int touched[COPIES_MAX];
 
-int glow_engines(void) { int n = glow_copies_n / 2; return n > PAIRS_MAX ? PAIRS_MAX : n; }
+static int copies(void) { return glow_copies_n > COPIES_MAX ? COPIES_MAX : glow_copies_n; }
+int glow_engines(void) { return copies() / 2; }       /* (an engine of one view: the copy that plays and the screens') */
+/* n copies for one engine, the lowest that are free: all of them or none */
+static void copies_give(const int *copy, int n) { while (n > 0) atomic_store(&copy_used[copy[--n]], 0); }
+static int copies_take(int n, int *copy)
+{
+  int got = 0;
+  for (int i = 0; i < copies() && got < n; i++) {
+    int no = 0;
+    if (atomic_compare_exchange_strong(&copy_used[i], &no, 1)) copy[got++] = i;
+  }
+  if (got == n) return 1;
+  copies_give(copy, got);
+  return 0;
+}
 
 /* A copy's sections are read and written whole, from their first byte to their last. AddressSanitizer puts guard bytes
    between the globals in them and calls a read across those an overflow, so under it the bytes are moved one at a
@@ -174,14 +196,16 @@ static int sane(const glow_config *cfg)
   const int q = cfg->quantum ? cfg->quantum : Q_DEFAULT;
   return q >= Q_DEFAULT && q <= Q_MAX && q % Q_DEFAULT == 0 && cfg->snap_frames >= 0;
 }
-/* an engine of zeros with its pair, made what glow_open gives: both copies as they start, at the config's rate */
+/* an engine of zeros with its copies, made what glow_open gives: every copy as it starts, at the config's rate */
 static int start(glow *g, const glow_config *cfg, int q)
 {
-  g->rt = glow_copies[2 * g->pair]; g->ui = glow_copies[2 * g->pair + 1];
+  g->rt = glow_copies[g->copy[0]];
+  for (int v = 0; v < g->views; v++) g->vw[v] = glow_copies[g->copy[1 + v]];
+  g->ui = g->vw[0];
   g->sr = cfg->sample_rate; g->q = q;
   g->ns_frame = 1e9 / (double)cfg->sample_rate;
   g->rt->g_init(g->sr);
-  g->ui->g_init(g->sr);
+  for (int v = 0; v < g->views; v++) g->vw[v]->g_init(g->sr);
   g->snap_len = g->rt->g_snap_len();
   if (g->snap_len > SNAP_MAX) return 0;
   g->snap_every = cfg->snap_frames ? cfg->snap_frames : 384;
@@ -191,26 +215,24 @@ static int start(glow *g, const glow_config *cfg, int q)
   return 1;
 }
 
-glow *glow_open(const glow_config *cfg)
+glow *glow_open_views(const glow_config *cfg, int views)
 {
-  if (!sane(cfg)) return 0;
+  if (!sane(cfg) || views < 1 || views > GLOW_VIEWS) return 0;
   int q = cfg->quantum ? cfg->quantum : Q_DEFAULT;
-  int pair = -1;
-  for (int i = 0; i < glow_engines(); i++) {
-    int no = 0;
-    if (atomic_compare_exchange_strong(&pair_used[i], &no, 1)) { pair = i; break; }
-  }
-  if (pair < 0) return 0;
+  int copy[1 + GLOW_VIEWS];
+  if (!copies_take(1 + views, copy)) return 0;
   glow *g = 0;
   size_t size = (sizeof *g + CACHE - 1) / CACHE * CACHE;
   g = (glow *)aligned_alloc(CACHE, size);
-  if (!g) { atomic_store(&pair_used[pair], 0); return 0; }
+  if (!g) { copies_give(copy, 1 + views); return 0; }
   memset(g, 0, size);
-  if (!copy_fresh(2 * pair) || !copy_fresh(2 * pair + 1)) { free(g); atomic_store(&pair_used[pair], 0); return 0; }
-  g->pair = pair;
+  for (int i = 0; i <= views; i++) if (!copy_fresh(copy[i])) { free(g); copies_give(copy, 1 + views); return 0; }
+  g->views = views; memcpy(g->copy, copy, (size_t)(1 + views) * sizeof copy[0]);
   if (!start(g, cfg, q)) { glow_close(g); return 0; }
   return g;
 }
+glow *glow_open(const glow_config *cfg) { return glow_open_views(cfg, 1); }
+int glow_views(const glow *g) { return g->views; }
 
 static void sound_free(glow_sound *s);
 static void unlist(glow *g, glow_sound *s);
@@ -222,6 +244,14 @@ static int slot_in(const glow_engine *e, int slot, const glow_sound *s, int audi
   if (s->synth) return e->pcm_synth(slot, &s->b, &s->o);
   return e->pcm_slot(slot, &s->b, s->z, s->nz, audio ? s->sm : 0, s->ns);
 }
+/* and into every screens' copy, or out of them all */
+static int slot_views(glow *g, int slot, const glow_sound *s)
+{
+  int ok = 1;
+  for (int v = 0; v < g->views; v++) ok &= slot_in(g->vw[v], slot, s, 0) != 0;
+  return ok;
+}
+static void slot_views_clear(glow *g, int slot) { for (int v = 0; v < g->views; v++) g->vw[v]->g_pcm_clear(slot); }
 int glow_reopen(glow *g, const glow_config *cfg)
 {
   if (!g || !sane(cfg)) return 0;
@@ -233,18 +263,21 @@ int glow_reopen(glow *g, const glow_config *cfg)
     for (int k = 0; k < SLOTS; k++) held |= keep[k] == s;
     if (!held) { unlist(g, s); sound_free(s); }
   }
-  const int pair = g->pair;
+  const int views = g->views;
+  int copy[1 + GLOW_VIEWS];
+  memcpy(copy, g->copy, sizeof copy);
   glow_sound *const sounds = g->sounds;
   cmd_t *const wait = g->wait; const size_t wait_cap = g->wait_cap;
   memset(g, 0, (sizeof *g + CACHE - 1) / CACHE * CACHE);
-  g->pair = pair; g->sounds = sounds; g->wait = wait; g->wait_cap = wait_cap;
-  copy_fresh(2 * pair); copy_fresh(2 * pair + 1);     /* (both were opened before: nothing is asked of memory) */
+  g->views = views; memcpy(g->copy, copy, sizeof copy);
+  g->sounds = sounds; g->wait = wait; g->wait_cap = wait_cap;
+  for (int i = 0; i <= views; i++) copy_fresh(copy[i]);   /* (all were opened before: nothing is asked of memory) */
   start(g, cfg, cfg->quantum ? cfg->quantum : Q_DEFAULT);
   for (int k = 0; k < SLOTS; k++) {
     glow_sound *s = keep[k];
     if (!s) continue;
-    if (slot_in(g->ui, k, s, 0) && slot_in(g->rt, k, s, 1)) g->ui_slot[k] = g->rt_slot[k] = s;
-    else { g->ui->g_pcm_clear(k); g->rt->g_pcm_clear(k); unlist(g, s); sound_free(s); }   /* (cannot be: it was sane) */
+    if (slot_views(g, k, s) && slot_in(g->rt, k, s, 1)) g->ui_slot[k] = g->rt_slot[k] = s;
+    else { slot_views_clear(g, k); g->rt->g_pcm_clear(k); unlist(g, s); sound_free(s); }   /* (cannot be: it was sane) */
   }
   return 1;
 }
@@ -252,11 +285,13 @@ int glow_reopen(glow *g, const glow_config *cfg)
 void glow_close(glow *g)
 {
   if (!g) return;
-  int pair = g->pair;
+  const int n = 1 + g->views;
+  int copy[1 + GLOW_VIEWS];
+  memcpy(copy, g->copy, sizeof copy);
   while (g->sounds) { glow_sound *s = g->sounds; g->sounds = s->next; s->next = s->prev = 0; sound_free(s); }
   free(g->wait);
   free(g);
-  atomic_store(&pair_used[pair], 0);
+  copies_give(copy, n);
 }
 
 float glow_sample_rate(const glow *g) { return g->sr; }
@@ -333,6 +368,16 @@ void glow_source(glow *g, int src, int here)
   cmd_t c = { 0, here != 0, 0, 0, 0.0f, CMD_SOURCE, (uint16_t)src, 0 };
   screen_put(g, &c);
 }
+void glow_source_channels(glow *g, int src, int lo, int hi, int track)
+{
+  if (src <= 0 || src >= GLOW_SOURCES) return;
+  if (lo < 1) lo = 1;
+  if (hi > 16) hi = 16;
+  if (lo > hi) return;
+  cmd_t c = { 0, lo - 1, hi - 1, track < 0 ? 0 : (track >= TRACKS ? TRACKS - 1 : track) + 1, 0.0f, CMD_TRACK, (uint16_t)src, 0 };
+  screen_put(g, &c);
+}
+void glow_source_track(glow *g, int src, int track) { glow_source_channels(g, src, 1, 16, track); }
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
 {
   cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST, 0, 0 };
@@ -341,16 +386,35 @@ int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
 void glow_set(glow *g, int what, int a, float v)
 {
   cmd_t c = { 0, what, a, 0, v, CMD_SET, 0, 0 };
-  g->ui->g_set(what, a, v);
+  for (int i = 0; i < g->views; i++) g->vw[i]->g_set(what, a, v);
   if (what == GS_BEND) g->set_bend = (int)v; else if (what == GS_MPE) g->set_mpe = (int)v;
   else if (what == GS_TR_OCT && a >= 0 && a < 4) g->set_oct[a] = (int)v;
   screen_put(g, &c);
 }
 float glow_get(const glow *g, int what, int a) { return g->ui->g_get(what, a); }
-void glow_view(glow *g, int track) { g->ui->g_view(track); g->view = track < 0 ? 0 : track > 3 ? 3 : track; }   /* (as the engine: four tracks) */
+void glow_view_at(glow *g, int view, int track)
+{
+  if (view < 0 || view >= g->views) return;
+  g->vw[view]->g_view(track);
+  g->view[view] = track < 0 ? 0 : track >= TRACKS ? TRACKS - 1 : track;   /* (as the engine) */
+}
+void glow_view(glow *g, int track) { glow_view_at(g, 0, track); }
 /* (for the layer's own files: glow_engine.h) */
 const glow_engine *glow_ui_(const glow *g) { return g->ui; }
-int glow_view_(const glow *g) { return g->view; }
+const glow_engine *glow_vw_(const glow *g, int view) { return g->vw[view >= 0 && view < g->views ? view : 0]; }
+int glow_view_(const glow *g) { return g->view[0]; }
+int glow_view_of_(const glow *g, int view) { return g->view[view >= 0 && view < g->views ? view : 0]; }
+/* A Lightpad's driver says what its pad is set up to do. The engine has one setting for all of them, and they are all
+   set up alike: it is told so while any of them says so (and told again after glow_reopen, which forgot). */
+void glow_pad_told_(glow *g, int view, int set, int rel)
+{
+  int s = 0, r = 0;
+  if (view < 0 || view >= GLOW_VIEWS) return;
+  g->pad_set[view] = set != 0; g->pad_rel[view] = rel != 0;
+  for (int v = 0; v < GLOW_VIEWS; v++) { s |= g->pad_set[v]; r |= g->pad_rel[v]; }
+  if (s != g->told_set) { g->told_set = s; glow_set(g, GS_PAD_LINK, 0, (float)s); }
+  if (r != g->told_rel) { g->told_rel = r; glow_set(g, GS_SLIDE_REL, 0, (float)r); }
+}
 int glow_bend_(const glow *g) { return g->set_bend; }
 int glow_mpe_(const glow *g) { return g->set_mpe; }
 int glow_oct_(const glow *g, int track) { const int o = track >= 0 && track < 4 ? g->set_oct[track] : 0; return o < -2 ? -2 : o > 2 ? 2 : o; }   /* (as ag_play.c oct_of) */
@@ -459,8 +523,8 @@ static void slots_collect(glow *g)
     ack_t a = g->ack[h & (ACKS - 1)];
     int slot = g->out_slot[g->out_head & (ACKS - 1)];
     g->out_head++; g->out_n--; g->coming[slot]--;
-    if (a.bad) {                                      /* (the engine refused it: the slot is empty in both copies) */
-      if (g->ui_slot[slot] == a.bad) { g->ui_slot[slot] = 0; g->ui->g_pcm_clear(slot); }
+    if (a.bad) {                                      /* (the engine refused it: the slot is empty in every copy) */
+      if (g->ui_slot[slot] == a.bad) { g->ui_slot[slot] = 0; slot_views_clear(g, slot); }
       unlist(g, a.bad); sound_free(a.bad);
     }
     if (a.old && a.old != a.bad) { if (g->ui_slot[slot] == a.old) g->ui_slot[slot] = 0; unlist(g, a.old); sound_free(a.old); }
@@ -482,14 +546,14 @@ int glow_put(glow *g, int slot, glow_sound *s)
   s->put = 1;
   s->next = g->sounds; if (g->sounds) g->sounds->prev = s; g->sounds = s;
   g->ui_slot[slot] = s;
-  if (!slot_in(g->ui, slot, s, 0)) { glow_clear(g, slot); return 0; }   /* (cannot be: sound_sane) */
+  if (!slot_views(g, slot, s)) { glow_clear(g, slot); return 0; }   /* (cannot be: sound_sane) */
   return 1;
 }
 int glow_clear(glow *g, int slot)
 {
   if (!slot_send(g, slot, 0)) return 0;
   g->ui_slot[slot] = 0;
-  g->ui->g_pcm_clear(slot);
+  slot_views_clear(g, slot);
   return 1;
 }
 int glow_slot(glow *g, int slot)
@@ -526,10 +590,19 @@ int glow_idle(const glow *g)
    gets a channel of the engine's for as long as it holds a note: its own number when nothing else is on it, else the
    one left longest ago. What a channel says before its note (MPE puts a finger's bend, press and slide there) waits
    for the note, for only then is it known where it goes. The unnamed source (0) is never moved; the others keep off
-   the channels it holds. A keyboard's channel 1 is no finger and stays. */
+   the channels it holds. A keyboard's channel 1 is no finger and stays.
+
+   A source may have a track of its own (glow_source_track): a keyboard with a Lightpad either side, each its own
+   instrument. The engine plays what comes in on the track it has selected, and reads that track's kind, octave and
+   chords for it; so for the length of one message of such a source, its track is the one selected, and the selected
+   one is put back behind it. A note keeps the track it started on, so nothing else of the engine sees the change. */
 static void midi_out(glow *g, int pad, int status, int d1, int d2)
 {
-  if (pad) g->rt->g_midi_pad(status, d1, d2); else g->rt->g_midi(status, d1, d2);
+  const glow_engine *e = g->rt;
+  const int own = g->cur && g->cur - 1 != g->focus;
+  if (own) e->g_view(g->cur - 1);
+  if (pad) e->g_midi_pad(status, d1, d2); else e->g_midi(status, d1, d2);
+  if (own) e->g_view(g->focus);
 }
 static int is_finger(int pad, int ch) { return pad || ch > 0; }
 static void finger_left(glow *g, finger_t *f)         /* it holds nothing any more */
@@ -550,6 +623,7 @@ static void source_off(glow *g, int src)              /* every note it holds let
   for (int ch = 0; ch < 16; ch++) {
     finger_t *f = &g->finger[src][ch];
     if (f->n) {
+      g->cur = g->seat[src][ch];
       for (int k = 0; k < 128; k++) if (f->held[k >> 5] >> (k & 31) & 1u) midi_out(g, f->pad, 0x80 | f->out, k, 64);
       finger_left(g, f);
     }
@@ -566,6 +640,7 @@ static void midi_in(glow *g, int src, int pad, int status, int d1, int d2)
   const int st = status & 0xF0, ch = status & 15;
   finger_t *f = &g->finger[src][ch];
   if (g->gone[src]) return;
+  g->cur = g->seat[src][ch];                          /* (the track this channel of the source plays: midi_out) */
   if (st == 0x80 || st == 0x90) {
     const uint32_t bit = 1u << (d1 & 31);
     if (st == 0x90 && d2) {
@@ -626,8 +701,12 @@ static void play(glow *g, const cmd_t *c)
   case CMD_MIDI: midi_in(g, c->src, 0, c->x, c->y, c->z); break;
   case CMD_MIDI_PAD: midi_in(g, c->src, 1, c->x, c->y, c->z); break;
   case CMD_SOURCE: source_off(g, c->src); g->gone[c->src] = c->x == 0; break;
+  case CMD_TRACK: for (int ch = c->x; ch <= c->y && ch < 16; ch++) g->seat[c->src][ch] = (uint8_t)c->z; break;
   case CMD_POST:
     e->g_post(c->x, c->y, c->z);
+    /* (the track it will have selected, as ag_play.c agp_block reads these two: nothing else of the engine's changes it) */
+    if (c->x == PE_SELECT) g->focus_next = (uint8_t)((c->y & 255) >= TRACKS ? TRACKS - 1 : c->y & 255);
+    else if (c->x == PE_SIDE) g->focus_next = (uint8_t)((g->focus_next + 1) & (TRACKS - 1));
     if (c->x == PE_LINK_LOST) for (int s = 0; s < GLOW_SOURCES; s++) for (int ch = 0; ch < 16; ch++) { if (g->finger[s][ch].n) finger_left(g, &g->finger[s][ch]); g->finger[s][ch].said = 0; }
     break;
   case CMD_SET: e->g_set(c->x, c->y, c->v); break;
@@ -691,6 +770,7 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
       }
     }
     const float *L = e->g_render(q), *R = e->g_out_r();
+    g->focus = g->focus_next;                         /* (the engine took its events before it made these frames) */
     int k = frames - done < q ? frames - done : q;
     memcpy(l + done, L, (size_t)k * sizeof(float)); memcpy(r + done, R, (size_t)k * sizeof(float));
     if (k < q) { g->left_l = L + k; g->left_r = R + k; g->left_n = q - k; }

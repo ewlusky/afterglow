@@ -517,6 +517,155 @@ static void together(void)
   glow_close(g);
 }
 
+/* ---- a stage: three instruments, a track each ---------------------------------------------------------------------- */
+/* A Lightpad either side of a keyboard, each with an instrument of its own (glow_source_track), played at once while a
+   fourth track is the one selected. The judge is the engine itself, told nothing of sources: the same music with every
+   instrument's channels kept apart by hand and its track selected just before it plays (the engine takes a PE_SELECT
+   with its next 32 frames, so both ways wait that long before each instrument's turn). The engine keeps a note on the
+   track it started on, and nothing else it does asks which track is selected: so the two must make the same sound, to
+   the last bit. */
+enum { S_LEFT = 1, S_KEYS = 2, S_RIGHT = 3, S_BOTH = 4, S_POST = -1, S_REST = -2 };
+enum { PE_SIDE = 5, PE_REC = 10 };
+static const int SEAT[4] = { 0, 3, 0, 1 };            /* the left pad plays the kit's track, the keys the first, the right pad the second */
+static const int APART[4] = { 0, 0, 5, 10 };          /* by hand: the keys' fingers from channel 7, the right pad's from 12 */
+static const msg_t STAGE[] = {
+  { S_KEYS, 0, 0x90, 60, 100 }, { 0 },                                                 /* a key on channel 1 */
+  { S_LEFT, 1, 0x91, 36, 110 }, { 0 },                                                 /* the left pad: a drum */
+  { S_RIGHT, 1, 0xE1, 0, 64 }, { S_RIGHT, 1, 0xB1, 74, 64 }, { S_RIGHT, 1, 0x91, 67, 90 }, { 0 },   /* the right pad's first finger: channel 2 too */
+  { S_KEYS, 0, 0xE1, 0, 64 }, { S_KEYS, 0, 0x91, 64, 80 }, { 0 },                      /* and so is the keyboard's */
+  { S_RIGHT, 1, 0xE1, 0, 72 }, { S_RIGHT, 1, 0xD1, 80, 0 }, { 0 },                     /* the right pad's finger glides and presses */
+  { S_LEFT, 1, 0x81, 36, 0 }, { S_LEFT, 1, 0x92, 38, 100 }, { S_LEFT, 1, 0x93, 42, 70 }, { 0 },
+  { S_KEYS, 0, 0xD1, 60, 0 }, { S_KEYS, 0, 0xE1, 0, 56 }, { 0 },                       /* the key bends down */
+  { S_RIGHT, 1, 0x92, 71, 100 }, { S_RIGHT, 1, 0xB2, 74, 90 }, { 0 },
+  { S_LEFT, 1, 0x82, 38, 0 }, { S_LEFT, 1, 0x83, 42, 0 }, { S_LEFT, 1, 0x91, 41, 120 }, { 0 },
+  { S_KEYS, 0, 0x80, 60, 0 }, { S_KEYS, 0, 0x90, 55, 90 }, { 0 },
+  { S_RIGHT, 1, 0x81, 67, 40 }, { S_RIGHT, 1, 0xE2, 0, 60 }, { 0 },
+  { S_KEYS, 0, 0x81, 64, 30 }, { S_KEYS, 0, 0x80, 55, 0 }, { 0 },
+  { S_LEFT, 1, 0x81, 41, 0 }, { 0 },
+  { S_RIGHT, 1, 0x82, 71, 0 }, { 0 }, { 0 } };
+/* how 0: every instrument a source with its track; 1: by hand; 2: sources, and no track told; 3: the two pads snapped
+   together, one source, told apart by their channels (the right one's from 9); 4: as 0, and the selected track is
+   changed before every turn, in the same 32 frames as the instrument's notes (*ends_on: the track selected at the end,
+   as the engine's picture has it, and as the changes add up to) */
+static uint32_t stage(int how, int selected, double *peak, int *ends_on, int *should_end_on)
+{
+  static float snap[1024];
+  int sel = selected;
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = how == 1 ? glow_open(&cfg) : glow_open_views(&cfg, 3);
+  if (!g) return 0;
+  glow_set(g, GS_SOUND, 0, 0); glow_set(g, GS_SOUND, 1, 5); glow_set(g, GS_SOUND, 2, 9);
+  glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, selected, 0);
+  if (how == 0 || how == 4) for (int s = S_LEFT; s <= S_RIGHT; s++) glow_source_track(g, s, SEAT[s]);
+  if (how == 3) { glow_source_track(g, S_KEYS, SEAT[S_KEYS]); glow_source_channels(g, S_BOTH, 2, 8, SEAT[S_LEFT]); glow_source_channels(g, S_BOTH, 9, 16, SEAT[S_RIGHT]); }
+  render(g, 4800);
+  heard_reset();
+  for (unsigned i = 0; i < sizeof STAGE / sizeof STAGE[0]; ) {
+    const int who = STAGE[i].src;
+    if (!who) { render(g, 4800); i++; continue; }
+    if (how == 1) glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, SEAT[who], 0);
+    render(g, 32);
+    if (how == 4) {                                   /* (the engine has not taken this yet when the notes below arrive) */
+      if (i % 3) { glow_post(g, GLOW_PORT_MIDI, 0, PE_SIDE, 0, 0); sel = (sel + 1) & 3; }
+      else { glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, (int)(i & 3u), 0); sel = (int)(i & 3u); }
+    }
+    for (; STAGE[i].src; i++) {
+      const msg_t *m = &STAGE[i];
+      const int finger = m->pad || (m->status & 15);
+      if (how == 1) glow_midi(g, GLOW_PORT_MIDI, 0, m->pad, finger ? m->status + APART[who] : m->status, m->d1, m->d2);
+      else if (how == 3 && who != S_KEYS) glow_midi_from(g, GLOW_PORT_MIDI, S_BOTH, 0, 1, who == S_RIGHT ? m->status + 7 : m->status, m->d1, m->d2);
+      else glow_midi_from(g, GLOW_PORT_MIDI, who, 0, m->pad, m->status, m->d1, m->d2);
+    }
+    render(g, 4800 - 32); i++;
+  }
+  render(g, 9600);
+  const uint32_t sound = h1; const double top = pk;
+  while (glow_snapshot(g, snap, 1024)) { }
+  if (ends_on) *ends_on = (int)snap[2];
+  if (should_end_on) *should_end_on = sel;
+  glow_close(g);
+  if (peak) *peak = top;
+  return sound;
+}
+static int voices_on(glow *g, int track)              /* the voices that sound on a track now, as the picture has them */
+{
+  static float s[1024]; int n = 0;
+  while (glow_snapshot(g, s, 1024)) { }
+  for (int v = 0, nv = (int)glow_get(g, GS_N_VOICES, 0); v < nv; v++) { const float *p = s + 16 + v * 8; n += (int)p[0] == track && p[5] > 0.0f; }
+  return n;
+}
+/* A loop takes what is played on its track, by whichever instrument: the left pad's drums are laid into the kit's loop
+   while the keys play over them, and the keys' notes are not in it. who: S_LEFT the pad and the keys play during the
+   take, S_KEYS the keys alone -> how loud the loop is when it comes round with every hand off (*on_kit, *on_keys: the
+   voices on the kit's track and on the keys' then) */
+static double looped(int who, int *on_kit, int *on_keys, int *selected_after)
+{
+  static float s[1024];
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open_views(&cfg, 3);
+  if (!g) return -1.0;
+  glow_set(g, GS_TEMPO, 0, 240.0f); glow_set(g, GS_CLICK, 0, 3);          /* a bar a second; no click */
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 2, 0);
+  for (int k = S_LEFT; k <= S_RIGHT; k++) glow_source_track(g, k, SEAT[k]);
+  render(g, 4800);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, SEAT[S_LEFT], 0);             /* the kit's loop: a bar is counted in, then it is laid */
+  render(g, 48000 + 4800);
+  for (int beat = 0; beat < 3; beat++) {
+    if (who == S_LEFT) glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x91, 36 + beat, 110);
+    glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x90, 60 + beat, 100);
+    render(g, 4800);
+    if (who == S_LEFT) glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x81, 36 + beat, 0);
+    glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x80, 60 + beat, 0);
+    render(g, 7200);
+  }
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, SEAT[S_LEFT], 0);             /* closed: it goes round from its bar's end */
+  render(g, 4 * 48000);                                                   /* (what the hands played has died away) */
+  heard_reset(); *on_kit = 0; *on_keys = 0;
+  for (int k = 0; k < 40; k++) { render(g, 2400); *on_kit += voices_on(g, SEAT[S_LEFT]); *on_keys += voices_on(g, SEAT[S_KEYS]); }
+  const double loud = pk;
+  while (glow_snapshot(g, s, 1024)) { }
+  render(g, 480); glow_snapshot(g, s, 1024); *selected_after = (int)s[2];
+  glow_close(g);
+  return loud;
+}
+static void staged(void)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  double p = 0;
+  int ends = -1, should = -2;
+  const uint32_t hand = stage(1, 2, &p, 0, 0), told = stage(0, 2, 0, 0, 0), told_kit = stage(0, 3, 0, 0, 0), untold = stage(2, 2, 0, 0, 0),
+                 snapped = stage(3, 2, 0, 0, 0), restless = stage(4, 2, 0, &ends, &should);
+  OK(p > 0.02 && told == hand, "three instruments, a track each, a fourth selected: to the last bit the engine's own sound with each one's track selected by hand before it plays");
+  OK(told_kit == hand, "the same with one of their tracks the selected one: which track is selected is nothing they hear");
+  OK(untold != hand, "(without a track for each it is another sound: all three played the selected track)");
+  OK(snapped == hand, "two pads that come in as one source, told apart by their channels: the same sound again");
+  OK(restless == hand && ends == should, "and with the selected track changed before every turn, by number and by the side button: the same sound, and the engine ends on the track the changes add up to (%d)", ends);
+  { int kit = 0, keyed = 0, sel = -1, kit2 = 0, keyed2 = 0, sel2 = -1;
+    const double drums = looped(S_LEFT, &kit, &keyed, &sel), keys = looped(S_KEYS, &kit2, &keyed2, &sel2);
+    OK(drums > 0.02 && kit > 0 && !keyed && sel == 2, "the left pad's drums laid into the kit's loop while the keys play over them and another track is selected: the loop plays the drums back (peak %.3f) and no key", drums);
+    OK(keys >= 0.0 && keys < 1e-4 && !kit2 && !keyed2, "and with the keys alone during the take the loop is empty: a loop takes its own track's notes (peak %.6f)", keys); }
+  /* views: so many screens' copies, each showing a track of its own */
+  OK(glow_open_views(&cfg, 0) == 0 && glow_open_views(&cfg, GLOW_VIEWS + 1) == 0, "an engine of no view, or of more than %d, is refused", GLOW_VIEWS);
+  { glow *a = glow_open_views(&cfg, 3), *more[16]; int got = 0, n = glow_engines();
+    OK(a != 0 && glow_views(a) == 3, "an engine of three views opens (four of the build's %d copies)", 2 * n);
+    for (int k = 0; k < 16; k++) { more[k] = glow_open(&cfg); got += more[k] != 0; }
+    OK(got == n - 2, "%d more of one view open beside it, and no more", got);
+    OK(glow_open_views(&cfg, 2) == 0, "one of two views finds no room then");
+    glow_close(more[0]);
+    { glow *b = glow_open_views(&cfg, 2); OK(b == 0, "nor with two copies free: it takes three, or none"); glow_close(b); }
+    more[0] = glow_open(&cfg); OK(more[0] != 0, "and the two it did not take are still there");
+    for (int k = 0; k < 16; k++) glow_close(more[k]);
+    if (a) {
+      glow_config c44 = { 44100.0f, 0, 0 };
+      glow_view_at(a, 1, 3); glow_view_at(a, 2, 1); glow_view_at(a, 7, 2);
+      OK(glow_reopen(a, &c44) && glow_views(a) == 3 && glow_sample_rate(a) == 44100.0f, "opened again at another rate it has its three views");
+      glow_close(a);
+    }
+    got = 0; for (int k = 0; k < 16; k++) { more[k] = glow_open(&cfg); got += more[k] != 0; }
+    OK(got == n, "closed, all its copies are free again (%d engines open)", got);
+    for (int k = 0; k < 16; k++) glow_close(more[k]); }
+}
+
 /* ---- threads: a screen and a MIDI thread play while the audio thread makes the sound ------------------------------- */
 static glow *TG; static _Atomic int stop_all; static _Atomic uint64_t sent_n;
 static void nap(long ns) { struct timespec t = { 0, ns }; nanosleep(&t, 0); }
@@ -614,7 +763,7 @@ int main(int argc, char **argv)
     if (dump) fclose(dump);
     return good ? 0 : 1;
   }
-  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
   fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");
