@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "solo_dsp.h"
 #include "../rack/rack.h"
+#include "../band/band_arp.h"
 
 /* ================= the way down to the output rate ================= */
 /* LAW way down: a half-band filter made of two chains of all-passes, nine coefficients, a twentieth of the voices'
@@ -171,6 +172,9 @@ struct solo {
   so_dec dl, dr; double hql, hqr, hqa;
   rack *fx; int fxon;           /* the six effects, at the voices' rate, before the way down; fxon = the preset has them */
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
+  band_arp arp; band_arp_set aset;  /* the arpeggiator and its lane (band/band_arp.c), set from the preset's ArpNode */
+  unsigned char arpch[128];     /* the finger's channel each key came in on, for the notes the arpeggiator makes of it */
+  band_arp_event aev[64]; int naev, iaev;
 };
 
 #define LAW_OUT 0.1352f         /* LAW level: a sub sine at 100 %, amp and level at 0 dB, comes out 0.1267 tall (measured), after the 5.3 % the shaper takes */
@@ -486,6 +490,8 @@ static void voice_blank(solo *s, int i) {
     for (int k = 0; k < 4; k++) v->su[e][k].pm = v->su[e][k].ps = 0.5 * (so_rnd1(&v->rng) + 1) * 0.999;
   }
 }
+static void arp_setup(solo *s);
+static double arp_step(const so_patch *pt, double bpm);
 solo *solo_new(double rate) {
   solo *s = (solo *)calloc(1, sizeof *s);
   if (!s) return 0;
@@ -498,6 +504,7 @@ solo *solo_new(double rate) {
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   s->glfo.seed = 99; lfo_reset(&s->glfo);
   for (int c = 0; c < 16; c++) s->ch[c].slide = 0.5f;
+  band_arp_init(&s->arp, 1); arp_setup(s);
   return s;
 }
 void solo_free(solo *s) { if (s) { rack_free(s->fx); free(s); } }
@@ -506,6 +513,7 @@ void solo_reset(solo *s) {
   s->nheld = 0; s->tick = 0; s->time = 0; s->sph = s->mph = 0; lfo_reset(&s->glfo);
   memset(&s->dl, 0, sizeof s->dl); memset(&s->dr, 0, sizeof s->dr); s->hql = s->hqr = 0;
   rack_reset(s->fx);
+  band_arp_init(&s->arp, 1); s->naev = s->iaev = 0; s->stepval = 0;     /* the same seed every time: Rnd plays the same after a load */
 }
 int solo_load(solo *s, const char *xml, size_t len) {
   so_patch *pt = (so_patch *)malloc(sizeof *pt);
@@ -515,12 +523,12 @@ int solo_load(solo *s, const char *xml, size_t len) {
   so_patch_tempo(&s->patch, s->bpm);
   s->fxon = rack_load(s->fx, xml, len) == 0; rack_tempo(s->fx, s->bpm);
   for (int i = 0; i < 5; i++) s->macro[i] = (float)clampd(s->patch.base[(int[]){ P_Perf1, P_Perf2, P_Perf3, P_PerfX, P_PerfY }[i]], 0, 1);
-  solo_reset(s); s->loaded = 1;
+  arp_setup(s); solo_reset(s); s->loaded = 1;
   return 0;
 }
 int solo_unknown(const solo *s) { return s->patch.nunknown; }
 const char *solo_unknown_name(const solo *s, int i) { return i >= 0 && i < s->patch.nunknown && i < 16 ? s->patch.unknown[i] : ""; }
-void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); } }
+void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); s->aset.step = arp_step(&s->patch, bpm); } }
 void solo_macro(solo *s, int i, double v) { if (i >= 0 && i < 5) s->macro[i] = (float)clampd(v, 0, 1); }
 double solo_macro_get(const solo *s, int i) { return i >= 0 && i < 5 ? s->macro[i] : 0; }
 void solo_press(solo *s, int ch, double v) { s->ch[ch & 15].press = (float)clampd(v, 0, 1); }
@@ -590,7 +598,7 @@ static int held_best(const solo *s) {                  /* which held key a singl
   }
   return best;
 }
-void solo_note_on(solo *s, int ch, int key, double strike) {
+static void play_on(solo *s, int ch, int key, double strike) {
   ch &= 15;
   int U, G = groups(s, &U); float vel = (float)clampd(strike, 0, 1);
   if (key < 0 || key > 127) return;
@@ -610,7 +618,7 @@ void solo_note_on(solo *s, int ch, int key, double strike) {
   for (int u = 0; u < U; u++) s->v[g * U + u].active = 0;      /* a stolen voice starts as a new one, every voice of its group (its sound is cut: LAW steal) */
   group_start(s, g, key, ch, vel, 0);
 }
-void solo_note_off(solo *s, int ch, int key, double lift) {
+static void play_off(solo *s, int ch, int key, double lift) {
   ch &= 15;
   int U, G = groups(s, &U), at = -1; float lf = (float)clampd(lift, 0, 1);
   for (int i = s->nheld - 1; i >= 0; i--) if (s->held[i].key == key && s->held[i].ch == (ch & 15)) { at = i; break; }
@@ -640,11 +648,84 @@ static void fx_look(solo *s) {
   for (int i = 0; i < SO_SLOTS; i++) c.slot[i] = nv ? nv->slot[i] : 0;
   rack_set(s->fx, &c);
 }
+/* ---- the arpeggiator page: the preset's ArpNode as band_arp_set; keys go to it when it is on, its notes to the voices */
+static const char *arp_val(const so_patch *pt, const char *name) {
+  for (int i = 0; i < pt->arp.n; i++) if (!strcmp(pt->arp.p[i].name, name)) return pt->arp.p[i].val;
+  return 0;
+}
+static double arp_num(const so_patch *pt, const char *name, double dflt) {
+  const char *v = arp_val(pt, name); char *e; double x = v ? strtod(v, &e) : 0;
+  return !v || e == v || !isfinite(x) ? dflt : x;
+}
+static int arp_flag(const so_patch *pt, const char *name, int dflt) {
+  const char *v = arp_val(pt, name);
+  return !v ? dflt : !strcmp(v, "on") ? 1 : !strcmp(v, "off") ? 0 : atof(v) != 0;
+}
+static int arp_pick(const so_patch *pt, const char *name, const char *const *names, int n, int dflt) {
+  const char *v = arp_val(pt, name);
+  if (v) for (int i = 0; i < n; i++) if (!strcmp(v, names[i])) return i;
+  return dflt;
+}
+/* ArpRate as seconds a step: "1/16 note" at the tempo (a whole note is four beats; "d" dotted, "t" triplet), or "8 Hz" */
+static double arp_step(const so_patch *pt, double bpm) {
+  const char *v = arp_val(pt, "ArpRate"); char *e; double a = v ? strtod(v, &e) : 0, sixteenth = 15 / bpm;
+  if (!v || e == v || !(a > 0) || !isfinite(a)) return sixteenth;
+  if (*e == '/') {
+    double b = strtod(e + 1, &e); if (!(b > 0) || !isfinite(b)) return sixteenth;
+    double t = a / b * 240 / bpm; return *e == 'd' ? t * 1.5 : *e == 't' ? t * 2 / 3 : t;
+  }
+  while (*e == ' ') e++;
+  return *e == 'H' ? 1 / a : sixteenth;
+}
+static void arp_setup(solo *s) {
+  const so_patch *pt = &s->patch; band_arp_set *a = &s->aset;
+  static const char *const modes[] = { "Fwd", "FwdRev", "Rnd", "Manual" }, *const prio[] = { "Newest", "Oldest", "Highest", "Lowest", "Hardest", "Softest" };
+  memset(a, 0, sizeof *a);
+  a->power = pt->base[P_GlobalArpPower] != 0 && pt->arp.n > 0;
+  a->input = arp_flag(pt, "ArpInputEnable", 0); a->hold = arp_flag(pt, "ArpHold", 0);
+  a->mode = arp_pick(pt, "ArpMode", modes, 4, ARP_FWD); a->priority = arp_pick(pt, "ArpPriority", prio, 6, ARP_NEWEST);
+  a->range = (int)clampd(arp_num(pt, "ArpRange", 1), 1, 4); a->step = arp_step(pt, s->bpm);
+  a->swing = clampd(arp_num(pt, "ArpSwing", 0) / 100, 0, 1); a->gate = clampd(arp_num(pt, "ArpGateTime", 50) / 100, 0.01, 1);
+  a->length = (int)clampd(arp_num(pt, "ArpSequenceLength", 16), 1, BAND_ARP_STEPS); a->slew = clampd(arp_num(pt, "ArpSequenceSlew", 0) / 100, 0, 1);
+  for (int i = 0; i < BAND_ARP_STEPS; i++) a->lane[i] = (float)clampd(pt->step[i], 0, 1);
+  a->retrig = arp_flag(pt, "ArpRetrig", 1); a->arp_resets_seq = arp_flag(pt, "ArpResetSeq", 0); a->seq_resets_arp = arp_flag(pt, "ArpSeqResetArp", 0);
+}
+void solo_note_on(solo *s, int ch, int key, double strike) {
+  if (key < 0 || key > 127) return;
+  ch &= 15; s->arpch[key] = (unsigned char)ch;
+  if (band_arp_key(&s->arp, &s->aset, key, clampd(strike, 0, 1), 1) == 0) return;      /* the arpeggiator took it */
+  play_on(s, ch, key, strike);
+}
+void solo_note_off(solo *s, int ch, int key, double lift) {
+  if (key < 0 || key > 127) return;
+  if (band_arp_key(&s->arp, &s->aset, key, 0, 0) == 0) return;
+  play_off(s, ch & 15, key, lift);
+}
+/* the frame of the part an arpeggiator note falls on; a note whose time lands on a whole frame stays on it however the
+ * parts were cut (a hair under counts as on it) */
+static int arp_frame(const solo *s, int i) { double f = s->aev[i].t * s->rate + 1e-6; return f < 0 ? 0 : (int)f; }
+static void render_part(solo *s, float *left, float *right, int frames);
 void solo_render(solo *s, float *left, float *right, int frames) {
+  for (int done = 0; done < frames;) {                /* in parts of at most 256 frames: the arpeggiator's notes for each first */
+    int m = frames - done < 256 ? frames - done : 256, keep = s->naev - s->iaev;
+    memmove(s->aev, s->aev + s->iaev, sizeof s->aev[0] * (size_t)keep);     /* notes that fell on the last part's end come first */
+    s->naev = keep + (s->aset.power ? band_arp_run(&s->arp, &s->aset, m / s->rate, s->aev + keep, 64 - keep) : 0); s->iaev = 0;
+    render_part(s, left + done, right + done, m);
+    for (int i = s->iaev; i < s->naev; i++) s->aev[i].t -= m / s->rate;
+    s->stepval = (float)band_arp_lane(&s->arp);
+    done += m;
+  }
+}
+static void render_part(solo *s, float *left, float *right, int frames) {
   const so_patch *pt = &s->patch; int done = 0;
   float master = (float)pow(10, clampd(pt->base[P_MasterVolume], -200, 24) / 20);
   while (done < frames) {
+    while (s->iaev < s->naev && arp_frame(s, s->iaev) <= done) {      /* the arpeggiator's notes due now */
+      const band_arp_event *e = &s->aev[s->iaev++];
+      if (e->on) play_on(s, s->arpch[e->key & 127], e->key, e->strike); else play_off(s, s->arpch[e->key & 127], e->key, 0);
+    }
     int look = s->tick == 0, n = SO_CTL - s->tick; if (n > frames - done) n = frames - done;
+    if (s->iaev < s->naev) { int at = arp_frame(s, s->iaev); if (at > done && at - done < n) n = at - done; }
     double dt = (double)SO_CTL / s->rate;
     if (look) { double hz = exp(pt->dom[P_LfoRate]) * dt; s->sph += hz; s->mph += hz; }
     if (look && pt->base[P_LfoMono] != 0) {

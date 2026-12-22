@@ -211,10 +211,47 @@ static void test_damaged(void) {
   solo_free(s);
 }
 
+/* the arpeggiator page: a made-up saw voice with the page on, sixteenths at 120 BPM, half-step gates, lowest first */
+static const char ARP[] =
+  "<SynthPreset version=\"2.0.0.0\" name=\"arp\">\n<VObjectArray>\n"
+  "<SynthParamTuple name=\"Saw\" val=\"100 %%\" />\n<SynthParamTuple name=\"VoiceCount\" val=\"4\" />\n"
+  "<SynthParamTuple name=\"AmpR\" val=\"2.5 ms\" />\n<SynthParamTuple name=\"GlobalArpPower\" val=\"%s\" />\n"
+  "</VObjectArray>\n<VObjectArray name=\"EffectNodes\">\n"
+  "<NodeStringState name=\"ArpNode\" effect_class=\"VArpeggiator2\">\n<VObjectArray name=\"effect_params\">\n"
+  "<EffectParamTuple name=\"ArpInputEnable\" val=\"on\" />\n<EffectParamTuple name=\"ArpRate\" val=\"1/16 note\" />\n"
+  "<EffectParamTuple name=\"ArpGateTime\" val=\"50.000000 %%\" />\n<EffectParamTuple name=\"ArpPriority\" val=\"Lowest\" />\n"
+  "<EffectParamTuple name=\"ArpMode\" val=\"Fwd\" />\n<EffectParamTuple name=\"ArpRange\" val=\"1\" />\n"
+  "</VObjectArray>\n</NodeStringState>\n</VObjectArray>\n</SynthPreset>\n";
+#define ALEN 44100
+/* hold keys 60 and 64 for a second; count the notes that start (the level rising past a mark after a quiet gap) */
+static int arp_notes(const char *power, int block, float *out) {
+  char x[2048]; int n = snprintf(x, sizeof x, ARP, power), starts = 0, quiet = 1;
+  solo *s = solo_new(44100); static float r[ALEN];
+  if (!s || solo_load(s, x, (size_t)n)) { solo_free(s); return -1; }
+  solo_note_on(s, 1, 64, 0.8); solo_note_on(s, 2, 60, 0.8);
+  for (int at = 0; at < ALEN; at += block) solo_render(s, out + at, r + at, ALEN - at < block ? ALEN - at : block);
+  solo_free(s);
+  for (int i = 64; i < ALEN; i += 32) {
+    double e = 0; for (int j = i - 64; j < i; j++) e += out[j] * out[j]; e = sqrt(e / 64);
+    if (quiet && e > 0.03) { starts++; quiet = 0; } else if (e < 0.003) quiet = 1;
+  }
+  return starts;
+}
+static void test_arp(void) {
+  static float a[ALEN], b[ALEN], c[ALEN];
+  int on = arp_notes("1.000000", 64, a), off = arp_notes("0.000000", 64, c);
+  char why[96]; snprintf(why, sizeof why, "solo: the arpeggiator page plays 8 notes a second at 120 BPM (%d), off: one sound (%d)", on, off);
+  check(on == 8 && off == 1, why);
+  arp_notes("1.000000", 1, b); int same = !memcmp(a, b, sizeof a);
+  arp_notes("1.000000", 300, b); same = same && !memcmp(a, b, sizeof a);
+  check(same, "solo: the arpeggio the same to the last bit in blocks of 1, 64 and 300 frames");
+}
+
 int main(void) {
   test_solo();
   test_rack();
   test_damaged();
+  test_arp();
   printf("solotest: %s\n", fails ? "FAILED" : "all passed");
   return fails ? 1 : 0;
 }

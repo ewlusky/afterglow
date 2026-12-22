@@ -149,7 +149,7 @@ if [ "$kind" != tsan ]; then
   # note, every cut of the file read or refused. How they sound is judged against the original on the owner's PC.
   # Not built into an app yet (apple/project.yml).
   # shellcheck disable=SC2086
-  $CC $FLAGS -I "$core" -o "$out/solotest" "$here/solotest.c" "$core"/solo/solo.c "$core"/solo/solo_patch.c "$core"/rack/*.c $LIBS
+  $CC $FLAGS -I "$core" -o "$out/solotest" "$here/solotest.c" "$core"/solo/solo.c "$core"/solo/solo_patch.c "$core"/rack/*.c "$core"/band/band_arp.c $LIBS
   # shellcheck disable=SC2086
   $RUN "$out/solotest" || fails=$((fails + 1))
   # The arpeggiator and step sequencer of those presets (band/band_arp.c) against its rules (band/arpeggiator.md):
