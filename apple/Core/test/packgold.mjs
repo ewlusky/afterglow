@@ -538,6 +538,9 @@ function waysZip() {
   add('Echo Linked', synthPreset({ ...BLIP, DelayEnabled: 1, LRLinkEnabled: 1, DelayLeft: 0.3, DelayRight: 0.5, FeedbackLeft: 0, FeedbackRight: 0.25, LevelLeft: 1, LevelRight: 0.5 }, AMP, { tags: 'Lead' }));
   add('Echo Steps', synthPreset({ ...BLIP, DelayEnabled: 1, DelayBPMSyncEnabled: 1, DelayLeft: 0.625, DelayRight: 0.875, LevelLeft: 1, LevelRight: 1 }, AMP, { tags: 'Lead' }));
   add('Half Room', synthPreset({ ...BLIP, 'Input 1 to Reverb': 1, 'Output gain to Reverb': 1, ReverbEnabled: 1, 'Reverb Size': 0.8, 'Reverb Damping': 0.3, 'Reverb Wet': 0.5, 'Reverb Pre Delay': 0.5 }, AMP, { tags: 'Lead' }));
+  // a chorus that does not move (depth 0): the dry gives way to 0.3, the wet one copy 14 ms in
+  add('Still Chorus', synthPreset({ 'OSC 1Enabled': 1, 'Amp EnvelopeSustain': 1, 'Filter 1Enabled': 0, ChorusEnabled: 1, 'Chorus Amount': 1, 'Chorus Depth': 0, 'Chorus Speed': 0, 'Chorus Width': 0,
+    'Input 1 to FX': 1, 'Output gain to FX': 1 }, AMP, { tags: 'Pad' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);

@@ -1225,7 +1225,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #ifdef AG_SYNTH_SLOTS
   if (s->pfx) {                                            /* a preset's own effects: the voice goes through its track's chain */
     const agb_pfx *p = &PFX[s->pfx - 1];
-    float *F = b->tfx[v->track] + o, pf = p->fx * sp * space_g, pd = p->dry;   /* (SPACE scales what they add, as it does the shared sends: none at 0) */
+    const float e = sp * space_g;                          /* (SPACE scales what they add, as it does the shared sends: none at 0) */
+    float *F = b->tfx[v->track] + o, pf = p->fx * e, pd = p->dry;
+    if (p->on & 1) pd *= 1.0f - 0.7f * p->ch_amt * p->ch_amt * f_clamp(e, 0.0f, 1.0f);   /* (the dry gives way to the chorus, here, where it is panned) */
     if (!b->tused[v->track]) { int nf = blk_sub * AG_SUB; for (i = 0; i < nf; i++) b->tfx[v->track][i] = 0; }
     for (i = 0; i < n; i++) { F[i] += y[i] * pf; y[i] *= pd; }
     b->tused[v->track] = 1; b->tp[v->track] = p;
@@ -1699,7 +1701,8 @@ void ag_click(int at, int accent) { ck_at = at < 0 ? 0 : at; ck_acc = accent; }
    is the synthesizer's as far as it is measured (noisier-handoff research/roli/notes/solstice-vs-our-equator-laws.md):
    the reverb eight damped combs into four all-passes a side (its decay with size, its pre-delay and its wet level
    squared as measured), the delay a line a side with its feedback and level (both straight), the chorus three taps on
-   one line a third of a turn apart, 14 ms in with depth widening it to 20, the dry giving way to it (0.3 at full). */
+   one line a third of a turn apart, 14 ms in, swinging 8 ms either way at full depth, at 0.1 + 0.9 speed Hz; the dry
+   giving way to it as 1 - 0.7 amount^2, the wet coming up as amount (1.3 - 0.3 amount). */
 #define PD_N (1 << 18)                                     /* the delay's line: 5.4 s at 48 kHz */
 #define PR_N 10240                                         /* the reverb's pre-delay: 0.1 s at up to 96 kHz */
 #define PC_N 4096                                          /* the chorus's line: 40 ms at up to 96 kHz */
@@ -1742,14 +1745,14 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
     if (T->live <= 0 || !T->p) continue;
     T->live -= AG_SUB;
     const agb_pfx *p = T->p;
-    float xf[AG_SUB], cl[AG_SUB], cr[AG_SUB];
+    float xf[AG_SUB], cl[AG_SUB], cr[AG_SUB], bs[AG_SUB];   /* (bs: the dry as the chain passes it on) */
     for (int k = 0; k < AG_SUB; k++) {
       xf[k] = in ? (b0->tused[t] ? b0->tfx[t][o + k] : 0.0f) + (b1->tused[t] ? b1->tfx[t][o + k] : 0.0f) : 0.0f;
     }
     {                                                      /* the chorus, then the delay */
       if (p->on & 1) {
-        const float hz = 0.1f + 0.9f * p->ch_speed, sw = 0.003f * p->ch_depth * SR, mid = (0.014f + 0.003f * p->ch_depth) * SR;
-        const float off = 0.5f * p->ch_width * p->ch_width * p->ch_width, amt = 1.2f * p->ch_amt * (1.0f / 3.0f), dr0 = 1.0f - 0.7f * p->ch_amt;
+        const float a = p->ch_amt, hz = 0.1f + 0.9f * p->ch_speed, sw = 0.008f * p->ch_depth * SR, mid = (0.014f + 0.0015f * p->ch_depth) * SR;
+        const float off = 0.5f * p->ch_width * p->ch_width * p->ch_width, amt = a * (1.3f - 0.3f * a) * (1.0f / 3.0f), dr0 = 1.0f - 0.7f * a * a;
         const float ah = 1.0f - 2.0f * 3.14159265f * 72.0f * ISR, al = 1.0f - f_exp2(-2.0f * 3.14159265f * 2100.0f * ISR * 1.442695f);
         float ph = T->cph, hx = T->hp_x, hy = T->hp_y, ly = T->lp_y; int w = T->cw;
         for (int k = 0; k < AG_SUB; k++) {
@@ -1765,11 +1768,11 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
             float a1 = T->cbuf[i1 & (PC_N - 1)], a2 = T->cbuf[i2 & (PC_N - 1)];
             sl += a1 + (T->cbuf[(i1 + 1) & (PC_N - 1)] - a1) * f1; sr += a2 + (T->cbuf[(i2 + 1) & (PC_N - 1)] - a2) * f2;
           }
-          cl[k] = x * dr0 + sl * amt; cr[k] = x * dr0 + sr * amt;
+          bs[k] = x * dr0; cl[k] = bs[k] + sl * amt; cr[k] = bs[k] + sr * amt;
           w = (w + 1) & (PC_N - 1);
         }
         T->cph = ph; T->hp_x = snap0(hx); T->hp_y = snap0(hy); T->lp_y = snap0(ly); T->cw = w;
-      } else for (int k = 0; k < AG_SUB; k++) cl[k] = cr[k] = xf[k];
+      } else for (int k = 0; k < AG_SUB; k++) bs[k] = cl[k] = cr[k] = xf[k];
       if (p->on & 2) {
         float *c2[2] = { cl, cr };
         int w = T->dw;
@@ -1823,7 +1826,7 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
       }
       T->pw = pw;
     }
-    for (int k = 0; k < AG_SUB; k++) { dl[k] += cl[k] - xf[k]; dr[k] += cr[k] - xf[k]; }   /* (what comes in is the voice's own, heard already) */
+    for (int k = 0; k < AG_SUB; k++) { dl[k] += cl[k] - bs[k]; dr[k] += cr[k] - bs[k]; }   /* (only what the chain adds: the voice's dry is heard already) */
   }
 }
 #endif

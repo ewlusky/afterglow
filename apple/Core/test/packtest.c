@@ -617,12 +617,12 @@ static void ways(const char *dir)
   enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_LP24 = 2, F_HP = 4, F_LAD12 = 5, F_LAD24 = 6, F_LHP12 = 7, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
          D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_ATK = 16, D_REL = 18, D_E2 = 19, D_SUS = 24 };
   enum { R_CUT, R_RES, R_KTRK, R_A = 4, R_D, R_S, R_R, R_D2 = 9, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
-  enum { WAYS = 52 };
+  enum { WAYS = 53 };
   static const char *const NAMES[WAYS] = { "Two Gates", "Side Door", "Side By Side", "Other Way", "Off Switch", "Ring Bell", "Soft Hiss", "Breath", "Dull Breath",
     "Late Press", "Held Open", "Wobble", "Slide Rel", "Slide Abs", "Other Envelope", "Hold Me", "Two Layers", "Gate", "Once", "Round", "Full", "Late Hold", "Knob Loop",
     "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off", "Pitch Drop",
     "Ladder Low", "Ladder High", "No Ladder", "In Time", "Free Time", "Own Echo", "Own Room", "Own Chorus", "Echo Unsent", "SV Low", "SV Low 24", "Echo In Time", "Echo Linked",
-    "Echo Steps", "Half Room" };
+    "Echo Steps", "Half Room", "Still Chorus" };
   const uint8_t *r[WAYS], *y[WAYS];
   do_zip(dir, "Synth Ways.zip"); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
@@ -909,9 +909,9 @@ static void ways(const char *dir)
     glow_config cfg = { 48000.0f, 0, 0 };
     glow *g = glow_open(&cfg);
     int put = g != 0;
-    for (int i = 0; i < 4 && put; i++) {
+    for (int i = 0; i < 5 && put; i++) {
       const char *why = 0; glow_made m;
-      glow_sound *snd = glow_pack_prepare(zip, named(p, NAMES[i < 3 ? 42 + i : 51]), 128.0 * 1048576, 0, 0, &m, &why);
+      glow_sound *snd = glow_pack_prepare(zip, named(p, NAMES[i < 3 ? 42 + i : 48 + i]), 128.0 * 1048576, 0, 0, &m, &why);
       put = snd && glow_put(g, i, snd);
     }
     float *L = (float *)malloc(4 * 48000 * sizeof *L), *Rt = (float *)malloc(4 * 48000 * sizeof *Rt);
@@ -932,10 +932,26 @@ static void ways(const char *dir)
       for (int i = 48000; i < 96000; i++) { lr += (double)L[i] * Rt[i]; ll += (double)L[i] * L[i]; rr += (double)Rt[i] * Rt[i]; }
       double corr = lr / sqrt(ll * rr + 1e-30);
       OK(ll > 0 && corr < 0.9 && corr > -0.9, "Own Chorus on an engine: at full width its two sides differ (correlation %.3f)", corr);
+      {                                                    /* the dry that gives way to it stays the dry, at any SPACE */
+        float *L0 = (float *)malloc(4 * 48000 * sizeof *L0), *R0 = (float *)malloc(4 * 48000 * sizeof *R0);
+        float *L1 = (float *)malloc(4 * 48000 * sizeof *L1), *R1 = (float *)malloc(4 * 48000 * sizeof *R1);
+        double a0 = 0, a1 = 0, a2 = 0;
+        if (L0 && R0 && L1 && R1) {                        /* (Still Chorus does not move: a sine and one copy of it 14 ms on, the dry 0.3 from the middle on) */
+          glow_set(g, GS_SPACE, 0, 0); capture(g, B + 4, 69, 2.5, 3.0, L0, R0);
+          glow_set(g, GS_SPACE, 0, 0.5f); capture(g, B + 4, 69, 2.5, 3.0, L1, R1);
+          glow_set(g, GS_SPACE, 0, 1); capture(g, B + 4, 69, 2.5, 3.0, L, Rt);
+          a0 = rms_at(L0, 1, 2); a1 = rms_at(L1, 1, 2) / (a0 + 1e-30); a2 = rms_at(L, 1, 2) / (a0 + 1e-30);
+        }
+        const double ph = 2 * PT_PI * 440 * 0.014, w1 = sqrt(0.09 + 1 + 0.6 * cos(ph)), w2 = sqrt(0.09 + 4 + 1.2 * cos(ph));
+        OK(L0 && R0 && L1 && R1 && near(a1, w1, 0.04 * w1) && near(a2, w2, 0.04 * w2),
+           "Still Chorus: beside the dry alone, %.3f in the middle and %.3f at full SPACE (a sine and its copy 14 ms on, the dry given way to 0.3 and never turned over: %.3f, %.3f)", a1, a2, w1, w2);
+        free(L0); free(R0); free(L1); free(R1);
+        glow_set(g, GS_SPACE, 0, 0.5f);
+      }
       glow_set(g, GS_SPACE, 0, 0);
       capture(g, B, 60, 0.05, 3.0, L, Rt);
       OK(rms_at(L, 0.48, 0.56) < 0.002 * rms_at(L, 0, 0.05) && rms_at(L, 0, 0.05) > 0.005, "and with SPACE at nothing, Own Echo is the blip alone (%.4f; at 0.5 s %.6f), as the shared effects are then none", rms_at(L, 0, 0.05), rms_at(L, 0.48, 0.56));
-    } else OK(0, "the four with their own effects are made ready and put in slots");
+    } else OK(0, "the five with their own effects are made ready and put in slots");
     free(L); free(Rt);
     if (g) glow_close(g);
   }
