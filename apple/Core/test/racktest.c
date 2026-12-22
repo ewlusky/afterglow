@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn as measured. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured, RingMod's Drive curve. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -287,6 +287,23 @@ static void laws(void) {
     snprintf(what, sizeof what, "FreqShift's quarter turn as measured: %.2f / %.2f / %.2f degrees at 1 kHz / C4 / 100 Hz, within %.3f of 90 above, sizes %.4f to %.4f",
              at[0], at[1], at[2], worst, low, high);
     check(fabs(at[0] - 68.53) < 0.1 && fabs(at[1] - 23.99) < 0.1 && fabs(at[2] - 9.40) < 0.1 && worst < 0.5 && low > 0.999 && high < 1.001, what);
+  }
+  /* RingMod's Drive curve, as measured: softer than tanh (14 dB on a steady 0.2 gives 0.8187, tanh 0.7625), flat at
+   * 0.9963 from 1.753 up; the wave at 0.5 carries it */
+  {
+    double rate = 88200; int n = (int)(0.2 * rate);
+    float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int pass = 0; pass < 2; pass++) {
+      double in = pass ? 1.0 : 0.2, want = pass ? 0.4981623 : 0.4093318, top = 0;
+      rack *r = with(rate, "RingMod", "VRingModS", "Drive=14 dB");
+      for (int i = 0; i < n; i++) l[i] = rr[i] = (float)in;
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = n / 2; i < n; i++) if (fabsf(ol[i]) > top) top = fabsf(ol[i]);
+      snprintf(what, sizeof what, "RingMod Drive 14 dB: a steady %.1f swings to %.4f (want %.4f)", in, top, want);
+      check(fabs(top - want) < 1e-3, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
   }
   /* the noise gate, as measured: it opens where the key's peak reaches 0.3318 x Threshold + 0.1 dB (-60: -19.8 dB) */
   {

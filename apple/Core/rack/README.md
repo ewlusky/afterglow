@@ -63,7 +63,8 @@ Every rate goes as Speed / 50 %, and the waves run on the song's clock (their pl
 rate as if they set out at song time 0), so `rack_song` places them and they count on by themselves. The NoiseGate
 opens where its key's peak reaches 0.3318 x Threshold + 0.1 dB (a third of the written scale), and its gain and its
 detector both fall 54.4 dB in the written Release. The ring modulator's wave is at 0.5 and set out 0.917 s before the
-song's start; the frequency shifter moves a tone by C4 x (2^(st/12) - 1) Hz either way. Its quarter turn, read as
+song's start, 3 degrees behind; its Drive's curve is softer than tanh (u - 0.20 u^3 for small u) and flat at 1 from
+u = 1.75 (three level ramps), and its triangle stands 0.771 of a turn on from its sine (judge -25 -> -35 dB); the frequency shifter moves a tone by C4 x (2^(st/12) - 1) Hz either way. Its quarter turn, read as
 poles and zeros from a saw at 0 st (-81 dB), is two rows of three all-passes in z^-2, one row a frame later than the
 other (a half-band pair): a true quarter turn only from about 3 kHz up and 24 degrees at C4, which is why a low
 tone keeps a strong mirror line. Its wave stands an eighth of a turn in at song time 0, so at 0 st the output is half
@@ -125,7 +126,7 @@ right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the com
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-check numbers, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, Amber Formants' band, the shifter's quarter
+check numbers, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, Amber Formants' band, RingMod's Drive curve, the shifter's quarter
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps

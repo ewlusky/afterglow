@@ -363,6 +363,14 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
  * is f x 1.417 s to within 0.007 rad, as if it set out at 0 that long before; the lab's song stands at 0.5 s there,
  * so such waves are placed from the song's clock plus 0.917 s, then count on by themselves. */
 #define RING_T0 0.91696
+#define RING_UC 1.75303   /* where the curve's top is */
+#define RING_TOP 0.9963246
+#ifndef RING_TRI
+#define RING_TRI 0.771   /* measured: the triangle stands 0.771 of a turn on from the sine (one take, -33 dB) */
+#endif
+#ifndef RING_P0
+#define RING_P0 (-0.0082)   /* measured: the sine stands 3 degrees behind f x 1.417 s (six takes, within 0.007 rad) */
+#endif
 
 /* ================================================================= FreqShift ================================= */
 /* Every part of the sound moved by the same number of Hz: the sound and a copy a quarter turn ahead of it, each times
@@ -439,12 +447,19 @@ RK_FITS(ring_st);
 static inline double noise(unsigned *seed) { *seed = *seed * 1664525u + 1013904223u; return (double)(int)(*seed) / 2147483648.0; }
 static inline double shape(int mode, double ph) {
   switch (mode) {
-    case 1: return ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4;
+    case 1: ph += RING_TRI; ph -= floor(ph); return ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4;
     case 2: return 2 * ph - 1;
     case 3: return ph < 0.5 ? 1 : -1;
     case 4: { double t = 2 * ph - 1; return 1 - 2 * t * t; }             /* parabola */
     default: return sin(TWO_PI * ph);
   }
+}
+/* Drive's curve, measured (three level ramps at Drive 0, 6 and 14 dB, the line at twice C4 against the input's): softer
+ * than tanh (u - 0.20 u^3 for small u), flat at 1 from u = 1.75; this rational form fits every window to 0.0014 */
+static inline double ring_curve(double u) {
+  double s = u * u;
+  if (s > RING_UC * RING_UC) return u > 0 ? RING_TOP : -RING_TOP;
+  return u * (1 - 0.04448 * s) / (1 + 0.16888 * s);
 }
 static void ring_set(rk_place *p) {
   ring_st *s = RK_ST_OF(ring_st, p);
@@ -453,7 +468,7 @@ static void ring_set(rk_place *p) {
 }
 static void ring_place(rk_place *p, ring_st *s) {
   double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + RING_T0, f = s->inc * p->rate;
-  s->ph = fmod(f * t, 1.0) - s->inc; if (s->ph < 0) s->ph += 1.0;
+  s->ph = fmod(f * t + RING_P0, 1.0) - s->inc; if (s->ph < 0) s->ph += 1.0;
   s->placed = 1;
 }
 static void ring_start(rk_place *p) { ring_st *s = RK_ST_OF(ring_st, p); s->seed = 22222u; s->placed = 0; ring_set(p); }
@@ -469,7 +484,7 @@ static void ring_run(rk_place *p, float *l, float *r, int n) {
       s->pink[0] = 0.99765 * s->pink[0] + w * 0.0990460; s->pink[1] = 0.96300 * s->pink[1] + w * 0.2965164; s->pink[2] = 0.57000 * s->pink[2] + w * 1.0526913;
       c = 0.25 * (s->pink[0] + s->pink[1] + s->pink[2] + w * 0.1848);
     } else c = shape(s->mode, s->ph);
-    l[i] = (float)(0.5 * c * tanh(s->drive * l[i])); r[i] = (float)(0.5 * c * tanh(s->drive * r[i]));
+    l[i] = (float)(0.5 * c * ring_curve(s->drive * l[i])); r[i] = (float)(0.5 * c * ring_curve(s->drive * r[i]));
   }
 }
 const rk_fx rk_fx_ringmod = { "RingMod", "VRingModS", ringmod_ctl, M_N, ring_start, ring_set, ring_run, 0 };
