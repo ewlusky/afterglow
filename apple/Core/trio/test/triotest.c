@@ -1,0 +1,420 @@
+/* triotest.c - TRIO on made-up presets: what the lab measured on the original, held as checks.
+ *   triotest        every check; exit 0 when all pass
+ * Each preset is written here, a few values over the lab's base (one sawtooth, the amp at -24 dB and +12 dB, no
+ * filters, no effects): no preset of anyone's pack is in here. A check names the law it holds (trio.c, trio_move.h).
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+#include "../trio.h"
+#include "../trio_int.h"
+#include "../trio_move.h"
+#include "../trio_filter.h"
+#include "../trio_shaper.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *const BASE[][2] = {
+  { "VoiceCount", "1" }, { "UnisonCount", "1" }, { "OscPitch", "+0.0000 st" }, { "OscFine", "+0.0000 st" },
+  { "Amp", "-24.0000 dB" }, { "Level", "12.0000 dB" }, { "Pan", "C" },
+  { "AmpA", "2.5 ms" }, { "AmpD", "1 s" }, { "AmpS", "100 %" }, { "AmpR", "5 ms" }, { "AmpMode", "Exp" },
+  { "GlobalFxPower", "0" }, { "MasterVolume", "0.0000 dB" },
+  { "Osc1Scale", "1 hm" }, { "Osc1Wave", "50 %" }, { "Osc1Sin", "off" }, { "Osc1Reset", "on" }, { "Osc1Level", "100 %" },
+  { "Osc1Mix", "0 %" }, { "Osc1Key", "100 %" },
+  { "Osc1FM2", "0 %" }, { "Osc2Scale", "1 hm" }, { "Osc2Wave", "0 %" }, { "Osc2Sin", "on" }, { "Osc2Level", "0 %" }, { "Osc3Wave", "0 %" }, { "Osc3Sin", "on" }, { "Osc3Level", "0 %" },
+  { "Osc3Scale", "1 hm" }, { "Filt1Fm3", "0 %" },
+  { "Filt1Pwr", "off" }, { "Filt1Mode", "L4:Svf" }, { "Filt1Res", "0 %" }, { "Filt1Drive", "0.0000 dB" }, { "Filt1Scale", "+0.0000 st" },
+  { "Filt1Key", "0 %" }, { "Filt2Pwr", "off" }, { "Mix1Wet", "100 %" }, { "Mix1Dry", "0 %" }, { "Mix2Wet", "100 %" }, { "Mix2Dry", "0 %" },
+};
+#define NBASE (int)(sizeof BASE / sizeof *BASE)
+#define RATE 44100
+#define MAXN (RATE * 4)
+
+static int fails, checks;
+static void check(int ok, const char *what, const char *law, double got) {
+  checks++;
+  if (!ok) fails++;
+  printf("%s %-58s %-34s (%.4g)\n", ok ? "ok  " : "FAIL", what, law, got);
+}
+
+/* a preset: the base with some values changed, "Name=value;Name=value" */
+static char *preset(const char *changes) {
+  static char xml[16384]; size_t n = 0;
+  n += (size_t)snprintf(xml + n, sizeof xml - n, "<SynthPreset version=\"2.0.0.0\"><SynthStringState name=\"synth_state\"><Cypher2>\n");
+  for (int i = 0; i < NBASE; i++) {
+    const char *v = BASE[i][1], *c = changes; char mine[96];
+    size_t ln = strlen(BASE[i][0]);
+    while (c && *c) {                                    /* a change of this name wins */
+      const char *e = strchr(c, ';'); size_t len = e ? (size_t)(e - c) : strlen(c);
+      if (len > ln && !strncmp(c, BASE[i][0], ln) && c[ln] == '=') { snprintf(mine, sizeof mine, "%.*s", (int)(len - ln - 1), c + ln + 1); v = mine; break; }
+      c = e ? e + 1 : 0;
+    }
+    n += (size_t)snprintf(xml + n, sizeof xml - n, "  <SynthParamTuple name=\"%s\" val=\"%s\" />\n", BASE[i][0], v);
+  }
+  for (const char *c = changes; c && *c; ) {             /* a change of a name the base lacks (slots, Maths, ramp) is added */
+    const char *e = strchr(c, ';'), *q = strchr(c, '='); size_t len = e ? (size_t)(e - c) : strlen(c); int known = 0;
+    if (q && q < c + len) {
+      for (int i = 0; i < NBASE; i++) if (strlen(BASE[i][0]) == (size_t)(q - c) && !strncmp(c, BASE[i][0], (size_t)(q - c))) known = 1;
+      if (!known) n += (size_t)snprintf(xml + n, sizeof xml - n, "  <SynthParamTuple name=\"%.*s\" val=\"%.*s\" />\n", (int)(q - c), c, (int)(len - (size_t)(q - c) - 1), q + 1);
+    }
+    c = e ? e + 1 : 0;
+  }
+  snprintf(xml + n, sizeof xml - n, "</Cypher2></SynthStringState></SynthPreset>\n");
+  return xml;
+}
+
+/* one note (channel 2, key, full strike) from `on` to `off` seconds, rendered for `secs`, the left side */
+static float *play(const char *changes, int key, double on, double off, double secs, int *unknown) {
+  static float out[MAXN], r[MAXN];
+  const char *xml = preset(changes); trio *t = trio_new(RATE); int n = (int)(secs * RATE), at = 0, a = (int)(on * RATE), b = (int)(off * RATE);
+  if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the preset did not load: %s\n", changes); exit(1); }
+  if (unknown) *unknown = trio_unknown(t);
+  if (n > MAXN) n = MAXN;
+  while (at < n) {
+    int m = n - at;
+    if (at < a && a - at < m) m = a - at;
+    else if (at < b && b - at < m) m = b - at;
+    if (at == a) trio_note_on(t, 1, key, 1.0);
+    if (at == b) trio_note_off(t, 1, key, 0.5);
+    if (m > 512) m = 512;
+    trio_render(t, out + at, r + at, m); at += m;
+  }
+  trio_free(t);
+  return out;
+}
+
+/* the size of the overtone h of f over whole turns around time `at` (a single-bin DFT, two sides) */
+static double part(const float *x, double f, double at, int turns) {
+  int len = (int)(turns * RATE / f + 0.5), i0 = (int)(at * RATE) - len / 2; double re = 0, im = 0;
+  for (int i = 0; i < len; i++) { double w = 2 * 3.14159265358979 * f * (i0 + i) / RATE; re += x[i0 + i] * cos(w); im += x[i0 + i] * sin(w); }
+  return 2 * sqrt(re * re + im * im) / len;
+}
+static double mean(const float *x, double t0, double t1) {
+  int a = (int)(t0 * RATE), b = (int)(t1 * RATE); double s = 0;
+  for (int i = a; i < b; i++) s += x[i];
+  return s / (b - a);
+}
+static double db(double a, double b) { return 20 * log10(a / b); }
+/* the frequency around time `at`, from the rising zero crossings within `win` seconds */
+static double freq(const float *x, double at, double win) {
+  int a = (int)((at - win / 2) * RATE), b = (int)((at + win / 2) * RATE), k = 0; double first = 0, last = 0;
+  for (int i = a; i < b; i++) if (x[i] < 0 && x[i + 1] >= 0) { double z = i + x[i] / (x[i] - x[i + 1]); if (!k++) first = z; last = z; }
+  return k > 1 ? (k - 1) * RATE / (last - first) : 0;
+}
+static const double A4 = 440, C5 = 523.2511306;
+#define LAW_C4_HZ 261.6255653
+
+int main(void) {
+  static float keep[MAXN];
+  int unknown = -1; float *x;
+
+  /* the reader */
+  x = play("", 69, 0.1, 1.5, 2.0, &unknown);
+  check(unknown == 0, "the made-up base preset is read whole", "trio_patch.c", unknown);
+  {
+    int quiet = 1, finite = 1;
+    for (int i = 0; i < (int)(0.1 * RATE); i++) if (x[i] != 0) quiet = 0;
+    for (int i = 0; i < 2 * RATE; i++) if (!isfinite(x[i])) finite = 0;
+    check(quiet, "silent before the note", "", quiet);
+    check(finite, "every sample a number", "", finite);
+  }
+  /* pitch: key 69 is A 440 */
+  {
+    double p = part(x, A4, 0.8, 40), lo = part(x, A4 * 0.95, 0.8, 40), hi = part(x, A4 * 1.05, 0.8, 40);
+    check(p > 10 * lo && p > 10 * hi, "key 69 sounds at 440 Hz", "", p);
+    /* a sawtooth's overtones fall as 1/n: the second is half the first (-6.02 dB) */
+    check(fabs(db(part(x, 2 * A4, 0.8, 40), p) + 6.02) < 0.3, "the saw's second overtone 6 dB under the first", "trio_osc.h", db(part(x, 2 * A4, 0.8, 40), p));
+    /* LAW start: the wave stands one size low and a cut of its own lets it back up (time constant about 58 ms) */
+    {
+      double size = p * 3.14159265358979 / 2;            /* a saw's peak, from its first overtone (2/pi of it) */
+      double m2 = mean(x, 0.1 + 0.0025, 0.1 + 0.0025 + 1 / A4), m1 = mean(x, 1.0, 1.0 + 40 / A4);
+      check(m2 < -0.85 * size && m2 > -1.0 * size, "the note starts one wave size low", "LAW start (trio.c)", m2 / size);
+      check(fabs(m1) < 0.06 * size, "and is back at the middle a second later", "LAW start (trio.c)", m1 / size);
+    }
+    /* after the release (5 ms) the sound is exactly nothing: no tail of the note-start cut */
+    {
+      int zero = 1;
+      for (int i = (int)(1.53 * RATE); i < 2 * RATE; i++) if (x[i] != 0) zero = 0;
+      check(zero, "nothing at all once the release is over", "LAW start (trio.c)", zero);
+    }
+    memcpy(keep, x, sizeof(float) * 2 * RATE);
+  }
+  /* the same twice is the same */
+  {
+    int same = 1;
+    x = play("", 69, 0.1, 1.5, 2.0, 0);
+    for (int i = 0; i < 2 * RATE; i++) if (x[i] != keep[i]) same = 0;
+    check(same, "a second render is the same to the last bit", "", same);
+  }
+  /* LAW out: the oscillator's Out fader is straight, 10 % = -20 dB */
+  {
+    double full = part(keep, A4, 0.8, 40), d;
+    x = play("Osc1Level=10 %", 69, 0.1, 1.5, 2.0, 0); d = db(part(x, A4, 0.8, 40), full);
+    check(fabs(d + 20) < 0.1, "Out 10 % is 20 dB under Out 100 %", "LAW out (trio.c)", d);
+    /* the amp: +6 dB on Amp is twice the size, and so on up to +17 dB */
+    x = play("Amp=-18.0000 dB", 69, 0.1, 1.5, 2.0, 0); d = db(part(x, A4, 0.8, 40), full);
+    check(fabs(d - 6) < 0.05, "Amp -18 dB is 6 dB over Amp -24 dB", "", d);
+    x = play("Amp=17.0000 dB", 69, 0.1, 1.5, 2.0, 0); d = db(part(x, A4, 0.8, 40), full);
+    check(fabs(d - 41) < 0.05, "Amp +17 dB is 41 dB over -24 dB (no clipping)", "", d);
+  }
+  /* LAW env Linear: a straight line over the stage's time, the sustain a straight part of the height */
+  {
+    double top, d;
+    x = play("AmpMode=Linear;AmpS=0 %", 72, 0.1, 1.5, 2.0, 0); top = part(x, C5, 0.105, 4);
+    d = part(x, C5, 0.1025 + 0.5, 8) / top;
+    check(fabs(d - 0.5) < 0.02, "Linear decay is half way down at half its time", "LAW env Linear", d);
+    x = play("AmpMode=Linear;AmpS=25 %;AmpD=100 ms", 72, 0.1, 1.5, 2.0, 0);
+    d = part(x, C5, 0.8, 40) / part(x, C5, 0.105, 4);
+    check(fabs(d - 0.25) < 0.01, "Linear sustain 25 % is a quarter of the height", "LAW env sustain", d);
+  }
+  /* LAW env, the curved shapes: each a curve along the straight way (trio_move.h) */
+  {
+    double top, d;
+    x = play("AmpMode=Cubic;AmpS=0 %", 72, 0.1, 1.8, 2.0, 0); top = part(x, C5, 0.105, 4);
+    d = part(x, C5, 0.1025 + 1.0, 8) / top;
+    check(fabs(d - 0.125) < 0.006, "Cubic decay is at 1/8 at the end of its time", "LAW env Cubic", d);
+    x = play("AmpMode=Cubic;AmpA=500 ms", 72, 0.1, 1.8, 2.0, 0); top = part(x, C5, 1.0, 40);
+    d = part(x, C5, 0.1 + 0.125, 4) / top;
+    check(fabs(d - 0.875) < 0.01, "Cubic attack 500 ms is at 7/8 at 125 ms", "LAW env Cubic", d);
+    d = part(x, C5, 0.1 + 0.26, 4) / top;
+    check(fabs(d - 1) < 0.005, "and at the top half way", "LAW env Cubic", d);
+    x = play("AmpMode=Natural;AmpR=1 s", 72, 0.1, 0.5, 2.0, 0); top = part(x, C5, 0.45, 20);
+    d = part(x, C5, 0.5 + 1.2, 8) / top;
+    check(fabs(d - 0.8 / 6) < 0.004, "Natural release ends in a straight tail, (2 - x)/6", "LAW env Natural", d);
+    x = play("AmpMode=Exp;AmpR=1 s", 72, 0.1, 0.5, 2.0, 0); top = part(x, C5, 0.45, 20);
+    d = 20 * log10(part(x, C5, 0.5 + 0.5, 8) / top);
+    check(fabs(d + 16.16) < 0.3, "Exp release is 16.2 dB down half way", "LAW env Exp", d);
+    /* the code reader's numbers (trio-lab `questions/cypher2-q7-answer.md`): the curves, and the blocks of the take
+       `env Natural sustain 10` (A 2.5 ms, D 100 ms, S 10 %), whose first seven after the key are cut as below */
+    { static const double Q[4] = { 0.05, 0.25, 0.5, 0.75 }, X[5] = { 0.05, 0.25, 0.5, 1, 1.5 };
+      static const double RISE[3][4] = { { 0.0682, 0.3646, 0.75, 0.9271 }, { 0.2710, 0.8750, 1, 1 }, { 0.1555, 0.6078, 0.8875, 0.9859 } };
+      static const double FALL[3][5] = { { 0.9567, 0.7604, 0.5, 0.1667, 0.0833 }, { 0.9269, 0.6699, 0.4219, 0.1250, 0.0156 }, { 0.8643, 0.4467, 0.1547, 0.0125, 0.0016 } };
+      static const int M[3] = { EM_NATURAL, EM_CUBIC, EM_EXP }, L[7] = { 64, 64, 64, 64, 64, 46, 30 };
+      static const double B[7] = { 0.42686, 0.81457, 0.97916, 1, 0.99391, 0.98949, 0.98659 };
+      double worst = 0; tr_env e;
+      for (int m = 0; m < 3; m++) {
+        for (int i = 0; i < 4; i++) worst = fmax(worst, fabs(tr_env_rise(M[m], Q[i], 0) - RISE[m][i]));
+        for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(tr_env_fall(M[m], X[i]) - FALL[m][i]));
+      }
+      check(worst < 0.00006, "the envelope's shapes give the reader's rises and falls", "LAW env shapes", worst);
+      memset(&e, 0, sizeof e); tr_env_gate(&e, 1, 0); worst = 0;
+      for (int i = 0; i < 7; i++) { tr_env_run(&e, L[i] / 88200.0, 0.0025, 0.1, 0.1, 1); worst = fmax(worst, fabs(e.y[EM_NATURAL] - B[i])); }
+      check(worst < 0.000006, "a block at a time, the top at a block's end, the decay from the next", "LAW env blocks", worst); }
+  }
+  /* LAW ramp clock, LAW ramp trans, LAW maths, LAW slot past the end, LAW curve (trio_move.h, trio.c): a sine moved by a
+   * +12 st slot, its pitch read as the slot's way (octaves) */
+  {
+    const char *sine = "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;RampDelay=0 ms;RampRise=2 s;RampMultiplier=100 %;RampLoop=off";
+    char c[512]; double w;
+#define WAY(at) (log2(freq(x, (at), 0.03) / LAW_C4_HZ))
+    snprintf(c, sizeof c, "%s;ModSource0=Ramp+", sine); x = play(c, 60, 0.1, 2.5, 2.6, 0);
+    w = WAY(0.1 + 1.6); check(fabs(w - 0.9) < 0.01, "a 2 s ramp is at 0.9 after 1.6 s (its clock runs 9/8)", "LAW ramp clock", w);
+    w = WAY(0.1 + 1.95); check(fabs(w - 1) < 0.005, "and at the top after 1.78 s", "LAW ramp clock", w);
+    snprintf(c, sizeof c, "%s;ModSource0=RampTrans", sine); x = play(c, 60, 0.1, 2.5, 2.6, 0);
+    w = WAY(0.1 + 0.889); check(fabs(w - 0.125) < 0.01, "RampTrans half way up the ramp is (1 - 1/2)^3", "LAW ramp trans", w);
+    snprintf(c, sizeof c, "%s;ModSource0=Maths1\xc2\xb1;Maths1Mode=Sum;AuxModSource0=Ramp+;AuxModSource1=1", sine); x = play(c, 60, 0.1, 2.5, 2.6, 0);
+    w = WAY(0.1 + 1.95); check(fabs(w - 2) < 0.01, "Maths Sum is not clamped: ramp plus one moves a +12 st slot two octaves", "LAW maths", w);
+    snprintf(c, sizeof c, "%s;ModSource0=Maths1\xc2\xb1;Maths1Mode=Quantize A by 2p6B;AuxModSource0=Ramp+;AuxModSource1=1;Maths1Scale2=50 %%", sine);
+    x = play(c, 60, 0.1, 2.5, 2.6, 0);
+    w = WAY(0.1 + 0.8); check(fabs(w - 0.375) < 0.01, "Quantize by B 0.5 steps down in eighths (ramp 0.45: 3/8)", "LAW maths", w);
+    x = play("Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+120.0000 st;ModSource0=Perf1+;Perf1=50 %", 24, 0.1, 0.6, 0.7, 0);
+    w = log2(freq(x, 0.4, 0.03) / (LAW_C4_HZ / 8)); check(fabs(w - 3) < 0.01, "a +120 st slot reaches only the pitch's end, 72 st (half way: 36)", "LAW slot past the end", w);
+#undef WAY
+    { static const double want[5] = { 0.49996, 0.99968, 1.99744, 3.97960, 7.83865 }; double worst = 0;    /* the reader's numbers, x 2 for our unit */
+      for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(tr_comb_P(0.05 * (1 << i) * 0.5) / 0.05 - want[i]));
+      check(worst < 0.00001, "the amp's bend gives the code reader's numbers", "LAW amp bend", worst); }
+    /* the LFO gives the code reader's numbers (trio-lab `questions/cypher2-q4-answer.md`, its last tables) */
+    { static const double W[5] = { -0.9, -0.5, 0, 0.25, 0.9 }, K[5] = { -19.85055, -3.51651, 0.01, 1.50655, 19.85055 };
+      static const double T[5] = { 0.1, 0.25, 0.5, 0.75, 0.9 }, V[5][5] = { { 0.7474, 0.9679, 0.9990, 1, 1 },
+        { 0.2371, 0.4999, 0.7718, 0.9196, 0.9736 }, { 0.1001, 0.2504, 0.5012, 0.7524, 0.9033 },
+        { 0.0599, 0.1620, 0.3724, 0.6456, 0.8469 }, { 0, 0, 0.0010, 0.0321, 0.2526 } };
+      double worst = 0;
+      for (int i = 0; i < 5; i++) {
+        double k = tr_lfo_k(W[i]); worst = fmax(worst, fabs(k - K[i]) / 100);
+        for (int j = 0; j < 5; j++) worst = fmax(worst, fabs(tr_lfo_bend(T[j], k) - V[i][j]));
+      }
+      check(worst < 0.0001, "the LFO's Width gives the reader's k and bends", "LAW lfo width", worst); }
+    { static const double AV[5] = { 0.05, 0.2, 0.4, 0.6, 0.9 }, AS[5] = { 0.1282, 0.5903, 0.2620, -0.2620, -0.2620 }, AC[5] = { 0.5903, 0.1282, -0.4097, -0.4097, 0.4097 };
+      tr_lfo l; double worst = 0;
+      tr_lfo_load(&l);
+      for (int i = 0; i < 5; i++) worst = fmax(worst, fmax(fabs(tr_lfo_shape(&l, 0, LF_ARCS, AV[i], 0) - AS[i]), fabs(tr_lfo_shape(&l, 0, LF_ARCC, AV[i], 0) - AC[i])));
+      check(worst < 0.0001, "the arcs give the reader's numbers", "LAW lfo shapes", worst); }
+    { static const double WH[8] = { 0.99164, 0.85054, 0.19348, 0.14935, -0.45051, 0.39402, -0.00717, -0.57044 };
+      static const double PK[8] = { 0.36844, 0.26689, 0.02740, -0.16693, 0.27203, 0.25727, -0.06837, 0.11937 };
+      static const double BR[8] = { 0.09916, 0.18422, 0.20357, 0.21850, 0.17345, 0.21285, 0.21213, 0.15509 };
+      tr_lfo a, b, c; double worst = 0;
+      tr_lfo_load(&a); tr_lfo_load(&b); tr_lfo_load(&c);
+      for (int i = 0; i < 8; i++) worst = fmax(worst, fmax(fabs(tr_lfo_noise(&a, 0) - WH[i]), fmax(fabs(tr_lfo_noise(&b, 1) - PK[i]), fabs(tr_lfo_noise(&c, 2) - BR[i]))));
+      check(worst < 0.00001, "the LFO's dice give the reader's white, pink and brown", "LAW lfo dice", worst); }
+    { double a = tr_lfo_rate(20, 88200), b = tr_lfo_rate(40, 88200), c = tr_lfo_rate(64, 88200), d = tr_lfo_rate(exp(log(10.)), 88200);
+      double worst = fmax(fmax(fabs(a - 19.973), fabs(b - 40.533)), fmax(fabs(c - 62.642), fabs(d - 10)));
+      check(worst < 0.001, "above 10 Hz a turn is whole blocks: 20, 40, 64 Hz run at 19.973, 40.533, 62.642", "LAW lfo rate", worst); }
+    /* main at 100 Hz (98.4375: 14 blocks a turn), sub Tri-S, blocks of 64, a restart in block 0: main and 180 */
+    { static const int B[7] = { 48, 60, 75, 90, 104, 120, 135 }, M[4] = { LF_SNHW, LF_SNHB, LF_STABP, LF_RAMPW };
+      static const double WANT[4][7][2] = {
+        { { 0, 0 }, { 0.9916, 0.1493 }, { -0.5147, 0.9616 }, { 0.9884, 0.8665 }, { -0.9889, -0.1915 }, { 0.8427, -0.4172 }, { -0.6588, 0.8949 } },
+        { { 0.2749, 0.3276 }, { 0.5598, 0.4248 }, { 0.6672, 0.6326 }, { 0.9144, 0.8821 }, { 1.0472, 1.0577 }, { 0.8366, 0.8241 }, { 0.8978, 0.8671 } },
+        { { 0.2102, -0.0113 }, { 0.2943, -0.0458 }, { 0.2751, 0.4492 }, { 0.3151, 0.7180 }, { 0.2232, 0.6655 }, { 0.0433, 0.1256 }, { -0.1718, -0.2360 } },
+        { { 0.4259, 0.1392 }, { 0.5605, 0.7896 }, { 0.0231, 0.8798 }, { 0.1392, -0.1196 }, { -0.2023, 0.1562 }, { -0.0175, -0.3234 }, { 0.2587, 0.8559 } } };
+      double worst = 0, f = tr_lfo_rate(100, 88200), adv = f * 64 / 88200, k = tr_lfo_k(0);
+      for (int m = 0; m < 4; m++) {
+        tr_lfo l; int j = 0;
+        tr_lfo_load(&l); tr_lfo_restart(&l);
+        for (int b = 0; b <= 135; b++) {
+          tr_lfo_block(&l, 1, adv, 1, 0, M[m], LF_TRIS, 0, k);
+          if (b == B[j]) { worst = fmax(worst, fmax(fabs(l.out[LO_MAIN] - WANT[m][j][0]), fabs(l.out[LO_180] - WANT[m][j][1]))); j++; }
+        }
+      }
+      check(worst < 0.00006, "SnH, Stab and Ramp give the reader's block table", "LAW lfo noises", worst); }
+    /* Tri-S, a Saw-Up sub at 3 times, 5 Hz, Swing 50 %, Width -50 %, Phase 90, blocks of 64, a restart in block 0 */
+    { static const int B[4] = { 0, 100, 300, 699 };
+      static const double WANT[4][LO_N] = {        /* main, 90, 120, 180, 240, 270, sub, sub 90 */
+        { 0.3089, 0.0000, -0.1192, -0.4801, -0.8996, -0.4379, -1.0000, -0.1545 },
+        { -0.9439, -0.2226, 0.1588, 0.8655, -0.0733, -0.2153, 0.9291, -0.4525 },
+        { 0.9049, -0.1419, -0.2345, -0.4715, -0.7999, -0.9916, -0.8938, 0.2662 },
+        { -0.5635, -0.8421, -0.5701, 0.1264, 0.9104, 0.2972, 0.5072, 0.8878 } };
+      double worst = 0, adv = tr_lfo_rate(5, 88200) * 64 / 88200, k = tr_lfo_k(-0.5); tr_lfo l; int j = 0;
+      tr_lfo_load(&l); tr_lfo_restart(&l);
+      for (int b = 0; b <= 699; b++) {
+        tr_lfo_block(&l, 1, adv, 3, 0.25, LF_TRIS, LF_SAWUP, 0.5, k);
+        if (b == B[j]) { for (int o = 0; o < LO_N; o++) worst = fmax(worst, fabs(l.out[o] - WANT[j][o])); j++; }
+      }
+      check(worst < 0.00006, "Swing, Width, Phase, the sub and the turned outputs give the reader's table", "LAW lfo", worst); }
+    { double cv[SP_N] = { 0, 0, 0, -0.5, 1, 1, 0, 0, 1 };
+      w = tr_spline(cv, 0.5); check(fabs(w - 0.272) < 0.001, "a curve bent -0.5 is at 0.272 half way", "LAW curve", w); }
+  }
+  /* FM: a swing in hertz, the same on every key, growing about as the square of the depth (LAW fm). Ratio 7 puts the
+   * first sidebands on the 6th and 8th overtones, where the bent sine has nothing of its own */
+  {
+    const char *fm = "Osc1Wave=0 %;Osc1Sin=on;Osc2Scale=7 hm;Osc1FM2=20 %";
+    double f48 = 130.8127827, f72 = C5, s48, s72;
+    x = play(fm, 48, 0.1, 1.5, 1.6, 0); s48 = db(part(x, 8 * f48, 0.8, 80), part(x, f48, 0.8, 80));
+    x = play(fm, 72, 0.1, 1.5, 1.6, 0); s72 = db(part(x, 8 * f72, 0.8, 80), part(x, f72, 0.8, 80));
+    check(fabs(s48 + 38.4) < 1, "FM 20 % by a 7x sine: sideband 38 dB down on key 48", "LAW fm (trio.c)", s48);
+    check(fabs(s48 - s72 - 12.04) < 1, "and 12 dB further down two octaves higher", "LAW fm (trio.c)", s48 - s72);
+  }
+  /* filters (LAW svf resonance, LAW ladder feedback and gain, trio_filter.h) */
+  {
+    static float dry[MAXN]; double d;
+    const char *sine = "Osc1Wave=0 %;Osc1Sin=on";
+    memcpy(dry, play(sine, 60, 0.1, 1.5, 1.6, 0), sizeof dry);
+    x = play("Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=50 %", 60, 0.1, 1.5, 1.6, 0);
+    d = db(part(x, LAW_C4_HZ, 0.8, 100), part(dry, LAW_C4_HZ, 0.8, 100));
+    check(fabs(d - 9.30) < 0.3, "Svf L2 at Res 50 % lifts its cutoff by Q 2.9", "LAW svf resonance", d);
+    memcpy(dry, play(sine, 24, 0.1, 1.5, 1.6, 0), sizeof dry);
+    x = play("Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=50 %;Filt1Scale=+36 st", 24, 0.1, 1.5, 1.6, 0);
+    d = db(part(x, LAW_C4_HZ / 8, 0.8, 20), part(dry, LAW_C4_HZ / 8, 0.8, 20));
+    /* 6 dB down, and 0.22 dB more from Jpt's 7.5 Hz low cut at 32.7 Hz */
+    check(fabs(d + 6.22) < 0.2, "Jpt L4 at Res 50 % holds its pass band down 6 dB", "LAW ladder gain", d);
+    /* rings on its own past 100 %: a faint sine at key 60, the filter at 2093 Hz; the ring stands far over what the
+     * same filter at 90 % gives there (Jpt pulls it 5 cents low at 110 %); Svf does not ring at 100 %, it does at 110 */
+    { double ring = 2093.0045 * pow(2, -5.0 / 1200), r110, r90;
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=110 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
+      r110 = part(x, ring, 1.0, 400);
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=90 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
+      r90 = part(x, ring, 1.0, 400); d = db(r110, r90);
+      check(d > 40, "Jpt L4 at Res 110 % rings on its own", "LAW ladder ring", d);
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=110 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
+      r110 = part(x, 2093.0045, 1.0, 400);
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=100 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
+      d = db(r110, part(x, 2093.0045, 1.0, 400));
+      check(d > 40, "Svf L2 rings at Res 110 %, not at 100 %", "LAW svf ring", d);
+      /* Fat does not ring on its own at 110 %, only from 130 % (`ring/Fat`: theirs stays silent at 110 %); ours rang at
+       * 110 % only 12 dB under its ring at 130 % before this law */
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Fat;Filt1Res=110 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
+      r110 = part(x, 2093.0045, 1.0, 400);
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Fat;Filt1Res=130 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
+      d = db(part(x, 2093.0045, 1.0, 400), r110);
+      check(d > 40, "Fat L4 rings at Res 130 %, not yet at 110 %", "LAW fat ring", d); }
+    /* the code reader's own numbers for its Fat (trio-lab questions/cypher2-q1-answer.md): one sample X into a filter at
+     * rest at 88.2 kHz, Drive 0 dB, in its units (so X / LAW_FAT_IN here, and the output times LAW_FAT_IN) */
+    { static const struct { int mode; double res, hz, X, y[6]; } F[] = {
+        { FM_L4, 1.3, 2093, 1, { 0, 0, 0.0005, 0.0683, 1.1160, 1.3542 } },
+        { FM_H2, 0.5, 2093, 1, { 0.8714, -0.1436, -0.1492, -0.0877, -0.0006, 0 } },
+        { FM_N4, 0.9, 8000, 20, { 1.1003, -1.2356, -1.0326, -0.7767, 0.4277, -0.0001 } },
+        { FM_B4, 1.1, 523.25, 20, { 0, 0, 0.0212, 0.1809, -0.8280, 1.2456 } } };
+      static const int at[6] = { 0, 1, 2, 10, 100, 1000 }; double worst = 0;
+      for (int c = 0; c < 4; c++) {
+        static tr_filt f; memset(&f, 0, sizeof f); tr_filt_set(&f, FT_FAT * FM_PER + F[c].mode, F[c].hz, F[c].res, 1.0, 88200);
+        for (int i = 0, j = 0; i <= 1000; i++) {
+          double y = tr_filt_run(&f, i == 0 ? F[c].X / LAW_FAT_IN : 0) * LAW_FAT_IN;
+          if (i == at[j]) { if (fabs(y - F[c].y[j]) > worst) worst = fabs(y - F[c].y[j]); j++; }
+        }
+      }
+      check(worst < 0.0001, "Fat gives the code reader's numbers (L4, H2, N4, B4)", "LAW fat", worst); }
+    /* the nine shapers give the code reader's numbers (trio-lab `questions/cypher2-q2-answer.md`): 0.5 sin(2 pi n / 100)
+     * - 0.25 in from n = 0, key 261.6256 Hz, at 88.2 kHz from rest, in the original's unit; samples 0, 1, 10, 25, 75,
+     * 500, 1000 */
+    { static const struct { int type; double db, tone, v[7]; } T[] = {
+        { SH_DIODE, 6, 2000, { -0.0580, -0.1019, -0.0840, 0.3276, -0.8060, -0.6343, -0.6343 } },
+        { SH_OTA, 0, 20000, { -0.1420, -0.1665, 0.0352, 0.1868, -0.2083, -0.1897, -0.1897 } },
+        { SH_OPAMP, 12, 20000, { -0.7463, -0.8405, 0.1416, 0.9815, -0.9950, -0.9857, -0.9857 } },
+        { SH_HALFRECT, 6, 5000, { -0.0298, -0.0507, 0.0019, 0.4737, -0.0995, -0.0995, -0.0995 } },
+        { SH_DIODK, 6, 5000, { -0.7281, -0.6020, 0.3078, 0.3793, -0.1681, 0.3004, 0.3004 } },
+        { SH_RECTK, 0, 100, { -0.0383, -0.0404, 0.0001, 0.1422, -0.0435, -0.1277, -0.1277 } },
+        { SH_FOLDTK, 18, 600, { -0.2445, -0.2242, -0.2114, 0.4271, -0.1121, 0.6001, 0.6001 } },
+        { SH_FOLDSK, 18, 2000, { -0.3376, -0.3050, -0.3496, 0.8246, 0.0856, 0.5353, 0.5353 } },
+        { SH_SOFTK, 12, 600, { -0.1555, -0.1474, 0.0307, 0.1733, -0.3444, -0.4803, -0.4803 } } };
+      static const int at[7] = { 0, 1, 10, 25, 75, 500, 1000 };
+      double worst = 0;
+      for (int r = 0; r < 9; r++) {
+        tr_shp sh; memset(&sh, 0, sizeof sh);
+        tr_shp_set(&sh, 1, 0, T[r].type, pow(10, T[r].db / 20), T[r].tone, 261.6256, 88200, 0); tr_shp_reset(&sh);
+        for (int n = 0, j = 0; n <= 1000; n++) {
+          double y = tr_shp_run0(&sh, 0.5 * sin(2 * TR_PI * n / 100) - 0.25);
+          if (n == at[j]) { if (fabs(y - T[r].v[j]) > worst) worst = fabs(y - T[r].v[j]); j++; }
+        }
+      }
+      check(worst < 0.0001, "the nine shapers give the code reader's numbers", "LAW shapers", worst); }
+    /* the comb gives the code reader's numbers (trio-lab `questions/cypher2-q3-answer.md`): 0.5 sin(2 pi n / 300) in
+     * from n = 0, at 88.2 kHz from rest, in the original's unit; samples 50, 100, 200, 400, 700, 1000, all eight modes */
+    { static const struct { int mode; double res, db, f, v[6]; } T[] = {
+        { 0, .75, 0, 1046.5, { 0.0000, 0.1571, 0.3640, -0.0971, -0.0201, 0.0002 } },
+        { 1, 1.10, 0, 523.25, { 0.0000, 0.0000, 0.2884, 0.0012, -0.2590, -0.6164 } },
+        { 2, .75, 18, 1046.5, { 0.2118, 0.4004, 0.1710, 0.2139, 0.2756, 0.2930 } },
+        { 3, .95, 0, 2093, { 0.0311, -0.0005, -0.0224, -0.0061, -0.0026, -0.0037 } },
+        { 4, .75, 0, 1046.5, { 0.0801, 0.2859, -0.2309, 0.2912, 0.2994, 0.3023 } },
+        { 5, .50, 12, 523.25, { 0.0000, 0.5902, 0.4920, 0.8755, 0.9035, 0.9166 } },
+        { 6, .95, 0, 1046.5, { 0.0359, -0.0403, 0.0328, -0.0375, -0.0263, -0.0383 } },
+        { 7, 1.10, 18, 2093, { -0.0902, 0.0380, -0.0431, 0.1255, -0.0906, 0.0792 } } };
+      static const int at[6] = { 50, 100, 200, 400, 700, 1000 };
+      static tr_filt f; double worst = 0;
+      for (int r = 0; r < 8; r++) {
+        memset(&f, 0, sizeof f); tr_filt_set(&f, FT_COMB * FM_PER + T[r].mode, T[r].f, T[r].res, pow(10, T[r].db / 20), 88200);
+        for (int n = 0, j = 0; n <= 1000; n++) {
+          double y = tr_filt_run(&f, 0.5 * sin(2 * TR_PI * n / 300) / LAW_FAT_IN) * LAW_FAT_IN;
+          if (n == at[j]) { if (fabs(y - T[r].v[j]) > worst) worst = fabs(y - T[r].v[j]); j++; }
+        }
+      }
+      check(worst < 0.0001, "the comb gives the code reader's numbers (all eight modes)", "LAW comb", worst); }
+    /* in a voice: past 100 % the comb rings on its own (feedback 1.025 x Res^2 passes 1), held by its bend; turned over
+     * (-Ve) its loop is half as long, so it still rings at its cutoff, with odd overtones only (`comb/-Ve res 110`) */
+    { const char *cb = "Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=-Ve:Comb;Filt1Key=0 %;Filt1Scale=+12.0000 st";
+      char c90[256], c110[256]; double q1, p0, p1, p2, p3;
+      snprintf(c90, sizeof c90, "%s;Filt1Res=90 %%", cb); snprintf(c110, sizeof c110, "%s;Filt1Res=110 %%", cb);
+      x = play(c90, 48, 0.1, 1.5, 1.6, 0); q1 = part(x, C5, 0.8, 200) + 1e-12;
+      x = play(c110, 48, 0.1, 1.5, 1.6, 0);
+      p1 = part(x, C5, 0.8, 200), p0 = part(x, C5 / 2, 0.8, 100), p2 = part(x, 2 * C5, 0.8, 400), p3 = part(x, 3 * C5, 0.8, 600);
+      check(p1 > 100 * q1 && p1 > 30 * p0 && p1 > 30 * p2 && p3 > 0.2 * p1, "a -Ve comb past 100 % rings at its cutoff, odd overtones", "LAW comb -Ve", db(p1, q1)); }
+    /* MgX's feedback clip stands off its middle: a fresh voice swells low at once and the swell dies with the cut after
+     * the filter (64 ms), whatever goes in (`filter/MgX L4 res N`, `ring/MgX moved by osc 3`) */
+    { x = play("Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:MgX;Filt1Res=60 %", 60, 0.1, 1.5, 1.6, 0);
+      double e = mean(x, 0.102, 0.118), l = mean(x, 0.60, 0.70);
+      check(e < 0 && fabs(e) > 20 * fabs(l), "a fresh MgX voice swells low and the swell dies", "LAW mgx bias", e / (fabs(l) + 1e-12)); }
+    /* oscillator 3 moves the cutoff (statement 27): a sine at C4 through Svf L2 at C6, osc 3 at 3 hm; at FM 3 100 % the
+     * sound gains the sideband four times up (C4 + 3 x C4), which a plain filter cannot make */
+    { const char *s0 = "Osc1Wave=0 %;Osc1Sin=on;Osc3Scale=3 hm;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=50 %;Filt1Scale=+24 st;Filt1Key=0 %";
+      char s1[256]; double a0, a1; snprintf(s1, sizeof s1, "%s;Filt1Fm3=100 %%", s0);
+      x = play(s0, 60, 0.1, 1.5, 1.6, 0); a0 = part(x, 4 * LAW_C4_HZ, 0.8, 200) + 1e-9;
+      x = play(s1, 60, 0.1, 1.5, 1.6, 0); a1 = part(x, 4 * LAW_C4_HZ, 0.8, 200);
+      check(db(a1, a0) > 30, "oscillator 3 moves a filter's cutoff (FM 3)", "LAW filter fm", db(a1, a0)); }
+  }
+  /* other rates play the same note */
+  {
+    trio *t = trio_new(48000); const char *xml = preset(""); static float l[48000], r[48000]; double re = 0, im = 0;
+    trio_load(t, xml, strlen(xml)); trio_note_on(t, 1, 69, 1); trio_render(t, l, r, 48000); trio_free(t);
+    for (int i = 24000; i < 48000; i++) { double w = 2 * 3.14159265358979 * 440 * i / 48000; re += l[i] * cos(w); im += l[i] * sin(w); }
+    check(2 * sqrt(re * re + im * im) / 24000 > 0.5 * part(keep, A4, 0.8, 40), "at 48 kHz too", "", 2 * sqrt(re * re + im * im) / 24000);
+  }
+  printf("%d of %d checks pass\n", checks - fails, checks);
+  return fails != 0;
+}

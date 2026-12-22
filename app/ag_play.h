@@ -31,6 +31,7 @@ enum { AGA_PRESET, AGA_UP, AGA_DOWN, AGA_UPDOWN, AGA_DOWNUP, AGA_UPUPDOWN, AGA_D
        AGA_PERMUTE, AGA_PATS };
 #define AGA_PRESETS 10
 #define AGA_LAYERS 3
+#define AGC_SLIDE_MS 1200
 #define AGC_STRUM_MS 120               /* STRUM at 100: this long from a note to the next */
 extern const char *const AGC_TYPE_NAME[AGC_TYPES];
 extern const char *const AGC_CPLX_NAME[AGC_CPLX];
@@ -42,7 +43,10 @@ typedef struct {
   volatile int32_t cplx;              /* AGC_FIFTH .. AGC_ELEVENTH, or AGC_DYNAMIC: the strike picks (soft: a triad, hard: a ninth) */
   volatile int32_t strum;             /* -100..100: 0 all at once; right: up, low to high; left: down */
   volatile int32_t bass;              /* 1: the root an octave under the chord too */
-  volatile int32_t invert;            /* 1: each chord turned to sit nearest the one before (voice leading) */
+  volatile int32_t invert;            /* 1: each chord turned to sit nearest the one before (voice leading); 2: FOUR VOICES,
+                                         its root in the bass and three voices led as a choir's are */
+  volatile int32_t slide;             /* 0..100: each chord slides in from the one before (0: it is just played); 100: the
+                                         slowest, up to AGC_SLIDE_MS. Slower when the change is slow or the touch soft */
 } agp_chords_t;
 typedef struct {
   volatile int32_t on;

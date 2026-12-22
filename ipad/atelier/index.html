@@ -15,7 +15,7 @@
 </head>
 <body>
 <header id="top">
-  <div class="brand">ATELIER <span class="ver">0.3.4</span></div>
+  <div class="brand">ATELIER <span class="ver">0.3.5</span></div>
   <div id="inst" class="inst"><button data-inst="player">PLAYER</button><button data-inst="drums">DRUMS</button></div>
   <div class="sound">
     <button id="prev" aria-label="Previous sound">&#9664;</button>
@@ -49,10 +49,13 @@
         <label class="pick">SHAPE <select id="chType"></select></label>
         <label class="pick">NOTES <select id="chCplx"></select></label>
         <button id="chBass" class="toggle pink">ADD BASS</button>
-        <button id="chInv" class="toggle pink">VOICE LEADING</button>
+        <label class="pick">VOICES <select id="chInv"></select></label>
       </div>
       <div id="degrees" class="degrees"></div>
-      <div class="strum"><span>STRUM</span><span class="hint">down</span><input id="chStrum" type="range" min="-100" max="100" step="1"><span class="hint">up</span></div>
+      <div class="strums">
+        <div class="strum"><span>STRUM</span><span class="hint">down</span><input id="chStrum" type="range" min="-100" max="100" step="1"><span class="hint">up</span></div>
+        <div class="strum" title="Each chord slides in from the one before. Change slowly or play softly and it slides slower."><span>SLIDE</span><span class="hint">off</span><input id="chSlide" type="range" min="0" max="100" step="1"><span class="hint">slow</span></div>
+      </div>
     </div>
     <div id="panel-arp" class="panel">
       <div class="row">
@@ -138,7 +141,8 @@
 <div id="start" class="start">
   <div class="card">
     <div class="logo">ATELIER</div>
-    <p>A Studio-style instrument for the iPad. Test build 0.3.4: DRUMS, sixteen pads made of any kit's parts, and a groove
+    <p>A Studio-style instrument for the iPad. Test build 0.3.5: on CHORDS, SLIDE makes each
+    chord slide in from the one before and VOICES FOUR leads four voices as a choir's; DRUMS, sixteen pads made of any kit's parts, and a groove
     that plays itself under the keys; a Lightpad lights up with the grid; BOUNCE turns what you play into a WAV file; if
     the sound stops (the iPad locked, another app took it), your next tap brings it back.</p>
     <button id="go">Tap to start</button>

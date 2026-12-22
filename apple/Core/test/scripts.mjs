@@ -30,7 +30,7 @@ const NFX = E.g_get(91, 0), STYLES = E.g_get(92, 0), SCALES = E.g_scale_count();
 
 const S = { SOUND: 1, MACRO: 2, LEVEL: 3, PAN: 4, MUTE: 5, SPACE: 10, VOLUME: 11, FEEL: 12, TEMPO: 13, TONE: 14, CLICK: 15,
   KEY: 20, SCALE: 21, GRID_OCT: 22, TR_OCT: 23, PAD_NOTES: 24, SLIDE_REL: 25, BEND: 26, MPE: 27,
-  CH_ON: 30, CH_TYPE: 31, CH_CPLX: 32, CH_STRUM: 33, CH_BASS: 34, CH_INVERT: 35,
+  CH_ON: 30, CH_TYPE: 31, CH_CPLX: 32, CH_STRUM: 33, CH_BASS: 34, CH_INVERT: 35, CH_SLIDE: 36,
   ARP_ON: 40, ARP_PRESET: 41, ARP_PATTERN: 42, ARP_DENSITY: 43, ARP_OCTAVES: 44, ARP_LATCH: 45,
   FX_KIND: 50, FX_X: 51, FX_Y: 52, FX_Z: 53, FX_LATCH: 54, VOICE_LIMIT: 60,
   PARTS_ON: 70, PART_SOUND: 71, PART_PAD: 72, PART_PITCH: 73, PART_DECAY: 74, PART_TONE: 75, PART_LEVEL: 76,
@@ -210,6 +210,13 @@ script('slots', 0x51075, (t) => {
   t.check('emptied', 200);
   t.empty(1); t.empty(5);
   t.quiet(); t.check('quiet');
+  // chords of a sampled sound that slide into the next: each note fades under a new voice of its own
+  t.slot(0, keys, [zone({ hikey: 59, root: 48, s: 0 }), zone({ lokey: 60, root: 72, s: 1 })],
+    [[48000, 48000, 12000, 36000, 1, 96, 0, 11], [48000, 48000, 12000, 36000, 2, 50, 0, 22]]);
+  t.post(PE.SELECT, 0); t.set(S.SOUND, 0, B + 0); t.set(S.CH_ON, 0, 1); t.set(S.CH_INVERT, 0, 2); t.set(S.CH_SLIDE, 0, 80); t.render(2);
+  for (const n of [48, 53, 55, 51, 48]) { t.pad(0x91, n, t.int(50, 110)); t.render(t.int(100, 300)); t.pad(0x81, n, 0); t.render(8); }
+  t.check('chords-slide', 300);
+  t.set(S.CH_ON, 0, 0); t.empty(0); t.quiet(); t.check('quiet-again');
 });
 
 // 5. drums: a kit's pads as parts of any kit with their own knobs, and the groove with its faders, swing and a fill
@@ -239,4 +246,21 @@ script('drums', 0xd7a5, (t) => {
   }
   t.set(S.PARTS_ON, T, 0);
   t.quiet(); t.check('quiet');
+});
+
+// 6. chords that slide into the next (SLIDE), in every way a chord is turned; strummed, held over and two at once
+script('slides', 0x51de, (t) => {
+  t.set(S.VOLUME, 0, 0.6); t.set(S.KEY, 0, 0); t.set(S.SCALE, 0, 1);
+  const chord = (n, v, r) => { t.pad(0x91, n, v); t.render(r); t.pad(0x81, n, 0); t.render(t.int(0, 30)); };
+  for (let k = 0; k < 6; k++) {
+    t.post(PE.SELECT, 0); t.set(S.SOUND, 0, [0, 21, 1, 22, 20, 8][k]);
+    t.set(S.CH_ON, 0, 1); t.set(S.CH_CPLX, 0, 1 + (k % 4)); t.set(S.CH_INVERT, 0, k % 3); t.set(S.CH_BASS, 0, k & 1);
+    t.set(S.CH_STRUM, 0, k === 3 ? 40 : 0); t.set(S.CH_SLIDE, 0, 40 + 12 * k); t.render(2);
+    for (let n = 0; n < 6; n++) chord(48 + t.int(0, 14), t.int(30, 120), t.int(40, 200));
+    t.pad(0x91, 48, 100); t.render(150); t.pad(0x92, 53, 60); t.render(100); t.pad(0xE2, 0, 72); t.render(60);   // held over, and bent
+    t.pad(0x81, 48, 0); t.pad(0x93, 55, 90); t.pad(0x94, 51, 90); t.render(200);
+    t.pad(0x82, 53, 0); t.pad(0x83, 55, 0); t.pad(0x84, 51, 0); t.render(200);
+    t.check(`slide${k}`, 300);
+  }
+  t.set(S.CH_ON, 0, 0); t.quiet(); t.check('quiet');
 });
