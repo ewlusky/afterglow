@@ -348,7 +348,9 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     inc = f / osr;
     if (jump) { v->inc[k] = inc; v->dinc[k] = 0; } else v->dinc[k] = (inc - v->inc[k]) / n;
     if (k != 2) tr_wave_set(&v->wave[k], V[WAVE[k]]);
-    v->sine[k] = V[P_Osc1Sin + k] != 0; v->pwr[k] = V[P_Osc1Pwr + k] != 0; v->pinkon[k] = V[P_Osc1Pink + k] != 0;
+    /* LAW sine above 50 (measured, `osc/sine wave 55` to `98`): the bend is for the triangle-to-saw half only; above
+     * 50 % the wave with Sine on is the one without it, overtone for overtone */
+    v->sine[k] = V[P_Osc1Sin + k] != 0 && V[WAVE[k]] <= 0.5; v->pwr[k] = V[P_Osc1Pwr + k] != 0; v->pinkon[k] = V[P_Osc1Pink + k] != 0;
     /* LAW blend (statement 17; straight fades are a guess): the middle is the oscillator alone */
     v->gO[k] = (float)(b < 0.5 ? 2 * b : 2 - 2 * b); v->gH[k] = (float)(b < 0.5 ? 1 - 2 * b : 0); v->gN[k] = (float)(b > 0.5 ? 2 * b - 1 : 0);
     v->ringk[k] = (float)V[RINGP[k]];

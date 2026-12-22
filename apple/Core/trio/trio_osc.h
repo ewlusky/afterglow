@@ -52,28 +52,25 @@ typedef struct { int n; double b[TR_SEGS + 1], v[TR_SEGS], s[TR_SEGS]; } tr_wave
 static inline double tr_wave_at(const tr_wave *w, int k, double p) { return w->v[k] + w->s[k] * (p - w->b[k]); }
 static inline int tr_wave_seg(const tr_wave *w, double p) { int k = w->n - 1; while (k > 0 && p < w->b[k]) k--; return k; }
 
-/* LAW wave (statement 11; three places measured, the ways between them guessed until `osc/triangle wave N` is read):
- *   0 %   a triangle, from its lowest point up to its top at half a turn and down again        (measured)
- *   50 %  a saw rising over the whole turn                                                    (measured)
- *   75 %  one and a half saws less one saw set half a turn later: a square with slanted tops,
- *         -1.5 rising to -1, a jump to 1, rising to 1.5                                        (measured: odd overtones 2.5 x
- *         the saw's, even ones 0.5 x)
- *   between 0 and 50 the triangle's top moves from half a turn to the end (guess);
- *   between 50 and 75 the second saw fades in and the first grows to one and a half (guess);
- *   above 75 the second saw moves closer to the first, down to a twentieth of a turn at 100 % (guess). */
-#define LAW_WAVE_NARROW 0.05
+/* LAW wave (statement 11; measured on `osc/triangle wave 0` to `98`, every 5 %, by fitting jumps and corners to the
+ * overtones: what is left is 40 to 58 dB under the original). In the units where the saw at 50 % runs -1 to 1:
+ *   0 to 50 %: a triangle whose fall turns into a jump. With j = 2 x Wave, the wave rises from -1 to 1, drops by 2j and
+ *     falls the rest, 2 - 2j, at the same slope as it rose; so the top stands at 1/(2 - j) of the turn
+ *     (0 %: a triangle, 25 %: a drop of 1 at two thirds of the turn, 50 %: a saw).
+ *   50 to 100 %: a saws less one saw set d of a turn later, a = 3 - 2 Wave, d = 2 Wave - 1: the main drop of 2a at the
+ *     turn's start, a jump up of 2 at 1 - d, the slope 2 (a - 1) between (75 %: the square with slanted tops,
+ *     100 %: nothing at all, the two saws cancel). */
 static inline void tr_wave_set(tr_wave *w, double wave) {
   if (wave < 0) wave = 0;
   if (wave > 1) wave = 1;
-  if (wave < 0.5) {
-    double m = 0.5 + wave;                              /* where the top is */
-    if (m > 0.9999) { w->n = 1; w->b[0] = 0; w->b[1] = 1; w->v[0] = -1; w->s[0] = 2; return; }
-    w->n = 2; w->b[0] = 0; w->b[1] = m; w->b[2] = 1;
-    w->v[0] = -1; w->s[0] = 2 / m; w->v[1] = 1; w->s[1] = -2 / (1 - m);
+  if (wave <= 0.5) {
+    double j = 2 * wave, top = 1 / (2 - j);             /* where the top is */
+    if (j > 0.9999) { w->n = 1; w->b[0] = 0; w->b[1] = 1; w->v[0] = -1; w->s[0] = 2; return; }
+    w->n = 2; w->b[0] = 0; w->b[1] = top; w->b[2] = 1;
+    w->v[0] = -1; w->s[0] = 2 / top; w->v[1] = 1 - 2 * j; w->s[1] = -2 / top;
   } else {
-    double u = wave < 0.75 ? (wave - 0.5) * 4 : 1, a = 1 + 0.5 * u, c = u;         /* a saws less c saws set d of a turn later */
-    double d = wave < 0.75 ? 0.5 : 0.5 - (0.5 - LAW_WAVE_NARROW) * (wave - 0.75) * 4;
-    if (c < 1e-6) { w->n = 1; w->b[0] = 0; w->b[1] = 1; w->v[0] = -1; w->s[0] = 2; return; }
+    double a = 3 - 2 * wave, c = 1, d = 2 * wave - 1;  /* a saws less c saws set d of a turn later */
+    if (d > 0.99999) { w->n = 1; w->b[0] = 0; w->b[1] = 1; w->v[0] = 0; w->s[0] = 0; return; }
     /* a (2p - 1) - c (2 frac(p + d) - 1): the second saw jumps down where p + d passes 1, which lifts the sum by 2c */
     w->n = 2; w->b[0] = 0; w->b[1] = 1 - d; w->b[2] = 1;
     w->v[0] = -a - c * (2 * d - 1); w->s[0] = 2 * (a - c);
