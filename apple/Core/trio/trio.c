@@ -74,6 +74,21 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #ifndef LAW_WAIT_FIRST
 #define LAW_WAIT_FIRST (16.7 / 44100)
 #endif
+#ifndef LAW_RING_G
+#define LAW_RING_G 1.2732395     /* 4/pi */
+#endif
+#ifndef LAW_RING_C
+#define LAW_RING_C (-0.573)
+#endif
+/* LAW noise (measured, `blend/blend 60` to `100`, `pink 100`): Blend's white noise is twice the wave's size (levels to
+ * 0.2 dB with straight fades). The pink one falls 4 to 6 dB an octave from 20 Hz to 16 kHz, steeper than this pink's
+ * 3 (open); only its loudness is matched */
+#ifndef LAW_NOISE
+#define LAW_NOISE 2.0
+#endif
+#ifndef LAW_PINK
+#define LAW_PINK 1.226
+#endif
 /* LAW fader (guess, statements 19 and 30: the cube of its setting, as on the Strobe2 kind) */
 static inline float fader(double x) { x = tr_clamp(x, 0, 2); return (float)(x * x * x); }
 
@@ -409,10 +424,16 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
       }
       v->last[k] = r[k];
       b[k] = v->gO[k] * r[k] + v->gH[k] * h[k];
-      if (v->gN[k] != 0) { float w = tr_rnd1(&v->rng); b[k] += v->gN[k] * (v->pinkon[k] ? pink_run(v->pink[k], w) : w); }
+      if (v->gN[k] != 0) { float w = tr_rnd1(&v->rng); b[k] += v->gN[k] * (v->pinkon[k] ? (float)LAW_PINK * pink_run(v->pink[k], w) : (float)LAW_NOISE * w); }
     }
-    /* LAW ring (statement 18; that the product is added is a guess) */
-    o[0] = b[0] + v->ringk[0] * b[0] * b[1]; o[1] = b[1] + v->ringk[1] * b[1] * b[2]; o[2] = b[2] + v->ringk[2] * b[2] * b[0];
+    /* LAW ring (statement 18, measured on `blend/osc 1 times osc 2 at 25..100` by least squares against our own
+     * oscillators alone: the overtones to 1-4 %): Ring fades the oscillator out and the product in, and the product is
+     * 4/pi times that of the two waves each standing 0.573 of their size low, less its constant (the original's own
+     * constant dies away slowly, like the second low cut: not built) */
+    for (int k = 0; k < 3; k++) {
+      double rk = v->ringk[k], nb = b[k == 2 ? 0 : k + 1];
+      o[k] = rk == 0 ? b[k] : (float)((1 - rk) * b[k] + rk * LAW_RING_G * (b[k] * nb + LAW_RING_C * (b[k] + nb)));
+    }
     x[0] = v->lev1[0] * o[0] + v->lev1[1] * o[1] + v->lev1[2] * o[2];
     x[1] = v->lev2[0] * o[0] + v->lev2[1] * o[1] + v->lev2[2] * o[2];
     for (int p = 0; p < 2; p++) {
