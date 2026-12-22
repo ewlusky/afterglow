@@ -48,6 +48,29 @@
 #ifndef LAW_RING_BF4
 #define LAW_RING_BF4 0.039
 #endif
+/* LAW fat drive (`drivecmp`, group `drive`, a sine at key 48 through Fat L4 at Drive -40 to +33 dB): its input bends
+ * early, 1 dB down already at Drive 0 dB and flat from +18 dB, the note within 0.5 dB rms at every Drive here; and
+ * unevenly, its 2nd overtone 44 dB under the note at -12 dB, 26 at 0 dB. A bias in the bend gives the small-signal 2nd;
+ * theirs keeps growing to 5 dB under the note at full Drive where a biased bend evens out: open */
+#ifndef LAW_FAT_V               /* Fat's input: where it bends, and how unevenly */
+#define LAW_FAT_V 2.0
+#endif
+#ifndef LAW_FAT_B
+#define LAW_FAT_B 0.15
+#endif
+/* LAW ladder drive (`drivecmp`, group `drive`, a sine at key 48 through L4 and L2 at Drive -40 to +33 dB, Res 0 and
+ * 80): Jpt and Mgf flatten at the same ceiling whatever the resonance (Mgf -16.2 dB, Jpt -11.5 dB at the lab's
+ * levels), where ours went 3 to 5 dB over: a soft clip after the ladder holds them there, the note within 0.4-0.7 dB
+ * rms over every Drive. Their 2nd overtone grows with the note (Mgf 36 dB under it at 0 dB, 24 at +12): open */
+#ifndef LAW_OUT_VJ              /* Jpt's and Mgf's ceiling, after the ladder */
+#define LAW_OUT_VJ 11.0
+#endif
+#ifndef LAW_OUT_VM
+#define LAW_OUT_VM 7.0
+#endif
+#ifndef LAW_DRIVE_VX            /* MgX's input stage, which bends only at high Drive */
+#define LAW_DRIVE_VX 21.6
+#endif
 #ifndef LAW_RING_VJ             /* where their input stage bends */
 #define LAW_RING_VJ 19.3
 #endif
@@ -55,7 +78,7 @@
 #define LAW_RING_VM 8.6
 #endif
 #ifndef LAW_RING_VX
-#define LAW_RING_VX 4.8
+#define LAW_RING_VX 1.13
 #endif
 
 #ifndef LAW_COMB_T              /* the comb's loop, the filter in it included, against the cutoff's period */
@@ -158,6 +181,11 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     w = w < 0 ? 0 : w > 1 ? 1 : w;
     f->kf = kb + w * (kind == FT_JPT ? LAW_RING_KJ : kind == FT_MGF ? LAW_RING_KM : LAW_RING_KX);
     f->vs = kind == FT_JPT ? LAW_RING_VJ : kind == FT_MGF ? LAW_RING_VM : LAW_RING_VX;
+    /* LAW MgX drive (`drivelook`, group `drive`, a sine at key 48 through L4 at Drive -40 to +33 dB): clean to +18 dB,
+     * 0.4 dB down at +24, 3.1 at +33 at Res 0, so its input stage bends late (V 21.6) and the ring's clip is in the
+     * feedback, as the manual says, where at Res 0 it does nothing. At Res 80 its 2nd overtone stands 18 dB under the
+     * note already at Drive -12 and grows with it: the feedback's clip looks biased, which would also explain the
+     * swell a fresh MgX voice makes (k / (1 + k), see the top). Not yet so here */
     if (kind == FT_JPT) { c[0] = -2.1; c[1] = -5.0; c[2] = -9.1; }
     else if (kind == FT_MGF) { c[0] = -2.5; c[1] = -40.6; c[2] = -80.0; }
     else { c[0] = 2.1; c[1] = 2.5; c[2] = 3.7; }
@@ -211,7 +239,12 @@ static inline double tr_filt_run(tr_filt *f, double x) {
   x *= f->gin;
   if (f->hg > 0) { double v = (x - f->hs) * f->hg / (1 + f->hg), lp = v + f->hs; f->hs = lp + v; x -= lp; }
   if (f->kind == FT_SVF || f->kind == FT_FAT) {
-    double y = tr_svf1(s, f->g, f->beta > 0 ? f->k1 + f->beta * s[0] * s[0] : f->k1, x, f->out);
+    double y;
+    if (f->kind == FT_FAT) {         /* its input bends early, and not evenly */
+      double tb = tanh(LAW_FAT_B);
+      x = LAW_FAT_V * (tanh(x / LAW_FAT_V + LAW_FAT_B) - tb) / (1 - tb * tb);
+    }
+    y = tr_svf1(s, f->g, f->beta > 0 ? f->k1 + f->beta * s[0] * s[0] : f->k1, x, f->out);
     if (f->mode == FM_L2 || f->mode == FM_B2 || f->mode == FM_H2) return y;
     return tr_svf1(s + 2, f->g, f->k2, y, f->out);
   }
@@ -228,11 +261,18 @@ static inline double tr_filt_run(tr_filt *f, double x) {
   if (f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
     double g = f->g, G = g / (1 + g), b = 1 / (1 + g), G4 = G * G * G * G, S, u, y[5], o = 0; const double *c = TR_TAPS[f->mode];
     S = b * (G * G * G * s[0] + G * G * s[1] + G * s[2] + s[3]);
-    u = x - f->kf * (G4 * x + S) / (1 + f->kf * G4);
-    if (f->vs > 0) u = f->vs * tanh(u / f->vs);
+    if (f->kind == FT_MGX) {          /* its clip is in the feedback: on the fourth stage as the loop would have it */
+      double y4 = (G4 * x + S) / (1 + f->kf * G4);
+      u = x - f->kf * f->vs * tanh(y4 / f->vs);
+      u = LAW_DRIVE_VX * tanh(u / LAW_DRIVE_VX);
+    } else {
+      u = x - f->kf * (G4 * x + S) / (1 + f->kf * G4);
+      if (f->vs > 0) u = f->vs * tanh(u / f->vs);
+    }
     y[0] = u;
     for (int n = 0; n < 4; n++) { double v = (y[n] - s[n]) * G; y[n + 1] = v + s[n]; s[n] = y[n + 1] + v; }
     for (int n = 0; n < 5; n++) o += c[n] * y[n];
+    if (f->kind != FT_MGX) { double vo = f->kind == FT_JPT ? LAW_OUT_VJ : LAW_OUT_VM; o = vo * tanh(o / vo); }
     return o;
   }
   return x;
