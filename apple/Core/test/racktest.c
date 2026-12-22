@@ -210,6 +210,14 @@ static void laws(void) {
     check(abs(steps - 200) <= 1, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
+  /* DirtyDAC: two Butterworth low-pass stages at Frequency x (1.5 - AntiAlias), so -6.02 dB at 10 kHz for 10 kHz and 50 % */
+  {
+    rack *r = with(rate, "DirtyDAC", "VDirtyDAC", "Frequency=10 kHz;AntiAlias=50 %");
+    double at = through(r, rate, 10000), low = (rack_reset(r), through(r, rate, 1000));
+    snprintf(what, sizeof what, "DirtyDAC 10 kHz, AntiAlias 50 %%: -6.02 dB at 10 kHz (%.3f), whole at 1 kHz (%.3f)", at, low);
+    check(fabs(at + 6.0206) < 0.05 && fabs(low) < 0.01, what);
+    rack_free(r);
+  }
   /* Chorus at Depth 0: half the click at once on its own side, then all of it 15 ms later on both sides (the four
    * lines meet at 15 ms; a left click reaches the right through the lines alone) */
   {

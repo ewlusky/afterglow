@@ -114,32 +114,31 @@ static void crush_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_bitcrusher = { "BitCrusher", "VBitCrusherS", bitcrusher_ctl, B_N, crush_start, crush_set, crush_run, 0 };
 
 /* ================================================================= DirtyDAC ================================== */
-/* An old converter (manual): the sound held at the rate of Frequency, laid on the steps of Bits, and smoothed behind
- * by a filter that AntiAlias pulls down. One take (10 kHz, 0 %, 16 bits) shows a sine nearly whole with faint odd
- * overtones and no mirror lines, so at the top of Frequency nothing is held. LAW: all the rest. */
+/* An old converter (manual: Frequency is "the sample-rate frequency of the DAC model", AntiAlias pulls a low-pass
+ * down, Bits sets its steps). Measured 22 Dec 2026 on its 18 takes: the sound is laid on the steps of Bits and comes
+ * out through two Butterworth low-pass stages (Q 0.7071 each, one corner) at Frequency x (1.5 - AntiAlias): 15 kHz at
+ * 10 kHz and 0 %, 10 kHz at 50 %, 5 kHz at 100 %, 7.5 kHz at 5 kHz and 0 % (fits within 0.003 over the whole band,
+ * no delay). It does NOT hold the sound at Frequency: a sine shows no mirror line of its own, only faint ones (some 53
+ * dB under it at 1.75 kHz) of its overtones above half the Frequency, at Frequency +- each, about as strong as the
+ * overtone itself from 0.75 x Frequency up (as though a steep high-pass of the sound, near 0.78 x Frequency, were
+ * swung by a wave at Frequency). Those are not made here: a trial of that form, wave placed four ways, gained little. */
 enum { K_WET, K_FREQ, K_AA, K_BITS, K_N };
 static const rk_ctl dirtydac_ctl[K_N] = { WET, { "Frequency", RK_HZ, RT_LOG, 1000, 10000, 10000, NULL }, PCT("AntiAlias", 0), { "Bits", RK_NUM, RT_LIN, 6, 16, 16, NULL } };
-typedef struct { double inc, ph, step, held[2]; int hold_on, aa_on; rk_bq aa; rk_bqz z[2][2]; } dac_st;
+typedef struct { double step; rk_bq lp; rk_bqz z[2][2]; } dac_st;
 RK_FITS(dac_st);
 static void dac_set(rk_place *p) {
   dac_st *s = RK_ST_OF(dac_st, p); double hz = rk_clamp(p->v[K_FREQ], 1000, 10000), aa = rk_clamp(p->v[K_AA] / 100.0, 0, 1), bits = rk_clamp(p->v[K_BITS], 6, 16);
-  s->hold_on = hz < 9990.0; s->inc = hz / p->rate; s->step = bits >= 15.999 ? 0 : pow(2.0, -bits);
-  s->aa_on = aa > 0.005 && s->hold_on;
-  if (s->aa_on) rk_bq_set(&s->aa, BQ_LP, 0.5 * hz * pow(4.0, 1.0 - aa), 0.70710678, 0, p->rate);
+  s->step = bits >= 15.999 ? 0 : pow(2.0, -bits);
+  rk_bq_set(&s->lp, BQ_LP, hz * (1.5 - aa), 0.70710678, 0, p->rate);
 }
 static void dac_start(rk_place *p) { dac_set(p); }
 static void dac_run(rk_place *p, float *l, float *r, int n) {
   dac_st *s = RK_ST_OF(dac_st, p); float *io[2] = { l, r };
-  for (int i = 0; i < n; i++) {
-    int tick = !s->hold_on;
-    s->ph += s->inc; if (s->ph >= 1.0) { s->ph -= 1.0; tick = 1; }
-    for (int c = 0; c < 2; c++) {
-      double y;
-      if (tick) s->held[c] = s->step > 0 ? s->step * floor(io[c][i] / s->step + 0.5) : io[c][i];
-      y = s->held[c];
-      if (s->aa_on) { y = rk_bq_run(&s->aa, &s->z[c][0], y); y = rk_bq_run(&s->aa, &s->z[c][1], y); }
-      io[c][i] = (float)y;
-    }
+  for (int c = 0; c < 2; c++) for (int i = 0; i < n; i++) {
+    double y = io[c][i];
+    if (s->step > 0) y = s->step * floor(y / s->step + 0.5);
+    y = rk_bq_run(&s->lp, &s->z[c][0], y); y = rk_bq_run(&s->lp, &s->z[c][1], y);
+    io[c][i] = (float)y;
   }
 }
 const rk_fx rk_fx_dirtydac = { "DirtyDAC", "VDirtyDAC", dirtydac_ctl, K_N, dac_start, dac_set, dac_run, 0 };
