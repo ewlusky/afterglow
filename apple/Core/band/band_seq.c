@@ -402,6 +402,9 @@ int band_seq_step(band_seq *q, const band_seq_set *s, double bpm, int most, band
       if (on) {
         int i;
         if (q->nnotes == BAND_SEQ_NOTES) continue;              /* no room: the note is not played */
+        /* a note of the same key and channel still sounding ends first, as the arpeggiator's do (arpeggiator.md):
+           its end would otherwise cut this one */
+        for (int j = 0; j < q->nnotes; j++) if (q->nkey[j] == ev.key && q->nch[j] == ev.ch && q->nend[j] > f) q->nend[j] = f;
         i = q->nnotes++;
         q->nkey[i] = ev.key; q->nch[i] = ev.ch; q->nend[i] = f + dur; q->nfrom[i] = (long)f;
         if ((long)f == start && nstart < 2) starts[nstart++] = ev;

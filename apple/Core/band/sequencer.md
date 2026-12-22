@@ -28,7 +28,9 @@ With V = SeqVar: 0 shut, 1 open, 2 open when V > 0.5, 3 open when u + V > 1 (u t
 m-th time round, m = floor(5 V + 1), counted for each of the 32 places from the first, 5 open if the step before was
 open, 6 open if it was not. Every step's result is the next one's "before". With no key held nothing is asked and
 "before" stays. The page has one counter, 4277009102 at the load: a draw is floor(c / 512) / 8388608, then
-c = c x 196314163 + 907633515 (low 32 bits). PRB draws once for each PRB step that comes up with a key held.
+c = c x 196314163 + 907633515 (low 32 bits). PRB draws once for each PRB step that comes up with a key held. The
+arpeggiator's Rnd draws from the same counter in the original; `band_arp` keeps its own (started alike), which is
+the same as long as a page runs only one of the two, as it does in Step Seq or Arpeggi.
 
 ## The clock (5, 6, 7, 8)
 
@@ -37,7 +39,10 @@ the count passes the next whole number (the step at the load included). With Arp
 sets the count, the three lanes and the ALT counts back, so step 1 sounds at once. ArpSequenceLength steps (0 stops
 it). SeqStepShift moves the place read, wrapped into 1..32 (not into the length); SeqTimeShift moves every step by that
 share of a step (after a restart it can delay step 1, not bring it before the key). A note lasts SeqDuration steps
-(0..2) by its own clock; its end is sent at the start of the block it falls in, before any start there. GateSequenceLength,
+(0..2) by its own clock; its end is sent at the start of the block it falls in, before any start there. A note of the
+same key and channel that still sounds when the next starts ends first (as the arpeggiator's do), so its late end does
+not cut the new one. Strobe2's page starts one step and 576 frames later than this (`band_arp`, measured there);
+Cypher2's `steps` takes play every note on the step this clock gives. GateSequenceLength,
 ArpSwing, ArpGateTime, ArpTempo, ArpRun, SeqPitchKey, SeqDurationKey, ScaleTranspose and SeqNTrig do nothing here
 (the Strobe2 kind's ArpSwing and ArpGateTime do act: that is `band_arp`).
 
@@ -63,7 +68,9 @@ four are worked out once a block, for the block's end.
 
 The Sel controls add a lane's value w: SeqVar and SeqVelocity w - 0.5 (held to -1..1), SeqDuration w - 0.5 (-1..2),
 SeqPitch floor(48 (w - 0.5) + 0.5), SeqScale round(8 (w - 0.5)) (1..8), SeqStepShift round(32 (w - 0.5)), SeqTimeShift
-w - 0.5 (-1..1); SeqMem round(8 (w - 0.5)) is our guess (q8).
+w - 0.5 (-1..1); SeqMem round(8 (w - 0.5)) is our guess (q8). SeqTimeShiftSel is read when the next step is worked
+out, not at that step's own time (it decides when that is). The scales' "last note" moves on a step whose strike gives
+no note too (as built; not yet held against a take).
 
 ## Not yet
 

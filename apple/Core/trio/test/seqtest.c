@@ -123,6 +123,21 @@ int main(void) {
       for (int i = 0; i < n; i++) if (ev[i].on) got[pri] = ev[i].key;
     }
     check(got[0] == 55 && got[1] == 60, "three keys: Lowest plays from 55, Newest from 60", "seq statement 13", got[0] * 1000 + got[1]); }
+  /* the same key twice while the first still sounds (SeqDuration 150 %): the first ends as the second starts, and the
+     second lasts its whole length */
+  { static const int ST[4][3] = { { 1, 0, 0x7F }, { 1, 0, 0x7F }, { 0, 0, 0x7F }, { 0, 0, 0x7F } };
+    band_seq q; band_seq_event ev[8]; long on2 = -1, off2 = -1, off1 = -1; int n, ons = 0;
+    const char *x = page("SeqDuration=150 %;ArpSequenceLength=4", 4, ST);
+    band_seq_read(&s, x, strlen(x)); band_seq_init(&q, 44100); band_seq_key(&q, &s, 60, 2, 1.0, 1);
+    while (q.now < 4 * 5513) {
+      long at = q.now; band_seq_step(&q, &s, 120, 32, ev, 8, &n);
+      for (int i = 0; i < n; i++) {
+        if (ev[i].on) { if (++ons == 2) on2 = at; }
+        else if (ons == 1 && off1 < 0) off1 = at;
+        else if (ons == 2 && off2 < 0) off2 = at;
+      }
+    }
+    check(off1 == on2 && fabs((off2 - on2) / 5512.5 - 1.5) < 0.02, "the same key again: the first ends as it starts, it lasts 1.5 steps", "seq duration", (off2 - on2) / 5512.5); }
   printf("%d of %d checks pass\n", checks - fails, checks);
   return fails != 0;
 }
