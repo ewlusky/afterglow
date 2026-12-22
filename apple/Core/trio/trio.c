@@ -206,7 +206,9 @@ static void retempo(trio *t) {
   memset(t->moved, 0, sizeof t->moved);
   for (int i = 0; i < pt->nmods; i++) {
     const tr_mod *m = &pt->mods[i];
-    t->modd[i] = tr_dom(m->p, m->to, t->bpm) - t->dom[m->p]; t->moved[m->p] = 1;
+    /* LAW slot past the end (lab `slots`, a +120 st slot on a pitch that ends at 72 st: each eighth of the way moves 9 st):
+       what a slot reaches stands within the control's ends, like the setting itself */
+    t->modd[i] = tr_clamp(tr_dom(m->p, m->to, t->bpm), t->lo[m->p], t->hi[m->p]) - t->dom[m->p]; t->moved[m->p] = 1;
   }
 }
 static void what_is_missing(trio *t) {
@@ -378,8 +380,18 @@ static void voice_look(trio *t, tr_voice *v, double dt) {
     const tr_src *in = &pt->aux[8 + c];
     for (int k = 0; k < SP_N; k++) cv[k] = N[t->cp[c][k]];
     x = formed(in, sv);
-    if (bi) { double s = x < 0 ? -1 : 1; y = s * tr_spline(cv, fabs(tr_src_two_sided(in->id) && in->form != F_UNI ? x : 2 * x - 1)); }    /* LAW curve both ways (guess): the line is read by how far from the middle, the side kept */
-    else y = tr_spline(cv, x);
+    /* LAW curve sides (group `maths`, glide takes, a bend swept from one end to the other through a +12 st slot):
+     * with "both ways" on, the whole swing of a two-sided source is laid along the curve, 0 to 1 read as -1 to 1 (a
+     * curve bent -0.5 gives -0.46 at the middle of the bend); with it off, a two-sided source is read by how far it is
+     * from the middle and keeps its side, as Strobe2's glide curve does (an unbent glide curve is the bend itself, so
+     * the +48 st slot most presets give it rests at the key). A one-sided source with "both ways" on: the same
+     * stretch of 0..1 to -1..1, a guess until group `curve` is read. */
+    if (tr_src_two_sided(in->id)) {
+      double b = (in->form == F_UNI || in->form == F_INV) ? 2 * x - 1 : x;     /* the source's own -1..1 */
+      if (bi) y = 2 * tr_spline(cv, 0.5 * (b + 1)) - 1;
+      else y = (b < 0 ? -1 : 1) * tr_spline(cv, fabs(b));
+    }
+    else y = bi ? 2 * tr_spline(cv, x) - 1 : tr_spline(cv, x);
     y *= N[t->cgain[c]];
     if (!v->curve_set || sl < 0.0005) v->curve[c] = (float)y; else v->curve[c] += (float)((y - v->curve[c]) * (1 - exp(-dt / sl)));
     sv[S_STRIKEC + c] = v->curve[c];
@@ -387,8 +399,16 @@ static void voice_look(trio *t, tr_voice *v, double dt) {
   v->curve_set = 1;
   /* Maths: inputs AuxModSource 0..7, each times its scale */
   for (int m = 0; m < 4; m++) {
-    int P0 = P_Maths1Mode + 3 * m;
-    sv[S_MATHS1 + m] = tr_maths_run(&v->maths[m], (int)N[P0], formed(&pt->aux[2 * m], sv) * (float)V[P0 + 1], formed(&pt->aux[2 * m + 1], sv) * (float)V[P0 + 2]);
+    int P0 = P_Maths1Mode + 3 * m, mode = (int)N[P0];
+    float a = formed(&pt->aux[2 * m], sv) * (float)V[P0 + 1], b = formed(&pt->aux[2 * m + 1], sv) * (float)V[P0 + 2], mono = a;
+    /* Monomin / Monomax: this voice's A now beside every other sounding voice's A at its last look */
+    if (mode == MA_MONOMIN || mode == MA_MONOMAX)
+      for (int i = 0; i < TR_MAXV; i++) {
+        const tr_voice *o = &t->v[i];
+        if (o == v || !o->active) continue;
+        if (mode == MA_MONOMIN ? o->maths[m].a < mono : o->maths[m].a > mono) mono = o->maths[m].a;
+      }
+    sv[S_MATHS1 + m] = tr_maths_run(&v->maths[m], mode, a, b, mono);
   }
   /* the slots, then every control a slot moves (statements 2 and 3) */
   for (int i = 0; i < TR_SLOTS; i++) v->slot[i] = pt->mute[i] ? 0 : formed(&pt->src[i], sv) * formed(&pt->scale[i], sv);

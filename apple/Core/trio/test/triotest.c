@@ -50,6 +50,14 @@ static char *preset(const char *changes) {
     }
     n += (size_t)snprintf(xml + n, sizeof xml - n, "  <SynthParamTuple name=\"%s\" val=\"%s\" />\n", BASE[i][0], v);
   }
+  for (const char *c = changes; c && *c; ) {             /* a change of a name the base lacks (slots, Maths, ramp) is added */
+    const char *e = strchr(c, ';'), *q = strchr(c, '='); size_t len = e ? (size_t)(e - c) : strlen(c); int known = 0;
+    if (q && q < c + len) {
+      for (int i = 0; i < NBASE; i++) if (strlen(BASE[i][0]) == (size_t)(q - c) && !strncmp(c, BASE[i][0], (size_t)(q - c))) known = 1;
+      if (!known) n += (size_t)snprintf(xml + n, sizeof xml - n, "  <SynthParamTuple name=\"%.*s\" val=\"%.*s\" />\n", (int)(q - c), c, (int)(len - (size_t)(q - c) - 1), q + 1);
+    }
+    c = e ? e + 1 : 0;
+  }
   snprintf(xml + n, sizeof xml - n, "</Cypher2></SynthStringState></SynthPreset>\n");
   return xml;
 }
@@ -86,6 +94,12 @@ static double mean(const float *x, double t0, double t1) {
   return s / (b - a);
 }
 static double db(double a, double b) { return 20 * log10(a / b); }
+/* the frequency around time `at`, from the rising zero crossings within `win` seconds */
+static double freq(const float *x, double at, double win) {
+  int a = (int)((at - win / 2) * RATE), b = (int)((at + win / 2) * RATE), k = 0; double first = 0, last = 0;
+  for (int i = a; i < b; i++) if (x[i] < 0 && x[i + 1] >= 0) { double z = i + x[i] / (x[i] - x[i + 1]); if (!k++) first = z; last = z; }
+  return k > 1 ? (k - 1) * RATE / (last - first) : 0;
+}
 static const double A4 = 440, C5 = 523.2511306;
 #define LAW_C4_HZ 261.6255653
 
@@ -172,6 +186,28 @@ int main(void) {
     x = play("AmpMode=Natural;AmpS=10 %;AmpD=100 ms", 72, 0.1, 1.8, 2.0, 0); top = part(x, C5, 0.105, 4);
     d = part(x, C5, 0.1025 + 0.05, 4) / top;
     check(fabs(d - 0.5105) < 0.01, "Natural decay to 10 % goes along the straight way's 90 ms", "LAW env sustain", d);
+  }
+  /* LAW ramp clock, LAW ramp trans, LAW maths, LAW slot past the end, LAW curve (trio_move.h, trio.c): a sine moved by a
+   * +12 st slot, its pitch read as the slot's way (octaves) */
+  {
+    const char *sine = "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;RampDelay=0 ms;RampRise=2 s;RampMultiplier=100 %;RampLoop=off";
+    char c[512]; double w;
+#define WAY(at) (log2(freq(x, (at), 0.03) / LAW_C4_HZ))
+    snprintf(c, sizeof c, "%s;ModSource0=Ramp+", sine); x = play(c, 60, 0.1, 2.5, 2.6, 0);
+    w = WAY(0.1 + 1.6); check(fabs(w - 0.9) < 0.01, "a 2 s ramp is at 0.9 after 1.6 s (its clock runs 9/8)", "LAW ramp clock", w);
+    w = WAY(0.1 + 1.95); check(fabs(w - 1) < 0.005, "and at the top after 1.78 s", "LAW ramp clock", w);
+    snprintf(c, sizeof c, "%s;ModSource0=RampTrans", sine); x = play(c, 60, 0.1, 2.5, 2.6, 0);
+    w = WAY(0.1 + 0.889); check(fabs(w - 0.125) < 0.01, "RampTrans half way up the ramp is (1 - 1/2)^3", "LAW ramp trans", w);
+    snprintf(c, sizeof c, "%s;ModSource0=Maths1\xc2\xb1;Maths1Mode=Sum;AuxModSource0=Ramp+;AuxModSource1=1", sine); x = play(c, 60, 0.1, 2.5, 2.6, 0);
+    w = WAY(0.1 + 1.95); check(fabs(w - 2) < 0.01, "Maths Sum is not clamped: ramp plus one moves a +12 st slot two octaves", "LAW maths", w);
+    snprintf(c, sizeof c, "%s;ModSource0=Maths1\xc2\xb1;Maths1Mode=Quantize A by 2p6B;AuxModSource0=Ramp+;AuxModSource1=1;Maths1Scale2=50 %%", sine);
+    x = play(c, 60, 0.1, 2.5, 2.6, 0);
+    w = WAY(0.1 + 0.8); check(fabs(w - 0.375) < 0.01, "Quantize by B 0.5 steps down in eighths (ramp 0.45: 3/8)", "LAW maths", w);
+    x = play("Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+120.0000 st;ModSource0=Perf1+;Perf1=50 %", 24, 0.1, 0.6, 0.7, 0);
+    w = log2(freq(x, 0.4, 0.03) / (LAW_C4_HZ / 8)); check(fabs(w - 3) < 0.01, "a +120 st slot reaches only the pitch's end, 72 st (half way: 36)", "LAW slot past the end", w);
+#undef WAY
+    { double cv[SP_N] = { 0, 0, 0, -0.5, 1, 1, 0, 0, 1 };
+      w = tr_spline(cv, 0.5); check(fabs(w - 0.272) < 0.001, "a curve bent -0.5 is at 0.272 half way", "LAW curve", w); }
   }
   /* FM: a swing in hertz, the same on every key, growing about as the square of the depth (LAW fm). Ratio 7 puts the
    * first sidebands on the 6th and 8th overtones, where the bent sine has nothing of its own */

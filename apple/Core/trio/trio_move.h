@@ -184,25 +184,31 @@ static inline float tr_lfo_sub_at(const tr_lfo *l, int submode, double turned) {
   return tr_lfo_shape(submode, p, l->s0, l->s1);
 }
 
-/* ---- ramp: at a trigger it drops to 0, waits, then rises to 1 (SOLO's reading of the manual) ---- */
+/* ---- ramp: at a trigger it drops to 0, waits, then rises to 1; with loop on it rises again and again, the wait only once.
+ * LAW ramp clock (group `ramp`, ten takes): every time the ramp keeps is 8/9 of the one written, the wait and the rise
+ * alike, in seconds and in beats, at every multiplier (2 s rises in 1.778 s, 400 ms waits 357 ms). Its clock runs 9/8. */
+#define LAW_RAMP_CLOCK 1.125
 typedef struct { double t; float y; int on; } tr_ramp;
 static inline float tr_ramp_run(tr_ramp *r, double dt, double delay, double rise, int loop) {
   double x;
   if (!r->on) return r->y = 1;
-  r->t += dt; x = r->t - delay;
+  r->t += dt * LAW_RAMP_CLOCK; x = r->t - delay;
   if (x <= 0) return r->y = 0;
   if (rise < 1e-5) rise = 1e-5;
   if (x >= rise) { if (loop) { r->t = delay + fmod(x, rise); return r->y = (float)((r->t - delay) / rise); } return r->y = 1; }
   return r->y = (float)(x / rise);
 }
-/* LAW ramp (SOLO): RampTrans is 1 minus the ramp with its corners rounded, r r (3 - 2 r) */
-static inline float tr_ramp_trans(float y) { float r = 1 - y; return r * r * (3 - 2 * r); }
+/* LAW ramp trans (group `ramp`, RampTrans takes): 1 at the trigger and through the wait, then (1 - r)^3 as the ramp
+ * r rises, to within 0.001 of the slot's way all along. */
+static inline float tr_ramp_trans(float y) { float r = 1 - y; return r * r * r; }
 
 /* ---- a curve: from (0, y0) through (x1, y1) and (x2, y2) to (1, y3), each stretch bent by p ----
- * LAW curve (SOLO, a guess there too): a bend p turns a stretch's way u into (1 - e^(-k u)) / (1 - e^(-k)), k = -4 p. */
-#define LAW_SPLINE_K 4.0
+ * LAW curve (measured on Strobe2 by its thread, and the same here to within 0.01 on group `maths`, glide both ways
+ * bent): a bend p turns a stretch's way u into (1 + q) u / (1 - q + 2 q u), q = 0.913 p; p below 0 sags under the line
+ * (p -0.5 gives 0.272 at the middle). */
+#define LAW_SPLINE_Q 0.913
 enum { SP_P01, SP_X1, SP_Y1, SP_P12, SP_X2, SP_Y2, SP_P23, SP_Y0, SP_Y3, SP_N };     /* the order the file writes a curve in */
-static inline double tr_bend(double q, double k) { return fabs(k) < 1e-6 ? q : (1 - exp(-k * q)) / (1 - exp(-k)); }
+static inline double tr_bend(double u, double q) { return fabs(q) < 1e-9 ? u : (1 + q) * u / (1 - q + 2 * q * u); }
 static inline double tr_spline(const double *c, double x) {
   double x0, x1, y0, y1, p;
   x = tr_clamp(x, 0, 1);
@@ -210,13 +216,20 @@ static inline double tr_spline(const double *c, double x) {
   else if (x < c[SP_X2]) { x0 = c[SP_X1]; x1 = c[SP_X2]; y0 = c[SP_Y1]; y1 = c[SP_Y2]; p = c[SP_P12]; }
   else { x0 = c[SP_X2]; x1 = 1; y0 = c[SP_Y2]; y1 = c[SP_Y3]; p = c[SP_P23]; }
   if (x1 - x0 < 1e-9) return y1;
-  return y0 + (y1 - y0) * tr_bend((x - x0) / (x1 - x0), -LAW_SPLINE_K * p);
+  return y0 + (y1 - y0) * tr_bend((x - x0) / (x1 - x0), LAW_SPLINE_Q * tr_clamp(p, -1, 1));
 }
 
 /* ---- Maths: one of 13 workings of two sources ----
- * LAW maths (the manual names them; what the last five do exactly is a guess until group `maths` is read). */
-typedef struct { float held, lastb, mono; } tr_maths;
-static inline float tr_maths_run(tr_maths *m, int mode, float a, float b) {
+ * LAW maths (group `maths`, read cycle by cycle on a sine whose pitch the unit moves):
+ * - nothing is clamped: Sum and the Minus modes reach 2 (Ramp+ plus a swing at its top moves a +12 st slot 23 st);
+ * - Quantize A by 2p6B is floor(A n) / n with n = 2^(6 B), n not rounded (B 0.3: steps of 1/3.5; B below 0: n under
+ *   1, so 0 until A reaches 1 and -1/n below 0), to within 0.003 over both swing takes;
+ * - Monomin(A) x B and Monomax(A) x B are the least and the most A of all sounding voices, times B: with one voice
+ *   exactly A x B (the caller gives that least or most A as `mono`);
+ * - Sample A on B takes A each time B rises through 0.5 and holds it;
+ * - A Cubed Times B and the Greater Than modes as the names say (their takes agree). */
+typedef struct { float held, lastb, a; } tr_maths;
+static inline float tr_maths_run(tr_maths *m, int mode, float a, float b, float mono) {
   float y;
   switch (mode) {
   case MA_MULTIPLY: y = a * b; break;
@@ -228,13 +241,12 @@ static inline float tr_maths_run(tr_maths *m, int mode, float a, float b) {
   case MA_AGTB: y = a > b ? 1.f : 0.f; break;
   case MA_BGTA: y = b > a ? 1.f : 0.f; break;
   case MA_ACUBEDB: y = a * a * a * b; break;
-  case MA_QUANTIZE: { float n = 2 + 4 * fabsf(b); y = floorf(a * n + 0.5f) / n; } break;      /* into 2 to 6 steps, by B */
-  case MA_SAMPLE: if (b > 0.5f && m->lastb <= 0.5f) m->held = a; y = m->held; break;        /* A taken each time B rises through the middle */
-  case MA_MONOMIN: if (a < m->mono) m->mono = a; y = m->mono * b; break;
-  case MA_MONOMAX: if (a > m->mono) m->mono = a; y = m->mono * b; break;
+  case MA_QUANTIZE: { double n = exp2(6.0 * b); y = (float)(floor(a * n) / n); } break;
+  case MA_SAMPLE: if (b > 0.5f && m->lastb <= 0.5f) m->held = a; y = m->held; break;
+  case MA_MONOMIN: case MA_MONOMAX: y = mono * b; break;
   default: y = 0;
   }
-  m->lastb = b;
-  return (float)tr_clamp(y, -1, 1);
+  m->lastb = b; m->a = a;
+  return y;
 }
 #endif
