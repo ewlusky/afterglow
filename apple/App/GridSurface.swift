@@ -19,7 +19,7 @@ import UIKit
 /// One shape for the GPU (App/Grid.metal Shape: the same layout, 48 bytes).
 struct GridShape {
   var centre: SIMD2<Float>
-  var half: SIMD2<Float>
+  var extent: SIMD2<Float>
   var colour: SIMD4<Float>
   var radius: Float = 0
   var kind: Float = 0
@@ -393,28 +393,28 @@ final class GridSurface: MTKView, MTKViewDelegate {
         let x = gx + CGFloat(c) * cell + gap / 2, y = gy + CGFloat(n - 1 - r) * cell + gap / 2
         let centre = SIMD2(Float(x + w / 2), Float(y + w / 2)), half = SIMD2(repeating: Float(w / 2))
         let fill = i < look.fills.count ? look.fills[i].simd : RGB.black.simd
-        shapes.append(GridShape(centre: centre, half: half, colour: fill, radius: rad))
+        shapes.append(GridShape(centre: centre, extent: half, colour: fill, radius: rad))
         let on = held.contains(i)
         let gl = i < glow.count ? glow[i] : 0
         if gl > 0.01 && !on {
           var col = glowColour
           col.w = min(0.85, gl)
-          shapes.append(GridShape(centre: centre, half: half, colour: col, radius: rad))
+          shapes.append(GridShape(centre: centre, extent: half, colour: col, radius: rad))
         }
         if on {
-          shapes.append(GridShape(centre: centre, half: half, colour: SIMD4(1, 1, 1, 0.4), radius: rad))
+          shapes.append(GridShape(centre: centre, extent: half, colour: SIMD4(1, 1, 1, 0.4), radius: rad))
         } else if dim > 0.01 {
-          shapes.append(GridShape(centre: centre, half: half, colour: SIMD4(0, 0, 0, dim), radius: rad))
+          shapes.append(GridShape(centre: centre, extent: half, colour: SIMD4(0, 0, 0, dim), radius: rad))
         }
       }
     }
     for t in trails where shapes.count < GridSurface.maxShapes - 20 {
       let rr = Float(cell) * 0.22 * t.size
-      shapes.append(GridShape(centre: SIMD2(Float(t.x), Float(t.y)), half: SIMD2(repeating: rr), colour: SIMD4(1, 1, 1, t.alpha * 0.5), kind: 1))
+      shapes.append(GridShape(centre: SIMD2(Float(t.x), Float(t.y)), extent: SIMD2(repeating: rr), colour: SIMD4(1, 1, 1, t.alpha * 0.5), kind: 1))
     }
     for f in fingers.values where shapes.count < GridSurface.maxShapes {
       let p = Float(pressure(f)) / 127, rr = Float(cell) * (0.12 + 0.2 * p)
-      shapes.append(GridShape(centre: SIMD2(Float(f.x), Float(f.y)), half: SIMD2(repeating: rr), colour: SIMD4(1, 1, 1, 0.9), kind: 2, line: 2))
+      shapes.append(GridShape(centre: SIMD2(Float(f.x), Float(f.y)), extent: SIMD2(repeating: rr), colour: SIMD4(1, 1, 1, 0.9), kind: 2, line: 2))
     }
 
     // rest once nothing moves: no finger, no trail, the dimming done, the light as last drawn
