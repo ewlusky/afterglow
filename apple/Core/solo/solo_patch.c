@@ -94,7 +94,8 @@ static int value(int kind, const char *v, double *out) {
 /* the scale a control is moved on: a slot adds (target - base) x source there */
 double so_dom(int kind, double v, double bpm) {
   switch (kind) {
-  case K_DB: return v == -HUGE_VAL ? 0 : pow(10, v / 20);            /* LAW? dB controls move as gain */
+  case K_DB: return v == -HUGE_VAL ? SO_DB_OO : v;      /* LAW slots: dB controls move in dB (group moved: Amp -24 to
+                                                                    18, Level 0 to 12, 0 to -12, a straight line in dB); -oo is LAW_DB_FLOOR */
   case K_TIME: if (v < 0) v = -v * 60 / bpm; return log(v < 1e-5 ? 1e-5 : v);      /* LAW? times move as their logarithm */
   case K_RATE: if (v < 0) v = bpm / 60 / -v; return log(v < 1e-4 ? 1e-4 : v);
   }

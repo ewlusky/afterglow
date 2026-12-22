@@ -59,4 +59,9 @@ int so_kind(int p);
 double so_dom(int kind, double v, double bpm);
 double so_nat(int kind, double dom);
 double so_sub_ratio(int i);
+#ifndef LAW_DB_FLOOR
+#define LAW_DB_FLOOR -40.0      /* LAW slots: where -oo dB stands when a slot moves a dB control (moved 06, 11: about -40) */
+#endif
+#define SO_DB_OO (LAW_DB_FLOOR - 1e-6)   /* -oo as a slot sees it; a finite -40 dB stays -40 dB */
+static inline double so_dbgain(double db) { return fabs(db - SO_DB_OO) < 1e-9 ? 0 : pow(10, db / 20); }      /* -oo itself: silence */
 #endif
