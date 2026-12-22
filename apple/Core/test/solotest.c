@@ -260,6 +260,19 @@ static void test_arp(void) {
   arp_notes("1.000000", 1, b); int same = !memcmp(a, b, sizeof a);
   arp_notes("1.000000", 300, b); same = same && !memcmp(a, b, sizeof a);
   check(same, "solo: the arpeggio the same to the last bit in blocks of 1, 64 and 300 frames");
+  /* key 60 on one finger, then on another while its arpeggiator note still sounds; both let go: nothing may keep
+     sounding (the note's end goes to the finger it started on) */
+  { char x[2048]; int n = snprintf(x, sizeof x, ARP, "1.000000"); solo *s = solo_new(44100); double e = 0;
+    static float l[ALEN], r[ALEN];
+    if (s && !solo_load(s, x, (size_t)n)) {
+      solo_note_on(s, 2, 60, 0.8); solo_render(s, l, r, 1000);
+      solo_note_on(s, 3, 60, 0.8); solo_render(s, l, r, 1000);
+      solo_note_off(s, 2, 60, 0); solo_note_off(s, 3, 60, 0); solo_render(s, l, r, ALEN);
+      for (int i = ALEN - 4410; i < ALEN; i++) e += l[i] * l[i];
+    }
+    solo_free(s);
+    check(sqrt(e / 4410) < 1e-4, "solo: an arpeggiator note ends on its own finger when the key is pressed again on another");
+  }
 }
 
 int main(void) {
