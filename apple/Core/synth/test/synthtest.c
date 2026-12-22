@@ -11,6 +11,7 @@
 #include "../synth_math.h"
 #include <math.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -624,13 +625,20 @@ static void *turns(void *p)
   while (!atomic_load(&stop)) { synth_set(s, SYNTH_MASTER_VOLUME, (float)(k++ % 60) - 60); synth_stats st; if (!(k % 64)) synth_stats_read(s, &st); (void)synth_get(s, SYNTH_AMP_ATTACK); if (!(k % 5000)) synth_hush(s); }
   return 0;
 }
-/* two patches, one at the bottom of every range and one at the top, again and again */
+/* two patches, one at the bottom of every range and one at the top: a run of them without a breath, so that the audio
+   thread meets half laid ones, then a wait for the audio thread to say what it holds. (A thread that lays patches
+   without ever pausing can keep the audio thread on the patch before for as long as it does so. No caller does that.) */
+static _Atomic int asked, told;               /* runs laid (an odd one ends on the top) and runs answered for */
 static void *patches(void *p)
 {
   synth *s = p;
   float low[SYNTH_PARAMS], high[SYNTH_PARAMS];
   for (int i = 0; i < SYNTH_PARAMS; i++) { low[i] = synth_param_at(i)->min; high[i] = synth_param_at(i)->max; }
-  for (int k = 0; !atomic_load(&stop); k++) synth_set_all(s, k & 1 ? low : high);
+  for (int run = 1; !atomic_load(&stop); run++) {
+    for (int k = 2 * (run % 12); k >= 0; k--) synth_set_all(s, (run + k) & 1 ? high : low);
+    atomic_store(&asked, run);
+    while (atomic_load(&told) != run && !atomic_load(&stop)) sched_yield();
+  }
   return 0;
 }
 static int threads(double secs)
@@ -644,24 +652,28 @@ static int threads(double secs)
   pthread_create(&a, 0, patches, s);
   pthread_create(&b, 0, turns, s);
   const time_t end = time(0) + (time_t)secs;
-  long looks = 0, torn = 0, changes = 0; int last = 0;
+  long looks = 0, met = 0, torn = 0, late = 0;
+  int since = 0;                              /* frames made since the last run was over */
   while (time(0) < end) {
     for (int k = 0; k < 200; k++) {
       if (!(k % 20)) synth_midi(s, 0x90 | (k & 15), 40 + k % 40, 100);
       if (!(k % 33)) synth_midi(s, 0xB0, 123, 0);
-      synth_render(s, L, R, 1 + k % 90);
+      const int run = atomic_load(&asked), n = 1 + k % 90;
+      met += atomic_load(&s->laying) != 0;
+      synth_render(s, L, R, n);
       /* (this is the audio thread: what it holds, but for the volume, which the other thread turns, is one patch) */
       int lows = 0, highs = 0;
       for (int i = 0; i < SYNTH_PARAMS; i++) if (i != I_MASTER_VOLUME) { lows += s->p[i] == synth_param_at(i)->min; highs += s->p[i] == synth_param_at(i)->max; }
       looks++;
       if (lows != SYNTH_PARAMS - 1 && highs != SYNTH_PARAMS - 1) torn++;
-      if ((highs == SYNTH_PARAMS - 1) != last) { last = !last; changes++; }
+      /* (SYNTH_GRID frames after a run is over, its last patch is what is held) */
+      if (run != atomic_load(&told) && (since += n) >= SYNTH_GRID) { since = 0; late += (run & 1 ? highs : lows) != SYNTH_PARAMS - 1; atomic_store(&told, run); }
     }
   }
   atomic_store(&stop, 1);
   pthread_join(a, 0); pthread_join(b, 0);
-  char t[160]; snprintf(t, sizeof t, "patches and knobs from two threads: %ld looks, %ld changes of patch, never half of one", looks, changes);
-  ok(!torn && changes > 10, t);
+  char t[200]; snprintf(t, sizeof t, "patches and knobs from two threads: %ld looks (%ld while a patch was being laid), %d runs of patches, never half of one, the last one held within a grid", looks, met, atomic_load(&told));
+  ok(!torn && !late && atomic_load(&told) > 10, t);
   synth_free(s);
   return fails;
 }
