@@ -113,7 +113,7 @@ static float lfo_gen(so_lfo *l, int kind) {
   l->walk += lfo_draw(l); if (l->walk > 20) l->walk = 20; if (l->walk < -20) l->walk = -20;
   return l->walk / 10;
 }
-/* LAW lfo: Width bends time inside the turn, v = (2^(k t) - 1) / (2^k - 1), with k from exactly two Newton steps
+/* LAW lfo: Width bends time inside the turn, v = (R(k t) - 1) / (2^k - 1), R a rough 2^x, with k from exactly two Newton steps
    towards v(1/2 + Width/2) = 1/2, from k = 1 (or -1 for a minus Width); k nearer 0 than 0.01 is 0.01 */
 double so_lfo_k(double pw) {
   double x = 0.5 + pw / 2, k = pw >= 0 ? 1 : -1, L2 = log(2.0);
@@ -135,7 +135,9 @@ double so_lfo_v(double c, double swing, double k) {
   c -= 2 * floor(c / 2);
   t = c < 1 + s ? c / (1 + s) : (c - 1 - s) / (1 - s);
   if (t >= 1) t = 0.999999999;
-  return (exp2(k * t) - 1) / (exp2(k) - 1);
+  double x = k * t, n = floor(x), f = x - n;          /* LAW lfo: the bend's 2^(k t) is a rough cubic 2^x (2^k is exact) */
+  double v = (ldexp(1 + f * (0.69606566 + f * (0.22449434 + f * 0.079440236)), (int)n) - 1) / (exp2(k) - 1);
+  return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 /* one output's value for this block; o = 0 main, 1 sub; draw = this block draws for it */
 static float lfo_value(so_lfo *l, int o, int mode, double v, int draw) {
@@ -393,7 +395,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   sv[S_LFO] = L->out; sv[S_LFOSUB] = L->sub; sv[S_LFOBOTH] = 0.5f * (L->out + L->sub); sv[S_LFOGATE] = L->gate;
   sv[S_RAMP] = v->ramp.y; { float r = 1 - v->ramp.y; sv[S_RAMPTRANS] = r * r * r; }      /* LAW ramp: RampTrans falls as (1 - u)^3 (group ramp, 500 and 2000 ms) */
   sv[S_STEPSEQ] = s->stepval;
-  sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PLBEND] = 0.5f + 0.5f * s->ch[ch].bend;
+  sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PLBEND] = s->ch[ch].bend;      /* LAW source: PlBend+ is the bend itself, -1..1, 0 at rest (source "PlBend plus") */
   { float d = (s->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }      /* LAW slide: from where the finger came down, either way */
   sv[S_PLSLIDEABS] = s->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on; sv[S_PRESS] = s->ch[ch].press;
   sv[S_MNPRESS] = s->ch[0].press; sv[S_MNBEND] = s->ch[0].bend; sv[S_MODWHEEL] = s->ch[0].cc1; sv[S_BREATH] = s->ch[0].cc2; sv[S_EXPR] = s->ch[0].cc11;
@@ -412,7 +414,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
     int at = P_SplineStrike_y_0 + i * SP_N;
     float x = formed(&pt->aux[i], sv), y;
     if (i == TC_GLIDE && pt->aux[i].id == S_PLBEND) {      /* LAW curve (group curve, Pitch takes): the bend's size goes through the */
-      float b = 2 * x - 1;                                  /* curve and its side is kept: a bend down gives minus the curve */
+      float b = x;                                          /* curve and its side is kept: a bend down gives minus the curve */
       y = (b < 0 ? -1.f : 1.f) * (float)so_spline(pt->base + at, fabsf(b));
     } else y = (float)so_spline(pt->base + at, x);
     double sl = pt->base[at + SP_SLEW];
