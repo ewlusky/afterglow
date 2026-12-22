@@ -54,6 +54,8 @@ typedef struct {
 struct rk_place {
   rack *rk; const rk_fx *fx;
   double rate, bpm, beat;     /* beat: where the song stands at the head of the block being worked */
+  int jumped, song_gen;       /* jumped: the song was set (rack_song, rack_reset) since this place last worked; waves that
+                                 run on the song's clock take their place from beat then, and count on by themselves */
   float nat[RK_MAXCTL];        /* each control as the file has it, natural */
   float pos[RK_MAXCTL];        /* the same as a place on its way, 0..1 */
   float v[RK_MAXCTL];          /* as it is played now, natural */

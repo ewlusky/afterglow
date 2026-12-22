@@ -41,7 +41,7 @@ void rack_tempo(rack *r, double bpm);
  * Waves that follow the beat take their place from it: measured on the Phaser, whose wave is at its lowest on a
  * whole number of its own lengths. */
 void rack_song(rack *r, double beat);
-void rack_reset(rack *r);                          /* every tail cut, every place as after a load */
+void rack_reset(rack *r);                          /* every tail cut, every place as after a load, the song at 0 */
 void rack_set(rack *r, const rack_ctl *c);
 /* a = what goes into chain A, b = what the synth sends past chain A (TRIO's bus B; NULL for none). At the rate given
  * to rack_new. out may be a. */

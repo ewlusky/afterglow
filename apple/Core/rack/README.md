@@ -52,11 +52,21 @@ loop keeps Decay / 100 every 153 ms with a high shelf per round for the damping;
 the early part is 31 reflections that Predelay alone moves, by 120 ms x (Predelay / 100)^2; Input and Output Gain go
 as (x / 50)^3.
 
+Amber Chorus is read from saw takes, one impulse response per period of a 33 Hz saw, which shows each line's delay
+moment by moment: every Mode is its own chorus (1975 and 1977 three bucket-brigade lines with a wave each, 1981 three
+bucket-brigade lines a third of a turn apart swept by a slow and a fast sine, 1984 two lines on one triangle, 1985 and
+1986 three lines a third apart, slow plus fast, the middle line fed into the side lines), fitted to 0.001 to 0.06 ms.
+Every rate goes as Speed / 50 %, and the waves run on the song's clock (their place at a take's start moves with the
+rate as if they set out at song time 0), so `rack_song` places them and they count on by themselves. The NoiseGate
+opens where its key's peak reaches 0.3318 x Threshold + 0.1 dB (a third of the written scale), and its gain and its
+detector both fall 54.4 dB in the written Release.
+
 ## Tests
 
 `test/racktest.c` (run by `sh apple/Core/test/run.sh`): every one of the 29 kinds at its defaults at 44.1, 88.2 and
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
-then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the FXverb's
+then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
+opening level, the FXverb's
 click, Input Gain and ring, and the shifter's quarter turn. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps

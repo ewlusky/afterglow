@@ -85,7 +85,7 @@ static void every_kind(double rate) {
     rack_render(r, il, ir, NULL, NULL, ol, or_, n);
     snprintf(what, sizeof what, "%s at %.1f kHz: numbers only, under 30", kinds[k][0], rate / 1000);
     check(finite_and_bounded(ol, n, 30) && finite_and_bounded(or_, n, 30), what);
-    rack_reset(r);   /* after a reset, in blocks of every size: the very same frames */
+    rack_reset(r); rack_song(r, 1.0);   /* after a reset (which puts the song at 0), in blocks of every size: the very same frames */
     for (int at = 0, b = 1; at < n; at += b, b = b * 7 % 61 + 1) {
       if (b > n - at) b = n - at;
       rack_render(r, il + at, ir + at, NULL, NULL, ol2 + at, or2 + at, b);
@@ -188,6 +188,22 @@ static void laws(void) {
     }
     snprintf(what, sizeof what, "FreqShift's quarter turn: within 1 degree (%.3f) and 0.5 %% in size (%.4f to %.4f)", worst, low, high);
     check(worst < 1.0 && low > 0.995 && high < 1.005, what);
+  }
+  /* the noise gate, as measured: it opens where the key's peak reaches 0.3318 x Threshold + 0.1 dB (-60: -19.8 dB) */
+  {
+    double rate = 88200; int n = (int)(0.5 * rate);
+    float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int pass = 0; pass < 2; pass++) {
+      double peak = pass ? pow(10, -19.3 / 20) : pow(10, -20.3 / 20), out = 0;
+      rack *r = with(rate, "NoiseGate", "VNoiseGateS", "Threshold=-60 dB");
+      for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(peak * sin(2 * 3.14159265358979 * 262 * i / rate));
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = n / 2; i < n; i++) if (fabsf(ol[i]) > out) out = fabsf(ol[i]);
+      snprintf(what, sizeof what, "NoiseGate -60 dB: a sine peaking at %s dB stays %s", pass ? "-19.3" : "-20.3", pass ? "open" : "shut");
+      check(pass ? fabs(out / peak - 1) < 0.01 : out < 1e-6, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
   }
 }
 
