@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "trio_osc.h"
 #include "trio_move.h"
+#include "trio_filter.h"
 
 #define TR_CTL 8                /* output frames between two looks at what moves (LAW control rate: not measured) */
 #define TR_MAXV 32
@@ -132,6 +133,7 @@ typedef struct {
   float pl[3];                  /* each oscillator's blended wave, before the shift and the cuts: what FM and WM take */
   int sine[3], pwr[3], pinkon[3], reset[3];
   float amp, damp, gl[2], gr[2], dry[2], wet[2], toB[2];
+  tr_filt filt[2]; int fon[2], route;  /* the two paths' filters, kept between notes */
   /* what moves it */
   tr_env env[3]; tr_lfo lfo[2]; tr_ramp ramp[2]; tr_maths maths[4];
   float curve[8]; int curve_set;
@@ -180,10 +182,16 @@ static void retempo(trio *t) {
 static void what_is_missing(trio *t) {
   const tr_patch *pt = &t->patch; const tr_val *b = pt->base;
   t->ntodo = 0;
-  if (b[P_Filt1Pwr].v != 0 || b[P_Filt2Pwr].v != 0) todo(t, "filter");
+  for (int f = 0; f < 2; f++) {
+    if (b[f ? P_Filt2Pwr : P_Filt1Pwr].v == 0) continue;
+    { int kind = (int)b[f ? P_Filt2Mode : P_Filt1Mode].v / FM_PER;
+      if (kind == FT_COMB) todo(t, "the comb filter");
+      if (kind == FT_FAT) todo(t, "the Fat filter (plays as Svf)"); }
+    if (b[f ? P_Filt2Res : P_Filt1Res].v > 1) todo(t, "a filter ringing on its own (resonance past 100 %)");
+    if (b[f ? P_Filt2Fm3 : P_Filt1Fm3].v != 0) todo(t, "a filter moved by oscillator 3");
+  }
   if (b[P_Shpr1Pwr].v != 0 || b[P_Shpr2Pwr].v != 0) todo(t, "shaper");
   if (b[P_AnalogNoise].v > 0) todo(t, "analogue noise");
-  if (b[P_FiltRouting].v >= RT_1TO2) todo(t, "one filter into the other");
   if (b[P_FiltSpread].v != 0) todo(t, "filter width");
   for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
     int id = i < TR_SLOTS ? pt->src[i].id : pt->aux[i - TR_SLOTS].id;
@@ -410,10 +418,18 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     float l = (float)(lev * (pan > 0 ? 1 - pan : 1)), r = (float)(lev * (pan < 0 ? 1 + pan : 1));
     if (jump) { v->amp = amp; v->damp = 0; } else v->damp = (amp - v->amp) / n;
     for (int p = 0; p < 2; p++) {
+      /* LAW cutoff (statement 24, measured on `filter/KIND L4 cutoff N`): 261.63 Hz times the filter's Scale, raised by
+       * Key % of (key - 60) semitones; with Link on also by VCF 1+2 and the two envelopes times their depths */
+      int q = p ? 1 : 0;
+      double st = V[q ? P_Filt2Scale : P_Filt1Scale] + V[q ? P_Filt2Key : P_Filt1Key] * (v->keynow - 60);
+      if (V[q ? P_Filt2Link : P_Filt1Link] != 0) st += V[P_FiltCutoff] + V[P_FiltEnv1] * v->sv[S_ENV1] + V[P_FiltEnv2] * v->sv[S_ENV2];
+      v->fon[p] = V[q ? P_Filt2Pwr : P_Filt1Pwr] != 0;
+      if (v->fon[p]) tr_filt_set(&v->filt[p], (int)V[q ? P_Filt2Mode : P_Filt1Mode], LAW_C4 * pow(2, st / 12), V[q ? P_Filt2Res : P_Filt1Res], V[q ? P_Filt2Drive : P_Filt1Drive], osr);
       v->gl[p] = l; v->gr[p] = r;
       v->dry[p] = fader(V[p ? P_Mix2Dry : P_Mix1Dry]); v->wet[p] = fader(V[p ? P_Mix2Wet : P_Mix1Wet]);
       v->toB[p] = (float)tr_clamp(V[p ? P_Mix2Route : P_Mix1Route], 0, 1);
     }
+    v->route = (int)V[P_FiltRouting];
   }
 }
 
@@ -426,7 +442,7 @@ static inline float pink_run(float *s, float w) {      /* white into pink, three
 static void voice_sound(trio *t, tr_voice *v, int at, int n) {
   float *AL = t->bus[0] + at, *AR = t->bus[1] + at, *BL = t->bus[2] + at, *BR = t->bus[3] + at;
   for (int s = 0; s < n; s++) {
-    int i = v->i++; double i1, i2, i3, sf; float r[3], h[3], b[3], o[3], x[2], y;
+    int i = v->i++; double i1, i2, i3, sf; float r[3], h[3], b[3], o[3], x[2], y, pre[2], post[2];
     v->amp += v->damp;
     for (int k = 0; k < 3; k++) v->inc[k] += v->dinc[k];
     /* LAW fm: the frequency plus the swing times the modulator's plain wave, through zero and backwards */
@@ -465,9 +481,22 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
     }
     x[0] = v->lev1[0] * o[0] + v->lev1[1] * o[1] + v->lev1[2] * o[2];
     x[1] = v->lev2[0] * o[0] + v->lev2[1] * o[1] + v->lev2[2] * o[2];
+    {
+      /* LAW paths (statements 21 and 29; the shaper is not in yet): each path's filter, side by side (1+2), the second
+       * turned over (1-2), or one into the other (1>2, 2>1); a filter switched off passes the sound. The tap "pre" is
+       * what enters a path, "post" what leaves it (what the taps carry in one-into-the-other is a guess) */
+      int R = v->route;
+      if (R == 3) {
+        post[1] = v->fon[1] ? (float)tr_filt_run(&v->filt[1], x[1]) : x[1]; pre[1] = x[1];
+        pre[0] = x[0] + post[1]; post[0] = v->fon[0] ? (float)tr_filt_run(&v->filt[0], pre[0]) : pre[0];
+      } else {
+        post[0] = v->fon[0] ? (float)tr_filt_run(&v->filt[0], x[0]) : x[0]; pre[0] = x[0];
+        pre[1] = R == 2 ? x[1] + post[0] : x[1]; post[1] = v->fon[1] ? (float)tr_filt_run(&v->filt[1], pre[1]) : pre[1];
+        if (R == 1) post[1] = -post[1];
+      }
+    }
     for (int p = 0; p < 2; p++) {
-      /* the path: shaper and filter are not in yet, so what leaves it is what entered */
-      y = (v->dry[p] + v->wet[p]) * x[p];
+      y = v->dry[p] * pre[p] + v->wet[p] * post[p];
       y *= v->amp;
       AL[s] += y * v->gl[p] * (1 - v->toB[p]); AR[s] += y * v->gr[p] * (1 - v->toB[p]);
       BL[s] += y * v->gl[p] * v->toB[p]; BR[s] += y * v->gr[p] * v->toB[p];

@@ -17,7 +17,8 @@ static const char *const BASE[][2] = {
   { "Osc1Scale", "1 hm" }, { "Osc1Wave", "50 %" }, { "Osc1Sin", "off" }, { "Osc1Reset", "on" }, { "Osc1Level", "100 %" },
   { "Osc1Mix", "0 %" }, { "Osc1Key", "100 %" },
   { "Osc1FM2", "0 %" }, { "Osc2Scale", "1 hm" }, { "Osc2Wave", "0 %" }, { "Osc2Sin", "on" }, { "Osc2Level", "0 %" }, { "Osc3Wave", "0 %" }, { "Osc3Sin", "on" }, { "Osc3Level", "0 %" },
-  { "Filt1Pwr", "off" }, { "Filt2Pwr", "off" }, { "Mix1Wet", "100 %" }, { "Mix1Dry", "0 %" }, { "Mix2Wet", "100 %" }, { "Mix2Dry", "0 %" },
+  { "Filt1Pwr", "off" }, { "Filt1Mode", "L4:Svf" }, { "Filt1Res", "0 %" }, { "Filt1Drive", "0.0000 dB" }, { "Filt1Scale", "+0.0000 st" },
+  { "Filt1Key", "0 %" }, { "Filt2Pwr", "off" }, { "Mix1Wet", "100 %" }, { "Mix1Dry", "0 %" }, { "Mix2Wet", "100 %" }, { "Mix2Dry", "0 %" },
 };
 #define NBASE (int)(sizeof BASE / sizeof *BASE)
 #define RATE 44100
@@ -81,6 +82,7 @@ static double mean(const float *x, double t0, double t1) {
 }
 static double db(double a, double b) { return 20 * log10(a / b); }
 static const double A4 = 440, C5 = 523.2511306;
+#define LAW_C4_HZ 261.6255653
 
 int main(void) {
   static float keep[MAXN];
@@ -175,6 +177,19 @@ int main(void) {
     x = play(fm, 72, 0.1, 1.5, 1.6, 0); s72 = db(part(x, 8 * f72, 0.8, 80), part(x, f72, 0.8, 80));
     check(fabs(s48 + 38.4) < 1, "FM 20 % by a 7x sine: sideband 38 dB down on key 48", "LAW fm (trio.c)", s48);
     check(fabs(s48 - s72 - 12.04) < 1, "and 12 dB further down two octaves higher", "LAW fm (trio.c)", s48 - s72);
+  }
+  /* filters (LAW svf resonance, LAW ladder feedback and gain, trio_filter.h) */
+  {
+    static float dry[MAXN]; double d;
+    const char *sine = "Osc1Wave=0 %;Osc1Sin=on";
+    memcpy(dry, play(sine, 60, 0.1, 1.5, 1.6, 0), sizeof dry);
+    x = play("Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=50 %", 60, 0.1, 1.5, 1.6, 0);
+    d = db(part(x, LAW_C4_HZ, 0.8, 100), part(dry, LAW_C4_HZ, 0.8, 100));
+    check(fabs(d - 9.30) < 0.3, "Svf L2 at Res 50 % lifts its cutoff by Q 2.9", "LAW svf resonance", d);
+    memcpy(dry, play(sine, 24, 0.1, 1.5, 1.6, 0), sizeof dry);
+    x = play("Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=50 %;Filt1Scale=+36 st", 24, 0.1, 1.5, 1.6, 0);
+    d = db(part(x, LAW_C4_HZ / 8, 0.8, 20), part(dry, LAW_C4_HZ / 8, 0.8, 20));
+    check(fabs(d + 6.0) < 0.2, "Jpt L4 at Res 50 % holds its pass band down 6 dB", "LAW ladder gain", d);
   }
   /* other rates play the same note */
   {
