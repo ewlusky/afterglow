@@ -36,7 +36,7 @@ FILE *glow_preset_trace;
 
 /* ---- the engine's side (app/ag_sounds.h, app/ag_bank.h) ------------------------------------------------------------ */
 enum { W_NONE, W_SINE, W_TRI, W_SAW, W_PULSE, W_VOWELS, W_SYNC, W_CHIP, W_GLASS, W_GROWL, W_BARS };
-enum { F_OFF, F_LP, F_LP24, F_BP, F_HP };
+enum { F_OFF, F_LP, F_LP24, F_BP, F_HP, F_LAD12, F_LAD24, F_LHP12, F_LHP24 };
 enum { L_SINE, L_TRI, L_SQR, L_SH, L_SAW };
 enum { S_STRIKE, S_PRESS, S_SLIDE, S_LIFT, S_M1, S_M2, S_M3 };
 enum { D_NONE, D_CUT, D_RES, D_PITCH, D_FINE, D_MIX, D_FM, D_POS, D_LEVEL, D_DRIVE, D_NOISE, D_SUB, D_VIB, D_TREM, D_LRATE, D_LDEPTH,
@@ -561,6 +561,14 @@ static int kind_of(const patch *P, int f)
   int ty = (int)floor(P->f_type[f] + 0.5);
   return !on(P->f_on[f]) || ty < 0 || ty > 12 ? F_OFF : KIND[ty];
 }
+/* What the engine plays for it. The original's first two low-pass and first two high-pass filters are one four-pole
+   ladder heard at four places (its resonance its own 0 .. 1); the rest are its state-variable filter. */
+static const uint8_t LADDER[13] = { F_LAD12, F_LAD24, 0, 0, F_LHP12, F_LHP24, 0, 0, 0, 0, 0, 0, 0 };
+static int plays_as(const patch *P, int f)
+{
+  int k = kind_of(P, f), ty = (int)floor(P->f_type[f] + 0.5);
+  return k != F_OFF && LADDER[ty] ? LADDER[ty] : k;
+}
 static double note_of(double cut) { return 15.49 + 114.61 * cut; }
 /* how many octaves a filter takes away from a sound whose lowest part is at the note `low` */
 static double takes(int kind, double note, double low)
@@ -794,7 +802,7 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
   for (int k = 0; k < 5; k++) if (!(S.pin >> k & 1)) S.e[k] = k != R->lev ? stay_of(P, &O, k) : 0.5 + 0.5 * stay_of(P, &O, k);
   eval(P, &S, &O);
   v->cut = R->filt >= 0 ? 15.49 + 114.61 * O.cut[R->filt] : 132;
-  v->res = R->filt >= 0 ? res_of(O.res[R->filt]) : 0;
+  v->res = R->filt < 0 ? 0 : plays_as(P, R->filt) >= F_LAD12 ? clamp01(O.res[R->filt]) : res_of(O.res[R->filt]);
   /* FM bends the phase by 50 radians at a depth and a modulator's level of 1; the engine's index is in quarter turns */
   if (R->fm >= 0 && R->B >= 0) v->fm = 50 * O.fmd[R->fm] * heard(O.lv[R->B]) / 1.5708;
   if (R->A >= 0) v->pitch = O.semi[R->A];
@@ -1328,7 +1336,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     ktrk = clampd((v1.cut - v2.cut) / 48, -1, 2);
   }
   sound[R_MONO] = (uint8_t)(P->mono > 0.5); sound[R_OCT] = (uint8_t)(int8_t)oct;
-  sound[R_FTYPE] = (uint8_t)(R.filt >= 0 ? kind_of(P, R.filt) : F_OFF);
+  sound[R_FTYPE] = (uint8_t)(R.filt >= 0 ? plays_as(P, R.filt) : F_OFF);
   sound[R_LSHAPE] = (uint8_t)(l >= 0 ? SHAPE[lshape] : L_SINE);
   for (int k = 0; k < 3; k++) {
     char nm[12];

@@ -19,7 +19,11 @@ enum { W_NONE, W_SINE, W_TRI, W_SAW, W_PULSE, W_WT };           /* W_WT + n: wav
 #define W_GLASS  (W_WT + FPW_GLASS)
 #define W_GROWL  (W_WT + FPW_GROWL)
 #define W_BARS   (W_WT + FPW_BARS)
-enum { F_OFF, F_LP, F_LP24, F_BP, F_HP };                       /* the filter */
+enum { F_OFF, F_LP, F_LP24, F_BP, F_HP,                         /* the filter */
+       /* (native, AG_SYNTH_SLOTS: a four-pole ladder whose four poles all feed back, heard after its second pole or its
+          fourth, low or high: a synth preset's filter as the packs' synthesizer has it. Resonance is that filter's
+          own 0 .. 1.) */
+       F_LAD12, F_LAD24, F_LHP12, F_LHP24 };
 enum { L_SINE, L_TRI, L_SQR, L_SH, L_SAW };                     /* the LFO's shape */
 
 /* the matrix: what moves (a source) and what it moves (a destination), by how much (percent of the destination's span) */
