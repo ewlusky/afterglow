@@ -115,6 +115,27 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 /* LAW fader (guess, statements 19 and 30: the cube of its setting, as on the Strobe2 kind) */
 static inline float fader(double x) { x = tr_clamp(x, 0, 2); return (float)(x * x * x); }
 static double fm_depth(double x) { double a = fabs(x), k = LAW_FM_A * a * a + LAW_FM_B * pow(a, LAW_FM_N); return x < 0 ? -k : k; }
+/* LAW filter fm (statement 27; `fitffm`, `ffmlook`, `judgev` on `ring/KIND moved by osc 3 at 10, 40, 100`, a saw at
+ * key 48 through L4 at Res 60 %, osc 3 at 3 hm: spectrum 4.1 -> 1.8 dB over Svf, Mgf, Jpt): oscillator 3's plain wave
+ * moves the cutoff sample by sample, by depth times the cutoff (never through nothing: held at 10 Hz), depth 4 x^3.3,
+ * so 10 % does next to nothing, 40 % 0.2, 100 % 4. Moving it in octaves fits 40 % as well but not 100 %; at 100 %
+ * Svf wants about twice the depth the ladders do (open), and only upward-turned waves fit (the sign is the law's) */
+#ifndef LAW_FFM_EXP
+#define LAW_FFM_EXP 0
+#endif
+#ifndef LAW_FFM_A
+#define LAW_FFM_A 4.0
+#endif
+#ifndef LAW_FFM_N
+#define LAW_FFM_N 3.3
+#endif
+static double ffm_depth(double x) {
+#ifdef LAW_FFM_FORCE                   /* the lab's way to try one depth for every take */
+  if (x != 0) return LAW_FFM_FORCE;
+#endif
+  double a = fabs(x), k = LAW_FFM_A * pow(a, LAW_FFM_N); return x < 0 ? -k : k;
+}
+static inline double ffm_move(double d, double w) { return LAW_FFM_EXP ? exp2(d * w) : 1 + d * w; }
 
 /* ================= a voice ================= */
 typedef struct { float press, slide, bend; } tr_chan;
@@ -134,6 +155,7 @@ typedef struct {
   int sine[3], pwr[3], pinkon[3], reset[3];
   float amp, damp, gl[2], gr[2], dry[2], wet[2], toB[2];
   tr_filt filt[2]; int fon[2], route;  /* the two paths' filters, kept between notes */
+  float ffm[2];                        /* how far oscillator 3 moves each filter's cutoff (0: not at all) */
   /* what moves it */
   tr_env env[3]; tr_lfo lfo[2]; tr_ramp ramp[2]; tr_maths maths[4];
   float curve[8]; int curve_set;
@@ -188,7 +210,6 @@ static void what_is_missing(trio *t) {
       if (kind == FT_COMB && (int)b[f ? P_Filt2Mode : P_Filt1Mode].v % 4 != 1) todo(t, "the comb's plain, L and H modes (guessed)");
       if (kind == FT_FAT && (int)b[f ? P_Filt2Mode : P_Filt1Mode].v % FM_PER >= FM_H2) todo(t, "the Fat filter's high-pass, peak and notch");
       if (kind == FT_FAT && b[f ? P_Filt2Res : P_Filt1Res].v > 1) todo(t, "the Fat filter's hard ring (resonance past 100 %)"); }
-    if (b[f ? P_Filt2Fm3 : P_Filt1Fm3].v != 0) todo(t, "a filter moved by oscillator 3");
   }
   if (b[P_Shpr1Pwr].v != 0 || b[P_Shpr2Pwr].v != 0) todo(t, "shaper");
   if (b[P_AnalogNoise].v > 0) todo(t, "analogue noise");
@@ -425,6 +446,7 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
       if (V[q ? P_Filt2Link : P_Filt1Link] != 0) st += V[P_FiltCutoff] + V[P_FiltEnv1] * v->sv[S_ENV1] + V[P_FiltEnv2] * v->sv[S_ENV2];
       v->fon[p] = V[q ? P_Filt2Pwr : P_Filt1Pwr] != 0;
       if (v->fon[p]) tr_filt_set(&v->filt[p], (int)V[q ? P_Filt2Mode : P_Filt1Mode], LAW_C4 * pow(2, st / 12), V[q ? P_Filt2Res : P_Filt1Res], V[q ? P_Filt2Drive : P_Filt1Drive], osr);
+      v->ffm[p] = (float)ffm_depth(V[q ? P_Filt2Fm3 : P_Filt1Fm3]);
       v->gl[p] = l; v->gr[p] = r;
       v->dry[p] = fader(V[p ? P_Mix2Dry : P_Mix1Dry]); v->wet[p] = fader(V[p ? P_Mix2Wet : P_Mix1Wet]);
       v->toB[p] = (float)tr_clamp(V[p ? P_Mix2Route : P_Mix1Route], 0, 1);
@@ -486,6 +508,7 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
        * turned over (1-2), or one into the other (1>2, 2>1); a filter switched off passes the sound. The tap "pre" is
        * what enters a path, "post" what leaves it (what the taps carry in one-into-the-other is a guess) */
       int R = v->route;
+      for (int p = 0; p < 2; p++) if (v->ffm[p] != 0 && v->fon[p]) tr_filt_move(&v->filt[p], ffm_move(v->ffm[p], v->pl[2]));
       if (R == 3) {
         post[1] = v->fon[1] ? (float)tr_filt_run(&v->filt[1], x[1]) : x[1]; pre[1] = x[1];
         pre[0] = x[0] + post[1]; post[0] = v->fon[0] ? (float)tr_filt_run(&v->filt[0], pre[0]) : pre[0];

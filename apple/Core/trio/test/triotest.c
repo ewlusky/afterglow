@@ -17,6 +17,7 @@ static const char *const BASE[][2] = {
   { "Osc1Scale", "1 hm" }, { "Osc1Wave", "50 %" }, { "Osc1Sin", "off" }, { "Osc1Reset", "on" }, { "Osc1Level", "100 %" },
   { "Osc1Mix", "0 %" }, { "Osc1Key", "100 %" },
   { "Osc1FM2", "0 %" }, { "Osc2Scale", "1 hm" }, { "Osc2Wave", "0 %" }, { "Osc2Sin", "on" }, { "Osc2Level", "0 %" }, { "Osc3Wave", "0 %" }, { "Osc3Sin", "on" }, { "Osc3Level", "0 %" },
+  { "Osc3Scale", "1 hm" }, { "Filt1Fm3", "0 %" },
   { "Filt1Pwr", "off" }, { "Filt1Mode", "L4:Svf" }, { "Filt1Res", "0 %" }, { "Filt1Drive", "0.0000 dB" }, { "Filt1Scale", "+0.0000 st" },
   { "Filt1Key", "0 %" }, { "Filt2Pwr", "off" }, { "Mix1Wet", "100 %" }, { "Mix1Dry", "0 %" }, { "Mix2Wet", "100 %" }, { "Mix2Dry", "0 %" },
 };
@@ -213,6 +214,18 @@ int main(void) {
       memcpy(dry, play(sine, 79, 0.1, 1.5, 1.6, 0), sizeof dry); x = play(comb, 79, 0.1, 1.5, 1.6, 0);
       d = db(part(x, 783.990872, 0.8, 200), part(dry, 783.990872, 0.8, 200));
       check(fabs(d + 4.48) < 0.5, "comb +VeD at Res 75 % lowers what falls between its peaks", "LAW comb", d); }
+    /* MgX's feedback clip stands off its middle: a fresh voice swells low at once and the swell dies with the cut after
+     * the filter (64 ms), whatever goes in (`filter/MgX L4 res N`, `ring/MgX moved by osc 3`) */
+    { x = play("Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:MgX;Filt1Res=60 %", 60, 0.1, 1.5, 1.6, 0);
+      double e = mean(x, 0.102, 0.118), l = mean(x, 0.60, 0.70);
+      check(e < 0 && fabs(e) > 20 * fabs(l), "a fresh MgX voice swells low and the swell dies", "LAW mgx bias", e / (fabs(l) + 1e-12)); }
+    /* oscillator 3 moves the cutoff (statement 27): a sine at C4 through Svf L2 at C6, osc 3 at 3 hm; at FM 3 100 % the
+     * sound gains the sideband four times up (C4 + 3 x C4), which a plain filter cannot make */
+    { const char *s0 = "Osc1Wave=0 %;Osc1Sin=on;Osc3Scale=3 hm;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=50 %;Filt1Scale=+24 st;Filt1Key=0 %";
+      char s1[256]; double a0, a1; snprintf(s1, sizeof s1, "%s;Filt1Fm3=100 %%", s0);
+      x = play(s0, 60, 0.1, 1.5, 1.6, 0); a0 = part(x, 4 * LAW_C4_HZ, 0.8, 200) + 1e-9;
+      x = play(s1, 60, 0.1, 1.5, 1.6, 0); a1 = part(x, 4 * LAW_C4_HZ, 0.8, 200);
+      check(db(a1, a0) > 30, "oscillator 3 moves a filter's cutoff (FM 3)", "LAW filter fm", db(a1, a0)); }
   }
   /* other rates play the same note */
   {

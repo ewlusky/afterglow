@@ -3,11 +3,9 @@
  * only, our own code). Every number marked LAW was fitted on the lab's group `filter`: a saw at key 24 through each
  * kind and mode at many resonances and nine cutoffs, held against the same saw with the filter off, each mode's gain at
  * the saw's 600 overtones fitted by an analog model to 0.04-0.5 dB rms below 14 kHz.
- * Not yet in: the drive's bend and self-oscillation past 100 % (both need the `drive` and `ring` groups), Fat's
- * high-pass, peak and notch modes, the comb (passes the sound), MgX's harder clip in the feedback. Open: MgX lets
- * part of the oscillators' start step through (trio.c, LAW start) where Mgf does not: in the modes that pass DC
- * (L2, L4, P4, N4) a fresh voice swells negative, peak at 16 ms, falling with the step's own 64 ms, the same at every
- * cutoff, about 0.016 k / (1 + k) at the lab's levels (drive -30 dB, out -12 dB); band and high modes show none. */
+ * Later groups (`drive`, `ring`, `comb`) gave the bends, the rings past 100 % and the comb. Not yet in: Fat's
+ * high-pass, peak and notch modes and its ring past 100 % (theirs does not ring on its own at 110 % with almost
+ * nothing going in, ours does), the comb's other modes. */
 #ifndef TRIO_FILTER_H
 #define TRIO_FILTER_H
 #include "trio_int.h"
@@ -25,7 +23,7 @@
 #define LAW_RING_KM 0.02
 #endif
 #ifndef LAW_RING_KX
-#define LAW_RING_KX 0.11
+#define LAW_RING_KX 0.18
 #endif
 #ifndef LAW_RING_SX             /* MgX's feedback past 100 % */
 #define LAW_RING_SX 2.4
@@ -61,7 +59,8 @@
 /* LAW ladder drive (`drivecmp`, group `drive`, a sine at key 48 through L4 and L2 at Drive -40 to +33 dB, Res 0 and
  * 80): Jpt and Mgf flatten at the same ceiling whatever the resonance (Mgf -16.2 dB, Jpt -11.5 dB at the lab's
  * levels), where ours went 3 to 5 dB over: a soft clip after the ladder holds them there, the note within 0.4-0.7 dB
- * rms over every Drive. Their 2nd overtone grows with the note (Mgf 36 dB under it at 0 dB, 24 at +12): open */
+ * rms over every Drive. Their 2nd overtone grows with the note (Mgf 36 dB under it at 0 dB, 24 at +12): Mgf's
+ * uneven bend (LAW mgf bias) gives most of it; Jpt's is open */
 #ifndef LAW_OUT_VJ              /* Jpt's and Mgf's ceiling, after the ladder */
 #define LAW_OUT_VJ 11.0
 #endif
@@ -96,6 +95,27 @@
 #ifndef LAW_COMB_CUT            /* the low cut after its delay, in the loop and on the way out */
 #define LAW_COMB_CUT 47.3
 #endif
+/* LAW mgx bias (`judgev`, 108 MgX takes of `filter`, `drive` and `ring`: wave 0.68 -> 0.94, level 4.5 -> 1.1 dB;
+ * `ringcmp`): MgX's clip in the feedback stands off its middle. Left standing, that leaves -k V tanh(b) / (1 + k) at
+ * the way out, which a cut after the filter (2.5 Hz, the oscillators' own 64 ms) turns into the swell a fresh voice
+ * makes: negative, at once, the same at every cutoff and whatever goes in, about 0.016 k / (1 + k) at the lab's
+ * levels, none in the band and high modes. The same step sets its ring going at once (theirs is full at 0-4 ms, ours
+ * too now) and gives the ring its 2nd overtone (-42 to -49 dB, theirs -33 to -40) */
+#ifndef LAW_MGX_BIAS
+#define LAW_MGX_BIAS 0.6
+#endif
+/* LAW mgf bias (`judgev` on `drive/Mgf`: spectrum 2-13 dB -> 0.6-8; `ringcmp`): Mgf's input stage bends unevenly too,
+ * its slope at rest kept; its ring's 2nd overtone grows with Res as theirs (-50, -36, -31 dB at 100, 110, 130 %;
+ * theirs -41, -28, -25). Jpt's does not (its spectrum gets worse) */
+#ifndef LAW_LAD_BIAS_M
+#define LAW_LAD_BIAS_M 0.3
+#endif
+#ifndef LAW_LAD_BIAS_J
+#define LAW_LAD_BIAS_J 0.0
+#endif
+#ifndef LAW_MGX_DC              /* the cut after MgX (Hz) */
+#define LAW_MGX_DC 2.5
+#endif
 #define TR_COMB_N 4096          /* the longest comb: 21.5 Hz at 88.2 kHz */
 
 typedef struct {
@@ -106,6 +126,8 @@ typedef struct {
   double vs;                    /* where the loop's input stage bends (0: it does not) */
   double beta;                  /* a state-variable stage's damping growing with its ring (0: it does not) */
   double cn, cg, ca;            /* the comb: its delay in samples, its feedback, its loop filter's tan (0: none) */
+  double fe, fs, cn0;           /* the cutoff as set (Hz), the rate, the comb's delay as set: what tr_filt_move moves */
+  double da, ds;                /* MgX's cut after it: its coefficient (0: none) and state */
   int cw, chp;                  /* where it writes; its loop filter is a high-pass */
   float cd[TR_COMB_N];          /* its delay line */
 } tr_filt;
@@ -138,6 +160,7 @@ static double tr_filt_tab(const double *y, double r, int logs) {
 static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, double drive, double fs) {
   int kind = modeval / FM_PER, mode = modeval % FM_PER; double r = res < 0 ? 0 : res, fe;
   f->kind = kind; f->mode = mode; f->hg = 0; f->vs = 0; f->beta = 0;
+  f->da = kind == FT_MGX && LAW_MGX_DC > 0 ? 1 - exp(-2 * TR_PI * LAW_MGX_DC / fs) : 0;
   if (kind == FT_FAT) {
     int four = !(mode == FM_L2 || mode == FM_B2 || mode == FM_H2); double k0 = 1 / tr_filt_tab(TR_FAT_Q, r, 1);
     f->k1 = 1 / tr_filt_tab(four ? TR_FAT_Q1 : TR_FAT_Q, r, 1); f->k2 = 1 / tr_filt_tab(TR_FAT_Q2, r, 1);
@@ -184,10 +207,9 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     /* LAW MgX drive (`drivelook`, group `drive`, a sine at key 48 through L4 at Drive -40 to +33 dB): clean to +18 dB,
      * 0.4 dB down at +24, 3.1 at +33 at Res 0, so its input stage bends late (V 21.6) and the ring's clip is in the
      * feedback, as the manual says, where at Res 0 it does nothing. At Res 80 its 2nd overtone stands 18 dB under the
-     * note already at Drive -12 and grows with it: the feedback's clip looks biased, which would also explain the
-     * swell a fresh MgX voice makes (k / (1 + k), see the top). Not yet so here */
+     * note already at Drive -12 and grows with it: the feedback's clip is biased (LAW mgx bias) */
     if (kind == FT_JPT) { c[0] = -2.1; c[1] = -5.0; c[2] = -9.1; }
-    else if (kind == FT_MGF) { c[0] = -2.5; c[1] = -40.6; c[2] = -80.0; }
+    else if (kind == FT_MGF) { c[0] = -2.5; c[1] = -38.1; c[2] = -73.5; }   /* its uneven bend pulls 2.5 and 6.5 more */
     else { c[0] = 2.1; c[1] = 2.5; c[2] = 3.7; }
     /* LAW ladder low cut (phase of the low overtones, `phaselook`, Mgf/MgX/Jpt L4 at Res 0, 50, 90): one pole, the same
      * at every resonance, so in the sound's own path: 20 Hz in Mgf and MgX (+31, +17, +11, +9 degrees at 33, 65, 98,
@@ -209,14 +231,22 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     if (m) { double fd = m == 1 ? LAW_COMB_D * fe : m == 2 ? fe : 0.5 * fe; if (fd > 0.45 * fs) fd = 0.45 * fs; t = tan(TR_PI * fd / fs); f->ca = t / (1 + t); }
     t = LAW_COMB_T * fs / fe;
     if (m == 1 || m == 2) t -= atan(fe / (m == 1 ? LAW_COMB_D * fe : fe)) / (2 * TR_PI) * fs / fe;   /* the low-pass's own lag */
+    f->cn0 = t; f->fe = fe; f->fs = fs;
     f->cn = t < 2 ? 2 : t > TR_COMB_N - 4 ? TR_COMB_N - 4 : t;
     f->cg = (mode >= 4 ? -1 : 1) * LAW_COMB_G * (r > 1.3 ? 1.3 : r);
     t = tan(TR_PI * LAW_COMB_CUT / fs); f->g = t / (1 + t);   /* the comb's low cut */
     f->gin = drive * LAW_COMB_GIN; return;
   } else { f->gin = 1; f->g = 0; return; }
+  f->fe = fe; f->fs = fs;
   if (fe < 10) fe = 10;
   if (fe > 0.45 * fs) fe = 0.45 * fs;
   f->g = tan(TR_PI * fe / fs);
+}
+
+/* the cutoff moved, sample by sample, to m times where it was set (a comb's delay to 1/m of its own) */
+static inline void tr_filt_move(tr_filt *f, double m) {
+  if (f->kind == FT_COMB) { double t = f->cn0 / (m > 1e-3 ? m : 1e-3); f->cn = t < 2 ? 2 : t > TR_COMB_N - 4 ? TR_COMB_N - 4 : t; return; }
+  { double fe = f->fe * m; if (fe < 10) fe = 10; if (fe > 0.45 * f->fs) fe = 0.45 * f->fs; f->g = tan(TR_PI * fe / f->fs); }
 }
 
 static inline double tr_svf1(double *s, double g, double k, double x, int out) {
@@ -263,16 +293,21 @@ static inline double tr_filt_run(tr_filt *f, double x) {
     S = b * (G * G * G * s[0] + G * G * s[1] + G * s[2] + s[3]);
     if (f->kind == FT_MGX) {          /* its clip is in the feedback: on the fourth stage as the loop would have it */
       double y4 = (G4 * x + S) / (1 + f->kf * G4);
-      u = x - f->kf * f->vs * tanh(y4 / f->vs);
+      u = x - f->kf * f->vs * tanh(y4 / f->vs + LAW_MGX_BIAS);
       u = LAW_DRIVE_VX * tanh(u / LAW_DRIVE_VX);
     } else {
       u = x - f->kf * (G4 * x + S) / (1 + f->kf * G4);
-      if (f->vs > 0) u = f->vs * tanh(u / f->vs);
+      if (f->vs > 0) {
+        double b = f->kind == FT_JPT ? LAW_LAD_BIAS_J : LAW_LAD_BIAS_M;
+        if (b == 0) u = f->vs * tanh(u / f->vs);
+        else { double tb = tanh(b); u = f->vs * (tanh(u / f->vs + b) - tb) / (1 - tb * tb); }
+      }
     }
     y[0] = u;
     for (int n = 0; n < 4; n++) { double v = (y[n] - s[n]) * G; y[n + 1] = v + s[n]; s[n] = y[n + 1] + v; }
     for (int n = 0; n < 5; n++) o += c[n] * y[n];
     if (f->kind != FT_MGX) { double vo = f->kind == FT_JPT ? LAW_OUT_VJ : LAW_OUT_VM; o = vo * tanh(o / vo); }
+    if (f->da > 0) { f->ds += f->da * (o - f->ds); o -= f->ds; }
     return o;
   }
   return x;
