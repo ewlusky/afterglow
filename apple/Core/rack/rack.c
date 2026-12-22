@@ -15,6 +15,7 @@ int rk_read_nodes(const char *xml, size_t len, void *ctx,
 
 struct rack {
   double rate, bpm, beat;
+  int song_gen;
   rack_ctl ctl;
   rk_place place[RACK_PLACES];
   float *pool; size_t pool_n, pool_used, longest;
@@ -81,7 +82,7 @@ static void place_start(rk_place *p) {
   f->start(p); p->fresh = 1;
 }
 void rack_reset(rack *r) {
-  r->pool_used = 0; r->longest = 0; r->quiet = 0;
+  r->pool_used = 0; r->longest = 0; r->quiet = 0; r->beat = 0; r->song_gen++;
   for (int i = 0; i < RACK_PLACES; i++) place_start(&r->place[i]);
   r->mix_was[0] = r->ctl.mix[0]; r->mix_was[1] = r->ctl.mix[1];
 }
@@ -143,7 +144,7 @@ int rack_load(rack *r, const char *xml, size_t len) {
   rack_reset(r);
   return rc;
 }
-void rack_song(rack *r, double beat) { if (beat >= 0 && beat < 1e9) r->beat = beat; }
+void rack_song(rack *r, double beat) { if (beat >= 0 && beat < 1e9) { r->beat = beat; r->song_gen++; } }
 void rack_tempo(rack *r, double bpm) {
   if (!(bpm >= 1 && bpm <= 999) || bpm == r->bpm) return;
   r->bpm = bpm;
@@ -184,7 +185,7 @@ static void chain(rack *r, int first, float *xl, float *xr, int n) {
     if (!p->fx || !on) { r->power_was[i] = 0; continue; }
     if (place_controls(r, p)) p->fx->set(p);
     if (p->wet <= 0 && p->wet_was <= 0 && !p->moved[0]) continue;            /* never heard: not worked */
-    p->beat = r->beat;
+    p->beat = r->beat; p->jumped = p->song_gen != r->song_gen; p->song_gen = r->song_gen;
     memcpy(yl, xl, (size_t)n * sizeof(float)); memcpy(yr, xr, (size_t)n * sizeof(float));
     p->fx->run(p, yl, yr, n);
     {   /* the mix, measured (WetMix 0, 25, 50, 75 %): most kinds go in a straight line from what came in to what the
