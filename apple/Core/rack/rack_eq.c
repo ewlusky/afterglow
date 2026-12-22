@@ -26,7 +26,7 @@ static void gain_run(rk_place *p, float *l, float *r, int n) {
   rk_ramp_to(&s->l, s->tl, n); rk_ramp_to(&s->r, s->tr, n);
   for (int i = 0; i < n; i++) { l[i] *= rk_ramp_next(&s->l); r[i] *= rk_ramp_next(&s->r); }
 }
-const rk_fx rk_fx_gain = { "Gain", "VAmpGainS", gain_ctl, G_N, gain_start, gain_set, gain_run };
+const rk_fx rk_fx_gain = { "Gain", "VAmpGainS", gain_ctl, G_N, gain_start, gain_set, gain_run, 0 };
 
 /* ================================================================= a row of biquads, both sides ============== */
 #define EQ_MAX 10
@@ -55,7 +55,7 @@ static void eqf_set(rk_place *p) {
 }
 static void eq_start(rk_place *p) { p->fx->set(p); }
 static void eq_run(rk_place *p, float *l, float *r, int n) { row_run(RK_ST_OF(eq_row, p), l, r, n); }
-const rk_fx rk_fx_eqfilter = { "EQ-Filter", "VFiltersSSLChanS", eqf_ctl, F_N, eq_start, eqf_set, eq_run };
+const rk_fx rk_fx_eqfilter = { "EQ-Filter", "VFiltersSSLChanS", eqf_ctl, F_N, eq_start, eqf_set, eq_run, 0 };
 
 /* ================================================================= EQ (four bands) =========================== */
 enum { E_WET, E_LFBELL, E_LFF, E_LFG, E_LFIN, E_LMQ, E_LMF, E_LMG, E_LMIN, E_HMQ, E_HMF, E_HMG, E_HMIN, E_HFBELL, E_HFF, E_HFG, E_HFIN, E_SC, E_N };
@@ -79,7 +79,7 @@ static void eq_set(rk_place *p) {
   if (v[E_HMIN] > 0.5f) row_add(e, BQ_PEAK, v[E_HMF], EQ_MID_Q * v[E_HMQ], v[E_HMG], p->rate);
   if (v[E_HFIN] > 0.5f) row_add(e, v[E_HFBELL] > 0.5f ? BQ_PEAK : BQ_HISHELF, v[E_HFF], v[E_HFBELL] > 0.5f ? EQ_BELL_Q : EQ_SHELF_Q, v[E_HFG], p->rate);
 }
-const rk_fx rk_fx_eq = { "EQ", "VEQSSLESeriesS", eq_ctl, E_N, eq_start, eq_set, eq_run };
+const rk_fx rk_fx_eq = { "EQ", "VEQSSLESeriesS", eq_ctl, E_N, eq_start, eq_set, eq_run, 0 };
 
 /* ================================================================= EQ-6F ===================================== */
 enum { S_WET, S_HPIN, S_HPF, S_HPS, S_LPIN, S_LPF, S_LPS, S_LOBELL, S_HIBELL, S_BAND, S_N = S_BAND + 24 };   /* bands LO 1 2 3 4 HI: Q Freq Gain In */
@@ -104,7 +104,7 @@ static void eq6_set(rk_place *p) {
   }
   if (v[S_LPIN] > 0.5f) cut(e, BQ_LP, v[S_LPF], v[S_LPS] > 0.5f, p->rate);
 }
-const rk_fx rk_fx_eq6f = { "EQ-6F", "VEQ6FS", eq6_ctl, S_N, eq_start, eq6_set, eq_run };
+const rk_fx rk_fx_eq6f = { "EQ-6F", "VEQ6FS", eq6_ctl, S_N, eq_start, eq6_set, eq_run, 0 };
 
 /* ================================================================= PitchEQ =================================== */
 enum { Q_WET, Q_PITCH, Q_LOBELL, Q_HIBELL, Q_BAND, Q_N = Q_BAND + 12 };      /* bands LO MID HI: Q Pitch Gain In */
@@ -121,7 +121,7 @@ static void peq_set(rk_place *p) {
     else row_add(e, BQ_PEAK, hz, EQ6_Q * q[0], q[2], p->rate);
   }
 }
-const rk_fx rk_fx_pitcheq = { "PitchEQ", "VPitchEQ", peq_ctl, Q_N, eq_start, peq_set, eq_run };
+const rk_fx rk_fx_pitcheq = { "PitchEQ", "VPitchEQ", peq_ctl, Q_N, eq_start, peq_set, eq_run, 0 };
 
 /* ================================================================= Amber Formants ============================ */
 /* Four resonant bands side by side, one resonance for all, each with its own level; "Notch" turns the four into
@@ -168,4 +168,4 @@ static void form_run(rk_place *p, float *l, float *r, int n) {
     io[c][i] = (float)y;
   }
 }
-const rk_fx rk_fx_formants = { "Amber Formants", "VFilterString", form_ctl, A_N, form_start, form_set, form_run };
+const rk_fx rk_fx_formants = { "Amber Formants", "VFilterString", form_ctl, A_N, form_start, form_set, form_run, 0 };

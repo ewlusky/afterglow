@@ -19,9 +19,15 @@ static inline double hold(double x) { double a = fabs(x); return a <= 1.0 ? x : 
 #ifndef DELAY_FULL_OFF
 #define DELAY_FULL_OFF 1.0     /* frames of 88.2 kHz the whole time falls short by (measured) */
 #endif
-#ifndef DELAY_SWUNG_OFF
-#define DELAY_SWUNG_OFF 32.0   /* frames of 88.2 kHz the swung side comes late by at Swing 100 % (measured) */
-#endif
+/* Where the swung side sits at Swing 100 %, as a share of the whole time: measured at 120 BPM on 13 note lengths from
+ * 1/64 to 1/2, to the frame. 0.5099 up to a quarter of a second, then down to a half by two thirds of a second.
+ * LAW: that it goes by seconds and not by notes at other tempos; why it is so. */
+static double swung_share(double sec) {
+  static const double at[5] = { 0.25, 1.0 / 3, 0.375, 0.5, 2.0 / 3 }, share[5] = { 0.509932, 0.507279, 0.504218, 0.500726, 0.499966 };
+  if (sec <= at[0]) return share[0];
+  for (int i = 1; i < 5; i++) if (sec <= at[i]) return share[i - 1] + (share[i] - share[i - 1]) * (sec - at[i - 1]) / (at[i] - at[i - 1]);
+  return 0.49999;
+}
 
 /* ================================================================= Delay ===================================== */
 enum { D_WET, D_TIME, D_SYNC, D_FB, D_SWING, D_SUM, D_LOCUT, D_HICUT, D_WIDTH, D_N };
@@ -39,8 +45,9 @@ static void delay_times(rk_place *p, delay_st *s, double notes, int in_seconds, 
   double sw = rk_clamp(fabs(swing) / 100.0, 0, 1);
   if (t > top) t = top;
   s->full_to = t - DELAY_FULL_OFF * k > 2 ? t - DELAY_FULL_OFF * k : 2;
-  /* LAW: the swung side comes forward by up to half the time; its frames more are measured at Swing 100 % only */
-  early = s->full_to - sw * (0.5 * t - (DELAY_SWUNG_OFF + DELAY_FULL_OFF) * k); if (early < 2) early = 2; if (early > top) early = top;
+  /* the swung side comes forward to swung_share of the time at 100 % (LAW: in a straight line below; at 50 % that is
+   * 3.5 frames from the measured place) */
+  early = s->full_to - sw * (s->full_to - swung_share(t / p->rate) * t); if (early < 2) early = 2; if (early > top) early = top;
   if (s->full_to > top) s->full_to = top;
   s->tap_to[0] = swing < 0 ? early : s->full_to; s->tap_to[1] = swing > 0 ? early : s->full_to;
 }
@@ -64,7 +71,9 @@ static void delay_run(rk_place *p, float *l, float *r, int n) {
   delay_st *s = RK_ST_OF(delay_st, p);
   for (int i = 0; i < n; i++) {
     double in[2] = { l[i], r[i] }, out[2], m, sd;
-    if (s->sum) in[0] = in[1] = 0.5 * (in[0] + in[1]);
+    /* measured: both lines hear the LEFT input alone (a right-only click gives no echo at all), or the two sides'
+     * mean with SumInput on (6 dB under a one-sided click) */
+    in[0] = in[1] = s->sum ? 0.5 * (in[0] + in[1]) : in[0];
     s->full = slide(s->full, s->full_to, s->glide);
     for (int c = 0; c < 2; c++) {
       double back;
@@ -148,7 +157,7 @@ static void dirty_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)(m + sd); r[i] = (float)(m - sd);
   }
 }
-const rk_fx rk_fx_dirtydelay = { "DirtyDelay", "VDelayStereoDirty", dirtydelay_ctl, Y_N, dirty_start, dirty_set, dirty_run };
+const rk_fx rk_fx_dirtydelay = { "DirtyDelay", "VDelayStereoDirty", dirtydelay_ctl, Y_N, dirty_start, dirty_set, dirty_run, 0 };
 
 /* ================================================================= PatternDelay ============================== */
 /* Two lines (manual): the pattern line has four taps, each on one of sixteen steps with its own level, place between
@@ -230,4 +239,4 @@ static void pattern_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)out[0]; r[i] = (float)out[1];
   }
 }
-const rk_fx rk_fx_patterndelay = { "PatternDelay", "VPatternDelay", pattern_ctl, P_N, pattern_start, pattern_set, pattern_run };
+const rk_fx rk_fx_patterndelay = { "PatternDelay", "VPatternDelay", pattern_ctl, P_N, pattern_start, pattern_set, pattern_run, 0 };

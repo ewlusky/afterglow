@@ -66,7 +66,7 @@ static void drive_run(rk_place *p, float *l, float *r, int n) {
     in = r[i]; band = cross_band(&s->x, 1, in); r[i] = (float)cross_out(&s->x, 1, in, band, rough(s->mode, g * band));
   }
 }
-const rk_fx rk_fx_drive = { "Drive", "VAudioShaperS", drive_ctl, V_N, drive_start, drive_set, drive_run };
+const rk_fx rk_fx_drive = { "Drive", "VAudioShaperS", drive_ctl, V_N, drive_start, drive_set, drive_run, 0 };
 
 /* ================================================================= BitCrusher ================================ */
 /* The band is driven (manual: "an OTA-type distortion stage"), held at the rate of Freq and laid on the steps of Bits. */
@@ -96,7 +96,7 @@ static void crush_run(rk_place *p, float *l, float *r, int n) {
     }
   }
 }
-const rk_fx rk_fx_bitcrusher = { "BitCrusher", "VBitCrusherS", bitcrusher_ctl, B_N, crush_start, crush_set, crush_run };
+const rk_fx rk_fx_bitcrusher = { "BitCrusher", "VBitCrusherS", bitcrusher_ctl, B_N, crush_start, crush_set, crush_run, 0 };
 
 /* ================================================================= DirtyDAC ================================== */
 /* An old converter (manual): the sound held at the rate of Frequency, laid on the steps of Bits, and smoothed behind
@@ -127,7 +127,7 @@ static void dac_run(rk_place *p, float *l, float *r, int n) {
     }
   }
 }
-const rk_fx rk_fx_dirtydac = { "DirtyDAC", "VDirtyDAC", dirtydac_ctl, K_N, dac_start, dac_set, dac_run };
+const rk_fx rk_fx_dirtydac = { "DirtyDAC", "VDirtyDAC", dirtydac_ctl, K_N, dac_start, dac_set, dac_run, 0 };
 
 /* ================================================================= Enhancer ================================== */
 /* Overtones added above Frequency (manual). One take (a saw; 5 kHz, mode II, 8 dB) shows the top of the band lifted by
@@ -155,7 +155,7 @@ static void enh_run(rk_place *p, float *l, float *r, int n) {
       io[c][i] = (float)(x + s->g * (hp + 0.5 * hp * k)); }
   }
 }
-const rk_fx rk_fx_enhancer = { "Enhancer", "VEnhancer", enhancer_ctl, E_N, enh_start, enh_set, enh_run };
+const rk_fx rk_fx_enhancer = { "Enhancer", "VEnhancer", enhancer_ctl, E_N, enh_start, enh_set, enh_run, 0 };
 
 /* ================================================================= Filter Mod ================================ */
 /* A two-pole filter of several kinds (manual: 12 dB an octave, state-variable, self-ringing at high Res), a drive
@@ -195,4 +195,4 @@ static void fmod_run(rk_place *p, float *l, float *r, int n) {
     }
   }
 }
-const rk_fx rk_fx_filtermod = { "Filter Mod", "VFilterAutoS", filtermod_ctl, F_N, fmod_start, fmod_set, fmod_run };
+const rk_fx rk_fx_filtermod = { "Filter Mod", "VFilterAutoS", filtermod_ctl, F_N, fmod_start, fmod_set, fmod_run, 0 };

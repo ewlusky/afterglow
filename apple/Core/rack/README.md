@@ -44,12 +44,20 @@ differences against the original's take. A constant still guessed is marked `LAW
 kind by kind, is kept in the owner's private notes. Measured on 22 Dec: WetMix runs in a straight line from dry to wet
 in most kinds, while the Delay and TinCanVerb keep both at full up to the middle (`both_full`); the Phaser (50 takes,
 the original's null under -49 dB but for the highest corner and Res 95 %) is described in `rack_mod.c`; in the lab the
-player's song stands at beat 1 at a take's first frame.
+player's song stands at beat 1 at a take's first frame. The Delay hears only its left input unless SumInput is on (then
+the two sides' mean), and its swung side sits at 0.5099 of the time up to a quarter of a second, coming back to a half by
+two thirds of a second (13 note lengths, to the frame). The FXverb is rebuilt from 56 takes: the first 340 ms of its
+late part do not feed back (the click on its own side, twenty taps whose sizes follow Density, a dense part), then a
+loop keeps Decay / 100 every 153 ms with a high shelf per round for the damping; every time goes with (Room Size + 11);
+the early part is 31 reflections that Predelay alone moves, by 120 ms x (Predelay / 100)^2; Input and Output Gain go
+as (x / 50)^3.
 
 ## Tests
 
-`test/solotest.c` (run by `sh apple/Core/test/run.sh`): a made-up preset's effects are read whole, Gain at -6.02 dB
-halves the sound, the sound is the same however the blocks are cut, a delay rings out into `rack_quiet`, and every cut
-of the file is read or refused (solotest's damaged-numbers check runs the effects too). A setting past its control's
-way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps its
-echoes for when it comes back. SOLO plays RACK since 22 Dec; TRIO doesn't yet. Not built into an app yet.
+`test/racktest.c` (run by `sh apple/Core/test/run.sh`): every one of the 29 kinds at its defaults at 44.1, 88.2 and
+96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
+then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the FXverb's
+click, Input Gain and ring, and the shifter's quarter turn. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
+effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
+control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps
+its echoes for when it comes back. SOLO plays RACK since 22 Dec; TRIO doesn't yet. Not built into an app yet.

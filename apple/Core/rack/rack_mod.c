@@ -66,7 +66,7 @@ static void amber_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)a; r[i] = (float)b;
   }
 }
-const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N, amber_start, amber_set, amber_run };
+const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N, amber_start, amber_set, amber_run, 0 };
 
 /* ================================================================= Chorus ==================================== */
 /* A swept line beside the input, one a side. One take (1 Hz, Depth 50 %): each side is two equal parts of about 0.64
@@ -92,7 +92,7 @@ static void chorus_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)(0.64 * (l[i] + mid + side)); r[i] = (float)(0.64 * (r[i] + mid - side));
   }
 }
-const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start, chorus_set, chorus_run };
+const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start, chorus_set, chorus_run, 0 };
 
 /* ================================================================= Flanger =================================== */
 /* One take (a click; 0.5 Hz, Depth 50 %, Pos 1 ms, Feedback 40 %, Spread 0 %, Phase 180 deg): the input at 0.315, and
@@ -124,7 +124,7 @@ static void flanger_run(rk_place *p, float *l, float *r, int n) {
     r[i] = (float)(0.315 * (in[1] + s->sign * (s->near * y[0] + s->far * y[1])));
   }
 }
-const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_start, flanger_set, flanger_run };
+const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_start, flanger_set, flanger_run, 0 };
 
 /* ================================================================= Phaser ==================================== */
 /* A row of 4, 6, 8 or 12 first-order all-passes sharing one corner, swept in pitch by a wave, what leaves the row
@@ -173,7 +173,7 @@ static void phaser_run(rk_place *p, float *l, float *r, int n) {
     if (c) s->ph = ph;
   }
 }
-const rk_fx rk_fx_phaser = { "Phaser", "VPhaser12", phaser_ctl, R_N, phaser_start, phaser_set, phaser_run };
+const rk_fx rk_fx_phaser = { "Phaser", "VPhaser12", phaser_ctl, R_N, phaser_start, phaser_set, phaser_run, 0 };
 
 /* ================================================================= PhaseArray ================================ */
 /* Four sine waves whose phase the input pushes about (manual); one take (a saw, Depth 0 %) shows they sound only
@@ -211,7 +211,7 @@ static void parray_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)(0.66 * e * a); r[i] = (float)(0.66 * e * b);
   }
 }
-const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_N, parray_start, parray_set, parray_run };
+const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_N, parray_start, parray_set, parray_run, 0 };
 
 /* ================================================================= FreqShift ================================= */
 /* Every part of the sound moved by the same number of Hz: the sound and a copy a quarter turn ahead of it, each times
@@ -259,7 +259,7 @@ static void shift_run(rk_place *p, float *l, float *r, int n) {
     if (c) s->ph = ph;
   }
 }
-const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N, shift_start, shift_set, shift_run };
+const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N, shift_start, shift_set, shift_run, 0 };
 
 /* ================================================================= RingMod =================================== */
 /* The input times a wave of its own. Measured: Pitch "+0 st" is C4, and a sine comes out as its sum line 12.6 dB down
@@ -299,7 +299,7 @@ static void ring_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)(0.468 * c * tanh(s->drive * l[i])); r[i] = (float)(0.468 * c * tanh(s->drive * r[i]));
   }
 }
-const rk_fx rk_fx_ringmod = { "RingMod", "VRingModS", ringmod_ctl, M_N, ring_start, ring_set, ring_run };
+const rk_fx rk_fx_ringmod = { "RingMod", "VRingModS", ringmod_ctl, M_N, ring_start, ring_set, ring_run, 0 };
 
 /* ================================================================= RingModAnalog ============================= */
 /* The four-diode ring: the wave and half the input meet in the diodes with both signs, and the difference of what
@@ -339,4 +339,4 @@ static void ringa_run(rk_place *p, float *l, float *r, int n) {
     }
   }
 }
-const rk_fx rk_fx_ringanalog = { "RingModAnalog", "VRingModAnalogS", ringanalog_ctl, N_N, ringa_start, ringa_set, ringa_run };
+const rk_fx rk_fx_ringanalog = { "RingModAnalog", "VRingModAnalogS", ringanalog_ctl, N_N, ringa_start, ringa_set, ringa_run, 0 };

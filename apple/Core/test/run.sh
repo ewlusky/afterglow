@@ -152,6 +152,12 @@ if [ "$kind" != tsan ]; then
   $CC $FLAGS -I "$core" -o "$out/solotest" "$here/solotest.c" "$core"/solo/solo.c "$core"/solo/solo_patch.c "$core"/rack/*.c $LIBS
   # shellcheck disable=SC2086
   $RUN "$out/solotest" || fails=$((fails + 1))
+  # RACK alone: all 29 kinds at 44.1, 88.2 and 96 kHz (numbers only, any blocks, reset, quiet again) and the laws its
+  # sources say were measured on the original, with made-up inputs
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -o "$out/racktest" "$here/racktest.c" "$core"/rack/*.c $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/racktest" || fails=$((fails + 1))
 fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then

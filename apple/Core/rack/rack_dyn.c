@@ -54,7 +54,7 @@ static void compchan_set(rk_place *p) {
 }
 static void dyn_start(rk_place *p) { p->fx->set(p); }
 static void dyn_run(rk_place *p, float *l, float *r, int n) { dyn_st *s = RK_ST_OF(dyn_st, p); if (s->on) comp_run(&s->c, l, r, n); }
-const rk_fx rk_fx_compchan = { "Comp Chan", "VCompressorUrei1176S", compchan_ctl, CC_N, dyn_start, compchan_set, dyn_run };
+const rk_fx rk_fx_compchan = { "Comp Chan", "VCompressorUrei1176S", compchan_ctl, CC_N, dyn_start, compchan_set, dyn_run, 0 };
 
 /* ================================================================= Comp Bus ================================== */
 /* "A classic bus compressor design from the centre section of a well-known British large-format mixing console"
@@ -72,7 +72,7 @@ static void compbus_set(rk_place *p) {
   comp_set(&s->c, v[CB_THR] - 16.5, 1.0 + 0.5 * v[CB_RATIO], 0.0, v[CB_ATTACK], rel, p->rate);
   s->c.post = rk_lin(v[CB_MAKEUP]);
 }
-const rk_fx rk_fx_compbus = { "Comp Bus", "VCompressorSSLMixbusS", compbus_ctl, CB_N, dyn_start, compbus_set, dyn_run };
+const rk_fx rk_fx_compbus = { "Comp Bus", "VCompressorSSLMixbusS", compbus_ctl, CB_N, dyn_start, compbus_set, dyn_run, 0 };
 
 /* ================================================================= Comp VCA ================================== */
 enum { CV_WET, CV_ATTACK, CV_RELEASE, CV_THR, CV_INGAIN, CV_OUTGAIN, CV_RATIO, CV_SC, CV_N };
@@ -84,7 +84,7 @@ static void compvca_set(rk_place *p) {
   comp_set(&s->c, v[CV_THR], v[CV_RATIO], 0.0, v[CV_ATTACK], 1.75 * v[CV_RELEASE], p->rate);
   s->c.post = rk_lin(v[CV_OUTGAIN]);
 }
-const rk_fx rk_fx_compvca = { "Comp VCA", "VCompressorFastS", compvca_ctl, CV_N, dyn_start, compvca_set, dyn_run };
+const rk_fx rk_fx_compvca = { "Comp VCA", "VCompressorFastS", compvca_ctl, CV_N, dyn_start, compvca_set, dyn_run, 0 };
 
 /* ================================================================= NoiseGate ================================= */
 /* Shut until the key's level passes Threshold; open for Hold after it last was over Threshold + Hysteresis; then shut
@@ -114,7 +114,7 @@ static void gate_run(rk_place *p, float *l, float *r, int n) {
     if (s->preview) { l[i] = (float)ka; r[i] = (float)kb; } else { l[i] = (float)(l[i] * s->g); r[i] = (float)(r[i] * s->g); }
   }
 }
-const rk_fx rk_fx_noisegate = { "NoiseGate", "VNoiseGateS", noisegate_ctl, NG_N, gate_start, gate_set, gate_run };
+const rk_fx rk_fx_noisegate = { "NoiseGate", "VNoiseGateS", noisegate_ctl, NG_N, gate_start, gate_set, gate_run, 0 };
 
 /* ================================================================= EnvShaper ================================= */
 /* The stroke and the ringing-on of each sound made stronger or weaker: a quick and a slow follower of the level, and
@@ -141,4 +141,4 @@ static void shaper_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)(l[i] * g); r[i] = (float)(r[i] * g);
   }
 }
-const rk_fx rk_fx_envshaper = { "EnvShaper", "VDSPDrumDynamics", envshaper_ctl, ES_N, shaper_start, shaper_set, shaper_run };
+const rk_fx rk_fx_envshaper = { "EnvShaper", "VDSPDrumDynamics", envshaper_ctl, ES_N, shaper_start, shaper_set, shaper_run, 0 };
