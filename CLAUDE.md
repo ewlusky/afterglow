@@ -20,7 +20,9 @@ Plans, history and the owner's standing rules live in the owner's private repo `
 ## Build and test
 
 - `sh build.sh check`: engine, player, chords, arp and loops on the bench (C compiler + Node). `PAD=1` adds the pad
-  program in ROLI's LittleFoot VM.
+  program in ROLI's LittleFoot VM. A change to the pad program that should change nothing it does (room made, a
+  function rewritten) is held against the build before it: `python3 pad/same.py OLD.bin NEW.bin`. A Lightpad has
+  7,200 bytes for program and heap; `sh pad/lfc/build.sh` says how many are taken.
 - `sh ipad/build.sh`, then the Node and browser tests listed in `ipad/README.md`. Page tests also run in WebKit on a
   Mac in CI (`.github/workflows/ipad.yml`, job `webkit`): layouts must pass there, not only in Chromium.
 - `sh apple/Core/test/run.sh plain` (also `asan`, `tsan`, `arm64`) and `sh apple/Core/tools/gen.sh --check` for the
