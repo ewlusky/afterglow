@@ -16,6 +16,9 @@ static inline double hold(double x) { double a = fabs(x); return a <= 1.0 ? x : 
 /* The echo's two cuts are the plainest one-pole forms, y += a (x - y) with a = 1 - exp(-2 pi hz / rate): measured on the
  * echo of a click, where the low cut at "1 Hz" leaves its slow tail (55 dB a second) and the high cut at "100 kHz"
  * leaves the frame at 0.9992 with nothing beside it. */
+#ifndef DELAY_LOOP_ON
+#define DELAY_LOOP_ON 1.0      /* measured: the rounds come round a frame later than the first echo (each +0.94 frames) */
+#endif
 #ifndef DELAY_FULL_OFF
 #define DELAY_FULL_OFF 1.0     /* frames of 88.2 kHz the whole time falls short by (measured) */
 #endif
@@ -68,7 +71,7 @@ static void delay_start(rk_place *p) {
 static inline double slide(double now, double to, double k) { double d = to - now; return fabs(d) < 0.01 ? to : now + d * k; }
 static inline double tap_at(const rk_dl *d, double back) { double w = floor(back); return w == back ? rk_dl_at(d, (int)w) : rk_dl_lin(d, back); }
 static void delay_run(rk_place *p, float *l, float *r, int n) {
-  delay_st *s = RK_ST_OF(delay_st, p);
+  delay_st *s = RK_ST_OF(delay_st, p); double k88 = p->rate / 88200.0;
   for (int i = 0; i < n; i++) {
     double in[2] = { l[i], r[i] }, out[2], m, sd;
     /* measured: both lines hear the LEFT input alone (a right-only click gives no echo at all), or the two sides'
@@ -80,7 +83,7 @@ static void delay_run(rk_place *p, float *l, float *r, int n) {
       s->tap[c] = slide(s->tap[c], s->tap_to[c], s->glide);
       /* LAW: the cuts sit where the line is written (so the first echo has them, as measured, and each round adds them again) */
       out[c] = tap_at(&s->d[c], s->tap[c]);
-      back = tap_at(&s->d[c], s->full);
+      back = tap_at(&s->d[c], s->full + DELAY_LOOP_ON * k88);
       rk_dl_put(&s->d[c], (float)(rk_c1_lp(&s->lp[c], rk_c1_hp(&s->hp[c], in[c] + hold(back * s->fb))) + RK_TINY));
     }
     m = 0.5 * (out[0] + out[1]); sd = 0.5 * (out[0] - out[1]) * s->width;
