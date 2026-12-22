@@ -54,6 +54,9 @@ int glow_sx_words(const uint8_t *msg, int n, int group, uint32_t *words, int cap
    -> n, the pads a side (5, or 4 for a kit); *kit 1 for a kit */
 int glow_grid(const glow *g, uint32_t *fill, int *kit);
 int glow_grid_at(const glow *g, int view, uint32_t *fill, int *kit);   /* and of the track another view shows (glow_view_at) */
+/* and of any track, whatever is on view, with the note each pad plays (note[row * n + column], or 0 for none wanted):
+   for a screen that shows several tracks' grids at once */
+int glow_grid_of(glow *g, int track, uint32_t *fill, int32_t *GLOW_NULLABLE note, int *kit);
 #define GLOW_GRID_ROOT 0xFFFFFFu
 #define GLOW_GRID_OUT 0x373744u          /* NOISE's dark slate: out of the key, still playable */
 

@@ -680,6 +680,20 @@ static void test_stage(void)
     OK(holds(r.g, 1, left, &na) && holds(r.g, 2, right, &nb) && na == 4 && nb == 5 && left->cfg[20] == 4 && right->cfg[20] == 5,
        "the left one holds the kit's 4 x 4 and the right one the second track's 5 x 5, at once, while the screen shows the first track");
     OK(!holds(r.g, 0, left, 0) && !holds(r.g, 0, right, 0) && !left->bad[0] && !right->bad[0], "neither holds the screen's own grid, and neither got anything it must not (%s%s)", left->bad, right->bad); }
+  { /* any track's grid for a screen that shows them all at once: as its view has it, and the screen's own view is where it was */
+    uint32_t want[25], got[25], scr0[25], scr1[25]; int32_t note[25]; int kw = 0, kg = 0, same = 1, drums = 1, tuned = 1;
+    const int ns = glow_grid(r.g, scr0, &kw);
+    const int nk = glow_grid_at(r.g, 1, want, &kw), gk = glow_grid_of(r.g, 3, got, note, &kg);
+    same = same && nk == 4 && gk == 4 && kw == 1 && kg == 1 && !memcmp(want, got, 16 * sizeof want[0]);
+    for (int i = 0; i < 16; i++) drums = drums && note[i] == 36 + i;
+    const int nm = glow_grid_at(r.g, 2, want, &kw), gm = glow_grid_of(r.g, 1, got, note, &kg);
+    same = same && nm == 5 && gm == 5 && kw == 0 && kg == 0 && !memcmp(want, got, 25 * sizeof want[0]);
+    glow_view(r.g, 1);
+    for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) tuned = tuned && note[y * 5 + x] == q->g_grid_note(1, x, y);
+    tuned = tuned && q->g_is_root(note[0]) && got[0] == GLOW_GRID_ROOT;
+    glow_view(r.g, 0);
+    const int back = glow_grid_of(r.g, 0, got, 0, &kg) == ns && glow_grid(r.g, scr1, &kw) == ns && !memcmp(scr0, scr1, (size_t)(ns * ns) * sizeof scr0[0]) && !memcmp(scr0, got, (size_t)(ns * ns) * sizeof scr0[0]);
+    OK(same && drums && tuned && back, "any track's grid can be read while the screen shows another: the kit's (its drums from note 36), the second track's (its notes, the root white), and the screen's own is where it was (%d %d %d %d)", same, drums, tuned, back); }
   { const uint32_t was = fp_word(right, 0);
     glow_view(r.g, 2); glow_set(r.g, GS_SOUND, 1, 7); crun(&r, two, 2, 600);
     OK(holds(r.g, 2, right, 0) && fp_word(right, 0) != was && holds(r.g, 1, left, 0), "another sound on the right pad's track: its colours follow, the left pad's stay; what the screen shows moves neither"); }

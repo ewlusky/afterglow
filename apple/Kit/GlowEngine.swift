@@ -20,13 +20,18 @@ public final class GlowEngine {
   public private(set) var sampleRate: Double
   /// Frames the engine makes at a time (32 in the apps; a test asks for 128 to compare with a page's blocks).
   public let quantum: Int
+  /// The views it was opened with: the screens' own, and one more for every Lightpad that is to show a track of its
+  /// own (glowcore.h glow_open_views).
+  public let views: Int
   private var picture: [Float]
 
-  /// Nil when every engine of this build is open already, or the sample rate is none.
-  public init?(sampleRate: Double = 48_000, quantum: Int = 0) {
+  /// Nil when every engine of this build is open already, or the sample rate is none. `views`: 1 for an app that
+  /// shows one track at a time; a stage of several instruments asks for one more for each Lightpad (1 ... 4).
+  public init?(sampleRate: Double = 48_000, quantum: Int = 0, views: Int = 1) {
     var cfg = glow_config(sample_rate: Float(sampleRate), quantum: Int32(quantum), snap_frames: 0)
-    guard let g = glow_open(&cfg) else { return nil }
+    guard let g = glow_open_views(&cfg, Int32(views)) else { return nil }
     raw = g
+    self.views = Int(glow_views(g))
     self.sampleRate = sampleRate
     self.quantum = Int(glow_quantum(g))
     picture = [Float](repeating: 0, count: Int(glow_snap_len(g)))
@@ -55,6 +60,18 @@ public final class GlowEngine {
     glow_post(raw, GlowPort.screen.rawValue, 0, 3, Int32(track), 0)
     glow_view(raw, Int32(track))
   }
+
+  // MARK: several instruments at once
+
+  /// A source of MIDI plays a track of its own from now on, whichever track is selected: a keyboard with a Lightpad
+  /// either side, each its own instrument. nil: the selected track again, as every source starts.
+  public func source(_ from: Int32, track: Int?) { glow_source_track(raw, from, Int32(track ?? -1)) }
+  /// The track another view of the engine shows (0 is the screens' own, `view(track:)`): the Lightpad whose driver
+  /// is in that view shows its grid.
+  public func view(_ view: Int, track: Int) { glow_view_at(raw, Int32(view), Int32(track)) }
+  /// Numbers for surfaces on the screen that are instruments of their own, beside the screen's (`screenSource`):
+  /// GlowMIDI gives the instruments the numbers below these.
+  public static let surfaceSources: Range<Int32> = (Int32(GLOW_SOURCES) - 3)..<Int32(GLOW_SOURCES)
 
   // MARK: notes and the player's events
 
@@ -163,5 +180,15 @@ public final class GlowEngine {
     var kit: Int32 = 0
     let side = Int(glow_grid(raw, &fills, &kit))
     return (side, kit != 0, Array(fills.prefix(side * side)))
+  }
+
+  /// The grid of any track, whichever is on view, and the note each pad plays (`notes` as `fills`): for a screen
+  /// that shows several tracks at once.
+  public func grid(track: Int) -> (side: Int, kit: Bool, fills: [UInt32], notes: [Int]) {
+    var fills = [UInt32](repeating: 0, count: 25)
+    var notes = [Int32](repeating: 0, count: 25)
+    var kit: Int32 = 0
+    let side = Int(glow_grid_of(raw, Int32(track), &fills, &notes, &kit))
+    return (side, kit != 0, Array(fills.prefix(side * side)), notes.prefix(side * side).map { Int($0) })
   }
 }

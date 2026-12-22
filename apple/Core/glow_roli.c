@@ -123,6 +123,17 @@ int glow_grid_at(const glow *g, int view, uint32_t *fill, int *kit)
   return n;
 }
 int glow_grid(const glow *g, uint32_t *fill, int *kit) { return glow_grid_at(g, 0, fill, kit); }
+/* Any track's, whatever is on view: the screens' own view is turned to it and back (their thread, so nobody sees it). */
+int glow_grid_of(glow *g, int track, uint32_t *fill, int32_t *note, int *kit)
+{
+  const int was = glow_view_of_(g, 0), t = track < 0 ? 0 : track > 3 ? 3 : track;
+  if (t != was) glow_view_at(g, 0, t);
+  const glow_engine *e = glow_vw_(g, 0);
+  const int n = glow_grid_at(g, 0, fill, kit);
+  if (note) for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) note[y * n + x] = e->names.g_grid_note(t, x, y);
+  if (t != was) glow_view_at(g, 0, was);
+  return n;
+}
 
 /* ==== a Lightpad ================================================================================================== */
 struct glow_pad {
