@@ -27,6 +27,7 @@ enum { PE_SELECT = 3 };                              /* (app/ag_play.h: the trac
 #ifdef _WIN32
 #include <windows.h>
 #include <wchar.h>
+#undef near      /* (windows.h's; a check here is called so) */
 #endif
 
 static int fails = 0;
