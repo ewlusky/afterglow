@@ -505,10 +505,10 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   double tg = tan(PI * fc / (2 * osr)); float g = (float)(2 * tg / (1 + tg));
   int mode = (int)(V[P_FiltMode] + 0.5); if (mode < 0) mode = 0; if (mode >= FM_COUNT) mode = FM_COUNT - 1;
   memcpy(v->c, so_fmodes[mode].c, sizeof v->c);
-  v->k = (float)(LAW_FILT_K * clampd(V[P_Res], 0, 1.5)); v->drive = (float)clampd(V[P_FiltDrive], 0, 1000) * LAW_FILT_IN; { double lk = clampd(V[P_FiltLeak], 0, 1); v->leak = (float)(lk * lk * lk); }   /* LAW leak: the bare wave, as it goes in, added at the cube of the control (measured: 5, 10, 25, 50 % = -78.1, -60.0, -36.1, -18.1 dB, flat, no turn) */
+  v->k = (float)(LAW_FILT_K * clampd(V[P_Res], 0, 1.5)); v->drive = (float)clampd(so_dbgain(V[P_FiltDrive]), 0, 1000) * LAW_FILT_IN; { double lk = clampd(V[P_FiltLeak], 0, 1); v->leak = (float)(lk * lk * lk); }   /* LAW leak: the bare wave, as it goes in, added at the cube of the control (measured: 5, 10, 25, 50 % = -78.1, -60.0, -36.1, -18.1 dB, flat, no turn) */
   /* the amp */
-  float amp = (float)(clampd(V[P_Amp], 0, 100) * v->aenv.y) * LAW_AMP_IN;
-  double pan = clampd(V[P_Pan], -1, 1), lev = clampd(V[P_Level], 0, 100) * LAW_OUT / LAW_AMP_IN;
+  float amp = (float)(clampd(so_dbgain(V[P_Amp]), 0, 100) * v->aenv.y) * LAW_AMP_IN;
+  double pan = clampd(V[P_Pan], -1, 1), lev = clampd(so_dbgain(V[P_Level]), 0, 100) * LAW_OUT / LAW_AMP_IN;
   v->panl = (float)(lev * (pan < 0 ? 1 + pan : 1)); v->panr = (float)(lev * (pan > 0 ? 1 - pan : 1));                    /* LAW pan: one side falls in a straight line, the other stays; +50 = right 6.02 dB down (measured) */
   if (jump) { v->inc = inc; v->dinc = 0; v->g = g; v->dg = 0; v->amp = amp; v->damp = 0; }
   else { v->dinc = (inc - v->inc) / n; v->dg = (g - v->g) / n; v->damp = (amp - v->amp) / n; }
