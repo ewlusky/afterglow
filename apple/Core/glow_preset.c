@@ -841,7 +841,17 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
   }
 }
 
-static double res_of(double r) { return clampd(0.25 + 0.72 * r + 0.2 * r * r, 0, 1); }
+/* A filter's resonance r as the engine takes it. The ladder takes r itself. The original's state-variable filters have
+   Q = q0 2^(2.125 (r - 0.1)) (q0 0.5 low-pass, 0.515 band-pass, 0.524 high-pass, 0.53 its other band-pass), its 24 dB
+   ones two in a row at Q = 0.726 2^(0.9 (r - 0.1)) each (noisier-handoff research/roli/notes/solstice-vs-our-equator-
+   laws.md, scored against our recordings); the engine's state-variable filter has Q = 0.5 2^(4.3 res). */
+static double res_for(const patch *P, int f, double r)
+{
+  int ty = (int)floor(P->f_type[f] + 0.5);
+  if (plays_as(P, f) >= F_LAD12) return clamp01(r);
+  double q = ty >= 10 ? 0.726 * pow(2, 0.9 * (r - 0.1)) : (ty == 8 || ty == 11 ? 0.515 : ty == 9 || ty == 12 ? 0.524 : ty == 2 ? 0.53 : 0.5) * pow(2, 2.125 * (r - 0.1));
+  return clampd(log2(q / 0.5) / 4.3, 0, 1);
+}
 static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
 {
   state S = *S0; out O, L;
@@ -851,7 +861,7 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
   for (int k = 0; k < 5; k++) if (!(S.pin >> k & 1)) S.e[k] = k != R->lev ? stay_of(P, &O, k) : 0.5 + 0.5 * stay_of(P, &O, k);
   eval(P, &S, &O);
   v->cut = R->filt >= 0 ? 15.49 + 114.61 * O.cut[R->filt] : 132;
-  v->res = R->filt < 0 ? 0 : plays_as(P, R->filt) >= F_LAD12 ? clamp01(O.res[R->filt]) : res_of(O.res[R->filt]);
+  v->res = R->filt < 0 ? 0 : res_for(P, R->filt, O.res[R->filt]);
   /* FM bends the phase by 50 radians at a depth and a modulator's level of 1; the engine's index is in quarter turns */
   if (R->fm >= 0 && R->B >= 0) v->fm = 50 * O.fmd[R->fm] * heard(O.lv[R->B]) / 1.5708;
   if (R->A >= 0) v->pitch = O.semi[R->A];

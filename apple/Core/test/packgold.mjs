@@ -527,6 +527,10 @@ function waysZip() {
   add('Own Chorus', synthPreset({ 'OSC 1Enabled': 1, 'Amp EnvelopeSustain': 1, 'Filter 1Enabled': 0, ChorusEnabled: 1, 'Chorus Amount': 1, 'Chorus Depth': 1, 'Chorus Speed': 0.5, 'Chorus Width': 1,
     'Input 1 to FX': 1, 'Output gain to FX': 1 }, AMP, { tags: 'Pad' }));
   add('Echo Unsent', synthPreset({ ...BLIP, 'Input 1 to FX': 0, 'Input 1 to Reverb': 1, DelayEnabled: 1, LevelLeft: 1, LevelRight: 1 }, AMP, { tags: 'Lead' }));
+  // the state-variable filters: their resonance by their own law (Q = 0.5 2^(2.125 (r - 0.1)); 24 dB: two of
+  // 0.726 2^(0.9 (r - 0.1)))
+  add('SV Low', synthPreset({ ...STILL, 'Filter 1Type': 7, 'Filter 1CutOff': 0.5, 'Filter 1Resonance': 0.5 }, AMP, { tags: 'Lead' }));
+  add('SV Low 24', synthPreset({ ...STILL, 'Filter 1Type': 10, 'Filter 1CutOff': 0.5, 'Filter 1Resonance': 0.5 }, AMP, { tags: 'Lead' }));
   add('Echo In Time', synthPreset({ ...BLIP, DelayEnabled: 1, DelayBPMSyncEnabled: 1, DelayLeft: 0.5, DelayRight: 0.7, FeedbackLeft: 0.3, FeedbackRight: 0.3, LevelLeft: 1, LevelRight: 1 }, AMP, { tags: 'Lead' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
