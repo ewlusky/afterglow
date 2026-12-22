@@ -78,7 +78,7 @@ static void delay_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)(m + sd); r[i] = (float)(m - sd);
   }
 }
-const rk_fx rk_fx_delay = { "Delay", "VDelayStereo", delay_ctl, D_N, delay_start, delay_set, delay_run };
+const rk_fx rk_fx_delay = { "Delay", "VDelayStereo", delay_ctl, D_N, delay_start, delay_set, delay_run, 1 };
 
 /* ================================================================= DirtyDelay ================================ */
 /* An echo with a memory of fixed size, as early digital and bucket-brigade echoes had: BaseTime is the time that

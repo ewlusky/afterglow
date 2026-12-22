@@ -130,36 +130,45 @@ const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_
 /* A row of 4, 6, 8 or 12 first-order all-passes sharing one corner, swept in pitch by a wave, what leaves the row
  * coming back to its head with either sign (the textbook phaser: J. O. Smith, "Physical Audio Signal Processing",
  * "Phasing with First-Order Allpass Filters"). All wet it is the row alone; the notches come from WetMix.
- * No take yet. LAW: the corner at C4 for "+0 st", Res to what comes back, the wave's shape, the note lengths (a
- * "4 note" read as four whole notes), Phase as the right side's place on the wave. */
+ * Measured (50 takes, 22 Dec, within -49 dB of the original but at the highest corner and Res 95 %): the corner at C4
+ * for "+0 st", the sign of a "-" mode, the loop (PH_HP), the wave (a triangle, at its lowest on a whole number of its
+ * lengths of the song, Depth st either way), the note lengths (a "4 note" is four whole notes), Phase as the right
+ * side's place on the wave. LAW still: Sync Freq (Rate then read as seconds a turn, free from the song). */
 enum { R_WET, R_MODE, R_PITCH, R_RES, R_DEPTH, R_RATE, R_SYNC, R_PHASE, R_N };
 static const rk_ctl phaser_ctl[R_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 7, 4, "P4-\0P4+\0P6-\0P6+\0P8-\0P8+\0P12-\0P12+\0" }, { "Pitch", RK_ST, RT_LIN, -36, 72, 24, NULL },
   PCT("Res", 0), { "Depth", RK_ST, RT_LIN, 0, 48, 0, NULL }, { "Rate", RK_NOTE, RT_NOTES, 1.f / 64, 16, 1, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "Beats\0Freq\0" },
   { "Phase", RK_DEG, RT_LIN, 0, 360, 0, NULL } };
-typedef struct { double z[2][12], back[2], ph, inc, fb, pitch, depth, off; int stages; } phaser_st;
+#define PH_HP 100.0     /* measured (a click, Res 25 to 95 %): the loop gives back Res times what left the row, a frame
+                           late, through a one-pole low cut at 100 Hz */
+typedef struct { double z[2][12], back[2], hx[2], ph, inc, fb, pitch, depth, off, sign, hc; int stages; } phaser_st;
 RK_FITS(phaser_st);
 static void phaser_set(rk_place *p) {
   phaser_st *s = RK_ST_OF(phaser_st, p); const float *v = p->v; int mode = (int)(v[R_MODE] + 0.5f);
   static const int stages[4] = { 4, 6, 8, 12 };
   if (mode < 0) mode = 0;
   if (mode > 7) mode = 7;
-  s->stages = stages[mode / 2]; s->fb = (mode & 1 ? 1.0 : -1.0) * 0.97 * rk_clamp(v[R_RES] / 100.0, 0, 1);
+  s->stages = stages[mode / 2]; s->fb = (mode & 1 ? 1.0 : -1.0) * rk_clamp(v[R_RES] / 100.0, 0, 0.995);
+  s->hc = exp(-2 * RK_PI * PH_HP / p->rate);
+  s->sign = mode & 1 ? 1.0 : -1.0;               /* measured: a "-" mode's row comes out the other way up (all wet, the same sound) */
   s->pitch = v[R_PITCH]; s->depth = rk_clamp(v[R_DEPTH], 0, 48); s->off = rk_clamp(v[R_PHASE], 0, 360) / 360.0;
   s->inc = 1.0 / (rk_note_s(p, v[R_RATE], v[R_SYNC] > 0.5f) * p->rate);
 }
 static void phaser_start(rk_place *p) { phaser_set(p); }
 static void phaser_run(rk_place *p, float *l, float *r, int n) {
-  phaser_st *s = RK_ST_OF(phaser_st, p); float *io[2] = { l, r }; double ph0 = s->ph;
+  phaser_st *s = RK_ST_OF(phaser_st, p); float *io[2] = { l, r }; double ph0;
+  if (p->v[R_SYNC] < 0.5f && p->v[R_RATE] > 0) s->ph = fmod(p->beat / (4.0 * p->v[R_RATE]), 1.0);   /* Beats: on the song */
+  ph0 = s->ph;
   for (int c = 0; c < 2; c++) {
     double ph = ph0;
     for (int i = 0; i < n; i++) {
       double w, a, x;
       turn(&ph, s->inc);
-      w = RK_C4 * rk_st(s->pitch + s->depth * sin(TWO_PI * (ph + (c ? s->off : 0.0)))) / p->rate; if (w > 0.49) w = 0.49;
-      w = tan(RK_PI * w); a = (w - 1.0) / (w + 1.0);
+      { double q = ph + (c ? s->off : 0.0); q -= floor(q);           /* a triangle, lowest at the head of its turn */
+        w = RK_C4 * rk_st(s->pitch + s->depth * (1.0 - 4.0 * fabs(q - 0.5))) / p->rate; if (w > 0.49) w = 0.49; }
+      a = -exp(-TWO_PI * w);                 /* measured: this, not the bilinear tan(), holds the high corners (+72 st) */
       x = io[c][i] + s->fb * s->back[c];
       for (int k = 0; k < s->stages; k++) { double y = a * x + s->z[c][k]; s->z[c][k] = x - a * y; x = y; }
-      s->back[c] = x + RK_TINY; io[c][i] = (float)x;
+      s->back[c] = s->hc * (s->back[c] + x - s->hx[c]) + RK_TINY; s->hx[c] = x; io[c][i] = (float)(s->sign * x);
     }
     if (c) s->ph = ph;
   }

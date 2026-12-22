@@ -14,7 +14,7 @@ int rk_read_nodes(const char *xml, size_t len, void *ctx,
 #define RK_RESERVE 4096        /* frames kept back so that rk_take always has something to give */
 
 struct rack {
-  double rate, bpm;
+  double rate, bpm, beat;
   rack_ctl ctl;
   rk_place place[RACK_PLACES];
   float *pool; size_t pool_n, pool_used, longest;
@@ -143,6 +143,7 @@ int rack_load(rack *r, const char *xml, size_t len) {
   rack_reset(r);
   return rc;
 }
+void rack_song(rack *r, double beat) { if (beat >= 0 && beat < 1e9) r->beat = beat; }
 void rack_tempo(rack *r, double bpm) {
   if (!(bpm >= 1 && bpm <= 999) || bpm == r->bpm) return;
   r->bpm = bpm;
@@ -183,11 +184,18 @@ static void chain(rack *r, int first, float *xl, float *xr, int n) {
     if (!p->fx || !on) { r->power_was[i] = 0; continue; }
     if (place_controls(r, p)) p->fx->set(p);
     if (p->wet <= 0 && p->wet_was <= 0 && !p->moved[0]) continue;            /* never heard: not worked */
+    p->beat = r->beat;
     memcpy(yl, xl, (size_t)n * sizeof(float)); memcpy(yr, xr, (size_t)n * sizeof(float));
     p->fx->run(p, yl, yr, n);
-    {                                                 /* LAW mix: a straight line between what came in and what the effect made */
+    {   /* the mix, measured (WetMix 0, 25, 50, 75 %): most kinds go in a straight line from what came in to what the
+           effect made; the Delay and TinCanVerb keep both at full up to the middle and turn one down past it */
       float w = p->wet_was, dw = (p->wet - p->wet_was) / (float)n;
-      for (int k = 0; k < n; k++) { w += dw; xl[k] += w * (yl[k] - xl[k]); xr[k] += w * (yr[k] - xr[k]); }
+      if (p->fx->both_full)
+        for (int k = 0; k < n; k++) {
+          float a, b; w += dw; a = w < 0.5f ? 1.0f : 2.0f - 2.0f * w; b = w < 0.5f ? 2.0f * w : 1.0f;
+          xl[k] = a * xl[k] + b * yl[k]; xr[k] = a * xr[k] + b * yr[k];
+        }
+      else for (int k = 0; k < n; k++) { w += dw; xl[k] += w * (yl[k] - xl[k]); xr[k] += w * (yr[k] - xr[k]); }
       p->wet_was = p->wet;
     }
     r->power_was[i] = 1;
@@ -206,7 +214,7 @@ void rack_render(rack *r, const float *al, const float *ar, const float *bl, con
         float l = pal[k] + (bl ? bl[done + k] : 0), rr = par[k] + (br ? br[done + k] : 0);
         outl[done + k] = l; outr[done + k] = rr;
       }
-      r->quiet = peak < 1e-9f ? r->quiet + n : 0; done += n; continue;
+      r->quiet = peak < 1e-9f ? r->quiet + n : 0; done += n; r->beat += n * r->bpm / (60.0 * r->rate); continue;
     }
     {                                                 /* chain A, and how much of it is heard */
       float m = r->mix_was[0], dm = (r->ctl.mix[0] - m) / (float)n;
@@ -234,7 +242,7 @@ void rack_render(rack *r, const float *al, const float *ar, const float *bl, con
       r->mix_was[1] = r->ctl.mix[1];
       r->quiet = (peak < 1e-9f && opeak < 1e-7f) ? r->quiet + n : 0;
     }
-    done += n;
+    done += n; r->beat += n * r->bpm / (60.0 * r->rate);
   }
 }
 

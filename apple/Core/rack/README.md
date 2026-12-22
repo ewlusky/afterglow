@@ -18,7 +18,8 @@ The original runs its effects at **twice the output rate**, before the way down:
 
 ## Interface
 
-`rack_new(rate)`, `rack_load(r, xml, len)` (the preset's EffectNodes), `rack_tempo`, `rack_set(r, &rack_ctl)` (the
+`rack_new(rate)`, `rack_load(r, xml, len)` (the preset's EffectNodes), `rack_tempo`, `rack_song(r, beat)` (where the
+host's song stands; the rack counts on by its tempo, from 0 at `rack_new`), `rack_set(r, &rack_ctl)` (the
 synth's own power, per-place power and chain mixes, and what each of its slots gives for the newest voice) once a block,
 `rack_render(r, al, ar, bl, br, outl, outr, frames)`, `rack_quiet`. Controls are worked out every 16 frames inside.
 
@@ -40,7 +41,10 @@ synth's own power, per-place power and chain mixes, and what each of its slots g
 On the owner's PC, the studio lab plays one effect at a time in a made-up voice (850 takes) and records the same input
 dry. The judge feeds that dry take through RACK at twice the rate and prints the null, lag, level, spectrum and envelope
 differences against the original's take. A constant still guessed is marked `LAW` in the source. What has been measured,
-kind by kind, is kept in the owner's private notes.
+kind by kind, is kept in the owner's private notes. Measured on 22 Dec: WetMix runs in a straight line from dry to wet
+in most kinds, while the Delay and TinCanVerb keep both at full up to the middle (`both_full`); the Phaser (50 takes,
+the original's null under -49 dB but for the highest corner and Res 95 %) is described in `rack_mod.c`; in the lab the
+player's song stands at beat 1 at a take's first frame.
 
 ## Tests
 

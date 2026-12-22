@@ -37,6 +37,10 @@ void rack_ctl_init(rack_ctl *c);                   /* everything on, both mixes 
  * rack_render runs on another thread. */
 int rack_load(rack *r, const char *xml, size_t len);
 void rack_tempo(rack *r, double bpm);
+/* where the song stands, in beats, at the next frame; the rack counts on from there by its tempo (from 0 at rack_new).
+ * Waves that follow the beat take their place from it: measured on the Phaser, whose wave is at its lowest on a
+ * whole number of its own lengths. */
+void rack_song(rack *r, double beat);
 void rack_reset(rack *r);                          /* every tail cut, every place as after a load */
 void rack_set(rack *r, const rack_ctl *c);
 /* a = what goes into chain A, b = what the synth sends past chain A (TRIO's bus B; NULL for none). At the rate given

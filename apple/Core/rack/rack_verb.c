@@ -140,4 +140,4 @@ static void tincan_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)(T_GAIN * a); r[i] = (float)(T_GAIN * b);
   }
 }
-const rk_fx rk_fx_tincan = { "TinCanVerb", "VReverbS", tincan_ctl, T_N, tincan_start, tincan_set, tincan_run };
+const rk_fx rk_fx_tincan = { "TinCanVerb", "VReverbS", tincan_ctl, T_N, tincan_start, tincan_set, tincan_run, 1 };

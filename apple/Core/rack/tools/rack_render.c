@@ -5,7 +5,7 @@
  * PRESET   a preset of the ".Strobe2" / ".Cypher2" kind as it is (only its effects part is read)
  * IN.f32   stereo, 32-bit float, interleaved, at `rate` (44100 if not given): what goes into chain A
  * OUT.f32  the same shape: what comes out
- * names    bpm, power, parallel, mixA, mixB, place1..place6, slot0..slot23 (what the synth would say), given once
+ * names    bpm, beat (where the song stands at the first frame), power, parallel, mixA, mixB, place1..place6, slot0..slot23 (what the synth would say), given once
  *          on the line or over time in a ctl file of lines "SECONDS NAME VALUE"
  * b=       a second file for the bus that joins past chain A
  * It prints what it read to stderr: the six places, how many moves, and any name it did not know.
@@ -28,6 +28,7 @@ static char *slurp(const char *path, size_t *n) {
 typedef struct { double t; char name[16]; double v; } ev;
 static int set_one(rack *r, rack_ctl *c, const char *name, double v) {
   if (!strcmp(name, "bpm")) { rack_tempo(r, v); return 1; }
+  if (!strcmp(name, "beat")) { rack_song(r, v); return 1; }
   if (!strcmp(name, "power")) { c->power = (float)v; return 1; }
   if (!strcmp(name, "parallel")) { c->parallel = v != 0; return 1; }
   if (!strcmp(name, "mixA")) { c->mix[0] = (float)v; return 1; }

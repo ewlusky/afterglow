@@ -47,11 +47,13 @@ typedef struct {
   void (*start)(rk_place *p);  /* state to silence; delay memory is asked for here, with rk_take */
   void (*set)(rk_place *p);    /* p->v[] changed: work the coefficients out again */
   void (*run)(rk_place *p, float *l, float *r, int n);   /* n <= RK_BLOCK, in place, all wet */
+  int both_full;               /* WetMix: 0 = a straight line from dry to wet; 1 = both at full in the middle (dry
+                                  min(1, 2 - 2w), wet min(1, 2w)), as the Delay and TinCanVerb measure */
 } rk_fx;
 
 struct rk_place {
   rack *rk; const rk_fx *fx;
-  double rate, bpm;
+  double rate, bpm, beat;     /* beat: where the song stands at the head of the block being worked */
   float nat[RK_MAXCTL];        /* each control as the file has it, natural */
   float pos[RK_MAXCTL];        /* the same as a place on its way, 0..1 */
   float v[RK_MAXCTL];          /* as it is played now, natural */
