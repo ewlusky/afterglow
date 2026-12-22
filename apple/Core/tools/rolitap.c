@@ -32,14 +32,18 @@
  * driver sends an FM-1's (API mode on and off, a ping, a question, a setting, its program's data and events). Never,
  * to either: a firmware packet, a factory reset, a block reset, a name, a program saved as the default.
  *
- * Build (cross, from Linux): sh apple/Core/tools/rolitap.sh OUT   (needs x86_64-w64-mingw32-gcc) */
-#ifndef _WIN32
-#error "rolitap is for Windows (WinMM); the instruments' drivers are tested everywhere by test/rolitest.c"
+ * Build (cross, from Linux): sh apple/Core/tools/rolitap.sh OUT   (needs x86_64-w64-mingw32-gcc)
+ * Tested without Windows or instruments: test/tapsim.c answers the Windows calls made here with pretend instruments
+ * (test/run.sh runs every way of the tool so, plain and under the sanitizers). */
+#if !defined(_WIN32) && !defined(TAP_PRETEND)
+#error "rolitap is for Windows (WinMM); test/tapsim.c runs it anywhere, before pretend instruments"
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
+#ifdef _WIN32
 #include <malloc.h>
+#endif
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -51,7 +55,9 @@
 
 /* Windows' C library has no aligned_alloc. Nothing asked for with it is freed here (glow_close and glow_sx_free are
    never called: the program ends instead), so that free never meets what _aligned_malloc gave. */
+#ifdef _WIN32
 void *aligned_alloc(size_t alignment, size_t size) { return _aligned_malloc(size, alignment); }
+#endif
 
 /* the engine: one, its two copies with tables of this tool's own (rolitap_copy.c says why) */
 extern const glow_engine glow0_table, glow1_table;
@@ -614,6 +620,7 @@ static int play(const char *log, int hold)
   for (int i = 0; i < g_n; i++) if (g_inst[i].in_ok) printf("\"%s\": %d SysEx in all, notes and the like %ld, lost %u\n", g_inst[i].name,
                                                            g_inst[i].heard + g_inst[i].heard_before, (long)g_inst[i].shorts, (unsigned)glow_sx_lost(g_inst[i].sx));
   close_ports();
+  glow_pad_free(pad);
   timeEndPeriod(1);
   fclose(g_log);
   return problems ? 1 : 0;
@@ -726,7 +733,7 @@ static int lights(const char *log, int hold)
 
 static int self(void)                                 /* the gates on themselves: what may pass does, the rest does not */
 {
-  uint8_t m[32]; int bad = 0, n;
+  uint8_t m[GLOW_SX_MAX]; int bad = 0, n;       /* (the longest it frames here: a whole memory cleared, 91 bytes) */
   n = enc_topology(m); if (allowed_keys(m, n, 0) != 1 || allowed_pad(m, n) != 5) bad++;
   n = enc_sync(5, m); if (allowed_keys(m, n, 0) != 2 || allowed_keys(m, n, 1) != 2) bad++;
   n = enc_ask(3, GLOW_LUMI_MODE, m); if (allowed_keys(m, n, 0) != 3) bad++;

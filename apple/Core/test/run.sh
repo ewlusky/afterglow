@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 #
 #   sh apple/Core/test/run.sh            the plain build: golden (every mode), the layer's checks, a pretend Lightpad
-#                                        and a pretend LUMI keyboard, threads, and the pack reader against the pages'
-#                                        own over made-up packs (whole, and damaged GLOW_FUZZ ways each: 60, on arm64 10)
+#                                        and a pretend LUMI keyboard (and, on Linux, the Windows tool rolitap before
+#                                        them), threads, and the pack reader against the pages' own over made-up
+#                                        packs (whole, and damaged GLOW_FUZZ ways each: 60, on arm64 10)
 #   sh apple/Core/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/test/run.sh arm64      the golden scripts and the pack reader built for arm64 Linux and run in qemu
@@ -76,6 +77,43 @@ if [ "$kind" != tsan ]; then
   # a Lightpad and a LUMI keyboard, each a pretend one, through the native layer (rolitest.c)
   # shellcheck disable=SC2086
   $R unit "$root/pad/afterglow-grid.bin" "$root/pad/afterglow-keys.bin" || fails=$((fails + 1))
+fi
+if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; then
+  # rolitap (tools/rolitap.c), which puts these drivers before a person's real instruments on a Windows PC, before the
+  # same pretend ones: tapsim.c answers its Windows calls. Built as rolitap.sh builds it (two copies of the engine,
+  # tables of its own; an array too small for what an encoder writes into it stops the build). A line below: how the
+  # tool must end (1: it saw that something was wrong, 2: nothing to try it on), who is plugged in, and what it is
+  # asked. Linux only: the sanitizers here are the judge of its buffers.
+  taps=""
+  for n in 0 1; do
+    for f in bank engine glue grid pad play; do taps="$taps $core/copies/glow${n}_$f.c"; done
+    # shellcheck disable=SC2086
+    $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -DGLOW_COPY=$n -c "$core/tools/rolitap_copy.c" -o "$out/tap_table$n.o"
+    taps="$taps $out/tap_table$n.o"
+  done
+  # shellcheck disable=SC2086
+  $CC $FLAGS -Werror=array-bounds -I "$here/win" -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/tapsim" \
+    "$here/tapsim.c" "$core/glowcore.c" $taps $LIBS
+  while read -r want who args; do
+    rc=0
+    # shellcheck disable=SC2086
+    (cd "$out" && ./tapsim $who "$root/pad/afterglow-grid.bin" "$root/pad/afterglow-keys.bin" $args > tap.out 2>&1) || rc=$?
+    if [ "$rc" -eq "$want" ]; then
+      echo "ok   rolitap before pretend instruments ($who): $args"
+    else
+      echo "FAIL rolitap before pretend instruments ($who): $args ended with $rc, not $want"; tail -n 12 "$out/tap.out"; fails=$((fails + 1))
+    fi
+  done << TAPS
+0 both self
+0 both list
+0 both look tap.log
+0 both play tap.log 3
+0 both lights tap.log 3
+0 keys lights tap.log 3
+0 pad play tap.log 3
+1 mute lights tap.log 3
+2 pad lights tap.log 3
+TAPS
 fi
 if [ "$kind" != tsan ]; then
   # a person's own sounds: zips of made-up packs read here and by the pages' own code (packgold.mjs), then the same
