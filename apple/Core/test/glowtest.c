@@ -828,6 +828,77 @@ static int diff(const char *pa, const char *pb)
   return 0;
 }
 
+/* How long a note waits (glow_waits): from the time on it to the time its frames are due out, for each link apart.
+   The test is the clock: a block of 128 frames is due out at `now`, and each note says how long before that it came. */
+static void waits(void)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) { OK(0, "an engine"); return; }
+  static float l[128], r[128];
+  const uint64_t ms = 1000000ull, block = (uint64_t)(128.0 * 1e9 / 48000.0);
+  uint64_t now = 5000ull * ms;
+  glow_waits c, b, o;
+#define NEXT() do { glow_pump(g); glow_render(g, l, r, 128, now); now += block; } while (0)
+#define READ() do { glow_waits_read(g, GLOW_LINK_CABLE, &c); glow_waits_read(g, GLOW_LINK_BLUETOOTH, &b); glow_waits_read(g, GLOW_LINK_OTHER, &o); } while (0)
+#define NOTE(src, ago_us, st, a, v) glow_midi_from(g, GLOW_PORT_MIDI, src, now - (uint64_t)(ago_us) * 1000u, 1, st, a, v)
+  glow_source(g, 5, 1); glow_source_link(g, 5, GLOW_LINK_CABLE);
+  glow_source(g, 6, 1); glow_source_link(g, 6, GLOW_LINK_BLUETOOTH);
+  glow_source(g, 7, 1);
+  NEXT(); READ();
+  OK(!c.notes && !c.bare && !c.over && !c.median_us && !c.worst_us && !b.notes && !o.notes, "how long a note waits: before any note nothing is counted");
+  /* by cable: three fingers that came 1, 2 and 3 ms before their frames are due, each with a bend and a pressure, and their lifts */
+  for (int i = 0; i < 3; i++) {
+    NOTE(5, 1000 * (i + 1), 0xE1 + i, 0, 70); NOTE(5, 1000 * (i + 1), 0x91 + i, 60 + i, 100); NOTE(5, 1000 * (i + 1), 0xD1 + i, 90, 0);
+    NEXT();
+    NOTE(5, 9000, 0x81 + i, 60 + i, 0); NOTE(5, 9000, 0x91 + i, 60 + i, 0);
+    NEXT();
+  }
+  READ();
+  OK(c.notes == 3 && c.bare == 0 && c.over == 0 && c.worst_us == 3000 && c.median_us >= 2000 && c.median_us < 2125,
+     "three notes by cable that came 1, 2 and 3 ms before their frames: the median 2 ms (%u us), the worst 3 ms, none over 5; bends, pressure and lifts are not notes", c.median_us);
+  OK(b.notes == 0 && o.notes == 0, "and nothing of it is counted under another link");
+  /* by Bluetooth, 12 ms late; a source nobody said the link of; a late one by cable */
+  NOTE(6, 12000, 0x91, 67, 100); NOTE(7, 4000, 0x91, 72, 100); NOTE(5, 7000, 0x92, 64, 100);
+  NEXT(); READ();
+  OK(b.notes == 1 && b.over == 1 && b.worst_us == 12000 && b.median_us >= 12000 && b.median_us < 12125, "a note by Bluetooth that came 12 ms before: counted there, over the 5 ms (%u us)", b.median_us);
+  OK(o.notes == 1 && o.over == 0 && o.worst_us == 4000, "a source whose link nobody said: counted apart from both");
+  OK(c.notes == 4 && c.over == 1 && c.worst_us == 7000 && c.median_us >= 2000 && c.median_us < 2125, "a late one by cable, 7 ms: the worst, one over, and Bluetooth's 12 ms is not in the cable's numbers");
+  NOTE(6, 12000, 0x81, 67, 0); NOTE(7, 4000, 0x81, 72, 0); NOTE(5, 7000, 0x82, 64, 0);
+  NEXT();
+  /* a note whose time is inside the block being made is on time; one with no time, and one from another clock, are counted apart */
+  glow_midi_from(g, GLOW_PORT_MIDI, 5, now + ms, 1, 0x91, 60, 100);
+  NEXT();
+  glow_midi_from(g, GLOW_PORT_MIDI, 5, 0, 1, 0x92, 62, 100);
+  glow_midi_from(g, GLOW_PORT_MIDI, 5, now + 3000ull * ms, 1, 0x93, 64, 100);
+  glow_midi_from(g, GLOW_PORT_MIDI, 0, now - 2 * ms, 1, 0x94, 65, 100);
+  NEXT(); READ();
+  OK(c.notes == 5 && c.worst_us == 7000 && c.over == 1, "a note whose time is in the block being made: on time (no wait), counted");
+  OK(c.bare == 2 && o.bare == 0 && o.notes == 1, "a note with no time and one whose time is of another clock: not counted, but told; an unnamed source's nowhere");
+  /* a host that tells no time: nothing can be counted */
+  NOTE(5, 2000, 0x95, 66, 100);
+  glow_pump(g); glow_render(g, l, r, 128, 0); now += block; READ();
+  OK(c.notes == 5 && c.bare == 2, "a block made without its time: its notes are not counted either way");
+  /* a source that went and came is nobody's link again */
+  glow_source(g, 5, 0); glow_source(g, 5, 1);
+  NOTE(5, 1000, 0x96, 68, 100);
+  NEXT(); READ();
+  OK(c.notes == 5 && o.notes == 2, "a number that went and came back (another instrument): its link is unsaid again");
+  glow_waits_reset(g);
+  NEXT(); READ();
+  OK(!c.notes && !c.bare && !c.over && !c.worst_us && !c.median_us && !b.notes && !b.worst_us && !o.notes, "counting starts anew when asked");
+  glow_source_link(g, 5, GLOW_LINK_CABLE);
+  NOTE(5, 70000, 0x97, 70, 100);
+  NEXT(); READ();
+  OK(c.notes == 1 && c.over == 1 && c.worst_us == 70000 && c.median_us >= 63875, "a wait longer than the table (70 ms): the worst says how long, the median says 64 ms or more (%u us)", c.median_us);
+  glow_waits_read(g, -1, &c); glow_waits_read(g, GLOW_LINKS, &b);
+  OK(!c.notes && !b.notes, "a link that is none: nothing");
+#undef NEXT
+#undef READ
+#undef NOTE
+  glow_close(g);
+}
+
 int main(int argc, char **argv)
 {
   if (argc >= 3 && !strcmp(argv[1], "play")) {
@@ -841,7 +912,7 @@ int main(int argc, char **argv)
     if (dump) fclose(dump);
     return good ? 0 : 1;
   }
-  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); waits(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
   fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");

@@ -52,8 +52,11 @@ public final class GlowMIDI {
     var attached = false
     /// The LUMI whose settings are kept already, by its serial.
     var remembered = ""
+    /// The driver Core MIDI names for its device ("" none): says whether it comes by cable or by Bluetooth.
+    let driver: String
 
-    init(endpoint: MIDIEndpointRef, id: Int32, name: String, kind: Kind, context: UnsafeMutablePointer<glow_au_source>, wire: OpaquePointer?, from: Int32, cable: OpaquePointer?) {
+    init(endpoint: MIDIEndpointRef, id: Int32, name: String, kind: Kind, context: UnsafeMutablePointer<glow_au_source>, wire: OpaquePointer?, from: Int32, cable: OpaquePointer?,
+         driver: String) {
       self.endpoint = endpoint
       self.id = id
       self.name = name
@@ -62,6 +65,7 @@ public final class GlowMIDI {
       self.wire = wire
       self.from = from
       self.cable = cable
+      self.driver = driver
     }
   }
 
@@ -185,6 +189,9 @@ public final class GlowMIDI {
     glow_source(engine.raw, from, 1)
     // (the number may have been another instrument's, with a track of its own: this one starts on the selected track)
     glow_source_track(engine.raw, from, -1)
+    // (how long its notes wait is counted under the link it comes over: a cable's apart from Bluetooth's)
+    let driver = GlowMIDI.driver(of: e)
+    engine.source(from, link: GlowMIDI.link(ofDriver: driver))
     let context = UnsafeMutablePointer<glow_au_source>.allocate(capacity: 1)
     context.initialize(to: glow_au_source(g: engine.raw, port: GlowPort.midi.rawValue, from: from, pad: (kind == .lightpad || kind == .surface) ? 1 : 0, sx: wire))
     guard MIDIPortConnectSource(inPort, e, UnsafeMutableRawPointer(context)) == noErr else {
@@ -202,7 +209,35 @@ public final class GlowMIDI {
     }
     var uid: Int32 = 0
     MIDIObjectGetIntegerProperty(e, kMIDIPropertyUniqueID, &uid)
-    links.append(Link(endpoint: e, id: uid != 0 ? uid : Int32(truncatingIfNeeded: index + 1), name: name, kind: kind, context: context, wire: wire, from: from, cable: cable))
+    links.append(Link(endpoint: e, id: uid != 0 ? uid : Int32(truncatingIfNeeded: index + 1), name: name, kind: kind, context: context, wire: wire, from: from, cable: cable,
+                      driver: driver))
+  }
+
+  /// The driver that owns a source's device, as Core MIDI names it ("com.apple.AppleMIDIUSBDriver" ...); "" for a
+  /// port that has none (another app's).
+  private static func driver(of endpoint: MIDIEndpointRef) -> String {
+    var s: Unmanaged<CFString>?
+    if MIDIObjectGetStringProperty(endpoint, kMIDIPropertyDriverOwner, &s) == noErr, let s = s {
+      return s.takeRetainedValue() as String
+    }
+    return ""
+  }
+
+  /// What a driver of that name brings its notes over.
+  public static func link(ofDriver driver: String) -> GlowEngine.Link {
+    let d = driver.lowercased()
+    if d.contains("bluetooth") { return .bluetooth }
+    if d.contains("usb") { return .cable }
+    return .other
+  }
+
+  /// Every source with the driver Core MIDI names for it and the link its notes are counted under: for a screen
+  /// that says what the device reports.
+  public var drivers: [String] {
+    links.map { link in
+      let over = GlowMIDI.link(ofDriver: link.driver)
+      return link.name + ": " + (link.driver.isEmpty ? "no driver named" : link.driver) + (over == .cable ? " (cable)" : over == .bluetooth ? " (Bluetooth)" : " (other)")
+    }
   }
 
   /// A number no source has, the one that was given up longest ago. (More sources at once than there are numbers

@@ -75,6 +75,60 @@ public final class GlowEngine {
   /// GlowMIDI gives the instruments the numbers below these.
   public static let surfaceSources: Range<Int32> = (Int32(GLOW_SOURCES) - 3)..<Int32(GLOW_SOURCES)
 
+  // MARK: how long a note waits (glowcore.h glow_waits)
+
+  /// What a source of MIDI comes over: what a cable brings is counted apart from what Bluetooth brings.
+  public enum Link: Int32 {
+    case other = 0, cable = 1, bluetooth = 2
+  }
+
+  /// How long the note-ons of one link waited: from the time their source put on them (Core MIDI's stamp) to the
+  /// time the frames they first sound in were due out. What the hardware adds after that (the audio session's
+  /// output latency) is not in it: `said(outputMs:)` adds it.
+  public struct Waits: Equatable {
+    /// Note-ons counted.
+    public let notes: Int
+    /// Note-ons that came with no time, and so were not counted.
+    public let bare: Int
+    /// Of the counted, those that waited longer than `limitMs`.
+    public let over: Int
+    /// (To an eighth of a millisecond; a wait of 64 ms or more counts as 64 ms here.)
+    public let medianMs: Double
+    public let worstMs: Double
+    /// The aim: a note that comes by cable sounds within this.
+    public static let limitMs = Double(GLOW_WAIT_LIMIT_US) / 1000
+
+    public init(notes: Int, bare: Int, over: Int, medianMs: Double, worstMs: Double) {
+      self.notes = notes
+      self.bare = bare
+      self.over = over
+      self.medianMs = medianMs
+      self.worstMs = worstMs
+    }
+
+    /// In words, with what the output adds after the engine (iOS's own figure for it).
+    public func said(outputMs: Double) -> String {
+      guard notes > 0 else { return bare > 0 ? "no note with a time yet (\(bare) without)" : "no note yet" }
+      func ms(_ v: Double) -> String { String(format: "%.1f", v) }
+      var text = "median \(ms(medianMs)) ms, worst \(ms(worstMs)) ms, \(over) of \(notes) over \(Int(Waits.limitMs)) ms"
+      text += "; with the output's \(ms(outputMs)) ms: median \(ms(medianMs + outputMs)) ms, worst \(ms(worstMs + outputMs)) ms"
+      if bare > 0 { text += " (\(bare) more came without a time)" }
+      return text
+    }
+  }
+
+  /// The link a source comes over (a source starts as `.other`, and is it again once it went and came).
+  public func source(_ from: Int32, link: Link) { glow_source_link(raw, from, link.rawValue) }
+
+  public func waits(_ link: Link) -> Waits {
+    var w = glow_waits()
+    glow_waits_read(raw, link.rawValue, &w)
+    return Waits(notes: Int(w.notes), bare: Int(w.bare), over: Int(w.over), medianMs: Double(w.median_us) / 1000, worstMs: Double(w.worst_us) / 1000)
+  }
+
+  /// The counting starts anew (another output, another buffer length).
+  public func resetWaits() { glow_waits_reset(raw) }
+
   // MARK: notes and the player's events
 
   /// A MIDI message. `pad`: every channel is a finger (a pad, the screen); else a keyboard (channel 1 keys, 2 to 16

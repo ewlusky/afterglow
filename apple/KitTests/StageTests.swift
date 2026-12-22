@@ -528,4 +528,52 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(p.strips.map { $0.sounding }, [[40], [], [], []])
     for it in [left, right, lumi] { XCTAssertEqual(String(cString: pretend_bad(it)), "", "nothing an instrument must never get") }
   }
+
+  /// How long a note waits, a cable's apart from Bluetooth's (the counting itself is judged in C: glowtest.c waits).
+  func testHowLongANoteWaits() throws {
+    XCTAssertEqual(GlowEngine.Link.other.rawValue, Int32(GLOW_LINK_OTHER))
+    XCTAssertEqual(GlowEngine.Link.cable.rawValue, Int32(GLOW_LINK_CABLE))
+    XCTAssertEqual(GlowEngine.Link.bluetooth.rawValue, Int32(GLOW_LINK_BLUETOOTH))
+    XCTAssertEqual(GlowEngine.Waits.limitMs, 5)
+    guard let engine = GlowEngine(sampleRate: 48_000) else { return XCTFail("no engine") }
+    var l = [Float](repeating: 0, count: 128)
+    var r = [Float](repeating: 0, count: 128)
+    var now: UInt64 = 5_000_000_000
+    func block() {
+      engine.pump()
+      glow_render(engine.raw, &l, &r, 128, now)
+      now += 2_666_666
+    }
+    glow_source(engine.raw, 5, 1)
+    engine.source(5, link: .cable)
+    glow_source(engine.raw, 6, 1)
+    engine.source(6, link: .bluetooth)
+    block()
+    XCTAssertEqual(engine.waits(.cable), GlowEngine.Waits(notes: 0, bare: 0, over: 0, medianMs: 0, worstMs: 0))
+    XCTAssertEqual(engine.waits(.cable).said(outputMs: 6), "no note yet")
+    for (i, ago) in [UInt64(1_000_000), 2_000_000, 7_000_000].enumerated() {
+      engine.midi(.midi, from: 5, whenNs: now - ago, pad: true, 0x91 + i, 60 + i, 100)
+      engine.midi(.midi, from: 6, whenNs: now - 12_000_000, pad: true, 0x95 + i, 72 + i, 100)
+      block()
+    }
+    engine.midi(.midi, from: 5, whenNs: 0, pad: true, 0x94, 65, 100)
+    block()
+    let cable = engine.waits(.cable)
+    XCTAssertEqual(cable.notes, 3)
+    XCTAssertEqual(cable.bare, 1)
+    XCTAssertEqual(cable.over, 1)
+    XCTAssertEqual(cable.worstMs, 7, accuracy: 0.001)
+    XCTAssertEqual(cable.medianMs, 2, accuracy: 0.125)
+    let bluetooth = engine.waits(.bluetooth)
+    XCTAssertEqual(bluetooth.notes, 3)
+    XCTAssertEqual(bluetooth.over, 3)
+    XCTAssertEqual(bluetooth.worstMs, 12, accuracy: 0.001)
+    XCTAssertEqual(engine.waits(.other).notes, 0)
+    XCTAssertEqual(cable.said(outputMs: 6), "median 2.1 ms, worst 7.0 ms, 1 of 3 over 5 ms; with the output's 6.0 ms: median 8.1 ms, worst 13.0 ms (1 more came without a time)")
+    XCTAssertEqual(GlowEngine.Waits(notes: 0, bare: 2, over: 0, medianMs: 0, worstMs: 0).said(outputMs: 6), "no note with a time yet (2 without)")
+    engine.resetWaits()
+    block()
+    XCTAssertEqual(engine.waits(.cable).notes, 0)
+    XCTAssertEqual(engine.waits(.bluetooth).worstMs, 0)
+  }
 }

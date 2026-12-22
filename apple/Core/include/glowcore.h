@@ -19,12 +19,13 @@
  *   the screens' thread  glow_open, glow_open_views, glow_reopen, glow_close, glow_set, glow_get, glow_view,
  *                        glow_view_at, glow_names_of, glow_snapshot, glow_idle, glow_pump, glow_put, glow_clear,
  *                        glow_slot, glow_slot_bytes, glow_sounds_bytes, glow_source, glow_source_track,
- *                        glow_source_channels, and glow_midi / glow_post on GLOW_PORT_SCREEN
+ *                        glow_source_channels, glow_source_link, glow_waits_reset, and glow_midi / glow_post on
+ *                        GLOW_PORT_SCREEN
  *   any one thread       glow_sound_new .. glow_sound_free on a sound that no engine has yet (the thread that decodes)
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
  *   the audio thread     glow_render_midi and glow_render
- *   any thread           glow_stats_read, glow_engines, glow_sample_rate, glow_quantum, glow_snap_len */
+ *   any thread           glow_stats_read, glow_waits_read, glow_engines, glow_sample_rate, glow_quantum, glow_snap_len */
 #ifndef GLOWCORE_H
 #define GLOWCORE_H
 #include <stdint.h>
@@ -219,6 +220,29 @@ typedef struct glow_stats {
   uint32_t snaps;                      /* pictures published */
 } glow_stats;
 void glow_stats_read(const glow *g, glow_stats *out);
+
+/* ---- how long a note waits ---------------------------------------------------------------------------------------
+   From the time its source put on a note (glow_midi_from's when_ns: Core MIDI's own stamp) to the time the frames it
+   first sounds in are due out (glow_render's now_ns, and where in the block the engine takes it). Counted for every
+   note-on that comes with a time while glow_render is told the time, under the link its source is said to come over:
+   what a cable brings is not hidden behind what Bluetooth brings. A note-on with no time is counted apart. What the
+   hardware adds after the frames are due (an audio session's output latency) the engine cannot know: whoever shows
+   these numbers adds it. */
+enum { GLOW_LINK_OTHER, GLOW_LINK_CABLE, GLOW_LINK_BLUETOOTH, GLOW_LINKS };
+#define GLOW_WAIT_LIMIT_US 5000         /* the aim: a note that comes by cable sounds within 5 ms */
+/* the screens' thread: the link a source comes over (every source starts as GLOW_LINK_OTHER, and is it again once it
+   went and came: glow_source) */
+void glow_source_link(glow *g, int src, int link);
+typedef struct glow_waits {
+  uint32_t notes;                      /* note-ons counted */
+  uint32_t bare;                       /* note-ons that came with no time: not counted */
+  uint32_t over;                       /* of the counted, those that waited longer than GLOW_WAIT_LIMIT_US */
+  uint32_t median_us;                  /* (to 125 microseconds; a wait of 64 ms or more counts as 64 ms here) */
+  uint32_t worst_us;
+} glow_waits;
+void glow_waits_read(const glow *g, int link, glow_waits *out);   /* any thread */
+/* the screens' thread: the counting starts anew (another buffer length, another output) */
+void glow_waits_reset(glow *g);
 
 #if defined(__clang__)
 #pragma clang assume_nonnull end

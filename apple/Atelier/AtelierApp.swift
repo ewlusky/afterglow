@@ -111,6 +111,8 @@ final class AtelierModel: ObservableObject {
   private var slots: GlowSlots?
   private var builtIn: [Choice] = []
   private var watching: [NSObjectProtocol] = []
+  /// The output and buffer length the notes' waits are being counted for (`readFacts`).
+  private var countedOver = ""
   private var midi: GlowMIDI?
   private(set) var engine: GlowEngine?
   private var stage: GlowStage?
@@ -415,7 +417,13 @@ final class AtelierModel: ObservableObject {
     engine.pump()
     let r = host.report
     let s = engine.stats
-    let now = [
+    // (how long notes wait is counted for one output and one buffer length at a time)
+    let heardOver = r.route + " \(r.bufferFrames) \(Int(r.sampleRate))"
+    if heardOver != countedOver {
+      if !countedOver.isEmpty { engine.resetWaits() }
+      countedOver = heardOver
+    }
+    var now = [
       Fact(id: "Sound", value: r.asleep ? "asleep" : r.running ? "running" : "stopped"),
       Fact(id: "Output", value: r.route.isEmpty ? "none" : r.route),
       Fact(id: "Hardware", value: "\(Int(r.sampleRate)) Hz, \(r.bufferFrames) frames (" + String(format: "%.1f", r.bufferMs) + " ms)"),
@@ -427,6 +435,12 @@ final class AtelierModel: ObservableObject {
       Fact(id: "Events dropped", value: "\(s.dropped)"),
       Fact(id: "Your sounds", value: "\(engine.soundBytes / 1_048_576) MB held, room for \((slots?.limit ?? 0) / 1_048_576) MB")
     ]
+    // from a note's own time (Core MIDI's stamp) to its sound: the engine's part counted, the output's as iOS tells it
+    now.append(Fact(id: "Note to sound, by cable", value: engine.waits(.cable).said(outputMs: r.outputLatencyMs)))
+    now.append(Fact(id: "Note to sound, by Bluetooth", value: engine.waits(.bluetooth).said(outputMs: r.outputLatencyMs)))
+    let other = engine.waits(.other)
+    if other.notes > 0 { now.append(Fact(id: "Note to sound, other MIDI", value: other.said(outputMs: r.outputLatencyMs))) }
+    for (i, line) in (midi?.drivers ?? []).enumerated() { now.append(Fact(id: "MIDI source \(i + 1)", value: line)) }
     if now != facts { facts = now }
   }
 

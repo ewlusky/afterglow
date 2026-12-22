@@ -25,7 +25,9 @@
                                            (app/ag_sounds.h W_WT + app/ag_wt.h FPW_TABLES; the engine checks again) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
-enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK };
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS };
+#define WAIT_BIN_US 125                 /* a note's wait is counted to this */
+#define WAIT_BINS 512                   /* (64 ms: what waited longer is in the last) */
 #define TRACKS 4                        /* (AG_TRACKS: as the engine has them) */
 typedef struct { uint64_t when; int32_t x, y, z; float v; uint16_t op, src; glow_sound *snd; } cmd_t;   /* (src: whose MIDI, 0 unnamed) */
 
@@ -104,6 +106,7 @@ struct glow {
   uint8_t busy[16];                     /* how many sources' channels are on each of the engine's channels */
   uint32_t let_go[16], let_go_n;        /* when each of the engine's was last left, by count */
   uint8_t seat[GLOW_SOURCES][16];       /* the track a source's channel plays, + 1 (0: the selected one) */
+  uint8_t link[GLOW_SOURCES];           /* the link each source comes over (GLOW_LINK_*): its notes' waits count there */
   uint8_t cur;                          /* and that of the message on its way to the engine (midi_in) */
   uint8_t focus, focus_next;            /* the track the engine has selected; the one it will have once it has taken
                                            the events it was posted (it takes them with its next frames) */
@@ -122,6 +125,9 @@ struct glow {
   _Atomic uint32_t n_longest, n_snaps;
   _Atomic uint64_t n_quiet;             /* frames given since the last one that could be heard */
   _Alignas(CACHE) _Atomic uint64_t n_dropped, n_waited;
+  /* how long the note-ons of each link waited (glow_waits): by the audio thread too */
+  _Alignas(CACHE) _Atomic uint32_t w_bin[GLOW_LINKS][WAIT_BINS];
+  _Atomic uint32_t w_bare[GLOW_LINKS], w_over[GLOW_LINKS], w_worst[GLOW_LINKS];
 };
 #define QUIET 1e-4f                     /* a frame under this (-80 dB of full scale) is not heard */
 #define SNAP_NEW 4u
@@ -378,6 +384,17 @@ void glow_source_channels(glow *g, int src, int lo, int hi, int track)
   screen_put(g, &c);
 }
 void glow_source_track(glow *g, int src, int track) { glow_source_channels(g, src, 1, 16, track); }
+void glow_source_link(glow *g, int src, int link)
+{
+  if (src <= 0 || src >= GLOW_SOURCES || link < 0 || link >= GLOW_LINKS) return;
+  cmd_t c = { 0, link, 0, 0, 0.0f, CMD_LINK, (uint16_t)src, 0 };
+  screen_put(g, &c);
+}
+void glow_waits_reset(glow *g)
+{
+  cmd_t c = { 0, 0, 0, 0, 0.0f, CMD_WAITS, 0, 0 };
+  screen_put(g, &c);                                  /* (the audio thread empties them: nothing it counts is lost between) */
+}
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
 {
   cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST, 0, 0 };
@@ -700,7 +717,16 @@ static void play(glow *g, const cmd_t *c)
   switch (c->op) {
   case CMD_MIDI: midi_in(g, c->src, 0, c->x, c->y, c->z); break;
   case CMD_MIDI_PAD: midi_in(g, c->src, 1, c->x, c->y, c->z); break;
-  case CMD_SOURCE: source_off(g, c->src); g->gone[c->src] = c->x == 0; break;
+  case CMD_SOURCE: source_off(g, c->src); g->gone[c->src] = c->x == 0; g->link[c->src] = GLOW_LINK_OTHER; break;
+  case CMD_LINK: g->link[c->src] = (uint8_t)c->x; break;
+  case CMD_WAITS:
+    for (int k = 0; k < GLOW_LINKS; k++) {
+      for (int b = 0; b < WAIT_BINS; b++) atomic_store_explicit(&g->w_bin[k][b], 0u, memory_order_relaxed);
+      atomic_store_explicit(&g->w_bare[k], 0u, memory_order_relaxed);
+      atomic_store_explicit(&g->w_over[k], 0u, memory_order_relaxed);
+      atomic_store_explicit(&g->w_worst[k], 0u, memory_order_relaxed);
+    }
+    break;
   case CMD_TRACK: for (int ch = c->x; ch <= c->y && ch < 16; ch++) g->seat[c->src][ch] = (uint8_t)c->z; break;
   case CMD_POST:
     e->g_post(c->x, c->y, c->z);
@@ -721,6 +747,23 @@ static void play(glow *g, const cmd_t *c)
     break; }
   default: break;
   }
+}
+
+/* A note-on of a named source on its way to the engine: how long since its source put its time on it (`at`: when the
+   frames it sounds in are due out). One that is ahead of its frames is on time. */
+static void waited(glow *g, const cmd_t *c, uint64_t at)
+{
+  if ((c->x & 0xF0) != 0x90 || !c->z || !c->src) return;
+  const int k = g->link[c->src];
+  if (!c->when || (c->when > at && c->when - at > FAR_NS)) {   /* (no time, or one that is not on our clock) */
+    atomic_fetch_add_explicit(&g->w_bare[k], 1u, memory_order_relaxed); return;
+  }
+  const uint64_t us64 = at > c->when ? (at - c->when) / 1000u : 0u;
+  const uint32_t us = us64 > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)us64;
+  const uint32_t b = us / WAIT_BIN_US;
+  atomic_fetch_add_explicit(&g->w_bin[k][b < WAIT_BINS ? b : WAIT_BINS - 1], 1u, memory_order_relaxed);
+  if (us > GLOW_WAIT_LIMIT_US) atomic_fetch_add_explicit(&g->w_over[k], 1u, memory_order_relaxed);
+  if (us > atomic_load_explicit(&g->w_worst[k], memory_order_relaxed)) atomic_store_explicit(&g->w_worst[k], us, memory_order_relaxed);
 }
 
 void glow_render_midi(glow *g, int32_t offset, int pad, int status, int d1, int d2)
@@ -766,6 +809,7 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
       const cmd_t *c;
       while ((c = port_next(&g->port[p])) != 0 && (c->when < due || c->when - due > FAR_NS)) {
         if (c->op == CMD_POST && ++posts > POSTS) break;   /* (the port's later events keep their place behind it) */
+        if (now_ns && (c->op == CMD_MIDI || c->op == CMD_MIDI_PAD)) waited(g, c, now_ns + (uint64_t)((double)done * g->ns_frame));
         play(g, c); port_took(&g->port[p]); played++;
       }
     }
@@ -812,6 +856,23 @@ int glow_snapshot(glow *g, float *out, int cap)
   int n = g->snap_len < cap ? g->snap_len : cap;
   if (n > 0) memcpy(out, g->snap[g->snap_r], (size_t)n * sizeof(float));
   return 1;
+}
+
+void glow_waits_read(const glow *g, int link, glow_waits *out)
+{
+  memset(out, 0, sizeof *out);
+  if (link < 0 || link >= GLOW_LINKS) return;
+  uint32_t n[WAIT_BINS], all = 0;
+  for (int b = 0; b < WAIT_BINS; b++) { n[b] = atomic_load_explicit(&g->w_bin[link][b], memory_order_relaxed); all += n[b]; }
+  out->notes = all;
+  out->bare = atomic_load_explicit(&g->w_bare[link], memory_order_relaxed);
+  out->over = atomic_load_explicit(&g->w_over[link], memory_order_relaxed);
+  out->worst_us = atomic_load_explicit(&g->w_worst[link], memory_order_relaxed);
+  uint32_t seen = 0;                                  /* the bin the middle one is in, by its middle */
+  for (int b = 0; b < WAIT_BINS && all; b++) {
+    seen += n[b];
+    if (seen * 2u >= all) { out->median_us = (uint32_t)b * WAIT_BIN_US + WAIT_BIN_US / 2; break; }
+  }
 }
 
 void glow_stats_read(const glow *g, glow_stats *out)
