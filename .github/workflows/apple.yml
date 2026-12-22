@@ -1,12 +1,14 @@
 # AFTERGLOW and ATELIER as native apps (apple/): tests the engine's native core and builds the app.
 #   core      Linux: the core against the page's engine (golden scripts, to the last bit), its Lightpad and LUMI
 #             drivers against pretend instruments, and its reader of sound packs against the pages' own over made-up
-#             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu
+#             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu;
+#             and the Swift that needs nothing of Apple's (the stage: who plays which track), with the runner's swiftc
 #   mac-core  a Mac: the same C tests with Apple's compiler on Apple's chip
 #   mac-app   a Mac with Xcode: the project made by XcodeGen, the app's tests in an iPhone simulator (the Audio Unit
-#             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI; the pack reader as Xcode
-#             builds it against the pages' own, and a library folder of made-up packs played through the unit),
-#             AFTERGLOW and ATELIER built for a real device, unsigned
+#             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI; a stage of two pretend
+#             Lightpads and a LUMI, each on its own track; the pack reader as Xcode builds it against the pages' own,
+#             and a library folder of made-up packs played through the unit), AFTERGLOW and ATELIER built for a real
+#             device, unsigned, and pictures of ATELIER's stage in an iPad simulator, in the log
 # Nothing is signed here and no app is uploaded. What passes here on main is then signed and sent to the owner's own
 # TestFlight by testflight.yml; a signed build goes nowhere else.
 # It releases nothing and writes nothing back to the repository.
@@ -54,6 +56,8 @@ jobs:
         run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
       - name: Built for arm64 and run in qemu
         run: sh apple/Core/test/run.sh arm64
+      - name: The stage's Swift (who plays which track) against the core and pretend instruments, with the runner's own swiftc
+        run: GLOW_NEED_SWIFT=1 sh apple/KitTests/linux.sh
       - name: The tool that puts the drivers before real instruments on a Windows PC still builds
         run: sh apple/Core/tools/rolitap.sh build/rolitap
       - name: The tool that plays a pack's synth voices into files on a Windows PC still builds
@@ -113,6 +117,51 @@ jobs:
           done
           # each copy of the engine keeps what it may change in sections of its own: they are in the framework
           otool -l DerivedData/Build/Products/Release-iphoneos/Afterglow.app/Frameworks/GlowKit.framework/GlowKit | grep -E "sectname __glow" | sort | uniq -c
+      - name: Pictures of ATELIER's stage in an iPad simulator (into this log, between @@SHOT and @@END, as JPEG in base64)
+        # A debug build of ATELIER for the simulator, opened with ATELIER_SHOT naming the state to show
+        # (Atelier/AtelierApp.swift shot()): the built-in sounds and made-up instruments' names, no sound pack and
+        # nothing signed. Pictures never hold the job up: each simulator command has a time it may take, and a step
+        # that fails here does not fail the job.
+        timeout-minutes: 14
+        continue-on-error: true
+        run: |
+          cd apple
+          within() { # within <seconds> <command...>: the command, stopped if it takes longer
+            secs="$1"; shift
+            "$@" & p=$!
+            ( sleep "$secs"; kill -9 "$p" 2>/dev/null && echo "  (stopped after $secs s: $*)" ) & w=$!
+            r=0; wait "$p" || r=$?
+            kill "$w" 2>/dev/null || true; wait "$w" 2>/dev/null || true
+            return $r
+          }
+          name="iPad mini (A17 Pro)"
+          xcodebuild build -project Afterglow.xcodeproj -scheme Atelier -configuration Debug -derivedDataPath DerivedData \
+            -destination "platform=iOS Simulator,name=$name" > /tmp/build-atelier-sim.log 2>&1 || true
+          grep -E "error:|\*\* " /tmp/build-atelier-sim.log || true
+          app=DerivedData/Build/Products/Debug-iphonesimulator/Atelier.app
+          [ -d "$app" ] || { echo "no simulator build of ATELIER"; exit 1; }
+          dev=$(xcrun simctl list devices available | grep -F "$name (" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+          [ -n "$dev" ] || { echo "no simulator named $name"; exit 1; }
+          echo "$name: booting"
+          within 60 xcrun simctl boot "$dev" 2>/dev/null || true
+          within 240 xcrun simctl bootstatus "$dev" -b > /dev/null || { echo "$name: did not boot"; exit 1; }
+          within 30 xcrun simctl status_bar "$dev" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
+          echo "$name: installing"
+          within 120 xcrun simctl install "$dev" "$app" || { echo "$name: not installed"; exit 1; }
+          for shot in stage seated-wide seated; do
+            echo "$name: $shot"
+            within 30 xcrun simctl terminate "$dev" com.evanlusky.atelier 2>/dev/null || true
+            SIMCTL_CHILD_ATELIER_SHOT=$shot within 60 xcrun simctl launch "$dev" com.evanlusky.atelier > /dev/null || { echo "  not launched"; continue; }
+            sleep 9
+            f="/tmp/atelier-$shot"
+            within 60 xcrun simctl io "$dev" screenshot "$f.png" > /dev/null 2>&1 || { echo "  no picture"; continue; }
+            sips -s format jpeg -s formatOptions 60 --resampleHeightWidthMax 1200 "$f.png" --out "$f.jpg" > /dev/null
+            echo "@@SHOT atelier $shot $(sips -g pixelWidth -g pixelHeight "$f.png" | awk '/pixel/ {printf "%s ", $2}')"
+            base64 -b 120 -i "$f.jpg"
+            echo "@@END"
+          done
+          within 30 xcrun simctl terminate "$dev" com.evanlusky.atelier 2>/dev/null || true
+          within 60 xcrun simctl shutdown "$dev" 2>/dev/null || true
       - name: What failed, with what stands around it
         if: failure()
         run: |

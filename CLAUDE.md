@@ -11,8 +11,9 @@ One sound engine, three products:
   C, with the Lightpad and LUMI keyboard drivers in `glow_roli.c` and the reader of sound packs in `glow_zip.c`,
   `glow_audio.c` and `glow_packs.c`, a port of `ipad/core/zip.js`, `flac.js`, `packs.js` and `library.js` that must
   answer as they do; beyond the pages, `glow_preset.c` reads a pack's synth sounds, which have no samples, as voices
-  of the engine), GlowKit (`apple/Kit`, Swift) and a proof screen so
-  far. `apple/README.md` says what each folder is.
+  of the engine), GlowKit (`apple/Kit`, Swift), ATELIER's stage (three instruments at once, a track each:
+  `apple/Kit/GlowStage.swift`, `apple/Atelier`) and a proof screen for AFTERGLOW so far. `apple/README.md` says what
+  each folder is.
 
 Plans, history and the owner's standing rules live in the owner's private repo `ewlusky/noisier-handoff`
 (START-HERE.md). Ask the owner for access if it is not attached.
@@ -37,6 +38,8 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   packs into files, to be held against the original where a person's packs are (`sh apple/Core/tools/voices.sh OUT
   win` builds it for a Windows PC; `voices read PRESET` says how the reader came to one voice). Swift is built and
   tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift.
+  The exception is what imports nothing of Apple's (`GlowEngine`, `GlowSources`, `GlowStage`: who plays which track):
+  `sh apple/KitTests/linux.sh` runs `StageTests.swift` wherever a `swiftc` is, as CI's Linux job does.
   On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
   their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
   (both readers over every zip in the folder; what it writes stays outside the repo and is removed).

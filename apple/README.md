@@ -8,19 +8,28 @@ the app's folder is a pack, and any of its sounds goes onto a track, also a pack
 (read as voices of the engine's own). There is no real app yet, only a proof screen. Nothing here has run on a real
 iPhone or iPad; the two instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
 
+ATELIER has its first screen of its own, the stage: a keyboard with a pad on either side, each an instrument of its own
+(its own sound, level and loop), all three played at once. An instrument plays the track of the seat it sits in,
+whichever track is selected (`glow_source_track`), a Lightpad shows that track's grid from a driver in a view of its
+own (`glow_open_views`, `glow_pad_new_at`), a LUMI that track's colours, and a seat nobody sits in is played on the
+screen. Checked with pretend instruments only: three at once against the engine's own sound to the last bit, also over
+ten minutes of three scripted players. Not yet with two real Lightpads; and blocks that are snapped together still come
+in through one port and so play one track (`glow_source_channels` is there for giving each block channels of its own).
+
 | Folder | What |
 |---|---|
 | `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`, and `glow_preset.c` for a pack's synth sounds). No Apple header: built and tested on Linux too. |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
-| `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
-| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. |
+| `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowSources` (the instruments behind a port, as the screens are told of them), `GlowStage` (three seats: who sits where and plays which track, remembered by the instrument's serial; the mixer, the sounds and the loops' buttons; the engine's picture for a screen), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
+| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. And the stage (`StageTests.swift`): who sits where, the mixer and the loops on an engine, two pretend Lightpads and a LUMI each on a port of its own, and the three snapped together; it needs nothing of Apple's, so `sh apple/KitTests/linux.sh` runs it on Linux as well, and `RoliTests.swift` puts the same three behind Core MIDI. |
 | `App/` | AFTERGLOW for the iPhone. For now the proof screen: four tracks and their sounds, a grid for fingers in the colours a Lightpad shows, a person's own packs, the MIDI sources with what each one's lights show, and what the hardware and the audio thread report. |
-| `Atelier/` | ATELIER for the iPad. For now the same proof screen under its own name and icon. |
+| `Atelier/` | ATELIER for the iPad. `StageView.swift` is the stage: LEFT PAD, KEYS and RIGHT PAD side by side, each with who sits there (and a menu to move it), its sound, a grid that plays it and lights for whoever plays it, its level and mute, and its loop (REC, also on that pad's side button); below them the extra track for instruments without a seat, the loops' clock, and SWAP PADS. `LibraryView.swift` is the sheet behind it (the proof screen that was): a person's own packs, the MIDI sources, what the device reports. `AtelierApp.swift` holds what they show. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
 `.github/workflows/apple.yml` runs all of it on every push: the C tests on Linux and on a Mac, the app's tests in an
 iPhone simulator, and an unsigned build of both apps for a real device, checked for what App Store Connect refuses
-(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside).
+(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside). It also photographs ATELIER's
+stage in an iPad simulator, into its log.
 
 ## To a device, through TestFlight
 
