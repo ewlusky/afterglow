@@ -214,7 +214,9 @@ static void retempo(trio *t) {
 static void what_is_missing(trio *t) {
   const tr_patch *pt = &t->patch; const tr_val *b = pt->base;
   t->ntodo = 0;
-  if (b[P_AnalogNoise].v > 0) todo(t, "analogue noise");
+  /* analogue noise grows as the cube of its Level and keeps a voice sounding after its release; at 10 % (743 of the
+     870 presets) it is 128 dB under a full oscillator, and the lab's saw takes match without it (group `dirt`, 0.03 dB) */
+  if (b[P_AnalogNoise].v > 0.2) todo(t, "analogue noise");
   for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
     int id = i < TR_SLOTS ? pt->src[i].id : pt->aux[i - TR_SLOTS].id;
     if (id >= S_STEPSEQ && id <= S_STEPSEQ3) todo(t, "sequencer lanes");
