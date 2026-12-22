@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass, Amber Chorus's and Drive's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass, Amber Chorus's, Drive's and the Enhancer's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -361,6 +361,27 @@ static void laws(void) {
       for (int q = 0; q < 3; q++) { got[q] = ol[at[q]] * 0.98387; if (fabs(got[q] - want[k][q]) > worst) worst = fabs(got[q] - want[k][q]); }
       snprintf(what, sizeof what, "Drive %s: the reader's check numbers at frames 75, 300 and 3000 (%.5f %.5f %.5f, off by %.1e)",
                ways[k], got[0], got[1], got[2], worst);
+      check(worst < 2e-5, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* Enhancer, the code reader's check numbers (rack-q1): 0.5 sin(2 pi n / 100) from rest, Frequency 1 kHz, Amount 8 dB */
+  {
+    static const char *const modes[4] = { "I", "II", "III", "IV" };
+    static const double want[4][3] = { { -0.14484, -0.16160, -0.16159 }, { -0.53784, 0.16803, 0.16317 },
+                                       { -0.90395, 0.19323, 0.16949 }, { -1.07076, 0.21853, 0.17581 } };
+    static const int at[3] = { 75, 300, 3000 };
+    int n = 3001; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(0.5 * sin(2 * 3.14159265358979 * i / 100));
+    for (int k = 0; k < 4; k++) {
+      char sets[96]; double worst = 0;
+      snprintf(sets, sizeof sets, "Mode=%s;Frequency=1000 Hz;Amount=8 dB", modes[k]);
+      rack *r = with(88200, "Enhancer", "VEnhancer", sets);
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int q = 0; q < 3; q++) if (fabs(ol[at[q]] - want[k][q]) > worst) worst = fabs(ol[at[q]] - want[k][q]);
+      snprintf(what, sizeof what, "Enhancer Mode %s: the reader's check numbers at frames 75, 300 and 3000 (%.5f %.5f %.5f, off by %.1e)",
+               modes[k], ol[75], ol[300], ol[3000], worst);
       check(worst < 2e-5, what);
       rack_free(r);
     }

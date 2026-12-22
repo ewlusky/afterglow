@@ -170,8 +170,8 @@ const rk_fx rk_fx_bitcrusher = { "BitCrusher", "VBitCrusherS", bitcrusher_ctl, B
 /* An old converter (manual: Frequency is "the sample-rate frequency of the DAC model", AntiAlias pulls a low-pass
  * down, Bits sets its steps). Measured 22 Dec 2026 on its 18 takes, then read by the lab's code reader (rack-q1,
  * statements 12 and 13; its model nulls the sines at -86 to -108 dB and the saws at -64 to -97):
- *   - two RBJ low-passes (Q 0.7071, one corner) at Frequency x (1.5 - AntiAlias): y;
- *   - a ring modulator: y through three RBJ high-passes at 0.7 x Frequency (Q 0.7071), times a triangle turning at
+ *   - two RBJ low-passes (Q 0.707, one corner) at Frequency x (1.5 - AntiAlias): y;
+ *   - a ring modulator: y through three RBJ high-passes at 0.7 x Frequency (Q 0.707), times a triangle turning at
  *     Frequency (corners rounded within four steps of a turn), times 4, added to y: z. So the overtones above about
  *     0.7 x Frequency come back at Frequency +- each (the faint lines we measured);
  *   - no steps: z (1 - 1/N) plus, over N = 2^Bits, a smooth wave of a quarter step (z N less its nearest whole number,
@@ -200,8 +200,8 @@ static inline double dac_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194
 static void dac_set(rk_place *p) {
   dac_st *s = RK_ST_OF(dac_st, p); double hz = rk_clamp(p->v[K_FREQ], 1000, 10000), aa = rk_clamp(p->v[K_AA] / 100.0, 0, 1);
   s->N = pow(2.0, rk_clamp(p->v[K_BITS], 6, 16));
-  rk_bq_set(&s->lp, BQ_LP, hz * (1.5 - aa), 0.70710678, 0, p->rate);
-  rk_bq_set(&s->hp, BQ_HP, 0.7 * hz, 0.70710678, 0, p->rate);
+  rk_bq_set(&s->lp, BQ_LP, hz * (1.5 - aa), 0.707, 0, p->rate);
+  rk_bq_set(&s->hp, BQ_HP, 0.7 * hz, 0.707, 0, p->rate);
   s->kup = pow(0.01, 1.0 / (p->rate * pow(2.0, -5.4))); s->kdown = pow(0.01, 1.0 / (p->rate * pow(2.0, -4.2)));
   { float to = rk_down32(hz / p->rate);
     if (s->placed && to != s->step_to) { s->from = s->step; s->g = 0; }
@@ -249,27 +249,31 @@ static void dac_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_dirtydac = { "DirtyDAC", "VDirtyDAC", dirtydac_ctl, K_N, dac_start, dac_set, dac_run, 0 };
 
 /* ================================================================= Enhancer ================================== */
-/* Overtones added above Frequency (manual). Measured 22 Dec 2026 on its 22 takes: what it adds grows exactly as the
- * Amount (as a factor: the same shape at 0, 8, 16 and 24 dB, and something is added even at 0 dB), and on a saw it is
- * nearly a two-pole high-pass at 2.474 x Frequency, Q 1.011, times 0.968 (the same shape over Frequency 1 to 9 kHz;
- * what is left of it is a small bump about Frequency itself, 0.14 at most, not made here). The overtones it makes of
- * its own are faint (a sine's second, 55 dB under it at 1 kHz) and Mode is hardly heard on these takes. */
+/* Overtones added above Frequency (manual). As the code reader read it (rack-q1 statements 14 and 15; its model nulls
+ * the ramps at -60 to -89 dB): v = an RBJ high-pass at Frequency (Q 0.707); e = an RBJ low-pass at 88.2 Hz (Q 0.707)
+ * of |v| (the reader wrote 80 Hz, but its check numbers come out to five places only at 88.2, a thousandth of the
+ * rate); v is folded where it stands above k e (v - 2 max(0, v - k e)), goes through the same high-pass again, and is
+ * added to the input times 0.98872 x Amount. Mode is only k: 12 (I), -4 (II), -20 (III), -36 (IV). In I only sharp
+ * spikes are folded; in II to IV everything that is not a spike lies above k e and comes out turned over, so the high
+ * part is taken from the sound rather than added. A low saw is spikes after a high-pass, which is why its takes hardly
+ * told the Modes apart (we had read them as one high-pass at 2.474 x Frequency, a look-alike on that saw). */
 enum { E_WET, E_FREQ, E_MODE, E_AMOUNT, E_N };
 static const rk_ctl enhancer_ctl[E_N] = { WET, { "Frequency", RK_HZ, RT_LOG, 1000, 10000, 5000, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 3, 1, "I\0II\0III\0IV\0" }, { "Amount", RK_DB, RT_LIN, -12, 24, 8, NULL } };
-typedef struct { rk_svf f[2]; double g; } enh_st;
+typedef struct { rk_bq hp, lp; rk_bqz z[2][3]; double g, k; } enh_st;
 RK_FITS(enh_st);
 static void enh_set(rk_place *p) {
-  enh_st *s = RK_ST_OF(enh_st, p);
-  for (int c = 0; c < 2; c++) rk_svf_set(&s->f[c], 2.474 * p->v[E_FREQ], 1.011, p->rate);
-  s->g = 0.968 * rk_lin(p->v[E_AMOUNT]);
+  enh_st *s = RK_ST_OF(enh_st, p); static const double ks[4] = { 12, -4, -20, -36 }; int m = (int)(p->v[E_MODE] + 0.5f);
+  rk_bq_set(&s->hp, BQ_HP, rk_clamp(p->v[E_FREQ], 1000, 10000), 0.707, 0, p->rate);
+  rk_bq_set(&s->lp, BQ_LP, 88.2, 0.707, 0, p->rate);   /* the reader wrote 80 Hz; its check numbers need 88.2 */
+  s->k = ks[m < 0 ? 0 : m > 3 ? 3 : m]; s->g = 0.98872 * rk_lin(p->v[E_AMOUNT]);
 }
 static void enh_start(rk_place *p) { enh_set(p); }
 static void enh_run(rk_place *p, float *l, float *r, int n) {
   enh_st *s = RK_ST_OF(enh_st, p); float *io[2] = { l, r };
   for (int c = 0; c < 2; c++) for (int i = 0; i < n; i++) {
-    double x = io[c][i], lp, bp, hp;
-    rk_svf_run(&s->f[c], x, &lp, &bp, &hp);
-    io[c][i] = (float)(x + s->g * hp);
+    double x = io[c][i], v = rk_bq_run(&s->hp, &s->z[c][0], x), e = rk_bq_run(&s->lp, &s->z[c][1], fabs(v)), over = v - s->k * e;
+    if (over > 0) v -= 2 * over;
+    io[c][i] = (float)(x + s->g * rk_bq_run(&s->hp, &s->z[c][2], v));
   }
 }
 const rk_fx rk_fx_enhancer = { "Enhancer", "VEnhancer", enhancer_ctl, E_N, enh_start, enh_set, enh_run, 0 };
