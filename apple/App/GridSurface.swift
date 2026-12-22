@@ -130,7 +130,7 @@ final class GridSurface: MTKView, MTKViewDelegate {
   private var queue: MTLCommandQueue?
   private var pipeline: MTLRenderPipelineState?
   private var buffers: [MTLBuffer] = []
-  private var next = 0
+  private var turn = 0
   private let inFlight = DispatchSemaphore(value: 3)
   private var shapes: [GridShape] = []
 
@@ -429,8 +429,8 @@ final class GridSurface: MTKView, MTKViewDelegate {
     guard let pipeline = pipeline, let queue = queue, buffers.count == 3,
           let pass = currentRenderPassDescriptor, let drawable = currentDrawable else { return }
     inFlight.wait()
-    let buffer = buffers[next]
-    next = (next + 1) % 3
+    let buffer = buffers[turn]
+    turn = (turn + 1) % 3
     let count = min(shapes.count, GridSurface.maxShapes)
     shapes.withUnsafeBytes { raw in
       if let base = raw.baseAddress, count > 0 {
