@@ -161,7 +161,7 @@ typedef struct {
   float fm12, fm13, fm23, wm32, sync2, sync3;
   float pl[3];                  /* each oscillator's blended wave, before the shift and the cuts: what FM and WM take */
   int sine[3], pwr[3], pinkon[3], reset[3];
-  float amp, damp, gl[2], gr[2], dry[2], wet[2], toB[2];
+  float amp, damp, gl[2], gr[2], lvl[2], dry[2], wet[2], toB[2];      /* gl, gr: each path's Width share; lvl: Level and Pan, after the amp */
   tr_filt filt[2]; int fon[2], route;  /* the two paths' filters, kept between notes */
   float ffm[2];                        /* how far oscillator 3 moves each filter's cutoff (0: not at all) */
   /* what moves it */
@@ -462,11 +462,12 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     v->fm12 = (float)(hz * fm_depth(V[P_Osc1FM2])); v->fm13 = (float)(hz * fm_depth(V[P_Osc1FM3])); v->fm23 = (float)(hz * fm_depth(V[P_Osc2Fm3])); }
   v->wm32 = (float)V[P_Osc3Wm2]; v->sync2 = (float)V[P_Osc2Sync1]; v->sync3 = (float)V[P_Osc3Sync1];
   {
-    /* LAW amp, level, pan (statement 31): the amp's bend is not in yet (group `amp`); pan as on the Strobe2 kind: one
-       side falls in a straight line, the other stays */
+    /* LAW amp, level, pan (statement 31): the amp bends (below, voice_sound); pan as on the Strobe2 kind: one side
+       falls in a straight line, the other stays */
     float amp = (float)(tr_clamp(V[P_Amp], 0, 100) * v->sv[S_AMPENV]);
     double pan = tr_clamp(V[P_Pan], -1, 1), lev = tr_clamp(V[P_Level], 0, 100) * LAW_OUT;
     float l = (float)(lev * (pan > 0 ? 1 - pan : 1)), r = (float)(lev * (pan < 0 ? 1 + pan : 1));
+    v->lvl[0] = l; v->lvl[1] = r;
     if (jump) { v->amp = amp; v->damp = 0; } else v->damp = (amp - v->amp) / n;
     for (int p = 0; p < 2; p++) {
       /* LAW cutoff (statement 24, measured on `filter/KIND L4 cutoff N`): 261.63 Hz times the filter's Scale, raised by
@@ -482,7 +483,7 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
        * left as it rises (Width w: path 1 L x (1 + w), R x (1 - w), path 2 the other way), side by side only (the
        * manual's words; in 1>2 and 2>1 a guess) */
       { double w = (V[P_FiltRouting] < 1.5 ? tr_clamp(V[P_FiltSpread], -1, 1) : 0) * (p ? -1 : 1);
-        v->gl[p] = (float)(l * (1 + w)); v->gr[p] = (float)(r * (1 - w)); }
+        v->gl[p] = (float)(1 + w); v->gr[p] = (float)(1 - w); }
       v->dry[p] = fader(V[p ? P_Mix2Dry : P_Mix1Dry]); v->wet[p] = fader(V[p ? P_Mix2Wet : P_Mix1Wet]);
       v->toB[p] = (float)tr_clamp(V[p ? P_Mix2Route : P_Mix1Route], 0, 1);
       /* LAW shapers (trio_shaper.h): shaper 1 in path 1, shaper 2 in path 2, the K types' tilt and the folds' split
@@ -511,6 +512,11 @@ static inline float path_run(tr_voice *v, int p, float x) {
 }
 
 /* n voice-rate samples of one voice, added to the four buses (A left, A right, B left, B right) */
+/* LAW amp bend (code reading, cypher2-q5-answer.md statement 5; lab `amp`, a sine at +12 dB: its first overtone
+ * 0.361 % low, as theirs): the amp's gain a times the wave, in the original's unit (a full oscillator 0.5, here 1),
+ * scaled by 0.05 into the comb's bend P (held to 2.281, v - (0.4 v)^3 twice) and back. Level and Pan come after. */
+#define LAW_AMP_IN 0.025f
+static inline float amp_bend(float a, float x) { return (float)(tr_comb_P(LAW_AMP_IN * a * x) / LAW_AMP_IN); }
 static void voice_sound(trio *t, tr_voice *v, int at, int n) {
   float *AL = t->bus[0] + at, *AR = t->bus[1] + at, *BL = t->bus[2] + at, *BR = t->bus[3] + at;
   for (int s = 0; s < n; s++) {
@@ -566,12 +572,16 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
         if (R == 1) post[1] = -post[1];
       }
     }
-    for (int p = 0; p < 2; p++) {
-      y = v->dry[p] * pre[p] + v->wet[p] * post[p];
-      v->pcut[p] += t->hpa[0] * (y - v->pcut[p]); y -= (float)v->pcut[p];   /* LAW cut after */
-      y *= v->amp;
-      AL[s] += y * v->gl[p] * (1 - v->toB[p]); AR[s] += y * v->gr[p] * (1 - v->toB[p]);
-      BL[s] += y * v->gl[p] * v->toB[p]; BR[s] += y * v->gr[p] * v->toB[p];
+    {
+      float xa[2] = { 0, 0 }, xb[2] = { 0, 0 };
+      for (int p = 0; p < 2; p++) {
+        y = v->dry[p] * pre[p] + v->wet[p] * post[p];
+        v->pcut[p] += t->hpa[0] * (y - v->pcut[p]); y -= (float)v->pcut[p];   /* LAW cut after */
+        xa[0] += y * v->gl[p] * (1 - v->toB[p]); xa[1] += y * v->gr[p] * (1 - v->toB[p]);
+        xb[0] += y * v->gl[p] * v->toB[p]; xb[1] += y * v->gr[p] * v->toB[p];
+      }
+      AL[s] += amp_bend(v->amp, xa[0]) * v->lvl[0]; AR[s] += amp_bend(v->amp, xa[1]) * v->lvl[1];
+      if (v->toB[0] != 0 || v->toB[1] != 0) { BL[s] += amp_bend(v->amp, xb[0]) * v->lvl[0]; BR[s] += amp_bend(v->amp, xb[1]) * v->lvl[1]; }
     }
   }
 }

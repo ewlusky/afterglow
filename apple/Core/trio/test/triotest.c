@@ -206,6 +206,9 @@ int main(void) {
     x = play("Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+120.0000 st;ModSource0=Perf1+;Perf1=50 %", 24, 0.1, 0.6, 0.7, 0);
     w = log2(freq(x, 0.4, 0.03) / (LAW_C4_HZ / 8)); check(fabs(w - 3) < 0.01, "a +120 st slot reaches only the pitch's end, 72 st (half way: 36)", "LAW slot past the end", w);
 #undef WAY
+    { static const double want[5] = { 0.49996, 0.99968, 1.99744, 3.97960, 7.83865 }; double worst = 0;    /* the reader's numbers, x 2 for our unit */
+      for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(tr_comb_P(0.05 * (1 << i) * 0.5) / 0.05 - want[i]));
+      check(worst < 0.00001, "the amp's bend gives the code reader's numbers", "LAW amp bend", worst); }
     { double cv[SP_N] = { 0, 0, 0, -0.5, 1, 1, 0, 0, 1 };
       w = tr_spline(cv, 0.5); check(fabs(w - 0.272) < 0.001, "a curve bent -0.5 is at 0.272 half way", "LAW curve", w); }
   }
