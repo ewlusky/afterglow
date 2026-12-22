@@ -269,6 +269,11 @@ static void parray_run(rk_place *p, float *l, float *r, int n) {
 }
 const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_N, parray_start, parray_set, parray_run, 0 };
 
+/* Where a free wave stands: read from six RingMod takes (Pitch -48 to +24 st), the wave's place at a take's first frame
+ * is f x 1.417 s to within 0.007 rad, as if it set out at 0 that long before; the lab's song stands at 0.5 s there,
+ * so such waves are placed from the song's clock plus 0.917 s, then count on by themselves. */
+#define RING_T0 0.91696
+
 /* ================================================================= FreqShift ================================= */
 /* Every part of the sound moved by the same number of Hz: the sound and a copy a quarter turn ahead of it, each times
  * a quarter-turn pair of a slow wave, added (single-sideband modulation; H. Bode and R. Moog, "A High-Accuracy
@@ -277,7 +282,14 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
  * quarter turn they give instead of trusting them. */
 enum { S_WET, S_PITCH, S_AMP, S_N };
 static const rk_ctl freqshift_ctl[S_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, 0, NULL }, { "Amp", RK_DB, RT_DBOO, -60, 12, 0, NULL } };
-typedef struct { double q[2][33], ph, inc, amp; } shift_st;
+#ifndef SHIFT_P0
+#define SHIFT_P0 0.875   /* LAW: best for the group (-7 dB); one place does not fit every Pitch */
+#endif
+/* measured: the original's mirror line is only 3.7 dB under the wanted one (0.589 and 0.382 of the input): it is
+ * mostly the input times the wave, with a fifth of the quarter-turn copy */
+#define SHIFT_A 0.971
+#define SHIFT_B 0.207
+typedef struct { double q[2][33], ph, inc, amp; int placed, still; } shift_st;
 RK_FITS(shift_st);
 static const double quarter_a[4] = { 0.6923878, 0.9360654322959, 0.9882295226860, 0.9987488452737 };
 static const double quarter_b[4] = { 0.4021921162426, 0.8561710882420, 0.9722909545651, 0.9952884791278 };
@@ -295,13 +307,21 @@ void rk_quarter_turn(double *m, double x, double *same, double *ahead) {   /* m:
 }
 static void shift_set(rk_place *p) {
   shift_st *s = RK_ST_OF(shift_st, p); double st = rk_clamp(p->v[S_PITCH], -36, 36);
-  /* measured at +12 st: a tone moves up by C4. LAW: the same law below zero, mirrored */
-  s->inc = (st >= 0 ? 1.0 : -1.0) * RK_C4 * (rk_st(fabs(st)) - 1.0) / p->rate;
-  s->amp = 0.562 * rk_lin(p->v[S_AMP]);                 /* measured: 5.0 dB down at "0 dB" */
+  /* measured (10 takes, -36 to +24 st): a tone moves by C4 x (2^(st/12) - 1) Hz, down as well as up (-12 st halves
+   * C4); at 0 st the sound passes at 0.978 */
+  s->inc = RK_C4 * (rk_st(st) - 1.0) / p->rate;
+  s->still = fabs(st) < 1e-6;
+  s->amp = (s->still ? 0.978 : 1.0) * rk_lin(p->v[S_AMP]);
 }
-static void shift_start(rk_place *p) { shift_set(p); }
+static void shift_start(rk_place *p) { shift_st *s = RK_ST_OF(shift_st, p); s->placed = 0; shift_set(p); }
 static void shift_run(rk_place *p, float *l, float *r, int n) {
-  shift_st *s = RK_ST_OF(shift_st, p); float *io[2] = { l, r }; double ph0 = s->ph;
+  shift_st *s = RK_ST_OF(shift_st, p); float *io[2] = { l, r }; double ph0;
+  if (s->still) { for (int i = 0; i < n; i++) { l[i] = (float)(s->amp * l[i]); r[i] = (float)(s->amp * r[i]); } return; }
+  if (p->jumped || !s->placed) {   /* on the song's clock from SHIFT_P0 */
+    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0;
+    s->ph = SHIFT_P0 + fmod(s->inc * p->rate * t, 1.0) - s->inc; s->ph -= floor(s->ph); s->placed = 1;
+  }
+  ph0 = s->ph;
   for (int c = 0; c < 2; c++) {
     double ph = ph0;
     for (int i = 0; i < n; i++) {
@@ -310,7 +330,7 @@ static void shift_run(rk_place *p, float *l, float *r, int n) {
       ph += s->inc;
       if (ph >= 1.0) ph -= 1.0;
       if (ph < 0.0) ph += 1.0;
-      io[c][i] = (float)(s->amp * (same * cos(TWO_PI * ph) + b * sin(TWO_PI * ph)));   /* cos(a + b): up for a rising wave */
+      io[c][i] = (float)(s->amp * (SHIFT_A * same * cos(TWO_PI * ph) + SHIFT_B * b * sin(TWO_PI * ph)));   /* cos(a + b): up for a rising wave */
     }
     if (c) s->ph = ph;
   }
@@ -318,12 +338,12 @@ static void shift_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N, shift_start, shift_set, shift_run, 0 };
 
 /* ================================================================= RingMod =================================== */
-/* The input times a wave of its own. Measured: Pitch "+0 st" is C4, and a sine comes out as its sum line 12.6 dB down
- * (the wave at 0.468). LAW: the other shapes' levels, Drive's curve, the noises. */
+/* The input times a wave of its own. Measured: Pitch "+0 st" is C4, and the wave is at 0.5 (six takes: y = 0.5 sin x
+ * tanh(input), the wave placed by RING_T0). LAW: the other shapes' levels, Drive's curve, the noises. */
 enum { M_WET, M_DRIVE, M_MODE, M_PITCH, M_N };
 static const rk_ctl ringmod_ctl[M_N] = { WET, { "Drive", RK_DB, RT_LIN, -12, 24, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 6, 0, "Sin\0Tri\0Saw\0Sqr\0Par\0White\0Pink\0" },
   { "Pitch", RK_ST, RT_LIN, -72, 72, 0, NULL } };
-typedef struct { double ph, inc, drive; int mode; unsigned seed; double pink[3]; } ring_st;
+typedef struct { double ph, inc, drive; int mode, placed; unsigned seed; double pink[3]; } ring_st;
 RK_FITS(ring_st);
 static inline double noise(unsigned *seed) { *seed = *seed * 1664525u + 1013904223u; return (double)(int)(*seed) / 2147483648.0; }
 static inline double shape(int mode, double ph) {
@@ -340,9 +360,15 @@ static void ring_set(rk_place *p) {
   s->inc = RK_C4 * rk_st(rk_clamp(p->v[M_PITCH], -72, 72)) / p->rate; if (s->inc > 0.49) s->inc = 0.49;
   s->drive = rk_lin(p->v[M_DRIVE]); s->mode = (int)(p->v[M_MODE] + 0.5f);
 }
-static void ring_start(rk_place *p) { ring_st *s = RK_ST_OF(ring_st, p); s->seed = 22222u; ring_set(p); }
+static void ring_place(rk_place *p, ring_st *s) {
+  double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + RING_T0, f = s->inc * p->rate;
+  s->ph = fmod(f * t, 1.0) - s->inc; if (s->ph < 0) s->ph += 1.0;
+  s->placed = 1;
+}
+static void ring_start(rk_place *p) { ring_st *s = RK_ST_OF(ring_st, p); s->seed = 22222u; s->placed = 0; ring_set(p); }
 static void ring_run(rk_place *p, float *l, float *r, int n) {
   ring_st *s = RK_ST_OF(ring_st, p);
+  if (p->jumped || !s->placed) ring_place(p, s);
   for (int i = 0; i < n; i++) {
     double c;
     turn(&s->ph, s->inc);
@@ -352,7 +378,7 @@ static void ring_run(rk_place *p, float *l, float *r, int n) {
       s->pink[0] = 0.99765 * s->pink[0] + w * 0.0990460; s->pink[1] = 0.96300 * s->pink[1] + w * 0.2965164; s->pink[2] = 0.57000 * s->pink[2] + w * 1.0526913;
       c = 0.25 * (s->pink[0] + s->pink[1] + s->pink[2] + w * 0.1848);
     } else c = shape(s->mode, s->ph);
-    l[i] = (float)(0.468 * c * tanh(s->drive * l[i])); r[i] = (float)(0.468 * c * tanh(s->drive * r[i]));
+    l[i] = (float)(0.5 * c * tanh(s->drive * l[i])); r[i] = (float)(0.5 * c * tanh(s->drive * r[i]));
   }
 }
 const rk_fx rk_fx_ringmod = { "RingMod", "VRingModS", ringmod_ctl, M_N, ring_start, ring_set, ring_run, 0 };
