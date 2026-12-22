@@ -16,7 +16,7 @@ extern "C" {
 #define BAND_SEQ_MEMS 8
 #define BAND_SEQ_KEYS 32        /* keys the page holds at once; one more is ignored */
 #define BAND_SEQ_NOTES 32       /* its notes sounding at once */
-#define BAND_SEQ_MODS 48        /* slots on the page's own controls (kept, not yet played) */
+#define BAND_SEQ_MODS 48        /* slots on the page's own controls */
 
 enum { SEQ_ARPEGGI, SEQ_STEP, SEQ_OFF };                                              /* SeqMode */
 enum { SQ_NEWEST, SQ_OLDEST, SQ_HIGHEST, SQ_LOWEST, SQ_HARDEST, SQ_SOFTEST };         /* ArpPriority */
@@ -82,6 +82,12 @@ void band_seq_key(band_seq *q, const band_seq_set *s, int key, int ch, double st
  * begin its next block there. Writes what happens at the span's start: the ends that fall within it first, then the
  * notes that start; at most max, *n gets how many. Returns the frames it moved (1 or more when most is). */
 int band_seq_step(band_seq *q, const band_seq_set *s, double bpm, int most, band_seq_event *out, int max, int *n);
+/* the page's controls as its slots move them (code reader's q8 statements 5 to 8), into out: base as written, slot[i]
+ * what slot i + 1 gives (source times scaler) for the voice the page follows. Each moved control's place on its whole
+ * range, plus each of its slots' share times the slot, held to 0..1; a whole-number control rounded to the nearest; a
+ * rate in thirds of an octave of speed from 1 note to 1/32 note. Returns how many of the slots name a control it does
+ * not move (a switch of SeqMode, say) */
+int band_seq_moved(const band_seq_set *base, const float *slot, int nslots, band_seq_set *out);
 /* a lane's value at the end of the last span, 0..1: 0 the main lane (StepSeq), 1..3 the mod lanes (StepSeq1..3) */
 double band_seq_lane(const band_seq *q, int k);
 /* the scale's note for a raw note (statement 10), as the page plays it next; for tests */

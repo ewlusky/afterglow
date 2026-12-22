@@ -68,11 +68,23 @@ four are worked out once a block, for the block's end.
 
 The Sel controls add a lane's value w: SeqVar and SeqVelocity w - 0.5 (held to -1..1), SeqDuration w - 0.5 (-1..2),
 SeqPitch floor(48 (w - 0.5) + 0.5), SeqScale round(8 (w - 0.5)) (1..8), SeqStepShift round(32 (w - 0.5)), SeqTimeShift
-w - 0.5 (-1..1); SeqMem round(8 (w - 0.5)) is our guess (q8). SeqTimeShiftSel is read when the next step is worked
+w - 0.5 (-1..1); SeqMem round(8 (w - 0.5)), which the code reader confirmed (q8). SeqTimeShiftSel is read when the next step is worked
 out, not at that step's own time (it decides when that is). The scales' "last note" moves on a step whose strike gives
 no note too (as built; not yet held against a take).
 
+## Slots on the page's own controls (q8 statements 5 to 8, read, not yet held against a take)
+
+185 of the 870 presets move a page control by a slot (`SeqMem_Mod5` and the like; SeqMem, the lanes' MemSelect,
+SeqDuration and ArpRate most). The page reads one voice's slot values: the newest sounding voice's, ringing ones
+included, else voice 1's as they last stood; once a block, at its very start, before its keys and steps, so a block
+old: a step's own note cannot set the controls it starts with. A control's place p runs 0..1 over its whole range (the
+ranges are in `band_seq.c`), each slot adds its share times its value, the sum is held to 0..1, and a whole-number
+control takes floor(v + 0.5). A rate (ArpRate, SeqNRate) is counted in octaves of speed from 1 note (0) to 1/32 note
+(5) and brought to the nearest third of an octave, one of 16 lengths (the thirds being dotted and triplet): 20 % doubles
+its speed. `band_seq_moved` does it; a slot on SeqMode is not played (3 presets). The lab's `q8` takes (SeqPitch with
+a 25 % macro slot) are asked for.
+
 ## Not yet
 
-The arpeggiator's own notes with the input on (7 of 870 presets; `band_arp`), slots on the page's controls (186
-presets; q8 asks whose voice they read), SeqStepRecord, and the song position (the count runs from the load).
+The arpeggiator's own notes with the input on (7 of 870 presets; `band_arp`), a slot on SeqMode, SeqStepRecord, and
+the song position (the count runs from the load).

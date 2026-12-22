@@ -553,6 +553,23 @@ int main(void) {
     check(half < 1e-5, "the effects: a Gain at -6.02 dB behind the voice halves it", "statement 49", half);
     check(off == 0 && pre < 1e-6, "the effects: none with GlobalFxPower off, none before them", "statement 49", fmax(off, pre));
   }
+  /* a slot on the step page's own control (q8 statements 5 to 7): SeqPitch 0 moved 25 % by macro 1, which stands at
+   * 100 %: the page's notes after the first play 12 semitones up; the first, before any voice has looked at its slots,
+   * at the key */
+  {
+    static float o[RATE], r[RATE]; static char pg[20000];
+    const char *PAGE = "<NodeStringState name=\"ArpNode\" effect_name=\"Arpeggiator\" effect_class=\"VArpeggiator3\">\n"
+      "<EffectParamTuple name=\"ArpInputEnable\" val=\"on\" /><EffectParamTuple name=\"SeqMode\" val=\"Step Seq\" />"
+      "<EffectParamTuple name=\"ArpRate\" val=\"1/8 note\" /><EffectParamTuple name=\"ArpSequenceLength\" val=\"8\" />"
+      "<EffectParamTuple name=\"SeqDuration\" val=\"90 %\" /><EffectParamTuple name=\"SeqPitch\" val=\"0\" />"
+      "<EffectParamTuple name=\"SeqPitch_Mod1\" val=\"25.000000 %\" />\n</NodeStringState>\n";
+    char *xml = preset("ModSource0=Perf1+;Perf1=100 %"), *end = strstr(xml, "</SynthPreset>"); trio *t = trio_new(RATE); double f1, f3;
+    snprintf(pg, sizeof pg, "%.*s%s%s", (int)(end - xml), xml, PAGE, end);
+    if (!t || trio_load(t, pg, strlen(pg))) { printf("FAIL the page preset did not load\n"); exit(1); }
+    trio_note_on(t, 1, 60, 1); trio_render(t, o, r, RATE); trio_free(t);
+    f1 = 12 * log2(freq(o, 0.15, 0.1) / LAW_C4_HZ); f3 = 12 * log2(freq(o, 0.65, 0.1) / LAW_C4_HZ);
+    check(fabs(f1) < 0.1 && fabs(f3 - 12) < 0.05, "a slot on the page's SeqPitch: its notes 12 semitones up, from the second", "q8 statements 5 to 7", f3);
+  }
   /* other rates play the same note */
   {
     trio *t = trio_new(48000); const char *xml = preset(""); static float l[48000], r[48000]; double re = 0, im = 0;

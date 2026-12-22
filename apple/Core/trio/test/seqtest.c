@@ -154,6 +154,22 @@ int main(void) {
       for (int i = 0; i < n; i++) if (ev[i].on) { if (last_on >= 0) gap = at - last_on; last_on = at; ons++; }
     }
     check(!bad && labs(gap - 2756) <= 1 && ons == 16 + 32, "a tempo change: the count goes on, spans always move forward", "seq clock", (double)gap); }
+  /* slots on the page's own controls (q8 statements 7 and 8): SeqPitch 0 with a 25 % slot gives 12 semitones at 1,
+     changing at each half; ArpRate 1/4 with 20 % at 1 gives 1/8; SeqMem 1 with 100 % at a half gives 5; two slots on
+     one control are summed before the hold; a slot on SeqMode is not played and is counted */
+  { band_seq_set m; float sl[24] = { 0 }; int lost, bad = 0; const char *x = page("ArpRate=1/4 note;SeqMem=1;SeqPitch=0", 0, 0);
+    band_seq_read(&s, x, strlen(x));
+    s.nmods = 0;
+#define MOD(N, K, T) do { snprintf(s.mods[s.nmods].name, sizeof s.mods[0].name, "%s", N); s.mods[s.nmods].slot = K; s.mods[s.nmods].to = T; s.nmods++; } while (0)
+    MOD("SeqPitch", 1, 0.25); MOD("ArpRate", 2, 0.2); MOD("SeqMem", 3, 1.0); MOD("SeqStepShift", 4, 0.5); MOD("SeqStepShift", 5, 0.5); MOD("SeqMode", 6, 1.0);
+#undef MOD
+    for (int k = 0; k <= 4; k++) { sl[0] = (float)(k / 4.0); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 3 * k) bad++; }
+    sl[0] = (float)(1 / 24.0 - 0.001); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 0) bad++;      /* a semitone at the half */
+    sl[0] = (float)(1 / 24.0 + 0.001); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 1) bad++;
+    sl[0] = 1; sl[1] = 1; sl[2] = 0.5f; sl[3] = 1; sl[4] = 1; lost = band_seq_moved(&s, sl, 24, &m);
+    check(!bad && m.pitch == 12 && fabs(m.rate.notes - 0.125) < 1e-12 && m.mem == 5 && m.stepshift == 32 && lost == 1 && s.pitch == 0 && s.mem == 1,
+          "slots on the page: SeqPitch 25 % to +12, ArpRate 1/4 + 20 % = 1/8, SeqMem, two summed, SeqMode counted", "q8 statements 7, 8",
+          bad * 1000 + m.pitch); }
   printf("%d of %d checks pass\n", checks - fails, checks);
   return fails != 0;
 }

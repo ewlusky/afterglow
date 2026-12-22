@@ -205,7 +205,7 @@ struct trio {
   tr_dec dec[4]; double hpa[2];
   float *bus[4]; int cap;
   int ntodo; const char *todo[TR_TODO];
-  band_seq_set page; band_seq seq; float lane[4];    /* the step page (band_seq.h), and its four lanes at the block's end */
+  band_seq_set page, pagev; band_seq seq; float lane[4];   /* the step page (band_seq.h), as its slots move it, and its four lanes at the block's end */
   tr_dirt dirt; int dirt_on; double dl[TR_BLOCK * TR_OS], dr[TR_BLOCK * TR_OS];   /* analogue noise, L and R for the samples under way */
   rack *fx; int fxon;                               /* the six effects (../rack), at the voices' rate, before the way down */
 };
@@ -260,7 +260,7 @@ static void what_is_missing(trio *t) {
   if (b[P_Hold].v != 0) todo(t, "hold");
   if (t->page.found && t->page.power) {
     if (t->page.mode == SEQ_ARPEGGI && band_seq_takes_keys(&t->page)) todo(t, "the arpeggiator's notes");
-    if (t->page.nmods) todo(t, "slots on the step page's controls");
+    if (t->page.nmods) { static const float none[TR_SLOTS]; if (band_seq_moved(&t->page, none, TR_SLOTS, &t->pagev)) todo(t, "slots on the step page's mode"); }
     if (t->page.unknown) todo(t, "step page values not read");
   }
 }
@@ -827,8 +827,15 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
     if (t->page.found && t->page.power) {
       /* the step page moves first: its block stops where one of its notes starts; the ends that fall in the block are
          sent at its start, before the starts (q6 statement 7); its lanes are worked out for the block's end */
-      band_seq_event ev[BAND_SEQ_NOTES + 4]; int ne;
-      t->blen = band_seq_step(&t->seq, &t->page, t->bpm, t->blen, ev, BAND_SEQ_NOTES + 4, &ne);
+      band_seq_event ev[BAND_SEQ_NOTES + 4]; int ne; const band_seq_set *pg = &t->page;
+      if (t->page.nmods) {
+        /* LAW page slots (code reading, q8 statements 5 and 6, unmeasured): the page reads one voice's slots, the
+           newest sounding one's (else voice 1's as they last stood), once a block at its very start, so a block old */
+        const tr_voice *nv = 0;
+        for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active && (!nv || t->v[i].born > nv->born)) nv = &t->v[i];
+        band_seq_moved(&t->page, (nv ? nv : &t->v[0])->slot, TR_SLOTS, &t->pagev); pg = &t->pagev;
+      }
+      t->blen = band_seq_step(&t->seq, pg, t->bpm, t->blen, ev, BAND_SEQ_NOTES + 4, &ne);
       if (t->blen < 1) t->blen = 1;
       for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
       for (int i = 0; i < ne; i++) { if (ev[i].on) voice_on(t, ev[i].ch, ev[i].key, ev[i].strike); else voice_off(t, ev[i].ch, ev[i].key, 0.5); }
