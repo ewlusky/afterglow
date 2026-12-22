@@ -1,0 +1,193 @@
+// SynthKit - the synth as an Audio Unit: an instrument, MIDI in, stereo out.
+// SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+//
+// One class for both ways it is played: a host such as AUM or GarageBand loads it through the plug-in (Extension/), and
+// the app plays it in its own AVAudioEngine. The render block is one call into C (AU/synth_au.m): no Swift object is
+// touched on the audio thread.
+
+import AudioToolbox
+import AVFoundation
+import SynthCore
+import SynthRender
+
+public final class SynthAudioUnit: AUAudioUnit {
+  /// What hosts find and what their projects name for good. The same numbers are in the plug-in's Info.plist
+  /// (Synth/targets.yml).
+  public static let component = description("syn1")
+  /// The app's own, made inside the app: by a number of its own, so that nobody can take it for the plug-in.
+  public static let inApp = description("syna")
+
+  private static func description(_ subtype: String) -> AudioComponentDescription {
+    let code = { (s: String) in s.utf8.reduce(OSType(0)) { ($0 << 8) | OSType($1) } }
+    return AudioComponentDescription(componentType: kAudioUnitType_MusicDevice, componentSubType: code(subtype),
+                                     componentManufacturer: code("EvLu"), componentFlags: 0, componentFlagsMask: 0)
+  }
+
+  /// Stereo, 32-bit float, not interleaved.
+  public static var format: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)! }
+
+  /// The key our own part of the state is kept under, beside what every Audio Unit keeps.
+  static let stateKey = "synth-patch"
+
+  /// Its settings may be read and changed from any thread. A screen goes through `parameterTree` instead, so that the
+  /// host and every other screen hear of it.
+  public let engine: SynthEngine
+  /// The name of the patch it plays.
+  public private(set) var patchName = SynthPatch().name
+
+  private let kernel: UnsafeMutablePointer<synth_au>
+  private let bus: AUAudioUnitBus
+  private let tree: AUParameterTree
+  private var outputs: AUAudioUnitBusArray!
+  private var inputs: AUAudioUnitBusArray!
+  private var scratch: UnsafeMutablePointer<Float>?
+
+  public override init(componentDescription: AudioComponentDescription, options: AudioComponentInstantiationOptions = []) throws {
+    guard let engine = SynthEngine(sampleRate: SynthAudioUnit.format.sampleRate) else {
+      throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FailedInitialization))
+    }
+    self.engine = engine
+    bus = try AUAudioUnitBus(format: SynthAudioUnit.format)
+    tree = SynthAudioUnit.tree(of: engine)
+    kernel = UnsafeMutablePointer<synth_au>.allocate(capacity: 1)
+    kernel.initialize(to: synth_au(s: engine.raw, l: nil, r: nil, cap: 0))
+    try super.init(componentDescription: componentDescription, options: options)
+    outputs = AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [bus])
+    inputs = AUAudioUnitBusArray(audioUnit: self, busType: .input, busses: [])
+    maximumFramesToRender = 4096
+  }
+
+  deinit {
+    kernel.deinitialize(count: 1)
+    kernel.deallocate()
+    scratch?.deallocate()
+  }
+
+  // MARK: parameters
+
+  /// The core's table as a host's tree: a parameter's key is its key path ("amp.attack"), its number its address, and
+  /// its value the thing itself (decibels, seconds, the place of a choice).
+  private static func tree(of engine: SynthEngine) -> AUParameterTree {
+    var groups: [(key: String, name: String, params: [AUParameter])] = []
+    for p in SynthParam.all {
+      let made = AUParameterTree.createParameter(
+        withIdentifier: p.ownKey, name: p.name, address: AUParameterAddress(p.id),
+        min: p.range.lowerBound, max: p.range.upperBound, unit: unit(of: p), unitName: p.unit.isEmpty ? nil : p.unit,
+        flags: flags(of: p), valueStrings: p.kind == .choice ? p.choices : nil, dependentParameters: nil)
+      made.value = p.start
+      if groups.last?.key != p.groupKey { groups.append((p.groupKey, p.group, [])) }
+      groups[groups.count - 1].params.append(made)
+    }
+    let tree = AUParameterTree.createTree(withChildren: groups.map {
+      AUParameterTree.createGroup(withIdentifier: $0.key, name: $0.name, children: $0.params)
+    })
+    // (these run on whatever thread a value is set or asked for on; they hold the engine, not the unit)
+    tree.implementorValueObserver = { param, value in engine.set(UInt32(param.address), value) }
+    tree.implementorValueProvider = { param in engine.value(UInt32(param.address)) }
+    tree.implementorStringFromValueCallback = { param, value in
+      SynthParam.numbered(UInt32(param.address))?.text(value?.pointee ?? param.value) ?? ""
+    }
+    return tree
+  }
+
+  private static func unit(of p: SynthParam) -> AudioUnitParameterUnit {
+    if p.kind == .choice { return .indexed }
+    switch p.unit {
+    case "dB": return .decibels
+    case "%": return .percent
+    case "s": return .seconds
+    case "st": return .relativeSemiTones
+    case "Hz": return .hertz
+    default: return .generic
+    }
+  }
+
+  private static func flags(of p: SynthParam) -> AudioUnitParameterOptions {
+    var flags: AudioUnitParameterOptions = [.flag_IsReadable, .flag_IsWritable]
+    if p.kind == .number { flags.insert(.flag_CanRamp) }
+    if p.byRatio { flags.insert(.flag_DisplayLogarithmic) }
+    return flags
+  }
+
+  public override var parameterTree: AUParameterTree? {
+    get { tree }
+    set {}
+  }
+
+  // MARK: patches and a host's projects
+
+  /// The patch it plays. Set, the sound changes all at once, and the host and the screens hear of every parameter.
+  public var patch: SynthPatch {
+    get { SynthPatch(name: patchName, values: engine.values) }
+    set {
+      patchName = newValue.name
+      engine.values = newValue.values
+      for p in SynthParam.all { tree.parameter(withAddress: AUParameterAddress(p.id))?.value = newValue.values[p.index] }
+    }
+  }
+
+  /// What a host keeps in its project: every Audio Unit's own part (the parameters by number), and our patch, which
+  /// names them. A state with our patch in it is read from the patch; one without, by the numbers.
+  public override var fullState: [String: Any]? {
+    get {
+      var state = super.fullState ?? [:]
+      state[SynthAudioUnit.stateKey] = patch.data()
+      return state
+    }
+    set {
+      super.fullState = newValue
+      if let data = newValue?[SynthAudioUnit.stateKey] as? Data, let kept = try? SynthPatch(data: data) { patch = kept }
+    }
+  }
+
+  // MARK: sound
+
+  public override var outputBusses: AUAudioUnitBusArray { outputs }
+  public override var inputBusses: AUAudioUnitBusArray { inputs }
+  public override var channelCapabilities: [NSNumber]? { [0, 2] }
+  public override var supportsMPE: Bool { true }
+  public override var virtualMIDICableCount: Int { 1 }
+  public override var audioUnitMIDIProtocol: MIDIProtocolID { ._1_0 }
+
+  public override func shouldChange(to format: AVAudioFormat, for bus: AUAudioUnitBus) -> Bool {
+    format.channelCount == 2 && format.isStandard
+  }
+
+  public override func allocateRenderResources() throws {
+    // (a host's own rate: the engine keeps every parameter, so a project loaded before this is still there)
+    if bus.format.sampleRate != engine.sampleRate, !engine.change(sampleRate: bus.format.sampleRate) {
+      throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FormatNotSupported))
+    }
+    let cap = Int(maximumFramesToRender)
+    scratch?.deallocate()
+    let buffers = UnsafeMutablePointer<Float>.allocate(capacity: cap * 2)
+    buffers.initialize(repeating: 0, count: cap * 2)
+    scratch = buffers
+    kernel.pointee.l = buffers
+    kernel.pointee.r = buffers + cap
+    kernel.pointee.cap = UInt32(cap)
+    try super.allocateRenderResources()
+  }
+
+  public override func deallocateRenderResources() {
+    super.deallocateRenderResources()
+    kernel.pointee.cap = 0
+    kernel.pointee.l = nil
+    kernel.pointee.r = nil
+    scratch?.deallocate()
+    scratch = nil
+  }
+
+  /// Every note stops: a host's transport jumped, or it wants quiet.
+  public override func reset() {
+    engine.hush()
+    super.reset()
+  }
+
+  public override var internalRenderBlock: AUInternalRenderBlock {
+    let k = UnsafePointer(kernel)
+    return { _, timestamp, frames, _, out, events, _ in
+      synth_au_render(k, timestamp, frames, out, events)
+    }
+  }
+}

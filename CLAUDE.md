@@ -42,6 +42,10 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
   their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
   (both readers over every zip in the folder; what it writes stays outside the repo and is removed).
+- **ATELIER Synth** (`apple/Core/synth`, `apple/Synth`; its README is `apple/Synth/README.md`) shares no code with GlowCore:
+  `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), and `synth.yml` on a Mac. Its parameters are one list,
+  `synth_params.json`; after a change run `node apple/Core/synth/tools/gen_params.mjs`. Numbers, keys and choices that a
+  person's projects hold never change.
 - Both native apps reach the owner's devices only through `.github/workflows/testflight.yml`: a commit on `main` that
   `apple.yml` passes is signed, sent to TestFlight (internal testers only) and seen through Apple's processing. So merge
   to `main` only what runs. `apple/README.md` ("To a device, through TestFlight") has the setup.

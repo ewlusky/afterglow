@@ -1,0 +1,555 @@
+/* synthtest.c - SynthCore's tests (sh apple/Core/synth/test/run.sh).
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+ *
+ *   synthtest                   everything on the bench: the maths against libm, the table, the envelopes' times, events
+ *                               on their own frame, any cut of the sound, the MPE standard's rules, stealing, every
+ *                               parameter heard, a wild hour of nonsense
+ *   synthtest golden FILE       a script of notes and settings plays to the hash the script names, on this chip too
+ *   synthtest golden FILE new   the script again with the hashes as they are now (after a change that is meant)
+ *   synthtest threads SECS      settings and patches from two threads while a third plays (for ThreadSanitizer) */
+#include "../synth_int.h"
+#include "../synth_math.h"
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+static int fails;
+static void ok(int good, const char *what) { printf("%s %s\n", good ? "ok  " : "FAIL", what); if (!good) fails++; }
+#define RATE 48000
+#define ID(i) (synth_param_at(i)->id)
+
+static float L[RATE * 12], R[RATE * 12];
+static synth *fresh(void) { synth *s = synth_new(RATE); if (!s) { puts("FAIL no memory"); exit(1); } return s; }
+/* a synth whose one voice is a plain tone of level VOICE_GAIN: no strike, no decay, the master at 0 dB */
+static synth *plain(void)
+{
+  synth *s = fresh();
+  synth_set(s, SYNTH_MASTER_VOLUME, 0); synth_set(s, SYNTH_AMP_STRIKE, 0);
+  synth_set(s, SYNTH_AMP_ATTACK, 0.001f); synth_set(s, SYNTH_AMP_SUSTAIN, 100);
+  return s;
+}
+static uint64_t hash(uint64_t h, const float *l, const float *r, int n)
+{
+  for (int i = 0; i < n; i++) {
+    uint32_t u; memcpy(&u, &l[i], 4); h = (h ^ u) * 1099511628211ull;
+    memcpy(&u, &r[i], 4); h = (h ^ u) * 1099511628211ull;
+  }
+  return h;
+}
+#define HASH0 14695981039346656037ull
+static float loudest(const float *x, int n) { float m = 0; for (int i = 0; i < n; i++) if (fabsf(x[i]) > m) m = fabsf(x[i]); return m; }
+/* the tone's frequency from its rising zero crossings */
+static double hertz(const float *x, int n)
+{
+  double first = -1, last = -1; int count = 0;
+  for (int i = 1; i < n; i++) if (x[i - 1] < 0 && x[i] >= 0) {
+    last = i - 1 + x[i - 1] / ((double)x[i - 1] - x[i]);
+    if (first < 0) first = last; else count++;
+  }
+  return count ? count * RATE / (last - first) : 0;
+}
+static double semis(double hz) { return hz > 0 ? 69 + 12 * log2(hz / 440) : -1000; }
+/* what a bend of 14 bits is a share of: 8192 below the middle, 8191 above it, so both ends are reached */
+static double bent(int v, double range) { return range * (v < 8192 ? (v - 8192) / 8192.0 : (v - 8192) / 8191.0); }
+static int near(double a, double b, double by) { return fabs(a - b) <= by; }
+
+static void maths(void)
+{
+  double e = 0, g = 0, w = 0;
+  for (int i = -200000; i <= 200000; i++) { const double x = i * 0.000977; e = fmax(e, fabs(sm_exp2(x) / exp2(x) - 1)); }
+  for (int i = 1; i <= 400000; i++) { const double x = (double)i * i * 1e-7; g = fmax(g, fabs(sm_log2(x) - log2(x))); }
+  for (int i = 0; i < 400000; i++) { const uint32_t p = (uint32_t)i * 10737u + 5; w = fmax(w, fabs(sm_sine(p) - sin(p * (6.283185307179586 / 4294967296.0)))); }
+  char t[160];
+  snprintf(t, sizeof t, "maths against libm: 2^x to %.1e of itself, log2 to %.1e, the sine to %.1e", e, g, w);
+  ok(e < 1e-12 && g < 1e-12 && w < 1e-7, t);
+}
+
+static int says(uint32_t id, float v, const char *want)
+{
+  char t[32]; const int n = synth_param_text(synth_param_index(id), v, t, sizeof t);
+  if (!strcmp(t, want) && n == (int)strlen(want)) return 1;
+  printf("     parameter %u at %g says \"%s\", not \"%s\"\n", (unsigned)id, v, t, want);
+  return 0;
+}
+
+static void table(void)
+{
+  int order = 1, find = 1, knobs = 1, fit = 1;
+  for (int i = 0; i < SYNTH_PARAMS; i++) {
+    const synth_param *p = synth_param_at(i);
+    if (i && synth_param_at(i - 1)->id >= p->id) order = 0;
+    if (synth_param_index(p->id) != i || synth_param_find(p->key) != i) find = 0;
+    if (synth_param_knob(i, p->min) != 0 || synth_param_knob(i, p->max) != 1) knobs = 0;
+    for (int k = 0; k <= 20; k++) {
+      const float v = synth_param_turn(i, k / 20.0f);
+      if (v < p->min || v > p->max || fabsf(synth_param_turn(i, synth_param_knob(i, v)) - v) > 1e-4f * (p->max - p->min) || synth_param_fit(i, v) != v) knobs = 0;
+    }
+    if (synth_param_fit(i, NAN) != p->start || synth_param_fit(i, INFINITY) != p->start || synth_param_fit(i, -1e30f) != p->min || synth_param_fit(i, 1e30f) != p->max) fit = 0;
+    if (synth_param_fit(i, p->start) != p->start) fit = 0;
+  }
+  ok(order && find && synth_param_index(0) == -1 && synth_param_index(99999) == -1 && synth_param_find("no.such") == -1 && !synth_param_at(-1) && !synth_param_at(SYNTH_PARAMS),
+     "the table is in the order of its numbers, and finds each parameter by number and by key");
+  ok(knobs, "a knob goes from end to end of every range and comes back to the value it was turned to");
+  ok(fit, "no value outside its range, no half choices, and what is not a number is the start");
+  ok(synth_param_at(synth_param_index(SYNTH_PLAY_VOICES))->max == MAXV, "as many voices as the table promises");
+  int say = 1;
+  say &= says(SYNTH_MASTER_VOLUME, -6, "-6.0 dB"); say &= says(SYNTH_MASTER_VOLUME, -60, "Off"); say &= says(SYNTH_MASTER_VOLUME, -0.04f, "0.0 dB");
+  say &= says(SYNTH_MASTER_VOLUME, 5.96f, "6.0 dB"); say &= says(SYNTH_MASTER_BALANCE, -20, "-20 %"); say &= says(SYNTH_PLAY_VOICES, 16, "16");
+  say &= says(SYNTH_PLAY_BEND_NOTE, 48, "48 st"); say &= says(SYNTH_PLAY_STRIKE_CURVE, 2, "Hard"); say &= says(SYNTH_AMP_ATTACK, 0.005f, "5.0 ms");
+  say &= says(SYNTH_AMP_ATTACK, 0.0099f, "9.9 ms"); say &= says(SYNTH_AMP_ATTACK, 0.00996f, "10 ms"); say &= says(SYNTH_AMP_DECAY, 0.25f, "250 ms");
+  say &= says(SYNTH_AMP_DECAY, 0.9996f, "1.00 s"); say &= says(SYNTH_AMP_DECAY, 12.345f, "12.35 s"); say &= says(SYNTH_AMP_SUSTAIN, 0, "0 %");
+  char t[4]; const int n = synth_param_text(0, -6, t, sizeof t);
+  ok(say && n == 7 && !strcmp(t, "-6."), "values in words, and never past the end of the room given");
+}
+
+static void opening(void)
+{
+  ok(!synth_new(0) && !synth_new(-1) && !synth_new(1e9) && !synth_new(NAN), "no synth at a rate there is not");
+  synth *s = fresh();
+  int start = 1, back = 1, sane = 1;
+  for (int i = 0; i < SYNTH_PARAMS; i++) if (synth_get(s, ID(i)) != synth_param_at(i)->start) start = 0;
+  for (int i = 0; i < 1024; i++) L[i] = R[i] = 9;
+  synth_render(s, L, R, 1024);
+  ok(start && loudest(L, 1024) == 0 && loudest(R, 1024) == 0, "a new synth has every parameter at its start and gives true silence");
+  for (int i = 0; i < SYNTH_PARAMS; i++) for (int k = 0; k <= 4; k++) {
+    const float v = synth_param_turn(i, k * 0.25f);
+    synth_set(s, ID(i), v);
+    if (synth_get(s, ID(i)) != v) back = 0;
+    synth_set(s, ID(i), NAN); synth_set(s, ID(i), INFINITY);
+    if (synth_get(s, ID(i)) != v) sane = 0;
+  }
+  synth_set(s, 12345, 1);
+  ok(back && sane && synth_get(s, 12345) == 0, "every parameter gives back what it was set to, and is not moved by what is no number");
+  float was[SYNTH_PARAMS];
+  for (int i = 0; i < SYNTH_PARAMS; i++) was[i] = synth_get(s, ID(i));
+  int keeps = synth_set_rate(s, 44100) && synth_rate(s) == 44100 && !synth_set_rate(s, 1);
+  for (int i = 0; i < SYNTH_PARAMS; i++) if (was[i] != synth_get(s, ID(i)) || was[i] != s->p[i]) keeps = 0;
+  ok(keeps, "another rate keeps every parameter (a host sets the rate after it has loaded the patch)");
+  synth_free(s); synth_free(0);
+}
+
+static void times(void)
+{
+  static const float T[] = { 0.001f, 0.02f, 0.5f, 4 };
+  int attack = 1, decay = 1, release = 1;
+  for (int k = 0; k < 4; k++) {
+    synth *s = plain();
+    synth_set(s, SYNTH_AMP_ATTACK, T[k]); synth_set(s, SYNTH_AMP_SUSTAIN, 0); synth_set(s, SYNTH_AMP_DECAY, T[k]); synth_set(s, SYNTH_AMP_RELEASE, T[k]);
+    synth_note_on(s, 0, 60, 1);
+    const int n = (int)(T[k] * RATE + 0.5);
+    int at = 0;
+    while (s->v[0].stage == E_ATTACK && at < n * 2) { synth_render(s, L, R, 1); at++; }
+    if (abs(at - n) > 1 + n / 2000) { attack = 0; printf("     attack of %g s took %d frames, not %d\n", T[k], at, n); }
+    synth_render(s, L, R, n);
+    if (!near(20 * log10(s->v[0].y), -60, 0.5)) { decay = 0; printf("     decay of %g s ends at %.2f dB\n", T[k], 20 * log10(s->v[0].y)); }
+    synth_free(s);
+    s = plain();
+    synth_set(s, SYNTH_AMP_RELEASE, T[k]);
+    synth_note_on(s, 0, 60, 1);
+    synth_render(s, L, R, 4800);
+    synth_note_off(s, 0, 60, 0);
+    synth_render(s, L, R, n);
+    if (!near(20 * log10(s->v[0].y), -60, 0.5)) { release = 0; printf("     release of %g s ends at %.2f dB\n", T[k], 20 * log10(s->v[0].y)); }
+    synth_render(s, L, R, n + 64);
+    synth_render(s, L, R, 512);
+    synth_stats st; synth_stats_read(s, &st);
+    if (st.voices || loudest(L, 512) != 0) { release = 0; puts("     a note never ends"); }
+    synth_free(s);
+  }
+  ok(attack, "an attack reaches the top when its time is over, from 1 ms to 4 s");
+  ok(decay && release, "a decay and a release fall 60 dB in their time, and the note ends in true silence");
+}
+
+/* what a script can hold: enough for every kind of thing that can happen to a synth between two frames */
+typedef struct { int at, kind, a, b, c; float v; } happening;
+static void happen(synth *s, const happening *h)
+{
+  if (h->kind == 0) synth_midi(s, h->a, h->b, h->c);
+  else if (h->kind == 1) synth_ramp(s, (uint32_t)h->a, h->v, h->b);
+  else synth_set(s, (uint32_t)h->a, h->v);
+}
+static unsigned dice;
+static unsigned roll(unsigned n) { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return (dice >> 3) % n; }
+static int by_time(const void *a, const void *b) { return ((const happening *)a)->at - ((const happening *)b)->at; }
+static int make_up(happening *h, int n, int frames)
+{
+  for (int i = 0; i < n; i++) {
+    h[i] = (happening){ .at = (int)roll((unsigned)frames), .kind = roll(8) ? 0 : 1 + (int)roll(2) };
+    if (h[i].kind) {
+      const int p = (int)roll(SYNTH_PARAMS);
+      h[i].a = (int)ID(p); h[i].b = (int)roll(5000); h[i].v = synth_param_turn(p, (float)roll(1001) / 1000);
+    } else {
+      static const int KIND[] = { 0x90, 0x90, 0x90, 0x80, 0x80, 0xB0, 0xD0, 0xE0, 0xE0 };
+      static const int CC[] = { 1, 6, 64, 64, 74, 100, 101, 120, 121, 123 };
+      const int k = KIND[roll(9)];
+      h[i].a = k | (int)roll(16); h[i].b = k == 0xB0 ? CC[roll(10)] : (k & 0xE0) == 0x80 ? 40 + (int)roll(24) : (int)roll(128); h[i].c = (int)roll(128);
+      if (k == 0xB0 && (h[i].b == 100 || h[i].b == 101)) h[i].c = (int)roll(3) * 3;      /* (RPN 0 and 6 now and then) */
+    }
+  }
+  qsort(h, (size_t)n, sizeof *h, by_time);
+  for (int i = 1; i < n; i++) if (h[i].at == h[i - 1].at) h[i].at = h[i - 1].at;
+  return n;
+}
+/* the script played, the sound asked for in pieces of at most `piece` frames (random ones; 0: from event to event) */
+static uint64_t play(const happening *h, int n, int frames, int piece, float *high)
+{
+  synth *s = fresh();
+  int at = 0, i = 0;
+  uint64_t sum = HASH0;
+  while (at < frames) {
+    while (i < n && h[i].at == at) happen(s, &h[i++]);
+    int go = (i < n ? h[i].at : frames) - at;
+    if (piece) { const int most = 1 + (int)roll((unsigned)piece); if (go > most) go = most; }
+    synth_render(s, L, R, go);
+    sum = hash(sum, L, R, go);
+    if (high) for (int k = 0; k < go; k++) { if (!sm_sane(L[k]) || !sm_sane(R[k])) *high = 1e9f; else *high = fmaxf(*high, fmaxf(fabsf(L[k]), fabsf(R[k]))); }
+    at += go;
+  }
+  synth_free(s);
+  return sum;
+}
+
+static void cuts(void)
+{
+  static happening h[600];
+  int same = 1;
+  dice = 20261222;
+  for (int k = 0; k < 12; k++) {
+    const int n = make_up(h, 400, RATE * 2);
+    const uint64_t whole = play(h, n, RATE * 2, 0, 0);
+    if (play(h, n, RATE * 2, 7, 0) != whole || play(h, n, RATE * 2, 300, 0) != whole || play(h, n, RATE * 2, 1, 0) != whole) same = 0;
+  }
+  ok(same, "the sound is the same to the last bit however it is cut (12 made-up performances, 4 ways each)");
+}
+
+static void wild(void)
+{
+  static happening h[6000];
+  float high = 0;
+  dice = 7;
+  for (int k = 0; k < 20; k++) { make_up(h, 6000, RATE * 3); play(h, 6000, RATE * 3, 512, &high); }
+  char t[120]; snprintf(t, sizeof t, "a minute of 120,000 random events: every sample a number, the loudest %.2f", high);
+  ok(high < 2 * VOICES * 0.25f, t);
+}
+
+static void frames(void)
+{
+  int exact = 1;
+  for (int k = 0; k < 200; k += 7) {
+    synth *s = plain();
+    synth_render(s, L, R, 1000 + k);
+    synth_note_on(s, 1, 69, 1);
+    synth_render(s, L, R, 64);
+    /* (the sine starts from zero: its first frame is 0, its second is not) */
+    if (L[0] != 0 || L[1] == 0) exact = 0;
+    synth_free(s);
+  }
+  ok(exact, "a note starts on the very frame it was struck");
+  synth *s = plain();
+  synth_set(s, SYNTH_AMP_STRIKE, 100);
+  synth_render(s, L, R, 10);
+  synth_set(s, SYNTH_PLAY_STRIKE_CURVE, SYNTH_PLAY_STRIKE_CURVE_FIXED);
+  synth_note_on(s, 1, 69, 0.1f);
+  synth_render(s, L, R, 4800);
+  int now = near(loudest(L, 4800), 0.25, 0.001);
+  synth_set(s, SYNTH_AMP_SUSTAIN, 0); synth_set(s, SYNTH_AMP_DECAY, 0.001f);
+  synth_render(s, L, R, 4800);
+  now &= s->v[0].y == 0;                          /* (and not a number too small to be reckoned with quickly) */
+  ok(now, "a note is struck by the settings of its moment, and one with no sustain falls to nothing");
+  synth_free(s);
+}
+
+/* one tone's pitch in semitones after what was sent has settled */
+static double pitch(synth *s) { synth_render(s, L, R, 2048); synth_render(s, L, R, RATE / 2); return semis(hertz(L, RATE / 2)); }
+
+/* the biggest step between two frames */
+static float jump(const float *x, int n) { float m = 0; for (int i = 1; i < n; i++) m = fmaxf(m, fabsf(x[i] - x[i - 1])); return m; }
+
+static void mpe(void)
+{
+  synth *s = plain();
+  synth_set(s, SYNTH_AMP_RELEASE, 20);
+  synth_midi(s, 0x91, 69, 100);
+  ok(near(pitch(s), 69, 0.001), "A4 is 440 Hz to a thousandth of a semitone");
+  synth_midi(s, 0xE1, 0x7F, 0x7F);
+  ok(near(pitch(s), 69 + 48, 0.001), "a finger's bend goes 48 semitones (RP-053's start for a finger's channel)");
+  synth_midi(s, 0xE1, 0, 0x40);
+  synth_midi(s, 0xE0, 0, 0);
+  ok(near(pitch(s), 67, 0.001), "the bend of the first channel moves every note, by 2 semitones");
+  synth_midi(s, 0xE0, 0, 0x40);
+  synth_midi(s, 0xE1, 0, 0x50);
+  const double octave = 69 + bent(0x50 << 7, 48);
+  const double up = pitch(s);
+  synth_midi(s, 0x81, 69, 0);
+  synth_midi(s, 0xE1, 0, 0);
+  ok(near(up, octave, 0.001) && near(pitch(s), octave, 0.001), "a note let go no longer follows its channel's bend: the finger may be on its way to another");
+  synth_midi(s, 0xE0, 0x7F, 0x7F);
+  ok(near(pitch(s), octave + 2, 0.001), "but it still follows the first channel's");
+  synth_free(s);
+
+  s = plain();
+  synth_midi(s, 0xE3, 0, 0x60);
+  synth_midi(s, 0x93, 60, 100);
+  ok(near(pitch(s), 60 + bent(0x60 << 7, 48), 0.001), "a note starts at the bend its channel already had");
+  synth_midi(s, 0xB3, 101, 0); synth_midi(s, 0xB3, 100, 0); synth_midi(s, 0xB3, 6, 24);
+  ok(near(pitch(s), 60 + bent(0x60 << 7, 24), 0.001) && synth_get(s, SYNTH_PLAY_BEND_NOTE) == 24, "a controller that names its bend range (RPN 0) is believed, and the screens see it");
+  synth_midi(s, 0xB3, 101, 127); synth_midi(s, 0xB3, 100, 127); synth_midi(s, 0xB3, 6, 5);
+  int none = synth_get(s, SYNTH_PLAY_BEND_NOTE) == 24;
+  synth_midi(s, 0xB3, 101, 0); synth_midi(s, 0xB3, 100, 0);
+  synth_midi(s, 0xB3, 99, 1); synth_midi(s, 0xB3, 98, 2); synth_midi(s, 0xB3, 6, 5);
+  none &= synth_get(s, SYNTH_PLAY_BEND_NOTE) == 24;
+  ok(none, "data for no parameter, or for one that is not registered, moves none");
+  synth_midi(s, 0xB3, 121, 0);
+  ok(near(pitch(s), 60, 0.001), "\"reset all controllers\" takes a channel's bend back");
+  synth_free(s);
+
+  synth_stats st;
+  s = plain();
+  synth_midi(s, 0xB2, 64, 127);                   /* the pedal on a finger's channel is nobody's */
+  synth_midi(s, 0x92, 60, 100); synth_midi(s, 0x82, 60, 0);
+  synth_render(s, L, R, RATE);
+  synth_stats_read(s, &st);
+  const int ignored = st.voices == 0;
+  synth_midi(s, 0xB0, 64, 127);
+  synth_midi(s, 0x92, 60, 100); synth_midi(s, 0x82, 60, 0);
+  synth_render(s, L, R, RATE);
+  synth_stats_read(s, &st);
+  const int kept = st.voices == 1;
+  synth_midi(s, 0xB0, 64, 0);
+  synth_render(s, L, R, RATE);
+  synth_stats_read(s, &st);
+  ok(ignored && kept && st.voices == 0, "the pedal counts on the first channel only, keeps a finger's note, and lets it go");
+  synth_midi(s, 0x92, 60, 100); synth_midi(s, 0xB2, 120, 0);
+  synth_render(s, L, R, 480);
+  synth_stats_read(s, &st);
+  const int still = st.voices == 1;
+  synth_midi(s, 0xB0, 120, 0);
+  synth_render(s, L, R, 480);
+  synth_stats_read(s, &st);
+  ok(still && st.voices == 0, "so does \"all sound off\"");
+  synth_midi(s, 0x92, 60, 100); synth_midi(s, 0x93, 62, 100); synth_midi(s, 0x93, 62, 0);
+  synth_render(s, L, R, RATE);
+  synth_stats_read(s, &st);
+  const int one = st.voices == 1;
+  synth_midi(s, 0xB0, 123, 0);
+  synth_render(s, L, R, RATE);
+  synth_stats_read(s, &st);
+  ok(one && st.voices == 0, "a strike of 0 lets go, and \"all notes off\" on the first channel lets go of every finger");
+  synth_free(s);
+
+  s = plain();
+  synth_set(s, SYNTH_PLAY_BEND_NOTE, 12);
+  synth_midi(s, 0x95, 69, 100); synth_midi(s, 0xE5, 0x7F, 0x7F);
+  synth_render(s, L, R, 480);
+  float last = 0;
+  for (int i = 0; last < 0.2f && i < 4800; i++) { synth_render(s, L, R, 1); last = L[0]; }     /* (stopped near the top of its wave) */
+  synth_midi(s, 0xB0, 101, 0); synth_midi(s, 0xB0, 100, 6); synth_midi(s, 0xB0, 6, 0);
+  synth_render(s, L, R, 480);
+  synth_stats_read(s, &st);
+  const int stopped = st.voices == 0 && fmaxf(fabsf(L[0] - last), jump(L, 480)) < 0.25f / (0.003f * RATE) + 0.25f * 6.2832f * 880 / RATE;       /* (it faded) */
+  synth_midi(s, 0xE5, 0x7F, 0x7F); synth_midi(s, 0x95, 69, 100);
+  const double two = pitch(s);
+  synth_midi(s, 0xE0, 0, 0);
+  ok(stopped && near(two, 71, 0.001) && near(pitch(s), 71, 0.001), "with no finger channels (RPN 6 says 0) a channel is a keyboard: it bends 2, by itself");
+  synth_midi(s, 0xB0, 101, 0); synth_midi(s, 0xB0, 100, 6); synth_midi(s, 0xB0, 6, 15);
+  synth_render(s, L, R, 480);
+  synth_midi(s, 0xE5, 0x7F, 0x7F); synth_midi(s, 0x95, 60, 100);
+  ok(near(pitch(s), 108, 0.001) && synth_get(s, SYNTH_PLAY_BEND_NOTE) == 48, "and with fifteen (RPN 6) it is a finger again, with 48");
+  synth_free(s);
+}
+
+static void stealing(void)
+{
+  synth *s = plain();
+  synth_stats st;
+  for (int k = 0; k < 40; k++) { synth_note_on(s, k % 16, 40 + k, 1); synth_render(s, L, R, 480); }
+  synth_render(s, L, R, 480);
+  synth_stats_read(s, &st);
+  int newest = 1;
+  for (int k = 24; k < 40; k++) { int there = 0; for (int i = 0; i < VOICES; i++) there |= s->v[i].state == V_HELD && s->v[i].key == 40 + k; newest &= there; }
+  ok(st.voices == 16 && st.notes == 40 && st.cut == 0 && newest, "forty notes held: the newest sixteen sound");
+  synth_free(s);
+
+  /* a low tone cut short by another, a hundred times: a step no bigger than the tones' own slope and the fade's */
+  s = plain();
+  synth_set(s, SYNTH_PLAY_VOICES, 1);
+  float worst = 0;
+  for (int k = 0; k < 100; k++) {
+    synth_note_on(s, 1 + k % 2, 45 + k % 2, 1);
+    synth_render(s, L, R, 1000 + 13 * k);
+    worst = fmaxf(worst, jump(L, 1000 + 13 * k));
+  }
+  synth_stats_read(s, &st);
+  const float slope = 0.25f * 2 * 3.14159f * 117 / RATE, fade = 0.25f / (0.003f * RATE), rise = 0.25f * 1.5f / (0.001f * RATE);
+  char t[120]; snprintf(t, sizeof t, "a stolen note fades: the biggest step is %.4f, a cut would be up to 0.25", worst);
+  ok(worst < 2 * slope + fade + rise && st.voices == 1, t);
+  synth_free(s);
+
+  s = plain();
+  for (int k = 0; k < 16; k++) { synth_note_on(s, 1, 40 + k, 1); synth_render(s, L, R, 480); }
+  synth_note_off(s, 1, 50, 0);
+  synth_note_on(s, 1, 90, 1);
+  int gone = 0, held = 0;
+  for (int i = 0; i < VOICES; i++) { gone |= s->v[i].key == 50 && s->v[i].state == V_LEFT; held += s->v[i].state == V_HELD; }
+  ok(gone && held == 16, "a note let go is stolen before one that is held");
+  synth_hush(s);
+  synth_render(s, L, R, 256);
+  synth_stats_read(s, &st);
+  ok(loudest(L, 256) == 0 && st.voices == 0, "hushed: silence at once");
+  synth_free(s);
+}
+
+/* a short piece that gives every parameter something to do */
+static uint64_t piece_with(int i, float v)
+{
+  synth *s = fresh();
+  if (i >= 0) synth_set(s, ID(i), v);
+  synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
+  for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
+  for (int k = 0; k < 4; k++) synth_midi(s, 0x81 + k, 60 + 4 * k, 0);
+  synth_render(s, L + 9600, R + 9600, 9600);
+  synth_free(s);
+  return hash(HASH0, L, R, 19200);
+}
+static void heard(void)
+{
+  int all = 1, moved = 1;
+  const uint64_t as_it_starts = piece_with(-1, 0);
+  for (int i = 0; i < SYNTH_PARAMS; i++) {
+    const synth_param *p = synth_param_at(i);
+    const float to[2] = { p->min, p->max };
+    int differs = 0;
+    for (int k = 0; k < 2; k++) if (to[k] != p->start) differs |= piece_with(i, to[k]) != as_it_starts;
+    if (!differs) { all = 0; printf("     %s changes nothing\n", p->key); }
+    if (p->kind == SYNTH_KIND_ENUM) for (int a = 0; a < p->choices; a++) for (int b = a + 1; b < p->choices; b++)
+      if (piece_with(i, (float)a) == piece_with(i, (float)b)) { all = 0; printf("     %s: %s and %s are one\n", p->key, p->choice[a], p->choice[b]); }
+  }
+  ok(all, "every parameter a host is shown changes the sound, and every choice of one is its own");
+  /* turned while a note sounds: no step bigger than the tone's own */
+  synth *s = plain();
+  synth_note_on(s, 1, 45, 1);
+  synth_render(s, L, R, 4800);
+  const float calm = jump(L, 4800);
+  for (int k = 0; k < 20; k++) {
+    synth_set(s, SYNTH_MASTER_VOLUME, k & 1 ? 0 : -30); synth_set(s, SYNTH_MASTER_BALANCE, k & 2 ? 0 : 60);
+    synth_render(s, L, R, 2400);
+    if (jump(L, 2400) > calm + 0.25f / (0.01f * RATE)) moved = 0;
+  }
+  ok(moved, "the master's knobs move the sound without a click");
+  synth_free(s);
+  s = plain();
+  synth_note_on(s, 1, 69, 1);
+  synth_render(s, L, R, 4800);
+  synth_ramp(s, SYNTH_MASTER_VOLUME, 6, 48000);    /* (another says otherwise before it is under way) */
+  synth_ramp(s, SYNTH_MASTER_VOLUME, -24, 9600);
+  synth_render(s, L, R, 4800);
+  const float half = synth_get(s, SYNTH_MASTER_VOLUME);
+  synth_render(s, L, R, 9600);
+  ok(near(half, -12, 0.2) && synth_get(s, SYNTH_MASTER_VOLUME) == -24 && near(20 * log10(loudest(L + 7200, 2400) / 0.25), -24, 0.1) && !s->ramping,
+     "a host's automation goes in a line, arrives, and the screens can read it on the way");
+  synth_free(s);
+}
+
+/* ---- the script that every build must play alike --------------------------------------------------------------------
+   Lines: "p ID VALUE" sets a parameter; "m OFFSET STATUS D1 D2" (hex) and "a OFFSET ID VALUE FRAMES" (automation) happen
+   in the next render; "r FRAMES" renders; "h HASH" is what everything so far must have come to. The Audio Unit plays the
+   same script (apple/Synth/KitTests). */
+static int golden(const char *path, int renew)
+{
+  FILE *f = fopen(path, "r");
+  if (!f) { printf("FAIL no %s\n", path); return 1; }
+  synth *s = fresh();
+  char line[200];
+  happening h[64];
+  int n = 0, checks = 0, wrong = 0;
+  uint64_t sum = HASH0;
+  while (fgets(line, sizeof line, f)) {
+    unsigned a, b, c, d; float v; unsigned long long want;
+    if (line[0] == 'p' && sscanf(line, "p %u %f", &a, &v) == 2) synth_set(s, a, v);
+    else if (line[0] == 'm' && n < 64 && sscanf(line, "m %u %x %x %x", &a, &b, &c, &d) == 4) h[n++] = (happening){ (int)a, 0, (int)b, (int)c, (int)d, 0 };
+    else if (line[0] == 'a' && n < 64 && sscanf(line, "a %u %u %f %u", &a, &b, &v, &c) == 4) h[n++] = (happening){ (int)a, 1, (int)b, (int)c, 0, v };
+    else if (line[0] == 'r' && sscanf(line, "r %u", &a) == 1) {
+      int at = 0;
+      for (int i = 0; i <= n; i++) {
+        const int to = i < n ? h[i].at : (int)a;
+        if (to > at) { synth_render(s, L + at, R + at, to - at); at = to; }
+        if (i < n) happen(s, &h[i]);
+      }
+      sum = hash(sum, L, R, (int)a);
+      n = 0;
+    } else if (line[0] == 'h') {
+      if (renew) { printf("h %016llx\n", (unsigned long long)sum); continue; }
+      checks++;
+      if (sscanf(line, "h %llx", &want) != 1 || want != sum) { wrong++; printf("     checkpoint %d: %016llx, not %s", checks, (unsigned long long)sum, line + 2); }
+    } else if (line[0] != '#' && line[0] != '\n') { wrong++; printf("     not a line of a script: %s", line); }
+    if (renew) fputs(line, stdout);
+  }
+  fclose(f);
+  synth_free(s);
+  if (renew) return 0;
+  char t[120]; snprintf(t, sizeof t, "the script plays to the last bit as it was written down (%d checkpoints)", checks);
+  ok(!wrong && checks, t);
+  return fails;
+}
+
+/* ---- threads ---- */
+static _Atomic int stop;
+static void *turns(void *p)
+{
+  synth *s = p;
+  unsigned k = 0;
+  while (!atomic_load(&stop)) { synth_set(s, SYNTH_MASTER_VOLUME, (float)(k++ % 60) - 60); synth_stats st; if (!(k % 64)) synth_stats_read(s, &st); (void)synth_get(s, SYNTH_AMP_ATTACK); if (!(k % 5000)) synth_hush(s); }
+  return 0;
+}
+/* two patches, one at the bottom of every range and one at the top, again and again */
+static void *patches(void *p)
+{
+  synth *s = p;
+  float low[SYNTH_PARAMS], high[SYNTH_PARAMS];
+  for (int i = 0; i < SYNTH_PARAMS; i++) { low[i] = synth_param_at(i)->min; high[i] = synth_param_at(i)->max; }
+  for (int k = 0; !atomic_load(&stop); k++) synth_set_all(s, k & 1 ? low : high);
+  return 0;
+}
+static int threads(double secs)
+{
+  synth *s = fresh();
+  pthread_t a, b;
+  float low[SYNTH_PARAMS];
+  for (int i = 0; i < SYNTH_PARAMS; i++) low[i] = synth_param_at(i)->min;
+  synth_set_all(s, low);
+  synth_render(s, L, R, SYNTH_GRID);
+  pthread_create(&a, 0, patches, s);
+  pthread_create(&b, 0, turns, s);
+  const time_t end = time(0) + (time_t)secs;
+  long looks = 0, torn = 0, changes = 0; int last = 0;
+  while (time(0) < end) {
+    for (int k = 0; k < 200; k++) {
+      if (!(k % 20)) synth_midi(s, 0x90 | (k & 15), 40 + k % 40, 100);
+      if (!(k % 33)) synth_midi(s, 0xB0, 123, 0);
+      synth_render(s, L, R, 1 + k % 90);
+      /* (this is the audio thread: what it holds, but for the volume, which the other thread turns, is one patch) */
+      int lows = 0, highs = 0;
+      for (int i = 0; i < SYNTH_PARAMS; i++) if (i != I_MASTER_VOLUME) { lows += s->p[i] == synth_param_at(i)->min; highs += s->p[i] == synth_param_at(i)->max; }
+      looks++;
+      if (lows != SYNTH_PARAMS - 1 && highs != SYNTH_PARAMS - 1) torn++;
+      if ((highs == SYNTH_PARAMS - 1) != last) { last = !last; changes++; }
+    }
+  }
+  atomic_store(&stop, 1);
+  pthread_join(a, 0); pthread_join(b, 0);
+  char t[160]; snprintf(t, sizeof t, "patches and knobs from two threads: %ld looks, %ld changes of patch, never half of one", looks, changes);
+  ok(!torn && changes > 10, t);
+  synth_free(s);
+  return fails;
+}
+
+int main(int argc, char **argv)
+{
+  if (argc > 2 && !strcmp(argv[1], "golden")) return golden(argv[2], argc > 3) != 0;
+  if (argc > 2 && !strcmp(argv[1], "threads")) return threads(atof(argv[2])) != 0;
+  maths(); table(); opening(); times(); frames(); cuts(); mpe(); stealing(); heard(); wild();
+  if (fails) printf("%d FAILED\n", fails); else puts("synthtest: all passed");
+  return fails != 0;
+}

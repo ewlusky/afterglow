@@ -5,6 +5,7 @@
 # team or a certificate: the signed builds are made by .github/workflows/testflight.yml with the owner's key.
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 name: Afterglow
+include: [{path: Synth/targets.yml, relativePaths: false}]   # the synth's own app and plug-in
 options:
   bundleIdPrefix: com.evanlusky
   deploymentTarget:

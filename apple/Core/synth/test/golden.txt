@@ -1,0 +1,54 @@
+# SynthCore's script (test/synthtest.c golden says how to read it): every build plays it to the last bit.
+# A chord of four fingers, bent and pressed; the pedal; a knob, an automation and a choice on the way; sixteen notes and more.
+r 100
+m 0 91 3c 50
+m 7 92 40 64
+m 120 93 43 7f
+m 300 94 47 20
+r 512
+h 4d13297fb50fbd41
+m 10 e2 00 48
+m 33 d2 40 0
+m 400 e0 00 50
+a 0 1 -20 4000
+r 4096
+p 203 40
+p 103 2
+m 5 b0 40 7f
+m 6 82 40 0
+m 90 b1 4a 60
+r 2048
+h c251e8f129ebe233
+m 0 90 30 7f
+m 1 90 31 7f
+m 2 90 32 7f
+m 3 90 33 7f
+m 4 90 34 7f
+m 5 90 35 7f
+m 6 90 36 7f
+m 7 90 37 7f
+m 8 90 38 7f
+m 9 90 39 7f
+m 10 90 3a 7f
+m 11 90 3b 7f
+m 12 90 3c 7f
+m 13 90 3d 7f
+m 14 90 3e 7f
+m 15 90 3f 7f
+a 100 2 -50 0
+r 4096
+h 62d666e2544723d4
+p 204 0.05
+m 50 b0 40 0
+m 60 b0 7b 0
+r 3000
+p 1 0
+p 2 0
+m 0 b3 65 0
+m 0 b3 64 0
+m 0 b3 6 c
+m 1 95 45 70
+m 2 e5 7f 7f
+a 1000 202 0.02 1500
+r 9600
+h c85ad5009aff224c
