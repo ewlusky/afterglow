@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass, Amber Chorus's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass, Amber Chorus's and Drive's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -340,6 +340,28 @@ static void laws(void) {
       snprintf(what, sizeof what, "Amber Chorus %d: the reader's check numbers at frames 400 and 2000 (%.5f %.5f %.5f %.5f, off by %.1e)",
                yrs[k], got[0], got[1], got[2], got[3], worst);
       check(worst < 1e-4, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* Drive, the code reader's check numbers (rack-q1): 0.5 sin(2 pi n / 100) from rest, Drive 12 dB, LPFreq 1 kHz,
+   * HPFreq 100 Hz, Tone 5 kHz, Dirty 0 dB, Clean 0.5, without the inside unit (fed over it, the output taken times it) */
+  {
+    static const char *const ways[4] = { "OpAmp", "HalfRect", "Ota", "Diode" };
+    static const double want[4][3] = { { -1.05453, -0.82367, -0.80776 }, { -0.18274, -0.01183, -0.13704 },
+                                       { -0.98175, -0.69857, -0.66960 }, { -0.77427, -0.56450, -0.55941 } };
+    static const int at[3] = { 75, 300, 3000 };
+    int n = 3001; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(0.5 * sin(2 * 3.14159265358979 * i / 100) / 0.98387);
+    for (int k = 0; k < 4; k++) {
+      char sets[160]; double got[3], worst = 0;
+      snprintf(sets, sizeof sets, "Mode=%s;Drive=12 dB;LPFreq=1000 Hz;HPFreq=100 Hz;Tone=5000 Hz;Dirty=0 dB;Clean=-6.0205999 dB", ways[k]);
+      rack *r = with(88200, "Drive", "VAudioShaperS", sets);
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int q = 0; q < 3; q++) { got[q] = ol[at[q]] * 0.98387; if (fabs(got[q] - want[k][q]) > worst) worst = fabs(got[q] - want[k][q]); }
+      snprintf(what, sizeof what, "Drive %s: the reader's check numbers at frames 75, 300 and 3000 (%.5f %.5f %.5f, off by %.1e)",
+               ways[k], got[0], got[1], got[2], worst);
+      check(worst < 2e-5, what);
       rack_free(r);
     }
     free(l); free(rr); free(ol); free(orr);

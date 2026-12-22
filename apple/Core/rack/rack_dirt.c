@@ -1,10 +1,6 @@
 /* rack_dirt.c - RACK's rough kinds: Drive, BitCrusher, DirtyDAC, Enhancer and Filter Mod.
- * Measured so far (one made-up preset each, 22 Dec 2026): Drive's Diode way is a pair of diodes across the signal,
- * u = y + a sinh(y / b) with a = 3.54e-5 and b = 0.0677, u the input times the Drive (thirteen points of a sine that
- * swells, all within 0.005); BitCrusher's steps at 4 bits are 1/16 apart with one at nought; Filter Mod's low-pass at
- * "+12 st", Res 0 is two poles at C5 behind a first-order low cut at 10 Hz, a Chamberlin filter (below).
- * Drive's four curves and the low cut after them, BitCrusher's hold, DirtyDAC and the Enhancer are read from their full
- * sets of takes (below).
+ * Drive and BitCrusher are as the lab's code reader read them (rack-q1); DirtyDAC, the Enhancer and Filter Mod's
+ * filter are read from their full sets of takes (below).
  * The rest is first form from the manual and says LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
@@ -15,100 +11,156 @@
 #define CROSS { "LPFreq", RK_HZ, RT_LOG, 20, 100000, 100000, NULL }, { "HPFreq", RK_HZ, RT_LOG, 1, 20000, 1, NULL }, { "Dirty", RK_DB, RT_DBOO, -60, 0, 0, NULL }, \
   { "Clean", RK_DB, RT_DBOO, -60, 0, RK_OFF_DB, NULL }, { "Tone", RK_HZ, RT_LOG, 20, 100000, 100000, NULL }
 
-/* The band that is roughened and the rest that is kept clean (manual: the two cuts "act as crossover filters", and
- * Clean is what they took away). LAW: first-order cuts of the plain form, low cut first. The rough sound then loses
- * its DC through a one-pole low cut at 4.21 Hz (measured on Drive's saws, -14 -> -31 dB; BitCrusher -23.5 -> -26.7). */
-typedef struct { rk_c1 hp[2], lp[2], tone[2], dc[2]; double dirty, clean; } cross;
-static void cross_set(cross *x, const float *v, double rate) {          /* v points at LPFreq */
-  for (int c = 0; c < 2; c++) { rk_c1_set(&x->lp[c], v[0], rate); rk_c1_set(&x->hp[c], v[1], rate); rk_c1_set(&x->tone[c], v[4], rate); rk_c1_set(&x->dc[c], 4.21, rate); }
-  x->dirty = rk_lin(v[2]); x->clean = rk_lin(v[3]);
+/* Drive's path, which BitCrusher shares (the code reader, rack-q1 statements 8 and 11): s1 a one-pole low-pass at
+ * LPFreq, s2 a one-pole at HPFreq fed by s1, the band = s1 less the new s2 (the corners held to the kind's range); out
+ * = Dirty x Tone's one-pole of the rough band + Clean x (input - band), then a one-pole low cut. */
+typedef struct { rk_c1 tone[2], cut[2]; double lp_a, hp_a, s1[2], s2[2]; rk_ramp dirty, clean; float dirty_to, clean_to; } dpath;
+static void dpath_set(dpath *x, const float *v, double rate, double lo, double hi, double cut) {      /* v points at LPFreq */
+  x->lp_a = 1.0 - exp(-2.0 * RK_PI * rk_clamp(v[0], lo, hi) / rate); x->hp_a = 1.0 - exp(-2.0 * RK_PI * rk_clamp(v[1], lo, hi) / rate);
+  for (int c = 0; c < 2; c++) { rk_c1_set(&x->tone[c], v[4], rate); rk_c1_set(&x->cut[c], cut, rate); }
+  x->dirty_to = (float)rk_lin(v[2]); x->clean_to = (float)rk_lin(v[3]);
 }
-static inline double cross_band(cross *x, int c, double in) { return rk_c1_lp(&x->lp[c], rk_c1_hp(&x->hp[c], in)); }
-static inline double cross_out(cross *x, int c, double in, double band, double rough) {
-  return x->dirty * rk_c1_hp(&x->dc[c], rk_c1_lp(&x->tone[c], rough)) + x->clean * (in - band);
+static void dpath_start(dpath *x) { x->dirty.now = x->dirty_to; x->clean.now = x->clean_to; }
+static void dpath_ramp(dpath *x, int n) { rk_ramp_to(&x->dirty, x->dirty_to, n); rk_ramp_to(&x->clean, x->clean_to, n); }
+static inline double dpath_band(dpath *x, int c, double in) {
+  x->s1[c] += x->lp_a * (in - x->s1[c]); x->s2[c] += x->hp_a * (x->s1[c] - x->s2[c]); return x->s1[c] - x->s2[c];
+}
+static inline double dpath_out(dpath *x, int c, double in, double band, double rough, double dirty, double clean) {
+  double y = dirty * rk_c1_lp(&x->tone[c], rough) + clean * (in - band);
+  double h = y - x->cut[c].s; x->cut[c].s += x->cut[c].a * h; return h;   /* the low cut hears its state before the step */
 }
 
 /* ================================================================= Drive ===================================== */
-/* Measured 22 Dec 2026 on its 46 takes (sines that swell and saws, each way at Drive 0 to 50 dB; nulls -23 to -57
- * dB): the band times the Drive (exact: 20 dB = x10) through the way's curve, then Tone, then a DC blocker at 4.21 Hz
- * (a pole of 0.9997 at 88.2 kHz: without it the saws null 12 dB worse and the sound lingers after the note):
- *   Diode: a pair of diodes, u = y + 3.54e-5 sinh(y / 0.0677), held at the rails;
- *   Ota: 1.025 tanh(u / 1.025 + 0.09) less what it gives at rest (the offset makes its even overtones);
- *   OpAmp: clean to the rails, +-1.012, then flat;
- *   HalfRect: the upper half clean to the rail, the lower half held at -0.1 (so a loud sound turns square). */
+/* As the code reader read it (trio-lab rack-q1, statements 8 to 10, 22 Dec 2026; its model nulls every level sweep at
+ * -70 dB or better). Inside, the sound is 0.98387 times the recording's unit (times on the way in, over on the way out).
+ * s1 is a one-pole low-pass at LPFreq, s2 a one-pole at HPFreq fed by s1, and the band is s1 less the new s2 (corners
+ * held to 3 Hz .. 30 kHz). The band times Drive goes through the Mode's curve, then a one-pole at Tone; out = Dirty x
+ * that + Clean x (input - band), through a one-pole low cut at 2.5 Hz (that cut also evens out HalfRect's one-sided
+ * wave, which is why its lower level seemed to grow with drive). Drive, Dirty and Clean glide straight over a block.
+ *   OpAmp: straight to 19 / 20.1, then a soft knee to 0.99502 (z = 20.1 u: 19 + knee(|z| - 19), over 20.1).
+ *   HalfRect: the same above; below z = -1 the knee the other way, so it ends flat at -0.0995.
+ *   Ota: (tanh(u + b) - tanh(b)) / (1 - tanh(b)^2), b = 0.09036 (the offset gives its even overtones).
+ *   Diode: each side its own diode in a 4077.67 ohm loop, found by at most five Newton steps from 1e-12 (the steps
+ *     that do not finish at the bend are part of the sound, up to 0.014).
+ *   Ota and Diode are read from tables, a place every 1/32 of u, straight between, held at |u| = 31.94.
+ * knee(v): v held to -2..2, then v - v^3 / 4 + |v| v^3 / 16. */
+#ifndef DRIVE_UNIT
+#define DRIVE_UNIT 0.98387
+#endif
 enum { V_WET, V_MODE, V_DRIVE, V_CROSS, V_N = V_CROSS + 5 };
 static const rk_ctl drive_ctl[V_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 3, 0, "Diode\0Ota\0OpAmp\0HalfRect\0" }, { "Drive", RK_DB, RT_LIN, 0, 50, 15, NULL }, CROSS };
-typedef struct { cross x; rk_ramp g; float g_to; int mode; } drive_st;
-RK_FITS(drive_st);
-#define DR_RAIL 1.012
-#define OTA_K 1.025
-#define OTA_B 0.09
-#define DIODE_A 3.54e-5
-#define DIODE_B 0.0677
-/* y of u = y + a sinh(y / b): Newton's steps from above, where both of the curve's ends are over the answer */
-static inline double diode_pair(double u) {
-  double s = u < 0 ? -1.0 : 1.0, y, t;
-  u = fabs(u); if (u < 1e-9) return 0;
-  t = DIODE_B * log(2.0 * u / DIODE_A + 1.0);            /* where the diodes alone would hold it */
-  y = u < t ? u : t;
-  for (int i = 0; i < 4; i++) {
-    double e = exp(y / DIODE_B), sh = 0.5 * (e - 1.0 / e), ch = 0.5 * (e + 1.0 / e);
-    y -= (y + DIODE_A * sh - u) / (1.0 + DIODE_A / DIODE_B * ch);
+#define DR_TAB 1023                      /* places each side of nought, 1/32 of u apart */
+static float drive_tab[2][2 * DR_TAB + 1];   /* Ota, Diode */
+static inline double dr_knee(double v) { double v3; if (v > 2) v = 2; else if (v < -2) v = -2; v3 = v * v * v; return v - v3 / 4 + fabs(v) * v3 / 16; }
+static double dr_diode(double u) {
+  double V = u >= 0 ? 0.05 : 0.049, I = u >= 0 ? 5.09e-9 : 3.07e-9, a = fabs(u), c = 0.72815531 * a, j = 1e-12;
+  for (int i = 0; i < 5; i++) {
+    double st = (j * 4077.67 + V * log((j + I) / I) - c) / (4077.67 + V / (j + I));
+    j -= st; if (j < 0) j = 0;
+    if (fabs(st) < 0.001 * j) break;
   }
-  return s * y;
+  a -= 4077.67 * j / 0.72815531;
+  return u < 0 ? -a : a;
+}
+static void drive_tables(void) {
+  static int done; double b = 0.09036, tb = tanh(b);
+  if (done) return;
+  for (int i = -DR_TAB; i <= DR_TAB; i++) {
+    double u = i / 32.0;
+    drive_tab[0][i + DR_TAB] = (float)((tanh(u + b) - tb) / (1 - tb * tb));
+    drive_tab[1][i + DR_TAB] = (float)dr_diode(u);
+  }
+  done = 1;
+}
+static inline double dr_table(const float *t, double u) {
+  double x; int i;
+  if (u > 31.94) u = 31.94; else if (u < -31.94) u = -31.94;
+  x = u * 32; i = (int)x;           /* towards nought: below nought it leans on the place above (part of the sound) */
+  return t[i + DR_TAB] + (x - i) * (t[i + 1 + DR_TAB] - t[i + DR_TAB]);
 }
 static inline double rough(int mode, double u) {
-  double y;
+  double z = 20.1 * u;
   switch (mode) {
-    case 1: return OTA_K * (tanh(u / OTA_K + OTA_B) - tanh(OTA_B));
-    case 2: return u > DR_RAIL ? DR_RAIL : u < -DR_RAIL ? -DR_RAIL : u;
-    case 3: return u > DR_RAIL ? DR_RAIL : u < -0.1 ? -0.1 : u;
-    default: y = diode_pair(u); return y > DR_RAIL ? DR_RAIL : y < -DR_RAIL ? -DR_RAIL : y;
+    case 1: return dr_table(drive_tab[0], u);
+    case 2: return fabs(z) <= 19 ? u : (z > 0 ? 19 + dr_knee(z - 19) : -19 - dr_knee(-z - 19)) / 20.1;
+    case 3: return z > 19 ? (19 + dr_knee(z - 19)) / 20.1 : z < -1 ? (-1 + dr_knee(z + 1)) / 20.1 : u;
+    default: return dr_table(drive_tab[1], u);
   }
 }
+typedef struct { dpath x; rk_ramp g; float g_to; int mode; } drive_st;
+RK_FITS(drive_st);
 static void drive_set(rk_place *p) {
   drive_st *s = RK_ST_OF(drive_st, p);
-  s->mode = (int)(p->v[V_MODE] + 0.5f); s->g_to = (float)rk_lin(rk_clamp(p->v[V_DRIVE], 0, 60)); cross_set(&s->x, p->v + V_CROSS, p->rate);
+  s->mode = (int)(p->v[V_MODE] + 0.5f); s->g_to = (float)rk_lin(rk_clamp(p->v[V_DRIVE], 0, 60));
+  dpath_set(&s->x, p->v + V_CROSS, p->rate, 3, 30000, 2.5);
 }
-static void drive_start(rk_place *p) { drive_st *s = RK_ST_OF(drive_st, p); drive_set(p); s->g.now = s->g_to; }
+static void drive_start(rk_place *p) { drive_st *s = RK_ST_OF(drive_st, p); drive_tables(); drive_set(p); s->g.now = s->g_to; dpath_start(&s->x); }
 static void drive_run(rk_place *p, float *l, float *r, int n) {
-  drive_st *s = RK_ST_OF(drive_st, p);
-  rk_ramp_to(&s->g, s->g_to, n);
+  drive_st *s = RK_ST_OF(drive_st, p); float *io[2] = { l, r };
+  rk_ramp_to(&s->g, s->g_to, n); dpath_ramp(&s->x, n);
   for (int i = 0; i < n; i++) {
-    double g = rk_ramp_next(&s->g), in, band;
-    in = l[i]; band = cross_band(&s->x, 0, in); l[i] = (float)cross_out(&s->x, 0, in, band, rough(s->mode, g * band));
-    in = r[i]; band = cross_band(&s->x, 1, in); r[i] = (float)cross_out(&s->x, 1, in, band, rough(s->mode, g * band));
+    double g = rk_ramp_next(&s->g), dirty = rk_ramp_next(&s->x.dirty), clean = rk_ramp_next(&s->x.clean);
+    for (int c = 0; c < 2; c++) {
+      double in = io[c][i] * DRIVE_UNIT, band = dpath_band(&s->x, c, in);
+      io[c][i] = (float)(dpath_out(&s->x, c, in, band, rough(s->mode, g * band), dirty, clean) / DRIVE_UNIT);
+    }
   }
 }
 const rk_fx rk_fx_drive = { "Drive", "VAudioShaperS", drive_ctl, V_N, drive_start, drive_set, drive_run, 0 };
 
 /* ================================================================= BitCrusher ================================ */
-/* The band is driven (manual: "an OTA-type distortion stage"), held and laid on the steps of Bits. It is held at
- * TWICE Freq (measured: at Freq 800 Hz a 262 Hz sine's mirror lines stand about 1600, 3200, 4800 Hz and none about
- * 800; at 2 kHz about 4, 8, 12 kHz), as though the hold counted Freq at the output's rate while running at twice it. */
+/* As the code reader read it (rack-q1 statement 11): Drive's path with its corners held to 1 Hz .. 100 kHz and a low
+ * cut at 2 Hz. The rough part is knee(Drive x band), laid on the nearest of N = pow2(Bits) steps, held, then Tone.
+ * The hold is one 32-bit counter for both sides, rounding down: 1 at the song's start, adding 2 pow2(log2(Freq)) /
+ * 88200 a frame (so 800 Hz holds at 1599.932 Hz, 2 kHz at 4000.165: what we measured), and each time it reaches 1 it
+ * drops its whole part and a new value is taken (a new one every frame from 44.1 kHz up). pow2 is the original's own
+ * cubic for 2^x (below). */
+#ifndef CRUSH_EARLY
+#define CRUSH_EARLY 1   /* the counter starts this many frames before the song (the reader: 44101 frames before the take) */
+#endif
 enum { B_WET, B_DRIVE, B_FREQ, B_BITS, B_CROSS, B_N = B_CROSS + 5 };
 static const rk_ctl bitcrusher_ctl[B_N] = { WET, { "Drive", RK_DB, RT_LIN, 0, 50, 0, NULL }, { "Freq", RK_HZ, RT_LOG, 1, 100000, 100000, NULL }, { "Bits", RK_NUM, RT_LIN, 1, 16, 16, NULL }, CROSS };
-typedef struct { cross x; double g, inc, ph, step, held[2]; } crush_st;
+typedef struct { dpath x; rk_ramp g; float g_to, cnt, inc; double N, held[2]; int placed; } crush_st;
 RK_FITS(crush_st);
-static void crush_set(rk_place *p) {
-  crush_st *s = RK_ST_OF(crush_st, p); double bits = rk_clamp(p->v[B_BITS], 1, 16);
-  s->g = rk_lin(rk_clamp(p->v[B_DRIVE], 0, 60)); s->inc = 2.0 * p->v[B_FREQ] / p->rate; if (s->inc > 1) s->inc = 1;
-  s->step = bits >= 15.999 ? 0 : pow(2.0, -bits);         /* measured at 4 bits: 1/16 (to within 1.5 %) */
-  cross_set(&s->x, p->v + B_CROSS, p->rate);
+static inline float rk_down32(double s) { float f = (float)s; if ((double)f > s) f = nextafterf(f, -INFINITY); return f; }
+/* 2^x as the original works it out: 2^n (1 + 0.69606566 r + 0.22449434 r^2 + 0.079440236 r^3), n the whole part
+ * (judged: worked in doubles 800 Hz and 12 kHz hold -42 dB, this way -70; 5.308 kHz stays at -54, one last bit off) */
+static double crush_pow2(double x) {   /* in 32-bit numbers, each step rounding down, in Horner's order */
+  float xf = rk_down32(x), n = floorf(xf), r = rk_down32((double)xf - n), t;
+  t = rk_down32((double)0.079440236f * r); t = rk_down32((double)0.22449434f + t); t = rk_down32((double)t * r);
+  t = rk_down32((double)0.69606566f + t); t = rk_down32((double)t * r); t = rk_down32(1.0 + t);
+  return ldexp(t, (int)n);
 }
-static void crush_start(rk_place *p) { crush_set(p); }
+static void crush_set(rk_place *p) {
+  crush_st *s = RK_ST_OF(crush_st, p); double hz = rk_clamp(p->v[B_FREQ], 1, 100000), st;
+  s->g_to = (float)rk_lin(rk_clamp(p->v[B_DRIVE], 0, 60));
+  s->N = crush_pow2(rk_clamp(p->v[B_BITS], 1, 16));
+  st = rk_down32(2 * crush_pow2(rk_down32(log2(hz))) / p->rate); s->inc = st >= 1 ? 1.0f : (float)st;
+  dpath_set(&s->x, p->v + B_CROSS, p->rate, 1, 100000, 2);
+}
+static void crush_start(rk_place *p) { crush_st *s = RK_ST_OF(crush_st, p); crush_set(p); s->g.now = s->g_to; dpath_start(&s->x); s->placed = 0; }
+static inline int crush_count(crush_st *s) {
+  s->cnt = rk_down32((double)s->cnt + s->inc);
+  if (s->cnt >= 1.0f) { s->cnt = rk_down32((double)s->cnt - floor(s->cnt)); return 1; }
+  return 0;
+}
 static void crush_run(rk_place *p, float *l, float *r, int n) {
   crush_st *s = RK_ST_OF(crush_st, p); float *io[2] = { l, r };
+  if (p->jumped || !s->placed) {   /* the counter runs from the song's start */
+    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; long to = (t > 0 ? lround(t * p->rate) : 0) + CRUSH_EARLY;
+    s->cnt = 1.0f;
+    if (to < (1L << 22)) for (long i = 0; i < to; i++) crush_count(s);
+    else s->cnt = (float)(t * p->rate * s->inc - floor(t * p->rate * s->inc));
+    s->placed = 1;
+  }
+  rk_ramp_to(&s->g, s->g_to, n); dpath_ramp(&s->x, n);
   for (int i = 0; i < n; i++) {
-    int tick = 0;
-    s->ph += s->inc; if (s->ph >= 1.0) { s->ph -= 1.0; tick = 1; }
+    double g = rk_ramp_next(&s->g), dirty = rk_ramp_next(&s->x.dirty), clean = rk_ramp_next(&s->x.clean);
+    int take = crush_count(s);
     for (int c = 0; c < 2; c++) {
-      double in = io[c][i], band = cross_band(&s->x, c, in);
-      if (tick) {
-        double u = s->g > 1.0001 ? tanh(s->g * band) : band;              /* LAW: the drive stage leaves a signal alone at 0 dB */
-        s->held[c] = s->step > 0 ? s->step * floor(u / s->step + 0.5) : u;
-      }
-      io[c][i] = (float)cross_out(&s->x, c, in, band, s->held[c]);
+      double in = io[c][i] * DRIVE_UNIT, band = dpath_band(&s->x, c, in);
+      if (take) s->held[c] = floor(dr_knee(g * band) * s->N + 0.5) / s->N;
+      io[c][i] = (float)(dpath_out(&s->x, c, in, band, s->held[c], dirty, clean) / DRIVE_UNIT);
     }
   }
 }
