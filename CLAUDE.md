@@ -24,11 +24,13 @@ Plans, history and the owner's standing rules live in the owner's private repo `
 - `sh ipad/build.sh`, then the Node and browser tests listed in `ipad/README.md`. Page tests also run in WebKit on a
   Mac in CI (`.github/workflows/ipad.yml`, job `webkit`): layouts must pass there, not only in Chromium.
 - `sh apple/Core/test/run.sh plain` (also `asan`, `tsan`, `arm64`) and `sh apple/Core/tools/gen.sh --check` for the
-  native core (the golden scripts, a pretend Lightpad and LUMI keyboard in `test/rolitest.c`, and the pack reader
-  against the pages' own in `test/packtest.c`: `test/packgold.mjs` makes the made-up packs and the pages' answers
-  afresh each run, so `run.sh` needs Node); they need `sh ipad/build.sh` first only when the golden expectations are
-  remade. A change to how the pages read a pack (`ipad/core`) is made in `apple/Core/glow_packs.c` too. A synth voice
-  is tested apart (`packtest.c` `voices` and `ways`, on the made-up "Synth Pack" and "Synth Ways"): a page leaves such
+  native core (the golden scripts, a pretend Lightpad and LUMI keyboard in `test/rolitest.c`, on Linux the Windows
+  tool `tools/rolitap.c` before the same pretend ones in `test/tapsim.c`, and the pack reader against the pages' own
+  in `test/packtest.c`: `test/packgold.mjs` makes the made-up packs and the pages' answers afresh each run, so
+  `run.sh` needs Node); they need `sh ipad/build.sh` first only when the golden expectations are remade. A new way of
+  `rolitap` gets a line in `run.sh`'s list: the tool reaches a person's real instruments, and nothing else runs it.
+  A change to how the pages read a pack (`ipad/core`) is made in `apple/Core/glow_packs.c` too. A synth voice is
+  tested apart (`packtest.c` `voices` and `ways`, on the made-up "Synth Pack" and "Synth Ways"): a page leaves such
   a sound out, and `packtest` prints it as the page's own line, so the comparison with the pages stays whole. What the
   reader knows of the synthesizer those presets were made for was measured on it with made-up presets: a new law gets
   a made-up preset in "Synth Ways" and a check. `apple/Core/tools/voices.c` plays every synth voice of a folder of

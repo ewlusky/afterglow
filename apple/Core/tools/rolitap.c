@@ -4,7 +4,7 @@
  * The drivers in glow_roli.c are tested against pretend instruments. This puts the same code (glow_sx, glow_keys,
  * glow_pad, an engine of GlowCore's behind them, the loop of apple/Kit/GlowMIDI.swift) before real ones, wherever a
  * Lightpad and a LUMI keyboard (ROLI Piano M) are plugged into a PC, before there is an app to do it. No sound is made:
- * the engine is never asked to play, no note is sent, no audio device is opened.
+ * no note is sent to anything, no audio device is opened (`lights` plays the engine to see what sounds, and throws it away).
  *
  *   rolitap list         the MIDI ports Windows has, and what each would be taken for
  *   rolitap look LOG     listen for two seconds, then ask every Lightpad and LUMI what it is and a LUMI what it has.
@@ -16,24 +16,34 @@
  *                        colour; the track changes twice, then the key and the scale. Then every setting written to
  *                        the LUMI is put back as it was found and read back, and both are let go. Close ROLI's own
  *                        programs first: two hosts on one instrument undo each other.
+ *   rolitap lights LOG [S]  a LUMI with a light for every key (glow_keys_lights): seven parts of S seconds each (15 when
+ *                        not given), each telling what to do and what to look for; the first is the keyboard as it is, to
+ *                        hold what it sends against. AFTERGLOW KEYS goes into its memory only and is let go at the end;
+ *                        MPE and the bend range are put back as `play` does. What is played is counted (notes, bends,
+ *                        pressure, slide) and lights the keys. Still no sound.
  *   rolitap self         the gates below on themselves
  *
  * Every SysEx in and out goes to LOG as hex. LOG holds the instruments' serial numbers: it stays on the PC. What is
  * printed has none.
  *
  * The gates: whatever a driver hands over is read again here before it goes out, and what is not on the list is not
- * sent. A LUMI gets questions and, in `play`, the eleven settings glow_keys keeps. A Lightpad gets what the engine's
+ * sent. A LUMI gets questions and, in `play`, the eleven settings glow_keys keeps; in `lights` also API mode on and off,
+ * pings, a program's data and its events (memory, gone when it is let go). A Lightpad gets what the engine's
  * driver sends an FM-1's (API mode on and off, a ping, a question, a setting, its program's data and events). Never,
  * to either: a firmware packet, a factory reset, a block reset, a name, a program saved as the default.
  *
- * Build (cross, from Linux): sh apple/Core/tools/rolitap.sh OUT   (needs x86_64-w64-mingw32-gcc) */
-#ifndef _WIN32
-#error "rolitap is for Windows (WinMM); the instruments' drivers are tested everywhere by test/rolitest.c"
+ * Build (cross, from Linux): sh apple/Core/tools/rolitap.sh OUT   (needs x86_64-w64-mingw32-gcc)
+ * Tested without Windows or instruments: test/tapsim.c answers the Windows calls made here with pretend instruments
+ * (test/run.sh runs every way of the tool so, plain and under the sanitizers). */
+#if !defined(_WIN32) && !defined(TAP_PRETEND)
+#error "rolitap is for Windows (WinMM); test/tapsim.c runs it anywhere, before pretend instruments"
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
+#ifdef _WIN32
 #include <malloc.h>
+#endif
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -41,10 +51,13 @@
 #include <ctype.h>
 #include "rolitap.h"
 #include "../glow_roli.c"               /* the drivers themselves, with what they keep to themselves (enc_ask, enc_set) */
+#include "ag_play.h"                    /* (only its number for "select a track") */
 
 /* Windows' C library has no aligned_alloc. Nothing asked for with it is freed here (glow_close and glow_sx_free are
    never called: the program ends instead), so that free never meets what _aligned_malloc gave. */
+#ifdef _WIN32
 void *aligned_alloc(size_t alignment, size_t size) { return _aligned_malloc(size, alignment); }
+#endif
 
 /* the engine: one, its two copies with tables of this tool's own (rolitap_copy.c says why) */
 extern const glow_engine glow0_table, glow1_table;
@@ -121,7 +134,15 @@ static int allowed_pad(const uint8_t *m, int n)
   if (type == 0x10) { const uint32_t cmd = bits(d, dn, &at, 4); at += 40; return cmd <= 1u && dn == 8 && nothing_more(d, dn, at) ? 5 : 0; }
   return 0;
 }
-enum { GATE_ASK, GATE_KEYS, GATE_PAD };
+/* A LUMI in `lights`: what `play` sends one, and what a program in its memory takes; of the settings, still only ours. */
+static int allowed_lights(const uint8_t *m, int n)
+{
+  const uint8_t *d; int dn, at = 0;
+  const int what = allowed_keys(m, n, 1);
+  if (what || !framed(m, n, &d, &dn)) return what;
+  return bits(d, dn, &at, 7) == 0x10 ? 0 : allowed_pad(m, n) ? 6 : 0;
+}
+enum { GATE_ASK, GATE_KEYS, GATE_PAD, GATE_LIGHTS };
 
 /* ---- an instrument ----------------------------------------------------------------------------------------------- */
 #define BUFS 4
@@ -132,6 +153,7 @@ typedef struct {
   MIDIHDR hdr[BUFS]; char buf[BUFS][BUF];
   uint8_t part[GLOW_SX_MAX]; int part_n, open;        /* (the port's own thread) */
   volatile LONG shorts, bad, closing;
+  volatile LONG on, off, bend, press, slide, chans, low, high;   /* what was played (chans: a bit a channel; low, high: bends) */
   glow_sx *sx; glow_keys *k;
   int state, heard_before, heard, sent, refused, first_type[128], from[64];
   DWORD t_state[8], t_lit;
@@ -139,6 +161,7 @@ typedef struct {
 } inst;
 static inst g_inst[4]; static int g_n;
 static FILE *g_log; static DWORD g_t0;
+static glow *volatile g_plays;                        /* `lights`: the engine that gets what is played */
 
 static void byte_in(inst *x, uint8_t b)
 {
@@ -156,11 +179,26 @@ static void byte_in(inst *x, uint8_t b)
   if (b & 0x80 || x->part_n >= GLOW_SX_MAX - 1) { x->open = 0; InterlockedIncrement(&x->bad); return; }
   x->part[x->part_n++] = b;
 }
+static void played(inst *x, DWORD v)                  /* (the port's own thread) */
+{
+  const int st = (int)(v & 0xFF), d1 = (int)(v >> 8 & 0x7F), d2 = (int)(v >> 16 & 0x7F), type = st & 0xF0;
+  if (st < 0x80 || st >= 0xF0) return;
+  if (type == 0x90 && d2) { InterlockedIncrement(&x->on); InterlockedOr(&x->chans, 1L << (st & 15)); }
+  else if (type == 0x80 || type == 0x90) InterlockedIncrement(&x->off);
+  else if (type == 0xD0 || type == 0xA0) InterlockedIncrement(&x->press);
+  else if (type == 0xB0 && d1 == 74) InterlockedIncrement(&x->slide);
+  else if (type == 0xE0) {
+    const LONG b = (d2 << 7 | d1) - 8192;
+    InterlockedIncrement(&x->bend); if (b < x->low) x->low = b; if (b > x->high) x->high = b;
+  }
+  glow *g = g_plays;
+  if (g) glow_midi_from(g, GLOW_PORT_MIDI, (int)(x - g_inst) + 1, 0, 0, st, d1, d2);
+}
 static void CALLBACK on_in(HMIDIIN h, UINT msg, DWORD_PTR user, DWORD_PTR p1, DWORD_PTR p2)
 {
   inst *x = (inst *)user;
   (void)p2;
-  if (msg == MIM_DATA) { InterlockedIncrement(&x->shorts); return; }
+  if (msg == MIM_DATA) { InterlockedIncrement(&x->shorts); played(x, (DWORD)p1); return; }
   if (msg != MIM_LONGDATA && msg != MIM_LONGERROR) return;
   MIDIHDR *hd = (MIDIHDR *)p1;
   for (DWORD i = 0; i < hd->dwBytesRecorded; i++) byte_in(x, (uint8_t)hd->lpData[i]);
@@ -183,8 +221,8 @@ static void note(const char *f, ...)                  /* a line of the tool's ow
 }
 static int send(inst *x, const uint8_t *m, int n, int gate)
 {
-  static const char *WAY[] = { "NOT SENT", "OUT what are you", "OUT what have you", "OUT one setting?", "OUT set", "OUT pad" };
-  const int what = gate == GATE_PAD ? allowed_pad(m, n) : allowed_keys(m, n, gate == GATE_KEYS);
+  static const char *WAY[] = { "NOT SENT", "OUT what are you", "OUT what have you", "OUT one setting?", "OUT set", "OUT pad", "OUT lights" };
+  const int what = gate == GATE_PAD ? allowed_pad(m, n) : gate == GATE_LIGHTS ? allowed_lights(m, n) : allowed_keys(m, n, gate == GATE_KEYS);
   if (!what) { x->refused++; hex(WAY[0], x, m, n > 0 && n <= GLOW_SX_MAX ? n : 0); return 0; }
   MIDIHDR h; memset(&h, 0, sizeof h);
   uint8_t copy[GLOW_SX_MAX]; memcpy(copy, m, (size_t)n);
@@ -582,14 +620,120 @@ static int play(const char *log, int hold)
   for (int i = 0; i < g_n; i++) if (g_inst[i].in_ok) printf("\"%s\": %d SysEx in all, notes and the like %ld, lost %u\n", g_inst[i].name,
                                                            g_inst[i].heard + g_inst[i].heard_before, (long)g_inst[i].shorts, (unsigned)glow_sx_lost(g_inst[i].sx));
   close_ports();
+  glow_pad_free(pad);
   timeEndPeriod(1);
   fclose(g_log);
   return problems ? 1 : 0;
 }
 
+/* ---- lights: a light for every key, for a person to try ------------------------------------------------------------- */
+static const char *lights_name(int s)
+{
+  static const char *N[] = { "not on", "asking for API mode", "sending the program", "waiting for its answer", "ON", "being let go", "FAILED" };
+  return s >= 0 && s < 7 ? N[s] : "?";
+}
+static void say_played(inst *x)                       /* and count anew */
+{
+  const LONG c = InterlockedExchange(&x->chans, 0);
+  int n = 0; for (int i = 0; i < 16; i++) n += (int)(c >> i & 1);
+  printf("    it sent: notes on %ld, off %ld, on %d channels; bends %ld (%ld to %ld); pressure %ld; slide %ld\n",
+         (long)InterlockedExchange(&x->on, 0), (long)InterlockedExchange(&x->off, 0), n, (long)InterlockedExchange(&x->bend, 0),
+         (long)InterlockedExchange(&x->low, 0), (long)InterlockedExchange(&x->high, 0), (long)InterlockedExchange(&x->press, 0),
+         (long)InterlockedExchange(&x->slide, 0));
+}
+static int lights(const char *log, int hold)
+{
+  enum { LISTEN, LINK, OWN, LOAD, REST, PLAY, OCTAVE, FINGERS, TRACK2, DRUMS, OVER };
+  static const char *DO[] = { 0, 0,
+    "1 of 7. The keyboard as it is, for comparison: play some notes, slide a finger along the keys, press harder, slide up a key.",
+    0,
+    "2 of 7. Our lights. Hands off: the notes of the scale coloured, C white, the others dark. No flicker?",
+    "3 of 7. Play single notes, then hold a chord and let go: each key lights as you press it, brighter when hit harder, then fades.",
+    "4 of 7. The octave buttons, up and down, and play after each: the pressed key is still the one that lights?",
+    "5 of 7. As in part 1: slide a finger along the keys, press harder, slide up a key.",
+    "6 of 7. Another sound: the resting colour changes. Play a little.",
+    "7 of 7. Drums: every key in its drum's colour. Play a little.", 0 };
+  static float l[480], r[480];
+  const glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) { printf("no engine\n"); return 2; }
+  g_log = fopen(log, "w");
+  if (!g_log) { printf("cannot write %s\n", log); return 2; }
+  setvbuf(stdout, 0, _IONBF, 0);
+  timeBeginPeriod(1);
+  g_t0 = timeGetTime();
+  int problems = open_ports(g), stage = LISTEN, was = -1;
+  inst *x = 0;
+  for (int i = 0; i < g_n && !x; i++) if (g_inst[i].kind == KEYS && g_inst[i].in_ok && g_inst[i].out_ok) x = &g_inst[i];
+  if (!x) { printf("no LUMI keyboard to try it on\n"); close_ports(); timeEndPeriod(1); fclose(g_log); return 2; }
+  printf("No sound will come from any of this. Seven parts, %d seconds each.\n", hold);
+  DWORD t_stage = 0, t_link = 0, played_ms = 0;
+  glow_view(g, 0);
+  g_plays = g;
+  while (stage != OVER) {
+    const DWORD ms = timeGetTime() - g_t0;
+    uint8_t m[GLOW_SX_MAX]; int len;
+    for (; played_ms < ms; played_ms += 10) glow_render(g, l, r, 480, 0);   /* what sounds, for the lights; heard by nobody */
+    for (int i = 0; i < g_n; i++)
+      while (g_inst[i].in_ok && (len = take(&g_inst[i], m, (int)sizeof m, stage == LISTEN)) > 0)
+        if (&g_inst[i] == x && stage != LISTEN) glow_keys_rx(x->k, m, len, ms);
+    if (stage != LISTEN) {
+      for (int s = 0; s < 8; s++) {
+        uint8_t out[GLOW_SX_MAX];
+        const int on = glow_keys_next(x->k, ms, out, (int)sizeof out);
+        if (on <= 0) break;
+        send(x, out, on, GATE_LIGHTS);
+      }
+      if (stage >= LOAD) glow_keys_tick(x->k, ms);    /* (before that it gets questions only: it is as a person left it) */
+      const int li = glow_keys_info(x->k, GLOW_KEYS_LIGHTS);
+      if (li != was) { was = li; note("lights: %s", lights_name(li)); }
+      x->state = glow_keys_state(x->k);
+    }
+    int next = 0;
+    if (stage == LISTEN) next = ms >= 1000u;
+    else if (stage == LINK) next = x->state == GLOW_KEYS_ON || ms - t_stage > 10000u;
+    else if (stage == LOAD) next = was == GLOW_LIGHTS_ON || was == GLOW_LIGHTS_FAIL || ms - t_stage > 30000u;
+    else next = ms - t_stage >= (DWORD)hold * 1000u;
+    if (!next) { Sleep(5); continue; }
+    if (stage == LINK) {
+      printf("linked: %s, firmware \"%s\"\n", state_name(x->state), glow_keys_version(x->k));
+      if (x->state != GLOW_KEYS_ON) { problems++; break; }
+      for (int j = 0; j < ITEMS; j++) note("found: setting %d = %ld", ITEM[j], (long)glow_keys_found(x->k, ITEM[j]));
+    } else if (stage == LOAD) {
+      printf("our program: %s after %.1f s, version %d, %d packets, %d sent again\n", lights_name(was), (double)(ms - t_link) / 1000.0,
+             glow_keys_info(x->k, GLOW_KEYS_LIGHTS_VERSION), glow_keys_info(x->k, GLOW_KEYS_PACKETS), glow_keys_info(x->k, GLOW_KEYS_RESENDS));
+      if (was != GLOW_LIGHTS_ON) { problems++; break; }
+    } else if (stage != LISTEN) {
+      say_played(x);
+      if (stage > LOAD) printf("    lights: %s; packets %d, sent again %d, not sent %d\n", lights_name(was), glow_keys_info(x->k, GLOW_KEYS_PACKETS),
+                               glow_keys_info(x->k, GLOW_KEYS_RESENDS), x->refused);
+      if (stage > LOAD && was != GLOW_LIGHTS_ON) problems++;
+    }
+    stage++; t_stage = ms;
+    if (stage == LINK) glow_keys_attach(x->k, ms);
+    if (stage == LOAD) { t_link = ms; glow_keys_lights(x->k, 1); }
+    if (stage == TRACK2 || stage == DRUMS) { const int t = stage == DRUMS ? 3 : 1; glow_view(g, t); glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, t, 0); }
+    if (DO[stage]) { printf("\n%s\n", DO[stage]); note("part %.6s", DO[stage]); }
+  }
+  g_plays = 0;
+  if (x->refused) problems++;
+  const int index = glow_keys_info(x->k, GLOW_KEYS_INDEX);
+  uint8_t out[32];
+  if (index >= 0) send(x, out, enc_command(index, 2, out), GATE_LIGHTS);   /* API mode off: ROLI's own program again */
+  pump(1000, 0);
+  printf("\nLet go: the keyboard should show its own lights again, and play as before.\n");
+  problems += put_back(x);
+  pump(6000, 0);
+  close_ports();
+  timeEndPeriod(1);
+  fclose(g_log);
+  printf(problems ? "%d things were not as they should be: LOG has them\n" : "all as it should be, as far as this tool can see\n", problems);
+  return problems ? 1 : 0;
+}
+
 static int self(void)                                 /* the gates on themselves: what may pass does, the rest does not */
 {
-  uint8_t m[32]; int bad = 0, n;
+  uint8_t m[GLOW_SX_MAX]; int bad = 0, n;       /* (the longest it frames here: a whole memory cleared, 91 bytes) */
   n = enc_topology(m); if (allowed_keys(m, n, 0) != 1 || allowed_pad(m, n) != 5) bad++;
   n = enc_sync(5, m); if (allowed_keys(m, n, 0) != 2 || allowed_keys(m, n, 1) != 2) bad++;
   n = enc_ask(3, GLOW_LUMI_MODE, m); if (allowed_keys(m, n, 0) != 3) bad++;
@@ -609,6 +753,16 @@ static int self(void)                                 /* the gates on themselves
   }
   n = enc_topology(m); m[n - 2] ^= 1; if (allowed_pad(m, n) || allowed_keys(m, n, 1)) bad++;   /* a wrong checksum */
   n = enc_topology(m); m[5] |= 0x40; if (allowed_pad(m, n) || allowed_keys(m, n, 1)) bad++;    /* a device's message */
+  n = enc_command(5, 0, m); if (allowed_lights(m, n) != 6 || allowed_keys(m, n, 1)) bad++;    /* a program: only in lights */
+  n = enc_clear(5, 1, KL_AREA, m); if (allowed_lights(m, n) != 6 || allowed_keys(m, n, 1)) bad++;
+  n = enc_set(5, GLOW_LUMI_MODE, 1, m); if (allowed_lights(m, n) != 4) bad++;
+  n = enc_set(5, GLOW_LUMI_BRIGHTNESS, 1, m); if (allowed_lights(m, n)) bad++;                /* and its settings no more than before */
+  for (unsigned i = 0; i < sizeof NEVER; i++) {
+    bw_t w = { { 0 }, 0, 0 };
+    bw_put(&w, NEVER[i], 7); bw_put(&w, 1, 9); n = bw_frame(5, &w, m);
+    if (allowed_lights(m, n)) bad++;
+  }
+  for (int cmd = 4; cmd < 8; cmd++) { bw_t w = { { 0 }, 0, 0 }; bw_put(&w, 0x01, 7); bw_put(&w, (uint32_t)cmd, 9); n = bw_frame(5, &w, m); if (allowed_lights(m, n)) bad++; }
   printf(bad ? "self: %d wrong\n" : "self: the gates hold\n", bad);
   return bad ? 1 : 0;
 }
@@ -622,6 +776,10 @@ int main(int argc, char **argv)
     const int hold = argc == 4 ? atoi(argv[3]) : 12;
     return play(argv[2], hold < 2 ? 2 : hold > 30 ? 30 : hold);
   }
-  printf("rolitap list | rolitap look LOG | rolitap play LOG [SECONDS] | rolitap self\n");
+  if ((argc == 3 || argc == 4) && !strcmp(argv[1], "lights")) {
+    const int hold = argc == 4 ? atoi(argv[3]) : 15;
+    return lights(argv[2], hold < 2 ? 2 : hold > 60 ? 60 : hold);
+  }
+  printf("rolitap list | rolitap look LOG | rolitap play LOG [SECONDS] | rolitap lights LOG [SECONDS] | rolitap self\n");
   return 2;
 }

@@ -40,5 +40,11 @@ const glow_engine *GLOW_NONNULL glow_ui_(const glow *GLOW_NONNULL g);
 int glow_view_(const glow *GLOW_NONNULL g);
 int glow_bend_(const glow *GLOW_NONNULL g);
 int glow_mpe_(const glow *GLOW_NONNULL g);
+int glow_oct_(const glow *GLOW_NONNULL g, int track);   /* (GS_TR_OCT too) */
+/* the newest picture of what plays (glue.c g_snap: 16 numbers, then GLOW_SNAP_VOICE a voice, first its track, its note
+   and, sixth, how loud it is). Taking it here leaves it new for glow_snapshot. Good until the next call of either. */
+#define GLOW_SNAP_VOICES 16
+#define GLOW_SNAP_VOICE 8
+const float *GLOW_NONNULL glow_snap_(glow *GLOW_NONNULL g);
 
 #endif

@@ -1,6 +1,8 @@
 #!/bin/sh
-# Build lfc (ROLI's own LittleFoot compiler and VM, from roli_blocks_basics, ISC) and compile AFTERGLOW GRID with it.
-#   sh pad/lfc/build.sh [workdir]      -> pad/afterglow-grid.bin (fails if it differs from the committed one, with CHECK=1)
+# Build lfc (ROLI's own LittleFoot compiler and VM, from roli_blocks_basics, ISC) and compile AFTERGLOW's
+# two programs with it: AFTERGLOW GRID (a Lightpad) and AFTERGLOW KEYS (a LUMI keyboard).
+#   sh pad/lfc/build.sh [workdir]      -> pad/afterglow-grid.bin, pad/afterglow-keys.bin (fails if one differs
+#                                         from the committed one, with CHECK=1)
 set -e
 here=$(cd "$(dirname "$0")" && pwd); pad=$(dirname "$here"); work=${1:-${TMPDIR:-/tmp}/ag-lfc}
 mkdir -p "$work"; cd "$work"
@@ -18,7 +20,11 @@ fi
 cp "$here/lfc.cpp" "$here/natives.inc" .
 g++ -std=c++17 -O1 -w -DNDEBUG=1 -DJUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 -DJUCE_STANDALONE_APPLICATION=1 -DJUCE_USE_CURL=0 \
     -IJUCE/modules -Iroli_blocks_basics/littlefoot -I. lfc.cpp juce_core.o -o lfc -lpthread -ldl
-cp "$pad/AfterglowGrid.littlefoot" .
-./lfc compile AfterglowGrid.littlefoot out.bin roli_blocks_basics/littlefoot/scripts/LittleFootLibrary | head -1
-if [ "${CHECK:-0}" = 1 ]; then cmp out.bin "$pad/afterglow-grid.bin" && echo "afterglow-grid.bin is up to date"; else cp out.bin "$pad/afterglow-grid.bin"; fi
+for each in AfterglowGrid:afterglow-grid AfterglowKeys:afterglow-keys; do
+  src=${each%%:*}.littlefoot bin=${each##*:}.bin
+  cp "$pad/$src" .
+  ./lfc compile "$src" out.bin roli_blocks_basics/littlefoot/scripts/LittleFootLibrary > out.txt
+  head -1 out.txt
+  if [ "${CHECK:-0}" = 1 ]; then cmp out.bin "$pad/$bin" && echo "$bin is up to date"; else cp out.bin "$pad/$bin"; fi
+done
 echo "lfc: $work/lfc"

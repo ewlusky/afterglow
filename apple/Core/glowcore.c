@@ -78,6 +78,8 @@ struct glow {
   /* ---- the screens' thread ---- */
   cmd_t *wait; size_t wait_n, wait_cap; /* the screen's events that found its queue full, in order */
   int snap_r;                           /* the picture the screens hold */
+  uint32_t snap_seq, snap_told;         /* how many they have held; the last one glow_snapshot gave */
+  int set_oct[4];                       /* every track's octave (GS_TR_OCT), and */
   int view, set_bend, set_mpe;          /* what the screens last set that the engine does not tell back: the track
                                            their grid shows, GS_BEND and GS_MPE (an instrument's driver follows them) */
   glow_sound *sounds;                   /* every sound this engine has and has not freed yet */
@@ -341,6 +343,7 @@ void glow_set(glow *g, int what, int a, float v)
   cmd_t c = { 0, what, a, 0, v, CMD_SET, 0, 0 };
   g->ui->g_set(what, a, v);
   if (what == GS_BEND) g->set_bend = (int)v; else if (what == GS_MPE) g->set_mpe = (int)v;
+  else if (what == GS_TR_OCT && a >= 0 && a < 4) g->set_oct[a] = (int)v;
   screen_put(g, &c);
 }
 float glow_get(const glow *g, int what, int a) { return g->ui->g_get(what, a); }
@@ -350,6 +353,7 @@ const glow_engine *glow_ui_(const glow *g) { return g->ui; }
 int glow_view_(const glow *g) { return g->view; }
 int glow_bend_(const glow *g) { return g->set_bend; }
 int glow_mpe_(const glow *g) { return g->set_mpe; }
+int glow_oct_(const glow *g, int track) { const int o = track >= 0 && track < 4 ? g->set_oct[track] : 0; return o < -2 ? -2 : o > 2 ? 2 : o; }   /* (as ag_play.c oct_of) */
 
 /* ---- a person's own sounds ---------------------------------------------------------------------------------------- */
 glow_sound *glow_sound_new(const uint8_t *sound, const uint8_t *zones, int nz, int ns)
@@ -711,12 +715,20 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
 }
 
 /* ---- for the screens -------------------------------------------------------------------------------------------- */
+const float *glow_snap_(glow *g)                       /* the newest picture, kept where it is */
+{
+  if (atomic_load_explicit(&g->snap_mid, memory_order_acquire) & SNAP_NEW) {
+    uint32_t was = atomic_exchange_explicit(&g->snap_mid, (uint32_t)g->snap_r, memory_order_acq_rel);
+    g->snap_r = (int)(was & 3u); g->snap_seq++;
+  }
+  return g->snap[g->snap_r];
+}
 int glow_snapshot(glow *g, float *out, int cap)
 {
   glow_pump(g);                                       /* (the screens ask every frame: what waited goes on its way) */
-  if (!(atomic_load_explicit(&g->snap_mid, memory_order_acquire) & SNAP_NEW)) return 0;
-  uint32_t was = atomic_exchange_explicit(&g->snap_mid, (uint32_t)g->snap_r, memory_order_acq_rel);
-  g->snap_r = (int)(was & 3u);
+  glow_snap_(g);
+  if (g->snap_told == g->snap_seq) return 0;
+  g->snap_told = g->snap_seq;
   int n = g->snap_len < cap ? g->snap_len : cap;
   if (n > 0) memcpy(out, g->snap[g->snap_r], (size_t)n * sizeof(float));
   return 1;
