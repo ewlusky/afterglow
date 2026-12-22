@@ -388,6 +388,17 @@ static void laws(void) {
     }
     free(l); free(rr); free(ol); free(orr);
   }
+  /* Chorus at Depth 0 (the code reader, rack-q1 statement 16): a click on the left is heard at once at half on the left,
+   * and comes back 1323 frames later (15 ms at 88.2 kHz) at 0.5 on both sides */
+  {
+    int n = 2000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    rack *r = with(88200, "Chorus", "VChorusS", "Depth=0 %;Spread=100 %");
+    l[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    snprintf(what, sizeof what, "Chorus Depth 0: a left click at once %.4f / %.4f, 1323 frames on %.4f / %.4f (0.5 / 0, 0.5 / 0.5)",
+             ol[0], orr[0], ol[1323], orr[1323]);
+    check(fabs(ol[0] - 0.5) < 1e-6 && fabs(orr[0]) < 1e-6 && fabs(ol[1323] - 0.5) < 1e-4 && fabs(orr[1323] - 0.5) < 1e-4, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
   /* the noise gate, as measured: it opens where the key's peak reaches 0.3318 x Threshold + 0.1 dB (-60: -19.8 dB) */
   {
     double rate = 88200; int n = (int)(0.5 * rate);

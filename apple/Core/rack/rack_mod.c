@@ -160,61 +160,79 @@ static void amber_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N, amber_start, amber_set, amber_run, 0 };
 
 /* ================================================================= Chorus ==================================== */
-/* Half the input on its own side, and four lines round 15 ms fed from the middle of the input ((L + R) / 2), each
- * swept by the one sine at Freq a quarter turn after the last and drifting slowly on its own. Measured 22 Dec 2026 on
- * its saw takes (each falling edge of a 33 Hz saw read as a click, 130 a take, at Freq 0.5, 1, 2 Hz and Depth 25, 50,
- * 100 %; one shared fit puts every line within 0.015 ms):
- *   delay = 15 ms - A sin(2 pi Freq t + k pi/2) + 2 A drift, never under 15 ms - 2 A; A = 0.93 ms x (Depth / 50)^3
- *   (0.116 ms at 25 %, 7.4 at 100 %); t the song's time when the sound leaves the line (the sine at its middle going
- *   down at song time 0, with every Freq);
- *   drift: a straight glide to a new goal every three turns of the sine, the turns counted from the song's start; the
- *   goals fall evenly between -1 and 1 (a 30 s take at 5 Hz: 200 goals, glides straight to 0.013); the four short
- *   takes share their first goals, a later 30 s render does not, so they are the original's own random numbers: the
- *   first four as the short takes have them, later ones from our own generator;
- *   sides (Spread s): line 0 L 1/4 (1 + s) R 1/4 (1 - s), line 2 the mirror; line 1 L 1/4 (1 + s/2) R 1/4 (1 - s/2),
- *   line 3 the mirror (1/2, 3/8, 1/8 at 100 %, all 1/4 at 0 %); a left-only input is heard on both sides. */
+/* As the code reader read it (rack-q1 statements 16 and 17; its model nulls the sines at -85 to -104 dB), which is the
+ * law we had measured on saw edges (straight glides to new goals every three turns, the sine on the song's clock):
+ *   - one mono line, (L + R) / 2, read by Lagrange's cubic at four delays of 1323 - x_i d frames (88.2 kHz: 15 ms);
+ *     d = 1323 Depth^3 through a one-pole of step 2 pi / 88200 (1 Hz), from 0 at the start;
+ *   - x1 = P1 + sin / 2, x2 = P2 + cos / 2, x3 = P3 - cos / 2, x4 = P4 - sin / 2, held to -1.99 .. 0.99, the sine's
+ *     turn counted at Freq from the song's start, stepped before use;
+ *   - P glide straight to goals: at a start 4 draws of the original's random counter are the goals and the next 4 where
+ *     the P begin; a second count at a third of the turn's step draws 4 new goals each time it reaches 1, and each
+ *     frame P goes (step / 3)(goal - where it was at the draw). The counter is never started again: two starts had
+ *     gone before the lab's takes, so their stream begins at draw 16 (here too: any start would do in an app);
+ *   - A = y1 + 0.75 y2 + 0.25 y3, B = y4 + 0.75 y3 + 0.25 y2, s = (1 - Spread) / 2: wet left = (s B + (1 - s) A + L) / 2,
+ *     wet right = (s A + (1 - s) B + R) / 2.
+ * Every count is in 32-bit numbers that round down. */
 enum { H_WET, H_FREQ, H_DEPTH, H_SPREAD, H_N };
 static const rk_ctl chorus_ctl[H_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 1, NULL }, PCT("Depth", 50), PCT("Spread", 100) };
-#ifndef CH_MID
-#define CH_MID 15.0          /* ms */
+#ifndef CH_DRAW0
+#define CH_DRAW0 16
 #endif
-#ifndef CH_SWING
-#define CH_SWING 0.93        /* ms at Depth 50 % */
+#ifndef CH_EARLY
+#define CH_EARLY 1      /* frames before the song's start that the counts begin (as BitCrusher's and DirtyDAC's) */
 #endif
-#ifndef CH_PLACE
-#define CH_PLACE -0.0187     /* the sine's place at song time 0, beyond its own going down (rad) */
-#endif
-#define CH_GOALS 4
-static const float ch_goal[4][CH_GOALS] = { { 0.192f, 0.682f, -0.474f, -0.846f }, { 0.393f, -0.995f, -0.841f, -0.837f },
-                                            { 0.996f, 0.196f, 0.345f, -0.779f }, { -0.848f, -0.780f, -0.180f, -0.358f } };
-static double ch_goal_at(int k, long n) {
-  if (n < 0) n = 0;
-  if (n < CH_GOALS) return ch_goal[k][n];
-  uint32_t h = (uint32_t)n * 2654435761u ^ (uint32_t)(k + 1) * 2246822519u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
-  return (h & 0xffffff) / (double)0x800000 - 1.0;
-}
-typedef struct { rk_dl d; double t, f, swing, g[4][2]; int placed; } chorus_st;
+typedef struct {
+  rk_dl d; float t, inc, c2, dep, dep_to, P[4], goal[4], from[4], pinc[4]; double spread, frames; uint32_t x; int placed;
+} chorus_st;
 RK_FITS(chorus_st);
-static void chorus_set(rk_place *p) {
-  chorus_st *s = RK_ST_OF(chorus_st, p); double sp = rk_clamp(p->v[H_SPREAD] / 100.0, 0, 1), dp = rk_clamp(p->v[H_DEPTH] / 50.0, 0, 2);
-  static const double lean[4] = { 1.0, 0.5, -1.0, -0.5 };
-  s->f = rk_clamp(p->v[H_FREQ], 0.001, 20); s->swing = CH_SWING * dp * dp * dp;
-  for (int k = 0; k < 4; k++) { s->g[k][0] = 0.25 * (1.0 + lean[k] * sp); s->g[k][1] = 0.25 * (1.0 - lean[k] * sp); }
+static inline double ch_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194304.0 - 1.0; *x = *x * 196314163u + 907633515u; return d; }
+static void ch_aim(chorus_st *s) {   /* each P's step to its goal, from where it is, over what is left of the count */
+  double left = 1.0 - s->c2;
+  for (int k = 0; k < 4; k++) s->pinc[k] = rk_down32((double)s->inc / 3.0 * (s->goal[k] - s->P[k]) / (left > 1e-9 ? left : 1e-9));
 }
-static void chorus_start(rk_place *p) { chorus_st *s = RK_ST_OF(chorus_st, p); line_take(p, &s->d, 0.035); s->placed = 0; chorus_set(p); }
+static void chorus_set(rk_place *p) {
+  chorus_st *s = RK_ST_OF(chorus_st, p); double dp = rk_clamp(p->v[H_DEPTH] / 100.0, 0, 1);
+  float inc = rk_down32(rk_clamp(p->v[H_FREQ], 0.001, 20) / p->rate);
+  s->spread = rk_clamp(p->v[H_SPREAD] / 100.0, 0, 1); s->dep_to = rk_down32(1323.0 * p->rate / 88200.0 * dp * dp * dp);
+  if (inc != s->inc) { s->inc = inc; if (s->placed) ch_aim(s); }
+}
+static void chorus_begin(chorus_st *s) {   /* a start: the counts from nought, 4 goals and 4 places drawn */
+  s->x = 4277009102u;
+  for (int i = 0; i < CH_DRAW0; i++) ch_draw(&s->x);
+  for (int k = 0; k < 4; k++) s->goal[k] = (float)ch_draw(&s->x);
+  for (int k = 0; k < 4; k++) s->P[k] = (float)ch_draw(&s->x);
+  s->t = 0; s->c2 = 0; s->dep = 0; ch_aim(s);
+}
+/* one frame of the counts: the turn, the goals' count, the glides and Depth's one-pole */
+static inline void ch_step(chorus_st *s, double a) {
+  s->t = rk_down32((double)s->t + s->inc); if (s->t >= 1.0f) s->t -= 1.0f;
+  s->c2 = rk_down32((double)s->c2 + s->inc / 3.0);
+  if (s->c2 >= 1.0f) {
+    s->c2 -= 1.0f;
+    for (int k = 0; k < 4; k++) s->goal[k] = (float)ch_draw(&s->x);
+    ch_aim(s);
+  }
+  for (int k = 0; k < 4; k++) s->P[k] = rk_down32((double)s->P[k] + s->pinc[k]);
+  s->dep = rk_down32((double)s->dep + rk_down32(a * ((double)s->dep_to - s->dep)));
+}
+static void chorus_start(rk_place *p) { chorus_st *s = RK_ST_OF(chorus_st, p); line_take(p, &s->d, 0.05); s->placed = 0; s->inc = -1; chorus_set(p); }
 static void chorus_run(rk_place *p, float *l, float *r, int n) {
-  chorus_st *s = RK_ST_OF(chorus_st, p); double fr = p->rate / 1000.0, dt = 1.0 / p->rate, a = s->swing, low = fmax(CH_MID - 2.0 * a, 0.05);
-  if (p->jumped || !s->placed) { s->t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; s->placed = 1; }
-  for (int i = 0; i < n; i++) {   /* the wave read when the sound leaves the line (reading it earlier judged worse) */
-    double th = TWO_PI * fmod(s->f * s->t, 1.0) + CH_PLACE, sn = sin(th), cs = cos(th), wave[4] = { sn, cs, -sn, -cs };
-    double seg = s->f * s->t / 3.0; long m = (long)floor(seg); double fm = seg - (double)m, ol = 0.5 * l[i], orr = 0.5 * r[i];
+  chorus_st *s = RK_ST_OF(chorus_st, p); double a = TWO_PI / p->rate, mid = 1323.0 * p->rate / 88200.0, sp = 0.5 - 0.5 * s->spread;
+  if (p->jumped || !s->placed) {   /* everything counts from the song's start */
+    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; long to = (t > 0 ? lround(t * p->rate) : 0) + CH_EARLY;
+    chorus_begin(s); s->placed = 1;
+    if (to > (1L << 24)) to = 1L << 24;
+    for (long i = 0; i < to; i++) ch_step(s, a);
+  }
+  for (int i = 0; i < n; i++) {
+    double sn, cs, y[4], A, B, x[4];
+    ch_step(s, a);
+    sn = sin(TWO_PI * s->t); cs = cos(TWO_PI * s->t);
+    x[0] = s->P[0] + 0.5 * sn; x[1] = s->P[1] + 0.5 * cs; x[2] = s->P[2] - 0.5 * cs; x[3] = s->P[3] - 0.5 * sn;
+    for (int k = 0; k < 4; k++) y[k] = rk_dl_lag(&s->d, mid - rk_clamp(x[k], -1.99, 0.99) * s->dep);
+    A = y[0] + 0.75 * y[1] + 0.25 * y[2]; B = y[3] + 0.75 * y[2] + 0.25 * y[1];
     rk_dl_put(&s->d, 0.5f * (l[i] + r[i]));
-    for (int k = 0; k < 4; k++) {
-      double drift = ch_goal_at(k, m) * (1.0 - fm) + ch_goal_at(k, m + 1) * fm;
-      double d = CH_MID - a * wave[k] + 2.0 * a * drift, y = rk_dl_herm(&s->d, (d < low ? low : d) * fr + 1.0);   /* + 1: the frame just put is 1 back */
-      ol += s->g[k][0] * y; orr += s->g[k][1] * y;
-    }
-    l[i] = (float)ol; r[i] = (float)orr; s->t += dt;
+    { double L = l[i], R = r[i]; l[i] = (float)(0.5 * (sp * B + (1 - sp) * A + L)); r[i] = (float)(0.5 * (sp * A + (1 - sp) * B + R)); }
   }
 }
 const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start, chorus_set, chorus_run, 0 };
