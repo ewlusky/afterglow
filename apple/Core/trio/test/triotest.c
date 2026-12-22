@@ -183,9 +183,22 @@ int main(void) {
     x = play("AmpMode=Exp;AmpR=1 s", 72, 0.1, 0.5, 2.0, 0); top = part(x, C5, 0.45, 20);
     d = 20 * log10(part(x, C5, 0.5 + 0.5, 8) / top);
     check(fabs(d + 16.16) < 0.3, "Exp release is 16.2 dB down half way", "LAW env Exp", d);
-    x = play("AmpMode=Natural;AmpS=10 %;AmpD=100 ms", 72, 0.1, 1.8, 2.0, 0); top = part(x, C5, 0.105, 4);
-    d = part(x, C5, 0.1025 + 0.05, 4) / top;
-    check(fabs(d - 0.5105) < 0.01, "Natural decay to 10 % goes along the straight way's 90 ms", "LAW env sustain", d);
+    /* the code reader's numbers (trio-lab `questions/cypher2-q7-answer.md`): the curves, and the blocks of the take
+       `env Natural sustain 10` (A 2.5 ms, D 100 ms, S 10 %), whose first seven after the key are cut as below */
+    { static const double Q[4] = { 0.05, 0.25, 0.5, 0.75 }, X[5] = { 0.05, 0.25, 0.5, 1, 1.5 };
+      static const double RISE[3][4] = { { 0.0682, 0.3646, 0.75, 0.9271 }, { 0.2710, 0.8750, 1, 1 }, { 0.1555, 0.6078, 0.8875, 0.9859 } };
+      static const double FALL[3][5] = { { 0.9567, 0.7604, 0.5, 0.1667, 0.0833 }, { 0.9269, 0.6699, 0.4219, 0.1250, 0.0156 }, { 0.8643, 0.4467, 0.1547, 0.0125, 0.0016 } };
+      static const int M[3] = { EM_NATURAL, EM_CUBIC, EM_EXP }, L[7] = { 64, 64, 64, 64, 64, 46, 30 };
+      static const double B[7] = { 0.42686, 0.81457, 0.97916, 1, 0.99391, 0.98949, 0.98659 };
+      double worst = 0; tr_env e;
+      for (int m = 0; m < 3; m++) {
+        for (int i = 0; i < 4; i++) worst = fmax(worst, fabs(tr_env_rise(M[m], Q[i], 0) - RISE[m][i]));
+        for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(tr_env_fall(M[m], X[i]) - FALL[m][i]));
+      }
+      check(worst < 0.00006, "the envelope's shapes give the reader's rises and falls", "LAW env shapes", worst);
+      memset(&e, 0, sizeof e); tr_env_gate(&e, 1, 0); worst = 0;
+      for (int i = 0; i < 7; i++) { tr_env_run(&e, L[i] / 88200.0, 0.0025, 0.1, 0.1, 1); worst = fmax(worst, fabs(e.y[EM_NATURAL] - B[i])); }
+      check(worst < 0.000006, "a block at a time, the top at a block's end, the decay from the next", "LAW env blocks", worst); }
   }
   /* LAW ramp clock, LAW ramp trans, LAW maths, LAW slot past the end, LAW curve (trio_move.h, trio.c): a sine moved by a
    * +12 st slot, its pitch read as the slot's way (octaves) */
@@ -212,8 +225,8 @@ int main(void) {
     /* the LFO gives the code reader's numbers (trio-lab `questions/cypher2-q4-answer.md`, its last tables) */
     { static const double W[5] = { -0.9, -0.5, 0, 0.25, 0.9 }, K[5] = { -19.85055, -3.51651, 0.01, 1.50655, 19.85055 };
       static const double T[5] = { 0.1, 0.25, 0.5, 0.75, 0.9 }, V[5][5] = { { 0.7474, 0.9679, 0.9990, 1, 1 },
-        { 0.2370, 0.5, 0.7718, 0.9196, 0.9736 }, { 0.0997, 0.2494, 0.4991, 0.7493, 0.8997 },
-        { 0.0598, 0.1620, 0.3724, 0.6454, 0.8470 }, { 0, 0, 0.0010, 0.0321, 0.2526 } };
+        { 0.2371, 0.4999, 0.7718, 0.9196, 0.9736 }, { 0.1001, 0.2504, 0.5012, 0.7524, 0.9033 },
+        { 0.0599, 0.1620, 0.3724, 0.6456, 0.8469 }, { 0, 0, 0.0010, 0.0321, 0.2526 } };
       double worst = 0;
       for (int i = 0; i < 5; i++) {
         double k = tr_lfo_k(W[i]); worst = fmax(worst, fabs(k - K[i]) / 100);
@@ -240,8 +253,8 @@ int main(void) {
       static const double WANT[4][7][2] = {
         { { 0, 0 }, { 0.9916, 0.1493 }, { -0.5147, 0.9616 }, { 0.9884, 0.8665 }, { -0.9889, -0.1915 }, { 0.8427, -0.4172 }, { -0.6588, 0.8949 } },
         { { 0.2749, 0.3276 }, { 0.5598, 0.4248 }, { 0.6672, 0.6326 }, { 0.9144, 0.8821 }, { 1.0472, 1.0577 }, { 0.8366, 0.8241 }, { 0.8978, 0.8671 } },
-        { { 0.2108, -0.0120 }, { 0.2941, -0.0440 }, { 0.2751, 0.4502 }, { 0.3152, 0.7180 }, { 0.2228, 0.6631 }, { 0.0428, 0.1257 }, { -0.1725, -0.2363 } },
-        { { 0.4241, 0.1386 }, { 0.5623, 0.7871 }, { 0.0209, 0.8801 }, { 0.1427, -0.1157 }, { -0.2055, 0.1548 }, { -0.0140, -0.3238 }, { 0.2550, 0.8560 } } };
+        { { 0.2102, -0.0113 }, { 0.2943, -0.0458 }, { 0.2751, 0.4492 }, { 0.3151, 0.7180 }, { 0.2232, 0.6655 }, { 0.0433, 0.1256 }, { -0.1718, -0.2360 } },
+        { { 0.4259, 0.1392 }, { 0.5605, 0.7896 }, { 0.0231, 0.8798 }, { 0.1392, -0.1196 }, { -0.2023, 0.1562 }, { -0.0175, -0.3234 }, { 0.2587, 0.8559 } } };
       double worst = 0, f = tr_lfo_rate(100, 88200), adv = f * 64 / 88200, k = tr_lfo_k(0);
       for (int m = 0; m < 4; m++) {
         tr_lfo l; int j = 0;
@@ -255,10 +268,10 @@ int main(void) {
     /* Tri-S, a Saw-Up sub at 3 times, 5 Hz, Swing 50 %, Width -50 %, Phase 90, blocks of 64, a restart in block 0 */
     { static const int B[4] = { 0, 100, 300, 699 };
       static const double WANT[4][LO_N] = {        /* main, 90, 120, 180, 240, 270, sub, sub 90 */
-        { 0.3089, 0.0000, -0.1191, -0.4801, -0.8995, -0.4380, -1.0000, -0.1544 },
-        { -0.9438, -0.2227, 0.1585, 0.8655, -0.0733, -0.2152, 0.9291, -0.4526 },
-        { 0.9051, -0.1418, -0.2344, -0.4715, -0.7997, -0.9916, -0.8937, 0.2662 },
-        { -0.5634, -0.8420, -0.5701, 0.1261, 0.9103, 0.2976, 0.5072, 0.8879 } };
+        { 0.3089, 0.0000, -0.1192, -0.4801, -0.8996, -0.4379, -1.0000, -0.1545 },
+        { -0.9439, -0.2226, 0.1588, 0.8655, -0.0733, -0.2153, 0.9291, -0.4525 },
+        { 0.9049, -0.1419, -0.2345, -0.4715, -0.7999, -0.9916, -0.8938, 0.2662 },
+        { -0.5635, -0.8421, -0.5701, 0.1264, 0.9104, 0.2972, 0.5072, 0.8878 } };
       double worst = 0, adv = tr_lfo_rate(5, 88200) * 64 / 88200, k = tr_lfo_k(-0.5); tr_lfo l; int j = 0;
       tr_lfo_load(&l); tr_lfo_restart(&l);
       for (int b = 0; b <= 699; b++) {

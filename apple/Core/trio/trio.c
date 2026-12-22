@@ -317,8 +317,8 @@ static double seconds(const trio *t, int p, const double *V) { (void)t; return V
 
 static void gate_all(trio *t, tr_voice *v, int first_key) {
   const double *N = t->nat0;
-  static const int EG[3] = { P_Env1Gate, P_Env2Gate, P_AmpGate };
-  for (int e = 0; e < 3; e++) { int g = (int)N[EG[e]]; if (g != G_MONO || first_key) tr_env_gate(&v->env[e], 1); }
+  static const int EG[3] = { P_Env1Gate, P_Env2Gate, P_AmpGate }, EL[3] = { P_Env1Loop, P_Env2Loop, P_AmpLoop };
+  for (int e = 0; e < 3; e++) { int g = (int)N[EG[e]]; if (g != G_MONO || first_key) tr_env_gate(&v->env[e], 1, N[EL[e]] != 0); }
   /* LAW LFO restarts (statements 8 and 9): Poly, PolyOn and PolyKey on the voice's own key, Mono on the first key
      when none is down, Song and the gates by a source never on a key. One for all: every voice takes voice 1's LFO,
      so with Poly only voice 1's keys restart it */
@@ -368,7 +368,7 @@ static void lfo_look(trio *t, tr_voice *v, double dt) {
     sv[S0 + 8] = L->oldv[LO_MAIN] < 0.5 ? 1.f : 0.f;
   }
 }
-static void voice_look(trio *t, tr_voice *v, double dt, double dta) {
+static void voice_look(trio *t, tr_voice *v, double dt) {
   const tr_patch *pt = &t->patch; float *sv = v->sv; double *V = v->val; const double *N = t->nat0;
   int ch = v->ch & 15, U = (int)N[P_UnisonCount];
   /* LAW slots on the sources (the real "BR" brass preset: a lift that lengthens the amp's release was not heard at
@@ -406,11 +406,11 @@ static void voice_look(trio *t, tr_voice *v, double dt, double dta) {
   v->drift += (v->driftto - v->drift) * (float)(dt / 2.0); sv[S_DRIFT] = v->drift;
   /* envelopes: every shape at once, Mode picks the main one */
   {
-    static const int EA[3] = { P_Env1A, P_Env2A, P_AmpA }, EM[3] = { P_Env1Mode, P_Env2Mode, P_AmpMode }, EL[3] = { P_Env1Loop, P_Env2Loop, P_AmpLoop };
+    static const int EA[3] = { P_Env1A, P_Env2A, P_AmpA }, EM[3] = { P_Env1Mode, P_Env2Mode, P_AmpMode };
     static const int ES[3] = { S_ENV1, S_ENV2, S_AMPENV };
     for (int e = 0; e < 3; e++) {
       int a = EA[e], m = (int)N[EM[e]];
-      tr_env_run(&v->env[e], e == 2 ? dta : dt, seconds(t, a, V), seconds(t, a + 1, V), V[a + 2], seconds(t, a + 3, V), N[EL[e]] != 0);
+      tr_env_run(&v->env[e], dt, seconds(t, a, V), seconds(t, a + 1, V), V[a + 2], seconds(t, a + 3, V));
       sv[ES[e]] = (float)v->env[e].y[m < 0 || m >= EM_COUNT ? 0 : m];
       for (int k = 0; k < EM_COUNT; k++) sv[ES[e] + 1 + k] = (float)v->env[e].y[k];
     }
@@ -466,7 +466,7 @@ static void voice_look(trio *t, tr_voice *v, double dt, double dta) {
 }
 
 /* the numbers the sound runs on, from the controls as they stand now. n: voice-rate samples until the next look */
-static void voice_set(trio *t, tr_voice *v, int n, int na, int jump) {
+static void voice_set(trio *t, tr_voice *v, int n, int jump) {
   const double *V = v->val; double osr = t->rate * t->os;
   static const int SCALE[3] = { P_Osc1Scale, P_Osc2Scale, P_Osc3Scale }, KEY[3] = { P_Osc1Key, P_Osc2Key, P_Osc3Key }, BEAT[3] = { P_Osc1Beat, P_Osc2Beat, P_Osc3Beat };
   static const int WAVE[3] = { P_Osc1Wave, P_Osc2Wave, P_Osc3Wave }, BLEND[3] = { P_Osc1Blend, P_Osc2Blend, P_Osc3Blend }, MIX[3] = { P_Osc1Mix, P_Osc2Mix, P_Osc3Mix };
@@ -505,7 +505,7 @@ static void voice_set(trio *t, tr_voice *v, int n, int na, int jump) {
     double pan = tr_clamp(V[P_Pan], -1, 1), lev = tr_clamp(V[P_Level], 0, 100) * LAW_OUT;
     float l = (float)(lev * (pan > 0 ? 1 - pan : 1)), r = (float)(lev * (pan < 0 ? 1 + pan : 1));
     v->lvl[0] = l; v->lvl[1] = r;
-    if (jump) { v->amp = amp; v->damp = 0; } else v->damp = (amp - v->amp) / na;
+    if (jump) { v->amp = amp; v->damp = 0; } else v->damp = (amp - v->amp) / n;
     for (int p = 0; p < 2; p++) {
       /* LAW cutoff (statement 24, measured on `filter/KIND L4 cutoff N`): 261.63 Hz times the filter's Scale, raised by
        * Key % of (key - 60) semitones; with Link on also by VCF 1+2 and the two envelopes times their depths */
@@ -654,7 +654,7 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
       v->wait = (t->fresh ? LAW_WAIT_FIRST : LAW_WAIT) * t->rate * TR_OS;
     }
     memcpy(v->val, t->nat0, sizeof v->val);
-    v->slots_ok = 0; voice_look(t, v, 0, 0); v->first = 1; voice_look(t, v, 0, 0); voice_set(t, v, 1, 1, 1);
+    v->slots_ok = 0; voice_look(t, v, 0); v->first = 1; voice_look(t, v, 0); voice_set(t, v, 1, 1);
   }
 }
 void trio_note_on(trio *t, int ch, int key, double strike) {
@@ -693,7 +693,7 @@ void trio_note_off(trio *t, int ch, int key, double lift) {
     for (int u = 0; u < U; u++) {
       tr_voice *v = &t->v[g * U + u];
       v->held = 0; v->lift = (float)tr_clamp(lift, 0, 1);
-      for (int e = 0; e < 3; e++) tr_env_gate(&v->env[e], 0);
+      for (int e = 0; e < 3; e++) tr_env_gate(&v->env[e], 0, 0);
     }
     if (t->nheld > 0) t->nheld--;
     return;
@@ -711,41 +711,23 @@ static int block_len(const trio *t, int cut) {
   if (at - t->song < n) n = (int)(at - t->song);
   return n < cut ? n : cut;
 }
-/* LAW amp steps (the amp group's envelope takes: worked out once a 64-sample block, their corners came out 0.07 dB
- * further from theirs in the spectrum than at 16): within a block the amp's envelope moves on its own, every
- * TR_AMPSTEP frames, the block's settings and slots held */
-#ifndef TR_AMPSTEP
-#define TR_AMPSTEP 8
-#endif
-static void amp_step(trio *t, tr_voice *v, int frames) {
-  const double *V = v->val, *N = t->nat0; int m = (int)N[P_AmpMode];
-  tr_env *e = &v->env[2]; float amp;
-  tr_env_run(e, frames / t->rate, V[P_AmpA], V[P_AmpA + 1], V[P_AmpA + 2], V[P_AmpA + 3], N[P_AmpLoop] != 0);
-  amp = (float)(tr_clamp(V[P_Amp], 0, 100) * e->y[m < 0 || m >= EM_COUNT ? 0 : m]);
-  v->damp = (amp - v->amp) / (frames * TR_OS);
-}
 /* up to room frames (at most 64) of the four buses, within the block under way or a new one; cut: frames to the next
  * cut. Returns the frames made */
 static int run(trio *t, float *const out[4], int room, int cut) {
-  int n, n2, step;
+  int n, n2;
   if (t->phase == 0) {
     double dt;
-    t->blen = block_len(t, cut); dt = t->blen / t->rate; step = t->blen < TR_AMPSTEP ? t->blen : TR_AMPSTEP;
+    t->blen = block_len(t, cut); dt = t->blen / t->rate;
     /* voice 1's LFOs run while it is silent too (statement 9) */
     if (!t->v[0].active) { memcpy(t->v[0].val, t->nat0, sizeof t->v[0].val); lfo_look(t, &t->v[0], dt); }
     for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active) {
       tr_voice *v = &t->v[i];
       memcpy(v->val, t->nat0, sizeof v->val);
-      voice_look(t, v, dt, step / t->rate); voice_set(t, v, t->blen * TR_OS, step * TR_OS, 0);
+      voice_look(t, v, dt); voice_set(t, v, t->blen * TR_OS, 0);
       if (!v->held && tr_env_quiet(&v->env[2], (int)t->nat0[P_AmpMode])) v->active = 0;
     }
   }
-  else if (t->phase % TR_AMPSTEP == 0) {
-    step = t->blen - t->phase < TR_AMPSTEP ? t->blen - t->phase : TR_AMPSTEP;
-    for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active) amp_step(t, &t->v[i], step);
-  }
   n = t->blen - t->phase;
-  if (n > TR_AMPSTEP - t->phase % TR_AMPSTEP) n = TR_AMPSTEP - t->phase % TR_AMPSTEP;
   if (n > room) n = room;
   n2 = n * TR_OS;
   for (int b = 0; b < 4; b++) memset(t->bus[b], 0, sizeof(float) * (size_t)n2);
