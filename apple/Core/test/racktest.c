@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -267,22 +267,26 @@ static void laws(void) {
     check(fabs(ol[0] - 0.5) < 1e-6 && fabs(orr[0]) < 1e-6 && fabs(ol[at] - 0.5) < 1e-4 && fabs(orr[at] - 0.5) < 1e-4, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
-  /* the shifter's quarter turn (Niemitalo's eight numbers): within a degree of 90 from 0.002 to 0.49 of the rate */
+  /* the shifter's quarter turn, as measured on the original: 68.5 degrees at 1 kHz, 24 at C4, 9.4 at 100 Hz (88.2 kHz),
+   * within half a degree of 90 from 0.035 to 0.465 of the rate, and both rows all-passes (size 1) */
   {
-    double worst = 0, low = 1e9, high = 0;
-    for (double f = 0.002; f < 0.49; f *= 1.07) {
-      double m[33] = { 0 }, a, b, aa = 0, bb = 0, ab = 0;
-      for (int i = 0; i < 20000; i++) {
+    double worst = 0, low = 1e9, high = 0, at[3] = { 0 }, hz[3] = { 1000, 261.6256, 100 };
+    for (int k = -3; k < 40; k++) {
+      double f = k < 0 ? hz[k + 3] / 88200 : 0.035 * pow(1.07, k), m[32] = { 0 }, a, b, aa = 0, bb = 0, ab = 0;
+      if (f > 0.465) break;
+      for (int i = 0; i < 40000; i++) {
         rk_quarter_turn(m, cos(2 * 3.14159265358979 * f * i), &a, &b);
-        if (i >= 10000) { aa += a * a; bb += b * b; ab += a * b; }
+        if (i >= 20000) { aa += a * a; bb += b * b; ab += a * b; }
       }
       { double ang = acos(ab / sqrt(aa * bb)) * 180 / 3.14159265358979, size = sqrt(bb / aa);
+        if (k < 0) { at[k + 3] = ang; continue; }
         if (fabs(ang - 90) > worst) worst = fabs(ang - 90);
         if (size < low) low = size;
         if (size > high) high = size; }
     }
-    snprintf(what, sizeof what, "FreqShift's quarter turn: within 1 degree (%.3f) and 0.5 %% in size (%.4f to %.4f)", worst, low, high);
-    check(worst < 1.0 && low > 0.995 && high < 1.005, what);
+    snprintf(what, sizeof what, "FreqShift's quarter turn as measured: %.2f / %.2f / %.2f degrees at 1 kHz / C4 / 100 Hz, within %.3f of 90 above, sizes %.4f to %.4f",
+             at[0], at[1], at[2], worst, low, high);
+    check(fabs(at[0] - 68.53) < 0.1 && fabs(at[1] - 23.99) < 0.1 && fabs(at[2] - 9.40) < 0.1 && worst < 0.5 && low > 0.999 && high < 1.001, what);
   }
   /* the noise gate, as measured: it opens where the key's peak reaches 0.3318 x Threshold + 0.1 dB (-60: -19.8 dB) */
   {

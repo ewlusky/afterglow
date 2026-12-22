@@ -63,8 +63,12 @@ Every rate goes as Speed / 50 %, and the waves run on the song's clock (their pl
 rate as if they set out at song time 0), so `rack_song` places them and they count on by themselves. The NoiseGate
 opens where its key's peak reaches 0.3318 x Threshold + 0.1 dB (a third of the written scale), and its gain and its
 detector both fall 54.4 dB in the written Release. The ring modulator's wave is at 0.5 and set out 0.917 s before the
-song's start; the frequency shifter moves a tone by C4 x (2^(st/12) - 1) Hz either way and keeps a mirror line 3.7 dB
-under it.
+song's start; the frequency shifter moves a tone by C4 x (2^(st/12) - 1) Hz either way. Its quarter turn, read as
+poles and zeros from a saw at 0 st (-81 dB), is two rows of three all-passes in z^-2, one row a frame later than the
+other (a half-band pair): a true quarter turn only from about 3 kHz up and 24 degrees at C4, which is why a low
+tone keeps a strong mirror line. Its wave stands an eighth of a turn in at song time 0, so at 0 st the output is half
+of each row (those takes null at -84 dB). Open: the wave's speed is off by a few hundredths of a Hz at some Pitches
+(+0.036 at +1 st), as if the original rounds somewhere; it costs the +-1 st takes most (-10 and -16 dB).
 
 The Chorus is read the same way, more finely: each falling edge of the saw is a click, deconvolved by the dry
 take's own edge, so every 30 ms shows four lines round 15 ms beside half the input. The four share one sine at Freq,

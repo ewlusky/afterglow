@@ -367,60 +367,61 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
 /* ================================================================= FreqShift ================================= */
 /* Every part of the sound moved by the same number of Hz: the sound and a copy a quarter turn ahead of it, each times
  * a quarter-turn pair of a slow wave, added (single-sideband modulation; H. Bode and R. Moog, "A High-Accuracy
- * Frequency Shifter for Professional Audio Applications", JAES 1972). The quarter-turn copy comes from two rows of
- * four all-passes; their eight numbers are O. Niemitalo's ("Hilbert transform", yehar.com), and racktest proves the
- * quarter turn they give instead of trusting them. */
+ * Frequency Shifter for Professional Audio Applications", JAES 1972).
+ * Measured (cross-spectrum of a saw take at 0 st, fitted as poles and zeros to -81 dB): the quarter turn comes from
+ * two rows of three all-passes y = c (x + y'') - x'' at the effect's rate, the first row heard two frames late and
+ * the second one frame, the shape of a half-band polyphase pair (M. Valenzuela and A. Constantinides, IEE Proc. G
+ * 1983). Its quarter turn holds only from about 3 kHz up (68 degrees at 1 kHz, 9 at 100 Hz), so low notes leave a
+ * strong mirror line: that is the original's sound. At 0 st the wave stands an eighth of a turn in, which makes the
+ * output half of each row. */
 enum { S_WET, S_PITCH, S_AMP, S_N };
 static const rk_ctl freqshift_ctl[S_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, 0, NULL }, { "Amp", RK_DB, RT_DBOO, -60, 12, 0, NULL } };
 #ifndef SHIFT_P0
-#define SHIFT_P0 0.875   /* LAW: best for the group (-7 dB); one place does not fit every Pitch */
+#define SHIFT_P0 0.125   /* measured: an eighth of a turn at song time 0 (every 0 st take -84 dB) */
 #endif
-/* measured: the original's mirror line is only 3.7 dB under the wanted one (0.589 and 0.382 of the input): it is
- * mostly the input times the wave, with a fifth of the quarter-turn copy */
-#define SHIFT_A 0.971
-#define SHIFT_B 0.207
-typedef struct { double q[2][33], ph, inc, amp; int placed, still; } shift_st;
+#ifndef SHIFT_T0
+#define SHIFT_T0 -3.8e-5  /* measured: the wave stands where it would 3.4 frames earlier (five takes, -36 to +24 st) */
+#endif
+typedef struct { double q[2][32], ph, inc, amp; int placed; } shift_st;
 RK_FITS(shift_st);
-static const double quarter_a[4] = { 0.6923878, 0.9360654322959, 0.9882295226860, 0.9987488452737 };
-static const double quarter_b[4] = { 0.4021921162426, 0.8561710882420, 0.9722909545651, 0.9952884791278 };
-/* one row: four all-passes of the form y = c^2 (x + y'') - x''; m holds x', x'', y', y'' of each */
+static const double quarter_s[3] = { 0.1132647, 0.4391697, 0.8721276 }, quarter_a[3] = { 0.0282213, 0.2545444, 0.6460520 };
+/* one row: three all-passes y = c (x + y'') - x''; m holds x', x'', y', y'' of each */
 static inline double quarter_row(const double *co, double *m, double x) {
-  for (int k = 0; k < 4; k++) {
-    double c2 = co[k] * co[k], y = c2 * (x + m[12 + k]) - m[4 + k];
-    m[4 + k] = m[k]; m[k] = x; m[12 + k] = m[8 + k]; m[8 + k] = y; x = y;
+  for (int k = 0; k < 3; k++) {
+    double y = co[k] * (x + m[9 + k]) - m[3 + k];
+    m[3 + k] = m[k]; m[k] = x; m[9 + k] = m[6 + k]; m[6 + k] = y; x = y;
   }
   return x;
 }
-void rk_quarter_turn(double *m, double x, double *same, double *ahead) {   /* m: 33 doubles, silent at the start */
-  double a = quarter_row(quarter_a, m, x), b = quarter_row(quarter_b, m + 16, x);
-  *same = m[32]; m[32] = a; *ahead = b;                 /* the first row waits one frame; the second is a quarter turn ahead of it */
+void rk_quarter_turn(double *m, double x, double *same, double *ahead) {   /* m: 32 doubles, silent at the start */
+  double s = -quarter_row(quarter_s, m, x), a = -quarter_row(quarter_a, m + 12, x);
+  *same = m[25]; m[25] = m[24]; m[24] = s;              /* the first row two frames late, the second one */
+  *ahead = m[26]; m[26] = a;
 }
 static void shift_set(rk_place *p) {
   shift_st *s = RK_ST_OF(shift_st, p); double st = rk_clamp(p->v[S_PITCH], -36, 36);
   /* measured (10 takes, -36 to +24 st): a tone moves by C4 x (2^(st/12) - 1) Hz, down as well as up (-12 st halves
-   * C4); at 0 st the sound passes at 0.978 */
+   * C4) */
   s->inc = RK_C4 * (rk_st(st) - 1.0) / p->rate;
-  s->still = fabs(st) < 1e-6;
-  s->amp = (s->still ? 0.978 : 1.0) * rk_lin(p->v[S_AMP]);
+  s->amp = 1.4142135623730951 * rk_lin(p->v[S_AMP]);
 }
 static void shift_start(rk_place *p) { shift_st *s = RK_ST_OF(shift_st, p); s->placed = 0; shift_set(p); }
 static void shift_run(rk_place *p, float *l, float *r, int n) {
   shift_st *s = RK_ST_OF(shift_st, p); float *io[2] = { l, r }; double ph0;
-  if (s->still) { for (int i = 0; i < n; i++) { l[i] = (float)(s->amp * l[i]); r[i] = (float)(s->amp * r[i]); } return; }
-  if (p->jumped || !s->placed) {   /* on the song's clock from SHIFT_P0 */
-    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0;
+  if (p->jumped || !s->placed) {   /* on the song's clock */
+    double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + SHIFT_T0;
     s->ph = SHIFT_P0 + fmod(s->inc * p->rate * t, 1.0) - s->inc; s->ph -= floor(s->ph); s->placed = 1;
   }
   ph0 = s->ph;
   for (int c = 0; c < 2; c++) {
     double ph = ph0;
     for (int i = 0; i < n; i++) {
-      double same, b;
-      rk_quarter_turn(s->q[c], io[c][i], &same, &b);
+      double same, ahead;
+      rk_quarter_turn(s->q[c], io[c][i], &same, &ahead);
       ph += s->inc;
       if (ph >= 1.0) ph -= 1.0;
       if (ph < 0.0) ph += 1.0;
-      io[c][i] = (float)(s->amp * (SHIFT_A * same * cos(TWO_PI * ph) + SHIFT_B * b * sin(TWO_PI * ph)));   /* cos(a + b): up for a rising wave */
+      io[c][i] = (float)(s->amp * 0.5 * (same * cos(TWO_PI * ph) + ahead * sin(TWO_PI * ph)));   /* up for a rising wave */
     }
     if (c) s->ph = ph;
   }
