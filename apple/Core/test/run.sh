@@ -152,6 +152,12 @@ if [ "$kind" != tsan ]; then
   $CC $FLAGS -I "$core" -o "$out/solotest" "$here/solotest.c" "$core"/solo/solo.c "$core"/solo/solo_patch.c "$core"/rack/*.c $LIBS
   # shellcheck disable=SC2086
   $RUN "$out/solotest" || fails=$((fails + 1))
+  # The arpeggiator and step sequencer of those presets (band/band_arp.c) against its rules (band/arpeggiator.md):
+  # 36 made-up key patterns, each note's key, time and strike.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -o "$out/arp_check" "$here/arp_check.c" "$core"/band/band_arp.c $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/arp_check" || fails=$((fails + 1))
 fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then

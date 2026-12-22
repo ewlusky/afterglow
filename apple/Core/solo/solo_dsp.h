@@ -119,7 +119,7 @@ static inline double so_spline(const double *c, double x) {
  * What goes in carries a small fixed offset: it is what gives the drive its even overtones, and, since two slow low
  * cuts after the mix take it out again, what makes the slow thump at the start of a note in every mode that lets the
  * bottom through. */
-typedef struct { float y[4], h[2], dc[2], bias, bk; } so_filt;      /* bias: the offset as it has come in so far; bk: how fast it comes */
+typedef struct { float y[4], h[2], dc[3], bias, bk, p; } so_filt;      /* dc: the three low cuts; bias: the offset as it has come in so far; bk: how fast it comes; p: the level follower's meter */
 typedef struct { float c[5]; } so_fmode;                             /* mix of what goes in and what stands after stages 1..4 */
 extern const so_fmode so_fmodes[FM_COUNT];
 #define LAW_FILT_SAG 0.75f      /* LAW filter: the way back weakens as k (1 - 0.75 g^2), which keeps a peak's height up to the ceiling (fitted at Res 90 %, Cutoff 60 to 96 st) */
@@ -144,7 +144,7 @@ static inline float filt_run(so_filt *f, float x, float g, float k, const float 
   }
   f->y[0] = y0; f->y[1] = y1; f->y[2] = y2; f->y[3] = y3; f->h[0] = h0; f->h[1] = h1;
   acc *= 0.5f;
-  f->dc[0] += cut * (acc - f->dc[0]); acc -= f->dc[0]; f->dc[1] += cut * (acc - f->dc[1]); acc -= f->dc[1];
+  f->dc[1] += cut * (acc - f->dc[1]); acc -= f->dc[1];
   return acc;
 }
 #endif

@@ -134,7 +134,7 @@ void so_lfo_run(so_lfo *l, double dt, double hz, int mode, double pw, double swi
 typedef struct { double pm, ps; } so_unit;
 enum { W_MAIN, W_SIN, W_TRI, W_SAW, W_PLS };
 typedef struct {
-  int active, gate, key, ch, uni, group, fresh;
+  int active, gate, key, ch, uni, group, fresh, late, latl, moff;   /* late, latl, moff: looks until the mod envelope, the LFO and a key's lifting reach the voice */
   unsigned born, nseed, vseed, rng;
   float vel, veltarget, velfrom, lift, slide_on;
   float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
@@ -176,7 +176,7 @@ struct solo {
 #define LAW_OUT 0.1352f         /* LAW level: a sub sine at 100 %, amp and level at 0 dB, comes out 0.1267 tall (measured), after the 5.3 % the shaper takes */
 #define LAW_MAIN 1.0033f        /* LAW level: saw and pulse stand this much taller than a sub wave before its shaper (measured: 1.0705 x the shaped sine) */
 #define LAW_LOWCUT 30.0         /* LAW low cut: one pole, 2.68 dB down at 32.7 Hz, 0.83 at 65.4 (measured on a saw at key 24) */
-#define LAW_FILT_CUT 2.2        /* LAW filter: its two own low cuts after the mix. OPEN: the thump's shape asks for about 2.2 Hz each, the steady tone's lead (2 atan(3.7 Hz / f), level untouched to 0.03 dB) for 3.7 */
+#define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
 #define LAW_DRIVE_MOST 7.943f   /* LAW drive: what comes out is made up by 2 / drive, but by no more than 18 dB: below -12 dB of drive the level falls with it (at -30 dB the filter costs 12.04 dB) */
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
 #define LAW_FILT_IN 1.0f        /* LAW filter: how hard a 100 % wave hits the first stage at 0 dB drive */
@@ -202,6 +202,21 @@ static const double STACK_AT[SO_STACK] = { 0, 1, -0.5, 0.5, -1.0 / 3 };
 
 #define LAW_SINE_C 0.3355
 #define LAW_SUB_START 0.25
+/* LAW start: held against each other, the main waves run 17 samples (at 44.1 kHz) ahead of where they start here and the
+ * sub waves 15 behind, whatever the key (group onset, keys 36 to 108, and osc "saw and sub saw": the original's mix of the
+ * two is the sum of each alone to -83 dB, so it is only where each wave stands in its turn) */
+/* LAW follower: after the make-up each voice keeps a slow meter p of its filter's level and divides by p when p passes 1.
+ * Each step (88.2 kHz) p falls to 0.999 p and, when 1.1 |y| stands above that, goes 0.001 of the way up to it (rises in
+ * 5.7 ms, falls in 11.3). It holds a whistle (Res past 100 %) at one level whatever Res, drive or mode, and acts on any
+ * note loud enough. Read from the code; held against group ring (110 to 130 %: 8.2 dB off before, 0.5 now) */
+#define LAW_FOLLOW_OVER 1.1f
+#define LAW_FOLLOW_FALL 0.999f
+#define LAW_FOLLOW_RISE 0.001f
+#define LAW_MAIN_LEAD 17.0
+#define LAW_SUB_LAG 15.0
+#define LAW_MOD_LATE 40       /* LAW start: the mod envelope hears a key go down and come up 40 samples late (groups env and
+                                * lfo: a pitch moved by it lagged 30 to 36 samples at both ends, held against ours) */
+#define LAW_LFO_LATE 56       /* LAW start: a voice's own LFO sets out 56 samples after its note (lfo rates 5 to 10 Hz, beats) */
 static inline float wave(int kind, double p, float pw, float saw, float pls) {
   switch (kind) {
   case W_MAIN: return saw * (float)(2 * p - 1) + pls * (p < pw ? -1.f : 1.f);      /* LAW pulse: low for the first Pw of a turn (measured) */
@@ -265,12 +280,16 @@ static void voice_look(solo *s, so_voice *v, double dt) {
     v->vel = v->velfrom + (v->veltarget - v->velfrom) * (float)v->velq;
   }
   /* envelopes, ramp, LFO */
+  /* LAW start: the mod envelope and the voice's LFO stand still until the note reaches them, and a key let go reaches
+   * the mod envelope as late (counted in looks, SO_CTL frames each) */
+  double mdt = v->late > 0 ? 0 : dt, ldt = v->latl > 0 ? 0 : dt;
+  if (dt > 0) { if (v->late > 0) v->late--; if (v->latl > 0) v->latl--; if (v->moff > 0 && --v->moff == 0) env_gate(&v->menv, 0); }
   double mult = clampd(V[P_RampMultiplier], 0, 4);
   ramp_run(&v->ramp, dt, exp(V[P_RampDelay]) * mult * (pt->base[P_RampDelay] == 0 ? 0 : 1), exp(V[P_RampRise]) * mult, pt->base[P_RampLoop] != 0);
   env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], exp(V[P_AmpR]), pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
-  env_run(&v->menv, dt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], exp(V[P_ModR]), pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
+  env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], exp(V[P_ModR]), pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
   so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->glfo : &v->lfo;
-  if (L == &v->lfo) so_lfo_run(L, dt, exp(V[P_LfoRate]), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
+  if (L == &v->lfo) so_lfo_run(L, ldt, exp(V[P_LfoRate]), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
   /* sources */
   memset(sv, 0, sizeof sv);
   sv[S_CONST] = 1; sv[S_PERF1] = s->macro[0]; sv[S_PERF2] = s->macro[1]; sv[S_PERF3] = s->macro[2]; sv[S_PERFX] = s->macro[3]; sv[S_PERFY] = s->macro[4];
@@ -402,6 +421,15 @@ static inline float shaper(float x, float a) {
   float u = d * x, y = 4 * u * (1 - fabsf(u));
   return d < 0.25f ? y / (4 * d) : y;
 }
+static double turn(double p) { return p - floor(p); }
+static void voice_lead(so_voice *v) {               /* LAW start: move each wave to where the original's stands */
+  for (int e = 0; e < v->ne; e++) {
+    double im = fabs(v->inc * v->ratio[e] + v->hz[e]); if (im > 0.45) im = 0.45;
+    v->mu[e].pm = turn(v->mu[e].pm + LAW_MAIN_LEAD * SO_OS * im); v->mu[e].ps = turn(v->mu[e].ps + LAW_MAIN_LEAD * SO_OS * im * (v->sync > 1 ? v->sync : 1));
+    if (v->link) for (int k = 0; k < 4; k++) { double sm = im / (1 << v->oct[k]); v->su[e][k].pm = turn(v->su[e][k].pm - LAW_SUB_LAG * SO_OS * sm); v->su[e][k].ps = v->su[e][k].pm; }
+  }
+  if (!v->link) for (int k = 0; k < 4; k++) { double sm = v->inc / (1 << v->oct[k]); v->su[0][k].pm = turn(v->su[0][k].pm - LAW_SUB_LAG * SO_OS * sm); v->su[0][k].ps = v->su[0][k].pm; }
+}
 static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
   for (int i = 0; i < n; i++) {
     v->inc += v->dinc; v->g += v->dg; v->amp += v->damp;
@@ -436,8 +464,10 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
     v->lc += v->lca * (x - v->lc); x -= v->lc; y = x;       /* LAW low cut: the 30 Hz one lies before the filter and the amp (the filter's thump passes it by; a sine driven flat keeps a level top: only the 2.5 Hz one droops it) */
     if (v->filt_on) {
       float d = v->drive;                                   /* LAW drive: what goes in is raised and what comes out lowered by the same, down to about -12 dB; below that only what goes in falls */
-      y = filt_run(&v->filt, x * d, v->g, v->k, v->c, v->fca) * (d * LAW_DRIVE_MOST > LAW_FILT_PASS ? LAW_FILT_PASS / d : LAW_DRIVE_MOST);
-      y = y / (1 + LAW_FILT_KINK * fabsf(y)) + v->leak * x;
+      float xd = x * d; v->filt.dc[0] += v->fca * (xd - v->filt.dc[0]); xd -= v->filt.dc[0];
+      y = filt_run(&v->filt, xd, v->g, v->k, v->c, v->fca) * (d * LAW_DRIVE_MOST > LAW_FILT_PASS ? LAW_FILT_PASS / d : LAW_DRIVE_MOST);
+      { float a = LAW_FOLLOW_OVER * fabsf(y), p = v->filt.p * LAW_FOLLOW_FALL; if (a > p) p += LAW_FOLLOW_RISE * (a - p); v->filt.p = p; if (p > 1) y /= p; }
+      y = y / (1 + LAW_FILT_KINK * fabsf(y)); v->filt.dc[2] += v->fca * (y - v->filt.dc[2]); y -= v->filt.dc[2]; y += v->leak * x;
     }
     y = tanhf(y * v->amp);                                  /* LAW amp: the amp's own overdrive, */
     { float a = fabsf(y); if (a > LAW_AMP_KNEE) { a = a < 2 * LAW_AMP_TOP - LAW_AMP_KNEE ? a - (a - LAW_AMP_KNEE) * (a - LAW_AMP_KNEE) / (4 * (LAW_AMP_TOP - LAW_AMP_KNEE)) : LAW_AMP_TOP; y = y < 0 ? -a : a; } }   /* then a ceiling it bends into */
@@ -522,11 +552,12 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
       memcpy(mu, v->mu, sizeof mu); memcpy(su, v->su, sizeof su);
       memset(v, 0, sizeof *v); v->rng = a; v->vseed = b; v->lfo.seed = c; memcpy(v->mu, mu, sizeof mu); memcpy(v->su, su, sizeof su);
       v->filt = keep; v->lc = lc;
-      v->fresh = 1; v->vel = vel; v->velq = 1;
+      v->fresh = 1; v->vel = vel; v->velq = 1; v->latl = LAW_LFO_LATE / SO_CTL;
       if (pt->base[P_PhaseReset] != 0) {                 /* LAW start: the main waves from the top of their turn, the sub waves a quarter in (measured) */
         memset(v->mu, 0, sizeof v->mu); memset(v->su, 0, sizeof v->su);
         for (int e = 0; e < SO_STACK; e++) for (int k = 0; k < 4; k++)      /* sine and triangle always; saw and pulse only at their own octave */
           v->su[e][k].pm = v->su[e][k].ps = k < 2 || (int)pt->base[k == 2 ? P_SubSawOct : P_SubPlsOct] == 0 ? LAW_SUB_START : 0;
+        v->fresh = 2;                                    /* and once its pitch is known, each wave is moved on (voice_lead) */
       }
     }
     v->active = 1; v->gate = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->born = s->order;
@@ -540,14 +571,14 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
     if (fire) {
       v->nseed = so_rnd(&s->rng); v->rand1 = so_rnd1(&s->rng); v->rand2 = 0.5f * (so_rnd1(&s->rng) + so_rnd1(&s->rng));
       v->alt1 = (s->alt & 1) ? -1.f : 1.f; v->alt2 = (float)((int)(s->alt % 3) - 1);
-      env_gate(&v->aenv, 1); env_gate(&v->menv, 1); v->ramp.on = 1; v->ramp.t = 0;
+      v->moff = 0; v->late = LAW_MOD_LATE / SO_CTL; env_gate(&v->aenv, 1); env_gate(&v->menv, 1); v->ramp.on = 1; v->ramp.t = 0;
     }
   }
   s->lastkey = key;
 }
 static void group_release(solo *s, int g, float lift) {
   int U; groups(s, &U);
-  for (int u = 0; u < U; u++) { so_voice *v = &s->v[g * U + u]; if (v->active && v->gate) { v->gate = 0; v->lift = lift; env_gate(&v->aenv, 0); env_gate(&v->menv, 0); } }
+  for (int u = 0; u < U; u++) { so_voice *v = &s->v[g * U + u]; if (v->active && v->gate) { v->gate = 0; v->lift = lift; env_gate(&v->aenv, 0); v->moff = LAW_MOD_LATE / SO_CTL; if (!v->moff) env_gate(&v->menv, 0); } }
 }
 static int held_best(const solo *s) {                  /* which held key a single voice plays */
   int pr = (int)s->patch.base[P_Priority], best = -1;
@@ -625,7 +656,7 @@ void solo_render(solo *s, float *left, float *right, int frames) {
       so_voice *v = &s->v[i];
       if (!v->active) continue;
       if (look) {
-        if (v->fresh) { memcpy(v->val, pt->dom, sizeof v->val); voice_look(s, v, 0); voice_look(s, v, 0); voice_set(s, v, 1, 1); v->fresh = 0; }
+        if (v->fresh) { memcpy(v->val, pt->dom, sizeof v->val); voice_look(s, v, 0); voice_look(s, v, 0); voice_set(s, v, 1, 1); if (v->fresh == 2) voice_lead(v); v->fresh = 0; }
         voice_look(s, v, dt); voice_set(s, v, SO_CTL * SO_OS, 0);
       }
       voice_sound(s, v, s->busl, s->busr, n * SO_OS);
