@@ -251,6 +251,18 @@ final class LibraryTests: XCTestCase {
     XCTAssertTrue(early > 0.001 && early < low, "four seconds of attack are not over in a fifth of one (\(early))")
   }
 
+  func testPacksThatShareTheirSampleSetsLieInOneZip() throws {
+    let library = try self.library(["Open Packs.zip"])
+    XCTAssertEqual(library.packs.map { $0.name }, ["First Pack", "Second Pack"])
+    XCTAssertEqual(library.packs.map { $0.sounds.count }, [5, 3])
+    let own = try GlowLibrary.prepare(try sound(library, "First Pack", "Plain"))
+    let next = try GlowLibrary.prepare(try sound(library, "Second Pack", "From Next Door"))
+    XCTAssertEqual(next.bytes, own.bytes, "a set of the first pack, played by a preset of the second")
+    XCTAssertEqual(next.samples, 4)
+    let why = library.packs[0].skipped.first { $0.name == "Grain" }?.why
+    XCTAssertEqual(why, "a sound for the Equator2 engine")
+  }
+
   func testASoundTheReaderDoesNotDecodeGoesThroughIOS() throws {
     let library = try self.library(["Host.zip", "Odd.zip"])
     let rig = try Rig(quantum: 0)

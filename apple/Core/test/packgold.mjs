@@ -5,12 +5,13 @@
 // every kind of deflate block, an .sfz full of traps, kits named awkwardly, a sound too large for its slot).
 //   node apple/Core/test/packgold.mjs DIR     writes the zips, the sound files and DIR/expect.txt
 // Nothing is kept in the repository: run.sh makes them anew each time, with whatever Node is at hand.
-//   node apple/Core/test/packgold.mjs DIR real FOLDER [SHARES]
+//   node apple/Core/test/packgold.mjs DIR real FOLDER [SHARES [EVERY]]
 //                                             a person's own packs: every zip in FOLDER read by the pages' code and
 //                                             DIR/expect.txt written for `packtest DIR real FOLDER`. Nothing is written
 //                                             to FOLDER, and DIR is theirs to keep off any repository (test/real.sh).
 //                                             Each sound is made ready at the page's budget, and at SHARES of its own
-//                                             size besides (say 0.45,0.12) to see it give way.
+//                                             size besides (say 0.45,0.12) to see it give way; with EVERY, only one
+//                                             sound in so many (a large library: "" 10).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // expect.txt, a line each: "> ..." is what packtest is to do (> zip NAME, > prepare PACK SOUND BUDGET, > audio NAME),
@@ -28,12 +29,12 @@ import { makeFixtures, bufferSource, nodeInflate, wav, flac, FLAC_CASES } from '
 import { made, hex } from './made.mjs';
 
 const dir = process.argv[2], real = process.argv[3] === 'real' ? process.argv[4] : null;
-if (!dir || (process.argv[3] && !real)) { console.error('packgold.mjs DIR [real FOLDER [SHARES]]'); process.exit(2); }
+if (!dir || (process.argv[3] && !real)) { console.error('packgold.mjs DIR [real FOLDER [SHARES [EVERY]]]'); process.exit(2); }
 fs.mkdirSync(dir, { recursive: true });
 const here = path.dirname(fileURLToPath(import.meta.url));
 const lines = [];
 // what was found, counted (said at the end for a person's own packs)
-const tally = { packs: 0, sounds: 0, kits: 0, zones: 0, skipped: {}, asked: 0, made: 0, large: 0, unread: 0, mono: 0, firm: 0, short: 0, bytes: 0, most: 0 };
+const tally = { packs: 0, sounds: 0, kits: 0, zones: 0, skipped: {}, asked: 0, made: 0, large: 0, unread: 0, mono: 0, firm: 0, short: 0, bytes: 0, most: 0, seen: 0 };
 const count = (o, k) => { o[k] = (o[k] || 0) + 1; };
 
 // ---------------------------------------------------------------- how things are written down -------------------
@@ -523,11 +524,61 @@ function waysZip() {
   return zipOf(E);
 }
 
+// ---------------------------------------------------------------- packs that list their sets by id --------------
+// What tools/openpacks makes, small: two packs in one zip that share their sample sets, found by the ids their presets
+// ask for (glowsets.txt) and not by name. Its presets are one of each kind there is: sounds that are nothing but
+// samples (one source, two of which the louder is played, tuned by whole octaves), sounds for the Equator2 engine,
+// one whose set is nowhere, one with every source off; and an Equator preset whose set has another name than it says.
+// Its texts lie open in it (stored), for packtest's damage. packtest's `sets` takes the sets out whole.
+function openPacksZip() {
+  const E = [], A = 'First Pack/', B = 'Second Pack/', IN2 = 'Equator2/Samples/', IN1 = 'Equator/Samples/';
+  const ONE = '0123456789abcdef0123456789abcdef', TWO = 'fedcba98765432100123456789abcdef', OLD = '00000000000000000000000000000abc';
+  const dashed = (id) => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-').toUpperCase();
+  const v2 = (sources, tags = 'Keys') => `<?xml version="1.0" encoding="UTF-8"?>\n<EQUATOR_PRESET version="2.1.0" tags="${tags}" description="Made up.">\n  <PARAMS>\n` +
+    sources.map((o, i) => (o ? Object.entries({ Enabled: 1, Type: 1, Level: 0.5, Coarse: 0, ...o }).filter(([k]) => /^[A-Z]/.test(k)).map(([k, v]) => `    <PARAM id="Source ${i + 1} ${k}" value="${v}"/>\n`).join('') : '')).join('') +
+    '  </PARAMS>\n  <SAMPLER>\n' + sources.map((o, i) => (o && o.uuid ? `    <MODULE${i}>\n      <INSTRUMENT ${o.name == null ? '' : `name="${o.name}" `}uuid="${o.uuid}"/>\n    </MODULE${i}>\n` : `    <MODULE${i}/>\n`)).join('') + '  </SAMPLER>\n</EQUATOR_PRESET>\n';
+  const first = {
+    Plain: v2([{ uuid: dashed(ONE), name: 'another name', Coarse: 0.25 }]),
+    'Two Of A Kind': v2([{ uuid: ONE, name: 'Set One', Level: 0.4 }, null, { uuid: TWO, name: 'Set Two', Level: 0.6, Coarse: -0.2406 }], 'Pad'),
+    'Just An Octave': v2([null, { uuid: TWO, name: 'Set Two', Coarse: 0.2601, Fine: -0.7 }], 'Bass'),
+    'Far Up': v2([{ uuid: ONE, name: 'Set One', Coarse: 1, Fine: 0.31 }]),
+    'Far Down': v2([{ uuid: ONE, name: 'Set One', Coarse: -1 }]),
+    Grain: v2([{ uuid: ONE, name: 'Set One', Type: 3 }]),
+    'Wave And Sample': v2([{ uuid: ONE, name: 'Set One' }, { Type: 0 }]),
+    Gone: v2([{ uuid: ONE, name: 'Set One' }, { uuid: '99999999999999999999999999999999', name: 'Nobody&apos;s Set' }]),
+    Unsaid: v2([{ uuid: '123', name: null }]),
+    Off: v2([{ uuid: ONE, name: 'Set One', Enabled: 0 }]),
+  };
+  const v1 = (set, uuid, coarse) => `<?xml version="1.0" encoding="UTF-8"?>\n<EQUATOR_PRESET name="x" tags="Mallet" description="">\n  <PARAM id="Sampler 1Enabled" value="1"/>\n  <PARAM id="Sampler 1Coarse" value="${coarse}"/>\n` +
+    `  <Module_0><Instrument UUID="${uuid}" Name="${set}" Type="Sampler"/></Module_0>\n</EQUATOR_PRESET>\n`;
+  const second = { 'By Its Id': v1('A Name It Lost', dashed(OLD), 0.25), 'By Its Name': v1('Old Set', 'none', 0), 'From Next Door': v2([{ uuid: ONE, name: 'Set One' }]) };
+  const manifest = (name, list) => `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="${name}">\n` + list.map((l) => l + '\n').join('') + '</SoundPack>\n';
+  const line = (n, two) => `  <Preset name="${n}" engine="Equator${two ? '2' : ''}" path="Equator${two ? '2' : ''}/Presets/${n}.equatorpreset"/>`;
+  E.push(['glowsets.txt', `${ONE} ${A}${IN2}Set One/Set One.sfz\n${TWO} ${B}${IN2}Set Two/Set Two.sfz\r\n${ONE} ${B}${IN2}Set Two/Set Two.sfz\n${TWO.toUpperCase()} x.sfz\n` +
+    `77777777777777777777777777777777 not/here.sfz\n${OLD} ${B}${IN1}Old Set/Old Set.sfz\nnot a line of it\n${ONE}\n`]);
+  E.push([A + 'First Pack.manifest', manifest('First Pack', Object.keys(first).map((n) => line(n, true)))]);
+  for (const [n, t] of Object.entries(first)) E.push([`${A}Equator2/Presets/${n}.equatorpreset`, t]);
+  E.push([B + 'Second Pack.manifest', manifest('Second Pack', Object.keys(second).map((n) => line(n, n === 'From Next Door')))]);
+  for (const [n, t] of Object.entries(second)) E.push([`${B}Equator${n === 'From Next Door' ? '2' : ''}/Presets/${n}.equatorpreset`, t]);
+  // set one: three samples that take turns on one key, a loop, two layers, a place in the stereo, a rate each; the
+  // same sound twice, as FLAC and as a WAV (`sets` holds what it decodes against the WAV's own bytes)
+  const hall = tone(9000, 2, 48000, 100, 0, 21), dry = [1, 2, 3].map((k) => tone(3000 + 100 * k, 1, 44100, 50 + k, 30, 30 + k)), soft = tone(5000, 1, 96000, 77, 0, 25);
+  E.push([`${A}${IN2}Set One/Set One.sfz`, '<group> lokey=0 hikey=47 pitch_keycenter=36 seq_length=3 loop_mode=one_shot\n' +
+    [1, 2, 3].map((k) => `<region> sample=turn${k}.flac seq_position=${k}\n`).join('') +
+    '<group> lokey=48 hikey=127 loop_mode=loop_continuous\n<region> sample=hall.flac pitch_keycenter=72 transpose=12 lovel=64 hivel=127 loop_start=1000 loop_end=8999 tune=-7 volume=-3.5 pan=-20\n' +
+    '<region> sample=soft.flac pitch_keycenter=c4 lovel=0 hivel=63 offset=100 end=3999 loop_start=200 loop_end=3000\n<region> sample=lost.flac key=60\n<region> sample=hall.wav key=127 lovel=1 hivel=1\n']);
+  dry.forEach((t, k) => E.push([`${A}${IN2}Set One/turn${k + 1}.flac`, flac(t)], [`${A}${IN2}Set One/turn${k + 1}.wav`, wavOf(t, 'i16')]));
+  E.push([`${A}${IN2}Set One/hall.flac`, flac(hall)], [`${A}${IN2}Set One/hall.wav`, wavOf(hall, 'i16')], [`${A}${IN2}Set One/soft.flac`, flac(soft)], [`${A}${IN2}Set One/soft.wav`, wavOf(soft, 'i16')]);
+  E.push([`${B}${IN2}Set Two/Set Two.sfz`, '<region> sample=low.flac pitch_keycenter=48 loop_start=0 loop_end=3999\n'], [`${B}${IN2}Set Two/low.flac`, flac(tone(4000, 1, 44100, 80, 0, 26))]);
+  E.push([`${B}${IN1}Old Set/Old Set.sfz`, '<region> sample=old.wav pitch_keycenter=60\n'], [`${B}${IN1}Old Set/old.wav`, wavOf(tone(6000, 1, 44100, 90, 30, 27), 'i16')]);
+  return zipOf(E, { stored: true });
+}
+
 // ---------------------------------------------------------------- what the pages' code answers ------------------
-async function zipLines(name, buf, shares = [0.9, 0.7, 0.45, 0.3, 0.12]) {
+async function zipLines(name, src, shares = [0.9, 0.7, 0.45, 0.3, 0.12], every = 1) {
   lines.push(`> zip ${q(name)}`);
   let zip;
-  try { zip = await openZip(bufferSource(buf), nodeInflate); } catch (e) { lines.push(`no ${q(e.message)}`); return; }
+  try { zip = await openZip(src, nodeInflate); } catch (e) { lines.push(`no ${q(e.message)}`); return; }
   lines.push(`entries ${zip.names.length}`);
   for (const n of zip.names) {
     let b = null;
@@ -556,6 +607,7 @@ async function zipLines(name, buf, shares = [0.9, 0.7, 0.45, 0.3, 0.12]) {
     for (const n of packFiles(p)) { let a = null; try { a = audioInfo((await zip.bytes(n)).subarray(0, 65536)); } catch (e) { /* (it fails again below) */ } if (a) meta[n] = [a.rate, a.frames, a.ch]; }
     for (let si = 0; si < p.sounds.length; si++) {
       const s = p.sounds[si], full = slotPlan(s.zones, meta, BUDGET).bytes;
+      if (tally.seen++ % every) continue;
       const budgets = [BUDGET, ...shares.map((k) => Math.round(full * k))];
       for (const budget of budgets) await prepareLines(zip, pi, si, s, meta, budget);
     }
@@ -626,13 +678,15 @@ function cafOf(a) {
 if (real) {
   // A person's own packs. Only expect.txt is written, a zip at a time (the answers of one are gone from memory before
   // the next is read), and what is said aloud is counts: no name of a sound, nothing of what is in one.
-  const out = path.join(dir, 'expect.txt'), shares = (process.argv[5] || '').split(',').filter(Boolean).map(Number);
+  const out = path.join(dir, 'expect.txt'), shares = (process.argv[5] || '').split(',').filter(Boolean).map(Number), every = Math.max(1, Number(process.argv[6]) || 1);
   const names = fs.readdirSync(real).filter((n) => /\.zip$/i.test(n)).sort();
   fs.writeFileSync(out, '');
   let total = 0, n = 0;
   for (const name of names) {
     const t0 = Date.now(), before = { ...tally };
-    await zipLines(name, fs.readFileSync(path.join(real, name)), shares);
+    const fd = fs.openSync(path.join(real, name), 'r');   // (a zip may be larger than Node reads in one piece)
+    await zipLines(name, { size: fs.fstatSync(fd).size, read: async (o, k) => { const b = new Uint8Array(k); return b.subarray(0, fs.readSync(fd, b, 0, k, o)); } }, shares, every);
+    fs.closeSync(fd);
     fs.appendFileSync(out, lines.join('\n') + '\n');
     total += lines.length; lines.length = 0;
     console.log(`packgold: ${++n} of ${names.length}: ${tally.packs - before.packs} pack(s), ${tally.sounds - before.sounds} sounds, ${tally.made - before.made} made ready, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
@@ -644,7 +698,7 @@ if (real) {
   console.log(`  at the page's budget (${mb(BUDGET)} a sound): ${tally.made} of ${tally.asked} made ready; ${tally.large} too large even shortened, ${tally.unread} with a sample that does not read`);
   console.log(`  of those made: ${tally.mono} as mono, ${tally.firm} their firm layer only, ${tally.short} with long notes shortened; ${mb(tally.bytes)} in all, the largest ${mb(tally.most)}`);
 } else {
-  const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip(), 'Synth Pack.zip': synthZip(), 'Synth Ways.zip': waysZip() };
+  const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip(), 'Synth Pack.zip': synthZip(), 'Synth Ways.zip': waysZip(), 'Open Packs.zip': openPacksZip() };
   zips['Host.zip'] = zipOf([['Host Keys/Host Keys.sfz', '<region> sample=tone.caf pitch_keycenter=60\n'], ['Host Keys/tone.caf', cafOf(tone(4000, 1, 44100, 100, 0, 77))]]);
   const whole = zips['Test Pack.zip'];
   zips['Not A Zip.zip'] = Buffer.from('this is not a zip file at all, only some text that is long enough');
@@ -654,7 +708,7 @@ if (real) {
   zips['Broken Text.zip'] = zipOf([['A/A.manifest', '<SoundPack name="A"/>', { raw: Buffer.from([0xff, 0xff, 0xff]), usize: 20 }]]);
   zips['Bad Json.zip'] = zipOf([['renders.json', '{"Kit": {"pads": [1, 2,]}}']]);
   zips['Empty.zip'] = zipOf([]);
-  for (const [n, b] of Object.entries(zips)) { fs.writeFileSync(path.join(dir, n), b); await zipLines(n, b); }
+  for (const [n, b] of Object.entries(zips)) { fs.writeFileSync(path.join(dir, n), b); await zipLines(n, bufferSource(b)); }
 
   fs.writeFileSync(path.join(dir, 'Odd Stored.zip'), oddZip(true));   // (for packtest's damage: its texts lie open in it)
   fs.writeFileSync(path.join(dir, 'Synth Stored.zip'), synthZip(true));

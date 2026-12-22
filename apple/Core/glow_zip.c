@@ -3,8 +3,9 @@
  *
  * The central directory from the end of the file, then only the entries that are asked for, as ipad/core/zip.js reads
  * a zip for the pages (the same entries, in the same order, under the same names). The zip is memory the host keeps
- * (a file it has mapped: a 350 MB pack is never read whole); an entry that was stored is handed out as it lies there,
- * one that was deflated is inflated here (RFC 1951). Plain C11, no Apple header. */
+ * (a file it has mapped), where an entry that was stored is handed out as it lies there, or whatever a host's own
+ * function reads from (a file of gigabytes, a piece at a time: only the directory is kept). One that was deflated is
+ * inflated here (RFC 1951). Plain C11, no Apple header. */
 #include "include/glow_packs.h"
 #include <stdlib.h>
 #include <string.h>
@@ -175,7 +176,8 @@ damaged:
 /* ---- the zip ------------------------------------------------------------------------------------------------------ */
 typedef struct { char *name; uint32_t method; uint64_t csize, usize, local; } zent;
 struct glow_zip {
-  const uint8_t *d; size_t n;
+  const uint8_t *d; uint64_t n;         /* the zip in memory (0: read by rd), and its length */
+  glow_read rd; void *ctx;
   zent *e; int count, cap;
   int *exact, *lower; int hcap;         /* name -> entry + 1, by its letters; by its letters in lower case (the last) */
 };
@@ -228,53 +230,103 @@ void glow_zip_close(glow_zip *z)
   for (int i = 0; i < z->count; i++) free(z->e[i].name);
   free(z->e); free(z->exact); free(z->lower); free(z);
 }
-static glow_zip *refuse(glow_zip *z, const char **why, const char *text) { if (why) *why = text; glow_zip_close(z); return 0; }
-
+/* n bytes of the zip from `at` on: where they lie, or read into memory of their own (*own). 0: they are not there, or
+   the host could not read them */
+static const uint8_t *part(const glow_zip *z, uint64_t at, uint64_t n, void **own, const char **why)
+{
+  *own = 0;
+  if (at > z->n || n > z->n - at) { if (why) *why = "a zip cut short"; return 0; }
+  if (z->d) return z->d + at;
+  uint8_t *b = n < (uint64_t)SIZE_MAX ? (uint8_t *)malloc((size_t)n + 1) : 0;
+  if (!b) { if (why) *why = "no memory"; return 0; }
+  if (n && !z->rd(z->ctx, at, b, (size_t)n)) { free(b); if (why) *why = "the file could not be read"; return 0; }
+  *own = b;
+  return b;
+}
+static const char *directory(glow_zip *z);
+static glow_zip *opened(glow_zip *z, const char **why)
+{
+  const char *w = z ? directory(z) : "no memory";
+  if (why) *why = w;
+  if (!w) return z;
+  glow_zip_close(z);
+  return 0;
+}
 glow_zip *glow_zip_open(const uint8_t *d, size_t n, const char **why)
 {
   glow_zip *z = (glow_zip *)calloc(1, sizeof *z);
-  if (why) *why = 0;
-  if (!z) return refuse(z, why, "no memory");
-  z->d = d; z->n = n;
+  static const uint8_t nothing = 0;
+  if (z) { z->d = d ? d : &nothing; z->n = d ? n : 0; }
+  return opened(z, why);
+}
+glow_zip *glow_zip_open_read(glow_read rd, void *ctx, uint64_t n, const char **why)
+{
+  glow_zip *z = (glow_zip *)calloc(1, sizeof *z);
+  if (z) { z->rd = rd; z->ctx = ctx; z->n = n; }
+  return opened(z, why);
+}
+
+static const char *entries(glow_zip *z, const uint8_t *cd, uint64_t cd_size, uint64_t count);
+static const char *directory(glow_zip *z)          /* the zip's entries read: 0, or what is wrong with it */
+{
+  const char *w = 0;
+  void *own = 0;
   /* the end of central directory record: in the last 22 bytes, or before a comment of up to 65535 */
-  size_t tail = n < 22 + 65535 + 20 ? n : 22 + 65535 + 20, t0 = n - tail, e = (size_t)-1;
-  if (tail >= 22) for (size_t i = tail - 22 + 1; i-- > 0; ) if (u32(d + t0 + i) == 0x06054b50u) { e = t0 + i; break; }
-  if (e == (size_t)-1) return refuse(z, why, "not a zip file");
-  uint64_t count = u16(d + e + 10), cd_size = u32(d + e + 12), cd_off = u32(d + e + 16);
-  if (count == 0xffff || cd_size == 0xffffffffu || cd_off == 0xffffffffu) {   /* ZIP64: its locator sits just before */
-    if (e < t0 + 20 || u32(d + e - 20) != 0x07064b50u) return refuse(z, why, "a ZIP64 file without its locator");
-    uint64_t at = u64(d + e - 20 + 8);
-    if (at > n || n - at < 56 || u32(d + at) != 0x06064b50u) return refuse(z, why, "a damaged ZIP64 record");
-    count = u64(d + at + 32); cd_size = u64(d + at + 40); cd_off = u64(d + at + 48);
+  const size_t tail = z->n < 22 + 65535 + 20 ? (size_t)z->n : 22 + 65535 + 20;
+  const uint8_t *t = part(z, z->n - tail, tail, &own, &w);
+  if (!t) return w;
+  size_t e = (size_t)-1;
+  if (tail >= 22) for (size_t i = tail - 22 + 1; i-- > 0; ) if (u32(t + i) == 0x06054b50u) { e = i; break; }
+  if (e == (size_t)-1) { free(own); return "not a zip file"; }
+  uint64_t count = u16(t + e + 10), cd_size = u32(t + e + 12), cd_off = u32(t + e + 16), at = 0;
+  const int far = count == 0xffff || cd_size == 0xffffffffu || cd_off == 0xffffffffu;   /* ZIP64: its locator sits just before */
+  if (far && (e < 20 || u32(t + e - 20) != 0x07064b50u)) { free(own); return "a ZIP64 file without its locator"; }
+  if (far) at = u64(t + e - 20 + 8);
+  free(own);
+  if (far) {
+    if (at > z->n || z->n - at < 56) return "a damaged ZIP64 record";
+    const uint8_t *r = part(z, at, 56, &own, &w);
+    if (!r) return w;
+    if (u32(r) != 0x06064b50u) w = "a damaged ZIP64 record";
+    count = u64(r + 32); cd_size = u64(r + 40); cd_off = u64(r + 48);
+    free(own);
+    if (w) return w;
   }
-  if (cd_off > n || cd_size > n - cd_off) return refuse(z, why, "a damaged central directory");
-  const uint8_t *cd = d + cd_off;
+  if (cd_off > z->n || cd_size > z->n - cd_off) return "a damaged central directory";
+  const uint8_t *cd = part(z, cd_off, cd_size, &own, &w);
+  if (!cd) return w;
+  w = entries(z, cd, cd_size, count);
+  free(own);
+  return w;
+}
+static const char *entries(glow_zip *z, const uint8_t *cd, uint64_t cd_size, uint64_t count)
+{
   uint64_t o = 0;
   for (uint64_t k = 0; k < count && o + 46 <= cd_size; k++) {
-    if (u32(cd + o) != 0x02014b50u) return refuse(z, why, "a damaged central directory");
+    if (u32(cd + o) != 0x02014b50u) return "a damaged central directory";
     uint32_t method = u16(cd + o + 10);
     uint64_t csize = u32(cd + o + 20), usize = u32(cd + o + 24), local = u32(cd + o + 42);
     uint64_t nl = u16(cd + o + 28), xl = u16(cd + o + 30), cl = u16(cd + o + 32);
     uint64_t x = o + 46 + nl, xe = x + xl;
-    if (xe > cd_size) return refuse(z, why, "a damaged central directory");
+    if (xe > cd_size) return "a damaged central directory";
     while (x + 4 <= xe) {                             /* ZIP64 sizes and offset, where the 32-bit ones are full */
       uint32_t id = u16(cd + x), len = u16(cd + x + 2);
       if (id == 1) {
         uint64_t p = x + 4;
-        if (usize == 0xffffffffu) { if (p + 8 > xe) return refuse(z, why, "a damaged central directory"); usize = u64(cd + p); p += 8; }
-        if (csize == 0xffffffffu) { if (p + 8 > xe) return refuse(z, why, "a damaged central directory"); csize = u64(cd + p); p += 8; }
-        if (local == 0xffffffffu) { if (p + 8 > xe) return refuse(z, why, "a damaged central directory"); local = u64(cd + p); }
+        if (usize == 0xffffffffu) { if (p + 8 > xe) return "a damaged central directory"; usize = u64(cd + p); p += 8; }
+        if (csize == 0xffffffffu) { if (p + 8 > xe) return "a damaged central directory"; csize = u64(cd + p); p += 8; }
+        if (local == 0xffffffffu) { if (p + 8 > xe) return "a damaged central directory"; local = u64(cd + p); }
       }
       x += 4 + len;
     }
     if (nl && cd[o + 46 + nl - 1] != '/' && cd[o + 46 + nl - 1] != '\\') {   /* (a folder's own entry: left out) */
       char *name = (char *)malloc((size_t)nl + 1);
-      if (!name) return refuse(z, why, "no memory");
+      if (!name) return "no memory";
       memcpy(name, cd + o + 46, (size_t)nl); name[nl] = 0;
       for (uint64_t i = 0; i < nl; i++) if (name[i] == '\\') name[i] = '/';
       if (z->count == z->cap) {
         int cap = z->cap ? z->cap * 2 : 256; zent *ne = (zent *)realloc(z->e, (size_t)cap * sizeof *ne);
-        if (!ne) { free(name); return refuse(z, why, "no memory"); }
+        if (!ne) { free(name); return "no memory"; }
         z->e = ne; z->cap = cap;
       }
       zent *en = &z->e[z->count++];
@@ -284,9 +336,9 @@ glow_zip *glow_zip_open(const uint8_t *d, size_t n, const char **why)
   }
   z->hcap = 64; while (z->hcap < z->count * 2 + 2) z->hcap *= 2;
   z->exact = (int *)calloc((size_t)z->hcap, sizeof(int)); z->lower = (int *)calloc((size_t)z->hcap, sizeof(int));
-  if (!z->exact || !z->lower) return refuse(z, why, "no memory");
+  if (!z->exact || !z->lower) return "no memory";
   index_all(z, z->count);
-  return z;
+  return 0;
 }
 
 int glow_zip_count(const glow_zip *z) { return z->count; }
@@ -301,13 +353,20 @@ int glow_zip_find(const glow_zip *z, const char *name)
   return -1;
 }
 
-/* an entry's packed bytes where they lie in the zip: 0 when its place is not in the file */
-static const uint8_t *packed(const glow_zip *z, const zent *en, const char **why)
+/* the first `most` of an entry's packed bytes (all of them: most = its csize), where they lie in the zip or in memory
+   of their own (*own): 0 when their place is not in the file */
+static const uint8_t *packed(const glow_zip *z, const zent *en, uint64_t most, void **own, const char **why)
 {
-  if (en->local > z->n || z->n - en->local < 30 || u32(z->d + en->local) != 0x04034b50u) { if (why) *why = "a damaged entry"; return 0; }
-  uint64_t start = en->local + 30 + u16(z->d + en->local + 26) + u16(z->d + en->local + 28);
+  *own = 0;
+  if (en->local > z->n || z->n - en->local < 30) { if (why) *why = "a damaged entry"; return 0; }
+  const uint8_t *h = part(z, en->local, 30, own, why);
+  if (!h) return 0;
+  const int good = u32(h) == 0x04034b50u;
+  const uint64_t start = en->local + 30 + u16(h + 26) + u16(h + 28);
+  free(*own); *own = 0;
+  if (!good) { if (why) *why = "a damaged entry"; return 0; }
   if (start > z->n || en->csize > z->n - start) { if (why) *why = "an entry cut short"; return 0; }
-  return z->d + start;
+  return part(z, start, most < en->csize ? most : en->csize, own, why);
 }
 const uint8_t *glow_zip_bytes(const glow_zip *z, int i, size_t *n, void **own, const char **why)
 {
@@ -315,17 +374,20 @@ const uint8_t *glow_zip_bytes(const glow_zip *z, int i, size_t *n, void **own, c
   if (why) *why = 0;
   if (i < 0 || i >= z->count) { if (why) *why = "not in the zip"; return 0; }
   const zent *en = &z->e[i];
-  const uint8_t *raw = packed(z, en, why);
-  if (!raw) return 0;
-  if (en->method == 0) { *n = (size_t)en->csize; return raw; }
-  if (en->method != 8) { if (why) *why = "packed in a way this reader does not know"; return 0; }
   /* a size the packed bytes could never reach is refused before any memory is asked for: deflate at its very best
      makes 258 bytes of 2 bits (1032 to 1), so a damaged directory cannot ask for the whole machine */
-  if (en->usize / 1032 > en->csize || en->usize >= (uint64_t)SIZE_MAX) { if (why) *why = "an entry that does not unpack to its size"; return 0; }
+  if (en->method == 8 && (en->usize / 1032 > en->csize || en->usize >= (uint64_t)SIZE_MAX)) { if (why) *why = "an entry that does not unpack to its size"; return 0; }
+  if (en->method != 0 && en->method != 8) { if (why) *why = "packed in a way this reader does not know"; return 0; }
+  const uint8_t *raw = packed(z, en, en->csize, own, why);
+  if (!raw) return 0;
+  if (en->method == 0) { *n = (size_t)en->csize; return raw; }
+  void *in = *own;
   uint8_t *out = (uint8_t *)malloc((size_t)en->usize + 1);   /* (a byte more: a stream longer than it says is seen) */
-  if (!out) { if (why) *why = "no memory"; return 0; }
+  *own = 0;
+  if (!out) { free(in); if (why) *why = "no memory"; return 0; }
   int whole = 0;
   long long got = inflate(raw, (size_t)en->csize, out, (size_t)en->usize + 1, &whole);
+  free(in);
   if (got < 0 || (uint64_t)got != en->usize || !whole) { free(out); if (why) *why = "an entry that does not unpack to its size"; return 0; }
   *n = (size_t)got; *own = out;
   return out;
@@ -334,11 +396,18 @@ size_t glow_zip_head(const glow_zip *z, int i, uint8_t *out, size_t cap)
 {
   if (i < 0 || i >= z->count) return 0;
   const zent *en = &z->e[i];
-  const uint8_t *raw = packed(z, en, 0);
-  if (!raw) return 0;
-  if (en->method == 0) { size_t k = en->csize < cap ? (size_t)en->csize : cap; memcpy(out, raw, k); return k; }
-  if (en->method != 8) return 0;
-  int whole = 0;
-  long long got = inflate(raw, (size_t)en->csize, out, cap, &whole);
-  return got < 0 ? 0 : (size_t)got;
+  if (en->method != 0 && en->method != 8) return 0;
+  /* (deflate may take a little more room than what it packs, a stream made to be awkward much more: then all of it) */
+  for (uint64_t most = en->method ? (uint64_t)cap * 2 + 4096 : cap; ; most = en->csize) {
+    void *own = 0;
+    const uint8_t *raw = packed(z, en, most, &own, 0);
+    if (!raw) return 0;
+    const size_t have = (size_t)(most < en->csize ? most : en->csize);
+    long long got = (long long)have;
+    int whole = 0;
+    if (en->method == 0) memcpy(out, raw, have); else got = inflate(raw, have, out, cap, &whole);
+    free(own);
+    if (got >= 0) return (size_t)got;
+    if (most >= en->csize) return 0;
+  }
 }
