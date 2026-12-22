@@ -6,6 +6,7 @@
 #include "trio_move.h"
 #include "trio_filter.h"
 #include "trio_shaper.h"
+#include "../band/band_seq.h"
 
 /* LAW block (code reading, cypher2-q4-answer.md statement 7, found block by block on the White take): the voice looks
  * at what moves once a block of 64 samples at its own rate, and a block is cut short at the start of each buffer the
@@ -104,6 +105,9 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 /* LAW wait (measured on `pitch/keys`, `osc/same 1`, `amp/chord`): with Reset on, the waves stand still at their start
  * for a moment after the amp has begun: 8.9 samples at 44.1 kHz on every key from 36 to 96, 16.7 on the first note
  * after a preset is loaded. (Keys 108 and up show -1.6: open.) */
+#ifndef LAW_VOICE_NEXT
+#define LAW_VOICE_NEXT 0
+#endif
 #ifndef LAW_WAIT
 #define LAW_WAIT (8.9 / 44100)
 #endif
@@ -194,6 +198,7 @@ struct trio {
   tr_dec dec[4]; double hpa[2];
   float *bus[4]; int cap;
   int ntodo; const char *todo[TR_TODO];
+  band_seq_set page; band_seq seq; float lane[4];    /* the step page (band_seq.h), and its four lanes at the block's end */
 };
 
 static double nat(const trio *t, int p, double dom) { (void)t; return tr_nat(p, dom); }
@@ -227,7 +232,6 @@ static void what_is_missing(trio *t) {
   if (b[P_AnalogNoise].v > 0.2) todo(t, "analogue noise");
   for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
     int id = i < TR_SLOTS ? pt->src[i].id : pt->aux[i - TR_SLOTS].id;
-    if (id >= S_STEPSEQ && id <= S_STEPSEQ3) todo(t, "sequencer lanes");
     if (id >= S_EUCLIDX && id <= S_EUCLIDA) todo(t, "pad sources");
     if (id >= S_DLOWEST && id <= S_ISNEWEST) todo(t, "sources about the other keys");
     if (id >= S_OSC1 && id <= S_BEAT32) todo(t, "oscillators as sources");
@@ -241,6 +245,11 @@ static void what_is_missing(trio *t) {
   }
   if (b[P_GlideMode].v != GL_LINTIME) todo(t, "glide modes other than LinTime");
   if (b[P_Hold].v != 0) todo(t, "hold");
+  if (t->page.found && t->page.power) {
+    if (t->page.mode == SEQ_ARPEGGI && band_seq_takes_keys(&t->page)) todo(t, "the arpeggiator's notes");
+    if (t->page.nmods) todo(t, "slots on the step page's controls");
+    if (t->page.unknown) todo(t, "step page values not read");
+  }
 }
 
 static const char *const CURVE[8] = { "Strike", "Pitch", "Slide", "Press", "Lift", "U1", "U2", "U3" };    /* in the order of slots 17..24 */
@@ -271,6 +280,7 @@ void trio_free(trio *t) { if (t) { for (int b = 0; b < 4; b++) free(t->bus[b]); 
 void trio_reset(trio *t) {
   for (int i = 0; i < TR_MAXV; i++) { t->v[i].active = 0; t->v[i].held = 0; memset(t->v[i].cut, 0, sizeof t->v[i].cut); }
   memset(t->dec, 0, sizeof t->dec); t->nheld = 0;
+  t->seq.nnotes = 0; t->seq.nkeys = 0; t->seq.ndown = 0; t->seq.pending = 0;
 }
 int trio_load(trio *t, const char *xml, size_t len) {
   tr_patch *pt = malloc(sizeof *pt); int r;
@@ -278,6 +288,8 @@ int trio_load(trio *t, const char *xml, size_t len) {
   r = tr_parse(pt, xml, len);
   if (!r) {
     static const int M[5] = { P_Perf1, P_Perf2, P_Perf3, P_PerfX, P_PerfY };
+    /* the step page counts its steps and its dice from the load (q6 statements 4 and 5) */
+    band_seq_read(&t->page, xml, len); band_seq_init(&t->seq, t->rate); memset(t->lane, 0, sizeof t->lane);
     t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t); t->fresh = 1;
     for (int i = 0; i < 5; i++) t->macro[i] = (float)tr_clamp(t->nat0[M[i]], 0, 1);
     for (int i = 0; i < TR_MAXV; i++) { t->v[i].vmrand[0] = tr_rnd1(&t->rng); t->v[i].vmrand[1] = tr_rnd1(&t->rng); memset(t->v[i].osc, 0, sizeof t->v[i].osc); }
@@ -386,6 +398,7 @@ static void voice_look(trio *t, tr_voice *v, double dt) {
   sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PRESS] = t->ch[ch].press; sv[S_PLBEND] = t->ch[ch].bend;
   sv[S_PLSLIDEABS] = t->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on;
   { float d = (t->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }    /* SOLO: from where the finger came down, either way */
+  for (int k = 0; k < 4; k++) sv[S_STEPSEQ + k] = t->lane[k];
   sv[S_MNPRESS] = t->ch[0].press; sv[S_MNBEND] = t->ch[0].bend; sv[S_MOD] = t->wheel; sv[S_BREATH] = t->breath; sv[S_EXPR] = t->expr;
   sv[S_PLGATE] = (float)v->held; sv[S_PLONGATE] = (float)v->held; sv[S_MNGATE] = t->nheld > 0; sv[S_MNONGATE] = t->nheld > 0; sv[S_PLTRIG] = v->first ? 1.f : 0.f;
   /* the keys */
@@ -657,10 +670,13 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
     v->slots_ok = 0; voice_look(t, v, 0); v->first = 1; voice_look(t, v, 0); voice_set(t, v, 1, 1);
   }
 }
-void trio_note_on(trio *t, int ch, int key, double strike) {
+static void voice_off(trio *t, int ch, int key, double lift);
+static void voice_on(trio *t, int ch, int key, double strike) {
   int U, G = groups(t, &U), g = -1, prio = (int)t->nat0[P_Priority], first_key = t->nheld == 0; unsigned best = 0;
-  if (strike <= 0) { trio_note_off(t, ch, key, 0); return; }
-  for (int i = 0; i < G && g < 0; i++) if (!t->v[i * U].active) g = i;
+  if (strike <= 0) { voice_off(t, ch, key, 0); return; }
+  /* a silent voice takes the note: with LAW_VOICE_NEXT the one that started longest ago (so notes go round all the
+     voices), else the first */
+  for (int i = 0; i < G; i++) if (!t->v[i * U].active && (g < 0 || (LAW_VOICE_NEXT && t->v[i * U].born < best))) { g = i; best = t->v[i * U].born; if (!LAW_VOICE_NEXT) break; }
   if (g < 0) for (int i = 0; i < G; i++) if (!t->v[i * U].held && (g < 0 || t->v[i * U].born < best)) { g = i; best = t->v[i * U].born; }
   if (g < 0) {                                          /* all sounding and held: which one gives way */
     for (int i = 0; i < G; i++) {
@@ -684,7 +700,7 @@ void trio_note_on(trio *t, int ch, int key, double strike) {
   group_start(t, g, key, ch, (float)tr_clamp(strike, 0, 1), first_key, !first_key && t->nat0[P_PitchGlide] > 1e-4);
   t->nheld += 1; t->lastkey = key; t->fresh = 0;
 }
-void trio_note_off(trio *t, int ch, int key, double lift) {
+static void voice_off(trio *t, int ch, int key, double lift) {
   int U, G = groups(t, &U);
   for (int g = 0; g < G; g++) {
     tr_voice *v0 = &t->v[g * U];
@@ -698,6 +714,20 @@ void trio_note_off(trio *t, int ch, int key, double lift) {
     if (t->nheld > 0) t->nheld--;
     return;
   }
+}
+
+/* a key goes to the step page as well; with its input on and SeqMode not Off it sounds only through the page (q6
+   statement 13). Either way it is a note event, and cuts the block */
+void trio_note_on(trio *t, int ch, int key, double strike) {
+  if (strike <= 0) { trio_note_off(t, ch, key, 0); return; }
+  band_seq_key(&t->seq, &t->page, key, ch, strike, 1);
+  if (band_seq_takes_keys(&t->page)) { t->phase = 0; return; }
+  voice_on(t, ch, key, strike);
+}
+void trio_note_off(trio *t, int ch, int key, double lift) {
+  band_seq_key(&t->seq, &t->page, key, ch, 0, 0);
+  if (band_seq_takes_keys(&t->page)) { t->phase = 0; return; }
+  voice_off(t, ch, key, lift);
 }
 
 /* ================= the sound out ================= */
@@ -717,7 +747,17 @@ static int run(trio *t, float *const out[4], int room, int cut) {
   int n, n2;
   if (t->phase == 0) {
     double dt;
-    t->blen = block_len(t, cut); dt = t->blen / t->rate;
+    t->blen = block_len(t, cut);
+    if (t->page.found && t->page.power) {
+      /* the step page moves first: its block stops where one of its notes starts; the ends that fall in the block are
+         sent at its start, before the starts (q6 statement 7); its lanes are worked out for the block's end */
+      band_seq_event ev[BAND_SEQ_NOTES + 4]; int ne;
+      t->blen = band_seq_step(&t->seq, &t->page, t->bpm, t->blen, ev, BAND_SEQ_NOTES + 4, &ne);
+      for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
+      for (int i = 0; i < ne; i++) { if (ev[i].on) voice_on(t, ev[i].ch, ev[i].key, ev[i].strike); else voice_off(t, ev[i].ch, ev[i].key, 0.5); }
+      t->phase = 0;
+    }
+    dt = t->blen / t->rate;
     /* voice 1's LFOs run while it is silent too (statement 9) */
     if (!t->v[0].active) { memcpy(t->v[0].val, t->nat0, sizeof t->v[0].val); lfo_look(t, &t->v[0], dt); }
     for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active) {

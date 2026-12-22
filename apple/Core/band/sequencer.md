@@ -1,0 +1,71 @@
+# The step page (band_seq.c)
+
+Presets of the Cypher2 kind carry a page beside the synth (`ArpNode`, class `VArpeggiator3`) that is an arpeggiator, a
+step sequencer and three lanes of values. One per instrument, not per voice. `band_arp.c` is its arpeggiator (built
+for the Strobe2 kind, whose page is the same code); this file is the rest. Every rule below comes from a code reading
+of the player (trio-lab `questions/cypher2-q6-answer.md`, statements in brackets) and was held against the lab's
+made-up presets (groups `steps`, `steps2`, `steps3`); the checks are in `apple/Core/trio/test/seqtest.c`. No preset of
+anyone's is in this repository.
+
+## What a preset writes
+
+- In the synth's own list: `GlobalArpPower` (0 = the page is off: keys go straight to the voices, the lanes stand).
+- In `ArpNode`: the controls below, as text (`1/16 note`, `5 Hz`, `1/8t note`, `50 %`, `on`, `Step Seq`, `Lowest`,
+  `Blues6 Min`, `D` ...). `Control_ModN` is a slot on a page control (kept by the reader, not played yet).
+- In its `node_internal_state`: `Main_Mem_M` (M 0..7, SeqMem 1..8 picks one) = 32 steps of six bytes
+  `[b0,b1,b2,b3,b4,b5]`, and `Sub_K_Mem_M` (lane K+1) = 32 bytes as 64 hex digits. A memory equal to the empty one is not
+  written: the empty step is `[7F,01,80,7F,7F,7F]`, an empty lane byte is taken as 7F (open: q8).
+
+## A step's six bytes (1, 2)
+
+b0 is the main lane's value in Arpeggi and Off; b1 the gate mode; b2 - 128 the interval in semitones; b3 the strike:
+floor(127 (SeqVelocity + byte(b3) - 0.5)), plus the key's strike - 64 with SeqVelocityKey, at most 127; 0 or less is
+silence. b4 and b5 do nothing. byte(b) is b / 255, but 7F is exactly a half.
+
+## Gates and dice (3, 4)
+
+With V = SeqVar: 0 shut, 1 open, 2 open when V > 0.5, 3 open when u + V > 1 (u the page's next draw), 4 open every
+m-th time round, m = floor(5 V + 1), counted for each of the 32 places from the first, 5 open if the step before was
+open, 6 open if it was not. Every step's result is the next one's "before". With no key held nothing is asked and
+"before" stays. The page has one counter, 4277009102 at the load: a draw is floor(c / 512) / 8388608, then
+c = c x 196314163 + 907633515 (low 32 bits). PRB draws once for each PRB step that comes up with a key held.
+
+## The clock (5, 6, 7, 8)
+
+The page counts steps from the load, keys or not, at ArpRate and the song's tempo; a step sounds on the sample where
+the count passes the next whole number (the step at the load included). With ArpRetrig on, the first key down from none
+sets the count, the three lanes and the ALT counts back, so step 1 sounds at once. ArpSequenceLength steps (0 stops
+it). SeqStepShift moves the place read, wrapped into 1..32 (not into the length); SeqTimeShift moves every step by that
+share of a step (after a restart it can delay step 1, not bring it before the key). A note lasts SeqDuration steps
+(0..2) by its own clock; its end is sent at the start of the block it falls in, before any start there. GateSequenceLength,
+ArpSwing, ArpGateTime, ArpTempo, ArpRun, SeqPitchKey, SeqDurationKey, ScaleTranspose and SeqNTrig do nothing here
+(the Strobe2 kind's ArpSwing and ArpGateTime do act: that is `band_arp`).
+
+## From key to note (9, 10, 13)
+
+With the input on and SeqMode not Off a key joins the page's list and does not sound itself; Step Seq plays one key of
+the list, the one ArpPriority names (Newest, Oldest, Highest, Lowest, Hardest, Softest), chosen at each step. Hold 1
+keeps released keys until a key goes down from none. raw = key + interval + SeqPitch. Scale SeqScale (1..8) moves it by
+its key minus ScaleTransposeFrom (12 less from 7 up), always, Chromatic too; any other type then takes the nearest
+note of the scale at distance 0, 1, 2 ..., the lower first, passing over the note it played last while the raw note
+differs from the last raw note (the raw note before the move is what is kept: that is what the reader's table gives).
+The four types whose names are swapped: Blues6 Min is 0 3 5 7 10, Blues Pent 0 3 5 6 7 10, Pent Minor 0 2 4 7 9,
+Pent Major 0 3 5 7 10. Into 0..127 by octaves. A note follows the touch of the finger whose key it comes from.
+
+## The lanes (11, 12)
+
+Each of the three lanes counts from the load (or from the first key with ArpRetrig), in every mode, at SeqNRate over
+SeqNLength steps, with its own step and time shift and memory; its value is byte(b), gliding in a straight line over the
+first SeqNSlew / 2 of the step from the step's own start. The main lane (StepSeq) is b0 in Arpeggi and Off, and in Step
+Seq interval / 48 + 0.5, moving only while a key is held; it glides with ArpSequenceSlew. In Arpeggi and Off, with keys
+in the list, the end of the arpeggio (held keys x ArpRange notes) sets it back to step 1 when ArpResetSeq is on. All
+four are worked out once a block, for the block's end.
+
+The Sel controls add a lane's value w: SeqVar and SeqVelocity w - 0.5 (held to -1..1), SeqDuration w - 0.5 (-1..2),
+SeqPitch floor(48 (w - 0.5) + 0.5), SeqScale round(8 (w - 0.5)) (1..8), SeqStepShift round(32 (w - 0.5)), SeqTimeShift
+w - 0.5 (-1..1); SeqMem round(8 (w - 0.5)) is our guess (q8).
+
+## Not yet
+
+The arpeggiator's own notes with the input on (7 of 870 presets; `band_arp`), slots on the page's controls (186
+presets; q8 asks whose voice they read), SeqStepRecord, and the song position (the count runs from the load).
