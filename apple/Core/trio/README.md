@@ -16,6 +16,7 @@ changed in the apps" until it does (`.github/workflows/testflight.yml`; take tha
 | `trio_osc.h` | the oscillator: a rounded step for every corner of the wave, the morph and the sine bend |
 | `trio_move.h` | envelopes, LFOs, ramps, curves, Maths (the same laws as the Strobe2 kind; to be shared) |
 | `trio_dirt.h` | analogue noise: the hum and hiss Level, Hum Hiss and Tone let into the pitch, the oscillators and the amp |
+| `trio_dice.h` | the random sources: five generators a voice (Rand, MRand, VMRand, Noise, Drift) and their pink sum |
 | `trio_patch.c`, `trio_params.h` | the 297 controls, their texts and units; slots, sources and depths |
 | `../band/band_seq.c` | the step page beside the synth: Step Seq's notes, its lanes (the StepSeq sources), its clock (`../band/sequencer.md`); compile it with TRIO |
 | `tools/trio_render.c` | a preset and a list of events into a raw file, for the bench and the judge, in the lab's buffers and calls |
