@@ -187,13 +187,16 @@ static const rk_ctl pattern_ctl[P_N] = { WET,
 #ifndef PAT_REGEN
 #define PAT_REGEN 1.0   /* LAW */
 #endif
+#ifndef PAT_Q
+#define PAT_Q 0.7
+#endif
 #ifndef PAT_RETAP
 #define PAT_RETAP 0.5   /* LAW */
 #endif
 typedef struct {
   rk_dl pat[2], rep[2];
   struct { int on; double back, gl, gr, dry, lp, bp, hp; rk_csvf f[2]; } tap[4];
-  int rep_on; double rep_back, regen, rmix, drive; rk_p1 hp[2], lp[2];
+  int rep_on; double rep_back, regen, rmix, drive; rk_bq hp, lp; rk_bqz zh[2], zl[2];
 } pattern_st;
 RK_FITS(pattern_st);
 static void pattern_set(rk_place *p) {
@@ -223,7 +226,9 @@ static void pattern_set(rk_place *p) {
   s->rep_back = rk_clamp(floor(v[P_RSTEPS] * step + 0.5), 2, s->rep[0].n - 4);
   s->regen = PAT_REGEN * rk_clamp(v[P_REGEN] / 100.0, 0, 1); s->rmix = rk_clamp(v[P_RMIX] / 100.0, 0, 1);
   s->drive = pow(4.0, (rk_clamp(v[P_RDRIVE], 0, 100) - 50.0) / 50.0);   /* LAW: 50 % (every preset counted) leaves the loop as it is */
-  for (int c = 0; c < 2; c++) { rk_p1_set(&s->hp[c], v[P_HPF], p->rate); rk_p1_set(&s->lp[c], v[P_LPF], p->rate); }
+  /* measured (the first repeat against the first echo, fitted as poles: -63 dB): RBJ high- and low-passes, Q 0.7 */
+  rk_bq_set(&s->hp, BQ_HP, rk_clamp(v[P_HPF], 10, 0.24 * p->rate), PAT_Q, 0, p->rate);
+  rk_bq_set(&s->lp, BQ_LP, rk_clamp(v[P_LPF], 10, 0.24 * p->rate), PAT_Q, 0, p->rate);
 }
 static void pattern_start(rk_place *p) {
   pattern_st *s = RK_ST_OF(pattern_st, p); size_t got;
@@ -249,8 +254,8 @@ static void pattern_run(rk_place *p, float *l, float *r, int n) {
     if (s->rep_on) for (int c = 0; c < 2; c++) {
       /* measured (click trains): the repeat line hears the output, Repeat-Steps late, times Regen; Repeat-Mix sends
        * that much of it back into the pattern line (to be tapped again) and leaves the rest in the output */
-      double back = rk_dl_at(&s->rep[c], (int)s->rep_back);
-      back = rk_p1_lp(&s->lp[c], rk_p1_hp(&s->hp[c], back));
+      double back = rk_dl_at(&s->rep[c], (int)s->rep_back + 1);   /* measured: a frame later than the steps */
+      back = rk_bq_run(&s->lp, &s->zl[c], rk_bq_run(&s->hp, &s->zh[c], back));
       back = tanh(back * s->drive) / s->drive;
       rep[c] = s->regen * back;
       out[c] += (1.0 - s->rmix) * rep[c];
