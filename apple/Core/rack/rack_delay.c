@@ -170,12 +170,20 @@ static const rk_ctl pattern_ctl[P_N] = { WET,
   { "StepLength", RK_NOTE, RT_NOTES, 1.f / 96, 0.25f, 0.125f, NULL }, ONOFF("Repeat-In", 0), { "Repeat-Steps", RK_NUM, RT_STEP, 1, 16, 4, NULL },
   PCT("Repeat-Regen", 0), PCT("Repeat-Mix", 0), PCT("Repeat-Drive", 50), { "HPF-Freq", RK_HZ, RT_LOG, 20, 2000, 20, NULL }, { "LPF-Freq", RK_HZ, RT_LOG, 500, 15000, 15000, NULL },
   TAP("1", 1), TAP("2", 2), TAP("3", 3), TAP("4", 4) };
-/* Measured on one take (four taps, Level 0 dB, Pan 50 %, Cutoff +0 st, Res 0 %, Blend 50 %; what is left: -63.9 dB):
- * each tap is the band output of Chamberlin's filter at 1397.5 Hz (F6 = C4 + 29 st) with damping 2.105, times 0.5,
- * exactly N steps late. LAW: that the low, high and unfiltered ways share the 0.5, and how Res and Pan go. */
-#define TAP_ZERO_HZ (RK_C4 * 5.339359417)   /* C4 * 2^(29/12) */
+/* Measured on the tap takes (cross-spectra of a click's first echo against the click, fitted as poles: -55 to -81 dB):
+ * each tap is Chamberlin's filter, times 0.5, exactly N steps late. Blend runs unfiltered (0 %), low-pass (25 %),
+ * band-pass (50 %), high-pass (75 %) and the input less the band (100 %: a dip at Res 0, a peak turned over at high
+ * Res), a straight line between neighbours. Damping q = 2.104 (1 - Res^0.808) (2.104, 0.903, 0.348 at Res 0, 50, 80;
+ * held at 0.035, as Res 100 measured). The tuning: F from F^2 + F q c / 2 - 2 c = 0, c = 1 - cos w (so a lower q
+ * stands higher: 1397 Hz at Res 0, 1434 at Res 100), times (1 + 0.1334 w), w = 2 pi 1416.06 Hz x Cutoff's ratio
+ * over 88.2 kHz (every Cutoff from -45 to +30 st within 0.05 %). The taps hear the left input only (a left click
+ * gives both sides as much as a click on both), and Pan shares a straight line: 2 (1 - Pan) left, 2 Pan right. */
+#define TAP_ZERO_HZ 1416.06
 #define TAP_GAIN 0.5
-#define TAP_K0 2.105
+#define TAP_K0 2.10425
+#define TAP_KMIN 0.035
+#define TAP_RES_P 0.808
+#define TAP_WARP 0.1334
 #ifndef PAT_REGEN
 #define PAT_REGEN 1.0   /* LAW */
 #endif
@@ -196,14 +204,20 @@ static void pattern_set(rk_place *p) {
     s->tap[t].on = c[T_IN] > 0.5f;
     s->tap[t].back = rk_clamp(floor(c[T_STEPS] * step + 0.5), 2, top);
     g = TAP_GAIN * rk_lin(c[T_LEVEL]);
-    /* LAW place: the side turned away from falls in a straight line, the other stays */
-    s->tap[t].gl = g * (pan > 0.5 ? 2.0 * (1.0 - pan) : 1.0); s->tap[t].gr = g * (pan < 0.5 ? 2.0 * pan : 1.0);
-    /* Blend: unfiltered - low-pass - band-pass - high-pass - unfiltered, a straight line between neighbours */
+    /* measured: Pan shares a straight line between the sides, twice the level on one side at 0 or 100 % */
+    s->tap[t].gl = g * 2.0 * (1.0 - pan); s->tap[t].gr = g * 2.0 * pan;
+    /* Blend: unfiltered - low-pass - band-pass - high-pass - the input less the band, a straight line between neighbours */
     w = b - floor(b); s->tap[t].dry = s->tap[t].lp = s->tap[t].bp = s->tap[t].hp = 0;
     if (b < 1) { s->tap[t].dry = 1 - w; s->tap[t].lp = w; } else if (b < 2) { s->tap[t].lp = 1 - w; s->tap[t].bp = w; }
-    else if (b < 3) { s->tap[t].bp = 1 - w; s->tap[t].hp = w; } else if (b < 4) { s->tap[t].hp = 1 - w; s->tap[t].dry = w; } else s->tap[t].dry = 1;
-    k = TAP_K0 * pow(0.02, rk_clamp(c[T_RES] / 100.0, 0, 1));            /* LAW: how Res narrows the band */
-    for (int ch = 0; ch < 2; ch++) rk_csvf_set(&s->tap[t].f[ch], TAP_ZERO_HZ * rk_st(c[T_CUTOFF]), k, p->rate);
+    else if (b < 3) { s->tap[t].bp = 1 - w; s->tap[t].hp = w; } else if (b < 4) { s->tap[t].hp = 1 - w; s->tap[t].dry = w; s->tap[t].bp = -w; }
+    else { s->tap[t].dry = 1; s->tap[t].bp = -1; }
+    k = TAP_K0 * (1.0 - pow(rk_clamp(c[T_RES] / 100.0, 0, 1), TAP_RES_P)); if (k < TAP_KMIN) k = TAP_KMIN;
+    {
+      double wt = 2 * RK_PI * rk_clamp(TAP_ZERO_HZ * rk_st(c[T_CUTOFF]) / p->rate, 1e-6, 0.24), cc = 1 - cos(wt), qc = 0.5 * k * cc;
+      double f = 0.5 * (-qc + sqrt(qc * qc + 8 * cc)) * (1 + TAP_WARP * wt);
+      f = f > 1.9 ? 1.9 : f;
+      for (int ch = 0; ch < 2; ch++) rk_csvf_set(&s->tap[t].f[ch], p->rate * asin(0.5 * f) / RK_PI, k, p->rate);
+    }
   }
   s->rep_on = v[P_RIN] > 0.5f;
   s->rep_back = rk_clamp(floor(v[P_RSTEPS] * step + 0.5), 2, s->rep[0].n - 4);
@@ -224,7 +238,7 @@ static void pattern_start(rk_place *p) {
 static void pattern_run(rk_place *p, float *l, float *r, int n) {
   pattern_st *s = RK_ST_OF(pattern_st, p);
   for (int i = 0; i < n; i++) {
-    double in[2] = { l[i], r[i] }, out[2] = { 0, 0 }, rep[2] = { 0, 0 };
+    double in[2] = { l[i], l[i] }, out[2] = { 0, 0 }, rep[2] = { 0, 0 };   /* measured: the taps hear the left input only */
     for (int t = 0; t < 4; t++) if (s->tap[t].on) {
       for (int c = 0; c < 2; c++) {
         double x = rk_dl_at(&s->pat[c], (int)s->tap[t].back), lp, bp, hp;
