@@ -46,7 +46,29 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #define LAW_C4 261.6255653      /* LAW pitch (measured, statement 9): key 60 at Tune 440 */
 #define LAW_OUT 0.1015f         /* LAW level (measured, statement 8): a saw at Out 100 %, Amp 0 dB, Level 0 dB swings this far */
 #define LAW_BEND 48.0           /* LAW bend (measured, statement 41): a bend on channel 1 at full throw, in semitones */
-#define LAW_FM 1.0              /* LAW fm (guess, statement 14): the depth at 100 % as a factor on the frequency */
+/* LAW fm (statement 14, measured on `fm/Osc1 FM2 N ratio 2`, `ratio 7`, `ratio half` and `keys` by fitting the index
+ * of a model of two bent sines to each take's harmonics): the modulator's plain wave times a swing in hertz is added to
+ * the frequency, through zero and backwards. The swing is the same on every key (so a low note is moved far more than a
+ * high one: index 0.92 on key 24, 0.17 on 48, 0.04 on 72 at 20 %), and it grows with the depth x far faster than in a
+ * straight line: K x 261.6 Hz, K = 2 x^2 at the bottom (0.005 at 5 %, 0.08 at 20 %), 2.5 at 60 %, 12.7 at 80 %, about
+ * 31 at 100 %. Above 80 % the original also drifts sharp by a few hertz that die away with the slow low cut (not built:
+ * 14 Hz at 90 %, 40 Hz at 100 %, 0 at 70 %). */
+#ifndef LAW_WM
+#define LAW_WM 0.3              /* LAW wm (statement 15, rough: the best of 0.1..1 on `fm/WM2`, 5-7 dB off on wave 0): oscillator 3's
+                                   wave moves by this x the depth x oscillator 2's blended wave */
+#endif
+#ifndef LAW_FM_HZ
+#define LAW_FM_HZ 261.6256
+#endif
+#ifndef LAW_FM_A
+#define LAW_FM_A 1.95
+#endif
+#ifndef LAW_FM_B
+#define LAW_FM_B 29.5
+#endif
+#ifndef LAW_FM_N
+#define LAW_FM_N 5.25
+#endif
 /* LAW start (statement 7, measured on 40 takes): every oscillator's wave stands one full size low (a saw runs -2..0 in
  * the units where its size is 1) and is cut by a one-pole low cut of its own, which starts from rest only the first time
  * a voice ever sounds after a load. So a fresh voice opens with a step of minus its own size that dies away (the cut at
@@ -91,6 +113,7 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #endif
 /* LAW fader (guess, statements 19 and 30: the cube of its setting, as on the Strobe2 kind) */
 static inline float fader(double x) { x = tr_clamp(x, 0, 2); return (float)(x * x * x); }
+static double fm_depth(double x) { double a = fabs(x), k = LAW_FM_A * a * a + LAW_FM_B * pow(a, LAW_FM_N); return x < 0 ? -k : k; }
 
 /* ================= a voice ================= */
 typedef struct { float press, slide, bend; } tr_chan;
@@ -106,6 +129,7 @@ typedef struct {
   double cut[3][2];             /* each oscillator's own two low cuts (LAW start), at rest only before the voice's first note */
   double wait;                  /* voice-rate samples the waves still stand at their start (LAW wait) */
   float fm12, fm13, fm23, wm32, sync2, sync3;
+  float pl[3];                  /* each oscillator's blended wave, before the shift and the cuts: what FM and WM take */
   int sine[3], pwr[3], pinkon[3], reset[3];
   float amp, damp, gl[2], gr[2], dry[2], wet[2], toB[2];
   /* what moves it */
@@ -375,7 +399,8 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     v->lev1[k] = (float)(lv * (1 - tr_clamp(V[MIX[k]], 0, 1))); v->lev2[k] = (float)(lv * tr_clamp(V[MIX[k]], 0, 1));
   }
   v->wave3 = V[P_Osc3Wave]; tr_wave_set(&v->wave[2], v->wave3);
-  v->fm12 = (float)(LAW_FM * V[P_Osc1FM2]); v->fm13 = (float)(LAW_FM * V[P_Osc1FM3]); v->fm23 = (float)(LAW_FM * V[P_Osc2Fm3]);
+  { double hz = LAW_FM_HZ / (t->rate * TR_OS);
+    v->fm12 = (float)(hz * fm_depth(V[P_Osc1FM2])); v->fm13 = (float)(hz * fm_depth(V[P_Osc1FM3])); v->fm23 = (float)(hz * fm_depth(V[P_Osc2Fm3])); }
   v->wm32 = (float)V[P_Osc3Wm2]; v->sync2 = (float)V[P_Osc2Sync1]; v->sync3 = (float)V[P_Osc3Sync1];
   {
     /* LAW amp, level, pan (statement 31): the amp's bend is not in yet (group `amp`); pan as on the Strobe2 kind: one
@@ -404,27 +429,31 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
     int i = v->i++; double i1, i2, i3, sf; float r[3], h[3], b[3], o[3], x[2], y;
     v->amp += v->damp;
     for (int k = 0; k < 3; k++) v->inc[k] += v->dinc[k];
-    /* LAW fm (statement 14): the frequency times (1 + depth x the modulator's wave), through zero and backwards */
-    i1 = v->inc[0] * (1 + v->fm12 * v->last[1] + v->fm13 * v->last[2]); i2 = v->inc[1] * (1 + v->fm23 * v->last[2]); i3 = v->inc[2];
+    /* LAW fm: the frequency plus the swing times the modulator's plain wave, through zero and backwards */
+    i1 = v->inc[0] + v->fm12 * v->pl[1] + v->fm13 * v->pl[2]; i2 = v->inc[1] + v->fm23 * v->pl[2]; i3 = v->inc[2];
     if (v->wait > 0) { double go = v->wait >= 1 ? 0 : 1 - v->wait; i1 *= go; i2 *= go; i3 *= go; v->wait -= 1; }
     tr_osc_step(&v->osc[0], &v->wave[0], i, i1, -1, 0, v->last[1]);
     sf = v->osc[0].wrapped ? v->osc[0].wrap_f : -1;
     /* LAW wm (statement 15): oscillator 3's wave is its setting plus the depth times oscillator 2's wave */
-    if (v->wm32 != 0) tr_wave_set(&v->wave[2], v->wave3 + v->wm32 * v->last[1]);
+    if (v->wm32 != 0) tr_wave_set(&v->wave[2], v->wave3 + LAW_WM * v->wm32 * v->pl[1]);
     tr_osc_step(&v->osc[2], &v->wave[2], i, i3, v->sync3 > 0 ? sf : -1, v->sync3, v->last[0]);
     tr_osc_step(&v->osc[1], &v->wave[1], i, i2, v->sync2 > 0 ? sf : -1, v->sync2, v->last[2]);
     for (int k = 0; k < 3; k++) {
       r[k] = tr_osc_raw(&v->osc[k], i); h[k] = tr_osc_hold(&v->osc[k], i);
       if (v->sine[k]) r[k] = (float)tr_sine_bend(tr_clamp(r[k], -1, 1));
       if (!v->pwr[k]) r[k] = 0;
-      else {
+      float plain = r[k], nz = 0;
+      if (v->pwr[k]) {
         double y = r[k] + LAW_OSC_SHIFT;
         v->cut[k][0] += t->hpa[0] * (y - v->cut[k][0]); y -= v->cut[k][0];
         v->cut[k][1] += t->hpa[1] * (y - v->cut[k][1]); r[k] = (float)(y - v->cut[k][1]);
       }
       v->last[k] = r[k];
       b[k] = v->gO[k] * r[k] + v->gH[k] * h[k];
-      if (v->gN[k] != 0) { float w = tr_rnd1(&v->rng); b[k] += v->gN[k] * (v->pinkon[k] ? (float)LAW_PINK * pink_run(v->pink[k], w) : (float)LAW_NOISE * w); }
+      if (v->gN[k] != 0) { float w = tr_rnd1(&v->rng); nz = v->gN[k] * (v->pinkon[k] ? (float)LAW_PINK * pink_run(v->pink[k], w) : (float)LAW_NOISE * w); b[k] += nz; }
+      /* LAW fm source (`fm/modulator blend 0`: at Blend 100 % the modulator's wave no longer moves the carrier, its
+       * noise does): what FM and WM take is the blended wave, before the shift and the cuts; nothing when switched off */
+      v->pl[k] = v->pwr[k] ? v->gO[k] * plain + v->gH[k] * h[k] + nz : 0;
     }
     /* LAW ring (statement 18, measured on `blend/osc 1 times osc 2 at 25..100` by least squares against our own
      * oscillators alone: the overtones to 1-4 %): Ring fades the oscillator out and the product in, and the product is

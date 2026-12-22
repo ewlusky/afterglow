@@ -16,7 +16,7 @@ static const char *const BASE[][2] = {
   { "GlobalFxPower", "0" }, { "MasterVolume", "0.0000 dB" },
   { "Osc1Scale", "1 hm" }, { "Osc1Wave", "50 %" }, { "Osc1Sin", "off" }, { "Osc1Reset", "on" }, { "Osc1Level", "100 %" },
   { "Osc1Mix", "0 %" }, { "Osc1Key", "100 %" },
-  { "Osc2Wave", "0 %" }, { "Osc2Sin", "on" }, { "Osc2Level", "0 %" }, { "Osc3Wave", "0 %" }, { "Osc3Sin", "on" }, { "Osc3Level", "0 %" },
+  { "Osc1FM2", "0 %" }, { "Osc2Scale", "1 hm" }, { "Osc2Wave", "0 %" }, { "Osc2Sin", "on" }, { "Osc2Level", "0 %" }, { "Osc3Wave", "0 %" }, { "Osc3Sin", "on" }, { "Osc3Level", "0 %" },
   { "Filt1Pwr", "off" }, { "Filt2Pwr", "off" }, { "Mix1Wet", "100 %" }, { "Mix1Dry", "0 %" }, { "Mix2Wet", "100 %" }, { "Mix2Dry", "0 %" },
 };
 #define NBASE (int)(sizeof BASE / sizeof *BASE)
@@ -165,6 +165,16 @@ int main(void) {
     x = play("AmpMode=Natural;AmpS=10 %;AmpD=100 ms", 72, 0.1, 1.8, 2.0, 0); top = part(x, C5, 0.105, 4);
     d = part(x, C5, 0.1025 + 0.05, 4) / top;
     check(fabs(d - 0.5105) < 0.01, "Natural decay to 10 % goes along the straight way's 90 ms", "LAW env sustain", d);
+  }
+  /* FM: a swing in hertz, the same on every key, growing about as the square of the depth (LAW fm). Ratio 7 puts the
+   * first sidebands on the 6th and 8th overtones, where the bent sine has nothing of its own */
+  {
+    const char *fm = "Osc1Wave=0 %;Osc1Sin=on;Osc2Scale=7 hm;Osc1FM2=20 %";
+    double f48 = 130.8127827, f72 = C5, s48, s72;
+    x = play(fm, 48, 0.1, 1.5, 1.6, 0); s48 = db(part(x, 8 * f48, 0.8, 80), part(x, f48, 0.8, 80));
+    x = play(fm, 72, 0.1, 1.5, 1.6, 0); s72 = db(part(x, 8 * f72, 0.8, 80), part(x, f72, 0.8, 80));
+    check(fabs(s48 + 38.4) < 1, "FM 20 % by a 7x sine: sideband 38 dB down on key 48", "LAW fm (trio.c)", s48);
+    check(fabs(s48 - s72 - 12.04) < 1, "and 12 dB further down two octaves higher", "LAW fm (trio.c)", s48 - s72);
   }
   /* other rates play the same note */
   {
