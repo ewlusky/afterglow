@@ -59,11 +59,15 @@ public final class GlowEngine {
   // MARK: notes and the player's events
 
   /// A MIDI message. `pad`: every channel is a finger (a pad, the screen); else a keyboard (channel 1 keys, 2 to 16
-  /// fingers). `whenNs` 0 plays at once. False when the port's queue was full (never the screen's).
+  /// fingers). `whenNs` 0 plays at once. False when the port's queue was full (never the screen's). `from`: whose
+  /// fingers these are, so that a finger on the screen and one on an instrument never bend each other's notes though
+  /// both are on channel 2 (glow_midi_from): the screen's own unless said; GlowMIDI numbers the instruments.
   @discardableResult
-  public func midi(_ port: GlowPort = .screen, whenNs: UInt64 = 0, pad: Bool, _ status: Int, _ d1: Int, _ d2: Int) -> Bool {
-    glow_midi(raw, port.rawValue, whenNs, pad ? 1 : 0, Int32(status), Int32(d1), Int32(d2)) != 0
+  public func midi(_ port: GlowPort = .screen, from: Int32 = GlowEngine.screenSource, whenNs: UInt64 = 0, pad: Bool, _ status: Int, _ d1: Int, _ d2: Int) -> Bool {
+    glow_midi_from(raw, port.rawValue, from, whenNs, pad ? 1 : 0, Int32(status), Int32(d1), Int32(d2)) != 0
   }
+  /// The screen's number among the sources of MIDI; the instruments' are 2 and up.
+  public static let screenSource: Int32 = 1
 
   /// One of the player's events (app/ag_play.h PE_*).
   @discardableResult

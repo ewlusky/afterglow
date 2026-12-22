@@ -107,6 +107,15 @@ enum { GLOW_PORT_SCREEN, GLOW_PORT_MIDI, GLOW_PORT_PAD, GLOW_PORT_AUX, GLOW_PORT
 /* a MIDI message. pad 0: a keyboard (channel 1 keys, channels 2-16 fingers, as AFTERGLOW reads it); pad 1: a pad or
    the screen (every channel a finger) */
 int glow_midi(glow *g, int port, uint64_t when_ns, int pad, int status, int d1, int d2);
+/* The same from an instrument with a number of its own, src 1 .. GLOW_SOURCES - 1 (0: as glow_midi). Several may play at
+   once: every MPE instrument counts its fingers from channel 2, and the engine keeps a finger's glide, press and slide
+   by its channel, so two sources' fingers are kept on channels of their own here. The notes a source plays must all be
+   sent on one port. */
+#define GLOW_SOURCES 32
+int glow_midi_from(glow *g, int port, int src, uint64_t when_ns, int pad, int status, int d1, int d2);
+/* the screens' thread: a source went (here 0: the notes it holds let go, what still comes from it is passed over) or
+   came (here 1). A number is there until it is said to have gone. */
+void glow_source(glow *g, int src, int here);
 /* one of the player's events (app/ag_play.h PE_*: a 0..255, b 0..65535) */
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b);
 void glow_pump(glow *g);                 /* the screens' thread: what waited goes to the queue */

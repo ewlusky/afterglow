@@ -74,7 +74,8 @@ typedef struct {
   uint32_t api_at, now;
   struct { uint32_t a, b, c; } ev[8192]; int ev_n;
   struct { int id; int32_t v; } sets[2048]; int sets_n;
-  int asks, packets, pings;
+  int asks, packets, pings, topos;
+  int index;                           /* the number its messages carry */
   char bad[256];
   outq_t out;
 } fpad;
@@ -84,10 +85,10 @@ static void fp_init(fpad *p, const uint8_t *program, int n)
   /* its settings as ROLI Dashboard left them (MPE on one channel, the 4 x 4 grid) */
   static const int16_t C[][2] = { { 2, 1 }, { 0, 1 }, { 1, 1 }, { 3, 48 }, { 6, 74 }, { 7, 2 }, { 20, 4 }, { 22, 0 }, { 23, 0 }, { 5, 0 }, { 4, 0 } };
   memset(p, 0, sizeof *p);
-  p->program = program; p->program_n = n; p->version = 5;
+  p->program = program; p->program_n = n; p->version = 5; p->index = 1;
   for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { p->cfg[C[i][0]] = C[i][1]; p->has[C[i][0]] = 1; }
 }
-static void fp_ack(fpad *p, int pk) { wb_t w; dev_begin(&w, p->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)pk, 10); dev_end(&p->out, 1, &w); }
+static void fp_ack(fpad *p, int pk) { wb_t w; dev_begin(&w, p->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)pk, 10); dev_end(&p->out, p->index, &w); }
 static void fp_let_go(fpad *p) { p->api = 0; p->running = 0; }
 static void fp_set(fpad *p, int *at, int *last, int v)
 {
@@ -108,7 +109,12 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
     if (cmd == 0) { p->api = 1; p->api_at = now; }
     else if (cmd == 2) fp_let_go(p);
     else if (cmd == 3) { if (p->api) p->api_at = now; p->pings++; fp_ack(p, p->last_packet); }
-    else if (cmd == 1) fp_bad(p, "asked what it is (a port named Lightpad needs no asking)");
+    else if (cmd == 1) {                            /* what are you? (a real one tells, asked on block 0) */
+      p->topos++;
+      wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, 1, 7); wput(&w, 0, 8);
+      for (const char *c = "LPMTESTPAD000001"; *c; c++) wput(&w, (uint32_t)*c, 7);
+      wput(&w, (uint32_t)p->index, 7); wput(&w, 20, 5); wput(&w, 0, 1); dev_end(&p->out, p->index, &w);
+    }
     else fp_bad(p, cmd == 5 ? "its program saved as its default" : "a command it must never get");
   } else if (type == 0x10) {                        /* a setting */
     const int cmd = (int)rget(&r, 4);
@@ -120,7 +126,7 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
     } else if (cmd == 1) {
       rget(&r, 32); const int id = (int)rget(&r, 8); const int32_t v = p->has[id] ? p->cfg[id] : 0; p->asks++;
       wb_t w; dev_begin(&w, p->now); wput(&w, 0x18, 7); wput(&w, 4, 4); wput(&w, (uint32_t)id, 8); wput(&w, (uint32_t)v, 32);
-      wput(&w, (uint32_t)-10, 32); wput(&w, 127, 32); dev_end(&p->out, 1, &w);
+      wput(&w, (uint32_t)-10, 32); wput(&w, 127, 32); dev_end(&p->out, p->index, &w);
     } else fp_bad(p, cmd == 2 ? "asked for all its settings (a keyboard's question)" : "a config command it does not know");
   } else if (type == 0x02) {                        /* packets of the shared memory: written, then acknowledged */
     if (!p->api) { fp_bad(p, "a write outside API mode"); return; }
@@ -143,7 +149,7 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
     const uint32_t a = rget(&r, 32), b = rget(&r, 32), c = rget(&r, 32);
     if (p->ev_n < 8192) { p->ev[p->ev_n].a = a; p->ev[p->ev_n].b = b; p->ev[p->ev_n].c = c; p->ev_n++; }
     if (p->api && p->running && a == FC('P', 'I', 'N', 'G')) {
-      wb_t w; dev_begin(&w, p->now); wput(&w, 0x28, 7); wput(&w, FC('P', 'O', 'N', 'G'), 32); wput(&w, b, 32); wput(&w, (uint32_t)p->version, 32); dev_end(&p->out, 1, &w);
+      wb_t w; dev_begin(&w, p->now); wput(&w, 0x28, 7); wput(&w, FC('P', 'O', 'N', 'G'), 32); wput(&w, b, 32); wput(&w, (uint32_t)p->version, 32); dev_end(&p->out, p->index, &w);
     }
   } else fp_bad(p, "a message type it does not know");
 }
@@ -152,7 +158,7 @@ static void fp_at(fpad *p, uint32_t now) { p->now = now; if (p->api && now - p->
 /* its side button: in API mode it is reported; else ROLI's program steps its grid 1, 2, 4, 5 with it */
 static void fp_press(fpad *p, int down)
 {
-  if (p->api) { wb_t w; dev_begin(&w, p->now); wput(&w, down ? 0x20 : 0x21, 7); wput(&w, 0, 5); wput(&w, 0, 12); dev_end(&p->out, 1, &w); return; }
+  if (p->api) { wb_t w; dev_begin(&w, p->now); wput(&w, down ? 0x20 : 0x21, 7); wput(&w, 0, 5); wput(&w, 0, 12); dev_end(&p->out, p->index, &w); return; }
   if (down) { static const int G[4] = { 1, 2, 4, 5 }; int g = p->cfg[20] ? p->cfg[20] : 5, i = 0; while (i < 3 && G[i] != g) i++; p->cfg[20] = G[(i + 1) % 4]; }
 }
 /* what our program would paint: the 25 words AFTERGLOW put into its heap, and how many screens it has been given */
@@ -260,6 +266,35 @@ static void fk_mode_button(fkeys *k)
   k->cfg[20] = (k->cfg[20] + 1) % 4;
   wb_t w; dev_begin(&w, k->now); wput(&w, 0x18, 7); wput(&w, 0, 4); wput(&w, 20, 8); wput(&w, (uint32_t)k->cfg[20], 32); dev_end(&k->out, k->index, &w);
 }
+/* ---- blocks snapped together on one cable ---------------------------------------------------------------------------- */
+/* A message with block 0's number, or the first block's own, is for the block on the cable; the others get theirs by
+   their number, and answer through it with their number. What is there is told when asked for, and when it changes. */
+typedef struct { fpad *pad; fkeys *keys; int keys_first, no_topology, seaboard, asked, wrong; outq_t out; } fchain;
+static void fc_topology(fchain *c, uint32_t now)
+{
+  const int np = c->pad != 0, nk = c->keys != 0, ns = c->seaboard != 0, nd = np + nk + ns;
+  wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, (uint32_t)nd, 7); wput(&w, (uint32_t)(nd ? nd - 1 : 0), 8);
+  for (int i = 0; i < 2; i++) {
+    if (nk && i == !c->keys_first) fk_device(&w, c->keys->serial, c->keys->index, 31, 1);
+    if (np && i == c->keys_first) fk_device(&w, "LPMTESTPAD000001", c->pad->index, 20, 0);
+  }
+  if (ns) fk_device(&w, "SBBTESTSEAB00001", 9, 12, 0);
+  for (int i = 1; i < nd; i++) wput(&w, 0x123456u, 24);
+  dev_end(&c->out, c->keys && (c->keys_first || !c->pad) ? c->keys->index : c->pad ? c->pad->index : 9, &w);
+}
+static void fc_receive(fchain *c, const uint8_t *d, int n, uint32_t now)
+{
+  rb_t r = { d + 6, n - 8, 0, 0 };
+  const int to = d[5] & 0x3F, type = (int)rget(&r, 7), cmd = (int)rget(&r, 9);
+  if (type == 0x01 && cmd == 1) { c->asked++; if (!c->no_topology) fc_topology(c, now); return; }
+  const int first_keys = c->keys && (c->keys_first || !c->pad);
+  if (c->pad && (to == c->pad->index || (to == 0 && !first_keys))) fp_receive(c->pad, d, n, now);
+  else if (c->keys && (to == c->keys->index || (to == 0 && first_keys))) {
+    uint8_t m[512]; memcpy(m, d, (size_t)n); m[5] = (uint8_t)c->keys->index;
+    fk_receive(c->keys, m, n, now);
+  } else c->wrong++;                                /* a message for a block that is not there */
+}
+
 static int fk_frame_is(const fkeys *k, int i, const char *hex)
 {
   char got[80] = "";

@@ -120,6 +120,31 @@ const char *glow_keys_version(const glow_keys *k);    /* its firmware, "" when i
 int32_t glow_keys_found(const glow_keys *k, int item);
 int32_t glow_keys_has(const glow_keys *k, int item);  /* and as it has it now, as far as it told or was given */
 
+/* ---- what is on a cable ------------------------------------------------------------------------------------------ */
+/* One port of ROLI's may stand for several instruments: blocks that are snapped together share one cable. A glow_cable
+   finds them all by ROLI's topology (their serials say what they are, whatever a person named them), and drives the
+   Lightpad and the LUMI among them, each by its own number. Until a port has told, its name decides, and a port that
+   never tells is driven by its name. The apps use this; glow_pad and glow_keys alone are for a port with one block. */
+enum { GLOW_CABLE_ROLI,                  /* a port of ROLI's with a name that says no more */
+       GLOW_CABLE_LIGHTPAD, GLOW_CABLE_LUMI };
+enum { GLOW_BLOCK_OTHER, GLOW_BLOCK_LIGHTPAD, GLOW_BLOCK_LUMI, GLOW_BLOCK_SEABOARD };
+#define GLOW_BLOCKS 12
+typedef struct glow_block { char serial[20]; int32_t kind, index, battery, charging; } glow_block;   /* (battery 0..31) */
+typedef struct glow_cable glow_cable;
+/* pad: the engine's one Lightpad driver, shared by its cables (the first that has a Lightpad gets it; when it goes, the
+   next); src: the source's number for glow_midi_from (its notes let go when a block is taken off) */
+glow_cable *GLOW_NULLABLE glow_cable_new(glow *g, glow_pad *GLOW_NULLABLE pad, int src, int named);
+void glow_cable_free(glow_cable *GLOW_NULLABLE c);
+void glow_cable_attach(glow_cable *c, uint32_t ms);
+void glow_cable_detach(glow_cable *c, uint32_t ms);
+void glow_cable_rx(glow_cable *c, const uint8_t *msg, int n, uint32_t ms);
+int glow_cable_next(glow_cable *c, uint32_t ms, uint8_t *out, int cap);  /* as glow_pad_next */
+int glow_cable_tick(glow_cable *c, uint32_t ms, int tracks);             /* -> GLOW_PAD_SIDE | GLOW_PAD_CHANGED */
+glow_pad *GLOW_NULLABLE glow_cable_pad(const glow_cable *c);             /* the Lightpad's driver, while this cable has it */
+glow_keys *GLOW_NULLABLE glow_cable_keys(const glow_cable *c);           /* the LUMI's, while there is one */
+int glow_cable_blocks(const glow_cable *c);                              /* how many blocks it told of, 0 until it told */
+int glow_cable_block(const glow_cable *c, int i, glow_block *out);       /* -> 1, or 0: no such block */
+
 #if defined(__clang__)
 #pragma clang assume_nonnull end
 #endif

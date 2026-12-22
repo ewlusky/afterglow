@@ -24,7 +24,7 @@ uint64_t glow_au_ns(uint64_t host_time)
 typedef struct {
   glow *g;                             /* (null: notes are passed over) */
   int host;                            /* 1: glow_render_midi at offset; 0: glow_midi on port at when */
-  int port, pad;
+  int port, from, pad;                 /* from: the source's own number, 0 none */
   int32_t offset;
   uint64_t when;
   int sent;
@@ -35,7 +35,7 @@ static void sink_put(sink_t *s, int status, int d1, int d2)
 {
   if (!s->g) return;
   if (s->host) { glow_render_midi(s->g, s->offset, s->pad, status, d1, d2); s->sent++; }
-  else s->sent += glow_midi(s->g, s->port, s->when, s->pad, status, d1, d2);
+  else s->sent += glow_midi_from(s->g, s->port, s->from, s->when, s->pad, status, d1, d2);
 }
 
 /* Universal MIDI Packets: MIDI 1.0 channel voice messages as they are; MIDI 2.0 ones brought down to 7 bits (a port
@@ -78,14 +78,14 @@ static void sink_list(sink_t *s, const MIDIEventList *list, int stamped)
 
 int glow_au_midi_in(glow *g, int port, int pad, const MIDIEventList *list)
 {
-  sink_t s = { g, 0, port, pad != 0, 0, 0, 0, 0 };
+  sink_t s = { g, 0, port, 0, pad != 0, 0, 0, 0, 0 };
   sink_list(&s, list, 1);
   return s.sent;
 }
 
 int glow_au_source_in(const glow_au_source *src, const MIDIEventList *list)
 {
-  sink_t s = { src->g, 0, src->port, src->pad != 0, 0, 0, 0, src->sx };
+  sink_t s = { src->g, 0, src->port, src->from, src->pad != 0, 0, 0, 0, src->sx };
   sink_list(&s, list, 1);
   return s.sent;
 }
@@ -150,7 +150,7 @@ OSStatus glow_au_render(const glow_au *k, const AudioTimeStamp *ts, uint32_t fra
         if (m->length >= 1 && (m->data[0] & 0x80) && m->data[0] < 0xF0)
           glow_render_midi(g, (int32_t)off, m->cable == 1, m->data[0], m->length > 1 ? m->data[1] : 0, m->length > 2 ? m->data[2] : 0);
       } else if (e->head.eventType == AURenderEventMIDIEventList) {
-        sink_t s = { g, 1, 0, e->MIDIEventsList.cable == 1, (int32_t)off, 0, 0, 0 };
+        sink_t s = { g, 1, 0, 0, e->MIDIEventsList.cable == 1, (int32_t)off, 0, 0, 0 };
         sink_list(&s, &e->MIDIEventsList.eventList, 0);
       }
     }

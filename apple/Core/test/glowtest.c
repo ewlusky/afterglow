@@ -408,6 +408,76 @@ static void unit(const char *golden_dir)
   }
 }
 
+/* ---- two instruments at once -------------------------------------------------------------------------------------- */
+/* What a Lightpad and a LUMI send when a hand is on each: both count their fingers from channel 2. The judge is the same
+   music with the channels kept apart by hand (the second instrument's moved to 9 and up), played by an engine that is
+   told nothing of sources: the engine keeps nothing else by a channel, so the two must make the same sound. */
+typedef struct { int src, pad, status, d1, d2; } msg_t;
+enum { T_LP = 1, T_LUMI = 2 };
+static const msg_t TWO[] = {
+  { T_LP, 1, 0xE1, 0, 64 }, { T_LP, 1, 0xD1, 30, 0 }, { T_LP, 1, 0xB1, 74, 64 }, { T_LP, 1, 0x91, 60, 100 }, { 0 },
+  { T_LUMI, 0, 0xE1, 0, 64 }, { T_LUMI, 0, 0x91, 67, 90 }, { 0 },                     /* (the LUMI's first finger: channel 2 too) */
+  { T_LP, 1, 0xE1, 0, 70 }, { T_LP, 1, 0xD1, 90, 0 }, { 0 },                           /* the pad's finger glides up and presses */
+  { T_LUMI, 0, 0xD1, 40, 0 }, { T_LUMI, 0, 0xE1, 0, 60 }, { T_LUMI, 0, 0xB1, 74, 20 }, { 0 },   /* the key bends down */
+  { T_LP, 1, 0xE2, 0, 64 }, { T_LP, 1, 0x92, 64, 80 }, { 0 },
+  { T_LP, 1, 0x81, 60, 40 }, { T_LP, 1, 0xE1, 0, 64 }, { T_LP, 1, 0xD1, 0, 0 }, { 0 },  /* the pad's first finger leaves; its channel is put back */
+  { T_LUMI, 0, 0xE1, 0, 72 }, { 0 },                                                   /* the key still bends */
+  { T_LP, 1, 0xD1, 50, 0 }, { T_LP, 1, 0x91, 55, 110 }, { 0 },
+  { T_LUMI, 0, 0x81, 67, 30 }, { T_LP, 1, 0xE1, 0, 58 }, { 0 },
+  { T_LP, 1, 0x81, 55, 0 }, { T_LP, 1, 0x82, 64, 0 }, { 0 } };
+static uint32_t two(int how, double *peak)            /* 0: as the instruments send it, sources told; 1: channels apart by hand; 2: no source told */
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) return 0;
+  heard_reset();
+  for (unsigned i = 0; i < sizeof TWO / sizeof TWO[0]; i++) {
+    const msg_t *m = &TWO[i];
+    if (!m->src) { render(g, 4800); continue; }
+    if (how == 0) glow_midi_from(g, GLOW_PORT_MIDI, m->src, 0, m->pad, m->status, m->d1, m->d2);
+    else glow_midi(g, GLOW_PORT_MIDI, 0, m->pad, how == 1 && m->src == T_LUMI ? m->status + 7 : m->status, m->d1, m->d2);
+  }
+  render(g, 9600);
+  glow_close(g);
+  if (peak) *peak = pk;
+  return h1;
+}
+static float held(glow *g) { static float s[1024]; render(g, 4800); while (glow_snapshot(g, s, 1024)) { } return s[3]; }   /* the fingers down, as the picture has them */
+static void together(void)
+{
+  double p = 0; const uint32_t apart = two(1, &p), told = two(0, 0), mixed = two(2, 0);
+  OK(p > 0.02 && told == apart, "a Lightpad and a LUMI at once, both from channel 2: each finger bends its own note, to the last bit as with the channels kept apart by hand");
+  OK(mixed != apart, "(without a number for each instrument it is another sound: they bent each other's notes)");
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) { OK(0, "an engine"); return; }
+#define FROM(src, pad, st, a, b) glow_midi_from(g, GLOW_PORT_MIDI, src, 0, pad, st, a, b)
+  FROM(1, 1, 0x91, 60, 100); FROM(2, 0, 0x91, 67, 90); FROM(2, 0, 0x92, 71, 90);
+  OK(held(g) == 3.0f, "three fingers on two instruments");
+  FROM(2, 0, 0xB1, 123, 0);
+  OK(held(g) == 1.0f, "one of them says ALL NOTES OFF: its own two let go, the other's finger stays");
+  FROM(2, 0, 0x91, 67, 90); FROM(2, 0, 0x94, 72, 90); held(g);
+  glow_source(g, 2, 0); FROM(2, 0, 0x93, 70, 90);
+  OK(held(g) == 1.0f, "one unplugged with two notes down: they let go, and what it had still on its way is passed over");
+  glow_source(g, 2, 1); FROM(2, 0, 0x91, 67, 90);
+  OK(held(g) == 2.0f, "plugged in again it plays");
+  FROM(1, 1, 0x81, 60, 0); FROM(2, 0, 0x81, 67, 0);
+  OK(held(g) == 0.0f, "and nothing is left held");
+  /* more fingers than channels, from three instruments: every one of them lets go again */
+  for (int s = 1; s <= 3; s++) for (int k = 0; k < 8; k++) FROM(s, 1, 0x91 + k, 36 + s * 12 + k, 90);
+  held(g);
+  for (int s = 1; s <= 3; s++) for (int k = 0; k < 8; k++) FROM(s, 1, 0x81 + k, 36 + s * 12 + k, 0);
+  OK(held(g) == 0.0f, "24 fingers on three instruments, more than MPE has channels: all of them let go again");
+  /* a screen's letGo() with fingers down, then new ones: the channels are free again */
+  FROM(1, 1, 0x91, 60, 100); FROM(2, 0, 0x91, 67, 90); held(g);
+  glow_post(g, GLOW_PORT_SCREEN, 0, 4, 0, 0);
+  OK(held(g) == 0.0f, "everything let go by the app (PE_LINK_LOST)");
+  FROM(1, 1, 0x91, 62, 100); FROM(1, 1, 0x81, 62, 0);
+  OK(held(g) == 0.0f, "and a finger after it comes and goes");
+#undef FROM
+  glow_close(g);
+}
+
 /* ---- threads: a screen and a MIDI thread play while the audio thread makes the sound ------------------------------- */
 static glow *TG; static _Atomic int stop_all; static _Atomic uint64_t sent_n;
 static void nap(long ns) { struct timespec t = { 0, ns }; nanosleep(&t, 0); }
@@ -505,7 +575,7 @@ int main(int argc, char **argv)
     if (dump) fclose(dump);
     return good ? 0 : 1;
   }
-  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
   fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");
