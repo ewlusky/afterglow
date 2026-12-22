@@ -204,7 +204,14 @@ int main(void) {
       r110 = part(x, 2093.0045, 1.0, 400);
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=100 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
       d = db(r110, part(x, 2093.0045, 1.0, 400));
-      check(d > 40, "Svf L2 rings at Res 110 %, not at 100 %", "LAW svf ring", d); }
+      check(d > 40, "Svf L2 rings at Res 110 %, not at 100 %", "LAW svf ring", d);
+      /* Fat does not ring on its own at 110 %, only from 130 % (`ring/Fat`: theirs stays silent at 110 %); ours rang at
+       * 110 % only 12 dB under its ring at 130 % before this law */
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Fat;Filt1Res=110 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
+      r110 = part(x, 2093.0045, 1.0, 400);
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Fat;Filt1Res=130 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
+      d = db(part(x, 2093.0045, 1.0, 400), r110);
+      check(d > 40, "Fat L4 rings at Res 130 %, not yet at 110 %", "LAW fat ring", d); }
     /* the comb +VeD at Res 75 %, tuned to 523 Hz: +6.97 dB on its pitch, -4.48 dB half way to the next peak (784 Hz),
      * as H = C L z / (1 - g C L z) gives with the law's numbers */
     { const char *comb = "Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=+VeD:Comb;Filt1Res=75 %;Filt1Scale=+12.0000 st";

@@ -28,14 +28,23 @@
 #ifndef LAW_RING_SX             /* MgX's feedback past 100 % */
 #define LAW_RING_SX 2.4
 #endif
-#ifndef LAW_RING_SS             /* how Svf's and Fat's damping runs on past 100 % */
+#ifndef LAW_RING_SS             /* how Svf's damping runs on past 100 % */
 #define LAW_RING_SS 0.3225
 #endif
-#ifndef LAW_RING_SF
-#define LAW_RING_SF 0.6
+#ifndef LAW_FAT_K110            /* Fat's first-stage damping at 110 % (4-pole modes, then 2-pole) and at 130 % */
+#define LAW_FAT_K110 0.0042
 #endif
-#ifndef LAW_RING_SF4
-#define LAW_RING_SF4 0.255
+#ifndef LAW_FAT_K110_2
+#define LAW_FAT_K110_2 0.0079
+#endif
+#ifndef LAW_FAT_K130
+#define LAW_FAT_K130 -0.16       /* with its hold LAW_RING_BF4: L4 grows to 90 % in 7.1 ms (theirs 6.7) */
+#endif
+#ifndef LAW_FAT_Q2X             /* how much sharper Fat's second stage is at 110 % and above than at 100 % */
+#define LAW_FAT_Q2X 4.7
+#endif
+#ifndef LAW_FAT_K130_2
+#define LAW_FAT_K130_2 -0.084
 #endif
 #ifndef LAW_RING_BS             /* how their damping grows with the ring */
 #define LAW_RING_BS 0.0085
@@ -44,7 +53,7 @@
 #define LAW_RING_BF 0.0126
 #endif
 #ifndef LAW_RING_BF4
-#define LAW_RING_BF4 0.039
+#define LAW_RING_BF4 0.115
 #endif
 /* LAW fat drive (`drivecmp`, group `drive`, a sine at key 48 through Fat L4 at Drive -40 to +33 dB): its input bends
  * early, 1 dB down already at Drive 0 dB and flat from +18 dB, the note within 0.5 dB rms at every Drive here; and
@@ -164,10 +173,24 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
   if (kind == FT_FAT) {
     int four = !(mode == FM_L2 || mode == FM_B2 || mode == FM_H2); double k0 = 1 / tr_filt_tab(TR_FAT_Q, r, 1);
     f->k1 = 1 / tr_filt_tab(four ? TR_FAT_Q1 : TR_FAT_Q, r, 1); f->k2 = 1 / tr_filt_tab(TR_FAT_Q2, r, 1);
-    /* LAW fat ring (`ringlook`): past 100 % the first stage's damping runs on below nothing, so the 4-pole modes ring
-     * from 110 %, the 2-pole ones from 130 %; held as Svf's ring is. Its ring is harder than Svf's (3rd overtone -18 dB
-     * under it in L2, -11 in L4): not yet so here. 10 cents low at 110 %, 30 at 130 %, against its cutoff at rest */
-    if (r > 1) { f->k1 = 1 / (four ? TR_FAT_Q1[7] : TR_FAT_Q[7]) - (four ? LAW_RING_SF4 : LAW_RING_SF) * (r - 1); f->beta = four ? LAW_RING_BF4 : LAW_RING_BF; }
+    /* LAW fat ring (`fatring.py`: the tone at the cutoff within each turn of the saw at key 24, and `ringcmp`): at
+     * 110 % Fat does NOT ring on its own: its tone dies away between the saw's steps (L4 by a factor 0.9 every 3.8 ms,
+     * damping 0.0042; L2 and B2 damping 0.0079), and with almost nothing going in (group `ring`) it stays silent. At 130 %
+     * it rings on its own in every mode. So the first stage's damping falls through three points, 100, 110 and 130 %,
+     * read on a parabola; held as Svf's ring is. Its ring is harder than Svf's (3rd overtone -18 dB under it in L2, -11
+     * in L4): not yet so here. 10 cents low at 110 %, 30 at 130 %, against its cutoff at rest */
+    if (r > 1) {
+      double t = r - 1, a = 1 / (four ? TR_FAT_Q1[7] : TR_FAT_Q[7]), b = four ? LAW_FAT_K110 : LAW_FAT_K110_2, c = four ? LAW_FAT_K130 : LAW_FAT_K130_2;
+      f->k1 = a * (t - 0.1) * (t - 0.3) / 0.03 - b * t * (t - 0.3) / 0.02 + c * t * (t - 0.1) / 0.06;
+      f->beta = f->k1 < 0 ? (four ? LAW_RING_BF4 : LAW_RING_BF) : 0;   /* the hold only where it rings on its own */
+      /* LAW fat second stage past 100 % (`fatring2.py`): at 110 % L4's tone between the saw's steps dies as theirs does
+       * but stood 4.7 times too low with the second stage's Q held at its 100 % value: that stage grows sharper too,
+       * by 4.7 (L4 110 %: level -13.9 -> -0.4 dB) */
+      if (four) {   /* and its own ring stands where it did: the hold grows with the square of that stage's lift */
+        double q2 = 1 + (LAW_FAT_Q2X - 1) * (t < 0.1 ? t / 0.1 : 1);
+        f->k2 = 1 / (TR_FAT_Q2[7] * q2); f->beta *= q2 * q2;
+      }
+    }
     fe = hz * (1 + 0.05 * k0);
     if (r > 1) fe *= pow(2, -100 * (r - 1) / 1200);
     f->out = (mode == FM_L2 || mode == FM_L4) ? 0 : (mode == FM_B2 || mode == FM_B4) ? 1 : (mode == FM_H2 || mode == FM_H4) ? 2 : mode == FM_P4 ? 3 : 4;
