@@ -119,7 +119,7 @@ static inline double so_spline(const double *c, double x) {
  * What goes in carries a small fixed offset: it is what gives the drive its even overtones, and, since two slow low
  * cuts after the mix take it out again, what makes the slow thump at the start of a note in every mode that lets the
  * bottom through. */
-typedef struct { float y[4], h[2], dc[2]; } so_filt;
+typedef struct { float y[4], h[2], dc[2], bias, bk; } so_filt;      /* bias: the offset as it has come in so far; bk: how fast it comes */
 typedef struct { float c[5]; } so_fmode;                             /* mix of what goes in and what stands after stages 1..4 */
 extern const so_fmode so_fmodes[FM_COUNT];
 #define LAW_FILT_SAG 0.75f      /* LAW filter: the way back weakens as k (1 - 0.75 g^2), which keeps a peak's height up to the ceiling (fitted at Res 90 %, Cutoff 60 to 96 st) */
@@ -128,12 +128,14 @@ extern const so_fmode so_fmodes[FM_COUNT];
 #define LAW_FILT_BACK 1.8f      /* LAW filter: what comes back is pressed, y - y |y| / (4 x 1.8) up to twice 1.8 and level at 1.8 beyond (with Res 80 % a sine's 3rd overtone stands at -39 dB at 0 dB drive and gains 6 to 8 dB for every 6 dB; at +24 dB the loop has nearly let go) */
 static inline float so_back(float y) { float a = fabsf(y); return a < 2 * LAW_FILT_BACK ? y - y * a * (0.25f / LAW_FILT_BACK) : y < 0 ? -LAW_FILT_BACK : LAW_FILT_BACK; }
 #define LAW_FILT_BIAS (-0.050f) /* LAW filter: the offset on what goes in, same units (the thump's size against a sine, the same at every drive below -12 dB; falls as 1 / drive above, and as 1 / (1 + 4 Res)) */
+#define LAW_FILT_BIAS_T 0.0045 /* LAW filter: on a voice's first note the offset comes in as a one-pole of 4.5 ms (group thump: the thump peaks 10.5 ms in, not 2) */
 #define LAW_FILT_KINK 0.0287f   /* LAW filter: after the level is made up the wave is pressed a little, o / (1 + 0.0287 |o|): a sine's 3rd overtone stands at -40.9 dB from -12 to +18 dB of drive and falls with the level below */
 static inline float so_sat(float y) { float u = y > LAW_FILT_FAR ? LAW_FILT_FAR : y < -LAW_FILT_FAR ? -LAW_FILT_FAR : y; return y - LAW_FILT_EVEN * u * u; }
 static inline float filt_run(so_filt *f, float x, float g, float k, const float *c, float cut) {
   float y0 = f->y[0], y1 = f->y[1], y2 = f->y[2], y3 = f->y[3], h0 = f->h[0], h1 = f->h[1], acc = 0;
-  k *= 1 - LAW_FILT_SAG * g * g; x += LAW_FILT_BIAS;
-  float rest = LAW_FILT_BIAS / (1 + k);                    /* where the offset leaves the fourth stage at rest: the press on the way back is centred there (with Res 80 % a sine's 2nd overtone stays as low as without) */
+  f->bias += f->bk * (LAW_FILT_BIAS - f->bias);
+  k *= 1 - LAW_FILT_SAG * g * g; x += f->bias;
+  float rest = f->bias / (1 + k);                    /* where the offset leaves the fourth stage at rest: the press on the way back is centred there (with Res 80 % a sine's 2nd overtone stays as low as without) */
   for (int s = 0; s < 2; s++) {
     float u = x - k * (so_back(h1 - rest) + rest);
     y0 += g * (u - so_sat(y0)); y1 += g * (y0 - so_sat(y1)); y2 += g * (y1 - so_sat(y2)); y3 += g * (y2 - so_sat(y3));

@@ -376,6 +376,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   /* the filter */
   v->filt_on = pt->base[P_FiltPwr] != 0;
   v->lca = (float)(1 - exp(-2 * PI * LAW_LOWCUT / osr)); v->fca = (float)(1 - exp(-2 * PI * LAW_FILT_CUT / osr));
+  v->filt.bk = (float)(1 - exp(-1 / (LAW_FILT_BIAS_T * osr)));
   double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + V[P_CutoffLfo] * lfo + V[P_CutoffEnv] * env;
   double fc = V[P_Tune] * pow(2, (LAW_CUT_REF - 69 + cst) / 12);
   if (fc < 5) fc = 5; if (fc > LAW_CUT_TOP) fc = LAW_CUT_TOP;
@@ -517,8 +518,10 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
     if (legato && !again) from = key;                               /* fingered glide: only when two keys overlap */
     if (!was) {
       unsigned a = v->rng, b = v->vseed, c = v->lfo.seed; so_unit mu[SO_STACK], su[SO_STACK][4];
+      so_filt keep = v->filt; float lc = v->lc;     /* LAW thump: a voice's filter is never cleared between its notes, so only its first note thumps (group thump: "silent twice") */
       memcpy(mu, v->mu, sizeof mu); memcpy(su, v->su, sizeof su);
       memset(v, 0, sizeof *v); v->rng = a; v->vseed = b; v->lfo.seed = c; memcpy(v->mu, mu, sizeof mu); memcpy(v->su, su, sizeof su);
+      v->filt = keep; v->lc = lc;
       v->fresh = 1; v->vel = vel; v->velq = 1;
       if (pt->base[P_PhaseReset] != 0) {                 /* LAW start: the main waves from the top of their turn, the sub waves a quarter in (measured) */
         memset(v->mu, 0, sizeof v->mu); memset(v->su, 0, sizeof v->su);
