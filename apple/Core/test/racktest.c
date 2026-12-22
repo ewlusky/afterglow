@@ -151,14 +151,14 @@ static void laws(void) {
     check(fabs(ol[lmax] - 0.5) < 0.01, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
-  /* FXverb: the click on its own side at 0.3306, (x / 50)^3 on Input Gain, the ring by Decay at middle pitches */
+  /* FXverb: the click on its own side at 0.3838 (measured 0.384), (x / 50)^3 on Input Gain, the ring by Decay at middle pitches */
   {
     int n = (int)(3 * rate); float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
     rack *r = with(rate, "FXverb", "VDSPFXpansionReverb", NULL);
     double e1 = 0, e2 = 0;
     l[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
-    snprintf(what, sizeof what, "FXverb: the click comes through at 0.3306 on its own side (%.4f) and not on the other (%.4f)", ol[0], orr[0]);
-    check(fabs(ol[0] - 0.3306) < 1e-4 && fabs(orr[0]) < 1e-6, what);
+    snprintf(what, sizeof what, "FXverb: the click comes through at 0.3838 on its own side (%.4f) and not on the other (%.4f)", ol[0], orr[0]);
+    check(fabs(ol[0] - 0.3838) < 1e-4 && fabs(orr[0]) < 1e-6, what);
     /* the ring: energy from 1 to 1.5 s against 1.5 to 2 s, all pitches (the loop's 1.06 s / -ln 0.6 = 2.07 s at the
      * middle; the top rings shorter, so the whole falls a little faster) */
     for (int i = (int)(1.0 * rate); i < (int)(1.5 * rate); i++) e1 += ol[i] * ol[i];
@@ -168,8 +168,8 @@ static void laws(void) {
     rack_free(r);
     r = with(rate, "FXverb", "VDSPFXpansionReverb", "Input Gain=25 %");
     rack_render(r, l, rr, NULL, NULL, ol, orr, 64);
-    snprintf(what, sizeof what, "FXverb Input Gain 25 %%: an eighth (%.4f)", ol[0] / 0.3306);
-    check(fabs(ol[0] / 0.3306 - 0.125) < 1e-3, what);
+    snprintf(what, sizeof what, "FXverb Input Gain 25 %%: an eighth (%.4f)", ol[0] / 0.3838);
+    check(fabs(ol[0] / 0.3838 - 0.125) < 1e-3, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
   /* the shifter's quarter turn (Niemitalo's eight numbers): within a degree of 90 from 0.002 to 0.49 of the rate */

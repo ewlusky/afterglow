@@ -50,7 +50,8 @@ two thirds of a second (13 note lengths, to the frame). The FXverb is rebuilt fr
 late part do not feed back (the click on its own side, twenty taps whose sizes follow Density, a dense part), then a
 loop keeps Decay / 100 every 153 ms with a high shelf per round for the damping; every time goes with (Room Size + 11);
 the early part is 31 reflections that Predelay alone moves, by 120 ms x (Predelay / 100)^2; Input and Output Gain go
-as (x / 50)^3.
+as (x / 50)^3. Its lines move: 64 clicks a quarter second apart show every late tap after the first two swinging on
+one sine of 1.4945 Hz (each within a frame), so the taps swing as measured and the built lines with them.
 
 Amber Chorus is read from saw takes, one impulse response per period of a 33 Hz saw, which shows each line's delay
 moment by moment: every Mode is its own chorus (1975 and 1977 three bucket-brigade lines with a wave each, 1981 three

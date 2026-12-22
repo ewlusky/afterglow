@@ -29,6 +29,7 @@ static void tail_line_set(tail_line *t, double seconds_ring, double top_share, d
   double lo = pow(10.0, -3.0 * t->len / (rate * seconds_ring)), hi = pow(10.0, -3.0 * t->len / (rate * seconds_ring * top_share));
   t->keep = lo; t->top = hi / lo; rk_p1_set(&t->lp, corner_hz, rate);
 }
+static inline double tail_line_mod(tail_line *t, double at) { double o = rk_dl_herm(&t->d, at), low = rk_p1_lp(&t->lp, o); return t->keep * (t->top * o + (1.0 - t->top) * low); }
 static inline double tail_line_out(tail_line *t) { double o = rk_dl_at(&t->d, t->len), low = rk_p1_lp(&t->lp, o); return t->keep * (t->top * o + (1.0 - t->top) * low); }
 
 /* ================================================================= FXverb ==================================== */
@@ -60,6 +61,13 @@ static const float xt_g[3][X_NT] = {
   { .2514f, .0226f, .0227f, -.0667f, -.0595f, -.0676f, -.0681f, -.0196f, .1987f, .0047f, -.0200f, .1809f, -.0059f, -.0203f, .0597f, -.0051f, -.0055f, .0512f, -.0055f, .0537f, -.0062f },
   { .3306f, .0826f, .0828f, -.1204f, -.1070f, -.1223f, -.1226f, -.0594f, .1740f, .0162f, -.0613f, .1615f, -.0298f, -.0615f, .0881f, -.0262f, -.0267f, .0760f, -.0297f, .0804f, -.0311f },
   { .4696f, .2301f, .2303f, -.1629f, -.1443f, -.1658f, -.1653f, -.1125f, .1068f, .1088f, -.1167f, .1060f, -.0789f, -.1170f, .0790f, -.0755f, -.0700f, .0692f, -.0806f, .0750f, -.0823f } };
+/* how the taps swing (the click-train takes): middle frame at 75 %, swing in frames at 75 % (both go with the room) and
+ * place on the sine at the take's start; 0 = still or not read (the weak ones) */
+static const float xt_mid[X_NT] = { 0, 4091.0f, 4462.9f, 6647.8f, 7252.4f, 7414.9f, 8089.2f, 9205.0f, 9971.6f, 10041.9f, 10872, 10878.0f, 11757, 11859,
+  12528.3f, 12598.5f, 12832, 13411, 13365.6f, 13667.1f, 13780 };
+static const float xt_amp[X_NT] = { 0, 0, 0, 50.6f, 55.2f, 66.0f, 71.8f, 99.7f, 62.9f, 108.5f, 0, 66.5f, 0, 0, 80.7f, 50.7f, 0, 0, 66.0f, 83.7f, 0 };
+static const float xt_ph[X_NT] = { 0, 0, 0, -0.251f, -0.217f, 1.430f, 1.469f, -0.073f, 0.972f, -0.024f, 0, 1.038f, 0, 0, 0.646f, -0.250f, 0, 0, 1.428f, 0.700f, 0 };
+#define X_MOD_T0 0.6001        /* s of song time at the click the places were read from (beat 1 at 120 BPM, + 0.1 s) */
 /* the early part's reflections: frame at 75 % and size on the left and the right side */
 #define X_NE 31
 static const int xe_at[X_NE] = { 15259, 16479, 22884, 24104, 26697, 27917, 28222, 29442, 30509, 31729, 32034, 32797, 33254, 33559, 34017, 34169,
@@ -74,10 +82,10 @@ static const float xe_g[X_NE][2] = { { .0299f, .0075f }, { .0075f, .0299f }, { .
 #define X_LATE_MORE 1.161      /* the late part's sizes above, read again by deconvolving: all 1.161 x larger */
 #endif
 #ifndef X_BODY_MORE
-#define X_BODY_MORE 1.35       /* LAW: the built dense part and loop, set again to the level (within 0.3 dB) */
+#define X_BODY_MORE 1.25       /* LAW: the built dense part and loop, set again to the level (within 0.3 dB) */
 #endif
 #ifndef X_LOOP_MORE
-#define X_LOOP_MORE 1.4
+#define X_LOOP_MORE 1.3
 #endif
 /* LAW, set so that the built parts give what the takes give (energy every 20 ms, ring by octave, sides alike) */
 #define X_NB 4
@@ -92,13 +100,21 @@ static const float xl_ms[8] = { 67.3f, 79.1f, 89.7f, 101.9f, 113.3f, 127.1f, 139
 #define X_FEED_MS 123.0        /* the loop hears the dense part this much later (ms at 75 %) */
 #define X_LOOP_GAIN 0.0175
 #define X_SIDES 0.12           /* each side's share of the other's loop lines */
+/* The late part's lines move: tracked over 64 clicks a quarter second apart (Room 100, Decay 0), every tap after the
+ * first two swings on one sine of 1.4945 Hz (each within a frame), by 65 to 140 frames, the taps falling in two groups
+ * about a quarter turn apart; a held tone comes out with side tones 1.49 Hz away, the upper one 1.9 dB under it. */
+#define X_MOD_HZ 1.4945
+#ifndef X_MOD_DEPTH
+#define X_MOD_DEPTH 30.0       /* LAW: frames at 88.2 kHz and 75 % for the built lines (the taps swing 51 to 108); 0 to 60 judged: 30 best on spectrum, a held note 0.6 dB quieter than at 0 */
+#endif
 /* a line of the loop: what it keeps of Decay, and a shelf that takes more off the top (RBJ's high shelf, fitted to the
  * ring by octave at Damping Freq 0 and 50 % and Damping Gain 0, 50 and 100 %: within 0.2 dB a round) */
 typedef struct { rk_dl d; int len; double keep; rk_bq sh; rk_bqz z; } loop_line;
 typedef struct {
   rk_dl in; rk_dl feed; tail_line b[X_NB]; loop_line t[8];
-  int tl[X_NT], el[X_NE], inj[X_INJ], feed_len; float tg[X_NT];
-  double gin, gout, early, late, keep;
+  int tl[X_NT], el[X_NE], inj[X_INJ], feed_len; float tg[X_NT], tm[X_NT], ta[X_NT], tc[X_NT], ts[X_NT];
+  double gin, gout, early, late, keep, mod_ph, mod_inc, depth, blen[X_NB], llen[8];
+  int placed;
 } fxverb_st;
 RK_FITS(fxverb_st);
 static void fxverb_set(rk_place *p) {
@@ -111,17 +127,21 @@ static void fxverb_set(rk_place *p) {
   for (int i = 0; i < X_NT; i++) {   /* a curve through the three Densities measured */
     double a = xt_g[0][i], m = xt_g[1][i], c = xt_g[2][i];
     s->tl[i] = fit_len(&s->in, xt_at[i] * sl * k); s->tg[i] = (float)(m + 0.5 * (c - a) * dens + 0.5 * (c + a - 2 * m) * dens * dens);
+    s->tm[i] = (float)((xt_amp[i] > 0 ? xt_mid[i] : xt_at[i]) * sl * k); s->ta[i] = (float)(xt_amp[i] * sl * k);
+    { double ph = xt_ph[i] - 2.0 * RK_PI * X_MOD_HZ * s->tm[i] / p->rate;   /* read at the click's time, used at the answer's */
+      s->tc[i] = (float)(s->ta[i] * cos(ph)); s->ts[i] = (float)(s->ta[i] * sin(ph)); }
   }
   for (int i = 0; i < X_NE; i++) s->el[i] = fit_len(&s->in, pre + xe_at[i] * se * k);
   for (int i = 0; i < X_INJ; i++) s->inj[i] = fit_len(&s->in, (X_INJ_FROM + (X_INJ_TO - X_INJ_FROM) * i / (X_INJ - 1)) * sl * ms);
-  for (int i = 0; i < X_NB; i++) { s->b[i].len = fit_len(&s->b[i].d, xb_ms[i] * sl * ms); tail_line_set(&s->b[i], X_BODY_RING * sl, 1.0, 20000.0, p->rate); }
+  for (int i = 0; i < X_NB; i++) { s->b[i].len = fit_len(&s->b[i].d, xb_ms[i] * sl * ms); s->blen[i] = s->b[i].len; tail_line_set(&s->b[i], X_BODY_RING * sl, 1.0, 20000.0, p->rate); }
+  s->depth = X_MOD_DEPTH * sl * k; s->mod_inc = X_MOD_HZ / p->rate;
   s->feed_len = fit_len(&s->feed, X_FEED_MS * sl * ms);
   /* the loop: Decay / 100 kept every X_ROUND (ring = 1.06 s / -ln(Decay / 100) at 75 %), and a shelf per round of
    * -9, -5.45 and -1.3 dB at Damping Gain 0, 50 and 100 %, half way at 434 Hz (Damping Freq 0 %) and 4.74 kHz (50 %) */
   shelf = -9.0 + 0.065 * dg + 1.2e-4 * dg * dg;
   corner = 434.0 * pow(10.91, rk_clamp(v[X_DAMPF], 0, 100) / 50.0);
   for (int i = 0; i < 8; i++) {
-    loop_line *t = &s->t[i]; t->len = fit_len(&t->d, xl_ms[i] * sl * ms);
+    loop_line *t = &s->t[i]; t->len = fit_len(&t->d, xl_ms[i] * sl * ms); s->llen[i] = t->len;
     t->keep = pow(g, t->len / round); rk_bq_set(&t->sh, BQ_HISHELF, corner, 0.7071, shelf * t->len / round, p->rate);
   }
   s->keep = g;
@@ -129,27 +149,34 @@ static void fxverb_set(rk_place *p) {
 static void fxverb_start(rk_place *p) {
   fxverb_st *s = RK_ST_OF(fxverb_st, p);
   line_take(p, &s->in, 0.75 * 105.2 / 80.2 + 0.13); line_take(p, &s->feed, 0.17);
-  for (int i = 0; i < X_NB; i++) line_take(p, &s->b[i].d, 0.055);
+  for (int i = 0; i < X_NB; i++) line_take(p, &s->b[i].d, 0.058);
   for (int i = 0; i < 8; i++) line_take(p, &s->t[i].d, 0.2);
+  s->placed = 0;
   fxverb_set(p);
 }
 static void fxverb_run(rk_place *p, float *l, float *r, int n) {
   fxverb_st *s = RK_ST_OF(fxverb_st, p);
+  if (p->jumped || !s->placed) {   /* the lines' sine on the song's clock */
+    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0;
+    s->mod_ph = fmod(X_MOD_HZ * (t - X_MOD_T0), 1.0); if (s->mod_ph < 0) s->mod_ph += 1.0; s->placed = 1;
+  }
   for (int i = 0; i < n; i++) {
+    double sn = sin(2.0 * RK_PI * s->mod_ph), cs = cos(2.0 * RK_PI * s->mod_ph);
+    s->mod_ph += s->mod_inc; if (s->mod_ph >= 1.0) s->mod_ph -= 1.0;
     double m, taps = 0, el = 0, er = 0, inj = 0, bo[X_NB], bs = 0, o[8], sum = 0, ba, bb, la, lb, x0 = l[i] * s->gin, x1 = r[i] * s->gin;
     m = 0.5 * (x0 + x1);
     rk_dl_put(&s->in, (float)m);
-    for (int k = 1; k < X_NT; k++) taps += s->tg[k] * rk_dl_at(&s->in, s->tl[k]);
+    for (int k = 1; k < X_NT; k++) taps += s->tg[k] * (s->ta[k] > 0 ? rk_dl_herm(&s->in, s->tm[k] + sn * s->tc[k] + cs * s->ts[k]) : rk_dl_at(&s->in, s->tl[k]));
     for (int k = 0; k < X_NE; k++) { double e = rk_dl_at(&s->in, s->el[k]); el += xe_g[k][0] * e; er += xe_g[k][1] * e; }
     for (int k = 0; k < X_INJ; k++) inj += (k & 1 ? -1.0 : 1.0) * (1.5 - 0.8 * k / (X_INJ - 1)) * rk_dl_at(&s->in, s->inj[k]);
     /* the dense part: four lines that lose 100 dB a second, fed all along the first 340 ms */
-    for (int k = 0; k < X_NB; k++) { bo[k] = tail_line_out(&s->b[k]); bs += bo[k]; }
+    for (int k = 0; k < X_NB; k++) { bo[k] = tail_line_mod(&s->b[k], s->blen[k] + s->depth * (k & 1 ? cs : sn)); bs += bo[k]; }
     bs *= 0.5;
     for (int k = 0; k < X_NB; k++) rk_dl_put(&s->b[k].d, (float)(inj + bo[k] - bs + RK_TINY));
     ba = bo[0] - bo[2]; bb = bo[1] - bo[3];
     /* the loop, fed by the dense part a little later */
     rk_dl_put(&s->feed, (float)(ba + bb));
-    for (int k = 0; k < 8; k++) { o[k] = s->t[k].keep * rk_bq_run(&s->t[k].sh, &s->t[k].z, rk_dl_at(&s->t[k].d, s->t[k].len)); sum += o[k]; }
+    for (int k = 0; k < 8; k++) { o[k] = s->t[k].keep * rk_bq_run(&s->t[k].sh, &s->t[k].z, rk_dl_herm(&s->t[k].d, s->llen[k] + s->depth * (k & 1 ? cs : sn))); sum += o[k]; }
     sum *= 0.25;
     { double f = s->keep * rk_dl_at(&s->feed, s->feed_len); for (int k = 0; k < 8; k++) rk_dl_put(&s->t[k].d, (float)(f + o[k] - sum + RK_TINY)); }
     la = o[0] - o[2] + o[4] - o[6]; lb = o[1] - o[3] + o[5] - o[7];
