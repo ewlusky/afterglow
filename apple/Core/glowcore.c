@@ -53,8 +53,10 @@ typedef struct {
   uint8_t n, out;                       /* how many; the engine's channel for them (while n) */
   uint8_t said, bend_l, bend_h, press, slide;   /* SAID_*: the ones it said since it last held a note */
   uint8_t pad;                          /* its notes were a pad's (every channel a finger) */
+  uint8_t rpn_m, rpn_l, rpn;            /* the parameter it chose (CC 101, 100); rpn: RPN_* of the two it has said */
 } finger_t;
 enum { SAID_BEND = 1, SAID_PRESS = 2, SAID_SLIDE = 4 };
+enum { RPN_M = 1, RPN_L = 2 };
 
 /* a port's queue: one thread puts, the audio thread takes */
 typedef struct {
@@ -529,7 +531,8 @@ static int is_finger(int pad, int ch) { return pad || ch > 0; }
 static void finger_left(glow *g, finger_t *f)         /* it holds nothing any more */
 {
   if (is_finger(f->pad, f->out)) { if (g->busy[f->out]) g->busy[f->out]--; g->let_go[f->out] = ++g->let_go_n; }
-  memset(f, 0, sizeof *f);
+  memset(f->held, 0, sizeof f->held);
+  f->n = f->out = f->said = f->pad = 0;               /* (the parameter it chose is the channel's, not the finger's) */
 }
 static int finger_channel(const glow *g, int src, int pad, int ch)   /* the engine's channel for a source's */
 {
@@ -546,7 +549,7 @@ static void source_off(glow *g, int src)              /* every note it holds let
       for (int k = 0; k < 128; k++) if (f->held[k >> 5] >> (k & 31) & 1u) midi_out(g, f->pad, 0x80 | f->out, k, 64);
       finger_left(g, f);
     }
-    f->said = 0;
+    f->said = f->rpn = 0;
   }
 }
 static int alone(const glow *g, int src)              /* no other source holds a note */
@@ -582,6 +585,20 @@ static void midi_in(glow *g, int src, int pad, int status, int d1, int d2)
   if (st == 0xB0 && (d1 == 120 || d1 == 123)) {       /* all notes off: this source's own, when another plays too */
     if (!src || alone(g, src)) { midi_out(g, pad, status, d1, d2); for (int c = 0; c < 16; c++) if (g->finger[src][c].n) finger_left(g, &g->finger[src][c]); }
     else source_off(g, src);
+    return;
+  }
+  /* How far a full bend goes is said in three messages (RPN 0: CC 101, 100, then 6). Another source's may come between
+     them, and a note may move the channel: so they are put together here and go to the engine as one, closed again
+     behind them. Any other parameter's value is nothing the engine knows. */
+  if (src && st == 0xB0 && (d1 == 6 || (d1 >= 98 && d1 <= 101))) {
+    if (d1 == 101) { f->rpn_m = (uint8_t)d2; f->rpn |= RPN_M; }
+    else if (d1 == 100) { f->rpn_l = (uint8_t)d2; f->rpn |= RPN_L; }
+    else if (d1 != 6) f->rpn = 0;                     /* (an NRPN) */
+    else if (f->rpn == (RPN_M | RPN_L) && !f->rpn_m && !f->rpn_l) {
+      const int out = 0xB0 | (f->n ? f->out : ch);
+      midi_out(g, pad, out, 101, 0); midi_out(g, pad, out, 100, 0); midi_out(g, pad, out, 6, d2);
+      midi_out(g, pad, out, 101, 127); midi_out(g, pad, out, 100, 127);
+    }
     return;
   }
   if (src && !f->n && is_finger(pad, ch)) {

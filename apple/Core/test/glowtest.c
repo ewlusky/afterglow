@@ -443,6 +443,13 @@ static uint32_t two(int how, double *peak)            /* 0: as the instruments s
   return h1;
 }
 static float held(glow *g) { static float s[1024]; render(g, 4800); while (glow_snapshot(g, s, 1024)) { } return s[3]; }   /* the fingers down, as the picture has them */
+static float bend_of(glow *g, int note)               /* how far the voice that plays this note is bent, in semitones */
+{
+  static float s[1024];
+  render(g, 4800); while (glow_snapshot(g, s, 1024)) { }
+  for (int v = 0, n = (int)glow_get(g, GS_N_VOICES, 0); v < n; v++) { const float *p = s + 16 + v * 8; if ((int)p[1] == note && p[5] > 0.0f) return p[2] - p[1]; }
+  return -99.0f;
+}
 static void together(void)
 {
   double p = 0; const uint32_t apart = two(1, &p), told = two(0, 0), mixed = two(2, 0);
@@ -474,6 +481,14 @@ static void together(void)
   OK(held(g) == 0.0f, "everything let go by the app (PE_LINK_LOST)");
   FROM(1, 1, 0x91, 62, 100); FROM(1, 1, 0x81, 62, 0);
   OK(held(g) == 0.0f, "and a finger after it comes and goes");
+  /* how far a full bend goes (RPN 0, three messages), with another instrument's in between on the same channel */
+  FROM(1, 1, 0xB1, 101, 0); FROM(2, 0, 0xB1, 99, 1);
+  FROM(1, 1, 0xB1, 100, 0); FROM(2, 0, 0xB1, 98, 5); FROM(2, 0, 0x91, 40, 90);
+  FROM(1, 1, 0xB1, 6, 24); FROM(2, 0, 0xB1, 6, 1);
+  FROM(1, 1, 0x91, 60, 100); FROM(1, 1, 0xE1, 0, 0);
+  { const float b = bend_of(g, 60); OK(fabsf(b + 24.0f) < 0.01f, "one says a full bend is 24 semitones while the other sets something else on the same channel: 24 it is (%.2f)", (double)-b); }
+  FROM(1, 1, 0xB1, 101, 0); FROM(1, 1, 0xB1, 100, 6); FROM(1, 1, 0xB1, 6, 15); FROM(1, 1, 0xB2, 6, 7); FROM(1, 1, 0xE1, 0, 0);
+  { const float b = bend_of(g, 60); OK(fabsf(b + 24.0f) < 0.01f, "how many channels it plays on (RPN 6), and a CC 6 that chose nothing, leave it so (%.2f)", (double)-b); }
 #undef FROM
   glow_close(g);
 }
