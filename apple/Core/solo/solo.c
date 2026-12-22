@@ -657,6 +657,7 @@ int solo_load(solo *s, const char *xml, size_t len) {
 int solo_unknown(const solo *s) { return s->patch.nunknown; }
 const char *solo_unknown_name(const solo *s, int i) { return i >= 0 && i < s->patch.nunknown && i < 16 ? s->patch.unknown[i] : ""; }
 void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); s->aset.step = arp_step(&s->patch, bpm); } }
+void solo_song(solo *s, double beat) { rack_song(s->fx, beat); }
 void solo_macro(solo *s, int i, double v) { if (i >= 0 && i < 5) s->macro[i] = (float)clampd(v, 0, 1); }
 double solo_macro_get(const solo *s, int i) { return i >= 0 && i < 5 ? s->macro[i] : 0; }
 void solo_press(solo *s, int ch, double v) { s->ch[ch & 15].press = (float)clampd(v, 0, 1); }
