@@ -577,11 +577,15 @@ static void midi_in(glow *g, int src, int pad, int status, int d1, int d2)
       if (!(f->held[d1 >> 5] & bit)) { f->held[d1 >> 5] |= bit; f->n++; }
       midi_out(g, pad, 0x90 | f->out, d1, d2);
     } else {
+      /* A named source's lift of a note it holds no more is passed over: its notes were ended for it (source_off,
+         PE_LINK_LOST) and the key came up afterwards, and its channel's number may by now be another's finger. */
+      if (src && !(f->held[d1 >> 5] & bit)) return;
       midi_out(g, pad, st | (f->n ? f->out : ch), d1, d2);
       if (f->held[d1 >> 5] & bit) { f->held[d1 >> 5] &= ~bit; if (!--f->n) finger_left(g, f); }
     }
     return;
   }
+  if (src && st == 0xA0 && !(f->held[d1 >> 5] >> (d1 & 31) & 1u)) return;   /* (so is its pressure on such a key) */
   if (st == 0xB0 && (d1 == 120 || d1 == 123)) {       /* all notes off: this source's own, when another plays too */
     if (!src || alone(g, src)) { midi_out(g, pad, status, d1, d2); for (int c = 0; c < 16; c++) if (g->finger[src][c].n) finger_left(g, &g->finger[src][c]); }
     else source_off(g, src);
@@ -606,6 +610,8 @@ static void midi_in(glow *g, int src, int pad, int status, int d1, int d2)
     if (st == 0xD0) { f->said |= SAID_PRESS; f->press = (uint8_t)d1; return; }
     if (st == 0xB0 && d1 == 74) { f->said |= SAID_SLIDE; f->slide = (uint8_t)d2; return; }
   }
+  /* (What is left for a channel without a note of this source's is nothing the engine keeps by the channel: a pedal,
+     a keyboard's wheels on channel 1, how far a bend goes.) */
   midi_out(g, pad, st == 0xF0 ? status : st | (f->n ? f->out : ch), d1, d2);
 }
 

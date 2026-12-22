@@ -450,6 +450,13 @@ static float bend_of(glow *g, int note)               /* how far the voice that 
   for (int v = 0, n = (int)glow_get(g, GS_N_VOICES, 0); v < n; v++) { const float *p = s + 16 + v * 8; if ((int)p[1] == note && p[5] > 0.0f) return p[2] - p[1]; }
   return -99.0f;
 }
+static float press_of(glow *g, int note)              /* how hard the voice that plays this note is pressed */
+{
+  static float s[1024];
+  render(g, 4800); while (glow_snapshot(g, s, 1024)) { }
+  for (int v = 0, n = (int)glow_get(g, GS_N_VOICES, 0); v < n; v++) { const float *p = s + 16 + v * 8; if ((int)p[1] == note && p[5] > 0.0f) return p[3]; }
+  return -99.0f;
+}
 static void together(void)
 {
   double p = 0; const uint32_t apart = two(1, &p), told = two(0, 0), mixed = two(2, 0);
@@ -489,6 +496,23 @@ static void together(void)
   { const float b = bend_of(g, 60); OK(fabsf(b + 24.0f) < 0.01f, "one says a full bend is 24 semitones while the other sets something else on the same channel: 24 it is (%.2f)", (double)-b); }
   FROM(1, 1, 0xB1, 101, 0); FROM(1, 1, 0xB1, 100, 6); FROM(1, 1, 0xB1, 6, 15); FROM(1, 1, 0xB2, 6, 7); FROM(1, 1, 0xE1, 0, 0);
   { const float b = bend_of(g, 60); OK(fabsf(b + 24.0f) < 0.01f, "how many channels it plays on (RPN 6), and a CC 6 that chose nothing, leave it so (%.2f)", (double)-b); }
+  /* a key let go late: its instrument's notes were ended for it (unplugged and back, ALL NOTES OFF, the app's letGo),
+     and the key's own lift arrives afterwards. Its channel's number is by then another instrument's finger. */
+  FROM(1, 1, 0x81, 60, 0); FROM(2, 0, 0x81, 40, 0);
+  FROM(1, 1, 0x91, 84, 100); FROM(2, 0, 0x91, 84, 90); held(g);
+  glow_source(g, 2, 0); glow_source(g, 2, 1); FROM(2, 0, 0x81, 84, 0);
+  OK(held(g) == 1.0f, "an instrument's notes are ended for it, then its key lifts: the other's same note on that channel plays on");
+  FROM(2, 0, 0x91, 84, 90); FROM(2, 0, 0xB1, 123, 0); FROM(2, 0, 0x81, 84, 0);
+  OK(held(g) == 1.0f, "the same after its ALL NOTES OFF");
+  glow_post(g, GLOW_PORT_SCREEN, 0, 4, 0, 0); held(g); FROM(1, 1, 0x91, 84, 100); FROM(2, 0, 0x81, 84, 0);
+  OK(held(g) == 1.0f, "and after the app let everything go: a finger that came since stays down");
+  FROM(1, 1, 0x81, 84, 0);
+  OK(held(g) == 0.0f, "its own lift lets it go");
+  FROM(1, 0, 0x92, 86, 100); FROM(2, 0, 0x92, 86, 90);
+  { const float was = press_of(g, 86); glow_source(g, 2, 0); glow_source(g, 2, 1); FROM(2, 0, 0xA2, 86, 127);
+    const float is = press_of(g, 86); OK(was > -1.0f && is == was, "nor does its pressure on such a key press the other's (%.2f, %.2f)", (double)was, (double)is); }
+  FROM(1, 0, 0x82, 86, 0);
+  OK(held(g) == 0.0f, "(and that one lets go)");
 #undef FROM
   glow_close(g);
 }
