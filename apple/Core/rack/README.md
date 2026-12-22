@@ -46,4 +46,6 @@ kind by kind, is kept in the owner's private notes.
 
 `test/solotest.c` (run by `sh apple/Core/test/run.sh`): a made-up preset's effects are read whole, Gain at -6.02 dB
 halves the sound, the sound is the same however the blocks are cut, a delay rings out into `rack_quiet`, and every cut
-of the file is read or refused. Not built into an app yet.
+of the file is read or refused (solotest's damaged-numbers check runs the effects too). A setting past its control's
+way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps its
+echoes for when it comes back. SOLO plays RACK since 22 Dec; TRIO doesn't yet. Not built into an app yet.

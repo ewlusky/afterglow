@@ -151,7 +151,8 @@ static void enh_run(rk_place *p, float *l, float *r, int n) {
     double x = io[c][i], lp, bp, hp, e;
     rk_svf_run(&s->f[c], x, &lp, &bp, &hp);
     e = rk_env_run(&s->env[c], fabs(hp));
-    io[c][i] = (float)(x + s->g * (hp + 0.5 * hp * fabs(hp) / (e + 1e-3)));
+    { double k = fabs(hp) / (e + 1e-3); if (k > 1) k = 1;      /* the follower keeps the overtones at most half the band (an edge, an onset: no burst) */
+      io[c][i] = (float)(x + s->g * (hp + 0.5 * hp * k)); }
   }
 }
 const rk_fx rk_fx_enhancer = { "Enhancer", "VEnhancer", enhancer_ctl, E_N, enh_start, enh_set, enh_run };

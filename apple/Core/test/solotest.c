@@ -175,9 +175,46 @@ static void test_rack(void) {
   rack_free(r);
 }
 
+/* damaged numbers, each one alone in a small preset: read safely, and what plays is a number (the cases a review of
+ * 22 Dec found: words where numbers go, numbers past every way, a '>' inside a name) */
+static void test_damaged(void) {
+  static const char *const BAD[] = {
+    "<SynthParamTuple name=\"Curve1In\" val=\"nan\" />", "<SynthParamTuple name=\"MasterVolume\" val=\"800 dB\" />",
+    "<SynthParamTuple name=\"Res\" val=\"nan %\" />", "<SynthParamTuple name=\"LfoRate\" val=\"1e999 Hz\" />",
+    "<SynthParamTuple name=\"SubSin\" val=\"100 %\" /><SynthParamTuple name=\"SubSinOct\" val=\"40 Oct\" />",
+    "<SynthParamTuple name=\"Perf1\" val=\"500 %\" />", "<SynthParamTuple name=\"ModScale0\" val=\"nan\" />",
+    "<SynthParamTuple name=\"SplineStrike_p_23\" val=\"1000\" /><SynthParamTuple name=\"ModSource0\" val=\"PlStrikeCurve\" /><SynthParamTuple name=\"CutoffMod1\" val=\"10 st\" />",
+    "<SynthParamTuple name=\"DetuneHz\" val=\"on\" /><SynthParamTuple name=\"OscStack\" val=\"2\" /><SynthParamTuple name=\"OscDetune\" val=\"-40\" />",
+    "<SynthParamTuple name=\"SyncPitch\" val=\"96 st\" /><SynthParamTuple name=\"Pls\" val=\"100 %\" />",
+    "</VObjectArray><VObjectArray name=\"EffectNodes\">\n<NodeStringState effect_name=\"A>B\" effect_class=\"X\">",
+    "</VObjectArray><VObjectArray name=\"EffectNodes\"><NodeStringState effect_name=\"Phaser\" effect_class=\"VPhaser12\"><EffectParamTuple name=\"Rate\" val=\"0 note\" /></NodeStringState>",
+    "</VObjectArray><VObjectArray name=\"EffectNodes\"><NodeStringState effect_name=\"Delay\" effect_class=\"VDelayStereo\"><EffectParamTuple name=\"Time\" val=\"-20 note\" /><EffectParamTuple name=\"LowCut\" val=\"-20 Hz\" /><EffectParamTuple name=\"WetMix\" val=\"0e999 %\" /></NodeStringState>",
+    "</VObjectArray><VObjectArray name=\"EffectNodes\"><NodeStringState effect_name=\"Drive\" effect_class=\"VAudioShaperS\"><EffectParamTuple name=\"Tone\" val=\"-20 Hz\" /></NodeStringState>",
+  };
+  static float l[4096], r[4096]; char text[1024]; int ok = 1, all = 1;
+  solo *s = solo_new(44100);
+  if (!s) { check(0, "solo: damaged numbers"); return; }
+  for (size_t k = 0; k < sizeof BAD / sizeof *BAD; k++) {
+    int n = snprintf(text, sizeof text, "<SynthPreset version=\"2.0.0.0\"><VObjectArray><SynthParamTuple name=\"Saw\" val=\"100 %%\" />%s</VObjectArray></SynthPreset>", BAD[k]);
+    char *own = (char *)malloc((size_t)n);                    /* exactly as long as the text: AddressSanitizer sees any read past it */
+    if (!own) break;
+    memcpy(own, text, (size_t)n);
+    if (solo_load(s, own, (size_t)n)) all = 0;
+    solo_note_on(s, 16, 30, 0.8);
+    for (int b = 0; b < 8; b++) { solo_render(s, l, r, 4096); for (int i = 0; i < 4096; i++) if (!isfinite(l[i]) || !isfinite(r[i])) ok = 0; }
+    solo_note_off(s, 16, 30, 0);
+    if (!(solo_macro_get(s, 0) >= 0 && solo_macro_get(s, 0) <= 1)) ok = 0;
+    free(own);
+  }
+  check(all, "solo: presets with damaged numbers are still read");
+  check(ok, "solo: and what they play is a number, the macros 0 to 1");
+  solo_free(s);
+}
+
 int main(void) {
   test_solo();
   test_rack();
+  test_damaged();
   printf("solotest: %s\n", fails ? "FAILED" : "all passed");
   return fails ? 1 : 0;
 }

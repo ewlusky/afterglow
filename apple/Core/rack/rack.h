@@ -18,7 +18,8 @@ extern "C" {
 typedef struct rack rack;
 
 /* What the synth says to its effects. Its own controls (the synth reads and moves them, not RACK) and what its
- * modulation slots give. Set as often as the synth works its slots out; RACK goes to each new value without a step. */
+ * modulation slots give. Set as often as the synth works its slots out; RACK goes to each new value without a step,
+ * except the power switches, which act at once (a place switched off keeps its echoes for when it comes back). */
 typedef struct {
   float power;                 /* GlobalFxPower: 0 = all six places stand aside */
   float place[RACK_PLACES];    /* FxPower1..6: 0 = this place stands aside */

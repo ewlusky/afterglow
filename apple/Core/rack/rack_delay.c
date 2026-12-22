@@ -40,7 +40,8 @@ static void delay_times(rk_place *p, delay_st *s, double notes, int in_seconds, 
   if (t > top) t = top;
   s->full_to = t - DELAY_FULL_OFF * k > 2 ? t - DELAY_FULL_OFF * k : 2;
   /* LAW: the swung side comes forward by up to half the time; its frames more are measured at Swing 100 % only */
-  early = s->full_to - sw * (0.5 * t - (DELAY_SWUNG_OFF + DELAY_FULL_OFF) * k); if (early < 2) early = 2;
+  early = s->full_to - sw * (0.5 * t - (DELAY_SWUNG_OFF + DELAY_FULL_OFF) * k); if (early < 2) early = 2; if (early > top) early = top;
+  if (s->full_to > top) s->full_to = top;
   s->tap_to[0] = swing < 0 ? early : s->full_to; s->tap_to[1] = swing > 0 ? early : s->full_to;
 }
 static void delay_set(rk_place *p) {
@@ -53,6 +54,7 @@ static void delay_set(rk_place *p) {
 static void delay_start(rk_place *p) {
   delay_st *s = RK_ST_OF(delay_st, p); size_t got;
   for (int c = 0; c < 2; c++) { s->d[c].b = rk_take(p, (size_t)(LONGEST_S * p->rate) + 8, 64, &got); s->d[c].n = (int)got; s->d[c].w = 0; }
+  if (s->d[1].n < s->d[0].n) s->d[0].n = s->d[1].n;   /* both sides as long as the shorter (a spent pool gives less) */
   delay_set(p); s->full = s->full_to; s->tap[0] = s->tap_to[0]; s->tap[1] = s->tap_to[1];
 }
 /* a length on its way to where it should be; whole frames once it is there, so a still echo is the very frames */
@@ -115,6 +117,7 @@ static void dirty_set(rk_place *p) {
 static void dirty_start(rk_place *p) {
   dirty_st *s = RK_ST_OF(dirty_st, p); delay_st *d = &s->d; size_t got;
   for (int c = 0; c < 2; c++) { d->d[c].b = rk_take(p, (size_t)(1.0 * p->rate) + 8, 64, &got); d->d[c].n = (int)got; d->d[c].w = 0; }
+  if (d->d[1].n < d->d[0].n) d->d[0].n = d->d[1].n;
   dirty_set(p); d->full = d->full_to; d->tap[0] = d->tap_to[0]; d->tap[1] = d->tap_to[1];
 }
 static void dirty_run(rk_place *p, float *l, float *r, int n) {
@@ -199,6 +202,8 @@ static void pattern_start(rk_place *p) {
     s->pat[c].b = rk_take(p, (size_t)(LONGEST_S * p->rate) + 8, 64, &got); s->pat[c].n = (int)got; s->pat[c].w = 0;
     s->rep[c].b = rk_take(p, (size_t)(LONGEST_S * p->rate) + 8, 64, &got); s->rep[c].n = (int)got; s->rep[c].w = 0;
   }
+  if (s->pat[1].n < s->pat[0].n) s->pat[0].n = s->pat[1].n;
+  if (s->rep[1].n < s->rep[0].n) s->rep[0].n = s->rep[1].n;
   pattern_set(p);
 }
 static void pattern_run(rk_place *p, float *l, float *r, int n) {

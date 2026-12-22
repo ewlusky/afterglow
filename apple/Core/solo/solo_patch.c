@@ -27,7 +27,9 @@ static const char *const E_PRIO[] = { "Newest", "Oldest", "Highest", "Lowest", "
 static const char *const E_SYNC[] = { "Seconds", "BPM", 0 };
 static const char *const E_LSYNC[] = { "Freq", "Beats", 0 };
 static const char *const E_DETUNE[] = { "Cents", "Freq", 0 };
-double so_sub_ratio(int i) { return SUBR[i < 0 ? 0 : i > 19 ? 19 : i]; }
+/* LAW lfo: the second LFO runs at most 5 times the first ("6" and "8" both measure 5.00 x at 2 Hz; whether it is a
+   ratio of 5 or a ceiling of 10 Hz is open) */
+double so_sub_ratio(int i) { double r = SUBR[i < 0 ? 0 : i > 19 ? 19 : i]; return r > 5 ? 5 : r; }
 
 static int pick(const char *const *list, const char *v, double *out) {
   for (int i = 0; list[i]; i++) if (!strcmp(list[i], v)) { *out = i; return 1; }
@@ -41,7 +43,7 @@ static double note_len(const char *v) {
   if (b <= 0) b = 1;
   a = a / b * 4;
   if (*e == 't') a *= 2.0 / 3; else if (*e == 'd') a *= 1.5;
-  return a;
+  return a < 1e6 ? a : 0;                             /* "nan note", "1e999 note": none */
 }
 /* the text of a value, by the control's kind. 0 when it cannot be read */
 static int value(int kind, const char *v, double *out) {
@@ -64,6 +66,7 @@ static int value(int kind, const char *v, double *out) {
     if (!strcmp(v, "R")) { *out = 1; return 1; }
     x = strtod(v, &e); if (e == v) return 0;
     if (*e == 'L') x = -fabs(x);
+    if (!(fabs(x) < 1e9)) return 0;
     *out = x / 100; return 1;
   case K_DB: if (!strncmp(v, "-oo", 3) || !strncmp(v, "-inf", 4)) { *out = -HUGE_VAL; return 1; } break;
   case K_TIME: case K_RATE:
@@ -84,6 +87,7 @@ static int value(int kind, const char *v, double *out) {
   case K_TIME: if (ends(v, "ms")) x /= 1000; if (x < 0) x = 0; break;
   case K_OCT: x = fabs(x); break;
   }
+  if (!(fabs(x) < 1e9)) return 0;                     /* "nan", "inf", "1e999": not a setting (read as unknown) */
   *out = x; return 1;
 }
 
@@ -125,7 +129,7 @@ static int source(const char *v, so_src *out) {
   char *e; double x;
   for (size_t i = 0; i < sizeof SRC / sizeof *SRC; i++) if (!strcmp(SRC[i].name, v)) { out->id = SRC[i].id; out->form = SRC[i].form; out->k = 1; return 1; }
   x = strtod(v, &e);
-  if (e != v && !*e) { out->id = S_CONST; out->form = F_RAW; out->k = (float)x; return 1; }
+  if (e != v && !*e && fabs(x) < 1e9) { out->id = S_CONST; out->form = F_RAW; out->k = (float)x; return 1; }
   out->id = S_CONST; out->form = F_RAW; out->k = 0; return 0;
 }
 
@@ -241,7 +245,7 @@ int so_parse(so_patch *pt, const char *xml, size_t len) {
   for (int i = 0; p && i < SO_FX; i++) {
     q = find(p, lim, "<NodeStringState effect_name=\""); if (!q) break;
     close = memchr(q, '>', (size_t)(lim - q)); if (!close) break;
-    a = find_attr(q, close, "effect_name", &e); attr(a, e, pt->fx[i].name, sizeof pt->fx[i].name);
+    a = find_attr(q, close, "effect_name", &e); if (a) attr(a, e, pt->fx[i].name, sizeof pt->fx[i].name);
     const char *end = find(close, lim, "</NodeStringState>"); if (!end) end = lim;
     fx_params(&pt->fx[i], close, end); p = end;
   }
@@ -254,7 +258,7 @@ int so_parse(so_patch *pt, const char *xml, size_t len) {
       close = memchr(q, '>', (size_t)(end - q)); if (!close) break;
       const char *v, *ve;
       if ((a = find_attr(q, close, "name", &e)) != 0 && (v = find_attr(q, close, "value", &ve)) != 0 && a[0] == 'C' && a[2] == '_') {
-        int tab = a[1] - '1', i = atoi(a + 3); float x = (float)atof(v);
+        int tab = a[1] - '1', i = atoi(a + 3); float x = (float)atof(v); if (!isfinite(x)) x = 0;
         if (k < 2) { if (tab == 0 && i >= 0 && i < 256) pt->curve[k][i] = x; }
         else if (tab >= 0 && tab < 4 && i >= 0 && i < 128) pt->zone[tab][i] = x;
       }
@@ -269,8 +273,8 @@ int so_parse(so_patch *pt, const char *xml, size_t len) {
     while ((q = find(q, end, "<DSPParamTuple")) != 0) {
       close = memchr(q, '>', (size_t)(end - q)); if (!close) break;
       const char *v, *ve;
-      if ((a = find_attr(q, close, "name", &e)) != 0 && (v = find_attr(q, close, "value", &ve)) != 0 && !memcmp(a, "Step_", 5)) {
-        int i = atoi(a + 5); if (i >= 0 && i < 32) pt->step[i] = (float)atof(v);
+      if ((a = find_attr(q, close, "name", &e)) != 0 && (v = find_attr(q, close, "value", &ve)) != 0 && e - a > 5 && !memcmp(a, "Step_", 5)) {
+        int i = atoi(a + 5); float x = (float)atof(v); if (i >= 0 && i < 32 && isfinite(x)) pt->step[i] = x;
       }
       q = close;
     }

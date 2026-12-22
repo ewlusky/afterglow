@@ -84,7 +84,7 @@ extern const rk_fx rk_fx_gain, rk_fx_eqfilter, rk_fx_eq, rk_fx_eq6f, rk_fx_pitch
 
 /* ---------------------------------------------------------------- small parts ---------------------------------- */
 static inline double rk_lin(double db) { return db <= RK_OFF_DB + 1 ? 0.0 : pow(10.0, db / 20.0); }
-static inline double rk_clamp(double x, double lo, double hi) { return x < lo ? lo : x > hi ? hi : x; }
+static inline double rk_clamp(double x, double lo, double hi) { return x >= lo ? (x <= hi ? x : hi) : lo; }   /* NaN gives lo */
 static inline double rk_st(double st) { return pow(2.0, st / 12.0); }
 
 /* one pole, the trapezoid's way (right up to half the rate): low = rk_p1_lp, high = in - low */
@@ -138,6 +138,7 @@ static inline void rk_csvf_run(rk_csvf *s, double x, double *lo, double *bd, dou
 typedef struct { float *b; int n, w; } rk_dl;
 static inline void rk_dl_put(rk_dl *d, float x) { d->b[d->w] = x; if (++d->w >= d->n) d->w = 0; }
 static inline float rk_dl_at(const rk_dl *d, int back) {            /* back >= 1: 1 = the frame put last */
+  back = back < 1 ? 1 : back > d->n ? d->n : back;                 /* never outside the line, whatever is asked */
   int i = d->w - back; if (i < 0) i += d->n; return d->b[i];
 }
 static inline float rk_dl_lin(const rk_dl *d, double back) {
@@ -165,7 +166,7 @@ static inline double rk_p1_hp(rk_p1 *f, double x) { return x - rk_p1_lp(f, x); }
 /* the plainest one-pole, y += a (x - y) with a = 1 - exp(-2 pi hz / rate): the form the original's echo and tone cuts
  * show (a cut far above the rate's half then leaves a frame all but whole, where the trapezoid's form would smear it) */
 typedef struct { double a, s; } rk_c1;
-static inline void rk_c1_set(rk_c1 *f, double hz, double rate) { f->a = 1.0 - exp(-2.0 * RK_PI * hz / rate); }
+static inline void rk_c1_set(rk_c1 *f, double hz, double rate) { if (!(hz > 0)) hz = 0; if (hz > rate) hz = rate; f->a = 1.0 - exp(-2.0 * RK_PI * hz / rate); }
 static inline double rk_c1_lp(rk_c1 *f, double x) { f->s += f->a * (x - f->s); return f->s; }
 static inline double rk_c1_hp(rk_c1 *f, double x) { f->s += f->a * (x - f->s); return x - f->s; }
 

@@ -15,7 +15,7 @@ name is used only to say which files SOLO reads.
 | `solo_params.h` | Every control of a preset: its name in the file, what its text means, its value in a new voice. |
 | `solo_patch.c` | A preset's text into numbers: controls, slots and what each slot moves, touch curves, effects as text, drawn curves, key tables, arpeggiator steps. |
 | `solo_dsp.h` | The parts of a voice: rounded steps for the waves, envelopes, LFO, ramp, touch curves, the filter. |
-| `solo.c` | Voices, what moves them, the sound, and the way down from twice the rate. |
+| `solo.c` | Voices, what moves them, the sound, the effects (RACK, `../rack`, at twice the rate), and the way down. |
 | `tools/solo_render.c` | A preset and a list of events into a file of samples, for the judge and the bench. |
 
 ## How a constant gets its value
@@ -30,9 +30,13 @@ never by ear.
 
 `sh apple/Core/test/run.sh plain` (and `asan`, `arm64`) builds `test/solotest.c` with SOLO and RACK and plays a preset
 made up in that file: it is read whole, every sample is a number, the sound is the same in any size of block and on any
-run, a note ends in silence, and every cut of the file is read or refused.
+run, a note ends in silence, every cut of the file is read or refused, and a preset with damaged numbers ("nan",
+"1e999", a setting far past its control's way) still plays numbers. A number gone bad anyway silences the engine and
+starts it clean.
 
 ## Not done yet
 
-The arpeggiator and the step sequencer, analogue dirt, the effects in the voice's path (RACK is beside it, `../rack`),
-resonance past 100 %, and the laws still marked open in `engines/strobe2-laws.md`. Not built into an app yet.
+The arpeggiator and the step sequencer, analogue dirt, resonance past 100 %, and the laws still marked open in
+`engines/strobe2-laws.md`. Two small faults are known: a note arriving inside a control period moves every voice's
+time on by up to 7 frames, and a voice held for more than six hours overflows its sample count. Not built into an app
+yet.

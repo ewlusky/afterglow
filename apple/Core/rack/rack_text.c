@@ -22,8 +22,9 @@ static const char *num(const char *s, const char *e, double *out) {
     int es = 1, ex = 0; p++;
     if (*p == '-') { es = -1; p++; } else if (*p == '+') p++;
     while (p < e && is_digit(*p)) { if (ex < 400) ex = ex * 10 + (*p - '0'); p++; }
-    v *= pow(10.0, es * ex);
+    v = v == 0 ? 0 : v * pow(10.0, es * ex);
   }
+  if (!(v < 1e30)) return NULL;                       /* "1e999", a thousand digits: not a number we play */
   *out = sign * v; return p;
 }
 static int word_is(const char *s, const char *e, const char *w) {
@@ -94,22 +95,14 @@ int rk_text_value(const rk_ctl *c, const char *s, const char *e, float *out) {
 
 /* ---- a control's way ---- */
 /* The note lengths a synced time can take, shortest first: 1/64 up to 16 whole notes, each also dotted and as a
- * triplet. LAW notes: which lengths the original's list holds and in what order is read from the "moved" takes; this
- * is every length the 584 presets counted use, by length. */
-#define RK_NOTES 30
-static double note_at(int i) {                          /* i = 0..29 by length */
-  static double tab[RK_NOTES]; static int made;
-  if (!made) {
-    int n = 0;
-    for (int b = 0; b < 10; b++) {
-      double base = 1.0 / 64 * (double)(1 << b);
-      tab[n++] = base * 2 / 3; tab[n++] = base; tab[n++] = base * 1.5;
-    }
-    for (int a = 0; a < n; a++) for (int k = a + 1; k < n; k++) if (tab[k] < tab[a]) { double t = tab[a]; tab[a] = tab[k]; tab[k] = t; }
-    made = 1;
-  }
-  return tab[i < 0 ? 0 : i >= RK_NOTES ? RK_NOTES - 1 : i];
-}
+ * triplet (in whole notes). LAW notes: which lengths the original's list holds and in what order is read from the
+ * "moved" takes; this is every length the 584 presets counted use, by length. A fixed table: nothing is shared
+ * between racks that load at once. */
+#define RK_NOTES 33
+static const double NOTE_TAB[RK_NOTES] = {
+  1 / 96., 1 / 64., 1 / 48., 3 / 128., 1 / 32., 1 / 24., 3 / 64., 1 / 16., 1 / 12., 3 / 32., 1 / 8., 1 / 6., 3 / 16., 1 / 4.,
+  1 / 3., 3 / 8., 1 / 2., 2 / 3., 3 / 4., 1, 4 / 3., 3 / 2., 2, 8 / 3., 3, 4, 16 / 3., 6, 8, 32 / 3., 12, 16, 24 };
+static double note_at(int i) { return NOTE_TAB[i < 0 ? 0 : i >= RK_NOTES ? RK_NOTES - 1 : i]; }      /* i = 0..32 by length */
 static int note_near(double v) {
   int best = 0; double bd = 1e9;
   for (int i = 0; i < RK_NOTES; i++) { double d = fabs(log(note_at(i) / (v > 1e-9 ? v : 1e-9))); if (d < bd) { bd = d; best = i; } }

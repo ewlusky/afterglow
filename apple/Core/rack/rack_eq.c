@@ -74,10 +74,10 @@ static const rk_ctl eq_ctl[E_N] = { WET,
 #define EQ6_Q 0.7034
 static void eq_set(rk_place *p) {
   eq_row *e = RK_ST_OF(eq_row, p); const float *v = p->v; e->n = 0;
-  if (v[E_LFIN] > 0.5f && v[E_LFG] != 0) row_add(e, v[E_LFBELL] > 0.5f ? BQ_PEAK : BQ_LOSHELF, v[E_LFF], v[E_LFBELL] > 0.5f ? EQ_BELL_Q : EQ_SHELF_Q, v[E_LFG], p->rate);
-  if (v[E_LMIN] > 0.5f && v[E_LMG] != 0) row_add(e, BQ_PEAK, v[E_LMF], EQ_MID_Q * v[E_LMQ], v[E_LMG], p->rate);
-  if (v[E_HMIN] > 0.5f && v[E_HMG] != 0) row_add(e, BQ_PEAK, v[E_HMF], EQ_MID_Q * v[E_HMQ], v[E_HMG], p->rate);
-  if (v[E_HFIN] > 0.5f && v[E_HFG] != 0) row_add(e, v[E_HFBELL] > 0.5f ? BQ_PEAK : BQ_HISHELF, v[E_HFF], v[E_HFBELL] > 0.5f ? EQ_BELL_Q : EQ_SHELF_Q, v[E_HFG], p->rate);
+  if (v[E_LFIN] > 0.5f) row_add(e, v[E_LFBELL] > 0.5f ? BQ_PEAK : BQ_LOSHELF, v[E_LFF], v[E_LFBELL] > 0.5f ? EQ_BELL_Q : EQ_SHELF_Q, v[E_LFG], p->rate);
+  if (v[E_LMIN] > 0.5f) row_add(e, BQ_PEAK, v[E_LMF], EQ_MID_Q * v[E_LMQ], v[E_LMG], p->rate);
+  if (v[E_HMIN] > 0.5f) row_add(e, BQ_PEAK, v[E_HMF], EQ_MID_Q * v[E_HMQ], v[E_HMG], p->rate);
+  if (v[E_HFIN] > 0.5f) row_add(e, v[E_HFBELL] > 0.5f ? BQ_PEAK : BQ_HISHELF, v[E_HFF], v[E_HFBELL] > 0.5f ? EQ_BELL_Q : EQ_SHELF_Q, v[E_HFG], p->rate);
 }
 const rk_fx rk_fx_eq = { "EQ", "VEQSSLESeriesS", eq_ctl, E_N, eq_start, eq_set, eq_run };
 
@@ -98,7 +98,7 @@ static void eq6_set(rk_place *p) {
   if (v[S_HPIN] > 0.5f) cut(e, BQ_HP, v[S_HPF], v[S_HPS] > 0.5f, p->rate);
   for (int b = 0; b < 6; b++) {
     const float *q = v + S_BAND + 4 * b; int shelf = (b == 0 && v[S_LOBELL] < 0.5f) || (b == 5 && v[S_HIBELL] < 0.5f);
-    if (q[3] < 0.5f || q[2] == 0) continue;
+    if (q[3] < 0.5f) continue;            /* a band at 0 dB stays in the row (flat), so no band takes another's state */
     if (shelf) row_add(e, b == 0 ? BQ_LOSHELF : BQ_HISHELF, q[1], EQ_SHELF_Q, q[2], p->rate);   /* LAW: a shelf does not listen to Q */
     else row_add(e, BQ_PEAK, q[1], EQ6_Q * q[0], q[2], p->rate);
   }
@@ -116,7 +116,7 @@ static void peq_set(rk_place *p) {
   for (int b = 0; b < 3; b++) {
     const float *q = v + Q_BAND + 4 * b; int shelf = (b == 0 && v[Q_LOBELL] < 0.5f) || (b == 2 && v[Q_HIBELL] < 0.5f);
     double hz = KEY_C4 * rk_st(v[Q_PITCH] + q[1]);
-    if (q[3] < 0.5f || q[2] == 0) continue;
+    if (q[3] < 0.5f) continue;            /* a band at 0 dB stays in the row (flat), so no band takes another's state */
     if (shelf) row_add(e, b == 0 ? BQ_LOSHELF : BQ_HISHELF, hz, EQ_SHELF_Q, q[2], p->rate);
     else row_add(e, BQ_PEAK, hz, EQ6_Q * q[0], q[2], p->rate);
   }

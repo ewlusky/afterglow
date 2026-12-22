@@ -44,7 +44,7 @@ float *rk_take(rk_place *p, size_t want, size_t least, size_t *got) {
   }
   m = r->pool + r->pool_used; r->pool_used += n;
   memset(m, 0, n * sizeof(float));
-  if (n > r->longest) r->longest = n;
+  r->longest += n;                                    /* lines in a row can hold sound as long as all of them together */
   if (got) *got = n;
   return m;
 }
@@ -117,7 +117,11 @@ static void on_setting(void *ctx, int place, const char *name, const char *val) 
     const rk_ctl *c = &f->ctl[i];
     if (strlen(c->name) != base || memcmp(c->name, name, base) != 0) continue;
     if (slot < 0) {
-      if (rk_text_value(c, val, val + strlen(val), &v)) { p->nat[i] = v; p->pos[i] = (float)rk_pos_of(c, v); }
+      if (rk_text_value(c, val, val + strlen(val), &v)) {
+        int word = c->names && c->kind != RK_ENUM && v > c->hi, off = c->taper == RT_DBOO && v <= RK_OFF_DB + 1;
+        if (!word && !off) v = (float)rk_clamp(v, c->lo, c->hi);      /* a setting past the control's own way: its end */
+        p->nat[i] = v; p->pos[i] = (float)rk_pos_of(c, v);
+      }
       else unknown(r, c->name, val);
     } else {
       rk_ctl pc = { "", RK_PCT, RT_LIN, -100, 100, 0, NULL };
@@ -161,7 +165,7 @@ static int place_controls(rack *r, rk_place *p) {
       int s = p->move[m].slot;
       if (s < r->ctl.nslots) at[p->move[m].ctl] += p->move[m].depth * r->ctl.slot[s];
     }
-    for (int i = 0; i < f->nctl; i++) if (p->moved[i]) {
+    for (int i = 0; i < f->nctl; i++) if (p->moved[i] && !(f->ctl[i].names && f->ctl[i].kind != RK_ENUM && p->nat[i] > f->ctl[i].hi)) {   /* a word ("Auto", "Off") stays put */
       float v = (float)rk_nat_of(&f->ctl[i], at[i]);
       if (v != p->v[i]) { p->v[i] = v; if (i) changed = 1; }
     }

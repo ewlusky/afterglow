@@ -41,7 +41,7 @@ static inline void blamp_add(float *ring, int n, double f, float a) {
 }
 
 /* ---- envelope ---- */
-static inline double so_bend(double q, double k) { return fabs(k) < 1e-6 ? q : (1 - exp(-k * q)) / (1 - exp(-k)); }
+static inline double so_bend(double q, double k) { if (k > 500) k = 500; if (k < -500) k = -500; return fabs(k) < 1e-6 ? q : (1 - exp(-k * q)) / (1 - exp(-k)); }
 /* LAW env (measured on a sine through the amp, attack 2.5 and 500 ms, decay 100 ms and 1 s, release 2.5 ms to 1 s):
    curved: the attack is a charge towards 1.5 that is cut off at 1, which it reaches at the attack time exactly
    (so its rate is ln 3 over the time); decay and release fall by 40 dB in their time (rate ln 100 over the time) and go
@@ -78,9 +78,11 @@ static inline double env_run(so_env *e, double dt, double A, double D, double S,
 }
 
 /* ---- LFO with its second, slower or faster self ---- */
-typedef struct { double ph; float out, sub, gate; float r0, r1, s0, s1, br, sbr; long cyc, scyc; unsigned seed; } so_lfo;
-static inline void lfo_reset(so_lfo *l) { l->ph = 0; l->cyc = -1; l->scyc = -1; }
+typedef struct { double ph, pw, bend; float out, sub, gate; float r0, r1, s0, s1, br, sbr; long cyc, scyc; unsigned seed; } so_lfo;
+/* LAW lfo: a reset starts every random shape from 0 and draws its first new point only when the second turn begins */
+static inline void lfo_reset(so_lfo *l) { l->ph = 0; l->cyc = l->scyc = -2; l->r0 = l->r1 = l->s0 = l->s1 = 0; }
 float so_lfo_shape(int mode, double p, float r0, float r1);
+double so_lfo_bend(double pw);
 void so_lfo_run(so_lfo *l, double dt, double hz, int mode, double pw, double swing, double phase, int submode, double ratio);
 
 /* ---- ramp: at a trigger it drops to 0, waits, then rises to 1 ---- */

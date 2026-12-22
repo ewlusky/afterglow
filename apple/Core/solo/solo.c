@@ -1,6 +1,7 @@
 /* solo.c - SOLO, the engine: voices, what moves them, and the sound. See solo.h and README.md.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "solo_dsp.h"
+#include "../rack/rack.h"
 
 /* ================= the way down to the output rate ================= */
 /* LAW way down: a half-band filter made of two chains of all-passes, nine coefficients, a twentieth of the voices'
@@ -76,14 +77,14 @@ float so_lfo_shape(int mode, double p, float r0, float r1) {
   case LF_COS: return (float)cos(2 * PI * p);
   case LF_TRIS: return (float)(p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : 4 * p - 4);
   case LF_TRIC: return (float)(p < 0.5 ? 1 - 4 * p : 4 * p - 3);
-  case LF_ARCS: x = (float)(p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : 4 * p - 4); return x * (2 - fabsf(x));      /* LAW lfo: the arcs' shape */
-  case LF_ARCC: x = (float)(p < 0.5 ? 1 - 4 * p : 4 * p - 3); return x * (2 - fabsf(x));
+  case LF_ARCS: x = (float)(p < 0.25 ? 4 * p : p < 0.75 ? 2 - 4 * p : 4 * p - 4); return (float)(2 / PI * asin(x));  /* LAW lfo: an arc is the arcsine of the triangle */
+  case LF_ARCC: x = (float)(p < 0.5 ? 1 - 4 * p : 4 * p - 3); return (float)(2 / PI * asin(x));
   case LF_SAWUP: return (float)(2 * p - 1);
   case LF_SAWDN: return (float)(1 - 2 * p);
   case LF_SQR: return p < 0.5 ? 1.f : -1.f;
-  case LF_SNHW: case LF_SNHP: case LF_SNHB: return r1;
-  case LF_STABW: case LF_STABP: case LF_STABB: return (float)(r0 + (r1 - r0) * p);                              /* LAW lfo: a stab climbs to its point, then drops back */
-  case LF_RAMPW: case LF_RAMPP: case LF_RAMPB: return (float)(r0 + (r1 - r0) * p);
+  case LF_SNHW: case LF_SNHP: case LF_SNHB: return r0;                                  /* LAW lfo: sample and hold plays the point drawn a turn ago */
+  case LF_STABW: case LF_STABP: case LF_STABB: return (float)(r1 + (r0 - r1) * p);      /* LAW lfo: a stab jumps to the new point, then runs straight back to the last */
+  case LF_RAMPW: case LF_RAMPP: case LF_RAMPB: return (float)(r0 + (r1 - r0) * p);      /* LAW lfo: a ramp runs straight from the last point to the new one */
   default: return r1;
   }
 }
@@ -95,17 +96,36 @@ static float lfo_next(int mode, float prev, float *brown, unsigned *seed) {
   }
   return w;
 }
+/* LAW lfo: Width bends the whole cycle's phase along an exponential, p -> (e^(a p) - 1) / (e^a - 1), with a set so that
+   the cycle's middle falls at 1/2 + Width/2 of it (a > 0 for a positive Width, mirrored for a negative one). Measured
+   on a sine, a triangle and a saw at +-50 and +-90 %: within 0.013 on average of the original's swing. */
+double so_lfo_bend(double pw) {
+  double w = 0.5 + 0.5 * fabs(pw), a;
+  if (fabs(pw) < 1e-7) return 0;
+  a = log(2.0) / (1 - w);
+  for (int i = 0; i < 40; i++) {
+    double ew = expm1(a * w), e1 = expm1(a), h = log(ew) - log(e1) + log(2.0), d = w * (ew + 1) / ew - (e1 + 1) / e1, na = a - h / d;
+    if (!(na > 0)) na = 0.5 * a;
+    if (fabs(na - a) <= 1e-12 * a) { a = na; break; }
+    a = na;
+  }
+  return pw < 0 ? -a : a;
+}
 void so_lfo_run(so_lfo *l, double dt, double hz, int mode, double pw, double swing, double phase, int submode, double ratio) {
   l->ph += hz * dt;
   double P = l->ph + phase, pair = P * 0.5, fl = floor(pair), pf = (pair - fl) * 2, p;
   long cyc = (long)fl * 2;
+  swing *= 0.5;                                      /* LAW lfo: Swing 100 % makes the first turn of a pair 1.5 long, the second 0.5 */
   if (swing > 0.95) swing = 0.95; if (swing < -0.95) swing = -0.95;
   if (pf < 1 + swing) p = pf / (1 + swing); else { p = (pf - 1 - swing) / (1 - swing); cyc++; }
-  if (pw > 0.98) pw = 0.98; if (pw < -0.98) pw = -0.98;
-  double w = 0.5 + 0.5 * pw; p = p < w ? 0.5 * p / w : 0.5 + 0.5 * (p - w) / (1 - w);
+  if (pw > 0.995) pw = 0.995; if (pw < -0.995) pw = -0.995;
+  if (pw != l->pw) { l->pw = pw; l->bend = so_lfo_bend(pw); }
+  if (l->bend != 0) p = expm1(l->bend * p) / expm1(l->bend);
+  if (l->cyc == -2) l->cyc = cyc;
   if (cyc != l->cyc || mode >= LF_WHITE) { l->cyc = cyc; l->r0 = l->r1; l->r1 = lfo_next(mode, l->r1, &l->br, &l->seed); }
   l->out = so_lfo_shape(mode, p, l->r0, l->r1); l->gate = p < 0.5 ? 1.f : 0.f;
   double S = l->ph * ratio, sf = floor(S);
+  if (l->scyc == -2) l->scyc = (long)sf;
   if ((long)sf != l->scyc || submode >= LF_WHITE) { l->scyc = (long)sf; l->s0 = l->s1; l->s1 = lfo_next(submode, l->s1, &l->sbr, &l->seed); }
   l->sub = so_lfo_shape(submode, S - sf, l->s0, l->s1);
 }
@@ -117,6 +137,7 @@ typedef struct {
   int active, gate, key, ch, uni, group, fresh;
   unsigned born, nseed, vseed, rng;
   float vel, veltarget, velfrom, lift, slide_on;
+  float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
   double keynow, keyfrom, keyto, glideq, velq;
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
   float lc, lca, fca;
@@ -145,8 +166,10 @@ struct solo {
   int nheld; unsigned order, alt, rng, vmseed;
   int lastkey, tick, loaded;
   so_lfo glfo; float stepval;
+  double sph, mph;              /* the LFO's turns since the start (Song gate) and since the first key after silence (Mono gate) */
   so_voice v[SO_MAXV];
   so_dec dl, dr; double hql, hqr, hqa;
+  rack *fx; int fxon;           /* the six effects, at the voices' rate, before the way down; fxon = the preset has them */
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
 };
 
@@ -224,8 +247,9 @@ static float formed(const so_src *s, const float *sv) {
   return s->id == S_CONST ? s->k : x;
 }
 static inline double nat(const so_voice *v, int p) { return so_nat(so_kind(p), v->val[p]); }
-static inline double clampd(double x, double a, double b) { return x < a ? a : x > b ? b : x; }
+static inline double clampd(double x, double a, double b) { return x >= a ? (x <= b ? x : b) : a; }      /* NaN gives a */
 
+static int groups(const solo *s, int *uni);
 static void voice_look(solo *s, so_voice *v, double dt) {
   so_patch *pt = &s->patch; const double *V = v->val; float sv[S_COUNT];
   int ch = v->ch & 15;
@@ -264,7 +288,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   if (fabsf(v->driftto - v->drift) < 0.01f) v->driftto = so_rnd1(&v->rng);
   v->drift += (v->driftto - v->drift) * (float)(dt / 2.0); sv[S_DRIFT] = v->drift;                                         /* LAW drift: how slow */
   sv[S_VOICE1] = sv[S_VOICE2] = v->vpos; sv[S_ALT1] = v->alt1; sv[S_ALT2] = v->alt2;
-  { int n = (int)pt->base[P_UnisonCount]; float u = n > 1 ? -1 + 2.f * v->uni / (n - 1) : 0; sv[S_UNISON1] = u;
+  { int n; groups(s, &n); float u = n > 1 ? -1 + 2.f * v->uni / (n - 1) : 0; sv[S_UNISON1] = u;
     int j = v->uni; float w = n > 1 ? (float)((j + 1) / 2) / (float)(n / 2 > 0 ? n / 2 : 1) : 0; sv[S_UNISON2] = (j & 1) ? w : -w; }      /* LAW unison: the second order, from the middle outward */
   { double b = s->time * s->bpm / 60; sv[S_PHASE1] = (float)(2 * (b - floor(b)) - 1); b /= 4; sv[S_PHASE2] = (float)(2 * (b - floor(b)) - 1); }
   sv[S_PLGATE] = sv[S_PLONGATE] = (float)v->gate; sv[S_MNGATE] = s->nheld > 0; sv[S_SONGGATE] = 1;
@@ -302,6 +326,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
     }
     v->val[m->p] += m->d * x;
   }
+  memcpy(v->slot, slot, sizeof slot);
 }
 
 /* LAW fader: a mixer fader is a cube: half way is 18.06 dB down (measured at 100, 50, 25 and 10 %) */
@@ -331,7 +356,8 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   v->pw = (float)clampd(V[P_Pw] + V[P_PwKey] * keyrel / 60 + V[P_PwLfo] * lfo + V[P_PwEnv] * env, 0.01, 0.99);      /* LAW pw: its limits, and what a key adds */
   v->sub[0] = sp ? fader(V[P_SubSin]) : 0; v->sub[1] = sp ? fader(V[P_SubTri]) : 0;
   v->sub[2] = sp ? fader(V[P_SubSaw]) : 0; v->sub[3] = sp ? fader(V[P_SubPls]) : 0;
-  v->oct[0] = (int)pt->base[P_SubSinOct]; v->oct[1] = (int)pt->base[P_SubTriOct]; v->oct[2] = (int)pt->base[P_SubSawOct]; v->oct[3] = (int)pt->base[P_SubPlsOct];
+  v->oct[0] = (int)clampd(pt->base[P_SubSinOct], 0, 8); v->oct[1] = (int)clampd(pt->base[P_SubTriOct], 0, 8);
+  v->oct[2] = (int)clampd(pt->base[P_SubSawOct], 0, 8); v->oct[3] = (int)clampd(pt->base[P_SubPlsOct], 0, 8);
   v->spw = (float)clampd(V[P_SubPw], 0.01, 0.99); v->shape = (float)clampd(V[P_SubShape], 0, 1);
   v->noise = np ? fader(V[P_Noise]) : 0;
   /* tone */
@@ -381,12 +407,14 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
     int rn = v->rn++; float m = 0, sb = 0;
     for (int e = 0; e < v->ne; e++) {
       double im = v->inc * v->ratio[e] + v->hz[e]; float w = v->w[e];
+      if (im < 0) im = -im;                              /* a stack part detuned below 0 Hz runs the other way */
       if (im > 0.45) im = 0.45;
-      if (v->saw != 0 || v->pls != 0) m += w * unit_run(&v->mu[e], W_MAIN, v->ringm, rn + 1, im, im * v->sync, v->sync > 1.0001f, v->pw, v->saw, v->pls, w);
+      double is = im * v->sync; if (is > 0.45) is = 0.45;   /* a synced wave at most 0.45 of a turn a sample */
+      if (v->saw != 0 || v->pls != 0) m += w * unit_run(&v->mu[e], W_MAIN, v->ringm, rn + 1, im, is, v->sync > 1.0001f, v->pw, v->saw, v->pls, w);
       else { v->mu[e].pm += im; v->mu[e].pm -= floor(v->mu[e].pm); v->mu[e].ps = v->mu[e].pm; }
       if (v->link) for (int k = 0; k < 4; k++) if (v->sub[k] != 0) {
         double sm = im / (1 << v->oct[k]); float lv = w * v->sub[k];
-        sb += lv * unit_run(&v->su[e][k], W_SIN + k, v->rings, rn + 1, sm, sm * v->sync, v->sync > 1.0001f, v->spw, 0, 0, lv);
+        sb += lv * unit_run(&v->su[e][k], W_SIN + k, v->rings, rn + 1, sm, sm * v->sync > 0.45 ? 0.45 : sm * v->sync, v->sync > 1.0001f, v->spw, 0, 0, lv);
       }
     }
     if (!v->link) for (int k = 0; k < 4; k++) if (v->sub[k] != 0) {
@@ -431,18 +459,22 @@ solo *solo_new(double rate) {
   solo *s = (solo *)calloc(1, sizeof *s);
   if (!s) return 0;
   so_tables();
-  s->rate = rate > 8000 ? rate : 44100; s->hqa = 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60;
+  s->rate = rate > 8000 ? rate : 44100;
+  s->fx = rack_new(s->rate * SO_OS);
+  if (!s->fx) { free(s); return 0; }
+  s->hqa = 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60;
   so_patch_init(&s->patch);
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   s->glfo.seed = 99; lfo_reset(&s->glfo);
   for (int c = 0; c < 16; c++) s->ch[c].slide = 0.5f;
   return s;
 }
-void solo_free(solo *s) { free(s); }
+void solo_free(solo *s) { if (s) { rack_free(s->fx); free(s); } }
 void solo_reset(solo *s) {
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
-  s->nheld = 0; s->tick = 0; s->time = 0; lfo_reset(&s->glfo);
+  s->nheld = 0; s->tick = 0; s->time = 0; s->sph = s->mph = 0; lfo_reset(&s->glfo);
   memset(&s->dl, 0, sizeof s->dl); memset(&s->dr, 0, sizeof s->dr); s->hql = s->hqr = 0;
+  rack_reset(s->fx);
 }
 int solo_load(solo *s, const char *xml, size_t len) {
   so_patch *pt = (so_patch *)malloc(sizeof *pt);
@@ -450,14 +482,14 @@ int solo_load(solo *s, const char *xml, size_t len) {
   if (so_parse(pt, xml, len)) { free(pt); return -1; }
   s->patch = *pt; free(pt);
   so_patch_tempo(&s->patch, s->bpm);
-  s->macro[0] = (float)s->patch.base[P_Perf1]; s->macro[1] = (float)s->patch.base[P_Perf2]; s->macro[2] = (float)s->patch.base[P_Perf3];
-  s->macro[3] = (float)s->patch.base[P_PerfX]; s->macro[4] = (float)s->patch.base[P_PerfY];
+  s->fxon = rack_load(s->fx, xml, len) == 0; rack_tempo(s->fx, s->bpm);
+  for (int i = 0; i < 5; i++) s->macro[i] = (float)clampd(s->patch.base[(int[]){ P_Perf1, P_Perf2, P_Perf3, P_PerfX, P_PerfY }[i]], 0, 1);
   solo_reset(s); s->loaded = 1;
   return 0;
 }
 int solo_unknown(const solo *s) { return s->patch.nunknown; }
 const char *solo_unknown_name(const solo *s, int i) { return i >= 0 && i < s->patch.nunknown && i < 16 ? s->patch.unknown[i] : ""; }
-void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); } }
+void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); } }
 void solo_macro(solo *s, int i, double v) { if (i >= 0 && i < 5) s->macro[i] = (float)clampd(v, 0, 1); }
 double solo_macro_get(const solo *s, int i) { return i >= 0 && i < 5 ? s->macro[i] : 0; }
 void solo_press(solo *s, int ch, double v) { s->ch[ch & 15].press = (float)clampd(v, 0, 1); }
@@ -498,11 +530,14 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
     v->keyfrom = from; v->keyto = key; v->glideq = from == key ? 1 : 0; if (v->glideq >= 1) v->keynow = key;
     v->velfrom = v->vel; v->veltarget = vel; v->velq = was ? 0 : 1; if (!was) v->vel = vel;
     v->slide_on = s->ch[ch & 15].slide; v->vpos = G > 1 ? -1 + 2.f * g / (G - 1) : 0;
+    { int gm = (int)pt->base[P_LfoGate];                /* LAW lfo gate (the manual's words, judged on group lfo) */
+      if (gm == G_SONG || (gm == G_MONO && s->nheld > 1)) { if (!was) { lfo_reset(&v->lfo); v->lfo.ph = gm == G_SONG ? s->sph : s->mph; } }
+      else if (gm == G_MONO) { s->mph = 0; lfo_reset(&v->lfo); }
+      else if (fire || gm == G_POLYON) lfo_reset(&v->lfo); }
     if (fire) {
       v->nseed = so_rnd(&s->rng); v->rand1 = so_rnd1(&s->rng); v->rand2 = 0.5f * (so_rnd1(&s->rng) + so_rnd1(&s->rng));
       v->alt1 = (s->alt & 1) ? -1.f : 1.f; v->alt2 = (float)((int)(s->alt % 3) - 1);
       env_gate(&v->aenv, 1); env_gate(&v->menv, 1); v->ramp.on = 1; v->ramp.t = 0;
-      if ((int)pt->base[P_LfoGate] != G_SONG) lfo_reset(&v->lfo);
     }
   }
   s->lastkey = key;
@@ -522,6 +557,7 @@ static int held_best(const solo *s) {                  /* which held key a singl
   return best;
 }
 void solo_note_on(solo *s, int ch, int key, double strike) {
+  ch &= 15;
   int U, G = groups(s, &U); float vel = (float)clampd(strike, 0, 1);
   if (key < 0 || key > 127) return;
   if (s->nheld == 64) { memmove(s->held, s->held + 1, 63 * sizeof s->held[0]); s->nheld--; }
@@ -537,10 +573,11 @@ void solo_note_on(solo *s, int ch, int key, double strike) {
   for (int i = 0; i < G; i++) if (!s->v[i * U].active) { g = i; break; }
   if (g < 0) for (int i = 0; i < G; i++) if (!s->v[i * U].gate && s->v[i * U].born < old) { old = s->v[i * U].born; g = i; }
   if (g < 0) for (int i = 0; i < G; i++) if (s->v[i * U].born < old) { old = s->v[i * U].born; g = i; }
-  if (s->v[g * U].active) for (int u = 0; u < U; u++) s->v[g * U + u].active = 0;      /* a stolen voice starts as a new one (its sound is cut: LAW steal) */
+  for (int u = 0; u < U; u++) s->v[g * U + u].active = 0;      /* a stolen voice starts as a new one, every voice of its group (its sound is cut: LAW steal) */
   group_start(s, g, key, ch, vel, 0);
 }
 void solo_note_off(solo *s, int ch, int key, double lift) {
+  ch &= 15;
   int U, G = groups(s, &U), at = -1; float lf = (float)clampd(lift, 0, 1);
   for (int i = s->nheld - 1; i >= 0; i--) if (s->held[i].key == key && s->held[i].ch == (ch & 15)) { at = i; break; }
   if (at < 0) return;
@@ -555,12 +592,27 @@ void solo_note_off(solo *s, int ch, int key, double lift) {
   for (int i = 0; i < G; i++) if (s->v[i * U].active && s->v[i * U].gate && s->v[i * U].key == key && s->v[i * U].ch == (ch & 15)) group_release(s, i, lf);
 }
 
+/* what the synth tells its effects: its own effect controls and the slots of its newest voice (none sounding: the
+   preset's own settings, every slot at 0) */
+static void fx_look(solo *s) {
+  const so_voice *nv = 0; rack_ctl c; const double *V;
+  for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && (!nv || s->v[i].born > nv->born)) nv = &s->v[i];
+  V = nv ? nv->val : s->patch.dom;
+  rack_ctl_init(&c);
+  c.power = (float)V[P_GlobalFxPower];
+  for (int i = 0; i < RACK_PLACES; i++) c.place[i] = (float)V[P_FxPower1 + i];
+  c.mix[0] = (float)V[P_FxLevel1]; c.mix[1] = (float)V[P_FxLevel2];
+  c.parallel = 0; c.nslots = SO_SLOTS;
+  for (int i = 0; i < SO_SLOTS; i++) c.slot[i] = nv ? nv->slot[i] : 0;
+  rack_set(s->fx, &c);
+}
 void solo_render(solo *s, float *left, float *right, int frames) {
   const so_patch *pt = &s->patch; int done = 0;
-  float master = (float)pow(10, pt->base[P_MasterVolume] / 20);
+  float master = (float)pow(10, clampd(pt->base[P_MasterVolume], -200, 24) / 20);
   while (done < frames) {
     int look = s->tick == 0, n = SO_CTL - s->tick; if (n > frames - done) n = frames - done;
     double dt = (double)SO_CTL / s->rate;
+    if (look) { double hz = exp(pt->dom[P_LfoRate]) * dt; s->sph += hz; s->mph += hz; }
     if (look && pt->base[P_LfoMono] != 0) {
       const double *D = pt->dom;                     /* one LFO for all: moved only by what all voices share */
       so_lfo_run(&s->glfo, dt, exp(D[P_LfoRate]), (int)D[P_LfoMode], D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)D[P_LfoSubMode], so_sub_ratio((int)D[P_LfoSubRate]));
@@ -576,11 +628,19 @@ void solo_render(solo *s, float *left, float *right, int frames) {
       voice_sound(s, v, s->busl, s->busr, n * SO_OS);
       if (!v->gate && v->aenv.stage == 0 && s->tick + n == SO_CTL) v->active = 0;
     }
+    if (s->fxon) {                                    /* the effects, at twice the rate, before the way down */
+      if (look) fx_look(s);
+      rack_render(s->fx, s->busl, s->busr, 0, 0, s->busl, s->busr, n * SO_OS);
+    }
     for (int i = 0; i < n; i++) {                     /* down to the output rate, then the low cut */
       double l = dec_run(&s->dl, s->busl[2 * i], s->busl[2 * i + 1]), r = dec_run(&s->dr, s->busr[2 * i], s->busr[2 * i + 1]);
       s->hql += s->hqa * (l - s->hql); s->hqr += s->hqa * (r - s->hqr);
       left[done + i] = (float)(l - s->hql) * master; right[done + i] = (float)(r - s->hqr) * master;
     }
+    { float z = 0; for (int i = 0; i < n; i++) z += left[done + i] * 0 + right[done + i] * 0;
+      if (z != 0 || !isfinite(s->hql + s->hqr)) {      /* a number gone bad (a damaged preset): silence, and start clean */
+        memset(left + done, 0, sizeof(float) * (size_t)(frames - done)); memset(right + done, 0, sizeof(float) * (size_t)(frames - done));
+        solo_reset(s); return; } }
     done += n; s->tick += n; if (s->tick >= SO_CTL) s->tick = 0;
     s->time += n / s->rate;
   }
