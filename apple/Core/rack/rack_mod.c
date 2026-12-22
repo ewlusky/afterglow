@@ -184,33 +184,88 @@ static void chorus_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start, chorus_set, chorus_run, 0 };
 
 /* ================================================================= Flanger =================================== */
-/* One take (a click; 0.5 Hz, Depth 50 %, Pos 1 ms, Feedback 40 %, Spread 0 %, Phase 180 deg): the input at 0.315, and
- * two lines, then 2.72 and 3.72 ms long, each coming round on itself at about 0.58 a time; each side hears one line
- * at 0.70 and the other at 0.33 of the input's size. LAW: how the times follow Pos and Depth, how Feedback's 40 %
- * becomes 0.58, what Spread does beyond 0 %. */
+/* A line for each side (left fed by the left input, right by the right), each coming round on itself. Measured
+ * 22 Dec 2026 on its saw takes (each falling edge read as a click, lines to 0.005 ms) and click takes:
+ *   each line's delay follows Pos + (Depth / 50) x 2.52 x (1 + cos(2 pi Freq t + Phase on the right)) ms, t the song's
+ *   time, through a one-pole low pass whose time is 1 / (8 Freq): from 0 at the song's start, it reaches its sweep
+ *   after a few turns (at 0.1 Hz the middle is still 0.1 ms short at 4.5 s), then runs 0.786 of the wave's swing
+ *   (1.97 ms at Depth 50) and 38 deg behind it, at every Freq (0.1, 0.5 and 2 Hz, Pos 1 and 4 ms, Depth 50 and
+ *   100 %, Phase 90 and 180 deg agree);
+ *   into a line goes k x its input + g x what comes out of it, each through a one-pole low cut at 42.18 Hz (a pole
+ *   of 0.997 at 88.2 kHz); a round gives back g = sqrt(Feedback), negative in Mode -ve; k falls with Feedback
+ *   (1, .760, .634, .455, .315 at 0, 20, 40, 70, 90 %);
+ *   each side hears its own line's input one frame of 44.1 kHz late at half (the input's share as the dry sound,
+ *   the round's share as a second copy of its own line), and both lines at 0.245; Mode -ve turns the lines over
+ *   but not the dry sound.
+ * LAW: k's curve between those points (within 0.017), what Spread does (not heard on a centred sine). */
 enum { L_WET, L_FREQ, L_DEPTH, L_POS, L_FB, L_SPREAD, L_PHASE, L_MODE, L_N };
 static const rk_ctl flanger_ctl[L_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 0.5f, NULL }, PCT("Depth", 50), { "Pos", RK_MS, RT_LIN, 0, 15, 1, NULL }, PCT("Feedback", 40),
   PCT("Spread", 0), { "Phase", RK_DEG, RT_LIN, 0, 360, 180, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 1, 0, "+ve\0-ve\0" } };
-typedef struct { rk_dl d[2]; double ph, inc, depth, pos, fb, near, far, off, sign; } flanger_st;
+#ifndef FL_MID
+#define FL_MID 2.52      /* ms at Depth 50 %: the wave runs Pos to Pos + 2 x FL_MID x Depth / 50 */
+#endif
+#ifndef FL_SWING
+#define FL_SWING 2.505   /* ms at Depth 50 %, before the smoothing */
+#endif
+#ifndef FL_PLACE
+#define FL_PLACE -0.008  /* the left line's wave (a cosine) at song time 0 (rad) */
+#endif
+#ifndef FL_SMOOTH
+#define FL_SMOOTH 8.0    /* the delay follows its wave through a one-pole low pass at FL_SMOOTH x Freq / (2 pi) Hz */
+#endif
+#ifndef FL_LINE
+#define FL_LINE 0.245    /* each line to both sides */
+#endif
+#ifndef FL_CUT
+#define FL_CUT 42.18     /* Hz, on the way into the lines */
+#endif
+typedef struct { rk_dl d[2], x[2], y[2]; double t, f, depth, pos, dl[2], g, k, own, other, off, sign, cut, ix[2], iy[2], fx[2], fy[2]; int placed; } flanger_st;
 RK_FITS(flanger_st);
 static void flanger_set(rk_place *p) {
-  flanger_st *s = RK_ST_OF(flanger_st, p); const float *v = p->v; double sp = rk_clamp(v[L_SPREAD] / 100.0, 0, 1);
-  s->inc = rk_clamp(v[L_FREQ], 0.001, 20) / p->rate; s->depth = rk_clamp(v[L_DEPTH] / 100.0, 0, 1); s->pos = rk_clamp(v[L_POS], 0, 15);
-  s->fb = pow(rk_clamp(v[L_FB] / 100.0, 0, 1), 0.6); if (s->fb > 0.97) s->fb = 0.97;
-  s->far = 0.33 * (1.0 - sp); s->near = 0.70 + 0.33 * sp; s->off = rk_clamp(v[L_PHASE], 0, 360) / 360.0; s->sign = v[L_MODE] > 0.5f ? -1.0 : 1.0;
+  flanger_st *s = RK_ST_OF(flanger_st, p); const float *v = p->v; double sp = rk_clamp(v[L_SPREAD] / 100.0, 0, 1), fb = rk_clamp(v[L_FB] / 100.0, 0, 0.99);
+  s->f = rk_clamp(v[L_FREQ], 0.001, 20); s->depth = rk_clamp(v[L_DEPTH] / 50.0, 0, 2); s->pos = rk_clamp(v[L_POS], 0, 15);
+  s->g = sqrt(fb); s->k = cbrt(1.0 - fb) / (1.0 + 0.5 * sqrt(fb));            /* LAW: k fitted to 5 points, 0.017 */
+  s->own = FL_LINE * (1.0 + sp); s->other = FL_LINE * (1.0 - sp);             /* LAW: Spread */
+  s->off = rk_clamp(v[L_PHASE], 0, 360) * RK_PI / 180.0; s->sign = v[L_MODE] > 0.5f ? -1.0 : 1.0;
+  s->cut = exp(-2.0 * RK_PI * FL_CUT / p->rate);
 }
-static void flanger_start(rk_place *p) { flanger_st *s = RK_ST_OF(flanger_st, p); line_take(p, &s->d[0], 0.04); line_take(p, &s->d[1], 0.04); flanger_set(p); }
+static void flanger_start(rk_place *p) {
+  flanger_st *s = RK_ST_OF(flanger_st, p);
+  for (int c = 0; c < 2; c++) {
+    line_take(p, &s->d[c], 0.04); line_take(p, &s->x[c], 0.001); line_take(p, &s->y[c], 0.001);
+    s->ix[c] = s->iy[c] = s->fx[c] = s->fy[c] = 0;
+  }
+  s->placed = 0; flanger_set(p);
+}
 static void flanger_run(rk_place *p, float *l, float *r, int n) {
-  flanger_st *s = RK_ST_OF(flanger_st, p); double ms = p->rate / 1000.0;
-  for (int i = 0; i < n; i++) {
-    double ph = turn(&s->ph, s->inc), in[2] = { l[i], r[i] }, y[2];
+  flanger_st *s = RK_ST_OF(flanger_st, p); double fr = p->rate / 1000.0, dt = 1.0 / p->rate, late = p->rate / 44100.0 + 1.0;
+  double a1 = 1.0 - exp(-FL_SMOOTH * s->f * dt);
+  if (p->jumped || !s->placed) {   /* where the smoothed wave stands, had it run from the song's start at 0 */
+    double w = TWO_PI * s->f, q = w / (FL_SMOOTH * s->f), hm = 1.0 / sqrt(1.0 + q * q), ha = -atan(q), e;
+    s->t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; s->placed = 1; e = exp(-FL_SMOOTH * s->f * s->t);
     for (int c = 0; c < 2; c++) {
-      double d = s->pos + 2.2 + 2.0 * s->depth * sin(TWO_PI * (ph + (c ? s->off : 0.0)));
-      y[c] = rk_dl_herm(&s->d[c], (d < 0.05 ? 0.05 : d) * ms);
-      rk_dl_put(&s->d[c], (float)(in[c] + s->fb * y[c] + RK_TINY));
+      double ph = FL_PLACE + (c ? s->off : 0.0);
+      s->dl[c] = (s->pos + s->depth * FL_MID) * (1.0 - e) + s->depth * FL_SWING * hm * (cos(w * s->t + ph + ha) - e * cos(ph + ha));
     }
-    l[i] = (float)(0.315 * (in[0] + s->sign * (s->near * y[1] + s->far * y[0])));
-    r[i] = (float)(0.315 * (in[1] + s->sign * (s->near * y[0] + s->far * y[1])));
+  }
+  for (int i = 0; i < n; i++) {
+    double th = TWO_PI * fmod(s->f * s->t, 1.0) + FL_PLACE, in[2] = { l[i], r[i] }, y[2];
+    for (int c = 0; c < 2; c++) {
+      double d, a, b;
+      s->dl[c] += a1 * (s->pos + s->depth * (FL_MID + FL_SWING * cos(th + (c ? s->off : 0.0))) - s->dl[c]);
+      d = s->dl[c];
+      y[c] = rk_dl_herm(&s->d[c], (d < 0.02 ? 0.02 : d) * fr);
+      s->iy[c] = a = s->cut * (s->iy[c] + in[c] - s->ix[c]); s->ix[c] = in[c];        /* the low cut, on each part */
+      s->fy[c] = b = s->cut * (s->fy[c] + y[c] - s->fx[c]); s->fx[c] = y[c];
+      rk_dl_put(&s->d[c], (float)(s->k * a + s->sign * s->g * b + RK_TINY));
+      rk_dl_put(&s->x[c], (float)a); rk_dl_put(&s->y[c], (float)b);
+    }
+    for (int c = 0; c < 2; c++) {
+      double o = 0.5 * s->k * rk_dl_lin(&s->x[c], late)
+               + s->sign * (s->own * y[c] + s->other * y[1 - c] + 0.5 * s->g * rk_dl_lin(&s->y[c], late));
+      if (c) r[i] = (float)o; else l[i] = (float)o;
+    }
+    s->t += dt;
   }
 }
 const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_start, flanger_set, flanger_run, 0 };

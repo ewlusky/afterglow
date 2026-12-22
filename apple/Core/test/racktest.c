@@ -172,6 +172,19 @@ static void laws(void) {
     check(fabs(ol[0] / 0.3838 - 0.125) < 1e-3, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
+  /* Flanger at Depth 0, no Feedback, Pos 5 ms: half the click one frame of 44.1 kHz late on its own side, then its
+   * line at 0.245 on both sides 5 ms later, all through the low cut (0.997 at 88.2 kHz, whose own slow tail is under
+   * the left's line); Mode -ve turns the line over, not the dry sound */
+  for (int neg = 0; neg < 2; neg++) {
+    int n = (int)(0.01 * rate); float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    rack *r = with(rate, "Flanger", "VFlangerS", neg ? "Freq=5 Hz;Depth=0 %;Pos=5 ms;Feedback=0 %;Mode=-ve" : "Freq=5 Hz;Depth=0 %;Pos=5 ms;Feedback=0 %");
+    int late = (int)lround(rate / 44100), at = (int)lround(0.005 * rate); double c = exp(-2 * 3.14159265358979 * 42.18 / rate), s = neg ? -1 : 1, tail = 0.5 * pow(c, at - late) * (c - 1);
+    l[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    snprintf(what, sizeof what, "Flanger Depth 0%s: the click at 0.5 a frame of 44.1k late (%.4f), right silent then (%.4f), the line 5 ms later on both sides (%.4f, %.4f)",
+             neg ? " Mode -ve" : "", ol[late], orr[late], ol[at], orr[at]);
+    check(fabs(ol[late] - 0.5 * c) < 1e-5 && fabs(orr[late]) < 1e-6 && fabs(ol[at] - s * 0.245 * c - tail) < 1e-5 && fabs(orr[at] - s * 0.245 * c) < 1e-5, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
   /* Chorus at Depth 0: half the click at once on its own side, then all of it 15 ms later on both sides (the four
    * lines meet at 15 ms; a left click reaches the right through the lines alone) */
   {

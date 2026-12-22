@@ -71,6 +71,15 @@ new goal every three turns, never under 15 ms less twice the swing. The goals ar
 take (not chance); the first four of each line are as measured, later ones come from our own generator. One fit puts
 every line within 0.015 ms over three Freqs; the group nulls at -37 dB (Depth 0 exact).
 
+The Flanger, read the same way, has a line for each side. Each line's delay follows a raised cosine, Pos + (Depth /
+50) x 2.52 x (1 + cos) ms, on the song's clock, through a one-pole low pass whose time is an eighth of a turn: from 0
+at the song's start it takes a few turns to reach its sweep (a slow Freq takes seconds), and then runs 0.786 of the
+wave's swing and 38 degrees behind it at every Freq. Into a line goes its input and what comes out of it, each
+through a low cut at 42.18 Hz; a round gives back the square root of Feedback, and the input is turned down as
+Feedback grows. Each side hears its own line's input one frame of 44.1 kHz late at half (the dry sound, and a second
+copy of its own line) and both lines at 0.245; Mode -ve makes the rounds negative and turns the lines over. The
+group nulls at -24.9 dB (it was +1.7), every level within 0.35 dB.
+
 TinCanVerb's click answers, deconvolved by the dry take, give it away as Jezar's Freeverb (public domain): each side
 alone, eight combs with a one-pole in each loop, then four Schroeder all-passes, Freeverb's lengths (+23 on the
 right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the combs; Squeeze draws the combs toward
