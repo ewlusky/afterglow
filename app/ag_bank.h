@@ -95,8 +95,16 @@ typedef struct {
   uint32_t ch;                         /* 1 or 2 */
 } ag_pcm;
 /* a slot's sound that is a synth voice instead of samples (ag_pcm_slot_synth: a pack's synthesis preset, read on the
-   person's own device): the oscillators' side of ag_sound, which a bank's sound has no place for. 80 bytes. */
-#define AGB_SYNTH 80u
+   person's own device): the oscillators' side of ag_sound, which a bank's sound has no place for, and the preset's own
+   effects. 152 bytes. */
+#define AGB_SYNTH 152u
+typedef struct {                       /* a preset's own effects, on its track (72 bytes) */
+  uint8_t on, pad4[3];                 /* 1 chorus, 2 delay, 4 reverb; 8: the delay's times are beats */
+  float dry, fx, rv;                   /* how much of the voice goes to the output, into the chorus and delay, into the reverb */
+  float ch_amt, ch_depth, ch_speed, ch_width;   /* the chorus, each 0 .. 1 as the preset says it */
+  float dl_t[2], dl_fb[2], dl_lv[2];   /* the delay, left and right: its time (seconds, or beats), feedback, level */
+  float rv_size, rv_damp, rv_pre, rv_wet;       /* the reverb: size and damping 0 .. 1, pre-delay in seconds, its level */
+} agb_pfx;
 typedef struct {
   uint8_t wa, wb;                      /* the waves (ag_sounds.h W_NONE .. W_PULSE, W_WT + n) */
   uint8_t fall, rel;                   /* the level's fall and release that are over on time (ag_sound.fall, rel) */
@@ -106,6 +114,7 @@ typedef struct {
   float glide, pan;
   float lzero, e2zero;                 /* how much of the LFO's and envelope 2's reach waits for the matrix (0..1) */
   uint8_t fall2, rel2, pad3[2];        /* envelope 2's fall and release that are over on time (ag_sound.fall2, rel2) */
+  agb_pfx fx;                          /* its own effects (fx.on 0: the engine's shared ones, as its sends say) */
 } agb_synth;
 #endif
 

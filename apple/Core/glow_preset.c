@@ -136,6 +136,7 @@ typedef struct {
   double oct, mono, relative;
   double macro[5]; char mname[5][12];
   double fx[FX_N];
+  int pfx_on; double pfx[17];          /* its own effects as the engine takes them (agb_pfx after its first 4 bytes) */
   curve cv[CV_N][4];
   track kt[4];
   conn c[CONNS]; int nc;
@@ -271,6 +272,43 @@ static void parse(patch *P, str t)
   P->fx[FX_DLYL] = on(param(t, "DelayEnabled", 0)) ? clamp01(param(t, "LevelLeft", 0)) : 0;
   P->fx[FX_DLYR] = on(param(t, "DelayEnabled", 0)) ? clamp01(param(t, "LevelRight", 0)) : 0;
   P->fx[FX_DRIVE] = on(param(t, "DistortionEnabled", 0)) ? clamp01(param(t, "Distortion Drive", 0)) * clamp01(param(t, "Distortion Blend", 1)) : 0;
+  {
+    /* Its own effects. Three ways out of the voice: to the effects (chorus, delay), to the reverb and straight out. Each
+       hears every source (oscillators, ring, noise) by its level, straight (its own FX, Reverb and Dry sends) and
+       through the filters (Filter 1 and 2 sends, then "Input n to ..."), times "Output gain to ..." (1 where a preset
+       does not say). Each way also passes what it hears on (the synthesizer's effects add themselves to what comes
+       in), so all three are the voice as it is heard, and the effects are given beside that. (How the original routes
+       is still being measured: a typical preset sends its filters to the effects alone, with its reverb on but nothing
+       sent to it.) */
+    double w[5], snd[5][5];
+    for (int o = 0; o < 3; o++) { w[o] = on(P->on[o]) ? P->lvl[o] : 0; memcpy(snd[o], P->send[o], sizeof snd[o]); }
+    w[3] = on(P->ring_on) ? 1 : 0; memcpy(snd[3], P->r_send, sizeof snd[3]);
+    w[4] = on(P->n_on) ? P->n_lvl : 0; memcpy(snd[4], P->n_send, sizeof snd[4]);
+    double way[3] = { 0, 0, 0 };
+    static const char *const OUT[3] = { "FX", "Reverb", "Dry" }, *const IN[3] = { "FX", "Reverb", "Output" };
+    for (int k = 0; k < 3; k++) {
+      snprintf(id, sizeof id, "Output gain to %s", OUT[k]); double og = clamp01(param(t, id, 1)), in = 0;
+      for (int f = 0; f < 2; f++) { snprintf(id, sizeof id, "Input %d to %s", f + 1, IN[k]); double v = clamp01(param(t, id, 0)); if (v > in) in = v; }
+      for (int o = 0; o < 5; o++) way[k] += w[o] * (clamp01(snd[o][0] + snd[o][1]) * in + snd[o][2 + k]) * og;
+    }
+    int ch = on(param(t, "ChorusEnabled", 0)), dl = on(param(t, "DelayEnabled", 0)), rv = on(param(t, "ReverbEnabled", 0));
+    double ref = way[0] + way[1] + way[2];
+    P->pfx_on = ref > 1e-6 && (((ch || dl) && way[0] > 1e-6) || (rv && way[1] > 1e-6)) ? (ch ? 1 : 0) | (dl ? 2 : 0) | (rv ? 4 : 0) : 0;
+    if (P->pfx_on) {
+      static const double BEATS[17] = { 0, 1 / 24.0, 1 / 16.0, 1 / 12.0, 1 / 8.0, 3 / 16.0, 1 / 4.0, 3 / 8.0, 2 / 3.0, 1, 3 / 2.0, 2, 3, 16 / 3.0, 8, 12, 16 };
+      int sync = on(param(t, "DelayBPMSyncEnabled", 0));
+      double *q = P->pfx, tl = clamp01(param(t, "DelayLeft", 0.25)), tr = clamp01(param(t, "DelayRight", 0.25));
+      if (sync) P->pfx_on |= 8;
+      q[0] = 1; q[1] = (ch || dl) ? way[0] / ref : 0; q[2] = rv ? way[1] / ref : 0;
+      q[3] = clamp01(param(t, "Chorus Amount", 0)); q[4] = clamp01(param(t, "Chorus Depth", 0.5)); q[5] = clamp01(param(t, "Chorus Speed", 0.5)); q[6] = clamp01(param(t, "Chorus Width", 1));
+      q[7] = sync ? BEATS[(int)floor(16 * tl + 0.5)] : 2 * tl; q[8] = sync ? BEATS[(int)floor(16 * tr + 0.5)] : 2 * tr;   /* (free: 2 s at 1; synced: note lengths in 16 steps) */
+      q[9] = clampd(param(t, "FeedbackLeft", 0), 0, 0.99); q[10] = clampd(param(t, "FeedbackRight", 0), 0, 0.99);
+      q[11] = clamp01(param(t, "LevelLeft", 0)); q[12] = clamp01(param(t, "LevelRight", 0));
+      if (!dl) q[11] = q[12] = 0;
+      q[13] = clamp01(param(t, "Reverb Size", 0.5)); q[14] = clamp01(param(t, "Reverb Damping", 0.5));
+      q[15] = 0.1 * clamp01(param(t, "Reverb Pre Delay", 0)); q[16] = clamp01(param(t, "Reverb Wet", 0));
+    }
+  }
 
   str el, body; size_t at;
   for (int m = 0; m < 5; m++) {
@@ -961,7 +999,7 @@ static void gentle(cands *cs, int from, const vec *rest, const vec part[PARTS], 
 static void put_f(uint8_t *o, double v) { float f = (float)v; memcpy(o, &f, 4); }
 enum { R_MONO = 18, R_OCT = 19, R_FTYPE = 20, R_LSHAPE = 21, R_MAC = 36, R_F = 72, R_RT = 152 };
 enum { F_CUT, F_RES, F_KTRK, F_DRIVE, F_A, F_D, F_S, F_R, F_A2, F_D2, F_S2, F_R2, F_E2CUT, F_LRATE, F_LVIB, F_LCUT, F_GAIN, F_CHO, F_DLY, F_REV };
-enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4, Y_FALL2 = 76, Y_GONE2 = 77 };
+enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4, Y_FALL2 = 76, Y_GONE2 = 77, Y_PFX = 80 };
 enum { Y_POS, Y_SEMI, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2PITCH, Y_E2FM, Y_E2POS, Y_LDELAY, Y_LAMP, Y_LPOS, Y_GLIDE, Y_PAN, Y_LZERO, Y_E2ZERO };
 
 int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES], uint8_t synth[GLOW_SYNTH_BYTES])
@@ -1378,13 +1416,15 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   RF(F_GAIN, 1);
   {
     state S = B; eval(P, &S, &O);
-    RF(F_CHO, clampd(0.7 * O.fx[FX_CHO], 0, 0.8)); RF(F_DLY, clampd(0.35 * (O.fx[FX_DLYL] + O.fx[FX_DLYR]), 0, 0.8)); RF(F_REV, clampd(0.9 * O.fx[FX_REV], 0, 0.9));
+    if (!P->pfx_on) { RF(F_CHO, clampd(0.7 * O.fx[FX_CHO], 0, 0.8)); RF(F_DLY, clampd(0.35 * (O.fx[FX_DLYL] + O.fx[FX_DLYR]), 0, 0.8)); RF(F_REV, clampd(0.9 * O.fx[FX_REV], 0, 0.9)); }
   }
   for (int k = 0; k < nk; k++) {
     uint8_t *o = sound + R_RT + 4 * k;
     o[0] = (uint8_t)keep[k]->src; o[1] = (uint8_t)keep[k]->dst; o[2] = (uint8_t)keep[k]->sq; o[3] = (uint8_t)(int8_t)floor(keep[k]->amt + 0.5);
   }
   synth[Y_WA] = (uint8_t)(wa ? wa->w : W_NONE); synth[Y_WB] = (uint8_t)(wb ? wb->w : W_NONE);
+  synth[Y_PFX] = (uint8_t)P->pfx_on;                  /* its own effects (the engine's shared ones are then not sent to) */
+  if (P->pfx_on) for (int i = 0; i < 17; i++) put_f(synth + Y_PFX + 4 + 4 * i, P->pfx[i]);
   synth[Y_FALL] = (uint8_t)(R.fall > 0 ? R.fall : 0); synth[Y_GONE] = (uint8_t)(R.gone > 0 ? R.gone : 0);
   YF(Y_POS, clamp01(base.pos)); YF(Y_SEMI, semi); YF(Y_DET, det); YF(Y_MIX, clamp01(base.mix)); YF(Y_FM, clampd(base.fm, 0, 40));
   YF(Y_SPREAD, spread); YF(Y_SUB, sub); YF(Y_NOISE, clampd(base.noise, 0, 2));

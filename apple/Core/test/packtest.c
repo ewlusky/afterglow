@@ -593,16 +593,35 @@ static int harmonics(glow *g, int sound, int note, double *db, int most)
   free(x);
   return n;
 }
+/* a note held for `on` seconds out of `secs`, both sides kept (48 kHz) */
+static void capture(glow *g, int sound, int note, double on, double secs, float *L, float *R)
+{
+  static float l[128], r[128];
+  int n = (int)(secs * 48000) / 128 * 128, off = (int)(on * 48000);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)sound);
+  glow_render(g, l, r, 128, 0);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, (uint8_t)note, 100);
+  for (int at = 0; at < n; at += 128) {
+    if (at <= off && off < at + 128) glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, (uint8_t)note, 0);
+    glow_render(g, l, r, 128, 0); memcpy(L + at, l, sizeof l); memcpy(R + at, r, sizeof r);
+  }
+}
+static double rms_at(const float *x, double from, double to)
+{
+  double e = 0; int a = (int)(from * 48000), b = (int)(to * 48000);
+  for (int i = a; i < b; i++) e += (double)x[i] * x[i];
+  return sqrt(e / (b - a > 0 ? b - a : 1));
+}
 static void ways(const char *dir)
 {
   enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_HP = 4, F_LAD12 = 5, F_LAD24 = 6, F_LHP12 = 7, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
          D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_ATK = 16, D_REL = 18, D_E2 = 19, D_SUS = 24 };
   enum { R_CUT, R_RES, R_KTRK, R_A = 4, R_D, R_S, R_R, R_D2 = 9, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
-  enum { WAYS = 42 };
+  enum { WAYS = 47 };
   static const char *const NAMES[WAYS] = { "Two Gates", "Side Door", "Side By Side", "Other Way", "Off Switch", "Ring Bell", "Soft Hiss", "Breath", "Dull Breath",
     "Late Press", "Held Open", "Wobble", "Slide Rel", "Slide Abs", "Other Envelope", "Hold Me", "Two Layers", "Gate", "Once", "Round", "Full", "Late Hold", "Knob Loop",
     "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off", "Pitch Drop",
-    "Ladder Low", "Ladder High", "No Ladder", "In Time", "Free Time" };
+    "Ladder Low", "Ladder High", "No Ladder", "In Time", "Free Time", "Own Echo", "Own Room", "Own Chorus", "Echo Unsent", "Echo In Time" };
   const uint8_t *r[WAYS], *y[WAYS];
   do_zip(dir, "Synth Ways.zip"); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
@@ -873,6 +892,40 @@ static void ways(const char *dir)
      near(rec_f(r[40], R_R), rec_f(r[41], R_R), 1e-4),
      "In Time: an envelope in time with the tempo comes up and falls on note lengths (attack %.3f s, fall %.3f s), as one given those times in seconds (%.3f, %.3f); its release its own",
      rec_f(r[40], R_A), rec_f(r[40], R_D), rec_f(r[41], R_A), rec_f(r[41], R_D));
+  /* Its own effects: written as the preset has them; on an engine, the echo half a second after the blip, the next one
+     half as loud, a room that rings on, a chorus that makes the two sides differ */
+  {
+    float t0, fb, tl, tr;
+    memcpy(&t0, y[42] + 84 + 4 * 7, 4); memcpy(&fb, y[42] + 84 + 4 * 9, 4); memcpy(&tl, y[46] + 84 + 4 * 7, 4); memcpy(&tr, y[46] + 84 + 4 * 8, 4);
+    OK(y[42][80] == 2 && near(t0, 0.5, 1e-6) && near(fb, 0.5, 1e-6) && y[43][80] == 4 && y[44][80] == 1 && y[45][80] == 0 && y[46][80] == (2 | 8) && near(tl, 2 / 3.0, 1e-6) && near(tr, 2, 1e-6),
+       "Own Echo, Own Room, Own Chorus: each preset's own effects are written as it has them (a delay of %.2f s, feedback %.2f; in time: %.3f and %.0f beats); with nothing sent to them, none", t0, fb, tl, tr);
+    glow_config cfg = { 48000.0f, 0, 0 };
+    glow *g = glow_open(&cfg);
+    int put = g != 0;
+    for (int i = 0; i < 3 && put; i++) {
+      const char *why = 0; glow_made m;
+      glow_sound *snd = glow_pack_prepare(zip, named(p, NAMES[42 + i]), 128.0 * 1048576, 0, 0, &m, &why);
+      put = snd && glow_put(g, i, snd);
+    }
+    float *L = (float *)malloc(4 * 48000 * sizeof *L), *Rt = (float *)malloc(4 * 48000 * sizeof *Rt);
+    if (put && L && Rt) {
+      const int B = glow_names_of(g)->g_builtin_count();
+      glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_LEVEL, 0, 0.2f);
+      capture(g, B, 60, 0.05, 3.0, L, Rt);
+      double blip = rms_at(L, 0, 0.05), gap = rms_at(L, 0.2, 0.45), e1 = rms_at(L, 0.48, 0.56), e2 = rms_at(L, 0.98, 1.06);
+      OK(blip > 0.005 && e1 > 20 * gap && near(e2 / e1, 0.5, 0.1), "Own Echo on an engine: the blip %.4f, nothing after it %.5f, its echo at 0.5 s %.4f, the next at 1 s %.2f of that", blip, gap, e1, e2 / e1);
+      capture(g, B + 1, 60, 0.05, 3.0, L, Rt);
+      double r0 = rms_at(L, 0, 0.05), r1 = rms_at(L, 0.5, 1.0), r2 = rms_at(L, 2.0, 2.5);
+      OK(r1 > 0.05 * r0 && r2 < r1 && r2 > 0.001 * r1, "Own Room on an engine: after the blip (%.4f) the room rings on (%.4f half a second later), dying away (%.5f at 2 s)", r0, r1, r2);
+      capture(g, B + 2, 69, 2.5, 3.0, L, Rt);
+      double lr = 0, ll = 0, rr = 0;
+      for (int i = 48000; i < 96000; i++) { lr += (double)L[i] * Rt[i]; ll += (double)L[i] * L[i]; rr += (double)Rt[i] * Rt[i]; }
+      double corr = lr / sqrt(ll * rr + 1e-30);
+      OK(ll > 0 && corr < 0.995 && corr > 0.3, "Own Chorus on an engine: its two sides differ (correlation %.3f)", corr);
+    } else OK(0, "the three with their own effects are made ready and put in slots");
+    free(L); free(Rt);
+    if (g) glow_close(g);
+  }
   /* The ladder: the record names it and takes the preset's resonance as it is; on an engine, what it takes from each
      harmonic of a saw (beside the same saw with no filter) is what the formula says, within a few tenths of a dB. */
   OK(r[37][20] == F_LAD24 && near(rec_f(r[37], R_RES), 0.6, 1e-6) && near(rec_f(r[37], R_CUT), 15.49 + 114.61 * 0.5, 0.05) &&
