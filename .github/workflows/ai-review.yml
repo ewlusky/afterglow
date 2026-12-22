@@ -3,25 +3,36 @@ name: AI review
 # is marked ready, or reopens. It reads the diff and the CLAUDE.md files, looks for real bugs and broken CLAUDE.md
 # rules only, checks each finding again before it posts, and comments on the lines (or says it found nothing).
 # It runs on the owner's Claude subscription (secret CLAUDE_CODE_OAUTH_TOKEN); with no secret it skips quietly.
-# By hand, for a PR it has not reviewed yet (one opened before this file): Actions > AI review > Run workflow.
-# It reviews a PR once; later pushes are not reviewed again (that keeps it cheap).
+# It reviews a PR once; later pushes are not reviewed again (that keeps it cheap). By hand: Actions > AI review >
+# Run workflow with the PR number; tick "again" to review a PR that is merged, closed or was reviewed before.
+# Or the owner comments "/ai-review again" on the PR.
 on:
   pull_request:
     types: [opened, ready_for_review, reopened]
+  # The owner can also ask in a PR comment: "/ai-review" (if not yet reviewed) or "/ai-review again".
+  issue_comment:
+    types: [created]
   workflow_dispatch:
     inputs:
       pr:
         description: Pull request number to review
         required: true
+      again:
+        description: Review again, even if it is merged, closed or was reviewed before
+        type: boolean
+        default: false
 concurrency:
-  group: ai-review-${{ github.event.pull_request.number || inputs.pr }}
+  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
   cancel-in-progress: false
 jobs:
   review:
     # Not drafts, and not forks (GitHub gives fork PRs no secrets, and a stranger's diff should not steer a run).
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/ai-review') && github.event.comment.author_association == 'OWNER') ||
+      (github.event_name == 'pull_request' &&
+       !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -55,10 +66,10 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           plugin_marketplaces: "https://github.com/anthropics/claude-plugins-official.git"
           plugins: "code-review@claude-plugins-official"
-          prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number || inputs.pr }}"
+          prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}"
           # Sonnet runs the review and must use the plugin's own agents (left alone it reviewed small diffs by itself);
           # the plugin sends its bug hunters and checkers to Opus and its chores to Haiku. Set the repository variable AI_REVIEW_MODEL to change the first.
           claude_args: >-
             --model ${{ vars.AI_REVIEW_MODEL || 'claude-sonnet-5-5' }}
             --allowedTools "mcp__github_inline_comment__create_inline_comment"
-            --append-system-prompt "Run every step of the code-review command as written, whatever the size of the pull request: launch its separate review agents and its validation agents, wait for each one's report, and do not review the diff alone in their place or end before the review is posted. A pull request counts as already reviewed only if github-actions[bot] or claude has already posted a comment that starts with '## Code review' or an inline review comment."
+            --append-system-prompt "Run every step of the code-review command as written, whatever the size of the pull request: launch its separate review agents and its validation agents, wait for each one's report, and do not review the diff alone in their place or end before the review is posted. ${{ (inputs.again || (github.event_name == 'issue_comment' && contains(github.event.comment.body, 'again'))) && 'This is a requested second review: review it fully even if it is closed, merged or was reviewed before, post its result as usual, and do not repeat an inline comment that is already on the same line.' || 'A pull request counts as already reviewed only if github-actions[bot] or claude has already posted a comment that starts with ## Code review or an inline review comment.' }}"
