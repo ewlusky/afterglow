@@ -1,0 +1,40 @@
+/* trio.h - TRIO: a three-oscillator voice (waves that morph, frequency modulation through zero, sync, ring, two
+ * shaper-and-filter paths, a matrix of 24 modulation slots) that plays preset files of the ".Cypher2" kind as they are.
+ * Written from the maker's public manual and from measurements of how a licensed copy answers made-up presets
+ * (noisier-handoff engines/cypher2-spec.md); no code and no preset of anyone's is in here. docs: README.md beside this.
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+#ifndef TRIO_H
+#define TRIO_H
+#include <stddef.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef struct trio trio;
+trio *trio_new(double rate);                      /* NULL when there is no memory */
+void trio_free(trio *t);
+/* a preset's text (XML). 0 = taken; -1 = not such a preset (the sound that was there stays) */
+int trio_load(trio *t, const char *xml, size_t len);
+void trio_tempo(trio *t, double bpm);
+void trio_reset(trio *t);                         /* every voice silent at once */
+/* MIDI as an MPE instrument hears it: ch 0 is the master channel, 1..15 carry one finger each */
+void trio_note_on(trio *t, int ch, int key, double strike);     /* strike 0..1 */
+void trio_note_off(trio *t, int ch, int key, double lift);      /* lift 0..1 */
+void trio_press(trio *t, int ch, double v);                     /* 0..1 */
+void trio_slide(trio *t, int ch, double v);                     /* 0..1 (CC 74) */
+void trio_bend(trio *t, int ch, double v);                      /* -1..1 of the whole throw (48 semitones a side) */
+void trio_cc(trio *t, int ch, int cc, double v);                /* 1 wheel, 2 breath, 11 expression */
+void trio_macro(trio *t, int i, double v);                      /* 0..4: P1, P2, P3, pad X, pad Y, 0..1; a load sets them from the preset */
+double trio_macro_get(const trio *t, int i);
+/* the sound before the effects: what the voices send to effects bus A and to bus B, at the output rate */
+void trio_render_buses(trio *t, float *al, float *ar, float *bl, float *br, int frames);
+/* the same with no effects behind it: A and B summed and the master volume applied */
+void trio_render(trio *t, float *left, float *right, int frames);
+/* what the reader made of the last preset, for tools and tests */
+int trio_unknown(const trio *t);                  /* names it did not know, and texts it could not read */
+const char *trio_unknown_name(const trio *t, int i);
+int trio_todo(const trio *t);                     /* parts the preset switches on that this engine does not play yet */
+const char *trio_todo_name(const trio *t, int i);
+#ifdef __cplusplus
+}
+#endif
+#endif
