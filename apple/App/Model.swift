@@ -1,0 +1,671 @@
+// AFTERGLOW for the iPhone – the app's state: the engine, the song, the tracks' sounds, the loops, a person's packs and
+// instruments. The screens show it and call it; it is the iPad page (ipad/afterglow/afterglow.js) in Swift.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import SwiftUI
+import UIKit
+import GlowKit
+import GlowCore
+
+/// The player's events (app/ag_play.h PE_*), as the pages number them (ipad/core/engine.js PE).
+enum PE {
+  static let select = 3
+  static let sustain = 6
+  static let trackOff = 7
+  static let demo = 8
+  static let undo = 11
+  static let clear = 12
+  static let clearAll = 13
+  static let btnRec = 15
+  static let btnPlay = 16
+  static let panic = 17
+}
+
+/// A built-in sound, as the browser lists it.
+struct BuiltIn: Identifiable, Equatable {
+  let id: Int
+  let name: String
+  let category: Int
+  let isKit: Bool
+  let colours: [RGB]
+  /// What its macros do, or (a kit) the first of its pads.
+  let about: String
+}
+
+/// What a track shows of its sound.
+struct TrackLook: Equatable {
+  var name = ""
+  /// Its category, or its pack and category (one's own), or LOADING.
+  var detail = ""
+  var colours: [RGB] = [Palette.unknown, Palette.unknown]
+  var macros = ["MACRO 1", "MACRO 2", "MACRO 3"]
+  var isKit = false
+  var loading = false
+  var mine = false
+
+  /// The track's own colour: half way between its sound's two.
+  var colour: RGB { colours[0].mix(colours.count > 1 ? colours[1] : colours[0], 0.5) }
+}
+
+/// The grid of the track on view, as the screen paints it and a Lightpad shows it.
+struct GridLook: Equatable {
+  var side = 5
+  var kit = false
+  /// Row 0 at the bottom: `notes[row * side + column]`.
+  var notes: [Int] = Array(repeating: -1, count: 25)
+  var fills: [RGB] = Array(repeating: Palette.panel, count: 25)
+  /// A kit's pads: what each is.
+  var labels: [String] = []
+}
+
+/// A short message over the screen (the player's, or the app's).
+struct Toast: Equatable, Identifiable {
+  let id: Int
+  let text: String
+}
+
+/// What changes every picture: read by the grid and the loop squares as they draw, never published to SwiftUI.
+final class Live {
+  var snap = Snap()
+  /// Each cell of the grid lit by what plays (0 ... 1), and the light's colour.
+  var glow: [Float] = Array(repeating: 0, count: 25)
+  var glowColour = RGB.white
+  /// The tracks' meters, falling back slowly.
+  var meters: [Float] = [0, 0, 0, 0]
+  /// The REC button (or a loop square) held since then: the white ring that fills to the second that undoes.
+  var recDownAt: [Double?] = [nil, nil, nil, nil]
+  /// Called when the grid's light changed (the grid wakes to draw it).
+  var onGlow: (() -> Void)?
+}
+
+final class Afterglow: ObservableObject {
+  static let tracks = Song.tracks
+
+  @Published private(set) var status = "Starting the sound"
+  @Published private(set) var ready = false
+  @Published private(set) var song: Song
+  @Published private(set) var looks: [TrackLook] = Array(repeating: TrackLook(), count: Afterglow.tracks)
+  @Published private(set) var grid = GridLook()
+  @Published private(set) var transport = Transport()
+  @Published private(set) var toast: Toast?
+  @Published var showMixer = false {
+    didSet { if showMixer != oldValue { onRelease?() } }
+  }
+  /// The sheet over the screen, if any.
+  enum Sheet: Int, Identifiable {
+    case sounds, instruments
+    var id: Int { rawValue }
+  }
+  @Published var sheet: Sheet?
+
+  // the library
+  @Published private(set) var packs: [GlowPack] = []
+  @Published private(set) var unread: [GlowLibrary.Unread] = []
+  @Published private(set) var libraryNote = ""
+  @Published private(set) var adding = false
+
+  // instruments, and what the device reports
+  @Published private(set) var sources: [GlowMIDI.Source] = []
+  @Published private(set) var facts: [(String, String)] = []
+
+  private(set) var builtIns: [BuiltIn] = []
+  private(set) var categories: [String] = []
+  private(set) var keyNames: [String] = (0..<12).map { "\($0)" }
+  private(set) var scaleNames: [String] = ["MAJOR"]
+  private(set) var clickNames: [String] = ["RECORDING", "ALWAYS", "COUNT-IN", "OFF"]
+  let live = Live()
+  /// The grid lets every finger go (the track or its sound changed, the mixer came up).
+  var onRelease: (() -> Void)?
+
+  private let host = GlowHost()
+  private let library = GlowLibrary()
+  private let store = SongStore()
+  private var slots: GlowSlots?
+  private var midi: GlowMIDI?
+  private(set) var engine: GlowEngine?
+  private var defaults: [Int] = [0, 1, 2, 3]
+  private var voices = 0
+  private var fxSlots = 0
+  private var ticker: CADisplayLink?
+  private var watching: [NSObjectProtocol] = []
+  private var sayCount = -1
+  private var toastCount = 0
+  private var toastHide: DispatchWorkItem?
+  /// One's own sounds on the tracks: the one that plays (its library entry), and the one on its way.
+  private var mineNow: [GlowPackSound?] = Array(repeating: nil, count: Afterglow.tracks)
+  private var mineWait: [GlowPackSound?] = Array(repeating: nil, count: Afterglow.tracks)
+  private var loads = Array(repeating: 0, count: Afterglow.tracks)
+  private var libraryRead = false
+  private var factsWanted = false
+
+  init() {
+    song = Song(defaults: [0, 1, 2, 3])
+    // (the tests run inside the app: there it starts nothing, they make their own engines and their own MIDI)
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+      status = "Under test"
+      return
+    }
+    host.start { [weak self] result in
+      guard let self = self else { return }
+      switch result {
+      case .failure(let error): self.status = "No sound: \(error.localizedDescription)"
+      case .success(let engine): self.begin(engine)
+      }
+    }
+  }
+
+  deinit {
+    ticker?.invalidate()
+    watching.forEach { NotificationCenter.default.removeObserver($0) }
+  }
+
+  // MARK: starting
+
+  private func begin(_ engine: GlowEngine) {
+    self.engine = engine
+    voices = Int(engine.get(GS_N_VOICES, 0))
+    fxSlots = Int(engine.get(GS_N_FX_SLOTS, 0))
+    defaults = (0..<Afterglow.tracks).map { Int(engine.get(GS_SOUND, $0)) }
+    builtIns = (0..<engine.builtinCount).map { s in
+      let kit = engine.soundIsKit(s)
+      let about = kit
+        ? (0..<16).map { engine.kitPadName(s, pad: $0) }.filter { !$0.isEmpty }.prefix(5).joined(separator: " · ")
+        : (0..<3).map { engine.macroName(s, $0) }.filter { !$0.isEmpty }.joined(separator: " · ")
+      return BuiltIn(id: s, name: engine.soundName(s), category: engine.soundCategory(s), isKit: kit,
+                     colours: [RGB(engine.soundColour(s, 0)), RGB(engine.soundColour(s, 1))], about: about)
+    }
+    categories = (0..<GlowEngine.categoryCount).map { engine.categoryName($0) }
+    keyNames = (0..<12).map { engine.keyName($0) }
+    scaleNames = (0..<engine.scaleCount).map { engine.scaleName($0) }
+    clickNames = (0..<GlowEngine.clickCount).map { engine.clickName($0) }
+
+    var song = store.load() ?? Song(defaults: defaults)
+    song.tidy(sounds: builtIns.count, scales: scaleNames.count, defaults: defaults)
+    self.song = song
+    applyAll()
+
+    let slots = GlowSlots(engine: engine)
+    slots.tracks = Afterglow.tracks
+    slots.onChange = { [weak self] in self?.say("Memory was short: sounds no track plays were let go") }
+    self.slots = slots
+
+    let midi = GlowMIDI(engine: engine)
+    midi?.tracks = Afterglow.tracks
+    midi?.onChange = { [weak self] in self?.sources = self?.midi?.sources ?? [] }
+    midi?.onSide = { [weak self] in
+      guard let self = self else { return }
+      self.select((self.song.selected + 1) % Afterglow.tracks)      // the Lightpad's side button: the next track
+    }
+    self.midi = midi
+    sources = midi?.sources ?? []
+    // (in the background the sound stays awake while somebody can still play it: GlowHost)
+    host.instrumentConnected = { [weak self] in !(self?.sources.isEmpty ?? true) }
+    host.onChange = { [weak self] in self?.readFacts() }
+
+    let center = NotificationCenter.default
+    // (zips may have come into the folder while the app was away: through the Files app, or over a cable)
+    watching.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.lookAtLibrary()
+      self?.ticker?.isPaused = false
+    })
+    watching.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+      guard let self = self else { return }
+      self.store.flush(self.song)
+      self.ticker?.isPaused = true
+      self.onRelease?()
+    })
+
+    let link = CADisplayLink(target: Ticker(self), selector: #selector(Ticker.tick))
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+    link.add(to: .main, forMode: .common)
+    ticker = link
+
+    ready = true
+    status = "Playing"
+    lookAtLibrary()
+#if DEBUG
+    shot()
+#endif
+  }
+
+#if DEBUG
+  /// For the pictures CI takes of the screens (.github/workflows/apple.yml): the state to show, named by the launch's
+  /// environment (AFTERGLOW_SHOT). Not in a release build.
+  private func shot() {
+    guard let what = ProcessInfo.processInfo.environment["AFTERGLOW_SHOT"] else { return }
+    switch what {
+    case "play": phrase(true)
+    case "mix": showMixer = true
+    case "sounds": sheet = .sounds
+    case "instruments": sheet = .instruments
+    case "kit":
+      if let kit = builtIns.first(where: { $0.isKit }) {
+        choose(builtIn: kit.id, track: 3)
+        select(3)
+      }
+    default: break
+    }
+  }
+#endif
+
+  /// Every setting of the song to the engine (both its copies), and the track on view.
+  private func applyAll() {
+    guard let engine = engine else { return }
+    for t in 0..<Afterglow.tracks {
+      let tr = song.tracks[t]
+      engine.set(GS_SOUND, t, Float(tr.sound))
+      for i in 0..<3 { engine.set(GS_MACRO, t | (i << 2), Float(tr.macros[i])) }
+      engine.set(GS_LEVEL, t, Float(tr.level))
+      engine.set(GS_MUTE, t, tr.mute ? 1 : 0)
+      engine.set(GS_TR_OCT, t, Float(tr.octave))
+      engine.set(GS_CH_ON, t, tr.chords ? 1 : 0)
+      engine.set(GS_ARP_ON, t, tr.arp ? 1 : 0)
+    }
+    engine.set(GS_KEY, 0, Float(song.key))
+    engine.set(GS_SCALE, 0, Float(song.scale))
+    engine.set(GS_TEMPO, 0, Float(song.tempo))
+    engine.set(GS_VOLUME, 0, Float(song.volume))
+    engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
+    engine.set(GS_CLICK, 0, Float(song.click))
+    engine.select(track: song.selected)
+    for t in 0..<Afterglow.tracks { readLook(t) }
+    readGrid()
+  }
+
+  private func change(_ edit: (inout Song) -> Void) {
+    edit(&song)
+    store.save(song)
+  }
+
+  // MARK: what plays (the display's own pace, up to 60 times a second)
+
+  fileprivate func tick() {
+    guard let engine = engine else { return }
+    engine.pump()
+    guard let raw = engine.snapshot(), let s = Snap(raw, voices: voices, fxSlots: fxSlots) else { return }
+    live.snap = s
+    let t = Transport(s)
+    if t != transport { transport = t }
+    for i in 0..<Afterglow.tracks { live.meters[i] = max(s.peak[i], live.meters[i] * 0.8) }
+    if s.sayCount != sayCount {
+      if sayCount >= 0 { say(Say.text(code: s.say, arg: s.sayArg)) }
+      sayCount = s.sayCount
+    }
+    // the grid: the notes of the track on view light their pads (a loop's and the arp's too: follow the light)
+    let g = grid, sel = song.selected
+    var glow = [Float](repeating: 0, count: g.side * g.side)
+    for v in s.voices where v.track == sel {
+      for shift in [0, -12, 12, -24, 24] {
+        let cells = g.notes.indices.filter { g.notes[$0] == v.note + shift }
+        if cells.isEmpty { continue }
+        let k = min(1, 0.35 + v.amp * 2.5)
+        for c in cells { glow[c] = max(glow[c], k) }
+        break
+      }
+    }
+    if glow != live.glow {
+      live.glow = glow
+      live.glowColour = looks[sel].colour.mix(.white, 0.6)
+      live.onGlow?()
+    }
+  }
+
+  // MARK: the tracks
+
+  func select(_ t: Int) {
+    guard let engine = engine, t != song.selected, t >= 0, t < Afterglow.tracks else { return }
+    onRelease?()
+    change { $0.selected = t }
+    engine.select(track: t)
+    readGrid()
+  }
+
+  func setMacro(_ t: Int, _ i: Int, _ v: Double) {
+    let v = min(1, max(0, v))
+    change { $0.tracks[t].macros[i] = v }
+    engine?.set(GS_MACRO, t | (i << 2), Float(v))
+  }
+
+  func setLevel(_ t: Int, _ v: Double) {
+    let v = min(1, max(0, v))
+    change { $0.tracks[t].level = v }
+    engine?.set(GS_LEVEL, t, Float(v))
+  }
+
+  func toggleMute(_ t: Int) {
+    change { $0.tracks[t].mute.toggle() }
+    engine?.set(GS_MUTE, t, song.tracks[t].mute ? 1 : 0)
+  }
+
+  func octave(_ d: Int) {
+    let t = song.selected
+    guard !looks[t].isKit else { return }
+    change { $0.tracks[t].octave = min(2, max(-2, $0.tracks[t].octave + d)) }
+    engine?.set(GS_TR_OCT, t, Float(song.tracks[t].octave))
+    readGrid()
+  }
+
+  func toggleChords() {
+    let t = song.selected
+    change { $0.tracks[t].chords.toggle() }
+    engine?.set(GS_CH_ON, t, song.tracks[t].chords ? 1 : 0)
+  }
+
+  func toggleArp() {
+    let t = song.selected
+    change { $0.tracks[t].arp.toggle() }
+    engine?.set(GS_ARP_ON, t, song.tracks[t].arp ? 1 : 0)
+  }
+
+  func toggleHide() {
+    change { $0.hide.toggle() }
+    engine?.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
+    readGrid()
+  }
+
+  func sustain(_ on: Bool) { engine?.post(.screen, PE.sustain, on ? 1 : 0, 0) }
+
+  // MARK: the song
+
+  func setKey(_ k: Int) {
+    change { $0.key = ((k % 12) + 12) % 12 }
+    engine?.set(GS_KEY, 0, Float(song.key))
+    readGrid()
+  }
+
+  func setScale(_ s: Int) {
+    guard s >= 0, s < scaleNames.count else { return }
+    change { $0.scale = s }
+    engine?.set(GS_SCALE, 0, Float(s))
+    readGrid()
+  }
+
+  func setTempo(_ bpm: Int) {
+    change { $0.tempo = min(240, max(40, bpm)) }
+    engine?.set(GS_TEMPO, 0, Float(song.tempo))
+  }
+
+  func setVolume(_ v: Double) {
+    change { $0.volume = min(1, max(0, v)) }
+    engine?.set(GS_VOLUME, 0, Float(song.volume))
+  }
+
+  func setClick(_ c: Int) {
+    change { $0.click = min(3, max(0, c)) }
+    engine?.set(GS_CLICK, 0, Float(song.click))
+  }
+
+  // MARK: the loops and the transport (the FM-1's buttons)
+
+  /// PLAY: the loops stop, or play from the top; with no loop, the sound's own phrase plays (or stops).
+  func play() { engine?.post(.screen, PE.btnPlay, 1, 0) }
+
+  /// REC down and up, for the track on view: tapped, a loop is laid (a bar of clicks first), closed, or a layer laid
+  /// over it; held a second, the last layer comes off.
+  func rec(_ down: Bool, track t: Int? = nil) {
+    guard let engine = engine else { return }
+    let t = t ?? song.selected
+    if down {
+      if t != song.selected { select(t) }
+      live.recDownAt[t] = CACurrentMediaTime()
+    } else {
+      for i in 0..<Afterglow.tracks { live.recDownAt[i] = nil }
+    }
+    engine.post(.screen, PE.btnRec, down ? 1 : 0, 0)
+  }
+
+  func undo() { engine?.post(.screen, PE.undo, song.selected, 0) }
+  func clear(_ t: Int) { engine?.post(.screen, PE.clear, t, 0) }
+  func clearAll() { engine?.post(.screen, PE.clearAll, 0, 0) }
+
+  /// The phrase of the track on view, round and round (the sound heard without a pad), or no more.
+  func phrase(_ on: Bool) { engine?.post(.screen, PE.demo, on ? 1 : 0, 0) }
+
+  // MARK: the grid
+
+  /// A note from the screen's grid: every finger a channel of its own, as a Lightpad sends them (MPE).
+  func screen(_ status: Int, _ d1: Int, _ d2: Int) {
+    _ = engine?.midi(.screen, pad: true, status, d1, d2)
+  }
+
+  private func readGrid() {
+    guard let engine = engine else { return }
+    let t = song.selected
+    let g = engine.grid()
+    var look = GridLook()
+    look.side = g.side
+    look.kit = g.kit
+    look.notes = (0..<(g.side * g.side)).map { engine.gridNote(track: t, column: $0 % g.side, row: $0 / g.side) }
+    look.fills = g.fills.map { RGB($0) }
+    if g.kit {
+      let s = Int(engine.get(GS_SOUND, t))
+      look.labels = (0..<(g.side * g.side)).map { engine.kitPadName(s, pad: $0) }
+    }
+    if look != grid { grid = look }
+    live.glow = Array(repeating: 0, count: g.side * g.side)
+    live.onGlow?()
+  }
+
+  // MARK: sounds
+
+  /// What a track shows of the sound it has.
+  private func readLook(_ t: Int) {
+    guard let engine = engine else { return }
+    var look = TrackLook()
+    if let s = mineWait[t] {
+      look.name = s.name
+      look.detail = "LOADING…"
+      look.colours = s.colours.count >= 2 ? [RGB(s.colours[0]), RGB(s.colours[1])] : [Palette.unknown, Palette.unknown]
+      look.isKit = s.isKit
+      look.loading = true
+      look.mine = true
+    } else {
+      let n = Int(engine.get(GS_SOUND, t))
+      look.name = engine.soundName(n)
+      look.colours = [RGB(engine.soundColour(n, 0)), RGB(engine.soundColour(n, 1))]
+      look.isKit = engine.soundIsKit(n)
+      let cat = n < builtIns.count ? builtIns[n].category : (mineNow[t]?.category ?? 0)
+      let word = look.isKit ? "KIT" : (cat >= 0 && cat < categories.count ? categories[cat] : "")
+      if let s = mineNow[t] {
+        look.mine = true
+        look.detail = s.pack + " · " + word
+        if s.colours.count >= 2 { look.colours = [RGB(s.colours[0]), RGB(s.colours[1])] }
+      } else {
+        look.detail = word
+      }
+      let names = (0..<3).map { engine.macroName(n, $0) }
+      if names.allSatisfy({ !$0.isEmpty }) {
+        look.macros = names
+      } else {
+        look.macros = look.isKit ? ["TONE", "PUNCH", "LENGTH"] : ["TONE", "SWELL", "RELEASE"]
+      }
+    }
+    if looks[t] != look { looks[t] = look }
+  }
+
+  /// A built-in sound on a track.
+  func choose(builtIn id: Int, track t: Int? = nil) {
+    let t = t ?? song.selected
+    guard id >= 0, id < builtIns.count else { return }
+    loads[t] += 1
+    mineNow[t] = nil
+    mineWait[t] = nil
+    change {
+      $0.tracks[t].mine = nil
+      $0.tracks[t].sound = id
+    }
+    use(t, number: id, keepMacros: false)
+  }
+
+  /// ◀ ▶: the next sound for the track on view (one's own: the next of them).
+  func step(_ d: Int) {
+    let t = song.selected
+    if let mine = song.tracks[t].mine {
+      let all = mySounds
+      guard !all.isEmpty else { return }
+      let i = all.firstIndex { $0.id == mine } ?? -1
+      choose(mine: all[((i + d) % all.count + all.count) % all.count])
+      return
+    }
+    let n = builtIns.count
+    guard n > 0 else { return }
+    choose(builtIn: ((song.tracks[t].sound + d) % n + n) % n)
+  }
+
+  /// A sound on a track, now that the engine has it.
+  private func use(_ t: Int, number: Int, keepMacros: Bool) {
+    guard let engine = engine else { return }
+    if t == song.selected { onRelease?() }
+    if !keepMacros { change { $0.tracks[t].macros = [0.5, 0.5, 0.5] } }
+    engine.set(GS_SOUND, t, Float(number))
+    for i in 0..<3 { engine.set(GS_MACRO, t | (i << 2), Float(song.tracks[t].macros[i])) }
+    engine.post(.screen, PE.trackOff, t, 0)
+    readLook(t)
+    if t == song.selected { readGrid() }
+  }
+
+  /// Every sound of the library, by pack and name.
+  var mySounds: [GlowPackSound] {
+    packs.flatMap { $0.sounds }.sorted { ($0.pack, $0.name) < ($1.pack, $1.name) }
+  }
+
+  /// One of a person's own sounds on a track: decoded, put in the engine, played.
+  func choose(mine s: GlowPackSound, track t: Int? = nil, quiet: Bool = false, keepMacros: Bool = false) {
+    guard let slots = slots else { return }
+    let t = t ?? song.selected
+    loads[t] += 1
+    let my = loads[t]
+    change { $0.tracks[t].mine = s.id }
+    mineWait[t] = s
+    readLook(t)
+    slots.load(s) { [weak self] result in
+      guard let self = self, self.loads[t] == my else { return }   // (another sound was chosen meanwhile)
+      self.mineWait[t] = nil
+      switch result {
+      case .success(let number):
+        self.mineNow[t] = s
+        self.use(t, number: number, keepMacros: keepMacros)
+      case .failure(let error):
+        self.mineNow[t] = nil
+        self.change { $0.tracks[t].mine = nil }
+        self.engine?.set(GS_SOUND, t, Float(self.song.tracks[t].sound))
+        self.readLook(t)
+        if t == self.song.selected { self.readGrid() }
+        if !quiet { self.say("\(s.name) could not load: \(error.localizedDescription)") }
+      }
+    }
+  }
+
+  /// The sound a track plays, as the browser marks it.
+  func plays(builtIn id: Int, track t: Int) -> Bool { song.tracks[t].mine == nil && song.tracks[t].sound == id }
+  func plays(mine id: String, track t: Int) -> Bool { song.tracks[t].mine == id }
+
+  // MARK: the library (the app's Documents folder of zips)
+
+  func lookAtLibrary() {
+    library.refresh { [weak self] in self?.readLibrary() }
+  }
+
+  /// Zips from the Files app's picker, or one opened with AFTERGLOW: copied into the folder and read.
+  func add(_ urls: [URL]) {
+    guard !urls.isEmpty else { return }
+    adding = true
+    libraryNote = urls.count == 1 ? "Adding \(urls[0].lastPathComponent)" : "Adding \(urls.count) zips"
+    library.add(urls) { [weak self] problems in
+      guard let self = self else { return }
+      self.adding = false
+      self.libraryNote = problems.joined(separator: "\n")
+      self.readLibrary()
+    }
+  }
+
+  /// A zip leaves the folder, with every pack in it. A track that played one of its sounds goes back to its own.
+  func remove(_ pack: GlowPack) {
+    let gone = Set(packs.filter { $0.file == pack.file }.flatMap { $0.sounds.map { $0.id } })
+    for t in 0..<Afterglow.tracks where song.tracks[t].mine.map({ gone.contains($0) }) ?? false {
+      choose(builtIn: defaults[t], track: t)
+    }
+    do {
+      try library.remove(file: pack.file)
+      libraryNote = ""
+    } catch {
+      libraryNote = "\(pack.file): \(error.localizedDescription)"
+    }
+    if let slots = slots {
+      for (k, held) in slots.held.enumerated() where held.map({ gone.contains($0.id) }) ?? false { slots.drop(slot: k) }
+    }
+    readLibrary()
+  }
+
+  private func readLibrary() {
+    packs = library.packs
+    unread = library.unread
+    guard !libraryRead else { return }
+    libraryRead = true
+    // each track's own sound back, as it was left (with its macros)
+    let all = Dictionary(mySounds.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    for t in 0..<Afterglow.tracks {
+      guard let id = song.tracks[t].mine else { continue }
+      if let s = all[id] {
+        choose(mine: s, track: t, quiet: true, keepMacros: true)
+      } else {
+        change { $0.tracks[t].mine = nil }
+      }
+    }
+  }
+
+  // MARK: instruments and the device
+
+  func rescan() {
+    midi?.rescan()
+    sources = midi?.sources ?? []
+  }
+
+  /// The facts are read while somebody looks at them.
+  func watchFacts(_ on: Bool) {
+    factsWanted = on
+    if on { readFacts() }
+  }
+
+  func readFacts() {
+    guard factsWanted, let engine = engine else { return }
+    engine.pump()
+    let r = host.report
+    let s = engine.stats
+    facts = [
+      ("Sound", r.asleep ? "asleep" : r.running ? "running" : "stopped"),
+      ("Output", r.route.isEmpty ? "none" : r.route),
+      ("Hardware", "\(Int(r.sampleRate)) Hz, \(r.bufferFrames) frames (" + String(format: "%.1f", r.bufferMs) + " ms)"),
+      ("Output latency", String(format: "%.1f ms", r.outputLatencyMs)),
+      ("Engine", "\(Int(engine.sampleRate)) Hz, \(engine.quantum) frames at a time"),
+      ("Longest block asked", "\(s.longest) frames"),
+      ("Events played", "\(s.events)"),
+      ("Events dropped", "\(s.dropped)"),
+      ("Your sounds", "\(engine.soundBytes / 1_048_576) MB held, room for \((slots?.limit ?? 0) / 1_048_576) MB")
+    ]
+  }
+
+  // MARK: messages
+
+  func say(_ text: String) {
+    guard !text.isEmpty else { return }
+    toastCount += 1
+    toast = Toast(id: toastCount, text: text)
+    toastHide?.cancel()
+    let hide = DispatchWorkItem { [weak self] in self?.toast = nil }
+    toastHide = hide
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3.5, execute: hide)
+  }
+
+  func dismissToast() {
+    toastHide?.cancel()
+    toast = nil
+  }
+}
+
+/// The display link holds its target strongly: this holds the model weakly, so that the model can go.
+private final class Ticker: NSObject {
+  weak var app: Afterglow?
+  init(_ app: Afterglow) { self.app = app }
+  @objc func tick() { app?.tick() }
+}

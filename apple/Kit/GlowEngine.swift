@@ -151,6 +151,25 @@ public final class GlowEngine {
   public var gridSide: Int { Int(names.g_grid_n()) }
   public func gridNote(track: Int, column: Int, row: Int) -> Int { Int(names.g_grid_note(Int32(track), Int32(column), Int32(row))) }
   public func isRoot(note: Int) -> Bool { names.g_is_root(Int32(note)) != 0 }
+  /// The note is in the key's scale (the grid paints the others dark; they still play).
+  public func inScale(note: Int) -> Bool { names.g_in_scale(Int32(note)) != 0 }
+
+  /// A sound's category (0 ..< categoryCount) and its name (KEYS, PLUCK, BASS ...).
+  public func soundCategory(_ sound: Int) -> Int { Int(names.g_sound_cat(Int32(sound))) }
+  public static let categoryCount = 7
+  public func categoryName(_ category: Int) -> String { text(names.g_cat_name(Int32(category))) }
+  /// The name of a sound's macro i (0, 1, 2): what its three knobs do.
+  public func macroName(_ sound: Int, _ i: Int) -> String { text(names.g_sound_macro(Int32(sound), Int32(i))) }
+  /// A kit's pad (0 ..< 16, row 0 at the bottom): its colour (0xRRGGBB) and what it is (KICK, SNARE ...).
+  public func kitColour(_ sound: Int, pad: Int) -> UInt32 { UInt32(names.g_kit_col(Int32(sound), Int32(pad))) & 0xFF_FFFF }
+  public func kitPadName(_ sound: Int, pad: Int) -> String { text(names.g_kit_pad(Int32(sound), Int32(pad))) }
+  /// The twelve keys' names (0: C) and the scales'.
+  public func keyName(_ key: Int) -> String { text(names.g_key_name(Int32(key))) }
+  public var scaleCount: Int { Int(names.g_scale_count()) }
+  public func scaleName(_ scale: Int) -> String { text(names.g_scale_name(Int32(scale))) }
+  /// The loops' click: when it sounds (GS_CLICK 0 ..< 4).
+  public static let clickCount = 4
+  public func clickName(_ i: Int) -> String { text(names.g_click_name(Int32(i))) }
 
   /// The grid of the track on view as the screens paint it and a Lightpad shows it (Core/include/glow_roli.h
   /// glow_grid): `side` pads a side, `fills[row * side + column]` with row 0 at the bottom, each 0xRRGGBB.

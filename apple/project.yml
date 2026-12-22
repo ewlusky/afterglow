@@ -127,6 +127,8 @@ targets:
             LSItemContentTypes: [public.zip-archive]
         NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
         ITSAppUsesNonExemptEncryption: false
+        # the grid is drawn at the display's own rate: 120 a second on a ProMotion iPhone (60 without this key)
+        CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UISupportedInterfaceOrientations~ipad:

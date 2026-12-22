@@ -99,6 +99,37 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' 2>&1 | tee /tmp/test.log \
             | grep -E "error:|warning: unre|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
+      - name: Pictures of the screens in the simulator (into this log, between @@SHOT and @@END, as JPEG in base64)
+        # A debug build only: AFTERGLOW_SHOT names the state the app opens in (App/Model.swift shot()). No sound pack
+        # and nothing signed is in it; the pictures are the built-in sounds' screens.
+        run: |
+          cd apple
+          app=DerivedData/Build/Products/Debug-iphonesimulator/Afterglow.app
+          [ -d "$app" ] || { echo "no simulator build"; exit 1; }
+          shoot() { # shoot <device name> <states...>
+            name="$1"; shift
+            dev=$(xcrun simctl list devices available | grep -F "$name (" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+            [ -n "$dev" ] || { echo "no simulator named $name"; return 0; }
+            xcrun simctl boot "$dev" 2>/dev/null || true
+            xcrun simctl bootstatus "$dev" -b > /dev/null
+            xcrun simctl status_bar "$dev" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
+            xcrun simctl install "$dev" "$app"
+            for shot in "$@"; do
+              xcrun simctl terminate "$dev" com.evanlusky.afterglow 2>/dev/null || true
+              SIMCTL_CHILD_AFTERGLOW_SHOT=$shot xcrun simctl launch "$dev" com.evanlusky.afterglow > /dev/null
+              sleep 7
+              f="/tmp/shot-$(echo "$name" | tr -cd 'A-Za-z0-9')-$shot"
+              xcrun simctl io "$dev" screenshot "$f.png" > /dev/null 2>&1
+              sips -s format jpeg -s formatOptions 62 --resampleWidth 560 "$f.png" --out "$f.jpg" > /dev/null
+              echo "@@SHOT $name $shot $(sips -g pixelWidth -g pixelHeight "$f.png" | awk '/pixel/ {printf "%s ", $2}')"
+              base64 -b 120 -i "$f.jpg"
+              echo "@@END"
+            done
+            xcrun simctl terminate "$dev" com.evanlusky.afterglow 2>/dev/null || true
+            xcrun simctl shutdown "$dev" 2>/dev/null || true
+          }
+          shoot "iPhone 18 Pro Max" grid play mix sounds kit instruments
+          shoot "iPad mini (A17 Pro)" grid mix
       - name: AFTERGLOW for a real device (unsigned)
         run: |
           set -o pipefail
