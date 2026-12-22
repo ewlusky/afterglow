@@ -6,6 +6,8 @@
 #include "trio_move.h"
 #include "trio_filter.h"
 #include "trio_shaper.h"
+#include "trio_dirt.h"
+#include "../band/band_seq.h"
 
 /* LAW block (code reading, cypher2-q4-answer.md statement 7, found block by block on the White take): the voice looks
  * at what moves once a block of 64 samples at its own rate, and a block is cut short at the start of each buffer the
@@ -104,6 +106,9 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 /* LAW wait (measured on `pitch/keys`, `osc/same 1`, `amp/chord`): with Reset on, the waves stand still at their start
  * for a moment after the amp has begun: 8.9 samples at 44.1 kHz on every key from 36 to 96, 16.7 on the first note
  * after a preset is loaded. (Keys 108 and up show -1.6: open.) */
+#ifndef LAW_VOICE_NEXT
+#define LAW_VOICE_NEXT 0
+#endif
 #ifndef LAW_WAIT
 #define LAW_WAIT (8.9 / 44100)
 #endif
@@ -170,6 +175,9 @@ typedef struct {
   float pl[3];                  /* each oscillator's blended wave, before the shift and the cuts: what FM and WM take */
   int sine[3], pwr[3], pinkon[3], reset[3];
   float amp, damp, gl[2], gr[2], lvl[2], dry[2], wet[2], toB[2];      /* gl, gr: each path's Width share; lvl: Level and Pan, after the amp */
+  double dm; int played, dirt_amp;    /* analogue noise: m = (Level / 2)^3; whether this voice ever played since the load,
+                                         and whether its amp lets the noise in this block (LAW dirt) */
+  long dleft;                         /* steps a quiet voice still lets a small share of the noise in (-1: for good) */
   tr_filt filt[2]; int fon[2], route;  /* the two paths' filters, kept between notes */
   float ffm[2];                        /* how far oscillator 3 moves each filter's cutoff (0: not at all) */
   /* what moves it */
@@ -188,12 +196,14 @@ struct trio {
   int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
   tr_chan ch[16]; float macro[5], wheel, breath, expr;
   tr_voice v[TR_MAXV];
-  unsigned clock, rng, altn; int lastkey, nheld, phase, blen;   /* phase: frames into a block of blen */
+  unsigned clock, rng, altn, dice; int lastkey, nheld, phase, blen;   /* phase: frames into a block of blen; dice: Rand1's */
   long song;                                        /* frames since the load: the song's clock ticks on it */
   int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
   tr_dec dec[4]; double hpa[2];
   float *bus[4]; int cap;
   int ntodo; const char *todo[TR_TODO];
+  band_seq_set page; band_seq seq; float lane[4];    /* the step page (band_seq.h), and its four lanes at the block's end */
+  tr_dirt dirt; int dirt_on; double dl[TR_BLOCK * TR_OS], dr[TR_BLOCK * TR_OS];   /* analogue noise, L and R for the samples under way */
 };
 
 static double nat(const trio *t, int p, double dom) { (void)t; return tr_nat(p, dom); }
@@ -222,12 +232,8 @@ static void retempo(trio *t) {
 static void what_is_missing(trio *t) {
   const tr_patch *pt = &t->patch; const tr_val *b = pt->base;
   t->ntodo = 0;
-  /* analogue noise grows as the cube of its Level and keeps a voice sounding after its release; at 10 % (743 of the
-     870 presets) it is 128 dB under a full oscillator, and the lab's saw takes match without it (group `dirt`, 0.03 dB) */
-  if (b[P_AnalogNoise].v > 0.2) todo(t, "analogue noise");
   for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
     int id = i < TR_SLOTS ? pt->src[i].id : pt->aux[i - TR_SLOTS].id;
-    if (id >= S_STEPSEQ && id <= S_STEPSEQ3) todo(t, "sequencer lanes");
     if (id >= S_EUCLIDX && id <= S_EUCLIDA) todo(t, "pad sources");
     if (id >= S_DLOWEST && id <= S_ISNEWEST) todo(t, "sources about the other keys");
     if (id >= S_OSC1 && id <= S_BEAT32) todo(t, "oscillators as sources");
@@ -241,6 +247,11 @@ static void what_is_missing(trio *t) {
   }
   if (b[P_GlideMode].v != GL_LINTIME) todo(t, "glide modes other than LinTime");
   if (b[P_Hold].v != 0) todo(t, "hold");
+  if (t->page.found && t->page.power) {
+    if (t->page.mode == SEQ_ARPEGGI && band_seq_takes_keys(&t->page)) todo(t, "the arpeggiator's notes");
+    if (t->page.nmods) todo(t, "slots on the step page's controls");
+    if (t->page.unknown) todo(t, "step page values not read");
+  }
 }
 
 static const char *const CURVE[8] = { "Strike", "Pitch", "Slide", "Press", "Lift", "U1", "U2", "U3" };    /* in the order of slots 17..24 */
@@ -251,7 +262,7 @@ trio *trio_new(double rate) {
   trio *t = calloc(1, sizeof *t);
   if (!t) return 0;
   tables();
-  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60; t->fresh = 1;
+  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->dice = LAW_LFO_SEED; t->lastkey = 60; t->fresh = 1;
   for (int i = 0; i < 2; i++) t->hpa[i] = 1 - exp(-2 * TR_PI * (i ? LAW_LOWCUT2 : LAW_LOWCUT1) / (t->rate * TR_OS));
   for (int c = 0; c < 8; c++) {
     for (int k = 0; k < SP_N; k++) t->cp[c][k] = curve_param(c, CURVE_TAIL[k]);
@@ -271,6 +282,7 @@ void trio_free(trio *t) { if (t) { for (int b = 0; b < 4; b++) free(t->bus[b]); 
 void trio_reset(trio *t) {
   for (int i = 0; i < TR_MAXV; i++) { t->v[i].active = 0; t->v[i].held = 0; memset(t->v[i].cut, 0, sizeof t->v[i].cut); }
   memset(t->dec, 0, sizeof t->dec); t->nheld = 0;
+  t->seq.nnotes = 0; t->seq.nkeys = 0; t->seq.ndown = 0; t->seq.pending = 0;
 }
 int trio_load(trio *t, const char *xml, size_t len) {
   tr_patch *pt = malloc(sizeof *pt); int r;
@@ -278,6 +290,9 @@ int trio_load(trio *t, const char *xml, size_t len) {
   r = tr_parse(pt, xml, len);
   if (!r) {
     static const int M[5] = { P_Perf1, P_Perf2, P_Perf3, P_PerfX, P_PerfY };
+    /* the step page counts its steps and its dice from the load (q6 statements 4 and 5) */
+    band_seq_read(&t->page, xml, len); band_seq_init(&t->seq, t->rate);
+    for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
     t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t); t->fresh = 1;
     for (int i = 0; i < 5; i++) t->macro[i] = (float)tr_clamp(t->nat0[M[i]], 0, 1);
     for (int i = 0; i < TR_MAXV; i++) { t->v[i].vmrand[0] = tr_rnd1(&t->rng); t->v[i].vmrand[1] = tr_rnd1(&t->rng); memset(t->v[i].osc, 0, sizeof t->v[i].osc); }
@@ -285,6 +300,14 @@ int trio_load(trio *t, const char *xml, size_t len) {
        from here on, key or no key (statement 9) */
     for (int i = 0; i < TR_MAXV; i++) for (int l = 0; l < 2; l++) tr_lfo_load(&t->v[i].lfo[l]);
     t->song = 0; t->phase = 0;
+    /* LAW dirt: the noise's counter starts when the sound starts to run, and only voices that have played let it in */
+    /* LAW Rand1 (lab `source/Rand1 plus`, `Rand1 both`, `twelve notes Rand1`: all 16 notes to 1/1000): one counter, set
+       to the engine's seed when it loads, gives the n-th note after the load draw 3n; the other two draws of a note are
+       not known yet (Rand2 is not one of them) */
+    t->dice = LAW_LFO_SEED;
+    tr_dirt_load(&t->dirt); tr_dirt_set(&t->dirt, tr_clamp(t->nat0[P_AnalogNoiseBal], 0, 1), tr_clamp(t->nat0[P_AnalogNoiseTone], 0, 1), t->rate * TR_OS);
+    t->dirt_on = t->nat0[P_AnalogNoise] > 0 || t->moved[P_AnalogNoise];
+    for (int i = 0; i < TR_MAXV; i++) { t->v[i].played = 0; t->v[i].dm = 0; t->v[i].dirt_amp = 0; t->v[i].dleft = -1; }
   }
   free(pt);
   return r;
@@ -386,6 +409,7 @@ static void voice_look(trio *t, tr_voice *v, double dt) {
   sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PRESS] = t->ch[ch].press; sv[S_PLBEND] = t->ch[ch].bend;
   sv[S_PLSLIDEABS] = t->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on;
   { float d = (t->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }    /* SOLO: from where the finger came down, either way */
+  for (int k = 0; k < 4; k++) sv[S_STEPSEQ + k] = t->lane[k];
   sv[S_MNPRESS] = t->ch[0].press; sv[S_MNBEND] = t->ch[0].bend; sv[S_MOD] = t->wheel; sv[S_BREATH] = t->breath; sv[S_EXPR] = t->expr;
   sv[S_PLGATE] = (float)v->held; sv[S_PLONGATE] = (float)v->held; sv[S_MNGATE] = t->nheld > 0; sv[S_MNONGATE] = t->nheld > 0; sv[S_PLTRIG] = v->first ? 1.f : 0.f;
   /* the keys */
@@ -506,6 +530,8 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     float l = (float)(lev * (pan > 0 ? 1 - pan : 1)), r = (float)(lev * (pan < 0 ? 1 + pan : 1));
     v->lvl[0] = l; v->lvl[1] = r;
     if (jump) { v->amp = amp; v->damp = 0; } else v->damp = (amp - v->amp) / n;
+    /* LAW dirt (statement 4): each voice's share of the noise, once a block */
+    { double lv = tr_clamp(V[P_AnalogNoise], 0, 1) / 2; v->dm = t->dirt_on ? lv * lv * lv : 0; }
     for (int p = 0; p < 2; p++) {
       /* LAW cutoff (statement 24, measured on `filter/KIND L4 cutoff N`): 261.63 Hz times the filter's Scale, raised by
        * Key % of (key - 60) semitones; with Link on also by VCF 1+2 and the two envelopes times their depths */
@@ -556,12 +582,16 @@ static inline float path_run(tr_voice *v, int p, float x) {
 static inline float amp_bend(float a, float x) { return (float)(tr_comb_P(LAW_AMP_IN * a * x) / LAW_AMP_IN); }
 static void voice_sound(trio *t, tr_voice *v, int at, int n) {
   float *AL = t->bus[0] + at, *AR = t->bus[1] + at, *BL = t->bus[2] + at, *BR = t->bus[3] + at;
+  const double m = v->dm, dhz = LAW_DIRT_HZ / (t->rate * TR_OS);
+  const int nA = v->dirt_amp && !(v->toB[0] >= 1 && v->toB[1] >= 1), nB = v->dirt_amp && !nA;
   for (int s = 0; s < n; s++) {
-    int i = v->i++; double i1, i2, i3, sf; float r[3], h[3], b[3], o[3], x[2], y, pre[2], post[2];
+    int i = v->i++; double i1, i2, i3, sf, mL = m * t->dl[s], mR = m * t->dr[s]; float r[3], h[3], b[3], o[3], x[2], y, pre[2], post[2];
     v->amp += v->damp;
     for (int k = 0; k < 3; k++) v->inc[k] += v->dinc[k];
     /* LAW fm: the frequency plus the swing times the modulator's plain wave, through zero and backwards */
     i1 = v->inc[0] + v->fm12 * v->pl[1] + v->fm13 * v->pl[2]; i2 = v->inc[1] + v->fm23 * v->pl[2]; i3 = v->inc[2];
+    /* LAW dirt pitch (statement 7): all three oscillators move by 3528 m L Hz, whatever the key, and only by L */
+    if (m != 0) { double d = dhz * mL; i1 += d; i2 += d; i3 += d; }
     if (v->wait > 0) { double go = v->wait >= 1 ? 0 : 1 - v->wait; i1 *= go; i2 *= go; i3 *= go; v->wait -= 1; }
     tr_osc_step(&v->osc[0], &v->wave[0], i, i1, -1, 0, v->last[1]);
     sf = v->osc[0].wrapped ? v->osc[0].wrap_f : -1;
@@ -585,6 +615,9 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
        * noise does): what FM and WM take is the blended wave, before the shift and the cuts; nothing when switched off */
       v->pl[k] = v->pwr[k] ? v->gO[k] * plain + v->gH[k] * h[k] + nz : 0;
     }
+    /* LAW dirt out (statement 8): noise on what oscillators 1 and 2 put out, before their levels and the ring (5 m L and
+       10 m R in the original's unit); the reader's faint product with the Blend noises (statement 9) is left out */
+    if (m != 0) { b[0] += (float)(10 * mL); b[1] += (float)(20 * mR); }
     /* LAW ring (statement 18, measured on `blend/osc 1 times osc 2 at 25..100` by least squares against our own
      * oscillators alone: the overtones to 1-4 %): Ring fades the oscillator out and the product in, and the product is
      * 4/pi times that of the two waves as they stand, the slow offset of LAW start still on them (which is what makes the
@@ -617,8 +650,11 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
         xa[0] += y * v->gl[p] * (1 - v->toB[p]); xa[1] += y * v->gr[p] * (1 - v->toB[p]);
         xb[0] += y * v->gl[p] * v->toB[p]; xb[1] += y * v->gr[p] * v->toB[p];
       }
-      AL[s] += amp_bend(v->amp, xa[0]) * v->lvl[0]; AR[s] += amp_bend(v->amp, xa[1]) * v->lvl[1];
-      if (v->toB[0] != 0 || v->toB[1] != 0) { BL[s] += amp_bend(v->amp, xb[0]) * v->lvl[0]; BR[s] += amp_bend(v->amp, xb[1]) * v->lvl[1]; }
+      /* LAW dirt amp (statements 5 and 6), in bus A, or in B when the voice sends everything there (a guess) */
+      if (nA) { AL[s] += (float)tr_dirt_amp(v->amp, xa[0], mL) * v->lvl[0]; AR[s] += (float)tr_dirt_amp(v->amp, xa[1], mR) * v->lvl[1]; }
+      else { AL[s] += amp_bend(v->amp, xa[0]) * v->lvl[0]; AR[s] += amp_bend(v->amp, xa[1]) * v->lvl[1]; }
+      if (nB) { BL[s] += (float)tr_dirt_amp(v->amp, xb[0], mL) * v->lvl[0]; BR[s] += (float)tr_dirt_amp(v->amp, xb[1], mR) * v->lvl[1]; }
+      else if (v->toB[0] != 0 || v->toB[1] != 0) { BL[s] += amp_bend(v->amp, xb[0]) * v->lvl[0]; BR[s] += amp_bend(v->amp, xb[1]) * v->lvl[1]; }
     }
   }
 }
@@ -634,12 +670,14 @@ static int groups(const trio *t, int *uni) {
   *uni = U; return G;
 }
 static void group_start(trio *t, int g, int key, int ch, float vel, int first_key, int glide) {
-  int U, G = groups(t, &U); const double *N = t->nat0; float r0 = tr_rnd1(&t->rng), r1 = tr_rnd1(&t->rng);
+  int U, G = groups(t, &U); const double *N = t->nat0; float r0, r1 = tr_rnd1(&t->rng);
   (void)G;
+  r0 = (float)((double)(t->dice >> 9) / 4194304.0 - 1);
+  for (int k = 0; k < 3; k++) t->dice = t->dice * 196314163u + 907633515u;
   t->altn++;
   for (int u = 0; u < U; u++) {
     tr_voice *v = &t->v[g * U + u]; int was = v->active;
-    v->active = 1; v->held = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->vel = vel; v->lift = 0; v->born = ++t->clock; v->first = 1;
+    v->active = 1; v->played = 1; v->dleft = -1; v->held = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->vel = vel; v->lift = 0; v->born = ++t->clock; v->first = 1;
     v->slide_on = t->ch[ch & 15].slide; v->curve_set = 0;
     v->keyfrom = glide ? t->lastkey : key; v->glide_q = glide ? 0 : 1; v->keynow = v->keyfrom;
     v->rand[0] = r0; v->rand[1] = r1; v->mrand[0] = tr_rnd1(&v->rng); v->mrand[1] = tr_rnd1(&v->rng);
@@ -657,10 +695,13 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
     v->slots_ok = 0; voice_look(t, v, 0); v->first = 1; voice_look(t, v, 0); voice_set(t, v, 1, 1);
   }
 }
-void trio_note_on(trio *t, int ch, int key, double strike) {
+static void voice_off(trio *t, int ch, int key, double lift);
+static void voice_on(trio *t, int ch, int key, double strike) {
   int U, G = groups(t, &U), g = -1, prio = (int)t->nat0[P_Priority], first_key = t->nheld == 0; unsigned best = 0;
-  if (strike <= 0) { trio_note_off(t, ch, key, 0); return; }
-  for (int i = 0; i < G && g < 0; i++) if (!t->v[i * U].active) g = i;
+  if (strike <= 0) { voice_off(t, ch, key, 0); return; }
+  /* a silent voice takes the note: with LAW_VOICE_NEXT the one that started longest ago (so notes go round all the
+     voices), else the first */
+  for (int i = 0; i < G; i++) if (!t->v[i * U].active && (g < 0 || (LAW_VOICE_NEXT && t->v[i * U].born < best))) { g = i; best = t->v[i * U].born; if (!LAW_VOICE_NEXT) break; }
   if (g < 0) for (int i = 0; i < G; i++) if (!t->v[i * U].held && (g < 0 || t->v[i * U].born < best)) { g = i; best = t->v[i * U].born; }
   if (g < 0) {                                          /* all sounding and held: which one gives way */
     for (int i = 0; i < G; i++) {
@@ -684,7 +725,7 @@ void trio_note_on(trio *t, int ch, int key, double strike) {
   group_start(t, g, key, ch, (float)tr_clamp(strike, 0, 1), first_key, !first_key && t->nat0[P_PitchGlide] > 1e-4);
   t->nheld += 1; t->lastkey = key; t->fresh = 0;
 }
-void trio_note_off(trio *t, int ch, int key, double lift) {
+static void voice_off(trio *t, int ch, int key, double lift) {
   int U, G = groups(t, &U);
   for (int g = 0; g < G; g++) {
     tr_voice *v0 = &t->v[g * U];
@@ -698,6 +739,20 @@ void trio_note_off(trio *t, int ch, int key, double lift) {
     if (t->nheld > 0) t->nheld--;
     return;
   }
+}
+
+/* a key goes to the step page as well; with its input on and SeqMode not Off it sounds only through the page (q6
+   statement 13). Either way it is a note event, and cuts the block */
+void trio_note_on(trio *t, int ch, int key, double strike) {
+  if (strike <= 0) { trio_note_off(t, ch, key, 0); return; }
+  band_seq_key(&t->seq, &t->page, key, ch, strike, 1);
+  if (band_seq_takes_keys(&t->page)) { t->phase = 0; return; }
+  voice_on(t, ch, key, strike);
+}
+void trio_note_off(trio *t, int ch, int key, double lift) {
+  band_seq_key(&t->seq, &t->page, key, ch, 0, 0);
+  if (band_seq_takes_keys(&t->page)) { t->phase = 0; return; }
+  voice_off(t, ch, key, lift);
 }
 
 /* ================= the sound out ================= */
@@ -717,23 +772,64 @@ static int run(trio *t, float *const out[4], int room, int cut) {
   int n, n2;
   if (t->phase == 0) {
     double dt;
-    t->blen = block_len(t, cut); dt = t->blen / t->rate;
+    t->blen = block_len(t, cut);
+    if (t->page.found && t->page.power) {
+      /* the step page moves first: its block stops where one of its notes starts; the ends that fall in the block are
+         sent at its start, before the starts (q6 statement 7); its lanes are worked out for the block's end */
+      band_seq_event ev[BAND_SEQ_NOTES + 4]; int ne;
+      t->blen = band_seq_step(&t->seq, &t->page, t->bpm, t->blen, ev, BAND_SEQ_NOTES + 4, &ne);
+      if (t->blen < 1) t->blen = 1;
+      for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
+      for (int i = 0; i < ne; i++) { if (ev[i].on) voice_on(t, ev[i].ch, ev[i].key, ev[i].strike); else voice_off(t, ev[i].ch, ev[i].key, 0.5); }
+      t->phase = 0;
+    }
+    dt = t->blen / t->rate;
     /* voice 1's LFOs run while it is silent too (statement 9) */
     if (!t->v[0].active) { memcpy(t->v[0].val, t->nat0, sizeof t->v[0].val); lfo_look(t, &t->v[0], dt); }
     for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active) {
       tr_voice *v = &t->v[i];
       memcpy(v->val, t->nat0, sizeof v->val);
       voice_look(t, v, dt); voice_set(t, v, t->blen * TR_OS, 0);
-      if (!v->held && tr_env_quiet(&v->env[2], (int)t->nat0[P_AmpMode])) v->active = 0;
+      if (!v->held && tr_env_quiet(&v->env[2], (int)t->nat0[P_AmpMode])) {
+        v->active = 0; v->damp = 0;
+        /* LAW dirt tail (lab `dirt/nothing 10`, `40`, `100`: at Level 10 % the last of the noise is 63.4 ms after the
+           key went up, 55.6 ms after it came back in; at 40 and 100 % it runs to the end, 12 s on; the line between
+           and when the time is counted from are guesses) */
+        v->dleft = v->dm < LAW_DIRT_KEEP ? (long)(LAW_DIRT_TAIL * t->rate * TR_OS) : -1;
+      }
+    }
+    if (t->dirt_on) {
+      /* LAW dirt (statement 6): the amp lets the noise in only in a block where its gain stands still (moving by no more
+         than 0.000001 a step), silence too, and it looks at four voices together; the hum starts its turn again */
+      tr_dirt_block(&t->dirt);
+      for (int g = 0; g < TR_MAXV; g += 4) {
+        int still = 1;
+        for (int i = g; i < g + 4; i++) if (t->v[i].active && fabsf(t->v[i].damp) > 1e-6f) still = 0;
+        for (int i = g; i < g + 4; i++) t->v[i].dirt_amp = still && t->v[i].played;
+      }
     }
   }
   n = t->blen - t->phase;
   if (n > room) n = room;
   n2 = n * TR_OS;
   for (int b = 0; b < 4; b++) memset(t->bus[b], 0, sizeof(float) * (size_t)n2);
+  if (t->dirt_on) for (int s = 0; s < n2; s++) tr_dirt_step(&t->dirt, &t->dl[s], &t->dr[s]);
   {
     int any = 0;
     for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active) { voice_sound(t, &t->v[i], 0, n2); any = 1; }
+    /* LAW dirt (statement 6): a voice that has played and gone quiet still lets the noise in at its amp, for as long as
+       the engine runs */
+    if (t->dirt_on) for (int i = 0; i < TR_MAXV; i++) {
+      tr_voice *v = &t->v[i]; int b, m2 = n2;
+      if (v->active || !v->dirt_amp || v->dm == 0 || v->dleft == 0) continue;
+      if (v->dleft > 0) { if (v->dleft < m2) m2 = (int)v->dleft; v->dleft -= m2; }
+      b = v->toB[0] >= 1 && v->toB[1] >= 1 ? 2 : 0;
+      for (int s = 0; s < m2; s++) {
+        t->bus[b][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dl[s]) * v->lvl[0];
+        t->bus[b + 1][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dr[s]) * v->lvl[1];
+      }
+      any = 1;
+    }
     /* with every voice quiet the way down rings out below -180 dB and is then set to rest, so that the output is
      * exactly nothing, as the original's is once a release is over */
     if (!any) for (int b = 0; b < 4; b++) {
