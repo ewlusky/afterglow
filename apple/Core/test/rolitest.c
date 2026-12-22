@@ -418,6 +418,15 @@ static void test_lights(void)
   { const uint32_t c1 = q->g_sound_col((int)glow_get(r.g, GS_SOUND, 1), 0) & 0xFFFFFFu, want0 = fk_colour(r.keys, 28), want1 = fk_colour(r.keys, 29);
     OK(fk_light(r.keys, 64, &c) > 0 && c == want1 && want1 != want0 && c1 != c0, "a note of track 2, seen from track 1: lit in track 2's colour (%06x)", (unsigned)c); }
   glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x80, 64, 64); play(&r, 6000);
+  glow_set(r.g, GS_TR_OCT, 1, -1);                    /* (each track has its own octave: a voice's key is told by its own) */
+  glow_post(r.g, GLOW_PORT_SCREEN, 0, PE_SELECT, 1, 0); glow_view(r.g, 1); play(&r, 50);
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x90, 64, 110); play(&r, 50);
+  glow_post(r.g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_view(r.g, 0); play(&r, 100);
+  OK(fk_light(r.keys, 64, &c) > 0 && c == fk_colour(r.keys, 29) && !fk_light(r.keys, 52, 0) && lit_keys(r.keys) == 1,
+     "track 2 an octave down, seen from track 1: the key that was pressed is lit (%d of 7), not the note it plays (%d)", fk_light(r.keys, 64, 0), fk_light(r.keys, 52, 0));
+  glow_set(r.g, GS_TR_OCT, 0, 1); play(&r, 100);
+  OK(fk_light(r.keys, 64, 0) > 0 && !fk_light(r.keys, 52, 0) && !fk_light(r.keys, 40, 0) && lit_keys(r.keys) == 1, "and with track 1 an octave up as well: still that key");
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x80, 64, 64); glow_set(r.g, GS_TR_OCT, 0, 0); glow_set(r.g, GS_TR_OCT, 1, 0); play(&r, 6000);
   glow_view(r.g, 3); glow_post(r.g, GLOW_PORT_SCREEN, 0, PE_SELECT, 3, 0); play(&r, 300);
   { const int kit = (int)glow_get(r.g, GS_SOUND, 3); int right = q->g_sound_is_kit(kit);
     for (int n = 0; n < 128; n++) right &= fk_rest(r.keys, n) == (q->g_kit_col(kit, (n - 36) & 15) & 0xFFFFFFu);
