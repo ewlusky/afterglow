@@ -150,7 +150,8 @@ public final class SynthAudioUnit: AUAudioUnit {
   public override var audioUnitMIDIProtocol: MIDIProtocolID { ._1_0 }
 
   public override func shouldChange(to format: AVAudioFormat, for bus: AUAudioUnitBus) -> Bool {
-    format.channelCount == 2 && format.isStandard
+    // (super: not while it renders, or the core would go on at the old rate and play out of tune)
+    super.shouldChange(to: format, for: bus) && format.channelCount == 2 && format.isStandard
   }
 
   public override func allocateRenderResources() throws {

@@ -10,7 +10,8 @@ name: synth
 on:
   push:
     branches: ['main', 'claude/**', 'ewl/**']
-    paths: ['apple/Core/synth/**', 'apple/Synth/**', '.github/workflows/synth.yml', '!**/*.md']
+    # (project.yml: the synth's targets take their Swift and iOS versions from it)
+    paths: ['apple/Core/synth/**', 'apple/Synth/**', 'apple/project.yml', '.github/workflows/synth.yml', '!**/*.md']
   workflow_dispatch:
 
 permissions:
@@ -79,7 +80,8 @@ jobs:
           grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build.log
           app=DerivedData/Build/Products/Release-iphoneos/SynthApp.app; plugin=$app/PlugIns/SynthAU.appex
           plutil -lint "$app/PrivacyInfo.xcprivacy" "$plugin/PrivacyInfo.xcprivacy"
-          test -d "$app/Frameworks/SynthKit.framework" && test ! -e "$plugin/Frameworks"
+          test -d "$app/Frameworks/SynthKit.framework"
+          test ! -e "$plugin/Frameworks"
           of() { plutil -extract "$2" raw -o - "$1/Info.plist"; }
           test "$(of "$app" CFBundleVersion)" = "$(of "$plugin" CFBundleVersion)"
           of "$plugin" NSExtension.NSExtensionAttributes.AudioComponents.0.name

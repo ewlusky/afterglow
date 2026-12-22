@@ -79,16 +79,34 @@ static void put(synth *s, int i, float v)
   atomic_store(&s->set[i], s->p[i]);
 }
 
+/* A silence somebody asked for comes before whatever is played next: every function of the audio thread that leaves
+   something behind starts with this. (A host resets, and its next note may stand on the very next frame.) */
+static void silence(synth *s);
+static void obey(synth *s) { if (atomic_load(&s->hush) && atomic_exchange(&s->hush, 0)) silence(s); }
+
 void synth_ramp(synth *s, uint32_t id, float v, int32_t frames)
 {
   const int i = synth_param_index(id);
   if (i < 0 || !sm_sane(v)) return;
+  obey(s);
   take(s);
   ramp *r = &s->ramps[i];
   if (r->on) { r->on = 0; s->ramping--; }
   if (frames <= 0) { put(s, i, v); work_out(s); return; }
-  *r = (ramp){ s->p[i], synth_param_fit(i, v), s->clock, frames, 1 };
+  *r = (ramp){ s->p[i], synth_param_fit(i, v), atomic_load(&s->set[i]), s->clock, frames, 1 };
   s->ramping++;
+}
+
+/* A ramp's next value, unless a patch or a knob has set the parameter since its last one: the newest wins, and the ramp
+   is over (take() brings what was set). */
+static void ramp_on(synth *s, int i, float v)
+{
+  ramp *r = &s->ramps[i];
+  float was = r->now;
+  v = synth_param_fit(i, v);
+  if (atomic_compare_exchange_strong(&s->set[i], &was, v)) { s->p[i] = r->now = v; return; }
+  r->on = 0;
+  s->ramping--;
 }
 
 static void run_ramps(synth *s)
@@ -97,8 +115,9 @@ static void run_ramps(synth *s)
     ramp *r = &s->ramps[i];
     if (!r->on) continue;
     const int64_t gone = s->clock - r->start;
-    if (gone >= r->frames) { put(s, i, r->to); r->on = 0; s->ramping--; }
-    else put(s, i, r->from + (r->to - r->from) * (float)((double)gone / r->frames));
+    if (gone < r->frames) { ramp_on(s, i, r->from + (r->to - r->from) * (float)((double)gone / r->frames)); continue; }
+    ramp_on(s, i, r->to);
+    if (r->on) { r->on = 0; s->ramping--; }
   }
   work_out(s);
 }
@@ -170,10 +189,16 @@ static float unit(float v, float lo) { return !sm_sane(v) ? 0 : v < lo ? lo : v 
 void synth_note_on(synth *s, int ch, int key, float strike)
 {
   if (ch < 0 || ch > 15 || key < 0 || key > 127) return;
+  obey(s);
   take(s);
-  /* the same key again on the same channel: the note before it is let go */
-  for (int i = 0; i < VOICES; i++)
-    if (s->v[i].state == V_HELD && s->v[i].ch == ch && s->v[i].key == key) let_go(s, &s->v[i], pedal(s, ch));
+  /* The same key again: the note before it is let go, with the pedal down too, or a key repeated under the pedal would
+     pile up and push the pedal's chord out. With MPE the next strike of a key comes on another channel: there it is the
+     note the pedal keeps, if no finger had bent it elsewhere. */
+  for (int i = 0; i < VOICES; i++) {
+    voice *v = &s->v[i];
+    if ((v->state != V_HELD && v->state != V_KEPT) || v->key != key) continue;
+    if (v->ch == ch || (s->fingers && v->state == V_KEPT && v->own > -0.5f && v->own < 0.5f)) let_go(s, v, 0);
+  }
   voice *v = room(s);
   *v = (voice){ .state = V_HELD, .ch = ch, .key = key, .stage = E_ATTACK, .born = s->born++, .fade = 1 };
   const float c = strike_curve((int)s->p[I_PLAY_STRIKE_CURVE], unit(strike, 0)), much = s->p[I_AMP_STRIKE] * 0.01f;
@@ -215,10 +240,10 @@ static void voice_add(synth *s, voice *v, float *out, int n)
 }
 
 /* ---- fingers and controllers --------------------------------------------------------------------------------------- */
-void synth_bend(synth *s, int ch, float v) { if (ch >= 0 && ch < 16) s->ch[ch].bend = unit(v, -1); }
+void synth_bend(synth *s, int ch, float v) { obey(s); if (ch >= 0 && ch < 16) s->ch[ch].bend = unit(v, -1); }
 /* (the press and the slide are kept as MPE asks; they move something once there is a modulation matrix) */
-void synth_press(synth *s, int ch, float v) { if (ch >= 0 && ch < 16) s->ch[ch].press = unit(v, 0); }
-void synth_slide(synth *s, int ch, float v) { if (ch >= 0 && ch < 16) s->ch[ch].slide = unit(v, 0); }
+void synth_press(synth *s, int ch, float v) { obey(s); if (ch >= 0 && ch < 16) s->ch[ch].press = unit(v, 0); }
+void synth_slide(synth *s, int ch, float v) { obey(s); if (ch >= 0 && ch < 16) s->ch[ch].slide = unit(v, 0); }
 
 static void clear_channel(channel *c) { *c = (channel){ .slide = 0.5f, .rpn_msb = 127, .rpn_lsb = 127 }; }
 
@@ -235,10 +260,16 @@ static void rpn(synth *s, int ch, int v)
 {
   const channel *c = &s->ch[ch];
   if (c->rpn_msb != 0) return;
-  if (c->rpn_lsb == 0) { take(s); put(s, s->fingers && ch > 0 ? I_PLAY_BEND_NOTE : I_PLAY_BEND_ALL, (float)v); }
-  else if (c->rpn_lsb == 6 && ch == 0) {          /* (channel 16's upper zone is not known here) */
+  if (c->rpn_lsb == 0) {
+    if (s->fingers && ch > s->fingers) return;    /* (another zone's range: the fingers here keep theirs) */
     take(s);
-    s->fingers = v > 0;
+    put(s, s->fingers && ch > 0 ? I_PLAY_BEND_NOTE : I_PLAY_BEND_ALL, (float)v);
+  } else if (c->rpn_lsb == 6 && ch == 15) {
+    /* (an upper zone: its notes are fingers like the others here, but its first channel, the last there is, is none) */
+    if (v > 0 && s->fingers == 15) s->fingers = 14;
+  } else if (c->rpn_lsb == 6 && ch == 0) {
+    take(s);
+    s->fingers = v < 15 ? v : 15;
     for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE) s->v[i].state = V_LEFT;
     for (int i = 0; i < 16; i++) clear_channel(&s->ch[i]);
     put(s, I_PLAY_BEND_NOTE, 48);
@@ -249,6 +280,7 @@ static void rpn(synth *s, int ch, int v)
 void synth_control(synth *s, int ch, int cc, int v)
 {
   if (ch < 0 || ch > 15) return;
+  obey(s);
   const int zone = !s->fingers || ch == 0;        /* (MPE: the pedal and "all sound off" on a finger's channel are nobody's) */
   switch (cc) {
   case 6: rpn(s, ch, v); break;
@@ -266,7 +298,7 @@ void synth_control(synth *s, int ch, int cc, int v)
     break;
   case 121:
     if (zone) set_pedal(s, ch, 0);
-    clear_channel(&s->ch[ch]);
+    for (int i = 0; i < 16; i++) if (i == ch || (s->fingers && ch == 0)) clear_channel(&s->ch[i]);
     break;
   case 123:
     for (int i = 0; i < VOICES; i++)
@@ -293,6 +325,8 @@ void synth_midi(synth *s, int status, int d1, int d2)
 /* ---- time ---------------------------------------------------------------------------------------------------------- */
 static void silence(synth *s)
 {
+  for (int i = 0; s->ramping && i < SYNTH_PARAMS; i++) if (s->ramps[i].on) ramp_on(s, i, s->ramps[i].to);   /* (not left half way) */
+  work_out(s);
   memset(s->v, 0, sizeof s->v);
   memset(s->ramps, 0, sizeof s->ramps);
   s->ramping = 0;
@@ -302,37 +336,51 @@ static void silence(synth *s)
   for (int i = 0; i < 16; i++) clear_channel(&s->ch[i]);
 }
 
+/* Where the master's gain is going. A voice struck this moment has made no sound yet: while none has, nobody hears the
+   gain jump, and it does, so that a note never opens at a volume that was set before it. */
+static void master(synth *s, float to[2])
+{
+  const float volume = s->p[I_MASTER_VOLUME], balance = s->p[I_MASTER_BALANCE] * 0.01f;
+  const float gain = volume <= TABLE[I_MASTER_VOLUME].min ? 0 : (float)sm_exp2(volume * (3.32192809488736 / 20));   /* log2(10) / 20 */
+  to[0] = balance > 0 ? gain * (1 - balance) : gain;
+  to[1] = balance < 0 ? gain * (1 + balance) : gain;
+}
+
+static int heard(const synth *s)
+{
+  for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE && s->v[i].y > 0) return 1;
+  return 0;
+}
+
 /* once every SYNTH_GRID frames */
 static void look(synth *s)
 {
   take(s);
   if (s->ramping) run_ramps(s);
-  int sounding = 0;
   for (int i = 0; i < VOICES; i++) {
     voice *v = &s->v[i];
-    if (v->state == V_NONE) continue;
-    sounding = 1;
-    v->dstep = v->state == V_LEFT ? 0 : (step_of(s, v) - v->step) / SYNTH_GRID;     /* (one fading out keeps its pitch) */
+    if (v->state != V_NONE) v->dstep = v->state == V_LEFT ? 0 : (step_of(s, v) - v->step) / SYNTH_GRID;     /* (one fading out keeps its pitch) */
   }
-  const float volume = s->p[I_MASTER_VOLUME], balance = s->p[I_MASTER_BALANCE] * 0.01f;
-  const float gain = volume <= TABLE[I_MASTER_VOLUME].min ? 0 : (float)sm_exp2(volume * (3.32192809488736 / 20));   /* log2(10) / 20 */
-  const float to[2] = { balance > 0 ? gain * (1 - balance) : gain, balance < 0 ? gain * (1 + balance) : gain };
+  float to[2];
+  master(s, to);
   const float k = (float)(1 - sm_exp2(-1.44269504088896 * SYNTH_GRID / (SMOOTH_S * s->rate)));
   for (int c = 0; c < 2; c++) {
     const float way = to[c] > s->gain[c] ? to[c] - s->gain[c] : s->gain[c] - to[c];
-    if (!sounding || way < 1e-6f) { s->gain[c] = to[c]; s->dgain[c] = 0; }  /* (nobody hears a jump now, or it is none) */
+    if (way < 1e-6f) { s->gain[c] = to[c]; s->dgain[c] = 0; }
     else s->dgain[c] = (to[c] - s->gain[c]) * k / SYNTH_GRID;
   }
 }
 
 void synth_render(synth *s, float *left, float *right, int32_t frames)
 {
-  if (atomic_load(&s->hush) && atomic_exchange(&s->hush, 0)) silence(s);
+  obey(s);
+  if (frames <= 0) return;
+  atomic_fetch_add(&s->s_frames, (uint64_t)frames);
   float peak = 0;
   int sounding = 0;
-  if (frames > 0) atomic_fetch_add(&s->s_frames, (uint64_t)frames);
   while (frames > 0) {
     if (!s->at) look(s);
+    if (!heard(s)) { master(s, s->gain); s->dgain[0] = s->dgain[1] = 0; }
     const int n = frames < SYNTH_GRID - s->at ? frames : SYNTH_GRID - s->at;
     float mono[SYNTH_GRID] = { 0 };
     sounding = 0;
@@ -384,7 +432,7 @@ synth *synth_new(double rate)
   synth *s = calloc(1, sizeof *s);
   if (!s) return 0;
   for (int i = 0; i < SYNTH_PARAMS; i++) put(s, i, TABLE[i].start);
-  s->fingers = 1;
+  s->fingers = 15;
   if (synth_set_rate(s, rate)) return s;
   free(s);
   return 0;

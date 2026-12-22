@@ -169,9 +169,20 @@ final class UnitTests: XCTestCase {
     XCTAssertEqual(rig.loudest(100), 0, "a note waits for its frame")
     XCTAssertGreaterThan(rig.loudest(4096), 0.01)
     rig.unit.reset()
-    _ = rig.loudest(4096)
     XCTAssertEqual(rig.loudest(512), 0, "a host's reset ends every note")
-    XCTAssertFalse(rig.unit.shouldChange(to: AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!, for: rig.unit.outputBusses[0]))
+    rig.unit.reset()
+    rig.midi([0x90, 60, 100])
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01, "a host jumps, and its next note stands on the very next frame")
+  }
+
+  func testAFormatOnlyBetweenRenders() throws {
+    let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    let other = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
+    XCTAssertThrowsError(try unit.outputBusses[0].setFormat(try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))), "stereo only")
+    try unit.allocateRenderResources()
+    XCTAssertThrowsError(try unit.outputBusses[0].setFormat(other), "not while it may render")
+    unit.deallocateRenderResources()
+    XCTAssertNoThrow(try unit.outputBusses[0].setFormat(other))
   }
 
   /// The app's own way: the session, an AVAudioEngine, the screen's model. (A machine with no way out for sound says so

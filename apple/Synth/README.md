@@ -18,18 +18,27 @@ each into a place that is already tested. Nothing here has run on a real iPhone 
 
 A person's projects and patches hold on to these, so they never change:
 
-- **A parameter's number and key** (`201`, `amp.attack`), and the place of a choice in its list. `synth_params.ids`
-  remembers all there ever were: the generator refuses to give a number again, move a key, narrow a range or put a choice between
-  two others. One that goes is written down under `retired`.
+- **A parameter's number and key** (`201`, `amp.attack`), its unit, its start (a patch from before the parameter was
+  there opens with it) and the place of a choice in its list. `synth_params.ids` remembers all there ever were, and the
+  generator refuses to give a number again, move a key, narrow a range or put a choice between two others. One that goes
+  is written down under `retired`. Until a first build has reached anyone, a line may still be taken out of
+  `synth_params.ids` by hand.
 - **A value is the thing itself**: decibels, seconds, semitones; in a patch a choice is written by its name. A share of
   the range (0 to 1) would sound different in old projects the day a range grows.
 - **The plug-in's component**, `aumu syn1 EvLu`.
+
+**To be settled before the first release.** Patches and the sound a project saves come back by key. Recorded automation may
+not: JUCE's authors found that Logic and GarageBand remember an AUv3's parameters by their place in the list, so one more
+parameter in the middle, or one less, would move a recorded lane to its neighbour. Record a lane in Logic, open the
+project with a build that has one parameter more, and then choose: a list that is complete from the start, spare places,
+or new ones only at the end. After the first release a parameter that goes stays in the host's list and does nothing.
 
 ## Adding a parameter
 
 1. Write it into `synth_params.json`, with a number from its group's range, and run `gen_params.mjs`.
 2. Make it do something in `synth.c`. The bench turns every knob and fails on one that nothing hears.
-3. That is all: the host's tree, patches and the proof screen read the table.
+3. That is all: the host's tree, patches and the proof screen read the table. `golden.txt` must still play as before with
+   the new parameter at its start, or old patches would sound different.
 
 If the sound is meant to change, `build/synth-plain/synthtest golden apple/Core/synth/test/golden.txt new` prints the
 script with its new hashes.
@@ -46,6 +55,7 @@ script with its new hashes.
 ## Not there yet
 
 Pressure and slide are heard by the core and move nothing until there is a modulation matrix. MPE is the usual lower zone
-(channels 2 to 16 are fingers); a controller that asks for an upper zone is played as if it had not. The app takes no MIDI
-of its own (Core MIDI), does not play in the background, keeps no patches and has no icon. Apple's `auval`, the check a
-Mac host makes before it opens a plug-in, has not been run.
+(channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
+range and its first channel's bend and pedal are not known. The app takes no MIDI of its own (Core MIDI), does not play in
+the background, keeps no patches and has no icon. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
+has not been run.

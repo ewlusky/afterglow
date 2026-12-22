@@ -32,7 +32,8 @@ typedef struct {
   int rpn_msb, rpn_lsb;
 } channel;
 
-typedef struct { float from, to; int64_t start; int32_t frames; int on; } ramp;
+/* now: what it wrote into "set" last. When something else stands there, somebody has set the parameter since. */
+typedef struct { float from, to, now; int64_t start; int32_t frames; int on; } ramp;
 
 struct synth {
   double rate;
@@ -51,7 +52,7 @@ struct synth {
   int ramping;
   int64_t clock;                /* frames since it was silenced */
   int at;                       /* frames into this SYNTH_GRID */
-  int fingers;                  /* channels 1..15 are one finger each (MPE) */
+  int fingers;                  /* channels 1 to this one are one finger each (MPE); 0: every channel is a keyboard */
   uint32_t born;
   channel ch[16];
   voice v[VOICES];

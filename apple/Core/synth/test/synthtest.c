@@ -357,7 +357,108 @@ static void mpe(void)
   synth_render(s, L, R, 480);
   synth_midi(s, 0xE5, 0x7F, 0x7F); synth_midi(s, 0x95, 60, 100);
   ok(near(pitch(s), 108, 0.001) && synth_get(s, SYNTH_PLAY_BEND_NOTE) == 48, "and with fifteen (RPN 6) it is a finger again, with 48");
+  synth_midi(s, 0xE6, 0x7F, 0x7F);
+  synth_midi(s, 0xB0, 120, 0); synth_midi(s, 0xB0, 121, 0);
+  synth_midi(s, 0x95, 60, 100);
+  const double five = pitch(s);
+  synth_midi(s, 0xB0, 120, 0); synth_midi(s, 0x96, 62, 100);
+  ok(near(five, 60, 0.001) && near(pitch(s), 62, 0.001), "\"reset all controllers\" on the first channel takes every finger's bend back");
   synth_free(s);
+
+  /* two zones, in the order JUCE's setZoneLayout and a LinnStrument with two splits send them: the upper one's ranges
+     are not this one's */
+  static const struct { int ch, lsb, v; } ZONES[] = { { 0, 6, 0 }, { 15, 6, 0 }, { 0, 6, 7 }, { 1, 0, 48 }, { 0, 0, 2 }, { 15, 6, 7 }, { 14, 0, 24 }, { 15, 0, 5 } };
+  s = plain();
+  for (int i = 0; i < 8; i++) { synth_midi(s, 0xB0 | ZONES[i].ch, 100, ZONES[i].lsb); synth_midi(s, 0xB0 | ZONES[i].ch, 101, 0); synth_midi(s, 0xB0 | ZONES[i].ch, 6, ZONES[i].v); }
+  const int lower = synth_get(s, SYNTH_PLAY_BEND_NOTE) == 48 && synth_get(s, SYNTH_PLAY_BEND_ALL) == 2;
+  synth_free(s);
+  s = plain();                                    /* (and an upper zone alone: its fingers' range counts, its first channel's does not) */
+  for (int i = 5; i < 8; i++) { synth_midi(s, 0xB0 | ZONES[i].ch, 100, ZONES[i].lsb); synth_midi(s, 0xB0 | ZONES[i].ch, 101, 0); synth_midi(s, 0xB0 | ZONES[i].ch, 6, ZONES[i].v); }
+  ok(lower && synth_get(s, SYNTH_PLAY_BEND_NOTE) == 24 && synth_get(s, SYNTH_PLAY_BEND_ALL) == 2, "another zone's bend ranges leave the fingers' own alone");
+  synth_free(s);
+}
+
+/* a host stops, jumps and starts: what it says next may stand on the very next frame */
+static void starting(void)
+{
+  synth *s = plain();
+  synth_stats st;
+  int count = 1;
+  for (int first = 0; first < 6; first++) {        /* (each of them once as the very first) */
+    synth_note_on(s, 3, 50, 1);
+    synth_render(s, L, R, 1000);
+    synth_set(s, SYNTH_MASTER_BALANCE, 0);
+    synth_hush(s);
+    for (int k = 0; k < 6; k++) switch ((first + k) % 6) {
+    case 0: synth_midi(s, 0xB0, 64, 127); break;
+    case 1: synth_midi(s, 0xE1, 0x7F, 0x7F); break;
+    case 2: synth_ramp(s, SYNTH_MASTER_BALANCE, -100, 40000); break;
+    case 3: synth_note_on(s, 1, 60, 1); break;
+    case 4: synth_press(s, 1, 0.5f); break;
+    default: synth_slide(s, 1, 0.75f); break;
+    }
+    synth_note_off(s, 1, 60, 0);
+    const double there = pitch(s);
+    synth_stats_read(s, &st);
+    if (!near(there, 108, 0.001) || st.voices != 1 || !near(synth_get(s, SYNTH_MASTER_BALANCE), -65.1, 0.2) || s->ch[1].press != 0.5f || s->ch[1].slide != 0.75f) count = 0;
+  }
+  ok(count, "after a host's reset, whatever it sends for the very next frame counts: note, pedal, bend, press, slide, automation");
+  synth_hush(s);
+  synth_render(s, L, R, 0);
+  synth_note_on(s, 1, 60, 1);
+  synth_render(s, L, R, 480);
+  synth_render(s, L, R, 0);
+  synth_stats_read(s, &st);
+  ok(st.voices == 1, "a render of no frames does no harm");
+  synth_free(s);
+
+  /* a note and the volume it is to be played at, on one frame, in either order; and the first note of a new synth */
+  s = plain();
+  synth_note_on(s, 1, 84, 1);
+  synth_render(s, L, R, 480);
+  const float first = loudest(L, 480);
+  int opens = 1;
+  for (int k = 0; k < 4; k++) {
+    synth_hush(s); synth_set(s, SYNTH_MASTER_VOLUME, 0);
+    synth_render(s, L, R, 1000 + 7 * k);
+    if (k & 1) synth_note_on(s, 1, 84, 1);
+    synth_ramp(s, SYNTH_MASTER_VOLUME, k & 2 ? -40 : -60, 0);
+    if (!(k & 1)) synth_note_on(s, 1, 84, 1);
+    synth_render(s, L, R, 480);
+    const float loud = loudest(L, 480);
+    if (k & 2 ? !near(loud / first, 0.01, 0.0002) : loud != 0) opens = 0;
+  }
+  ok(opens && near(first, 0.25, 0.005), "a note opens at the volume of its own frame, and a new synth's first one is whole");
+  synth_free(s);
+}
+
+/* a host's automation on its way, and somebody who sets the same parameter */
+static void newest(void)
+{
+  float top[SYNTH_PARAMS];
+  for (int i = 0; i < SYNTH_PARAMS; i++) top[i] = synth_param_at(i)->max;
+  int patch = 1, knob = 1, half = 1;
+  for (int hush = 0; hush < 2; hush++) for (int early = 0; early < 2; early++) {
+    synth *s = plain();                            /* (a ramp as long as its buffer still has its last step to go at the end) */
+    synth_ramp(s, SYNTH_AMP_SUSTAIN, 0, early ? 48000 : 512);
+    synth_render(s, L, R, 512);
+    synth_set_all(s, top);
+    if (hush) synth_hush(s);
+    synth_render(s, L, R, 48000);
+    if (synth_get(s, SYNTH_AMP_SUSTAIN) != 100 || s->p[I_AMP_SUSTAIN] != 100 || s->ramping) patch = 0;
+    synth_ramp(s, SYNTH_AMP_SUSTAIN, 0, 9600);
+    synth_render(s, L, R, 4800);
+    synth_set(s, SYNTH_AMP_SUSTAIN, 90);
+    synth_render(s, L, R, 48000);
+    if (synth_get(s, SYNTH_AMP_SUSTAIN) != 90 || s->p[I_AMP_SUSTAIN] != 90 || s->ramping) knob = 0;
+    synth_ramp(s, SYNTH_AMP_SUSTAIN, 10, 9600);
+    synth_render(s, L, R, 4800);
+    synth_hush(s);
+    synth_render(s, L, R, 64);
+    if (synth_get(s, SYNTH_AMP_SUSTAIN) != 10 || s->p[I_AMP_SUSTAIN] != 10 || !near(s->sustain, 0.1, 1e-6) || s->ramping) half = 0;
+    synth_free(s);
+  }
+  ok(patch && knob && half, "a patch or a knob set during a ramp wins, and a ramp that is cut off leaves its goal, not the way there");
 }
 
 static void stealing(void)
@@ -394,6 +495,25 @@ static void stealing(void)
   int gone = 0, held = 0;
   for (int i = 0; i < VOICES; i++) { gone |= s->v[i].key == 50 && s->v[i].state == V_LEFT; held += s->v[i].state == V_HELD; }
   ok(gone && held == 16, "a note let go is stolen before one that is held");
+  /* the pedal down, a bass, and one key again and again: on one channel (a keyboard), and on the next one each time (MPE) */
+  int bass = 1;
+  for (int fingers = 0; fingers < 2; fingers++) {
+    synth *q = plain();
+    synth_midi(q, 0xB0, 64, 127);
+    synth_midi(q, 0x90, 36, 100); synth_midi(q, 0x80, 36, 0);
+    synth_midi(q, 0xE4, 0, 0x50);                  /* (another key slid up and let go: it no longer sounds as 72) */
+    synth_midi(q, 0x94, 72, 100); synth_midi(q, 0x84, 72, 0);
+    synth_midi(q, 0xE4, 0, 0x40);
+    for (int k = 0; k < 40; k++) {
+      const int ch = fingers ? 5 + k % 3 : 0;
+      synth_midi(q, 0x90 | ch, 72, 100); synth_render(q, L, R, 2400); synth_midi(q, 0x80 | ch, 72, 0); synth_render(q, L, R, 2400);
+    }
+    int kept = 0, other = 0, same = 0;
+    for (int i = 0; i < VOICES; i++) if (q->v[i].state == V_KEPT) { kept |= q->v[i].key == 36; other |= q->v[i].key == 72 && q->v[i].own > 1; same += q->v[i].key == 72 && q->v[i].own == 0; }
+    if (!kept || !other || same != 1) bass = 0;
+    synth_free(q);
+  }
+  ok(bass, "a key repeated under the pedal does not pile up, and the pedal's other notes stay");
   synth_hush(s);
   synth_render(s, L, R, 256);
   synth_stats_read(s, &st);
@@ -468,6 +588,7 @@ static int golden(const char *path, int renew)
   while (fgets(line, sizeof line, f)) {
     unsigned a, b, c, d; float v; unsigned long long want;
     if (line[0] == 'p' && sscanf(line, "p %u %f", &a, &v) == 2) synth_set(s, a, v);
+    else if ((line[0] == 'm' || line[0] == 'a') && n && sscanf(line + 1, "%u", &a) == 1 && (int)a < h[n - 1].at) { wrong++; printf("     out of its time (a host sorts them): %s", line); }
     else if (line[0] == 'm' && n < 64 && sscanf(line, "m %u %x %x %x", &a, &b, &c, &d) == 4) h[n++] = (happening){ (int)a, 0, (int)b, (int)c, (int)d, 0 };
     else if (line[0] == 'a' && n < 64 && sscanf(line, "a %u %u %f %u", &a, &b, &v, &c) == 4) h[n++] = (happening){ (int)a, 1, (int)b, (int)c, 0, v };
     else if (line[0] == 'r' && sscanf(line, "r %u", &a) == 1) {
@@ -549,7 +670,7 @@ int main(int argc, char **argv)
 {
   if (argc > 2 && !strcmp(argv[1], "golden")) return golden(argv[2], argc > 3) != 0;
   if (argc > 2 && !strcmp(argv[1], "threads")) return threads(atof(argv[2])) != 0;
-  maths(); table(); opening(); times(); frames(); cuts(); mpe(); stealing(); heard(); wild();
+  maths(); table(); opening(); times(); frames(); cuts(); mpe(); starting(); newest(); stealing(); heard(); wild();
   if (fails) printf("%d FAILED\n", fails); else puts("synthtest: all passed");
   return fails != 0;
 }

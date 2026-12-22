@@ -41,6 +41,9 @@ refuses('a parameter taken away', s => { s.params = s.params.filter(p => p.key !
 refuses('a number given to another parameter', s => { find(s, 'amp.decay').key = 'amp.hold' }, /number 202 was amp\.decay/)
 refuses('a number used twice', s => { find(s, 'amp.decay').id = 201 }, /used twice/)
 refuses('a range made smaller', s => { find(s, 'amp.attack').max = 5 }, /may only grow/)
+refuses('another unit', s => { find(s, 'amp.sustain').unit = 'dB' }, /was in %/)
+refuses('another start', s => { find(s, 'amp.sustain').default = 60 }, /started at 70/)
+refuses('another choice to start with', s => { find(s, 'play.strike_curve').default = 'Hard' }, /started at Straight/)
 refuses('a choice put in the middle', s => { find(s, 'play.strike_curve').values.splice(1, 0, 'Softer') }, /goes to the end/)
 refuses('another kind', s => { const p = find(s, 'play.voices'); p.kind = 'float'; p.curve = 'lin' }, /was of the kind int/)
 refuses('a start outside the range', s => { find(s, 'amp.attack').default = 11 }, /its range/)
@@ -54,7 +57,7 @@ const grown = attempt(s => {
   s.retired.push({ id: 202, key: 'amp.decay' })
   s.params.push({ id: 205, key: 'amp.hold', name: 'Hold', kind: 'float', unit: 's', min: 0, max: 1, default: 0, curve: 'lin' })
 })
-ok(grown.status === 0 && /SYNTH_AMP_HOLD = 205/.test(grown.header) && !/SYNTH_AMP_DECAY/.test(grown.header) && /^202\tamp\.decay/m.test(grown.ids) && /^201\tamp\.attack\tfloat\t0\.001\t30$/m.test(grown.ids),
+ok(grown.status === 0 && /SYNTH_AMP_HOLD = 205/.test(grown.header) && !/SYNTH_AMP_DECAY/.test(grown.header) && /^202\tamp\.decay/m.test(grown.ids) && /^201\tamp\.attack\tfloat\t0\.001\t30\ts\t0\.005$/m.test(grown.ids),
   'taken: a wider range, a choice more at the end, a new parameter, and one retired whose number is remembered')
 if (grown.status) console.log(grown.stderr)
 process.exit(fails ? 1 : 0)

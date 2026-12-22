@@ -5,7 +5,8 @@
 //   synth_table.inc         the table: every parameter's key, name, range, start and choices
 //   synth_params.ids        the memory: every number ever given out. A host's project and a person's patch name a
 //                           parameter by its number or its key for years, so this refuses a number used again, a key
-//                           moved to another number, a range made smaller, and a choice taken out or put in the middle
+//                           moved to another number, a range made smaller, another unit, another start (a patch from
+//                           before the parameter was there opens with it), and a choice taken out or put in the middle
 //                           of a list. A parameter that has to go is moved to "retired" in the JSON.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -60,14 +61,14 @@ for (const p of spec.params) {
 }
 
 // ---- the memory ----
-const line = p => [p.id, p.key, p.kind, ...(p.kind === 'enum' ? [p.values.join('|')] : [p.min, p.max])].join('\t')
+const line = p => [p.id, p.key, p.kind, ...(p.kind === 'enum' ? [p.values.join('|')] : [p.min, p.max, p.unit || '-']), p.default].join('\t')
 const memory = new Map()
 const memoryFile = join(here, 'synth_params.ids')
 if (existsSync(memoryFile)) {
   for (const l of readFileSync(memoryFile, 'utf8').split('\n')) {
     if (!l || l.startsWith('#')) continue
-    const [id, key, kind, a, b] = l.split('\t')
-    memory.set(Number(id), { id: Number(id), key, kind, a, b, line: l })
+    const [id, key, kind, ...rest] = l.split('\t'), start = rest.pop(), [a, b, unit] = rest
+    memory.set(Number(id), { id: Number(id), key, kind, a, b, unit, start, line: l })
   }
 }
 const now = new Map(spec.params.map(p => [p.id, p])), gone = new Map(spec.retired.map(p => [p.id, p]))
@@ -83,6 +84,8 @@ for (const old of memory.values()) {
     const was = old.a.split('|')
     if (was.some((v, i) => p.values[i] !== v)) bad(`${who}: its choices were ${was.join(', ')}: a new one goes to the end`)
   } else if (p.min > Number(old.a) || p.max < Number(old.b)) bad(`${who}: its range was ${old.a} to ${old.b}: it may only grow`)
+  else if ((p.unit || '-') !== old.unit) bad(`${who} was in ${old.unit}: a number a patch kept would mean something else`)
+  if (p.kind === old.kind && String(p.default) !== old.start) bad(`${who} started at ${old.start}: a patch from before it was there opens with that`)
 }
 for (const p of spec.retired) if (!memory.has(p.id)) bad(`${p.key} (${p.id}) is retired but was never given out`)
 
@@ -131,7 +134,7 @@ ${params.map(p => {
 
 const remembered = new Map([...memory.values()].map(m => [m.id, m.line]))
 for (const p of params) remembered.set(p.id, line(p))
-const mem = '# Every parameter number ever given out: number, key, kind, range or choices. Kept by tools/gen_params.mjs.\n' +
+const mem = '# Every parameter number ever given out: number, key, kind, range and unit or choices, start. Kept by tools/gen_params.mjs.\n' +
   [...remembered.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1] + '\n').join('')
 
 let stale = 0
