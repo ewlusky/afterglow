@@ -4,6 +4,9 @@
  * filters, no effects): no preset of anyone's pack is in here. A check names the law it holds (trio.c, trio_move.h).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "../trio.h"
+#include "../trio_int.h"
+#include "../trio_move.h"
+#include "../trio_filter.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -212,6 +215,22 @@ int main(void) {
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Fat;Filt1Res=130 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
       d = db(part(x, 2093.0045, 1.0, 400), r110);
       check(d > 40, "Fat L4 rings at Res 130 %, not yet at 110 %", "LAW fat ring", d); }
+    /* the code reader's own numbers for its Fat (trio-lab questions/cypher2-q1-answer.md): one sample X into a filter at
+     * rest at 88.2 kHz, Drive 0 dB, in its units (so X / LAW_FAT_IN here, and the output times LAW_FAT_IN) */
+    { static const struct { int mode; double res, hz, X, y[6]; } F[] = {
+        { FM_L4, 1.3, 2093, 1, { 0, 0, 0.0005, 0.0683, 1.1160, 1.3542 } },
+        { FM_H2, 0.5, 2093, 1, { 0.8714, -0.1436, -0.1492, -0.0877, -0.0006, 0 } },
+        { FM_N4, 0.9, 8000, 20, { 1.1003, -1.2356, -1.0326, -0.7767, 0.4277, -0.0001 } },
+        { FM_B4, 1.1, 523.25, 20, { 0, 0, 0.0212, 0.1809, -0.8280, 1.2456 } } };
+      static const int at[6] = { 0, 1, 2, 10, 100, 1000 }; double worst = 0;
+      for (int c = 0; c < 4; c++) {
+        static tr_filt f; memset(&f, 0, sizeof f); tr_filt_set(&f, FT_FAT * FM_PER + F[c].mode, F[c].hz, F[c].res, 1.0, 88200);
+        for (int i = 0, j = 0; i <= 1000; i++) {
+          double y = tr_filt_run(&f, i == 0 ? F[c].X / LAW_FAT_IN : 0) * LAW_FAT_IN;
+          if (i == at[j]) { if (fabs(y - F[c].y[j]) > worst) worst = fabs(y - F[c].y[j]); j++; }
+        }
+      }
+      check(worst < 0.0001, "Fat gives the code reader's numbers (L4, H2, N4, B4)", "LAW fat", worst); }
     /* the comb +VeD at Res 75 %, tuned to 523 Hz: +6.97 dB on its pitch, -4.48 dB half way to the next peak (784 Hz),
      * as H = C L z / (1 - g C L z) gives with the law's numbers */
     { const char *comb = "Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=+VeD:Comb;Filt1Res=75 %;Filt1Scale=+12.0000 st";
