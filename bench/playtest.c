@@ -75,6 +75,25 @@ int main(void)
   check(fabsf(voice_field(0, 2) - 64.0f) < 0.05f, m);
   agp_midi_pad(0x81, 64, 40); blocks(600);
 
+  /* the bend range: RPN 0 sets it; a CC 6 of its own or one after an NRPN does not */
+  {
+    static const struct { uint8_t cc[8]; int n; float range; const char *what; } T[] = {
+      { { 6, 2 }, 1, 48, "a CC 6 with no RPN chosen leaves the bend range" },
+      { { 101, 0, 100, 0, 99, 1, 98, 5 }, 4, 48, "an NRPN chosen after RPN 0 leaves the bend range" },
+      { { 6, 3 }, 1, 48, "and so does its CC 6" },
+      { { 101, 127, 100, 127, 6, 2 }, 3, 48, "a closed RPN (127 127) leaves the bend range" },
+      { { 101, 0, 100, 0, 6, 24 }, 3, 24, "RPN 0 sets the bend range" },
+      { { 101, 0, 100, 0, 6, 48 }, 3, 48, "and sets it back" },
+    };
+    for (int t = 0; t < (int)(sizeof T / sizeof T[0]); t++) {
+      for (int i = 0; i < T[t].n; i++) agp_midi_pad(0xB1, T[t].cc[2 * i], T[t].cc[2 * i + 1]);
+      agp_midi_pad(0x91, 60, 80); agp_midi_pad(0xE1, 0, 72); blocks(4);   /* an eighth of the range up */
+      snprintf(m, sizeof m, "%s (pitch %.2f, want %.2f)", T[t].what, voice_field(0, 2), 60.0f + T[t].range / 8);
+      check(fabsf(voice_field(0, 2) - 60.0f - T[t].range / 8) < 0.05f, m);
+      agp_midi_pad(0xE1, 0, 64); agp_midi_pad(0x81, 60, 40); blocks(600);
+    }
+  }
+
   /* sustain */
   agp_post(PE_SUSTAIN, 1, 0); agp_midi_pad(0x92, 60, 90); blocks(2); agp_midi_pad(0x82, 60, 40); blocks(200);
   check(voices_on(0) == 1, "ARP held: a note lifted rings on");

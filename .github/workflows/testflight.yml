@@ -1,0 +1,206 @@
+# AFTERGLOW and ATELIER to the owner's own iPhone and iPad, through TestFlight: signed, uploaded, and seen through
+# Apple's processing.
+#
+# When: a commit on main that the workflow "apple" has passed, if something that is in an app changed since the last
+# build that was sent (tests, tools and papers alone send nothing). Or by hand, which always sends:
+#   gh workflow run testflight.yml
+# A build's notes in TestFlight ("What to Test") list what changed since the build before.
+# Who can use the key: only this workflow on main. The key lives in the environment "testflight" (Settings >
+# Environments), which gives its secrets to runs of main alone: ASC_KEY_P8 (the .p8, whole), ASC_KEY_ID, ASC_ISSUER_ID,
+# ASC_TEAM_ID. With no key there it skips. How to set it up again: apple/README.md, "To a device, through TestFlight".
+#
+# This repository and its logs are public, and a signed app carries its owner's name:
+#   * no signed file is ever kept as an artifact: Xcode sends the app to Apple itself, and the machine is thrown away
+#   * what Xcode says goes into a file; only errors are shown, with names, addresses and ids taken out
+#   * the key is on the disk only while the app is signed and sent
+# testFlightInternalTestingOnly: these builds can reach nobody but the team's own testers. An outside tester or the App
+# Store needs another build, and that is the owner's decision.
+name: testflight
+# (a run is named after the commit it is about: the next run reads here what the last build held. GitHub itself files a
+# run under whatever main's newest commit was when it started, which may be a later one.)
+run-name: testflight ${{ github.event.workflow_run.head_sha || github.sha }}
+
+on:
+  workflow_run:
+    workflows: [apple]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    # Is there anything new to send? It reads no secret and needs no Mac.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      send: ${{ steps.new.outputs.send }}
+      number: ${{ steps.new.outputs.number }}
+      notes: ${{ steps.new.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: new
+        name: What is new since the last build that was sent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          # What never reaches an app: the workflows, the tests and their tools, the pages' own JavaScript, and papers.
+          # Anything else counts as the app's, so a folder nobody thought of here sends a build rather than none.
+          in_app=(. ':(exclude).github' ':(exclude)apple/KitTests' ':(exclude)apple/Core/test' ':(exclude)apple/Core/tools'
+                  ':(exclude)apple/tools' ':(exclude)ipad/test' ':(exclude)ipad/build.sh' ':(exclude,glob)ipad/core/*.js'
+                  ':(exclude,glob)**/*.md')
+          # The commit of the last run of this workflow that ended well: it was sent, or it held nothing new either.
+          # (A run that failed or was called off does not count, so what it held is still new.)
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/runs?status=success&per_page=1" \
+            --jq '(.workflow_runs[0] // {}) | ((.display_title // "") | capture("(?<sha>[0-9a-f]{40})") | .sha) // .head_sha // empty') || last=
+          git cat-file -e "$last^{commit}" 2> /dev/null || last=
+
+          # Whatever cannot be found out sends the build: only a clear "nothing new" holds one back.
+          send=yes; why="asked for by hand"
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            why="no build before this one is known"
+            if [ -n "$last" ]; then
+              why="the apps changed since $last"
+              if [ "$last" != "$sha" ] && git merge-base --is-ancestor "$sha" "$last"; then
+                send=no; why="a later commit went out already ($last)"
+              elif git diff --quiet "$last" "$sha" -- "${in_app[@]}"; then
+                send=no; why="nothing that is in an app changed since $last"
+              fi
+            fi
+          fi
+
+          # The build's notes: the changes since the build before, the newest first, as their pull requests are titled.
+          changes=; since=
+          if [ -n "$last" ] && git merge-base --is-ancestor "$last" "$sha"; then
+            since=$last
+            changes=$(git log --format='- %s' "$last..$sha" -- "${in_app[@]}" | sed -E 's/ \(#[0-9]+\)$//' | head -30)
+          fi
+          if [ -n "$changes" ]; then notes=$(printf 'New since the build before:\n%s' "$changes")
+          elif [ -n "$since" ]; then notes="Nothing new: the build before, sent again."
+          else notes="- $(git log -1 --format=%s | sed -E 's/ \(#[0-9]+\)$//')"; fi
+          notes=$(printf '%s\n(main at %s)' "$notes" "$(git rev-parse --short HEAD)")
+
+          # (a build's number must be new and higher each time: this run's number, and which try of it)
+          number=$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT
+          mark=$(openssl rand -hex 12)
+          { echo "send=$send"; echo "number=$number"; echo "notes<<$mark"; echo "$notes"; echo "$mark"; } >> "$GITHUB_OUTPUT"
+          echo "Build $number of $sha: send=$send ($why)"
+          echo "$notes" | sed 's/^/  | /'
+          [ "$send" = yes ] || echo "::notice::Nothing sent: $why."
+
+  upload:
+    needs: gate
+    if: needs.gate.outputs.send == 'yes'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: testflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: Afterglow, bundle: com.evanlusky.afterglow }
+          - { app: Atelier, bundle: com.evanlusky.atelier }
+    steps:
+      - id: key
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -n "$KEY" ]; then echo "key=yes" >> "$GITHUB_OUTPUT"
+          else echo "::notice::No App Store Connect key in the environment \"testflight\" yet: nothing is sent."; fi
+      - if: steps.key.outputs.key == 'yes'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: The archive, not signed yet
+        if: steps.key.outputs.key == 'yes'
+        env:
+          APP: ${{ matrix.app }}
+          NUMBER: ${{ needs.gate.outputs.number }}
+        run: |
+          set -o pipefail
+          brew install xcodegen > /dev/null
+          cd apple && xcodegen generate --quiet
+          # Unsigned on purpose: signing here would want a development certificate, and a machine that is thrown away
+          # would make a new one each time until Apple's limit is reached. The export below signs it all at once.
+          xcodebuild archive -project Afterglow.xcodeproj -scheme "$APP" -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/app.xcarchive" \
+            CURRENT_PROJECT_VERSION="$NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > "$RUNNER_TEMP/archive.log" 2>&1 || { grep -E "error:|\*\* " "$RUNNER_TEMP/archive.log" | head -40; exit 1; }
+          sh tools/appcheck.sh "$RUNNER_TEMP/app.xcarchive/Products/Applications/$APP.app" "$NUMBER"
+      - name: Signed in Apple's cloud and sent
+        if: steps.key.outputs.key == 'yes'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_TEAM_ID: ${{ secrets.ASC_TEAM_ID }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/key.p8"; log="$RUNNER_TEMP/export.log"; options="$RUNNER_TEMP/export.plist"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string upload "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert teamID -string "$ASC_TEAM_ID" "$options"
+          plutil -insert testFlightInternalTestingOnly -bool true "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
+          if xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/app.xcarchive" -exportOptionsPlist "$options" \
+               -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates \
+               -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+               > "$log" 2>&1 && grep -q "EXPORT SUCCEEDED" "$log"; then
+            echo "Sent to App Store Connect."
+          else
+            grep -iE "error|ITMS|fail" "$log" | sort -u | head -40 \
+              | sed -E 's/(Apple Distribution|iPhone Distribution|Apple Development|iOS Team[^:]*): [^"]*/\1: (name)/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/(address)/g; s/\([A-Z0-9]{10}\)/(team)/g; s/[Tt]eam "[^"]*"/team "(name)"/g'
+            exit 1
+          fi
+
+  processed:
+    # Sent is not taken: Apple looks at a build for some minutes and may still refuse it. This waits for its answer.
+    needs: [gate, upload]
+    if: ${{ !cancelled() && needs.gate.outputs.send == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: testflight
+    strategy:
+      fail-fast: false
+      matrix:
+        bundle: [com.evanlusky.afterglow, com.evanlusky.atelier]
+    env:
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.ASC_KEY_P8 != ''
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Apple's answer, and what is new as the build's notes
+        if: env.ASC_KEY_P8 != ''
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          NUMBER: ${{ needs.gate.outputs.number }}
+          BUNDLE: ${{ matrix.bundle }}
+          NOTES: ${{ needs.gate.outputs.notes }}
+        run: node apple/tools/asc.mjs wait "$BUNDLE" "$NUMBER" "$NOTES"

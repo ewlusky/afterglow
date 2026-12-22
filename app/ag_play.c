@@ -158,7 +158,7 @@ static void keyb_expr(int k, float v)                /* 0 bend (semitones), 1 pr
 }
 
 /* ---- the pad (MPE: a channel a finger) ----------------------------------------------------------------------------- */
-typedef struct { float bend, press; int cc74, origin; uint8_t fb, fp, fs, rpn_m, rpn_l; int nheld; float ph[8]; uint32_t pt[8]; int pn; } mchan;
+typedef struct { float bend, press; int cc74, origin; uint8_t fb, fp, fs, rpn_m, rpn_l, rpn_on; int nheld; float ph[8]; uint32_t pt[8]; int pn; } mchan;
 static mchan MC[16];
 static int fingers;
 static float bend_range(void)
@@ -277,9 +277,10 @@ void agp_midi(int status, int d1, int d2)
   if (st == 0xB0) {
     /* 123 ALL NOTES OFF lets the held notes go; 120 ALL SOUND OFF silences them at once */
     if (d1 == 120 || d1 == 123) { release_all(d1 == 120); agp_st.fingers = 0; return; }
-    if (d1 == 101) { m->rpn_m = (uint8_t)d2; return; }
-    if (d1 == 100) { m->rpn_l = (uint8_t)d2; return; }
-    if (d1 == 6 && m->rpn_m == 0 && m->rpn_l == 0) {     /* the pad says how far its glide reaches (on its fingers' channels) */
+    if (d1 == 101) { m->rpn_m = (uint8_t)d2; m->rpn_on = 1; return; }
+    if (d1 == 100) { m->rpn_l = (uint8_t)d2; m->rpn_on = 1; return; }
+    if (d1 == 98 || d1 == 99) { m->rpn_on = 0; return; }      /* an NRPN: the CC 6 after it is not the bend range */
+    if (d1 == 6 && m->rpn_on && m->rpn_m == 0 && m->rpn_l == 0) {     /* the pad says how far its glide reaches (on its fingers' channels) */
       if (ch >= 1 && d2 >= 1 && d2 <= 96) bend_learned = (float)d2;
       return;
     }
