@@ -318,7 +318,12 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   /* the five touch curves: fed by what the preset names, bent, then slewed */
   for (int i = 0; i < TC_N; i++) {
     int at = P_SplineStrike_y_0 + i * SP_N;
-    float y = (float)so_spline(pt->base + at, formed(&pt->aux[i], sv)); double sl = pt->base[at + SP_SLEW];
+    float x = formed(&pt->aux[i], sv), y;
+    if (i == TC_GLIDE && pt->aux[i].id == S_PLBEND) {      /* LAW curve (group curve, Pitch takes): the bend's size goes through the */
+      float b = 2 * x - 1;                                  /* curve and its side is kept: a bend down gives minus the curve */
+      y = (b < 0 ? -1.f : 1.f) * (float)so_spline(pt->base + at, fabsf(b));
+    } else y = (float)so_spline(pt->base + at, x);
+    double sl = pt->base[at + SP_SLEW];
     if (!v->tcset || sl < 0.0005) v->tc[i] = y; else v->tc[i] += (y - v->tc[i]) * (float)(1 - exp(-dt / sl));       /* LAW curve: the slew's shape */
   }
   v->tcset = 1;

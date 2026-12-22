@@ -98,7 +98,11 @@ static inline float ramp_run(so_ramp *r, double dt, double delay, double rise, i
 }
 
 /* ---- a touch curve: (0,y0) (x1,y1) (x2,y2) (1,y3), each stretch bent by p ---- */
-#define LAW_SPLINE_K 4.0        /* LAW curve: how far p = 1 bends a stretch */
+/* LAW curve (measured on group curve: a pressure ramp through a bent curve into pitch): a stretch bends as
+   y = (1 + q) u / (1 - q + 2 q u), u and y 0..1 across it, q = 0.913 p; p > 0 bows it up (a fast start), p < 0
+   down. Read at u = 0.5 for p = 0.25, 0.5, 0.75, 1 and -0.75, q / p is 0.912, 0.916, 0.915, 0.903, 0.92; the form
+   holds along the whole stretch to within the reading (0.01). */
+#define LAW_SPLINE_Q 0.913
 static inline double so_spline(const double *c, double x) {
   double x0, x1, y0, y1, p;
   x = x < 0 ? 0 : x > 1 ? 1 : x;
@@ -107,7 +111,8 @@ static inline double so_spline(const double *c, double x) {
   else { x0 = c[SP_X2]; x1 = 1; y0 = c[SP_Y2]; y1 = c[SP_Y3]; p = c[SP_P23]; }
   if (x1 - x0 < 1e-9) return y1;
   double u = (x - x0) / (x1 - x0);
-  return y0 + (y1 - y0) * so_bend(u, -LAW_SPLINE_K * p);
+  p = (p > 1 ? 1 : p < -1 ? -1 : p) * LAW_SPLINE_Q;
+  return y0 + (y1 - y0) * ((1 + p) * u / (1 - p + 2 * p * u));
 }
 
 /* ---- the filter: four equal stages in a row, a way back around them, and a mix of what stands between them ----
