@@ -58,6 +58,8 @@ jobs:
         run: sh apple/Core/tools/rolitap.sh build/rolitap
       - name: The tool that plays a pack's synth voices into files on a Windows PC still builds
         run: sh apple/Core/tools/voices.sh build/voices win
+      - name: TRIO, the engine for presets of the Cypher2 kind, on its made-up presets
+        run: sh apple/Core/trio/test/run.sh
 
   mac-core:
     runs-on: xcode-27

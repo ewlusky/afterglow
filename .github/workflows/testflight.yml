@@ -64,9 +64,10 @@ jobs:
           sha=$(git rev-parse HEAD)
           # What never reaches an app: the workflows, the tests and their tools, the pages' own JavaScript, and papers.
           # Anything else counts as the app's, so a folder nobody thought of here sends a build rather than none.
+          # apple/Core/trio (the Cypher2 kind's engine) is not built into an app yet: take it out of this list when it is.
           in_app=(. ':(exclude).github' ':(exclude)apple/KitTests' ':(exclude)apple/Core/test' ':(exclude)apple/Core/tools'
                   ':(exclude)apple/tools' ':(exclude)ipad/test' ':(exclude)ipad/build.sh' ':(exclude,glob)ipad/core/*.js'
-                  ':(exclude,glob)**/*.md')
+                  ':(exclude,glob)**/*.md' ':(exclude)apple/Core/trio')
           # The commit of the last run of this workflow that ended well: it was sent, or it held nothing new either.
           # (A run that failed or was called off does not count, so what it held is still new.)
           last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/runs?status=success&per_page=1" \

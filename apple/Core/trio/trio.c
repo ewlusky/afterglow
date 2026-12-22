@@ -1,0 +1,531 @@
+/* trio.c - TRIO, the engine: voices, what moves them, and the sound. See trio.h and README.md.
+ * What every statement number means: noisier-handoff engines/cypher2-spec.md. A constant marked LAW is one of the
+ * instrument these presets were made for; it says whether it was measured or is a guess.
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+#include "trio_osc.h"
+#include "trio_move.h"
+
+#define TR_CTL 8                /* output frames between two looks at what moves (LAW control rate: not measured) */
+#define TR_MAXV 32
+#define TR_TODO 16
+
+/* ================= the way down to the output rate ================= */
+/* LAW way down (measured, statement 5): a half-band filter of the elliptic kind made of two chains of all-passes, nine
+ * coefficients, a twentieth of the voices' rate from pass to stop; the same as the Strobe2 kind's. The coefficients
+ * follow from those two numbers by the formulas of Valenzuela and Constantinides (IEE Proc. G, 1983). */
+#define DEC_N 9
+#define LAW_DEC_BAND 0.05
+static double DEC[DEC_N];
+static int tables_done;
+static void tables(void) {
+  double k, kk, e, e4, q; int order = DEC_N * 2 + 1;
+  if (tables_done) return;
+  k = tan((1 - LAW_DEC_BAND * 2) * TR_PI / 4); k *= k;
+  kk = sqrt(sqrt(1 - k * k)); e = 0.5 * (1 - kk) / (1 + kk); e4 = e * e * e * e; q = e * (1 + e4 * (2 + e4 * (15 + 150 * e4)));
+  for (int c = 1; c <= DEC_N; c++) {
+    double num = 0, den = 0.5, t, w, x; int i = 0, j = 1;
+    do { t = pow(q, i * (i + 1)) * sin((i * 2 + 1) * c * TR_PI / order) * j; num += t; j = -j; i++; } while (fabs(t) > 1e-20);
+    i = 1; j = -1;
+    do { t = pow(q, i * i) * cos(i * 2 * c * TR_PI / order) * j; den += t; j = -j; i++; } while (fabs(t) > 1e-20);
+    w = num * sqrt(sqrt(q)) / den; w *= w;
+    x = sqrt((1 - w * k) * (1 - w / k)) / (1 + w);
+    DEC[c - 1] = (1 - x) / (1 + x);
+  }
+  tables_done = 1;
+}
+/* two voice-rate samples in, one out: the later one goes down the even chain, the earlier one down the odd chain */
+typedef struct { double x[DEC_N], y[DEC_N]; } tr_dec;
+static inline float dec_run(tr_dec *d, float first, float second) {
+  double a = second, b = first;
+  for (int i = 0; i < DEC_N; i += 2) { double y = DEC[i] * (a - d->y[i]) + d->x[i]; d->x[i] = a; d->y[i] = y; a = y; }
+  for (int i = 1; i < DEC_N; i += 2) { double y = DEC[i] * (b - d->y[i]) + d->x[i]; d->x[i] = b; d->y[i] = y; b = y; }
+  return (float)(0.5 * (a + b));
+}
+
+/* ================= the numbers of the instrument ================= */
+#define LAW_C4 261.6255653      /* LAW pitch (measured, statement 9): key 60 at Tune 440 */
+#define LAW_OUT 0.1015f         /* LAW level (measured, statement 8): a saw at Out 100 %, Amp 0 dB, Level 0 dB swings this far */
+#define LAW_BEND 48.0           /* LAW bend (measured, statement 41): a bend on channel 1 at full throw, in semitones */
+#define LAW_FM 1.0              /* LAW fm (guess, statement 14): the depth at 100 % as a factor on the frequency */
+/* LAW start (statement 7, measured on 40 takes): every oscillator's wave stands one full size low (a saw runs -2..0 in
+ * the units where its size is 1) and is cut by a one-pole low cut of its own, which starts from rest only the first time
+ * a voice ever sounds after a load. So a fresh voice opens with a step of minus its own size that dies away (time
+ * constant 58 ms), the same for every wave and key, in proportion to Out, Amp and Level, carried into Ring as it is;
+ * later notes of the same voice find the cut settled and show no step (lab `onset/saw reset off`). A second, slower
+ * one-pole cut after it makes the small swing the other way that lasts about a second. Both sit before the amp: once a
+ * note's release is over the output is exactly zero, with no tail of either. */
+#ifndef LAW_OSC_SHIFT           /* each LAW can be set from outside (-DLAW_...=x) so that the lab can fit it */
+#define LAW_OSC_SHIFT (-1.0)
+#endif
+#ifndef LAW_LOWCUT1
+#define LAW_LOWCUT1 2.74
+#endif
+#ifndef LAW_LOWCUT2
+#define LAW_LOWCUT2 0.163
+#endif
+/* LAW fader (guess, statements 19 and 30: the cube of its setting, as on the Strobe2 kind) */
+static inline float fader(double x) { x = tr_clamp(x, 0, 2); return (float)(x * x * x); }
+
+/* ================= a voice ================= */
+typedef struct { float press, slide, bend; } tr_chan;
+typedef struct {
+  int active, held, key, ch, uni, group, i, first;
+  unsigned born, rng;
+  float vel, lift, slide_on;
+  double keyfrom, keynow, glide_q;
+  /* the sound */
+  tr_osc osc[3]; tr_wave wave[3];
+  double inc[3], dinc[3], wave3, p0[3];
+  float last[3], gO[3], gH[3], gN[3], ringk[3], lev1[3], lev2[3], pink[3][3];
+  double cut[3][2];             /* each oscillator's own two low cuts (LAW start), at rest only before the voice's first note */
+  float fm12, fm13, fm23, wm32, sync2, sync3;
+  int sine[3], pwr[3], pinkon[3], reset[3];
+  float amp, damp, gl[2], gr[2], dry[2], wet[2], toB[2];
+  /* what moves it */
+  tr_env env[3]; tr_lfo lfo[2]; tr_ramp ramp[2]; tr_maths maths[4];
+  float curve[8]; int curve_set;
+  float rand[2], mrand[2], vmrand[2], alt[2], drift, driftto;
+  float sv[S_COUNT], slot[TR_SLOTS];
+  double val[P_COUNT];
+} tr_voice;
+
+struct trio {
+  double rate, bpm; int os;
+  tr_patch patch;
+  double dom[P_COUNT], nat0[P_COUNT], lo[P_COUNT], hi[P_COUNT], modd[TR_MAXMODS];
+  unsigned char moved[P_COUNT];
+  int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
+  tr_chan ch[16]; float macro[5], wheel, breath, expr;
+  tr_voice v[TR_MAXV];
+  tr_lfo glfo[2];                                   /* the LFOs when they are one for all voices */
+  unsigned clock, rng, altn; int lastkey, nheld, phase;
+  tr_dec dec[4]; double hpa[2];
+  float *bus[4]; int cap;
+  int ntodo; const char *todo[TR_TODO];
+};
+
+static double nat(const trio *t, int p, double dom) { (void)t; return tr_nat(p, dom); }
+static void todo(trio *t, const char *what) {
+  for (int i = 0; i < t->ntodo && i < TR_TODO; i++) if (!strcmp(t->todo[i], what)) return;
+  if (t->ntodo < TR_TODO) t->todo[t->ntodo] = what;
+  t->ntodo++;
+}
+static void retempo(trio *t) {
+  tr_patch *pt = &t->patch;
+  for (int p = 0; p < P_COUNT; p++) {
+    tr_val lo = { tr_lo(p), U_PLAIN }, hi = { tr_hi(p), U_PLAIN };
+    t->dom[p] = tr_dom(p, pt->base[p], t->bpm); t->lo[p] = tr_dom(p, lo, t->bpm); t->hi[p] = tr_dom(p, hi, t->bpm);
+    /* LAW past the end (statement 4; a depth written "!!1.5" was heard to sound as one at the top, lab `past`): a
+       setting past its end stands at the end */
+    t->nat0[p] = nat(t, p, tr_clamp(t->dom[p], t->lo[p], t->hi[p]));
+  }
+  memset(t->moved, 0, sizeof t->moved);
+  for (int i = 0; i < pt->nmods; i++) {
+    const tr_mod *m = &pt->mods[i];
+    t->modd[i] = tr_dom(m->p, m->to, t->bpm) - t->dom[m->p]; t->moved[m->p] = 1;
+  }
+}
+static void what_is_missing(trio *t) {
+  const tr_patch *pt = &t->patch; const tr_val *b = pt->base;
+  t->ntodo = 0;
+  if (b[P_Filt1Pwr].v != 0 || b[P_Filt2Pwr].v != 0) todo(t, "filter");
+  if (b[P_Shpr1Pwr].v != 0 || b[P_Shpr2Pwr].v != 0) todo(t, "shaper");
+  if (b[P_AnalogNoise].v > 0) todo(t, "analogue noise");
+  if (b[P_FiltRouting].v >= RT_1TO2) todo(t, "one filter into the other");
+  if (b[P_FiltSpread].v != 0) todo(t, "filter width");
+  for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
+    int id = i < TR_SLOTS ? pt->src[i].id : pt->aux[i - TR_SLOTS].id;
+    if (id >= S_STEPSEQ && id <= S_STEPSEQ3) todo(t, "sequencer lanes");
+    if (id >= S_EUCLIDX && id <= S_EUCLIDA) todo(t, "pad sources");
+    if (id >= S_DLOWEST && id <= S_ISNEWEST) todo(t, "sources about the other keys");
+    if (id >= S_OSC1 && id <= S_BEAT32) todo(t, "oscillators as sources");
+    if (id >= S_MNTRIG && id <= S_PHASE2) todo(t, "clock sources");
+  }
+  {
+    static const int G[] = { P_Env1Gate, P_Env2Gate, P_AmpGate, P_Lfo1Gate, P_Lfo2Gate, P_RampGate };
+    for (size_t i = 0; i < sizeof G / sizeof *G; i++) { int g = (int)b[G[i]].v; if (g == G_POLYOFF || g >= G_SONG) todo(t, "gates other than Poly, PolyOn, Mono, PolyKey"); }
+  }
+  if (b[P_GlideMode].v != GL_LINTIME) todo(t, "glide modes other than LinTime");
+  if (b[P_Hold].v != 0) todo(t, "hold");
+}
+
+static const char *const CURVE[8] = { "Strike", "Pitch", "Slide", "Press", "Lift", "U1", "U2", "U3" };    /* in the order of slots 17..24 */
+static const char *const CURVE_TAIL[SP_N] = { "_p_01", "_x_1", "_y_1", "_p_12", "_x_2", "_y_2", "_p_23", "_y_0", "_y_3" };
+static int curve_param(int c, const char *tail) { char nm[40]; strcpy(nm, "Spline"); strcat(nm, CURVE[c]); strcat(nm, tail); return tr_param(nm); }
+
+trio *trio_new(double rate) {
+  trio *t = calloc(1, sizeof *t);
+  if (!t) return 0;
+  tables();
+  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60;
+  for (int i = 0; i < 2; i++) t->hpa[i] = 1 - exp(-2 * TR_PI * (i ? LAW_LOWCUT2 : LAW_LOWCUT1) / (t->rate * TR_OS));
+  for (int c = 0; c < 8; c++) {
+    for (int k = 0; k < SP_N; k++) t->cp[c][k] = curve_param(c, CURVE_TAIL[k]);
+    t->cslew[c] = curve_param(c, "_slew"); t->cgain[c] = curve_param(c, "_gain"); t->cbi[c] = curve_param(c, "_bi");
+  }
+  t->cap = 256;
+  for (int b = 0; b < 4; b++) if (!(t->bus[b] = calloc((size_t)t->cap * TR_OS, sizeof(float)))) { trio_free(t); return 0; }
+  for (int i = 0; i < TR_MAXV; i++) { t->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); t->v[i].vmrand[0] = tr_rnd1(&t->rng); t->v[i].vmrand[1] = tr_rnd1(&t->rng); }
+  for (int i = 0; i < 16; i++) t->ch[i].slide = 0.5f;
+  tr_patch_init(&t->patch); retempo(t);
+  for (int i = 0; i < 5; i++) t->macro[i] = 0;
+  return t;
+}
+void trio_free(trio *t) { if (t) { for (int b = 0; b < 4; b++) free(t->bus[b]); free(t); } }
+void trio_reset(trio *t) {
+  for (int i = 0; i < TR_MAXV; i++) { t->v[i].active = 0; t->v[i].held = 0; memset(t->v[i].cut, 0, sizeof t->v[i].cut); }
+  memset(t->dec, 0, sizeof t->dec); t->nheld = 0;
+}
+int trio_load(trio *t, const char *xml, size_t len) {
+  tr_patch *pt = malloc(sizeof *pt); int r;
+  if (!pt) return -1;
+  r = tr_parse(pt, xml, len);
+  if (!r) {
+    static const int M[5] = { P_Perf1, P_Perf2, P_Perf3, P_PerfX, P_PerfY };
+    t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t);
+    for (int i = 0; i < 5; i++) t->macro[i] = (float)tr_clamp(t->nat0[M[i]], 0, 1);
+    for (int i = 0; i < TR_MAXV; i++) { t->v[i].vmrand[0] = tr_rnd1(&t->rng); t->v[i].vmrand[1] = tr_rnd1(&t->rng); memset(t->v[i].osc, 0, sizeof t->v[i].osc); }
+  }
+  free(pt);
+  return r;
+}
+int trio_unknown(const trio *t) { return t->patch.nunknown; }
+const char *trio_unknown_name(const trio *t, int i) { return i >= 0 && i < t->patch.nunknown && i < TR_UNKNOWN ? t->patch.unknown[i] : ""; }
+int trio_todo(const trio *t) { return t->ntodo; }
+const char *trio_todo_name(const trio *t, int i) { return i >= 0 && i < t->ntodo && i < TR_TODO ? t->todo[i] : ""; }
+void trio_tempo(trio *t, double bpm) { if (bpm >= 20 && bpm <= 999) { t->bpm = bpm; retempo(t); } }
+void trio_macro(trio *t, int i, double v) { if (i >= 0 && i < 5) t->macro[i] = (float)tr_clamp(v, 0, 1); }
+double trio_macro_get(const trio *t, int i) { return i >= 0 && i < 5 ? t->macro[i] : 0; }
+void trio_press(trio *t, int ch, double v) { t->ch[ch & 15].press = (float)tr_clamp(v, 0, 1); }
+void trio_slide(trio *t, int ch, double v) { t->ch[ch & 15].slide = (float)tr_clamp(v, 0, 1); }
+void trio_bend(trio *t, int ch, double v) { t->ch[ch & 15].bend = (float)tr_clamp(v, -1, 1); }
+void trio_cc(trio *t, int ch, int cc, double v) {
+  v = tr_clamp(v, 0, 1);
+  if (cc == 1) t->wheel = (float)v; else if (cc == 2) t->breath = (float)v; else if (cc == 11) t->expr = (float)v;
+  else if (cc == 74) t->ch[ch & 15].slide = (float)v;
+}
+
+/* ================= what moves: one look at every source, then every control ================= */
+static inline float formed(const tr_src *s, const float *sv) {
+  float x;
+  if (s->id == S_CONST) return s->k;
+  x = sv[s->id];
+  if (tr_src_two_sided(s->id)) return s->form == F_UNI ? 0.5f * (x + 1) : s->form == F_INV ? 0.5f * (1 - x) : x;
+  return s->form == F_BI ? 2 * x - 1 : s->form == F_INV ? 1 - x : x;
+}
+static double seconds(const trio *t, int p, const double *V) { (void)t; return V[p]; }
+
+static void gate_all(trio *t, tr_voice *v, int first_key) {
+  const double *N = t->nat0;
+  static const int EG[3] = { P_Env1Gate, P_Env2Gate, P_AmpGate };
+  for (int e = 0; e < 3; e++) { int g = (int)N[EG[e]]; if (g != G_MONO || first_key) tr_env_gate(&v->env[e], 1); }
+  for (int l = 0; l < 2; l++) {
+    int g = (int)N[l ? P_Lfo2Gate : P_Lfo1Gate]; double ph = N[l ? P_Lfo2Phase : P_Lfo1Phase];
+    if (g == G_SONG) continue;
+    if (g != G_MONO || first_key) { tr_lfo_reset(&v->lfo[l], ph); if (N[l ? P_Lfo2Mono : P_Lfo1Mono] != 0) tr_lfo_reset(&t->glfo[l], ph); }
+  }
+  { int g = (int)N[P_RampGate]; if (g != G_MONO || first_key) for (int r = 0; r < 2; r++) { v->ramp[r].on = 1; v->ramp[r].t = 0; v->ramp[r].y = 0; } }
+}
+
+static void voice_look(trio *t, tr_voice *v, double dt) {
+  const tr_patch *pt = &t->patch; float *sv = v->sv; double *V = v->val; const double *N = t->nat0;
+  int ch = v->ch & 15, U = (int)N[P_UnisonCount];
+  /* glide (SOLO's reading of LinTime: a straight line in pitch, on time) */
+  if (v->glide_q < 1) {
+    double T = N[P_PitchGlide];
+    v->glide_q = T < 1e-4 ? 1 : v->glide_q + dt / T; if (v->glide_q > 1) v->glide_q = 1;
+    v->keynow = v->keyfrom + (v->key - v->keyfrom) * v->glide_q;
+  } else v->keynow = v->key;
+  /* the touches and the macros */
+  sv[S_PERF1] = t->macro[0]; sv[S_PERF2] = t->macro[1]; sv[S_PERF3] = t->macro[2]; sv[S_PERFX] = t->macro[3]; sv[S_PERFY] = t->macro[4];
+  sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PRESS] = t->ch[ch].press; sv[S_PLBEND] = t->ch[ch].bend;
+  sv[S_PLSLIDEABS] = t->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on;
+  { float d = (t->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }    /* SOLO: from where the finger came down, either way */
+  sv[S_MNPRESS] = t->ch[0].press; sv[S_MNBEND] = t->ch[0].bend; sv[S_MOD] = t->wheel; sv[S_BREATH] = t->breath; sv[S_EXPR] = t->expr;
+  sv[S_PLGATE] = (float)v->held; sv[S_PLONGATE] = (float)v->held; sv[S_MNGATE] = t->nheld > 0; sv[S_MNONGATE] = t->nheld > 0; sv[S_PLTRIG] = v->first ? 1.f : 0.f;
+  /* the keys */
+  { int k = v->key < 0 ? 0 : v->key > 127 ? 127 : v->key, n = ((v->key % 12) + 12) % 12, at = (int)((n + 0.5) * 128 / 12);
+    /* LAW zones (statement 45): zone 1 reads table C1 by key (measured); zone 2 by note reads C2 near (n + 1/2) 128 / 12 (first reading) */
+    sv[S_KEYZONE1] = N[P_Keyzone1NoteScale] != 0 ? pt->zone[0][at] : pt->zone[0][k];
+    sv[S_KEYZONE2] = N[P_Keyzone2NoteScale] != 0 ? pt->zone[1][at] : pt->zone[1][k];
+    sv[S_PITCH] = (float)tr_clamp((v->keynow - 60) / 60, -1, 1); sv[S_SCALENOTE] = (float)n / 11; }
+  /* the voices */
+  sv[S_UNISON1] = U > 1 ? 2.f * v->uni / (U - 1) - 1 : 0;
+  { int n = U, j = v->uni; float w = n > 1 ? (float)((j + 1) / 2) / (float)(n / 2 > 0 ? n / 2 : 1) : 0; sv[S_UNISON2] = (j & 1) ? w : -w; }
+  { int G = (int)N[P_VoiceCount] / (U > 0 ? U : 1); sv[S_VOICE1] = G > 1 ? 2.f * v->group / (G - 1) - 1 : 0; sv[S_VOICE2] = sv[S_VOICE1]; }
+  sv[S_ALT1] = v->alt[0]; sv[S_ALT2] = v->alt[1];
+  sv[S_RAND1] = v->rand[0]; sv[S_RAND2] = v->rand[1]; sv[S_MRAND1] = v->mrand[0]; sv[S_MRAND2] = v->mrand[1];
+  sv[S_VMRAND1] = v->vmrand[0]; sv[S_VMRAND2] = v->vmrand[1];
+  sv[S_NOISE1] = tr_rnd1(&v->rng); sv[S_NOISE2] = tr_rnd1(&v->rng);
+  if (fabsf(v->driftto - v->drift) < 0.02f) v->driftto = tr_rnd1(&v->rng);
+  v->drift += (v->driftto - v->drift) * (float)(dt / 2.0); sv[S_DRIFT] = v->drift;
+  /* envelopes: every shape at once, Mode picks the main one */
+  {
+    static const int EA[3] = { P_Env1A, P_Env2A, P_AmpA }, EM[3] = { P_Env1Mode, P_Env2Mode, P_AmpMode }, EL[3] = { P_Env1Loop, P_Env2Loop, P_AmpLoop };
+    static const int ES[3] = { S_ENV1, S_ENV2, S_AMPENV };
+    for (int e = 0; e < 3; e++) {
+      int a = EA[e], m = (int)N[EM[e]];
+      tr_env_run(&v->env[e], dt, seconds(t, a, V), seconds(t, a + 1, V), V[a + 2], seconds(t, a + 3, V), N[EL[e]] != 0);
+      sv[ES[e]] = (float)v->env[e].y[m < 0 || m >= EM_COUNT ? 0 : m];
+      for (int k = 0; k < EM_COUNT; k++) sv[ES[e] + 1 + k] = (float)v->env[e].y[k];
+    }
+  }
+  /* LFOs */
+  for (int l = 0; l < 2; l++) {
+    int P0 = l ? P_Lfo2Mode : P_Lfo1Mode, S0 = l ? S_LFO2 : S_LFO1, mode = (int)N[P0], mono = N[l ? P_Lfo2Mono : P_Lfo1Mono] != 0;
+    int sub = (int)N[l ? P_Lfo2SubMode : P_Lfo1SubMode]; double ratio = tr_sub_ratio((int)N[l ? P_Lfo2SubRate : P_Lfo1SubRate]);
+    double pw = V[l ? P_Lfo2Pw : P_Lfo1Pw], hz = V[P0 + 1]; tr_lfo *L = mono ? &t->glfo[l] : &v->lfo[l];
+    if (!mono) tr_lfo_run(L, dt, hz, mode, sub, ratio, V[l ? P_Lfo2Swing : P_Lfo1Swing]);
+    sv[S0] = tr_lfo_at(L, mode, pw, 0); sv[S0 + 1] = tr_lfo_sub_at(L, sub, 0);
+    sv[S0 + 2] = tr_lfo_at(L, mode, pw, 0.25); sv[S0 + 3] = tr_lfo_at(L, mode, pw, 1 / 3.); sv[S0 + 4] = tr_lfo_at(L, mode, pw, 0.5);
+    sv[S0 + 5] = tr_lfo_at(L, mode, pw, 2 / 3.); sv[S0 + 6] = tr_lfo_at(L, mode, pw, 0.75); sv[S0 + 7] = tr_lfo_sub_at(L, sub, 0.25);
+    sv[S0 + 8] = L->ph < 0.5 ? 1.f : 0.f;
+  }
+  /* ramps */
+  {
+    int loop = N[P_RampLoop] != 0;
+    tr_ramp_run(&v->ramp[0], dt, V[P_RampDelay] * V[P_RampMultiplier], V[P_RampRise] * V[P_RampMultiplier], loop);
+    tr_ramp_run(&v->ramp[1], dt, V[P_RampDelay2] * V[P_RampMultiplier2], V[P_RampRise2] * V[P_RampMultiplier2], loop);
+    sv[S_RAMP] = v->ramp[0].y; sv[S_RAMPTRANS] = tr_ramp_trans(v->ramp[0].y); sv[S_RAMP2] = v->ramp[1].y; sv[S_RAMP2TRANS] = tr_ramp_trans(v->ramp[1].y);
+  }
+  /* the eight curves: what feeds each (AuxModSource 8..15), through its line, times its gain, lagging by its slew */
+  for (int c = 0; c < 8; c++) {
+    double cv[SP_N], x, y, sl = N[t->cslew[c]]; int bi = t->cbi[c] >= 0 && N[t->cbi[c]] != 0;
+    const tr_src *in = &pt->aux[8 + c];
+    for (int k = 0; k < SP_N; k++) cv[k] = N[t->cp[c][k]];
+    x = formed(in, sv);
+    if (bi) { double s = x < 0 ? -1 : 1; y = s * tr_spline(cv, fabs(tr_src_two_sided(in->id) && in->form != F_UNI ? x : 2 * x - 1)); }    /* LAW curve both ways (guess): the line is read by how far from the middle, the side kept */
+    else y = tr_spline(cv, x);
+    y *= N[t->cgain[c]];
+    if (!v->curve_set || sl < 0.0005) v->curve[c] = (float)y; else v->curve[c] += (float)((y - v->curve[c]) * (1 - exp(-dt / sl)));
+    sv[S_STRIKEC + c] = v->curve[c];
+  }
+  v->curve_set = 1;
+  /* Maths: inputs AuxModSource 0..7, each times its scale */
+  for (int m = 0; m < 4; m++) {
+    int P0 = P_Maths1Mode + 3 * m;
+    sv[S_MATHS1 + m] = tr_maths_run(&v->maths[m], (int)N[P0], formed(&pt->aux[2 * m], sv) * (float)V[P0 + 1], formed(&pt->aux[2 * m + 1], sv) * (float)V[P0 + 2]);
+  }
+  /* the slots, then every control a slot moves (statements 2 and 3) */
+  for (int i = 0; i < TR_SLOTS; i++) v->slot[i] = pt->mute[i] ? 0 : formed(&pt->src[i], sv) * formed(&pt->scale[i], sv);
+  if (pt->nmods) {
+    static double d[P_COUNT];
+    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] = 0;
+    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] += v->slot[pt->mods[i].slot] * t->modd[i];
+    for (int i = 0; i < pt->nmods; i++) { int p = pt->mods[i].p; V[p] = nat(t, p, tr_clamp(t->dom[p] + d[p], t->lo[p], t->hi[p])); }
+  }
+  v->first = 0;
+}
+
+/* the numbers the sound runs on, from the controls as they stand now. n: voice-rate samples until the next look */
+static void voice_set(trio *t, tr_voice *v, int n, int jump) {
+  const double *V = v->val; double osr = t->rate * t->os;
+  static const int SCALE[3] = { P_Osc1Scale, P_Osc2Scale, P_Osc3Scale }, KEY[3] = { P_Osc1Key, P_Osc2Key, P_Osc3Key }, BEAT[3] = { P_Osc1Beat, P_Osc2Beat, P_Osc3Beat };
+  static const int WAVE[3] = { P_Osc1Wave, P_Osc2Wave, P_Osc3Wave }, BLEND[3] = { P_Osc1Blend, P_Osc2Blend, P_Osc3Blend }, MIX[3] = { P_Osc1Mix, P_Osc2Mix, P_Osc3Mix };
+  static const int RINGP[3] = { P_Osc1x2, P_Osc2x3, P_Osc3x1 };
+  double pitch = V[P_OscPitch] + V[P_OscFine] + LAW_BEND * t->ch[0].bend, tune = V[P_Tune] / 440 * LAW_C4;
+  for (int k = 0; k < 3; k++) {
+    /* LAW pitch (statements 9 and 10): master pitch, the oscillator's own scale, Key % of the way from key 60, then the beat in hertz */
+    double st = pitch + V[SCALE[k]] + V[KEY[k]] * (v->keynow - 60), f = tune * pow(2, st / 12) + V[BEAT[k]], inc, b = tr_clamp(V[BLEND[k]], 0, 1), lv;
+    if (V[P_Osc1Low + k] != 0) f = V[BEAT[k]];
+    inc = f / osr;
+    if (jump) { v->inc[k] = inc; v->dinc[k] = 0; } else v->dinc[k] = (inc - v->inc[k]) / n;
+    if (k != 2) tr_wave_set(&v->wave[k], V[WAVE[k]]);
+    v->sine[k] = V[P_Osc1Sin + k] != 0; v->pwr[k] = V[P_Osc1Pwr + k] != 0; v->pinkon[k] = V[P_Osc1Pink + k] != 0;
+    /* LAW blend (statement 17; straight fades are a guess): the middle is the oscillator alone */
+    v->gO[k] = (float)(b < 0.5 ? 2 * b : 2 - 2 * b); v->gH[k] = (float)(b < 0.5 ? 1 - 2 * b : 0); v->gN[k] = (float)(b > 0.5 ? 2 * b - 1 : 0);
+    v->ringk[k] = (float)V[RINGP[k]];
+    /* LAW out (statement 19, measured on `osc/level 10` to `75`): a straight fader, 10 % = -20 dB. The filter mix's
+       straight split is a guess */
+    lv = v->pwr[k] ? tr_clamp(V[P_Osc1Level + k], 0, 1) : 0;
+    v->lev1[k] = (float)(lv * (1 - tr_clamp(V[MIX[k]], 0, 1))); v->lev2[k] = (float)(lv * tr_clamp(V[MIX[k]], 0, 1));
+  }
+  v->wave3 = V[P_Osc3Wave]; tr_wave_set(&v->wave[2], v->wave3);
+  v->fm12 = (float)(LAW_FM * V[P_Osc1FM2]); v->fm13 = (float)(LAW_FM * V[P_Osc1FM3]); v->fm23 = (float)(LAW_FM * V[P_Osc2Fm3]);
+  v->wm32 = (float)V[P_Osc3Wm2]; v->sync2 = (float)V[P_Osc2Sync1]; v->sync3 = (float)V[P_Osc3Sync1];
+  {
+    /* LAW amp, level, pan (statement 31): the amp's bend is not in yet (group `amp`); pan as on the Strobe2 kind: one
+       side falls in a straight line, the other stays */
+    float amp = (float)(tr_clamp(V[P_Amp], 0, 100) * v->sv[S_AMPENV]);
+    double pan = tr_clamp(V[P_Pan], -1, 1), lev = tr_clamp(V[P_Level], 0, 100) * LAW_OUT;
+    float l = (float)(lev * (pan > 0 ? 1 - pan : 1)), r = (float)(lev * (pan < 0 ? 1 + pan : 1));
+    if (jump) { v->amp = amp; v->damp = 0; } else v->damp = (amp - v->amp) / n;
+    for (int p = 0; p < 2; p++) {
+      v->gl[p] = l; v->gr[p] = r;
+      v->dry[p] = fader(V[p ? P_Mix2Dry : P_Mix1Dry]); v->wet[p] = fader(V[p ? P_Mix2Wet : P_Mix1Wet]);
+      v->toB[p] = (float)tr_clamp(V[p ? P_Mix2Route : P_Mix1Route], 0, 1);
+    }
+  }
+}
+
+static inline float pink_run(float *s, float w) {      /* white into pink, three poles (P. Kellet's fit) */
+  s[0] = 0.99765f * s[0] + w * 0.0990460f; s[1] = 0.96300f * s[1] + w * 0.2965164f; s[2] = 0.57000f * s[2] + w * 1.0526913f;
+  return (s[0] + s[1] + s[2] + w * 0.1848f) * 0.25f;
+}
+
+/* n voice-rate samples of one voice, added to the four buses (A left, A right, B left, B right) */
+static void voice_sound(trio *t, tr_voice *v, int at, int n) {
+  float *AL = t->bus[0] + at, *AR = t->bus[1] + at, *BL = t->bus[2] + at, *BR = t->bus[3] + at;
+  for (int s = 0; s < n; s++) {
+    int i = v->i++; double i1, i2, i3, sf; float r[3], h[3], b[3], o[3], x[2], y;
+    v->amp += v->damp;
+    for (int k = 0; k < 3; k++) v->inc[k] += v->dinc[k];
+    /* LAW fm (statement 14): the frequency times (1 + depth x the modulator's wave), through zero and backwards */
+    i1 = v->inc[0] * (1 + v->fm12 * v->last[1] + v->fm13 * v->last[2]); i2 = v->inc[1] * (1 + v->fm23 * v->last[2]); i3 = v->inc[2];
+    tr_osc_step(&v->osc[0], &v->wave[0], i, i1, -1, 0, v->last[1]);
+    sf = v->osc[0].wrapped ? v->osc[0].wrap_f : -1;
+    /* LAW wm (statement 15): oscillator 3's wave is its setting plus the depth times oscillator 2's wave */
+    if (v->wm32 != 0) tr_wave_set(&v->wave[2], v->wave3 + v->wm32 * v->last[1]);
+    tr_osc_step(&v->osc[2], &v->wave[2], i, i3, v->sync3 > 0 ? sf : -1, v->sync3, v->last[0]);
+    tr_osc_step(&v->osc[1], &v->wave[1], i, i2, v->sync2 > 0 ? sf : -1, v->sync2, v->last[2]);
+    for (int k = 0; k < 3; k++) {
+      r[k] = tr_osc_raw(&v->osc[k], i); h[k] = tr_osc_hold(&v->osc[k], i);
+      if (v->sine[k]) r[k] = (float)tr_sine_bend(tr_clamp(r[k], -1, 1));
+      if (!v->pwr[k]) r[k] = 0;
+      else {
+        double y = r[k] + LAW_OSC_SHIFT;
+        v->cut[k][0] += t->hpa[0] * (y - v->cut[k][0]); y -= v->cut[k][0];
+        v->cut[k][1] += t->hpa[1] * (y - v->cut[k][1]); r[k] = (float)(y - v->cut[k][1]);
+      }
+      v->last[k] = r[k];
+      b[k] = v->gO[k] * r[k] + v->gH[k] * h[k];
+      if (v->gN[k] != 0) { float w = tr_rnd1(&v->rng); b[k] += v->gN[k] * (v->pinkon[k] ? pink_run(v->pink[k], w) : w); }
+    }
+    /* LAW ring (statement 18; that the product is added is a guess) */
+    o[0] = b[0] + v->ringk[0] * b[0] * b[1]; o[1] = b[1] + v->ringk[1] * b[1] * b[2]; o[2] = b[2] + v->ringk[2] * b[2] * b[0];
+    x[0] = v->lev1[0] * o[0] + v->lev1[1] * o[1] + v->lev1[2] * o[2];
+    x[1] = v->lev2[0] * o[0] + v->lev2[1] * o[1] + v->lev2[2] * o[2];
+    for (int p = 0; p < 2; p++) {
+      /* the path: shaper and filter are not in yet, so what leaves it is what entered */
+      y = (v->dry[p] + v->wet[p]) * x[p];
+      y *= v->amp;
+      AL[s] += y * v->gl[p] * (1 - v->toB[p]); AR[s] += y * v->gr[p] * (1 - v->toB[p]);
+      BL[s] += y * v->gl[p] * v->toB[p]; BR[s] += y * v->gr[p] * v->toB[p];
+    }
+  }
+}
+
+/* ================= keys ================= */
+static int groups(const trio *t, int *uni) {
+  int U = (int)t->nat0[P_UnisonCount], V = (int)t->nat0[P_VoiceCount], G;
+  if (U < 1) U = 1;
+  if (U > 16) U = 16;
+  if (V < U) V = U;
+  if (V > TR_MAXV) V = TR_MAXV;
+  G = V / U; if (G < 1) G = 1;
+  *uni = U; return G;
+}
+static void group_start(trio *t, int g, int key, int ch, float vel, int first_key, int glide) {
+  int U, G = groups(t, &U); const double *N = t->nat0; float r0 = tr_rnd1(&t->rng), r1 = tr_rnd1(&t->rng);
+  (void)G;
+  t->altn++;
+  for (int u = 0; u < U; u++) {
+    tr_voice *v = &t->v[g * U + u]; int was = v->active;
+    v->active = 1; v->held = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->vel = vel; v->lift = 0; v->born = ++t->clock; v->first = 1;
+    v->slide_on = t->ch[ch & 15].slide; v->curve_set = 0;
+    v->keyfrom = glide ? t->lastkey : key; v->glide_q = glide ? 0 : 1; v->keynow = v->keyfrom;
+    v->rand[0] = r0; v->rand[1] = r1; v->mrand[0] = tr_rnd1(&v->rng); v->mrand[1] = tr_rnd1(&v->rng);
+    v->alt[0] = (t->altn & 1) ? 1.f : -1.f; v->alt[1] = (float)((int)(t->altn % 3) - 1);
+    for (int k = 0; k < 4; k++) memset(&v->maths[k], 0, sizeof v->maths[k]);
+    if (!was) { for (int e = 0; e < 3; e++) memset(&v->env[e], 0, sizeof v->env[e]); v->amp = 0; }
+    gate_all(t, v, first_key);
+    /* LAW start (statement 13): with Reset on a note starts at the oscillator's Phase, its lowest point at 0 */
+    for (int k = 0; k < 3; k++) if (N[P_Osc1Reset + k] != 0) {
+      static const int PH[3] = { P_Osc1Phase, P_Osc2Phase, P_Osc3Phase };
+      double p = N[PH[k]]; v->osc[k].p = p - floor(p); v->osc[k].held = 0;
+    }
+    memcpy(v->val, t->nat0, sizeof v->val);
+    voice_look(t, v, 0); voice_set(t, v, 1, 1);
+  }
+}
+void trio_note_on(trio *t, int ch, int key, double strike) {
+  int U, G = groups(t, &U), g = -1, prio = (int)t->nat0[P_Priority], first_key = t->nheld == 0; unsigned best = 0;
+  if (strike <= 0) { trio_note_off(t, ch, key, 0); return; }
+  for (int i = 0; i < G && g < 0; i++) if (!t->v[i * U].active) g = i;
+  if (g < 0) for (int i = 0; i < G; i++) if (!t->v[i * U].held && (g < 0 || t->v[i * U].born < best)) { g = i; best = t->v[i * U].born; }
+  if (g < 0) {                                          /* all sounding and held: which one gives way */
+    for (int i = 0; i < G; i++) {
+      const tr_voice *v = &t->v[i * U]; int better;
+      if (g < 0) { g = i; continue; }
+      switch (prio) {
+      case PR_OLDEST: better = v->born > t->v[g * U].born; break;       /* the oldest are kept: the newest gives way */
+      case PR_HIGHEST: better = v->key < t->v[g * U].key; break;
+      case PR_LOWEST: better = v->key > t->v[g * U].key; break;
+      case PR_HARDEST: better = v->vel < t->v[g * U].vel; break;
+      case PR_SOFTEST: better = v->vel > t->v[g * U].vel; break;
+      default: better = v->born < t->v[g * U].born;
+      }
+      if (better) g = i;
+    }
+    for (int u = 0; u < U; u++) if (t->v[g * U + u].held) { t->v[g * U + u].held = 0; t->nheld--; }
+  }
+  /* LAW glide (SOLO's reading: only between overlapped notes) */
+  group_start(t, g, key, ch, (float)tr_clamp(strike, 0, 1), first_key, !first_key && t->nat0[P_PitchGlide] > 1e-4);
+  t->nheld += 1; t->lastkey = key;
+}
+void trio_note_off(trio *t, int ch, int key, double lift) {
+  int U, G = groups(t, &U);
+  for (int g = 0; g < G; g++) {
+    tr_voice *v0 = &t->v[g * U];
+    if (!v0->active || !v0->held || v0->key != key || v0->ch != ch) continue;
+    for (int u = 0; u < U; u++) {
+      tr_voice *v = &t->v[g * U + u];
+      v->held = 0; v->lift = (float)tr_clamp(lift, 0, 1);
+      for (int e = 0; e < 3; e++) tr_env_gate(&v->env[e], 0);
+    }
+    if (t->nheld > 0) t->nheld--;
+    return;
+  }
+}
+
+/* ================= the sound out ================= */
+void trio_render_buses(trio *t, float *al, float *ar, float *bl, float *br, int frames) {
+  float *out[4] = { al, ar, bl, br }; int done = 0;
+  double dt = TR_CTL / t->rate;
+  while (done < frames) {
+    int n = frames - done, left = TR_CTL - t->phase, n2;
+    if (n > left) n = left;
+    if (n > t->cap) n = t->cap;
+    n2 = n * TR_OS;
+    if (t->phase == 0) {
+      for (int l = 0; l < 2; l++) if (t->nat0[l ? P_Lfo2Mono : P_Lfo1Mono] != 0) {
+        const double *N = t->nat0; int P0 = l ? P_Lfo2Mode : P_Lfo1Mode;
+        tr_lfo_run(&t->glfo[l], dt, N[P0 + 1], (int)N[P0], (int)N[l ? P_Lfo2SubMode : P_Lfo1SubMode], tr_sub_ratio((int)N[l ? P_Lfo2SubRate : P_Lfo1SubRate]), N[l ? P_Lfo2Swing : P_Lfo1Swing]);
+      }
+      for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active) {
+        tr_voice *v = &t->v[i];
+        memcpy(v->val, t->nat0, sizeof v->val);
+        voice_look(t, v, dt); voice_set(t, v, TR_CTL * TR_OS, 0);
+        if (!v->held && v->env[2].stage == 0) v->active = 0;
+      }
+    }
+    for (int b = 0; b < 4; b++) memset(t->bus[b], 0, sizeof(float) * (size_t)n2);
+    {
+      int any = 0;
+      for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active) { voice_sound(t, &t->v[i], 0, n2); any = 1; }
+      /* with every voice quiet the way down rings out below -180 dB and is then set to rest, so that the output is
+       * exactly nothing, as the original's is once a release is over */
+      if (!any) for (int b = 0; b < 4; b++) {
+        double m = 0;
+        for (int i = 0; i < DEC_N; i++) m = fmax(m, fmax(fabs(t->dec[b].x[i]), fabs(t->dec[b].y[i])));
+        if (m < 1e-9) memset(&t->dec[b], 0, sizeof t->dec[b]);
+      }
+    }
+    for (int b = 0; b < 4; b++) {
+      float *o = out[b] + done, *x = t->bus[b];
+      for (int s = 0; s < n; s++) {
+        o[s] = dec_run(&t->dec[b], x[2 * s], x[2 * s + 1]);
+      }
+    }
+    done += n; t->phase = (t->phase + n) % TR_CTL;
+  }
+}
+void trio_render(trio *t, float *left, float *right, int frames) {
+  float a[4][64]; float mv = (float)tr_clamp(t->nat0[P_MasterVolume], 0, 100);
+  for (int done = 0; done < frames; ) {
+    int n = frames - done; if (n > 64) n = 64;
+    trio_render_buses(t, a[0], a[1], a[2], a[3], n);
+    for (int s = 0; s < n; s++) { left[done + s] = mv * (a[0][s] + a[2][s]); right[done + s] = mv * (a[1][s] + a[3][s]); }
+    done += n;
+  }
+}
