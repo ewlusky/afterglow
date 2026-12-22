@@ -217,13 +217,14 @@ static void laws(void) {
     check(fabs(at + 6.0206) < 0.05 && fabs(low) < 0.01, what);
     rack_free(r);
   }
-  /* Enhancer: the sound plus 0.968 x Amount of a two-pole high-pass at 2.474 x Frequency, Q 1.011 (measured); at its
-   * corner that high-pass is Q a quarter turn ahead, so at Amount 0 dB and 5 kHz a sine of 12.37 kHz comes out 2.92 dB up */
+  /* Enhancer (the code reader, rack-q1 statement 14): a steady sine at four times Frequency, Amount 8 dB, comes out
+   * 10.4 dB up in Mode I and 5.3 dB up in Modes II to IV, where the high part is turned over */
   {
-    rack *r = with(rate, "Enhancer", "VEnhancer", "Frequency=5 kHz;Amount=0 dB");
-    double at = through(r, rate, 2.474 * 5000), want = 10 * log10(1 + pow(0.968 * 1.011, 2));
-    snprintf(what, sizeof what, "Enhancer 5 kHz, Amount 0 dB: %.2f dB up at 12.37 kHz (%.3f)", want, at);
-    check(fabs(at - want) < 0.02, what);
+    rack *r = with(rate, "Enhancer", "VEnhancer", "Frequency=1 kHz;Amount=8 dB;Mode=I");
+    double one = through(r, rate, 4000), two;
+    rack_free(r); r = with(rate, "Enhancer", "VEnhancer", "Frequency=1 kHz;Amount=8 dB;Mode=II"); two = through(r, rate, 4000);
+    snprintf(what, sizeof what, "Enhancer 1 kHz, Amount 8 dB, a 4 kHz sine: Mode I %.2f dB up (10.4), Mode II %.2f (5.3)", one, two);
+    check(fabs(one - 10.4) < 0.15 && fabs(two - 5.3) < 0.15, what);
     rack_free(r);
   }
   /* Amber Formants, band 2 alone (900 Hz, Freq1 300 Hz): the high-pass at Freq1 (Q 1), then the band's resonant high-pass
