@@ -1,10 +1,12 @@
-// ATELIER for the iPad – the proof screen.
+// ATELIER for the iPad – the app, and what its screens are made from.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// Not the app yet. One screen that shows the engine playing on the device: the four tracks and their sounds, a grid to
-// play with fingers in the colours a Lightpad shows, a person's own sound packs (the zips in the app's folder: any of
-// their sounds goes onto a track), every MIDI source connected (cable and Bluetooth) with what its own lights show (a
-// Lightpad and a LUMI keyboard are driven), and what the hardware and the audio thread report.
+// The stage (StageView.swift): a keyboard with a pad on either side, each an instrument of its own, played, mixed and
+// looped together. Each seat is a ROLI instrument when one is connected and sits there, else a surface on the screen.
+// Behind it a sheet (LibraryView.swift): a person's own sound packs (the zips in the app's folder: any of their
+// sounds goes onto a track), every MIDI source connected (cable and Bluetooth) with what its own lights show, and what
+// the hardware and the audio thread report. Who sits where, the mixer and the sounds are GlowKit's (GlowStage), tested
+// there; this file gives them a screen.
 
 import SwiftUI
 import UIKit
@@ -13,24 +15,25 @@ import GlowCore
 
 @main
 struct AtelierApp: App {
-  @StateObject private var model = ProofModel()
+  @StateObject private var model = AtelierModel()
 
   var body: some Scene {
     WindowGroup {
-      ProofView()
+      StageView()
         .environmentObject(model)
+        .environmentObject(model.live)
         .preferredColorScheme(.dark)
         .onOpenURL { model.add([$0]) }             // (a zip opened with ATELIER from Files or another app)
     }
   }
 }
 
-struct Fact: Identifiable {
+struct Fact: Identifiable, Equatable {
   let id: String
   let value: String
 }
 
-/// A pad of the grid on the screen: the note it plays and its colour (0xRRGGBB).
+/// A pad of a grid on the screen: the note it plays and its colour (0xRRGGBB).
 struct Pad: Equatable {
   let note: Int
   let fill: UInt32
@@ -42,11 +45,21 @@ struct Choice: Identifiable, Equatable {
   let name: String
 }
 
-final class ProofModel: ObservableObject {
-  static let tracks = 4
+/// What moves all the time on the stage (the meters, the pads that sound, the loops' hands), apart from the model: only
+/// the few views that show it are made again thirty times a second, and a menu that is open stays open.
+final class StageLive: ObservableObject {
+  @Published var now = GlowStage.Live()
+}
+
+final class AtelierModel: ObservableObject {
+  static let tracks = GlowStage.tracks
 
   @Published var status = "Starting the sound"
   @Published var sounds: [Choice] = []
+  /// The stage as it stands (GlowStage.Picture.still): the tracks with their sounds, mixer and loops, and who plays each.
+  @Published var picture = GlowStage.Picture()
+  let live = StageLive()
+  /// The track the sheet looks at: a pack's sound goes onto it, and the sheet's grid plays it.
   @Published var track = 0
   @Published var sound = 0
   @Published var grid: [[Pad]] = []          // rows of pads, the highest row first
@@ -68,93 +81,205 @@ final class ProofModel: ObservableObject {
   private var watching: [NSObjectProtocol] = []
   private var midi: GlowMIDI?
   private(set) var engine: GlowEngine?
-  private var timer: Timer?
+  private var stage: GlowStage?
+  private var frames: Timer?
+  private var slow: Timer?
+  private var seen = true
+  private var wantsFacts = false
+  /// The pack sounds the tracks had when the app was last open, by track: still to be decoded and put back.
+  private var owed: [Int: String] = [:]
 
   init() {
-    // (the tests run inside the app: there it starts nothing, they make their own engines and their own MIDI)
+    // (under a test the app starts nothing: tests make their own engines and their own MIDI)
     if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
       status = "Under test"
       return
     }
+    // The stage's engine has three views: the screens' own, and one for each of two Lightpads, so that each of them
+    // shows the grid of its own track.
+    GlowAudioUnit.views = 3
     host.start { [weak self] result in
       guard let self = self else { return }
       switch result {
       case .failure(let error):
         self.status = "No sound: \(error.localizedDescription)"
       case .success(let engine):
-        self.engine = engine
-        self.status = "Playing"
-        self.builtIn = (0..<engine.builtinCount).map { Choice(id: $0, name: engine.soundName($0)) }
-        self.sounds = self.builtIn
-        let slots = GlowSlots(engine: engine)
-        slots.tracks = ProofModel.tracks
-        slots.onChange = { [weak self] in                 // (iOS was short of memory: sounds no track plays have left)
-          self?.readHeld()
-          self?.note = "Memory was short: the sounds no track plays were let go"
-        }
-        self.slots = slots
-        self.choose(track: 0)
-        self.lookAtLibrary()
-        let center = NotificationCenter.default
-        // (zips may have come into the folder while the app was away: through the Files app, or over a cable; and
-        // nobody reads the facts while it is away, so they are not gathered then)
-        self.watching.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-          self?.lookAtLibrary()
-          self?.watchFacts(true)
-        })
-        self.watching.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-          self?.watchFacts(false)
-        })
-        let midi = GlowMIDI(engine: engine)
-        midi?.tracks = ProofModel.tracks
-        midi?.onChange = { [weak self] in self?.sources = self?.midi?.sources ?? [] }
-        midi?.onSide = { [weak self] in
-          guard let self = self else { return }
-          self.choose(track: (self.track + 1) % ProofModel.tracks)     // the Lightpad's side button: the next track
-        }
-        self.midi = midi
-        self.sources = midi?.sources ?? []
-        // (in the background the sound stays awake while somebody can still play it: GlowHost)
-        self.host.instrumentConnected = { [weak self] in !(self?.sources.isEmpty ?? true) }
-        self.host.onChange = { [weak self] in self?.refresh() }
-        self.watchFacts(true)
+        self.begin(engine)
       }
     }
   }
 
   deinit {
-    timer?.invalidate()
+    frames?.invalidate()
+    slow?.invalidate()
     watching.forEach { NotificationCenter.default.removeObserver($0) }
   }
 
-  /// The facts are read four times a second while the screen can be seen.
-  private func watchFacts(_ on: Bool) {
-    timer?.invalidate()
-    timer = on ? Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() } : nil
-    if on { refresh() }
+  private func begin(_ engine: GlowEngine) {
+    self.engine = engine
+    status = "Playing"
+    builtIn = (0..<engine.builtinCount).map { Choice(id: $0, name: engine.soundName($0)) }
+    sounds = builtIn
+    let stage = GlowStage(engine: engine)
+    self.stage = stage
+    for track in 0..<AtelierModel.tracks where !stage.packSounds[track].isEmpty { owed[track] = stage.packSounds[track] }
+    let slots = GlowSlots(engine: engine)
+    slots.tracks = AtelierModel.tracks
+    slots.onChange = { [weak self] in                   // (iOS was short of memory: sounds no track plays have left)
+      self?.readHeld()
+      self?.note = "Memory was short: the sounds no track plays were let go"
+    }
+    self.slots = slots
+    choose(track: 0)
+    lookAtLibrary()
+    let center = NotificationCenter.default
+    // (zips may have come into the folder while the app was away: through the Files app, or over a cable; and
+    // nobody sees the stage while it is away, so its picture is not read then)
+    watching.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.lookAtLibrary()
+      self?.watch(true)
+    })
+    watching.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.watch(false)
+    })
+    let midi = GlowMIDI(engine: engine)
+    midi?.tracks = AtelierModel.tracks
+    // what the stage decides an instrument plays goes to the instrument's port and to its own lights
+    stage.seat = { [weak self] source, track, selected in self?.midi?.play(source, track: track, selected: selected) }
+    midi?.onChange = { [weak self] in self?.readSources() }
+    midi?.onSideOf = { [weak self] source in self?.stage?.sideButton(source) }
+    midi?.onSide = { [weak self] in                     // (a pad that has not told which one it is)
+      guard let stage = self?.stage else { return }
+      stage.record(track: stage.selected)
+    }
+    self.midi = midi
+    readSources()
+    // (in the background the sound stays awake while somebody can still play it: GlowHost)
+    host.instrumentConnected = { [weak self] in !(self?.sources.isEmpty ?? true) }
+    host.onChange = { [weak self] in self?.readFacts() }
+    watch(true)
+#if DEBUG
+    shot()
+#endif
   }
 
-  func choose(track index: Int) {
-    guard let engine = engine else { return }
-    engine.select(track: index)
-    track = index
-    sound = Int(engine.get(GS_SOUND, index))
-    readGrid()
+  // MARK: the stage
+
+  /// A pad of a seat's surface on the screen, touched or let go.
+  func touch(track: Int, finger: Int, note: Int, on: Bool) {
+    guard let stage = stage, let seat = GlowStage.Seat(rawValue: track) else { return }
+    stage.touch(seat, finger: finger, note: note, on: on)
   }
 
-  func choose(sound index: Int) {
-    guard let engine = engine else { return }
-    engine.set(GS_SOUND, track, Float(index))
-    sound = index
+  func setLevel(_ level: Double, track: Int) {
+    stage?.setLevel(Float(level), track: track)
+    frame()
+  }
+
+  func setMuted(_ on: Bool, track: Int) {
+    stage?.setMuted(on, track: track)
+    frame()
+  }
+
+  /// A sound onto a track: the engine's number of a built-in one, or of a pack's that the engine holds.
+  func setSound(_ number: Int, track: Int) {
+    guard let stage = stage else { return }
+    let pack = (slots?.held ?? []).compactMap { $0 }.first { $0.sound == number }?.id ?? ""
+    stage.setSound(number, track: track, pack: pack)
+    owed[track] = nil
+    if track == self.track { sound = number }
     readGrid()
+    frame()
+  }
+
+  func record(track: Int) { stage?.record(track: track) }
+  func undo(track: Int) { stage?.undo(track: track) }
+  func clear(track: Int) { stage?.clear(track: track) }
+  func clearAll() { stage?.clearAll() }
+  func transport(play: Bool) { stage?.transport(play: play) }
+
+  func setTempo(_ beats: Double) {
+    stage?.setTempo(beats)
+    frame()
+  }
+
+  func setClick(_ mode: Int) {
+    stage?.setClick(mode)
+    frame()
+  }
+
+  /// The two pads change places.
+  func swapPads() {
+    stage?.swapPads()
+    frame()
+  }
+
+  /// An instrument into a seat, or into none: it then plays the extra track.
+  func move(_ source: GlowMIDI.Source, to seat: GlowStage.Seat?) {
+    stage?.move(source, to: seat)
+    frame()
   }
 
   func rescan() {
     midi?.rescan()
-    sources = midi?.sources ?? []
+    readSources()
   }
 
-  // MARK: a person's own sounds
+  private func readSources() {
+    sources = midi?.sources ?? []
+    stage?.update(sources)
+    frame()
+  }
+
+  /// While the app can be seen the stage's picture is read thirty times a second; the facts four times, while the
+  /// sheet that shows them is open.
+  private func watch(_ on: Bool) {
+    seen = on
+    frames?.invalidate()
+    frames = nil
+    if on {
+      let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.frame() }
+      RunLoop.main.add(timer, forMode: .common)
+      frames = timer
+      frame()
+    }
+    watchFacts(wantsFacts)
+  }
+
+  /// The sheet with the facts came or went.
+  func watchFacts(_ on: Bool) {
+    wantsFacts = on
+    slow?.invalidate()
+    slow = nil
+    guard on && seen else { return }
+    let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.readFacts() }
+    RunLoop.main.add(timer, forMode: .common)
+    slow = timer
+    readFacts()
+  }
+
+  /// The stage's newest picture: what stands is published when it changed, what moves goes to the views that show it.
+  private func frame() {
+    guard let stage = stage else { return }
+    let all = stage.picture()
+    let still = all.still
+    if still != picture { picture = still }
+    let now = all.live
+    if now != live.now { live.now = now }
+  }
+
+  // MARK: the sheet: a track's sound, a person's own sounds
+
+  /// The track the sheet looks at.
+  func choose(track index: Int) {
+    guard let engine = engine else { return }
+    track = max(0, min(AtelierModel.tracks - 1, index))
+    sound = Int(engine.get(GS_SOUND, track))
+    readGrid()
+  }
+
+  /// A sound onto the track the sheet looks at.
+  func choose(sound index: Int) { setSound(index, track: track) }
 
   /// The folder of zips read again.
   func lookAtLibrary() {
@@ -183,25 +308,21 @@ final class ProofModel: ObservableObject {
     readLibrary()
   }
 
-  /// A sound of a pack onto the track on view: decoded if the engine does not hold it yet.
+  /// A sound of a pack onto the track the sheet looks at: decoded if the engine does not hold it yet.
   func play(_ sound: GlowPackSound) {
     guard let slots = slots, loading == nil else { return }
     let track = self.track
     loading = sound.id
     note = ""
     slots.load(sound) { [weak self] result in
-      guard let self = self, let engine = self.engine else { return }
+      guard let self = self else { return }
       self.loading = nil
       switch result {
       case .failure(let error):
         self.note = "\(sound.name): \(error.localizedDescription)"
       case .success(let number):
         self.readHeld()
-        engine.set(GS_SOUND, track, Float(number))
-        if track == self.track {
-          self.sound = number
-          self.readGrid()
-        }
+        self.setSound(number, track: track)
       }
     }
   }
@@ -209,45 +330,106 @@ final class ProofModel: ObservableObject {
   private func readLibrary() {
     packs = library.packs
     unread = library.unread
+    restore()
   }
 
-  /// What the slots hold, for the sound picker and the library's ticks.
+  /// The pack sounds the tracks had when the app was last open are decoded again and put back, each onto its track
+  /// (a track plays its built-in sound meanwhile). One whose zip has left the folder is passed over.
+  private func restore() {
+    guard let slots = slots, let stage = stage, !owed.isEmpty else { return }
+    let all = packs.flatMap { $0.sounds }
+    let wanted = owed.sorted { $0.key < $1.key }
+    owed = [:]
+    for (track, id) in wanted {
+      guard let sound = all.first(where: { $0.id == id }) else { continue }
+      slots.load(sound) { [weak self] result in
+        // (a person may have given the track another sound while this one was decoded: theirs stays)
+        guard let self = self, case .success(let number) = result, stage.packSounds[track] == id else { return }
+        self.readHeld()
+        self.setSound(number, track: track)
+      }
+    }
+  }
+
+  /// What the slots hold, for the sound pickers and the library's ticks.
   private func readHeld() {
     let all = (slots?.held ?? []).compactMap { $0 }
     held = Set(all.map { $0.id })
     sounds = builtIn + all.map { Choice(id: $0.sound, name: $0.name) }
   }
 
+  /// A pad of the sheet's own grid: it plays the track the sheet looks at.
   func note(on: Bool, note: Int, finger: Int) {
-    engine?.midi(.screen, pad: true, (on ? 0x90 : 0x80) | (finger & 15), note, on ? 100 : 0)
+    if GlowStage.Seat(rawValue: track) != nil {
+      touch(track: track, finger: finger, note: note, on: on)
+    } else {
+      // (the extra track is the selected one: the screen's own notes play it)
+      engine?.midi(.screen, pad: true, (on ? 0x90 : 0x80) | (finger & 15), note, on ? 100 : 0)
+    }
   }
 
   private func readGrid() {
     guard let engine = engine else { return }
-    let g = engine.grid()
+    let g = engine.grid(track: track)
     var rows: [[Pad]] = []
     for row in stride(from: g.side - 1, through: 0, by: -1) {
-      rows.append((0..<g.side).map { Pad(note: engine.gridNote(track: track, column: $0, row: row), fill: g.fills[row * g.side + $0]) })
+      rows.append((0..<g.side).map { Pad(note: g.notes[row * g.side + $0], fill: g.fills[row * g.side + $0]) })
     }
-    grid = rows
+    if rows != grid { grid = rows }
   }
 
-  private func refresh() {
+  private func readFacts() {
     guard let engine = engine else { return }
     engine.pump()
     let r = host.report
     let s = engine.stats
-    facts = [
+    let now = [
       Fact(id: "Sound", value: r.asleep ? "asleep" : r.running ? "running" : "stopped"),
       Fact(id: "Output", value: r.route.isEmpty ? "none" : r.route),
       Fact(id: "Hardware", value: "\(Int(r.sampleRate)) Hz, \(r.bufferFrames) frames (" + String(format: "%.1f", r.bufferMs) + " ms)"),
       Fact(id: "Output latency", value: String(format: "%.1f ms", r.outputLatencyMs)),
-      Fact(id: "Engine", value: "\(Int(engine.sampleRate)) Hz, \(engine.quantum) frames at a time"),
+      Fact(id: "Engine", value: "\(Int(engine.sampleRate)) Hz, \(engine.quantum) frames at a time, \(engine.views) views"),
       Fact(id: "Longest block asked", value: "\(s.longest) frames"),
       Fact(id: "Blocks", value: "\(s.blocks)"),
       Fact(id: "Events played", value: "\(s.events)"),
       Fact(id: "Events dropped", value: "\(s.dropped)"),
       Fact(id: "Your sounds", value: "\(engine.soundBytes / 1_048_576) MB held, room for \((slots?.limit ?? 0) / 1_048_576) MB")
     ]
+    if now != facts { facts = now }
   }
+
+#if DEBUG
+  // MARK: for a picture of the stage where nobody can touch it
+
+  /// CI photographs the stage in a simulator (.github/workflows/apple.yml): ATELIER_SHOT in the launch's environment
+  /// names the state to show. "seated": made-up instruments in the three seats, a loop going round under the left
+  /// pad, a chord held at the keys. A name that ends in "-wide" turns the iPad on its side. Not in a release build.
+  private func shot() {
+    guard let what = ProcessInfo.processInfo.environment["ATELIER_SHOT"], let stage = stage else { return }
+    func after(_ seconds: Double, _ work: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work) }
+    if what.hasSuffix("-wide") { after(0.3) { Device.turnWide() } }
+    guard what.hasPrefix("seated") else { return }
+    midi?.onChange = nil                                // (the made-up list stays)
+    sources = [
+      GlowSource(id: 9001, name: "Lightpad BLOCK", kind: .lightpad, shows: .lit, detail: "our grid", port: 20, serial: "LPMMADEUP0000001"),
+      GlowSource(id: 9002, name: "LUMI Keys BLOCK", kind: .lumi, shows: .lit, detail: "LKB", port: 21, serial: "LKBMADEUP0000001"),
+      GlowSource(id: 9003, name: "Lightpad BLOCK 2", kind: .lightpad, shows: .wait, detail: "loading our grid", port: 22, serial: "LPMMADEUP0000002")
+    ]
+    stage.update(sources)
+    stage.setClick(3)                                   // (no count-in: the loop is laid at once)
+    stage.setTempo(120)                                 // (a bar in two seconds)
+    let drums = stage.picture().strips[0].notes
+    let keys = stage.picture().strips[1].notes
+    guard drums.count >= 4, keys.count >= 12 else { return }
+    after(1.0) { stage.record(track: 0) }
+    for hit in 0..<4 {
+      after(1.1 + 0.5 * Double(hit)) { stage.touch(.left, finger: 1, note: drums[hit], on: true) }
+      after(1.3 + 0.5 * Double(hit)) { stage.touch(.left, finger: 1, note: drums[hit], on: false) }
+    }
+    after(2.9) { stage.record(track: 0) }               // (it closes on its bar)
+    after(3.4) {
+      for (finger, pad) in [0, 7, 9].enumerated() { stage.touch(.keys, finger: 2 + finger, note: keys[pad], on: true) }
+    }
+  }
+#endif
 }

@@ -1,13 +1,15 @@
-// ATELIER for the iPad – the proof screen's views.
+// ATELIER for the iPad – the sheet behind the stage: a track's sound, a person's own sound packs, the MIDI sources
+// and what the device reports.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
-import CoreAudioKit
 import UniformTypeIdentifiers
 import GlowKit
 
-struct ProofView: View {
-  @EnvironmentObject private var model: ProofModel
+struct LibraryView: View {
+  @EnvironmentObject private var model: AtelierModel
+  /// The stage closes the sheet.
+  let done: () -> Void
   @State private var bluetooth = false
   @State private var adding = false
   @State private var removing: GlowPack?
@@ -16,14 +18,16 @@ struct ProofView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 16) {
         HStack {
-          Text("ATELIER").font(.title2.weight(.bold))
+          Text("Sounds and instruments").font(.title2.weight(.bold))
           Spacer()
           Text(model.status).font(.footnote).foregroundStyle(.secondary)
+          Button("Done") { done() }
         }
 
+        // the track a sound goes onto, and that the grid below plays
         Picker("Track", selection: Binding(get: { model.track }, set: { model.choose(track: $0) })) {
-          ForEach(0..<ProofModel.tracks, id: \.self) { index in
-            Text("Track \(index + 1)").tag(index)
+          ForEach(model.picture.strips) { strip in
+            Text(strip.title).tag(strip.track)
           }
         }
         .pickerStyle(.segmented)
@@ -95,7 +99,7 @@ struct ProofView: View {
               HStack {
                 Text(source.name)
                 Spacer()
-                Text(ProofView.word(for: source)).foregroundStyle(source.shows == .lit ? Color.green : Color.secondary)
+                Text(LibraryView.word(for: source)).foregroundStyle(source.shows == .lit ? Color.green : Color.secondary)
               }
               if !source.detail.isEmpty {
                 Text(source.detail).foregroundStyle(.secondary)
@@ -119,6 +123,8 @@ struct ProofView: View {
       }
       .padding()
     }
+    .onAppear { model.watchFacts(true) }
+    .onDisappear { model.watchFacts(false) }
     .sheet(isPresented: $bluetooth, onDismiss: { model.rescan() }) {
       BluetoothMIDI().ignoresSafeArea()
     }
@@ -136,7 +142,7 @@ struct ProofView: View {
   }
 }
 
-extension ProofView {
+extension LibraryView {
   /// What the list says of a source: what it is, and whether its own lights are AFTERGLOW's.
   static func word(for source: GlowMIDI.Source) -> String {
     let what: String
@@ -154,9 +160,9 @@ extension ProofView {
   }
 }
 
-/// A sound of a pack: a tap puts it on the track on view.
+/// A sound of a pack: a tap puts it on the track the sheet looks at.
 struct SoundRow: View {
-  @EnvironmentObject private var model: ProofModel
+  @EnvironmentObject private var model: AtelierModel
   let sound: GlowPackSound
 
   private var colour: Color {
@@ -190,7 +196,7 @@ struct SoundRow: View {
 }
 
 struct PadGrid: View {
-  @EnvironmentObject private var model: ProofModel
+  @EnvironmentObject private var model: AtelierModel
 
   var body: some View {
     VStack(spacing: 6) {
@@ -207,7 +213,7 @@ struct PadGrid: View {
 }
 
 struct PadCell: View {
-  @EnvironmentObject private var model: ProofModel
+  @EnvironmentObject private var model: AtelierModel
   let note: Int
   let finger: Int
   /// 0xRRGGBB, the colour a Lightpad shows for this pad.
@@ -244,13 +250,4 @@ struct PadCell: View {
     down = false
     model.note(on: false, note: held, finger: finger)
   }
-}
-
-/// Apple's own screen for finding and connecting Bluetooth MIDI instruments.
-struct BluetoothMIDI: UIViewControllerRepresentable {
-  func makeUIViewController(context: Context) -> UINavigationController {
-    UINavigationController(rootViewController: CABTMIDICentralViewController())
-  }
-
-  func updateUIViewController(_ controller: UINavigationController, context: Context) {}
 }
