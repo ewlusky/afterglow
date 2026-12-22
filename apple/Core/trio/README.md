@@ -11,7 +11,7 @@ changed in the apps" until it does (`.github/workflows/testflight.yml`; take tha
 
 | File | What |
 |---|---|
-| `trio.h` | the interface: load a preset, notes and MPE touches, render (before the effects, or summed) |
+| `trio.h` | the interface: load a preset, notes and MPE touches, render (with the preset's effects, or the two buses before them) |
 | `trio.c` | voices, oscillators to amp, the way down from twice the rate (an elliptic half-band) |
 | `trio_osc.h` | the oscillator: a rounded step for every corner of the wave, the morph and the sine bend |
 | `trio_move.h` | envelopes, LFOs, ramps, curves, Maths (the same laws as the Strobe2 kind; to be shared) |
@@ -25,8 +25,9 @@ changed in the apps" until it does (`.github/workflows/testflight.yml`; take tha
 
 A constant of the instrument is marked `LAW` in the source with how it was found: "measured" (on the lab's takes of
 made-up presets, with the take named) or "guess" (from the manual's words, or from the Strobe2 kind, until measured).
-The effects after the voices are the shared rack's (`apple/Core/rack`, built apart); `trio_render_buses` gives the
-two buses it takes.
+The effects after the voices are the shared rack's (`apple/Core/rack`, built apart): `trio_render` plays them at the
+voices' rate, before the way down, fed bus A and bus B, with the newest voice's slots and the preset's FX power, chain
+mixes and Parallel switch (statement 49); `trio_render_buses` gives the two buses before them.
 
 The judge that holds TRIO against the original runs on the owner's PC, where the recordings are (they never leave it):
 the lab's made-up presets and their takes, rendered by `tools/trio_render.c` and compared take by take.

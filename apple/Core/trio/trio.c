@@ -9,6 +9,7 @@
 #include "trio_dirt.h"
 #include "trio_dice.h"
 #include "../band/band_seq.h"
+#include "../rack/rack.h"
 
 /* LAW block (code reading, cypher2-q4-answer.md statement 7, found block by block on the White take): the voice looks
  * at what moves once a block of 64 samples at its own rate, and a block is cut short at the start of each buffer the
@@ -206,6 +207,7 @@ struct trio {
   int ntodo; const char *todo[TR_TODO];
   band_seq_set page; band_seq seq; float lane[4];    /* the step page (band_seq.h), and its four lanes at the block's end */
   tr_dirt dirt; int dirt_on; double dl[TR_BLOCK * TR_OS], dr[TR_BLOCK * TR_OS];   /* analogue noise, L and R for the samples under way */
+  rack *fx; int fxon;                               /* the six effects (../rack), at the voices' rate, before the way down */
 };
 
 static double nat(const trio *t, int p, double dom) { (void)t; return tr_nat(p, dom); }
@@ -304,6 +306,8 @@ trio *trio_new(double rate) {
   }
   t->cap = 256;
   for (int b = 0; b < 4; b++) if (!(t->bus[b] = calloc((size_t)t->cap * TR_OS, sizeof(float)))) { trio_free(t); return 0; }
+  if (!(t->fx = rack_new(t->rate * TR_OS))) { trio_free(t); return 0; }
+  rack_tempo(t->fx, t->bpm);
   for (int i = 0; i < TR_MAXV; i++) {
     for (int l = 0; l < 2; l++) tr_lfo_load(&t->v[i].lfo[l]);
     t->v[i].rng = 0x9E3779B9u * (unsigned)(i + 1); voice_dice_load(&t->v[i]); }
@@ -312,10 +316,10 @@ trio *trio_new(double rate) {
   for (int i = 0; i < 5; i++) t->macro[i] = 0;
   return t;
 }
-void trio_free(trio *t) { if (t) { for (int b = 0; b < 4; b++) free(t->bus[b]); free(t); } }
+void trio_free(trio *t) { if (t) { for (int b = 0; b < 4; b++) free(t->bus[b]); rack_free(t->fx); free(t); } }
 void trio_reset(trio *t) {
   for (int i = 0; i < TR_MAXV; i++) { t->v[i].active = 0; t->v[i].held = 0; memset(t->v[i].cut, 0, sizeof t->v[i].cut); }
-  memset(t->dec, 0, sizeof t->dec); t->nheld = 0;
+  memset(t->dec, 0, sizeof t->dec); t->nheld = 0; rack_reset(t->fx);
   t->seq.nnotes = 0; t->seq.nkeys = 0; t->seq.ndown = 0; t->seq.pending = 0;
 }
 int trio_load(trio *t, const char *xml, size_t len) {
@@ -328,6 +332,7 @@ int trio_load(trio *t, const char *xml, size_t len) {
     band_seq_read(&t->page, xml, len); band_seq_init(&t->seq, t->rate);
     for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
     t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t); t->fresh = 1;
+    t->fxon = rack_load(t->fx, xml, len) == 0; rack_tempo(t->fx, t->bpm);
     for (int i = 0; i < 5; i++) t->macro[i] = (float)tr_clamp(t->nat0[M[i]], 0, 1);
     for (int i = 0; i < TR_MAXV; i++) { voice_dice_load(&t->v[i]); memset(t->v[i].osc, 0, sizeof t->v[i].osc); }
     /* LAW dice (statement 10): every LFO's counter is set when the engine loads, and never again; voice 1's LFOs run
@@ -346,7 +351,7 @@ int trio_unknown(const trio *t) { return t->patch.nunknown; }
 const char *trio_unknown_name(const trio *t, int i) { return i >= 0 && i < t->patch.nunknown && i < TR_UNKNOWN ? t->patch.unknown[i] : ""; }
 int trio_todo(const trio *t) { return t->ntodo; }
 const char *trio_todo_name(const trio *t, int i) { return i >= 0 && i < t->ntodo && i < TR_TODO ? t->todo[i] : ""; }
-void trio_tempo(trio *t, double bpm) { if (bpm >= 20 && bpm <= 999) { t->bpm = bpm; retempo(t); } }
+void trio_tempo(trio *t, double bpm) { if (bpm >= 20 && bpm <= 999) { t->bpm = bpm; retempo(t); rack_tempo(t->fx, bpm); } }
 void trio_macro(trio *t, int i, double v) { if (i >= 0 && i < 5) t->macro[i] = (float)tr_clamp(v, 0, 1); }
 double trio_macro_get(const trio *t, int i) { return i >= 0 && i < 5 ? t->macro[i] : 0; }
 void trio_press(trio *t, int ch, double v) { t->ch[ch & 15].press = (float)tr_clamp(v, 0, 1); }
@@ -798,9 +803,23 @@ static int block_len(const trio *t, int cut) {
   if (at - t->song < n) n = (int)(at - t->song);
   return n < cut ? n : cut;
 }
+/* what the synth tells its effects (statement 49): its own effect controls and the slots of its newest voice; with none
+   sounding, the preset's own settings and every slot at 0 */
+static void fx_look(trio *t) {
+  const tr_voice *nv = 0; const double *V; rack_ctl c;
+  for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active && (!nv || t->v[i].born > nv->born)) nv = &t->v[i];
+  V = nv ? nv->val : t->nat0;
+  rack_ctl_init(&c);
+  c.power = (float)V[P_GlobalFxPower];
+  for (int i = 0; i < RACK_PLACES; i++) c.place[i] = (float)V[P_FxPower1 + i];
+  c.mix[0] = (float)V[P_FxLevel1]; c.mix[1] = (float)V[P_FxLevel2];
+  c.parallel = V[P_AuxMode1] >= 0.5; c.nslots = TR_SLOTS;
+  for (int i = 0; i < TR_SLOTS && i < RACK_SLOTS; i++) c.slot[i] = nv ? nv->slot[i] : 0;
+  rack_set(t->fx, &c);
+}
 /* up to room frames (at most 64) of the four buses, within the block under way or a new one; cut: frames to the next
- * cut. Returns the frames made */
-static int run(trio *t, float *const out[4], int room, int cut) {
+ * cut; fx: through the effects (A and B come out summed in A). Returns the frames made */
+static int run(trio *t, float *const out[4], int room, int cut, int fx) {
   int n, n2;
   if (t->phase == 0) {
     double dt;
@@ -831,6 +850,7 @@ static int run(trio *t, float *const out[4], int room, int cut) {
         v->dleft = v->dm < LAW_DIRT_KEEP ? (long)(LAW_DIRT_TAIL * t->rate * TR_OS) : -1;
       }
     }
+    if (fx && t->fxon) fx_look(t);
     if (t->dirt_on) {
       /* LAW dirt (statement 6): the amp lets the noise in only in a block where its gain stands still (moving by no more
          than 0.000001 a step), silence too, and it looks at four voices together; the hum starts its turn again */
@@ -871,6 +891,10 @@ static int run(trio *t, float *const out[4], int room, int cut) {
       if (m < 1e-9) memset(&t->dec[b], 0, sizeof t->dec[b]);
     }
   }
+  if (fx && t->fxon) {                                  /* the effects, at the voices' rate, before the way down */
+    rack_render(t->fx, t->bus[0], t->bus[1], t->bus[2], t->bus[3], t->bus[0], t->bus[1], n2);
+    memset(t->bus[2], 0, sizeof(float) * (size_t)n2); memset(t->bus[3], 0, sizeof(float) * (size_t)n2);
+  }
   for (int b = 0; b < 4; b++) {
     float *o = out[b], *x = t->bus[b];
     for (int s = 0; s < n; s++) o[s] = dec_run(&t->dec[b], x[2 * s], x[2 * s + 1]);
@@ -882,14 +906,14 @@ static int run(trio *t, float *const out[4], int room, int cut) {
 void trio_render_buses(trio *t, float *al, float *ar, float *bl, float *br, int frames) {
   for (int done = 0; done < frames; ) {
     float *o[4] = { al + done, ar + done, bl + done, br + done };
-    done += run(t, o, frames - done < 64 ? frames - done : 64, frames - done);
+    done += run(t, o, frames - done < 64 ? frames - done : 64, frames - done, 0);
   }
   t->phase = 0;                                         /* the end of what was asked for is a cut */
 }
 static int render(trio *t, float *left, float *right, int frames, int one) {
   float a[4][64], *o[4] = { a[0], a[1], a[2], a[3] }, mv = (float)tr_clamp(t->nat0[P_MasterVolume], 0, 100); int done = 0;
   while (done < frames) {
-    int n = run(t, o, frames - done < 64 ? frames - done : 64, frames - done);
+    int n = run(t, o, frames - done < 64 ? frames - done : 64, frames - done, 1);
     for (int s = 0; s < n; s++) { left[done + s] = mv * (a[0][s] + a[2][s]); right[done + s] = mv * (a[1][s] + a[3][s]); }
     done += n;
     if (one && t->phase == 0) return done;

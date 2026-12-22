@@ -27,7 +27,7 @@ void trio_macro(trio *t, int i, double v);                      /* 0..4: P1, P2,
 double trio_macro_get(const trio *t, int i);
 /* the sound before the effects: what the voices send to effects bus A and to bus B, at the output rate */
 void trio_render_buses(trio *t, float *al, float *ar, float *bl, float *br, int frames);
-/* the same with no effects behind it: A and B summed and the master volume applied */
+/* the sound as heard: A and B through the preset's effects (apple/Core/rack), then the master volume */
 void trio_render(trio *t, float *left, float *right, int frames);
 /* The voice looks at what moves once a block (64 samples at its own rate), and a block ends at the end of each call
  * above: call them for each buffer the host asks for, split only at note events, as the original's blocks are cut at

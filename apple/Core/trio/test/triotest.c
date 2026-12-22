@@ -529,6 +529,30 @@ int main(void) {
       for (int i = b; i < (int)(1.5 * RATE); i++) if (x[i] != 0) last = i - b;
       check(fabs(1000.0 * last / RATE - 63.4) < 2, "at Level 10 % a quiet voice's noise stops (theirs 63.4 ms after the key)", "LAW dirt tail", 1000.0 * last / RATE); }
   }
+  /* the effects behind the voice (statement 49, ../rack): a Gain at -6.02 dB in place 1 halves what is heard; with
+   * GlobalFxPower off, or before the effects (trio_render_buses), the sound is the voice's own */
+  {
+    static float d[RATE * 2], g[RATE * 2], o[RATE * 2], al[RATE * 2], ar[RATE * 2], bl[RATE * 2], br[RATE * 2], r[RATE * 2];
+    static char fx[20000]; const char *FX = "<VObjectArray name=\"EffectNodes\">\n<NodeStringState effect_name=\"Gain\" effect_class=\"VAmpGainS\">\n"
+      "<EffectParamTuple name=\"Amp\" val=\"-6.0206 dB\" />\n</NodeStringState>\n</VObjectArray>\n";
+    double half = 0, off = 0, pre = 0;
+    for (int w = 0; w < 4; w++) {
+      char *xml = preset(w == 2 ? "GlobalFxPower=0;FxPower1=1" : "GlobalFxPower=1;FxPower1=1"); char *end = strstr(xml, "</SynthPreset>"); trio *t = trio_new(RATE);
+      snprintf(fx, sizeof fx, "%.*s%s%s", (int)(end - xml), xml, w ? FX : "", end);
+      if (!t || trio_load(t, fx, strlen(fx))) { printf("FAIL the effects preset did not load\n"); exit(1); }
+      trio_note_on(t, 1, 69, 1);
+      if (w == 3) { trio_render_buses(t, al, ar, bl, br, RATE); for (int i = 0; i < RATE; i++) o[i] = al[i] + bl[i]; }
+      else trio_render(t, w == 0 ? d : w == 1 ? g : o, r, RATE);
+      trio_free(t);
+      for (int i = 0; i < RATE; i++) {
+        if (w == 1) half = fmax(half, fabs(g[i] - 0.5 * d[i]));
+        if (w == 2) off = fmax(off, fabs(o[i] - d[i]));
+        if (w == 3) pre = fmax(pre, fabs(o[i] - d[i]));
+      }
+    }
+    check(half < 1e-5, "the effects: a Gain at -6.02 dB behind the voice halves it", "statement 49", half);
+    check(off == 0 && pre < 1e-6, "the effects: none with GlobalFxPower off, none before them", "statement 49", fmax(off, pre));
+  }
   /* other rates play the same note */
   {
     trio *t = trio_new(48000); const char *xml = preset(""); static float l[48000], r[48000]; double re = 0, im = 0;

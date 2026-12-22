@@ -52,4 +52,4 @@ player's song stands at beat 1 at a take's first frame.
 halves the sound, the sound is the same however the blocks are cut, a delay rings out into `rack_quiet`, and every cut
 of the file is read or refused (solotest's damaged-numbers check runs the effects too). A setting past its control's
 way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps its
-echoes for when it comes back. SOLO plays RACK since 22 Dec; TRIO doesn't yet. Not built into an app yet.
+echoes for when it comes back. SOLO and TRIO play RACK since 22 Dec. Not built into an app yet.
