@@ -3,9 +3,8 @@
  * only, our own code). Every number marked LAW was fitted on the lab's group `filter`: a saw at key 24 through each
  * kind and mode at many resonances and nine cutoffs, held against the same saw with the filter off, each mode's gain at
  * the saw's 600 overtones fitted by an analog model to 0.04-0.5 dB rms below 14 kHz.
- * Later groups (`drive`, `ring`, `comb`) gave the bends, the rings past 100 % and the comb. Not yet in: Fat's
- * high-pass, peak and notch modes and its ring past 100 % (theirs does not ring on its own at 110 % with almost
- * nothing going in, ours does), the comb's other modes. */
+ * Later groups (`drive`, `ring`, `comb`) gave the bends, the rings past 100 % and the comb; the Fat filter is the code
+ * reader's (trio-lab `questions/cypher2-q1-answer.md`). Not yet in: the comb's L and H modes (guessed). */
 #ifndef TRIO_FILTER_H
 #define TRIO_FILTER_H
 #include "trio_int.h"

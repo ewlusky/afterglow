@@ -5,6 +5,7 @@
 #include "trio_osc.h"
 #include "trio_move.h"
 #include "trio_filter.h"
+#include "trio_shaper.h"
 
 #define TR_CTL 8                /* output frames between two looks at what moves (LAW control rate: not measured) */
 #define TR_MAXV 32
@@ -71,7 +72,8 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #define LAW_FM_N 5.25
 #endif
 /* LAW start (statement 7, measured on 40 takes): every oscillator's wave stands one full size low (a saw runs -2..0 in
- * the units where its size is 1) and is cut by a slow one-pole low cut of its own (0.165 Hz, time constant about 1 s),
+ * the units where its size is 1) and is cut by a slow one-pole low cut of its own (0.1637 Hz, time constant 0.972 s, as the shapers' folds
+ * settle it: the code reader's fit),
  * which starts from rest only the first time a voice ever sounds after a load; later notes of the same voice find it
  * settled and show no step (lab `onset/saw reset off`). LAW cut after (`shaper`: a sine driven hard into any shaper
  * comes out as a pulse whose width follows the oscillator's offset, -1 e^(-t / 1.01 s) of its size from the note's
@@ -89,7 +91,7 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #define LAW_LOWCUT1 2.5
 #endif
 #ifndef LAW_LOWCUT2
-#define LAW_LOWCUT2 0.165
+#define LAW_LOWCUT2 0.1637
 #endif
 /* LAW wait (measured on `pitch/keys`, `osc/same 1`, `amp/chord`): with Reset on, the waves stand still at their start
  * for a moment after the amp has begun: 8.9 samples at 44.1 kHz on every key from 36 to 96, 16.7 on the first note
@@ -153,6 +155,7 @@ typedef struct {
   float last[3], gO[3], gH[3], gN[3], ringk[3], lev1[3], lev2[3], pink[3][3];
   double cut[3][2];             /* each oscillator's own slow low cut (LAW start; [k][1]), at rest only before the voice's first note */
   double pcut[2];               /* the 2.5 Hz cut after each path (LAW cut after) */
+  tr_shp shp[2];                /* each path's shaper (LAW shapers) */
   double wait;                  /* voice-rate samples the waves still stand at their start (LAW wait) */
   float fm12, fm13, fm23, wm32, sync2, sync3;
   float pl[3];                  /* each oscillator's blended wave, before the shift and the cuts: what FM and WM take */
@@ -211,11 +214,8 @@ static void what_is_missing(trio *t) {
   for (int f = 0; f < 2; f++) {
     if (b[f ? P_Filt2Pwr : P_Filt1Pwr].v == 0) continue;
     { int kind = (int)b[f ? P_Filt2Mode : P_Filt1Mode].v / FM_PER;
-      if (kind == FT_COMB && (int)b[f ? P_Filt2Mode : P_Filt1Mode].v % 4 != 1) todo(t, "the comb's plain, L and H modes (guessed)");
-      if (kind == FT_FAT && (int)b[f ? P_Filt2Mode : P_Filt1Mode].v % FM_PER >= FM_H2) todo(t, "the Fat filter's high-pass, peak and notch");
-      if (kind == FT_FAT && b[f ? P_Filt2Res : P_Filt1Res].v > 1) todo(t, "the Fat filter's hard ring (resonance past 100 %)"); }
+      if (kind == FT_COMB && (int)b[f ? P_Filt2Mode : P_Filt1Mode].v % 4 >= 2) todo(t, "the comb's L and H modes (guessed)"); }
   }
-  if (b[P_Shpr1Pwr].v != 0 || b[P_Shpr2Pwr].v != 0) todo(t, "shaper");
   if (b[P_AnalogNoise].v > 0) todo(t, "analogue noise");
   if (b[P_FiltSpread].v != 0) todo(t, "filter width");
   for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
@@ -454,6 +454,11 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
       v->gl[p] = l; v->gr[p] = r;
       v->dry[p] = fader(V[p ? P_Mix2Dry : P_Mix1Dry]); v->wet[p] = fader(V[p ? P_Mix2Wet : P_Mix1Wet]);
       v->toB[p] = (float)tr_clamp(V[p ? P_Mix2Route : P_Mix1Route], 0, 1);
+      /* LAW shapers (trio_shaper.h): shaper 1 in path 1, shaper 2 in path 2, the K types' tilt and the folds' split
+       * following the key's own frequency */
+      tr_shp_set(&v->shp[p], V[q ? P_Shpr2Pwr : P_Shpr1Pwr] != 0, V[q ? P_Shpr2Post : P_Shpr1Post] != 0,
+                 (int)V[q ? P_Shpr2Type : P_Shpr1Type], V[q ? P_Shpr2Drive : P_Shpr1Drive], V[q ? P_Shpr2Lp : P_Shpr1Lp],
+                 tune * pow(2, (v->keynow - 60) / 12), osr, jump ? 0 : n);
     }
     v->route = (int)V[P_FiltRouting];
   }
@@ -462,6 +467,16 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
 static inline float pink_run(float *s, float w) {      /* white into pink, three poles (P. Kellet's fit) */
   s[0] = 0.99765f * s[0] + w * 0.0990460f; s[1] = 0.96300f * s[1] + w * 0.2965164f; s[2] = 0.57000f * s[2] + w * 1.0526913f;
   return (s[0] + s[1] + s[2] + w * 0.1848f) * 0.25f;
+}
+
+/* one path: its shaper before the filter (Post off), the filter (a filter switched off passes the sound), its shaper
+ * after the filter (Post on) */
+static inline float path_run(tr_voice *v, int p, float x) {
+  double y = x; tr_shp *sh = &v->shp[p];
+  if (sh->on && !sh->post) y = tr_shp_run(sh, y);
+  if (v->fon[p]) y = tr_filt_run(&v->filt[p], y);
+  if (sh->on && sh->post) y = tr_shp_run(sh, y);
+  return (float)y;
 }
 
 /* n voice-rate samples of one voice, added to the four buses (A left, A right, B left, B right) */
@@ -507,17 +522,16 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
     x[0] = v->lev1[0] * o[0] + v->lev1[1] * o[1] + v->lev1[2] * o[2];
     x[1] = v->lev2[0] * o[0] + v->lev2[1] * o[1] + v->lev2[2] * o[2];
     {
-      /* LAW paths (statements 21 and 29; the shaper is not in yet): each path's filter, side by side (1+2), the second
-       * turned over (1-2), or one into the other (1>2, 2>1); a filter switched off passes the sound. The tap "pre" is
-       * what enters a path, "post" what leaves it (what the taps carry in one-into-the-other is a guess) */
+      /* LAW paths (statements 21 and 29): each path (its shaper and filter, path_run), side by side (1+2), the second
+       * turned over (1-2), or one into the other (1>2, 2>1). The tap "pre" is what enters a path, "post" what leaves it (what the taps carry in one-into-the-other is a guess) */
       int R = v->route;
       for (int p = 0; p < 2; p++) if (v->ffm[p] != 0 && v->fon[p]) tr_filt_move(&v->filt[p], ffm_move(v->ffm[p], v->pl[2]));
       if (R == 3) {
-        post[1] = v->fon[1] ? (float)tr_filt_run(&v->filt[1], x[1]) : x[1]; pre[1] = x[1];
-        pre[0] = x[0] + post[1]; post[0] = v->fon[0] ? (float)tr_filt_run(&v->filt[0], pre[0]) : pre[0];
+        post[1] = path_run(v, 1, x[1]); pre[1] = x[1];
+        pre[0] = x[0] + post[1]; post[0] = path_run(v, 0, pre[0]);
       } else {
-        post[0] = v->fon[0] ? (float)tr_filt_run(&v->filt[0], x[0]) : x[0]; pre[0] = x[0];
-        pre[1] = R == 2 ? x[1] + post[0] : x[1]; post[1] = v->fon[1] ? (float)tr_filt_run(&v->filt[1], pre[1]) : pre[1];
+        post[0] = path_run(v, 0, x[0]); pre[0] = x[0];
+        pre[1] = R == 2 ? x[1] + post[0] : x[1]; post[1] = path_run(v, 1, pre[1]);
         if (R == 1) post[1] = -post[1];
       }
     }

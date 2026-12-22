@@ -7,6 +7,7 @@
 #include "../trio_int.h"
 #include "../trio_move.h"
 #include "../trio_filter.h"
+#include "../trio_shaper.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -231,6 +232,30 @@ int main(void) {
         }
       }
       check(worst < 0.0001, "Fat gives the code reader's numbers (L4, H2, N4, B4)", "LAW fat", worst); }
+    /* the nine shapers give the code reader's numbers (trio-lab `questions/cypher2-q2-answer.md`): 0.5 sin(2 pi n / 100)
+     * - 0.25 in from n = 0, key 261.6256 Hz, at 88.2 kHz from rest, in the original's unit; samples 0, 1, 10, 25, 75,
+     * 500, 1000 */
+    { static const struct { int type; double db, tone, v[7]; } T[] = {
+        { SH_DIODE, 6, 2000, { -0.0580, -0.1019, -0.0840, 0.3276, -0.8060, -0.6343, -0.6343 } },
+        { SH_OTA, 0, 20000, { -0.1420, -0.1665, 0.0352, 0.1868, -0.2083, -0.1897, -0.1897 } },
+        { SH_OPAMP, 12, 20000, { -0.7463, -0.8405, 0.1416, 0.9815, -0.9950, -0.9857, -0.9857 } },
+        { SH_HALFRECT, 6, 5000, { -0.0298, -0.0507, 0.0019, 0.4737, -0.0995, -0.0995, -0.0995 } },
+        { SH_DIODK, 6, 5000, { -0.7281, -0.6020, 0.3078, 0.3793, -0.1681, 0.3004, 0.3004 } },
+        { SH_RECTK, 0, 100, { -0.0383, -0.0404, 0.0001, 0.1422, -0.0435, -0.1277, -0.1277 } },
+        { SH_FOLDTK, 18, 600, { -0.2445, -0.2242, -0.2114, 0.4271, -0.1121, 0.6001, 0.6001 } },
+        { SH_FOLDSK, 18, 2000, { -0.3376, -0.3050, -0.3496, 0.8246, 0.0856, 0.5353, 0.5353 } },
+        { SH_SOFTK, 12, 600, { -0.1555, -0.1474, 0.0307, 0.1733, -0.3444, -0.4803, -0.4803 } } };
+      static const int at[7] = { 0, 1, 10, 25, 75, 500, 1000 };
+      double worst = 0;
+      for (int r = 0; r < 9; r++) {
+        tr_shp sh; memset(&sh, 0, sizeof sh);
+        tr_shp_set(&sh, 1, 0, T[r].type, pow(10, T[r].db / 20), T[r].tone, 261.6256, 88200, 0); tr_shp_reset(&sh);
+        for (int n = 0, j = 0; n <= 1000; n++) {
+          double y = tr_shp_run0(&sh, 0.5 * sin(2 * TR_PI * n / 100) - 0.25);
+          if (n == at[j]) { if (fabs(y - T[r].v[j]) > worst) worst = fabs(y - T[r].v[j]); j++; }
+        }
+      }
+      check(worst < 0.0001, "the nine shapers give the code reader's numbers", "LAW shapers", worst); }
     /* the comb +VeD at Res 75 %, tuned to 523 Hz, at Drive -30 dB (below its bend, as the lab's takes): +6.84 dB on its
      * pitch, -4.44 dB half way to the next peak (784 Hz), each less the 30 dB, as H = C L z / (1 - g C L z) gives with
      * the law's numbers (g = 1.06 x 0.75^2) */
