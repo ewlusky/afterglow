@@ -64,6 +64,13 @@ detector both fall 54.4 dB in the written Release. The ring modulator's wave is 
 song's start; the frequency shifter moves a tone by C4 x (2^(st/12) - 1) Hz either way and keeps a mirror line 3.7 dB
 under it.
 
+The Chorus is read the same way, more finely: each falling edge of the saw is a click, deconvolved by the dry
+take's own edge, so every 30 ms shows four lines round 15 ms beside half the input. The four share one sine at Freq,
+a quarter turn apart, swinging 0.93 ms x (Depth / 50)^3 on the song's clock, and each drifts on a straight glide to a
+new goal every three turns, never under 15 ms less twice the swing. The goals are the same at every Freq and in every
+take (not chance); the first four of each line are as measured, later ones come from our own generator. One fit puts
+every line within 0.015 ms over three Freqs; the group nulls at -37 dB (Depth 0 exact).
+
 TinCanVerb's click answers, deconvolved by the dry take, give it away as Jezar's Freeverb (public domain): each side
 alone, eight combs with a one-pole in each loop, then four Schroeder all-passes, Freeverb's lengths (+23 on the
 right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the combs; Squeeze draws the combs toward

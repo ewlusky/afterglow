@@ -172,6 +172,16 @@ static void laws(void) {
     check(fabs(ol[0] / 0.3838 - 0.125) < 1e-3, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
+  /* Chorus at Depth 0: half the click at once on its own side, then all of it 15 ms later on both sides (the four
+   * lines meet at 15 ms; a left click reaches the right through the lines alone) */
+  {
+    int n = (int)(0.05 * rate); float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    rack *r = with(rate, "Chorus", "VChorusS", "Depth=0 %"); int at = (int)lround(0.015 * rate);
+    l[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    snprintf(what, sizeof what, "Chorus Depth 0: the click at 0.5 (%.4f), right silent (%.4f), then 0.5 a side 15 ms later (%.4f, %.4f)", ol[0], orr[0], ol[at], orr[at]);
+    check(fabs(ol[0] - 0.5) < 1e-6 && fabs(orr[0]) < 1e-6 && fabs(ol[at] - 0.5) < 1e-4 && fabs(orr[at] - 0.5) < 1e-4, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
   /* the shifter's quarter turn (Niemitalo's eight numbers): within a degree of 90 from 0.002 to 0.49 of the rate */
   {
     double worst = 0, low = 1e9, high = 0;

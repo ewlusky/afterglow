@@ -6,6 +6,7 @@
  * The rest is first form from the manual and from the published designs named at each kind, and says LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
+#include <stdint.h>
 
 #define WET { "WetMix", RK_PCT, RT_LIN, 0, 100, 100, NULL }
 #define ONOFF(n, d) { n, RK_ONOFF, RT_STEP, 0, 1, d, NULL }
@@ -125,27 +126,59 @@ static void amber_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N, amber_start, amber_set, amber_run, 0 };
 
 /* ================================================================= Chorus ==================================== */
-/* A swept line beside the input, one a side. One take (1 Hz, Depth 50 %): each side is two equal parts of about 0.64
- * (left) that cancel fully at times, and the line swings by nearly 5 ms. LAW: the line's middle, the sides' quarter
- * turn, what Spread does. */
+/* Half the input on its own side, and four lines round 15 ms fed from the middle of the input ((L + R) / 2), each
+ * swept by the one sine at Freq a quarter turn after the last and drifting slowly on its own. Measured 22 Dec 2026 on
+ * its saw takes (each falling edge of a 33 Hz saw read as a click, 130 a take, at Freq 0.5, 1, 2 Hz and Depth 25, 50,
+ * 100 %; one shared fit puts every line within 0.015 ms):
+ *   delay = 15 ms - A sin(2 pi Freq t + k pi/2) + 2 A drift, never under 15 ms - 2 A; A = 0.93 ms x (Depth / 50)^3
+ *   (0.116 ms at 25 %, 7.4 at 100 %); t the song's time when the sound leaves the line (the sine at its middle going
+ *   down at song time 0, with every Freq);
+ *   drift: a straight glide to a new goal between -1 and 1 every three turns of the sine; the same goals at every
+ *   Freq and every take (not chance), the first four as measured, later ones from our own generator (LAW);
+ *   sides (Spread s): line 0 L 1/4 (1 + s) R 1/4 (1 - s), line 2 the mirror; line 1 L 1/4 (1 + s/2) R 1/4 (1 - s/2),
+ *   line 3 the mirror (1/2, 3/8, 1/8 at 100 %, all 1/4 at 0 %); a left-only input is heard on both sides. */
 enum { H_WET, H_FREQ, H_DEPTH, H_SPREAD, H_N };
 static const rk_ctl chorus_ctl[H_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 1, NULL }, PCT("Depth", 50), PCT("Spread", 100) };
-typedef struct { rk_dl d[2]; double ph, inc, depth, spread; } chorus_st;
+#ifndef CH_MID
+#define CH_MID 15.0          /* ms */
+#endif
+#ifndef CH_SWING
+#define CH_SWING 0.93        /* ms at Depth 50 % */
+#endif
+#ifndef CH_PLACE
+#define CH_PLACE -0.0187     /* the sine's place at song time 0, beyond its own going down (rad) */
+#endif
+#define CH_GOALS 4
+static const float ch_goal[4][CH_GOALS] = { { 0.192f, 0.682f, -0.474f, -0.846f }, { 0.393f, -0.995f, -0.841f, -0.837f },
+                                            { 0.996f, 0.196f, 0.345f, -0.779f }, { -0.848f, -0.780f, -0.180f, -0.358f } };
+static double ch_goal_at(int k, long n) {
+  if (n < 0) n = 0;
+  if (n < CH_GOALS) return ch_goal[k][n];
+  uint32_t h = (uint32_t)n * 2654435761u ^ (uint32_t)(k + 1) * 2246822519u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+  return (h & 0xffffff) / (double)0x800000 - 1.0;
+}
+typedef struct { rk_dl d; double t, f, swing, g[4][2]; int placed; } chorus_st;
 RK_FITS(chorus_st);
 static void chorus_set(rk_place *p) {
-  chorus_st *s = RK_ST_OF(chorus_st, p);
-  s->inc = rk_clamp(p->v[H_FREQ], 0.001, 20) / p->rate; s->depth = rk_clamp(p->v[H_DEPTH] / 100.0, 0, 1); s->spread = rk_clamp(p->v[H_SPREAD] / 100.0, 0, 1);
+  chorus_st *s = RK_ST_OF(chorus_st, p); double sp = rk_clamp(p->v[H_SPREAD] / 100.0, 0, 1), dp = rk_clamp(p->v[H_DEPTH] / 50.0, 0, 2);
+  static const double lean[4] = { 1.0, 0.5, -1.0, -0.5 };
+  s->f = rk_clamp(p->v[H_FREQ], 0.001, 20); s->swing = CH_SWING * dp * dp * dp;
+  for (int k = 0; k < 4; k++) { s->g[k][0] = 0.25 * (1.0 + lean[k] * sp); s->g[k][1] = 0.25 * (1.0 - lean[k] * sp); }
 }
-static void chorus_start(rk_place *p) { chorus_st *s = RK_ST_OF(chorus_st, p); line_take(p, &s->d[0], 0.06); line_take(p, &s->d[1], 0.06); chorus_set(p); }
+static void chorus_start(rk_place *p) { chorus_st *s = RK_ST_OF(chorus_st, p); line_take(p, &s->d, 0.035); s->placed = 0; chorus_set(p); }
 static void chorus_run(rk_place *p, float *l, float *r, int n) {
-  chorus_st *s = RK_ST_OF(chorus_st, p); double ms = p->rate / 1000.0;
-  for (int i = 0; i < n; i++) {
-    double ph = turn(&s->ph, s->inc), a, b, mid, side;
-    rk_dl_put(&s->d[0], l[i]); rk_dl_put(&s->d[1], r[i]);
-    a = rk_dl_herm(&s->d[0], (8.0 + 4.8 * s->depth * sin(TWO_PI * ph)) * ms);
-    b = rk_dl_herm(&s->d[1], (8.0 + 4.8 * s->depth * sin(TWO_PI * (ph + 0.25))) * ms);
-    mid = 0.5 * (a + b); side = 0.5 * (a - b) * s->spread;
-    l[i] = (float)(0.64 * (l[i] + mid + side)); r[i] = (float)(0.64 * (r[i] + mid - side));
+  chorus_st *s = RK_ST_OF(chorus_st, p); double fr = p->rate / 1000.0, dt = 1.0 / p->rate, a = s->swing, low = fmax(CH_MID - 2.0 * a, 0.05);
+  if (p->jumped || !s->placed) { s->t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; s->placed = 1; }
+  for (int i = 0; i < n; i++) {   /* the wave read when the sound leaves the line (reading it earlier judged worse) */
+    double th = TWO_PI * fmod(s->f * s->t, 1.0) + CH_PLACE, sn = sin(th), cs = cos(th), wave[4] = { sn, cs, -sn, -cs };
+    double seg = s->f * s->t / 3.0; long m = (long)floor(seg); double fm = seg - (double)m, ol = 0.5 * l[i], orr = 0.5 * r[i];
+    rk_dl_put(&s->d, 0.5f * (l[i] + r[i]));
+    for (int k = 0; k < 4; k++) {
+      double drift = ch_goal_at(k, m) * (1.0 - fm) + ch_goal_at(k, m + 1) * fm;
+      double d = CH_MID - a * wave[k] + 2.0 * a * drift, y = rk_dl_herm(&s->d, (d < low ? low : d) * fr + 1.0);   /* + 1: the frame just put is 1 back */
+      ol += s->g[k][0] * y; orr += s->g[k][1] * y;
+    }
+    l[i] = (float)ol; r[i] = (float)orr; s->t += dt;
   }
 }
 const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start, chorus_set, chorus_run, 0 };
