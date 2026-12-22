@@ -1346,6 +1346,27 @@ static float ec_time, ec_lp[2], ec_z, ec_prev[2];
 static int16_t rv_buf[AG_ROOM_N] AG_BIG; static int rv_off[RVN], rv_len[RVN], rv_pos[RVN], rv_quiet = AG_ROOM_N;
 static float rv_lp[RVN], rv_z, rv_prev[2];
 static float ap_buf[2][256]; static int ap_len[2], ap_pos[2];
+#ifdef AG_ROOM_DENSE
+/* (AG_ROOM_DENSE, ag_prm.dense) The room's lines are fed one signal, so for its first 150 ms it answers a click with
+   separate echoes: grain on drums and plucks (measured: noisier-handoff lib/judge/room.py). With the switch on, the two
+   all-passes give way to a diffuser as Signalsmith's "Let's write a reverb" describes one, written here from the idea:
+   the signal goes out to the eight lines through DFS steps, each a delay of its own for every channel, some channels
+   turned over, and all eight mixed so that each hears every other (a Hadamard matrix). The delays' range halves from
+   step to step; DF_MS is the first step's. Every step multiplies the echoes by eight: after four the lines are fed
+   noise that is as dense as noise can be. It adds and loses no energy, so the room's level and length stay. */
+#define DFS 4
+#define DF_MS 16.0f
+#define DF_N 2048                                          /* a channel's four lines, up to 96 kHz */
+static float df_buf[RVN][DF_N]; static int df_off[DFS][RVN], df_len[DFS][RVN], df_pos[DFS][RVN], df_was;
+static uint8_t df_turn[DFS];
+static inline void df_mix(float *d)                        /* eight channels, each into all: H8 / sqrt(8) */
+{
+  for (int h = 1; h < RVN; h <<= 1)
+    for (int i = 0; i < RVN; i += h << 1)
+      for (int j = i; j < i + h; j++) { float a = d[j], b = d[j + h]; d[j] = a + b; d[j + h] = a - b; }
+  for (int a = 0; a < RVN; a++) d[a] *= 0.35355339f;
+}
+#endif
 static float dc_x[2], dc_y[2];                            /* the output's DC blocker */
 /* The built-in speaker (measured on Evan's FM-1, 12-10/11, RØDE NT1 at 15 cm): it plays the left channel only, nothing
    under about 280 Hz (-22 dB at 300 Hz, -8 dB at 400 Hz), and rings at 560-700 Hz (+9 dB at 576 Hz). With ag_prm.speaker
@@ -1388,6 +1409,25 @@ void ag_engine_init(float sr)
     if (off + l > AG_ROOM_N - 9 * (RVN - 1 - i)) l = AG_ROOM_N - 9 * (RVN - 1 - i) - off;
     rv_off[i] = off; rv_len[i] = l; rv_pos[i] = 0; off += l;
   }
+#ifdef AG_ROOM_DENSE
+  {                                                        /* each channel a part of the step's range for itself, at a
+                                                              place in it that a fixed scramble chose */
+    uint32_t rnd = 0x2545F491u; int at[RVN] = { 0 };
+    float range = DF_MS * 0.001f * sr * 0.5f;
+    for (int st = 0; st < DFS; st++, range *= 0.5f) {
+      rnd = rnd * 1664525u + 1013904223u; df_turn[st] = (uint8_t)(rnd >> 24);
+      for (int a = 0; a < RVN; a++) {
+        rnd = rnd * 1664525u + 1013904223u;
+        int part = (a * 5 + st * 3) & 7;                   /* (another channel has the shortest in every step) */
+        int l = 1 + (int)(range * ((float)part + (float)(rnd >> 8) * (1.0f / 16777216.0f)) * (1.0f / RVN));
+        if (at[a] + l > DF_N) l = DF_N - at[a];
+        if (l < 1) l = 1;                                  /* (cannot be: DF_N holds 96 kHz) */
+        df_off[st][a] = at[a]; df_len[st][a] = l; df_pos[st][a] = 0; at[a] += l;
+      }
+    }
+    df_was = 0;
+  }
+#endif
   ap_len[0] = (int)(142 * sr * (0.5f / 48000.0f)); ap_len[1] = (int)(379 * sr * (0.5f / 48000.0f));
   for (int i = 0; i < 2; i++) { if (ap_len[i] > 250) ap_len[i] = 250; if (ap_len[i] < 4) ap_len[i] = 4; }
   cho_d1 = 0.012f * sr; cho_d2 = 0.016f * sr; cho_p1 = 0.0f; cho_p2 = 0.3f; cho_w = 0; cho_live = 0;
@@ -1710,10 +1750,28 @@ void ag_block_end(float *out_l, float *out_r)
       float g = fx_room_g(sp > 0.5f ? 0.86f + 0.24f * (sp - 0.5f) : 0.86f - 0.3f * (0.5f - sp));   /* (Variverb takes it over) */
       float dmp = fx_room_dmp(0.42f), rg = 0.5f, z = rv_z, pl = rv_prev[0], pr = rv_prev[1];
       int any = 0;
+#ifdef AG_ROOM_DENSE
+      const int dense = ag_prm.dense != 0;
+      if (dense != df_was) { df_was = dense; memset(df_buf, 0, sizeof df_buf); memset(ap_buf, 0, sizeof ap_buf); }
+#endif
       for (int j = 0; j < half; j++) {
         int k = 2 * j;
         float x0 = sv[k], x1 = sv[k + 1];
         float inx = 0.25f * z + 0.5f * x0 + 0.25f * x1; z = x1;
+#ifdef AG_ROOM_DENSE
+        float in8[RVN];
+        if (dense) {
+          for (int a = 0; a < RVN; a++) in8[a] = inx;
+          for (int st = 0; st < DFS; st++) {
+            for (int a = 0; a < RVN; a++) {
+              float *line = df_buf[a] + df_off[st][a]; int p = df_pos[st][a];
+              float was = line[p]; line[p] = in8[a]; if (++p >= df_len[st][a]) p = 0;
+              df_pos[st][a] = p; in8[a] = df_turn[st] >> a & 1 ? -was : was;
+            }
+            df_mix(in8);
+          }
+        } else
+#endif
         for (int a = 0; a < 2; a++) {
           float d = ap_buf[a][ap_pos[a]], xx = inx + d * 0.5f;
           ap_buf[a][ap_pos[a]] = snap0(xx); if (++ap_pos[a] >= ap_len[a]) ap_pos[a] = 0;
@@ -1724,7 +1782,11 @@ void ag_block_end(float *out_l, float *out_r)
         sum *= 2.0f / RVN;
         float wl = 0, wr = 0;
         for (int a = 0; a < RVN; a++) {
+#ifdef AG_ROOM_DENSE
+          int16_t wv = q16((rv_lp[a] - sum) * g + (dense ? in8[a] : inx), DLSC);
+#else
           int16_t wv = q16((rv_lp[a] - sum) * g + inx, DLSC);
+#endif
           rv_buf[rv_off[a] + rv_pos[a]] = wv; if (++rv_pos[a] >= rv_len[a]) rv_pos[a] = 0;
           any |= wv;
           if (a & 1) wr += rd[a] * (a & 2 ? 1.0f : -1.0f); else wl += rd[a] * (a & 2 ? 1.0f : -1.0f);
@@ -1735,7 +1797,12 @@ void ag_block_end(float *out_l, float *out_r)
       rv_z = z; rv_prev[0] = pl; rv_prev[1] = pr;
       for (int a = 0; a < RVN; a++) rv_lp[a] = snap0(rv_lp[a]);
       rv_quiet = any ? 0 : rv_quiet + half;
-      if (rv_quiet >= AG_ROOM_N / 2) { rv_z = rv_prev[0] = rv_prev[1] = 0; for (int a = 0; a < RVN; a++) rv_lp[a] = 0; memset(ap_buf, 0, sizeof ap_buf); }
+      if (rv_quiet >= AG_ROOM_N / 2) {
+        rv_z = rv_prev[0] = rv_prev[1] = 0; for (int a = 0; a < RVN; a++) rv_lp[a] = 0; memset(ap_buf, 0, sizeof ap_buf);
+#ifdef AG_ROOM_DENSE
+        memset(df_buf, 0, sizeof df_buf);
+#endif
+      }
     }
 
     fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */

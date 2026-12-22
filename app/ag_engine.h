@@ -99,6 +99,9 @@ typedef struct {
   float room;                         /* how far past 1 the output may go before the app's output clips: 1 at MASTER's
                                          top, more below it (at most 16). The speaker's voice limits to it */
   ag_fx_slot fx[AG_FX_SLOTS];         /* the FX pad's seven slots (ag_fx.h) */
+#ifdef AG_ROOM_DENSE
+  int32_t dense;                      /* 1: the room is dense from its first moment (a diffuser on its way in) */
+#endif
 } ag_params;
 extern ag_params ag_prm;
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */

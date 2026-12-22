@@ -60,6 +60,10 @@ final class ProofModel: ObservableObject {
   @Published var loading: String?
   /// What the library last had to say: a zip that is no pack, a sound that could not be made ready.
   @Published var note = ""
+  /// The room dense from its first moment (GS_ROOM_DENSE): off is the room as it was, on the one to be judged by ear.
+  @Published var smoothRoom = false {
+    didSet { engine?.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0) }
+  }
 
   private let host = GlowHost()
   private let library = GlowLibrary()

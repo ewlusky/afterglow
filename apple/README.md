@@ -68,6 +68,13 @@ stay in their slots, and whoever holds the engine holds it still.
 - **Messages without locks.** Four single-writer queues (screen, MIDI, pad, one spare) carry notes and settings to the
   audio thread with a time each; a snapshot for the meters and the clock comes back through a three-buffer mailbox.
 
+- **A room that is dense from its first moment, as a switch** (`glow_set(g, GS_ROOM_DENSE, 0, 1)`; native builds only:
+  `AG_ROOM_DENSE`). The engine's room answers a click with separate echoes for its first 150 ms, which is grain on
+  drums and plucks. With the switch on, the sound reaches the room's eight lines through a diffuser (four steps of
+  delays, turns and a mix of all channels), and the answer is as dense as noise after 12 ms, as long and as loud as
+  before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
+  sound do not move. The proof screen has it as "Smoother room (try both)", so it can be judged by ear; nobody has yet.
+
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
 ## The Lightpad and the LUMI keyboard
@@ -302,6 +309,7 @@ bit-identical to the page's.
 
 ## Not checked yet
 
+- The dense room by ear. It is measured (echo density, length, level), and a measure is not a listener.
 - Anything on a real iPhone or iPad: latency, load, Bluetooth.
 - A real Lightpad or LUMI through Core MIDI. Both drivers have run on the real instruments, but from a Windows PC by
   cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS.
