@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn as measured, RingMod's Drive curve. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -301,6 +301,23 @@ static void laws(void) {
       for (int i = n / 2; i < n; i++) if (fabsf(ol[i]) > top) top = fabsf(ol[i]);
       snprintf(what, sizeof what, "RingMod Drive 14 dB: a steady %.1f swings to %.4f (want %.4f)", in, top, want);
       check(fabs(top - want) < 1e-3, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* Filter Mod's low-pass, as measured (a Chamberlin filter a quarter turn behind at its cutoff): a C5 sine through
+   * Pitch +12 st comes out at 0.495 with Res 0 (the take: 0.493) and 1.665 with Res 0.5 (1.664) */
+  {
+    double rate = 88200, f = 523.2511; int n = (int)(0.5 * rate);
+    float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int pass = 0; pass < 2; pass++) {
+      double want = pass ? 1.665 : 0.4949, top = 0;
+      rack *r = with(rate, "Filter Mod", "VFilterAutoS", pass ? "Pitch=+12 st;Res=0.5" : "Pitch=+12 st;Res=0");
+      for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(0.1 * sin(2 * 3.14159265358979 * f * i / rate));
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = n / 2; i < n; i++) if (fabsf(ol[i]) > top) top = fabsf(ol[i]);
+      snprintf(what, sizeof what, "Filter Mod low-pass at C5, Res %s: a C5 sine comes out at %.4f (want %.4f)", pass ? "0.5" : "0", top / 0.1, want);
+      check(fabs(top / 0.1 - want) < 0.003, what);
       rack_free(r);
     }
     free(l); free(rr); free(ol); free(orr);

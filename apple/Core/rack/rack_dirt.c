@@ -2,7 +2,7 @@
  * Measured so far (one made-up preset each, 22 Dec 2026): Drive's Diode way is a pair of diodes across the signal,
  * u = y + a sinh(y / b) with a = 3.54e-5 and b = 0.0677, u the input times the Drive (thirteen points of a sine that
  * swells, all within 0.005); BitCrusher's steps at 4 bits are 1/16 apart with one at nought; Filter Mod's low-pass at
- * "+12 st", Res 0 is two poles at C5 with damping 2.04 behind a first-order low cut at 10 Hz (what is left: -59 dB).
+ * "+12 st", Res 0 is two poles at C5 behind a first-order low cut at 10 Hz, a Chamberlin filter (below).
  * Drive's four curves and the low cut after them, BitCrusher's hold, DirtyDAC and the Enhancer are read from their full
  * sets of takes (below).
  * The rest is first form from the manual and says LAW.
@@ -177,18 +177,37 @@ enum { F_WET, F_DRIVE, F_MODE, F_PITCH, F_RES, F_OUT, F_IN, F_EXT, F_ATTACK, F_R
 static const rk_ctl filtermod_ctl[F_N] = { WET, { "Drive", RK_DB, RT_LIN, -12, 24, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 4, 0, "Low\0Band\0Peak\0Notch\0High\0" }, { "Pitch", RK_ST, RT_LIN, -48, 72, 12, NULL },
   { "Res", RK_NUM, RT_LIN, 0, 1, 0, NULL }, { "OutDrive", RK_DB, RT_LIN, 0, 24, 0, NULL }, ONOFF("In", 1), ONOFF("ExtSidechain", 0),
   { "Attack", RK_MS, RT_LOG, 1, 1000, 10, NULL }, { "Release", RK_MS, RT_LOG, 1, 2000, 100, NULL }, PCT("EnvDepth", 0), PCT("FMDepth", 0) };
-typedef struct { rk_svf f[2]; rk_p1 dc[2]; rk_env env; double drive, out, pitch, k, envd, fm; int mode, on, still; } fmod_st;
+typedef struct { double lo, band; } fmod_cf;
+typedef struct { fmod_cf f[2]; rk_p1 dc[2]; rk_env env; double drive, out, pitch, q, F, envd, fm, rate; int mode, on, still; } fmod_st;
 RK_FITS(fmod_st);
-#define FMOD_K0 2.039          /* measured: the damping at Res 0 */
+/* Measured (cross-spectra of saw takes at five Pitches and five Res, fitted as poles: -57 to -70 dB): a Chamberlin
+ * state-variable filter (H. Chamberlin, "Musical Applications of Microprocessors", 1985) at the effect's rate, its
+ * low-pass one frame late, tuned so that the low-pass is a quarter turn behind at the cutoff (the analog filter's
+ * own mark), its damping q = 1.988 - 1.965 sqrt(Res); the cutoff sits a little sharp high up (table). */
+static const double fmod_sharp[5][2] = { { -24, -0.0008 }, { 0, -0.0008 }, { 12, 0.0019 }, { 24, 0.0079 }, { 48, 0.0389 } };
+static double fmod_F(double st, double q, double rate) {
+  double hz = RK_C4 * rk_st(st), m, w, c, F;
+  int i = 0;
+  if (st <= fmod_sharp[0][0]) m = fmod_sharp[0][1];
+  else {
+    while (i < 3 && st > fmod_sharp[i + 1][0]) i++;
+    m = fmod_sharp[i][1] + (st - fmod_sharp[i][0]) * (fmod_sharp[i + 1][1] - fmod_sharp[i][1]) / (fmod_sharp[i + 1][0] - fmod_sharp[i][0]);
+  }
+  w = 2.0 * RK_PI * hz / rate; if (w > 2.6) w = 2.6;
+  c = 1 - cos(w);
+  F = (1 + m) * 0.5 * (sqrt(q * q * c * c + 8 * c) - q * c);   /* F^2 + F q c - 2 c = 0: a quarter turn at the cutoff */
+  return F > 0.8 ? 0.8 : F;
+}
 static void fmod_set(rk_place *p) {
   fmod_st *s = RK_ST_OF(fmod_st, p); const float *v = p->v;
   s->drive = rk_lin(v[F_DRIVE]); s->out = rk_lin(rk_clamp(v[F_OUT], 0, 24)); s->pitch = v[F_PITCH]; s->mode = (int)(v[F_MODE] + 0.5f); s->on = v[F_IN] > 0.5f;
-  s->k = FMOD_K0 * (1.0 - rk_clamp(v[F_RES], 0, 1)); if (s->k < 0.01) s->k = 0.01;     /* LAW: Res takes the damping down in a straight line */
+  s->q = 1.988 - 1.965 * sqrt(rk_clamp(v[F_RES], 0, 1));
   s->envd = 48.0 * rk_clamp(v[F_ENV] / 100.0, -1, 1);     /* LAW: semitones the follower pushes at full level */
   s->fm = 48.0 * rk_clamp(v[F_FM] / 100.0, -1, 1);        /* LAW: semitones the input pushes at full level */
-  s->still = s->envd == 0 && s->fm == 0;
+  s->still = s->envd == 0 && s->fm == 0; s->rate = p->rate;
+  s->F = fmod_F(s->pitch, s->q, p->rate);
   rk_env_set(&s->env, v[F_ATTACK], v[F_RELEASE], p->rate);
-  for (int c = 0; c < 2; c++) { rk_p1_set(&s->dc[c], 10.0, p->rate); rk_svf_set(&s->f[c], RK_C4 * 1.005 * rk_st(s->pitch), 1.0 / s->k, p->rate); }
+  for (int c = 0; c < 2; c++) rk_p1_set(&s->dc[c], 10.0, p->rate);
 }
 static void fmod_start(rk_place *p) { fmod_set(p); }
 static void fmod_run(rk_place *p, float *l, float *r, int n) {
@@ -197,12 +216,12 @@ static void fmod_run(rk_place *p, float *l, float *r, int n) {
   for (int i = 0; i < n; i++) {
     double e = rk_env_run(&s->env, 0.5 * (fabs(l[i]) + fabs(r[i])));       /* "a full-wave rectified envelope follower" (manual) */
     for (int c = 0; c < 2; c++) {
-      double x = io[c][i], lp, bp, hp, y;
-      if (!s->still) rk_svf_set(&s->f[c], RK_C4 * 1.005 * rk_st(s->pitch + s->envd * e + s->fm * x), 1.0 / s->k, p->rate);
+      fmod_cf *f = &s->f[c]; double x = io[c][i], F = s->F, notch, hi, y;
+      if (!s->still) F = fmod_F(s->pitch + s->envd * e + s->fm * x, s->q, s->rate);
       x = rk_p1_hp(&s->dc[c], x);
       if (s->drive != 1.0) x = tanh(s->drive * x);                          /* LAW: the drive's curve; at 0 dB the take shows none */
-      rk_svf_run(&s->f[c], x, &lp, &bp, &hp);
-      y = s->mode == 0 ? lp : s->mode == 1 ? s->k * bp : s->mode == 2 ? lp - hp : s->mode == 3 ? lp + hp : hp;
+      notch = x - s->q * f->band; f->lo += F * f->band; hi = notch - f->lo; f->band += F * hi;
+      y = s->mode == 0 ? f->lo : s->mode == 1 ? f->band : s->mode == 2 ? f->lo - hi : s->mode == 3 ? notch : hi;
       if (s->out != 1.0) y = tanh(s->out * y);
       io[c][i] = (float)y;
     }

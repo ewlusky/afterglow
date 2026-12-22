@@ -30,8 +30,8 @@ synth's own power, per-place power and chain mixes, and what each of its slots g
 | `rack_text.c` | A control's text (`-6 dB`, `1/8 note`, `250 Hz`) into its value; the EffectNodes reader. |
 | `rack_eq.c` | Gain, EQ-Filter, EQ, EQ-6F, PitchEQ, Amber Formants. |
 | `rack_delay.c` | Delay, DirtyDelay, PatternDelay. |
-| `rack_mod.c` | Amber Chorus, Chorus, Flanger, Phaser, PhaseArray, FreqShift, RingMod, RingModAnalog, Filter Mod. |
-| `rack_dirt.c` | Drive, BitCrusher, DirtyDAC, Enhancer. |
+| `rack_mod.c` | Amber Chorus, Chorus, Flanger, Phaser, PhaseArray, FreqShift, RingMod, RingModAnalog. |
+| `rack_dirt.c` | Drive, BitCrusher, DirtyDAC, Enhancer, Filter Mod. |
 | `rack_dyn.c` | Comp Chan, Comp Bus, Comp VCA, NoiseGate, EnvShaper. |
 | `rack_verb.c` | FXverb, TinCanVerb. |
 | `tools/rack_render.c` | A preset and a sound file through the preset's effects, for the judge and the bench. |
@@ -115,6 +115,13 @@ Comp VCA's ramps say InGain lifts only what its curve hears (a quiet sound comes
 less than 1 - 1 / Ratio of each dB over Threshold (0.49 at Ratio 2, 0.66 at 4, 0.75 at 10); its group nulls at -43 dB
 (was -19).
 
+Filter Mod's filter, fitted as poles on saw takes at five Pitches and five Res (-57 to -70 dB), is a Chamberlin
+state-variable filter at the effect's rate (its low-pass a frame late) behind a 10 Hz low cut, tuned so that the
+low-pass is a quarter turn behind at the cutoff (sharp by 0.2 % at C5 to 3.9 % at C8), its damping 1.988 - 1.965
+sqrt(Res); Band is the band state unscaled. The group's median went from -25 to -45 dB. Open (asked of the code
+reader): its envelope follower, which moves the cutoff in a log way and far down for quiet sound, FM, the two drives
+and the limit at Res 1.
+
 TinCanVerb's click answers, deconvolved by the dry take, give it away as Jezar's Freeverb (public domain): each side
 alone, eight combs with a one-pole in each loop, then four Schroeder all-passes, Freeverb's lengths (+23 on the
 right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the combs; Squeeze draws the combs toward
@@ -126,7 +133,7 @@ right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the com
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-check numbers, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, Amber Formants' band, RingMod's Drive curve, the shifter's quarter
+check numbers, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, Amber Formants' band, RingMod's Drive curve, Filter Mod's low-pass, the shifter's quarter
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps
