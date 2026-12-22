@@ -71,14 +71,17 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #define LAW_FM_N 5.25
 #endif
 /* LAW start (statement 7, measured on 40 takes): every oscillator's wave stands one full size low (a saw runs -2..0 in
- * the units where its size is 1) and is cut by a one-pole low cut of its own, which starts from rest only the first time
- * a voice ever sounds after a load. So a fresh voice opens with a step of minus its own size that dies away (the cut at
- * 2.5 Hz, time constant 64 ms), the same for every wave and key, in proportion to Out, Amp and Level, carried into Ring as it is;
- * later notes of the same voice find the cut settled and show no step (lab `onset/saw reset off`). A second, slower
- * one-pole cut after it (0.165 Hz) makes the small swing the other way that lasts about a second. The three numbers
- * fitted together on `osc/same 1`, `osc/triangle wave 0` and `amp/amp sine 0`: what is left after the first 4 ms is
- * 42, 53 and 48 dB under the original. Both sit before the amp: once a
- * note's release is over the output is exactly zero, with no tail of either. */
+ * the units where its size is 1) and is cut by a slow one-pole low cut of its own (0.165 Hz, time constant about 1 s),
+ * which starts from rest only the first time a voice ever sounds after a load; later notes of the same voice find it
+ * settled and show no step (lab `onset/saw reset off`). LAW cut after (`shaper`: a sine driven hard into any shaper
+ * comes out as a pulse whose width follows the oscillator's offset, -1 e^(-t / 1.01 s) of its size from the note's
+ * start, the slow cut alone; `blend`, `drive`): the faster cut (2.5 Hz, 64 ms) comes after each path's shaper and
+ * filter, before the amp. So a fresh voice opens with a step of minus its own size that dies away in about 64 ms at the
+ * way out, while ring, shaper and filter see the slow offset, which is what makes the ring's fundamental die away (the
+ * ring then needs no constant of its own: `blend` ring takes wave 0.999) and a hard-driven Fat filter uneven (`drive/Fat`
+ * spectrum 5.0 -> 3.5 dB). The numbers fitted together on `osc/same 1`, `osc/triangle wave 0` and `amp/amp sine 0`:
+ * what is left after the first 4 ms is 42, 53 and 48 dB under the original. Both sit before the amp: once a note's
+ * release is over the output is exactly zero, with no tail of either. */
 #ifndef LAW_OSC_SHIFT           /* each LAW can be set from outside (-DLAW_...=x) so that the lab can fit it */
 #define LAW_OSC_SHIFT (-1.0)
 #endif
@@ -101,7 +104,7 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #define LAW_RING_G 1.2732395     /* 4/pi */
 #endif
 #ifndef LAW_RING_C
-#define LAW_RING_C (-0.573)
+#define LAW_RING_C 0.0
 #endif
 /* LAW noise (measured, `blend/blend 60` to `100`, `pink 100`): Blend's white noise is twice the wave's size (levels to
  * 0.2 dB with straight fades). The pink one falls 4 to 6 dB an octave from 20 Hz to 16 kHz, steeper than this pink's
@@ -148,7 +151,8 @@ typedef struct {
   tr_osc osc[3]; tr_wave wave[3];
   double inc[3], dinc[3], wave3, p0[3];
   float last[3], gO[3], gH[3], gN[3], ringk[3], lev1[3], lev2[3], pink[3][3];
-  double cut[3][2];             /* each oscillator's own two low cuts (LAW start), at rest only before the voice's first note */
+  double cut[3][2];             /* each oscillator's own slow low cut (LAW start; [k][1]), at rest only before the voice's first note */
+  double pcut[2];               /* the 2.5 Hz cut after each path (LAW cut after) */
   double wait;                  /* voice-rate samples the waves still stand at their start (LAW wait) */
   float fm12, fm13, fm23, wm32, sync2, sync3;
   float pl[3];                  /* each oscillator's blended wave, before the shift and the cuts: what FM and WM take */
@@ -483,7 +487,6 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
       float plain = r[k], nz = 0;
       if (v->pwr[k]) {
         double y = r[k] + LAW_OSC_SHIFT;
-        v->cut[k][0] += t->hpa[0] * (y - v->cut[k][0]); y -= v->cut[k][0];
         v->cut[k][1] += t->hpa[1] * (y - v->cut[k][1]); r[k] = (float)(y - v->cut[k][1]);
       }
       v->last[k] = r[k];
@@ -495,8 +498,8 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
     }
     /* LAW ring (statement 18, measured on `blend/osc 1 times osc 2 at 25..100` by least squares against our own
      * oscillators alone: the overtones to 1-4 %): Ring fades the oscillator out and the product in, and the product is
-     * 4/pi times that of the two waves each standing 0.573 of their size low, less its constant (the original's own
-     * constant dies away slowly, like the second low cut: not built) */
+     * 4/pi times that of the two waves as they stand, the slow offset of LAW start still on them (which is what makes the
+     * fundamental die away over a fresh voice's first second); the 2.5 Hz cut comes later (LAW cut after) */
     for (int k = 0; k < 3; k++) {
       double rk = v->ringk[k], nb = b[k == 2 ? 0 : k + 1];
       o[k] = rk == 0 ? b[k] : (float)((1 - rk) * b[k] + rk * LAW_RING_G * (b[k] * nb + LAW_RING_C * (b[k] + nb)));
@@ -520,6 +523,7 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
     }
     for (int p = 0; p < 2; p++) {
       y = v->dry[p] * pre[p] + v->wet[p] * post[p];
+      v->pcut[p] += t->hpa[0] * (y - v->pcut[p]); y -= (float)v->pcut[p];   /* LAW cut after */
       y *= v->amp;
       AL[s] += y * v->gl[p] * (1 - v->toB[p]); AR[s] += y * v->gr[p] * (1 - v->toB[p]);
       BL[s] += y * v->gl[p] * v->toB[p]; BR[s] += y * v->gr[p] * v->toB[p];

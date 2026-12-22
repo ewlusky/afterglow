@@ -57,13 +57,15 @@
 #endif
 /* LAW fat drive (`drivecmp`, group `drive`, a sine at key 48 through Fat L4 at Drive -40 to +33 dB): its input bends
  * early, 1 dB down already at Drive 0 dB and flat from +18 dB, the note within 0.5 dB rms at every Drive here; and
- * unevenly, its 2nd overtone 44 dB under the note at -12 dB, 26 at 0 dB. A bias in the bend gives the small-signal 2nd;
- * theirs keeps growing to 5 dB under the note at full Drive where a biased bend evens out: open */
+ * unevenly, its 2nd overtone 44 dB under the note at -12 dB, 26 at 0 dB, growing to 5 dB under at full Drive. That
+ * unevenness is not in the bend: it is the oscillator's slow offset (LAW start) reaching the filter, with the fast cut
+ * after it (LAW cut after); the bend is even, its knee at 2.5 (`drive/Fat` 36 takes: spectrum 5.0 -> 3.5 dB, wave 0.82
+ * -> 0.91). Driven hard at Res 80, L4 stays 2-9 dB too loud: its resonance is not yet held down by the drive */
 #ifndef LAW_FAT_V               /* Fat's input: where it bends, and how unevenly */
-#define LAW_FAT_V 2.0
+#define LAW_FAT_V 2.5
 #endif
 #ifndef LAW_FAT_B
-#define LAW_FAT_B 0.15
+#define LAW_FAT_B 0.0
 #endif
 /* LAW ladder drive (`drivecmp`, group `drive`, a sine at key 48 through L4 and L2 at Drive -40 to +33 dB, Res 0 and
  * 80): Jpt and Mgf flatten at the same ceiling whatever the resonance (Mgf -16.2 dB, Jpt -11.5 dB at the lab's
@@ -122,8 +124,8 @@
 #ifndef LAW_LAD_BIAS_J
 #define LAW_LAD_BIAS_J 0.0
 #endif
-#ifndef LAW_MGX_DC              /* the cut after MgX (Hz) */
-#define LAW_MGX_DC 2.5
+#ifndef LAW_MGX_DC              /* a cut of MgX's own (Hz): none, the path's cut after it does this (LAW cut after) */
+#define LAW_MGX_DC 0
 #endif
 #define TR_COMB_N 4096          /* the longest comb: 21.5 Hz at 88.2 kHz */
 
