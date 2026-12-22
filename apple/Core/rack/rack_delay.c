@@ -176,6 +176,12 @@ static const rk_ctl pattern_ctl[P_N] = { WET,
 #define TAP_ZERO_HZ (RK_C4 * 5.339359417)   /* C4 * 2^(29/12) */
 #define TAP_GAIN 0.5
 #define TAP_K0 2.105
+#ifndef PAT_REGEN
+#define PAT_REGEN 1.0   /* LAW */
+#endif
+#ifndef PAT_RETAP
+#define PAT_RETAP 0.5   /* LAW */
+#endif
 typedef struct {
   rk_dl pat[2], rep[2];
   struct { int on; double back, gl, gr, dry, lp, bp, hp; rk_csvf f[2]; } tap[4];
@@ -201,7 +207,7 @@ static void pattern_set(rk_place *p) {
   }
   s->rep_on = v[P_RIN] > 0.5f;
   s->rep_back = rk_clamp(floor(v[P_RSTEPS] * step + 0.5), 2, s->rep[0].n - 4);
-  s->regen = rk_clamp(v[P_REGEN] / 100.0, 0, 1); s->rmix = rk_clamp(v[P_RMIX] / 100.0, 0, 1);
+  s->regen = PAT_REGEN * rk_clamp(v[P_REGEN] / 100.0, 0, 1); s->rmix = rk_clamp(v[P_RMIX] / 100.0, 0, 1);
   s->drive = pow(4.0, (rk_clamp(v[P_RDRIVE], 0, 100) - 50.0) / 50.0);   /* LAW: 50 % (every preset counted) leaves the loop as it is */
   for (int c = 0; c < 2; c++) { rk_p1_set(&s->hp[c], v[P_HPF], p->rate); rk_p1_set(&s->lp[c], v[P_LPF], p->rate); }
 }
@@ -227,13 +233,15 @@ static void pattern_run(rk_place *p, float *l, float *r, int n) {
       }
     }
     if (s->rep_on) for (int c = 0; c < 2; c++) {
-      double back;
-      rep[c] = rk_dl_at(&s->rep[c], (int)s->rep_back);
-      /* what goes round: the taps' sound and the repeat line's own, mixed by Repeat-Mix, cut low and high, held softly */
-      back = (1.0 - s->rmix) * out[c] + s->rmix * rep[c];
+      /* measured (click trains): the repeat line hears the output, Repeat-Steps late, times Regen; Repeat-Mix sends
+       * that much of it back into the pattern line (to be tapped again) and leaves the rest in the output */
+      double back = rk_dl_at(&s->rep[c], (int)s->rep_back);
       back = rk_p1_lp(&s->lp[c], rk_p1_hp(&s->hp[c], back));
       back = tanh(back * s->drive) / s->drive;
-      rk_dl_put(&s->rep[c], (float)(back * s->regen + RK_TINY));
+      rep[c] = s->regen * back;
+      out[c] += (1.0 - s->rmix) * rep[c];
+      rk_dl_put(&s->rep[c], (float)(out[c] + RK_TINY));
+      rep[c] *= PAT_RETAP * s->rmix;
     }
     for (int c = 0; c < 2; c++) rk_dl_put(&s->pat[c], (float)(in[c] + rep[c]));
     l[i] = (float)out[0]; r[i] = (float)out[1];
