@@ -205,6 +205,22 @@ static void laws(void) {
     }
     free(l); free(rr); free(ol); free(orr);
   }
+  /* TinCanVerb, as measured (each side alone, Freeverb's lengths): at its own settings and 88.2 kHz a click on the left
+   * first comes out 565 frames later at an eighth times 0.5^4 (the four all-passes), and never on the right */
+  {
+    double rate = 88200; int n = 2000, first = -1; double right = 0, at = 0;
+    float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    rack *r = with(rate, "TinCanVerb", "VReverbS", "WetMix=100 %");
+    l[0] = 1;
+    rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    for (int i = 0; i < n; i++) {
+      if (first < 0 && fabsf(ol[i]) > 1e-6f) { first = i; at = ol[i]; }
+      if (fabsf(orr[i]) > right) right = fabsf(orr[i]);
+    }
+    snprintf(what, sizeof what, "TinCanVerb: a left click first answers at frame 565 (%d) at 1/128 (%.5f), the right silent (%.1e)", first, at, right);
+    check(first == 565 && fabs(at - 0.125 * 0.0625) < 1e-5 && right < 1e-9, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
 }
 
 int main(void) {

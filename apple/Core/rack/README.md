@@ -59,7 +59,14 @@ bucket-brigade lines a third of a turn apart swept by a slow and a fast sine, 19
 Every rate goes as Speed / 50 %, and the waves run on the song's clock (their place at a take's start moves with the
 rate as if they set out at song time 0), so `rack_song` places them and they count on by themselves. The NoiseGate
 opens where its key's peak reaches 0.3318 x Threshold + 0.1 dB (a third of the written scale), and its gain and its
-detector both fall 54.4 dB in the written Release.
+detector both fall 54.4 dB in the written Release. The ring modulator's wave is at 0.5 and set out 0.917 s before the
+song's start; the frequency shifter moves a tone by C4 x (2^(st/12) - 1) Hz either way and keeps a mirror line 3.7 dB
+under it.
+
+TinCanVerb's click answers, deconvolved by the dry take, give it away as Jezar's Freeverb (public domain): each side
+alone, eight combs with a one-pole in each loop, then four Schroeder all-passes, Freeverb's lengths (+23 on the
+right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the combs; Squeeze draws the combs toward
+31.75 ms and the all-passes toward 9.1 ms. All 28 takes with sound null under -63 dB.
 
 ## Tests
 
@@ -67,7 +74,7 @@ detector both fall 54.4 dB in the written Release.
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-click, Input Gain and ring, and the shifter's quarter turn. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
+click, Input Gain and ring, the shifter's quarter turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps
 its echoes for when it comes back. SOLO plays RACK since 22 Dec; TRIO doesn't yet. Not built into an app yet.

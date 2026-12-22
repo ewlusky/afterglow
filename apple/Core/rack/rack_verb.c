@@ -8,8 +8,7 @@
  * Measured on FXverb's take (a click; Room 75, Decay 60, Density 50, Damping 50 / 50, gains 50, Predelay 0, Early and
  * Late 100): the click itself at 0.384 and eleven first sounds, the same on both sides, up to 143 ms; the tail's ring
  * by band (2.3 s at 500 Hz to 1 kHz, 0.94 s at 8 to 16 kHz); the sides drifting apart after 50 ms; 0.57 of the click's
- * energy in all. On TinCanVerb's (Size 50, Decay 60, Damp 35, Pinch 40, Squeeze 40): nothing for 13 ms, then a dense
- * burst that is 60 dB down after 0.1 s, the sides unlike from the start, 0.2 of the click's energy.
+ * energy in all. TinCanVerb turned out to be a published design, matched take for take (below).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 
@@ -152,52 +151,73 @@ static void fxverb_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_fxverb = { "FXverb", "VDSPFXpansionReverb", fxverb_ctl, X_N, fxverb_start, fxverb_set, fxverb_run, 0 };
 
 /* ================================================================= TinCanVerb ================================ */
-/* "A recreation of a low-end room reverb unit" (manual). LAW throughout but the numbers in the head of this file:
- * Decay as what each round of 7.2 ms keeps (60 % measured), Pinch as pulling the lines' lengths together, Squeeze as
- * shortening the thickeners, Freeze as losing nothing and hearing nothing new. */
+/* "A recreation of a low-end room reverb unit" (manual). Its click answers, read at its own rate (88.2 kHz), give it
+ * away as the best-known free reverb, Jezar's Freeverb (2000, public domain): each side alone (a click on the left is
+ * heard on the left only, the same to 2e-7 as with both), eight combs in parallel, each losing its top through a
+ * one-pole in its loop, then four all-passes in a row. The lengths are Freeverb's own (and its right side's +23), times
+ * 6 at Size 100 and the cube of Size below it, plus 5 frames; the 8th comb is as long as the 6th (its tap is twice
+ * as loud, the 8th's place is empty). Pinch shortens the combs alone, by 0.98 x Pinch; Squeeze draws every comb toward
+ * 31.75 ms and every all-pass toward 9.1 ms (Freeverb's units, at 44.1 kHz), 0.98 of the way at 100. Damp 100 is exactly Decay 0 (the loop's
+ * one-pole is shut), as in Freeverb. The all-passes are Schroeder's (the first tap of each comb, then -1.5 times it
+ * one all-pass later: gain 0.5). Freeze keeps the loops whole and lets nothing in. */
 enum { T_WET, T_SIZE, T_DECAY, T_DAMP, T_PINCH, T_SQUEEZE, T_FREEZE, T_N };
 static const rk_ctl tincan_ctl[T_N] = { WET, PCT("Size", 50), PCT("Decay-Time", 60), PCT("Damp", 35), PCT("Pinch", 40), PCT("Squeeze", 40), ONOFF("Freeze", 0) };
-static const float t_line_ms[4] = { 5.3f, 6.7f, 7.9f, 9.1f };
-static const float t_allp_ms[2][2] = { { 1.13f, 2.71f }, { 1.37f, 2.33f } };
-#define T_GAIN 1.2             /* LAW: sets the burst's energy (0.2 of the click's at the take's settings) */
-typedef struct { rk_dl pre; allp ap[2][2]; tail_line t[4]; int pre_len, frozen; } tincan_st;
+static const short t_comb[8] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1491 };
+static const short t_allp[4] = { 225, 341, 441, 556 };
+#define T_SPREAD 23            /* the right side's lines are this much longer (Freeverb's units) */
+#define T_SCALE 6.0            /* frames at 88.2 kHz per unit at Size 100 */
+#ifndef T_OFF
+#define T_OFF 5.0              /* frames at 88.2 kHz added to every line */
+#endif
+#define T_COMB_SQ (31.75 * 44.1)   /* where Squeeze draws the combs: 31.75 ms in Freeverb's units (44.1 kHz) */
+#define T_ALLP_SQ (9.1 * 44.1)     /* and the all-passes: 9.1 ms */
+#define T_PULL 0.0098          /* Pinch and Squeeze: 0.98 of the way at 100 % */
+#ifndef T_FB
+#define T_FB 0.99              /* LAW: the loops' gain at Decay 100 */
+#endif
+#ifndef T_GAIN
+#define T_GAIN 0.125           /* what goes into the combs: an eighth (level within 0.03 dB) */
+#endif
+typedef struct { rk_dl d; int len; double fs; } t_comb_st;
+typedef struct { t_comb_st c[2][8]; allp ap[2][4]; double fb, damp, in; } tincan_st;
 RK_FITS(tincan_st);
 static void tincan_set(rk_place *p) {
-  tincan_st *s = RK_ST_OF(tincan_st, p); const float *v = p->v; double ms = p->rate / 1000.0;
-  double size = 0.25 + 1.5 * rk_clamp(v[T_SIZE], 0, 100) / 100.0, keep = rk_clamp(v[T_DECAY], 0, 100) / 100.0;
-  double pinch = rk_clamp(v[T_PINCH], 0, 100) / 100.0, squeeze = 1.0 - 0.8 * rk_clamp(v[T_SQUEEZE], 0, 100) / 100.0;
-  double corner = 20000.0 * pow(0.02, rk_clamp(v[T_DAMP], 0, 100) / 100.0), ring;
-  s->frozen = v[T_FREEZE] > 0.5f;
-  if (keep > 0.9995) keep = 0.9995;
-  if (keep < 0.01) keep = 0.01;
-  ring = -3.0 * 0.0072 * size / log10(keep);            /* seconds to 60 dB down */
-  s->pre_len = fit_len(&s->pre, 13.0 * size * ms);
-  for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) { s->ap[c][k].len = fit_len(&s->ap[c][k].d, t_allp_ms[c][k] * size * squeeze * ms); s->ap[c][k].g = 0.6; }
-  for (int k = 0; k < 4; k++) {
-    s->t[k].len = fit_len(&s->t[k].d, (t_line_ms[k] + pinch * 0.8 * (7.2 - t_line_ms[k])) * size * ms + k);
-    tail_line_set(&s->t[k], s->frozen ? 1e9 : ring, 1.0, 20000.0, p->rate);
-    s->t[k].top = 0.0; rk_p1_set(&s->t[k].lp, s->frozen ? 0.49 * p->rate : corner, p->rate);          /* Damp: the whole of each round through the low-pass */
+  tincan_st *s = RK_ST_OF(tincan_st, p); const float *v = p->v; double k = p->rate / 88200.0;
+  double sz = rk_clamp(v[T_SIZE], 0, 100) / 100.0, s3 = T_SCALE * sz * sz * sz, q = T_PULL * rk_clamp(v[T_SQUEEZE], 0, 100);
+  double pinch = 1.0 - T_PULL * rk_clamp(v[T_PINCH], 0, 100);
+  int frozen = v[T_FREEZE] > 0.5f;
+  s->fb = frozen ? 1.0 : T_FB * rk_clamp(v[T_DECAY], 0, 100) / 100.0;
+  s->damp = frozen ? 0.0 : rk_clamp(v[T_DAMP], 0, 100) / 100.0;
+  s->in = frozen ? 0.0 : T_GAIN;
+  for (int c = 0; c < 2; c++) {
+    for (int i = 0; i < 8; i++)
+      s->c[c][i].len = fit_len(&s->c[c][i].d, k * (T_OFF + s3 * pinch * ((1 - q) * (t_comb[i] + c * T_SPREAD) + q * T_COMB_SQ)));
+    for (int i = 0; i < 4; i++) {
+      s->ap[c][i].len = fit_len(&s->ap[c][i].d, k * (T_OFF + s3 * ((1 - q) * (t_allp[i] + c * T_SPREAD) + q * T_ALLP_SQ)));
+      s->ap[c][i].g = 0.5;
+    }
   }
 }
 static void tincan_start(rk_place *p) {
   tincan_st *s = RK_ST_OF(tincan_st, p);
-  line_take(p, &s->pre, 0.03);
-  for (int c = 0; c < 2; c++) for (int k = 0; k < 2; k++) line_take(p, &s->ap[c][k].d, 0.012);
-  for (int k = 0; k < 4; k++) line_take(p, &s->t[k].d, 0.03);
+  for (int c = 0; c < 2; c++) {
+    for (int i = 0; i < 8; i++) { line_take(p, &s->c[c][i].d, (T_OFF + T_SCALE * fmax(t_comb[i] + T_SPREAD, T_COMB_SQ)) / 88200.0 + 0.001); s->c[c][i].fs = 0; }
+    for (int i = 0; i < 4; i++) line_take(p, &s->ap[c][i].d, (T_OFF + T_SCALE * fmax(t_allp[i] + T_SPREAD, T_ALLP_SQ)) / 88200.0 + 0.001);
+  }
   tincan_set(p);
 }
 static void tincan_run(rk_place *p, float *l, float *r, int n) {
-  tincan_st *s = RK_ST_OF(tincan_st, p);
-  for (int i = 0; i < n; i++) {
-    double x, o[4], sum = 0, a, b;
-    rk_dl_put(&s->pre, s->frozen ? 0.f : (float)(0.5 * (l[i] + r[i])));
-    x = rk_dl_at(&s->pre, s->pre_len);
-    for (int k = 0; k < 4; k++) { o[k] = tail_line_out(&s->t[k]); sum += o[k]; }
-    sum *= 0.5;
-    for (int k = 0; k < 4; k++) rk_dl_put(&s->t[k].d, (float)(x + o[k] - sum + RK_TINY));
-    a = o[0] - o[2]; b = o[1] - o[3];
-    for (int k = 0; k < 2; k++) { a = allp_run(&s->ap[0][k], a); b = allp_run(&s->ap[1][k], b); }
-    l[i] = (float)(T_GAIN * a); r[i] = (float)(T_GAIN * b);
-  }
+  tincan_st *s = RK_ST_OF(tincan_st, p); float *io[2] = { l, r };
+  for (int c = 0; c < 2; c++)
+    for (int i = 0; i < n; i++) {
+      double x = s->in * io[c][i], y = 0;
+      for (int j = 0; j < 8; j++) {
+        t_comb_st *m = &s->c[c][j]; double o = rk_dl_at(&m->d, m->len);
+        m->fs = o * (1.0 - s->damp) + m->fs * s->damp;
+        rk_dl_put(&m->d, (float)(x + m->fs * s->fb + RK_TINY)); y += o;
+      }
+      for (int j = 0; j < 4; j++) y = allp_run(&s->ap[c][j], y);
+      io[c][i] = (float)y;
+    }
 }
 const rk_fx rk_fx_tincan = { "TinCanVerb", "VReverbS", tincan_ctl, T_N, tincan_start, tincan_set, tincan_run, 1 };
