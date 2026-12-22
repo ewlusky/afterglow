@@ -13,7 +13,7 @@ name: apple
 
 on:
   push:
-    branches: ['main', 'claude/**']
+    branches: ['main', 'claude/**', 'ewl/**']
     paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'ipad/test/fixtures.mjs', 'ipad/test/flac/**', '.github/workflows/apple.yml']
   workflow_dispatch:
 
