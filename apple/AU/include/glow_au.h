@@ -45,6 +45,7 @@ int glow_au_midi_in(glow *g, int port, int pad, const MIDIEventList *list);
 typedef struct glow_au_source {
   glow *GLOW_NULLABLE g;               /* the engine its notes play (null: its notes are passed over) */
   int32_t port;                        /* the engine's port for them (GLOW_PORT_MIDI) */
+  int32_t from;                        /* its own number (glow_midi_from: its fingers keep off the others'; 0 none) */
   int32_t pad;                         /* 1: every channel a finger; 0: a keyboard */
   glow_sx *GLOW_NULLABLE sx;           /* a ROLI instrument: its SysEx is put together here, for the screens' thread
                                           (Core/include/glow_roli.h); null: its SysEx is passed over */
