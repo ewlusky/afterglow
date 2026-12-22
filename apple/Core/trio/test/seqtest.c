@@ -138,6 +138,17 @@ int main(void) {
       }
     }
     check(off1 == on2 && fabs((off2 - on2) / 5512.5 - 1.5) < 0.02, "the same key again: the first ends as it starts, it lasts 1.5 steps", "seq duration", (off2 - on2) / 5512.5); }
+  /* the tempo doubles after 16 steps: the count goes on from where it stands, every span moves forward, and the steps
+     after come twice as fast */
+  { band_seq q; band_seq_event ev[8]; int n, bad = 0, ons = 0; long last_on = -1, gap = 0;
+    const char *x = page("", 0, 0);
+    band_seq_read(&s, x, strlen(x)); band_seq_init(&q, 44100); band_seq_key(&q, &s, 60, 2, 1.0, 1);
+    while (q.now < 4 * 44100) {
+      long at = q.now; int got = band_seq_step(&q, &s, at < 2 * 44100 ? 120 : 240, 32, ev, 8, &n);
+      if (got < 1 || q.now <= at) bad++;
+      for (int i = 0; i < n; i++) if (ev[i].on) { if (last_on >= 0) gap = at - last_on; last_on = at; ons++; }
+    }
+    check(!bad && labs(gap - 2756) <= 1 && ons == 16 + 32, "a tempo change: the count goes on, spans always move forward", "seq clock", (double)gap); }
   printf("%d of %d checks pass\n", checks - fails, checks);
   return fails != 0;
 }

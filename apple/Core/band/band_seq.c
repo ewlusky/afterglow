@@ -376,23 +376,35 @@ static double due(double org, long n, double len, double shift) {
 
 int band_seq_step(band_seq *q, const band_seq_set *s, double bpm, int most, band_seq_event *out, int max, int *n) {
   long start = q->now, stop = start + (most > 0 ? most : 0);
-  int count = 0, nstart = 0; band_seq_event starts[2];
+  int count = 0, nstart = 0; band_seq_event starts[4];
   *n = 0;
   if (!s->found || !s->power) { q->now = stop; return (int)(stop - start); }
   if (q->pending) { starts[nstart++] = q->start; q->pending = 0; }
+  {
+    /* a new tempo or rate: each count goes on from where it stands at the new pace (its start is drawn again) */
+    double len = frames_of(&s->rate, bpm, q->rate);
+    if (q->len > 0 && len != q->len) q->org = (double)start - ((double)start - q->org) * len / q->len;
+    q->len = len;
+    for (int k = 0; k < 3; k++) {
+      double ll = frames_of(&s->lane[k].rate, bpm, q->rate);
+      if (q->llen[k] > 0 && ll != q->llen[k]) q->lorg[k] = (double)start - ((double)start - q->lorg[k]) * ll / q->llen[k];
+      q->llen[k] = ll;
+    }
+  }
   for (;;) {
-    double len = frames_of(&s->rate, bpm, q->rate), fm = 1e300, fl[3], f;
+    double len = q->len, fm = 1e300, fl[3], f;
     double ts = clampd(s->timeshift + (s->sel_time ? sel(q, s->sel_time, (double)q->now) - 0.5 : 0), -1, 1);
     if (s->length > 0) fm = due(q->org, q->next, len, ts);
     f = fm;
     for (int k = 0; k < 3; k++) {
-      double ll = frames_of(&s->lane[k].rate, bpm, q->rate);
-      fl[k] = due(q->lorg[k], q->lnext[k], ll, clampd(s->lane[k].timeshift, -1, 1));
+      fl[k] = due(q->lorg[k], q->lnext[k], q->llen[k], clampd(s->lane[k].timeshift, -1, 1));
       if (fl[k] < f) f = fl[k];
     }
+    /* a step that a moved shift puts behind us comes now: nothing is played before the span */
+    if (f < (double)start) f = (double)start;
     if (f >= (double)stop) break;
     for (int k = 0; k < 3; k++) if (fl[k] <= f) {
-      double ll = frames_of(&s->lane[k].rate, bpm, q->rate);
+      double ll = q->llen[k];
       lane_step(q, s, k, f, q->lorg[k] + q->lnext[k] * ll, ll); q->lnext[k]++;
     }
     if (fm <= f) {
@@ -401,13 +413,13 @@ int band_seq_step(band_seq *q, const band_seq_set *s, double bpm, int most, band
       q->next++;
       if (on) {
         int i;
-        if (q->nnotes == BAND_SEQ_NOTES) continue;              /* no room: the note is not played */
+        if (q->nnotes == BAND_SEQ_NOTES || ((long)f <= start && nstart == 4)) continue;   /* no room: the note is not played */
         /* a note of the same key and channel still sounding ends first, as the arpeggiator's do (arpeggiator.md):
            its end would otherwise cut this one */
         for (int j = 0; j < q->nnotes; j++) if (q->nkey[j] == ev.key && q->nch[j] == ev.ch && q->nend[j] > f) q->nend[j] = f;
         i = q->nnotes++;
         q->nkey[i] = ev.key; q->nch[i] = ev.ch; q->nend[i] = f + dur; q->nfrom[i] = (long)f;
-        if ((long)f == start && nstart < 2) starts[nstart++] = ev;
+        if ((long)f <= start) starts[nstart++] = ev;
         else { q->start = ev; q->pending = 1; stop = (long)f; break; }
       }
     }

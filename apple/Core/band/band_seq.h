@@ -59,6 +59,7 @@ typedef struct {
   unsigned dice;                /* the page's one counter (statement 4) */
   /* the main count and the three lanes' counts: where each began, the next step's number since then, its place */
   double org, lorg[3]; long next, lnext[3]; int pos, lpos[3];
+  double len, llen[3];           /* the step lengths the counts were last drawn at (a new tempo keeps where they stand) */
   band_glide glide[4];          /* the main lane and lanes 1..3 */
   /* the keys the page holds, in the order they came */
   int nkeys, keys[BAND_SEQ_KEYS], chs[BAND_SEQ_KEYS], down[BAND_SEQ_KEYS]; double strikes[BAND_SEQ_KEYS];

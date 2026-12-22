@@ -771,6 +771,7 @@ static int run(trio *t, float *const out[4], int room, int cut) {
          sent at its start, before the starts (q6 statement 7); its lanes are worked out for the block's end */
       band_seq_event ev[BAND_SEQ_NOTES + 4]; int ne;
       t->blen = band_seq_step(&t->seq, &t->page, t->bpm, t->blen, ev, BAND_SEQ_NOTES + 4, &ne);
+      if (t->blen < 1) t->blen = 1;
       for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
       for (int i = 0; i < ne; i++) { if (ev[i].on) voice_on(t, ev[i].ch, ev[i].key, ev[i].strike); else voice_off(t, ev[i].ch, ev[i].key, 0.5); }
       t->phase = 0;
