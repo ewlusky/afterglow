@@ -66,18 +66,36 @@ static const rk_ctl eq_ctl[E_N] = { WET,
   { "HMF-Q", RK_NUM, RT_LIN, 0.5f, 2.5f, 1, NULL }, { "HMF-Freq", RK_HZ, RT_LOG, 800, 7000, 2500, NULL }, { "HMF-Gain", RK_DB, RT_LIN, -20, 20, 0, NULL }, ONOFF("HMF-In", 1),
   ONOFF("HF-Bell", 0), { "HF-Freq", RK_HZ, RT_LOG, 600, 14000, 4000, NULL }, { "HF-Gain", RK_DB, RT_LIN, -20, 20, 0, NULL }, ONOFF("HF-In", 1),
   ONOFF("Sidechain", 0) };
-#define EQ_SHELF_Q 0.70710678  /* LAW: the shelves' corner */
-#define EQ_BELL_Q 0.51         /* LAW: the L and H bands as bells, "a fixed Q of 2.5 octave" (manual) */
-/* What the file's Q is to the cookbook's bell (measured, one take each at 88.2 kHz: EQ "1.0" at +9 dB is 0.7234,
- * EQ-6F "2.00" at +12 dB is 1.4064, PitchEQ "2.00" at +12 dB is 1.4072). LAW: how it goes with gain and with Q. */
-#define EQ_MID_Q 0.7234
-#define EQ6_Q 0.7034
+/* The file's Q to the cookbook's bell, the same in EQ, EQ-6F and PitchEQ: fitted as poles on EQ-6F's band takes at Q
+ * 0.5, 2 and 5 (+12 dB; the cookbook's form nulls at -77 to -113 dB), Q (0.69643 + 0.02624 Q^-1.8397); it gives
+ * EQ's mid bands at Q 0.7, 1 and 1.5 to 0.1 %. */
+static double eq_q(double q) { q = rk_clamp(q, 0.05, 40); return q * (0.69643 + 0.02624 * pow(q, -1.8397)); }
+/* EQ-6F's cuts and shelves, fitted as poles on its saw takes (-113 to -121 dB): a cut is one cookbook section at Q 0.7
+ * (12 dB) or two of them (24 dB); a shelf is of the first order, its corners either side of Freq by the square root of
+ * its gain (the bilinear form tuned at Freq), and does not listen to Q. EQ's and PitchEQ's shelves are the same. */
+#define EQ6_CUT_Q 0.7
+static void cut(eq_row *e, int kind, double hz, int steep, double rate) {
+  row_add(e, kind, hz, EQ6_CUT_Q, 0, rate);
+  if (steep) row_add(e, kind, hz, EQ6_CUT_Q, 0, rate);
+}
+static void shelf1(eq_row *e, int high, double hz, double db, double rate) {
+  double A = pow(10.0, db / 20.0), K = tan(RK_PI * rk_clamp(hz, 1, 0.45 * rate) / rate), b0, b1, a0, a1;
+  rk_bq *c;
+  if (e->n >= EQ_MAX) return;
+  c = &e->c[e->n++];
+  if (high) { K *= sqrt(A); b0 = A + K; b1 = K - A; a0 = 1 + K; a1 = K - 1; }   /* (A s + w) / (s + w): 1 below, A above */
+  else { K /= sqrt(A); b0 = K * A + 1; b1 = K * A - 1; a0 = K + 1; a1 = K - 1; }   /* (s + A w) / (s + w): A below, 1 above */
+  c->b0 = b0 / a0; c->b1 = b1 / a0; c->b2 = 0; c->a1 = a1 / a0; c->a2 = 0;
+}
+#define EQ_BELL_Q 1.7631       /* measured: EQ's L and H bands as bells (the file's fixed Q of 2.5, the manual says) */
 static void eq_set(rk_place *p) {
   eq_row *e = RK_ST_OF(eq_row, p); const float *v = p->v; e->n = 0;
-  if (v[E_LFIN] > 0.5f) row_add(e, v[E_LFBELL] > 0.5f ? BQ_PEAK : BQ_LOSHELF, v[E_LFF], v[E_LFBELL] > 0.5f ? EQ_BELL_Q : EQ_SHELF_Q, v[E_LFG], p->rate);
-  if (v[E_LMIN] > 0.5f) row_add(e, BQ_PEAK, v[E_LMF], EQ_MID_Q * v[E_LMQ], v[E_LMG], p->rate);
-  if (v[E_HMIN] > 0.5f) row_add(e, BQ_PEAK, v[E_HMF], EQ_MID_Q * v[E_HMQ], v[E_HMG], p->rate);
-  if (v[E_HFIN] > 0.5f) row_add(e, v[E_HFBELL] > 0.5f ? BQ_PEAK : BQ_HISHELF, v[E_HFF], v[E_HFBELL] > 0.5f ? EQ_BELL_Q : EQ_SHELF_Q, v[E_HFG], p->rate);
+  /* measured (fitted as poles on its saw takes): the shelves are of the first order as EQ-6F's (-95 to -108 dB), the
+   * bells' fixed Q is the cookbook's 1.7631 (the file's 2.5, as the manual says), the mid bands take the shared Q law */
+  if (v[E_LFIN] > 0.5f) { if (v[E_LFBELL] > 0.5f) row_add(e, BQ_PEAK, v[E_LFF], EQ_BELL_Q, v[E_LFG], p->rate); else shelf1(e, 0, v[E_LFF], v[E_LFG], p->rate); }
+  if (v[E_LMIN] > 0.5f) row_add(e, BQ_PEAK, v[E_LMF], eq_q(v[E_LMQ]), v[E_LMG], p->rate);
+  if (v[E_HMIN] > 0.5f) row_add(e, BQ_PEAK, v[E_HMF], eq_q(v[E_HMQ]), v[E_HMG], p->rate);
+  if (v[E_HFIN] > 0.5f) { if (v[E_HFBELL] > 0.5f) row_add(e, BQ_PEAK, v[E_HFF], EQ_BELL_Q, v[E_HFG], p->rate); else shelf1(e, 1, v[E_HFF], v[E_HFG], p->rate); }
 }
 const rk_fx rk_fx_eq = { "EQ", "VEQSSLESeriesS", eq_ctl, E_N, eq_start, eq_set, eq_run, 0 };
 
@@ -89,18 +107,14 @@ static const rk_ctl eq6_ctl[S_N] = { WET,
   ONOFF("LPF-In", 0), { "LPF-Freq", RK_HZ, RT_LOG, 1000, 20000, 12000, NULL }, { "LPF-Slope", RK_ENUM, RT_STEP, 0, 1, 0, "12dB\00024dB\0" },
   ONOFF("LO-Bell", 0), ONOFF("HI-Bell", 0),
   BAND("LO", 200), BAND("1", 160), BAND("2", 320), BAND("3", 950), BAND("4", 2186), BAND("HI", 2987) };
-static void cut(eq_row *e, int kind, double hz, int steep, double rate) {
-  if (steep) { row_add(e, kind, hz, 0.54119610, 0, rate); row_add(e, kind, hz, 1.30656296, 0, rate); }      /* LAW: Butterworth's fourth order */
-  else row_add(e, kind, hz, 0.70710678, 0, rate);                                                         /* LAW: Butterworth's second */
-}
 static void eq6_set(rk_place *p) {
   eq_row *e = RK_ST_OF(eq_row, p); const float *v = p->v; e->n = 0;
   if (v[S_HPIN] > 0.5f) cut(e, BQ_HP, v[S_HPF], v[S_HPS] > 0.5f, p->rate);
   for (int b = 0; b < 6; b++) {
     const float *q = v + S_BAND + 4 * b; int shelf = (b == 0 && v[S_LOBELL] < 0.5f) || (b == 5 && v[S_HIBELL] < 0.5f);
     if (q[3] < 0.5f) continue;            /* a band at 0 dB stays in the row (flat), so no band takes another's state */
-    if (shelf) row_add(e, b == 0 ? BQ_LOSHELF : BQ_HISHELF, q[1], EQ_SHELF_Q, q[2], p->rate);   /* LAW: a shelf does not listen to Q */
-    else row_add(e, BQ_PEAK, q[1], EQ6_Q * q[0], q[2], p->rate);
+    if (shelf) shelf1(e, b == 5, q[1], q[2], p->rate);
+    else row_add(e, BQ_PEAK, q[1], eq_q(q[0]), q[2], p->rate);
   }
   if (v[S_LPIN] > 0.5f) cut(e, BQ_LP, v[S_LPF], v[S_LPS] > 0.5f, p->rate);
 }
@@ -117,8 +131,8 @@ static void peq_set(rk_place *p) {
     const float *q = v + Q_BAND + 4 * b; int shelf = (b == 0 && v[Q_LOBELL] < 0.5f) || (b == 2 && v[Q_HIBELL] < 0.5f);
     double hz = KEY_C4 * rk_st(v[Q_PITCH] + q[1]);
     if (q[3] < 0.5f) continue;            /* a band at 0 dB stays in the row (flat), so no band takes another's state */
-    if (shelf) row_add(e, b == 0 ? BQ_LOSHELF : BQ_HISHELF, hz, EQ_SHELF_Q, q[2], p->rate);
-    else row_add(e, BQ_PEAK, hz, EQ6_Q * q[0], q[2], p->rate);
+    if (shelf) shelf1(e, b == 2, hz, q[2], p->rate);   /* as EQ-6F's (its takes: median -45 -> -64 dB) */
+    else row_add(e, BQ_PEAK, hz, eq_q(q[0]), q[2], p->rate);
   }
 }
 const rk_fx rk_fx_pitcheq = { "PitchEQ", "VPitchEQ", peq_ctl, Q_N, eq_start, peq_set, eq_run, 0 };
