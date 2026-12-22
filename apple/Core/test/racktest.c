@@ -218,6 +218,15 @@ static void laws(void) {
     check(fabs(at + 6.0206) < 0.05 && fabs(low) < 0.01, what);
     rack_free(r);
   }
+  /* Enhancer: the sound plus 0.968 x Amount of a two-pole high-pass at 2.474 x Frequency, Q 1.011 (measured); at its
+   * corner that high-pass is Q a quarter turn ahead, so at Amount 0 dB and 5 kHz a sine of 12.37 kHz comes out 2.92 dB up */
+  {
+    rack *r = with(rate, "Enhancer", "VEnhancer", "Frequency=5 kHz;Amount=0 dB");
+    double at = through(r, rate, 2.474 * 5000), want = 10 * log10(1 + pow(0.968 * 1.011, 2));
+    snprintf(what, sizeof what, "Enhancer 5 kHz, Amount 0 dB: %.2f dB up at 12.37 kHz (%.3f)", want, at);
+    check(fabs(at - want) < 0.02, what);
+    rack_free(r);
+  }
   /* Chorus at Depth 0: half the click at once on its own side, then all of it 15 ms later on both sides (the four
    * lines meet at 15 ms; a left click reaches the right through the lines alone) */
   {

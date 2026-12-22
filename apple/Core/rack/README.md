@@ -91,7 +91,10 @@ shares the low cut and holds at twice its Freq: at 800 Hz a sine's mirror lines 
 none about 800 (its group nulls at -27.3 dB, spectra within 0.6 dB; where its holds fall is not yet read). DirtyDAC,
 for all its name, does not hold the sound at its Frequency: it lays it on the steps of Bits and sends it through two
 Butterworth low-pass stages at Frequency x (1.5 - AntiAlias), which fit its saws within 0.003 over the whole band; only
-faint mirror lines of overtones above half the Frequency are left out (its group nulls at -46 dB, was -29).
+faint mirror lines of overtones above half the Frequency are left out (its group nulls at -46 dB, was -29). The
+Enhancer adds Amount (as a factor, so something even at 0 dB) times a two-pole high-pass at 2.474 x Frequency, Q
+1.011, times 0.968: one shape over Frequency 1 to 9 kHz and every Amount, read from the take's own spectrum against
+the dry one. Its group nulls at -38 dB (was -25; the worst take from -0.9 to -18).
 
 TinCanVerb's click answers, deconvolved by the dry take, give it away as Jezar's Freeverb (public domain): each side
 alone, eight combs with a one-pole in each loop, then four Schroeder all-passes, Freeverb's lengths (+23 on the
@@ -104,7 +107,7 @@ right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the com
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-click, Input Gain and ring, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the shifter's quarter
+click, Input Gain and ring, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, the shifter's quarter
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps

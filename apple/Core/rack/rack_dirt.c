@@ -3,7 +3,8 @@
  * u = y + a sinh(y / b) with a = 3.54e-5 and b = 0.0677, u the input times the Drive (thirteen points of a sine that
  * swells, all within 0.005); BitCrusher's steps at 4 bits are 1/16 apart with one at nought; Filter Mod's low-pass at
  * "+12 st", Res 0 is two poles at C5 with damping 2.04 behind a first-order low cut at 10 Hz (what is left: -59 dB).
- * Drive's four curves and the low cut after them, and BitCrusher's hold, are read from their full sets of takes (below).
+ * Drive's four curves and the low cut after them, BitCrusher's hold, DirtyDAC and the Enhancer are read from their full
+ * sets of takes (below).
  * The rest is first form from the manual and says LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
@@ -144,29 +145,27 @@ static void dac_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_dirtydac = { "DirtyDAC", "VDirtyDAC", dirtydac_ctl, K_N, dac_start, dac_set, dac_run, 0 };
 
 /* ================================================================= Enhancer ================================== */
-/* Overtones added above Frequency (manual). One take (a saw; 5 kHz, mode II, 8 dB) shows the top of the band lifted by
- * about the Amount and dips under it, as a high-passed copy added to the sound gives. First form: that copy, and on
- * it overtones of its own, their level kept by a follower whose speed is the Mode. LAW: all numbers. */
+/* Overtones added above Frequency (manual). Measured 22 Dec 2026 on its 22 takes: what it adds grows exactly as the
+ * Amount (as a factor: the same shape at 0, 8, 16 and 24 dB, and something is added even at 0 dB), and on a saw it is
+ * nearly a two-pole high-pass at 2.474 x Frequency, Q 1.011, times 0.968 (the same shape over Frequency 1 to 9 kHz;
+ * what is left of it is a small bump about Frequency itself, 0.14 at most, not made here). The overtones it makes of
+ * its own are faint (a sine's second, 55 dB under it at 1 kHz) and Mode is hardly heard on these takes. */
 enum { E_WET, E_FREQ, E_MODE, E_AMOUNT, E_N };
 static const rk_ctl enhancer_ctl[E_N] = { WET, { "Frequency", RK_HZ, RT_LOG, 1000, 10000, 5000, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 3, 1, "I\0II\0III\0IV\0" }, { "Amount", RK_DB, RT_LIN, -12, 24, 8, NULL } };
-typedef struct { rk_svf f[2]; rk_env env[2]; double g; } enh_st;
+typedef struct { rk_svf f[2]; double g; } enh_st;
 RK_FITS(enh_st);
 static void enh_set(rk_place *p) {
-  enh_st *s = RK_ST_OF(enh_st, p); static const double down[4] = { 200, 100, 50, 20 }; int m = (int)(p->v[E_MODE] + 0.5f);
-  if (m < 0) m = 0;
-  if (m > 3) m = 3;
-  for (int c = 0; c < 2; c++) { rk_svf_set(&s->f[c], p->v[E_FREQ], 0.70710678, p->rate); rk_env_set(&s->env[c], 1.0, down[m], p->rate); }
-  s->g = rk_lin(p->v[E_AMOUNT]) - 1.0;
+  enh_st *s = RK_ST_OF(enh_st, p);
+  for (int c = 0; c < 2; c++) rk_svf_set(&s->f[c], 2.474 * p->v[E_FREQ], 1.011, p->rate);
+  s->g = 0.968 * rk_lin(p->v[E_AMOUNT]);
 }
 static void enh_start(rk_place *p) { enh_set(p); }
 static void enh_run(rk_place *p, float *l, float *r, int n) {
   enh_st *s = RK_ST_OF(enh_st, p); float *io[2] = { l, r };
   for (int c = 0; c < 2; c++) for (int i = 0; i < n; i++) {
-    double x = io[c][i], lp, bp, hp, e;
+    double x = io[c][i], lp, bp, hp;
     rk_svf_run(&s->f[c], x, &lp, &bp, &hp);
-    e = rk_env_run(&s->env[c], fabs(hp));
-    { double k = fabs(hp) / (e + 1e-3); if (k > 1) k = 1;      /* the follower keeps the overtones at most half the band (an edge, an onset: no burst) */
-      io[c][i] = (float)(x + s->g * (hp + 0.5 * hp * k)); }
+    io[c][i] = (float)(x + s->g * hp);
   }
 }
 const rk_fx rk_fx_enhancer = { "Enhancer", "VEnhancer", enhancer_ctl, E_N, enh_start, enh_set, enh_run, 0 };
