@@ -240,6 +240,8 @@ typedef struct {
   float bend_t, bend_i, slide_t, slide_i;                 /* where the finger is, and the step a control step takes to it */
   uint8_t bend_n, slide_n, landed;                        /* how many such steps are left; the note has not sounded yet */
   float pitch, target, gtime;                             /* where it plays (a mono sound glides to target) */
+  float sl_from, sl_q, sl_i, sl;                          /* a slide in (ag_note_on_from): from how far, what is left of its
+                                                             time (1..0), a step's share of it; how far it is now */
   float pha, pha2, phb, phs; uint32_t nz;                 /* the oscillators */
   float dta, dtb, pos0, rb;                               /* the last step's, for gliding between steps */
   float f1, f2, f3, f4;                                   /* the filter (two stages) */
@@ -643,6 +645,13 @@ static void voice_release(voice *v, float lift)
 #endif
   v->st1 = 3; v->st2 = v->st2 ? 3 : 0;
 }
+static void voice_fade(voice *v, float r)                  /* a voice let go is over sooner */
+{
+  v->r1c = f_coef(r, SR);
+#ifdef AG_SYNTH_SLOTS
+  v->rl = 0;
+#endif
+}
 static int voice_alloc(int track)
 {
   int lim = ag_voice_limit, best = -1; float lo = 1e9f; uint32_t old = 0;
@@ -807,6 +816,43 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
   v = &V[voice_alloc(track)];
   voice_start(v, s, track, note, strike, id);
   if (s->mono) glide_time(v);
+}
+uint32_t ag_note_age(void) { return v_age; }
+void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, float secs, uint32_t before)
+{
+  track &= 3;
+  const ag_sound *s = track_sound(track);
+  if (s->kit || s->mono || secs < 0.01f) { ag_note_on(id, track, note, strike); return; }
+  if (note < 0) note = 0;
+  if (note > 127) note = 127;
+  voice *o = 0, *v;
+  for (int i = 0; i < AG_VOICES; i++) {                    /* the youngest that plays it */
+    voice *w = &V[i];
+    if (!w->on || w->kit || w->track != track || w->s != s || w->note != from || (int32_t)(before - w->age) < 0) continue;
+    if (!o || (int32_t)(w->age - o->age) > 0) o = w;
+  }
+  float off = (float)(from - note) + (o ? o->sl + o->bend : 0.0f);
+  if (o && s->wa != W_SMP) {                               /* its voice goes on: its oscillators, filter and level as they are */
+#ifdef AG_NOTE_HOOK
+    AG_NOTE_HOOK(1, id, track, note, strike);
+#endif
+    v = o;
+    v->id = id; v->age = ++v_age; v->gate = 1; v->note = (int8_t)note; v->strike = f_clamp(strike, 0.0f, 1.0f);
+    v->pitch = v->target = (float)(note + s->oct);
+    v->press_t = 0; v->lift = 0;
+    v->bend = v->bend_t = 0; v->bend_n = 0;                /* (where its finger had bent it is in the slide now) */
+    v->slide_n = finger_line(0, 0.0f, &v->slide, &v->slide_t, &v->slide_i);   /* (it sounds: the new finger's place comes
+                                                              to it as any place does, in a line) */
+    v->st1 = 1; v->st2 = 1;                                /* (struck again, from the level it has) */
+    env_times(v);
+  } else {
+    uint32_t oa = o ? o->age : 0;
+    ag_note_on(id, track, note, strike);
+    v = voice_of(id);
+    if (o && o->on && o->age == oa) { voice_release(o, 0.5f); voice_fade(o, 0.05f); }   /* (else the new note took its voice) */
+    if (!v) return;
+  }
+  v->sl_from = v->sl = off; v->sl_q = 1.0f; v->sl_i = (float)AG_SUB / (secs * SR);
 }
 void ag_note_bend(uint32_t id, float semis)
 {
@@ -984,10 +1030,14 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #endif
   default: break;
   }
+  if (v->sl_q > 0) {                                       /* sliding in from another note, on half a sine */
+    v->sl_q -= v->sl_i; if (v->sl_q < 0) v->sl_q = 0;
+    v->sl = v->sl_from * (0.5f - 0.5f * fsin(0.5f * v->sl_q + 0.25f));
+  }
   for (i = 0; i < S_N; i++) src[i] = 0;
   src[S_STRIKE] = v->strike; src[S_PRESS] = v->press; src[S_SLIDE] = v->slide; src[S_LIFT] = v->gate ? 0.0f : v->lift;
   src[S_M1] = t->mb[0]; src[S_M2] = t->mb[1]; src[S_M3] = t->mb[2];
-  src[S_KEY] = ((float)v->note - 60.0f) * (1.0f / 24.0f); src[S_RAND] = v->rnd; src[S_ENV2] = v->e2;
+  src[S_KEY] = ((float)v->note + v->sl - 60.0f) * (1.0f / 24.0f); src[S_RAND] = v->rnd; src[S_ENV2] = v->e2;
   src[S_GLIDE] = f_clamp(f_abs(v->bend) * (1.0f / 12.0f), 0.0f, 1.0f);
   float lr = s->lrate, lfo = 0;
   if (lr > 0) {                                            /* (its rate can be moved by the matrix: read it first) */
@@ -1044,7 +1094,7 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     if (f_abs(v->target - v->pitch) < 0.001f) v->pitch = v->target;
   } else v->pitch = v->target;
   float vib = f_clamp(D[D_VIB], 0.0f, 2.0f) * fsin(v->vph);
-  float p = v->pitch + v->bend + s->e2pitch * e2 + s->lvib * ld * lfo + D[D_PITCH] * 12.0f + D[D_FINE] + vib;
+  float p = v->pitch + v->sl + v->bend + s->e2pitch * e2 + s->lvib * ld * lfo + D[D_PITCH] * 12.0f + D[D_FINE] + vib;
 #ifdef AG_PARTS
   if (pp) p += pp->pitch;
 #endif
@@ -1346,6 +1396,27 @@ static float ec_time, ec_lp[2], ec_z, ec_prev[2];
 static int16_t rv_buf[AG_ROOM_N] AG_BIG; static int rv_off[RVN], rv_len[RVN], rv_pos[RVN], rv_quiet = AG_ROOM_N;
 static float rv_lp[RVN], rv_z, rv_prev[2];
 static float ap_buf[2][256]; static int ap_len[2], ap_pos[2];
+#ifdef AG_ROOM_DENSE
+/* (AG_ROOM_DENSE, ag_prm.dense) The room's lines are fed one signal, so for its first 150 ms it answers a click with
+   separate echoes: grain on drums and plucks (measured: noisier-handoff lib/judge/room.py). With the switch on, the two
+   all-passes give way to a diffuser as Signalsmith's "Let's write a reverb" describes one, written here from the idea:
+   the signal goes out to the eight lines through DFS steps, each a delay of its own for every channel, some channels
+   turned over, and all eight mixed so that each hears every other (a Hadamard matrix). The delays' range halves from
+   step to step; DF_MS is the first step's. Every step multiplies the echoes by eight: after four the lines are fed
+   noise that is as dense as noise can be. It adds and loses no energy, so the room's level and length stay. */
+#define DFS 4
+#define DF_MS 16.0f
+#define DF_N 2048                                          /* a channel's four lines, up to 96 kHz */
+static float df_buf[RVN][DF_N]; static int df_off[DFS][RVN], df_len[DFS][RVN], df_pos[DFS][RVN], df_was;
+static uint8_t df_turn[DFS];
+static inline void df_mix(float *d)                        /* eight channels, each into all: H8 / sqrt(8) */
+{
+  for (int h = 1; h < RVN; h <<= 1)
+    for (int i = 0; i < RVN; i += h << 1)
+      for (int j = i; j < i + h; j++) { float a = d[j], b = d[j + h]; d[j] = a + b; d[j + h] = a - b; }
+  for (int a = 0; a < RVN; a++) d[a] *= 0.35355339f;
+}
+#endif
 static float dc_x[2], dc_y[2];                            /* the output's DC blocker */
 /* The built-in speaker (measured on Evan's FM-1, 12-10/11, RØDE NT1 at 15 cm): it plays the left channel only, nothing
    under about 280 Hz (-22 dB at 300 Hz, -8 dB at 400 Hz), and rings at 560-700 Hz (+9 dB at 576 Hz). With ag_prm.speaker
@@ -1388,6 +1459,25 @@ void ag_engine_init(float sr)
     if (off + l > AG_ROOM_N - 9 * (RVN - 1 - i)) l = AG_ROOM_N - 9 * (RVN - 1 - i) - off;
     rv_off[i] = off; rv_len[i] = l; rv_pos[i] = 0; off += l;
   }
+#ifdef AG_ROOM_DENSE
+  {                                                        /* each channel a part of the step's range for itself, at a
+                                                              place in it that a fixed scramble chose */
+    uint32_t rnd = 0x2545F491u; int at[RVN] = { 0 };
+    float range = DF_MS * 0.001f * sr * 0.5f;
+    for (int st = 0; st < DFS; st++, range *= 0.5f) {
+      rnd = rnd * 1664525u + 1013904223u; df_turn[st] = (uint8_t)(rnd >> 24);
+      for (int a = 0; a < RVN; a++) {
+        rnd = rnd * 1664525u + 1013904223u;
+        int part = (a * 5 + st * 3) & 7;                   /* (another channel has the shortest in every step) */
+        int l = 1 + (int)(range * ((float)part + (float)(rnd >> 8) * (1.0f / 16777216.0f)) * (1.0f / RVN));
+        if (at[a] + l > DF_N) l = DF_N - at[a];
+        if (l < 1) l = 1;                                  /* (cannot be: DF_N holds 96 kHz) */
+        df_off[st][a] = at[a]; df_len[st][a] = l; df_pos[st][a] = 0; at[a] += l;
+      }
+    }
+    df_was = 0;
+  }
+#endif
   ap_len[0] = (int)(142 * sr * (0.5f / 48000.0f)); ap_len[1] = (int)(379 * sr * (0.5f / 48000.0f));
   for (int i = 0; i < 2; i++) { if (ap_len[i] > 250) ap_len[i] = 250; if (ap_len[i] < 4) ap_len[i] = 4; }
   cho_d1 = 0.012f * sr; cho_d2 = 0.016f * sr; cho_p1 = 0.0f; cho_p2 = 0.3f; cho_w = 0; cho_live = 0;
@@ -1710,10 +1800,28 @@ void ag_block_end(float *out_l, float *out_r)
       float g = fx_room_g(sp > 0.5f ? 0.86f + 0.24f * (sp - 0.5f) : 0.86f - 0.3f * (0.5f - sp));   /* (Variverb takes it over) */
       float dmp = fx_room_dmp(0.42f), rg = 0.5f, z = rv_z, pl = rv_prev[0], pr = rv_prev[1];
       int any = 0;
+#ifdef AG_ROOM_DENSE
+      const int dense = ag_prm.dense != 0;
+      if (dense != df_was) { df_was = dense; memset(df_buf, 0, sizeof df_buf); memset(ap_buf, 0, sizeof ap_buf); }
+#endif
       for (int j = 0; j < half; j++) {
         int k = 2 * j;
         float x0 = sv[k], x1 = sv[k + 1];
         float inx = 0.25f * z + 0.5f * x0 + 0.25f * x1; z = x1;
+#ifdef AG_ROOM_DENSE
+        float in8[RVN];
+        if (dense) {
+          for (int a = 0; a < RVN; a++) in8[a] = inx;
+          for (int st = 0; st < DFS; st++) {
+            for (int a = 0; a < RVN; a++) {
+              float *line = df_buf[a] + df_off[st][a]; int p = df_pos[st][a];
+              float was = line[p]; line[p] = in8[a]; if (++p >= df_len[st][a]) p = 0;
+              df_pos[st][a] = p; in8[a] = df_turn[st] >> a & 1 ? -was : was;
+            }
+            df_mix(in8);
+          }
+        } else
+#endif
         for (int a = 0; a < 2; a++) {
           float d = ap_buf[a][ap_pos[a]], xx = inx + d * 0.5f;
           ap_buf[a][ap_pos[a]] = snap0(xx); if (++ap_pos[a] >= ap_len[a]) ap_pos[a] = 0;
@@ -1724,7 +1832,11 @@ void ag_block_end(float *out_l, float *out_r)
         sum *= 2.0f / RVN;
         float wl = 0, wr = 0;
         for (int a = 0; a < RVN; a++) {
+#ifdef AG_ROOM_DENSE
+          int16_t wv = q16((rv_lp[a] - sum) * g + (dense ? in8[a] : inx), DLSC);
+#else
           int16_t wv = q16((rv_lp[a] - sum) * g + inx, DLSC);
+#endif
           rv_buf[rv_off[a] + rv_pos[a]] = wv; if (++rv_pos[a] >= rv_len[a]) rv_pos[a] = 0;
           any |= wv;
           if (a & 1) wr += rd[a] * (a & 2 ? 1.0f : -1.0f); else wl += rd[a] * (a & 2 ? 1.0f : -1.0f);
@@ -1735,7 +1847,12 @@ void ag_block_end(float *out_l, float *out_r)
       rv_z = z; rv_prev[0] = pl; rv_prev[1] = pr;
       for (int a = 0; a < RVN; a++) rv_lp[a] = snap0(rv_lp[a]);
       rv_quiet = any ? 0 : rv_quiet + half;
-      if (rv_quiet >= AG_ROOM_N / 2) { rv_z = rv_prev[0] = rv_prev[1] = 0; for (int a = 0; a < RVN; a++) rv_lp[a] = 0; memset(ap_buf, 0, sizeof ap_buf); }
+      if (rv_quiet >= AG_ROOM_N / 2) {
+        rv_z = rv_prev[0] = rv_prev[1] = 0; for (int a = 0; a < RVN; a++) rv_lp[a] = 0; memset(ap_buf, 0, sizeof ap_buf);
+#ifdef AG_ROOM_DENSE
+        memset(df_buf, 0, sizeof df_buf);
+#endif
+      }
     }
 
     fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */
@@ -1791,7 +1908,7 @@ void ag_block_end(float *out_l, float *out_r)
     const voice *v = &V[i];
     if (v->on) nv++;
     ag_st.v_track[i] = v->on ? v->track : -1; ag_st.v_note[i] = v->note;
-    ag_st.v_pitch[i] = v->kit ? (float)v->note + v->bend : (float)v->note + (v->pitch - v->target) + v->bend;
+    ag_st.v_pitch[i] = v->kit ? (float)v->note + v->bend : (float)v->note + (v->pitch - v->target) + v->sl + v->bend;
     ag_st.v_press[i] = v->press; ag_st.v_slide[i] = v->slide; ag_st.v_amp[i] = v->on ? v->amp : 0.0f;
   }
   ag_st.voices = nv;
