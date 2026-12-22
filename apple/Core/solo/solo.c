@@ -139,7 +139,7 @@ typedef struct {
   unsigned born, nseed, vseed, rng;
   float vel, veltarget, velfrom, lift, slide_on;
   float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
-  double keynow, keyfrom, keyto, glideq, velq;
+  double keynow, keyfrom, keyto, glideq, glidet, velq;
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
   float lc, lca, fca;
   float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, vpos, eux, euy;
@@ -166,6 +166,7 @@ struct solo {
   struct { unsigned char key, ch; float vel; unsigned order; } held[64];
   int nheld; unsigned order, alt, rng, vmseed;
   int lastkey, tick, loaded;
+  float lastvel;                /* the strike of the last note started: where the next one's strike glide starts from */
   so_lfo glfo; float stepval;
   double sph, mph;              /* the LFO's turns since the start (Song gate) and since the first key after silence (Mono gate) */
   so_voice v[SO_MAXV];
@@ -188,6 +189,7 @@ struct solo {
 #define LAW_FILT_PASS 2.0f      /* LAW filter: with the filter on the pass band stands 6.02 dB higher, in every mode, at every drive from -12 to +18 dB (a full sine comes out 5.64 dB up: the rest is the press that follows) */
 #define LAW_CUT_TOP 17740.0     /* LAW filter: the cutoff's ceiling (Cutoff 84 and 96 st sound alike; fitted stage = 73 st) */
 #define LAW_AMP_IN 0.1253f      /* LAW amp: how hard a 100 % sine hits the amp at 0 dB (measured from its third harmonic) */
+#define LAW_VELGLIDE_TAU 0.5     /* LAW strike glide: its time constant is half the time set (100 ms: 50 ms, read on three notes) */
 #define LAW_AMP_KNEE 0.70f      /* LAW amp: above this part of its full swing the amp leaves the tanh and bends, a parabola, into */
 #define LAW_AMP_TOP 0.817f      /* LAW amp: its ceiling (a sine at Amp 0 to 36 dB: size within 0.1 dB, third overtone within 0.7 dB) */
 /* LAW tone: a tilt of the second order that follows the pitch. At Tone t (0..1) the top gains 8 t dB and the bottom
@@ -276,12 +278,19 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   if (v->glideq < 1) {
     double T = exp(V[P_PitchGlide]); int gm = (int)pt->base[P_GlideMode];
     if (gm == GL_LINRATE) T *= fabs(v->keyto - v->keyfrom) / 12;                                 /* LAW glide: LinRate = the time an octave takes */
-    v->glideq = T < 1e-3 ? 1 : v->glideq + dt / T; if (v->glideq > 1) v->glideq = 1;
-    v->keynow = v->keyfrom + (v->keyto - v->keyfrom) * (gm >= GL_EXP1 ? so_bend(v->glideq, 4.6) : v->glideq);
+    if (gm >= GL_EXP1) {           /* LAW glide (group glide, 270 ms and apart takes): Exp1 falls away as exp(-t / tau), tau = time / 2; */
+      double tau = T * (gm == GL_EXP1 ? 0.5 : 0.25), x, r;     /* Exp2 as two such in a row, tau = time / 4: (1 + t / tau) exp(-t / tau) */
+      v->glidet += dt; x = tau < 1e-4 ? 1e9 : v->glidet / tau; r = gm == GL_EXP1 ? exp(-x) : (1 + x) * exp(-x);
+      if (r < 1e-5) { v->glideq = 1; v->keynow = v->keyto; } else v->keynow = v->keyto + (v->keyfrom - v->keyto) * r;
+    } else {
+      v->glideq = T < 1e-3 ? 1 : v->glideq + dt / T; if (v->glideq > 1) v->glideq = 1;
+      v->keynow = v->keyfrom + (v->keyto - v->keyfrom) * v->glideq;
+    }
   }
-  if (v->velq < 1) {
-    double T = exp(V[P_VelGlide]); v->velq = T < 1e-3 ? 1 : v->velq + dt / T; if (v->velq > 1) v->velq = 1;
-    v->vel = v->velfrom + (v->veltarget - v->velfrom) * (float)v->velq;
+  if (v->velq > 0) {             /* LAW strike glide (group glide, strike takes): from the last note's strike, falling away as */
+    double T = exp(V[P_VelGlide]) * LAW_VELGLIDE_TAU;          /* exp(-t / tau), tau half the time set, in every glide mode */
+    v->velq = T < 1e-4 ? 0 : v->velq * exp(-dt / T); if (v->velq < 1e-5) v->velq = 0;
+    v->vel = v->veltarget + (v->velfrom - v->veltarget) * (float)v->velq;
   }
   /* envelopes, ramp, LFO */
   /* LAW start: the mod envelope and the voice's LFO stand still until the note reaches them, and a key let go reaches
@@ -504,7 +513,7 @@ solo *solo_new(double rate) {
   s->rate = rate > 8000 ? rate : 44100;
   s->fx = rack_new(s->rate * SO_OS);
   if (!s->fx) { free(s); return 0; }
-  s->hqa = 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60;
+  s->hqa = 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60; s->lastvel = 0.5f;
   so_patch_init(&s->patch);
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   s->glfo.seed = 99; lfo_reset(&s->glfo);
@@ -565,7 +574,7 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
       memcpy(mu, v->mu, sizeof mu); memcpy(su, v->su, sizeof su);
       memset(v, 0, sizeof *v); v->rng = a; v->vseed = b; v->lfo.seed = c; memcpy(v->mu, mu, sizeof mu); memcpy(v->su, su, sizeof su);
       v->filt = keep; v->lc = lc;
-      v->fresh = 1; v->vel = vel; v->velq = 1; v->latl = LAW_LFO_LATE / SO_CTL;
+      v->fresh = 1; v->vel = vel; v->velq = 0; v->latl = LAW_LFO_LATE / SO_CTL;
       if (pt->base[P_PhaseReset] != 0) {                 /* LAW start: the main waves from the top of their turn, the sub waves a quarter in (measured) */
         memset(v->mu, 0, sizeof v->mu); memset(v->su, 0, sizeof v->su);
         for (int e = 0; e < SO_STACK; e++) for (int k = 0; k < 4; k++)      /* sine and triangle always; saw and pulse only at their own octave */
@@ -574,8 +583,9 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
       }
     }
     v->active = 1; v->gate = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->born = s->order;
-    v->keyfrom = from; v->keyto = key; v->glideq = from == key ? 1 : 0; if (v->glideq >= 1) v->keynow = key;
-    v->velfrom = v->vel; v->veltarget = vel; v->velq = was ? 0 : 1; if (!was) v->vel = vel;
+    v->keyfrom = from; v->keyto = key; v->glideq = from == key ? 1 : 0; v->glidet = 0; if (v->glideq >= 1) v->keynow = key;
+    v->velfrom = was ? v->vel : s->lastvel; v->veltarget = vel;
+    if (exp(pt->dom[P_VelGlide]) * LAW_VELGLIDE_TAU < 1e-4 || v->velfrom == vel) { v->vel = vel; v->velq = 0; } else { v->vel = v->velfrom; v->velq = 1; }
     v->slide_on = s->ch[ch & 15].slide; v->vpos = G > 1 ? -1 + 2.f * g / (G - 1) : 0;
     { int gm = (int)pt->base[P_LfoGate];                /* LAW lfo gate (the manual's words, judged on group lfo) */
       if (gm == G_SONG || (gm == G_MONO && s->nheld > 1)) { if (!was) { lfo_reset(&v->lfo); v->lfo.ph = gm == G_SONG ? s->sph : s->mph; } }
@@ -587,7 +597,7 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
       v->moff = 0; v->late = LAW_MOD_LATE / SO_CTL; env_gate(&v->aenv, 1); env_gate(&v->menv, 1); v->ramp.on = 1; v->ramp.t = 0;
     }
   }
-  s->lastkey = key;
+  s->lastkey = key; s->lastvel = vel;
 }
 static void group_release(solo *s, int g, float lift) {
   int U; groups(s, &U);
@@ -607,12 +617,18 @@ static void play_on(solo *s, int ch, int key, double strike) {
   ch &= 15;
   int U, G = groups(s, &U); float vel = (float)clampd(strike, 0, 1);
   if (key < 0 || key > 127) return;
+  int re = 0;
+  for (int i = 0; i < s->nheld; i++)                         /* LAW keys (group glide, retrigger takes): the same key on the same */
+    if (s->held[i].key == key && s->held[i].ch == ch) {      /* channel pressed again counts once, so one lift lets it go, and */
+      memmove(s->held + i, s->held + i + 1, (size_t)(s->nheld - i - 1) * sizeof s->held[0]); s->nheld--; re = 1; break;
+    }                                                        /* it strikes afresh, Retrigger on or off */
   if (s->nheld == 64) { memmove(s->held, s->held + 1, 63 * sizeof s->held[0]); s->nheld--; }
   s->held[s->nheld].key = (unsigned char)key; s->held[s->nheld].ch = (unsigned char)(ch & 15); s->held[s->nheld].vel = vel; s->held[s->nheld].order = ++s->order; s->nheld++;
   s->tick = 0;
   if (G == 1) {
     int b = held_best(s), again = s->v[0].active && s->v[0].gate;
-    if (again && (s->v[0].key != s->held[b].key || s->v[0].ch != s->held[b].ch || b == s->nheld - 1)) group_start(s, 0, s->held[b].key, s->held[b].ch, s->held[b].vel, 1);
+    if (again && re && s->v[0].key == key && s->v[0].ch == ch && s->held[b].key == key && s->held[b].ch == ch) group_start(s, 0, key, ch, vel, 0);
+    else if (again && (s->v[0].key != s->held[b].key || s->v[0].ch != s->held[b].ch || b == s->nheld - 1)) group_start(s, 0, s->held[b].key, s->held[b].ch, s->held[b].vel, 1);
     else if (!again) group_start(s, 0, s->held[b].key, s->held[b].ch, s->held[b].vel, 0);
     return;
   }
