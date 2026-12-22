@@ -113,6 +113,31 @@ static void svf_set(svfc *c, float fc, float q)
 
 /* ================================================================ the sounds ===================================== */
 #include "ag_sounds.h"
+#ifdef AG_SYNTH_SLOTS
+/* The ladder (F_LAD12 .. F_LHP24): four one-pole stages in their trapezoidal form, the fourth fed back to the input with
+   no delay (the loop solved, as for the state-variable filter). G: each pole's g / (1 + g), g = tan(pi fc / sr); FB:
+   3.96 (0.1 + 0.9 r) for a resonance r of 0 .. 1; GN: the gain after it. Heard after the second pole or the fourth, low
+   (the pole) or high (the input less the poles, binomially). Measured against recordings of the original filter, it is
+   within a fifth of a dB of it over the harmonics of a saw (noisier-handoff research/roli/notes/
+   solstice-vs-our-equator-laws.md); a state-variable filter there was nearly 3 dB off. */
+#define LAD_STEP(s1, s2, s3, s4, G, FB, GN, ft, in, out) do { float h_ = 1.0f - (G), b1_ = h_ * s1, b2_ = h_ * s2, \
+  b3_ = h_ * s3, b4_ = h_ * s4, G2_ = (G) * (G); \
+  float S_ = G2_ * (G) * b1_ + G2_ * b2_ + (G) * b3_ + b4_; \
+  float u_ = ((in) - (FB) * S_) / (1.0f + (FB) * G2_ * G2_); \
+  float y1_ = (G) * u_ + b1_, y2_ = (G) * y1_ + b2_, y3_ = (G) * y2_ + b3_, y4_ = (G) * y3_ + b4_; \
+  s1 = 2.0f * y1_ - s1; s2 = 2.0f * y2_ - s2; s3 = 2.0f * y3_ - s3; s4 = 2.0f * y4_ - s4; \
+  out = (GN) * ((ft) == F_LAD12 ? y2_ : (ft) == F_LAD24 ? y4_ : (ft) == F_LHP12 ? u_ - 2.0f * y1_ + y2_ \
+                : u_ - 4.0f * (y1_ + y3_) + 6.0f * y2_ + y4_); } while (0)
+/* its coefficients, in an svfc's places: k = G, a1 = FB, a2 = the gain after */
+static void lad_set(svfc *c, int ft, float fc, float r)
+{
+  fc = f_clamp(fc, 10.0f, SR * 0.45f);
+  float ph = fc * ISR * 0.5f, g = fsin(ph) / fsin(ph + 0.25f), am = 0.1f + 0.9f * r;
+  c->k = g / (1.0f + g); c->a1 = 3.96f * am;
+  c->a2 = ft == F_LHP12 ? 1.0f + 0.2f * (r - 0.1f) : ft == F_LHP24 ? 1.025f - 0.1f * r : 1.1f * (1.0f + 2.0f * am);
+  c->a3 = 0;
+}
+#endif
 
 /* a bank's sounds (ag_bank.h), made into ag_sounds when it is attached: they follow the built-in ones */
 static agb_head BK_HEAD;
@@ -1058,6 +1083,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   float res = f_clamp(s->res + D[D_RES], 0.0f, 1.0f);
   svfc c; int ft = s->ftype;
   if (ft != F_OFF) {
+#ifdef AG_SYNTH_SLOTS
+    if (ft >= F_LAD12) lad_set(&c, ft, f_mtof(f_clamp(cutn, 0.0f, 136.0f)), res); else
+#endif
     svf_set(&c, f_mtof(f_clamp(cutn, 0.0f, 136.0f)), 0.5f * f_exp2(res * 4.3f));
     if (!v->cset) { v->ck = c.k; v->ca1 = c.a1; v->ca2 = c.a2; v->ca3 = c.a3; }
   }
@@ -1106,6 +1134,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     case F_LP24: SVF_STEP(i1, i2, A1, A2, A3, in, v1, v2); { float w1, w2; SVF_STEP(i3, i4, A1, A2, A3, v2, w1, w2); out = w2; } break;
     case F_BP: SVF_STEP(i1, i2, A1, A2, A3, in, v1, v2); out = v1 * (0.5f + 0.5f * k); break;
     case F_HP: SVF_STEP(i1, i2, A1, A2, A3, in, v1, v2); out = in - k * v1 - v2; break;
+#ifdef AG_SYNTH_SLOTS
+    case F_LAD12: case F_LAD24: case F_LHP12: case F_LHP24: LAD_STEP(i1, i2, i3, i4, k, A1, A2, ft, in, out); break;
+#endif
     default: out = in; break;
     }
 #ifdef AG_PCM
@@ -1117,6 +1148,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
       case F_LP24: SVF_STEP(j1, j2, A1, A2, A3, inR, u1, u2); { float w1, w2; SVF_STEP(j3, j4, A1, A2, A3, u2, w1, w2); outR = w2; } break;
       case F_BP: SVF_STEP(j1, j2, A1, A2, A3, inR, u1, u2); outR = u1 * (0.5f + 0.5f * k); break;
       case F_HP: SVF_STEP(j1, j2, A1, A2, A3, inR, u1, u2); outR = inR - k * u1 - u2; break;
+#ifdef AG_SYNTH_SLOTS
+      case F_LAD12: case F_LAD24: case F_LHP12: case F_LHP24: LAD_STEP(j1, j2, j3, j4, k, A1, A2, ft, inR, outR); break;
+#endif
       default: outR = inR; break;
       }
     }
@@ -1368,7 +1402,12 @@ static void bk_make(int i, const agb_sound *b)
   q->oct = (int8_t)(b->oct < -24 ? -24 : b->oct > 24 ? 24 : b->oct);
   q->col[0] = b->col[0] & 0xFFFFFFu; q->col[1] = b->col[1] & 0xFFFFFFu;
   q->wa = W_SMP; q->wb = W_NONE;
-  q->ftype = b->ftype <= F_HP ? b->ftype : F_LP; q->lshape = b->lshape <= L_SAW ? b->lshape : L_SINE;
+#ifdef AG_SYNTH_SLOTS
+  q->ftype = b->ftype <= F_LHP24 ? b->ftype : F_LP;
+#else
+  q->ftype = b->ftype <= F_HP ? b->ftype : F_LP;
+#endif
+  q->lshape = b->lshape <= L_SAW ? b->lshape : L_SINE;
   q->cut = bk_f(b->cut, 0, 136, 132); q->res = bk_f(b->res, 0, 1, 0); q->ktrk = bk_f(b->ktrk, -1, 2, 0);
   q->drive = bk_f(b->drive, 0, 1, 0);
   q->a = bk_f(b->a, 0, 20, 0.002f); q->d = bk_f(b->d, 0, 30, 1); q->s = bk_f(b->s, 0, 1, 1); q->r = bk_f(b->r, 0, 20, 0.3f);

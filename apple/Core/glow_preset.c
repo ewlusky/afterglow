@@ -36,7 +36,7 @@ FILE *glow_preset_trace;
 
 /* ---- the engine's side (app/ag_sounds.h, app/ag_bank.h) ------------------------------------------------------------ */
 enum { W_NONE, W_SINE, W_TRI, W_SAW, W_PULSE, W_VOWELS, W_SYNC, W_CHIP, W_GLASS, W_GROWL, W_BARS };
-enum { F_OFF, F_LP, F_LP24, F_BP, F_HP };
+enum { F_OFF, F_LP, F_LP24, F_BP, F_HP, F_LAD12, F_LAD24, F_LHP12, F_LHP24 };
 enum { L_SINE, L_TRI, L_SQR, L_SH, L_SAW };
 enum { S_STRIKE, S_PRESS, S_SLIDE, S_LIFT, S_M1, S_M2, S_M3 };
 enum { D_NONE, D_CUT, D_RES, D_PITCH, D_FINE, D_MIX, D_FM, D_POS, D_LEVEL, D_DRIVE, D_NOISE, D_SUB, D_VIB, D_TREM, D_LRATE, D_LDEPTH,
@@ -561,6 +561,14 @@ static int kind_of(const patch *P, int f)
   int ty = (int)floor(P->f_type[f] + 0.5);
   return !on(P->f_on[f]) || ty < 0 || ty > 12 ? F_OFF : KIND[ty];
 }
+/* What the engine plays for it. The original's first two low-pass and first two high-pass filters are one four-pole
+   ladder heard at four places (its resonance its own 0 .. 1); the rest are its state-variable filter. */
+static const uint8_t LADDER[13] = { F_LAD12, F_LAD24, 0, 0, F_LHP12, F_LHP24, 0, 0, 0, 0, 0, 0, 0 };
+static int plays_as(const patch *P, int f)
+{
+  int k = kind_of(P, f), ty = (int)floor(P->f_type[f] + 0.5);
+  return k != F_OFF && LADDER[ty] ? LADDER[ty] : k;
+}
 static double note_of(double cut) { return 15.49 + 114.61 * cut; }
 /* how many octaves a filter takes away from a sound whose lowest part is at the note `low` */
 static double takes(int kind, double note, double low)
@@ -592,13 +600,24 @@ static double noise_left(const patch *P, const out *O, double top)
 static int kind_env(const patch *P, int k) { return (int)floor(P->e_type[k] + 0.5); }
 static double stay_of(const patch *P, const out *O, int k) { int ty = kind_env(P, k); return ty == 1 ? 0 : ty == 2 ? 0.55 : O->es[k]; }
 /* the whole time of its fall and of its release, and the time a straight one would take that is half way when it is */
-static double fall_all(const patch *P, const out *O, int k) { return seconds(O->ed[k]) * (on(P->e_sync[k]) ? 0.18 : 1); }
+/* An envelope in time with the tempo runs its attack and its fall on note lengths, in 28 steps (at 120 BPM, as a synced
+   LFO here: a beat is half a second). Its release keeps its own time. Measured: at 0.3 both are over at a sixth of a
+   beat (more2_envsync: 80 and 88 ms; the table 83). */
+static double in_time(double v)
+{
+  static const double BEATS[29] = { 0, 1 / 32.0, 1 / 24.0, 3 / 64.0, 1 / 16.0, 1 / 12.0, 3 / 32.0, 1 / 8.0, 1 / 6.0, 3 / 16.0, 1 / 4.0, 1 / 3.0, 3 / 8.0,
+                                    1 / 2.0, 2 / 3.0, 3 / 4.0, 1, 4 / 3.0, 3 / 2.0, 2, 8 / 3.0, 3, 4, 16 / 3.0, 6, 8, 32 / 3.0, 12, 16 };
+  int i = (int)floor(clamp01(v) * 28 + 0.5);
+  return 0.5 * BEATS[i];
+}
+static double rise_all(const patch *P, const out *O, int k) { return on(P->e_sync[k]) ? in_time(O->ea[k]) : seconds(O->ea[k]); }
+static double fall_all(const patch *P, const out *O, int k) { return on(P->e_sync[k]) ? in_time(O->ed[k]) : seconds(O->ed[k]); }
 static double gone_all(const out *O, int k) { return seconds(O->er[k]); }
 static double fall_of(const patch *P, const out *O, int k) { return fall_all(P, O, k) * slope(P->e_ds[k]); }
 static double gone_of(const patch *P, const out *O, int k) { return gone_all(O, k) * slope(P->e_rs[k]); }
 static double env_at(const patch *P, const out *O, int k, double t)   /* t seconds into a held note */
 {
-  double a = seconds(O->ea[k]), d = fall_all(P, O, k), s = O->es[k];
+  double a = rise_all(P, O, k), d = fall_all(P, O, k), s = O->es[k];
   int ty = kind_env(P, k);
   if (ty == 2) {
     if (!(a + d > 1e-4)) return 0.55;
@@ -620,7 +639,7 @@ static double env_gone(const patch *P, const out *O, int k, double t, double u)
 /* where it is in the body of a note: a third of a second after its top (what is over by then still counts a little) */
 static double body_of(const patch *P, const out *O, int k)
 {
-  double s = stay_of(P, O, k), lo = s + (1 - s) * 0.25, v = kind_env(P, k) == 2 ? s : env_at(P, O, k, seconds(O->ea[k]) + 0.3);
+  double s = stay_of(P, O, k), lo = s + (1 - s) * 0.25, v = kind_env(P, k) == 2 ? s : env_at(P, O, k, rise_all(P, O, k) + 0.3);
   return v > lo ? v : lo;
 }
 
@@ -720,7 +739,7 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
   for (int i = 0; i < 22; i++) t[n++] = i ? 0.001 * pow(1.6, i - 1) : 0;
   for (int k = 0; k < 5; k++)
     for (int c = 0; c < 3; c++) {                    /* (its top, half way down, and down) */
-      double at = seconds(O->ea[k]) + (c == 1 ? 0.5 * fall_of(P, O, k) : c ? fall_all(P, O, k) : 0);
+      double at = rise_all(P, O, k) + (c == 1 ? 0.5 * fall_of(P, O, k) : c ? fall_all(P, O, k) : 0);
       int i = n;
       if (!(at > 0.0005 && at < 12)) continue;
       while (i > 0 && t[i - 1] > at) { t[i] = t[i - 1]; i--; }
@@ -739,7 +758,7 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
      Which, and how bent, is said once for a sound, at its typical touch: by where the level is half way down and
      where most of the way. */
   h->fall = R->fall >= 0 ? R->fall : 0; h->gone = R->gone >= 0 ? R->gone : 0;
-  h->atk = 1.19 * seconds(O->ea[lev]);
+  h->atk = 1.19 * rise_all(P, O, lev);
   h->dec = h->fall ? fall_all(P, O, lev) : 1.086 * fall_of(P, O, lev);
   h->rel = R->lev < 0 ? 0 : h->gone ? gone_all(O, lev) : 1.086 * gone_of(P, O, lev);
   if (!(top > 1e-9)) return;
@@ -794,7 +813,7 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
   for (int k = 0; k < 5; k++) if (!(S.pin >> k & 1)) S.e[k] = k != R->lev ? stay_of(P, &O, k) : 0.5 + 0.5 * stay_of(P, &O, k);
   eval(P, &S, &O);
   v->cut = R->filt >= 0 ? 15.49 + 114.61 * O.cut[R->filt] : 132;
-  v->res = R->filt >= 0 ? res_of(O.res[R->filt]) : 0;
+  v->res = R->filt < 0 ? 0 : plays_as(P, R->filt) >= F_LAD12 ? clamp01(O.res[R->filt]) : res_of(O.res[R->filt]);
   /* FM bends the phase by 50 radians at a depth and a modulator's level of 1; the engine's index is in quarter turns */
   if (R->fm >= 0 && R->B >= 0) v->fm = 50 * O.fmd[R->fm] * heard(O.lv[R->B]) / 1.5708;
   if (R->A >= 0) v->pitch = O.semi[R->A];
@@ -1328,7 +1347,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     ktrk = clampd((v1.cut - v2.cut) / 48, -1, 2);
   }
   sound[R_MONO] = (uint8_t)(P->mono > 0.5); sound[R_OCT] = (uint8_t)(int8_t)oct;
-  sound[R_FTYPE] = (uint8_t)(R.filt >= 0 ? kind_of(P, R.filt) : F_OFF);
+  sound[R_FTYPE] = (uint8_t)(R.filt >= 0 ? plays_as(P, R.filt) : F_OFF);
   sound[R_LSHAPE] = (uint8_t)(l >= 0 ? SHAPE[lshape] : L_SINE);
   for (int k = 0; k < 3; k++) {
     char nm[12];
@@ -1349,7 +1368,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     /* (what it moves, it moves by its value: its fall and release are over on time, straight or bent as the preset
        bends them; one that goes round has the engine's own) */
     int timed = kind_env(P, e) != 2;
-    RF(F_A2, clampd(seconds(O.ea[e]) * ka2, 0.001, 20));
+    RF(F_A2, clampd(rise_all(P, &O, e) * ka2, 0.001, 20));
     RF(F_D2, clampd((timed ? fall_all(P, &O, e) : 1.8 * fall_of(P, &O, e)) * kd2, 0.005, 30));
     RF(F_S2, stay_of(P, &O, e)); RF(F_R2, clampd(timed ? gone_all(&O, e) : 1.8 * gone_of(P, &O, e), 0.01, 20));
     if (timed) { synth[Y_FALL2] = bend_n(P->e_ds[e]); synth[Y_GONE2] = bend_n(P->e_rs[e]); }

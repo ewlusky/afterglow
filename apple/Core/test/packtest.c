@@ -16,11 +16,13 @@
  * No sound of anybody's is here: all of it is made up by packgold.mjs, and a person's own stay where they are. */
 #include "glow_packs.h"
 enum { PE_SELECT = 3 };                              /* (app/ag_play.h: the track to select) */
+#include <complex.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define PT_PI 3.14159265358979323846
 #ifdef _WIN32
 #include <windows.h>
 #include <wchar.h>
@@ -396,7 +398,7 @@ static double bright(glow *g, int sound, int pressure)
 }
 static void voices(const char *dir)
 {
-  enum { W_SINE = 1, W_TRI, W_SAW, F_LP24 = 2, S_STRIKE = 0, S_PRESS, S_SLIDE, S_LIFT, S_M1, D_CUT = 1, D_FM = 6, D_LEVEL = 8, D_LDEPTH = 15, D_REL = 18 };
+  enum { W_SINE = 1, W_TRI, W_SAW, F_LAD24 = 6, S_STRIKE = 0, S_PRESS, S_SLIDE, S_LIFT, S_M1, D_CUT = 1, D_FM = 6, D_LEVEL = 8, D_LDEPTH = 15, D_REL = 18 };
   enum { R_CUT, R_A = 4, R_S = 6, R_E2CUT = 12, R_LRATE, R_LVIB, R_GAIN = 16, R_CHO, R_REV = 19, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SUB = 6, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
   static const char *const NAMES[7] = { "Glass Sine", "Deep Saw", "Bell FM", "keys 2", "Hiss", "Slow Swell", "Glass Sine 2" };
   const char *why = 0;
@@ -422,8 +424,8 @@ static void voices(const char *dir)
        "Glass Sine: one sine, no filter, the level's envelope as it is heard (up in %.4f s: a straight line through where the written 0.002 s is half way up and nearly up; held at %.3f); its strike makes it no louder (STRIKE to LEVEL %d takes the engine's own away)",
        rec_f(r, R_A), rec_f(r, R_S), route(r, S_STRIKE, D_LEVEL));
     r = v[1]->voice->sound; y = v[1]->voice->synth;
-    OK(y[0] == W_SAW && (int8_t)r[19] == -12 && r[20] == F_LP24 && near(rec_f(r, R_CUT), 71.6, 0.2) && near(rec_f(r, R_E2CUT), 34.4, 0.2) && !strncmp((const char *)r + 36, "BRIGHT", 7),
-       "Deep Saw: a saw an octave down through a 24 dB low-pass at note %.1f, which envelope 2 opens by %.1f semitones; its macro is %.11s", rec_f(r, R_CUT), rec_f(r, R_E2CUT), r + 36);
+    OK(y[0] == W_SAW && (int8_t)r[19] == -12 && r[20] == F_LAD24 && near(rec_f(r, R_CUT), 71.6, 0.2) && near(rec_f(r, R_E2CUT), 34.4, 0.2) && !strncmp((const char *)r + 36, "BRIGHT", 7),
+       "Deep Saw: a saw an octave down through a 24 dB ladder low-pass at note %.1f, which envelope 2 opens by %.1f semitones; its macro is %.11s", rec_f(r, R_CUT), rec_f(r, R_E2CUT), r + 36);
     OK(route(r, S_PRESS, D_CUT) == 48 && route(r, S_M1, D_CUT) == 31 && route(r, S_LIFT, D_REL) == 79 && route(r, S_STRIKE, D_LEVEL) == 17,
        "its routes: PRESS to CUT %d, the macro to CUT %d, LIFT to REL %d, STRIKE to LEVEL %d", route(r, S_PRESS, D_CUT), route(r, S_M1, D_CUT), route(r, S_LIFT, D_REL), route(r, S_STRIKE, D_LEVEL));
     r = v[2]->voice->sound; y = v[2]->voice->synth;
@@ -554,15 +556,53 @@ static int squared(const uint8_t *rec, int src, int dst)  /* how the route from 
   for (int k = 0; k < 8; k++) if (rec[152 + 4 * k] == src && rec[153 + 4 * k] == dst && rec[155 + 4 * k]) return rec[154 + 4 * k];
   return 0;
 }
+/* The four-pole ladder as a formula (app/ag_engine.c LAD_STEP): each pole 1 / (1 + s) with s = j tan(pi f / sr) / tan(pi fc
+   / sr), the fourth fed back by 3.96 (0.1 + 0.9 r); heard after the fourth pole (low) or as the input less two poles (high) */
+static double ladder_db(int high, double f, double fc, double r, double sr)
+{
+  double complex s = I * tan(PT_PI * f / sr) / tan(PT_PI * fc / sr), lp = 1 / (1 + s), d = 1 / (1 + 3.96 * (0.1 + 0.9 * r) * lp * lp * lp * lp);
+  double complex h = high ? d * (1 - lp) * (1 - lp) : d * lp * lp * lp * lp;
+  return 20 * log10(cabs(h) + 1e-12);
+}
+/* each harmonic of a held note (dB), from a second of it: the strongest within a percent of where it should be */
+static int harmonics(glow *g, int sound, int note, double *db, int most)
+{
+  static float L[128], R[128];
+  enum { N = 48000 };
+  float *x = (float *)malloc(N * sizeof *x);
+  double f0 = 440.0 * pow(2, (note - 69) / 12.0);
+  int n = 0;
+  if (!x) return 0;
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_set(g, GS_SOUND, 0, (float)sound);
+  glow_render(g, L, R, 128, 0);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, (uint8_t)note, 100);
+  for (int k = 0; k < 150; k++) glow_render(g, L, R, 128, 0);   /* (0.4 s: up and steady) */
+  for (int at = 0; at < N; at += 128) { glow_render(g, L, R, 128, 0); memcpy(x + at, L, (size_t)(N - at < 128 ? N - at : 128) * sizeof *x); }
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, (uint8_t)note, 0);
+  for (int k = 0; k < 750; k++) glow_render(g, L, R, 128, 0);
+  for (; n < most && (n + 1) * f0 < 12000; n++) {
+    double best = 0;
+    for (int d = -10; d <= 10; d++) {
+      double w = 2 * PT_PI * (n + 1) * f0 * (1 + d * 0.001) / 48000, c = 2 * cos(w), s1 = 0, s2 = 0;
+      for (int i = 0; i < N; i++) { double h = 0.5 - 0.5 * cos(2 * PT_PI * i / N), s0 = x[i] * h + c * s1 - s2; s2 = s1; s1 = s0; }
+      double m = s1 * s1 + s2 * s2 - c * s1 * s2;
+      if (m > best) best = m;
+    }
+    db[n] = 10 * log10(best + 1e-30);
+  }
+  free(x);
+  return n;
+}
 static void ways(const char *dir)
 {
-  enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_HP = 4, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
+  enum { W_NONE = 0, W_SINE = 1, W_TRI = 2, W_SAW = 3, F_OFF = 0, F_LP = 1, F_HP = 4, F_LAD12 = 5, F_LAD24 = 6, F_LHP12 = 7, S_STRIKE = 0, S_PRESS = 1, S_SLIDE = 2, S_LIFT = 3, S_M1 = 4,
          D_CUT = 1, D_RES = 2, D_FINE = 4, D_LEVEL = 8, D_LDEPTH = 15, D_ATK = 16, D_REL = 18, D_E2 = 19, D_SUS = 24 };
-  enum { R_CUT, R_A = 4, R_D, R_S, R_R, R_D2 = 9, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
-  enum { WAYS = 37 };
+  enum { R_CUT, R_RES, R_KTRK, R_A = 4, R_D, R_S, R_R, R_D2 = 9, R_E2CUT = 12, R_LCUT = 15, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
+  enum { WAYS = 42 };
   static const char *const NAMES[WAYS] = { "Two Gates", "Side Door", "Side By Side", "Other Way", "Off Switch", "Ring Bell", "Soft Hiss", "Breath", "Dull Breath",
     "Late Press", "Held Open", "Wobble", "Slide Rel", "Slide Abs", "Other Envelope", "Hold Me", "Two Layers", "Gate", "Once", "Round", "Full", "Late Hold", "Knob Loop",
-    "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off", "Pitch Drop" };
+    "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off", "Pitch Drop",
+    "Ladder Low", "Ladder High", "No Ladder", "In Time", "Free Time" };
   const uint8_t *r[WAYS], *y[WAYS];
   do_zip(dir, "Synth Ways.zip"); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
@@ -574,17 +614,17 @@ static void ways(const char *dir)
   }
   OK(all, "Synth Ways: %d sounds, every one a synth voice", p ? p->nsounds : -1);
   if (!all) { zip_shut(); return; }
-  OK(r[0][20] == F_LP && near(rec_f(r[0], R_CUT), 55.6, 0.2) && near(rec_f(r[0], R_CUT) + rec_f(r[0], R_E2CUT), 84.26, 0.2),
+  OK(r[0][20] == F_LAD12 && near(rec_f(r[0], R_CUT), 55.6, 0.2) && near(rec_f(r[0], R_CUT) + rec_f(r[0], R_E2CUT), 84.26, 0.2),
      "Two Gates: two low-passes one after the other: the engine's is the one envelope 2 opens (note %.1f), and it opens no further than the one behind it stands (%.1f)",
      rec_f(r[0], R_CUT), rec_f(r[0], R_CUT) + rec_f(r[0], R_E2CUT));
   OK(y[1][0] == W_SAW && y[1][1] == W_NONE, "Side Door: one after the other, what is sent to filter 2 alone is not heard");
   OK(r[2][20] == F_OFF, "Side By Side: as much goes round the low-pass as through it: no filter");
-  OK(r[3][20] == F_HP && near(rec_f(r[3], R_CUT), 95.72, 0.2), "Other Way: side by side, the louder way's filter is the sound's (a high-pass at note %.1f)", rec_f(r[3], R_CUT));
+  OK(r[3][20] == F_LHP12 && near(rec_f(r[3], R_CUT), 95.72, 0.2), "Other Way: side by side, the louder way's filter is the sound's (a high-pass at note %.1f)", rec_f(r[3], R_CUT));
   OK(y[4][0] == W_SAW && r[4][20] == F_OFF, "Off Switch: a filter that is switched off passes the sound on as it came");
   OK(y[5][0] == W_SINE && y[5][1] == W_SINE && (int8_t)r[5][19] == -12 && near(syn_f(y[5], Y_SEMI), 24, 1e-6) && near(syn_f(y[5], Y_DET), -2.9, 0.2) && near(syn_f(y[5], Y_MIX), 0.279, 0.01),
      "Ring Bell: two sines a twelfth apart that are not heard themselves ring as a tone at their difference, two octaves (%.1f cents) over the sine that is; %.2f of the sound in the body of a note",
      syn_f(y[5], Y_DET), syn_f(y[5], Y_MIX));
-  OK(y[6][0] == W_NONE && near(syn_f(y[6], Y_NOISE), 1, 1e-6) && r[6][20] == F_LP && near(rec_f(r[6], R_CUT), 89.99, 0.2),
+  OK(y[6][0] == W_NONE && near(syn_f(y[6], Y_NOISE), 1, 1e-6) && r[6][20] == F_LAD12 && near(rec_f(r[6], R_CUT), 89.99, 0.2),
      "Soft Hiss: noise alone: its own low-pass is the engine's filter (note %.1f)", rec_f(r[6], R_CUT));
   OK(near(syn_f(y[7], Y_NOISE), 0.33, 0.01) && near(syn_f(y[8], Y_NOISE) / syn_f(y[7], Y_NOISE), 0.128, 0.01),
      "Breath: noise beside a saw, into a filter at half of what it is dry (%.2f); behind a low-pass of its own at 282 Hz an eighth of it is left (%.3f)", syn_f(y[7], Y_NOISE), syn_f(y[8], Y_NOISE));
@@ -826,6 +866,49 @@ static void ways(const char *dir)
            "Press On on an engine: held and pressed %.3f; let go of with the finger pressed down, 0.3 s on %.3f (6 s on %.5f); let go of with no pressure left, 0.3 s on %.5f",
            a0, a1, a2, b1);
       }
+    }
+    if (g) glow_close(g);
+  }
+  OK(near(rec_f(r[40], R_A), 1.19 / 12, 0.002) && near(rec_f(r[40], R_A), rec_f(r[41], R_A), 1e-4) && near(rec_f(r[40], R_D), rec_f(r[41], R_D), 0.01 * rec_f(r[41], R_D)) &&
+     near(rec_f(r[40], R_R), rec_f(r[41], R_R), 1e-4),
+     "In Time: an envelope in time with the tempo comes up and falls on note lengths (attack %.3f s, fall %.3f s), as one given those times in seconds (%.3f, %.3f); its release its own",
+     rec_f(r[40], R_A), rec_f(r[40], R_D), rec_f(r[41], R_A), rec_f(r[41], R_D));
+  /* The ladder: the record names it and takes the preset's resonance as it is; on an engine, what it takes from each
+     harmonic of a saw (beside the same saw with no filter) is what the formula says, within a few tenths of a dB. */
+  OK(r[37][20] == F_LAD24 && near(rec_f(r[37], R_RES), 0.6, 1e-6) && near(rec_f(r[37], R_CUT), 15.49 + 114.61 * 0.5, 0.05) &&
+     r[38][20] == F_LHP12 && near(rec_f(r[38], R_RES), 0.3, 1e-6) && r[39][20] == F_OFF,
+     "Ladder Low, Ladder High: the original's first low-pass and high-pass are the engine's ladder (kinds %d, %d), its resonance the preset's own (%.2f, %.2f)",
+     r[37][20], r[38][20], rec_f(r[37], R_RES), rec_f(r[38], R_RES));
+  {
+    glow_config cfg = { 48000.0f, 0, 0 };
+    glow *g = glow_open(&cfg);
+    int put = g != 0;
+    for (int i = 0; i < 3 && put; i++) {
+      const char *why = 0; glow_made m;
+      glow_sound *snd = glow_pack_prepare(zip, named(p, NAMES[37 + i]), 128.0 * 1048576, 0, 0, &m, &why);
+      put = snd && glow_put(g, i, snd);
+    }
+    OK(put, "the three are made ready and put in slots");
+    if (put) {
+      enum { H = 96, NOTE = 48 };
+      double open[H], low[H], high[H], err[2] = { 0, 0 }, worst[2] = { 0, 0 };
+      const int B = glow_names_of(g)->g_builtin_count();
+      glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_LEVEL, 0, 0.2f);
+      int n = harmonics(g, B + 2, NOTE, open, H);
+      harmonics(g, B, NOTE, low, H); harmonics(g, B + 1, NOTE, high, H);
+      for (int w = 0; w < 2; w++) {
+        const uint8_t *q = r[37 + w];
+        double *got = w ? high : low, fc = 440 * pow(2, (rec_f(q, R_CUT) + rec_f(q, R_KTRK) * (NOTE - 60) - 69) / 12), d[H], top = -1e9, wsum = 0, off = 0, e2 = 0;
+        for (int k = 0; k < n; k++) { d[k] = got[k] - open[k]; if (d[k] > top) top = d[k]; }
+        for (int k = 0; k < n; k++) if (d[k] > top - 40) { double f = (k + 1) * 440.0 * pow(2, (NOTE - 69) / 12.0); d[k] -= ladder_db(w, f, fc, rec_f(q, R_RES), 48000); off += d[k] / (k + 1); wsum += 1.0 / (k + 1); }
+        off /= wsum;
+        for (int k = 0; k < n; k++) if (d[k] + ladder_db(w, (k + 1) * 440.0 * pow(2, (NOTE - 69) / 12.0), fc, rec_f(q, R_RES), 48000) > top - 40) {
+          double e = d[k] - off; e2 += e * e / (k + 1); if (fabs(e) > worst[w]) worst[w] = fabs(e);
+        }
+        err[w] = sqrt(e2 / wsum);
+      }
+      OK(n > 60 && err[0] < 0.3 && err[1] < 0.3 && worst[0] < 1.5 && worst[1] < 1.5,
+         "Ladder Low, Ladder High on an engine: over %d harmonics of a saw each is the formula's to %.2f and %.2f dB (worst %.2f, %.2f)", n, err[0], err[1], worst[0], worst[1]);
     }
     if (g) glow_close(g);
   }
