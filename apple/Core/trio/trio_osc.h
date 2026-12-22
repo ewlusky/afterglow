@@ -95,7 +95,7 @@ typedef struct {
 
 /* One step of one oscillator: writes the wave's value at sample i into raw[i], moves on by inc of a turn (either way),
  * and rounds every jump and corner it passes. sync_f >= 0: the master began a new turn that long before sample i + 1,
- * and this oscillator starts again there if it stands above 1 - sync. take: what to hold when it begins a new turn. */
+ * and this oscillator's place is scaled by 1 - sync there. take: what to hold when it begins a new turn. */
 static inline void tr_osc_step(tr_osc *o, const tr_wave *w, int i, double inc, double sync_f, double sync, float take) {
   double p = o->p, t = 0;
   int k = tr_wave_seg(w, p), guard, m = TR_RING - 1;
@@ -113,12 +113,14 @@ static inline void tr_osc_step(tr_osc *o, const tr_wave *w, int i, double inc, d
     t += te; p += inc * te;
     f = 1 - t; if (f < 0) f = 0; if (f >= 1) f = 0.999999;
     if (ts <= tb) {                                     /* the master comes round */
+      /* LAW sync (statement 16, measured on `sync/osc 2 R hm sync N`: 2.7 hm at 25 % repeats every 7 turns of the
+       * master, at 50 % every 2, at 75 % every turn, as only this rule does): the slave's place in its turn is scaled
+       * towards its start by the amount, so 100 % is a hard sync and less pulls it only part of the way */
+      double np = p * (1 - sync); int k2 = tr_wave_seg(w, np);
       sync_f = -1;
-      if (p > 1 - sync) {
-        tr_blep(o->raw, i + 1, f, tr_wave_at(w, 0, 0) - tr_wave_at(w, k, p));
-        tr_blamp(o->raw, i + 1, f, (w->s[0] - w->s[k]) * inc);
-        p = 0; k = 0;
-      }
+      tr_blep(o->raw, i + 1, f, tr_wave_at(w, k2, np) - tr_wave_at(w, k, p));
+      tr_blamp(o->raw, i + 1, f, (w->s[k2] - w->s[k]) * inc);
+      p = np; k = k2;
     } else if (inc > 0) {                               /* forwards over the end of piece k */
       int k2 = k + 1 < w->n ? k + 1 : 0; double at = k + 1 < w->n ? w->b[k + 1] : 0;
       tr_blep(o->raw, i + 1, f, w->v[k2] - tr_wave_at(w, k, w->b[k + 1]));
