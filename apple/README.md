@@ -15,10 +15,32 @@ iPhone or iPad; the two instruments' drivers have met the real ones from a PC, n
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. |
 | `App/` | AFTERGLOW for the iPhone. For now the proof screen: four tracks and their sounds, a grid for fingers in the colours a Lightpad shows, a person's own packs, the MIDI sources with what each one's lights show, and what the hardware and the audio thread report. |
+| `Atelier/` | ATELIER for the iPad. For now the same proof screen under its own name and icon. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
 `.github/workflows/apple.yml` runs all of it on every push: the C tests on Linux and on a Mac, the app's tests in an
-iPhone simulator, and an unsigned build of the app for a real device. No signed build is ever uploaded.
+iPhone simulator, and an unsigned build of both apps for a real device, checked for what App Store Connect refuses
+(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside).
+
+## To a device, through TestFlight
+
+`.github/workflows/testflight.yml` signs both apps and sends them to App Store Connect whenever `apple.yml` has passed on
+`main`, or by hand (`gh workflow run testflight.yml`), then waits for Apple's answer and writes the commit's title as the
+build's notes. The builds are marked for internal testing only: they can reach nobody outside the owner's own team. No
+signed file is kept by GitHub, and the logs, which are public, show errors only, without names or ids.
+
+There is no certificate to look after: with an App Store Connect team key (it must have Admin access; lower roles are
+refused at "cloud signing"), Xcode has Apple sign in its cloud. The archive itself is made unsigned, so no development
+certificate and no registered device is needed. Setting it up, once:
+
+1. The key in the repository's environment `testflight`, which only `main` may use: secrets `ASC_KEY_P8` (the whole
+   file, straight from disk: `gh secret set ASC_KEY_P8 --env testflight < AuthKey_….p8`), `ASC_KEY_ID`, `ASC_ISSUER_ID`
+   and `ASC_TEAM_ID` (`node apple/tools/asc.mjs team | gh secret set ASC_TEAM_ID --env testflight`).
+2. `node apple/tools/asc.mjs ids` registers the bundle ids; then the app entries (Apps, +, New App) by hand on App Store
+   Connect, because Apple's API cannot make one; then `node apple/tools/asc.mjs tester EMAIL` makes the group that gets
+   every build.
+
+A TestFlight build opens for 90 days: after a quiet spell, run the workflow by hand.
 
 ## Building it on a Mac
 
@@ -205,7 +227,7 @@ sh apple/tools/privacy.sh           # every required-reason API the app calls is
 "required reason" API it calls: UserDefaults (a LUMI's own settings, CA92.1), file timestamps (when a zip in Documents
 changed, C617.1) and the boot-time clock (CLOCK_MONOTONIC for the instruments, 35F9.1). App Store Connect refuses an
 upload (ITMS-91053) that calls one not listed there, even for TestFlight. `tools/privacy.sh` (CI, `core`) fails when the
-code calls a kind the manifest does not name, and `mac-app` checks that the device build carries the file.
+code calls a kind the manifest does not name, and `mac-app` checks that each app's device build carries the file.
 
 `run.sh` also runs `test/rolitest.c`: a pretend Lightpad (the web apps' `ipad/test/fakepad.mjs` in C) and a pretend
 LUMI keyboard that answers as a real ROLI Piano M did, with every SysEx carried as Core MIDI carries it. The Lightpad's
@@ -253,8 +275,7 @@ bit-identical to the page's.
 
 ## Not checked yet
 
-- Anything on a real iPhone or iPad: latency, load, Bluetooth. That needs a signed build, which waits for the Apple
-  Developer membership.
+- Anything on a real iPhone or iPad: latency, load, Bluetooth.
 - A real Lightpad or LUMI through Core MIDI. Both drivers have run on the real instruments, but from a Windows PC by
   cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS, and a
   Lightpad snapped onto a LUMI (one port, two blocks: the LUMI is found, the Lightpad is not driven).
