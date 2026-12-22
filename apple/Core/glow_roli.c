@@ -695,13 +695,14 @@ static void lights_paint(glow_keys *k, int t, int s, int kit, int key)
     else if (e->names.g_in_scale(n)) rest[n] = (uint8_t)(1 + ((n - key) % 12 + 12) % 12);
   }
   const float *v = glow_snap_(k->g) + GLOW_SNAP_VOICES;
-  const int voices = (int)e->g_get(GS_N_VOICES, 0), up = 12 * glow_oct_(k->g, t);
+  const int voices = (int)e->g_get(GS_N_VOICES, 0);
   for (int i = 0; i < voices; i++, v += GLOW_SNAP_VOICE) {
     const int vt = (int)v[0], level = lit(v[5]);
     if (vt < 0 || vt > 3 || !level) continue;
     if (kit != e->names.g_sound_is_kit((int)e->g_get(GS_SOUND, vt)) || (kit && vt != t)) continue;   /* (drums say nothing on
                                                                                                           a scale's keys) */
-    const int note = (int)v[1] - (kit ? 0 : up);      /* (the key that plays it: the track's octave is added to a key) */
+    const int note = (int)v[1] - (kit ? 0 : 12 * glow_oct_(k->g, vt));   /* (the key that plays it: its own track's octave
+                                                                            is added to a key, as agp_note_pos takes it off) */
     for (int n = kit ? (note & 15) : note; n < 128; n += kit ? 16 : 128) {
       if (n < 0) break;
       const int was = light[n] >> 5, mine = (light[n] & 31) == KL_TRACK + t;
