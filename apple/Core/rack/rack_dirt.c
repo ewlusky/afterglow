@@ -4,6 +4,7 @@
  * The rest is first form from the manual and says LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
+#include <stdint.h>
 
 #define WET { "WetMix", RK_PCT, RT_LIN, 0, 100, 100, NULL }
 #define ONOFF(n, d) { n, RK_ONOFF, RT_STEP, 0, 1, d, NULL }
@@ -122,7 +123,6 @@ enum { B_WET, B_DRIVE, B_FREQ, B_BITS, B_CROSS, B_N = B_CROSS + 5 };
 static const rk_ctl bitcrusher_ctl[B_N] = { WET, { "Drive", RK_DB, RT_LIN, 0, 50, 0, NULL }, { "Freq", RK_HZ, RT_LOG, 1, 100000, 100000, NULL }, { "Bits", RK_NUM, RT_LIN, 1, 16, 16, NULL }, CROSS };
 typedef struct { dpath x; rk_ramp g; float g_to, cnt, inc; double N, held[2]; int placed; } crush_st;
 RK_FITS(crush_st);
-static inline float rk_down32(double s) { float f = (float)s; if ((double)f > s) f = nextafterf(f, -INFINITY); return f; }
 /* 2^x as the original works it out: 2^n (1 + 0.69606566 r + 0.22449434 r^2 + 0.079440236 r^3), n the whole part
  * (judged: worked in doubles 800 Hz and 12 kHz hold -42 dB, this way -70; 5.308 kHz stays at -54, one last bit off) */
 static double crush_pow2(double x) {   /* in 32-bit numbers, each step rounding down, in Horner's order */
@@ -168,30 +168,82 @@ const rk_fx rk_fx_bitcrusher = { "BitCrusher", "VBitCrusherS", bitcrusher_ctl, B
 
 /* ================================================================= DirtyDAC ================================== */
 /* An old converter (manual: Frequency is "the sample-rate frequency of the DAC model", AntiAlias pulls a low-pass
- * down, Bits sets its steps). Measured 22 Dec 2026 on its 18 takes: the sound is laid on the steps of Bits and comes
- * out through two Butterworth low-pass stages (Q 0.7071 each, one corner) at Frequency x (1.5 - AntiAlias): 15 kHz at
- * 10 kHz and 0 %, 10 kHz at 50 %, 5 kHz at 100 %, 7.5 kHz at 5 kHz and 0 % (fits within 0.003 over the whole band,
- * no delay). It does NOT hold the sound at Frequency: a sine shows no mirror line of its own, only faint ones (some 53
- * dB under it at 1.75 kHz) of its overtones above half the Frequency, at Frequency +- each, about as strong as the
- * overtone itself from 0.75 x Frequency up (as though a steep high-pass of the sound, near 0.78 x Frequency, were
- * swung by a wave at Frequency). Those are not made here: a trial of that form, wave placed four ways, gained little. */
+ * down, Bits sets its steps). Measured 22 Dec 2026 on its 18 takes, then read by the lab's code reader (rack-q1,
+ * statements 12 and 13; its model nulls the sines at -86 to -108 dB and the saws at -64 to -97):
+ *   - two RBJ low-passes (Q 0.7071, one corner) at Frequency x (1.5 - AntiAlias): y;
+ *   - a ring modulator: y through three RBJ high-passes at 0.7 x Frequency (Q 0.7071), times a triangle turning at
+ *     Frequency (corners rounded within four steps of a turn), times 4, added to y: z. So the overtones above about
+ *     0.7 x Frequency come back at Frequency +- each (the faint lines we measured);
+ *   - no steps: z (1 - 1/N) plus, over N = 2^Bits, a smooth wave of a quarter step (z N less its nearest whole number,
+ *     folded at a quarter, s = 2.32 q, 0.65 (s - s^3)) and a hiss of 4 e r, e following |left| + |right| of z
+ *     (2^-5.4 s up, 2^-4.2 s down, to 1 %), r a draw of the original's random counter, 0..1, two a frame (left first)
+ *     from the song's start.
+ * The triangle's turn counts from 0 at the song's start (a frame before it, as BitCrusher's counter) in 32-bit numbers
+ * that round down, the place before each step being the one heard; its step glides from 0.0001 over the song's first
+ * 64 frames (the corners are rounded by the step it glides to), and over 64 frames whenever Frequency moves. Measured
+ * on two saws: the original's turn also falls behind such a count by about 1.25e-7 a step (0.011 turns a second, at
+ * 5 and at 10 kHz), which we take off too (base saw -43.5 -> -74 dB); why is not known. */
 enum { K_WET, K_FREQ, K_AA, K_BITS, K_N };
 static const rk_ctl dirtydac_ctl[K_N] = { WET, { "Frequency", RK_HZ, RT_LOG, 1000, 10000, 10000, NULL }, PCT("AntiAlias", 0), { "Bits", RK_NUM, RT_LIN, 6, 16, 16, NULL } };
-typedef struct { double step; rk_bq lp; rk_bqz z[2][2]; } dac_st;
+#define DAC_GLIDE 64
+#ifndef DAC_LOSS
+#define DAC_LOSS 1.25e-7   /* measured: the turn falls behind ours 0.0106 turns a second at 5 kHz, 0.0116 at 10 (two saws) */
+#endif
+#ifndef DAC_EARLY
+#define DAC_EARLY 1   /* they start this many frames before the song (as BitCrusher's counter) */
+#endif
+typedef struct {
+  rk_bq lp, hp; rk_bqz zl[2][2], zh[2][3]; double N, e, kup, kdown, lost; float p, step, step_to, from; int g, placed; uint32_t x;
+} dac_st;
 RK_FITS(dac_st);
+static inline double dac_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194304.0 - 1.0; *x = *x * 196314163u + 907633515u; return d; }
 static void dac_set(rk_place *p) {
-  dac_st *s = RK_ST_OF(dac_st, p); double hz = rk_clamp(p->v[K_FREQ], 1000, 10000), aa = rk_clamp(p->v[K_AA] / 100.0, 0, 1), bits = rk_clamp(p->v[K_BITS], 6, 16);
-  s->step = bits >= 15.999 ? 0 : pow(2.0, -bits);
+  dac_st *s = RK_ST_OF(dac_st, p); double hz = rk_clamp(p->v[K_FREQ], 1000, 10000), aa = rk_clamp(p->v[K_AA] / 100.0, 0, 1);
+  s->N = pow(2.0, rk_clamp(p->v[K_BITS], 6, 16));
   rk_bq_set(&s->lp, BQ_LP, hz * (1.5 - aa), 0.70710678, 0, p->rate);
+  rk_bq_set(&s->hp, BQ_HP, 0.7 * hz, 0.70710678, 0, p->rate);
+  s->kup = pow(0.01, 1.0 / (p->rate * pow(2.0, -5.4))); s->kdown = pow(0.01, 1.0 / (p->rate * pow(2.0, -4.2)));
+  { float to = rk_down32(hz / p->rate);
+    if (s->placed && to != s->step_to) { s->from = s->step; s->g = 0; }
+    s->step_to = to; }
 }
-static void dac_start(rk_place *p) { dac_set(p); }
+static void dac_start(rk_place *p) { dac_st *s = RK_ST_OF(dac_st, p); s->placed = 0; dac_set(p); }
+/* one frame of the triangle's turn (the place before the step is the one heard) and of its step's glide */
+static inline double dac_turn(dac_st *s) {
+  double p = s->p - s->lost;
+  if (p < 0) p += 1;
+  s->lost += DAC_LOSS; if (s->lost >= 1) s->lost -= 1;
+  if (s->g < DAC_GLIDE) s->step = rk_down32(s->from + (double)(s->step_to - s->from) * s->g++ / DAC_GLIDE); else s->step = s->step_to;
+  s->p = rk_down32((double)s->p + s->step); if (s->p > 1.0f) s->p -= 1.0f;
+  return p;
+}
 static void dac_run(rk_place *p, float *l, float *r, int n) {
   dac_st *s = RK_ST_OF(dac_st, p); float *io[2] = { l, r };
-  for (int c = 0; c < 2; c++) for (int i = 0; i < n; i++) {
-    double y = io[c][i];
-    if (s->step > 0) y = s->step * floor(y / s->step + 0.5);
-    y = rk_bq_run(&s->lp, &s->z[c][0], y); y = rk_bq_run(&s->lp, &s->z[c][1], y);
-    io[c][i] = (float)y;
+  if (p->jumped || !s->placed) {   /* the triangle and the draws count from the song's start */
+    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; long to = (t > 0 ? lround(t * p->rate) : 0) + DAC_EARLY;
+    s->p = 0; s->lost = 0; s->step = s->from = 0.0001f; s->g = 0; s->x = 4277009102u;
+    if (to > (1L << 24)) to = 1L << 24;
+    for (long i = 0; i < to; i++) { dac_turn(s); dac_draw(&s->x); dac_draw(&s->x); }
+    s->placed = 1;
+  }
+  for (int i = 0; i < n; i++) {
+    double z[2], a, c, hi, lo, tri, m, ph = dac_turn(s);
+    a = 4.0 * s->step_to; c = 4.0 * (ph < 1.0 - ph ? ph : 1.0 - ph) - 1.0;   /* the corners by the step it glides to */
+    hi = c - 1 + a > 0 ? c - 1 + a : 0; lo = -c - 1 + a > 0 ? -c - 1 + a : 0;
+    tri = c - hi * hi / a + lo * lo / a;
+    for (int k = 0; k < 2; k++) {
+      double y = rk_bq_run(&s->lp, &s->zl[k][1], rk_bq_run(&s->lp, &s->zl[k][0], io[k][i])), h = y;
+      for (int q = 0; q < 3; q++) h = rk_bq_run(&s->hp, &s->zh[k][q], h);
+      z[k] = y + 4.0 * tri * h;
+    }
+    m = fabs(z[0]) + fabs(z[1]); s->e = m + (s->e - m) * (m > s->e ? s->kup : s->kdown);
+    for (int k = 0; k < 2; k++) {
+      double q = z[k] * s->N, sm, rr = 0.5 * (dac_draw(&s->x) + 1.0);
+      q -= nearbyint(q);
+      if (q > 0.25) q = 0.5 - q; else if (q < -0.25) q = -0.5 - q;
+      sm = 2.32 * q; sm = 0.65 * (sm - sm * sm * sm);
+      io[k][i] = (float)(z[k] * (1.0 - 1.0 / s->N) + (sm + 4.0 * s->e * rr) / s->N);
+    }
   }
 }
 const rk_fx rk_fx_dirtydac = { "DirtyDAC", "VDirtyDAC", dirtydac_ctl, K_N, dac_start, dac_set, dac_run, 0 };

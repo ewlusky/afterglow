@@ -159,6 +159,9 @@ static inline float rk_dl_herm(const rk_dl *d, double back) {
   return ((a * f - b) * f + c) * f + x0;
 }
 
+/* a 32-bit number rounded down (towards minus infinity), as the original's counters step */
+static inline float rk_down32(double s) { float f = (float)s; if ((double)f > s) f = nextafterf(f, -INFINITY); return f; }
+
 /* Lagrange's cubic through the four frames around the point, two on each side */
 static inline double rk_dl_lag(const rk_dl *d, double back) {
   if (back < 2) back = 2;
