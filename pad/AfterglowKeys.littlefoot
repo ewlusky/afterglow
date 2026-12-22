@@ -1,0 +1,144 @@
+/*
+<metadata description="AFTERGLOW KEYS: AFTERGLOW's lights, a key at a time, on a LUMI keyboard (ROLI Piano M)." target="Lumi">
+</metadata>
+
+    AFTERGLOW KEYS, for a LUMI keyboard with firmware 1.3.0 or later.
+
+    The keys play as ROLI's own firmware plays them (setUseDefaultKeyHandler: touches its, lights ours); this only draws.
+    The host writes what every MIDI note looks like, so nothing has to be sent again when the octave buttons move the
+    keyboard. It is loaded into memory and never saved: let go, the keyboard runs its own program again.
+
+    Host -> program, the heap (BLOCKS sharedDataChange):
+         0    128 bytes   a note's resting colour, a place in the palette (0: dark)
+         128  128 bytes   its light: palette place in the low 5 bits, how bright in the high 3 (0 none .. 7)
+         256  32 ints     the palette, 0x00RRGGBB
+         384  1 byte      how far a resting key is dimmed, 0 (not) .. 255 (dark)
+
+    Host -> program, handleMessage:  'PING' n         -> 'PONG' n version, to the host
+
+    The first key's note follows ROLI's own keyboard program: 48 + 12 * octave (config 4) + transpose (config 5).
+*/
+
+#heapsize: 388
+
+const int Version = 1;
+const int NumKeys = 24;
+const int Heap_light = 128;
+const int Heap_palette = 256;
+const int Heap_dim = 384;
+
+float glow[24];         // how bright a key's light is now, 0..1: up at once, down over a few frames
+int glowColour[24];
+bool down[24];          // a finger is on the key
+bool liftsSeen;         // the firmware tells this program of lifts: only then can a touched key be lit from here
+int octaveWanted;       // an octave button: what config 4 should become
+int octaveBefore;
+int octaveWait;         // frames left for the firmware to do it itself
+
+void initialise()
+{
+    setLocalConfig (33, 1);   // gamma correction, as ROLI's own keyboard programs
+    setPowerSavingEnabled (false);
+    setUseDefaultKeyHandler (true, false);
+    clearDisplay();
+}
+
+int firstNote()
+{
+    return 48 + getLocalConfig (4) * 12 + getLocalConfig (5);
+}
+
+int paletteColour (int place)
+{
+    return getHeapInt (Heap_palette + (place & 31) * 4) | 0xff000000;
+}
+
+void drawKey (int key, int note)
+{
+    int rest = 0;
+    int light = 0;
+
+    if (note >= 0 && note < 128)
+    {
+        rest = getHeapByte (note);
+        light = getHeapByte (Heap_light + note);
+    }
+
+    float level = float (light >> 5) / 7.0;
+
+    if (level >= glow[key])
+        glow[key] = level;
+    else
+        glow[key] = max (level, glow[key] - 0.2);
+
+    if (light >= 32)
+        glowColour[key] = paletteColour (light);
+
+    int colour = 0xff000000;
+
+    if (rest > 0)
+        colour = blendARGB (paletteColour (rest), getHeapByte (Heap_dim) << 24);
+
+    if (glow[key] > 0.0)
+        colour = blendARGB (colour, (int (glow[key] * 255.0) << 24) | (glowColour[key] & 0xffffff));
+
+    if (down[key] && liftsSeen)
+        colour = 0xffffffff;
+
+    fillPixel (colour, key, 0);
+}
+
+void repaint()
+{
+    if (octaveWait > 0)
+    {
+        --octaveWait;
+
+        if (getLocalConfig (4) != octaveBefore)
+            octaveWait = 0;
+        else if (octaveWait == 0)
+            setLocalConfig (4, octaveWanted);
+    }
+
+    int note = firstNote();
+
+    for (int key = 0; key < NumKeys; ++key)
+        drawKey (key, note + key);
+}
+
+void keyStrike (int keyIndex, int unused, int velocity)
+{
+    if (keyIndex >= 0 && keyIndex < NumKeys)
+        down[keyIndex] = true;
+}
+
+void keyLift (int keyIndex, int unused, int velocity)
+{
+    liftsSeen = true;
+
+    if (keyIndex >= 0 && keyIndex < NumKeys)
+        down[keyIndex] = false;
+}
+
+// The octave buttons (1 down, 2 up) are a program's to handle in ROLI's own keyboard programs. Whether the firmware
+// also does it while it handles the touches is not documented, so it is given three frames first.
+void handleButtonDown (int index)
+{
+    if (index == 1 || index == 2)
+    {
+        if (octaveWait == 0)
+        {
+            octaveBefore = getLocalConfig (4);
+            octaveWanted = octaveBefore;
+        }
+
+        octaveWanted = clamp (-4, 5, octaveWanted + (index == 1 ? -1 : 1));
+        octaveWait = 3;
+    }
+}
+
+void handleMessage (int a, int b, int c)
+{
+    if (a == 0x50494E47)
+        sendMessageToHost (0x504F4E47, b, Version);
+}

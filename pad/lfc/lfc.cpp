@@ -5,6 +5,7 @@
 //   lfc sim <prog.bin> op op op ...
 //      ops: init | repaint | dump | msg:a,b,c | midi:a,b,c | cfg:item=value | btn:i | btnup:i
 //           heap:offset=HEXBYTES | touch:i,x,y,z,vz | move:i,x,y,z,vz | end:i,x,y,z,vz
+//           keys (a LUMI's 24 lights) | strike:key,velocity | lift:key,velocity
 #include <juce_core/juce_core.h>
 namespace littlefoot { using juce::readLittleEndianBitsInBuffer; }
 #include "roli_LittleFootRunner.h"
@@ -19,7 +20,8 @@ namespace littlefoot { using juce::readLittleEndianBitsInBuffer; }
 using namespace littlefoot;
 using LFRunner = Runner<7200, 800>;   // Lightpad: padBlockProgramAndHeapSize, padBlockStackSize
 
-static uint32_t fb[15][15];
+static const int fbWidth = 24;        // the Lightpad's 15 columns; a LUMI's keys are the first row
+static uint32_t fb[15][fbWidth];
 static std::map<int, int> config;
 static std::vector<std::string> events;
 static int msCounter = 0;
@@ -39,7 +41,7 @@ static void rect (uint32_t c, int x, int y, int w, int h, bool doBlend)
 {
     for (int yy = y; yy < y + h; ++yy)
         for (int xx = x; xx < x + w; ++xx)
-            if (xx >= 0 && xx < 15 && yy >= 0 && yy < 15)
+            if (xx >= 0 && xx < fbWidth && yy >= 0 && yy < 15)
                 fb[yy][xx] = doBlend ? blend (fb[yy][xx], c) : c;
 }
 
@@ -71,10 +73,11 @@ static std::map<std::string, Impl> impls =
     { "fillRect/viiiii",[] (void*, const int32* a) -> int32 { rect ((uint32_t) a[0], a[1], a[2], a[3], a[4], false); return 0; } },
     { "blendRect/viiiii",[] (void*, const int32* a) -> int32 { rect ((uint32_t) a[0], a[1], a[2], a[3], a[4], true); return 0; } },
     { "blendGradientRect/viiiiiiii", [] (void*, const int32* a) -> int32 { rect ((uint32_t) a[0], a[4], a[5], a[6], a[7], true); return 0; } },
-    { "clearDisplay/v", [] (void*, const int32*) -> int32 { rect (0xff000000u, 0, 0, 15, 15, false); return 0; } },
-    { "clearDisplay/vi",[] (void*, const int32* a) -> int32 { rect ((uint32_t) a[0], 0, 0, 15, 15, false); return 0; } },
+    { "clearDisplay/v", [] (void*, const int32*) -> int32 { rect (0xff000000u, 0, 0, fbWidth, 15, false); return 0; } },
+    { "clearDisplay/vi",[] (void*, const int32* a) -> int32 { rect ((uint32_t) a[0], 0, 0, fbWidth, 15, false); return 0; } },
     { "getLocalConfig/ii",  [] (void*, const int32* a) -> int32 { return config[a[0]]; } },
     { "setLocalConfig/vii", [] (void*, const int32* a) -> int32 { config[a[0]] = a[1]; logEvent ("setLocalConfig", a, 2); return 0; } },
+    { "setUseDefaultKeyHandler/vbb", [] (void*, const int32* a) -> int32 { logEvent ("setUseDefaultKeyHandler", a, 2); return 0; } },
     { "isConnectedToHost/b",[] (void*, const int32*) -> int32 { return 1; } },
     { "getMillisecondCounter/i", [] (void*, const int32*) -> int32 { return msCounter; } },
     { "assignChannel/ii",   [] (void*, const int32*) -> int32 { return 1; } },
@@ -219,6 +222,14 @@ static int doSim (int argc, char** argv)
             auto v = fnums (arg);
             const char* sig = op == "touch" ? "touchStart/viffff" : (op == "move" ? "touchMove/viffff" : "touchEnd/viffff");
             call (sig, (int32) v[0], v[1], v[2], v[3], v[4]);
+        }
+        else if (op == "strike") { auto v = nums (arg); call ("keyStrike/viii", (int32) v[0], (int32) 0, (int32) v[1]); }
+        else if (op == "lift")   { auto v = nums (arg); call ("keyLift/viii", (int32) v[0], (int32) 0, (int32) v[1]); }
+        else if (op == "keys")
+        {
+            std::printf ("  ");
+            for (int x = 0; x < 24; ++x) std::printf ("%06X ", fb[0][x] & 0xffffff);
+            std::printf ("\n");
         }
         else if (op == "dump")
         {

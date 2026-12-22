@@ -75,7 +75,7 @@ fi
 if [ "$kind" != tsan ]; then
   # a Lightpad and a LUMI keyboard, each a pretend one, through the native layer (rolitest.c)
   # shellcheck disable=SC2086
-  $R unit "$root/pad/afterglow-grid.bin" || fails=$((fails + 1))
+  $R unit "$root/pad/afterglow-grid.bin" "$root/pad/afterglow-keys.bin" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # a person's own sounds: zips of made-up packs read here and by the pages' own code (packgold.mjs), then the same

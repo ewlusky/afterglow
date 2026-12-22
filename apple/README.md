@@ -86,6 +86,13 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   written until it stands still. The colours only show in a mode whose colour scheme is "User": a mode that has it is
   chosen, and a mode's scheme is changed only when none has. What the keyboard had when it first linked is kept in the
   app's settings (`lumi.found.<serial>`), so a person's own colours can be put back.
+- **A light for every key** (`glow_keys_lights`, off until it has been tried on a real keyboard). Settings can only show
+  a key and a scale. With this on, a small program of ours (`pad/AfterglowKeys.littlefoot`) goes into the LUMI's memory,
+  as the Lightpad's does (RAM only), and draws the lights while ROLI's firmware goes on playing the keys: the scale in
+  the sound's colour, the root white, a kit's drums each in their own, and whatever sounds lit by how loud it is, from
+  the keys, a loop, the arp or a chord, another track's notes in that track's colour. None of the keyboard's light
+  settings are written then. It needs firmware 1.3.0; an older one, or one that does not take the program, is lit through
+  its settings as before. Let go, or the app gone for five seconds, it is as it was.
 - Neither ever gets the other's messages. The same setting numbers mean other things on each (20 is the Lightpad's
   grid and the LUMI's mode, 5 the Lightpad's key and the LUMI's transpose), so each driver only talks to what it knows
   to be its own kind, by its port's name and, for the LUMI, by what it answers.
@@ -254,7 +261,9 @@ compiling). `rolitap look LOG` only asks: what each instrument is, and what a LU
 drivers as the app does, with an engine behind them and no sound, changes the track, the key and the scale, then puts
 every setting it changed on the LUMI back as it was found and reads it back. Whatever a driver hands over is read
 again before it goes out, and what is not on a short list is not sent (never a firmware packet, a reset, a name or a
-program saved as the default). On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
+program saved as the default). `rolitap lights LOG` is the trial of the LUMI's single lights: seven short parts, each
+saying what to do and look for, and counting what the keyboard sent, so that part 1 (the keyboard as it is) can be held
+against part 5 (the same with our program on it). On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
 through it by cable: the Lightpad had our grid in 7.5 s (160 packets, none sent twice), the keyboard was lit in 1.7 s
 and followed every change. That run is where the pretend LUMI's answers come from: a real one tells ten settings when
 asked for all of them and the rest only one by one. Core MIDI and Bluetooth are not tested by it.
@@ -311,7 +320,8 @@ bit-identical to the page's.
 - Swift's strict concurrency checking is off: GlowKit says "main thread only" in words, not yet with `@MainActor`.
 - As an AUv3 in another app, the unit does not yet hand its state to the host (`fullState`) or publish parameters.
 - Which track plays which pack sound is not kept from one launch to the next.
-- Two Lightpads at once (the engine holds one driver), and per-key colours on the LUMI (that needs a program in the
-  keyboard, as ROLI's own apps load one).
+- Two Lightpads at once (the engine holds one driver).
+- The LUMI's single lights on a real keyboard (`rolitap lights`): whether ROLI's firmware still sends glide, press and
+  slide, and still minds the octave buttons, while a program of ours draws. Its simulator and the pretend LUMI cannot say.
 - How a 32-frame quantum sounds next to the page's 128 (`glowtest diff` measures it).
 - Denormals on the audio thread, and the jitter of Bluetooth MIDI.

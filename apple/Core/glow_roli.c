@@ -7,6 +7,7 @@
 #include "include/glow_roli.h"
 #include "ag_pad.h"                     /* (only their numbers: APAD_ASK_*, AGRID_*. The drivers themselves are the */
 #include "ag_grid.h"                    /*  engine's own, reached through a copy's table) */
+#include "glow_keys_bin.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,6 +94,13 @@ int glow_sx_words(const uint8_t *msg, int n, int group, uint32_t *words, int cap
 }
 
 /* ==== the grid as the screens paint it =========================================================================== */
+static uint32_t mixed(uint32_t a, uint32_t b, double k)   /* k of the way from a to b */
+{
+  uint32_t c = 0;
+  for (int sh = 0; sh <= 16; sh += 8)
+    c |= (uint32_t)((double)((a >> sh) & 255u) * (1.0 - k) + (double)((b >> sh) & 255u) * k + 0.5) << sh;
+  return c;
+}
 int glow_grid(const glow *g, uint32_t *fill, int *kit)
 {
   const glow_engine *e = glow_ui_(g);
@@ -107,12 +115,7 @@ int glow_grid(const glow *g, uint32_t *fill, int *kit)
       if (note < 0 || note > 127) c = 0;
       else if (e->names.g_is_root(note)) c = GLOW_GRID_ROOT;
       else if (!e->names.g_in_scale(note)) c = GLOW_GRID_OUT;
-      else {                                          /* the sound's two colours round the octave from the key */
-        const double k = (double)(((note - key) % 12 + 12) % 12) / 12.0;
-        c = 0;
-        for (int sh = 0; sh <= 16; sh += 8)
-          c |= (uint32_t)((double)((a >> sh) & 255u) * (1.0 - k) + (double)((b >> sh) & 255u) * k + 0.5) << sh;
-      }
+      else c = mixed(a, b, (double)(((note - key) % 12 + 12) % 12) / 12.0);   /* the sound's two colours round the octave from the key */
     }
     fill[y * n + x] = c;
   }
@@ -273,11 +276,11 @@ int glow_pad_shows(const glow_pad *p) { return pad_shows_now(p, glow_pad_state(p
 int glow_pad_info(const glow_pad *p, int i) { return i == GLOW_PAD_TOLD_LINK ? p->set : i == GLOW_PAD_TOLD_SLIDE ? p->rel : p->e->g_pad_info(i); }
 
 /* ==== BLOCKS messages, for any block (the Lightpad's driver has its own, to block 0) ============================= */
-typedef struct { uint8_t b[20]; int n, bits; } bw_t;
+typedef struct { uint8_t b[256 - 8]; int n, bits; } bw_t;
 static void bw_put(bw_t *w, uint32_t v, int n)        /* the low n bits of v, low bits first, 7 to a byte */
 {
   while (n > 0) {
-    if (!w->bits) w->b[w->n++] = 0;
+    if (!w->bits) { if (w->n >= (int)sizeof w->b) return; w->b[w->n++] = 0; }
     int take = 7 - w->bits; if (take > n) take = n;
     w->b[w->n - 1] |= (uint8_t)((v & ((1u << take) - 1u)) << w->bits);
     v >>= take; n -= take; w->bits += take; if (w->bits >= 7) w->bits = 0;
@@ -324,6 +327,58 @@ static int enc_topology(uint8_t *out)                             /* requestTopo
   bw_put(&w, 0x01, 7); bw_put(&w, 1, 9);
   return bw_frame(0, &w, out);
 }
+static int enc_command(int index, int cmd, uint8_t *out)          /* 0 beginAPIMode, 2 endAPIMode, 3 ping */
+{
+  bw_t w = { { 0 }, 0, 0 };
+  bw_put(&w, 0x01, 7); bw_put(&w, (uint32_t)cmd, 9);
+  return bw_frame(index, &w, out);
+}
+static int enc_event(int index, uint32_t a, uint32_t b, uint32_t c, uint8_t *out)   /* into a program's handleMessage */
+{
+  bw_t w = { { 0 }, 0, 0 };
+  bw_put(&w, 0x03, 7); bw_put(&w, a, 32); bw_put(&w, b, 32); bw_put(&w, c, 32);
+  return bw_frame(index, &w, out);
+}
+/* sharedDataChange: what makes have into want in a block's memory, as much of it as one message holds; have is brought
+   up to what was sent. -> the message's length, 0: they are the same */
+static void bw_skip(bw_t *w, int n)
+{
+  while (n > 0) {
+    const int k = n > 255 ? 255 : n;
+    if (k > 15) { bw_put(w, 3, 3); bw_put(w, (uint32_t)k, 8); } else { bw_put(w, 2, 3); bw_put(w, (uint32_t)k, 4); }
+    n -= k;
+  }
+}
+static int enc_memory(int index, int packet, uint8_t *have, const uint8_t *want, int size, uint8_t *out)
+{
+  bw_t w = { { 0 }, 0, 0 };
+  int at = 0, end = 0, any = 0;                       /* end: where the block's own place in its memory is */
+  bw_put(&w, 0x02, 7); bw_put(&w, (uint32_t)packet & 1023u, 16);
+  for (;;) {
+    while (at < size && have[at] == want[at]) at++;
+    if (at >= size) break;
+    const int room = ((int)sizeof w.b - w.n) * 7 - 21 - (at - end) / 255 * 11 - 11;   /* (the end's bits, the skip's, a byte's) */
+    if (room < 9 + 3) break;
+    int n = 1, same = 0;                              /* a run, over gaps of a byte or two: a skip costs as much */
+    for (int i = at + 1; i < size && n + same < room / 9 && same < 3; i++) {
+      if (have[i] == want[i]) same++; else { n += same + 1; same = 0; }
+    }
+    bw_skip(&w, at - end);
+    bw_put(&w, 4, 3);
+    for (int i = 0; i < n; i++) { bw_put(&w, want[at + i], 8); bw_put(&w, i < n - 1, 1); have[at + i] = want[at + i]; }
+    at += n; end = at; any = 1;
+  }
+  bw_put(&w, at >= size, 3);                          /* (1: the last of a change, 0: more follows) */
+  return any ? bw_frame(index, &w, out) : 0;
+}
+static int enc_clear(int index, int packet, int size, uint8_t *out)   /* a block's whole memory to zeros */
+{
+  bw_t w = { { 0 }, 0, 0 };
+  bw_put(&w, 0x02, 7); bw_put(&w, (uint32_t)packet & 1023u, 16);
+  for (int n; size > 0; size -= n) { n = size > 255 ? 255 : size; bw_put(&w, 7, 3); bw_put(&w, (uint32_t)n, 8); bw_put(&w, 0, 8); }
+  bw_put(&w, 1, 3);
+  return bw_frame(index, &w, out);
+}
 typedef struct { const uint8_t *d; int n, i, b; } br_t;
 static uint32_t br_get(br_t *r, int n)
 {
@@ -349,6 +404,31 @@ enum { K_MIDI, K_BEND, K_SCALE, K_KEY, K_COL, K_ROOT, K_MODE, K_SCHEME, K_N };
 #define K_SETTLE_MS 150u                /* a setting goes out when it has stood this long (a knob on its way is not written) */
 #define K_AGAIN_MS 500u                 /* and one setting is written at most twice a second: a LUMI keeps them in flash */
 #define K_SCHEME_USER 1
+
+/* ---- AFTERGLOW KEYS on it (pad/AfterglowKeys.littlefoot): a light for every key -------------------------------------
+   ROLI's way with a program, as the Lightpad's driver (app/ag_grid.c): API mode, the program and its heap written
+   into the block's memory a packet at a time, each acknowledged before the next, a ping a second. The heap says what
+   every note looks like, and only the bytes that change are sent. */
+#define KL_AREA 7200                    /* a block's program and heap */
+#define KL_HEAP 385                     /* the part of the heap written: the program's notes, lights, palette and dimming */
+#define KL_LIGHT 128
+#define KL_PALETTE 256
+#define KL_DIM 384
+#define KL_TRACK 28                     /* the palette's last four: the tracks' colours, for what sounds */
+#define KL_DIMMED 150                   /* how far the resting keys are dimmed (255: dark) */
+#define KL_AGAIN_MS 250u
+#define KL_TRIES 20
+#define KL_SILENT_MS 6000u              /* nothing acknowledged for so long: it went, or started anew */
+typedef struct {
+  int want, state, version, starts;     /* asked for; GLOW_LIGHTS_* */
+  int step, packet, acked, hellos;      /* acked: the last packet it acknowledged, -1 none yet */
+  int flight, flight_n, tries;          /* the packet that waits for its acknowledgement, -1 none */
+  int other;                            /* heartbeats in a row that named another packet than our last */
+  uint32_t t_state, t_sent, t_ping, t_heard, packets, resends;
+  uint8_t out[256];
+  uint8_t have[KEYS_BIN_N + KL_HEAP], mem[KEYS_BIN_N + KL_HEAP];
+} lights_t;
+
 struct glow_keys {
   glow *g;
   const glow_engine *e;
@@ -366,6 +446,7 @@ struct glow_keys {
   uint32_t t_want[K_N], t_set[K_N];
   uint8_t check[K_N];                   /* asked again after it was written */
   uint32_t n_read, n_written, n_sent, n_heard;
+  lights_t li;
 };
 static const uint8_t K_ID[K_N] = { GLOW_LUMI_MIDI_MODE, GLOW_LUMI_BEND, GLOW_LUMI_SCALE, GLOW_LUMI_KEY, GLOW_LUMI_COLOUR,
                                    GLOW_LUMI_ROOT_COLOUR, GLOW_LUMI_MODE, GLOW_LUMI_SCHEME };
@@ -379,8 +460,14 @@ glow_keys *glow_keys_new(glow *g)
 }
 void glow_keys_free(glow_keys *k) { free(k); }
 
+static void lights_to(lights_t *l, int state, uint32_t ms) { l->state = state; l->t_state = ms; l->step = 0; l->tries = 0; l->flight = -1; l->other = 0; }
+static int lights_run(const glow_keys *k) { return k->li.state >= GLOW_LIGHTS_API && k->li.state <= GLOW_LIGHTS_ON; }
+void glow_keys_lights(glow_keys *k, int on) { k->li.want = on != 0; if (on) k->li.starts = 0; }
+
 static void keys_link(glow_keys *k, uint32_t ms)
 {
+  lights_to(&k->li, GLOW_LIGHTS_NO, ms);
+  k->li.starts = 0; k->li.version = 0; k->li.packets = 0; k->li.resends = 0;
   for (int i = 0; i < K_N; i++) {
     k->want[i] = K_NONE; k->sent[i] = K_NONE; k->got[i] = GLOW_KEYS_UNKNOWN; k->found[i] = GLOW_KEYS_UNKNOWN;
     k->t_want[i] = ms; k->t_set[i] = ms - K_AGAIN_MS; k->check[i] = 0;
@@ -436,9 +523,15 @@ static void keys_read(glow_keys *k)
   for (int m = 0; m < 4; m++) k->scheme_found[m] = k->scheme[m];
   k->state = GLOW_KEYS_ON;
 }
+static void lights_ack(lights_t *l, int packet, uint32_t ms)
+{
+  l->acked = packet; l->t_heard = ms;
+  if (l->flight >= 0 && packet == l->flight) l->flight = -1;
+  /* its heartbeat names the last packet it got: another than ours, twice running, and its memory is not ours any more */
+  l->other = l->state == GLOW_LIGHTS_ON && l->flight < 0 && packet != l->packet ? l->other + 1 : 0;
+}
 void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
 {
-  (void)ms;
   if (!k->on || n < 13 || m[0] != 0xF0 || m[1] || m[2] != 0x21 || m[3] != 0x10 || m[4] != 0x77 || m[n - 1] != 0xF7 || !(m[5] & 0x40)) return;
   if (cks(m + 6, n - 8) != m[n - 2]) return;
   const int from = m[5] & 0x3F;
@@ -448,7 +541,18 @@ void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
   while (br_left(&r) >= 7) {
     const int t = (int)br_get(&r, 7);
     if (!t) break;
-    if (t == 0x02) br_get(&r, 10);                    /* (a packet acknowledged: its heartbeat) */
+    if (t == 0x02) {                                  /* a packet acknowledged, or the last one again: its heartbeat */
+      const int packet = (int)br_get(&r, 10);
+      if (k->index >= 0 && from == k->index) lights_ack(&k->li, packet, ms);
+    }
+    else if (t == 0x28) {                             /* a program's own message */
+      const uint32_t a = br_get(&r, 32); br_get(&r, 32);
+      const uint32_t c = br_get(&r, 32);
+      if (k->index >= 0 && from == k->index && a == 0x504F4E47u && k->li.state == GLOW_LIGHTS_HELLO) {   /* PONG */
+        k->li.version = (int)c; k->li.starts = 0;
+        lights_to(&k->li, GLOW_LIGHTS_ON, ms);
+      }
+    }
     else if (t == 0x01 || t == 0x04) {                /* the topology: the blocks there, each with its serial and number */
       br_get(&r, 8);                                  /* (ROLI's protocol version) */
       const int nd = (int)br_get(&r, 7);
@@ -484,7 +588,7 @@ void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
       else if (cmd == 7) { if (ours && k->syncs) k->synced = 1; }  /* that was all it tells of itself */
       else if (cmd != 9) break;
     }
-    else break;                                       /* touches, a program's events: not ours */
+    else break;                                       /* touches: not ours */
   }
 }
 
@@ -540,9 +644,116 @@ static void keys_modes(glow_keys *k, uint32_t ms)
   keys_want(k, K_SCHEME, K_SCHEME_USER, ms - K_SETTLE_MS);
   keys_want(k, K_MODE, 0, ms - K_SETTLE_MS);
 }
+/* what every key should look like now: resting in the scale's colours (or a kit's, a drum a colour, as the engine lays
+   them over the notes), and lit where something sounds, as loud as it is */
+static int lit(float amp)                             /* 0 .. 7, about 6 dB a step */
+{
+  static const float STEP[7] = { 0.004f, 0.008f, 0.016f, 0.032f, 0.063f, 0.125f, 0.25f };
+  int n = 0;
+  while (n < 7 && amp >= STEP[n]) n++;
+  return n;
+}
+static void lights_paint(glow_keys *k, int t, int s, int kit, int key)
+{
+  const glow_engine *e = k->e;
+  uint8_t *rest = k->li.mem + KEYS_BIN_N, *light = rest + KL_LIGHT, *dim = rest + KL_DIM;
+  uint32_t pal[32] = { 0 };
+  memset(rest, 0, 256);
+  if (kit) for (int i = 0; i < 16; i++) pal[1 + i] = e->names.g_kit_col(s, i) & 0xFFFFFFu;
+  else {
+    const uint32_t a = e->names.g_sound_col(s, 0), b = e->names.g_sound_col(s, 1);
+    pal[1] = GLOW_GRID_ROOT;
+    for (int i = 1; i < 12; i++) pal[1 + i] = mixed(a, b, (double)i / 12.0);   /* (as the grid: glow_grid) */
+  }
+  for (int i = 0; i < 4; i++) pal[KL_TRACK + i] = mixed(e->names.g_sound_col((int)e->g_get(GS_SOUND, i), 0), 0xFFFFFFu, 0.25);
+  for (int n = 0; n < 128; n++) {
+    if (kit) rest[n] = (uint8_t)(1 + ((n - 36) & 15));
+    else if (e->names.g_in_scale(n)) rest[n] = (uint8_t)(1 + ((n - key) % 12 + 12) % 12);
+  }
+  const float *v = glow_snap_(k->g) + GLOW_SNAP_VOICES;
+  const int voices = (int)e->g_get(GS_N_VOICES, 0), up = 12 * glow_oct_(k->g, t);
+  for (int i = 0; i < voices; i++, v += GLOW_SNAP_VOICE) {
+    const int vt = (int)v[0], level = lit(v[5]);
+    if (vt < 0 || vt > 3 || !level) continue;
+    if (kit != e->names.g_sound_is_kit((int)e->g_get(GS_SOUND, vt)) || (kit && vt != t)) continue;   /* (drums say nothing on
+                                                                                                          a scale's keys) */
+    const int note = (int)v[1] - (kit ? 0 : up);      /* (the key that plays it: the track's octave is added to a key) */
+    for (int n = kit ? (note & 15) : note; n < 128; n += kit ? 16 : 128) {
+      if (n < 0) break;
+      const int was = light[n] >> 5, mine = (light[n] & 31) == KL_TRACK + t;
+      if (vt == t ? !mine || level > was : !mine && level > was) light[n] = (uint8_t)(level << 5 | (KL_TRACK + vt));
+    }
+  }
+  for (int i = 0; i < 32; i++) for (int b = 0; b < 3; b++) rest[KL_PALETTE + 4 * i + b] = (uint8_t)(pal[i] >> (8 * b));
+  *dim = KL_DIMMED;
+}
+static int firmware_takes_lights(const char *v)        /* 1.3.0 or later */
+{
+  int part[2] = { 0, 0 };
+  for (int i = 0; i < 2 && *v; i++, v += *v == '.') while (*v >= '0' && *v <= '9') part[i] = part[i] * 10 + (*v++ - '0');
+  return part[0] > 1 || (part[0] == 1 && part[1] >= 3);
+}
+static int lights_send(lights_t *l, int n, const uint8_t *out, uint32_t ms)   /* a packet: kept until it is acknowledged */
+{
+  memcpy(l->out, out, (size_t)n);
+  l->flight = l->packet; l->flight_n = n; l->tries = 1; l->t_sent = ms; l->packets++;
+  return n;
+}
+static int lights_next(glow_keys *k, uint32_t ms, uint8_t *out)   /* -> the next message's length, 0: none now */
+{
+  lights_t *l = &k->li;
+  if (l->state == GLOW_LIGHTS_OFF) { lights_to(l, GLOW_LIGHTS_NO, ms); return enc_command(k->index, 2, out); }
+  if (l->state == GLOW_LIGHTS_NO || l->state == GLOW_LIGHTS_FAIL) return 0;
+  if (l->state > GLOW_LIGHTS_API && (ms - l->t_heard >= KL_SILENT_MS || l->other >= 2)) { lights_to(l, l->starts < 3 ? GLOW_LIGHTS_API : GLOW_LIGHTS_FAIL, ms); return 0; }
+  if (l->state > GLOW_LIGHTS_API && ms - l->t_ping >= 1000u) { l->t_ping = ms; return enc_command(k->index, 3, out); }
+  if (l->flight >= 0) {
+    if (ms - l->t_sent < KL_AGAIN_MS) return 0;
+    if (l->tries >= KL_TRIES) { lights_to(l, GLOW_LIGHTS_FAIL, ms); return enc_command(k->index, 2, out); }
+    l->tries++; l->t_sent = ms; l->resends++;
+    memcpy(out, l->out, (size_t)l->flight_n);
+    return l->flight_n;
+  }
+  switch (l->state) {
+  case GLOW_LIGHTS_API:                               /* endAPIMode, beginAPIMode, then its last packet's number */
+    if (l->step == 0) { l->step = 1; l->starts++; l->acked = -1; return enc_command(k->index, 2, out); }
+    if (l->step == 1) { l->step = 2; l->t_ping = ms; return enc_command(k->index, 0, out); }
+    if (l->acked < 0) {
+      if (ms - l->t_state >= 4000u) { lights_to(l, GLOW_LIGHTS_FAIL, ms); return enc_command(k->index, 2, out); }
+      if (ms - l->t_ping < 400u) return 0;
+      l->t_ping = ms;
+      return enc_command(k->index, 3, out);
+    }
+    l->packet = (l->acked + 1) & 1023;
+    memset(l->have, 0, sizeof l->have); memcpy(l->mem, KEYS_BIN, KEYS_BIN_N);
+    lights_to(l, GLOW_LIGHTS_LOAD, ms);
+    return lights_send(l, enc_clear(k->index, l->packet, KL_AREA, out), out, ms);
+  case GLOW_LIGHTS_LOAD: case GLOW_LIGHTS_ON: {
+    l->packet = (l->packet + 1) & 1023;
+    const int n = enc_memory(k->index, l->packet, l->have, l->mem, (int)sizeof l->mem, out);
+    if (n) return lights_send(l, n, out, ms);
+    l->packet = (l->packet + 1023) & 1023;            /* (nothing to send: the number is not used up) */
+    if (l->state == GLOW_LIGHTS_LOAD) { lights_to(l, GLOW_LIGHTS_HELLO, ms); l->hellos = 0; l->t_sent = ms - 500u; }
+    return 0;
+  }
+  case GLOW_LIGHTS_HELLO:                             /* does it run? PING -> PONG */
+    if (ms - l->t_sent < 500u) return 0;
+    if (l->hellos >= 6) { lights_to(l, GLOW_LIGHTS_FAIL, ms); return enc_command(k->index, 2, out); }
+    l->t_sent = ms; l->hellos++;
+    return enc_event(k->index, 0x50494E47u, (uint32_t)l->hellos, 0, out);
+  }
+  return 0;
+}
+/* started once the keyboard told what it has, so that what it had is known before anything else happens to it */
+static void lights_follow(glow_keys *k, uint32_t ms)
+{
+  lights_t *l = &k->li;
+  if (l->want && l->state == GLOW_LIGHTS_NO && k->state == GLOW_KEYS_ON && firmware_takes_lights(k->version)) lights_to(l, GLOW_LIGHTS_API, ms);
+  if (!l->want && l->state == GLOW_LIGHTS_FAIL) lights_to(l, GLOW_LIGHTS_NO, ms);
+  if (!l->want && lights_run(k)) lights_to(l, GLOW_LIGHTS_OFF, ms);
+}
 static int keys_in_step(const glow_keys *k)
 {
-  if (k->state != GLOW_KEYS_ON) return 0;
+  if (k->state != GLOW_KEYS_ON || (lights_run(k) && k->li.state != GLOW_LIGHTS_ON)) return 0;
   for (int i = 0; i < K_N; i++) if (k->want[i] != K_NONE && keys_has(k, i) != k->want[i]) return 0;
   return 1;
 }
@@ -567,11 +778,17 @@ int glow_keys_tick(glow_keys *k, uint32_t ms)
     const int sc = (int)e->g_get(GS_SCALE, 0), key = (int)e->g_get(GS_KEY, 0), b = glow_bend_(k->g);
     keys_want(k, K_MIDI, glow_mpe_(k->g) == 2 ? 2 : 1, ms);
     keys_want(k, K_BEND, BEND[b >= 0 && b < 6 ? b : 0], ms);
-    keys_want(k, K_SCALE, kit ? 18 : SCALE[sc >= 0 && sc < 10 ? sc : 9], ms);   /* (a kit: every key a drum, every key lit) */
-    keys_want(k, K_KEY, kit ? 0 : (key % 12 + 12) % 12, ms);
-    keys_want(k, K_COL, (int32_t)(0xFF000000u | (e->names.g_sound_col(s, 0) & 0xFFFFFFu)), ms);
-    keys_want(k, K_ROOT, (int32_t)(0xFF000000u | GLOW_GRID_ROOT), ms);
-    keys_modes(k, ms);
+    lights_follow(k, ms);
+    if (lights_run(k)) lights_paint(k, t, s, kit, key);
+    const int own = k->li.want && (k->state != GLOW_KEYS_ON || lights_run(k));   /* (a light a key: the settings that light it are let be) */
+    if (own) for (int i = K_SCALE; i < K_N; i++) k->want[i] = K_NONE;
+    else {
+      keys_want(k, K_SCALE, kit ? 18 : SCALE[sc >= 0 && sc < 10 ? sc : 9], ms);   /* (a kit: every key a drum, every key lit) */
+      keys_want(k, K_KEY, kit ? 0 : (key % 12 + 12) % 12, ms);
+      keys_want(k, K_COL, (int32_t)(0xFF000000u | (e->names.g_sound_col(s, 0) & 0xFFFFFFu)), ms);
+      keys_want(k, K_ROOT, (int32_t)(0xFF000000u | GLOW_GRID_ROOT), ms);
+      keys_modes(k, ms);
+    }
   }
   const int st = k->on ? k->state : GLOW_KEYS_OFF, shows = keys_shows_now(k);
   if (st == k->told_state && shows == k->told_shows) return 0;
@@ -610,6 +827,7 @@ int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap)
       k->check[i] = 0;
       n = enc_ask(k->index, i == K_SCHEME ? GLOW_LUMI_SCHEME + 7 * k->scheme_mode : K_ID[i], out);
     }
+    if (!n && cap >= 256) n = lights_next(k, ms, out);
   }
   if (n) { k->t_tx = ms; k->n_sent = k->n_sent + 1u; }
   return n;
@@ -629,6 +847,10 @@ int glow_keys_info(const glow_keys *k, int i)
   case GLOW_KEYS_SENT: return (int)k->n_sent;
   case GLOW_KEYS_HEARD: return (int)k->n_heard;
   case GLOW_KEYS_IN_STEP: return keys_in_step(k);
+  case GLOW_KEYS_LIGHTS: return k->li.state;
+  case GLOW_KEYS_LIGHTS_VERSION: return k->li.version;
+  case GLOW_KEYS_PACKETS: return (int)k->li.packets;
+  case GLOW_KEYS_RESENDS: return (int)k->li.resends;
   }
   return 0;
 }

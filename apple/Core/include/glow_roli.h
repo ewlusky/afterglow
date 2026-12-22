@@ -11,7 +11,9 @@
  *     firmware, never its default program; let go, the pad runs its own again); this paints the screen's grid on it and
  *     hands over its side button, as ipad/core/lightpad.js does for a page;
  *   - glow_keys: a LUMI keyboard. Its own lights follow AFTERGLOW's key and scale in the sound's colour. It is first
- *     asked what it is and what it has, and only what differs is written, because a LUMI keeps what it is given.
+ *     asked what it is and what it has, and only what differs is written, because a LUMI keeps what it is given. Or,
+ *     when the app asks for it (glow_keys_lights), AFTERGLOW KEYS in its memory lights every key by itself: the scale
+ *     dimmed, and what sounds on top of it.
  * Neither ever gets the other's messages: the same setting numbers mean other things on each (20 is the Lightpad's grid
  * and the LUMI's mode, 5 the Lightpad's key and the LUMI's transpose).
  *
@@ -98,7 +100,15 @@ enum { GLOW_KEYS_INDEX,                  /* glow_keys_info: its number among ROL
        GLOW_KEYS_READ,                   /* settings it told */
        GLOW_KEYS_WRITTEN,                /* settings written to it since it linked */
        GLOW_KEYS_SENT, GLOW_KEYS_HEARD,  /* SysEx sent to it, BLOCKS messages heard from it */
-       GLOW_KEYS_IN_STEP };              /* 1: it has everything AFTERGLOW wants it to have, as far as it told */
+       GLOW_KEYS_IN_STEP,                /* 1: it has everything AFTERGLOW wants it to have, as far as it told */
+       GLOW_KEYS_LIGHTS,                 /* GLOW_LIGHTS_*: AFTERGLOW KEYS on it */
+       GLOW_KEYS_LIGHTS_VERSION,         /* the program's version, as it answered */
+       GLOW_KEYS_PACKETS, GLOW_KEYS_RESENDS };   /* what the program and its lights took */
+enum { GLOW_LIGHTS_NO,                   /* not asked for, or its firmware is older than 1.3.0: its settings light it */
+       GLOW_LIGHTS_API, GLOW_LIGHTS_LOAD, GLOW_LIGHTS_HELLO,
+       GLOW_LIGHTS_ON,
+       GLOW_LIGHTS_OFF,                  /* being let go: it runs its own program again */
+       GLOW_LIGHTS_FAIL };               /* it took no program: its settings light it */
 typedef struct glow_keys glow_keys;
 /* a keyboard of an engine: any number (each LUMI one of its own) */
 glow_keys *GLOW_NULLABLE glow_keys_new(glow *g);
@@ -106,11 +116,16 @@ void glow_keys_free(glow_keys *GLOW_NULLABLE k);
 void glow_keys_attach(glow_keys *k, uint32_t ms);     /* a port that may be a LUMI is there */
 void glow_keys_detach(glow_keys *k, uint32_t ms);
 void glow_keys_rx(glow_keys *k, const uint8_t *msg, int n, uint32_t ms);
-int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap);    /* as glow_pad_next (at most 24 bytes) */
+int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap);    /* as glow_pad_next (at most 24 bytes; 256 with lights) */
 /* every 10 ms or so: what the keyboard should have now, from the engine (its key and scale, the colour of the sound on
    the track glow_view was given, MPE and the bend range) -> 1 when glow_keys_state or glow_keys_shows changed */
 int glow_keys_tick(glow_keys *k, uint32_t ms);
 int glow_keys_state(const glow_keys *k);              /* GLOW_KEYS_* */
+/* A light for every key by itself (off until asked for): AFTERGLOW KEYS (pad/AfterglowKeys.littlefoot) goes into the
+   keyboard's memory, never its flash, and ROLI's firmware goes on playing the keys. While it runs, the keyboard's own
+   scale, key, colours and mode are left alone. Let go (0, or the app away for five seconds) it is as it was. Not yet
+   tried on a real keyboard. */
+void glow_keys_lights(glow_keys *k, int on);
 int glow_keys_shows(const glow_keys *k);              /* GLOW_SHOWS_* */
 int glow_keys_info(const glow_keys *k, int i);
 const char *glow_keys_serial(const glow_keys *k);     /* "" until it said */

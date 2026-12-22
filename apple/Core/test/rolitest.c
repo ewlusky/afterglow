@@ -1,7 +1,7 @@
 /* GlowCore's tests – a Lightpad and a LUMI keyboard, each a pretend one, driven through the native layer (glow_roli.h).
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
  *
- *   rolitest unit <pad/afterglow-grid.bin>   everything below
+ *   rolitest unit <pad/afterglow-grid.bin> <pad/afterglow-keys.bin>   everything below
  *   rolitest threads [seconds]               SysEx in from one thread, taken on another (for -fsanitize=thread)
  *
  * The pretend instruments are roli_fakes.h's; the Lightpad's checks are ipad/test/lightpad.mjs's, through the native
@@ -28,7 +28,7 @@ typedef struct {
   fpad *pad; fkeys *keys;
   uint32_t now; int sel, sides, changes, kchanges;
 } rig_t;
-static const uint8_t *PROGRAM; static int PROGRAM_N;
+static const uint8_t *PROGRAM, *KEYS; static int PROGRAM_N, KEYS_N;
 static int rig_open(rig_t *r, int with_pad, int with_keys, int keys_index)
 {
   glow_config cfg = { 48000.0f, 0, 0 };
@@ -68,6 +68,7 @@ static void run(rig_t *r, int ms, int tick)
       while ((n = glow_sx_take(r->from_pad, m, sizeof m)) > 0) glow_pad_rx(r->lp, m, n, r->now);
     }
     if (r->keys) {
+      fk_at(r->keys, r->now);
       for (int i = 0; i < r->keys->out.n; i++) carry(r->from_keys, r->keys->out.m[i], r->keys->out.len[i]);
       r->keys->out.n = 0;
       while ((n = glow_sx_take(r->from_keys, m, sizeof m)) > 0) glow_keys_rx(r->kb, m, n, r->now);
@@ -365,6 +366,107 @@ static void test_keys(void)
     rig_close(&m); }
 }
 
+/* ---- a light for every key: AFTERGLOW KEYS in a LUMI's memory --------------------------------------------------------- */
+static void play(rig_t *r, int ms)                    /* time passes and the engine plays */
+{
+  static float a[480], b[480];
+  for (int t = 0; t < ms; t += 10) { glow_render(r->g, a, b, 480, 0); run(r, 10, 1); }
+}
+static int until_lights(rig_t *r, int state, int ms) { for (int t = 0; t < ms && glow_keys_info(r->kb, GLOW_KEYS_LIGHTS) != state; t += 10) run(r, 10, 1); return glow_keys_info(r->kb, GLOW_KEYS_LIGHTS) == state; }
+static int lit_keys(const fkeys *k) { int n = 0; for (int i = 0; i < 128; i++) n += fk_light(k, i, 0) != 0; return n; }
+static int lights_open(rig_t *r)
+{
+  if (!rig_open(r, 0, 1, 38)) return 0;
+  r->keys->program = KEYS; r->keys->program_n = KEYS_N;
+  glow_keys_lights(r->kb, 1); glow_keys_attach(r->kb, r->now);
+  return 1;
+}
+static void test_lights(void)
+{
+  rig_t r;
+  if (!lights_open(&r)) { OK(0, "an engine for a keyboard's lights"); return; }
+  const glow_names *q = glow_names_of(r.g);
+  const uint32_t c0 = q->g_sound_col((int)glow_get(r.g, GS_SOUND, 0), 0) & 0xFFFFFFu;
+  uint32_t c, d;
+  until_lights(&r, GLOW_LIGHTS_ON, 8000); run(&r, 300, 1);
+  OK(glow_keys_info(r.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_ON && r.keys->running && glow_keys_info(r.kb, GLOW_KEYS_LIGHTS_VERSION) == 1 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT,
+     "a light a key: AFTERGLOW KEYS is on it and answers (%.2f s from the link, %d packets, the longest message %d bytes)", (double)(r.now - 1000) / 1000.0, glow_keys_info(r.kb, GLOW_KEYS_PACKETS), r.keys->big);
+  OK(r.keys->sets_n == 0 && K(22) == 15 && (uint32_t)K(34) == 0xFFDB1EF0u && glow_keys_found(r.kb, GLOW_LUMI_SCALE) == 15, "no setting was written: its own scale, colours and mode are as a person left them");
+  { int right = 1; for (int n = 0; n < 128; n++) right &= (fk_rest(r.keys, n) != 0) == (q->g_in_scale(n) != 0) && (!q->g_is_root(n) || fk_rest(r.keys, n) == 0xFFFFFFu);
+    OK(right && lit_keys(r.keys) == 0, "every note at rest: the scale's coloured, its root white, the others dark, nothing lit"); }
+  { const int sent = glow_keys_info(r.kb, GLOW_KEYS_SENT); run(&r, 5000, 1);
+    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) - sent <= 6 && r.keys->running, "nothing plays for 5 s: a ping a second and no more (%d messages), and it stays on", glow_keys_info(r.kb, GLOW_KEYS_SENT) - sent); }
+
+  /* what sounds */
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x90, 60, 110); glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x90, 67, 110); play(&r, 200);
+  OK(fk_light(r.keys, 60, &c) > 0 && fk_light(r.keys, 67, &d) > 0 && lit_keys(r.keys) == 2 && c == d && c != c0 && c != 0xFFFFFFu, "two notes held: their two keys lit (%d and %d of 7), in the sound's colour made paler (%06x)",
+     fk_light(r.keys, 60, 0), fk_light(r.keys, 67, 0), (unsigned)c);
+  { float pic[512]; int fresh = 0; for (int i = 0; i < 30; i++) { play(&r, 10); fresh += glow_snapshot(r.g, pic, 512); }
+    OK(fresh >= 20 && (int)pic[1] == 2, "the screens still get every picture of what plays (%d in 0.3 s)", fresh); }
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x80, 60, 64); glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x80, 67, 64);
+  { int least = 7, up = 0, was = fk_light(r.keys, 60, 0); for (int t = 0; t < 8000 && lit_keys(r.keys); t += 50) { play(&r, 50); const int l = fk_light(r.keys, 60, 0); up += l > was; was = l; if (l && l < least) least = l; }
+    OK(lit_keys(r.keys) == 0 && up <= 1 && least <= 2, "let go: the light fades as the sound does, and is out"); }
+  glow_set(r.g, GS_TR_OCT, 0, 1); glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x90, 60, 110); play(&r, 200);
+  OK(fk_light(r.keys, 60, 0) > 0 && lit_keys(r.keys) == 1, "the track an octave up: the key that was pressed is the one lit, not the note it plays");
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x80, 60, 64); glow_set(r.g, GS_TR_OCT, 0, 0); play(&r, 6000);
+
+  /* another track's notes under this one's; drums */
+  glow_set(r.g, GS_SOUND, 1, 7);
+  glow_post(r.g, GLOW_PORT_SCREEN, 0, PE_SELECT, 1, 0); glow_view(r.g, 1); play(&r, 50);
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x90, 64, 110); play(&r, 50);
+  glow_post(r.g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_view(r.g, 0); play(&r, 100);
+  { const uint32_t c1 = q->g_sound_col((int)glow_get(r.g, GS_SOUND, 1), 0) & 0xFFFFFFu, want0 = fk_colour(r.keys, 28), want1 = fk_colour(r.keys, 29);
+    OK(fk_light(r.keys, 64, &c) > 0 && c == want1 && want1 != want0 && c1 != c0, "a note of track 2, seen from track 1: lit in track 2's colour (%06x)", (unsigned)c); }
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x80, 64, 64); play(&r, 6000);
+  glow_view(r.g, 3); glow_post(r.g, GLOW_PORT_SCREEN, 0, PE_SELECT, 3, 0); play(&r, 300);
+  { const int kit = (int)glow_get(r.g, GS_SOUND, 3); int right = q->g_sound_is_kit(kit);
+    for (int n = 0; n < 128; n++) right &= fk_rest(r.keys, n) == (q->g_kit_col(kit, (n - 36) & 15) & 0xFFFFFFu);
+    OK(right, "a kit: every key in the colour of the drum it plays"); }
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x90, 52, 120); play(&r, 40);
+  OK(fk_light(r.keys, 36, 0) > 0 && fk_light(r.keys, 52, 0) > 0 && fk_light(r.keys, 68, 0) > 0 && !fk_light(r.keys, 53, 0), "a drum: each key that plays it is lit");
+  glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, 0x80, 52, 64);
+  glow_view(r.g, 0); glow_post(r.g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); play(&r, 3000);
+
+  /* the wire's room: sixteen notes in and out ten times a second */
+  { const uint32_t t0 = r.now; const int n0 = r.keys->frames_n, s0 = glow_keys_info(r.kb, GLOW_KEYS_SENT); (void)n0;
+    for (int i = 0; i < 40; i++) { for (int k = 0; k < 8; k++) glow_midi(r.g, GLOW_PORT_MIDI, 0, 0, i & 1 ? 0x80 : 0x90, 48 + 3 * k, 100); play(&r, 50); }
+    const int sent = glow_keys_info(r.kb, GLOW_KEYS_SENT) - s0; const double s = (double)(r.now - t0) / 1000.0;
+    OK(sent / s <= 41.0 && glow_keys_info(r.kb, GLOW_KEYS_RESENDS) == 0, "eight notes on and off ten times a second: %.0f messages a second at most forty", sent / s); }
+  play(&r, 8000);
+
+  /* the app away and back; let go */
+  run(&r, 6000, 0);
+  OK(!r.keys->running && !r.keys->api, "the app stopped for 6 s: the keyboard runs ROLI's program again by itself");
+  until_lights(&r, GLOW_LIGHTS_API, 6000); until_lights(&r, GLOW_LIGHTS_ON, 8000); run(&r, 300, 1);
+  OK(glow_keys_info(r.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_ON && r.keys->running && r.keys->sets_n == 0, "and back: our lights again, still no setting written");
+  glow_keys_lights(r.kb, 0); run(&r, 2500, 1);
+  OK(!r.keys->api && glow_keys_info(r.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_NO && K(22) == 1 && (uint32_t)K(34) == (0xFF000000u | c0) && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT,
+     "turned off: it runs ROLI's program, lit through its settings as before");
+  OK(!r.keys->bad[0], "(nothing it must not get: %s)", r.keys->bad[0] ? r.keys->bad : "none");
+  rig_close(&r);
+
+  /* a lossy way; one that acknowledges nothing; a program that never answers; an old firmware; one that starts anew */
+  { rig_t m; lights_open(&m); m.keys->lose = 3; until_lights(&m, GLOW_LIGHTS_ON, 20000); run(&m, 1000, 1);
+    int right = 1; for (int n = 0; n < 128; n++) right &= (fk_rest(m.keys, n) != 0) == (q->g_in_scale(n) != 0);
+    OK(glow_keys_info(m.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_ON && right && glow_keys_info(m.kb, GLOW_KEYS_RESENDS) > 0 && !m.keys->bad[0], "every third packet lost: sent again (%d), and all of it arrives", glow_keys_info(m.kb, GLOW_KEYS_RESENDS));
+    rig_close(&m); }
+  { rig_t m; lights_open(&m); m.keys->no_ack = 1; until_lights(&m, GLOW_LIGHTS_FAIL, 30000); run(&m, 3000, 1);
+    OK(glow_keys_info(m.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_FAIL && !m.keys->api && m.keys->cfg[22] == 1 && glow_keys_shows(m.kb) == GLOW_SHOWS_LIT && !m.keys->bad[0], "one that takes no program: given up, let go, and lit through its settings");
+    rig_close(&m); }
+  { rig_t m; lights_open(&m); m.keys->no_pong = 1; until_lights(&m, GLOW_LIGHTS_FAIL, 30000); run(&m, 3000, 1);
+    OK(glow_keys_info(m.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_FAIL && !m.keys->api && m.keys->cfg[22] == 1 && glow_keys_shows(m.kb) == GLOW_SHOWS_LIT, "a program that never answers: the same");
+    rig_close(&m); }
+  { static const char *const OLD[] = { "1.2.9", "0.9.9", "1.3.0", "1.10.2", "2.0.0" }; static const int TAKES[] = { 0, 0, 1, 1, 1 }; int right = 1;
+    for (int i = 0; i < 5; i++) { rig_t m; lights_open(&m); m.keys->version = OLD[i]; run(&m, 6000, 1);
+      right &= (m.keys->begins > 0) == TAKES[i] && (glow_keys_info(m.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_ON) == TAKES[i] && (TAKES[i] || (m.keys->cfg[22] == 1 && !m.keys->bad[0])); rig_close(&m); }
+    OK(right, "firmware before 1.3.0 is given no program and lit through its settings; 1.3.0, 1.10.2 and 2.0.0 take it"); }
+  { rig_t m; lights_open(&m); until_lights(&m, GLOW_LIGHTS_ON, 8000); m.keys->silent = 1; run(&m, 3000, 1);
+    m.keys->silent = 0; m.keys->api = 0; m.keys->running = 0; memset(m.keys->mem, 0, sizeof m.keys->mem); m.keys->last_packet = 0;
+    run(&m, 12000, 1);
+    OK(glow_keys_info(m.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_ON && m.keys->running, "the keyboard started anew with our lights on it: they are put back");
+    rig_close(&m); }
+}
+
 /* ---- both at once ---------------------------------------------------------------------------------------------------- */
 static void test_both(void)
 {
@@ -551,16 +653,20 @@ static void threads(double secs)
 
 int main(int argc, char **argv)
 {
-  if (argc >= 3 && !strcmp(argv[1], "unit")) {
+  if (argc >= 4 && !strcmp(argv[1], "unit")) {
     static uint8_t program[AREA];
     FILE *f = fopen(argv[2], "rb");
     if (!f) { fprintf(stderr, "rolitest: no %s\n", argv[2]); return 2; }
     PROGRAM_N = (int)fread(program, 1, sizeof program, f); fclose(f); PROGRAM = program;
-    test_sx(); test_pad(); test_keys(); test_both(); test_silent(); test_cable();
+    static uint8_t keys[AREA];
+    f = fopen(argv[3], "rb");
+    if (!f) { fprintf(stderr, "rolitest: no %s\n", argv[3]); return 2; }
+    KEYS_N = (int)fread(keys, 1, sizeof keys, f); fclose(f); KEYS = keys;
+    test_sx(); test_pad(); test_keys(); test_lights(); test_both(); test_silent(); test_cable();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
   }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 2.0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
-  fprintf(stderr, "rolitest unit <afterglow-grid.bin> | threads [seconds]\n");
+  fprintf(stderr, "rolitest unit <afterglow-grid.bin> <afterglow-keys.bin> | threads [seconds]\n");
   return 2;
 }

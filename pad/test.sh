@@ -91,4 +91,33 @@ h=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "heap:124=00FF0090" "heap:128=555
 s=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "touch:0,0.4,0.2,0.5,0.6" "move:0,0.8,0.2,0.5,0.6" "end:0,0.8,0.2,0,0.3" | grep "event:")
 echo "$s" | grep -q "sendMessageToHost($((T + 1)), $((400 << 8 | 200 << 20)), 974)" && echo "$s" | grep -q "sendMessageToHost($((T + 2)), " \
   && ! echo "$s" | grep -q "Note" && ok "MODE 3: touches go to the host, no notes" || bad "MODE 3 touches"
+
+# ---- AFTERGLOW KEYS (a LUMI keyboard): the heap says what every note looks like
+K=$pad/afterglow-keys.bin
+keys() { "$LFC" sim "$K" init "$@" | grep -v "^>"; }
+at() { echo "$1" | grep -E "^  ([0-9A-F]{6} ){24}" | sed -n "$2p" | awk "{print \$$3}"; }   # OUTPUT, which 'keys', which key (from 1)
+P="heap:256=000000000000FF00FFFFFF00FF800000"        # the palette: 1 red, 2 white, 3 (0, 128, 255)
+o=$(keys)
+echo "$o" | grep -q "setUseDefaultKeyHandler(1, 0)" && ok "KEYS: the touches stay ROLI's, the lights are ours" || bad "KEYS key handler"
+o=$(keys "$P" heap:48=0102 heap:384=80 repaint keys)
+[ "$(at "$o" 1 1) $(at "$o" 1 2) $(at "$o" 1 3)" = "7F0000 7F7F7F 000000" ] && ok "KEYS: resting keys dimmed, the others dark" || bad "KEYS resting ($o)"
+o=$(keys "$P" heap:71=01 repaint keys)
+[ "$(at "$o" 1 24)" = "FF0000" ] && ok "KEYS: note 71 is the last key" || bad "KEYS last key"
+o=$(keys "$P" heap:48=01 heap:384=80 heap:176=E3 repaint keys heap:176=00 repaint keys repaint repaint repaint repaint keys)
+[ "$(at "$o" 1 1)" = "0080FF" ] && [ "$(at "$o" 2 1)" != "0080FF" ] && [ "$(at "$o" 2 1)" != "7F0000" ] && [ "$(at "$o" 3 1)" = "7F0000" ] \
+  && ok "KEYS: a lit note in its own colour, fading back to rest" || bad "KEYS light ($(at "$o" 1 1) $(at "$o" 2 1) $(at "$o" 3 1))"
+o=$(keys "$P" heap:60=01 cfg:4=1 repaint keys cfg:4=0 cfg:5=2 repaint keys)
+[ "$(at "$o" 1 1)" = "FF0000" ] && [ "$(at "$o" 2 11)" = "FF0000" ] && ok "KEYS: the lights follow the octave and the transpose" || bad "KEYS octave"
+o=$(keys "$P" cfg:4=5 cfg:5=12 heap:127=01 repaint keys)
+[ "$(at "$o" 1 8)" = "FF0000" ] && [ "$(at "$o" 1 9)" = "000000" ] && ok "KEYS: past note 127 the keys are dark" || bad "KEYS top"
+o=$(keys btn:2 repaint repaint repaint)
+[ "$(echo "$o" | grep -c "setLocalConfig(4, 1)")" = 1 ] && ok "KEYS: an octave button moves the octave once" || bad "KEYS octave button"
+o=$(keys btn:2 btn:2 btn:1 btn:2 repaint repaint repaint repaint)
+[ "$(echo "$o" | grep "setLocalConfig(4,")" = "  event: setLocalConfig(4, 2)" ] && ok "KEYS: quick presses add up" || bad "KEYS quick octave presses"
+o=$(keys btn:2 repaint cfg:4=1 repaint repaint repaint)
+echo "$o" | grep -q "setLocalConfig(4," && bad "KEYS: the octave moved twice" || ok "KEYS: when the firmware moves the octave itself, the program does not"
+o=$(keys strike:3,90 repaint keys lift:3,20 strike:3,90 repaint keys lift:3,20 repaint keys)
+[ "$(at "$o" 1 4) $(at "$o" 2 4) $(at "$o" 3 4)" = "000000 FFFFFF 000000" ] \
+  && ok "KEYS: a touched key is white, once the firmware has been seen to report lifts" || bad "KEYS touched key"
+keys "msg:$((0x50494E47)),7,0" | grep -q "sendMessageToHost(1347374663, 7, 1)" && ok "KEYS: PING 7 -> PONG 7, version 1" || bad "KEYS PONG"
 exit $fail
