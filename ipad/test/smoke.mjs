@@ -25,6 +25,7 @@ const touch = await toucher(ctx, page);
 const grid = await page.locator('#grid').boundingBox();
 const G = await page.evaluate(() => window.__atelier.surface.G);
 const cellXY = (c, r) => [grid.x + G.x + (c + 0.5) * G.cell, grid.y + G.y + G.side - (r + 0.5) * G.cell];
+const NV = await page.evaluate(() => window.__atelier.eng.get(90));   // the engine's voices
 const snap = () => page.evaluate(() => window.__snap);
 const wait = (ms) => page.waitForTimeout(ms);
 // one finger on the centre pad (the first one waits up to 1.5 s to sound: WebKit on the CI Mac stalls the whole page
@@ -51,6 +52,17 @@ await touch('touchStart', [{ x, y, radiusX: 12, radiusY: 12, id: 4 }]); await wa
 s = await snap(); ok(s[1] >= 3, `Smart Chords: one finger, ${s[1]} voices`);
 await page.screenshot({ path: OUT + '/chords-1366.png' });
 await touch('touchEnd', []); await wait(500);
+// VOICES FOUR and SLIDE: the next chord has four voices, and they come from where the last one stood
+await page.selectOption('#chInv', '2');
+await page.locator('#chSlide').evaluate((el) => { el.value = 100; el.dispatchEvent(new Event('input', { bubbles: true })); });
+await touch('touchStart', [{ x: ax, y: ay, radiusX: 12, radiusY: 12, id: 5 }]); await wait(900); await touch('touchEnd', []);
+await touch('touchStart', [{ x: bx, y: by, radiusX: 12, radiusY: 12, id: 6 }]); await wait(120);
+const far = (q) => { let n = 0, off = 0; for (let i = 0; i < NV; i++) { const p = 16 + 8 * i; if (q[p] >= 0 && q[p + 5] > 0.001) { n++; off = Math.max(off, Math.abs(q[p + 2] - q[p + 1])); } } return { n, off }; };
+const early = far(await snap()); await wait(1300); const late = far(await snap());
+ok(early.off > 0.2 && late.off < 0.05 && late.n === 4, `SLIDE and four voices: ${early.off.toFixed(2)} semitones away on the way in, ${late.off.toFixed(2)} at the end, ${late.n} voices`);
+await touch('touchEnd', []); await wait(500);
+await page.selectOption('#chInv', '1');
+await page.locator('#chSlide').evaluate((el) => { el.value = 0; el.dispatchEvent(new Event('input', { bubbles: true })); });
 // a degree column plays its chord
 const deg = await page.locator('.deg').nth(3).boundingBox();
 await page.mouse.move(deg.x + deg.width / 2, deg.y + deg.height * 0.4); await page.mouse.down(); await wait(300);

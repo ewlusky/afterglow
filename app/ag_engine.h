@@ -107,6 +107,12 @@ extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (t
 /* id: who plays the note (a finger, a key: the player's touch slot and a count), unique while it is held */
 void ag_note_on(uint32_t id, int track, int note, float strike);   /* strike 0..1; a kit: note 36 + pad */
 void ag_note_bend(uint32_t id, float semis);  /* glide: semitones from the note */
+/* a note that slides in from another one (a chord moving into the next): it starts where the note `from` sounds on the
+   track and eases to its own in secs. That note's voice, held or ringing out, goes with it: a synth's plays on as the new
+   note, struck again; a sampled one fades under a new voice. Only voices up to the age `before` (ag_note_age, read
+   before the new notes) are taken. A mono sound or a kit: an ordinary note. */
+void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, float secs, uint32_t before);
+uint32_t ag_note_age(void);
 void ag_note_press(uint32_t id, float p);     /* 0..1 */
 void ag_note_slide(uint32_t id, float s);     /* -1..1 from where the finger landed */
 void ag_note_off(uint32_t id, float lift);    /* lift 0..1: how fast the finger left (0.5 if not known) */
