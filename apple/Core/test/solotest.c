@@ -1,0 +1,183 @@
+/* solotest - SOLO (the engine for ".Strobe2" presets) and RACK (the effects of ".Strobe2" and ".Cypher2" presets) on
+ * the bench, with a preset made up here: no preset of anyone's is in this file or read by it.
+ *   solotest            every check below; prints a line a check and ends 1 if one fails
+ * What it holds them to is what an app needs of them, not how they sound (that is judged against the original on the
+ * owner's PC: noisier-handoff engines/README.md): a preset is read whole, the sound is a number everywhere, it is the same
+ * however the host cuts its blocks and on every run, a note ends in silence, a damaged file is refused or read safely.
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+#include "solo/solo.h"
+#include "rack/rack.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails;
+static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
+
+/* a made-up voice: a saw and a sub sine through the filter with some resonance and drive, two voices, a macro on the
+ * cutoff, the LFO on the pitch, a stack of three, glide; two effects behind it: Gain at -6 dB, then a delay */
+static const char PRESET[] =
+  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+  "<SynthPreset version=\"2.0.0.0\" name=\"bench\">\n<VObjectArray>\n"
+  "<SynthParamTuple name=\"VoiceCount\" val=\"2\" />\n"
+  "<SynthParamTuple name=\"Saw\" val=\"100 %\" />\n"
+  "<SynthParamTuple name=\"SubSin\" val=\"50 %\" />\n"
+  "<SynthParamTuple name=\"SubSinOct\" val=\"-1 Oct\" />\n"
+  "<SynthParamTuple name=\"OscStack\" val=\"3\" />\n"
+  "<SynthParamTuple name=\"OscDetune\" val=\"0.2 st\" />\n"
+  "<SynthParamTuple name=\"FiltPwr\" val=\"on\" />\n"
+  "<SynthParamTuple name=\"FiltMode\" val=\"L4\" />\n"
+  "<SynthParamTuple name=\"Cutoff\" val=\"+24.0 st\" />\n"
+  "<SynthParamTuple name=\"Res\" val=\"60 %\" />\n"
+  "<SynthParamTuple name=\"FiltDrive\" val=\"6 dB\" />\n"
+  "<SynthParamTuple name=\"Amp\" val=\"-12 dB\" />\n"
+  "<SynthParamTuple name=\"PitchLfo\" val=\"0.3 st\" />\n"
+  "<SynthParamTuple name=\"LfoRate\" val=\"5 Hz\" />\n"
+  "<SynthParamTuple name=\"PitchGlide\" val=\"40 ms\" />\n"
+  "<SynthParamTuple name=\"AmpR\" val=\"200 ms\" />\n"
+  "<SynthParamTuple name=\"ModSource0\" val=\"Perf1+\" />\n"
+  "<SynthParamTuple name=\"CutoffMod1\" val=\"+60 st\" />\n"
+  "<SynthParamTuple name=\"Perf1\" val=\"25 %\" />\n"
+  "</VObjectArray>\n"
+  "<VObjectArray name=\"EffectNodes\">\n"
+  "<NodeStringState effect_name=\"Gain\" effect_class=\"VAmpGainS\">\n"
+  "<EffectParamTuple name=\"Amp\" val=\"-6.0206 dB\" />\n"
+  "</NodeStringState>\n"
+  "<NodeStringState effect_name=\"Delay\" effect_class=\"VDelayStereo\">\n"
+  "<EffectParamTuple name=\"WetMix\" val=\"30 %\" />\n"
+  "</NodeStringState>\n"
+  "</VObjectArray>\n"
+  "</SynthPreset>\n";
+
+typedef struct { int at; int kind; int ch, key; double v; } ev;   /* kind 0 on, 1 off, 2 press, 3 slide, 4 bend, 5 macro */
+static const ev EVENTS[] = {
+  { 0, 0, 1, 48, 0.8 }, { 3000, 2, 1, 0, 0.5 }, { 9000, 0, 2, 55, 0.6 }, { 15000, 3, 2, 0, 0.9 }, { 20000, 5, 0, 0, 0.8 },
+  { 26000, 4, 1, 0, 0.1 }, { 30000, 1, 1, 48, 0.5 }, { 33000, 0, 3, 60, 1.0 }, { 40000, 1, 2, 55, 0.2 }, { 50000, 1, 3, 60, 0.7 },
+};
+#define LEN 80000
+static void play(solo *s, const ev *e) {
+  switch (e->kind) {
+  case 0: solo_note_on(s, e->ch, e->key, e->v); break;
+  case 1: solo_note_off(s, e->ch, e->key, e->v); break;
+  case 2: solo_press(s, e->ch, e->v); break;
+  case 3: solo_slide(s, e->ch, e->v); break;
+  case 4: solo_bend(s, e->ch, e->v); break;
+  default: solo_macro(s, 0, e->v);
+  }
+}
+/* the whole passage, asked for in blocks of `block` frames (0: blocks of changing size) */
+static int render(float *l, float *r, int block) {
+  solo *s = solo_new(44100); size_t ne = sizeof EVENTS / sizeof *EVENTS, k = 0; int at = 0, step = 1;
+  if (!s) return -1;
+  if (solo_load(s, PRESET, sizeof PRESET - 1)) { solo_free(s); return -1; }
+  while (at < LEN) {
+    while (k < ne && EVENTS[k].at <= at) play(s, &EVENTS[k++]);
+    int n = block ? block : (step = step * 7 % 61 + 1);
+    if (n > LEN - at) n = LEN - at;
+    if (k < ne && EVENTS[k].at - at < n) n = EVENTS[k].at - at;
+    solo_render(s, l + at, r + at, n);
+    at += n;
+  }
+  solo_free(s);
+  return 0;
+}
+
+static void test_solo(void) {
+  static float l[LEN], r[LEN], l2[LEN], r2[LEN];
+  solo *s = solo_new(44100);
+  check(s != NULL, "solo: an engine is made");
+  if (!s) return;
+  check(solo_load(s, PRESET, sizeof PRESET - 1) == 0 && solo_unknown(s) == 0, "solo: the made-up preset is read whole, every name known");
+  check(fabs(solo_macro_get(s, 0) - 0.25) < 1e-6, "solo: a load sets the macros from the preset");
+  check(solo_load(s, "no preset here", 14) == -1, "solo: text that is no preset is refused");
+  solo_free(s);
+
+  check(render(l, r, 64) == 0, "solo: the passage plays");
+  int finite = 1; double peak = 0, tail = 0;
+  for (int i = 0; i < LEN; i++) {
+    if (!isfinite(l[i]) || !isfinite(r[i])) finite = 0;
+    double a = fabs(l[i]) > fabs(r[i]) ? fabs(l[i]) : fabs(r[i]);
+    if (a > peak) peak = a;
+    if (i >= LEN - 4410 && a > tail) tail = a;
+  }
+  check(finite, "solo: every sample is a number");
+  check(peak > 0.01 && peak < 4, "solo: the notes are heard, and not wildly loud");
+  check(tail < 1e-4, "solo: a second after the last note's release, silence");
+  int same = 1;
+  for (int b = 0; b < 4 && same; b++) {
+    static const int blocks[4] = { 1, 7, 512, 0 };
+    render(l2, r2, blocks[b]);
+    same = !memcmp(l, l2, sizeof l) && !memcmp(r, r2, sizeof r);
+  }
+  check(same, "solo: the same sound, to the last bit, in blocks of 1, 7, 64, 512 frames and of changing size");
+  render(l2, r2, 64);
+  check(!memcmp(l, l2, sizeof l) && !memcmp(r, r2, sizeof r), "solo: a second engine plays it the same");
+
+  /* a damaged file: every cut of the preset is read or refused, never more (AddressSanitizer is the judge) */
+  s = solo_new(48000);
+  int ok = s != NULL;
+  for (size_t n = 0; ok && n < sizeof PRESET - 1; n++) {
+    char *cut = (char *)malloc(n ? n : 1);
+    if (!cut) break;
+    memcpy(cut, PRESET, n);
+    solo_load(s, cut, n);
+    solo_note_on(s, 1, 60, 1); solo_render(s, l2, r2, 256); solo_note_off(s, 1, 60, 0);
+    for (int i = 0; i < 256; i++) if (!isfinite(l2[i])) ok = 0;
+    free(cut);
+  }
+  check(ok, "solo: every cut of the preset is read or refused, and what plays is a number");
+  solo_free(s);
+}
+
+static void test_rack(void) {
+  enum { N = 8192 };
+  static float il[N], ir[N], ol[N], or_[N], ol2[N], or2[N];
+  rack *r = rack_new(88200); rack_ctl c;
+  check(r != NULL, "rack: a rack is made");
+  if (!r) return;
+  check(rack_load(r, PRESET, sizeof PRESET - 1) == 0 && rack_unknown(r) == 0, "rack: the made-up preset's effects are read, every name known");
+  check(!strcmp(rack_place_name(r, 0), "Gain") && !strcmp(rack_place_name(r, 1), "Delay") && !rack_place_name(r, 2)[0],
+        "rack: the places are the file's, in its order");
+  check(rack_kinds() == 29, "rack: 29 kinds");
+  for (int i = 0; i < N; i++) { il[i] = (float)(0.5 * sin(i * 0.05)); ir[i] = (float)(0.5 * cos(i * 0.031)); }
+  /* Gain alone: the delay stands aside */
+  rack_ctl_init(&c); c.place[1] = 0; rack_set(r, &c);
+  rack_render(r, il, ir, NULL, NULL, ol, or_, N);
+  double worst = 0;
+  for (int i = 1024; i < N; i++) { double d = fabs(ol[i] - 0.5 * il[i]); if (d > worst) worst = d; }
+  check(worst < 1e-4, "rack: Gain at -6.02 dB halves the sound");
+  /* the same in blocks of other sizes, both places on */
+  rack_ctl_init(&c); rack_set(r, &c); rack_reset(r);
+  rack_render(r, il, ir, NULL, NULL, ol, or_, N);
+  rack_reset(r);
+  for (int at = 0, n = 1; at < N; at += n, n = n * 5 % 37 + 1) { if (n > N - at) n = N - at; rack_render(r, il + at, ir + at, NULL, NULL, ol2 + at, or2 + at, n); }
+  check(!memcmp(ol, ol2, sizeof ol) && !memcmp(or_, or2, sizeof or_), "rack: the same sound however the blocks are cut");
+  int finite = 1;
+  for (int i = 0; i < N; i++) if (!isfinite(ol[i]) || !isfinite(or_[i])) finite = 0;
+  check(finite, "rack: every sample is a number");
+  /* silence in: the delay rings out, then the rack says it is quiet */
+  memset(il, 0, sizeof il); memset(ir, 0, sizeof ir);
+  int quiet = 0;
+  for (int k = 0; k < 400 && !quiet; k++) { rack_render(r, il, ir, NULL, NULL, ol, or_, N); quiet = rack_quiet(r); }
+  check(quiet, "rack: after silence comes in long enough, it is quiet");
+  /* every cut of the preset: read or refused, never more */
+  int ok = 1;
+  for (size_t n = 0; n < sizeof PRESET - 1; n++) {
+    char *cut = (char *)malloc(n ? n : 1);
+    if (!cut) break;
+    memcpy(cut, PRESET, n);
+    rack_load(r, cut, n); rack_render(r, il, ir, NULL, NULL, ol, or_, 64);
+    for (int i = 0; i < 64; i++) if (!isfinite(ol[i])) ok = 0;
+    free(cut);
+  }
+  check(ok, "rack: every cut of the preset is read or refused, and what comes out is a number");
+  rack_free(r);
+}
+
+int main(void) {
+  test_solo();
+  test_rack();
+  printf("solotest: %s\n", fails ? "FAILED" : "all passed");
+  return fails ? 1 : 0;
+}

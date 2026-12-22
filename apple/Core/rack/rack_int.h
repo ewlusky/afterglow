@@ -1,0 +1,188 @@
+/* rack_int.h - what the files of RACK share: how a kind of effect describes itself, and the small parts most of them
+ * are built from. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+#ifndef RACK_INT_H
+#define RACK_INT_H
+#include "rack.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define RK_PI 3.14159265358979323846
+#define RK_BLOCK 16            /* controls are worked out once for this many frames */
+#define RK_MAXCTL 40           /* the most controls a kind has (PatternDelay: 37) */
+#define RK_MAXMOVE 96          /* the most moves read for one place (the most in any of the 584 presets counted: 31) */
+#define RK_STATE 1536          /* doubles of room a place gives its effect; delay memory comes from the pool instead */
+#define RK_OFF_DB (-200.f)     /* "-oo dB" */
+
+/* what a control's text means; the natural value is in the unit on the right */
+enum { RK_NUM,                 /* a bare number                                  as written */
+       RK_PCT,                 /* "50 %"                                         percent */
+       RK_DB,                  /* "-6 dB", "-oo dB", "0.5 mdB"                   dB */
+       RK_HZ,                  /* "80 Hz", "5.9 kHz"                             Hz */
+       RK_MS,                  /* "10 ms", "1.2 s"                               ms */
+       RK_ST,                  /* "+12 st"                                       semitones */
+       RK_DEG,                 /* "180 deg"                                      degrees */
+       RK_ONOFF,               /* "on" / "off"                                   1 / 0 */
+       RK_ENUM,                /* one word of the kind's list                    its place in the list */
+       RK_NOTE,                /* "1/8d note", "2 note", "1/16T"                 whole notes (1/4 = 0.25) */
+       RK_PAN };               /* "C", "-76", "+38"                              -100..100 */
+/* how a control's way from bottom (0) to top (1) is laid out: what a slot's hundredths walk along */
+enum { RT_LIN,                 /* a straight line in the natural unit */
+       RT_LOG,                 /* a straight line in its logarithm (frequencies, times) */
+       RT_DBOO,                /* dB with "-oo" at the very bottom */
+       RT_STEP,                /* whole steps from lo to hi (switches, lists, counts) */
+       RT_NOTES };             /* the list of note lengths between lo and hi */
+
+typedef struct {
+  const char *name;            /* as in the file */
+  unsigned char kind, taper;
+  float lo, hi, def;           /* the whole way and where it stands when the file does not say, natural */
+  const char *names;           /* RK_ENUM: the words, each ended by a 0, the list by another */
+} rk_ctl;
+
+typedef struct rk_place rk_place;
+typedef struct {
+  const char *name, *cls;      /* "FXverb", "VDSPFXpansionReverb" */
+  const rk_ctl *ctl; int nctl; /* ctl[0] is always WetMix */
+  void (*start)(rk_place *p);  /* state to silence; delay memory is asked for here, with rk_take */
+  void (*set)(rk_place *p);    /* p->v[] changed: work the coefficients out again */
+  void (*run)(rk_place *p, float *l, float *r, int n);   /* n <= RK_BLOCK, in place, all wet */
+} rk_fx;
+
+struct rk_place {
+  rack *rk; const rk_fx *fx;
+  double rate, bpm;
+  float nat[RK_MAXCTL];        /* each control as the file has it, natural */
+  float pos[RK_MAXCTL];        /* the same as a place on its way, 0..1 */
+  float v[RK_MAXCTL];          /* as it is played now, natural */
+  unsigned char moved[RK_MAXCTL];
+  struct { unsigned char ctl, slot; float depth; } move[RK_MAXMOVE];
+  int nmove;
+  float wet, wet_was;          /* 0..1 */
+  int fresh;                   /* set() has not run since start() */
+  double st[RK_STATE];
+};
+
+/* delay memory from the rack's pool, silent; never NULL: when the pool is spent it gives what is left, at least `least`
+ * frames (out of a small reserve), and *got says how many */
+float *rk_take(rk_place *p, size_t want, size_t least, size_t *got);
+
+double rk_pos_of(const rk_ctl *c, double nat);      /* where a natural value stands on the control's way, 0..1 */
+double rk_nat_of(const rk_ctl *c, double pos);
+int rk_text_value(const rk_ctl *c, const char *s, const char *e, float *out);   /* 1 = read */
+const rk_fx *rk_kind(int i);
+/* x, and x a quarter turn ahead, from two rows of all-passes (rack_mod.c); m is 33 doubles of memory, silent at first */
+void rk_quarter_turn(double *m, double x, double *same, double *ahead);
+#define RK_KINDS 29
+
+/* the kinds (each in its family's file) */
+extern const rk_fx rk_fx_gain, rk_fx_eqfilter, rk_fx_eq, rk_fx_eq6f, rk_fx_pitcheq, rk_fx_formants,
+  rk_fx_delay, rk_fx_dirtydelay, rk_fx_patterndelay, rk_fx_fxverb, rk_fx_tincan,
+  rk_fx_amberchorus, rk_fx_chorus, rk_fx_flanger, rk_fx_phaser, rk_fx_phasearray, rk_fx_freqshift, rk_fx_ringmod, rk_fx_ringanalog,
+  rk_fx_drive, rk_fx_bitcrusher, rk_fx_dirtydac, rk_fx_enhancer, rk_fx_filtermod,
+  rk_fx_compchan, rk_fx_compbus, rk_fx_compvca, rk_fx_noisegate, rk_fx_envshaper;
+
+/* ---------------------------------------------------------------- small parts ---------------------------------- */
+static inline double rk_lin(double db) { return db <= RK_OFF_DB + 1 ? 0.0 : pow(10.0, db / 20.0); }
+static inline double rk_clamp(double x, double lo, double hi) { return x < lo ? lo : x > hi ? hi : x; }
+static inline double rk_st(double st) { return pow(2.0, st / 12.0); }
+
+/* one pole, the trapezoid's way (right up to half the rate): low = rk_p1_lp, high = in - low */
+typedef struct { double g, s; } rk_p1;
+static inline void rk_p1_set(rk_p1 *f, double hz, double rate) {
+  double w = hz / rate; if (w > 0.49) w = 0.49; if (w < 1e-7) w = 1e-7;
+  double g = tan(RK_PI * w); f->g = g / (1 + g);
+}
+static inline double rk_p1_lp(rk_p1 *f, double x) { double v = (x - f->s) * f->g, y = v + f->s; f->s = y + v; return y; }
+
+/* two poles and two zeros (Robert Bristow-Johnson's "Audio EQ Cookbook" forms), played transposed */
+typedef struct { double b0, b1, b2, a1, a2; } rk_bq;
+typedef struct { double z1, z2; } rk_bqz;
+static inline double rk_bq_run(const rk_bq *c, rk_bqz *z, double x) {
+  double y = c->b0 * x + z->z1; z->z1 = c->b1 * x - c->a1 * y + z->z2; z->z2 = c->b2 * x - c->a2 * y; return y;
+}
+enum { BQ_LP, BQ_HP, BQ_BP, BQ_NOTCH, BQ_PEAK, BQ_LOSHELF, BQ_HISHELF, BQ_AP, BQ_LP1, BQ_HP1 };
+void rk_bq_set(rk_bq *c, int kind, double hz, double q, double db, double rate);
+static inline void rk_bq_flat(rk_bq *c) { c->b0 = 1; c->b1 = c->b2 = c->a1 = c->a2 = 0; }
+double rk_bq_gain(const rk_bq *c, double hz, double rate);        /* what it does to a sine of hz, as a factor */
+
+/* a state-variable filter the trapezoid's way (Zavalishin, "The Art of VA Filter Design", 3.10): low, band and high
+ * at once, safe to sweep every sample */
+typedef struct { double g, k, a1, a2, a3, s1, s2; } rk_svf;
+static inline void rk_svf_set(rk_svf *f, double hz, double q, double rate) {
+  double w = hz / rate; if (w > 0.49) w = 0.49; if (w < 1e-6) w = 1e-6;
+  f->g = tan(RK_PI * w); f->k = 1 / (q < 0.05 ? 0.05 : q);
+  f->a1 = 1 / (1 + f->g * (f->g + f->k)); f->a2 = f->g * f->a1; f->a3 = f->g * f->a2;
+}
+static inline void rk_svf_run(rk_svf *f, double x, double *lp, double *bp, double *hp) {
+  double v3 = x - f->s2, v1 = f->a1 * f->s1 + f->a2 * v3, v2 = f->s2 + f->a2 * f->s1 + f->a3 * v3;
+  f->s1 = 2 * v1 - f->s1; f->s2 = 2 * v2 - f->s2;
+  *lp = v2; *bp = v1; *hp = x - f->k * v1 - v2;
+}
+
+/* Hal Chamberlin's state-variable filter ("Musical Applications of Microprocessors"), which the original's pattern echo
+ * proves to use: its band output leads the trapezoid's by half a frame, and a null hears that. damp = 1/Q. */
+typedef struct { double f, q, lo, bd; } rk_csvf;
+static inline void rk_csvf_set(rk_csvf *s, double hz, double damp, double rate) {
+  double w = hz / rate, top; if (w > 0.24) w = 0.24;
+  s->f = 2 * sin(RK_PI * w); s->q = damp < 0.002 ? 0.002 : damp;
+  top = -s->q + sqrt(s->q * s->q + 3.9); if (s->f > top) s->f = top;     /* past this it would no longer come to rest */
+  if (s->f * s->q > 1.95) s->f = 1.95 / s->q;
+}
+static inline void rk_csvf_run(rk_csvf *s, double x, double *lo, double *bd, double *hi) {
+  s->lo += s->f * s->bd; *hi = x - s->lo - s->q * s->bd; s->bd += s->f * *hi; *lo = s->lo; *bd = s->bd;
+}
+
+/* a line of delay: write one, read any number of frames back (whole, or between two with a straight line or with
+ * Hermite's curve through four) */
+typedef struct { float *b; int n, w; } rk_dl;
+static inline void rk_dl_put(rk_dl *d, float x) { d->b[d->w] = x; if (++d->w >= d->n) d->w = 0; }
+static inline float rk_dl_at(const rk_dl *d, int back) {            /* back >= 1: 1 = the frame put last */
+  int i = d->w - back; if (i < 0) i += d->n; return d->b[i];
+}
+static inline float rk_dl_lin(const rk_dl *d, double back) {
+  if (back < 1) back = 1;
+  if (back > d->n - 2) back = d->n - 2;
+  int i = (int)back; float f = (float)(back - i), a = rk_dl_at(d, i), b = rk_dl_at(d, i + 1); return a + f * (b - a);
+}
+static inline float rk_dl_herm(const rk_dl *d, double back) {
+  if (back < 2) back = 2;
+  if (back > d->n - 3) back = d->n - 3;
+  int i = (int)back; float f = (float)(back - i);
+  float xm = rk_dl_at(d, i - 1), x0 = rk_dl_at(d, i), x1 = rk_dl_at(d, i + 1), x2 = rk_dl_at(d, i + 2);
+  float c = (x1 - xm) * 0.5f, v = x0 - x1, w = c + v, a = w + v + (x2 - x0) * 0.5f, b = w + a;
+  return ((a * f - b) * f + c) * f + x0;
+}
+
+/* follows a value without steps: a straight line to each new target over one block */
+typedef struct { float now, step; } rk_ramp;
+static inline void rk_ramp_to(rk_ramp *r, float target, int n) { r->step = n > 0 ? (target - r->now) / (float)n : 0; if (n <= 0) r->now = target; }
+static inline float rk_ramp_next(rk_ramp *r) { r->now += r->step; return r->now; }
+
+/* a first-order low cut beside the low-pass above: what the low-pass leaves */
+static inline double rk_p1_hp(rk_p1 *f, double x) { return x - rk_p1_lp(f, x); }
+
+/* the plainest one-pole, y += a (x - y) with a = 1 - exp(-2 pi hz / rate): the form the original's echo and tone cuts
+ * show (a cut far above the rate's half then leaves a frame all but whole, where the trapezoid's form would smear it) */
+typedef struct { double a, s; } rk_c1;
+static inline void rk_c1_set(rk_c1 *f, double hz, double rate) { f->a = 1.0 - exp(-2.0 * RK_PI * hz / rate); }
+static inline double rk_c1_lp(rk_c1 *f, double x) { f->s += f->a * (x - f->s); return f->s; }
+static inline double rk_c1_hp(rk_c1 *f, double x) { f->s += f->a * (x - f->s); return x - f->s; }
+
+/* a level follower: up with one time, down with another (both as the factor a frame keeps) */
+typedef struct { double up, down, v; } rk_env;
+static inline void rk_env_set(rk_env *e, double up_ms, double down_ms, double rate) {
+  e->up = up_ms > 0 ? exp(-1000.0 / (up_ms * rate)) : 0; e->down = down_ms > 0 ? exp(-1000.0 / (down_ms * rate)) : 0;
+}
+static inline double rk_env_run(rk_env *e, double x) { double k = x > e->v ? e->up : e->down; e->v = x + k * (e->v - x); return e->v; }
+
+#define RK_C4 261.6255653      /* where "0 st" of a Pitch control lies: measured on the ring modulator, the shifter and PitchEQ */
+#define RK_TINY 1e-18          /* kept in every loop that feeds itself, so that a dying sound never turns into denormal numbers */
+/* the length of a note value in seconds: a whole note is four beats. LAW seconds: with a Sync switch at "Seconds" the
+ * same list of lengths is read as at 120 beats a minute ("31 ms to 4 seconds" in the manual = 1/64 to two whole notes) */
+static inline double rk_note_s(const rk_place *p, double notes, int in_seconds) { return notes * 240.0 / (in_seconds ? 120.0 : p->bpm); }
+static inline double rk_db(double lin) { return 20.0 * log10(lin > 1e-10 ? lin : 1e-10); }
+
+#define RK_ST_OF(type, p) ((type *)(void *)(p)->st)
+#define RK_FITS(type) typedef char type##_fits[sizeof(type) <= RK_STATE * sizeof(double) ? 1 : -1]
+#endif

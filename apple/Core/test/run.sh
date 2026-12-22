@@ -143,6 +143,16 @@ if [ "$kind" != tsan ]; then
     echo "FAIL the pack reader is not tested: Node makes the made-up packs and the pages' answers (packgold.mjs), and there is none here"; fails=$((fails + 1))
   fi
 fi
+if [ "$kind" != tsan ]; then
+  # SOLO (the engine for ".Strobe2" presets, solo/) and RACK (the effects of ".Strobe2" and ".Cypher2" presets, rack/)
+  # on the bench with a preset made up in solotest.c: read whole, numbers only, the same in any blocks, silence after a
+  # note, every cut of the file read or refused. How they sound is judged against the original on the owner's PC.
+  # Not built into an app yet (apple/project.yml).
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -o "$out/solotest" "$here/solotest.c" "$core"/solo/solo.c "$core"/solo/solo_patch.c "$core"/rack/*.c $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/solotest" || fails=$((fails + 1))
+fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then
     # shellcheck disable=SC2086
