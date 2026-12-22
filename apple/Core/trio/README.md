@@ -15,10 +15,12 @@ changed in the apps" until it does (`.github/workflows/testflight.yml`; take tha
 | `trio.c` | voices, oscillators to amp, the way down from twice the rate (an elliptic half-band) |
 | `trio_osc.h` | the oscillator: a rounded step for every corner of the wave, the morph and the sine bend |
 | `trio_move.h` | envelopes, LFOs, ramps, curves, Maths (the same laws as the Strobe2 kind; to be shared) |
+| `trio_dirt.h` | analogue noise: the hum and hiss Level, Hum Hiss and Tone let into the pitch, the oscillators and the amp |
 | `trio_patch.c`, `trio_params.h` | the 297 controls, their texts and units; slots, sources and depths |
-| `tools/trio_render.c` | a preset and a list of events into a raw file, for the bench and the judge |
+| `../band/band_seq.c` | the step page beside the synth: Step Seq's notes, its lanes (the StepSeq sources), its clock (`../band/sequencer.md`); compile it with TRIO |
+| `tools/trio_render.c` | a preset and a list of events into a raw file, for the bench and the judge, in the lab's buffers and calls |
 | `tools/trio_read.c` | what the reader made of a preset |
-| `test/` | `sh apple/Core/trio/test/run.sh`: checks on made-up presets (plain, then with the sanitizers) |
+| `test/` | `sh apple/Core/trio/test/run.sh`: checks on made-up presets and made-up pages (plain, then with the sanitizers) |
 
 A constant of the instrument is marked `LAW` in the source with how it was found: "measured" (on the lab's takes of
 made-up presets, with the take named) or "guess" (from the manual's words, or from the Strobe2 kind, until measured).
