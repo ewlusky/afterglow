@@ -116,11 +116,9 @@ const commands = {
       })).data;
       const same = (t) => t.attributes.email?.toLowerCase() === email.toLowerCase();
       const inGroup = async () => (await get(`/v1/betaGroups/${group.id}/betaTesters`, { limit: '200' })).data.some(same);
-      if (!(await inGroup())) {
-        const known = (await get('/v1/betaTesters', { 'filter[email]': email, limit: '200' })).data.find(same);
-        if (known) await call('POST', `/v1/betaGroups/${group.id}/relationships/betaTesters`, { data: [{ type: 'betaTesters', id: known.id }] });
-        else await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } } } });
-      }
+      // (also for a person who tests the other app already: Apple refuses to assign a known tester to an internal group,
+      // "Tester(s) cannot be assigned", but takes the same person made again)
+      if (!(await inGroup())) await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } } } });
       console.log(`${id}: the group "${GROUP}" gets every build; the tester is ${(await inGroup()) ? 'in it' : 'NOT in it'}`);
     }
   },
