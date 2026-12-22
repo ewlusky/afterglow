@@ -159,6 +159,15 @@ static inline float rk_dl_herm(const rk_dl *d, double back) {
   return ((a * f - b) * f + c) * f + x0;
 }
 
+/* Lagrange's cubic through the four frames around the point, two on each side */
+static inline double rk_dl_lag(const rk_dl *d, double back) {
+  if (back < 2) back = 2;
+  if (back > d->n - 3) back = d->n - 3;
+  int i = (int)back; double f = back - i;
+  double xm = rk_dl_at(d, i - 1), x0 = rk_dl_at(d, i), x1 = rk_dl_at(d, i + 1), x2 = rk_dl_at(d, i + 2);
+  return -f * (f - 1) * (f - 2) / 6 * xm + (f + 1) * (f - 1) * (f - 2) / 2 * x0 - (f + 1) * f * (f - 2) / 2 * x1 + (f + 1) * f * (f - 1) / 6 * x2;
+}
+
 /* follows a value without steps: a straight line to each new target over one block */
 typedef struct { float now, step; } rk_ramp;
 static inline void rk_ramp_to(rk_ramp *r, float target, int n) { r->step = n > 0 ? (target - r->now) / (float)n : 0; if (n <= 0) r->now = target; }

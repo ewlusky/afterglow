@@ -19,108 +19,142 @@ static void line_take(rk_place *p, rk_dl *d, double seconds) {
 static inline double turn(double *ph, double inc) { *ph += inc; if (*ph >= 1.0) *ph -= 1.0; return *ph; }
 
 /* ================================================================= Amber Chorus ============================== */
-/* Amber Chorus: each Mode is a different classic chorus. All are lines (one on the left, one in the middle heard on
- * both sides at about half, one on the right; 1984 one a side), no dry sound, the input mono, Spread scaling the
- * sides' difference (measured: side / middle goes 0, .184, .368, .552, .736 for Spread 0-100). Each line's delay was
- * read from a saw take, one impulse response per period (fx-lab chfir.py, chfit.py), and fitted (rms in brackets):
- *   1975 and 1977 (the same): three bucket-brigade lines, each with its own wave on its clock: 1 / delay is a line in
- *     a wave sin + 0.123 sin 3x (a sine with flattened tops) [0.02 ms];
- *   1981: three bucket-brigade lines, a third of a turn apart, each clock swept by a slow sine and a fast one [0.06];
- *   1984: two lines, each moved straight up and down by one triangle, the two half a turn apart [0.001];
- *   1985, 1986 and every year that is no mode: three lines a third apart, each delay a slow sine plus a fast one
- *     [0.01]. 1985 also feeds the middle line's output into the side lines (echoes at the sum of the middle's and a
- *     side's delay, 0.133 of the side line; 1986 0.28).
- * The waves run on the song's clock (measured on 1981 and 1985 at eight Speeds: each wave's place at a take's first
- * frame, song time 0.5 s, moves with its rate as if it set out at song time 0), every rate going as Speed / 50 % (0
- * stops them; 1984 has its own table). LAW: that 1975 and 1977 do the same.
- * Line gains from clicks, below 700 Hz. Tone, the same for every mode: a 2-pole low-pass at 4.5 kHz, Q 0.65 (within
- * 0.75 dB to 20 kHz); Bright off adds a one-pole at 2.92 kHz (within 0.94 dB). */
+/* Amber Chorus: each Mode is a classic chorus of that year. As the code reader read it (trio-lab rack-q1, statements 3
+ * to 7, 22 Dec 2026; the reader's model of these words nulls all 69 takes at -71.6 dB or better):
+ *   - One mono line at the effect's rate. Into it go 0.5 g (L + R) and back (wet L + wet R). Each delay reads it with
+ *     Lagrange's cubic through four frames, then a one-pole high-pass at 4.8 Hz, the Tone low-pass (one-pole) when
+ *     Bright is off, and in every year a running-sum low-pass (Chamberlin's form, 4.5 kHz). A delay with left share l
+ *     goes l to the left and 1 - l to the right; WetMix is a straight line from dry to wet. Power off gives the dry
+ *     sound and clears the line.
+ *   - Each delay's time goes through its own one-pole at its smoothing corner, starting at its goal.
+ *   - The waves' turns are counted from the song's start in 32-bit numbers, stepped before use, each step rounding
+ *     down. Up to 1984 the analogue noise (1e-14 when it is off) shakes each step too: that is lost in the rounding
+ *     while the waves move, but at Speed 0 it takes half a last bit, 2^-25, off a turn each step (judged: Speed 0
+ *     -20 -> -72 dB; the same loss while moving takes 1981 from -72 to -20).
+ *   - 1975 and 1977: three delays, each on its own wave: a triangle through 3.9 kOhm into two diodes and 1 kOhm to
+ *     ground, solved once into 1024 places (the range runs -1.014 to -0.014: a sum where a difference was meant,
+ *     but it is what sounds). 1981: a slow and a fast sine through a cube. 1984: two delays, one straight triangle
+ *     half a turn apart. 1985 and 1986: a slow and a fast sine added.
+ * Hiss (the song's analogue noise up) is not here: it was not measured. */
 enum { C_WET, C_POWER, C_MODE, C_SPEED, C_SPREAD, C_BRIGHT, C_N };
 static const rk_ctl amber_ctl[C_N] = { WET, ONOFF("Power", 1), { "Mode", RK_NUM, RT_STEP, 1975, 1986, 1981, NULL }, PCT("Speed", 50), PCT("Spread", 100), ONOFF("Bright", 1) };
-enum { AM_CLOCK, AM_STRAIGHT, AM_TRI };
-/* one line: k ms; a1 at f1 Hz and a2 at f2 Hz (rates at Speed 50 %), p1 and p2 their places at song time 0 */
-typedef struct { double k, a1, f1, p1, a2, f2, p2; } amber_line;  /* for AM_CLOCK a1, a2 are parts of 1 / k */
-typedef struct { int law, n, speed; double h3, g[3]; amber_line line[3]; double feed, late; } amber_mode;  /* lines: left, middle, right */
+enum { AM_75, AM_81, AM_84, AM_85 };
+typedef struct { double base, k, u, v; } amber_line;    /* seconds; what u and v are depends on the year's law */
+typedef struct {
+  int law, n, lossy; double g, back, tone[2], hz[3]; int side[3]; double smooth[3]; amber_line line[3];
+} amber_mode;
+#define AMBER_75(back) { AM_75, 3, 1, 0.9, back, { 1500, 0 }, { 4.78, 5.99, 1.214 }, { -1, 1, 0 }, { 58.9, 23.4, 58.9 }, \
+  { { 0.00241, 0.00091, 0, 0 }, { 0.00479, 0.00057, 0, 0 }, { 0.00272, 0.00099, 0, 0 } } }
+#define AMBER_85(back) { AM_85, 3, 0, 0.8, back, { 1500, 0 }, { 0.6, 4, 0 }, { -1, 0, 1 }, { 58.9, 23.4, 58.9 }, \
+  { { 0.000281, 0, 0, 0 }, { 0.000281, 0, 0.32333335, 0.33 }, { 0.000281, 0, 0.66, 0.65333337 } } }
 static const amber_mode amber_modes[] = {
-  { AM_CLOCK, 3, 1, 0.123, { 0.897, 0.474, 0.823 }, {                                  /* 1975, 1977 */
-    { 4.5104, 0.0672, 2.9929, 0.1976, 0, 0, 0 }, { 2.1615, 0.2402, 0.6056, 0.2382, 0, 0, 0 }, { 1.8966, 0.2511, 2.3871, 0.2145, 0, 0, 0 } }, 0, 0 },
-  { AM_CLOCK, 3, 1, 0, { 0.80, 0.40, 0.79 }, {                                         /* 1981 */
-    { 4.042, 0.4123, 0.125, 0.1665, 0.0345, 2.851, 0.1105 }, { 4.042, 0.4123, 0.125, 0.8332, 0.0345, 2.851, 0.7772 },
-    { 4.042, 0.4123, 0.125, 0.4998, 0.0345, 2.851, 0.4438 } }, 0, 0 },
-  { AM_TRI, 2, 0, 0, { 0.576, 0, 0.576 }, {                                            /* 1984: Speed by its own table */
-    { 3.3239, 1.8193, 0.4746, 0.2427, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0 }, { 3.6927, 1.8367, 0.4746, 0.7437, 0, 0, 0 } }, 0, 0 },
-#define AMBER_85 { 3.066, 2.000, 0.2996, 0.6562, 0.749, 1.998, 0.628 }, { 3.066, 2.000, 0.2996, 0.3182, 0.749, 1.998, 0.291 }, \
-    { 3.066, 2.000, 0.2996, 0.9952, 0.749, 1.998, 0.972 }
-  { AM_STRAIGHT, 3, 1, 0, { 0.81, 0.39, 0.85 }, { AMBER_85 }, 0.133, 0.08 },                  /* 1985 */
-  { AM_STRAIGHT, 3, 1, 0, { 0.81, 0.39, 0.85 }, { AMBER_85 }, 0.28, 0.08 } };                 /* 1986 and every year that is no mode */
-#define AMBER_TONE_HZ 4500.0
-#define AMBER_TONE_Q 0.65
-#define AMBER_DULL_HZ 2920.0
-#define AMBER_LAG_MS (1000.0 / (AMBER_TONE_Q * 2 * RK_PI * AMBER_TONE_HZ))  /* the low-pass's delay at the bottom */
-typedef struct { rk_dl d, ds; rk_bq tone; rk_bqz tz[2]; rk_p1 dull[2]; double ph[3][2], sp, spread; const amber_mode *m; amber_line ln[3]; int on, bright, placed; } amber_st;
+  AMBER_75(0),                                                                                     /* 1975 */
+  AMBER_75(0.2),                                                                                   /* 1977 */
+  { AM_81, 3, 1, 0.8, 0, { 3000, 0 }, { 0.25, 5.7, 0 }, { -1, 0, 1 }, { 23.9, 23.9, 23.9 },        /* 1981 */
+    { { 0.00281, 10.001, 0, 0 }, { 0.00279, 10, 1.0 / 3, 1.0 / 3 }, { 0.00272, 10.002, 0.68333334, 0.69 } } },
+  { AM_84, 2, 1, 0.577, 0, { 5000, 9900 }, { 0.9547, 0, 0 }, { -1, 1, 0 }, { 23.9, 23.9, 0 },      /* 1984 */
+    { { 0.00181954, 0.0036749, 0, 0 }, { 0.00146959, 0.00363953, 0.5, 0 }, { 0, 0, 0, 0 } } },
+  AMBER_85(0.15),                                                                                  /* 1985 */
+  AMBER_85(0.3) };                                                                                 /* 1986 and every year that is no mode */
+typedef struct {
+  rk_dl d; float t[3], inc[3]; double drift, at[3], sm[3], lo[3], bd[3], f6, q6, spread;
+  rk_c1 hp[3], tone[3][2]; const amber_mode *m; int which, on, bright, placed, fresh, clear, lossy;
+} amber_st;
 RK_FITS(amber_st);
-static double amber_tri(double x) { x -= floor(x); return x < 0.25 ? 4 * x : x < 0.75 ? 2 - 4 * x : 4 * x - 4; }
+static float amber_wave75[1025];
+/* the 1975 triangle through 3.9 kOhm into two diodes (one each way) and 1 kOhm to ground: the voltage across them */
+static double amber_diodes(double p) {
+  double lo = -2, hi = 2;
+  for (int i = 0; i < 60; i++) {
+    double m = 0.5 * (lo + hi), f = 2.22e-7 * (exp(m / 0.04125) - 1) - 2.27e-7 * (exp(-m / 0.04175) - 1) + m * (1 / 3900.0 + 0.001) - p / 3900.0;
+    if (f > 0) hi = m; else lo = m;
+  }
+  return 0.5 * (lo + hi);
+}
+static void amber_tables(void) {
+  static int done;
+  if (done) return;
+  double a = amber_diodes(-4.31), b = amber_diodes(3.89);
+  for (int i = 0; i <= 1024; i++) {
+    double t = (i & 1023) / 1024.0, tri = t < 0.5 ? 2 * t : 2 - 2 * t;
+    amber_wave75[i] = (float)((amber_diodes(8.2 * tri - 4.31) + a) / (b - a));
+  }
+  done = 1;
+}
+static inline double amber_frac(double x) { return x - floor(x); }
+static double amber_w75(double t) { double x = amber_frac(t) * 1024; int i = (int)x; return amber_wave75[i] + (x - i) * (amber_wave75[i + 1] - amber_wave75[i]); }
+/* one step of a turn: 32-bit, rounding down, kept to 0..1 */
+static inline float amber_count(float t, float inc) {
+  double s = (double)t + inc; float f = (float)s;
+  if ((double)f > s) f = nextafterf(f, -1.0f);
+  if (f >= 1.0f) f -= 1.0f;
+  if (f < 0.0f) { s = (double)f + 1.0; f = (float)s; if ((double)f > s) f = nextafterf(f, -1.0f); }
+  return f;
+}
+static double amber_goal(const amber_st *s, int j) {   /* seconds */
+  const amber_mode *m = s->m; const amber_line *ln = &m->line[j]; double dr = s->drift;
+  switch (m->law) {
+  case AM_75: return ln->base + ln->k * amber_w75(s->t[j] + dr);
+  case AM_81: {
+    double a = 0.5 * sin(TWO_PI * (s->t[0] + dr + ln->u)) - 0.5, b = 0.5 * sin(TWO_PI * (s->t[1] + dr + ln->v)) - 0.5;
+    double c = 0.050896354 * a + 0.0045833117 * b + 0.075858004;
+    return ln->base + ln->k * c * c * c; }
+  case AM_84: { double x = amber_frac(s->t[0] + dr + ln->u); return ln->base + ln->k * (x < 0.5 ? 2 * x : 2 - 2 * x); }
+  default: return ln->base + 0.004 * (0.5 + 0.5 * sin(TWO_PI * (s->t[0] + ln->u))) + 0.0015 * (0.5 + 0.5 * sin(TWO_PI * (s->t[1] + ln->v)));
+  }
+}
 static void amber_set(rk_place *p) {
   amber_st *s = RK_ST_OF(amber_st, p); const float *v = p->v; int yr = (int)(v[C_MODE] + 0.5f);
-  s->m = &amber_modes[yr == 1975 || yr == 1977 ? 0 : yr == 1981 ? 1 : yr == 1984 ? 2 : yr == 1985 ? 3 : 4];
-  s->sp = s->m->speed ? rk_clamp(v[C_SPEED], 0, 100) / 50.0 : 1.0;   /* measured: every rate goes as Speed (1981, 1985) */
-  for (int k = 0; k < 3; k++) s->ln[k] = s->m->line[k];
-  if (s->m->law == AM_TRI) {   /* 1984, three Speeds measured: 20.85, 50 and 62.5 % (rate, middles, swing); LAW between and beyond */
-    static const double at[3] = { 20.85, 50, 62.5 }, hz[3] = { 0.2533, 0.4744, 0.5951 }, kl[3] = { 2.9116, 3.3240, 3.3247 },
-      kr[3] = { 4.1093, 3.6928, 3.6920 }, sw[3] = { 1.414, 1.8277, 1.8278 };
-    double x = rk_clamp(v[C_SPEED], 0, 100), u; int i = x < at[1] ? 0 : 1;
-    u = (x - at[i]) / (at[i + 1] - at[i]); if (u < 0 && i == 0) u = u < -1 ? -1 : u;
-    s->ln[0].f1 = s->ln[2].f1 = hz[i] + u * (hz[i + 1] - hz[i]);
-    if (s->ln[0].f1 < 0.02) s->ln[0].f1 = s->ln[2].f1 = 0.02;
-    s->ln[0].k = kl[i] + u * (kl[i + 1] - kl[i]); s->ln[2].k = kr[i] + u * (kr[i + 1] - kr[i]);
-    s->ln[0].a1 = s->ln[2].a1 = sw[i] + u * (sw[i + 1] - sw[i]);
+  int w = yr == 1975 ? 0 : yr == 1977 ? 1 : yr == 1981 ? 2 : yr == 1984 ? 3 : yr == 1985 ? 4 : 5;
+  double sp = rk_clamp(v[C_SPEED] / 100.0, 0, 1), c;
+  if (w != s->which || !s->m) { s->which = w; s->m = &amber_modes[w]; s->fresh = 1; s->placed = 0; }   /* a new year starts at its goals */
+  for (int k = 0; k < 3; k++) {
+    s->inc[k] = (float)(s->m->hz[k] * sp / p->rate);
+    s->sm[k] = 1.0 - exp(-TWO_PI * (s->m->smooth[k] > 0 ? s->m->smooth[k] : 1) / p->rate);
+    rk_c1_set(&s->hp[k], 4.8, p->rate);
+    for (int q = 0; q < 2; q++) rk_c1_set(&s->tone[k][q], s->m->tone[q] > 0 ? s->m->tone[q] : p->rate, p->rate);
   }
+  c = sin(TWO_PI * 4500.0 / p->rate); c = 1.41421 * c * c / 6; s->f6 = sin(TWO_PI * 4500.0 / p->rate) - c; s->q6 = 1.41421 - c;
   s->spread = rk_clamp(v[C_SPREAD] / 100.0, 0, 1); s->on = v[C_POWER] > 0.5f; s->bright = v[C_BRIGHT] > 0.5f;
-  rk_bq_set(&s->tone, BQ_LP, AMBER_TONE_HZ, AMBER_TONE_Q, 0, p->rate);
-  for (int c = 0; c < 2; c++) rk_p1_set(&s->dull[c], AMBER_DULL_HZ, p->rate);
+  s->lossy = s->m->lossy && sp == 0;
 }
-static void amber_start(rk_place *p) { amber_st *s = RK_ST_OF(amber_st, p); line_take(p, &s->d, 0.05); line_take(p, &s->ds, 0.05); s->placed = 0; amber_set(p); }
-static double amber_delay(const amber_mode *m, const amber_line *ln, const double *ph) {
-  double w1, w2;
-  switch (m->law) {
-  case AM_CLOCK:     /* a bucket-brigade line: its delay goes as one over its clock */
-    w1 = sin(TWO_PI * ph[0]) + m->h3 * sin(3 * TWO_PI * ph[0]); w2 = sin(TWO_PI * ph[1]);
-    return ln->k / (1 + ln->a1 * w1 + ln->a2 * w2);
-  case AM_TRI: return ln->k + ln->a1 * amber_tri(ph[0]);
-  default: return ln->k + ln->a1 * sin(TWO_PI * ph[0]) + ln->a2 * sin(TWO_PI * ph[1]);
-  }
+static void amber_quiet(amber_st *s) {
+  memset(s->d.b, 0, sizeof(float) * (size_t)s->d.n);
+  for (int k = 0; k < 3; k++) { s->lo[k] = s->bd[k] = 0; s->hp[k].s = s->tone[k][0].s = s->tone[k][1].s = 0; }
+}
+static void amber_start(rk_place *p) {
+  amber_st *s = RK_ST_OF(amber_st, p); amber_tables(); line_take(p, &s->d, 0.02); s->m = NULL; s->placed = 0; s->clear = 0; amber_set(p);
 }
 static void amber_run(rk_place *p, float *l, float *r, int n) {
-  amber_st *s = RK_ST_OF(amber_st, p); const amber_mode *m = s->m; double ms = p->rate / 1000.0;
-  double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0, inc[3][2];
-  if (!s->on) return;
-  for (int k = 0; k < 3; k++) {   /* the waves run on the song's clock: placed from it when it is set, then counted on */
-    const amber_line *ln = &s->ln[k];
-    if (p->jumped || !s->placed) {
-      s->ph[k][0] = ln->p1 + fmod(ln->f1 * s->sp * t, 1.0); s->ph[k][1] = ln->p2 + fmod(ln->f2 * s->sp * t, 1.0);
-      s->ph[k][0] -= floor(s->ph[k][0]); s->ph[k][1] -= floor(s->ph[k][1]);
-    }
-    inc[k][0] = ln->f1 * s->sp / p->rate; inc[k][1] = ln->f2 * s->sp / p->rate;
+  amber_st *s = RK_ST_OF(amber_st, p); const amber_mode *m = s->m;
+  if (!s->on) { if (!s->clear) amber_quiet(s); s->clear = 1; return; }
+  s->clear = 0;
+  if (p->jumped || !s->placed) {   /* the turns count from the song's start */
+    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; long to = t > 0 ? lround(t * p->rate) : 0;
+    for (int k = 0; k < 3; k++) s->t[k] = 0;
+    s->drift = 0;
+    if (to < (1L << 22)) { for (long i = 0; i < to; i++) for (int k = 0; k < 3; k++) s->t[k] = amber_count(s->t[k], s->inc[k]); }
+    else for (int k = 0; k < 3; k++) s->t[k] = (float)amber_frac((double)s->inc[k] * to);
+    if (s->lossy) s->drift = -2.9802322387695312e-8 * (double)to;
+    s->placed = 1;
   }
-  s->placed = 1;
   for (int i = 0; i < n; i++) {
-    double v[3] = { 0, 0, 0 }, a, b;
-    double x = 0.5 * (l[i] + r[i]);
-    rk_dl_put(&s->d, (float)x);
-    for (int j = 0; j < 3; j++) {
-      int k = j == 0 ? 1 : j == 1 ? 0 : 2;   /* the middle line first: 1985 and 1986 feed it into the side lines */
-      if (m->g[k] == 0) continue;
-      double d = amber_delay(m, &s->ln[k], s->ph[k]);
-      d += m->late - AMBER_LAG_MS;   /* read at the filtered peaks, which the tone filter holds back (1985: and 0.08 ms more, by the judge) */
-      if (k == 0 && m->feed != 0) rk_dl_put(&s->ds, (float)(x + m->feed * v[1]));   /* the middle line's sound joins */
-      v[k] = rk_dl_herm(k == 1 || m->feed == 0 ? &s->d : &s->ds, (d < 0.05 ? 0.05 : d) * ms);
-      turn(&s->ph[k][0], inc[k][0]); turn(&s->ph[k][1], inc[k][1]);
+    double wl = 0, wr = 0;
+    for (int k = 0; k < 3; k++) s->t[k] = amber_count(s->t[k], s->inc[k]);
+    if (s->lossy) { s->drift -= 2.9802322387695312e-8; if (s->drift < -1) s->drift += 1; }
+    for (int j = 0; j < m->n; j++) {
+      double goal = amber_goal(s, j) * p->rate, y, l_share;
+      if (s->fresh) s->at[j] = goal; else s->at[j] += s->sm[j] * (goal - s->at[j]);
+      y = rk_dl_lag(&s->d, s->at[j]);
+      { double h = y - s->hp[j].s; s->hp[j].s += s->hp[j].a * h; y = h; }   /* the high-pass hears its state before the step */
+      if (!s->bright) { y = rk_c1_lp(&s->tone[j][0], y); if (m->tone[1] > 0) y = rk_c1_lp(&s->tone[j][1], y); }
+      s->lo[j] += s->f6 * s->bd[j]; s->bd[j] += s->f6 * (y - s->lo[j] - s->q6 * s->bd[j]); y = s->lo[j];
+      l_share = 0.5 + 0.5 * m->side[j] * s->spread;
+      wl += l_share * y; wr += (1 - l_share) * y;
     }
-    a = m->g[0] * v[0] + m->g[1] * v[1]; b = m->g[2] * v[2] + m->g[1] * v[1];
-    { double mid = 0.5 * (a + b), side = 0.5 * (a - b) * s->spread; a = mid + side; b = mid - side; }
-    a = rk_bq_run(&s->tone, &s->tz[0], a); b = rk_bq_run(&s->tone, &s->tz[1], b);
-    if (!s->bright) { a = rk_p1_lp(&s->dull[0], a); b = rk_p1_lp(&s->dull[1], b); }
-    l[i] = (float)a; r[i] = (float)b;
+    s->fresh = 0;
+    rk_dl_put(&s->d, (float)(0.5 * m->g * (l[i] + r[i]) + m->back * (wl + wr) + RK_TINY));
+    l[i] = (float)wl; r[i] = (float)wr;
   }
 }
 const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N, amber_start, amber_set, amber_run, 0 };

@@ -39,7 +39,7 @@ synth's own power, per-place power and chain mixes, and what each of its slots g
 ## How a kind is proved
 
 On the owner's PC, the studio lab plays one effect at a time in a made-up voice (850 takes) and records the same input
-dry. The judge feeds that dry take through RACK at twice the rate and prints the null, lag, level, spectrum and envelope
+dry. The judge feeds that dry take through RACK at twice the rate, comes down again through the original's own half-band filter (the one both engines use), and prints the null, lag, level, spectrum and envelope
 differences against the original's take. A constant still guessed is marked `LAW` in the source. What has been measured,
 kind by kind, is kept in the owner's private notes. Measured on 22 Dec: WetMix runs in a straight line from dry to wet
 in most kinds, while the Delay and TinCanVerb keep both at full up to the middle (`both_full`); the Phaser (50 takes,
@@ -55,12 +55,7 @@ plain delay, damped by two RBJ shelves after lines 2 and 4; and one sine, counte
 repeatable takes null at -41.6 dB (median; it was about -1 with our own built network), levels within 0.04 dB but one
 noise take that no render repeats; blocks that also end at the song's ticks, as the original's do, are worth 4.5 dB of it.
 
-Amber Chorus is read from saw takes, one impulse response per period of a 33 Hz saw, which shows each line's delay
-moment by moment: every Mode is its own chorus (1975 and 1977 three bucket-brigade lines with a wave each, 1981 three
-bucket-brigade lines a third of a turn apart swept by a slow and a fast sine, 1984 two lines on one triangle, 1985 and
-1986 three lines a third apart, slow plus fast, the middle line fed into the side lines), fitted to 0.001 to 0.06 ms.
-Every rate goes as Speed / 50 %, and the waves run on the song's clock (their place at a take's start moves with the
-rate as if they set out at song time 0), so `rack_song` places them and they count on by themselves. The NoiseGate
+Amber Chorus is now as the code reader read it (rack-q1, statements 3 to 7): one mono line read by Lagrange's cubic, each delay through a 4.8 Hz high-pass, the year's Tone when Bright is off and a 4.5 kHz running-sum low-pass, each year with its own input gain, feedback, left shares, delay smoothing and wave (1975's a triangle through a resistor into two diodes, 1981 two sines through a cube, 1984 one straight triangle, 1985 and 1986 two sines added). Its turns count from the song's start in 32-bit numbers that round down, and up to 1984 a still wave (Speed 0) loses half a last bit a step. All 69 takes null at -71 dB or better (median -75.5; it was -13.2 with the shapes read from saw takes), and ours give the reader's check numbers to five places. The NoiseGate
 opens where its key's peak reaches 0.3318 x Threshold + 0.1 dB (a third of the written scale), and its gain and its
 detector both fall 54.4 dB in the written Release. The ring modulator's wave is at 0.5 and set out 0.917 s before the
 song's start, 3 degrees behind; its Drive's curve is softer than tanh (u - 0.20 u^3 for small u) and flat at 1 from

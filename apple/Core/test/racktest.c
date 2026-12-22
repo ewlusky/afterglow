@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass, Amber Chorus's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -318,6 +318,28 @@ static void laws(void) {
       for (int i = n / 2; i < n; i++) if (fabsf(ol[i]) > top) top = fabsf(ol[i]);
       snprintf(what, sizeof what, "Filter Mod low-pass at C5, Res %s: a C5 sine comes out at %.4f (want %.4f)", pass ? "0.5" : "0", top / 0.1, want);
       check(fabs(top / 0.1 - want) < 0.003, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* Amber Chorus, the code reader's check numbers (rack-q1): 1.0 on both sides from the first frame, the song at 0,
+   * Speed 50 %, Spread 100 %, Bright on (1984 off), wet only; frames 400 and 2000 at 88.2 kHz, left and right */
+  {
+    static const int yrs[4] = { 1975, 1981, 1984, 1986 };
+    static const double want[4][4] = { { 1.30703, 1.23672, 0.75637, 0.71559 }, { 0.76157, 0.78704, 0.68697, 0.70171 },
+                                       { 0, 0.53329, 0.34070, 0.30857 }, { 1.22816, 0.99738, 1.86616, 2.14720 } };
+    int n = 2000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int k = 0; k < 4; k++) {
+      char sets[128]; double got[4], worst = 0;
+      snprintf(sets, sizeof sets, "Mode=%d;Speed=50 %%;Spread=100 %%;Bright=%s", yrs[k], yrs[k] == 1984 ? "Off" : "On");
+      rack *r = with(88200, "Amber Chorus", "VChorusAmber", sets); rack_song(r, 0);
+      for (int i = 0; i < n; i++) l[i] = rr[i] = 1;
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      got[0] = ol[399]; got[1] = orr[399]; got[2] = ol[1999]; got[3] = orr[1999];
+      for (int q = 0; q < 4; q++) if (fabs(got[q] - want[k][q]) > worst) worst = fabs(got[q] - want[k][q]);
+      snprintf(what, sizeof what, "Amber Chorus %d: the reader's check numbers at frames 400 and 2000 (%.5f %.5f %.5f %.5f, off by %.1e)",
+               yrs[k], got[0], got[1], got[2], got[3], worst);
+      check(worst < 1e-4, what);
       rack_free(r);
     }
     free(l); free(rr); free(ol); free(orr);
