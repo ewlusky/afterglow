@@ -185,6 +185,31 @@ static void laws(void) {
     check(fabs(ol[late] - 0.5 * c) < 1e-5 && fabs(orr[late]) < 1e-6 && fabs(ol[at] - s * 0.245 * c - tail) < 1e-5 && fabs(orr[at] - s * 0.245 * c) < 1e-5, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
+  /* Drive at 20 dB on a loud 1 kHz sine, once the low cut after the curve (4.21 Hz) has taken out the DC: OpAmp swings
+   * between its rails, +-1.012; HalfRect between +1.012 and -0.1 (measured; the low cut tilts the flat tops a little,
+   * so within 1 %) */
+  for (int way = 0; way < 2; way++) {
+    int n = (int)(0.6 * rate), from = (int)(0.5 * rate); float *l = malloc(n * 4), *rr = malloc(n * 4), *ol = malloc(n * 4), *orr = malloc(n * 4);
+    rack *r = with(rate, "Drive", "VAudioShaperS", way ? "Mode=HalfRect;Drive=20 dB" : "Mode=OpAmp;Drive=20 dB");
+    double hi = -9, lo = 9, want = way ? 1.112 : 2.024;
+    for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(0.5 * sin(2 * 3.14159265358979 * 1000 * i / rate));
+    rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    for (int i = from; i < n; i++) { if (ol[i] > hi) hi = ol[i]; if (ol[i] < lo) lo = ol[i]; }
+    snprintf(what, sizeof what, "Drive %s 20 dB: swings %.3f from top to bottom (%.4f)", way ? "HalfRect" : "OpAmp", want, hi - lo);
+    check(fabs((hi - lo) / want - 1) < 0.01, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
+  /* BitCrusher holds at twice its Freq (measured): a slow ramp at Freq 1 kHz changes 2000 times a second */
+  {
+    int n = (int)(0.1 * rate), steps = 0; float *l = malloc(n * 4), *rr = malloc(n * 4), *ol = malloc(n * 4), *orr = malloc(n * 4);
+    rack *r = with(rate, "BitCrusher", "VBitCrusherS", "Freq=1 kHz");
+    for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(0.2 * i / n);
+    rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    for (int i = 1; i < n; i++) if (fabsf(ol[i] - ol[i - 1]) > 1e-4f) steps++;
+    snprintf(what, sizeof what, "BitCrusher Freq 1 kHz: 200 steps in a tenth of a second (%d)", steps);
+    check(abs(steps - 200) <= 1, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
   /* Chorus at Depth 0: half the click at once on its own side, then all of it 15 ms later on both sides (the four
    * lines meet at 15 ms; a left click reaches the right through the lines alone) */
   {

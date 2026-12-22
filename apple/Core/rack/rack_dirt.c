@@ -3,6 +3,7 @@
  * u = y + a sinh(y / b) with a = 3.54e-5 and b = 0.0677, u the input times the Drive (thirteen points of a sine that
  * swells, all within 0.005); BitCrusher's steps at 4 bits are 1/16 apart with one at nought; Filter Mod's low-pass at
  * "+12 st", Res 0 is two poles at C5 with damping 2.04 behind a first-order low cut at 10 Hz (what is left: -59 dB).
+ * Drive's four curves and the low cut after them, and BitCrusher's hold, are read from their full sets of takes (below).
  * The rest is first form from the manual and says LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
@@ -14,22 +15,33 @@
   { "Clean", RK_DB, RT_DBOO, -60, 0, RK_OFF_DB, NULL }, { "Tone", RK_HZ, RT_LOG, 20, 100000, 100000, NULL }
 
 /* The band that is roughened and the rest that is kept clean (manual: the two cuts "act as crossover filters", and
- * Clean is what they took away). LAW: first-order cuts of the plain form, low cut first. */
-typedef struct { rk_c1 hp[2], lp[2], tone[2]; double dirty, clean; } cross;
+ * Clean is what they took away). LAW: first-order cuts of the plain form, low cut first. The rough sound then loses
+ * its DC through a one-pole low cut at 4.21 Hz (measured on Drive's saws, -14 -> -31 dB; BitCrusher -23.5 -> -26.7). */
+typedef struct { rk_c1 hp[2], lp[2], tone[2], dc[2]; double dirty, clean; } cross;
 static void cross_set(cross *x, const float *v, double rate) {          /* v points at LPFreq */
-  for (int c = 0; c < 2; c++) { rk_c1_set(&x->lp[c], v[0], rate); rk_c1_set(&x->hp[c], v[1], rate); rk_c1_set(&x->tone[c], v[4], rate); }
+  for (int c = 0; c < 2; c++) { rk_c1_set(&x->lp[c], v[0], rate); rk_c1_set(&x->hp[c], v[1], rate); rk_c1_set(&x->tone[c], v[4], rate); rk_c1_set(&x->dc[c], 4.21, rate); }
   x->dirty = rk_lin(v[2]); x->clean = rk_lin(v[3]);
 }
 static inline double cross_band(cross *x, int c, double in) { return rk_c1_lp(&x->lp[c], rk_c1_hp(&x->hp[c], in)); }
 static inline double cross_out(cross *x, int c, double in, double band, double rough) {
-  return x->dirty * rk_c1_lp(&x->tone[c], rough) + x->clean * (in - band);
+  return x->dirty * rk_c1_hp(&x->dc[c], rk_c1_lp(&x->tone[c], rough)) + x->clean * (in - band);
 }
 
 /* ================================================================= Drive ===================================== */
+/* Measured 22 Dec 2026 on its 46 takes (sines that swell and saws, each way at Drive 0 to 50 dB; nulls -23 to -57
+ * dB): the band times the Drive (exact: 20 dB = x10) through the way's curve, then Tone, then a DC blocker at 4.21 Hz
+ * (a pole of 0.9997 at 88.2 kHz: without it the saws null 12 dB worse and the sound lingers after the note):
+ *   Diode: a pair of diodes, u = y + 3.54e-5 sinh(y / 0.0677), held at the rails;
+ *   Ota: 1.025 tanh(u / 1.025 + 0.09) less what it gives at rest (the offset makes its even overtones);
+ *   OpAmp: clean to the rails, +-1.012, then flat;
+ *   HalfRect: the upper half clean to the rail, the lower half held at -0.1 (so a loud sound turns square). */
 enum { V_WET, V_MODE, V_DRIVE, V_CROSS, V_N = V_CROSS + 5 };
 static const rk_ctl drive_ctl[V_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 3, 0, "Diode\0Ota\0OpAmp\0HalfRect\0" }, { "Drive", RK_DB, RT_LIN, 0, 50, 15, NULL }, CROSS };
 typedef struct { cross x; rk_ramp g; float g_to; int mode; } drive_st;
 RK_FITS(drive_st);
+#define DR_RAIL 1.012
+#define OTA_K 1.025
+#define OTA_B 0.09
 #define DIODE_A 3.54e-5
 #define DIODE_B 0.0677
 /* y of u = y + a sinh(y / b): Newton's steps from above, where both of the curve's ends are over the answer */
@@ -45,11 +57,12 @@ static inline double diode_pair(double u) {
   return s * y;
 }
 static inline double rough(int mode, double u) {
+  double y;
   switch (mode) {
-    case 1: return 0.8 * tanh(u / 0.8);                                   /* LAW Ota: a transconductance stage's tanh */
-    case 2: return u > 0.9 ? 0.9 : u < -0.9 ? -0.9 : u;                   /* LAW OpAmp: clean up to the rails, then flat */
-    case 3: return diode_pair(u > 0 ? u : 0);                             /* LAW HalfRect: only the upper half goes on */
-    default: return diode_pair(u);
+    case 1: return OTA_K * (tanh(u / OTA_K + OTA_B) - tanh(OTA_B));
+    case 2: return u > DR_RAIL ? DR_RAIL : u < -DR_RAIL ? -DR_RAIL : u;
+    case 3: return u > DR_RAIL ? DR_RAIL : u < -0.1 ? -0.1 : u;
+    default: y = diode_pair(u); return y > DR_RAIL ? DR_RAIL : y < -DR_RAIL ? -DR_RAIL : y;
   }
 }
 static void drive_set(rk_place *p) {
@@ -69,14 +82,16 @@ static void drive_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_drive = { "Drive", "VAudioShaperS", drive_ctl, V_N, drive_start, drive_set, drive_run, 0 };
 
 /* ================================================================= BitCrusher ================================ */
-/* The band is driven (manual: "an OTA-type distortion stage"), held at the rate of Freq and laid on the steps of Bits. */
+/* The band is driven (manual: "an OTA-type distortion stage"), held and laid on the steps of Bits. It is held at
+ * TWICE Freq (measured: at Freq 800 Hz a 262 Hz sine's mirror lines stand about 1600, 3200, 4800 Hz and none about
+ * 800; at 2 kHz about 4, 8, 12 kHz), as though the hold counted Freq at the output's rate while running at twice it. */
 enum { B_WET, B_DRIVE, B_FREQ, B_BITS, B_CROSS, B_N = B_CROSS + 5 };
 static const rk_ctl bitcrusher_ctl[B_N] = { WET, { "Drive", RK_DB, RT_LIN, 0, 50, 0, NULL }, { "Freq", RK_HZ, RT_LOG, 1, 100000, 100000, NULL }, { "Bits", RK_NUM, RT_LIN, 1, 16, 16, NULL }, CROSS };
 typedef struct { cross x; double g, inc, ph, step, held[2]; } crush_st;
 RK_FITS(crush_st);
 static void crush_set(rk_place *p) {
   crush_st *s = RK_ST_OF(crush_st, p); double bits = rk_clamp(p->v[B_BITS], 1, 16);
-  s->g = rk_lin(rk_clamp(p->v[B_DRIVE], 0, 60)); s->inc = p->v[B_FREQ] / p->rate; if (s->inc > 1) s->inc = 1;
+  s->g = rk_lin(rk_clamp(p->v[B_DRIVE], 0, 60)); s->inc = 2.0 * p->v[B_FREQ] / p->rate; if (s->inc > 1) s->inc = 1;
   s->step = bits >= 15.999 ? 0 : pow(2.0, -bits);         /* measured at 4 bits: 1/16 (to within 1.5 %) */
   cross_set(&s->x, p->v + B_CROSS, p->rate);
 }
