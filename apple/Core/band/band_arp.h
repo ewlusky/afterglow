@@ -53,12 +53,12 @@ typedef struct {
   float lane_out, lane_to;      /* the lane's output, and where it is heading (slew) */
   /* the note that sounds */
   int sounding; double offin;   /* key sounding (-1 none), seconds until it ends */
-  unsigned rng;
+  unsigned rng; double lastu;    /* the page's dice, and its last draw (Rnd) */
   int ndown, relane;            /* keys down while input is off; 1 = the clock and lane start again at the next run */
   double reserve[16];           /* free for the implementation */
 } band_arp;
 
-/* start (or start again) with nothing held; seed makes Rnd repeatable */
+/* start (or start again) with nothing held; seed 0 or 1 draws as the original does after a load, others otherwise */
 void band_arp_init(band_arp *a, unsigned seed);
 /* a key pressed (on = 1, strike 0..1) or released (on = 0). Takes effect at the start of the next band_arp_run.
  * Returns 1 when the key should go straight to the voices (power or input off), 0 when the arpeggiator took it. */

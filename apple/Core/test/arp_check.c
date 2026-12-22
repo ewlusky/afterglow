@@ -41,6 +41,7 @@ static int starts(const char *name, const int *keys, const double *times, int n,
 }
 static int check(const char *name, int ok, const char *why) { cases++; passed += ok; printf("%s  %s%s%s\n", ok ? "pass" : "FAIL", name, ok ? "" : ": ", ok ? "" : why); return ok; }
 static void grid(double *t, int n, double step) { for (int i = 0; i < n; i++) t[i] = i * step; }
+#define LATE (576.0 / 44100)   /* the page counts its steps from 576 frames after its load (measured: retrigger off) */
 
 int main(void) {
   band_arp_set s; double t[64]; char why[300];
@@ -65,7 +66,7 @@ int main(void) {
   { s = base(); s.gate = 1.5; play(&s, chord, 3, .5, .5, 1); int ok = 0, early = 0;
     for (int i = 0; i < ng; i++) { if (!got[i].on && got[i].key == 60 && fabs(got[i].t - .1875) < TOL) ok = 1; if (!got[i].on && got[i].t < .1875 - TOL) early = 1; }
     check("gate 1.5: a note sounds on half a step past the next start", ok && !early, "wanted the end of 60 at 0.1875 s and no end before it"); }
-  { s = base(); s.retrig = 0; act A[] = { { .3, 60, .5, 1 } }; play(&s, A, 1, .7, .7, 1); double tt[] = { .375, .5, .625 }; int k[] = { 60, 60, 60 };
+  { s = base(); s.retrig = 0; act A[] = { { .3, 60, .5, 1 } }; play(&s, A, 1, .7, .7, 1); double tt[] = { .375 + LATE, .5 + LATE, .625 + LATE }; int k[] = { 60, 60, 60 };
     starts("retrigger off: the first note waits for the clock's next step", k, tt, 3, NULL); }
   { s = base(); s.gate = .3; play(&s, chord, 3, .5, .5, 1); int ok = 1; for (int i = 0; i < ng; i++) if (!got[i].on) { double on = -1; for (int j = i - 1; j >= 0; j--) if (got[j].on && got[j].key == got[i].key) { on = got[j].t; break; } if (fabs(got[i].t - on - .0375) > TOL) ok = 0; }
     check("gate 0.3: each note lasts 0.3 of a step", ok, "a note's length is not 0.0375 s"); }
@@ -114,7 +115,7 @@ int main(void) {
     band_arp_run(&a, &s, .11, ev, 16); v[2] = band_arp_lane(&a); band_arp_run(&a, &s, .13, ev, 16); v[3] = band_arp_lane(&a);
     snprintf(why, sizeof why, "lane %.3f %.3f %.3f %.3f at 0.06 0.19 0.30 0.43 s, wanted 0.2 0.5 0.8 0.2", v[0], v[1], v[2], v[3]);
     check("the lane runs with no keys and starts again after its length", fabs(v[0] - .2) < 1e-6 && fabs(v[1] - .5) < 1e-6 && fabs(v[2] - .8) < 1e-6 && fabs(v[3] - .2) < 1e-6, why);
-    s.slew = .5; band_arp_init(&a, 1); band_arp_run(&a, &s, .15625, ev, 16); v[0] = band_arp_lane(&a); band_arp_run(&a, &s, .05, ev, 16); v[1] = band_arp_lane(&a);
+    s.slew = .5; band_arp_init(&a, 1); band_arp_run(&a, &s, .15625 + LATE, ev, 16); v[0] = band_arp_lane(&a); band_arp_run(&a, &s, .05, ev, 16); v[1] = band_arp_lane(&a);
     snprintf(why, sizeof why, "lane %.4f at 0.15625 s and %.4f at 0.20625 s, wanted 0.35 and 0.5", v[0], v[1]);
     check("slew 0.5 glides in a straight line over half a step", fabs(v[0] - .35) < 1e-4 && fabs(v[1] - .5) < 1e-4, why); }
   { s = base(); s.length = 2; s.seq_resets_arp = 1; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 60, 64, 60, 64 }; grid(t, 6, .125); starts("Seq Resets Arp: back to the first note at the lane's step 1", k, t, 6, NULL); }

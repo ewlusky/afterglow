@@ -49,13 +49,14 @@ static double clamp01(double x) {
   return x;
 }
 
-static unsigned next_rand(band_arp *a) {
-  unsigned x = a->rng;
-  x ^= x << 13;
-  x ^= x >> 17;
-  x ^= x << 5;
-  a->rng = x;
-  return x;
+/* LAW arp (a code reading of the player, held against two Rnd takes of each engine): one counter for the page, from
+   4277009102 at load; a draw is floor(c / 512) / 2^23 (0..1), then c = c * 196314163 + 907633515 (32 bits) */
+#define LAW_ARP_DICE 4277009102u
+#define LAW_ARP_LATE (576.0 / 44100)
+static double next_draw(band_arp *a) {
+  double u = (double)(a->rng >> 9) / 8388608.0;
+  a->rng = a->rng * 196314163u + 907633515u;
+  return u;
 }
 
 static int find_key(const band_arp *a, int key) {
@@ -220,8 +221,9 @@ static int choose(ctx *c, int n) {
       }
     }
     break;
-  case ARP_RND:
-    idx = (int)(next_rand(a) % (unsigned)n);
+  case ARP_RND:                         /* LAW arp: the place is floor((n + 1) u 0.999), past the end = the first: the */
+    idx = (int)floor((n + 1) * a->lastu * 0.999);       /* first note comes twice as often */
+    if (idx >= n || idx < 0) idx = 0;
     break;
   case ARP_MANUAL: {
     double v = clamp01(c->s->lane[a->lanepos]);
@@ -245,6 +247,7 @@ static void tick(ctx *c, int is_start) {
   const band_arp_set *s = c->s;
   int L = seqlen(s);
   a->until = is_start ? c->step : a->until + c->step;
+  if (s->mode == ARP_RND) a->lastu = next_draw(a);       /* LAW arp: Rnd draws on every step, keys or not */
   if (is_start && s->retrig) set_lane(c, 0);
   else set_lane(c, (a->lanepos + 1) % L);
   if (s->seq_resets_arp && a->lanepos == 0 && a->running) {
@@ -313,11 +316,11 @@ static void pass_tails(band_arp *a, double dt) {
 
 void band_arp_init(band_arp *a, unsigned seed) {
   memset(a, 0, sizeof *a);
-  a->until = -1;                 /* the clock starts at the first run, when s->step is known */
+  a->until = -1;                 /* the clock starts at the first run (a step at once), when s->step is known */
   a->dir = 1;
   a->sounding = -1;
   a->reserve[R_PST] = -1;
-  a->rng = seed ? seed : 0x9E3779B9u;
+  a->rng = LAW_ARP_DICE ^ (seed > 1 ? seed - 1 : 0);    /* seed 0 or 1: as the original after a load */
   for (int i = 0; i < NTAIL; i++) a->reserve[R_TAIL + 2 * i] = -1;
 }
 
@@ -367,7 +370,10 @@ int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event
   c.now = 0;
   c.step = s->step > 1e-6 ? s->step : 1e-6;
   if (!(span > 0)) span = 0;
-  if (a->until < 0) a->until = c.step;
+  if (a->until < 0) a->until = c.step + LAW_ARP_LATE;   /* LAW arp: the page counts steps from its load, the first one
+                                           step after it (Rnd: 5 draws in the 0.7 s before the key, then the key's own, note for
+                                           note), but 13 ms late: retrigger off lands 13 ms after a count from load (fitted:
+                                           512 + 64 frames at 44.1 kHz, a buffer and a block) */
 
   if (a->reserve[R_HOLD] && !s->hold) hold_off(a);   /* hold seen going off, at the start of this run */
   a->reserve[R_HOLD] = s->hold ? 1 : 0;
