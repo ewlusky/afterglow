@@ -507,6 +507,12 @@ function waysZip() {
   // envelope 2 takes the pitch down an octave in a straight line over a second
   add('Pitch Drop', synthPreset({ ...SAW, 'Amp EnvelopeSustain': 1, 'Envelope 2Decay': Math.sqrt(1 / 5), 'Envelope 2Sustain': 0 },
     [...AMP, ['Envelope 2:0', 'Oscillator Coarse:0', 0.25]], { tags: 'Lead' }));
+  // the original's first filters are one four-pole ladder: heard after its fourth pole (low), after its second (high);
+  // and the same saw with no filter, to hear what each takes away
+  const STILL = { ...SAW, 'Amp EnvelopeSustain': 1 };
+  add('Ladder Low', synthPreset({ ...STILL, 'Filter 1Type': 1, 'Filter 1CutOff': 0.5, 'Filter 1Resonance': 0.6 }, AMP, { tags: 'Bass' }));
+  add('Ladder High', synthPreset({ ...STILL, 'Filter 1Type': 4, 'Filter 1CutOff': 0.42, 'Filter 1Resonance': 0.3 }, AMP, { tags: 'Lead' }));
+  add('No Ladder', synthPreset({ ...STILL, 'Filter 1Enabled': 0 }, AMP, { tags: 'Lead' }));
   E.push([P + 'Ways.manifest', `<?xml version="1.0" encoding="UTF-8"?>\n<SoundPack version="1" name="Synth Ways">\n` +
     order.map((n) => `  <Preset name="${n}" engine="Equator" path="Equator/Presets/${n}.equatorpreset"/>\n`).join('') + '</SoundPack>\n']);
   return zipOf(E);
