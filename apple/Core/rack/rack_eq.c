@@ -124,35 +124,47 @@ static void peq_set(rk_place *p) {
 const rk_fx rk_fx_pitcheq = { "PitchEQ", "VPitchEQ", peq_ctl, Q_N, eq_start, peq_set, eq_run, 0 };
 
 /* ================================================================= Amber Formants ============================ */
-/* Four resonant bands side by side, one resonance for all, each with its own level; "Notch" turns the four into
- * notches one after the other. Measured on one take (only band 2 sounding, 900 Hz, Res 85 %): a band is not one
- * band-pass but a resonant high-pass just under its frequency into a resonant low-pass just over it (24 dB an octave
- * below, 12 above, 14.9 dB up at the top), 0.347 at "0 dB"; and a high-pass near Freq1 cuts band 2 although band 1
- * is silent. LAW: that this cut follows Freq1 and sits before all four bands; the notches' width. */
-#define FORM_GAIN 0.347
-#define FORM_UNDER 0.9751      /* the band's high-pass, as a share of its frequency */
-#define FORM_OVER 1.025        /* and its low-pass */
-#define FORM_DAMP 1.72         /* damping = this x (1 - Res) from 76 % up (75, 85 and 97 % measured); below, rising to
-                                * 0.65 at 0 (LAW between the takes at 0, 25 and 50 %) */
-#define FORM_PRE 0.972         /* the cut before the bands, as a share of Freq1, and its damping */
-#define FORM_PRE_DAMP 0.873
+/* Four resonant bands side by side after one high-pass at Freq1 (Q 1, the bilinear kind), one resonance for all, each
+ * band with its own level; "Notch" turns the four into notches one after the other. Read from the cross-spectra of
+ * saw takes (band 2 alone at every Res, at FreqScale -21..+22 st, at three levels), fitted as poles and zeros: a band is
+ * a resonant high-pass (bilinear) into Chamberlin's resonant low-pass read one frame late, so the two sounding through
+ * a zero-free top and two frames' delay (-57..-68 dB against each take, where the old trapezoid pair gave -28..-39).
+ * With Res the two sections narrow and meet: at 0 % they sit at 0.73 and 1.33 of the frequency, almost critically
+ * damped; by 85 % both are at it with damping 0.27. Between the measured points (0, 25, 50, 75, 85 %) straight lines;
+ * above 85 % LAW (the 97 % take saturates, see below) the damping heads for zero at 100 %.
+ * Open: the original saturates inside (a loud sine at 85 % is held near 0.78 with 3.4 % third overtone, so not at the
+ * output); the four bands together do not add up as four single bands (the top band answers inverted and broad);
+ * Notch's sections pass a whole turn of phase each and do not fit these forms. */
+#define FORM_NP 6
+static const double form_tab[FORM_NP][6] = {  /* Res %, gain, high-pass place and damping, low-pass place and damping */
+  { 0, 1.1271, 0.7338, 1.9548, 1.3349, 1.8646 }, { 25, 1.2393, 0.9280, 1.5150, 1.0673, 1.4684 },
+  { 50, 0.8553, 0.9680, 0.9892, 1.0274, 0.9743 }, { 75, 0.5011, 0.9918, 0.4718, 1.0058, 0.4697 },
+  { 85, 0.3809, 0.9988, 0.2763, 0.9996, 0.2575 }, { 100, 0.2006, 1.0, 0.004, 1.0, 0.004 } };
 enum { A_WET, A_POWER, A_NOTCH, A_SCALE, A_F1, A_F2, A_F3, A_F4, A_RES, A_G1, A_G2, A_G3, A_G4, A_N };
 static const rk_ctl form_ctl[A_N] = { WET, ONOFF("Power", 1), ONOFF("Notch", 0), { "FreqScale", RK_ST, RT_LIN, -24, 24, 0, NULL },
   { "Freq1", RK_HZ, RT_LOG, 20, 20000, 300, NULL }, { "Freq2", RK_HZ, RT_LOG, 20, 20000, 900, NULL }, { "Freq3", RK_HZ, RT_LOG, 20, 20000, 2000, NULL }, { "Freq4", RK_HZ, RT_LOG, 20, 20000, 3500, NULL },
   { "Res", RK_PCT, RT_LIN, 0, 100, 85, NULL },
   { "Gain1", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain2", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain3", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain4", RK_DB, RT_DBOO, -60, 6, 0, NULL } };
-typedef struct { rk_svf pre[2], hp[2][4], lp[2][4]; float g[4]; int notch, on; } form_st;
+typedef struct { rk_svf pre[2], hp[2][4], nt[2][4]; rk_csvf lp[2][4]; float g[4]; int notch, on; } form_st;
 RK_FITS(form_st);
 static void form_set(rk_place *p) {
   form_st *s = RK_ST_OF(form_st, p); const float *v = p->v;
-  double x = 1.0 - rk_clamp(v[A_RES] / 100.0, 0, 0.99), scale = rk_st(v[A_SCALE]);
-  double damp = x <= 0.24 ? FORM_DAMP * x : 0.65 - 0.237 * exp(-2.95 * (x - 0.24));
+  double res = rk_clamp(v[A_RES], 0, 100), scale = rk_st(v[A_SCALE]), t[6];
+  int i = 0;
+  while (i < FORM_NP - 2 && res > form_tab[i + 1][0]) i++;
+  for (int c = 1; c < 6; c++) {
+    double u = (res - form_tab[i][0]) / (form_tab[i + 1][0] - form_tab[i][0]);
+    t[c] = form_tab[i][c] + u * (form_tab[i + 1][c] - form_tab[i][c]);
+  }
   s->notch = v[A_NOTCH] > 0.5f; s->on = v[A_POWER] > 0.5f;
-  for (int c = 0; c < 2; c++) rk_svf_set(&s->pre[c], FORM_PRE * v[A_F1] * scale, 1.0 / FORM_PRE_DAMP, p->rate);
+  for (int c = 0; c < 2; c++) rk_svf_set(&s->pre[c], v[A_F1] * scale, 1.0, p->rate);
   for (int b = 0; b < 4; b++) {
     double hz = v[A_F1 + b] * scale;
-    for (int c = 0; c < 2; c++) { rk_svf_set(&s->hp[c][b], FORM_UNDER * hz, 1.0 / damp, p->rate); rk_svf_set(&s->lp[c][b], FORM_OVER * hz, 1.0 / damp, p->rate); }
-    s->g[b] = (float)(FORM_GAIN * rk_lin(v[A_G1 + b]));
+    for (int c = 0; c < 2; c++) {
+      rk_svf_set(&s->hp[c][b], t[2] * hz, 1.0 / t[3], p->rate); rk_csvf_set(&s->lp[c][b], t[4] * hz, t[5], p->rate);
+      rk_svf_set(&s->nt[c][b], 0.9751 * hz, 1.0 / (t[3] < 0.05 ? 0.05 : t[3]), p->rate);
+    }
+    s->g[b] = (float)(t[1] * rk_lin(v[A_G1 + b]));
   }
 }
 static void form_start(rk_place *p) { form_set(p); }
@@ -161,10 +173,14 @@ static void form_run(rk_place *p, float *l, float *r, int n) {
   if (!s->on) return;
   for (int c = 0; c < 2; c++) for (int i = 0; i < n; i++) {
     double x = io[c][i], lp, bp, hp, y = 0;
-    if (s->notch) { y = x; for (int b = 0; b < 4; b++) { rk_svf_run(&s->hp[c][b], y, &lp, &bp, &hp); y = lp + hp; } }
+    if (s->notch) { y = x; for (int b = 0; b < 4; b++) { rk_svf_run(&s->nt[c][b], y, &lp, &bp, &hp); y = lp + hp; } }
     else {
       rk_svf_run(&s->pre[c], x, &lp, &bp, &hp); x = hp;
-      for (int b = 0; b < 4; b++) { rk_svf_run(&s->hp[c][b], x, &lp, &bp, &hp); rk_svf_run(&s->lp[c][b], hp, &lp, &bp, &hp); y += s->g[b] * lp; }
+      for (int b = 0; b < 4; b++) {
+        double late = s->lp[c][b].lo;                       /* Chamberlin's low-pass as it stood a frame ago */
+        rk_svf_run(&s->hp[c][b], x, &lp, &bp, &hp); rk_csvf_run(&s->lp[c][b], hp, &lp, &bp, &bp);
+        y += s->g[b] * late;
+      }
     }
     io[c][i] = (float)y;
   }

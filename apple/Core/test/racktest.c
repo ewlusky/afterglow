@@ -226,6 +226,19 @@ static void laws(void) {
     check(fabs(at - want) < 0.02, what);
     rack_free(r);
   }
+  /* Amber Formants, band 2 alone (900 Hz, Freq1 300 Hz): the high-pass at Freq1 (Q 1), then the band's resonant high-pass
+   * and Chamberlin's low-pass with the places, dampings and gain read from the takes at Res 85 % and 0 % */
+  {
+    static const char *alone = "Freq1=300 Hz;Freq2=900 Hz;Freq3=2 kHz;Freq4=3.5 kHz;Gain1=-oo dB;Gain2=0 dB;Gain3=-oo dB;Gain4=-oo dB;";
+    char sets[300]; double at, up, wide;
+    snprintf(sets, sizeof sets, "%sRes=85 %%", alone);
+    rack *r = with(rate, "Amber Formants", "VFilterString", sets);
+    at = through(r, rate, 900); up = (rack_reset(r), through(r, rate, 2000)); rack_free(r);
+    snprintf(sets, sizeof sets, "%sRes=0 %%", alone);
+    r = with(rate, "Amber Formants", "VFilterString", sets); wide = through(r, rate, 900); rack_free(r);
+    snprintf(what, sizeof what, "Amber Formants band 2: Res 85 %% +15.03 dB at 900 Hz (%.3f), -18.34 at 2 kHz (%.3f); Res 0 %% -5.46 (%.3f)", at, up, wide);
+    check(fabs(at - 15.032) < 0.05 && fabs(up + 18.339) < 0.05 && fabs(wide + 5.461) < 0.05, what);
+  }
   /* Chorus at Depth 0: half the click at once on its own side, then all of it 15 ms later on both sides (the four
    * lines meet at 15 ms; a left click reaches the right through the lines alone) */
   {

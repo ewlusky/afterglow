@@ -98,6 +98,14 @@ Enhancer adds Amount (as a factor, so something even at 0 dB) times a two-pole h
 1.011, times 0.968: one shape over Frequency 1 to 9 kHz and every Amount, read from the take's own spectrum against
 the dry one. Its group nulls at -38 dB (was -25; the worst take from -0.9 to -18).
 
+Amber Formants' bands were read from the cross-spectra of its saw takes as poles and zeros: after one high-pass at
+Freq1 (Q 1), each band is a resonant high-pass (bilinear) into Chamberlin's resonant low-pass read a frame late, the
+two sections spread apart and damped near critically at Res 0 and meeting at the band's frequency by Res 85 (a table
+of five measured Res). Every single-band take from Res 0 to 85 now nulls at -54 to -61 dB (the group's median went
+from -16 to -56). Not yet: the original saturates inside (a loud sine is held near 0.78 with a little third
+overtone), the four bands together do not add up as four single bands, and Notch passes a whole turn of phase per
+notch; these wait on a reading of the original's code.
+
 TinCanVerb's click answers, deconvolved by the dry take, give it away as Jezar's Freeverb (public domain): each side
 alone, eight combs with a one-pole in each loop, then four Schroeder all-passes, Freeverb's lengths (+23 on the
 right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the combs; Squeeze draws the combs toward
@@ -109,7 +117,7 @@ right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the com
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-check numbers, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, the shifter's quarter
+check numbers, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's high-pass, Amber Formants' band, the shifter's quarter
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps
