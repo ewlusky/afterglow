@@ -8,6 +8,7 @@
 #include "../trio_move.h"
 #include "../trio_filter.h"
 #include "../trio_shaper.h"
+#include "../trio_dirt.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -407,6 +408,90 @@ int main(void) {
       x = play(s0, 60, 0.1, 1.5, 1.6, 0); a0 = part(x, 4 * LAW_C4_HZ, 0.8, 200) + 1e-9;
       x = play(s1, 60, 0.1, 1.5, 1.6, 0); a1 = part(x, 4 * LAW_C4_HZ, 0.8, 200);
       check(db(a1, a0) > 30, "oscillator 3 moves a filter's cutoff (FM 3)", "LAW filter fm", db(a1, a0)); }
+  }
+  /* a slot on a control in dB moves it in dB, -oo counting as -40 dB (lab `moved/07`, `08`); a bend's "+" form is the
+   * bend itself, 0 at rest (lab `source/PlBend plus`) */
+  {
+    double a0, a1, a2, f;
+    x = play("", 69, 0.1, 1.5, 1.6, 0); a0 = part(x, A4, 0.8, 40);
+    x = play("AmpMod1=18.0000 dB;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.5, 1.6, 0); a1 = part(x, A4, 0.8, 40);
+    x = play("Amp=-oo dB;AmpMod1=6.0000 dB;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.5, 1.6, 0); a2 = part(x, A4, 0.8, 40);
+    check(fabs(db(a1, a0) - 21) < 0.3 && fabs(db(a2, a0) - 7) < 0.3, "a slot moves Amp in dB, -oo counted as -40 dB", "LAW db scale", db(a1, a0));
+    x = play("OscPitchMod1=+12.0000 st;ModSource0=PlBend+", 69, 0.1, 1.5, 1.6, 0); f = freq(x, 0.8, 0.2);
+    check(fabs(f - A4) < 0.5, "a bend's plus form is 0 at rest", "LAW bend plus", f);
+  }
+  /* Rand1 (lab `source/twelve notes Rand1`, Rand1 at +-1 on +12 st): the original's first eight notes after a load, in
+   * semitones from the key, read from its pitch; the n-th note draws 3n from a counter set when the engine loads */
+  {
+    static const double THEIRS[8] = { 11.90, 1.79, -0.08, 2.55, -11.01, -2.31, 9.39, -4.71 };
+    static float o[RATE * 7], r[RATE * 7];
+    const char *xml = preset("VoiceCount=6;OscPitchMod1=+12.0000 st;ModSource0=Rand1\xc2\xb1"); trio *t = trio_new(RATE);
+    double worst = 0; int n = (int)(8 * 0.8 * RATE), at = 0;
+    if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the Rand1 preset did not load\n"); exit(1); }
+    while (at < n) {
+      int k = at / (int)(0.8 * RATE), ph = at % (int)(0.8 * RATE), m = 400;
+      if (ph == (int)(0.1 * RATE)) trio_note_on(t, 1, 60, 1.0);
+      if (ph == (int)(0.4 * RATE)) trio_note_off(t, 1, 60, 0.5);
+      if (ph < (int)(0.1 * RATE) && (int)(0.1 * RATE) - ph < m) m = (int)(0.1 * RATE) - ph;
+      else if (ph >= (int)(0.1 * RATE) && ph < (int)(0.4 * RATE) && (int)(0.4 * RATE) - ph < m) m = (int)(0.4 * RATE) - ph;
+      else if (ph >= (int)(0.4 * RATE) && (int)(0.8 * RATE) - ph < m) m = (int)(0.8 * RATE) - ph;
+      trio_render(t, o + at, r + at, m); at += m; (void)k;
+    }
+    trio_free(t);
+    for (int k = 0; k < 8; k++) {
+      double f = freq(o, k * 0.8 + 0.25, 0.2), st = 12 * log2(f / LAW_C4_HZ);
+      if (fabs(st - THEIRS[k]) > worst) worst = fabs(st - THEIRS[k]);
+    }
+    check(worst < 0.05, "Rand1: every note's value as the original's, from the load on", "LAW Rand1", worst);
+  }
+  /* analogue noise (trio_dirt.h): the code reader's numbers (trio-lab `questions/cypher2-q5-answer.md`, its last
+   * tables: blocks of exactly 64 from step 0, at rest, x 1000), then a made-up voice with no oscillator */
+  {
+    static const double SET[5][2] = { { 1, 0.5 }, { 0, 0.5 }, { 0.5, 0.5 }, { 0.5, 0 }, { 0.5, 1 } };
+    static const int AT[9] = { 0, 1, 10, 63, 64, 100, 500, 1000, 5000 };
+    static const double LR[5][2][9] = {
+      { { 12.217, 2.384, -2.359, 6.378, -1.148, 6.801, -9.544, 4.820, -7.191 }, { -10.479, -1.840, 4.829, -10.558, -8.311, -4.473, -0.055, -4.819, -6.635 } },
+      { { -10.730, -18.147, -32.632, -18.992, -20.980, -16.997, 5.384, 4.284, -2.828 }, { -10.730, -18.147, -32.632, -18.992, -20.980, -16.997, 5.384, 4.284, -2.828 } },
+      { { 0.743, -7.882, -17.496, -6.307, -11.064, -5.098, -2.080, 4.552, -5.009 }, { -10.604, -9.994, -13.902, -14.775, -14.645, -10.735, 2.664, -0.268, -4.732 } },
+      { { 1.678, -0.510, -4.584, -4.038, -5.323, -3.497, -0.599, 1.841, -3.360 }, { -2.787, -2.003, -4.433, -6.630, -6.588, -5.078, 2.536, 0.017, -1.538 } },
+      { { -17.431, -45.322, -28.047, -8.899, -23.159, -0.843, -5.281, 7.296, -6.603 }, { -40.310, -46.188, -18.145, -24.700, -26.635, -14.803, 2.262, -0.392, -9.664 } } };
+    static const double PH[9] = { 3.717, -35.693, -675.831, -4064.385, -4119.703, -5957.142, -9125.435, -4276.172, -1714.361 };
+    static const double AMP[9] = { 0.00019, 0.00849, 0.09935, 0.48230, 0.48331, 0.43144, -0.43339, 0.43437, -0.43397 };
+    double wn = 0, wp = 0, wa = 0;
+    for (int r = 0; r < 5; r++) {
+      tr_dirt d; double L, R, ph = 0; int j = 0;
+      tr_dirt_load(&d); tr_dirt_set(&d, SET[r][0], SET[r][1], 88200);
+      for (int n = 0; n <= 5000; n++) {
+        if (n % 64 == 0) tr_dirt_block(&d);
+        tr_dirt_step(&d, &L, &R); ph += 0.04 * 0.125 * L;
+        if (n != AT[j]) continue;
+        wn = fmax(wn, fmax(fabs(1000 * L - LR[r][0][j]), fabs(1000 * R - LR[r][1][j])));
+        if (r == 2) {             /* Level 100 %: m = 0.125; the amp for a sine of 0.5 in the original's unit (1 here) */
+          wp = fmax(wp, fabs(1e6 * ph - PH[j]));
+          wa = fmax(wa, fabs(tr_dirt_amp(1, sin(2 * TR_PI * n / 300), 0.125 * L) / 2 - AMP[j]));
+        }
+        j++;
+      }
+    }
+    check(wn < 0.0006, "the hum and the hiss give the code reader's numbers", "LAW dirt", wn);
+    check(wp < 0.0006 && wa < 0.000006, "the noise moves the pitch and the amp as the reader's numbers", "LAW dirt pitch, amp", fmax(wp, wa));
+    /* Level 100 %, no oscillator: nothing before the key, in when the attack is over (theirs 2.9 ms), out while the
+       release runs and back once it has settled (theirs 7.8 ms after the key goes up), to the end */
+    x = play("Osc1Level=0 %;AnalogNoise=100 %;AnalogNoiseBal=50 %;AnalogNoiseTone=50 %", 60, 0.1, 1.0, 1.5, 0);
+    { int a = (int)(0.1 * RATE), b = (int)(1.0 * RATE), on = -1, off = -1, quiet = 1; double e1 = 0, e2 = 0;
+      for (int i = 0; i < a; i++) if (x[i] != 0) quiet = 0;
+      for (int i = a; i < b && on < 0; i++) if (fabs(x[i]) > 1e-9) on = i - a;
+      for (int i = b; i < b + RATE / 20 && off < 0; i++) if (fabs(x[i]) < 1e-9) off = i;
+      for (int i = off; i < b + RATE / 20; i++) if (fabs(x[i]) > 1e-9) { off = i - b; break; }
+      for (int i = (int)(0.5 * RATE); i < (int)(0.9 * RATE); i++) e1 += x[i] * x[i];
+      for (int i = (int)(1.1 * RATE); i < (int)(1.5 * RATE); i++) e2 += x[i] * x[i];
+      check(quiet && fabs(1000.0 * on / RATE - 2.9) < 0.8 && fabs(1000.0 * off / RATE - 7.8) < 0.8 && fabs(db(e1, e2)) < 0.5,
+            "the noise comes in when the amp stands still, before and after the release", "LAW dirt amp", 1000.0 * off / RATE); }
+    /* at Level 10 % a quiet voice's noise stops 55.6 ms after it came back (theirs: the last of it 63.4 ms after the key) */
+    x = play("Osc1Level=0 %;AnalogNoise=10 %;AnalogNoiseBal=50 %;AnalogNoiseTone=50 %", 60, 0.1, 1.0, 1.5, 0);
+    { int b = (int)(1.0 * RATE), last = 0;
+      for (int i = b; i < (int)(1.5 * RATE); i++) if (x[i] != 0) last = i - b;
+      check(fabs(1000.0 * last / RATE - 63.4) < 2, "at Level 10 % a quiet voice's noise stops (theirs 63.4 ms after the key)", "LAW dirt tail", 1000.0 * last / RATE); }
   }
   /* other rates play the same note */
   {
