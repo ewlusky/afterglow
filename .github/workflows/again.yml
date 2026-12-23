@@ -57,8 +57,13 @@ jobs:
           done <<< "$jobs"
           # Only the newest run of its workflow on its branch is started again. An older one would push the newer one
           # aside (a workflow lets one run at a time work on a branch) and bring an older commit after a newer one.
+          # A run in which every job was skipped is no newer run: it did nothing and will do nothing (testflight starts
+          # such a run whenever apple ends badly on main). A pull request's runs stand in a line of their own; the
+          # runs of every other event on a branch share one.
+          if [ "$EVENT" = pull_request ]; then line='.event == "pull_request"'; else line='.event != "pull_request"'; fi
           newest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" \
-            -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id // empty' || true)
+            -f branch="$BRANCH" -F per_page=40 \
+            --jq "[.workflow_runs[] | select(($line) and .conclusion != \"skipped\")][0].id // empty" || true)
           if [ -z "$newest" ]; then
             echo "Try $TRY of run $RUN: $never job(s) never got a machine, but which run is the newest on its branch could not be found out. Left alone."
             exit 0
