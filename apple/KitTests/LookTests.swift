@@ -267,6 +267,75 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(Parts.rows(s), Parts.most)
   }
 
+  /// An instrument that is being recorded keeps its loop until that is done: no countdown to a bar line it will not take.
+  func testNothingComesInWhileItsInstrumentIsRecorded() {
+    var s = Snap()
+    s.slotBars[1] = [2, 2] + [Int](repeating: 0, count: 10)
+    s.queued[1] = 1
+    s.toSwitch = 2.4
+    XCTAssertEqual(Parts.beats(s), 3)
+    s.recording = 1
+    XCTAssertEqual(Parts.beats(s), 0)
+    XCTAssertNil(Parts.near(s))
+    XCTAssertEqual(Parts.place(s, 1, 1), .comes(lays: false), "it is still asked for")
+    // another one does go on that line
+    s.slotBars[0][3] = 1
+    s.queued[0] = 3
+    XCTAssertEqual(Parts.turning(s.sets), [0])
+    XCTAssertEqual(Parts.beats(s), 3)
+  }
+
+  /// A loop's notes wait with it, and an empty place that was asked for is recorded once its instrument is there.
+  func testTheShelfKeepsWhatWasHeard() {
+    var shelf = LoopShelf(tracks: 2), faces = [FaceLife(), FaceLife()], s = [LoopSet(), LoopSet()]
+    s[0].bars[0] = 2
+    XCTAssertNil(shelf.follow(s, faces: &faces))
+    var now = FaceLife.Now()
+    now.running = true
+    now.loop = FaceLife.Loop(state: .play, bars: 2, place: 0)
+    for i in 0..<64 {
+      now.loop.place = Double(i % 32) / 32
+      now.peak = i % 32 < 16 ? 0.5 : 0
+      now.amps = i % 32 < 16 ? [60: 0.5] : [:]
+      _ = faces[0].step(now, dt: 1.0 / 30, clock: Double(i) / 30, asked: 99)
+    }
+    let first = faces[0].ear.ring
+    XCTAssertTrue(first.contains { $0.notes[60] != nil })
+    // a new one at the third place: asked for, on its way, there
+    shelf.lay(0, 2)
+    XCTAssertNil(shelf.follow(s, faces: &faces), "the engine has not heard of it yet")
+    XCTAssertEqual(shelf.lays, 0)
+    s[0].queued = 2
+    XCTAssertNil(shelf.follow(s, faces: &faces))
+    (s[0].at, s[0].queued) = (2, nil)
+    XCTAssertEqual(shelf.follow(s, faces: &faces), 0, "Record is pressed for it now")
+    XCTAssertNil(shelf.follow(s, faces: &faces), "once")
+    XCTAssertNil(shelf.lays)
+    XCTAssertEqual(shelf.drawn[0][0], first, "the one it left waits as it was heard")
+    XCTAssertFalse(faces[0].ear.ring.contains { !$0.notes.isEmpty }, "and the new place is empty")
+    // back again
+    (s[0].at, s[0].bars[2]) = (0, 1)
+    XCTAssertNil(shelf.follow(s, faces: &faces))
+    XCTAssertEqual(faces[0].ear.ring, first)
+    XCTAssertNotNil(shelf.drawn[0][2])
+    // cleared: what was heard of it goes as well
+    s[0].bars[2] = 0
+    XCTAssertNil(shelf.follow(s, faces: &faces))
+    XCTAssertNil(shelf.drawn[0][2])
+    // called off elsewhere; and dropped by a hand
+    shelf.lay(1, 4)
+    s[1].queued = 4
+    XCTAssertNil(shelf.follow(s, faces: &faces))
+    s[1].queued = nil
+    XCTAssertNil(shelf.follow(s, faces: &faces))
+    XCTAssertNil(shelf.lays)
+    shelf.lay(1, 4)
+    shelf.drop(0)
+    XCTAssertEqual(shelf.lays, 1)
+    shelf.drop()
+    XCTAssertNil(shelf.lays)
+  }
+
   /// Every iPhone, and an iPad's column: the rows and the faders have their room, and a finger finds each place.
   func testTheRowsFitThePage() {
     for (w, h) in [(343.0, 405.0), (358.0, 480.0), (370.0, 500.0), (408.0, 576.0), (420.0, 700.0), (360.0, 330.0)] {
@@ -291,6 +360,7 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(one.big, "Loop 2 in 3")
     XCTAssertTrue(one.small.contains("Afterglow"))
     XCTAssertEqual(moment { $0.comes = Guide.Comes(track: nil, row: 2, beats: 1) }.big, "Row 3 in 1")
+    XCTAssertEqual(moment { $0.comes = Guide.Comes(track: nil, row: nil, beats: 2) }.big, "New loops in 2")
     let lays = moment { $0.comes = Guide.Comes(track: 2, row: 1, beats: 4, lays: true) }
     XCTAssertEqual(lays.big, "Recording in 4")
     XCTAssertTrue(moment { ($0.mixer, $0.rows, $0.transport.loops[0].state) = (true, 3, .play) }.small.contains("next bar"))

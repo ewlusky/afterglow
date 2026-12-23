@@ -52,6 +52,7 @@ final class StageDesk: ObservableObject {
   private var countAt = (count: 0, at: 0.0)
   /// The players in the order their loops were laid, the last one last.
   private var laid: [Int] = []
+  private var said = (code: 0, argument: 0)
   private var note = (text: "", at: -99.0)
   private var showLine: Line?
   private var showTimer: CADisplayLink?
@@ -72,6 +73,8 @@ final class StageDesk: ObservableObject {
     band.now = { [weak self] in self?.now() ?? [] }
     band.pictures = { [weak self] in self?.faces() ?? [] }
     band.closed = { [weak self] t in self?.closed(t) }
+    band.sets = { [weak model] in model?.picture.sets ?? [] }
+    band.lay = { [weak self] t in self?.model?.record(track: t) }
     player.emit = { [weak self] status, d1, d2 in self?.send(status, d1, d2) }
     model.$picture.receive(on: DispatchQueue.main).sink { [weak self] p in
       self?.begin(p)
@@ -112,6 +115,10 @@ final class StageDesk: ObservableObject {
   /// Something changed that a person or an instrument did.
   private func look() {
     guard ready else { return }
+    if let p = model?.picture, p.saidCode != said.code || p.saidArgument != said.argument {
+      said = (p.saidCode, p.saidArgument)
+      if said.code == 23 { closed(said.argument & 3) }     // (kept, beside the loop that plays perhaps: Undo takes that back)
+    }
     read()
     layoutsFollow()
     wantFaces()
@@ -351,6 +358,75 @@ final class StageDesk: ObservableObject {
     laid.append(t)
   }
 
+  /// Whose playing "Keep that" makes a loop of: the player in front, when somebody has just played it, else the one that was
+  /// played last.
+  var keepTrack: Int {
+    let last = model?.live.now.playedLast ?? -1
+    return last < 0 || CACurrentMediaTime() - playedAt[front] < 12 ? front : last
+  }
+  func keep(_ t: Int? = nil) {
+    letGo()
+    model?.keep(track: t ?? keepTrack)
+  }
+
+  /// A finger on one of a player's twelve places. Another loop comes in on the next bar line, or a new one is recorded there
+  /// from that line on; again, and it does not. Where its player is, an empty place is recorded.
+  func bring(_ t: Int, _ row: Int) {
+    guard let model = model else { return }
+    let sets = model.picture.sets
+    guard t < sets.count else { return }
+    switch Parts.place(sets, t, row) {
+    case .at:
+      if sets[t].queued != nil {
+        band.shelf.drop(t)
+        model.queue(track: t, slot: row)                 // (what was to come in is called off)
+      } else if sets[t].lays || !sets[t].filled(row) {
+        return record(t)
+      }
+      step(to: t)
+    case .comes:
+      band.shelf.drop(t)
+      model.queue(track: t, slot: row)
+    case .waits:
+      band.shelf.drop(t)
+      model.queue(track: t, slot: row)
+      go()
+    case .free:
+      letGo()
+      band.shelf.lay(t, row)
+      model.queue(track: t, slot: row)
+      step(to: t)
+      within(reach: t)
+    }
+    wake()
+  }
+
+  /// A part of the song comes in, every player's loop of that number together; again, and it does not.
+  func bring(part row: Int) {
+    guard let model = model else { return }
+    let sets = model.picture.sets, comes = sets.indices.filter { sets[$0].queued == row }
+    band.shelf.drop()
+    if comes.isEmpty {
+      model.queueSet(row)
+      go()
+    } else {
+      for t in comes { model.queue(track: t, slot: row) }
+    }
+    wake()
+  }
+
+  /// Every loop of every part goes, and each player is at its first place again.
+  func clearLoops() {
+    guard let model = model else { return }
+    band.shelf.drop()
+    model.clearAll()
+    for (t, s) in model.picture.sets.enumerated() where s.at > 0 { model.queue(track: t, slot: 0) }
+    wake()
+  }
+
+  /// (a loop that is brought in is heard: the clock starts if it stood)
+  private func go() { if let model = model, !model.picture.playing, model.picture.recording < 0 { model.transport(play: true) } }
+
   func transport() { if let model = model { model.transport(play: !model.picture.playing) } }
 
   // MARK: what the light is made from
@@ -548,6 +624,7 @@ final class StageDesk: ObservableObject {
     if let model = model {
       m.picture = model.picture
       m.live = model.live.now
+      m.lays = band.shelf.lays
       if model.loading != nil { m.loading = model.loadingName }
       m.away = Set((0..<GlowStage.tracks).filter { isAway($0) })
       m.single = Set((0..<GlowStage.tracks).filter { isSingle($0) })
@@ -579,7 +656,8 @@ final class StageDesk: ObservableObject {
   }
 
 #if DEBUG
-  /// A picture of a page was asked for (AtelierModel.shot plays the made-up instruments): "seated-sound-turned" is the sound's page.
+  /// A picture of a page was asked for (AtelierModel.shot plays the made-up instruments): "seated-sound-turned" is the sound's page,
+  /// "seated-rows-turned" the loops' with more of them, one always on its way.
   private func pose() {
     guard let what = ProcessInfo.processInfo.environment["ATELIER_SHOT"] else { return }
     let words = what.split(separator: "-").map(String.init)
@@ -610,6 +688,23 @@ final class StageDesk: ObservableObject {
           }
         }
       case "loops": after(3.6) { self.page = .loops }
+      case "rows":
+        // (more loops, kept of what is played, and always one of them on its way)
+        after(3.6) { self.page = .loops }
+        for (i, one) in [(1, [60, 64, 67]), (2, [43, 46]), (1, [72, 67, 64]), (2, [36, 48])].enumerated() {
+          after(4.6 + 1.2 * Double(i)) {
+            for (k, n) in one.1.enumerated() {
+              self.send(0x90 | (1 + k), n, 96, track: one.0)
+              after(0.1 + 0.2 * Double(k)) { self.send(0x80 | (1 + k), n, 64, track: one.0) }
+            }
+            after(0.9) { self.model?.keep(track: one.0, bars: 1) }
+          }
+        }
+        func round(_ row: Int) {
+          bring(1, row)
+          after(2.4) { round(1 - row) }
+        }
+        after(10) { round(1) }
       case "sounds": after(3.6) { self.panel = .sounds }
       case "layouts":
         after(3.6) {

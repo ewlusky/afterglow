@@ -1,56 +1,25 @@
 // AFTERGLOW for the iPhone – the loops of every instrument as rows: a column is an instrument, a row is a part of the
-// song. What a place in it is, what a finger on it does, and how much of the page the rows get.
+// song (Look/LoopParts.swift). How much of the page the rows get.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // Nothing of Apple's here: tested on Linux too (KitTests/LookTests.swift).
 
 import Foundation
 
-enum Parts {
-  /// Loops an instrument has room for (the engine's AGL_SLOTS).
-  static let most = 12
-
-  /// A place in the rows.
-  enum Place: Equatable {
-    /// The one its instrument is at: with a loop it goes round, else Record lays one here.
-    case at
-    /// Another loop of its, waiting to be brought in.
-    case waits
-    /// It comes in on the next bar line; `lays`: there is no loop in it, and one is recorded there.
-    case comes(lays: Bool)
-    /// No loop; `first`: where its next one goes.
-    case free(first: Bool)
+extension Snap {
+  /// Every instrument's loops, for what both apps know about them (Look/LoopParts.swift).
+  var sets: [LoopSet] {
+    slot.indices.map { LoopSet(bars: slotBars[$0], at: slot[$0], queued: queued[$0] >= 0 ? queued[$0] : nil, lays: recording == $0) }
   }
+}
 
-  static func filled(_ s: Snap, _ t: Int, _ row: Int) -> Bool { s.slotBars[t][row] > 0 }
-
-  static func place(_ s: Snap, _ t: Int, _ row: Int) -> Place {
-    if s.queued[t] == row, row != s.slot[t] { return .comes(lays: !filled(s, t, row)) }
-    if s.slot[t] == row { return .at }
-    if filled(s, t, row) { return .waits }
-    // (an instrument that is at an empty place is recorded there: no other place asks for it)
-    return .free(first: filled(s, t, s.slot[t]) && !(0..<row).contains { !filled(s, t, $0) })
-  }
-
-  /// The rows there are to see: those with a loop, or with an instrument in them, and one more to go on in.
-  static func rows(_ s: Snap) -> Int {
-    var last = -1
-    for t in s.slot.indices { for r in 0..<most where filled(s, t, r) || s.queued[t] == r || (s.slot[t] == r && r > 0) { last = max(last, r) } }
-    return min(most, last + 2)
-  }
-
-  static func any(_ s: Snap, in row: Int) -> Bool { s.slot.indices.contains { filled(s, $0, row) } }
-
-  /// Every loop of the row is in: its number is lit.
-  static func plays(_ s: Snap, _ row: Int) -> Bool {
-    any(s, in: row) && s.slot.indices.allSatisfy { !filled(s, $0, row) || s.slot[$0] == row }
-  }
-
-  /// How much of the bar before the next line is over, 0 ... 1; nil: nothing comes in there.
-  static func near(_ s: Snap) -> Double? { s.toSwitch >= 0 ? min(1, max(0, 1 - s.toSwitch / 4)) : nil }
-
-  /// The beats to go, as a player counts them: 4 3 2 1.
-  static func beats(_ s: Snap) -> Int { s.toSwitch >= 0 ? min(4, max(1, Int(s.toSwitch.rounded(.up)))) : 0 }
+extension Parts {
+  static func place(_ s: Snap, _ t: Int, _ row: Int) -> Place { place(s.sets, t, row) }
+  static func rows(_ s: Snap) -> Int { rows(s.sets) }
+  static func any(_ s: Snap, in row: Int) -> Bool { any(s.sets, in: row) }
+  static func plays(_ s: Snap, _ row: Int) -> Bool { plays(s.sets, row) }
+  static func near(_ s: Snap) -> Double? { near(s.sets, toGo: s.toSwitch) }
+  static func beats(_ s: Snap) -> Int { beats(s.sets, toGo: s.toSwitch) }
 }
 
 /// The loops' page: the rows, and under them how loud each instrument is. The more rows, the lower they are; the faders

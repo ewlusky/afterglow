@@ -104,6 +104,61 @@ final class DeskTests: XCTestCase {
     XCTAssertTrue(StageGuide.line(m).big?.hasPrefix("Adding layer") ?? false)
   }
 
+  // MARK: the loops
+
+  func testTheLoopsPageFitsInEveryWindow() {
+    for (w, h) in DeskTests.windows {
+      let page = StageLayout(width: w, height: h, touched: true), width = w - 2 * page.margin
+      let height = h - StageLayout.header - (page.lineBelow ? 44 : 0) - StageLayout.foot - 8
+      for parts in 1...Parts.most {
+        let l = LoopsLayout(width: width, height: height, parts: parts), at = "\(Int(w))x\(Int(h)), \(parts) parts"
+        XCTAssertEqual(l.main + l.shown + l.side + 2 * LoopsLayout.between, width, accuracy: 0.01, at)
+        XCTAssertLessThanOrEqual(l.rows + LoopsLayout.over + LoopsLayout.foot, height + 0.01, at)
+        XCTAssertGreaterThanOrEqual(l.row, 44, at)
+        XCTAssertGreaterThanOrEqual(l.tile, 44, at)
+        XCTAssertGreaterThan(l.main - LoopsLayout.faces, 130, "the loop that plays can be read \(at)")
+        XCTAssertGreaterThanOrEqual(l.shown, min(l.whole, 2 * (l.tile + LoopsLayout.column)), at)
+        if l.shown < l.whole {
+          let cut = l.shown.truncatingRemainder(dividingBy: l.tile + LoopsLayout.column)
+          XCTAssertTrue(cut > 10 && cut < l.tile - 5, "a column is cut in its middle, \(at): \(cut)")
+        }
+      }
+    }
+  }
+
+  func testTheLineBeforeOtherLoopsComeIn() throws {
+    var m = try stage()
+    m.page = .loops
+    XCTAssertEqual(StageGuide.line(m).small, "Tap a row to record it, or to add a layer.")
+    for t in 0..<2 {
+      m.picture.strips[t].slots.bars[0] = 2
+      m.picture.strips[t].slots.bars[1] = 4
+      m.picture.strips[t].loop.state = .playing
+      m.picture.strips[t].loop.bars = 2
+    }
+    XCTAssertTrue(StageGuide.line(m).small.contains("whole part"))
+    XCTAssertLessThan(StageGuide.line(m).small.count, 62)
+    // one of them
+    m.picture.strips[1].slots.queued = 1
+    m.live.beatsToSwitch = 2.3
+    XCTAssertEqual(StageGuide.line(m).big, "Loop 2 in 3")
+    XCTAssertTrue(StageGuide.line(m).small.contains("Night Keys"))
+    // a part of the song
+    m.picture.strips[0].slots.queued = 1
+    XCTAssertEqual(StageGuide.line(m).big, "Part 2 in 3")
+    m.picture.strips[0].slots.queued = 3
+    XCTAssertEqual(StageGuide.line(m).big, "New loops in 3")
+    // a new one at an empty place
+    m.picture.strips[1].slots.queued = nil
+    m.lays = 0
+    XCTAssertEqual(StageGuide.line(m).big, "Recording Glass Harp in 3")
+    // (the one being recorded is news, not what waits behind it)
+    m.picture.recording = 0
+    m.picture.strips[0].loop.state = .layering
+    XCTAssertTrue(StageGuide.line(m).big?.hasPrefix("Adding layer") ?? false)
+    XCTAssertEqual(Parts.beats(m.picture.sets, toGo: 2.3), 0)
+  }
+
   /// Whatever the state, there is something to read, and it has room: about 60 letters fit beside the tabs of the smallest
   /// iPad on its side.
   func testEveryPageAndPanelHasItsLine() throws {

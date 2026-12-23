@@ -128,6 +128,30 @@ struct FootButton: View {
   }
 }
 
+/// A button over light: it brightens a little under the finger.
+struct Pressed: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.white.opacity(configuration.isPressed ? 0.14 : 0)))
+      .contentShape(Rectangle())
+  }
+}
+
+/// The number of a part of the song: lit while all of its loops play, ringed while they are on their way.
+struct PartNumber: View {
+  let row: Int
+  let plays: Bool
+  let comes: Bool
+  var body: some View {
+    Text("\(row + 1)")
+      .font(.look(20, .title).monospacedDigit())
+      .foregroundColor((plays ? Ink.onLight : Ink.cream).color)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill((plays ? Ink.cream : Ink.raised).color))
+      .overlay { if comes { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Ink.cream.color, lineWidth: 2) } }
+  }
+}
+
 /// A button that is only its picture: it dims while it is pressed.
 struct Dims: ButtonStyle {
   @Environment(\.isEnabled) private var enabled

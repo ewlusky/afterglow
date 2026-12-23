@@ -10,11 +10,11 @@ import Foundation
 enum DeskPage { case pads, chords, arp, effects }
 
 enum Guide {
-  /// What comes in on the next bar line: a loop of one instrument, or a whole row (`track` nil); or an empty place, to be
-  /// recorded in. `beats` to go.
+  /// What comes in on the next bar line: a loop of one instrument, or a whole row (`track` nil; `row` nil as well: some of
+  /// several rows); or an empty place, to be recorded in. `beats` to go.
   struct Comes: Equatable {
     var track: Int?
-    var row = 0
+    var row: Int?
     var beats = 0
     var lays = false
   }
@@ -79,8 +79,9 @@ enum Guide {
 
   private static func coming(_ c: Comes, _ m: Moment) -> Line {
     if c.lays, let t = c.track { return Line(big: "Recording in \(c.beats)", small: "Find your first note on \(m.names[t]).", tone: .strong) }
-    guard let t = c.track else { return Line(big: "Row \(c.row + 1) in \(c.beats)", small: "Its loops come in together on the bar.", tone: .strong) }
-    return Line(big: "Loop \(c.row + 1) in \(c.beats)", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
+    guard let row = c.row else { return Line(big: "New loops in \(c.beats)", small: "They come in together on the bar.", tone: .strong) }
+    guard let t = c.track else { return Line(big: "Row \(row + 1) in \(c.beats)", small: "Its loops come in together on the bar.", tone: .strong) }
+    return Line(big: "Loop \(row + 1) in \(c.beats)", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
   }
 
   private static func chords(_ m: Moment) -> Line {

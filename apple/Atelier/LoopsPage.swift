@@ -1,5 +1,6 @@
-// ATELIER for the iPad – the loops: a row for each player with its notes as they were played, a tap on it records it or
-// lays another layer over it; beside it how loud it is and whether it is heard.
+// ATELIER for the iPad – the loops. A row is a player: the loop it is at with its notes as they were played (a tap records it
+// or lays another layer over it), its other loops small beside that, how loud it is and whether it is heard. A column of
+// the small ones is a part of the song: a tap brings one loop in on the next bar line, the number at the foot all of them.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -11,40 +12,88 @@ struct LoopsPage: View {
   let layout: StageLayout
   @State private var clearing = false
 
-  static let left = 112.0, gap = 12.0, right = 214.0
-
   var body: some View {
-    let any = model.picture.strips.contains { $0.loop.state != .empty }
-    VStack(spacing: 10) {
-      GeometryReader { geo in
-        let row = LoopRows.row(Double(geo.size.height), gap: LoopsPage.gap), wide = geo.size.width > 690, side = wide ? LoopsPage.right : 60
-        HStack(spacing: 16) {
+    let sets = model.picture.sets, parts = Parts.rows(sets), any = (0..<Parts.most).contains { Parts.any(sets, in: $0) }
+    GeometryReader { geo in
+      let l = LoopsLayout(width: Double(geo.size.width), height: Double(geo.size.height), parts: parts)
+      HStack(alignment: .top, spacing: LoopsLayout.between) {
+        VStack(alignment: .leading, spacing: LoopsLayout.over) {
           ZStack(alignment: .topLeading) {
             RowsHost()
-            VStack(spacing: LoopsPage.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in tile(t, row).frame(height: row) } }
+            VStack(spacing: LoopsLayout.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in tile(t, l.row, many: parts > 2).frame(height: l.row) } }
           }
-          VStack(spacing: LoopsPage.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in controls(t, wide).frame(height: row) } }.frame(width: side)
+          .frame(height: l.rows)
+          Text(any ? "Up is higher, along is time." : "Every loop you record shows its notes here.").font(.look(14.5, .medium)).foregroundColor(Ink.dim.color)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(height: LoopsLayout.foot)
         }
+        .frame(width: l.main)
+        ScrollView(.horizontal, showsIndicators: false) { places(l, sets, parts) }
+          .scrollDisabled(l.whole <= l.shown)
+          .frame(width: l.shown)
+        VStack(spacing: LoopsLayout.over) {
+          VStack(spacing: LoopsLayout.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in controls(t, l.wide).frame(height: l.row) } }.frame(height: l.rows)
+          clear(l.wide).disabled(!any)
+        }
+        .frame(width: l.side)
       }
-      HStack(spacing: 10) {
-        Text(any ? "Up is higher, along is time." : "Every loop you record shows its notes here.").font(.look(14.5, .medium)).foregroundColor(Ink.dim.color)
-        Spacer(minLength: 0)
-        Button { clearing = true } label: { Text("Clear all loops") }
-          .buttonStyle(Chip(size: 15, wide: false, round: 22, padding: 18))
-          .fixedSize()
-          .disabled(!any)
-      }
-      .frame(height: 46)
     }
     .padding(.top, 8)
     .padding(.horizontal, layout.margin)
-    .confirmationDialog("Clear all four loops?", isPresented: $clearing, titleVisibility: .visible) {
-      Button("Clear all loops", role: .destructive) { model.clearAll() }
-    } message: { Text("They cannot be brought back. The sounds and the mix stay as they are.") }
+    .confirmationDialog("Clear all loops?", isPresented: $clearing, titleVisibility: .visible) {
+      Button("Clear all loops", role: .destructive) { desk.clearLoops() }
+    } message: { Text("Every player’s loops go, in every part. This cannot be undone. The sounds and the mix stay as they are.") }
+  }
+
+  private func clear(_ wide: Bool) -> some View {
+    Button { clearing = true } label: {
+      Group { if wide { Text("Clear all loops") } else { Image(systemName: "trash") } }
+    }
+    .buttonStyle(Chip(size: 15, round: 22))
+    .frame(height: LoopsLayout.foot)
+    .accessibilityLabel("Clear all loops")
+  }
+
+  /// The players' twelve loops, and under each column its number.
+  private func places(_ l: LoopsLayout, _ sets: [LoopSet], _ parts: Int) -> some View {
+    VStack(alignment: .leading, spacing: LoopsLayout.over) {
+      ZStack(alignment: .topLeading) {
+        PlacesHost(tile: l.tile).frame(width: l.whole, height: l.rows)
+        VStack(spacing: LoopsLayout.gap) {
+          ForEach(0..<GlowStage.tracks, id: \.self) { t in
+            HStack(spacing: LoopsLayout.column) {
+              ForEach(0..<parts, id: \.self) { row in place(t, row, sets).frame(width: l.tile, height: l.row) }
+            }
+          }
+        }
+      }
+      HStack(spacing: LoopsLayout.column) { ForEach(0..<parts, id: \.self) { row in number(row, sets).frame(width: l.tile, height: LoopsLayout.foot) } }
+    }
+  }
+
+  private func place(_ t: Int, _ row: Int, _ sets: [LoopSet]) -> some View {
+    let p = Parts.place(sets, t, row), bars = t < sets.count ? sets[t].bars[row] : 0
+    return Button { desk.bring(t, row) } label: { Color.clear }
+      .buttonStyle(Pressed())
+      .accessibilityLabel("\(desk.names[t]), loop \(row + 1)")
+      .accessibilityValue(LoopTalk.place(p, bars: bars, now: desk.states[t]))
+      .accessibilityHint(LoopTalk.hint(p, bars: bars))
+  }
+
+  /// A number brings in every loop above it.
+  private func number(_ row: Int, _ sets: [LoopSet]) -> some View {
+    let plays = Parts.plays(sets, row), comes = sets.contains { $0.queued == row }
+    return Button { desk.bring(part: row) } label: { PartNumber(row: row, plays: plays, comes: comes) }
+      .buttonStyle(Dims())
+      .disabled(!Parts.any(sets, in: row))
+      .accessibilityLabel("Part \(row + 1)")
+      .accessibilityValue(plays ? "Plays" : comes ? "Comes in" : "")
+      .accessibilityHint(comes ? "Calls it off" : "Brings its loops in together")
+      .accessibilityAddTraits(plays ? .isSelected : [])
   }
 
   /// The words of a row, over its light; a tap on the row records it.
-  private func tile(_ t: Int, _ row: Double) -> some View {
+  private func tile(_ t: Int, _ row: Double, many: Bool) -> some View {
     let face = LoopRows.face(row), s = desk.strip(t), ink = Ink.track(t), layers = s?.loop.layers ?? 0, empty = s?.loop.state == .empty, lays = model.picture.recording == t
     let next = model.picture.next?.asked == t
     return Button { desk.record(t) } label: {
@@ -57,14 +106,16 @@ struct LoopsPage: View {
         .padding(.top, face.top + 2 * face.radius + 4)
         .lineLimit(1)
         .minimumScaleFactor(0.65)
-        .frame(width: LoopsPage.left - 14)
+        .frame(width: LoopsLayout.faces - 14)
         .padding(.trailing, 14)
         HStack(spacing: 10) {
+          if many && !empty { Text("Loop \((s?.slots.at ?? 0) + 1)").foregroundColor(Ink.cream.color) }
           Text(next ? "Records next" : empty ? "Tap to record \(Seats.the(t))" : desk.states[t]).foregroundColor((lays || next ? RGB.white : empty ? ink.high : Ink.cream).color)
           if layers > 1 { Text("\(layers) layers").foregroundColor(Ink.cream.color) }
         }
         .font(.look(14.5))
         .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         // (the notes of a loop are light: the words stand on something dark)
@@ -93,6 +144,7 @@ struct LoopsPage: View {
         }
         Menu {
           Button { desk.record(t) } label: { Label(s?.loop.state == .empty ? "Record a loop" : "Add a layer", systemImage: "record.circle") }
+          Button { desk.keep(t) } label: { Label("Keep what was just played", systemImage: "bookmark") }.disabled(model.picture.recording == t)
           Button { model.undo(track: t) } label: { Label("Take the last layer off", systemImage: "arrow.uturn.backward") }.disabled((s?.loop.layers ?? 0) == 0)
           if !wide { Button { model.setMuted(!muted, track: t) } label: { Label(muted ? "Unmute" : "Mute", systemImage: muted ? "speaker.wave.2" : "speaker.slash") } }
           Button(role: .destructive) { model.clear(track: t) } label: { Label("Clear this loop", systemImage: "trash") }.disabled(s?.loop.state == .empty)
@@ -120,12 +172,33 @@ private struct RowsHost: UIViewRepresentable {
   func makeUIView(context: Context) -> LoopRows {
     let v = LoopRows()
     v.band = desk.band
-    v.left = LoopsPage.left
-    v.gap = LoopsPage.gap
+    v.left = LoopsLayout.faces
+    v.gap = LoopsLayout.gap
     v.counting = { [weak desk] in desk?.counting().count ?? 0 }
     desk.shows(v)
     return v
   }
 
   func updateUIView(_ v: LoopRows, context: Context) { v.wake() }
+}
+
+private struct PlacesHost: UIViewRepresentable {
+  @EnvironmentObject private var desk: StageDesk
+  let tile: Double
+
+  func makeUIView(context: Context) -> LoopPlaces {
+    let v = LoopPlaces()
+    v.band = desk.band
+    v.gap = LoopsLayout.gap
+    v.column = LoopsLayout.column
+    v.counting = { [weak desk] in desk?.counting().count ?? 0 }
+    v.toGo = { [weak desk] in desk?.model?.live.now.beatsToSwitch }
+    desk.shows(v)
+    return v
+  }
+
+  func updateUIView(_ v: LoopPlaces, context: Context) {
+    v.tile = tile
+    v.wake()
+  }
 }

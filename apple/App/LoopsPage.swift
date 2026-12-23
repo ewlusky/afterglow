@@ -55,14 +55,7 @@ struct LoopsPage: View {
   /// A row's number brings all of its loops in together.
   private func number(_ row: Int, _ snap: Snap) -> some View {
     let any = Parts.any(snap, in: row), plays = Parts.plays(snap, row), comes = snap.queued.contains(row)
-    return Button { desk.bring(row: row) } label: {
-      Text("\(row + 1)")
-        .font(.look(20, .title).monospacedDigit())
-        .foregroundColor((plays ? Ink.onLight : Ink.cream).color)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill((plays ? Ink.cream : Ink.raised).color))
-        .overlay { if comes { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Ink.cream.color, lineWidth: 2) } }
-    }
+    return Button { desk.bring(row: row) } label: { PartNumber(row: row, plays: plays, comes: comes) }
     .buttonStyle(Dims())
     .disabled(!any)
     .accessibilityLabel("Row \(row + 1)")
@@ -138,30 +131,12 @@ private struct LoopPlace: View {
 
   private func says(_ loop: Snap.Loop) -> String {
     let bars = app.live.snap.slotBars[t][row]
-    switch place {
-    case .at: return loop.state == .rec ? "Recording" : loop.bars > 0 ? "Plays, \(LoopTalk.bars(loop.bars)), \(loop.layers == 1 ? "1 layer" : "\(loop.layers) layers")" : "No loop"
-    case .waits: return "Waits, " + LoopTalk.bars(bars)
-    case .comes(let lays): return lays ? "Records on the next bar" : "Comes in on the next bar"
-    case .free: return "No loop"
-    }
+    let now = loop.state == .rec ? "Recording" : loop.bars > 0 ? "Plays, \(LoopTalk.bars(loop.bars)), \(loop.layers == 1 ? "1 layer" : "\(loop.layers) layers")" : "No loop"
+    return LoopTalk.place(place, bars: bars, now: now)
   }
 
   private func hint(_ loop: Snap.Loop) -> String {
-    switch place {
-    case .at: return loop.state == .rec ? "Closes the loop" : loop.bars > 0 ? "" : "Records a loop"
-    case .waits: return "Brings it in on the next bar"
-    case .comes: return "Calls it off"
-    case .free: return "Records a loop here from the next bar on"
-    }
-  }
-}
-
-/// A button over light: it brightens a little under the finger.
-private struct Pressed: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.white.opacity(configuration.isPressed ? 0.14 : 0)))
-      .contentShape(Rectangle())
+    place == .at && loop.state == .rec ? "Closes the loop" : LoopTalk.hint(place, bars: loop.bars)
   }
 }
 

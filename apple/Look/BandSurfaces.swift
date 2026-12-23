@@ -79,6 +79,38 @@ final class LoopRows: LightSurface {
   }
 }
 
+/// The players' twelve loops beside each other: a row is a player, a column a part of the song.
+final class LoopPlaces: LightSurface {
+  var band: Band?
+  /// Beats of count-in still to go; beats to the bar line where others come in. Read as it draws.
+  var counting: (() -> Int)?
+  var toGo: (() -> Double?)?
+  /// A tile's width, and the gaps beside it and under it, points.
+  var tile = 68.0
+  var column = 8.0
+  var gap = 12.0
+
+  init() {
+    super.init(room: Band.players * Parts.most * (TileLight.columns * TileLight.rows + 12), rate: 60, ground: nil)
+    isUserInteractionEnabled = false
+  }
+
+  required init(coder: NSCoder) { fatalError("made in code") }
+
+  override func compose(now: CFTimeInterval, dt: Double) -> Bool {
+    guard let band = band else { return true }
+    let still = band.step(now), h = LoopRows.row(Double(bounds.height), gap: gap), count = counting?() ?? 0, near = Parts.near(band.parts, toGo: toGo?())
+    for row in 0..<Parts.rows(band.parts) {
+      for t in 0..<Band.players {
+        let one = band.place(t, row, near: near, count: count)
+        TileLight.draw(one.state, one.ring, in: &list, x: Double(row) * (tile + column), y: Double(t) * (h + gap), width: tile, height: h, ink: Ink.track(t),
+                       bars: t < band.parts.count ? band.parts[t].bars[row] : 0)
+      }
+    }
+    return still && near == nil
+  }
+}
+
 /// An arp's rings, and where they are.
 final class ArpSurface: LightSurface {
   var rings: [ArpRing] = [] { didSet { if rings != oldValue { wake() } } }

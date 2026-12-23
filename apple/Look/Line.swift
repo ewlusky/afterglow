@@ -31,6 +31,25 @@ enum LoopTalk {
     }
   }
 
+  /// One of an instrument's twelve loops, for a screen reader: what it does, and what a tap does. `now`: what the one its
+  /// instrument is at does.
+  static func place(_ p: Parts.Place, bars n: Int, now: String) -> String {
+    switch p {
+    case .at: return now
+    case .waits: return "Waits, " + bars(n)
+    case .comes(let lays): return lays ? "Records on the next bar" : "Comes in on the next bar"
+    case .free: return "No loop"
+    }
+  }
+  static func hint(_ p: Parts.Place, bars n: Int) -> String {
+    switch p {
+    case .at: return n > 0 ? "" : "Records a loop"
+    case .waits: return "Brings it in on the next bar"
+    case .comes: return "Calls it off"
+    case .free: return "Records a loop here from the next bar on"
+    }
+  }
+
   /// The player's message (app/ag_play.h SAY_*) in words. `names`: the instruments; `selected`: the one Record is for;
   /// `slots`: which of its loops each one is at; `free`: some of them have no loop yet; `more`: how another one is picked, and where the loops are mixed.
   static func said(_ code: Int, _ arg: Int, names: [String], selected: Int, slots: [Int] = [], free: Bool, more: (next: String, mix: String)) -> Line? {

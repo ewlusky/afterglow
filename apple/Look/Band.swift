@@ -15,6 +15,13 @@ final class Band {
   var pictures: (() -> [SoundPicture?])?
   /// A player's loop was made just now.
   var closed: ((Int) -> Void)?
+  /// Each player's twelve loops. Read at every step.
+  var sets: (() -> [LoopSet])?
+  /// A player is at the empty place where a new loop was asked for (`shelf`): it is recorded now.
+  var lay: ((Int) -> Void)?
+  /// The loops that wait.
+  var shelf = LoopShelf(tracks: Band.players)
+  private(set) var parts: [LoopSet] = []
 
   private(set) var faces = [FaceLife](repeating: FaceLife(), count: Band.players)
   /// How strongly each sounds, for the light it throws: up at once, down softly.
@@ -36,6 +43,8 @@ final class Band {
     guard let all = now?(), all.count == Band.players else { return true }
     still = true
     asked += dt
+    parts = sets?() ?? []
+    if let t = shelf.follow(parts, faces: &faces) { lay?(t) }
     for t in 0..<Band.players {
       let s = faces[t].step(all[t], dt: dt, clock: time, asked: asked)
       if s.closed {
@@ -62,6 +71,21 @@ final class Band {
     case .rec: return (.records(at: face.place), face.laid(loop))
     case .dub: return (running ? .adds(at: face.place) : .stopped, ring)
     case .play: return (muted[t] ? .muted : running ? .plays(at: face.place) : .stopped, ring)
+    }
+  }
+
+  /// One of a player's twelve loops as a tile. `near`: how near the bar line is where others come in (Parts.near).
+  func place(_ t: Int, _ row: Int, near: Double?, count: Int) -> (state: TileLight.State, ring: [LoopEar.Step]) {
+    switch Parts.place(parts, t, row) {
+    case .at:
+      let one = tile(t, count: count)
+      // (the long tile beside it asks for a first loop already)
+      if case .empty(let asks) = one.state { return (.empty(selected: asks && parts[t].bars.contains { $0 > 0 }), []) }
+      return one
+    case .free(let first): return (.empty(selected: first && !parts.contains { $0.lays }), [])
+    case .waits: return (.rests, shelf.drawn[t][row] ?? [])
+    // (while its player is being recorded it waits for more than the bar line)
+    case .comes(let lays): return (.comes(parts[t].lays ? 0 : near ?? 0, lays: lays), shelf.drawn[t][row] ?? [])
     }
   }
 }

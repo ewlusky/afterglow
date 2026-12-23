@@ -308,7 +308,18 @@ struct FooterBar: View {
   let layout: StageLayout
 
   var body: some View {
-    let p = model.picture, t = desk.recordTrack, lays = p.recording >= 0, loops = p.strips.contains { $0.loop.layers > 0 }
+    if layout.width < 700 {
+      HStack(spacing: 0) {
+        BarWords(live: model.live, narrow: true)
+        Spacer(minLength: 0)
+        buttons
+      }
+    } else {
+      sides
+    }
+  }
+
+  private var sides: some View {
     ZStack {
       HStack {
         BarWords(live: model.live, narrow: layout.width < 900)
@@ -320,29 +331,40 @@ struct FooterBar: View {
           }
         }
       }
-      HStack(alignment: .center, spacing: layout.width < 900 ? 2 : 10) {
-        FootButton(icon: "arrow.uturn.backward", word: "Undo") { desk.undo() }
-          .frame(width: 84)
-          .disabled(desk.undoTrack == nil)
-          .accessibilityHint(desk.undoTrack.map { "Takes the last layer off \(desk.name($0))" } ?? "")
-        Button { desk.record() } label: {
-          VStack(spacing: 4) {
-            RecordFace(state: face(lays), size: 48)
-            Text(lays ? (p.strips[t].loop.state == .armed ? "Call it off" : "Loop it") : "Record \(Seats.short(t))").font(.look(13.5)).foregroundColor(Ink.cream.color).lineLimit(1)
-          }
-          .frame(width: 132, height: 72)
-          .contentShape(Rectangle())
+      buttons
+    }
+  }
+
+  /// Record in the middle: what it is about to the left of it, what is heard to the right.
+  private var buttons: some View {
+    let p = model.picture, t = desk.recordTrack, lays = p.recording >= 0, loops = p.playing || p.sets.contains { $0.bars.contains { $0 > 0 } }
+    let narrow = layout.width < 900, side: CGFloat = narrow ? 74 : 84
+    return HStack(alignment: .center, spacing: narrow ? 2 : 10) {
+      FootButton(icon: "arrow.uturn.backward", word: "Undo") { desk.undo() }
+        .frame(width: side)
+        .disabled(desk.undoTrack == nil)
+        .accessibilityHint(desk.undoTrack.map { "Takes the last layer off \(desk.name($0))" } ?? "")
+      FootButton(icon: "bookmark.fill", word: "Keep that") { desk.keep() }
+        .frame(width: side)
+        .disabled(lays && t == desk.keepTrack)
+        .accessibilityHint("Makes a loop of what was just played")
+      Button { desk.record() } label: {
+        VStack(spacing: 4) {
+          RecordFace(state: face(lays), size: 48)
+          Text(lays ? (p.strips[t].loop.state == .armed ? "Call it off" : "Loop it") : "Record \(Seats.short(t))").font(.look(13.5)).foregroundColor(Ink.cream.color).lineLimit(1)
         }
-        .buttonStyle(Dims())
-        .accessibilityLabel(lays ? "Loop it" : "Record \(Seats.the(t)), \(desk.name(t))")
-        FootButton(icon: p.playing ? "stop.fill" : "play.fill", word: p.playing ? "Stop" : "Play") { desk.transport() }
-          .frame(width: 84)
-          .disabled(!loops)
-        FootButton(icon: desk.shows ? "xmark" : "hand.draw", word: desk.shows ? "My turn" : "Show me") { desk.show() }
-          .frame(width: 84)
-          .disabled(lays)
-          .accessibilityHint("Plays \(desk.name(desk.front)) with a finger of its own, to show what it can do")
+        .frame(width: narrow ? 118 : 132, height: 72)
+        .contentShape(Rectangle())
       }
+      .buttonStyle(Dims())
+      .accessibilityLabel(lays ? "Loop it" : "Record \(Seats.the(t)), \(desk.name(t))")
+      FootButton(icon: p.playing ? "stop.fill" : "play.fill", word: p.playing ? "Stop" : "Play") { desk.transport() }
+        .frame(width: side)
+        .disabled(!loops)
+      FootButton(icon: desk.shows ? "xmark" : "hand.draw", word: desk.shows ? "My turn" : "Show me") { desk.show() }
+        .frame(width: side)
+        .disabled(lays)
+        .accessibilityHint("Plays \(desk.name(desk.front)) with a finger of its own, to show what it can do")
     }
   }
 

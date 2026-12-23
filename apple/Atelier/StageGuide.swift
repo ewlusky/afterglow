@@ -90,6 +90,52 @@ struct StageLayout: Equatable {
   static let railWide = 112.0, railHigh = 122.0
 }
 
+/// The loops' page: a row is a player – its face, the loop it is at from end to end, all twelve of its loops as small tiles,
+/// how loud it is – and a column of the small ones is a part of the song, with its number at the foot.
+struct LoopsLayout: Equatable {
+  static let gap = 12.0, column = 8.0, between = 16.0, faces = 112.0, foot = 46.0, over = 10.0
+  /// There is room for a fader in each row.
+  let wide: Bool
+  let row: Double
+  /// The faces with the long tiles; a small tile; the small ones' room on the page, and all of them; the controls.
+  let main: Double
+  let tile: Double
+  let shown: Double
+  let whole: Double
+  let side: Double
+
+  /// `parts`: how many columns there are to see (Parts.rows).
+  init(width: Double, height: Double, parts: Int) {
+    let n = Double(max(1, parts)), c = LoopsLayout.column
+    wide = width > 690
+    side = wide ? 214 : 60
+    tile = wide ? 68 : 60
+    row = LoopsLayout.row(height - LoopsLayout.foot - LoopsLayout.over)
+    whole = n * (tile + c) - c
+    let free = width - side - 2 * LoopsLayout.between, most = max(tile, free - LoopsLayout.faces - min(240, free * 0.3))
+    var room = min(whole, most)
+    if room < whole {
+      // (a column cut in its middle says that there are more)
+      let k = ((room - tile * 0.4) / (tile + c)).rounded(.down)
+      room = max(tile, min(room, k * (tile + c) + tile * 0.55))
+    }
+    shown = room
+    main = free - room
+  }
+
+  /// A row's height when four of them fill so much.
+  static func row(_ height: Double) -> Double { max(40, (height - 3 * gap) / 4) }
+  /// The four rows together.
+  var rows: Double { 4 * row + 3 * LoopsLayout.gap }
+}
+
+extension GlowStage.Picture {
+  /// Every player's loops, for what both apps know about them (Look/LoopParts.swift).
+  var sets: [LoopSet] {
+    strips.map { s in LoopSet(bars: s.slots.bars, at: s.slots.at, queued: s.slots.queued, lays: s.loop.state == .armed || s.loop.state == .recording || s.loop.state == .layering) }
+  }
+}
+
 enum StageGuide {
   /// All the line depends on.
   struct Moment {
@@ -113,17 +159,20 @@ enum StageGuide {
     var single: Set<Int> = []
     /// The knob or the touch whose work the picture shows.
     var shown = ""
+    /// The player a new loop is recorded for as soon as it is at that empty place.
+    var lays: Int?
   }
 
   static func line(_ m: Moment) -> Line {
     // (Record was pressed for another one: who is next is news, that the first is still laid is not)
     if let n = m.picture.next, n.closing == m.picture.recording, let l = next(n, m) { return l }
     if let l = making(m) { return l }
+    if let l = coming(m) { return l }
     if !m.note.isEmpty { return Line(small: m.note) }
     if !m.loading.isEmpty { return Line(small: "\(m.loading) is on its way.") }
     let p = m.picture
     if p.saidCode != 0,
-       let l = LoopTalk.said(p.saidCode, p.saidArgument, names: m.names, selected: m.front, free: p.strips.contains { $0.loop.state == .empty },
+       let l = LoopTalk.said(p.saidCode, p.saidArgument, names: m.names, selected: m.front, slots: p.strips.map { $0.slots.at }, free: p.strips.contains { $0.loop.state == .empty },
                              more: (next: "Now add another player to it.", mix: "All four are playing. Drag them to mix.")) { return l }
     return rest(m)
   }
@@ -160,6 +209,17 @@ enum StageGuide {
                 small: "Then \(m.names[n.asked]) records by itself.", tone: .records)
   }
 
+  /// Other loops come in on the next bar line.
+  private static func coming(_ m: Moment) -> Line? {
+    let sets = m.picture.sets, turning = Parts.turning(sets), n = Parts.beats(sets, toGo: m.live.beatsToSwitch)
+    guard n > 0, let t = turning.first, let row = sets[t].queued, t < m.names.count else { return nil }
+    if turning.count > 1 {
+      return Line(big: turning.allSatisfy { sets[$0].queued == row } ? "Part \(row + 1) in \(n)" : "New loops in \(n)", small: "They come in together on the bar.", tone: .strong)
+    }
+    if m.lays == t { return Line(big: "Recording \(m.names[t]) in \(n)", small: "Find your first note.", tone: .strong) }
+    return Line(big: "Loop \(row + 1) in \(n)", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
+  }
+
   /// Nothing is happening: what this page is for.
   private static func rest(_ m: Moment) -> Line {
     if let panel = m.panel {
@@ -180,7 +240,9 @@ enum StageGuide {
       if m.single.contains(m.front) { return Line(small: "One note at a time: only the arp plays its chords.") }
       return Line(small: "Tap a chord to hear it. The big ones fit \(m.key).")
     case .effects: return Line(small: "On the whole mix. White is what each one adds.")
-    case .loops: return Line(small: "Tap a row to record it, or to add a layer.")
+    case .loops:
+      if Parts.rows(m.picture.sets) > 2 { return Line(small: "Tap a loop to bring it in, or a number for the whole part.") }
+      return Line(small: "Tap a row to record it, or to add a layer.")
     }
   }
 
