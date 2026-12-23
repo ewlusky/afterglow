@@ -68,11 +68,45 @@ four are worked out once a block, for the block's end.
 
 The Sel controls add a lane's value w: SeqVar and SeqVelocity w - 0.5 (held to -1..1), SeqDuration w - 0.5 (-1..2),
 SeqPitch floor(48 (w - 0.5) + 0.5), SeqScale round(8 (w - 0.5)) (1..8), SeqStepShift round(32 (w - 0.5)), SeqTimeShift
-w - 0.5 (-1..1); SeqMem round(8 (w - 0.5)) is our guess (q8). SeqTimeShiftSel is read when the next step is worked
+w - 0.5 (-1..1); SeqMem round(8 (w - 0.5)), which the code reader confirmed (q8). SeqTimeShiftSel is read when the next step is worked
 out, not at that step's own time (it decides when that is). The scales' "last note" moves on a step whose strike gives
 no note too (as built; not yet held against a take).
 
+## Slots on the page's own controls (q8 statements 5 to 8, read; the lab's `q8` takes)
+
+185 of the 870 presets move a page control by a slot (`SeqMem_Mod5` and the like; SeqMem, the lanes' MemSelect,
+SeqDuration and ArpRate most). The page reads one voice's slot values: the newest sounding voice's, ringing ones
+included, else voice 1's as they last stood; once a block, at its very start, before its keys and steps, so a block
+old: a step's own note cannot set the controls it starts with. A control's place p runs 0..1 over its whole range (the
+ranges are in `band_seq.c`), each slot adds its share times its value, the sum is held to 0..1, and a whole-number
+control takes floor(v + 0.5). A rate (ArpRate, SeqNRate) is counted in octaves of speed from 1 note (0) to 1/32 note
+(5) and brought to the nearest third of an octave, one of 16 lengths (the thirds being dotted and triplet): 20 % doubles
+its speed. `band_seq_moved` does it; a slot on SeqMode is not played (3 presets); slots that add up to nothing leave a
+control as written.
+
+Measured on the lab's `q8` takes (SeqPitch 0 with a 25 % slot): a page control's `X_ModN` reads source N, where a
+voice slot's `XModN` reads source N - 1 (with the macro on source 0 and source 1 at 0, the notes stay on the key; with
+it on source 1 they climb 12 semitones). Every one of the climb's 53 notes lands on theirs: a step at the moment the
+macro moves still plays the value before. Before any note the page reads voice 1's slots as the sources gave them at
+the load: a slot on the constant 1 moves the very first step. Studio Player hands a macro on in whole percents, a half
+going down (12.5 % plays as 12 %): the lab's judge does the same with its macro events, the engine does not.
+
+## The arpeggio (Arpeggi with the input on; the lab's 27 `arp` takes)
+
+The page plays it itself (`arp_note`), on its own clock and counter, not through `band_arp`. The held keys go in
+ArpPriority's order: Lowest rising, Highest falling, Newest in the order they went down, Oldest the other way, Hardest
+and Softest by strike (equal strikes in the order they went down); then the same again 12 keys up for each octave of
+ArpRange, keys past 127 left out. Its place moves on one a step and is held to the arpeggio as it stands at that step,
+so a key that comes or goes changes the length and not the place: with three keys a millisecond apart, the first step
+plays the first key alone and the second step the arpeggio's second note. ArpMode: Fwd forwards; FwdRev there and back
+without playing an end twice; Rnd at a place drawn from the page's counter on every step, keys or not (statement 4),
+except the step a key plays at once by ArpRetrig, which draws nothing and plays the first; Manual at the main lane's step
+value times the arpeggio's length. Each note has its key's strike and channel and lasts SeqDuration steps by its own
+clock; ArpGateTime, ArpSwing and ArpTempo do nothing (statement 6, the gate, swing and tempo takes). The whole group
+went from silent to 0.64 dB in level and 1.76 dB in spectrum; Step Seq's groups did not move.
+
 ## Not yet
 
-The arpeggiator's own notes with the input on (7 of 870 presets; `band_arp`), slots on the page's controls (186
-presets; q8 asks whose voice they read), SeqStepRecord, and the song position (the count runs from the load).
+ArpHold 2 (the page plays from a key it keeps per memory), a slot on SeqMode, SeqStepRecord, and the song position (the
+count runs from the load). In Arpeggi neither SeqPitch nor the scales are put on the arpeggio's notes: no take has
+tried them.
