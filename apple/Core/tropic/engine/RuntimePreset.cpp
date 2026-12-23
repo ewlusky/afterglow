@@ -5694,9 +5694,11 @@ void PresetProcessor::processBlock (
     {
         if (effectStart == end)
             return;
+        // tropic: how much of this stretch the effects stand still (fixes.py, "the effects can stand still")
+        const auto still = std::min (end, std::max (effectStart, effectsStill)) - effectStart;
         effects->processBlock (outputBuses[0].left.data() + effectStart, outputBuses[0].right.data() + effectStart,
                                outputBuses[1].left.data() + effectStart, outputBuses[1].right.data() + effectStart,
-                               end - effectStart, performance.tempoBpm);
+                               end - effectStart, performance.tempoBpm, still);
         for (std::size_t frame = effectStart; frame < end; ++frame)
         {
             output.left[frame] = addSample (addSample (outputBuses[0].left[frame],
@@ -5704,8 +5706,10 @@ void PresetProcessor::processBlock (
             output.right[frame] = addSample (addSample (outputBuses[0].right[frame],
                 outputBuses[1].right[frame], 1.0F), outputBuses[2].right[frame], 1.0F);
         }
-        effects->processPerformance (output.left.data() + effectStart, output.right.data() + effectStart,
-                                     end - effectStart, performance.tempoBpm);
+        if (effectStart + still < end)   // tropic: held still with the others
+            effects->processPerformance (output.left.data() + effectStart + still,
+                                         output.right.data() + effectStart + still,
+                                         end - effectStart - still, performance.tempoBpm);
         effectStart = end;
     };
     bool controlEvent = false;
