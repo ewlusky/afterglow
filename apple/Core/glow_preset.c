@@ -47,6 +47,14 @@ typedef struct { const char *p; size_t n; } str;
 #define NPOS ((size_t)-1)
 static int is_word(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 static double clampd(double v, double a, double b) { return !(v == v) ? a : v < a ? a : v > b ? b : v; }
+/* a value 0 .. 1 as one of 29 steps, the nearest of 28, a half going to the even one (as the original rounds) */
+static int beat_step(double v)
+{
+  double x = 28 * clampd(v, 0, 1), f = floor(x);
+  int k = (int)f;
+  if (x - f > 0.5 || (x - f == 0.5 && (k & 1))) k++;
+  return k > 28 ? 28 : k;
+}
 static double clamp01(double v) { return clampd(v, 0, 1); }
 static size_t find(str h, const char *nd, size_t from)
 {
@@ -136,6 +144,7 @@ typedef struct {
   double oct, mono, relative;
   double macro[5]; char mname[5][12];
   double fx[FX_N];
+  int pfx_on; double pfx[17];          /* its own effects as the engine takes them (agb_pfx after its first 4 bytes) */
   curve cv[CV_N][4];
   track kt[4];
   conn c[CONNS]; int nc;
@@ -271,6 +280,48 @@ static void parse(patch *P, str t)
   P->fx[FX_DLYL] = on(param(t, "DelayEnabled", 0)) ? clamp01(param(t, "LevelLeft", 0)) : 0;
   P->fx[FX_DLYR] = on(param(t, "DelayEnabled", 0)) ? clamp01(param(t, "LevelRight", 0)) : 0;
   P->fx[FX_DRIVE] = on(param(t, "DistortionEnabled", 0)) ? clamp01(param(t, "Distortion Drive", 0)) * clamp01(param(t, "Distortion Blend", 1)) : 0;
+  {
+    /* Its own effects. Three ways out of the voice, FX, Reverb and Dry: each hears every source (oscillators, ring,
+       noise) by its level, straight (its own FX, Reverb and Dry sends) and through the filters (Filter 1 and 2 sends,
+       then "Input n to ..."), times "Output gain to ..." (1 where a preset does not say). As measured on the original
+       (22 Dec, made-up presets): the three ways are summed, and the chorus, the delay and the reverb that are switched
+       on follow one another on that sum, whichever way the sound took (a reverb with nothing sent "to Reverb" is
+       heard all the same). So the whole voice goes through its chain. */
+    double w[5], snd[5][5];
+    for (int o = 0; o < 3; o++) { w[o] = on(P->on[o]) ? P->lvl[o] : 0; memcpy(snd[o], P->send[o], sizeof snd[o]); }
+    w[3] = on(P->ring_on) ? 1 : 0; memcpy(snd[3], P->r_send, sizeof snd[3]);
+    w[4] = on(P->n_on) ? P->n_lvl : 0; memcpy(snd[4], P->n_send, sizeof snd[4]);
+    double way[3] = { 0, 0, 0 };
+    static const char *const OUT[3] = { "FX", "Reverb", "Dry" }, *const IN[3] = { "FX", "Reverb", "Output" };
+    for (int k = 0; k < 3; k++) {
+      snprintf(id, sizeof id, "Output gain to %s", OUT[k]); double og = clamp01(param(t, id, 1)), in = 0;
+      for (int f = 0; f < 2; f++) { snprintf(id, sizeof id, "Input %d to %s", f + 1, IN[k]); double v = clamp01(param(t, id, 0)); if (v > in) in = v; }
+      for (int o = 0; o < 5; o++) way[k] += w[o] * (clamp01(snd[o][0] + snd[o][1]) * in + snd[o][2 + k]) * og;
+    }
+    int ch = on(param(t, "ChorusEnabled", 0)), dl = on(param(t, "DelayEnabled", 0)), rv = on(param(t, "ReverbEnabled", 0));
+    double ref = way[0] + way[1] + way[2];
+    P->pfx_on = ref > 1e-6 ? (ch ? 1 : 0) | (dl ? 2 : 0) | (rv ? 4 : 0) : 0;
+    if (P->pfx_on) {
+      /* a synced delay's time: 29 note lengths in beats, the value's step the nearest of 28 (a half to the even one) */
+      static const double BEATS[29] = { 0, 1 / 32.0, 1 / 24.0, 3 / 64.0, 1 / 16.0, 1 / 12.0, 3 / 32.0, 1 / 8.0, 1 / 6.0, 3 / 16.0,
+                                        1 / 4.0, 1 / 3.0, 3 / 8.0, 1 / 2.0, 2 / 3.0, 3 / 4.0, 1, 4 / 3.0, 3 / 2.0, 2, 8 / 3.0, 3, 4,
+                                        16 / 3.0, 6, 8, 32 / 3.0, 12, 16 };
+      int sync = on(param(t, "DelayBPMSyncEnabled", 0)), link = on(param(t, "LRLinkEnabled", 0));
+      double *q = P->pfx, tl = clamp01(param(t, "DelayLeft", 0.25)), tr = clamp01(param(t, "DelayRight", 0.25));
+      double fl = clampd(param(t, "FeedbackLeft", 0), 0, 0.99), fr = clampd(param(t, "FeedbackRight", 0), 0, 0.99);
+      double ll = clamp01(param(t, "LevelLeft", 0)), lr = clamp01(param(t, "LevelRight", 0));
+      if (link) { tl = tr; fl = fr; ll = lr; }          /* (linked, both sides take the right's: measured for the time) */
+      if (sync) P->pfx_on |= 8;
+      q[0] = 1; q[1] = 1; q[2] = 0;
+      q[3] = clamp01(param(t, "Chorus Amount", 0)); q[4] = clamp01(param(t, "Chorus Depth", 0.5)); q[5] = clamp01(param(t, "Chorus Speed", 0.5)); q[6] = clamp01(param(t, "Chorus Width", 1));
+      q[7] = sync ? BEATS[beat_step(tl)] : 2 * tl; q[8] = sync ? BEATS[beat_step(tr)] : 2 * tr;   /* (free: 2 s at 1) */
+      q[9] = fl; q[10] = fr; q[11] = ll; q[12] = lr;
+      if (!dl) q[11] = q[12] = 0;
+      q[13] = clamp01(param(t, "Reverb Size", 0.5)); q[14] = clamp01(param(t, "Reverb Damping", 0.5));
+      double wet = clamp01(param(t, "Reverb Wet", 0));
+      q[15] = 0.1 * clamp01(param(t, "Reverb Pre Delay", 0)); q[16] = wet * wet;   /* (the wet heard as its square) */
+    }
+  }
 
   str el, body; size_t at;
   for (int m = 0; m < 5; m++) {
@@ -803,7 +854,17 @@ static void shape_of(const patch *P, const roles *R, const state *S0, const out 
   }
 }
 
-static double res_of(double r) { return clampd(0.25 + 0.72 * r + 0.2 * r * r, 0, 1); }
+/* A filter's resonance r as the engine takes it. The ladder takes r itself. The original's state-variable filters have
+   Q = q0 2^(2.125 (r - 0.1)) (q0 0.5 low-pass, 0.515 band-pass, 0.524 high-pass, 0.53 its other band-pass), its 24 dB
+   ones two in a row at Q = 0.726 2^(0.9 (r - 0.1)) each (noisier-handoff research/roli/notes/solstice-vs-our-equator-
+   laws.md, scored against our recordings); the engine's state-variable filter has Q = 0.5 2^(4.3 res). */
+static double res_for(const patch *P, int f, double r)
+{
+  int ty = (int)floor(P->f_type[f] + 0.5);
+  if (plays_as(P, f) >= F_LAD12) return clamp01(r);
+  double q = ty >= 10 ? 0.726 * pow(2, 0.9 * (r - 0.1)) : (ty == 8 || ty == 11 ? 0.515 : ty == 9 || ty == 12 ? 0.524 : ty == 2 ? 0.53 : 0.5) * pow(2, 2.125 * (r - 0.1));
+  return clampd(log2(q / 0.5) / 4.3, 0, 1);
+}
 static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
 {
   state S = *S0; out O, L;
@@ -813,7 +874,7 @@ static void vec_of(const patch *P, const roles *R, const state *S0, vec *v)
   for (int k = 0; k < 5; k++) if (!(S.pin >> k & 1)) S.e[k] = k != R->lev ? stay_of(P, &O, k) : 0.5 + 0.5 * stay_of(P, &O, k);
   eval(P, &S, &O);
   v->cut = R->filt >= 0 ? 15.49 + 114.61 * O.cut[R->filt] : 132;
-  v->res = R->filt < 0 ? 0 : plays_as(P, R->filt) >= F_LAD12 ? clamp01(O.res[R->filt]) : res_of(O.res[R->filt]);
+  v->res = R->filt < 0 ? 0 : res_for(P, R->filt, O.res[R->filt]);
   /* FM bends the phase by 50 radians at a depth and a modulator's level of 1; the engine's index is in quarter turns */
   if (R->fm >= 0 && R->B >= 0) v->fm = 50 * O.fmd[R->fm] * heard(O.lv[R->B]) / 1.5708;
   if (R->A >= 0) v->pitch = O.semi[R->A];
@@ -961,7 +1022,7 @@ static void gentle(cands *cs, int from, const vec *rest, const vec part[PARTS], 
 static void put_f(uint8_t *o, double v) { float f = (float)v; memcpy(o, &f, 4); }
 enum { R_MONO = 18, R_OCT = 19, R_FTYPE = 20, R_LSHAPE = 21, R_MAC = 36, R_F = 72, R_RT = 152 };
 enum { F_CUT, F_RES, F_KTRK, F_DRIVE, F_A, F_D, F_S, F_R, F_A2, F_D2, F_S2, F_R2, F_E2CUT, F_LRATE, F_LVIB, F_LCUT, F_GAIN, F_CHO, F_DLY, F_REV };
-enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4, Y_FALL2 = 76, Y_GONE2 = 77 };
+enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4, Y_FALL2 = 76, Y_GONE2 = 77, Y_PFX = 80 };
 enum { Y_POS, Y_SEMI, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2PITCH, Y_E2FM, Y_E2POS, Y_LDELAY, Y_LAMP, Y_LPOS, Y_GLIDE, Y_PAN, Y_LZERO, Y_E2ZERO };
 
 int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES], uint8_t synth[GLOW_SYNTH_BYTES])
@@ -1378,13 +1439,15 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
   RF(F_GAIN, 1);
   {
     state S = B; eval(P, &S, &O);
-    RF(F_CHO, clampd(0.7 * O.fx[FX_CHO], 0, 0.8)); RF(F_DLY, clampd(0.35 * (O.fx[FX_DLYL] + O.fx[FX_DLYR]), 0, 0.8)); RF(F_REV, clampd(0.9 * O.fx[FX_REV], 0, 0.9));
+    if (!P->pfx_on) { RF(F_CHO, clampd(0.7 * O.fx[FX_CHO], 0, 0.8)); RF(F_DLY, clampd(0.35 * (O.fx[FX_DLYL] + O.fx[FX_DLYR]), 0, 0.8)); RF(F_REV, clampd(0.9 * O.fx[FX_REV], 0, 0.9)); }
   }
   for (int k = 0; k < nk; k++) {
     uint8_t *o = sound + R_RT + 4 * k;
     o[0] = (uint8_t)keep[k]->src; o[1] = (uint8_t)keep[k]->dst; o[2] = (uint8_t)keep[k]->sq; o[3] = (uint8_t)(int8_t)floor(keep[k]->amt + 0.5);
   }
   synth[Y_WA] = (uint8_t)(wa ? wa->w : W_NONE); synth[Y_WB] = (uint8_t)(wb ? wb->w : W_NONE);
+  synth[Y_PFX] = (uint8_t)P->pfx_on;                  /* its own effects (the engine's shared ones are then not sent to) */
+  if (P->pfx_on) for (int i = 0; i < 17; i++) put_f(synth + Y_PFX + 4 + 4 * i, P->pfx[i]);
   synth[Y_FALL] = (uint8_t)(R.fall > 0 ? R.fall : 0); synth[Y_GONE] = (uint8_t)(R.gone > 0 ? R.gone : 0);
   YF(Y_POS, clamp01(base.pos)); YF(Y_SEMI, semi); YF(Y_DET, det); YF(Y_MIX, clamp01(base.mix)); YF(Y_FM, clampd(base.fm, 0, 40));
   YF(Y_SPREAD, spread); YF(Y_SUB, sub); YF(Y_NOISE, clampd(base.noise, 0, 2));

@@ -1,46 +1,12 @@
 /* rack_dyn.c - RACK's level kinds: Comp Chan, Comp Bus, Comp VCA, NoiseGate and EnvShaper.
- * Comp Chan, Comp Bus and EnvShaper are as the lab's code reader read them (rack-q4, rack-q6). Comp VCA is still the
- * published design the three began as: the level in dB, a curve that says how much to take away, and that amount
- * smoothed with one time on the way in and another on the way back (D. Giannoulis, M. Massberg and J. Reiss, "Digital
- * Dynamic Range Compressor Design", JAES 2012).
- * Measured so far (one made-up preset each, 22 Dec 2026, a sine that swells or jumps): Comp Bus at Threshold -6,
- * Ratio 4 takes two thirds of every dB over -22.5 dB peak; Comp Chan at Input 17, Ratio 4 lifts by 19.8 dB and gives
- * 0.29 dB for each dB over -11.4 dB peak at its output; Comp VCA at -20 dB, 4:1 holds a -8 dB peak sine 7.9 dB down and
- * lets go with a time 1.75 times its Release; EnvShaper at 50 / 50 / 50 leaves the sound as it is.
- * The rest is first form and says LAW. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+ * Comp Chan, Comp Bus, Comp VCA and EnvShaper are as the lab's code reader read them (rack-q4, rack-q6, rack-q9).
+ * NoiseGate is measured on made-up presets (22 Dec 2026). What is neither says LAW. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 
 #define WET { "WetMix", RK_PCT, RT_LIN, 0, 100, 100, NULL }
 #define ONOFF(n, d) { n, RK_ONOFF, RT_STEP, 0, 1, d, NULL }
 #define PCT(n, d) { n, RK_PCT, RT_LIN, 0, 100, d, NULL }
 
-/* the shared part: how many dB to take away (a number <= 0) for a level, smoothed */
-typedef struct { double thr, slope, knee, in_k, out_k, gr, pre, post; rk_p1 key[2]; int key_on; } comp;
-static void comp_set(comp *c, double thr_db, double ratio, double knee_db, double attack_ms, double release_ms, double rate) {
-  c->thr = thr_db; c->slope = 1.0 - 1.0 / (ratio < 1 ? 1 : ratio); c->knee = knee_db;
-  c->in_k = exp(-1000.0 / ((attack_ms < 0.005 ? 0.005 : attack_ms) * rate)); c->out_k = exp(-1000.0 / ((release_ms < 1 ? 1 : release_ms) * rate));
-}
-static inline double comp_gain(comp *c, double key) {
-  double lv = rk_db(key), over = lv - c->thr, want, k;
-  if (c->knee > 0 && over > -0.5 * c->knee && over < 0.5 * c->knee) want = -c->slope * (over + 0.5 * c->knee) * (over + 0.5 * c->knee) / (2 * c->knee);
-  else want = over > 0 ? -c->slope * over : 0;
-  k = want < c->gr ? c->in_k : c->out_k; c->gr = want + k * (c->gr - want);
-  return pow(10.0, c->gr / 20.0);
-}
-static void comp_run(comp *c, float *l, float *r, int n) {
-  for (int i = 0; i < n; i++) {
-    double a = c->pre * l[i], b = c->pre * r[i], ka = a, kb = b, g;
-    if (c->key_on) { ka = rk_p1_hp(&c->key[0], a); kb = rk_p1_hp(&c->key[1], b); }
-    ka = fabs(ka); kb = fabs(kb); g = comp_gain(c, ka > kb ? ka : kb) * c->post;
-    l[i] = (float)(a * g); r[i] = (float)(b * g);
-  }
-}
-RK_FITS(comp);
-
-typedef struct { comp c; int on; } dyn_st;
-RK_FITS(dyn_st);
-static void dyn_start(rk_place *p) { p->fx->set(p); }
-static void dyn_run(rk_place *p, float *l, float *r, int n) { dyn_st *s = RK_ST_OF(dyn_st, p); if (s->on) comp_run(&s->c, l, r, n); }
 
 /* ================================================================= Comp Chan ================================= */
 /* "Derived from a classic feedback-based FET limiting amplifier" (manual), as the code reader read it (trio-lab
@@ -251,29 +217,43 @@ static void compbus_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_compbus = { "Comp Bus", "VCompressorSSLMixbusS", compbus_ctl, CB_N, compbus_start, compbus_set, compbus_run, 0 };
 
 /* ================================================================= Comp VCA ================================== */
+/* A plain fast compressor, as the lab's code reader read it (rack-q9, statements 9 and 10; its model nulls at -90 dB at
+ * the median of the 12 takes). The detector hears the peak of both sides together, straight and not in dB, times
+ * InGain, never less than the threshold T: e += (1 - r) (c - e), r = 0.5^(1 / (time x rate)) with Attack's time while c
+ * is above e and Release's otherwise, so the times are halving times, and e rests at T. Over T the gain in dB is
+ * (Threshold - E) (1 - 1 / K), K = 1 + log2(Ratio), worked out anew each frame, no knee and no smoothing after it.
+ * InGain is heard by the detector only; OutGain lifts the compressed sound, not the dry. Sidechain needs a side input,
+ * which the rack is not given: it hears its own sound. */
 enum { CV_WET, CV_ATTACK, CV_RELEASE, CV_THR, CV_INGAIN, CV_OUTGAIN, CV_RATIO, CV_SC, CV_N };
 static const rk_ctl compvca_ctl[CV_N] = { WET, { "Attack", RK_MS, RT_LOG, 0.1f, 100, 1, NULL }, { "Release", RK_MS, RT_LOG, 10, 2000, 100, NULL }, { "Threshold", RK_DB, RT_LIN, -60, 0, -20, NULL },
-  { "InGain", RK_DB, RT_LIN, -24, 24, 0, NULL }, { "OutGain", RK_DB, RT_LIN, -24, 24, 0, NULL }, { "Ratio", RK_NUM, RT_LOG, 1, 50, 4, NULL }, ONOFF("Sidechain", 0) };
-/* Measured on its ramps (sine, 22 Dec 2026): InGain lifts only what the curve hears (a quiet sound comes out as it went
- * in; 6 dB more of a loud one takes 4.5 dB more away), and the curve takes less than 1 - 1 / Ratio of each dB over
- * Threshold: 0.492 at Ratio 2, 0.658 at 4 (Threshold -10, -20, -28 alike), 0.753 at 10; between them straight in
- * the log of Ratio, past 10 LAW. Group null -43 dB (was -19). */
-static double vca_slope(double ratio) {
-  static const double at[5][2] = { { 1, 0 }, { 2, 0.492 }, { 4, 0.658 }, { 10, 0.753 }, { 50, 0.86 } };
-  int i = 0;
-  if (ratio <= 1) return 0;
-  while (i < 3 && ratio > at[i + 1][0]) i++;
-  double u = log(ratio / at[i][0]) / log(at[i + 1][0] / at[i][0]);
-  return at[i][1] + (u > 1 ? 1 : u) * (at[i + 1][1] - at[i][1]);
-}
+  { "InGain", RK_DB, RT_LIN, -24, 24, 0, NULL }, { "OutGain", RK_DB, RT_LIN, -24, 48, 0, NULL }, { "Ratio", RK_NUM, RT_LOG, 1, 50, 4, NULL }, ONOFF("Sidechain", 0) };
+#ifndef VCA_UNIT
+#define VCA_UNIT DYN_UNIT
+#endif
+typedef struct { double e, T, th, ra, rr, k, in, out; int fresh; } vca_st;
+RK_FITS(vca_st);
 static void compvca_set(rk_place *p) {
-  dyn_st *s = RK_ST_OF(dyn_st, p); const float *v = p->v; double in = rk_lin(v[CV_INGAIN]);
-  s->on = 1; s->c.key_on = 0; s->c.pre = in;
-  comp_set(&s->c, v[CV_THR], v[CV_RATIO], 0.0, v[CV_ATTACK], 1.75 * v[CV_RELEASE], p->rate);
-  s->c.slope = vca_slope(v[CV_RATIO]);
-  s->c.post = rk_lin(v[CV_OUTGAIN]) / (in > 1e-9 ? in : 1e-9);
+  vca_st *s = RK_ST_OF(vca_st, p); const float *v = p->v; double ratio = v[CV_RATIO] > 1 ? v[CV_RATIO] : 1;
+  s->th = rk_clamp(v[CV_THR], -60, 0); s->T = pow(10.0, s->th / 20.0);
+  s->ra = pow(0.5, 1.0 / (rk_clamp(v[CV_ATTACK], 0.01, 10000) / 1000.0 * p->rate));
+  s->rr = pow(0.5, 1.0 / (rk_clamp(v[CV_RELEASE], 0.01, 10000) / 1000.0 * p->rate));
+  s->k = 1.0 - 1.0 / (1.0 + log2(ratio));
+  s->in = VCA_UNIT * rk_lin(v[CV_INGAIN]); s->out = rk_lin(v[CV_OUTGAIN]);
+  if (s->fresh) { s->e = s->T; s->fresh = 0; }
+  if (s->e < s->T) s->e = s->T;
 }
-const rk_fx rk_fx_compvca = { "Comp VCA", "VCompressorFastS", compvca_ctl, CV_N, dyn_start, compvca_set, dyn_run, 0 };
+static void compvca_start(rk_place *p) { vca_st *s = RK_ST_OF(vca_st, p); s->fresh = 1; compvca_set(p); }
+static void compvca_run(rk_place *p, float *l, float *r, int n) {
+  vca_st *s = RK_ST_OF(vca_st, p);
+  for (int i = 0; i < n; i++) {
+    double a = fmax(fabs(l[i]), fabs(r[i])) * s->in, c = a > s->T ? a : s->T, g;
+    s->e += (1.0 - (c > s->e ? s->ra : s->rr)) * (c - s->e);
+    g = s->e >= s->T ? (s->th - 20.0 * log10(s->e)) * s->k : 0.0;
+    g = s->out * pow(10.0, g / 20.0);
+    l[i] = (float)(l[i] * g); r[i] = (float)(r[i] * g);
+  }
+}
+const rk_fx rk_fx_compvca = { "Comp VCA", "VCompressorFastS", compvca_ctl, CV_N, compvca_start, compvca_set, compvca_run, 0 };
 
 /* ================================================================= NoiseGate ================================= */
 /* Shut until the key's level passes Threshold; open for Hold after it last was over Threshold + Hysteresis; then shut

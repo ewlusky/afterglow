@@ -123,23 +123,10 @@ static void laws(void) {
     check(fabs(at + 3.0103) < 0.02 && fabs(oct + 12.30) < 0.1, what);
     rack_free(r);
   }
-  /* Delay: both lines hear the left input; the full time is one frame short, the swung side at 0.500726 of it at a
-   * quarter note of 120 BPM and at 0.509932 at an eighth (measured to the frame) */
+  /* Delay: both lines hear the left input (where its taps fall is checked with the reader's numbers below) */
   {
     int n = 50000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
-    rack *r = with(rate, "Delay", "VDelayStereo", "Time=1/4 note;Sync=BPM;Feedback=0 %;Swing=100 %");
-    int lmax = 0, rmax = 0;
-    l[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
-    for (int i = 1; i < n; i++) { if (fabsf(ol[i]) > fabsf(ol[lmax])) lmax = i; if (fabsf(orr[i]) > fabsf(orr[rmax])) rmax = i; }
-    snprintf(what, sizeof what, "Delay 1/4 note: left echo at frame 44099 (%d), right at 22082 (%d)", lmax, rmax);
-    check(lmax == 44099 && rmax == 22082, what);
-    rack_free(r);
-    r = with(rate, "Delay", "VDelayStereo", "Time=1/8 note;Sync=BPM;Feedback=0 %;Swing=100 %");
-    rack_render(r, l, rr, NULL, NULL, ol, orr, n); rmax = 0;
-    for (int i = 1; i < n; i++) if (fabsf(orr[i]) > fabsf(orr[rmax])) rmax = i;
-    snprintf(what, sizeof what, "Delay 1/8 note: right echo at frame 11244 (%d)", rmax);
-    check(rmax == 11244, what);
-    rack_free(r);
+    int lmax = 0; rack *r;
     r = with(rate, "Delay", "VDelayStereo", "Time=1/8 note;Feedback=0 %");
     l[0] = 0; rr[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
     { double e = 0; for (int i = 0; i < n; i++) e += ol[i] * ol[i] + orr[i] * orr[i]; check(e < 1e-20, "Delay: a click on the right alone gives no echo (SumInput off)"); }
@@ -355,26 +342,60 @@ static void laws(void) {
     check(fabs(ol[0] - 0.5) < 1e-6 && fabs(orr[0]) < 1e-6 && fabs(ol[at] - 0.5) < 1e-4 && fabs(orr[at] - 0.5) < 1e-4, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
-  /* the shifter's quarter turn, as measured on the original: 68.5 degrees at 1 kHz, 24 at C4, 9.4 at 100 Hz (88.2 kHz),
-   * within half a degree of 90 from 0.035 to 0.465 of the rate, and both rows all-passes (size 1) */
+  /* rack-q9, the code reader's numbers to check a build with: FreqShift's first eight frames for a single 1 at +12 st;
+   * Comp VCA's gain over a step from 0.5 to 0.05 (inside, after the input's 0.98387); a single 0.5 into Phaser's four
+   * stages at +24 st, Res 50 %, both signs; Delay's taps at 120 BPM, Swing 100 %, once its swing has frozen, and a
+   * filtered echo with feedback */
   {
-    double worst = 0, low = 1e9, high = 0, at[3] = { 0 }, hz[3] = { 1000, 261.6256, 100 };
-    for (int k = -3; k < 40; k++) {
-      double f = k < 0 ? hz[k + 3] / 88200 : 0.035 * pow(1.07, k), m[32] = { 0 }, a, b, aa = 0, bb = 0, ab = 0;
-      if (f > 0.465) break;
-      for (int i = 0; i < 40000; i++) {
-        rk_quarter_turn(m, cos(2 * 3.14159265358979 * f * i), &a, &b);
-        if (i >= 20000) { aa += a * a; bb += b * b; ab += a * b; }
-      }
-      { double ang = acos(ab / sqrt(aa * bb)) * 180 / 3.14159265358979, size = sqrt(bb / aa);
-        if (k < 0) { at[k + 3] = ang; continue; }
-        if (fabs(ang - 90) > worst) worst = fabs(ang - 90);
-        if (size < low) low = size;
-        if (size > high) high = size; }
+    int n = 200000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    static const double fs[8] = { 0.000043, -0.002386, -0.020343, 0.096103, 0.215521, -0.400665, -0.335463, 0.152777 };
+    static const int vat[9] = { 0, 10, 88, 441, 8819, 8820, 9702, 17640, 52919 };
+    static const double vdb[9] = { -0.1785, -1.6569, -6.3858, -9.1742, -9.3196, -9.3192, -9.0004, -6.3613, -0.6820 };
+    static const double ph[2][6] = { { 0.350782, -0.080193, -0.255295, -0.229118, -0.110341, 0.008110 }, { -0.350782, 0.338612, -0.055355, 0.139269, 0.011802, 0.060418 } };
+    static const char *notes[9] = { "1/64 note", "1/16 note", "1/8 note", "1/8d note", "1/4t note", "1/4 note", "1/4d note", "1/2t note", "1/2 note" };
+    static const int tl[9] = { 2756, 11025, 22050, 33072, 29398, 44099, 66143, 58794, 88196 }, tr[9] = { 1406, 5622, 11244, 16677, 14914, 22082, 33072, 29398, 44099 };
+    double worst = 0; int taps = 0;
+    rack *r = with(88200, "FreqShift", "VFreqShifterS", "Pitch=+12 st;Amp=0 dB"); l[0] = rr[0] = 1;
+    rack_render(r, l, rr, NULL, NULL, ol, orr, 8);
+    for (int i = 0; i < 8; i++) worst = fmax(worst, fabs(ol[i] - fs[i]));
+    snprintf(what, sizeof what, "FreqShift +12 st, a single 1: the reader's eight frames within %.1e", worst);
+    check(worst < 2e-6, what); rack_free(r);
+    r = with(88200, "Comp VCA", "VCompressorFastS", "Threshold=-20 dB;Ratio=4;Attack=1 ms;Release=100 ms");
+    for (int i = 0; i < 60000; i++) l[i] = rr[i] = (float)((i < 8820 ? 0.5 : 0.05) / 0.98387);
+    rack_render(r, l, rr, NULL, NULL, ol, orr, 60000); worst = 0;
+    for (int k = 0; k < 9; k++) worst = fmax(worst, fabs(20 * log10(ol[vat[k]] / l[vat[k]]) - vdb[k]));
+    snprintf(what, sizeof what, "Comp VCA -20 dB, 4, 1 ms, 100 ms: the gain at the reader's nine frames within %.5f dB", worst);
+    check(worst < 1e-3, what); rack_free(r);
+    worst = 0;
+    for (int m = 0; m < 2; m++) {
+      r = with(88200, "Phaser", "VPhaser12", m ? "Mode=P4-;Pitch=+24 st;Res=50 %;Depth=0 st" : "Mode=P4+;Pitch=+24 st;Res=50 %;Depth=0 st");
+      memset(l, 0, 4 * 64); memset(rr, 0, 4 * 64); l[0] = (float)(0.5 / 0.98387);
+      rack_render(r, l, rr, NULL, NULL, ol, orr, 64);
+      for (int i = 0; i < 6; i++) worst = fmax(worst, fabs(ol[i] * 0.98387 - ph[m][i]));
+      rack_free(r);
     }
-    snprintf(what, sizeof what, "FreqShift's quarter turn as measured: %.2f / %.2f / %.2f degrees at 1 kHz / C4 / 100 Hz, within %.3f of 90 above, sizes %.4f to %.4f",
-             at[0], at[1], at[2], worst, low, high);
-    check(fabs(at[0] - 68.53) < 0.1 && fabs(at[1] - 23.99) < 0.1 && fabs(at[2] - 9.40) < 0.1 && worst < 0.5 && low > 0.999 && high < 1.001, what);
+    snprintf(what, sizeof what, "Phaser P4+ and P4-, +24 st, Res 50 %%: the reader's six frames within %.1e", worst);
+    check(worst < 2e-6, what);
+    for (int k = 0; k < 9; k++) {
+      char sets[200]; int at = 100000, fl = -1, fr = -1;
+      snprintf(sets, sizeof sets, "Time=%s;Sync=BPM;Feedback=0 %%;Swing=100 %%", notes[k]);
+      r = with(88200, "Delay", "VDelayStereo", sets); memset(l, 0, 4 * n); memset(rr, 0, 4 * n); l[at] = 1;
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = at; i < n; i++) { if (fl < 0 && fabsf(ol[i]) > 1e-3f) fl = i - at; if (fr < 0 && fabsf(orr[i]) > 1e-3f) fr = i - at; }
+      taps += fl == tl[k] && fr == tr[k];
+      rack_free(r);
+    }
+    snprintf(what, sizeof what, "Delay 1/64 to 1/2 note, Swing 100 %%: %d of 9 notes with both taps on the reader's frames", taps);
+    check(taps == 9, what);
+    r = with(88200, "Delay", "VDelayStereo", "Time=1/64 note;Sync=BPM;Feedback=50 %;Swing=100 %;LowCut=400 Hz;HighCut=4000 Hz");
+    memset(l, 0, 4 * n); memset(rr, 0, 4 * n); l[100000] = (float)(1 / 0.98387);
+    rack_render(r, l, rr, NULL, NULL, ol, orr, 120000);
+    { static const double want[8] = { 0.240984, 0.174462, 0.124624, 0.240984, 0.174462, 0.124624, 0.028640, 0.041603 };
+      double got[8] = { orr[101406], orr[101407], orr[101408], ol[102756], ol[102757], ol[102758], ol[105512], ol[105513] }; worst = 0;
+      for (int k = 0; k < 8; k++) worst = fmax(worst, fabs(got[k] * 0.98387 - want[k]));
+      snprintf(what, sizeof what, "Delay 1/64, Feedback 50 %%, cuts 400 Hz and 4 kHz: the reader's eight echo frames within %.1e", worst);
+      check(worst < 2e-6, what); }
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
   /* RingMod's Drive curve, as measured: softer than tanh (14 dB on a steady 0.2 gives 0.8187, tanh 0.7625), flat at
    * 0.9963 from 1.753 up; the wave at 0.5 carries it */
@@ -576,6 +597,41 @@ static void laws(void) {
     snprintf(what, sizeof what, "TinCanVerb: a left click first answers at frame 565 (%d) at 1/128 (%.5f), the right silent (%.1e)", first, at, right);
     check(first == 565 && fabs(at - 0.125 * 0.0625) < 1e-5 && right < 1e-9, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
+  /* the two ways of a level (rack-q8, the code reader's numbers to check a build with; theirs work 2^x out with a cubic,
+   * 0.014 dB at most) */
+  {
+    const rk_ctl amp = { "Amp", RK_DB, RT_AMP, RK_OFF_DB, 36, 0, NULL }, drv = { "Drive", RK_DB, RT_CUBE, 0, 50, 15, NULL },
+                 fsa = { "Amp", RK_DB, RT_CUBE, RK_OFF_DB, 18.0618f, 0, NULL };
+    const double ap[7] = { 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 1 }, adb[7] = { -57.01, -33.55, -18.97, 0.00, 18.05, 28.83, 36.00 };
+    const double bp[4] = { 0.12, 0.25, 0.5, 0.75 }, ddb[4] = { 13.79, 23.38, 35.51, 43.75 }, fp[4] = { 0.25, 0.375, 0.5, 0.75 }, fdb[4] = { -18.06, -7.50, 0.00, 10.57 };
+    double worst = 0;
+    for (int i = 0; i < 7; i++) worst = fmax(worst, fabs(rk_nat_of(&amp, ap[i]) - adb[i]));
+    for (int i = 0; i < 4; i++) worst = fmax(worst, fmax(fabs(rk_nat_of(&drv, bp[i]) - ddb[i]), fabs(rk_nat_of(&fsa, fp[i]) - fdb[i])));
+    snprintf(what, sizeof what, "levels: Gain's Amp at 7 places, Drive's and FreqShift's cubes at 4, each within 0.02 dB (%.3f); 0 dB at the middle (%.5f)",
+             worst, rk_pos_of(&amp, 0));
+    check(worst < 0.02 && fabs(rk_pos_of(&amp, 0) - 0.5) < 1e-5 && rk_nat_of(&amp, 0) <= RK_OFF_DB, what);
+  }
+  /* a slot adds its amount times its value to the place, not to the dB: -12 dB + 50 % of 0.4 = +2.79, 0 dB - 30 % of
+   * 0.5 = -11.11 */
+  {
+    rack *a = with(rate, "Gain", "VAmpGainS", "Amp=-12 dB;Amp_Mod0=50 %"), *b = with(rate, "Gain", "VAmpGainS", "Amp=0 dB;Amp_Mod0=-30 %");
+    rack_ctl c; rack_ctl_init(&c); c.nslots = 24; c.slot[0] = 0.4f; rack_set(a, &c); c.slot[0] = 0.5f; rack_set(b, &c);
+    double ga = through(a, rate, 1000), gb = through(b, rate, 1000);
+    snprintf(what, sizeof what, "Gain: a slot moves the place: -12 dB and 50 %% of 0.4 play at +2.79 (%.3f), 0 dB and -30 %% of 0.5 at -11.11 (%.3f)", ga, gb);
+    check(fabs(ga - 2.79) < 0.02 && fabs(gb + 11.11) < 0.02, what);
+    rack_free(a); rack_free(b);
+  }
+  /* Gain bends when loud: u / 8 held to -1..1, then 8 (y - y^3) */
+  {
+    int n = 4096; float *l = malloc(n * 4), *rr = malloc(n * 4), *ol = malloc(n * 4), *orr = malloc(n * 4);
+    rack *a = with(rate, "Gain", "VAmpGainS", "Amp=20 dB"), *b = with(rate, "Gain", "VAmpGainS", "Amp=36 dB");
+    for (int i = 0; i < n; i++) { l[i] = 0.5f; rr[i] = 0.05f; }
+    rack_render(a, l, rr, NULL, NULL, ol, orr, n); double x = ol[n - 1];
+    rack_render(b, l, rr, NULL, NULL, ol, orr, n); double y = orr[n - 1];
+    snprintf(what, sizeof what, "Gain: 0.5 at gain 10 comes out 3.04688 (%.5f), 0.05 at gain 63.1 2.6643 (%.5f)", x, y);
+    check(fabs(x - 3.04688) < 1e-4 && fabs(y - 2.6643) < 2e-4, what);
+    rack_free(a); rack_free(b); free(l); free(rr); free(ol); free(orr);
   }
 }
 

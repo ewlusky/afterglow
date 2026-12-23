@@ -24,8 +24,10 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   program in ROLI's LittleFoot VM. A change to the pad program that should change nothing it does (room made, a
   function rewritten) is held against the build before it: `python3 pad/same.py OLD.bin NEW.bin`. A Lightpad has
   7,200 bytes for program and heap; `sh pad/lfc/build.sh` says how many are taken.
-- `sh ipad/build.sh`, then the Node and browser tests listed in `ipad/README.md`. Page tests also run in WebKit on a
-  Mac in CI (`.github/workflows/ipad.yml`, job `webkit`): layouts must pass there, not only in Chromium.
+- `sh ipad/build.sh`, then the Node and browser tests listed in `ipad/README.md`. The page tests in WebKit on a Mac
+  (`.github/workflows/ipad.yml`, job `webkit`) run only when asked for by hand (Actions, "iPad apps", Run workflow):
+  the apps are native now and the owner needs no web versions, so the pages are what the native core is held against
+  and test builds, and a Mac is spent on how a page sits in Safari only when someone means to change that.
 - `sh apple/Core/test/run.sh plain` (also `asan`, `tsan`, `arm64`) and `sh apple/Core/tools/gen.sh --check` for the
   native core (the golden scripts, a pretend Lightpad and LUMI keyboard in `test/rolitest.c`, on Linux the Windows
   tool `tools/rolitap.c` before the same pretend ones in `test/tapsim.c`, and the pack reader against the pages' own

@@ -31,6 +31,10 @@ enum { RK_NUM,                 /* a bare number                                 
 enum { RT_LIN,                 /* a straight line in the natural unit */
        RT_LOG,                 /* a straight line in its logarithm (frequencies, times) */
        RT_DBOO,                /* dB with "-oo" at the very bottom */
+       RT_AMP,                 /* a level, gain = 2^x - c with x straight on the way (c 0.016367754: "-oo" when lo is
+                                  RK_OFF_DB); the original's own way for Gain's Amp and others (rack-q8, way A) */
+       RT_CUBE,                /* a level, gain = x^3 with x straight on the way (x 0 when lo is RK_OFF_DB); Drive,
+                                  BitCrusher, FreqShift, RingMod and Filter Mod's levels (rack-q8, way B) */
        RT_STEP,                /* whole steps from lo to hi (switches, lists, counts) */
        RT_NOTES };             /* the list of note lengths between lo and hi */
 
@@ -77,8 +81,6 @@ double rk_pos_of(const rk_ctl *c, double nat);      /* where a natural value sta
 double rk_nat_of(const rk_ctl *c, double pos);
 int rk_text_value(const rk_ctl *c, const char *s, const char *e, float *out);   /* 1 = read */
 const rk_fx *rk_kind(int i);
-/* x, and x a quarter turn ahead, from two rows of all-passes (rack_mod.c); m is 33 doubles of memory, silent at first */
-void rk_quarter_turn(double *m, double x, double *same, double *ahead);
 #define RK_KINDS 29
 
 /* the kinds (each in its family's file) */
