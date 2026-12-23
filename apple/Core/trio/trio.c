@@ -747,9 +747,13 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
       v->ffm[p] = (float)ffm_hz(V[q ? P_Filt2Fm3 : P_Filt1Fm3]);
       /* LAW width (statement 29, `route/spread -100, -50, 50, 100`, path 1 and path 2 side by side: theirs L and R
        * within 0.4 dB of this): Width spreads the two paths, a straight pan of each about the middle, path 1 to the
-       * left as it rises (Width w: path 1 L x (1 + w), R x (1 - w), path 2 the other way), side by side only (the
-       * manual's words; in 1>2 and 2>1 a guess) */
-      { double w = (V[P_FiltRouting] < 1.5 ? tr_clamp(V[P_FiltSpread], -1, 1) : 0) * (p ? -1 : 1);
+       * left as it rises (Width w: path 1 L x (1 + w), R x (1 - w), path 2 the other way). LAW width in a row: the
+       * same when one path feeds the other (the manual says side by side only). A real drum in 1>2 whose path 1 is
+       * not heard, Width below zero, leans left by 3.47 dB in the original (fully alike, L and R the same wave): Width
+       * on path 2 and its Pan give exactly that, where centred gave 0.54 dB the other way; two more in 1>2 that were
+       * mono in ours have the original's side-to-middle (-10.7 against -10.9 dB, -17.2 against -16.0). Over the 11
+       * judged sounds it moves: checks 207 -> 213 of 286 */
+      { double w = tr_clamp(V[P_FiltSpread], -1, 1) * (p ? -1 : 1);
         v->gl[p] = (float)(1 + w); v->gr[p] = (float)(1 - w); }
       v->dry[p] = fader(V[p ? P_Mix2Dry : P_Mix1Dry]); v->wet[p] = fader(V[p ? P_Mix2Wet : P_Mix1Wet]);
       v->toB[p] = (float)tr_clamp(V[p ? P_Mix2Route : P_Mix1Route], 0, 1);

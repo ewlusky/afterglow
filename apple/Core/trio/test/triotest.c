@@ -38,6 +38,12 @@ static void check(int ok, const char *what, const char *law, double got) {
   printf("%s %-58s %-34s (%.4g)\n", ok ? "ok  " : "FAIL", what, law, got);
 }
 
+/* a value as the file writes it: '>' as "&gt;" (the routings 1>2 and 2>1) */
+static const char *esc(const char *v, size_t len) {
+  static char b[2][128]; static int k; char *o = b[k ^= 1]; size_t n = 0;
+  for (size_t i = 0; i < len && v[i] && n + 5 < sizeof b[0]; i++) { if (v[i] == '>') { memcpy(o + n, "&gt;", 4); n += 4; } else o[n++] = v[i]; }
+  o[n] = 0; return o;
+}
 /* a preset: the base with some values changed, "Name=value;Name=value" */
 static char *preset(const char *changes) {
   static char xml[16384]; size_t n = 0;
@@ -50,13 +56,13 @@ static char *preset(const char *changes) {
       if (len > ln && !strncmp(c, BASE[i][0], ln) && c[ln] == '=') { snprintf(mine, sizeof mine, "%.*s", (int)(len - ln - 1), c + ln + 1); v = mine; break; }
       c = e ? e + 1 : 0;
     }
-    n += (size_t)snprintf(xml + n, sizeof xml - n, "  <SynthParamTuple name=\"%s\" val=\"%s\" />\n", BASE[i][0], v);
+    n += (size_t)snprintf(xml + n, sizeof xml - n, "  <SynthParamTuple name=\"%s\" val=\"%s\" />\n", BASE[i][0], esc(v, strlen(v)));
   }
   for (const char *c = changes; c && *c; ) {             /* a change of a name the base lacks (slots, Maths, ramp) is added */
     const char *e = strchr(c, ';'), *q = strchr(c, '='); size_t len = e ? (size_t)(e - c) : strlen(c); int known = 0;
     if (q && q < c + len) {
       for (int i = 0; i < NBASE; i++) if (strlen(BASE[i][0]) == (size_t)(q - c) && !strncmp(c, BASE[i][0], (size_t)(q - c))) known = 1;
-      if (!known) n += (size_t)snprintf(xml + n, sizeof xml - n, "  <SynthParamTuple name=\"%.*s\" val=\"%.*s\" />\n", (int)(q - c), c, (int)(len - (size_t)(q - c) - 1), q + 1);
+      if (!known) n += (size_t)snprintf(xml + n, sizeof xml - n, "  <SynthParamTuple name=\"%.*s\" val=\"%s\" />\n", (int)(q - c), c, esc(q + 1, len - (size_t)(q - c) - 1));
     }
     c = e ? e + 1 : 0;
   }
@@ -65,8 +71,10 @@ static char *preset(const char *changes) {
 }
 
 /* one note (channel 2, key, full strike) from `on` to `off` seconds, rendered for `secs`, the left side */
+static float *right;                       /* the right side of the last play */
 static float *play(const char *changes, int key, double on, double off, double secs, int *unknown) {
   static float out[MAXN], r[MAXN];
+  right = r;
   const char *xml = preset(changes); trio *t = trio_new(RATE); int n = (int)(secs * RATE), at = 0, a = (int)(on * RATE), b = (int)(off * RATE);
   if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the preset did not load: %s\n", changes); exit(1); }
   if (unknown) *unknown = trio_unknown(t);
@@ -257,7 +265,11 @@ int main(void) {
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Scale=1/16 hm;Osc1Key=0 %;Osc1Beat=-6.35 Hz", 60, 0.1, 2.9, 3.0, 0); out100 = part(x, 10, 1.5, 10);
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Scale=1/16 hm;Osc1Key=0 %;Osc1Beat=-26.35 Hz", 60, 0.1, 2.9, 3.0, 0);
       d = db(part(x, 10, 1.5, 10) + 1e-12, out100);
-      check(d < -40, "an oscillator whose pitch lands below 0 Hz stands still: no 10 Hz (dB under +10 Hz)", "LAW floor", d); }
+      check(d < -40, "an oscillator whose pitch lands below 0 Hz stands still: no 10 Hz (dB under +10 Hz)", "LAW floor", d);
+      /* LAW width in a row: 1>2, only path 2 heard, Width -50 %: path 2 goes L x 1.5, R x 0.5 (9.54 dB) */
+      x = play("FiltRouting=1>2;FiltSpread=-50 %;Mix1Wet=0 %;Mix1Dry=0 %;Mix2Wet=100 %", 69, 0.1, 1.5, 2.0, 0);
+      d = db(part(x, A4, 0.8, 40), part(right, A4, 0.8, 40));
+      check(fabs(d - 9.54) < 0.05, "Width -50 % with path 1 into path 2: path 2 leans left by 9.54 dB", "LAW width in a row", d); }
     { static const double want[5] = { 0.49996, 0.99968, 1.99744, 3.97960, 7.83865 }; double worst = 0;    /* the reader's numbers, x 2 for our unit */
       for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(tr_comb_P(0.05 * (1 << i) * 0.5) / 0.05 - want[i]));
       check(worst < 0.00001, "the amp's bend gives the code reader's numbers", "LAW amp bend", worst); }
