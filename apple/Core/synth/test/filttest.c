@@ -54,7 +54,8 @@ static void run(alone *a, const float *x, float *y, int n)
     filt *f = &a->f;
     const float *in = x + i;
     float *out = y + i;
-    filt_run(&f, 1, a->type, &in, &out, n - i < FILT_MOST ? n - i : FILT_MOST, i, &a->g, &a->c, a->cut);
+    const filt_set *set = &a->c;
+    filt_run(&f, 1, a->type, &in, &out, n - i < FILT_MOST ? n - i : FILT_MOST, i, &a->g, &set, a->cut);
   }
 }
 
@@ -261,28 +262,31 @@ static void beside(void)
   enum { M = 4000 };
   static float x[FILT_LANES][M], y[FILT_LANES][M], z[M];
   static const double CUT[] = { 300, 20000, 4000, 9000 }, KEY[] = { 0.0004, 0.031, 0.11, 0.0021 }, LOUD[] = { 1e-4, 1, 3, 0.2 };
+  static const double RES[2][FILT_LANES] = { { 0.6, 0.1, 0.9, 0.3 }, { 1, 0.5, 0.98, 1 } }, DRIVE[] = { 24, 0, 36, 9 };
   int same = 1;
   for (int t = 0; t < COUNT(TYPES); t++) for (int r = 0; r < 2; r++) for (int moving = 0; moving < 2; moving++) {
     alone a[FILT_LANES];
     filt *f[FILT_LANES];
     osc_line g[FILT_LANES];
+    const filt_set *set[FILT_LANES];
     for (int v = 0; v < FILT_LANES; v++) {
-      a[v] = part(TYPES[t].type, CUT[v], r ? 1 : 0.6, 24, 96000);
+      a[v] = part(TYPES[t].type, CUT[v], RES[r][v], DRIVE[v], 96000);
+      if (moving) { a[v].c.k.d = 1e-5 * v; a[v].c.in.d = a[v].c.in.from * (2 - v) * 1e-4; a[v].c.out.d = 1e-5 * (v - 1); }
       a[v].f.dice = 77u * (uint32_t)v + 1;
       a[v].g.d = moving ? a[v].g.from * (v - 1.5) * 1e-4 : 0;
       for (int i = 0; i < M; i++) x[v][i] = (float)(LOUD[v] * saw(i * KEY[v]));
-      f[v] = &a[v].f; g[v] = a[v].g;
+      f[v] = &a[v].f; g[v] = a[v].g; set[v] = &a[v].c;
     }
     const alone from[FILT_LANES] = { a[0], a[1], a[2], a[3] };
     for (int i = 0, n; i < M; i += n) {
       n = 1 + i * 7 % FILT_MOST; if (n > M - i) n = M - i;
       const float *in[] = { x[0] + i, x[1] + i, x[2] + i, x[3] + i };
       float *out[] = { y[0] + i, y[1] + i, y[2] + i, y[3] + i };
-      filt_run(f, FILT_LANES, a[0].type, in, out, n, i, g, &a[0].c, a[0].cut);
+      filt_run(f, FILT_LANES, a[0].type, in, out, n, i, g, set, a[0].cut);
     }
     for (int v = 0; v < FILT_LANES; v++) {
       alone o = from[v];
-      for (int i = 0; i < M; i += 50) { filt *one = &o.f; const float *in = x[v] + i; float *out = z + i; filt_run(&one, 1, o.type, &in, &out, 50, i, &o.g, &o.c, o.cut); }
+      for (int i = 0; i < M; i += 50) { filt *one = &o.f; const float *in = x[v] + i; float *out = z + i; const filt_set *its = &o.c; filt_run(&one, 1, o.type, &in, &out, 50, i, &o.g, &its, o.cut); }
       if (memcmp(z, y[v], sizeof z) || memcmp(&o.f, &a[v].f, sizeof(filt))) { same = 0; printf("     %s: voice %d is another beside others\n", TYPES[t].name, v); }
     }
   }

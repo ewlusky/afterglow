@@ -2,15 +2,16 @@
 
 A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (AUv3) for AUM, GarageBand, Logic and other
 hosts. A finger or a host's note goes through the plug-in to the core and is heard: two oscillators (sine, triangle, saw,
-pulse, each with its pitch, width and level), a sub and noise, through a filter with drive, under one envelope. More
-envelopes, modulation and effects come next, each into a place that is already tested. Nothing here has run on a real iPhone or iPad, or in a real host.
+pulse, each with its pitch, width and level), a sub and noise, through a filter with drive, under an envelope; and what
+moves them: a second envelope, two LFOs, the finger's own strike, press, slide and lift, four macros, over 32 routes.
+Effects come next, into a place that is already tested. Nothing here has run on a real iPhone or iPad, or in a real host.
 
 | Folder | What |
 |---|---|
 | `../Core/synth/` | **SynthCore**, the synth in plain C: up to 16 voices, MPE, no lock, no memory asked for and no system call while it plays, and its own maths, so the same source makes the same sound to the last bit on every chip. `include/synthcore.h` is its whole face and says who may call what. |
 | `../Core/synth/synth_params.json` | The one list of parameters. `node apple/Core/synth/tools/gen_params.mjs` makes the C tables from it. |
 | `AU/` | The one C function where Apple's audio meets the core. All that runs on the audio thread. |
-| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthAudioUnit`, `SynthHost` (the app's own sound), `SynthView` (the proof screen). |
+| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthAudioUnit`, `SynthHost` (the app's own sound), `SynthView` (the proof screen). |
 | `Extension/`, `App/` | The plug-in, and the app that carries it. |
 | `targets.yml` | Their Xcode targets, which `../project.yml` includes. |
 
@@ -23,6 +24,8 @@ A person's projects and patches hold on to these, so they never change:
   generator refuses to give a number again, move a key, narrow a range or put a choice between two others. One that goes
   is written down under `retired`. Until a first build has reached anyone, a line may still be taken out of
   `synth_params.ids` by hand.
+- **A source's and a target's key** (`press`, `filter1.cutoff`), and a target's unit and its own limits. The same ledger
+  keeps them. Their places in the list are nobody's: a patch names them.
 - **A value is the thing itself**: decibels, seconds, semitones; in a patch a choice is written by its name. A share of
   the range (0 to 1) would sound different in old projects the day a range grows.
 - **The plug-in's component**, `aumu syn1 EvLu`.
@@ -87,11 +90,52 @@ Four voices go through the filter side by side, in the processor's own vectors (
 never be able to tell which others lie beside it, or a render cut elsewhere would sound different in the last bit: so
 nothing in there may depend on another number of the same vector, and `beside` in the test looks at that.
 
+## The modulation
+
+A route takes a source to a target, as deep as it says, in the target's own unit: a finger's press opens the filter by up
+to 2.5 octaves. A second source may stand by the first and is multiplied with it: LFO 1 moves the pitch by half a
+semitone, by the press. The sources: both envelopes, both LFOs, strike, lift, press, slide, bend, key, dice (another throw
+for every note), the wheel and the four macros. The targets: pitch, level and pan of the whole voice; pitch, width and level of
+each oscillator; the levels of the sub and the noise; cutoff, resonance and drive; the rate of each LFO. What was decided,
+and why:
+
+- **A depth is never a share of anything.** "2.5 octaves" stays 2.5 octaves when a knob's range grows. For the same reason a target
+  has limits of its own, which are not the knob's. Routes are added up first, and only the sum is kept within the limits.
+- **The routes belong to the patch and are no parameters of a host's.** A host's list of 32 times six more knobs helps nobody
+  and could never change again. What a host automates is the four macros.
+- **One-sided or two-sided is written into every route**, so that no list of defaults has to be remembered. A slide read
+  two-sided rests at 64, where controllers rest, at exactly nothing.
+- **After the lift a finger's press and slide stay where they were.** What the finger does next belongs to its next note.
+- **Everything moves in lines of 32 frames** (0.7 ms at 48 kHz), whose ends lie in the same places however a render is cut.
+  A route that is made or taken away while notes sound comes and goes over 24 of them, 16 ms.
+- With no route at all the sound is what it was before there were any, to the last bit.
+
+`test/modtest.c` has the twelve marks, set before there was any modulation to measure, and more checks beside them. The ones one
+hears:
+
+| | mark | measured |
+|---|---|---|
+| a route against the knob moved by hand, what is left of the sound, 13 targets | -100 dB | -126 |
+| two routes that cancel, one of them alone far over the target's end | -100 dB | nothing is left |
+| a source against what the book says | 0.002 | 0.000000 |
+| the LFOs' rate, 0.01 to 40 Hz | 0.01 % | 0.0004 % |
+| the shapes at 5 Hz, and a sine at 40 Hz | 1 % | 0.33, 0.41 % |
+| the biggest step when a route is made, unmade or turned under a note, against the sounds on the way | 1.5 | 1.45 |
+| what sixteen notes take with sixteen routes, against the same without | 1.4 times | 1.1 to 1.3 |
+
+Two marks were put right after measuring, and the test says so. An envelope drawn in lines of 0.7 ms cuts its corners: a
+fall of 100 ms is within 2 %, one of 20 ms within 5 %, and every moment is within 1 % of what the curve on paper is less
+than a line away. And a step is held against the sounds on the way, not only those at both ends, because a resonance that
+passes an overtone is louder there.
+
+A new source or target goes into `synth_params.json`; `sources` or `stands` in `synth.c` gives it its meaning.
+
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
-  oscillators, the filter, and `golden.txt`, a script of notes, bends, automation and settings that every build must play to the last
-  bit.
+  oscillators, the filter, the modulation, and `golden.txt`, a script of notes, bends, automation, settings and routes that
+  every build must play to the last bit.
+- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, on the real core.
 - `Synth/KitTests/` on a Mac (`xcodebuild test -scheme SynthApp`): the same script through the Audio Unit's render block
   with everything in the host's own list, a project saved and opened again at another rate, and the plug-in found and run
   by iOS in its own process, played and saved.
@@ -106,7 +150,8 @@ MIDI does, is told to the tree from outside the audio thread: `SynthAudioUnit.ca
 
 ## Not there yet
 
-Pressure and slide are heard by the core and move nothing until there is a modulation matrix. MPE is the usual lower zone
+An LFO in a host's tempo, a delay before an envelope, curves for a route, a route to an envelope's times: each can come
+later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. The app takes no MIDI of its own (Core MIDI), does not play in
 the background, keeps no patches and has no icon. Apple's `auval`, the check a Mac host makes before it opens a plug-in,

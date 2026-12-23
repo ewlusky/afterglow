@@ -47,7 +47,7 @@ static void spectrum(const float *x)
   for (int i = 0; i < N / 2; i++) mag[i] = hypot(re[i], im[i]);
 }
 /* a tone's height from its bins' power, for a tone that lies between two of them */
-static double height(double bin)
+__attribute__((unused)) static double height(double bin)
 {
   static double flat;
   if (!flat) {                  /* (what a tone of height 1 comes to, wherever it lies) */

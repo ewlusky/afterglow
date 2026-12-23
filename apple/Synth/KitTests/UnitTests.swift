@@ -130,6 +130,11 @@ final class UnitTests: XCTestCase {
         let f = line.split(separator: " ").map(String.init)
         switch f[0] {
         case "p": rig.unit.engine.set(UInt32(f[1])!, Float(f[2])!)
+        case "w":
+          let route = SynthSource.named(f[2]).map {
+            SynthRoute($0, bothWays: f[3] == "2", by: SynthSource.named(f[4]), byBothWays: f[5] == "2", to: SynthTarget.named(f[6])!, depth: Float(f[7])!)
+          }
+          rig.unit.set(route, at: Int(f[1])!)
         case "m":
           let status = UInt8(f[2], radix: 16)!, two = status & 0xF0 == 0xC0 || status & 0xF0 == 0xD0
           let bytes = [status, UInt8(f[3], radix: 16)!] + (two ? [] : [UInt8(f[4], radix: 16)!])
@@ -165,7 +170,8 @@ final class UnitTests: XCTestCase {
   /// A project is saved, and opened again in a host that runs at another rate, which it may say before or after.
   func testAProjectComesBack() throws {
     let first = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
-    let patch = SynthPatch(name: "Halfway", values: SynthParam.all.map { $0.turn(0.5) })
+    var patch = SynthPatch(name: "Halfway", values: SynthParam.all.map { $0.turn(0.5) })
+    patch.routes[4] = try route("lfo1", bothWays: true, by: "press", to: "voice.pitch", depth: 0.5)
     first.patch = patch
     for p in SynthParam.all { XCTAssertEqual(first.parameterTree?.parameter(withAddress: AUParameterAddress(p.id))?.value, patch.values[p.index], p.key) }
     // (a host writes it into a file of its own)
@@ -193,6 +199,39 @@ final class UnitTests: XCTestCase {
     XCTAssertEqual(unit.engine.values, patch.values)
     unit.fullState = ["synth-patch": Data("no patch".utf8)]
     XCTAssertEqual(unit.engine.values, patch.values)
+  }
+
+  private func route(_ from: String, bothWays: Bool = false, by: String? = nil, to: String, depth: Float) throws -> SynthRoute {
+    SynthRoute(try XCTUnwrap(SynthSource.named(from)), bothWays: bothWays, by: by.flatMap(SynthSource.named), to: try XCTUnwrap(SynthTarget.named(to)), depth: depth)
+  }
+
+  /// A route made on the screen is heard, the host is told that its project is no longer as it was saved, and a screen
+  /// that is open shows the routes of a project the host opens.
+  func testRoutesByHandAndByAProject() throws {
+    let rig = try Rig()
+    let screen = SynthModel(unit: rig.unit)
+    XCTAssertEqual(screen.routes, SynthRoute.none)
+    rig.midi([0x90, 69, 100])
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01)
+    let empty = try XCTUnwrap(rig.unit.fullState)
+
+    let told = expectation(description: "the host is told")
+    told.assertForOverFulfill = false
+    let watch = rig.unit.observe(\.allParameterValues) { _, _ in told.fulfill() }
+    let quiet = try route("key", to: "voice.level", depth: -200)   // (A4 is 0.575 of the keys: 115 % less than its 100 %)
+    screen.set(quiet, at: 2)
+    wait(for: [told], timeout: 5)
+    watch.invalidate()
+    XCTAssertEqual(screen.routes?[2], quiet)
+    XCTAssertEqual(rig.unit.patch.routes[2], quiet)
+    _ = rig.loudest(4096)
+    XCTAssertLessThan(rig.loudest(4096), 1e-4, "the held note is routed to silence")
+
+    rig.unit.fullState = empty
+    _ = rig.loudest(4096)
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01, "and is back with the project")
+    XCTAssertEqual(rig.unit.engine.routes, SynthRoute.none)
+    wait(for: [expectation(for: NSPredicate { _, _ in screen.routes == SynthRoute.none }, evaluatedWith: nil)], timeout: 30)
   }
 
   func testAHostsQuietAndItsOddBuffers() throws {

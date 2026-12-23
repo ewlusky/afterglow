@@ -1,7 +1,7 @@
 #!/bin/sh
 # SynthCore's tests (synthtest.c says what each looks at). SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 #   sh apple/Core/synth/test/run.sh            the bench, the script (golden.txt), the oscillators (osctest.c), the filter
-#                                              (filttest.c), threads, the parameters' generator
+#                                              (filttest.c), the modulation (modtest.c), threads, the parameters' generator
 #   sh apple/Core/synth/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/synth/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/synth/test/run.sh arm64      the bench and the script built for arm64 Linux and run in qemu
@@ -35,6 +35,8 @@ $CC $FLAGS -o "$out/synthtest" "$here/synthtest.c" "$out/synth.o" "$out/synth_pa
 $CC $FLAGS -o "$out/osctest" "$here/osctest.c" "$out/synth.o" "$out/synth_params.o" -lm
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$out/filttest" "$here/filttest.c" "$out/synth.o" "$out/synth_params.o" -lm
+# shellcheck disable=SC2086
+$CC $FLAGS -o "$out/modtest" "$here/modtest.c" "$out/synth.o" "$out/synth_params.o" -lm
 T="$RUN $out/synthtest"
 fails=0
 if [ "$kind" != tsan ]; then
@@ -48,6 +50,8 @@ if [ "$kind" != tsan ] && [ "$kind" != arm64 ]; then
   "$out/osctest" || fails=$((fails + 1))
   # shellcheck disable=SC2086
   "$out/filttest" $slow || fails=$((fails + 1))
+  # shellcheck disable=SC2086
+  "$out/modtest" $slow || fails=$((fails + 1))
 fi
 if [ "$kind" != arm64 ]; then $T threads "${SYNTH_THREAD_SECS:-3}" || fails=$((fails + 1)); fi
 if [ "$kind" = plain ]; then
