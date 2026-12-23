@@ -226,7 +226,7 @@ typedef struct {
   double lastinc;               /* the pitch it last started a note at, turns a step (LAW sub late) */
   double ar, mr;                /* the release times the last look before key-up read (LAW_REL_HOLD) */
   float lc, lca, fca;
-  float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, drift0, vpos, eux, euy; int driftk; unsigned driftx;
+  float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, drift0, vpos, eux, euy; int driftk, first; unsigned driftx;      /* first: voice 1 of the pool (kept in any copy of the voice) */
   int tcset;
   /* the sound */
   so_unit mu[SO_STACK], su[SO_STACK][4];
@@ -495,7 +495,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   sv[S_PITCH] = (float)((v->keynow - 60) / 12);
   { int k = v->key < 0 ? 0 : v->key > 127 ? 127 : v->key; sv[S_KEYZONE1] = pt->zone[0][k]; sv[S_KEYZONE2] = pt->zone[1][k]; sv[S_SCALENOTE] = (float)(k % 12) / 12; }
   sv[S_RAND1] = v->rand1; sv[S_RAND2] = v->rand2; sv[S_NOISE1] = so_rnd1(&v->rng); sv[S_NOISE2] = 0.5f * (so_rnd1(&v->rng) + so_rnd1(&v->rng));
-  sv[S_DRIFT] = v->drift = drift_at(v, s->time - (v == s->v ? 0 : LAW_DRIFT_LAG));
+  sv[S_DRIFT] = v->drift = drift_at(v, s->time - (v->first ? 0 : LAW_DRIFT_LAG));
   sv[S_VOICE1] = sv[S_VOICE2] = v->vpos; sv[S_ALT1] = v->alt1; sv[S_ALT2] = v->alt2;
   { int n; groups(s, &n); float u = n > 1 ? -1 + 2.f * v->uni / (n - 1) : 0; sv[S_UNISON1] = u;
     int j = v->uni; float w = n > 1 ? (float)((j + 1) / 2) / (float)(n / 2 > 0 ? n / 2 : 1) : 0; sv[S_UNISON2] = (j & 1) ? w : -w; }      /* LAW unison: the second order, from the middle outward */
@@ -723,7 +723,7 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
 /* a voice that has never sounded: its own random numbers, and oscillators that have been running for ever */
 static void voice_blank(solo *s, int i) {
   so_voice *v = &s->v[i];
-  memset(v, 0, sizeof *v);
+  memset(v, 0, sizeof *v); v->first = i == 0;
   v->rng = so_hash((unsigned)i, 77) | 1; v->vseed = so_hash((unsigned)i, s->vmseed); lfo_init(&v->lfo);
   for (int e = 0; e < SO_STACK; e++) {      /* LAW start (q2 statement 9): one place a part, its main wave's and its subs', */
     double p = turn((i == 0 ? 0.4224 : 0.8422) + 0.2 * e);      /* 0.4224 of a turn on voice 1, 0.8422 on the others, each part 0.2 on */
@@ -799,7 +799,7 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
       unsigned a = v->rng, b = v->vseed; so_lfo keepl = v->lfo; so_unit mu[SO_STACK], su[SO_STACK][4];
       so_filt keep = v->filt; float lc = v->lc; double li = v->lastinc;     /* LAW thump: a voice's filter is never cleared between its notes, so only its first note thumps (group thump: "silent twice") */
       memcpy(mu, v->mu, sizeof mu); memcpy(su, v->su, sizeof su);
-      memset(v, 0, sizeof *v); v->rng = a; v->vseed = b; v->lfo = keepl; memcpy(v->mu, mu, sizeof mu); memcpy(v->su, su, sizeof su);
+      int first = v->first; memset(v, 0, sizeof *v); v->first = first; v->rng = a; v->vseed = b; v->lfo = keepl; memcpy(v->mu, mu, sizeof mu); memcpy(v->su, su, sizeof su);
       v->filt = keep; v->lc = lc; v->lastinc = li;
       v->fresh = 1; v->vel = vel; v->velq = 0; v->latl = LAW_LFO_LATE / SO_CTL;
       if (pt->base[P_PhaseReset] != 0) {                 /* LAW start (q2 statement 8): the main waves from the top of their turn; the subs */
