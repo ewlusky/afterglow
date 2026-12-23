@@ -64,7 +64,7 @@ final class UnitTests: XCTestCase {
     for p in SynthParam.all {
       let found = try XCTUnwrap(tree.parameter(withAddress: AUParameterAddress(p.id)), p.key)
       XCTAssertEqual(found.keyPath, p.key, "the name a host's project keeps")
-      XCTAssertEqual(found.displayName, p.name)
+      XCTAssertEqual(found.displayName, p.fullName)
       XCTAssertEqual(found.minValue...found.maxValue, p.range, p.key)
       XCTAssertEqual(found.value, p.start, p.key)
       XCTAssertEqual(found.valueStrings ?? [], p.choices, p.key)

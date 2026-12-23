@@ -62,9 +62,17 @@ public final class GlowStage {
     /// has none, or the clock stands.
     public var bar = 0
     /// A first take, once REC has said that it is to close: the bars it will have. It runs on to that bar line.
-    /// 0: REC has not come yet. It then closes on the bar line nearest to where REC comes; left alone it closes by
-    /// itself, after 8 bars when it is the stage's first loop, else after eight times the first loop's bars.
+    /// 0: REC has not come yet (`closesNow` says what it would be, `closesAlone` where it ends left alone).
     public var closesAt = 0
+    /// A first take: the bars it would have if REC came now. The stage's first loop closes on the bar line nearest
+    /// to where REC comes (1 ... 8), every later one on the first loop's bars or 2, 4 or 8 times as many, the
+    /// nearest; a take that is already past that closes at once. Equal to `closesAt` once REC has come. 0: no
+    /// first take is being laid here. (It moves on with the take, once a bar at most, so it stays in the picture
+    /// that stands.)
+    public var closesNow = 0
+    /// A first take left alone closes by itself at the end of this bar: 8 when it is the stage's first loop, else
+    /// eight times the first loop's bars. 0: no first take is being laid here.
+    public var closesAlone = 0
 
     /// Bars still to come after the one it is in before a first take closes; nil while that is not decided, and
     /// for anything but a first take.
@@ -74,17 +82,19 @@ public final class GlowStage {
     public func barsLeft(in bar: Int) -> Int? { state == .recording && closesAt > 0 ? max(0, closesAt - bar) : nil }
   }
 
-  /// REC came for one track while another one's loop was being laid. The engine lays one loop at a time: it closes
-  /// the one that runs and starts nothing, so REC is to be pressed once more for the track that asked.
+  /// REC came for one track while another one's loop was being laid: the engine hands over. What is being laid
+  /// closes as REC closes it (a first take on its bar line, `closing`'s `Loop.closesAt`; a layer on the next bar
+  /// line), and the take of the track that asked begins there, with no second press. REC once more for the track
+  /// that asked calls the hand-over off. (A count-in is not handed over: it moves to the track that asked at once.)
   public struct Next: Equatable {
-    /// The track that was being laid.
+    /// The track that is being laid.
     public let closing: Int
-    /// The track REC was pressed for.
+    /// The track REC was pressed for: its take begins where `closing`'s closes.
     public let asked: Int
-    /// What it was that REC closed: a count-in (`armed`: called off, no loop came of it), a first take, a layer.
+    /// What is being laid on `closing`: a first take (`recording`) or a layer (`layering`).
     public let was: LoopState
-    /// `closing` is no longer being laid: REC now starts `asked`'s. A first take runs on to its bar line before
-    /// this is true (`closing`'s loop says how many bars are left).
+    /// Always false. (Before the engine handed over by itself, REC had to be pressed again once `closing` had
+    /// closed, and this said that it had. Now the picture's `next` is nil from that moment: the other take runs.)
     public var closed = false
 
     public init(closing: Int, asked: Int, was: LoopState, closed: Bool = false) {
@@ -146,9 +156,11 @@ public final class GlowStage {
     /// The track of the note a person played last, on an instrument or on the screen; -1: nobody has played yet.
     /// (What the engine plays by itself, a loop that goes round or an arp, is nobody's.)
     public var playedLast = -1
-    /// REC was pressed for one track while another was being laid; nil when that is not so, and some seconds
-    /// (`GlowStage.nextStays`) after the one that was laid has closed.
+    /// REC was pressed for one track while another is being laid, and the engine hands over when that one closes;
+    /// nil when no hand-over waits.
     public var next: Next?
+    /// The first loop's bars: every loop goes round in that many, or 2, 4 or 8 times as many. 0: no loop yet.
+    public var firstBars = 0
     public var tempo = 100.0
     public var click = 0
     /// What the player last said, for a few seconds.
@@ -246,8 +258,6 @@ public final class GlowStage {
   /// The touch layout a person chose for each seat's surface on the screen (GlowTouch's number), -1: the one that
   /// suits the seat's sound.
   public private(set) var layouts: [Int]
-  /// How long `Picture.next` stays after the loop that was being laid has closed, in seconds.
-  public var nextStays = 8.0
   /// A track's sound when it is a pack's: the pack sound's id (GlowPackSound.id), "" for a built-in one. The app
   /// that has the library decodes these after a launch and gives each to `setSound` again.
   public private(set) var packSounds: [String]
@@ -265,15 +275,8 @@ public final class GlowStage {
   private var saidText = ""
   private var saidNow = (code: 0, argument: 0)
   private var saidAt = Date.distantPast
-  /// The track being laid and every track's loop, as the newest picture had them.
+  /// The track being laid, as the newest picture had it.
   private var laying = -1
-  private var states = [LoopState](repeating: .empty, count: GlowStage.tracks)
-  /// REC for another track than the one being laid: until the engine has answered it (`askedAt`: what it had said
-  /// by then), and from then on (`nextClosedAt`: when the one that was laid was first seen closed).
-  private var asked: Next?
-  private var askedAt = 0
-  private var next: Next?
-  private var nextClosedAt: Date?
   /// The seats' surfaces on the screen as touch layouts, each made when it is first asked for.
   private var glass = [GlowTouch?](repeating: nil, count: Seat.allCases.count)
 
@@ -503,16 +506,13 @@ public final class GlowStage {
 
   // MARK: the loops
 
-  /// REC for a track: its loop is laid (after a bar of count-in, unless the click is off), or a layer over it; a
-  /// recording that runs, on any track, closes instead, and nothing starts: the engine lays one loop at a time.
-  /// When it was another track's that ran, the picture says so (`Picture.next`) until REC is pressed again.
+  /// REC for a track: its loop is laid (after a bar of count-in, unless the click is off), or a layer over it; for
+  /// the track that is being laid, that closes (a first take on its bar line). The engine lays one loop at a time,
+  /// so REC for another track than the one being laid hands over: the one that runs closes as REC closes it (a
+  /// layer on the next bar line) and this track's take begins there, by itself (`Picture.next` while that waits).
+  /// REC once more for this track before then calls the hand-over off. A count-in moves to this track at once.
   public func record(track: Int) {
-    let t = max(0, min(GlowStage.tracks - 1, track))
-    next = nil
-    nextClosedAt = nil
-    asked = laying >= 0 && laying != t ? Next(closing: laying, asked: t, was: states[laying]) : nil
-    askedAt = saidCount
-    engine.post(.screen, Event.record, t, 0)
+    engine.post(.screen, Event.record, max(0, min(GlowStage.tracks - 1, track)), 0)
   }
 
   /// The track one REC button for the whole stage means: the one being laid (REC closes it), else the one a person
@@ -531,19 +531,12 @@ public final class GlowStage {
   }
 
   /// The layer being laid is called off, or the last one taken off.
-  public func undo(track: Int) { settled(); engine.post(.screen, Event.undo, track, 0) }
+  public func undo(track: Int) { engine.post(.screen, Event.undo, track, 0) }
   /// A track's loop goes.
-  public func clear(track: Int) { settled(); engine.post(.screen, Event.clear, track, 0) }
-  public func clearAll() { settled(); engine.post(.screen, Event.clearAll, 0, 0) }
+  public func clear(track: Int) { engine.post(.screen, Event.clear, track, 0) }
+  public func clearAll() { engine.post(.screen, Event.clearAll, 0, 0) }
   /// The loops play from the top, or stop.
-  public func transport(play: Bool) { settled(); engine.post(.screen, Event.transport, play ? 1 : 0, 0) }
-
-  /// A person did the next thing with the loops: what the picture said of a REC that closed another's is over.
-  private func settled() {
-    asked = nil
-    next = nil
-    nextClosedAt = nil
-  }
+  public func transport(play: Bool) { engine.post(.screen, Event.transport, play ? 1 : 0, 0) }
   public func setTempo(_ beats: Double) { engine.set(GS_TEMPO, 0, Float(max(40, min(240, beats)))) }
   /// When the loops' click sounds (GS_CLICK: recording, always, the count-in only, off).
   public func setClick(_ mode: Int) { engine.set(GS_CLICK, 0, Float(mode)) }
@@ -631,33 +624,26 @@ public final class GlowStage {
           loop.bar = min(loop.bars, Int(loop.position * Double(loop.bars)) + 1)
         }
         strips[t].loop = loop
-        states[t] = loop.state
       }
       laying = p.recording
-      // REC for another track than the one that was being laid: once the engine has answered (it says something
-      // to every REC), either that one closes and nothing starts, as the engine's rule has it, or the take had
-      // closed by itself a moment before and the track that asked is being laid after all.
-      if var a = asked, count != askedAt {
-        asked = nil
-        if p.recording != a.asked {
-          a.closed = p.recording != a.closing
-          next = a
-          nextClosedAt = a.closed ? Date() : nil
-        }
-      }
-      if var waits = next {
-        if p.recording >= 0 && p.recording != waits.closing {
-          next = nil                                    // (REC came again: another loop is being laid)
-          nextClosedAt = nil
-        } else if !waits.closed && p.recording != waits.closing {
-          waits.closed = true
-          next = waits
-          nextClosedAt = Date()
+      // The loop slots' numbers, past that tail (glue.c, native: fourteen a track, then four): of the last three,
+      // the first loop's bars, the bars the take being laid would close on, and the track REC was handed to.
+      let past = 16 + voices * 8 + effects * 2 + 52 + n * 14
+      if snap.count >= past + 4 {
+        let first = Int(snap[past + 1]), take = Int(snap[past + 2]), to = Int(snap[past + 3])
+        p.firstBars = first
+        if p.recording >= 0 && p.recording < n {
+          let was = strips[p.recording].loop.state
+          if was == .recording {
+            strips[p.recording].loop.closesNow = take
+            strips[p.recording].loop.closesAlone = first > 0 ? 8 * first : 8
+          }
+          if to >= 0 && to < n && to != p.recording && (was == .recording || was == .layering) {
+            p.next = Next(closing: p.recording, asked: to, was: was)
+          }
         }
       }
     }
-    if let at = nextClosedAt, Date().timeIntervalSince(at) >= nextStays { next = nil; nextClosedAt = nil }
-    p.next = next
     for t in 0..<n { strips[t].sounding.sort() }
     p.strips = strips
     if Date().timeIntervalSince(saidAt) < 3.5 {
@@ -668,15 +654,11 @@ public final class GlowStage {
     return p
   }
 
-  /// `Picture.next` in words, with the seats' names: what closes, and for whom REC is to be pressed again.
+  /// `Picture.next` in words, with the seats' names: what closes where, and whose take begins there.
   public static func said(_ next: Next) -> String {
     func name(_ track: Int) -> String { Seat(rawValue: track)?.title ?? GlowStage.extra }
-    let again = "press REC again for " + name(next.asked)
-    switch next.was {
-    case .armed: return name(next.closing) + " count-in called off: " + again
-    case .layering: return name(next.closing) + " layer is done: " + again
-    default: return name(next.closing) + (next.closed ? " loop is done: " + again : " closes on its bar line: then " + again)
-    }
+    let then = ": then " + name(next.asked) + " is laid"
+    return name(next.closing) + (next.was == .layering ? " layer closes on the bar line" : " closes on its bar line") + then
   }
 
   /// The player's message in words (app/ag_play.h SAY_*), as the pages put it, with a seat's name for its track.
@@ -688,7 +670,7 @@ public final class GlowStage {
     case 2: return "SUSTAIN " + (argument != 0 ? "ON" : "OFF")
     case 3: return who + "COUNT-IN"
     case 4: return who + "RECORDING"
-    case 5: return who + "CLOSES AT " + bars(n)
+    case 5: return who + (n > 0 ? "CLOSES AT " + bars(n) : "CLOSES ON THE BAR LINE")   // (a layer handed over)
     case 6: return who + "LOOP " + bars(n)
     case 7: return who + "LAYER \(n) RECORDING"
     case 8: return who + "\(n) LAYER" + (n == 1 ? "" : "S")
@@ -705,6 +687,9 @@ public final class GlowStage {
     case 19: return who + "NOTHING PLAYED"
     case 21: return argument != 0 ? "THE PHRASE PLAYS" : "THE PHRASE STOPS"
     case 22: return "NO LOOPS"
+    // ("Keep that", which no screen of the stage asks for yet: the track, its slot times 16, its bars times 256)
+    case 23: return who + "KEPT IN SLOT \((argument >> 4 & 15) + 1) · " + bars(argument >> 8)
+    case 24: return who + "EVERY SLOT FULL"
     default: return ""
     }
   }

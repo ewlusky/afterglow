@@ -1,9 +1,9 @@
 # ATELIER Synth (work in progress)
 
 A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (AUv3) for AUM, GarageBand, Logic and other
-hosts. So far the skeleton stands and is played end to end: a finger or a host's note goes through the plug-in to the
-core and is heard. The sound is one plain tone with an envelope; oscillators, filters, modulation and effects come next,
-each into a place that is already tested. Nothing here has run on a real iPhone or iPad, or in a real host.
+hosts. A finger or a host's note goes through the plug-in to the core and is heard: two oscillators (sine, triangle, saw,
+pulse, each with its pitch, width and level), a sub and noise, under one envelope. Filters, modulation and effects come
+next, each into a place that is already tested. Nothing here has run on a real iPhone or iPad, or in a real host.
 
 | Folder | What |
 |---|---|
@@ -43,10 +43,29 @@ or new ones only at the end. After the first release a parameter that goes stays
 If the sound is meant to change, `build/synth-plain/synthtest golden apple/Core/synth/test/golden.txt new` prints the
 script with its new hashes.
 
+## The oscillators
+
+A voice is worked out at twice the host's rate (at 88.2 kHz and more, at the host's own), and all voices together are
+brought down once. In between, each jump and corner of a wave is rounded by a curve of six samples, and what the rounding
+takes from the top is given back by five taps (`synth_osc.h` says how, and whose method it is). `test/osctest.c` holds what
+comes out of `synth_render` against each wave's Fourier series, from the lowest A of a piano to the highest key there is.
+The marks were set before anything was measured, by where a false tone lies and not by the loudest one alone. A saw, at worst:
+
+| | up to 5 kHz | 5 to 10 | 10 to 16 | 16 to 20 | overtones |
+|---|---|---|---|---|---|
+| mark | -100 dB | -95 | -90 | -80 | within 0.1 dB |
+| host at 48 kHz | -132 | -133 | -118 | -106 | 0.034 |
+| host at 44.1 kHz | -139 | -124 | -107 | -98 | 0.034 |
+
+The narrowest pulse, whose own first overtone is weak, is allowed 12 dB more and stays at -84 or under.
+`build/synth-plain/osctest table` prints every wave and key. All waves start at nothing and go up together, so two of them
+add up and never cancel, and none has a constant part, which a driven filter would hear as a lean to one side.
+
 ## Tests
 
-- `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, and
-  `golden.txt`, a script of notes, bends, automation and settings that every build must play to the last bit.
+- `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
+  oscillators, and `golden.txt`, a script of notes, bends, automation and settings that every build must play to the last
+  bit.
 - `Synth/KitTests/` on a Mac (`xcodebuild test -scheme SynthApp`): the same script through the Audio Unit's render block
   with everything in the host's own list, a project saved and opened again at another rate, and the plug-in found and run
   by iOS in its own process, played and saved.

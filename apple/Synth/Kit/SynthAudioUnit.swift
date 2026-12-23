@@ -71,7 +71,7 @@ public final class SynthAudioUnit: AUAudioUnit {
     var groups: [(key: String, name: String, params: [AUParameter])] = []
     for p in SynthParam.all {
       let made = AUParameterTree.createParameter(
-        withIdentifier: p.ownKey, name: p.name, address: AUParameterAddress(p.id),
+        withIdentifier: p.ownKey, name: p.fullName, address: AUParameterAddress(p.id),
         min: p.range.lowerBound, max: p.range.upperBound, unit: unit(of: p), unitName: p.unit.isEmpty ? nil : p.unit,
         flags: flags(of: p), valueStrings: p.kind == .choice ? p.choices : nil, dependentParameters: nil)
       made.value = p.start
@@ -98,6 +98,7 @@ public final class SynthAudioUnit: AUAudioUnit {
     case "%": return .percent
     case "s": return .seconds
     case "st": return .relativeSemiTones
+    case "ct": return .cents
     case "Hz": return .hertz
     default: return .generic
     }
