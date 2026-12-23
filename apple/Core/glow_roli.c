@@ -418,8 +418,15 @@ static int br_left(const br_t *r) { return (r->n - r->i) * 7 - r->b; }
 /* ==== a LUMI keyboard ============================================================================================= */
 /* What AFTERGLOW keeps on it. The mode and a mode's colour scheme are looked at once, when it links: the scale's and
    the root's colours show only in a mode whose scheme is User, so a mode that has it is chosen, and only when none has
-   is mode 1's scheme changed. After that the keyboard's own mode button is the person's. */
-enum { K_MIDI, K_BEND, K_SCALE, K_KEY, K_COL, K_ROOT, K_MODE, K_SCHEME, K_N };
+   is mode 1's scheme changed. After that the keyboard's own mode button is the person's.
+   Each mode also has a switch for its keys' bend and one for their pressure (ROLI's Enable Pitch Bend and Enable
+   Pressure, 102 and 103 + 7 a mode; off in ROLI's own table of defaults), and by ROLI's account the keyboard sends
+   none of it with one off, whatever its MIDI mode. A real one (a ROLI Piano M, firmware 1.3.9, 17 December 2026) told
+   the bend on in one mode of four and the pressure in two, and the bend off in the mode it was in: its keys would have
+   bent nothing through AFTERGLOW, and nothing would have said why (nobody played it that day: `rolitap lights` is to
+   show it). So the mode it is in once it has linked gets both as the app wants them (glow_keys_touch: on, until said
+   otherwise), once. */
+enum { K_MIDI, K_BEND, K_SCALE, K_KEY, K_COL, K_ROOT, K_MODE, K_SCHEME, K_BENDS, K_PRESS, K_N };
 #define K_NONE INT32_MIN
 #define K_GAP_MS 25u                    /* between two messages (the link's room is the fingers') */
 #define K_FIRST_MS 600u                 /* after the link: let it settle */
@@ -463,8 +470,11 @@ struct glow_keys {
   char serial[17], version[16];
   int32_t want[K_N], sent[K_N], got[K_N], found[K_N];
   int32_t scheme[4], scheme_found[4];
+  int32_t touch[4][2], touch_found[4][2];   /* each mode's two switches: its keys' bend, their pressure */
   int32_t brightness;
   int scheme_mode;                      /* the mode whose scheme K_SCHEME is (-1: none wanted) */
+  int touch_mode;                       /* the mode whose switches K_BENDS and K_PRESS are (-1: not known yet) */
+  int touch_want[2];                    /* as the app wants them: 1 on, 0 off, -1 as the keyboard has them */
   uint32_t t_want[K_N], t_set[K_N];
   uint8_t check[K_N];                   /* asked again after it was written */
   uint32_t n_read, n_written, n_sent, n_heard;
@@ -478,7 +488,8 @@ glow_keys *glow_keys_new(glow *g)
 {
   glow_keys *k = (glow_keys *)calloc(1, sizeof *k);
   if (!k) return 0;
-  k->g = g; k->e = glow_ui_(g); k->index = -1; k->scheme_mode = -1; k->track = -1;
+  k->g = g; k->e = glow_ui_(g); k->index = -1; k->scheme_mode = -1; k->track = -1; k->touch_mode = -1;
+  k->touch_want[0] = 1; k->touch_want[1] = 1;
   return k;
 }
 void glow_keys_free(glow_keys *k) { free(k); }
@@ -487,6 +498,19 @@ void glow_keys_track(glow_keys *k, int track) { k->track = track < 0 ? -1 : trac
 static void lights_to(lights_t *l, int state, uint32_t ms) { l->state = state; l->t_state = ms; l->step = 0; l->tries = 0; l->flight = -1; l->other = 0; }
 static int lights_run(const glow_keys *k) { return k->li.state >= GLOW_LIGHTS_API && k->li.state <= GLOW_LIGHTS_ON; }
 void glow_keys_lights(glow_keys *k, int on) { k->li.want = on != 0; if (on) k->li.starts = 0; }
+/* the mode whose switches are set is looked for anew; until then neither is written or asked for */
+static void touch_unseat(glow_keys *k)
+{
+  k->touch_mode = -1;
+  for (int j = 0; j < 2; j++) { k->want[K_BENDS + j] = K_NONE; k->check[K_BENDS + j] = 0; }
+}
+void glow_keys_touch(glow_keys *k, int bend, int press)
+{
+  const int b = bend < 0 ? -1 : bend != 0, p = press < 0 ? -1 : press != 0;
+  if (b == k->touch_want[0] && p == k->touch_want[1]) return;
+  k->touch_want[0] = b; k->touch_want[1] = p;
+  touch_unseat(k);                                    /* (a person's word: for the mode the keyboard is in now) */
+}
 
 static void keys_link(glow_keys *k, uint32_t ms)
 {
@@ -497,9 +521,10 @@ static void keys_link(glow_keys *k, uint32_t ms)
     k->t_want[i] = ms; k->t_set[i] = ms - K_AGAIN_MS; k->check[i] = 0;
   }
   for (int m = 0; m < 4; m++) { k->scheme[m] = GLOW_KEYS_UNKNOWN; k->scheme_found[m] = GLOW_KEYS_UNKNOWN; }
+  for (int m = 0; m < 4; m++) for (int j = 0; j < 2; j++) { k->touch[m][j] = GLOW_KEYS_UNKNOWN; k->touch_found[m][j] = GLOW_KEYS_UNKNOWN; }
   k->brightness = GLOW_KEYS_UNKNOWN;
   k->state = GLOW_KEYS_ASKING; k->index = -1; k->battery = -1; k->charging = 0; k->serial[0] = 0; k->version[0] = 0;
-  k->asks = 0; k->syncs = 0; k->moded = 0; k->scheme_mode = -1;
+  k->asks = 0; k->syncs = 0; k->moded = 0; k->scheme_mode = -1; k->touch_mode = -1;
   k->synced = 0; k->rest_at = 0; k->rest_pass = 0;
   k->last = ms; k->t_link = ms; k->t_tx = ms; k->t_ask = ms - 1000u; k->t_sync = ms - 2000u; k->t_rest = ms;
   k->n_read = 0; k->n_written = 0;
@@ -530,12 +555,27 @@ static int scheme_of(int item)                       /* the mode whose colour sc
 {
   return item >= GLOW_LUMI_SCHEME && item < GLOW_LUMI_SCHEME + 28 && (item - GLOW_LUMI_SCHEME) % 7 == 0 ? (item - GLOW_LUMI_SCHEME) / 7 : -1;
 }
+static int touch_of(int item, int *j)                 /* the mode whose switch the setting is, -1: not one (*j: 0 its keys' bend, 1 their pressure) */
+{
+  const int d = item - GLOW_LUMI_BENDS;
+  if (d < 0 || d >= 28 || d % 7 > 1) return -1;
+  *j = d % 7;
+  return d / 7;
+}
+static int item_of(const glow_keys *k, int i)         /* a kept setting's number on the keyboard */
+{
+  if (i == K_SCHEME) return GLOW_LUMI_SCHEME + 7 * k->scheme_mode;
+  if (i == K_BENDS || i == K_PRESS) return GLOW_LUMI_BENDS + (i - K_BENDS) + 7 * k->touch_mode;
+  return K_ID[i];
+}
 static void keys_config(glow_keys *k, int item, int32_t v)
 {
-  const int i = key_of(item), m = scheme_of(item);
+  int j = 0;
+  const int i = key_of(item), m = scheme_of(item), t = touch_of(item, &j);
   if (item == GLOW_LUMI_BRIGHTNESS) k->brightness = v;
   if (i >= 0) k->got[i] = v;
   else if (m >= 0) { k->scheme[m] = v; if (m == k->scheme_mode) k->got[K_SCHEME] = v; }
+  else if (t >= 0) { k->touch[t][j] = v; if (t == k->touch_mode) k->got[K_BENDS + j] = v; }
   else return;
   k->n_read = k->n_read + 1u;
 }
@@ -545,6 +585,7 @@ static void keys_read(glow_keys *k)
   if (k->state != GLOW_KEYS_READING) return;
   for (int i = 0; i < K_SCHEME; i++) k->found[i] = k->got[i];
   for (int m = 0; m < 4; m++) k->scheme_found[m] = k->scheme[m];
+  for (int m = 0; m < 4; m++) for (int j = 0; j < 2; j++) k->touch_found[m][j] = k->touch[m][j];
   k->state = GLOW_KEYS_ON;
 }
 static void lights_ack(lights_t *l, int packet, uint32_t ms)
@@ -617,18 +658,22 @@ void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
 }
 
 /* What its sync leaves out is asked for, a setting at a time. A real one (a ROLI Piano M, firmware 1.3.9, 17 December
-   2026) tells ten settings in its sync and neither its mode, its modes' colour schemes, its bend range nor its
-   brightness, and answers each of those within a hundredth of a second when asked. Twice round at most; then on,
-   without what it would not tell. */
+   2026) told ten settings in one sync, and neither its mode, its modes' colour schemes, its bend range nor its
+   brightness, and answered each of those within a hundredth of a second when asked; a quarter of an hour later its sync
+   told thirty-two, those and its modes' switches among them. Twice round at most; then on, without what it would not
+   tell. */
 static const uint8_t K_REST[] = { GLOW_LUMI_MIDI_MODE, GLOW_LUMI_BEND, GLOW_LUMI_SCALE, GLOW_LUMI_KEY, GLOW_LUMI_COLOUR, GLOW_LUMI_ROOT_COLOUR,
                                   GLOW_LUMI_MODE, GLOW_LUMI_BRIGHTNESS, GLOW_LUMI_SCHEME, GLOW_LUMI_SCHEME + 7, GLOW_LUMI_SCHEME + 14,
-                                  GLOW_LUMI_SCHEME + 21 };
+                                  GLOW_LUMI_SCHEME + 21, GLOW_LUMI_BENDS, GLOW_LUMI_PRESS, GLOW_LUMI_BENDS + 7, GLOW_LUMI_PRESS + 7,
+                                  GLOW_LUMI_BENDS + 14, GLOW_LUMI_PRESS + 14, GLOW_LUMI_BENDS + 21, GLOW_LUMI_PRESS + 21 };
 #define K_RESTS ((int)sizeof K_REST)
 #define K_REST_MS 300u                  /* for the answers of a round */
 static int keys_told(const glow_keys *k, int item)
 {
-  const int i = key_of(item), m = scheme_of(item);
+  int j = 0;
+  const int i = key_of(item), m = scheme_of(item), t = touch_of(item, &j);
   if (item == GLOW_LUMI_BRIGHTNESS) return k->brightness != GLOW_KEYS_UNKNOWN;
+  if (t >= 0) return k->touch[t][j] != GLOW_KEYS_UNKNOWN;
   return i >= 0 ? k->got[i] != GLOW_KEYS_UNKNOWN : m >= 0 && k->scheme[m] != GLOW_KEYS_UNKNOWN;
 }
 static int keys_rest(glow_keys *k, uint32_t ms, uint8_t out[static SX_SMALL])   /* -> the next question's length, 0: none now */
@@ -663,10 +708,28 @@ static void keys_modes(glow_keys *k, uint32_t ms)
   const int32_t act = k->got[K_MODE];
   if (act < 0 || act > 3 || k->scheme[act] == GLOW_KEYS_UNKNOWN) return;   /* (it did not tell: its modes are left alone) */
   if (k->scheme[act] == K_SCHEME_USER) return;
+  touch_unseat(k);                                    /* (it is taken to another mode: that one's switches are the ones to set) */
   for (int m = 0; m < 4; m++) if (k->scheme[m] == K_SCHEME_USER) { keys_want(k, K_MODE, m, ms - K_SETTLE_MS); return; }
   k->scheme_mode = 0; k->got[K_SCHEME] = k->scheme[0];
   keys_want(k, K_SCHEME, K_SCHEME_USER, ms - K_SETTLE_MS);
   keys_want(k, K_MODE, 0, ms - K_SETTLE_MS);
+}
+/* The switches of the mode it is in: the one keys_modes takes it to where that is on its way, else the one it told.
+   That mode is looked for once a link (and again when the app says anew what it wants): after that the keyboard's own
+   mode button is the person's, and the mode it leads to keeps its switches. Never a switch the keyboard did not tell. */
+static void keys_touch(glow_keys *k, uint32_t ms)
+{
+  if (k->state != GLOW_KEYS_ON) return;
+  if (k->touch_mode < 0) {
+    const int32_t m = keys_due(k, K_MODE) ? k->want[K_MODE] : keys_has(k, K_MODE);
+    if (m < 0 || m > 3) return;                       /* (it did not tell its mode: its switches are left alone) */
+    k->touch_mode = (int)m;
+    for (int j = 0; j < 2; j++) { k->got[K_BENDS + j] = k->touch[m][j]; k->sent[K_BENDS + j] = K_NONE; k->check[K_BENDS + j] = 0; }
+  }
+  for (int j = 0; j < 2; j++) {
+    if (k->touch_want[j] < 0 || k->touch[k->touch_mode][j] == GLOW_KEYS_UNKNOWN) k->want[K_BENDS + j] = K_NONE;
+    else keys_want(k, K_BENDS + j, k->touch_want[j], ms - K_SETTLE_MS);
+  }
 }
 /* what every key should look like now: resting in the scale's colours (or a kit's, a drum a colour, as the engine lays
    them over the notes), and lit where something sounds, as loud as it is */
@@ -805,7 +868,7 @@ int glow_keys_tick(glow_keys *k, uint32_t ms)
     lights_follow(k, ms);
     if (lights_run(k)) lights_paint(k, t, s, kit, key);
     const int own = k->li.want && (k->state != GLOW_KEYS_ON || lights_run(k));   /* (a light a key: the settings that light it are let be) */
-    if (own) for (int i = K_SCALE; i < K_N; i++) k->want[i] = K_NONE;
+    if (own) for (int i = K_SCALE; i <= K_SCHEME; i++) k->want[i] = K_NONE;
     else {
       keys_want(k, K_SCALE, kit ? 18 : SCALE[sc >= 0 && sc < 19 ? sc : 9], ms);   /* (a kit: every key a drum, every key lit) */
       keys_want(k, K_KEY, kit ? 0 : (key % 12 + 12) % 12, ms);
@@ -813,6 +876,7 @@ int glow_keys_tick(glow_keys *k, uint32_t ms)
       keys_want(k, K_ROOT, (int32_t)(0xFF000000u | GLOW_GRID_ROOT), ms);
       keys_modes(k, ms);
     }
+    keys_touch(k, ms);                                /* (with a light a key too: how its keys answer is no light) */
   }
   const int st = k->on ? k->state : GLOW_KEYS_OFF, shows = keys_shows_now(k);
   if (st == k->told_state && shows == k->told_shows) return 0;
@@ -840,16 +904,18 @@ int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap)
   } else if (k->state == GLOW_KEYS_ON) {
     for (int i = 0; i < K_N && !n; i++) {
       if (!keys_due(k, i) || ms - k->t_want[i] < K_SETTLE_MS || ms - k->t_set[i] < K_AGAIN_MS) continue;
-      const int item = i == K_SCHEME ? GLOW_LUMI_SCHEME + 7 * k->scheme_mode : K_ID[i];
-      n = enc_set(k->index, item, k->want[i], out);
+      if (i >= K_BENDS && k->touch_mode < 0) continue;            /* (never a switch of no mode) */
+      n = enc_set(k->index, item_of(k, i), k->want[i], out);
       k->sent[i] = k->want[i]; k->got[i] = GLOW_KEYS_UNKNOWN;    /* (until it tells: it is asked below) */
       k->t_set[i] = ms; k->check[i] = 1; k->n_written = k->n_written + 1u;
       if (i == K_SCHEME) k->scheme[k->scheme_mode] = k->want[i];
+      if (i == K_BENDS || i == K_PRESS) k->touch[k->touch_mode][i - K_BENDS] = k->want[i];
     }
     for (int i = 0; i < K_N && !n; i++) {             /* and read back what was written, once it has had a moment */
       if (!k->check[i] || ms - k->t_set[i] < 100u) continue;
       k->check[i] = 0;
-      n = enc_ask(k->index, i == K_SCHEME ? GLOW_LUMI_SCHEME + 7 * k->scheme_mode : K_ID[i], out);
+      if (i >= K_BENDS && k->touch_mode < 0) continue;
+      n = enc_ask(k->index, item_of(k, i), out);
     }
     if (!n && cap >= SX_BIG) n = lights_next(k, ms, out);
   }
@@ -880,15 +946,17 @@ int glow_keys_info(const glow_keys *k, int i)
 }
 int32_t glow_keys_found(const glow_keys *k, int item)
 {
-  const int i = key_of(item), m = scheme_of(item);
-  return i >= 0 ? k->found[i] : m >= 0 ? k->scheme_found[m] : GLOW_KEYS_UNKNOWN;
+  int j = 0;
+  const int i = key_of(item), m = scheme_of(item), t = touch_of(item, &j);
+  return i >= 0 ? k->found[i] : m >= 0 ? k->scheme_found[m] : t >= 0 ? k->touch_found[t][j] : GLOW_KEYS_UNKNOWN;
 }
 int32_t glow_keys_has(const glow_keys *k, int item)
 {
-  const int i = key_of(item), m = scheme_of(item);
+  int j = 0;
+  const int i = key_of(item), m = scheme_of(item), t = touch_of(item, &j);
   if (item == GLOW_LUMI_BRIGHTNESS) return k->brightness;
   if (i >= 0) { const int32_t v = keys_has(k, i); return v == K_NONE ? GLOW_KEYS_UNKNOWN : v; }
-  return m >= 0 ? k->scheme[m] : GLOW_KEYS_UNKNOWN;
+  return m >= 0 ? k->scheme[m] : t >= 0 ? k->touch[t][j] : GLOW_KEYS_UNKNOWN;
 }
 
 /* ==== what is on a cable ========================================================================================== */

@@ -13,7 +13,9 @@
  *   - glow_keys: a LUMI keyboard. Its own lights follow AFTERGLOW's key and scale in the sound's colour. It is first
  *     asked what it is and what it has, and only what differs is written, because a LUMI keeps what it is given. Or,
  *     when the app asks for it (glow_keys_lights), AFTERGLOW KEYS in its memory lights every key by itself: the scale
- *     dimmed, and what sounds on top of it.
+ *     dimmed, and what sounds on top of it. Either way the mode it is in gets its keys' bend and their pressure
+ *     switched on (glow_keys_touch): each of a LUMI's modes has a switch for both, and a real one told the bend off
+ *     in three of its four.
  * Neither ever gets the other's messages: the same setting numbers mean other things on each (20 is the Lightpad's grid
  * and the LUMI's mode, 5 the Lightpad's key and the LUMI's transpose).
  *
@@ -104,7 +106,9 @@ enum { GLOW_LUMI_MIDI_MODE = 2,          /* 0 multi-channel, 1 MPE, 2 one channe
        GLOW_LUMI_BEND = 3, GLOW_LUMI_MODE = 20, GLOW_LUMI_SCALE = 22, GLOW_LUMI_KEY = 27,
        GLOW_LUMI_COLOUR = 34,            /* the scale's keys, 0xAARRGGBB (shown in a mode whose colour scheme is User) */
        GLOW_LUMI_ROOT_COLOUR = 35, GLOW_LUMI_BRIGHTNESS = 36,
-       GLOW_LUMI_SCHEME = 100 };         /* mode m's colour scheme is 100 + 7 * m: 0 Pro, 1 User, 2 Piano, 3 Stage, 4 Rainbow */
+       GLOW_LUMI_SCHEME = 100,           /* mode m's colour scheme is 100 + 7 * m: 0 Pro, 1 User, 2 Piano, 3 Stage, 4 Rainbow */
+       GLOW_LUMI_BENDS = 102,            /* mode m's keys bend their note when moved sideways: 102 + 7 * m, 0 or 1 */
+       GLOW_LUMI_PRESS = 103 };          /* and tell how hard they are held down: 103 + 7 * m, 0 or 1 */
 #define GLOW_KEYS_UNKNOWN (-1000)
 enum { GLOW_KEYS_INDEX,                  /* glow_keys_info: its number among ROLI's blocks (its messages carry it) */
        GLOW_KEYS_BATTERY,                /* 0..31, as it said when asked what it is */
@@ -141,6 +145,12 @@ int glow_keys_state(const glow_keys *k);              /* GLOW_KEYS_* */
    scale, key, colours and mode are left alone. Let go (0, or the app away for five seconds) it is as it was. Not yet
    tried on a real keyboard. */
 void glow_keys_lights(glow_keys *k, int on);
+/* Each of a LUMI's four modes has a switch for its keys' bend (ROLI's "Enable Pitch Bend") and one for their pressure
+   ("Enable Pressure"), and by ROLI's account the keyboard sends none of it with one off. So the mode it is in
+   once it has linked (the one AFTERGLOW chose for its colours, where it chose) is given these, each 1 on, 0 off, -1 as
+   the keyboard has it; both on until said otherwise. Written once, and only a switch the keyboard told: its other
+   modes keep theirs, and its own mode button stays the person's. Said anew, it goes to the mode it is in then. */
+void glow_keys_touch(glow_keys *k, int bend, int press);
 int glow_keys_shows(const glow_keys *k);              /* GLOW_SHOWS_* */
 int glow_keys_info(const glow_keys *k, int i);
 const char *glow_keys_serial(const glow_keys *k);     /* "" until it said */
