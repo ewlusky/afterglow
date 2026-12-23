@@ -1,11 +1,25 @@
-# Pictures of AFTERGLOW's screens in an iPhone and an iPad simulator, by hand only (Actions, "screens", Run workflow):
-# a debug build of the built-in sounds' screens, nothing signed and no sound pack in it; the pictures come into the
-# job's log between @@SHOT and @@END as JPEG in base64. It shares the Mac runners with apple.yml, so it never runs on
-# a push.
+# Pictures of both apps' screens in iPad and iPhone simulators, by hand only (Actions, "screens", Run workflow, on the
+# branch to be looked at): debug builds with the built-in sounds and made-up instruments' names, nothing signed and no
+# sound pack in them. The pictures come into the job's log between @@SHOT and @@END as JPEG in base64
+# (apple/tools/shots.sh). GitHub is short of Macs, so it never runs on a push.
+#
+# It runs with Xcode 26 on macOS 26, not with Xcode 27 as apple.yml does: on Xcode 27's runner image of 16 December 2026
+# a booted simulator keeps the Mac out of breath for good, and not one picture was ever made there
+# (actions/runner-images issue 15553). Here it calms down in about ten minutes, which the script waits for.
 name: screens
 
 on:
   workflow_dispatch:
+    inputs:
+      ipad:
+        description: ATELIER's states (apple/Atelier/StageDesk.swift, pose), or none
+        default: seated-turned stage-turned seated-sound-turned seated-chords-turned seated-effects-turned seated-loops-turned seated-sounds-turned seated-layouts-turned seated-song-turned seated-instruments-turned stage seated seated-sound seated-effects seated-loops
+      iphone:
+        description: AFTERGLOW's states on a large iPhone (apple/App/Shots.swift), or none
+        default: grid take band loops chords arp effects sounds touch song kit instruments
+      small:
+        description: The same on the smallest iPhone, or none
+        default: band loops chords arp effects touch
 
 permissions:
   contents: read
@@ -16,24 +30,32 @@ concurrency:
 
 jobs:
   shots:
-    runs-on: xcode-27
-    timeout-minutes: 45
+    runs-on: macos-26
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
           xcodebuild -version
-          brew install xcodegen
+          command -v xcodegen || brew install xcodegen
       - name: The Xcode project
         run: cd apple && xcodegen generate
-      - name: Pictures of the screens in the simulator (into this log, between @@SHOT and @@END, as JPEG in base64)
-        # A debug build only: AFTERGLOW_SHOT names the state the app opens in (App/Model.swift shot(), App/Shots.swift).
+      - name: Pictures of the screens in simulators (into this log, between @@SHOT and @@END, as JPEG in base64)
         # The script holds the Mac no longer than its limit, prints what it has by then, and says what failed. The later
         # sizes are looked at whether or not the first one went well.
+        env:
+          IPAD: ${{ inputs.ipad }}
+          IPHONE: ${{ inputs.iphone }}
+          SMALL: ${{ inputs.small }}
         run: |
           rc=0
-          shoot() { sh apple/tools/shots.sh Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "$@" || rc=1; }
-          SHOTS_WAIT=13 SHOTS_LIMIT=1080 shoot "iPhone 18 Pro Max" grid take band loops chords arp effects sounds touch song kit instruments
-          SHOTS_WAIT=13 SHOTS_LIMIT=480 shoot "iPhone SE (3rd generation)" band loops chords arp effects touch
-          SHOTS_WAIT=13 SHOTS_LIMIT=480 shoot "iPad mini (A17 Pro)" band effects
+          shoot() { # shoot SCHEME BUNDLE-ID VARIABLE SIMULATOR "NAMES"
+            [ "$5" != none ] || return 0
+            # (the names are words of their own; what somebody typed is split at spaces and nothing else)
+            read -r -a names <<< "$5"
+            sh apple/tools/shots.sh "$1" "$2" "$3" "$4" "${names[@]}" || rc=1
+          }
+          SHOTS_SETTLE=660 SHOTS_LIMIT=1920 shoot Atelier com.evanlusky.atelier ATELIER_SHOT "iPad mini (A17 Pro)" "$IPAD"
+          SHOTS_SETTLE=540 SHOTS_WAIT=13 SHOTS_LIMIT=1500 shoot Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "iPhone 17 Pro Max" "$IPHONE"
+          SHOTS_SETTLE=420 SHOTS_WAIT=13 SHOTS_LIMIT=1080 shoot Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "iPhone SE (3rd generation)" "$SMALL"
           exit $rc

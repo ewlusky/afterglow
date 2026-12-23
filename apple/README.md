@@ -38,10 +38,9 @@ output latency iOS reports added. The counting is tested; what the numbers are o
 
 `.github/workflows/apple.yml` runs all of it on every push: the C tests on Linux and on a Mac, the app's tests in an
 iPhone simulator, and an unsigned build of both apps for a real device, checked for what App Store Connect refuses
-(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside). When it is asked to, it also
-photographs both apps' screens in simulators, into its log (`tools/shots.sh`): a push whose last commit has
-`[pictures]` in its message asks, and so does running the workflow by hand. Any other run leaves the Mac to the next
-one sooner.
+(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside). `screens.yml`,
+run by hand on the branch to be looked at, photographs both apps' screens in an iPad and two iPhone simulators, into its
+log (`tools/shots.sh`).
 
 ## To a device, through TestFlight
 

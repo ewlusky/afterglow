@@ -62,8 +62,8 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   "Re-run failed jobs" by hand does the same. So ask for a Mac sparingly: one Mac job in a workflow, and none for what
   a Linux job can show. On a branch a newer push stops the run before it; on `main` the next run of `apple.yml` waits
   for the one before, so a merge never costs the build that was on its way. Pictures of both apps' screens in
-  simulators are taken only when a push's last commit has `[pictures]` in its message (`apple/tools/shots.sh`; they
-  come out of the `mac-app` job's log, JPEG in base64 between `@@SHOT` and `@@END`).
+  simulators are taken by `.github/workflows/screens.yml`, by hand, on the branch to be looked at
+  (`apple/tools/shots.sh`; they come out of the job's log, JPEG in base64 between `@@SHOT` and `@@END`).
 - The FM-1 package is built only by `.github/workflows/fm1-build.yml` (it runs on every push to `main` and
   `claude/**`). Do not fetch the JieLi toolchain or AC79 SDK into a cloud session, and do not route around the proxy
   to get them. The package comes out of the job log (`@@FILE` base64 between markers, SHA-256 printed).

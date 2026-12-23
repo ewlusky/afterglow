@@ -515,7 +515,7 @@ final class AtelierModel: ObservableObject {
   /// A picture was asked for whose name ends in "-turned" (see `shot`).
   static let shotTurned = ProcessInfo.processInfo.environment["ATELIER_SHOT"]?.hasSuffix("-turned") ?? false
 
-  /// CI photographs the stage in a simulator (.github/workflows/apple.yml): ATELIER_SHOT in the launch's environment
+  /// CI photographs the stage in a simulator (.github/workflows/screens.yml): ATELIER_SHOT in the launch's environment
   /// names the state to show. "seated": made-up instruments in the three seats, a loop going round under the left
   /// pad, a chord held at the keys. A name that ends in "-wide" asks iOS to turn the iPad on its side; one that ends
   /// in "-turned" draws the stage as it is on its side inside the upright screen (`Turned`), for where iOS turns
