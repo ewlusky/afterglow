@@ -284,17 +284,24 @@ public final class GlowMIDI {
   }
 
   /// A LUMI keeps what it is given, so what it had when it first linked is kept here: a person's own colours, scale
-  /// and modes can be put back from it.
+  /// and modes, and each mode's switch for its keys' bend and for their pressure, can be put back from it. The
+  /// switches were not looked at at first: a keyboard that was remembered without them gets them added, as this
+  /// link found them (nothing had written one before), and nothing that is kept is ever written over.
   private static func remember(_ keys: OpaquePointer) {
     let serial = String(cString: glow_keys_serial(keys))
     let key = "lumi.found." + serial
-    if serial.isEmpty || UserDefaults.standard.dictionary(forKey: key) != nil { return }
-    var found: [String: Int] = [:]
-    for item in [2, 3, 20, 22, 27, 34, 35, 100, 107, 114, 121] {
+    if serial.isEmpty { return }
+    let settings: [Int] = [2, 3, 20, 22, 27, 34, 35, 100, 107, 114, 121]
+    let switches: [Int] = [102, 103, 109, 110, 116, 117, 123, 124]
+    let before: [String: Any]? = UserDefaults.standard.dictionary(forKey: key)
+    var found: [String: Any] = before ?? [:]
+    let items: [Int] = before == nil ? settings + switches : switches
+    var added = false
+    for item in items where found[String(item)] == nil {
       let v = Int(glow_keys_found(keys, Int32(item)))
-      if v != -1000 { found[String(item)] = v }       // (GLOW_KEYS_UNKNOWN: it did not tell)
+      if v != -1000 { found[String(item)] = v; added = true }   // (GLOW_KEYS_UNKNOWN: it did not tell)
     }
-    if !found.isEmpty { UserDefaults.standard.set(found, forKey: key) }
+    if added { UserDefaults.standard.set(found, forKey: key) }
   }
 
   private func publish() {
