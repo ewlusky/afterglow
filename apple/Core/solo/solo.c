@@ -221,6 +221,7 @@ typedef struct {
   float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
   double keynow, keyfrom, keyto, glideq, glidet, velq;
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
+  float hq; int hang;           /* its own far low cut, after the amp; output frames it runs on once its sound is over (LAW_VOICE_HANG) */
   double ar, mr;                /* the release times the last look before key-up read (LAW_REL_HOLD) */
   float lc, lca, fca;
   float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, vpos, eux, euy;
@@ -252,7 +253,8 @@ struct solo {
   so_lfoctx lfoc;               /* what the LFOs need from around them: rates, tempo, where the last note event cut their block */
   long long frames;             /* frames since load (or reset) */
   so_voice v[SO_MAXV];
-  so_dec dl, dr; double hql, hqr, hqa;
+  so_dec dl, dr; double hql, hqr, hqa; float hqv;
+  rack_ctl fxlast; int fxheld;  /* what the effects last heard from a sounding voice (LAW fx hold) */
   rack *fx; int fxon;           /* the six effects, at the voices' rate, before the way down; fxon = the preset has them */
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
   band_arp arp; band_arp_set aset;  /* the arpeggiator and its lane (band/band_arp.c), set from the preset's ArpNode */
@@ -266,6 +268,13 @@ struct solo {
 #define LAW_MAIN 1.0033f        /* LAW level: saw and pulse stand this much taller than a sub wave before its shaper (measured: 1.0705 x the shaped sine) */
 #define LAW_LOWCUT 30.0         /* LAW low cut: one pole, 2.68 dB down at 32.7 Hz, 0.83 at 65.4 (measured on a saw at key 24) */
 #define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
+#ifndef LAW_FX_HOLD
+#define LAW_FX_HOLD 1
+#endif
+#ifndef LAW_VOICE_HANG
+#define LAW_VOICE_HANG 4096     /* LAW voice end (real presets: the release's end, then 92 to 95 ms, then the voice is cut, its far low
+                                   cut's tail with it; 3 sounds, R 3 to 21 ms, 4 notes each): output frames a voice runs on, 0 = the old way */
+#endif
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
 #define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (read: k = 4.03 Res, held to 0..32; measured before: peaks at Res 50 to 95 % fit 4.035 to 0.3 dB) */
 #define LAW_AMP_IN 0.1253f      /* LAW amp: how hard a 100 % sine hits the amp at 0 dB (measured from its third harmonic) */
@@ -624,6 +633,7 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
     }
     y = tanhf(y * v->amp);                                  /* LAW amp: the amp's own overdrive, */
     { float a = fabsf(y); if (a > LAW_AMP_KNEE) { a = a < 2 * LAW_AMP_TOP - LAW_AMP_KNEE ? a - (a - LAW_AMP_KNEE) * (a - LAW_AMP_KNEE) / (4 * (LAW_AMP_TOP - LAW_AMP_KNEE)) : LAW_AMP_TOP; y = y < 0 ? -a : a; } }   /* then a ceiling it bends into */
+    if (LAW_VOICE_HANG) { v->hq += s->hqv * (y - v->hq); y -= v->hq; }     /* LAW low cut: the far one is the voice's own, after its amp */
     bl[i] += y * v->panl; br[i] += y * v->panr;
   }
 }
@@ -648,7 +658,7 @@ solo *solo_new(double rate) {
   s->rate = rate > 8000 ? rate : 44100;
   s->fx = rack_new(s->rate * SO_OS);
   if (!s->fx) { free(s); return 0; }
-  s->hqa = 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60; s->lastvel = 0.5f;
+  s->hqa = LAW_VOICE_HANG ? 0 : 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->hqv = (float)(1 - exp(-2 * PI * LAW_LOWCUT2 / (s->rate * SO_OS))); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60; s->lastvel = 0.5f;
   so_patch_init(&s->patch);
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   for (int c = 0; c < 16; c++) s->ch[c].slide = 0.5f;
@@ -660,7 +670,7 @@ void solo_reset(solo *s) {
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   s->nheld = 0; s->tick = 0; s->time = 0; s->frames = 0; s->lfoc.cut = -1;
   memset(&s->dl, 0, sizeof s->dl); memset(&s->dr, 0, sizeof s->dr); s->hql = s->hqr = 0;
-  rack_reset(s->fx);
+  rack_reset(s->fx); s->fxheld = 0;
   band_arp_init(&s->arp, 1); s->naev = s->iaev = 0; s->stepval = 0;     /* the same seed every time: Rnd plays the same after a load */
 }
 int solo_load(solo *s, const char *xml, size_t len) {
@@ -717,7 +727,7 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
         v->fresh = 2;                                    /* and once its pitch is known, each wave is moved on (voice_lead) */
       }
     }
-    v->active = 1; v->gate = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->born = s->order;
+    v->active = 1; v->gate = 1; v->hang = 0; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->born = s->order;
     v->keyfrom = from; v->keyto = key; v->glideq = from == key ? 1 : 0; v->glidet = 0; if (v->glideq >= 1) v->keynow = key;
     v->velfrom = was ? v->vel : s->lastvel; v->veltarget = vel;
     if (exp(pt->dom[P_VelGlide]) * LAW_VELGLIDE_TAU < 1e-4 || v->velfrom == vel) { v->vel = vel; v->velq = 0; } else { v->vel = v->velfrom; v->velq = 1; }
@@ -806,6 +816,9 @@ static void fx_look(solo *s) {
   c.mix[0] = (float)V[P_FxLevel1]; c.mix[1] = (float)V[P_FxLevel2];
   c.parallel = 0; c.nslots = SO_SLOTS;
   for (int i = 0; i < SO_SLOTS; i++) c.slot[i] = nv ? nv->slot[i] : 0;
+  /* LAW fx hold (the effects thread, on real presets: a reverb moved by a macro slot, a delay by pressure): once no voice
+   * sounds, the effects keep what the last one gave them; at 0 the tails were 8-12 dB short */
+  if (nv) { s->fxlast = c; s->fxheld = 1; } else if (s->fxheld && LAW_FX_HOLD) c = s->fxlast;
   rack_set(s->fx, &c);
 }
 /* ---- the arpeggiator page: the preset's ArpNode as band_arp_set; keys go to it when it is on, its notes to the voices */
@@ -902,7 +915,9 @@ static void render_part(solo *s, float *left, float *right, int frames) {
         voice_look(s, v, dt); voice_set(s, v, SO_CTL * SO_OS, 0);
       }
       voice_sound(s, v, s->busl, s->busr, n * SO_OS);
-      if (!v->gate && v->aenv.stage == 0 && s->tick + n == SO_CTL) v->active = 0;
+      if (!v->gate && v->aenv.stage == 0 && s->tick + n == SO_CTL) {
+        if (!LAW_VOICE_HANG || v->hang >= LAW_VOICE_HANG) v->active = 0; else v->hang += SO_CTL;
+      }
     }
     if (s->fxon) {                                    /* the effects, at twice the rate, before the way down */
       if (look) fx_look(s);
