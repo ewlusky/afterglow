@@ -14,8 +14,8 @@
  * oscillators, filter, two envelopes, one LFO and eight routes are not the original's, and what does not fit is left
  * out), and the sound says so with its voice.
  *
- * Nothing here touches a thread or a file: a zip is memory the host keeps (a file it has mapped) until glow_zip_close
- * and everything made from it are done with. An engine is touched once: a synth voice has no sample to say how loud
+ * Nothing here touches a thread or a file: a zip is memory the host keeps (a file it has mapped), or a function of the
+ * host's that reads a file, until glow_zip_close and everything made from it are done with. An engine is touched once: a synth voice has no sample to say how loud
  * it is, so glow_pack_prepare plays it for a moment on an engine nobody hears (glow_open: one must be free, or a
  * usual level is taken). Any thread may call these; two threads may read one zip at once. No sound of anybody's is
  * in this repository: the tests make their own. */
@@ -36,13 +36,20 @@ extern "C" {
 typedef struct glow_zip glow_zip;
 /* data stays the host's and must outlive the zip. 0: not a zip, or a damaged one (*why says which, in a few words) */
 glow_zip *GLOW_NULLABLE glow_zip_open(const uint8_t *data, size_t size, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+/* The same of a zip that is not in memory: read gives n of its bytes from `at` on (1, or 0 when it cannot), is asked by
+   whatever thread reads the zip, by two at once if they do, and never for what lies past size. Only the directory is
+   kept in memory; every entry's bytes are then memory of their own (glow_zip_bytes: *own). It is how a zip of gigabytes
+   is read where a program may map only so much (a phone), and a disk that fails gives an answer and not a crash. */
+typedef int (*glow_read)(void *GLOW_NULLABLE ctx, uint64_t at, void *into, size_t n);
+glow_zip *GLOW_NULLABLE glow_zip_open_read(glow_read read, void *GLOW_NULLABLE ctx, uint64_t size,
+                                           const char *GLOW_NULLABLE *GLOW_NULLABLE why);
 void glow_zip_close(glow_zip *GLOW_NULLABLE z);
 int glow_zip_count(const glow_zip *z);                /* its entries (folders left out), in the directory's order */
 const char *glow_zip_name(const glow_zip *z, int i);  /* (with / between folders, whoever made the zip) */
 uint64_t glow_zip_size(const glow_zip *z, int i);     /* an entry's bytes, unpacked */
 int glow_zip_find(const glow_zip *z, const char *name);   /* an entry by its name, letter case aside: or -1 */
-/* An entry's bytes. One that was stored is handed out where it lies in the zip (*own = 0); one that was deflated is
-   unpacked into memory of its own (*own: free() it). 0: *why says what is wrong with it */
+/* An entry's bytes. One that was stored is handed out where it lies in a zip in memory (*own = 0); one that was
+   deflated, or is read by the host's function, comes in memory of its own (*own: free() it). 0: *why says what is wrong with it */
 const uint8_t *GLOW_NULLABLE glow_zip_bytes(const glow_zip *z, int i, size_t *n, void *GLOW_NULLABLE *GLOW_NONNULL own,
                                             const char *GLOW_NULLABLE *GLOW_NULLABLE why);
 size_t glow_zip_head(const glow_zip *z, int i, uint8_t *out, size_t cap);   /* its first bytes (at most cap) */
@@ -130,6 +137,55 @@ typedef struct glow_made {
 glow_sound *GLOW_NULLABLE glow_pack_prepare(const glow_zip *z, const glow_psound *s, double budget,
                                             glow_decoder GLOW_NULLABLE decode, void *GLOW_NULLABLE ctx,
                                             glow_made *GLOW_NULLABLE made, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+
+/* ---- a sample set, whole, for an engine that plays one in its own way --------------------------------------------- */
+/* An Equator2 preset is more than its samples: its own engine asks for a set by the id the preset names it by, and
+   plays every sample at its own rate and in full, taking turns where the set has several for one key. Nothing is cut,
+   made mono, layered or levelled here. */
+typedef struct glow_szone {
+  int32_t sample;                      /* which of the set's samples it plays */
+  int32_t lokey, hikey, lovel, hivel;  /* 0..127, both ends in */
+  int32_t seq, seq_of;                 /* its turn (1 ..) and how many take turns: 1 of 1 plays every time */
+  int32_t loop;                        /* 1: it goes round [ls, le) while it is held; 0: it plays through once */
+  uint32_t start, end, ls, le;         /* frames: from start up to end, which is past the last one */
+  double root;                         /* the key at which it plays as recorded (its transpose counted in) */
+  double tune, vol, pan;               /* cents; dB; -100 (left) .. 100 (right) */
+} glow_szone;
+typedef struct glow_ssample {
+  int32_t file;                        /* the zip's entry */
+  uint32_t rate, ch, frames;           /* (ch: 1 or 2) */
+  const int16_t *GLOW_NULLABLE pcm[2]; /* each channel apart, once glow_samples_decode has made it: [1] is [0] of one that is mono */
+} glow_ssample;
+typedef struct glow_samples {
+  int32_t nz, ns;
+  const glow_szone *zones;
+  glow_ssample *samples;
+  uint64_t bytes;                      /* what all of its samples decoded take */
+} glow_samples;
+/* The set whose id is `uuid` (as a preset writes it: 32 hex digits, dashes or none): its zones, and of its samples what
+   their headers say. No sample is decoded yet, so this is quick. 0: *why (no set of that id in this zip, or its .sfz
+   names no sample that is there). A zone whose sample is missing or does not say what it holds is left out. */
+glow_samples *GLOW_NULLABLE glow_samples_open(const glow_scan *s, const char *uuid,
+                                              const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+/* One of its samples decoded: 1, or 0 and *why. Any thread may ask, several at once for several samples; one that was
+   decoded stays as it is. A file that holds fewer frames than it says is silent from there on. The zip must still be
+   open; the scan need not. */
+int glow_samples_decode(glow_samples *set, int sample, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+void glow_samples_free(glow_samples *GLOW_NULLABLE set);
+
+/* ---- a wavetable, for the same engine ----------------------------------------------------------------------------- */
+/* Single waves of one cycle each, one after another: an oscillator plays one round and round and moves through them. */
+#define GLOW_CYCLE 2048                /* samples of a wave */
+typedef struct glow_table {
+  int32_t cycles;                      /* how many waves */
+  const int16_t *pcm;                  /* cycles * GLOW_CYCLE samples, as they are in the file */
+} glow_table;
+/* The wavetable whose id is `id` (as a preset writes it: 32 hex digits, dashes or none; a preset may also name a plain
+   shape there, "sine": that is the engine's own to make). 0: *why (none of that id in this zip, or a file that does not
+   hold whole waves). It is decoded here and stays when the zip and the scan are gone. */
+glow_table *GLOW_NULLABLE glow_table_open(const glow_scan *s, const char *id,
+                                          const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+void glow_table_free(glow_table *GLOW_NULLABLE t);
 
 #if defined(__clang__)
 #pragma clang assume_nonnull end

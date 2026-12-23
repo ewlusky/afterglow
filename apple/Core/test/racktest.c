@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass, Amber Chorus's, Drive's and the Enhancer's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured, RingMod's Drive curve, the reader's check numbers for Filter Mod, PhaseArray, Comp Chan and Comp Bus, Amber Chorus's, Drive's and the Enhancer's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -171,19 +171,91 @@ static void laws(void) {
     check(ok, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
-  /* Flanger at Depth 0, no Feedback, Pos 5 ms: half the click one frame of 44.1 kHz late on its own side, then its
-   * line at 0.245 on both sides 5 ms and two frames of 88.2 kHz later (measured), all through the low cut (0.997 at
-   * 88.2 kHz, whose own slow tail is under the left's line); Mode -ve turns the line over, not the dry sound. At a
-   * rate where those two frames are not whole the line falls between frames, so only the dry part is held there. */
-  for (int neg = 0; neg < 2; neg++) {
-    int n = (int)(0.01 * rate); float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
-    rack *r = with(rate, "Flanger", "VFlangerS", neg ? "Freq=5 Hz;Depth=0 %;Pos=5 ms;Feedback=0 %;Mode=-ve" : "Freq=5 Hz;Depth=0 %;Pos=5 ms;Feedback=0 %");
-    double ex = 2.0 * rate / 88200; int whole = fabs(ex - lround(ex)) < 1e-9;
-    int late = (int)lround(rate / 44100), at = (int)lround(0.005 * rate + ex); double c = exp(-2 * 3.14159265358979 * 42.18 / rate), s = neg ? -1 : 1, tail = 0.5 * pow(c, at - late) * (c - 1);
+  /* Flanger: the code reader's check numbers (rack-q6), a click of 1.0 on the left at the effect's first frame, Freq
+   * 0.5 Hz, Depth 50 %, Pos 1 ms, Feedback 70 %, Spread 0, Phase 180: frames 0-3, 170-180 and every fourth of
+   * 340-360, times 1000, within 0.006. The smoothing starts at 0, so the line is still short here. */
+  {
+    static const int f[21] = { 0, 1, 2, 3, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 340, 344, 348, 352, 356, 360 };
+    static const double wl[21] = { 0.000, -1.609, 320.296, 3.653, -2.488, -2.406, -2.326, -2.247, -2.169, -2.094, -2.019, -1.946, -1.875, -1.805, -1.736,
+                                   0.368, 0.346, 0.325, 0.303, 0.282, 0.261 };
+    static const double wr[21] = { 0.000, -1.609, 103.831, 6.961, -0.906, -0.878, -0.850, -0.823, -0.796, -0.770, -0.744, -0.719, -0.694, -0.669, -0.645,
+                                   0.133, 0.126, 0.118, 0.111, 0.104, 0.097 };
+    int n = 400; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4); double worst = 0;
+    rack *r = with(rate, "Flanger", "VFlangerS", "Freq=0.5 Hz;Depth=50 %;Pos=1 ms;Feedback=70 %;Spread=0 %;Phase=180 deg");
     l[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
-    snprintf(what, sizeof what, "Flanger Depth 0%s: the click at 0.5 a frame of 44.1k late (%.4f), right silent then (%.4f), the line 5 ms later on both sides (%.4f, %.4f)",
-             neg ? " Mode -ve" : "", ol[late], orr[late], ol[at], orr[at]);
-    check(fabs(ol[late] - 0.5 * c) < 1e-5 && fabs(orr[late]) < 1e-6 && (!whole || (fabs(ol[at] - s * 0.245 * c - tail) < 1e-5 && fabs(orr[at] - s * 0.245 * c) < 1e-5)), what);
+    for (int i = 0; i < 21; i++) { double a = fabs(1000 * ol[f[i]] - wl[i]), b = fabs(1000 * orr[f[i]] - wr[i]); if (a > worst) worst = a; if (b > worst) worst = b; }
+    snprintf(what, sizeof what, "Flanger: the code reader's check numbers (frame 2: %.3f %.3f; worst off %.4f)", 1000 * ol[2], 1000 * orr[2], worst);
+    check(worst < 0.006, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
+  /* EnvShaper: the code reader's check numbers (rack-q6), its gain itself on 0.5 for 4410 frames and then 0.05, the
+   * controls not named at 50 %, within 0.0015 */
+  {
+    static const char *sets[6] = { "Attack=100 %", "Attack=0 %", "Sustain=100 %", "Sustain=0 %", "Sustain=100 %;Fast Sustain=0 %", "Attack=75 %;Sustain=75 %;Fast Sustain=0 %" };
+    static const int fa[7] = { 1, 50, 100, 500, 1000, 3000, 5000 }, fs[7] = { 6000, 7000, 8000, 10000, 14000, 20000, 44100 };
+    static const double want[6][7] = { { 7.968, 7.602, 7.237, 5.033, 3.441, 1.453, 1.018 }, { 0.000, 0.001, 0.009, 0.330, 0.740, 0.997, 1.000 },
+      { 1.000, 1.000, 1.000, 1.127, 2.129, 3.442, 4.993 }, { 1.000, 1.000, 1.000, 0.883, 0.363, 0.118, 0.025 },
+      { 1.036, 1.913, 2.763, 4.061, 5.102, 4.971, 1.975 }, { 1.018, 1.407, 1.735, 2.185, 2.520, 2.479, 1.433 } };
+    int n = 44101; float *l = malloc(n * 4), *rr = malloc(n * 4), *ol = malloc(n * 4), *orr = malloc(n * 4); double worst = 0;
+    for (int c = 0; c < 6; c++) {
+      rack *r = with(rate, "EnvShaper", "VDSPDrumDynamics", sets[c]); const int *f = c < 2 ? fa : fs;
+      for (int i = 0; i < n; i++) l[i] = rr[i] = i < 4410 ? 0.5f : 0.05f;
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = 0; i < 7; i++) { double g = ol[f[i]] / (f[i] < 4410 ? 0.5 : 0.05), d = fabs(g - want[c][i]); if (d > worst) worst = d; if (fabs(orr[f[i]] - ol[f[i]]) > 1e-7) worst = 9; }
+      rack_free(r);
+    }
+    snprintf(what, sizeof what, "EnvShaper: the code reader's check numbers, the same gain on both sides (worst off %.4f)", worst);
+    check(worst < 0.0015, what);
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* RingModAnalog: the code reader's check numbers (rack-q6), 0.5 sin(2 pi 200 n / 88200) on both sides, Pitch -12,
+   * Drive 50 and Tone 0 unless said, times 1000, within 0.05 (the shelf's rows differ by up to 0.02) */
+  {
+    static const char *sets[5] = { "Mode=Sin;Pitch=-12 st;Drive=50 %;Tone=0 %", "Mode=Tri;Pitch=-12 st;Drive=100 %;Tone=0 %", "Mode=Sin9;Pitch=-12 st;Drive=0 %;Tone=0 %",
+                                   "Mode=Sin3;Pitch=12 st;Drive=50 %;Tone=50 %", "Mode=Sin;Pitch=-12 st;Drive=50 %;Tone=-50 %" };
+    static const int f[7] = { 1, 10, 50, 100, 200, 400, 1600 };
+    static const double want[5][7] = { { 14.098, 133.121, 465.150, 383.183, 0.055, -400.819, -116.062 }, { 14.158, 139.445, 550.832, 531.603, 0.165, -431.564, -183.419 },
+      { 13.644, 91.595, 111.052, 167.249, 0.000, -126.237, -24.790 }, { 21.209, 120.446, 216.260, 7.233, 29.027, -0.105, -221.155 },
+      { 5.727, 60.914, 354.384, 576.620, 224.746, -772.729, -28.432 } };
+    int n = 1601; float *l = malloc(n * 4), *rr = malloc(n * 4), *ol = malloc(n * 4), *orr = malloc(n * 4); double worst = 0;
+    for (int c = 0; c < 5; c++) {
+      rack *r = with(rate, "RingModAnalog", "VRingModAnalogS", sets[c]);
+      for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(0.5 * sin(2 * 3.14159265358979 * 200 * i / 88200.0));
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = 0; i < 7; i++) { double d = fabs(1000 * ol[f[i]] - want[c][i]); if (d > worst) worst = d; }
+      rack_free(r);
+    }
+    snprintf(what, sizeof what, "RingModAnalog: the code reader's check numbers, all four waves (worst off %.4f)", worst);
+    check(worst < 0.05, what);
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* DirtyDelay: the code reader's check numbers for its base click (rack-q6): 1.0 on both sides after 44101 silent
+   * frames, 120 BPM, the host's buffers counted anew from frame 44100 as in the lab; the left echo from 44100 frames
+   * after it and the right from 22050, 40 frames each, null under -55 dB (the reader's own model of rack-q6 counted the
+   * buffers on from 0, which moves the swing a little) */
+  {
+    static const double wl[40] = { -1.550, 4.175, 20.829, 48.298, 80.672, 109.507, 127.659, 131.656, 122.153, 102.924, 79.173, 55.892, 36.694, 23.312,
+      15.693, 12.496, 11.768, 11.582, 10.511, 7.864, 3.696, -1.351, -6.313, -10.186, -12.167, -11.821, -9.141, -4.523, 1.331, 7.547, 13.237, 17.625,
+      19.934, 15.706, 11.038, 6.750, 3.386, 1.210, 0.237, 0.292 };
+    static const double wr[40] = { -0.412, -1.485, -1.199, 5.688, 23.633, 51.671, 83.419, 110.607, 126.738, 129.115, 118.972, 100.287, 78.080, 56.867,
+      39.671, 27.687, 20.502, 16.659, 14.324, 11.882, 8.315, 3.359, -2.565, -8.571, -13.590, -16.659, -17.131, -14.806, -9.950, -3.225, 4.438, 12.004,
+      18.273, 17.418, 14.540, 10.712, 6.858, 3.658, 1.511, 0.547 };
+    int pre = 44101, n = pre + 44100 + 60; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    double el = 0, er = 0, sl = 0, sr = 0, nl, nr;
+    rack *r = with(rate, "DirtyDelay", "VDelayStereoDirty", ""); rack_song(r, 0);
+    l[pre] = rr[pre] = 1;
+    for (int done = 0, m; done < n; done += m) {
+      m = n - done < 64 ? n - done : 64; if (done < 44100 && done + m > 44100) m = 44100 - done;
+      if (done == 44100) rack_host_buffers(r);
+      rack_render(r, l + done, rr + done, NULL, NULL, ol + done, orr + done, m);
+    }
+    for (int k = 0; k < 40; k++) {
+      double a = 1000 * ol[pre + 44100 + k] - wl[k], b = 1000 * orr[pre + 22050 + k] - wr[k];
+      el += a * a; er += b * b; sl += wl[k] * wl[k]; sr += wr[k] * wr[k];
+    }
+    nl = 10 * log10(el / sl); nr = 10 * log10(er / sr);
+    snprintf(what, sizeof what, "DirtyDelay: the code reader's check numbers for its base click (left echo %.1f dB, right %.1f dB)", nl, nr);
+    check(nl < -55 && nr < -55, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
   /* Drive at 20 dB on a loud 1 kHz sine, once the low cut after the curve (4.21 Hz) has taken out the DC: OpAmp swings
@@ -321,22 +393,81 @@ static void laws(void) {
     }
     free(l); free(rr); free(ol); free(orr);
   }
-  /* Filter Mod's low-pass, as measured (a Chamberlin filter a quarter turn behind at its cutoff): a C5 sine through
-   * Pitch +12 st comes out at 0.495 with Res 0 (the take: 0.493) and 1.665 with Res 0.5 (1.664) */
+  /* Filter Mod, the code reader's check numbers (rack-q5): 0.1 in frame 0 and then nothing, Pitch +48 st, EnvDepth 0,
+   * drives at 0 dB, at 88.2 kHz, x 10000 (Low at Res 0, Band at Res 0.5, where the original's quick root is exact) */
   {
-    double rate = 88200, f = 523.2511; int n = (int)(0.5 * rate);
-    float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
-    for (int pass = 0; pass < 2; pass++) {
-      double want = pass ? 1.665 : 0.4949, top = 0;
-      rack *r = with(rate, "Filter Mod", "VFilterAutoS", pass ? "Pitch=+12 st;Res=0.5" : "Pitch=+12 st;Res=0");
-      for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(0.1 * sin(2 * 3.14159265358979 * f * i / rate));
+    static const int fr[10] = { 0, 1, 2, 3, 5, 10, 20, 50, 100, 200 };
+    static const double want[2][10] = { { 0, 71.468, 100.091, 106.395, 92.144, 42.352, 6.536, -0.658, -0.666, -0.620 },
+                                        { 287.743, 215.642, 137.621, 61.149, -64.387, -125.993, 51.564, -2.295, -0.016, 0.002 } };
+    int n = 256; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int m = 0; m < 2; m++) {
+      double worst = 0;
+      rack *r = with(88200, "Filter Mod", "VFilterAutoS", m ? "Mode=Band;Pitch=48 st;Res=0.5;EnvDepth=0 %" : "Mode=Low;Pitch=48 st;Res=0;EnvDepth=0 %");
+      memset(l, 0, n * 4); memset(rr, 0, n * 4); l[0] = rr[0] = 0.1f;
       rack_render(r, l, rr, NULL, NULL, ol, orr, n);
-      for (int i = n / 2; i < n; i++) if (fabsf(ol[i]) > top) top = fabsf(ol[i]);
-      snprintf(what, sizeof what, "Filter Mod low-pass at C5, Res %s: a C5 sine comes out at %.4f (want %.4f)", pass ? "0.5" : "0", top / 0.1, want);
-      check(fabs(top / 0.1 - want) < 0.003, what);
+      for (int k = 0; k < 10; k++) { double d = fabs(1e4 * ol[fr[k]] - want[m][k]); if (d > worst) worst = d; }
+      snprintf(what, sizeof what, "Filter Mod %s, the reader's check numbers: within %.4f of 10 frames (x 1e4)", m ? "Band, Res 0.5" : "Low, Res 0", worst);
+      check(worst < 0.005, what);
       rack_free(r);
     }
     free(l); free(rr); free(ol); free(orr);
+  }
+  /* PhaseArray, the reader's check numbers (rack-q5): from a standing start, 0.2 on the left and 0.1 on the right in
+   * every frame, Pitch 0, x 10000; they are worked with a true root, ours with the original's quick one, so within
+   * 0.3 % (the quick root's most) */
+  {
+    static const int fr[7] = { 0, 1, 10, 50, 100, 200, 400 };
+    static const char *sets[3] = { "Mode=A;Stack=2.5;Width=50 %;Spread=0 %;Depth=0 %;Pitch=0 st", "Mode=B;Stack=4;Width=100 %;Spread=70 %;Depth=50 %;Pitch=0 st",
+                                   "Mode=C;Stack=3.5;Width=50 %;Spread=90 %;Depth=0 %;Pitch=0 st" };
+    static const double want[3][14] = {
+      { 1.39, 1.57, 5.53, 6.24, 153.87, 173.52, 2116.37, 2386.55, 3513.35, 3961.87, -2387.99, -2692.83, 4107.85, 4632.26 },
+      { 88.18, 71.72, 176.69, 144.82, 963.72, 846.38, 2622.27, 3440.87, -594.48, 2376.54, -3372.17, -4697.49, -1534.46, 2795.41 },
+      { 1.60, 1.99, 6.34, 7.87, 176.21, 218.12, 2355.38, 2710.99, 3777.81, 2979.89, 606.42, -1040.85, -1744.22, -1192.93 } };
+    int n = 401; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int i = 0; i < n; i++) { l[i] = 0.2f; rr[i] = 0.1f; }
+    for (int m = 0; m < 3; m++) {
+      double worst = 0;
+      rack *r = with(88200, "PhaseArray", "VPhaseArray", sets[m]);
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int k = 0; k < 7; k++) for (int c = 0; c < 2; c++) {
+        double got = 1e4 * (c ? orr : ol)[fr[k]], w = want[m][2 * k + c], d = fabs(got - w) / (fabs(w) + 2);
+        if (d > worst) worst = d;
+      }
+      snprintf(what, sizeof what, "PhaseArray Mode %c, the reader's check numbers: within %.5f of 14 values", 'A' + m, worst);
+      check(worst < 0.003, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* Comp Chan and Comp Bus, the reader's check numbers (rack-q4): a sine at 261.6256 Hz on both sides, phase 0 at frame
+   * 0, x 10000; Comp Chan's sine of 0.2 after 0.5 s of silence (Input 17 dB, Output 0, Attack 0.06 ms, Release 400 ms),
+   * Comp Bus's of 0.4 from a standing start (Attack 0.3 ms, Makeup 0) */
+  {
+    static const int fr[10] = { 1, 10, 50, 100, 200, 400, 1000, 4410, 22050, 44100 };
+    static const struct { const char *name, *cls, *sets; double amp; int pre; double want[10]; } t[6] = {
+      { "Comp Chan", "VCompressorUrei1176S", "Input=17 dB;Output=0 dB;Attack=0.06 ms;Release=400 ms;Q=0.5;Ratio=4", 0.2, 44100,
+        { 234.18, 2293.24, 4931.15, 4428.47, -3166.08, 4072.72, -906.87, 2400.42, 2416.91, -4191.66 } },
+      { "Comp Chan", "VCompressorUrei1176S", "Input=17 dB;Output=0 dB;Attack=0.06 ms;Release=400 ms;Q=0.15;Ratio=8", 0.2, 44100,
+        { 985.41, 8148.28, 4728.63, 4311.21, -3146.66, 3893.24, -908.26, 2394.86, 2415.57, -4173.65 } },
+      { "Comp Chan", "VCompressorUrei1176S", "Input=17 dB;Output=0 dB;Attack=0.06 ms;Release=400 ms;Q=0.5;Ratio=Nuke", 0.2, 44100,
+        { 985.41, 6045.02, 3792.77, 3454.66, -2518.99, 3144.37, -736.28, 1923.09, 1936.91, -3349.39 } },
+      { "Comp Bus", "VCompressorSSLMixbusS", "Ratio=4;Threshold=-6 dB;Release=0.3 s;Attack=0.3 ms;Makeup=0 dB;AnalogLimit=on", 0.4, 0,
+        { 74.55, 741.18, 1915.79, 1396.01, -793.75, 1244.95, -275.66, 643.50, 726.74, -1205.48 } },
+      { "Comp Bus", "VCompressorSSLMixbusS", "Ratio=2;Threshold=-15 dB;Release=0.3 s;Attack=0.3 ms;Makeup=0 dB;AnalogLimit=off", 0.4, 0,
+        { 74.55, 709.59, 1598.96, 1074.92, -542.84, 756.95, -158.82, 369.34, 415.50, -689.71 } },
+      { "Comp Bus", "VCompressorSSLMixbusS", "Ratio=10;Threshold=-6 dB;Release=Auto;Attack=0.3 ms;Makeup=0 dB;AnalogLimit=on", 0.4, 0,
+        { 74.55, 741.20, 1659.29, 1352.36, -800.74, 1320.06, -295.46, 694.25, 775.98, -1280.46 } } };
+    for (int m = 0; m < 6; m++) {
+      int n = t[m].pre + 44101; double worst = 0;
+      float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+      rack *r = with(88200, t[m].name, t[m].cls, t[m].sets);
+      for (int k = 0; k + t[m].pre < n; k++) l[t[m].pre + k] = rr[t[m].pre + k] = (float)(t[m].amp * sin(2 * 3.14159265358979 * 261.6256 * k / 88200.0));
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int k = 0; k < 10; k++) { double d = fabs(1e4 * ol[t[m].pre + fr[k]] - t[m].want[k]); if (d > worst) worst = d; }
+      snprintf(what, sizeof what, "%s %s, the reader's check numbers: within %.3f of 10 frames (x 1e4)", t[m].name, t[m].sets, worst);
+      check(worst < 0.05, what);
+      rack_free(r); free(l); free(rr); free(ol); free(orr);
+    }
   }
   /* Amber Chorus, the code reader's check numbers (rack-q1): 1.0 on both sides from the first frame, the song at 0,
    * Speed 50 %, Spread 100 %, Bright on (1984 off), wet only; frames 400 and 2000 at 88.2 kHz, left and right */

@@ -15,6 +15,9 @@ void solo_free(solo *s);
 /* a preset's text (XML). 0 = taken; -1 = not such a preset (the sound that was there stays) */
 int solo_load(solo *s, const char *xml, size_t len);
 void solo_tempo(solo *s, double bpm);
+/* where the host's song stands (in beats, the first beat being 1): the effects that count from the song's start follow
+   it. Without a call the song starts at 0 at load or reset, so after half a second at 120 BPM it is at 1, as in the lab */
+void solo_song(solo *s, double beat);
 void solo_reset(solo *s);                         /* every voice silent at once */
 /* MIDI as an MPE instrument hears it: ch 0 is the master channel, 1..15 carry one finger each */
 void solo_note_on(solo *s, int ch, int key, double strike);     /* strike 0..1 */

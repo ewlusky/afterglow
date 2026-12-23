@@ -5,7 +5,9 @@
  *   cc (number, 0-127), bend (0-16383), macro (CH unused: A = 1..5, B = 0..100), tempo (A = bpm)
  * CH is the MIDI channel, 1..16. What the reader did not know and what the engine does not play yet goes to stderr.
  * It plays as the lab played the original: `lead` seconds of silence after the load (not written), then the events,
- * in buffers of `buffer` frames, each cut at its note events; any other event is heard from the next block on. With
+ * in buffers of `buffer` frames, each cut at its note events; any other event is heard from the next block on, but a
+ * bend on channel 1 from the start of the buffer it falls in (lab `glide/master bend`: the jump starts 129 frames
+ * before it was sent, where its buffer began; a finger's bend on another channel does not, `glide/bend`). With
  * `each` the lab's calls are kept too: one call of `each` seconds for the events, then calls of one second for the
  * tail, each starting its buffers afresh (a buffer's end cuts a block, and the hum of analogue noise shows every cut).
  * The same form as solo_render, so one judge drives both. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
@@ -15,6 +17,7 @@
 #include <string.h>
 typedef struct { double t; char kind[8]; int ch; double a, b; int seq; long at; } ev;
 static int cmp(const void *x, const void *y) { const ev *a = x, *b = y; return a->t < b->t ? -1 : a->t > b->t ? 1 : a->seq - b->seq; }
+static int by_at(const void *x, const void *y) { const ev *a = x, *b = y; return a->at < b->at ? -1 : a->at > b->at ? 1 : a->seq - b->seq; }
 static int is_note(const ev *e) { return !strcmp(e->kind, "on") || !strcmp(e->kind, "off"); }
 static void apply(trio *t, const ev *e) {
   int ch = (e->ch - 1) & 15;
@@ -52,8 +55,16 @@ int main(int argc, char **argv) {
   total = (long)(secs * rate + 0.5);
   /* the silence the lab plays after the load, in its buffers: the voice's first LFO and the dice run through it */
   for (long s = 0, m, L = (long)(lead * rate + 0.5); s < L; s += m) { m = L - s < buf ? L - s : buf; trio_render(t, l, r, (int)m); }
+  /* the lab's player stands at beat 1 of its song at a take's first frame (measured on the Phaser by the effects' thread) */
+  trio_song(t, 1.0);
   o = fopen(argv[3], "wb"); if (!o) { perror(argv[3]); return 1; }
   call0 = each > 0 ? (long)(each * rate + 0.5) : total; call = (long)(rate + 0.5);
+  for (int i = 0; i < ne; i++) if (!strcmp(E[i].kind, "bend") && E[i].ch == 1) {
+    long c0 = E[i].at < call0 ? 0 : call0 + (E[i].at - call0) / call * call;   /* the call it falls in, then its buffer */
+    E[i].at = c0 + (E[i].at - c0) / buf * buf;
+  }
+  for (int i = 0; i < ne; i++) E[i].seq = i;
+  qsort(E, (size_t)ne, sizeof *E, by_at);
   for (long b0 = 0, c1 = call0; b0 < total; ) {
     long end = b0 + buf < c1 ? b0 + buf : c1;
     if (end > total) end = total;

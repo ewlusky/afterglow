@@ -5,7 +5,9 @@
  * what a native host needs around it, in plain C with no Apple header, so that all of it is built and tested on Linux
  * too (test/):
  *   - two copies of the engine, as a page has them: one that plays, on the audio thread, and one the screens read
- *     names, colours, chords and grid notes from. A setting goes to both; nothing of the engine is shared by threads;
+ *     names, colours, chords and grid notes from. A setting goes to both; nothing of the engine is shared by threads.
+ *     An engine may have more screens' copies than one (glow_open_views): each shows a track of its own, as a stage
+ *     with a Lightpad either side of a keyboard needs, every one with its own instrument on it;
  *   - queues that carry notes and settings to the audio thread without a lock or an allocation there;
  *   - blocks of any length from an engine that always makes 32 frames at a time, so the sound and the timing are the
  *     same whatever buffer the host asks for;
@@ -14,14 +16,17 @@
  *   - an engine that opens exactly as the program first found it, every time.
  *
  * Who may call what:
- *   the screens' thread  glow_open, glow_reopen, glow_close, glow_set, glow_get, glow_view, glow_names_of,
- *                        glow_snapshot, glow_idle, glow_pump, glow_put, glow_clear, glow_slot, glow_slot_bytes,
- *                        glow_sounds_bytes, and glow_midi / glow_post on GLOW_PORT_SCREEN
+ *   the screens' thread  glow_open, glow_open_views, glow_reopen, glow_close, glow_set, glow_get, glow_view,
+ *                        glow_view_at, glow_names_of, glow_snapshot, glow_idle, glow_pump, glow_put, glow_clear,
+ *                        glow_slot, glow_slot_bytes, glow_sounds_bytes, glow_source, glow_source_track,
+ *                        glow_source_channels, glow_source_link, glow_waits_reset, and glow_midi / glow_post on
+ *                        GLOW_PORT_SCREEN
  *   any one thread       glow_sound_new .. glow_sound_free on a sound that no engine has yet (the thread that decodes)
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
  *   the audio thread     glow_render_midi and glow_render
- *   any thread           glow_stats_read, glow_engines, glow_sample_rate, glow_quantum, glow_snap_len */
+ *   any thread           glow_stats_read, glow_waits_read, glow_played, glow_engines, glow_sample_rate, glow_quantum,
+ *                        glow_snap_len */
 #ifndef GLOWCORE_H
 #define GLOWCORE_H
 #include <stdint.h>
@@ -64,9 +69,16 @@ int glow_engines(void);                /* the engines this build holds: so many 
 /* An engine, silent, with AFTERGLOW's settings as it starts: 0 when every engine is open or the config is not sane.
    Opened again after a close it is the same engine to the last bit (test/: restart). */
 glow *GLOW_NULLABLE glow_open(const glow_config *cfg);
+/* The same with so many screens' copies, 1 .. GLOW_VIEWS (glow_open: one). Each is a view: it shows a track of its own
+   (glow_view_at) and a Lightpad's driver may live in it (glow_roli.h), so that two Lightpads show two tracks' grids at
+   once. A view more costs one more copy of the build's (an engine of v views takes 1 + v of its 2 * glow_engines()):
+   0 when so many are not free. Settings and sounds go to every view. */
+#define GLOW_VIEWS 4
+glow *GLOW_NULLABLE glow_open_views(const glow_config *cfg, int views);
+int glow_views(const glow *g);
 /* The same engine at another rate, where it is: everyone who holds g holds it still. It starts again as glow_open
-   gives it (its settings, its loops and what waited in its queues are gone), but each slot keeps the sound last put
-   there. Only while nothing renders and no other thread sends: a host that changes an Audio Unit's rate before its
+   gives it (its settings, its loops, its sources' tracks and what waited in its queues are gone), but each slot keeps
+   the sound last put there and it has the views it had. Only while nothing renders and no other thread sends: a host that changes an Audio Unit's rate before its
    render resources are allocated. 1; or 0 for a config that is not sane, and g is as it was. */
 int glow_reopen(glow *g, const glow_config *cfg);
 void glow_close(glow *GLOW_NULLABLE g);   /* the audio thread has stopped calling glow_render before this */
@@ -79,6 +91,7 @@ int glow_quantum(const glow *g);
 void glow_set(glow *g, int what, int a, float v);
 float glow_get(const glow *g, int what, int a);
 void glow_view(glow *g, int track);      /* the track the screens' grid shows (after a PE_SELECT) */
+void glow_view_at(glow *g, int view, int track);   /* the track another view shows (glow_view: view 0) */
 
 /* What the screens may ask: names, colours, the grid's notes, chords, the arp (glue.h's lists). They read the screens'
    copy, on the screens' thread. A name is the engine's own string: copy it before the next glow_set. */
@@ -116,6 +129,15 @@ int glow_midi_from(glow *g, int port, int src, uint64_t when_ns, int pad, int st
 /* the screens' thread: a source went (here 0: the notes it holds let go, what still comes from it is passed over) or
    came (here 1). A number is there until it is said to have gone. */
 void glow_source(glow *g, int src, int here);
+/* The screens' thread: a source plays a track of its own, 0 .. 3, whichever track is selected: a keyboard with a Lightpad
+   either side, each its own instrument. -1: the selected track again, as every source starts. It holds from the
+   source's next note (the notes it holds stay where they are and let go as they should), in the order of the screen's
+   settings and notes. Everything else of the engine is as it was: the selected track is still the one the screen's own
+   notes and the player's events mean, and a loop takes what is played on its track. */
+void glow_source_track(glow *g, int src, int track);
+/* the same for some of its channels only, lo .. hi (1 .. 16): blocks that are snapped together come in as one source and
+   are told apart by the channels each of them is given */
+void glow_source_channels(glow *g, int src, int lo, int hi, int track);
 /* one of the player's events (app/ag_play.h PE_*: a 0..255, b 0..65535) */
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b);
 void glow_pump(glow *g);                 /* the screens' thread: what waited goes to the queue */
@@ -199,6 +221,37 @@ typedef struct glow_stats {
   uint32_t snaps;                      /* pictures published */
 } glow_stats;
 void glow_stats_read(const glow *g, glow_stats *out);
+
+/* ---- how long a note waits ---------------------------------------------------------------------------------------
+   From the time its source put on a note (glow_midi_from's when_ns: Core MIDI's own stamp) to the time the frames it
+   first sounds in are due out (glow_render's now_ns, and where in the block the engine takes it). Counted for every
+   note-on that comes with a time while glow_render is told the time, under the link its source is said to come over:
+   what a cable brings is not hidden behind what Bluetooth brings. A note-on with no time is counted apart. What the
+   hardware adds after the frames are due (an audio session's output latency) the engine cannot know: whoever shows
+   these numbers adds it. */
+enum { GLOW_LINK_OTHER, GLOW_LINK_CABLE, GLOW_LINK_BLUETOOTH, GLOW_LINKS };
+#define GLOW_WAIT_LIMIT_US 5000         /* the aim: a note that comes by cable sounds within 5 ms */
+/* the screens' thread: the link a source comes over (every source starts as GLOW_LINK_OTHER, and is it again once it
+   went and came: glow_source) */
+void glow_source_link(glow *g, int src, int link);
+typedef struct glow_waits {
+  uint32_t notes;                      /* note-ons counted */
+  uint32_t bare;                       /* note-ons that came with no time: not counted */
+  uint32_t over;                       /* of the counted, those that waited longer than GLOW_WAIT_LIMIT_US */
+  uint32_t median_us;                  /* (to 125 microseconds; a wait of 64 ms or more counts as 64 ms here) */
+  uint32_t worst_us;
+} glow_waits;
+void glow_waits_read(const glow *g, int link, glow_waits *out);   /* any thread */
+/* the screens' thread: the counting starts anew (another buffer length, another output) */
+void glow_waits_reset(glow *g);
+
+/* ---- who played last ------------------------------------------------------------------------------------------
+   The track of the note-on that came last from an instrument, a screen or the host's list: the track of its source's
+   seat (glow_source_track), or the one selected when it came. A person's note: the engine's own loops, arps and
+   phrases come through none of these ways. -> the track 0 .. 3, -1 before the first; notes: how many such note-ons
+   there were so far (1 .. 2^30 - 1, then from 1 again), so that two notes on the same track can be told apart. Any
+   thread. */
+int glow_played(const glow *g, uint32_t *GLOW_NULLABLE notes);
 
 #if defined(__clang__)
 #pragma clang assume_nonnull end

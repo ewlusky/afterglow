@@ -77,8 +77,10 @@ node ipad/test/decode.mjs
 ```
 
 Every page test also runs in WebKit, Safari's engine: `BROWSER=webkit node ipad/test/smoke.mjs` (after `npx playwright
-install webkit`). CI does that on a Mac (the `webkit` job in `.github/workflows/ipad.yml`), the nearest thing to an iPad
-short of one.
+install webkit`). CI does that on a Mac, the nearest thing to an iPad short of one, when it is asked to by hand:
+Actions, "iPad apps", Run workflow, on the branch (the `webkit` job in `.github/workflows/ipad.yml`; `gh workflow run
+ipad.yml --ref BRANCH` does the same). It no longer does at every pull request: the apps are native now (`apple/`),
+the pages are what the native core is held against and test builds, and GitHub is short of Macs.
 
 The built `dist/atelier/` is what goes on evanlusky.com/atelier/, `dist/afterglow/` on evanlusky.com/afterglow/.
 

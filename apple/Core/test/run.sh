@@ -2,9 +2,11 @@
 # GlowCore's tests – builds the native engine and checks it against the page's.
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 #
-#   sh apple/Core/test/run.sh            the plain build: golden (every mode), the layer's checks, a pretend Lightpad
-#                                        and a pretend LUMI keyboard (and, on Linux, the Windows tool rolitap before
-#                                        them), threads, and the pack reader against the pages' own over made-up
+#   sh apple/Core/test/run.sh            the plain build: golden (every mode), the layer's checks (with three
+#                                        instruments on a track each: GLOW_SOAK_SECS of three scripted players,
+#                                        600), a pretend Lightpad and a pretend LUMI keyboard, and two Lightpads
+#                                        beside a keyboard (and, on Linux, the Windows tool rolitap before them),
+#                                        threads, and the pack reader against the pages' own over made-up
 #                                        packs (whole, and damaged GLOW_FUZZ ways each: 60, on arm64 10), and the
 #                                        touch layouts and tunings, by themselves and on the engine
 #   sh apple/Core/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
@@ -188,6 +190,8 @@ if [ "$kind" != tsan ]; then
 fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then
+    # (with three players' long run, glowtest.c soak: ten minutes of sound, one under the sanitizers)
+    if [ "$kind" = asan ]; then GLOW_SOAK_SECS="${GLOW_SOAK_SECS:-60}"; export GLOW_SOAK_SECS; fi
     # shellcheck disable=SC2086
     $T unit "$here/golden" || fails=$((fails + 1))
   fi

@@ -22,6 +22,9 @@ public final class GlowAudioUnit: AUAudioUnit {
 
   /// Frames the next unit's engine makes at a time. 0 is the usual 32; a test sets 128 to compare with a page's blocks.
   public static var quantum = 0
+  /// The views the next unit's engine has (GlowEngine.views). 1 is the usual; an app with a stage sets 3 before its
+  /// audio starts: the screens' own view and one for each of two Lightpads.
+  public static var views = 1
 
   private static var registered = false
   /// Makes the unit known inside this program, so that AVAudioUnit.instantiate finds it. Main thread.
@@ -60,7 +63,7 @@ public final class GlowAudioUnit: AUAudioUnit {
   private var scratch: UnsafeMutablePointer<Float>?
 
   public override init(componentDescription: AudioComponentDescription, options: AudioComponentInstantiationOptions = []) throws {
-    guard let e = GlowAudioUnit.adopted() ?? GlowEngine(sampleRate: 48_000, quantum: GlowAudioUnit.quantum) else {
+    guard let e = GlowAudioUnit.adopted() ?? GlowEngine(sampleRate: 48_000, quantum: GlowAudioUnit.quantum, views: GlowAudioUnit.views) else {
       throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_FailedInitialization))
     }
     engine = e

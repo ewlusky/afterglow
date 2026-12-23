@@ -538,6 +538,280 @@ static void together(void)
   glow_close(g);
 }
 
+/* ---- a stage: three instruments, a track each ---------------------------------------------------------------------- */
+/* A Lightpad either side of a keyboard, each with an instrument of its own (glow_source_track), played at once while a
+   fourth track is the one selected. The judge is the engine itself, told nothing of sources: the same music with every
+   instrument's channels kept apart by hand and its track selected just before it plays (the engine takes a PE_SELECT
+   with its next 32 frames, so both ways wait that long before each instrument's turn). The engine keeps a note on the
+   track it started on, and nothing else it does asks which track is selected: so the two must make the same sound, to
+   the last bit. */
+enum { S_LEFT = 1, S_KEYS = 2, S_RIGHT = 3, S_BOTH = 4, S_POST = -1, S_REST = -2 };
+enum { PE_SIDE = 5, PE_REC = 10 };
+static const int SEAT[4] = { 0, 3, 0, 1 };            /* the left pad plays the kit's track, the keys the first, the right pad the second */
+static const int APART[4] = { 0, 0, 5, 10 };          /* by hand: the keys' fingers from channel 7, the right pad's from 12 */
+static const msg_t STAGE[] = {
+  { S_KEYS, 0, 0x90, 60, 100 }, { 0 },                                                 /* a key on channel 1 */
+  { S_LEFT, 1, 0x91, 36, 110 }, { 0 },                                                 /* the left pad: a drum */
+  { S_RIGHT, 1, 0xE1, 0, 64 }, { S_RIGHT, 1, 0xB1, 74, 64 }, { S_RIGHT, 1, 0x91, 67, 90 }, { 0 },   /* the right pad's first finger: channel 2 too */
+  { S_KEYS, 0, 0xE1, 0, 64 }, { S_KEYS, 0, 0x91, 64, 80 }, { 0 },                      /* and so is the keyboard's */
+  { S_RIGHT, 1, 0xE1, 0, 72 }, { S_RIGHT, 1, 0xD1, 80, 0 }, { 0 },                     /* the right pad's finger glides and presses */
+  { S_LEFT, 1, 0x81, 36, 0 }, { S_LEFT, 1, 0x92, 38, 100 }, { S_LEFT, 1, 0x93, 42, 70 }, { 0 },
+  { S_KEYS, 0, 0xD1, 60, 0 }, { S_KEYS, 0, 0xE1, 0, 56 }, { 0 },                       /* the key bends down */
+  { S_RIGHT, 1, 0x92, 71, 100 }, { S_RIGHT, 1, 0xB2, 74, 90 }, { 0 },
+  { S_LEFT, 1, 0x82, 38, 0 }, { S_LEFT, 1, 0x83, 42, 0 }, { S_LEFT, 1, 0x91, 41, 120 }, { 0 },
+  { S_KEYS, 0, 0x80, 60, 0 }, { S_KEYS, 0, 0x90, 55, 90 }, { 0 },
+  { S_RIGHT, 1, 0x81, 67, 40 }, { S_RIGHT, 1, 0xE2, 0, 60 }, { 0 },
+  { S_KEYS, 0, 0x81, 64, 30 }, { S_KEYS, 0, 0x80, 55, 0 }, { 0 },
+  { S_LEFT, 1, 0x81, 41, 0 }, { 0 },
+  { S_RIGHT, 1, 0x82, 71, 0 }, { 0 }, { 0 } };
+/* how 0: every instrument a source with its track; 1: by hand; 2: sources, and no track told; 3: the two pads snapped
+   together, one source, told apart by their channels (the right one's from 9); 4: as 0, and the selected track is
+   changed before every turn, in the same 32 frames as the instrument's notes (*ends_on: the track selected at the end,
+   as the engine's picture has it, and as the changes add up to) */
+static uint32_t stage(int how, int selected, double *peak, int *ends_on, int *should_end_on)
+{
+  static float snap[1024];
+  int sel = selected;
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = how == 1 ? glow_open(&cfg) : glow_open_views(&cfg, 3);
+  if (!g) return 0;
+  glow_set(g, GS_SOUND, 0, 0); glow_set(g, GS_SOUND, 1, 5); glow_set(g, GS_SOUND, 2, 9);
+  glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, selected, 0);
+  if (how == 0 || how == 4) for (int s = S_LEFT; s <= S_RIGHT; s++) glow_source_track(g, s, SEAT[s]);
+  if (how == 3) { glow_source_track(g, S_KEYS, SEAT[S_KEYS]); glow_source_channels(g, S_BOTH, 2, 8, SEAT[S_LEFT]); glow_source_channels(g, S_BOTH, 9, 16, SEAT[S_RIGHT]); }
+  render(g, 4800);
+  heard_reset();
+  for (unsigned i = 0; i < sizeof STAGE / sizeof STAGE[0]; ) {
+    const int who = STAGE[i].src;
+    if (!who) { render(g, 4800); i++; continue; }
+    if (how == 1) glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, SEAT[who], 0);
+    render(g, 32);
+    if (how == 4) {                                   /* (the engine has not taken this yet when the notes below arrive) */
+      if (i % 3) { glow_post(g, GLOW_PORT_MIDI, 0, PE_SIDE, 0, 0); sel = (sel + 1) & 3; }
+      else { glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, (int)(i & 3u), 0); sel = (int)(i & 3u); }
+    }
+    for (; STAGE[i].src; i++) {
+      const msg_t *m = &STAGE[i];
+      const int finger = m->pad || (m->status & 15);
+      if (how == 1) glow_midi(g, GLOW_PORT_MIDI, 0, m->pad, finger ? m->status + APART[who] : m->status, m->d1, m->d2);
+      else if (how == 3 && who != S_KEYS) glow_midi_from(g, GLOW_PORT_MIDI, S_BOTH, 0, 1, who == S_RIGHT ? m->status + 7 : m->status, m->d1, m->d2);
+      else glow_midi_from(g, GLOW_PORT_MIDI, who, 0, m->pad, m->status, m->d1, m->d2);
+    }
+    render(g, 4800 - 32); i++;
+  }
+  render(g, 9600);
+  const uint32_t sound = h1; const double top = pk;
+  while (glow_snapshot(g, snap, 1024)) { }
+  if (ends_on) *ends_on = (int)snap[2];
+  if (should_end_on) *should_end_on = sel;
+  glow_close(g);
+  if (peak) *peak = top;
+  return sound;
+}
+static int voices_on(glow *g, int track)              /* the voices that sound on a track now, as the picture has them */
+{
+  static float s[1024]; int n = 0;
+  while (glow_snapshot(g, s, 1024)) { }
+  for (int v = 0, nv = (int)glow_get(g, GS_N_VOICES, 0); v < nv; v++) { const float *p = s + 16 + v * 8; n += (int)p[0] == track && p[5] > 0.0f; }
+  return n;
+}
+/* A loop takes what is played on its track, by whichever instrument: the left pad's drums are laid into the kit's loop
+   while the keys play over them, and the keys' notes are not in it. who: S_LEFT the pad and the keys play during the
+   take, S_KEYS the keys alone -> how loud the loop is when it comes round with every hand off (*on_kit, *on_keys: the
+   voices on the kit's track and on the keys' then) */
+static double looped(int who, int *on_kit, int *on_keys, int *selected_after)
+{
+  static float s[1024];
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open_views(&cfg, 3);
+  if (!g) return -1.0;
+  glow_set(g, GS_TEMPO, 0, 240.0f); glow_set(g, GS_CLICK, 0, 3);          /* a bar a second; no click */
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 2, 0);
+  for (int k = S_LEFT; k <= S_RIGHT; k++) glow_source_track(g, k, SEAT[k]);
+  render(g, 4800);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, SEAT[S_LEFT], 0);             /* the kit's loop: a bar is counted in, then it is laid */
+  render(g, 48000 + 4800);
+  for (int beat = 0; beat < 3; beat++) {
+    if (who == S_LEFT) glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x91, 36 + beat, 110);
+    glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x90, 60 + beat, 100);
+    render(g, 4800);
+    if (who == S_LEFT) glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x81, 36 + beat, 0);
+    glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x80, 60 + beat, 0);
+    render(g, 7200);
+  }
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, SEAT[S_LEFT], 0);             /* closed: it goes round from its bar's end */
+  render(g, 4 * 48000);                                                   /* (what the hands played has died away) */
+  heard_reset(); *on_kit = 0; *on_keys = 0;
+  for (int k = 0; k < 40; k++) { render(g, 2400); *on_kit += voices_on(g, SEAT[S_LEFT]); *on_keys += voices_on(g, SEAT[S_KEYS]); }
+  const double loud = pk;
+  while (glow_snapshot(g, s, 1024)) { }
+  render(g, 480); glow_snapshot(g, s, 1024); *selected_after = (int)s[2];
+  glow_close(g);
+  return loud;
+}
+/* The same judge over a long time: three players who never stop, each with four fingers of its own that glide, press
+   and slide, and the keyboard's own keys on channel 1 beside them; a made-up score from one seed, so both ways get the
+   same. how 0: every instrument a source with its track; 1: by hand, as stage(). -> the sound's hash (*peak: how loud
+   it got; *st: what the engine counted; *sent: the events given; *hung: voices that still sound three seconds after
+   every finger lifted) */
+static uint32_t soak(int how, double secs, double *peak, glow_stats *st, long *sent_out, int *hung)
+{
+  enum { TURN = 2400, FING = 4 };
+  static const int LOW[4] = { 0, 36, 48, 60 }, SPAN[4] = { 0, 16, 25, 25 };
+  static float snap[1024];
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = how ? glow_open(&cfg) : glow_open_views(&cfg, 3);
+  if (!g) return 0;
+  int note[4][FING + 1];                              /* the note each finger holds, 0: none ([0]: the keyboard's key on channel 1) */
+  uint32_t s = 20261222u; long sent = 0;
+  memset(note, 0, sizeof note);
+  glow_set(g, GS_SOUND, 0, 0); glow_set(g, GS_SOUND, 1, 5); glow_set(g, GS_SOUND, 2, 9);
+  glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, 2, 0);
+  if (!how) for (int k = S_LEFT; k <= S_RIGHT; k++) glow_source_track(g, k, SEAT[k]);
+  render(g, 4800);
+  heard_reset();
+  const long turns = (long)(secs * 48000.0 / TURN);
+#define SEND(status, d1, d2) do { const int st_ = (status); \
+    sent += how ? glow_midi(g, GLOW_PORT_MIDI, 0, pad, pad || (st_ & 15) ? st_ + APART[who] : st_, (d1), (d2)) \
+                : glow_midi_from(g, GLOW_PORT_MIDI, who, 0, pad, st_, (d1), (d2)); } while (0)
+  for (long t = 0; t < turns + 3; t++) {
+    const int closing = t >= turns;                   /* the last three turns: each player lifts every finger */
+    s = s * 1664525u + 1013904223u;
+    const int who = closing ? 1 + (int)(t - turns) : 1 + (int)((s >> 9) % 3u), pad = who != S_KEYS;
+    if (how) glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, SEAT[who], 0);
+    render(g, 32);
+    for (int k = 0, n = closing ? FING + 1 : 1 + (int)((s >> 13) % 3u); k < n; k++) {
+      s = s * 1664525u + 1013904223u;
+      const int f = closing ? k : pad ? 1 + (int)((s >> 8) % FING) : (int)((s >> 8) % (FING + 1u));
+      const int v = (int)((s >> 16) & 127u), act = (int)((s >> 23) % 8u);
+      if (pad && !f) continue;                        /* (a pad has no channel 1 key here) */
+      if (!note[who][f]) {
+        const int n2 = LOW[who] + (int)((s >> 4) % (unsigned)SPAN[who]);
+        int held = closing;
+        for (int j = 0; j <= FING; j++) held |= note[who][j] == n2;
+        if (held) continue;                           /* (no instrument sends one note from two fingers) */
+        if (f) { SEND(0xE0 | f, 0, 64); SEND(0xB0 | f, 74, v); }
+        SEND(0x90 | f, n2, 40 + (v & 63));
+        note[who][f] = n2;
+      } else if (closing || act >= 5) {
+        SEND(0x80 | f, note[who][f], 0);
+        note[who][f] = 0;
+      } else if (f && act < 2) SEND(0xE0 | f, (int)(s & 127u), 40 + (v % 48));     /* it glides: up to three quarters of its range */
+      else if (f && act < 4) SEND(0xD0 | f, v, 0);                                 /* it presses */
+      else if (f) SEND(0xB0 | f, 74, v);                                           /* it slides */
+    }
+    render(g, TURN - 32);
+  }
+#undef SEND
+  render(g, 3 * 48000);
+  const uint32_t sound = h1; const double top = pk;
+  while (glow_snapshot(g, snap, 1024)) { }
+  *hung = 0;
+  for (int v = 0, nv = (int)glow_get(g, GS_N_VOICES, 0); v < nv; v++) { const float *q = snap + 16 + v * 8; *hung += q[0] >= 0.0f && q[1] >= 0.0f && q[5] > 0.01f; }
+  glow_stats_read(g, st);
+  glow_close(g);
+  *peak = top; *sent_out = sent;
+  return sound;
+}
+static void staged(void)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  double p = 0;
+  int ends = -1, should = -2;
+  const uint32_t hand = stage(1, 2, &p, 0, 0), told = stage(0, 2, 0, 0, 0), told_kit = stage(0, 3, 0, 0, 0), untold = stage(2, 2, 0, 0, 0),
+                 snapped = stage(3, 2, 0, 0, 0), restless = stage(4, 2, 0, &ends, &should);
+  OK(p > 0.02 && told == hand, "three instruments, a track each, a fourth selected: to the last bit the engine's own sound with each one's track selected by hand before it plays");
+  OK(told_kit == hand, "the same with one of their tracks the selected one: which track is selected is nothing they hear");
+  OK(untold != hand, "(without a track for each it is another sound: all three played the selected track)");
+  OK(snapped == hand, "two pads that come in as one source, told apart by their channels: the same sound again");
+  OK(restless == hand && ends == should, "and with the selected track changed before every turn, by number and by the side button: the same sound, and the engine ends on the track the changes add up to (%d)", ends);
+  { int kit = 0, keyed = 0, sel = -1, kit2 = 0, keyed2 = 0, sel2 = -1;
+    const double drums = looped(S_LEFT, &kit, &keyed, &sel), keys = looped(S_KEYS, &kit2, &keyed2, &sel2);
+    OK(drums > 0.02 && kit > 0 && !keyed && sel == 2, "the left pad's drums laid into the kit's loop while the keys play over them and another track is selected: the loop plays the drums back (peak %.3f) and no key", drums);
+    OK(keys >= 0.0 && keys < 1e-4 && !kit2 && !keyed2, "and with the keys alone during the take the loop is empty: a loop takes its own track's notes (peak %.6f)", keys); }
+  { /* ten minutes of it (GLOW_SOAK_SECS says how long: the sanitizers' builds and qemu take a minute) */
+    const char *env = getenv("GLOW_SOAK_SECS");
+    const double secs = env && atof(env) > 0 ? atof(env) : 600.0;
+    double loud = 0, loud2 = 0; glow_stats st, st2; long sent = 0, sent2 = 0; int hung = -1, hung2 = -1;
+    struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+    const uint32_t told2 = soak(0, secs, &loud, &st, &sent, &hung);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    const uint32_t hand2 = soak(1, secs, &loud2, &st2, &sent2, &hung2);
+    const double took = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
+    OK(told2 && told2 == hand2 && loud > 0.02, "three players for %.0f s, twelve fingers that glide, press and slide and the keyboard's own keys (%ld events): "
+       "to the last bit the engine's own sound with each one's track selected by hand, so no finger bent another's note (peak %.3f)", secs, sent, loud);
+    OK(sent > (long)(secs * 20.0) && st.dropped == 0 && sent2 == sent, "every one of those events was taken, none dropped (%llu dropped)", (unsigned long long)st.dropped);
+    OK(hung == 0 && hung2 == 0, "three seconds after the last finger lifted nothing sounds: no note hung (%d voices)", hung);
+    printf("     (those %.0f s were made in %.1f s: %.0f times as fast as they play, on this machine)\n", secs, took, took > 0 ? secs / took : 0.0); }
+  /* views: so many screens' copies, each showing a track of its own */
+  OK(glow_open_views(&cfg, 0) == 0 && glow_open_views(&cfg, GLOW_VIEWS + 1) == 0, "an engine of no view, or of more than %d, is refused", GLOW_VIEWS);
+  { glow *a = glow_open_views(&cfg, 3), *more[16]; int got = 0, n = glow_engines();
+    OK(a != 0 && glow_views(a) == 3, "an engine of three views opens (four of the build's %d copies)", 2 * n);
+    for (int k = 0; k < 16; k++) { more[k] = glow_open(&cfg); got += more[k] != 0; }
+    OK(got == n - 2, "%d more of one view open beside it, and no more", got);
+    OK(glow_open_views(&cfg, 2) == 0, "one of two views finds no room then");
+    glow_close(more[0]);
+    { glow *b = glow_open_views(&cfg, 2); OK(b == 0, "nor with two copies free: it takes three, or none"); glow_close(b); }
+    more[0] = glow_open(&cfg); OK(more[0] != 0, "and the two it did not take are still there");
+    for (int k = 0; k < 16; k++) glow_close(more[k]);
+    if (a) {
+      glow_config c44 = { 44100.0f, 0, 0 };
+      glow_view_at(a, 1, 3); glow_view_at(a, 2, 1); glow_view_at(a, 7, 2);
+      OK(glow_reopen(a, &c44) && glow_views(a) == 3 && glow_sample_rate(a) == 44100.0f, "opened again at another rate it has its three views");
+      glow_close(a);
+    }
+    got = 0; for (int k = 0; k < 16; k++) { more[k] = glow_open(&cfg); got += more[k] != 0; }
+    OK(got == n, "closed, all its copies are free again (%d engines open)", got);
+    for (int k = 0; k < 16; k++) glow_close(more[k]); }
+}
+/* ---- who played last (glow_played): the track of a person's last note, for a screen's one REC button ------------------ */
+static void played_last(void)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open_views(&cfg, 3);
+  uint32_t n = 99, n2 = 0;
+  if (!g) { OK(0, "an engine for the test of who played last"); return; }
+  glow_set(g, GS_TEMPO, 0, 240.0f); glow_set(g, GS_CLICK, 0, 3);          /* a bar a second; no click, no count-in */
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 2, 0);                     /* (the track that is nobody's seat here) */
+  for (int k = S_LEFT; k <= S_RIGHT; k++) glow_source_track(g, k, SEAT[k]);
+  render(g, 480);
+  OK(glow_played(g, &n) == -1 && n == 0 && glow_played(g, 0) == -1, "before the first note nobody has played");
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x90, 60, 100); render(g, 480);
+  OK(glow_played(g, &n) == SEAT[S_KEYS] && n == 1, "a key: the keys' track played last (%d, %u note)", glow_played(g, 0), n);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x91, 36, 110); render(g, 480);
+  OK(glow_played(g, &n) == SEAT[S_LEFT] && n == 2, "a drum on the left pad while the key is held: the left pad's track");
+  glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x81, 36, 0);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0xD0, 90, 0); glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0xE0, 0, 80);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x80, 60, 0); render(g, 480);
+  OK(glow_played(g, &n) == SEAT[S_LEFT] && n == 2, "lifts, pressure and a bend are no new note: still the left pad's");
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x93, 64, 100); render(g, 480);
+  OK(glow_played(g, &n) == 2 && n == 3, "a note of the screen's own, which has no seat: the selected track (%d)", glow_played(g, 0));
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x83, 64, 0);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 1, 0); render(g, 480);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x93, 65, 100); render(g, 480);
+  OK(glow_played(g, &n) == 1 && n == 4, "and after another track is selected, that one");
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x83, 65, 0);
+  glow_render_midi(g, 0, 0, 0x90, 62, 90); render(g, 480); glow_render_midi(g, 0, 0, 0x80, 62, 0); render(g, 480);
+  OK(glow_played(g, &n) == 1 && n == 5, "a note from the host's own list counts as the selected track's too");
+  /* the right pad lays a loop; when it comes round by itself, its notes are nobody's */
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, SEAT[S_RIGHT], 0); render(g, 4800);
+  for (int beat = 0; beat < 3; beat++) {
+    glow_midi_from(g, GLOW_PORT_MIDI, S_RIGHT, 0, 1, 0x91, 60 + beat, 100); render(g, 4800);
+    glow_midi_from(g, GLOW_PORT_MIDI, S_RIGHT, 0, 1, 0x81, 60 + beat, 0); render(g, 7200);
+  }
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, SEAT[S_RIGHT], 0); render(g, 48000);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x90, 67, 100); render(g, 480);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x80, 67, 0);
+  OK(glow_played(g, &n) == SEAT[S_KEYS] && n == 9, "three notes laid into the right pad's loop, then a key: the keys' (%u notes so far)", n);
+  { int round = 0; heard_reset();
+    for (int k = 0; k < 80; k++) { render(g, 2400); round += voices_on(g, SEAT[S_RIGHT]); }
+    OK(round > 0 && pk > 0.01 && glow_played(g, &n2) == SEAT[S_KEYS] && n2 == n,
+       "the loop goes round four times and sounds (peak %.3f): its notes are nobody's, the keys still played last", pk); }
+  glow_source_track(g, S_LEFT, -1); render(g, 480);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x91, 38, 110); render(g, 480);
+  OK(glow_played(g, 0) == 1, "the left pad without a seat plays the selected track, and is counted there");
+  glow_close(g);
+}
 /* ---- the dense room (GS_ROOM_DENSE): a switch that is off until it is set ------------------------------------------- */
 static uint32_t roomy(int dense, double *peak, double *power)   /* -1: the switch never touched */
 {
@@ -647,6 +921,77 @@ static int diff(const char *pa, const char *pb)
   return 0;
 }
 
+/* How long a note waits (glow_waits): from the time on it to the time its frames are due out, for each link apart.
+   The test is the clock: a block of 128 frames is due out at `now`, and each note says how long before that it came. */
+static void waits(void)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) { OK(0, "an engine"); return; }
+  static float l[128], r[128];
+  const uint64_t ms = 1000000ull, block = (uint64_t)(128.0 * 1e9 / 48000.0);
+  uint64_t now = 5000ull * ms;
+  glow_waits c, b, o;
+#define NEXT() do { glow_pump(g); glow_render(g, l, r, 128, now); now += block; } while (0)
+#define READ() do { glow_waits_read(g, GLOW_LINK_CABLE, &c); glow_waits_read(g, GLOW_LINK_BLUETOOTH, &b); glow_waits_read(g, GLOW_LINK_OTHER, &o); } while (0)
+#define NOTE(src, ago_us, st, a, v) glow_midi_from(g, GLOW_PORT_MIDI, src, now - (uint64_t)(ago_us) * 1000u, 1, st, a, v)
+  glow_source(g, 5, 1); glow_source_link(g, 5, GLOW_LINK_CABLE);
+  glow_source(g, 6, 1); glow_source_link(g, 6, GLOW_LINK_BLUETOOTH);
+  glow_source(g, 7, 1);
+  NEXT(); READ();
+  OK(!c.notes && !c.bare && !c.over && !c.median_us && !c.worst_us && !b.notes && !o.notes, "how long a note waits: before any note nothing is counted");
+  /* by cable: three fingers that came 1, 2 and 3 ms before their frames are due, each with a bend and a pressure, and their lifts */
+  for (int i = 0; i < 3; i++) {
+    NOTE(5, 1000 * (i + 1), 0xE1 + i, 0, 70); NOTE(5, 1000 * (i + 1), 0x91 + i, 60 + i, 100); NOTE(5, 1000 * (i + 1), 0xD1 + i, 90, 0);
+    NEXT();
+    NOTE(5, 9000, 0x81 + i, 60 + i, 0); NOTE(5, 9000, 0x91 + i, 60 + i, 0);
+    NEXT();
+  }
+  READ();
+  OK(c.notes == 3 && c.bare == 0 && c.over == 0 && c.worst_us == 3000 && c.median_us >= 2000 && c.median_us < 2125,
+     "three notes by cable that came 1, 2 and 3 ms before their frames: the median 2 ms (%u us), the worst 3 ms, none over 5; bends, pressure and lifts are not notes", c.median_us);
+  OK(b.notes == 0 && o.notes == 0, "and nothing of it is counted under another link");
+  /* by Bluetooth, 12 ms late; a source nobody said the link of; a late one by cable */
+  NOTE(6, 12000, 0x91, 67, 100); NOTE(7, 4000, 0x91, 72, 100); NOTE(5, 7000, 0x92, 64, 100);
+  NEXT(); READ();
+  OK(b.notes == 1 && b.over == 1 && b.worst_us == 12000 && b.median_us >= 12000 && b.median_us < 12125, "a note by Bluetooth that came 12 ms before: counted there, over the 5 ms (%u us)", b.median_us);
+  OK(o.notes == 1 && o.over == 0 && o.worst_us == 4000, "a source whose link nobody said: counted apart from both");
+  OK(c.notes == 4 && c.over == 1 && c.worst_us == 7000 && c.median_us >= 2000 && c.median_us < 2125, "a late one by cable, 7 ms: the worst, one over, and Bluetooth's 12 ms is not in the cable's numbers");
+  NOTE(6, 12000, 0x81, 67, 0); NOTE(7, 4000, 0x81, 72, 0); NOTE(5, 7000, 0x82, 64, 0);
+  NEXT();
+  /* a note whose time is inside the block being made is on time; one with no time, and one from another clock, are counted apart */
+  glow_midi_from(g, GLOW_PORT_MIDI, 5, now + ms, 1, 0x91, 60, 100);
+  NEXT();
+  glow_midi_from(g, GLOW_PORT_MIDI, 5, 0, 1, 0x92, 62, 100);
+  glow_midi_from(g, GLOW_PORT_MIDI, 5, now + 3000ull * ms, 1, 0x93, 64, 100);
+  glow_midi_from(g, GLOW_PORT_MIDI, 0, now - 2 * ms, 1, 0x94, 65, 100);
+  NEXT(); READ();
+  OK(c.notes == 5 && c.worst_us == 7000 && c.over == 1, "a note whose time is in the block being made: on time (no wait), counted");
+  OK(c.bare == 2 && o.bare == 0 && o.notes == 1, "a note with no time and one whose time is of another clock: not counted, but told; an unnamed source's nowhere");
+  /* a host that tells no time: nothing can be counted */
+  NOTE(5, 2000, 0x95, 66, 100);
+  glow_pump(g); glow_render(g, l, r, 128, 0); now += block; READ();
+  OK(c.notes == 5 && c.bare == 2, "a block made without its time: its notes are not counted either way");
+  /* a source that went and came is nobody's link again */
+  glow_source(g, 5, 0); glow_source(g, 5, 1);
+  NOTE(5, 1000, 0x96, 68, 100);
+  NEXT(); READ();
+  OK(c.notes == 5 && o.notes == 2, "a number that went and came back (another instrument): its link is unsaid again");
+  glow_waits_reset(g);
+  NEXT(); READ();
+  OK(!c.notes && !c.bare && !c.over && !c.worst_us && !c.median_us && !b.notes && !b.worst_us && !o.notes, "counting starts anew when asked");
+  glow_source_link(g, 5, GLOW_LINK_CABLE);
+  NOTE(5, 70000, 0x97, 70, 100);
+  NEXT(); READ();
+  OK(c.notes == 1 && c.over == 1 && c.worst_us == 70000 && c.median_us >= 63875, "a wait longer than the table (70 ms): the worst says how long, the median says 64 ms or more (%u us)", c.median_us);
+  glow_waits_read(g, -1, &c); glow_waits_read(g, GLOW_LINKS, &b);
+  OK(!c.notes && !b.notes, "a link that is none: nothing");
+#undef NEXT
+#undef READ
+#undef NOTE
+  glow_close(g);
+}
+
 int main(int argc, char **argv)
 {
   if (argc >= 3 && !strcmp(argv[1], "play")) {
@@ -660,7 +1005,7 @@ int main(int argc, char **argv)
     if (dump) fclose(dump);
     return good ? 0 : 1;
   }
-  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); room(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); played_last(); waits(); room(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
   fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");
