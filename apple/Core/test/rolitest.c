@@ -287,10 +287,10 @@ static void test_keys(void)
   OK(r.keys->sets_n == 3 && fk_set_of(r.keys, 22) == 1 && fk_set_of(r.keys, 34) == 1 && fk_set_of(r.keys, 35) == 1,
      "only what differed was written: the scale and the two colours (%d settings; MPE, the bend range, the key and its modes were right)", r.keys->sets_n);
   run(&r, 500, 1);
-  OK(r.keys->asks == 10 && glow_keys_has(r.kb, GLOW_LUMI_SCALE) == 1 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT,
-     "and each read back (%d questions: seven for what its sync left out, three for what was written)", r.keys->asks);
+  OK(r.keys->asks == 18 && glow_keys_has(r.kb, GLOW_LUMI_SCALE) == 1 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT,
+     "and each read back (%d questions: fifteen for what its sync left out, its modes' switches among them, three for what was written)", r.keys->asks);
   { const int sent = glow_keys_info(r.kb, GLOW_KEYS_SENT); run(&r, 5000, 1);
-    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent && sent == 15, "nothing changes for 5 s: nothing at all is sent (%d messages since it linked)", sent); }
+    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent && sent == 23, "nothing changes for 5 s: nothing at all is sent (%d messages since it linked)", sent); }
 
   /* key and scale follow */
   glow_set(r.g, GS_KEY, 0, 1); run(&r, 400, 1);
@@ -384,6 +384,92 @@ static void test_keys(void)
   /* a Lightpad snapped onto it answers first in the topology: the LUMI is still found, by its own number */
   { rig_t m; rig_open(&m, 0, 1, 38); m.keys->with_pad_first = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000);
     OK(glow_keys_info(m.kb, GLOW_KEYS_INDEX) == 38 && !strncmp(glow_keys_serial(m.kb), "LKB", 3) && m.keys->cfg[22] == 1 && !m.keys->bad[0], "two blocks in the topology, a Lightpad first: the LUMI is found and written by its own number (%d)", glow_keys_info(m.kb, GLOW_KEYS_INDEX));
+    rig_close(&m); }
+}
+
+/* ---- how its keys answer: each mode's switch for their bend and for their pressure ---------------------------------- */
+static int touch_sets(const fkeys *k) { int n = 0; for (int i = 0; i < k->sets_n; i++) n += fk_is_touch(k->sets[i].id); return n; }
+static int lights_open(rig_t *r);
+static int until_lights(rig_t *r, int state, int ms);
+static void test_touch(void)
+{
+  rig_t r;
+  if (!rig_open(&r, 0, 1, 46)) { OK(0, "an engine for the keyboard's switches"); return; }
+  fk_touch_17(r.keys);                                /* as the real one told them: in the mode it is in, bend off, pressure on */
+  glow_keys_attach(r.kb, r.now); until_keys(&r, GLOW_SHOWS_LIT, 6000); run(&r, 500, 1);
+  OK(K(102) == 1 && fk_set_of(r.keys, 102) == 1 && fk_frame_inner(r.keys, "10 60 2C 00 00 00 00 00"),
+     "a keyboard as the real one was (its keys' bend off in the mode it is in): the bend is switched on there, once (ROLI's setting 102, in ROLI's packing)");
+  OK(K(103) == 1 && fk_set_of(r.keys, 103) == 0 && r.keys->sets_n == 4, "its pressure was on: left (%d settings written: the scale, two colours, the switch)", r.keys->sets_n);
+  OK(K(109) == 0 && K(110) == 1 && K(116) == 0 && K(117) == 0 && K(123) == 1 && K(124) == 0 && touch_sets(r.keys) == 1, "its other three modes keep their switches as a person left them");
+  OK(glow_keys_found(r.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_found(r.kb, GLOW_LUMI_PRESS) == 1 && glow_keys_found(r.kb, GLOW_LUMI_BENDS + 14) == 0
+     && glow_keys_found(r.kb, GLOW_LUMI_BENDS + 21) == 1 && glow_keys_found(r.kb, GLOW_LUMI_PRESS + 21) == 0,
+     "what every mode had is kept for the app, so the switch can be put back");
+  OK(glow_keys_has(r.kb, GLOW_LUMI_BENDS) == 1 && glow_keys_has(r.kb, GLOW_LUMI_BENDS + 7) == 0 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT && glow_keys_info(r.kb, GLOW_KEYS_IN_STEP)
+     && r.keys->asks == 19, "and what each has now can be read: it was read back, and the keyboard is in step (%d questions)", r.keys->asks);
+  { const int sent = glow_keys_info(r.kb, GLOW_KEYS_SENT); run(&r, 5000, 1);
+    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent, "nothing changes for 5 s: nothing at all is sent"); }
+  /* its own mode button is the person's: the mode it leads to keeps its switches */
+  fk_mode_button(r.keys); run(&r, 2000, 1);
+  OK(K(20) == 1 && K(109) == 0 && touch_sets(r.keys) == 1 && glow_keys_has(r.kb, GLOW_LUMI_BENDS + 7 * glow_keys_has(r.kb, GLOW_LUMI_MODE)) == 0,
+     "its mode button pressed, to a mode whose keys do not bend: left so, and the app can read that they do not");
+  glow_keys_touch(r.kb, 1, 1); run(&r, 800, 1);
+  OK(touch_sets(r.keys) == 1, "the app says again what it said before: nothing is written");
+  /* the app says it anew: for the mode the keyboard is in now */
+  glow_keys_touch(r.kb, 0, 1); run(&r, 800, 1);
+  OK(touch_sets(r.keys) == 1 && K(109) == 0 && K(102) == 1, "the app wants no bend: this mode has none, nothing is written (and the first mode keeps what it was given)");
+  glow_keys_touch(r.kb, 1, 1); run(&r, 1200, 1);
+  OK(K(109) == 1 && fk_set_of(r.keys, 109) == 1 && touch_sets(r.keys) == 2 && glow_keys_has(r.kb, GLOW_LUMI_BENDS + 7) == 1, "and wants it again: this mode's bend is switched on");
+  /* a switch flipped fifty times in half a second */
+  { const int w0 = touch_sets(r.keys), all0 = r.keys->sets_n;
+    for (int i = 0; i < 50; i++) { glow_keys_touch(r.kb, i & 1, 1); run(&r, 10, 1); }
+    glow_keys_touch(r.kb, 1, 1); run(&r, 1500, 1);
+    OK(K(109) == 1 && touch_sets(r.keys) - w0 <= 4 && r.keys->sets_n - all0 == touch_sets(r.keys) - w0 && fk_set_of(r.keys, 95) + fk_set_of(r.keys, 96) == 0 && glow_keys_info(r.kb, GLOW_KEYS_IN_STEP),
+       "the app's switch flipped fifty times in half a second: %d written, only that mode's switch, and the last word stands", touch_sets(r.keys) - w0); }
+  /* the app stopped, then back: it is asked again what it has, and has what it was given */
+  { const int w0 = touch_sets(r.keys), sy = r.keys->syncs, m0 = fk_set_of(r.keys, 20);
+    run(&r, 5000, 0); run(&r, 4000, 1);
+    OK(r.keys->syncs == sy + 1 && glow_keys_state(r.kb) == GLOW_KEYS_ON && K(20) == 0 && fk_set_of(r.keys, 20) == m0 + 1 && touch_sets(r.keys) == w0
+       && glow_keys_found(r.kb, GLOW_LUMI_BENDS) == 1 && glow_keys_info(r.kb, GLOW_KEYS_IN_STEP),
+       "the app stopped for 5 s and back: taken to the mode that shows AFTERGLOW's colours again, whose keys bend since the first link: no switch is written"); }
+  OK(!r.keys->bad[0], "(nothing it must not get: %s)", r.keys->bad[0] ? r.keys->bad : "none");
+  rig_close(&r);
+
+  /* a keyboard that will not change a switch */
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); m.keys->fixed_touch = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 6000, 1);
+    OK(fk_set_of(m.keys, 102) == 1 && touch_sets(m.keys) == 1 && m.keys->cfg[102] == 0 && glow_keys_has(m.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_shows(m.kb) == GLOW_SHOWS_WAIT,
+       "a keyboard that will not switch its keys' bend on: asked once, never again; the app can read that it is off, and sees it is not in step");
+    rig_close(&m); }
+
+  /* as the app wants them: as the keyboard has them; one on, the other off */
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); glow_keys_touch(m.kb, -1, -1); glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(touch_sets(m.keys) == 0 && m.keys->sets_n == 3 && glow_keys_found(m.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_has(m.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_info(m.kb, GLOW_KEYS_IN_STEP),
+       "an app that wants them as the keyboard has them: none is written, and they can still be read");
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); glow_keys_touch(m.kb, -1, 0); glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(touch_sets(m.keys) == 1 && m.keys->cfg[103] == 0 && m.keys->cfg[102] == 0 && glow_keys_found(m.kb, GLOW_LUMI_PRESS) == 1,
+       "an app that wants no pressure and the bend as it is: the pressure is switched off, the bend not touched");
+    rig_close(&m); }
+  /* where AFTERGLOW takes it to another mode for its colours, that mode's switches are the ones */
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); m.keys->cfg[20] = 2; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(m.keys->cfg[20] == 0 && m.keys->cfg[102] == 1 && touch_sets(m.keys) == 1 && m.keys->cfg[116] == 0 && m.keys->cfg[117] == 0,
+       "found in its Rainbow mode (neither bend nor pressure): taken to the mode that shows a person's colours, whose bend is switched on; the Rainbow mode keeps its own");
+    rig_close(&m); }
+  /* with a light a key the mode is left where it is: its switches are the ones */
+  { rig_t m; lights_open(&m); fk_touch_17(m.keys); m.keys->cfg[20] = 2; until_lights(&m, GLOW_LIGHTS_ON, 8000); run(&m, 800, 1);
+    OK(glow_keys_info(m.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_ON && m.keys->cfg[20] == 2 && m.keys->cfg[116] == 1 && m.keys->cfg[117] == 1 && m.keys->sets_n == 2 && m.keys->cfg[102] == 0
+       && glow_keys_shows(m.kb) == GLOW_SHOWS_LIT && !m.keys->bad[0],
+       "a light a key, found in its Rainbow mode: the mode stays, its bend and its pressure are switched on, and nothing else is written (%d settings)", m.keys->sets_n);
+    rig_close(&m); }
+  /* a keyboard that has no such switches; one whose sync tells everything */
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->no_touch = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 9000); run(&m, 500, 1);
+    OK(glow_keys_shows(m.kb) == GLOW_SHOWS_LIT && touch_sets(m.keys) == 0 && m.keys->sets_n == 3 && glow_keys_found(m.kb, GLOW_LUMI_BENDS) == GLOW_KEYS_UNKNOWN
+       && glow_keys_has(m.kb, GLOW_LUMI_PRESS) == GLOW_KEYS_UNKNOWN && !m.keys->bad[0],
+       "a keyboard that tells no such switch (asked twice round): on without them, none written (%.2f s)", (double)(m.now - 1000) / 1000.0);
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); m.keys->long_sync = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(m.keys->asks == 4 && m.keys->sets_n == 4 && m.keys->cfg[102] == 1 && glow_keys_found(m.kb, GLOW_LUMI_BEND) == 48 && glow_keys_found(m.kb, GLOW_LUMI_MODE) == 0
+       && glow_keys_found(m.kb, GLOW_LUMI_PRESS + 21) == 0 && glow_keys_has(m.kb, GLOW_LUMI_BRIGHTNESS) == 100 && glow_keys_shows(m.kb) == GLOW_SHOWS_LIT,
+       "a sync that tells all thirty-two settings (as the real one's did a quarter of an hour later): nothing is asked for but what was written (%d questions)", m.keys->asks);
     rig_close(&m); }
 }
 
@@ -692,7 +778,7 @@ int main(int argc, char **argv)
     f = fopen(argv[3], "rb");
     if (!f) { fprintf(stderr, "rolitest: no %s\n", argv[3]); return 2; }
     KEYS_N = (int)fread(keys, 1, sizeof keys, f); fclose(f); KEYS = keys;
-    test_sx(); test_pad(); test_keys(); test_lights(); test_both(); test_silent(); test_cable();
+    test_sx(); test_pad(); test_keys(); test_touch(); test_lights(); test_both(); test_silent(); test_cable();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
   }
