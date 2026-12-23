@@ -7,9 +7,9 @@
  *
  * Who may call what:
  *   any thread        synth_set, synth_get, synth_set_all, synth_route_set, synth_route_get, synth_set_patch, synth_hush,
- *                     synth_stats_read, and everything about the tables
- *   the audio thread  synth_midi, synth_note_on .. synth_control, synth_ramp, synth_render: no lock, no memory asked for,
- *                     no system call
+ *                     synth_tail, synth_stats_read, and everything about the tables
+ *   the audio thread  synth_midi, synth_note_on .. synth_control, synth_ramp, synth_tempo, synth_render: no lock, no memory
+ *                     asked for, no system call
  *   whoever owns it   synth_new, synth_free, synth_set_rate, while nothing renders */
 #ifndef SYNTHCORE_H
 #define SYNTHCORE_H
@@ -106,8 +106,12 @@ void synth_route_set(synth *s, int place, synth_route r);
 synth_route synth_route_get(const synth *s, int place);
 /* a whole patch, its SYNTH_ROUTES routes too, all at once */
 void synth_set_patch(synth *s, const float *values, const synth_route *routes);
-/* every note stops, as a host's reset or a panic button wants it, at the next synth_render */
+/* every note stops and every echo with it, as a host's reset or a panic button wants it, at the next synth_render */
 void synth_hush(synth *s);
+/* How long it may ring on after the last note is let go, in seconds: until the release, the echoes and the reverb have each
+   fallen by 60 dB. SYNTH_TAIL_MOST for echoes that do not end. */
+#define SYNTH_TAIL_MOST 120
+double synth_tail(const synth *s);
 
 /* ---- the audio thread ----------------------------------------------------------------------------------------------
    What is called here happens before the next frame that is rendered. A host's event 100 frames into its buffer is
@@ -129,6 +133,8 @@ void synth_control(synth *s, int ch, int cc, int v);          /* any other contr
 void synth_midi(synth *s, int status, int d1, int d2);        /* a MIDI 1.0 message: one of the above */
 /* a host's automation: the parameter goes to v in a straight line over so many frames (0: at once) */
 void synth_ramp(synth *s, uint32_t id, float v, int32_t frames);
+/* the host's tempo in beats a minute, 10 to 1000 (120 until it says so), for echoes that keep time */
+void synth_tempo(synth *s, double bpm);
 void synth_render(synth *s, float *left, float *right, int32_t frames);
 
 /* ---- for the screens ---------------------------------------------------------------------------------------------- */

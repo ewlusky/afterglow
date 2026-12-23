@@ -80,7 +80,7 @@ static double left_of(synth *a, synth *b)
 static void unasked(void)
 {
   synth *a = bare(48000), *b = bare(48000);
-  for (int i = 0; i < SYNTH_PARAMS; i++) if (synth_param_at(i)->id >= SYNTH_ENV2_ATTACK) synth_set(b, synth_param_at(i)->id, synth_param_turn(i, 0.8f));
+  for (int i = 0; i < SYNTH_PARAMS; i++) if (synth_param_at(i)->id >= SYNTH_ENV2_ATTACK && synth_param_at(i)->id <= SYNTH_MACRO_M4) synth_set(b, synth_param_at(i)->id, synth_param_turn(i, 0.8f));
   synth_route_set(b, 3, way(SYNTH_FROM_LFO1, 1, SYNTH_TO_NONE, 5)); synth_route_set(b, 4, way(SYNTH_FROM_NONE, 1, SYNTH_TO_VOICE_PITCH, 5));     /* (half made) */
   int same = 1;
   static float l[48000];

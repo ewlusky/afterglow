@@ -21,6 +21,7 @@ targets:
     sources:
       - path: Core/synth/synth.c
       - path: Core/synth/synth_params.c
+      - path: Core/synth/synth_fx.c
       - path: Synth/AU/synth_au.m
     settings:
       groups: [synth]

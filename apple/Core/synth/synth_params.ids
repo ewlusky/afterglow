@@ -45,6 +45,25 @@
 1001	macro.m2	float	0	100	%	0
 1002	macro.m3	float	0	100	%	0
 1003	macro.m4	float	0	100	%	0
+1400	chorus.mix	float	0	100	%	0
+1401	chorus.rate	float	0.05	10	Hz	0.6
+1402	chorus.detune	float	0	50	ct	8
+1403	chorus.voices	int	1	4	-	2
+1404	chorus.low_cut	float	20	1000	Hz	100
+1600	delay.mix	float	0	100	%	0
+1601	delay.note	enum	Free|1/1|1/2 dotted|1/2|1/2 triplet|1/4 dotted|1/4|1/4 triplet|1/8 dotted|1/8|1/8 triplet|1/16 dotted|1/16|1/16 triplet|1/32	1/8 dotted
+1602	delay.time	float	0.001	4	s	0.375
+1603	delay.feedback	float	0	100	%	35
+1604	delay.way	enum	Straight|Ping-pong	Straight
+1605	delay.low_cut	float	20	2000	Hz	100
+1606	delay.high_cut	float	500	20000	Hz	8000
+1700	reverb.mix	float	0	100	%	0
+1701	reverb.decay	float	0.2	60	s	2.5
+1702	reverb.size	float	3	60	m	18
+1703	reverb.before	float	0	0.5	s	0.01
+1704	reverb.damp	float	500	20000	Hz	5000
+1705	reverb.low_cut	float	20	1000	Hz	120
+1706	reverb.motion	float	0	100	%	40
 # Every source and target of the modulation: key; of a target its unit, the deepest a route may be, and where it stops.
 from	amp
 from	env2
@@ -78,3 +97,7 @@ to	filter1.resonance	%	100	0	100
 to	filter1.drive	dB	36	0	36
 to	lfo1.rate	oct	12	0.01	40
 to	lfo2.rate	oct	12	0.01	40
+to	chorus.mix	%	100	0	100
+to	delay.mix	%	100	0	100
+to	delay.feedback	%	100	0	100
+to	reverb.mix	%	100	0	100

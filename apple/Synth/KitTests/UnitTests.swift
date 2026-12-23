@@ -12,11 +12,20 @@ private final class Rig {
   private let render: AURenderBlock
   private let list = AudioBufferList.allocate(maximumBuffers: 2)
   private(set) var position = 0
+  /// The host's, which the unit asks for: beats a minute.
+  let tempo: UnsafeMutablePointer<Double>
   let l = UnsafeMutablePointer<Float>.allocate(capacity: Rig.cap)
   let r = UnsafeMutablePointer<Float>.allocate(capacity: Rig.cap)
 
   init(_ unit: SynthAudioUnit) throws {
     self.unit = unit
+    let beats = UnsafeMutablePointer<Double>.allocate(capacity: 1)
+    beats.initialize(to: 120)
+    tempo = beats
+    unit.musicalContextBlock = { bpm, _, _, _, _, _ in
+      bpm?.pointee = beats.pointee
+      return true
+    }
     try unit.allocateRenderResources()
     render = unit.renderBlock
   }
@@ -26,6 +35,7 @@ private final class Rig {
   deinit {
     unit.deallocateRenderResources()
     free(list.unsafeMutablePointer)
+    tempo.deallocate()
     l.deallocate()
     r.deallocate()
   }
@@ -130,6 +140,7 @@ final class UnitTests: XCTestCase {
         let f = line.split(separator: " ").map(String.init)
         switch f[0] {
         case "p": rig.unit.engine.set(UInt32(f[1])!, Float(f[2])!)
+        case "t": rig.tempo.pointee = Double(Float(f[1])!)
         case "w":
           let route = SynthSource.named(f[2]).map {
             SynthRoute($0, bothWays: f[3] == "2", by: SynthSource.named(f[4]), byBothWays: f[5] == "2", to: SynthTarget.named(f[6])!, depth: Float(f[7])!)
@@ -245,6 +256,26 @@ final class UnitTests: XCTestCase {
     rig.unit.reset()
     rig.midi([0x90, 60, 100])
     XCTAssertGreaterThan(rig.loudest(4096), 0.01, "a host jumps, and its next note stands on the very next frame")
+  }
+
+  /// The echo of a note keeps the host's time, and the host is told how long to go on.
+  func testEchoesKeepTheHostsTime() throws {
+    let rig = try Rig()
+    let quiet = rig.unit.tailTime
+    func set(_ key: String, _ value: Float) throws { rig.unit.engine.set(try XCTUnwrap(SynthParam.named(key)).id, value) }
+    try set("delay.mix", 50)
+    try set("delay.note", Float(try XCTUnwrap(SynthParam.named("delay.note")?.choices.firstIndex(of: "1/16"))))
+    try set("delay.feedback", 50)
+    try set("amp.decay", 0.001)
+    try set("amp.sustain", 0)
+    try set("amp.release", 0.005)
+    rig.tempo.pointee = 150                          // (a sixteenth is 0.1 s: 4,800 frames)
+    rig.midi([0x90, 69, 127])
+    XCTAssertGreaterThan(rig.loudest(1000), 0.01)
+    XCTAssertLessThan(rig.loudest(3800), 1e-4)
+    XCTAssertGreaterThan(rig.loudest(1000), 0.01, "a sixteenth later, at 150 beats a minute")
+    XCTAssertEqual(rig.unit.tailTime, 0.005 + 0.1 * 11, accuracy: 0.1, "ten more echoes until it is 60 dB down")
+    XCTAssertLessThan(quiet, 1)
   }
 
   func testAFormatOnlyBetweenRenders() throws {
