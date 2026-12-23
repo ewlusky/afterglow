@@ -85,6 +85,8 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - touch glide, worked out afresh (SourceProcessor.h)
 - touch glide, worked out afresh, inside (SourceProcessor.cpp)
 - touch glide, worked out afresh, the call (SourceProcessor.cpp)
+- Studio's ladder at the top (FilterProcessor.cpp)
+- Studio's ladder at the top, its ceiling (FilterProcessor.cpp)
 - speed: filter table (Modulation.h)
 - speed: filter table, the function (Modulation.h)
 - speed: source table (SourceProcessor.cpp)

@@ -50,5 +50,5 @@ a slide or a bend costs about 3 % of one core more than before, a press nothing 
 
 ## How close it is
 
-Judged against the original on six real synth sounds (on the owner's PC; the judge is in the private repo): 101 of
+Judged against the original on six real synth sounds (on the owner's PC; the judge is in the private repo): 102 of
 165 checks pass. Where it still differs, and what is being measured next, is in `engines/equator2.md` there.

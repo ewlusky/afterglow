@@ -51,7 +51,9 @@ struct Ladder
 
     void tune (double w) noexcept
     {
-        pole = std::clamp (w * (0.9892 + w * (-0.4342 + w * (0.1381 - 0.0202 * w))), 0.0, 1.0);
+        // tropic: a hair under the polynomial up high, as Studio's takes at cutoff 0.8, 0.9 and 1 read
+        // (fixes.py, "Studio's ladder at the top")
+        pole = std::clamp (w * (0.9892 + w * (-0.4342 + w * (0.1381 - 0.0202 * w))) - 0.0085 * w * w, 0.0, 1.0);
     }
 
     double process (FilterType type, double input, History& history) const noexcept
@@ -550,8 +552,9 @@ private:
         if (cutoffOffset != 0.0)
             frequency = std::clamp (cutoff * std::pow (750.0, cutoffOffset), 20.0, 15000.0);
         const double w = angle (frequency * std::exp2 (keytracking * (note - 60) / 12.0), sampleRate);
+        // tropic: Studio's ladder stops at 13.1 kHz, key tracking included (fixes.py, "Studio's ladder at the top")
         if (ladder.feedback != 0.0)
-            ladder.tune (w);
+            ladder.tune (angle (std::min (frequency * std::exp2 (keytracking * (note - 60) / 12.0), 13100.0), sampleRate));
         else if (stateVariable && ! cascade)
         {
             // tropic: Studio's cutoff and resonance on the single state-variable types. The cascades stay Solstice's:
