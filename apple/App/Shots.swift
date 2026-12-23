@@ -108,15 +108,15 @@ enum Shots {
           }
           app.keep(t)
         }
+        // (the engine's next picture has what was asked for: only then is there something to wait for)
+        func there(_ next: @escaping () -> Void) { after(0.3) { once({ !app.live.snap.queued.contains { $0 >= 0 } }, next) } }
+        func round() {
+          desk.bring(1, app.live.snap.slot[1] == 0 ? 1 : 0)
+          there(round)
+        }
         after(0.3) {
           desk.bring(row: 1)
-          once({ !app.live.snap.queued.contains { $0 >= 0 } }) {
-            func round() {
-              desk.bring(1, app.live.snap.slot[1] == 0 ? 1 : 0)
-              once({ !app.live.snap.queued.contains { $0 >= 0 } }) { round() }
-            }
-            round()
-          }
+          there(round)
         }
       case "chords":
         app.select(3)
