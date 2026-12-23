@@ -794,9 +794,8 @@ static int keys_shows_now(const glow_keys *k)
 int glow_keys_tick(glow_keys *k, uint32_t ms)
 {
   if (k->on) {
-    /* AFTERGLOW's scales in ROLI's numbers (ag_pad.c apad_scale_id: MAJOR MINOR DORIAN PHRYGIAN MIXOLYD HARM MIN PENTA
-       MAJ PENTA MIN BLUES CHROMATIC), and what a full bend means (ag_play.h: AUTO 48, 2, 12, 24, 48, 96) */
-    static const uint8_t SCALE[10] = { 0, 1, 7, 8, 10, 2, 4, 5, 6, 18 }, BEND[6] = { 48, 2, 12, 24, 48, 96 };
+    /* AFTERGLOW's scales in ROLI's numbers (as ag_pad.c apad_scale_id), and what a full bend means (ag_play.h: AUTO 48, 2, 12, 24, 48, 96) */
+    static const uint8_t SCALE[19] = { 0, 1, 7, 8, 10, 2, 4, 5, 6, 18, 9, 11, 12, 3, 13, 14, 15, 16, 17 }, BEND[6] = { 48, 2, 12, 24, 48, 96 };
     keys_awake(k, ms);
     const glow_engine *e = k->e;
     const int t = k->track >= 0 ? k->track : glow_view_(k->g), s = (int)e->g_get(GS_SOUND, t), kit = e->names.g_sound_is_kit(s);
@@ -808,7 +807,7 @@ int glow_keys_tick(glow_keys *k, uint32_t ms)
     const int own = k->li.want && (k->state != GLOW_KEYS_ON || lights_run(k));   /* (a light a key: the settings that light it are let be) */
     if (own) for (int i = K_SCALE; i < K_N; i++) k->want[i] = K_NONE;
     else {
-      keys_want(k, K_SCALE, kit ? 18 : SCALE[sc >= 0 && sc < 10 ? sc : 9], ms);   /* (a kit: every key a drum, every key lit) */
+      keys_want(k, K_SCALE, kit ? 18 : SCALE[sc >= 0 && sc < 19 ? sc : 9], ms);   /* (a kit: every key a drum, every key lit) */
       keys_want(k, K_KEY, kit ? 0 : (key % 12 + 12) % 12, ms);
       keys_want(k, K_COL, (int32_t)(0xFF000000u | (e->names.g_sound_col(s, 0) & 0xFFFFFFu)), ms);
       keys_want(k, K_ROOT, (int32_t)(0xFF000000u | GLOW_GRID_ROOT), ms);

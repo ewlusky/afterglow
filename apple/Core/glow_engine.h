@@ -34,7 +34,7 @@ typedef struct glow_engine {
 extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
 extern const int glow_copies_n;                  /* (two for each engine of one view: 2 * glow_engines()) */
 
-/* for the layer's own files (glow_roli.c), on the screens' thread: an engine's screens' copy, the track glow_view was
+/* for the layer's own files (glow_roli.c, touch/glow_play.c), on the screens' thread: an engine's screens' copy, the track glow_view was
    last given, and GS_BEND and GS_MPE as glow_set last had them (the engine keeps them but does not tell) */
 const glow_engine *GLOW_NONNULL glow_ui_(const glow *GLOW_NONNULL g);
 int glow_view_(const glow *GLOW_NONNULL g);
@@ -46,6 +46,7 @@ void glow_pad_told_(glow *GLOW_NONNULL g, int view, int set, int rel);
 int glow_bend_(const glow *GLOW_NONNULL g);
 int glow_mpe_(const glow *GLOW_NONNULL g);
 int glow_oct_(const glow *GLOW_NONNULL g, int track);   /* (GS_TR_OCT too) */
+int glow_grid_oct_(const glow *GLOW_NONNULL g);          /* (and GS_GRID_OCT) */
 /* the newest picture of what plays (glue.c g_snap: 16 numbers, then GLOW_SNAP_VOICE a voice, first its track, its note
    and, sixth, how loud it is). Taking it here leaves it new for glow_snapshot. Good until the next call of either. */
 #define GLOW_SNAP_VOICES 16

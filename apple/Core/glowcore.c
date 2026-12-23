@@ -83,7 +83,7 @@ struct glow {
   cmd_t *wait; size_t wait_n, wait_cap; /* the screen's events that found its queue full, in order */
   int snap_r;                           /* the picture the screens hold */
   uint32_t snap_seq, snap_told;         /* how many they have held; the last one glow_snapshot gave */
-  int set_oct[4];                       /* every track's octave (GS_TR_OCT), and */
+  int set_oct[4], set_grid;             /* every track's octave (GS_TR_OCT) and the grid's (GS_GRID_OCT), and */
   int view[GLOW_VIEWS], set_bend, set_mpe;   /* what the screens last set that the engine does not tell back: the track
                                            each view shows, GS_BEND and GS_MPE (an instrument's driver follows them) */
   uint8_t pad_set[GLOW_VIEWS], pad_rel[GLOW_VIEWS];   /* what each view's Lightpad says of itself (glow_pad_told_), */
@@ -406,6 +406,7 @@ void glow_set(glow *g, int what, int a, float v)
   for (int i = 0; i < g->views; i++) g->vw[i]->g_set(what, a, v);
   if (what == GS_BEND) g->set_bend = (int)v; else if (what == GS_MPE) g->set_mpe = (int)v;
   else if (what == GS_TR_OCT && a >= 0 && a < 4) g->set_oct[a] = (int)v;
+  else if (what == GS_GRID_OCT) g->set_grid = (int)v;
   screen_put(g, &c);
 }
 float glow_get(const glow *g, int what, int a) { return g->ui->g_get(what, a); }
@@ -434,6 +435,7 @@ void glow_pad_told_(glow *g, int view, int set, int rel)
 }
 int glow_bend_(const glow *g) { return g->set_bend; }
 int glow_mpe_(const glow *g) { return g->set_mpe; }
+int glow_grid_oct_(const glow *g) { return g->set_grid < -2 ? -2 : g->set_grid > 2 ? 2 : g->set_grid; }
 int glow_oct_(const glow *g, int track) { const int o = track >= 0 && track < 4 ? g->set_oct[track] : 0; return o < -2 ? -2 : o > 2 ? 2 : o; }   /* (as ag_play.c oct_of) */
 
 /* ---- a person's own sounds ---------------------------------------------------------------------------------------- */
