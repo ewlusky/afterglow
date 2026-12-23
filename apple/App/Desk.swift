@@ -96,12 +96,15 @@ final class Desk: ObservableObject {
 
   private func speak() {
     guard let app = app else { return }
+    // (a take is the player's own: the app's finger is not recorded)
+    if shows, app.transport.recording >= 0 { return stopShowing() }
     strip?.wake()
     tiles?.wake()
     rings?.wake()
     read(app)
     var m = Guide.Moment()
     m.page = app.showMixer ? .pads : page
+    m.mixer = app.showMixer
     m.transport = app.transport
     m.selected = app.song.selected
     m.names = names(app)

@@ -200,9 +200,9 @@ enum TileLight {
     }
   }
 
-  /// A loop's notes: along is time, up is higher, a dot's size is how loud.
+  /// A loop's notes: along is time, up is higher, a dot's size is how loud. `foot`: points at its foot that words need.
   static func draw(_ state: State, _ ring: [LoopEar.Step], in list: inout LightList, x: Double, y: Double, width w: Double, height h: Double, ink: Ink,
-                   columns: Int = TileLight.columns) {
+                   columns: Int = TileLight.columns, foot: Double = 0) {
     list.box(x: x, y: y, width: w, height: h, corner: 16, ground(state, ink: ink))
     if case .empty(let selected) = state {
       let c = selected ? ink.main : RGB(0x77707F), cx = x + w / 2, cy = y + h / 2
@@ -214,7 +214,7 @@ enum TileLight {
       }
       return
     }
-    let pad = 9.0, iw = w - 2 * pad, ih = h - 2 * pad - 2, px = iw / Double(columns), py = ih / Double(rows)
+    let pad = 9.0, iw = w - 2 * pad, ih = h - 2 * pad - 2 - foot, px = iw / Double(columns), py = ih / Double(rows)
     var head: Double?, quiet = false, red = false
     switch state {
     case .plays(let at), .adds(let at): head = at

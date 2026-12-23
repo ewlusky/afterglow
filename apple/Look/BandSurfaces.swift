@@ -55,17 +55,25 @@ final class LoopRows: LightSurface {
   /// A row's height when four of them fill so much.
   static func row(_ height: Double, gap: Double) -> Double { max(40, (height - 3 * gap) / 4) }
 
+  /// In a row so high: a face's radius, and how far down it begins, so that it and the two rows of words under it (40
+  /// points) stand in the middle together.
+  static func face(_ height: Double) -> (radius: Double, top: Double) {
+    let r = max(16, min(38, (height - 42) / 2))
+    return (r, max(2, (height - 2 * r - 44) / 2))
+  }
+  /// The foot of a row, where the words about its loop stand: no notes are drawn there.
+  static let foot = 24.0
+
   override func compose(now: CFTimeInterval, dt: Double) -> Bool {
     guard let band = band, Double(bounds.width) > left + 60 else { return true }
     let still = band.step(now), pictures = band.pictures?() ?? [], h = LoopRows.row(Double(bounds.height), gap: gap), w = Double(bounds.width)
-    // (the names stand under the faces: 38 points)
-    let r = max(16, min(38, (h - 42) / 2)), count = counting?() ?? 0
+    let (r, top) = LoopRows.face(h), count = counting?() ?? 0
     for t in 0..<Band.players {
       let y = Double(t) * (h + gap), ink = Ink.track(t)
       let dots = wardrobe.dots(t, t < pictures.count ? pictures[t] : nil, radius: r)
-      PictureLight.draw(dots, in: &list, x: left / 2 - 4, y: y + r + 2, radius: r, ink: ink, at: band.faces[t].at, muted: band.muted[t])
+      PictureLight.draw(dots, in: &list, x: left / 2 - 4, y: y + top + r, radius: r, ink: ink, at: band.faces[t].at, muted: band.muted[t])
       let tile = band.tile(t, count: count)
-      TileLight.draw(tile.state, tile.ring, in: &list, x: left, y: y, width: w - left, height: h, ink: ink, columns: TileLight.wide)
+      TileLight.draw(tile.state, tile.ring, in: &list, x: left, y: y, width: w - left, height: h, ink: ink, columns: TileLight.wide, foot: LoopRows.foot)
     }
     return still
   }

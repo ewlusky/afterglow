@@ -64,6 +64,8 @@ struct Chip: ButtonStyle {
   var size: CGFloat = 15
   /// As wide as the room it is given (else as wide as its words).
   var wide = true
+  /// Its words are never made smaller: where buttons share a row, one with a longer word takes a little from the others.
+  var whole = false
   var round: CGFloat = 14
   var padding: CGFloat = 12
   @Environment(\.isEnabled) private var enabled
@@ -76,6 +78,7 @@ struct Chip: ButtonStyle {
       .font(.look(size))
       .lineLimit(1)
       .minimumScaleFactor(0.75)
+      .fixedSize(horizontal: whole, vertical: false)
       .foregroundColor((on ? Ink.onLight : Ink.cream).color)
       .padding(.horizontal, padding)
       .frame(maxWidth: wide ? .infinity : nil, minHeight: height, maxHeight: height)

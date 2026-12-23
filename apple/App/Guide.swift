@@ -13,6 +13,8 @@ enum Guide {
   /// All the line depends on.
   struct Moment {
     var page = DeskPage.pads
+    /// The loops and the mix are looked at.
+    var mixer = false
     var transport = Transport()
     var selected = 0
     /// The instruments' sounds, as a screen says them.
@@ -43,12 +45,18 @@ enum Guide {
     if let note = m.note { return Line(small: note) }
     // (that the loops run or the sound plays is no news on the effects' page: a finger there starts them)
     if let s = m.said, !(m.page == .effects && [16, 21].contains(s.code)), let l = said(s.code, s.arg, m) { return l }
+    if m.mixer && !m.transport.phrase { return loops(m) }
     switch m.page {
     case .pads: return rest(m)
     case .chords: return chords(m)
     case .arp: return arp(m)
     case .effects: return effects(m)
     }
+  }
+
+  private static func loops(_ m: Moment) -> Line {
+    if m.transport.loops.allSatisfy({ $0.state == .empty }) { return Line(small: "Tap a square and play: it becomes a loop.\nThe dots under it are how loud it is.") }
+    return Line(small: "Tap a loop to add a layer or to clear it.\nThe dots under it are how loud it is.")
   }
 
   private static func chords(_ m: Moment) -> Line {

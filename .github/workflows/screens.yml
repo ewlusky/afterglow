@@ -56,6 +56,6 @@ jobs:
             sh apple/tools/shots.sh "$1" "$2" "$3" "$4" "${names[@]}" || rc=1
           }
           SHOTS_SETTLE=660 SHOTS_LIMIT=1920 shoot Atelier com.evanlusky.atelier ATELIER_SHOT "iPad mini (A17 Pro)" "$IPAD"
-          SHOTS_SETTLE=540 SHOTS_WAIT=13 SHOTS_LIMIT=1500 shoot Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "iPhone 17 Pro Max" "$IPHONE"
-          SHOTS_SETTLE=420 SHOTS_WAIT=13 SHOTS_LIMIT=1080 shoot Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "iPhone SE (3rd generation)" "$SMALL"
+          SHOTS_SETTLE=540 SHOTS_WAIT=15 SHOTS_LIMIT=1500 shoot Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "iPhone 17 Pro Max" "$IPHONE"
+          SHOTS_SETTLE=420 SHOTS_WAIT=15 SHOTS_LIMIT=1080 shoot Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "iPhone SE (3rd generation)" "$SMALL"
           exit $rc

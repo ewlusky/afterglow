@@ -17,11 +17,11 @@ struct LoopsPage: View {
     let any = model.picture.strips.contains { $0.loop.state != .empty }
     VStack(spacing: 10) {
       GeometryReader { geo in
-        let row = LoopRows.row(Double(geo.size.height), gap: LoopsPage.gap), wide = geo.size.width > 760, side = wide ? LoopsPage.right : 60
+        let row = LoopRows.row(Double(geo.size.height), gap: LoopsPage.gap), wide = geo.size.width > 690, side = wide ? LoopsPage.right : 60
         HStack(spacing: 16) {
           ZStack(alignment: .topLeading) {
             RowsHost()
-            VStack(spacing: LoopsPage.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in tile(t).frame(height: row) } }
+            VStack(spacing: LoopsPage.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in tile(t, row).frame(height: row) } }
           }
           VStack(spacing: LoopsPage.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in controls(t, wide).frame(height: row) } }.frame(width: side)
         }
@@ -44,15 +44,16 @@ struct LoopsPage: View {
   }
 
   /// The words of a row, over its light; a tap on the row records it.
-  private func tile(_ t: Int) -> some View {
-    let s = desk.strip(t), ink = Ink.track(t), layers = s?.loop.layers ?? 0, empty = s?.loop.state == .empty, lays = model.picture.recording == t
+  private func tile(_ t: Int, _ row: Double) -> some View {
+    let face = LoopRows.face(row), s = desk.strip(t), ink = Ink.track(t), layers = s?.loop.layers ?? 0, empty = s?.loop.state == .empty, lays = model.picture.recording == t
     return Button { desk.record(t) } label: {
       HStack(alignment: .bottom, spacing: 0) {
         VStack(spacing: 0) {
-          Spacer(minLength: 0)
           Text(desk.names[t]).font(.look(15)).foregroundColor((desk.front == t ? Ink.cream : Ink.quiet).color)
           Text(Seats.name(t)).font(.look(13, .medium)).foregroundColor(Ink.dim.color)
+          Spacer(minLength: 0)
         }
+        .padding(.top, face.top + 2 * face.radius + 4)
         .lineLimit(1)
         .minimumScaleFactor(0.65)
         .frame(width: LoopsPage.left - 14)

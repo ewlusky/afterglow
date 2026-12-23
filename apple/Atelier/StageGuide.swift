@@ -79,8 +79,8 @@ struct StageLayout: Equatable {
       art = max(90, all - pad)
     } else {
       let all = free - 2 * StageLayout.label
-      pad = min((inside - StageLayout.gap) / 2, max(touched ? 220 : 120, all * (touched ? 0.44 : 0.3))).rounded()
-      keysHeight = max(110, min(touched ? 260 : 190, all * (touched ? 0.27 : 0.22))).rounded()
+      pad = min((inside - StageLayout.gap) / 2, max(touched ? 220 : 120, all * (touched ? 0.44 : 0.4))).rounded()
+      keysHeight = max(110, min(touched ? 260 : 230, all * (touched ? 0.27 : 0.26))).rounded()
       keysWidth = inside
       art = max(90, all - pad - keysHeight)
     }

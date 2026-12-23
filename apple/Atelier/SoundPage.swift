@@ -137,6 +137,7 @@ struct SoundPage: View {
   @ViewBuilder private func knobs(_ t: Int, _ ink: Ink, across: Bool) -> some View {
     let kit = desk.strip(t)?.kit ?? false
     let all = ForEach(0..<3, id: \.self) { i in
+      if i > 0 && !across { Spacer(minLength: 2).frame(maxHeight: 26) }
       DotKnob(label: label(i), value: desk.dials.tracks[t].knobs[i], ink: ink, reset: 0.5, hot: shown == .knob(i), set: { v in
         desk.turnTrack { $0.knobs[i] = v }
       }, held: { on in

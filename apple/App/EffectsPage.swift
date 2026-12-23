@@ -79,7 +79,7 @@ struct EffectsMain: View {
 
   var body: some View {
     let i = desk.card, dial = desk.extras.cards[i], of = desk.of(app)
-    FieldHost(dial: dial, answer: i < desk.answers.count ? desk.answers[i] : nil) { [weak desk] at in desk?.touch(card: i, at) }
+    FieldHost(dial: dial, answer: i < desk.answers.count ? desk.answers[i] : nil, on: dial.stays || desk.touched.contains(i)) { [weak desk] at in desk?.touch(card: i, at) }
       .id(i)
       .accessibilityLabel("\(desk.effect(i)): touch to hear it")
       .overlay(alignment: .topLeading) { knob(1, dial.kind, "arrow.up", first: true) }

@@ -66,7 +66,8 @@ final class SoundPictures: ObservableObject {
   }
 
   // (everything below but `all` belongs to the queue)
-  private let queue = DispatchQueue(label: "sound pictures", qos: .utility)
+  // (soon: until the first of them are measured, which takes about a second, the players' rings stand empty)
+  private let queue = DispatchQueue(label: "sound pictures", qos: .userInitiated)
   private var raw: [SoundKey: SoundPicture] = [:]
   private var common: [Float]?
   private var wanted: Set<SoundKey> = []

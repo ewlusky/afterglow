@@ -72,10 +72,11 @@ calm() {
 
 work() {
   cd "$apple" || return 1
-  # (the build first, for any simulator: with one booted it takes ten times as long)
+  # (the build first, for any simulator: with one booted it takes ten times as long; the engine's C as fast as in a
+  # release, so that a sound is measured and played in time)
   within 120 xcrun simctl shutdown all 2>/dev/null || true
   within 600 xcodebuild build -project Afterglow.xcodeproj -scheme "$scheme" -configuration Debug -derivedDataPath DerivedData \
-    -destination "generic/platform=iOS Simulator" ARCHS=arm64 > "$tmp/build.log" 2>&1 || true
+    -destination "generic/platform=iOS Simulator" ARCHS=arm64 GCC_OPTIMIZATION_LEVEL=2 > "$tmp/build.log" 2>&1 || true
   grep -E "error:|\*\* " "$tmp/build.log" | cut -c1-600 | head -60
   app="DerivedData/Build/Products/Debug-iphonesimulator/$scheme.app"
   # (the build's own word, not only the folder: one from a build before is no picture of this code)
@@ -114,7 +115,7 @@ end=$(($(date +%s) + limit))
 told=0
 tell() { # what the work has said since the last time
   all=$(wc -c < "$tmp/log" | tr -d ' ')
-  [ "$all" -le "$told" ] || { tail -c "+$((told + 1))" "$tmp/log" | head -c "$((all - told))"; told="$all"; }
+  [ "$all" -le "$told" ] || { tail -c "+$((told + 1))" "$tmp/log" 2>/dev/null | head -c "$((all - told))"; told="$all"; }
 }
 while kill -0 "$job" 2>/dev/null && [ "$(date +%s)" -lt "$end" ]; do sleep 5; tell; done
 if kill -0 "$job" 2>/dev/null; then

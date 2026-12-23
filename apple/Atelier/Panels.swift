@@ -105,6 +105,8 @@ struct LayoutPicture: View {
 struct SongPanel: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
+  /// How loud the whole mix is stands here too: the foot of the screen has no room for it.
+  let mix: Bool
   @State private var taps: [Date] = []
 
   var body: some View {
@@ -168,8 +170,10 @@ struct SongPanel: View {
       RepeatButton(once: { change(1) }, again: { change(5) }) { stepper("plus") }.accessibilityLabel("Faster")
     }
     Button(action: tap) { Text("Tap the beat") }.buttonStyle(Chip(height: 56, size: 17, round: 18))
-    heading("Whole mix").padding(.top, 8)
-    DotFader(label: "The whole mix", value: desk.dials.volume, ink: .bone, reset: 0.8, steps: 17) { v in desk.turn { $0.volume = v } }.frame(height: 44)
+    if mix {
+      heading("Whole mix").padding(.top, 8)
+      DotFader(label: "The whole mix", value: desk.dials.volume, ink: .bone, reset: 0.8, steps: 17) { v in desk.turn { $0.volume = v } }.frame(height: 44)
+    }
     heading("To try").padding(.top, 8)
     Toggle(isOn: $model.smoothRoom) { Text("Smoother room").font(.look(16, .medium)).foregroundColor(Ink.cream.color) }.tint(Ink.sun.main.color).frame(minHeight: 44)
     Text("The echo of the room starts denser. Play a short sound with it on and off, and tell us which you like.").font(.look(14, .medium)).foregroundColor(Ink.dim.color)

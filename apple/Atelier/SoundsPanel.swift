@@ -84,7 +84,7 @@ struct SoundsPanel: View {
       .accessibilityAddTraits(kind == k ? .isSelected : [])
   }
 
-  private static let columns = [GridItem(.adaptive(minimum: 112, maximum: 160), spacing: 8, alignment: .top)]
+  private static let columns = [GridItem(.adaptive(minimum: 164), spacing: 8, alignment: .top)]
 
   private func title(_ s: String) -> some View { Text(s).font(.look(17)).foregroundColor(Ink.cream.color).padding(.leading, 8).padding(.top, 8).accessibilityAddTraits(.isHeader) }
 

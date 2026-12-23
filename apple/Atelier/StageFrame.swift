@@ -37,7 +37,7 @@ struct StageFrame: View {
         switch panel {
         case .sounds: SoundsPanel()
         case .layouts(let seat): LayoutsPanel(seat: seat)
-        case .song: SongPanel()
+        case .song: SongPanel(mix: l.width < 900)
         case .instruments: InstrumentsPanel()
         }
       }
@@ -107,7 +107,7 @@ struct HeaderBar: View {
       Button { flip(.song) } label: {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           Text(desk.keyWords()).font(.look(16.5)).foregroundColor((desk.panel == .song ? Ink.onLight : Ink.cream).color)
-          if layout.width >= 900 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((desk.panel == .song ? Ink.onLight : Ink.quiet).color) }
+          if layout.width >= 740 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((desk.panel == .song ? Ink.onLight : Ink.quiet).color) }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)

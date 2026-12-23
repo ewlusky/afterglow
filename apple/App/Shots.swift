@@ -28,6 +28,11 @@ enum Shots {
 
   private static func after(_ s: Double, _ what: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: what) }
 
+  /// As soon as that is so.
+  private static func once(_ so: @escaping () -> Bool, _ what: @escaping () -> Void) {
+    if so() { what() } else { after(0.02) { once(so, what) } }
+  }
+
   private static func pick(_ app: Afterglow, _ t: Int, _ name: String) {
     if let s = app.builtIns.first(where: { $0.name == name }) { app.choose(builtIn: s.id, track: t) }
   }
@@ -49,14 +54,10 @@ enum Shots {
     let keys = [(0, 60, 6, 92), (0, 63, 6, 80), (0, 67, 6, 80), (8, 58, 6, 84), (8, 62, 6, 78), (8, 65, 6, 78),
                 (16, 56, 6, 92), (16, 60, 6, 80), (16, 63, 6, 80), (26, 67, 3, 90), (29, 70, 3, 86)]
     let bass = [(0, 36, 5, 100), (6, 36, 2, 80), (8, 34, 7, 96), (16, 32, 7, 100), (24, 34, 4, 90), (28, 35, 3, 86)]
-    func lay(_ t: Int, _ notes: [(Int, Int, Int, Int)], at: Double, close: Bool = true) {
-      after(at) {
-        app.select(t)
-        app.rec(true, track: t)
-        app.rec(false)
-      }
+    /// Notes from now on; their channels are fingers of their own.
+    func play(_ notes: [(Int, Int, Int, Int)]) {
       for (k, n) in notes.enumerated() {
-        let ch = 1 + k % 14, on = at + 0.03 + Double(n.0) * sixteenth
+        let ch = 1 + k % 14, on = 0.03 + Double(n.0) * sixteenth
         after(on) {
           app.screen(0xE0 | ch, 0, 64)
           app.screen(0xB0 | ch, 74, 64)
@@ -65,19 +66,35 @@ enum Shots {
         }
         after(on + Double(n.2) * sixteenth * 0.9) { app.screen(0x80 | ch, n.1, 64) }
       }
-      if close {
-        after(at + 30 * sixteenth) {
-          app.rec(true, track: t)
-          app.rec(false)
+    }
+    func press(_ t: Int) {
+      app.rec(true, track: t)
+      app.rec(false)
+    }
+    // (each step waits for the engine to say that the one before is done: a simulator is not always in time)
+    func lay(_ t: Int, _ notes: [(Int, Int, Int, Int)], then: @escaping () -> Void) {
+      app.select(t)
+      press(t)
+      once({ app.transport.loops[t].state == .rec }) {
+        play(notes)
+        once({ app.transport.bar >= 2 }) {
+          after(0.7) { press(t) }
+          once({ app.transport.loops[t].state == .play }, then)
         }
       }
     }
-    lay(0, kit, at: 0.8)
-    lay(1, keys, at: 0.8 + 33 * sixteenth)
-    lay(2, bass, at: 0.8 + 66 * sixteenth, close: what != "take")
-    let done = 0.8 + 100 * sixteenth
-    if what == "take" { return }
-    after(done) {
+    after(0.8) {
+      lay(0, kit) {
+        lay(1, keys) {
+          if what == "take" {
+            app.select(2)
+            press(2)
+            once({ app.transport.loops[2].state == .rec }) { play(bass) }
+          } else { lay(2, bass, then: done) }
+        }
+      }
+    }
+    func done() {
       switch what {
       case "loops": app.showMixer = true
       case "chords":

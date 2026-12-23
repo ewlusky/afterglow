@@ -279,6 +279,8 @@ struct ArpHost: UIViewRepresentable {
 struct FieldHost: UIViewRepresentable {
   let dial: EffectDial
   let answer: SoundPictures.Answer?
+  /// It is on: a finger is there, or it is left on.
+  let on: Bool
   /// The finger is on the field at these knobs; nil: it left.
   let touched: ((x: Double, y: Double)?) -> Void
 
@@ -287,7 +289,7 @@ struct FieldHost: UIViewRepresentable {
   func updateUIView(_ v: FieldSurface, context: Context) {
     v.touched = touched
     v.knobs = (dial.x, dial.y)
-    v.stays = dial.stays
+    v.stays = on
     v.answer = answer
   }
 }

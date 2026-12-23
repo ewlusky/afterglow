@@ -111,7 +111,7 @@ private struct EffectCard: View {
       // (two of one family share their place in the engine: the one touched last is heard)
       let twin = desk.dials.slots.indices.first { $0 != index && Effects.shares(desk.dials.slots[$0].kind, s.kind, engine) }
       VStack(alignment: .leading, spacing: 0) {
-        FieldHost(dial: s, answer: answer) { [weak desk] at in desk?.touch(card: index, at) }
+        FieldHost(dial: s, answer: answer, on: on) { [weak desk] at in desk?.touch(card: index, at) }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .accessibilityLabel("\(Said.name(Effects.name(s.kind, engine))): touch to hear it")
         VStack(alignment: .leading, spacing: 0) {
@@ -148,6 +148,8 @@ private struct EffectCard: View {
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 14)
+        // (the field above gives way, not the words)
+        .fixedSize(horizontal: false, vertical: true)
       }
       .background(ground.color)
       .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))

@@ -213,6 +213,8 @@ final class LookTests: XCTestCase {
       XCTAssertEqual(taking.tone, .records)
     }
     XCTAssertTrue(moment { ($0.page, $0.twin) = (.effects, "Wobble") }.small.contains("Wobble"))
+    XCTAssertTrue(moment { $0.mixer = true }.small.contains("becomes a loop"))
+    XCTAssertTrue(moment { ($0.mixer, $0.transport.loops[1].state) = (true, .play) }.small.contains("add a layer"))
     XCTAssertEqual(moment { ($0.page, $0.said) = (.effects, (21, 1)) }.tone, .teaches, "the phrase a finger started is no news")
   }
 

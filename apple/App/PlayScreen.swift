@@ -22,6 +22,8 @@ struct PlayLayout {
   static let names: CGFloat = 62
   static let title: CGFloat = 48
   static let switches: CGFloat = 44
+  /// Under the foot, where no home indicator keeps the words off the edge.
+  let under: CGFloat
 
   init(_ size: CGSize) {
     width = size.width
@@ -29,7 +31,8 @@ struct PlayLayout {
     let small = size.height < 700
     line = small ? 50 : 58
     gap = small ? 6 : 10
-    let rest = PlayLayout.top + 6 + PlayLayout.names + 8 + PlayLayout.title + line + 8 + gap + PlayLayout.switches + gap + PlayLayout.foot
+    under = small ? 5 : 0
+    let rest = PlayLayout.top + 6 + PlayLayout.names + 3 + 8 + under + PlayLayout.title + line + 8 + gap + PlayLayout.switches + gap + PlayLayout.foot
     if wide {
       pads = max(240, min(size.height - 24, size.width * 0.56))
       disc = max(48, min(120, (size.width - pads - 40) / 4 - 14, size.height - rest - 40))
@@ -101,7 +104,7 @@ struct PlayScreen: View {
         }
       }
       .padding(.top, 6)
-      FootBar().frame(height: PlayLayout.foot).padding(.horizontal, 14)
+      FootBar().frame(height: PlayLayout.foot).padding(.horizontal, 14).padding(.bottom, l.under)
     }
     // (a take began from the loops, and nothing but the glass is there to play: the pads come back for it)
     .onChange(of: app.transport.recording) { old, now in
@@ -360,10 +363,11 @@ struct PadsPage: View {
   @Binding var touch: Bool
 
   var body: some View {
-    let l = layout, spill = 2 * PadSurface.margin
+    let l = layout, spill = 2 * PadSurface.margin, hands = desk.page == .chords || desk.page == .arp
     VStack(spacing: 0) {
-      PageHead().padding(.leading, desk.page == .chords || desk.page == .arp ? 16 : 20).padding(.trailing, desk.page == .chords || desk.page == .arp ? 16 : 12).padding(.top, 8)
-      LineView(plain: desk.page == .effects).frame(height: l.line, alignment: .top).padding(.horizontal, 20)
+      PageHead().padding(.leading, hands ? 16 : 20).padding(.trailing, hands ? 16 : 12).padding(.top, 8)
+      // (over the pads' light, which reaches a little into it)
+      LineView(plain: desk.page == .effects).frame(height: l.line, alignment: .top).padding(.horizontal, 20).padding(.top, hands ? 5 : 0).zIndex(1)
       switch desk.page {
       case .pads:
         Spacer(minLength: 0)
@@ -428,7 +432,7 @@ struct PadsHead: View {
       Button { desk.show() } label: { Text(desk.shows ? "Stop" : "Show me") }
         .buttonStyle(Chip(on: desk.shows, fill: ink.button, lit: ink.high, height: 44, wide: false, round: 22, padding: 15))
         .fixedSize()
-        .disabled(app.transport.recording >= 0)
+        .disabled(app.transport.recording >= 0 && !desk.shows)
         .accessibilityHint("Plays each touch of this sound for you")
       Button { app.step(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44) }
         .buttonStyle(Dims())
@@ -550,7 +554,7 @@ struct Switches: View {
           .frame(maxWidth: .infinity)
         step("plus", 1, "Octave up").disabled(kit || tr.octave >= 2)
       }
-      .frame(width: 134, height: 44)
+      .frame(width: 124, height: 44)
       .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ink.button.color))
       hand("Chords", tr.chords && !kit, .chords, ink) { app.toggleChords() }.disabled(kit)
       hand("Arp", tr.arp && !kit, .arp, ink) { app.toggleArp() }.disabled(kit)
@@ -575,11 +579,11 @@ struct Switches: View {
       .accessibilityAction(named: on ? "Turn off" : "Turn on") { turn() }
   }
 
-  private func chip(_ on: Bool, _ ink: Ink) -> Chip { Chip(on: on, fill: ink.button, lit: ink.high, size: 14.5, padding: 4) }
+  private func chip(_ on: Bool, _ ink: Ink) -> Chip { Chip(on: on, fill: ink.button, lit: ink.high, size: 14.5, whole: true, padding: 2) }
 
   private func step(_ icon: String, _ d: Int, _ label: String) -> some View {
     Button { app.octave(d) } label: {
-      Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 44, height: 44)
+      Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 40, height: 44)
     }
     .buttonStyle(Dims())
     .accessibilityLabel(label)

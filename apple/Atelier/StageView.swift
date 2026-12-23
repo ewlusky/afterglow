@@ -77,9 +77,10 @@ private struct Players: View {
     } label: {
       VStack(spacing: large ? 1 : 0) {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-          Text(desk.names[t]).font(.look(large ? (layout.width < 900 ? 24 : 31) : 16, .title)).tracking(large ? -0.5 : 0)
+          Text(desk.names[t]).font(.look(large ? (layout.width < 900 ? 24 : 31) : layout.width < 900 ? 15 : 16, .title)).tracking(large ? -0.5 : 0)
             .foregroundColor((on ? Ink.cream : Ink.quiet).color).lineLimit(1).minimumScaleFactor(0.55)
-          Image(systemName: "chevron.down").font(.system(size: large ? 13 : 9, weight: .bold)).foregroundColor((on ? ink.say : Ink.dim).color)
+          // (upright there is no room for it between the keys' ring and the right pad's)
+          if large || layout.width >= 900 { Image(systemName: "chevron.down").font(.system(size: large ? 13 : 9, weight: .bold)).foregroundColor((on ? ink.say : Ink.dim).color) }
         }
         Text(desk.states[t]).font(.look(large ? (layout.width < 900 ? 15 : 19) : 14)).foregroundColor((laying ? Ink.redWord : on ? ink.high : ink.high.mix(Ink.dim, 0.45)).color)
           .lineLimit(1).minimumScaleFactor(0.7)
