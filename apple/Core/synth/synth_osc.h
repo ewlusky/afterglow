@@ -10,7 +10,7 @@
  * The method is published: V. Valimaki, J. Pekonen, J. Nam, "Perceptually informed synthesis of bandlimited classical
  * waveforms using integrated polynomial interpolation" (J. Acoust. Soc. Am. 131, 2012); that a spline can be tilted
  * back: J. Pekonen et al., "Optimized polynomial spline basis function design ..." (IEEE Signal Process. Lett. 19, 2012).
- * test/synthtest.c holds each wave against its Fourier series and against the mean itself, worked out the long way.
+ * test/osctest.c holds each wave against its Fourier series and against the mean itself, worked out the long way.
  *
  * Every wave begins at nothing and goes up, its first overtone in step with the others', so two of them never cancel;
  * and none has a constant part, however narrow it is: a filter that is driven must not lean to one side. */
@@ -66,6 +66,13 @@ static inline double osc_wave(int shape, double p, double w)
   }
 }
 
+/* and as it goes into the voice's tone: a sine is made smaller beforehand by what the taps will add (high) */
+static inline double osc_sent(int shape, double p, double w, double high)
+{
+  const double y = osc_wave(shape, p, w);
+  return shape == SYNTH_OSC1_SHAPE_SINE ? y * high : y;
+}
+
 /* The wave goes from p0 to p1 (not yet brought back into 0..1) while a mark on it goes from m0 to m1. 1: the wave has
    passed the mark, -1: the mark has passed the wave; *f: how much of the sample was left then. */
 static inline int osc_pass(double p0, double p1, double m0, double m1, double *f)
@@ -90,10 +97,10 @@ static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, osc_l
 {
   double at = o->at, step = o->step, f;
   /* another shape under a sounding note: the wave jumps from one to the other where the last sample stood, a whole one
-     before the next, and that jump is rounded too */
+     before the next, and that jump, as high as it is in the tone, is rounded too */
   if (shape != o->shape) {
-    const double w = width.from + width.d * so_far;
-    osc_jump(e, 1, osc_wave(shape, at, w) - osc_wave(o->shape, at, w));
+    const double w = width.from + width.d * so_far, high = sine.from + sine.d * so_far;
+    osc_jump(e, 1, osc_sent(shape, at, w, high) - osc_sent(o->shape, at, w, high));
     o->shape = shape;
   }
   for (int i = 0; i < n; i++, step += o->dstep) {
@@ -123,8 +130,7 @@ static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, osc_l
     default: break;
     }
     if (to >= 1) to -= 1;
-    const double y = osc_wave(shape, to, w1);
-    e[i + OSC_LAG] += (float)(shape == SYNTH_OSC1_SHAPE_SINE ? y * (sine.from + sine.d * (so_far + i + 1)) : y);
+    e[i + OSC_LAG] += (float)osc_sent(shape, to, w1, sine.from + sine.d * (so_far + i + 1));
     at = to;
   }
   o->at = at;

@@ -167,8 +167,9 @@ static void waves(int print)
 /* The oscillator alone against the mean it stands for: the wave on paper, gone over by the six-sample spline, as a sum
    over a two-thousandth of a sample. Pitch and width move all the while, the width as fast as its knob can (synth.c,
    SMOOTH_S), which is faster than a slow wave turns. (A triangle that falls within a sample or two while its width runs
-   is not quite made of straight pieces: it may be 0.01 off, for as long as the width runs. In the last two the wave
-   becomes another one half way: the jump is rounded, the little corner that comes with it is not.) */
+   is not quite made of straight pieces: it may be 0.01 off, for as long as the width runs. In the last six the wave
+   becomes another one half way: the jump is rounded, the corner that comes with it is not. It is small in a low note; a
+   high one goes to a pulse and from one, at the sine's top, where neither has a slope: there the jump stands alone.) */
 static double spline(double t)
 {
   double u = 3 - fabs(t), r = 0;
@@ -187,12 +188,16 @@ static void means(void)
     { SYNTH_OSC1_SHAPE_SAW, SYNTH_OSC1_SHAPE_SAW, 0.0101, 0.5, 0, 0.004 }, { SYNTH_OSC1_SHAPE_SAW, SYNTH_OSC1_SHAPE_SAW, 0.31, 0.5, 0, 0.004 }, { SYNTH_OSC1_SHAPE_PULSE, SYNTH_OSC1_SHAPE_PULSE, 0.0101, 0.05, 0.00094, 0.004 },
     { SYNTH_OSC1_SHAPE_PULSE, SYNTH_OSC1_SHAPE_PULSE, 0.0003, 0.05, 0.0008, 0.004 }, { SYNTH_OSC1_SHAPE_PULSE, SYNTH_OSC1_SHAPE_PULSE, 0.0003, 0.95, -0.00094, 0.004 }, { SYNTH_OSC1_SHAPE_PULSE, SYNTH_OSC1_SHAPE_PULSE, 0.27, 0.05, 0.00094, 0.004 },
     { SYNTH_OSC1_SHAPE_TRIANGLE, SYNTH_OSC1_SHAPE_TRIANGLE, 0.0101, 0.05, 0.00094, 0.004 }, { SYNTH_OSC1_SHAPE_TRIANGLE, SYNTH_OSC1_SHAPE_TRIANGLE, 0.0003, 0.05, 0.00094, 0.004 }, { SYNTH_OSC1_SHAPE_TRIANGLE, SYNTH_OSC1_SHAPE_TRIANGLE, 0.05, 0.95, -0.00094, 0.01 },
-    { SYNTH_OSC1_SHAPE_SAW, SYNTH_OSC1_SHAPE_PULSE, 0.0101, 0.3, 0, 0.01 }, { SYNTH_OSC1_SHAPE_PULSE, SYNTH_OSC1_SHAPE_TRIANGLE, 0.0031, 0.3, 0, 0.01 } };
+    { SYNTH_OSC1_SHAPE_SAW, SYNTH_OSC1_SHAPE_PULSE, 0.0101, 0.3, 0, 0.01 }, { SYNTH_OSC1_SHAPE_PULSE, SYNTH_OSC1_SHAPE_TRIANGLE, 0.0031, 0.3, 0, 0.01 },
+    /* to a sine and away from one, at the sine's top: there a high one's height, which is made smaller beforehand, counts most */
+    { SYNTH_OSC1_SHAPE_SAW, SYNTH_OSC1_SHAPE_SINE, 3.23 / 300, 0.5, 0, 0.01 }, { SYNTH_OSC1_SHAPE_SINE, SYNTH_OSC1_SHAPE_SAW, 3.23 / 300, 0.5, 0, 0.01 },
+    { SYNTH_OSC1_SHAPE_PULSE, SYNTH_OSC1_SHAPE_SINE, 39.23 / 300, 0.5, 0, 0.01 }, { SYNTH_OSC1_SHAPE_SINE, SYNTH_OSC1_SHAPE_PULSE, 39.23 / 300, 0.5, 0, 0.01 } };
   double worst = 0;
   int good = 1;
   for (int c = 0; c < COUNT(CASES); c++) {
-    osc o = { .at = 0.02, .step = CASES[c].step, .dstep = CASES[c].step * 0.001, .shape = CASES[c].shape };
-    const osc_line w = { CASES[c].w, CASES[c].dw }, none = { 0, 0 };
+    const int sine = CASES[c].shape == SYNTH_OSC1_SHAPE_SINE || CASES[c].then == SYNTH_OSC1_SHAPE_SINE;
+    osc o = { .at = 0.02, .step = CASES[c].step, .dstep = sine ? 0 : CASES[c].step * 0.001, .shape = CASES[c].shape };
+    const osc_line w = { CASES[c].w, CASES[c].dw }, high = { 1 / osc_tilt(CASES[c].step), 0 };
     double at = o.at, step = o.step;
     for (int i = 0; i < MADE; i++, at += step, step += o.dstep) for (int k = 0; k < FINE; k++) {
       const double x = (k + 0.5) / FINE, p = at + step * x;
@@ -202,7 +207,7 @@ static void means(void)
       float e[64 + OSC_CARRY] = { 0 };
       const int end = i < MADE / 2 ? MADE / 2 : MADE, n = end - i < 37 ? end - i : 37;
       memcpy(e, o.e, sizeof o.e);
-      osc_run(&o, i < MADE / 2 ? CASES[c].shape : CASES[c].then, e, n, i, w, none);
+      osc_run(&o, i < MADE / 2 ? CASES[c].shape : CASES[c].then, e, n, i, w, high);
       memcpy(out + i, e, (size_t)n * sizeof *out);
       i += n;
     }
@@ -214,7 +219,7 @@ static void means(void)
       for (int k = m - 3 * FINE; k < m + 3 * FINE; k++) if (k >= 0 && k < MADE * FINE) sum += paper[k] * spline((k + 0.5 - m) / FINE);
       off = fmax(off, fabs(sum / FINE - out[i]));
     }
-    if (off > CASES[c].by) good = 0, printf("     shape %d, step %g, width %g going by %g: off by %.4f\n", CASES[c].shape, CASES[c].step, CASES[c].w, CASES[c].dw, off);
+    if (off > CASES[c].by) good = 0, printf("     shape %d to %d, step %g, width %g going by %g: off by %.4f\n", CASES[c].shape, CASES[c].then, CASES[c].step, CASES[c].w, CASES[c].dw, off);
     worst = fmax(worst, off);
   }
   char t[160]; snprintf(t, sizeof t, "jumps and corners are the smooth mean of the wave on paper, while pitch, width and shape move (within %.4f)", worst);

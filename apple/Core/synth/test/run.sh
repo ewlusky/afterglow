@@ -45,7 +45,8 @@ if [ "$kind" != tsan ] && [ "$kind" != arm64 ]; then "$out/osctest" || fails=$((
 if [ "$kind" != arm64 ]; then $T threads "${SYNTH_THREAD_SECS:-3}" || fails=$((fails + 1)); fi
 if [ "$kind" = plain ]; then
   # what the core asks of the system: memory once, and nothing that sounds different from one system to the next
-  asked=$(nm -u "$out/synth.o" "$out/synth_params.o" | awk 'NF && !/:$/ { print $NF }' | sed 's/^_//' | grep -vE '^(synth_.*|calloc|free|memset|memcpy|bzero|strcmp|_*stack_chk_.*)$' | sort -u)
+  # (.._chk: the same memset and memcpy, which Apple's headers have look at the room there is)
+  asked=$(nm -u "$out/synth.o" "$out/synth_params.o" | awk 'NF && !/:$/ { print $NF }' | sed 's/^_//' | grep -vE '^(synth_.*|calloc|free|memset|memcpy|bzero|strcmp|_*(memset|memcpy)_chk|_*stack_chk_.*)$' | sort -u)
   if [ -z "$asked" ]; then echo "ok   the core asks the system for nothing but memory"; else echo "FAIL the core asks the system for:" $asked; fails=$((fails + 1)); fi
   node "$here/genparams.mjs" || fails=$((fails + 1))
 fi
