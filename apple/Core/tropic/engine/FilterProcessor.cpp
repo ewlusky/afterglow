@@ -495,7 +495,7 @@ struct FilterProcessor::State
         else
         {
             if (driveGain != 1.0)
-                value = std::tanh (driveGain * value);
+                value = std::tanh (ceiling * driveGain * value) / ceiling;
             if (ladder.feedback != 0.0)
                 value = ladder.process (type, value, channel.ladder);
             else if (stateVariable)
@@ -637,7 +637,12 @@ private:
             driveGain = std::pow (10.0, 2.0 * drive);
         else if (type == FilterType::HP24 || type == FilterType::LP24
                  || type == FilterType::HP12 || type == FilterType::LP12)
+        {
             driveGain = fourPoleDrive (drive);
+            // tropic: the ladders' clipper tops out 7.2 dB lower for each whole unit of drive, its gain below the top
+            // unchanged (fixes.py, "the ladders' drive clips lower as it rises")
+            ceiling = std::pow (2.3, drive);
+        }
         else if (type >= FilterType::SvLP12 && type <= FilterType::SvHP24)
             driveGain = 1.0;
         else
@@ -666,6 +671,7 @@ private:
     Response response = Response::Lowpass;
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, biasOutput = 0.0, level = 1.0;
+    double ceiling = 1.0;   // tropic: fixes.py, "the ladders' drive clips lower as it rises"
     bool additiveComb = false, squaredComb = false;   // tropic
     double delayFraction = 0.0, combAllpass = 0.0, combMix = 0.0, feedback = 0.0;
     std::size_t delayFrames = 0, write = 0, validFrames = 0;
