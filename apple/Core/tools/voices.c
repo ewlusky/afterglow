@@ -305,7 +305,9 @@ static int run(const char *dir, const char *out)
         snprintf(name, sizeof name, "%03d.txt", voices);
         if (snd) words(out, name, rec, s->voice->synth);
         memcpy(rec + 72 + 4 * 17, &zero, 4); memcpy(rec + 72 + 4 * 18, &zero, 4); memcpy(rec + 72 + 4 * 19, &zero, 4);
-        snd = x ? glow_sound_synth(rec, s->voice->synth) : 0;
+        uint8_t syn[GLOW_SYNTH_BYTES];
+        memcpy(syn, s->voice->synth, sizeof syn); syn[80] = 0;   /* (nor its own effects: app/ag_bank.h agb_pfx) */
+        snd = x ? glow_sound_synth(rec, syn) : 0;
         x = snd ? play(snd, &frames, &pkd) : 0;
         snprintf(name, sizeof name, "%03d-dry.wav", voices);
         if (!x || !wav(out, name, x, frames)) { printf("%s: voice %d: not played dry\n", zips[zi], voices); bad++; }

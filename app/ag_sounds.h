@@ -90,6 +90,7 @@ typedef struct {
                                      64: the same turned round (slow first, steep at its end). 0: the engine's own,
                                      which comes ever nearer and is never there */
   uint8_t fall2, rel2;            /* (a slot's synth voice) the same for envelope 2 */
+  int16_t pfx;                    /* (a slot's synth voice) its own effects: slot + 1 (ag_engine.c PFX), 0 none */
 #endif
 } ag_sound;
 
