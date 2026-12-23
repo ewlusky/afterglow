@@ -574,6 +574,33 @@ int main(void) {
     check(fabs(b1 - 1.351) < 0.02 && fabs(b2 - 0.383) < 0.02, "a slot moves a beat on its curve: 1.35 Hz half way to 10 Hz, 0.38 a quarter of the way",
           "LAW beat scale", b1);
   }
+  /* a finger's slide (lab `source/PlSlide plus`, `curve/Slide low`): counted from where the finger came down in 64ths
+   * of the controller's way, keeping its side. A +12 st slot goes an octave down when the slide goes from the middle
+   * to the bottom and to 63/64 of +12 st at the top; through the slide curve it goes up either way */
+  {
+    static float o[RATE], r[RATE];
+    const char *way[2] = { "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=PlSlide+",
+                           "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=PlSlideCurve" };
+    double f[2][2];
+    for (int w = 0; w < 2; w++) for (int e = 0; e < 2; e++) {
+      const char *xml = preset(way[w]); trio *t = trio_new(RATE);
+      if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the slide preset did not load\n"); exit(1); }
+      trio_slide(t, 1, 64 / 127.); trio_render(t, o, r, RATE / 10); trio_note_on(t, 1, 60, 1.0);
+      trio_render(t, o, r, RATE / 5); trio_slide(t, 1, e ? 1.0 : 0.0); trio_render(t, o, r, RATE / 2); trio_free(t);
+      f[w][e] = 12 * log2(freq(o, 0.3, 0.3) / LAW_C4_HZ);
+    }
+    check(fabs(f[0][0] + 12) < 0.05 && fabs(f[0][1] - 11.8125) < 0.05, "a slide keeps its side: down to the bottom -12 st, up to the top 63/64 of +12",
+          "LAW slide sides", f[0][0]);
+    check(fabs(f[1][0] - 12) < 0.05 && fabs(f[1][1] - 11.8125) < 0.05, "the slide curve reads how far it went, either way", "LAW slide sides", f[1][0]);
+  }
+  /* a pitch slot written past its end is held there, and the bottom end is -72 st (lab `slots/past the bottom -120`: at
+   * a quarter -18 st, not -16) */
+  {
+    double f;
+    x = play("Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=-120.0000 st;ModSource0=Perf1+;Perf1=25 %", 60, 0.1, 1.5, 1.6, 0);
+    f = 12 * log2(freq(x, 0.8, 1.0) / LAW_C4_HZ);
+    check(fabs(f + 18) < 0.05, "a pitch slot past the bottom ends at -72 st", "pitch ends", f);
+  }
   /* analogue noise (trio_dirt.h): the code reader's numbers (trio-lab `questions/cypher2-q5-answer.md`, its last
    * tables: blocks of exactly 64 from step 0, at rest, x 1000), then a made-up voice with no oscillator */
   {

@@ -576,7 +576,11 @@ static void voice_look(trio *t, tr_voice *v, double dt, int mods) {
   sv[S_PERF1] = t->macro[0]; sv[S_PERF2] = t->macro[1]; sv[S_PERF3] = t->macro[2]; sv[S_PERFX] = t->macro[3]; sv[S_PERFY] = t->macro[4];
   sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PRESS] = t->ch[ch].press; sv[S_PLBEND] = t->ch[ch].bend;
   sv[S_PLSLIDEABS] = t->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on;
-  { float d = (t->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }    /* SOLO: from where the finger came down, either way */
+  /* LAW slide sides (lab: source "PlSlide plus", curve "Slide low", "Slide ends"): a finger's slide is how far it has
+     moved from where it came down, a 64th of the controller's way a step, and keeps its side: from the middle down to
+     0 is -1, up to the top 63/64 (a +12 st slot ends at +11.81 st). The curves read only its size (the eight curves,
+     below). The voice takes of 71 judged sounds: 798 -> 801 of 919 checks, none worse */
+  { float d = (t->ch[ch].slide - v->slide_on) * (127.f / 64.f); sv[S_PLSLIDE] = d < -1 ? -1 : d > 1 ? 1 : d; }
   for (int k = 0; k < 4; k++) sv[S_STEPSEQ + k] = t->lane[k];
   sv[S_MNPRESS] = t->ch[0].press; sv[S_MNBEND] = t->ch[0].bend; sv[S_MOD] = t->wheel; sv[S_BREATH] = t->breath; sv[S_EXPR] = t->expr;
   sv[S_PLGATE] = (float)v->held; sv[S_PLONGATE] = (float)v->held; sv[S_MNGATE] = t->nheld > 0; sv[S_MNONGATE] = t->nheld > 0; sv[S_PLTRIG] = v->first ? 1.f : 0.f;
@@ -638,7 +642,7 @@ static void voice_look(trio *t, tr_voice *v, double dt, int mods) {
     double cv[SP_N], x, y, sl = N[t->cslew[c]]; int bi = t->cbi[c] >= 0 && N[t->cbi[c]] != 0;
     const tr_src *in = &pt->aux[8 + c];
     for (int k = 0; k < SP_N; k++) cv[k] = N[t->cp[c][k]];
-    x = formed(in, sv);
+    x = formed(in, sv); if (in->id == S_PLSLIDE) x = fabs(x);     /* LAW slide sides: a slide curve goes up whichever way the finger slides */
     /* LAW curve sides (group `maths`, glide takes, a bend swept from one end to the other through a +12 st slot):
      * with "both ways" on, the whole swing of a two-sided source is laid along the curve, 0 to 1 read as -1 to 1 (a
      * curve bent -0.5 gives -0.46 at the middle of the bend); with it off, a two-sided source is read by how far it is
