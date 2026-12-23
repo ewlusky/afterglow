@@ -139,6 +139,10 @@ static void lad_set(svfc *c, int ft, float fc, float r)
 }
 #endif
 
+#ifdef AG_SYNTH_SLOTS
+static agb_pfx PFX[AGB_SOUNDS];                           /* a slot's synth voice's own effects (ag_sound.pfx) */
+static void pfx_reset(void);
+#endif
 /* a bank's sounds (ag_bank.h), made into ag_sounds when it is attached: they follow the built-in ones */
 static agb_head BK_HEAD;
 static agb_zone BK_Z[AGB_ZONES];
@@ -909,7 +913,13 @@ void ag_track_off(int track)
 
 /* ================================================================ rendering ====================================== */
 enum { B_L, B_R, B_CHO, B_DLY, B_REV, B_N };
-typedef struct { float x[B_N][AG_BLOCK]; float pk[AG_TRACKS]; int used[B_N]; } bus_t;
+typedef struct {
+  float x[B_N][AG_BLOCK]; float pk[AG_TRACKS]; int used[B_N];
+#ifdef AG_SYNTH_SLOTS
+  float tfx[AG_TRACKS][AG_BLOCK];                              /* a preset's own effects: what goes into its track's chain */
+  const agb_pfx *tp[AG_TRACKS]; int tused[AG_TRACKS];          /* (whose, the last voice's) */
+#endif
+} bus_t;
 static bus_t BUS[2];
 static int blk_frames, blk_sub;
 /* The knobs glide a little each block: by three tenths of what is left (the FM-1's blocks of 256 frames and a page's of
@@ -1262,6 +1272,17 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #ifdef AG_PARTS
   if (pp && !part_post(v, pp, y, two ? yR : 0, n, v->smp)) st = 0;
 #endif
+#ifdef AG_SYNTH_SLOTS
+  if (s->pfx) {                                            /* a preset's own effects: the voice goes through its track's chain */
+    const agb_pfx *p = &PFX[s->pfx - 1];
+    const float e = sp * space_g;                          /* (SPACE scales what they add, as it does the shared sends: none at 0) */
+    float *F = b->tfx[v->track] + o, pf = p->fx * e, pd = p->dry;
+    if (p->on & 1) pd *= 1.0f - 0.7f * p->ch_amt * p->ch_amt * f_clamp(e, 0.0f, 1.0f);   /* (the dry gives way to the chorus, here, where it is panned) */
+    if (!b->tused[v->track]) { int nf = blk_sub * AG_SUB; for (i = 0; i < nf; i++) b->tfx[v->track][i] = 0; }
+    for (i = 0; i < n; i++) { F[i] += y[i] * pf; y[i] *= pd; }
+    b->tused[v->track] = 1; b->tp[v->track] = p;
+  }
+#endif
 #ifdef AG_PCM
   if (two) {                                               /* a stereo sample: the pan a balance; the sends get both, as one */
     for (i = 0; i < n; i++) { gl0 += dgl; gr0 += dgr; L[i] += y[i] * gl0; R[i] += yR[i] * gr0; y[i] = 0.5f * (y[i] + yR[i]); }
@@ -1366,6 +1387,12 @@ void ag_block_voices(int first, int last, int bus)
   int nf = blk_sub * AG_SUB;
   for (int k = 0; k < B_N; k++) { for (int i = 0; i < nf; i++) b->x[k][i] = 0; b->used[k] = 0; }
   for (int t = 0; t < AG_TRACKS; t++) b->pk[t] = 0;
+#ifdef AG_SYNTH_SLOTS
+  for (int t = 0; t < AG_TRACKS; t++) {
+    if (b->tused[t]) for (int i = 0; i < nf; i++) b->tfx[t][i] = 0;
+    b->tused[t] = 0; b->tp[t] = 0;
+  }
+#endif
   if (first < 0) first = 0;
   if (last > AG_VOICES) last = AG_VOICES;
   for (int vi = first; vi < last; vi++) {
@@ -1441,6 +1468,9 @@ void ag_engine_init(float sr)
   bank_n = 0; bk_req = bk_ack = 0; bk_nsp = 0;                /* (no bank: the app attaches its own after this) */
 #endif
   SR = sr; ISR = 1.0f / sr;
+#ifdef AG_SYNTH_SLOTS
+  pfx_reset();
+#endif
   spk_run = 0; spk_mix = 0;
   for (int i = 0; i <= 1025; i++) {
     int qd = (i >> 8) & 3, r = i & 255;
@@ -1608,6 +1638,15 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o)
   q->glide = bk_f(o->glide, 0, 10, 0); q->pan = bk_f(o->pan, -1, 1, 0);
   q->lzero = bk_f(o->lzero, 0, 1, 0); q->e2zero = bk_f(o->e2zero, 0, 1, 0);
   q->fall = o->fall; q->rel = o->rel; q->fall2 = o->fall2; q->rel2 = o->rel2;
+  {                                                        /* its own effects, each value checked */
+    const agb_pfx *f = &o->fx; agb_pfx *e = &PFX[slot];
+    e->on = f->on & 15;
+    e->dry = bk_f(f->dry, 0, 4, 1); e->fx = bk_f(f->fx, 0, 4, 0); e->rv = bk_f(f->rv, 0, 4, 0);
+    e->ch_amt = bk_f(f->ch_amt, 0, 1, 0); e->ch_depth = bk_f(f->ch_depth, 0, 1, 0); e->ch_speed = bk_f(f->ch_speed, 0, 1, 0); e->ch_width = bk_f(f->ch_width, 0, 1, 0);
+    for (int c = 0; c < 2; c++) { e->dl_t[c] = bk_f(f->dl_t[c], 0, 16, 0.25f); e->dl_fb[c] = bk_f(f->dl_fb[c], 0, 0.99f, 0); e->dl_lv[c] = bk_f(f->dl_lv[c], 0, 1, 0); }
+    e->rv_size = bk_f(f->rv_size, 0, 1, 0.5f); e->rv_damp = bk_f(f->rv_damp, 0, 1, 0.5f); e->rv_pre = bk_f(f->rv_pre, 0, 0.1f, 0); e->rv_wet = bk_f(f->rv_wet, 0, 1, 0);
+    q->pfx = (int16_t)(e->on & 7 ? slot + 1 : 0);
+  }
   for (int r = 0; r < AG_ROUTES; r++) if (q->rt[r].sq && b->rt[r].sq < 64 && (b->rt[r].sq & 15) < 10) q->rt[r].sq = b->rt[r].sq;   /* (bent: the ways a synth voice has) */
   if (slot + 1 > bank_n) bank_n = slot + 1;
   return 1;
@@ -1703,6 +1742,145 @@ void ag_block_begin(int frames)
 static int ck_at = -1, ck_acc;
 static float ck_ph, ck_inc, ck_env, ck_dec = 0.998f;
 void ag_click(int at, int accent) { ck_at = at < 0 ? 0 : at; ck_acc = accent; }
+#ifdef AG_SYNTH_SLOTS
+/* ================================================================ a preset's own effects, on its track ============= */
+/* A synth voice that brings its preset's effects (agb_pfx) has them on its track, after the voices and beside the shared
+   ones: a chorus, then a delay, then a reverb, one after the other on all that the voice plays (the original sums its
+   ways out, FX, Reverb and Dry, and its effects sit after that: measured on it with made-up presets, 22 Dec). Each
+   passes what comes in, which the voice has played already: only what the chain adds is added here. How each is built
+   is the synthesizer's as far as it is measured (noisier-handoff research/roli/notes/solstice-vs-our-equator-laws.md):
+   the reverb eight damped combs into four all-passes a side (its decay with size, its pre-delay and its wet level
+   squared as measured), the delay a line a side with its feedback and level (both straight), the chorus three taps on
+   one line a third of a turn apart, 14 ms in, swinging 8 ms either way at full depth, at 0.1 + 0.9 speed Hz; the dry
+   giving way to it as 1 - 0.7 amount^2, the wet coming up as amount (1.3 - 0.3 amount). */
+#define PD_N (1 << 18)                                     /* the delay's line: 5.4 s at 48 kHz */
+#define PR_N 10240                                         /* the reverb's pre-delay: 0.1 s at up to 96 kHz */
+#define PC_N 4096                                          /* the chorus's line: 40 ms at up to 96 kHz */
+#define PV_C 3600                                          /* a comb, at up to 96 kHz */
+#define PV_A 1280                                          /* an all-pass */
+static const int PV_CL[8] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 }, PV_AL[4] = { 556, 441, 341, 225 };
+typedef struct {
+  const agb_pfx *p;                                        /* whose (the last voice that sent to it) */
+  int live;                                                /* frames it may still sound with nothing going in */
+  float cbuf[PC_N], cph, hp_x, hp_y, lp_y; int cw;         /* the chorus */
+  int16_t dbuf[2][PD_N]; float dt[2]; int dw;              /* the delay: its lines, its times as they glide */
+  float pre[PR_N]; int pw;                                 /* the reverb: its pre-delay, combs and all-passes */
+  float comb[2][8][PV_C], cst[2][8]; int cpos[2][8], clen[2][8];
+  float ap[2][4][PV_A]; int apos[2][4], alen[2][4];
+} pfx_t;
+static pfx_t PFT[AG_TRACKS];
+static void pfx_reset(void)                                /* (at a new rate: everything quiet, the lengths for it) */
+{
+  memset(PFT, 0, sizeof PFT);
+  for (int t = 0; t < AG_TRACKS; t++)
+    for (int c = 0; c < 2; c++) {
+      for (int i = 0; i < 8; i++) { int n = (int)((float)(PV_CL[i] + 23 * c) * SR * (1.0f / 44100.0f)); PFT[t].clen[c][i] = n < 16 ? 16 : n > PV_C ? PV_C : n; }
+      for (int i = 0; i < 4; i++) { int n = (int)((float)(PV_AL[i] + 23 * c) * SR * (1.0f / 44100.0f)); PFT[t].alen[c][i] = n < 8 ? 8 : n > PV_A ? PV_A : n; }
+    }
+}
+static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *dr)
+{
+  for (int t = 0; t < AG_TRACKS; t++) {
+    pfx_t *T = &PFT[t];
+    const int in = b0->tused[t] || b1->tused[t];
+    if (in) {
+      const agb_pfx *np = b1->tp[t] ? b1->tp[t] : b0->tp[t];
+      if (np != T->p && T->p) {                            /* another sound's effects: the last one's echoes and room end here */
+        memset(T->cbuf, 0, sizeof T->cbuf); memset(T->dbuf, 0, sizeof T->dbuf); memset(T->pre, 0, sizeof T->pre);
+        memset(T->comb, 0, sizeof T->comb); memset(T->cst, 0, sizeof T->cst); memset(T->ap, 0, sizeof T->ap);
+        T->hp_x = T->hp_y = T->lp_y = 0; T->dt[0] = T->dt[1] = 0;
+      }
+      T->p = np; T->live = (int)(14.0f * SR);
+    }
+    if (T->live <= 0 || !T->p) continue;
+    T->live -= AG_SUB;
+    const agb_pfx *p = T->p;
+    float xf[AG_SUB], cl[AG_SUB], cr[AG_SUB], bs[AG_SUB];   /* (bs: the dry as the chain passes it on) */
+    for (int k = 0; k < AG_SUB; k++) {
+      xf[k] = in ? (b0->tused[t] ? b0->tfx[t][o + k] : 0.0f) + (b1->tused[t] ? b1->tfx[t][o + k] : 0.0f) : 0.0f;
+    }
+    {                                                      /* the chorus, then the delay */
+      if (p->on & 1) {
+        const float a = p->ch_amt, hz = 0.1f + 0.9f * p->ch_speed, sw = 0.008f * p->ch_depth * SR, mid = (0.014f + 0.0015f * p->ch_depth) * SR;
+        const float off = 0.5f * p->ch_width * p->ch_width * p->ch_width, amt = a * (1.3f - 0.3f * a) * (1.0f / 3.0f), dr0 = 1.0f - 0.7f * a * a;
+        const float ah = 1.0f - 2.0f * 3.14159265f * 72.0f * ISR, al = 1.0f - f_exp2(-2.0f * 3.14159265f * 2100.0f * ISR * 1.442695f);
+        float ph = T->cph, hx = T->hp_x, hy = T->hp_y, ly = T->lp_y; int w = T->cw;
+        for (int k = 0; k < AG_SUB; k++) {
+          float x = xf[k];
+          hy = ah * (hy + x - hx); hx = x; ly += (hy - ly) * al;          /* (what goes in: 72 Hz to 2.1 kHz) */
+          T->cbuf[w] = snap0(ly);
+          ph += hz * ISR; if (ph >= 1.0f) ph -= 1.0f;
+          float sl = 0, sr = 0;
+          for (int j = 0; j < 3; j++) {
+            float a = ph + (float)j * (1.0f / 3.0f);
+            float r1 = (float)(w + PC_N) - (mid + sw * fsin(a)), r2 = (float)(w + PC_N) - (mid + sw * fsin(a + off));
+            int i1 = (int)r1, i2 = (int)r2; float f1 = r1 - (float)i1, f2 = r2 - (float)i2;
+            float a1 = T->cbuf[i1 & (PC_N - 1)], a2 = T->cbuf[i2 & (PC_N - 1)];
+            sl += a1 + (T->cbuf[(i1 + 1) & (PC_N - 1)] - a1) * f1; sr += a2 + (T->cbuf[(i2 + 1) & (PC_N - 1)] - a2) * f2;
+          }
+          bs[k] = x * dr0; cl[k] = bs[k] + sl * amt; cr[k] = bs[k] + sr * amt;
+          w = (w + 1) & (PC_N - 1);
+        }
+        T->cph = ph; T->hp_x = snap0(hx); T->hp_y = snap0(hy); T->lp_y = snap0(ly); T->cw = w;
+      } else for (int k = 0; k < AG_SUB; k++) bs[k] = cl[k] = cr[k] = xf[k];
+      if (p->on & 2) {
+        float *c2[2] = { cl, cr };
+        int w = T->dw;
+        for (int c = 0; c < 2; c++) {
+          float to = p->dl_t[c] * ((p->on & 8) ? beat_len : SR), d = T->dt[c], fb = p->dl_fb[c], lv = p->dl_lv[c];
+          if (to < 1.0f) to = 1.0f;
+          if (to > (float)(PD_N - 4)) to = (float)(PD_N - 4);
+          if (d < 1.0f) d = to;
+          int16_t *B = T->dbuf[c]; float *x = c2[c]; int wc = w;
+          for (int k = 0; k < AG_SUB; k++) {
+            d += (to - d) * 0.0005f;                       /* (a time that changes glides there) */
+            float rp = (float)(wc + PD_N) - d; int i0 = (int)rp; float fr = rp - (float)i0;
+            float a = (float)B[i0 & (PD_N - 1)], tap = (a + ((float)B[(i0 + 1) & (PD_N - 1)] - a) * fr) * (1.0f / DLSC);
+            B[wc] = q16(x[k] + fb * tap, DLSC);
+            x[k] += lv * tap;
+            wc = (wc + 1) & (PD_N - 1);
+          }
+          T->dt[c] = d;
+        }
+        T->dw = (w + AG_SUB) & (PD_N - 1);
+      }
+    }
+    if (p->on & 4) {                                       /* the reverb, on what the delay gives (both sides, as one) */
+      const float fb = 0.7f + 0.28f * p->rv_size, dmp = 0.4f * p->rv_damp, wet = 3.0f * p->rv_wet;
+      int pd = (int)(p->rv_pre * SR); if (pd < 0) pd = 0; if (pd > PR_N - 1) pd = PR_N - 1;
+      int pw = T->pw;
+      for (int k = 0; k < AG_SUB; k++) {
+        T->pre[pw] = cl[k] + cr[k];
+        int rp = pw - pd; if (rp < 0) rp += PR_N;
+        float x = T->pre[rp] * 0.015f;
+        if (++pw >= PR_N) pw = 0;
+        float out[2];
+        for (int c = 0; c < 2; c++) {
+          float acc = 0;
+          for (int i = 0; i < 8; i++) {
+            int q = T->cpos[c][i]; float y = T->comb[c][i][q];
+            T->cst[c][i] = snap0(y * (1.0f - dmp) + T->cst[c][i] * dmp);
+            T->comb[c][i][q] = x + T->cst[c][i] * fb;
+            if (++q >= T->clen[c][i]) q = 0;
+            T->cpos[c][i] = q; acc += y;
+          }
+          for (int i = 0; i < 4; i++) {
+            int q = T->apos[c][i]; float bo = T->ap[c][i][q];
+            T->ap[c][i][q] = snap0(acc + bo * 0.5f); acc = bo - acc;
+            if (++q >= T->alen[c][i]) q = 0;
+            T->apos[c][i] = q;
+          }
+          out[c] = acc;
+        }
+        cl[k] += out[0] * wet; cr[k] += out[1] * wet;
+      }
+      T->pw = pw;
+    }
+    for (int k = 0; k < AG_SUB; k++) { dl[k] += cl[k] - bs[k]; dr[k] += cr[k] - bs[k]; }   /* (only what the chain adds: the voice's dry is heard already) */
+  }
+}
+#endif
+
 static void click_sub(float *dl, float *dr, int o)
 {
   if (ck_at < 0 && ck_env < 1e-4f) return;
@@ -1855,6 +2033,9 @@ void ag_block_end(float *out_l, float *out_r)
       }
     }
 
+#ifdef AG_SYNTH_SLOTS
+    pfx_sub(b0, b1, o, dl, dr);                            /* the presets' own effects, each on its track */
+#endif
     fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */
     click_sub(dl, dr, o);                                  /* (0.4) the loops' click */
 
