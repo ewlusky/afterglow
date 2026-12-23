@@ -285,17 +285,19 @@ static const char SLIDE[] =
 static double slide_tail(double slide) {
   solo *s = solo_new(44100); static float l[ALEN], r[ALEN]; double e = 0;
   if (!s || solo_load(s, SLIDE, sizeof SLIDE - 1)) { solo_free(s); return -1; }
-  solo_slide(s, 1, slide); solo_note_on(s, 1, 60, 0.8); solo_render(s, l, r, 8820);
+  if (slide >= 0) solo_slide(s, 1, slide);
+  solo_note_on(s, 1, 60, 0.8); solo_render(s, l, r, 8820);
   solo_note_off(s, 1, 60, 0.5); solo_render(s, l, r, ALEN);
   for (int i = 8820; i < 13230; i++) e += l[i] * l[i];      /* 0.2 to 0.3 s after key-up */
   solo_free(s);
   return sqrt(e / 4410);
 }
 static void test_slide(void) {
-  double lo = slide_tail(0), mid = slide_tail(64.0 / 127), hi = slide_tail(1);
+  double lo = slide_tail(0), mid = slide_tail(64.0 / 127), hi = slide_tail(1), none = slide_tail(-1);
   char why[160]; snprintf(why, sizeof why, "solo: a slide held at 0 or 127 from before the key lengthens the release, at the middle not "
                           "(%.2g, %.2g, %.2g)", lo, mid, hi);
   check(lo > 0.02 && hi > 0.02 && mid < 1e-4, why);
+  check(fabs(none - mid) < 1e-9, "solo: a channel that never sent a slide is at the middle");
 }
 
 int main(void) {

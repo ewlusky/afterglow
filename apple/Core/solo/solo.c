@@ -720,7 +720,7 @@ solo *solo_new(double rate) {
   s->hqa = LAW_VOICE_HANG ? 0 : 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->hqv = (float)(1 - exp(-2 * PI * LAW_LOWCUT2 / (s->rate * SO_OS))); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60; s->lastvel = 0.5f;
   so_patch_init(&s->patch);
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
-  for (int c = 0; c < 16; c++) s->ch[c].slide = 0.5f;
+  for (int c = 0; c < 16; c++) s->ch[c].slide = 64.f / 127.f;      /* a channel that has sent no slide sits at the pad's middle (CC 74 at 64) */
   band_arp_init(&s->arp, 1); arp_setup(s); s->named = 0;
   return s;
 }
