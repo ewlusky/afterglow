@@ -248,8 +248,8 @@ final class AtelierModel: ObservableObject {
   }
 
   func record(track: Int) { stage?.record(track: track) }
-  /// REC from one button for the whole stage: for the loop that is being laid, else for whoever played last
-  /// (`picture.recording`, `live.now.playedLast`; GlowStage.recordTrack says which track that is).
+  /// REC from one button for the whole stage: for the loop that is being laid, else for whoever played last. Which
+  /// track that is now, for the button's words: `live.now.recordTrack`.
   func record() { stage?.record() }
   func undo(track: Int) { stage?.undo(track: track) }
   func clear(track: Int) { stage?.clear(track: track) }

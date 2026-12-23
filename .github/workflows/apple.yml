@@ -125,7 +125,8 @@ jobs:
         # with ATELIER_SHOT naming the state to show (Atelier/AtelierApp.swift shot(); "-turned": the stage as it is
         # on an iPad on its side, drawn a quarter turned in the upright screen; "-wide" asks iOS itself to turn, last,
         # in case the simulator stays turned). Pictures never hold the Mac: the script gives itself ten minutes, and
-        # a step that fails here does not fail the job.
+        # a step that fails here does not fail the job. (Nothing else here compiles what ATELIER has for a debug
+        # build only: the release build above leaves it out, and the tests are hosted by AFTERGLOW.)
         if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pictures]') }}
         timeout-minutes: 14
         continue-on-error: true

@@ -68,7 +68,10 @@ public final class GlowStage {
 
     /// Bars still to come after the one it is in before a first take closes; nil while that is not decided, and
     /// for anything but a first take.
-    public var barsLeft: Int? { state == .recording && closesAt > 0 ? max(0, closesAt - bar) : nil }
+    public var barsLeft: Int? { barsLeft(in: bar) }
+    /// The same when the bar it is in is known from elsewhere: a still picture's loops have no bar (`Picture.still`),
+    /// the live one has them (`Live.bars`).
+    public func barsLeft(in bar: Int) -> Int? { state == .recording && closesAt > 0 ? max(0, closesAt - bar) : nil }
   }
 
   /// REC came for one track while another one's loop was being laid. The engine lays one loop at a time: it closes
@@ -151,18 +154,19 @@ public final class GlowStage {
     public init() {}
 
     /// The track one REC button for the whole stage means now: the one being laid (REC closes it), else the one a
-    /// person played last, else the selected one.
+    /// person played last, else the selected one. (A still picture does not know who played last: `Live.recordTrack`.)
     public var recordTrack: Int { GlowStage.recordTrack(recording: recording, playedLast: playedLast, selected: selected) }
 
     /// What of it moves all the time, for the few views that must follow it.
     public var live: Live {
       Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, positions: strips.map { $0.loop.position },
-           bars: strips.map { $0.loop.bar }, beat: beat, countIn: countIn, bar: bar, playedLast: playedLast)
+           bars: strips.map { $0.loop.bar }, beat: beat, countIn: countIn, bar: bar, playedLast: playedLast, recordTrack: recordTrack)
     }
 
     /// The same picture without what moves all the time: it changes when a person or an instrument did something,
-    /// so a screen made from it is not made again thirty times a second. (Who played last is left out of it too:
-    /// with three people playing it changes at every note.)
+    /// so a screen made from it is not made again thirty times a second. (Who played last is left out of it too,
+    /// and with it the track one REC button means: with three people playing they change at every note. The bars
+    /// the loops are in are left out as well; `Loop.barsLeft(in:)` takes the live one.)
     public var still: Picture {
       var p = self
       p.beat = 0
@@ -193,9 +197,11 @@ public final class GlowStage {
     public var bar = 0
     /// The track of the note a person played last, -1: nobody yet (Picture.playedLast).
     public var playedLast = -1
+    /// The track one REC button for the whole stage means now (Picture.recordTrack); -1 before the first picture.
+    public var recordTrack = -1
 
     public init() {}
-    init(peaks: [Float], sounding: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int) {
+    init(peaks: [Float], sounding: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int, recordTrack: Int) {
       self.peaks = peaks
       self.sounding = sounding
       self.positions = positions
@@ -204,6 +210,7 @@ public final class GlowStage {
       self.countIn = countIn
       self.bar = bar
       self.playedLast = playedLast
+      self.recordTrack = recordTrack
     }
   }
 

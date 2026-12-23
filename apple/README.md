@@ -101,7 +101,9 @@ stay in their slots, and whoever holds the engine holds it still.
 - **Two copies of the engine for each instrument.** The engine keeps its state in globals, so `tools/gen.sh` compiles its
   six files once per copy with every external name renamed (`glow_rename.h`, `copies/`). One copy plays on the audio
   thread, the other answers the screens (names, colours, grid notes). Nothing of the engine is shared between threads.
-  The build holds two instruments now (`GLOW_ENGINES=2 sh apple/Core/tools/gen.sh` chose that).
+  The build holds three instruments now, six copies (`GLOW_ENGINES=3 sh apple/Core/tools/gen.sh` chose that). An
+  engine may have more screens' copies than one, a view each (`glow_open_views`): ATELIER's stage is one engine of
+  three views and takes four of the six, which leaves two, one engine more.
 - **An exact restart.** Each copy's writable state sits in its own sections, so opening an engine again gives the same
   sound to the last bit as a fresh program does.
 - **Any block length from the host.** The engine always renders a fixed quantum (32 frames by default); whatever
@@ -259,7 +261,9 @@ The engine got a second kind of slot for it (`ag_pcm_slot_synth`, in native buil
 build's `engine.wasm` and the FM-1 package do not move): a slot's sound may be a synth voice instead of samples
 (`glow_sound_synth`), which takes no memory. No sample says how loud a voice is, so `glow_pack_prepare` plays it once
 on an engine nobody hears (middle C, a firm touch that presses on) and brings it to the level a sampled sound has;
-that needs one of the build's two engines to be free, and the app runs one. In a pack's list a synth sound stands
+that needs two of the build's six copies of the engine to be free: AFTERGLOW's one engine takes two, ATELIER's stage
+four, so either app has room for exactly one more (when it is taken, the voice gets a usual level instead, and
+`GlowReady.measured` says so). In a pack's list a synth sound stands
 where the pack has it (`glow_psound.voice`, `GlowPackSound.isSynth`).
 
 No preset of anybody's is in the repository: the tests make their own (`packgold.mjs`, "Synth Pack" and, one preset

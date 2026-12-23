@@ -369,6 +369,8 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(p.live.playedLast, 1)
     XCTAssertEqual(p.still.playedLast, -1, "(who played last moves with every note: the picture that stands leaves it out)")
     XCTAssertEqual(p.recordTrack, 1)
+    XCTAssertEqual(p.live.recordTrack, 1, "the picture that moves says which track the one button means")
+    XCTAssertEqual(p.still.recordTrack, 3, "(the one that stands knows only the selected track)")
     stage.touch(.keys, finger: 0, note: key, on: false)
     play(engine, stage)
     XCTAssertEqual(stage.record(), 1, "REC from the one button is for the keys")
@@ -394,6 +396,7 @@ final class StageTests: XCTestCase {
     stage.touch(.left, finger: 0, note: drum, on: false)
     XCTAssertEqual(p.playedLast, 0)
     XCTAssertEqual(p.recordTrack, 1, "while the keys' loop is being laid REC closes it, whoever played last")
+    XCTAssertEqual(p.live.recordTrack, 1)
     p = play(engine, stage, frames: 14_400)              // 1.7
 
     // REC for the left pad (its own side button, say): the keys' take is told to close; nothing new is started
@@ -404,6 +407,8 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(p.strips[1].loop.closesAt, 2, "which is the end of its second bar, the nearest")
     XCTAssertEqual(p.strips[1].loop.bar, 2)
     XCTAssertEqual(p.strips[1].loop.barsLeft, 0, "it is in its last bar")
+    XCTAssertEqual(p.still.strips[1].loop.barsLeft(in: p.live.bars[1]), 0, "the picture that stands has where it closes, the one that moves the bar")
+    XCTAssertEqual(p.still.strips[1].loop.barsLeft(in: 1), 1)
     XCTAssertEqual(p.said, "KEYS · CLOSES AT 2 BARS")
     XCTAssertEqual(p.next.map(GlowStage.said), "KEYS closes on its bar line: then press REC again for LEFT PAD")
     XCTAssertEqual(p.strips[0].loop.state, .empty, "the left pad's loop was not started")
