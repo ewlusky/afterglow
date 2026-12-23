@@ -221,21 +221,22 @@ typedef struct {
   float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
   double keynow, keyfrom, keyto, glideq, glidet, velq;
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
-  float hq; int hang;           /* its own far low cut, after the amp; output frames it runs on once its sound is over (LAW_VOICE_HANG) */
+  float hq[2]; int hang;        /* its own far low cut, after the amp; output frames it runs on once its sound is over (LAW_VOICE_HANG) */
+  double lastinc;               /* the pitch it last started a note at, turns a step (LAW sub late) */
   double ar, mr;                /* the release times the last look before key-up read (LAW_REL_HOLD) */
   float lc, lca, fca;
   float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, vpos, eux, euy;
   int tcset;
   /* the sound */
   so_unit mu[SO_STACK], su[SO_STACK][4];
-  float ringm[RING], rings[RING]; int rn;
+  float ringm[RING], rings[SO_STACK][RING]; int rn;
   struct { float on, b0, b1, b2, a1, a2, z1, z2; } tone[3];      /* the three tone tilts: main waves, sub waves, noise */
   so_filt filt;
   /* what a look at the controls set, and what is on its way there */
   double inc, dinc;                          /* cycles a voice-rate sample of the pitch itself */
   float g, dg, amp, damp;
   float ratio[SO_STACK], hz[SO_STACK], w[SO_STACK]; int ne, link;
-  float sync, saw, pls, pw, sub[4], spw, noise, shape; int oct[4];
+  float sync, saw, pls, pw, sub[4], spw, noise, shape, scap; int oct[4], maxoct, same;
   float k, drive, leak, c[5], level, panl, panr; int filt_on;
   double val[P_COUNT];
 } so_voice;
@@ -264,9 +265,15 @@ struct solo {
   band_arp_event aev[64]; int naev, iaev;
 };
 
-#define LAW_OUT 0.1352f         /* LAW level: a sub sine at 100 %, amp and level at 0 dB, comes out 0.1267 tall (measured), after the 5.3 % the shaper takes */
-#define LAW_MAIN 1.0033f        /* LAW level: saw and pulse stand this much taller than a sub wave before its shaper (measured: 1.0705 x the shaped sine) */
-#define LAW_LOWCUT 30.0         /* LAW low cut: one pole, 2.68 dB down at 32.7 Hz, 0.83 at 65.4 (measured on a saw at key 24) */
+/* LAW amp (code reader, strobe2-q2 statements 15 and 16): for each side z = 0.2 x (voice) x Amp x (amp envelope) x pan,
+ * held to +-2.281, then z - 0.064 z^3 twice, then 1.3333 x Level, then one plain 0.507 on the way to the output. A sub
+ * sine at 100 % comes out 0.1262 tall (measured 0.1267) */
+#define LAW_AMP_IN 0.2f
+#define LAW_AMP_HOLD 2.281f
+#define LAW_AMP_BEND 0.064f
+#define LAW_OUT (1.3333f * 0.507f)
+#define LAW_MAIN 1.0f           /* LAW level (q2 statement 3): a main wave is (2p - 1) x Saw^3, as tall as a sub wave */
+#define LAW_LOWCUT 29.6         /* LAW low cut (q2 statement 2): one pole after the sum, 2.47 Hz as the filter's own, 12 times that (29.6 Hz) while PhaseReset is on */
 #define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
 #ifndef LAW_FX_VOICE
 #define LAW_FX_VOICE 1
@@ -277,16 +284,13 @@ struct solo {
 #endif
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
 #define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (read: k = 4.03 Res, held to 0..32; measured before: peaks at Res 50 to 95 % fit 4.035 to 0.3 dB) */
-#define LAW_AMP_IN 0.1253f      /* LAW amp: how hard a 100 % sine hits the amp at 0 dB (measured from its third harmonic) */
 #define LAW_RAMP_TIME (8.0 / 9.0) /* LAW ramp: its wait and rise run 8/9 of the time set, in ms and in beats alike (rise 0.3, 0.5, 2 s, wait 0.2 s: 0.889 to 0.894) */
 #define LAW_VELGLIDE_TAU 0.5     /* LAW strike glide: its time constant is half the time set (100 ms: 50 ms, read on three notes) */
-#define LAW_AMP_KNEE 0.70f      /* LAW amp: above this part of its full swing the amp leaves the tanh and bends, a parabola, into */
-#define LAW_AMP_TOP 0.817f      /* LAW amp: its ceiling (a sine at Amp 0 to 36 dB: size within 0.1 dB, third overtone within 0.7 dB) */
 /* LAW tone: a tilt of the second order that follows the pitch. At Tone t (0..1) the top gains 8 t dB and the bottom
  * loses 16 t dB: zeros at c / 2^t and poles at c x 2^t times the pitch, both with Q 0.7465, c = 3.981 for the main
  * waves and the noise and half that for the sub waves. Measured on a saw at 25, 50, 75 and 100 %: this form fits every
  * overtone within 0.03 dB. Below zero the control does nothing in the instrument (measured: not 0.01 dB). */
-#define LAW_NOISE 0.506f        /* LAW noise: white, 0.414 of a full wave's height as rms at the output (measured) */
+#define LAW_NOISE 1.0f          /* LAW noise (q2 statement 13): flat between -1 and 1, new every step, times Noise^3 */
 #define LAW_TONE_DB 8.0
 #define LAW_TONE_AT 3.981
 #define LAW_TONE_Q 0.7465
@@ -309,7 +313,6 @@ static const double STACK_AT[SO_STACK] = { 0, 1, -0.5, 0.5, -1.0 / 3 };
 #define LAW_FOLLOW_FALL 0.999f
 #define LAW_FOLLOW_RISE 0.001f
 #define LAW_MAIN_LEAD 17.0
-#define LAW_SUB_LAG 15.0
 #define LAW_MOD_LATE 40       /* LAW start: the mod envelope hears a key go down and come up 40 samples late (groups env and
                                 * lfo: a pitch moved by it lagged 30 to 36 samples at both ends, held against ours) */
 #ifndef LAW_LFO_LATE
@@ -505,7 +508,14 @@ static void voice_look(solo *s, so_voice *v, double dt) {
 }
 
 /* LAW fader: a mixer fader is a cube: half way is 18.06 dB down (measured at 100, 50, 25 and 10 %) */
-static inline float fader(double x) { x = clampd(x, 0, 2); return (float)(x * x * x); }
+/* LAW steps (q2 statement 20): a stepped control is base plus slots, held to its ends, then cut down to the whole number
+ * below; one moved up first has 0.0001 taken off (so a slot never quite reaches the next), any other 0.0001 added */
+static int stepped(double x, double base, int top) {
+  x += x > base + 1e-9 ? -1e-4 : 1e-4;
+  if (!(x > 0)) return 0; if (x > top) return top;
+  return (int)floor(x);
+}
+static inline float fader(double x) { x = clampd(x, 0, 1); return (float)(x * x * x); }      /* 0 to 100 % (Cypher2's "!!1.5" plays as 100 %) */
 /* from the controls to what the sound loop needs; n = voice-rate samples until the next look */
 static void voice_set(solo *s, so_voice *v, int n, int jump) {
   const so_patch *pt = &s->patch; const double *V = v->val; double osr = s->rate * SO_OS;
@@ -528,12 +538,17 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   v->sync = (float)pow(2, clampd(V[P_SyncPitch], 0, 96) / 12); v->link = pt->base[P_SubLink] != 0;
   int op = pt->base[P_OscPwr] != 0, sp = pt->base[P_SubPwr] != 0, np = pt->base[P_NoisePwr] != 0;
   v->saw = op ? LAW_MAIN * fader(V[P_Saw]) : 0; v->pls = op ? LAW_MAIN * fader(V[P_Pls]) : 0;
-  v->pw = (float)clampd(V[P_Pw] + V[P_PwKey] * keyrel / 60 + so_cube(V[P_PwLfo], LAW_PWLFO_R) * lfo + so_cube(V[P_PwEnv], LAW_PWENV_R) * env, 0.01, 0.99);      /* LAW pw: its limits, and what a key adds */
+  { double m = 0.02 * log2(f0 / 440); m = clampd(m, 0.01, 0.1);      /* LAW pw (q2 statement 3): held to m..1 - m, m = 0.02 x the octaves above A4, itself 0.01..0.1 */
+    v->pw = (float)clampd(V[P_Pw] + V[P_PwKey] * keyrel / 60 + so_cube(V[P_PwLfo], LAW_PWLFO_R) * lfo + so_cube(V[P_PwEnv], LAW_PWENV_R) * env, m, 1 - m); }
   v->sub[0] = sp ? fader(V[P_SubSin]) : 0; v->sub[1] = sp ? fader(V[P_SubTri]) : 0;
   v->sub[2] = sp ? fader(V[P_SubSaw]) : 0; v->sub[3] = sp ? fader(V[P_SubPls]) : 0;
-  v->oct[0] = (int)clampd(pt->base[P_SubSinOct], 0, 8); v->oct[1] = (int)clampd(pt->base[P_SubTriOct], 0, 8);
-  v->oct[2] = (int)clampd(pt->base[P_SubSawOct], 0, 8); v->oct[3] = (int)clampd(pt->base[P_SubPlsOct], 0, 8);
+  for (int k = 0; k < 4; k++) { int q = P_SubSinOct + k; v->oct[k] = stepped(V[q], pt->dom[q], 3); }      /* LAW steps (q2 statement 21): octaves 0..3, cut down */
+  v->maxoct = v->oct[0]; for (int k = 1; k < 4; k++) if (v->oct[k] > v->maxoct) v->maxoct = v->oct[k];
+  v->same = v->oct[0] == v->oct[1] && v->oct[0] == v->oct[2] && v->oct[0] == v->oct[3] && !(V[P_SyncPitch] > 0);
   v->spw = (float)clampd(V[P_SubPw], 0.01, 0.99); v->shape = (float)clampd(V[P_SubShape], 0, 1);
+  { int lo = v->oct[0]; for (int k = 1; k < 4; k++) if (v->oct[k] < lo) lo = v->oct[k];      /* LAW shape (q2 statement 5): the shaper's */
+    double q = inc / (1 << lo) * (v->link && v->sync > 1 ? v->sync : 1), cap = 6 - 60 * q;                /* strength is held to 6 - 60 q, q the turns a step */
+    v->scap = (float)(cap < 0.25 ? 0.25 : cap); }                                              /* of the fastest sub (5.82 at key 60), never under 0.25 */
   v->noise = np ? fader(V[P_Noise]) : 0;
   /* tone */
   for (int i = 0; i < 3; i++) {
@@ -550,7 +565,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   }
   /* the filter */
   v->filt_on = pt->base[P_FiltPwr] != 0;
-  v->lca = (float)(1 - exp(-2 * PI * LAW_LOWCUT / osr)); v->fca = (float)(1 - exp(-2 * PI * LAW_FILT_CUT / osr));
+  v->lca = (float)(1 - exp(-2 * PI * (pt->base[P_PhaseReset] != 0 ? LAW_LOWCUT : LAW_FILT_CUT) / osr)); v->fca = (float)(1 - exp(-2 * PI * LAW_FILT_CUT / osr));
   double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + so_cube(V[P_CutoffLfo], LAW_CUTLFO_R) * (LAW_CUTLFO_UNI ? (lfo + 1) / 2 : lfo) + so_cube(V[P_CutoffEnv], LAW_CUTENV_R) * env;
   double fc = V[P_Tune] * pow(2, (LAW_CUT_REF - 69 + cst) / 12);
   if (fc < 5) fc = 5;
@@ -559,15 +574,16 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   double cc = fc / osr; if (cc > 0.2) cc = 0.2;
   double fa = 1 - exp(-2 * PI * cc); float g = (float)(fa * (0.99155 + 0.111105 * fa - 0.131474 * fa * fa + 0.393442 * fa * fa * fa));
   double fp = 1.00175 - 0.0635353 * fa - 0.0408209 * fa * fa - 0.22 * fa * fa * fa;
-  int mode = (int)(V[P_FiltMode] + 0.5); if (mode < 0) mode = 0; if (mode >= FM_COUNT) mode = FM_COUNT - 1;
+  int mode = stepped(V[P_FiltMode], pt->dom[P_FiltMode], FM_COUNT - 1);      /* LAW steps (q2 statements 19 and 20) */
   memcpy(v->c, so_fmodes[mode].c, sizeof v->c);
   { double kk = LAW_FILT_K * V[P_Res]; if (kk < 0) kk = 0; if (kk > 32) kk = 32; v->k = (float)(0.4 * kk * fp); }      /* LAW filter (read): k = 4.03 Res, held to 0..32 (Res is not held at 109 %: the rings at 110, 120, 130 % differ in pitch as the model says) */
   v->drive = (float)clampd(so_dbgain(V[P_FiltDrive]), 0, 1000);
   { double lk = clampd(V[P_FiltLeak], 0, 1); v->leak = (float)(lk * lk * lk); }   /* LAW leak: the bare wave, as it goes in, added at the cube of the control (measured: 5, 10, 25, 50 % = -78.1, -60.0, -36.1, -18.1 dB, flat, no turn) */
   /* the amp */
   float amp = (float)(clampd(so_dbgain(V[P_Amp]), 0, 100) * v->aenv.y) * LAW_AMP_IN;
-  double pan = clampd(V[P_Pan], -1, 1), lev = clampd(so_dbgain(V[P_Level]), 0, 100) * LAW_OUT / LAW_AMP_IN;
-  v->panl = (float)(lev * (pan < 0 ? 1 + pan : 1)); v->panr = (float)(lev * (pan > 0 ? 1 - pan : 1));                    /* LAW pan: one side falls in a straight line, the other stays; +50 = right 6.02 dB down (measured) */
+  double pan = clampd(V[P_Pan], -1, 1);
+  v->level = (float)(clampd(so_dbgain(V[P_Level]), 0, 100) * LAW_OUT);
+  v->panl = (float)(pan < 0 ? 1 + pan : 1); v->panr = (float)(pan > 0 ? 1 - pan : 1);                    /* LAW pan: one side falls in a straight line, the other stays; +50 = right 6.02 dB down (measured) */
   if (jump) { v->inc = inc; v->dinc = 0; v->g = g; v->dg = 0; v->amp = amp; v->damp = 0; }
   else { v->dinc = (inc - v->inc) / n; v->dg = (g - v->g) / n; v->damp = (amp - v->amp) / n; }
 }
@@ -577,19 +593,33 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
  * a pulse comes out at (1 - d) of its height up to Shape 12.5 %, then at 4d(1 - d); it is silent at 62.5 %, where a saw
  * comes out as that parabola's "sine" (overtones 1/k^3); a sine's own first overtone is gone at 75 %. Even at Shape 0 it
  * takes 6 % off a full pulse. At Shape 100 % d measures 1.456, not 1.5625. */
-static inline float shaper(float x, float a) {
-  float d = 0.0625f + 1.5f * a; if (d > 1.456f) d = 1.456f;
+static inline float shaper(float x, float a, float cap) {      /* cap: the strength's ceiling, 6 - 60 q (q2 statement 5; 5.82 at key 60, d 1.456) */
+  float d = 0.0625f + 1.5f * a; if (4 * d > cap) d = 0.25f * cap;
   float u = d * x, y = 4 * u * (1 - fabsf(u));
   return d < 0.25f ? y / (4 * d) : y;
 }
 static double turn(double p) { return p - floor(p); }
-static void voice_lead(so_voice *v) {               /* LAW start: move each wave to where the original's stands */
+/* LAW start (q2 statements 10, 11): the sub waves hear a new pitch one 64-step block late, so at a note's start each
+ * stands 64 (new advance - last advance) / 2^octave of a turn behind, the last advance being the voice's own in the last
+ * step it ran (0 before its first note); and every wave runs 17 samples on (at a voice's first note the two together are
+ * the 17 ahead and 15 behind measured on the onset group) */
+#define LAW_SUB_BLOCK 64.0
+static double sub_step(double sm_new, double sm_last) {
+  return LAW_MAIN_LEAD * SO_OS * sm_new - LAW_SUB_BLOCK * (sm_new - sm_last);
+}
+static void voice_lead(so_voice *v) {      /* once a new note's pitch is known: move each wave to where the original's stands */
+  int L = v->maxoct, synced = v->link && v->sync > 1.0001f;
   for (int e = 0; e < v->ne; e++) {
-    double im = fabs(v->inc * v->ratio[e] + v->hz[e]); if (im > 0.45) im = 0.45;
-    v->mu[e].pm = turn(v->mu[e].pm + LAW_MAIN_LEAD * SO_OS * im); v->mu[e].ps = turn(v->mu[e].ps + LAW_MAIN_LEAD * SO_OS * im * (v->sync > 1 ? v->sync : 1));
-    if (v->link) for (int k = 0; k < 4; k++) { double sm = im / (1 << v->oct[k]); v->su[e][k].pm = turn(v->su[e][k].pm - LAW_SUB_LAG * SO_OS * sm); v->su[e][k].ps = v->su[e][k].pm; }
+    double im = fabs(v->inc * v->ratio[e] + v->hz[e]), il = v->lastinc * v->ratio[e]; if (im > 0.45) im = 0.45; if (il > 0.45) il = 0.45;
+    v->mu[e].pm = turn(v->mu[e].pm + LAW_MAIN_LEAD * SO_OS * im); v->mu[e].ps = turn(v->mu[e].ps + LAW_MAIN_LEAD * SO_OS * im * (v->sync > 1 ? v->sync : 1));      /* a synced main wave's slave runs on at its own pitch (group sync: Saw 48, 0.36 dB against 1.13 when it follows the master) */
+    if (v->link) for (int k = 0; k < 4; k++) {
+      so_unit *u = &v->su[e][k];
+      if (synced) {      /* LAW sync (q2 statement 12): one master a part at the slowest sub's octave; each sub at frac(P sync 2^(L - own)) */
+        double d = 1 << L; u->pm = turn(u->pm + sub_step(im / d, il / d)); u->ps = turn(u->pm * v->sync * (1 << (L - v->oct[k])));
+      } else { double d = 1 << v->oct[k]; u->pm = u->ps = turn(u->pm + sub_step(im / d, il / d)); }
+    }
   }
-  if (!v->link) for (int k = 0; k < 4; k++) { double sm = v->inc / (1 << v->oct[k]); v->su[0][k].pm = turn(v->su[0][k].pm - LAW_SUB_LAG * SO_OS * sm); v->su[0][k].ps = v->su[0][k].pm; }
+  if (!v->link) for (int k = 0; k < 4; k++) { double d = 1 << v->oct[k]; so_unit *u = &v->su[0][k]; u->pm = u->ps = turn(u->pm + sub_step(v->inc / d, v->lastinc / d)); }
 }
 static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
   for (int i = 0; i < n; i++) {
@@ -602,20 +632,26 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
       double is = im * v->sync; if (is > 0.45) is = 0.45;   /* a synced wave at most 0.45 of a turn a sample */
       if (v->saw != 0 || v->pls != 0) m += w * unit_run(&v->mu[e], W_MAIN, v->ringm, rn + 1, im, is, v->sync > 1.0001f, v->pw, v->saw, v->pls, w);
       else { v->mu[e].pm += im; v->mu[e].pm -= floor(v->mu[e].pm); v->mu[e].ps = v->mu[e].pm; }
-      if (v->link) for (int k = 0; k < 4; k++) if (v->sub[k] != 0) {
-        double sm = im / (1 << v->oct[k]); float lv = w * v->sub[k];
-        sb += lv * unit_run(&v->su[e][k], W_SIN + k, v->rings, rn + 1, sm, sm * v->sync > 0.45 ? 0.45 : sm * v->sync, v->sync > 1.0001f, v->spw, 0, 0, lv);
-      }
+      if (v->link) { float pb = 0; int sy = v->sync > 1.0001f;      /* LAW link (q2 statement 6): each part's subs shaped on their own, then weighted */
+        for (int k = 0; k < 4; k++) if (v->sub[k] != 0) {
+          double sm = im / (1 << v->oct[k]), sl = sy ? im / (1 << v->maxoct) : sm, ss = sm * v->sync > 0.45 ? 0.45 : sm * v->sync; float lv = v->sub[k];
+          pb += lv * unit_run(&v->su[e][k], W_SIN + k, v->rings[e], rn + 1, sy ? sl : sm, sy ? ss : sm, sy, v->spw, 0, 0, lv);
+        } else { so_unit *u = &v->su[e][k]; double sm = im / (1 << v->oct[k]);      /* a silent sub still moves on (q2 statement 7) */
+          if (sy) { u->pm += im / (1 << v->maxoct); if (u->pm >= 1) { u->pm -= floor(u->pm); u->ps = 0; } else u->ps = turn(u->ps + (sm * v->sync > 0.45 ? 0.45 : sm * v->sync)); }
+          else u->pm = u->ps = turn(u->pm + sm); }
+        v->rings[e][rn & (RING - 1)] += pb; }
     }
-    if (!v->link) for (int k = 0; k < 4; k++) if (v->sub[k] != 0) {
-      double sm = v->inc / (1 << v->oct[k]); float lv = v->sub[k];
-      sb += lv * unit_run(&v->su[0][k], W_SIN + k, v->rings, rn + 1, sm, sm, 0, v->spw, 0, 0, lv);
-    }
+    if (!v->link) { float pb = 0;
+      for (int k = 0; k < 4; k++) if (v->sub[k] != 0) {
+        double sm = v->inc / (1 << v->oct[k]); float lv = v->sub[k];
+        pb += lv * unit_run(&v->su[0][k], W_SIN + k, v->rings[0], rn + 1, sm, sm, 0, v->spw, 0, 0, lv);
+      } else { so_unit *u = &v->su[0][k]; u->pm = u->ps = turn(u->pm + v->inc / (1 << v->oct[k])); }
+      v->rings[0][rn & (RING - 1)] += pb; }
     int at = rn & (RING - 1), out = (rn - BZ) & (RING - 1);
-    v->ringm[at] += m; v->rings[at] += sb;
-    m = v->ringm[out]; v->ringm[out] = 0; sb = v->rings[out]; v->rings[out] = 0;
-    sb = shaper(sb, v->shape);
-    float nz = v->noise != 0 ? v->noise * LAW_NOISE * (so_rnd1(&v->rng) + so_rnd1(&v->rng) + so_rnd1(&v->rng) + so_rnd1(&v->rng)) : 0;      /* near enough to a bell curve */
+    v->ringm[at] += m; m = v->ringm[out]; v->ringm[out] = 0;
+    if (v->link) for (int e = 0; e < v->ne; e++) { float q = v->rings[e][out]; v->rings[e][out] = 0; sb += v->w[e] * shaper(q, v->shape, v->scap); }
+    else { sb = shaper(v->rings[0][out], v->shape, v->scap); v->rings[0][out] = 0; }
+    float nz = v->noise != 0 ? v->noise * LAW_NOISE * so_rnd1(&v->rng) : 0;
     { float *in[3] = { &m, &sb, &nz };
       for (int q = 0; q < 3; q++) if (v->tone[q].on != 0) {
         float x0 = *in[q], y0 = v->tone[q].b0 * x0 + v->tone[q].z1;
@@ -631,11 +667,16 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
       { float w = y > 16 ? 16 : y < -16 ? -16 : y; y = w - w * fabsf(w) * (1.f / 32); }                  /* LAW filter (read): out = 8 Q(w / 8) */
       v->filt.dc[2] += v->fca * (y - v->filt.dc[2]); y -= v->filt.dc[2]; y += v->leak * x;
     }
-    y = tanhf(y * v->amp);                                  /* LAW amp: the amp's own overdrive, */
-    { float a = fabsf(y); if (a > LAW_AMP_KNEE) { a = a < 2 * LAW_AMP_TOP - LAW_AMP_KNEE ? a - (a - LAW_AMP_KNEE) * (a - LAW_AMP_KNEE) / (4 * (LAW_AMP_TOP - LAW_AMP_KNEE)) : LAW_AMP_TOP; y = y < 0 ? -a : a; } }   /* then a ceiling it bends into */
-    if (LAW_VOICE_HANG) { v->hq += s->hqv * (y - v->hq); y -= v->hq; }     /* LAW low cut: the far one is the voice's own, after its amp */
-    bl[i] += y * v->panl; br[i] += y * v->panr;
+    float z[2] = { y * v->amp * v->panl, y * v->amp * v->panr };      /* LAW amp (q2 statement 15): each side on its own, */
+    for (int c = 0; c < 2; c++) {
+      float a = z[c] > LAW_AMP_HOLD ? LAW_AMP_HOLD : z[c] < -LAW_AMP_HOLD ? -LAW_AMP_HOLD : z[c];      /* held, then bent twice */
+      a -= LAW_AMP_BEND * a * a * a; a -= LAW_AMP_BEND * a * a * a; a *= v->level;
+      if (LAW_VOICE_HANG) { v->hq[c] += s->hqv * (a - v->hq[c]); a -= v->hq[c]; }     /* LAW low cut: the far one is the voice's own, after its amp */
+      z[c] = a;
+    }
+    bl[i] += z[0]; br[i] += z[1];
   }
+  if (!v->fresh) v->lastinc = v->inc;      /* a voice not yet looked at (a note that came in mid-block) has no pitch yet */
 }
 
 /* ================= the instrument ================= */
@@ -644,9 +685,10 @@ static void voice_blank(solo *s, int i) {
   so_voice *v = &s->v[i];
   memset(v, 0, sizeof *v);
   v->rng = so_hash((unsigned)i, 77) | 1; v->vseed = so_hash((unsigned)i, s->vmseed); lfo_init(&v->lfo);
-  for (int e = 0; e < SO_STACK; e++) {
-    v->mu[e].pm = v->mu[e].ps = 0.5 * (so_rnd1(&v->rng) + 1) * 0.999;
-    for (int k = 0; k < 4; k++) v->su[e][k].pm = v->su[e][k].ps = 0.5 * (so_rnd1(&v->rng) + 1) * 0.999;
+  for (int e = 0; e < SO_STACK; e++) {      /* LAW start (q2 statement 9): one place a part, its main wave's and its subs', */
+    double p = turn((i == 0 ? 0.4224 : 0.8422) + 0.2 * e);      /* 0.4224 of a turn on voice 1, 0.8422 on the others, each part 0.2 on */
+    v->mu[e].pm = v->mu[e].ps = p;
+    for (int k = 0; k < 4; k++) v->su[e][k].pm = v->su[e][k].ps = p;
   }
 }
 static void arp_setup(solo *s);
@@ -715,15 +757,17 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
     if (legato && !again) from = key;                               /* fingered glide: only when two keys overlap */
     if (!was) {
       unsigned a = v->rng, b = v->vseed; so_lfo keepl = v->lfo; so_unit mu[SO_STACK], su[SO_STACK][4];
-      so_filt keep = v->filt; float lc = v->lc;     /* LAW thump: a voice's filter is never cleared between its notes, so only its first note thumps (group thump: "silent twice") */
+      so_filt keep = v->filt; float lc = v->lc; double li = v->lastinc;     /* LAW thump: a voice's filter is never cleared between its notes, so only its first note thumps (group thump: "silent twice") */
       memcpy(mu, v->mu, sizeof mu); memcpy(su, v->su, sizeof su);
       memset(v, 0, sizeof *v); v->rng = a; v->vseed = b; v->lfo = keepl; memcpy(v->mu, mu, sizeof mu); memcpy(v->su, su, sizeof su);
-      v->filt = keep; v->lc = lc;
+      v->filt = keep; v->lc = lc; v->lastinc = li;
       v->fresh = 1; v->vel = vel; v->velq = 0; v->latl = LAW_LFO_LATE / SO_CTL;
-      if (pt->base[P_PhaseReset] != 0) {                 /* LAW start: the main waves from the top of their turn, the sub waves a quarter in (measured) */
+      if (pt->base[P_PhaseReset] != 0) {                 /* LAW start (q2 statement 8): the main waves from the top of their turn; the subs */
         memset(v->mu, 0, sizeof v->mu); memset(v->su, 0, sizeof v->su);
-        for (int e = 0; e < SO_STACK; e++) for (int k = 0; k < 4; k++)      /* sine and triangle always; saw and pulse only at their own octave */
-          v->su[e][k].pm = v->su[e][k].ps = k < 2 || (int)pt->base[k == 2 ? P_SubSawOct : P_SubPlsOct] == 0 ? LAW_SUB_START : 0;
+        const double *B = pt->base; int same = B[P_SubSinOct] == B[P_SubTriOct] && B[P_SubSinOct] == B[P_SubSawOct] && B[P_SubSinOct] == B[P_SubPlsOct] && !(B[P_SyncPitch] > 0);
+        for (int e = 0; e < SO_STACK; e++) for (int k = 0; k < 4; k++)      /* a quarter in: sine and triangle always, saw and pulse when all four */
+          v->su[e][k].pm = v->su[e][k].ps = k < 2 || same ? LAW_SUB_START : 0;      /* share the sine's place (same octave, no sync) */
+        if (B[P_SubLink] != 0 && B[P_SyncPitch] > 0) for (int e = 0; e < SO_STACK; e++) for (int k = 0; k < 4; k++) v->su[e][k].pm = 0;      /* a synced sub's master from 0 (q2 statement 12) */
         v->fresh = 2;                                    /* and once its pitch is known, each wave is moved on (voice_lead) */
       }
     }
@@ -921,7 +965,7 @@ static void render_part(solo *s, float *left, float *right, int frames) {
       so_voice *v = &s->v[i];
       if (!v->active) continue;
       if (look) {
-        if (v->fresh) { memcpy(v->val, pt->dom, sizeof v->val); voice_look(s, v, 0); voice_look(s, v, 0); voice_set(s, v, 1, 1); if (v->fresh == 2) voice_lead(v); v->fresh = 0; }
+        if (v->fresh) { memcpy(v->val, pt->dom, sizeof v->val); voice_look(s, v, 0); voice_look(s, v, 0); voice_set(s, v, 1, 1); voice_lead(v); v->fresh = 0; }
         voice_look(s, v, dt); voice_set(s, v, SO_CTL * SO_OS, 0);
       }
       voice_sound(s, v, s->busl, s->busr, n * SO_OS);

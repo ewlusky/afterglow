@@ -148,7 +148,18 @@ void so_patch_init(so_patch *pt) {
 }
 void so_patch_tempo(so_patch *pt, double bpm) {
   for (int p = 0; p < P_COUNT; p++) pt->dom[p] = so_dom(TAB[p].kind, pt->base[p], bpm);
-  for (int i = 0; i < pt->nmods; i++) { so_mod *m = &pt->mods[i]; m->d = so_dom(TAB[m->p].kind, m->target, bpm) - pt->dom[m->p]; }
+  for (int i = 0; i < pt->nmods; i++) {
+    so_mod *m = &pt->mods[i]; double t = m->target;
+    /* LAW slot range (group moved, take "Saw 100 by -100": the level falls to nothing as the macro reaches 1, along
+       the fader's cube, and does not come back as an upside-down saw): a value past the control's range is reached
+       at its end. Known ends: the mixer's faders and the sustains 0 and 100 % (take "AmpS 100 by -60"); Cutoff's bottom, -48 st (take "Cutoff +60 by -72":
+       within 1 dB at every step with -48, 4 to 17 dB off with -36 or -60) */
+    if (m->p == P_Saw || m->p == P_Pls || m->p == P_SubSin || m->p == P_SubTri || m->p == P_SubSaw || m->p == P_SubPls || m->p == P_Noise
+        || m->p == P_AmpS || m->p == P_ModS)
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+    if (m->p == P_Cutoff && t < -48) t = -48;
+    m->d = so_dom(TAB[m->p].kind, t, bpm) - pt->dom[m->p];
+  }
 }
 
 static int param(const char *name, size_t n) {
