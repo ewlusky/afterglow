@@ -632,6 +632,7 @@ void agp_block(int frames)
 #ifdef AG_LOOP_SLOTS
     else if (ev == PE_QUEUE) lp_queue(a, b);
     else if (ev == PE_QUEUE_SET) lp_queue_set(a);
+    else if (ev == PE_KEEP) kp_keep(a, b);
 #endif
     else if (ev == PE_BTN_REC) lp_btn_rec(a != 0, b != 0);
     else if (ev == PE_BTN_PLAY) lp_btn_play(a != 0, b != 0);

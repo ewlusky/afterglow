@@ -692,6 +692,69 @@ int main(void)
     CHECK(none && !agp_st.lp_any && agp_st.lp_mem == 0 && agp_st.lp_m == 0, "every loop gone: every slot empty, the memory free (%d%%)", agp_st.lp_mem);
     blocks(400);
   }
+  /* ---------------------------------------------------------------- (native) "Keep that" */
+  {
+    reset(AGL_CLICK_OFF);
+    int nn[16], na[16], n;
+    /* the clock stopped: C4, then Eb4 a beat later, then Keep that: a bar from C4, and the clock runs on from there */
+    int c_at = blk; key(7, 100); wait_beats(0.5); key(7, 0); wait_beats(0.5);
+    int e_at = blk; key(10, 90); wait_beats(0.5); key(10, 0); wait_beats(0.6);
+    nev = 0; int k_at = blk;
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    CHECK(agp_st.lp_sbars[0][0] == 1 && agp_st.lp_slot[0] == 0 && agp_st.lp_m == 1 && agp_st.tp_run && agp_st.say == SAY_KEPT,
+          "stopped, two notes played, Keep that: a 1-bar loop in the slot that plays, the clock runs (bars %d M %d run %d)",
+          agp_st.lp_sbars[0][0], agp_st.lp_m, agp_st.tp_run);
+    int L = (int)(4 * beat_blocks() + 0.5);
+    while (blk < e_at + 2 * L + 4) block();
+    n = ons(k_at, blk, 0, nn, na, 16);
+    CHECK(n == 4 && nn[0] == 60 && nn[1] == 63 && abs(na[0] - c_at - L) <= 1 && abs(na[1] - e_at - L) <= 1 && abs(na[2] - c_at - 2 * L) <= 1,
+          "it goes round from C4 as beat one: C4 a bar after it was played, Eb4 a beat later, again the bar after (%d notes, %d %d off)",
+          n, n > 0 ? na[0] - c_at - L : 99, n > 1 ? na[1] - e_at - L : 99);
+    /* never the same touches twice */
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    CHECK(agp_st.say == SAY_NOTHING_LAID && agp_st.lp_sbars[0][1] == 0, "Keep that again: nothing new played, nothing kept");
+    /* the clock running: a phrase on track 1 over its loop goes to slot 2, which waits */
+    while (agp_st.tp_beat != 2) block();
+    key(14, 100); wait_beats(0.5); key(14, 0); wait_beats(1.0);
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    CHECK(agp_st.lp_sbars[0][1] == 1 && agp_st.lp_slot[0] == 0 && (agp_st.say_arg >> 4 & 15) == 1, "over a loop that plays: kept in slot 2, slot 1 plays on");
+    /* UNDO takes it back, and its touches can be kept again */
+    agp_post(PE_UNDO, 0, 0); blocks(1);
+    int undone = agp_st.lp_sbars[0][1] == 0 && agp_st.lp_sbars[0][0] == 1;
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    CHECK(undone && agp_st.lp_sbars[0][1] == 1, "UNDO: slot 2 empty again, slot 1 still there; Keep that again: back in slot 2");
+    /* track 2, running: a note, a rest of more than a bar, two notes: only the last phrase is kept, from its bar line */
+    agp_post(PE_SELECT, 1, 0); blocks(1);
+    key(5, 100); wait_beats(0.4); key(5, 0); wait_beats(6.0);
+    while (agp_st.tp_beat != 1) block();
+    while (agp_st.tp_beat == 1) block();
+    int line = blk - 2;                               /* (the block the bar line fell in) */
+    wait_beats(0.5);
+    int g_at = blk; key(9, 100); wait_beats(0.3); key(9, 0); wait_beats(1.5); key(12, 80); wait_beats(0.3); key(12, 0);
+    wait_beats(0.5);
+    agp_post(PE_KEEP, 1, 2); blocks(1);
+    CHECK(agp_st.lp_sbars[1][0] == 2 && agp_st.lp_slot[1] == 0, "a rest of more than a bar, then a phrase, kept as 2 bars (asked): %d", agp_st.lp_sbars[1][0]);
+    nev = 0; int from = blk;
+    while (blk < line + 2 * (2 * L) + 4) block();
+    n = ons(from, blk, 1, nn, na, 16);
+    int a0 = n > 0 ? na[0] - line : -1;
+    CHECK(n == 2 && nn[0] == 62 && nn[1] == 65 && abs((na[0] - 2 * L) - g_at) <= 1, "only the last phrase, from the bar line before it: D4 then F4 (%d notes, the first %d blocks after its line, played %d)", n, a0 - 2 * L, g_at - line);
+    /* a touch a little before a bar line counts from that line, at its top */
+    agp_post(PE_SELECT, 2, 0); blocks(1);
+    while (agp_st.tp_beat != 4) block();
+    wait_beats(0.92);
+    key(7, 100); wait_beats(0.3); key(7, 0); wait_beats(0.5);
+    while (agp_st.tp_beat != 1) block();
+    agp_post(PE_KEEP, 2, 0); blocks(1);
+    nev = 0;
+    while (agp_st.tp_beat == 1) block();
+    while (agp_st.tp_beat != 1) block();
+    int line2 = blk - 2;
+    wait_beats(0.5);
+    n = ons(0, blk, 2, nn, na, 16);
+    CHECK(agp_st.lp_sbars[2][0] == 1 && n == 1 && na[0] - line2 >= 0 && na[0] - line2 <= 1, "a touch just before the line: kept from that line, at its top (%d blocks in)", n ? na[0] - line2 : -1);
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
+  }
 #endif
   printf("%d of %d checks passed\n", checks - fails, checks);
   return fails ? 1 : 0;

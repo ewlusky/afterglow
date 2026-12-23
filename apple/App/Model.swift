@@ -23,6 +23,8 @@ enum PE {
   /// (the native engine's loop slots, AG_LOOP_SLOTS) a track's slot in on the next bar line; a set of them
   static let queue = 24
   static let queueSet = 25
+  /// "Keep that": what was just played on a track becomes a loop
+  static let keep = 26
 }
 
 /// A built-in sound, as the browser lists it.
@@ -457,11 +459,23 @@ final class Afterglow: ObservableObject {
     engine.post(.screen, PE.queueSet, slot, 0)
   }
 
-  /// "Keep that": what was just played on the track becomes a loop in its next free slot. The slot, or nil.
+  /// "Keep that": the phrase just played on the track (since its last rest of a bar or more; never what was kept or laid
+  /// by REC before) becomes a loop: from the bar line before its first touch (the clock stopped: that touch is beat
+  /// one), as many bars as it takes or as asked (1, 2, 4, 8; with loops already, the first one's multiples). It goes into
+  /// the slot that plays if that is empty, and plays on at once (the clock starts if it was stopped), else into the
+  /// next empty slot, where it waits. UNDO takes it back. The slot it will go to, or nil when every slot is full (the
+  /// engine says so, and says "NOTHING PLAYED" when there was nothing to keep).
   @discardableResult
   func keep(_ track: Int, bars: Int? = nil) -> Int? {
-    guard track >= 0, track < Afterglow.tracks else { return nil }
-    return nil
+    guard let engine = engine, track >= 0, track < Afterglow.tracks else { return nil }
+    let slots = loops[track].slots, c = live.snap.slot[track]
+    guard c >= 0, c < slots.count else { return nil }
+    var slot: Int? = slots[c].filled ? nil : c
+    if slot == nil {
+      for d in 1..<slots.count where !slots[(c + d) % slots.count].filled { slot = (c + d) % slots.count; break }
+    }
+    engine.post(.screen, PE.keep, track, max(0, min(8, bars ?? 0)))
+    return slot
   }
 
   // MARK: the loops and the transport (the FM-1's buttons)

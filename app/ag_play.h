@@ -169,7 +169,10 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
                                          that plays, or none (255): no switch waits */
        PE_QUEUE_SET,                  /* a = a slot: the same on every track whose slot a holds a loop, on one bar line
                                          (a track whose slot a is empty plays on) */
-       PE_LAST = PE_QUEUE_SET };
+       PE_KEEP,                       /* "Keep that": a = track, b = bars (0: as many as the phrase takes): what was just
+                                         played on it, not laid by REC, becomes a loop in its next free slot (ag_loops.h
+                                         kp_keep); UNDO takes it back */
+       PE_LAST = PE_KEEP };
 #else
        PE_LAST = PE_FILL };
 #endif
@@ -182,7 +185,12 @@ enum { SAY_NONE, SAY_SIDE, SAY_SUSTAIN,
        /* (0.4) the loops: the argument is the track, and (SAY_LOOP, SAY_CLOSES, SAY_LAYER) a count times 16 */
        SAY_ARMED, SAY_REC, SAY_CLOSES, SAY_LOOP, SAY_LAYER, SAY_LAYER_DONE, SAY_UNDONE, SAY_NOTHING_OFF, SAY_CANCELLED,
        SAY_CLEARED, SAY_ALL_CLEARED, SAY_FULL, SAY_LAYERS_FULL, SAY_PLAY, SAY_STOP, SAY_EMPTY, SAY_NOTHING_LAID,
-       SAY_CLEAR_ASK, SAY_PHRASE, SAY_NO_LOOPS, SAY_COUNT };
+       SAY_CLEAR_ASK, SAY_PHRASE, SAY_NO_LOOPS,
+#ifdef AG_LOOP_SLOTS
+       SAY_KEPT,                      /* (native) "Keep that": the argument is the track | its slot << 4 | its bars << 8 */
+       SAY_SLOTS_FULL,                /* (native) every slot of the track holds a loop: nothing kept */
+#endif
+       SAY_COUNT };
 typedef struct {
   volatile int32_t sel;               /* the selected track */
   volatile int32_t bend_st;           /* semitones a full bend means now */

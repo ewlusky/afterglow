@@ -193,6 +193,8 @@ enum Say {
     case 19: return tr + "NOTHING PLAYED"
     case 21: return arg != 0 ? "THE PHRASE PLAYS" : "THE PHRASE STOPS"
     case 22: return "NO LOOPS"
+    case 23: return tr + "KEPT IN SLOT \((arg >> 4 & 15) + 1) · " + bars(arg >> 8)
+    case 24: return tr + "EVERY SLOT FULL"
     default: return ""
     }
   }
