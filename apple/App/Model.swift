@@ -451,9 +451,6 @@ final class Afterglow: ObservableObject {
     return nil
   }
 
-  /// Takes back the last keep.
-  func undo() {}
-
   // MARK: the loops and the transport (the FM-1's buttons)
 
   /// PLAY: the loops stop, or play from the top; with no loop, the sound's own phrase plays (or stops).
@@ -473,6 +470,8 @@ final class Afterglow: ObservableObject {
     engine.post(.screen, PE.btnRec, down ? 1 : 0, 0)
   }
 
+  /// Takes back what was laid last on the track on view: the layer being laid, the last layer, or (with the slots) the
+  /// last keep.
   func undo() { engine?.post(.screen, PE.undo, song.selected, 0) }
   func clear(_ t: Int) { engine?.post(.screen, PE.clear, t, 0) }
   func clearAll() { engine?.post(.screen, PE.clearAll, 0, 0) }
