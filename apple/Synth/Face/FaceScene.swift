@@ -33,6 +33,10 @@ final class FaceScene {
   /// What stands in that field.
   var typed: () -> String? = { nil }
   private var wordsEnd = Double.infinity
+  /// What the button for instruments does; without it there is none.
+  var find: (() -> Void)? { didSet { redo() } }
+  /// The instruments that play the synth, by name.
+  var instruments: [String] = [] { didSet { plugged(oldValue) } }
 
   // the sound's picture
   private(set) var dots: [SoundPicture.Dot] = []
@@ -47,6 +51,8 @@ final class FaceScene {
   private(set) var freed = -100.0
   private var count: UInt64 = 0
   private(set) var sounding = false
+  /// The wheel as it was heard last.
+  private var wheel = 0.0
 
   init(_ synth: FaceSynth) {
     self.synth = synth
@@ -70,7 +76,7 @@ final class FaceScene {
 
   var layout: FaceLayout {
     if let l = made { return l }
-    var pose = FacePose(mover: mover, sheet: sheet, card: card, routes: listed, name: synth.name, rolled: rolled), l = FaceLayout(screen, pose)
+    var pose = FacePose(mover: mover, sheet: sheet, card: card, routes: listed, name: synth.name, finds: find != nil, rolled: rolled), l = FaceLayout(screen, pose)
     // (a list that has become shorter, a window that has become larger)
     let kept = rolled.filter { r, at in l.rooms[r].map { at <= $0.most + 0.01 } ?? true }
     if kept.count != rolled.count {
@@ -110,6 +116,17 @@ final class FaceScene {
     guard let m = mover else { return }
     let d = edit.depth(m.source, to)
     say(d == 0 ? "\(m.name) leaves \(FaceWords.what(to)) alone." : "\(m.name) moves \(FaceWords.what(to)) by \(to.text(Float(d))).", stay: true)
+  }
+
+  /// An instrument has come, or one has gone.
+  private func plugged(_ before: [String]) {
+    let new = instruments.filter { !before.contains($0) }, gone = before.filter { !instruments.contains($0) }
+    if !new.isEmpty {
+      say("\(FaceWords.list(new)) \(new.count == 1 ? "is" : "are") connected. Play \(new.count == 1 ? "it" : "them").")
+    } else if !gone.isEmpty {
+      say("\(FaceWords.list(gone)) \(gone.count == 1 ? "is" : "are") gone.")
+    }
+    wake(.still)
   }
 
   // MARK: what is open
@@ -517,6 +534,9 @@ final class FaceScene {
       guard edit.canRedo else { return say("There is nothing to do again.") }
       edit.redo()
       say("Done again.")
+    case .find:
+      say(instruments.isEmpty ? "An instrument on a cable plays at once. One by Bluetooth is connected here." : "\(FaceWords.list(instruments)) \(instruments.count == 1 ? "plays" : "play") it now.")
+      find?()
     case .done: choose(nil)
     case .more: if let m = mover { open(.one(m.key)) }
     case .close: open(nil as FaceSheet?)
@@ -565,6 +585,13 @@ final class FaceScene {
   }
 
   // MARK: notes
+
+  /// What the finger does that came down last, here or on an instrument, and whether it is still there.
+  var hand: (last: FacePlayer.Note, live: Bool) {
+    let all = synth.played
+    if player.notes.isEmpty, let key = all.key, let note = FacePlayer.Note(key, of: all) { return (note, true) }
+    return (player.last, !player.notes.isEmpty)
+  }
 
   private func press(_ id: Int, _ x: Double, _ y: Double) -> Hold {
     guard let box = layout.box(.keys), let key = FaceKeys(box, from: low).at(x, y) else { return .nothing }
@@ -665,6 +692,15 @@ final class FaceScene {
     if n != count {
       count = n
       if player.notes.isEmpty { struck = now }
+    }
+    // (and their wheel, but not against a finger that turns the one here)
+    let turned = synth.played.wheel
+    if turned != wheel {
+      wheel = turned
+      if !fingers.values.contains(where: { f in if case .mover(let i)? = f.thing?.item { return FaceMover.all[i].isWheel } else { return false } }) {
+        player.wheelIs(turned)
+        wake(.live)
+      }
     }
     let on = !player.notes.isEmpty || synth.voices > 0
     if on != sounding {

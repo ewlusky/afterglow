@@ -12,18 +12,18 @@ import SynthCore
   private var window: UIWindow!
 
   /// The screen in a window of its own, as the app and the plug-in show it, playing `sound`.
-  private func open(_ size: CGSize, sound: Int = 0) throws -> (unit: SynthAudioUnit, view: SynthFaceView) {
+  private func open(_ size: CGSize, sound: Int = 0, find: (() -> Void)? = nil) throws -> (unit: SynthAudioUnit, view: SynthFaceView) {
     let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
     unit.patch = FaceSound.all[sound].patch
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     window = UIWindow(windowScene: scene)
     window.frame = CGRect(origin: .zero, size: size)
-    window.rootViewController = UIHostingController(rootView: SynthView(model: SynthModel(unit: unit)).preferredColorScheme(.dark))
+    window.rootViewController = UIHostingController(rootView: SynthView(model: SynthModel(unit: unit), find: find).preferredColorScheme(.dark))
     window.overrideUserInterfaceStyle = .dark
     window.isHidden = false
     wait(0.3)
-    func find(_ v: UIView) -> SynthFaceView? { v as? SynthFaceView ?? v.subviews.lazy.compactMap(find).first }
-    return (unit, try XCTUnwrap(find(window)))
+    func shown(_ v: UIView) -> SynthFaceView? { v as? SynthFaceView ?? v.subviews.lazy.compactMap(shown).first }
+    return (unit, try XCTUnwrap(shown(window)))
   }
   private func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
   /// -> how long it took
@@ -127,6 +127,21 @@ import SynthCore
     print(String(format: "SynthScreen: the sound measured after %.1f s, all of ours %.1f s later; at rest %.1f s and %d frames later, awake after %.2f s", first, measured, rests, drawn - busy, wakes))
   }
 
+  /// The app has a button for instruments, and says who has come; in a host both are the host's.
+  func testInstrumentsHaveAButtonInTheApp() throws {
+    var asked = 0
+    let (_, app) = try open(CGSize(width: 1194, height: 834), find: { asked += 1 })
+    XCTAssertNotNil(app.scene.layout.box(.button(.find)))
+    app.scene.tap(.button(.find))
+    XCTAssertEqual(asked, 1)
+    app.model.instruments = ["Pretend Keys"]
+    XCTAssertEqual(app.scene.instruments, ["Pretend Keys"])
+    let spoken = try XCTUnwrap(app.accessibilityElements as? [UIAccessibilityElement]).first { $0.accessibilityLabel == "Instruments" }
+    XCTAssertEqual(spoken?.accessibilityValue, "Pretend Keys")
+    window.isHidden = true
+    XCTAssertNil(try open(CGSize(width: 1194, height: 834)).view.scene.layout.box(.button(.find)))
+  }
+
   /// SYNTH_SHOT=FOLDER: the screen as a person sees it, in pictures (synth.yml prints them).
   func testPicturesOfTheScreen() throws {
     guard let folder = ProcessInfo.processInfo.environment["SYNTH_SHOT"] else { throw XCTSkip("no folder for pictures") }
@@ -152,7 +167,8 @@ import SynthCore
     let format = UIGraphicsImageRendererFormat()
     format.scale = 2
     for (name, size, sound, pose) in shots {
-      let (_, view) = try open(size, sound: sound)
+      let (_, view) = try open(size, sound: sound, find: name == "plugin" ? nil : {})
+      if name == "ipad" { view.model.instruments = ["Pretend Keys"] }
       pose(view)
       settle(view)
       let picture = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }

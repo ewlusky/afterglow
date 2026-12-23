@@ -9,7 +9,7 @@
 
 import Foundation
 
-enum FaceButton: Hashable { case before, name, after, undo, redo, done, more, show, hold, down, up, close, less, greater, start, set }
+enum FaceButton: Hashable { case before, name, after, undo, redo, find, done, more, show, hold, down, up, close, less, greater, start, set }
 
 enum FaceWord: Hashable {
   case line, side, routes, follows, title, heading(String), help(Int), label(Int), exact, range, unit
@@ -77,6 +77,8 @@ struct FacePose {
   /// The places of the routes in the list.
   var routes: [Int] = []
   var name = ""
+  /// There is a button for instruments.
+  var finds = false
   var rolled: [FaceRoll: Double] = [:]
 }
 
@@ -141,7 +143,7 @@ struct FaceLayout {
     let s = screen, room = FaceBox(s.left + 20, s.top + 6, s.w - s.left - s.right - 40, s.h - s.top - 6 - max(12, s.bottom))
     keys = s.h - s.top - s.bottom >= 660
     let rows = room.rows([52, -1, 80] + (keys ? [bounded(s.h * 0.183, 120, 200)] : []), gap: 8)
-    let head = rows[0].columns([340, -1, keys ? 90 : 136], gap: 16)
+    let head = rows[0].columns([340, -1, toolsWide], gap: 16)
     who(head[0], 24)
     add(.word(.line), head[1])
     tools(head[2])
@@ -166,7 +168,6 @@ struct FaceLayout {
     let play = keys ? [wide ? bounded(h * 0.17, 136, 200) : bounded(h * 0.2, 146, 190)] : []
     let rows = room.rows((wide ? [52, 44] : [48, 40, 44]) + [-1, 78] + play, gap: 6)
     let head = rows[0].inset(wide ? 20 : 8, 0)
-    let toolsWide = (pose.mover == nil ? 0.0 : 74) + (keys ? 90 : 136)
     if wide {
       let named = FaceFont.width(pose.name, 24, .bold) + 14 + (pose.mover == nil ? 88 : 0)
       let parts = head.columns([min(named, 340), -1, toolsWide], gap: 12)
@@ -211,7 +212,7 @@ struct FaceLayout {
     let s = screen, room = FaceBox(s.left + 10, s.top + 4, s.w - s.left - s.right - 20, s.h - s.top - 4 - max(6, s.bottom))
     let rows = room.rows([44, -1, 72], gap: 4), named = FaceFont.width(pose.name, 19, .bold) + 14 + (pose.mover == nil ? 88 : 0)
     let tabbed = room.w >= 900
-    let head = rows[0].columns([min(named, 300)] + (tabbed ? [310] : []) + [-1, 136 + (pose.mover == nil ? 0 : 74)], gap: 10)
+    let head = rows[0].columns([min(named, 300)] + (tabbed ? [310] : []) + [-1, toolsWide], gap: 10)
     who(head[0], 19)
     if tabbed { tabs(head[1]) }
     add(.word(.line), head[head.count - 2])
@@ -255,11 +256,13 @@ struct FaceLayout {
     if arrows { add(.button(.after), FaceBox(box.x + 44 + named, y, 44, 44)) }
   }
 
-  /// From the right: again, back, "Show me" where there are no keys, and "Done" while a mover is chosen.
+  private var toolsWide: Double { 90 + (keys ? 0 : 46) + (pose.finds ? 46 : 0) + (pose.mover != nil && shape != .whole ? 74 : 0) }
+  /// From the right: again, back, "Show me" where there are no keys, instruments where the app connects them, and "Done"
+  /// while a mover is chosen.
   private mutating func tools(_ box: FaceBox) {
     let y = box.midY - 22
     var x = box.right - 44
-    for b in [FaceButton.redo, .undo] + (keys ? [] : [.show]) {
+    for b in [FaceButton.redo, .undo] + (keys ? [] : [.show]) + (pose.finds ? [.find] : []) {
       add(.button(b), FaceBox(x, y, 44, 44))
       x -= 46
     }

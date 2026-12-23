@@ -78,6 +78,7 @@ extension FaceScene {
     case .after: return Spoken(name: "The next sound")
     case .undo: return Spoken(name: "Undo")
     case .redo: return Spoken(name: "Redo")
+    case .find: return Spoken(name: "Instruments", value: instruments.isEmpty ? "none connected" : FaceWords.list(instruments), hint: "Connects one by Bluetooth")
     case .done: return Spoken(name: "Done")
     case .more: return Spoken(name: "All settings of \(mover?.name ?? n)")
     case .show: return Spoken(name: "Show me", hint: "The sound plays itself", on: player.showing)

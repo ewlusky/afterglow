@@ -151,6 +151,28 @@ public struct SynthRoute: Equatable {
   }
 }
 
+/// What is played at this moment, by whomever: a finger on the screen, a host, an instrument that is plugged in.
+public struct SynthPlayed: Equatable {
+  /// A bit for each key that is held, by a finger or a pedal: 0 to 63, 64 to 127.
+  private let low: UInt64, high: UInt64
+  /// The one struck last of those; once all are let go, what it was. Nil before the first note.
+  public let key: Int?
+  /// Its finger's, 0 to 1; its bend in semitones.
+  public let strike: Double, press: Double, slide: Double, bend: Double
+  /// 0 to 1.
+  public let wheel: Double
+
+  public var any: Bool { low | high != 0 }
+  public func holds(_ key: Int) -> Bool { (0...127).contains(key) && (key < 64 ? low >> UInt64(key) : high >> UInt64(key - 64)) & 1 == 1 }
+
+  init(_ p: synth_played) {
+    low = UInt64(p.keys.0) | UInt64(p.keys.1) << 32
+    high = UInt64(p.keys.2) | UInt64(p.keys.3) << 32
+    key = p.key < 0 ? nil : Int(p.key)
+    (strike, press, slide, bend, wheel) = (Double(p.strike), Double(p.press), Double(p.slide), Double(p.bend), Double(p.wheel))
+  }
+}
+
 /// One synth. Its settings may be read and changed from any thread; its sound is made by whoever holds `raw` on the
 /// audio thread (AU/synth_au.m).
 public final class SynthEngine {
@@ -197,6 +219,21 @@ public final class SynthEngine {
 
   /// How long it rings on after the last note is let go, in seconds; `SYNTH_TAIL_MOST` for echoes without an end.
   public var tail: Double { synth_tail(raw) }
+
+  /// Whose notes they are, so that no two bend each other's (synthcore.h: hands): a host's, the instruments', the screen's.
+  public static let host = 0, instruments = 1..<(Int(SYNTH_HANDS) - 1), screen = Int(SYNTH_HANDS) - 1
+  /// A MIDI message from any thread, heard from the next sound that is made. `[0xFF]`: the hand lets go of everything, and is
+  /// somebody else's from now on. False: too many were said that nothing has made a sound of yet.
+  @discardableResult public func say(_ hand: Int, _ bytes: [UInt8]) -> Bool {
+    synth_say(raw, Int32(hand), Int32(bytes[0]), bytes.count > 1 ? Int32(bytes[1]) : 0, bytes.count > 2 ? Int32(bytes[2]) : 0) == 1
+  }
+  /// How many wait to be heard.
+  public var unheard: Int { Int(synth_unheard(raw)) }
+  public var played: SynthPlayed {
+    var p = synth_played()
+    synth_played_read(raw, &p)
+    return SynthPlayed(p)
+  }
 
   /// Every note stops, and every echo.
   public func hush() { synth_hush(raw) }

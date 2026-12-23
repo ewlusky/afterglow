@@ -22,6 +22,9 @@
 #define OVER_BELOW 80000
 #define OVER 2                  /* the most samples a voice makes for a frame */
 
+#define CHANNELS (16 * SYNTH_HANDS)
+#define SAID 1024               /* a power of two */
+
 /* HELD: the key is down. KEPT: it is up, the pedal keeps the note. FREED: let go, in its release. LEFT: stolen, fading */
 enum { V_NONE, V_HELD, V_KEPT, V_FREED, V_LEFT };
 
@@ -88,9 +91,16 @@ struct synth {
   _Atomic uint64_t route[SYNTH_ROUTES];         /* the wire below, the depth's bits above */
   _Atomic uint32_t changes, patches, laying;
   _Atomic int hush;
+  /* what synth_say said and synth_render has not heard yet, a word each (0: nothing stands there); hushed: up to where
+     the last synth_hush forgets them */
+  _Atomic uint32_t said[SAID], said_to, said_from, hushed;
   _Atomic uint64_t s_frames, s_notes, s_cut;
   _Atomic int s_voices;
   _Atomic float s_peak;
+  /* what the hands do, for synth_played_read */
+  _Atomic uint32_t s_keys[4];
+  _Atomic int s_key;
+  _Atomic float s_strike, s_press, s_slide, s_bend, s_wheel;
   /* the audio thread's side */
   float p[SYNTH_PARAMS];        /* the parameters as they are heard */
   uint32_t seen;                /* "changes" when they were taken */
@@ -98,9 +108,10 @@ struct synth {
   int ramping;
   int64_t clock;                /* frames since it was silenced */
   int at;                       /* frames into this SYNTH_GRID */
-  int fingers;                  /* channels 1 to this one are one finger each (MPE); 0: every channel is a keyboard */
+  int fingers[SYNTH_HANDS];     /* of each hand: channels 1 to this one are one finger each (MPE); 0: every channel is a keyboard */
+  int plain;                    /* so many hands have no fingers */
   uint32_t born;
-  channel ch[16];
+  channel ch[CHANNELS];
   voice v[VOICES];
   /* worked out from p */
   double k_attack, k_decay, k_release, sustain;
@@ -120,7 +131,7 @@ struct synth {
   int stray;                    /* a bit for each LFO whose rate is moved by something that is not the same for all */
   double scale[SYNTH_TARGETS], low[SYNTH_TARGETS], high[SYNTH_TARGETS];   /* a unit of the target's, and its limits, as they are worked out */
   uint64_t clocks[2], pace[2];  /* the LFOs' common clocks: where they stood when this SYNTH_GRID began, and how far a frame takes them */
-  double wheel;                 /* the keyboard channel's, smoothed */
+  double wheel, wheel_to;       /* the one that all hands with fingers share: smoothed, and where it was moved to */
   down down[2];                 /* left, right: the way to the host's rate */
   int ringing;                  /* there is a note, or something left of one in there */
   /* the effects behind all that */
@@ -129,4 +140,7 @@ struct synth {
   double last[SYNTH_SOURCES][2];  /* what the sources were for the note the effects listened to last, */
   uint32_t listened, looked;    /* which that was, and "born" when they looked */
 };
+
+/* the audio thread: the next word that synth_say left, or 0 */
+uint32_t synth_next_said(synth *s);
 #endif

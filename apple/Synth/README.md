@@ -1,7 +1,7 @@
 # ATELIER Synth (work in progress)
 
 A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (AUv3) for AUM, GarageBand, Logic and other
-hosts. A finger or a host's note goes through the plug-in to the core and is heard: two oscillators (sine, triangle, saw,
+hosts. A finger, an instrument that is plugged in or a host's note goes to the core and is heard: two oscillators (sine, triangle, saw,
 pulse, each with its pitch, width and level), a sub and noise, through a filter with drive, under an envelope; and what
 moves them: a second envelope, two LFOs, the finger's own strike, press, slide and lift, four macros, over 32 routes. Behind
 all that stand a chorus, a delay that keeps the host's time, and a reverb. One screen shows all of it as pictures that are
@@ -11,8 +11,8 @@ dragged, in any size a window can have. Nothing here has run on a real iPhone or
 |---|---|
 | `../Core/synth/` | **SynthCore**, the synth in plain C: up to 16 voices, MPE, no lock, no memory asked for and no system call while it plays, and its own maths, so the same source makes the same sound to the last bit on every chip. `include/synthcore.h` is its whole face and says who may call what. |
 | `../Core/synth/synth_params.json` | The one list of parameters. `node apple/Core/synth/tools/gen_params.mjs` makes the C tables from it. |
-| `AU/` | The one C function where Apple's audio meets the core. All that runs on the audio thread. |
-| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthAudioUnit`, `SynthHost` (the app's own sound), and what brings the screen onto a device: `SynthView`, `SynthModel`, `SynthFaceView`, `FacePane`. |
+| `AU/` | The two C functions where Apple's audio and Apple's MIDI meet the core: all that runs on the audio thread, and on Core MIDI's. |
+| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthAudioUnit`, `SynthHost` (the app's own sound), `SynthMIDI` and `SynthHands` (the instruments that play it), and what brings the screen onto a device: `SynthView`, `SynthModel`, `SynthFaceView`, `FacePane`. |
 | `Face/` | The screen itself, in Swift that imports nothing of Apple's but Foundation: where things lie, how they look, what a finger does, what the line at the top says. |
 | `Extension/`, `App/` | The plug-in, and the app that carries it. |
 | `targets.yml` | Their Xcode targets, which `../project.yml` includes. |
@@ -178,6 +178,23 @@ tones that stand out by 5 dB: sixteen lines have too few tones of their own for 
 for. And a room has no ceiling: a minute of loud noise in one that takes a minute to die away adds up to 9.6 dB more than half a
 second of it, as it does on paper. The delay has one, at 2, so that endless echoes cannot grow.
 
+## Who plays it
+
+Up to sixteen can play at once: the host is one hand, the screen another, and every instrument has one of its own
+(`synth_midi_from`). A channel is a finger only within its hand, so a slide on one instrument never bends a note of the
+other, and a pedal holds only its own player's notes. One wheel, and one bend range, serve them all.
+
+In the app every instrument plays as soon as it is there: on a cable by itself, by Bluetooth once it has been chosen on
+Apple's own list, behind the button with the keys. `SynthMIDI` connects each one, and what it sends goes from Core MIDI's
+thread straight to the core (`synth_say`, no lock) and is heard from the next sound that is made. The screen shows whatever
+is played, by whomever: its keys light, the tiles of strike, press, slide and bend move, and the line at the top says who has
+come or gone. An instrument that goes, lets go of its notes. A keyboard without MPE is played as it is: its bend and its
+pedal are for all its notes.
+
+Off the screen the app plays on for whoever plays an instrument, with the notes on another app's page perhaps, and rests ten
+minutes after the last note; with no instrument it rests at once. In a host, instruments are the host's, and the plug-in has
+no button for them.
+
 ## The screen
 
 What it is made for: to see how a sound is made and what moves in it, and to change both with a finger on the picture itself.
@@ -213,7 +230,8 @@ In the app the tempo is that of the sound that was chosen; in a host it is the h
   weaker than 4.5 to 1 against its ground, and every parameter can be reached. Then what each finger does, up to the MIDI
   that comes out of a chord.
 - `Synth/KitTests/` on a Mac (`xcodebuild test -scheme SynthApp`): the same script through the Audio Unit's render block
-  with everything in the host's own list, a project saved and opened again at another rate, and the plug-in found and run
+  with everything in the host's own list, a pretend instrument that comes, plays and goes through Core MIDI itself, a project
+  saved and opened again at another rate, and the plug-in found and run
   by iOS in its own process, played and saved. `ScreenTests.swift` has the screen on a device: the letters are as wide as the
   table says they are, the light has its shader, a number is written, VoiceOver finds a name for everything.
 - `.github/workflows/synth.yml` runs all of it. What passes on `main` goes to the owner's own devices through
@@ -233,8 +251,9 @@ More effects (drive, phaser, equalizer, compressor) and their order as part of a
 effect has yet are kept for them. An LFO in a host's tempo, a delay before an envelope, curves for a route, a route to an envelope's times: each can come
 later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
-range and its first channel's bend and pedal are not known. The app takes no MIDI of its own (Core MIDI), does not play in
-the background. Six sounds of our own are there to begin with; a person's own cannot be kept by name yet, and
+range and its first channel's bend and pedal are not known. A keyboard that sends on
+another channel than the first counts as a finger. The app is no instrument for other apps (it has no port of its own that
+they could play). Six sounds of our own are there to begin with; a person's own cannot be kept by name yet, and
 a host's list of presets does not show the six. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
 has not been run. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
 is saved.

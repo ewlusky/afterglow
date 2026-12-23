@@ -17,6 +17,8 @@ protocol FaceSynth: AnyObject {
   /// How many notes sound now, and how many were ever struck, whoever plays them.
   var voices: Int { get }
   var struck: UInt64 { get }
+  /// What all of them do now.
+  var played: SynthPlayed { get }
   func set(_ p: SynthParam, _ value: Float, _ touch: FaceTouch)
   func set(_ route: SynthRoute?, at place: Int)
   func play(_ patch: SynthPatch)

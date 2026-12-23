@@ -59,6 +59,9 @@ struct FaceMover {
 }
 
 enum FaceWords {
+  /// "A", "A and B", "A, B and C".
+  static func list(_ all: [String]) -> String { all.count < 2 ? all.first ?? "" : all.dropLast().joined(separator: ", ") + " and " + all.last! }
+
   /// One plain sentence for a parameter.
   static func help(_ i: Int) -> String {
     let p = FaceTable.params[i]

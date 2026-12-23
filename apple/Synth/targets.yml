@@ -121,6 +121,9 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchGround
         ITSAppUsesNonExemptEncryption: false
+        NSBluetoothAlwaysUsageDescription: Your Bluetooth MIDI instruments play ATELIER Synth.
+        # (whoever plays it on an instrument may turn to another app, for the notes: Kit/SynthHost.swift says when it rests)
+        UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UISupportedInterfaceOrientations~ipad:

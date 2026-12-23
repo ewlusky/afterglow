@@ -72,6 +72,8 @@ final class FacePlayer {
     for who in Array(notes.keys) { if case .kept = who { off(who) } }
   }
 
+  /// Somebody else has turned it.
+  func wheelIs(_ x: Double) { wheel = x }
   func turnWheel(_ x: Double) {
     wheel = bounded(x)
     synth.midi([0xB0, 1, seven(wheel)])
@@ -146,4 +148,13 @@ struct FaceKeys {
   static func isBlack(_ note: Int) -> Bool { [1, 3, 6, 8, 10].contains(note % 12) }
   /// The one on top.
   func at(_ x: Double, _ y: Double) -> Key? { all.last { $0.box.holds(x, y) } }
+}
+
+extension FacePlayer.Note {
+  /// A note that somebody else plays: what its finger does is known of the last one only. Nil: that key is up.
+  init?(_ key: Int, of all: SynthPlayed) {
+    guard all.holds(key) else { return nil }
+    let last = key == all.key
+    self.init(channel: 0, key: key, strike: all.strike, press: last ? all.press : 0, slide: last ? all.slide : 0.5, bend: last ? all.bend : 0)
+  }
 }

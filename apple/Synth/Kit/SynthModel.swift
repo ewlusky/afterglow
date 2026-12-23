@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 //
 // It speaks to the unit the way any host's screen does: values through the parameter tree, so that a host that records
-// hears of them, and notes through the unit's own MIDI block. What a host changes itself, its automation among it, is seen
-// by looking twenty times a second, or for every picture while something moves.
+// hears of them. Its notes go straight to the engine, as a hand of their own, beside the host's. What a host changes
+// itself, its automation among it, is seen by looking twenty times a second, or for every picture while something moves.
 
 import AudioToolbox
 
@@ -19,8 +19,14 @@ public final class SynthModel {
   var beat: () -> Void = {}
   /// Every finger is to let go.
   var quiet: () -> Void = {}
+  /// The instruments that play it, by name. In a host they are the host's, and nobody tells of them here.
+  public internal(set) var instruments: [String] = [] { didSet { if instruments != oldValue { plugged() } } }
+  var plugged: () -> Void = {}
   private let unit: SynthAudioUnit
   private var watch: Timer?
+  /// How much sound had been made when somebody looked last, and how often it has been the same since while notes wait.
+  private var made: UInt64 = 0
+  private var stalls = 0
 
   public init(unit: SynthAudioUnit) {
     self.unit = unit
@@ -31,6 +37,7 @@ public final class SynthModel {
     tempo = Double(unit.engine.stats.tempo)
     let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
       self?.look()
+      self?.stall()
       self?.beat()
     }
     t.tolerance = 0.01
@@ -50,6 +57,15 @@ public final class SynthModel {
     changed()
   }
 
+  /// Nothing makes any sound (a telephone call, a host that stands still), and somebody plays: what waits must not burst out
+  /// all at once when the sound comes back.
+  private func stall() {
+    let now = unit.engine.stats.frames
+    stalls = now == made && unit.engine.unheard > 0 ? stalls + 1 : 0
+    made = now
+    if stalls >= 5 { unit.engine.hush() }
+  }
+
   /// Every note stops, the screen's own among them.
   func hush() {
     quiet()
@@ -60,6 +76,7 @@ public final class SynthModel {
 extension SynthModel: FaceSynth {
   var voices: Int { Int(unit.engine.stats.voices) }
   var struck: UInt64 { unit.engine.stats.notes }
+  var played: SynthPlayed { unit.engine.played }
 
   func set(_ p: SynthParam, _ value: Float, _ touch: FaceTouch) {
     let v = p.fit(value)
@@ -79,7 +96,7 @@ extension SynthModel: FaceSynth {
     (values, routes, name) = (unit.engine.values, unit.engine.routes, unit.patchName)
   }
 
-  func midi(_ bytes: [UInt8]) { unit.scheduleMIDIEventBlock?(AUEventSampleTimeImmediate, 0, bytes.count, bytes) }
+  func midi(_ bytes: [UInt8]) { unit.engine.say(SynthEngine.screen, bytes) }
 
   func keep(tempo t: Double) {
     unit.keep(tempo: t)

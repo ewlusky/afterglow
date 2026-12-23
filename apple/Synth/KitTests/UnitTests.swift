@@ -3,6 +3,7 @@
 
 import XCTest
 import AVFoundation
+import CoreMIDI
 import SynthCore
 @testable import SynthKit
 
@@ -322,6 +323,56 @@ final class UnitTests: XCTestCase {
     XCTAssertEqual(scene.listed.count, 6)
   }
 
+  /// An instrument that is plugged in is there by its name and plays, through Core MIDI itself; pulled out, it holds no note.
+  func testAnInstrumentPlaysThroughCoreMIDI() throws {
+    var client: MIDIClientRef = 0, keys: MIDIEndpointRef = 0
+    guard MIDIClientCreateWithBlock("Pretend" as CFString, &client, nil) == noErr else { throw XCTSkip("no Core MIDI here") }
+    defer { MIDIClientDispose(client) }
+    let rig = try Rig(), engine = rig.unit.engine
+    try engine.set(XCTUnwrap(SynthParam.named("amp.release")).id, 0.005)
+    var names: [String] = []
+    let midi = try XCTUnwrap(SynthMIDI(engine: engine) { names = $0 })
+    func until(_ what: String, _ there: @escaping () -> Bool) {
+      wait(for: [expectation(for: NSPredicate { _, _ in there() }, evaluatedWith: nil, handler: nil)], timeout: 30)
+      XCTAssertTrue(there(), what)
+    }
+    func say(_ word: UInt32) {
+      var list = MIDIEventList(), word = word
+      withUnsafeMutablePointer(to: &list) { all in
+        _ = MIDIEventListAdd(all, MemoryLayout<MIDIEventList>.size, MIDIEventListInit(all, ._1_0), 0, 1, &word)
+        XCTAssertEqual(MIDIReceivedEventList(keys, all), noErr)
+      }
+    }
+    _ = rig.loudest(512)
+    let made = MIDISourceCreateWithProtocol(client, "Pretend Keys" as CFString, ._1_0, &keys)
+    guard made == noErr else { throw XCTSkip("Core MIDI gives this test no instrument of its own (\(made))") }
+    until("it is there") { names.contains("Pretend Keys") }
+    say(0x2090_457F)                                 // (its channel 1, A4, as hard as can be)
+    until("its note arrives") { engine.unheard > 0 }
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01)
+    XCTAssertTrue(engine.played.holds(69))
+    rig.midi([0x80, 69, 0])
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01, "it is the instrument's note, and no host lets go of it")
+    MIDIEndpointDispose(keys)
+    until("it is gone") { !names.contains("Pretend Keys") }
+    _ = rig.loudest(4096)
+    XCTAssertFalse(engine.played.any)
+    XCTAssertLessThan(rig.loudest(4096), 1e-4, "and has let go")
+    _ = midi
+  }
+
+  /// While nothing makes a sound (a telephone call), what is played on the screen does not wait for it.
+  func testNothingWaitsForTheSoundToComeBack() throws {
+    let rig = try Rig(), model = SynthModel(unit: rig.unit)
+    model.midi([0x90, 69, 127])
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01, "a finger on the screen plays")
+    model.midi([0x90, 72, 127])
+    RunLoop.main.run(until: Date().addingTimeInterval(1))
+    XCTAssertEqual(rig.loudest(4096), 0)
+    model.midi([0x90, 69, 127])
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01, "and plays again")
+  }
+
   func testAFormatOnlyBetweenRenders() throws {
     let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
     let other = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
@@ -339,8 +390,14 @@ final class UnitTests: XCTestCase {
     host.start()
     let open = expectation(for: NSPredicate { _, _ in host.model != nil }, evaluatedWith: nil)
     wait(for: [open], timeout: 30)
-    print("SynthHost:", host.trouble.isEmpty ? "it plays" : host.trouble)
+    let trouble = host.trouble
+    print("SynthHost:", trouble.isEmpty ? "it plays" : trouble)
     XCTAssertNotNil(host.unit)
-    host.rest()
+    // off the screen, where nobody plays an instrument, it rests, and it is back with the screen
+    host.leave()
+    XCTAssertFalse(host.awake)
+    host.front()
+    XCTAssertEqual(host.trouble, trouble)
+    host.leave()
   }
 }

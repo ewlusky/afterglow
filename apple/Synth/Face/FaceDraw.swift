@@ -45,9 +45,14 @@ extension FaceScene {
 
     case .button(.before): symbol("chevron.left", 20, Ink.cream, &pen)
     case .button(.after): symbol("chevron.right", 20, Ink.cream, &pen)
-    case .button(.name): pen.write(edit.synth.name, layout.shape == .whole || screen.w > 680 ? (layout.shape == .low ? 19 : 24) : layout.shape == .low ? 19 : 21, .bold, Ink.cream, in: box.inset(6, 0))
+    case .button(.name):
+      var size: Double = layout.shape == .low ? 19 : screen.w > 680 ? 24 : 21
+      // (on the narrowest iPhone a long name is written smaller)
+      while size > 15, FaceFont.width(edit.synth.name, size, .bold) > box.w - 12 { size -= 1 }
+      pen.write(edit.synth.name, size, .bold, Ink.cream, in: box.inset(6, 0))
     case .button(.undo): symbol("arrow.uturn.backward", 19, Ink.cream, &pen, there: edit.canUndo)
     case .button(.redo): symbol("arrow.uturn.forward", 19, Ink.cream, &pen, there: edit.canRedo)
+    case .button(.find): symbol("pianokeys", 19, instruments.isEmpty ? Ink.cream : k.high, &pen)
     case .button(.done):
       pen.fill(corner: 12, .white)
       pen.write("Done", 14, .bold, Ink.onLight, .middle)
@@ -225,7 +230,7 @@ extension FaceScene {
     pen.place(FaceBox(box.midX - 29, box.y + 2, 58, box.h - 25), clip: clip)
     let k = art.ink.ink
     let light: RGB = on ? .white : used ? k.main : RGB(0x6B6572), rest = on || used ? art.ink.faint : RGB(0x2F2B37)
-    let (x, y, h) = (pen.w / 2, pen.h / 2, pen.h), last = player.last, live = !player.notes.isEmpty
+    let (x, y, h) = (pen.w / 2, pen.h / 2, pen.h), (last, live) = hand
 
     /// Seven by seven dots about the middle.
     func seven(_ each: (_ i: Double, _ j: Double, _ x: Double, _ y: Double) -> (Double, RGB)) {
@@ -304,9 +309,9 @@ extension FaceScene {
   }
 
   private func keys(_ pen: inout FacePen, _ ink: FaceInk) {
-    let k = ink.ink, down = Dictionary(player.notes.values.map { ($0.key, $0) }) { a, _ in a }
+    let k = ink.ink, down = Dictionary(player.notes.values.map { ($0.key, $0) }) { a, _ in a }, all = edit.synth.played
     for key in FaceKeys(pen.box, from: low).all {
-      let b = key.box, n = down[key.note]
+      let b = key.box, n = down[key.note] ?? FacePlayer.Note(key.note, of: all)
       let c = n != nil ? k.main : key.black ? RGB(0x211E29) : k.deep.mix(k.rest, 0.42)
       let own = FaceBox(b.x + 1.5, b.y, b.w - 3, b.h)
       // (round below, straight above)

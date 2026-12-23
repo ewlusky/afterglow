@@ -507,6 +507,76 @@ final class FaceTests: XCTestCase {
     XCTAssertEqual(p.scene.struck, p.now, accuracy: 0.06)
   }
 
+  /// An instrument plays: its keys light up, its finger stands on the tiles, its wheel turns the one on the screen.
+  func testAnInstrumentIsSeenAsItPlays() throws {
+    let p = FacePerson(sound: 5), engine = p.bench.engine
+    p.wait(1)
+    let still = p.drawn(.live).list.shapes.count
+    XCTAssertFalse(p.scene.hand.live)
+    for m in [[0x91, 60, 100], [0x92, 64, 100], [0xD2, 127], [0xE2, 0, 80], [0xB0, 1, 127]] as [[UInt8]] { XCTAssertTrue(engine.say(3, m)) }
+    p.bench.play(seconds: 0.05)
+    p.wait(0.05)
+    XCTAssertTrue(engine.played.holds(60) && engine.played.holds(64) && !engine.played.holds(62))
+    XCTAssertEqual(p.scene.hand.last.key, 64)
+    XCTAssertEqual(p.scene.hand.last.press, 1)
+    XCTAssertEqual(p.scene.hand.last.bend, 12, accuracy: 0.01)
+    XCTAssertTrue(p.scene.hand.live)
+    XCTAssertEqual(p.scene.player.wheel, 1)
+    XCTAssertGreaterThan(p.drawn(.live).list.shapes.count, still + 20, "both keys are lit")
+    // (a finger on the screen's own keys comes first, and bends nobody else's note)
+    p.down(1, p.box(.keys).x + 10, p.box(.keys).bottom - 10)
+    XCTAssertEqual(p.scene.hand.last.key, 48)
+    p.up(1)
+    XCTAssertEqual(p.scene.hand.last.key, 64)
+    engine.say(3, [0xFF])
+    p.bench.play(seconds: 3)
+    p.wait(0.1)
+    XCTAssertFalse(p.scene.hand.live)
+    XCTAssertFalse(engine.played.any)
+    XCTAssertEqual(p.scene.player.wheel, 1, "the wheel stays where it was left")
+    // (and the screen's own turns it for all)
+    p.drag(.mover(FaceMover.place("wheel")), 0, 80)
+    let here = p.scene.player.wheel
+    p.bench.play(seconds: 0.05)
+    p.wait(0.05)
+    XCTAssertLessThan(here, 0.6)
+    XCTAssertEqual(engine.played.wheel, here, accuracy: 0.01)
+    XCTAssertEqual(p.scene.player.wheel, here, accuracy: 0.01)
+  }
+
+  func testInstrumentsComeAndGo() {
+    let p = FacePerson(sound: 0)
+    p.scene.instruments = ["LUMI Keys"]
+    XCTAssertEqual(p.scene.words, "LUMI Keys is connected. Play it.")
+    XCTAssertEqual(p.scene.spoken(.button(.find))?.value, "LUMI Keys")
+    p.scene.instruments = ["LUMI Keys", "Lightpad", "Seaboard"]
+    XCTAssertEqual(p.scene.words, "Lightpad and Seaboard are connected. Play them.")
+    p.tap(.button(.find))
+    XCTAssertEqual(p.found, 1)
+    XCTAssertEqual(p.scene.words, "LUMI Keys, Lightpad and Seaboard play it now.")
+    p.scene.instruments = ["LUMI Keys", "Seaboard"]
+    XCTAssertEqual(p.scene.words, "Lightpad is gone.")
+    p.wait(5)
+    XCTAssertEqual(p.scene.words, "Drag any picture. Tap below to choose what moves it.")
+    XCTAssertNil(FacePerson(sound: 0, finds: false).scene.layout.box(.button(.find)), "a host connects them itself")
+  }
+
+  /// Every instrument has a hand of its own, and one that goes gives it back.
+  func testInstrumentsHaveHandsOfTheirOwn() {
+    var hands = SynthHands<String>()
+    let first = (1...14).map { hands.come("\($0)") }
+    XCTAssertEqual(first, Array(1...14))
+    XCTAssertEqual(hands.come("3"), 3, "it has one already")
+    XCTAssertEqual(hands.come("one more"), 14, "more than there are: two share the last")
+    XCTAssertEqual(hands.leave("14"), 14)
+    XCTAssertTrue(hands.taken.contains(14), "the other still has it")
+    XCTAssertEqual(hands.leave("5"), 5)
+    XCTAssertEqual(hands.leave("2"), 2)
+    XCTAssertEqual([hands.come("a"), hands.come("b"), hands.come("c")], [5, 2, 14])
+    XCTAssertEqual(hands.leave("nobody"), 14)
+    XCTAssertFalse(hands.taken.contains(SynthEngine.host) || hands.taken.contains(SynthEngine.screen))
+  }
+
   // MARK: its pictures
 
   func testTheSoundsOwnPictureIsMadeOnceForEachChange() throws {

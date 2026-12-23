@@ -9,7 +9,7 @@ import UIKit
 
 final class SynthFaceView: UIView, UITextFieldDelegate {
   let scene: FaceScene
-  private let model: SynthModel
+  let model: SynthModel
   private let still: FacePane
   private let live: FacePane
   /// Only while a card is open: a pane as large as the screen is memory a plug-in has little of.
@@ -19,7 +19,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   private var asked: (card: FaceCard?, sheet: FaceSheet?, mover: String?) = (nil, nil, nil)
   private var watching: [NSObjectProtocol] = []
 
-  init(model: SynthModel) {
+  init(model: SynthModel, find: (() -> Void)? = nil) {
     SynthLetters.open()
     self.model = model
     scene = FaceScene(model)
@@ -38,6 +38,10 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     model.changed = { [weak self] in self?.scene.refresh() }
     model.beat = { [weak self] in self?.beat() }
     model.quiet = { [weak self] in self?.scene.leave(now: CACurrentMediaTime()) }
+    model.plugged = { [weak self] in self?.scene.instruments = self?.model.instruments ?? [] }
+    scene.find = find
+    scene.tick(CACurrentMediaTime())
+    model.plugged()
     watch(UIAccessibility.reduceMotionStatusDidChangeNotification) { $0.scene.calm = UIAccessibility.isReduceMotionEnabled }
     // (the GPU is nobody's in the background, and no finger is on the screen there)
     for gone in [UIApplication.didEnterBackgroundNotification, .NSExtensionHostDidEnterBackground] { watch(gone) { $0.rest() } }
@@ -112,6 +116,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     model.changed = {}
     model.beat = {}
     model.quiet = {}
+    model.plugged = {}
   }
 
   /// Now and then while nothing moves: has a note been struck elsewhere, has the line at the top been read long enough?
