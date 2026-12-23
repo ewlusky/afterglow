@@ -313,49 +313,71 @@ const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_
 
 /* ================================================================= Phaser ==================================== */
 /* A row of 4, 6, 8 or 12 first-order all-passes sharing one corner, swept in pitch by a wave, what leaves the row
- * coming back to its head with either sign (the textbook phaser: J. O. Smith, "Physical Audio Signal Processing",
- * "Phasing with First-Order Allpass Filters"). All wet it is the row alone; the notches come from WetMix.
- * Measured (50 takes, 22 Dec, within -49 dB of the original but at the highest corner and Res 95 %): the corner at C4
- * for "+0 st", the sign of a "-" mode, the loop (PH_HP), the wave (a triangle, at its lowest on a whole number of its
- * lengths of the song, Depth st either way), the note lengths (a "4 note" is four whole notes), Phase as the right
- * side's place on the wave. LAW still: Sync Freq (Rate then read as seconds a turn, free from the song). */
+ * coming back to its head (the textbook phaser: J. O. Smith, "Physical Audio Signal Processing", "Phasing with
+ * First-Order Allpass Filters"). As the lab's code reader read it (rack-q9, statements 6 to 8; -60.5 dB at the median
+ * of 50 takes in its model, -99 below 18 kHz): each stage z += g (-u - u' - z), out = u + z, with g = 1 - exp(-2 pi f /
+ * rate). The loop: v = knee(q Res fb + q x), q the mode's sign, so the sign goes on the way in and on Res, not on the
+ * way out; v through the row is y, then fb = y - lp and lp += 0.1 g fb: the loop is a frame late and its low cut sits
+ * at about a tenth of the corner and moves with it. The wave, once a block at its start: its place goes on by the
+ * block's frames times Rate, from 0 at the making (never set by a note or the song), a triangle; f = C4 x 2^(Pitch /
+ * 12 + Depth / 12 x tri) through the original's cubic 2^x, the right side Phase further on, and g goes to its new
+ * value in a straight line over the block (so the corner is a block late). Rate's note lengths go through the same
+ * chooser of plain, dotted and triplet notes as Delay's Time. */
 enum { R_WET, R_MODE, R_PITCH, R_RES, R_DEPTH, R_RATE, R_SYNC, R_PHASE, R_N };
-static const rk_ctl phaser_ctl[R_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 7, 4, "P4-\0P4+\0P6-\0P6+\0P8-\0P8+\0P12-\0P12+\0" }, { "Pitch", RK_ST, RT_LIN, -36, 72, 24, NULL },
-  PCT("Res", 0), { "Depth", RK_ST, RT_LIN, 0, 48, 0, NULL }, { "Rate", RK_NOTE, RT_NOTES, 1.f / 64, 16, 1, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "Beats\0Freq\0" },
+static const rk_ctl phaser_ctl[R_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 7, 4, "P4-\0P4+\0P6-\0P6+\0P8-\0P8+\0P12-\0P12+\0" }, { "Pitch", RK_ST, RT_LIN, -48, 72, 24, NULL },
+  { "Res", RK_PCT, RT_LIN, 0, 110, 0, NULL }, { "Depth", RK_ST, RT_LIN, 0, 48, 0, NULL }, { "Rate", RK_NOTE, RT_NOTES, 1.f / 128, 16, 1, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "Beats\0Freq\0" },
   { "Phase", RK_DEG, RT_LIN, 0, 360, 0, NULL } };
-#define PH_HP 100.0     /* measured (a click, Res 25 to 95 %): the loop gives back Res times what left the row, a frame
-                           late, through a one-pole low cut at 100 Hz */
-typedef struct { double z[2][12], back[2], hx[2], ph, inc, fb, pitch, depth, off, sign, hc; int stages; } phaser_st;
+#ifndef PH_UNIT
+#define PH_UNIT 0.98387  /* the original's inner unit (rack-q1, statement 8) */
+#endif
+#ifndef PH_RES
+#define PH_RES 1.0       /* Res as the loop's gain: its percent over 100 */
+#endif
+typedef struct { double u1[2][12], z[2][12], fb[2], lp[2], g[2], gs[2], pitch, depth, off, res, q, hz; float ph; long at, next; int block, stages, fresh; } phaser_st;
 RK_FITS(phaser_st);
+/* the chooser of plain, dotted and triplet notes (rack-q9, statements 1 and 8): v = log2 of a length in quarters */
+static double rk_chosen(double v) { double n = floor(0.5 - v), m = floor(3 * (-v - n) + 0.5); return rk_pow2(-n - 0.41503751 * m); }
+static double phaser_g(const phaser_st *s, double ph, double rate) {
+  double tri = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph, f = RK_C4 * rk_pow2(s->pitch / 12.0 + s->depth / 12.0 * tri), g = 1.0 - exp(-2 * RK_PI * f / rate);
+  return g > 1 ? 1 : g;
+}
+static void phaser_aim(phaser_st *s, double rate, int m) {
+  for (int c = 0; c < 2; c++) { double q = (double)s->ph + (c ? s->off : 0.0), to; q -= floor(q); to = phaser_g(s, q, rate);
+    if (s->fresh) s->g[c] = to;
+    s->gs[c] = (to - s->g[c]) / m; }
+  s->fresh = 0;
+}
 static void phaser_set(rk_place *p) {
   phaser_st *s = RK_ST_OF(phaser_st, p); const float *v = p->v; int mode = (int)(v[R_MODE] + 0.5f);
   static const int stages[4] = { 4, 6, 8, 12 };
+  double quarters = 4.0 * (v[R_RATE] > 0 ? v[R_RATE] : 1), lv = -log2(quarters);
   if (mode < 0) mode = 0;
   if (mode > 7) mode = 7;
-  s->stages = stages[mode / 2]; s->fb = (mode & 1 ? 1.0 : -1.0) * rk_clamp(v[R_RES] / 100.0, 0, 0.995);
-  s->hc = exp(-2 * RK_PI * PH_HP / p->rate);
-  s->sign = mode & 1 ? 1.0 : -1.0;               /* measured: a "-" mode's row comes out the other way up (all wet, the same sound) */
-  s->pitch = v[R_PITCH]; s->depth = rk_clamp(v[R_DEPTH], 0, 48); s->off = rk_clamp(v[R_PHASE], 0, 360) / 360.0;
-  s->inc = 1.0 / (rk_note_s(p, v[R_RATE], v[R_SYNC] > 0.5f) * p->rate);
+  s->stages = stages[mode / 2]; s->q = mode & 1 ? 1.0 : -1.0; s->res = PH_RES * rk_clamp(v[R_RES] / 100.0, 0, 1.1);
+  s->pitch = rk_clamp(v[R_PITCH], -48, 72); s->depth = rk_clamp(v[R_DEPTH], 0, 48); s->off = rk_clamp(v[R_PHASE], 0, 360) / 360.0;
+  s->hz = v[R_SYNC] > 0.5f ? rk_pow2(lv + 1) : (p->bpm > 0 ? p->bpm : 120) / 60.0 * rk_chosen(lv);
 }
-static void phaser_start(rk_place *p) { phaser_set(p); }
+static void phaser_start(rk_place *p) {
+  phaser_st *s = RK_ST_OF(phaser_st, p);
+  memset(s->u1, 0, sizeof s->u1); memset(s->z, 0, sizeof s->z); s->fb[0] = s->fb[1] = s->lp[0] = s->lp[1] = 0;
+  s->ph = 0; s->at = s->next = 0; s->fresh = 1; s->block = (int)lround(64.0 * p->rate / 88200.0); if (s->block < 1) s->block = 1;
+  phaser_set(p);
+}
 static void phaser_run(rk_place *p, float *l, float *r, int n) {
-  phaser_st *s = RK_ST_OF(phaser_st, p); float *io[2] = { l, r }; double ph0;
-  if (p->v[R_SYNC] < 0.5f && p->v[R_RATE] > 0) s->ph = fmod(p->beat / (4.0 * p->v[R_RATE]), 1.0);   /* Beats: on the song */
-  ph0 = s->ph;
-  for (int c = 0; c < 2; c++) {
-    double ph = ph0;
-    for (int i = 0; i < n; i++) {
-      double w, a, x;
-      turn(&ph, s->inc);
-      { double q = ph + (c ? s->off : 0.0); q -= floor(q);           /* a triangle, lowest at the head of its turn */
-        w = RK_C4 * rk_st(s->pitch + s->depth * (1.0 - 4.0 * fabs(q - 0.5))) / p->rate; if (w > 0.49) w = 0.49; }
-      a = -exp(-TWO_PI * w);                 /* measured: this, not the bilinear tan(), holds the high corners (+72 st) */
-      x = io[c][i] + s->fb * s->back[c];
-      for (int k = 0; k < s->stages; k++) { double y = a * x + s->z[c][k]; s->z[c][k] = x - a * y; x = y; }
-      s->back[c] = s->hc * (s->back[c] + x - s->hx[c]) + RK_TINY; s->hx[c] = x; io[c][i] = (float)(s->sign * x);
+  phaser_st *s = RK_ST_OF(phaser_st, p); float *io[2] = { l, r };
+  for (int i = 0; i < n; i++) {
+    if (s->at == s->next) {                             /* a new block: the wave goes on by its frames, the corner aims there */
+      int m; s->next = rk_block_end(p, s->at, i, s->block); m = (int)(s->next - s->at);
+      s->ph = rk_down32((double)s->ph + m * s->hz / p->rate); if (s->ph > 1.0f) s->ph -= 1.0f;
+      phaser_aim(s, p->rate, m);
     }
-    if (c) s->ph = ph;
+    s->at++;
+    for (int c = 0; c < 2; c++) {
+      double g = (s->g[c] += s->gs[c]), u = rk_knee(s->q * s->res * s->fb[c] + s->q * PH_UNIT * io[c][i]);
+      for (int k = 0; k < s->stages; k++) { double z = s->z[c][k] + g * (-u - s->u1[c][k] - s->z[c][k]); s->z[c][k] = z; s->u1[c][k] = u; u = u + z; }
+      s->fb[c] = u - s->lp[c]; s->lp[c] += 0.1 * g * s->fb[c];
+      io[c][i] = (float)(u / PH_UNIT);
+    }
   }
 }
 const rk_fx rk_fx_phaser = { "Phaser", "VPhaser12", phaser_ctl, R_N, phaser_start, phaser_set, phaser_run, 0 };
@@ -449,66 +471,50 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
 #endif
 
 /* ================================================================= FreqShift ================================= */
-/* Every part of the sound moved by the same number of Hz: the sound and a copy a quarter turn ahead of it, each times
- * a quarter-turn pair of a slow wave, added (single-sideband modulation; H. Bode and R. Moog, "A High-Accuracy
- * Frequency Shifter for Professional Audio Applications", JAES 1972).
- * Measured (cross-spectrum of a saw take at 0 st, fitted as poles and zeros to -81 dB): the quarter turn comes from
- * two rows of three all-passes y = c (x + y'') - x'' at the effect's rate, the first row heard two frames late and
- * the second one frame, the shape of a half-band polyphase pair (M. Valenzuela and A. Constantinides, IEE Proc. G
- * 1983). Its quarter turn holds only from about 3 kHz up (68 degrees at 1 kHz, 9 at 100 Hz), so low notes leave a
- * strong mirror line: that is the original's sound. At 0 st the wave stands an eighth of a turn in, which makes the
- * output half of each row. */
+/* Every part of the sound moved by the same number of Hz. As the lab's code reader read it (rack-q9, statements 11 to
+ * 13; all 16 takes -91 dB at the median in its model): no Hilbert pair but a shifter by filtering at twice the rate.
+ * Each frame the sound is mirrored about a quarter of the rate (-x in even frames, +x in odd ones, counted from the
+ * effect's making), split by two rows of first-order all-passes y = c (u - y') + u' that together make a half-band
+ * low-pass (row A this frame, row B the frame before), each half rung by the wave sin + cos (an eighth of a turn) at
+ * its own place, and put back together through the same rows again. The half-band is not steep (4.7 dB at 200 Hz over
+ * its edge, 29.7 at 2 kHz), so low notes leave a mirror image: part of the original's sound. The wave's step is
+ * worked out in 32-bit numbers that round down, and the place counts the same way from 0 at the making: the shift
+ * moves in grains of about 5 mHz, which is the few mHz the takes showed. Amp is the cube way (rack-q8), its gain in a
+ * straight line over the block; the pitch steps at the block's start. */
 enum { S_WET, S_PITCH, S_AMP, S_N };
 static const rk_ctl freqshift_ctl[S_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, 0, NULL }, { "Amp", RK_DB, RT_CUBE, RK_OFF_DB, 18.0618f, 0, NULL } };
-#ifndef SHIFT_P0
-#define SHIFT_P0 0.125   /* measured: an eighth of a turn at song time 0 (every 0 st take -84 dB) */
-#endif
-#ifndef SHIFT_T0
-#define SHIFT_T0 3.7e-6  /* measured: the wave stands where it would 0.3 frames later (with the song started with the
-                             effect, as in the lab's takes, and the original's way down from 88.2 kHz) */
-#endif
-typedef struct { double q[2][32], ph, inc, amp; int placed; } shift_st;
+static const double shift_a[4] = { 0.0457281, 0.332501, 0.663202, 0.933856 }, shift_b[3] = { 0.168088, 0.504486, 0.803781 };
+typedef struct { double m[4][8][2], prev; } shift_side;     /* rows A, B, A', B': each stage's input and output before */
+typedef struct { shift_side sd[2]; rk_ramp amp; float ph, step; double amp_to; long t; } shift_st;
 RK_FITS(shift_st);
-static const double quarter_s[3] = { 0.1132647, 0.4391697, 0.8721276 }, quarter_a[3] = { 0.0282213, 0.2545444, 0.6460520 };
-/* one row: three all-passes y = c (x + y'') - x''; m holds x', x'', y', y'' of each */
-static inline double quarter_row(const double *co, double *m, double x) {
-  for (int k = 0; k < 3; k++) {
-    double y = co[k] * (x + m[9 + k]) - m[3 + k];
-    m[3 + k] = m[k]; m[k] = x; m[9 + k] = m[6 + k]; m[6 + k] = y; x = y;
-  }
-  return x;
+static inline double shift_row(const double *c, int n, double (*m)[2], double u) {
+  for (int k = 0; k < n; k++) { double y = c[k] * (u - m[k][1]) + m[k][0]; m[k][0] = u; m[k][1] = y; u = y; }
+  return u;
 }
-void rk_quarter_turn(double *m, double x, double *same, double *ahead) {   /* m: 32 doubles, silent at the start */
-  double s = -quarter_row(quarter_s, m, x), a = -quarter_row(quarter_a, m + 12, x);
-  *same = m[25]; m[25] = m[24]; m[24] = s;              /* the first row two frames late, the second one */
-  *ahead = m[26]; m[26] = a;
-}
+static inline double shift_wave(double q) { q -= floor(q); return sin(TWO_PI * q) + cos(TWO_PI * q); }
 static void shift_set(rk_place *p) {
   shift_st *s = RK_ST_OF(shift_st, p); double st = rk_clamp(p->v[S_PITCH], -36, 36);
-  /* measured (10 takes, -36 to +24 st): a tone moves by C4 x (2^(st/12) - 1) Hz, down as well as up (-12 st halves
-   * C4) */
-  s->inc = RK_C4 * (rk_st(st) - 1.0) / p->rate;
-  s->amp = 1.4142135623730951 * rk_lin(p->v[S_AMP]);
+  double u = rk_down32(rk_down32((double)rk_down32(rk_pow2_32(st / 12.0) - 1.0) * (double)(float)RK_C4) * (double)rk_down32(1.0 / p->rate));
+  s->step = (float)rk_clamp(rk_down32(u + 0.5), 0, 1);
+  s->amp_to = rk_lin(p->v[S_AMP]);
 }
-static void shift_start(rk_place *p) { shift_st *s = RK_ST_OF(shift_st, p); s->placed = 0; shift_set(p); }
+static void shift_start(rk_place *p) {
+  shift_st *s = RK_ST_OF(shift_st, p); memset(s->sd, 0, sizeof s->sd); s->ph = 0; s->t = 0;
+  shift_set(p); s->amp.now = s->amp_to;
+}
 static void shift_run(rk_place *p, float *l, float *r, int n) {
-  shift_st *s = RK_ST_OF(shift_st, p); float *io[2] = { l, r }; double ph0;
-  if (p->jumped || !s->placed) {   /* on the song's clock */
-    double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + SHIFT_T0;
-    s->ph = SHIFT_P0 + fmod(s->inc * p->rate * t, 1.0) - s->inc; s->ph -= floor(s->ph); s->placed = 1;
-  }
-  ph0 = s->ph;
-  for (int c = 0; c < 2; c++) {
-    double ph = ph0;
-    for (int i = 0; i < n; i++) {
-      double same, ahead;
-      rk_quarter_turn(s->q[c], io[c][i], &same, &ahead);
-      ph += s->inc;
-      if (ph >= 1.0) ph -= 1.0;
-      if (ph < 0.0) ph += 1.0;
-      io[c][i] = (float)(s->amp * 0.5 * (same * cos(TWO_PI * ph) + ahead * sin(TWO_PI * ph)));   /* up for a rising wave */
+  shift_st *s = RK_ST_OF(shift_st, p); float *io[2] = { l, r };
+  rk_ramp_to(&s->amp, s->amp_to, n);
+  for (int i = 0; i < n; i++) {
+    double g = rk_ramp_next(&s->amp), half = 0.5 * (double)s->step, wa, wb;
+    s->ph = rk_down32((double)s->ph + s->step); if (s->ph >= 1.0f) s->ph -= 1.0f;   /* counted before it is used */
+    wa = shift_wave((double)s->ph + half); wb = shift_wave((double)s->ph);
+    for (int c = 0; c < 2; c++) {
+      shift_side *d = &s->sd[c]; double x = io[c][i], m = (s->t & 1) ? x : -x, a, b;
+      a = shift_row(shift_a, 4, d->m[0], m); b = shift_row(shift_b, 3, d->m[1], d->prev); d->prev = m;
+      io[c][i] = (float)(g * 0.5 * (shift_row(shift_a, 4, d->m[2], a * wa) + shift_row(shift_b, 3, d->m[3], b * wb)));
     }
-    if (c) s->ph = ph;
+    s->t++;
   }
 }
 const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N, shift_start, shift_set, shift_run, 0 };

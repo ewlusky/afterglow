@@ -81,8 +81,6 @@ double rk_pos_of(const rk_ctl *c, double nat);      /* where a natural value sta
 double rk_nat_of(const rk_ctl *c, double pos);
 int rk_text_value(const rk_ctl *c, const char *s, const char *e, float *out);   /* 1 = read */
 const rk_fx *rk_kind(int i);
-/* x, and x a quarter turn ahead, from two rows of all-passes (rack_mod.c); m is 33 doubles of memory, silent at first */
-void rk_quarter_turn(double *m, double x, double *same, double *ahead);
 #define RK_KINDS 29
 
 /* the kinds (each in its family's file) */
