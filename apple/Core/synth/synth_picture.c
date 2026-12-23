@@ -1,0 +1,174 @@
+/* SynthCore - what a sound looks like (include/synth_picture.h). SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+#include "include/synth_picture.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define NB SYNTH_PICTURE_BANDS
+#define NT SYNTH_PICTURE_TIMES
+#define SIZE SYNTH_PICTURE_SIZE
+#define RATE 32000                     /* 13 kHz is the highest band's end */
+#define LONG_N 4096                    /* the window: 128 ms, so that low tones part from each other ... */
+#define SHORT_N 1024                   /* ... and 32 ms for the first moments, where the strike is */
+#define SHORT_UNTIL 0.12f
+#define PLAYED (3 * RATE)
+#define HELD 1.4f
+#define BLOCK 128
+#define SILENT -70.0f                  /* dB */
+#define PI_F 3.14159265358979f
+
+static int seven(float x) { return x <= 0.0f ? 0 : x >= 1.0f ? 127 : (int)(127.0f * x + 0.5f); }
+
+static void play(synth *s, const synth_hand *h, float *l, float *r)
+{
+  float skip[BLOCK];
+  const int ch = 1, key = h->key;
+  synth_midi(s, 0xB0, 1, seven(h->wheel));
+  for (int i = 0; i < 12; i++) synth_render(s, skip, skip, BLOCK);       /* (what glides gets there first) */
+  synth_midi(s, 0xD0 | ch, 0, 0);
+  synth_midi(s, 0xB0 | ch, 74, 64);
+  synth_midi(s, 0xE0 | ch, 0, 64);
+  synth_midi(s, 0x90 | ch, key, seven(h->strike) < 1 ? 1 : seven(h->strike));
+  int down = 1;
+  for (int a = 0; a < PLAYED; a += BLOCK) {
+    const float t = (float)a / RATE, u = t < 0.08f ? 0.0f : t < 0.45f ? (t - 0.08f) / 0.37f : 1.0f;
+    if (down && t >= HELD) {
+      synth_midi(s, 0x80 | ch, key, seven(h->lift));
+      down = 0;
+    }
+    if (down) {
+      const int bend = 8192 + (int)(h->bend * u * 8191.0f / 48.0f), q = bend < 0 ? 0 : bend > 16383 ? 16383 : bend;
+      synth_midi(s, 0xD0 | ch, seven(h->press * u), 0);
+      synth_midi(s, 0xB0 | ch, 74, seven(0.5f + (h->slide - 0.5f) * u));
+      synth_midi(s, 0xE0 | ch, q & 127, q >> 7);
+    }
+    synth_render(s, l + a, r + a, BLOCK);
+  }
+}
+
+/* in place, n a power of two; the left ear in re, the right in im: two real signals for one transform */
+static void transform(float *re, float *im, int n, const float *c, const float *s)
+{
+  for (int i = 1, j = 0; i < n; i++) {
+    int b = n >> 1;
+    for (; j & b; b >>= 1) j ^= b;
+    j ^= b;
+    if (i < j) {
+      float t = re[i]; re[i] = re[j]; re[j] = t;
+      t = im[i]; im[i] = im[j]; im[j] = t;
+    }
+  }
+  for (int len = 2; len <= n; len <<= 1) {
+    const int half = len >> 1, step = LONG_N / len;
+    for (int i = 0; i < n; i += len) {
+      for (int k = 0; k < half; k++) {
+        const int a = i + k, b = a + half;
+        const float wr = c[k * step], wi = -s[k * step], xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi;
+        re[a] += xr; im[a] += xi;
+      }
+    }
+  }
+}
+
+typedef struct room {
+  float l[PLAYED + LONG_N], r[PLAYED + LONG_N];
+  float re[LONG_N], im[LONG_N], c[LONG_N / 2], s[LONG_N / 2];
+} room;
+
+static void read(room *m, float *db)
+{
+  float edge[NB + 1], mid[NB];
+  for (int b = 0; b <= NB; b++) edge[b] = 55.0f * powf(13000.0f / 55.0f, (float)b / NB);
+  for (int b = 0; b < NB; b++) mid[b] = sqrtf(edge[b] * edge[b + 1]);
+  for (int i = 0; i < LONG_N / 2; i++) {
+    m->c[i] = cosf(2.0f * PI_F * (float)i / LONG_N);
+    m->s[i] = sinf(2.0f * PI_F * (float)i / LONG_N);
+  }
+  for (int time = 0; time < NT; time++) {
+    const float t = 2.6f * powf((float)time / (NT - 1), 1.8f);
+    const int n = t > SHORT_UNTIL ? LONG_N : SHORT_N, a = (int)(t * RATE);
+    for (int i = 0; i < n; i++) {
+      const float w = 0.5f - 0.5f * cosf(2.0f * PI_F * (float)i / (float)(n - 1));
+      m->re[i] = m->l[a + i] * w;
+      m->im[i] = m->r[a + i] * w;
+    }
+    transform(m->re, m->im, n, m->c, m->s);
+    float sum[2][NB] = { { 0 } }, near[2][NB] = { { 0 } }, off[NB];
+    int got[NB] = { 0 };
+    for (int b = 0; b < NB; b++) off[b] = 1e9f;
+    const float scale = 16.0f / ((float)n * (float)n);
+    for (int k = 1, b = 0; k <= n / 2; k++) {
+      const int j = (n - k) & (n - 1);
+      const float f = (float)k * RATE / (float)n;
+      const float lr = 0.5f * (m->re[k] + m->re[j]), li = 0.5f * (m->im[k] - m->im[j]);
+      const float rr = 0.5f * (m->im[k] + m->im[j]), ri = 0.5f * (m->re[j] - m->re[k]);
+      const float e[2] = { (lr * lr + li * li) * scale, (rr * rr + ri * ri) * scale };
+      while (b < NB && f >= edge[b + 1]) b++;
+      if (b < NB && f >= edge[b]) {
+        sum[0][b] += e[0];
+        sum[1][b] += e[1];
+        got[b]++;
+      }
+      /* (the lowest bands are narrower than the short window tells apart: they take what lies nearest) */
+      for (int q = 0; q < NB / 2; q++) {
+        const float d = fabsf(f - mid[q]);
+        if (d < off[q]) { off[q] = d; near[0][q] = e[0]; near[1][q] = e[1]; }
+      }
+    }
+    for (int ear = 0; ear < 2; ear++) for (int b = 0; b < NB; b++) {
+      const float lift = 14.0f * (float)b / (NB - 1);                     /* (high tones carry less and are heard as well) */
+      db[(ear * NB + b) * NT + time] = 10.0f * log10f((got[b] ? sum[ear][b] : near[ear][b]) + 1e-14f) + lift;
+    }
+  }
+}
+
+int synth_picture(const float *values, const synth_route *routes, const synth_hand *hand, float *db)
+{
+  room *m = calloc(1, sizeof *m);
+  synth *s = m ? synth_new(RATE) : 0;
+  if (s) {
+    synth_set_patch(s, values, routes);
+    play(s, hand, m->l, m->r);
+    read(m, db);
+  }
+  synth_free(s);
+  free(m);
+  return s != 0;
+}
+
+static int by_size(const void *a, const void *b)
+{
+  const float x = *(const float *)a, y = *(const float *)b;
+  return (x > y) - (x < y);
+}
+
+static float at_share(float *v, int n, float share)           /* of n values, the one that so many are under */
+{
+  qsort(v, (size_t)n, sizeof *v, by_size);
+  const float p = share * (float)(n - 1);
+  const int i = (int)p;
+  return i + 1 < n ? v[i] + (v[i + 1] - v[i]) * (p - (float)i) : v[n - 1];
+}
+
+static float within(float x, float most) { return x < 0.0f ? 0.0f : x > most ? most : x; }
+
+void synth_picture_ink(const float *db, const float *against, float *ink)
+{
+  const int own = db == against;
+  float v[SIZE];
+  memcpy(v, against, sizeof v);
+  float top = at_share(v, SIZE, 0.997f);
+  if (top < SILENT) top = SILENT;                              /* (what nobody hears is no picture) */
+  int n = 0;
+  for (int i = 0; i < SIZE; i++) {
+    const float a = within((against[i] - top + 48.0f) / 48.0f, 1.0f);
+    if (a > 0.08f) v[n++] = a;
+  }
+  const float strong = n ? at_share(v, n, 0.85f) : 1.0f, k = 0.92f / strong < 1.7f ? 0.92f / strong : 1.7f;
+  for (int i = 0; i < SIZE; i++) v[i] = within(within((db[i] - top + 48.0f) / 48.0f, own ? 1.0f : 1.3f) * k, own ? 1.0f : 1.15f);
+  for (int row = 0; row < 2 * NB; row++) for (int t = 0; t < NT; t++) {
+    const float *a = v + row * NT;
+    ink[row * NT + t] = 0.25f * a[t ? t - 1 : t] + 0.5f * a[t] + 0.25f * a[t < NT - 1 ? t + 1 : t];
+  }
+}

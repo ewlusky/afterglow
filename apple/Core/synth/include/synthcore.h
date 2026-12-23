@@ -133,7 +133,8 @@ void synth_control(synth *s, int ch, int cc, int v);          /* any other contr
 void synth_midi(synth *s, int status, int d1, int d2);        /* a MIDI 1.0 message: one of the above */
 /* a host's automation: the parameter goes to v in a straight line over so many frames (0: at once) */
 void synth_ramp(synth *s, uint32_t id, float v, int32_t frames);
-/* the host's tempo in beats a minute, 10 to 1000 (120 until it says so), for echoes that keep time */
+/* the host's tempo in beats a minute, 10 to 1000 (120 until it says so), for echoes that keep time. Where there is no
+   host, any thread may say it */
 void synth_tempo(synth *s, double bpm);
 void synth_render(synth *s, float *left, float *right, int32_t frames);
 
@@ -144,6 +145,7 @@ typedef struct synth_stats {
   uint64_t cut;                        /* notes that were cut off with no fade (over eight stolen within 3 ms) */
   int32_t voices;                      /* sounding now */
   float peak;                          /* the loudest sample since the last synth_stats_read */
+  float tempo;                         /* beats a minute, as synth_tempo said last */
 } synth_stats;
 void synth_stats_read(synth *s, synth_stats *out);
 
