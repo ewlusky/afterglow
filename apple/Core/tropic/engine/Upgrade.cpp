@@ -300,6 +300,28 @@ std::string compatibilityId(std::string_view version, std::string_view id)
         {"Chorus Wet", "Chorus Dry / Wet"},
         {"Chorus Width", "Chorus Stereo Width"},
     }};
+    // tropic: older names Studio Player renames too, which the tables here leave out (fixes.py, "older effect names")
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 19> olderEffectSettings {{
+        {"Bitcrusher Blend", "Bitcrusher Dry / Wet"},
+        {"Delay Left Feedback", "Simple Delay Left Feedback"},
+        {"Delay Left Wet", "Simple Delay Left Wet"},
+        {"Delay Right Feedback", "Simple Delay Right Feedback"},
+        {"Delay Right Wet", "Simple Delay Right Wet"},
+        {"Flanger Mix", "Flanger Dry / Wet"},
+        {"Flanger Spread", "Flanger Stereo Width"},
+        {"Phaser Mix", "Phaser Dry / Wet"},
+        {"Granular Delay Density", "Grain Delay Density"},
+        {"Granular Delay Detune", "Grain Delay Detune"},
+        {"Granular Delay Dry", "Grain Delay Dry"},
+        {"Granular Delay Feedback", "Grain Delay Feedback"},
+        {"Granular Delay Pitch", "Grain Delay Pitch"},
+        {"Granular Delay Rate", "Grain Delay Rate"},
+        {"Granular Delay Spread", "Grain Delay Spread"},
+        {"Granular Delay Tilt", "Grain Delay Tilt"},
+        {"Granular Delay Time", "Grain Delay Time"},
+        {"Granular Delay Wet", "Grain Delay Wet"},
+        {"Granular Delay Width", "Grain Delay Width"},
+    }};
     static constexpr std::array<std::pair<std::string_view, std::string_view>, 12> delaySettings {{
         {"Delay2 Drive", "Model Delay Drive"},
         {"Delay2 Feedback", "Model Delay Feedback"},
@@ -392,6 +414,8 @@ std::string compatibilityId(std::string_view version, std::string_view id)
             if (auto current = select(bigReverbSettings); !current.empty())
                 return current;
             if (auto current = select(compressorSettings); !current.empty())
+                return current;
+            if (auto current = select(olderEffectSettings); !current.empty())   // tropic: as above
                 return current;
         }
     }
