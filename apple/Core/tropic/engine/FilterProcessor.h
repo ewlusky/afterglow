@@ -26,8 +26,9 @@ struct FilterConfig
     double combMix = 0.0;
     double combFeedback = 0.0;
     // Equator2 Filter 1 uses a linear delay and adds the return to the input.
+    // tropic: so do Filter 2 and the sources' own filters (fixes.py, "comb: the second filter's and the sources' as
+    // the first's")
     bool additiveComb = false;
-    bool squaredComb = false;   // tropic: Filter 2 and the sources' filters: the same comb, its delay on Comb Delay squared
     double waveshaperBias = 0.0;
     double waveshaperLevel = 1.0;
     // The runtime supplies the normalized preset control alongside its converted base gain.

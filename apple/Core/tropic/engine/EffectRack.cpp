@@ -2871,7 +2871,8 @@ struct RackFilter
                 : type == FilterType::HP12 ? Mode::HPF12 : Mode::HPF24);
             ladder->setResonance (static_cast<float> (resonance));
             ladder->setDrive (static_cast<float> (1.2 + 8.8 * unit (config.drive, 0.0)));
-            ladder->setCutoffFrequencyHz (static_cast<float> (1.5244 * hz));
+            // tropic: at the cutoff it shows, as Studio's (fixes.py, "the filter effect's ladder at the cutoff it shows")
+            ladder->setCutoffFrequencyHz (static_cast<float> (hz));
             ladder->reset();
             ladder->updateSmoothers();
         }
@@ -2987,8 +2988,7 @@ struct RackFilter
         resonance = unit (resonance, 0.0);
         if (ladder)
         {
-            ladder->setCutoffFrequencyHz (static_cast<float> (
-                1.5244 * hz));
+            ladder->setCutoffFrequencyHz (static_cast<float> (hz));   // tropic: as when it starts
             ladder->setResonance (static_cast<float> (resonance));
         }
         else if (config.type >= FilterType::SvLP12 && config.type <= FilterType::SvHP12)

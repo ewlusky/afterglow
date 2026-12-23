@@ -205,11 +205,8 @@ struct FilterProcessor::State
                 ? bounded (config.combDelaySeconds, 0.0002, 0.02, 0.0101)
                 : bounded (config.combDelaySeconds, 0.0005, 0.05, 0.005);
             delay.resize (static_cast<std::size_t> (std::ceil (rate * (additiveComb ? 0.02 : 0.05))) + 2);
-            squaredComb = additiveComb && config.squaredComb;   // tropic
             baseCombDelay = additiveComb ? (seconds - 0.0002) / 0.0198
                                          : std::log (seconds / 0.0005) / std::log (100.0);
-            if (squaredComb)
-                baseCombDelay = std::sqrt (std::max (0.0, baseCombDelay));
             setCombDelay (seconds);
             baseCombMix = bounded (config.combMix, -1.0, 1.0, 0.0);
             combMix = baseCombMix;
@@ -394,8 +391,7 @@ struct FilterProcessor::State
             return;
         combDelayOffset = bounded (offset, -1.0, 1.0, 0.0);
         const auto value = std::clamp (baseCombDelay + combDelayOffset, 0.0, 1.0);
-        setCombDelay (additiveComb ? 0.0002 + 0.0198 * (squaredComb ? value * value : value)   // tropic
-                                   : 0.0005 * std::pow (100.0, value));
+        setCombDelay (additiveComb ? 0.0002 + 0.0198 * value : 0.0005 * std::pow (100.0, value));
         if (! additiveComb)
             validFrames = std::min (validFrames, delayFrames);
     }
@@ -672,7 +668,7 @@ private:
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, biasOutput = 0.0, level = 1.0;
     double ceiling = 1.0;   // tropic: fixes.py, "the ladders' drive clips lower as it rises"
-    bool additiveComb = false, squaredComb = false;   // tropic
+    bool additiveComb = false;
     double delayFraction = 0.0, combAllpass = 0.0, combMix = 0.0, feedback = 0.0;
     std::size_t delayFrames = 0, write = 0, validFrames = 0;
     std::size_t startupFrames = 0;
