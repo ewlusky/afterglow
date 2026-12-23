@@ -32,7 +32,8 @@ enum { S_CONST, S_PERF1, S_PERF2, S_PERF3, S_PERFX, S_PERFY, S_MODENV, S_AMPENV,
        S_MNPRESS, S_MNBEND, S_MODWHEEL, S_EXPR, S_BREATH, S_PITCH, S_KEYZONE1, S_KEYZONE2, S_SCALENOTE, S_RAND1, S_RAND2, S_MRAND1, S_MRAND2,
        S_VMRAND1, S_VMRAND2, S_NOISE1, S_NOISE2, S_DRIFT, S_VOICE1, S_VOICE2, S_UNISON1, S_UNISON2, S_ALT1, S_ALT2, S_PHASE1, S_PHASE2,
        S_CURVE1, S_CURVE2, S_EUCLIDX, S_EUCLIDY, S_EUCLIDR, S_EUCLIDA, S_PLGATE, S_PLONGATE, S_PLTRIG, S_MNGATE, S_MNTRIG, S_SONGGATE, S_COUNT };
-enum { F_RAW, F_UNI, F_BI, F_INV };          /* as it is; a two-sided source made one-sided; kept two-sided; turned over (1 - x) */
+enum { F_RAW, F_UNI, F_BI, F_INV, F_TWO };   /* as it is; a two-sided source made one-sided; kept two-sided; turned over (1 - x);
+                                               a one-sided source made two-sided (2x - 1) */
 typedef struct { unsigned char id, form; float k; } so_src;
 
 #define SO_SLOTS 16

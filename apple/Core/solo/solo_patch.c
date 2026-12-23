@@ -112,7 +112,7 @@ static const struct { const char *name; unsigned char id, form; } SRC[] = {
   { "ModEnv+", S_MODENV, F_RAW }, { "ModEnv-", S_MODENV, F_INV }, { "AmpEnv+", S_AMPENV, F_RAW }, { "AmpEnv-", S_AMPENV, F_INV },
   { "Lfo+", S_LFO, F_UNI }, { "Lfo\xc2\xb1", S_LFO, F_BI }, { "LfoSub", S_LFOSUB, F_BI }, { "LfoSubUni", S_LFOSUB, F_UNI }, { "Lfo+Sub", S_LFOBOTH, F_BI },
   { "LfoGate+", S_LFOGATE, F_RAW }, { "Ramp+", S_RAMP, F_RAW }, { "Ramp-", S_RAMP, F_INV }, { "RampTrans", S_RAMPTRANS, F_RAW },
-  { "StepSeq+", S_STEPSEQ, F_RAW }, { "StepSeq\xc2\xb1", S_STEPSEQ, F_BI },
+  { "StepSeq+", S_STEPSEQ, F_RAW }, { "StepSeq\xc2\xb1", S_STEPSEQ, F_TWO },   /* LAW StepSeq±: the lane two-sided, 0.5 is 0 (a pan slot on it, steps all 0.5: centred) */
   { "PlStrikeCurve", S_STRIKEC, F_RAW }, { "PlPressCurve", S_PRESSC, F_RAW }, { "PlSlideCurve", S_SLIDEC, F_RAW }, { "PlGlideCurve", S_GLIDEC, F_RAW },
   { "PlLiftCurve", S_LIFTC, F_RAW }, { "OnVel+", S_ONVEL, F_RAW }, { "OffVel+", S_OFFVEL, F_RAW }, { "PlBend+", S_PLBEND, F_RAW },
   { "PlSlide+", S_PLSLIDE, F_RAW }, { "PlSlideAbs+", S_PLSLIDEABS, F_RAW }, { "PlSlideAbsOn+", S_PLSLIDEABSON, F_RAW }, { "Press+", S_PRESS, F_RAW },

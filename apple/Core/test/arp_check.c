@@ -115,9 +115,10 @@ int main(void) {
     band_arp_run(&a, &s, .11, ev, 16); v[2] = band_arp_lane(&a); band_arp_run(&a, &s, .13, ev, 16); v[3] = band_arp_lane(&a);
     snprintf(why, sizeof why, "lane %.3f %.3f %.3f %.3f at 0.06 0.19 0.30 0.43 s, wanted 0.2 0.5 0.8 0.2", v[0], v[1], v[2], v[3]);
     check("the lane runs with no keys and starts again after its length", fabs(v[0] - .2) < 1e-6 && fabs(v[1] - .5) < 1e-6 && fabs(v[2] - .8) < 1e-6 && fabs(v[3] - .2) < 1e-6, why);
-    s.slew = .5; band_arp_init(&a, 1); band_arp_run(&a, &s, .15625 + LATE, ev, 16); v[0] = band_arp_lane(&a); band_arp_run(&a, &s, .05, ev, 16); v[1] = band_arp_lane(&a);
-    snprintf(why, sizeof why, "lane %.4f at 0.15625 s and %.4f at 0.20625 s, wanted 0.35 and 0.5", v[0], v[1]);
-    check("slew 0.5 glides in a straight line over half a step", fabs(v[0] - .35) < 1e-4 && fabs(v[1] - .5) < 1e-4, why); }
+    s.slew = .5; band_arp_init(&a, 1); band_arp_run(&a, &s, .140625 + LATE, ev, 16); v[0] = band_arp_lane(&a); band_arp_run(&a, &s, .015625, ev, 16); v[1] = band_arp_lane(&a);
+    band_arp_run(&a, &s, .03, ev, 16); v[2] = band_arp_lane(&a);
+    snprintf(why, sizeof why, "lane %.4f, %.4f, %.4f at 0.140625, 0.15625, 0.18625 s, wanted 0.35, 0.5, 0.5", v[0], v[1], v[2]);
+    check("slew 0.5 glides in a straight line over a quarter of the step", fabs(v[0] - .35) < 1e-4 && fabs(v[1] - .5) < 1e-4 && fabs(v[2] - .5) < 1e-6, why); }
   { s = base(); s.length = 2; s.seq_resets_arp = 1; play(&s, chord, 3, 1.0, 1.0, 1); int k[] = { 60, 64, 60, 64, 60, 64 }; grid(t, 6, .125); starts("Seq Resets Arp: back to the first note at the lane's step 1", k, t, 6, NULL); }
   { s = base(); s.length = 4; s.lane[0] = 0; s.lane[1] = .25f; s.lane[2] = .5f; s.lane[3] = .75f; s.arp_resets_seq = 1; band_arp a; band_arp_init(&a, 1); band_arp_event ev[16]; double v[4];
     band_arp_key(&a, &s, 60, .5, 1); band_arp_key(&a, &s, 64, .5, 1); for (int i = 0; i < 4; i++) { band_arp_run(&a, &s, i ? .125 : .0625, ev, 16); v[i] = band_arp_lane(&a); }
