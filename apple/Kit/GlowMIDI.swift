@@ -1,5 +1,7 @@
 // GlowKit – Core MIDI: every source there is (USB, Bluetooth, the network, other apps) plays the engine, and ROLI's
-// instruments are driven: a Lightpad shows the screen's grid, a LUMI keyboard lights AFTERGLOW's key and scale.
+// instruments are driven: a Lightpad shows a grid of AFTERGLOW's, a LUMI keyboard lights AFTERGLOW's key and scale.
+// An engine of more views than one (a stage) has a driver for a Lightpad in each view after the first, so two
+// Lightpads show two tracks at once; `play` gives an instrument a track of its own.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // What a source sends is handed to the engine on Core MIDI's own thread by C (AU/glow_au.m glow_au_source_in), with
@@ -15,45 +17,19 @@ import GlowAU
 import GlowCore
 
 public final class GlowMIDI {
-  /// What a source is, by its name.
-  public enum Kind: Equatable {
-    /// A ROLI Lightpad: every channel is a finger; it is given AFTERGLOW's grid.
-    case lightpad
-    /// A LUMI keyboard (the ROLI Piano M): its keys' lights follow AFTERGLOW's key, scale and sound.
-    case lumi
-    /// Another of ROLI's surfaces (a Seaboard Block): every channel is a finger; it is left as it is.
-    case surface
-    /// Any other MIDI instrument: channel 1 keys, channels 2 to 16 fingers.
-    case keyboard
-  }
-
-  /// What an instrument's own lights show (Core/include/glow_roli.h GLOW_SHOWS_*).
-  public enum Shows: Int32, Equatable {
-    case nothing = 0
-    /// It is being set up; it plays meanwhile.
-    case wait = 1
-    /// Its lights are AFTERGLOW's.
-    case lit = 2
-    /// It plays, with its own lights.
-    case plays = 3
-  }
-
-  public struct Source: Identifiable, Equatable {
-    public let id: Int32
-    public let name: String
-    public let kind: Kind
-    public let shows: Shows
-    /// A line about it for a person: where its set-up is, what it said of itself.
-    public let detail: String
-    /// Every channel it sends on is a finger.
-    public var isPad: Bool { kind == .lightpad || kind == .surface }
-  }
+  /// What the screens are told of an instrument (GlowSources.swift, where there is no Core MIDI).
+  public typealias Kind = GlowSourceKind
+  public typealias Shows = GlowShows
+  public typealias Source = GlowSource
 
   public private(set) var sources: [Source] = []
   /// Called on the main thread when sources came or went, or what one shows changed.
   public var onChange: (() -> Void)?
   /// Called on the main thread when the Lightpad's side button was tapped: the app's next track.
   public var onSide: (() -> Void)?
+  /// The same, with the Lightpad it was (a stage: REC for the loop of that pad's own track). When this is set and
+  /// the pad is known, `onSide` is not called.
+  public var onSideOf: ((Source) -> Void)?
   /// How many tracks the app has (a new track sweeps onto the Lightpad from the side it came from).
   public var tracks = 4
 
@@ -76,8 +52,11 @@ public final class GlowMIDI {
     var attached = false
     /// The LUMI whose settings are kept already, by its serial.
     var remembered = ""
+    /// The driver Core MIDI names for its device ("" none): says whether it comes by cable or by Bluetooth.
+    let driver: String
 
-    init(endpoint: MIDIEndpointRef, id: Int32, name: String, kind: Kind, context: UnsafeMutablePointer<glow_au_source>, wire: OpaquePointer?, from: Int32, cable: OpaquePointer?) {
+    init(endpoint: MIDIEndpointRef, id: Int32, name: String, kind: Kind, context: UnsafeMutablePointer<glow_au_source>, wire: OpaquePointer?, from: Int32, cable: OpaquePointer?,
+         driver: String) {
       self.endpoint = endpoint
       self.id = id
       self.name = name
@@ -86,6 +65,7 @@ public final class GlowMIDI {
       self.wire = wire
       self.from = from
       self.cable = cable
+      self.driver = driver
     }
   }
 
@@ -94,9 +74,12 @@ public final class GlowMIDI {
   private var inPort: MIDIPortRef = 0
   private var outPort: MIDIPortRef = 0
   private var links: [Link] = []
-  /// The Lightpad's driver (glow_pad: one Lightpad an engine), shared by the cables: the first with a Lightpad has it.
-  private var pad: OpaquePointer?
-  /// The number the last source was given (2 ..< GLOW_SOURCES, the screen has 1): the one longest unused comes next.
+  /// The Lightpads' drivers (glow_pad: one Lightpad a view of the engine), shared by the cables: a cable takes one
+  /// for each Lightpad it finds. An engine of one view has one, in that view, and the pad shows the screen's grid;
+  /// an engine of more has one in every view but the first, which stays the screens' own.
+  private var pads: [OpaquePointer] = []
+  /// The number the last source was given (2 up to the screen's own surfaces, GlowEngine.surfaceSources; the screen
+  /// has 1): the one longest unused comes next.
   private var lastFrom: Int32 = 1
   private var timer: DispatchSourceTimer?
   /// What Core MIDI's thread was given for sources that have gone. It may still be inside a message of one when the
@@ -125,7 +108,10 @@ public final class GlowMIDI {
     inPort = p
     var o: MIDIPortRef = 0
     if MIDIOutputPortCreate(c, "AFTERGLOW out" as CFString, &o) == noErr { outPort = o }
-    pad = glow_pad_new(engine.raw)
+    let views = engine.views > 1 ? Array(1..<engine.views) : [0]
+    for view in views {
+      if let pad = glow_pad_new_at(engine.raw, Int32(view)) { pads.append(pad) }
+    }
     rescan()
   }
 
@@ -137,7 +123,7 @@ public final class GlowMIDI {
       GlowMIDI.release(context: link.context, wire: link.wire)
     }
     for gone in retired { GlowMIDI.release(context: gone.context, wire: gone.wire) }
-    if let pad = pad { glow_pad_free(pad) }
+    for pad in pads { glow_pad_free(pad) }
   }
 
   /// The 10 ms timer runs while an instrument is there to be driven, and only then.
@@ -201,6 +187,11 @@ public final class GlowMIDI {
     let wire: OpaquePointer? = kind != .keyboard ? glow_sx_new() : nil
     let from = nextFrom()
     glow_source(engine.raw, from, 1)
+    // (the number may have been another instrument's, with a track of its own: this one starts on the selected track)
+    glow_source_track(engine.raw, from, -1)
+    // (how long its notes wait is counted under the link it comes over: a cable's apart from Bluetooth's)
+    let driver = GlowMIDI.driver(of: e)
+    engine.source(from, link: GlowMIDI.link(ofDriver: driver))
     let context = UnsafeMutablePointer<glow_au_source>.allocate(capacity: 1)
     context.initialize(to: glow_au_source(g: engine.raw, port: GlowPort.midi.rawValue, from: from, pad: (kind == .lightpad || kind == .surface) ? 1 : 0, sx: wire))
     guard MIDIPortConnectSource(inPort, e, UnsafeMutableRawPointer(context)) == noErr else {
@@ -211,16 +202,48 @@ public final class GlowMIDI {
     var cable: OpaquePointer?
     if wire != nil {
       let named = kind == .lightpad ? GLOW_CABLE_LIGHTPAD : kind == .lumi ? GLOW_CABLE_LUMI : GLOW_CABLE_ROLI
-      cable = glow_cable_new(engine.raw, pad, from, Int32(named))
+      cable = glow_cable_new(engine.raw, pads.first, from, Int32(named))
+      if let cable = cable {
+        for pad in pads.dropFirst() { glow_cable_more(cable, pad) }
+      }
     }
     var uid: Int32 = 0
     MIDIObjectGetIntegerProperty(e, kMIDIPropertyUniqueID, &uid)
-    links.append(Link(endpoint: e, id: uid != 0 ? uid : Int32(truncatingIfNeeded: index + 1), name: name, kind: kind, context: context, wire: wire, from: from, cable: cable))
+    links.append(Link(endpoint: e, id: uid != 0 ? uid : Int32(truncatingIfNeeded: index + 1), name: name, kind: kind, context: context, wire: wire, from: from, cable: cable,
+                      driver: driver))
   }
 
-  /// A number no source has, the one that was given up longest ago. (More than thirty sources at once share the last.)
+  /// The driver that owns a source's device, as Core MIDI names it ("com.apple.AppleMIDIUSBDriver" ...); "" for a
+  /// port that has none (another app's).
+  private static func driver(of endpoint: MIDIEndpointRef) -> String {
+    var s: Unmanaged<CFString>?
+    if MIDIObjectGetStringProperty(endpoint, kMIDIPropertyDriverOwner, &s) == noErr, let s = s {
+      return s.takeRetainedValue() as String
+    }
+    return ""
+  }
+
+  /// What a driver of that name brings its notes over.
+  public static func link(ofDriver driver: String) -> GlowEngine.Link {
+    let d = driver.lowercased()
+    if d.contains("bluetooth") { return .bluetooth }
+    if d.contains("usb") { return .cable }
+    return .other
+  }
+
+  /// Every source with the driver Core MIDI names for it and the link its notes are counted under: for a screen
+  /// that says what the device reports.
+  public var drivers: [String] {
+    links.map { link in
+      let over = GlowMIDI.link(ofDriver: link.driver)
+      return link.name + ": " + (link.driver.isEmpty ? "no driver named" : link.driver) + (over == .cable ? " (cable)" : over == .bluetooth ? " (Bluetooth)" : " (other)")
+    }
+  }
+
+  /// A number no source has, the one that was given up longest ago. (More sources at once than there are numbers
+  /// share the last.)
   private func nextFrom() -> Int32 {
-    let last = Int32(GLOW_SOURCES) - 1
+    let last = GlowEngine.surfaceSources.lowerBound - 1
     for _ in 2...last {
       lastFrom = lastFrom >= last ? 2 : lastFrom + 1
       if !links.contains(where: { $0.from == lastFrom }) { break }
@@ -270,7 +293,7 @@ public final class GlowMIDI {
         _ = glow_au_send(outPort, link.destination, buffer, n)
       }
       let flags = glow_cable_tick(cable, ms, Int32(tracks))
-      if flags & Int32(GLOW_PAD_SIDE) != 0 { onSide?() }
+      if flags & Int32(GLOW_PAD_SIDE) != 0 { sideButton(link, cable) }
       if flags & Int32(GLOW_PAD_CHANGED) != 0 { changed = true }
       if let keys = glow_cable_keys(cable), Int32(glow_keys_state(keys)) == Int32(GLOW_KEYS_ON) {
         let serial = String(cString: glow_keys_serial(keys))
@@ -284,17 +307,24 @@ public final class GlowMIDI {
   }
 
   /// A LUMI keeps what it is given, so what it had when it first linked is kept here: a person's own colours, scale
-  /// and modes can be put back from it.
+  /// and modes, and each mode's switch for its keys' bend and for their pressure, can be put back from it. The
+  /// switches were not looked at at first: a keyboard that was remembered without them gets them added, as this
+  /// link found them (nothing had written one before), and nothing that is kept is ever written over.
   private static func remember(_ keys: OpaquePointer) {
     let serial = String(cString: glow_keys_serial(keys))
     let key = "lumi.found." + serial
-    if serial.isEmpty || UserDefaults.standard.dictionary(forKey: key) != nil { return }
-    var found: [String: Int] = [:]
-    for item in [2, 3, 20, 22, 27, 34, 35, 100, 107, 114, 121] {
+    if serial.isEmpty { return }
+    let settings: [Int] = [2, 3, 20, 22, 27, 34, 35, 100, 107, 114, 121]
+    let switches: [Int] = [102, 103, 109, 110, 116, 117, 123, 124]
+    let before: [String: Any]? = UserDefaults.standard.dictionary(forKey: key)
+    var found: [String: Any] = before ?? [:]
+    let items: [Int] = before == nil ? settings + switches : switches
+    var added = false
+    for item in items where found[String(item)] == nil {
       let v = Int(glow_keys_found(keys, Int32(item)))
-      if v != -1000 { found[String(item)] = v }       // (GLOW_KEYS_UNKNOWN: it did not tell)
+      if v != -1000 { found[String(item)] = v; added = true }   // (GLOW_KEYS_UNKNOWN: it did not tell)
     }
-    if !found.isEmpty { UserDefaults.standard.set(found, forKey: key) }
+    if added { UserDefaults.standard.set(found, forKey: key) }
   }
 
   private func publish() {
@@ -308,72 +338,32 @@ public final class GlowMIDI {
 
   /// The instruments a source stands for: one, or each of the blocks snapped together behind it.
   private static func instruments(on link: Link) -> [Source] {
-    guard let cable = link.cable, link.attached else {
-      let detail = link.kind == .keyboard ? "" : link.destination == 0 ? "no way back to it: its own lights" : ""
-      return [Source(id: link.id, name: link.name, kind: link.kind, shows: .plays, detail: detail)]
-    }
-    let count = glow_cable_blocks(cable)
-    if count == 0 { return [instrument(link, cable, kind: link.kind, id: link.id, name: link.name)] }
-    var found: [Source] = []
-    for i in 0..<count {
-      var block = glow_block()
-      guard glow_cable_block(cable, i, &block) != 0 else { continue }
-      let kind: Kind = block.kind == Int32(GLOW_BLOCK_LIGHTPAD) ? .lightpad : block.kind == Int32(GLOW_BLOCK_LUMI) ? .lumi : .surface
-      let word = kind == .lightpad ? "Lightpad" : kind == .lumi ? "LUMI" : "block"
-      // (the port has the name of the block on the cable, ROLI's list has that one first)
-      let name = i == 0 ? link.name : "\(word) on \(link.name)"
-      found.append(instrument(link, cable, kind: kind, id: i == 0 ? link.id : link.id &+ (block.index &+ 1) &* 7919, name: name))
-    }
-    return found
+    GlowSource.found(on: link.cable, attached: link.attached, wayBack: link.destination != 0, id: link.id, name: link.name, kind: link.kind,
+                     port: link.from)
   }
 
-  private static func instrument(_ link: Link, _ cable: OpaquePointer, kind: Kind, id: Int32, name: String) -> Source {
-    var shows = Shows.plays
-    var detail = ""
-    switch kind {
-    case .lightpad:
-      if let pad = glow_cable_pad(cable) {
-        shows = Shows(rawValue: Int32(glow_pad_shows(pad))) ?? .plays
-        detail = padDetail(pad)
-      } else {
-        detail = "a second Lightpad: its own lights for now"
+  /// A side button on this port was tapped: each Lightpad it was is told of, by the place of its driver on the cable.
+  private func sideButton(_ link: Link, _ cable: OpaquePointer) {
+    guard let told = onSideOf else {
+      onSide?()
+      return
+    }
+    let which = glow_cable_sided(cable)
+    let now = GlowMIDI.instruments(on: link)
+    var known = false
+    for place in 0..<Int32(GLOW_CABLE_PADS) where which & (1 << place) != 0 {
+      if let source = GlowSource.sided(now, port: link.from, cable: cable, place: place) {
+        known = true
+        told(source)
       }
-    case .lumi:
-      if let keys = glow_cable_keys(cable) {
-        shows = Shows(rawValue: Int32(glow_keys_shows(keys))) ?? .plays
-        detail = keysDetail(keys)
-      }
-    case .surface:
-      detail = "every channel a finger"
-    case .keyboard:
-      break
     }
-    return Source(id: id, name: name, kind: kind, shows: shows, detail: detail)
+    if !known { onSide?() }
   }
 
-  private static func padDetail(_ pad: OpaquePointer) -> String {
-    let words = ["off", "setting it up", "asking for its memory", "loading our grid", "saying hello", "our grid", "it took no program of ours"]
-    let state = Int(glow_pad_state(pad))
-    var text = state >= 0 && state < words.count ? words[state] : "?"
-    if state == Int(GLOW_PAD_ON) {
-      text += " (program \(glow_pad_info(pad, Int32(GPAD_VERSION))), \(glow_pad_info(pad, Int32(GPAD_PACKETS))) packets)"
-    }
-    return text
-  }
-
-  private static func keysDetail(_ keys: OpaquePointer) -> String {
-    let state = Int32(glow_keys_state(keys))
-    if state == Int32(GLOW_KEYS_ASKING) { return "asking what it is" }
-    if state == Int32(GLOW_KEYS_SILENT) { return "it answers nothing: its own lights" }
-    let serial = String(cString: glow_keys_serial(keys))
-    if state == Int32(GLOW_KEYS_OTHER) { return "not a LUMI (\(serial.prefix(3))): left as it is" }
-    var text = String(serial.prefix(3))
-    let version = String(cString: glow_keys_version(keys))
-    if !version.isEmpty { text += " " + version }
-    let battery = Int(glow_keys_info(keys, Int32(GLOW_KEYS_BATTERY)))
-    if battery >= 0 { text += ", battery \(battery * 100 / 31)%" }
-    if state == Int32(GLOW_KEYS_READING) { return text + ", reading its settings" }
-    return text + ", \(glow_keys_info(keys, Int32(GLOW_KEYS_WRITTEN))) settings written"
+  /// An instrument plays `track` from now on, whichever track is selected, and shows it on its own lights; nil: the
+  /// selected track again (`selected` says which that is). GlowStage's `seat` is given this.
+  public func play(_ source: Source, track: Int?, selected: Int) {
+    GlowSource.play(source, track: track, selected: selected, engine: engine.raw, cable: links.first { $0.from == source.port }?.cable)
   }
 
   /// The destination that belongs to a source: the one of its own device, else one of the same name.

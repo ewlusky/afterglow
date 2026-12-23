@@ -42,6 +42,10 @@ void rack_tempo(rack *r, double bpm);
  * whole number of its own lengths. */
 void rack_song(rack *r, double beat);
 void rack_reset(rack *r);                          /* every tail cut, every place as after a load, the song at 0 */
+/* Some of the original's effects work in blocks that its host's buffers (512 frames of 44.1 kHz) cut short, counted
+ * from the start. A renderer that, as the lab did, asks for a silent lead-in and then for the take in a second call
+ * says so here, at the frame where the second call begins; a host that just plays has nothing to say. */
+void rack_host_buffers(rack *r);
 void rack_set(rack *r, const rack_ctl *c);
 /* a = what goes into chain A, b = what the synth sends past chain A (TRIO's bus B; NULL for none). At the rate given
  * to rack_new. out may be a. */

@@ -76,6 +76,7 @@ typedef struct {
   struct { int id; int32_t v; } sets[2048]; int sets_n;
   int asks, packets, pings, topos;
   int index;                           /* the number its messages carry */
+  char serial[17];
   char bad[256];
   outq_t out;
 } fpad;
@@ -86,6 +87,7 @@ static void fp_init(fpad *p, const uint8_t *program, int n)
   static const int16_t C[][2] = { { 2, 1 }, { 0, 1 }, { 1, 1 }, { 3, 48 }, { 6, 74 }, { 7, 2 }, { 20, 4 }, { 22, 0 }, { 23, 0 }, { 5, 0 }, { 4, 0 } };
   memset(p, 0, sizeof *p);
   p->program = program; p->program_n = n; p->version = 5; p->index = 1;
+  strcpy(p->serial, "LPMTESTPAD000001");
   for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { p->cfg[C[i][0]] = C[i][1]; p->has[C[i][0]] = 1; }
 }
 static void fp_ack(fpad *p, int pk) { wb_t w; dev_begin(&w, p->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)pk, 10); dev_end(&p->out, p->index, &w); }
@@ -128,7 +130,7 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
     else if (cmd == 1) {                            /* what are you? (a real one tells, asked on block 0) */
       p->topos++;
       wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, 1, 7); wput(&w, 0, 8);
-      for (const char *c = "LPMTESTPAD000001"; *c; c++) wput(&w, (uint32_t)*c, 7);
+      for (const char *c = p->serial; *c; c++) wput(&w, (uint32_t)*c, 7);
       wput(&w, (uint32_t)p->index, 7); wput(&w, 20, 5); wput(&w, 0, 1); dev_end(&p->out, p->index, &w);
     }
     else fp_bad(p, cmd == 5 ? "its program saved as its default" : "a command it must never get");
@@ -184,6 +186,7 @@ typedef struct {
   int index; char serial[17]; const char *version;
   int32_t cfg[256]; uint8_t has[256];
   int silent, no_sync, no_end, no_ask, clamp_bend, with_pad_first;
+  int long_sync, no_touch, fixed_touch; /* its sync tells all it has; it has no switches for its modes' bend and pressure; it has them and will not change one */
   uint32_t now;
   struct { int id; int32_t v; } sets[2048]; int sets_n;
   int asks, syncs, topos;
@@ -196,17 +199,26 @@ typedef struct {
 } fkeys;
 static void fk_bad(fkeys *k, const char *what) { if (strlen(k->bad) + strlen(what) + 3 < sizeof k->bad) { if (k->bad[0]) strcat(k->bad, ", "); strcat(k->bad, what); } }
 /* Evan's ROLI Piano M as `pianom.py info` found it: MPE, bend 48, 15 channels, Japanese in C, mode 1 with the User
-   scheme and his two colours, modes 2-4 Pro, Rainbow, Stage, brightness 100 */
+   scheme and his two colours, modes 2-4 Pro, Rainbow, Stage, brightness 100. Every mode's bend and pressure are on
+   here; on 17 December his keyboard told most of them off, which fk_touch_17 sets for the tests that are about them. */
 static void fk_init(fkeys *k, int index)
 {
   static const int32_t C[][2] = { { 0, 2 }, { 1, 16 }, { 2, 1 }, { 3, 48 }, { 4, 0 }, { 5, 0 }, { 9, 15 }, { 10, 100 }, { 13, 64 }, { 14, 64 },
     { 15, 0 }, { 16, 127 }, { 20, 0 }, { 22, 15 }, { 24, 0 }, { 27, 0 }, { 30, 1 }, { 32, 1 }, { 34, (int32_t)0xFFDB1EF0 }, { 35, (int32_t)0xFF18F046 },
-    { 36, 100 }, { 40, 0 }, { 100, 1 }, { 102, 1 }, { 103, 1 }, { 107, 0 }, { 109, 1 }, { 110, 1 }, { 114, 4 }, { 116, 1 }, { 117, 1 },
-    { 121, 3 }, { 123, 1 } };
+    { 36, 100 }, { 40, 0 }, { 41, 1 }, { 100, 1 }, { 102, 1 }, { 103, 1 }, { 107, 0 }, { 109, 1 }, { 110, 1 }, { 114, 4 }, { 116, 1 }, { 117, 1 },
+    { 121, 3 }, { 123, 1 }, { 124, 1 } };
   memset(k, 0, sizeof *k);
   k->index = index; strcpy(k->serial, "LKBTESTKEYS00001"); k->version = "1.3.9";
   for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { k->cfg[C[i][0]] = C[i][1]; k->has[C[i][0]] = 1; }
 }
+/* its modes' switches as the real one told them in its sync on 17 December 2026 (rolitap play, firmware 1.3.9): the
+   keys' bend on in mode 4 alone, their pressure in modes 1 and 2 */
+static void fk_touch_17(fkeys *k)
+{
+  static const uint8_t T[4][2] = { { 0, 1 }, { 0, 1 }, { 0, 0 }, { 1, 0 } };
+  for (int m = 0; m < 4; m++) for (int j = 0; j < 2; j++) k->cfg[102 + 7 * m + j] = T[m][j];
+}
+static int fk_is_touch(int id) { return id >= 102 && id <= 124 && (id - 102) % 7 <= 1; }
 static void fk_device(wb_t *w, const char *serial, int index, int battery, int charging)
 {
   for (int i = 0; i < 16; i++) wput(w, (uint32_t)serial[i], 7);
@@ -277,25 +289,34 @@ static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
   const int cmd = (int)rget(&r, 4);
   if (cmd == 0) {
     const int id = (int)rget(&r, 8); int32_t v = (int32_t)rget(&r, 32);
+    static const uint8_t OURS[] = { 2, 3, 20, 22, 27, 34, 35, 100, 107, 114, 121 };   /* what AFTERGLOW keeps on a LUMI, and nothing else */
+    int ours = fk_is_touch(id) && (v == 0 || v == 1);
+    for (unsigned i = 0; i < sizeof OURS; i++) ours |= id == OURS[i];
     if (id == 5 || id == 4 || id == 23 || id == 6 || id == 7 || id == 0 || id == 1 || (id >= 10 && id <= 15)) fk_bad(k, "a Lightpad's setting");
+    else if (!ours) fk_bad(k, fk_is_touch(id) ? "a mode's switch set to neither on nor off" : "a setting AFTERGLOW does not keep on it");
     if (id == 3 && k->clamp_bend && v > 48) v = 48;
+    if (k->fixed_touch && fk_is_touch(id)) v = k->cfg[id];
     k->cfg[id] = v; k->has[id] = 1;
     if (k->sets_n < 2048) { k->sets[k->sets_n].id = id; k->sets[k->sets_n].v = v; k->sets_n++; }
   } else if (cmd == 1) {
     rget(&r, 32); const int id = (int)rget(&r, 8); k->asks++;
-    if (k->no_ask) return;
+    if (k->no_ask || (k->no_touch && fk_is_touch(id))) return;
     wb_t w; dev_begin(&w, now); fk_config(k, &w, id); dev_end(&k->out, k->index, &w);
   } else if (cmd == 2) {
     /* What it tells of itself, as Evan's did on 17 December 2026 (tools/rolitap.c): a reset, ten settings in this
        order, five a packet, and the end in a packet of its own. Its mode, its modes' colour schemes, its bend range
-       and its brightness are not among them: each is told when asked for. */
+       and its brightness are not among them: each is told when asked for. A quarter of an hour later the same keyboard
+       told thirty-two, in the order of LONG, five a packet (long_sync). */
     static const uint8_t TOLD[10] = { 2, 4, 9, 40, 22, 24, 27, 34, 35, 32 };
+    static const uint8_t LONG[32] = { 2, 3, 4, 5, 9, 40, 41, 10, 13, 14, 15, 16, 20, 22, 27, 34, 35, 36, 30, 32, 100, 102, 103, 107, 109, 110, 114, 116,
+                                      117, 121, 123, 124 };
+    const uint8_t *told = k->long_sync ? LONG : TOLD; const int told_n = k->long_sync ? 32 : 10;
     k->syncs++;
     if (k->no_sync) return;
     wb_t w; dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 9, 4);
-    for (int i = 0; i < 10; i++) {
-      if (k->has[TOLD[i]]) fk_config(k, &w, TOLD[i]);
-      if (i == 4) { dev_end(&k->out, k->index, &w); dev_begin(&w, now); }
+    for (int i = 0; i < told_n; i++) {
+      if (k->has[told[i]] && !(k->no_touch && fk_is_touch(told[i]))) fk_config(k, &w, told[i]);
+      if (i % 5 == 4 && i + 1 < told_n) { dev_end(&k->out, k->index, &w); dev_begin(&w, now); }
     }
     dev_end(&k->out, k->index, &w);
     if (!k->no_end) { dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 7, 4); dev_end(&k->out, k->index, &w); }
@@ -310,18 +331,31 @@ static void fk_mode_button(fkeys *k)
 }
 /* ---- blocks snapped together on one cable ---------------------------------------------------------------------------- */
 /* A message with block 0's number, or the first block's own, is for the block on the cable; the others get theirs by
-   their number, and answer through it with their number. What is there is told when asked for, and when it changes. */
-typedef struct { fpad *pad; fkeys *keys; int keys_first, no_topology, seaboard, asked, wrong; outq_t out; } fchain;
+   their number, and answer through it with their number. What is there is told when asked for, and when it changes.
+   A second Lightpad may be snapped on (pad2). Where a Lightpad is by the keyboard is told as ROLI's blocks tell it
+   (pad_side, pad2_side: -1 its right edge on the keyboard's left one, 1 its left edge on the keyboard's right one; a
+   connector is counted clockwise from a block's top left corner); 0: a link that says nothing a host can read. */
+typedef struct { fpad *pad; fkeys *keys; int keys_first, no_topology, seaboard, asked, wrong; fpad *pad2; int pad_side, pad2_side; outq_t out; } fchain;
+static void fc_link(wb_t *w, const fpad *p, const fkeys *k, int side)
+{
+  if (!side || !k) { wput(w, 0x123456u, 24); return; }
+  if (side < 0) { wput(w, (uint32_t)p->index, 7); wput(w, 2, 5); wput(w, (uint32_t)k->index, 7); wput(w, 0, 5); }
+  else { wput(w, (uint32_t)k->index, 7); wput(w, 6, 5); wput(w, (uint32_t)p->index, 7); wput(w, 7, 5); }
+}
 static void fc_topology(fchain *c, uint32_t now)
 {
-  const int np = c->pad != 0, nk = c->keys != 0, ns = c->seaboard != 0, nd = np + nk + ns;
+  const int np = c->pad != 0, nk = c->keys != 0, ns = c->seaboard != 0, n2 = c->pad2 != 0, nd = np + nk + ns + n2;
   wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, (uint32_t)nd, 7); wput(&w, (uint32_t)(nd ? nd - 1 : 0), 8);
   for (int i = 0; i < 2; i++) {
     if (nk && i == !c->keys_first) fk_device(&w, c->keys->serial, c->keys->index, 31, 1);
-    if (np && i == c->keys_first) fk_device(&w, "LPMTESTPAD000001", c->pad->index, 20, 0);
+    if (np && i == c->keys_first) fk_device(&w, c->pad->serial, c->pad->index, 20, 0);
   }
+  if (n2) fk_device(&w, c->pad2->serial, c->pad2->index, 25, 0);
   if (ns) fk_device(&w, "SBBTESTSEAB00001", 9, 12, 0);
-  for (int i = 1; i < nd; i++) wput(&w, 0x123456u, 24);
+  int links = nd ? nd - 1 : 0;
+  if (np && nk && links) { fc_link(&w, c->pad, c->keys, c->pad_side); links--; }
+  if (n2 && links) { fc_link(&w, c->pad2, c->keys, c->pad2_side); links--; }
+  for (; links > 0; links--) wput(&w, 0x123456u, 24);
   dev_end(&c->out, c->keys && (c->keys_first || !c->pad) ? c->keys->index : c->pad ? c->pad->index : 9, &w);
 }
 static void fc_receive(fchain *c, const uint8_t *d, int n, uint32_t now)
@@ -331,6 +365,7 @@ static void fc_receive(fchain *c, const uint8_t *d, int n, uint32_t now)
   if (type == 0x01 && cmd == 1) { c->asked++; if (!c->no_topology) fc_topology(c, now); return; }
   const int first_keys = c->keys && (c->keys_first || !c->pad);
   if (c->pad && (to == c->pad->index || (to == 0 && !first_keys))) fp_receive(c->pad, d, n, now);
+  else if (c->pad2 && to == c->pad2->index) fp_receive(c->pad2, d, n, now);
   else if (c->keys && (to == c->keys->index || (to == 0 && first_keys))) {
     uint8_t m[512]; memcpy(m, d, (size_t)n); m[5] = (uint8_t)c->keys->index;
     fk_receive(c->keys, m, n, now);

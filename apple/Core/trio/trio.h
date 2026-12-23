@@ -15,6 +15,8 @@ void trio_free(trio *t);
 /* a preset's text (XML). 0 = taken; -1 = not such a preset (the sound that was there stays) */
 int trio_load(trio *t, const char *xml, size_t len);
 void trio_tempo(trio *t, double bpm);
+/* where the host's song stands, in beats, at the next frame: the effects that follow the beat take their place from it */
+void trio_song(trio *t, double beat);
 void trio_reset(trio *t);                         /* every voice silent at once */
 /* MIDI as an MPE instrument hears it: ch 0 is the master channel, 1..15 carry one finger each */
 void trio_note_on(trio *t, int ch, int key, double strike);     /* strike 0..1 */
@@ -27,7 +29,7 @@ void trio_macro(trio *t, int i, double v);                      /* 0..4: P1, P2,
 double trio_macro_get(const trio *t, int i);
 /* the sound before the effects: what the voices send to effects bus A and to bus B, at the output rate */
 void trio_render_buses(trio *t, float *al, float *ar, float *bl, float *br, int frames);
-/* the same with no effects behind it: A and B summed and the master volume applied */
+/* the sound as heard: A and B through the preset's effects (apple/Core/rack), then the master volume */
 void trio_render(trio *t, float *left, float *right, int frames);
 /* The voice looks at what moves once a block (64 samples at its own rate), and a block ends at the end of each call
  * above: call them for each buffer the host asks for, split only at note events, as the original's blocks are cut at

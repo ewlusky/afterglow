@@ -9,6 +9,7 @@
 #include "../trio_filter.h"
 #include "../trio_shaper.h"
 #include "../trio_dirt.h"
+#include "../trio_dice.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -417,8 +418,44 @@ int main(void) {
     x = play("AmpMod1=18.0000 dB;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.5, 1.6, 0); a1 = part(x, A4, 0.8, 40);
     x = play("Amp=-oo dB;AmpMod1=6.0000 dB;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.5, 1.6, 0); a2 = part(x, A4, 0.8, 40);
     check(fabs(db(a1, a0) - 21) < 0.3 && fabs(db(a2, a0) - 7) < 0.3, "a slot moves Amp in dB, -oo counted as -40 dB", "LAW db scale", db(a1, a0));
+    x = play("Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Scale=+48.0000 st;Filt1Drive=0.0000 dB", 69, 0.1, 1.5, 1.6, 0); a1 = part(x, A4, 0.8, 40);
+    x = play("Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Scale=+48.0000 st;Filt1Drive=-40.0000 dB", 69, 0.1, 1.5, 1.6, 0); a2 = part(x, A4, 0.8, 40) + 1e-12;
+    check(fabs(db(a2, a1) + 40) < 1, "a drive written at -40 dB is 40 dB down, not silence (only -oo is)", "LAW dB as written", db(a2, a1));
     x = play("OscPitchMod1=+12.0000 st;ModSource0=PlBend+", 69, 0.1, 1.5, 1.6, 0); f = freq(x, 0.8, 0.2);
     check(fabs(f - A4) < 0.5, "a bend's plus form is 0 at rest", "LAW bend plus", f);
+  }
+  /* a slot from the key-up's lift reaches the release from its start: lift 0.5 on a slot from 20 ms toward 2 s plays
+   * as a macro at 0.5 on the same slot, held from the note's start (the lab's env2 `release by lift 127`). A slot
+   * moves an LFO's sub rate in its list of ratios (a real preset): 1 moved all the way to 2 plays as 2 */
+  {
+    static float a[MAXN]; double l0, l1, worst = 0;
+    x = play("AmpR=20 ms;AmpRMod1=2 s;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.0, 1.5, 0); memcpy(a, x, sizeof a);
+    x = play("AmpR=20 ms;AmpRMod1=2 s;ModSource0=OffVel+", 69, 0.1, 1.0, 1.5, 0);
+    l0 = 0; l1 = 0;
+    for (int i = (int)(1.05 * RATE); i < (int)(1.45 * RATE); i++) { l0 += a[i] * a[i]; l1 += x[i] * x[i]; }
+    check(l0 > 1e-6 && fabs(db(sqrt(l1) + 1e-12, sqrt(l0) + 1e-12)) < 0.1, "the key-up's lift reaches the release's time from its start", "LAW release time", db(sqrt(l1) + 1e-12, sqrt(l0) + 1e-12));
+    x = play("Lfo1Rate=3 Hz;Lfo1SubRate=2;OscPitchMod1=+12.0000 st;ModSource0=Lfo1Sub\xc2\xb1", 60, 0.1, 1.5, 1.6, 0); memcpy(a, x, sizeof a);
+    x = play("Lfo1Rate=3 Hz;Lfo1SubRate=1;Lfo1SubRateMod2=2;ModSource1=Perf1+;Perf1=100 %;OscPitchMod1=+12.0000 st;ModSource0=Lfo1Sub\xc2\xb1", 60, 0.1, 1.5, 1.6, 0);
+    for (int i = 0; i < (int)(1.6 * RATE); i++) worst = fmax(worst, fabs(x[i] - a[i]));
+    check(worst < 1e-6, "a slot moves an LFO's sub rate: 1 moved all the way to 2 plays as 2", "LAW sub rate by a slot", worst);
+  }
+  /* the random sources (trio_dice.h): the code reader's rows from a fresh voice (trio-lab `questions/cypher2-q9-answer.md`,
+   * "Numbers to check a build with"): Rand1+, Rand2+, MRand1+, MRand2+ by note, Noise1 and Noise2 by block; VMRand is
+   * MRand's second column */
+  {
+    static const double ROW[6][8] = {
+      { 0.9958, 0.5747, 0.4964, 0.6061, 0.0418, 0.4036, 0.8912, 0.3040 }, { 0.6044, 0.5794, 0.4941, 0.4311, 0.5998, 0.5903, 0.4802, 0.4859 },
+      { 1.0000, 0.6491, 0.3731, 0.5034, 0.7895, 0.8327, 0.8612, 0.9460 }, { 0.4944, 0.4881, 0.6168, 0.5044, 0.8392, 0.6446, 0.7283, 0.6063 },
+      { 0.9916, 0.1493, -0.0072, 0.2122, -0.9163, -0.1928, 0.7825, -0.3919 }, { 0.2088, 0.1588, -0.0119, -0.1378, 0.1995, 0.1805, -0.0395, -0.0282 } };
+    tr_dice r, m, nz; double worst = 0;
+    tr_dice_load(&r); tr_dice_load(&m); tr_dice_load(&nz);
+    for (int n = 0; n < 8; n++) {
+      double m1, m2, u = tr_dice_draw(&r), p = tr_dice_pink(&r), w = tr_dice_draw(&nz), q = tr_dice_pink(&nz), got[6];
+      tr_dice_m(&m, &m1, &m2);
+      got[0] = u / 2 + 0.5; got[1] = p + 0.5; got[2] = m1 + 0.5; got[3] = m2 + 0.5; got[4] = w; got[5] = 2 * q;
+      for (int k = 0; k < 6; k++) worst = fmax(worst, fabs(got[k] - ROW[k][n]));
+    }
+    check(worst < 6e-5, "Rand, MRand and Noise give the reader's rows", "LAW dice", worst);
   }
   /* Rand1 (lab `source/twelve notes Rand1`, Rand1 at +-1 on +12 st): the original's first eight notes after a load, in
    * semitones from the key, read from its pitch; the n-th note draws 3n from a counter set when the engine loads */
@@ -492,6 +529,128 @@ int main(void) {
     { int b = (int)(1.0 * RATE), last = 0;
       for (int i = b; i < (int)(1.5 * RATE); i++) if (x[i] != 0) last = i - b;
       check(fabs(1000.0 * last / RATE - 63.4) < 2, "at Level 10 % a quiet voice's noise stops (theirs 63.4 ms after the key)", "LAW dirt tail", 1000.0 * last / RATE); }
+  }
+  /* the effects behind the voice (statement 49, ../rack): a Gain at -6.02 dB in place 1 halves what is heard; with
+   * GlobalFxPower off, or before the effects (trio_render_buses), the sound is the voice's own */
+  {
+    static float d[RATE * 2], g[RATE * 2], o[RATE * 2], al[RATE * 2], ar[RATE * 2], bl[RATE * 2], br[RATE * 2], r[RATE * 2];
+    static char fx[20000]; const char *FX = "<VObjectArray name=\"EffectNodes\">\n<NodeStringState effect_name=\"Gain\" effect_class=\"VAmpGainS\">\n"
+      "<EffectParamTuple name=\"Amp\" val=\"-6.0206 dB\" />\n</NodeStringState>\n</VObjectArray>\n";
+    double half = 0, off = 0, pre = 0;
+    for (int w = 0; w < 4; w++) {
+      char *xml = preset(w == 2 ? "GlobalFxPower=0;FxPower1=1" : "GlobalFxPower=1;FxPower1=1"); char *end = strstr(xml, "</SynthPreset>"); trio *t = trio_new(RATE);
+      snprintf(fx, sizeof fx, "%.*s%s%s", (int)(end - xml), xml, w ? FX : "", end);
+      if (!t || trio_load(t, fx, strlen(fx))) { printf("FAIL the effects preset did not load\n"); exit(1); }
+      trio_note_on(t, 1, 69, 1);
+      if (w == 3) { trio_render_buses(t, al, ar, bl, br, RATE); for (int i = 0; i < RATE; i++) o[i] = al[i] + bl[i]; }
+      else trio_render(t, w == 0 ? d : w == 1 ? g : o, r, RATE);
+      trio_free(t);
+      for (int i = 0; i < RATE; i++) {
+        if (w == 1) half = fmax(half, fabs(g[i] - 0.5 * d[i]));
+        if (w == 2) off = fmax(off, fabs(o[i] - d[i]));
+        if (w == 3) pre = fmax(pre, fabs(o[i] - d[i]));
+      }
+    }
+    check(half < 1e-5, "the effects: a Gain at -6.02 dB behind the voice halves it", "statement 49", half);
+    check(off == 0 && pre < 1e-6, "the effects: none with GlobalFxPower off, none before them", "statement 49", fmax(off, pre));
+  }
+  /* a slot on the step page's own control (q8 statements 5 to 7, the lab's q8 takes): SeqPitch 0 moved 25 % by
+   * macro 1, which stands at 100 %, on source 1 (a page control's _Mod1 reads source 1, a voice slot's ModSource0):
+   * every note plays 12 semitones up, the first too, as voice 1's slots stand from the load. Source 0 is a macro at
+   * 0, which a voice slot's reading would follow */
+  {
+    static float o[RATE], r[RATE]; static char pg[20000];
+    const char *PAGE = "<NodeStringState name=\"ArpNode\" effect_name=\"Arpeggiator\" effect_class=\"VArpeggiator3\">\n"
+      "<EffectParamTuple name=\"ArpInputEnable\" val=\"on\" /><EffectParamTuple name=\"SeqMode\" val=\"Step Seq\" />"
+      "<EffectParamTuple name=\"ArpRate\" val=\"1/8 note\" /><EffectParamTuple name=\"ArpSequenceLength\" val=\"8\" />"
+      "<EffectParamTuple name=\"SeqDuration\" val=\"90 %\" /><EffectParamTuple name=\"SeqPitch\" val=\"0\" />"
+      "<EffectParamTuple name=\"SeqPitch_Mod1\" val=\"25.000000 %\" />\n</NodeStringState>\n";
+    char *xml = preset("ModSource0=Perf2+;Perf2=0 %;ModSource1=Perf1+;Perf1=100 %"), *end = strstr(xml, "</SynthPreset>"); trio *t = trio_new(RATE); double f1, f3;
+    snprintf(pg, sizeof pg, "%.*s%s%s", (int)(end - xml), xml, PAGE, end);
+    if (!t || trio_load(t, pg, strlen(pg))) { printf("FAIL the page preset did not load\n"); exit(1); }
+    trio_note_on(t, 1, 60, 1); trio_render(t, o, r, RATE); trio_free(t);
+    f1 = 12 * log2(freq(o, 0.15, 0.1) / LAW_C4_HZ); f3 = 12 * log2(freq(o, 0.65, 0.1) / LAW_C4_HZ);
+    check(fabs(f1 - 12) < 0.05 && fabs(f3 - 12) < 0.05, "a slot on the page's SeqPitch reads source 1: its notes 12 semitones up, the first too", "q8 statements 5 to 7, lab q8", f1);
+  }
+  /* a release whose R a macro moves after the key goes up is planned again from where it stands (the lab's env2
+   * `release by macro moved after key-up`): Linear, sustain 100 %, R 200 ms, moved to 2 s 50 ms after key-up. A
+   * quarter of the way gone, the straight way left 0.75 then falls at 1 / 2 s, so at 0.6 s after key-up the level is
+   * 1 - (0.25 + 0.55 / 1.5) = 0.383 of the sustain; held, it would be silent; added up with the first w, 0.475 */
+  {
+    const char *xml = preset("AmpA=2.5 ms;AmpD=2.5 ms;AmpS=100 %;AmpMode=Linear;AmpR=200 ms;AmpRMod1=2 s;ModSource0=Perf1+;Perf1=0 %");
+    trio *t = trio_new(RATE); static float l[2 * RATE], r[2 * RATE]; double s0 = 0, s1 = 0, k;
+    if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the release preset did not load\n"); exit(1); }
+    trio_note_on(t, 1, 69, 1); trio_render(t, l, r, RATE);
+    trio_note_off(t, 1, 69, 0.5); trio_render(t, l + RATE, r + RATE, RATE / 20);
+    trio_macro(t, 0, 1); trio_render(t, l + RATE + RATE / 20, r + RATE + RATE / 20, RATE - RATE / 20); trio_free(t);
+    for (int i = (int)(0.8 * RATE); i < (int)(0.9 * RATE); i++) s0 += l[i] * l[i];
+    for (int i = (int)(1.59 * RATE); i < (int)(1.61 * RATE); i++) s1 += l[i] * l[i];
+    k = sqrt(s1 / (0.02 * RATE)) / sqrt(s0 / (0.1 * RATE));
+    check(fabs(k - 0.383) < 0.01, "a release whose R moves goes on from where it stands, at the new R over the way left", "LAW release time", k);
+  }
+  /* held keys with one voice (the lab's glide `priority` takes): 60, 67, 55, 62 go down 0.5 s apart, 60 and 67 come
+   * up at 2.0 and 2.5 s. Highest: 60, then 67 kept through 55 and 62, then 62. Oldest: 60 kept, then 67, then 55.
+   * Lowest: 60, 55 from its key on, kept through 62. Newest: every new key */
+  {
+    static const struct { const char *p; int want[5]; } C[4] = {
+      { "VoiceCount=1;Priority=Highest", { 60, 67, 67, 67, 62 } }, { "VoiceCount=1;Priority=Oldest", { 60, 60, 60, 67, 55 } },
+      { "VoiceCount=1;Priority=Lowest", { 60, 60, 55, 55, 55 } }, { "VoiceCount=1;Priority=Newest", { 60, 67, 55, 62, 62 } } };
+    static const double AT[5] = { 0.4, 0.9, 1.4, 2.3, 2.8 };
+    static float l[3 * RATE], r[3 * RATE]; double worst = 0;
+    for (int c = 0; c < 4; c++) {
+      static const int K[4] = { 60, 67, 55, 62 };
+      const char *xml = preset(C[c].p); trio *t = trio_new(RATE); int at = 0;
+      if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the priority preset did not load\n"); exit(1); }
+      for (int k = 0; k < 6; k++) {
+        int to = k < 4 ? (int)((0.1 + 0.5 * k) * RATE) : (int)((2.0 + 0.5 * (k - 4)) * RATE);
+        trio_render(t, l + at, r + at, to - at); at = to;
+        if (k < 4) trio_note_on(t, 2, K[k], 1); else trio_note_off(t, 2, K[k - 4], 0.5);
+      }
+      trio_render(t, l + at, r + at, 3 * RATE - at); trio_free(t);
+      for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(12 * log2(freq(l, AT[i], 0.1) / LAW_C4_HZ) + 60 - C[c].want[i]));
+    }
+    check(worst < 0.1, "one voice, four keys: Priority says which sounds, and who takes over when one comes up", "LAW held keys", worst);
+  }
+  /* glide (the lab's glide takes, SOLO's laws): 60 from 0.1 to 0.5 s, then 72 alone at 1.0 s, 100 ms of glide. Legato
+   * off: LinTime is half way at 50 ms (66), Exp1 at 72 - 12 e^-1 (67.6), Exp2 at 72 - 12 (1 + 2) e^-2 (67.1); Legato on:
+   * a note apart does not glide. Strike glide 100 ms from 20 to 120 on a +12 st slot from the strike: 50 ms in, the
+   * strike is 120 - 100 e^-1, the pitch 12 times that over 127 */
+  {
+    static const struct { const char *p; double want; } C[5] = {
+      { "PitchGlide=100 ms;GlideMode=LinTime;Legato=off", 66 }, { "PitchGlide=100 ms;GlideMode=Exp1;Legato=off", 72 - 12 * 0.36787944 },
+      { "PitchGlide=100 ms;GlideMode=Exp2;Legato=off", 72 - 36 * 0.13533528 }, { "PitchGlide=100 ms;GlideMode=LinTime;Legato=on", 72 },
+      { "VelGlide=100 ms;ModSource0=OnVel+;OscPitchMod1=+12.0000 st", 60 + 12 * (120 - 100 * 0.36787944) / 127 } };
+    static float l[2 * RATE], r[2 * RATE]; double worst = 0, got[5];
+    for (int c = 0; c < 5; c++) {
+      const char *xml = preset(C[c].p); trio *t = trio_new(RATE); int k2 = c == 4 ? 60 : 72;
+      if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the glide preset did not load\n"); exit(1); }
+      trio_render(t, l, r, RATE / 10); trio_note_on(t, 1, 60, c == 4 ? 20 / 127.0 : 1);
+      trio_render(t, l + RATE / 10, r + RATE / 10, 4 * RATE / 10); trio_note_off(t, 1, 60, 0.5);
+      trio_render(t, l + RATE / 2, r + RATE / 2, RATE / 2); trio_note_on(t, 1, k2, c == 4 ? 120 / 127.0 : 1);
+      trio_render(t, l + RATE, r + RATE, RATE / 2); trio_free(t);
+      got[c] = 12 * log2(freq(l, 1.05, 0.01) / LAW_C4_HZ) + 60; worst = fmax(worst, fabs(got[c] - C[c].want));
+    }
+    check(worst < 0.3, "glide: LinTime, Exp1, Exp2 between notes apart, none apart with Legato, and the strike's glide", "LAW glide modes", worst);
+  }
+  /* the bend on channel 1 (lab `glide/master bend`, `tilt/key 100 bend`): key 72, the bend sent to +12 st at 0.5 s;
+   * 20 ms on, the pitch stands 12 e^(-18.5 / 6) st short (heard from the next block, reached a block on, then one pole
+   * of 6 ms). And with the filter's Key at 100 %, key 60 bent up 12 st passes its first overtone as key 72 does */
+  {
+    static float l[RATE], r[RATE]; double got, want, a[2]; trio *t; const char *xml = preset("");
+    t = trio_new(RATE);
+    if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the bend preset did not load\n"); exit(1); }
+    trio_note_on(t, 1, 72, 1); trio_render(t, l, r, RATE / 2); trio_bend(t, 0, 0.25); trio_render(t, l + RATE / 2, r + RATE / 2, RATE / 2); trio_free(t);
+    got = 12 * log2(freq(l, 0.52, 0.004) / LAW_C4_HZ) + 60; want = 84 - 12 * exp(-0.0185 / 0.006);
+    check(fabs(got - want) < 0.2, "a bend on channel 1 moves along one pole of 6 ms", "LAW bend on channel 1", got - want);
+    xml = preset("Filt1Pwr=on;Filt1Key=100 %;Filt1Scale=+0.0000 st");
+    for (int c = 0; c < 2; c++) {
+      t = trio_new(RATE);
+      if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the bend preset did not load\n"); exit(1); }
+      if (!c) trio_bend(t, 0, 0.25);
+      trio_render(t, l, r, RATE / 10); trio_note_on(t, 1, c ? 72 : 60, 1); trio_render(t, l, r, RATE / 2); trio_free(t);
+      a[c] = part(l, 523.2511306, 0.4, 40);
+    }
+    check(fabs(db(a[0], a[1])) < 0.1, "the filter's Key follows the bend on channel 1 as it does the key", "LAW bend on channel 1", db(a[0], a[1]));
   }
   /* other rates play the same note */
   {

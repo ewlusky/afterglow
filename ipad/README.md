@@ -8,13 +8,14 @@ runs inside the FM-1, compiled to WebAssembly and played in an AudioWorklet.
   on a 5 x 5 grid (Studio's note-grid colours) that reads strike, press, glide and slide from a finger or an Apple
   Pencil, from a ROLI Lightpad, or from a MIDI keyboard. Since 0.2 a person's own sounds too, added from zip files
   on the iPad (MY SOUNDS). Test build 0.3: DRUMS beside the PLAYER, after Studio Drums (below); 0.3.1: a Lightpad lit
-  with the grid, its side button switching PLAYER and DRUMS (below); 0.3.5: CHORDS has SLIDE and four voices (below); 0.3.4: the sound back on the next tap after
-  iPadOS paused it (a lock, a call, another app).
+  with the grid, its side button switching PLAYER and DRUMS (below); 0.3.6: nineteen scales, each with its own
+  chords; 0.3.5: CHORDS has SLIDE and four voices (below); 0.3.4: the sound back on the next tap after iPadOS paused it
+  (a lock, a call, another app).
 - **AFTERGLOW for iPad** (`afterglow/`) – after NOISE. NOISE's 5 x 5 grid in the sound's two colours (roots white,
   notes out of the key dark slate but playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
   loop on each laid with one tap of the track's square: the same loops as AFTERGLOW on the FM-1 (`app/ag_loops.h`).
   Test build 0.2: a Lightpad lit with the grid, NOISE's way, its side button stepping the tracks (below); 0.3: the
-  loops kept through a reload; 0.3.1: the sound back on the next tap after iPadOS paused it.
+  loops kept through a reload; 0.3.1: the sound back on the next tap after iPadOS paused it; 0.3.2: nineteen scales.
 
 Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 
@@ -76,8 +77,10 @@ node ipad/test/decode.mjs
 ```
 
 Every page test also runs in WebKit, Safari's engine: `BROWSER=webkit node ipad/test/smoke.mjs` (after `npx playwright
-install webkit`). CI does that on a Mac (the `webkit` job in `.github/workflows/ipad.yml`), the nearest thing to an iPad
-short of one.
+install webkit`). CI does that on a Mac, the nearest thing to an iPad short of one, when it is asked to by hand:
+Actions, "iPad apps", Run workflow, on the branch (the `webkit` job in `.github/workflows/ipad.yml`; `gh workflow run
+ipad.yml --ref BRANCH` does the same). It no longer does at every pull request: the apps are native now (`apple/`),
+the pages are what the native core is held against and test builds, and GitHub is short of Macs.
 
 The built `dist/atelier/` is what goes on evanlusky.com/atelier/, `dist/afterglow/` on evanlusky.com/afterglow/.
 

@@ -13,9 +13,15 @@
  *   - glow_keys: a LUMI keyboard. Its own lights follow AFTERGLOW's key and scale in the sound's colour. It is first
  *     asked what it is and what it has, and only what differs is written, because a LUMI keeps what it is given. Or,
  *     when the app asks for it (glow_keys_lights), AFTERGLOW KEYS in its memory lights every key by itself: the scale
- *     dimmed, and what sounds on top of it.
+ *     dimmed, and what sounds on top of it. Either way the mode it is in gets its keys' bend and their pressure
+ *     switched on (glow_keys_touch): each of a LUMI's modes has a switch for both, and a real one told the bend off
+ *     in three of its four.
  * Neither ever gets the other's messages: the same setting numbers mean other things on each (20 is the Lightpad's grid
  * and the LUMI's mode, 5 the Lightpad's key and the LUMI's transpose).
+ *
+ * Several at once, each with an instrument of its own (a keyboard with a Lightpad either side): glowcore.h's
+ * glow_source_track gives every one its track; a Lightpad's driver in a view of its own (glow_pad_new_at) shows that
+ * track's grid, and glow_keys_track the keyboard's. A cable drives every Lightpad snapped onto it.
  *
  * Who may call what: glow_sx_ump on the thread that brings an instrument's MIDI in (one thread an instrument);
  * glow_sx_words on any thread; everything else on the screens' thread. */
@@ -49,6 +55,10 @@ int glow_sx_words(const uint8_t *msg, int n, int group, uint32_t *words, int cap
    root white, what is out of the key dark; a kit a colour a drum. fill[row * n + column], row 0 at the bottom, 0xRRGGBB.
    -> n, the pads a side (5, or 4 for a kit); *kit 1 for a kit */
 int glow_grid(const glow *g, uint32_t *fill, int *kit);
+int glow_grid_at(const glow *g, int view, uint32_t *fill, int *kit);   /* and of the track another view shows (glow_view_at) */
+/* and of any track, whatever is on view, with the note each pad plays (note[row * n + column], or 0 for none wanted):
+   for a screen that shows several tracks' grids at once */
+int glow_grid_of(glow *g, int track, uint32_t *fill, int32_t *GLOW_NULLABLE note, int *kit);
 #define GLOW_GRID_ROOT 0xFFFFFFu
 #define GLOW_GRID_OUT 0x373744u          /* NOISE's dark slate: out of the key, still playable */
 
@@ -62,8 +72,12 @@ enum { GLOW_SHOWS_NOTHING,               /* glow_pad_shows, glow_keys_shows: no 
        GLOW_SHOWS_LIT,                   /* set up: its lights are AFTERGLOW's */
        GLOW_SHOWS_PLAYS };               /* it plays, with its own lights: it answered nothing, or took nothing */
 typedef struct glow_pad glow_pad;
-/* one Lightpad an engine (the driver lives in the engine's screens' copy) */
+/* One Lightpad a view of an engine: the driver lives in a screens' copy, and the pad shows the grid of the track that
+   view shows. glow_pad_new: the first view's, which is the screens' own. An engine opened with more views
+   (glow_open_views) may have a Lightpad in each, every one with its own track on it: never two drivers in one view. */
 glow_pad *GLOW_NULLABLE glow_pad_new(glow *g);
+glow_pad *GLOW_NULLABLE glow_pad_new_at(glow *g, int view);   /* 0: no such view */
+int glow_pad_view(const glow_pad *p);
 void glow_pad_free(glow_pad *GLOW_NULLABLE p);
 void glow_pad_attach(glow_pad *p, uint32_t ms);       /* a Lightpad's port is there (a port named Lightpad) */
 void glow_pad_detach(glow_pad *p, uint32_t ms);       /* it went */
@@ -92,7 +106,9 @@ enum { GLOW_LUMI_MIDI_MODE = 2,          /* 0 multi-channel, 1 MPE, 2 one channe
        GLOW_LUMI_BEND = 3, GLOW_LUMI_MODE = 20, GLOW_LUMI_SCALE = 22, GLOW_LUMI_KEY = 27,
        GLOW_LUMI_COLOUR = 34,            /* the scale's keys, 0xAARRGGBB (shown in a mode whose colour scheme is User) */
        GLOW_LUMI_ROOT_COLOUR = 35, GLOW_LUMI_BRIGHTNESS = 36,
-       GLOW_LUMI_SCHEME = 100 };         /* mode m's colour scheme is 100 + 7 * m: 0 Pro, 1 User, 2 Piano, 3 Stage, 4 Rainbow */
+       GLOW_LUMI_SCHEME = 100,           /* mode m's colour scheme is 100 + 7 * m: 0 Pro, 1 User, 2 Piano, 3 Stage, 4 Rainbow */
+       GLOW_LUMI_BENDS = 102,            /* mode m's keys bend their note when moved sideways: 102 + 7 * m, 0 or 1 */
+       GLOW_LUMI_PRESS = 103 };          /* and tell how hard they are held down: 103 + 7 * m, 0 or 1 */
 #define GLOW_KEYS_UNKNOWN (-1000)
 enum { GLOW_KEYS_INDEX,                  /* glow_keys_info: its number among ROLI's blocks (its messages carry it) */
        GLOW_KEYS_BATTERY,                /* 0..31, as it said when asked what it is */
@@ -120,12 +136,21 @@ int glow_keys_next(glow_keys *k, uint32_t ms, uint8_t *out, int cap);    /* as g
 /* every 10 ms or so: what the keyboard should have now, from the engine (its key and scale, the colour of the sound on
    the track glow_view was given, MPE and the bend range) -> 1 when glow_keys_state or glow_keys_shows changed */
 int glow_keys_tick(glow_keys *k, uint32_t ms);
+/* the track whose sound it shows, when the keyboard has an instrument of its own (glow_source_track); -1: the track
+   glow_view was given, as it starts */
+void glow_keys_track(glow_keys *k, int track);
 int glow_keys_state(const glow_keys *k);              /* GLOW_KEYS_* */
 /* A light for every key by itself (off until asked for): AFTERGLOW KEYS (pad/AfterglowKeys.littlefoot) goes into the
    keyboard's memory, never its flash, and ROLI's firmware goes on playing the keys. While it runs, the keyboard's own
    scale, key, colours and mode are left alone. Let go (0, or the app away for five seconds) it is as it was. Not yet
    tried on a real keyboard. */
 void glow_keys_lights(glow_keys *k, int on);
+/* Each of a LUMI's four modes has a switch for its keys' bend (ROLI's "Enable Pitch Bend") and one for their pressure
+   ("Enable Pressure"), and by ROLI's account the keyboard sends none of it with one off. So the mode it is in
+   once it has linked (the one AFTERGLOW chose for its colours, where it chose) is given these, each 1 on, 0 off, -1 as
+   the keyboard has it; both on until said otherwise. Written once, and only a switch the keyboard told: its other
+   modes keep theirs, and its own mode button stays the person's. Said anew, it goes to the mode it is in then. */
+void glow_keys_touch(glow_keys *k, int bend, int press);
 int glow_keys_shows(const glow_keys *k);              /* GLOW_SHOWS_* */
 int glow_keys_info(const glow_keys *k, int i);
 const char *glow_keys_serial(const glow_keys *k);     /* "" until it said */
@@ -146,19 +171,41 @@ enum { GLOW_BLOCK_OTHER, GLOW_BLOCK_LIGHTPAD, GLOW_BLOCK_LUMI, GLOW_BLOCK_SEABOA
 #define GLOW_BLOCKS 12
 typedef struct glow_block { char serial[20]; int32_t kind, index, battery, charging; } glow_block;   /* (battery 0..31) */
 typedef struct glow_cable glow_cable;
-/* pad: the engine's one Lightpad driver, shared by its cables (the first that has a Lightpad gets it; when it goes, the
+/* pad: a Lightpad driver of the engine's, shared by its cables (the first that has a Lightpad gets it; when it goes, the
    next); src: the source's number for glow_midi_from (its notes let go when a block is taken off) */
 glow_cable *GLOW_NULLABLE glow_cable_new(glow *g, glow_pad *GLOW_NULLABLE pad, int src, int named);
+/* another of the engine's Lightpad drivers the cable may take (each from a view of its own: glow_pad_new_at), up to
+   GLOW_CABLE_PADS with the first. With them every Lightpad among its blocks is driven, each by a driver no other cable
+   has, and keeps it for as long as it is there. */
+#define GLOW_CABLE_PADS 4
+void glow_cable_more(glow_cable *c, glow_pad *pad);
 void glow_cable_free(glow_cable *GLOW_NULLABLE c);
 void glow_cable_attach(glow_cable *c, uint32_t ms);
 void glow_cable_detach(glow_cable *c, uint32_t ms);
 void glow_cable_rx(glow_cable *c, const uint8_t *msg, int n, uint32_t ms);
 int glow_cable_next(glow_cable *c, uint32_t ms, uint8_t *out, int cap);  /* as glow_pad_next */
 int glow_cable_tick(glow_cable *c, uint32_t ms, int tracks);             /* -> GLOW_PAD_SIDE | GLOW_PAD_CHANGED */
-glow_pad *GLOW_NULLABLE glow_cable_pad(const glow_cable *c);             /* the Lightpad's driver, while this cable has it */
+glow_pad *GLOW_NULLABLE glow_cable_pad(const glow_cable *c);             /* a Lightpad's driver (its first), while this cable has one */
+/* the Lightpads it drives: place i, 0 .. GLOW_CABLE_PADS - 1, has a driver or none (a place stays a Lightpad's while it
+   is there), the serial of the Lightpad it drives ("" until the cable told), and, after a glow_cable_tick that said
+   GLOW_PAD_SIDE, glow_cable_sided has bit i set when it was that one's side button */
+glow_pad *GLOW_NULLABLE glow_cable_pad_at(const glow_cable *c, int i);
+const char *glow_cable_pad_serial(const glow_cable *c, int i);
+int glow_cable_sided(const glow_cable *c);
 glow_keys *GLOW_NULLABLE glow_cable_keys(const glow_cable *c);           /* the LUMI's, while there is one */
+void glow_cable_keys_track(glow_cable *c, int track);                    /* glow_keys_track for the LUMI it has or will have */
 int glow_cable_blocks(const glow_cable *c);                              /* how many blocks it told of, 0 until it told */
 int glow_cable_block(const glow_cable *c, int i, glow_block *out);       /* -> 1, or 0: no such block */
+/* How its blocks are snapped together, as they told: block number a's connector a_port touches block number b's b_port
+   (a glow_block's index; ROLI counts a block's connectors clockwise from its top left corner). */
+#define GLOW_LINKS 24
+typedef struct glow_link { int32_t a, a_port, b, b_port; } glow_link;
+int glow_cable_links(const glow_cable *c);
+int glow_cable_link(const glow_cable *c, int i, glow_link *out);         /* -> 1, or 0: no such link */
+/* which side of the cable's keyboard block i (as glow_cable_block counts) is on: -1 to its left, 1 to its right, 0 not
+   known (no keyboard or two, not snapped to it, or on its top edge). From ROLI's numbering of a keyboard's connectors;
+   not yet seen on a real one, so an app lets a person swap. */
+int glow_cable_side(const glow_cable *c, int block);
 
 #if defined(__clang__)
 #pragma clang assume_nonnull end

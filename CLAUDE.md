@@ -11,8 +11,9 @@ One sound engine, three products:
   C, with the Lightpad and LUMI keyboard drivers in `glow_roli.c` and the reader of sound packs in `glow_zip.c`,
   `glow_audio.c` and `glow_packs.c`, a port of `ipad/core/zip.js`, `flac.js`, `packs.js` and `library.js` that must
   answer as they do; beyond the pages, `glow_preset.c` reads a pack's synth sounds, which have no samples, as voices
-  of the engine; `apple/Core/touch` has the touch layouts and the tunings), GlowKit (`apple/Kit`, Swift) and a proof
-  screen so far. `apple/README.md` says what each folder is.
+  of the engine; `apple/Core/touch` has the touch layouts and the tunings), GlowKit (`apple/Kit`, Swift), ATELIER's
+  stage (three instruments at once, a track each: `apple/Kit/GlowStage.swift`, `apple/Atelier`) and a proof screen for
+  AFTERGLOW so far. `apple/README.md` says what each folder is.
 
 Plans, history and the owner's standing rules live in the owner's private repo `ewlusky/noisier-handoff`
 (START-HERE.md). Ask the owner for access if it is not attached.
@@ -39,6 +40,9 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   packs into files, to be held against the original where a person's packs are (`sh apple/Core/tools/voices.sh OUT
   win` builds it for a Windows PC; `voices read PRESET` says how the reader came to one voice). Swift is built and
   tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift.
+  The exception is what imports nothing of Apple's (`GlowEngine`, `GlowSources`, `GlowStage`: who plays which track;
+  `GlowTouch`): `sh apple/KitTests/linux.sh` runs `StageTests.swift` and `TouchTests.swift` wherever a `swiftc` is,
+  as CI's Linux job does; a test file of that kind joins the script's `TESTS`.
   On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
   their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
   (both readers over every zip in the folder; what it writes stays outside the repo and is removed).
@@ -46,6 +50,10 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), and `synth.yml` on a Mac. Its parameters are one list,
   `synth_params.json`; after a change run `node apple/Core/synth/tools/gen_params.mjs`. Numbers, keys and choices that a
   person's projects hold never change.
+- `python3 tools/openpacks/test.py` (numpy, ffmpeg, Node): the tool that makes the owner's Equator and Equator2 packs
+  into zips for the apps, on made-up packs. Both readers find a set by its id in a zip's `glowsets.txt` ("Open Packs"
+  in `packgold.mjs`); `packtest.c` `sets` checks a set handed over whole (`glow_samples_open`), `tables` a wavetable
+  (`glowtables.txt`, `glow_table_open`).
 - Both native apps reach the owner's devices only through `.github/workflows/testflight.yml`: a commit on `main` that
   `apple.yml` passes, and that changes something in an app since the last build sent, is signed, sent to TestFlight
   (internal testers only) and seen through Apple's processing. So merge to `main` only what runs, and give a pull
@@ -56,7 +64,9 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   run red though nothing failed. `.github/workflows/again.yml` starts such jobs again, twice at most; after that,
   "Re-run failed jobs" by hand does the same. So ask for a Mac sparingly: one Mac job in a workflow, and none for what
   a Linux job can show. On a branch a newer push stops the run before it; on `main` the next run of `apple.yml` waits
-  for the one before, so a merge never costs the build that was on its way.
+  for the one before, so a merge never costs the build that was on its way. Pictures of ATELIER's stage in an iPad
+  simulator are taken only when a push's last commit has `[pictures]` in its message (`apple/tools/shots.sh`; they
+  come out of the `mac-app` job's log, JPEG in base64 between `@@SHOT` and `@@END`).
 - The FM-1 package is built only by `.github/workflows/fm1-build.yml` (it runs on every push to `main` and
   `claude/**`). Do not fetch the JieLi toolchain or AC79 SDK into a cloud session, and do not route around the proxy
   to get them. The package comes out of the job log (`@@FILE` base64 between markers, SHA-256 printed).

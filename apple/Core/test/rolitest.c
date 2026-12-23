@@ -27,6 +27,7 @@ typedef struct {
   glow_sx *from_pad, *to_pad, *from_keys;
   fpad *pad; fkeys *keys;
   uint32_t now; int sel, sides, changes, kchanges;
+  int staged;                           /* (a stage: a side button is its own pad's, not the next track) */
 } rig_t;
 static const uint8_t *PROGRAM, *KEYS; static int PROGRAM_N, KEYS_N;
 static int rig_open(rig_t *r, int with_pad, int with_keys, int keys_index)
@@ -287,10 +288,10 @@ static void test_keys(void)
   OK(r.keys->sets_n == 3 && fk_set_of(r.keys, 22) == 1 && fk_set_of(r.keys, 34) == 1 && fk_set_of(r.keys, 35) == 1,
      "only what differed was written: the scale and the two colours (%d settings; MPE, the bend range, the key and its modes were right)", r.keys->sets_n);
   run(&r, 500, 1);
-  OK(r.keys->asks == 10 && glow_keys_has(r.kb, GLOW_LUMI_SCALE) == 1 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT,
-     "and each read back (%d questions: seven for what its sync left out, three for what was written)", r.keys->asks);
+  OK(r.keys->asks == 18 && glow_keys_has(r.kb, GLOW_LUMI_SCALE) == 1 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT,
+     "and each read back (%d questions: fifteen for what its sync left out, its modes' switches among them, three for what was written)", r.keys->asks);
   { const int sent = glow_keys_info(r.kb, GLOW_KEYS_SENT); run(&r, 5000, 1);
-    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent && sent == 15, "nothing changes for 5 s: nothing at all is sent (%d messages since it linked)", sent); }
+    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent && sent == 23, "nothing changes for 5 s: nothing at all is sent (%d messages since it linked)", sent); }
 
   /* key and scale follow */
   glow_set(r.g, GS_KEY, 0, 1); run(&r, 400, 1);
@@ -384,6 +385,92 @@ static void test_keys(void)
   /* a Lightpad snapped onto it answers first in the topology: the LUMI is still found, by its own number */
   { rig_t m; rig_open(&m, 0, 1, 38); m.keys->with_pad_first = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000);
     OK(glow_keys_info(m.kb, GLOW_KEYS_INDEX) == 38 && !strncmp(glow_keys_serial(m.kb), "LKB", 3) && m.keys->cfg[22] == 1 && !m.keys->bad[0], "two blocks in the topology, a Lightpad first: the LUMI is found and written by its own number (%d)", glow_keys_info(m.kb, GLOW_KEYS_INDEX));
+    rig_close(&m); }
+}
+
+/* ---- how its keys answer: each mode's switch for their bend and for their pressure ---------------------------------- */
+static int touch_sets(const fkeys *k) { int n = 0; for (int i = 0; i < k->sets_n; i++) n += fk_is_touch(k->sets[i].id); return n; }
+static int lights_open(rig_t *r);
+static int until_lights(rig_t *r, int state, int ms);
+static void test_touch(void)
+{
+  rig_t r;
+  if (!rig_open(&r, 0, 1, 46)) { OK(0, "an engine for the keyboard's switches"); return; }
+  fk_touch_17(r.keys);                                /* as the real one told them: in the mode it is in, bend off, pressure on */
+  glow_keys_attach(r.kb, r.now); until_keys(&r, GLOW_SHOWS_LIT, 6000); run(&r, 500, 1);
+  OK(K(102) == 1 && fk_set_of(r.keys, 102) == 1 && fk_frame_inner(r.keys, "10 60 2C 00 00 00 00 00"),
+     "a keyboard as the real one was (its keys' bend off in the mode it is in): the bend is switched on there, once (ROLI's setting 102, in ROLI's packing)");
+  OK(K(103) == 1 && fk_set_of(r.keys, 103) == 0 && r.keys->sets_n == 4, "its pressure was on: left (%d settings written: the scale, two colours, the switch)", r.keys->sets_n);
+  OK(K(109) == 0 && K(110) == 1 && K(116) == 0 && K(117) == 0 && K(123) == 1 && K(124) == 0 && touch_sets(r.keys) == 1, "its other three modes keep their switches as a person left them");
+  OK(glow_keys_found(r.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_found(r.kb, GLOW_LUMI_PRESS) == 1 && glow_keys_found(r.kb, GLOW_LUMI_BENDS + 14) == 0
+     && glow_keys_found(r.kb, GLOW_LUMI_BENDS + 21) == 1 && glow_keys_found(r.kb, GLOW_LUMI_PRESS + 21) == 0,
+     "what every mode had is kept for the app, so the switch can be put back");
+  OK(glow_keys_has(r.kb, GLOW_LUMI_BENDS) == 1 && glow_keys_has(r.kb, GLOW_LUMI_BENDS + 7) == 0 && glow_keys_shows(r.kb) == GLOW_SHOWS_LIT && glow_keys_info(r.kb, GLOW_KEYS_IN_STEP)
+     && r.keys->asks == 19, "and what each has now can be read: it was read back, and the keyboard is in step (%d questions)", r.keys->asks);
+  { const int sent = glow_keys_info(r.kb, GLOW_KEYS_SENT); run(&r, 5000, 1);
+    OK(glow_keys_info(r.kb, GLOW_KEYS_SENT) == sent, "nothing changes for 5 s: nothing at all is sent"); }
+  /* its own mode button is the person's: the mode it leads to keeps its switches */
+  fk_mode_button(r.keys); run(&r, 2000, 1);
+  OK(K(20) == 1 && K(109) == 0 && touch_sets(r.keys) == 1 && glow_keys_has(r.kb, GLOW_LUMI_BENDS + 7 * glow_keys_has(r.kb, GLOW_LUMI_MODE)) == 0,
+     "its mode button pressed, to a mode whose keys do not bend: left so, and the app can read that they do not");
+  glow_keys_touch(r.kb, 1, 1); run(&r, 800, 1);
+  OK(touch_sets(r.keys) == 1, "the app says again what it said before: nothing is written");
+  /* the app says it anew: for the mode the keyboard is in now */
+  glow_keys_touch(r.kb, 0, 1); run(&r, 800, 1);
+  OK(touch_sets(r.keys) == 1 && K(109) == 0 && K(102) == 1, "the app wants no bend: this mode has none, nothing is written (and the first mode keeps what it was given)");
+  glow_keys_touch(r.kb, 1, 1); run(&r, 1200, 1);
+  OK(K(109) == 1 && fk_set_of(r.keys, 109) == 1 && touch_sets(r.keys) == 2 && glow_keys_has(r.kb, GLOW_LUMI_BENDS + 7) == 1, "and wants it again: this mode's bend is switched on");
+  /* a switch flipped fifty times in half a second */
+  { const int w0 = touch_sets(r.keys), all0 = r.keys->sets_n;
+    for (int i = 0; i < 50; i++) { glow_keys_touch(r.kb, i & 1, 1); run(&r, 10, 1); }
+    glow_keys_touch(r.kb, 1, 1); run(&r, 1500, 1);
+    OK(K(109) == 1 && touch_sets(r.keys) - w0 <= 4 && r.keys->sets_n - all0 == touch_sets(r.keys) - w0 && fk_set_of(r.keys, 95) + fk_set_of(r.keys, 96) == 0 && glow_keys_info(r.kb, GLOW_KEYS_IN_STEP),
+       "the app's switch flipped fifty times in half a second: %d written, only that mode's switch, and the last word stands", touch_sets(r.keys) - w0); }
+  /* the app stopped, then back: it is asked again what it has, and has what it was given */
+  { const int w0 = touch_sets(r.keys), sy = r.keys->syncs, m0 = fk_set_of(r.keys, 20);
+    run(&r, 5000, 0); run(&r, 4000, 1);
+    OK(r.keys->syncs == sy + 1 && glow_keys_state(r.kb) == GLOW_KEYS_ON && K(20) == 0 && fk_set_of(r.keys, 20) == m0 + 1 && touch_sets(r.keys) == w0
+       && glow_keys_found(r.kb, GLOW_LUMI_BENDS) == 1 && glow_keys_info(r.kb, GLOW_KEYS_IN_STEP),
+       "the app stopped for 5 s and back: taken to the mode that shows AFTERGLOW's colours again, whose keys bend since the first link: no switch is written"); }
+  OK(!r.keys->bad[0], "(nothing it must not get: %s)", r.keys->bad[0] ? r.keys->bad : "none");
+  rig_close(&r);
+
+  /* a keyboard that will not change a switch */
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); m.keys->fixed_touch = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 6000, 1);
+    OK(fk_set_of(m.keys, 102) == 1 && touch_sets(m.keys) == 1 && m.keys->cfg[102] == 0 && glow_keys_has(m.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_shows(m.kb) == GLOW_SHOWS_WAIT,
+       "a keyboard that will not switch its keys' bend on: asked once, never again; the app can read that it is off, and sees it is not in step");
+    rig_close(&m); }
+
+  /* as the app wants them: as the keyboard has them; one on, the other off */
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); glow_keys_touch(m.kb, -1, -1); glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(touch_sets(m.keys) == 0 && m.keys->sets_n == 3 && glow_keys_found(m.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_has(m.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_info(m.kb, GLOW_KEYS_IN_STEP),
+       "an app that wants them as the keyboard has them: none is written, and they can still be read");
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); glow_keys_touch(m.kb, -1, 0); glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(touch_sets(m.keys) == 1 && m.keys->cfg[103] == 0 && m.keys->cfg[102] == 0 && glow_keys_found(m.kb, GLOW_LUMI_PRESS) == 1,
+       "an app that wants no pressure and the bend as it is: the pressure is switched off, the bend not touched");
+    rig_close(&m); }
+  /* where AFTERGLOW takes it to another mode for its colours, that mode's switches are the ones */
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); m.keys->cfg[20] = 2; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(m.keys->cfg[20] == 0 && m.keys->cfg[102] == 1 && touch_sets(m.keys) == 1 && m.keys->cfg[116] == 0 && m.keys->cfg[117] == 0,
+       "found in its Rainbow mode (neither bend nor pressure): taken to the mode that shows a person's colours, whose bend is switched on; the Rainbow mode keeps its own");
+    rig_close(&m); }
+  /* with a light a key the mode is left where it is: its switches are the ones */
+  { rig_t m; lights_open(&m); fk_touch_17(m.keys); m.keys->cfg[20] = 2; until_lights(&m, GLOW_LIGHTS_ON, 8000); run(&m, 800, 1);
+    OK(glow_keys_info(m.kb, GLOW_KEYS_LIGHTS) == GLOW_LIGHTS_ON && m.keys->cfg[20] == 2 && m.keys->cfg[116] == 1 && m.keys->cfg[117] == 1 && m.keys->sets_n == 2 && m.keys->cfg[102] == 0
+       && glow_keys_shows(m.kb) == GLOW_SHOWS_LIT && !m.keys->bad[0],
+       "a light a key, found in its Rainbow mode: the mode stays, its bend and its pressure are switched on, and nothing else is written (%d settings)", m.keys->sets_n);
+    rig_close(&m); }
+  /* a keyboard that has no such switches; one whose sync tells everything */
+  { rig_t m; rig_open(&m, 0, 1, 38); m.keys->no_touch = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 9000); run(&m, 500, 1);
+    OK(glow_keys_shows(m.kb) == GLOW_SHOWS_LIT && touch_sets(m.keys) == 0 && m.keys->sets_n == 3 && glow_keys_found(m.kb, GLOW_LUMI_BENDS) == GLOW_KEYS_UNKNOWN
+       && glow_keys_has(m.kb, GLOW_LUMI_PRESS) == GLOW_KEYS_UNKNOWN && !m.keys->bad[0],
+       "a keyboard that tells no such switch (asked twice round): on without them, none written (%.2f s)", (double)(m.now - 1000) / 1000.0);
+    rig_close(&m); }
+  { rig_t m; rig_open(&m, 0, 1, 38); fk_touch_17(m.keys); m.keys->long_sync = 1; glow_keys_attach(m.kb, m.now); until_keys(&m, GLOW_SHOWS_LIT, 6000); run(&m, 500, 1);
+    OK(m.keys->asks == 4 && m.keys->sets_n == 4 && m.keys->cfg[102] == 1 && glow_keys_found(m.kb, GLOW_LUMI_BEND) == 48 && glow_keys_found(m.kb, GLOW_LUMI_MODE) == 0
+       && glow_keys_found(m.kb, GLOW_LUMI_PRESS + 21) == 0 && glow_keys_has(m.kb, GLOW_LUMI_BRIGHTNESS) == 100 && glow_keys_shows(m.kb) == GLOW_SHOWS_LIT,
+       "a sync that tells all thirty-two settings (as the real one's did a quarter of an hour later): nothing is asked for but what was written (%d questions)", m.keys->asks);
     rig_close(&m); }
 }
 
@@ -537,20 +624,21 @@ static void test_silent(void)
 }
 
 /* ---- what is on a cable ---------------------------------------------------------------------------------------------- */
-typedef struct { glow_cable *c; fchain f; glow_sx *in; } crig_t;
+typedef struct { glow_cable *c; fchain f; glow_sx *in; int sided; } crig_t;
 static void crun(rig_t *r, crig_t **cs, int n, int ms)
 {
   uint8_t m[GLOW_SX_MAX]; int k;
   for (int t = 0; t < ms; t += 10) {
     r->now += 10;
     for (int i = 0; i < n; i++) {
-      crig_t *x = cs[i]; outq_t *q[3] = { &x->f.out, x->f.pad ? &x->f.pad->out : 0, x->f.keys ? &x->f.keys->out : 0 };
+      crig_t *x = cs[i]; outq_t *q[4] = { &x->f.out, x->f.pad ? &x->f.pad->out : 0, x->f.keys ? &x->f.keys->out : 0, x->f.pad2 ? &x->f.pad2->out : 0 };
       if (x->f.pad) fp_at(x->f.pad, r->now);
-      for (int j = 0; j < 3; j++) if (q[j]) { for (int a = 0; a < q[j]->n; a++) carry(x->in, q[j]->m[a], q[j]->len[a]); q[j]->n = 0; }
+      if (x->f.pad2) fp_at(x->f.pad2, r->now);
+      for (int j = 0; j < 4; j++) if (q[j]) { for (int a = 0; a < q[j]->n; a++) carry(x->in, q[j]->m[a], q[j]->len[a]); q[j]->n = 0; }
       while ((k = glow_sx_take(x->in, m, sizeof m)) > 0) glow_cable_rx(x->c, m, k, r->now);
       for (int a = 0; a < 8 && (k = glow_cable_next(x->c, r->now, m, sizeof m)) > 0; a++) fc_receive(&x->f, m, k, r->now);
       const int f = glow_cable_tick(x->c, r->now, 4);
-      if (f & GLOW_PAD_SIDE) { r->sides++; r->sel = (r->sel + 1) % 4; glow_view(r->g, r->sel); }
+      if (f & GLOW_PAD_SIDE) { r->sides++; x->sided |= glow_cable_sided(x->c); if (!r->staged) { r->sel = (r->sel + 1) % 4; glow_view(r->g, r->sel); } }
       if (f & GLOW_PAD_CHANGED) r->changes++;
     }
   }
@@ -640,6 +728,157 @@ static void test_cable(void)
   rig_close(&r);
 }
 
+/* ---- a stage: a Lightpad either side of a keyboard, each with a track of its own ------------------------------------ */
+/* the words a pad should hold for the grid of the track a view shows */
+static int holds(const glow *g, int view, const fpad *p, int *side)
+{
+  uint32_t fill[25], w[25] = { 0 }; int kit;
+  const int n = glow_grid_at(g, view, fill, &kit);
+  for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) w[(n - 1 - y) * n + x] = 0x80000000u | fill[y * n + x];
+  if (side) *side = n;
+  for (int i = 0; i < 25; i++) if (fp_word(p, i) != w[i]) return 0;
+  return 1;
+}
+static int lit_at(const crig_t *x, int place) { glow_pad *p = glow_cable_pad_at(x->c, place); return p && glow_pad_shows(p) == GLOW_SHOWS_LIT; }
+static int place_of(const crig_t *x, const char *serial)   /* the cable's place that drives the Lightpad of this serial, -1 none */
+{
+  for (int i = 0; i < GLOW_CABLE_PADS; i++) if (glow_cable_pad_at(x->c, i) && !strcmp(glow_cable_pad_serial(x->c, i), serial)) return i;
+  return -1;
+}
+static int block_of(const crig_t *x, const char *serial)
+{
+  glow_block b;
+  for (int i = 0; glow_cable_block(x->c, i, &b); i++) if (!strcmp(b.serial, serial)) return i;
+  return -1;
+}
+/* How far the engine that plays takes a finger's slide of 28 steps from where it landed: half way when it was told that
+   a pad measures its slide so (GS_SLIDE_REL), further when it was not. The engine does not tell the setting back; the
+   picture of what plays shows what it made of it. */
+static float slide_heard(glow *g)
+{
+  static float s[1024], l[4800], rr[4800]; float slide = -9.0f;
+  glow_midi_from(g, GLOW_PORT_MIDI, 9, 0, 1, 0xB1, 74, 64); glow_midi_from(g, GLOW_PORT_MIDI, 9, 0, 1, 0x91, 60, 100);
+  glow_midi_from(g, GLOW_PORT_MIDI, 9, 0, 1, 0xB1, 74, 92);
+  glow_render(g, l, rr, 4800, 0); while (glow_snapshot(g, s, 1024)) { }
+  for (int v = 0, n = (int)glow_get(g, GS_N_VOICES, 0); v < n; v++) { const float *p = s + 16 + v * 8; if ((int)p[1] == 60 && p[5] > 0.0f) slide = p[4]; }
+  glow_midi_from(g, GLOW_PORT_MIDI, 9, 0, 1, 0x81, 60, 0);
+  glow_render(g, l, rr, 4800, 0);
+  return slide;
+}
+static void test_stage(void)
+{
+  static const char LEFT[] = "LPMTESTPAD000001", RIGHT[] = "LPMTESTPAD000002";
+  glow_config cfg = { 48000.0f, 0, 0 };
+  rig_t r; crig_t a, b; crig_t *two[2] = { &a, &b }, *one[1] = { &a };
+  fpad *left = (fpad *)malloc(sizeof *left), *right = (fpad *)malloc(sizeof *right);
+  fkeys *keys = (fkeys *)malloc(sizeof *keys);
+  memset(&r, 0, sizeof r); r.now = 1000; r.staged = 1;
+  r.g = glow_open_views(&cfg, 3);
+  if (!r.g || !left || !right || !keys) { OK(0, "an engine of three views for a stage"); return; }
+  const glow_names *q = glow_names_of(r.g);
+  glow_pad *d1 = glow_pad_new_at(r.g, 1), *d2 = glow_pad_new_at(r.g, 2);
+  OK(d1 && d2 && glow_pad_view(d1) == 1 && glow_pad_view(d2) == 2 && glow_pad_new_at(r.g, 3) == 0 && glow_pad_new_at(r.g, -1) == 0,
+     "a Lightpad's driver in the second view and one in the third; none in a view the engine has not");
+  if (!d1 || !d2) return;
+
+  /* two Lightpads, a cable each: both are driven, each shows the track its own view shows */
+  fp_init(left, PROGRAM, PROGRAM_N); fp_init(right, PROGRAM, PROGRAM_N); strcpy(right->serial, RIGHT);
+  memset(&a, 0, sizeof a); a.c = glow_cable_new(r.g, d1, 2, GLOW_CABLE_LIGHTPAD); glow_cable_more(a.c, d2); a.in = glow_sx_new(); a.f.pad = left;
+  memset(&b, 0, sizeof b); b.c = glow_cable_new(r.g, d1, 3, GLOW_CABLE_LIGHTPAD); glow_cable_more(b.c, d2); b.in = glow_sx_new(); b.f.pad = right;
+  glow_set(r.g, GS_SOUND, 0, 0); glow_set(r.g, GS_SOUND, 1, 5);
+  glow_view_at(r.g, 1, 3); glow_view_at(r.g, 2, 1);             /* the left pad the kit, the right pad the second track */
+  glow_cable_attach(a.c, r.now); glow_cable_attach(b.c, r.now);
+  crun(&r, two, 2, 14000);
+  { int na = 0, nb = 0;
+    const int pa = place_of(&a, LEFT), pb = place_of(&b, RIGHT);
+    OK(pa >= 0 && pb >= 0 && lit_at(&a, pa) && lit_at(&b, pb) && left->running && right->running, "two Lightpads, a cable each, a driver each: both lit");
+    OK(pa >= 0 && pb >= 0 && glow_pad_view(glow_cable_pad_at(a.c, pa)) == 1 && glow_pad_view(glow_cable_pad_at(b.c, pb)) == 2, "each has a view of its own, and the app can say whose by its serial");
+    OK(holds(r.g, 1, left, &na) && holds(r.g, 2, right, &nb) && na == 4 && nb == 5 && left->cfg[20] == 4 && right->cfg[20] == 5,
+       "the left one holds the kit's 4 x 4 and the right one the second track's 5 x 5, at once, while the screen shows the first track");
+    OK(!holds(r.g, 0, left, 0) && !holds(r.g, 0, right, 0) && !left->bad[0] && !right->bad[0], "neither holds the screen's own grid, and neither got anything it must not (%s%s)", left->bad, right->bad); }
+  { /* any track's grid for a screen that shows them all at once: as its view has it, and the screen's own view is where it was */
+    uint32_t want[25], got[25], scr0[25], scr1[25]; int32_t note[25]; int kw = 0, kg = 0, same = 1, drums = 1, tuned = 1;
+    const int ns = glow_grid(r.g, scr0, &kw);
+    const int nk = glow_grid_at(r.g, 1, want, &kw), gk = glow_grid_of(r.g, 3, got, note, &kg);
+    same = same && nk == 4 && gk == 4 && kw == 1 && kg == 1 && !memcmp(want, got, 16 * sizeof want[0]);
+    for (int i = 0; i < 16; i++) drums = drums && note[i] == 36 + i;
+    const int nm = glow_grid_at(r.g, 2, want, &kw), gm = glow_grid_of(r.g, 1, got, note, &kg);
+    same = same && nm == 5 && gm == 5 && kw == 0 && kg == 0 && !memcmp(want, got, 25 * sizeof want[0]);
+    glow_view(r.g, 1);
+    for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) tuned = tuned && note[y * 5 + x] == q->g_grid_note(1, x, y);
+    tuned = tuned && q->g_is_root(note[0]) && got[0] == GLOW_GRID_ROOT;
+    glow_view(r.g, 0);
+    const int back = glow_grid_of(r.g, 0, got, 0, &kg) == ns && glow_grid(r.g, scr1, &kw) == ns && !memcmp(scr0, scr1, (size_t)(ns * ns) * sizeof scr0[0]) && !memcmp(scr0, got, (size_t)(ns * ns) * sizeof scr0[0]);
+    OK(same && drums && tuned && back, "any track's grid can be read while the screen shows another: the kit's (its drums from note 36), the second track's (its notes, the root white), and the screen's own is where it was (%d %d %d %d)", same, drums, tuned, back); }
+  { const uint32_t was = fp_word(right, 0);
+    glow_view(r.g, 2); glow_set(r.g, GS_SOUND, 1, 7); crun(&r, two, 2, 600);
+    OK(holds(r.g, 2, right, 0) && fp_word(right, 0) != was && holds(r.g, 1, left, 0), "another sound on the right pad's track: its colours follow, the left pad's stay; what the screen shows moves neither"); }
+  { int moved = 0;
+    glow_view_at(r.g, 1, 0); crun(&r, two, 2, 1500);
+    OK(holds(r.g, 1, left, &moved) && moved == 5 && left->cfg[20] == 5, "the left pad given the first track: it has that grid, a 5 x 5 now");
+    glow_view_at(r.g, 1, 3); crun(&r, two, 2, 1500); }
+  { a.sided = b.sided = 0; r.sides = 0;
+    fp_press(right, 1); crun(&r, two, 2, 80); fp_press(right, 0); crun(&r, two, 2, 600);
+    OK(r.sides == 1 && !a.sided && b.sided == 1 << place_of(&b, RIGHT), "the right pad's side button is the right pad's: the app is told whose it was"); }
+  { const float both = slide_heard(r.g);
+    OK(glow_pad_info(d1, GLOW_PAD_TOLD_SLIDE) == 1 && glow_pad_info(d2, GLOW_PAD_TOLD_SLIDE) == 1 && both > 0.45f && both < 0.55f,
+       "both set up: the engine that plays reads a pad's slide from where the finger landed (28 steps: %.2f of the way)", (double)both);
+    glow_cable_detach(a.c, r.now); crun(&r, two, 2, 300);
+    const float one_left = slide_heard(r.g);
+    OK(one_left == both && lit_at(&b, place_of(&b, RIGHT)), "one unplugged: it still does, for the other (%.2f)", (double)one_left);
+    glow_cable_detach(b.c, r.now); crun(&r, two, 2, 300);
+    const float none = slide_heard(r.g);
+    OK(none > 0.7f && none < 0.85f, "both unplugged: it reads a slide as any other surface's again (%.2f)", (double)none); }
+  glow_cable_free(a.c); glow_cable_free(b.c); glow_sx_free(a.in); glow_sx_free(b.in);
+
+  /* all three snapped together: the keyboard on the cable, a Lightpad on its left edge and one on its right */
+  fp_init(left, PROGRAM, PROGRAM_N); fp_init(right, PROGRAM, PROGRAM_N); strcpy(right->serial, RIGHT); fk_init(keys, 38);
+  left->index = 11; right->index = 12;
+  memset(&a, 0, sizeof a); a.c = glow_cable_new(r.g, d1, 2, GLOW_CABLE_LUMI); glow_cable_more(a.c, d2); a.in = glow_sx_new();
+  a.f.pad = left; a.f.pad2 = right; a.f.keys = keys; a.f.keys_first = 1; a.f.pad_side = -1; a.f.pad2_side = 1;
+  glow_view(r.g, 0); glow_cable_keys_track(a.c, 1);
+  glow_cable_attach(a.c, r.now);
+  crun(&r, one, 1, 20000);
+  { const int pl = place_of(&a, LEFT), pr = place_of(&a, RIGHT);
+    OK(glow_cable_blocks(a.c) == 3 && pl >= 0 && pr >= 0 && pl != pr && lit_at(&a, pl) && lit_at(&a, pr) && keys_lit(&a),
+       "a keyboard with a Lightpad snapped on either side, one cable: all three lit");
+    OK(left->running && right->running && !left->bad[0] && !right->bad[0] && !keys->bad[0] && !a.f.wrong,
+       "each got its own, by its own number, and nothing of another's (left: %s; right: %s; keys: %s)", left->bad[0] ? left->bad : "none", right->bad[0] ? right->bad : "none", keys->bad[0] ? keys->bad : "none");
+    OK(glow_cable_side(a.c, block_of(&a, LEFT)) == -1 && glow_cable_side(a.c, block_of(&a, RIGHT)) == 1 && glow_cable_side(a.c, block_of(&a, keys->serial)) == 0 && glow_cable_links(a.c) == 2,
+       "which is on the keyboard's left and which on its right is read from how they are snapped");
+    if (pl >= 0 && pr >= 0) {
+      glow_view_at(r.g, glow_pad_view(glow_cable_pad_at(a.c, pl)), 3); glow_view_at(r.g, glow_pad_view(glow_cable_pad_at(a.c, pr)), 2);
+      crun(&r, one, 1, 2500);
+      int nl = 0, nr = 0;
+      OK(holds(r.g, glow_pad_view(glow_cable_pad_at(a.c, pl)), left, &nl) && holds(r.g, glow_pad_view(glow_cable_pad_at(a.c, pr)), right, &nr) && nl == 4 && nr == 5,
+         "the left one shows the kit, the right one the third track");
+    }
+    OK((uint32_t)keys->cfg[34] == (0xFF000000u | (q->g_sound_col((int)glow_get(r.g, GS_SOUND, 1), 0) & 0xFFFFFFu)) && q->g_sound_col((int)glow_get(r.g, GS_SOUND, 1), 0) != q->g_sound_col((int)glow_get(r.g, GS_SOUND, 0), 0),
+       "the keyboard's keys are in the colour of its own track's sound, not of the track on the screen (%08X)", (unsigned)keys->cfg[34]);
+    /* a finger down on the cable; the right pad is taken off */
+    glow_midi_from(r.g, GLOW_PORT_MIDI, 2, 0, 1, 0x91, 60, 100);
+    const float down = fingers(r.g); const int packets = left->packets, sets = keys->sets_n;
+    a.f.pad2 = 0; fc_topology(&a.f, r.now); crun(&r, one, 1, 400);
+    OK(down == 1.0f && fingers(r.g) == 0.0f && place_of(&a, RIGHT) < 0 && place_of(&a, LEFT) == pl && lit_at(&a, pl) && keys_lit(&a) && left->packets == packets && keys->sets_n == sets,
+       "the right one taken off with a finger down: the note lets go, the left one and the keyboard stay as they are, nothing is loaded again");
+    /* and snapped onto the left pad's place, the left pad onto the right: the sides follow, the drivers stay with their pads */
+    fp_let_go(right); memset(right->mem, 0, sizeof right->mem); a.f.pad2 = right; right->index = 13; a.f.pad_side = 1; a.f.pad2_side = -1;
+    fc_topology(&a.f, r.now); crun(&r, one, 1, 12000);
+    OK(place_of(&a, LEFT) == pl && lit_at(&a, pl) && place_of(&a, RIGHT) >= 0 && lit_at(&a, place_of(&a, RIGHT)) && left->packets == packets
+       && glow_cable_side(a.c, block_of(&a, LEFT)) == 1 && glow_cable_side(a.c, block_of(&a, RIGHT)) == -1,
+       "snapped on again with the two the other way round: each is on the side it is now on, the one that stayed keeps its program"); }
+  /* a link that says nothing a host can read: no side is made up */
+  a.f.pad_side = 0; a.f.pad2_side = 0; fc_topology(&a.f, r.now); crun(&r, one, 1, 300);
+  OK(glow_cable_side(a.c, block_of(&a, LEFT)) == 0 && glow_cable_side(a.c, block_of(&a, RIGHT)) == 0 && glow_cable_side(a.c, 99) == 0, "links that say nothing readable: no side is made up");
+  { const float with = slide_heard(r.g);
+    glow_cable_free(a.c); glow_sx_free(a.in);
+    const float without = slide_heard(r.g);
+    OK(with > 0.45f && with < 0.55f && without > 0.7f, "the cable gone: the engine knows of no pad any more (%.2f, then %.2f)", (double)with, (double)without); }
+  glow_pad_free(d1); glow_pad_free(d2);
+  glow_close(r.g);
+  free(left); free(right); free(keys);
+}
+
 /* ---- threads: SysEx in on one thread, taken on another ---------------------------------------------------------------- */
 static glow_sx *TS; static _Atomic uint32_t t_sent, t_taken; static _Atomic int t_stop;
 static void nap(long ns) { struct timespec t = { 0, ns }; nanosleep(&t, 0); }
@@ -692,7 +931,7 @@ int main(int argc, char **argv)
     f = fopen(argv[3], "rb");
     if (!f) { fprintf(stderr, "rolitest: no %s\n", argv[3]); return 2; }
     KEYS_N = (int)fread(keys, 1, sizeof keys, f); fclose(f); KEYS = keys;
-    test_sx(); test_pad(); test_keys(); test_lights(); test_both(); test_silent(); test_cable();
+    test_sx(); test_pad(); test_keys(); test_touch(); test_lights(); test_both(); test_silent(); test_cable(); test_stage();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
   }

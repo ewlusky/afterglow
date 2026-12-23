@@ -1,7 +1,8 @@
 /* rack_delay.c - RACK's echoes: Delay, DirtyDelay and PatternDelay.
  * What is measured (one made-up preset each, 22 Dec 2026): Delay's two taps at Swing 100 % lie at T - 1 frame (left)
  * and T/2 + 32 frames (right) of the 88.2 kHz the original works at, single frames at 0.9994; PatternDelay's tap N
- * lies at N steps and, at Blend 50 %, is a band-pass. Everything else here is first form and says LAW.
+ * lies at N steps and, at Blend 50 %, is a band-pass. DirtyDelay is as the lab's code reader read it (rack-q6). What is
+ * neither says LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 
@@ -93,74 +94,135 @@ static void delay_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_delay = { "Delay", "VDelayStereo", delay_ctl, D_N, delay_start, delay_set, delay_run, 1 };
 
 /* ================================================================= DirtyDelay ================================ */
-/* An echo with a memory of fixed size, as early digital and bucket-brigade echoes had: BaseTime is the time that
- * memory holds at the full rate, and a longer Time is reached by clocking it slower, which costs treble and folds
- * what lies above half the clock back down. LAW: all of it but the two taps' times. */
+/* An echo as a chip with a fixed memory would make it. As the code reader read it (rack-q6, statements 4 to 6; all 11
+ * takes at -60 dB or better in its model):
+ *   Time is the delay; BaseTime sets a clock F = 8000 BaseTime / Time Hz (at most 20 kHz), so Time = BaseTime runs at
+ *   8 kHz and a longer Time slower and darker. With Sync BPM, BaseTime becomes the nearest plain, dotted or triplet
+ *   note (z = log2(beat / BaseTime), n = floor(z + 0.5), m = floor(3 (z - n) + 0.5): beat x pow2(-n - 0.41503751 m)).
+ *   The line itself is an ordinary one at the effect's rate, up to 8 s, read with Lagrange's cubic; F reaches only the
+ *   dirt. The delay starts at 5 frames when the effect is made and slides to each new Time in a straight line,
+ *   1 - old / new of a frame each frame in 32 bits rounding down, ending exactly on it.
+ *   Each side: tap A is read at the whole delay before the frame is written, through knee and dirt A; v = Feedback x
+ *   that + x, through a one-pole low pass at HighCut and a one-pole low cut at LowCut, is written. Tap B is read at the
+ *   delay times the side's swing after writing, through dirt B: the wet sound. The swing goes to 1 + Swing / 2 (left)
+ *   and 1 - Swing / 2 (right), each held to 0.5..1, through a one-pole at 2 Hz from 1, in 32-bit numbers rounding down;
+ *   at the start of blocks 0, 2, 4 ... it also drops to the next smaller 32-bit number, for good (rack-q7: the original
+ *   takes 1e-18 away in one block and gives it back in the next, and rounding down keeps the first and not the
+ *   second). So both echoes creep earlier, about 2 frames a second on the left and 1 on the right, and stop 18.4 and
+ *   9.2 frames early after about 10 s: an echo you can hear drift, as in the original. Wet left = (0.5 + Width / 2) B left + (0.5 - Width / 2)
+ *   B right, and the other way round. No clip but the knee in front of dirt A.
+ *   The dirt is DirtyDAC's (rack-q1, 12 and 13) in another order: a follower e of |left| + |right| (2^-5.4 s up, 2^-4.2
+ *   s down, to 1 %); v (1 - 1/N) + (0.65 (q - q^3) + 4 e r) / N, q = v N less its nearest whole number, folded at a
+ *   quarter, times 2.32, r a draw of 0..1 (four a frame: A left, A right, B left, B right); two RBJ low-passes at
+ *   F (1.3 - AntiAlias), Q 0.707: low; three RBJ high-passes at 0.85 F on it: high; out = low + 4 T high. T is one
+ *   triangle for all four, corners rounded over 0.0004, that starts over at every block: its place back to 0 (the
+ *   bottom, -1), its step back to 0.0001 a frame, climbing in a straight line so that it would reach F at frame 64.
+ * Not cut at notes (the reader: barely heard). Read only (no take has them): SumInput (we take (L + R) / 2 into both
+ * lines, LAW), the slide, Width, WetMix and Swing
+ * off their base values, Feedback over 80 %. */
 enum { Y_WET, Y_TIME, Y_SYNC, Y_FB, Y_SWING, Y_SUM, Y_LOCUT, Y_HICUT, Y_WIDTH, Y_BASE, Y_BITS, Y_AA, Y_N };
 static const rk_ctl dirtydelay_ctl[Y_N] = { WET,
   { "Time", RK_NOTE, RT_NOTES, 1.f / 64, 2, 0.25f, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "BPM\0Seconds\0" },
   { "Feedback", RK_PCT, RT_LIN, 0, 120, 0, NULL }, { "Swing", RK_PCT, RT_LIN, -100, 100, 100, NULL }, ONOFF("SumInput", 0),
   { "LowCut", RK_HZ, RT_LOG, 1, 20000, 1, NULL }, { "HighCut", RK_HZ, RT_LOG, 20, 100000, 20000, NULL }, { "Width", RK_PCT, RT_LIN, -100, 100, 100, NULL },
   { "BaseTime", RK_MS, RT_LOG, 10, 1000, 300, NULL }, { "Bits", RK_NUM, RT_LIN, 1, 16, 16, NULL }, PCT("AntiAlias", 50) };
+#ifndef DD_UNIT
+#define DD_UNIT 0.98387
+#endif
+#ifndef DD_T_BEFORE
+#define DD_T_BEFORE 1    /* the triangle's place heard is the one before its step */
+#endif
+typedef struct { rk_bqz lz[2][2], hz[2][3]; double e; } dd_dirt;
 typedef struct {
-  delay_st d;                  /* the same two lines, clocked by `clock` */
-  double clock, phase, held[2], step;
-  rk_bq aa; rk_bqz zin[2], zout[2]; int aa_on;
-} dirty_st;
-RK_FITS(dirty_st);
-static void dirty_set(rk_place *p) {
-  dirty_st *s = RK_ST_OF(dirty_st, p); const float *v = p->v;
-  double t = rk_note_s(p, v[Y_TIME], v[Y_SYNC] > 0.5f), base = rk_clamp(v[Y_BASE], 10, 1000) / 1000.0, clock = t > base ? base / t : 1.0;
-  double bits = rk_clamp(v[Y_BITS], 1, 16), aa = rk_clamp(v[Y_AA] / 100.0, 0, 1), top;
-  delay_st *d = &s->d; double keep_rate = p->rate;
-  s->clock = clock;
-  p->rate = keep_rate * clock;                           /* the lines count in clocked frames */
-  delay_times(p, d, v[Y_TIME], v[Y_SYNC] > 0.5f, v[Y_SWING]);
-  p->rate = keep_rate;
-  d->fb = rk_clamp(v[Y_FB] / 100.0, 0, 1.2); d->sum = v[Y_SUM] > 0.5f; d->width = rk_clamp(v[Y_WIDTH] / 100.0, -1, 1);
-  for (int c = 0; c < 2; c++) { rk_c1_set(&d->hp[c], v[Y_LOCUT], p->rate); rk_c1_set(&d->lp[c], v[Y_HICUT], p->rate); }
-  d->glide = 1.0 - exp(-1000.0 / (GLIDE_MS * p->rate * clock));
-  s->step = bits >= 15.99 ? 0 : pow(2.0, -bits);
-  /* LAW: the filter before and after the memory sits at half the clock with AntiAlias at 100 % and two octaves over it at 0 */
-  top = 0.5 * clock * p->rate * pow(4.0, 1.0 - aa);
-  s->aa_on = top < 0.45 * p->rate;
-  if (s->aa_on) rk_bq_set(&s->aa, BQ_LP, top, 0.70710678, 0, p->rate);
+  rk_dl d[2]; rk_bq lp, hp; dd_dirt A, B;
+  double fb, width, hk, lk, hs[2], ls[2], kup, kdown, N, tf;
+  float dly, dly_to, slide, sw[2], goal[2], swk, tp, tstep; int tk, sum;
+  long at, next, blocks; int block; uint32_t x;
+} dd_st;
+RK_FITS(dd_st);
+static void dd_set(rk_place *p) {
+  dd_st *s = RK_ST_OF(dd_st, p); const float *v = p->v; int secs = v[Y_SYNC] > 0.5f;
+  double t = rk_note_s(p, v[Y_TIME], secs), base = rk_clamp(v[Y_BASE], 10, 1000) / 1000.0, F, aa = rk_clamp(v[Y_AA] / 100.0, 0, 1), sw = rk_clamp(v[Y_SWING] / 100.0, -1, 1), to;
+  if (!secs && p->bpm > 0) {                            /* BaseTime as the nearest plain, dotted or triplet note */
+    double beat = 60.0 / p->bpm, z = log2(beat / base), n = floor(z + 0.5), m = floor(3 * (z - n) + 0.5);
+    base = beat * rk_pow2(-n - 0.41503751 * m);
+  }
+  F = t > 0 ? 8000.0 * base / t : 20000; if (F > 20000) F = 20000;
+  { double lo = rk_clamp(F * (1.3 - aa), 0.001 * p->rate, 0.45 * p->rate), hi = rk_clamp(0.85 * F, 0.001 * p->rate, 0.45 * p->rate);   /* the original's cookbook holds */
+    rk_bq_set(&s->lp, BQ_LP, lo, 0.707, 0, p->rate); rk_bq_set(&s->hp, BQ_HP, hi, 0.707, 0, p->rate); }
+  s->tf = F / p->rate;
+  s->fb = rk_clamp(v[Y_FB] / 100.0, 0, 1.2); s->width = rk_clamp(v[Y_WIDTH] / 100.0, -1, 1); s->sum = v[Y_SUM] > 0.5f;
+  s->hk = 1.0 - exp(-2.0 * RK_PI * rk_clamp(v[Y_HICUT], 1, 100000) / p->rate); if (s->hk > 1) s->hk = 1;
+  s->lk = 1.0 - exp(-2.0 * RK_PI * rk_clamp(v[Y_LOCUT], 0, 20000) / p->rate);
+  s->N = pow(2.0, rk_clamp(v[Y_BITS], 1, 16));
+  s->kup = pow(0.01, 1.0 / (p->rate * pow(2.0, -5.4))); s->kdown = pow(0.01, 1.0 / (p->rate * pow(2.0, -4.2)));
+  s->goal[0] = (float)rk_clamp(1 + sw / 2, 0.5, 1); s->goal[1] = (float)rk_clamp(1 - sw / 2, 0.5, 1);
+  s->swk = (float)(1.0 - exp(-4.0 * RK_PI / p->rate));
+  to = t * p->rate; if (to > s->d[0].n - 8) to = s->d[0].n - 8; if (to < 1) to = 1;
+  if ((float)to != s->dly_to) { s->dly_to = (float)to; s->slide = (float)(1.0 - s->dly / to); }
 }
-static void dirty_start(rk_place *p) {
-  dirty_st *s = RK_ST_OF(dirty_st, p); delay_st *d = &s->d; size_t got;
-  for (int c = 0; c < 2; c++) { d->d[c].b = rk_take(p, (size_t)(1.0 * p->rate) + 8, 64, &got); d->d[c].n = (int)got; d->d[c].w = 0; }
-  if (d->d[1].n < d->d[0].n) d->d[0].n = d->d[1].n;
-  dirty_set(p); d->full = d->full_to; d->tap[0] = d->tap_to[0]; d->tap[1] = d->tap_to[1];
+static void dd_start(rk_place *p) {
+  dd_st *s = RK_ST_OF(dd_st, p); size_t got;
+  for (int c = 0; c < 2; c++) { s->d[c].b = rk_take(p, (size_t)(LONGEST_S * p->rate) + 16, 64, &got); s->d[c].n = (int)got; s->d[c].w = 0; }
+  if (s->d[1].n < s->d[0].n) s->d[0].n = s->d[1].n; else s->d[1].n = s->d[0].n;
+  memset(&s->A, 0, sizeof s->A); memset(&s->B, 0, sizeof s->B);
+  s->hs[0] = s->hs[1] = s->ls[0] = s->ls[1] = 0; s->sw[0] = s->sw[1] = 1;
+  s->dly = 5; s->dly_to = -1; s->tp = 0; s->tstep = 0.0001f; s->tk = 0;
+  s->at = s->next = 0; s->blocks = 0; s->block = (int)lround(64.0 * p->rate / 88200.0); if (s->block < 1) s->block = 1;
+  s->x = RK_DRAW_SEED; dd_set(p);
 }
-static void dirty_run(rk_place *p, float *l, float *r, int n) {
-  dirty_st *s = RK_ST_OF(dirty_st, p); delay_st *d = &s->d;
-  for (int i = 0; i < n; i++) {
-    double in[2] = { l[i], r[i] }, m, sd;
-    if (d->sum) in[0] = in[1] = 0.5 * (in[0] + in[1]);
-    for (int c = 0; c < 2; c++) {
-      in[c] = rk_c1_lp(&d->lp[c], rk_c1_hp(&d->hp[c], in[c]));
-      if (s->aa_on) in[c] = rk_bq_run(&s->aa, &s->zin[c], in[c]);
-    }
-    s->phase += s->clock;
-    if (s->phase >= 1.0) {                              /* the clock ticks: one frame out of the memory, one in */
-      s->phase -= 1.0;
-      d->full = slide(d->full, d->full_to, d->glide);
-      for (int c = 0; c < 2; c++) {
-        double back, x;
-        d->tap[c] = slide(d->tap[c], d->tap_to[c], d->glide);
-        s->held[c] = tap_at(&d->d[c], d->tap[c]);
-        back = tap_at(&d->d[c], d->full);
-        x = in[c] + hold(back * d->fb);
-        if (s->step > 0) x = s->step * floor(x / s->step + 0.5);
-        rk_dl_put(&d->d[c], (float)(x + RK_TINY));
-      }
-    }
-    for (int c = 0; c < 2; c++) in[c] = s->aa_on ? rk_bq_run(&s->aa, &s->zout[c], s->held[c]) : s->held[c];
-    m = 0.5 * (in[0] + in[1]); sd = 0.5 * (in[0] - in[1]) * d->width;
-    l[i] = (float)(m + sd); r[i] = (float)(m - sd);
+/* one dirt on both sides: the follower, the steps' wave and hiss, the low part, and the high part ringed by T */
+static void dd_dirty(dd_st *s, dd_dirt *d, double *v, double T) {
+  double z = fabs(v[0]) + fabs(v[1]);
+  d->e = z + (d->e - z) * (z > d->e ? s->kup : s->kdown);
+  for (int c = 0; c < 2; c++) {
+    double q = v[c] * s->N, w, low, high, r = 0.5 * (rk_draw(&s->x) + 1.0);
+    q -= nearbyint(q);
+    if (q > 0.25) q = 0.5 - q; else if (q < -0.25) q = -0.5 - q;
+    q *= 2.32; w = v[c] * (1.0 - 1.0 / s->N) + (0.65 * (q - q * q * q) + 4.0 * d->e * r) / s->N;
+    low = rk_bq_run(&s->lp, &d->lz[c][1], rk_bq_run(&s->lp, &d->lz[c][0], w));
+    high = low; for (int k = 0; k < 3; k++) high = rk_bq_run(&s->hp, &d->hz[c][k], high);
+    v[c] = low + 4.0 * T * high;
   }
 }
-const rk_fx rk_fx_dirtydelay = { "DirtyDelay", "VDelayStereoDirty", dirtydelay_ctl, Y_N, dirty_start, dirty_set, dirty_run, 0 };
+static void dd_run(rk_place *p, float *l, float *r, int n) {
+  dd_st *s = RK_ST_OF(dd_st, p); float *io[2] = { l, r };
+  for (int i = 0; i < n; i++) {
+    double x[2], a[2], b[2], T, c, hi, lo, ph; const double h = 0.0004;
+    if (s->at == s->next) {                             /* a new block: the triangle starts over, and every second one
+                                                           the swing drops by a last bit */
+      s->next = rk_block_end(p, s->at, i, s->block);
+      if (!(s->blocks & 1)) for (int k = 0; k < 2; k++) s->sw[k] = nextafterf(s->sw[k], -INFINITY);
+      s->blocks++; s->tp = 0; s->tstep = 0.0001f; s->tk = 0;
+    }
+    s->at++;
+    s->tstep = rk_down32(0.0001 + (s->tf - 0.0001) * s->tk / 64.0); s->tk++;
+    ph = s->tp; s->tp = rk_down32((double)s->tp + s->tstep); if (s->tp >= 1.0f) s->tp = rk_down32((double)s->tp - 1.0);
+    if (!DD_T_BEFORE) ph = s->tp;
+    c = 4.0 * (ph < 1.0 - ph ? ph : 1.0 - ph) - 1.0;
+    hi = c - 1 + h > 0 ? c - 1 + h : 0; lo = -c - 1 + h > 0 ? -c - 1 + h : 0; T = c - hi * hi / h + lo * lo / h;
+    if (s->slide != 0) {                                /* the slide, ending exactly on the new time */
+      if (fabsf(s->dly_to - s->dly) <= fabsf(s->slide)) { s->dly = s->dly_to; s->slide = 0; } else s->dly = rk_down32((double)s->dly + s->slide);
+    }
+    for (int k = 0; k < 2; k++) {
+      x[k] = DD_UNIT * io[k][i];
+      s->sw[k] = rk_down32((double)s->sw[k] + rk_down32((double)s->swk * ((double)s->goal[k] - s->sw[k])));
+      a[k] = rk_knee(rk_dl_lag(&s->d[k], s->dly));
+    }
+    if (s->sum) x[0] = x[1] = 0.5 * (x[0] + x[1]);
+    dd_dirty(s, &s->A, a, T);
+    for (int k = 0; k < 2; k++) {
+      double v = s->fb * a[k] + x[k];
+      s->hs[k] += s->hk * (v - s->hs[k]); v = s->hs[k];
+      s->ls[k] += s->lk * (v - s->ls[k]); v -= s->ls[k];
+      rk_dl_put(&s->d[k], (float)(v + RK_TINY));
+      b[k] = rk_dl_lag(&s->d[k], (double)rk_down32((double)s->dly * s->sw[k]) + 1.0);
+    }
+    dd_dirty(s, &s->B, b, T);
+    for (int k = 0; k < 2; k++) io[k][i] = (float)(((0.5 + 0.5 * s->width) * b[k] + (0.5 - 0.5 * s->width) * b[1 - k]) / DD_UNIT);
+  }
+}
+const rk_fx rk_fx_dirtydelay = { "DirtyDelay", "VDelayStereoDirty", dirtydelay_ctl, Y_N, dd_start, dd_set, dd_run, 1 };
 
 /* ================================================================= PatternDelay ============================== */
 /* Two lines (manual): the pattern line has four taps, each on one of sixteen steps with its own level, place between

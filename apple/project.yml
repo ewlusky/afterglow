@@ -119,6 +119,7 @@ targets:
     platform: iOS
     sources:
       - path: KitTests
+        excludes: ["*.sh"]      # (linux.sh runs StageTests where there is no Mac: not a part of the bundle)
       - path: Core/test/golden
         buildPhase: resources
       # the pack reader's own C test, run in the simulator (KitTests/LibraryTests.swift), over made-up packs that are
@@ -143,7 +144,7 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: KitTests/Pretend.h
         GCC_C_LANGUAGE_STANDARD: c11
 
-  # AFTERGLOW for the iPhone. For now: the proof screen of step 1.
+  # AFTERGLOW for the iPhone: its own screens (App/).
   Afterglow:
     templates: [GlowApp]
     sources:
@@ -153,13 +154,15 @@ targets:
       properties:
         CFBundleDisplayName: AFTERGLOW
         NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
+        # the grid is drawn at the display's own rate: 120 a second on a ProMotion iPhone (60 without this key)
+        CADisableMinimumFrameDurationOnPhone: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.afterglow
         TARGETED_DEVICE_FAMILY: "1,2"
 
-  # ATELIER for the iPad. For now: the same proof screen under its own name, so that it has its own place on the device
-  # and in TestFlight before its own screens come.
+  # ATELIER for the iPad: the stage (a keyboard with a pad on either side, each an instrument of its own), and behind
+  # it the sheet for a person's sound packs and instruments.
   Atelier:
     templates: [GlowApp]
     sources:
