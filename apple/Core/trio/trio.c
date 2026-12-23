@@ -192,6 +192,8 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #ifndef LAW_SUM_FREE           /* LAW slot sum (slots_move) */
 #define LAW_SUM_FREE 1
 #endif
+#define LAW_LFO_LOW 0.0625        /* LAW slot sum (lfo_look): an LFO's rate where it is used, Lfo1Rate's own ends, in Hz */
+#define LAW_LFO_TOP 64.0
 #define LAW_F_TOP 20000.0       /* LAW top (voice_set): the highest an oscillator goes, in Hz (the lowest the same below zero, a guess) */
 static inline float fader(double x) { x = tr_clamp(x, 0, LAW_SUM_FREE ? 8 : 2); return (float)x; }   /* LAW slot sum: 8 only keeps it finite */
 /* LAW fm depth (cypher2-q10-answer.md statement 11; the lab's `fm`): the push in Hz is 24000 (2^(8 x^2 - 8) - 1/256)
@@ -292,7 +294,8 @@ static void retempo(trio *t) {
     const tr_mod *m = &pt->mods[i];
     /* LAW slot past the end (lab `slots`, a +120 st slot on a pitch that ends at 72 st: each eighth of the way moves 9 st):
        what a slot reaches stands within the control's ends, like the setting itself */
-    t->modd[i] = tr_clamp(tr_dom(m->p, m->to, t->bpm), t->lo[m->p], t->hi[m->p]) - t->dom[m->p]; t->moved[m->p] = 1;
+    t->modd[i] = tr_clamp(tr_dom(m->p, m->to, t->bpm), t->lo[m->p], t->hi[m->p]) - tr_clamp(t->dom[m->p], t->lo[m->p], t->hi[m->p]);
+    t->moved[m->p] = 1;
   }
 }
 static void what_is_missing(trio *t) {
@@ -500,7 +503,8 @@ static void slots_move(const trio *t, tr_voice *v) {
     for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] = 0;
     for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] += v->slot[pt->mods[i].slot] * t->modd[i];
     for (int i = 0; i < pt->nmods; i++) {
-      int p = pt->mods[i].p; double x = t->dom[p] + d[p];
+      /* LAW past the end: the setting stands at its end before the slots add to it */
+      int p = pt->mods[i].p; double x = tr_clamp(t->dom[p], t->lo[p], t->hi[p]) + d[p];
       V[p] = nat(t, p, LAW_SUM_FREE && sum_free(p) ? x : tr_clamp(x, t->lo[p], t->hi[p]));
     }
   }
@@ -516,7 +520,9 @@ static void lfo_look(trio *t, tr_voice *v, double dt) {
     tr_lfo *L = all ? &t->v[0].lfo[l] : &v->lfo[l];
     if (!all || v == &t->v[0]) {
       int live = dt > 0;
-      double f = tr_lfo_rate(V[P0 + 1], t->rate * TR_OS);
+      /* LAW slot sum: an LFO's rate is held to its ends where it is used (as before the sum went free; no real sound
+         was met past them, and past 2.7 kHz the whole-turn rounding has no whole number of blocks left) */
+      double f = tr_lfo_rate(tr_clamp(V[P0 + 1], LAW_LFO_LOW, LAW_LFO_TOP), t->rate * TR_OS);
       /* LAW gate by a source (statement 8): its value rising through 0.5 restarts the LFO */
       if (g >= G_RAMP && g < G_COUNT && live) {
         float x = sv[GS[g]];

@@ -243,7 +243,16 @@ int main(void) {
         d = freq(x, 0.4, 0.03);
         check(fabs(d - 20000) < 20, k == 24 ? "a source of 10 through a +12 st slot runs past the pitch's end to 20 kHz, at key 24"
                                             : "and at key 96", "LAW top", d);
-      } }
+      }
+      /* a setting written past its end stands at its end before the slots add to it */
+      x = play("Osc1Level=!!1.5;Osc1LevelMod1=50 %;ModSource0=Perf1+;Perf1=0 %", 69, 0.1, 1.5, 2.0, 0);
+      d = db(part(x, A4, 0.8, 40), out100);
+      check(fabs(d) < 0.01, "Out written past its end (!!1.5) with a slot at rest: as at 100 %", "LAW past the end", d);
+      /* two full slots on an LFO's rate, each to 64 Hz: held to 64 Hz where it is used, nothing out of bounds */
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Lfo1Rate=1.00000000 Hz;Lfo1RateMod1=64.00000000 Hz;Lfo1RateMod2=64.00000000 Hz;ModSource0=1;ModSource1=1;"
+               "OscPitchMod3=+1.0000 st;ModSource2=Lfo1+", 69, 0.1, 1.5, 2.0, 0);
+      { int bad = 0; double e = 0; for (int i = 0; i < (int)(2.0 * RATE); i++) { bad += !isfinite(x[i]); e += x[i] * x[i]; }
+        check(!bad && e > 0, "two full slots on an LFO's rate add past its end: the sound stays finite", "LAW slot sum", bad); } }
     { static const double want[5] = { 0.49996, 0.99968, 1.99744, 3.97960, 7.83865 }; double worst = 0;    /* the reader's numbers, x 2 for our unit */
       for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(tr_comb_P(0.05 * (1 << i) * 0.5) / 0.05 - want[i]));
       check(worst < 0.00001, "the amp's bend gives the code reader's numbers", "LAW amp bend", worst); }
