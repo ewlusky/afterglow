@@ -25,6 +25,7 @@
 #define OVER 2                  /* the most samples a voice makes for a frame */
 
 #define CHANNELS (16 * SYNTH_HANDS)
+#define HOLDS 32                /* so many keys that are down are remembered, for one note at a time */
 #define SAID 1024               /* a power of two */
 
 /* HELD: the key is down. KEPT: it is up, the pedal keeps the note. FREED: let go, in its release. LEFT: stolen, fading */
@@ -74,7 +75,20 @@ typedef struct {
   glide m[SYNTH_TARGETS];       /* the targets that stand in s->g for all voices, for this one, while a route is on them */
   glide side[2];                /* the voice's own level, left and right */
   filt_set fs[2];
+  int64_t came;                 /* when it was struck out of nothing (s->clock) */
+  /* its glide: it began so many semitones from its key, then, for so many frames; and where it stands at the end of this
+     SYNTH_GRID */
+  double far, over, slid;
+  int64_t since;
+  /* one voice for one key after another: for so many SYNTH_GRIDs more it goes over from what the key before it was, to what
+     this one is; which of HANDED do, what those were, and its level on the way */
+  int handing;
+  uint32_t handed;
+  double was[SYNTH_SOURCES][2], was_level;
+  glide loud;
 } voice;
+
+typedef struct { int ch, key; float strike; } hold;
 
 typedef struct {
   float bend, press, slide;     /* kept for a channel with no note too: a note starts from where its finger is */
@@ -127,6 +141,10 @@ struct synth {
   uint32_t born;
   channel ch[CHANNELS];
   voice v[VOICES];
+  hold held[HOLDS];             /* the keys that are down, the one struck last at the end */
+  int holds;
+  double went;                  /* where the note struck last is, or was, in semitones, without the keyboard's bend; */
+  int has_gone;                 /* there was one */
   /* worked out from p */
   double k_attack, k_decay, k_release, sustain;
   env_set amp, env2;

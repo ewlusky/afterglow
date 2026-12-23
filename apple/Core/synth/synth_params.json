@@ -30,6 +30,9 @@
     { "id": 101, "key": "play.bend_note", "name": "Bend of one finger", "kind": "int", "unit": "st", "min": 0, "max": 96, "default": 48 },
     { "id": 102, "key": "play.bend_all", "name": "Bend of all notes", "kind": "int", "unit": "st", "min": 0, "max": 96, "default": 2 },
     { "id": 103, "key": "play.strike_curve", "name": "Strike curve", "kind": "enum", "values": ["Soft", "Straight", "Hard", "Fixed"], "default": "Straight" },
+    { "id": 104, "key": "play.notes", "name": "Notes", "kind": "enum", "values": ["Many", "One", "Tied"], "default": "Many" },
+    { "id": 105, "key": "play.glide", "name": "Glide", "kind": "float", "unit": "s", "min": 0.001, "max": 5, "default": 0.001, "curve": "exp", "min_text": "Off" },
+    { "id": 106, "key": "play.glides", "name": "Glides on", "kind": "enum", "values": ["Every note", "Tied notes"], "default": "Every note" },
 
     { "id": 200, "key": "amp.strike", "name": "Strike to level", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 80, "curve": "lin" },
     { "id": 201, "key": "amp.attack", "name": "Attack", "kind": "float", "unit": "s", "min": 0.001, "max": 10, "default": 0.005, "curve": "exp" },

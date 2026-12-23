@@ -385,17 +385,26 @@ static void gather(synth *s, int at_once)
 static float finger_bend(const synth *s, int ch) { return one_finger(s, ch) ? s->ch[ch].bend * s->p[I_PLAY_BEND_NOTE] : 0; }
 
 /* how far the note is bent, by its finger and by the keyboard, in semitones */
+static double own_bend(const synth *s, const voice *v) { return v->state == V_HELD ? finger_bend(s, v->ch) : v->own; }
 static double bend_of(const synth *s, const voice *v)
 {
-  const float own = v->state == V_HELD ? finger_bend(s, v->ch) : v->own;
   const float all = s->ch[keyboard(s, v->ch)].bend * s->p[I_PLAY_BEND_ALL];
-  return (double)own + all;
+  return own_bend(s, v) + all;
+}
+
+/* How far a glide is from its key at a moment, in semitones. It goes as a charge does, quick at first, as every envelope
+   here, and is there when its time is over, however far it was. */
+static double slides(const voice *v, int64_t when)
+{
+  if (v->far == 0) return 0;
+  const double u = (double)(when - v->since) / v->over;
+  return u >= 1 ? 0 : v->far * (sm_exp2(-4 * u) - 1 / 16.0) * (16 / 15.0);
 }
 
 /* what the note's own pitch turns by, a sample of the voice */
 static double turns_of(const synth *s, const voice *v)
 {
-  return 440 * sm_exp2((v->key - 69 + bend_of(s, v) + v->sum[SYNTH_TO_VOICE_PITCH]) / 12) / s->vrate;
+  return 440 * sm_exp2((v->key - 69 + bend_of(s, v) + v->slid + v->sum[SYNTH_TO_VOICE_PITCH]) / 12) / s->vrate;
 }
 
 /* what the filter's cutoff comes to for this voice when this SYNTH_GRID is over. A cutoff that follows the keys stands
@@ -549,6 +558,12 @@ static void hand(const synth *s, const voice *v, double to[TOUCHES])
   to[T_WHEEL] = all->wheel;
 }
 
+/* while one key hands the voice to the next: what those two do not share goes over in a line */
+#define HANDED (BIT(SYNTH_FROM_STRIKE) | BIT(SYNTH_FROM_KEY) | BIT(SYNTH_FROM_DICE) | BIT(SYNTH_FROM_LFO1) | BIT(SYNTH_FROM_LFO2))
+#define HAND_S 0.005
+static int hands_over(const synth *s) { return (int)(HAND_S * s->rate / SYNTH_GRID + 1); }
+static double before(const synth *s, const voice *v) { return (double)v->handing / hands_over(s); }
+
 static void sources(const synth *s, const voice *v, readings x)
 {
   read_macros(s, x);
@@ -572,6 +587,8 @@ static void sources(const synth *s, const voice *v, readings x)
     if (free && v->lfo[k] == s->clocks[k] + s->pace[k] * SYNTH_GRID) read_clock(s, x[SYNTH_FROM_LFO1 + k], k, 1, fade);
     else read_lfo(s, x[SYNTH_FROM_LFO1 + k], k, v->lfo[k], free ? (uint32_t)k + 1 : v->born * 2 + (uint32_t)k + 3, fade);
   }
+  for (int i = 0; v->handing && i < SYNTH_SOURCES; i++)
+    if (v->handed & BIT(i)) for (int c = 0; c < 2; c++) x[i][c] += (v->was[i][c] - x[i][c]) * before(s, v);
 }
 
 /* A note as it begins: all stands where its first moment says. */
@@ -580,6 +597,7 @@ static void begin(synth *s, voice *v)
   readings x;
   for (int k = 0; k < 2; k++)
     v->lfo[k] = s->p[k ? I_LFO2_START : I_LFO1_START] == SYNTH_LFO1_START_FREE ? s->clocks[k] + s->pace[k] * (uint64_t)s->at : 0;
+  v->slid = slides(v, s->clock);
   hand(s, v, v->touch);
   if (s->busy) sources(s, v, x);
   sums(s, x, v->sum);
@@ -609,6 +627,14 @@ static void lay(synth *s, voice *v)
     v->fresh = 0;
     return;
   }
+  v->slid = slides(v, s->clock + left);
+  if (v->slid == 0) v->far = 0;
+  if (v->born == s->born - 1) s->went = v->key + own_bend(s, v) + v->slid;
+  if (v->handing) {
+    const double at = v->level + (v->was_level - v->level) * before(s, v);
+    v->handing--;
+    v->loud = way(at, v->level + (v->was_level - v->level) * before(s, v), 0);
+  } else v->loud = (glide){ v->level, 0 };
   env amp = { v->y, v->stage };
   env_on(&amp, &s->amp, left);
   v->amp = amp.y;
@@ -709,6 +735,108 @@ static void phases(const synth *s, voice *v)
   }
 }
 
+/* ---- one key after another ----------------------------------------------------------------------------------------- */
+/* The keys that are down, whatever sounds: with one note at a time the one before comes back when the last is lifted. */
+static void lifted(synth *s, int ch, int key)
+{
+  int left = 0;
+  for (int i = 0; i < s->holds; i++) if (s->held[i].ch != ch || s->held[i].key != key) s->held[left++] = s->held[i];
+  s->holds = left;
+}
+static void struck_key(synth *s, int ch, int key, float strike)
+{
+  lifted(s, ch, key);
+  if (s->holds == HOLDS) lifted(s, s->held[0].ch, s->held[0].key);
+  s->held[s->holds++] = (hold){ ch, key, strike };
+}
+/* all of a channel, of a hand (its first channel) with MPE; of every hand with fingers, if that is asked for */
+static void lifted_all(synth *s, int ch, int every)
+{
+  int left = 0;
+  for (int i = 0; i < s->holds; i++) {
+    const hold h = s->held[i];
+    if (h.ch != ch && keyboard(s, h.ch) != ch && !(every && s->fingers[h.ch >> 4])) s->held[left++] = h;
+  }
+  s->holds = left;
+}
+
+static int going(const voice *v) { return v->state != V_NONE && v->state != V_LEFT; }
+static int one_at_a_time(const synth *s) { return s->p[I_PLAY_NOTES] != SYNTH_PLAY_NOTES_MANY; }
+
+/* where the note struck last is at this moment, or was when it ended: from there the next one glides */
+static double where(const synth *s)
+{
+  for (int i = 0; i < VOICES; i++) {
+    const voice *v = &s->v[i];
+    if (going(v) && v->born == s->born - 1) return v->key + own_bend(s, v) + slides(v, s->clock);
+  }
+  return s->went;
+}
+
+/* Is a note held that the next one is tied to? (Not one struck a moment ago: the two are a chord, and nobody means its
+   second key to come sliding from its first.) */
+#define CHORD_S 0.025
+static int overlaps(const synth *s)
+{
+  for (int i = 0; i < VOICES; i++)
+    if ((s->v[i].state == V_HELD || s->v[i].state == V_KEPT) && (double)(s->clock - s->v[i].came) >= CHORD_S * s->rate) return 1;
+  return 0;
+}
+
+/* the voice's key is set: it begins at `from`, or on it */
+static void set_off(synth *s, voice *v, double from, int tied)
+{
+  const int glides = s->p[I_PLAY_GLIDE] > TABLE[I_PLAY_GLIDE].min && s->has_gone && (tied || s->p[I_PLAY_GLIDES] == SYNTH_PLAY_GLIDES_EVERY_NOTE);
+  v->far = glides ? from - (v->key + own_bend(s, v)) : 0;
+  v->over = s->p[I_PLAY_GLIDE] * s->rate;
+  v->since = s->clock;
+  s->went = v->key + own_bend(s, v) + v->far;
+  s->has_gone = 1;
+}
+
+static void strikes(const synth *s, voice *v, float strike)
+{
+  const float c = strike_curve((int)s->p[I_PLAY_STRIKE_CURVE], strike), much = s->p[I_AMP_STRIKE] * 0.01f;
+  v->strike = c;
+  v->level = VOICE_GAIN * (1 - much + much * c * c);          /* (squared: 40 dB for ten times the strike, General MIDI's way) */
+}
+
+/* A voice that sounds goes on with another key: its waves and its filter run on, and its envelopes too, or (anew) they rise
+   again from where they are. The hand may do this at any frame; what follows from it begins with the next SYNTH_GRID. */
+static void take_over(synth *s, voice *v, hold h, double from, int tied, int anew)
+{
+  if (s->busy) {
+    readings x;
+    sources(s, v, x);
+    v->handed = (v->handing ? v->handed : 0) | BIT(SYNTH_FROM_KEY) | (anew ? HANDED : 0);
+    memcpy(v->was, x, sizeof v->was);
+  } else v->handed = 0;
+  v->was_level = v->level + (v->handing ? (v->was_level - v->level) * before(s, v) : 0);
+  if (!v->handing) v->loud = (glide){ v->level, 0 };
+  v->handing = hands_over(s);
+  v->state = V_HELD; v->ch = h.ch; v->key = h.key; v->lift = -1;
+  if (anew) {
+    v->born = s->born++;
+    v->age = 0;
+    v->stage = v->e2.stage = E_ATTACK;
+    v->strayed = 0;
+    for (int k = 0; k < 2; k++)
+      v->lfo[k] = s->p[k ? I_LFO2_START : I_LFO1_START] == SYNTH_LFO1_START_FREE ? s->clocks[k] + (s->at ? s->pace[k] * SYNTH_GRID : 0) : 0;
+    strikes(s, v, h.strike);
+  }
+  set_off(s, v, from, tied);
+}
+
+/* A key is lifted, or the pedal that kept its note. With one note at a time the key struck before it that is still down has its
+   turn again. */
+static void release(synth *s, voice *v, int kept)
+{
+  int others = 0;
+  for (int i = 0; i < VOICES; i++) others += &s->v[i] != v && s->v[i].state == V_HELD;     /* (a chord from before there was one note at a time) */
+  if (kept || !one_at_a_time(s) || !s->holds || others) { let_go(s, v, kept); return; }
+  take_over(s, v, s->held[s->holds - 1], where(s), 1, s->p[I_PLAY_NOTES] == SYNTH_PLAY_NOTES_ONE);
+}
+
 static float unit(float v, float lo) { return !sm_sane(v) ? 0 : v < lo ? lo : v > 1 ? 1 : v; }
 
 static int quiet(const synth *s);
@@ -726,6 +854,19 @@ void synth_note_on(synth *s, int ch, int key, float strike)
   if (!is_channel(ch) || key < 0 || key > 127) return;
   obey(s);
   take(s);
+  const hold h = { ch, key, unit(strike, 0) };
+  const double from = where(s);
+  const int tied = overlaps(s);
+  struck_key(s, ch, key, h.strike);
+  atomic_fetch_add(&s->s_notes, 1);
+  if (one_at_a_time(s)) {
+    voice *one = 0;
+    for (int i = 0; i < VOICES; i++) if (going(&s->v[i]) && (!one || one->born - s->v[i].born > 0x80000000u)) one = &s->v[i];
+    for (int i = 0; i < VOICES; i++) if (going(&s->v[i]) && &s->v[i] != one) s->v[i].state = V_LEFT;
+    const int runs_on = one && s->p[I_PLAY_NOTES] == SYNTH_PLAY_NOTES_TIED && one->state != V_FREED;
+    if (one && !one->fresh && (runs_on || one->y > 0)) { take_over(s, one, h, from, tied, !runs_on); return; }
+    if (one) one->state = V_NONE;                 /* (nobody has heard it, or does any more) */
+  }
   /* The same key again: the note before it is let go, with the pedal down too, or a key repeated under the pedal would
      pile up and push the pedal's chord out. With MPE the next strike of a key comes on another channel: there it is the
      note the pedal keeps, if no finger had bent it elsewhere. */
@@ -737,24 +878,25 @@ void synth_note_on(synth *s, int ch, int key, float strike)
   first_beat(s);
   voice *v = room(s);
   *v = (voice){ .state = V_HELD, .ch = ch, .key = key, .stage = E_ATTACK, .born = s->born++, .fade = 1, .fresh = 1, .lift = -1, .e2.stage = E_ATTACK };
-  const float c = strike_curve((int)s->p[I_PLAY_STRIKE_CURVE], unit(strike, 0)), much = s->p[I_AMP_STRIKE] * 0.01f;
-  v->strike = c;
-  v->level = VOICE_GAIN * (1 - much + much * c * c);          /* (squared: 40 dB for ten times the strike, General MIDI's way) */
+  v->came = s->clock;
+  strikes(s, v, h.strike);
+  set_off(s, v, from, tied);
   v->sub.shape = SYNTH_OSC1_SHAPE_PULSE;
   v->dice = v->born * 0x9E3779B1u + 0x7F4A7C15u;
   if (!v->dice) v->dice = 1;
   phases(s, v);
   begin(s, v);
-  atomic_fetch_add(&s->s_notes, 1);
 }
 
 void synth_note_off(synth *s, int ch, int key, float lift)
 {
+  lifted(s, ch, key);
   for (int i = 0; i < VOICES; i++) {
     voice *v = &s->v[i];
     if (v->state != V_HELD || v->ch != ch || v->key != key) continue;
     v->lift = unit(lift, 0);
-    let_go(s, v, pedal(s, ch));
+    release(s, v, pedal(s, ch));
+    break;
   }
 }
 
@@ -875,7 +1017,7 @@ static void voices_filtered(const synth *s, voice *const v[], const int side[], 
    any voice has one of its own (sides: 2) */
 static void voice_add(const synth *s, voice *v, const float *const x[2], float mix[2][MOST], int sides, int n, int so_far)
 {
-  const int moved = (s->busy & SIDE_ROUTED) != 0;
+  const int moved = (s->busy & SIDE_ROUTED) != 0, handed = v->handing || v->loud.d != 0;
   const double per = 1.0 / s->over;
   const double ka = s->k_attack, kd = s->k_decay, kr = s->k_release, sustain = s->sustain;
   for (int i = 0; i < n; i++) {
@@ -894,7 +1036,7 @@ static void voice_add(const synth *s, voice *v, const float *const x[2], float m
       if (v->fade <= 0) { v->state = V_NONE; return; }
     }
     for (int c = 0; c < sides; c++) {
-      const float y = x[c][i] * (float)v->y * v->level * v->fade;
+      const float y = x[c][i] * (float)v->y * (handed ? (float)(v->loud.now + v->loud.d * per * (so_far + i + 1)) : v->level) * v->fade;
       mix[c][i] += moved ? y * (float)(v->side[c].now + v->side[c].d * per * (so_far + i + 1)) : y;
     }
   }
@@ -912,7 +1054,7 @@ static void set_pedal(synth *s, int ch, int down)
   s->ch[ch].pedal = down;
   if (pedal(s, ch)) return;
   for (int i = 0; i < VOICES; i++)
-    if (s->v[i].state == V_KEPT && (s->v[i].ch == ch || (s->fingers[ch >> 4] && s->fingers[s->v[i].ch >> 4]))) let_go(s, &s->v[i], 0);
+    if (s->v[i].state == V_KEPT && (s->v[i].ch == ch || (s->fingers[ch >> 4] && s->fingers[s->v[i].ch >> 4]))) release(s, &s->v[i], 0);
 }
 
 /* There is one wheel on the screen, and a player who turns one means the sound: with MPE every hand has it where it was
@@ -938,6 +1080,7 @@ static void rpn(synth *s, int ch, int v)
     if (v > 0 && s->fingers[hand] == 15) s->fingers[hand] = 14;
   } else if (c->rpn_lsb == 6 && own == 0) {
     take(s);
+    for (int i = 0; i < 16; i++) lifted_all(s, ch + i, 0);
     for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE && s->v[i].ch >> 4 == hand) s->v[i].state = V_LEFT;
     set_pedal(s, ch, 0);
     s->plain += !v - !s->fingers[hand];
@@ -968,6 +1111,7 @@ void synth_control(synth *s, int ch, int cc, int v)
   case 98: case 99: s->ch[ch].rpn_msb = s->ch[ch].rpn_lsb = 127; break;       /* (what follows is for a parameter not registered) */
   case 120:
     if (!zone) break;
+    lifted_all(s, ch, fingers);
     for (int i = 0; i < VOICES; i++) {
       voice *n = &s->v[i];
       if (n->state != V_NONE && (n->ch == ch || (fingers && s->fingers[n->ch >> 4]))) n->state = V_LEFT;
@@ -982,8 +1126,9 @@ void synth_control(synth *s, int ch, int cc, int v)
     set_wheel(s, 0);
     break;
   case 123:
+    lifted_all(s, ch, 0);
     for (int i = 0; i < VOICES; i++)
-      if (s->v[i].state == V_HELD && (s->v[i].ch == ch || keyboard(s, s->v[i].ch) == ch)) let_go(s, &s->v[i], pedal(s, ch));
+      if (s->v[i].state == V_HELD && (s->v[i].ch == ch || keyboard(s, s->v[i].ch) == ch)) release(s, &s->v[i], pedal(s, ch));
     break;
   default: break;
   }
@@ -994,8 +1139,9 @@ static void hand_over(synth *s, int hand)
 {
   obey(s);
   const int ch = 16 * hand;
+  for (int i = 0; i < 16; i++) lifted_all(s, ch + i, 0);
   if (s->fingers[hand]) set_pedal(s, ch, 0); else { s->plain--; s->still = 0; }
-  for (int i = 0; i < VOICES; i++) if ((s->v[i].state == V_HELD || s->v[i].state == V_KEPT) && s->v[i].ch >> 4 == hand) let_go(s, &s->v[i], 0);
+  for (int i = 0; i < VOICES; i++) if ((s->v[i].state == V_HELD || s->v[i].state == V_KEPT) && s->v[i].ch >> 4 == hand) release(s, &s->v[i], 0);
   s->fingers[hand] = 15;
   for (int i = 0; i < 16; i++) clear_channel(&s->ch[ch + i]);
   s->ch[ch].wheel = (float)s->wheel_to;
@@ -1068,6 +1214,8 @@ static void silence(synth *s)
   s->clock = 0;
   s->at = 0;
   s->born = 0;
+  s->holds = s->has_gone = 0;
+  s->went = 0;
   s->clocks[0] = s->clocks[1] = 0;
   s->leap[0] = s->leap[1] = s->plays = 0;
   s->wheel = s->wheel_to = 0;
@@ -1303,6 +1451,7 @@ static void show(synth *s)
     keys[v->key >> 5 & 3] |= 1u << (v->key & 31);
     if (!best || (v->state == V_HELD) > (best->state == V_HELD) || (v->state == best->state && best->born - v->born > 0x80000000u)) best = v;
   }
+  for (int i = 0; one_at_a_time(s) && i < s->holds; i++) keys[s->held[i].key >> 5 & 3] |= 1u << (s->held[i].key & 31);     /* (those that wait too) */
   for (int i = 0; i < 4; i++) atomic_store(&s->s_keys[i], keys[i]);
   atomic_store(&s->s_wheel, (float)s->wheel_to);
   if (!best) return;

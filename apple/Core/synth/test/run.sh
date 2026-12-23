@@ -1,7 +1,8 @@
 #!/bin/sh
 # SynthCore's tests (synthtest.c says what each looks at). SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 #   sh apple/Core/synth/test/run.sh            the bench, the script (golden.txt), the oscillators (osctest.c), the waves one
-#                                              can move through (wavetest.c), unison (manytest.c), the filter
+#                                              can move through (wavetest.c), unison (manytest.c), one note after
+#                                              another and glides (linetest.c), the filter
 #                                              (filttest.c), the modulation (modtest.c), the effects (fxtest.c; tonetest.c:
 #                                              drive, equalizer, phaser, compressor and the order), what a sound looks like
 #                                              (picturetest.c), threads, the parameters' generator
@@ -41,6 +42,8 @@ $CC $FLAGS -o "$out/wavetest" "$here/wavetest.c" "$out/synth.o" "$out/synth_para
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$out/manytest" "$here/manytest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" -lm
 # shellcheck disable=SC2086
+$CC $FLAGS -o "$out/linetest" "$here/linetest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" -lm
+# shellcheck disable=SC2086
 $CC $FLAGS -o "$out/filttest" "$here/filttest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" -lm
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$out/modtest" "$here/modtest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" -lm
@@ -65,6 +68,7 @@ if [ "$kind" != tsan ] && [ "$kind" != arm64 ]; then
   "$out/wavetest" $slow || fails=$((fails + 1))
   # shellcheck disable=SC2086
   "$out/manytest" $slow || fails=$((fails + 1))
+  "$out/linetest" || fails=$((fails + 1))
   # shellcheck disable=SC2086
   "$out/filttest" $slow || fails=$((fails + 1))
   # shellcheck disable=SC2086

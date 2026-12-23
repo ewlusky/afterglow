@@ -8,6 +8,7 @@
 # two to eight copies of both waves, coming and going under held notes, spread by the wheel, filtered on both sides; then two LFOs
 # in the time of a song that starts, goes round and stops ("s BEAT RUNS": where it stands from here on, and whether it runs); its
 # tempo changes on a multiple of 32 frames, for only there do a host that counts beats and this script say the same.
+# Then one note at a time, each struck anew or tied, with keys that come back and a pedal, and glides, for many notes too.
 r 100
 m 0 91 3c 50
 m 7 92 40 64
@@ -484,3 +485,30 @@ p 804 0
 m 300 92 39 70
 r 6000
 h 320dd47a96afff48
+p 104 1
+p 105 0.25
+m 0 91 30 60
+m 1500 92 3c 40
+m 4007 82 3c 0
+m 5100 e1 00 44
+r 7000
+h d2a0e3a0a14a2827
+p 104 2
+p 106 1
+m 0 92 37 7f
+m 100 e2 00 48
+m 2000 81 30 0
+m 3000 b0 40 7f
+m 3100 82 37 0
+m 3300 91 43 30
+m 4200 b0 40 00
+m 5211 93 24 66
+r 8000
+h 6ff024cd61a8803a
+p 104 0
+p 105 0.08
+m 0 91 40 50
+m 1300 92 47 50
+m 1300 94 4c 28
+r 6000
+h d2f758b9d54e56cc

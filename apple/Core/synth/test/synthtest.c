@@ -725,6 +725,10 @@ static uint64_t piece_with(int i, float v)
   if (i >= 0 && (ID(i) == SYNTH_OSC1_SPREAD || ID(i) == SYNTH_OSC1_APART)) synth_set(s, SYNTH_OSC1_UNISON, 3);
   if (i >= 0 && (ID(i) == SYNTH_OSC2_SPREAD || ID(i) == SYNTH_OSC2_APART)) synth_set(s, SYNTH_OSC2_UNISON, 3);
   if (i >= 0 && ID(i) == SYNTH_DELAY_TIME) synth_set(s, SYNTH_DELAY_NOTE, SYNTH_DELAY_NOTE_FREE);     /* (which no other echo keeps to) */
+  if (i >= 0 && ID(i) == SYNTH_PLAY_GLIDES) {       /* (they differ in the first note after a rest) */
+    synth_set(s, SYNTH_PLAY_GLIDE, 0.2f);
+    synth_midi(s, 0x91, 40, 100); synth_midi(s, 0x81, 40, 0); synth_render(s, L, R, 9600);
+  }
   synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
   for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
   for (int k = 0; k < 4; k++) synth_midi(s, 0x81 + k, 60 + 4 * k, 0);
