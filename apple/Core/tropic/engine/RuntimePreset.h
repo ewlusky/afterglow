@@ -259,6 +259,14 @@ public:
     // Control thread. Clears the voices, their random state, and the filter and effect state. It cannot fail.
     void reset() noexcept;
 
+    // tropic: the effects other than the model delays stand still for the first `frames` frames of each block to come
+    // (StereoBlock::frames or more: all of it), their clocks and tails held, and the voices pass them as they are;
+    // 0, as at first, lets them run. Studio Player's effects stand still in silence after a load (fixes.py, "the
+    // effects can stand still"); the lab's renderer uses it to play its takes as they were made. Audio thread.
+    void setEffectsStill (std::size_t frames) noexcept { effectsStill = frames; }
+    std::size_t effectsStill = 0;
+#define TROPIC_FX_STILL 1
+
     // Audio thread. Overwrites one complete or partial block. It borrows sorted
     // MIDI events for this call. It ignores invalid events and events outside
     // the requested frames. Frame counts above 512 stop at 512. It cannot fail

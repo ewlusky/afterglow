@@ -2871,7 +2871,8 @@ struct RackFilter
                 : type == FilterType::HP12 ? Mode::HPF12 : Mode::HPF24);
             ladder->setResonance (static_cast<float> (resonance));
             ladder->setDrive (static_cast<float> (1.2 + 8.8 * unit (config.drive, 0.0)));
-            ladder->setCutoffFrequencyHz (static_cast<float> (1.5244 * hz));
+            // tropic: at the cutoff it shows, as Studio's (fixes.py, "the filter effect's ladder at the cutoff it shows")
+            ladder->setCutoffFrequencyHz (static_cast<float> (hz));
             ladder->reset();
             ladder->updateSmoothers();
         }
@@ -2987,8 +2988,7 @@ struct RackFilter
         resonance = unit (resonance, 0.0);
         if (ladder)
         {
-            ladder->setCutoffFrequencyHz (static_cast<float> (
-                1.5244 * hz));
+            ladder->setCutoffFrequencyHz (static_cast<float> (hz));   // tropic: as when it starts
             ladder->setResonance (static_cast<float> (resonance));
         }
         else if (config.type >= FilterType::SvLP12 && config.type <= FilterType::SvHP12)
@@ -3862,10 +3862,48 @@ void EffectRack::processPerformance (float* left, float* right, std::size_t fram
 }
 
 void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, float* fx2Right,
-                               std::size_t frames, double tempoBpm) noexcept
+                               std::size_t frames, double tempoBpm, std::size_t stillFrames) noexcept
 {
     if (state->bypass)
         return;
+    if (stillFrames > 0)   // tropic: fixes.py, "the effects can stand still"
+    {
+        stillFrames = std::min (stillFrames, frames);
+        const auto runs = [this] (std::size_t slot) { return state->slots[slot].type == EffectType::ModelDelay; };
+        const auto lane = [&] (std::size_t first, float* left, float* right)
+        {
+            for (std::size_t slot = first; slot < first + 6; ++slot)
+            {
+                const auto from = runs (slot) ? std::size_t {0} : stillFrames;
+                if (from < frames)
+                    state->slots[slot].processBlock (left + from, right + from, frames - from, tempoBpm);
+            }
+        };
+        if (state->usesFeedback())
+            for (std::size_t frame = 0; frame < frames; ++frame)
+            {
+                const bool still = frame < stillFrames;
+                if (! still)
+                    state->conditionFeedbackInput (fx1Left[frame], fx1Right[frame]);
+                for (std::size_t slot = 0; slot < 6; ++slot)
+                    if (! still || runs (slot))
+                        state->slots[slot].processBlock (fx1Left + frame, fx1Right + frame, 1, tempoBpm);
+                if (! still)
+                    state->storeFeedbackOutput (fx1Left[frame], fx1Right[frame]);
+            }
+        else
+            lane (0, fx1Left, fx1Right);
+        if (state->usesMixedRouting())
+            for (std::size_t frame = 0; frame < frames; ++frame)
+            {
+                fx2Left[frame] = finiteAdd (fx2Left[frame], fx1Left[frame]);
+                fx2Right[frame] = finiteAdd (fx2Right[frame], fx1Right[frame]);
+                fx1Left[frame] = 0.0F;
+                fx1Right[frame] = 0.0F;
+            }
+        lane (6, fx2Left, fx2Right);
+        return;
+    }
     if (state->usesFeedback())
     {
         for (std::size_t frame = 0; frame < frames; ++frame)

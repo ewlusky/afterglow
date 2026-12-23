@@ -1853,15 +1853,6 @@ std::optional<EnvelopeSettings> compileEnvelope (
     return result;
 }
 
-// tropic: Studio's comb on Filter 2 and on a source's own filter is Filter 1's (the return added to the input), its
-// delay 0.2 + 19.8 x Comb Delay squared, in ms
-void squareCombDelay (FilterConfig& filter) noexcept
-{
-    const auto unit = std::clamp ((filter.combDelaySeconds - 0.0002) / 0.0198, 0.0, 1.0);
-    filter.squaredComb = true;
-    filter.combDelaySeconds = 0.0002 + 0.0198 * unit * unit;
-}
-
 FilterConfig compileFilter (const Parameters& parameters, const std::string& prefix,
                             bool additiveComb = false,
                             double defaultType = 0.0, double defaultCutoff = 55.0 / 93.0,
@@ -2575,8 +2566,6 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     {
         runtime.filters[i] = compileFilter (
             parameters, "Filter " + std::to_string (i + 1) + " ", ! legacy);   // tropic: every filter's comb adds
-        if (! legacy && i != 0)
-            squareCombDelay (runtime.filters[i]);
         for (std::size_t output = 0; output < runtime.filterSends[i].size(); ++output)
         {
             runtime.filterSendValues[i][output] = static_cast<float> (std::clamp (
@@ -2604,9 +2593,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         if (! compileSource (runtime.sources[i], parameters, i, presetSemitones))
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
         runtime.sources[i].config.filter = compileFilter (
-            parameters, "Source " + std::to_string (i + 1) + " Filter ", ! legacy);   // tropic
-        if (! legacy)
-            squareCombDelay (runtime.sources[i].config.filter);
+            parameters, "Source " + std::to_string (i + 1) + " Filter ", ! legacy);   // tropic: its comb adds too
     }
     if (legacy
         && number (parameters, "Legacy FM Enabled") > 0.5
@@ -5694,9 +5681,11 @@ void PresetProcessor::processBlock (
     {
         if (effectStart == end)
             return;
+        // tropic: how much of this stretch the effects stand still (fixes.py, "the effects can stand still")
+        const auto still = std::min (end, std::max (effectStart, effectsStill)) - effectStart;
         effects->processBlock (outputBuses[0].left.data() + effectStart, outputBuses[0].right.data() + effectStart,
                                outputBuses[1].left.data() + effectStart, outputBuses[1].right.data() + effectStart,
-                               end - effectStart, performance.tempoBpm);
+                               end - effectStart, performance.tempoBpm, still);
         for (std::size_t frame = effectStart; frame < end; ++frame)
         {
             output.left[frame] = addSample (addSample (outputBuses[0].left[frame],
@@ -5704,8 +5693,10 @@ void PresetProcessor::processBlock (
             output.right[frame] = addSample (addSample (outputBuses[0].right[frame],
                 outputBuses[1].right[frame], 1.0F), outputBuses[2].right[frame], 1.0F);
         }
-        effects->processPerformance (output.left.data() + effectStart, output.right.data() + effectStart,
-                                     end - effectStart, performance.tempoBpm);
+        if (effectStart + still < end)   // tropic: held still with the others
+            effects->processPerformance (output.left.data() + effectStart + still,
+                                         output.right.data() + effectStart + still,
+                                         end - effectStart - still, performance.tempoBpm);
         effectStart = end;
     };
     bool controlEvent = false;

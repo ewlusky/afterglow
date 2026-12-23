@@ -428,8 +428,10 @@ public:
     // Feedback modes return conditioned FX 1 output through a stereo 2.9 ms delay.
     // Empty and disabled slots pass audio unchanged. Bypass leaves both inputs unchanged.
     // Invalid tempo uses 120 BPM. Tempo changes do not allocate or clear a delay tail.
+    // tropic: the slots other than model delays stand still for the first stillFrames frames and run from there,
+    // as Studio Player's after a load; the model delays run on (fixes.py, "the effects can stand still").
     void processBlock (float* fx1Left, float* fx1Right, float* fx2Left, float* fx2Right,
-                       std::size_t frames, double tempoBpm = 120.0) noexcept;
+                       std::size_t frames, double tempoBpm = 120.0, std::size_t stillFrames = 0) noexcept;
 
 private:
     struct State;

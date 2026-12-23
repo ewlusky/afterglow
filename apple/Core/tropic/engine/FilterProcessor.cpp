@@ -58,7 +58,10 @@ struct Ladder
 
     double process (FilterType type, double input, History& history) const noexcept
     {
-        const double drive = input - feedback * history[7];
+        // tropic: the fed-back fourth stage saturates (fixes.py, "the ladder's feedback saturates")
+        const double back = saturation > 0.0
+            ? backGain * std::tanh (backDrive * saturation * history[7]) / saturation : history[7];
+        const double drive = input - feedback * back;
         const double hold = 1.0 - pole, take = pole / 1.3;
         const auto stage = [hold, take] (double value, double& last, double& out)
         {
@@ -80,6 +83,7 @@ struct Ladder
     }
 
     double pole = 0.0, feedback = 0.0;
+    double saturation = 0.0, backDrive = 1.0, backGain = 1.0;   // tropic: fixes.py, "the ladder's feedback saturates"
 };
 
 // tropic: Studio's state-variable filters, read from its takes of type 7 (a saw at note 36; each take fits a one-sample
@@ -205,11 +209,8 @@ struct FilterProcessor::State
                 ? bounded (config.combDelaySeconds, 0.0002, 0.02, 0.0101)
                 : bounded (config.combDelaySeconds, 0.0005, 0.05, 0.005);
             delay.resize (static_cast<std::size_t> (std::ceil (rate * (additiveComb ? 0.02 : 0.05))) + 2);
-            squaredComb = additiveComb && config.squaredComb;   // tropic
             baseCombDelay = additiveComb ? (seconds - 0.0002) / 0.0198
                                          : std::log (seconds / 0.0005) / std::log (100.0);
-            if (squaredComb)
-                baseCombDelay = std::sqrt (std::max (0.0, baseCombDelay));
             setCombDelay (seconds);
             baseCombMix = bounded (config.combMix, -1.0, 1.0, 0.0);
             combMix = baseCombMix;
@@ -394,8 +395,7 @@ struct FilterProcessor::State
             return;
         combDelayOffset = bounded (offset, -1.0, 1.0, 0.0);
         const auto value = std::clamp (baseCombDelay + combDelayOffset, 0.0, 1.0);
-        setCombDelay (additiveComb ? 0.0002 + 0.0198 * (squaredComb ? value * value : value)   // tropic
-                                   : 0.0005 * std::pow (100.0, value));
+        setCombDelay (additiveComb ? 0.0002 + 0.0198 * value : 0.0005 * std::pow (100.0, value));
         if (! additiveComb)
             validFrames = std::min (validFrames, delayFrames);
     }
@@ -495,7 +495,7 @@ struct FilterProcessor::State
         else
         {
             if (driveGain != 1.0)
-                value = std::tanh (driveGain * value);
+                value = std::tanh (ceiling * driveGain * value) / ceiling;
             if (ladder.feedback != 0.0)
                 value = ladder.process (type, value, channel.ladder);
             else if (stateVariable)
@@ -621,6 +621,8 @@ private:
             // The feedback stays below the four-pole oscillation threshold of 4.
             const auto amount = 0.1 + 0.9 * resonance;
             ladder.feedback = 3.96 * amount;
+            // tropic: fixes.py, "the ladder's feedback saturates"
+            ladder.saturation = 0.9 * (type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount);
             responseGain = type == FilterType::HP12 || type == FilterType::HP24
                 ? 1.1                                   // tropic: Studio's high-pass, +0.82 dB at resonance 0.1 and 0.7
                 : 1.1 * (1.0 + 2.0 * amount);
@@ -637,7 +639,15 @@ private:
             driveGain = std::pow (10.0, 2.0 * drive);
         else if (type == FilterType::HP24 || type == FilterType::LP24
                  || type == FilterType::HP12 || type == FilterType::LP12)
+        {
             driveGain = fourPoleDrive (drive);
+            // tropic: the ladders' clipper tops out lower as the drive rises, its gain below the top unchanged
+            // (fixes.py, "the ladders' drive clips lower as it rises")
+            ceiling = 2.33 * std::pow (std::max (drive, 1.0e-9), 0.18);
+            // tropic: fixes.py, "the ladder's feedback saturates"
+            ladder.backDrive = 0.04 * (1.0 + 29.0 * drive * drive) + 0.96;
+            ladder.backGain = 0.6103 * std::pow (ladder.backDrive, -2.642) + 0.3903;
+        }
         else if (type >= FilterType::SvLP12 && type <= FilterType::SvHP24)
             driveGain = 1.0;
         else
@@ -666,7 +676,8 @@ private:
     Response response = Response::Lowpass;
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, biasOutput = 0.0, level = 1.0;
-    bool additiveComb = false, squaredComb = false;   // tropic
+    double ceiling = 1.0;   // tropic: fixes.py, "the ladders' drive clips lower as it rises"
+    bool additiveComb = false;
     double delayFraction = 0.0, combAllpass = 0.0, combMix = 0.0, feedback = 0.0;
     std::size_t delayFrames = 0, write = 0, validFrames = 0;
     std::size_t startupFrames = 0;

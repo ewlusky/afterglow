@@ -3408,7 +3408,14 @@ private:
                 voice.sourceFilterWaveshaperLevel);
             filter.modulateToneHighpass (voice.sourceFilterToneHpf);
             filter.modulateToneLowpass (voice.sourceFilterToneLpf);
+            // tropic: Studio's source filter comes before the source's pan (3 dB down in the middle), which is taken
+            // off here and put back after (fixes.py, "a source's own filter before its pan")
+            const auto panLeft = sourcePanGain (-voice.pan), panRight = sourcePanGain (voice.pan);
+            frame.left = panLeft > 0.0F ? frame.left / panLeft : 0.0F;
+            frame.right = panRight > 0.0F ? frame.right / panRight : 0.0F;
             filter.processBlock (&frame.left, &frame.right, 1);
+            frame.left *= panLeft;
+            frame.right *= panRight;
         }
         return frame;
     }
