@@ -324,7 +324,10 @@ public final class GlowStage {
   private var saidText = ""
   private var saidNow = (code: 0, argument: 0)
   private var saidAt = Date.distantPast
-  /// The track being laid and every track's slots, as the newest picture had them.
+  /// The track being laid and every track's slots, as the newest picture had them. Between two pictures the stage
+  /// also notes in `slotsNow` what it has asked of the queued slots itself, so that an ask that follows another
+  /// before the next picture is taken (a tap after a tap, a screen's "clear everything" that then sends each track
+  /// to its first slot) is read as what it is. The next picture says how it really is.
   private var laying = -1
   private var slotsNow = [Slots](repeating: Slots(), count: GlowStage.tracks)
   /// The seats' surfaces on the screen as touch layouts, each made when it is first asked for.
@@ -593,9 +596,13 @@ public final class GlowStage {
   public func clear(track: Int, slot: Int) {
     guard track >= 0, track < GlowStage.tracks, slot >= 0, slot < GlowStage.slots else { return }
     engine.post(.screen, Event.clearSlot, track, slot)
+    if slotsNow[track].queued == slot && slotsNow[track].filled(slot) { slotsNow[track].queued = nil }
   }
   /// Every loop goes, in every slot of every track.
-  public func clearAll() { engine.post(.screen, Event.clearAll, 0, 0) }
+  public func clearAll() {
+    engine.post(.screen, Event.clearAll, 0, 0)
+    for t in slotsNow.indices { slotsNow[t].queued = nil }     // (every switch that waited goes with the loops)
+  }
   /// The loops play from the top, or stop.
   public func transport(play: Bool) { engine.post(.screen, Event.transport, play ? 1 : 0, 0) }
 
@@ -606,7 +613,9 @@ public final class GlowStage {
   /// until that has closed, and goes on the first bar line after it (`Strip.switchWaits`).
   public func queue(track: Int, slot: Int) {
     guard track >= 0, track < GlowStage.tracks, slot >= 0, slot < GlowStage.slots else { return }
-    engine.post(.screen, Event.queue, track, slotsNow[track].queued == slot ? 255 : slot)
+    let again = slotsNow[track].queued == slot
+    engine.post(.screen, Event.queue, track, again ? 255 : slot)
+    slotsNow[track].queued = again || slot == slotsNow[track].at ? nil : slot
   }
 
   /// The same slot on every track that has a loop in it, on one bar line: a set of loops, a part of a song. A track
@@ -615,6 +624,7 @@ public final class GlowStage {
   public func queueSet(_ slot: Int) {
     guard slot >= 0, slot < GlowStage.slots else { return }
     engine.post(.screen, Event.queueSet, slot, 0)
+    for t in slotsNow.indices where slotsNow[t].filled(slot) { slotsNow[t].queued = slot == slotsNow[t].at ? nil : slot }
   }
 
   /// "Keep that": the phrase just played on the track becomes a loop, though REC was never pressed. The phrase is
