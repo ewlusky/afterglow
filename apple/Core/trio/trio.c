@@ -86,6 +86,9 @@ static inline float dec_run(tr_dec *d, float first, float second) {
  * spectrum 5.0 -> 3.5 dB). The numbers fitted together on `osc/same 1`, `osc/triangle wave 0` and `amp/amp sine 0`:
  * what is left after the first 4 ms is 42, 53 and 48 dB under the original. Both sit before the amp: once a note's
  * release is over the output is exactly zero, with no tail of either. */
+#ifndef LAW_SHIFT_BLEND
+#define LAW_SHIFT_BLEND 1
+#endif
 #ifndef LAW_OSC_SHIFT           /* each LAW can be set from outside (-DLAW_...=x) so that the lab can fit it */
 #define LAW_OSC_SHIFT (-1.0)
 #endif
@@ -669,6 +672,19 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
       if (v->sine[k]) r[k] = (float)tr_sine_bend(tr_clamp(r[k], -1, 1));
       if (!v->pwr[k]) r[k] = 0;
       float nz = 0;
+#if LAW_SHIFT_BLEND
+      /* LAW start after Blend (cypher2-q10-answer.md statement 3: what goes to the mixer is "after Blend and its noise,
+       * after the slow cut with the one size low still on it"): the offset and the slow cut come after Blend, so an
+       * oscillator turned all to noise still opens a fresh voice with a step of minus its size */
+      b[k] = v->gO[k] * r[k] + v->gH[k] * h[k];
+      if (v->gN[k] != 0) { float w = tr_rnd1(&v->rng); nz = v->gN[k] * (v->pinkon[k] ? (float)LAW_PINK * pink_run(v->pink[k], w) : (float)LAW_NOISE * w); b[k] += nz; }
+      if (v->pwr[k]) {
+        double y = b[k] + LAW_OSC_SHIFT;
+        v->cut[k][1] += t->hpa[1] * (y - v->cut[k][1]); b[k] = (float)(y - v->cut[k][1]);
+        r[k] = (float)(r[k] + LAW_OSC_SHIFT - v->cut[k][1]);
+      }
+      v->last[k] = r[k];
+#else
       if (v->pwr[k]) {
         double y = r[k] + LAW_OSC_SHIFT;
         v->cut[k][1] += t->hpa[1] * (y - v->cut[k][1]); r[k] = (float)(y - v->cut[k][1]);
@@ -676,6 +692,7 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n) {
       v->last[k] = r[k];
       b[k] = v->gO[k] * r[k] + v->gH[k] * h[k];
       if (v->gN[k] != 0) { float w = tr_rnd1(&v->rng); nz = v->gN[k] * (v->pinkon[k] ? (float)LAW_PINK * pink_run(v->pink[k], w) : (float)LAW_NOISE * w); b[k] += nz; }
+#endif
       /* LAW fm cut (q10 statement 12): what pushes is the oscillator as it goes to the mixer through one more low cut,
        * at its own pitch over 2 pi (so a sine loses 1.2 % and turns 9 degrees forward): the offset of LAW start comes
        * through it at a thousandth and dies away over a second. A fresh voice's cut stands at 0.5 (statement 13) */
