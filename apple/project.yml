@@ -150,8 +150,8 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: AFTERGLOW
-        NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
+        CFBundleDisplayName: Cacophony
+        NSBluetoothAlwaysUsageDescription: Cacophony plays and lights your Bluetooth MIDI instruments.
         # the grid is drawn at the display's own rate: 120 a second on a ProMotion iPhone (60 without this key)
         CADisableMinimumFrameDurationOnPhone: true
     settings:
@@ -169,8 +169,8 @@ targets:
     info:
       path: Made/Atelier-Info.plist
       properties:
-        CFBundleDisplayName: ATELIER
-        NSBluetoothAlwaysUsageDescription: ATELIER plays and lights your Bluetooth MIDI instruments.
+        CFBundleDisplayName: Atelier
+        NSBluetoothAlwaysUsageDescription: Atelier plays and lights your Bluetooth MIDI instruments.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.atelier
