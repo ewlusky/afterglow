@@ -25,6 +25,8 @@ enum PE {
   static let queueSet = 25
   /// "Keep that": what was just played on a track becomes a loop
   static let keep = 26
+  /// a slot's loop goes, the one that plays or one that waits
+  static let clearSlot = 27
 }
 
 /// A built-in sound, as the browser lists it.
@@ -453,6 +455,12 @@ final class Afterglow: ObservableObject {
     engine.post(.screen, PE.queue, track, again ? 255 : slot)
   }
 
+  /// A slot's loop goes: the one the track plays (as CLEAR) or one that waits.
+  func clear(_ track: Int, slot: Int) {
+    guard let engine = engine, track >= 0, track < Afterglow.tracks, slot >= 0, slot < TrackLoops.slots else { return }
+    engine.post(.screen, PE.clearSlot, track, slot)
+  }
+
   /// The same slot on every track, on one bar line; a track whose slot is empty keeps playing what it has.
   func queueSet(_ slot: Int) {
     guard let engine = engine, slot >= 0, slot < TrackLoops.slots else { return }
@@ -474,7 +482,7 @@ final class Afterglow: ObservableObject {
     if slot == nil {
       for d in 1..<slots.count where !slots[(c + d) % slots.count].filled { slot = (c + d) % slots.count; break }
     }
-    engine.post(.screen, PE.keep, track, max(0, min(8, bars ?? 0)))
+    engine.post(.screen, PE.keep, track, max(0, min(64, bars ?? 0)))   // (the engine allows up to 8 times the first loop)
     return slot
   }
 

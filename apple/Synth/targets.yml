@@ -124,6 +124,7 @@ targets:
     platform: iOS
     sources:
       - path: Synth/KitTests
+        excludes: ["*.sh"]      # (linux.sh runs PatchTests where there is no Mac: not a part of the bundle)
       - path: Core/synth/test/golden.txt
         buildPhase: resources
     dependencies:

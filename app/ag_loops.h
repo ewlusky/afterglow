@@ -703,6 +703,21 @@ static void lp_queue(int t, int s)                   /* PE_QUEUE */
   lk_q[t] = (int8_t)s;
   if (!tp_run && rec_t != t) sl_swap(t, s);          /* (the clock stopped: at once) */
 }
+static void lp_clear_slot(int t, int s)              /* PE_CLEAR_SLOT: a slot's loop goes, the one that plays or one
+                                                        that waits */
+{
+  t &= 3;
+  if (s < 0 || s >= AGL_SLOTS) return;
+  if (s == lk_slot[t]) { lp_clear(t, 0); return; }
+  ltrack *k = &LS[t][s];
+  if (!k->bars) { say(SAY_EMPTY, t); return; }
+  k->nev = 0; trk_trim(k);
+  memset(k, 0, sizeof *k);
+  if (lk_q[t] == s) lk_q[t] = -1;
+  if (kp_last[t] == s) kp_last[t] = -1;
+  lp_none_left();
+  say(SAY_CLEARED, t);
+}
 static void lp_queue_set(int s)                      /* PE_QUEUE_SET */
 {
   if (s < 0 || s >= AGL_SLOTS) return;
@@ -998,7 +1013,7 @@ static void lp_block(int frames)
   int qd = 0;
   for (int t = 0; t < AG_TRACKS; t++) {
     agp_st.lp_slot[t] = lk_slot[t]; agp_st.lp_queued[t] = lk_q[t];
-    if (lk_q[t] >= 0) qd = 1;
+    if (lk_q[t] >= 0 && rec_t != t) qd = 1;          /* (a track being laid keeps its slot: no switch on that line) */
     for (int s = 0; s < AGL_SLOTS; s++) agp_st.lp_sbars[t][s] = sl_bars(t, s);
   }
   int32_t bu = tp_beat * U_BEAT + beat_u;

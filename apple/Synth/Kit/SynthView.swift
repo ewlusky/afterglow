@@ -1,9 +1,10 @@
-// SynthKit - the proof screen: every parameter as a plain control, and a row of keys.
+// SynthKit - the proof screen: every parameter as a plain control, the routes as a plain list, and a row of keys.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 //
 // Not the synth's face yet. It is made from the table of parameters, so whatever the core can do can be tried, in the app
 // and in the plug-in alike. It speaks to the Audio Unit the way any host's screen does: values through the parameter
-// tree, notes through the unit's own MIDI block.
+// tree, notes through the unit's own MIDI block. Only the routes, which are no parameters, need the unit itself: a host that
+// shows this screen for a unit in another process shows none.
 
 import SwiftUI
 import AudioToolbox
@@ -11,6 +12,8 @@ import AudioToolbox
 /// What the screen shows of one Audio Unit. Main thread.
 public final class SynthModel: ObservableObject {
   @Published public fileprivate(set) var values: [Float]
+  /// The unit's routes in their places. Nil: this is not the unit itself, and nobody can ask it.
+  @Published public private(set) var routes: [SynthRoute?]?
   @Published fileprivate(set) var held: Set<Int> = []
   private let unit: AUAudioUnit
   private var token: AUParameterObserverToken?
@@ -20,6 +23,7 @@ public final class SynthModel: ObservableObject {
     self.unit = unit
     let ours = unit as? SynthAudioUnit               // (in another process it is only a stand-in for ours)
     ours?.catchUp()
+    routes = ours?.engine.routes
     values = SynthParam.all.map { unit.parameterTree?.parameter(withAddress: AUParameterAddress($0.id))?.value ?? $0.start }
     // (a host's automation, a patch, another screen: told on a thread of the system's)
     token = unit.parameterTree?.token(byAddingParameterObserver: { [weak self] address, value in
@@ -29,7 +33,13 @@ public final class SynthModel: ObservableObject {
       }
     })
     if let ours = ours {
-      watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak ours] _ in ours?.catchUp() }
+      watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self, weak ours] _ in
+        guard let ours = ours else { return }
+        ours.catchUp()
+        // (a host has opened a project, or another patch)
+        let now = ours.engine.routes
+        if let self = self, self.routes != now { self.routes = now }
+      }
     }
   }
 
@@ -42,6 +52,18 @@ public final class SynthModel: ObservableObject {
     values[p.index] = p.fit(value)
     unit.parameterTree?.parameter(withAddress: AUParameterAddress(p.id))?
       .setValue(p.fit(value), originator: token, atHostTime: 0, eventType: event)
+  }
+
+  public func set(_ route: SynthRoute?, at place: Int) {
+    guard let ours = unit as? SynthAudioUnit else { return }
+    ours.set(route, at: place)
+    routes = ours.engine.routes
+  }
+
+  /// A new one in the first free place: the press opens the filter. It does nothing yet, its depth is 0.
+  func addRoute() {
+    guard let place = routes?.firstIndex(of: nil), let from = SynthSource.named("press"), let to = SynthTarget.named("filter1.cutoff") else { return }
+    set(SynthRoute(from, to: to, depth: 0), at: place)
   }
 
   func key(_ note: Int, down: Bool) {
@@ -78,6 +100,7 @@ public struct SynthView: View {
               }
             }
           }
+          if let routes = model.routes { SynthRoutes(routes: routes, model: model) }
         }
         .padding(24)
       }
@@ -115,6 +138,70 @@ private struct SynthControl: View {
       }
     }
     .frame(minHeight: 44)
+  }
+}
+
+private struct SynthRoutes: View {
+  let routes: [SynthRoute?]
+  let model: SynthModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("Modulation").font(.headline)
+      ForEach(routes.indices.filter { routes[$0] != nil }, id: \.self) { place in
+        SynthRouteRow(route: routes[place]!, place: place, model: model)
+      }
+      Button("Add a route", action: model.addRoute)
+        .disabled(!routes.contains(nil))
+        .frame(minHeight: 44)
+    }
+  }
+}
+
+/// From, by, to, and the depth.
+private struct SynthRouteRow: View {
+  let route: SynthRoute
+  let place: Int
+  let model: SynthModel
+
+  private func bound<V>(_ value: V, _ change: @escaping (inout SynthRoute, V) -> Void) -> Binding<V> {
+    Binding(get: { value }, set: { new in
+      var changed = route
+      change(&changed, new)
+      model.set(changed, at: place)
+    })
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        Picker("From", selection: bound(route.from) { $0.from = $1 }) {
+          ForEach(SynthSource.all) { Text($0.name).tag($0) }
+        }
+        Toggle("Both ways", isOn: bound(route.bothWays) { $0.bothWays = $1 }).fixedSize()
+        Spacer()
+        Button("Remove") { model.set(nil, at: place) }
+      }
+      HStack {
+        Picker("By", selection: bound(route.by) { $0.by = $1 }) {
+          Text("by nothing").tag(SynthSource?.none)
+          ForEach(SynthSource.all) { Text("by \($0.name)").tag(SynthSource?.some($0)) }
+        }
+        if route.by != nil { Toggle("Both ways", isOn: bound(route.byBothWays) { $0.byBothWays = $1 }).fixedSize() }
+      }
+      HStack {
+        // (another target has a depth of another unit: the knob stays where it is)
+        Picker("To", selection: bound(route.to) { $0.depth = $1.turn($0.to.knob($0.depth)); $0.to = $1 }) {
+          ForEach(SynthTarget.all) { Text("to \($0.fullName)").tag($0) }
+        }
+        Spacer()
+        Text(route.to.text(route.depth)).monospacedDigit().foregroundColor(.secondary).accessibilityHidden(true)
+      }
+      Slider(value: bound(route.to.knob(route.depth)) { $0.depth = $0.to.turn($1) }, in: -1...1)
+        .accessibilityLabel("Depth")
+        .accessibilityValue(route.to.text(route.depth))
+    }
+    .pickerStyle(.menu)
   }
 }
 

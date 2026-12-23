@@ -234,6 +234,14 @@ void apad_rx(const uint8_t *m, int n, uint32_t ms)
       if (apad.kind == APAD_KIND_ASKING) apad.kind = is_pad_serial(apad.serial) ? APAD_KIND_PAD : APAD_KIND_OTHER;
       break;                                         /* (the other blocks, the connections: not ours) */
     }
-    else break;                                      /* version, name, touches: not ours */
+    else if (t >= 0x10 && t <= 0x15) {               /* ROLI's own word of a finger (down, moved, up; from 0x13 with
+                                                        its speed): not ours, but read past by its size in ROLI's
+                                                        protocol (5 its time, 5 the finger, 12 12 8 where, 24 how
+                                                        fast), for what stands behind it in the packet is ours */
+      if (left(&r) < (t >= 0x13 ? 66 : 42)) break;
+      get(&r, 10); get(&r, 32);
+      if (t >= 0x13) get(&r, 24);
+    }
+    else break;                                      /* version, name: not ours */
   }
 }

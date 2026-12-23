@@ -628,7 +628,12 @@ void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
         for (int i = 0; i < 16; i++) { uint32_t c = br_get(&r, 7); s[i] = (char)(c >= 32u && c < 127u ? c : '?'); }
         s[16] = 0;
         const int idx = (int)br_get(&r, 7), batt = (int)br_get(&r, 5), chg = (int)br_get(&r, 1);
-        if (k->state != GLOW_KEYS_ASKING || lumi) continue;
+        if (k->state != GLOW_KEYS_ASKING) {            /* linked: the same keyboard, told again (a cable asks every
+                                                         half a minute, as ROLI's host does), says how full it is now */
+          if (k->index >= 0 && !memcmp(s, k->serial, sizeof s)) { k->battery = batt; k->charging = chg; }
+          continue;
+        }
+        if (lumi) continue;
         if (!any) memcpy(k->serial, s, sizeof s);     /* (what answered, if it is no LUMI) */
         any = 1;
         if (s[0] == 'L' && s[1] == 'K' && s[2] == 'B') {
@@ -653,7 +658,18 @@ void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
       else if (cmd == 7) { if (ours && k->syncs) k->synced = 1; }  /* that was all it tells of itself */
       else if (cmd != 9) break;
     }
-    else break;                                       /* touches: not ours */
+    else if (t >= 0x10 && t <= 0x15) {                /* ROLI's own word of a finger (from 0x13 with its speed): read
+                                                         past by its size in ROLI's protocol, for what stands behind
+                                                         it in the packet (an acknowledged packet, a setting) is ours */
+      if (br_left(&r) < (t >= 0x13 ? 66 : 42)) break;
+      br_get(&r, 10); br_get(&r, 32);
+      if (t >= 0x13) br_get(&r, 24);
+    }
+    else if (t == 0x20 || t == 0x21) {                /* a button of its own, down or up: read past (5 its time, 12 which) */
+      if (br_left(&r) < 17) break;
+      br_get(&r, 17);
+    }
+    else break;                                       /* (nothing else is known: the rest of the packet is left) */
   }
 }
 

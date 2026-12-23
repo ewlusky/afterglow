@@ -469,10 +469,12 @@ public final class GlowLibrary {
   /// A sound decoded and made ready for a slot. Any thread; it takes as long as its samples are large. FLAC, WAV and
   /// AIFF are decoded by GlowCore as the pages decode them, anything else by iOS (an .m4a, an .mp3, a .caf).
   /// A synth voice has nothing to decode: it is played for a moment, unheard, for its level (GlowCore opens a second
-  /// engine for that and closes it again: the app runs one, so one is free).
+  /// engine for that and closes it again: the app runs one, so one is free, and GlowEngine.spare keeps it so).
   public static func prepare(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) throws -> GlowReady {
     var made = glow_made()
     var why: UnsafePointer<CChar>?
+    if sound.isSynth { GlowEngine.spare.lock() }
+    defer { if sound.isSynth { GlowEngine.spare.unlock() } }
     guard let raw = glow_pack_prepare(sound.zip.zip, sound.raw, budget, hostDecoder, nil, &made, &why) else {
       throw Failure(text(why, or: "it could not be made ready"))
     }

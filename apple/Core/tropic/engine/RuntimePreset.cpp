@@ -4254,7 +4254,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         for (auto& voice : noteModulation)
             if (voice.active && ! voice.release && voice.channel == event.channel
                 && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
-                voice.glide = glide;
+                voice.touch[0].start (voice.glide, glide, rate);   // tropic: glides there (fixes.py, "touch glide")
         return annotated;
     }
     if (event.type == MidiEvent::Type::ControlChange)
@@ -4269,8 +4269,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
             {
                 if (voice.slideOriginPending)
                     voice.slideOrigin = event.value;
-                voice.slide = detail::mpeSlidePosition (
-                    mpeSlideRelative, voice.slideOrigin, event.value);
+                voice.touch[1].start (voice.slide, detail::mpeSlidePosition (   // tropic: glides there (fixes.py, "touch glide")
+                    mpeSlideRelative, voice.slideOrigin, event.value), rate);
             }
         return annotated;
     }
@@ -4284,7 +4284,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         for (auto& voice : noteModulation)
             if (voice.active && ! voice.release && voice.channel == event.channel
                 && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
-                voice.press = press;
+                voice.touch[2].start (voice.press, press, rate);   // tropic: glides there (fixes.py, "touch glide")
         return annotated;
     }
     if (event.type == MidiEvent::Type::AllNotesOff)
@@ -5984,8 +5984,22 @@ void PresetProcessor::processBlock (
             ++eventIndex;
         }
         midiTransformer.frame (performanceFrame + frame, processMidi);
+        bool touched = false;
         for (auto& voice : noteModulation)
+        {
             voice.slideOriginPending = false;
+            touched |= voice.touch[0].next (voice.glide);   // tropic: the touches glide (fixes.py, "touch glide")
+            touched |= voice.touch[1].next (voice.slide);
+            touched |= voice.touch[2].next (voice.press);
+        }
+        if (touched)   // tropic: what a moving touch drives is worked out afresh, as after an event
+        {
+            if (++globalRouteCache->change == 0)
+                ++globalRouteCache->change;
+            for (std::size_t i = 0; i < sources.size(); ++i)
+                if (sourceActive (i))
+                    sources[i].touchMoved();
+        }
         const auto noteValues = modulationFrames (performance);
         const auto effectControl = controlEvent || frame == 0
             || (globalRouteCache->generation - 1) % 16 == 0;

@@ -172,6 +172,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_FX_Z: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].z = v; break;
   case GS_FX_LATCH: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].latch = iv; break;
   case GS_VOICE_LIMIT: ag_voice_limit = iv; break;
+#ifdef AG_SPARE
+  case GS_VOICE_SPARE: ag_prm.spare = iv < 0 ? 0 : iv > 8 ? 8 : iv; break;
+#endif
 #ifdef AG_PARTS
   /* (ATELIER Drums) a kit track's parts: 70 on/off; 71..77 a pad's part, a = track | pad << 2 (ag_engine.h AGP_*) */
   case GS_PARTS_ON: ag_parts_on(t, iv); break;
@@ -233,6 +236,9 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_GV_VARY: return agp_set.gv.vary;
   case GS_GV_LANES: return (float)agp_set.gv.lanes;
   case GS_N_GROOVE_STYLES: return (float)AGG_STYLES;
+#endif
+#ifdef AG_SPARE
+  case GS_VOICE_SPARE: return (float)ag_prm.spare;
 #endif
   case GS_N_VOICES: return (float)AG_VOICES;
   case GS_N_FX_SLOTS: return (float)AG_FX_SLOTS;
@@ -318,6 +324,9 @@ EXPORT("g_snap") float *g_snap(void)
   for (int i = 0; i < AG_VOICES; i++, p += SNAP_V) {
     p[0] = (float)ag_st.v_track[i]; p[1] = (float)ag_st.v_note[i]; p[2] = ag_st.v_pitch[i]; p[3] = ag_st.v_press[i];
     p[4] = ag_st.v_slide[i]; p[5] = ag_st.v_amp[i]; p[6] = 0; p[7] = 0;
+#ifdef AG_SNAP_ARPS                              /* (a native host shows every track's arp: its three layers' steps, track by track) */
+    if (i < AG_TRACKS * AGA_LAYERS) p[6] = (float)agp_st.arp_pos[i / AGA_LAYERS][i % AGA_LAYERS];
+#endif
   }
   for (int i = 0; i < AG_FX_SLOTS; i++) { *p++ = ag_st.fx_lvl[i]; *p++ = ag_st.fx_tail[i]; }
   for (int l = 0; l < AGA_LAYERS; l++) *p++ = (float)agp_st.arp_pos[0][l];

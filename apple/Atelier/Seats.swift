@@ -1,0 +1,261 @@
+// ATELIER for the iPad – the seats at the front of the stage: a pad, the keys, a pad. A seat that has an instrument shows
+// what it plays, as its own lights do; one that has none is played on the glass.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import SwiftUI
+import GlowKit
+import GlowCore
+
+/// One of the two pads.
+struct PadSeat: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let seat: GlowStage.Seat
+
+  var body: some View {
+    let t = seat.rawValue
+    if let strip = desk.strip(t), let engine = model.engine {
+      let look = NoteLook(engine: engine, track: t), ink = Ink.track(t)
+      Group {
+        // (a Lightpad's own pads; else the layout that suits the sound)
+        if strip.instruments.contains(where: { $0.kind == .lightpad }) {
+          PadsHost(seat: seat, board: board(strip, look, ink))
+        } else {
+          LayoutHost(seat: seat, layout: Layouts.layout(max(0, strip.layout), look: look), ink: ink)
+        }
+      }
+      .background(ink.panel.color)
+      .overlay { if !strip.instruments.contains(where: { $0.kind == .lightpad }) { CountOver(track: t, ink: ink) } }
+      .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder((desk.front == t ? ink.rest : Ink.edge).color, lineWidth: 1.5))
+    }
+  }
+
+  private func board(_ s: GlowStage.Strip, _ look: NoteLook, _ ink: Ink) -> PadBoard {
+    var b = PadBoard()
+    b.side = max(1, s.side)
+    b.notes = s.notes
+    b.tiles = s.notes.map { look.tile($0) }
+    b.ink = ink
+    return b
+  }
+}
+
+private struct PadsHost: UIViewRepresentable {
+  @EnvironmentObject private var desk: StageDesk
+  let seat: GlowStage.Seat
+  let board: PadBoard
+
+  func makeUIView(context: Context) -> PadSurface {
+    let v = PadSurface(), t = seat.rawValue
+    v.emit = { [weak desk] s, a, b in desk?.send(s, a, b, track: t) }
+    v.sounding = { [weak desk, weak v] in
+      let lit = desk?.sounding(t) ?? [:]
+      return (v?.board.notes ?? []).map { Float(lit[$0] ?? 0) }
+    }
+    v.counting = { [weak desk] in desk?.model?.picture.recording == t ? desk?.counting() ?? (0, 0) : (0, 0) }
+    v.onHeld = { [weak desk, weak v] held, _ in if !held.isEmpty, v?.played ?? false { desk?.stopShowing() } }
+    desk.seat(t, v)
+    return v
+  }
+
+  func updateUIView(_ v: PadSurface, context: Context) {
+    v.chords = desk.dials.tracks[seat.rawValue].chords
+    v.board = board
+  }
+}
+
+private struct LayoutHost: UIViewRepresentable {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let seat: GlowStage.Seat
+  let layout: TouchLayout
+  let ink: Ink
+
+  func makeUIView(context: Context) -> LayoutSurface {
+    let v = LayoutSurface(), t = seat.rawValue, glass = model.surface(of: seat)
+    v.touch = { phase, id, x, y, z in glass?.finger(phase == .down ? .down : phase == .move ? .move : .up, id, x: x, y: y, z: z) }
+    v.values = { [weak desk] in
+      guard let desk = desk else { return [] }
+      return desk.dials.tracks[t].knobs + [desk.model?.picture.hold ?? false ? 1 : 0]
+    }
+    v.sounding = { [weak desk] in desk?.sounding(t) ?? [:] }
+    v.onHeld = { [weak desk, weak v] held, _ in if !held.isEmpty, v?.played ?? false { desk?.stopShowing() } }
+    desk.seat(t, v)
+    return v
+  }
+
+  func updateUIView(_ v: LayoutSurface, context: Context) {
+    v.ink = ink
+    v.layout = layout
+  }
+}
+
+/// The keys: a LUMI's two octaves when one lies there, else as many as fingers can play in the width.
+struct KeySeat: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let width: Double
+
+  static func whites(_ strip: GlowStage.Strip?, _ width: Double) -> Int { strip?.instruments.contains { $0.kind == .lumi } ?? false ? Keys.lumi : Keys.whites(width: width) }
+
+  var body: some View {
+    let t = desk.keysTrack
+    if let engine = model.engine, desk.strip(t) != nil {
+      let look = NoteLook(engine: engine, track: t), ink = Ink.track(t)
+      KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t)
+        .background(ink.panel.color)
+        .overlay { CountOver(track: t, ink: ink) }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder((desk.front == t ? ink.rest : Ink.edge).color, lineWidth: 1.5))
+    }
+  }
+}
+
+private struct KeysHost: UIViewRepresentable {
+  @EnvironmentObject private var desk: StageDesk
+  let board: KeyBoard
+  let track: Int
+
+  func makeUIView(context: Context) -> KeySurface {
+    let v = KeySurface()
+    v.sounding = { [weak desk] in desk.map { $0.sounding($0.keysTrack) } ?? [:] }
+    v.onHeld = { [weak desk, weak v] held, _ in if !held.isEmpty, v?.played ?? false { desk?.stopShowing() } }
+    desk.seat(1, v)
+    return v
+  }
+
+  func updateUIView(_ v: KeySurface, context: Context) {
+    if context.coordinator.track != track {
+      v.releaseAll()                                 // (what the fingers hold is let go on the track it was played on)
+      context.coordinator.track = track
+    }
+    let t = track
+    v.emit = { [weak desk] s, a, b in desk?.send(s, a, b, track: t) }
+    v.board = board
+  }
+
+  final class Coordinator { var track = 1 }
+  func makeCoordinator() -> Coordinator { Coordinator() }
+}
+
+/// The count-in, as large as the seat it is about to be played on: whoever looks at their fingers sees it. (A Lightpad's
+/// own pads light up as the digit.)
+private struct CountOver: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let track: Int
+  let ink: Ink
+  var body: some View {
+    if desk.count > 0, model.picture.recording == track {
+      GeometryReader { geo in
+        Text("\(desk.count)").font(.look(min(geo.size.width, geo.size.height) * 0.62, .title).monospacedDigit()).foregroundColor(ink.hot.color).opacity(0.85)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+    }
+  }
+}
+
+// MARK: the words over a seat
+
+/// Whose seat it is, who sits there and how full its battery is; and what it is laid out as.
+struct SeatLabel: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let seat: GlowStage.Seat
+  let width: Double
+
+  var body: some View {
+    let t = seat.rawValue, strip = desk.strip(t), here = strip?.instruments ?? []
+    HStack(spacing: 6) {
+      Menu {
+        SeatMenu(seat: seat)
+      } label: {
+        HStack(spacing: 7) {
+          Text(seat == .keys && desk.keysTrack == 3 ? "Extra" : Seats.name(t)).font(.look(15, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).fixedSize()
+          if let told = here.first(where: { $0.battery >= 0 }) { Battery(full: told.battery, charging: told.charging) } else if here.isEmpty {
+            Image(systemName: "hand.point.up.left").font(.system(size: 13, weight: .semibold)).foregroundColor(Ink.dim.color)
+          } else {
+            Image(systemName: "cable.connector").font(.system(size: 13, weight: .semibold)).foregroundColor(Ink.quiet.color)
+          }
+        }
+        .frame(height: StageLayout.label)
+        .contentShape(Rectangle())
+      }
+      .accessibilityLabel("\(Seats.name(t)): \(here.isEmpty ? "played on the screen" : here.map { $0.name }.joined(separator: ", "))")
+      Spacer(minLength: 0)
+      if seat == .keys { range } else if !here.contains(where: { $0.kind == .lightpad }) { layout(strip) }
+    }
+    .frame(height: StageLayout.label)
+  }
+
+  /// A pad's layout; a kit has only its drums.
+  private func layout(_ strip: GlowStage.Strip?) -> some View {
+    let n = max(0, strip?.layout ?? 0)
+    return Button {
+      desk.step(to: seat.rawValue)
+      desk.panel = .layouts(seat)
+    } label: {
+      HStack(spacing: 5) {
+        Text(n < Layouts.names.count ? Layouts.names[n] : "").font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
+        if !(strip?.kit ?? false) { Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundColor(Ink.cream.color) }
+      }
+      .frame(height: StageLayout.label)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(Dims())
+    .disabled(strip?.kit ?? true)
+    .accessibilityLabel("Layout: \(n < Layouts.names.count ? Layouts.names[n] : "")")
+  }
+
+  /// Which keys are on the glass, and an octave down or up.
+  @ViewBuilder private var range: some View {
+    if let strip = desk.strip(desk.keysTrack), !strip.kit, let engine = model.engine {
+      let whites = KeySeat.whites(desk.strip(1), width)
+      let high = Keys.high(low: desk.low, whites: whites)
+      octave("chevron.left", "An octave down", -12)
+      Text("\(Said.key(engine.keyName(desk.low % 12)))\(desk.low / 12 - 1) to \(Said.key(engine.keyName(high % 12)))\(high / 12 - 1)")
+        .font(.look(15, .medium).monospacedDigit()).foregroundColor(Ink.quiet.color).lineLimit(1).fixedSize()
+      octave("chevron.right", "An octave up", 12)
+    }
+  }
+
+  private func octave(_ icon: String, _ words: String, _ by: Int) -> some View {
+    Button { desk.low = min(Keys.highest, max(Keys.lowest, desk.low + by)) } label: {
+      Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 44, height: StageLayout.label)
+    }
+    .buttonStyle(Dims())
+    .disabled(by < 0 ? desk.low <= Keys.lowest : desk.low >= Keys.highest)
+    .accessibilityLabel(words)
+  }
+}
+
+/// Who may sit in a seat.
+private struct SeatMenu: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let seat: GlowStage.Seat
+
+  var body: some View {
+    let here = desk.strip(seat.rawValue)?.instruments ?? []
+    ForEach(model.sources) { s in
+      let sits = here.contains { $0.id == s.id }
+      Button { model.move(s, to: sits ? nil : seat) } label: { if sits { Label(s.name, systemImage: "checkmark") } else { Text("\(s.name) here") } }
+    }
+    if seat != .keys && !model.sources.isEmpty { Button { model.swapPads() } label: { Label("Swap the two pads", systemImage: "arrow.left.arrow.right") } }
+    Button { desk.panel = .instruments } label: { Label(model.sources.isEmpty ? "Connect an instrument" : "All instruments", systemImage: "pianokeys") }
+  }
+}
+
+/// How full a block's battery is, as it told: low under 20 of 100 (its red is a word's, not Record's).
+struct Battery: View {
+  let full: Int
+  let charging: Bool
+  var body: some View {
+    let icon = charging ? "battery.100.bolt" : full < 13 ? "battery.0" : full < 38 ? "battery.25" : full < 63 ? "battery.50" : full < 88 ? "battery.75" : "battery.100"
+    Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundColor((full < 20 && !charging ? Ink.redWord : Ink.quiet).color)
+      .accessibilityLabel("Battery \(full) percent" + (charging ? ", charging" : ""))
+  }
+}
