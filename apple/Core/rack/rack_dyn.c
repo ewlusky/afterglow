@@ -1,5 +1,5 @@
 /* rack_dyn.c - RACK's level kinds: Comp Chan, Comp Bus, Comp VCA, NoiseGate and EnvShaper.
- * Comp Chan, Comp Bus, Comp VCA and EnvShaper are as the lab's code reader read them (rack-q4, rack-q6, rack-q9).
+ * Comp Chan, Comp Bus, Comp VCA and EnvShaper are as the lab's code reader read them (rack-q4, rack-q6, rack-q9, rack-q14).
  * NoiseGate as the reader read it too (rack-q10). What is neither says LAW. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 
@@ -110,10 +110,11 @@ const rk_fx rk_fx_compchan = { "Comp Chan", "VCompressorUrei1176S", compchan_ctl
  * all 19 takes): the level, heard after a low cut and already turned down by the gain it makes (feedback), goes
  * through a ratio curve to a control voltage C; a diode on each side and a shared Attack resistor pull a capacitor V
  * down to it, a Release resistor (or Auto's two capacitors) lets it back to 0, and the gain is 7.46 dB a volt. The
- * ratio curves are the reader's own law fitted to the original's (within 13.5 mV). */
+ * ratio curves are the reader's own law fitted to the original's (within 13.5 mV). Makeup runs -10 to +30 dB, straight
+ * (rack-q14, statement 5: rack-q10 had it -30 to +20); WetMix is a straight mix and AnalogLimit only picks the curve. */
 enum { CB_WET, CB_THR, CB_ATTACK, CB_RATIO, CB_RELEASE, CB_MAKEUP, CB_IN, CB_EXT, CB_SCHP, CB_LIMIT, CB_LOG, CB_N };
 static const rk_ctl compbus_ctl[CB_N] = { WET, { "Threshold", RK_DB, RT_LIN, -30, 20, -6, NULL }, { "Attack", RK_MS, RT_LOG, 0.1f, 30, 0.3f, NULL }, { "Ratio", RK_NUM, RT_STEP, 2, 10, 4, NULL },
-  { "Release", RK_MS, RT_LOG, 100, 1200, 300, "Auto\0" }, { "Makeup", RK_DB, RT_LIN, -30, 20, 0, NULL }, ONOFF("In", 1), ONOFF("ExtSidechain", 0),
+  { "Release", RK_MS, RT_LOG, 100, 1200, 300, "Auto\0" }, { "Makeup", RK_DB, RT_LIN, -10, 30, 0, NULL }, ONOFF("In", 1), ONOFF("ExtSidechain", 0),
   { "SidechainHP", RK_HZ, RT_LOG, 20, 2000, 0, "Off\0" }, ONOFF("AnalogLimit", 0), ONOFF("Log", 0) };
 /* v0 S c i0 R c1 i1 zc cc, at Ratio 2, 4, 10, AnalogLimit off then on */
 static const double cb_curve[2][3][9] = {
@@ -169,26 +170,30 @@ static void compbus_start(rk_place *p) {
   bus_st *s = RK_ST_OF(bus_st, p);
   s->x1[0] = s->x1[1] = s->V = s->V1 = s->V2 = s->gdb = 0; s->w[0] = s->w[1] = -3; compbus_set(p);
 }
-/* the current the two diodes and the shared Attack resistor take from V towards C1, C2: I = sum g(V - Cc - ra I) */
-static double bus_pull(double V, const double *C, double ra, double *dI) {
-  double I = 0, lo = 0, hi = 0;
-  for (int c = 0; c < 2; c++) { double u = V - C[c]; if (u > 0 && u / ra > hi) hi = u / ra; }
-  if (hi <= 0) { *dI = 0; return 0; }
-  I = 0.5 * hi;
-  for (int it = 0; it < 80; it++) {
-    double f = I, df = 1, sg = 0, nI;
+/* the current the two diodes and the shared Attack resistor take from V towards C1, C2, found as the original finds it
+ * (rack-q14, statement 3): each diode's own current from 1e-12, every frame anew, and only while V is above C on a side;
+ * one step for both at once, the sum of the old two through ra, the slope of the side's own diode and ra alone. It ends
+ * when both moved by less than a thousandth of themselves, or after the 12th step, wherever it then is: with one side
+ * at work that is Newton's way and settles, with both alike and far apart the step is nearly twice too long and the
+ * answer is still swinging at the 12th, so the first cycle of a loud sound comes through louder than the true one */
+#ifndef CB_STEPS
+#define CB_STEPS 12
+#endif
+static double bus_attack(double V, const double *C, double ra) {
+  double I[2] = { 1e-12, 1e-12 }, ln_is = log(CB_IS);
+  if (!(V > C[0] || V > C[1])) return 0;
+  for (int it = 0; it < CB_STEPS; it++) {
+    double sum = I[0] + I[1], nI[2]; int done = 1;
     for (int c = 0; c < 2; c++) {
-      double u = V - C[c] - ra * I;
-      if (u > 0) { double e = CB_IS * exp(u / CB_VT); f -= e - CB_IS; df += e / CB_VT * ra; sg += e / CB_VT; }
+      double F = sum * ra + CB_VT * (log(I[c] + CB_IS) - ln_is) - (V - C[c]);
+      nI[c] = I[c] - F / (CB_VT / (I[c] + CB_IS) + ra);
+      if (nI[c] < 0) nI[c] = 0;
+      if (!(fabs(nI[c] - I[c]) < 1e-3 * fabs(I[c]))) done = 0;
     }
-    if (f > 0) hi = I; else lo = I;
-    nI = I - f / df;
-    if (!(nI > lo && nI < hi)) nI = 0.5 * (lo + hi);
-    if (fabs(nI - I) < 1e-15 + 1e-12 * I) { I = nI; *dI = sg / df; return I; }
-    I = nI;
+    I[0] = nI[0]; I[1] = nI[1];
+    if (done) break;
   }
-  { double sg = 0, df = 1; for (int c = 0; c < 2; c++) { double u = V - C[c] - ra * I; if (u > 0) { double e = CB_IS * exp(u / CB_VT); sg += e / CB_VT; df += e / CB_VT * ra; } } *dI = sg / df; }
-  return I;
+  return I[0] + I[1];
 }
 static void compbus_run(rk_place *p, float *l, float *r, int n) {
   bus_st *s = RK_ST_OF(bus_st, p); float *io[2] = { l, r }; double dt = 1.0 / p->rate;
@@ -202,7 +207,7 @@ static void compbus_run(rk_place *p, float *l, float *r, int n) {
     }
     {   /* the capacitor, a step on from the frame before: C dV / dt = -I(V) - V / Rr - V / load; Auto is two in a row,
            each with its own resistor, the same current and load through both, and V their sum */
-      double dI, I = bus_pull(s->V, C, s->ra, &dI), J = I + s->V / CB_LOAD;
+      double I = bus_attack(s->V, C, s->ra), J = I + s->V / CB_LOAD;
       if (!s->aut) Vn = s->V + dt / CB_CAP * (-J - s->V / s->rr);
       else {
         s->V1 = V1 + dt / 0.47e-6 * (-J - V1 / 91e3); s->V2 = V2 + dt / 6.8e-6 * (-J - V2 / 750e3); Vn = s->V1 + s->V2;
