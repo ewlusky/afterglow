@@ -103,6 +103,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - the effects can stand still, after them (RuntimePreset.cpp)
 - the effects can stand still, the rack (EffectRack.h)
 - the effects can stand still, the rack, the work (EffectRack.cpp)
+- a source's own filter before its pan (SourceProcessor.cpp)
 - speed: filter table (Modulation.h)
 - speed: filter table, the function (Modulation.h)
 - speed: source table (SourceProcessor.cpp)
