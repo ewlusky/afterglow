@@ -70,10 +70,11 @@ jobs:
           sha=$(git rev-parse HEAD)
           # What never reaches an app: the workflows, the tests and their tools, the pages' own JavaScript, and papers.
           # Anything else counts as the app's, so a folder nobody thought of here sends a build rather than none.
-          # apple/Core/trio (the Cypher2 kind's engine) is not built into an app yet: take it out of this list when it is.
+          # apple/Core/trio and apple/Core/tropic (the Cypher2 and Equator2 kinds' engines) are not built into an app yet:
+          # take each out of this list when it is.
           in_app=(. ':(exclude).github' ':(exclude)apple/KitTests' ':(exclude)apple/Core/test' ':(exclude)apple/Core/tools'
                   ':(exclude)apple/tools' ':(exclude)ipad/test' ':(exclude)ipad/build.sh' ':(exclude,glob)ipad/core/*.js'
-                  ':(exclude,glob)**/*.md' ':(exclude)apple/Core/trio'
+                  ':(exclude,glob)**/*.md' ':(exclude)apple/Core/trio' ':(exclude)apple/Core/tropic'
                   # SOLO, RACK and BAND (the Strobe2 engine, the effects, the arpeggiator they share with TRIO) are not in
                   # apple/project.yml yet: take these lines out the day an app builds them
                   ':(exclude)apple/Core/solo' ':(exclude)apple/Core/rack' ':(exclude)apple/Core/band')

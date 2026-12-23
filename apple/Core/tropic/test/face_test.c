@@ -1,0 +1,295 @@
+/* face_test.c LAWS: the C face of the Equator2 engine on made-up presets only (eq2laws.py writes LAWS). Plain C, as
+   the native core will call it. Exit 0 when every check passes. Linked with count.cpp, which counts every
+   allocation, so the checks can say that rendering allocates nothing. */
+#include "../tropic.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+long tropic_test_allocations(void);   /* count.cpp */
+
+static int failures = 0;
+#define CHECK(ok, ...) do { if (ok) printf("ok    "); else { printf("FAIL  "); ++failures; } printf(__VA_ARGS__); printf("\n"); } while (0)
+
+static char *slurp(const char *dir, const char *name, size_t *length)
+{
+    char path[2048];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *text = malloc((size_t) n);
+    *length = fread(text, 1, (size_t) n, f);
+    fclose(f);
+    return text;
+}
+
+static tropic *open_made(const char *laws, const char *name, double rate, const tropic_assets *assets, char *why)
+{
+    size_t n = 0;
+    char *text = slurp(laws, name, &n);
+    if (!text) { snprintf(why, 256, "no file %s", name); return NULL; }
+    tropic *t = tropic_open(text, n, rate, assets, why, 256);
+    free(text);
+    return t;
+}
+
+/* the pitch of a steady stretch, from its upward zero crossings */
+static double pitch(const float *x, long n, double rate)
+{
+    double first = -1, last = -1;
+    long count = 0;
+    for (long i = 1; i < n; ++i)
+        if (x[i - 1] < 0 && x[i] >= 0) {
+            double at = (i - 1) + x[i - 1] / (x[i - 1] - x[i]);
+            if (first < 0) first = at; else { last = at; ++count; }
+        }
+    return count > 0 ? count * rate / (last - first) : 0;
+}
+
+static double rms(const float *x, long n)
+{
+    double s = 0;
+    for (long i = 0; i < n; ++i) s += (double) x[i] * x[i];
+    return n > 0 ? sqrt(s / n) : 0;
+}
+
+/* renders seconds into fresh buffers, in pieces of block frames */
+static long play(tropic *t, double rate, double seconds, long block, float **l, float **r)
+{
+    long n = (long) (seconds * rate);
+    *l = calloc((size_t) n, sizeof(float));
+    *r = calloc((size_t) n, sizeof(float));
+    for (long at = 0; at < n; at += block) tropic_render(t, *l + at, *r + at, n - at < block ? n - at : block);
+    return n;
+}
+
+/* a made-up sample set: one second of a 440 Hz sine, its root key 69, every key and velocity */
+static float made_sine[44100];
+static const float *made_channels[1] = {made_sine};
+static int find_made(void *context, const char *id, tropic_set *out)
+{
+    static tropic_audio audio;
+    static tropic_region region;
+    (void) context;
+    if (strstr(id, "a11ce000-0000-4000-8000-000000000003") == NULL) return 0;
+    for (int i = 0; i < 44100; ++i) made_sine[i] = (float) (0.5 * sin(2 * 3.141592653589793 * 440.0 * i / 44100.0));
+    audio.channels = made_channels; audio.channel_count = 1; audio.frames = 44100; audio.rate = 44100;
+    memset(&region, 0, sizeof region);
+    region.audio = 0; region.root = 69; region.low_key = 0; region.high_key = 127; region.low_velocity = 0;
+    region.high_velocity = 127; region.start = 0; region.end = 44100; region.loop = 1; region.loop_start = 0;
+    region.loop_end = 44100;
+    out->audio = &audio; out->audio_count = 1; out->regions = &region; out->region_count = 1;
+    return 1;
+}
+
+/* the same set as 16-bit samples, and as floats of those very values: the two must play alike to the last bit */
+static short made_sine16[44100];
+static float made_sine_rounded[44100];
+static const short *made_channels16[1] = {made_sine16};
+static const float *made_channels_rounded[1] = {made_sine_rounded};
+static int find_made_as(const char *id, tropic_set *out, int sixteen)
+{
+    static tropic_audio audio;
+    static tropic_region region;
+    if (strstr(id, "a11ce000-0000-4000-8000-000000000003") == NULL) return 0;
+    for (int i = 0; i < 44100; ++i) {
+        made_sine16[i] = (short) lround(0.5 * 32768.0 * sin(2 * 3.141592653589793 * 440.0 * i / 44100.0));
+        made_sine_rounded[i] = (float) made_sine16[i] / 32768.0f;
+    }
+    memset(&audio, 0, sizeof audio);
+    if (sixteen) audio.channels16 = made_channels16; else audio.channels = made_channels_rounded;
+    audio.channel_count = 1; audio.frames = 44100; audio.rate = 44100;
+    memset(&region, 0, sizeof region);
+    region.high_key = 127; region.high_velocity = 127; region.root = 69; region.end = 44100;
+    region.loop = 1; region.loop_end = 44100;
+    out->audio = &audio; out->audio_count = 1; out->regions = &region; out->region_count = 1;
+    return 1;
+}
+static int find_made16(void *context, const char *id, tropic_set *out) { (void) context; return find_made_as(id, out, 1); }
+static int find_made_rounded(void *context, const char *id, tropic_set *out) { (void) context; return find_made_as(id, out, 0); }
+
+/* a made-up wavetable of two waves, a sine at half level and then a square, under an id of its own */
+static short made_table[2 * 2048];
+static int find_table(void *context, const char *id, tropic_table *out)
+{
+    (void) context;
+    if (strstr(id, "7ab1e5") == NULL) return 0;
+    for (int i = 0; i < 2048; ++i) {
+        made_table[i] = (short) lround(16384.0 * sin(2 * 3.141592653589793 * i / 2048.0));
+        made_table[2048 + i] = i < 1024 ? 16384 : -16384;
+    }
+    out->samples = made_table; out->cycles = 2;
+    return 1;
+}
+
+/* a made-up preset's text with one change made in it */
+static tropic *open_changed(const char *laws, const char *name, const char *from, const char *to, double rate,
+                            const tropic_assets *assets, char *why)
+{
+    size_t n = 0;
+    char *text = slurp(laws, name, &n);
+    if (!text) { snprintf(why, 256, "no file %s", name); return NULL; }
+    char *at = NULL;
+    for (size_t i = 0; i + strlen(from) <= n && !at; ++i) if (memcmp(text + i, from, strlen(from)) == 0) at = text + i;
+    if (!at) { free(text); snprintf(why, 256, "no '%s' in %s", from, name); return NULL; }
+    size_t head = (size_t) (at - text), tail = n - head - strlen(from);
+    char *changed = malloc(head + strlen(to) + tail);
+    memcpy(changed, text, head); memcpy(changed + head, to, strlen(to)); memcpy(changed + head + strlen(to), at + strlen(from), tail);
+    tropic *t = tropic_open(changed, head + strlen(to) + tail, rate, assets, why, 256);
+    free(text); free(changed);
+    return t;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) { fprintf(stderr, "face_test LAWS (the folder eq2laws.py wrote)\n"); return 2; }
+    const char *laws = argv[1];
+    char why[256];
+    float *l, *r;
+
+    /* refusals: nothing, and text that is no preset */
+    CHECK(tropic_open(NULL, 0, 48000, NULL, why, sizeof why) == NULL && why[0], "no text is refused (%s)", why);
+    CHECK(tropic_open("hello", 5, 48000, NULL, why, sizeof why) == NULL && why[0], "text that is no preset is refused (%s)", why);
+
+    /* a sine: the key's pitch, the event at its frame, silence after the release */
+    tropic *t = open_made(laws, "wave/sine.equatorpreset", 48000, NULL, why);
+    CHECK(t != NULL, "the made-up sine opens (%s)", t ? "" : why);
+    if (!t) return 1;
+    tropic_bend(t, 0, 2, 8192);
+    tropic_note_on(t, 100, 2, 69, 127);
+    tropic_note_off(t, 48000, 2, 69, 64);
+    long n = play(t, 48000, 2.0, 256, &l, &r);
+    long first = -1;
+    for (long i = 0; i < n; ++i) if (fabsf(l[i]) > 1e-6f) { first = i; break; }
+    CHECK(first >= 100 && first < 100 + 64, "the note starts at its frame (asked 100, first sound %ld)", first);
+    double hz = pitch(l + 9600, 24000, 48000);
+    CHECK(fabs(hz - 440.0) < 0.5, "key 69 plays 440 Hz (%.3f)", hz);
+    CHECK(rms(l + 9600, 24000) > 0.01, "it is heard (rms %.4f)", rms(l + 9600, 24000));
+    CHECK(rms(l + 72000, 24000) < 1e-4, "silent after the release (rms %.2g)", rms(l + 72000, 24000));
+    double sine_level = rms(l + 9600, 24000);
+    free(l); free(r);
+
+    /* a bend of +2 semitones (the preset's range is 48) */
+    tropic_bend(t, 0, 2, 8192 + (int) lround(2.0 / 48.0 * 8192));
+    tropic_note_on(t, 0, 2, 69, 127);
+    n = play(t, 48000, 1.0, 256, &l, &r);
+    hz = pitch(l + 9600, 24000, 48000);
+    CHECK(fabs(hz / 440.0 - pow(2, 2 / 12.0)) < 0.003, "a bend of +2 semitones plays %.2f Hz (%.2f)", 440.0 * pow(2, 2 / 12.0), hz);
+    tropic_note_off(t, 0, 2, 69, 64);
+    tropic_bend(t, 0, 2, 8192);
+    free(l); free(r);
+    l = calloc(48000, sizeof(float)); r = calloc(48000, sizeof(float));
+    tropic_render(t, l, r, 48000);
+
+    /* the queue: a full queue drops what comes after, and rendering goes on */
+    int taken = 0;
+    for (int i = 0; i < 1100; ++i) taken += tropic_press(t, i, 2, i % 128);
+    CHECK(taken == 1024, "the queue holds 1,024 events and drops the rest (%d taken)", taken);
+    tropic_render(t, l, r, 2048);
+    CHECK(!tropic_failed(t), "a full queue renders");
+
+    /* no allocation while playing: notes, presses, slides, bends, macros, eight notes at once */
+    long before = tropic_test_allocations();
+    for (int k = 0; k < 8; ++k) tropic_note_on(t, 10 * k, 2 + k, 48 + 3 * k, 100);
+    for (int b = 0; b < 180; ++b) {
+        for (int k = 0; k < 8; ++k) { tropic_press(t, 0, 2 + k, (b * 3 + k) % 128); tropic_cc(t, 0, 2 + k, 74, (b + 9 * k) % 128); }
+        tropic_bend(t, 0, 2, 8192 + (b % 64) * 16);
+        tropic_macro(t, 1 + b % 5, (float) (b % 100) / 100.0f);
+        tropic_render(t, l, r, 256);
+    }
+    for (int k = 0; k < 8; ++k) tropic_note_off(t, 0, 2 + k, 48 + 3 * k, 64);
+    for (int b = 0; b < 40; ++b) tropic_render(t, l, r, 256);
+    long during = tropic_test_allocations() - before;
+    CHECK(during == 0, "rendering and events allocate nothing (%ld allocations)", during);
+    free(l); free(r);
+    tropic_close(t);
+
+    /* a sampler: the host hands over a made-up set by its id */
+    t = open_made(laws, "sampler/key 66.equatorpreset", 44100, NULL, why);
+    CHECK(t == NULL && strstr(why, "a11ce000-0000-4000-8000-000000000003") != NULL, "a set the host does not hand over is refused, by its id (%s)", why);
+    tropic_assets host = {find_made, NULL, NULL};
+    t = open_made(laws, "sampler/key 66.equatorpreset", 44100, &host, why);
+    CHECK(t != NULL, "the sampler opens with the made-up set (%s)", t ? "" : why);
+    if (t) {
+        tropic_note_on(t, 0, 2, 69, 127);
+        n = play(t, 44100, 0.8, 512, &l, &r);
+        hz = pitch(l + 4410, 22050, 44100);
+        CHECK(fabs(hz - 440.0) < 1.0, "its root key plays the sample at 440 Hz (%.2f)", hz);
+        free(l); free(r);
+        tropic_note_off(t, 0, 2, 69, 64);
+        l = calloc(44100, sizeof(float)); r = calloc(44100, sizeof(float));
+        tropic_render(t, l, r, 44100);
+        free(l); free(r);
+        tropic_note_on(t, 0, 2, 81, 127);
+        n = play(t, 44100, 0.8, 512, &l, &r);
+        hz = pitch(l + 4410, 22050, 44100);
+        CHECK(fabs(hz - 880.0) < 2.0, "an octave up plays 880 Hz (%.2f)", hz);
+        free(l); free(r);
+        tropic_close(t);
+    }
+
+    /* the same set handed over as 16-bit samples plays every sample as the floats of those values */
+    tropic_assets host16 = {find_made16, NULL, NULL}, host_rounded = {find_made_rounded, NULL, NULL};
+    tropic *a = open_made(laws, "sampler/key 66.equatorpreset", 44100, &host16, why);
+    tropic *b = open_made(laws, "sampler/key 66.equatorpreset", 44100, &host_rounded, why);
+    CHECK(a != NULL && b != NULL, "the sampler opens with the set as 16-bit samples and as floats");
+    if (a && b) {
+        float *l2, *r2;
+        tropic_note_on(a, 0, 2, 69, 127); tropic_note_on(b, 0, 2, 69, 127);
+        tropic_note_off(a, 30000, 2, 69, 64); tropic_note_off(b, 30000, 2, 69, 64);
+        long n1 = play(a, 44100, 1.0, 512, &l, &r), n2 = play(b, 44100, 1.0, 512, &l2, &r2);
+        CHECK(n1 == n2 && memcmp(l, l2, (size_t) n1 * sizeof(float)) == 0 && memcmp(r, r2, (size_t) n1 * sizeof(float)) == 0
+              && rms(l + 4410, 22050) > 0.01, "16-bit samples play to the last bit as their floats do (rms %.4f)", rms(l + 4410, 22050));
+        free(l); free(r); free(l2); free(r2);
+    }
+    tropic_close(a); tropic_close(b);
+
+    /* a wavetable the host hands over by its id: refused without it, played with it */
+    const char *table_id = "<SLOT0 id=\"7ab1e5000000000000000000000000ab\"";
+    t = open_changed(laws, "wave/sine.equatorpreset", "<SLOT0 id=\"sine\"", table_id, 48000, NULL, why);
+    CHECK(t == NULL && strstr(why, "7ab1e5") != NULL, "a wavetable the host does not hand over is refused, by its id (%s)", why);
+    tropic_close(t);
+    tropic_assets tables = {NULL, NULL, find_table};
+    t = open_changed(laws, "wave/sine.equatorpreset", "<SLOT0 id=\"sine\"", table_id, 48000, &tables, why);
+    CHECK(t != NULL, "the made-up wavetable opens (%s)", t ? "" : why);
+    if (t) {
+        tropic_bend(t, 0, 2, 8192);
+        tropic_note_on(t, 0, 2, 69, 127);
+        n = play(t, 48000, 1.0, 256, &l, &r);
+        hz = pitch(l + 9600, 24000, 48000);
+        double level = rms(l + 9600, 24000);
+        CHECK(fabs(hz - 440.0) < 0.5, "its first wave plays key 69 at 440 Hz (%.3f)", hz);
+        CHECK(fabs(20 * log10(level / sine_level) + 6.02) < 0.1, "at half the plain sine's level (%.2f dB)", 20 * log10(level / sine_level));
+        free(l); free(r);
+        tropic_close(t);
+    }
+
+    /* what eight held notes cost here, at 48 kHz in buffers of 256 (the apps' budget is 25 % of one core); the two
+       busy ones (busy.py) are wired as densely as his real sounds, the made-up sample set standing in for the open one */
+    static const char *usual[] = {"wave/sine.equatorpreset", "unison/voices 0.5.equatorpreset",
+                                  "filter/type 7 res 0.7.equatorpreset", "fx big reverb/as it comes, held saw.equatorpreset",
+                                  "bench/busy grains.equatorpreset", "bench/busy waves.equatorpreset"};
+    tropic_assets made_host = {find_made, NULL, NULL};
+    int many = argc > 2 ? argc - 2 : 6;
+    for (int p = 0; p < many; ++p) {
+        const char *heavy = argc > 2 ? argv[2 + p] : usual[p];
+        t = open_made(laws, heavy, 48000, &made_host, why);
+        if (!t) { printf("cost  not measured for '%s': %s\n", heavy, why); continue; }
+        float bl[256], br[256];
+        for (int k = 0; k < 8; ++k) tropic_note_on(t, 0, 2 + k, 48 + 4 * k, 100);
+        clock_t c0 = clock();
+        for (int b = 0; b < 48000 * 10 / 256; ++b) tropic_render(t, bl, br, 256);
+        double used = (double) (clock() - c0) / CLOCKS_PER_SEC;
+        printf("cost  eight notes of '%s': %.1f %% of one core\n", heavy, 100.0 * used / 10.0);
+        tropic_close(t);
+    }
+
+    printf("%s: %d failed\n", failures ? "FAILED" : "PASSED", failures);
+    return failures ? 1 : 0;
+}

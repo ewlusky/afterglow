@@ -1,0 +1,392 @@
+// tropic.cpp: the C face of the Equator2 engine (see tropic.h). Ours, MIT. The engine underneath is Solstice's
+// (github.com/sabbour/solstice, MIT, Copyright (c) 2026 Ahmed Sabbour) with fixes.py's fixes.
+#include "tropic.h"
+
+#include "AssetDecoder.h"
+#include "Preset.h"
+#include "RuntimePreset.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <new>
+#include <string>
+#include <vector>
+
+using namespace solstice;
+
+namespace
+{
+constexpr std::size_t queueSize = 1024;
+
+void say (char* why, std::size_t size, const std::string& text) noexcept
+{
+    if (why == nullptr || size == 0)
+        return;
+    const auto n = std::min (size - 1, text.size());
+    std::memcpy (why, text.data(), n);
+    why[n] = 0;
+}
+
+std::string plainId (std::string_view id)
+{
+    std::string key;
+    for (const char c : id)
+        if (c != '-' && c != '{' && c != '}')
+            key.push_back (static_cast<char> (std::tolower (static_cast<unsigned char> (c))));
+    return key;
+}
+
+// The five plain waves the synth has by itself, and the sample sets and wavetables the host hands over at open (copied,
+// so the host may free its own). Nothing here reads a file.
+class Assets final : public synth::AssetResolver
+{
+public:
+    explicit Assets (const tropic_assets* host) : host (host)
+    {
+        const double tau = 6.283185307179586;
+        for (const char* id : {"sine", "sawtooth", "square", "triangle", "pulse"})
+        {
+            synth::DecodedWavetable t;
+            t.id = id;
+            t.cycleLength = 2048;
+            t.samples.resize (2048);
+            for (int i = 0; i < 2048; ++i)
+            {
+                const double p = i / 2048.0;
+                double s = 0;
+                if (t.id == "sine") s = std::sin (tau * p);
+                else if (t.id == "sawtooth") s = 2 * p - 1;
+                else if (t.id == "square") s = p < 0.5 ? 1 : -1;
+                else if (t.id == "triangle") s = 1 - 4 * std::fabs (p - 0.5);
+                else s = p < 0.25 ? 1 : -1;
+                t.samples[static_cast<std::size_t> (i)] = static_cast<float> (s);
+            }
+            tables.emplace (t.id, std::move (t));
+        }
+    }
+
+    const synth::DecodedWavetable* resolveWavetable (std::string_view id) const override
+    {
+        auto found = tables.find (std::string (id));
+        if (found == tables.end())
+            found = tables.find (plainId (id));
+        if (found == tables.end() && host != nullptr && host->find_table != nullptr)
+        {
+            tropic_table given {};
+            const auto key = plainId (id);
+            if (host->find_table (host->context, std::string (id).c_str(), &given) == 1)
+            {
+                if (given.samples == nullptr || given.cycles < 1 || given.cycles > 4096)
+                {
+                    refused = "the wavetable " + std::string (id) + " is handed over in a shape the engine cannot take";
+                    return nullptr;
+                }
+                // as the lab's kits hold them (kit.py --tables): each 16-bit sample / 32768
+                synth::DecodedWavetable w;
+                w.id = std::string (id);
+                w.cycleLength = 2048;
+                w.bitsPerSample = 16;
+                w.sampleRate = 44100.0;
+                const auto n = static_cast<std::size_t> (given.cycles) * 2048U;
+                w.samples.resize (n);
+                for (std::size_t i = 0; i < n; ++i)
+                    w.samples[i] = static_cast<float> (given.samples[i]) / 32768.0F;
+                found = tables.emplace (key, std::move (w)).first;
+            }
+        }
+        if (found == tables.end())
+        {
+            missing.push_back ("the wavetable " + std::string (id));
+            return nullptr;
+        }
+        return &found->second;
+    }
+
+    synth::ResolvedSample resolveSample (std::string_view id) const override
+    {
+        const auto key = plainId (id);
+        auto found = sets.find (key);
+        if (found == sets.end())
+            found = sets.emplace (key, take (std::string (id))).first;
+        if (! found->second || found->second->regions.empty())
+        {
+            missing.push_back ("the sample set " + std::string (id));
+            return {};
+        }
+        const auto& s = *found->second;
+        return {s.regions.front().audio, s.regions.data(), s.regions.size()};
+    }
+
+    mutable std::vector<std::string> missing;
+    mutable std::string refused;
+
+private:
+    struct Set
+    {
+        std::vector<std::unique_ptr<synth::DecodedAudio>> audio;
+        std::vector<synth::SampleRegion> regions;
+    };
+
+    std::unique_ptr<Set> take (const std::string& id) const
+    {
+        if (host == nullptr || host->find_set == nullptr)
+            return nullptr;
+        tropic_set given {};
+        if (host->find_set (host->context, id.c_str(), &given) != 1)
+            return nullptr;
+        auto set = std::make_unique<Set>();
+        for (int a = 0; a < given.audio_count; ++a)
+        {
+            const auto& g = given.audio[a];
+            if ((g.channels == nullptr && g.channels16 == nullptr) || g.channel_count < 1 || g.channel_count > 2
+                || g.frames < 1 || ! (g.rate > 0))
+            {
+                refused = "the sample set " + id + " hands over audio the engine cannot take";
+                return nullptr;
+            }
+            auto d = std::make_unique<synth::DecodedAudio>();
+            d->sampleRate = g.rate;
+            d->bitsPerSample = g.channels != nullptr ? 32 : 16;
+            for (int c = 0; c < g.channel_count; ++c)
+                if (g.channels != nullptr)
+                    d->channels.emplace_back (g.channels[c], g.channels[c] + g.frames);
+                else
+                    d->channels16.emplace_back (g.channels16[c], g.channels16[c] + g.frames);
+            set->audio.push_back (std::move (d));
+        }
+        for (int r = 0; r < given.region_count; ++r)
+        {
+            const auto& g = given.regions[r];
+            if (g.audio < 0 || g.audio >= given.audio_count)
+            {
+                refused = "the sample set " + id + " names audio it does not hand over";
+                return nullptr;
+            }
+            synth::SampleRegion region;
+            region.audio = set->audio[static_cast<std::size_t> (g.audio)].get();
+            region.rootNote = g.root;
+            region.lowNote = g.low_key;
+            region.highNote = g.high_key;
+            region.lowVelocity = g.low_velocity;
+            region.highVelocity = g.high_velocity;
+            const auto frames = static_cast<long> (region.audio->frameCount());
+            region.startFrame = static_cast<std::size_t> (std::clamp (g.start, 0L, frames));
+            region.endFrame = static_cast<std::size_t> (g.end <= 0 ? frames : std::min (g.end, frames));
+            region.loop = g.loop != 0;
+            region.loopStart = static_cast<std::size_t> (std::max (g.loop_start, 0L));
+            region.loopEnd = static_cast<std::size_t> (std::max (g.loop_end, 0L));
+            region.tune = static_cast<int> (std::lround (g.tune));
+            region.transpose = static_cast<int> (std::lround (g.transpose));
+            region.volume = g.volume_db;
+            region.pan = g.pan;
+            set->regions.push_back (region);
+        }
+        return set;
+    }
+
+    const tropic_assets* host;
+    mutable std::map<std::string, std::unique_ptr<Set>> sets;
+    mutable std::map<std::string, synth::DecodedWavetable> tables;
+};
+
+struct Queued
+{
+    long frame = 0;
+    synth::MidiEvent event;
+};
+} // namespace
+
+struct tropic
+{
+    std::unique_ptr<Assets> assets;
+    std::unique_ptr<synth::RuntimePreset> preset;
+    std::unique_ptr<synth::PresetProcessor> engine;
+    std::array<Queued, queueSize> queue {};
+    std::size_t queued = 0;
+    std::array<synth::MidiEvent, queueSize> now {};
+    std::array<float, 5> macros {};
+    std::array<float, 5> stored {};
+    double tempo = 120.0;
+    bool failed = false;
+    synth::StereoBlock block;
+};
+
+extern "C" tropic* tropic_open (const char* text, size_t length, double rate, const tropic_assets* assets, char* why, size_t whySize)
+{
+    try
+    {
+        if (text == nullptr || length == 0) { say (why, whySize, "no preset text"); return nullptr; }
+        if (! (rate >= 8000.0 && rate <= 384000.0)) { say (why, whySize, "a rate the engine does not play"); return nullptr; }
+        const auto parsed = preset::parse (std::string (text, length));
+        if (! parsed.document) { say (why, whySize, "not an Equator2 preset"); return nullptr; }
+        auto t = std::make_unique<tropic>();
+        t->assets = std::make_unique<Assets> (assets);
+        auto compiled = synth::compileRuntimePreset (*parsed.document, *t->assets);
+        if (! compiled.preset)
+        {
+            std::string reason = compiled.errorMessage (*parsed.document);
+            if (! t->assets->refused.empty()) reason = t->assets->refused;
+            else if (! t->assets->missing.empty()) reason += " (needs " + t->assets->missing.front() + ")";
+            say (why, whySize, reason);
+            return nullptr;
+        }
+        t->preset = std::make_unique<synth::RuntimePreset> (std::move (*compiled.preset));
+        t->engine = std::make_unique<synth::PresetProcessor> (*t->preset, rate);
+        for (std::size_t i = 0; i < 5; ++i)
+            t->macros[i] = t->stored[i] = t->preset->macroDefaults[i];
+        say (why, whySize, "");
+        return t.release();
+    }
+    catch (const std::bad_alloc&) { say (why, whySize, "out of memory"); }
+    catch (const std::exception& e) { say (why, whySize, std::string ("the engine refused it: ") + e.what()); }
+    catch (...) { say (why, whySize, "the engine refused it"); }
+    return nullptr;
+}
+
+extern "C" void tropic_close (tropic* t)
+{
+    try { delete t; } catch (...) {}
+}
+
+namespace
+{
+int put (tropic* t, long frame, synth::MidiEvent e) noexcept
+{
+    if (t == nullptr || t->queued >= queueSize)
+        return 0;
+    // kept in order of frame, events of one frame in the order they came
+    std::size_t at = t->queued;
+    const long f = std::max (frame, 0L);
+    while (at > 0 && t->queue[at - 1].frame > f)
+    {
+        t->queue[at] = t->queue[at - 1];
+        --at;
+    }
+    t->queue[at].frame = f;
+    t->queue[at].event = e;
+    ++t->queued;
+    return 1;
+}
+int clamp7 (int v) noexcept { return std::clamp (v, 0, 127); }
+synth::MidiEvent midi (synth::MidiEvent::Type type, int channel) noexcept
+{
+    synth::MidiEvent e;
+    e.type = type;
+    e.channel = std::clamp (channel, 1, 16);
+    return e;
+}
+} // namespace
+
+extern "C" int tropic_note_on (tropic* t, long frame, int channel, int key, int velocity)
+{
+    auto e = midi (synth::MidiEvent::Type::NoteOn, channel);
+    e.note = clamp7 (key);
+    e.velocity = std::clamp (velocity, 1, 127);
+    return put (t, frame, e);
+}
+extern "C" int tropic_note_off (tropic* t, long frame, int channel, int key, int lift)
+{
+    auto e = midi (synth::MidiEvent::Type::NoteOff, channel);
+    e.note = clamp7 (key);
+    e.velocity = clamp7 (lift);
+    return put (t, frame, e);
+}
+extern "C" int tropic_press (tropic* t, long frame, int channel, int value)
+{
+    auto e = midi (synth::MidiEvent::Type::ChannelPressure, channel);
+    e.value = clamp7 (value);
+    return put (t, frame, e);
+}
+extern "C" int tropic_bend (tropic* t, long frame, int channel, int value)
+{
+    auto e = midi (synth::MidiEvent::Type::PitchBend, channel);
+    e.value = std::clamp (value, 0, 16383);
+    return put (t, frame, e);
+}
+extern "C" int tropic_cc (tropic* t, long frame, int channel, int number, int value)
+{
+    auto e = midi (synth::MidiEvent::Type::ControlChange, channel);
+    e.controller = clamp7 (number);
+    e.value = clamp7 (value);
+    return put (t, frame, e);
+}
+extern "C" int tropic_all_notes_off (tropic* t, long frame)
+{
+    return put (t, frame, midi (synth::MidiEvent::Type::AllNotesOff, 1));
+}
+
+extern "C" void tropic_macro (tropic* t, int number, float value)
+{
+    if (t != nullptr && number >= 1 && number <= 5 && std::isfinite (value))
+        t->macros[static_cast<std::size_t> (number - 1)] = std::clamp (value, 0.0F, 1.0F);
+}
+extern "C" void tropic_tempo (tropic* t, double bpm)
+{
+    if (t != nullptr && std::isfinite (bpm) && bpm >= 20.0 && bpm <= 999.0)
+        t->tempo = bpm;
+}
+extern "C" float tropic_macro_stored (const tropic* t, int number)
+{
+    return t != nullptr && number >= 1 && number <= 5 ? t->stored[static_cast<std::size_t> (number - 1)] : 0.0F;
+}
+extern "C" int tropic_failed (const tropic* t) { return t == nullptr || t->failed ? 1 : 0; }
+
+extern "C" void tropic_render (tropic* t, float* left, float* right, long frames)
+{
+    if (left == nullptr || right == nullptr || frames <= 0)
+        return;
+    if (t == nullptr || t->failed)
+    {
+        std::fill (left, left + frames, 0.0F);
+        std::fill (right, right + frames, 0.0F);
+        return;
+    }
+    try
+    {
+        synth::PerformanceSnapshot snap;
+        snap.macro1 = t->macros[0]; snap.macro2 = t->macros[1]; snap.macro3 = t->macros[2];
+        snap.x = t->macros[3]; snap.y = t->macros[4];
+        snap.tempoBpm = t->tempo;
+        long done = 0;
+        while (done < frames)
+        {
+            const long n = std::min<long> (static_cast<long> (synth::StereoBlock::frames), frames - done);
+            // the events of this piece, at their frames within it
+            std::size_t count = 0, used = 0;
+            while (used < t->queued && t->queue[used].frame < done + n)
+            {
+                auto e = t->queue[used].event;
+                e.sampleOffset = static_cast<std::size_t> (std::max (t->queue[used].frame - done, 0L));
+                t->now[count++] = e;
+                ++used;
+            }
+            if (used > 0)
+            {
+                std::move (t->queue.begin() + static_cast<long> (used), t->queue.begin() + static_cast<long> (t->queued), t->queue.begin());
+                t->queued -= used;
+            }
+            t->engine->processBlock (t->block, t->now.data(), count, static_cast<std::size_t> (n), snap);
+            for (long i = 0; i < n; ++i)
+            {
+                const float l = t->block.left[static_cast<std::size_t> (i)], r = t->block.right[static_cast<std::size_t> (i)];
+                left[done + i] = std::isfinite (l) ? l : 0.0F;
+                right[done + i] = std::isfinite (r) ? r : 0.0F;
+            }
+            done += n;
+        }
+        // what was queued for later moves to this call's end
+        for (std::size_t i = 0; i < t->queued; ++i)
+            t->queue[i].frame -= frames;
+    }
+    catch (...)
+    {
+        t->failed = true;
+        std::fill (left, left + frames, 0.0F);
+        std::fill (right, right + frames, 0.0F);
+    }
+}
