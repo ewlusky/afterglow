@@ -44,7 +44,10 @@ differences against the original's take. A constant still guessed is marked `LAW
 kind by kind, is kept in the owner's private notes. Measured on 22 Dec: WetMix runs in a straight line from dry to wet
 in most kinds, while the Delay and TinCanVerb keep both at full up to the middle (`both_full`); the Phaser (50 takes,
 the original's null under -49 dB but for the highest corner and Res 95 %) is described in `rack_mod.c`; in the lab the
-player's song stands at beat 1 at a take's first frame. The Delay hears only its left input unless SumInput is on (then
+player's song started with the effect, half a second and one frame (of 88.2 kHz) before a take's first frame, so the
+judge plays the rack that much silence first and starts its song with it (the code reader's rack-q4 and q5: Comp
+Chan's control voltage settles in that silence, PhaseArray's waves start there, and the counters that had seemed to
+start a frame before the song start with it). The Delay hears only its left input unless SumInput is on (then
 the two sides' mean), and its swung side sits at 0.5099 of the time up to a quarter of a second, coming back to a half by
 two thirds of a second (13 note lengths, to the frame); its rounds come round a frame later than its first echo (its
 group nulls at -55.9 dB, was -46.0; long notes still fall 2 to 6 frames early, not yet understood). EQ, EQ-6F and
@@ -64,7 +67,8 @@ noise take that no render repeats; blocks that also end at the song's ticks, as 
 Amber Chorus is now as the code reader read it (rack-q1, statements 3 to 7): one mono line read by Lagrange's cubic, each delay through a 4.8 Hz high-pass, the year's Tone when Bright is off and a 4.5 kHz running-sum low-pass, each year with its own input gain, feedback, left shares, delay smoothing and wave (1975's a triangle through a resistor into two diodes, 1981 two sines through a cube, 1984 one straight triangle, 1985 and 1986 two sines added). Its turns count from the song's start in 32-bit numbers that round down, and up to 1984 a still wave (Speed 0) loses half a last bit a step. All 69 takes null at -71 dB or better (median -75.5; it was -13.2 with the shapes read from saw takes), and ours give the reader's check numbers to five places. The NoiseGate
 opens where its key's peak reaches 0.3318 x Threshold + 0.1 dB (a third of the written scale), and its gain and its
 detector both fall 54.4 dB in the written Release. The ring modulator's wave is at 0.5 and set out 0.917 s before the
-song's start, 3 degrees behind; its Drive's curve is softer than tanh (u - 0.20 u^3 for small u) and flat at 1 from
+song's start; it counts in 32-bit numbers that round down, as the FXverb's sine does, which runs it 1.6 to 2.9 mHz
+slow by an amount that goes by the bits of its step (measured at five pitches; the group nulls at -72.1 dB, was -35.0); its Drive's curve is softer than tanh (u - 0.20 u^3 for small u) and flat at 1 from
 u = 1.75 (three level ramps), and its triangle stands 0.771 of a turn on from its sine (judge -25 -> -35 dB); the frequency shifter moves a tone by C4 x (2^(st/12) - 1) Hz either way. Its quarter turn, read as
 poles and zeros from a saw at 0 st (-81 dB), is two rows of three all-passes in z^-2, one row a frame later than the
 other (a half-band pair): a true quarter turn only from about 3 kHz up and 24 degrees at C4, which is why a low
@@ -122,16 +126,28 @@ with twice the level on one side at its ends. Its repeat's filters are RBJ high-
 later than its steps. The group nulls at -64.2 dB (median; it was -28.8 before the repeat was rewired), the worst
 take -28.8 (StepLength 1/32).
 
-Comp VCA's ramps say InGain lifts only what its curve hears (a quiet sound comes out as it went in) and that it takes
+Comp Chan and Comp Bus are now as the code reader read them (rack-q4): circuits, solved frame by frame. Comp Chan
+is a field-effect transistor pulling the sound down behind a resistor (each frame solved by Newton), its gate a control
+voltage that the amplified output charges through a diode on each side onto one capacitor, against a resistor back to
+a rest that Q and Ratio's network set; Asym is not read by the original at all, and the original's 32-bit rounding
+lets the voltage slide, which a stand-in of one number per Ratio follows. Comp Bus hears its sound after a 2.34 Hz
+low cut and already turned down by its own gain, takes it through the reader's ratio law (one shape for Ratio 2, 4
+and 10, AnalogLimit a floor at -16 V) to a voltage that two diodes and a shared Attack resistor pull a capacitor to
+(Auto: two capacitors in a row), 7.46 dB a volt. Both give the reader's check numbers; Comp Chan's group nulls at
+-50.9 dB (was -20.6), Comp Bus's at -74.3 (was -29.6). Comp VCA's ramps say InGain lifts only what its curve hears (a quiet sound comes out as it went in) and that it takes
 less than 1 - 1 / Ratio of each dB over Threshold (0.49 at Ratio 2, 0.66 at 4, 0.75 at 10); its group nulls at -43 dB
 (was -19).
 
-Filter Mod's filter, fitted as poles on saw takes at five Pitches and five Res (-57 to -70 dB), is a Chamberlin
-state-variable filter at the effect's rate (its low-pass a frame late) behind a 10 Hz low cut, tuned so that the
-low-pass is a quarter turn behind at the cutoff (sharp by 0.2 % at C5 to 3.9 % at C8), its damping 1.988 - 1.965
-sqrt(Res); Band is the band state unscaled. The group's median went from -25 to -45 dB. Open (asked of the code
-reader): its envelope follower, which moves the cutoff in a log way and far down for quiet sound, FM, the two drives
-and the limit at Res 1.
+Filter Mod is as the code reader read it (rack-q5): one section of Amber Formants (a Chamberlin filter that
+saturates in both sums and Diode-damps), its cutoff from the original's pow2 and its damping from the original's quick
+square root (a true root leaves Res 1 at -14 dB), the input itself pushing the cutoff in Hz (FM), a 10 Hz low cut
+last; its follower a small circuit, two diodes charging a capacitor and a smoothing 3.85 times Attack behind it, the
+cutoff following the log2 of that, so that silence pulls it down 10 x EnvDepth octaves. The group nulls at -78.9 dB
+(was -45). PhaseArray (rack-q5) is four of the original's quick sines, each pushed by one side's input, at places from
+Pitch by Mode and Spread, shared out by Stack (over the quick root of Stack) and Width, all as loud as a follower with
+fixed times (its Attack, Release and DepthComp reach nothing); the waves start at 0 when the effect is made and count
+in 32-bit numbers that round down, their steps worked out the same way with a true power of two. 15 of 16 takes null
+at -68 dB or better (median -70.0; it was +2.8).
 
 TinCanVerb's click answers, deconvolved by the dry take, give it away as Jezar's Freeverb (public domain): each side
 alone, eight combs with a one-pole in each loop, then four Schroeder all-passes, Freeverb's lengths (+23 on the
@@ -144,7 +160,8 @@ right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the com
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-check numbers, the code reader's check numbers for Amber Chorus, Drive and the Enhancer's four Modes, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's lift in Modes I and II, the reader's check numbers for Amber Formants, RingMod's Drive curve, Filter Mod's low-pass, the shifter's quarter
+check numbers, the code reader's check numbers for Amber Chorus, Drive and the Enhancer's four Modes, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's lift in Modes I and II, the reader's check numbers for Amber Formants, RingMod's Drive curve, the reader's check numbers for Filter Mod,
+PhaseArray, Comp Chan and Comp Bus, the shifter's quarter
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps

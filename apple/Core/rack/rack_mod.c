@@ -179,7 +179,7 @@ static const rk_ctl chorus_ctl[H_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 
 #define CH_DRAW0 16
 #endif
 #ifndef CH_EARLY
-#define CH_EARLY 1      /* frames before the song's start that the counts begin (as BitCrusher's and DirtyDAC's) */
+#define CH_EARLY 0      /* frames before the song's start that the counts begin (as BitCrusher's and DirtyDAC's) */
 #endif
 typedef struct {
   rk_dl d; float t, inc, c2, dep, dep_to, P[4], goal[4], from[4], pinc[4]; double spread, frames; uint32_t x; int placed;
@@ -377,39 +377,68 @@ static void phaser_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_phaser = { "Phaser", "VPhaser12", phaser_ctl, R_N, phaser_start, phaser_set, phaser_run, 0 };
 
 /* ================================================================= PhaseArray ================================ */
-/* Four sine waves whose phase the input pushes about (manual); one take (a saw, Depth 0 %) shows they sound only
- * as loud as the input is at the moment: a follower with Attack and Release sets their level. LAW: the level, how
- * Stack's fraction and Width share them out, the depth of the push, DepthComp (not used here). */
+/* Four sine waves whose phase the input pushes about (manual), as the code reader read it (trio-lab rack-q5,
+ * statements 6 to 9; its model nulls at -69 dB or better on 15 of 16 takes): each at its own place from Pitch by
+ * Mode and Spread, pushed by one side's input, the four shared out by Stack and Width, all as loud as a follower of
+ * the input with fixed times (the Attack, Release and DepthComp controls reach nothing). The places start at 0 when
+ * the effect is made and count in 32-bit numbers that round down, steps worked out the same way. */
 enum { A_WET, A_PITCH, A_MODE, A_STACK, A_WIDTH, A_SPREAD, A_ATTACK, A_RELEASE, A_DEPTH, A_COMP, A_N };
 static const rk_ctl phasearray_ctl[A_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, -12, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 2, 0, "A\0B\0C\0" }, { "Stack", RK_NUM, RT_LIN, 1, 4, 2.5f, NULL },
   PCT("Width", 50), PCT("Spread", 0), { "Attack", RK_MS, RT_LOG, 0.1f, 100, 1, NULL }, { "Release", RK_MS, RT_LOG, 1, 1000, 10, NULL }, PCT("Depth", 0), PCT("DepthComp", 0) };
-typedef struct { double ph[4], inc[4], amp[4], pl[4], pr[4], depth; rk_env env; } parray_st;
+#define PA_UNIT 0.98387
+#ifndef PA_POW2
+#define PA_POW2 exp2      /* a true power of two here (the cubic one leaves Spread 50 % at -23 dB, this -69) */
+#endif
+#ifndef PA_ROOT
+#define PA_ROOT rk_qroot   /* the original's quick root: against a true one it is heard at Stack 2.5 and 4 (the reader) */
+#endif
+typedef struct { float ph[4], inc[4]; double amp[4], gl[4], gr[4], depth, e, up, down; } parray_st;
 RK_FITS(parray_st);
+/* the original's sine of a place t (turns): to -0.5..0.5, folded at a quarter, 2.6 (z - z^3) with z = 2.32 t */
+static inline double pa_sine(double t) {
+  double z;
+  t -= floor(t + 0.5);
+  if (t > 0.25) t = 0.5 - t; else if (t < -0.25) t = -0.5 - t;
+  z = 2.32 * t; return 2.6 * (z - z * z * z);
+}
 static void parray_set(rk_place *p) {
   parray_st *s = RK_ST_OF(parray_st, p); const float *v = p->v; int mode = (int)(v[A_MODE] + 0.5f);
-  static const double away[3][4] = { { 0, -12, 12, -5 }, { 0, -11, 12, 7 }, { 0, 11, -12, -4 } };   /* the manual's table, semitones at Spread 100 % */
-  double stack = rk_clamp(v[A_STACK], 1, 4), sp = rk_clamp(v[A_SPREAD] / 100.0, 0, 1), width = rk_clamp(v[A_WIDTH] / 100.0, 0, 1);
+  double stack = rk_clamp(v[A_STACK], 1, 4), sp = rk_clamp(v[A_SPREAD] / 100.0, 0, 1), W = rk_clamp(v[A_WIDTH] / 100.0, 0, 1), d = rk_clamp(v[A_DEPTH] / 100.0, 0, 1);
+  double S = sp * sp * sp, off[4], root = PA_ROOT((float)stack), right[4] = { 0.5, 0.5 + 0.4 * W, 0.5 - 0.5 * W, 0.5 + 0.15 * W };
+  float step = rk_down32(1.0 / p->rate);
   if (mode < 0) mode = 0;
   if (mode > 2) mode = 2;
+  off[0] = 0;
+  if (mode == 0) { off[1] = -S; off[2] = S; off[3] = -S / 2; }
+  else if (mode == 1) { off[1] = 1.0 / 12 - S < 0 ? 1.0 / 12 - S : 0; off[2] = S; off[3] = S / 12 + S / 2; }
+  else { off[1] = S - 1.0 / 12 > 0 ? S - 1.0 / 12 : 0; off[2] = -S; off[3] = S / 12 - S / 2; }
   for (int k = 0; k < 4; k++) {
-    double pan = 0.5 + width * (k == 0 ? 0 : k == 1 ? -0.5 : k == 2 ? 0.5 : -0.25);
-    s->inc[k] = RK_C4 * rk_st(v[A_PITCH] + sp * away[mode][k]) / p->rate;
-    s->amp[k] = rk_clamp(stack - k, 0, 1);
-    s->pl[k] = cos(0.5 * RK_PI * pan) * 1.41421356; s->pr[k] = sin(0.5 * RK_PI * pan) * 1.41421356;
+    s->inc[k] = rk_down32((double)rk_down32((double)step * PA_POW2(v[A_PITCH] / 12.0 + off[k])) * 261.6256);
+    s->amp[k] = rk_clamp(stack - k, 0, 1) / root / PA_UNIT;
+    s->gr[k] = right[k]; s->gl[k] = 1 - right[k];
   }
-  s->depth = 8.0 * rk_clamp(v[A_DEPTH] / 100.0, 0, 1);
-  rk_env_set(&s->env, v[A_ATTACK], v[A_RELEASE], p->rate);
+  s->depth = 8 * d * d * d;
+  s->up = pow(0.01, 1.0 / (2.96e-3 * p->rate)); s->down = pow(0.01, 1.0 / (15.6e-3 * p->rate));
 }
-static void parray_start(rk_place *p) { parray_set(p); }
+static void parray_start(rk_place *p) {
+  parray_st *s = RK_ST_OF(parray_st, p);
+  for (int k = 0; k < 4; k++) s->ph[k] = 0;
+  s->e = 0; parray_set(p);
+}
 static void parray_run(rk_place *p, float *l, float *r, int n) {
   parray_st *s = RK_ST_OF(parray_st, p);
   for (int i = 0; i < n; i++) {
-    double x = 0.5 * (l[i] + r[i]), e = rk_env_run(&s->env, fabs(x)), a = 0, b = 0;
-    for (int k = 0; k < 4; k++) if (s->amp[k] > 0) {
-      double y = s->amp[k] * sin(TWO_PI * (turn(&s->ph[k], s->inc[k]) + s->depth * x));
-      a += s->pl[k] * y; b += s->pr[k] * y;
-    } else turn(&s->ph[k], s->inc[k]);
-    l[i] = (float)(0.66 * e * a); r[i] = (float)(0.66 * e * b);
+    double x[2] = { PA_UNIT * l[i], PA_UNIT * r[i] }, z = fabs(x[0]) + fabs(x[1]), a = 0, b = 0;
+    s->e = z + (s->e - z) * (z > s->e ? s->up : s->down);
+    for (int k = 0; k < 4; k++) {
+      double y;
+      s->ph[k] = rk_down32((double)s->ph[k] + s->inc[k]);
+      if (s->ph[k] >= 1.0f) s->ph[k] = rk_down32((double)s->ph[k] - 1.0);
+      if (s->amp[k] <= 0) continue;
+      y = s->amp[k] * pa_sine(s->ph[k] + s->depth * x[k & 1]);        /* 1 and 3 pushed by the left, 2 and 4 by the right */
+      a += s->gl[k] * y; b += s->gr[k] * y;
+    }
+    l[i] = (float)(2 * s->e * a); r[i] = (float)(2 * s->e * b);
   }
 }
 const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_N, parray_start, parray_set, parray_run, 0 };
@@ -418,13 +447,10 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
  * is f x 1.417 s, as if it set out at 0 that long before; the lab's song stands at 0.5 s there, so such waves are
  * placed from the song's clock plus 0.917 s, then count on by themselves. They count as the FXverb's sine does (the
  * code reader's rack-q2), in 32-bit numbers that round down: that runs each 1.6 to 2.9 mHz slow, by an amount that
- * goes by the bits of its step (measured at five pitches, and gone with the counter). By a take's first frame the
- * counter has run 0.404 s (fitted on those drifts), and the wave stands 0.0043 of a turn behind. */
+ * goes by the bits of its step (measured at five pitches, and gone with the counter); placed at the song's start
+ * (the lab's takes had half a second of silence before them), it then stands 0.00416 of a turn behind. */
 #ifndef RING_T0
-#define RING_T0 0.917007   /* s */
-#endif
-#ifndef RING_COUNT
-#define RING_COUNT 0.404   /* s: how long the counter has run by a take's first frame (fitted on its drift) */
+#define RING_T0 0.9169957  /* s */
 #endif
 #ifndef RING_F32
 #define RING_F32 1
@@ -435,7 +461,7 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
 #define RING_TRI 0.771   /* measured: the triangle stands 0.771 of a turn on from the sine (one take, -33 dB) */
 #endif
 #ifndef RING_P0
-#define RING_P0 (-0.0043)   /* turns, measured (six takes, within 0.0005 rad) */
+#define RING_P0 (-0.00416)   /* turns, measured (five takes, within 0.0004 rad) */
 #endif
 
 /* ================================================================= FreqShift ================================= */
@@ -454,8 +480,8 @@ static const rk_ctl freqshift_ctl[S_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 3
 #define SHIFT_P0 0.125   /* measured: an eighth of a turn at song time 0 (every 0 st take -84 dB) */
 #endif
 #ifndef SHIFT_T0
-#define SHIFT_T0 1.5e-5  /* measured: the wave stands where it would 1.3 frames later (judged with the way down's own
-                             delay, as the original comes down from 88.2 kHz; with a sharp cut it had seemed 3.4 frames early) */
+#define SHIFT_T0 3.7e-6  /* measured: the wave stands where it would 0.3 frames later (with the song started with the
+                             effect, as in the lab's takes, and the original's way down from 88.2 kHz) */
 #endif
 typedef struct { double q[2][32], ph, inc, amp; int placed; } shift_st;
 RK_FITS(shift_st);
@@ -542,12 +568,7 @@ static inline float ring_count(float ph, float inc) {   /* one step of the wave'
 static void ring_place(rk_place *p, ring_st *s) {
   double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + RING_T0, f = s->inc * p->rate;
   s->ph = fmod(f * t + RING_P0, 1.0) - s->inc; if (s->ph < 0) s->ph += 1.0;
-  if (RING_F32) {   /* the counter has run RING_COUNT already, losing a little to its rounding */
-    long to = lround(RING_COUNT * p->rate); double q = fmod(f * t + RING_P0 - (to + 1) * s->inc, 1.0);
-    if (q < 0) q += 1.0;
-    s->ph32 = (float)q;
-    for (long i = 0; i < to; i++) s->ph32 = ring_count(s->ph32, s->inc32);
-  }
+  if (RING_F32) s->ph32 = (float)s->ph;
   s->placed = 1;
 }
 static void ring_start(rk_place *p) { ring_st *s = RK_ST_OF(ring_st, p); s->seed = 22222u; s->placed = 0; ring_set(p); }

@@ -111,6 +111,8 @@ enum { BQ_LP, BQ_HP, BQ_BP, BQ_NOTCH, BQ_PEAK, BQ_LOSHELF, BQ_HISHELF, BQ_AP, BQ
 void rk_diode_tables(void);
 double rk_diode(double u);
 double rk_pow2(double x);
+double rk_pow2_32(double x);   /* the same in 32-bit numbers, each step rounding down */
+float rk_qroot(float x);       /* the original's quick square root (one Newton step on a guess) */
 void rk_bq_set(rk_bq *c, int kind, double hz, double q, double db, double rate);
 static inline void rk_bq_flat(rk_bq *c) { c->b0 = 1; c->b1 = c->b2 = c->a1 = c->a2 = 0; }
 double rk_bq_gain(const rk_bq *c, double hz, double rate);        /* what it does to a sine of hz, as a factor */

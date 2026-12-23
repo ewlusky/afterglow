@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn as measured, RingMod's Drive curve, Filter Mod's low-pass, Amber Chorus's, Drive's and the Enhancer's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured, RingMod's Drive curve, the reader's check numbers for Filter Mod, PhaseArray, Comp Chan and Comp Bus, Amber Chorus's, Drive's and the Enhancer's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -321,22 +321,81 @@ static void laws(void) {
     }
     free(l); free(rr); free(ol); free(orr);
   }
-  /* Filter Mod's low-pass, as measured (a Chamberlin filter a quarter turn behind at its cutoff): a C5 sine through
-   * Pitch +12 st comes out at 0.495 with Res 0 (the take: 0.493) and 1.665 with Res 0.5 (1.664) */
+  /* Filter Mod, the code reader's check numbers (rack-q5): 0.1 in frame 0 and then nothing, Pitch +48 st, EnvDepth 0,
+   * drives at 0 dB, at 88.2 kHz, x 10000 (Low at Res 0, Band at Res 0.5, where the original's quick root is exact) */
   {
-    double rate = 88200, f = 523.2511; int n = (int)(0.5 * rate);
-    float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
-    for (int pass = 0; pass < 2; pass++) {
-      double want = pass ? 1.665 : 0.4949, top = 0;
-      rack *r = with(rate, "Filter Mod", "VFilterAutoS", pass ? "Pitch=+12 st;Res=0.5" : "Pitch=+12 st;Res=0");
-      for (int i = 0; i < n; i++) l[i] = rr[i] = (float)(0.1 * sin(2 * 3.14159265358979 * f * i / rate));
+    static const int fr[10] = { 0, 1, 2, 3, 5, 10, 20, 50, 100, 200 };
+    static const double want[2][10] = { { 0, 71.468, 100.091, 106.395, 92.144, 42.352, 6.536, -0.658, -0.666, -0.620 },
+                                        { 287.743, 215.642, 137.621, 61.149, -64.387, -125.993, 51.564, -2.295, -0.016, 0.002 } };
+    int n = 256; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int m = 0; m < 2; m++) {
+      double worst = 0;
+      rack *r = with(88200, "Filter Mod", "VFilterAutoS", m ? "Mode=Band;Pitch=48 st;Res=0.5;EnvDepth=0 %" : "Mode=Low;Pitch=48 st;Res=0;EnvDepth=0 %");
+      memset(l, 0, n * 4); memset(rr, 0, n * 4); l[0] = rr[0] = 0.1f;
       rack_render(r, l, rr, NULL, NULL, ol, orr, n);
-      for (int i = n / 2; i < n; i++) if (fabsf(ol[i]) > top) top = fabsf(ol[i]);
-      snprintf(what, sizeof what, "Filter Mod low-pass at C5, Res %s: a C5 sine comes out at %.4f (want %.4f)", pass ? "0.5" : "0", top / 0.1, want);
-      check(fabs(top / 0.1 - want) < 0.003, what);
+      for (int k = 0; k < 10; k++) { double d = fabs(1e4 * ol[fr[k]] - want[m][k]); if (d > worst) worst = d; }
+      snprintf(what, sizeof what, "Filter Mod %s, the reader's check numbers: within %.4f of 10 frames (x 1e4)", m ? "Band, Res 0.5" : "Low, Res 0", worst);
+      check(worst < 0.005, what);
       rack_free(r);
     }
     free(l); free(rr); free(ol); free(orr);
+  }
+  /* PhaseArray, the reader's check numbers (rack-q5): from a standing start, 0.2 on the left and 0.1 on the right in
+   * every frame, Pitch 0, x 10000; they are worked with a true root, ours with the original's quick one, so within
+   * 0.3 % (the quick root's most) */
+  {
+    static const int fr[7] = { 0, 1, 10, 50, 100, 200, 400 };
+    static const char *sets[3] = { "Mode=A;Stack=2.5;Width=50 %;Spread=0 %;Depth=0 %;Pitch=0 st", "Mode=B;Stack=4;Width=100 %;Spread=70 %;Depth=50 %;Pitch=0 st",
+                                   "Mode=C;Stack=3.5;Width=50 %;Spread=90 %;Depth=0 %;Pitch=0 st" };
+    static const double want[3][14] = {
+      { 1.39, 1.57, 5.53, 6.24, 153.87, 173.52, 2116.37, 2386.55, 3513.35, 3961.87, -2387.99, -2692.83, 4107.85, 4632.26 },
+      { 88.18, 71.72, 176.69, 144.82, 963.72, 846.38, 2622.27, 3440.87, -594.48, 2376.54, -3372.17, -4697.49, -1534.46, 2795.41 },
+      { 1.60, 1.99, 6.34, 7.87, 176.21, 218.12, 2355.38, 2710.99, 3777.81, 2979.89, 606.42, -1040.85, -1744.22, -1192.93 } };
+    int n = 401; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int i = 0; i < n; i++) { l[i] = 0.2f; rr[i] = 0.1f; }
+    for (int m = 0; m < 3; m++) {
+      double worst = 0;
+      rack *r = with(88200, "PhaseArray", "VPhaseArray", sets[m]);
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int k = 0; k < 7; k++) for (int c = 0; c < 2; c++) {
+        double got = 1e4 * (c ? orr : ol)[fr[k]], w = want[m][2 * k + c], d = fabs(got - w) / (fabs(w) + 2);
+        if (d > worst) worst = d;
+      }
+      snprintf(what, sizeof what, "PhaseArray Mode %c, the reader's check numbers: within %.5f of 14 values", 'A' + m, worst);
+      check(worst < 0.003, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* Comp Chan and Comp Bus, the reader's check numbers (rack-q4): a sine at 261.6256 Hz on both sides, phase 0 at frame
+   * 0, x 10000; Comp Chan's sine of 0.2 after 0.5 s of silence (Input 17 dB, Output 0, Attack 0.06 ms, Release 400 ms),
+   * Comp Bus's of 0.4 from a standing start (Attack 0.3 ms, Makeup 0) */
+  {
+    static const int fr[10] = { 1, 10, 50, 100, 200, 400, 1000, 4410, 22050, 44100 };
+    static const struct { const char *name, *cls, *sets; double amp; int pre; double want[10]; } t[6] = {
+      { "Comp Chan", "VCompressorUrei1176S", "Input=17 dB;Output=0 dB;Attack=0.06 ms;Release=400 ms;Q=0.5;Ratio=4", 0.2, 44100,
+        { 234.18, 2293.24, 4931.15, 4428.47, -3166.08, 4072.72, -906.87, 2400.42, 2416.91, -4191.66 } },
+      { "Comp Chan", "VCompressorUrei1176S", "Input=17 dB;Output=0 dB;Attack=0.06 ms;Release=400 ms;Q=0.15;Ratio=8", 0.2, 44100,
+        { 985.41, 8148.28, 4728.63, 4311.21, -3146.66, 3893.24, -908.26, 2394.86, 2415.57, -4173.65 } },
+      { "Comp Chan", "VCompressorUrei1176S", "Input=17 dB;Output=0 dB;Attack=0.06 ms;Release=400 ms;Q=0.5;Ratio=Nuke", 0.2, 44100,
+        { 985.41, 6045.02, 3792.77, 3454.66, -2518.99, 3144.37, -736.28, 1923.09, 1936.91, -3349.39 } },
+      { "Comp Bus", "VCompressorSSLMixbusS", "Ratio=4;Threshold=-6 dB;Release=0.3 s;Attack=0.3 ms;Makeup=0 dB;AnalogLimit=on", 0.4, 0,
+        { 74.55, 741.18, 1915.79, 1396.01, -793.75, 1244.95, -275.66, 643.50, 726.74, -1205.48 } },
+      { "Comp Bus", "VCompressorSSLMixbusS", "Ratio=2;Threshold=-15 dB;Release=0.3 s;Attack=0.3 ms;Makeup=0 dB;AnalogLimit=off", 0.4, 0,
+        { 74.55, 709.59, 1598.96, 1074.92, -542.84, 756.95, -158.82, 369.34, 415.50, -689.71 } },
+      { "Comp Bus", "VCompressorSSLMixbusS", "Ratio=10;Threshold=-6 dB;Release=Auto;Attack=0.3 ms;Makeup=0 dB;AnalogLimit=on", 0.4, 0,
+        { 74.55, 741.20, 1659.29, 1352.36, -800.74, 1320.06, -295.46, 694.25, 775.98, -1280.46 } } };
+    for (int m = 0; m < 6; m++) {
+      int n = t[m].pre + 44101; double worst = 0;
+      float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+      rack *r = with(88200, t[m].name, t[m].cls, t[m].sets);
+      for (int k = 0; k + t[m].pre < n; k++) l[t[m].pre + k] = rr[t[m].pre + k] = (float)(t[m].amp * sin(2 * 3.14159265358979 * 261.6256 * k / 88200.0));
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int k = 0; k < 10; k++) { double d = fabs(1e4 * ol[t[m].pre + fr[k]] - t[m].want[k]); if (d > worst) worst = d; }
+      snprintf(what, sizeof what, "%s %s, the reader's check numbers: within %.3f of 10 frames (x 1e4)", t[m].name, t[m].sets, worst);
+      check(worst < 0.05, what);
+      rack_free(r); free(l); free(rr); free(ol); free(orr);
+    }
   }
   /* Amber Chorus, the code reader's check numbers (rack-q1): 1.0 on both sides from the first frame, the song at 0,
    * Speed 50 %, Spread 100 %, Bright on (1984 off), wet only; frames 400 and 2000 at 88.2 kHz, left and right */
