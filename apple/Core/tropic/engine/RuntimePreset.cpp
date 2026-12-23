@@ -4721,8 +4721,8 @@ PresetProcessor::modulationFrames (
                 settings.attackSeconds = 0.0001F
                     + 31.9999F * settings.normalizedAttack * settings.normalizedAttack;
                 // tropic: fixes.py, "a mod envelope's shortest attack": Studio's mod envelopes rise over 2.25 ms at
-                // the least and stay at the top 1.8 ms more before they fall
-                if (settings.attackSeconds < 0.00225F)
+                // the least and stay at the top 1.8 ms more before they fall (read unsynced; a synced attack is set below)
+                if (! settings.sync && settings.attackSeconds < 0.00225F)
                 {
                     settings.attackSeconds = 0.00225F;
                     settings.holdSeconds = 0.0018F;
