@@ -208,7 +208,7 @@ struct trio {
   int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
   tr_chan ch[16]; float macro[5], wheel, breath, expr;
   tr_voice v[TR_MAXV];
-  unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel; double mbend;   /* mbend: the bend on channel 1 as it has moved */   /* phase: frames into a block of blen; nheld: keys down */
+  unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel; double mbend; int named;   /* mbend: the bend on channel 1 as it has moved; named: fx_voice */   /* phase: frames into a block of blen; nheld: keys down */
   struct { int ch, key; float strike; unsigned order; } hk[TR_KEYS]; int nhk; unsigned keyclock;   /* every key down */
   long song;                                        /* frames since the load: the song's clock ticks on it */
   int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
@@ -348,7 +348,7 @@ int trio_load(trio *t, const char *xml, size_t len) {
     /* LAW dice (statement 10): every LFO's counter is set when the engine loads, and never again; voice 1's LFOs run
        from here on, key or no key (statement 9) */
     for (int i = 0; i < TR_MAXV; i++) for (int l = 0; l < 2; l++) tr_lfo_load(&t->v[i].lfo[l]);
-    t->song = 0; t->phase = 0;
+    t->song = 0; t->phase = 0; t->named = 0;
     /* LAW dirt: the noise's counter starts when the sound starts to run, and only voices that have played let it in */
     tr_dirt_load(&t->dirt); tr_dirt_set(&t->dirt, tr_clamp(t->nat0[P_AnalogNoiseBal], 0, 1), tr_clamp(t->nat0[P_AnalogNoiseTone], 0, 1), t->rate * TR_OS);
     t->dirt_on = t->nat0[P_AnalogNoise] > 0 || t->moved[P_AnalogNoise];
@@ -356,8 +356,8 @@ int trio_load(trio *t, const char *xml, size_t len) {
     /* LAW page slots before any note (the lab's q8 takes: a step-page slot on a source that is the constant 1 moves
        the very first step): voice 1's slots, which the page reads while nothing sounds, stand as the sources give them
        at the load. Worked out on a copy, so that voice 1 itself starts its first note as any voice does. Only the
-       constant is measured; a macro or an LFO at the load is read the same way */
-    if (t->page.nmods) {
+       constant is measured; a macro or an LFO at the load is read the same way. The effects read them too (fx_voice) */
+    if (t->page.nmods || t->fxon) {
       tr_voice *c = malloc(sizeof *c);
       if (c) { *c = t->v[0]; memcpy(c->val, t->nat0, sizeof c->val); c->slots_ok = 0; voice_look(t, c, 0); memcpy(t->v[0].slot, c->slot, sizeof c->slot); free(c); }
     }
@@ -811,9 +811,9 @@ static void key_start(trio *t, int g, int ch, int key, float strike, unsigned or
   t->lastkey = key; t->lastvel = strike; t->fresh = 0;
 }
 static void voice_off(trio *t, int ch, int key, double lift);
-static void voice_on(trio *t, int ch, int key, double strike) {
+static int voice_on(trio *t, int ch, int key, double strike) {
   int U, G = groups(t, &U), g = -1, prio = (int)t->nat0[P_Priority], first_key = t->nheld == 0; unsigned best = 0, order;
-  if (strike <= 0) { voice_off(t, ch, key, 0); return; }
+  if (strike <= 0) { voice_off(t, ch, key, 0); return -1; }
   order = ++t->keyclock; key_down(t, ch, key, (float)tr_clamp(strike, 0, 1), order);
   /* a silent voice takes the note: with LAW_VOICE_NEXT the one that started longest ago (so notes go round all the
      voices), else the first */
@@ -827,10 +827,11 @@ static void voice_on(trio *t, int ch, int key, double strike) {
     }
     g = w;
     { const tr_voice *l = &t->v[g * U];
-      if (!key_beats(prio, key, (float)tr_clamp(strike, 0, 1), order, l->key, l->veltarget, l->korder)) { t->phase = 0; return; } }   /* it waits */
+      if (!key_beats(prio, key, (float)tr_clamp(strike, 0, 1), order, l->key, l->veltarget, l->korder)) { t->phase = 0; return -1; } }   /* it waits */
     for (int u = 0; u < U; u++) t->v[g * U + u].held = 0;
   }
   key_start(t, g, ch, key, (float)tr_clamp(strike, 0, 1), order, first_key);
+  return g * U;
 }
 static void voice_off(trio *t, int ch, int key, double lift) {
   int U, G = groups(t, &U), prio = (int)t->nat0[P_Priority];
@@ -881,18 +882,27 @@ static int block_len(const trio *t, int cut) {
   if (at - t->song < n) n = (int)(at - t->song);
   return n < cut ? n : cut;
 }
-/* what the synth tells its effects (statement 49): its own effect controls and the slots of its newest voice; with none
-   sounding, the preset's own settings and every slot at 0 */
-static void fx_look(trio *t) {
-  const tr_voice *nv = 0; const double *V; rack_ctl c;
+/* LAW the voice the effects and the step page's own controls read (code reading, rack-q8 statement 6 and cypher2-q8
+   statement 5; the lab's four `two fingers` takes and `two fingers high then low press, arp power off`): one voice,
+   never a sum. With GlobalArpPower on it is the voice named: voice 1 from the load, then the voice of each arpeggio
+   step that plays the first note of its list. It is read whether it sounds or not, with the values it last had (a
+   free voice keeps its slots). With GlobalArpPower off it is the newest note still in a voice, ringing ones included,
+   else voice 1 */
+static const tr_voice *fx_voice(const trio *t) {
+  const tr_voice *nv = 0;
+  if (t->named >= 0 && t->named < TR_MAXV) return &t->v[t->named];
   for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active && (!nv || t->v[i].born > nv->born)) nv = &t->v[i];
-  V = nv ? nv->val : t->nat0;
+  return nv ? nv : &t->v[0];
+}
+/* what the synth tells its effects (statement 49): its own effect controls and the slots of the voice fx_voice names */
+static void fx_look(trio *t) {
+  const tr_voice *fv = fx_voice(t); const double *V = fv->val; rack_ctl c;
   rack_ctl_init(&c);
   c.power = (float)V[P_GlobalFxPower];
   for (int i = 0; i < RACK_PLACES; i++) c.place[i] = (float)V[P_FxPower1 + i];
   c.mix[0] = (float)V[P_FxLevel1]; c.mix[1] = (float)V[P_FxLevel2];
   c.parallel = V[P_AuxMode1] >= 0.5; c.nslots = TR_SLOTS;
-  for (int i = 0; i < TR_SLOTS && i < RACK_SLOTS; i++) c.slot[i] = nv ? nv->slot[i] : 0;
+  for (int i = 0; i < TR_SLOTS && i < RACK_SLOTS; i++) c.slot[i] = fv->slot[i];
   rack_set(t->fx, &c);
 }
 /* up to room frames (at most 64) of the four buses, within the block under way or a new one; cut: frames to the next
@@ -902,22 +912,24 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
   if (t->phase == 0) {
     double dt;
     t->blen = block_len(t, cut);
+    if (!t->page.power) t->named = -1;                  /* GlobalArpPower off: the newest note (fx_voice) */
     if (t->page.found && t->page.power) {
       /* the step page moves first: its block stops where one of its notes starts; the ends that fall in the block are
          sent at its start, before the starts (q6 statement 7); its lanes are worked out for the block's end */
       band_seq_event ev[BAND_SEQ_NOTES + 4]; int ne; const band_seq_set *pg = &t->page;
       if (t->page.nmods) {
         /* LAW page slots (code reading, q8 statements 5 and 6; the lab's q8 climb: all 53 notes): the page reads one
-           voice's slots, the newest sounding one's (else voice 1's as they last stood), once a block at its very
-           start, so a block old. A page control's _ModN reads source N (band_seq_moved) */
-        const tr_voice *nv = 0;
-        for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active && (!nv || t->v[i].born > nv->born)) nv = &t->v[i];
-        band_seq_moved(&t->page, (nv ? nv : &t->v[0])->slot, TR_SLOTS, &t->pagev); pg = &t->pagev;
+           voice's slots, fx_voice's, once a block at its very start, so a block old. A page control's _ModN reads
+           source N (band_seq_moved) */
+        band_seq_moved(&t->page, fx_voice(t)->slot, TR_SLOTS, &t->pagev); pg = &t->pagev;
       }
       t->blen = band_seq_step(&t->seq, pg, t->bpm, t->blen, ev, BAND_SEQ_NOTES + 4, &ne);
       if (t->blen < 1) t->blen = 1;
       for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
-      for (int i = 0; i < ne; i++) { if (ev[i].on) voice_on(t, ev[i].ch, ev[i].key, ev[i].strike); else voice_off(t, ev[i].ch, ev[i].key, 0.5); }
+      for (int i = 0; i < ne; i++) {
+        if (!ev[i].on) { voice_off(t, ev[i].ch, ev[i].key, 0.5); continue; }
+        { int w = voice_on(t, ev[i].ch, ev[i].key, ev[i].strike); if (ev[i].first && w >= 0) t->named = w; }
+      }
       t->phase = 0;
     }
     dt = t->blen / t->rate;

@@ -201,6 +201,27 @@ int main(void) {
     check(!bad && m.pitch == 12 && fabs(m.rate.notes - 0.125) < 1e-12 && m.mem == 5 && m.stepshift == 32 && lost == 1 && s.pitch == 0 && s.mem == 1,
           "slots on the page: _ModN reads source N, SeqPitch 25 % to +12, ArpRate 1/4 + 20 % = 1/8, SeqMem, two summed, at rest as written, SeqMode counted", "q8 statements 7, 8 + the lab's q8",
           bad * 1000 + m.pitch); }
+  /* LAW a key from none starts the count again with ArpRetrig even when the page does not take the keys (Studio's
+     recordings of real presets with ArpInputEnable off): not for a second key while one is down, not without ArpRetrig,
+     and no key joins the page's list */
+  { band_seq q; band_seq_event ev[8]; int n, bad = 0; long at[3];
+    for (int r = 0; r < 2; r++) {
+      const char *x = page(r ? "ArpInputEnable=off;SeqMode=Arpeggi;ArpRetrig=off" : "ArpInputEnable=off;SeqMode=Arpeggi", 0, 0);
+      band_seq_read(&s, x, strlen(x)); band_seq_init(&q, 44100);
+      if (band_seq_takes_keys(&s)) bad++;
+      while (q.now < 13230) band_seq_step(&q, &s, 120, 32, ev, 8, &n);
+      at[0] = q.now; band_seq_key(&q, &s, 60, 2, 1.0, 1);
+      while (q.now < 20000) band_seq_step(&q, &s, 120, 32, ev, 8, &n);
+      at[1] = q.now; band_seq_key(&q, &s, 64, 3, 1.0, 1);
+      if (q.org != (r ? 0 : at[0])) bad++;                                   /* the second key: no new start */
+      band_seq_key(&q, &s, 60, 2, 0, 0); band_seq_key(&q, &s, 64, 3, 0, 0);
+      while (q.now < 44100) band_seq_step(&q, &s, 120, 32, ev, 8, &n);
+      at[2] = q.now; band_seq_key(&q, &s, 67, 2, 1.0, 1);
+      if (q.org != (r ? 0 : at[2]) || q.next != (r ? q.next : 0) || q.nkeys) bad++;
+      band_seq_key(&q, &s, 67, 2, 0, 0);
+      if (q.ndown) bad++;
+    }
+    check(!bad, "ArpRetrig starts the count at a key from none, the input off", "LAW the restart (real presets)", bad); }
   printf("%d of %d checks pass\n", checks - fails, checks);
   return fails != 0;
 }
