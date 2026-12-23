@@ -429,9 +429,12 @@ final class FaceTests: XCTestCase {
     p.tap(.button(.undo))
     p.tap(.button(.undo))
     XCTAssertEqual(p.bench.name, "Slow Weather")
+    XCTAssertEqual(p.bench.tempo, 72, "its tempo comes back with it")
     XCTAssertEqual(p.bench.values, was)
     XCTAssertEqual(p.bench.routes, routes)
     XCTAssertEqual(p.scene.ink.ink, .orchid)
+    p.tap(.button(.redo))
+    XCTAssertEqual(p.bench.tempo, 104)
     // a patch of somebody else's keeps one colour
     XCTAssertEqual(FaceSound.ink(of: "Glass"), FaceSound.ink(of: "Glass"))
   }

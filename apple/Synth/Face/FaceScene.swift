@@ -153,8 +153,7 @@ final class FaceScene {
   func load(_ i: Int) {
     let all = FaceSound.all, s = all[((i % all.count) + all.count) % all.count]
     player.silence()
-    edit.once { edit.load(s.patch) }
-    synth.keep(tempo: s.bpm)
+    edit.once { edit.load(s.patch, tempo: s.bpm) }
     say("\(s.name). Play it, or tap Show me.")
   }
   /// Which of our own it is; one of nobody's stands before the first.

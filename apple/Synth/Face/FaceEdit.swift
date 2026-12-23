@@ -32,12 +32,15 @@ final class FaceEdit {
     var values: [Int: (from: Float, to: Float)] = [:]
     var routes: [Int: (from: SynthRoute?, to: SynthRoute?)] = [:]
     var name: (from: String, to: String)?
-    var empty: Bool { values.isEmpty && routes.isEmpty && name == nil }
+    /// That of the sound. In a host it is the host's: no sound changes it, and none is noted.
+    var tempo: (from: Double, to: Double)?
+    var empty: Bool { values.isEmpty && routes.isEmpty && name == nil && tempo == nil }
 
     // (from where it stood before the step, however often it changes in it)
     mutating func note(_ i: Int, from: Float, to: Float) { values[i] = (values[i]?.from ?? from, to) }
     mutating func note(_ i: Int, from: SynthRoute?, to: SynthRoute?) { routes[i] = (routes[i].map { $0.from } ?? from, to) }
     mutating func note(from: String, to: String) { name = (name?.from ?? from, to) }
+    mutating func note(tempo from: Double, to: Double) { tempo = (tempo?.from ?? from, to) }
   }
 
   let synth: FaceSynth
@@ -72,6 +75,7 @@ final class FaceEdit {
     step.values = step.values.filter { $0.value.from != $0.value.to }
     step.routes = step.routes.filter { $0.value.from != $0.value.to }
     if step.name.map({ $0.from == $0.to }) == true { step.name = nil }
+    if step.tempo.map({ $0.from == $0.to }) == true { step.tempo = nil }
     guard !step.empty else { return }
     past.append(step)
     if past.count > 200 { past.removeFirst() }
@@ -107,26 +111,28 @@ final class FaceEdit {
     changed()
   }
 
-  func load(_ patch: SynthPatch) {
-    let v = synth.values, r = synth.routes, n = synth.name
+  func load(_ patch: SynthPatch, tempo: Double) {
+    let v = synth.values, r = synth.routes, n = synth.name, t = synth.tempo
     synth.play(patch)
+    synth.keep(tempo: tempo)
     for i in v.indices { open?.note(i, from: v[i], to: synth.values[i]) }
     for i in r.indices { open?.note(i, from: r[i], to: synth.routes[i]) }
     open?.note(from: n, to: patch.name)
+    open?.note(tempo: t, to: synth.tempo)
     changed()
   }
 
   func undo() {
     guard fingers == 0, let step = past.popLast() else { return }
     ahead.append(step)
-    apply(step.values.mapValues { $0.from }, step.routes.mapValues { $0.from }, step.name?.from)
+    apply(step.values.mapValues { $0.from }, step.routes.mapValues { $0.from }, step.name?.from, step.tempo?.from)
   }
   func redo() {
     guard fingers == 0, let step = ahead.popLast() else { return }
     past.append(step)
-    apply(step.values.mapValues { $0.to }, step.routes.mapValues { $0.to }, step.name?.to)
+    apply(step.values.mapValues { $0.to }, step.routes.mapValues { $0.to }, step.name?.to, step.tempo?.to)
   }
-  private func apply(_ values: [Int: Float], _ routes: [Int: SynthRoute?], _ name: String?) {
+  private func apply(_ values: [Int: Float], _ routes: [Int: SynthRoute?], _ name: String?, _ tempo: Double?) {
     if let name = name {                             // (another sound: all of it at once)
       var p = SynthPatch(name: name, values: synth.values, routes: synth.routes)
       for (i, v) in values { p.values[i] = v }
@@ -141,6 +147,7 @@ final class FaceEdit {
       }
       for (i, r) in routes { synth.set(r, at: i) }
     }
+    if let t = tempo { synth.keep(tempo: t) }
     changed()
   }
 

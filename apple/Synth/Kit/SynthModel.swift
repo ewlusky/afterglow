@@ -81,5 +81,8 @@ extension SynthModel: FaceSynth {
 
   func midi(_ bytes: [UInt8]) { unit.scheduleMIDIEventBlock?(AUEventSampleTimeImmediate, 0, bytes.count, bytes) }
 
-  func keep(tempo: Double) { unit.keep(tempo: tempo) }
+  func keep(tempo t: Double) {
+    unit.keep(tempo: t)
+    tempo = Double(unit.engine.stats.tempo)
+  }
 }
