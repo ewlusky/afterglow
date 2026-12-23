@@ -1,0 +1,232 @@
+// SynthKit's tests - the Audio Unit as a host holds it: its parameters, its sound, what a project keeps.
+// SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+
+import XCTest
+import AVFoundation
+import SynthKit
+
+/// A unit with its render resources, its render block and room for the sound.
+private final class Rig {
+  static let cap = 4096
+  let unit: SynthAudioUnit
+  private let render: AURenderBlock
+  private let list = AudioBufferList.allocate(maximumBuffers: 2)
+  private(set) var position = 0
+  let l = UnsafeMutablePointer<Float>.allocate(capacity: Rig.cap)
+  let r = UnsafeMutablePointer<Float>.allocate(capacity: Rig.cap)
+
+  init(_ unit: SynthAudioUnit) throws {
+    self.unit = unit
+    try unit.allocateRenderResources()
+    render = unit.renderBlock
+  }
+
+  convenience init() throws { try self.init(SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])) }
+
+  deinit {
+    unit.deallocateRenderResources()
+    free(list.unsafeMutablePointer)
+    l.deallocate()
+    r.deallocate()
+  }
+
+  /// The next frames of sound into l and r.
+  func make(_ frames: Int) -> OSStatus {
+    var stamp = AudioTimeStamp()
+    stamp.mSampleTime = Float64(position)
+    stamp.mFlags = .sampleTimeValid
+    var flags = AudioUnitRenderActionFlags()
+    list.count = 2
+    list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(frames * 4), mData: UnsafeMutableRawPointer(l))
+    list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(frames * 4), mData: UnsafeMutableRawPointer(r))
+    let status = render(&flags, &stamp, AUAudioFrameCount(frames), 0, list.unsafeMutablePointer, nil)
+    position += frames
+    return status
+  }
+
+  /// The loudest sample of the next frames, and that they were made.
+  func loudest(_ frames: Int) -> Float {
+    XCTAssertEqual(make(frames), noErr)
+    return (0..<frames).reduce(Float(0)) { max($0, abs(l[$1]), abs(r[$1])) }
+  }
+
+  /// A MIDI message into the unit's own list, `offset` frames into the next sound.
+  func midi(_ bytes: [UInt8], in offset: Int = 0) {
+    unit.scheduleMIDIEventBlock?(AUEventSampleTime(position + offset), 0, bytes.count, bytes)
+  }
+}
+
+final class UnitTests: XCTestCase {
+  func testAHostSeesTheTable() throws {
+    let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    let tree = try XCTUnwrap(unit.parameterTree)
+    XCTAssertEqual(tree.allParameters.count, SynthParam.all.count)
+    for p in SynthParam.all {
+      let found = try XCTUnwrap(tree.parameter(withAddress: AUParameterAddress(p.id)), p.key)
+      XCTAssertEqual(found.keyPath, p.key, "the name a host's project keeps")
+      XCTAssertEqual(found.displayName, p.fullName)
+      XCTAssertEqual(found.minValue...found.maxValue, p.range, p.key)
+      XCTAssertEqual(found.value, p.start, p.key)
+      XCTAssertEqual(found.valueStrings ?? [], p.choices, p.key)
+      XCTAssertEqual(found.string(fromValue: nil), p.text(p.start), p.key)
+      // a value set by the host is the engine's, and the engine's own is what the host reads
+      for knob in [Float(0), 0.3, 1] {
+        found.value = p.turn(knob)
+        XCTAssertEqual(unit.engine.value(p.id), p.turn(knob), p.key)
+      }
+      found.value = p.start
+      XCTAssertEqual(unit.engine.value(p.id), p.start, p.key)
+    }
+    XCTAssertTrue(unit.supportsMPE)
+  }
+
+  /// A controller that is plugged in sends its bend range (RPN 0). It is heard at once; the host's tree, which keeps its
+  /// values itself, learns of it when the unit catches up, and so do a screen and a project.
+  func testAHostLearnsOfAControllersBendRange() throws {
+    let rig = try Rig()
+    let tree = try XCTUnwrap(rig.unit.parameterTree)
+    let finger = try XCTUnwrap(SynthParam.named("play.bend_note")), all = try XCTUnwrap(SynthParam.named("play.bend_all"))
+    func shown(_ p: SynthParam) -> Float? { tree.parameter(withAddress: AUParameterAddress(p.id))?.value }
+    func send(_ range: UInt8, channel: UInt8) {
+      for (number, value) in [(101, 0), (100, 0), (6, range)] as [(UInt8, UInt8)] { rig.midi([0xB0 | channel, number, value]) }
+      XCTAssertEqual(rig.make(64), noErr)
+    }
+    send(24, channel: 1)
+    XCTAssertEqual(rig.unit.engine.value(finger.id), 24)
+    rig.unit.catchUp()
+    XCTAssertEqual(shown(finger), 24)
+    XCTAssertEqual(shown(all), all.start)
+    XCTAssertEqual(rig.unit.engine.value(finger.id), 24, "what the host is told does not come back as another value")
+
+    send(12, channel: 0)
+    let state = try XCTUnwrap(rig.unit.fullState)
+    XCTAssertEqual(shown(all), 12, "a project is saved with what is played")
+    let again = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    again.fullState = state
+    XCTAssertEqual(again.engine.value(finger.id), 24)
+    XCTAssertEqual(again.engine.value(all.id), 12)
+
+    // (a screen that opens later shows it, and one that is open learns of it)
+    let screen = SynthModel(unit: rig.unit)
+    XCTAssertEqual(screen.values[finger.index], 24)
+    send(36, channel: 1)
+    wait(for: [expectation(for: NSPredicate { _, _ in screen.values[finger.index] == 36 }, evaluatedWith: nil)], timeout: 30)
+  }
+
+  /// The core's own script (apple/Core/synth/test/golden.txt says how it reads) through the unit's render block: the
+  /// sound in blocks of any length, notes and automation in the host's own list. It plays to the last bit as on the
+  /// bench, so every event was heard, on its own frame.
+  func testTheCoresScriptThroughARenderBlock() throws {
+    let file = try XCTUnwrap(Bundle(for: UnitTests.self).url(forResource: "golden", withExtension: "txt"))
+    let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+    for (blocks, seed) in [(1...4096, UInt32(0)), (1...700, 11), (32...32, 0)] {
+      let rig = try Rig()
+      let automate = rig.unit.scheduleParameterBlock
+      var sum: UInt64 = 14_695_981_039_346_656_037
+      var random = seed
+      var waiting: [(at: Int, give: (AUEventSampleTime) -> Void)] = []
+      var checks = 0
+      for line in lines {
+        let f = line.split(separator: " ").map(String.init)
+        switch f[0] {
+        case "p": rig.unit.engine.set(UInt32(f[1])!, Float(f[2])!)
+        case "m":
+          let status = UInt8(f[2], radix: 16)!, two = status & 0xF0 == 0xC0 || status & 0xF0 == 0xD0
+          let bytes = [status, UInt8(f[3], radix: 16)!] + (two ? [] : [UInt8(f[4], radix: 16)!])
+          waiting.append((Int(f[1])!, { rig.unit.scheduleMIDIEventBlock?($0, 0, bytes.count, bytes) }))
+        case "a": waiting.append((Int(f[1])!, { automate($0, UInt32(f[4])!, AUParameterAddress(f[2])!, Float(f[3])!) }))
+        case "r":
+          let start = rig.position, frames = Int(f[1])!
+          while rig.position < start + frames {
+            random = random &* 1_664_525 &+ 1_013_904_223
+            let wanted = seed == 0 ? blocks.upperBound : blocks.lowerBound + Int(random >> 8) % blocks.count
+            let n = min(wanted, start + frames - rig.position)
+            while let next = waiting.first, start + next.at < rig.position + n {
+              next.give(AUEventSampleTime(start + next.at))
+              waiting.removeFirst()
+            }
+            XCTAssertEqual(rig.make(n), noErr)
+            for i in 0..<n {
+              sum = (sum ^ UInt64(rig.l[i].bitPattern)) &* 1_099_511_628_211
+              sum = (sum ^ UInt64(rig.r[i].bitPattern)) &* 1_099_511_628_211
+            }
+          }
+          XCTAssertTrue(waiting.isEmpty)
+        case "h":
+          checks += 1
+          XCTAssertEqual(String(format: "%016llx", sum), f[1], "checkpoint \(checks), blocks of \(blocks)")
+        default: break
+        }
+      }
+      XCTAssertGreaterThan(checks, 3)
+    }
+  }
+
+  /// A project is saved, and opened again in a host that runs at another rate, which it may say before or after.
+  func testAProjectComesBack() throws {
+    let first = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    let patch = SynthPatch(name: "Halfway", values: SynthParam.all.map { $0.turn(0.5) })
+    first.patch = patch
+    for p in SynthParam.all { XCTAssertEqual(first.parameterTree?.parameter(withAddress: AUParameterAddress(p.id))?.value, patch.values[p.index], p.key) }
+    // (a host writes it into a file of its own)
+    let file = try PropertyListSerialization.data(fromPropertyList: try XCTUnwrap(first.fullState), format: .binary, options: 0)
+    let state = try XCTUnwrap(try PropertyListSerialization.propertyList(from: file, format: nil) as? [String: Any])
+
+    for rateFirst in [true, false] {
+      let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+      if !rateFirst { unit.fullState = state }
+      try unit.outputBusses[0].setFormat(try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)))
+      if rateFirst { unit.fullState = state }
+      let rig = try Rig(unit)
+      XCTAssertEqual(unit.engine.sampleRate, 44_100)
+      XCTAssertEqual(unit.patch, patch)
+      for p in SynthParam.all { XCTAssertEqual(unit.parameterTree?.parameter(withAddress: AUParameterAddress(p.id))?.value, patch.values[p.index], p.key) }
+      rig.midi([0x90, 69, 127])
+      XCTAssertGreaterThan(rig.loudest(4096), 0)
+    }
+
+    // a state with no patch of ours in it is read by the parameters' numbers, and nonsense changes nothing
+    var numbers = state
+    numbers["synth-patch"] = nil
+    let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    unit.fullState = numbers
+    XCTAssertEqual(unit.engine.values, patch.values)
+    unit.fullState = ["synth-patch": Data("no patch".utf8)]
+    XCTAssertEqual(unit.engine.values, patch.values)
+  }
+
+  func testAHostsQuietAndItsOddBuffers() throws {
+    let rig = try Rig()
+    XCTAssertEqual(rig.loudest(512), 0, "silent until it is played")
+    rig.midi([0x90, 60, 100], in: 100)
+    XCTAssertEqual(rig.loudest(100), 0, "a note waits for its frame")
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01)
+    rig.unit.reset()
+    XCTAssertEqual(rig.loudest(512), 0, "a host's reset ends every note")
+    rig.unit.reset()
+    rig.midi([0x90, 60, 100])
+    XCTAssertGreaterThan(rig.loudest(4096), 0.01, "a host jumps, and its next note stands on the very next frame")
+  }
+
+  func testAFormatOnlyBetweenRenders() throws {
+    let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    let other = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
+    XCTAssertThrowsError(try unit.outputBusses[0].setFormat(try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))), "stereo only")
+    try unit.allocateRenderResources()
+    XCTAssertThrowsError(try unit.outputBusses[0].setFormat(other), "not while it may render")
+    unit.deallocateRenderResources()
+    XCTAssertNoThrow(try unit.outputBusses[0].setFormat(other))
+  }
+
+  /// The app's own way: the session, an AVAudioEngine, the screen's model. (A machine with no way out for sound says so
+  /// in `trouble`; the synth and its screen are there all the same.)
+  func testTheAppOpensItsSynth() throws {
+    let host = SynthHost()
+    host.start()
+    let open = expectation(for: NSPredicate { _, _ in host.model != nil }, evaluatedWith: nil)
+    wait(for: [open], timeout: 30)
+    print("SynthHost:", host.trouble.isEmpty ? "it plays" : host.trouble)
+    XCTAssertNotNil(host.unit)
+    host.rest()
+  }
+}

@@ -48,6 +48,10 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
   their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
   (both readers over every zip in the folder; what it writes stays outside the repo and is removed).
+- **ATELIER Synth** (`apple/Core/synth`, `apple/Synth`; its README is `apple/Synth/README.md`) shares no code with GlowCore:
+  `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), and `synth.yml` on a Mac. Its parameters are one list,
+  `synth_params.json`; after a change run `node apple/Core/synth/tools/gen_params.mjs`. Numbers, keys and choices that a
+  person's projects hold never change.
 - `python3 tools/openpacks/test.py` (numpy, ffmpeg, Node): the tool that makes the owner's Equator and Equator2 packs
   into zips for the apps, on made-up packs. Both readers find a set by its id in a zip's `glowsets.txt` ("Open Packs"
   in `packgold.mjs`); `packtest.c` `sets` checks a set handed over whole (`glow_samples_open`), `tables` a wavetable

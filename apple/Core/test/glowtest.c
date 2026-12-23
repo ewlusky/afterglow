@@ -25,7 +25,7 @@
 #include <time.h>
 
 /* ag_play.h's events, the few these tests send (the engine says what its last one is: checked in unit) */
-enum { PE_SELECT = 3, PE_SUSTAIN = 6, PE_PANIC = 17, PE_LAST_KNOWN = 23 };
+enum { PE_SELECT = 3, PE_SUSTAIN = 6, PE_PANIC = 17, PE_LAST_KNOWN = 26 };
 
 static int fails;
 #define OK(c, ...) do { int ok_ = (c); printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
@@ -250,8 +250,29 @@ static void unit(const char *golden_dir)
   /* the screens' copy */
   const glow_names *q = glow_names_of(g);
   OK(q->g_sound_count() >= 31 && !strcmp(q->g_sound_name(0), "AFTERGLOW"), "%d sounds, the first %s", q->g_sound_count(), q->g_sound_name(0));
-  OK(glow_snap_len(g) == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52, "a picture is %d floats", glow_snap_len(g));
+  OK(glow_snap_len(g) == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + 4 * (2 + 12) + 4, "a picture is %d floats", glow_snap_len(g));
   OK((int)glow_get(g, GS_PE_LAST, 0) == PE_LAST_KNOWN, "the player's events are numbered as this test has them (the last is %d)", (int)glow_get(g, GS_PE_LAST, 0));
+  { /* the loop slots in the picture, after the tail: a 1-bar loop in slot 1 of track 1, slot 2 queued, then in */
+    static float s[1024];
+    int o = 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52, at = o + 4 * 14;
+    glow_set(g, GS_CLICK, 0, 3); glow_set(g, GS_TEMPO, 0, 120);
+    glow_post(g, GLOW_PORT_SCREEN, 0, 10, 0, 0); render(g, 2400);
+    glow_post(g, GLOW_PORT_SCREEN, 0, 1, 7, 100); render(g, 4800); glow_post(g, GLOW_PORT_SCREEN, 0, 1, 7, 0);
+    render(g, 4800 * 16);
+    glow_post(g, GLOW_PORT_SCREEN, 0, 10, 0, 0); render(g, 4800 * 4);
+    while (glow_snapshot(g, s, 1024)) { }
+    int laid = s[o] == 0 && s[o + 1] == -1 && s[o + 2] == 1 && s[o + 3] == 0 && s[at] == -1 && s[at + 1] == 1 && s[at + 3] == -1;
+    glow_post(g, GLOW_PORT_SCREEN, 0, 24, 0, 1); render(g, 2400);
+    while (glow_snapshot(g, s, 1024)) { }
+    int queued = s[o + 1] == 1 && s[at] > 0 && s[at] <= 4;
+    render(g, 4800 * 22);
+    while (glow_snapshot(g, s, 1024)) { }
+    int in = s[o] == 1 && s[o + 1] == -1 && s[o + 2] == 1 && s[o + 3] == 0 && s[at] == -1;
+    OK(laid && queued && in, "the picture's loop slots: a bar in slot 1, slot 2 queued, then in on the bar line (%d %d %d)", laid, queued, in);
+    glow_post(g, GLOW_PORT_SCREEN, 0, 13, 0, 0); render(g, 4800 * 4);
+    glow_post(g, GLOW_PORT_SCREEN, 0, 17, 0, 0); render(g, 4800 * 200);   /* (the room rings out) */
+    glow_set(g, GS_CLICK, 0, 0);
+  }
   glow_set(g, GS_KEY, 0, 0); glow_set(g, GS_SCALE, 0, 1); glow_set(g, GS_CH_ON, 0, 1);
   { char names[96] = ""; for (int d = 0; d < 7; d++) { int n = q->g_degree_chord(0, d); strcat(names, q->g_chord_name(q->g_degree_root(), q->g_degree_ivs(), n)); strcat(names, d < 6 ? " " : ""); }
     OK(!strcmp(names, "Cm Ddim Eb Fm Gm Ab Bb"), "the screens' copy names C minor's chords at once: %s", names); }

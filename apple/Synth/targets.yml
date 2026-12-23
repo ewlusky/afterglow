@@ -1,0 +1,152 @@
+# The synth's targets (SynthApp and its plug-in SynthAU), taken into the Xcode project by apple/project.yml's "include".
+# Paths are read from apple/, as in project.yml. They share nothing with AFTERGLOW and ATELIER but the project's settings:
+# neither app's scheme builds them, .github/workflows/synth.yml tests them, and testflight.yml sends them nowhere.
+# SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+
+settingGroups:
+  synth:
+    # SynthCore's and SynthRender's headers and module maps, in place of the project's (GlowCore's)
+    HEADER_SEARCH_PATHS:
+      - $(SRCROOT)/Core/synth/include
+      - $(SRCROOT)/Synth/AU/include
+    SWIFT_INCLUDE_PATHS:
+      - $(SRCROOT)/Core/synth/include
+      - $(SRCROOT)/Synth/AU/include
+
+targets:
+  # The synth itself, and what runs on the audio thread.
+  SynthCore:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Core/synth/synth.c
+      - path: Core/synth/synth_params.c
+      - path: Synth/AU/synth_au.m
+    settings:
+      groups: [synth]
+      base:
+        GCC_C_LANGUAGE_STANDARD: c11
+        # -ffp-contract=off: the same sound to the last bit on every chip. -O2 in every configuration: a debug build must
+        # still play.
+        OTHER_CFLAGS: ["-ffp-contract=off", "-fno-common"]
+        GCC_OPTIMIZATION_LEVEL: "2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+  # Swift's face on it: parameters, patches, the Audio Unit, the proof screen. The app and the plug-in share it.
+  SynthKit:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Synth/Kit
+    dependencies:
+      - target: SynthCore
+        link: true
+    settings:
+      groups: [synth]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.SynthKit
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+  # The plug-in (AUv3): an instrument for AUM, GarageBand, Logic and other hosts. It travels inside the app.
+  SynthAU:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Synth/Extension
+      - path: Synth/App/PrivacyInfo.xcprivacy
+    dependencies:
+      - target: SynthKit
+        embed: false                 # (the app has it)
+    info:
+      path: Made/SynthAU-Info.plist
+      properties:
+        CFBundleDisplayName: ATELIER Synth
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.AudioUnit-UI
+          NSExtensionPrincipalClass: SynthViewController
+          NSExtensionAttributes:
+            AudioComponents:
+              # type, subtype and manufacturer are how a host's project finds the synth again: they never change
+              # (Kit/SynthAudioUnit.swift has the same; KitTests/PluginTests.swift holds them together)
+              - type: aumu
+                subtype: syn1
+                manufacturer: EvLu
+                name: "Evan Lusky: ATELIER Synth"
+                description: ATELIER Synth
+                version: 1
+                sandboxSafe: true
+                tags: [Synthesizer]
+    settings:
+      groups: [synth]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.synth.AU
+        APPLICATION_EXTENSION_API_ONLY: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  SynthApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: Synth/App
+    dependencies:
+      - target: SynthKit
+      - target: SynthAU
+    info:
+      path: Made/Synth-Info.plist
+      properties:
+        CFBundleDisplayName: ATELIER Synth
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      groups: [synth]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.synth
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  # They run inside the app, so that its plug-in is installed beside them and can be opened as a host opens it.
+  SynthKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Synth/KitTests
+      - path: Core/synth/test/golden.txt
+        buildPhase: resources
+    dependencies:
+      - target: SynthApp
+      - target: SynthKit
+        embed: false
+    settings:
+      groups: [synth]
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.SynthKitTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SynthApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SynthApp"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  SynthApp:
+    build:
+      targets:
+        SynthApp: all
+        SynthKitTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - SynthKitTests

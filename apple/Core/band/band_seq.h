@@ -50,6 +50,7 @@ typedef struct {
   int on;                       /* 1 = a note starts (at the span's start), 0 = one ends (sent at the span's start) */
   int key, ch;                  /* ch: the channel of the finger whose key it comes from; the note follows its touch */
   double strike;                /* 0..1 */
+  int first;                    /* an arpeggio's note from the first place of its list: the effects follow its voice */
 } band_seq_event;
 
 typedef struct { double from, to, start, len; } band_glide;

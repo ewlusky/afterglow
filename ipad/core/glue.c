@@ -305,7 +305,12 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 /* ---- what is playing now, for the screens (the worklet sends it about 30 times a second) ------------------------ */
 #define SNAP_V 8                                /* per voice: track, note, pitch, press, slide, amp */
 #define SNAP_TAIL 52                            /* (glue's order below; engine.js readSnap reads it) */
-static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL];
+#ifdef AG_LOOP_SLOTS
+#define SNAP_SLOTS (AG_TRACKS * (2 + AGL_SLOTS) + 4)   /* (native) the loop slots, after the tail */
+#else
+#define SNAP_SLOTS 0
+#endif
+static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS];
 EXPORT("g_snap_len") int g_snap_len(void) { return (int)(sizeof SNAP / sizeof SNAP[0]); }
 EXPORT("g_snap") float *g_snap(void)
 {
@@ -349,6 +354,18 @@ EXPORT("g_snap") float *g_snap(void)
     *p++ = (float)agp_st.lp_st[t]; *p++ = (float)agp_st.lp_bars[t]; *p++ = (float)agp_st.lp_layers[t]; *p++ = (float)agp_st.lp_pos[t];
   }
   *p++ = (float)(agp_st.lp_notes & 0xFFFFFFu); *p++ = (float)agp_st.demo;
+#ifdef AG_LOOP_SLOTS
+  /* (native, past the tail, so that nothing that reads the places before moves) each track's slots: the one that
+     plays, the one queued (-1: none), each one's bars (0: empty); then the beats to the bar line where what is queued
+     comes in (-1: none), the first loop's bars (M), the bars the take being laid closes on (0: none), the track whose
+     take begins when that one closes (-1: none) */
+  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    *p++ = (float)agp_st.lp_slot[t]; *p++ = (float)agp_st.lp_queued[t];
+    for (int s = 0; s < AGL_SLOTS; s++) *p++ = (float)agp_st.lp_sbars[t][s];
+  }
+  *p++ = agp_st.lp_switch; *p++ = (float)agp_st.lp_m; *p++ = (float)agp_st.lp_take; *p++ = (float)agp_st.lp_next;
+#endif
   return SNAP;
 }
 
@@ -357,7 +374,11 @@ EXPORT("g_snap") float *g_snap(void)
    loop; -1 a take or a layer is being laid, or a count-in runs; -2 too big, never: the most is 16 + 344 bytes a track
    + 8 an event of the 8192, 69 KB at 8 tracks); g_keep_load takes the n bytes the page put there (1: the loops are
    back, stopped; 0: refused, and no loop at all). */
+#ifdef AG_LOOP_SLOTS
+#define KEEP_MAX 139264                         /* (native: LP_CHUNKS 256, 16384 events, 130 KB at 4 tracks) */
+#else
 #define KEEP_MAX 73728
+#endif
 static uint8_t keep_buf[KEEP_MAX] __attribute__((aligned(8)));
 EXPORT("g_keep_buf") uint8_t *g_keep_buf(void) { return keep_buf; }
 EXPORT("g_keep_cap") int g_keep_cap(void) { return KEEP_MAX; }

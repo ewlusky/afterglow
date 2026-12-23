@@ -2,7 +2,10 @@
  * right in turn), for the bench and for the judge that holds it against a recording of the original.
  *   solo_render PRESET EVENTS OUT.f32 [rate=44100] [seconds=last event + 2]
  * EVENTS, a line each: SECONDS KIND CH A [B]    KIND: on (key, strike 0-127), off (key, lift 0-127), press (0-127),
- *   cc (number, 0-127), bend (0-16383), macro (CH unused: A = 1..5, B = 0..100), tempo (A = bpm)
+ *   cc (number, 0-127), bend (0-16383), macro (CH unused: A = 1..5, B = 0..100), tempo (A = bpm),
+ *   unheard (CH 0, A = seconds: the player ran that long here and the recording does not hold it; run, keep nothing,
+ *   later lines keep their times), part (CH 0, A = seconds: a call of the player starts here, and with it a fresh run
+ *   of 512-frame buffers). Lines at one time act in the file's order. A line of another kind is skipped.
  * CH is the MIDI channel, 1..16. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "../solo.h"
 #include <stdio.h>
@@ -27,7 +30,7 @@ int main(int argc, char **argv) {
   }
   fclose(f); qsort(E, (size_t)ne, sizeof *E, cmp);
   if (secs < 0) secs = (ne ? E[ne - 1].t : 0) + 2;
-  long total = (long)(secs * rate + 0.5), at = 0; int k = 0;
+  long total = (long)(secs * rate + 0.5), at = 0, base = 0; int k = 0;
   FILE *o = fopen(argv[3], "wb"); if (!o) { perror(argv[3]); return 1; }
   static float l[4096], r[4096], io[8192];
   { /* as the lab plays it: half a second of silence after loading before the take (the LFOs' dice and voice 1's LFO
@@ -44,8 +47,12 @@ int main(int argc, char **argv) {
       else if (!strcmp(e->kind, "bend")) solo_bend(s, ch, (e->a - 8192) / 8192);
       else if (!strcmp(e->kind, "macro")) solo_macro(s, (int)e->a - 1, e->b / 100);
       else if (!strcmp(e->kind, "tempo")) solo_tempo(s, e->a);
+      else if (!strcmp(e->kind, "unheard")) {           /* a call of its own, in 512-frame buffers, heard by no one */
+        for (long u = (long)(e->a * rate + 0.5); u > 0;) { int m = u > 512 ? 512 : (int)u; solo_render(s, l, r, m); u -= m; }
+      }
+      else if (!strcmp(e->kind, "part")) base = at;
     }
-    long m = total - at; if (m > 4096) m = 4096;
+    long m = 512 - (at - base) % 512; if (m > total - at) m = total - at;    /* the player's 512-frame buffers, from the part's start */
     if (k < ne) { long nx = (long)(E[k].t * rate + 0.5) - at; if (nx < m) m = nx; if (m < 1) m = 1; }
     solo_render(s, l, r, (int)m);
     for (long i = 0; i < m; i++) { io[2 * i] = l[i]; io[2 * i + 1] = r[i]; }
