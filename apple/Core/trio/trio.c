@@ -189,10 +189,17 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #endif
 /* LAW fader (statement 30, `route/dry 25, 50, 75` and `wet 25, 50, 75`: the cube was 24, 12 and 5 dB low, exactly
  * 40 log10 of the setting): a filter mix's Dry and Wet are straight faders, as the oscillators' levels are */
-static inline float fader(double x) { x = tr_clamp(x, 0, 2); return (float)x; }
+#ifndef LAW_SUM_FREE           /* LAW slot sum (slots_move) */
+#define LAW_SUM_FREE 1
+#endif
+#define LAW_F_TOP 20000.0       /* LAW top (voice_set): the highest an oscillator goes, in Hz (the lowest the same below zero, a guess) */
+static inline float fader(double x) { x = tr_clamp(x, 0, LAW_SUM_FREE ? 8 : 2); return (float)x; }   /* LAW slot sum: 8 only keeps it finite */
 /* LAW fm depth (cypher2-q10-answer.md statement 11; the lab's `fm`): the push in Hz is 24000 (2^(8 x^2 - 8) - 1/256)
- * times the pushing wave (statement 12), the 2^ an exact one: 1.3 Hz at 5 %, 134 at 40 %, 3166 at 80 %, 23906 at 100 % */
-static double fm_hz(double x) { double a = tr_clamp(fabs(x), 0, 1), k = 24000 * (exp2(8 * a * a - 8) - 1.0 / 256); return x < 0 ? -k : k; }
+ * times the pushing wave (statement 12), the 2^ an exact one: 1.3 Hz at 5 %, 134 at 40 %, 3166 at 80 %, 23906 at 100 %.
+ * The depth is held to 0..100 % where it is used, as the filter's is (Elemental EDM's "Pitch and Sustain Motion", whose
+ * slots take FM2 below nothing: held, its tone 0.18 dB from the original's; pushed the other way, or as deep as the
+ * size below nothing, 0.20) */
+static double fm_hz(double x) { double a = tr_clamp(x, 0, 1); return 24000 * (exp2(8 * a * a - 8) - 1.0 / 256); }
 /* LAW filter fm (cypher2-q10-answer.md statement 3; the lab's `ring/KIND moved by osc 3 at 10, 40, 100`): oscillator 3
  * pushes each filter's corner by an amount in Hz, 12000 (2^(8 x - 8) - 1/256) times its wave as it goes to the mixer
  * (after Blend and its noise and the slow cut, the offset of LAW start still on it; before its level and the ring), the
@@ -472,6 +479,19 @@ static void gate_all(trio *t, tr_voice *v, int first_key) {
   { int g = (int)N[P_RampGate]; if (g != G_MONO || first_key) for (int r = 0; r < 2; r++) { v->ramp[r].on = 1; v->ramp[r].t = 0; v->ramp[r].w = 0; v->ramp[r].y = 0; } }
 }
 
+/* LAW slot sum (statement 3 guessed the sum held inside the control's range): each slot's depth is held inside the
+ * range (`slots/past the top 120`), the sum of several slots, or one slot times a source past 1, is not. The lab's
+ * `source/10` (a source of 10 through a +12 st slot on the pitch) plays every key at 20000.00 Hz, past the pitch's end
+ * (LAW top); a real lead whose filter mixes' Wet sits at 0 % and is opened only by four slots that add up past 100 %
+ * at a hard strike was 0.8 to 9.4 dB quiet with the hold, growing with the strike and flat across the spectrum, and 0 to
+ * 2 dB without it. Over 125 real sounds, 111 on the same marks: checks 2591 -> 2597 of 2910, the voice takes' level
+ * summed 130.6 -> 118.9 dB, one check lost. Where a control is used it may still be held: the envelopes' sustain to
+ * 0..1 (trio_move.h), the FM depths (fm_hz, ffm_hz), the oscillators' speed (LAW top), the filters' corner (15 kHz).
+ * A control that names a place in a list, or a plain number, stays held */
+static int sum_free(int p) {
+  switch (tr_kind(p)) { case K_PCT: case K_ST: case K_DB: case K_TIME: case K_RATE: case K_HZ: case K_DEG: case K_PAN: return 1; }
+  return 0;
+}
 /* every control a slot moves, from the slots as they stand (statements 2 and 3) */
 static void slots_move(const trio *t, tr_voice *v) {
   const tr_patch *pt = &t->patch; double *V = v->val;
@@ -479,7 +499,10 @@ static void slots_move(const trio *t, tr_voice *v) {
     static double d[P_COUNT];
     for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] = 0;
     for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] += v->slot[pt->mods[i].slot] * t->modd[i];
-    for (int i = 0; i < pt->nmods; i++) { int p = pt->mods[i].p; V[p] = nat(t, p, tr_clamp(t->dom[p] + d[p], t->lo[p], t->hi[p])); }
+    for (int i = 0; i < pt->nmods; i++) {
+      int p = pt->mods[i].p; double x = t->dom[p] + d[p];
+      V[p] = nat(t, p, LAW_SUM_FREE && sum_free(p) ? x : tr_clamp(x, t->lo[p], t->hi[p]));
+    }
   }
 }
 /* the two LFOs of a voice for one block of dt seconds (dt 0: a note's look before it sounds, nothing moves) */
@@ -656,6 +679,8 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     /* LAW pitch (statements 9 and 10): master pitch, the oscillator's own scale, Key % of the way from key 60, then the beat in hertz */
     double st = pitch + V[SCALE[k]] + V[KEY[k]] * (v->keynow - 60), f = tune * pow(2, st / 12) + V[BEAT[k]], inc, b = tr_clamp(V[BLEND[k]], 0, 1), lv;
     if (V[P_Osc1Low + k] != 0) f = V[BEAT[k]];
+    /* LAW top (the lab's `source/10`, a source of 10 through a +12 st slot on the pitch: every key at 20000.00 Hz) */
+    if (LAW_SUM_FREE) f = tr_clamp(f, -LAW_F_TOP, LAW_F_TOP);
     inc = f / osr;
     /* LAW pitch a block late (statement 7): what a block works out, the frequency reaches in a straight line in Hz
        when the next block ends */
@@ -671,7 +696,7 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     v->ringk[k] = (float)V[RINGP[k]];
     /* LAW out (statement 19, measured on `osc/level 10` to `75`): a straight fader, 10 % = -20 dB. The filter mix's
        straight split is a guess */
-    lv = v->pwr[k] ? tr_clamp(V[P_Osc1Level + k], 0, 1) : 0;
+    lv = v->pwr[k] ? tr_clamp(V[P_Osc1Level + k], 0, LAW_SUM_FREE ? 8 : 1) : 0;
 #if LAW_LEVEL_LINE
     v->mx[k] = (float)tr_clamp(V[MIX[k]], 0, 1); v->dlv[k] = jump ? 0 : (lv - v->lv[k]) / n;
     v->lev1[k] = (float)(v->lv[k] * (1 - v->mx[k])); v->lev2[k] = (float)(v->lv[k] * v->mx[k]);
