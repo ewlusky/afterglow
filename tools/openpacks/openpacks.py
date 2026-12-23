@@ -228,10 +228,12 @@ def best_end(x, s, last, sure=4.):
     return last + k if v[k] * sure < v[0] else last
 
 def loop_last(x, s, end):
-    """the last frame of a loop, of the end its .sfz gives. That is the key map's own number, the first frame that is not
-    played any more (measured: the original goes round after end - start frames), but cut to the file's last frame: one
-    that stands there may be either."""
-    return best_end(x, s, len(x) - 1, 1.25) if end >= len(x) - 1 else best_end(x, s, end - 1)
+    """(the last frame of a loop, of the end its .sfz gives; one that would go round more smoothly, or None). The number is
+    the key map's own, the first frame that is not played any more (measured: the original goes round after end - start
+    frames), but cut to the file's last frame: one that stands there may be either, and the one that fits is taken."""
+    if end >= len(x) - 1: return best_end(x, s, len(x) - 1, 1.25), None
+    b = best_end(x, s, end - 1)
+    return end - 1, b if b != end - 1 else None
 
 def crossfade(x, s, e, n):
     """the n frames before e turned gradually into those before s, their level held (however alike the two are)"""
@@ -291,7 +293,7 @@ def keep_flac(path, pcm, ch, rate, ffmpeg, tmp):
     b = flac(pcm, ch, rate, ffmpeg, tmp)
     with open(path, 'wb') as f: f.write(b)
 
-LAWS = 2                                          # (one more when a set is to be written another way: those made before are made again)
+LAWS = 3                                          # (one more when a set is to be written another way: those made before are made again)
 ORDER = ('lokey', 'hikey', 'pitch_keycenter', 'lovel', 'hivel', 'seq_length', 'seq_position', 'loop_mode', 'loop_start', 'loop_end')
 
 def make_set(s, loops, work, ffmpeg):
@@ -305,18 +307,19 @@ def make_set(s, loops, work, ffmpeg):
         for z in s['zones']:
             if z['sample'] == w and z.get('loop_start') and z.get('loop_end'):
                 a, e = int(float(z['loop_start'])), int(float(z['loop_end']))
-                ends[w, a, z['loop_end']] = loop_last(x, a, e) if min(e, len(x)) > a + 17 else min(e, h['frames'] - 1)
+                ends[w, a, z['loop_end']] = loop_last(x, a, e) if min(e, len(x)) > a + 17 else (min(e, h['frames'] - 1), None)
         if put and put[2]: x = crossfade(x, put[0], put[1] + 1, put[2])
         keep_flac(os.path.join(d, w[:-4] + '.flac'), x.tobytes(), h['ch'], h['rate'], ffmpeg, os.path.join(d, 'part'))
     t = ['// %s' % s['name']] + (['// id %s' % s['id']] if s['id'] else [])
     for z in s['zones']:
-        w = z['sample']; z = dict(z)
-        if (w, int(float(z.get('loop_start') or 0)), z.get('loop_end')) in ends: z['loop_end'] = str(ends[w, int(float(z['loop_start'])), z['loop_end']])
+        w = z['sample']; z = dict(z); last, smooth = ends.get((w, int(float(z.get('loop_start') or 0)), z.get('loop_end')), (None, None))
+        if last is not None: z['loop_end'] = str(last)
         elif loops.get(w) and z.get('loop_mode') != 'one_shot':
             z.update(loop_mode='loop_continuous', loop_start=str(loops[w][0]), loop_end=str(loops[w][1]))
             t.append('// (its loop was lost; %s)' % loops[w][3])
         keys = [k for k in ORDER if k in z] + sorted(k for k in z if k not in ORDER and k != 'sample')
         t.append('<region> sample=%s.flac\n%s' % (w[:-4], ' '.join('%s=%s' % (k, z[k]) for k in keys)))
+        if smooth is not None: t.append('// (a smoother turn than the original\'s: loop_end=%d)' % smooth)
     with open(os.path.join(d, 'set.sfz'), 'w', encoding='utf-8', newline='\n') as f: f.write('\n'.join(t) + '\n')
     with open(done, 'w', encoding='utf-8') as f: f.write(mark)
     return d

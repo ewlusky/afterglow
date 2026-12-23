@@ -82,7 +82,7 @@ def one(job):
     t = tail(x, h['rate'])
     if known:
         s, e = known[0], min(known[1], len(x) - 1)
-        if 0 <= s < e - 16: return t, [s, op.best_end(x, s, e), 0, "taken from NOISE's own .sfz"], None
+        if 0 <= s < e - 16: return t, [s, e, 0, "taken from NOISE's own .sfz"], None
     if t is None or t < LOUD - 15: return t, None, None
     q = find_loop(x, h['rate'])
     return t, None if not q else [q[0], q[1], q[2], 'this one is ours, found in the sound'], None if not q else q[3]

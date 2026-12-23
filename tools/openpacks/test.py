@@ -76,7 +76,7 @@ def main():
         rng = np.random.default_rng(1); R = 44100
         # two Equator2 packs that share their sets, a set of static, sets that lost their loops, one that rings out
         hall = tone(30000, 100, ch=2, rate=48000)
-        keymap(root, 'Alpha/Equator2/Samples', 'Hall', [('hall one', 'lokey=0 hikey=127 pitch_keycenter=60 loop_mode=loop_continuous loop_start=5000 loop_end=25000')], {'hall one': wav(hall, 48000)})   # (its end is one too many)
+        keymap(root, 'Alpha/Equator2/Samples', 'Hall', [('hall one', 'lokey=0 hikey=127 pitch_keycenter=60 loop_mode=loop_continuous loop_start=5000 loop_end=25001')], {'hall one': wav(hall, 48000)})   # (a frame longer than its whole turns)
         keymap(root, 'Alpha/Equator2/Samples', 'Static', [('noise', 'lokey=0 hikey=127')], {'noise': wav(hall, R, rng.integers(0, 256, 80000, dtype='u1').tobytes())})
         keymap(root, 'Beta/Beta/Equator2/Samples', 'Low', [('low %d' % k, 'lokey=0 hikey=127 pitch_keycenter=36 seq_length=2 seq_position=%d loop_mode=one_shot' % k) for k in (1, 2)], {'low %d' % k: wav(tone(9000 + k, 300, 6), R) for k in (1, 2)})
         keymap(root, 'Beta/Beta/Equator2/Samples', 'Organ', [('organ', 'lokey=0 hikey=127 pitch_keycenter=60 loop_mode=no_loop')], {'organ': wav(tone(2 * R, 168), R)})
@@ -107,10 +107,10 @@ def main():
             z.writestr('N/Choir/Choir.uuid', ID['Choir']); z.writestr('N/Choir/Choir.sfz', '<group> loop_mode=loop_continuous\n<region> sample=Ahh C3.flac loop_start=4000 loop_end=36000\n')
         # where a loop ends, of the number its .sfz gives: the first frame no longer played, but never past the last frame
         x = np.round(tone(30000, 100) * 32767).astype('<i2').reshape(-1, 1); y = np.round(rng.normal(0, 4000, 30000)).astype('<i2').reshape(-1, 1)
-        ok(op.loop_last(x, 5000, 25000) == 24999 and op.loop_last(x, 5000, 25001) == 24999 and op.loop_last(x, 5000, 24999) == 24999, 'a loop of whole turns ends where it fits, also when its number is a frame off')
-        ok(op.loop_last(y, 5000, 25000) == 24999, "one whose ends say nothing: the frame before its number, as the original goes round")
+        ok(op.loop_last(x, 5000, 25000) == (24999, None) and op.loop_last(x, 5000, 25001) == (25000, 24999) and op.loop_last(x, 5000, 24999) == (24998, 24999), 'a loop ends the frame before its number; one that is a frame off stays so, and the end that fits is told')
+        ok(op.loop_last(y, 5000, 25000) == (24999, None), 'one whose ends say nothing: no other is told')
         x1 = np.round(tone(30001, 100) * 32767).astype('<i2').reshape(-1, 1)
-        ok(op.loop_last(x, 5000, 29999) == op.loop_last(x, 5000, 30000) == 29999 and op.loop_last(x1, 5000, 30000) == 29999 and op.loop_last(y, 5000, 29999) == 29999, 'one whose number is the last frame, where the .sfz cut it: that frame, or the one before where that fits')
+        ok(op.loop_last(x, 5000, 29999) == op.loop_last(x, 5000, 30000) == op.loop_last(x1, 5000, 30000) == op.loop_last(y, 5000, 29999) == (29999, None), 'one whose number is the last frame, where the .sfz cut it: that frame, or the one before where that fits')
         run = lambda *a: subprocess.run([sys.executable, *a], capture_output=True, text=True)
         loops = os.path.join(t, 'loops.json')
 
@@ -139,7 +139,8 @@ def main():
         ok([p['name'] for p in loose['packs']] == ['Loose'] and len(loose['packs'][0]['sounds']) == 2, 'the loose presets: only those no pack has, two of one name told apart')
         ok('Gamma/CoverArt/front.png' in gamma['names'] and 'Gamma/Colours/One.colours' in gamma['names'], 'a pack keeps its picture and its colours')
         z = {k: S[k]['zones'][0] for k in S}
-        ok((z['Hall Keys']['ls'], z['Hall Keys']['le']) == (5000, 25000), 'a loop whose end was counted one too many ends where it fits')
+        with zipfile.ZipFile(os.path.join(out, zips[0])) as f: said = f.read('Alpha/Equator2/Samples/Hall/Hall.sfz').decode()
+        ok((z['Hall Keys']['ls'], z['Hall Keys']['le']) == (5000, 25001) and 'loop_end=25000\n// (a smoother turn than the original\'s: loop_end=24999)\n' in said, 'a loop goes round as in the original, and a smoother end is told in a comment, which the reader passes over')
         ok((z['Ahhs']['ls'], z['Ahhs']['le']) == (4000, 36000) and (z['Organ']['ls'], z['Organ']['le']) == (s, e + 1) and z['Bell']['ls'] is None, 'the lost loops are in their zones')
         import base64
         wt = {n: two['flacs'].pop(n) for n in list(two['flacs']) if '/Wavetables/' in n}

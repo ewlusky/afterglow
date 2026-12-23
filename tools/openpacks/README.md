@@ -38,8 +38,9 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
 - **Loops.** The original goes round a loop after end - start frames: its key maps give the first frame that is not
   played any more (measured on one held note: 41 dB of agreement a quarter second in, a frame more or fewer 25 to 28).
   The `.sfz` here copy that number, cut to the file's last frame, while SFZ means the last frame played: so an end inside
-  the file is one less, and one on the last frame may be either. Some sets were made a frame off, which is a small step at
-  every turn: where one frame more or less fits clearly better, it is taken. In about forty
+  the file is one less, and one on the last frame may be either (the one that fits is taken). Some sets were made a frame
+  off, which is a small step at every turn. That is how the original sounds, so it stays; where one frame more or less fits
+  clearly better, the set's `.sfz` says so in a comment, for a player that wants the smoother turn. In about forty
   sets a loop was written only inside the original sound file and is lost: `putloops.py` takes it from the same set in a
   NOISE pack, or finds one in the sound. A sound that rings out is left alone.
 
