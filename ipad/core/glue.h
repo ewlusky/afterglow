@@ -17,11 +17,13 @@ enum {
   GS_SPACE = 10, GS_VOLUME = 11, GS_FEEL = 12, GS_TEMPO = 13,
   GS_TONE = 14,                /* the tilt from dark to bright, 0..1 */
   GS_CLICK = 15,               /* the loops' click (AGL_CLICK_*) */
+  GS_ROOM_DENSE = 16,          /* (AG_ROOM_DENSE: the native apps) 1: the room is dense from its first moment */
   GS_KEY = 20, GS_SCALE = 21, GS_GRID_OCT = 22,
   GS_TR_OCT = 23,              /* a track's octave */
   GS_PAD_NOTES = 24, GS_SLIDE_REL = 25, GS_BEND = 26, GS_MPE = 27, GS_PAD_LINK = 28,
   /* Smart Chords, track a */
   GS_CH_ON = 30, GS_CH_TYPE = 31, GS_CH_CPLX = 32, GS_CH_STRUM = 33, GS_CH_BASS = 34, GS_CH_INVERT = 35,
+  GS_CH_SLIDE = 36,            /* a chord slides in from the one before, 0..100 */
   /* the arp, track a */
   GS_ARP_ON = 40, GS_ARP_PRESET = 41, GS_ARP_PATTERN = 42, GS_ARP_DENSITY = 43, GS_ARP_OCTAVES = 44, GS_ARP_LATCH = 45,
   /* an FX slot: a = the slot */

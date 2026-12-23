@@ -24,6 +24,8 @@ output latency iOS reports added. The counting is tested; what the numbers are o
 | Folder | What |
 |---|---|
 | `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`, and `glow_preset.c` for a pack's synth sounds). No Apple header: built and tested on Linux too. |
+| `Core/solo/`, `Core/rack/` | **SOLO**, our own engine for presets of the ".Strobe2" kind, and **RACK**, the 29 effects that presets of the ".Strobe2" and ".Cypher2" kinds put behind their voices. Plain C, rebuilt from the makers' public manuals and from measurements of a licensed copy (each guessed constant is marked `LAW`); tested on the bench by `test/solotest.c` with a made-up preset. Not built into an app yet. Their own READMEs say how they are judged. |
+| `Core/trio/` | **TRIO**, an engine of our own for presets of the Cypher2 kind, measured against the original (its own README). Not in an app yet. |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowSources` (the instruments behind a port, as the screens are told of them), `GlowStage` (three seats: who sits where and plays which track, remembered by the instrument's serial; the mixer, the sounds and the loops' buttons; the engine's picture for a screen), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. And the stage (`StageTests.swift`): who sits where, the mixer and the loops on an engine, two pretend Lightpads and a LUMI each on a port of its own, and the three snapped together; it needs nothing of Apple's, so `sh apple/KitTests/linux.sh` runs it on Linux as well, and `RoliTests.swift` puts the same three behind Core MIDI. |
@@ -81,6 +83,13 @@ stay in their slots, and whoever holds the engine holds it still.
   length the host asks for is served from that.
 - **Messages without locks.** Four single-writer queues (screen, MIDI, pad, one spare) carry notes and settings to the
   audio thread with a time each; a snapshot for the meters and the clock comes back through a three-buffer mailbox.
+
+- **A room that is dense from its first moment, as a switch** (`glow_set(g, GS_ROOM_DENSE, 0, 1)`; native builds only:
+  `AG_ROOM_DENSE`). The engine's room answers a click with separate echoes for its first 150 ms, which is grain on
+  drums and plucks. With the switch on, the sound reaches the room's eight lines through a diffuser (four steps of
+  delays, turns and a mix of all channels), and the answer is as dense as noise after 12 ms, as long and as loud as
+  before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
+  sound do not move. The proof screen has it as "Smoother room (try both)", so it can be judged by ear; nobody has yet.
 
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
@@ -316,6 +325,7 @@ bit-identical to the page's.
 
 ## Not checked yet
 
+- The dense room by ear. It is measured (echo density, length, level), and a measure is not a listener.
 - Anything on a real iPhone or iPad: latency, load, Bluetooth.
 - A real Lightpad or LUMI through Core MIDI. Both drivers have run on the real instruments, but from a Windows PC by
   cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS.

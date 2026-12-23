@@ -743,6 +743,30 @@ static void staged(void)
     OK(got == n, "closed, all its copies are free again (%d engines open)", got);
     for (int k = 0; k < 16; k++) glow_close(more[k]); }
 }
+/* ---- the dense room (GS_ROOM_DENSE): a switch that is off until it is set ------------------------------------------- */
+static uint32_t roomy(int dense, double *peak, double *power)   /* -1: the switch never touched */
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) return 0;
+  heard_reset();
+  glow_set(g, GS_SPACE, 0, 0.9f);
+  if (dense >= 0) glow_set(g, GS_ROOM_DENSE, 0, (float)dense);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 72, 110); render(g, 2400);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x80, 72, 0); render(g, 96000);
+  glow_close(g);
+  if (peak) *peak = pk;
+  if (power) *power = ss;
+  return h1;
+}
+static void room(void)
+{
+  double pk0, pk1, ss0, ss1;
+  const uint32_t never = roomy(-1, &pk0, &ss0), off = roomy(0, 0, 0), on = roomy(1, &pk1, &ss1);
+  OK(never == off, "the dense room is off until it is set: a short note in a big room is the same sound, to the last bit");
+  OK(on != off && pk1 > 0.02 && pk1 <= 1.0 && ss1 == ss1, "set, it is another sound (peak %.3f, plain %.3f)", pk1, pk0);
+  OK(fabs(10.0 * log10(ss1 / ss0)) < 1.0, "as loud as the plain one (%+.2f dB)", 10.0 * log10(ss1 / ss0));
+}
 
 /* ---- threads: a screen and a MIDI thread play while the audio thread makes the sound ------------------------------- */
 static glow *TG; static _Atomic int stop_all; static _Atomic uint64_t sent_n;
@@ -912,7 +936,7 @@ int main(int argc, char **argv)
     if (dump) fclose(dump);
     return good ? 0 : 1;
   }
-  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); waits(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); waits(); room(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
   fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");
