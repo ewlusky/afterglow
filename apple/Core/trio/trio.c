@@ -194,7 +194,10 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #endif
 #define LAW_LFO_LOW 0.0625        /* LAW slot sum (lfo_look): an LFO's rate where it is used, Lfo1Rate's own ends, in Hz */
 #define LAW_LFO_TOP 64.0
-#define LAW_F_TOP 20000.0       /* LAW top (voice_set): the highest an oscillator goes, in Hz (the lowest the same below zero, a guess) */
+#define LAW_F_TOP 20000.0       /* LAW top (voice_set): the highest an oscillator goes, in Hz */
+#ifndef LAW_F_FLOOR
+#define LAW_F_FLOOR 1           /* LAW floor (voice_set): an oscillator whose pitch lands below 0 Hz stands still */
+#endif
 static inline float fader(double x) { x = tr_clamp(x, 0, LAW_SUM_FREE ? 8 : 2); return (float)x; }   /* LAW slot sum: 8 only keeps it finite */
 /* LAW fm depth (cypher2-q10-answer.md statement 11; the lab's `fm`): the push in Hz is 24000 (2^(8 x^2 - 8) - 1/256)
  * times the pushing wave (statement 12), the 2^ an exact one: 1.3 Hz at 5 %, 134 at 40 %, 3166 at 80 %, 23906 at 100 %.
@@ -687,6 +690,12 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     if (V[P_Osc1Low + k] != 0) f = V[BEAT[k]];
     /* LAW top (the lab's `source/10`, a source of 10 through a +12 st slot on the pitch: every key at 20000.00 Hz) */
     if (LAW_SUM_FREE) f = tr_clamp(f, -LAW_F_TOP, LAW_F_TOP);
+    /* LAW floor (Earth Voyager's "DR Terka", the one preset of 870 whose oscillator sits below zero, a low Scale with
+       Key 0 % and a beat larger than its pitch the other way: run backwards it hums under 20 Hz, its voice take 18.4 dB
+       over the original's level, which has no such tone; standing still, within 1.9 dB, its tone 10.0 -> 2.3 dB, checks
+       14 -> 24 of 26. The voice takes of the 124 other judged sounds do not move. A slot that takes a pitch below zero
+       for a while is held the same way, a guess) */
+    if (LAW_F_FLOOR && f < 0) f = 0;
     inc = f / osr;
     /* LAW pitch a block late (statement 7): what a block works out, the frequency reaches in a straight line in Hz
        when the next block ends */
@@ -738,9 +747,13 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
       v->ffm[p] = (float)ffm_hz(V[q ? P_Filt2Fm3 : P_Filt1Fm3]);
       /* LAW width (statement 29, `route/spread -100, -50, 50, 100`, path 1 and path 2 side by side: theirs L and R
        * within 0.4 dB of this): Width spreads the two paths, a straight pan of each about the middle, path 1 to the
-       * left as it rises (Width w: path 1 L x (1 + w), R x (1 - w), path 2 the other way), side by side only (the
-       * manual's words; in 1>2 and 2>1 a guess) */
-      { double w = (V[P_FiltRouting] < 1.5 ? tr_clamp(V[P_FiltSpread], -1, 1) : 0) * (p ? -1 : 1);
+       * left as it rises (Width w: path 1 L x (1 + w), R x (1 - w), path 2 the other way). LAW width in a row: the
+       * same when one path feeds the other (the manual says side by side only). A real drum in 1>2 whose path 1 is
+       * not heard, Width below zero, leans left by 3.47 dB in the original (fully alike, L and R the same wave): Width
+       * on path 2 and its Pan give exactly that, where centred gave 0.54 dB the other way; two more in 1>2 that were
+       * mono in ours have the original's side-to-middle (-10.7 against -10.9 dB, -17.2 against -16.0). Over the 11
+       * judged sounds it moves: checks 207 -> 213 of 286 */
+      { double w = tr_clamp(V[P_FiltSpread], -1, 1) * (p ? -1 : 1);
         v->gl[p] = (float)(1 + w); v->gr[p] = (float)(1 - w); }
       v->dry[p] = fader(V[p ? P_Mix2Dry : P_Mix1Dry]); v->wet[p] = fader(V[p ? P_Mix2Wet : P_Mix1Wet]);
       v->toB[p] = (float)tr_clamp(V[p ? P_Mix2Route : P_Mix1Route], 0, 1);
@@ -770,10 +783,14 @@ static inline float path_run(tr_voice *v, int p, float x, double w3) {
 }
 
 /* n voice-rate samples of one voice, added to the four buses (A left, A right, B left, B right) */
-/* LAW amp bend (code reading, cypher2-q5-answer.md statement 5; lab `amp`, a sine at +12 dB: its first overtone
- * 0.361 % low, as theirs): the amp's gain a times the wave, in the original's unit (a full oscillator 0.5, here 1),
- * scaled by 0.05 into the comb's bend P (held to 2.281, v - (0.4 v)^3 twice) and back. Level and Pan come after. */
-#define LAW_AMP_IN 0.025f
+/* LAW amp bend (code reading, cypher2-q5-answer.md statement 5): the amp's gain a times the wave, scaled by 0.05 into
+ * the comb's bend P (held to 2.281, v - (0.4 v)^3 twice) and back; Level and Pan come after. The 0.05 is in OUR unit
+ * (a full oscillator 1 here), not the reader's: halved for the reader's unit, the lab's `amp/amp sine 17` and `12` had
+ * their 2nd and 4th overtones 11 to 12 dB under the original's and +17 dB stood 40.98 dB over -24 dB; at 0.05 the
+ * overtones land within 0.1 dB and the step is 40.90, the original's (the saw's 40.95 too). A real bass whose amp an
+ * LFO swings far (Elemental EDM's "Cypherised Wobble 5D") is pressed hard at the top of each swing: its voice take
+ * came 2.9 dB loud and is now within 0.4 dB, the top's peak-to-rms the original's. */
+#define LAW_AMP_IN 0.05
 static inline float amp_bend(float a, float x) { return (float)(tr_comb_P(LAW_AMP_IN * a * x) / LAW_AMP_IN); }
 static void voice_sound(trio *t, tr_voice *v, int at, int n, int heard) {
   float *AL = t->bus[0] + at, *AR = t->bus[1] + at, *BL = t->bus[2] + at, *BR = t->bus[3] + at;
@@ -872,9 +889,9 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n, int heard) {
       }
       if (!heard) continue;
       /* LAW dirt amp (statements 5 and 6), in bus A, or in B when the voice sends everything there (a guess) */
-      if (nA) { AL[s] += (float)tr_dirt_amp(v->amp, xa[0], mL) * v->lvl[0]; AR[s] += (float)tr_dirt_amp(v->amp, xa[1], mR) * v->lvl[1]; }
+      if (nA) { AL[s] += (float)tr_dirt_amp(v->amp, xa[0], mL, LAW_AMP_IN) * v->lvl[0]; AR[s] += (float)tr_dirt_amp(v->amp, xa[1], mR, LAW_AMP_IN) * v->lvl[1]; }
       else { AL[s] += amp_bend(v->amp, xa[0]) * v->lvl[0]; AR[s] += amp_bend(v->amp, xa[1]) * v->lvl[1]; }
-      if (nB) { BL[s] += (float)tr_dirt_amp(v->amp, xb[0], mL) * v->lvl[0]; BR[s] += (float)tr_dirt_amp(v->amp, xb[1], mR) * v->lvl[1]; }
+      if (nB) { BL[s] += (float)tr_dirt_amp(v->amp, xb[0], mL, LAW_AMP_IN) * v->lvl[0]; BR[s] += (float)tr_dirt_amp(v->amp, xb[1], mR, LAW_AMP_IN) * v->lvl[1]; }
       else if (v->toB[0] != 0 || v->toB[1] != 0) { BL[s] += amp_bend(v->amp, xb[0]) * v->lvl[0]; BR[s] += amp_bend(v->amp, xb[1]) * v->lvl[1]; }
     }
   }
@@ -1213,7 +1230,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
         b = v->toB[0] >= 1 && v->toB[1] >= 1 ? 2 : 0;
         for (int s = 0; s < n2; s++) {
           v->amp += v->damp;
-          if (v->dirt_amp && v->dm != 0) { t->bus[b][s] += (float)tr_dirt_amp(v->amp, 0, v->dm * t->dl[s]) * v->lvl[0]; t->bus[b + 1][s] += (float)tr_dirt_amp(v->amp, 0, v->dm * t->dr[s]) * v->lvl[1]; any = 1; }
+          if (v->dirt_amp && v->dm != 0) { t->bus[b][s] += (float)tr_dirt_amp(v->amp, 0, v->dm * t->dl[s], LAW_AMP_IN) * v->lvl[0]; t->bus[b + 1][s] += (float)tr_dirt_amp(v->amp, 0, v->dm * t->dr[s], LAW_AMP_IN) * v->lvl[1]; any = 1; }
         }
         continue;
       }
@@ -1221,8 +1238,8 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
       if (v->dleft > 0) { if (v->dleft < m2) m2 = (int)v->dleft; v->dleft -= m2; }
       b = v->toB[0] >= 1 && v->toB[1] >= 1 ? 2 : 0;
       for (int s = 0; s < m2; s++) {
-        t->bus[b][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dl[s]) * v->lvl[0];
-        t->bus[b + 1][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dr[s]) * v->lvl[1];
+        t->bus[b][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dl[s], LAW_AMP_IN) * v->lvl[0];
+        t->bus[b + 1][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dr[s], LAW_AMP_IN) * v->lvl[1];
       }
       any = 1;
     }
