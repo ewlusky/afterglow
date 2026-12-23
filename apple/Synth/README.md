@@ -1,7 +1,7 @@
 # ATELIER Synth (work in progress)
 
 A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (AUv3) for AUM, GarageBand, Logic and other
-hosts. A finger or a host's note goes through the plug-in to the core and is heard: two oscillators (sine, triangle, saw,
+hosts. A finger, an instrument that is plugged in or a host's note goes to the core and is heard: two oscillators (sine, triangle, saw,
 pulse, each with its pitch, width and level), a sub and noise, through a filter with drive, under an envelope; and what
 moves them: a second envelope, two LFOs, the finger's own strike, press, slide and lift, four macros, over 32 routes. Behind
 all that stand a chorus, a delay that keeps the host's time, and a reverb. One screen shows all of it as pictures that are
@@ -11,8 +11,8 @@ dragged, in any size a window can have. Nothing here has run on a real iPhone or
 |---|---|
 | `../Core/synth/` | **SynthCore**, the synth in plain C: up to 16 voices, MPE, no lock, no memory asked for and no system call while it plays, and its own maths, so the same source makes the same sound to the last bit on every chip. `include/synthcore.h` is its whole face and says who may call what. |
 | `../Core/synth/synth_params.json` | The one list of parameters. `node apple/Core/synth/tools/gen_params.mjs` makes the C tables from it. |
-| `AU/` | The one C function where Apple's audio meets the core. All that runs on the audio thread. |
-| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthAudioUnit`, `SynthHost` (the app's own sound), and what brings the screen onto a device: `SynthView`, `SynthModel`, `SynthFaceView`, `FacePane`. |
+| `AU/` | The two C functions where Apple's audio and Apple's MIDI meet the core: all that runs on the audio thread, and on Core MIDI's. |
+| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthShelf` (a person's own sounds), `SynthAudioUnit`, `SynthHost` (the app's own sound), `SynthMIDI` and `SynthHands` (the instruments that play it), and what brings the screen onto a device: `SynthView`, `SynthModel`, `SynthFaceView`, `FacePane`. |
 | `Face/` | The screen itself, in Swift that imports nothing of Apple's but Foundation: where things lie, how they look, what a finger does, what the line at the top says. |
 | `Extension/`, `App/` | The plug-in, and the app that carries it. |
 | `targets.yml` | Their Xcode targets, which `../project.yml` includes. |
@@ -66,8 +66,40 @@ The marks were set before anything was measured, by where a false tone lies and 
 | host at 44.1 kHz | -139 | -124 | -107 | -98 | 0.034 |
 
 The narrowest pulse, whose own first overtone is weak, is allowed 12 dB more and stays at -84 or under.
-`build/synth-plain/osctest table` prints every wave and key. All waves start at nothing and go up together, so two of them
-add up and never cancel, and none has a constant part, which a driven filter would hear as a lean to one side.
+`build/synth-plain/osctest table` prints every wave and key. Sine, triangle, saw, pulse and Sync start at nothing and go up
+together, so two of them add up and never cancel, and no wave at all has a constant part, which a driven filter would hear as a
+lean to one side.
+
+## The waves one can move through
+
+Five more waves have a way through them, and Morph is how far along it one is: a knob, or a route's target, for the press or the
+slide of a finger.
+
+| | from 0 % | to 100 % |
+|---|---|---|
+| Sync | a saw | the same saw torn off with every turn while it runs up to 16 times as fast (never over 18 kHz) |
+| Fold | a soft sine | the sine folded into itself, sin(16 sin x) |
+| Glass | a sine, a flute | a sine shaken by one seven times as fast, sin(x + 5 sin 7x): a struck bell |
+| Organ | one stop | ten stops, pulled one after the other |
+| Voice | oo | oh, ah, eh, ee |
+
+Nothing in them is recorded and no file is read. Sync is worked out as it runs, like the plain waves. The other four are rows of
+forms, made from their formulas when the first synth of a process is (`synth_wave.c`; some 30 ms and 7 MB for all synths
+together), and `synth_wave.h` says how they stay clean. The formants of the Voice are those measured on men and women by Peterson
+and Barney in 1952, and they stay where a throat has them whatever key is played, which is what makes it a voice and not a
+sample played faster. `test/wavetest.c` works out every overtone a second way, and its marks were set before there was a wave to
+measure:
+
+| | mark | measured |
+|---|---|---|
+| false tones of Fold, Glass, Organ, Voice, to 5 / 10 / 16 / 20 kHz | -100 / -95 / -90 / -80 dB | -118 / -117 / -121 / -108 |
+| the same for Sync, whose overtones hardly fall off | -88 / -83 / -78 / -68 | -126 / -116 / -93 / -85 |
+| every overtone up to 20 kHz against its formula | 0.1 dB | 0.035 |
+| between two of the forms that are kept, of the wave's height (Voice: a strong overtone between vowels and keys) | 0.01 (1.5 dB) | 0.008 (1.42 dB) |
+| as loud as a saw, all the way through | 0.5 dB | 0.2 |
+| a glide over octaves against sines that glide along | -45 dB | -61 |
+| a voice's overtones at 44.1, 48 and 96 kHz against each other | 0.1 dB | 0.02 |
+| what sixteen notes of two such waves take, against two saws | 3 times | 2.1 |
 
 ## The filter
 
@@ -100,7 +132,7 @@ nothing in there may depend on another number of the same vector, and `beside` i
 A route takes a source to a target, as deep as it says, in the target's own unit: a finger's press opens the filter by up
 to 2.5 octaves. A second source may stand by the first and is multiplied with it: LFO 1 moves the pitch by half a
 semitone, by the press. The sources: both envelopes, both LFOs, strike, lift, press, slide, bend, key, dice (another throw
-for every note), the wheel and the four macros. The targets: pitch, level and pan of the whole voice; pitch, width and level of
+for every note), the wheel and the four macros. The targets: pitch, level and pan of the whole voice; pitch, width, morph and level of
 each oscillator; the levels of the sub and the noise; cutoff, resonance and drive; the rate of each LFO. What was decided,
 and why:
 
@@ -178,6 +210,40 @@ tones that stand out by 5 dB: sixteen lines have too few tones of their own for 
 for. And a room has no ceiling: a minute of loud noise in one that takes a minute to die away adds up to 9.6 dB more than half a
 second of it, as it does on paper. The delay has one, at 2, so that endless echoes cannot grow.
 
+## Who plays it
+
+Up to sixteen can play at once: the host is one hand, the screen another, and every instrument has one of its own
+(`synth_midi_from`). A channel is a finger only within its hand, so a slide on one instrument never bends a note of the
+other, and a pedal holds only its own player's notes. One wheel, and one bend range, serve them all.
+
+In the app every instrument plays as soon as it is there: on a cable by itself, by Bluetooth once it has been chosen on
+Apple's own list, behind the button with the keys. `SynthMIDI` connects each one, and what it sends goes from Core MIDI's
+thread straight to the core (`synth_say`, no lock) and is heard from the next sound that is made. The screen shows whatever
+is played, by whomever: its keys light, the tiles of strike, press, slide and bend move, and the line at the top says who has
+come or gone. An instrument that goes, lets go of its notes. A keyboard without MPE is played as it is: its bend and its
+pedal are for all its notes.
+
+Off the screen the app plays on for whoever plays an instrument, with the notes on another app's page perhaps, and rests ten
+minutes after the last note; with no instrument it rests at once. In a host, instruments are the host's, and the plug-in has
+no button for them.
+
+## A person's own sounds
+A sound is a file, `NAME.synthpatch`, in a folder that `SynthShelf` keeps; the name of the file is the name of the sound, so
+that renaming, copying or deleting one in the Files app does what a person means by it. Beside the values and the routes it
+says at what tempo it was kept, and from which of our own sounds it was made (`like`: its colour and its key come from there).
+A file that is no sound to this version, a later one's perhaps, is left out of the list and never written over. Names that
+differ only in capitals are one name. Nothing takes a name from one of our six: the next free one is "Slow Weather 2".
+
+- On the screen: the list of sounds, "Keep this sound". A name that one of the person's own has already replaces it, and the
+  button says so before. Keeping, replacing and removing can each be taken back.
+- In a host: ours are its factory presets, each by a number that it keeps for good; the person's own are its user presets (`userPresets`,
+  `saveUserPreset`, ...), numbered below 0 by their names. Both lists are the same folder as the screen's.
+- In the app: the folder is the one that the Files app shows, and a `.synthpatch` that is opened from there or from a message is
+  kept as one more, and plays. The app opens with the sound as it was left (`SynthHost`, in Application Support).
+
+The plug-in has a folder of its own: iOS lets an app and its plug-in share one only through an App Group, which has to be made on
+Apple's side first. Until then each has a list of its own, and a host's project carries whatever sound it plays.
+
 ## The screen
 
 What it is made for: to see how a sound is made and what moves in it, and to change both with a finger on the picture itself.
@@ -190,6 +256,9 @@ the colour is the sound's, white is what a mover adds, what is not sounding is d
 - **The sound's own picture** is measured, not drawn: a second synth plays one note of the patch where nobody hears it
   (`synth_picture.c`), its spectrum over three seconds becomes a ring of dots, and with a mover chosen the note is played once more
   with that mover all the way up, and what that adds is white. It takes a tenth of a second, off the main thread.
+- **A wave is a picture too.** Dragged sideways it goes the way that wave has: Morph for the five that have one, Width for a
+  pulse and a triangle, a hair out of tune for a sine and a saw; up and down is always its level. Where there is no room for nine
+  small pictures there is one with its name, arrows to try them one by one, and a list.
 - **Every setting has a sentence**, under "More". One line at the top says what to do, or what a finger is doing.
 - **Everything can be taken back.** A step takes back only what it had changed, so a knob that a host has turned since stays.
 
@@ -205,17 +274,18 @@ In the app the tempo is that of the sound that was chosen; in a host it is the h
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
-  oscillators, the filter, the modulation, the effects, and `golden.txt`, a script of notes, bends, automation, settings,
+  oscillators, the waves one can move through, the filter, the modulation, the effects, and `golden.txt`, a script of notes, bends, automation, settings,
   routes and tempos that every build must play to the last bit.
-- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, and the screen, on the real
-  core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
+- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, the folder of a person's own sounds, and the
+  screen, on the real core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
   nothing a finger is meant for is smaller than 28 points or lies on something else, no word is cut off, under 13 points or
   weaker than 4.5 to 1 against its ground, and every parameter can be reached. Then what each finger does, up to the MIDI
   that comes out of a chord.
 - `Synth/KitTests/` on a Mac (`xcodebuild test -scheme SynthApp`): the same script through the Audio Unit's render block
-  with everything in the host's own list, a project saved and opened again at another rate, and the plug-in found and run
-  by iOS in its own process, played and saved. `ScreenTests.swift` has the screen on a device: the letters are as wide as the
-  table says they are, the light has its shader, a number is written, VoiceOver finds a name for everything.
+  with everything in the host's own list, a pretend instrument that comes, plays and goes through Core MIDI itself, a project
+  saved and opened again at another rate, a host's lists of sounds, the app opened again with the sound it was left with, and
+  the plug-in found and run by iOS in its own process, played, saved and its sounds kept. `ScreenTests.swift` has the screen on a device: the letters are as wide as the
+  table says they are, the light has its shader, a number is written, a sound is kept, VoiceOver finds a name for everything.
 - `.github/workflows/synth.yml` runs all of it. What passes on `main` goes to the owner's own devices through
   `.github/workflows/synth-testflight.yml` ([how](../README.md#to-a-device-through-testflight)), once the app has its entry
   on App Store Connect. `tools/gatetest.sh` and `tools/asctest.mjs` try what that workflow does before it asks for a Mac.
@@ -233,8 +303,8 @@ More effects (drive, phaser, equalizer, compressor) and their order as part of a
 effect has yet are kept for them. An LFO in a host's tempo, a delay before an envelope, curves for a route, a route to an envelope's times: each can come
 later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
-range and its first channel's bend and pedal are not known. The app takes no MIDI of its own (Core MIDI), does not play in
-the background. Six sounds of our own are there to begin with; a person's own cannot be kept by name yet, and
-a host's list of presets does not show the six. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
+range and its first channel's bend and pedal are not known. A keyboard that sends on
+another channel than the first counts as a finger. The app is no instrument for other apps (it has no port of its own that
+they could play). The app and the plug-in do not share a person's own sounds yet. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
 has not been run. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
 is saved.

@@ -5,6 +5,7 @@
 // where nothing is.
 
 import Foundation
+import SynthCore
 
 /// A setting under a finger in a picture: which one, what moves it, and how many points take it through its whole range.
 struct FaceGrip: Equatable {
@@ -19,19 +20,26 @@ struct FaceGrip: Equatable {
   }
 }
 
-/// The waves an oscillator and an LFO have, one turn from 0 to 1, as they look (the core makes them without steps).
+/// The waves an LFO has, one turn from 0 to 1, and an oscillator's, as they look (the core makes them without steps).
 enum FaceWave {
-  static func value(_ shape: String, _ x: Double, width: Double = 0.5) -> Double {
+  static func value(_ shape: String, _ x: Double) -> Double {
     let u = x - x.rounded(.down)
     switch shape {
     case "Triangle": return 1 - 4 * abs((u + 0.25).truncatingRemainder(dividingBy: 1) - 0.5)
     case "Saw": return 2 * (u + 0.5).truncatingRemainder(dividingBy: 1) - 1
-    case "Pulse": return u < width ? 1 : -1
     case "Square": return u < 0.5 ? 1 : -1
     case "Steps": return [0.3, -0.7, 0.9, -0.2, 0.5, -1, 0.1, 0.8][((Int((x * 4).rounded(.down)) % 8) + 8) % 8]
     case "Drift": return 0.55 * sin(5.1 * x + 1) + 0.45 * sin(11.7 * x)
     default: return sin(2 * Double.pi * u)
     }
+  }
+
+  static let points = 128
+  /// An oscillator's: what the core says it is. Width and morph in percent.
+  static func turn(_ shape: Double, width: Double, morph: Double) -> [Float] {
+    var all = [Float](repeating: 0, count: points)
+    synth_picture_wave(Int32(shape), width, morph, Int32(points), &all)
+    return all
   }
 }
 
@@ -78,12 +86,21 @@ struct FaceArt {
 
   // MARK: which setting a finger holds
 
+  /// What a finger that goes along a wave turns.
+  private static func along(_ shape: String) -> String {
+    switch shape {
+    case "Pulse", "Triangle": return "width"
+    case "Sine", "Saw": return "fine"
+    default: return "morph"
+    }
+  }
+
   func grips(_ p: FacePicture, at x: Double, w: Double, h: Double) -> (x: FaceGrip?, y: FaceGrip?) {
     let g = p.rawValue
     switch p {
     case .osc1, .osc2:
-      let pulse = edit.choice(g + ".shape") == "Pulse"
-      return (pulse ? FaceGrip(g + ".width", 200) : FaceGrip(g + ".fine", 260, by: g + ".pitch"), FaceGrip(g + ".level", 110))
+      let along = FaceArt.along(edit.choice(g + ".shape"))
+      return (along == "fine" ? FaceGrip(g + ".fine", 260, by: g + ".pitch") : FaceGrip("\(g).\(along)", 200), FaceGrip(g + ".level", 110))
     case .filter1: return (FaceGrip("filter1.cutoff", 235), FaceGrip("filter1.resonance", 170))
     case .amp, .env2:
       let e = envelope(g, w)
@@ -111,13 +128,16 @@ struct FaceArt {
   // MARK: a wave
 
   private func wave(_ o: String, _ pen: inout FacePen) {
-    let shape = edit.choice(o + ".shape"), width = edit[o + ".width"] / 100, loud = FaceEdit.share(edit[o + ".level"])
-    let d = depth(o + ".level"), dw = depth(o + ".width")
-    let loud2 = bounded(loud + d / 100), width2 = bounded(width + dw / 100, 0.05, 0.95)
+    let shape = edit[o + ".shape"], width = edit[o + ".width"], morph = edit[o + ".morph"], loud = FaceEdit.share(edit[o + ".level"])
+    let loud2 = bounded(loud + depth(o + ".level") / 100)
+    // (two turns; of those that have a way through them, which are full of teeth, one)
+    let turns: Double = FaceArt.along(edit.choice(o + ".shape")) == "morph" ? 1 : 2
+    let one = FaceWave.turn(shape, width: width, morph: morph)
+    let two = FaceWave.turn(shape, width: bounded(width + depth(o + ".width"), 5, 95), morph: bounded(morph + depth(o + ".morph"), 0, 100))
     func inside(_ z: Double, _ here: Double, _ amp: Double) -> Bool { (z < 0) == (here < 0) && abs(here) <= abs(z) * amp * 0.94 + 0.02 }
     pen.field(6.6) { pen, u, v, x, y, r in
-      let here = 1 - 2 * v, t = u * 2
-      let was = inside(FaceWave.value(shape, t, width: width), here, loud), now = inside(FaceWave.value(shape, t, width: width2), here, loud2)
+      let here = 1 - 2 * v, t = Int(u * turns * Double(FaceWave.points)) % FaceWave.points
+      let was = inside(Double(one[t]), here, loud), now = inside(Double(two[t]), here, loud2)
       let c: RGB = was && now ? glow(abs(here)) : now ? .white : was ? k.rest.mix(k.panel, 0.4) : ink.faint
       pen.dot(x, y, was || now ? r * (0.38 + 0.6 * abs(here)) : 1, c)
     }
@@ -328,6 +348,11 @@ struct FaceArt {
       "Saw": [(4, 22), (16, 9), (16, 22), (28, 9)],
       "Pulse": [(4, 22), (4, 10), (12, 10), (12, 22), (19, 22), (19, 10), (27, 10)],
       "Square": [(4, 22), (4, 10), (16, 10), (16, 22), (28, 22), (28, 10)],
+      "Sync": [(4, 22), (11, 9), (11, 22), (16, 13), (16, 22), (23, 9), (23, 22), (28, 13)],
+      "Fold": sampled { 16 - 8 * sin(4.4 * sin(($0 - 4) / 24 * 2 * Double.pi)) },
+      "Glass": sampled { 16 - 6 * sin(($0 - 4) / 24 * 2 * Double.pi) - 3 * sin(($0 - 4) / 24 * 10 * Double.pi) },
+      "Organ": [(7, 14), (7, 24)],
+      "Voice": stride(from: 0.0, through: 1, by: 1 / 24).map { (16 + 11 * cos(2 * Double.pi * $0), 16 + (sin(2 * Double.pi * $0) > 0 ? 7 : 5) * sin(2 * Double.pi * $0)) },
       "Steps": [(4, 20), (10, 20), (10, 11), (16, 11), (16, 16), (22, 16), (22, 8), (28, 8)],
       "Drift": sampled { 16 - 5 * sin(($0 - 4) / 3.4) - 3 * sin(($0 - 4) / 1.9 + 1) },
       "Off": [(4, 16), (28, 16)],
@@ -340,9 +365,10 @@ struct FaceArt {
       "Ping-pong": [(7, 6), (7, 16)]
     ]
   }()
-  /// Strokes that are not one line: echoes that get smaller, on one side or from side to side.
+  /// Strokes that are not one line: echoes that get smaller, on one side or from side to side, and an organ's pipes.
   private static let bars: [String: [(Double, Double, Double)]] = [
-    "Straight": [(7, 9, 23), (14, 13, 23), (21, 16, 23), (28, 19, 23)], "Ping-pong": [(7, 6, 16), (14, 16, 24), (21, 10, 16), (28, 16, 20)]
+    "Straight": [(7, 9, 23), (14, 13, 23), (21, 16, 23), (28, 19, 23)], "Ping-pong": [(7, 6, 16), (14, 16, 24), (21, 10, 16), (28, 16, 20)],
+    "Organ": [(6, 15, 24), (11, 11, 24), (16, 7, 24), (21, 11, 24), (26, 15, 24)]
   ]
 
   static func draw(_ choice: String, _ c: RGB, _ pen: inout FacePen) {

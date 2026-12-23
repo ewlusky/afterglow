@@ -2,7 +2,7 @@
 // written as a picture that a browser opens.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
-import Foundation
+import XCTest
 import SynthCore
 @testable import SynthKit
 
@@ -20,6 +20,7 @@ final class FaceBench: FaceSynth {
   var routes: [SynthRoute?] { engine.routes }
   var voices: Int { Int(engine.stats.voices) }
   var struck: UInt64 { engine.stats.notes }
+  var played: SynthPlayed { engine.played }
   func set(_ p: SynthParam, _ value: Float, _ touch: FaceTouch) {
     engine.set(p.id, value)
     told.append((p.key, touch))
@@ -31,9 +32,13 @@ final class FaceBench: FaceSynth {
   }
   func midi(_ bytes: [UInt8]) {
     sent.append(bytes)
-    synth_midi(engine.raw, Int32(bytes[0]), Int32(bytes[1]), bytes.count > 2 ? Int32(bytes[2]) : 0)
+    XCTAssertTrue(engine.say(SynthEngine.screen, bytes))
   }
   func keep(tempo: Double) { self.tempo = tempo }
+  func call(_ name: String) { self.name = name }
+  /// A folder of its own, empty to begin with, that goes with it.
+  let shelf = SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-shelf-\(UUID().uuidString)"))
+  deinit { try? FileManager.default.removeItem(at: shelf.folder) }
   func forget() {
     told = []
     sent = []
@@ -54,7 +59,11 @@ final class FacePerson {
   let bench = FaceBench()
   let scene: FaceScene
   private(set) var now = 10.0
+  /// How often the button for instruments was tapped.
+  private(set) var found = 0
 
+  /// The plain sound: one saw, and nothing moves.
+  static let plain = FaceSound.all.firstIndex { $0.name == "Start here" }!
   static let iPad = FaceScreen(w: 1194, h: 834, top: 24, bottom: 20), mini = FaceScreen(w: 1133, h: 744, top: 24, bottom: 20)
   static let upright = FaceScreen(w: 834, h: 1194, top: 24, bottom: 20), large = FaceScreen(w: 1376, h: 1032, top: 24, bottom: 20)
   static let phone = FaceScreen(w: 402, h: 874, top: 62, bottom: 34), small = FaceScreen(w: 375, h: 667, top: 20)
@@ -64,8 +73,10 @@ final class FacePerson {
   static let screens: [(String, FaceScreen)] = [("ipad", iPad), ("mini", mini), ("upright", upright), ("large", large), ("phone", phone), ("small", small),
                                                 ("side", side), ("window", window), ("flat", flat), ("wide", wide), ("strip", strip)]
 
-  init(_ screen: FaceScreen = iPad, sound: Int? = nil) {
+  /// `finds`: the app, where instruments are connected (a plug-in leaves that to its host).
+  init(_ screen: FaceScreen = iPad, sound: Int? = nil, finds: Bool = true) {
     scene = FaceScene(bench)
+    if finds { scene.find = { [unowned self] in found += 1 } }
     scene.screen = screen
     scene.tick(now)
     if let s = sound { scene.load(s) }
@@ -147,7 +158,7 @@ final class FacePerson {
         }
       }
       let signs = ["chevron.left": "‹", "chevron.right": "›", "chevron.down": "⌄", "arrow.uturn.backward": "↶", "arrow.uturn.forward": "↷", "play.fill": "▶",
-                   "stop.fill": "■", "xmark": "×"]
+                   "stop.fill": "■", "xmark": "×", "pianokeys": "🎹"]
       for t in pen.texts {
         let lines = t.string.split(separator: "\n").flatMap { t.lines > 1 ? FaceFont.wrapped(String($0), t.size, t.weight, in: t.box.w) : [String($0)] }
         let c = colour(t.colour.r, t.colour.g, t.colour.b), high = FaceFont.line(t.size)

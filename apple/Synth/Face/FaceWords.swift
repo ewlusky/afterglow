@@ -59,6 +59,9 @@ struct FaceMover {
 }
 
 enum FaceWords {
+  /// "A", "A and B", "A, B and C".
+  static func list(_ all: [String]) -> String { all.count < 2 ? all.first ?? "" : all.dropLast().joined(separator: ", ") + " and " + all.last! }
+
   /// One plain sentence for a parameter.
   static func help(_ i: Int) -> String {
     let p = FaceTable.params[i]
@@ -68,9 +71,22 @@ enum FaceWords {
     return p.groupKey == "macro" ? "Turns all that this macro moves." : ""
   }
 
+  /// The same for one choice of it, where each has something to say.
+  static func help(_ i: Int, choice c: Int) -> String {
+    let p = FaceTable.params[i]
+    return (p.groupKey.hasPrefix("osc") && p.ownKey == "shape" ? waves[p.choices[c]] : nil) ?? help(i)
+  }
+  private static let waves = [
+    "Sine": "The softest: one pure tone.", "Triangle": "Soft. Drag it sideways and it leans over.",
+    "Saw": "Bright and full: strings and brass begin here.", "Pulse": "Hollow. Drag it sideways to make it thin.",
+    "Sync": "A saw torn off with every turn. Drag it sideways: it screams.", "Fold": "A sine folded into itself. Drag it sideways: soft to metal.",
+    "Glass": "Drag it sideways: from a flute to a struck bell.", "Organ": "Drag it sideways to pull the stops.",
+    "Voice": "Drag it sideways and it sings oo, oh, ah, eh, ee."
+  ]
   private static let wave = [
     "shape": "The wave itself: from soft to buzzing.", "semis": "Higher or lower, in semitones.",
-    "fine": "A hair out of tune. Two waves apart make it wide.", "width": "How narrow the pulse is. Narrow is thin and nasal.",
+    "fine": "A hair out of tune. Two waves apart make it wide.", "width": "Pulse: how narrow, thin and nasal. Triangle: how far it leans.",
+    "morph": "The way through Sync, Fold, Glass, Organ or Voice.",
     "level": "How much of it you hear."
   ]
   private static let lfo = [

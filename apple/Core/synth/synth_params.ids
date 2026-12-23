@@ -10,16 +10,18 @@
 202	amp.decay	float	0.001	20	s	0.6
 203	amp.sustain	float	0	100	%	70
 204	amp.release	float	0.001	20	s	0.3
-300	osc1.shape	enum	Sine|Triangle|Saw|Pulse	Saw
+300	osc1.shape	enum	Sine|Triangle|Saw|Pulse|Sync|Fold|Glass|Organ|Voice	Saw
 301	osc1.semis	int	-48	48	st	0
 302	osc1.fine	float	-100	100	ct	0
 303	osc1.width	float	5	95	%	50
 304	osc1.level	float	-60	0	dB	0
-400	osc2.shape	enum	Sine|Triangle|Saw|Pulse	Saw
+305	osc1.morph	float	0	100	%	30
+400	osc2.shape	enum	Sine|Triangle|Saw|Pulse|Sync|Fold|Glass|Organ|Voice	Saw
 401	osc2.semis	int	-48	48	st	0
 402	osc2.fine	float	-100	100	ct	7
 403	osc2.width	float	5	95	%	50
 404	osc2.level	float	-60	0	dB	-60
+405	osc2.morph	float	0	100	%	30
 500	sub.level	float	-60	0	dB	-60
 550	noise.level	float	-60	0	dB	-60
 600	filter1.type	enum	Off|Low 24|Low 12|Band|High|Notch	Off
@@ -101,3 +103,5 @@ to	chorus.mix	%	100	0	100
 to	delay.mix	%	100	0	100
 to	delay.feedback	%	100	0	100
 to	reverb.mix	%	100	0	100
+to	osc1.morph	%	100	0	100
+to	osc2.morph	%	100	0	100

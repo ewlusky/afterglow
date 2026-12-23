@@ -1,4 +1,4 @@
-// The synth's face - six sounds of our own to begin with, each with its colour and a phrase that shows it.
+// The synth's face - the sounds of ours to begin with, each with its colour and a phrase that shows it; and a person's own.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
 import Foundation
@@ -20,6 +20,8 @@ struct FaceSound {
     }
   }
 
+  /// Ours: its number in a host's list, which it keeps for good (a new one takes the next that is free). A person's own: -1.
+  let number: Int
   let patch: SynthPatch
   let ink: Ink
   /// The key its picture is measured at.
@@ -37,16 +39,29 @@ struct FaceSound {
     return Ink.of[Int(h % UInt32(Ink.of.count))]
   }
 
+  /// One that a person has kept (SynthShelf): its colour, the key its picture is measured at and its phrase are those of the
+  /// sound it was made from.
+  init(own p: SynthPatch) {
+    let like = p.like.flatMap(FaceSound.named)
+    number = -1
+    patch = p
+    ink = like?.ink ?? FaceSound.ink(of: p.name)
+    key = like?.key ?? 60
+    bpm = p.tempo ?? like?.bpm ?? 120
+    phrase = (like ?? FaceSound.all.last!).phrase
+  }
+
   private typealias Way = (from: String, to: String, depth: Float, both: Bool, by: String?)
   private static func way(_ from: String, _ to: String, _ depth: Float, both: Bool = false, by: String? = nil) -> Way { (from, to, depth, both, by) }
 
-  private init(_ name: String, _ ink: Ink, key: Int, bpm: Double, _ set: [String: Float], choices: [String: String] = [:], _ ways: [Way], _ phrase: [Notes]) {
+  private init(_ number: Int, _ name: String, _ ink: Ink, key: Int, bpm: Double, _ set: [String: Float], choices: [String: String] = [:], _ ways: [Way], _ phrase: [Notes]) {
     var p = SynthPatch(name: name)
     for (k, v) in set { p.values[FaceTable.at(k)] = FaceTable.params[FaceTable.at(k)].fit(v) }
     for (k, v) in choices { p.values[FaceTable.at(k)] = Float(FaceTable.params[FaceTable.at(k)].choices.firstIndex(of: v)!) }
     for (i, w) in ways.enumerated() {
       p.routes[i] = SynthRoute(SynthSource.named(w.from)!, bothWays: w.both, by: w.by.flatMap(SynthSource.named), to: SynthTarget.named(w.to)!, depth: w.depth)
     }
+    self.number = number
     patch = p
     self.ink = ink
     self.key = key
@@ -55,7 +70,7 @@ struct FaceSound {
   }
 
   static let all: [FaceSound] = [
-    FaceSound("Slow Weather", .orchid, key: 48, bpm: 72,
+    FaceSound(0, "Slow Weather", .orchid, key: 48, bpm: 72,
               ["osc2.level": 0, "osc2.fine": 9, "osc1.fine": -6, "sub.level": -14, "noise.level": -34, "filter1.cutoff": 620, "filter1.resonance": 18,
                "amp.attack": 0.5, "amp.decay": 2, "amp.sustain": 78, "amp.release": 2.2, "lfo1.rate": 0.35, "chorus.mix": 45, "chorus.voices": 4,
                "chorus.detune": 11, "reverb.mix": 34, "reverb.size": 42, "reverb.decay": 6.5, "master.volume": -9],
@@ -64,7 +79,7 @@ struct FaceSound {
                way("strike", "filter1.cutoff", 0.8), way("macro1", "reverb.mix", 40), way("macro2", "osc2.pitch", 12)],
               [Notes(0, [45, 52, 60, 64], 3.6, 0.8, 0.5), Notes(4, [41, 53, 57, 60], 3.6, 0.3, 0.8), Notes(8, [48, 55, 59, 64], 3.6, 1, 0.5),
                Notes(12, [43, 50, 59, 62], 3.4, 0.1, 0.5)]),
-    FaceSound("Copper Bass", .sun, key: 36, bpm: 104,
+    FaceSound(1, "Copper Bass", .sun, key: 36, bpm: 104,
               ["osc1.width": 32, "osc2.level": -5, "osc2.semis": 0, "osc2.fine": 5, "sub.level": -6, "filter1.cutoff": 180, "filter1.resonance": 34,
                "filter1.drive": 11, "filter1.keys": 40, "env2.decay": 0.32, "env2.sustain": 8, "amp.attack": 0.002, "amp.decay": 0.8, "amp.sustain": 62,
                "amp.release": 0.12, "delay.mix": 0, "master.volume": 0],
@@ -74,7 +89,7 @@ struct FaceSound {
               [Notes(0, [36], 0.7, 0, 0.5), Notes(0.75, [36], 0.2, 0, 0.5), Notes(1.5, [39], 0.45, 0.5, 0.5), Notes(2, [43], 0.9, 0.9, 0.8),
                Notes(3, [41], 0.4, 0, 0.5), Notes(3.5, [34], 0.4, 0.3, 0.5), Notes(4, [36], 0.7, 0, 0.5), Notes(4.75, [48], 0.2, 0, 0.5),
                Notes(5.5, [46], 0.45, 0.5, 0.5), Notes(6, [43], 1.6, 1, 1)]),
-    FaceSound("Paper Lanterns", .sky, key: 60, bpm: 96,
+    FaceSound(2, "Paper Lanterns", .sky, key: 60, bpm: 96,
               ["osc2.level": -9, "osc2.semis": 19, "osc2.fine": 0, "noise.level": -38, "filter1.cutoff": 2600, "filter1.resonance": 8, "env2.decay": 0.18,
                "env2.sustain": 0, "amp.attack": 0.002, "amp.decay": 1.3, "amp.sustain": 0, "amp.release": 0.9, "delay.mix": 34, "delay.feedback": 46,
                "reverb.mix": 22, "reverb.size": 24, "reverb.decay": 3.2, "master.volume": 0],
@@ -84,7 +99,7 @@ struct FaceSound {
               [Notes(0, [64], 0.3, 0, 0.5), Notes(0.5, [71], 0.3, 0, 0.5), Notes(1, [67], 0.3, 0, 0.5), Notes(1.5, [76], 0.8, 0.8, 0.9),
                Notes(2.5, [74], 0.3, 0, 0.5), Notes(3, [67], 0.3, 0, 0.5), Notes(4, [62], 0.3, 0, 0.5), Notes(4.5, [69], 0.3, 0, 0.5),
                Notes(5, [66], 0.3, 0, 0.5), Notes(5.5, [74], 1.6, 1, 0.5)]),
-    FaceSound("Night Tram", .iris, key: 55, bpm: 120,
+    FaceSound(3, "Night Tram", .iris, key: 55, bpm: 120,
               ["osc1.width": 50, "osc2.level": -4, "osc2.semis": 7, "osc2.fine": 3, "filter1.cutoff": 900, "filter1.resonance": 30, "filter1.drive": 6,
                "lfo1.rate": 4, "lfo2.rate": 0.3, "amp.attack": 0.01, "amp.decay": 0.5, "amp.sustain": 80, "amp.release": 0.4, "chorus.mix": 30,
                "delay.mix": 20, "reverb.mix": 14, "master.volume": -5],
@@ -93,7 +108,7 @@ struct FaceSound {
                way("slide", "lfo1.rate", 2, both: true), way("macro1", "filter1.cutoff", 2), way("macro2", "chorus.mix", 60)],
               [Notes(0, [43, 58, 62], 3.7, 0.9, 0.5), Notes(4, [46, 58, 65], 3.7, 0.4, 0.9), Notes(8, [41, 57, 60], 3.7, 1, 0.2),
                Notes(12, [48, 60, 63], 3.4, 0.2, 0.5)]),
-    FaceSound("Tin Whistler", .sun, key: 67, bpm: 88,
+    FaceSound(4, "Tin Whistler", .sun, key: 67, bpm: 88,
               ["osc2.level": -14, "osc2.semis": 12, "noise.level": -24, "filter1.cutoff": 3200, "filter1.keys": 60, "amp.attack": 0.05, "amp.decay": 0.4,
                "amp.sustain": 85, "amp.release": 0.25, "lfo1.rate": 5.4, "lfo1.fade": 0.5, "reverb.mix": 26, "reverb.size": 14, "reverb.decay": 1.8,
                "master.volume": -3],
@@ -102,7 +117,52 @@ struct FaceSound {
                way("env2", "voice.pitch", -0.8), way("macro1", "noise.level", 20)],
               [Notes(0, [67], 1.4, 0.8, 0.5), Notes(1.5, [69], 0.45, 0, 0.5), Notes(2, [71], 1.9, 1, 0.8), Notes(4, [74], 0.9, 0.3, 0.5),
                Notes(5, [71], 0.9, 0, 0.5), Notes(6, [67], 2.6, 0.9, 0.5)]),
-    FaceSound("Start here", .bone, key: 55, bpm: 100, ["master.volume": 0], [],
+    FaceSound(6, "Quiet Choir", .orchid, key: 57, bpm: 66,
+              ["osc1.morph": 0, "osc1.fine": -5, "osc2.morph": 25, "osc2.fine": 6, "osc2.level": -4, "noise.level": -46, "amp.attack": 0.35, "amp.decay": 1.5,
+               "amp.sustain": 85, "amp.release": 1.1, "lfo1.rate": 4.8, "lfo1.fade": 1.2, "lfo2.rate": 0.13, "chorus.mix": 38, "chorus.voices": 3, "chorus.detune": 9,
+               "reverb.mix": 32, "reverb.size": 38, "reverb.decay": 5, "master.volume": -13],
+              choices: ["osc1.shape": "Voice", "osc2.shape": "Voice"],
+              [way("slide", "osc1.morph", 50), way("slide", "osc2.morph", 45), way("press", "voice.level", 45), way("lfo1", "voice.pitch", 0.18, both: true, by: "press"),
+               way("lfo2", "osc2.morph", 12, both: true), way("dice", "voice.pan", 45, both: true), way("macro1", "osc1.morph", 100), way("macro2", "reverb.mix", 45)],
+              [Notes(0, [45, 57, 64], 3.6, 0.6, 0.9), Notes(4, [41, 57, 65], 3.6, 0.9, 0.3), Notes(8, [48, 55, 64], 3.6, 0.5, 1), Notes(12, [40, 56, 62], 1.8, 0.8, 0.6),
+               Notes(14, [45, 57, 60], 2.4, 1, 0)]),
+    FaceSound(7, "Frost Bell", .sky, key: 72, bpm: 84,
+              ["osc1.morph": 4, "osc2.semis": 12, "osc2.level": -16, "osc2.fine": 4, "filter1.cutoff": 7000, "amp.attack": 0.002, "amp.decay": 2.6, "amp.sustain": 0,
+               "amp.release": 1.8, "env2.attack": 0.001, "env2.decay": 0.9, "env2.sustain": 0, "delay.mix": 16, "delay.feedback": 30, "reverb.mix": 30, "reverb.size": 30,
+               "reverb.decay": 4.2, "master.volume": 0],
+              choices: ["osc1.shape": "Glass", "osc2.shape": "Sine", "filter1.type": "Low 12", "delay.note": "1/4 dotted", "delay.way": "Ping-pong"],
+              [way("env2", "osc1.morph", 34, by: "strike"), way("press", "osc1.morph", 30), way("slide", "filter1.cutoff", 1.5, both: true),
+               way("key", "osc1.morph", -14, both: true), way("dice", "voice.pan", 60, both: true), way("macro1", "osc1.morph", 60), way("macro2", "delay.mix", 50)],
+              [Notes(0, [60, 67], 1.4, 0, 0.5), Notes(1.5, [74], 0.4, 0, 0.5), Notes(2, [79], 1.8, 0.8, 0.5), Notes(4, [57, 64], 1.4, 0, 0.5), Notes(5.5, [72], 0.4, 0, 0.5),
+               Notes(6, [76], 1.8, 1, 0.8), Notes(8, [53, 60, 69], 3, 0.4, 0.5)]),
+    FaceSound(8, "Torn Silk", .sun, key: 60, bpm: 112,
+              ["osc1.morph": 16, "osc2.level": -9, "osc2.semis": -12, "osc2.fine": 4, "filter1.cutoff": 5200, "filter1.resonance": 12, "filter1.drive": 5, "env2.attack": 0.004,
+               "env2.decay": 0.7, "env2.sustain": 25, "amp.attack": 0.006, "amp.decay": 0.6, "amp.sustain": 80, "amp.release": 0.22, "lfo1.rate": 5.2, "lfo1.fade": 0.4,
+               "play.voices": 1, "delay.mix": 22, "delay.feedback": 34, "reverb.mix": 12, "master.volume": 0],
+              choices: ["osc1.shape": "Sync", "osc2.shape": "Saw", "filter1.type": "Low 12", "delay.note": "1/8 dotted"],
+              [way("env2", "osc1.morph", 34), way("press", "osc1.morph", 48), way("slide", "filter1.cutoff", 1.5, both: true), way("lfo1", "voice.pitch", 0.3, both: true, by: "press"),
+               way("macro1", "osc1.morph", 80), way("macro2", "filter1.drive", 18)],
+              [Notes(0, [48], 1.4, 0.7, 0.5), Notes(1.5, [55], 0.45, 0, 0.5), Notes(2, [58], 1.4, 0.9, 0.7), Notes(3.5, [60], 0.45, 0.2, 0.5), Notes(4, [63], 0.9, 0.5, 0.5),
+               Notes(5, [62], 0.45, 0, 0.5), Notes(5.5, [58], 0.45, 0, 0.5), Notes(6, [60], 2.4, 1, 0.9)]),
+    FaceSound(9, "Bent Iron", .iris, key: 40, bpm: 90,
+              ["osc1.morph": 10, "osc2.morph": 0, "osc2.semis": 12, "osc2.level": -14, "osc2.fine": 5, "sub.level": -10, "filter1.cutoff": 1500, "filter1.resonance": 16,
+               "filter1.drive": 8, "filter1.keys": 50, "env2.attack": 0.002, "env2.decay": 0.45, "env2.sustain": 10, "amp.attack": 0.003, "amp.decay": 1.2, "amp.sustain": 55,
+               "amp.release": 0.16, "lfo1.rate": 0.6, "reverb.mix": 10, "reverb.size": 12, "reverb.decay": 1.4, "master.volume": 3],
+              choices: ["osc1.shape": "Fold", "osc2.shape": "Fold", "filter1.type": "Low 24", "lfo1.start": "Free"],
+              [way("env2", "osc1.morph", 26, by: "strike"), way("press", "osc1.morph", 45), way("slide", "osc2.morph", 60), way("lfo1", "osc1.morph", 5, both: true),
+               way("env2", "filter1.cutoff", 1.4), way("macro1", "osc1.morph", 70), way("macro2", "filter1.resonance", 40)],
+              [Notes(0, [33], 0.9, 0.2, 0.5), Notes(1, [33], 0.2, 0, 0.5), Notes(1.5, [40], 0.45, 0.4, 0.5), Notes(2, [43], 1.4, 1, 0.5), Notes(3.5, [38], 0.4, 0, 0.5),
+               Notes(4, [36], 0.9, 0.3, 0.9), Notes(5, [36], 0.2, 0, 0.5), Notes(5.5, [45], 0.45, 0.5, 1), Notes(6, [40], 1.9, 1, 1)]),
+    FaceSound(10, "Tiny Chapel", .bone, key: 55, bpm: 76,
+              ["osc1.morph": 32, "osc2.morph": 10, "osc2.semis": 12, "osc2.level": -12, "osc2.fine": 3, "noise.level": -52, "amp.attack": 0.03, "amp.decay": 0.2, "amp.sustain": 100,
+               "amp.release": 0.18, "amp.strike": 10, "lfo1.rate": 5.8, "chorus.mix": 28, "chorus.voices": 2, "chorus.detune": 7, "reverb.mix": 28, "reverb.size": 26,
+               "reverb.decay": 3.6, "master.volume": -13],
+              choices: ["osc1.shape": "Organ", "osc2.shape": "Organ"],
+              [way("slide", "osc1.morph", 60), way("press", "osc2.morph", 80), way("lfo1", "voice.level", 14, both: true, by: "press"), way("macro1", "osc1.morph", 68),
+               way("macro2", "reverb.mix", 45)],
+              [Notes(0, [43, 55, 62], 1.9, 0, 0.5), Notes(2, [45, 57, 60], 1.9, 0, 0.5), Notes(4, [47, 55, 62], 1.9, 0.3, 0.7), Notes(6, [48, 55, 64], 1.9, 0.6, 1),
+               Notes(8, [43, 59, 62, 67], 3.6, 1, 1)]),
+    FaceSound(5, "Start here", .bone, key: 55, bpm: 100, ["master.volume": 0], [],
               [Notes(0, [48], 0.9, 0, 0.5), Notes(1, [55], 0.9, 0, 0.5), Notes(2, [60], 0.9, 0, 0.5), Notes(3, [64], 1.9, 0, 0.5)])
   ]
 }

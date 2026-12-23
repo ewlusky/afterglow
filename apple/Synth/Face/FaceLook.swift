@@ -61,6 +61,11 @@ struct FaceLook {
   /// Our own sounds, and what they have in common. Worked out once, when first asked for: half a second.
   static let ours: [[Float]] = FaceSound.all.map { FaceLook($0.patch.values, $0.patch.routes, key: $0.key).made()?.plain ?? [Float](repeating: 0, count: SoundPicture.count) }
   static let common = SoundPicture.mean(of: ours.compactMap { SoundPicture($0) })
+  /// As small as it stands in the list of sounds.
+  static func small(_ s: FaceSound) -> [SoundPicture.Dot] {
+    let made = zip(FaceSound.all, ours).first { $0.0.patch == s.patch }?.1 ?? FaceLook(s.patch.values, s.patch.routes, key: s.key).made()?.plain
+    return made.map { dots($0, rings: 9) } ?? []
+  }
 
   /// As dots. What every sound has is turned down, so that what is this one's stands out.
   static func dots(_ ink: [Float], rings: Int = 13) -> [SoundPicture.Dot] {

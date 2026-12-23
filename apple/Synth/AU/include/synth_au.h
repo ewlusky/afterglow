@@ -26,6 +26,16 @@ typedef struct synth_au {
    that does not say has 120 beats a minute. */
 void synth_au_context(synth_au *k, AUHostMusicalContextBlock _Nullable block);
 
+/* An instrument of the app's own: whose notes they are (synthcore.h: hands). What a connection of Core MIDI's is given, so it
+   stays where it is as long as anything may still come of that connection. */
+typedef struct synth_au_hand {
+  synth *s;
+  int32_t hand;
+} synth_au_hand;
+/* Core MIDI's thread, several at once if it likes: what an instrument sent is said to the synth, to be heard from its next
+   render on. The port is one of MIDI 1.0's: Core MIDI itself makes that of what an instrument of MIDI 2.0 sends. */
+void synth_au_hear(const synth_au_hand *who, const MIDIEventList *list);
+
 /* The audio thread. Every event of the host's list (notes and controllers, old MIDI or an event list; a parameter, at
    once or on its way) is heard on its own frame; the tempo is asked for once, at the start. Stereo, 32-bit float, not interleaved. */
 OSStatus synth_au_render(const synth_au *k, const AudioTimeStamp *ts, uint32_t frames, AudioBufferList *out,

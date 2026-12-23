@@ -393,6 +393,173 @@ static void mpe(void)
   synth_free(s);
 }
 
+/* two controllers at once, and the screen: each a hand of its own */
+static int voices(synth *s) { synth_stats st; synth_render(s, L, R, RATE); synth_stats_read(s, &st); return st.voices; }
+static void hands(void)
+{
+  happening h[400];
+  dice = 77;
+  const int frames = 6000;
+  synth *a = fresh(), *b = fresh();
+  int same = 1;
+  const int n = make_up(h, 400, frames);
+  static float L2[6000], R2[6000];
+  for (int i = 0, at = 0; i <= n; i++) {
+    const int to = i < n ? h[i].at : frames;
+    synth_render(a, L + at, R + at, to - at);
+    synth_render(b, L2 + at, R2 + at, to - at);
+    at = to;
+    if (i == n) break;
+    happen(a, &h[i]);
+    if (h[i].kind == 0) synth_midi_from(b, 9, h[i].a, h[i].b, h[i].c); else happen(b, &h[i]);
+  }
+  same = !memcmp(L, L2, frames * sizeof *L) && !memcmp(R, R2, frames * sizeof *R) && loudest(L, frames) > 0.001f;
+  ok(same, "what one hand plays, any other hand plays the same, to the last bit");
+  synth_free(a); synth_free(b);
+
+  synth *s = plain();
+  synth_set(s, SYNTH_AMP_RELEASE, 0.01f);
+  synth_midi_from(s, 1, 0x91, 69, 100);
+  synth_midi_from(s, 2, 0xE1, 0x7F, 0x7F); synth_midi_from(s, 0, 0xE1, 0, 0); synth_midi_from(s, 2, 0xE0, 0x7F, 0x7F);
+  const double alone = pitch(s);
+  synth_midi_from(s, 1, 0xE0, 0x7F, 0x7F);
+  ok(near(alone, 69, 0.001) && near(pitch(s), 71, 0.001), "a finger's and a keyboard's bend are their own hand's: another's on the same channel moves nothing");
+  synth_midi_from(s, 2, 0x81, 69, 0); synth_midi_from(s, 2, 0xB0, 123, 0);
+  const int stays = voices(s);
+  synth_midi_from(s, 1, 0xB0, 123, 0);
+  ok(stays == 1 && voices(s) == 0, "another hand's lift, or its \"all notes off\", leaves the note; its own ends it");
+  synth_midi_from(s, 3, 0xB0, 64, 127);
+  synth_midi_from(s, 1, 0x92, 60, 100); synth_midi_from(s, 1, 0x82, 60, 0);
+  const int kept = voices(s);
+  synth_midi_from(s, 1, 0xB0, 64, 127); synth_midi_from(s, 3, 0xB0, 64, 0);
+  const int still = voices(s);
+  synth_midi_from(s, 1, 0xB0, 121, 0);
+  ok(kept == 1 && still == 1 && voices(s) == 0, "any hand's pedal keeps the notes of all, until the last one is up (\"reset all controllers\" lifts it too)");
+  synth_midi_from(s, 1, 0x92, 60, 100);
+  synth_midi_from(s, 2, 0xB0, 101, 0); synth_midi_from(s, 2, 0xB0, 100, 6); synth_midi_from(s, 2, 0xB0, 6, 0);
+  const int on = voices(s);
+  synth_midi_from(s, 2, 0x95, 69, 100); synth_midi_from(s, 1, 0xB0, 123, 0); synth_midi_from(s, 2, 0xE5, 0x7F, 0x7F);
+  ok(on == 1 && near(pitch(s), 71, 0.001), "one hand without fingers (RPN 6 says 0) stops nothing of the others', and is a keyboard");
+  synth_midi_from(s, 2, 0xB0, 64, 127); synth_midi_from(s, 1, 0x91, 60, 100); synth_midi_from(s, 1, 0x81, 60, 0);
+  synth_midi_from(s, 2, 0xB5, 120, 0);
+  ok(voices(s) == 0, "whose pedal is its channel's alone, and whose \"all sound off\" too");
+  synth_free(s);
+
+  s = plain();                                    /* (the wheel opens the level of the note) */
+  synth_set(s, SYNTH_OSC1_LEVEL, -60);
+  synth_route_set(s, 0, (synth_route){ SYNTH_FROM_WHEEL, 0, SYNTH_TO_OSC1_LEVEL, 1, 1, 48 });
+  synth_midi_from(s, 1, 0x91, 69, 100);
+  synth_render(s, L, R, RATE / 2);
+  const float low = loudest(L + RATE / 4, RATE / 4);
+  synth_midi_from(s, 15, 0xB0, 1, 127);
+  synth_render(s, L, R, RATE / 2);
+  const float high = loudest(L + RATE / 4, RATE / 4);
+  synth_midi_from(s, 2, 0xB3, 1, 0);              /* (a finger's channel has none) */
+  synth_render(s, L, R, RATE / 2);
+  const float same_high = loudest(L + RATE / 4, RATE / 4);
+  synth_midi_from(s, 1, 0xB0, 1, 0);
+  synth_render(s, L, R, RATE / 2);
+  const float back = loudest(L + RATE / 4, RATE / 4);
+  ok(high > 0.1f && low < 0.001f && same_high > 0.99f * high && back < 0.001f, "the wheel is one for all: the screen's moves a keyboard's note, and the keyboard's own turns it back");
+  synth_midi_from(s, 99, 0x91, 60, 100); synth_note_on(s, 256, 60, 1); synth_note_on(s, -1, 60, 1); synth_bend(s, 256, 1); synth_control(s, 256, 64, 127);
+  synth_free(s);
+  puts("ok   a hand or a channel nobody has does no harm");
+
+  s = plain();                                    /* (an instrument is unplugged while it is played, and another gets its number) */
+  synth_set(s, SYNTH_AMP_RELEASE, 0.01f);
+  synth_midi_from(s, 15, 0xB0, 1, 127);
+  synth_midi_from(s, 1, 0x91, 60, 100); synth_midi_from(s, 1, 0xB0, 64, 127); synth_midi_from(s, 1, 0x92, 64, 100); synth_midi_from(s, 1, 0x82, 64, 0);
+  synth_midi_from(s, 2, 0x91, 67, 100);
+  synth_midi_from(s, 1, 0xE0, 0x7F, 0x7F);
+  const int three = voices(s);
+  synth_midi_from(s, 1, 0xFF, 0, 0);
+  const int one = voices(s);
+  synth_midi_from(s, 2, 0xFF, 0, 0);
+  ok(three == 3 && one == 1 && voices(s) == 0, "a hand that is handed over lets go of what its fingers and its pedal held, and of nobody else's");
+  synth_midi_from(s, 1, 0x90, 69, 100);
+  const double fresh_one = pitch(s);
+  synth_midi_from(s, 1, 0xFF, 0, 0);
+  synth_midi_from(s, 1, 0xB0, 101, 0); synth_midi_from(s, 1, 0xB0, 100, 6); synth_midi_from(s, 1, 0xB0, 6, 0);
+  synth_midi_from(s, 1, 0xB5, 64, 127); synth_midi_from(s, 15, 0xB0, 1, 127);
+  synth_midi_from(s, 1, 0xFF, 0, 0);
+  synth_midi_from(s, 1, 0x95, 69, 100); synth_midi_from(s, 1, 0xE0, 0x7F, 0x7F);
+  synth_played p;
+  ok(near(fresh_one, 69, 0.001) && near(pitch(s), 71, 0.001), "and it begins as a new one: not bent, with fingers again");
+  synth_midi_from(s, 1, 0x85, 69, 0);
+  ok(voices(s) == 0, "and with no pedal down");
+  synth_played_read(s, &p);
+  ok(p.wheel == 1, "the wheel stays where it was turned to last, by whomever");
+  synth_free(s);
+}
+
+/* what a screen is told of the hands */
+static int down_on(const synth_played *p) { int n = 0; for (int k = 0; k < 128; k++) n += p->keys[k >> 5] >> (k & 31) & 1; return n; }
+static int is_down(const synth_played *p, int k) { return p->keys[k >> 5] >> (k & 31) & 1; }
+static void played(void)
+{
+  synth *s = plain();
+  synth_played p;
+  synth_played_read(s, &p);
+  ok(p.key == -1 && !down_on(&p) && p.wheel == 0, "before the first note nothing is played");
+  synth_midi_from(s, 1, 0x91, 60, 127); synth_midi_from(s, 4, 0x91, 127, 64); synth_midi_from(s, 4, 0xD1, 127, 0); synth_midi_from(s, 4, 0xB1, 74, 0);
+  synth_midi_from(s, 4, 0xE1, 0, 0); synth_midi_from(s, 1, 0xD1, 10, 0); synth_midi_from(s, 15, 0xB0, 1, 127);
+  synth_render(s, L, R, 64);
+  synth_played_read(s, &p);
+  ok(down_on(&p) == 2 && is_down(&p, 60) && is_down(&p, 127) && p.key == 127 && p.press == 1 && p.slide == 0 && near(p.bend, -48, 0.001) && p.strike > 0.3f && p.strike < 0.7f && p.wheel == 1,
+     "the keys of every hand are seen, and the finger that came last: its press, slide and bend");
+  synth_midi_from(s, 4, 0x81, 127, 0);
+  synth_render(s, L, R, 64);
+  synth_played_read(s, &p);
+  ok(down_on(&p) == 1 && p.key == 60 && near(p.press, 10 / 127.0, 1e-6) && p.bend == 0, "lifted, the one before it is the last again");
+  synth_midi_from(s, 1, 0xB0, 64, 127); synth_midi_from(s, 1, 0x81, 60, 0);
+  synth_render(s, L, R, 64);
+  synth_played_read(s, &p);
+  const int kept = down_on(&p) == 1 && is_down(&p, 60);
+  synth_midi_from(s, 1, 0xB0, 64, 0);
+  synth_render(s, L, R, 64);
+  synth_played_read(s, &p);
+  ok(kept && !down_on(&p) && p.key == 60, "a key the pedal keeps is still down, and up when the pedal is");
+  synth_free(s);
+}
+
+/* what other threads say */
+static void saying(void)
+{
+  synth *a = plain(), *b = plain();
+  static float L2[4096], R2[4096];
+  int same = 1;
+  for (int k = 0; k < 40; k++) {
+    const int m[4][3] = { { 0x91 + k % 5, 50 + k, 90 }, { 0xE1 + k % 5, 0, 60 + k }, { 0xD1 + k % 5, k * 3, 0 }, { 0x81 + k % 5, 46 + k, 10 } };
+    for (int i = 0; i < 4; i++) { synth_midi_from(a, k % 3, m[i][0], m[i][1], m[i][2]); same &= synth_say(b, k % 3, m[i][0], m[i][1], m[i][2]); }
+    same &= synth_unheard(b) == 4;
+    synth_render(a, L, R, 100 + k); synth_render(b, L2, R2, 100 + k);
+    same &= synth_unheard(b) == 0 && !memcmp(L, L2, (size_t)(100 + k) * sizeof *L);
+  }
+  ok(same && loudest(L, 100) > 0.001f, "what is said from outside is heard from the next render's first frame, in its order, to the last bit");
+  synth_free(a); synth_free(b);
+
+  synth *s = plain();
+  int in = 0;
+  for (int i = 0; i < 3000; i++) in += synth_say(s, 1, 0xD1, i, 0);
+  const int full = in == 1024 && synth_unheard(s) == 1024 && !synth_say(s, 1, 0x91, 60, 100);
+  synth_render(s, L, R, 64);
+  ok(full && synth_unheard(s) == 0 && synth_say(s, 1, 0x91, 60, 100), "where nothing renders a thousand wait and no more; once heard, there is room again");
+  synth_hush(s);
+  synth_say(s, 1, 0x91, 72, 100);
+  synth_render(s, L, R, 2048);
+  synth_stats st;
+  synth_stats_read(s, &st);
+  ok(st.notes == 1 && st.voices == 1 && near(pitch(s), 72, 0.001), "a hush forgets what was said before it and not what is said after");
+  ok(!synth_say(s, 0, 0xF8, 0, 0) && !synth_say(s, 0, 0x40, 0, 0), "a clock's tick and what is no message are not taken");
+  synth_hush(s); synth_render(s, L, R, 64);
+  synth_say(s, 7, 0x91, 60, 100); synth_say(s, 7, 0xFF, 0, 0);
+  synth_render(s, L, R, 64);
+  synth_played p;
+  synth_played_read(s, &p);
+  ok(p.key == 72 && !down_on(&p), "but that a hand is handed over is");
+  synth_free(s);
+}
+
 /* a host stops, jumps and starts: what it says next may stand on the very next frame */
 static void starting(void)
 {
@@ -552,6 +719,8 @@ static uint64_t piece_with(int i, float v)
   synth_set(s, SYNTH_CHORUS_MIX, 40); synth_set(s, SYNTH_DELAY_MIX, 40); synth_set(s, SYNTH_REVERB_MIX, 40);
   synth_tempo(s, 960);
   if (i >= 0) synth_set(s, ID(i), v);
+  if (i >= 0 && ID(i) == SYNTH_OSC1_MORPH) synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_GLASS);
+  if (i >= 0 && ID(i) == SYNTH_OSC2_MORPH) synth_set(s, SYNTH_OSC2_SHAPE, SYNTH_OSC2_SHAPE_VOICE);
   if (i >= 0 && ID(i) == SYNTH_DELAY_TIME) synth_set(s, SYNTH_DELAY_NOTE, SYNTH_DELAY_NOTE_FREE);     /* (which no other echo keeps to) */
   synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
   for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
@@ -563,12 +732,11 @@ static uint64_t piece_with(int i, float v)
 static void heard(void)
 {
   int all = 1, moved = 1;
-  const uint64_t as_it_starts = piece_with(-1, 0);
   for (int i = 0; i < SYNTH_PARAMS; i++) {
     const synth_param *p = synth_param_at(i);
     const float to[3] = { p->min, p->max, synth_param_turn(i, 0.5f) };      /* (a phase of 100 % is one of 0 %) */
-    int differs = 0;
-    for (int k = 0; k < 3; k++) differs |= piece_with(i, to[k]) != as_it_starts;
+    const uint64_t low = piece_with(i, to[0]);
+    const int differs = piece_with(i, to[1]) != low || piece_with(i, to[2]) != low;
     if (!differs) { all = 0; printf("     %s changes nothing\n", p->key); }
     uint64_t of[32] = { 0 };
     if (p->kind == SYNTH_KIND_ENUM) for (int a = 0; a < p->choices && a < 32; a++) {
@@ -664,7 +832,7 @@ static void *turns(void *p)
 {
   synth *s = p;
   unsigned k = 0;
-  while (!atomic_load(&stop)) { synth_set(s, SYNTH_MASTER_VOLUME, (float)(k++ % 60) - 60); synth_stats st; if (!(k % 64)) synth_stats_read(s, &st); (void)synth_get(s, SYNTH_AMP_ATTACK); if (!(k % 5000)) synth_hush(s); }
+  while (!atomic_load(&stop)) { synth_set(s, SYNTH_MASTER_VOLUME, (float)(k++ % 60) - 60); synth_stats st; if (!(k % 64)) synth_stats_read(s, &st); (void)synth_get(s, SYNTH_AMP_ATTACK); synth_say(s, 3, 0x91 + k % 7, k % 128, k & 64); if (!(k % 5000)) synth_hush(s); }
   return 0;
 }
 /* two patches, one at the bottom of every range and one at the top: a run of them without a breath, so that the audio
@@ -686,8 +854,74 @@ static void *patches(void *p)
   }
   return 0;
 }
+/* a screen and Core MIDI, both at it at once: each plays its own hand, the key says how many notes it has struck */
+static _Atomic int said_by[2];
+static void *player(void *p)
+{
+  static _Atomic int who;
+  synth *s = p;
+  const int me = atomic_fetch_add(&who, 1);
+  for (int k = 0; !atomic_load(&stop); k++) {
+    while (!synth_say(s, 1 + me, 0xB1, 100, k & 127)) if (atomic_load(&stop)) return 0; else sched_yield();
+    atomic_store(&said_by[me], k + 1);
+    if (!(k % 50)) sched_yield();
+  }
+  return 0;
+}
+static int saying_threads(void)
+{
+  synth *s = fresh();
+  pthread_t t[2];
+  for (int i = 0; i < 2; i++) pthread_create(&t[i], 0, player, s);
+  long heard[2] = { 0, 0 }, wrong = 0;
+  int last[2] = { 127, 127 };
+  while (heard[0] < 200000 || heard[1] < 200000) {
+    /* (the audio thread's own way of taking them, one by one, to see that each comes once and in its thread's order) */
+    const uint32_t w = synth_next_said(s);
+    if (!w) { sched_yield(); continue; }
+    const int me = (int)(w >> 24) - 1, k = (int)(w & 127);
+    if (me < 0 || me > 1 || (w >> 8 & 0xFFFF) != 0xB164) { wrong++; continue; }
+    wrong += k != ((last[me] + 1) & 127);
+    last[me] = k;
+    heard[me]++;
+  }
+  atomic_store(&stop, 1);
+  for (int i = 0; i < 2; i++) pthread_join(t[i], 0);
+  while (synth_next_said(s)) heard[0]++;
+  ok(!wrong && heard[0] + heard[1] == (long)atomic_load(&said_by[0]) + atomic_load(&said_by[1]), "two threads say 400,000 messages at once: none is lost, doubled, or out of its thread's order");
+  synth_free(s);
+  return fails;
+}
+
+/* two plug-ins opened at once: whichever makes the waves, both have them. (The first synths of this program are these.) */
+static void *opened(void *p)
+{
+  static float x[2][2][9600];
+  static _Atomic int who;
+  const int me = atomic_fetch_add(&who, 1);
+  synth *s = synth_new(48000);
+  if (!s) return 0;
+  synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_VOICE);
+  synth_note_on(s, 1, 57, 1);
+  synth_render(s, x[me][0], x[me][1], 9600);
+  synth_free(s);
+  *(uint64_t *)p = hash(HASH0, x[me][0], x[me][1], 9600);
+  return 0;
+}
+static void opening_threads(void)
+{
+  uint64_t said[2] = { 0, 1 };
+  pthread_t t[2];
+  for (int i = 0; i < 2; i++) pthread_create(&t[i], 0, opened, &said[i]);
+  for (int i = 0; i < 2; i++) pthread_join(t[i], 0);
+  ok(said[0] == said[1], "two threads open the first synths at once, and both have the waves");
+}
+
 static int threads(double secs)
 {
+  opening_threads();
+  saying_threads();
+  atomic_store(&stop, 0);
   synth *s = fresh();
   pthread_t a, b;
   float low[SYNTH_PARAMS];
@@ -730,7 +964,7 @@ int main(int argc, char **argv)
   if (argc > 2 && !strcmp(argv[1], "golden")) return golden(argv[2], argc > 3) != 0;
   if (argc > 2 && !strcmp(argv[1], "threads")) return threads(atof(argv[2])) != 0;
   brief = argc > 1 && !strcmp(argv[1], "brief");
-  maths(); table(); opening(); times(); frames(); cuts(); mpe(); starting(); newest(); stealing(); heard(); wild();
+  maths(); table(); opening(); times(); frames(); cuts(); mpe(); hands(); played(); saying(); starting(); newest(); stealing(); heard(); wild();
   if (fails) printf("%d FAILED\n", fails); else puts("synthtest: all passed");
   return fails != 0;
 }

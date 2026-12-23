@@ -49,9 +49,34 @@ static double ink_from(const float *ink, int band)      /* all of it from this b
   return sum;
 }
 
+/* a wave as it looks, against its formula */
+static void waves(void)
+{
+  float x[256];
+  double far = 0, most = 0, top = 0;
+  synth_picture_wave(SYNTH_OSC1_SHAPE_FOLD, 50, 100, 256, x);                 /* sin(16 sin x), which reaches 1 */
+  for (int i = 0; i < 256; i++) far = fmax(far, fabs(x[i] - sin(16 * sin(6.283185307179586 * (i + 0.5) / 256))));
+  synth_picture_wave(SYNTH_OSC1_SHAPE_GLASS, 50, 40, 256, x);
+  for (int i = 0; i < 256; i++) { const double p = 6.283185307179586 * (i + 0.5) / 256; far = fmax(far, fabs(x[i] - sin(p + 2 * sin(7 * p)))); }
+  synth_picture_wave(SYNTH_OSC1_SHAPE_SYNC, 50, 50, 256, x);                  /* a saw that runs four times */
+  for (int i = 0; i < 256; i++) { const double p = fmod(4 * (i + 0.5) / 256, 1); far = fmax(far, fabs(x[i] - (p < 0.5 ? 2 * p : 2 * p - 2) / (1 - 4 / 256.0))); }
+  synth_picture_wave(SYNTH_OSC1_SHAPE_PULSE, 25, 0, 256, x);
+  for (int i = 0; i < 256; i++) far = fmax(far, fabs(x[i] - (i < 64 ? 1 : -1)));
+  check(far < 0.03, "Fold, Glass, Sync and Pulse look as they do on paper: at most apart", far);
+  for (int shape = 0; shape < synth_param_at(synth_param_find("osc1.shape"))->choices; shape++) for (int m = 0; m <= 100; m += 5) {
+    synth_picture_wave(shape, 5 + 0.9 * m, m, 256, x);
+    double high = 0, sum = 0;
+    for (int i = 0; i < 256; i++) { high = fmax(high, fabs(x[i])); sum += x[i]; }
+    most = fmax(most, fabs(high - 1));
+    if (shape != SYNTH_OSC1_SHAPE_PULSE && shape != SYNTH_OSC1_SHAPE_SYNC) top = fmax(top, fabs(sum / 256));
+  }
+  check(most < 1e-6 && top < 1e-3, "every wave, however far through it, fills its picture and lies about its middle", most);
+}
+
 int main(void)
 {
   const int mid = moment(0.8), end = moment(2.3);
+  waves();
   fresh();
   check(synth_picture(V, R, &H, A), "it is measured", 1);
   check(loudest(A, 0, mid) == band_of(440) && loudest(A, 1, mid) == band_of(440), "a sine of 440 Hz stands in its band, in both ears", loudest(A, 0, mid));

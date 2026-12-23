@@ -9,7 +9,7 @@ import UIKit
 
 final class SynthFaceView: UIView, UITextFieldDelegate {
   let scene: FaceScene
-  private let model: SynthModel
+  let model: SynthModel
   private let still: FacePane
   private let live: FacePane
   /// Only while a card is open: a pane as large as the screen is memory a plug-in has little of.
@@ -19,7 +19,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   private var asked: (card: FaceCard?, sheet: FaceSheet?, mover: String?) = (nil, nil, nil)
   private var watching: [NSObjectProtocol] = []
 
-  init(model: SynthModel) {
+  init(model: SynthModel, find: (() -> Void)? = nil) {
     SynthLetters.open()
     self.model = model
     scene = FaceScene(model)
@@ -32,12 +32,17 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     addSubview(still)
     addSubview(live)
     scene.wake = { [weak self] layer in self?.stale(layer) }
-    scene.type = { [weak self] i in self?.write(i) }
+    scene.type = { [weak self] in self?.write() }
     scene.typed = { [weak self] in self?.field?.text }
     scene.calm = UIAccessibility.isReduceMotionEnabled
     model.changed = { [weak self] in self?.scene.refresh() }
     model.beat = { [weak self] in self?.beat() }
     model.quiet = { [weak self] in self?.scene.leave(now: CACurrentMediaTime()) }
+    model.plugged = { [weak self] in self?.scene.instruments = self?.model.instruments ?? [] }
+    model.come = { [weak self] in self?.scene.load(named: $0) }
+    scene.find = find
+    scene.tick(CACurrentMediaTime())
+    model.plugged()
     watch(UIAccessibility.reduceMotionStatusDidChangeNotification) { $0.scene.calm = UIAccessibility.isReduceMotionEnabled }
     // (the GPU is nobody's in the background, and no finger is on the screen there)
     for gone in [UIApplication.didEnterBackgroundNotification, .NSExtensionHostDidEnterBackground] { watch(gone) { $0.rest() } }
@@ -112,6 +117,8 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     model.changed = {}
     model.beat = {}
     model.quiet = {}
+    model.plugged = {}
+    model.come = nil
   }
 
   /// Now and then while nothing moves: has a note been struck elsewhere, has the line at the top been read long enough?
@@ -153,10 +160,10 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   /// (Someone waits for it. As `.utility` work it stood still for a minute on a simulator that was busy starting up)
   private static let desk = DispatchQueue(label: "synth.picture", qos: .userInitiated)
   private var measuring = false
-  private var offered = false
 
   private func picture() {
-    guard !measuring, let look = scene.look() else { return }
+    guard !measuring else { return }
+    guard let look = scene.look() else { return offer() }
     measuring = true
     SynthFaceView.desk.async { [weak self] in
       let made = look.made().map { (plain: FaceLook.dots($0.plain), with: $0.with.map { FaceLook.dots($0) }) }
@@ -164,17 +171,22 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
         guard let self = self else { return }
         self.measuring = false
         if let made = made { self.scene.took(made) }
-        self.offers()
+        self.offer()
       }
     }
   }
-  /// Those of our own sounds, for the list of them: once, after the first.
-  private func offers() {
-    guard !offered else { return }
-    offered = true
+  /// The sounds in the list, one after the other, once there is nothing else to measure.
+  private func offer() {
+    guard !measuring, let next = scene.unseenSound else { return }
+    measuring = true
     SynthFaceView.desk.async { [weak self] in
-      let ours = FaceLook.ours.map { FaceLook.dots($0, rings: 9) }
-      DispatchQueue.main.async { [weak self] in self?.scene.took(gallery: ours) }
+      let dots = FaceLook.small(next)
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self else { return }
+        self.measuring = false
+        self.scene.took(next, dots)
+        self.picture()
+      }
     }
   }
 
@@ -203,21 +215,23 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     for t in touches { if let n = numbers.removeValue(forKey: ObjectIdentifier(t)) { scene.ended(n, now: t.timestamp, taken: taken) } }
   }
 
-  // MARK: a number is written
+  // MARK: a number is written, or a name
 
-  private func write(_ param: Int) {
-    guard field == nil, let box = scene.layout.box(.field) else { return }
+  private func write() {
+    guard field == nil, let what = scene.writes, let box = scene.layout.box(.field) else { return }
     let f = UITextField(frame: box.rect)
     f.font = SynthLetters.font(20, .semibold)
     f.textColor = Ink.onLight.uiColor
     f.tintColor = Ink.onLight.uiColor
-    f.text = scene.written(param)
-    f.keyboardType = .numbersAndPunctuation
+    f.text = what.text
+    f.keyboardType = what.number ? .numbersAndPunctuation : .default
+    f.autocapitalizationType = what.number ? .none : .words
     f.returnKeyType = .done
     f.autocorrectionType = .no
     f.spellCheckingType = .no
-    f.accessibilityLabel = FaceWords.full(param)
+    f.accessibilityLabel = what.label
     f.delegate = self
+    f.addAction(UIAction { [weak self, weak f] _ in if !what.number { self?.scene.wrote(f?.text ?? "") } }, for: .editingChanged)
     addSubview(f)
     field = f
     scene.typing = true
@@ -237,7 +251,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   /// The keyboard was put away by its own key: what is written counts.
   func textFieldDidEndEditing(_ f: UITextField) {
     guard f === field, scene.typing else { return }
-    scene.exact(f.text ?? "")
+    scene.put(f.text ?? "")
     scene.typing = false
   }
 

@@ -29,15 +29,22 @@ final class FaceScene {
   private(set) var words = ""
   /// A number is being written on the card: the device's own field stands there, and its keys are out.
   var typing = false { didSet { if typing != oldValue { wake(.card) } } }
-  var type: (_ param: Int) -> Void = { _ in }
+  var type: () -> Void = {}
   /// What stands in that field.
   var typed: () -> String? = { nil }
+  /// The name that is being written for a sound.
+  private(set) var naming = ""
   private var wordsEnd = Double.infinity
+  /// What the button for instruments does; without it there is none.
+  var find: (() -> Void)? { didSet { redo() } }
+  /// The instruments that play the synth, by name.
+  var instruments: [String] = [] { didSet { plugged(oldValue) } }
 
   // the sound's picture
   private(set) var dots: [SoundPicture.Dot] = []
   private(set) var more: [SoundPicture.Dot]?
-  private(set) var gallery: [[SoundPicture.Dot]] = []
+  /// Those of the sounds in the list, by name, and of what each was made.
+  private(set) var gallery: [String: (of: SynthPatch, dots: [SoundPicture.Dot])] = [:]
   /// The picture is not that of the sound any more.
   private(set) var unseen = true
 
@@ -47,6 +54,8 @@ final class FaceScene {
   private(set) var freed = -100.0
   private var count: UInt64 = 0
   private(set) var sounding = false
+  /// The wheel as it was heard last.
+  private var wheel = 0.0
 
   init(_ synth: FaceSynth) {
     self.synth = synth
@@ -63,14 +72,16 @@ final class FaceScene {
   private var rolled: [FaceRoll: Double] = [:]
   private var made: FaceLayout?
 
-  var ink: FaceInk { FaceInk(FaceSound.ink(of: synth.name)) }
+  var ink: FaceInk { FaceInk(sound?.ink ?? FaceSound.ink(of: synth.name)) }
 
   /// The routes the list shows: all, or those of the mover that is chosen.
   var listed: [Int] { synth.routes.indices.filter { synth.routes[$0] != nil && (mover == nil || synth.routes[$0]!.from == mover!.source) } }
 
   var layout: FaceLayout {
     if let l = made { return l }
-    var pose = FacePose(mover: mover, sheet: sheet, card: card, routes: listed, name: synth.name, rolled: rolled), l = FaceLayout(screen, pose)
+    var pose = FacePose(mover: mover, sheet: sheet, card: card, routes: listed, name: synth.name, changed: changed, yours: yours, own: own != nil,
+                        finds: find != nil, rolled: rolled)
+    var l = FaceLayout(screen, pose)
     // (a list that has become shorter, a window that has become larger)
     let kept = rolled.filter { r, at in l.rooms[r].map { at <= $0.most + 0.01 } ?? true }
     if kept.count != rolled.count {
@@ -112,6 +123,17 @@ final class FaceScene {
     say(d == 0 ? "\(m.name) leaves \(FaceWords.what(to)) alone." : "\(m.name) moves \(FaceWords.what(to)) by \(to.text(Float(d))).", stay: true)
   }
 
+  /// An instrument has come, or one has gone.
+  private func plugged(_ before: [String]) {
+    let new = instruments.filter { !before.contains($0) }, gone = before.filter { !instruments.contains($0) }
+    if !new.isEmpty {
+      say("\(FaceWords.list(new)) \(new.count == 1 ? "is" : "are") connected. Play \(new.count == 1 ? "it" : "them").")
+    } else if !gone.isEmpty {
+      say("\(FaceWords.list(gone)) \(gone.count == 1 ? "is" : "are") gone.")
+    }
+    wake(.still)
+  }
+
   // MARK: what is open
 
   func choose(_ m: FaceMover?) {
@@ -145,19 +167,97 @@ final class FaceScene {
 
   func open(_ c: FaceCard?) {
     guard card != c else { return }
+    if c == .sounds {
+      synth.shelf.look()                             // (a file may have come or gone)
+      rolling[.sounds] = nil
+      rolled[.sounds] = nil
+    }
     card = c
     typing = false
     redo()
+    // (the one that plays is to be seen in a long list)
+    if c == .sounds, let at = layout.box(.offer(number)), let room = layout.rooms[.sounds], room.most > 0, at.bottom > room.box.bottom {
+      rolled[.sounds] = min(at.midY - room.box.midY, room.most)
+      redo()
+    }
+  }
+
+  // MARK: the list of sounds
+
+  private var list: (version: Int, all: [FaceSound]) = (-1, [])
+  /// The person's own, then ours.
+  var sounds: [FaceSound] {
+    let v = synth.shelf.version
+    if v != list.version { list = (v, synth.shelf.sounds.map(FaceSound.init(own:)) + FaceSound.all) }
+    return list.all
+  }
+  var yours: Int { sounds.count - FaceSound.all.count }
+  /// Which of them it is; one that a host has brought stands before the first.
+  var number: Int { sounds.firstIndex { $0.name == synth.name } ?? -1 }
+  var sound: FaceSound? { sounds.first { $0.name == synth.name } }
+  /// It is one of the person's own.
+  var own: FaceSound? { sounds.prefix(yours).first { $0.name == synth.name } }
+  /// It is not as it was kept, or as it was made. (How far notes bend is not looked at: an instrument sets that itself)
+  var changed: Bool {
+    guard let s = sound?.patch else { return false }
+    let v = synth.values
+    return s.routes.filter { $0 != nil } != synth.routes.filter { $0 != nil } || v.indices.contains { v[$0] != s.values[$0] && !FaceTable.params[$0].key.hasPrefix("play.bend") }
   }
 
   func load(_ i: Int) {
-    let all = FaceSound.all, s = all[((i % all.count) + all.count) % all.count]
+    let all = sounds, s = all[((i % all.count) + all.count) % all.count]
     player.silence()
     edit.once { edit.load(s.patch, tempo: s.bpm) }
     say("\(s.name). Play it, or tap Show me.")
   }
-  /// Which of our own it is; one of nobody's stands before the first.
-  private var number: Int { FaceSound.all.firstIndex { $0.name == synth.name } ?? -1 }
+
+  func load(named name: String) { if let i = sounds.firstIndex(where: { SynthShelf.same($0.name, name) }) { load(i) } }
+
+  private func taken(_ name: String) -> Bool { synth.shelf.taken(name) }
+  /// Asks for a name: its own, or the next one that is free.
+  private func ask() {
+    naming = own?.name ?? (synth.name == SynthPatch().name ? SynthShelf.free("My sound", taken) : SynthShelf.free(SynthShelf.name(synth.name), taken))
+    open(.naming)
+    type()
+  }
+  /// Somebody else's file, or a sound of ours, never gives way to it.
+  var replaces: Bool { synth.shelf.named(SynthShelf.name(naming)) != nil }
+  func wrote(_ s: String) {
+    naming = s
+    wake(.card)
+  }
+
+  /// From now on it stands in the list under this name.
+  private func keep(as written: String) {
+    var name = SynthShelf.name(written)
+    guard !name.isEmpty else { return say("Write a name for it.") }
+    if taken(name), synth.shelf.named(name) == nil { name = SynthShelf.free(name, taken) }
+    var p = SynthPatch(name: name, values: synth.values, routes: synth.routes)
+    p.tempo = synth.tempo
+    p.like = own?.patch.like ?? sound?.name
+    open(nil as FaceCard?)
+    edit.once {
+      do {
+        try edit.shelve(name, p)
+        edit.call(name)
+        say("\(name) is kept. It stands in the list of sounds.")
+      } catch { say("It could not be kept. \(error.localizedDescription)") }
+    }
+  }
+
+  private func remove() {
+    guard let s = own else { return }
+    let at = number
+    player.silence()
+    edit.once {
+      do {
+        try edit.shelve(s.name, nil)
+        let next = sounds[at]                        // (there are always ours after them)
+        edit.load(next.patch, tempo: next.bpm)
+        say("\(s.name) is gone. Undo brings it back.")
+      } catch { say("It could not be taken away. \(error.localizedDescription)") }
+    }
+  }
 
   // MARK: a finger comes, moves and goes
 
@@ -216,12 +316,14 @@ final class FaceScene {
     f.trail = [(now, x, y)]
     if card != nil, f.thing?.card != true {
       // (beside a card: it closes. A second tap on what had opened it only closes it)
-      let opener: FaceItem
+      var opener: FaceItem
       switch card! {
       case .sounds: opener = .button(.name)
-      case .choices(let i): opener = .opens(i)
+      case .choices(let i):
+        opener = .opens(i)
+        if f.thing?.item == .wave(i) { opener = .wave(i) }
       case .by(let place): opener = .by(place)
-      case .exact: opener = .field                   // (nothing there: a second tap on a line means something else)
+      case .exact, .naming: opener = .field          // (nothing there: a second tap on a line means something else)
       }
       open(nil as FaceCard?)
       if f.thing?.item == opener { f.thing = nil }
@@ -466,8 +568,11 @@ final class FaceScene {
     case .effect(let key): open(.one(key))
     case .pick(let i, let c):
       edit.once { edit.set(i, Float(c)) }
-      say("\(FaceTable.params[i].choices[c]). \(FaceWords.help(i))")
-    case .opens(let i): open(.choices(i))
+      say("\(FaceTable.params[i].choices[c]). \(FaceWords.help(i, choice: c))")
+    case .opens(let i), .wave(let i): open(.choices(i))
+    case .step(let i, let up):                       // (round and round)
+      let n = FaceTable.params[i].choices.count
+      tap(.pick(i, (Int(edit.values[i]) + (up ? 1 : n - 1)) % n))
     case .by(let place): open(.by(place))
     case .route(let place): if mover == nil, let r = edit.routes[place] { choose(FaceMover.of(r.from)) }
     case .drop(let place):
@@ -475,7 +580,7 @@ final class FaceScene {
       say("Taken away. Undo brings it back.")
     case .mover(let i): choose(mover?.key == FaceMover.all[i].key ? nil : FaceMover.all[i])
     case .offer(let i): offered(i)
-    case .field: if case .exact(let i) = card { type(i) }
+    case .field: type()
     case .button(let b): push(b)
     default: break
     }
@@ -488,7 +593,7 @@ final class FaceScene {
     case .sounds: load(i)
     case .choices(let p):
       edit.once { edit.set(p, Float(i)) }
-      say("\(FaceWords.full(p)): \(edit.text(p)). \(FaceWords.help(p))")
+      say("\(FaceWords.full(p)): \(edit.text(p)). \(FaceWords.help(p, choice: i))")
     case .by(let place):
       guard let m = mover, var r = edit.routes[place] else { return }
       let who = FaceLayout.partners(m)[i]
@@ -502,11 +607,11 @@ final class FaceScene {
 
   private func push(_ b: FaceButton) {
     if typing {                                      // (a number that is half written counts, whatever is tapped on the card)
-      if b != .start, let s = typed() { exact(s) }
+      if b != .start, let s = typed() { put(s) }
       typing = false
     }
     switch b {
-    case .before: load(number < 0 ? FaceSound.all.count - 1 : number - 1)
+    case .before: load(number < 0 ? sounds.count - 1 : number - 1)
     case .after: load(number + 1)
     case .name: open(.sounds)
     case .undo:
@@ -517,6 +622,9 @@ final class FaceScene {
       guard edit.canRedo else { return say("There is nothing to do again.") }
       edit.redo()
       say("Done again.")
+    case .find:
+      say(instruments.isEmpty ? "An instrument on a cable plays at once. One by Bluetooth is connected here." : "\(FaceWords.list(instruments)) \(instruments.count == 1 ? "plays" : "play") it now.")
+      find?()
     case .done: choose(nil)
     case .more: if let m = mover { open(.one(m.key)) }
     case .close: open(nil as FaceSheet?)
@@ -533,7 +641,9 @@ final class FaceScene {
       edit.once { edit.set(i, FaceTable.params[i].start) }
       tell(i)
       open(nil as FaceCard?)
-    case .set: open(nil as FaceCard?)
+    case .set: if card == .naming { keep(as: naming) } else { open(nil as FaceCard?) }
+    case .keep: ask()
+    case .remove: remove()
     }
     redo()
   }
@@ -554,8 +664,21 @@ final class FaceScene {
     wordsEnd = clock + 3.8
     return true
   }
+  /// What stands in the field is what is meant: a number counts at once, a name when it is kept.
+  func put(_ written: String) { if card == .naming { wrote(written) } else { exact(written) } }
   /// The keys' own "done".
-  func entered(_ written: String) { if exact(written) { open(nil as FaceCard?) } else { say("Write a number.") } }
+  func entered(_ written: String) {
+    if card == .naming { return keep(as: written) }
+    if exact(written) { open(nil as FaceCard?) } else { say("Write a number.") }
+  }
+  /// What the field on the card is for.
+  var writes: (text: String, label: String, number: Bool)? {
+    switch card {
+    case .exact(let i): return (written(i), FaceWords.full(i), true)
+    case .naming: return (naming, "Its name", false)
+    default: return nil
+    }
+  }
   /// The number as it stands on that card: no more places than it has, three at most.
   func written(_ i: Int) -> String {
     var s = String(format: "%.3f", edit.values[i])
@@ -565,6 +688,13 @@ final class FaceScene {
   }
 
   // MARK: notes
+
+  /// What the finger does that came down last, here or on an instrument, and whether it is still there.
+  var hand: (last: FacePlayer.Note, live: Bool) {
+    let all = synth.played
+    if player.notes.isEmpty, let key = all.key, let note = FacePlayer.Note(key, of: all) { return (note, true) }
+    return (player.last, !player.notes.isEmpty)
+  }
 
   private func press(_ id: Int, _ x: Double, _ y: Double) -> Hold {
     guard let box = layout.box(.keys), let key = FaceKeys(box, from: low).at(x, y) else { return .nothing }
@@ -588,7 +718,7 @@ final class FaceScene {
     if player.showing {
       player.stop()
     } else {
-      player.start(FaceSound.named(synth.name) ?? FaceSound.all.last!, now: clock)
+      player.start(sound ?? FaceSound.all.last!, now: clock)
       say(mover.map { "This is \($0.name) at work." } ?? "Listen, and watch what moves.")
     }
     redo()
@@ -666,6 +796,15 @@ final class FaceScene {
       count = n
       if player.notes.isEmpty { struck = now }
     }
+    // (and their wheel, but not against a finger that turns the one here)
+    let turned = synth.played.wheel
+    if turned != wheel {
+      wheel = turned
+      if !fingers.values.contains(where: { f in if case .mover(let i)? = f.thing?.item { return FaceMover.all[i].isWheel } else { return false } }) {
+        player.wheelIs(turned)
+        wake(.live)
+      }
+    }
     let on = !player.notes.isEmpty || synth.voices > 0
     if on != sounding {
       sounding = on
@@ -689,15 +828,17 @@ final class FaceScene {
   func look() -> FaceLook? {
     guard unseen else { return nil }
     unseen = false
-    return FaceLook(synth.values, synth.routes, key: FaceSound.named(synth.name)?.key ?? 60, mover: mover)
+    return FaceLook(synth.values, synth.routes, key: sound?.key ?? 60, mover: mover)
   }
   func took(_ made: (plain: [SoundPicture.Dot], with: [SoundPicture.Dot]?)) {
     dots = made.plain
     more = made.with
     wake(.live)
   }
-  func took(gallery all: [[SoundPicture.Dot]]) {
-    gallery = all
+  /// The next in the list that has no picture yet.
+  var unseenSound: FaceSound? { sounds.first { gallery[$0.name]?.of != $0.patch } }
+  func took(_ s: FaceSound, _ dots: [SoundPicture.Dot]) {
+    gallery[s.name] = (s.patch, dots)
     wake(.card)
   }
 }

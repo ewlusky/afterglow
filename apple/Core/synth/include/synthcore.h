@@ -7,9 +7,10 @@
  *
  * Who may call what:
  *   any thread        synth_set, synth_get, synth_set_all, synth_route_set, synth_route_get, synth_set_patch, synth_hush,
- *                     synth_tail, synth_stats_read, and everything about the tables
- *   the audio thread  synth_midi, synth_note_on .. synth_control, synth_ramp, synth_tempo, synth_render: no lock, no memory
- *                     asked for, no system call
+ *                     synth_tail, synth_stats_read, synth_played_read, synth_say, synth_unheard, and everything about the
+ *                     tables
+ *   the audio thread  synth_midi, synth_midi_from, synth_note_on .. synth_control, synth_ramp, synth_tempo, synth_render:
+ *                     no lock, no memory asked for, no system call
  *   whoever owns it   synth_new, synth_free, synth_set_rate, while nothing renders */
 #ifndef SYNTHCORE_H
 #define SYNTHCORE_H
@@ -106,12 +107,21 @@ void synth_route_set(synth *s, int place, synth_route r);
 synth_route synth_route_get(const synth *s, int place);
 /* a whole patch, its SYNTH_ROUTES routes too, all at once */
 void synth_set_patch(synth *s, const float *values, const synth_route *routes);
-/* every note stops and every echo with it, as a host's reset or a panic button wants it, at the next synth_render */
+/* every note stops and every echo with it, as a host's reset or a panic button wants it, at the next synth_render; what
+   was said before (synth_say) and not heard yet is forgotten */
 void synth_hush(synth *s);
 /* How long it may ring on after the last note is let go, in seconds: until the release, the echoes and the reverb have each
    fallen by 60 dB. SYNTH_TAIL_MOST for echoes that do not end. */
 #define SYNTH_TAIL_MOST 120
 double synth_tail(const synth *s);
+
+/* ---- playing it from another thread ---------------------------------------------------------------------------------
+   A MIDI message from a finger on the screen, or from Core MIDI's thread: several threads may do so at once, none ever
+   waits, and it is heard from the first frame of the next synth_render on. 0: it is none of synth_midi_from's, or a
+   thousand were said already that no synth_render has heard. */
+int synth_say(synth *s, int hand, int status, int d1, int d2);
+/* how many wait. Where nothing renders they would all be heard at once the moment something does: then synth_hush. */
+int synth_unheard(const synth *s);
 
 /* ---- the audio thread ----------------------------------------------------------------------------------------------
    What is called here happens before the next frame that is rendered. A host's event 100 frames into its buffer is
@@ -122,7 +132,14 @@ double synth_tail(const synth *s);
    Fingers and keyboards, by the MPE standard (RP-053): channel 0 is the keyboard, and what it sends moves every note;
    channels 1 to 15 each carry the bend, press and slide of one finger. A controller that says otherwise (RPN 6) is
    believed: with no finger channels, every channel is a keyboard of its own. What a finger does is its note's until it is
-   lifted; what the keyboard's channel does (its bend, the larger of the two presses, the wheel) is every note's. */
+   lifted; what the keyboard's channel does (its bend, the larger of the two presses, the wheel) is every note's.
+
+   Hands: two controllers at once both have a finger on channel 1, and a bend of the one would bend the other's note. So
+   each has sixteen channels of its own: ch is 16 * hand + channel. A host's is hand 0. Bends, presses, slides and who has
+   fingers are each hand's own; the wheel and the pedal are the player's, and with MPE count for every hand. An instrument
+   that is unplugged says no more: 0xFF, MIDI's "system reset", from its hand lets go of all it held, and the hand begins
+   as a new one for whoever has it next. */
+#define SYNTH_HANDS 16
 #define SYNTH_GRID 32
 void synth_note_on(synth *s, int ch, int key, float strike);   /* strike 0..1 */
 void synth_note_off(synth *s, int ch, int key, float lift);
@@ -130,7 +147,8 @@ void synth_bend(synth *s, int ch, float v);                   /* -1..1 of the ch
 void synth_press(synth *s, int ch, float v);                  /* 0..1 */
 void synth_slide(synth *s, int ch, float v);                  /* 0..1 (controller 74) */
 void synth_control(synth *s, int ch, int cc, int v);          /* any other controller, 0..127 */
-void synth_midi(synth *s, int status, int d1, int d2);        /* a MIDI 1.0 message: one of the above */
+void synth_midi(synth *s, int status, int d1, int d2);        /* a MIDI 1.0 message of hand 0: one of the above */
+void synth_midi_from(synth *s, int hand, int status, int d1, int d2);
 /* a host's automation: the parameter goes to v in a straight line over so many frames (0: at once) */
 void synth_ramp(synth *s, uint32_t id, float v, int32_t frames);
 /* the host's tempo in beats a minute, 10 to 1000 (120 until it says so), for echoes that keep time. Where there is no
@@ -148,6 +166,16 @@ typedef struct synth_stats {
   float tempo;                         /* beats a minute, as synth_tempo said last */
 } synth_stats;
 void synth_stats_read(synth *s, synth_stats *out);
+
+/* What all hands do at this moment, whoever they are: a finger on the screen, a host, an instrument that is plugged in. */
+typedef struct synth_played {
+  uint32_t keys[4];                    /* a bit for each key that is held, by a finger or a pedal */
+  int32_t key;                         /* the one struck last of those (once all are let go, what it was); -1: none yet */
+  float strike, press, slide;          /* its finger's, 0 to 1 */
+  float bend;                          /* in semitones */
+  float wheel;                         /* 0 to 1 */
+} synth_played;
+void synth_played_read(const synth *s, synth_played *out);
 
 #if defined(__clang__)
 #pragma clang assume_nonnull end

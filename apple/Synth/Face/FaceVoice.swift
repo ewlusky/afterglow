@@ -24,7 +24,11 @@ extension FaceScene {
       return t.map { let d = edit.depth(m.source, $0); return d == 0 ? "not moved by \(m.name)" : "moved by \($0.text(Float(d)))" } ?? "\(m.name) cannot move this"
     }
     switch item {
-    case .ground, .field, .word(.exact), .word(.range), .word(.unit), .word(.help), .word(.label): return nil
+    case .ground, .word(.exact), .word(.range), .word(.unit), .word(.help), .word(.label): return nil
+    // (while it is written in, the device's own field is what is read out)
+    case .field: return card == .naming && !typing ? Spoken(name: "Its name", value: naming, hint: "Tap to write it") : nil
+    case .word(.yours): return Spoken(name: "Yours", still: true)
+    case .word(.ours): return Spoken(name: "Made for it", still: true)
     case .word(.line): return Spoken(name: words, still: true)
     case .word(.side): return Spoken(name: mover?.name ?? "The sound", still: true)
     case .word(.title): return Spoken(name: sheet?.title ?? "", still: true)
@@ -51,6 +55,8 @@ extension FaceScene {
     case .head(let s): return Spoken(name: s.title, hint: "Opens all its settings")
     case .effect(let g): return Spoken(name: FaceTable.groups(g)[0].group, hint: "Opens all its settings")
     case .pick(let i, let c): return Spoken(name: "\(FaceWords.full(i)): \(FaceTable.params[i].choices[c])", on: Int(edit.values[i]) == c)
+    case .wave(let i): return Spoken(name: FaceWords.full(i), value: edit.text(i), hint: FaceWords.help(i, choice: Int(edit.values[i])), turns: true)
+    case .step(let i, let up): return Spoken(name: "\(FaceWords.full(i)): the \(up ? "next" : "one before")")
     case .opens(let i): return Spoken(name: FaceWords.full(i), value: edit.text(i), hint: FaceWords.help(i))
     case .route(let place):
       guard let r = edit.routes[place] else { return nil }
@@ -59,7 +65,7 @@ extension FaceScene {
     case .by(let place): return Spoken(name: "How much of it", value: edit.routes[place]?.by.map { "as much as \(FaceMover.of($0).name)" } ?? "always")
     case .offer(let i):
       switch card {
-      case .sounds: return Spoken(name: FaceSound.all[i].name, on: FaceSound.all[i].name == edit.synth.name)
+      case .sounds: return Spoken(name: sounds[i].name, on: i == number)
       case .choices(let p): return Spoken(name: FaceTable.params[p].choices[i], on: Int(edit.values[p]) == i)
       case .by(let place):
         let who = FaceLayout.partners(mover)[i]
@@ -74,10 +80,11 @@ extension FaceScene {
     let n = edit.synth.name
     switch b {
     case .before: return Spoken(name: "The sound before")
-    case .name: return Spoken(name: n, hint: "Opens the list of sounds")
+    case .name: return Spoken(name: n, value: changed ? "changed" : "", hint: "Opens the list of sounds")
     case .after: return Spoken(name: "The next sound")
     case .undo: return Spoken(name: "Undo")
     case .redo: return Spoken(name: "Redo")
+    case .find: return Spoken(name: "Instruments", value: instruments.isEmpty ? "none connected" : FaceWords.list(instruments), hint: "Connects one by Bluetooth")
     case .done: return Spoken(name: "Done")
     case .more: return Spoken(name: "All settings of \(mover?.name ?? n)")
     case .show: return Spoken(name: "Show me", hint: "The sound plays itself", on: player.showing)
@@ -88,7 +95,9 @@ extension FaceScene {
     case .less: return Spoken(name: "A little less")
     case .greater: return Spoken(name: "A little more")
     case .start: return Spoken(name: "Start value")
-    case .set: return Spoken(name: "Set")
+    case .set: return Spoken(name: card != .naming ? "Set" : replaces ? "Replace the one of that name" : "Keep")
+    case .keep: return Spoken(name: "Keep this sound", hint: "Asks for a name")
+    case .remove: return Spoken(name: "Remove \(n) from the list")
     }
   }
 
@@ -136,7 +145,7 @@ extension FaceScene {
     }
     switch item {
     case .fader(let i, let own): one(i, FaceTable.target[i], own: own)
-    case .semis(let i): step(i, way)
+    case .semis(let i), .wave(let i): step(i, way)
     case .picture(let p):
       let (x, y) = stands(p)
       if let g = mover == nil || x?.target != nil ? x : y { one(g.param, g.target) }

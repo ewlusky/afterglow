@@ -5,11 +5,13 @@
 #import "synth_au.h"
 #include <Block.h>
 
+/* how many words a Universal MIDI Packet has, by its type */
+static const uint8_t LEN[16] = { 1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4 };
+
 /* Universal MIDI Packets: MIDI 1.0 channel voice messages as they are, MIDI 2.0 ones with all their bits (the unit asks
    for 1.0, a host's list may hold them all the same); everything else is passed over. */
 static void words_in(synth *s, const uint32_t *w, uint32_t n)
 {
-  static const uint8_t LEN[16] = { 1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4 };
   for (uint32_t i = 0; i < n; ) {
     const uint32_t x = w[i], type = x >> 28, len = LEN[type];
     if (i + len > n) break;
@@ -53,6 +55,18 @@ static void event_in(synth *s, const AURenderEvent *e)
     }
   } break;
   default: break;
+  }
+}
+
+void synth_au_hear(const synth_au_hand *who, const MIDIEventList *list)
+{
+  const MIDIEventPacket *p = &list->packet[0];
+  for (uint32_t k = 0; k < list->numPackets; k++) {
+    for (uint32_t i = 0; i < p->wordCount; i += LEN[p->words[i] >> 28]) {
+      const uint32_t x = p->words[i];
+      if (x >> 28 == 2) synth_say(who->s, who->hand, (int)((x >> 16) & 0xFF), (int)((x >> 8) & 0x7F), (int)(x & 0x7F));
+    }
+    p = MIDIEventPacketNext(p);
   }
 }
 

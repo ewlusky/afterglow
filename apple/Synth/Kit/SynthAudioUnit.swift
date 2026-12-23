@@ -45,6 +45,7 @@ public final class SynthAudioUnit: AUAudioUnit {
   private var outputs: AUAudioUnitBusArray!
   private var inputs: AUAudioUnitBusArray!
   private var scratch: UnsafeMutablePointer<Float>?
+  private var watch: NSObjectProtocol?
 
   public override init(componentDescription: AudioComponentDescription, options: AudioComponentInstantiationOptions = []) throws {
     guard let engine = SynthEngine(sampleRate: SynthAudioUnit.format.sampleRate) else {
@@ -59,9 +60,16 @@ public final class SynthAudioUnit: AUAudioUnit {
     outputs = AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [bus])
     inputs = AUAudioUnitBusArray(audioUnit: self, busType: .input, busses: [])
     maximumFramesToRender = 4096
+    // (kept on the plug-in's own screen, or by another one like it: a host shows its list of sounds anew)
+    watch = NotificationCenter.default.addObserver(forName: SynthShelf.turned, object: nil, queue: .main) { [weak self] note in
+      guard let self = self, note.object as? SynthShelf === self.shelf else { return }
+      for key in ["userPresets", "currentPreset"] { self.willChangeValue(forKey: key) }
+      for key in ["currentPreset", "userPresets"] { self.didChangeValue(forKey: key) }
+    }
   }
 
   deinit {
+    if let w = watch { NotificationCenter.default.removeObserver(w) }
     synth_au_context(kernel, nil)
     kernel.deinitialize(count: 1)
     kernel.deallocate()
@@ -138,10 +146,19 @@ public final class SynthAudioUnit: AUAudioUnit {
   public var patch: SynthPatch {
     get { SynthPatch(name: patchName, values: engine.values, routes: engine.routes) }
     set {
+      willChangeValue(forKey: "currentPreset")       // (a host shows which one it is)
       patchName = newValue.name
+      didChangeValue(forKey: "currentPreset")
       engine.play(newValue)
       for p in SynthParam.all { tree.parameter(withAddress: AUParameterAddress(p.id))?.value = newValue.values[p.index] }
     }
+  }
+
+  /// It is kept under another name from now on.
+  func call(_ name: String) {
+    for key in ["allParameterValues", "currentPreset"] { willChangeValue(forKey: key) }
+    patchName = name
+    for key in ["currentPreset", "allParameterValues"] { didChangeValue(forKey: key) }
   }
 
   /// A route by hand. The routes are part of the patch and no parameters: what a host can automate is the four macros. It is
@@ -165,6 +182,62 @@ public final class SynthAudioUnit: AUAudioUnit {
       super.fullState = newValue
       if let data = newValue?[SynthAudioUnit.stateKey] as? Data, let kept = try? SynthPatch(data: data) { patch = kept }
     }
+  }
+
+  // MARK: the host's list of sounds
+
+  /// The person's own sounds, here the plug-in's, in the app the app's.
+  var shelf = SynthShelf.own
+
+  /// Ours, by their places.
+  public override var factoryPresets: [AUAudioUnitPreset]? { FaceSound.all.map { SynthAudioUnit.preset($0.name, $0.number) } }
+  public override var supportsUserPresets: Bool { true }
+  /// Theirs, by numbers below 0 that a name keeps.
+  public override var userPresets: [AUAudioUnitPreset] {
+    shelf.look()
+    return shelf.sounds.map { SynthAudioUnit.preset($0.name, SynthAudioUnit.number($0.name)) }
+  }
+  private static func preset(_ name: String, _ number: Int) -> AUAudioUnitPreset {
+    let p = AUAudioUnitPreset()
+    (p.name, p.number) = (name, number)
+    return p
+  }
+  private static func number(_ name: String) -> Int { -1 - Int(name.lowercased().utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 } >> 2) }
+  private func patch(of p: AUAudioUnitPreset) -> SynthPatch? {
+    if p.number >= 0 { return FaceSound.all.first { $0.number == p.number }?.patch }
+    return shelf.named(p.name) ?? shelf.sounds.first { SynthAudioUnit.number($0.name) == p.number }
+  }
+
+  /// The one it plays, as long as it goes by its name. Nil: a sound that is in neither list.
+  public override var currentPreset: AUAudioUnitPreset? {
+    get {
+      let name = patchName
+      if shelf.named(name) != nil { return SynthAudioUnit.preset(name, SynthAudioUnit.number(name)) }
+      return FaceSound.named(name).map { SynthAudioUnit.preset(name, $0.number) }
+    }
+    set { if let p = newValue, let found = patch(of: p) { patch = found } }
+  }
+
+  public override func saveUserPreset(_ p: AUAudioUnitPreset) throws {
+    var kept = patch
+    kept.name = SynthShelf.name(p.name)
+    // (never in the place of a file that is no sound to us, and never a second of the name of one of ours)
+    if kept.name.isEmpty || (shelf.taken(kept.name) && shelf.named(kept.name) == nil) {
+      kept.name = SynthShelf.free(kept.name.isEmpty ? "My sound" : kept.name, shelf.taken)
+    }
+    kept.like = shelf.named(patchName)?.like ?? FaceSound.named(patchName)?.name
+    try shelf.keep(kept)
+    call(kept.name)
+  }
+  public override func deleteUserPreset(_ p: AUAudioUnitPreset) throws {
+    guard p.number < 0, let name = patch(of: p)?.name else { return }
+    try shelf.remove(name)
+  }
+  public override func presetState(for p: AUAudioUnitPreset) throws -> [String: Any] {
+    guard let found = patch(of: p) else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioUnitErr_InvalidPropertyValue)) }
+    let d = componentDescription
+    return [kAUPresetVersionKey: 0, kAUPresetTypeKey: Int(d.componentType), kAUPresetSubtypeKey: Int(d.componentSubType),
+            kAUPresetManufacturerKey: Int(d.componentManufacturer), kAUPresetNameKey: found.name, SynthAudioUnit.stateKey: found.data()]
   }
 
   // MARK: sound

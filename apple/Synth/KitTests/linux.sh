@@ -1,6 +1,6 @@
 #!/bin/sh
 # SynthKit's tests that need nothing of Apple's, where there is no Mac: the parameters, the routes and a patch
-# (PatchTests.swift), and the screen in every size with every finger on it (FaceTests.swift, FaceBench.swift), on the real
+# (PatchTests.swift), a person's own sounds (ShelfTests.swift), and the screen in every size with every finger on it (FaceTests.swift, FaceBench.swift), on the real
 # core. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 #
 #   sh apple/Synth/KitTests/linux.sh
@@ -15,7 +15,7 @@ synth=$(cd "$here/../../Core/synth" && pwd)
 kit=$(cd "$here/../Kit" && pwd)
 face=$(cd "$here/../Face" && pwd)
 look=$(cd "$here/../../Look" && pwd)
-TESTS="PatchTests FaceTests"
+TESTS="PatchTests ShelfTests FaceTests"
 if ! command -v swiftc > /dev/null 2>&1; then
   echo "linux.sh: no swiftc on this machine: the Swift tests were NOT run here"
   [ "${SYNTH_NEED_SWIFT:-0}" = 1 ] && exit 1
@@ -24,11 +24,11 @@ fi
 out=$(cd "$here/../../.." && pwd)/build/synth-swift
 mkdir -p "$out"
 cd "$out"
-for f in synth synth_params synth_fx synth_picture; do ${CC:-clang} -std=c11 -O2 -ffp-contract=off -c -o "$f.o" "$synth/$f.c"; done
+for f in synth synth_params synth_fx synth_wave synth_picture; do ${CC:-clang} -std=c11 -O2 -ffp-contract=off -c -o "$f.o" "$synth/$f.c"; done
 SWIFT="-swift-version 5 -Onone -I $synth/include"
 # shellcheck disable=SC2086
 swiftc $SWIFT -module-name SynthKit -emit-module -emit-module-path SynthKit.swiftmodule -emit-object -parse-as-library -wmo \
-  -enable-testing "$kit/SynthEngine.swift" "$kit/SynthPatch.swift" "$face"/*.swift "$look/Ink.swift" "$look/Shapes.swift" "$look/SoundPicture.swift" -o SynthKit.o
+  -enable-testing "$kit/SynthEngine.swift" "$kit/SynthPatch.swift" "$kit/SynthHands.swift" "$kit/SynthShelf.swift" "$face"/*.swift "$look/Ink.swift" "$look/Shapes.swift" "$look/SoundPicture.swift" -o SynthKit.o
 # (Linux's XCTest is told of every test by name)
 {
   echo "import XCTest"
@@ -42,8 +42,8 @@ swiftc $SWIFT -module-name SynthKit -emit-module -emit-module-path SynthKit.swif
 } > main.swift
 n=$(grep -c '^  ("test' main.swift)
 # shellcheck disable=SC2086
-swiftc $SWIFT -I . -module-name SynthKitTests "$here/PatchTests.swift" "$here/FaceBench.swift" "$here/FaceTests.swift" main.swift \
-  SynthKit.o synth.o synth_params.o synth_fx.o synth_picture.o -lm -o kittests
+swiftc $SWIFT -I . -module-name SynthKitTests "$here/PatchTests.swift" "$here/ShelfTests.swift" "$here/FaceBench.swift" "$here/FaceTests.swift" main.swift \
+  SynthKit.o synth.o synth_params.o synth_fx.o synth_wave.o synth_picture.o -lm -o kittests
 ./kittests > kittests.log 2>&1 && rc=0 || rc=$?
 grep -E "error:|passed \(|failed \(" kittests.log | grep -v "^Test Suite" | sed 's/^/     /' | head -n 200 || true
 if [ "$rc" -eq 0 ] && grep -q "Executed $n tests, with 0 failures" kittests.log; then

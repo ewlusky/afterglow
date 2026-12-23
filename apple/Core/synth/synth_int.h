@@ -9,6 +9,7 @@
 #include "synth_osc.h"
 #include "synth_down.h"
 #include "synth_filt.h"
+#include "synth_wave.h"
 #include "synth_mod.h"
 #include "synth_fx.h"
 
@@ -22,12 +23,15 @@
 #define OVER_BELOW 80000
 #define OVER 2                  /* the most samples a voice makes for a frame */
 
+#define CHANNELS (16 * SYNTH_HANDS)
+#define SAID 1024               /* a power of two */
+
 /* HELD: the key is down. KEPT: it is up, the pedal keeps the note. FREED: let go, in its release. LEFT: stolen, fading */
 enum { V_NONE, V_HELD, V_KEPT, V_FREED, V_LEFT };
 
 /* What must not jump when a knob does: it goes to a new value like a capacitor of 10 ms, in a straight line through each
    SYNTH_GRID. now: where it stood when this SYNTH_GRID began; d: how it moves, a frame. */
-enum { G_LEFT, G_RIGHT, G_OSC1, G_OSC2, G_SUB, G_NOISE, G_WIDTH1, G_WIDTH2, G_CUTOFF, G_RESONANCE, G_DRIVE, G_KEYS,
+enum { G_LEFT, G_RIGHT, G_OSC1, G_OSC2, G_SUB, G_NOISE, G_WIDTH1, G_WIDTH2, G_MORPH1, G_MORPH2, G_CUTOFF, G_RESONANCE, G_DRIVE, G_KEYS,
        G_PHASE1, G_PHASE2, G_MACRO1, G_MACRO2, G_MACRO3, G_MACRO4, GLIDES };
 typedef struct { double now, d; } glide;
 
@@ -40,6 +44,7 @@ typedef struct {
   uint32_t born;                /* which note of the synth's this is: the lowest is the oldest */
   osc o[OSCS];
   double sine[2], dsine[2];     /* how high a sine of oscillator 1 and 2 stands (osc_tilt) and how that moves, a sample */
+  double octave[2], doctave[2]; /* the logarithm of their pitch in hertz, for a wave that has other forms for other notes */
   float tone[2 * CLEAN_LAG];    /* the last samples of the oscillators, for TILT and CLEAN */
   uint32_t dice;                /* the noise */
   filt f[2];                    /* the filter, and the one of another type that is on its way out */
@@ -88,9 +93,16 @@ struct synth {
   _Atomic uint64_t route[SYNTH_ROUTES];         /* the wire below, the depth's bits above */
   _Atomic uint32_t changes, patches, laying;
   _Atomic int hush;
+  /* what synth_say said and synth_render has not heard yet, a word each (0: nothing stands there); hushed: up to where
+     the last synth_hush forgets them */
+  _Atomic uint32_t said[SAID], said_to, said_from, hushed;
   _Atomic uint64_t s_frames, s_notes, s_cut;
   _Atomic int s_voices;
   _Atomic float s_peak;
+  /* what the hands do, for synth_played_read */
+  _Atomic uint32_t s_keys[4];
+  _Atomic int s_key;
+  _Atomic float s_strike, s_press, s_slide, s_bend, s_wheel;
   /* the audio thread's side */
   float p[SYNTH_PARAMS];        /* the parameters as they are heard */
   uint32_t seen;                /* "changes" when they were taken */
@@ -98,9 +110,10 @@ struct synth {
   int ramping;
   int64_t clock;                /* frames since it was silenced */
   int at;                       /* frames into this SYNTH_GRID */
-  int fingers;                  /* channels 1 to this one are one finger each (MPE); 0: every channel is a keyboard */
+  int fingers[SYNTH_HANDS];     /* of each hand: channels 1 to this one are one finger each (MPE); 0: every channel is a keyboard */
+  int plain;                    /* so many hands have no fingers */
   uint32_t born;
-  channel ch[16];
+  channel ch[CHANNELS];
   voice v[VOICES];
   /* worked out from p */
   double k_attack, k_decay, k_release, sustain;
@@ -108,6 +121,8 @@ struct synth {
   float fade_step;
   double k_glide, k_still;
   double ratio[2];              /* oscillator 1 and 2 against the note */
+  const wave_set *waves;
+  double low_rate;              /* so many octaves too slow are the voices for the forms' overtones: at a host under 44.1 kHz */
   glide g[GLIDES];
   int type, was, turning;       /* the filter's type; the one before it, for so many SYNTH_GRIDs more */
   int turned;                   /* it is another one from this SYNTH_GRID on */
@@ -120,7 +135,7 @@ struct synth {
   int stray;                    /* a bit for each LFO whose rate is moved by something that is not the same for all */
   double scale[SYNTH_TARGETS], low[SYNTH_TARGETS], high[SYNTH_TARGETS];   /* a unit of the target's, and its limits, as they are worked out */
   uint64_t clocks[2], pace[2];  /* the LFOs' common clocks: where they stood when this SYNTH_GRID began, and how far a frame takes them */
-  double wheel;                 /* the keyboard channel's, smoothed */
+  double wheel, wheel_to;       /* the one that all hands with fingers share: smoothed, and where it was moved to */
   down down[2];                 /* left, right: the way to the host's rate */
   int ringing;                  /* there is a note, or something left of one in there */
   /* the effects behind all that */
@@ -129,4 +144,7 @@ struct synth {
   double last[SYNTH_SOURCES][2];  /* what the sources were for the note the effects listened to last, */
   uint32_t listened, looked;    /* which that was, and "born" when they looked */
 };
+
+/* the audio thread: the next word that synth_say left, or 0 */
+uint32_t synth_next_said(synth *s);
 #endif

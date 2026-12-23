@@ -45,9 +45,17 @@ extension FaceScene {
 
     case .button(.before): symbol("chevron.left", 20, Ink.cream, &pen)
     case .button(.after): symbol("chevron.right", 20, Ink.cream, &pen)
-    case .button(.name): pen.write(edit.synth.name, layout.shape == .whole || screen.w > 680 ? (layout.shape == .low ? 19 : 24) : layout.shape == .low ? 19 : 21, .bold, Ink.cream, in: box.inset(6, 0))
+    case .button(.name):
+      var size: Double = layout.shape == .low ? 19 : screen.w > 680 ? 24 : 21
+      // (on the narrowest iPhone a long name is written smaller)
+      let name = edit.synth.name, room = box.w - (changed ? 24 : 12)
+      while size > 15, FaceFont.width(name, size, .bold) > room { size -= 1 }
+      pen.write(FaceFont.cut(name, size, .bold, in: room), size, .bold, Ink.cream, in: box.inset(6, 0))
+      // (a dot beside it: it is not as it was kept)
+      if changed { pen.dot(6 + min(FaceFont.width(name, size, .bold), room) + 9, box.h / 2, 3, k.high) }
     case .button(.undo): symbol("arrow.uturn.backward", 19, Ink.cream, &pen, there: edit.canUndo)
     case .button(.redo): symbol("arrow.uturn.forward", 19, Ink.cream, &pen, there: edit.canRedo)
+    case .button(.find): symbol("pianokeys", 19, instruments.isEmpty ? Ink.cream : k.high, &pen)
     case .button(.done):
       pen.fill(corner: 12, .white)
       pen.write("Done", 14, .bold, Ink.onLight, .middle)
@@ -102,6 +110,18 @@ extension FaceScene {
       if !own { cannot(nil) }
       if on { pen.fill(corner: 12, k.main) } else if pressed(t.item) { pen.fill(corner: 12, k.button) }
       FaceArt.draw(name, on ? Ink.onLight : k.main, &pen)
+    case .wave(let i):
+      let name = edit.text(i), own = FaceBox(box.x, box.y, box.w, box.h)
+      cannot(nil)
+      pen.fill(corner: 12, pressed(t.item) ? k.rest : k.button)
+      let wide = FaceFont.width(name, 14, .semibold), room = box.w - 40 >= wide
+      if room { pen.write(name, 14, .semibold, Ink.cream, in: FaceBox(box.midX - (wide + 30) / 2 + 30, box.y, wide + 2, box.h)) }
+      pen.place(room ? FaceBox(box.midX - (wide + 30) / 2 - 2, box.y, 28, box.h) : own, clip: pen.clip)
+      FaceArt.draw(name, k.high, &pen)
+    case .step(_, let up):
+      cannot(nil)
+      if pressed(t.item) { pen.fill(corner: 12, k.button) }
+      symbol(up ? "chevron.right" : "chevron.left", 16, k.high, &pen)
     case .opens(let i):
       pen.fill(corner: 12, k.button)
       pen.write(FaceTable.params[i].name, 14, .semibold, Ink.cream, in: box.inset(12, 0))
@@ -225,7 +245,7 @@ extension FaceScene {
     pen.place(FaceBox(box.midX - 29, box.y + 2, 58, box.h - 25), clip: clip)
     let k = art.ink.ink
     let light: RGB = on ? .white : used ? k.main : RGB(0x6B6572), rest = on || used ? art.ink.faint : RGB(0x2F2B37)
-    let (x, y, h) = (pen.w / 2, pen.h / 2, pen.h), last = player.last, live = !player.notes.isEmpty
+    let (x, y, h) = (pen.w / 2, pen.h / 2, pen.h), (last, live) = hand
 
     /// Seven by seven dots about the middle.
     func seven(_ each: (_ i: Double, _ j: Double, _ x: Double, _ y: Double) -> (Double, RGB)) {
@@ -304,9 +324,9 @@ extension FaceScene {
   }
 
   private func keys(_ pen: inout FacePen, _ ink: FaceInk) {
-    let k = ink.ink, down = Dictionary(player.notes.values.map { ($0.key, $0) }) { a, _ in a }
+    let k = ink.ink, down = Dictionary(player.notes.values.map { ($0.key, $0) }) { a, _ in a }, all = edit.synth.played
     for key in FaceKeys(pen.box, from: low).all {
-      let b = key.box, n = down[key.note]
+      let b = key.box, n = down[key.note] ?? FacePlayer.Note(key.note, of: all)
       let c = n != nil ? k.main : key.black ? RGB(0x211E29) : k.deep.mix(k.rest, 0.42)
       let own = FaceBox(b.x + 1.5, b.y, b.w - 3, b.h)
       // (round below, straight above)
@@ -343,10 +363,13 @@ extension FaceScene {
     case .ground: pen.fill(corner: 18, Ink.cream)
     case .offer(let i):
       if case .sounds = self.card {
-        let s = FaceSound.all[i], on = s.name == edit.synth.name, r = (box.h - 46) / 2
-        if on || pressed(t.item) { pen.fill(corner: 14, Ink.table) }
-        if gallery.indices.contains(i) { PictureLight.draw(gallery[i], in: &pen.list, x: box.midX, y: box.y + 12 + r, radius: r, ink: s.ink) }
-        pen.write(s.name, 14, .semibold, Ink.cream, .middle, in: FaceBox(box.x, box.bottom - 28, box.w, 20))
+        let s = sounds[i], r = (box.h - 46) / 2
+        if i == number || pressed(t.item) { pen.fill(corner: 14, Ink.table) }
+        let y = box.y + 12 + r, size: Double = FaceFont.width(s.name, 14, .semibold) > box.w - 6 ? 13 : 14
+        // (only as far as the list goes)
+        let seen = (gallery[s.name]?.dots ?? []).filter { t.clip.holds(box.midX, y + $0.y * r) }
+        PictureLight.draw(seen, in: &pen.list, x: box.midX, y: y, radius: r, ink: s.ink)
+        pen.write(FaceFont.cut(s.name, size, .semibold, in: box.w - 6), size, .semibold, Ink.cream, .middle, in: FaceBox(box.x, box.bottom - 28, box.w, 20))
         return
       }
       let on: Bool, name: String
@@ -358,8 +381,18 @@ extension FaceScene {
       default: return
       }
       if on { pen.fill(corner: 12, Ink.cream) } else if pressed(t.item) { pen.fill(corner: 12, Ink.edge) }
-      pen.write(name, FaceFont.width(name, 15, .semibold) > box.w - 28 ? 13 : 15, .semibold, on ? dark : Ink.cream, in: box.inset(14, 0))
+      var pictured = false
+      if case .choices(let p) = self.card { pictured = FaceTable.params[p].choices.allSatisfy { FaceArt.icon($0) != nil } }
+      let left: Double = pictured ? 46 : 14
+      pen.write(name, FaceFont.width(name, 15, .semibold) > box.w - left - 14 ? 13 : 15, .semibold, on ? dark : Ink.cream, in: FaceBox(box.x + left, box.y, box.w - left - 14, box.h))
+      if pictured {
+        pen.place(FaceBox(box.x + 10, box.y, 28, box.h), clip: pen.clip)
+        FaceArt.draw(name, on ? dark : art.ink.ink.main, &pen)
+      }
+    case .word(.yours): pen.write("Yours", 15, .bold, Ink.cream)
+    case .word(.ours): pen.write("Made for it", 15, .bold, Ink.cream)
     case .word(let w):
+      if self.card == .naming { pen.write("Keep this sound as", 14, .bold, dark) }
       guard case .exact(let i) = self.card else { return }
       let p = FaceTable.params[i]
       switch w {
@@ -368,12 +401,16 @@ extension FaceScene {
       default: pen.write(p.unit, 14, .semibold, dark)
       }
     case .field:
-      pen.fill(FaceBox(box.x, box.bottom - 2, box.w + 36, 2), dark)
-      if case .exact(let i) = self.card, !typing { pen.write(written(i), 20, .semibold, dark) }
+      pen.fill(FaceBox(box.x, box.bottom - 2, box.w + (self.card == .naming ? 0 : 36), 2), dark)
+      if let w = writes, !typing { pen.write(FaceFont.cut(w.text, 20, .semibold, in: box.w), 20, .semibold, dark) }
+    case .button(.keep):
+      pen.fill(corner: 12, pressed(t.item) ? .white : Ink.cream)
+      pen.write("Keep this sound", 14, .semibold, dark, .middle)
+    case .button(.remove): button("Remove", Ink.table, &pen, pressed: pressed(t.item))
     case .button(let b):
       let strong = b == .set
       pen.fill(corner: 12, strong ? dark : Ink.cream.mix(dark, pressed(t.item) ? 0.2 : 0.09))
-      pen.write([.less: "−", .greater: "+", .start: "Start value", .set: "Set"][b] ?? "", b == .less || b == .greater ? 19 : 14, .semibold, strong ? Ink.cream : dark, .middle)
+      pen.write([.less: "−", .greater: "+", .start: "Start value", .set: self.card != .naming ? "Set" : replaces ? "Replace" : "Keep"][b] ?? "", b == .less || b == .greater ? 19 : 14, .semibold, strong ? Ink.cream : dark, .middle)
     default: break
     }
   }
