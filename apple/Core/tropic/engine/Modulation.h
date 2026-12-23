@@ -1,0 +1,727 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace solstice::synth
+{
+inline constexpr std::size_t maxRouteCurvePoints = 16;
+inline constexpr std::size_t maxMultiModCurvePoints = 128;
+inline constexpr std::size_t maxCurvePoints = maxRouteCurvePoints;
+
+/** Identifies why one modulation curve cannot enter the runtime graph. */
+enum class ModulationCurveError
+{
+    None,
+    TooFewPoints,
+    TooManyPoints,
+    InvalidCoordinate,
+    UnorderedPoints,
+    UnsupportedCoefficient
+};
+
+/**
+ * One input point for curve compilation. The caller owns the array and each value.
+ * Any thread can copy this value without failure.
+ */
+struct ModulationCurveInput
+{
+    float x = 0.0F;
+    float y = 0.0F;
+    float coefficient = 0.0F;
+};
+
+/**
+ * One compiled transfer curve in fixed storage.
+ * The curve owns all points. The audio thread can evaluate it without allocation or failure.
+ */
+struct ModulationCurve
+{
+    std::array<ModulationCurveInput, maxCurvePoints> points {};
+    std::size_t pointCount = 0;
+    bool expression = false;
+};
+
+/** One copied Multi-mod shape. Its storage is independent from 16-point route curves. */
+struct MultiModCurve
+{
+    std::array<ModulationCurveInput, maxMultiModCurvePoints> points {};
+    std::size_t pointCount = 0;
+};
+
+inline constexpr std::size_t maxRuntimeRoutes = 256;
+
+/** The route sources accepted by the runtime compiler. */
+enum class RuntimeModulationSource
+{
+    AmpEnvelope,
+    Envelope2,
+    Strike,
+    Glide,
+    Slide,
+    Press,
+    Lift,
+    Lfo1,
+    Macro1,
+    Macro2,
+    Macro3,
+    Macro4,
+    Macro5,
+    Keytracking,
+    Randomise,
+    MultiMod,
+    FlipFlop,
+    Envelope,
+    Lfo,
+    Math
+};
+
+/** The route outputs accepted by the runtime compiler. */
+enum class RuntimeModulationDestination
+{
+    OutputFx1,
+    OutputFx2,
+    OutputDry,
+    AmpEnvelopeLevel,
+    SourceCoarse,
+    Envelope2Level,
+    Filter1Cutoff,
+    Filter1Resonance,
+    Filter1Drive,
+    Filter1ToneLpf,
+    Filter2CombDelay,
+    Filter2Drive,
+    Filter2CombMix,
+    Filter2CombFeedback,
+    Filter2WaveshaperBias,
+    Filter2WaveshaperLevel,
+    SourceFilterCutoff,
+    SourceFilterResonance,
+    SourceFilterDrive,
+    SourceFilterCombDelay,
+    SourceFilterCombMix,
+    SourceFilterCombFeedback,
+    SourceFilterWaveshaperBias,
+    SourceFilterWaveshaperLevel,
+    SourceFilterToneHpf,
+    SourceFilterToneLpf,
+    SourceSampleStartOffset,
+    WavetablePosition,
+    WavetablePulseWidth,
+    WavetableSymmetry,
+    WavetableUnison,
+    WavetableDetune,
+    WavetableStereoSpread,
+    GranularTilt,
+    GranularScanRate,
+    Lfo1Level,
+    Filter2Cutoff,
+    SourceLevel,
+    GranularRate,
+    GranularSize,
+    GranularPitchRandom,
+    AmpAttack,
+    Envelope2Attack,
+    ChorusSpeed,
+    ChorusMix,
+    BigReverbMix,
+    BigReverbDampingGain,
+    BigReverbDecay,
+    BigReverbDensity,
+    CompressorAttack,
+    CompressorRelease,
+    CompressorThreshold,
+    CompressorRatio,
+    CompressorInGain,
+    CompressorOutGain,
+    CompressorMix,
+    GrainDelayTime,
+    GrainDelayDry,
+    GrainDelayWet,
+    GrainDelayRate,
+    GrainDelayDensity,
+    GrainDelayTilt,
+    GrainDelaySpread,
+    GrainDelayDetune,
+    GrainDelayPitch,
+    GrainDelayWidth,
+    GrainDelayFeedback,
+    UtilityGain,
+    BitcrusherReduce,
+    BitcrusherDrive,
+    BitcrusherCrush,
+    BitcrusherTone,
+    BitcrusherMix,
+    BitcrusherLevel,
+    SimpleDistortionDrive,
+    SimpleDistortionBass,
+    SimpleDistortionTone,
+    SimpleDistortionFuzz,
+    SimpleDistortionBite,
+    SimpleDistortionMix,
+    SimpleDistortionLevel,
+    ModelDelayInputGain,
+    ModelDelayLowPass,
+    ModelDelayHighPass,
+    ModelDelaySlew,
+    ModelDelayDrive,
+    ModelDelayFeedback,
+    ModelDelayCrossover,
+    ModelDelayTone,
+    ModelDelayWidth,
+    ModelDelayMix,
+    EqualizerGain2,
+    SimpleDelayTimeLeft,
+    SimpleDelayWetLeft,
+    SimpleDelayFeedbackLeft,
+    SimpleDelayTimeRight,
+    SimpleDelayFeedbackRight,
+    SimpleDelayWetRight,
+    PhaserMix,
+    FlangerMix,
+    SourceFine,
+    SourcePan,
+    SourceNoiseWidth,
+    SourceSend,
+    Filter1Send,
+    MultiModFrequency,
+    MultiModLevel,
+    AmpEnvelopeRelease,
+    AmpEnvelopeSustain,
+    LfoLevel,
+    LfoFrequency,
+    MathSource1,
+    EnvelopeSustain,
+    EnvelopeDecay,
+    EnvelopeLevel,
+    SourceFmAmount1,
+    SourceFmAmount2,
+    MathSource2,
+    GranularPosition,
+    GranularShape,
+    GranularStartRandom,
+    GranularStereoWidth,
+    GranularSamplerIndex,
+    GranularDirection,
+    SourceRingModAmount,
+    ChorusDepth,
+    ChorusStereoWidth,
+    EffectRoutingFeedback,
+    EnvelopeAttack,
+    EnvelopeRelease,
+    EnvelopePluckLevel,
+    EnvelopePluckWidth,
+    AmpEnvelopeDecay,
+    AmpEnvelopePluckLevel,
+    AmpEnvelopePluckWidth,
+    SourceNoiseDensity,
+    Filter1CombDelay,
+    Filter1CombMix,
+    Filter1CombFeedback,
+    Filter1WaveshaperBias,
+    Filter1WaveshaperLevel,
+    Filter1ToneHpf,
+    Filter2Resonance,
+    Filter2ToneHpf,
+    Filter2ToneLpf,
+    Filter2Send,
+    LfoFade,
+    MathScale,
+    MathQuantise,
+    MathLag,
+    RoomReverbDelay,
+    RoomReverbSize,
+    RoomReverbDamping,
+    RoomReverbMix,
+    BigReverbRoomSize,
+    BigReverbDampingFrequency,
+    BigReverbPreDelay,
+    BigReverbEarlyGain,
+    BigReverbLateGain,
+    BigReverbStereoWidth,
+    EffectFilterCutoff,
+    EffectFilterResonance,
+    EffectFilterDrive,
+    EffectFilterCombDelay,
+    EffectFilterCombMix,
+    EffectFilterCombFeedback,
+    EffectFilterWaveshaperBias,
+    EffectFilterWaveshaperLevel,
+    EffectFilterToneHpf,
+    EffectFilterToneLpf,
+    EffectFilterMix,
+    ModelDistortionDrive,
+    ModelDistortionLowCut,
+    ModelDistortionHighCut,
+    ModelDistortionInputGain,
+    ModelDistortionOutputGain,
+    ModelDistortionMix,
+    EqualizerFrequency1,
+    EqualizerGain1,
+    EqualizerQ1,
+    EqualizerFrequency2,
+    EqualizerQ2,
+    EqualizerFrequency3,
+    EqualizerGain3,
+    EqualizerQ3,
+    EqualizerFrequency4,
+    EqualizerGain4,
+    EqualizerQ4,
+    EqualizerFrequency5,
+    EqualizerGain5,
+    EqualizerQ5,
+    FlangerRate,
+    FlangerDepth,
+    FlangerPosition,
+    FlangerFeedback,
+    FlangerStereoWidth,
+    FlangerPhase,
+    PhaserPitch,
+    PhaserResonance,
+    PhaserDepth,
+    PhaserRate,
+    PhaserPhase,
+    NoiseGateAttack,
+    NoiseGateHold,
+    NoiseGateRelease,
+    NoiseGateThreshold,
+    NoiseGateHysteresis,
+    NoiseGateMix,
+    NoiseGateLowPass,
+    NoiseGateHighPass,
+    UtilityPan,
+    UtilityWidth,
+    RingModSend
+};
+
+/** Returns the destination for the remaining effect controls and their existing neighbors. */
+/** Any thread can call it without allocation or failure. An unhandled index returns runtimeDestinationCount. */
+[[nodiscard]] RuntimeModulationDestination effectSlotDestination (std::size_t index) noexcept;
+/** Returns the index for the remaining effect controls and their existing neighbors. */
+/** Any thread can call it without allocation or failure. Other destinations return 122. */
+[[nodiscard]] std::size_t effectSlotIndex (RuntimeModulationDestination destination) noexcept;
+
+/**
+ * Maps a shared filter (0 or 1) and parameter (0 to 9). Other inputs return Filter1Cutoff.
+ * Any thread can call it without allocation or failure. It owns no data.
+ */
+// tropic (speed): the table lives once at namespace scope; inside the function it was built anew on every call
+inline constexpr RuntimeModulationDestination sharedFilterDestinations[2][10] {
+        {RuntimeModulationDestination::Filter1Cutoff, RuntimeModulationDestination::Filter1Resonance,
+         RuntimeModulationDestination::Filter1Drive, RuntimeModulationDestination::Filter1CombDelay,
+         RuntimeModulationDestination::Filter1CombMix, RuntimeModulationDestination::Filter1CombFeedback,
+         RuntimeModulationDestination::Filter1WaveshaperBias, RuntimeModulationDestination::Filter1WaveshaperLevel,
+         RuntimeModulationDestination::Filter1ToneHpf, RuntimeModulationDestination::Filter1ToneLpf},
+        {RuntimeModulationDestination::Filter2Cutoff, RuntimeModulationDestination::Filter2Resonance,
+         RuntimeModulationDestination::Filter2Drive, RuntimeModulationDestination::Filter2CombDelay,
+         RuntimeModulationDestination::Filter2CombMix, RuntimeModulationDestination::Filter2CombFeedback,
+         RuntimeModulationDestination::Filter2WaveshaperBias, RuntimeModulationDestination::Filter2WaveshaperLevel,
+         RuntimeModulationDestination::Filter2ToneHpf, RuntimeModulationDestination::Filter2ToneLpf}};
+
+[[nodiscard]] inline constexpr RuntimeModulationDestination sharedFilterDestination (
+    std::size_t filter, std::size_t parameter) noexcept
+{
+    return filter < 2 && parameter < 10 ? sharedFilterDestinations[filter][parameter] : sharedFilterDestinations[0][0];
+}
+
+/** The scope of one macro route. Any thread can copy it without failure. */
+enum class MacroRouteScope { Voice, Global };
+
+/**
+ * The compiled range and scope of one live macro route. The control thread prepares it.
+ * The audio thread can evaluate or limit it without state, allocation or failure.
+ */
+struct MacroRoute
+{
+    bool active = false;
+    std::size_t index = 0;
+    MacroRouteScope scope = MacroRouteScope::Voice;
+    float minimum = 0.0F, maximum = 1.0F;
+    // The source applies the MPE pitch range to Coarse scale and uses the other scales directly.
+    float scale = 1.0F;
+
+    [[nodiscard]] float offset (const ModulationCurve& curve, float weight, float input) const noexcept;
+    [[nodiscard]] float limit (float value) const noexcept;
+};
+
+/**
+ * Resolves macro scope and range from the destination. A nonmacro source gives an inactive route.
+ * The control thread supplies whether a clock is shared. It allocates nothing and cannot fail.
+ */
+[[nodiscard]] MacroRoute compileMacroRoute (
+    RuntimeModulationSource source, RuntimeModulationDestination destination,
+    bool sharedClock = false) noexcept;
+
+/** Number of fixed route groups, including the last runtime destination. */
+inline constexpr std::size_t runtimeDestinationCount =
+    static_cast<std::size_t> (RuntimeModulationDestination::RingModSend) + 1;
+
+/** Identifies one fixed modulation lane for runtime dependency ordering. */
+enum class RuntimeModulationModuleKind { Envelope, Lfo, Math, MultiMod };
+
+/** One copied modulation module. The audio thread reads the fixed lane order. */
+struct RuntimeModulationModule
+{
+    RuntimeModulationModuleKind kind = RuntimeModulationModuleKind::Envelope;
+    std::size_t target = 0;
+};
+
+/** Selects how Keytracking combines with another destination contribution. */
+enum class KeytrackingMode
+{
+    Add,
+    Scale,
+    LimitMax,
+    LimitMin
+};
+
+/** One copied Keytracking shape. The audio thread owns no preset data. */
+struct RuntimeKeytracking
+{
+    KeytrackingMode mode = KeytrackingMode::Add;
+    ModulationCurve curve;
+};
+
+/** Selects the playback state of one Multi-mod lane. */
+enum class MultiModMode
+{
+    OneShot,
+    Sustain,
+    Loop,
+    Manual,
+    NodeStep
+};
+
+/**
+ * One copied Multi-mod lane. The control thread prepares the shape and settings.
+ * The processor owns the playhead and never writes state into this value.
+ */
+struct RuntimeMultiMod
+{
+    MultiModMode mode = MultiModMode::Loop;
+    MultiModCurve curve;
+    bool trigger = false;
+    bool release = false;
+    bool sync = false;
+    bool bipolar = false;
+    float level = 1.0F;
+    float frequency = 0.5F;
+    float loopStart = 0.0F;
+    float loopEnd = 1.0F;
+    float sustain = 0.5F;
+};
+
+/**
+ * Copied LFO source settings.
+ * The control thread validates every field. Audio threads only read them and cannot fail.
+ */
+struct RuntimeLfo
+{
+    enum class Shape { Square, SawRise, SawFall, Sine, Triangle, Random, SampleHold };
+    Shape shape = Shape::Square;
+    bool trigger = true;
+    bool sync = false;
+    bool bipolar = false;
+    float frequency = 0.5F;
+    float level = 1.0F;
+    float fadeSeconds = 0.0001F;
+};
+
+/**
+ * Copied Math source settings.
+ * The control thread prepares them. The processor owns Lag and Rate Of Change state.
+ * Audio threads only read settings and update their own state.
+ */
+struct RuntimeMath
+{
+    enum class Mode { Add, Multiply, Quantise, MaxThreshold, MinThreshold, Lag, RateOfChange };
+    Mode mode = Mode::Add;
+    float first = 0.0F;
+    float second = 0.0F;
+    float scale = 0.5F;
+    float lag = 0.05F;
+    float quantise = 0.25F;
+};
+
+/**
+ * One compiled modulation route in fixed storage.
+ * The control thread copies document order. The audio thread can evaluate it without allocation.
+ */
+struct RuntimeModulationRoute
+{
+    RuntimeModulationSource source = RuntimeModulationSource::AmpEnvelope;
+    RuntimeModulationDestination destination = RuntimeModulationDestination::OutputFx1;
+    std::size_t target = 0;
+    float weight = 0.0F;
+    ModulationCurve curve;
+    std::size_t sourceTarget = 0;
+    std::size_t parameter = 0;
+    bool inherited = false;
+    MacroRoute macro;
+};
+
+/**
+ * Route indices grouped by destination in document order. The owner builds it on the control
+ * thread. It copies indices, not routes. The audio thread reads it without allocation or failure.
+ * Each destination visits its own routes in document order, so sums match a scan of every route.
+ */
+class RuntimeRouteGroups
+{
+public:
+    /**
+     * Control thread. Borrows routes during the call. A null pointer gives an empty group.
+     * More routes than the table holds or a destination outside it keep one full scan.
+     */
+    void build (const RuntimeModulationRoute* routes, std::size_t routeCount) noexcept;
+    /** Audio thread. Returns the first position. An unknown destination is empty when grouped. */
+    [[nodiscard]] std::size_t begin (RuntimeModulationDestination destination) const noexcept
+    {
+        const auto slot = static_cast<std::size_t> (destination);
+        return ! grouped ? 0 : slot < slots ? starts[slot] : count;
+    }
+    /** Audio thread. Returns the position after the last. An unknown destination is empty when grouped. */
+    [[nodiscard]] std::size_t end (RuntimeModulationDestination destination) const noexcept
+    {
+        const auto slot = static_cast<std::size_t> (destination);
+        return ! grouped ? count : slot < slots ? starts[slot + 1] : count;
+    }
+    /** Audio thread. Returns the route index at a position from begin to end. Other positions are invalid. */
+    [[nodiscard]] std::size_t route (std::size_t position) const noexcept
+    {
+        return grouped ? order[position] : position;
+    }
+
+private:
+    static constexpr std::size_t slots = runtimeDestinationCount;
+    std::array<std::uint16_t, slots + 1> starts {};
+    std::array<std::uint16_t, maxRuntimeRoutes> order {};
+    std::size_t count = 0;
+    bool grouped = false;
+};
+
+/** Current note-owned source values used by every active source slot. */
+struct VoiceModulationFrame
+{
+    bool active = false;
+    int note = 60;
+    std::array<float, 5> performance {};
+    std::array<float, 4> strike {};
+    std::array<float, 4> glide {};
+    std::array<float, 4> slide {};
+    std::array<float, 4> press {};
+    std::array<float, 4> lift {};
+    float glideTracking = 0.0F;
+    std::array<float, 4> randomise {};
+    bool flipFlop = false;
+    std::array<float, 2> multiMod {};
+    std::array<float, 4> envelopes {};
+    std::array<float, 5> lfos {};
+    std::array<float, 4> maths {};
+    std::array<float, 5> lfoFrequencies {};
+    std::array<float, 2> multiModFrequencies {};
+    bool slideBipolar = false;
+};
+
+/** An envelope curve owns its coefficients. Any thread can copy it without failure. */
+class EnvelopeCurve
+{
+public:
+    // Control thread. Limits slope to -1 through 1. A nonfinite slope gives a straight line.
+    EnvelopeCurve() = default;
+    explicit EnvelopeCurve (double slope) noexcept;
+
+    // Audio thread. Maps elapsed time in 0 through 1 to progress without allocation or failure.
+    [[nodiscard]] double progress (double fraction) const noexcept;
+    // Audio thread. Returns true when this curve is linear. It cannot fail.
+    [[nodiscard]] bool linear() const noexcept;
+
+private:
+    double rate = 0.0;
+    double scale = 1.0;
+};
+
+/** The four Amp Envelope repeat behaviors. */
+enum class EnvelopeRepeat
+{
+    AdsR,
+    Adr,
+    AdAdr,
+    AdsPr
+};
+
+/** Copied envelope settings. The compiler bounds values before audio starts. */
+struct EnvelopeSettings
+{
+    float level = 1.0F;
+    float attackSeconds = 0.0F;
+    float decaySeconds = 0.0F;
+    float sustainLevel = 1.0F;
+    float releaseSeconds = 0.0F;
+    EnvelopeCurve decayCurve;
+    EnvelopeCurve releaseCurve;
+    float normalizedAttack = 0.0F;
+    EnvelopeCurve attackCurve;
+    EnvelopeRepeat repeat = EnvelopeRepeat::AdsR;
+    float pluckLevel = 1.0F;
+    float pluckWidthSeconds = 0.0201F;
+    bool sync = false;
+    float normalizedDecay = 0.0F;
+    float normalizedRelease = 0.0F;
+    float normalizedPluckWidth = 0.1F;
+};
+
+/**
+ * Returns the measured musical division for a raw envelope time.
+ * Any thread can call it. It clamps finite values to 0 through 1 and treats a
+ * nonfinite value as the first division. It cannot fail or allocate.
+ */
+[[nodiscard]] double envelopeBeats (double raw) noexcept;
+
+/**
+ * Returns the envelope time at one tempo. The raw control selects a measured
+ * division. A nonfinite or nonpositive tempo selects 120 BPM. It cannot fail.
+ */
+[[nodiscard]] double syncedEnvelopeSeconds (double raw, double tempoBpm) noexcept;
+
+/**
+ * Returns the measured 17-step musical division for one normalized control.
+ * The value selects the nearest entry from a 128th note to two beats.
+ */
+[[nodiscard]] double modulationSyncBeats (double raw) noexcept;
+
+/** One note owns this envelope. A new note starts with a fresh value. */
+class VoiceEnvelope
+{
+public:
+    // Audio thread. Borrows compiled settings for one frame at a positive rate.
+    // Returns the unscaled envelope. Release starts at the current value. Cannot fail or allocate.
+    [[nodiscard]] float next (const EnvelopeSettings& settings, double rate, bool released) noexcept;
+
+private:
+    enum class Stage { Attack, Decay, Sustain, Release, Pluck, Complete };
+    Stage stage = Stage::Attack;
+    double elapsed = 0.0;
+    double current = 0.0;
+    double attackStart = 0.0;
+    double previousAttack = -1.0;
+    double releaseStart = -1.0;
+    double previousDecay = -1.0;
+    double previousRelease = -1.0;
+    double previousPluckWidth = -1.0;
+};
+
+/** A copied route. The audio thread evaluates it without allocation. An empty curve adds zero. */
+struct WeightedCurve
+{
+    ModulationCurve curve;
+    float weight = 0.0F;
+    [[nodiscard]] float offset (float value) const noexcept;
+    // Audio thread. Adds the offset in preset units and limits the result to 0 through 1.
+    [[nodiscard]] float apply (float base, float value) const noexcept;
+    // Audio thread. Converts the adjusted Attack setting to seconds without allocation.
+    [[nodiscard]] float attackSeconds (float base, float value) const noexcept;
+};
+
+/** Both routes belong to one destination. The audio thread sums them before it limits the result. */
+struct ContinuousModulation
+{
+    WeightedCurve strike, envelope2;
+    // Audio thread. Returns a normalized offset without allocation or failure.
+    [[nodiscard]] float offset (float strikeValue, float envelopeValue) const noexcept;
+};
+
+/**
+ * The result of one curve compilation.
+ * The result owns copied points and a fixed error. Any thread can copy it without failure.
+ */
+struct ModulationCurveResult
+{
+    ModulationCurve curve;
+    ModulationCurveError error = ModulationCurveError::None;
+    [[nodiscard]] bool valid() const noexcept;
+};
+
+/** The result of one Multi-mod shape compilation. */
+struct MultiModCurveResult
+{
+    MultiModCurve curve;
+    ModulationCurveError error = ModulationCurveError::None;
+    [[nodiscard]] bool valid() const noexcept;
+};
+
+/**
+ * Compiles points into fixed runtime storage.
+ * The caller keeps the input array alive only for this call. No function in this contract allocates.
+ * The coordinate range defaults to 0 to 1. MPE Glide and relative Slide curves use -1 to 1.
+ * Expression and route curves accept coefficients from -1 to 1.
+ * Two points with the same X value make a step.
+ * Invalid coefficients, coordinates outside the range, and decreasing X values return an error.
+ */
+[[nodiscard]] ModulationCurveResult compileModulationCurve (
+    const ModulationCurveInput* points, std::size_t pointCount,
+    float minimum = 0.0F, float maximum = 1.0F) noexcept;
+
+/**
+ * Compiles one Multi-mod shape with a 128-point limit and nondecreasing X values.
+ * The caller owns the points only for this call. The function allocates nothing.
+ */
+[[nodiscard]] MultiModCurveResult compileMultiModCurve (
+    const ModulationCurveInput* points, std::size_t pointCount) noexcept;
+
+/**
+ * Evaluates one compiled curve. A zero coefficient gives linear interpolation.
+ * Values outside the first and last X coordinates use the nearest endpoint.
+ * At a step, the X value of the step gives the Y value before the step.
+ * The curve must remain valid for this call. This function cannot fail or allocate.
+ */
+[[nodiscard]] float evaluateModulationCurve (
+    const ModulationCurve& curve, float value) noexcept;
+
+/** Evaluates one Multi-mod shape with the same bend rule as a route curve. */
+[[nodiscard]] float evaluateMultiModCurve (
+    const MultiModCurve& curve, float value) noexcept;
+
+/**
+ * Applies one route weight to a source value after curve evaluation.
+ * The route owns no external state. This function cannot fail or allocate.
+ */
+[[nodiscard]] float evaluateModulationRoute (
+    const ModulationCurve& curve, float weight, float value) noexcept;
+
+/**
+ * Applies one bipolar source through a unipolar transfer curve.
+ * The source input and result run from -1 through 1. The call cannot fail or allocate.
+ */
+[[nodiscard]] float evaluateBipolarModulationRoute (
+    const ModulationCurve& curve, float weight, float value) noexcept;
+
+namespace detail
+{
+/**
+ * Returns the fixed initial xorshift state for one stream and lane.
+ * Any thread can call it without state, allocation or failure.
+ */
+[[nodiscard]] std::uint32_t noteRandomiseSeed (
+    std::size_t stream, std::size_t lane) noexcept;
+
+/**
+ * Advances one note-random state. Any thread can call it without allocation or failure.
+ */
+[[nodiscard]] std::uint32_t nextNoteRandomise (
+    std::uint32_t state) noexcept;
+
+/**
+ * Maps the high 24 bits of one xorshift state to [0,1).
+ * Any thread can call it without allocation or failure.
+ */
+[[nodiscard]] float noteRandomiseValue (
+    std::uint32_t state) noexcept;
+}
+
+/**
+ * Converts one normalized mixer value to the Equator2 gain curve.
+ * Non-finite values become silence. This function cannot allocate or throw.
+ */
+[[nodiscard]] float mixerGain (float value) noexcept;
+} // namespace solstice::synth

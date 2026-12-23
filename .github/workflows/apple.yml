@@ -35,14 +35,14 @@ concurrency:
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30   # (it takes 15 to 19 minutes, 9 of them the arm64 build in qemu; 20 was a minute away)
+    timeout-minutes: 30   # (it takes 18 to 22 minutes, 9 of them the arm64 build in qemu and 3 TROPIC; 20 was a minute away before TROPIC)
     steps:
       - uses: actions/checkout@v4
       - name: Tools (clang with its sanitizers, wasm-ld, the arm64 C library, qemu)
         timeout-minutes: 5   # (it takes 20 seconds; once the package server held it until the job's own limit)
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q clang lld libclang-rt-18-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user gcc-mingw-w64-x86-64-win32
+          sudo apt-get install -y -q clang lld libclang-rt-18-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user gcc-mingw-w64-x86-64-win32 libc++-18-dev libc++abi-18-dev
           sudo sysctl -w vm.mmap_rnd_bits=28   # (ThreadSanitizer cannot map its shadow with more)
           clang --version | head -1
       - name: The page's engine (the judge) still gives the committed expectations
@@ -68,6 +68,10 @@ jobs:
         run: sh apple/Core/tools/voices.sh build/voices win
       - name: TRIO, the engine for presets of the Cypher2 kind, on its made-up presets
         run: sh apple/Core/trio/test/run.sh
+      - name: TROPIC, the engine for presets of the Equator2 kind, on its made-up presets (plain, then with the sanitizers)
+        run: sh apple/Core/tropic/test/run.sh
+      - name: TROPIC again with Apple's C++ library (libc++), which the apps build against
+        run: CXX="clang++ -stdlib=libc++" TROPIC_SAN=0 sh apple/Core/tropic/test/run.sh
 
   mac-app:
     runs-on: xcode-27
