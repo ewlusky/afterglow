@@ -300,6 +300,35 @@ static void test_slide(void) {
   check(fabs(none - mid) < 1e-9, "solo: a channel that never sent a slide is at the middle");
 }
 
+/* the drift: from the load it glides to a new aim every 9.52 s (lab group drift); into 12 st of pitch, a key held from
+   the load climbs about 2 st by 9 s, and the same however the blocks are cut */
+static const char DRIFT[] =
+  "<SynthPreset version=\"2.0.0.0\" name=\"drift\">\n<VObjectArray>\n"
+  "<SynthParamTuple name=\"Saw\" val=\"100 %\" />\n<SynthParamTuple name=\"AmpS\" val=\"100 %\" />\n"
+  "<SynthParamTuple name=\"ModSource0\" val=\"Drift\xc2\xb1\" />\n<SynthParamTuple name=\"PitchMod1\" val=\"+12 st\" />\n"
+  "</VObjectArray>\n</SynthPreset>\n";
+#define DLEN (44100 * 10)
+static void drift_play(float *l, int block) {
+  solo *s = solo_new(44100); static float r[DLEN];
+  if (!s || solo_load(s, DRIFT, sizeof DRIFT - 1)) { solo_free(s); return; }
+  solo_note_on(s, 1, 60, 0.8);
+  for (int at = 0; at < DLEN; at += block) solo_render(s, l + at, r + at, DLEN - at < block ? DLEN - at : block);
+  solo_free(s);
+}
+static double st_at(const float *l, double t) {      /* pitch from rising zero crossings over 0.5 s, in st above key 60 */
+  int a = (int)(t * 44100), b = a + 22050, first = -1, last = -1, n = 0;
+  for (int i = a + 1; i < b; i++) if (l[i - 1] < 0 && l[i] >= 0) { if (first < 0) first = i; last = i; n++; }
+  return n > 1 ? 12 * log2((n - 1) * 44100.0 / (last - first) / 261.6256) : -99;
+}
+static void test_drift(void) {
+  static float a[DLEN], b[DLEN];
+  drift_play(a, 64); drift_play(b, 333);
+  double p1 = st_at(a, 1), p9 = st_at(a, 9);
+  char why[128]; snprintf(why, sizeof why, "solo: the drift climbs slowly from the load (%.2f st at 1 s, %.2f at 9 s)", p1, p9);
+  check(p1 > 0.1 && p1 < 0.6 && p9 > 1.6 && p9 < 2.3, why);
+  check(!memcmp(a, b, sizeof a), "solo: the drift the same to the last bit in blocks of 64 and 333 frames");
+}
+
 int main(void) {
   test_solo();
   test_lfo();
@@ -307,6 +336,7 @@ int main(void) {
   test_damaged();
   test_arp();
   test_slide();
+  test_drift();
   printf("solotest: %s\n", fails ? "FAILED" : "all passed");
   return fails ? 1 : 0;
 }

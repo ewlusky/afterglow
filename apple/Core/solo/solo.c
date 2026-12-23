@@ -226,7 +226,7 @@ typedef struct {
   double lastinc;               /* the pitch it last started a note at, turns a step (LAW sub late) */
   double ar, mr;                /* the release times the last look before key-up read (LAW_REL_HOLD) */
   float lc, lca, fca;
-  float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, vpos, eux, euy;
+  float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, drift0, vpos, eux, euy; int driftk; unsigned driftx;
   int tcset;
   /* the sound */
   so_unit mu[SO_STACK], su[SO_STACK][4];
@@ -288,6 +288,28 @@ struct solo {
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
 #define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (read: k = 4.03 Res, held to 0..32; measured before: peaks at Res 50 to 95 % fit 4.035 to 0.3 dB) */
 #define LAW_RAMP_TIME (8.0 / 9.0) /* LAW ramp: its wait and rise run 8/9 of the time set, in ms and in beats alike (rise 0.3, 0.5, 2 s, wait 0.2 s: 0.889 to 0.894) */
+/* LAW drift (lab group drift: Drift± into 12 st of pitch, held 60 s, the same after every load, a key late, short
+ * notes, two voices): from the load, every 9.52 s it picks a new aim and glides there as a one-pole of 15.5 s, from 0
+ * at the load; notes never break it. Voice 2 runs the same path 1.00 s later (0.009 st); the other voices are taken to
+ * follow at 1 s apart (not measured). The first six aims are the original's own, measured (0.384 ... 0.431 of the
+ * full slot); after those it draws its own, -0.5..0.5 (a guess: the seventh measured is about -0.28). */
+#define LAW_DRIFT_SEG 9.52
+#define LAW_DRIFT_TAU 15.5
+#define LAW_DRIFT_LAG 1.0
+static const float DRIFT_AIM[] = { 0.3844f, 0.0028f, 0.1396f, 0.4092f, 0.2158f, 0.4305f };
+/* where the drift is at t seconds after its start; it only moves on, so a voice keeps where its segment began */
+static float drift_at(so_voice *v, double t) {
+  if (t <= 0) return 0;
+  int k = (int)(t / LAW_DRIFT_SEG), na = (int)(sizeof DRIFT_AIM / sizeof *DRIFT_AIM);
+  if (k < v->driftk) { v->driftk = 0; v->drift0 = 0; v->driftx = 0; }          /* the clock went back: a reset */
+  if (v->driftk == 0 && v->driftx == 0) { v->driftx = 0x5bd1e995u; v->driftto = DRIFT_AIM[0]; }
+  while (v->driftk < k) {
+    v->drift0 = v->driftto + (v->drift0 - v->driftto) * (float)exp(-LAW_DRIFT_SEG / LAW_DRIFT_TAU);
+    v->driftk++;
+    v->driftto = v->driftk < na ? DRIFT_AIM[v->driftk] : 0.5f * so_rnd1(&v->driftx);
+  }
+  return v->driftto + (v->drift0 - v->driftto) * (float)exp(-(t - k * LAW_DRIFT_SEG) / LAW_DRIFT_TAU);
+}
 #define LAW_VELGLIDE_TAU 0.5     /* LAW strike glide: its time constant is half the time set (100 ms: 50 ms, read on three notes) */
 /* LAW tone: a tilt of the second order that follows the pitch. At Tone t (0..1) the top gains 8 t dB and the bottom
  * loses 16 t dB: zeros at c / 2^t and poles at c x 2^t times the pitch, both with Q 0.7465, c = 3.981 for the main
@@ -471,8 +493,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   sv[S_PITCH] = (float)((v->keynow - 60) / 12);
   { int k = v->key < 0 ? 0 : v->key > 127 ? 127 : v->key; sv[S_KEYZONE1] = pt->zone[0][k]; sv[S_KEYZONE2] = pt->zone[1][k]; sv[S_SCALENOTE] = (float)(k % 12) / 12; }
   sv[S_RAND1] = v->rand1; sv[S_RAND2] = v->rand2; sv[S_NOISE1] = so_rnd1(&v->rng); sv[S_NOISE2] = 0.5f * (so_rnd1(&v->rng) + so_rnd1(&v->rng));
-  if (fabsf(v->driftto - v->drift) < 0.01f) v->driftto = so_rnd1(&v->rng);
-  v->drift += (v->driftto - v->drift) * (float)(dt / 2.0); sv[S_DRIFT] = v->drift;                                         /* LAW drift: how slow */
+  sv[S_DRIFT] = v->drift = drift_at(v, s->time - LAW_DRIFT_LAG * (double)(v - s->v));
   sv[S_VOICE1] = sv[S_VOICE2] = v->vpos; sv[S_ALT1] = v->alt1; sv[S_ALT2] = v->alt2;
   { int n; groups(s, &n); float u = n > 1 ? -1 + 2.f * v->uni / (n - 1) : 0; sv[S_UNISON1] = u;
     int j = v->uni; float w = n > 1 ? (float)((j + 1) / 2) / (float)(n / 2 > 0 ? n / 2 : 1) : 0; sv[S_UNISON2] = (j & 1) ? w : -w; }      /* LAW unison: the second order, from the middle outward */
