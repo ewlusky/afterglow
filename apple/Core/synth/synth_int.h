@@ -9,6 +9,7 @@
 #include "synth_osc.h"
 #include "synth_down.h"
 #include "synth_filt.h"
+#include "synth_mod.h"
 
 #define MAXV 16                 /* the most notes at once (play.voices ends here) */
 #define LEAVING 8               /* and so many more that are on their way out */
@@ -22,7 +23,15 @@
 
 /* HELD: the key is down. KEPT: it is up, the pedal keeps the note. FREED: let go, in its release. LEFT: stolen, fading */
 enum { V_NONE, V_HELD, V_KEPT, V_FREED, V_LEFT };
-enum { E_ATTACK, E_DECAY, E_RELEASE };
+
+/* What must not jump when a knob does: it goes to a new value like a capacitor of 10 ms, in a straight line through each
+   SYNTH_GRID. now: where it stood when this SYNTH_GRID began; d: how it moves, a frame. */
+enum { G_LEFT, G_RIGHT, G_OSC1, G_OSC2, G_SUB, G_NOISE, G_WIDTH1, G_WIDTH2, G_CUTOFF, G_RESONANCE, G_DRIVE, G_KEYS,
+       G_PHASE1, G_PHASE2, G_MACRO1, G_MACRO2, G_MACRO3, G_MACRO4, GLIDES };
+typedef struct { double now, d; } glide;
+
+/* what a hand moves in steps, smoothed: one-sided, and of the two that rest in the middle two-sided too */
+enum { T_PRESS, T_SLIDE, T_SLIDE_2, T_LIFT, T_LIFT_2, T_BEND, T_WHEEL, TOUCHES };
 
 enum { OSC1, OSC2, SUB, OSCS };
 typedef struct {
@@ -38,18 +47,33 @@ typedef struct {
   float level;                  /* what the strike made of it */
   float fade;                   /* 1, going to 0 once it is LEFT */
   float own;                    /* the finger's bend in semitones when it was lifted: a later bend is another note's */
+  float own_press, own_slide;   /* and its press and slide */
+  /* its modulation, each as it is at the end of this SYNTH_GRID */
+  int fresh;                    /* struck, and no sound made yet */
+  float strike, lift;           /* 0..1, the strike after its curve; lift: under 0 until the finger is */
+  int64_t age;                  /* frames since it was struck */
+  double amp;                   /* the amp's envelope */
+  env e2;
+  uint64_t lfo[2];              /* where its LFOs stand */
+  int strayed;                  /* a bit for each LFO that is Free and that a finger has moved off the common clock */
+  double touch[TOUCHES];
+  double sum[SYNTH_TARGETS];    /* what all routes add to each target */
+  glide m[SYNTH_TARGETS];       /* the targets that stand in s->g for all voices, for this one, while a route is on them */
+  glide side[2];                /* the voice's own level, left and right */
+  filt_set fs[2];
 } voice;
 
 typedef struct {
   float bend, press, slide;     /* kept for a channel with no note too: a note starts from where its finger is */
+  float wheel;
   int pedal, rpn;               /* rpn: which one the next data entry is for, -1 none */
   int rpn_msb, rpn_lsb;
 } channel;
 
-/* What must not jump when a knob does: it goes to a new value like a capacitor of 10 ms, in a straight line through each
-   SYNTH_GRID. now: where it stood when this SYNTH_GRID began; d: how it moves, a frame. */
-enum { G_LEFT, G_RIGHT, G_OSC1, G_OSC2, G_SUB, G_NOISE, G_WIDTH1, G_WIDTH2, G_CUTOFF, G_RESONANCE, G_DRIVE, G_KEYS, GLIDES };
-typedef struct { double now, d; } glide;
+/* One of the SYNTH_ROUTES places as it is heard. wire: its route but for the depth (what is asked for stands in s->wish;
+   0: none); fade: 0..FADES, it goes down before another route takes the place; deep: depth and fade, in the units the
+   target is worked out in. */
+typedef struct { uint32_t wire; int from, by, to, from_two, by_two, fade; double depth, deep; } place;
 
 /* now: what it wrote into "set" last. When something else stands there, somebody has set the parameter since. */
 typedef struct { float from, to, now; int64_t start; int32_t frames; int on; } ramp;
@@ -60,6 +84,7 @@ struct synth {
   /* anyone's side: the parameters as they were last set. "changes" counts every setting; a whole patch adds one to
      "laying" while it is written and to "patches" when it begins, so that the audio thread can tell it saw half */
   _Atomic float set[SYNTH_PARAMS];
+  _Atomic uint64_t route[SYNTH_ROUTES];         /* the wire below, the depth's bits above */
   _Atomic uint32_t changes, patches, laying;
   _Atomic int hush;
   _Atomic uint64_t s_frames, s_notes, s_cut;
@@ -78,12 +103,23 @@ struct synth {
   voice v[VOICES];
   /* worked out from p */
   double k_attack, k_decay, k_release, sustain;
+  env_set amp, env2;
   float fade_step;
   double k_glide, k_still;
   double ratio[2];              /* oscillator 1 and 2 against the note */
   glide g[GLIDES];
   int type, was, turning;       /* the filter's type; the one before it, for so many SYNTH_GRIDs more */
+  int turned;                   /* it is another one from this SYNTH_GRID on */
   filt_set f[2];                /* what the voices' two filters share */
+  /* modulation. A bit for each target: a route is on it in this SYNTH_GRID; was in the one before. A bit for each source:
+     a route listens to it. */
+  uint64_t wish[SYNTH_ROUTES];
+  place places[SYNTH_ROUTES];
+  uint32_t busy, was_busy, listen;
+  int stray;                    /* a bit for each LFO whose rate is moved by something that is not the same for all */
+  double scale[SYNTH_TARGETS], low[SYNTH_TARGETS], high[SYNTH_TARGETS];   /* a unit of the target's, and its limits, as they are worked out */
+  uint64_t clocks[2], pace[2];  /* the LFOs' common clocks: where they stood when this SYNTH_GRID began, and how far a frame takes them */
+  double wheel;                 /* the keyboard channel's, smoothed */
   down down[2];                 /* left, right: the way to the host's rate */
   int ringing;                  /* there is a note, or something left of one in there */
 };

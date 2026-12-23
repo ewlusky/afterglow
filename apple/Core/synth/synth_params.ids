@@ -27,3 +27,54 @@
 602	filter1.resonance	float	0	100	%	0
 603	filter1.drive	float	0	36	dB	0
 604	filter1.keys	float	0	100	%	0
+700	env2.attack	float	0.001	10	s	0.005
+701	env2.decay	float	0.001	20	s	0.6
+702	env2.sustain	float	0	100	%	0
+703	env2.release	float	0.001	20	s	0.3
+800	lfo1.shape	enum	Sine|Triangle|Saw|Square|Steps|Drift	Sine
+801	lfo1.rate	float	0.01	40	Hz	5
+802	lfo1.phase	float	0	100	%	0
+803	lfo1.fade	float	0.001	20	s	0.001
+804	lfo1.start	enum	Each note|Free	Each note
+900	lfo2.shape	enum	Sine|Triangle|Saw|Square|Steps|Drift	Sine
+901	lfo2.rate	float	0.01	40	Hz	0.5
+902	lfo2.phase	float	0	100	%	0
+903	lfo2.fade	float	0.001	20	s	0.001
+904	lfo2.start	enum	Each note|Free	Each note
+1000	macro.m1	float	0	100	%	0
+1001	macro.m2	float	0	100	%	0
+1002	macro.m3	float	0	100	%	0
+1003	macro.m4	float	0	100	%	0
+# Every source and target of the modulation: key; of a target its unit, the deepest a route may be, and where it stops.
+from	amp
+from	env2
+from	lfo1
+from	lfo2
+from	strike
+from	lift
+from	press
+from	slide
+from	bend
+from	key
+from	dice
+from	wheel
+from	macro1
+from	macro2
+from	macro3
+from	macro4
+to	voice.pitch	st	96	-	-
+to	voice.level	%	200	0	200
+to	voice.pan	%	200	-100	100
+to	osc1.pitch	st	96	-	-
+to	osc1.width	%	90	5	95
+to	osc1.level	%	100	0	100
+to	osc2.pitch	st	96	-	-
+to	osc2.width	%	90	5	95
+to	osc2.level	%	100	0	100
+to	sub.level	%	100	0	100
+to	noise.level	%	100	0	100
+to	filter1.cutoff	oct	10	10	22000
+to	filter1.resonance	%	100	0	100
+to	filter1.drive	dB	36	0	36
+to	lfo1.rate	oct	12	0.01	40
+to	lfo2.rate	oct	12	0.01	40
