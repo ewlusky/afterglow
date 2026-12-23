@@ -88,6 +88,28 @@ struct StageLayout: Equatable {
 
   /// The players beside a page: how wide their column is (wide) or how high their row (upright).
   static let railWide = 112.0, railHigh = 122.0
+
+  // MARK: the foot
+
+  /// Room is short: smaller buttons, closer together.
+  var footTight: Bool { width < 900 }
+  /// A button beside Record; Record; what is between them.
+  var footSide: Double { footTight ? 74 : 84 }
+  var footRecord: Double { footTight ? 118 : 132 }
+  var footGap: Double { footTight ? 2 : 10 }
+  /// The five of them, centred under the page.
+  var footButtons: Double { 4 * footSide + footRecord + 4 * footGap }
+  /// What there is on either side of them.
+  private var footBeside: Double { (width - 2 * margin - footButtons) / 2 }
+  /// The bar the loops are in, on the left; in a narrow window the buttons stand to the right of it, not centred.
+  var footWords: Double { width < 700 ? 130 : max(130, min(240, footBeside - 11)) }
+  /// The whole mix, on the right: its fader, and whether there is room for its name (else a sign); nil: no room for it.
+  var footMix: (fader: Double, named: Bool)? {
+    guard !footTight else { return nil }
+    let room = footBeside - 20
+    return room - StageLayout.mixName >= 120 ? (min(200, room - StageLayout.mixName), true) : (min(200, room - StageLayout.mixSign), false)
+  }
+  static let mixName = 94.0, mixSign = 36.0
 }
 
 /// The loops' page: a row is a player – its face, the loop it is at from end to end, all twelve of its loops as small tiles,

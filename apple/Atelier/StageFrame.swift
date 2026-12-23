@@ -310,7 +310,7 @@ struct FooterBar: View {
   var body: some View {
     if layout.width < 700 {
       HStack(spacing: 0) {
-        BarWords(live: model.live, narrow: true)
+        BarWords(live: model.live, width: layout.footWords)
         Spacer(minLength: 0)
         buttons
       }
@@ -322,12 +322,16 @@ struct FooterBar: View {
   private var sides: some View {
     ZStack {
       HStack {
-        BarWords(live: model.live, narrow: layout.width < 900)
+        BarWords(live: model.live, width: layout.footWords)
         Spacer(minLength: 0)
-        if layout.width >= 900 {
+        if let mix = layout.footMix {
           HStack(spacing: 14) {
-            Text("Whole mix").font(.look(15, .medium)).foregroundColor(Ink.quiet.color)
-            DotFader(label: "The whole mix", value: desk.dials.volume, ink: .bone, reset: 0.8) { v in desk.turn { $0.volume = v } }.frame(width: 200, height: 44)
+            if mix.named {
+              Text("Whole mix").font(.look(15, .medium)).foregroundColor(Ink.quiet.color).fixedSize()
+            } else {
+              Image(systemName: "speaker.wave.2").font(.system(size: 15, weight: .medium)).foregroundColor(Ink.quiet.color).accessibilityHidden(true)
+            }
+            DotFader(label: "The whole mix", value: desk.dials.volume, ink: .bone, reset: 0.8) { v in desk.turn { $0.volume = v } }.frame(width: mix.fader, height: 44)
           }
         }
       }
@@ -338,8 +342,8 @@ struct FooterBar: View {
   /// Record in the middle: what it is about to the left of it, what is heard to the right.
   private var buttons: some View {
     let p = model.picture, t = desk.recordTrack, lays = p.recording >= 0, loops = p.playing || p.sets.contains { $0.bars.contains { $0 > 0 } }
-    let narrow = layout.width < 900, side: CGFloat = narrow ? 74 : 84
-    return HStack(alignment: .center, spacing: narrow ? 2 : 10) {
+    let side = CGFloat(layout.footSide)
+    return HStack(alignment: .center, spacing: layout.footGap) {
       FootButton(icon: "arrow.uturn.backward", word: "Undo") { desk.undo() }
         .frame(width: side)
         .disabled(desk.undoTrack == nil)
@@ -353,7 +357,7 @@ struct FooterBar: View {
           RecordFace(state: face(lays), size: 48)
           Text(lays ? (p.strips[t].loop.state == .armed ? "Call it off" : "Loop it") : "Record \(Seats.short(t))").font(.look(13.5)).foregroundColor(Ink.cream.color).lineLimit(1)
         }
-        .frame(width: narrow ? 118 : 132, height: 72)
+        .frame(width: layout.footRecord, height: 72)
         .contentShape(Rectangle())
       }
       .buttonStyle(Dims())
@@ -379,7 +383,9 @@ struct FooterBar: View {
 private struct BarWords: View {
   @EnvironmentObject private var model: AtelierModel
   @ObservedObject var live: StageLive
-  let narrow: Bool
+  let width: Double
+  /// (four bars' beats, a dot each, take 216)
+  private var narrow: Bool { width < 218 }
 
   var body: some View {
     let p = model.picture, now = live.now, take = p.recording >= 0 && p.strips[p.recording].loop.state == .recording
@@ -393,13 +399,14 @@ private struct BarWords: View {
         dots(bars: max(bars, bar), bar: bar, beat: max(1, now.beat))
       }
     }
-    .frame(width: narrow ? 130 : 240, alignment: .leading)
+    .frame(width: width, alignment: .leading)
     .accessibilityElement(children: .combine)
   }
 
   private func dots(bars: Int, bar: Int, beat: Int) -> some View {
-    // (four beats a bar while they fit, else a dot a bar)
-    let fine = bars * 4 <= (narrow ? 8 : 16), n = fine ? bars * 4 : min(bars, narrow ? 8 : 32), at = fine ? (bar - 1) * 4 + beat - 1 : bar - 1
+    // (four beats a bar while they fit, else a dot a bar, and of a very long loop as many dots as there is room for)
+    let fine = bars * 4 <= (narrow ? 8 : 16), n = fine ? bars * 4 : min(bars, Int((width + 3) / 10.5))
+    let at = fine ? (bar - 1) * 4 + beat - 1 : (bar - 1) * n / max(1, bars)
     return HStack(spacing: fine ? 5.5 : 3) {
       ForEach(0..<max(1, n), id: \.self) { i in
         Circle().fill((i == at ? RGB.white : i < at ? Ink.cream : Ink.raised.mix(Ink.dim, 0.3)).color).frame(width: fine && i % 4 == 0 ? 11 : 7.5, height: fine && i % 4 == 0 ? 11 : 7.5)

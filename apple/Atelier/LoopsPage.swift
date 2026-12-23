@@ -20,7 +20,7 @@ struct LoopsPage: View {
         VStack(alignment: .leading, spacing: LoopsLayout.over) {
           ZStack(alignment: .topLeading) {
             RowsHost()
-            VStack(spacing: LoopsLayout.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in tile(t, l.row, many: parts > 2).frame(height: l.row) } }
+            VStack(spacing: LoopsLayout.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in tile(t, l.row, many: parts > 2, narrow: l.main - LoopsLayout.faces < 240).frame(height: l.row) } }
           }
           .frame(height: l.rows)
           Text(parts > 2 ? "Hold a loop to clear it." : any ? "Up is higher, along is time." : "Every loop you record shows its notes here.").font(.look(14.5, .medium)).foregroundColor(Ink.dim.color)
@@ -97,7 +97,7 @@ struct LoopsPage: View {
   }
 
   /// The words of a row, over its light; a tap on the row records it.
-  private func tile(_ t: Int, _ row: Double, many: Bool) -> some View {
+  private func tile(_ t: Int, _ row: Double, many: Bool, narrow: Bool) -> some View {
     let face = LoopRows.face(row), s = desk.strip(t), ink = Ink.track(t), layers = s?.loop.layers ?? 0, empty = s?.loop.state == .empty, lays = model.picture.recording == t
     let next = model.picture.next?.asked == t
     return Button { desk.record(t) } label: {
@@ -114,7 +114,7 @@ struct LoopsPage: View {
         .padding(.trailing, 14)
         HStack(spacing: 10) {
           if many && !empty { Text("Loop \((s?.slots.at ?? 0) + 1)").foregroundColor(Ink.cream.color) }
-          Text(next ? "Records next" : empty ? "Tap to record \(Seats.the(t))" : desk.states[t]).foregroundColor((lays || next ? RGB.white : empty ? ink.high : Ink.cream).color)
+          Text(next ? "Records next" : empty ? narrow ? "Tap to record" : "Tap to record \(Seats.the(t))" : desk.states[t]).foregroundColor((lays || next ? RGB.white : empty ? ink.high : Ink.cream).color)
           if layers > 1 { Text("\(layers) layers").foregroundColor(Ink.cream.color) }
         }
         .font(.look(14.5))

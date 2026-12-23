@@ -106,6 +106,24 @@ final class DeskTests: XCTestCase {
 
   // MARK: the loops
 
+  func testNothingInTheFootStandsOnAnotherThing() {
+    for (w, h) in DeskTests.windows {
+      let l = StageLayout(width: w, height: h, touched: true), inside = w - 2 * l.margin, at = "\(Int(w))x\(Int(h))"
+      XCTAssertGreaterThanOrEqual(l.footSide, 44, at)
+      if w < 700 {
+        XCTAssertLessThanOrEqual(l.footWords + l.footButtons, inside, at)
+        continue
+      }
+      let beside = (inside - l.footButtons) / 2
+      XCTAssertLessThanOrEqual(l.footWords, beside - 10, "the bars \(at)")
+      if let mix = l.footMix {
+        XCTAssertLessThanOrEqual(mix.fader + (mix.named ? StageLayout.mixName : StageLayout.mixSign), beside - 19, "the whole mix \(at)")
+        XCTAssertGreaterThanOrEqual(mix.fader, 110, at)
+      }
+    }
+    XCTAssertEqual(StageLayout(width: 1133, height: 700, touched: true).footMix?.named, true, "an iPad mini has room for the name")
+  }
+
   func testTheLoopsPageFitsInEveryWindow() {
     for (w, h) in DeskTests.windows {
       let page = StageLayout(width: w, height: h, touched: true), width = w - 2 * page.margin

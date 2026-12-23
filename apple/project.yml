@@ -43,7 +43,9 @@ targetTemplates:
         # come from the settings, and testflight.yml gives the number)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        # (dark from the first moment: without a colour iOS opens an app on white)
+        UILaunchScreen:
+          UIColorName: LaunchGround
         UIBackgroundModes: [audio]
         # the app's Documents folder is its library of sound packs: the Files app shows it, a computer fills it over a
         # cable, and a zip can be opened with the app from anywhere

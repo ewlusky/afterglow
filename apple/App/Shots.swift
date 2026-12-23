@@ -98,26 +98,25 @@ enum Shots {
       switch what {
       case "loops": app.showMixer = true
       case "rows":
-        // (three more, kept of what is played over them, and one of them on its way)
+        // (two more, kept of what is played over the three, a step at a time, and then always one on its way)
         app.showMixer = true
-        for (t, notes) in [(1, [(0, 67, 6, 90), (6, 65, 4, 84), (10, 63, 6, 88)]), (2, [(0, 44, 7, 100), (8, 43, 7, 96)])] {
-          app.select(t)
-          for (k, n) in notes.enumerated() {
-            app.screen(0x90 | (1 + k), n.1, n.3)
-            app.screen(0x80 | (1 + k), n.1, 64)
+        func more(_ rest: [(Int, [(Int, Int, Int, Int)])]) {
+          guard let one = rest.first else { return round() }
+          app.select(one.0)
+          after(0.3) { play(one.1) }
+          after(2.1) {
+            app.keep(one.0)
+            let last = Date() + 2
+            once({ app.live.snap.sets[one.0].bars[1] > 0 || Date() > last }) { more(Array(rest.dropFirst())) }
           }
-          app.keep(t)
         }
-        // (the engine's next picture has what was asked for: only then is there something to wait for)
-        func there(_ next: @escaping () -> Void) { after(0.3) { once({ !app.live.snap.queued.contains { $0 >= 0 } }, next) } }
+        /// (the engine's next picture has what was asked for: only then is there something to wait for)
         func round() {
+          guard app.live.snap.sets[1].bars[1] > 0 else { return }
           desk.bring(1, app.live.snap.slot[1] == 0 ? 1 : 0)
-          there(round)
+          after(0.3) { once({ !app.live.snap.queued.contains { $0 >= 0 } }, round) }
         }
-        after(0.3) {
-          desk.bring(row: 1)
-          there(round)
-        }
+        more([(1, [(0, 67, 5, 90), (6, 65, 3, 84), (10, 63, 6, 88)]), (2, [(0, 44, 7, 100), (8, 43, 7, 96)])])
       case "chords":
         app.select(3)
         app.toggleChords()

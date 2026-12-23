@@ -15,7 +15,7 @@
 # prints them as they come; it waits SHOTS_LIMIT seconds at most (600, by the clock: on a Mac out of breath a sleep of
 # five seconds takes ten), then stops what is left of the work. Each simulator command has a time of its own as well.
 # (A simulator that will not boot once held a job until its last minute.) An app has SHOTS_WAIT seconds (9) from its
-# launch to its picture: longer where it plays itself something first.
+# launch to its picture: longer where it plays itself something first (NAME:SECONDS for one of them).
 #
 # A simulator that has just been made is busy with itself for minutes after it says it has booted, and on a runner of
 # three cores nothing else gets through meanwhile (no install, no picture). So it is given time to calm down:
@@ -90,13 +90,18 @@ work() {
   within 60 xcrun simctl status_bar "$dev" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
   echo "$sim: installing"
   within 240 xcrun simctl install "$dev" "$app" || within 240 xcrun simctl install "$dev" "$app" || { echo "$sim: not installed"; return 1; }
+  # (the first launch after an install shows its launch screen for as long as the first picture waits: that one is not looked at)
+  within 120 xcrun simctl launch "$dev" "$bundle" > /dev/null || true
+  sleep "${SHOTS_WAIT:-9}"
   missed=0
   for shot in "$@"; do
+    pause="${SHOTS_WAIT:-9}"
+    case "$shot" in *:*) pause="${shot##*:}"; shot="${shot%:*}" ;; esac
     echo "$sim: $shot"
     within 60 xcrun simctl terminate "$dev" "$bundle" 2>/dev/null || true
     # (simctl hands every SIMCTL_CHILD_x on to the app as x)
     within 120 env "SIMCTL_CHILD_$variable=$shot" xcrun simctl launch "$dev" "$bundle" > /dev/null || { echo "  not launched"; missed=$((missed + 1)); continue; }
-    sleep "${SHOTS_WAIT:-9}"
+    sleep "$pause"
     f="$tmp/$shot"
     within 120 xcrun simctl io "$dev" screenshot "$f.png" > /dev/null 2>&1 || { echo "  no picture"; missed=$((missed + 1)); continue; }
     sips -s format jpeg -s formatOptions 60 --resampleHeightWidthMax 1200 "$f.png" --out "$f.jpg" > /dev/null

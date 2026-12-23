@@ -697,7 +697,7 @@ final class StageDesk: ObservableObject {
               self.send(0x90 | (1 + k), n, 96, track: one.0)
               after(0.1 + 0.2 * Double(k)) { self.send(0x80 | (1 + k), n, 64, track: one.0) }
             }
-            after(0.9) { self.model?.keep(track: one.0, bars: 1) }
+            after(0.9) { self.model?.keep(track: one.0) }
           }
         }
         func round(_ row: Int) {
