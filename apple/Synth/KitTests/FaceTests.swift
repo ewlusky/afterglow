@@ -60,13 +60,32 @@ final class FaceTests: XCTestCase {
     for (name, screen) in FacePerson.screens {
       for sound in FaceSound.all.indices where sound < 3 || name == "ipad" {
         everyWay(screen, sound: sound) { p, way in
-          var grounds: [LightShape] = []
+          var grounds: [LightShape] = [], words: [FaceText] = []
           for layer in FaceLayer.allCases {
             let pen = p.drawn(layer)
+            // (a card covers what lies under it)
+            words = layer == .card ? pen.texts : words + pen.texts
+            self.apart(words, "\(name), \(way)")
             grounds += pen.list.shapes.filter { $0.kind == LightShape.rectangle && $0.colour.w == 1 }
             for t in pen.texts { self.judge(t, on: grounds, "\(name), \(way): “\(t.string)”") }
           }
         }
+      }
+    }
+  }
+  /// No word is written over another.
+  private func apart(_ texts: [FaceText], _ at: String) {
+    let inks = texts.map { t -> FaceBox in
+      let lines = t.symbol ? [""] : FaceFont.wrapped(t.string, t.size, t.weight, in: t.box.w)
+      let w = t.symbol ? t.size : lines.map { FaceFont.width($0, t.size, t.weight) }.max() ?? 0
+      let h = Double(lines.count - 1) * FaceFont.line(t.size) + 0.7 * t.size
+      let x = t.side == .left ? t.box.x : t.side == .right ? t.box.right - w : t.box.midX - w / 2
+      return FaceBox(x, t.box.midY - h / 2, w, h).cut(t.clip)
+    }
+    for (i, a) in inks.enumerated() where a.w > 1 && a.h > 1 {
+      for (j, b) in inks.enumerated().dropFirst(i + 1) where b.w > 1 && b.h > 1 {
+        let both = a.cut(b)
+        if both.w > 1, both.h > 1 { XCTFail("\(at): “\(texts[i].string)” and “\(texts[j].string)” are written over each other") }
       }
     }
   }

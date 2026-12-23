@@ -79,7 +79,7 @@ jobs:
           cd apple
           TEST_RUNNER_SYNTH_SHOT=/tmp/shots xcodebuild test -project Afterglow.xcodeproj -scheme SynthApp -derivedDataPath DerivedData \
             -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' 2>&1 | tee /tmp/test.log \
-            | grep -E "error:|SynthHost:|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
+            | grep -E "error:|SynthHost:|SynthScreen:|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
       - name: The app and its plug-in for a real device (unsigned)
         # (also when a test failed: Macs are scarce, so one run says all it can)

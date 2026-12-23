@@ -60,8 +60,9 @@ final class FacePerson {
   static let phone = FaceScreen(w: 402, h: 874, top: 62, bottom: 34), small = FaceScreen(w: 375, h: 667, top: 20)
   static let side = FaceScreen(w: 874, h: 402, top: 0, left: 62, bottom: 21, right: 62)
   static let window = FaceScreen(w: 800, h: 560), flat = FaceScreen(w: 1000, h: 334), wide = FaceScreen(w: 1366, h: 420)
+  static let strip = FaceScreen(w: 860, h: 240)
   static let screens: [(String, FaceScreen)] = [("ipad", iPad), ("mini", mini), ("upright", upright), ("large", large), ("phone", phone), ("small", small),
-                                                ("side", side), ("window", window), ("flat", flat), ("wide", wide)]
+                                                ("side", side), ("window", window), ("flat", flat), ("wide", wide), ("strip", strip)]
 
   init(_ screen: FaceScreen = iPad, sound: Int? = nil) {
     scene = FaceScene(bench)

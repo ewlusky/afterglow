@@ -197,7 +197,7 @@ the colour is the sound's, white is what a mover adds, what is not sounding is d
 row in a plug-in's low window. `FaceDraw` and `FacePictures` fill a list of shapes and a list of words. `SynthFaceView` hands
 the shapes to the GPU and the words to UIKit, says every part aloud for VoiceOver, and stands still while nothing moves.
 That is why every size and every finger can be tested without a Mac (`KitTests/FaceTests.swift`), and why
-`FACE_SHOTS=FOLDER sh apple/Synth/KitTests/linux.sh` writes the screen in ten sizes as pictures that a browser opens.
+`FACE_SHOTS=FOLDER sh apple/Synth/KitTests/linux.sh` writes the screen in eleven sizes as pictures that a browser opens.
 
 In the app the tempo is that of the sound that was chosen; in a host it is the host's.
 
@@ -207,7 +207,7 @@ In the app the tempo is that of the sound that was chosen; in a host it is the h
   oscillators, the filter, the modulation, the effects, and `golden.txt`, a script of notes, bends, automation, settings,
   routes and tempos that every build must play to the last bit.
 - `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, and the screen, on the real
-  core. In ten sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
+  core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
   nothing a finger is meant for is smaller than 28 points or lies on something else, no word is cut off, under 13 points or
   weaker than 4.5 to 1 against its ground, and every parameter can be reached. Then what each finger does, up to the MIDI
   that comes out of a chord.

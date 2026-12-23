@@ -80,6 +80,8 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
 
   /// Its clock stands still.
   var resting: Bool { link?.isPaused ?? true }
+  /// How often the clock has struck since the screen was opened.
+  private(set) var frames = 0
 
   private func stale(_ layer: FaceLayer) {
     switch layer {
@@ -120,6 +122,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   }
 
   fileprivate func tick() {
+    frames += 1
     model.look()
     scene.tick(CACurrentMediaTime())
     if scene.moving { live.stale = true }

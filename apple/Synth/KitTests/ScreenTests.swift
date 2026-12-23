@@ -26,10 +26,12 @@ import SynthCore
     return (unit, try XCTUnwrap(find(window)))
   }
   private func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
-  private func until(_ seconds: Double, _ what: String, _ there: () -> Bool) {
-    let end = Date().addingTimeInterval(seconds)
-    while !there(), Date() < end { wait(0.05) }
+  /// -> how long it took
+  @discardableResult private func until(_ seconds: Double, _ what: String, _ there: () -> Bool) -> Double {
+    let from = Date()
+    while !there(), Date().timeIntervalSince(from) < seconds { wait(0.05) }
     XCTAssertTrue(there(), what)
+    return Date().timeIntervalSince(from)
   }
   /// Until the sound's picture has been measured (the six of our own are worked out first).
   private func settle(_ view: SynthFaceView) {
@@ -77,8 +79,9 @@ import SynthCore
     let all = try XCTUnwrap(view.accessibilityElements as? [UIAccessibilityElement])
     XCTAssertGreaterThan(all.count, 50)
     for e in all { XCTAssertFalse(e.accessibilityLabel?.isEmpty ?? true) }
+    // (a mover that is chosen stands over the sound's column too, as a heading)
     func named(_ s: String) throws -> UIAccessibilityElement {
-      try XCTUnwrap((view.accessibilityElements as? [UIAccessibilityElement])?.first { $0.accessibilityLabel == s }, s)
+      try XCTUnwrap((view.accessibilityElements as? [UIAccessibilityElement])?.first { $0.accessibilityLabel == s && $0.accessibilityTraits != .staticText }, s)
     }
     let mix = try named("Reverb, mix")
     XCTAssertTrue(mix.accessibilityTraits.contains(.adjustable))
@@ -103,22 +106,24 @@ import SynthCore
     XCTAssertEqual(field.text, "0")
     field.text = "7,5"
     XCTAssertFalse(view.textFieldShouldReturn(field))
-    wait(0.2)
     XCTAssertEqual(unit.engine.value(drive.id), 7.5)
     XCTAssertNil(view.scene.card)
-    XCTAssertTrue(view.subviews.compactMap { $0 as? UITextField }.isEmpty)
+    until(5, "the field goes with its card") { view.subviews.compactMap { $0 as? UITextField }.isEmpty }
   }
 
   /// The screen stands still while nothing moves, and wakes when a host's note sounds.
   func testItRestsAndWakes() throws {
     let (unit, view) = try open(CGSize(width: 800, height: 560), sound: 5)
-    settle(view)
-    until(20, "it rests") { view.resting }
+    let measured = until(60, "the sounds are measured") { !view.scene.gallery.isEmpty }, busy = view.frames
+    let rests = until(20, "it rests") { view.resting }, drawn = view.frames
+    wait(2)
+    XCTAssertLessThanOrEqual(view.frames - drawn, 5, "nothing moves, and it draws")
     let made = UnsafeMutablePointer<Float>.allocate(capacity: 1024)
     defer { made.deallocate() }
     synth_midi(unit.engine.raw, 0x90, 60, 100)
     synth_render(unit.engine.raw, made, made + 512, 512)
-    until(10, "it wakes") { !view.resting && view.scene.sounding }
+    let wakes = until(10, "it wakes") { !view.resting && view.scene.sounding }
+    print(String(format: "SynthScreen: all sounds measured after %.1f s, at rest %.1f s and %d frames later, awake after %.2f s", measured, rests, drawn - busy, wakes))
   }
 
   /// SYNTH_SHOT=FOLDER: the screen as a person sees it, in pictures (synth.yml prints them).

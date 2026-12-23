@@ -229,7 +229,14 @@ struct FaceLayout {
       for (i, stage) in FaceStage.allCases.enumerated() {
         me.starts[stage] = stops[i]
         if i > 0 { me.add(.ground(.edge), FaceBox(box.x + stops[i], box.y, 1, box.h)) }
-        me.flat(stage, FaceBox(box.x + stops[i] + 12, box.y + 4, widths[i] * spare - 24, box.h - 8))
+        let page = FaceBox(box.x + stops[i], box.y, widths[i] * spare, box.h)
+        // (lower than this nobody can use it: then it scrolls. The list of what moves in the sound does that by itself)
+        if stage == .sound || page.h >= FaceLayout.lowest { me.flat(stage, page.inset(12, 4)) } else {
+          me.rolling(.stage(stage), page, across: false) { me, page in
+            me.flat(stage, FaceBox(page.x + 12, page.y + 4, page.w - 24, FaceLayout.lowest - 8))
+            return FaceLayout.lowest
+          }
+        }
       }
       return widths.reduce(0, +) * spare
     }
@@ -265,7 +272,9 @@ struct FaceLayout {
 
   // MARK: the parts of the sound
 
-  /// The least height a part can be used at, one below the other.
+  /// The least height a part can be used at, lying flat.
+  private static let lowest = 160.0
+  /// And one below the other.
   private func least(_ stage: FaceStage) -> Double {
     switch stage {
     case .sound: return 36 + 160 + ownHeight + 24 + routesHeight + 24
