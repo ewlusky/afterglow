@@ -12,7 +12,7 @@
 
 /* the chooser of plain, dotted and triplet notes (rack-q9, statement 1): v = log2 of a length in quarters; the nearest
  * length, through the original's cubic 2^x (so dotted and triplet notes come out a little short) */
-static double chosen(double v) { double n = floor(0.5 - v), m = floor(3 * (-v - n) + 0.5); return rk_pow2(-n - 0.41503751 * m); }
+static double chosen(double v) { double n, m; v = nearbyint(v * 1e4) / 1e4; n = floor(0.5 - v); m = floor(3 * (-v - n) + 0.5);   /* a tie as exact numbers have it (a knob between two notes) */ return rk_pow2(-n - 0.41503751 * m); }
 
 /* ================================================================= Delay ===================================== */
 /* As the lab's code reader read it (rack-q9, statements 1 to 5; -59 dB at the median of 53 takes in its model, -82.5

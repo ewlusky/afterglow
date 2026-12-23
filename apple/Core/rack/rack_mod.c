@@ -322,10 +322,12 @@ const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_
  * block's frames times Rate, from 0 at the making (never set by a note or the song), a triangle; f = C4 x 2^(Pitch /
  * 12 + Depth / 12 x tri) through the original's cubic 2^x, the right side Phase further on, and g goes to its new
  * value in a straight line over the block (so the corner is a block late). Rate's note lengths go through the same
- * chooser of plain, dotted and triplet notes as Delay's Time. */
+ * chooser of plain, dotted and triplet notes as Delay's Time. Rate's way falls, straight in the log from 16 notes to
+ * 1/128 (measured on a macro that moves it: Studio's sweeps at 1, 2.67, 6 and 16 Hz are 1/2, 3/16, 1/12 and 1/32 at
+ * 120 BPM), and a knob halfway between two notes takes the one that exact numbers take (the longer). */
 enum { R_WET, R_MODE, R_PITCH, R_RES, R_DEPTH, R_RATE, R_SYNC, R_PHASE, R_N };
 static const rk_ctl phaser_ctl[R_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 7, 4, "P4-\0P4+\0P6-\0P6+\0P8-\0P8+\0P12-\0P12+\0" }, { "Pitch", RK_ST, RT_LIN, -48, 72, 24, NULL },
-  { "Res", RK_PCT, RT_LIN, 0, 110, 0, NULL }, { "Depth", RK_ST, RT_LIN, 0, 48, 0, NULL }, { "Rate", RK_NOTE, RT_LOG, 1.f / 128, 16, 1, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "Beats\0Freq\0" },
+  { "Res", RK_PCT, RT_LIN, 0, 110, 0, NULL }, { "Depth", RK_ST, RT_LIN, 0, 48, 0, NULL }, { "Rate", RK_NOTE, RT_LOG, 16, 1.f / 128, 1, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "Beats\0Freq\0" },
   { "Phase", RK_DEG, RT_LIN, 0, 360, 0, NULL } };
 #ifndef PH_UNIT
 #define PH_UNIT 0.98387  /* the original's inner unit (rack-q1, statement 8) */
@@ -336,7 +338,7 @@ static const rk_ctl phaser_ctl[R_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 7, 4
 typedef struct { double u1[2][12], z[2][12], fb[2], lp[2], g[2], gs[2], pitch, depth, off, res, q, hz; float ph; long at, next; int block, stages, fresh; } phaser_st;
 RK_FITS(phaser_st);
 /* the chooser of plain, dotted and triplet notes (rack-q9, statements 1 and 8): v = log2 of a length in quarters */
-static double rk_chosen(double v) { double n = floor(0.5 - v), m = floor(3 * (-v - n) + 0.5); return rk_pow2(-n - 0.41503751 * m); }
+static double rk_chosen(double v) { double n, m; v = nearbyint(v * 1e4) / 1e4; n = floor(0.5 - v); m = floor(3 * (-v - n) + 0.5);   /* a tie as exact numbers have it (a knob between two notes) */ return rk_pow2(-n - 0.41503751 * m); }
 static double phaser_g(const phaser_st *s, double ph, double rate) {
   double tri = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph, f = RK_C4 * rk_pow2(s->pitch / 12.0 + s->depth / 12.0 * tri), g = 1.0 - exp(-2 * RK_PI * f / rate);
   return g > 1 ? 1 : g;
