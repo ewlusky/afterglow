@@ -289,14 +289,16 @@ struct solo {
 #define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (read: k = 4.03 Res, held to 0..32; measured before: peaks at Res 50 to 95 % fit 4.035 to 0.3 dB) */
 #define LAW_RAMP_TIME (8.0 / 9.0) /* LAW ramp: its wait and rise run 8/9 of the time set, in ms and in beats alike (rise 0.3, 0.5, 2 s, wait 0.2 s: 0.889 to 0.894) */
 /* LAW drift (lab group drift: Drift± into 12 st of pitch, held 60 s, the same after every load, a key late, short
- * notes, two voices): from the load, every 9.52 s it picks a new aim and glides there as a one-pole of 15.5 s, from 0
- * at the load; notes never break it. Voice 2 runs the same path 1.00 s later (0.009 st); the other voices are taken to
- * follow at 1 s apart (not measured). The first six aims are the original's own, measured (0.384 ... 0.431 of the
- * full slot); after those it draws its own, -0.5..0.5 (a guess: the seventh measured is about -0.28). */
+ * notes, two and four voices, held 200 s): from the load, every 9.52 s it picks a new aim and glides there as a
+ * one-pole of 15.5 s, from 0 at the load; notes never break it. Voices 2, 3 and 4 all run voice 1's path 1.00 s later
+ * (0.009 st; the rest taken alike). The first 21 aims (200 s) are the original's own, measured (the first six from a
+ * fine track, the rest from 4 s steps: 0.024 st over the 200 s); after those it draws its own, -0.5..0.5, as wide as
+ * the measured ones. */
 #define LAW_DRIFT_SEG 9.52
 #define LAW_DRIFT_TAU 15.5
 #define LAW_DRIFT_LAG 1.0
-static const float DRIFT_AIM[] = { 0.3844f, 0.0028f, 0.1396f, 0.4092f, 0.2158f, 0.4305f };
+static const float DRIFT_AIM[] = { 0.3844f, 0.0028f, 0.1396f, 0.4092f, 0.2158f, 0.4305f, -0.2941f, 0.0166f, 0.0020f, 0.1908f, -0.1703f,
+                                   0.2028f, 0.2382f, -0.0309f, -0.2693f, -0.0207f, 0.3320f, -0.3417f, 0.4636f, 0.0591f, 0.4466f };
 /* where the drift is at t seconds after its start; it only moves on, so a voice keeps where its segment began */
 static float drift_at(so_voice *v, double t) {
   if (t <= 0) return 0;
@@ -493,7 +495,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   sv[S_PITCH] = (float)((v->keynow - 60) / 12);
   { int k = v->key < 0 ? 0 : v->key > 127 ? 127 : v->key; sv[S_KEYZONE1] = pt->zone[0][k]; sv[S_KEYZONE2] = pt->zone[1][k]; sv[S_SCALENOTE] = (float)(k % 12) / 12; }
   sv[S_RAND1] = v->rand1; sv[S_RAND2] = v->rand2; sv[S_NOISE1] = so_rnd1(&v->rng); sv[S_NOISE2] = 0.5f * (so_rnd1(&v->rng) + so_rnd1(&v->rng));
-  sv[S_DRIFT] = v->drift = drift_at(v, s->time - LAW_DRIFT_LAG * (double)(v - s->v));
+  sv[S_DRIFT] = v->drift = drift_at(v, s->time - (v == s->v ? 0 : LAW_DRIFT_LAG));
   sv[S_VOICE1] = sv[S_VOICE2] = v->vpos; sv[S_ALT1] = v->alt1; sv[S_ALT2] = v->alt2;
   { int n; groups(s, &n); float u = n > 1 ? -1 + 2.f * v->uni / (n - 1) : 0; sv[S_UNISON1] = u;
     int j = v->uni; float w = n > 1 ? (float)((j + 1) / 2) / (float)(n / 2 > 0 ? n / 2 : 1) : 0; sv[S_UNISON2] = (j & 1) ? w : -w; }      /* LAW unison: the second order, from the middle outward */
