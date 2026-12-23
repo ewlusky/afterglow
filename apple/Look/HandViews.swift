@@ -231,7 +231,8 @@ struct WheelView: View {
       Circle().fill(fill.color).frame(width: size, height: size)
       if s.home { Circle().strokeBorder(Ink.cream.color, lineWidth: 2.5).frame(width: size + 1, height: size + 1) }
       Text(name).font(.look(s.fits ? 19 : 14.5, s.fits ? .title : .medium)).foregroundColor((lit ? Ink.onLight : s.fits ? Ink.cream : ink.say.mix(ink.panel, 0.25)).color)
-        .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 3).frame(width: size)
+        // (a small one's circle hardly shows: its name may be a little wider than it, so that it can be read on a small wheel)
+        .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, s.fits ? 2 : 0).frame(width: s.fits ? size : size * 1.3)
     }
   }
 }
