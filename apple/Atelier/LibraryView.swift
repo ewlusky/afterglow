@@ -41,6 +41,8 @@ struct LibraryView: View {
           .pickerStyle(.menu)
         }
 
+        Toggle("Smoother room (try both)", isOn: $model.smoothRoom)
+
         PadGrid()
 
         VStack(alignment: .leading, spacing: 8) {
