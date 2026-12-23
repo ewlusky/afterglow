@@ -5,7 +5,8 @@
  *                           the pages' code answers for each. Every "> ..." line there is done here in C, and what comes
  *                           of it must be the lines under it: to the letter, but for a line that starts with ~, whose
  *                           number may differ in its last bits. Then a sound of those packs goes into an engine and is
- *                           played, and a file this reader cannot decode goes through a host's decoder.
+ *                           played, and a file this reader cannot decode goes through a host's decoder. Every zip is
+ *                           read twice: in memory, and by a function as the apps read theirs (which may fail: `lame`).
  *   packtest DIR fuzz N     the same zips and sound files, each damaged N different ways (bytes changed, cut short):
  *                           whatever they hold, reading them must end, and touch no memory that is not its own
  *                           (run.sh asan is where that shows)
@@ -26,6 +27,7 @@ enum { PE_SELECT = 3 };                              /* (app/ag_play.h: the trac
 #ifdef _WIN32
 #include <windows.h>
 #include <wchar.h>
+#undef near      /* (windows.h's; a check here is called so) */
 #endif
 
 static int fails = 0;
@@ -94,16 +96,20 @@ static char *unquote(const char *s, const char **after)   /* a "..." of a comman
   if (after) *after = *s ? s + 1 : s;
   return o;
 }
-static uint8_t *slurp(const char *dir, const char *name, size_t *n)
+static FILE *opened(const char *dir, const char *name)
 {
   char path[1024];
   snprintf(path, sizeof path, "%s/%s", dir, name);
 #ifdef _WIN32
   wchar_t wide[1024];                                /* (the judge's names are UTF-8; Windows' own fopen is not) */
-  FILE *f = MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 1024) ? _wfopen(wide, L"rb") : 0;
+  return MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 1024) ? _wfopen(wide, L"rb") : 0;
 #else
-  FILE *f = fopen(path, "rb");
+  return fopen(path, "rb");
 #endif
+}
+static uint8_t *slurp(const char *dir, const char *name, size_t *n)
+{
+  FILE *f = opened(dir, name);
   if (!f) return 0;
   fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
   uint8_t *b = (uint8_t *)malloc((size_t)sz + 1);
@@ -122,17 +128,83 @@ static int same(const char *a, const char *b)       /* two lines: the same, or a
 
 /* ---- what a "> ..." line asks for ------------------------------------------------------------------------------------ */
 static uint8_t *zbytes; static size_t zn; static glow_zip *zip; static glow_scan *scan;
-static void zip_shut(void) { glow_scan_free(scan); scan = 0; glow_zip_close(zip); zip = 0; free(zbytes); zbytes = 0; }
+/* the same zip again, read by a function and not in memory; of a person's own packs, which may be larger than a
+   program reads in one piece, the only way they are read */
+typedef struct { const uint8_t *b; FILE *f; uint64_t n; long asked, past, fail_at; } source;   /* fail_at: the read that fails (0: none does) */
+static source src; static glow_zip *zip2;
+static int src_read(void *ctx, uint64_t at, void *into, size_t n)
+{
+  source *s = (source *)ctx;
+  s->asked++;
+  if (s->fail_at && s->asked >= s->fail_at) return 0;
+  if (at > s->n || n > s->n - at) { s->past++; return 0; }
+  if (s->b) { memcpy(into, s->b + at, n); return 1; }
+#ifdef _WIN32
+  return !_fseeki64(s->f, (long long)at, SEEK_SET) && fread(into, 1, n, s->f) == n;
+#else
+  return !fseek(s->f, (long)at, SEEK_SET) && fread(into, 1, n, s->f) == n;
+#endif
+}
+static void zip_shut(void)
+{
+  glow_scan_free(scan); scan = 0; glow_zip_close(zip); zip = 0; glow_zip_close(zip2); zip2 = 0; free(zbytes); zbytes = 0;
+  if (src.f) fclose(src.f);
+  memset(&src, 0, sizeof src);
+}
+/* the zip read by a function (zip2) holds what the one in memory does: the same entries, bytes and first bytes, each in
+   memory of its own, and the same packs. Said only when it is not so: the page has no such line. */
+static void as_read(const char *stem)
+{
+  const char *why = 0, *bad = 0;
+  uint8_t h1[5000], h2[5000];
+  zip2 = glow_zip_open_read(src_read, &src, src.n, &why);
+  if (!zip2 || glow_zip_count(zip2) != glow_zip_count(zip)) { say("read by a function it does not open"); end(); return; }
+  for (int i = 0; i < glow_zip_count(zip) && !bad; i++) {
+    size_t n1 = 0, n2 = 0; void *o1 = 0, *o2 = 0; const char *w1 = 0, *w2 = 0;
+    const uint8_t *a = glow_zip_bytes(zip, i, &n1, &o1, &w1), *b = glow_zip_bytes(zip2, i, &n2, &o2, &w2);
+    if (strcmp(glow_zip_name(zip, i), glow_zip_name(zip2, i)) || !a != !b || n1 != n2 || (a && memcmp(a, b, n1)) || (b && o2 != (const void *)b)) bad = "bytes";
+    if (!a && (!w1 || !w2 || strcmp(w1, w2))) bad = "why";
+    n1 = glow_zip_head(zip, i, h1, sizeof h1); n2 = glow_zip_head(zip2, i, h2, sizeof h2);
+    if (n1 != n2 || memcmp(h1, h2, n1)) bad = "first bytes";
+    free(o1); free(o2);
+  }
+  glow_scan *s2 = glow_scan_zip(zip2, stem, &why);
+  if (!s2 != !scan || (s2 && glow_scan_packs(s2) != glow_scan_packs(scan))) bad = "packs";
+  for (int i = 0; s2 && !bad && i < glow_scan_packs(s2); i++) {
+    const glow_ppack *a = glow_scan_pack(scan, i), *b = glow_scan_pack(s2, i);
+    if (strcmp(a->id, b->id) || a->nsounds != b->nsounds || a->nskipped != b->nskipped) bad = "packs";
+    for (int k = 0; !bad && k < a->nsounds; k++) if (strcmp(a->sounds[k].id, b->sounds[k].id) || a->sounds[k].nz != b->sounds[k].nz) bad = "sounds";
+  }
+  glow_scan_free(s2);
+  if (src.past) bad = "length";
+  if (bad) { say("read by a function its %s differ", bad); end(); }
+}
 
-static void do_zip(const char *dir, const char *name)
+static void do_zip(const char *dir, const char *name, int real)
 {
   const char *why = 0;
   char stem[256];
   zip_shut();
-  zbytes = slurp(dir, name, &zn);
-  if (!zbytes) { say("the file is not there"); end(); return; }
-  zip = glow_zip_open(zbytes, zn, &why);
-  if (!zip) { say("no"); quoted(why ? why : ""); end(); return; }
+  if (real) {
+    src.f = opened(dir, name);
+    if (!src.f) { say("the file is not there"); end(); return; }
+#ifdef _WIN32
+    _fseeki64(src.f, 0, SEEK_END); src.n = (uint64_t)_ftelli64(src.f);
+#else
+    fseek(src.f, 0, SEEK_END); src.n = (uint64_t)ftell(src.f);
+#endif
+    zip = glow_zip_open_read(src_read, &src, src.n, &why);
+  } else {
+    zbytes = slurp(dir, name, &zn);
+    if (!zbytes) { say("the file is not there"); end(); return; }
+    src.b = zbytes; src.n = zn;
+    zip = glow_zip_open(zbytes, zn, &why);
+  }
+  if (!zip) {
+    const char *w2 = why;
+    if (!real) glow_zip_close(glow_zip_open_read(src_read, &src, src.n, &w2));
+    say("no"); quoted(why ? why : ""); if (!w2 || strcmp(why, w2)) quoted("(read by a function: another why)"); end(); return;
+  }
   say("entries %d", glow_zip_count(zip)); end();
   for (int i = 0; i < glow_zip_count(zip); i++) {
     size_t n = 0; void *own = 0;
@@ -146,6 +218,7 @@ static void do_zip(const char *dir, const char *name)
   size_t sl = strlen(stem);
   if (sl > 4 && stem[sl - 4] == '.' && (stem[sl - 3] | 32) == 'z' && (stem[sl - 2] | 32) == 'i' && (stem[sl - 1] | 32) == 'p') stem[sl - 4] = 0;
   scan = glow_scan_zip(zip, stem, &why);
+  if (!real) as_read(stem);
   if (!scan) { say("scan fails"); end(); return; }
   say("packs %d", glow_scan_packs(scan)); end();
   for (int pi = 0; pi < glow_scan_packs(scan); pi++) {
@@ -186,12 +259,14 @@ static const glow_psound *sound_at(int pi, int si)      /* a pack's sound as a p
 }
 static void do_prepare(int pi, int si, double budget)
 {
+  static int turn;
+  const glow_zip *z = zip2 && turn++ % 2 ? zip2 : zip;  /* (by turns the zip in memory and the one read by a function) */
   const glow_psound *s = sound_at(pi, si);
   glow_plan plan; glow_made made; const char *why = 0;
-  if (!s || !glow_pack_plan(zip, s, budget, &plan)) { say("no such sound"); end(); return; }
+  if (!s || !glow_pack_plan(z, s, budget, &plan)) { say("no such sound"); end(); return; }
   say("plan %d %d %d", plan.nz, plan.mono, plan.firm); num(plan.cap); num(plan.bytes); say(" %d", plan.fits); end();
   free(plan.zones);
-  glow_sound *snd = glow_pack_prepare(zip, s, budget, 0, 0, &made, &why);
+  glow_sound *snd = glow_pack_prepare(z, s, budget, 0, 0, &made, &why);
   if (!snd) { say("fails"); end(); return; }
   uint8_t rec[GLOW_SOUND_BYTES]; int nz = 0; float g;
   const uint8_t *zb = glow_sound_zones(snd, &nz);
@@ -241,7 +316,7 @@ static int compare(const char *dir, const char *from, int real)   /* from: where
     int j = i + 1, bad = -1;
     while (j < want.n && strncmp(want.l[j], "> ", 2)) j++;
     drop(&got);
-    if (!strncmp(c, "> zip ", 6)) { char *nm = unquote(c + 6, 0); snprintf(zname, sizeof zname, "%s", nm); do_zip(from, nm); free(nm); }
+    if (!strncmp(c, "> zip ", 6)) { char *nm = unquote(c + 6, 0); snprintf(zname, sizeof zname, "%s", nm); do_zip(from, nm, real); free(nm); }
     else if (!strncmp(c, "> prepare ", 10)) { int pi = 0, si = 0; double budget = 0; sscanf(c + 10, "%d %d %lf", &pi, &si, &budget); do_prepare(pi, si, budget); }
     else if (!strncmp(c, "> audio ", 8)) { char *nm = unquote(c + 8, 0); do_audio(from, nm); free(nm); }
     else if (strncmp(c, "> ", 2)) { printf("FAIL expect.txt begins with something that is not a command: %s\n", c); fails++; break; }
@@ -309,7 +384,7 @@ static void plays(const char *dir)
   OK(g != 0, "an engine for the packs' sounds");
   if (!g) return;
   const int B = glow_names_of(g)->g_builtin_count();
-  do_zip(dir, "Test Pack.zip"); drop(&got);
+  do_zip(dir, "Test Pack.zip", 0); drop(&got);
   const glow_psound *keys = sound_at(0, 0), *kit = sound_at(0, 1);
   glow_made mk, mt;
   glow_sound *a = keys ? glow_pack_prepare(zip, keys, 128.0 * 1048576, 0, 0, &mk, &why) : 0;
@@ -324,7 +399,7 @@ static void plays(const char *dir)
        "and plays them: the keys low and high (peaks %.3f, %.3f, at %.1f LUFS brought up by %.2f), the kit's kick and snare (%.3f, %.3f)", p1, p2, mk.lufs, mk.gain, p3, p4);
   }
   /* a file this reader does not decode: the host's decoder is asked, by the file's name */
-  do_zip(dir, "Odd.zip"); drop(&got);
+  do_zip(dir, "Odd.zip", 0); drop(&got);
   const glow_psound *deaf = 0;
   for (int pi = 0; scan && pi < glow_scan_packs(scan); pi++) for (int si = 0; si < glow_scan_pack(scan, pi)->nsounds; si++)
     if (!strcmp(glow_scan_pack(scan, pi)->sounds[si].name, "Deaf")) deaf = &glow_scan_pack(scan, pi)->sounds[si];
@@ -402,7 +477,7 @@ static void voices(const char *dir)
   enum { R_CUT, R_A = 4, R_S = 6, R_E2CUT = 12, R_LRATE, R_LVIB, R_GAIN = 16, R_CHO, R_REV = 19, Y_SEMI = 1, Y_DET, Y_MIX, Y_FM, Y_SUB = 6, Y_NOISE, Y_E2FM = 9, Y_LZERO = 16 };
   static const char *const NAMES[7] = { "Glass Sine", "Deep Saw", "Bell FM", "keys 2", "Hiss", "Slow Swell", "Glass Sine 2" };
   const char *why = 0;
-  do_zip(dir, "Synth Pack.zip"); drop(&got);
+  do_zip(dir, "Synth Pack.zip", 0); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
   OK(p && p->nsounds == 8 && p->nskipped == 2, "Synth Pack: %d sounds and %d left out, where a page has 1 and 9", p ? p->nsounds : -1, p ? p->nskipped : -1);
   if (!p || p->nsounds != 8 || p->nskipped != 2) return;
@@ -604,7 +679,7 @@ static void ways(const char *dir)
     "Busy Hands", "Key Scale", "Key Alone", "Either Way", "One Way", "Down Way", "Thick Low", "High Pair", "Faint Bell", "High Up", "Press On", "Bent Down", "Lift Off", "Pitch Drop",
     "Ladder Low", "Ladder High", "No Ladder", "In Time", "Free Time" };
   const uint8_t *r[WAYS], *y[WAYS];
-  do_zip(dir, "Synth Ways.zip"); drop(&got);
+  do_zip(dir, "Synth Ways.zip", 0); drop(&got);
   const glow_ppack *p = scan && glow_scan_packs(scan) == 1 ? glow_scan_pack(scan, 0) : 0;
   int all = p && p->nsounds == WAYS && p->nskipped == 0;
   for (int i = 0; i < WAYS && all; i++) {
@@ -918,6 +993,119 @@ static void ways(const char *dir)
 /* ---- damaged files -------------------------------------------------------------------------------------------------------
    Each file of DIR, hurt a different way each time: bytes changed (a few, or a run), or cut short. Nothing is expected
    of what comes out but that it comes: no crash, no read outside its memory (asan), no endless loop. */
+/* ---- a sample set taken out whole, for an engine of its own (glow_samples_open) ------------------------------------------- */
+static int entry_of(const char *name) { return glow_zip_find(zip, name); }
+static void sets(const char *dir)
+{
+  static const char ONE[] = "0123456789abcdef0123456789abcdef", DASHED[] = "01234567-89AB-CDEF-0123-456789ABCDEF";
+  const char *why = 0;
+  drop(&got);
+  do_zip(dir, "Open Packs.zip", 0);
+  OK(scan != 0, "Open Packs.zip: opened again for its sample sets");
+  if (!scan) { zip_shut(); return; }
+  glow_samples *a = glow_samples_open(scan, ONE, &why), *b = glow_samples_open(scan, DASHED, &why), *none = glow_samples_open(scan, "99999999999999999999999999999999", &why);
+  OK(!none && why && !strcmp(why, "a sample set that is not in this zip"), "a set that is not there: \"%s\"", why ? why : "");
+  OK(!glow_samples_open(scan, "", 0) && !glow_samples_open(scan, "0123456789abcdef0123456789abcdef0", 0), "an id that is none names no set");
+  OK(a && b && a->nz == 6 && b->nz == 6 && a->ns == 6, "a set by its id, with and without its dashes: 6 zones of the 7 its .sfz has (one names a file that is not there), 6 samples");
+  if (!a || !b) { glow_samples_free(a); glow_samples_free(b); zip_shut(); return; }
+  int turns = 1;
+  for (int k = 0; k < 3; k++) { const glow_szone *z = &a->zones[k]; if (z->seq != k + 1 || z->seq_of != 3 || z->loop || z->root != 36 || z->lokey != 0 || z->hikey != 47 || z->start != 0 || z->end != 3100u + 100u * (unsigned)k) turns = 0; }
+  OK(turns, "three samples that take turns on one key: all three are given, each with its turn, and each plays through once");
+  const glow_szone *h = &a->zones[3], *q = &a->zones[4];
+  OK(h->loop && h->ls == 1000 && h->le == 9000 && h->end == 9000 && h->root == 60 && h->tune == -7 && h->vol == -3.5 && h->pan == -20 && h->lovel == 64 && h->hivel == 127 && h->seq_of == 1,
+     "a held one: its loop to the file's last frame, its key with the transpose in it (%g), its tuning, level and place", h->root);
+  OK(q->loop && q->start == 100 && q->end == 4000 && q->ls == 200 && q->le == 3001 && a->samples[q->sample].rate == 96000 && a->samples[h->sample].rate == 48000 && a->samples[0].rate == 44100,
+     "one that starts and ends inside its file; and each sample at its own rate");
+  uint64_t bytes = 0; int same_ = 1, still = 1, first = 1;
+  for (int k = 0; k < a->ns; k++) { bytes += (uint64_t)a->samples[k].frames * a->samples[k].ch * 2; if (a->samples[k].pcm[0]) first = 0; }
+  OK(bytes == a->bytes && first, "what it will take in memory is said before a sample of it is decoded: %llu bytes", (unsigned long long)a->bytes);
+  for (int k = a->ns - 1; k >= 0; k--) if (!glow_samples_decode(a, k, &why)) same_ = 0;
+  for (int k = 0; k < a->ns && same_; k++) {          /* each FLAC of it against the same sound as a WAV beside it, whose bytes say what is in it */
+    const glow_ssample *m = &a->samples[k];
+    char name[256]; size_t n = 0; void *own = 0;
+    snprintf(name, sizeof name, "%s", glow_zip_name(zip, m->file));
+    strcpy(strrchr(name, '.'), ".wav");
+    const uint8_t *w = glow_zip_bytes(zip, entry_of(name), &n, &own, &why);
+    if (!w || n != 44 + (size_t)m->frames * m->ch * 2 || !m->pcm[0] || (m->pcm[1] == m->pcm[0]) != (m->ch == 1)) { same_ = 0; free(own); break; }
+    for (uint32_t i = 0; i < m->frames && same_; i++) for (uint32_t c = 0; c < m->ch; c++) {
+      const uint8_t *p = w + 44 + ((size_t)i * m->ch + c) * 2;
+      if (m->pcm[c][i] != (int16_t)(uint16_t)(p[0] | p[1] << 8)) same_ = 0;
+    }
+    free(own);
+  }
+  OK(same_, "its samples decoded, each channel apart: to the bit what the same sounds hold as WAVs");
+  const int16_t *was = a->samples[0].pcm[0];
+  if (!glow_samples_decode(a, 0, &why) || a->samples[0].pcm[0] != was) still = 0;
+  OK(still && !glow_samples_decode(a, a->ns, &why) && !glow_samples_decode(a, -1, 0), "one asked for again stays as it is; one that it does not have is refused");
+  OK(!b->samples[0].pcm[0] && glow_samples_decode(b, 0, 0) && b->samples[0].pcm[0] != was, "two that opened the same set have each their own");
+  glow_samples_free(b); glow_samples_free(a); glow_samples_free(0);
+  zip_shut();
+  drop(&got);
+}
+/* its wavetables */
+static int as_wav(const glow_table *t, const char *name)   /* the same samples as a WAV of the zip, whose bytes say what is in it */
+{
+  size_t n = 0; void *own = 0; const char *why;
+  const uint8_t *w = glow_zip_bytes(zip, entry_of(name), &n, &own, &why);
+  int ok = w && n == 44 + (size_t)t->cycles * GLOW_CYCLE * 2;
+  for (size_t i = 0; ok && i < (size_t)t->cycles * GLOW_CYCLE; i++) if (t->pcm[i] != (int16_t)(uint16_t)(w[44 + 2 * i] | w[45 + 2 * i] << 8)) ok = 0;
+  free(own);
+  return ok;
+}
+static void tables(const char *dir)
+{
+  static const char DIR[] = "First Pack/Equator2/Wavetables/";
+  char five[64], one[64]; const char *why = 0;
+  snprintf(five, sizeof five, "%sFive.wav", DIR); snprintf(one, sizeof one, "%sOne Wave.wav", DIR);
+  drop(&got);
+  do_zip(dir, "Open Packs.zip", 0);
+  if (!scan) { OK(0, "Open Packs.zip: opened again for its wavetables"); zip_shut(); return; }
+  glow_table *a = glow_table_open(scan, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &why), *b = glow_table_open(scan, "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB", &why);
+  OK(a && a->cycles == 5 && as_wav(a, five), "a wavetable by its id: five waves of 2048 samples, to the bit what the same waves hold as a WAV");
+  OK(b && b->cycles == 1 && as_wav(b, one), "one of a single wave, its id written with dashes and in capitals, its file's name in another case");
+  static const char *const NONE[][2] = { { "cccccccccccccccccccccccccccccccc", "a wavetable that is not whole waves of 2048 samples" }, { "dddddddddddddddddddddddddddddddd", "a wavetable that is not whole waves of 2048 samples" },
+    { "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "a wavetable that is not in this zip" }, { "sine", "a wavetable that is not in this zip" }, { "", "a wavetable that is not in this zip" }, { "0123456789abcdef0123456789abcdef", "a wavetable that is not in this zip" } };
+  int said = 1;
+  for (size_t i = 0; i < sizeof NONE / sizeof *NONE; i++) if (glow_table_open(scan, NONE[i][0], &why) || !why || strcmp(why, NONE[i][1])) { said = 0; printf("     %s: %s\n", NONE[i][0], why ? why : "(opened, or unsaid)"); }
+  OK(said && !glow_table_open(scan, "ffffffffffffffffffffffffffffffff", &why) && why, "two channels, a wave cut short, a file that is not there, the name of a shape, a sample set's id, a file that is no sound (\"%s\"): each refused, with its why", why ? why : "");
+  zip_shut();
+  long sum = 0;
+  for (int i = 0; a && i < a->cycles * GLOW_CYCLE; i++) sum += a->pcm[i] != 0;
+  OK(sum > 5000, "a wavetable stays when its zip is closed");
+  glow_table_free(a); glow_table_free(b); glow_table_free(0);
+  drop(&got);
+}
+/* A zip read by a function that fails: at its first read, at its second and so on, whatever is being done then. All of it
+   must end, and say why. */
+static void lame(const char *dir)
+{
+  size_t n = 0; int opened_ = 0, scanned = 0, made = 0, unsaid = 0; long k = 0, reads = 0;
+  uint8_t *b = slurp(dir, "Open Packs.zip", &n);
+  if (!b) { OK(0, "Open Packs.zip is not there"); return; }
+  for (k = 1; !reads; k++) {
+    source s = { b, 0, n, 0, 0, k };
+    const char *why = 0;
+    glow_zip *z = glow_zip_open_read(src_read, &s, n, &why);
+    if (!z && !why) unsaid++;
+    opened_ += z != 0;
+    glow_scan *sc = z ? glow_scan_zip(z, "x", &why) : 0;
+    if (z && !sc && !why) unsaid++;
+    scanned += sc != 0;
+    glow_samples *w = sc ? glow_samples_open(sc, "0123456789abcdef0123456789abcdef", &why) : 0;
+    for (int i = 0; w && i < w->ns; i++) if (!glow_samples_decode(w, i, &why) && !why) unsaid++;
+    glow_table *t = sc ? glow_table_open(sc, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &why) : 0;
+    if (sc && !t && !why) unsaid++;
+    glow_sound *snd = sc ? glow_pack_prepare(z, &glow_scan_pack(sc, 0)->sounds[0], 1e9, 0, 0, 0, &why) : 0;
+    if (sc && !snd && !why) unsaid++;
+    made += snd != 0;
+    glow_sound_free(snd); glow_table_free(t); glow_samples_free(w); glow_scan_free(sc); glow_zip_close(z);
+    if (s.asked < k) reads = s.asked;                 /* (none failed: it was asked for less than that) */
+    if (k > 5000) break;
+  }
+  OK(reads > 20 && opened_ > scanned && scanned > made && made == 1 && !unsaid, "a disk that fails at any of the %ld reads that opening a zip, scanning it and making a sound take: each time it ends and says why", reads);
+  free(b);
+}
+
 static uint32_t rnd_state = 0x9e3779b9u;
 static uint32_t rnd(void) { rnd_state ^= rnd_state << 13; rnd_state ^= rnd_state >> 17; rnd_state ^= rnd_state << 5; return rnd_state; }
 static int silent_decoder(void *ctx, const char *name, const uint8_t *b, size_t n, glow_audio *out) { (void)ctx; (void)name; (void)b; (void)n; (void)out; return 0; }
@@ -935,10 +1123,10 @@ static void hurt(uint8_t *b, size_t *n, const uint8_t *from, size_t n0)
 }
 static void fuzz(const char *dir, int turns)
 {
-  static const char *const ZIPS[] = { "Test Pack.zip", "Test Kits.zip", "Loose Sfz.zip", "Odd.zip", "Hard.zip", "Odd Stored.zip", "Synth Pack.zip", "Synth Stored.zip" };
+  static const char *const ZIPS[] = { "Test Pack.zip", "Test Kits.zip", "Loose Sfz.zip", "Odd.zip", "Hard.zip", "Odd Stored.zip", "Synth Pack.zip", "Synth Stored.zip", "Open Packs.zip" };
   static const char *const AUDIO[] = { "stereo16-mid-side.flac", "stereo24-lpc32.flac", "mono16-wasted-bits.flac", "verbatim.flac", "i16.wav", "i24.wav", "f32.wav",
     "ext24.wav", "listed.wav", "m16.aiff", "s24.aiff", "sowt.aifc", "fl32.aifc" };
-  long opened = 0, scanned = 0, sounds = 0, prepared = 0, decoded = 0, files = 0;
+  long opened = 0, scanned = 0, sounds = 0, prepared = 0, decoded = 0, files = 0, whole = 0, waves = 0, past = 0;
   for (size_t f = 0; f < sizeof ZIPS / sizeof *ZIPS; f++) {
     size_t n0 = 0, n = 0;
     uint8_t *from = slurp(dir, ZIPS[f], &n0), *b = from ? (uint8_t *)malloc(n0 + 1) : 0;
@@ -949,7 +1137,8 @@ static void fuzz(const char *dir, int turns)
       hurt(b, &n, from, n0);
       uint8_t *exact = (uint8_t *)malloc(n ? n : 1);           /* (memory of just its size: a read past it is seen) */
       memcpy(exact, b, n);
-      glow_zip *z = glow_zip_open(exact, n, &why);
+      source from_fn = { exact, 0, n, 0, 0, 0 };                /* (one in four is read by a function) */
+      glow_zip *z = t % 4 == 3 ? glow_zip_open_read(src_read, &from_fn, n, &why) : glow_zip_open(exact, n, &why);
       if (z) {
         opened++;
         glow_scan *sc = glow_scan_zip(z, "Hurt", &why);
@@ -965,8 +1154,15 @@ static void fuzz(const char *dir, int turns)
               glow_sound_free(s);
             }
           }
+          glow_samples *w = glow_samples_open(sc, t & 4 ? "0123456789abcdef0123456789abcdef" : "fedcba98765432100123456789abcdef", &why);
+          for (int i = 0; w && i < w->ns; i++) whole += glow_samples_decode(w, i, &why);
+          glow_samples_free(w);
+          glow_table *w2 = glow_table_open(sc, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &why);
+          waves += w2 != 0;
+          glow_table_free(w2);
           glow_scan_free(sc);
         }
+        past += from_fn.past;
         if (t % 16 == 0) for (int i = 0; i < glow_zip_count(z); i++) { size_t k; void *own; uint8_t head[64]; glow_zip_head(z, i, head, sizeof head); glow_zip_bytes(z, i, &k, &own, &why); free(own); }
         glow_zip_close(z);
       }
@@ -974,8 +1170,9 @@ static void fuzz(const char *dir, int turns)
     }
     free(b); free(from);
   }
-  OK(files == (long)(sizeof ZIPS / sizeof *ZIPS) && opened > 0 && scanned > 0 && prepared > 0,
-     "%ld zips, each damaged %d ways: %ld still opened, %ld of those still scanned, %ld of their %ld sounds still made ready; every one came to an end", files, turns, opened, scanned, prepared, sounds);
+  OK(files == (long)(sizeof ZIPS / sizeof *ZIPS) && opened > 0 && scanned > 0 && prepared > 0 && whole > 0 && waves > 0 && !past,
+     "%ld zips, each damaged %d ways: %ld still opened, %ld of those still scanned, %ld of their %ld sounds still made ready, %ld samples of whole sets, %ld wavetables; every one came to an end, and nothing past a zip's end was asked for",
+     files, turns, opened, scanned, prepared, sounds, whole, waves);
   files = 0;
   for (size_t f = 0; f < sizeof AUDIO / sizeof *AUDIO; f++) {
     size_t n0 = 0, n = 0;
@@ -1007,6 +1204,9 @@ int packtest_run(const char *dir)
   plays(dir);
   voices(dir);
   ways(dir);
+  sets(dir);
+  tables(dir);
+  lame(dir);
   printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
   return fails;
 }
@@ -1016,7 +1216,7 @@ int main(int argc, char **argv)
   if (argc < 2) { fprintf(stderr, "packtest DIR [fuzz N | real FOLDER]\n"); return 2; }
   if (argc >= 4 && !strcmp(argv[2], "fuzz")) fuzz(argv[1], atoi(argv[3]));
   else if (argc >= 4 && !strcmp(argv[2], "real")) { if (!compare(argv[1], argv[3], 1)) return 2; zip_shut(); }
-  else { if (!compare(argv[1], argv[1], 0)) return 2; plays(argv[1]); voices(argv[1]); ways(argv[1]); }
+  else { if (!compare(argv[1], argv[1], 0)) return 2; plays(argv[1]); voices(argv[1]); ways(argv[1]); sets(argv[1]); tables(argv[1]); lame(argv[1]); }
   free(linebuf); free(got.l);
   printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
   return fails ? 1 : 0;

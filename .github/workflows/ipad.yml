@@ -1,9 +1,9 @@
 name: iPad apps
 on:
   push:
-    paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
+    paths: ['ipad/**', 'tools/openpacks/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
   pull_request:
-    paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
+    paths: ['ipad/**', 'tools/openpacks/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
 # A newer push overtakes the run before it, as in apple.yml: an overtaken run would still wait for its Mac, and GitHub
 # is short of them.
 concurrency:
@@ -50,6 +50,16 @@ jobs:
         with:
           name: afterglow-ipad
           path: ipad/dist/afterglow
+  openpacks:
+    # the tool that makes a person's own packs into zips for the apps (tools/openpacks), on made-up packs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (ffmpeg, numpy)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg python3-numpy
+      - name: Pack making test
+        run: /usr/bin/python3 tools/openpacks/test.py
   webkit:
     # The page tests in WebKit, Safari's engine, on a Mac: the nearest thing to an iPad short of one. Fingers are made in
     # the page there the way an iPad sends them (ipad/test/browser.mjs).
