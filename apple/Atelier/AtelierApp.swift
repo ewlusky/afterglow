@@ -16,6 +16,10 @@ import GlowCore
 struct AtelierApp: App {
   @StateObject private var model = AtelierModel()
 
+#if DEBUG
+  init() { Posed.fresh("ATELIER_SHOT") }
+#endif
+
   var body: some Scene {
     WindowGroup {
       Root()

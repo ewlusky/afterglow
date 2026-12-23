@@ -162,7 +162,15 @@ final class LookTests: XCTestCase {
       m.transport.loops[0].layers = 1
     }
     XCTAssertEqual(elsewhere.big, "Adding layer 2")
-    XCTAssertTrue(elsewhere.small.contains("Dust Kit"))
+    XCTAssertEqual(elsewhere.small, "Tap Record: Dust Kit loops, then Afterglow records.")
+    let next = moment { m in
+      (m.selected, m.next) = (1, 1)
+      m.transport.recording = 0
+      m.transport.loops[0].state = .rec
+      (m.transport.target, m.transport.bar) = (4, 3)
+    }
+    XCTAssertEqual(next.big, "Recording, 2 bars left")
+    XCTAssertEqual(next.small, "Then Afterglow records by itself.")
   }
 
   /// What is happening comes before what was said, that before how a sound is played.

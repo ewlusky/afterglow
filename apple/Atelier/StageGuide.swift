@@ -116,10 +116,9 @@ enum StageGuide {
   }
 
   static func line(_ m: Moment) -> Line {
-    // (Record was pressed for another one: that it has to be pressed again is news, that the first is still laid is not)
-    if let n = m.picture.next, !n.closed, n.closing == m.picture.recording, let l = next(n, m) { return l }
+    // (Record was pressed for another one: who is next is news, that the first is still laid is not)
+    if let n = m.picture.next, n.closing == m.picture.recording, let l = next(n, m) { return l }
     if let l = making(m) { return l }
-    if let n = m.picture.next, let l = next(n, m) { return l }
     if !m.note.isEmpty { return Line(small: m.note) }
     if !m.loading.isEmpty { return Line(small: "\(m.loading) is on its way.") }
     let p = m.picture
@@ -150,15 +149,15 @@ enum StageGuide {
     }
   }
 
-  /// Record was pressed for one player while another one was being recorded.
+  /// Record was pressed for one player while another one is being recorded: the engine closes that one on its bar line, and
+  /// the other's begins there.
   private static func next(_ n: GlowStage.Next, _ m: Moment) -> Line? {
-    guard n.closing < m.names.count, n.asked < m.names.count else { return nil }
-    let done = m.names[n.closing], again = "Press Record again for \(m.names[n.asked])."
-    switch n.was {
-    case .armed: return Line(big: "\(done) is called off", small: again, tone: .strong)
-    case .layering: return Line(big: "\(done)’s layer is done", small: again, tone: .strong)
-    default: return Line(big: n.closed ? "\(done)’s loop is done" : "\(done) loops at the end of its bar", small: again, tone: .strong)
-    }
+    guard n.closing < m.names.count, n.closing < m.picture.strips.count, n.asked < m.names.count else { return nil }
+    let one = m.names[n.closing], bar = n.closing < m.live.bars.count ? m.live.bars[n.closing] : 0
+    let left = n.was == .layering ? 0 : m.picture.strips[n.closing].loop.barsLeft(in: bar) ?? 0
+    let when = left == 0 ? "after this bar" : "in \(LoopTalk.bars(left + 1))"
+    return Line(big: n.was == .layering ? "\(one)’s layer ends \(when)" : "\(one) loops by itself \(when)",
+                small: "Then \(m.names[n.asked]) records by itself.", tone: .records)
   }
 
   /// Nothing is happening: what this page is for.

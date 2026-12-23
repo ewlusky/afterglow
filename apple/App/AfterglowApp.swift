@@ -14,6 +14,10 @@ import SwiftUI
 struct AfterglowApp: App {
   @StateObject private var app = Afterglow()
 
+#if DEBUG
+  init() { Posed.fresh("AFTERGLOW_SHOT") }
+#endif
+
   var body: some Scene {
     WindowGroup {
       PlayScreen()

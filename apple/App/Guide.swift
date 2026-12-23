@@ -26,6 +26,8 @@ enum Guide {
     var key = "C major"
     var chords = false
     var arp = false
+    /// Whose recording begins when the one being made closes (-1: nobody's).
+    var next = -1
     /// Its sound plays one note at a time, and no arp plays a chord's notes in turn.
     var single = false
     /// An instrument is connected: there is something to hold a chord on, whatever the glass shows.
@@ -80,6 +82,9 @@ enum Guide {
     let t = m.transport, r = t.recording
     guard r >= 0, r < m.names.count else { return nil }
     let other = r != m.selected ? m.names[r] : nil
+    // (Record in front of another instrument hands over: this one closes on its bar line, and that one's begins there)
+    let then = m.next >= 0 && m.next < m.names.count ? "Then \(m.names[m.next]) records by itself." : nil
+    let ends = other.map { "Tap Record: \($0) loops, then \(m.names[m.selected]) records." }
     switch t.recState {
     case .armed:
       return Line(big: t.count > 0 && t.count < 4 ? "Recording in \(t.count)" : "Get ready", small: "Find your first note. The pads count you in.", tone: .strong)
@@ -87,11 +92,11 @@ enum Guide {
       if t.target > 0 {
         let left = max(1, t.target - t.bar + 1)
         return Line(big: left == 1 ? "Recording, last bar" : "Recording, \(left) bars left",
-                    small: "Then \(other ?? "it") loops by itself, \(bars(t.target)) long.", tone: .records)
+                    small: then ?? "Then \(other ?? "it") loops by itself, \(bars(t.target)) long.", tone: .records)
       }
-      return Line(big: "Recording, bar \(max(1, t.bar))", small: "Tap Loop it and \(other ?? "it") goes round.", tone: .records)
+      return Line(big: "Recording, bar \(max(1, t.bar))", small: ends ?? "Tap Loop it and it goes round.", tone: .records)
     case .dub:
-      return Line(big: "Adding layer \(t.loops[r].layers + 1)", small: "Play over \(other ?? "the loop"). Tap Loop it when it is done.", tone: .records)
+      return Line(big: "Adding layer \(t.loops[r].layers + 1)", small: then ?? ends ?? "Play over the loop. Tap Loop it when it is done.", tone: .records)
     default: return nil
     }
   }
