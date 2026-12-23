@@ -37,9 +37,9 @@ extension FaceScene {
     case .word(.follows): return Spoken(name: "It follows the curve in Each note", still: true)
     case .sound: return Spoken(name: "The sound’s own picture", still: true)
     case .picture(let p):
-      let (x, y) = stands(p), names = [x, y].compactMap { $0 }.map { FaceTable.params[$0.param].name }
+      let (x, y) = stands(p), names = [x, y].compactMap { $0 }.map { FaceTable.params[$0.param].name }, whose = FaceTable.groups(p.group)[0].group
       let value = mover == nil ? [x, y].compactMap { $0 }.map { "\(FaceTable.params[$0.param].name) \(edit.text($0.param))" }.joined(separator: ", ") : to(x?.target ?? y?.target) ?? ""
-      return Spoken(name: "\(FaceTable.groups(p.rawValue)[0].group), picture", value: value, hint: "Drag for \(names.joined(separator: " and ").lowercased())", turns: true)
+      return Spoken(name: p.small ? "\(whose), its copies" : "\(whose), picture", value: value, hint: "Drag for \(names.joined(separator: " and ").lowercased())", turns: true)
     case .fader(let i, let own):
       return Spoken(name: FaceWords.full(i), value: own ? edit.text(i) : to(FaceTable.target[i]) ?? edit.text(i), hint: FaceWords.help(i), turns: true)
     case .only(let key):
@@ -89,8 +89,12 @@ extension FaceScene {
     case .undo: return Spoken(name: "Undo")
     case .redo: return Spoken(name: "Redo")
     case .find: return Spoken(name: "Instruments", value: instruments.isEmpty ? "none connected" : FaceWords.list(instruments), hint: "Connects one by Bluetooth")
+    case .beat: return Spoken(name: "Tempo", value: "\(FaceWords.tempo(edit.synth.tempo)) beats a minute", hint: "Opens a card where you can tap it", turns: true)
+    case .tap: return Spoken(name: "Tap the beat here", value: "\(FaceWords.tempo(edit.synth.tempo)) beats a minute", hint: "The tempo follows your taps")
+    case .steady: return Spoken(name: "For every sound", hint: "The tempo stays when you change the sound", on: edit.synth.steady)
     case .done: return Spoken(name: "Done")
     case .more: return Spoken(name: "All settings of \(mover?.name ?? n)")
+    case .time: return Spoken(name: "In the song’s time", hint: "Once round takes a note, not a number of seconds", on: timed)
     case .show: return Spoken(name: "Show me", hint: "The sound plays itself", on: player.showing)
     case .hold: return Spoken(name: "Hold", hint: "Notes stay until you tap them again", on: keeps)
     case .down: return Spoken(name: "An octave lower")
@@ -98,7 +102,7 @@ extension FaceScene {
     case .close: return Spoken(name: "Close")
     case .less: return Spoken(name: "A little less")
     case .greater: return Spoken(name: "A little more")
-    case .start: return Spoken(name: "Start value")
+    case .start: return Spoken(name: card == .tempo ? "The sound’s own tempo, \(FaceWords.tempo(ownTempo))" : "Start value")
     case .set: return Spoken(name: card != .naming ? "Set" : replaces ? "Replace the one of that name" : "Keep")
     case .keep: return Spoken(name: "Keep this sound", hint: "Asks for a name")
     case .remove: return Spoken(name: "Remove \(n) from the list")
@@ -150,6 +154,7 @@ extension FaceScene {
     switch item {
     case .fader(let i, let own): one(i, FaceTable.target[i], own: own)
     case .semis(let i), .wave(let i): step(i, way)
+    case .button(.beat): faster(way)
     case .link(let e):
       let at = edit.row.firstIndex(of: e)! + way
       guard edit.row.indices.contains(at) else { return say(FaceWords.stands(e, in: edit.row)) }
@@ -158,7 +163,7 @@ extension FaceScene {
       edit.end()
     case .picture(let p):
       let (x, y) = stands(p)
-      if let g = mover == nil || x?.target != nil ? x : y { one(g.param, g.target) }
+      if let g = p.small && mover == nil ? y : mover == nil || x?.target != nil ? x : y { one(g.param, g.target) }
     case .only(let key): if let m = mover { deeper(m, FaceTable.targets[key]!) }
     case .mover(let i):
       let m = FaceMover.all[i]

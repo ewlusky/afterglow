@@ -340,7 +340,7 @@ private final class FaceElement: UIAccessibilityElement {
   override var accessibilityTraits: UIAccessibilityTraits {
     get {
       guard let s = spoken else { return .none }
-      if item == .keys { return .allowsDirectInteraction }
+      if item == .keys || item == .button(.tap) { return .allowsDirectInteraction }
       var t: UIAccessibilityTraits = s.still ? .staticText : s.turns ? .adjustable : .button
       if s.on { t.insert(.selected) }
       return t

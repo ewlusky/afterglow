@@ -89,7 +89,7 @@ public struct SynthTarget: Identifiable, Hashable {
   public let group: String
   /// Where it stands with no heading over it: "Filter 1: Cutoff".
   public var fullName: String { "\(group): \(name)" }
-  /// What a depth is in: "oct", "st", "%", "dB". It goes from -most to most.
+  /// What a depth is in: "oct", "st", "ct", "%", "dB". It goes from -most to most.
   public let unit: String
   public let most: Float
 

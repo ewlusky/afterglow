@@ -27,7 +27,7 @@ if (spec.format !== 'synth-params') bad(`format is ${spec.format}`)
 
 const FIELDS = { float: ['curve', 'min', 'max', 'unit'], int: ['min', 'max', 'unit'], enum: ['values'] }
 const UNITS = ['', 'dB', '%', 's', 'st', 'ct', 'Hz', 'm', 'oct', ':1']
-const TARGET_UNITS = ['dB', '%', 'st', 'oct']
+const TARGET_UNITS = ['dB', '%', 'st', 'ct', 'oct']
 const fits = v => typeof v === 'number' && Number.isFinite(v)
 const groups = new Map(spec.groups.map(g => [g.key, g]))
 const ids = new Set(), keys = new Set()

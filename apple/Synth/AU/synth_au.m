@@ -4,6 +4,7 @@
  * Plain C in an Objective-C file. Nothing here locks, allocates or calls the system. */
 #import "synth_au.h"
 #include <Block.h>
+#include <math.h>
 
 /* how many words a Universal MIDI Packet has, by its type */
 static const uint8_t LEN[16] = { 1, 1, 1, 2, 2, 4, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4 };
@@ -70,20 +71,29 @@ void synth_au_hear(const synth_au_hand *who, const MIDIEventList *list)
   }
 }
 
-/* (kept as a plain pointer, so that Swift sees a plain struct and the audio thread counts no references) */
-void synth_au_context(synth_au *k, AUHostMusicalContextBlock block)
+/* (kept as plain pointers, so that Swift sees a plain struct and the audio thread counts no references) */
+static void keep_block(const void **place, const void *block)
 {
-  const void *was = k->context;
-  k->context = block ? _Block_copy((__bridge const void *)block) : 0;
+  const void *was = *place;
+  *place = block ? _Block_copy(block) : 0;
   if (was) _Block_release(was);
 }
+void synth_au_host(synth_au *k, AUHostMusicalContextBlock context, AUHostTransportStateBlock transport)
+{
+  keep_block(&k->context, (__bridge const void *)context);
+  keep_block(&k->transport, (__bridge const void *)transport);
+}
 
-static void tempo_in(const synth_au *k)
+static void time_in(const synth_au *k)
 {
   if (!k->context) return;
   __unsafe_unretained AUHostMusicalContextBlock ask = (__bridge __unsafe_unretained AUHostMusicalContextBlock)k->context;
-  double bpm = 0;
-  if (ask(&bpm, 0, 0, 0, 0, 0) && bpm > 0) synth_tempo(k->s, bpm);
+  __unsafe_unretained AUHostTransportStateBlock moves = (__bridge __unsafe_unretained AUHostTransportStateBlock)k->transport;
+  double bpm = 0, beats = NAN;                                   /* (a beat that no host writes is none) */
+  AUHostTransportStateFlags flags = 0;
+  const int told = ask(&bpm, 0, 0, &beats, 0, 0);
+  if (told && bpm > 0) synth_tempo(k->s, bpm);
+  synth_song(k->s, beats, told && moves && moves(&flags, 0, 0, 0) && (flags & AUHostTransportStateMoving) != 0);
 }
 
 OSStatus synth_au_render(const synth_au *k, const AudioTimeStamp *ts, uint32_t frames, AudioBufferList *out,
@@ -96,7 +106,7 @@ OSStatus synth_au_render(const synth_au *k, const AudioTimeStamp *ts, uint32_t f
     if (!l) l = k->l;
     if (!r) r = k->r;
   }
-  tempo_in(k);
+  time_in(k);
   const int64_t t0 = (ts->mFlags & kAudioTimeStampSampleTimeValid) ? (int64_t)ts->mSampleTime : 0;
   int64_t at = 0;
   for (const AURenderEvent *e = events; e; e = e->head.next) {

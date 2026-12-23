@@ -13,6 +13,14 @@ enum FaceTable {
   static let target: [SynthTarget?] = params.map { p in SynthTarget.named(p.key) }
   static let targets = Dictionary(uniqueKeysWithValues: SynthTarget.all.map { ($0.key, $0) })
   static func groups(_ key: String) -> [SynthParam] { params.filter { $0.groupKey == key } }
+  /// How many beats a note value ("1/8 dotted") lasts. nil: it is none.
+  static func beats(_ note: String) -> Double? {
+    let words = note.split(separator: " "), parts = words[0].split(separator: "/").compactMap { Double(String($0)) }
+    guard parts.count == 2 else { return nil }
+    return 4 * parts[0] / parts[1] * (words.count < 2 ? 1 : words[1] == "dotted" ? 1.5 : 2.0 / 3)
+  }
+  /// The least a drag or a step takes a setting to. An LFO's note stays a note: the button beside it lets the time go.
+  static func least(_ i: Int) -> Float { params[i].key.hasPrefix("lfo") && params[i].ownKey == "note" ? 1 : params[i].range.lowerBound }
 
   /// The effects as the core numbers them (synth_fx.c): where two stand at one place, the sound goes through them so.
   static let effects = ["drive", "eq", "phaser", "chorus", "delay", "reverb", "comp"]
@@ -68,6 +76,11 @@ struct FaceMover {
 }
 
 enum FaceWords {
+  /// Beats a minute: whole, or to a tenth.
+  static func tempo(_ t: Double) -> String {
+    let s = String(format: "%.1f", t)
+    return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
+  }
   /// "A", "A and B", "A, B and C".
   static func list(_ all: [String]) -> String { all.count < 2 ? all.first ?? "" : all.dropLast().joined(separator: ", ") + " and " + all.last! }
 
@@ -101,11 +114,14 @@ enum FaceWords {
     "shape": "The wave itself: from soft to buzzing.", "semis": "Higher or lower, in semitones.",
     "fine": "A hair out of tune. Two waves apart make it wide.", "width": "Pulse: how narrow, thin and nasal. Triangle: how far it leans.",
     "morph": "The way through Sync, Fold, Glass, Organ or Voice.",
+    "unison": "So many copies of it play at once. One is a clean line, eight are a wall.",
+    "spread": "How far out of tune its copies are: from a shimmer to a swarm.", "apart": "How far its copies stand from left to right.",
     "level": "How much of it you hear."
   ]
   private static let lfo = [
     "shape": "The way it moves.", "rate": "How fast it moves.", "phase": "Where in its way it begins.",
-    "fade": "How long it takes to set in.", "start": "Begins with each note, or runs on by itself."
+    "fade": "How long it takes to set in.", "note": "How long once round takes, in the time of the song.",
+    "start": "Begins with each note, or runs on by itself. In time, it then stands where the song stands."
   ]
   private static let whole = [
     "master.volume": "How loud the whole synth is.", "master.balance": "The whole synth, left or right.",
@@ -215,7 +231,13 @@ struct FaceSheet: Equatable {
   var picture: FacePicture? { groups.count == 1 ? FacePicture(rawValue: groups[0]) : nil }
 }
 
-/// A picture that can be dragged. Its name is its group's.
+/// A picture that can be dragged. Its name is its group's; the small ones, a wave's copies, are named after the wave.
 enum FacePicture: String, CaseIterable {
   case osc1, osc2, filter1, amp, env2, drive, eq, phaser, chorus, delay, reverb, comp
+  case copies1, copies2
+
+  static func copies(_ group: String) -> FacePicture { group == "osc1" ? .copies1 : .copies2 }
+  var group: String { self == .copies1 ? "osc1" : self == .copies2 ? "osc2" : rawValue }
+  /// A finger on it goes one way at a time.
+  var small: Bool { self == .copies1 || self == .copies2 }
 }

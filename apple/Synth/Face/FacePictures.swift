@@ -121,11 +121,12 @@ struct FaceArt {
   }
 
   func grips(_ p: FacePicture, at x: Double, w: Double, h: Double) -> (x: FaceGrip?, y: FaceGrip?) {
-    let g = p.rawValue
+    let g = p.group
     switch p {
     case .osc1, .osc2:
       let along = FaceArt.along(edit.choice(g + ".shape"))
       return (along == "fine" ? FaceGrip(g + ".fine", 260, by: g + ".pitch") : FaceGrip("\(g).\(along)", 200), FaceGrip(g + ".level", 110))
+    case .copies1, .copies2: return (FaceGrip(g + ".spread", 220), FaceGrip(g + ".unison", 100))
     case .filter1: return (FaceGrip("filter1.cutoff", 235), FaceGrip("filter1.resonance", 170))
     case .amp, .env2:
       let e = envelope(g, w)
@@ -149,6 +150,7 @@ struct FaceArt {
   func draw(_ p: FacePicture, _ pen: inout FacePen) {
     switch p {
     case .osc1, .osc2: wave(p.rawValue, &pen)
+    case .copies1, .copies2: copies(p.group, &pen)
     case .filter1: filter(&pen)
     case .amp, .env2: curve(p.rawValue, &pen)
     case .drive: drive(&pen)
@@ -177,6 +179,25 @@ struct FaceArt {
       let c: RGB = was && now ? glow(abs(here)) : now ? .white : was ? k.rest.mix(k.panel, 0.4) : ink.faint
       pen.dot(x, y, was || now ? r * (0.38 + 0.6 * abs(here)) : 1, c)
     }
+  }
+
+  /// Its copies: a dot for each, further right or left as they stand, further up or down as they are out of tune.
+  private func copies(_ o: String, _ pen: inout FacePen) {
+    let many = Int(edit[o + ".unison"]), spread = edit[o + ".spread"], apart = edit[o + ".apart"], d = depth(o + ".spread"), moves = d != 0 && many > 1
+    pen.fill(corner: 12, k.button)
+    let x = pen.w / 2, y = (pen.h - 18) / 2 + 2, wide = pen.w / 2 - 7, high = (pen.h - 18) / 2 - 3
+    func dots(_ spread: Double, _ r: Double, _ c: RGB) {
+      var at = [Float](repeating: 0, count: 16)
+      synth_picture_copies(Int32(many), spread, apart, &at)
+      for i in 0..<many {
+        // (a few cents are much to an ear: the height is the root)
+        let off = Double(at[2 * i + 1]) / 100
+        pen.dot(x + Double(at[2 * i]) * wide, y - (off < 0 ? -1 : 1) * abs(off).squareRoot() * high, r, c)
+      }
+    }
+    dots(spread, many == 1 ? 3.2 : 2.6, moves ? k.main : many == 1 ? k.main : k.high)
+    if moves { dots(bounded(spread + d, 0, 100), 2.6, .white) }
+    pen.write("×\(many)", 13, .semibold, Ink.cream, .middle, in: FaceBox(pen.box.x, pen.box.bottom - 19, pen.w, 16))
   }
 
   // MARK: the filter
@@ -368,12 +389,8 @@ struct FaceArt {
 
   /// How far apart the echoes are, in seconds.
   var echo: Double {
-    let n = edit.choice("delay.note")
-    guard n != "Free" else { return edit["delay.time"] }
-    let words = n.split(separator: " "), parts = words[0].split(separator: "/").compactMap { Double(String($0)) }
-    let beats: Double = 4 * parts[0] / parts[1]
-    let feel = words.count < 2 ? 1 : words[1] == "dotted" ? 1.5 : 2.0 / 3
-    return 60 / max(10, edit.synth.tempo) * beats * feel
+    guard let beats = FaceTable.beats(edit.choice("delay.note")) else { return edit["delay.time"] }
+    return 60 / max(10, edit.synth.tempo) * beats
   }
 
   private func delay(_ pen: inout FacePen) {
@@ -429,7 +446,21 @@ struct FaceArt {
   // MARK: a line of dots, for any setting that is a number
 
   /// `to`: what a mover would move here; `plain`: this is a mover's own setting, no mover's business.
+  /// What a finger has hold of on a setting's line. (On a line of notes "Free" is no stop.)
+  static func grip(_ i: Int, w: Double) -> FaceGrip {
+    let p = FaceTable.params[i], all = Double(p.choices.count - 1)
+    return FaceGrip(p.key, (w - 16) * (p.kind == .choice ? all / (all - 1) : 1))
+  }
+
+  /// A line of notes: a dot for each.
+  private func notes(_ i: Int, _ pen: inout FacePen) {
+    let n = FaceTable.params[i].choices.count - 1, now = Int(edit.values[i]) - 1, y = pen.h / 2, w = pen.w - 16
+    for j in 0..<n { pen.dot(8 + w * Double(j) / Double(n - 1), y, 1.2 + 2.4 * Double(j) / Double(n - 1), j <= now ? ink.ink.main : ink.off) }
+    pen.dot(8 + w * Double(max(0, now)) / Double(n - 1), y, 7, Ink.cream)
+  }
+
   func line(_ i: Int, _ to: SynthTarget?, plain: Bool, _ pen: inout FacePen) {
+    if FaceTable.params[i].kind == .choice { return notes(i, &pen) }
     let choosing = mover != nil && !plain, d = plain ? 0 : depth(to), now = edit.knob(i), then = to.map { d == 0 ? now : edit.knob(i, $0, by: d) } ?? now
     let n = max(8, Int((pen.w / 13).rounded())), y = pen.h / 2, w = pen.w - 16
     // (what goes both ways is lit from the middle)

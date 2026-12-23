@@ -28,6 +28,8 @@ public final class SynthHost: ObservableObject {
   /// The sound as it was left, for the next time the app opens; and as it was written last.
   private let left: URL
   private var wrote: SynthPatch?
+  /// It is there while the tempo is to stay with every sound.
+  private var steady: URL { left.appendingPathExtension("steady") }
   /// One that was opened with the app before there was a synth to play it.
   private var wanted: SynthPatch?
 
@@ -86,9 +88,11 @@ public final class SynthHost: ObservableObject {
   private func write() {
     guard var now = unit?.patch, let model = model else { return }
     now.tempo = model.tempo
-    guard now != wrote else { return }
+    let stays = FileManager.default.fileExists(atPath: steady.path)
+    guard now != wrote || stays != model.steady else { return }
     wrote = now
     try? FileManager.default.createDirectory(at: left.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if model.steady { try? Data().write(to: steady) } else { try? FileManager.default.removeItem(at: steady) }
     try? now.data().write(to: left, options: .atomic)
   }
 
@@ -158,6 +162,7 @@ public final class SynthHost: ObservableObject {
         self.engine.connect(node, to: self.engine.mainMixerNode, format: SynthAudioUnit.format)
         self.unit = unit
         let model = SynthModel(unit: unit)
+        model.steady = self.model?.steady ?? FileManager.default.fileExists(atPath: self.steady.path)
         if let sound = self.wanted { model.open(sound) }
         self.wanted = nil
         self.model = model

@@ -19,12 +19,18 @@ enum {
   I_OSC1_WIDTH,
   I_OSC1_LEVEL,
   I_OSC1_MORPH,
+  I_OSC1_UNISON,
+  I_OSC1_SPREAD,
+  I_OSC1_APART,
   I_OSC2_SHAPE,
   I_OSC2_SEMIS,
   I_OSC2_FINE,
   I_OSC2_WIDTH,
   I_OSC2_LEVEL,
   I_OSC2_MORPH,
+  I_OSC2_UNISON,
+  I_OSC2_SPREAD,
+  I_OSC2_APART,
   I_SUB_LEVEL,
   I_NOISE_LEVEL,
   I_FILTER1_TYPE,
@@ -41,11 +47,13 @@ enum {
   I_LFO1_PHASE,
   I_LFO1_FADE,
   I_LFO1_START,
+  I_LFO1_NOTE,
   I_LFO2_SHAPE,
   I_LFO2_RATE,
   I_LFO2_PHASE,
   I_LFO2_FADE,
   I_LFO2_START,
+  I_LFO2_NOTE,
   I_MACRO_M1,
   I_MACRO_M2,
   I_MACRO_M3,
@@ -105,8 +113,10 @@ static const char *const VALUES_OSC2_SHAPE[] = { "Sine", "Triangle", "Saw", "Pul
 static const char *const VALUES_FILTER1_TYPE[] = { "Off", "Low 24", "Low 12", "Band", "High", "Notch" };
 static const char *const VALUES_LFO1_SHAPE[] = { "Sine", "Triangle", "Saw", "Square", "Steps", "Drift" };
 static const char *const VALUES_LFO1_START[] = { "Each note", "Free" };
+static const char *const VALUES_LFO1_NOTE[] = { "Free", "8/1", "4/1", "2/1", "1/1", "1/2 dotted", "1/2", "1/2 triplet", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16 dotted", "1/16", "1/16 triplet", "1/32" };
 static const char *const VALUES_LFO2_SHAPE[] = { "Sine", "Triangle", "Saw", "Square", "Steps", "Drift" };
 static const char *const VALUES_LFO2_START[] = { "Each note", "Free" };
+static const char *const VALUES_LFO2_NOTE[] = { "Free", "8/1", "4/1", "2/1", "1/1", "1/2 dotted", "1/2", "1/2 triplet", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16 dotted", "1/16", "1/16 triplet", "1/32" };
 static const char *const VALUES_DRIVE_KIND[] = { "Soft", "Tube", "Hard", "Fold" };
 static const char *const VALUES_DELAY_NOTE[] = { "Free", "1/1", "1/2 dotted", "1/2", "1/2 triplet", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16 dotted", "1/16", "1/16 triplet", "1/32" };
 static const char *const VALUES_DELAY_WAY[] = { "Straight", "Ping-pong" };
@@ -128,12 +138,18 @@ static const synth_param TABLE[SYNTH_PARAMS] = {
   { 303, "osc1.width", "Width", "Oscillator 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 5.0f, 95.0f, 50.0f, 0, 0, 0 },
   { 304, "osc1.level", "Level", "Oscillator 1", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 0.0f, 0.0f, 0, 0, "Off" },
   { 305, "osc1.morph", "Morph", "Oscillator 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 30.0f, 0, 0, 0 },
+  { 306, "osc1.unison", "Unison", "Oscillator 1", "", SYNTH_KIND_INT, SYNTH_CURVE_LIN, 1.0f, 8.0f, 1.0f, 0, 0, 0 },
+  { 307, "osc1.spread", "Spread", "Oscillator 1", "ct", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 12.0f, 0, 0, 0 },
+  { 308, "osc1.apart", "Left to right", "Oscillator 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 70.0f, 0, 0, 0 },
   { 400, "osc2.shape", "Shape", "Oscillator 2", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 8.0f, 2.0f, 9, VALUES_OSC2_SHAPE, 0 },
   { 401, "osc2.semis", "Semitones", "Oscillator 2", "st", SYNTH_KIND_INT, SYNTH_CURVE_LIN, -48.0f, 48.0f, 0.0f, 0, 0, 0 },
   { 402, "osc2.fine", "Fine", "Oscillator 2", "ct", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -100.0f, 100.0f, 7.0f, 0, 0, 0 },
   { 403, "osc2.width", "Width", "Oscillator 2", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 5.0f, 95.0f, 50.0f, 0, 0, 0 },
   { 404, "osc2.level", "Level", "Oscillator 2", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 0.0f, -60.0f, 0, 0, "Off" },
   { 405, "osc2.morph", "Morph", "Oscillator 2", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 30.0f, 0, 0, 0 },
+  { 406, "osc2.unison", "Unison", "Oscillator 2", "", SYNTH_KIND_INT, SYNTH_CURVE_LIN, 1.0f, 8.0f, 1.0f, 0, 0, 0 },
+  { 407, "osc2.spread", "Spread", "Oscillator 2", "ct", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 12.0f, 0, 0, 0 },
+  { 408, "osc2.apart", "Left to right", "Oscillator 2", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 70.0f, 0, 0, 0 },
   { 500, "sub.level", "Level", "Sub", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 0.0f, -60.0f, 0, 0, "Off" },
   { 550, "noise.level", "Level", "Noise", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 0.0f, -60.0f, 0, 0, "Off" },
   { 600, "filter1.type", "Type", "Filter 1", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 5.0f, 0.0f, 6, VALUES_FILTER1_TYPE, 0 },
@@ -150,11 +166,13 @@ static const synth_param TABLE[SYNTH_PARAMS] = {
   { 802, "lfo1.phase", "Phase", "LFO 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
   { 803, "lfo1.fade", "Fades in", "LFO 1", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 20.0f, 0.001f, 0, 0, "At once" },
   { 804, "lfo1.start", "Starts", "LFO 1", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 1.0f, 0.0f, 2, VALUES_LFO1_START, 0 },
+  { 805, "lfo1.note", "In time", "LFO 1", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 17.0f, 0.0f, 18, VALUES_LFO1_NOTE, 0 },
   { 900, "lfo2.shape", "Shape", "LFO 2", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 5.0f, 0.0f, 6, VALUES_LFO2_SHAPE, 0 },
   { 901, "lfo2.rate", "Rate", "LFO 2", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.01f, 40.0f, 0.5f, 0, 0, 0 },
   { 902, "lfo2.phase", "Phase", "LFO 2", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
   { 903, "lfo2.fade", "Fades in", "LFO 2", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 20.0f, 0.001f, 0, 0, "At once" },
   { 904, "lfo2.start", "Starts", "LFO 2", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 1.0f, 0.0f, 2, VALUES_LFO2_START, 0 },
+  { 905, "lfo2.note", "In time", "LFO 2", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 17.0f, 0.0f, 18, VALUES_LFO2_NOTE, 0 },
   { 1000, "macro.m1", "Macro 1", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
   { 1001, "macro.m2", "Macro 2", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
   { 1002, "macro.m3", "Macro 3", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
@@ -256,5 +274,7 @@ static const synth_target TARGETS[SYNTH_TARGETS] = {
   { "drive.amount", "Amount", "Drive", "dB", 36.0f, 0.0f, 36.0f },
   { "eq.mid_at", "Middle at", "Equalizer", "oct", 7.0f, 100.0f, 10000.0f },
   { "phaser.mix", "Mix", "Phaser", "%", 100.0f, 0.0f, 100.0f },
-  { "phaser.at", "Around", "Phaser", "oct", 6.0f, 50.0f, 10000.0f }
+  { "phaser.at", "Around", "Phaser", "oct", 6.0f, 50.0f, 10000.0f },
+  { "osc1.spread", "Spread", "Oscillator 1", "ct", 100.0f, 0.0f, 100.0f },
+  { "osc2.spread", "Spread", "Oscillator 2", "ct", 100.0f, 0.0f, 100.0f }
 };

@@ -13,6 +13,9 @@ public final class SynthModel {
   public private(set) var routes: [SynthRoute?]
   private(set) var name: String
   private(set) var tempo: Double
+  /// The app's tempo stays as it is when another sound comes (SynthHost keeps it for the next time).
+  public var steady = false
+  var alone: Bool { unit.alone }
   /// Something has been changed that the screen did not change itself.
   var changed: () -> Void = {}
   /// Twenty times a second.
@@ -72,7 +75,7 @@ public final class SynthModel {
   func open(_ patch: SynthPatch) {
     if let come = come { return come(patch.name) }
     play(patch)
-    if let t = patch.tempo { keep(tempo: t) }
+    if let t = patch.tempo, !steady { keep(tempo: t) }
     changed()
   }
 

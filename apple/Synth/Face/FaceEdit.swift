@@ -14,6 +14,10 @@ protocol FaceSynth: AnyObject {
   var routes: [SynthRoute?] { get }
   /// Beats a minute, the host's.
   var tempo: Double { get }
+  /// No host has a tempo: here it is the person's to set.
+  var alone: Bool { get }
+  /// The tempo stays as it is when another sound comes.
+  var steady: Bool { get set }
   /// How many notes sound now, and how many were ever struck, whoever plays them.
   var voices: Int { get }
   var struck: UInt64 { get }
@@ -67,6 +71,23 @@ final class FaceEdit {
   var values: [Float] { synth.values }
   var routes: [SynthRoute?] { synth.routes }
   subscript(_ key: String) -> Double { Double(synth.values[FaceTable.at(key)]) }
+  /// How often an LFO goes round in a second: in time, that is a matter of the tempo.
+  func pace(_ lfo: String) -> Double { pace(at: Int(self[lfo + ".note"]), lfo) ?? self[lfo + ".rate"] }
+  private func pace(at c: Int, _ lfo: String) -> Double? {
+    FaceTable.beats(FaceTable.params[FaceTable.at(lfo + ".note")].choices[c]).map { max(10, synth.tempo) / (60 * $0) }
+  }
+  /// An LFO keeps the song's time from now on, or goes by itself. Either way it goes on as fast as it went: in time, as
+  /// near as a plain note comes to that; and one that is let go at once has the rate it had.
+  func time(_ lfo: String, _ on: Bool) {
+    let note = FaceTable.at(lfo + ".note"), rate = FaceTable.at(lfo + ".rate"), was = self[lfo + ".rate"]
+    let names = FaceTable.params[note].choices, plain = names.indices.dropFirst().filter { !names[$0].contains(" ") }
+    let near = plain.min { abs(log(pace(at: $0, lfo)! / was)) < abs(log(pace(at: $1, lfo)! / was)) }!
+    once {
+      if on { return set(note, Float(near)) }
+      if Int(values[note]) != near { set(rate, Float(pace(lfo))) }
+      set(note, 0)
+    }
+  }
   func choice(_ key: String) -> String { let i = FaceTable.at(key); return FaceTable.params[i].choices[Int(synth.values[i])] }
 
   /// What several fingers do at once is one step: from the first that comes to the last that goes.
@@ -128,6 +149,28 @@ final class FaceEdit {
     open?.note(from: n, to: patch.name)
     open?.note(tempo: t, to: synth.tempo)
     changed()
+  }
+
+  /// How slow and how fast a person can set the tempo.
+  static let tempos = 20.0...300.0
+  /// The tempo, where it is the person's to set. `joined`: it is one step with the change of tempo just before.
+  /// -> whether it is another one now.
+  @discardableResult func keep(tempo t: Double, joined: Bool = false) -> Bool {
+    let was = synth.tempo, to = bounded(t, FaceEdit.tempos.lowerBound, FaceEdit.tempos.upperBound)
+    guard synth.alone, to != was else { return false }
+    if joined, open == nil, var last = past.last, last.tempo != nil, last.name == nil, last.values.isEmpty, last.routes.isEmpty {
+      synth.keep(tempo: to)
+      last.tempo!.to = synth.tempo
+      past[past.count - 1] = last
+      ahead = []
+    } else {
+      once {
+        synth.keep(tempo: to)
+        open?.note(tempo: was, to: synth.tempo)
+      }
+    }
+    changed()
+    return true
   }
 
   /// Puts a sound on the shelf, or takes one off, and leaves the synth as it is.

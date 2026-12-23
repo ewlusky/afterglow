@@ -33,7 +33,17 @@
  *     number, none over 16.
  * 11. Cut anywhere, the same bits; the same bits on every chip (synthtest.c's script has routes in it). A patch laid from
  *     another thread comes with its routes, never half (synthtest.c threads).
- * 12. It is cheap: sixteen notes with sixteen routes on everything there is take at most 1.4 times what they take without. */
+ * 12. It is cheap: sixteen notes with sixteen routes on everything there is take at most 1.4 times what they take without.
+ * And, before an LFO could keep the song's time:
+ * 13. In time, a turn takes as long as its note does at the tempo, whatever Rate says: within 0.01 % for each of the 17 notes, at
+ *     37, 120 and 312.5 beats a minute, for a clock of its own and for the common one.
+ * 14. Free and in time, it stands where the song stands: within 0.0002 of a turn at every moment of ten minutes, with a tempo that
+ *     climbs from 60 to 180 and a host that cuts as it likes; and the song's sixteenth beat sounds the same however it came there
+ *     (-100 dB), Steps and Drift too: what is bounced is what was heard.
+ * 15. A song that starts, jumps or goes round takes it along within 60 ms, and nothing clicks: no step more than 1.5 times as big
+ *     as those of the same sound with no jump in it.
+ * 16. The song's place said with every buffer changes no bit, wherever the host cuts, a jump in it included. One that is no number,
+ *     or before the song's beginning, does no harm. */
 #include "spectrum.h"
 
 static synth_route way(int from, int from_sides, int to, float depth) { return (synth_route){ from, SYNTH_FROM_NONE, to, from_sides, 1, depth }; }
@@ -235,6 +245,8 @@ static void held(void)
   if (synth_route_fit(way(1, 1, 99, 1)).to) good = 0;
   synth_depth_text(SYNTH_TO_FILTER1_CUTOFF, 2.5f, said, sizeof said); synth_depth_text(SYNTH_TO_VOICE_PAN, -12.34f, small, sizeof small);
   if (strcmp(said, "+2.50 oct") || strcmp(small, "-12.3 %")) { good = 0; printf("     \"%s\", \"%s\"\n", said, small); }
+  synth_depth_text(SYNTH_TO_OSC1_SPREAD, 26, said, sizeof said);
+  if (strcmp(said, "+26.0 ct")) { good = 0; printf("     \"%s\"\n", said); }
   char t[160]; snprintf(t, sizeof t, "a depth's knob goes there and back within %.6f, no depth goes over its end, keys and words are right", knob);
   ok(good && knob < 1e-5, t);
 
@@ -409,9 +421,9 @@ static void edges(void)
     synth_render(s, L, R, SYNTH_GRID * 9 + a);
     synth_note_on(s, 1, 90, 1); synth_render(s, L, R, 1);
     const voice *v = &s->v[0];
-    const double over = a * s->over, now[3] = { v->sine[0] + v->dsine[0] * over, v->g + v->dg * over, v->side[0].now + v->side[0].d * a };
+    const double over = a * s->over, now[3] = { v->o[0][0].sine + v->o[0][0].dsine * over, v->g + v->dg * over, v->side[0].now + v->side[0].d * a };
     for (int i = 0; i < 3; i++) { if (!a) first[i] = now[i]; off = fmax(off, fabs(now[i] - first[i])); }
-    if (!a && (v->dsine[0] == 0 || v->dg == 0 || v->side[0].d == 0)) off = 1;                                       /* (they do move) */
+    if (!a && (v->o[0][0].dsine == 0 || v->dg == 0 || v->side[0].d == 0)) off = 1;                                       /* (they do move) */
     synth_free(s);
   }
   char t[160]; snprintf(t, sizeof t, "a note that begins within a grid has its lines begin where it does: within %.10f", off);
@@ -754,9 +766,171 @@ static void cost(void)
   ok(some < 1.4 * none, t);
 }
 
+/* A host with a song: it says its tempo and where the song stands before every buffer. */
+typedef struct { double beats, bpm; int runs; } song;
+static void plays(synth *s, song *g, float *l, float *r, int n)
+{
+  synth_tempo(s, g->bpm); synth_song(s, g->beats, g->runs);
+  synth_render(s, l, r, n);
+  if (g->runs) g->beats += n * g->bpm / (60 * 48000.0);
+}
+static double turns_off(double a) { return fabs(a - floor(a + 0.5)); }
+static const double BEATS[] = { 0, 32, 16, 8, 4, 3, 2, 4 / 3.0, 1.5, 1, 2 / 3.0, 0.75, 0.5, 1 / 3.0, 0.375, 0.25, 1 / 6.0, 0.125 };
+static void in_time(int slow)
+{
+  double worst = 0;
+  static const double BPM[] = { 37, 120, 312.5 };
+  for (int n = 1; n < COUNT(BEATS); n++) for (int b = 0; b < 3; b++) for (int free = 0; free < 2; free++) {
+    synth *s = bare(48000);
+    param(s, "lfo1.note", n); param(s, "lfo1.rate", 33); param(s, "lfo1.start", free);
+    synth_route_set(s, 0, way(SYNTH_FROM_LFO1, 2, SYNTH_TO_VOICE_LEVEL, 50));
+    synth_tempo(s, BPM[b]); synth_note_on(s, 1, 60, 1);
+    for (int i = 0; i < 20; i++) synth_render(s, L, R, 3200);
+    const double turns = (double)(free ? s->clocks[0] : s->v[0].lfo[0]) / LFO_TURN, want = 64000 / 48000.0 * BPM[b] / 60 / BEATS[n];
+    worst = fmax(worst, fabs(turns / want - 1));
+    synth_free(s);
+  }
+  char t[300]; snprintf(t, sizeof t, "an LFO in time takes as long for a turn as its note does, at any tempo: within %.6f %%", worst * 100);
+  ok(COUNT(BEATS) == synth_param_at(synth_param_find("lfo1.note"))->choices && worst < 1e-4, t);
+
+  /* ten minutes with a tempo that climbs, as a host reckons it: within a buffer too */
+  double off = 0;
+  const double end = slow ? 200 : 600;
+  synth *s = bare(48000);
+  param(s, "lfo1.note", 9); param(s, "lfo1.start", 1); param(s, "lfo2.note", 15); param(s, "lfo2.start", 1);
+  synth_route_set(s, 0, way(SYNTH_FROM_LFO1, 2, SYNTH_TO_VOICE_PITCH, 1)); synth_route_set(s, 1, way(SYNTH_FROM_LFO2, 2, SYNTH_TO_VOICE_LEVEL, 50));
+  synth_note_on(s, 1, 50, 1);
+  synth_render(s, L, R, 1000);
+  for (double at = 0; at < end;) {
+    const int n = 1 + (int)(toss() * 2000);
+    /* (beats at a time: 60 a minute, and 120 more by the end) */
+    const double bpm = 60 + 120 * at / end, beats = (60 * at + 60 * at * at / end) / 60;
+    synth_tempo(s, bpm); synth_song(s, beats, 1);
+    for (int k = 0; k < 2 && at > 0.2; k++) off = fmax(off, turns_off(((double)s->clocks[k] + (double)s->pace[k] * s->at) / LFO_TURN - beats / BEATS[k ? 15 : 9]));
+    synth_render(s, L, R, n);
+    at += n / 48000.0;
+  }
+  synth_free(s);
+  snprintf(t, sizeof t, "it stands where the song stands, for %.0f minutes of a tempo that climbs: within %.6f of a turn", end / 60, off);
+  ok(off < 2e-4, t);
+
+  /* the same place in the song, from its beginning on or after a jump: the same sound */
+  static float l[96000];
+  double is = 0, apart = 0;
+  for (int shape = 0; shape < 6; shape++) for (int w = 0; w < 2; w++) {
+    s = bare(48000);
+    param(s, "osc1.shape", 0); param(s, "lfo1.shape", shape); param(s, "lfo1.note", 13); param(s, "lfo1.start", 1);
+    synth_route_set(s, 0, way(SYNTH_FROM_LFO1, 2, SYNTH_TO_VOICE_LEVEL, 50));
+    song g = { w ? 14 : 0, 100, 1 };
+    if (w) plays(s, &(song){ 3.3, 100, 1 }, L, R, 219 * SYNTH_GRID);       /* (what jumps does so on the edge of a grid: 0.7 ms) */
+    while (g.beats < 16 - 1e-9) plays(s, &g, L, R, 480);
+    synth_note_on(s, 1, 60, 1);
+    plays(s, &g, L, R, 96000);
+    synth_free(s);
+    if (!w) memcpy(l, L, sizeof l);
+    else for (int i = 0; i < 96000; i++) { is += l[i] * (double)l[i]; apart += (l[i] - (double)L[i]) * (l[i] - (double)L[i]); }
+  }
+  snprintf(t, sizeof t, "the song's sixteenth beat sounds the same however the song came there, Steps and Drift too (%.0f dB)", 10 * log10(apart / is + 1e-30));
+  ok(apart < 1e-10 * is, t);
+
+  /* no song: whenever a person begins to play, the first note is the beat; the next one is not */
+  double begins = 0;
+  is = 0;
+  for (int w = 0; w < 6; w++) {
+    s = bare(48000);
+    param(s, "osc1.shape", 0); param(s, "lfo1.shape", w % 3); param(s, "lfo1.note", 10); param(s, "lfo1.start", 1); param(s, "amp.release", 0.05f);
+    synth_route_set(s, 0, way(SYNTH_FROM_LFO1, 2, SYNTH_TO_VOICE_LEVEL, 90));
+    if (w > 2) {                                    /* (another was played before, and it has faded) */
+      synth_note_on(s, 1, 70, 1); synth_render(s, L, R, 20000); synth_note_off(s, 1, 70, 0); synth_render(s, L, R, 32000);
+      s->born = 0;
+    }
+    static float first[3][48000];
+    float *to = w > 2 ? L : first[w];
+    synth_note_on(s, 1, 60, 1); synth_render(s, to, R, 11111);
+    synth_note_on(s, 1, 67, 1); synth_render(s, to + 11111, R, 36889);
+    for (int i = 0; w > 2 && i < 48000; i++) { is += first[w - 3][i] * (double)first[w - 3][i]; begins += (first[w - 3][i] - (double)L[i]) * (first[w - 3][i] - (double)L[i]); }
+    synth_free(s);
+  }
+  snprintf(t, sizeof t, "where no song runs, the beat begins with the first note after a silence, whenever that is (%.0f dB), and with no other", 10 * log10(begins / is + 1e-30));
+  ok(begins < 1e-10 * is, t);
+  s = bare(48000);
+  param(s, "lfo1.note", 10); param(s, "lfo1.start", 1); param(s, "lfo2.start", 1);
+  synth_route_set(s, 0, way(SYNTH_FROM_LFO1, 2, SYNTH_TO_VOICE_LEVEL, 90)); synth_route_set(s, 1, way(SYNTH_FROM_LFO2, 2, SYNTH_TO_VOICE_PAN, 90));
+  synth_render(s, L, R, 32017);
+  synth_note_on(s, 1, 60, 1);
+  synth_render(s, L, R, 4801);
+  const double from = ((double)s->clocks[0] + (double)s->pace[0] * s->at) / LFO_TURN, on = ((double)s->clocks[1] + (double)s->pace[1] * s->at) / LFO_TURN;
+  synth_free(s);
+  ok(fabs(from - 4801 / 48000.0 * 2 / BEATS[10]) < 1e-6 && fabs(on - 36818 / 48000.0 * 0.5) < 1e-6, "in the middle of a grid too; an LFO that is not in time goes on as it went");
+
+  /* it starts, jumps, and goes round under a note */
+  double step = 0, late = 0, square = 0;
+  for (int shape = 0; shape < 6; shape++) for (int note = 5; note < COUNT(BEATS); note += 3) {
+    double steps[2] = { 0, 0 };
+    for (int w = 0; w < 2; w++) {
+      s = bare(48000);
+      param(s, "osc1.shape", 0); param(s, "lfo1.shape", shape); param(s, "lfo1.note", note); param(s, "lfo1.start", 1);
+      synth_route_set(s, 0, way(SYNTH_FROM_LFO1, 2, SYNTH_TO_VOICE_LEVEL, 90)); synth_route_set(s, 1, way(SYNTH_FROM_LFO1, 2, SYNTH_TO_VOICE_PAN, 90));
+      synth_note_on(s, 1, 40, 1);
+      song g = { 8, 120, w };
+      for (int i = 0; i < 40; i++) {                /* (a jump every quarter of a second; the plain one has none, and is heard as long) */
+        if (w && i % 5 == 4) g.beats = i % 2 ? 0.37 * i : 100.7 - i;
+        plays(s, &g, L, R, 2400);
+        steps[w] = fmax(steps[w], fmax(step_of(L, 2400), step_of(R, 2400)));
+        plays(s, &g, L, R, 600);
+        if (w) late = fmax(late, turns_off(((double)s->clocks[0] + (double)s->pace[0] * s->at) / LFO_TURN - g.beats / BEATS[note]));
+        if (w) late = fmax(late, s->leap[0]);
+        steps[w] = fmax(steps[w], fmax(step_of(L, 600), step_of(R, 600)));
+        plays(s, &g, L, R, 9000);
+        steps[w] = fmax(steps[w], fmax(step_of(L, 9000), step_of(R, 9000)));
+      }
+      synth_free(s);
+    }
+    /* (Steps against Square, which goes from end to end: how big those are that it meets without a jump is chance) */
+    if (shape == SYNTH_LFO1_SHAPE_SQUARE) square = fmax(square, steps[0]);
+    step = fmax(step, steps[1] / (shape == SYNTH_LFO1_SHAPE_STEPS ? square : steps[0]));
+  }
+  snprintf(t, sizeof t, "a song that starts, jumps and goes round takes it along in 60 ms (%.6f of a turn off then) without a click: no step more than %.2f times as big as with no jump", late, step);
+  ok(late < 2e-4 && step < 1.5, t);
+
+  /* cut anywhere, with the song's place said every time */
+  static float whole[2][96000], cut[2][96000];
+  int same = 1;
+  for (int w = 0; w < 6; w++) {
+    s = rich(48000);
+    param(s, "lfo1.note", 7); param(s, "lfo1.start", 1); param(s, "lfo2.note", 4); param(s, "lfo2.start", 1); param(s, "lfo2.shape", SYNTH_LFO2_SHAPE_DRIFT);
+    synth_note_on(s, 1, 45, 1); synth_note_on(s, 2, 57, 1);
+    song g = { -1.7, 133.7, 1 };
+    for (int at = 0; at < 96000;) {
+      if (at == 48000) { g.beats = 40.1; synth_note_on(s, 3, 64, 1); }
+      int n = w ? 1 + (int)(toss() * (w < 3 ? 40 : 3000)) : 48000;
+      if (at < 48000 && at + n > 48000) n = 48000 - at;
+      if (at + n > 96000) n = 96000 - at;
+      plays(s, &g, (w ? cut : whole)[0] + at, (w ? cut : whole)[1] + at, n);
+      at += n;
+    }
+    synth_free(s);
+    if (w && memcmp(whole, cut, sizeof whole)) same = 0;
+  }
+  ok(same, "the song's place said with every buffer, and a jump in it: the same to the last bit wherever the host cuts");
+
+  static const double ODD[] = { NAN, INFINITY, -INFINITY, 1e300, -1e18, 4e5, -4e5, 0 };
+  int sane = 1;
+  s = rich(48000);
+  param(s, "lfo1.note", 17); param(s, "lfo1.start", 1); param(s, "lfo2.note", 1); param(s, "lfo2.start", 1);
+  synth_note_on(s, 1, 45, 1);
+  for (int i = 0; i < 64; i++) {
+    synth_song(s, ODD[i % 8], i % 7 != 0); synth_tempo(s, i & 8 ? 10 : 1000);
+    synth_render(s, L, R, 777);
+    for (int k = 0; k < 777; k++) if (!(fabsf(L[k]) < 4 && fabsf(R[k]) < 4)) sane = 0;
+  }
+  synth_free(s);
+  ok(sane, "a place in the song that is no number, before its beginning or days on does no harm");
+}
+
 int main(int argc, char **argv)
 {
-  unasked(); moves(); held(); readings_(); envelope(); edges(); lfos(); clocks(); fingers(); clicks(); wild();
+  unasked(); moves(); held(); readings_(); envelope(); edges(); lfos(); clocks(); in_time(argc > 1); fingers(); clicks(); wild();
   if (argc < 2) cost();                           /* ("slow": built with something that makes time mean nothing) */
   (void)argv;
   printf(fails ? "modtest: %d FAILED\n" : "modtest: all passed\n", fails);

@@ -55,7 +55,7 @@ public final class SynthAudioUnit: AUAudioUnit {
     bus = try AUAudioUnitBus(format: SynthAudioUnit.format)
     tree = SynthAudioUnit.tree(of: engine)
     kernel = UnsafeMutablePointer<synth_au>.allocate(capacity: 1)
-    kernel.initialize(to: synth_au(s: engine.raw, l: nil, r: nil, cap: 0, context: nil))
+    kernel.initialize(to: synth_au(s: engine.raw, l: nil, r: nil, cap: 0, context: nil, transport: nil))
     try super.init(componentDescription: componentDescription, options: options)
     outputs = AUAudioUnitBusArray(audioUnit: self, busType: .output, busses: [bus])
     inputs = AUAudioUnitBusArray(audioUnit: self, busType: .input, busses: [])
@@ -70,7 +70,7 @@ public final class SynthAudioUnit: AUAudioUnit {
 
   deinit {
     if let w = watch { NotificationCenter.default.removeObserver(w) }
-    synth_au_context(kernel, nil)
+    synth_au_host(kernel, nil, nil)
     kernel.deinitialize(count: 1)
     kernel.deallocate()
     scratch?.deallocate()
@@ -269,13 +269,13 @@ public final class SynthAudioUnit: AUAudioUnit {
     kernel.pointee.l = buffers
     kernel.pointee.r = buffers + cap
     kernel.pointee.cap = UInt32(cap)
-    synth_au_context(kernel, alone ? nil : musicalContextBlock)    // (the host has set it by now)
+    synth_au_host(kernel, alone ? nil : musicalContextBlock, alone ? nil : transportStateBlock)    // (the host has set them by now)
     try super.allocateRenderResources()
   }
 
   public override func deallocateRenderResources() {
     super.deallocateRenderResources()
-    synth_au_context(kernel, nil)
+    synth_au_host(kernel, nil, nil)
     kernel.pointee.cap = 0
     kernel.pointee.l = nil
     kernel.pointee.r = nil
@@ -284,7 +284,7 @@ public final class SynthAudioUnit: AUAudioUnit {
   }
 
   /// In the app no host knows a tempo: there it is that of the sound (`keep`), and an AVAudioEngine is not asked for one.
-  private var alone: Bool { componentDescription.componentSubType == SynthAudioUnit.inApp.componentSubType }
+  var alone: Bool { componentDescription.componentSubType == SynthAudioUnit.inApp.componentSubType }
   /// Beats a minute, for echoes that keep time. A host's own tempo is not touched.
   public func keep(tempo: Double) { if alone { synth_tempo(engine.raw, tempo) } }
 

@@ -9,7 +9,8 @@
  *   any thread        synth_set, synth_get, synth_set_all, synth_route_set, synth_route_get, synth_set_patch, synth_hush,
  *                     synth_tail, synth_stats_read, synth_played_read, synth_say, synth_unheard, and everything about the
  *                     tables
- *   the audio thread  synth_midi, synth_midi_from, synth_note_on .. synth_control, synth_ramp, synth_tempo, synth_render:
+ *   the audio thread  synth_midi, synth_midi_from, synth_note_on .. synth_control, synth_ramp, synth_tempo, synth_song,
+ *                     synth_render:
  *                     no lock, no memory asked for, no system call
  *   whoever owns it   synth_new, synth_free, synth_set_rate, while nothing renders */
 #ifndef SYNTHCORE_H
@@ -151,9 +152,13 @@ void synth_midi(synth *s, int status, int d1, int d2);        /* a MIDI 1.0 mess
 void synth_midi_from(synth *s, int hand, int status, int d1, int d2);
 /* a host's automation: the parameter goes to v in a straight line over so many frames (0: at once) */
 void synth_ramp(synth *s, uint32_t id, float v, int32_t frames);
-/* the host's tempo in beats a minute, 10 to 1000 (120 until it says so), for echoes that keep time. Where there is no
-   host, any thread may say it */
+/* the host's tempo in beats a minute, 10 to 1000 (120 until it says so), for echoes and LFOs that keep time. Where there is
+   no host, any thread may say it */
 void synth_tempo(synth *s, double bpm);
+/* where the host's song stands at the next frame that is rendered, in quarter notes from its beginning, and whether it runs:
+   an LFO in time that starts "Free" stands where the song does. To be said with every buffer, after the tempo. While no
+   song runs, such an LFO counts from the first note after a silence */
+void synth_song(synth *s, double beats, int runs);
 void synth_render(synth *s, float *left, float *right, int32_t frames);
 
 /* ---- for the screens ---------------------------------------------------------------------------------------------- */

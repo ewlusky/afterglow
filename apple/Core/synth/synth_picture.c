@@ -180,11 +180,12 @@ void synth_picture_wave(int shape, double width, double morph, int n, float *out
   const wave_set *all = shape >= WAVE_FIRST ? synth_waves() : 0;
   const wave *w = all && shape < WAVE_FIRST + WAVE_KINDS ? &all->w[shape - WAVE_FIRST] : 0;
   const double row = w ? sm_log2(131) * w->up + w->base : 0, narrow = shape == SYNTH_OSC1_SHAPE_SYNC ? sm_exp2(0.04 * morph) : 0.01 * width;
+  const wave_place at = w ? wave_to(w, 0.01 * morph * (w->forms - 1), row) : (wave_place){ 0 };
   float most = 0;
   for (int i = 0; i < n; i++) {
     const double p = (i + 0.5) / n;
     out[i] = shape == SYNTH_OSC1_SHAPE_PULSE ? (p < narrow ? 1 : -1) : shape == SYNTH_OSC1_SHAPE_SYNC ? (float)osc_saw(narrow * p)
-           : w ? wave_at(w, p, 0.01 * morph * (w->forms - 1), row) : (float)osc_wave(shape, p, narrow);
+           : w ? wave_at(&at, p) : (float)osc_wave(shape, p, narrow);
     if (fabsf(out[i]) > most) most = fabsf(out[i]);
   }
   for (int i = 0; i < n && most > 0; i++) out[i] /= most;
@@ -213,6 +214,14 @@ void synth_picture_drive(int kind, double amount, double high_cut, int n, float 
 
 /* the i-th of n tones from 20 Hz to 20 kHz */
 static double tone_at(int i, int n) { return 20 * sm_exp2(9.965784284662087 * i / (n - 1)); }
+
+void synth_picture_copies(int many, double spread, double apart, float *out)
+{
+  for (int i = 0; i < many && many <= COPIES; i++) {
+    out[2 * i] = (float)(0.01 * apart * MANY_PAN[many][i]);
+    out[2 * i + 1] = (float)(spread * MANY_OFF[many][i]);
+  }
+}
 
 void synth_picture_eq(double low, double low_at, double mid, double mid_at, double mid_width, double high, double high_at, int n, float *db)
 {

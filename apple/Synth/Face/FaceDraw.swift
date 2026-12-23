@@ -56,10 +56,19 @@ extension FaceScene {
     case .button(.undo): symbol("arrow.uturn.backward", 19, Ink.cream, &pen, there: edit.canUndo)
     case .button(.redo): symbol("arrow.uturn.forward", 19, Ink.cream, &pen, there: edit.canRedo)
     case .button(.find): symbol("pianokeys", 19, instruments.isEmpty ? Ink.cream : k.high, &pen)
+    case .button(.beat):                             // (a note, and how many of them a minute has)
+      let s = FaceWords.tempo(edit.synth.tempo), wide = FaceFont.width(s, 15, .semibold), x = (box.w - wide - 16) / 2
+      if pressed(t.item) { pen.fill(corner: 12, k.button) }
+      note(x + 4.5, box.h / 2 + 5, edit.synth.steady ? k.high : Ink.cream, &pen)
+      pen.write(s, 15, .semibold, Ink.cream, in: FaceBox(box.x + x + 16, box.y, wide + 2, box.h))
     case .button(.done):
       pen.fill(corner: 12, .white)
       pen.write("Done", 14, .bold, Ink.onLight, .middle)
     case .button(.more): button("More", k.button, &pen, pressed: pressed(t.item))
+    case .button(.time):                             // (a note)
+      let on = timed
+      pen.fill(corner: 12, on ? k.main : pressed(t.item) ? k.rest : k.button)
+      note(box.w / 2 - 3, box.h / 2 + 7, on ? Ink.onLight : k.high, &pen)
     case .button(.close): button("Close", k.button, &pen, pressed: pressed(t.item))
     case .button(.show):
       let on = player.showing
@@ -202,6 +211,11 @@ extension FaceScene {
     FaceArt.draw(key, held ? Ink.onLight : moved ? .white : edit.heard(key) ? (on ? k.high : k.main) : k.rest, &pen)
   }
 
+  /// A quarter note whose head lies there in the box.
+  private func note(_ x: Double, _ y: Double, _ c: RGB, _ pen: inout FacePen) {
+    pen.dot(x, y, 4.6, c)
+    pen.fill(FaceBox(pen.box.x + x + 2.8, pen.box.y + y - 18, 1.8, 18), corner: 0.9, c)
+  }
   private func symbol(_ name: String, _ size: Double, _ c: RGB, _ pen: inout FacePen, there: Bool = true) {
     if !there { pen.alpha = 0.35 }
     pen.write(name, size, .semibold, c, .middle, symbol: true)
@@ -306,7 +320,7 @@ extension FaceScene {
       }
     default:
       if m.isLFO {
-        let shape = edit.choice(m.key + ".shape"), at = calm ? 0 : edit[m.key + ".rate"] * clock + edit[m.key + ".phase"] / 100
+        let shape = edit.choice(m.key + ".shape"), at = calm ? 0 : edit.pace(m.key) * clock + edit[m.key + ".phase"] / 100
         for i in 0..<11 {
           let u = (Double(i) - 5) / 11, z = FaceWave.value(shape, (u + 0.5 + at).truncatingRemainder(dividingBy: 2))
           pen.dot(x + Double(i - 5) * 4.8, y - z * h * 0.33, i == 5 ? 3.6 : 1.9, i == 5 ? (on || used ? .white : RGB(0x8D8794)) : light)
@@ -409,6 +423,9 @@ extension FaceScene {
     case .word(.ours): pen.write("Made for it", 15, .bold, Ink.cream)
     case .word(let w):
       if self.card == .naming { pen.write("Keep this sound as", 14, .bold, dark) }
+      if self.card == .tempo {
+        if w == .exact { pen.write("Tempo, beats a minute", 14, .bold, dark) } else { pen.write("\(Int(FaceEdit.tempos.lowerBound)) to \(Int(FaceEdit.tempos.upperBound))", 13, .medium, dark, .right) }
+      }
       guard case .exact(let i) = self.card else { return }
       let p = FaceTable.params[i]
       switch w {
@@ -417,16 +434,24 @@ extension FaceScene {
       default: pen.write(p.unit, 14, .semibold, dark)
       }
     case .field:
-      pen.fill(FaceBox(box.x, box.bottom - 2, box.w + (self.card == .naming ? 0 : 36), 2), dark)
+      pen.fill(FaceBox(box.x, box.bottom - 2, box.w + (self.card == .naming || self.card == .tempo ? 0 : 36), 2), dark)
       if let w = writes, !typing { pen.write(FaceFont.cut(w.text, 20, .semibold, in: box.w), 20, .semibold, dark) }
     case .button(.keep):
       pen.fill(corner: 12, pressed(t.item) ? .white : Ink.cream)
       pen.write("Keep this sound", 14, .semibold, dark, .middle)
     case .button(.remove): button("Remove", Ink.table, &pen, pressed: pressed(t.item))
+    case .button(.tap):
+      let down = pressed(t.item)
+      pen.fill(corner: 16, down ? dark : Ink.cream.mix(dark, 0.16))
+      pen.write("Tap the beat here", 17, .bold, down ? Ink.cream : dark, .middle)
+    case .button(.steady):
+      let on = edit.synth.steady
+      pen.fill(corner: 12, on ? dark : Ink.cream.mix(dark, pressed(t.item) ? 0.2 : 0.09))
+      pen.write("For every sound", 14, .semibold, on ? Ink.cream : dark, .middle)
     case .button(let b):
       let strong = b == .set
       pen.fill(corner: 12, strong ? dark : Ink.cream.mix(dark, pressed(t.item) ? 0.2 : 0.09))
-      pen.write([.less: "−", .greater: "+", .start: "Start value", .set: self.card != .naming ? "Set" : replaces ? "Replace" : "Keep"][b] ?? "", b == .less || b == .greater ? 19 : 14, .semibold, strong ? Ink.cream : dark, .middle)
+      pen.write([.less: "−", .greater: "+", .start: self.card == .tempo ? "Its own, \(FaceWords.tempo(ownTempo))" : "Start value", .set: self.card != .naming ? "Set" : replaces ? "Replace" : "Keep"][b] ?? "", b == .less || b == .greater ? 19 : 14, .semibold, strong ? Ink.cream : dark, .middle)
     default: break
     }
   }

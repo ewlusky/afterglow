@@ -149,7 +149,7 @@ int synth_depth_text(int to, float depth, char *out, int cap)
   const char *unit = to > 0 && to < SYNTH_TARGETS ? TARGETS[to].unit : "";
   depth = depth_fit(to, depth);
   if (depth > 0) say(&w, "+");
-  say_number(&w, depth, !strcmp(unit, "dB") || !strcmp(unit, "%") ? 1 : 2);
+  say_number(&w, depth, !strcmp(unit, "dB") || !strcmp(unit, "%") || !strcmp(unit, "ct") ? 1 : 2);
   if (unit[0]) { say(&w, " "); say(&w, unit); }
   if (cap > 0) out[w.n < cap ? w.n : cap - 1] = 0;
   return w.n;

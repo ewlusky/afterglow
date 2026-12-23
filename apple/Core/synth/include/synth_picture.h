@@ -37,6 +37,9 @@ void synth_picture_ink(const float *db, const float *against, float *ink);
 /* One turn of an oscillator's wave as it looks: n points of it, its highest at 1 or -1. shape: SYNTH_OSC1_SHAPE_*; width and
    morph in percent, as the parameters are. (A Voice is looked at in the octave below the middle of the keys.) */
 void synth_picture_wave(int shape, double width, double morph, int n, float *out);
+/* Where the copies of a wave are, as many as there are (8 at most): each two numbers, how far to the right (-1..1) and how
+   far above the note in cents. many: 1 to 8; spread in cents; apart in percent. */
+void synth_picture_copies(int many, double spread, double apart, float *out);
 
 /* What the effects do to a sound, worked out as they work it out themselves. Settings are the parameters', in their units. */
 

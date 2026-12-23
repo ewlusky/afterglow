@@ -11,6 +11,8 @@ final class FaceBench: FaceSynth {
   let engine = SynthEngine(sampleRate: 48_000)!
   private(set) var name = SynthPatch().name
   private(set) var tempo = 120.0
+  var alone = true
+  var steady = false
   /// What a host would have been told: which parameter, and whether a finger came, moved or went.
   private(set) var told: [(key: String, touch: FaceTouch)] = []
   private(set) var sent: [[UInt8]] = []
@@ -34,7 +36,11 @@ final class FaceBench: FaceSynth {
     sent.append(bytes)
     XCTAssertTrue(engine.say(SynthEngine.screen, bytes))
   }
-  func keep(tempo: Double) { self.tempo = tempo }
+  func keep(tempo: Double) {
+    guard alone else { return }
+    self.tempo = tempo
+    synth_tempo(engine.raw, tempo)
+  }
   func call(_ name: String) { self.name = name }
   /// A folder of its own, empty to begin with, that goes with it.
   let shelf = SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-shelf-\(UUID().uuidString)"))
@@ -73,9 +79,10 @@ final class FacePerson {
   static let screens: [(String, FaceScreen)] = [("ipad", iPad), ("mini", mini), ("upright", upright), ("large", large), ("phone", phone), ("small", small),
                                                 ("side", side), ("window", window), ("flat", flat), ("wide", wide), ("strip", strip)]
 
-  /// `finds`: the app, where instruments are connected (a plug-in leaves that to its host).
+  /// `finds`: the app, where instruments are connected and the tempo is set (a plug-in leaves both to its host).
   init(_ screen: FaceScreen = iPad, sound: Int? = nil, finds: Bool = true) {
     scene = FaceScene(bench)
+    bench.alone = finds
     if finds { scene.find = { [unowned self] in found += 1 } }
     scene.screen = screen
     scene.tick(now)

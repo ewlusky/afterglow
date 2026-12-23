@@ -20,6 +20,13 @@ final class FaceTests: XCTestCase {
     }
     shown("at rest") { _ in }
     for key in ["press", "lfo1", "env2", "amp", "macro1"] { shown(key) { $0.choose(FaceMover.all[FaceMover.place(key)]) } }
+    for note in [1, 7, 17] {
+      shown("an LFO in time, note \(note)") {
+        $0.choose(FaceMover.all[FaceMover.place("lfo2")])
+        $0.edit.once { [s = $0] in s.edit.set(FaceTable.at("lfo2.note"), Float(note)) }
+        if note == 7 { $0.tap(.fader(FaceTable.at("lfo2.note"), own: true)) }
+      }
+    }
     for s in [FaceSheet.waves, .filter, .note, .effects, .one("env2"), .one("lfo2"), .one("delay"), .one("eq")] { shown(s.title) { $0.open(s) } }
     for e in FaceTable.effects {
       shown("the \(e)") {
@@ -33,6 +40,14 @@ final class FaceTests: XCTestCase {
       $0.bring("drive")
       $0.edit.once { [s = $0] in s.edit.setDepth(FaceMover.all[FaceMover.place("press")], FaceTable.targets["drive.amount"]!, 12) }
       $0.choose(FaceMover.all[FaceMover.place("press")])
+    }
+    shown("the tempo") {
+      $0.edit.keep(tempo: 288.5)
+      $0.open(FaceCard.tempo)
+    }
+    shown("the tempo stays") {
+      $0.tap(.button(.beat))
+      $0.tap(.button(.steady))
     }
     shown("the sounds") { $0.open(FaceCard.sounds) }
     shown("a name") {
@@ -453,6 +468,207 @@ final class FaceTests: XCTestCase {
     XCTAssertGreaterThan(p.scene.edit.depth(press.source, morph), 5)
   }
 
+  /// The tile under a wave's pitch: as many dots as it has copies, up for more of them, sideways for how far they are out of tune.
+  func testAWavesCopies() {
+    for (name, screen) in [("ipad", FacePerson.iPad), ("mini", FacePerson.mini), ("flat", FacePerson.flat)] {
+      let p = FacePerson(screen, sound: FacePerson.plain), tile = FaceItem.picture(.copies1), was = p.scene.edit.values
+      func moved(_ from: [Float]) -> [String] {
+        let now = p.scene.edit.values
+        return from.indices.filter { from[$0] != now[$0] }.map { FaceTable.params[$0].key }
+      }
+      XCTAssertGreaterThanOrEqual(p.box(tile).w, 44, name)
+      XCTAssertGreaterThanOrEqual(p.box(tile).h, 44, name)
+      // the first touch says what it is, a tap adds one, and after the last there is one again
+      p.tap(tile)
+      XCTAssertTrue(p.scene.words.contains("copies"), p.scene.words)
+      XCTAssertEqual(p.value("osc1.unison"), 2)
+      for _ in 0..<6 { p.tap(tile) }
+      XCTAssertEqual(p.value("osc1.unison"), 8)
+      p.tap(tile)
+      XCTAssertEqual(p.value("osc1.unison"), 1)
+      // two quick taps are two copies more, and no way back to the start
+      for _ in 0..<2 {
+        let b = p.box(tile)
+        p.down(1, b.midX, b.midY)
+        p.wait(0.05)
+        p.up(1)
+        p.wait(0.05)
+      }
+      XCTAssertEqual(p.value("osc1.unison"), 3)
+      p.wait(1)
+      // up: more; sideways: farther out of tune; a hair of the other way counts for nothing
+      p.drag(tile, 4, -45)
+      XCTAssertGreaterThan(p.value("osc1.unison"), 4)
+      XCTAssertEqual(moved(was), ["osc1.unison"], name)
+      XCTAssertTrue(p.scene.words.hasPrefix("Oscillator 1, unison "), p.scene.words)
+      let then = p.scene.edit.values
+      p.drag(tile, 40, 5)
+      XCTAssertGreaterThan(p.value("osc1.spread"), 20)
+      XCTAssertEqual(moved(then), ["osc1.spread"], name)
+      p.tap(.button(.undo))
+      XCTAssertEqual(p.scene.edit.values, then, "one step")
+      // a finger's press spreads them, and the copies' own number stays
+      p.scene.choose(FaceMover.all[FaceMover.place("press")])
+      p.drag(tile, 40, -30)
+      XCTAssertGreaterThan(p.depth("press", "osc1.spread") ?? 0, 10, name)
+      XCTAssertEqual(p.scene.edit.values, then, "the settings stay")
+    }
+    // for somebody who does not see it: it says how many there are, and a step up is one more
+    let p = FacePerson(sound: FacePerson.plain), said = { p.scene.spoken(.picture(.copies1))! }
+    XCTAssertTrue(said().turns)
+    XCTAssertTrue(said().name.hasSuffix("its copies"), said().name)
+    XCTAssertTrue(said().value.contains("Unison 1"), said().value)
+    p.scene.nudge(.picture(.copies1), 1)
+    XCTAssertTrue(said().value.contains("Unison 2"), said().value)
+  }
+
+  /// An LFO in the time of the song: one tap beside its line, which then has a stop for each note.
+  func testAnLFOKeepsTime() {
+    let rate = FaceItem.fader(FaceTable.at("lfo1.rate"), own: true), note = FaceItem.fader(FaceTable.at("lfo1.note"), own: true), clock = FaceItem.button(.time)
+    for (name, screen) in [("ipad", FacePerson.iPad), ("mini", FacePerson.mini), ("flat", FacePerson.flat)] {
+      let p = FacePerson(screen, sound: FacePerson.plain)
+      p.scene.edit.once { p.scene.edit.load(SynthPatch(), tempo: 120) }
+      p.scene.choose(FaceMover.all[FaceMover.place("lfo1")])
+      XCTAssertEqual(min(p.box(clock).w, p.box(clock).h), 44, name)
+      XCTAssertGreaterThan(p.box(rate).w, 100, name)
+      // it goes on about as fast as it went: of the plain notes at 120, an eighth's 4 Hz are nearest to its 5
+      p.tap(clock)
+      XCTAssertEqual(p.scene.edit.choice("lfo1.note"), "1/8", name)
+      XCTAssertEqual(p.scene.edit.pace("lfo1"), 4, accuracy: 1e-9, name)
+      XCTAssertTrue(p.scene.words.contains("keeps the song’s time"), p.scene.words)
+      XCTAssertNil(p.scene.layout.things.first { $0.item == rate }, "one line, not two")
+      // let go at once, it has its own rate again, and each tap was one step that can be taken back
+      p.tap(clock)
+      XCTAssertEqual(p.value("lfo1.rate"), 5, name)
+      XCTAssertEqual(p.scene.edit.choice("lfo1.note"), "Free", name)
+      p.tap(.button(.undo))
+      XCTAssertNotEqual(p.scene.edit.choice("lfo1.note"), "Free", name)
+      // the line: every note is one stop, from the slowest to the fastest, and "Free" is none of them
+      p.drag(note, -600, 0)
+      XCTAssertEqual(p.scene.edit.choice("lfo1.note"), "8/1", name)
+      p.drag(note, p.box(note).w - 16, 0)
+      XCTAssertEqual(p.scene.edit.choice("lfo1.note"), "1/32", name)
+      p.drag(note, -(p.box(note).w - 16) * 8 / 16, 0)
+      XCTAssertEqual(p.scene.edit.choice("lfo1.note"), "1/4", name)
+      // what it has now, it takes along
+      p.tap(clock)
+      XCTAssertEqual(p.value("lfo1.rate"), 2, accuracy: 0.001, "a quarter at 120")
+      // a tap on the line is the list of all notes, beside the line
+      p.tap(clock)
+      p.tap(note)
+      XCTAssertEqual(p.scene.card, .choices(FaceTable.at("lfo1.note")))
+      p.tap(.offer(6))
+      XCTAssertEqual(p.scene.edit.choice("lfo1.note"), "1/2", name)
+      XCTAssertEqual(p.scene.edit.pace("lfo1"), 1, accuracy: 1e-9, name)
+    }
+    // the other one has its own, and for somebody who does not see it the button says whether it is on
+    let p = FacePerson(sound: FacePerson.plain)
+    p.scene.choose(FaceMover.all[FaceMover.place("lfo2")])
+    XCTAssertEqual(p.scene.spoken(clock)?.on, false)
+    p.tap(clock)
+    XCTAssertEqual(p.scene.spoken(clock)?.on, true)
+    XCTAssertEqual(p.value("lfo1.note"), 0)
+    let line = FaceItem.fader(FaceTable.at("lfo2.note"), own: true)
+    for _ in 0..<20 { p.scene.nudge(line, -1) }
+    XCTAssertEqual(p.scene.spoken(line)?.value, "8/1", "a step down ends at the slowest")
+  }
+
+  func testTapsMakeATempo() {
+    func tempo(_ at: [Double]) -> Double? {
+      var t = FaceTaps(), last: Double?
+      for x in at { last = t.tap(x) }
+      return last
+    }
+    XCTAssertNil(tempo([5]))
+    XCTAssertEqual(tempo([5, 5.5])!, 120, accuracy: 1e-9)
+    XCTAssertEqual(tempo((0..<40).map { 1000 + 0.6 * Double($0) })!, 100, accuracy: 1e-6)
+    // a hand is some hundredths of a second off, and the last tap most of all: the line through all of them minds it less
+    // than the mean of the gaps does
+    let off = [0.0, 0.012, -0.015, 0.008, -0.01, 0.014, -0.006, 0.02], hand = off.enumerated().map { 0.5 * Double($0.offset) + $0.element }
+    let line = abs(tempo(hand)! - 120), mean = abs(60 * 7 / (hand.last! - hand[0]) - 120)
+    XCTAssertLessThan(line, 0.5)
+    XCTAssertLessThan(line, mean)
+    // another tempo at once: two taps have it; after a pause the first tap says nothing; a finger that bounces counts once
+    XCTAssertEqual(tempo([0, 0.5, 1, 1.5, 2.3, 3.1])!, 75, accuracy: 1e-6)
+    XCTAssertNil(tempo([0, 0.5, 1, 9]))
+    XCTAssertEqual(tempo([0, 0.04, 0.5, 0.55, 1])!, 120, accuracy: 1e-9)
+  }
+
+  func testTheTempoIsThePersonsInTheApp() {
+    for (name, screen) in [("ipad", FacePerson.iPad), ("upright", FacePerson.upright), ("phone", FacePerson.phone), ("side", FacePerson.side)] {
+      let p = FacePerson(screen, sound: FacePerson.plain), own = p.scene.sound!.bpm, beat = FaceItem.button(.beat)
+      XCTAssertEqual(p.bench.tempo, own)
+      XCTAssertFalse(p.scene.changed, name)
+      // tapped, and the finger's going is no beat; all the taps are one step
+      p.tap(beat)
+      XCTAssertEqual(p.scene.card, .tempo, name)
+      let pad = p.box(.button(.tap))
+      for _ in 0..<8 {
+        p.down(1, pad.midX, pad.midY)
+        p.wait(0.11)
+        p.up(1)
+        p.wait(0.48 - 0.11)
+      }
+      XCTAssertEqual(p.bench.tempo, 125, name)
+      XCTAssertTrue(p.scene.words.hasPrefix("125 beats a minute"), p.scene.words)
+      XCTAssertTrue(p.scene.changed, "it is not as it was made: \(name)")
+      p.tap(.button(.set))
+      XCTAssertNil(p.scene.card)
+      p.tap(.button(.undo))
+      XCTAssertEqual(p.bench.tempo, own, name)
+      p.tap(.button(.redo))
+      XCTAssertEqual(p.bench.tempo, 125, name)
+      // dragged, three points a beat, and never further than it goes
+      p.drag(beat, 0, 45)
+      XCTAssertEqual(p.bench.tempo, 110, name)
+      p.drag(beat, 0, 900)
+      XCTAssertEqual(p.bench.tempo, 20, name)
+      p.tap(.button(.undo))
+      XCTAssertEqual(p.bench.tempo, 110, name)
+      // written, and a little more or less
+      p.tap(beat)
+      XCTAssertEqual(p.scene.writes?.text, "110")
+      XCTAssertFalse(p.scene.exact("fast"))
+      XCTAssertTrue(p.scene.exact("92,5"))
+      XCTAssertEqual(p.bench.tempo, 92.5, name)
+      p.tap(.button(.greater))
+      XCTAssertEqual(p.bench.tempo, 93, name)
+      p.tap(.button(.less))
+      p.tap(.button(.less))
+      XCTAssertEqual(p.bench.tempo, 91, name)
+      XCTAssertTrue(p.scene.exact("5000"))
+      XCTAssertEqual(p.bench.tempo, 300, name)
+      p.tap(.button(.start))
+      XCTAssertEqual(p.bench.tempo, own, name)
+      XCTAssertNil(p.scene.card)
+      XCTAssertFalse(p.scene.changed, name)
+    }
+  }
+
+  func testATempoThatStays() {
+    let p = FacePerson(sound: FacePerson.plain), other = FaceSound.all.firstIndex { $0.bpm != p.bench.tempo && $0.bpm != 97 }!
+    p.scene.edit.keep(tempo: 97)
+    p.scene.load(other)
+    XCTAssertEqual(p.bench.tempo, FaceSound.all[other].bpm, "a sound brings its own")
+    p.scene.edit.keep(tempo: 97)
+    p.tap(.button(.beat))
+    p.tap(.button(.steady))
+    XCTAssertEqual(p.scene.spoken(.button(.steady))?.on, true)
+    p.tap(.button(.set))
+    XCTAssertFalse(p.scene.changed, "that is no change to the sound")
+    p.tap(.button(.after))
+    p.tap(.button(.after))
+    XCTAssertEqual(p.bench.tempo, 97, "now it stays")
+    for _ in 0..<3 { p.scene.nudge(.button(.beat), 1) }
+    XCTAssertEqual(p.scene.spoken(.button(.beat))?.value, "100 beats a minute")
+    // in a host it is the host's: there is no button, and nothing sets it
+    let q = FacePerson(sound: FacePerson.plain, finds: false), was = q.bench.tempo
+    XCTAssertNil(q.scene.layout.box(.button(.beat)))
+    XCTAssertFalse(q.scene.edit.keep(tempo: 97))
+    XCTAssertEqual(q.bench.tempo, was)
+    XCTAssertFalse(q.scene.changed, "a host's tempo is no change to the sound")
+  }
+
   func testAMoverThatWaitsForAnother() {
     let p = FacePerson(sound: FacePerson.plain)
     p.scene.choose(FaceMover.all[FaceMover.place("lfo1")])
@@ -844,6 +1060,24 @@ final class FaceTests: XCTestCase {
       let press = FacePerson(screen, sound: 0)
       press.scene.choose(FaceMover.all[FaceMover.place("press")])
       try save("\(name)_press", press)
+      // (a wave of many copies, and what leaning in does with them)
+      let many = FacePerson(screen, sound: FaceSound.all.firstIndex { $0.name == "Beehive" }!)
+      if many.scene.layout.rooms[.flow] != nil { show(.waves, many) }
+      try save("\(name)_many", many)
+      many.scene.choose(FaceMover.all[FaceMover.place("press")])
+      try save("\(name)_many_press", many)
+      // (an LFO in the time of the song, and the list of its notes)
+      let time = FacePerson(screen, sound: FaceSound.all.firstIndex { $0.name == "Lighthouse" }!)
+      time.scene.choose(FaceMover.all[FaceMover.place("lfo1")])
+      try save("\(name)_time", time)
+      time.tap(.fader(FaceTable.at("lfo1.note"), own: true))
+      try save("\(name)_notes", time)
+      // (the tempo, that stays for every sound)
+      let beat = FacePerson(screen, sound: 0)
+      beat.scene.edit.keep(tempo: 112)
+      beat.tap(.button(.beat))
+      beat.tap(.button(.steady))
+      try save("\(name)_tempo", beat)
       // (each effect large, in a row that is not in its first order)
       for e in ["ipad", "phone", "flat"].contains(name) ? FaceTable.effects : [] {
         let p = FacePerson(screen, sound: 0)

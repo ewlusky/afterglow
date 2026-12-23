@@ -180,6 +180,15 @@ int main(void)
   check(pressed > 2 * calm + 20, "pressing adds ink above 1.2 kHz", pressed - calm);
   check(fabs(low) < 2, "and leaves the ground tone nearly as it was: dB (closed, the filter takes 1.1 from it)", low);
 
+  /* the copies of a wave: one alone is the note; of eight the outermost are at the spread and as far apart as told */
+  float at_[16] = { 9, 9 };
+  synth_picture_copies(1, 50, 80, at_);
+  check(at_[0] == 0 && at_[1] == 0, "one copy is where the note is", at_[1]);
+  synth_picture_copies(8, 50, 80, at_);
+  float far = 0, high = 0, sum = 0;
+  for (int i = 0; i < 8; i++) { far = fmaxf(far, fabsf(at_[2 * i])); high = fmaxf(high, fabsf(at_[2 * i + 1])); sum += at_[2 * i + 1]; }
+  check(fabsf(far - 0.8f) < 1e-4f && fabsf(high - 50) < 1e-3f && fabsf(sum) < 0.3f, "eight copies: the outermost at the spread, about the note", high);
+
   printf(fails ? "picturetest: %d FAILED\n" : "picturetest: all passed\n", fails);
   return fails != 0;
 }
