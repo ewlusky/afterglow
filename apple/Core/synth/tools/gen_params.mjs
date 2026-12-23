@@ -25,7 +25,7 @@ const spec = JSON.parse(readFileSync(join(here, 'synth_params.json'), 'utf8'))
 if (spec.format !== 'synth-params') bad(`format is ${spec.format}`)
 
 const FIELDS = { float: ['curve', 'min', 'max', 'unit'], int: ['min', 'max', 'unit'], enum: ['values'] }
-const UNITS = ['', 'dB', '%', 's', 'st', 'Hz']
+const UNITS = ['', 'dB', '%', 's', 'st', 'ct', 'Hz']
 const fits = v => typeof v === 'number' && Number.isFinite(v)
 const groups = new Map(spec.groups.map(g => [g.key, g]))
 const ids = new Set(), keys = new Set()

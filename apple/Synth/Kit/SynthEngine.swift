@@ -19,6 +19,8 @@ public struct SynthParam: Identifiable {
   /// For people.
   public let name: String
   public let group: String
+  /// Where it stands with no heading over it (a host's list of what can be automated): "Oscillator 2: Level".
+  public var fullName: String { "\(group): \(name)" }
   public let unit: String
   public let kind: Kind
   /// A knob goes through the range by ratios, not by steps (times).
