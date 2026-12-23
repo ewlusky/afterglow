@@ -465,7 +465,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   sv[S_RAMP] = v->ramp.y; { float r = 1 - v->ramp.y; sv[S_RAMPTRANS] = r * r * r; }      /* LAW ramp: RampTrans falls as (1 - u)^3 (group ramp, 500 and 2000 ms) */
   sv[S_STEPSEQ] = s->stepval;
   sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PLBEND] = s->ch[ch].bend;      /* LAW source: PlBend+ is the bend itself, -1..1, 0 at rest (source "PlBend plus") */
-  { float d = (s->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }      /* LAW slide: from where the finger came down, either way */
+  { float d = (s->ch[ch].slide - 64.f / 127.f) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }      /* LAW slide: how far from the middle, either way, wherever the finger came down (lab group arptouch: a slide held at 0 or 127 from before the key gives nearly the whole slot, 64 none, arpeggio notes alike) */
   sv[S_PLSLIDEABS] = s->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on; sv[S_PRESS] = s->ch[ch].press;
   sv[S_MNPRESS] = s->ch[0].press; sv[S_MNBEND] = s->ch[0].bend; sv[S_MODWHEEL] = s->ch[0].cc1; sv[S_BREATH] = s->ch[0].cc2; sv[S_EXPR] = s->ch[0].cc11;
   sv[S_PITCH] = (float)((v->keynow - 60) / 12);
@@ -720,7 +720,7 @@ solo *solo_new(double rate) {
   s->hqa = LAW_VOICE_HANG ? 0 : 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->hqv = (float)(1 - exp(-2 * PI * LAW_LOWCUT2 / (s->rate * SO_OS))); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60; s->lastvel = 0.5f;
   so_patch_init(&s->patch);
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
-  for (int c = 0; c < 16; c++) s->ch[c].slide = 0.5f;
+  for (int c = 0; c < 16; c++) s->ch[c].slide = 64.f / 127.f;      /* a channel that has sent no slide sits at the pad's middle (CC 74 at 64) */
   band_arp_init(&s->arp, 1); arp_setup(s); s->named = 0;
   return s;
 }
