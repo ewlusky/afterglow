@@ -3,7 +3,7 @@
  * Every one of the 29 kinds, at its defaults, in a made-up preset: numbers only, the same in any blocks, the same after
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
- * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
+ * EQ-Filter's low-pass and high-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
  * quarter turn as measured, RingMod's Drive curve, the reader's check numbers for Filter Mod, PhaseArray, Comp Chan, Comp Bus, PatternDelay, NoiseGate and FXverb's low shelf, Amber Chorus's, Drive's and the Enhancer's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
@@ -709,11 +709,61 @@ static void laws(void) {
       rack *r = with(88200, t[m].name, t[m].cls, t[m].sets);
       for (int k = 0; k + t[m].pre < n; k++) l[t[m].pre + k] = rr[t[m].pre + k] = (float)(t[m].amp * sin(2 * 3.14159265358979 * 261.6256 * k / 88200.0));
       rack_render(r, l, rr, NULL, NULL, ol, orr, n);
-      for (int k = 0; k < 10; k++) { double d = fabs(1e4 * ol[t[m].pre + fr[k]] - t[m].want[k]); if (d > worst) worst = d; }
+      for (int k = 0; k < 10; k++) {
+        double d = fabs(1e4 * ol[t[m].pre + fr[k]] - t[m].want[k]);
+        if (m >= 3 && k >= 1 && k <= 5) continue;   /* Comp Bus's attack, frames 10 to 400: these were the reader's model solved
+                                                       to the end, the original stops after 12 steps (rack-q14, checked below) */
+        if (d > worst) worst = d;
+      }
       snprintf(what, sizeof what, "%s %s, the reader's check numbers: within %.3f of 10 frames (x 1e4)", t[m].name, t[m].sets, worst);
       check(worst < 0.05, what);
       rack_free(r); free(l); free(rr); free(ol); free(orr);
     }
+  }
+  /* Comp Bus's attack as the original finds it, at most 12 steps (rack-q14, statement 3): the reader's check numbers,
+   * Threshold -3, Attack 1 ms, Ratio 10, Makeup 14, AnalogLimit on, A sin(2 pi n / 800) from rest; left frames */
+  {
+    static const int fr[7] = { 50, 100, 200, 600, 1000, 8200, 80200 };
+    static const struct { double A; int both; const char *rel; double want[7]; } t[4] = {
+      { 0.4, 1, "Auto", { 0.76718, 1.19692, 1.05306, -0.94837, 0.96757, 0.95914, 0.94427 } },
+      { 3, 1, "Auto", { 2.76427, 2.03547, 1.41152, -1.24145, 1.27437, 1.25737, 1.22995 } },
+      { 3, 1, "0.3 s", { 2.88256, 2.12671, 1.42296, -1.22173, 1.24970, 1.23928, 1.23467 } },
+      { 3, 0, "Auto", { 1.94962, 1.53807, 1.29007, -1.23777, 1.27710, 1.26058, 1.23475 } } };
+    int n = 80201; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int m = 0; m < 4; m++) {
+      char sets[160]; double worst = 0; rack *r;
+      snprintf(sets, sizeof sets, "Threshold=-3 dB;Attack=1 ms;Ratio=10;Release=%s;Makeup=14 dB;AnalogLimit=on", t[m].rel);
+      r = with(88200, "Comp Bus", "VCompressorSSLMixbusS", sets);
+      for (int k = 0; k < n; k++) { l[k] = (float)(t[m].A * sin(2 * 3.14159265358979 * k / 800.0)); rr[k] = t[m].both ? l[k] : 0; }
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int k = 0; k < 7; k++) if (fabs(ol[fr[k]] - t[m].want[k]) > worst) worst = fabs(ol[fr[k]] - t[m].want[k]);
+      snprintf(what, sizeof what, "Comp Bus at %.1f, %s, Release %s: the reader's check numbers (rack-q14) within %.1e", t[m].A,
+               t[m].both ? "both sides" : "left only", t[m].rel, worst);
+      check(worst < 3e-5, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* EQ-Filter's high-pass, a first-order cut and a small state-variable filter (rack-q14, statement 4): a 1 in frame 0,
+   * the reader's frames 1, 2, 10 and 100 */
+  {
+    static const double hz[3] = { 20, 150, 500 };
+    static const double want[3][4] = { { -0.0028505, -0.0028465, -0.0028141, -0.0024622 }, { -0.0214305, -0.0212003, -0.0194029, -0.0045774 },
+                                       { -0.0718807, -0.0692734, -0.0501390, 0.0052175 } };
+    int n = 101; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    for (int m = 0; m < 3; m++) {
+      char sets[80]; double worst = fabs(ol[0] - 1); rack *r;
+      snprintf(sets, sizeof sets, "HPIn=on;HPFreq=%g Hz", hz[m]);
+      r = with(88200, "EQ-Filter", "VFiltersSSLChanS", sets);
+      l[0] = rr[0] = 1; rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      worst = fabs(ol[0] - 1);
+      { static const int fr[4] = { 1, 2, 10, 100 }; for (int k = 0; k < 4; k++) if (fabs(ol[fr[k]] - want[m][k]) > worst) worst = fabs(ol[fr[k]] - want[m][k]); }
+      if (fabs(orr[100] - ol[100]) > worst) worst = fabs(orr[100] - ol[100]);
+      snprintf(what, sizeof what, "EQ-Filter high-pass %g Hz: the reader's frames (rack-q14) within %.1e", hz[m], worst);
+      check(worst < 1e-7, what);
+      rack_free(r);
+    }
+    free(l); free(rr); free(ol); free(orr);
   }
   /* Amber Chorus, the code reader's check numbers (rack-q1): 1.0 on both sides from the first frame, the song at 0,
    * Speed 50 %, Spread 100 %, Bright on (1984 off), wet only; frames 400 and 2000 at 88.2 kHz, left and right */

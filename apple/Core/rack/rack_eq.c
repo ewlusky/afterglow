@@ -54,17 +54,38 @@ enum { F_WET, F_HPIN, F_HPF, F_LPIN, F_LPF, F_N };
 static const rk_ctl eqf_ctl[F_N] = { WET,
   { "HPIn", RK_ONOFF, RT_STEP, 0, 1, 0, NULL }, { "HPFreq", RK_HZ, RT_LOG, 20, 500, 20, NULL },
   { "LPIn", RK_ONOFF, RT_STEP, 0, 1, 0, NULL }, { "LPFreq", RK_HZ, RT_LOG, 500, 18000, 18000, NULL } };   /* LAW way of LPFreq */
-RK_FITS(eq_row);
+/* the high-pass as the original makes it (rack-q14, statement 4): a first-order cut, then a small state-variable filter
+ * (Chamberlin's) with a damping of 1, both at r = HPFreq / rate, HPFreq through the original's own 2^x (its frames
+ * want 150.0133 Hz for 150, 500.0207 for 500); above its corner it stands a little over 0 dB (0.09 dB at 150 Hz, 0.31 at
+ * 500), which Butterworth's form doesn't. The low-pass comes after it. */
+typedef struct { eq_row lp; double k, f, s[2], low[2], band[2]; int hp; } eqf_st;
+RK_FITS(eqf_st);
 static void eqf_set(rk_place *p) {
-  eq_row *e = RK_ST_OF(eq_row, p); e->n = 0;
-  if (p->v[F_HPIN] > 0.5f) {                           /* LAW: 18 dB an octave (manual) as Butterworth's third order */
-    row_add(e, BQ_HP1, p->v[F_HPF], 1, 0, p->rate); row_add(e, BQ_HP, p->v[F_HPF], 1.0, 0, p->rate);
+  eqf_st *e = RK_ST_OF(eqf_st, p); double r = rk_pow2(log2(p->v[F_HPF] > 1 ? p->v[F_HPF] : 1)) / p->rate;
+  e->hp = p->v[F_HPIN] > 0.5f;
+  e->k = 1 - exp(-2 * RK_PI * r); e->f = 2 * sin(RK_PI * (r < 0.125 ? r : 0.125));
+  e->lp.n = 0;
+  if (p->v[F_LPIN] > 0.5f) row_add(&e->lp, BQ_LP, p->v[F_LPF], 0.70710678, 0, p->rate);   /* LAW: 12 dB an octave, Butterworth */
+}
+static void eqf_run(rk_place *p, float *l, float *r, int n) {
+  eqf_st *e = RK_ST_OF(eqf_st, p); float *io[2] = { l, r };
+  if (e->hp) for (int c = 0; c < 2; c++) {
+    float *x = io[c]; double s = e->s[c], low = e->low[c], band = e->band[c], k = e->k, f = e->f;
+    for (int i = 0; i < n; i++) {
+      double d = x[i] - s, hi;
+      s += k * d;
+      low += f * band;
+      hi = d - low - band;
+      band += f * hi;
+      x[i] = (float)hi;
+    }
+    e->s[c] = s; e->low[c] = low; e->band[c] = band;
   }
-  if (p->v[F_LPIN] > 0.5f) row_add(e, BQ_LP, p->v[F_LPF], 0.70710678, 0, p->rate);   /* LAW: 12 dB an octave, Butterworth */
+  row_run(&e->lp, l, r, n);
 }
 static void eq_start(rk_place *p) { p->fx->set(p); }
 static void eq_run(rk_place *p, float *l, float *r, int n) { row_run(RK_ST_OF(eq_row, p), l, r, n); }
-const rk_fx rk_fx_eqfilter = { "EQ-Filter", "VFiltersSSLChanS", eqf_ctl, F_N, eq_start, eqf_set, eq_run, 0 };
+const rk_fx rk_fx_eqfilter = { "EQ-Filter", "VFiltersSSLChanS", eqf_ctl, F_N, eq_start, eqf_set, eqf_run, 0 };
 
 /* ================================================================= EQ (four bands) =========================== */
 enum { E_WET, E_LFBELL, E_LFF, E_LFG, E_LFIN, E_LMQ, E_LMF, E_LMG, E_LMIN, E_HMQ, E_HMF, E_HMG, E_HMIN, E_HFBELL, E_HFF, E_HFG, E_HFIN, E_SC, E_N };
