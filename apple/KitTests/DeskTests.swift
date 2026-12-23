@@ -159,6 +159,97 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(Parts.beats(m.picture.sets, toGo: 2.3), 0)
   }
 
+  /// The whole of it on the real engine: a tap on an empty place, and the new loop is recorded there on the bar line with no
+  /// second tap; the first one waits with its notes and comes back with them; what was only played is kept beside them.
+  func testANewLoopAtAnEmptyPlace() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil), band = Band()
+    var p = stage.picture(), clock = 1.0, made: [Int] = []
+    stage.setTempo(240)                                  // (a bar a second)
+    stage.setClick(3)                                    // (a recording starts at once)
+    band.sets = { p.sets }
+    band.now = { p.strips.map { s in
+      var n = FaceLife.Now()
+      n.amps = p.live.loud[s.track]
+      n.peak = Double(p.live.peaks[s.track])
+      n.loop = FaceLife.Loop(state: s.loop.state.face, bars: s.loop.bars, place: p.live.positions[s.track], laid: Double(p.live.bars[s.track]), target: s.loop.closesAt)
+      n.running = p.playing
+      return n
+    } }
+    band.lay = { stage.record(track: $0) }
+    band.closed = { made.append($0) }
+    /// Thirty pictures a second, as a screen has them.
+    var l = [Float](repeating: 0, count: 1600), r = l
+    func go(_ seconds: Double) {
+      for _ in 0..<Int((seconds * 30).rounded()) {
+        engine.pump()
+        glow_render(engine.raw, &l, &r, 1600, 0)
+        p = stage.picture()
+        clock += 1.0 / 30
+        band.step(clock)
+      }
+    }
+    func play(_ note: Int) {
+      stage.touch(.keys, finger: 0, note: note, on: true)
+      go(0.3)
+      stage.touch(.keys, finger: 0, note: note, on: false)
+    }
+    go(0.1)
+    let low = p.strips[1].notes[3], high = p.strips[1].notes[10]
+    stage.record(track: 1)
+    play(low)
+    go(0.5)
+    stage.record(track: 1)
+    go(2.4)
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(made, [1])
+    XCTAssertTrue(band.faces[1].ear.ring.contains { $0.notes[low] != nil })
+    XCTAssertEqual(Parts.place(p.sets, 1, 1), .free(first: true))
+
+    // the plus beside it
+    band.shelf.lay(1, 1)
+    stage.queue(track: 1, slot: 1)
+    var waited = 0
+    while p.recording != 1, waited < 60 {
+      go(1.0 / 30)
+      waited += 1
+      if p.recording != 1, p.strips[1].slots.queued == 1 { XCTAssertEqual(Parts.place(p.sets, 1, 1), .comes(lays: true)) }
+    }
+    XCTAssertLessThan(waited, 36, "a bar is thirty pictures")
+    XCTAssertEqual(p.strips[1].slots.at, 1)
+    XCTAssertEqual(p.strips[1].loop.state, .recording, "with no second tap")
+    XCTAssertEqual(Parts.place(p.sets, 1, 0), .waits)
+    XCTAssertTrue(band.shelf.drawn[1][0]?.contains { $0.notes[low] != nil } ?? false, "it waits with its notes")
+    play(high)
+    go(0.4)
+    stage.record(track: 1)
+    go(2.4)
+    XCTAssertEqual(p.strips[1].slots.playing, 1)
+    XCTAssertTrue(band.faces[1].ear.ring.contains { $0.notes[high] != nil })
+    XCTAssertFalse(band.faces[1].ear.ring.contains { $0.notes[low] != nil })
+
+    // the first part again, by its number
+    stage.queueSet(0)
+    go(1.2)
+    XCTAssertEqual(p.strips[1].slots.playing, 0)
+    XCTAssertTrue(Parts.plays(p.sets, 0))
+    XCTAssertTrue(band.faces[1].ear.ring.contains { $0.notes[low] != nil }, "it came back as it was heard")
+    XCTAssertTrue(band.shelf.drawn[1][1]?.contains { $0.notes[high] != nil } ?? false)
+
+    // played, not recorded: it is kept in the next place
+    play(high + 2)
+    XCTAssertEqual(stage.keep(track: 1), 2)
+    go(0.1)
+    XCTAssertEqual(p.saidCode, 23)
+    XCTAssertEqual(p.saidArgument & 3, 1)
+    XCTAssertEqual(Parts.place(p.sets, 1, 2), .waits)
+    XCTAssertEqual(Parts.rows(p.sets), 4)
+    // and Undo, for the player who was kept, lets it go
+    stage.undo(track: 1)
+    go(0.1)
+    XCTAssertEqual(Parts.place(p.sets, 1, 2), .free(first: true))
+    XCTAssertEqual(p.strips[1].loop.layers, 1, "the loop that plays stays")
+  }
+
   /// Whatever the state, there is something to read, and it has room: about 60 letters fit beside the tabs of the smallest
   /// iPad on its side.
   func testEveryPageAndPanelHasItsLine() throws {
