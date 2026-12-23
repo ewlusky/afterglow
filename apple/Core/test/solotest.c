@@ -275,12 +275,36 @@ static void test_arp(void) {
   }
 }
 
+/* the slide's touch curve: how far the finger is from the middle of the pad, wherever it came down (lab group
+   arptouch). A slide held at 0 from before the key gives the release slot nearly whole, at the middle none. */
+static const char SLIDE[] =
+  "<SynthPreset version=\"2.0.0.0\" name=\"slide\">\n<VObjectArray>\n"
+  "<SynthParamTuple name=\"Saw\" val=\"100 %\" />\n<SynthParamTuple name=\"AmpR\" val=\"50 ms\" />\n"
+  "<SynthParamTuple name=\"ModSource0\" val=\"PlSlideCurve\" />\n<SynthParamTuple name=\"AmpRMod1\" val=\"1 s\" />\n"
+  "</VObjectArray>\n</SynthPreset>\n";
+static double slide_tail(double slide) {
+  solo *s = solo_new(44100); static float l[ALEN], r[ALEN]; double e = 0;
+  if (!s || solo_load(s, SLIDE, sizeof SLIDE - 1)) { solo_free(s); return -1; }
+  solo_slide(s, 1, slide); solo_note_on(s, 1, 60, 0.8); solo_render(s, l, r, 8820);
+  solo_note_off(s, 1, 60, 0.5); solo_render(s, l, r, ALEN);
+  for (int i = 8820; i < 13230; i++) e += l[i] * l[i];      /* 0.2 to 0.3 s after key-up */
+  solo_free(s);
+  return sqrt(e / 4410);
+}
+static void test_slide(void) {
+  double lo = slide_tail(0), mid = slide_tail(64.0 / 127), hi = slide_tail(1);
+  char why[160]; snprintf(why, sizeof why, "solo: a slide held at 0 or 127 from before the key lengthens the release, at the middle not "
+                          "(%.2g, %.2g, %.2g)", lo, mid, hi);
+  check(lo > 0.02 && hi > 0.02 && mid < 1e-4, why);
+}
+
 int main(void) {
   test_solo();
   test_lfo();
   test_rack();
   test_damaged();
   test_arp();
+  test_slide();
   printf("solotest: %s\n", fails ? "FAILED" : "all passed");
   return fails ? 1 : 0;
 }
