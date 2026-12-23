@@ -252,7 +252,12 @@ int main(void) {
       x = play("Osc1Wave=0 %;Osc1Sin=on;Lfo1Rate=1.00000000 Hz;Lfo1RateMod1=64.00000000 Hz;Lfo1RateMod2=64.00000000 Hz;ModSource0=1;ModSource1=1;"
                "OscPitchMod3=+1.0000 st;ModSource2=Lfo1+", 69, 0.1, 1.5, 2.0, 0);
       { int bad = 0; double e = 0; for (int i = 0; i < (int)(2.0 * RATE); i++) { bad += !isfinite(x[i]); e += x[i] * x[i]; }
-        check(!bad && e > 0, "two full slots on an LFO's rate add past its end: the sound stays finite", "LAW slot sum", bad); } }
+        check(!bad && e > 0, "two full slots on an LFO's rate add past its end: the sound stays finite", "LAW slot sum", bad); }
+      /* LAW floor: 1/16 hm of 261.63 Hz is 16.35 Hz; a beat of -6.35 Hz takes it to 10 Hz, one of -26.35 Hz to -10 Hz */
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Scale=1/16 hm;Osc1Key=0 %;Osc1Beat=-6.35 Hz", 60, 0.1, 2.9, 3.0, 0); out100 = part(x, 10, 1.5, 10);
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Scale=1/16 hm;Osc1Key=0 %;Osc1Beat=-26.35 Hz", 60, 0.1, 2.9, 3.0, 0);
+      d = db(part(x, 10, 1.5, 10) + 1e-12, out100);
+      check(d < -40, "an oscillator whose pitch lands below 0 Hz stands still: no 10 Hz (dB under +10 Hz)", "LAW floor", d); }
     { static const double want[5] = { 0.49996, 0.99968, 1.99744, 3.97960, 7.83865 }; double worst = 0;    /* the reader's numbers, x 2 for our unit */
       for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(tr_comb_P(0.05 * (1 << i) * 0.5) / 0.05 - want[i]));
       check(worst < 0.00001, "the amp's bend gives the code reader's numbers", "LAW amp bend", worst); }

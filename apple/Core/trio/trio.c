@@ -194,7 +194,10 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #endif
 #define LAW_LFO_LOW 0.0625        /* LAW slot sum (lfo_look): an LFO's rate where it is used, Lfo1Rate's own ends, in Hz */
 #define LAW_LFO_TOP 64.0
-#define LAW_F_TOP 20000.0       /* LAW top (voice_set): the highest an oscillator goes, in Hz (the lowest the same below zero, a guess) */
+#define LAW_F_TOP 20000.0       /* LAW top (voice_set): the highest an oscillator goes, in Hz */
+#ifndef LAW_F_FLOOR
+#define LAW_F_FLOOR 1           /* LAW floor (voice_set): an oscillator whose pitch lands below 0 Hz stands still */
+#endif
 static inline float fader(double x) { x = tr_clamp(x, 0, LAW_SUM_FREE ? 8 : 2); return (float)x; }   /* LAW slot sum: 8 only keeps it finite */
 /* LAW fm depth (cypher2-q10-answer.md statement 11; the lab's `fm`): the push in Hz is 24000 (2^(8 x^2 - 8) - 1/256)
  * times the pushing wave (statement 12), the 2^ an exact one: 1.3 Hz at 5 %, 134 at 40 %, 3166 at 80 %, 23906 at 100 %.
@@ -687,6 +690,12 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     if (V[P_Osc1Low + k] != 0) f = V[BEAT[k]];
     /* LAW top (the lab's `source/10`, a source of 10 through a +12 st slot on the pitch: every key at 20000.00 Hz) */
     if (LAW_SUM_FREE) f = tr_clamp(f, -LAW_F_TOP, LAW_F_TOP);
+    /* LAW floor (Earth Voyager's "DR Terka", the one preset of 870 whose oscillator sits below zero, a low Scale with
+       Key 0 % and a beat larger than its pitch the other way: run backwards it hums under 20 Hz, its voice take 18.4 dB
+       over the original's level, which has no such tone; standing still, within 1.9 dB, its tone 10.0 -> 2.3 dB, checks
+       14 -> 24 of 26. The voice takes of the 124 other judged sounds do not move. A slot that takes a pitch below zero
+       for a while is held the same way, a guess) */
+    if (LAW_F_FLOOR && f < 0) f = 0;
     inc = f / osr;
     /* LAW pitch a block late (statement 7): what a block works out, the frequency reaches in a straight line in Hz
        when the next block ends */
