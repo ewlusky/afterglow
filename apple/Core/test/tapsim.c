@@ -11,7 +11,9 @@
  *                  mute: a LUMI that acknowledges nothing written to its memory;
  *                  real: a LUMI whose modes' switches for its keys' bend and pressure are as a real one's were (most
  *                  off: roli_fakes.h fk_touch_17), so that the driver changes one and the tool must put it back;
- *                  told: the same, telling all thirty-two of its settings in its sync, as the real one also did
+ *                  told: the same, telling all thirty-two of its settings in its sync, as the real one also did;
+ *                  held: both, the keyboard as `real`, and a finger on each all the while: ROLI's own word of a touch
+ *                  stands first in every packet either sends (roli_fakes.h `finger`)
  *     GRID, KEYS   pad/afterglow-grid.bin and pad/afterglow-keys.bin: the programs the pretend ones may be given
  *     ARGS         rolitap's own: self | list | look LOG | play LOG S | lights LOG S
  *
@@ -19,7 +21,7 @@
  * Someone plays the keyboard all the while (a note a second, bent, pressed and slid), for `lights` counts it.
  * -> the tool's own verdict; or 3 when it was content and should not have been: a pretend instrument was sent what it
  *    must never get, the keyboard's settings are not as they were found, one was left in API mode or a port left open;
- *    `look` wrote a setting; or, with real and told, `play` or `lights` never switched the keys' bend on. */
+ *    `look` wrote a setting; or, with real, told and held, `play` or `lights` never switched the keys' bend on. */
 #define TAP_PRETEND 1
 #define main rolitap_main
 #include "../tools/rolitap.c"
@@ -151,15 +153,16 @@ static int load(const char *path, uint8_t *to)
 
 int main(int argc, char **argv)
 {
-  static const char *WHO[] = { "both", "keys", "pad", "mute", "real", "told" };
+  static const char *WHO[] = { "both", "keys", "pad", "mute", "real", "told", "held" };
   static int32_t found[256];
   int who = -1;
-  for (int i = 0; i < 6 && argc > 1; i++) if (!strcmp(argv[1], WHO[i])) who = i;
-  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told GRID KEYS, then rolitap's own arguments\n"); return 2; }
+  for (int i = 0; i < 7 && argc > 1; i++) if (!strcmp(argv[1], WHO[i])) who = i;
+  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told|held GRID KEYS, then rolitap's own arguments\n"); return 2; }
   const int grid_n = load(argv[2], g_grid_bin), keys_n = load(argv[3], g_keys_bin);
   if (!grid_n || !keys_n) { printf("tapsim: no program in %s or in %s\n", argv[2], argv[3]); return 2; }
-  if (who == 0 || who == 2) {
+  if (who == 0 || who == 2 || who == 6) {
     fp_init(&g_pad, g_grid_bin, grid_n);
+    if (who == 6) g_pad.finger = 0x14;
     g_port[g_ports].name = "Lightpad Block"; g_port[g_ports++].pad = &g_pad;
   }
   if (who != 2) {
@@ -167,6 +170,7 @@ int main(int argc, char **argv)
     g_keys.program = g_keys_bin; g_keys.program_n = keys_n; g_keys.no_ack = who == 3;
     if (who >= 4) fk_touch_17(&g_keys);
     g_keys.long_sync = who == 5;
+    if (who == 6) g_keys.finger = 0x13;
     g_port[g_ports].name = "ROLI Piano M"; g_port[g_ports++].keys = &g_keys;
   }
   memcpy(found, g_keys.cfg, sizeof found);

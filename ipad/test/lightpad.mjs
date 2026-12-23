@@ -144,6 +144,16 @@ ok(r.lp.state === PAD.OFF && r.lp.label === '' && r.sets.at(-1)[0] === S.SLIDE_R
   'unplugged: the playing engine no longer takes its channels for fingers');
 ok(!r.pad.bad.length, `never a program saved as the pad's default, never a write outside its program area (${r.pad.bad.join(', ') || 'none'})`);
 
+// ---- a finger on the pad: ROLI's own word of it stands before all else in every packet -------------------------------
+for (const finger of [0x11, 0x14]) {
+  const f = rig({ finger }); f.lp.attach({ name: 'L' }, f.out, f.now);
+  const on = f.until(() => f.lp.state === PAD.ON, 8000); f.run(300);
+  ok(on && f.lp.info(INFO.RESENDS) === 0 && f.pad.bad.length === 0 && f.same(),
+    `a finger on the pad all the while (ROLI's word of it, 0x${finger.toString(16)}, first in every packet): its settings are read, the program is in it and answers, no packet goes twice (${f.lp.info(INFO.RESENDS)})`);
+  f.press(); f.run(300);
+  ok(f.sides === 1 && f.sel === 1 && f.same(), 'and the side button is heard behind it: the next track, its grid on the pad');
+}
+
 // ---- a pad that answers nothing; a pad that takes no program -------------------------------------------------------
 {
   const q = rig({ silent: true }); q.lp.attach({ name: 'L' }, q.out, q.now); q.run(8000);

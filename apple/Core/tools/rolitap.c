@@ -419,7 +419,8 @@ static int look(const char *log)
 /* ---- play: the drivers as the app runs them ---------------------------------------------------------------------- */
 typedef struct { int item, j; int32_t want, got; int told; } back_t;
 static back_t g_back[ITEMS]; static int g_back_n;
-/* a setting a device told (ROLI's updateConfig or setConfig, after any acknowledgements) -> 1 */
+/* a setting a device told (ROLI's updateConfig or setConfig) -> 1. What may stand before it in the packet is read past
+   by its size in ROLI's protocol: a packet acknowledged, ROLI's own word of a finger or of a button, a program's event */
 static int told_setting(const uint8_t *m, int n, int *item, int32_t *v)
 {
   if (n < 13 || !(m[5] & 0x40)) return 0;
@@ -427,6 +428,9 @@ static int told_setting(const uint8_t *m, int n, int *item, int32_t *v)
   while (dn * 7 - at >= 7) {
     const uint32_t t = bits(d, dn, &at, 7);
     if (t == 0x02) { at += 10; continue; }
+    if (t >= 0x10u && t <= 0x15u) { at += t >= 0x13u ? 66 : 42; continue; }
+    if (t == 0x20u || t == 0x21u) { at += 17; continue; }
+    if (t == 0x28u) { at += 96; continue; }
     if (t != 0x18) return 0;
     const uint32_t cmd = bits(d, dn, &at, 4);
     if (cmd == 0u || cmd == 4u) { *item = (int)bits(d, dn, &at, 8); *v = (int32_t)bits(d, dn, &at, 32); return 1; }
