@@ -4,6 +4,11 @@ on:
     paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
   pull_request:
     paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
+# A newer push overtakes the run before it, as in apple.yml: an overtaken run would still wait for its Mac, and GitHub
+# is short of them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -21,7 +26,16 @@ jobs:
       - name: Sound slot test
         run: node ipad/test/slots.mjs
       - name: FLAC decoder test
-        run: node ipad/test/flac.mjs
+        # Now and then Node does not end after this test's last line: on 22 Dec 2026 in 4 of 47 runs, "all passed"
+        # printed and the runner then held for the job's whole 15 minutes (a rare deadlock as Node shuts down is
+        # known: nodejs/node issue 54918). A try that does not end is stopped after a minute and made again. A test
+        # that fails is a failure at once.
+        run: |
+          for try in 1 2 3; do
+            code=0; timeout -k 5 60 node ipad/test/flac.mjs || code=$?
+            case "$code" in 124|137) echo "::warning::Node did not end after the FLAC test (try $try)." ;; *) exit "$code" ;; esac
+          done
+          echo "::error::Node did not end after the FLAC test, three times."; exit 1
       - name: Drums test (parts, their knobs, the groove)
         run: node ipad/test/drums.mjs
       - name: Loops test (AFTERGLOW for iPad's song view)
@@ -40,6 +54,10 @@ jobs:
     # The page tests in WebKit, Safari's engine, on a Mac: the nearest thing to an iPad short of one. Fingers are made in
     # the page there the way an iPad sends them (ipad/test/browser.mjs).
     needs: build
+    # A push to a branch that has a pull request starts this workflow twice, once for the push and once for the pull
+    # request. GitHub is short of Macs (a job that waits too long for one is given up), so only one of the two asks
+    # for one: the pull request's. On main the push does.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 40
     steps:

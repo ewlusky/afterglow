@@ -27,10 +27,22 @@ iPhone simulator, and an unsigned build of both apps for a real device, checked 
 
 ## To a device, through TestFlight
 
-`.github/workflows/testflight.yml` signs both apps and sends them to App Store Connect whenever `apple.yml` has passed on
-`main`, or by hand (`gh workflow run testflight.yml`), then waits for Apple's answer and writes the commit's title as the
-build's notes. The builds are marked for internal testing only: they can reach nobody outside the owner's own team. No
-signed file is kept by GitHub, and the logs, which are public, show errors only, without names or ids.
+`.github/workflows/testflight.yml` signs both apps and sends them to App Store Connect when `apple.yml` has passed on
+`main` and something that is in an app has changed since the last build sent, or by hand (`gh workflow run
+testflight.yml`), then waits for Apple's answer. A change to tests, tools, workflows or words alone sends nothing: the
+first job, `gate`, says why. The build's notes ("What to Test" in TestFlight) are the titles of the commits since the
+build before, so a pull request's title is what a tester reads: plain words pay. A build's number is the run's number
+and attempt (3.1), and the run's title names the commit it built. The builds are marked for internal testing only: they
+can reach nobody outside the owner's own team. No signed file is kept by GitHub, and the logs, which are public, show
+errors only, without names or ids.
+
+One Mac builds and sends both apps, and an app that cannot be built or sent does not hold the other back. GitHub is
+short of Macs: a job that waits too long for one is given up, and its run turns red though nothing failed.
+`.github/workflows/again.yml` starts such a job again, twice at most, for this workflow as for `apple.yml` and the
+pages' tests. A second try's builds carry its own number (17.2 after 17.1). A run that failed is not taken as sent:
+the next run that passes sends both apps, with everything since the last build that went out whole. On `main` a merge
+does not stop the run of `apple.yml` before it (the next one waits its turn), so a build on its way is not lost to the
+next merge.
 
 There is no certificate to look after: with an App Store Connect team key (it must have Admin access; lower roles are
 refused at "cloud signing"), Xcode has Apple sign in its cloud. The archive itself is made unsigned, so no development
@@ -43,7 +55,17 @@ certificate and no registered device is needed. Setting it up, once:
    Connect, because Apple's API cannot make one; then `node apple/tools/asc.mjs tester EMAIL` makes the group that gets
    every build.
 
-A TestFlight build opens for 90 days: after a quiet spell, run the workflow by hand.
+What Apple knows of the builds, asked from a machine that has the key (`ASC_KEY_ID`, `ASC_ISSUER_ID` and the file's path
+in `ASC_KEY_FILE`):
+
+- `node apple/tools/asc.mjs apps`: each app's newest builds, whether the testers have each, until when it opens, and how
+  often it was installed, opened and crashed (Apple brings these counts up to date in its own time). "VALID" alone only
+  says that Apple could read a build.
+- `node apple/tools/asc.mjs feedback [FOLDER]`: what testers sent from TestFlight, the newest first. A screenshot taken
+  in the app can be shared as beta feedback with a few words, and after a crash TestFlight offers to share it: the
+  pictures and the crash logs are saved into FOLDER. This tells of a tester's device, so it refuses to run in CI.
+
+A TestFlight build opens for 90 days (`apps` says until when): after a quiet spell, run the workflow by hand.
 
 ## Building it on a Mac
 
