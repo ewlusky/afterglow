@@ -58,7 +58,10 @@ struct Ladder
 
     double process (FilterType type, double input, History& history) const noexcept
     {
-        const double drive = input - feedback * history[7];
+        // tropic: the fed-back fourth stage saturates (fixes.py, "the ladder's feedback saturates")
+        const double back = saturation > 0.0
+            ? backGain * std::tanh (backDrive * saturation * history[7]) / saturation : history[7];
+        const double drive = input - feedback * back;
         const double hold = 1.0 - pole, take = pole / 1.3;
         const auto stage = [hold, take] (double value, double& last, double& out)
         {
@@ -80,6 +83,7 @@ struct Ladder
     }
 
     double pole = 0.0, feedback = 0.0;
+    double saturation = 0.0, backDrive = 1.0, backGain = 1.0;   // tropic: fixes.py, "the ladder's feedback saturates"
 };
 
 // tropic: Studio's state-variable filters, read from its takes of type 7 (a saw at note 36; each take fits a one-sample
@@ -617,6 +621,8 @@ private:
             // The feedback stays below the four-pole oscillation threshold of 4.
             const auto amount = 0.1 + 0.9 * resonance;
             ladder.feedback = 3.96 * amount;
+            // tropic: fixes.py, "the ladder's feedback saturates"
+            ladder.saturation = 0.9 * (type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount);
             responseGain = type == FilterType::HP12 || type == FilterType::HP24
                 ? 1.1                                   // tropic: Studio's high-pass, +0.82 dB at resonance 0.1 and 0.7
                 : 1.1 * (1.0 + 2.0 * amount);
@@ -635,9 +641,12 @@ private:
                  || type == FilterType::HP12 || type == FilterType::LP12)
         {
             driveGain = fourPoleDrive (drive);
-            // tropic: the ladders' clipper tops out 7.2 dB lower for each whole unit of drive, its gain below the top
-            // unchanged (fixes.py, "the ladders' drive clips lower as it rises")
-            ceiling = std::pow (2.3, drive);
+            // tropic: the ladders' clipper tops out lower as the drive rises, its gain below the top unchanged
+            // (fixes.py, "the ladders' drive clips lower as it rises")
+            ceiling = 2.33 * std::pow (std::max (drive, 1.0e-9), 0.18);
+            // tropic: fixes.py, "the ladder's feedback saturates"
+            ladder.backDrive = 0.04 * (1.0 + 29.0 * drive * drive) + 0.96;
+            ladder.backGain = 0.6103 * std::pow (ladder.backDrive, -2.642) + 0.3903;
         }
         else if (type >= FilterType::SvLP12 && type <= FilterType::SvHP24)
             driveGain = 1.0;
