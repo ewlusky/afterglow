@@ -91,7 +91,22 @@ macro moves still plays the value before. Before any note the page reads voice 1
 the load: a slot on the constant 1 moves the very first step. Studio Player hands a macro on in whole percents, a half
 going down (12.5 % plays as 12 %): the lab's judge does the same with its macro events, the engine does not.
 
+## The arpeggio (Arpeggi with the input on; the lab's 27 `arp` takes)
+
+The page plays it itself (`arp_note`), on its own clock and counter, not through `band_arp`. The held keys go in
+ArpPriority's order: Lowest rising, Highest falling, Newest in the order they went down, Oldest the other way, Hardest
+and Softest by strike (equal strikes in the order they went down); then the same again 12 keys up for each octave of
+ArpRange, keys past 127 left out. Its place moves on one a step and is held to the arpeggio as it stands at that step,
+so a key that comes or goes changes the length and not the place: with three keys a millisecond apart, the first step
+plays the first key alone and the second step the arpeggio's second note. ArpMode: Fwd forwards; FwdRev there and back
+without playing an end twice; Rnd at a place drawn from the page's counter on every step, keys or not (statement 4),
+except the step a key plays at once by ArpRetrig, which draws nothing and plays the first; Manual at the main lane's step
+value times the arpeggio's length. Each note has its key's strike and channel and lasts SeqDuration steps by its own
+clock; ArpGateTime, ArpSwing and ArpTempo do nothing (statement 6, the gate, swing and tempo takes). The whole group
+went from silent to 0.64 dB in level and 1.76 dB in spectrum; Step Seq's groups did not move.
+
 ## Not yet
 
-The arpeggiator's own notes with the input on (7 of 870 presets; `band_arp`), a slot on SeqMode, SeqStepRecord, and
-the song position (the count runs from the load).
+ArpHold 2 (the page plays from a key it keeps per memory), a slot on SeqMode, SeqStepRecord, and the song position (the
+count runs from the load). In Arpeggi neither SeqPitch nor the scales are put on the arpeggio's notes: no take has
+tried them.

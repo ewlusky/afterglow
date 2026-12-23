@@ -20,7 +20,7 @@ static char *page(const char *changes, int nsteps, const int (*st)[3]) {
   static char xml[16384]; size_t n = 0; char mem[700]; size_t m = 0;
   static const char *const BASE[][2] = {
     { "ArpInputEnable", "on" }, { "ArpHold", "0" }, { "ArpPriority", "Lowest" }, { "ArpRate", "1/16 note" }, { "ArpRange", "1" },
-    { "ArpSequenceLength", "8" }, { "ArpSequenceSlew", "0 %" }, { "ArpResetSeq", "on" }, { "ArpRetrig", "on" }, { "SeqMode", "Step Seq" },
+    { "ArpSequenceLength", "8" }, { "ArpSequenceSlew", "0 %" }, { "ArpResetSeq", "on" }, { "ArpRetrig", "on" }, { "ArpMode", "Fwd" }, { "SeqMode", "Step Seq" },
     { "SeqMem", "1" }, { "SeqVar", "50 %" }, { "SeqVelocity", "50 %" }, { "SeqDuration", "50 %" }, { "SeqScale", "1" },
     { "SeqStepShift", "0" }, { "SeqTimeShift", "0 %" }, { "ScaleTransposeFrom", "C" }, { "Scale1Key", "C" }, { "Scale1Type", "Chromatic" }, { "Scale2Key", "D" }, { "Scale2Type", "Chromatic" },
   };
@@ -57,6 +57,21 @@ static void run(const band_seq_set *s, int key, int steps, int *note, int *strik
       k = (int)floor(at / 5512.5 + 1e-6);
       if (k < steps) { note[k] = ev[i].key; strike[k] = (int)lround(ev[i].strike * 127); }
     }
+  }
+}
+
+/* the lab's arpeggio takes: key 60 (strike 100) at once, 64 (60) and 67 (80) a millisecond and a half later, `steps`
+   steps of 1/16 at 120 BPM; each step's note */
+static void run3(const band_seq_set *s, int steps, int *note) {
+  band_seq q; band_seq_event ev[8]; long until = (long)ceil(5512.5 * steps); int added = 0;
+  band_seq_init(&q, 44100);
+  band_seq_key(&q, s, 60, 1, 100 / 127.0, 1);
+  for (int i = 0; i < steps; i++) note[i] = 0;
+  while (q.now < until) {
+    long at = q.now; int n;
+    if (!added && at >= 44) { band_seq_key(&q, s, 64, 2, 60 / 127.0, 1); band_seq_key(&q, s, 67, 3, 80 / 127.0, 1); added = 1; }
+    band_seq_step(&q, s, 120, 32, ev, 8, &n);
+    for (int i = 0; i < n; i++) if (ev[i].on) { int k = (int)floor(at / 5512.5 + 1e-6); if (k < steps && !note[k]) note[k] = ev[i].key; }
   }
 }
 
@@ -128,6 +143,20 @@ int main(void) {
       for (int i = 0; i < n; i++) if (ev[i].on) got[pri] = ev[i].key;
     }
     check(got[0] == 55 && got[1] == 60, "three keys: Lowest plays from 55, Newest from 60", "seq statement 13", got[0] * 1000 + got[1]); }
+  /* the arpeggio (the lab's `arp` takes, in Arpeggi): its place goes on a step at a time over the list as it stands, so
+     the first step plays 60 alone and the second the list's second note; FwdRev plays no end twice, Range 2 adds the
+     octave, Hardest goes by strike, Rnd draws from the page's counter but not on the key's own first step */
+  { static const char *const SET[6] = { "ArpPriority=Lowest", "ArpPriority=Oldest", "ArpMode=FwdRev", "ArpRange=2", "ArpPriority=Hardest", "ArpMode=Rnd" };
+    static const int WANT[6][8] = { { 60, 64, 67, 60, 64, 67, 60, 64 }, { 60, 64, 60, 67, 64, 60, 67, 64 }, { 60, 64, 67, 64, 60, 64, 67, 64 },
+      { 60, 64, 67, 72, 76, 79, 60, 64 }, { 60, 67, 64, 60, 67, 64, 60, 67 }, { 60, 60, 60, 67, 67, 64, 67, 0 } };
+    int wrong = 0, note[8]; char set[96];
+    for (int c = 0; c < 6; c++) {
+      snprintf(set, sizeof set, "SeqMode=Arpeggi;%s", SET[c]);
+      { const char *x = page(set, 0, 0); band_seq_read(&s, x, strlen(x)); }
+      run3(&s, 8, note);
+      for (int i = 0; i < 8; i++) if (WANT[c][i] && note[i] != WANT[c][i]) wrong++;
+    }
+    check(!wrong, "the arpeggio: Lowest, Oldest, FwdRev, Range 2, Hardest, Rnd as the lab heard them", "LAW the arpeggio", wrong); }
   /* the same key twice while the first still sounds (SeqDuration 150 %): the first ends as the second starts, and the
      second lasts its whole length */
   { static const int ST[4][3] = { { 1, 0, 0x7F }, { 1, 0, 0x7F }, { 0, 0, 0x7F }, { 0, 0, 0x7F } };

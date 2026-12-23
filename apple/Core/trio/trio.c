@@ -268,7 +268,7 @@ static void what_is_missing(trio *t) {
   }
   if (b[P_Hold].v != 0) todo(t, "hold");
   if (t->page.found && t->page.power) {
-    if (t->page.mode == SEQ_ARPEGGI && band_seq_takes_keys(&t->page)) todo(t, "the arpeggiator's notes");
+    if (t->page.mode == SEQ_ARPEGGI && band_seq_takes_keys(&t->page) && t->page.hold == 2) todo(t, "the arpeggiator's Hold 2");
     if (t->page.nmods) { static const float none[TR_SLOTS]; if (band_seq_moved(&t->page, none, TR_SLOTS, &t->pagev)) todo(t, "slots on the step page's mode"); }
     if (t->page.unknown) todo(t, "step page values not read");
   }

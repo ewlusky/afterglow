@@ -82,7 +82,8 @@ static void param(band_seq_set *s, const char *n, const char *v) {
   static const char *const PRI[6] = { "Newest", "Oldest", "Highest", "Lowest", "Hardest", "Softest" };
   static const char *const TYPE[SC_COUNT] = { "Chromatic", "Major", "Har Minor", "Mel Minor", "Augmented", "Diminished", "Whole Half",
     "Blues6 Maj", "Blues6 Min", "Blues Pent", "Pent Minor", "Pent Major" };
-  static const char *const IGNORED[] = { "ArpGateTime", "ArpMode", "ArpRun", "ArpSeqResetArp", "ArpSwing", "ArpTempo", "GateSequenceLength",
+  static const char *const AMODE[4] = { "Fwd", "FwdRev", "Rnd", "Manual" };
+  static const char *const IGNORED[] = { "ArpGateTime", "ArpRun", "ArpSeqResetArp", "ArpSwing", "ArpTempo", "GateSequenceLength",
     "SeqPitchKey", "SeqDurationKey", "ScaleTranspose", "Seq1Trig", "Seq2Trig", "Seq3Trig" };    /* statement 6: nothing reads them */
   int ok = 1, i;
   const char *m = strstr(n, "_Mod");
@@ -100,6 +101,7 @@ static void param(band_seq_set *s, const char *n, const char *v) {
   else if (IS("ArpHold")) s->hold = (int)num(v, &ok);
   else if (IS("ArpRange")) s->range = (int)num(v, &ok);
   else if (IS("ArpPriority")) { i = pick(PRI, 6, v); ok = i >= 0; if (ok) s->priority = i; }
+  else if (IS("ArpMode")) { i = pick(AMODE, 4, v); ok = i >= 0; if (ok) s->arpmode = i; }
   else if (IS("ArpRate")) ok = rate_of(v, &s->rate);
   else if (IS("ArpSequenceLength")) s->length = (int)num(v, &ok);
   else if (IS("ArpSequenceSlew")) s->slew = num(v, &ok) / 100;
@@ -321,7 +323,7 @@ static double sel(const band_seq *q, int lane, double at) { return lane >= 1 && 
 
 /* the whole count over from now: on the first key from none, with ArpRetrig (statement 5) */
 static void restart(band_seq *q) {
-  q->org = (double)q->now; q->next = 0; q->pos = 0; q->arp = 0;
+  q->org = (double)q->now; q->next = 0; q->pos = 0; q->arp = 0; q->anote = 0; q->again = 1;
   memset(q->alt, 0, sizeof q->alt);
   for (int k = 0; k < 3; k++) { q->lorg[k] = (double)q->now; q->lnext[k] = 0; q->lpos[k] = 0; }
 }
@@ -404,6 +406,60 @@ static int chosen(const band_seq *q, const band_seq_set *s) {
   return b;
 }
 
+/* LAW the arpeggio (the lab's 27 `arp` takes, Cypher2's page in Arpeggi with its input on; q6 statement 4 for Rnd):
+ * the held keys in ArpPriority's order (Lowest rising, Highest falling, Newest in the order they went down, Oldest the
+ * other way, Hardest and Softest by strike, equal strikes in the order they went down), then the same again 12 keys up
+ * for each octave of ArpRange (keys past 127 left out). Its place moves on one a step and is held to the arpeggio as it
+ * stands at that step: a key that comes or goes changes the length, not the place (three keys a millisecond apart:
+ * the first step plays the first key alone, the second the arpeggio's second note). Fwd plays it forwards, FwdRev
+ * there and back without playing an end twice, Rnd at a place drawn on every step, keys or not, (n + 1) u 0.999 whole,
+ * past the end the first, but for the step a key plays at once by ArpRetrig, which draws nothing and plays the first
+ * (the lab's two Rnd takes are then right from their first step; with it they run a draw early), Manual at the main lane's step value times n. Each note is its key's strike, on its key's
+ * channel, and lasts SeqDuration steps by its own clock (the gate takes; ArpGateTime does nothing). Returns the held
+ * key's place it comes from, -1 for none, and the note in *key */
+static int arp_note(band_seq *q, const band_seq_set *s, double lane, int *key) {
+  int order[BAND_SEQ_KEYS], n = q->nkeys, range = s->range < 1 ? 1 : s->range > 4 ? 4 : s->range, total, place, period;
+  int list[BAND_SEQ_KEYS * 4], from[BAND_SEQ_KEYS * 4];
+  double u = s->arpmode == SQ_RND && !q->again ? band_seq_draw(q) : 0;
+  if (n <= 0) return -1;
+  for (int i = 0; i < n; i++) order[i] = i;
+  for (int i = 1; i < n; i++) {                           /* a stable insertion sort by priority */
+    int o = order[i], j = i - 1;
+    for (; j >= 0; j--) {
+      int a = order[j], before;
+      switch (s->priority) {
+      case SQ_LOWEST: before = q->keys[o] < q->keys[a]; break;
+      case SQ_HIGHEST: before = q->keys[o] > q->keys[a]; break;
+      case SQ_OLDEST: before = 1; break;
+      case SQ_HARDEST: before = q->strikes[o] > q->strikes[a]; break;
+      case SQ_SOFTEST: before = q->strikes[o] < q->strikes[a]; break;
+      default: before = 0;                                /* Newest: as they went down */
+      }
+      if (!before) break;
+      order[j + 1] = a;
+    }
+    order[j + 1] = o;
+  }
+  total = 0;
+  for (int r = 0; r < range; r++)
+    for (int i = 0; i < n; i++) { int kk = q->keys[order[i]] + 12 * r; if (kk <= 127) { list[total] = kk; from[total] = order[i]; total++; } }
+  if (total == 0) return -1;
+  switch (s->arpmode) {
+  case SQ_RND: place = (int)floor((total + 1) * u * 0.999); if (place >= total) place = 0; break;
+  case SQ_MANUAL: place = (int)floor(lane * total); if (place > total - 1) place = total - 1; break;
+  case SQ_FWDREV:
+    period = total > 1 ? 2 * total - 2 : 1;
+    if (q->anote >= period) q->anote = 0;
+    place = q->anote < total ? q->anote : period - q->anote; q->anote++;
+    break;
+  default:
+    if (q->anote >= total) q->anote = 0;
+    place = q->anote++;
+  }
+  *key = list[place];
+  return from[place];
+}
+
 /* one step of the main count, at frame f (its own, unshifted start: f0). Returns 1 with *ev when a note starts */
 static int main_step(band_seq *q, const band_seq_set *s, double f, double f0, double len, band_seq_event *ev, double *dur) {
   int L = s->length, step, place, mem, open = 0;
@@ -417,12 +473,19 @@ static int main_step(band_seq *q, const band_seq_set *s, double f, double f0, do
   mem = (int)clampd(mem, 1, BAND_SEQ_MEMS);
   b = s->main[mem - 1][place - 1];
   if (s->mode != SEQ_STEP) {                                /* Arpeggi and Off: the main lane is b0, and the arpeggio is counted */
+    int k = -1, key = 0;
     glide_to(&q->glide[0], f, f0, s->slew * 0.5 * len, byte1(b[0]));
+    if (s->mode == SEQ_ARPEGGI) k = arp_note(q, s, byte1(b[0]), &key);
+    q->again = 0;
     if (q->nkeys > 0) {
       int notes = q->nkeys * (s->range < 1 ? 1 : s->range);
       if (++q->arp >= notes) { q->arp = 0; if (s->reset_seq) q->pos = 0; }      /* statement 12 */
     }
-    return 0;
+    if (k < 0) return 0;
+    ev->on = 1; ev->key = key; ev->ch = q->chs[k]; ev->strike = q->strikes[k];
+    if (ev->strike <= 0) return 0;
+    *dur = clampd(s->duration + (s->sel_dur ? sel(q, s->sel_dur, f) - 0.5 : 0), -1, 2) * len;
+    return 1;
   }
   if (q->nkeys == 0 || s->record) return 0;                /* nothing asked, P stays, the lane holds */
   glide_to(&q->glide[0], f, f0, s->slew * 0.5 * len, clampd((b[2] - 128) / 48.0 + 0.5, 0, 1));
