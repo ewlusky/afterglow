@@ -76,6 +76,12 @@ enum { AGL_CLICK_REC, AGL_CLICK_ON, AGL_CLICK_COUNT, AGL_CLICK_OFF, AGL_CLICKS }
                                         a recording starts at once) */
 #define AGL_LAYERS 8                  /* layers a track: its first take and seven over it */
 #define AGL_MAX_BARS 8                /* the first loop's longest: it closes by itself there */
+#ifdef AG_LOOP_SLOTS
+/* (native) each track keeps AGL_SLOTS loops and plays one of them at a time (PE_QUEUE: the next one comes in on a bar
+   line). REC lays into the slot that plays. REC for another track while one is being laid hands over: the take closes
+   as REC would close it (a first take on its bar, a layer on the next bar line) and the other track's begins there. */
+#define AGL_SLOTS 12
+#endif
 extern const char *const AGL_CLICK_NAME[AGL_CLICKS];
 
 #ifdef AG_GROOVE
@@ -156,7 +162,20 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
                                          clock that runs); 0: it stops (and the clock, if no loop plays) */
        PE_FILL,                       /* a = 1: the groove's snares and toms play a fill while it is held; 0: let go (the
                                          next bar opens with a crash) */
+#ifdef AG_LOOP_SLOTS
+       PE_QUEUE,                      /* (native, AG_LOOP_SLOTS) a = track, b = one of its slots (0 .. AGL_SLOTS - 1): that
+                                         slot plays from the next bar line, from its own first bar (an empty one: the track
+                                         goes quiet there, ready for a take); the clock stopped: at once. b = the slot
+                                         that plays, or none (255): no switch waits */
+       PE_QUEUE_SET,                  /* a = a slot: the same on every track whose slot a holds a loop, on one bar line
+                                         (a track whose slot a is empty plays on) */
+       PE_KEEP,                       /* "Keep that": a = track, b = bars (0: as many as the phrase takes): what was just
+                                         played on it, not laid by REC, becomes a loop in its next free slot (ag_loops.h
+                                         kp_keep); UNDO takes it back */
+       PE_LAST = PE_KEEP };
+#else
        PE_LAST = PE_FILL };
+#endif
 void agp_post(int ev, int a, int b);  /* the app's 1 kHz tick, or the main loop with the tick locked out (a: 0..255,
                                          b: 0..65535) */
 
@@ -166,7 +185,12 @@ enum { SAY_NONE, SAY_SIDE, SAY_SUSTAIN,
        /* (0.4) the loops: the argument is the track, and (SAY_LOOP, SAY_CLOSES, SAY_LAYER) a count times 16 */
        SAY_ARMED, SAY_REC, SAY_CLOSES, SAY_LOOP, SAY_LAYER, SAY_LAYER_DONE, SAY_UNDONE, SAY_NOTHING_OFF, SAY_CANCELLED,
        SAY_CLEARED, SAY_ALL_CLEARED, SAY_FULL, SAY_LAYERS_FULL, SAY_PLAY, SAY_STOP, SAY_EMPTY, SAY_NOTHING_LAID,
-       SAY_CLEAR_ASK, SAY_PHRASE, SAY_NO_LOOPS, SAY_COUNT };
+       SAY_CLEAR_ASK, SAY_PHRASE, SAY_NO_LOOPS,
+#ifdef AG_LOOP_SLOTS
+       SAY_KEPT,                      /* (native) "Keep that": the argument is the track | its slot << 4 | its bars << 8 */
+       SAY_SLOTS_FULL,                /* (native) every slot of the track holds a loop: nothing kept */
+#endif
+       SAY_COUNT };
 typedef struct {
   volatile int32_t sel;               /* the selected track */
   volatile int32_t bend_st;           /* semitones a full bend means now */
@@ -196,6 +220,15 @@ typedef struct {
   volatile int32_t lp_st[AG_TRACKS], lp_bars[AG_TRACKS], lp_layers[AG_TRACKS], lp_pos[AG_TRACKS];
   volatile int32_t lp_rec, lp_target, lp_mem, lp_any;
   volatile uint32_t lp_notes;         /* notes the loops played (a test counts them) */
+#ifdef AG_LOOP_SLOTS
+  /* (native) each track's slots: the one that plays, the one queued (-1: none) and each one's bars (0: empty); beats
+     to the bar line where what is queued comes in (-1: nothing queued, or the clock stopped); the first loop's bars
+     (M: every loop goes round in M, 2M, 4M or 8M); the bars a first take being laid closes on (if REC came now, or as
+     REC set them; 0: none laid); the track whose take begins when the one being laid closes (-1: none) */
+  volatile int32_t lp_slot[AG_TRACKS], lp_queued[AG_TRACKS], lp_sbars[AG_TRACKS][AGL_SLOTS];
+  volatile float lp_switch;
+  volatile int32_t lp_m, lp_take, lp_next;
+#endif
 #ifdef AG_GROOVE
   volatile int32_t gv_run, gv_step, gv_bar, gv_fill;   /* the groove plays; its step (0..31, two bars of sixteenths),
                                          the bars it has played, a fill is held */
