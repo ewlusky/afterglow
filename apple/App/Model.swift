@@ -58,6 +58,21 @@ struct GridLook: Equatable {
   var labels: [String] = []
 }
 
+/// A loop slot of a track: whether it holds a loop, and how many bars it goes round in.
+struct LoopSlot: Equatable {
+  let filled: Bool
+  let bars: Int
+}
+
+/// A track's loop slots (always 12, as NOISE had a sound's), the one playing and the one waiting for the bar line.
+struct TrackLoops: Equatable {
+  static let slots = 12
+  let slots: [LoopSlot]
+  let playing: Int?
+  let queued: Int?
+  static let none = TrackLoops(slots: Array(repeating: LoopSlot(filled: false, bars: 0), count: TrackLoops.slots), playing: nil, queued: nil)
+}
+
 /// A short message over the screen (the player's, or the app's).
 struct Toast: Equatable, Identifiable {
   let id: Int
@@ -97,6 +112,8 @@ final class Afterglow: ObservableObject {
     var id: Int { rawValue }
   }
   @Published var sheet: Sheet?
+  /// Each track's loop slots. (For now the engine has one loop a track: it is slot 0, the other 11 stay empty.)
+  @Published private(set) var loops: [TrackLoops] = Array(repeating: .none, count: Afterglow.tracks)
   /// The room dense from its first moment (GS_ROOM_DENSE): off is the room as it was, on the one to be judged by ear
   /// (a trial until Evan picks one: not kept with the song).
   @Published var smoothRoom = false {
@@ -296,6 +313,13 @@ final class Afterglow: ObservableObject {
     live.snap = s
     let t = Transport(s)
     if t != transport { transport = t }
+    let l = s.loops.map { x -> TrackLoops in
+      var slots = TrackLoops.none.slots
+      let on = x.state == .play || x.state == .dub
+      slots[0] = LoopSlot(filled: on, bars: on ? x.bars : 0)
+      return TrackLoops(slots: slots, playing: on ? 0 : nil, queued: nil)
+    }
+    if l != loops { loops = l }
     for i in 0..<Afterglow.tracks { live.meters[i] = max(s.peak[i], live.meters[i] * 0.8) }
     if s.sayCount != sayCount {
       if sayCount >= 0 { say(Say.text(code: s.say, arg: s.sayArg)) }
@@ -404,6 +428,31 @@ final class Afterglow: ObservableObject {
     change { $0.click = min(3, max(0, c)) }
     engine?.set(GS_CLICK, 0, Float(song.click))
   }
+
+  // MARK: the loop slots (for now one a track: slot 0; queue and keep come with the engine's slots)
+
+  /// Beats until the queued loops switch, nil when nothing is queued.
+  var beatsToSwitch: Double? { nil }
+
+  /// The track's slot starts at the next bar line, from its own first bar.
+  func queue(_ track: Int, slot: Int) {
+    guard track >= 0, track < Afterglow.tracks, slot >= 0, slot < TrackLoops.slots else { return }
+  }
+
+  /// The same slot on every track, on one bar line; a track whose slot is empty keeps playing what it has.
+  func queueSet(_ slot: Int) {
+    guard slot >= 0, slot < TrackLoops.slots else { return }
+  }
+
+  /// "Keep that": what was just played on the track becomes a loop in its next free slot. The slot, or nil.
+  @discardableResult
+  func keep(_ track: Int, bars: Int? = nil) -> Int? {
+    guard track >= 0, track < Afterglow.tracks else { return nil }
+    return nil
+  }
+
+  /// Takes back the last keep.
+  func undo() {}
 
   // MARK: the loops and the transport (the FM-1's buttons)
 
