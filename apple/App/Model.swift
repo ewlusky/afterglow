@@ -117,6 +117,8 @@ final class Afterglow: ObservableObject {
   private(set) var categories: [String] = []
   private(set) var keyNames: [String] = (0..<12).map { "\($0)" }
   private(set) var scaleNames: [String] = ["MAJOR"]
+  /// The scales in the order the menu lists them (each still known by its number, as a saved song keeps it).
+  private(set) var scaleMenu: [Int] = [0]
   private(set) var clickNames: [String] = ["RECORDING", "ALWAYS", "COUNT-IN", "OFF"]
   let live = Live()
   /// The grid lets every finger go (the track or its sound changed, the mixer came up).
@@ -182,6 +184,8 @@ final class Afterglow: ObservableObject {
     categories = (0..<GlowEngine.categoryCount).map { engine.categoryName($0) }
     keyNames = (0..<12).map { engine.keyName($0) }
     scaleNames = (0..<engine.scaleCount).map { engine.scaleName($0) }
+    scaleMenu = engine.scaleMenu.filter { $0 >= 0 && $0 < scaleNames.count }
+    if scaleMenu.isEmpty { scaleMenu = Array(0..<scaleNames.count) }
     clickNames = (0..<GlowEngine.clickCount).map { engine.clickName($0) }
 
     var song = store.load() ?? Song(defaults: defaults)
@@ -234,7 +238,7 @@ final class Afterglow: ObservableObject {
   }
 
 #if DEBUG
-  /// For the pictures CI takes of the screens (.github/workflows/apple.yml): the state to show, named by the launch's
+  /// For the pictures CI takes of the screens (.github/workflows/screens.yml, by hand): the state to show, named by the launch's
   /// environment (AFTERGLOW_SHOT). Not in a release build.
   private func shot() {
     guard let what = ProcessInfo.processInfo.environment["AFTERGLOW_SHOT"] else { return }

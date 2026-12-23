@@ -220,7 +220,7 @@ private struct SongSettings: View {
           PillFace(text: "KEY  " + app.keyNames[song.key], height: 38)
         }
         Menu {
-          ForEach(0..<app.scaleNames.count, id: \.self) { s in
+          ForEach(app.scaleMenu, id: \.self) { s in
             Button(app.scaleNames[s]) { app.setScale(s) }
           }
         } label: {
