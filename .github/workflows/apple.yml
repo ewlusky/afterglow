@@ -4,37 +4,45 @@
 #             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu;
 #             and the Swift that needs nothing of Apple's (the stage: who plays which track; the touch layouts), with
 #             the runner's swiftc
-#   mac-core  a Mac: the same C tests with Apple's compiler on Apple's chip
-#   mac-app   a Mac with Xcode: the project made by XcodeGen, the app's tests in an iPhone simulator (the Audio Unit
-#             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI; a stage of two pretend
-#             Lightpads and a LUMI, each on its own track; the pack reader as Xcode builds it against the pages' own,
-#             and a library folder of made-up packs played through the unit), AFTERGLOW and ATELIER built for a real
-#             device, unsigned, and pictures of ATELIER's stage in an iPad simulator, in the log
+#   mac-app   a Mac with Xcode. First the same C tests with Apple's compiler on Apple's chip; then the project made by
+#             XcodeGen, the app's tests in an iPhone simulator (the Audio Unit against the golden scripts; a pretend
+#             Lightpad and LUMI through Core MIDI; a stage of two pretend Lightpads and a LUMI, each on its own track;
+#             the pack reader as Xcode builds it against the pages' own, and a library folder of made-up packs played
+#             through the unit), AFTERGLOW and ATELIER built for a real device, unsigned. And, only when they are
+#             asked for, pictures of ATELIER's stage in an iPad simulator, in the log (apple/tools/shots.sh).
+# One Mac for a run, not two: GitHub is short of them, and a job that waits too long for one is given up, which turns
+# the run red though nothing failed (on 22 Dec 2026, 45 of 130 Mac jobs). again.yml asks again for such a job.
 # Nothing is signed here and no app is uploaded. What passes here on main is then signed and sent to the owner's own
 # TestFlight by testflight.yml; a signed build goes nowhere else.
 # It releases nothing and writes nothing back to the repository.
+# (Words alone do not start it, nor does the script that asks App Store Connect, which nothing here runs: Macs are
+# scarce.)
 name: apple
 
 on:
   push:
     branches: ['main', 'claude/**', 'ewl/**']
-    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'ipad/test/fixtures.mjs', 'ipad/test/flac/**', '.github/workflows/apple.yml']
+    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'ipad/test/fixtures.mjs', 'ipad/test/flac/**', '.github/workflows/apple.yml', '!apple/**/*.md', '!apple/tools/asc.mjs']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# On a branch a newer push overtakes the run before it. On main the next run waits for the one before instead (and a
+# still newer one takes the waiting one's place): main's run is what a build for TestFlight follows, and with merges
+# a quarter of an hour apart no run there would ever reach its end.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 30   # (it takes 15 to 22 minutes, 10 of them the arm64 build in qemu; 20 was a minute away)
     steps:
       - uses: actions/checkout@v4
       - name: Tools (clang with its sanitizers, wasm-ld, the arm64 C library, qemu)
+        timeout-minutes: 5   # (it takes 20 seconds; once the package server held it until the job's own limit)
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q clang lld libclang-rt-18-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user gcc-mingw-w64-x86-64-win32
@@ -66,9 +74,9 @@ jobs:
       - name: TRIO, the engine for presets of the Cypher2 kind, on its made-up presets
         run: sh apple/Core/trio/test/run.sh
 
-  mac-core:
+  mac-app:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -76,6 +84,8 @@ jobs:
           sw_vers
           clang --version | head -2
           uname -m
+          xcodebuild -version
+          brew install xcodegen
           command -v node > /dev/null || brew install node   # (the pack reader's judge is the pages' own code)
           node --version
       - name: The native core with Apple's compiler, on Apple's chip
@@ -84,17 +94,6 @@ jobs:
         run: sh apple/Core/test/run.sh asan
       - name: The threads under ThreadSanitizer
         run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
-
-  mac-app:
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Tools
-        run: |
-          xcodebuild -version
-          brew install xcodegen
-          command -v node > /dev/null || brew install node   # (the pack reader's judge is the pages' own code)
       - name: Made-up sound packs for the tests, and what the pages' own code reads in them
         run: node apple/Core/test/packgold.mjs apple/Made/Packs
       - name: The Xcode project
@@ -120,53 +119,17 @@ jobs:
           done
           # each copy of the engine keeps what it may change in sections of its own: they are in the framework
           otool -l DerivedData/Build/Products/Release-iphoneos/Afterglow.app/Frameworks/GlowKit.framework/GlowKit | grep -E "sectname __glow" | sort | uniq -c
-      - name: Pictures of ATELIER's stage in an iPad simulator (into this log, between @@SHOT and @@END, as JPEG in base64)
-        # A debug build of ATELIER for the simulator, opened with ATELIER_SHOT naming the state to show
-        # (Atelier/AtelierApp.swift shot()): the built-in sounds and made-up instruments' names, no sound pack and
-        # nothing signed. Pictures never hold the job up: each simulator command has a time it may take, and a step
-        # that fails here does not fail the job.
+      - name: Pictures of ATELIER's stage in an iPad simulator, when they are asked for (into this log, between @@SHOT and @@END, as JPEG in base64)
+        # Asked for by a push whose last commit has [pictures] in its message, or by running this workflow by hand:
+        # every other run leaves the Mac to the next one sooner. A debug build of ATELIER for the simulator, opened
+        # with ATELIER_SHOT naming the state to show (Atelier/AtelierApp.swift shot(); "-turned": the stage as it is
+        # on an iPad on its side, drawn a quarter turned in the upright screen; "-wide" asks iOS itself to turn, last,
+        # in case the simulator stays turned). Pictures never hold the Mac: the script gives itself ten minutes, and
+        # a step that fails here does not fail the job.
+        if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pictures]') }}
         timeout-minutes: 14
         continue-on-error: true
-        run: |
-          cd apple
-          within() { # within <seconds> <command...>: the command, stopped if it takes longer
-            secs="$1"; shift
-            "$@" & p=$!
-            ( sleep "$secs"; kill -9 "$p" 2>/dev/null && echo "  (stopped after $secs s: $*)" ) & w=$!
-            r=0; wait "$p" || r=$?
-            kill "$w" 2>/dev/null || true; wait "$w" 2>/dev/null || true
-            return $r
-          }
-          name="iPad mini (A17 Pro)"
-          xcodebuild build -project Afterglow.xcodeproj -scheme Atelier -configuration Debug -derivedDataPath DerivedData \
-            -destination "platform=iOS Simulator,name=$name" > /tmp/build-atelier-sim.log 2>&1 || true
-          grep -E "error:|\*\* " /tmp/build-atelier-sim.log || true
-          app=DerivedData/Build/Products/Debug-iphonesimulator/Atelier.app
-          [ -d "$app" ] || { echo "no simulator build of ATELIER"; exit 1; }
-          dev=$(xcrun simctl list devices available | grep -F "$name (" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
-          [ -n "$dev" ] || { echo "no simulator named $name"; exit 1; }
-          echo "$name: booting"
-          within 60 xcrun simctl boot "$dev" 2>/dev/null || true
-          within 240 xcrun simctl bootstatus "$dev" -b > /dev/null || { echo "$name: did not boot"; exit 1; }
-          within 30 xcrun simctl status_bar "$dev" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
-          echo "$name: installing"
-          within 120 xcrun simctl install "$dev" "$app" || { echo "$name: not installed"; exit 1; }
-          # ("-turned": the stage as it is on an iPad on its side, drawn a quarter turned in the upright screen; "-wide"
-          # asks iOS itself to turn, last, in case the simulator stays turned)
-          for shot in stage seated seated-turned seated-wide; do
-            echo "$name: $shot"
-            within 30 xcrun simctl terminate "$dev" com.evanlusky.atelier 2>/dev/null || true
-            SIMCTL_CHILD_ATELIER_SHOT=$shot within 60 xcrun simctl launch "$dev" com.evanlusky.atelier > /dev/null || { echo "  not launched"; continue; }
-            sleep 9
-            f="/tmp/atelier-$shot"
-            within 60 xcrun simctl io "$dev" screenshot "$f.png" > /dev/null 2>&1 || { echo "  no picture"; continue; }
-            sips -s format jpeg -s formatOptions 60 --resampleHeightWidthMax 1200 "$f.png" --out "$f.jpg" > /dev/null
-            echo "@@SHOT atelier $shot $(sips -g pixelWidth -g pixelHeight "$f.png" | awk '/pixel/ {printf "%s ", $2}')"
-            base64 -b 120 -i "$f.jpg"
-            echo "@@END"
-          done
-          within 30 xcrun simctl terminate "$dev" com.evanlusky.atelier 2>/dev/null || true
-          within 60 xcrun simctl shutdown "$dev" 2>/dev/null || true
+        run: sh apple/tools/shots.sh Atelier com.evanlusky.atelier ATELIER_SHOT "iPad mini (A17 Pro)" stage seated seated-turned seated-wide
       - name: What failed, with what stands around it
         if: failure()
         run: |
