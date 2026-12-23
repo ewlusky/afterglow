@@ -7,7 +7,9 @@
  * It plays as the lab played the original: `lead` seconds of silence after the load (not written), then the events,
  * in buffers of `buffer` frames, each cut at its note events; any other event is heard from the next block on, but a
  * bend on channel 1 from the start of the buffer it falls in (lab `glide/master bend`: the jump starts 129 frames
- * before it was sent, where its buffer began; a finger's bend on another channel does not, `glide/bend`). With
+ * before it was sent, where its buffer began; a finger's bend on another channel does not, `glide/bend`), and a macro
+ * turned after the start from the start of the next buffer (the lab's macro takes since 23 Dec, when it waits for each
+ * to land: `env2/release by macro moved after key-up`, set 1.15 s in, is heard from 1.161 s, 2.13 -> 0.15 dB). With
  * `each` the lab's calls are kept too: one call of `each` seconds for the events, then calls of one second for the
  * tail, each starting its buffers afresh (a buffer's end cuts a block, and the hum of analogue noise shows every cut).
  * The same form as solo_render, so one judge drives both. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
@@ -59,9 +61,11 @@ int main(int argc, char **argv) {
   trio_song(t, 1.0);
   o = fopen(argv[3], "wb"); if (!o) { perror(argv[3]); return 1; }
   call0 = each > 0 ? (long)(each * rate + 0.5) : total; call = (long)(rate + 0.5);
-  for (int i = 0; i < ne; i++) if (!strcmp(E[i].kind, "bend") && E[i].ch == 1) {
-    long c0 = E[i].at < call0 ? 0 : call0 + (E[i].at - call0) / call * call;   /* the call it falls in, then its buffer */
-    E[i].at = c0 + (E[i].at - c0) / buf * buf;
+  for (int i = 0; i < ne; i++) {
+    int mac = !strcmp(E[i].kind, "macro") && E[i].at > 0; long c0;
+    if (!mac && !(!strcmp(E[i].kind, "bend") && E[i].ch == 1)) continue;
+    c0 = E[i].at < call0 ? 0 : call0 + (E[i].at - call0) / call * call;   /* the call it falls in, then its buffer */
+    E[i].at = c0 + (E[i].at - c0 + (mac ? buf - 1 : 0)) / buf * buf;      /* a bend at that buffer's start, a macro the next's */
   }
   for (int i = 0; i < ne; i++) E[i].seq = i;
   qsort(E, (size_t)ne, sizeof *E, by_at);

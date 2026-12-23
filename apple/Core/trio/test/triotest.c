@@ -554,6 +554,42 @@ int main(void) {
     check(half < 1e-5, "the effects: a Gain at -6.02 dB behind the voice halves it", "statement 49", half);
     check(off == 0 && pre < 1e-6, "the effects: none with GlobalFxPower off, none before them", "statement 49", fmax(off, pre));
   }
+  /* the voice the effects follow (rack-q8 statement 6, the lab's `two fingers` takes): a Gain at -20 dB moved 50 % by
+   * the press (slot 1 on Press+), four voices; a key pressed 110 at 0, a second pressed 20 at 0.5 s, the first up at
+   * 1.0 s. With GlobalArpPower on the effects follow voice 1 throughout, after its key went up too; off, the newest */
+  {
+    static float al[RATE * 2], ar[RATE * 2], bl[RATE * 2], br[RATE * 2], o[RATE * 2], r[RATE * 2]; static char fx[20000];
+    const char *FX = "<VObjectArray name=\"EffectNodes\">\n<NodeStringState effect_name=\"Gain\" effect_class=\"VAmpGainS\">\n"
+      "<EffectParamTuple name=\"Amp\" val=\"-20.0 dB\" /><EffectParamTuple name=\"Amp_Mod1\" val=\"50 %\" />\n</NodeStringState>\n</VObjectArray>\n";
+    static const double W[3][2] = { { 0.3, 0.45 }, { 0.8, 0.95 }, { 1.6, 1.9 } };
+    double g[2][3]; int bad = 0;
+    for (int w = 0; w < 2; w++) {
+      for (int k = 0; k < 2; k++) {
+        char *xml = preset(w ? "GlobalFxPower=1;FxPower1=1;VoiceCount=4;ModSource1=Press+;GlobalArpPower=0" : "GlobalFxPower=1;FxPower1=1;VoiceCount=4;ModSource1=Press+;GlobalArpPower=1");
+        char *end = strstr(xml, "</SynthPreset>"); trio *t = trio_new(RATE); int at = 0;
+        snprintf(fx, sizeof fx, "%.*s%s%s", (int)(end - xml), xml, FX, end);
+        if (!t || trio_load(t, fx, strlen(fx))) { printf("FAIL the two-finger preset did not load\n"); exit(1); }
+        for (int s = 0; s < 3; s++) {
+          int n = s < 2 ? RATE / 2 : RATE;
+          if (s == 0) { trio_note_on(t, 1, 60, 1); trio_press(t, 1, 110 / 127.0); }
+          if (s == 1) { trio_note_on(t, 2, 67, 1); trio_press(t, 2, 20 / 127.0); }
+          if (s == 2) trio_note_off(t, 1, 60, 0.5);
+          if (k) { trio_render_buses(t, al + at, ar + at, bl + at, br + at, n); for (int i = at; i < at + n; i++) r[i] = al[i] + bl[i]; }
+          else trio_render(t, o + at, ar + at, n);
+          at += n;
+        }
+        trio_free(t);
+      }
+      for (int m = 0; m < 3; m++) {
+        double so = 0, sp = 0;
+        for (int i = (int)(W[m][0] * RATE); i < (int)(W[m][1] * RATE); i++) { so += (double)o[i] * o[i]; sp += (double)r[i] * r[i]; }
+        g[w][m] = 10 * log10(so / sp);
+      }
+    }
+    if (fabs(g[0][1] - g[0][0]) > 0.1 || fabs(g[0][2] - g[0][0]) > 0.1) bad++;          /* on: voice 1 throughout */
+    if (g[1][1] - g[1][0] > -3 || fabs(g[1][2] - g[1][1]) > 0.1) bad++;                   /* off: the newest note */
+    check(!bad, "the effects follow voice 1 with the page on, the newest note with it off", "LAW fx voice (rack-q8)", g[1][1] - g[1][0]);
+  }
   /* a slot on the step page's own control (q8 statements 5 to 7, the lab's q8 takes): SeqPitch 0 moved 25 % by
    * macro 1, which stands at 100 %, on source 1 (a page control's _Mod1 reads source 1, a voice slot's ModSource0):
    * every note plays 12 semitones up, the first too, as voice 1's slots stand from the load. Source 0 is a macro at

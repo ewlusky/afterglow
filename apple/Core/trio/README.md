@@ -26,8 +26,11 @@ changed in the apps" until it does (`.github/workflows/testflight.yml`; take tha
 A constant of the instrument is marked `LAW` in the source with how it was found: "measured" (on the lab's takes of
 made-up presets, with the take named) or "guess" (from the manual's words, or from the Strobe2 kind, until measured).
 The effects after the voices are the shared rack's (`apple/Core/rack`, built apart): `trio_render` plays them at the
-voices' rate, before the way down, fed bus A and bus B, with the newest voice's slots and the preset's FX power, chain
-mixes and Parallel switch (statement 49); `trio_render_buses` gives the two buses before them.
+voices' rate, before the way down, fed bus A and bus B, with one voice's slots (`fx_voice`: while the step page is on,
+voice 1 and then the voice of each arpeggio step from the first place of its list; with it off, the newest note; rack-q8
+statement 6) and the preset's FX power, chain mixes and Parallel switch (statement 49); `trio_render_buses` gives the
+two buses before them. `trio_render` hands the engine a macro turned after the start from the next 512-frame buffer,
+as the player does once the lab waits for each macro to land.
 
 The judge that holds TRIO against the original runs on the owner's PC, where the recordings are (they never leave it):
 the lab's made-up presets and their takes, rendered by `tools/trio_render.c` and compared take by take.

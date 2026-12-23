@@ -40,8 +40,8 @@ sets the count, the three lanes and the ALT counts back, so step 1 sounds at onc
 own recordings of real presets with ArpInputEnable off: every part of a take runs its lanes from that part's first
 key, never from the load; two such sounds came 6.5 to 2.2 and 17 to 7 dB nearer in loudness, no lab group moved).
 ArpSequenceLength steps (0 stops it). SeqStepShift moves the place read, wrapped into 1..32 (not into the length);
-SeqTimeShift moves every step by that share of a step (after a restart it can delay step 1, not bring it before the key). A note lasts SeqDuration steps
-(0..2) by its own clock; its end is sent at the start of the block it falls in, before any start there. A note of the
+SeqTimeShift moves every step by that share of a step (after a restart it can delay step 1, not bring it before the
+key). A note lasts SeqDuration steps (0..2) by its own clock; its end is sent at the start of the block it falls in, before any start there. A note of the
 same key and channel that still sounds when the next starts ends first (as the arpeggiator's do), so its late end does
 not cut the new one. Strobe2's page starts one step and 576 frames later than this (`band_arp`, measured there);
 Cypher2's `steps` takes play every note on the step this clock gives. GateSequenceLength,
@@ -77,9 +77,13 @@ no note too (as built; not yet held against a take).
 ## Slots on the page's own controls (q8 statements 5 to 8, read; the lab's `q8` takes)
 
 185 of the 870 presets move a page control by a slot (`SeqMem_Mod5` and the like; SeqMem, the lanes' MemSelect,
-SeqDuration and ArpRate most). The page reads one voice's slot values: the newest sounding voice's, ringing ones
-included, else voice 1's as they last stood; once a block, at its very start, before its keys and steps, so a block
-old: a step's own note cannot set the controls it starts with. A control's place p runs 0..1 over its whole range (the
+SeqDuration and ArpRate most). The page reads one voice's slot values, the same voice the effects read (rack-q8
+statement 6): while the page is on, the voice named, which is voice 1 from the load and then the voice of each arpeggio
+step that plays the first note of its list (`band_seq_event.first`), read whether it sounds or not, as it last stood;
+with GlobalArpPower off, the newest voice still sounding, ringing ones included, else voice 1. It is read once a
+block, at its very start, before its keys and steps, so a block old: a step's own note cannot set the controls it
+starts with. (The lab's `two fingers` effect takes: with the page on, a second finger leaves the effects where the
+first put them, also once the first lets go; with it off they follow the second at once.) A control's place p runs 0..1 over its whole range (the
 ranges are in `band_seq.c`), each slot adds its share times its value, the sum is held to 0..1, and a whole-number
 control takes floor(v + 0.5). A rate (ArpRate, SeqNRate) is counted in octaves of speed from 1 note (0) to 1/32 note
 (5) and brought to the nearest third of an octave, one of 16 lengths (the thirds being dotted and triplet): 20 % doubles

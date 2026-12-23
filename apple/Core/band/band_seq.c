@@ -425,8 +425,9 @@ static int chosen(const band_seq *q, const band_seq_set *s) {
  * past the end the first, but for the step a key plays at once by ArpRetrig, which draws nothing and plays the first
  * (the lab's two Rnd takes are then right from their first step; with it they run a draw early), Manual at the main lane's step value times n. Each note is its key's strike, on its key's
  * channel, and lasts SeqDuration steps by its own clock (the gate takes; ArpGateTime does nothing). Returns the held
- * key's place it comes from, -1 for none, and the note in *key */
-static int arp_note(band_seq *q, const band_seq_set *s, double lane, int *key) {
+ * key's place it comes from, -1 for none, the note in *key, and in *first whether it is the arpeggio's first place
+ * (rack-q8 statement 6: such a step names the voice the effects follow) */
+static int arp_note(band_seq *q, const band_seq_set *s, double lane, int *key, int *first) {
   int order[BAND_SEQ_KEYS], n = q->nkeys, range = s->range < 1 ? 1 : s->range > 4 ? 4 : s->range, total, place, period;
   int list[BAND_SEQ_KEYS * 4], from[BAND_SEQ_KEYS * 4];
   double u = s->arpmode == SQ_RND && !q->again ? band_seq_draw(q) : 0;
@@ -465,7 +466,7 @@ static int arp_note(band_seq *q, const band_seq_set *s, double lane, int *key) {
     if (q->anote >= total) q->anote = 0;
     place = q->anote++;
   }
-  *key = list[place];
+  *key = list[place]; *first = place == 0;
   return from[place];
 }
 
@@ -482,16 +483,16 @@ static int main_step(band_seq *q, const band_seq_set *s, double f, double f0, do
   mem = (int)clampd(mem, 1, BAND_SEQ_MEMS);
   b = s->main[mem - 1][place - 1];
   if (s->mode != SEQ_STEP) {                                /* Arpeggi and Off: the main lane is b0, and the arpeggio is counted */
-    int k = -1, key = 0;
+    int k = -1, key = 0, first = 0;
     glide_to(&q->glide[0], f, f0, s->slew * 0.5 * len, byte1(b[0]));
-    if (s->mode == SEQ_ARPEGGI) k = arp_note(q, s, byte1(b[0]), &key);
+    if (s->mode == SEQ_ARPEGGI) k = arp_note(q, s, byte1(b[0]), &key, &first);
     q->again = 0;
     if (q->nkeys > 0) {
       int notes = q->nkeys * (s->range < 1 ? 1 : s->range);
       if (++q->arp >= notes) { q->arp = 0; if (s->reset_seq) q->pos = 0; }      /* statement 12 */
     }
     if (k < 0) return 0;
-    ev->on = 1; ev->key = key; ev->ch = q->chs[k]; ev->strike = q->strikes[k];
+    ev->on = 1; ev->key = key; ev->ch = q->chs[k]; ev->strike = q->strikes[k]; ev->first = first;
     if (ev->strike <= 0) return 0;
     *dur = clampd(s->duration + (s->sel_dur ? sel(q, s->sel_dur, f) - 0.5 : 0), -1, 2) * len;
     return 1;
@@ -579,7 +580,7 @@ int band_seq_step(band_seq *q, const band_seq_set *s, double bpm, int most, band
       lane_step(q, s, k, f, q->lorg[k] + q->lnext[k] * ll, ll); q->lnext[k]++;
     }
     if (fm <= f) {
-      band_seq_event ev; double dur = 0;
+      band_seq_event ev = { 0 }; double dur = 0;
       int on = main_step(q, s, f, q->org + q->next * len, len, &ev, &dur);
       q->next++;
       if (on) {
@@ -599,7 +600,7 @@ int band_seq_step(band_seq *q, const band_seq_set *s, double bpm, int most, band
      ends at the next span's start at the soonest */
   for (int i = 0; i < q->nnotes; ) {
     if (q->nend[i] < (double)stop && q->nfrom[i] < start) {
-      if (count < max) { out[count].on = 0; out[count].key = q->nkey[i]; out[count].ch = q->nch[i]; out[count].strike = 0; count++; }
+      if (count < max) { out[count].on = 0; out[count].key = q->nkey[i]; out[count].ch = q->nch[i]; out[count].strike = 0; out[count].first = 0; count++; }
       q->nnotes--; q->nkey[i] = q->nkey[q->nnotes]; q->nch[i] = q->nch[q->nnotes]; q->nend[i] = q->nend[q->nnotes]; q->nfrom[i] = q->nfrom[q->nnotes];
     } else i++;
   }
