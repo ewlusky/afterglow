@@ -945,7 +945,8 @@ static void share(synth *s)
 /* ---- the effects: they listen to one note, the one struck last of those held. When all are let go they stay with the one
    they heard last, and when that has died away, with what it said last, but for what is no note's: the macros, the wheel,
    an LFO that is Free. */
-#define FX_ROUTED (BIT(SYNTH_TO_CHORUS_MIX) | BIT(SYNTH_TO_DELAY_MIX) | BIT(SYNTH_TO_DELAY_FEEDBACK) | BIT(SYNTH_TO_REVERB_MIX))
+#define FX_ROUTED (BIT(SYNTH_TO_DRIVE_MIX) | BIT(SYNTH_TO_DRIVE_AMOUNT) | BIT(SYNTH_TO_EQ_MID_AT) | BIT(SYNTH_TO_PHASER_MIX) | BIT(SYNTH_TO_PHASER_AT) \
+  | BIT(SYNTH_TO_CHORUS_MIX) | BIT(SYNTH_TO_DELAY_MIX) | BIT(SYNTH_TO_DELAY_FEEDBACK) | BIT(SYNTH_TO_REVERB_MIX))
 static void listened(synth *s, readings x)
 {
   const voice *best = 0;
@@ -985,6 +986,17 @@ static void effects(synth *s, int at_once)
   if (s->busy & FX_ROUTED) { readings x; listened(s, x); sums(s, x, sum); }
   const float *p = s->p;
   const fx_goals g = {
+    .place = { (int)p[I_DRIVE_PLACE], (int)p[I_EQ_PLACE], (int)p[I_PHASER_PLACE], (int)p[I_CHORUS_PLACE], (int)p[I_DELAY_PLACE], (int)p[I_REVERB_PLACE], (int)p[I_COMP_PLACE] },
+    .drive_mix = within(s, SYNTH_TO_DRIVE_MIX, p[I_DRIVE_MIX] * 0.01 + sum[SYNTH_TO_DRIVE_MIX]),
+    .drive_amount = within(s, SYNTH_TO_DRIVE_AMOUNT, p[I_DRIVE_AMOUNT] * TONE_DB + sum[SYNTH_TO_DRIVE_AMOUNT]),
+    .drive_kind = (int)p[I_DRIVE_KIND], .drive_high = hz_under(s, I_DRIVE_HIGH_CUT),
+    .eq = { p[I_EQ_LOW], p[I_EQ_MID], p[I_EQ_HIGH] }, .eq_width = p[I_EQ_MID_WIDTH],
+    .eq_at = { p[I_EQ_LOW_AT], within(s, SYNTH_TO_EQ_MID_AT, p[I_EQ_MID_AT] * sm_exp2(sum[SYNTH_TO_EQ_MID_AT])), p[I_EQ_HIGH_AT] },
+    .phaser_mix = within(s, SYNTH_TO_PHASER_MIX, p[I_PHASER_MIX] * 0.01 + sum[SYNTH_TO_PHASER_MIX]), .phaser_rate = p[I_PHASER_RATE],
+    .phaser_sweep = p[I_PHASER_SWEEP], .phaser_at = within(s, SYNTH_TO_PHASER_AT, p[I_PHASER_AT] * sm_exp2(sum[SYNTH_TO_PHASER_AT])),
+    .phaser_notches = (int)p[I_PHASER_NOTCHES], .phaser_feedback = p[I_PHASER_FEEDBACK] * 0.01,
+    .comp_mix = p[I_COMP_MIX] * 0.01, .comp_threshold = p[I_COMP_THRESHOLD], .comp_ratio = p[I_COMP_RATIO], .comp_attack = p[I_COMP_ATTACK],
+    .comp_release = p[I_COMP_RELEASE],
     .chorus_mix = within(s, SYNTH_TO_CHORUS_MIX, p[I_CHORUS_MIX] * 0.01 + sum[SYNTH_TO_CHORUS_MIX]), .chorus_rate = p[I_CHORUS_RATE],
     .chorus_detune = sm_exp2(p[I_CHORUS_DETUNE] * (1 / 1200.0)) - 1, .chorus_low = hz_of(s, I_CHORUS_LOW_CUT), .chorus_voices = (int)p[I_CHORUS_VOICES],
     .delay_mix = within(s, SYNTH_TO_DELAY_MIX, p[I_DELAY_MIX] * 0.01 + sum[SYNTH_TO_DELAY_MIX]),

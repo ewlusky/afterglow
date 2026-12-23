@@ -178,6 +178,26 @@ final class FaceEdit {
     changed()
   }
 
+  // MARK: the row of effects
+
+  /// In the order the sound goes through them.
+  var row: [String] {
+    let v = synth.values, at = FaceTable.effects.map { v[FaceTable.at($0 + ".place")] }
+    return at.indices.sorted { (at[$0], $0) < (at[$1], $1) }.map { FaceTable.effects[$0] }
+  }
+  /// Moves one of them. From then on they stand at 1, 2, 3 ... whatever numbers they had.
+  func move(_ effect: String, to place: Int) {
+    var all = row
+    all.remove(at: all.firstIndex(of: effect)!)
+    all.insert(effect, at: place)
+    for (i, e) in all.enumerated() { set(FaceTable.at(e + ".place"), Float(i + 1)) }
+  }
+  /// It does something, or a mover can make it do something.
+  func heard(_ effect: String) -> Bool {
+    if effect == "eq" { return ["eq.low", "eq.mid", "eq.high"].contains { self[$0] != 0 } }
+    return self[effect + ".mix"] != 0 || FaceTable.targets[effect + ".mix"].map { !all(to: $0).isEmpty } ?? false
+  }
+
   // MARK: what a mover does to a setting
 
   func place(_ from: SynthSource, _ to: SynthTarget) -> Int? { synth.routes.firstIndex { $0?.from == from && $0?.to == to } }

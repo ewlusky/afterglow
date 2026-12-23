@@ -548,8 +548,9 @@ static void param(synth *s, const char *key, double v)
 }
 static synth_route way(int from, int to, float depth) { return (synth_route){ from, SYNTH_FROM_NONE, to, 1, 1, depth }; }
 static double step_of(const float *x, int n) { double m = 0; for (int i = 1; i < n; i++) m = fmax(m, fabs((double)x[i] - x[i - 1])); return m; }
-static int of_an_effect(int i) { return synth_param_at(i)->id >= SYNTH_CHORUS_MIX && synth_param_at(i)->id <= SYNTH_REVERB_MOTION; }
-static int is_mix(int i) { const uint32_t id = synth_param_at(i)->id; return id == SYNTH_CHORUS_MIX || id == SYNTH_DELAY_MIX || id == SYNTH_REVERB_MIX; }
+static int of_an_effect(int i) { return synth_param_at(i)->id >= SYNTH_DRIVE_MIX && synth_param_at(i)->id < 1900; }
+/* (the equalizer has no mix: it is on when one of its bands is) */
+static int is_mix(int i) { const uint32_t id = synth_param_at(i)->id; return strstr(synth_param_at(i)->key, ".mix") || id == SYNTH_EQ_LOW || id == SYNTH_EQ_MID || id == SYNTH_EQ_HIGH; }
 static double seam;             /* from the last frame of the sound before to the first of this one */
 static void sound(synth *s, float *l, float *r, int n)
 {
@@ -563,6 +564,7 @@ static synth *all_on(double rate)
 {
   synth *s = bare(rate);
   param(s, "chorus.mix", 50); param(s, "delay.mix", 40); param(s, "reverb.mix", 45);
+  param(s, "drive.mix", 60); param(s, "eq.low", 3); param(s, "eq.mid", -4); param(s, "eq.high", 2); param(s, "phaser.mix", 35); param(s, "comp.mix", 70);
   param(s, "amp.release", 0.05);
   return s;
 }
@@ -592,6 +594,8 @@ static synth *held_note(void)
   synth *s = bare(48000);
   param(s, "osc1.shape", 0); param(s, "osc1.level", -6);
   param(s, "chorus.mix", 40); param(s, "delay.mix", 35); param(s, "reverb.mix", 35);
+  param(s, "drive.mix", 50); param(s, "eq.low", 3); param(s, "eq.mid", 4); param(s, "eq.high", -3); param(s, "phaser.mix", 40); param(s, "comp.mix", 60);
+  param(s, "phaser.rate", 2);                        /* (a whole sweep, loud and soft, lies within what is looked at) */
   synth_note_on(s, 1, 45, 1);
   sound(s, A, B, 48000);
   return s;

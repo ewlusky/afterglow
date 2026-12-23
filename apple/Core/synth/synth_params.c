@@ -82,8 +82,10 @@ int synth_param_text(int i, float v, char *out, int cap)
     else if (v < 0.9995f) { say_number(&w, v * 1000.0, 0); say(&w, " ms"); }
     else { say_number(&w, v, 2); say(&w, " s"); }
   } else {
-    say_number(&w, v, p->kind != SYNTH_KIND_FLOAT ? 0 : !strcmp(p->unit, "dB") || !strcmp(p->unit, "ct") ? 1 : strcmp(p->unit, "Hz") ? 0 : v < 9.995f ? 2 : v < 19.95f);
-    if (p->unit[0]) { say(&w, " "); say(&w, p->unit); }
+    const int fine = !strcmp(p->unit, "dB") || !strcmp(p->unit, "ct") || !strcmp(p->unit, "oct") || !strcmp(p->unit, ":1");
+    say_number(&w, v, p->kind != SYNTH_KIND_FLOAT ? 0 : fine ? 1 : strcmp(p->unit, "Hz") ? 0 : v < 9.995f ? 2 : v < 19.95f);
+    if (p->unit[0] && p->unit[0] != ':') say(&w, " ");
+    say(&w, p->unit);
   }
   if (cap > 0) out[w.n < cap ? w.n : cap - 1] = 0;
   return w.n;

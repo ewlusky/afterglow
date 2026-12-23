@@ -508,7 +508,8 @@ static void clicks(void)
   ok(worst < 1.5, t);
 }
 
-/* ---- 10: random ---- */
+/* ---- 10: random. The effects stay out of it: an equalizer told to lift all three of its bands makes any sound loud, and they
+   have their own random tests (fxtest.c, tonetest.c) ---- */
 static uint32_t dice = 2463534242u;
 static double toss(void) { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return dice / 4294967296.0; }
 static void wild(void)
@@ -521,7 +522,7 @@ static void wild(void)
     const int at = (int)(toss() * SYNTH_PARAMS);
     const synth_param *p = synth_param_at(at);
     if (toss() < 0.5) { static const uint32_t F[] = { SYNTH_FILTER1_TYPE, SYNTH_FILTER1_CUTOFF, SYNTH_FILTER1_RESONANCE, SYNTH_FILTER1_DRIVE, SYNTH_FILTER1_KEYS }; const uint32_t id = F[(int)(toss() * 5)]; synth_ramp(s, id, synth_param_turn(synth_param_index(id), (float)(toss() * 1.2 - 0.1)), (int)(toss() * 3000) * (toss() < 0.5)); }
-    else if (p->id != SYNTH_MASTER_VOLUME) synth_set(s, p->id, synth_param_turn(at, (float)toss()));
+    else if (p->id != SYNTH_MASTER_VOLUME && p->id < SYNTH_DRIVE_MIX) synth_set(s, p->id, synth_param_turn(at, (float)toss()));
     if (toss() < 0.3) synth_note_on(s, (int)(toss() * 16), (int)(toss() * 128), (float)toss());
     if (toss() < 0.2) synth_note_off(s, (int)(toss() * 16), (int)(toss() * 128), 0);
     if (toss() < 0.3) synth_bend(s, (int)(toss() * 16), (float)(toss() * 2 - 1));

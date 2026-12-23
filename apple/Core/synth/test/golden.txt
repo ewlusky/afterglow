@@ -3,6 +3,8 @@
 # every shape, width and level of the oscillators, the sub and the noise; every type of filter, still and moving, driven and
 # singing, and one type taking over from another with notes held; then routes from every source, some of them in a ring;
 # then chorus, delay and reverb, every knob of theirs on the move, at two tempos, moved by a finger, cut off and left to end.
+# then drive, equalizer, phaser and compressor: every kind, every knob on the move, one to six notches, moved by a finger, and in
+# other orders with the three before them; and at last the five waves one can move through, over their whole way.
 r 100
 m 0 91 3c 50
 m 7 92 40 64
@@ -290,3 +292,124 @@ r 9600
 r 9600
 r 9600
 h db1e91093a305792
+p 1200 70
+p 1201 0
+p 1202 24
+m 0 91 30 60
+m 5 92 37 50
+r 6000
+h aefa23b226c52f1a
+p 1201 1
+a 0 1202 36 6000
+a 100 1203 2500 4000
+r 7000
+p 1201 2
+p 1203 20000
+r 3000
+p 1201 3
+a 0 1202 6 4000
+m 500 e1 00 60
+r 5000
+h 2049dd63e96a418d
+p 1300 9
+p 1301 90
+p 1302 -12
+p 1303 700
+p 1304 0.5
+p 1305 6
+p 1306 8000
+r 3000
+a 0 1302 18 3000
+a 200 1303 3000 3000
+a 300 1306 2000 2000
+p 1304 3
+p 1300 -18
+p 1305 -9
+r 6000
+h 609fac1cac595d98
+p 1500 50
+p 1501 2
+p 1502 4
+p 1503 600
+p 1504 1
+p 1505 85
+r 6000
+p 1504 6
+a 0 1505 -80 3000
+r 5000
+p 1504 3
+a 0 1503 3000 2000
+a 100 1500 100 2000
+p 1502 1
+r 5000
+h 37f8713a5d4ea536
+p 1800 100
+p 1801 -40
+p 1802 12
+p 1803 0.002
+p 1804 0.08
+m 0 93 3c 7f
+m 2400 83 3c 0
+r 6000
+a 0 1801 -12 2000
+a 100 1802 2 2000
+p 1803 0.05
+p 1804 0.6
+r 6000
+h cf57f12de883222f
+w 24 press 1 - 1 drive.amount 18
+w 25 slide 1 - 1 eq.mid_at 2
+w 26 lfo1 1 - 1 phaser.at -2
+w 27 macro1 1 - 1 drive.mix -60
+w 28 lfo1 2 - 1 phaser.mix 40
+m 100 d1 60 0
+m 200 b1 4a 20
+r 5000
+p 1250 7
+p 1850 1
+r 700
+p 1701 0.4
+p 1700 40
+p 1750 2
+p 1550 6
+r 5000
+h 1992936331854323
+m 0 81 30 0
+m 0 82 37 0
+r 9600
+r 9600
+h d79e0f84e55aa928
+p 1200 0
+p 1300 0
+p 1302 0
+p 1305 0
+p 1500 0
+p 1800 0
+p 400 8
+p 405 20
+p 404 -6
+p 300 4
+m 0 91 30 60
+m 0 92 43 50
+m 0 93 54 70
+a 0 305 100 5000
+r 6000
+p 300 5
+a 0 305 0 5000
+a 100 405 90 5000
+r 6000
+p 300 6
+a 0 305 100 5000
+m 1000 e1 00 70
+r 6000
+h 96df447cacbdcf80
+p 300 7
+p 400 5
+a 0 305 0 5000
+r 6000
+p 300 8
+p 400 7
+a 0 305 100 5000
+a 100 405 0 5000
+r 6000
+h ecac54ac1c566298

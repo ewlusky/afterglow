@@ -43,6 +43,31 @@ enum FaceWave {
   }
 }
 
+/// What the effects do to a sound, as the core says it.
+enum FaceTone {
+  /// Tones from 20 Hz to 20 kHz, each as far from the next (FaceFilter.hertz).
+  static let tones = 128
+  static func at(_ u: Double) -> Int { Int((bounded(u) * Double(tones - 1)).rounded()) }
+
+  /// A sine as the drive leaves it.
+  static func driven(_ kind: Double, _ amount: Double, highCut: Double) -> [Float] {
+    var all = [Float](repeating: 0, count: FaceWave.points)
+    synth_picture_drive(Int32(kind), amount, highCut, Int32(FaceWave.points), &all)
+    return all
+  }
+  /// In decibels.
+  static func equalized(_ edit: FaceEdit, middle: Double) -> [Float] {
+    var all = [Float](repeating: 0, count: tones)
+    synth_picture_eq(edit["eq.low"], edit["eq.low_at"], edit["eq.mid"], middle, edit["eq.mid_width"], edit["eq.high"], edit["eq.high_at"], Int32(tones), &all)
+    return all
+  }
+  static func phased(_ edit: FaceEdit, mix: Double, at: Double) -> [Float] {
+    var all = [Float](repeating: 0, count: tones)
+    synth_picture_phaser(mix, at, Int32(edit["phaser.notches"]), edit["phaser.feedback"], Int32(tones), &all)
+    return all
+  }
+}
+
 /// What the filter lets through, in decibels: the simple curves that its kinds are named after.
 enum FaceFilter {
   static func sharpness(_ resonance: Double) -> Double { 0.7 + 14 * pow(bounded(resonance / 100), 2.2) }
@@ -107,6 +132,13 @@ struct FaceArt {
       if x < (e.attack + e.decay) / 2 { return (FaceGrip(g + ".attack", w * 0.3), nil) }
       if x < (e.decay + e.held) / 2 + w * 0.05 { return (FaceGrip(g + ".decay", w * 0.3), FaceGrip(g + ".sustain", h * 0.8)) }
       return (FaceGrip(g + ".release", w * 0.3), nil)
+    case .drive: return (FaceGrip("drive.high_cut", 200), FaceGrip("drive.amount", 110))
+    case .eq:
+      // (the nearest of its three; the middle is the one that a mover can move)
+      let near = mover != nil ? "mid" : ["low", "mid", "high"].min { abs(node($0, w, h).x - x) < abs(node($1, w, h).x - x) }!, p = FaceTable.params[FaceTable.at("eq.\(near)_at")]
+      return (FaceGrip("eq.\(near)_at", w * log(Double(p.range.upperBound / p.range.lowerBound)) / log(1000)), FaceGrip("eq." + near, h * 36 / FaceArt.lifts))
+    case .phaser: return (FaceGrip("phaser.at", w * log(50) / log(1000)), FaceGrip("phaser.feedback", 160))
+    case .comp: return (FaceGrip("comp.threshold", w * 48 / 60), FaceGrip("comp.ratio", 110))
     case .chorus: return (FaceGrip("chorus.rate", 200), FaceGrip("chorus.detune", 90))
     // (echoes further apart lie further right; the list of notes runs from long to short)
     case .delay: return (edit.choice("delay.note") == "Free" ? FaceGrip("delay.time", 200) : FaceGrip("delay.note", -260), FaceGrip("delay.feedback", 90))
@@ -119,6 +151,10 @@ struct FaceArt {
     case .osc1, .osc2: wave(p.rawValue, &pen)
     case .filter1: filter(&pen)
     case .amp, .env2: curve(p.rawValue, &pen)
+    case .drive: drive(&pen)
+    case .eq: equalizer(&pen)
+    case .phaser: phaser(&pen)
+    case .comp: compressor(&pen)
     case .chorus: chorus(&pen)
     case .delay: delay(&pen)
     case .reverb: reverb(&pen)
@@ -226,6 +262,96 @@ struct FaceArt {
     return (v, bounded(v + depth(key) / 100))
   }
 
+  /// One turn after the other of a sine, as it comes out.
+  private func drive(_ pen: inout FacePen) {
+    let mix = share("drive.mix"), kind = edit["drive.kind"], amount = edit["drive.amount"], cut = edit["drive.high_cut"], more = depth("drive.amount")
+    let one = FaceTone.driven(kind, amount, highCut: cut), two = more == 0 ? one : FaceTone.driven(kind, bounded(amount + more, 0, 36), highCut: cut)
+    func inside(_ z: Double, _ here: Double) -> Bool { (z < 0) == (here < 0) && abs(here) <= abs(z) * 0.9 + 0.02 }
+    pen.field(6.6) { pen, u, v, x, y, r in
+      let here = 1 - 2 * v, t = Int(u * 2 * Double(FaceWave.points)) % FaceWave.points, was = inside(Double(one[t]), here), now = inside(Double(two[t]), here)
+      let there: RGB = mix.now != mix.then ? .white : mix.now > 0 ? k.rest.mix(glow(abs(here)), 0.3 + 0.7 * mix.now) : ink.off
+      pen.dot(x, y, was || now ? r * (0.38 + 0.6 * abs(here)) : 1, was && now ? there : now ? .white : was ? k.rest.mix(k.panel, 0.4) : ink.faint)
+    }
+  }
+
+  /// From top to bottom: so many decibels.
+  private static let lifts = 44.0
+  /// Where one of the equalizer's three stands.
+  private func node(_ n: String, _ w: Double, _ h: Double, by octaves: Double = 0) -> (x: Double, y: Double) {
+    (bounded(FaceFilter.across(edit["eq.\(n)_at"] * exp2(octaves)), 0.03, 0.97) * w, h * (0.5 - edit["eq." + n] / FaceArt.lifts))
+  }
+  private func equalizer(_ pen: inout FacePen) {
+    let d = depth("eq.mid_at"), middle = edit["eq.mid_at"], there = edit.heard("eq"), (w, h) = (pen.w, pen.h)
+    let one = FaceTone.equalized(edit, middle: middle), two = d == 0 ? one : FaceTone.equalized(edit, middle: bounded(middle * exp2(d), 20, 20_000))
+    // (between the middle and the curve: what it adds and what it takes)
+    pen.field(8) { pen, u, v, x, y, r in
+      let z = (0.5 - v) * FaceArt.lifts, a = Double(one[FaceTone.at(u)]), here = z * a > 0 && abs(z) < abs(a)
+      pen.dot(x, y, here ? r * (0.3 + 0.4 * z / a) : 1, here ? (there ? k.rest.mix(glow(z / a), 0.6) : ink.off) : ink.faint)
+    }
+    func line(_ all: [Float], _ c: RGB, _ pen: inout FacePen) {
+      for i in 0..<Int(w / 5.2) {
+        let x = (Double(i) + 0.5) * 5.2
+        pen.dot(x, h * (0.5 - Double(all[FaceTone.at(x / w)]) / FaceArt.lifts), 2.3, c)
+      }
+    }
+    line(one, !there ? k.rest : d != 0 ? k.main : glow(0.9), &pen)
+    if d != 0 { line(two, .white, &pen) }
+    for n in ["low", "mid", "high"] {
+      let (x, y) = node(n, w, h), at = bounded(y, 12, max(12, h - 12))
+      pen.ring(x, at, 9, Ink.cream, line: d != 0 && n == "mid" ? 2 : 3)
+      pen.dot(x, at, 3, Ink.cream)
+    }
+    if d != 0 {
+      let (x, y) = node("mid", w, h, by: d), at = bounded(y, 13, max(13, h - 13))
+      pen.ring(x, at, 11, .white, line: 3.5)
+      pen.dot(x, at, 4, .white)
+    }
+  }
+
+  /// What it lets through in the middle of its way, and how far that goes.
+  private func phaser(_ pen: inout FacePen) {
+    let mix = share("phaser.mix"), d = depth("phaser.at"), at = edit["phaser.at"], sweep = edit["phaser.sweep"], (w, h) = (pen.w, pen.h)
+    let on = max(mix.now, mix.then) > 0, white = mix.now != mix.then
+    let one = FaceTone.phased(edit, mix: on ? 100 * mix.then : 50, at: at), two = d == 0 ? one : FaceTone.phased(edit, mix: on ? 100 * mix.then : 50, at: bounded(at * exp2(d), 20, 20_000))
+    func top(_ db: Float) -> Double { bounded((20 - Double(db)) / 52, 0.03, 0.97) }
+    pen.field(7.6) { pen, u, v, x, y, r in
+      let a = top(one[FaceTone.at(u)]), b = top(two[FaceTone.at(u)]), was = v >= a, now = v >= b
+      func near(_ t: Double) -> Double { 1 - bounded((v - t) * 2.2) }
+      let c: RGB = was && now ? (white ? .white : on ? k.rest.mix(glow(near(a)), 0.4 + 0.6 * bounded(2 * mix.now)) : ink.off) : now ? .white : was ? k.rest.mix(k.panel, 0.35) : ink.faint
+      pen.dot(x, y, was || now ? r * (0.3 + 0.66 * near(now ? b : a)) : 1, c)
+    }
+    func spot(_ f: Double) -> Double { bounded(FaceFilter.across(f), 0.03, 0.97) * w }
+    let y = max(12, 0.14 * h)
+    for x in stride(from: spot(at * exp2(-sweep / 2)), through: spot(at * exp2(sweep / 2)), by: 6) { pen.dot(x, y, 1.5, Ink.cream) }
+    pen.ring(spot(at), y, 9, Ink.cream, line: d != 0 ? 2 : 3)
+    pen.dot(spot(at), y, 3, Ink.cream)
+    if d != 0 {
+      pen.ring(spot(at * exp2(d)), y, 11, .white, line: 3.5)
+      pen.dot(spot(at * exp2(d)), y, 4, .white)
+    }
+  }
+
+  /// Across: how loud the sound comes, from -60 dB to 0. Up: how loud it goes. What is held down is gone, what is lifted is
+  /// bright.
+  private func compressor(_ pen: inout FacePen) {
+    let mix = edit["comp.mix"] / 100, threshold = edit["comp.threshold"], ratio = edit["comp.ratio"], (w, h) = (pen.w, pen.h), much = mix > 0 ? mix : 1
+    func out(_ level: Double) -> Double { 20 * log10(much * pow(10, synth_picture_comp(level, threshold, ratio) / 20) + (1 - much) * pow(10, level / 20)) }
+    var column = -1.0, comes = 0.0, goes = 0.0
+    pen.field(8) { pen, u, v, x, y, r in
+      if u != column { (column, comes, goes) = (u, 60 * (u - 1), out(60 * (u - 1))) }
+      let z = -60 * v, t = 1 - bounded((goes - z) / 22)
+      if z <= goes {
+        let lifted = z > comes
+        pen.dot(x, y, r * (lifted ? 0.9 : 0.3 + 0.5 * t), mix == 0 ? ink.off : lifted ? glow(1) : glow(0.55 * t))
+      } else {
+        pen.dot(x, y, z <= comes ? r * 0.4 : 1, z <= comes ? k.rest.mix(k.panel, 0.35) : ink.faint)
+      }
+    }
+    let (x, y) = (bounded((threshold + 60) / 60 * w, 12, w - 12), bounded(-out(threshold) / 60 * h, 12, max(12, h - 12)))
+    pen.ring(x, y, 9, Ink.cream)
+    pen.dot(x, y, 3, Ink.cream)
+  }
+
   private func chorus(_ pen: inout FacePen) {
     let mix = share("chorus.mix"), copies = Int(edit["chorus.voices"]), (w, h) = (pen.w, pen.h)
     let swing = min(h / 2 - 4, 5 + edit["chorus.detune"] * 0.7), turns = 1.2 + edit.knob(FaceTable.at("chorus.rate")) * 5
@@ -306,9 +432,12 @@ struct FaceArt {
   func line(_ i: Int, _ to: SynthTarget?, plain: Bool, _ pen: inout FacePen) {
     let choosing = mover != nil && !plain, d = plain ? 0 : depth(to), now = edit.knob(i), then = to.map { d == 0 ? now : edit.knob(i, $0, by: d) } ?? now
     let n = max(8, Int((pen.w / 13).rounded())), y = pen.h / 2, w = pen.w - 16
+    // (what goes both ways is lit from the middle)
+    let p = FaceTable.params[i], both = p.range.lowerBound == -p.range.upperBound
     for j in 0..<n {
       let u = Double(j) / Double(n - 1), white = d != 0 && u >= min(now, then) - 0.001 && u <= max(now, then) + 0.001
-      pen.dot(8 + w * u, y, 1.2 + 3.2 * u, white ? .white : u <= now ? (choosing ? k.rest : k.main) : ink.off)
+      let there = both ? u >= min(now, 0.5) && u <= max(now, 0.5) && now != 0.5 : u <= now
+      pen.dot(8 + w * u, y, both ? 1.4 + 5.6 * abs(u - 0.5) : 1.2 + 3.2 * u, white ? .white : there ? (choosing ? k.rest : k.main) : ink.off)
     }
     pen.dot(8 + w * now, y, d == 0 ? 7 : 5, Ink.cream)
     if d != 0 {
@@ -362,12 +491,26 @@ struct FaceArt {
       "High": sampled { $0 > 16 ? 11 : 11 + 13 * pow((16 - $0) / 7, 1.5) }.filter { $0.0 >= 9 },
       "Notch": sampled { 11 + 13 * exp(-pow(($0 - 16) / 3, 2)) },
       "Straight": [(7, 9), (7, 22)],
-      "Ping-pong": [(7, 6), (7, 16)]
+      "Ping-pong": [(7, 6), (7, 16)],
+      // the drive's kinds: a sine as each leaves it
+      "Soft": sampled { 16 - 7.5 * tanh(2.4 * sin(($0 - 4) / 24 * 2 * Double.pi)) },
+      "Tube": sampled { let z = sin(($0 - 4) / 24 * 2 * Double.pi); return z > 0 ? 16 - 5 * tanh(4 * z) : 16 - 10 * z },
+      "Hard": sampled { 16 - 7.5 * max(-1, min(1, 2.6 * sin(($0 - 4) / 24 * 2 * Double.pi))) },
+      // the effects
+      "drive": [(3, 24), (11, 24), (21, 8), (29, 8)],
+      "eq": sampled { 16 - 8 * exp(-pow(($0 - 10) / 4, 2)) + 8 * exp(-pow(($0 - 22) / 4, 2)) },
+      "phaser": sampled { x in 9 + 15 * [8.0, 16, 24].reduce(0) { $0 + exp(-pow((x - $1) / 1.7, 2)) } },
+      "comp": [(4, 25), (16, 13), (28, 9)]
     ]
   }()
+  /// Those of more than one line: two waves side by side, a room that rings.
+  private static let lines: [String: [[(Double, Double)]]] = [
+    "chorus": [1.0, -1.0].map { way in stride(from: 4.0, through: 28, by: 1).map { ($0, 16 - way * 7 * sin(($0 - 4) / 24 * 2 * Double.pi)) } },
+    "reverb": [6.0, 14, 22].map { r in stride(from: -0.85, through: 0.86, by: 0.17).map { (5 + r * cos($0), 16 + r * sin($0)) } }
+  ]
   /// Strokes that are not one line: echoes that get smaller, on one side or from side to side, and an organ's pipes.
   private static let bars: [String: [(Double, Double, Double)]] = [
-    "Straight": [(7, 9, 23), (14, 13, 23), (21, 16, 23), (28, 19, 23)], "Ping-pong": [(7, 6, 16), (14, 16, 24), (21, 10, 16), (28, 16, 20)],
+    "Straight": [(7, 9, 23), (14, 13, 23), (21, 16, 23), (28, 19, 23)], "delay": [(6, 7, 24), (13, 12, 24), (20, 16, 24), (27, 20, 24)], "Ping-pong": [(7, 6, 16), (14, 16, 24), (21, 10, 16), (28, 16, 20)],
     "Organ": [(6, 15, 24), (11, 11, 24), (16, 7, 24), (21, 11, 24), (26, 15, 24)]
   ]
 
@@ -377,17 +520,18 @@ struct FaceArt {
       for (x, a, b) in bars { for y in stride(from: a, through: b, by: 3) { pen.dot(x0 + x * k, y0 + y * k, 1.35, c) } }
       return
     }
-    guard let line = icons[choice] else { return }
-    // (dots as far apart along the line, whatever its corners are)
-    var left = 0.0
-    for (a, b) in zip(line, line.dropFirst()) {
-      let long = hypot(b.0 - a.0, b.1 - a.1)
-      var at = left
-      while at <= long {
-        pen.dot(x0 + (a.0 + (b.0 - a.0) * at / long) * k, y0 + (a.1 + (b.1 - a.1) * at / long) * k, 1.25, c)
-        at += 2.6
+    for line in lines[choice] ?? icons[choice].map({ [$0] }) ?? [] {
+      // (dots as far apart along the line, whatever its corners are)
+      var left = 0.0
+      for (a, b) in zip(line, line.dropFirst()) {
+        let long = hypot(b.0 - a.0, b.1 - a.1)
+        var at = left
+        while at <= long {
+          pen.dot(x0 + (a.0 + (b.0 - a.0) * at / long) * k, y0 + (a.1 + (b.1 - a.1) * at / long) * k, 1.25, c)
+          at += 2.6
+        }
+        left = at - long
       }
-      left = at - long
     }
   }
 }

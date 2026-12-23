@@ -34,6 +34,8 @@ enum FaceItem: Hashable {
   case tab(FaceStage)
   case head(FaceStage)
   case effect(String)
+  /// One of the row of effects: a tap brings it out large, a drag along the row changes where it stands.
+  case link(String)
   case pick(Int, Int)
   case opens(Int)
   /// One of many small pictures, with its name: it opens the list of them. Beside it: the one before, the one after.
@@ -77,6 +79,9 @@ struct FacePose {
   var mover: FaceMover?
   var sheet: FaceSheet?
   var card: FaceCard?
+  /// The effects as the sound goes through them, and the one that is large.
+  var row = FaceTable.effects
+  var effect = "reverb"
   /// The places of the routes in the list.
   var routes: [Int] = []
   var name = ""
@@ -160,7 +165,7 @@ struct FaceLayout {
       self.sheet(sheet, FaceBox(room.x, rows[1].y, room.w, rows[2].bottom - rows[1].y))
     } else {
       add(.ground(.panel), rows[1])
-      let columns = rows[1].columns([-1.24, -1.08, -1.12, -0.88, -1])
+      let columns = rows[1].columns([-1.24, -1.05, -1.07, -0.86, -1.1])
       for (stage, box) in zip(FaceStage.allCases, columns) {
         if stage != .sound { add(.ground(.edge), FaceBox(box.x, box.y, 1, box.h)) }
         self.stage(stage, FaceBox(box.x + 14, box.y + 10, box.w - 28, box.h - 20))
@@ -293,7 +298,7 @@ struct FaceLayout {
     case .waves: return 36 + 2 * 124 + 88 + 18
     case .filter: return 36 + 120 + 44 + 88 + 18
     case .note: return 36 + 120 + 176 + 12
-    case .space: return 36 + 3 * 112 + 18
+    case .effects: return 36 + 48 + 30 + 92 + 132 + 16
     }
   }
 
@@ -321,16 +326,19 @@ struct FaceLayout {
       add(.picture(.amp), r[1])
       note(r[2])
     default:
-      let r = box.rows([36, -1, -1, -1], gap: 6)
+      let r = box.rows([36, 48, -1], gap: 6), e = r[2].rows([30, -1, 132], gap: 2)
       add(.head(stage), r[0])
-      for (i, key) in ["chorus", "delay", "reverb"].enumerated() { effect(key, r[i + 1]) }
+      row(r[1])
+      add(.effect(pose.effect), e[0])
+      add(.picture(FacePicture(rawValue: pose.effect)!), e[1])
+      for (key, b) in zip(FaceTable.first[pose.effect]!, e[2].rows([-1, -1, -1])) { turn(key, b) }
     }
   }
 
   /// The same, lying flat.
   private mutating func flat(_ stage: FaceStage, _ box: FaceBox) {
     let r = box.rows([30, -1], gap: 2), b = r[1]
-    if stage != .sound { add(.head(stage), r[0]) }
+    if stage != .sound, stage != .effects { add(.head(stage), r[0]) }
     switch stage {
     case .sound:
       add(.word(.side), r[0])
@@ -352,9 +360,14 @@ struct FaceLayout {
       let c = b.columns([-1, 150], gap: 14)
       add(.picture(.amp), c[0])
       note(middle(c[1], min(c[1].h, 176)))
-    case .space:
-      let c = b.columns([-1, -1, -1], gap: 14)
-      for (i, key) in ["chorus", "delay", "reverb"].enumerated() { effect(key, c[i]) }
+    case .effects:
+      let head = r[0].columns([150, -1], gap: 14), c = b.columns([-1, 320], gap: 14)
+      add(.head(stage), head[0])
+      row(head[1])
+      add(.picture(FacePicture(rawValue: pose.effect)!), c[0])
+      let four = middle(c[1], 108).rows([-1, -1]).flatMap { $0.columns([-1, -1], gap: 14) }
+      add(.effect(pose.effect), four[0])
+      for (key, b) in zip(FaceTable.first[pose.effect]!, four.dropFirst()) { turn(key, b) }
     }
   }
   private func middle(_ b: FaceBox, _ h: Double) -> FaceBox { FaceBox(b.x, b.y + max(0, b.h - h) / 2, b.w, min(b.h, h)) }
@@ -373,11 +386,14 @@ struct FaceLayout {
     add(.fader(FaceTable.at("amp.strike"), own: false), r[0])
     for (i, key) in ["voice.pitch", "voice.level", "voice.pan"].enumerated() { add(.only(key), r[i + 1]) }
   }
-  private mutating func effect(_ key: String, _ box: FaceBox) {
-    let r = box.rows([30, -1, 40])
-    add(.effect(key), r[0])
-    add(.picture(FacePicture(rawValue: key)!), r[1])
-    add(.fader(FaceTable.at(key + ".mix"), own: false), r[2])
+  /// The row of effects. (In the narrowest window it goes a little over the part's edges: no tile is under 29.)
+  private mutating func row(_ box: FaceBox) {
+    let one = max(29, box.w / Double(pose.row.count)), x = box.midX - one * Double(pose.row.count) / 2
+    for (i, key) in pose.row.enumerated() { add(.link(key), FaceBox(x + Double(i) * one, box.y, one, box.h)) }
+  }
+  private mutating func turn(_ key: String, _ box: FaceBox) {
+    let i = FaceTable.at(key)
+    if FaceTable.params[i].kind == .choice { picks(key, middle(box, 44)) } else { add(.fader(i, own: false), box) }
   }
   private mutating func picks(_ key: String, _ box: FaceBox, most: Double = .infinity) {
     let i = FaceTable.at(key), n = FaceTable.params[i].choices.count, w = min(most, box.w / Double(n))
@@ -528,7 +544,7 @@ struct FaceLayout {
           me.add(.word(.heading(group)), FaceBox(at.x + Double(c) * (wide + 28), ends[c], wide, 24))
           ends[c] += 26
         }
-        for p in FaceTable.groups(group) {
+        for p in FaceTable.groups(group) where p.ownKey != "place" {        // (that is set in the row)
           if one { c = next() }
           ends[c] += me.setting(p, FaceBox(at.x + Double(c) * (wide + 28), ends[c], wide, 0)) + 8
         }

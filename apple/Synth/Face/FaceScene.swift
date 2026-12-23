@@ -24,6 +24,8 @@ final class FaceScene {
   private(set) var mover: FaceMover?
   private(set) var sheet: FaceSheet?
   private(set) var card: FaceCard?
+  /// The effect that is large.
+  private(set) var effect = "reverb"
   private(set) var keeps = false                     // ("Hold")
   private(set) var low = 48                          // (the lowest key)
   private(set) var words = ""
@@ -63,6 +65,7 @@ final class FaceScene {
     player = FacePlayer(synth)
     count = synth.struck
     words = idle
+    lookAtWhatIsHeard()
     edit.changed = { [weak self] in self?.refresh() }
   }
 
@@ -79,7 +82,7 @@ final class FaceScene {
 
   var layout: FaceLayout {
     if let l = made { return l }
-    var pose = FacePose(mover: mover, sheet: sheet, card: card, routes: listed, name: synth.name, changed: changed, yours: yours, own: own != nil,
+    var pose = FacePose(mover: mover, sheet: sheet, card: card, row: edit.row, effect: effect, routes: listed, name: synth.name, changed: changed, yours: yours, own: own != nil,
                         finds: find != nil, rolled: rolled)
     var l = FaceLayout(screen, pose)
     // (a list that has become shorter, a window that has become larger)
@@ -155,6 +158,17 @@ final class FaceScene {
     say(m.map { "\($0.name): \($0.about.lowercased()). \(idle)" } ?? idle, stay: m != nil)
   }
 
+  /// Brings an effect out large.
+  func bring(_ e: String) {
+    guard e != effect else { return }
+    effect = e
+    redo()
+  }
+  /// Another sound: the effect that was large may be off in it. Then the last that is heard comes out.
+  private func lookAtWhatIsHeard() {
+    if !edit.heard(effect), let last = edit.row.last(where: edit.heard) { bring(last) }
+  }
+
   func open(_ s: FaceSheet?) {
     if s != nil, mover != nil { choose(nil) }
     sheet = s
@@ -208,6 +222,7 @@ final class FaceScene {
     let all = sounds, s = all[((i % all.count) + all.count) % all.count]
     player.silence()
     edit.once { edit.load(s.patch, tempo: s.bpm) }
+    lookAtWhatIsHeard()
     say("\(s.name). Play it, or tap Show me.")
   }
 
@@ -295,6 +310,12 @@ final class FaceScene {
     }
   }
 
+  /// The effect that a finger carries along the row.
+  var carried: String? {
+    for f in fingers.values { if case .link(let e)? = f.thing?.item, case .dragging = f.hold, mover == nil { return e } }
+    return nil
+  }
+
   /// What a finger can do something with.
   static func answers(_ item: FaceItem) -> Bool {
     switch item {
@@ -358,6 +379,9 @@ final class FaceScene {
       begin()
       f.knob.x = Double(edit.values[i])
       tell(i)
+    case .link(let e):
+      begin()
+      f.knob.x = Double(edit.row.firstIndex(of: e)!)
     case .picture(let p):
       begin()
       let g = FaceArt(edit: edit, ink: ink, mover: mover, lit: false).grips(p, at: x, w: thing.box.w, h: thing.box.h)
@@ -423,7 +447,7 @@ final class FaceScene {
     }
     switch f.thing?.item {
     case .picture: return .dragging
-    case .fader, .only: if across || scrolls(false) == nil { return .dragging }
+    case .fader, .only, .link: if across || scrolls(false) == nil { return .dragging }
     case .semis: if !across || scrolls(true) == nil { return .dragging }
     case .mover(let i): if FaceMover.all[i].turns, !across || scrolls(true) == nil { return .dragging }
     default: break
@@ -441,6 +465,9 @@ final class FaceScene {
     case .semis(let i):
       edit.set(i, Float(f.knob.x + ((dx - dy) / 9).rounded()))
       tell(i)
+    case .link(let e):
+      if let m = mover { return say("\(m.name) cannot move this.") }
+      carry(e, to: Int(bounded((f.knob.x + dx / thing.box.w).rounded(), 0, Double(FaceTable.effects.count - 1))))
     case .mover(let i): turnKnob(FaceMover.all[i], f.knob.x + (dx - dy) / 1.6)
     case .picture:
       if mover == nil {
@@ -459,6 +486,13 @@ final class FaceScene {
       }
     default: break
     }
+  }
+
+  /// An effect goes to another place in the row, and comes out large.
+  func carry(_ e: String, to place: Int) {
+    bring(e)
+    edit.move(e, to: place)
+    say(FaceWords.stands(e, in: edit.row), stay: true)
   }
 
   /// Takes a setting so many points further than where the finger found it, or a mover's reach.
@@ -566,6 +600,9 @@ final class FaceScene {
       if let room = layout.rooms[.flow], let at = layout.starts[stage] { glide(.flow, to: min(at, room.most)) }
     case .head(let stage): open(stage.sheet)
     case .effect(let key): open(.one(key))
+    case .link(let e):
+      bring(e)
+      say("\(FaceWords.effects[e]!) \(mover == nil ? "Drag it along the row to change the order." : idle)", stay: mover != nil)
     case .pick(let i, let c):
       edit.once { edit.set(i, Float(c)) }
       say("\(FaceTable.params[i].choices[c]). \(FaceWords.help(i, choice: c))")
@@ -574,7 +611,10 @@ final class FaceScene {
       let n = FaceTable.params[i].choices.count
       tap(.pick(i, (Int(edit.values[i]) + (up ? 1 : n - 1)) % n))
     case .by(let place): open(.by(place))
-    case .route(let place): if mover == nil, let r = edit.routes[place] { choose(FaceMover.of(r.from)) }
+    case .route(let place): 
+      guard mover == nil, let r = edit.routes[place] else { return }
+      if let e = FaceTable.effects.first(where: { r.to.key.hasPrefix($0 + ".") }) { bring(e) }
+      choose(FaceMover.of(r.from))
     case .drop(let place):
       edit.once { edit.set(nil, at: place) }
       say("Taken away. Undo brings it back.")

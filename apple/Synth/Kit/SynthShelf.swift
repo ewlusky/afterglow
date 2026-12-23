@@ -87,7 +87,7 @@ public final class SynthShelf {
   public func keep(_ patch: SynthPatch) throws {
     try lock.withLock {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      let to = url(patch.name), data = try patch.data()
+      let to = url(patch.name), data = patch.data()
       // (the same name in other letters: one sound, not two)
       let others = files.filter { $0.key != to.lastPathComponent && $0.value.patch.map { SynthShelf.same($0.name, patch.name) } == true }
         .map { folder.appendingPathComponent($0.key) }

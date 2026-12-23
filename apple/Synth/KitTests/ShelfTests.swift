@@ -278,8 +278,8 @@ final class ShelfTests: XCTestCase {
       XCTAssertEqual(p.scene.number, 20, name)
       p.scene.glide(.sounds, to: room.most)
       p.wait(2)
-      p.tap(.offer(35))
-      XCTAssertEqual(p.bench.name, FaceSound.all[5].name, name)
+      p.tap(.offer(29 + FaceSound.all.count))
+      XCTAssertEqual(p.bench.name, FaceSound.all.last!.name, "\(name): the last of them")
     }
   }
 }

@@ -717,6 +717,7 @@ static uint64_t piece_with(int i, float v)
   synth_set(s, SYNTH_OSC2_SHAPE, SYNTH_OSC2_SHAPE_TRIANGLE); synth_set(s, SYNTH_OSC2_LEVEL, -6); synth_set(s, SYNTH_OSC2_WIDTH, 30);
   synth_set(s, SYNTH_FILTER1_TYPE, SYNTH_FILTER1_TYPE_LOW_24); synth_set(s, SYNTH_FILTER1_RESONANCE, 30);
   synth_set(s, SYNTH_CHORUS_MIX, 40); synth_set(s, SYNTH_DELAY_MIX, 40); synth_set(s, SYNTH_REVERB_MIX, 40);
+  synth_set(s, SYNTH_DRIVE_MIX, 40); synth_set(s, SYNTH_EQ_LOW, 3); synth_set(s, SYNTH_EQ_MID, -6); synth_set(s, SYNTH_EQ_HIGH, 3); synth_set(s, SYNTH_PHASER_MIX, 40); synth_set(s, SYNTH_COMP_MIX, 60);
   synth_tempo(s, 960);
   if (i >= 0) synth_set(s, ID(i), v);
   if (i >= 0 && ID(i) == SYNTH_OSC1_MORPH) synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_GLASS);

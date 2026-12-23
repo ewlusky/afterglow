@@ -51,7 +51,7 @@ import SynthCore
     for (weight, name) in SynthLetters.names { XCTAssertEqual(SynthLetters.font(14, weight).fontName, name) }
     for (name, screen) in [("ipad", FacePerson.iPad), ("phone", FacePerson.phone), ("flat", FacePerson.flat)] {
       let p = FacePerson(screen, sound: 2)
-      for s in [nil, .waves, .note, .space] as [FaceSheet?] {
+      for s in [nil, .waves, .note, .effects] as [FaceSheet?] {
         p.scene.open(s)
         for layer in FaceLayer.allCases {
           for t in p.drawn(layer).texts {
@@ -180,8 +180,8 @@ import SynthCore
           for up in [30.0, 90] { v.scene.moved(i, keys.x + keys.w * x, keys.bottom - 20 - up, now: CACurrentMediaTime()) }
         }
       }),
-      ("ipad-space", ipad, 2, { v in
-        v.scene.open(FaceSheet.space)
+      ("ipad-effects", ipad, 2, { v in
+        v.scene.open(FaceSheet.effects)
         v.scene.open(FaceCard.choices(FaceTable.at("delay.note")))
       }),
       ("phone", CGSize(width: 402, height: 874), 1, { _ in }),

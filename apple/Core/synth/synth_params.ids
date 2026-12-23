@@ -47,11 +47,32 @@
 1001	macro.m2	float	0	100	%	0
 1002	macro.m3	float	0	100	%	0
 1003	macro.m4	float	0	100	%	0
+1200	drive.mix	float	0	100	%	0
+1201	drive.kind	enum	Soft|Tube|Hard|Fold	Soft
+1202	drive.amount	float	0	36	dB	12
+1203	drive.high_cut	float	500	20000	Hz	20000
+1250	drive.place	int	1	16	-	1
+1300	eq.low	float	-18	18	dB	0
+1301	eq.low_at	float	30	1000	Hz	120
+1302	eq.mid	float	-18	18	dB	0
+1303	eq.mid_at	float	100	10000	Hz	1000
+1304	eq.mid_width	float	0.2	4	oct	1.5
+1305	eq.high	float	-18	18	dB	0
+1306	eq.high_at	float	1000	16000	Hz	5000
+1350	eq.place	int	1	16	-	2
 1400	chorus.mix	float	0	100	%	0
 1401	chorus.rate	float	0.05	10	Hz	0.6
 1402	chorus.detune	float	0	50	ct	8
 1403	chorus.voices	int	1	4	-	2
 1404	chorus.low_cut	float	20	1000	Hz	100
+1450	chorus.place	int	1	16	-	4
+1500	phaser.mix	float	0	100	%	0
+1501	phaser.rate	float	0.02	10	Hz	0.3
+1502	phaser.sweep	float	0	6	oct	3
+1503	phaser.at	float	100	5000	Hz	800
+1504	phaser.notches	int	1	6	-	3
+1505	phaser.feedback	float	-90	90	%	40
+1550	phaser.place	int	1	16	-	3
 1600	delay.mix	float	0	100	%	0
 1601	delay.note	enum	Free|1/1|1/2 dotted|1/2|1/2 triplet|1/4 dotted|1/4|1/4 triplet|1/8 dotted|1/8|1/8 triplet|1/16 dotted|1/16|1/16 triplet|1/32	1/8 dotted
 1602	delay.time	float	0.001	4	s	0.375
@@ -59,6 +80,7 @@
 1604	delay.way	enum	Straight|Ping-pong	Straight
 1605	delay.low_cut	float	20	2000	Hz	100
 1606	delay.high_cut	float	500	20000	Hz	8000
+1650	delay.place	int	1	16	-	5
 1700	reverb.mix	float	0	100	%	0
 1701	reverb.decay	float	0.2	60	s	2.5
 1702	reverb.size	float	3	60	m	18
@@ -66,6 +88,13 @@
 1704	reverb.damp	float	500	20000	Hz	5000
 1705	reverb.low_cut	float	20	1000	Hz	120
 1706	reverb.motion	float	0	100	%	40
+1750	reverb.place	int	1	16	-	6
+1800	comp.mix	float	0	100	%	0
+1801	comp.threshold	float	-48	0	dB	-24
+1802	comp.ratio	float	1	20	:1	4
+1803	comp.attack	float	0.0001	0.2	s	0.01
+1804	comp.release	float	0.01	2	s	0.15
+1850	comp.place	int	1	16	-	7
 # Every source and target of the modulation: key; of a target its unit, the deepest a route may be, and where it stops.
 from	amp
 from	env2
@@ -105,3 +134,8 @@ to	delay.feedback	%	100	0	100
 to	reverb.mix	%	100	0	100
 to	osc1.morph	%	100	0	100
 to	osc2.morph	%	100	0	100
+to	drive.mix	%	100	0	100
+to	drive.amount	dB	36	0	36
+to	eq.mid_at	oct	7	100	10000
+to	phaser.mix	%	100	0	100
+to	phaser.at	oct	6	50	10000

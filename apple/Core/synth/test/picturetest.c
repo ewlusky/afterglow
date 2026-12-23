@@ -73,10 +73,58 @@ static void waves(void)
   check(most < 1e-6 && top < 1e-3, "every wave, however far through it, fills its picture and lies about its middle", most);
 }
 
+/* and what the effects do, against theirs */
+static void effects(void)
+{
+  enum { N = 257 };                                              /* tones: 20 Hz, and then 25.7 to an octave */
+  float x[256], y[N];
+  double far = 0;
+#define TONE(hz) ((int)(log((hz) / 20.0) / log(1000) * (N - 1) + 0.5))
+#define HZ(i) (20 * pow(1000, (i) / (double)(N - 1)))
+  synth_picture_drive(SYNTH_DRIVE_KIND_HARD, 24, 20000, 256, x);             /* a sine four times too high, cut off */
+  for (int i = 0; i < 256; i++) far = fmax(far, fabs(x[i] - fmax(-1, fmin(1, 3.96 * sin(6.283185307179586 * (i + 0.5) / 256)))));
+  check(far < 0.12, "Hard: a sine with its tops cut off, at most apart", far);
+  synth_picture_drive(SYNTH_DRIVE_KIND_FOLD, 24, 20000, 256, x);
+  int turns = 0;
+  for (int i = 1, up = 1; i < 256; i++) if (x[i] != x[i - 1] && (x[i] > x[i - 1]) != up) { up = !up; turns++; }
+  check(turns == 10, "Fold, four times as high: each half comes back five times", turns);
+  synth_picture_drive(SYNTH_DRIVE_KIND_TUBE, 18, 20000, 256, x);
+  float low = 0, high = 0;
+  for (int i = 0; i < 256; i++) { low = fminf(low, x[i]); high = fmaxf(high, x[i]); }
+  check(fabsf(high + low) > 0.1f, "Tube leans to one side by", fabsf(high + low));
+  synth_picture_drive(SYNTH_DRIVE_KIND_HARD, 36, 500, 256, x);
+  check(fabsf(x[2]) < 0.6f && x[90] > 0.9f, "its high cut rounds the edges off", x[2]);
+
+  synth_picture_eq(6, 100, -9, 1000, 1, 12, 8000, N, y);
+  check(fabsf(y[0] - 6) < 0.3f && fabsf(y[TONE(1000)] + 9) < 0.3f && fabsf(y[N - 1] - 12) < 0.6f, "the equalizer's low end, its middle and its top: at 1 kHz", y[TONE(1000)]);
+  synth_picture_eq(0, 100, 0, 1000, 1, 0, 8000, N, y);
+  far = 0;
+  for (int i = 0; i < N; i++) far = fmax(far, fabs(y[i]));
+  check(far < 1e-4, "at nothing it is a straight line", far);
+
+  synth_picture_phaser(50, 800, 3, 0, N, y);
+  int holes = 0;
+  far = 0;
+  for (int i = 1; i < N - 1; i++) if (y[i] < y[i - 1] && y[i] <= y[i + 1] && y[i] < -10) {
+    const double there = 800 * tan(3.141592653589793 * (2 * holes++ + 1) / 12);      /* half turns of six all-passes */
+    far = fmax(far, fabs(log2(HZ(i) / there)));
+  }
+  check(holes == 3 && far < 0.06, "three notches where three belong: at most so many octaves away", far);
+  synth_picture_phaser(0, 800, 3, 40, N, y);
+  far = 0;
+  for (int i = 0; i < N; i++) far = fmax(far, fabs(y[i]));
+  check(far < 1e-4, "with no mix there are none", far);
+
+  check(fabs(synth_picture_comp(-12.04, -30, 4) + 12.04) < 0.01, "a note leaves the compressor as loud as it came", synth_picture_comp(-12.04, -30, 4));
+  const double a = synth_picture_comp(-20, -30, 4), b = synth_picture_comp(-4, -30, 4), c = synth_picture_comp(-60, -30, 4) + 60;
+  check(fabs(b - a - 4) < 0.01 && fabs(c - 0.75 * 17.96) < 0.02, "16 dB more in, 4 more out; and what is under it comes up by", c);
+}
+
 int main(void)
 {
   const int mid = moment(0.8), end = moment(2.3);
   waves();
+  effects();
   fresh();
   check(synth_picture(V, R, &H, A), "it is measured", 1);
   check(loudest(A, 0, mid) == band_of(440) && loudest(A, 1, mid) == band_of(440), "a sine of 440 Hz stands in its band, in both ears", loudest(A, 0, mid));
