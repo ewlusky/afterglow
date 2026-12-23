@@ -6,7 +6,8 @@
  * built and tested on Linux, and the same source makes the same sound to the last bit on every chip.
  *
  * Who may call what:
- *   any thread        synth_set, synth_get, synth_set_all, synth_hush, synth_stats_read, and everything about the table
+ *   any thread        synth_set, synth_get, synth_set_all, synth_route_set, synth_route_get, synth_set_patch, synth_hush,
+ *                     synth_stats_read, and everything about the tables
  *   the audio thread  synth_midi, synth_note_on .. synth_control, synth_ramp, synth_render: no lock, no memory asked for,
  *                     no system call
  *   whoever owns it   synth_new, synth_free, synth_set_rate, while nothing renders */
@@ -50,6 +51,40 @@ float synth_param_knob(int i, float v);                       /* where a knob st
 float synth_param_turn(int i, float knob);                    /* and the value for where it stands */
 int synth_param_text(int i, float v, char *out, int cap);     /* "-6.0 dB", "250 ms", "Soft"; -> its length */
 
+/* ---- modulation ----------------------------------------------------------------------------------------------------
+   A route takes a source (an LFO, an envelope, a finger's press ...) to a target (the cutoff, a level, the pitch ...).
+   Its depth is in the target's own unit, so a patch says what it does: "3 octaves up", "-2 semitones". What the target
+   then stands at is its knob plus all its routes, each depth times what its source is at that moment, and only that sum is
+   kept within the target's limits.
+   A source is read one-sided, from 0 to 1, or two-sided, from -1 to 1. "by" is a second source that the first is
+   multiplied with: an LFO on the pitch, by the press.
+   The routes belong to the patch: they stand in 32 places, in no order that matters, and are no parameters of a host's.
+   What a host can automate is the four macros, which are sources. */
+typedef struct synth_source { const char *key, *name; } synth_source;
+typedef struct synth_target {
+  const char *key;                     /* its name for good, in patches: "filter1.cutoff" */
+  const char *name, *group;            /* for people */
+  const char *unit;                    /* what a depth is in: "%", "dB", "st" semitones, "oct" octaves */
+  float most;                          /* the deepest a route may be, up or down */
+  float low, high;                     /* where the sum stops, for good (both 0: nowhere). Of one in octaves: in Hz */
+} synth_target;
+const synth_source *SYNTH_NULLABLE synth_source_at(int i);    /* i: SYNTH_FROM_...; 0 is none */
+const synth_target *SYNTH_NULLABLE synth_target_at(int i);    /* i: SYNTH_TO_... */
+int synth_source_find(const char *key);                       /* 0: there is none of that name */
+int synth_target_find(const char *key);
+float synth_depth_knob(int to, float depth);                  /* where a knob stands for a depth, -1..1: finer near the middle */
+float synth_depth_turn(int to, float knob);
+int synth_depth_text(int to, float depth, char *out, int cap);  /* "+2.40 oct"; -> its length */
+
+#define SYNTH_ROUTES 32
+typedef struct synth_route {
+  int32_t from, by, to;                /* SYNTH_FROM_..., SYNTH_FROM_... or none, SYNTH_TO_... (a route with no source or
+                                          no target is kept, and does nothing) */
+  int32_t from_sides, by_sides;        /* 1 or 2 */
+  float depth;
+} synth_route;
+synth_route synth_route_fit(synth_route r);                   /* as a synth would keep it */
+
 /* ---- a synth ------------------------------------------------------------------------------------------------------ */
 typedef struct synth synth;
 #define SYNTH_RATE_MIN 8000
@@ -65,6 +100,12 @@ void synth_set(synth *s, uint32_t id, float v);
 float synth_get(const synth *s, uint32_t id);                 /* 0 for a number nobody has */
 /* a whole patch, SYNTH_PARAMS values in the table's order: the audio thread takes all of it at once, never half */
 void synth_set_all(synth *s, const float *values);
+/* The route in a place, 0 .. SYNTH_ROUTES - 1. While notes sound, a new one fades in within 16 ms, and one that leaves or
+   goes elsewhere fades out first. */
+void synth_route_set(synth *s, int place, synth_route r);
+synth_route synth_route_get(const synth *s, int place);
+/* a whole patch, its SYNTH_ROUTES routes too, all at once */
+void synth_set_patch(synth *s, const float *values, const synth_route *routes);
 /* every note stops, as a host's reset or a panic button wants it, at the next synth_render */
 void synth_hush(synth *s);
 
@@ -76,7 +117,8 @@ void synth_hush(synth *s);
 
    Fingers and keyboards, by the MPE standard (RP-053): channel 0 is the keyboard, and what it sends moves every note;
    channels 1 to 15 each carry the bend, press and slide of one finger. A controller that says otherwise (RPN 6) is
-   believed: with no finger channels, every channel is a keyboard of its own. */
+   believed: with no finger channels, every channel is a keyboard of its own. What a finger does is its note's until it is
+   lifted; what the keyboard's channel does (its bend, the larger of the two presses, the wheel) is every note's. */
 #define SYNTH_GRID 32
 void synth_note_on(synth *s, int ch, int key, float strike);   /* strike 0..1 */
 void synth_note_off(synth *s, int ch, int key, float lift);

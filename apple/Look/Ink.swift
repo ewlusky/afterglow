@@ -1,0 +1,120 @@
+// The look of both apps – its colours. Dark at rest; only what sounds glows.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+//
+// A colour is an instrument: the first (the stage's left pad) sun, the second (its keys) sky, the third (its right
+// pad) orchid, the fourth (the extra one) iris. Cream is the home note, a value, or the whole mix. White is what a
+// touch, a knob or an effect adds. Red is recording and nothing else.
+//
+// Nothing of Apple's is needed here, so that all that decides how things look runs and is tested on Linux too
+// (apple/KitTests/LookTests.swift); LookViews.swift has what is SwiftUI's.
+
+import Foundation
+
+/// A colour as the engine gives it: 0xRRGGBB.
+struct RGB: Equatable, Hashable {
+  var r: Double
+  var g: Double
+  var b: Double
+
+  init(_ hex: UInt32) {
+    r = Double((hex >> 16) & 255) / 255
+    g = Double((hex >> 8) & 255) / 255
+    b = Double(hex & 255) / 255
+  }
+
+  init(r: Double, g: Double, b: Double) {
+    self.r = r
+    self.g = g
+    self.b = b
+  }
+
+  /// The way from this colour to another, t of the way (0 ... 1).
+  func mix(_ o: RGB, _ t: Double) -> RGB {
+    RGB(r: r + (o.r - r) * t, g: g + (o.g - g) * t, b: b + (o.b - b) * t)
+  }
+
+  func darker(_ k: Double) -> RGB { RGB(r: r * k, g: g * k, b: b * k) }
+
+  /// Bright enough for dark letters on it.
+  var light: Bool { 0.2126 * r + 0.7152 * g + 0.0722 * b > 90.0 / 255 }
+
+  var simd: SIMD4<Float> { SIMD4(Float(r), Float(g), Float(b), 1) }
+
+  /// How bright it is to the eye (WCAG's relative luminance), and how far two stand apart (1 ... 21).
+  var luminance: Double {
+    func f(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+  }
+  func contrast(_ o: RGB) -> Double {
+    let a = luminance, b = o.luminance
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+  }
+  /// The least of another colour mixed into this one that stands out from it so far.
+  func lifted(to c: RGB, _ want: Double) -> RGB {
+    for k in 1...100 {
+      let m = mix(c, Double(k) / 100)
+      if m.contrast(self) >= want { return m }
+    }
+    return c
+  }
+
+  static let white = RGB(0xFFFFFF)
+  static let black = RGB(0x000000)
+}
+
+/// An instrument's colour in its five strengths, and what is made of them.
+struct Ink: Equatable {
+  /// A tile's ground; its matte self; lit; its rim or a lit word; white-hot.
+  let deep: RGB
+  let rest: RGB
+  let main: RGB
+  let high: RGB
+  let hot: RGB
+  /// The panel an instrument's page stands on, a switch on that panel, a line of words on it, and a dot that is silent.
+  let panel: RGB
+  let button: RGB
+  let say: RGB
+  let faint: RGB
+
+  init(_ deep: UInt32, _ rest: UInt32, _ main: UInt32, _ high: UInt32, _ hot: UInt32) {
+    self.deep = RGB(deep)
+    self.rest = RGB(rest)
+    self.main = RGB(main)
+    self.high = RGB(high)
+    self.hot = RGB(hot)
+    panel = Ink.board.mix(self.deep, 0.55)
+    button = panel.lifted(to: self.main, 1.36)
+    say = self.high.mix(Ink.cream, 0.55)
+    faint = self.rest.mix(Ink.ground, 0.62)
+  }
+
+  static let sun = Ink(0x4A2C08, 0xB96F12, 0xF7A92B, 0xFFD56B, 0xFFF3D0)
+  static let sky = Ink(0x0A3745, 0x1B86A6, 0x45CEF2, 0xA5F0FF, 0xEDFCFF)
+  static let orchid = Ink(0x43122F, 0x93286B, 0xD0429B, 0xFF9FD6, 0xFFF0FA)
+  static let iris = Ink(0x24174F, 0x5534C4, 0x8160FF, 0xB9A6FF, 0xF1EDFF)
+  /// What belongs to the whole mix.
+  static let bone = Ink(0x2B2822, 0x8F877A, 0xD9CFBE, 0xF4ECDD, 0xFFFFFF)
+
+  /// The instruments' colours, in the order of the tracks.
+  static let of: [Ink] = [sun, sky, orchid, iris]
+  static func track(_ t: Int) -> Ink { of[((t % of.count) + of.count) % of.count] }
+
+  // the page and what stands on it
+  /// The iPhone's page; the iPad's.
+  static let ground = RGB(0x0B0A0D)
+  static let table = RGB(0x121016)
+  static let board = RGB(0x17151B)
+  /// A button that belongs to no instrument.
+  static let raised = RGB(0x2A2632)
+  static let edge = RGB(0x35313D)
+  /// The home note, a value, a word.
+  static let cream = RGB(0xF4ECDD)
+  /// A quieter word; a word of something that is not there.
+  static let quiet = RGB(0xCFC7BC)
+  static let dim = RGB(0xA79F98)
+  /// Letters on a switch that is lit.
+  static let onLight = RGB(0x17120A)
+  /// Recording, and a word that says so.
+  static let red = RGB(0xFF3A2B)
+  static let redWord = RGB(0xFF9A8C)
+}

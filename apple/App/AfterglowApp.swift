@@ -3,15 +3,20 @@
 // one the FM-1 and the iPad pages play (app/), in an Audio Unit (GlowKit).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// Model.swift holds the state and talks to the engine; PlayScreen.swift is the screen; GridSurface.swift the grid
-// (Metal); Tracks.swift the tracks and their loop squares; MixView.swift the mixer; SoundBrowser.swift the sounds;
-// InstrumentsView.swift the MIDI instruments and what the device reports.
+// Model.swift holds the state and talks to the engine. Desk.swift stands between it and the lit surfaces and says what
+// to do next (Guide.swift has the words). PlayScreen.swift is the pads, LoopsPage.swift the loops, SoundsPage.swift the
+// sounds, TouchPage.swift what a hand does to one, SongSheet.swift the song, InstrumentsView.swift the MIDI instruments
+// and what the device reports. The look is not here: apple/Look, which both apps are made with.
 
 import SwiftUI
 
 @main
 struct AfterglowApp: App {
   @StateObject private var app = Afterglow()
+
+#if DEBUG
+  init() { Posed.fresh("AFTERGLOW_SHOT") }
+#endif
 
   var body: some Scene {
     WindowGroup {

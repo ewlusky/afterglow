@@ -1,0 +1,169 @@
+// ATELIER for the iPad – every sound for the player in front, each by its picture: a tap puts it on, and the instrument
+// itself plays it at once. Mine: the person's own packs, with a way to add more and to take one out.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import SwiftUI
+import UniformTypeIdentifiers
+import GlowKit
+
+struct SoundsPanel: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  /// What is on view: everything, a person's own, or one of the engine's kinds.
+  private enum Kind: Hashable { case all, mine, category(Int) }
+  @State private var kind = Kind.all
+  @State private var pack = ""
+  @State private var search = ""
+  @State private var adding = false
+  @State private var removing: GlowPack?
+
+  var body: some View {
+    let ink = Ink.track(desk.front)
+    VStack(spacing: 6) {
+      PanelTitle(words: desk.names[desk.front], note: "on \(Seats.the(desk.front))").padding(.horizontal, 24)
+      kinds(ink)
+      ScrollViewReader { reader in
+        ScrollView { if kind == .mine { mine(ink) } else { library(ink) } }
+          .scrollIndicators(.hidden)
+          .onAppear {
+            if let id = model.packSound(track: desk.front) {
+              kind = .mine
+              DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
+            } else if let s = desk.strip(desk.front) {
+              reader.scrollTo(s.sound, anchor: .center)
+            }
+          }
+      }
+      HStack(spacing: 14) {
+        TryPads(notes: desk.tryNotes(), ink: ink) { desk.tries($0, finger: $1, on: $2) }
+        Button(action: surprise) { Label("Surprise me", systemImage: "dice") }.buttonStyle(Chip(fill: ink.button, height: 60, size: 16, wide: false, round: 18, padding: 20)).fixedSize()
+      }
+      .frame(height: 60)
+      .padding(.horizontal, 24)
+    }
+    .padding(.top, 10)
+    .padding(.bottom, 14)
+    .fileImporter(isPresented: $adding, allowedContentTypes: [UTType.zip], allowsMultipleSelection: true) { result in if case .success(let urls) = result { model.add(urls) } }
+    .confirmationDialog("Remove this pack?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+      Button("Remove", role: .destructive) {
+        if let p = removing { model.remove(p) }
+        removing = nil
+        pack = ""
+      }
+    } message: {
+      Text("\(removing?.file ?? "") leaves Atelier’s folder on this device, with every pack in it. A player that has one of its sounds keeps it until the app closes.")
+    }
+    .onDisappear { desk.stopTrying() }
+  }
+
+  // MARK: what there is
+
+  private static let words = ["KEYS": "Keys", "PLUCK": "Plucks", "BASS": "Bass", "LEAD": "Leads", "PAD": "Pads", "FX": "Effects", "DRUMS": "Drums"]
+  private func word(_ c: Int) -> String { model.engine.map { let n = $0.categoryName(c); return SoundsPanel.words[n] ?? Said.name(n) } ?? "" }
+  private func builtIns(_ c: Int? = nil) -> [Int] {
+    guard let engine = model.engine else { return [] }
+    return (0..<engine.builtinCount).filter { c == nil || engine.soundCategory($0) == c }
+  }
+  private var used: [Int] { (0..<GlowEngine.categoryCount).filter { !builtIns($0).isEmpty } }
+
+  private func kinds(_ ink: Ink) -> some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 8) {
+        chip("All", .all, ink)
+        chip("Mine", .mine, ink)
+        ForEach(used, id: \.self) { c in chip(word(c), .category(c), ink) }
+      }
+      .padding(.horizontal, 22)
+    }
+  }
+
+  private func chip(_ s: String, _ k: Kind, _ ink: Ink) -> some View {
+    Button { kind = k } label: { Text(s) }
+      .buttonStyle(Chip(on: kind == k, fill: ink.button, size: 15.5, wide: false, round: 22, padding: 18))
+      .fixedSize()
+      .accessibilityAddTraits(kind == k ? .isSelected : [])
+  }
+
+  private static let columns = [GridItem(.adaptive(minimum: 164), spacing: 8, alignment: .top)]
+
+  private func title(_ s: String) -> some View { Text(s).font(.look(17)).foregroundColor(Ink.cream.color).padding(.leading, 8).padding(.top, 8).accessibilityAddTraits(.isHeader) }
+
+  private func library(_ ink: Ink) -> some View {
+    let own = model.packSound(track: desk.front) == nil, now = desk.strip(desk.front)?.sound ?? -1
+    return LazyVGrid(columns: SoundsPanel.columns, alignment: .leading, spacing: 4) {
+      ForEach(used.filter { kind == .all || kind == .category($0) }, id: \.self) { c in
+        Section {
+          ForEach(builtIns(c), id: \.self) { s in
+            Button { desk.choose(s) } label: {
+              SoundTile(name: Said.name(model.engine?.soundName(s) ?? ""), key: .builtIn(s), ink: ink, kit: model.engine?.soundIsKit(s) ?? false, chosen: own && s == now, loading: false)
+            }
+            .buttonStyle(Dims())
+            .id(s)
+          }
+        } header: { if kind == .all { title(word(c)) } }
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.bottom, 10)
+  }
+
+  // MARK: a person's own
+
+  private var packs: [GlowPack] { model.packs.filter { !$0.sounds.isEmpty }.sorted { $0.name < $1.name } }
+
+  private func mine(_ ink: Ink) -> some View {
+    let all = packs, one = all.first { $0.id == pack }, on = model.packSound(track: desk.front)
+    return VStack(alignment: .leading, spacing: 8) {
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 8) {
+          Button { adding = true } label: { Label("Add a pack", systemImage: "plus") }.buttonStyle(Chip(fill: ink.button, size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
+          if all.count > 1 {
+            Button { pack = "" } label: { Text("Every pack") }.buttonStyle(Chip(on: one == nil, fill: ink.button, size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
+            ForEach(all) { p in
+              Button { pack = p.id } label: { Text(p.name) }.buttonStyle(Chip(on: p.id == pack, fill: ink.button, size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
+            }
+          }
+        }
+        .padding(.horizontal, 22)
+      }
+      if !model.note.isEmpty { small(model.note, ink) }
+      if all.isEmpty {
+        Text("Your own sounds go here. Add takes zips from Files, or put them into Atelier’s folder in the Files app, or bring them over from a computer with a cable. NOISE packs, our own packs, and folders of WAV, FLAC or AIFF recordings all play.")
+          .font(.look(17, .medium)).lineSpacing(4).foregroundColor(ink.say.color).frame(maxWidth: 640, alignment: .leading).padding(.horizontal, 24).padding(.top, 8)
+      }
+      LazyVGrid(columns: SoundsPanel.columns, alignment: .leading, spacing: 4) {
+        ForEach(one.map { [$0] } ?? all) { p in
+          Section {
+            ForEach(p.sounds.sorted { $0.name < $1.name }) { s in
+              Button { desk.choose(s) } label: { SoundTile(name: s.name, key: .mine(s.id), ink: ink, kit: s.isKit, chosen: on == s.id, loading: model.loading == s.id) }
+                .buttonStyle(Dims())
+                .id(s.id)
+                .onAppear { desk.pictures.want(s) }
+            }
+          } header: { title(p.name) }
+        }
+      }
+      .padding(.horizontal, 16)
+      if let p = one {
+        ForEach(p.skipped) { x in small("\(x.name): \(x.why)", ink) }
+        Button(role: .destructive) { removing = p } label: { Text("Remove \(p.file)").font(.look(15)).foregroundColor(Ink.redWord.color) }.buttonStyle(Dims()).frame(minHeight: 44).padding(.horizontal, 24)
+      }
+      ForEach(model.unread) { zip in small("\(zip.id): \(zip.why)", ink) }
+    }
+    .padding(.bottom, 10)
+  }
+
+  private func small(_ s: String, _ ink: Ink) -> some View { Text(s).font(.look(14, .medium)).foregroundColor(ink.say.color).padding(.horizontal, 24) }
+
+  /// Any other sound of what is on view.
+  private func surprise() {
+    if kind == .mine {
+      let on = model.packSound(track: desk.front), from = (packs.first { $0.id == pack }.map { [$0] } ?? packs).flatMap { $0.sounds }.filter { $0.id != on }
+      if let s = from.randomElement() { desk.choose(s) }
+      return
+    }
+    var from = builtIns()
+    if case .category(let c) = kind { from = builtIns(c) }
+    if let s = from.filter({ $0 != desk.strip(desk.front)?.sound }).randomElement() { desk.choose(s) }
+  }
+}

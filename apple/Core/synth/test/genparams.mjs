@@ -49,6 +49,14 @@ refuses('another kind', s => { const p = find(s, 'play.voices'); p.kind = 'float
 refuses('a start outside the range', s => { find(s, 'amp.attack').default = 11 }, /its range/)
 refuses('a number outside its group', s => { s.params.push({ ...find(s, 'amp.decay'), id: 5, key: 'amp.hold' }) }, /the numbers of amp/)
 refuses('a word that means nothing', s => { find(s, 'amp.decay').maximum = 3 }, /means nothing/)
+const aim = (s, key) => s.targets.find(x => x.key === key)
+refuses('a source taken away', s => { s.sources = s.sources.filter(x => x.key !== 'press') }, /source press was there/)
+refuses('a target taken away', s => { s.targets = s.targets.filter(x => x.key !== 'voice.pan') }, /target voice\.pan was there/)
+refuses("a target's other unit", s => { aim(s, 'filter1.cutoff').unit = 'st' }, /was moved in oct/)
+refuses('a shallower depth', s => { aim(s, 'voice.pitch').most = 48 }, /may only grow/)
+refuses("a target's other end", s => { aim(s, 'filter1.cutoff').high = 24000 }, /stopped at 10 and 22000/)
+refuses('a target of no group', s => { aim(s, 'sub.level').key = 'subs.level' }, /of a group there is/)
+refuses('a source there twice', s => { s.sources.push({ key: 'press', name: 'Again' }) }, /there twice/)
 
 const grown = attempt(s => {
   find(s, 'amp.attack').max = 30
@@ -56,8 +64,11 @@ const grown = attempt(s => {
   s.params = s.params.filter(p => p.key !== 'amp.decay')
   s.retired.push({ id: 202, key: 'amp.decay' })
   s.params.push({ id: 205, key: 'amp.hold', name: 'Hold', kind: 'float', unit: 's', min: 0, max: 1, default: 0, curve: 'lin' })
+  aim(s, 'voice.pitch').most = 120
+  s.sources.unshift({ key: 'breath', name: 'Breath' })
 })
-ok(grown.status === 0 && /SYNTH_AMP_HOLD = 205/.test(grown.header) && !/SYNTH_AMP_DECAY/.test(grown.header) && /^202\tamp\.decay/m.test(grown.ids) && /^201\tamp\.attack\tfloat\t0\.001\t30\ts\t0\.005$/m.test(grown.ids),
-  'taken: a wider range, a choice more at the end, a new parameter, and one retired whose number is remembered')
+ok(grown.status === 0 && /SYNTH_AMP_HOLD = 205/.test(grown.header) && !/SYNTH_AMP_DECAY/.test(grown.header) && /^202\tamp\.decay/m.test(grown.ids) && /^201\tamp\.attack\tfloat\t0\.001\t30\ts\t0\.005$/m.test(grown.ids) &&
+  /^to\tvoice\.pitch\tst\t120\t-\t-$/m.test(grown.ids) && /^from\tbreath$/m.test(grown.ids),
+  'taken: a wider range, a choice more at the end, a new parameter, one retired whose number is remembered, a deeper route and a new source')
 if (grown.status) console.log(grown.stderr)
 process.exit(fails ? 1 : 0)

@@ -8,7 +8,8 @@
 #                                        beside a keyboard (and, on Linux, the Windows tool rolitap before them),
 #                                        threads, and the pack reader against the pages' own over made-up
 #                                        packs (whole, and damaged GLOW_FUZZ ways each: 60, on arm64 10), and the
-#                                        touch layouts and tunings, by themselves and on the engine
+#                                        touch layouts and tunings, by themselves and on the engine, and the pictures
+#                                        of the sounds
 #   sh apple/Core/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/test/run.sh arm64      the golden scripts and the pack reader built for arm64 Linux and run in qemu
@@ -217,6 +218,13 @@ if [ "$kind" != tsan ]; then
     # shellcheck disable=SC2086
     if $RUN "$out/$t" > "$out/$t.log" 2>&1; then cat "$out/$t.log"; else echo "FAIL $t"; cat "$out/$t.log"; fails=$((fails + 1)); fi
   done
+  # The pictures of the sounds, which the screens draw (glow_picture.c): every sound here, every sixth where it is slow.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/pictest" \
+    "$here/pictest.c" "$core/glow_picture.c" "$core/glowcore.c" "$core"/copies/*.c $LIBS
+  every=6; [ "$kind" = plain ] && every=1
+  # shellcheck disable=SC2086
+  $RUN "$out/pictest" $every || fails=$((fails + 1))
 fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then

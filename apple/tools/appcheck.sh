@@ -9,6 +9,7 @@ value() { plutil -extract "$1" raw -o - "$plist" 2>/dev/null || true; }
 plutil -lint -s "$app/PrivacyInfo.xcprivacy" || say "no privacy manifest, or a broken one (ITMS-91053)"
 [ -n "$(value CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName)$(value 'CFBundleIcons~ipad.CFBundlePrimaryIcon.CFBundleIconName')" ] || say "no icon named in Info.plist (ITMS-90713)"
 [ -f "$app/Assets.car" ] || say "no Assets.car: the icon is not in the app (ITMS-90022)"
+[ -n "$(value UILaunchScreen.UIColorName)" ] || say "no colour for the launch screen: the app opens on white"
 [ "$(value ITSAppUsesNonExemptEncryption)" = false ] || say "no answer on encryption: the build would wait for one by hand"
 [ -n "$(value CFBundleShortVersionString)" ] || say "no version"
 case "$(value CFBundleVersion)" in *'$('* | '') say "the build number was not filled in" ;; esac

@@ -130,12 +130,20 @@ public final class SynthAudioUnit: AUAudioUnit {
 
   /// The patch it plays. Set, the sound changes all at once, and the host and the screens hear of every parameter.
   public var patch: SynthPatch {
-    get { SynthPatch(name: patchName, values: engine.values) }
+    get { SynthPatch(name: patchName, values: engine.values, routes: engine.routes) }
     set {
       patchName = newValue.name
-      engine.values = newValue.values
+      engine.play(newValue)
       for p in SynthParam.all { tree.parameter(withAddress: AUParameterAddress(p.id))?.value = newValue.values[p.index] }
     }
+  }
+
+  /// A route by hand. The routes are part of the patch and no parameters: what a host can automate is the four macros. It is
+  /// told that something other than one parameter has changed, so that it knows its project is no longer as it was saved.
+  public func set(_ route: SynthRoute?, at place: Int) {
+    willChangeValue(forKey: "allParameterValues")
+    engine.set(route, at: place)
+    didChangeValue(forKey: "allParameterValues")
   }
 
   /// What a host keeps in its project: every Audio Unit's own part (the parameters by number), and our patch, which
