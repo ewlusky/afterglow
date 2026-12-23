@@ -1,9 +1,11 @@
-// The look's own tests (apple/Look, apple/App/Guide.swift): what is drawn and said, without a screen. Nothing of Apple's
-// here: the same tests run on Linux.
+// The look's own tests (apple/Look, apple/App/Guide.swift and Extras.swift): what is drawn, said and kept, without a screen.
+// Nothing of Apple's here: the same tests run on Linux.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import Foundation
 import XCTest
+import GlowCore
+import GlowKit
 @testable import Afterglow
 
 final class LookTests: XCTestCase {
@@ -176,11 +178,101 @@ final class LookTests: XCTestCase {
     for code in 0..<40 { XCTAssertFalse(moment { $0.said = (code: code, arg: 0x21) }.small.isEmpty, "message \(code)") }
   }
 
-  func testChordNames() {
-    let major = { (n: Int) in [0, 2, 4, 5, 7, 9, 11].contains(((n % 12) + 12) % 12) }
-    XCTAssertEqual(Guide.chord(60, name: "C", inScale: major), "C")
-    XCTAssertEqual(Guide.chord(62, name: "D", inScale: major), "Dm")
-    XCTAssertEqual(Guide.chord(71, name: "B", inScale: major), "B°")
+  /// A pad's chord by its name: the key's own, and one that is the same on every note.
+  func testChordNames() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    engine.set(GS_SCALE, 0, 0)                       // (C major)
+    func sign(_ note: Int) -> String? { ChordWay.third(note, track: 0, PlayerDials(reading: engine, track: 0), engine).map { ChordWay.sign($0) } }
+    XCTAssertEqual([60, 62, 67, 71].map { sign($0) }, ["", "m", "", "°"])
+    engine.set(GS_CH_TYPE, 0, 7)
+    XCTAssertEqual(sign(60), "sus4")
+    engine.set(GS_CH_TYPE, 0, 0)
+    engine.set(GS_CH_CPLX, 0, 0)
+    XCTAssertEqual(sign(60), "5")
+  }
+
+  /// Each page says what a finger does there, in two lines that have room; a loop being laid is told everywhere.
+  func testEveryPageHasItsLine() {
+    for page in [DeskPage.pads, .chords, .arp, .effects] {
+      for (chords, arp, connected, left) in [(false, false, false, false), (true, true, false, true), (true, true, true, false)] {
+        let l = moment {
+          $0.page = page
+          $0.key = "B♭ minor pentatonic"
+          ($0.chords, $0.arp, $0.connected, $0.left) = (chords, arp, connected, left)
+        }
+        let rows = [l.big].compactMap { $0 } + l.small.split(separator: "\n").map(String.init)
+        XCTAssertLessThanOrEqual(rows.count, 2, "\(page)")
+        for r in rows { XCTAssertTrue(!r.isEmpty && r.count < 66, r) }
+        XCTAssertFalse(rows.isEmpty)
+      }
+      let taking = moment {
+        $0.page = page
+        $0.transport.recording = 0
+        $0.transport.loops[0].state = .rec
+      }
+      XCTAssertEqual(taking.tone, .records)
+    }
+    XCTAssertTrue(moment { ($0.page, $0.twin) = (.effects, "Wobble") }.small.contains("Wobble"))
+    XCTAssertEqual(moment { ($0.page, $0.said) = (.effects, (21, 1)) }.tone, .teaches, "the phrase a finger started is no news")
+  }
+
+  // MARK: what the song does not keep
+
+  private func render(_ engine: GlowEngine, _ frames: Int = 4800) {
+    var l = [Float](repeating: 0, count: frames), r = l
+    glow_render(engine.raw, &l, &r, Int32(frames), 0)
+  }
+
+  /// A new launch: chords, arp and effects are as they were left, and what the song keeps is the song's.
+  func testChordsArpAndEffectsAreKept() throws {
+    let name = "look-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    let first = try XCTUnwrap(GlowEngine()), new = Extras.begin(first, store)
+    XCTAssertEqual(new.cards.map { $0.kind }, Effects.first)
+    XCTAssertEqual(Set(new.cards.map { Effects.family($0.kind, first) }).count, 4, "all four can be heard at once")
+
+    var was = new
+    for t in 0..<4 {
+      (was.tracks[t].shape, was.tracks[t].strum, was.tracks[t].bass, was.tracks[t].rhythm, was.tracks[t].busy) = (t + 1, 30, true, t + 2, 80)
+      (was.tracks[t].chords, was.tracks[t].arp, was.tracks[t].knobs) = (true, true, [0.25, 0.25, 0.25])
+    }
+    was.cards[1] = EffectDial(kind: 5, x: 0.25, y: 0.75, z: 0.125, stays: true)
+    was.keep(in: store)
+    let second = try XCTUnwrap(GlowEngine())
+    second.set(GS_CH_ON, 2, 1)                       // (what the song put there)
+    second.set(GS_MACRO, 1 | 2 << 2, 0.75)
+    let back = Extras.begin(second, store)
+    render(second)
+    XCTAssertEqual(back, Extras(reading: second))
+    XCTAssertEqual(back.cards, was.cards)
+    for t in 0..<4 {
+      var want = was.tracks[t]
+      (want.chords, want.arp, want.knobs) = (t == 2, false, [0.5, 0.5, t == 1 ? 0.75 : 0.5])
+      XCTAssertEqual(back.tracks[t], want, "\(t)")
+    }
+    store.set(Data("{\"tracks\":[]}".utf8), forKey: "afterglow.extras.v1")
+    XCTAssertNil(Extras.kept(in: store), "what makes no sense is left")
+  }
+
+  /// The rings know where the arp is only while it plays.
+  func testTheRingsFollowTheArp() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    engine.select(track: 1)
+    engine.set(GS_ARP_ON, 1, 1)
+    render(engine)
+    _ = engine.snapshot()
+    XCTAssertEqual(engine.arpSteps(track: 1), [])
+    engine.midi(.screen, pad: true, 0x91, 60, 100)
+    var seen: Set<Int> = []
+    for _ in 0..<24 {
+      render(engine)
+      _ = engine.snapshot()
+      let at = engine.arpSteps(track: 1)
+      XCTAssertEqual(at.count, 3)
+      if let k = at.first { seen.insert(k) }
+      XCTAssertEqual(engine.arpSteps(track: 2), [])
+    }
+    XCTAssertGreaterThan(seen.count, 3)
   }
 
   // MARK: pads

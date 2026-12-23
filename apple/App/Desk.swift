@@ -19,6 +19,17 @@ final class Desk: ObservableObject {
   /// Something is heard: the light in the faders moves.
   @Published fileprivate(set) var sounds = false
 
+  /// What stands where the pads are.
+  @Published var page = DeskPage.pads { didSet { if page != oldValue { left(oldValue) } } }
+  /// Every instrument's chords and arp, and the four effects, as the engine has them.
+  @Published fileprivate(set) var extras = Extras()
+  /// The effect in front, those a finger is on, and what each makes of the instrument in front, measured.
+  @Published var card = 2
+  @Published fileprivate(set) var touched: Set<Int> = []
+  @Published fileprivate(set) var answers: [SoundPictures.Answer] = []
+  /// The notes of the instrument in front that sound, while the wheel is up.
+  @Published fileprivate(set) var notes: [Int] = []
+
   let pictures = SoundPictures()
   /// What each instrument plays now and has played round its loop (Look/FaceLife.swift), stepped by the strip.
   fileprivate(set) var faces = [FaceLife](repeating: FaceLife(), count: Afterglow.tracks)
@@ -31,6 +42,15 @@ final class Desk: ObservableObject {
   weak var strip: StripSurface?
   weak var tiles: TileSurface?
   weak var answer: AnswerSurface?
+  weak var rings: ArpSurface?
+
+  // what fingers hold on the wheel and on the rings
+  fileprivate var struck = Strikes()
+  // the phrase was started so that an effect is heard on something
+  fileprivate var started = false
+  fileprivate var kept: DispatchWorkItem?
+  fileprivate var measured = 0
+  fileprivate var later: DispatchWorkItem?
 
   private var watching: Set<AnyCancellable> = []
   private var showLine: Line?
@@ -55,7 +75,10 @@ final class Desk: ObservableObject {
     app.onRelease = { [weak self] in
       self?.stopShowing()
       self?.pads?.releaseAll()
+      self?.letGo()
     }
+    if let engine = app.engine { extras = Extras.begin(engine, .standard) }
+    NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.rest() }.store(in: &watching)
     // (@Published tells before it changes: the words are made a moment later, once for all that changed together)
     app.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.speak() }.store(in: &watching)
     pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.strip?.wake() }.store(in: &watching)
@@ -75,15 +98,23 @@ final class Desk: ObservableObject {
     guard let app = app else { return }
     strip?.wake()
     tiles?.wake()
+    rings?.wake()
+    read(app)
     var m = Guide.Moment()
+    m.page = app.showMixer ? .pads : page
     m.transport = app.transport
     m.selected = app.song.selected
     m.names = names(app)
     let look = app.looks[app.song.selected], tr = app.song.tracks[app.song.selected]
     m.isKit = look.isKit
     m.home = Said.key(app.keyNames[app.song.key])
+    m.key = TopBar.key(app)
     m.chords = tr.chords
     m.arp = tr.arp
+    m.single = single(app)
+    m.connected = !app.sources.isEmpty
+    m.left = extras.cards[card].stays
+    m.twin = twin(card).map { effect($0) }
     if let toast = app.toast {
       let s = app.live.snap
       if said?.id != toast.id { said = toast.text == Say.text(code: s.say, arg: s.sayArg) ? (toast.id, s.say, s.sayArg) : nil }
@@ -138,8 +169,9 @@ final class Desk: ObservableObject {
       if app.grid.kit {
         let i = app.grid.notes.firstIndex(of: last)
         s = i.map { $0 < app.grid.labels.count ? Said.name(app.grid.labels[$0]) : "" } ?? ""
-      } else if app.song.tracks[app.song.selected].chords, let engine = app.engine {
-        s = Guide.chord(last, name: name(last)) { engine.inScale(note: $0) }
+      } else if app.song.tracks[app.song.selected].chords, let engine = app.engine, !single(app) {
+        let t = app.song.selected
+        s = name(last) + (ChordWay.third(last, track: t, extras.tracks[t], engine).map { ChordWay.sign($0) } ?? "")
       } else if notes.count > 1 {
         s = notes.suffix(4).map(name).joined(separator: " ")
       } else {
@@ -214,6 +246,205 @@ final class Desk: ObservableObject {
     let homes = app.grid.notes.indices.filter { app.grid.notes[$0] >= 0 && (app.engine?.isRoot(note: app.grid.notes[$0]) ?? false) }
     func far(_ i: Int) -> Double { hypot(Double(i % n) - c, Double(i / n) - c) }
     return homes.min { far($0) < far($1) } ?? (n * n) / 2
+  }
+}
+
+// MARK: chords, the arp and the effects
+extension Desk {
+  /// The engine has them: what a screen shows is always read from it.
+  fileprivate func read(_ app: Afterglow) {
+    guard let engine = app.engine else { return }
+    let now = Extras(reading: engine)
+    if now != extras { extras = now }
+  }
+
+  private func keepSoon() {
+    kept?.cancel()
+    let w = DispatchWorkItem { [weak self] in self?.extras.keep(in: .standard) }
+    kept = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+  }
+
+  /// The app leaves the screen: what was turned a moment ago is kept now, and nothing a finger started stays.
+  fileprivate func rest() {
+    kept?.cancel()
+    if app?.engine != nil { extras.keep(in: .standard) }
+    letGo()
+    for i in touched { touch(card: i, nil) }
+  }
+
+  /// Another page: nothing the last one started plays on.
+  fileprivate func left(_ old: DeskPage) {
+    stopShowing()
+    letGo()
+    for i in touched { touch(card: i, nil) }
+    if started, old == .effects, app?.transport.phrase ?? false { app?.phrase(false) }
+    started = false
+    if !notes.isEmpty { notes = [] }
+    speak()
+  }
+
+  /// The instrument in front plays its chords or its arp another way. (Whether they are on is the song's: App/Model.swift.)
+  func turn(_ change: (inout PlayerDials) -> Void) {
+    guard let app = app, let engine = app.engine else { return }
+    let t = app.song.selected, old = extras.tracks[t]
+    var d = old
+    change(&d)
+    d.song(from: old)
+    guard d != old else { return }
+    d.put(on: engine, track: t, over: old)
+    read(app)
+    keepSoon()
+    speak()
+  }
+
+  /// No chord is heard from the instrument in front: its sound plays one note at a time, and no arp plays them in turn.
+  func single(_ app: Afterglow) -> Bool {
+    let t = app.song.selected
+    guard let engine = app.engine, !app.song.tracks[t].arp, !app.looks[t].loading else { return false }
+    return engine.soundIsMono(Int(engine.get(GS_SOUND, t)))
+  }
+
+  // the wheel and the rings
+
+  func wheel(_ app: Afterglow) -> ChordWheel {
+    let key = app.song.key
+    return ChordWheel(key: key, scale: app.engine.map { engine in (0..<12).filter { engine.inScale(note: 60 + key + $0) } } ?? [])
+  }
+
+  /// How a chord of the wheel is played now.
+  func way(_ spot: ChordWheel.Spot) -> ChordWay {
+    guard let app = app, let engine = app.engine else { return .cannot }
+    let t = app.song.selected
+    return ChordWay.of(spot.kind, root: spot.root, track: t, extras.tracks[t], laying: app.transport.recording == t, engine)
+  }
+
+  /// A chord of the wheel goes down or comes up.
+  func chord(_ spot: ChordWheel.Spot, on: Bool) {
+    guard on else { return lift(100 + spot.id) }
+    guard let app = app, let engine = app.engine else { return }
+    if app.transport.phrase { app.phrase(false) }
+    let t = app.song.selected
+    way(spot).play(spot, on: engine, track: t, extras.tracks[t]) { notes in
+      struck.down(100 + spot.id, notes, track: t, press: 45, velocity: 88) { a, b, c, _ in app.screen(a, b, c) }
+    }
+  }
+
+  /// A finger on the rings holds the key's home chord.
+  func ring(on: Bool) {
+    guard let app = app, let home = wheel(app).spots.first(where: { $0.home }) else { return }
+    chord(home, on: on)
+  }
+
+  private func lift(_ finger: Int) { struck.up(finger) { [weak app] a, b, c, _ in app?.screen(a, b, c) } }
+  fileprivate func letGo() { struck.allUp { [weak app] a, b, c, _ in app?.screen(a, b, c) } }
+
+  // the effects
+
+  /// An effect's name.
+  func effect(_ i: Int) -> String { app?.engine.map { Said.name(Effects.name(extras.cards[i].kind, $0)) } ?? "" }
+
+  /// Another card's effect of the same family: they share their place in the engine, and the one touched last is heard.
+  func twin(_ i: Int) -> Int? {
+    guard let engine = app?.engine else { return nil }
+    return extras.cards.indices.first { $0 != i && Effects.shares(extras.cards[$0].kind, extras.cards[i].kind, engine) }
+  }
+
+  private func turnCards(_ change: (inout [EffectDial]) -> Void) {
+    guard let app = app, let engine = app.engine else { return }
+    let old = extras
+    var new = old
+    change(&new.cards)
+    guard new != old else { return }
+    new.put(on: engine, over: old)
+    read(app)
+    keepSoon()
+    speak()
+  }
+
+  /// The third knob, which no finger on the field turns.
+  func turn(card i: Int, third v: Double) { turnCards { $0[i].z = v } }
+
+  /// An effect is left on, or only there for a finger again.
+  func leave(card i: Int, on: Bool) {
+    guard let engine = app?.engine else { return }
+    turnCards { $0.leave(i, on: on) { Effects.shares($0, $1, engine) } }
+  }
+
+  /// Another effect onto a card, with the knobs it comes with.
+  func change(card i: Int, to kind: Int) {
+    guard let app = app, let engine = app.engine else { return }
+    touch(card: i, nil)
+    engine.set(GS_FX_KIND, i, Float(kind))
+    read(app)
+    if extras.cards[i].stays { leave(card: i, on: true) }
+    keepSoon()
+    speak()
+  }
+
+  /// The next effect that is on no card, or the one before.
+  func step(card i: Int, _ d: Int) {
+    let n = Effects.count, there = extras.cards.map { $0.kind }
+    var k = there[i]
+    repeat { k = ((k + d) % n + n) % n } while there.contains(k) && k != there[i]
+    change(card: i, to: k)
+  }
+
+  /// A finger on an effect's field: its two knobs, and it is on while the finger is there.
+  func touch(card i: Int, _ at: (x: Double, y: Double)?) {
+    guard let engine = app?.engine else { return }
+    if let k = at {
+      turnCards {
+        $0[i].x = k.x
+        $0[i].y = k.y
+      }
+      if !touched.contains(i) {
+        touched.insert(i)
+        engine.post(.screen, 9, i, 1)
+        something()
+      }
+    } else if touched.remove(i) != nil {
+      engine.post(.screen, 9, i, 0)
+    }
+    strip?.wake()
+  }
+
+  /// An effect is heard on something: where nothing sounds and nobody else can play, the loops start, or with none of
+  /// them the sound's own phrase.
+  private func something() {
+    guard let app = app, app.sources.isEmpty, !sounds else { return }
+    let tp = app.transport
+    guard tp.recording < 0, !tp.running, !tp.phrase, tp.count == 0 else { return }
+    app.play()
+    started = true
+  }
+
+  /// All that the effects' pictures depend on.
+  struct Of: Equatable {
+    var key: SoundKey
+    var knobs: [Double]
+    var effects: [SoundPictures.Effect]
+  }
+  func of(_ app: Afterglow) -> Of {
+    Of(key: StripSurface.key(app, app.song.selected), knobs: app.song.tracks[app.song.selected].macros,
+       effects: extras.cards.map { SoundPictures.Effect(kind: $0.kind, x: $0.x, y: $0.y, z: $0.z) })
+  }
+
+  /// What each effect makes of the instrument in front, a moment after the last change.
+  func measure(_ of: Of) {
+    later?.cancel()
+    let w = DispatchWorkItem { [weak self] in
+      guard let self = self, let app = self.app else { return }
+      self.measured += 1
+      let my = self.measured, mine = app.song.tracks[app.song.selected].mine.flatMap { id in app.mySounds.first { $0.id == id } }
+      self.pictures.made(of: of.key, mine: mine, knobs: of.knobs, by: of.effects) { [weak self] got in
+        guard let self = self, self.measured == my, !got.isEmpty else { return }
+        self.answers = got
+        self.strip?.wake()
+      }
+    }
+    later = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: w)
   }
 }
 
@@ -294,6 +525,12 @@ final class StripSurface: LightSurface {
     var dots: [SoundPicture.Dot] = []
   }
   private var dressed = [Dressed](repeating: Dressed(), count: Afterglow.tracks)
+  /// The effects' faces, on their page: a sound without each and with it; and how far each is lit.
+  private var made: [SoundPictures.Answer] = []
+  private var madeRings = 0
+  private var before: [[SoundPicture.Dot]] = []
+  private var after: [[SoundPicture.Dot]] = []
+  private var lit = [Double](repeating: 0, count: Extras.cards)
   /// How far the take is, between two pictures of the engine.
   private var take = TakeClock()
   /// Seconds since a loop was made: the empty places ask for the next one.
@@ -315,6 +552,7 @@ final class StripSurface: LightSurface {
     guard let desk = desk, let app = desk.app else { return true }
     let snap = app.live.snap, column = Double(bounds.width) / Double(Afterglow.tracks), y = disc / 2 + 5, k = disc / 86
     var still = true
+    let effects = desk.page == .effects && !app.showMixer
     let laid = take.laid(records: snap.loops.contains { $0.state == .rec }, bar: snap.bar, clock: now, tempo: Double(app.song.tempo))
     var states = desk.states
     asked += dt
@@ -331,14 +569,43 @@ final class StripSurface: LightSurface {
       let s = desk.step(t, n, dt: dt, clock: now, asked: asked)
       if s.closed { asked = 0 }
       if !s.still { still = false }
-      desk.faces[t].draw(dressed[t].dots, in: &list, x: column * (Double(t) + 0.5), y: y, radius: 39.6 * k, ink: Ink.track(t), muted: n.muted, calm: n.calm)
+      if !effects { desk.faces[t].draw(dressed[t].dots, in: &list, x: column * (Double(t) + 0.5), y: y, radius: 39.6 * k, ink: Ink.track(t), muted: n.muted, calm: n.calm) }
       states[t] = Guide.state(loop, running: snap.running, bar: Int(loop.pos * Double(loop.bars)) + 1, muted: n.muted, loading: app.looks[t].loading)
     }
+    if effects, !drawEffects(desk, column: column, y: y, radius: 38.5 * k, dt: dt) { still = false }
     if states != desk.states { desk.states = states }
+    if desk.page == .chords {
+      let now = Set(snap.voices.filter { $0.track == app.song.selected && $0.amp > 0.01 }.map { $0.note }).sorted()
+      if now != desk.notes { desk.notes = now }
+    }
     let heard = snap.peak.contains { $0 > 0.0004 }
     if heard != desk.sounds { desk.sounds = heard }
     if heard { still = false }
     if !still { desk.tiles?.wake() }
+    return still
+  }
+
+  /// Each effect over its tab: the sound it was measured on, and in white what it adds. -> true: nothing in them moves.
+  private func drawEffects(_ desk: Desk, column: Double, y: Double, radius: Double, dt: Double) -> Bool {
+    let rings = SoundPicture.rings(radius: radius)
+    if made != desk.answers || rings != madeRings {
+      made = desk.answers
+      madeRings = rings
+      before = made.map { $0.before.dots(rings: rings) }
+      after = made.map { $0.after.dots(rings: rings) }
+    }
+    var still = true
+    for i in 0..<Extras.cards {
+      let want = desk.touched.contains(i) || desk.extras.cards[i].stays ? 1.0 : 0.0
+      lit[i] += (want - lit[i]) * (1 - pow(0.75, dt * 60))
+      if abs(lit[i] - want) < 0.01 { lit[i] = want } else { still = false }
+      let x = column * (Double(i) + 0.5)
+      if i < before.count {
+        PictureLight.changed(before[i], to: after[i], in: &list, x: x, y: y, radius: radius, ink: .bone, strength: 0.42 + 0.58 * lit[i])
+      } else {
+        list.dot(x, y, 2, Ink.bone.faint)
+      }
+    }
     return still
   }
 

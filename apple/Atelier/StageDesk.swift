@@ -57,13 +57,8 @@ final class StageDesk: ObservableObject {
   private var showTimer: CADisplayLink?
   private var showAt = 0.0
   private var hit = -1
-  /// What fingers hold on the app's own pads and on the wheel, by finger: it is let go on the player it was struck on,
-  /// whoever stands in front by then.
-  private struct Held {
-    let track: Int
-    var notes: [(channel: Int, note: Int)] = []
-  }
-  private var held: [Int: Held] = [:]
+  /// What fingers hold on the app's own pads and on the wheel.
+  private var held = Strikes()
   /// The layout a person gave the pads for a sound, by the sound; and which sound each player had when it was last looked.
   private var laidOut = UserDefaults.standard.dictionary(forKey: StageDesk.layoutsKept) as? [String: Int] ?? [:]
   private var layoutOf = [String?](repeating: nil, count: GlowStage.tracks)
@@ -99,10 +94,10 @@ final class StageDesk: ObservableObject {
   private func begin(_ p: GlowStage.Picture) {
     guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
     if var was = Dials.kept(in: .standard) {
-      for i in 0..<Dials.cards where was.slots[i].stays { was.leave(i, on: true) { Effects.shares($0, $1, engine) } }
+      for i in 0..<Dials.cards where was.slots[i].stays { was.slots.leave(i, on: true) { Effects.shares($0, $1, engine) } }
       was.put(on: engine)
     } else {
-      for (i, kind) in Dials.first.enumerated() { engine.set(GS_FX_KIND, i, Float(kind)) }
+      for (i, kind) in Effects.first.enumerated() { engine.set(GS_FX_KIND, i, Float(kind)) }
     }
     dials = Dials(reading: engine)
     front = 1
@@ -197,7 +192,7 @@ final class StageDesk: ObservableObject {
   /// An effect is left on, or only there for a finger again.
   func leave(card: Int, on: Bool) {
     guard let engine = model?.engine else { return }
-    turn { $0.leave(card, on: on) { Effects.shares($0, $1, engine) } }
+    turn { $0.slots.leave(card, on: on) { Effects.shares($0, $1, engine) } }
   }
 
   /// A finger on an effect's field: its two knobs, and it is on while the finger is there.
@@ -445,33 +440,16 @@ final class StageDesk: ObservableObject {
     strike(finger, [n.note], press: 50, velocity: 92)
   }
 
-  /// Notes for the player in front, each on a channel of its own as MPE has it, held until the finger lifts.
+  /// Notes for the player in front, held until the finger lifts.
   private func strike(_ finger: Int, _ notes: [Int], press: Int, velocity: Int) {
-    lift(finger)
-    let t = front
-    var h = Held(track: t), free = Set(1...14)
-    for o in held.values where o.track == t { for n in o.notes { free.remove(n.channel) } }
-    for n in notes where n >= 0 && n < 128 {
-      guard let ch = free.min() else { break }
-      free.remove(ch)
-      h.notes.append((ch, n))
-      send(0xE0 | ch, 0, 64, track: t)
-      send(0xB0 | ch, 74, 64, track: t)
-      send(0xD0 | ch, press, 0, track: t)
-      send(0x90 | ch, n, velocity, track: t)
-    }
-    held[finger] = h
+    held.down(finger, notes, track: front, press: press, velocity: velocity) { send($0, $1, $2, track: $3) }
   }
-
-  private func lift(_ finger: Int) {
-    guard let h = held.removeValue(forKey: finger) else { return }
-    for n in h.notes { send(0x80 | n.channel, n.note, 64, track: h.track) }
-  }
+  private func lift(_ finger: Int) { held.up(finger) { send($0, $1, $2, track: $3) } }
 
   /// Nothing the app's own pads, wheel or finger started sounds on.
   private func letGo() {
     stopTrying()
-    for finger in Array(held.keys) { lift(finger) }
+    held.allUp { send($0, $1, $2, track: $3) }
   }
 
   /// A touch, played as its picture was measured.
@@ -494,23 +472,13 @@ final class StageDesk: ObservableObject {
     let finger = 100 + spot.id
     guard on else { return lift(finger) }
     guard let engine = model?.engine else { return }
-    let t = front, now = dials.tracks[t], note = ChordWheel.note(spot.root, from: 48), way = self.way(spot)
-    // (what is set and the notes reach the sound in the order they are given)
-    switch way {
-    case .cannot: return
-    case .notes: return strike(finger, spot.kind.notes.map { note + $0 }, press: 45, velocity: 88)
-    case .own: break
-    case .set(let type, let shape):
-      engine.set(GS_CH_TYPE, t, Float(type))
-      engine.set(GS_CH_CPLX, t, Float(shape))
-    }
-    engine.set(GS_CH_ON, t, 1)
-    strike(finger, [note], press: 45, velocity: 88)
-    engine.set(GS_CH_ON, t, now.chords ? 1 : 0)
-    if way != .own {
-      engine.set(GS_CH_TYPE, t, Float(now.type))
-      engine.set(GS_CH_CPLX, t, Float(now.shape))
-    }
+    way(spot).play(spot, on: engine, track: front, dials.tracks[front]) { strike(finger, $0, press: 45, velocity: 88) }
+  }
+
+  /// The steps the arp of the player in front is at.
+  func arpAt() -> [Int] {
+    guard let live = model?.live.now, front < live.arps.count else { return [] }
+    return live.arps[front]
   }
 
   // MARK: "Show me"

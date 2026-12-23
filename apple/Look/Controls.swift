@@ -1,5 +1,5 @@
-// The look of both apps – buttons SwiftUI has not: one that is held, one that repeats while it is held, and places that many
-// fingers hold at once.
+// The look of both apps – buttons SwiftUI has not: one that is held, one that repeats while it is held, one that means one
+// thing for a tap and another when it is held, and places that many fingers hold at once.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -72,6 +72,63 @@ struct RepeatButton<Label: View>: View {
   private func stop() {
     timer?.invalidate()
     timer = nil
+  }
+}
+
+/// A button with two meanings: a tap opens what it names, half a second on it switches that on or off.
+struct TapOrHold<Label: View>: View {
+  let tap: () -> Void
+  let hold: () -> Void
+  @ViewBuilder let label: (Bool) -> Label
+  @Environment(\.isEnabled) private var enabled
+  @State private var waits: DispatchWorkItem?
+  @State private var down = false
+  @State private var held = 0
+  @GestureState private var touching = false
+
+  var body: some View {
+    label(down)
+      .contentShape(Rectangle())
+      .gesture(
+        DragGesture(minimumDistance: 0)
+          .updating($touching) { _, state, _ in state = true }
+          .onChanged { v in
+            if hypot(v.translation.width, v.translation.height) > 24 { return leave() }
+            guard !down, waits == nil, enabled else { return }
+            down = true
+            let w = DispatchWorkItem {
+              guard down else { return }
+              down = false
+              held += 1
+              hold()
+            }
+            waits = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+          }
+          .onEnded { _ in
+            let was = down
+            up()
+            if was { tap() }
+          },
+        including: enabled ? .all : .none
+      )
+      // (a touch that iOS takes away ends no gesture)
+      .onChange(of: touching) { _, now in if !now { up() } }
+      .sensoryFeedback(.impact, trigger: held)
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction { tap() }
+  }
+
+  /// The finger went off it: it means neither, until the next touch.
+  private func leave() {
+    waits?.cancel()
+    down = false
+  }
+  private func up() {
+    waits?.cancel()
+    waits = nil
+    down = false
   }
 }
 

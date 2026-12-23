@@ -33,7 +33,7 @@ jobs:
         run: |
           rc=0
           shoot() { sh apple/tools/shots.sh Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "$@" || rc=1; }
-          SHOTS_WAIT=13 SHOTS_LIMIT=900 shoot "iPhone 18 Pro Max" grid take band loops sounds touch song kit instruments
-          SHOTS_WAIT=13 SHOTS_LIMIT=480 shoot "iPhone SE (3rd generation)" band loops touch
-          SHOTS_WAIT=13 SHOTS_LIMIT=480 shoot "iPad mini (A17 Pro)" band loops
+          SHOTS_WAIT=13 SHOTS_LIMIT=1080 shoot "iPhone 18 Pro Max" grid take band loops chords arp effects sounds touch song kit instruments
+          SHOTS_WAIT=13 SHOTS_LIMIT=480 shoot "iPhone SE (3rd generation)" band loops chords arp effects touch
+          SHOTS_WAIT=13 SHOTS_LIMIT=480 shoot "iPad mini (A17 Pro)" band effects
           exit $rc

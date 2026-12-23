@@ -185,6 +185,13 @@ public final class GlowEngine {
     return got != 0 ? picture : nil
   }
 
+  /// The steps the three layers of a track's arp are at, by the newest picture that was asked for (`snapshot`); empty: it
+  /// does not play.
+  public func arpSteps(track t: Int) -> [Int] {
+    guard t >= 0, t < 4, Int(picture[12]) >> t & 1 != 0 else { return [] }
+    return (0..<3).map { Int(picture[16 + (t * 3 + $0) * 8 + 6]) }
+  }
+
   public var stats: glow_stats {
     var s = glow_stats()
     glow_stats_read(raw, &s)

@@ -68,8 +68,11 @@ struct Chip: ButtonStyle {
   var padding: CGFloat = 12
   @Environment(\.isEnabled) private var enabled
 
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
+  func makeBody(configuration: Configuration) -> some View { face(configuration.label, pressed: configuration.isPressed, enabled: enabled) }
+
+  /// The same look for what is no Button.
+  func face<Words: View>(_ words: Words, pressed: Bool, enabled: Bool) -> some View {
+    words
       .font(.look(size))
       .lineLimit(1)
       .minimumScaleFactor(0.75)
@@ -77,21 +80,41 @@ struct Chip: ButtonStyle {
       .padding(.horizontal, padding)
       .frame(maxWidth: wide ? .infinity : nil, minHeight: height, maxHeight: height)
       .background(RoundedRectangle(cornerRadius: round, style: .continuous).fill((on ? lit : fill).color))
-      .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.7 : 1)
+      .opacity(!enabled ? 0.42 : pressed ? 0.7 : 1)
       .contentShape(Rectangle())
       .animation(.easeOut(duration: 0.12), value: on)
   }
 }
 
+/// A wave, once up and once down: the effects.
+struct Wave: Shape {
+  func path(in r: CGRect) -> Path {
+    var p = Path()
+    for i in 0...32 {
+      let u = CGFloat(i) / 32, at = CGPoint(x: r.minX + u * r.width, y: r.midY - r.height / 2 * sin(u * 2.5 * 2 * .pi / 2 + 0.2))
+      if i == 0 { p.move(to: at) } else { p.addLine(to: at) }
+    }
+    return p
+  }
+}
+
 /// A picture with a word under it: the bar at the foot of a screen.
 struct FootButton: View {
+  /// A symbol of the system's; "wave" is our own (Wave).
   let icon: String
   let word: String
   let act: () -> Void
   var body: some View {
     Button(action: act) {
       VStack(spacing: 6) {
-        Image(systemName: icon).font(.system(size: 22, weight: .semibold)).frame(height: 28)
+        Group {
+          if icon == "wave" {
+            Wave().stroke(Ink.cream.color, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)).frame(width: 23, height: 15)
+          } else {
+            Image(systemName: icon).font(.system(size: 22, weight: .semibold))
+          }
+        }
+        .frame(height: 28)
         Text(word).font(.look(13)).lineLimit(1).minimumScaleFactor(0.8)
       }
       .foregroundColor(Ink.cream.color)

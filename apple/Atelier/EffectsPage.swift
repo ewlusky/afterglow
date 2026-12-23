@@ -111,7 +111,7 @@ private struct EffectCard: View {
       // (two of one family share their place in the engine: the one touched last is heard)
       let twin = desk.dials.slots.indices.first { $0 != index && Effects.shares(desk.dials.slots[$0].kind, s.kind, engine) }
       VStack(alignment: .leading, spacing: 0) {
-        FieldHost(card: index, knobs: (s.x, s.y), stays: s.stays, answer: answer)
+        FieldHost(dial: s, answer: answer) { [weak desk] at in desk?.touch(card: index, at) }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .accessibilityLabel("\(Said.name(Effects.name(s.kind, engine))): touch to hear it")
         VStack(alignment: .leading, spacing: 0) {
@@ -166,25 +166,5 @@ private struct EffectCard: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
-  }
-}
-
-private struct FieldHost: UIViewRepresentable {
-  @EnvironmentObject private var desk: StageDesk
-  let card: Int
-  let knobs: (x: Double, y: Double)
-  let stays: Bool
-  let answer: SoundPictures.Answer?
-
-  func makeUIView(context: Context) -> FieldSurface {
-    let v = FieldSurface(), i = card
-    v.touched = { [weak desk] at in desk?.touch(card: i, at) }
-    return v
-  }
-
-  func updateUIView(_ v: FieldSurface, context: Context) {
-    v.knobs = knobs
-    v.stays = stays
-    v.answer = answer
   }
 }

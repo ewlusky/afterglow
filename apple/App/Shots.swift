@@ -10,7 +10,8 @@ enum Shots {
   static var asked: String? { ProcessInfo.processInfo.environment["AFTERGLOW_SHOT"] }
 
   /// `song` and `touch` open those pages. `band` lays three loops and plays over them; `loops` shows them on their
-  /// page; `take` is in the middle of laying the third.
+  /// page; `chords`, `arp` and `effects` are those pages over the same three loops, with a finger down; `take` is in the
+  /// middle of laying the third.
   static func pose(_ app: Afterglow, _ desk: Desk, song: @escaping () -> Void, touch: @escaping () -> Void) {
     guard let what = asked else { return }
     switch what {
@@ -19,7 +20,7 @@ enum Shots {
       pick(app, 0, "BRASS SWELL")
       after(0.6, touch)
       after(4.9) { desk.play(.press) }
-    case "band", "loops", "take":
+    case "band", "loops", "take", "chords", "arp", "effects":
       band(app, desk, what)
     default: break
     }
@@ -77,7 +78,24 @@ enum Shots {
     let done = 0.8 + 100 * sixteenth
     if what == "take" { return }
     after(done) {
-      if what == "loops" { app.showMixer = true } else {
+      switch what {
+      case "loops": app.showMixer = true
+      case "chords":
+        app.select(3)
+        app.toggleChords()
+        desk.page = .chords
+        after(0.8) { if let s = desk.wheel(app).spots.first(where: { $0.fits && !$0.home && $0.kind == .major }) { desk.chord(s, on: true) } }
+      case "arp":
+        app.select(3)
+        app.toggleArp()
+        desk.page = .arp
+        after(0.8) { desk.ring(on: true) }
+      case "effects":
+        app.select(1)
+        desk.page = .effects
+        desk.leave(card: 3, on: true)
+        after(0.8) { desk.touch(card: desk.card, (x: 0.22, y: 0.74)) }
+      default:
         app.select(1)
         desk.show()
       }

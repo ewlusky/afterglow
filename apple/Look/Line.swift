@@ -6,7 +6,8 @@
 import Foundation
 
 struct Line: Equatable {
-  enum Tone { case plain, strong, records }
+  /// `teaches`: the first line is no larger than the second one, only whiter.
+  enum Tone { case plain, strong, records, teaches }
   /// What is happening, large; nil: nothing is, and only the quiet words show.
   var big: String?
   var small: String

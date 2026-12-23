@@ -231,11 +231,11 @@ final class DeskTests: XCTestCase {
     var d = Dials()
     func shares(_ a: Int, _ b: Int) -> Bool { a / 4 == b / 4 }
     for (i, k) in [1, 2, 9, 13].enumerated() { d.slots[i].kind = k }
-    for i in 0..<4 { d.leave(i, on: true, shares: shares) }
+    for i in 0..<4 { d.slots.leave(i, on: true, shares: shares) }
     XCTAssertEqual(d.slots.map { $0.stays }, [false, true, true, true])
-    d.leave(0, on: true, shares: shares)
+    d.slots.leave(0, on: true, shares: shares)
     XCTAssertEqual(d.slots.map { $0.stays }, [true, false, true, true])
-    d.leave(0, on: false, shares: shares)
+    d.slots.leave(0, on: false, shares: shares)
     XCTAssertEqual(d.slots.map { $0.stays }, [false, false, true, true])
   }
 
@@ -262,7 +262,7 @@ final class DeskTests: XCTestCase {
       d.tracks[t] = Dials.Track(knobs: [0.25, 0.75, 0.125 * Double(t + 1)], chords: t % 2 == 0, type: t + 1, shape: 2, strum: 10 * t - 20, bass: t == 1, voicing: 2, slide: 30,
                                 arp: t == 3, rhythm: t + 3, order: 2, busy: 75, octaves: 2, stays: t == 2)
     }
-    for i in d.slots.indices { d.slots[i] = Dials.Card(kind: Dials.first[i], x: 0.25 * Double(i), y: 0.75, z: 0.625, stays: i == 2) }
+    for i in d.slots.indices { d.slots[i] = Dials.Card(kind: Effects.first[i], x: 0.25 * Double(i), y: 0.75, z: 0.625, stays: i == 2) }
     (d.key, d.scale, d.volume, d.tone, d.space, d.tempo, d.click) = (9, 3, 0.75, 0.25, 0.875, 132, 2)
     return d
   }
@@ -309,7 +309,7 @@ final class DeskTests: XCTestCase {
   /// The four effects a new stage starts with can all be heard at once.
   func testTheFirstEffectsDoNotTakeTurns() throws {
     let engine = try XCTUnwrap(GlowEngine())
-    let families = Set(Dials.first.map { Effects.family($0, engine) })
+    let families = Set(Effects.first.map { Effects.family($0, engine) })
     XCTAssertEqual(families.count, Dials.cards)
     for k in 0..<Effects.count {
       XCTAssertFalse(Effects.name(k, engine).isEmpty)

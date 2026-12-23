@@ -1,6 +1,7 @@
 // AFTERGLOW for the iPhone – the screen you play on: the song at the top, the four instruments with their loops round
 // them, the pads of the one in front, and what makes a loop near the thumb. The chosen instrument's tab is one piece
-// with the panel its pads stand on. An iPad on its side has the pads beside the rest.
+// with the panel its pads stand on. Its chords and its arp (HandsPage.swift), and the effects on the whole mix
+// (EffectsPage.swift), take the pads' place while they are looked at. An iPad on its side has the pads beside the rest.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -89,11 +90,7 @@ struct PlayScreen: View {
     VStack(spacing: 0) {
       TopBar(song: $song).padding(.horizontal, 16)
       ZStack(alignment: .top) {
-        if !app.showMixer {
-          PanelShape(at: Double(app.song.selected), tab: l.tabs)
-            .fill(Ink.track(app.song.selected).panel.color)
-            .animation(.easeOut(duration: 0.18), value: app.song.selected)
-        }
+        if !app.showMixer { panel(l.tabs) }
         VStack(spacing: 0) {
           Tabs(disc: l.disc).frame(height: l.tabs)
           if app.showMixer {
@@ -107,30 +104,38 @@ struct PlayScreen: View {
       FootBar().frame(height: PlayLayout.foot).padding(.horizontal, 14)
     }
     // (a take began from the loops, and nothing but the glass is there to play: the pads come back for it)
-    .onChange(of: app.transport.recording) { old, now in if old < 0, now >= 0, app.sources.isEmpty { app.showMixer = false } }
+    .onChange(of: app.transport.recording) { old, now in
+      guard old < 0, now >= 0, app.sources.isEmpty else { return }
+      app.showMixer = false
+      if desk.page == .effects { desk.page = .pads }
+    }
+  }
+
+  /// The panel with the tab of the one in front: an instrument, or an effect on the whole mix.
+  private func panel(_ tab: CGFloat, foot: CGFloat = 0) -> some View {
+    let effects = desk.page == .effects, at = effects ? desk.card : app.song.selected
+    return PanelShape(at: Double(at), tab: tab, foot: foot)
+      .fill((effects ? Mix.panel : Ink.track(at).panel).color)
+      .animation(.easeOut(duration: 0.18), value: at)
   }
 
   /// An iPad on its side: the pads beside the rest.
   private func beside(_ l: PlayLayout, _ size: CGSize) -> some View {
     let left = size.width - l.pads - 36
-    let ink = Ink.track(app.song.selected)
     return HStack(spacing: 12) {
       VStack(spacing: 0) {
         TopBar(song: $song)
         ZStack(alignment: .top) {
-          if !app.showMixer {
-            PanelShape(at: Double(app.song.selected), tab: l.tabs, foot: 24).fill(ink.panel.color)
-              .animation(.easeOut(duration: 0.18), value: app.song.selected)
-          }
+          if !app.showMixer { panel(l.tabs, foot: 24) }
           VStack(spacing: 0) {
             Tabs(disc: l.disc).frame(height: l.tabs)
             if app.showMixer {
               LoopsPage(width: left)
             } else {
-              PadsHead().padding(.horizontal, 20)
-              LineView().frame(height: 84, alignment: .top).padding(.horizontal, 20)
+              PageHead().padding(.horizontal, 20)
+              LineView(plain: desk.page == .effects).frame(height: 84, alignment: .top).padding(.horizontal, 20)
               Spacer(minLength: 0)
-              Switches(touch: $touch).padding(16)
+              PageFoot(touch: $touch).padding(16)
             }
           }
         }
@@ -138,9 +143,15 @@ struct PlayScreen: View {
         FootBar().frame(height: PlayLayout.foot)
       }
       .frame(width: left)
-      Pads()
-        .frame(width: l.pads, height: l.pads)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(ink.panel.color))
+      Group {
+        switch app.showMixer ? .pads : desk.page {
+        case .pads: Pads()
+        case .chords, .arp: HandsMain().padding(16)
+        case .effects: EffectsMain().padding(16)
+        }
+      }
+      .frame(width: l.pads, height: l.pads)
+      .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill((desk.page == .effects && !app.showMixer ? Mix.panel : Ink.track(app.song.selected).panel).color))
     }
     .padding(12)
   }
@@ -178,7 +189,7 @@ struct PanelShape: Shape {
 
 // MARK: the top
 
-/// The song on the left; taking back, and what is connected, on the right.
+/// The song on the left; what is connected, on the right.
 struct TopBar: View {
   @EnvironmentObject private var app: Afterglow
   @Binding var song: Bool
@@ -216,12 +227,6 @@ struct TopBar: View {
       .accessibilityLabel("The click")
       .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))])
       Spacer(minLength: 0)
-      Button { app.undo() } label: {
-        Image(systemName: "arrow.uturn.backward").font(.system(size: 20, weight: .semibold)).foregroundColor(Ink.cream.color).frame(width: 44, height: 44)
-      }
-      .buttonStyle(Dims())
-      .accessibilityLabel("Undo")
-      .accessibilityHint("Takes back the last layer of the instrument in front")
       Button { app.sheet = .instruments } label: { Connected(sources: app.sources.count, lit: app.sources.contains { $0.shows == .lit }) }
         .buttonStyle(Dims())
         .accessibilityLabel(app.sources.isEmpty ? "No instrument connected" : "Connected: " + app.sources.map { $0.name }.joined(separator: ", "))
@@ -269,7 +274,9 @@ struct Tabs: View {
     ZStack(alignment: .top) {
       StripHost(disc: Double(disc)).frame(height: disc + 10)
       HStack(spacing: 0) {
-        ForEach(0..<Afterglow.tracks, id: \.self) { t in Tab(t: t, disc: disc) }
+        ForEach(0..<Afterglow.tracks, id: \.self) { t in
+          if desk.page == .effects && !app.showMixer { EffectTab(i: t, disc: disc) } else { Tab(t: t, disc: disc) }
+        }
       }
     }
   }
@@ -348,18 +355,54 @@ private struct Tab: View {
 // MARK: the pads and what is round them
 
 struct PadsPage: View {
+  @EnvironmentObject private var desk: Desk
   let layout: PlayLayout
   @Binding var touch: Bool
 
   var body: some View {
     let l = layout, spill = 2 * PadSurface.margin
     VStack(spacing: 0) {
-      PadsHead().padding(.leading, 20).padding(.trailing, 12).padding(.top, 8)
-      LineView().frame(height: l.line, alignment: .top).padding(.horizontal, 20)
-      Spacer(minLength: 0)
-      Pads().frame(width: l.pads + spill, height: l.pads + spill).padding(.vertical, -PadSurface.margin + 4)
-      Spacer(minLength: 0)
-      Switches(touch: $touch).padding(.horizontal, 16).padding(.vertical, l.gap)
+      PageHead().padding(.leading, desk.page == .chords || desk.page == .arp ? 16 : 20).padding(.trailing, desk.page == .chords || desk.page == .arp ? 16 : 12).padding(.top, 8)
+      LineView(plain: desk.page == .effects).frame(height: l.line, alignment: .top).padding(.horizontal, 20)
+      switch desk.page {
+      case .pads:
+        Spacer(minLength: 0)
+        Pads().frame(width: l.pads + spill, height: l.pads + spill).padding(.vertical, -PadSurface.margin + 4)
+        Spacer(minLength: 0)
+      case .effects:
+        Spacer(minLength: 0)
+        EffectsMain().frame(width: l.pads, height: l.pads).padding(.vertical, 4)
+        Spacer(minLength: 0)
+      case .chords, .arp:
+        // (as large as the settings under it leave it)
+        HandsMain().frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 12).padding(.top, 4)
+      }
+      PageFoot(touch: $touch).padding(.horizontal, 16).padding(.vertical, l.gap)
+    }
+  }
+}
+
+/// What the page is about, and what is chosen there.
+struct PageHead: View {
+  @EnvironmentObject private var desk: Desk
+  var body: some View {
+    switch desk.page {
+    case .pads: PadsHead()
+    case .chords, .arp: HandsHead()
+    case .effects: EffectsHead()
+    }
+  }
+}
+
+/// The settings under the pads, or under what stands in their place.
+struct PageFoot: View {
+  @EnvironmentObject private var desk: Desk
+  @Binding var touch: Bool
+  var body: some View {
+    switch desk.page {
+    case .pads: Switches(touch: $touch)
+    case .chords, .arp: HandsFoot()
+    case .effects: EffectsFoot()
     }
   }
 }
@@ -410,7 +453,10 @@ struct LineView: View {
     let big: RGB = l.tone == .records ? Ink.redWord : l.tone == .strong ? .white : Ink.cream
     let quiet = plain ? Ink.quiet : ink.say
     VStack(alignment: .leading, spacing: 2) {
-      if let s = l.big {
+      if let s = l.big, l.tone == .teaches {
+        Text(s).font(.look(17)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
+        Text(l.small).font(.look(17, .medium)).foregroundColor(quiet.color).lineLimit(1).minimumScaleFactor(0.7)
+      } else if let s = l.big {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           Text(s).font(.look(22, .title).monospacedDigit()).foregroundColor(big.color).lineLimit(1).minimumScaleFactor(0.7)
           Spacer(minLength: 0)
@@ -487,6 +533,7 @@ private struct KitNames: View {
 /// How this instrument is played: its octave, chords, the arp, notes that stay; and what the hands do to the sound.
 struct Switches: View {
   @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
   @Binding var touch: Bool
 
   var body: some View {
@@ -505,10 +552,8 @@ struct Switches: View {
       }
       .frame(width: 134, height: 44)
       .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ink.button.color))
-      Button { app.toggleChords() } label: { Text("Chords") }
-        .buttonStyle(chip(tr.chords && !kit, ink)).disabled(kit).accessibilityAddTraits(tr.chords ? .isSelected : [])
-      Button { app.toggleArp() } label: { Text("Arp") }
-        .buttonStyle(chip(tr.arp && !kit, ink)).disabled(kit).accessibilityAddTraits(tr.arp ? .isSelected : [])
+      hand("Chords", tr.chords && !kit, .chords, ink) { app.toggleChords() }.disabled(kit)
+      hand("Arp", tr.arp && !kit, .arp, ink) { app.toggleArp() }.disabled(kit)
       Button { app.sustain(!app.transport.sustain) } label: { Text("Hold") }
         .buttonStyle(chip(app.transport.sustain, ink)).accessibilityAddTraits(app.transport.sustain ? .isSelected : [])
       Button { touch = true } label: { Text("Touch") }
@@ -516,6 +561,18 @@ struct Switches: View {
         .accessibilityHint("What your hands do to this sound")
     }
     .frame(height: 44)
+  }
+
+  /// Chords or the arp: a tap opens its page, and turns it on on the way (but not under a loop, which would be played
+  /// another way from then on); half a second on it turns it on or off here.
+  private func hand(_ words: String, _ on: Bool, _ page: DeskPage, _ ink: Ink, _ turn: @escaping () -> Void) -> some View {
+    HandChip(words: words, look: chip(on, ink), tap: {
+      if !on, app.transport.loops[app.song.selected].state == .empty { turn() }
+      desk.page = page
+    }, hold: turn)
+      .accessibilityAddTraits(on ? .isSelected : [])
+      .accessibilityHint("Opens its page. Hold to turn it on or off.")
+      .accessibilityAction(named: on ? "Turn off" : "Turn on") { turn() }
   }
 
   private func chip(_ on: Bool, _ ink: Ink) -> Chip { Chip(on: on, fill: ink.button, lit: ink.high, size: 14.5, padding: 4) }
@@ -529,17 +586,34 @@ struct Switches: View {
   }
 }
 
+private struct HandChip: View {
+  @Environment(\.isEnabled) private var enabled
+  let words: String
+  let look: Chip
+  let tap: () -> Void
+  let hold: () -> Void
+  var body: some View { TapOrHold(tap: tap, hold: hold) { down in look.face(Text(words), pressed: down, enabled: enabled) } }
+}
+
 // MARK: the foot
 
-/// The loops at the left; in the middle, near the thumb, what makes one; play and stop at the right.
+/// The loops and taking back at the left; in the middle, near the thumb, what makes a loop; play and stop, and the effects,
+/// at the right. Whatever stands in the pads' place, the way back to them is the last one (on the loops' page the first).
 struct FootBar: View {
   @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
 
   var body: some View {
-    let tp = app.transport, plays = tp.running || tp.phrase || tp.count > 0
+    let tp = app.transport, plays = tp.running || tp.phrase || tp.count > 0, away = desk.page != .pads && !app.showMixer
     HStack(spacing: 0) {
-      FootButton(icon: app.showMixer ? "circle.grid.3x3.fill" : "circle.dotted", word: app.showMixer ? "Pads" : "Loops") { app.showMixer.toggle() }
-        .accessibilityHint(app.showMixer ? "Back to the pads" : "Each instrument's loop, and the mix")
+      FootButton(icon: app.showMixer ? "circle.grid.3x3.fill" : "circle.dotted", word: app.showMixer ? "Pads" : "Loops") {
+        desk.page = .pads
+        app.showMixer.toggle()
+      }
+      .accessibilityHint(app.showMixer ? "Back to the pads" : "Each instrument's loop, and the mix")
+      FootButton(icon: "arrow.uturn.backward", word: "Undo") { app.undo() }
+        .disabled(tp.recording < 0 && tp.loops[app.song.selected].layers == 0)
+        .accessibilityHint("Takes back the last layer of the instrument in front")
       HoldButton(changed: { app.rec($0) }) { down in
         VStack(spacing: 4) {
           RecordFace(state: record(tp)).opacity(down ? 0.7 : 1)
@@ -557,6 +631,11 @@ struct FootBar: View {
       }
       FootButton(icon: plays ? "stop.fill" : "play.fill", word: plays ? "Stop" : "Play") { app.play() }
         .accessibilityHint(plays ? "Stops the loops" : "Plays the loops, or this sound by itself when there is none")
+      FootButton(icon: away ? "circle.grid.3x3.fill" : "wave", word: away ? "Pads" : "Effects") {
+        desk.page = away ? .pads : .effects
+        app.showMixer = false
+      }
+      .accessibilityHint(away ? "Back to the pads" : "Four effects on the whole mix")
     }
   }
 

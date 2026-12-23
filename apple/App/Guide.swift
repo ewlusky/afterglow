@@ -6,9 +6,13 @@
 
 import Foundation
 
+/// What stands where the pads are.
+enum DeskPage { case pads, chords, arp, effects }
+
 enum Guide {
   /// All the line depends on.
   struct Moment {
+    var page = DeskPage.pads
     var transport = Transport()
     var selected = 0
     /// The instruments' sounds, as a screen says them.
@@ -16,8 +20,17 @@ enum Guide {
     var isKit = false
     /// The key's name.
     var home = "C"
+    /// "A minor".
+    var key = "C major"
     var chords = false
     var arp = false
+    /// Its sound plays one note at a time, and no arp plays a chord's notes in turn.
+    var single = false
+    /// An instrument is connected: there is something to hold a chord on, whatever the glass shows.
+    var connected = false
+    /// The effect in front: left on, and the one it takes turns with.
+    var left = false
+    var twin: String?
     /// The player's message (app/ag_play.h SAY_*) while it is new, or one of the app's own.
     var said: (code: Int, arg: Int)?
     var note: String?
@@ -28,8 +41,30 @@ enum Guide {
   static func line(_ m: Moment) -> Line {
     if let l = making(m) { return l }
     if let note = m.note { return Line(small: note) }
-    if let s = m.said, let l = said(s.code, s.arg, m) { return l }
-    return rest(m)
+    // (that the loops run or the sound plays is no news on the effects' page: a finger there starts them)
+    if let s = m.said, !(m.page == .effects && [16, 21].contains(s.code)), let l = said(s.code, s.arg, m) { return l }
+    switch m.page {
+    case .pads: return rest(m)
+    case .chords: return chords(m)
+    case .arp: return arp(m)
+    case .effects: return effects(m)
+    }
+  }
+
+  private static func chords(_ m: Moment) -> Line {
+    if m.isKit || m.single { return Line(small: "") }   // (the page itself says why there are none)
+    return Line(small: "Tap a chord to hear it. The big ones fit \(m.key).\n" + (m.chords ? "On the pads one finger plays a whole chord." : "Turn it on, and one pad plays a whole chord."))
+  }
+
+  private static func arp(_ m: Moment) -> Line {
+    if m.isKit { return Line(small: "") }
+    if !m.arp { return Line(small: "Notes play as you hold them.\nTurn it on, and they play in turn.") }
+    return Line(small: m.connected ? "Hold a chord. Each ring plays it its own way." : "Hold the rings: a chord goes round.\nEach ring plays it its own way.")
+  }
+
+  private static func effects(_ m: Moment) -> Line {
+    if let twin = m.twin { return Line(big: "White is what it adds.", small: "It takes turns with \(twin): the last one touched is heard.", tone: .teaches) }
+    return Line(big: "White is what it adds.", small: m.left ? "It stays on. Move your finger in the square to turn it." : "Move your finger in the square. Let go and it stops.", tone: .teaches)
   }
 
   /// A loop is being laid.
@@ -65,6 +100,7 @@ enum Guide {
     let home = "The big dots are \(m.home), your home note."
     if m.transport.sustain { return Line(small: "Notes stay when you let go.\nTap Hold again to release them.") }
     if m.arp { return Line(small: (m.chords ? "Hold a pad: its chord plays in turn." : "Hold some pads: they play in turn.") + "\n" + home) }
+    if m.chords && m.single { return Line(small: "This sound plays one note at a time.\nWith the arp on it plays a chord in turn.") }
     if m.chords { return Line(small: "One finger plays a whole chord.\n" + home) }
     return Line(small: "Press a pad, then lean into it.\n" + home)
   }
@@ -72,14 +108,6 @@ enum Guide {
   /// What a tab says of its instrument. `bar`: the bar of its loop it is in, from 1.
   static func state(_ loop: Snap.Loop, running: Bool, bar: Int, muted: Bool, loading: Bool) -> String {
     loading ? "Loading" : LoopTalk.state(loop.state.face, bars: loop.bars, bar: bar, running: running, muted: muted)
-  }
-
-  /// The chord a finger plays with Smart Chords: its root and what kind the scale makes of it.
-  static func chord(_ note: Int, name: String, inScale: (Int) -> Bool) -> String {
-    let above = (1...24).filter { inScale(note + $0) }
-    guard above.count >= 4 else { return name }
-    let third = above[1], fifth = above[3]
-    return name + (third == 3 ? (fifth == 6 ? "°" : "m") : third == 4 && fifth == 8 ? "+" : "")
   }
 }
 
