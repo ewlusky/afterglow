@@ -277,6 +277,9 @@ typedef struct {
   float pdg, pfl, ppk, psg, plg;                          /* DECAY: the fade's gain; the tail's lift: the level, its peak,
                                                              the lift; LEVEL's gain, as the last step left it */
 #endif
+#ifdef AG_SPARE
+  uint8_t leave;                                          /* it gave way to another note and is on its way out (voice_leave) */
+#endif
 } voice;
 static voice V[AG_VOICES];
 static uint32_t v_age;
@@ -652,11 +655,63 @@ static void voice_fade(voice *v, float r)                  /* a voice let go is 
   v->rl = 0;
 #endif
 }
+#ifdef AG_SPARE
+/* (AG_SPARE, ag_prm.spare: the native apps) A note that takes another's voice cuts it off in one frame, and a smooth
+   sound answers that with a click (bench/stealtest.c measures it: on WARM PAD a step eight times what the two notes
+   make by themselves). So some voices are kept back: no more than the limit less ag_prm.spare sound on, and when one
+   more is struck the one that gives way keeps its voice and lets go in it, in a few thousandths of a second (as a voice
+   over the limit does), while the new note starts in a free one. Only when more notes come at once than voices are
+   kept back is one started in another's place: in that of the one furthest on its way out.
+   Which one gives way is chosen as ever, but for one thing. When every note is held, the oldest of the new note's own
+   track goes first; so a chord struck on a track that holds few notes took its own first notes for its last ones,
+   and of four only one sounded while another track kept twenty-three (stealtest shows it). A note that has not
+   sounded for half a second (the longest strum of a chord) is therefore not asked before other tracks' older ones.
+   With ag_prm.spare 0, as a build without AG_SPARE has it, nothing of all this happens. */
+#define SPARE_YOUNG 0.5f
+static inline float voice_lvl(const voice *v) { return v->kit && !v->smp ? v->d_ta + v->d_na : v->e1; }
+static void voice_leave(voice *v)
+{
+  voice_release(v, 1.0f);                                  /* (its finger's later words find no note: the id is gone) */
+  v->leave = 1;
+  if (v->kit && !v->smp) { v->choke = 1; v->d_clap = 0; }  /* (a made drum: voice_drum) */
+  else { v->st1 = 3; v->r1c = f_coef(0.004f, SR); }
+#ifdef AG_SYNTH_SLOTS
+  v->rl = 0; v->rl2 = 0;                                   /* (gone at once, whatever its release is) */
+#endif
+}
+static int voice_victim(int lim, int track)               /* who gives way, of those not on their way out: -1 none */
+{
+  int best = -1; float lo = 1e9f; uint32_t old = 0;
+  for (int i = 0; i < lim; i++) if (V[i].on && !V[i].leave && !V[i].gate) { float e = voice_lvl(&V[i]); if (e < lo) { lo = e; best = i; } }
+  if (best >= 0) return best;
+  for (int i = 0; i < lim; i++) {                          /* the oldest, of this track first (but none of its newest) */
+    if (!V[i].on || V[i].leave) continue;
+    int own = V[i].track == track && (V[i].kit && !V[i].smp ? V[i].d_t : V[i].t) >= SPARE_YOUNG;
+    uint32_t a = v_age - V[i].age + (own ? 0x40000000u : 0u);
+    if (a >= old) { old = a; best = i; }
+  }
+  return best;
+}
+#endif
 static int voice_alloc(int track)
 {
   int lim = ag_voice_limit, best = -1; float lo = 1e9f; uint32_t old = 0;
   if (lim < 1) lim = 1;
   if (lim > AG_VOICES) lim = AG_VOICES;
+#ifdef AG_SPARE
+  int sp = ag_prm.spare > lim - 1 ? lim - 1 : ag_prm.spare;
+  if (sp > 0) {
+    int fr = -1, live = 0;
+    for (int i = 0; i < lim; i++) { if (!V[i].on) { if (fr < 0) fr = i; } else if (!V[i].leave) live++; }
+    for (; live >= lim - sp; live--) { int w = voice_victim(lim, track); if (w < 0) break; voice_leave(&V[w]); }
+    if (fr >= 0) return fr;
+    for (int i = 0; i < lim; i++)                          /* none free: the place of the one furthest on its way out
+                                                              (there is one: those that have just been told to go, if
+                                                              the setting was made while every voice sounded) */
+      if (V[i].leave) { float e = voice_lvl(&V[i]); if (e < lo) { lo = e; best = i; } }
+    if (best >= 0) return best;
+  }
+#endif
   for (int i = 0; i < lim; i++) if (!V[i].on) return i;
   for (int i = 0; i < lim; i++) if (!V[i].gate) { float e = V[i].kit && !V[i].smp ? V[i].d_ta + V[i].d_na : V[i].e1; if (e < lo) { lo = e; best = i; } }
   if (best >= 0) return best;
@@ -807,6 +862,21 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
     }
     if (v) {                                               /* still ringing out: struck again, gliding from where it was */
       float from = v->pitch;
+#ifdef AG_SPARE
+      if (ag_prm.spare > 0) {                              /* (with voices kept back, in one of its own: struck again in
+                                                              its place the note before is cut off as any other, a
+                                                              click on a bass. So too when it is on its way out for
+                                                              another track's note. What a voice struck again in its
+                                                              place keeps of the note before, the new one is handed:
+                                                              so the note is the one it would have been, and only the
+                                                              one before ends otherwise) */
+        float lv = v->e1, ph[4] = { v->pha, v->pha2, v->phb, v->phs }; uint32_t nz = v->nz;
+        voice_leave(v); v = &V[voice_alloc(track)];
+        v->pha = ph[0]; v->pha2 = ph[1]; v->phb = ph[2]; v->phs = ph[3]; v->nz = nz;   /* (voice_start goes on from them) */
+        voice_start(v, s, track, note, strike, id);
+        if (v->on && !v->kit) v->e1 = lv;                  /* (as voice_start keeps it: a kit's voice none) */
+      } else
+#endif
       voice_start(v, s, track, note, strike, id);
       glide_time(v);
       if (v->gtime > 0) v->pitch = from;
@@ -829,6 +899,9 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
   for (int i = 0; i < AG_VOICES; i++) {                    /* the youngest that plays it */
     voice *w = &V[i];
     if (!w->on || w->kit || w->track != track || w->s != s || w->note != from || (int32_t)(before - w->age) < 0) continue;
+#ifdef AG_SPARE
+    if (w->leave) continue;                                /* (one on its way out is no note to go on from) */
+#endif
     if (!o || (int32_t)(w->age - o->age) > 0) o = w;
   }
   float off = (float)(from - note) + (o ? o->sl + o->bend : 0.0f);
@@ -849,6 +922,10 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
     uint32_t oa = o ? o->age : 0;
     ag_note_on(id, track, note, strike);
     v = voice_of(id);
+#ifdef AG_SPARE
+    if (o && o->leave) o = 0;                              /* (it gave way to this very note: on its way out already,
+                                                              and sooner than voice_fade would have it) */
+#endif
     if (o && o->on && o->age == oa) { voice_release(o, 0.5f); voice_fade(o, 0.05f); }   /* (else the new note took its voice) */
     if (!v) return;
   }
@@ -1307,6 +1384,9 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
   if (pp) { decm *= f_exp2(pp->decay < 0 ? 3.0f * pp->decay : 2.0f * pp->decay); pr *= f_exp2(pp->pitch * (1.0f / 12.0f)); }
 #endif
   float tco = f_coef(d->tdec * decm * 0.45f, SR), nco = f_coef(d->ndec * decm * (v->gate || v->drum != 10 ? 1.0f : 0.25f) * 0.45f, SR);
+#ifdef AG_SPARE
+  if (v->leave) { float q = f_coef(0.004f, SR); tco *= q; nco *= q; }   /* (on its way out: 4 ms, as the others) */
+#endif
   float sw = d->sweep * kt->sweep, swc = f_coef(d->tsw * 0.6f, SR);
   float f0 = d->f0 * pr * f_exp2(v->slide * 0.25f) * ISR;
   svfc c; svf_set(&c, d->nfreq * pr * (0.7f + 0.6f * v->strike) * f_exp2(v->slide), 0.9f);

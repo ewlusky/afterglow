@@ -20,4 +20,7 @@
 #define AG_SYNTH_SLOTS
 /* the room can be dense from its first moment (ag_engine.c, glue.h GS_ROOM_DENSE): a switch, off until it is set */
 #define AG_ROOM_DENSE
+/* voices can be kept back, so that a note which gives way to another fades out in its own voice instead of being cut
+   off in one frame (ag_engine.c, glue.h GS_VOICE_SPARE): a setting, none until it is set */
+#define AG_SPARE
 #endif

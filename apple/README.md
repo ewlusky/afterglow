@@ -119,6 +119,23 @@ stay in their slots, and whoever holds the engine holds it still.
   before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
   sound do not move. AFTERGLOW's MIX has it as SMOOTHER ROOM (ATELIER's proof screen as "Smoother room (try both)"), so
   it can be judged by ear; nobody has yet.
+- **Voices kept back, so that a note which gives way to another fades instead of being cut off**
+  (`glow_set(g, GS_VOICE_SPARE, 0, 4)`; native builds only: `AG_SPARE`). When every voice is in use the engine starts
+  a new note in another's voice, and the note that was there is cut off in one frame: on a smooth sound a click (on
+  WARM PAD a step eight times what the two notes make by themselves). A bass with one voice does the same when it is
+  struck again while its last note rings out. With n kept back no more than 24 - n sound on: the note that gives way
+  lets go in its own voice in a few thousandths of a second while the new one starts in a free one, which is how Vital
+  and the Surge team's voice manager do it. A one-voice sound struck again is handed what the note before had come to
+  (its level, where its waves stood), so it is the note it was and only the cut is gone. And a chord no longer takes
+  its own first notes for its last ones (of four struck while another track held every voice, one sounded).
+  While no note has to give way the setting changes nothing, to the last bit.
+  `bench/stealtest.c` (in `sh build.sh check`) measures all of it on every sound and on made-up pack sounds;
+  `build/stealtest hear DIR` writes the same notes before and after as sound files, for an ear (a third file has
+  each passage as it was and then as it is); `python3 bench/stealmut.py` is the test of that test (mistakes put into
+  a copy of the engine, one at a time: each must fail a check). None is kept back until it is set, so the golden
+  scripts and the pages' sound do not move; both apps keep four back (`GlowHost.voicesKeptBack`: an engine an app
+  starts for its own sound), so twenty notes sound on at once where it was twenty-four. Nobody has heard it on a
+  device yet.
 
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
