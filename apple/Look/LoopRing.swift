@@ -27,6 +27,10 @@ struct LoopEar: Equatable {
 
   var levels: [Double] { ring.map { $0.level } }
 
+  init() {}
+  /// A loop heard before.
+  init(ring: [Step]) { if ring.count == LoopEar.steps { self.ring = ring } }
+
   mutating func forget() { self = LoopEar() }
 
   static func loud(_ peak: Double) -> Double { min(1, sqrt(max(0, peak)) * 1.15) }
@@ -188,6 +192,10 @@ enum TileLight {
     case adds(at: Double)
     case records(at: Double)
     case waits(count: Int)
+    /// A loop that its instrument is not at.
+    case rests
+    /// It comes in on the next bar line, 0 ... 1 of the way there; `lays`: it is recorded there.
+    case comes(Double, lays: Bool)
   }
 
   /// The tile's own ground.
@@ -197,13 +205,21 @@ enum TileLight {
     case .plays, .adds: return ink.rest
     case .records: return RGB(0x5E1410)
     case .stopped, .muted, .waits: return Ink.board.mix(ink.deep, 0.75)
+    case .rests, .comes: return Ink.board.mix(ink.deep, 0.3)
     }
   }
 
   /// A loop's notes: along is time, up is higher, a dot's size is how loud. `foot`: points at its foot that words need.
+  /// `bars`: how long it is, for a loop that nobody has heard yet.
   static func draw(_ state: State, _ ring: [LoopEar.Step], in list: inout LightList, x: Double, y: Double, width w: Double, height h: Double, ink: Ink,
-                   columns: Int = TileLight.columns, foot: Double = 0) {
-    list.box(x: x, y: y, width: w, height: h, corner: 16, ground(state, ink: ink))
+                   columns: Int = TileLight.columns, foot: Double = 0, bars: Int = 0) {
+    list.box(x: x, y: y, width: w, height: h, corner: min(16, h / 3), ground(state, ink: ink))
+    if case .comes(let near, let lays) = state {
+      // (it opens from its middle, and is the whole tile when the bar line is there)
+      let k = 0.12 + 0.88 * min(1, max(0, near))
+      list.box(x: x + w * (1 - k) / 2, y: y + h * (1 - k) / 2, width: w * k, height: h * k, corner: min(16, h / 3) * k, lays ? RGB(0x8E1F18) : ink.rest)
+      if lays { return list.dot(x + w / 2, y + h / 2, 5, .white) }
+    }
     if case .empty(let selected) = state {
       let c = selected ? ink.main : RGB(0x77707F), cx = x + w / 2, cy = y + h / 2
       if selected {
@@ -224,6 +240,11 @@ enum TileLight {
     default: quiet = true
     }
     let used = ring.flatMap { $0.notes.keys }
+    if used.isEmpty, bars > 0, head == nil {
+      let n = min(8, bars), step = min(9, iw / Double(n))
+      for i in 0..<n { list.dot(x + w / 2 + (Double(i) - Double(n - 1) / 2) * step, y + h / 2, 2, ink.main) }
+      return
+    }
     let low = used.min() ?? 0, span = max(rows - 1, (used.max() ?? 0) - low)
     for c in 0..<columns {
       let a = c * ring.count / columns, b = max(a + 1, (c + 1) * ring.count / columns)
@@ -235,7 +256,7 @@ enum TileLight {
       } }
       let u = (Double(c) + 0.5) / Double(columns)
       for (r, v) in cells.enumerated() where v > 0.04 {
-        var col = quiet ? ink.rest.mix(ink.main, 0.5) : red ? RGB(0xFFB3A6) : Ink.cream
+        var col = quiet ? ink.rest.mix(ink.main, state == .rests ? 0.2 : 0.5) : red ? RGB(0xFFB3A6) : Ink.cream
         if let head = head, !red {
           let z = (head - u + 1).truncatingRemainder(dividingBy: 1)
           if z < 0.09 { col = .white } else if u > head { col = ink.rest.mix(Ink.cream, 0.55) }

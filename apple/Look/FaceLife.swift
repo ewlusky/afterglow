@@ -48,6 +48,15 @@ struct FaceLife {
   private var top: Float = 0
   private var amps: [Int: Float] = [:]
   private var was = Loop()
+  private var moved = false
+
+  /// Its instrument goes to another of its loops. -> what was heard of the one it leaves, to be given back with it.
+  mutating func change(to ring: [LoopEar.Step]?) -> [LoopEar.Step] {
+    let old = ear.ring
+    ear = ring.map { LoopEar(ring: $0) } ?? LoopEar()
+    moved = true
+    return old
+  }
 
   /// The next moment, `dt` seconds on. `clock`: any clock in seconds, for what pulses. `asked`: seconds since a loop was
   /// made (an empty place asks for the next one). `still`: nothing of it moves; `closed`: its loop was made just now.
@@ -72,12 +81,19 @@ struct FaceLife {
 
     // the loop
     let loop = n.loop
+    if moved {
+      was = loop
+      moved = false
+    }
     if loop.state != was.state || loop.bars != was.bars {
       if was.state == .rec, loop.bars > 0 {
         // (where the take began in the loop: where it is now, less what was laid)
         let from = loop.place - was.laid / Double(loop.bars)
         ear.close(bars: loop.bars, from: from - from.rounded(.down))
         flash = 1
+        closed = true
+      } else if was.state == .empty, was.bars == 0, loop.state == .play, loop.bars > 0 {
+        flash = 1                                    // (kept: made of what was played before)
         closed = true
       }
       if loop.bars == 0, loop.state == .empty || loop.state == .armed { ear.forget() }
