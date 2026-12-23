@@ -119,7 +119,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     if scene.moving { link.isPaused = false }
   }
 
-  fileprivate func frame() {
+  fileprivate func tick() {
     model.look()
     scene.tick(CACurrentMediaTime())
     if scene.moving { live.stale = true }
@@ -169,14 +169,14 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   // MARK: fingers
 
   private var numbers: [ObjectIdentifier: Int] = [:]
-  private var next = 0
+  private var fingers = 0
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
     for t in touches {
       let at = t.location(in: self)
-      next += 1
-      numbers[ObjectIdentifier(t)] = next
-      scene.began(next, Double(at.x), Double(at.y), now: t.timestamp)
+      fingers += 1
+      numbers[ObjectIdentifier(t)] = fingers
+      scene.began(fingers, Double(at.x), Double(at.y), now: t.timestamp)
     }
   }
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -284,7 +284,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
 @MainActor private final class FaceClock: NSObject {
   private weak var view: SynthFaceView?
   init(_ view: SynthFaceView) { self.view = view }
-  @objc func tick() { view?.frame() }
+  @objc func tick() { view?.tick() }
 }
 
 /// One thing on the screen, for someone who hears it.
