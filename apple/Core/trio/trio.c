@@ -576,7 +576,11 @@ static void voice_look(trio *t, tr_voice *v, double dt, int mods) {
   sv[S_PERF1] = t->macro[0]; sv[S_PERF2] = t->macro[1]; sv[S_PERF3] = t->macro[2]; sv[S_PERFX] = t->macro[3]; sv[S_PERFY] = t->macro[4];
   sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PRESS] = t->ch[ch].press; sv[S_PLBEND] = t->ch[ch].bend;
   sv[S_PLSLIDEABS] = t->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on;
-  { float d = (t->ch[ch].slide - v->slide_on) * (127.f / 63.f); sv[S_PLSLIDE] = d < 0 ? (d < -1 ? 1 : -d) : d > 1 ? 1 : d; }    /* SOLO: from where the finger came down, either way */
+  /* LAW slide sides (lab: source "PlSlide plus", curve "Slide low", "Slide ends"): a finger's slide is how far it has
+     moved from where it came down, a 64th of the controller's way a step, and keeps its side: from the middle down to
+     0 is -1, up to the top 63/64 (a +12 st slot ends at +11.81 st), two-sided as a bend is. The curves read only its size
+     (the eight curves, below). The voice takes of 71 judged sounds: 798 -> 801 of 919 checks, none worse */
+  { float d = (t->ch[ch].slide - v->slide_on) * (127.f / 64.f); sv[S_PLSLIDE] = d < -1 ? -1 : d > 1 ? 1 : d; }
   for (int k = 0; k < 4; k++) sv[S_STEPSEQ + k] = t->lane[k];
   sv[S_MNPRESS] = t->ch[0].press; sv[S_MNBEND] = t->ch[0].bend; sv[S_MOD] = t->wheel; sv[S_BREATH] = t->breath; sv[S_EXPR] = t->expr;
   sv[S_PLGATE] = (float)v->held; sv[S_PLONGATE] = (float)v->held; sv[S_MNGATE] = t->nheld > 0; sv[S_MNONGATE] = t->nheld > 0; sv[S_PLTRIG] = v->first ? 1.f : 0.f;
@@ -647,6 +651,7 @@ static void voice_look(trio *t, tr_voice *v, double dt, int mods) {
      * stretch of 0..1 to -1..1, a guess until group `curve` is read. */
     if (tr_src_two_sided(in->id)) {
       double b = (in->form == F_UNI || in->form == F_INV) ? 2 * x - 1 : x;     /* the source's own -1..1 */
+      if (in->id == S_PLSLIDE) b = fabs(b);     /* LAW slide sides: a curve fed by the slide rises whichever way the finger slides */
       if (bi) y = 2 * tr_spline(cv, 0.5 * (b + 1)) - 1;
       else y = (b < 0 ? -1 : 1) * tr_spline(cv, fabs(b));
     }

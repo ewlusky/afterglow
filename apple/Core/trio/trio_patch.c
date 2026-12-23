@@ -178,7 +178,7 @@ static const struct { const char *stem; unsigned char id, two; } SRC[] = {
   { "Ramp", S_RAMP, 0 }, { "RampTrans", S_RAMPTRANS, 0 }, { "Ramp2", S_RAMP2, 0 }, { "Ramp2Trans", S_RAMP2TRANS, 0 },
   { "PlStrikeCurve", S_STRIKEC, 0 }, { "PlGlideCurve", S_GLIDEC, 0 }, { "PlSlideCurve", S_SLIDEC, 0 }, { "PlPressCurve", S_PRESSC, 0 },
   { "PlLiftCurve", S_LIFTC, 0 }, { "PlU1Curve", S_U1C, 0 }, { "PlU2Curve", S_U2C, 0 }, { "PlU3Curve", S_U3C, 0 },
-  { "OnVel", S_ONVEL, 0 }, { "OffVel", S_OFFVEL, 0 }, { "Press", S_PRESS, 0 }, { "PlBend", S_PLBEND, 1 }, { "PlSlide", S_PLSLIDE, 0 },
+  { "OnVel", S_ONVEL, 0 }, { "OffVel", S_OFFVEL, 0 }, { "Press", S_PRESS, 0 }, { "PlBend", S_PLBEND, 1 }, { "PlSlide", S_PLSLIDE, 1 },
   { "PlSlideAbs", S_PLSLIDEABS, 0 }, { "PlSlideAbsOn", S_PLSLIDEABSON, 0 }, { "MnPress", S_MNPRESS, 0 }, { "Mod", S_MOD, 0 }, { "MnBend", S_MNBEND, 1 },
   { "Breath", S_BREATH, 0 }, { "Expr", S_EXPR, 0 },
   { "KeyZone1", S_KEYZONE1, 0 }, { "KeyZone2", S_KEYZONE2, 0 }, { "Pitch", S_PITCH, 1 }, { "ScaleNote", S_SCALENOTE, 0 },
@@ -218,8 +218,9 @@ static int source(const char *v, tr_src *out) {
   for (size_t i = 0; i < sizeof SRC / sizeof *SRC; i++) if (!strcmp(SRC[i].stem, stem)) {
     out->id = SRC[i].id;
     /* LAW bend plus (lab `source/PlBend plus`, `MnBend plus`, as Strobe2's thread found): a bend's "+" form is the bend
-       itself, -1..1 and 0 at rest, not moved onto 0..1 */
-    if (form == F_UNI && (out->id == S_PLBEND || out->id == S_MNBEND)) form = F_RAW;
+       itself, -1..1 and 0 at rest, not moved onto 0..1. LAW slide sides: so is a finger's slide's (`source/PlSlide
+       plus`); its "-" and plus-minus forms follow the bend's, a guess no preset meets (870 presets write only "PlSlide+") */
+    if (form == F_UNI && (out->id == S_PLBEND || out->id == S_MNBEND || out->id == S_PLSLIDE)) form = F_RAW;
     out->form = (unsigned char)form; return 1;
   }
   return 0;
