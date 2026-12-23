@@ -52,6 +52,8 @@ int main(int argc, char **argv) {
   total = (long)(secs * rate + 0.5);
   /* the silence the lab plays after the load, in its buffers: the voice's first LFO and the dice run through it */
   for (long s = 0, m, L = (long)(lead * rate + 0.5); s < L; s += m) { m = L - s < buf ? L - s : buf; trio_render(t, l, r, (int)m); }
+  /* the lab's player stands at beat 1 of its song at a take's first frame (measured on the Phaser by the effects' thread) */
+  trio_song(t, 1.0);
   o = fopen(argv[3], "wb"); if (!o) { perror(argv[3]); return 1; }
   call0 = each > 0 ? (long)(each * rate + 0.5) : total; call = (long)(rate + 0.5);
   for (long b0 = 0, c1 = call0; b0 < total; ) {

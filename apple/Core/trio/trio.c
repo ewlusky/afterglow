@@ -352,6 +352,7 @@ const char *trio_unknown_name(const trio *t, int i) { return i >= 0 && i < t->pa
 int trio_todo(const trio *t) { return t->ntodo; }
 const char *trio_todo_name(const trio *t, int i) { return i >= 0 && i < t->ntodo && i < TR_TODO ? t->todo[i] : ""; }
 void trio_tempo(trio *t, double bpm) { if (bpm >= 20 && bpm <= 999) { t->bpm = bpm; retempo(t); rack_tempo(t->fx, bpm); } }
+void trio_song(trio *t, double beat) { rack_song(t->fx, beat); }
 void trio_macro(trio *t, int i, double v) { if (i >= 0 && i < 5) t->macro[i] = (float)tr_clamp(v, 0, 1); }
 double trio_macro_get(const trio *t, int i) { return i >= 0 && i < 5 ? t->macro[i] : 0; }
 void trio_press(trio *t, int ch, double v) { t->ch[ch & 15].press = (float)tr_clamp(v, 0, 1); }
