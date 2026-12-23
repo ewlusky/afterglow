@@ -761,6 +761,19 @@ int main(void)
     wait_beats(0.5);
     n = ons(0, blk, 2, nn, na, 16);
     CHECK(agp_st.lp_sbars[2][0] == 1 && n == 1 && na[0] - line2 >= 0 && na[0] - line2 <= 1, "a touch just before the line: kept from that line, at its top (%d blocks in)", n ? na[0] - line2 : -1);
+    /* UNDO after more was played than the ring holds: what it gives back is what the ring still has, once each */
+    agp_post(PE_SELECT, 3, 0); blocks(1);
+    key(7, 100); wait_beats(0.3); key(7, 0); blocks(2);
+    agp_post(PE_KEEP, 3, 0); blocks(1);
+    for (int i = 0; i < 600; i++) { key(7 + (i & 3), 100); blocks(1); key(7 + (i & 3), 0); blocks(1); }   /* (1,200 events) */
+    agp_post(PE_UNDO, 3, 0); blocks(1);
+    int m0 = agp_st.lp_mem;
+    agp_post(PE_KEEP, 3, 0); blocks(1);
+    int bars3 = agp_st.lp_sbars[3][0], Lr = (int)(bars3 * 4 * beat_blocks() + 0.5);
+    nev = 0; blocks(Lr);
+    int heard = ons(0, blk, 3, 0, 0, 2000);
+    CHECK(bars3 == 4 && agp_st.lp_mem - m0 <= 13 && abs(heard - 512) <= 2,
+          "UNDO, then 600 notes, more than the ring holds: kept again from what it still has, each once (%d bars, %d notes a time round, memory %d%% more)", bars3, heard, agp_st.lp_mem - m0);
     agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
   }
 #endif

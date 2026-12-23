@@ -766,7 +766,7 @@ static int kp_keep(int t, int ask)
   if (slot < 0) { say(SAY_SLOTS_FULL, t); return -1; }
   /* the loop: its touches from the phrase's (an ON before S, more than a sixteenth: not its), in time */
   ltrack nk; memset(&nk, 0, sizeof nk);
-  uint16_t on[64]; uint8_t open[64]; int non = 0, n = 0;
+  uint16_t on[64]; int non = 0, n = 0, kept = 0;        /* (on: its touches still down, as the loop is made) */
   for (uint32_t i = pb; i != w; i++) {
     const krev *e = &KRV[t][i & (KR_N - 1)];
     int ser = (int)(e->w1 >> 16), j = -1;
@@ -774,8 +774,8 @@ static int kp_keep(int t, int ask)
     for (int q = 0; q < non; q++) if (on[q] == ser) j = q;
     if (e->k == LE_ON || e->k >= LE_ONX) {
       if (ph < -KP_EARLY || ph >= L || non >= 64) continue;
-      j = non++; on[j] = (uint16_t)ser; open[j] = 1;
-    } else if (j < 0 || !open[j]) continue;
+      j = non++; on[j] = (uint16_t)ser; kept++;
+    } else if (j < 0) continue;
     if (ph < 0) ph = 0;
     if (ph >= L) { if (e->k == LE_OFF) { ph = L - 1; } else continue; }
     if (nk.nev >= nk.nch * LP_CH) {
@@ -785,20 +785,19 @@ static int kp_keep(int t, int ask)
     lev *v = &LEV[nk.ch[nk.nev >> 6]][nk.nev & (LP_CH - 1)];
     v->w0 = (uint32_t)ph | (uint32_t)e->k << 24; v->w1 = e->w1;
     nk.nev++; n++;
-    if (e->k == LE_OFF) open[j] = 0;
+    if (e->k == LE_OFF) on[j] = on[--non];
   }
   int32_t end = nh ? (int32_t)(kc_now - S) : L - 1;   /* (what is still held lets go where it is now, or at the end) */
   if (end >= L) end = L - 1;
   if (end < 0) end = 0;
   for (int q = 0; q < non; q++) {
-    if (!open[q]) continue;
     if (nk.nev >= nk.nch * LP_CH) { if (nfree <= 0) break; nk.ch[nk.nch++] = lfree[--nfree]; }
     lev *v = &LEV[nk.ch[nk.nev >> 6]][nk.nev & (LP_CH - 1)];
     int32_t last = nk.nev ? LEV_T(&LEV[nk.ch[(nk.nev - 1) >> 6]][(nk.nev - 1) & (LP_CH - 1)]) : 0;
     v->w0 = (uint32_t)(end > last ? end : last) | (uint32_t)LE_OFF << 24; v->w1 = (uint32_t)on[q] << 16 | 32768u;
     nk.nev++; n++;
   }
-  if (!non) { nk.nev = 0; trk_trim(&nk); say(SAY_NOTHING_LAID, t); return -1; }
+  if (!kept) { nk.nev = 0; trk_trim(&nk); say(SAY_NOTHING_LAID, t); return -1; }
   nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0;
   nk.lp[0].ev0 = 0; nk.lp[0].n = n; nk.lp[0].cur = 0; nk.lp[0].layer = 0; nk.lp[0].open = 0;
   nk.st = AGL_PLAY;
@@ -842,7 +841,7 @@ static int kp_undo(int t)                            /* UNDO after a keep: it go
   if (s == lk_slot[t]) lp_notes_off(t, -1);
   k->nev = 0; trk_trim(k);
   memset(k, 0, sizeof *k);
-  kr_from[t] = kp_prev[t];
+  kr_from[t] = kr_w[t] - kp_prev[t] > KR_N ? kr_w[t] - KR_N : kp_prev[t];   /* (what the ring still holds of them) */
   lp_none_left();
   say(SAY_UNDONE, t);
   return 1;
