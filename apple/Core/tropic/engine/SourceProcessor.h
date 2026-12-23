@@ -339,6 +339,7 @@ struct SourceVoiceFrame
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
     float ringModAmount = 0.0F;
+    float dry = 0.0F;   // tropic: the voice's sample before its pan (fixes.py, "the ring's product panned once")
     std::array<float, 5> sourceSendOffsets {};
     std::array<std::array<float, 3>, 2> filterSendOffsets {};
 };

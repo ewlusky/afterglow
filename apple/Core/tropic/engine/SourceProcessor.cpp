@@ -1266,6 +1266,7 @@ public:
                 ? fmInputGain * frame.left / leftPan : 0.0F;
             out.fmRight = audible && rightPan > 0.0F
                 ? fmInputGain * frame.right / rightPan : 0.0F;
+            out.dry = leftPan > 0.0F ? frame.left / leftPan : rightPan > 0.0F ? frame.right / rightPan : 0.0F;   // tropic: (fixes.py, "the ring's product panned once")
             // tropic (speed): the routes from the amp envelope to the outputs, kept while the level stands
             if (voice.outputMemoEpoch != configEpoch || std::memcmp (&voice.outputMemoLevel, &level, sizeof (float)) != 0)
             {
@@ -1636,7 +1637,8 @@ private:
                 voice.glideMemoEpoch = configEpoch;
             }
         }
-        pitchBend += voice.portamento;   // tropic: a legato key's glide (fixes.py, "mono and the voice cap")
+        if (config.pitchKeytracking)   // tropic: a legato key's glide, where the pitch follows the key (fixes.py, "mono and the voice cap")
+            pitchBend += voice.portamento;
         const auto fineCents = 99.0 * static_cast<double> (voice.fineValue)
             * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
         const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)

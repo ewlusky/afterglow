@@ -6570,8 +6570,11 @@ void PresetProcessor::processBlock (
                 const auto gain = 2.0F * carrier.ringModAmount;
                 if (gain == 0.0F)
                     continue;
-                const auto left = gain * carrier.left * modulator.left;
-                const auto right = gain * carrier.right * modulator.right;
+                // tropic: Studio rings the two sources before their pans and sets the product in the middle, whatever
+                // either source's pan (fixes.py, "the ring's product panned once"). 0.7128 is Studio's level, read in the
+                // middle and with either source panned (within 0.2 %); the pan table's middle would give 0.7071
+                const auto left = gain * carrier.dry * modulator.dry * 0.7128F;
+                const auto right = left;
                 for (std::size_t bus = 0; bus < ringModSends.size(); ++bus)
                 {
                     auto send = ringModSends[bus];
