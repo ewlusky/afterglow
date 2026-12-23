@@ -37,6 +37,8 @@ inline constexpr double routedMinimumAttackSeconds = 0.00225;
 inline constexpr double routedReleaseStepSeconds = 109.0 / 48000.0;
 inline constexpr double routedAttackThresholdSeconds = 0.0023;
 inline constexpr double routedAttackHoldSeconds = 0.0025;
+// tropic: fixes.py, "the volume envelope holds at the top": after the shortest attack, 2 ms at full before the decay
+inline constexpr double routedMinimumAttackTopSeconds = 0.002;
 inline constexpr double pi = 3.14159265358979323846;
 inline constexpr float inverseSqrt2 = 0.7071067811865475F;
 inline constexpr float wavetableDcStep = 0.001308068F;
@@ -1714,7 +1716,7 @@ private:
 
     double decayLevel (const Voice& voice) const noexcept
     {
-        const auto progress = voice.decayPosition / voice.decaySamples;
+        const auto progress = std::max (0.0, voice.decayPosition) / voice.decaySamples;
         return 1.0 + (voice.sustainLevel - 1.0)
             * config.decayCurve.progress (progress);
     }
@@ -1825,7 +1827,8 @@ private:
             voice.decaySamples = voice.ampDecaySeconds * sampleRate;
             if (config.envelopeSync && voice.decaySamples <= 0.0)
                 voice.decaySamples = 1.0;
-            voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
+            if (voice.decayPosition >= 0.0)   // tropic: fixes.py, "the volume envelope holds at the top"
+                voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
             if (! config.ampSustainRouted)
                 voice.sustainLevel = config.sustainLevel;
             voice.envelope = voice.decaySamples > 0.0
@@ -2992,7 +2995,8 @@ private:
                 voice.envelopeStage = voice.decaySamples > 0.0
                     ? EnvelopeStage::Decay : afterDecayStage (voice);
                 voice.attackPosition = 0.0;
-                voice.decayPosition = 0.0;
+                voice.decayPosition = usesRoutedMinimumAttack (voice)   // tropic: fixes.py, "the volume envelope holds at the top"
+                    ? -routedMinimumAttackTopSeconds * sampleRate : 0.0;
                 if (voice.envelopeStage == EnvelopeStage::Attack)
                     restartAttack (voice);
                 else if (voice.envelopeStage == EnvelopeStage::Release)

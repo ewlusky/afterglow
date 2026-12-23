@@ -569,6 +569,7 @@ struct EnvelopeSettings
     float normalizedDecay = 0.0F;
     float normalizedRelease = 0.0F;
     float normalizedPluckWidth = 0.1F;
+    float holdSeconds = 0.0F;   // tropic: fixes.py, "a mod envelope's shortest attack" (last, for positional init)
 };
 
 /**
