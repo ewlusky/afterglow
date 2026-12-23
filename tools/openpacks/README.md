@@ -35,6 +35,12 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
   make. An open table is a mono `.wav` of whole waves, 2048 samples each, beside an `index.csv` whose columns `wav` and
   `id` say which is which. It is tested as a sample is, and one that is no whole number of waves is left out and named.
 - **Each preset is there twice**, for a 5D player and (under `Standard` or `2D`) for plain keys. The first is taken.
+- **Packs lean on the factory library.** Many sounds of the Equator2 packs play a sample set or a wavetable that
+  came with the synthesizer and is in no pack. `--loose "FOLDER=Name"` takes that library in, wherever it
+  lies: its presets become a pack of that name, its sets and wavetables serve all of them. A preset is left out where a
+  pack has it already (the same id), and one for plain keys where there is a 5D one of its name; where there is none it
+  is taken, since those answer to slide and pressure too. A library may have one list of all its wavetables
+  (`...index.csv`: `uuid`, `wav_file`, and `relative_path`, the original each lies beside) in place of one a folder.
 - **Loops.** The original goes round a loop after end - start frames: its key maps give the first frame that is not
   played any more (measured on one held note: 41 dB of agreement a quarter second in, a frame more or fewer 25 to 28).
   The `.sfz` here copy that number, cut to the file's last frame, while SFZ means the last frame played: so an end inside
