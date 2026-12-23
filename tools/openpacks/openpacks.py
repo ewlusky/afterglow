@@ -11,6 +11,9 @@ that names, and the original key map (.roliinstrument), of which only the first 
 by which presets ask for it. A pack's wavetables, where they lie open, are a folder of .wav files and an index.csv that
 gives each its id. No locked file is opened.
 
+--loose names a folder without a manifest, in PACKS or anywhere: a synthesizer's factory library. Its presets make a pack
+of that name (those no pack has already), and its sets and wavetables are there for every pack that asks for them.
+
 OUT gets the zips. Packs of Equator presets alone get a zip each, with every set their presets ask for. Packs of Equator2
 presets share sets (a piano of one is played by a dozen others), so all of them go into one zip and each set lies in it
 once. In a zip: the pack's manifest (its 5D presets), the presets, NOISE's colours, the pictures, each set's .sfz and its
@@ -92,16 +95,20 @@ def roots(root):
             if manifests(q): out[x] = q; break
     return out
 
+def tops(root, loose):
+    """where sounds may lie: [(pack, folder)], the packs first (what lies in two places is taken from the first)"""
+    return [(x, os.path.join(root, x)) for x in sorted(roots(root))] + [(n, os.path.join(root, f)) for f, n in loose]
+
 def find_sets(root, loose=()):
     """every sample set of a pack: {pack, name, dir, sfz, id, zones, wavs {name: header}, bad: why it is left out, or None}"""
     out = []
-    for d, ds, fs in (w for top in sorted({*roots(root), *(f for f, _ in loose)}) for w in os.walk(os.path.join(root, top))):
+    for pack, top, d, ds, fs in ((k, t, *w) for k, t in tops(root, loose) for w in os.walk(t)):
         ds.sort()
         for f in sorted(fs):
             if not f.lower().endswith('.sfz'): continue
-            p = os.path.join(d, f); rel = slashes(os.path.relpath(d, root))
+            p = os.path.join(d, f); rel = pack + '/' + slashes(os.path.relpath(d, top))
             zones = parse_sfz(open(p, encoding='utf-8', errors='replace').read())
-            s = dict(pack=rel.split('/')[0], name=f[:-4], dir=rel, sfz=p, id=set_id(p[:-4] + '.roliinstrument'), zones=zones, wavs={}, bad=None)
+            s = dict(pack=pack, name=f[:-4], dir=rel, sfz=p, id=set_id(p[:-4] + '.roliinstrument'), zones=zones, wavs={}, bad=None)
             for w in sorted({z['sample'] for z in zones}):
                 q = os.path.join(d, w.replace('\\', os.sep))
                 h = wav_head(q) if os.path.exists(q) else None
@@ -111,25 +118,27 @@ def find_sets(root, loose=()):
             out.append(s)
     return out
 
-def find_tables(root):
+def find_tables(root, loose=()):
     """every wavetable that lies open: {id: {id, pack, name, path, head, bad: why it is left out, or None}}, by the lists
-    (index.csv: a wave file and its id in each line) that lie beside them"""
+    that say each one's wave file and id: an index.csv beside the files (wav, id), or one list over many folders
+    (...index.csv: wav_file, uuid, and in relative_path the original it was made from, which it lies beside)"""
     out = {}
-    for pack, top in roots(root).items():
+    for pack, top in tops(root, loose):
         for d, ds, fs in os.walk(top):
             ds.sort()
-            for f in (f for f in fs if f.lower() == 'index.csv'):
+            for f in (f for f in sorted(fs) if f.lower().endswith('index.csv')):
                 with open(os.path.join(d, f), encoding='utf-8-sig', errors='replace', newline='') as g: rows = list(csv.DictReader(g))
                 for r in rows:
-                    i, w = re.sub('[^0-9a-f]', '', (r.get('id') or '').lower()), r.get('wav') or ''
-                    if len(i) != 32 or not w: continue
-                    p = os.path.join(d, os.path.basename(w.replace('\\', '/'))); h = wav_head(p) if os.path.exists(p) else None; bad = None
+                    i, w = re.sub('[^0-9a-f]', '', (r.get('id') or r.get('uuid') or '').lower()), r.get('wav') or r.get('wav_file') or ''
+                    if len(i) != 32 or not w or i in out and not out[i]['bad']: continue
+                    p = os.path.join(d, *(r.get('relative_path') or '').replace('\\', '/').split('/')[:-1], os.path.basename(w.replace('\\', '/')))
+                    h = wav_head(p) if os.path.exists(p) else None; bad = None
                     if not h: bad = 'missing, or no 16-bit .wav'
                     elif h['ch'] != 1 or not h['frames'] or h['frames'] % CYCLE: bad = 'not whole waves of %d samples' % CYCLE
                     else:
                         v = evenness(p, h)
                         if v is not None and v < EVEN: bad = 'scrambled data, not sound'
-                    if i not in out or out[i]['bad'] and not bad: out[i] = dict(id=i, pack=pack, name=os.path.basename(p)[:-4], path=p, head=h, bad=bad)
+                    if i not in out or not bad: out[i] = dict(id=i, pack=pack, name=os.path.basename(p)[:-4], path=p, head=h, bad=bad)
     return out
 
 def test_sound(sets, jobs):
@@ -191,20 +200,23 @@ def find_packs(root, loose):
         head = re.search(r'<SoundPack\b[^>]*>', t); art = re.search(r'<CoverArt\b[^>]*?/>|<CoverArt\b.*?</CoverArt>', t, re.S)
         if P: out.append(dict(name=attrs(head[0]).get('name', pack) if head else pack, folder=pack, dir=d, presets=P, art=art[0] if art else ''))
     have = {p['uuid'] for k in out for p in k['presets'] if p['uuid']}
-    for folder, name in loose:                    # presets without a manifest: those the packs do not have already
-        P = []; seen = collections.Counter()
-        for d, ds, fs in os.walk(os.path.join(root, folder)):
-            ds.sort()
-            for f in sorted(fs):
-                if not f.lower().endswith('.equatorpreset'): continue
-                t = open(os.path.join(d, f), encoding='utf-8-sig', errors='replace').read(); ver, want = asks(t)
-                u = re.search(r'<EQUATOR_PRESET[^>]*?\suuid="([^"]*)"', t); u = re.sub('[^0-9a-f]', '', u[1].lower()) if u else ''
-                if u and u in have: continue
-                if u: have.add(u)
-                n = f[:-14]; seen[n.lower()] += 1
-                if seen[n.lower()] > 1: n += ' %d' % seen[n.lower()]
-                P.append(dict(name=n, engine='Equator2' if ver.startswith('2') else 'Equator', path='Equator%s/Presets/%s.equatorpreset' % ('2' if ver.startswith('2') else '', n), file=os.path.join(d, f), uuid=u, ver=ver, asks=want, waves=waves(t), more={}))
-        out.append(dict(name=name, folder=name, dir=os.path.join(root, folder), presets=P, art=''))
+    five = {flat(p['name']) for k in out for p in k['presets']}
+    for folder, name in loose:                    # presets without a manifest: those the packs do not have already (and no templates: blank starts)
+        P = []; seen = collections.Counter(); top = os.path.join(root, folder); files = []
+        for d, ds, fs in os.walk(top):
+            ds[:] = sorted(x for x in ds if x != 'Preset Templates'); keys = bool(re.search('/(Standard|2D)/', '/' + slashes(os.path.relpath(d, top)) + '/'))
+            files += [(d, f, keys) for f in sorted(fs) if f.lower().endswith('.equatorpreset')]
+        mine = five | {flat(f[:-14]) for d, f, keys in files if not keys}
+        for d, f, keys in files:
+            if keys and flat(f[:-14]) in mine: continue     # (for plain keys, and there for a 5D player too)
+            t = open(os.path.join(d, f), encoding='utf-8-sig', errors='replace').read(); ver, want = asks(t)
+            u = re.search(r'<EQUATOR_PRESET[^>]*?\suuid="([^"]*)"', t); u = re.sub('[^0-9a-f]', '', u[1].lower()) if u else ''
+            if u and u in have: continue
+            if u: have.add(u)
+            n = f[:-14]; seen[n.lower()] += 1
+            if seen[n.lower()] > 1: n += ' %d' % seen[n.lower()]
+            P.append(dict(name=n, engine='Equator2' if ver.startswith('2') else 'Equator', path='Equator%s/Presets/%s.equatorpreset' % ('2' if ver.startswith('2') else '', n), file=os.path.join(d, f), uuid=u, ver=ver, asks=want, waves=waves(t), more={}))
+        if P: out.append(dict(name=name, folder=name, dir=top, presets=P, art=''))      # (a folder may hold sets alone)
     return out
 
 # ---------------------------------------------------------------- one sample --------------------------------------
@@ -363,7 +375,7 @@ def manifest(p):
 
 def write_zip(path, name, packs, need, under, made, tables):
     """tables: [(a wavetable, its FLAC)]"""
-    part = path + '.part'; sets = {}; used = set(); n = 0; at = []; folders = {p['folder'] for p in packs}
+    two = any(q['ver'].startswith('2') for p in packs for q in p['presets']); part = path + '.part'; sets = {}; used = set(); n = 0; at = []; folders = {p['folder'] for p in packs}
     def put(z, arc, data, stored):
         i = zipfile.ZipInfo(arc, (1980, 1, 1, 0, 0, 0)); i.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED; i.external_attr = 0o644 << 16
         z.writestr(i, data)
@@ -371,7 +383,7 @@ def write_zip(path, name, packs, need, under, made, tables):
         for key, s in need.items():
             k = s['id'] or flat(s['name'])
             if k not in sets:
-                eng = 'Equator2' if '/Equator2/' in '/' + s['dir'] + '/' else 'Equator'
+                m = re.search('/(Equator2?)/', s['dir'] + '/'); eng = m[1] if m else 'Equator2' if two else 'Equator'
                 d, q = '%s/%s/Samples/%s' % (under[k], eng, s['name']), 1
                 while (d if q < 2 else '%s %d' % (d, q)).lower() in used: q += 1      # (another set of the same name)
                 sets[k] = (d if q < 2 else '%s %d' % (d, q)) + '/'; used.add(sets[k][:-1].lower())
@@ -415,7 +427,7 @@ def main():
     if not a.check and not a.out: ap.error('where to? (or --check)')
     loose = [tuple(x.split('=', 1)) for x in a.loose]
     packs = find_packs(a.packs, loose); sets = find_sets(a.packs, loose)
-    test_sound(sets, max(4, a.jobs)); tables = find_tables(a.packs)
+    test_sound(sets, max(4, a.jobs)); tables = find_tables(a.packs, loose)
     bad = collections.defaultdict(list)
     for s in sets:
         if s['bad']: bad[s['pack'], re.sub(r' \(.*', '', s['bad'])].append(s['name'])
