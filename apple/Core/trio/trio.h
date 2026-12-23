@@ -17,6 +17,10 @@ int trio_load(trio *t, const char *xml, size_t len);
 void trio_tempo(trio *t, double bpm);
 /* where the host's song stands, in beats, at the next frame: the effects that follow the beat take their place from it */
 void trio_song(trio *t, double beat);
+/* a host that knows its calls says when one begins and how many frames it will ask for in all (0: not known). The
+ * original's effects work in blocks that never run past a call's end, and count the host's 512-frame buffers from its
+ * start (rack_host_call). A host that just plays need not call it. */
+void trio_host_call(trio *t, long frames);
 void trio_reset(trio *t);                         /* every voice silent at once */
 /* MIDI as an MPE instrument hears it: ch 0 is the master channel, 1..15 carry one finger each */
 void trio_note_on(trio *t, int ch, int key, double strike);     /* strike 0..1 */

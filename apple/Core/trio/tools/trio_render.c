@@ -70,7 +70,8 @@ int main(int argc, char **argv) {
   if (secs < 0) secs = (ne ? E[ne - 1].t : 0) + 2;
   total = (long)(secs * rate + 0.5);
   /* the silence the lab plays after the load, in its buffers: the voice's first LFO and the dice run through it */
-  for (long s = 0, m, L = (long)(lead * rate + 0.5); s < L; s += m) { m = L - s < buf ? L - s : buf; trio_render(t, l, r, (int)m); }
+  { long L = (long)(lead * rate + 0.5); trio_host_call(t, L);
+    for (long s = 0, m; s < L; s += m) { m = L - s < buf ? L - s : buf; trio_render(t, l, r, (int)m); } }
   /* the lab's player stands at beat 1 of its song at a take's first frame (measured on the Phaser by the effects' thread) */
   trio_song(t, 1.0);
   o = fopen(argv[3], "wb"); if (!o) { perror(argv[3]); return 1; }
@@ -84,14 +85,18 @@ int main(int argc, char **argv) {
   }
   for (int i = 0; i < ne; i++) E[i].seq = i;
   qsort(E, (size_t)ne, sizeof *E, by_at);
-  for (long b0 = 0, c1 = call0; b0 < total; ) {
+  for (long b0 = 0, c1 = call0, fresh = 1; b0 < total; ) {               /* fresh: a call of the lab's begins at b0 */
     long end;
     for (; k < ne && E[k].at <= b0 && !is_note(&E[k]); k++) {              /* what comes before the notes here */
-      if (!strcmp(E[k].kind, "unheard"))
-        for (long s = 0, m, H = (long)(E[k].a * rate + 0.5); s < H; s += m) { m = H - s < buf ? H - s : buf; trio_render(t, l, r, (int)m); }
-      else if (!strcmp(E[k].kind, "part")) c1 = b0 + (long)(E[k].a * rate + 0.5);
+      if (!strcmp(E[k].kind, "unheard")) {
+        long H = (long)(E[k].a * rate + 0.5); trio_host_call(t, H);
+        for (long s = 0, m; s < H; s += m) { m = H - s < buf ? H - s : buf; trio_render(t, l, r, (int)m); }
+        fresh = 1;
+      }
+      else if (!strcmp(E[k].kind, "part")) { c1 = b0 + (long)(E[k].a * rate + 0.5); fresh = 1; }
       else apply(t, &E[k]);
     }
+    if (fresh) { trio_host_call(t, (c1 < total ? c1 : total) - b0); fresh = 0; }   /* the effects' blocks end where the call does */
     end = b0 + buf < c1 ? b0 + buf : c1;
     for (int j = k; j < ne && E[j].at < end; j++) if (is_mark(&E[j]) && E[j].at > b0) { end = E[j].at; break; }
     if (end > total) end = total;
@@ -109,7 +114,7 @@ int main(int argc, char **argv) {
       at += m;
     }
     b0 = end;
-    if (b0 >= c1) c1 += call;               /* the next call */
+    if (b0 >= c1) { c1 += call; fresh = 1; }  /* the next call */
   }
   fclose(o); trio_free(t); free(xml);
   return 0;
