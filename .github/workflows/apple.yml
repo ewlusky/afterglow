@@ -2,11 +2,13 @@
 #   core      Linux: the core against the page's engine (golden scripts, to the last bit), its Lightpad and LUMI
 #             drivers against pretend instruments, and its reader of sound packs against the pages' own over made-up
 #             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu
-#   mac-core  a Mac: the same C tests with Apple's compiler on Apple's chip
-#   mac-app   a Mac with Xcode: the project made by XcodeGen, the app's tests in an iPhone simulator (the Audio Unit
-#             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI; the pack reader as Xcode
-#             builds it against the pages' own, and a library folder of made-up packs played through the unit),
-#             AFTERGLOW and ATELIER built for a real device, unsigned
+#   mac-app   a Mac with Xcode. First the same C tests with Apple's compiler on Apple's chip; then the project made by
+#             XcodeGen, the app's tests in an iPhone simulator (the Audio Unit against the golden scripts; a pretend
+#             Lightpad and LUMI through Core MIDI; the pack reader as Xcode builds it against the pages' own, and a
+#             library folder of made-up packs played through the unit), AFTERGLOW and ATELIER built for a real device,
+#             unsigned
+# One Mac for a run, not two: GitHub is short of them, and a job that waits too long for one is given up, which turns
+# the run red though nothing failed (on 22 Dec 2026, 45 of 130 Mac jobs). again.yml asks again for such a job.
 # Nothing is signed here and no app is uploaded. What passes here on main is then signed and sent to the owner's own
 # TestFlight by testflight.yml; a signed build goes nowhere else.
 # It releases nothing and writes nothing back to the repository.
@@ -63,9 +65,9 @@ jobs:
       - name: TRIO, the engine for presets of the Cypher2 kind, on its made-up presets
         run: sh apple/Core/trio/test/run.sh
 
-  mac-core:
+  mac-app:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -73,6 +75,8 @@ jobs:
           sw_vers
           clang --version | head -2
           uname -m
+          xcodebuild -version
+          brew install xcodegen
           command -v node > /dev/null || brew install node   # (the pack reader's judge is the pages' own code)
           node --version
       - name: The native core with Apple's compiler, on Apple's chip
@@ -81,17 +85,6 @@ jobs:
         run: sh apple/Core/test/run.sh asan
       - name: The threads under ThreadSanitizer
         run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
-
-  mac-app:
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Tools
-        run: |
-          xcodebuild -version
-          brew install xcodegen
-          command -v node > /dev/null || brew install node   # (the pack reader's judge is the pages' own code)
       - name: Made-up sound packs for the tests, and what the pages' own code reads in them
         run: node apple/Core/test/packgold.mjs apple/Made/Packs
       - name: The Xcode project

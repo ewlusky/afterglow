@@ -35,6 +35,12 @@ and attempt (3.1), and the run's title names the commit it built. The builds are
 can reach nobody outside the owner's own team. No signed file is kept by GitHub, and the logs, which are public, show
 errors only, without names or ids.
 
+One Mac builds and sends both apps, and an app that cannot be built or sent does not hold the other back. GitHub is
+short of Macs: a job that waits too long for one is given up, and its run turns red though nothing failed.
+`.github/workflows/again.yml` starts such a job again, twice at most, for this workflow as for `apple.yml` and the
+pages' tests. A second try's builds carry its own number (17.2 after 17.1). A run that failed is not taken as sent:
+the next run that passes sends both apps, with everything since the last build that went out whole.
+
 There is no certificate to look after: with an App Store Connect team key (it must have Admin access; lower roles are
 refused at "cloud signing"), Xcode has Apple sign in its cloud. The archive itself is made unsigned, so no development
 certificate and no registered device is needed. Setting it up, once:

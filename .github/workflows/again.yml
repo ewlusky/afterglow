@@ -1,0 +1,72 @@
+# A job that was given up for want of a machine is asked for again.
+#
+# GitHub is short of Macs. A job that waits too long for one is given up ("The job was not acquired by Runner of type
+# hosted even after multiple attempts"), and its run turns red although nothing ran and nothing failed: on 22 Dec 2026
+# that was 45 of the 130 Mac jobs that were not overtaken by a newer push, against one job that failed a test. Nobody
+# is told, so a pull request sat red and a commit on main sent no build to TestFlight until somebody looked.
+#
+# This looks at each run of the workflows that need a Mac when it has ended badly. If every job that went wrong in it
+# is such a job, it starts those jobs again (and what waits for them), for a second and a third try. A run in which a
+# job ran and failed is left alone: that one is for a person. So is a run that a newer one on the same branch has
+# overtaken. When the new try ends well, GitHub tells the workflows that follow a run, so a commit on main still
+# reaches TestFlight.
+#
+# It needs no secret and no Mac, reads no file of the repository, and only ever starts again what GitHub itself gave up.
+name: again
+
+on:
+  workflow_run:
+    workflows: [apple, testflight, iPad apps]
+    types: [completed]
+
+permissions:
+  actions: write   # (to start a run's jobs again)
+  checks: read     # (GitHub's own word on why a job ended is a note on its check)
+
+jobs:
+  again:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Was it only that no machine came?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          TRY: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          # (what the event says comes in as values, never as words of a command: a branch can be named anything)
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$TRY/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.id, (.conclusion // "none"), ((.steps // []) | length), .name] | @tsv')
+          [ -n "$jobs" ] || { echo "Try $TRY of run $RUN: no job of it went wrong. Left alone."; exit 0; }
+          never=0
+          while IFS=$'\t' read -r id conclusion steps name; do
+            why=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '[.[].message] | join(" / ")' || true)
+            if [ "$conclusion" = cancelled ] && [ "$steps" = 0 ] && printf '%s' "$why" | grep -q "was not acquired by Runner"; then
+              never=$((never + 1)); echo "never got a machine: $name"
+            else
+              echo "ran and went wrong, or was stopped for another reason ($conclusion): $name"
+              echo "Try $TRY of run $RUN is left alone: this is for a person."
+              exit 0
+            fi
+          done <<< "$jobs"
+          # Only the newest run of its workflow on its branch is started again. An older one would push the newer one
+          # aside (a workflow lets one run at a time work on a branch) and bring an older commit after a newer one.
+          newest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" \
+            -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id // empty' || true)
+          if [ -z "$newest" ]; then
+            echo "Try $TRY of run $RUN: $never job(s) never got a machine, but which run is the newest on its branch could not be found out. Left alone."
+            exit 0
+          fi
+          if [ "$newest" != "$RUN" ]; then
+            echo "Try $TRY of run $RUN: $never job(s) never got a machine, but a newer run of this workflow is on the same branch ($newest). Left to that one."
+            exit 0
+          fi
+          echo "Try $TRY of run $RUN: $never job(s) never got a machine and nothing else went wrong. Asking again."
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/rerun-failed-jobs" > /dev/null
+          echo "::notice::Run $RUN: $never job(s) never got a machine. Started again (try $((TRY + 1)))."

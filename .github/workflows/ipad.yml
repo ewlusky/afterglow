@@ -40,6 +40,10 @@ jobs:
     # The page tests in WebKit, Safari's engine, on a Mac: the nearest thing to an iPad short of one. Fingers are made in
     # the page there the way an iPad sends them (ipad/test/browser.mjs).
     needs: build
+    # A push to a branch that has a pull request starts this workflow twice, once for the push and once for the pull
+    # request. GitHub is short of Macs (a job that waits too long for one is given up), so only one of the two asks
+    # for one: the pull request's. On main the push does.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 40
     steps:
