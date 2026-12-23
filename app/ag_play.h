@@ -166,7 +166,9 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
        PE_QUEUE,                      /* (native, AG_LOOP_SLOTS) a = track, b = one of its slots (0 .. AGL_SLOTS - 1): that
                                          slot plays from the next bar line, from its own first bar (an empty one: the track
                                          goes quiet there, ready for a take); the clock stopped: at once. b = the slot
-                                         that plays, or none (255): no switch waits */
+                                         that plays, or none (255): no switch waits. b = 128 + a slot: the same, but
+                                         the slot already queued asked again calls the switch off (a tap, judged in the
+                                         order the asks come) */
        PE_QUEUE_SET,                  /* a = a slot: the same on every track whose slot a holds a loop, on one bar line
                                          (a track whose slot a is empty plays on) */
        PE_KEEP,                       /* "Keep that": a = track, b = bars (0: as many as the phrase takes): what was just
