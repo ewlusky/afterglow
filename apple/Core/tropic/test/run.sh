@@ -42,6 +42,7 @@ build plain
 "$out/plain/face_test" "$here/made"
 if [ "${TROPIC_SAN:-1}" = 1 ]; then
   build san -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
-  ASAN_OPTIONS=detect_leaks=1 "$out/san/face_test" "$here/made" > "$out/san.txt" 2>&1 || { cat "$out/san.txt"; exit 1; }
+  leaks=1; [ "$(uname)" != Darwin ] || leaks=0   # (Apple's AddressSanitizer cannot look for leaks and stops when asked to)
+  ASAN_OPTIONS=detect_leaks=$leaks "$out/san/face_test" "$here/made" > "$out/san.txt" 2>&1 || { cat "$out/san.txt"; exit 1; }
   echo "ok   the same checks under AddressSanitizer and UndefinedBehaviorSanitizer"
 fi
