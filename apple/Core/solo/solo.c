@@ -358,6 +358,10 @@ static int groups(const solo *s, int *uni);
 /* LAW lfo rate: a rate set in beats stays on the note values when a slot moves it (moved lfo 2, 1/4 to 1/16 note at
    25/50/75 %: 2.667, 4.000, 5.333 Hz, not 2.83 and 5.66): the move is made in octaves, then the note value nearest in
    hertz is taken, from 1/64 note to 2 bars, plain, dotted and triplet */
+/* LAW pitchlfo (group pitchlfo, 10 takes): the LFO-to-pitch control is written in semitones on a cubed knob: what it does
+ * is 12 (v / 12)^3 semitones (+1 st: 0.007, +4: 0.44, +12: 12, -4 like +4 the other way), and a slot moves the written
+ * value v in a straight line before the cube (a slot to +4 st at a quarter, half, three quarters: 1, 2, 3 st written) */
+static double so_lfo_st(double v) { v = clampd(v, -12, 12); return v * v * v / 144; }
 #ifndef LAW_REL_HOLD
 #define LAW_REL_HOLD 0          /* 1 the amp release, 2 the mod envelope's, 3 both keep their time from key-up. Cypher2 holds it;
                                    Strobe2 does NOT: on three real presets whose AmpR slots are fed by lift or key-up speed, holding
@@ -483,7 +487,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;
   double lfo = L->out, env = v->menv.y, keyrel = v->keynow - 60;
   int hzmode = pt->base[P_DetuneHz] != 0;
-  double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + V[P_PitchLfo] * lfo + V[P_PitchEnv] * env;
+  double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + so_lfo_st(V[P_PitchLfo]) * lfo + V[P_PitchEnv] * env;
   { double b = s->ch[0].bend; st += b >= 0 ? b * V[P_BendUp] : -b * V[P_BendDn]; }
   double f0 = V[P_Tune] * pow(2, (st - 69) / 12) + (hzmode ? V[P_Fine] : 0);
   if (f0 < 0.01) f0 = 0.01; if (f0 > osr * 0.45) f0 = osr * 0.45;
