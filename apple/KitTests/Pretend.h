@@ -12,6 +12,11 @@
 typedef struct pretend pretend;
 pretend *pretend_pad(void);            /* a Lightpad as ROLI Dashboard left it; it knows AFTERGLOW GRID's bytes */
 pretend *pretend_keys(int index);      /* a LUMI with a person's own settings, as block `index` */
+pretend *pretend_pad_serial(const char *serial);   /* a second Lightpad: one with another serial (16 characters, LPM...) */
+/* Blocks snapped together, on one port: the keyboard on the cable, a Lightpad on its left edge (it becomes block 11)
+   and, if given, one on its right edge (block 12). The port's bytes go through what this gives; each block is still
+   asked about by its own pretend, which must outlive it. */
+pretend *pretend_snapped(pretend *keys, pretend *left, pretend *right);
 void pretend_free(pretend *p);
 void pretend_at(pretend *p, uint32_t ms);                                    /* time passes */
 void pretend_receive(pretend *p, const uint8_t *msg, int n, uint32_t ms);   /* a whole SysEx from the host */
