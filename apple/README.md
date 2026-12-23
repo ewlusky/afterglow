@@ -103,6 +103,21 @@ node apple/Core/test/packgold.mjs apple/Made/Packs   # made-up packs for the app
 cd apple && xcodegen generate && open Afterglow.xcodeproj
 ```
 
+A new Mac needs these once, after Xcode from the App Store (Xcode 27.3 on macOS 27.3, tried on 23 Dec 2026):
+
+```sh
+sudo xcodebuild -license accept                   # until then git and clang refuse to run too
+sudo xcodebuild -runFirstLaunch
+xcodebuild -downloadPlatform iOS                  # the simulators, 9 GB
+xcodebuild -downloadComponent MetalToolchain      # Look/Light.metal; Xcode comes without its compiler
+brew install llvm lld                             # only for ipad/build.sh: Apple's clang makes no WebAssembly
+```
+
+Homebrew's LLVM stays out of the way until it is asked for:
+`PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH" sh ipad/build.sh`. What CI's Mac job runs can be run here as
+it stands in `.github/workflows/apple.yml` (job `mac-app`), without waiting for one of GitHub's Macs.
+`KitTests/linux.sh` is for Linux only. Its tests are among the app's own on a Mac, all but `DeskTests.swift`.
+
 The engine always runs at 48 kHz, as it does on the FM-1 and in the pages, so a sound is the same sound everywhere. In
 the app, AVAudioEngine converts when the hardware runs at another rate. A host that runs the Audio Unit at another rate
 has the engine start again at that rate, where it is: its settings are an engine's first ones again, a person's sounds

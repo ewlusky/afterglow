@@ -6,7 +6,7 @@
 #                                        or for another number of engines: GLOW_ENGINES=4 sh ...)
 #   sh apple/Core/tools/gen.sh --check   writes nothing; fails when the ones in the tree are not what it would write
 #
-# Needs clang and nm (Linux, as the build job has them). The engine's files are compiled once, only to read the names
+# Needs clang and nm (Linux's, as the build job has them, or a Mac's). The engine's files are compiled once, only to read the names
 # they share with each other: every one of those gets "glowN_" in front in copy N (glow_rename.h), so that any number
 # of copies of the engine link into one program. Each engine is two copies: the one that plays and the one the screens
 # read (copies 2e and 2e + 1).
@@ -31,7 +31,9 @@ for f in $files; do
   clang -std=c99 -w -include "$core/glow_build.h" -I "$root/app" -I "$root/ipad/core" -c -o "$tmp/o/$name.o" "$root/$src"
 done
 # every name one of them defines for the others (and for a host)
-nm -g --defined-only "$tmp"/o/*.o | awk 'NF == 3 { print $3 }' | LC_ALL=C sort -u > "$tmp/names"
+# (a Mac's compiler puts a "_" before every C name in an object file: it is no part of the name)
+under=; [ "$(uname)" != Darwin ] || under=_
+nm -g --defined-only "$tmp"/o/*.o | awk 'NF == 3 { print $3 }' | sed "s/^$under//" | LC_ALL=C sort -u > "$tmp/names"
 [ -s "$tmp/names" ] || { echo "gen.sh: no names read" >&2; exit 1; }
 
 {
