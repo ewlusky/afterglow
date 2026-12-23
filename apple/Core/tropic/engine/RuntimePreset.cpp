@@ -1722,6 +1722,14 @@ float lfoWave (const RuntimeLfo::Shape shape, const double phase) noexcept
     }
 }
 
+// tropic: the Random shape, from the value it left to the one it goes to, across each half cycle (fixes.py,
+// "random LFO shapes")
+float lfoRandomLine (const float from, const float to, const double phase) noexcept
+{
+    const auto along = 2.0 * phase - std::floor (2.0 * phase);
+    return static_cast<float> (from + (to - from) * along);
+}
+
 bool compileMathLane (
     const Parameters& parameters, const std::size_t instance, RuntimeMath& runtime)
 {
@@ -4405,8 +4413,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     {
         selected->lfos[lane].random =
             0x6D2B79F5U ^ static_cast<std::uint32_t> (selected->serial * (lane + 1));
-        selected->lfos[lane].sample =
-            detail::noteRandomiseValue (selected->lfos[lane].random);
+        selected->lfos[lane].sample = 0.0F;   // tropic: Studio's random shapes start each key at 0 (fixes.py, "random LFO shapes")
     }
     for (std::size_t lane = 0; lane < stream.randomise.size(); ++lane)
     {
@@ -4560,7 +4567,8 @@ float PresetProcessor::modulationSourceValue (
             const auto& config = lfos[target];
             const auto& playhead = freeLfos[target];
             const auto raw = config.shape == RuntimeLfo::Shape::Random
-                    || config.shape == RuntimeLfo::Shape::SampleHold
+                ? lfoRandomLine (playhead.sample, playhead.target, playhead.phase)   // tropic: fixes.py, "random LFO shapes"
+                : config.shape == RuntimeLfo::Shape::SampleHold
                 ? playhead.sample : lfoWave (config.shape, playhead.phase);
             float fadeOffset = 0.0F;
             constexpr auto fadeDestination = RuntimeModulationDestination::LfoFade;
@@ -4744,7 +4752,8 @@ PresetProcessor::modulationFrames (
                 const auto& playhead = config.trigger
                     ? voice.lfos[lane] : freeLfos[lane];
                 const auto raw = config.shape == RuntimeLfo::Shape::Random
-                        || config.shape == RuntimeLfo::Shape::SampleHold
+                        ? lfoRandomLine (playhead.sample, playhead.target, playhead.phase)   // tropic: as below
+                        : config.shape == RuntimeLfo::Shape::SampleHold
                         ? playhead.sample : lfoWave (config.shape, playhead.phase);
                 const auto fadeBase = (config.fadeSeconds - 0.0001F) / 4.9999F;
                 const auto fadeControl = std::clamp (
@@ -4795,7 +4804,7 @@ PresetProcessor::modulationFrames (
                     value = (first + second) * 2.0F * scale;     // tropic: Scale Factor reaches twice the input
                     break;
                 case RuntimeMath::Mode::Multiply:
-                    value = first * second * scale;
+                    value = first * second * 2.0F * scale;      // tropic: as in Add, twice the Scale Factor
                     break;
                 case RuntimeMath::Mode::Quantise:
                 {
@@ -4869,19 +4878,24 @@ void PresetProcessor::advanceModulation (
     {
         const auto& config = lfos[lane];
         const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
+        const auto half = std::floor (2.0 * playhead.phase);   // tropic: which half of its cycle the LFO was in
         playhead.age += 1.0 / rate;
         const auto syncBeats = config.sync ? studioSyncBeats (frequency, 34) : 0.0;   // tropic: as above
         playhead.phase += config.sync
             ? (syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0)
             : 40.0 * static_cast<double> (frequency) / rate;
         const bool wrapped = playhead.phase >= 1.0;
+        const bool halfway = std::floor (2.0 * playhead.phase) != half;
         playhead.phase -= std::floor (playhead.phase);
-        if (config.shape == RuntimeLfo::Shape::Random || wrapped)
+        // tropic: Studio's Random shape goes in a straight line to a new value every half cycle; its Sample and Hold
+        // takes a new value every cycle (fixes.py, "random LFO shapes")
+        if (config.shape == RuntimeLfo::Shape::Random ? halfway : wrapped)
         {
             playhead.random =
                 detail::nextNoteRandomise (playhead.random);
-            playhead.sample =
-                detail::noteRandomiseValue (playhead.random);
+            playhead.sample = config.shape == RuntimeLfo::Shape::Random
+                ? playhead.target : detail::noteRandomiseValue (playhead.random);
+            playhead.target = detail::noteRandomiseValue (playhead.random);
         }
     };
     for (std::size_t lane = 0; lane < lfos.size(); ++lane)

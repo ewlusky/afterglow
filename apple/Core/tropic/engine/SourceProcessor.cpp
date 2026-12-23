@@ -1615,8 +1615,9 @@ private:
             for (int i = 0; i < voice.unison; ++i)
             {
                 const auto index = static_cast<std::size_t> (i);
+                // tropic: Studio picks a table's band as at 48 kHz, whatever the rate (fixes.py, "wavetable bands as at 48 kHz")
                 voice.wavetableReads[index] = selectWavetableBand (
-                    voice.phaseStep * voice.oscillators[index].pitchRatio);
+                    voice.phaseStep * voice.oscillators[index].pitchRatio * sampleRate / 48000.0);
             }
         }
         if (voice.sample != nullptr)

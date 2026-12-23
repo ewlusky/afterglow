@@ -349,6 +349,7 @@ private:
         double age = 0.0;
         float sample = 0.0F;
         std::uint32_t random = 1;
+        float target = 0.0F;   // tropic: where the Random shape is going (fixes.py, "random LFO shapes")
     };
     struct MathState
     {
