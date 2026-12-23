@@ -699,6 +699,8 @@ static void sl_swap(int t, int s)                    /* track t plays slot s, fr
 static void lp_queue(int t, int s)                   /* PE_QUEUE */
 {
   t &= 3;
+  if (s >= 128 && s - 128 < AGL_SLOTS) s = lk_q[t] == s - 128 ? -1 : s - 128;   /* (+128: asked again calls it off,
+                                                        judged here, in the order the asks came) */
   if (s < 0 || s >= AGL_SLOTS || s == lk_slot[t]) { lk_q[t] = -1; return; }
   lk_q[t] = (int8_t)s;
   if (!tp_run && rec_t != t) sl_swap(t, s);          /* (the clock stopped: at once) */
@@ -779,16 +781,48 @@ static int kp_keep(int t, int ask)
   if (!LK[t].bars) slot = c;
   else for (int d = 1; d < AGL_SLOTS && slot < 0; d++) { int q = (c + d) % AGL_SLOTS; if (!LS[t][q].bars) slot = q; }
   if (slot < 0) { say(SAY_SLOTS_FULL, t); return -1; }
-  /* the loop: its touches from the phrase's (an ON before S, more than a sixteenth: not its), in time */
+  /* the loop: its touches from the phrase's, in time. A touch begun before S (more than a sixteenth) and still
+     sounding there begins at the top, as it was at S: its last bend, press and slide before S with it. */
   ltrack nk; memset(&nk, 0, sizeof nk);
   uint16_t on[64]; int non = 0, n = 0, kept = 0;        /* (on: its touches still down, as the loop is made) */
-  for (uint32_t i = pb; i != w; i++) {
-    const krev *e = &KRV[t][i & (KR_N - 1)];
+  struct { uint16_t ser; uint8_t k, has; uint32_t w1, x[3]; } pre[64];   /* (begun before S, not let go yet) */
+  int npre = 0, room_ok = 1;
+  for (uint32_t i = pb; ; i++) {
+    const krev *e = i != w ? &KRV[t][i & (KR_N - 1)] : 0;
+    int32_t ph = e ? (int32_t)(e->u - S) : L;
+    if (e && ph < 0 && !(e->k == LE_ON || e->k >= LE_ONX)) {   /* (before S: a held touch's moves and ends) */
+      int ser = (int)(e->w1 >> 16), q = 0;
+      while (q < npre && pre[q].ser != ser) q++;
+      if (q < npre) {
+        if (e->k == LE_OFF) { pre[q] = pre[--npre]; continue; }
+        pre[q].x[e->k - LE_BEND] = e->w1; pre[q].has |= (uint8_t)(1 << (e->k - LE_BEND)); continue;
+      }
+    }
+    if (e && ph < -KP_EARLY && (e->k == LE_ON || e->k >= LE_ONX)) {
+      if (npre < 64) { pre[npre].ser = (uint16_t)(e->w1 >> 16); pre[npre].k = e->k; pre[npre].w1 = e->w1;
+        pre[npre].has = 0; npre++; }
+      continue;
+    }
+    if (npre && (!e || ph >= 0)) {                   /* (at S: what is held there begins) */
+      for (int q = 0; q < npre && room_ok; q++) {
+        if (non >= 64) break;
+        for (int x = -1; x < 3; x++) {
+          if (x >= 0 && !(pre[q].has >> x & 1)) continue;
+          if (nk.nev >= nk.nch * LP_CH) { if (nfree <= 1) { room_ok = 0; break; } nk.ch[nk.nch++] = lfree[--nfree]; }
+          lev *v = &LEV[nk.ch[nk.nev >> 6]][nk.nev & (LP_CH - 1)];
+          v->w0 = x < 0 ? (uint32_t)pre[q].k << 24 : (uint32_t)(LE_BEND + x) << 24;
+          v->w1 = x < 0 ? pre[q].w1 : pre[q].x[x];
+          nk.nev++; n++;
+          if (x < 0) { on[non++] = pre[q].ser; kept++; }
+        }
+      }
+      npre = 0;
+    }
+    if (!e || !room_ok) break;
     int ser = (int)(e->w1 >> 16), j = -1;
-    int32_t ph = (int32_t)(e->u - S);
     for (int q = 0; q < non; q++) if (on[q] == ser) j = q;
     if (e->k == LE_ON || e->k >= LE_ONX) {
-      if (ph < -KP_EARLY || ph >= L || non >= 64) continue;
+      if (ph >= L || non >= 64) continue;
       j = non++; on[j] = (uint16_t)ser; kept++;
     } else if (j < 0) continue;
     if (ph < 0) ph = 0;

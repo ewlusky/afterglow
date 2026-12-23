@@ -448,11 +448,12 @@ final class Afterglow: ObservableObject {
   }
 
   /// The track's slot starts at the next bar line, from its own first bar (the clock stopped: at once). An empty slot
-  /// makes the track quiet there, ready for REC. The slot it plays, or a queued one asked again, calls the switch off.
-  func queue(_ track: Int, slot: Int) {
+  /// makes the track quiet there, ready for REC. The slot it plays calls the switch off, and so does the queued one
+  /// asked again (a tap on it); `again: false` leaves it asked (a slot the app means, whatever was asked before). The
+  /// engine judges "again" in the order the asks come, so two taps before the next picture are two taps.
+  func queue(_ track: Int, slot: Int, again: Bool = true) {
     guard let engine = engine, track >= 0, track < Afterglow.tracks, slot >= 0, slot < TrackLoops.slots else { return }
-    let again = loops[track].queued == slot
-    engine.post(.screen, PE.queue, track, again ? 255 : slot)
+    engine.post(.screen, PE.queue, track, again ? 128 + slot : slot)
   }
 
   /// A slot's loop goes: the one the track plays (as CLEAR) or one that waits.

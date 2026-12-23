@@ -632,6 +632,19 @@ int main(void)
     int off1 = agp_st.lp_queued[0];
     agp_post(PE_QUEUE, 0, 1); blocks(1); agp_post(PE_QUEUE, 0, 0); blocks(1);
     CHECK(off1 == -1 && agp_st.lp_queued[0] == -1 && agp_st.lp_switch < 0, "a queue called off, and the slot that plays asked for: nothing waits");
+    /* asked again (+128): judged in the order the asks came, two in one block call each other off; a plain ask twice
+       stays asked */
+    agp_post(PE_QUEUE, 0, 128 + 1); agp_post(PE_QUEUE, 0, 128 + 1); blocks(1);
+    int twice = agp_st.lp_queued[0];
+    agp_post(PE_QUEUE, 0, 128 + 1); blocks(1);
+    int once = agp_st.lp_queued[0];
+    agp_post(PE_QUEUE, 0, 128 + 1); blocks(1);
+    int again = agp_st.lp_queued[0];
+    agp_post(PE_QUEUE, 0, 1); agp_post(PE_QUEUE, 0, 1); blocks(1);
+    int plain = agp_st.lp_queued[0];
+    agp_post(PE_QUEUE, 0, 255); blocks(1);
+    CHECK(twice == -1 && once == 1 && again == -1 && plain == 1 && agp_st.lp_queued[0] == -1,
+          "a slot asked again calls it off, in the order asked, also within one block; asked plainly twice it waits (%d %d %d %d)", twice, once, again, plain);
     /* track 2: a loop in slot 1 (F3) */
     agp_post(PE_SELECT, 1, 0); blocks(1);
     agp_post(PE_REC, 1, 0); blocks(2);
@@ -781,6 +794,31 @@ int main(void)
     int heard = ons(0, blk, 3, 0, 0, 2000);
     CHECK(bars3 == 4 && agp_st.lp_mem - m0 <= 13 && abs(heard - 512) <= 2,
           "UNDO, then 600 notes, more than the ring holds: kept again from what it still has, each once (%d bars, %d notes a time round, memory %d%% more)", bars3, heard, agp_st.lp_mem - m0);
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
+    /* a chord held longer than the loop it goes into: what still sounds where the loop begins begins at its top, as it
+       was there (pressed harder) */
+    reset(AGL_CLICK_OFF);
+    key(7, 100); key(10, 90); key(14, 80); blocks(4);
+    agp_post(PE_KPRESS, 7, 110); wait_beats(40.0);
+    key(7, 0); key(10, 0); key(14, 0); wait_beats(0.5);
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    int b8 = agp_st.lp_sbars[0][0], said8 = agp_st.say;
+    agp_post(PE_UNDO, 0, 0); blocks(1);
+    agp_post(PE_KEEP, 0, 1); blocks(1);
+    CHECK(b8 == 8 && said8 == SAY_KEPT && agp_st.lp_sbars[0][0] == 1 && agp_st.say == SAY_KEPT,
+          "a chord held 10 bars: kept as 8 bars, and as 1 bar when asked (%d, %d; said %d)", b8, agp_st.lp_sbars[0][0], said8);
+    nev = 0; int h_from = blk;
+    while (agp_st.tp_beat == 1) block();
+    while (agp_st.tp_beat != 1) block();
+    blocks(4);
+    n = ons(h_from, blk, 0, nn, na, 16);
+    float p60 = -1, p63 = -1;
+    for (int i = 0; i < AG_VOICES; i++) if (ag_st.v_track[i] == 0) {
+      if (ag_st.v_note[i] == 60) p60 = ag_st.v_press[i];
+      if (ag_st.v_note[i] == 63) p63 = ag_st.v_press[i];
+    }
+    CHECK(n == 3 && nn[0] + nn[1] + nn[2] == 60 + 63 + 67 && na[0] == na[2], "its three notes at the loop's top (%d notes)", n);
+    CHECK(p60 > p63 + 0.2f, "the one pressed harder before the loop began is pressed harder in it (%.2f against %.2f)", p60, p63);
     agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
   }
 #endif
