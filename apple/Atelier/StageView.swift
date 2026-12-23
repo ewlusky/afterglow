@@ -28,8 +28,8 @@ struct StageView: View {
     VStack(spacing: 10) {
       HStack(spacing: 14) {
         Text("ATELIER").font(.title3.weight(.bold))
-        // what the player last said: a loop laid, a layer taken off
-        Text(model.picture.said)
+        // what the player last said: a loop laid, a layer taken off; or for whom REC is to be pressed again
+        Text(model.picture.next.map(GlowStage.said) ?? model.picture.said)
           .font(.footnote.weight(.semibold))
           .foregroundStyle(.yellow)
           .lineLimit(1)

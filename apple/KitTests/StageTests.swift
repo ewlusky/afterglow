@@ -85,19 +85,43 @@ final class StageTests: XCTestCase {
     return nil
   }
 
-  /// The audio thread's part: so many frames made. Then the stage's newest picture.
+  /// The audio thread's part: so many frames made. How much sound came out of each side (the squares' sum).
   @discardableResult
-  private func play(_ engine: GlowEngine, _ stage: GlowStage, frames: Int = 4800) -> GlowStage.Picture {
+  private func render(_ engine: GlowEngine, frames: Int) -> (left: Double, right: Double) {
     var l = [Float](repeating: 0, count: 512)
     var r = [Float](repeating: 0, count: 512)
     var left = frames
+    var sums = (left: 0.0, right: 0.0)
     engine.pump()
     while left > 0 {
       let n = min(512, left)
       glow_render(engine.raw, &l, &r, Int32(n), 0)
+      for i in 0..<n {
+        sums.left += Double(l[i] * l[i])
+        sums.right += Double(r[i] * r[i])
+      }
       left -= n
     }
+    return sums
+  }
+
+  /// So many frames made, then the stage's newest picture.
+  @discardableResult
+  private func play(_ engine: GlowEngine, _ stage: GlowStage, frames: Int = 4800) -> GlowStage.Picture {
+    render(engine, frames: frames)
     return stage.picture()
+  }
+
+  /// The voices that sound, from the engine's own picture (ipad/core/glue.c g_snap: sixteen numbers, then eight a
+  /// voice: its track, its note, its pitch ... how loud it is).
+  private func voices(_ engine: GlowEngine) -> [(track: Int, pitch: Float)] {
+    render(engine, frames: 480)
+    guard let snap = engine.snapshot() else { return [] }
+    var all: [(track: Int, pitch: Float)] = []
+    for v in 0..<Int(engine.get(GS_N_VOICES)) where snap.count > 16 + v * 8 + 5 && snap[16 + v * 8] >= 0 && snap[16 + v * 8 + 5] > 0.01 {
+      all.append((Int(snap[16 + v * 8]), snap[16 + v * 8 + 2]))
+    }
+    return all.sorted { $0.track < $1.track }
   }
 
   /// The ports' life for so many milliseconds of the test's own clock.
@@ -305,6 +329,9 @@ final class StageTests: XCTestCase {
       XCTAssertEqual(stage.seats[padA.id], .right, "the pads changed places")
       XCTAssertEqual(stage.seats[padB.id], .left)
       stage.setLevel(0.25, track: 2)
+      stage.setPan(-0.5, track: 0)
+      stage.setPan(1, track: 2)
+      stage.setLayout(3, seat: .right)
       stage.setMuted(true, track: 3)
       stage.setSound(first[1], track: 2)
       stage.setSound(engine.builtinCount + 1, track: 1, pack: "Made Up.zip/7")
@@ -316,11 +343,276 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(stage.seats[padA.id], .right, "after a launch the pads are where they were put")
     XCTAssertEqual(stage.seats[padB.id], .left)
     XCTAssertEqual(p.strips[2].level, 0.25)
+    XCTAssertEqual(p.strips.map { $0.pan }, [-0.5, 0, 1, 0], "each track is where it was put between the speakers")
+    XCTAssertEqual(stage.layouts, [-1, -1, 3], "and the right pad's surface has the layout a person chose for it")
     XCTAssertEqual(p.strips.map { $0.muted }, [false, false, false, true])
     XCTAssertEqual(p.strips[2].sound, first[1], "the right pad has the sound it was given")
     XCTAssertEqual(p.strips[0].sound, first[0])
     XCTAssertEqual(p.strips[1].sound, first[1], "a track that had a pack's sound starts on its built-in one, until the library has the pack's")
     XCTAssertEqual(stage.packSounds, ["", "Made Up.zip/7", "", ""], "and the pack sound's id is there for the app to find it by")
+  }
+
+  func testOneRecButtonForWhoeverPlayedLast() {
+    guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
+    let stage = GlowStage(engine: engine, keep: nil)
+    var p = play(engine, stage)
+    XCTAssertEqual(p.playedLast, -1, "nobody has played yet")
+    XCTAssertEqual(p.recordTrack, 3, "so one REC button for the whole stage means the selected track")
+    let drum = p.strips[0].notes[0], key = p.strips[1].notes[7]
+    stage.setTempo(240)                                  // (a bar a second)
+    stage.setClick(3)                                    // (no click: a recording starts at once)
+
+    // a key: the keys played last, and the one button lays the keys' loop
+    stage.touch(.keys, finger: 0, note: key, on: true)
+    p = play(engine, stage)
+    XCTAssertEqual(p.playedLast, 1)
+    XCTAssertEqual(p.live.playedLast, 1)
+    XCTAssertEqual(p.still.playedLast, -1, "(who played last moves with every note: the picture that stands leaves it out)")
+    XCTAssertEqual(p.recordTrack, 1)
+    stage.touch(.keys, finger: 0, note: key, on: false)
+    play(engine, stage)
+    XCTAssertEqual(stage.record(), 1, "REC from the one button is for the keys")
+    p = play(engine, stage)                              // a tenth of a bar into the take
+    XCTAssertEqual(p.recording, 1)
+    XCTAssertEqual(p.strips[1].loop.state, .recording)
+    XCTAssertEqual(p.strips[1].loop.bar, 1, "a first take counts its bars from 1")
+    XCTAssertEqual(p.bar, 1)
+    XCTAssertEqual(p.strips[1].loop.closesAt, 0, "REC has not said yet where it closes")
+    XCTAssertNil(p.strips[1].loop.barsLeft)
+    XCTAssertNil(p.next)
+    stage.touch(.keys, finger: 0, note: key, on: true)
+    play(engine, stage)
+    stage.touch(.keys, finger: 0, note: key, on: false)
+    p = play(engine, stage, frames: 52_800)              // 1.3 bars
+    XCTAssertEqual(p.strips[1].loop.bar, 2, "a bar later it is in its second")
+    XCTAssertEqual(p.live.bars, [0, 2, 0, 0])
+    XCTAssertEqual(p.still.strips[1].loop.bar, 0, "(nor is the bar in the picture that stands)")
+
+    // the left pad is played meanwhile: it played last, but the one button means the take that runs
+    stage.touch(.left, finger: 0, note: drum, on: true)
+    p = play(engine, stage)                              // 1.4
+    stage.touch(.left, finger: 0, note: drum, on: false)
+    XCTAssertEqual(p.playedLast, 0)
+    XCTAssertEqual(p.recordTrack, 1, "while the keys' loop is being laid REC closes it, whoever played last")
+    p = play(engine, stage, frames: 14_400)              // 1.7
+
+    // REC for the left pad (its own side button, say): the keys' take is told to close; nothing new is started
+    stage.record(track: 0)
+    p = play(engine, stage, frames: 480)
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 0, was: .recording), "REC for the left pad while the keys' take runs: the picture says who closes and who asked")
+    XCTAssertEqual(p.recording, 1, "the keys' take runs on to its bar line")
+    XCTAssertEqual(p.strips[1].loop.closesAt, 2, "which is the end of its second bar, the nearest")
+    XCTAssertEqual(p.strips[1].loop.bar, 2)
+    XCTAssertEqual(p.strips[1].loop.barsLeft, 0, "it is in its last bar")
+    XCTAssertEqual(p.said, "KEYS · CLOSES AT 2 BARS")
+    XCTAssertEqual(p.next.map(GlowStage.said), "KEYS closes on its bar line: then press REC again for LEFT PAD")
+    XCTAssertEqual(p.strips[0].loop.state, .empty, "the left pad's loop was not started")
+    p = play(engine, stage, frames: 24_000)              // 2.21: past the bar line
+    XCTAssertEqual(p.recording, -1)
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(p.strips[1].loop.bars, 2)
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 0, was: .recording, closed: true), "the keys' loop is done: REC again lays the left pad's")
+    XCTAssertEqual(p.next.map(GlowStage.said), "KEYS loop is done: press REC again for LEFT PAD")
+    XCTAssertEqual(p.strips[1].loop.bar, 1, "the loop that goes round is in its first bar")
+    XCTAssertNil(p.strips[1].loop.barsLeft, "(bars left are a first take's)")
+    XCTAssertEqual(p.recordTrack, 0, "nothing is being laid: the one button means the left pad, which played last")
+    p = play(engine, stage, frames: 48_000)              // 3.21
+    XCTAssertEqual(p.strips[1].loop.bar, 2, "a bar later in its second, of two")
+    XCTAssertEqual(p.bar, 2, "the clock's bar is the longest loop's")
+    XCTAssertEqual(p.next?.closed, true, "(the word stays for some seconds)")
+
+    // REC again, from the one button: the left pad's loop is laid, and the word is over
+    XCTAssertEqual(stage.record(), 0)
+    p = play(engine, stage)
+    XCTAssertEqual(p.recording, 0)
+    XCTAssertEqual(p.strips[0].loop.state, .recording)
+    XCTAssertNil(p.next)
+    XCTAssertEqual(p.strips[0].loop.bar, 1)
+    XCTAssertEqual(p.bar, 1, "while a first take is laid the clock's bar is the take's")
+    XCTAssertTrue((1...2).contains(p.strips[1].loop.bar), "and the keys' loop goes round under it")
+
+    // the word goes by itself, some seconds after the loop has closed
+    stage.record(track: 0)
+    play(engine, stage, frames: 96_000)
+    stage.record(track: 1)                               // (a layer over the keys' loop)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].loop.state, .layering)
+    stage.nextStays = 0
+    stage.record(track: 2)
+    p = play(engine, stage)
+    XCTAssertNil(p.next, "with no time to stay, the word is gone as soon as the layer has closed")
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(p.strips[2].loop.state, .empty)
+  }
+
+  func testRecForOneTrackWhileAnotherIsBeingLaid() {
+    guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
+    let stage = GlowStage(engine: engine, keep: nil)
+    var p = play(engine, stage)
+    let lead = p.strips[2].notes[12]
+    stage.setTempo(240)                                  // (a bar a second)
+
+    // with the click on, the first loop is counted in: REC for another track meanwhile calls the count-in off
+    stage.setClick(0)
+    stage.record(track: 1)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].loop.state, .armed)
+    XCTAssertEqual(p.recording, 1)
+    XCTAssertEqual(p.countIn, 4, "four beats of count-in to go")
+    stage.record(track: 2)
+    p = play(engine, stage)
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 2, was: .armed, closed: true), "the keys' count-in is called off; the right pad's does not start")
+    XCTAssertEqual(p.recording, -1)
+    XCTAssertEqual(p.strips.map { $0.loop.state }, [.empty, .empty, .empty, .empty])
+    XCTAssertEqual(p.said, "KEYS · CALLED OFF")
+    XCTAssertEqual(p.next.map(GlowStage.said), "KEYS count-in called off: press REC again for RIGHT PAD")
+
+    // REC once more for the right pad: now it is counted in, and the word is over
+    stage.record(track: 2)
+    p = play(engine, stage)
+    XCTAssertNil(p.next)
+    XCTAssertEqual(p.strips[2].loop.state, .armed)
+    p = play(engine, stage, frames: 48_000)              // the bar of count-in is over
+    XCTAssertEqual(p.strips[2].loop.state, .recording)
+    XCTAssertEqual(p.countIn, 0)
+    stage.touch(.right, finger: 0, note: lead, on: true)
+    play(engine, stage)
+    stage.touch(.right, finger: 0, note: lead, on: false)
+    play(engine, stage, frames: 33_600)                  // 0.9 bars into the take
+    stage.record(track: 2)
+    p = play(engine, stage, frames: 9_600)
+    XCTAssertEqual(p.strips[2].loop.state, .playing, "REC for the track that is being laid closes it")
+    XCTAssertEqual(p.strips[2].loop.bars, 1)
+    XCTAssertNil(p.next, "and there is nothing to say: nobody else asked")
+
+    // a layer over it, and REC for the keys meanwhile: the layer closes at once, the keys' loop does not start
+    stage.record(track: 2)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[2].loop.state, .layering)
+    stage.touch(.right, finger: 0, note: lead + 2, on: true)
+    play(engine, stage)
+    stage.touch(.right, finger: 0, note: lead + 2, on: false)
+    play(engine, stage)
+    stage.record(track: 1)
+    p = play(engine, stage)
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 2, asked: 1, was: .layering, closed: true))
+    XCTAssertEqual(p.next.map(GlowStage.said), "RIGHT PAD layer is done: press REC again for KEYS")
+    XCTAssertEqual(p.strips[2].loop.state, .playing)
+    XCTAssertEqual(p.strips[2].loop.layers, 2)
+    XCTAssertEqual(p.strips[1].loop.state, .empty)
+
+    // a person does the next thing with the loops: the word is over
+    stage.undo(track: 2)
+    p = play(engine, stage)
+    XCTAssertNil(p.next)
+    XCTAssertEqual(p.strips[2].loop.layers, 1)
+
+    // A take that closed by itself a moment before REC came for another track (here: eight bars went by with no
+    // picture read, so the stage still thinks the keys' take runs): the engine lays the other track's loop after
+    // all, and the picture must not say "press again".
+    stage.clearAll()
+    stage.setClick(3)
+    play(engine, stage)
+    stage.record(track: 1)
+    p = play(engine, stage)
+    XCTAssertEqual(p.recording, 1)
+    render(engine, frames: 8 * 48_000 + 9_600)
+    stage.record(track: 0)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].loop.state, .playing, "left alone, the stage's first loop closed by itself")
+    XCTAssertEqual(p.strips[1].loop.bars, 8, "after eight bars")
+    XCTAssertEqual(p.recording, 0, "so REC for the left pad laid the left pad's loop")
+    XCTAssertNil(p.next, "and the picture says nothing of a press that is still owed")
+  }
+
+  func testATrackBetweenTheSpeakers() {
+    guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
+    let stage = GlowStage(engine: engine, keep: nil)
+    var p = play(engine, stage)
+    XCTAssertEqual(p.strips.map { $0.pan }, [0, 0, 0, 0], "every track starts in the middle")
+    engine.set(GS_SPACE, 0, 0)                           // (no room: it answers on both sides)
+    let key = p.strips[1].notes[7]
+    func heard(_ pan: Float) -> (left: Double, right: Double) {
+      stage.setPan(pan, track: 1)
+      play(engine, stage, frames: 24_000)
+      stage.touch(.keys, finger: 0, note: key, on: true)
+      let sums = render(engine, frames: 24_000)
+      stage.touch(.keys, finger: 0, note: key, on: false)
+      play(engine, stage, frames: 144_000)
+      return sums
+    }
+    let middle = heard(0), left = heard(-1), right = heard(1)
+    XCTAssertTrue(middle.left > 0 && middle.right > 0 && middle.left < 2 * middle.right && middle.right < 2 * middle.left,
+                  "in the middle a key is as loud on both sides (\(middle))")
+    // (not all of it: the sound's own chorus answers on both sides)
+    XCTAssertTrue(left.left > 5 * left.right, "all the way left it is on the left (\(left))")
+    XCTAssertTrue(right.right > 5 * right.left, "all the way right on the right (\(right))")
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips.map { $0.pan }, [0, 1, 0, 0])
+    stage.setPan(-7, track: 1)
+    stage.setPan(0.5, track: 9)
+    XCTAssertEqual(stage.pans, [0, -1, 0, 0], "a pan is kept within the two speakers, and a track that is none is passed over")
+  }
+
+  func testEachSeatOnTheScreenAsATouchLayout() {
+    guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
+    let stage = GlowStage(engine: engine, keep: nil)
+    var p = play(engine, stage)
+    XCTAssertEqual(p.strips.map { $0.layout }, [-1, -1, -1, -1], "no surface has been asked for yet")
+    guard let left = stage.surface(of: .left), let keys = stage.surface(of: .keys), let right = stage.surface(of: .right) else {
+      return XCTFail("no touch layouts")
+    }
+    XCTAssertTrue(stage.surface(of: .keys) === keys, "a seat's surface is the same one every time it is asked for")
+    p = play(engine, stage)
+    let drums = (0..<GlowTouch.count).first { GlowTouch.name($0) == "DRUMS" } ?? -1
+    let ribbons = (0..<GlowTouch.count).first { GlowTouch.name($0) == "RIBBONS" } ?? -1
+    let keyboard = (0..<GlowTouch.count).first { GlowTouch.name($0) == "KEYS" } ?? -1
+    XCTAssertEqual(p.strips[0].layout, drums, "the left pad comes with the kit: its surface is the drums")
+    XCTAssertTrue(p.strips[1].layout >= 0 && p.strips[1].layout != drums && p.strips[2].layout >= 0 && p.strips[2].layout != drums,
+                  "the other two have the layouts of their sounds (\(p.strips.map { $0.layout }))")
+    XCTAssertEqual(p.strips[3].layout, -1, "the fourth track has no surface of its own")
+
+    // a person chooses: keys at the keys, ribbons on the right; a kit keeps its drums whatever is chosen
+    stage.setLayout(keyboard, seat: .keys)
+    stage.setLayout(ribbons, seat: .right)
+    stage.setLayout(keyboard, seat: .left)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips.map { $0.layout }, [drums, keyboard, ribbons, -1])
+    XCTAssertFalse(left.picture().isEmpty || keys.picture().isEmpty || right.picture().isEmpty, "each has a picture to draw")
+    XCTAssertNotEqual(keys.picture(), right.picture(), "and they are not the same picture")
+
+    // a finger on each, all three with the finger's number 0: each sounds on its own seat's track
+    left.finger(.down, 0, x: 1.5, y: 10.5, z: 0.9)
+    keys.finger(.down, 0, x: 1.5, y: 10.5, z: 0.8)
+    right.finger(.down, 0, x: 7.5, y: 6.5, z: 0.8)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips.map { $0.sounding.count }, [1, 1, 1, 0], "one note on each seat's track, none on the selected one (\(p.strips.map { $0.sounding }))")
+    XCTAssertEqual(p.selected, 3)
+    XCTAssertEqual(p.playedLast, 2, "the right pad's surface was touched last")
+    var now = voices(engine)
+    XCTAssertEqual(now.map { $0.track }, [0, 1, 2])
+    let before = now.map { $0.pitch }
+
+    // the finger at the keys glides two pads up: its note bends two semitones, and nobody else's moves
+    keys.finger(.move, 0, x: 7.5, y: 10.5, z: 0.5)
+    play(engine, stage)
+    now = voices(engine)
+    XCTAssertEqual(now.map { $0.track }, [0, 1, 2])
+    guard now.count == 3, before.count == 3 else { return XCTFail("three voices") }
+    XCTAssertEqual(now[1].pitch, before[1] + 2, accuracy: 0.02, "the keys' note glided two semitones")
+    XCTAssertEqual(now[0].pitch, before[0], accuracy: 0.001, "the drum did not move")
+    XCTAssertEqual(now[2].pitch, before[2], accuracy: 0.001, "nor the right pad's note, though all three fingers have the same number")
+    left.finger(.up, 0, x: 1.5, y: 10.5, z: 0)
+    keys.finger(.up, 0, x: 7.5, y: 10.5, z: 0)
+    right.finger(.up, 0, x: 7.5, y: 6.5, z: 0)
+    p = play(engine, stage, frames: 144_000)
+    XCTAssertEqual(p.strips.map { $0.sounding }, [[], [], [], []], "all three let go")
+
+    // the sound's own layout again
+    stage.setLayout(nil, seat: .right)
+    p = play(engine, stage)
+    XCTAssertNotEqual(p.strips[2].layout, -1)
+    XCTAssertEqual(stage.layouts, [keyboard, keyboard, -1], "(the kit's seat keeps what was chosen for it, for a sound that is no kit)")
   }
 
   // MARK: before pretend instruments
@@ -364,6 +656,9 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(all.map { $0.shared }, [false, false, false])
     XCTAssertEqual(Set([all[0].view, all[2].view]), [1, 2], "each Lightpad's driver is in a view of its own")
     XCTAssertEqual(all[1].view, -1)
+    XCTAssertEqual(all.map { $0.battery }, [64, 100, 64], "each says how full its battery is (20 and 31 of 31)")
+    XCTAssertEqual(all.map { $0.charging }, [false, true, false], "and the keyboard that it is being charged")
+    XCTAssertTrue(all[0].detail.hasSuffix("battery 64%"), all[0].detail)
     XCTAssertEqual(all.map { stage.seats[$0.id] }, [.left, .keys, .right])
     run(wires, 2500)
 
@@ -500,6 +795,8 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(Set(all.map { $0.id }).count, 3, "each with a number of its own")
     XCTAssertEqual(all.map { $0.shared }, [true, true, true])
     XCTAssertEqual(all.map { $0.side }, [0, -1, 1], "which Lightpad is on the keyboard's left and which on its right is read from how they are snapped")
+    XCTAssertEqual(all.map { $0.battery }, [100, 64, 80], "each block's own battery, though they share the port")
+    XCTAssertEqual(all.map { $0.charging }, [true, false, false])
     XCTAssertTrue(all[1].detail.hasSuffix("snapped to the keyboard's left") && all[2].detail.hasSuffix("snapped to the keyboard's right"), "\(all.map { $0.detail })")
     XCTAssertEqual(all.map { $0.serial }.dropFirst().sorted(), ["LPMTESTPAD000001", "LPMTESTPAD000002"])
     XCTAssertEqual(all.map { $0.shows }, [.lit, .lit, .lit], "all three lit through the one port: \(all.map { $0.detail })")

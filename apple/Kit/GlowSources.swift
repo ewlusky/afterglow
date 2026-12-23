@@ -50,9 +50,14 @@ public struct GlowSource: Identifiable, Equatable {
   /// A Lightpad that is driven: the view of the engine its driver is in (the pad shows the track that view shows).
   /// -1: not driven.
   public let view: Int
+  /// One of ROLI's blocks says how full its battery is, 0 ... 100, and whether it is being charged; -1: it has not
+  /// told, or it is no block. It tells when it is linked and whenever the blocks on its cable are told of again,
+  /// not while it is played: after an hour without either this is an hour old.
+  public let battery: Int
+  public let charging: Bool
 
   public init(id: Int32, name: String, kind: GlowSourceKind, shows: GlowShows, detail: String, port: Int32 = 0, serial: String = "",
-              shared: Bool = false, side: Int = 0, view: Int = -1) {
+              shared: Bool = false, side: Int = 0, view: Int = -1, battery: Int = -1, charging: Bool = false) {
     self.id = id
     self.name = name
     self.kind = kind
@@ -63,6 +68,8 @@ public struct GlowSource: Identifiable, Equatable {
     self.shared = shared
     self.side = side
     self.view = view
+    self.battery = battery
+    self.charging = charging
   }
 
   /// Every channel it sends on is a finger.
@@ -82,7 +89,7 @@ extension GlowSource {
       return [GlowSource(id: id, name: name, kind: kind, shows: .plays, detail: detail, port: port)]
     }
     let count = glow_cable_blocks(cable)
-    if count == 0 { return [instrument(cable, kind: kind, id: id, name: name, port: port, serial: "", shared: false, side: 0)] }
+    if count == 0 { return [instrument(cable, kind: kind, id: id, name: name, port: port, serial: "", shared: false, side: 0, battery: -1, charging: false)] }
     var all: [GlowSource] = []
     for i in 0..<count {
       var block = glow_block()
@@ -93,16 +100,21 @@ extension GlowSource {
       let called = i == 0 ? name : "\(word) on \(name)"
       let number = i == 0 ? id : id &+ (block.index &+ 1) &* 7919
       all.append(instrument(cable, kind: what, id: number, name: called, port: port, serial: text(block.serial), shared: count > 1,
-                            side: Int(glow_cable_side(cable, i))))
+                            side: Int(glow_cable_side(cable, i)), battery: percent(Int(block.battery)), charging: block.charging != 0))
     }
     return all
   }
 
+  /// A block's battery as it tells it (0 ... 31) in hundredths; -1 for anything else.
+  static func percent(_ told: Int) -> Int { told >= 0 && told <= 31 ? told * 100 / 31 : -1 }
+
   private static func instrument(_ cable: OpaquePointer, kind: GlowSourceKind, id: Int32, name: String, port: Int32, serial: String, shared: Bool,
-                                 side: Int) -> GlowSource {
+                                 side: Int, battery told: Int, charging plugged: Bool) -> GlowSource {
     var shows = GlowShows.plays
     var detail = ""
     var view = -1
+    var battery = told
+    var charging = plugged
     switch kind {
     case .lightpad:
       if let pad = driver(of: serial, on: cable) {
@@ -116,14 +128,22 @@ extension GlowSource {
       if let keys = glow_cable_keys(cable) {
         shows = GlowShows(rawValue: Int32(glow_keys_shows(keys))) ?? .plays
         detail = keysDetail(keys)
+        if battery < 0 {                                // (a port that told of no blocks: what the keyboard itself answered)
+          battery = percent(Int(glow_keys_info(keys, Int32(GLOW_KEYS_BATTERY))))
+          charging = battery >= 0 && glow_keys_info(keys, Int32(GLOW_KEYS_CHARGING)) > 0
+        }
       }
     case .surface:
       detail = "every channel a finger"
     case .keyboard:
       break
     }
+    if battery >= 0 && kind != .lumi {                  // (a LUMI's line has it already)
+      detail += (detail.isEmpty ? "" : ", ") + "battery \(battery)%" + (charging ? ", charging" : "")
+    }
     if side != 0 { detail += (detail.isEmpty ? "" : ", ") + (side < 0 ? "snapped to the keyboard's left" : "snapped to the keyboard's right") }
-    return GlowSource(id: id, name: name, kind: kind, shows: shows, detail: detail, port: port, serial: serial, shared: shared, side: side, view: view)
+    return GlowSource(id: id, name: name, kind: kind, shows: shows, detail: detail, port: port, serial: serial, shared: shared, side: side, view: view,
+                      battery: battery, charging: charging)
   }
 
   /// The driver of the Lightpad with this serial on a cable; "": the cable's first (a port that has not told what is

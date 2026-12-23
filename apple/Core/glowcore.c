@@ -128,8 +128,11 @@ struct glow {
   /* how long the note-ons of each link waited (glow_waits): by the audio thread too */
   _Alignas(CACHE) _Atomic uint32_t w_bin[GLOW_LINKS][WAIT_BINS];
   _Atomic uint32_t w_bare[GLOW_LINKS], w_over[GLOW_LINKS], w_worst[GLOW_LINKS];
+  /* whose note came last (glow_played): how many note-ons so far, times 4, and the track of the last one */
+  _Alignas(CACHE) _Atomic uint32_t played;
 };
 #define QUIET 1e-4f                     /* a frame under this (-80 dB of full scale) is not heard */
+#define PLAYED_MAX 0x3FFFFFFFu          /* the note-ons glow_played counts to before it starts again at 1 */
 #define SNAP_NEW 4u
 
 /* ---- the copies of this build: who has each, and each copy as the program found it --------------------------- */
@@ -674,6 +677,11 @@ static void midi_in(glow *g, int src, int pad, int status, int d1, int d2)
       }
       if (!(f->held[d1 >> 5] & bit)) { f->held[d1 >> 5] |= bit; f->n++; }
       midi_out(g, pad, 0x90 | f->out, d1, d2);
+      /* (a person's note: the engine's own loops, arps and phrases do not come this way. It is on the track of its
+         source's seat, or on the selected one) */
+      uint32_t n = (atomic_load_explicit(&g->played, memory_order_relaxed) >> 2) + 1u;
+      if (n > PLAYED_MAX) n = 1u;
+      atomic_store_explicit(&g->played, n << 2 | (uint32_t)(g->cur ? g->cur - 1 : g->focus), memory_order_relaxed);
     } else {
       /* A named source's lift of a note it holds no more is passed over: its notes were ended for it (source_off,
          PE_LINK_LOST) and the key came up afterwards, and its channel's number may by now be another's finger. */
@@ -875,6 +883,13 @@ void glow_waits_read(const glow *g, int link, glow_waits *out)
     seen += n[b];
     if (seen * 2u >= all) { out->median_us = (uint32_t)b * WAIT_BIN_US + WAIT_BIN_US / 2; break; }
   }
+}
+
+int glow_played(const glow *g, uint32_t *notes)
+{
+  const uint32_t v = atomic_load_explicit(&g->played, memory_order_relaxed);
+  if (notes) *notes = v >> 2;
+  return v ? (int)(v & 3u) : -1;
 }
 
 void glow_stats_read(const glow *g, glow_stats *out)

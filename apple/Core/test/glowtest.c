@@ -743,6 +743,54 @@ static void staged(void)
     OK(got == n, "closed, all its copies are free again (%d engines open)", got);
     for (int k = 0; k < 16; k++) glow_close(more[k]); }
 }
+/* ---- who played last (glow_played): the track of a person's last note, for a screen's one REC button ------------------ */
+static void played_last(void)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open_views(&cfg, 3);
+  uint32_t n = 99, n2 = 0;
+  if (!g) { OK(0, "an engine for the test of who played last"); return; }
+  glow_set(g, GS_TEMPO, 0, 240.0f); glow_set(g, GS_CLICK, 0, 3);          /* a bar a second; no click, no count-in */
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 2, 0);                     /* (the track that is nobody's seat here) */
+  for (int k = S_LEFT; k <= S_RIGHT; k++) glow_source_track(g, k, SEAT[k]);
+  render(g, 480);
+  OK(glow_played(g, &n) == -1 && n == 0 && glow_played(g, 0) == -1, "before the first note nobody has played");
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x90, 60, 100); render(g, 480);
+  OK(glow_played(g, &n) == SEAT[S_KEYS] && n == 1, "a key: the keys' track played last (%d, %u note)", glow_played(g, 0), n);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x91, 36, 110); render(g, 480);
+  OK(glow_played(g, &n) == SEAT[S_LEFT] && n == 2, "a drum on the left pad while the key is held: the left pad's track");
+  glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x81, 36, 0);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0xD0, 90, 0); glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0xE0, 0, 80);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x80, 60, 0); render(g, 480);
+  OK(glow_played(g, &n) == SEAT[S_LEFT] && n == 2, "lifts, pressure and a bend are no new note: still the left pad's");
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x93, 64, 100); render(g, 480);
+  OK(glow_played(g, &n) == 2 && n == 3, "a note of the screen's own, which has no seat: the selected track (%d)", glow_played(g, 0));
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x83, 64, 0);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 1, 0); render(g, 480);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x93, 65, 100); render(g, 480);
+  OK(glow_played(g, &n) == 1 && n == 4, "and after another track is selected, that one");
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x83, 65, 0);
+  glow_render_midi(g, 0, 0, 0x90, 62, 90); render(g, 480); glow_render_midi(g, 0, 0, 0x80, 62, 0); render(g, 480);
+  OK(glow_played(g, &n) == 1 && n == 5, "a note from the host's own list counts as the selected track's too");
+  /* the right pad lays a loop; when it comes round by itself, its notes are nobody's */
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, SEAT[S_RIGHT], 0); render(g, 4800);
+  for (int beat = 0; beat < 3; beat++) {
+    glow_midi_from(g, GLOW_PORT_MIDI, S_RIGHT, 0, 1, 0x91, 60 + beat, 100); render(g, 4800);
+    glow_midi_from(g, GLOW_PORT_MIDI, S_RIGHT, 0, 1, 0x81, 60 + beat, 0); render(g, 7200);
+  }
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, SEAT[S_RIGHT], 0); render(g, 48000);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x90, 67, 100); render(g, 480);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_KEYS, 0, 0, 0x80, 67, 0);
+  OK(glow_played(g, &n) == SEAT[S_KEYS] && n == 9, "three notes laid into the right pad's loop, then a key: the keys' (%u notes so far)", n);
+  { int round = 0; heard_reset();
+    for (int k = 0; k < 80; k++) { render(g, 2400); round += voices_on(g, SEAT[S_RIGHT]); }
+    OK(round > 0 && pk > 0.01 && glow_played(g, &n2) == SEAT[S_KEYS] && n2 == n,
+       "the loop goes round four times and sounds (peak %.3f): its notes are nobody's, the keys still played last", pk); }
+  glow_source_track(g, S_LEFT, -1); render(g, 480);
+  glow_midi_from(g, GLOW_PORT_MIDI, S_LEFT, 0, 1, 0x91, 38, 110); render(g, 480);
+  OK(glow_played(g, 0) == 1, "the left pad without a seat plays the selected track, and is counted there");
+  glow_close(g);
+}
 /* ---- the dense room (GS_ROOM_DENSE): a switch that is off until it is set ------------------------------------------- */
 static uint32_t roomy(int dense, double *peak, double *power)   /* -1: the switch never touched */
 {
@@ -936,7 +984,7 @@ int main(int argc, char **argv)
     if (dump) fclose(dump);
     return good ? 0 : 1;
   }
-  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); waits(); room(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); played_last(); waits(); room(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
   fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");

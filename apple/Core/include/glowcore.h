@@ -25,7 +25,8 @@
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
  *   the audio thread     glow_render_midi and glow_render
- *   any thread           glow_stats_read, glow_waits_read, glow_engines, glow_sample_rate, glow_quantum, glow_snap_len */
+ *   any thread           glow_stats_read, glow_waits_read, glow_played, glow_engines, glow_sample_rate, glow_quantum,
+ *                        glow_snap_len */
 #ifndef GLOWCORE_H
 #define GLOWCORE_H
 #include <stdint.h>
@@ -243,6 +244,14 @@ typedef struct glow_waits {
 void glow_waits_read(const glow *g, int link, glow_waits *out);   /* any thread */
 /* the screens' thread: the counting starts anew (another buffer length, another output) */
 void glow_waits_reset(glow *g);
+
+/* ---- who played last ------------------------------------------------------------------------------------------
+   The track of the note-on that came last from an instrument, a screen or the host's list: the track of its source's
+   seat (glow_source_track), or the one selected when it came. A person's note: the engine's own loops, arps and
+   phrases come through none of these ways. -> the track 0 .. 3, -1 before the first; notes: how many such note-ons
+   there were so far (1 .. 2^30 - 1, then from 1 again), so that two notes on the same track can be told apart. Any
+   thread. */
+int glow_played(const glow *g, uint32_t *GLOW_NULLABLE notes);
 
 #if defined(__clang__)
 #pragma clang assume_nonnull end

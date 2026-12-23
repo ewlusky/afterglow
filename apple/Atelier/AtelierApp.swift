@@ -215,8 +215,24 @@ final class AtelierModel: ObservableObject {
     frame()
   }
 
+  /// A track between the two speakers: -1 left, 0 the middle, 1 right.
+  func setPan(_ pan: Double, track: Int) {
+    stage?.setPan(Float(pan), track: track)
+    frame()
+  }
+
   func setMuted(_ on: Bool, track: Int) {
     stage?.setMuted(on, track: track)
+    frame()
+  }
+
+  /// A seat's surface on the screen as a touch layout (GlowStage.surface(of:)): a view gives it fingers and draws its
+  /// tiles; the stage keeps it on its seat's track and in its layout. Nil until the sound has started.
+  func surface(of seat: GlowStage.Seat) -> GlowTouch? { stage?.surface(of: seat) }
+
+  /// The touch layout of a seat's surface (GlowTouch's number); nil: the one that suits the seat's sound.
+  func setLayout(_ layout: Int?, seat: GlowStage.Seat) {
+    stage?.setLayout(layout, seat: seat)
     frame()
   }
 
@@ -232,6 +248,9 @@ final class AtelierModel: ObservableObject {
   }
 
   func record(track: Int) { stage?.record(track: track) }
+  /// REC from one button for the whole stage: for the loop that is being laid, else for whoever played last
+  /// (`picture.recording`, `live.now.playedLast`; GlowStage.recordTrack says which track that is).
+  func record() { stage?.record() }
   func undo(track: Int) { stage?.undo(track: track) }
   func clear(track: Int) { stage?.clear(track: track) }
   func clearAll() { stage?.clearAll() }

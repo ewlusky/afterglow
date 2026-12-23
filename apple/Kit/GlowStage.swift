@@ -7,8 +7,10 @@
 // it on its own lights (Core/glowcore.c glow_source_track; a Lightpad's driver in a view of its own). The fourth
 // track is the extra one: it is the selected track as a stage starts, so every instrument that has no seat plays it.
 // A seat that has no instrument is played on the screen's own surface for it, which is a source of MIDI like any
-// other. This class decides who sits where and remembers it, keeps the mixer and what is on each track, gives the
-// loops their buttons, and reads the engine's picture for the screen.
+// other: as a grid of pads that are on or off (`touch`), or as a touch layout whose every finger glides, presses and
+// slides (`surface(of:)`). This class decides who sits where and remembers it, keeps the mixer and what is on each
+// track, gives the loops their buttons (one for each track, or one for the whole stage that means whoever played
+// last), and reads the engine's picture for the screen.
 //
 // What cannot be done yet: blocks that are snapped together come in through one port, so all of them play one track
 // (GlowSource.shared) until each block is given channels of its own. Each instrument on its own cable or its own
@@ -56,6 +58,38 @@ public final class GlowStage {
     public var layers = 0
     /// How far round it is, 0 ..< 1.
     public var position = 0.0
+    /// The bar it is in: of a loop that goes round 1 ... `bars`, of a first take that is being laid 1 and up. 0: it
+    /// has none, or the clock stands.
+    public var bar = 0
+    /// A first take, once REC has said that it is to close: the bars it will have. It runs on to that bar line.
+    /// 0: REC has not come yet. It then closes on the bar line nearest to where REC comes; left alone it closes by
+    /// itself, after 8 bars when it is the stage's first loop, else after eight times the first loop's bars.
+    public var closesAt = 0
+
+    /// Bars still to come after the one it is in before a first take closes; nil while that is not decided, and
+    /// for anything but a first take.
+    public var barsLeft: Int? { state == .recording && closesAt > 0 ? max(0, closesAt - bar) : nil }
+  }
+
+  /// REC came for one track while another one's loop was being laid. The engine lays one loop at a time: it closes
+  /// the one that runs and starts nothing, so REC is to be pressed once more for the track that asked.
+  public struct Next: Equatable {
+    /// The track that was being laid.
+    public let closing: Int
+    /// The track REC was pressed for.
+    public let asked: Int
+    /// What it was that REC closed: a count-in (`armed`: called off, no loop came of it), a first take, a layer.
+    public let was: LoopState
+    /// `closing` is no longer being laid: REC now starts `asked`'s. A first take runs on to its bar line before
+    /// this is true (`closing`'s loop says how many bars are left).
+    public var closed = false
+
+    public init(closing: Int, asked: Int, was: LoopState, closed: Bool = false) {
+      self.closing = closing
+      self.asked = asked
+      self.was = was
+      self.closed = closed
+    }
   }
 
   /// A track as the stage shows it.
@@ -71,6 +105,8 @@ public final class GlowStage {
     /// The sound's first colour, 0xRRGGBB.
     public var colour: UInt32 = 0
     public var level: Float = 0.8
+    /// Where it is between the two speakers: -1 left, 0 the middle, 1 right.
+    public var pan: Float = 0
     public var muted = false
     /// How loud it is now, 0 ... 1.
     public var peak: Float = 0
@@ -82,8 +118,11 @@ public final class GlowStage {
     public var notes: [Int] = []
     /// The notes of it that sound now.
     public var sounding: [Int] = []
-    /// Who sits here; for the fourth track, who has no seat.
+    /// Who sits here; for the fourth track, who has no seat. Each says its battery when it is a block that told.
     public var instruments: [GlowSource] = []
+    /// The touch layout its surface on the screen shows (GlowTouch's number: `GlowTouch.name`); -1 until that
+    /// surface has been asked for (`surface(of:)`), and for the fourth track.
+    public var layout = -1
   }
 
   public struct Picture: Equatable {
@@ -96,6 +135,14 @@ public final class GlowStage {
     public var countIn = 0
     /// The track being laid, -1: none.
     public var recording = -1
+    /// The bar the loops' clock is in: the longest loop's, or that of the first take being laid. 0: no loop yet.
+    public var bar = 0
+    /// The track of the note a person played last, on an instrument or on the screen; -1: nobody has played yet.
+    /// (What the engine plays by itself, a loop that goes round or an arp, is nobody's.)
+    public var playedLast = -1
+    /// REC was pressed for one track while another was being laid; nil when that is not so, and some seconds
+    /// (`GlowStage.nextStays`) after the one that was laid has closed.
+    public var next: Next?
     public var tempo = 100.0
     public var click = 0
     /// What the player last said, for a few seconds.
@@ -103,21 +150,30 @@ public final class GlowStage {
 
     public init() {}
 
+    /// The track one REC button for the whole stage means now: the one being laid (REC closes it), else the one a
+    /// person played last, else the selected one.
+    public var recordTrack: Int { GlowStage.recordTrack(recording: recording, playedLast: playedLast, selected: selected) }
+
     /// What of it moves all the time, for the few views that must follow it.
     public var live: Live {
-      Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, positions: strips.map { $0.loop.position }, beat: beat, countIn: countIn)
+      Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, positions: strips.map { $0.loop.position },
+           bars: strips.map { $0.loop.bar }, beat: beat, countIn: countIn, bar: bar, playedLast: playedLast)
     }
 
     /// The same picture without what moves all the time: it changes when a person or an instrument did something,
-    /// so a screen made from it is not made again thirty times a second.
+    /// so a screen made from it is not made again thirty times a second. (Who played last is left out of it too:
+    /// with three people playing it changes at every note.)
     public var still: Picture {
       var p = self
       p.beat = 0
       p.countIn = 0
+      p.bar = 0
+      p.playedLast = -1
       for i in p.strips.indices {
         p.strips[i].peak = 0
         p.strips[i].sounding = []
         p.strips[i].loop.position = 0
+        p.strips[i].loop.bar = 0
       }
       return p
     }
@@ -129,16 +185,25 @@ public final class GlowStage {
     public var sounding: [[Int]] = []
     /// How far round each loop is, 0 ..< 1.
     public var positions: [Double] = []
+    /// The bar each loop is in (Loop.bar).
+    public var bars: [Int] = []
     public var beat = 0
     public var countIn = 0
+    /// The bar the loops' clock is in (Picture.bar).
+    public var bar = 0
+    /// The track of the note a person played last, -1: nobody yet (Picture.playedLast).
+    public var playedLast = -1
 
     public init() {}
-    init(peaks: [Float], sounding: [[Int]], positions: [Double], beat: Int, countIn: Int) {
+    init(peaks: [Float], sounding: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int) {
       self.peaks = peaks
       self.sounding = sounding
       self.positions = positions
+      self.bars = bars
       self.beat = beat
       self.countIn = countIn
+      self.bar = bar
+      self.playedLast = playedLast
     }
   }
 
@@ -152,7 +217,14 @@ public final class GlowStage {
   /// The track every instrument without a seat plays: the extra one, until `select` says another.
   public private(set) var selected = GlowStage.tracks - 1
   public private(set) var levels: [Float]
+  /// Where each track is between the two speakers: -1 left, 0 the middle, 1 right.
+  public private(set) var pans: [Float]
   public private(set) var muted: [Bool]
+  /// The touch layout a person chose for each seat's surface on the screen (GlowTouch's number), -1: the one that
+  /// suits the seat's sound.
+  public private(set) var layouts: [Int]
+  /// How long `Picture.next` stays after the loop that was being laid has closed, in seconds.
+  public var nextStays = 8.0
   /// A track's sound when it is a pack's: the pack sound's id (GlowPackSound.id), "" for a built-in one. The app
   /// that has the library decodes these after a launch and gives each to `setSound` again.
   public private(set) var packSounds: [String]
@@ -169,11 +241,24 @@ public final class GlowStage {
   private var saidCount = -1
   private var saidText = ""
   private var saidAt = Date.distantPast
+  /// The track being laid and every track's loop, as the newest picture had them.
+  private var laying = -1
+  private var states = [LoopState](repeating: .empty, count: GlowStage.tracks)
+  /// REC for another track than the one being laid: until the engine has answered it (`askedAt`: what it had said
+  /// by then), and from then on (`nextClosedAt`: when the one that was laid was first seen closed).
+  private var asked: Next?
+  private var askedAt = 0
+  private var next: Next?
+  private var nextClosedAt: Date?
+  /// The seats' surfaces on the screen as touch layouts, each made when it is first asked for.
+  private var glass = [GlowTouch?](repeating: nil, count: Seat.allCases.count)
 
   private enum Keys {
     static let chosen = "stage.chosen.v1"
     static let found = "stage.found.v1"
     static let levels = "stage.levels.v1"
+    static let pans = "stage.pans.v1"
+    static let layouts = "stage.layouts.v1"
     static let muted = "stage.muted.v1"
     static let sounds = "stage.sounds.v1"
     static let packs = "stage.packs.v1"
@@ -194,10 +279,14 @@ public final class GlowStage {
     chosen = GlowStage.numbers(keep?.dictionary(forKey: Keys.chosen))
     found = GlowStage.numbers(keep?.dictionary(forKey: Keys.found))
     let keptLevels = (keep?.array(forKey: Keys.levels) ?? []).compactMap { GlowStage.real($0) }
+    let keptPans = (keep?.array(forKey: Keys.pans) ?? []).compactMap { GlowStage.real($0) }
+    let keptLayouts = (keep?.array(forKey: Keys.layouts) ?? []).compactMap { GlowStage.number($0) }
     let keptMuted = (keep?.array(forKey: Keys.muted) ?? []).compactMap { GlowStage.number($0) }
     let keptSounds = (keep?.array(forKey: Keys.sounds) ?? []).compactMap { GlowStage.number($0) }
     let keptPacks = (keep?.array(forKey: Keys.packs) ?? []).compactMap { $0 as? String }
     levels = (0..<n).map { $0 < keptLevels.count ? Float(max(0, min(1, keptLevels[$0]))) : 0.8 }
+    pans = (0..<n).map { $0 < keptPans.count ? Float(max(-1, min(1, keptPans[$0]))) : 0 }
+    layouts = Seat.allCases.map { $0.rawValue < keptLayouts.count && keptLayouts[$0.rawValue] < GlowTouch.count ? max(-1, keptLayouts[$0.rawValue]) : -1 }
     muted = (0..<n).map { $0 < keptMuted.count ? keptMuted[$0] != 0 : false }
     packSounds = (0..<n).map { $0 < keptPacks.count ? keptPacks[$0] : "" }
     // The engine comes with keys, a pad, a bass and a kit on its four tracks. On a stage the kit is the left pad's,
@@ -209,6 +298,7 @@ public final class GlowStage {
     for track in 0..<n {
       engine.set(GS_SOUND, track, Float(builtIn[track]))
       engine.set(GS_LEVEL, track, levels[track])
+      engine.set(GS_PAN, track, pans[track])
       engine.set(GS_MUTE, track, muted[track] ? 1 : 0)
     }
     for seat in Seat.allCases { engine.source(GlowStage.surface(seat), track: seat.rawValue) }
@@ -326,6 +416,27 @@ public final class GlowStage {
     engine.midi(.screen, from: GlowStage.surface(seat), pad: true, (on ? 0x90 : 0x80) | (finger & 15), note & 127, on ? max(1, min(127, strike)) : 0)
   }
 
+  /// A seat's surface on the screen as a touch layout (GlowTouch: keys, a harp, a bass neck, ribbons, chord columns,
+  /// a square, drums): every finger a note of its own that glides, presses and slides, on the seat's track whichever
+  /// track is selected. Made when it is first asked for and the same one from then on; nil when there is no memory
+  /// for it. The stage keeps it on its seat's track and in its layout with every picture, so a view only gives it
+  /// fingers (`finger`) and draws its tiles (`picture`). A seat is played through this or through `touch`, not
+  /// through both at once: the two are one source of MIDI.
+  public func surface(of seat: Seat) -> GlowTouch? {
+    if let made = glass[seat.rawValue] { return made }
+    guard let made = GlowTouch(engine: engine, source: GlowStage.surface(seat)) else { return nil }
+    made.follow(track: seat.rawValue, layout: layouts[seat.rawValue] < 0 ? nil : layouts[seat.rawValue])
+    glass[seat.rawValue] = made
+    return made
+  }
+
+  /// The touch layout of a seat's surface (GlowTouch's number, 0 ..< GlowTouch.count); nil: the one that suits the
+  /// seat's sound. A kit always has the drums. Fingers that are down go on with what they landed on.
+  public func setLayout(_ layout: Int?, seat: Seat) {
+    layouts[seat.rawValue] = layout.map { max(0, min(GlowTouch.count - 1, $0)) } ?? -1
+    keep?.set(layouts, forKey: Keys.layouts)
+  }
+
   // MARK: the mixer and the sounds
 
   public func setLevel(_ level: Float, track: Int) {
@@ -333,6 +444,14 @@ public final class GlowStage {
     levels[track] = max(0, min(1, level))
     engine.set(GS_LEVEL, track, levels[track])
     keep?.set(levels.map { Double($0) }, forKey: Keys.levels)
+  }
+
+  /// A track between the two speakers: -1 left, 0 the middle, 1 right.
+  public func setPan(_ pan: Float, track: Int) {
+    guard track >= 0 && track < GlowStage.tracks else { return }
+    pans[track] = max(-1, min(1, pan))
+    engine.set(GS_PAN, track, pans[track])
+    keep?.set(pans.map { Double($0) }, forKey: Keys.pans)
   }
 
   public func setMuted(_ on: Bool, track: Int) {
@@ -361,15 +480,46 @@ public final class GlowStage {
   // MARK: the loops
 
   /// REC for a track: its loop is laid (after a bar of count-in, unless the click is off), or a layer over it; a
-  /// recording that runs, on any track, closes instead.
-  public func record(track: Int) { engine.post(.screen, Event.record, track, 0) }
+  /// recording that runs, on any track, closes instead, and nothing starts: the engine lays one loop at a time.
+  /// When it was another track's that ran, the picture says so (`Picture.next`) until REC is pressed again.
+  public func record(track: Int) {
+    let t = max(0, min(GlowStage.tracks - 1, track))
+    next = nil
+    nextClosedAt = nil
+    asked = laying >= 0 && laying != t ? Next(closing: laying, asked: t, was: states[laying]) : nil
+    askedAt = saidCount
+    engine.post(.screen, Event.record, t, 0)
+  }
+
+  /// The track one REC button for the whole stage means: the one being laid (REC closes it), else the one a person
+  /// played last, else the selected one.
+  public static func recordTrack(recording: Int, playedLast: Int, selected: Int) -> Int {
+    recording >= 0 ? recording : playedLast >= 0 ? playedLast : selected
+  }
+
+  /// REC from one button for the whole stage: for the track being laid, else for the one a person played last (as
+  /// the engine has it at this moment), else for the selected one. The track it was for.
+  @discardableResult
+  public func record() -> Int {
+    let t = GlowStage.recordTrack(recording: laying, playedLast: engine.played?.track ?? -1, selected: selected)
+    record(track: t)
+    return t
+  }
+
   /// The layer being laid is called off, or the last one taken off.
-  public func undo(track: Int) { engine.post(.screen, Event.undo, track, 0) }
+  public func undo(track: Int) { settled(); engine.post(.screen, Event.undo, track, 0) }
   /// A track's loop goes.
-  public func clear(track: Int) { engine.post(.screen, Event.clear, track, 0) }
-  public func clearAll() { engine.post(.screen, Event.clearAll, 0, 0) }
+  public func clear(track: Int) { settled(); engine.post(.screen, Event.clear, track, 0) }
+  public func clearAll() { settled(); engine.post(.screen, Event.clearAll, 0, 0) }
   /// The loops play from the top, or stop.
-  public func transport(play: Bool) { engine.post(.screen, Event.transport, play ? 1 : 0, 0) }
+  public func transport(play: Bool) { settled(); engine.post(.screen, Event.transport, play ? 1 : 0, 0) }
+
+  /// A person did the next thing with the loops: what the picture said of a REC that closed another's is over.
+  private func settled() {
+    asked = nil
+    next = nil
+    nextClosedAt = nil
+  }
   public func setTempo(_ beats: Double) { engine.set(GS_TEMPO, 0, Float(max(40, min(240, beats)))) }
   /// When the loops' click sounds (GS_CLICK: recording, always, the count-in only, off).
   public func setClick(_ mode: Int) { engine.set(GS_CLICK, 0, Float(mode)) }
@@ -395,6 +545,7 @@ public final class GlowStage {
       strips[t].kit = grid.kit
       strips[t].colour = engine.soundColour(sound, 0)
       strips[t].level = levels[t]
+      strips[t].pan = pans[t]
       strips[t].muted = muted[t]
       strips[t].side = grid.side
       strips[t].fills = grid.fills
@@ -404,6 +555,14 @@ public final class GlowStage {
       let t = seats[source.id]?.rawValue ?? n - 1
       strips[t].instruments.append(source)
     }
+    // (the seats' surfaces that are touch layouts: each on its track, in its layout, with the pedal as it is)
+    let hold: Bool? = snap.count > 4 ? snap[4] != 0 : nil
+    for seat in Seat.allCases {
+      guard let touch = glass[seat.rawValue] else { continue }
+      let chosen = layouts[seat.rawValue]
+      strips[seat.rawValue].layout = touch.follow(track: seat.rawValue, layout: chosen < 0 ? nil : chosen, hold: hold)
+    }
+    p.playedLast = engine.played?.track ?? -1
     // The engine's picture (ipad/core/glue.c g_snap; ipad/core/engine.js readSnap reads it the same way): sixteen
     // numbers, eight a voice, two an effect, three places of the arp, five meters, then the tracks' peaks, the
     // clock and the loops.
@@ -419,8 +578,10 @@ public final class GlowStage {
       p.playing = snap[o + 9] != 0
       p.beat = Int(snap[o + 10])
       p.countIn = Int(snap[o + 12])
+      p.bar = Int(snap[o + 13])
       o += 14
       p.recording = Int(snap[o])
+      let closesAt = Int(snap[o + 1])
       let code = Int(snap[o + 4]), argument = Int(snap[o + 5]), count = Int(snap[o + 6])
       if count != saidCount {
         if saidCount >= 0 {
@@ -431,14 +592,57 @@ public final class GlowStage {
       }
       o += 7
       for t in 0..<n {
-        strips[t].loop = Loop(state: LoopState(rawValue: Int(snap[o + t * 4])) ?? .empty, bars: Int(snap[o + t * 4 + 1]),
-                              layers: Int(snap[o + t * 4 + 2]), position: Double(snap[o + t * 4 + 3]) / 256)
+        var loop = Loop(state: LoopState(rawValue: Int(snap[o + t * 4])) ?? .empty, bars: Int(snap[o + t * 4 + 1]),
+                        layers: Int(snap[o + t * 4 + 2]), position: Double(snap[o + t * 4 + 3]) / 256)
+        if loop.state == .recording {                   // (a first take: the clock's bar is its own, 1 and up)
+          loop.bar = p.bar
+          loop.closesAt = t == p.recording ? closesAt : 0
+        } else if loop.bars > 0 && p.playing {
+          loop.bar = min(loop.bars, Int(loop.position * Double(loop.bars)) + 1)
+        }
+        strips[t].loop = loop
+        states[t] = loop.state
+      }
+      laying = p.recording
+      // REC for another track than the one that was being laid: once the engine has answered (it says something
+      // to every REC), either that one closes and nothing starts, as the engine's rule has it, or the take had
+      // closed by itself a moment before and the track that asked is being laid after all.
+      if var a = asked, count != askedAt {
+        asked = nil
+        if p.recording != a.asked {
+          a.closed = p.recording != a.closing
+          next = a
+          nextClosedAt = a.closed ? Date() : nil
+        }
+      }
+      if var waits = next {
+        if p.recording >= 0 && p.recording != waits.closing {
+          next = nil                                    // (REC came again: another loop is being laid)
+          nextClosedAt = nil
+        } else if !waits.closed && p.recording != waits.closing {
+          waits.closed = true
+          next = waits
+          nextClosedAt = Date()
+        }
       }
     }
+    if let at = nextClosedAt, Date().timeIntervalSince(at) >= nextStays { next = nil; nextClosedAt = nil }
+    p.next = next
     for t in 0..<n { strips[t].sounding.sort() }
     p.strips = strips
     p.said = Date().timeIntervalSince(saidAt) < 3.5 ? saidText : ""
     return p
+  }
+
+  /// `Picture.next` in words, with the seats' names: what closes, and for whom REC is to be pressed again.
+  public static func said(_ next: Next) -> String {
+    func name(_ track: Int) -> String { Seat(rawValue: track)?.title ?? GlowStage.extra }
+    let again = "press REC again for " + name(next.asked)
+    switch next.was {
+    case .armed: return name(next.closing) + " count-in called off: " + again
+    case .layering: return name(next.closing) + " layer is done: " + again
+    default: return name(next.closing) + (next.closed ? " loop is done: " + again : " closes on its bar line: then " + again)
+    }
   }
 
   /// The player's message in words (app/ag_play.h SAY_*), as the pages put it, with a seat's name for its track.

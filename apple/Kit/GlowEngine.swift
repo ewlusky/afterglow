@@ -129,6 +129,17 @@ public final class GlowEngine {
   /// The counting starts anew (another output, another buffer length).
   public func resetWaits() { glow_waits_reset(raw) }
 
+  // MARK: who played last (glowcore.h glow_played)
+
+  /// The track of the note that came last from an instrument or from a surface on the screen, and how many such
+  /// notes there were so far; nil before the first. A person's notes only: what the engine plays by itself (a loop
+  /// that goes round, an arp, a phrase) does not count.
+  public var played: (track: Int, notes: Int)? {
+    var notes: UInt32 = 0
+    let track = glow_played(raw, &notes)
+    return track < 0 ? nil : (Int(track), Int(notes))
+  }
+
   // MARK: notes and the player's events
 
   /// A MIDI message. `pad`: every channel is a finger (a pad, the screen); else a keyboard (channel 1 keys, 2 to 16
