@@ -28,7 +28,7 @@ struct StageView: View {
     VStack(spacing: 10) {
       HStack(spacing: 14) {
         Text("ATELIER").font(.title3.weight(.bold))
-        // what the player last said: a loop laid, a layer taken off; or for whom REC is to be pressed again
+        // what the player last said: a loop laid, a layer taken off; or, while REC is handed over, who is next
         Text(model.picture.next.map(GlowStage.said) ?? model.picture.said)
           .font(.footnote.weight(.semibold))
           .foregroundStyle(.yellow)
@@ -347,10 +347,14 @@ struct LoopButtons: View {
     .font(.subheadline)
   }
 
-  /// What REC does now. One loop is laid at a time: while another track's is, REC here closes that one.
+  /// What REC does now. One loop is laid at a time: while another track's is, REC here hands over (that one closes
+  /// on its bar line and this track's take begins there), and REC once more calls that off. A count-in moves here.
   private var word: String {
     let laid = model.picture.recording
-    if laid >= 0 && laid != strip.track { return "CLOSE" }
+    if next { return "IS NEXT" }
+    if laid >= 0 && laid != strip.track && laid < model.picture.strips.count && model.picture.strips[laid].loop.state != .armed {
+      return "GO NEXT"
+    }
     switch strip.loop.state {
     case .empty: return "REC"
     case .armed: return "COUNT-IN"
@@ -360,7 +364,11 @@ struct LoopButtons: View {
     }
   }
 
+  /// REC is handed over to this track: its take begins when the one being laid closes.
+  private var next: Bool { model.picture.next?.asked == strip.track }
+
   private var colour: Color {
+    if next { return Color.orange }
     switch strip.loop.state {
     case .empty: return Color.red.opacity(0.55)
     case .armed: return Color.orange
