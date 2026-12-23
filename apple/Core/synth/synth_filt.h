@@ -64,7 +64,7 @@ SIDE four four_size(four v) { return (four)((four_if)v & INT64_MAX); }
    state-variable filter; still: the part that stands, as the cut after it follows it */
 typedef struct { double x1, x2, f1, d1, tap[FILT_TAPS], s[4], ring, still; uint32_t dice; } filt;
 
-/* what all voices share for a SYNTH_GRID: the ladder's way back or the other's damping, the gain into the bend (in units
+/* how a filter is set for a SYNTH_GRID: the ladder's way back or the other's damping, the gain into the bend (in units
    of its ceiling) and the gain behind the filter */
 typedef struct { osc_line k, in, out; } filt_set;
 
@@ -213,40 +213,42 @@ SIDE four filt_two(filts *f, four g, four G, four k, four x, int type)
   }
 }
 
-/* The next n samples of up to four voices (many), n up to FILT_MOST: x[v] into y[v], which may be the same. g: each one's
-   cutoff; so_far: how far the lines have come. */
+/* The next n samples of up to four voices (many), n up to FILT_MOST: x[v] into y[v], which may be the same. g, c: each
+   one's cutoff and setting; so_far: how far the lines have come. */
 static inline void filt_run(filt *const f[], int many, int type, const float *const x[], float *const y[], int n, int so_far,
-  const osc_line g[], const filt_set *c, double cut)
+  const osc_line g[], const filt_set *const c[], double cut)
 {
   const int ladder = type == SYNTH_FILTER1_TYPE_LOW_24;
   static const float none[FILT_MOST] = { 0 };
   float waste[FILT_MOST];
   const float *in[FILT_LANES];
   float *out[FILT_LANES];
-  four made[FILT_MOST + FILT_TAPS], g0, gd;
+  four made[FILT_MOST + FILT_TAPS], g0, gd, k0, kd, in0, ind, out0, outd;
   filts w;
-  int moves = c->k.d != 0;
+  int moves = 0;
   for (int v = 0; v < FILT_LANES; v++) {
     static const filt rest = { 0 };
     const filt *o = v < many ? f[v] : &rest;
     const osc_line at = v < many ? g[v] : g[0];
+    const filt_set *set = v < many ? c[v] : c[0];
     in[v] = v < many ? x[v] : none; out[v] = v < many ? y[v] : waste;
     g0[v] = at.from; gd[v] = at.d;
-    if (at.d != 0) moves = 1;
+    k0[v] = set->k.from; kd[v] = set->k.d; in0[v] = set->in.from; ind[v] = set->in.d; out0[v] = set->out.from; outd[v] = set->out.d;
+    if (at.d != 0 || set->k.d != 0) moves = 1;
     w.x1[v] = o->x1; w.x2[v] = o->x2; w.f1[v] = o->f1; w.d1[v] = o->d1; w.ring[v] = o->ring; w.still[v] = o->still; w.dice[v] = o->dice;
     for (int i = 0; i < FILT_TAPS; i++) made[i][v] = o->tap[i];
     for (int i = 0; i < 4; i++) w.s[i][v] = o->s[i];
   }
   for (int i = 0; i < n; i++) {
     const four_f one = { in[0][i], in[1][i], in[2][i], in[3][i] };
-    made[FILT_TAPS + i] = filt_mean(&w, __builtin_convertvector(one, four) * (c->in.from + c->in.d * (so_far + i + 1)));
+    made[FILT_TAPS + i] = filt_mean(&w, __builtin_convertvector(one, four) * (in0 + ind * (double)(so_far + i + 1)));
   }
-  four t = g0, k = c->k.from + (four){ 0 }, b = 1 / (1 + t), G = t * b;
+  four t = g0, k = k0, b = 1 / (1 + t), G = t * b;
   filt_steps p = filt_ladder_steps(b, G, k);
   for (int i = 0; i < n; i++) {
     if (moves) {
       const double at = so_far + i + 1;
-      t = g0 + gd * at; k = c->k.from + c->k.d * at + (four){ 0 };
+      t = g0 + gd * at; k = k0 + kd * at;
       b = 1 / (1 + t); G = t * b;
       if (ladder) p = filt_ladder_steps(b, G, k);
     }
@@ -256,7 +258,7 @@ static inline void filt_run(filt *const f[], int many, int type, const float *co
       + __builtin_convertvector((four_i)w.dice, four) * (FILT_SEED / 2147483648.0);
     const four v = (ladder ? filt_low24(&w, &p, u) : filt_two(&w, t, G, k, u, type)) - w.still;
     w.still += v * cut;
-    const four_f o = __builtin_convertvector(v * (c->out.from + c->out.d * (so_far + i + 1)), four_f);
+    const four_f o = __builtin_convertvector(v * (out0 + outd * (double)(so_far + i + 1)), four_f);
     out[0][i] = o[0]; out[1][i] = o[1]; out[2][i] = o[2]; out[3][i] = o[3];
   }
   for (int v = 0; v < many; v++) {

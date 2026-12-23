@@ -29,12 +29,34 @@ enum {
   I_FILTER1_CUTOFF,
   I_FILTER1_RESONANCE,
   I_FILTER1_DRIVE,
-  I_FILTER1_KEYS
+  I_FILTER1_KEYS,
+  I_ENV2_ATTACK,
+  I_ENV2_DECAY,
+  I_ENV2_SUSTAIN,
+  I_ENV2_RELEASE,
+  I_LFO1_SHAPE,
+  I_LFO1_RATE,
+  I_LFO1_PHASE,
+  I_LFO1_FADE,
+  I_LFO1_START,
+  I_LFO2_SHAPE,
+  I_LFO2_RATE,
+  I_LFO2_PHASE,
+  I_LFO2_FADE,
+  I_LFO2_START,
+  I_MACRO_M1,
+  I_MACRO_M2,
+  I_MACRO_M3,
+  I_MACRO_M4
 };
 static const char *const VALUES_PLAY_STRIKE_CURVE[] = { "Soft", "Straight", "Hard", "Fixed" };
 static const char *const VALUES_OSC1_SHAPE[] = { "Sine", "Triangle", "Saw", "Pulse" };
 static const char *const VALUES_OSC2_SHAPE[] = { "Sine", "Triangle", "Saw", "Pulse" };
 static const char *const VALUES_FILTER1_TYPE[] = { "Off", "Low 24", "Low 12", "Band", "High", "Notch" };
+static const char *const VALUES_LFO1_SHAPE[] = { "Sine", "Triangle", "Saw", "Square", "Steps", "Drift" };
+static const char *const VALUES_LFO1_START[] = { "Each note", "Free" };
+static const char *const VALUES_LFO2_SHAPE[] = { "Sine", "Triangle", "Saw", "Square", "Steps", "Drift" };
+static const char *const VALUES_LFO2_START[] = { "Each note", "Free" };
 static const synth_param TABLE[SYNTH_PARAMS] = {
   { 1, "master.volume", "Volume", "Master", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 6.0f, -6.0f, 0, 0, "Off" },
   { 2, "master.balance", "Balance", "Master", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -100.0f, 100.0f, 0.0f, 0, 0, 0 },
@@ -63,5 +85,62 @@ static const synth_param TABLE[SYNTH_PARAMS] = {
   { 601, "filter1.cutoff", "Cutoff", "Filter 1", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 20.0f, 20000.0f, 1000.0f, 0, 0, 0 },
   { 602, "filter1.resonance", "Resonance", "Filter 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
   { 603, "filter1.drive", "Drive", "Filter 1", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 36.0f, 0.0f, 0, 0, 0 },
-  { 604, "filter1.keys", "Follows the keys", "Filter 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 }
+  { 604, "filter1.keys", "Follows the keys", "Filter 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 700, "env2.attack", "Attack", "Envelope 2", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 10.0f, 0.005f, 0, 0, 0 },
+  { 701, "env2.decay", "Decay", "Envelope 2", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 20.0f, 0.6f, 0, 0, 0 },
+  { 702, "env2.sustain", "Sustain", "Envelope 2", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 703, "env2.release", "Release", "Envelope 2", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 20.0f, 0.3f, 0, 0, 0 },
+  { 800, "lfo1.shape", "Shape", "LFO 1", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 5.0f, 0.0f, 6, VALUES_LFO1_SHAPE, 0 },
+  { 801, "lfo1.rate", "Rate", "LFO 1", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.01f, 40.0f, 5.0f, 0, 0, 0 },
+  { 802, "lfo1.phase", "Phase", "LFO 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 803, "lfo1.fade", "Fades in", "LFO 1", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 20.0f, 0.001f, 0, 0, "At once" },
+  { 804, "lfo1.start", "Starts", "LFO 1", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 1.0f, 0.0f, 2, VALUES_LFO1_START, 0 },
+  { 900, "lfo2.shape", "Shape", "LFO 2", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 5.0f, 0.0f, 6, VALUES_LFO2_SHAPE, 0 },
+  { 901, "lfo2.rate", "Rate", "LFO 2", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.01f, 40.0f, 0.5f, 0, 0, 0 },
+  { 902, "lfo2.phase", "Phase", "LFO 2", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 903, "lfo2.fade", "Fades in", "LFO 2", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 20.0f, 0.001f, 0, 0, "At once" },
+  { 904, "lfo2.start", "Starts", "LFO 2", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 1.0f, 0.0f, 2, VALUES_LFO2_START, 0 },
+  { 1000, "macro.m1", "Macro 1", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 1001, "macro.m2", "Macro 2", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 1002, "macro.m3", "Macro 3", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 1003, "macro.m4", "Macro 4", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 }
+};
+static const synth_source SOURCES[SYNTH_SOURCES] = {
+  { "", "None" },
+  { "amp", "Amp envelope" },
+  { "env2", "Envelope 2" },
+  { "lfo1", "LFO 1" },
+  { "lfo2", "LFO 2" },
+  { "strike", "Strike" },
+  { "lift", "Lift" },
+  { "press", "Press" },
+  { "slide", "Slide" },
+  { "bend", "Bend" },
+  { "key", "Key" },
+  { "dice", "Dice" },
+  { "wheel", "Wheel" },
+  { "macro1", "Macro 1" },
+  { "macro2", "Macro 2" },
+  { "macro3", "Macro 3" },
+  { "macro4", "Macro 4" }
+};
+/* (one with no limits has two zeros there) */
+static const synth_target TARGETS[SYNTH_TARGETS] = {
+  { "", "None", "", "", 0, 0, 0 },
+  { "voice.pitch", "Pitch", "Voice", "st", 96.0f, 0.0f, 0.0f },
+  { "voice.level", "Level", "Voice", "%", 200.0f, 0.0f, 200.0f },
+  { "voice.pan", "Pan", "Voice", "%", 200.0f, -100.0f, 100.0f },
+  { "osc1.pitch", "Pitch", "Oscillator 1", "st", 96.0f, 0.0f, 0.0f },
+  { "osc1.width", "Width", "Oscillator 1", "%", 90.0f, 5.0f, 95.0f },
+  { "osc1.level", "Level", "Oscillator 1", "%", 100.0f, 0.0f, 100.0f },
+  { "osc2.pitch", "Pitch", "Oscillator 2", "st", 96.0f, 0.0f, 0.0f },
+  { "osc2.width", "Width", "Oscillator 2", "%", 90.0f, 5.0f, 95.0f },
+  { "osc2.level", "Level", "Oscillator 2", "%", 100.0f, 0.0f, 100.0f },
+  { "sub.level", "Level", "Sub", "%", 100.0f, 0.0f, 100.0f },
+  { "noise.level", "Level", "Noise", "%", 100.0f, 0.0f, 100.0f },
+  { "filter1.cutoff", "Cutoff", "Filter 1", "oct", 10.0f, 10.0f, 22000.0f },
+  { "filter1.resonance", "Resonance", "Filter 1", "%", 100.0f, 0.0f, 100.0f },
+  { "filter1.drive", "Drive", "Filter 1", "dB", 36.0f, 0.0f, 36.0f },
+  { "lfo1.rate", "Rate", "LFO 1", "oct", 12.0f, 0.01f, 40.0f },
+  { "lfo2.rate", "Rate", "LFO 2", "oct", 12.0f, 0.01f, 40.0f }
 };

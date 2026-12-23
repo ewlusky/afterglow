@@ -1,7 +1,7 @@
 # SynthCore's script (test/synthtest.c golden says how to read it): every build plays it to the last bit.
 # A chord of four fingers, bent and pressed; the pedal; a knob, an automation and a choice on the way; sixteen notes and more;
 # every shape, width and level of the oscillators, the sub and the noise; every type of filter, still and moving, driven and
-# singing, and one type taking over from another with notes held.
+# singing, and one type taking over from another with notes held; then routes from every source, some of them in a ring.
 r 100
 m 0 91 3c 50
 m 7 92 40 64
@@ -138,3 +138,79 @@ r 6000
 m 0 b0 7b 0
 r 9600
 h 00d3354f55d3b115
+p 204 0.4
+p 102 2
+p 300 3
+p 303 40
+p 304 -6
+p 400 2
+p 401 0
+p 402 9
+p 404 -10
+p 500 -14
+p 550 -34
+p 600 1
+p 601 300
+p 602 45
+p 603 9
+p 604 50
+p 701 0.25
+p 800 0
+p 803 0.2
+p 901 1.3
+p 904 1
+w 0 env2 1 strike 1 filter1.cutoff 4
+w 1 press 1 - 1 filter1.cutoff 2.5
+w 2 lfo1 2 press 1 voice.pitch 0.6
+w 3 slide 2 - 1 osc1.width 40
+w 4 key 2 - 1 voice.pan 90
+w 5 dice 2 - 1 osc2.pitch 0.12
+w 6 lfo2 2 - 1 voice.level 40
+w 7 wheel 1 - 1 lfo1.rate 1.5
+w 30 lift 2 - 1 voice.level 60
+w 31 amp 1 - 1 filter1.drive 6
+r 64
+m 0 91 30 60
+m 7 92 37 70
+m 7 d2 20 0
+m 90 93 3c 50
+m 1200 d1 60 0
+m 1300 b2 4a 60
+m 1301 b2 4a 58
+m 2100 b0 1 50
+m 2500 e3 00 48
+r 5000
+h 020aedac61c17bb3
+w 3 slide 1 lfo2 1 filter1.resonance 50
+w 8 macro1 1 - 1 noise.level 30
+w 9 bend 2 - 1 osc1.level -40
+w 4 - 1 - 1 - 0
+a 300 1000 100 1500
+m 400 81 30 20
+m 900 d1 10 0
+a 1000 802 60 300
+m 2000 94 45 7f
+r 4000
+h 40215f5bb2789118
+p 800 4
+p 801 31
+p 900 5
+p 904 0
+p 804 1
+w 10 lfo1 2 - 1 osc1.pitch 7
+w 11 lfo2 2 lfo1 2 lfo1.rate 3
+w 12 lfo1 1 key 2 lfo2.rate -4
+w 13 macro1 2 - 1 sub.level 50
+w 14 env2 2 - 1 osc2.width 60
+w 15 lfo2 1 - 1 osc2.level 50
+m 33 95 50 50
+m 34 82 37 40
+m 35 b0 40 7f
+m 900 85 50 10
+m 1500 b0 40 0
+r 3000
+p 600 3
+r 5000
+m 0 b0 7b 0
+r 9600
+h fae4eff1681760fc
