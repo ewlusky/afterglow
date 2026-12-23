@@ -172,6 +172,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - a mod envelope's shortest attack, the decay moved (Modulation.cpp)
 - a mod envelope's shortest attack, held at the top (Modulation.cpp)
 - a mod envelope's shortest attack, held in stages (Modulation.cpp)
+- a mod envelope's shortest attack, the hold kept (Modulation.cpp)
 - the volume envelope holds at the top (SourceProcessor.cpp)
 - the volume envelope holds at the top, the hold (SourceProcessor.cpp)
 - the volume envelope holds at the top, the level (SourceProcessor.cpp)

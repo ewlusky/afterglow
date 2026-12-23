@@ -115,7 +115,7 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
             ? static_cast<double> (settings.attackSeconds) / previousAttack : 1.0;
     }
     if (previousDecay > 0.0 && previousDecay != settings.decaySeconds
-        && stage == Stage::Decay)
+        && stage == Stage::Decay && elapsed > 0.0)   // tropic: a moved decay leaves the hold before it alone
         elapsed *= static_cast<double> (settings.decaySeconds) / previousDecay;
     if (previousRelease > 0.0 && previousRelease != settings.releaseSeconds
         && stage == Stage::Release)
