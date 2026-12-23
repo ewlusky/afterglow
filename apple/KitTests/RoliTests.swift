@@ -193,6 +193,128 @@ final class RoliTests: XCTestCase {
     XCTAssertEqual(String(cString: pretend_bad(pad.it)), "", "it got nothing it must never get")
   }
 
+  /// A stage through Core MIDI: two Lightpads and a LUMI, each behind a port of its own. The app's own GlowMIDI has
+  /// to give each Lightpad a driver of its own, and GlowStage a seat; then each Lightpad shows the grid of its own
+  /// track, what comes in through a port plays that port's track, and a side button is REC for its own pad's loop.
+  /// (StageTests has the same and more without Core MIDI; the sound itself is judged in C.)
+  func testAStageThroughCoreMIDI() throws {
+    var client: MIDIClientRef = 0
+    let made = MIDIClientCreateWithBlock("pretend stage" as CFString, &client, nil)
+    guard made == noErr else { throw XCTSkip("Core MIDI gives this test no client (\(made))") }
+    defer { MIDIClientDispose(client) }
+    let first = try PretendPort(client: client, name: "Lightpad BLOCK PRTD", it: pretend_pad())
+    let keys = try PretendPort(client: client, name: "LUMI Keys BLOCK PRTD", it: pretend_keys(38))
+    let second = try PretendPort(client: client, name: "Lightpad BLOCK PRT2", it: pretend_pad_serial("LPMTESTPAD000002"))
+    let ports = [first, keys, second]
+    defer { ports.forEach { $0.close(); pretend_free($0.it) } }
+    // (an engine of three views takes four of the build's six copies: one of a test before this may not be let go of yet)
+    var opened: GlowEngine?
+    for _ in 0..<100 where opened == nil {
+      opened = GlowEngine(sampleRate: 48_000, views: 3)
+      if opened == nil { _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+    }
+    guard let engine = opened else { return XCTFail("no engine of three views opened") }
+    guard let midi = GlowMIDI(engine: engine) else { throw XCTSkip("Core MIDI gives the app's own class no client") }
+    let stage = GlowStage(engine: engine, keep: nil)
+    stage.seat = { [unowned midi] source, track, selected in midi.play(source, track: track, selected: selected) }
+    midi.onChange = { [unowned midi] in stage.update(midi.sources) }
+    var tapped: [Int32] = []
+    midi.onSideOf = { source in
+      tapped.append(source.id)
+      stage.sideButton(source)
+    }
+    var unknown = 0
+    midi.onSide = { unknown += 1 }
+    stage.update(midi.sources)
+    func mine() -> [GlowMIDI.Source] { midi.sources.filter { $0.name.hasSuffix("PRTD") || $0.name.hasSuffix("PRT2") } }
+
+    spin(1, ports) { mine().count == 3 }
+    guard mine().count == 3 else {
+      throw XCTSkip("the pretend instruments' ports are not among Core MIDI's sources here (\(midi.sources.map { $0.name }))")
+    }
+    let lit = spin(60, ports) { mine().allSatisfy { $0.shows == .lit } }
+    XCTAssertTrue(lit, "all three lit within 60 s: \(mine().map { $0.name + ": " + $0.detail })")
+    guard lit else { return }
+    guard let a = mine().first(where: { $0.serial == "LPMTESTPAD000001" }), let b = mine().first(where: { $0.serial == "LPMTESTPAD000002" }),
+          let k = mine().first(where: { $0.kind == .lumi }) else {
+      return XCTFail("each told its serial: \(mine().map { $0.serial })")
+    }
+    XCTAssertEqual(Set([a.view, b.view]), [1, 2], "each Lightpad has a driver in a view of its own")
+    XCTAssertEqual(Set([a.port, b.port, k.port]).count, 3, "each has a port's number of its own")
+    XCTAssertEqual(stage.seats[k.id], .keys, "the LUMI sits at the keys")
+    guard let seatA = stage.seats[a.id], let seatB = stage.seats[b.id] else { return XCTFail("both Lightpads have a seat") }
+    XCTAssertEqual(Set([seatA, seatB]), [.left, .right], "one Lightpad left, the other right")
+
+    // each Lightpad holds its own track's grid, word for word, whatever is selected
+    func holds(_ pad: OpaquePointer, track: Int) -> Bool {
+      let g = engine.grid(track: track)
+      for row in 0..<g.side {
+        for column in 0..<g.side {
+          let want: UInt32 = 0x8000_0000 | g.fills[row * g.side + column]
+          if pretend_word(pad, Int32((g.side - 1 - row) * g.side + column)) != want { return false }
+        }
+      }
+      return Int(pretend_config(pad, 20)) == g.side
+    }
+    XCTAssertTrue(spin(5, ports) { holds(first.it, track: seatA.rawValue) && holds(second.it, track: seatB.rawValue) },
+                  "each Lightpad shows the grid of its own track")
+    XCTAssertNotEqual(pretend_config(first.it, 20), pretend_config(second.it, 20), "one of them the kit's 4 x 4, the other a 5 x 5")
+    let colour: UInt32 = 0xFF00_0000 | engine.soundColour(Int(engine.get(GS_SOUND, 1)), 0)
+    XCTAssertTrue(spin(5, ports) { UInt32(bitPattern: pretend_config(keys.it, 34)) == colour }, "the keyboard's scale keys in the colour of the keys' sound")
+
+    // (no Audio Unit here: the test makes the frames itself, then reads the stage's picture)
+    func played(_ frames: Int = 4800) -> GlowStage.Picture {
+      var l = [Float](repeating: 0, count: 512)
+      var r = [Float](repeating: 0, count: 512)
+      var left = frames
+      engine.pump()
+      while left > 0 {
+        let n = min(512, left)
+        glow_render(engine.raw, &l, &r, Int32(n), 0)
+        left -= n
+      }
+      return stage.picture()
+    }
+
+    // what comes in through a port plays that port's track (the notes as Core MIDI's thread hands them to the engine).
+    // Each Lightpad plays the first pad of the grid it shows: the left seat's sound is the kit, and a kit has no
+    // note but its sixteen drums (a 60 there is silence, which a Mac's first run of this test showed).
+    let grids = stage.picture().strips.map { $0.notes }
+    guard let noteA = grids[seatA.rawValue].first, let noteB = grids[seatB.rawValue].first else { return XCTFail("each seat's grid has its notes") }
+    engine.midi(.aux, from: a.port, pad: true, 0x91, noteA, 110)
+    engine.midi(.aux, from: k.port, pad: false, 0x90, 64, 100)
+    engine.midi(.aux, from: b.port, pad: true, 0x91, noteB, 110)
+    var p = played()
+    XCTAssertEqual(p.strips[seatA.rawValue].sounding, [noteA], "the first Lightpad's note on its seat's track")
+    XCTAssertEqual(p.strips[1].sounding, [64], "the keyboard's on the keys' track")
+    XCTAssertEqual(p.strips[seatB.rawValue].sounding, [noteB], "the second Lightpad's on its seat's track")
+    XCTAssertEqual(p.strips[3].sounding, [], "nothing on the extra track")
+    engine.midi(.aux, from: a.port, pad: true, 0x81, noteA, 0)
+    engine.midi(.aux, from: k.port, pad: false, 0x80, 64, 0)
+    engine.midi(.aux, from: b.port, pad: true, 0x81, noteB, 0)
+    p = played(48_000)
+
+    // the second Lightpad's side button comes back through Core MIDI as that pad's: REC for its own loop
+    stage.setClick(3)
+    pretend_press(second.it, 1)
+    spin(0.1, ports)
+    pretend_press(second.it, 0)
+    XCTAssertTrue(spin(5, ports) { !tapped.isEmpty }, "the side button reached the app")
+    XCTAssertEqual(tapped, [b.id], "as the second Lightpad's, not the first's")
+    XCTAssertEqual(unknown, 0)
+    p = played()
+    XCTAssertEqual(p.strips[seatB.rawValue].loop.state, .recording, "its own track's loop is being laid")
+    XCTAssertEqual(p.strips[seatA.rawValue].loop.state, .empty)
+    stage.undo(track: seatB.rawValue)
+    _ = played()
+
+    // the pads change places: each shows the other's track
+    stage.swapPads()
+    XCTAssertTrue(spin(5, ports) { holds(first.it, track: seatB.rawValue) && holds(second.it, track: seatA.rawValue) },
+                  "after the swap each Lightpad shows the other's track")
+    for port in ports { XCTAssertEqual(String(cString: pretend_bad(port.it)), "", "nothing an instrument must never get") }
+  }
+
   /// The names the instruments come with, and what each is taken for.
   func testInstrumentsAreKnownByTheirNames() {
     XCTAssertEqual(GlowMIDI.kind(of: "Lightpad BLOCK 6VGS"), .lightpad)
