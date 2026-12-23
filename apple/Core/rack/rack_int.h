@@ -54,6 +54,8 @@ typedef struct {
 struct rk_place {
   rack *rk; const rk_fx *fx;
   double rate, bpm, beat;     /* beat: where the song stands at the head of the block being worked */
+  int jumped, song_gen;       /* jumped: the song was set (rack_song, rack_reset) since this place last worked; waves that
+                                 run on the song's clock take their place from beat then, and count on by themselves */
   float nat[RK_MAXCTL];        /* each control as the file has it, natural */
   float pos[RK_MAXCTL];        /* the same as a place on its way, 0..1 */
   float v[RK_MAXCTL];          /* as it is played now, natural */
@@ -104,6 +106,11 @@ static inline double rk_bq_run(const rk_bq *c, rk_bqz *z, double x) {
   double y = c->b0 * x + z->z1; z->z1 = c->b1 * x - c->a1 * y + z->z2; z->z2 = c->b2 * x - c->a2 * y; return y;
 }
 enum { BQ_LP, BQ_HP, BQ_BP, BQ_NOTCH, BQ_PEAK, BQ_LOSHELF, BQ_HISHELF, BQ_AP, BQ_LP1, BQ_HP1 };
+/* the original's own curves, shared by kinds (rack_dirt.c): its Diode curve as Drive reads it (a place every 1/32,
+ * straight between, held at |u| = 31.94; rk_diode_tables first, once) and its cubic for 2^x, in plain numbers */
+void rk_diode_tables(void);
+double rk_diode(double u);
+double rk_pow2(double x);
 void rk_bq_set(rk_bq *c, int kind, double hz, double q, double db, double rate);
 static inline void rk_bq_flat(rk_bq *c) { c->b0 = 1; c->b1 = c->b2 = c->a1 = c->a2 = 0; }
 double rk_bq_gain(const rk_bq *c, double hz, double rate);        /* what it does to a sine of hz, as a factor */
@@ -155,6 +162,18 @@ static inline float rk_dl_herm(const rk_dl *d, double back) {
   float xm = rk_dl_at(d, i - 1), x0 = rk_dl_at(d, i), x1 = rk_dl_at(d, i + 1), x2 = rk_dl_at(d, i + 2);
   float c = (x1 - xm) * 0.5f, v = x0 - x1, w = c + v, a = w + v + (x2 - x0) * 0.5f, b = w + a;
   return ((a * f - b) * f + c) * f + x0;
+}
+
+/* a 32-bit number rounded down (towards minus infinity), as the original's counters step */
+static inline float rk_down32(double s) { float f = (float)s; if ((double)f > s) f = nextafterf(f, -INFINITY); return f; }
+
+/* Lagrange's cubic through the four frames around the point, two on each side */
+static inline double rk_dl_lag(const rk_dl *d, double back) {
+  if (back < 2) back = 2;
+  if (back > d->n - 3) back = d->n - 3;
+  int i = (int)back; double f = back - i;
+  double xm = rk_dl_at(d, i - 1), x0 = rk_dl_at(d, i), x1 = rk_dl_at(d, i + 1), x2 = rk_dl_at(d, i + 2);
+  return -f * (f - 1) * (f - 2) / 6 * xm + (f + 1) * (f - 1) * (f - 2) / 2 * x0 - (f + 1) * f * (f - 2) / 2 * x1 + (f + 1) * f * (f - 1) / 6 * x2;
 }
 
 /* follows a value without steps: a straight line to each new target over one block */

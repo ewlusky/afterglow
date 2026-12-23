@@ -6,6 +6,7 @@
  * The rest is first form from the manual and from the published designs named at each kind, and says LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
+#include <stdint.h>
 
 #define WET { "WetMix", RK_PCT, RT_LIN, 0, 100, 100, NULL }
 #define ONOFF(n, d) { n, RK_ONOFF, RT_STEP, 0, 1, d, NULL }
@@ -18,113 +19,310 @@ static void line_take(rk_place *p, rk_dl *d, double seconds) {
 static inline double turn(double *ph, double inc) { *ph += inc; if (*ph >= 1.0) *ph -= 1.0; return *ph; }
 
 /* ================================================================= Amber Chorus ============================== */
-/* The string machines' ensemble: bucket-brigade lines side by side, each swept by a slow and a fast wave at once, the
- * lines a third of a turn apart (the circuit is described in J. Haible's notes on the Solina's chorus and in many
- * service manuals). One take so far (mode 1981, Speed 50 %): movement near 0.4 Hz and 2.86 Hz, three voices' worth of
- * beating. LAW: the numbers of every mode, and what Speed does to the two waves. */
+/* Amber Chorus: each Mode is a classic chorus of that year. As the code reader read it (trio-lab rack-q1, statements 3
+ * to 7, 22 Dec 2026; the reader's model of these words nulls all 69 takes at -71.6 dB or better):
+ *   - One mono line at the effect's rate. Into it go 0.5 g (L + R) and back (wet L + wet R). Each delay reads it with
+ *     Lagrange's cubic through four frames, then a one-pole high-pass at 4.8 Hz, the Tone low-pass (one-pole) when
+ *     Bright is off, and in every year a running-sum low-pass (Chamberlin's form, 4.5 kHz). A delay with left share l
+ *     goes l to the left and 1 - l to the right; WetMix is a straight line from dry to wet. Power off gives the dry
+ *     sound and clears the line.
+ *   - Each delay's time goes through its own one-pole at its smoothing corner, starting at its goal.
+ *   - The waves' turns are counted from the song's start in 32-bit numbers, stepped before use, each step rounding
+ *     down. Up to 1984 the analogue noise (1e-14 when it is off) shakes each step too: that is lost in the rounding
+ *     while the waves move, but at Speed 0 it takes half a last bit, 2^-25, off a turn each step (judged: Speed 0
+ *     -20 -> -72 dB; the same loss while moving takes 1981 from -72 to -20).
+ *   - 1975 and 1977: three delays, each on its own wave: a triangle through 3.9 kOhm into two diodes and 1 kOhm to
+ *     ground, solved once into 1024 places (the range runs -1.014 to -0.014: a sum where a difference was meant,
+ *     but it is what sounds). 1981: a slow and a fast sine through a cube. 1984: two delays, one straight triangle
+ *     half a turn apart. 1985 and 1986: a slow and a fast sine added.
+ * Hiss (the song's analogue noise up) is not here: it was not measured. */
 enum { C_WET, C_POWER, C_MODE, C_SPEED, C_SPREAD, C_BRIGHT, C_N };
 static const rk_ctl amber_ctl[C_N] = { WET, ONOFF("Power", 1), { "Mode", RK_NUM, RT_STEP, 1975, 1986, 1981, NULL }, PCT("Speed", 50), PCT("Spread", 100), ONOFF("Bright", 1) };
-typedef struct { int lines; double base_ms, slow_ms, fast_ms, slow_hz, fast_hz; } amber_mode;
-static const amber_mode amber_modes[] = {      /* LAW, all of it: the years name circuits the manual does not */
-  { 3, 5.0, 1.10, 0.16, 0.60, 6.0 },           /* 1975: three lines, slow and fast */
-  { 1, 7.0, 2.20, 0.00, 0.50, 0.0 },           /* 1977: one line, one slow wave */
-  { 3, 5.0, 1.00, 0.18, 0.42, 2.86 },          /* 1981: measured rates */
-  { 2, 4.0, 1.50, 0.00, 0.50, 0.0 },           /* 1984: two lines moving against each other */
-  { 2, 6.0, 2.00, 0.10, 0.35, 4.0 },           /* 1985 */
-  { 3, 8.0, 1.60, 0.25, 0.30, 5.0 } };         /* 1986 */
-typedef struct { rk_dl d; rk_p1 tone[3]; double slow, fast, inc_s, inc_f, spread; const amber_mode *m; int on, bright; rk_p1 lo[2], hi[2]; } amber_st;
+enum { AM_75, AM_81, AM_84, AM_85 };
+typedef struct { double base, k, u, v; } amber_line;    /* seconds; what u and v are depends on the year's law */
+typedef struct {
+  int law, n, lossy; double g, back, tone[2], hz[3]; int side[3]; double smooth[3]; amber_line line[3];
+} amber_mode;
+#define AMBER_75(back) { AM_75, 3, 1, 0.9, back, { 1500, 0 }, { 4.78, 5.99, 1.214 }, { -1, 1, 0 }, { 58.9, 23.4, 58.9 }, \
+  { { 0.00241, 0.00091, 0, 0 }, { 0.00479, 0.00057, 0, 0 }, { 0.00272, 0.00099, 0, 0 } } }
+#define AMBER_85(back) { AM_85, 3, 0, 0.8, back, { 1500, 0 }, { 0.6, 4, 0 }, { -1, 0, 1 }, { 58.9, 23.4, 58.9 }, \
+  { { 0.000281, 0, 0, 0 }, { 0.000281, 0, 0.32333335, 0.33 }, { 0.000281, 0, 0.66, 0.65333337 } } }
+static const amber_mode amber_modes[] = {
+  AMBER_75(0),                                                                                     /* 1975 */
+  AMBER_75(0.2),                                                                                   /* 1977 */
+  { AM_81, 3, 1, 0.8, 0, { 3000, 0 }, { 0.25, 5.7, 0 }, { -1, 0, 1 }, { 23.9, 23.9, 23.9 },        /* 1981 */
+    { { 0.00281, 10.001, 0, 0 }, { 0.00279, 10, 1.0 / 3, 1.0 / 3 }, { 0.00272, 10.002, 0.68333334, 0.69 } } },
+  { AM_84, 2, 1, 0.577, 0, { 5000, 9900 }, { 0.9547, 0, 0 }, { -1, 1, 0 }, { 23.9, 23.9, 0 },      /* 1984 */
+    { { 0.00181954, 0.0036749, 0, 0 }, { 0.00146959, 0.00363953, 0.5, 0 }, { 0, 0, 0, 0 } } },
+  AMBER_85(0.15),                                                                                  /* 1985 */
+  AMBER_85(0.3) };                                                                                 /* 1986 and every year that is no mode */
+typedef struct {
+  rk_dl d; float t[3], inc[3]; double drift, at[3], sm[3], lo[3], bd[3], f6, q6, spread;
+  rk_c1 hp[3], tone[3][2]; const amber_mode *m; int which, on, bright, placed, fresh, clear, lossy;
+} amber_st;
 RK_FITS(amber_st);
+static float amber_wave75[1025];
+/* the 1975 triangle through 3.9 kOhm into two diodes (one each way) and 1 kOhm to ground: the voltage across them */
+static double amber_diodes(double p) {
+  double lo = -2, hi = 2;
+  for (int i = 0; i < 60; i++) {
+    double m = 0.5 * (lo + hi), f = 2.22e-7 * (exp(m / 0.04125) - 1) - 2.27e-7 * (exp(-m / 0.04175) - 1) + m * (1 / 3900.0 + 0.001) - p / 3900.0;
+    if (f > 0) hi = m; else lo = m;
+  }
+  return 0.5 * (lo + hi);
+}
+static void amber_tables(void) {
+  static int done;
+  if (done) return;
+  double a = amber_diodes(-4.31), b = amber_diodes(3.89);
+  for (int i = 0; i <= 1024; i++) {
+    double t = (i & 1023) / 1024.0, tri = t < 0.5 ? 2 * t : 2 - 2 * t;
+    amber_wave75[i] = (float)((amber_diodes(8.2 * tri - 4.31) + a) / (b - a));
+  }
+  done = 1;
+}
+static inline double amber_frac(double x) { return x - floor(x); }
+static double amber_w75(double t) { double x = amber_frac(t) * 1024; int i = (int)x; return amber_wave75[i] + (x - i) * (amber_wave75[i + 1] - amber_wave75[i]); }
+/* one step of a turn: 32-bit, rounding down, kept to 0..1 */
+static inline float amber_count(float t, float inc) {
+  double s = (double)t + inc; float f = (float)s;
+  if ((double)f > s) f = nextafterf(f, -1.0f);
+  if (f >= 1.0f) f -= 1.0f;
+  if (f < 0.0f) { s = (double)f + 1.0; f = (float)s; if ((double)f > s) f = nextafterf(f, -1.0f); }
+  return f;
+}
+static double amber_goal(const amber_st *s, int j) {   /* seconds */
+  const amber_mode *m = s->m; const amber_line *ln = &m->line[j]; double dr = s->drift;
+  switch (m->law) {
+  case AM_75: return ln->base + ln->k * amber_w75(s->t[j] + dr);
+  case AM_81: {
+    double a = 0.5 * sin(TWO_PI * (s->t[0] + dr + ln->u)) - 0.5, b = 0.5 * sin(TWO_PI * (s->t[1] + dr + ln->v)) - 0.5;
+    double c = 0.050896354 * a + 0.0045833117 * b + 0.075858004;
+    return ln->base + ln->k * c * c * c; }
+  case AM_84: { double x = amber_frac(s->t[0] + dr + ln->u); return ln->base + ln->k * (x < 0.5 ? 2 * x : 2 - 2 * x); }
+  default: return ln->base + 0.004 * (0.5 + 0.5 * sin(TWO_PI * (s->t[0] + ln->u))) + 0.0015 * (0.5 + 0.5 * sin(TWO_PI * (s->t[1] + ln->v)));
+  }
+}
 static void amber_set(rk_place *p) {
   amber_st *s = RK_ST_OF(amber_st, p); const float *v = p->v; int yr = (int)(v[C_MODE] + 0.5f);
-  double sp = pow(4.0, (rk_clamp(v[C_SPEED], 0, 100) - 50.0) / 50.0);       /* LAW: a quarter to four times the 50 % rate */
-  s->m = &amber_modes[yr <= 1975 ? 0 : yr <= 1979 ? 1 : yr <= 1982 ? 2 : yr == 1984 || yr == 1983 ? 3 : yr == 1985 ? 4 : 5];
-  s->inc_s = s->m->slow_hz * sp / p->rate; s->inc_f = s->m->fast_hz * sp / p->rate;
+  int w = yr == 1975 ? 0 : yr == 1977 ? 1 : yr == 1981 ? 2 : yr == 1984 ? 3 : yr == 1985 ? 4 : 5;
+  double sp = rk_clamp(v[C_SPEED] / 100.0, 0, 1), c;
+  if (w != s->which || !s->m) { s->which = w; s->m = &amber_modes[w]; s->fresh = 1; s->placed = 0; }   /* a new year starts at its goals */
+  for (int k = 0; k < 3; k++) {
+    s->inc[k] = (float)(s->m->hz[k] * sp / p->rate);
+    s->sm[k] = 1.0 - exp(-TWO_PI * (s->m->smooth[k] > 0 ? s->m->smooth[k] : 1) / p->rate);
+    rk_c1_set(&s->hp[k], 4.8, p->rate);
+    for (int q = 0; q < 2; q++) rk_c1_set(&s->tone[k][q], s->m->tone[q] > 0 ? s->m->tone[q] : p->rate, p->rate);
+  }
+  c = sin(TWO_PI * 4500.0 / p->rate); c = 1.41421 * c * c / 6; s->f6 = sin(TWO_PI * 4500.0 / p->rate) - c; s->q6 = 1.41421 - c;
   s->spread = rk_clamp(v[C_SPREAD] / 100.0, 0, 1); s->on = v[C_POWER] > 0.5f; s->bright = v[C_BRIGHT] > 0.5f;
-  for (int i = 0; i < 3; i++) rk_p1_set(&s->tone[i], 9000.0, p->rate);     /* LAW: what a bucket-brigade line's filters leave */
-  for (int c = 0; c < 2; c++) { rk_p1_set(&s->lo[c], 150.0, p->rate); rk_p1_set(&s->hi[c], 4200.0, p->rate); }   /* LAW: the string filters */
+  s->lossy = s->m->lossy && sp == 0;
 }
-static void amber_start(rk_place *p) { amber_st *s = RK_ST_OF(amber_st, p); line_take(p, &s->d, 0.05); amber_set(p); }
+static void amber_quiet(amber_st *s) {
+  memset(s->d.b, 0, sizeof(float) * (size_t)s->d.n);
+  for (int k = 0; k < 3; k++) { s->lo[k] = s->bd[k] = 0; s->hp[k].s = s->tone[k][0].s = s->tone[k][1].s = 0; }
+}
+static void amber_start(rk_place *p) {
+  amber_st *s = RK_ST_OF(amber_st, p); amber_tables(); line_take(p, &s->d, 0.02); s->m = NULL; s->placed = 0; s->clear = 0; amber_set(p);
+}
 static void amber_run(rk_place *p, float *l, float *r, int n) {
-  amber_st *s = RK_ST_OF(amber_st, p); const amber_mode *m = s->m; double ms = p->rate / 1000.0;
-  if (!s->on) return;
+  amber_st *s = RK_ST_OF(amber_st, p); const amber_mode *m = s->m;
+  if (!s->on) { if (!s->clear) amber_quiet(s); s->clear = 1; return; }
+  s->clear = 0;
+  if (p->jumped || !s->placed) {   /* the turns count from the song's start */
+    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; long to = t > 0 ? lround(t * p->rate) : 0;
+    for (int k = 0; k < 3; k++) s->t[k] = 0;
+    s->drift = 0;
+    if (to < (1L << 22)) { for (long i = 0; i < to; i++) for (int k = 0; k < 3; k++) s->t[k] = amber_count(s->t[k], s->inc[k]); }
+    else for (int k = 0; k < 3; k++) s->t[k] = (float)amber_frac((double)s->inc[k] * to);
+    if (s->lossy) s->drift = -2.9802322387695312e-8 * (double)to;
+    s->placed = 1;
+  }
   for (int i = 0; i < n; i++) {
-    double x = 0.5 * (l[i] + r[i]), v[3] = { 0, 0, 0 }, a, b;
-    turn(&s->slow, s->inc_s); turn(&s->fast, s->inc_f);
-    rk_dl_put(&s->d, (float)x);
-    for (int k = 0; k < m->lines; k++) {
-      double off = (double)k / m->lines;
-      double d = m->base_ms + m->slow_ms * sin(TWO_PI * (s->slow + off)) + m->fast_ms * sin(TWO_PI * (s->fast + off));
-      v[k] = rk_p1_lp(&s->tone[k], rk_dl_herm(&s->d, d * ms));
+    double wl = 0, wr = 0;
+    for (int k = 0; k < 3; k++) s->t[k] = amber_count(s->t[k], s->inc[k]);
+    if (s->lossy) { s->drift -= 2.9802322387695312e-8; if (s->drift < -1) s->drift += 1; }
+    for (int j = 0; j < m->n; j++) {
+      double goal = amber_goal(s, j) * p->rate, y, l_share;
+      if (s->fresh) s->at[j] = goal; else s->at[j] += s->sm[j] * (goal - s->at[j]);
+      y = rk_dl_lag(&s->d, s->at[j]);
+      { double h = y - s->hp[j].s; s->hp[j].s += s->hp[j].a * h; y = h; }   /* the high-pass hears its state before the step */
+      if (!s->bright) { y = rk_c1_lp(&s->tone[j][0], y); if (m->tone[1] > 0) y = rk_c1_lp(&s->tone[j][1], y); }
+      s->lo[j] += s->f6 * s->bd[j]; s->bd[j] += s->f6 * (y - s->lo[j] - s->q6 * s->bd[j]); y = s->lo[j];
+      l_share = 0.5 + 0.5 * m->side[j] * s->spread;
+      wl += l_share * y; wr += (1 - l_share) * y;
     }
-    /* the lines across the two sides: first left, last right, a middle one in both; Spread 0 % puts all in the middle */
-    if (m->lines == 3) { a = v[0] + 0.5 * v[1]; b = v[2] + 0.5 * v[1]; }
-    else if (m->lines == 2) { a = v[0]; b = v[1]; }
-    else { a = v[0]; b = v[0]; }
-    { double mid = 0.5 * (a + b), side = 0.5 * (a - b) * s->spread, g = m->lines == 3 ? 0.62 : m->lines == 2 ? 0.9 : 0.9;   /* LAW level */
-      a = g * (mid + side); b = g * (mid - side); }
-    if (!s->bright) { a = rk_p1_lp(&s->hi[0], rk_p1_hp(&s->lo[0], a)); b = rk_p1_lp(&s->hi[1], rk_p1_hp(&s->lo[1], b)); }
-    l[i] = (float)a; r[i] = (float)b;
+    s->fresh = 0;
+    rk_dl_put(&s->d, (float)(0.5 * m->g * (l[i] + r[i]) + m->back * (wl + wr) + RK_TINY));
+    l[i] = (float)wl; r[i] = (float)wr;
   }
 }
-const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N, amber_start, amber_set, amber_run };
+const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N, amber_start, amber_set, amber_run, 0 };
 
 /* ================================================================= Chorus ==================================== */
-/* A swept line beside the input, one a side. One take (1 Hz, Depth 50 %): each side is two equal parts of about 0.64
- * (left) that cancel fully at times, and the line swings by nearly 5 ms. LAW: the line's middle, the sides' quarter
- * turn, what Spread does. */
+/* As the code reader read it (rack-q1 statements 16 and 17; its model nulls the sines at -85 to -104 dB), which is the
+ * law we had measured on saw edges (straight glides to new goals every three turns, the sine on the song's clock):
+ *   - one mono line, (L + R) / 2, read by Lagrange's cubic at four delays of 1323 - x_i d frames (88.2 kHz: 15 ms);
+ *     d = 1323 Depth^3 through a one-pole of step 2 pi / 88200 (1 Hz), from 0 at the start;
+ *   - x1 = P1 + sin / 2, x2 = P2 + cos / 2, x3 = P3 - cos / 2, x4 = P4 - sin / 2, held to -1.99 .. 0.99, the sine's
+ *     turn counted at Freq from the song's start, stepped before use;
+ *   - P glide straight to goals: at a start 4 draws of the original's random counter are the goals and the next 4 where
+ *     the P begin; a second count at a third of the turn's step draws 4 new goals each time it reaches 1, and each
+ *     frame P goes (step / 3)(goal - where it was at the draw). The counter is never started again: two starts had
+ *     gone before the lab's takes, so their stream begins at draw 16 (here too: any start would do in an app);
+ *   - A = y1 + 0.75 y2 + 0.25 y3, B = y4 + 0.75 y3 + 0.25 y2, s = (1 - Spread) / 2: wet left = (s B + (1 - s) A + L) / 2,
+ *     wet right = (s A + (1 - s) B + R) / 2.
+ * Every count is in 32-bit numbers that round down. */
 enum { H_WET, H_FREQ, H_DEPTH, H_SPREAD, H_N };
 static const rk_ctl chorus_ctl[H_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 1, NULL }, PCT("Depth", 50), PCT("Spread", 100) };
-typedef struct { rk_dl d[2]; double ph, inc, depth, spread; } chorus_st;
+#ifndef CH_DRAW0
+#define CH_DRAW0 16
+#endif
+#ifndef CH_EARLY
+#define CH_EARLY 1      /* frames before the song's start that the counts begin (as BitCrusher's and DirtyDAC's) */
+#endif
+typedef struct {
+  rk_dl d; float t, inc, c2, dep, dep_to, P[4], goal[4], from[4], pinc[4]; double spread, frames; uint32_t x; int placed;
+} chorus_st;
 RK_FITS(chorus_st);
-static void chorus_set(rk_place *p) {
-  chorus_st *s = RK_ST_OF(chorus_st, p);
-  s->inc = rk_clamp(p->v[H_FREQ], 0.001, 20) / p->rate; s->depth = rk_clamp(p->v[H_DEPTH] / 100.0, 0, 1); s->spread = rk_clamp(p->v[H_SPREAD] / 100.0, 0, 1);
+static inline double ch_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194304.0 - 1.0; *x = *x * 196314163u + 907633515u; return d; }
+static void ch_aim(chorus_st *s) {   /* each P's step to its goal, from where it is, over what is left of the count */
+  double left = 1.0 - s->c2;
+  for (int k = 0; k < 4; k++) s->pinc[k] = rk_down32((double)s->inc / 3.0 * (s->goal[k] - s->P[k]) / (left > 1e-9 ? left : 1e-9));
 }
-static void chorus_start(rk_place *p) { chorus_st *s = RK_ST_OF(chorus_st, p); line_take(p, &s->d[0], 0.06); line_take(p, &s->d[1], 0.06); chorus_set(p); }
+static void chorus_set(rk_place *p) {
+  chorus_st *s = RK_ST_OF(chorus_st, p); double dp = rk_clamp(p->v[H_DEPTH] / 100.0, 0, 1);
+  float inc = rk_down32(rk_clamp(p->v[H_FREQ], 0.001, 20) / p->rate);
+  s->spread = rk_clamp(p->v[H_SPREAD] / 100.0, 0, 1); s->dep_to = rk_down32(1323.0 * p->rate / 88200.0 * dp * dp * dp);
+  if (inc != s->inc) { s->inc = inc; if (s->placed) ch_aim(s); }
+}
+static void chorus_begin(chorus_st *s) {   /* a start: the counts from nought, 4 goals and 4 places drawn */
+  s->x = 4277009102u;
+  for (int i = 0; i < CH_DRAW0; i++) ch_draw(&s->x);
+  for (int k = 0; k < 4; k++) s->goal[k] = (float)ch_draw(&s->x);
+  for (int k = 0; k < 4; k++) s->P[k] = (float)ch_draw(&s->x);
+  s->t = 0; s->c2 = 0; s->dep = 0; ch_aim(s);
+}
+/* one frame of the counts: the turn, the goals' count, the glides and Depth's one-pole */
+static inline void ch_step(chorus_st *s, double a) {
+  s->t = rk_down32((double)s->t + s->inc); if (s->t >= 1.0f) s->t -= 1.0f;
+  s->c2 = rk_down32((double)s->c2 + s->inc / 3.0);
+  if (s->c2 >= 1.0f) {
+    s->c2 -= 1.0f;
+    for (int k = 0; k < 4; k++) s->goal[k] = (float)ch_draw(&s->x);
+    ch_aim(s);
+  }
+  for (int k = 0; k < 4; k++) s->P[k] = rk_down32((double)s->P[k] + s->pinc[k]);
+  s->dep = rk_down32((double)s->dep + rk_down32(a * ((double)s->dep_to - s->dep)));
+}
+static void chorus_start(rk_place *p) { chorus_st *s = RK_ST_OF(chorus_st, p); line_take(p, &s->d, 0.05); s->placed = 0; s->inc = -1; chorus_set(p); }
 static void chorus_run(rk_place *p, float *l, float *r, int n) {
-  chorus_st *s = RK_ST_OF(chorus_st, p); double ms = p->rate / 1000.0;
+  chorus_st *s = RK_ST_OF(chorus_st, p); double a = TWO_PI / p->rate, mid = 1323.0 * p->rate / 88200.0, sp = 0.5 - 0.5 * s->spread;
+  if (p->jumped || !s->placed) {   /* everything counts from the song's start */
+    double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; long to = (t > 0 ? lround(t * p->rate) : 0) + CH_EARLY;
+    chorus_begin(s); s->placed = 1;
+    if (to > (1L << 24)) to = 1L << 24;
+    for (long i = 0; i < to; i++) ch_step(s, a);
+  }
   for (int i = 0; i < n; i++) {
-    double ph = turn(&s->ph, s->inc), a, b, mid, side;
-    rk_dl_put(&s->d[0], l[i]); rk_dl_put(&s->d[1], r[i]);
-    a = rk_dl_herm(&s->d[0], (8.0 + 4.8 * s->depth * sin(TWO_PI * ph)) * ms);
-    b = rk_dl_herm(&s->d[1], (8.0 + 4.8 * s->depth * sin(TWO_PI * (ph + 0.25))) * ms);
-    mid = 0.5 * (a + b); side = 0.5 * (a - b) * s->spread;
-    l[i] = (float)(0.64 * (l[i] + mid + side)); r[i] = (float)(0.64 * (r[i] + mid - side));
+    double sn, cs, y[4], A, B, x[4];
+    ch_step(s, a);
+    sn = sin(TWO_PI * s->t); cs = cos(TWO_PI * s->t);
+    x[0] = s->P[0] + 0.5 * sn; x[1] = s->P[1] + 0.5 * cs; x[2] = s->P[2] - 0.5 * cs; x[3] = s->P[3] - 0.5 * sn;
+    for (int k = 0; k < 4; k++) y[k] = rk_dl_lag(&s->d, mid - rk_clamp(x[k], -1.99, 0.99) * s->dep);
+    A = y[0] + 0.75 * y[1] + 0.25 * y[2]; B = y[3] + 0.75 * y[2] + 0.25 * y[1];
+    rk_dl_put(&s->d, 0.5f * (l[i] + r[i]));
+    { double L = l[i], R = r[i]; l[i] = (float)(0.5 * (sp * B + (1 - sp) * A + L)); r[i] = (float)(0.5 * (sp * A + (1 - sp) * B + R)); }
   }
 }
-const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start, chorus_set, chorus_run };
+const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start, chorus_set, chorus_run, 0 };
 
 /* ================================================================= Flanger =================================== */
-/* One take (a click; 0.5 Hz, Depth 50 %, Pos 1 ms, Feedback 40 %, Spread 0 %, Phase 180 deg): the input at 0.315, and
- * two lines, then 2.72 and 3.72 ms long, each coming round on itself at about 0.58 a time; each side hears one line
- * at 0.70 and the other at 0.33 of the input's size. LAW: how the times follow Pos and Depth, how Feedback's 40 %
- * becomes 0.58, what Spread does beyond 0 %. */
+/* A line for each side (left fed by the left input, right by the right), each coming round on itself. Measured
+ * 22 Dec 2026 on its saw takes (each falling edge read as a click, lines to 0.005 ms) and click takes:
+ *   each line's delay follows Pos + (Depth / 50) x 2.52 x (1 + cos(2 pi Freq t + Phase on the right)) ms, t the song's
+ *   time, through a one-pole low pass whose time is 1 / (8 Freq): from 0 at the song's start, it reaches its sweep
+ *   after a few turns (at 0.1 Hz the middle is still 0.1 ms short at 4.5 s), then runs 0.786 of the wave's swing
+ *   (1.97 ms at Depth 50) and 38 deg behind it, at every Freq (0.1, 0.5 and 2 Hz, Pos 1 and 4 ms, Depth 50 and
+ *   100 %, Phase 90 and 180 deg agree);
+ *   into a line goes k x its input + g x what comes out of it, each through a one-pole low cut at 42.18 Hz (a pole
+ *   of 0.997 at 88.2 kHz); a round gives back g = sqrt(Feedback), negative in Mode -ve; k falls with Feedback
+ *   (1, .760, .634, .455, .315 at 0, 20, 40, 70, 90 %);
+ *   each side hears its own line's input one frame of 44.1 kHz late at half (the input's share as the dry sound,
+ *   the round's share as a second copy of its own line), and both lines at 0.245; Mode -ve turns the lines over
+ *   but not the dry sound.
+ * LAW: k's curve between those points (within 0.017), what Spread does (not heard on a centred sine). */
 enum { L_WET, L_FREQ, L_DEPTH, L_POS, L_FB, L_SPREAD, L_PHASE, L_MODE, L_N };
 static const rk_ctl flanger_ctl[L_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 0.5f, NULL }, PCT("Depth", 50), { "Pos", RK_MS, RT_LIN, 0, 15, 1, NULL }, PCT("Feedback", 40),
   PCT("Spread", 0), { "Phase", RK_DEG, RT_LIN, 0, 360, 180, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 1, 0, "+ve\0-ve\0" } };
-typedef struct { rk_dl d[2]; double ph, inc, depth, pos, fb, near, far, off, sign; } flanger_st;
+#ifndef FL_MID
+#define FL_MID 2.52      /* ms at Depth 50 %: the wave runs Pos to Pos + 2 x FL_MID x Depth / 50 */
+#endif
+#ifndef FL_SWING
+#define FL_SWING 2.505   /* ms at Depth 50 %, before the smoothing */
+#endif
+#ifndef FL_PLACE
+#define FL_PLACE -0.008  /* the left line's wave (a cosine) at song time 0 (rad) */
+#endif
+#ifndef FL_SMOOTH
+#define FL_SMOOTH 8.0    /* the delay follows its wave through a one-pole low pass at FL_SMOOTH x Freq / (2 pi) Hz */
+#endif
+#ifndef FL_LINE
+#define FL_LINE 0.245    /* each line to both sides */
+#endif
+#ifndef FL_CUT
+#define FL_CUT 42.18     /* Hz, on the way into the lines */
+#endif
+typedef struct { rk_dl d[2], x[2], y[2]; double t, f, depth, pos, dl[2], g, k, own, other, off, sign, cut, ix[2], iy[2], fx[2], fy[2]; int placed; } flanger_st;
 RK_FITS(flanger_st);
 static void flanger_set(rk_place *p) {
-  flanger_st *s = RK_ST_OF(flanger_st, p); const float *v = p->v; double sp = rk_clamp(v[L_SPREAD] / 100.0, 0, 1);
-  s->inc = rk_clamp(v[L_FREQ], 0.001, 20) / p->rate; s->depth = rk_clamp(v[L_DEPTH] / 100.0, 0, 1); s->pos = rk_clamp(v[L_POS], 0, 15);
-  s->fb = pow(rk_clamp(v[L_FB] / 100.0, 0, 1), 0.6); if (s->fb > 0.97) s->fb = 0.97;
-  s->far = 0.33 * (1.0 - sp); s->near = 0.70 + 0.33 * sp; s->off = rk_clamp(v[L_PHASE], 0, 360) / 360.0; s->sign = v[L_MODE] > 0.5f ? -1.0 : 1.0;
+  flanger_st *s = RK_ST_OF(flanger_st, p); const float *v = p->v; double sp = rk_clamp(v[L_SPREAD] / 100.0, 0, 1), fb = rk_clamp(v[L_FB] / 100.0, 0, 0.99);
+  s->f = rk_clamp(v[L_FREQ], 0.001, 20); s->depth = rk_clamp(v[L_DEPTH] / 50.0, 0, 2); s->pos = rk_clamp(v[L_POS], 0, 15);
+  s->g = sqrt(fb); s->k = cbrt(1.0 - fb) / (1.0 + 0.5 * sqrt(fb));            /* LAW: k fitted to 5 points, 0.017 */
+  s->own = FL_LINE * (1.0 + sp); s->other = FL_LINE * (1.0 - sp);             /* LAW: Spread */
+  s->off = rk_clamp(v[L_PHASE], 0, 360) * RK_PI / 180.0; s->sign = v[L_MODE] > 0.5f ? -1.0 : 1.0;
+  s->cut = exp(-2.0 * RK_PI * FL_CUT / p->rate);
 }
-static void flanger_start(rk_place *p) { flanger_st *s = RK_ST_OF(flanger_st, p); line_take(p, &s->d[0], 0.04); line_take(p, &s->d[1], 0.04); flanger_set(p); }
+static void flanger_start(rk_place *p) {
+  flanger_st *s = RK_ST_OF(flanger_st, p);
+  for (int c = 0; c < 2; c++) {
+    line_take(p, &s->d[c], 0.04); line_take(p, &s->x[c], 0.001); line_take(p, &s->y[c], 0.001);
+    s->ix[c] = s->iy[c] = s->fx[c] = s->fy[c] = 0;
+  }
+  s->placed = 0; flanger_set(p);
+}
 static void flanger_run(rk_place *p, float *l, float *r, int n) {
-  flanger_st *s = RK_ST_OF(flanger_st, p); double ms = p->rate / 1000.0;
-  for (int i = 0; i < n; i++) {
-    double ph = turn(&s->ph, s->inc), in[2] = { l[i], r[i] }, y[2];
+  flanger_st *s = RK_ST_OF(flanger_st, p); double fr = p->rate / 1000.0, dt = 1.0 / p->rate, late = p->rate / 44100.0 + 1.0;
+  double a1 = 1.0 - exp(-FL_SMOOTH * s->f * dt);
+  if (p->jumped || !s->placed) {   /* where the smoothed wave stands, had it run from the song's start at 0 */
+    double w = TWO_PI * s->f, q = w / (FL_SMOOTH * s->f), hm = 1.0 / sqrt(1.0 + q * q), ha = -atan(q), e;
+    s->t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; s->placed = 1; e = exp(-FL_SMOOTH * s->f * s->t);
     for (int c = 0; c < 2; c++) {
-      double d = s->pos + 2.2 + 2.0 * s->depth * sin(TWO_PI * (ph + (c ? s->off : 0.0)));
-      y[c] = rk_dl_herm(&s->d[c], (d < 0.05 ? 0.05 : d) * ms);
-      rk_dl_put(&s->d[c], (float)(in[c] + s->fb * y[c] + RK_TINY));
+      double ph = FL_PLACE + (c ? s->off : 0.0);
+      s->dl[c] = (s->pos + s->depth * FL_MID) * (1.0 - e) + s->depth * FL_SWING * hm * (cos(w * s->t + ph + ha) - e * cos(ph + ha));
     }
-    l[i] = (float)(0.315 * (in[0] + s->sign * (s->near * y[1] + s->far * y[0])));
-    r[i] = (float)(0.315 * (in[1] + s->sign * (s->near * y[0] + s->far * y[1])));
+  }
+  for (int i = 0; i < n; i++) {
+    double th = TWO_PI * fmod(s->f * s->t, 1.0) + FL_PLACE, in[2] = { l[i], r[i] }, y[2];
+    for (int c = 0; c < 2; c++) {
+      double d, a, b;
+      s->dl[c] += a1 * (s->pos + s->depth * (FL_MID + FL_SWING * cos(th + (c ? s->off : 0.0))) - s->dl[c]);
+      d = s->dl[c];
+      y[c] = rk_dl_herm(&s->d[c], (d < 0.02 ? 0.02 : d) * fr);
+      s->iy[c] = a = s->cut * (s->iy[c] + in[c] - s->ix[c]); s->ix[c] = in[c];        /* the low cut, on each part */
+      s->fy[c] = b = s->cut * (s->fy[c] + y[c] - s->fx[c]); s->fx[c] = y[c];
+      rk_dl_put(&s->d[c], (float)(s->k * a + s->sign * s->g * b + RK_TINY));
+      rk_dl_put(&s->x[c], (float)a); rk_dl_put(&s->y[c], (float)b);
+    }
+    for (int c = 0; c < 2; c++) {
+      double o = 0.5 * s->k * rk_dl_lin(&s->x[c], late)
+               + s->sign * (s->own * y[c] + s->other * y[1 - c] + 0.5 * s->g * rk_dl_lin(&s->y[c], late));
+      if (c) r[i] = (float)o; else l[i] = (float)o;
+    }
+    s->t += dt;
   }
 }
-const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_start, flanger_set, flanger_run };
+const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_start, flanger_set, flanger_run, 0 };
 
 /* ================================================================= Phaser ==================================== */
 /* A row of 4, 6, 8 or 12 first-order all-passes sharing one corner, swept in pitch by a wave, what leaves the row
@@ -173,7 +371,7 @@ static void phaser_run(rk_place *p, float *l, float *r, int n) {
     if (c) s->ph = ph;
   }
 }
-const rk_fx rk_fx_phaser = { "Phaser", "VPhaser12", phaser_ctl, R_N, phaser_start, phaser_set, phaser_run };
+const rk_fx rk_fx_phaser = { "Phaser", "VPhaser12", phaser_ctl, R_N, phaser_start, phaser_set, phaser_run, 0 };
 
 /* ================================================================= PhaseArray ================================ */
 /* Four sine waves whose phase the input pushes about (manual); one take (a saw, Depth 0 %) shows they sound only
@@ -211,82 +409,127 @@ static void parray_run(rk_place *p, float *l, float *r, int n) {
     l[i] = (float)(0.66 * e * a); r[i] = (float)(0.66 * e * b);
   }
 }
-const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_N, parray_start, parray_set, parray_run };
+const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_N, parray_start, parray_set, parray_run, 0 };
+
+/* Where a free wave stands: read from six RingMod takes (Pitch -48 to +24 st), the wave's place at a take's first frame
+ * is f x 1.417 s to within 0.007 rad, as if it set out at 0 that long before; the lab's song stands at 0.5 s there,
+ * so such waves are placed from the song's clock plus 0.917 s, then count on by themselves. */
+#ifndef RING_T0
+#define RING_T0 0.917005   /* 0.91696 when judged with a sharp cut; the original's way down from 88.2 kHz is 4 frames late */
+#endif
+#define RING_UC 1.75303   /* where the curve's top is */
+#define RING_TOP 0.9963246
+#ifndef RING_TRI
+#define RING_TRI 0.771   /* measured: the triangle stands 0.771 of a turn on from the sine (one take, -33 dB) */
+#endif
+#ifndef RING_P0
+#define RING_P0 (-0.0082)   /* measured: the sine stands 3 degrees behind f x 1.417 s (six takes, within 0.007 rad) */
+#endif
 
 /* ================================================================= FreqShift ================================= */
 /* Every part of the sound moved by the same number of Hz: the sound and a copy a quarter turn ahead of it, each times
  * a quarter-turn pair of a slow wave, added (single-sideband modulation; H. Bode and R. Moog, "A High-Accuracy
- * Frequency Shifter for Professional Audio Applications", JAES 1972). The quarter-turn copy comes from two rows of
- * four all-passes; their eight numbers are O. Niemitalo's ("Hilbert transform", yehar.com), and racktest proves the
- * quarter turn they give instead of trusting them. */
+ * Frequency Shifter for Professional Audio Applications", JAES 1972).
+ * Measured (cross-spectrum of a saw take at 0 st, fitted as poles and zeros to -81 dB): the quarter turn comes from
+ * two rows of three all-passes y = c (x + y'') - x'' at the effect's rate, the first row heard two frames late and
+ * the second one frame, the shape of a half-band polyphase pair (M. Valenzuela and A. Constantinides, IEE Proc. G
+ * 1983). Its quarter turn holds only from about 3 kHz up (68 degrees at 1 kHz, 9 at 100 Hz), so low notes leave a
+ * strong mirror line: that is the original's sound. At 0 st the wave stands an eighth of a turn in, which makes the
+ * output half of each row. */
 enum { S_WET, S_PITCH, S_AMP, S_N };
 static const rk_ctl freqshift_ctl[S_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, 0, NULL }, { "Amp", RK_DB, RT_DBOO, -60, 12, 0, NULL } };
-typedef struct { double q[2][33], ph, inc, amp; } shift_st;
+#ifndef SHIFT_P0
+#define SHIFT_P0 0.125   /* measured: an eighth of a turn at song time 0 (every 0 st take -84 dB) */
+#endif
+#ifndef SHIFT_T0
+#define SHIFT_T0 1.5e-5  /* measured: the wave stands where it would 1.3 frames later (judged with the way down's own
+                             delay, as the original comes down from 88.2 kHz; with a sharp cut it had seemed 3.4 frames early) */
+#endif
+typedef struct { double q[2][32], ph, inc, amp; int placed; } shift_st;
 RK_FITS(shift_st);
-static const double quarter_a[4] = { 0.6923878, 0.9360654322959, 0.9882295226860, 0.9987488452737 };
-static const double quarter_b[4] = { 0.4021921162426, 0.8561710882420, 0.9722909545651, 0.9952884791278 };
-/* one row: four all-passes of the form y = c^2 (x + y'') - x''; m holds x', x'', y', y'' of each */
+static const double quarter_s[3] = { 0.1132647, 0.4391697, 0.8721276 }, quarter_a[3] = { 0.0282213, 0.2545444, 0.6460520 };
+/* one row: three all-passes y = c (x + y'') - x''; m holds x', x'', y', y'' of each */
 static inline double quarter_row(const double *co, double *m, double x) {
-  for (int k = 0; k < 4; k++) {
-    double c2 = co[k] * co[k], y = c2 * (x + m[12 + k]) - m[4 + k];
-    m[4 + k] = m[k]; m[k] = x; m[12 + k] = m[8 + k]; m[8 + k] = y; x = y;
+  for (int k = 0; k < 3; k++) {
+    double y = co[k] * (x + m[9 + k]) - m[3 + k];
+    m[3 + k] = m[k]; m[k] = x; m[9 + k] = m[6 + k]; m[6 + k] = y; x = y;
   }
   return x;
 }
-void rk_quarter_turn(double *m, double x, double *same, double *ahead) {   /* m: 33 doubles, silent at the start */
-  double a = quarter_row(quarter_a, m, x), b = quarter_row(quarter_b, m + 16, x);
-  *same = m[32]; m[32] = a; *ahead = b;                 /* the first row waits one frame; the second is a quarter turn ahead of it */
+void rk_quarter_turn(double *m, double x, double *same, double *ahead) {   /* m: 32 doubles, silent at the start */
+  double s = -quarter_row(quarter_s, m, x), a = -quarter_row(quarter_a, m + 12, x);
+  *same = m[25]; m[25] = m[24]; m[24] = s;              /* the first row two frames late, the second one */
+  *ahead = m[26]; m[26] = a;
 }
 static void shift_set(rk_place *p) {
   shift_st *s = RK_ST_OF(shift_st, p); double st = rk_clamp(p->v[S_PITCH], -36, 36);
-  /* measured at +12 st: a tone moves up by C4. LAW: the same law below zero, mirrored */
-  s->inc = (st >= 0 ? 1.0 : -1.0) * RK_C4 * (rk_st(fabs(st)) - 1.0) / p->rate;
-  s->amp = 0.562 * rk_lin(p->v[S_AMP]);                 /* measured: 5.0 dB down at "0 dB" */
+  /* measured (10 takes, -36 to +24 st): a tone moves by C4 x (2^(st/12) - 1) Hz, down as well as up (-12 st halves
+   * C4) */
+  s->inc = RK_C4 * (rk_st(st) - 1.0) / p->rate;
+  s->amp = 1.4142135623730951 * rk_lin(p->v[S_AMP]);
 }
-static void shift_start(rk_place *p) { shift_set(p); }
+static void shift_start(rk_place *p) { shift_st *s = RK_ST_OF(shift_st, p); s->placed = 0; shift_set(p); }
 static void shift_run(rk_place *p, float *l, float *r, int n) {
-  shift_st *s = RK_ST_OF(shift_st, p); float *io[2] = { l, r }; double ph0 = s->ph;
+  shift_st *s = RK_ST_OF(shift_st, p); float *io[2] = { l, r }; double ph0;
+  if (p->jumped || !s->placed) {   /* on the song's clock */
+    double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + SHIFT_T0;
+    s->ph = SHIFT_P0 + fmod(s->inc * p->rate * t, 1.0) - s->inc; s->ph -= floor(s->ph); s->placed = 1;
+  }
+  ph0 = s->ph;
   for (int c = 0; c < 2; c++) {
     double ph = ph0;
     for (int i = 0; i < n; i++) {
-      double same, b;
-      rk_quarter_turn(s->q[c], io[c][i], &same, &b);
+      double same, ahead;
+      rk_quarter_turn(s->q[c], io[c][i], &same, &ahead);
       ph += s->inc;
       if (ph >= 1.0) ph -= 1.0;
       if (ph < 0.0) ph += 1.0;
-      io[c][i] = (float)(s->amp * (same * cos(TWO_PI * ph) + b * sin(TWO_PI * ph)));   /* cos(a + b): up for a rising wave */
+      io[c][i] = (float)(s->amp * 0.5 * (same * cos(TWO_PI * ph) + ahead * sin(TWO_PI * ph)));   /* up for a rising wave */
     }
     if (c) s->ph = ph;
   }
 }
-const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N, shift_start, shift_set, shift_run };
+const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N, shift_start, shift_set, shift_run, 0 };
 
 /* ================================================================= RingMod =================================== */
-/* The input times a wave of its own. Measured: Pitch "+0 st" is C4, and a sine comes out as its sum line 12.6 dB down
- * (the wave at 0.468). LAW: the other shapes' levels, Drive's curve, the noises. */
+/* The input times a wave of its own. Measured: Pitch "+0 st" is C4, and the wave is at 0.5 (six takes: y = 0.5 sin x
+ * tanh(input), the wave placed by RING_T0). LAW: the other shapes' levels, Drive's curve, the noises. */
 enum { M_WET, M_DRIVE, M_MODE, M_PITCH, M_N };
 static const rk_ctl ringmod_ctl[M_N] = { WET, { "Drive", RK_DB, RT_LIN, -12, 24, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 6, 0, "Sin\0Tri\0Saw\0Sqr\0Par\0White\0Pink\0" },
   { "Pitch", RK_ST, RT_LIN, -72, 72, 0, NULL } };
-typedef struct { double ph, inc, drive; int mode; unsigned seed; double pink[3]; } ring_st;
+typedef struct { double ph, inc, drive; int mode, placed; unsigned seed; double pink[3]; } ring_st;
 RK_FITS(ring_st);
 static inline double noise(unsigned *seed) { *seed = *seed * 1664525u + 1013904223u; return (double)(int)(*seed) / 2147483648.0; }
 static inline double shape(int mode, double ph) {
   switch (mode) {
-    case 1: return ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4;
+    case 1: ph += RING_TRI; ph -= floor(ph); return ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4;
     case 2: return 2 * ph - 1;
     case 3: return ph < 0.5 ? 1 : -1;
     case 4: { double t = 2 * ph - 1; return 1 - 2 * t * t; }             /* parabola */
     default: return sin(TWO_PI * ph);
   }
 }
+/* Drive's curve, measured (three level ramps at Drive 0, 6 and 14 dB, the line at twice C4 against the input's): softer
+ * than tanh (u - 0.20 u^3 for small u), flat at 1 from u = 1.75; this rational form fits every window to 0.0014 */
+static inline double ring_curve(double u) {
+  double s = u * u;
+  if (s > RING_UC * RING_UC) return u > 0 ? RING_TOP : -RING_TOP;
+  return u * (1 - 0.04448 * s) / (1 + 0.16888 * s);
+}
 static void ring_set(rk_place *p) {
   ring_st *s = RK_ST_OF(ring_st, p);
   s->inc = RK_C4 * rk_st(rk_clamp(p->v[M_PITCH], -72, 72)) / p->rate; if (s->inc > 0.49) s->inc = 0.49;
   s->drive = rk_lin(p->v[M_DRIVE]); s->mode = (int)(p->v[M_MODE] + 0.5f);
 }
-static void ring_start(rk_place *p) { ring_st *s = RK_ST_OF(ring_st, p); s->seed = 22222u; ring_set(p); }
+static void ring_place(rk_place *p, ring_st *s) {
+  double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + RING_T0, f = s->inc * p->rate;
+  s->ph = fmod(f * t + RING_P0, 1.0) - s->inc; if (s->ph < 0) s->ph += 1.0;
+  s->placed = 1;
+}
+static void ring_start(rk_place *p) { ring_st *s = RK_ST_OF(ring_st, p); s->seed = 22222u; s->placed = 0; ring_set(p); }
 static void ring_run(rk_place *p, float *l, float *r, int n) {
   ring_st *s = RK_ST_OF(ring_st, p);
+  if (p->jumped || !s->placed) ring_place(p, s);
   for (int i = 0; i < n; i++) {
     double c;
     turn(&s->ph, s->inc);
@@ -296,10 +539,10 @@ static void ring_run(rk_place *p, float *l, float *r, int n) {
       s->pink[0] = 0.99765 * s->pink[0] + w * 0.0990460; s->pink[1] = 0.96300 * s->pink[1] + w * 0.2965164; s->pink[2] = 0.57000 * s->pink[2] + w * 1.0526913;
       c = 0.25 * (s->pink[0] + s->pink[1] + s->pink[2] + w * 0.1848);
     } else c = shape(s->mode, s->ph);
-    l[i] = (float)(0.468 * c * tanh(s->drive * l[i])); r[i] = (float)(0.468 * c * tanh(s->drive * r[i]));
+    l[i] = (float)(0.5 * c * ring_curve(s->drive * l[i])); r[i] = (float)(0.5 * c * ring_curve(s->drive * r[i]));
   }
 }
-const rk_fx rk_fx_ringmod = { "RingMod", "VRingModS", ringmod_ctl, M_N, ring_start, ring_set, ring_run };
+const rk_fx rk_fx_ringmod = { "RingMod", "VRingModS", ringmod_ctl, M_N, ring_start, ring_set, ring_run, 0 };
 
 /* ================================================================= RingModAnalog ============================= */
 /* The four-diode ring: the wave and half the input meet in the diodes with both signs, and the difference of what
@@ -339,4 +582,4 @@ static void ringa_run(rk_place *p, float *l, float *r, int n) {
     }
   }
 }
-const rk_fx rk_fx_ringanalog = { "RingModAnalog", "VRingModAnalogS", ringanalog_ctl, N_N, ringa_start, ringa_set, ringa_run };
+const rk_fx rk_fx_ringanalog = { "RingModAnalog", "VRingModAnalogS", ringanalog_ctl, N_N, ringa_start, ringa_set, ringa_run, 0 };
