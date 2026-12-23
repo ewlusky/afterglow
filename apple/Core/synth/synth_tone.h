@@ -234,25 +234,33 @@ static inline tone_set tone_band(int kind, double decibels, double hz, double wi
 /* a bell so many octaves wide */
 static inline double tone_width(double octaves) { return sm_exp2(0.5 * octaves) - sm_exp2(-0.5 * octaves); }
 
-/* n samples of x, in place; the band goes from one setting to the next within a SYNTH_GRID */
-static inline void tone_band_run(two s[2], const tone_set *from, const tone_set *to, two *x, int n, int so_far)
+/* n samples of x, in place, through so many bands (3 at most), each of which goes from one setting to the next within a
+   SYNTH_GRID. All of them for one sample, then the next: a processor works on a band's next sample while the band after it
+   is still busy with this one. */
+SIDE void tone_bands(int many, int moves, two s[][2], const tone_set *from, const tone_set *to, two *x, int n, int so_far)
 {
-  two s1 = s[0], s2 = s[1];
-  tone_set k = *to;
-  const int moves = from->a1 != to->a1 || from->a2 != to->a2 || from->a3 != to->a3 || from->m0 != to->m0 || from->m1 != to->m1 || from->m2 != to->m2;
+  two s1[3], s2[3];
+  tone_set k[3];
+  for (int b = 0; b < many; b++) { s1[b] = s[b][0]; s2[b] = s[b][1]; k[b] = to[b]; }
   for (int i = 0; i < n; i++) {
-    if (moves) {
-      const double t = (so_far + i + 1) * (1.0 / SYNTH_GRID);
-#define WAY(m) k.m = from->m + (to->m - from->m) * t
-      WAY(a1); WAY(a2); WAY(a3); WAY(m0); WAY(m1); WAY(m2);
+    const double t = (so_far + i + 1) * (1.0 / SYNTH_GRID);
+    two v = x[i];
+    for (int b = 0; b < many; b++) {
+#define WAY(m) k[b].m = from[b].m + (to[b].m - from[b].m) * t
+      if (moves) { WAY(a1); WAY(a2); WAY(a3); WAY(m0); WAY(m1); WAY(m2); }
 #undef WAY
+      const two v3 = v - s2[b], v1 = k[b].a1 * s1[b] + k[b].a2 * v3, v2 = s2[b] + k[b].a2 * s1[b] + k[b].a3 * v3;
+      s1[b] = 2 * v1 - s1[b];
+      s2[b] = 2 * v2 - s2[b];
+      v += k[b].m0 * v + k[b].m1 * v1 + k[b].m2 * v2;
     }
-    const two v3 = x[i] - s2, v1 = k.a1 * s1 + k.a2 * v3, v2 = s2 + k.a2 * s1 + k.a3 * v3;
-    s1 = 2 * v1 - s1;
-    s2 = 2 * v2 - s2;
-    x[i] += k.m0 * x[i] + k.m1 * v1 + k.m2 * v2;
+    x[i] = v;
   }
-  s[0] = s1; s[1] = s2;
+  for (int b = 0; b < many; b++) { s[b][0] = s1[b]; s[b][1] = s2[b]; }
+}
+static inline int tone_moves(const tone_set *a, const tone_set *b)
+{
+  return a->a1 != b->a1 || a->a2 != b->a2 || a->a3 != b->a3 || a->m0 != b->m0 || a->m1 != b->m1 || a->m2 != b->m2;
 }
 
 /* ---- the phaser ---------------------------------------------------------------------------------------------------- */
@@ -263,14 +271,21 @@ typedef struct { two s[PHASE_MOST], low, high; } tone_phase;
 SIDE two tone_phased(tone_phase *p, int many, two x, two g, double k, double low, double high)
 {
   const two a = 1 / (1 + g), A = (g - 1) * a, B = 2 * a, G = 2 * g * a, AA = A * A;
-  const double mid = high * (1 - low);
-  /* what comes out at the end is through * u + stands, whatever u goes in */
-  two stands = two_of(0), through = two_of(1);
-  for (int i = 0; i < many; i += 2) { stands = AA * stands + (A * p->s[i] + p->s[i + 1]); through *= AA; }
-  stands *= B;
-  const two u = (x + k * (mid * (stands - p->low) + (1 - high) * p->high)) / (1 - k * mid * through), y = through * u + stands;
+  /* Two all-passes at a time: what comes out of a pair is AA * v + pair, whatever v goes in; so what comes out at the end is
+     through * u + stands. */
+  two pair[PHASE_MOST / 2], stands = two_of(0), through = two_of(1);
+  for (int i = 0; i < many; i += 2) { pair[i / 2] = B * (A * p->s[i] + p->s[i + 1]); stands = AA * stands + pair[i / 2]; through *= AA; }
+  /* and u is the sound, and the way back of what comes out. (Everything that need not wait for the sample before is put
+     together first: a sample begins where the one before it ends, and that is what a phaser costs.) */
+  const double mid = k * high * (1 - low);
+  const two whole = 1 / (1 - mid * through), u = whole * (x + (k * (1 - high) * p->high - mid * p->low)) + whole * mid * stands, y = through * u + stands;
+  const two AG = A * G, BG = B * G;
   two v = u;
-  for (int i = 0; i < many; i++) { const two s = p->s[i], out = A * v + B * s; p->s[i] = s + G * (v - s); v = out; }
+  for (int i = 0; i < many; i += 2) {
+    const two s = p->s[i], s2 = p->s[i + 1];
+    p->s[i] = (s - G * s) + G * v; p->s[i + 1] = (s2 - G * s2 + BG * s) + AG * v;
+    v = AA * v + pair[i / 2];
+  }
   const two back = (y - p->low) * (1 - low);
   p->low += 2 * low * (y - p->low);
   p->high += 2 * high * (back - p->high);

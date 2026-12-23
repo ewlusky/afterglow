@@ -238,7 +238,7 @@ and the test says which and why):
 | all seven in any order against the same by hand | the same bits | the same bits |
 | each of the four turned off and on again with other settings, against one that was never on (a mark added when a review found a band of the equalizer still lifting with its knob at 0) | the same bits | the same bits |
 | the biggest step when the order changes under a sound, against the sounds on the way | 1.5 | 1.09 |
-| what the four take together, against sixteen notes | a fifth | 0.16 |
+| what the four take together, against sixteen notes | a fifth | 0.14 |
 
 ## Who plays it
 

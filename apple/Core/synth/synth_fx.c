@@ -214,9 +214,11 @@ static void drive_run(synth_fx *f, float *x[2], const float *in[2], int n, int s
     if (turns) {
       a1 = d->cut[0][0] + (d->cut[1][0] - d->cut[0][0]) * q; a2 = d->cut[0][1] + (d->cut[1][1] - d->cut[0][1]) * q; a3 = d->cut[0][2] + (d->cut[1][2] - d->cut[0][2]) * q;
     }
-    const two v3 = b - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
-    s1 = 2 * v1 - s1; s2 = 2 * v2 - s2;
-    const two straight = u[i], more = (v2 - straight) * (d->mix.now + d->mix.d * t) - still;
+    /* (the filter of synth_filt.h with no way back, written so that a sample waits as briefly as can be for the one before) */
+    const double c1 = 2 * a1 - 1, c2 = 2 * a2, c3 = 1 - 2 * a3, c4 = 2 * a3;
+    const two n1 = (c1 * s1 - c2 * s2) + c2 * b, n2 = (c2 * s1 + c3 * s2) + c4 * b, low = 0.5 * (s2 + n2);
+    s1 = n1; s2 = n2;
+    const two straight = u[i], more = (low - straight) * (d->mix.now + d->mix.d * t) - still;
     still += more * f->k_still;                                  /* (a bend that leans leaves something standing) */
     v[i] = straight + more;
   }
@@ -270,7 +272,9 @@ static void eq_run(synth_fx *f, float *x[2], const float *in[2], int n, int so_f
   float y[2][GRID];
   two v[GRID];
   for (int i = 0; i < n; i++) v[i] = (two){ in[0][i], in[1][i] };
-  for (int b = 0; b < FX_BANDS; b++) tone_band_run(e->s[b], &e->from[b], &e->to[b], v, n, so_far);
+  int moves = 0;
+  for (int b = 0; b < FX_BANDS; b++) moves |= tone_moves(&e->from[b], &e->to[b]);
+  if (moves) tone_bands(FX_BANDS, 1, e->s, e->from, e->to, v, n, so_far); else tone_bands(FX_BANDS, 0, e->s, e->from, e->to, v, n, so_far);
   for (int i = 0; i < n; i++) { y[0][i] = (float)(v[i][0] - in[0][i]); y[1][i] = (float)(v[i][1] - in[1][i]); }
   add_to(&e->life, x, y, n, pass);
 }
