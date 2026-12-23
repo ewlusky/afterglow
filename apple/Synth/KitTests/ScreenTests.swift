@@ -114,7 +114,8 @@ import SynthCore
   /// The screen stands still while nothing moves, and wakes when a host's note sounds.
   func testItRestsAndWakes() throws {
     let (unit, view) = try open(CGSize(width: 800, height: 560), sound: 5)
-    let measured = until(60, "the sounds are measured") { !view.scene.gallery.isEmpty }, busy = view.frames
+    let first = until(60, "the sound has a picture") { view.scene.dots.contains(where: \.on) }
+    let measured = until(60, "and so has every sound of ours") { !view.scene.gallery.isEmpty }, busy = view.frames
     let rests = until(20, "it rests") { view.resting }, drawn = view.frames
     wait(2)
     XCTAssertLessThanOrEqual(view.frames - drawn, 5, "nothing moves, and it draws")
@@ -123,7 +124,7 @@ import SynthCore
     synth_midi(unit.engine.raw, 0x90, 60, 100)
     synth_render(unit.engine.raw, made, made + 512, 512)
     let wakes = until(10, "it wakes") { !view.resting && view.scene.sounding }
-    print(String(format: "SynthScreen: all sounds measured after %.1f s, at rest %.1f s and %d frames later, awake after %.2f s", measured, rests, drawn - busy, wakes))
+    print(String(format: "SynthScreen: the sound measured after %.1f s, all of ours %.1f s later; at rest %.1f s and %d frames later, awake after %.2f s", first, measured, rests, drawn - busy, wakes))
   }
 
   /// SYNTH_SHOT=FOLDER: the screen as a person sees it, in pictures (synth.yml prints them).

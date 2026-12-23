@@ -150,22 +150,31 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   // MARK: the sound's picture
 
   /// Measured where it holds nobody up, one at a time: while a finger drags, the next is of the sound as it is then.
-  private static let desk = DispatchQueue(label: "synth.picture", qos: .utility)
+  /// (Someone waits for it. As `.utility` work it stood still for a minute on a simulator that was busy starting up)
+  private static let desk = DispatchQueue(label: "synth.picture", qos: .userInitiated)
   private var measuring = false
+  private var offered = false
 
   private func picture() {
     guard !measuring, let look = scene.look() else { return }
     measuring = true
-    let first = scene.gallery.isEmpty
     SynthFaceView.desk.async { [weak self] in
       let made = look.made().map { (plain: FaceLook.dots($0.plain), with: $0.with.map { FaceLook.dots($0) }) }
-      let ours = first ? FaceLook.ours.map { FaceLook.dots($0, rings: 9) } : []
       DispatchQueue.main.async { [weak self] in
         guard let self = self else { return }
         self.measuring = false
         if let made = made { self.scene.took(made) }
-        if first { self.scene.took(gallery: ours) }
+        self.offers()
       }
+    }
+  }
+  /// Those of our own sounds, for the list of them: once, after the first.
+  private func offers() {
+    guard !offered else { return }
+    offered = true
+    SynthFaceView.desk.async { [weak self] in
+      let ours = FaceLook.ours.map { FaceLook.dots($0, rings: 9) }
+      DispatchQueue.main.async { [weak self] in self?.scene.took(gallery: ours) }
     }
   }
 
