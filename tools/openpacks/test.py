@@ -105,6 +105,12 @@ def main():
         os.makedirs(noise)
         with zipfile.ZipFile(os.path.join(noise, 'n.zip'), 'w') as z:
             z.writestr('N/Choir/Choir.uuid', ID['Choir']); z.writestr('N/Choir/Choir.sfz', '<group> loop_mode=loop_continuous\n<region> sample=Ahh C3.flac loop_start=4000 loop_end=36000\n')
+        # where a loop ends, of the number its .sfz gives: the first frame no longer played, but never past the last frame
+        x = np.round(tone(30000, 100) * 32767).astype('<i2').reshape(-1, 1); y = np.round(rng.normal(0, 4000, 30000)).astype('<i2').reshape(-1, 1)
+        ok(op.loop_last(x, 5000, 25000) == 24999 and op.loop_last(x, 5000, 25001) == 24999 and op.loop_last(x, 5000, 24999) == 24999, 'a loop of whole turns ends where it fits, also when its number is a frame off')
+        ok(op.loop_last(y, 5000, 25000) == 24999, "one whose ends say nothing: the frame before its number, as the original goes round")
+        x1 = np.round(tone(30001, 100) * 32767).astype('<i2').reshape(-1, 1)
+        ok(op.loop_last(x, 5000, 29999) == op.loop_last(x, 5000, 30000) == 29999 and op.loop_last(x1, 5000, 30000) == 29999 and op.loop_last(y, 5000, 29999) == 29999, 'one whose number is the last frame, where the .sfz cut it: that frame, or the one before where that fits')
         run = lambda *a: subprocess.run([sys.executable, *a], capture_output=True, text=True)
         loops = os.path.join(t, 'loops.json')
 

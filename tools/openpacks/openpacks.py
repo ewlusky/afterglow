@@ -219,13 +219,19 @@ def seam(x, s, e, w=512):
     if b >= 16: d += ((x[e:e + b].astype(float) - x[s:s + b]) ** 2).sum(); t += (x[e:e + b].astype(float) ** 2).sum()
     return d / (t + 1)
 
-def best_end(x, s, last):
-    """a loop's last frame. The original counts a loop's end one way in some sets and another way in others: a frame
-    early or late is a small step at every turn. The end that fits is taken where it fits clearly better."""
+def best_end(x, s, last, sure=4.):
+    """a loop's last frame: `last`, or the one before or after it where that fits clearly better. (Some sets were made a
+    frame off: a small step at every turn.)"""
     v = {k: seam(x, s, last + 1 + k) for k in (0, -1, 1) if s + 16 < last + 1 + k <= len(x)}
     if v.get(0) is None: return last
     k = min(v, key=lambda q: 9 if v[q] is None else v[q])
-    return last + k if v[k] * 4 < v[0] else last
+    return last + k if v[k] * sure < v[0] else last
+
+def loop_last(x, s, end):
+    """the last frame of a loop, of the end its .sfz gives. That is the key map's own number, the first frame that is not
+    played any more (measured: the original goes round after end - start frames), but cut to the file's last frame: one
+    that stands there may be either."""
+    return best_end(x, s, len(x) - 1, 1.25) if end >= len(x) - 1 else best_end(x, s, end - 1)
 
 def crossfade(x, s, e, n):
     """the n frames before e turned gradually into those before s, their level held (however alike the two are)"""
@@ -277,22 +283,31 @@ def flac(pcm, ch, rate, ffmpeg, tmp):
     pts = b''.join(struct.pack('>QQH', k * size, o, min(size, frames - k * size)) for k, o in enumerate(at))
     return b[:4] + b'\x00' + b[5:8] + b[8:42] + b'\x83' + len(pts).to_bytes(3, 'big') + pts + b[first:]
 
+def keep_flac(path, pcm, ch, rate, ffmpeg, tmp):
+    """a FLAC of this sound at `path`: one that is there and holds it (by the MD5 it carries) stays"""
+    if os.path.exists(path):
+        with open(path, 'rb') as f:
+            if f.read(42)[26:] == hashlib.md5(pcm).digest(): return
+    b = flac(pcm, ch, rate, ffmpeg, tmp)
+    with open(path, 'wb') as f: f.write(b)
+
+LAWS = 2                                          # (one more when a set is to be written another way: those made before are made again)
 ORDER = ('lokey', 'hikey', 'pitch_keycenter', 'lovel', 'hivel', 'seq_length', 'seq_position', 'loop_mode', 'loop_start', 'loop_end')
 
 def make_set(s, loops, work, ffmpeg):
     """a set's files, made once: {name in the zip: path}. loops: {sample: [start, last frame, crossfade, from]}"""
     d = os.path.join(work, s['id'] or flat(s['name'])); done = os.path.join(d, 'done.json'); src = os.path.dirname(s['sfz'])
-    mark = json.dumps([s['zones'], sorted(s['wavs'].items()), loops], sort_keys=True)
+    mark = json.dumps([LAWS, s['zones'], sorted(s['wavs'].items()), loops], sort_keys=True)
     if os.path.exists(done) and open(done, encoding='utf-8').read() == mark: return d
     os.makedirs(d, exist_ok=True); ends = {}
     for w, h in s['wavs'].items():
         x = pcm_of(os.path.join(src, w), h); put = loops.get(w)
         for z in s['zones']:
             if z['sample'] == w and z.get('loop_start') and z.get('loop_end'):
-                a, e = int(float(z['loop_start'])), min(int(float(z['loop_end'])), h['frames'] - 1)
-                ends[w, a, z['loop_end']] = best_end(x, a, e) if e > a + 16 else e
+                a, e = int(float(z['loop_start'])), int(float(z['loop_end']))
+                ends[w, a, z['loop_end']] = loop_last(x, a, e) if min(e, len(x)) > a + 17 else min(e, h['frames'] - 1)
         if put and put[2]: x = crossfade(x, put[0], put[1] + 1, put[2])
-        with open(os.path.join(d, w[:-4] + '.flac'), 'wb') as f: f.write(flac(x.tobytes(), h['ch'], h['rate'], ffmpeg, os.path.join(d, 'part')))
+        keep_flac(os.path.join(d, w[:-4] + '.flac'), x.tobytes(), h['ch'], h['rate'], ffmpeg, os.path.join(d, 'part'))
     t = ['// %s' % s['name']] + (['// id %s' % s['id']] if s['id'] else [])
     for z in s['zones']:
         w = z['sample']; z = dict(z)
@@ -308,12 +323,8 @@ def make_set(s, loops, work, ffmpeg):
 
 def make_table(t, work, ffmpeg):
     """a wavetable as a FLAC, made once: its path"""
-    d = os.path.join(work, 'tables'); p = os.path.join(d, t['id'] + '.flac'); x = pcm_of(t['path'], t['head']).tobytes()
-    if os.path.exists(p):
-        with open(p, 'rb') as f:
-            if f.read(42)[26:] == hashlib.md5(x).digest(): return p
-    os.makedirs(d, exist_ok=True); b = flac(x, 1, t['head']['rate'], ffmpeg, os.path.join(d, 'part'))
-    with open(p, 'wb') as f: f.write(b)
+    d = os.path.join(work, 'tables'); p = os.path.join(d, t['id'] + '.flac'); os.makedirs(d, exist_ok=True)
+    keep_flac(p, pcm_of(t['path'], t['head']).tobytes(), 1, t['head']['rate'], ffmpeg, os.path.join(d, 'part'))
     return p
 
 # ---------------------------------------------------------------- the zips ----------------------------------------

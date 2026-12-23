@@ -35,8 +35,11 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
   make. An open table is a mono `.wav` of whole waves, 2048 samples each, beside an `index.csv` whose columns `wav` and
   `id` say which is which. It is tested as a sample is, and one that is no whole number of waves is left out and named.
 - **Each preset is there twice**, for a 5D player and (under `Standard` or `2D`) for plain keys. The first is taken.
-- **Loops.** The `.sfz` here give a loop's end as its last frame. The originals count it one way in some sets and
-  another way in others, so the end that fits is taken where one frame more or less fits clearly better. In about forty
+- **Loops.** The original goes round a loop after end - start frames: its key maps give the first frame that is not
+  played any more (measured on one held note: 41 dB of agreement a quarter second in, a frame more or fewer 25 to 28).
+  The `.sfz` here copy that number, cut to the file's last frame, while SFZ means the last frame played: so an end inside
+  the file is one less, and one on the last frame may be either. Some sets were made a frame off, which is a small step at
+  every turn: where one frame more or less fits clearly better, it is taken. In about forty
   sets a loop was written only inside the original sound file and is lost: `putloops.py` takes it from the same set in a
   NOISE pack, or finds one in the sound. A sound that rings out is left alone.
 
