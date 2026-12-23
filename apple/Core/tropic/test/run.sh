@@ -18,18 +18,23 @@ units="$e/Baseline.cpp $e/Preset.cpp $e/Structural.cpp $e/Upgrade.cpp $e/EffectR
        $e/MidiTransformer.cpp $e/Modulation.cpp $e/SourceProcessor.cpp $e/RuntimePreset.cpp $e/LiveOutput.cpp $tropic/tropic.cpp"
 build() {   # build NAME EXTRA-FLAGS...: every unit into $out/NAME, then face_test linked against them
   name=$1; shift
+  rm -rf "${out:?}/$name"   # (nothing of an earlier build, or of another C++ library's, is linked by mistake)
   mkdir -p "$out/$name"
   objs=
+  pids=
   for f in $units "$here/count.cpp"; do
     o="$out/$name/$(basename "$f" .cpp).o"
     case "$f" in "$e"/*) warn="-w" ;; *) warn="-Wall -Wextra" ;; esac   # (Solstice's own code is left as it is)
     # shellcheck disable=SC2086
     $CXX -std=c++17 -O2 -ffp-contract=off $warn -I"$e" -I"$tropic" "$@" -c "$f" -o "$o" &
+    pids="$pids $!"
     objs="$objs $o"
   done
   # shellcheck disable=SC2086
   $CC -std=c99 -O2 -ffp-contract=off -Wall -Wextra -I"$tropic" "$@" -c "$here/face_test.c" -o "$out/$name/face_test.o"
-  wait
+  failed=0
+  for pid in $pids; do wait "$pid" || failed=1; done   # (a bare wait would not tell a unit that failed)
+  [ "$failed" = 0 ] || { echo "FAIL a unit did not compile"; exit 1; }
   # shellcheck disable=SC2086
   $CXX "$@" "$out/$name/face_test.o" $objs -lm -o "$out/$name/face_test"
 }
