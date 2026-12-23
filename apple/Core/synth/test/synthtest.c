@@ -531,12 +531,13 @@ static void stealing(void)
   synth_free(s);
 }
 
-/* a short piece that gives every parameter something to do: both oscillators in shapes that have a width */
+/* a short piece that gives every parameter something to do: both oscillators in shapes that have a width, the filter on */
 static uint64_t piece_with(int i, float v)
 {
   synth *s = fresh();
   synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_PULSE); synth_set(s, SYNTH_OSC1_WIDTH, 40);
   synth_set(s, SYNTH_OSC2_SHAPE, SYNTH_OSC2_SHAPE_TRIANGLE); synth_set(s, SYNTH_OSC2_LEVEL, -6); synth_set(s, SYNTH_OSC2_WIDTH, 30);
+  synth_set(s, SYNTH_FILTER1_TYPE, SYNTH_FILTER1_TYPE_LOW_24); synth_set(s, SYNTH_FILTER1_RESONANCE, 30);
   if (i >= 0) synth_set(s, ID(i), v);
   synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
   for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
