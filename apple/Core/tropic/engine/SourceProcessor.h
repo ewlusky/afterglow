@@ -474,10 +474,10 @@ private:
     void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;
 
     // tropic: audio thread. A mono legato sound hands a held voice to a new key: its envelopes go on and its pitch glides
-    // there in `seconds`, answering from then on to `newSerial` (fixes.py, "mono and the voice cap"). It cannot fail or
-    // allocate.
+    // there in `seconds`, answering from then on to `newSerial` and to the new key's tuning (fixes.py, "mono and the
+    // voice cap"). It cannot fail or allocate.
     void legatoMove (std::size_t voice, std::uint64_t serial, std::uint64_t newSerial, int channel, int note, bool local,
-                     double seconds) noexcept;
+                     int tuningCents, double seconds) noexcept;
 
     // tropic: audio thread. A note's touch moved along its line: what it drives is worked out afresh (fixes.py, "touch glide").
     void touchMoved() noexcept;

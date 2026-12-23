@@ -518,6 +518,14 @@ private:
     bool mpeSlideRelative = true;
     int voiceMode = 0, voiceCount = 16;   // tropic: as RuntimePreset's (fixes.py, "mono and the voice cap")
     float portamento = 0.0F;
+    struct HeldKey   // tropic: a key a mono sound goes back to (fixes.py, "mono and the voice cap")
+    {
+        int channel = 0, note = 0, velocity = 0, tuningCents = 0;
+        bool local = false;
+        std::uint64_t serial = 0;
+    };
+    std::array<HeldKey, 16> heldKeys {};
+    std::size_t heldKeyCount = 0;
     MidiTransformer midiTransformer;
     std::uint64_t performanceFrame = 0;
     std::array<bool, 2> filterCutoffRouted {};

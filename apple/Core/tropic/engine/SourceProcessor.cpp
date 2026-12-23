@@ -470,6 +470,18 @@ public:
         bool sampleStartApplied = false;
         std::array<std::array<float, 10>, 2> filterOffsets {};
         std::array<float, 3> outputValues {};
+        // tropic: key tracking's Scale and limits on an output, worked out for this key, shape the amp envelope's route
+        // to that output (fixes.py, "key tracking's four kinds, on the outputs")
+        std::array<bool, 3> outputKeyShaped {};
+        std::array<float, 3> outputKeyScale {1.0F, 1.0F, 1.0F}, outputKeyMin {-1.0e30F, -1.0e30F, -1.0e30F},
+                             outputKeyMax {1.0e30F, 1.0e30F, 1.0e30F};
+        float keyShaped (const std::size_t bus, const float route) const noexcept
+        {
+            return outputKeyShaped[bus]
+                ? std::min (std::max (route * outputKeyScale[bus], outputKeyMin[bus]),
+                            std::max (outputKeyMax[bus], outputKeyMin[bus]))
+                : route;
+        }
         std::array<float, 5> sourceSendValues {};
         std::array<std::array<float, 3>, 2> filterSendValues {};
         std::array<float, 2> fmAmounts {};
@@ -845,7 +857,7 @@ public:
     void touchMoved() noexcept { invalidateRoutes(); }   // tropic: (fixes.py, "touch glide")
 
     void legatoMove (const std::size_t index, const std::uint64_t serial, const std::uint64_t newSerial, const int channel,
-                     const int note, const bool local, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+                     const int note, const bool local, const int tuningCents, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
     {
         if (index >= voices.size() || ! voices[index].active || voices[index].serial != serial)
             return;
@@ -856,6 +868,7 @@ public:
         voice.note = note;
         voice.channel = channel;
         voice.local = local;
+        voice.tuningCents = tuningCents;
         voice.portamento = seconds > 0.0 ? from - static_cast<double> (note) : 0.0;
         voice.portamentoStep = seconds > 0.0 ? std::abs (voice.portamento) / (seconds * sampleRate) : 0.0;
         voice.touch[0].start (voice.mpe.glide, channelGlide[static_cast<std::size_t> (channel - 1)], sampleRate);
@@ -1268,14 +1281,16 @@ public:
                 if (modulation.routed[bus])
                 {
                     const auto routed = voice.outputMemo[bus];
-                    gain = std::clamp (gain + routed, 0.0F, 1.0F);
+                    // tropic: the amp envelope's route as key tracking's Scale and limits shape it (fixes.py, "key
+                    // tracking's four kinds, on the outputs")
+                    gain = std::clamp (gain + voice.keyShaped (bus, routed), 0.0F, 1.0F);
                 }
                 if (voice.outputValues[bus] != 0.0F)
                 {
                     const auto routedBase = voice.outputMemo[bus];
                     gain = std::clamp (
                         mixerGain (modulation.normalizedBases[bus]
-                            + voice.outputValues[bus]) + routedBase,
+                            + voice.outputValues[bus]) + voice.keyShaped (bus, routedBase),   // tropic: as above
                         0.0F, 1.0F);
                 }
                 if (! hasRoutes)
@@ -2885,10 +2900,43 @@ private:
                     - config.filterSendValues[filter][send];
             }
         for (std::size_t output = 0; output < voice.outputValues.size(); ++output)
+        {
             voice.outputValues[output] = routedValue (
                 static_cast<RuntimeModulationDestination> (output), 0, 0,
                 values, outputModulation.normalizedBases[output])
                 - outputModulation.normalizedBases[output];
+            // tropic: (fixes.py, "key tracking's four kinds, on the outputs")
+            voice.outputKeyShaped[output] = false;
+            voice.outputKeyScale[output] = 1.0F;
+            voice.outputKeyMin[output] = -1.0e30F;
+            voice.outputKeyMax[output] = 1.0e30F;
+            const auto destination = static_cast<RuntimeModulationDestination> (output);
+            if (config.keytracking == nullptr || ! outputModulation.routed[output])
+                continue;
+            for (auto position = routeGroups.begin (destination); position < routeGroups.end (destination); ++position)
+            {
+                const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
+                if (route.destination != destination || route.source != RuntimeModulationSource::Keytracking
+                    || route.sourceTarget >= 4 || route.weight == 0.0F
+                    || route.target != (sourceSpecific (destination) ? config.noteModulationTarget : 0)
+                    || route.parameter != 0)
+                    continue;
+                const auto mode = config.keytracking[route.sourceTarget].mode;
+                if (mode == KeytrackingMode::Add)
+                    continue;
+                bool bipolar = false;
+                const auto source = noteSourceValue (route, values, 0.0F, bipolar);
+                const auto value = bipolar ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
+                                           : evaluateModulationRoute (route.curve, route.weight, source);
+                voice.outputKeyShaped[output] = true;
+                if (mode == KeytrackingMode::Scale)
+                    voice.outputKeyScale[output] *= value;
+                else if (mode == KeytrackingMode::LimitMax)
+                    voice.outputKeyMax[output] = std::min (voice.outputKeyMax[output], value);
+                else
+                    voice.outputKeyMin[output] = std::max (voice.outputKeyMin[output], value);
+            }
+        }
     }
 
     [[nodiscard]] float ampEnvelopeLevel (const Voice& voice) const noexcept
@@ -3167,14 +3215,26 @@ private:
         grain->rise = grainPeak * span;
         grain->bend = (1.0 + curve) / (1.0 - curve);
         if (grain->rise >= span)
-            grain->span = span + std::ceil (fade);
+        {
+            // ending at its peak, it fades out over one more millisecond, which must fit in the sample too: where less is
+            // left, the grain ends that much sooner, faded all the same
+            const auto roomOf = [&] (double from, double stepOf, bool backwards)
+            {
+                return std::floor ((backwards ? from : last - from) / stepOf);
+            };
+            const auto room = std::min (roomOf (offset, step, reverse), roomOf (offsetRight, stepRight, reverseRight));
+            const auto tail = std::ceil (fade);
+            if (room < span + tail)
+                grain->length = grain->rise = std::max (1.0, room - tail);
+            grain->span = grain->length + tail;
+        }
         const auto m = grain->bend - 1.0;
         const auto area = std::abs (m) < 1.0e-3 ? 0.5 - m / 6.0 + m * m / 12.0
             : -1.0 / m + grain->bend * std::log (grain->bend) / (m * m);
         auto lost = 0.0;
-        for (auto a = 0.0; a < std::min (fade, span); a += 1.0)
+        for (auto a = 0.0; a < std::min (fade, grain->length); a += 1.0)
             lost += grainMain (*grain, a) * (1.0 - grainCurve (a / fade, grain->bend));
-        grain->norm = std::min (0.5 * span / std::max (span * area - lost, 1.0e-9),
+        grain->norm = std::min (0.5 * grain->length / std::max (grain->length * area - lost, 1.0e-9),
                                 grainSharpGain + grainSharpGainPerBend * grain->bend);
     }
 
@@ -3716,9 +3776,10 @@ void SourceProcessor::touchMoved() noexcept   // tropic: (fixes.py, "touch glide
 }
 
 void SourceProcessor::legatoMove (const std::size_t voice, const std::uint64_t serial, const std::uint64_t newSerial,
-                                  const int channel, const int note, const bool local, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+                                  const int channel, const int note, const bool local, const int tuningCents,
+                                  const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
 {
-    impl->legatoMove (voice, serial, newSerial, channel, note, local, seconds);
+    impl->legatoMove (voice, serial, newSerial, channel, note, local, tuningCents, seconds);
 }
 
 std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (

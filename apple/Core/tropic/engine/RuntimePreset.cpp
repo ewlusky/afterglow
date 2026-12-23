@@ -5746,18 +5746,14 @@ void PresetProcessor::processBlock (
             if (sourceActive (i))
                 sources[i].processPresetEvent (annotated, hasRoutes, routedAttack);
     };
-    // tropic: Studio's voice mode and voice cap (fixes.py, "mono and the voice cap"). Past the cap a new key cuts the
-    // oldest note still sounding; a mono sound cuts every other note, a retrigger one starting afresh from silence; a
-    // legato one hands a held note's voice to the new key, its envelopes going on and its pitch gliding there over the
-    // Portamento Duration, the same time for any distance.
+    // tropic: Studio's voice mode and voice cap (fixes.py, "mono and the voice cap"). Past the cap a new key cuts a
+    // note let go before one still held, the oldest first (a cap of 1 sounds two, as 2 does); a mono sound cuts every other note, a retrigger one
+    // starting afresh from silence; a legato one hands a held note's voice to the new key, its envelopes going on and its
+    // pitch gliding there over the Portamento Duration, the same time for any distance. A mono sound remembers the keys
+    // still held: letting go of the one that sounds goes back to the newest of the others, legato gliding there and
+    // retrigger starting it afresh.
     const auto processMidi = [&] (const MidiEvent& event)
     {
-        if (event.type != MidiEvent::Type::NoteOn || event.velocity <= 0 || event.velocity > 127
-            || event.channel < 1 || event.channel > 16 || event.note < 0 || event.note > 127)
-        {
-            deliverMidi (event);
-            return;
-        }
         const auto cut = [&] (const std::size_t index)
         {
             auto off = event;
@@ -5766,37 +5762,130 @@ void PresetProcessor::processBlock (
             off.performanceSerial = noteModulation[index].serial;
             deliverMidi (off);
         };
-        if (voiceMode != 0)
+        const auto sounding = [&]   // a mono sound's note: the newest one not let go
         {
             std::size_t held = noteModulation.size();
             for (std::size_t index = 0; index < noteModulation.size(); ++index)
                 if (noteModulation[index].active && ! noteModulation[index].release
                     && (held == noteModulation.size() || noteModulation[index].serial > noteModulation[held].serial))
                     held = index;
+            return held;
+        };
+        // A legato voice handed to another key answers to that key's serial, as a note started afresh would (a
+        // chord's or the arpeggiator's key-up carries it), takes that key's tuning, and what follows the key is worked
+        // out again; its filters carry on, retuned to the key where they follow it.
+        const auto move = [&] (const std::size_t held, const int channel, const int note, const bool local,
+                               const std::uint64_t serial, const int tuningCents)
+        {
+            auto& voice = noteModulation[held];
+            voice.note = note;
+            voice.channel = channel;
+            voice.local = local;
+            voice.touch[0].start (voice.glide, channelGlide[static_cast<std::size_t> (channel - 1)], rate);
+            const auto seconds = portamento > 0.0F
+                ? studioPortamentoScale * std::pow (static_cast<double> (portamento), studioPortamentoPower) : 0.0;
+            const auto from = voice.serial;
+            voice.serial = serial != 0 ? serial : ++nextModulationSerial;
+            nextModulationSerial = std::max (nextModulationSerial, voice.serial);
+            for (std::size_t i = 0; i < sources.size(); ++i)
+                if (sourceActive (i))
+                    sources[i].legatoMove (held, from, voice.serial, channel, note, local, tuningCents, seconds);
+            if (filterVoiceSerials[held] == from)
+            {
+                filterVoiceSerials[held] = voice.serial;
+                for (auto& lane : filters[held])
+                    if (lane)
+                        lane->moveNote (note);
+            }
+            controlEvent = true;
+            if (++globalRouteCache->change == 0)
+                ++globalRouteCache->change;
+        };
+        if (event.type == MidiEvent::Type::AllNotesOff || event.type == MidiEvent::Type::AllSoundOff
+            || event.type == MidiEvent::Type::Reset)
+        {
+            std::size_t kept = 0;
+            for (std::size_t k = 0; k < heldKeyCount; ++k)
+                if (event.type != MidiEvent::Type::Reset
+                    && (event.performanceSerial != 0 ? heldKeys[k].serial != event.performanceSerial
+                                                     : heldKeys[k].channel != event.channel))
+                    heldKeys[kept++] = heldKeys[k];
+            heldKeyCount = kept;
+        }
+        const bool keyUp = event.type == MidiEvent::Type::NoteOff
+            || (event.type == MidiEvent::Type::NoteOn && event.velocity <= 0);
+        if (voiceMode != 0 && keyUp)
+        {
+            for (std::size_t k = heldKeyCount; k-- > 0;)
+                if (heldKeys[k].channel == event.channel && heldKeys[k].note == event.note
+                    && heldKeys[k].local == event.local
+                    && (event.performanceSerial == 0 || heldKeys[k].serial == 0
+                        || heldKeys[k].serial == event.performanceSerial))
+                {
+                    for (auto j = k; j + 1 < heldKeyCount; ++j)
+                        heldKeys[j] = heldKeys[j + 1];
+                    --heldKeyCount;
+                    break;
+                }
+            const auto held = sounding();
+            if (held < noteModulation.size() && heldKeyCount > 0
+                && noteModulation[held].channel == event.channel && noteModulation[held].note == event.note
+                && noteModulation[held].local == event.local
+                && (event.performanceSerial == 0 || noteModulation[held].serial == event.performanceSerial))
+            {
+                const auto back = heldKeys[heldKeyCount - 1];
+                if (voiceMode == 2)
+                    move (held, back.channel, back.note, back.local, back.serial, back.tuningCents);
+                else
+                {
+                    cut (held);
+                    auto on = event;
+                    on.type = MidiEvent::Type::NoteOn;
+                    on.channel = back.channel;
+                    on.note = back.note;
+                    on.velocity = back.velocity;
+                    on.local = back.local;
+                    on.performanceSerial = back.serial;
+                    on.tuningCents = back.tuningCents;
+                    deliverMidi (on);
+                }
+                return;
+            }
+            deliverMidi (event);
+            return;
+        }
+        if (event.type != MidiEvent::Type::NoteOn || event.velocity <= 0 || event.velocity > 127
+            || event.channel < 1 || event.channel > 16 || event.note < 0 || event.note > 127)
+        {
+            deliverMidi (event);
+            return;
+        }
+        if (voiceMode != 0)
+        {
+            for (std::size_t k = 0; k < heldKeyCount; ++k)
+                if (heldKeys[k].channel == event.channel && heldKeys[k].note == event.note
+                    && heldKeys[k].local == event.local)
+                {
+                    for (auto j = k; j + 1 < heldKeyCount; ++j)
+                        heldKeys[j] = heldKeys[j + 1];
+                    --heldKeyCount;
+                    break;
+                }
+            if (heldKeyCount == heldKeys.size())
+            {
+                for (std::size_t j = 0; j + 1 < heldKeyCount; ++j)
+                    heldKeys[j] = heldKeys[j + 1];
+                --heldKeyCount;
+            }
+            heldKeys[heldKeyCount++] = {event.channel, event.note, event.velocity, event.tuningCents, event.local,
+                                        event.performanceSerial};
+            const auto held = sounding();
             if (voiceMode == 2 && held < noteModulation.size())
             {
                 for (std::size_t index = 0; index < noteModulation.size(); ++index)
                     if (index != held && noteModulation[index].active)
                         cut (index);
-                auto& voice = noteModulation[held];
-                const auto channel = static_cast<std::size_t> (event.channel - 1);
-                voice.note = event.note;
-                voice.channel = event.channel;
-                voice.local = event.local;
-                voice.touch[0].start (voice.glide, channelGlide[channel], rate);
-                const auto seconds = portamento > 0.0F
-                    ? studioPortamentoScale * std::pow (static_cast<double> (portamento), studioPortamentoPower) : 0.0;
-                // The moved voice answers to the new note's serial, as a note started afresh would (a chord's or the
-                // arpeggiator's key-up carries it), and what follows the key is worked out again.
-                const auto from = voice.serial;
-                voice.serial = event.performanceSerial != 0 ? event.performanceSerial : ++nextModulationSerial;
-                nextModulationSerial = std::max (nextModulationSerial, voice.serial);
-                for (std::size_t i = 0; i < sources.size(); ++i)
-                    if (sourceActive (i))
-                        sources[i].legatoMove (held, from, voice.serial, event.channel, event.note, event.local, seconds);
-                controlEvent = true;
-                if (++globalRouteCache->change == 0)
-                    ++globalRouteCache->change;
+                move (held, event.channel, event.note, event.local, event.performanceSerial, event.tuningCents);
                 return;
             }
             for (std::size_t index = 0; index < noteModulation.size(); ++index)
@@ -5817,10 +5906,12 @@ void PresetProcessor::processBlock (
                 again = again || (! voice.release && voice.channel == event.channel && voice.note == event.note
                                   && voice.local == event.local);
                 ++count;
-                if (oldest == noteModulation.size() || voice.serial < noteModulation[oldest].serial)
+                // a note let go is cut before one still held, the oldest first
+                if (oldest == noteModulation.size() || (voice.release && ! noteModulation[oldest].release)
+                    || (voice.release == noteModulation[oldest].release && voice.serial < noteModulation[oldest].serial))
                     oldest = index;
             }
-            if (again || count < static_cast<std::size_t> (voiceCount) || oldest == noteModulation.size())
+            if (again || count < static_cast<std::size_t> (std::max (voiceCount, 2)) || oldest == noteModulation.size())
                 break;
             cut (oldest);
         }

@@ -290,6 +290,12 @@ struct FilterProcessor::State
         }
     }
 
+    void moveNote (int note) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+    {
+        if (keytracking != 0.0 && note != tunedNote)
+            tune (note);
+    }
+
     void modulateCutoff (float offset) noexcept
     {
         if (cutoff == 0.0 || offset == cutoffOffset)
@@ -709,6 +715,12 @@ void FilterProcessor::startNote (int note) noexcept
 {
     if (state)
         state->reset (std::clamp (note, 0, 127), true);
+}
+
+void FilterProcessor::moveNote (int note) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+{
+    if (state)
+        state->moveNote (std::clamp (note, 0, 127));
 }
 
 void FilterProcessor::modulateCutoff (float offset) noexcept

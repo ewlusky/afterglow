@@ -253,6 +253,61 @@ int main(int argc, char **argv)
               "legato: a key-tracked level follows the new key (%+.2f dB from the key alone)", 20 * log10(moved / alone));
     }
 
+    /* mono: letting go of the key that sounds while an older one is still held goes back to that one, legato moving the
+       voice there and retrigger starting it afresh, at its pitch and as loud as one note */
+    for (int mode = 1; mode <= 2; ++mode) {
+        char to[64];
+        snprintf(to, sizeof to, "id=\"Voice Mode\" value=\"%d.0\"", mode);
+        t = open_changed(laws, "wave/sine.equatorpreset", "id=\"Voice Mode\" value=\"0.0\"", to, 48000, NULL, why);
+        CHECK(t != NULL, "the made-up sine opens as mono %s again (%s)", mode == 1 ? "retrigger" : "legato", t ? "" : why);
+        if (!t) continue;
+        tropic_bend(t, 0, 2, 8192);
+        tropic_bend(t, 0, 3, 8192);
+        tropic_note_on(t, 0, 2, 69, 127);
+        tropic_note_on(t, 24000, 3, 81, 127);
+        tropic_note_off(t, 48000, 3, 81, 64);
+        n = play(t, 48000, 2.0, 256, &l, &r);
+        hz = pitch(l + 60000, 24000, 48000);
+        double gain = 20 * log10(rms(l + 60000, 24000) / sine_level);
+        CHECK(fabs(hz - 440.0) < 1.0 && fabs(gain) < 0.1,
+              "mono %s: letting go of the second key goes back to the first, still held (%.2f Hz, %+.2f dB)",
+              mode == 1 ? "retrigger" : "legato", hz, gain);
+        free(l); free(r);
+        tropic_close(t);
+    }
+
+    /* key tracking's Limit MAX on the first output caps the amp envelope's route by the key's curve (1 at the bottom,
+       0.5 in the middle, 0.25 at the top, the key read out of 127): held at full, each key sounds at the curve's
+       height against the same sound with the cap's route at weight 0 */
+    {
+        const int keys[3] = {36, 60, 96};
+        const double curve[3] = {1.0 - 0.5 * (36.0 / 127.0) / 0.5, 1.0 - 0.5 * (60.0 / 127.0) / 0.5,
+                                 0.5 - 0.25 * (96.0 / 127.0 - 0.5) / 0.5};
+        for (int k = 0; k < 3; ++k) {
+            double level[2] = {0, 0};
+            for (int capped = 0; capped < 2; ++capped) {
+                t = open_changed(laws, "keytrack/kind 2 on the output, falling.equatorpreset",
+                                 "source=\"Keytracking 1:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                 capped ? "source=\"Keytracking 1:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\""
+                                        : "source=\"Keytracking 1:0\" dest=\"Output Mixer Gain:0\" weight=\"0.0\"",
+                                 48000, NULL, why);
+                CHECK(t != NULL, "the made-up output opens %s for key %d (%s)", capped ? "capped" : "uncapped", keys[k],
+                      t ? "" : why);
+                if (!t) break;
+                tropic_bend(t, 0, 2, 8192);
+                tropic_note_on(t, 0, 2, keys[k], 127);
+                n = play(t, 48000, 1.0, 256, &l, &r);
+                level[capped] = rms(l + 24000, 24000);
+                free(l); free(r);
+                tropic_close(t);
+            }
+            const double gain = level[0] > 0 && level[1] > 0 ? 20 * log10(level[1] / level[0]) : 0;
+            CHECK(fabs(gain - 20 * log10(curve[k])) < 0.05,
+                  "key tracking's cap on an output: key %d at %+.2f dB, as its curve's %.3f says (%+.2f)", keys[k], gain,
+                  curve[k], 20 * log10(curve[k]));
+        }
+    }
+
     /* a sampler: the host hands over a made-up set by its id */
     t = open_made(laws, "sampler/key 66.equatorpreset", 44100, NULL, why);
     CHECK(t == NULL && strstr(why, "a11ce000-0000-4000-8000-000000000003") != NULL, "a set the host does not hand over is refused, by its id (%s)", why);
