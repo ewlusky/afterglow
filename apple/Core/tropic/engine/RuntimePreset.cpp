@@ -2540,9 +2540,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     runtime.presetIdentity = presetIdentity;
     runtime.noteSources = std::make_shared<RuntimeModulationSources>();
     for (std::size_t macro = 0; macro < runtime.macroDefaults.size(); ++macro)
-        runtime.macroDefaults[macro] = static_cast<float> (
+        runtime.macroDefaults[macro] = static_cast<float> (std::round (100.0 * // tropic: Studio keeps whole percent
             std::clamp (number (
-                parameters, "Macro " + std::to_string (macro + 1)), 0.0, 1.0));
+                parameters, "Macro " + std::to_string (macro + 1)), 0.0, 1.0)) / 100.0);
     runtime.presetGain = mixerGain (static_cast<float> (
         number (parameters, "Preset Level", 0.6615158319473267))) * std::pow (10.0F, 0.3F);
     for (const auto& slot : document.wavetableSlots())
