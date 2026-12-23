@@ -79,9 +79,11 @@ static void cut_to(double *stands, double to, double k, int at_once, double rate
 static void cut_run(fx_cut *c, const fx_cut_set *k, float *x, int n)
 {
   if (!k->a2) {
-    if (c->s1 == 0 && c->s2 == 0) return;
-    for (int i = 0; i < n; i++) { x[i] = (float)(x[i] - k->k * c->s1 - c->s2); c->s1 *= 0.999; c->s2 *= 0.999; }
-    if (c->s1 < 1e-9 && c->s1 > -1e-9 && c->s2 < 1e-9 && c->s2 > -1e-9) c->s1 = c->s2 = 0;
+    for (int i = 0; i < n && (c->s1 != 0 || c->s2 != 0); i++) {
+      x[i] = (float)(x[i] - k->k * c->s1 - c->s2);
+      c->s1 *= 0.999; c->s2 *= 0.999;
+      if (c->s1 < 1e-9 && c->s1 > -1e-9 && c->s2 < 1e-9 && c->s2 > -1e-9) c->s1 = c->s2 = 0;     /* (at its own frame, wherever a render is cut) */
+    }
     return;
   }
   for (int i = 0; i < n; i++) {

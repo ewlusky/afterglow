@@ -919,6 +919,7 @@ static void settle(synth *s)
   if (quiet(s)) effects(s, 1);
 }
 
+static int struck(const synth *s) { for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE && s->v[i].fresh) return 1; return 0; }
 static int heard(const synth *s)
 {
   for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE && s->v[i].y > 0) return 1;
@@ -988,7 +989,7 @@ void synth_render(synth *s, float *left, float *right, int32_t frames)
   while (frames > 0) {
     if (!s->at) look(s);
     const int settled = quiet(s);
-    if (!heard(s)) settle(s);
+    if (!heard(s) && (!s->at || struck(s))) settle(s);    /* (never where a host only cut its buffer) */
     lay_all(s);
     if (!s->at && !settled) effects(s, 0);
     const int n = frames < SYNTH_GRID - s->at ? frames : SYNTH_GRID - s->at;

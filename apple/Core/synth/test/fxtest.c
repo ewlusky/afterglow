@@ -42,7 +42,7 @@
  *     what is played next is what a new synth would play, to the last bit. A tail follows the master's volume. (Written down
  *     later: "all sound off" leaves nothing over -120 dB a hundredth of a second behind it.)
  * 15. Cut anywhere, the same bits; the same bits on every chip (synthtest.c's script has effects in it); numbers at every
- *     host's rate from 8 to 192 kHz.
+ *     host's rate from 8 to 192 kHz. (Written down later: the same for thousands of random events, whole and in crumbs.)
  * 16. They are cheap: all three together take no more than 2 % of a cloud core at 48 kHz. (So that a busy machine or another
  *     one says the same, what is checked is half of what sixteen notes take.) */
 #include "spectrum.h"
@@ -978,6 +978,60 @@ static void cuts(void)
 }
 
 /* ---- 16: what they take ---- */
+/* anything a player, a host or a patch may do */
+static void anything(synth *s)
+{
+  const int what = (int)(toss() * 12), ch = 1 + (int)(toss() * 15), key = 24 + (int)(toss() * 80);
+  const double a = toss(), b = toss(), c = toss(), d = toss();
+  if (what < 6) {
+    int i;
+    do i = (int)(toss() * SYNTH_PARAMS); while (of_an_effect(i) ? toss() < 0.3 : toss() < 0.6);
+    const float v = synth_param_turn(i, a < 0.2 ? 0 : a < 0.4 ? 1 : (float)b);
+    if (c < 0.3) synth_ramp(s, synth_param_at(i)->id, v, (int)(d * 5000)); else synth_set(s, synth_param_at(i)->id, v);
+  }
+  else if (what < 8) synth_note_on(s, ch, key, (float)a);
+  else if (what == 8) synth_press(s, ch, (float)a);
+  else if (what == 9) synth_tempo(s, 300 * a);
+  else if (what == 10) synth_route_set(s, (int)(a * 28), (synth_route){ (int)(b * SYNTH_SOURCES), SYNTH_FROM_NONE, (int)(c * SYNTH_TARGETS), 1 + (key & 1), 1, (float)(200 * d - 100) });
+  else if (a < 0.05) synth_hush(s);
+  else if (a < 0.3) synth_control(s, 0, 120, 0);
+  else synth_control(s, 0, 123, 0);
+}
+/* two synths and the same thousands of events, one rendered whole and one in crumbs */
+static void wild(void)
+{
+  static const double RATE[] = { 8000, 11025, 22050, 44100, 48000, 88200, 96000, 192000 };
+  int other = 0, broken = 0, many = 0;
+  double most = 0;
+  dice = 7920;
+  for (int go = 0; go < (slow ? 8 : 24); go++) {
+    synth *s[2];
+    for (int k = 0; k < 2; k++) {
+      s[k] = synth_new(RATE[go % 8]);
+      if (go & 1) continue;                          /* (every other one starts with free LFOs on the room and on each other) */
+      param(s[k], "reverb.mix", 40); param(s[k], "lfo1.start", SYNTH_LFO1_START_FREE); param(s[k], "lfo2.start", SYNTH_LFO1_START_FREE); param(s[k], "amp.release", 0.01);
+      synth_route_set(s[k], 31, (synth_route){ SYNTH_FROM_LFO1, SYNTH_FROM_NONE, SYNTH_TO_REVERB_MIX, 2, 1, 40 });
+      synth_route_set(s[k], 30, (synth_route){ SYNTH_FROM_LFO2, SYNTH_FROM_NONE, SYNTH_TO_LFO1_RATE, 2, 1, 2 });
+      synth_route_set(s[k], 29, way(SYNTH_FROM_MACRO1, SYNTH_TO_LFO2_RATE, 2));
+    }
+    for (int step = 0; step < 400; step++, many++) {
+      const uint32_t was = dice;
+      anything(s[0]);
+      dice = was;
+      anything(s[1]);
+      const int n = 1 + (int)(toss() * toss() * 3000);
+      synth_render(s[0], A, B, n);
+      for (int i = 0; i < n;) { const int m = 1 + (int)(toss() * 40), k = m < n - i ? m : n - i; synth_render(s[1], L + i, R + i, k); i += k; }
+      other += memcmp(A, L, (size_t)n * sizeof *A) != 0 || memcmp(B, R, (size_t)n * sizeof *B) != 0;
+      for (int i = 0; i < n; i++) { broken += !isfinite(A[i]) || !isfinite(B[i]); most = fmax(most, fmax(fabs(A[i]), fabs(B[i]))); }
+      const double t = synth_tail(s[0]);
+      broken += !(t >= 0 && t <= SYNTH_TAIL_MOST);
+    }
+    synth_free(s[0]); synth_free(s[1]);
+  }
+  SAY(!other && !broken, "%d random events, notes, knobs, routes, tempos and resets, at eight rates: the same bits whole and in crumbs, every sample a number (the loudest %.1f)", many, most);
+}
+
 static double takes(int notes, int effects)
 {
   synth *s = effects ? all_on(48000) : bare(48000);
@@ -1003,7 +1057,7 @@ static void cost(void)
 int main(int argc, char **argv)
 {
   slow = argc > 1;
-  unasked(); mixes(); echoes(); in_time(); copies(); decays(); dense(); rings(); wide(); loud(); breathes(); bounded(); clicks(); lets_go(); routes(); tails(); cuts();
+  unasked(); mixes(); echoes(); in_time(); copies(); decays(); dense(); rings(); wide(); loud(); breathes(); bounded(); clicks(); lets_go(); routes(); tails(); cuts(); wild();
   if (!slow) cost();                              /* (time means nothing there) */
   (void)argv;
   printf(fails ? "fxtest: %d FAILED\n" : "fxtest: all passed\n", fails);
