@@ -4,6 +4,11 @@ on:
     paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
   pull_request:
     paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
+# A newer push overtakes the run before it, as in apple.yml: an overtaken run would still wait for its Mac, and GitHub
+# is short of them.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
