@@ -1,0 +1,334 @@
+// SynthKit - the synth's screen on a device: it gives FaceScene (Face/) its size, its fingers and its time, draws what
+// FaceScene says with the GPU and with letters, and says it aloud.
+// SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+//
+// One clock for all of it, which stands still while nothing moves: a synth that is only looked at uses no battery.
+
+import QuartzCore
+import UIKit
+
+final class SynthFaceView: UIView, UITextFieldDelegate {
+  let scene: FaceScene
+  private let model: SynthModel
+  private let still: FacePane
+  private let live: FacePane
+  /// Only while a card is open: a pane as large as the screen is memory a plug-in has little of.
+  private var card: FacePane?
+  private var link: CADisplayLink?
+  private var field: UITextField?
+  private var asked: (card: FaceCard?, sheet: FaceSheet?, mover: String?) = (nil, nil, nil)
+  private var watching: [NSObjectProtocol] = []
+
+  init(model: SynthModel) {
+    SynthLetters.open()
+    self.model = model
+    scene = FaceScene(model)
+    still = FacePane(.still, scene)
+    live = FacePane(.live, scene)
+    super.init(frame: .zero)
+    backgroundColor = Ink.table.uiColor
+    isMultipleTouchEnabled = true
+    layoutMargins = .zero                            // (so that UIKit's margins are what the device keeps for itself)
+    addSubview(still)
+    addSubview(live)
+    scene.wake = { [weak self] layer in self?.stale(layer) }
+    scene.type = { [weak self] i in self?.write(i) }
+    scene.typed = { [weak self] in self?.field?.text }
+    scene.calm = UIAccessibility.isReduceMotionEnabled
+    model.changed = { [weak self] in self?.scene.refresh() }
+    model.beat = { [weak self] in self?.beat() }
+    model.quiet = { [weak self] in self?.scene.leave(now: CACurrentMediaTime()) }
+    watch(UIAccessibility.reduceMotionStatusDidChangeNotification) { $0.scene.calm = UIAccessibility.isReduceMotionEnabled }
+    // (the GPU is nobody's in the background, and no finger is on the screen there)
+    for gone in [UIApplication.didEnterBackgroundNotification, .NSExtensionHostDidEnterBackground] { watch(gone) { $0.rest() } }
+    for back in [UIApplication.willEnterForegroundNotification, .NSExtensionHostWillEnterForeground] { watch(back) { $0.stir() } }
+  }
+
+  required init?(coder: NSCoder) { fatalError("made in code") }
+
+  deinit {
+    link?.invalidate()
+    watching.forEach { NotificationCenter.default.removeObserver($0) }
+  }
+
+  private func watch(_ name: Notification.Name, _ what: @escaping (SynthFaceView) -> Void) {
+    watching.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+      if let self = self { what(self) }
+    })
+  }
+
+  // MARK: its size, and its clock
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    var top = safeAreaInsets.top
+    // (an iPad's window has its buttons in the corner)
+    if #available(iOS 26.0, *) { top = max(top, layoutGuide(for: .margins(cornerAdaptation: .vertical)).layoutFrame.minY) }
+    let s = safeAreaInsets
+    scene.screen = FaceScreen(w: Double(bounds.width), h: Double(bounds.height), top: Double(top), left: Double(s.left), bottom: Double(s.bottom), right: Double(s.right))
+    for pane in [still, live, card].compactMap({ $0 }) { pane.frame = bounds }
+  }
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    setNeedsLayout()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil { stir() } else { rest() }
+  }
+
+  /// Its clock stands still.
+  var resting: Bool { link?.isPaused ?? true }
+
+  private func stale(_ layer: FaceLayer) {
+    switch layer {
+    case .still: still.stale = true
+    case .live: live.stale = true
+    case .card: card?.stale = true
+    }
+    link?.isPaused = false
+  }
+  private func stir() {
+    guard window != nil else { return }
+    if link == nil {
+      let l = CADisplayLink(target: FaceClock(self), selector: #selector(FaceClock.tick))
+      l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+      l.add(to: .main, forMode: .common)
+      link = l
+    }
+    FaceLayer.allCases.forEach(stale)
+  }
+  private func rest() {
+    scene.leave(now: CACurrentMediaTime())
+    link?.invalidate()
+    link = nil
+  }
+  /// The screen goes for good.
+  func close() {
+    rest()
+    model.changed = {}
+    model.beat = {}
+    model.quiet = {}
+  }
+
+  /// Now and then while nothing moves: has a note been struck elsewhere, has the line at the top been read long enough?
+  private func beat() {
+    guard let link = link, link.isPaused else { return }
+    scene.tick(CACurrentMediaTime())
+    if scene.moving { link.isPaused = false }
+  }
+
+  fileprivate func frame() {
+    model.look()
+    scene.tick(CACurrentMediaTime())
+    if scene.moving { live.stale = true }
+    if (scene.card != nil) != (card != nil) { lay() }
+    let panes = [still, live, card].compactMap { $0 }, drawn = panes.contains(where: \.stale)
+    for pane in panes where pane.stale { pane.draw() }
+    if !scene.typing, field != nil { putAway() }
+    picture()
+    if drawn { tellOfChange() }
+    if !scene.moving, !panes.contains(where: \.stale) { link?.isPaused = true }
+  }
+
+  private func lay() {
+    if scene.card != nil {
+      let pane = FacePane(.card, scene)
+      pane.frame = bounds
+      addSubview(pane)
+      card = pane
+    } else {
+      card?.removeFromSuperview()
+      card = nil
+    }
+  }
+
+  // MARK: the sound's picture
+
+  /// Measured where it holds nobody up, one at a time: while a finger drags, the next is of the sound as it is then.
+  private static let desk = DispatchQueue(label: "synth.picture", qos: .utility)
+  private var measuring = false
+
+  private func picture() {
+    guard !measuring, let look = scene.look() else { return }
+    measuring = true
+    let first = scene.gallery.isEmpty
+    SynthFaceView.desk.async { [weak self] in
+      let made = look.made().map { (plain: FaceLook.dots($0.plain), with: $0.with.map { FaceLook.dots($0) }) }
+      let ours = first ? FaceLook.ours.map { FaceLook.dots($0, rings: 9) } : []
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self else { return }
+        self.measuring = false
+        if let made = made { self.scene.took(made) }
+        if first { self.scene.took(gallery: ours) }
+      }
+    }
+  }
+
+  // MARK: fingers
+
+  private var numbers: [ObjectIdentifier: Int] = [:]
+  private var next = 0
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for t in touches {
+      let at = t.location(in: self)
+      next += 1
+      numbers[ObjectIdentifier(t)] = next
+      scene.began(next, Double(at.x), Double(at.y), now: t.timestamp)
+    }
+  }
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for t in touches {
+      let at = t.location(in: self)
+      if let n = numbers[ObjectIdentifier(t)] { scene.moved(n, Double(at.x), Double(at.y), now: t.timestamp) }
+    }
+  }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { lift(touches, taken: false) }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { lift(touches, taken: true) }
+  private func lift(_ touches: Set<UITouch>, taken: Bool) {
+    for t in touches { if let n = numbers.removeValue(forKey: ObjectIdentifier(t)) { scene.ended(n, now: t.timestamp, taken: taken) } }
+  }
+
+  // MARK: a number is written
+
+  private func write(_ param: Int) {
+    guard field == nil, let box = scene.layout.box(.field) else { return }
+    let f = UITextField(frame: box.rect)
+    f.font = SynthLetters.font(20, .semibold)
+    f.textColor = Ink.onLight.uiColor
+    f.tintColor = Ink.onLight.uiColor
+    f.text = scene.written(param)
+    f.keyboardType = .numbersAndPunctuation
+    f.returnKeyType = .done
+    f.autocorrectionType = .no
+    f.spellCheckingType = .no
+    f.accessibilityLabel = FaceWords.full(param)
+    f.delegate = self
+    addSubview(f)
+    field = f
+    scene.typing = true
+    f.becomeFirstResponder()
+    f.selectAll(nil)
+  }
+  private func putAway() {
+    let f = field
+    field = nil
+    f?.resignFirstResponder()
+    f?.removeFromSuperview()
+  }
+  func textFieldShouldReturn(_ f: UITextField) -> Bool {
+    scene.entered(f.text ?? "")
+    return false
+  }
+  /// The keyboard was put away by its own key: what is written counts.
+  func textFieldDidEndEditing(_ f: UITextField) {
+    guard f === field, scene.typing else { return }
+    scene.exact(f.text ?? "")
+    scene.typing = false
+  }
+
+  // MARK: said aloud
+
+  private var elements: [FaceItem: FaceElement] = [:]
+
+  override var isAccessibilityElement: Bool {
+    get { false }
+    set {}
+  }
+  override var accessibilityElements: [Any]? {
+    get {
+      var kept: [FaceItem: FaceElement] = [:], all: [Any] = []
+      let over = scene.card != nil
+      for t in scene.layout.things where t.shown && t.card == over && scene.spoken(t.item) != nil {
+        let e = elements[t.item] ?? FaceElement(t.item, self)
+        e.accessibilityFrameInContainerSpace = t.box.cut(t.clip).rect
+        kept[t.item] = e
+        all.append(e)
+      }
+      elements = kept
+      if let f = field { all.append(f) }
+      return all
+    }
+    set {}
+  }
+  override func accessibilityScroll(_ way: UIAccessibilityScrollDirection) -> Bool {
+    let page: String?
+    switch way {
+    case .left, .next: page = scene.page(across: true, 1)
+    case .right, .previous: page = scene.page(across: true, -1)
+    case .up: page = scene.page(across: false, 1)
+    case .down: page = scene.page(across: false, -1)
+    @unknown default: page = nil
+    }
+    guard let there = page else { return false }
+    UIAccessibility.post(notification: .pageScrolled, argument: there)
+    return true
+  }
+  override func accessibilityPerformEscape() -> Bool { scene.back() }
+
+  /// Something has opened or closed: VoiceOver looks round again.
+  private func tellOfChange() {
+    guard UIAccessibility.isVoiceOverRunning else { return }
+    let now = (card: scene.card, sheet: scene.sheet, mover: scene.mover?.key)
+    if now.card != asked.card || now.sheet != asked.sheet || now.mover != asked.mover {
+      let opened = now.card != nil && now.card != asked.card || now.sheet != nil && now.sheet != asked.sheet
+      asked = now
+      UIAccessibility.post(notification: .layoutChanged, argument: opened ? accessibilityElements?.first : nil)
+    }
+  }
+}
+
+/// (a display link holds on to whom it calls)
+@MainActor private final class FaceClock: NSObject {
+  private weak var view: SynthFaceView?
+  init(_ view: SynthFaceView) { self.view = view }
+  @objc func tick() { view?.frame() }
+}
+
+/// One thing on the screen, for someone who hears it.
+private final class FaceElement: UIAccessibilityElement {
+  private let item: FaceItem
+  private weak var view: SynthFaceView?
+  private var spoken: FaceScene.Spoken? { view?.scene.spoken(item) }
+
+  init(_ item: FaceItem, _ view: SynthFaceView) {
+    self.item = item
+    self.view = view
+    super.init(accessibilityContainer: view)
+  }
+
+  override var accessibilityLabel: String? {
+    get { spoken?.name }
+    set {}
+  }
+  override var accessibilityValue: String? {
+    get { spoken?.value }
+    set {}
+  }
+  override var accessibilityHint: String? {
+    get { spoken?.hint }
+    set {}
+  }
+  override var accessibilityTraits: UIAccessibilityTraits {
+    get {
+      guard let s = spoken else { return .none }
+      if item == .keys { return .allowsDirectInteraction }
+      var t: UIAccessibilityTraits = s.still ? .staticText : s.turns ? .adjustable : .button
+      if s.on { t.insert(.selected) }
+      return t
+    }
+    set {}
+  }
+  override func accessibilityActivate() -> Bool {
+    guard let scene = view?.scene, let s = spoken, !s.still else { return false }
+    let was = scene.words
+    scene.tap(item)
+    // (what the line at the top says now)
+    if scene.words != was { UIAccessibility.post(notification: .announcement, argument: scene.words) }
+    return true
+  }
+  override func accessibilityIncrement() { view?.scene.nudge(item, 1) }
+  override func accessibilityDecrement() { view?.scene.nudge(item, -1) }
+}

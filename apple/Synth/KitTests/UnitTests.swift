@@ -3,7 +3,8 @@
 
 import XCTest
 import AVFoundation
-import SynthKit
+import SynthCore
+@testable import SynthKit
 
 /// A unit with its render resources, its render block and room for the sound.
 private final class Rig {
@@ -233,7 +234,7 @@ final class UnitTests: XCTestCase {
     screen.set(quiet, at: 2)
     wait(for: [told], timeout: 5)
     watch.invalidate()
-    XCTAssertEqual(screen.routes?[2], quiet)
+    XCTAssertEqual(screen.routes[2], quiet)
     XCTAssertEqual(rig.unit.patch.routes[2], quiet)
     _ = rig.loudest(4096)
     XCTAssertLessThan(rig.loudest(4096), 1e-4, "the held note is routed to silence")
@@ -276,6 +277,49 @@ final class UnitTests: XCTestCase {
     XCTAssertGreaterThan(rig.loudest(1000), 0.01, "a sixteenth later, at 150 beats a minute")
     XCTAssertEqual(rig.unit.tailTime, 0.005 + 0.1 * 11, accuracy: 0.1, "ten more echoes until it is 60 dB down")
     XCTAssertLessThan(quiet, 1)
+  }
+
+  /// In the app there is no host: the echoes keep the time of the sound that was chosen, whatever an AVAudioEngine says.
+  func testInTheAppEchoesKeepTheSoundsTime() throws {
+    SynthAudioUnit.register()
+    let host = try Rig(), app = try Rig(SynthAudioUnit(componentDescription: SynthAudioUnit.inApp, options: []))
+    for rig in [host, app] {
+      rig.unit.keep(tempo: 96)
+      rig.tempo.pointee = 150
+      XCTAssertEqual(rig.make(512), noErr)
+    }
+    XCTAssertEqual(host.unit.engine.stats.tempo, 150)
+    XCTAssertEqual(app.unit.engine.stats.tempo, 96)
+  }
+
+  /// A finger on the synth's own screen reaches the host as a finger: it comes, it moves, it goes; and a project that the
+  /// host opens is on the screen.
+  func testTheScreenAndTheHostTellEachOther() throws {
+    let rig = try Rig(), model = SynthModel(unit: rig.unit), scene = FaceScene(model)
+    scene.screen = FaceScreen(w: 1194, h: 834, top: 24, bottom: 20)
+    model.changed = { scene.refresh() }
+    var told: [(UInt64, Float, AUParameterAutomationEventType)] = []
+    let token = try XCTUnwrap(rig.unit.parameterTree).token(byAddingParameterAutomationObserver: { n, events in
+      let all = UnsafeBufferPointer(start: events, count: n).map { ($0.address, $0.value, $0.eventType) }
+      DispatchQueue.main.async { told += all }
+    })
+    let cutoff = try XCTUnwrap(SynthParam.named("filter1.cutoff")), b = try XCTUnwrap(scene.layout.box(.picture(.filter1)))
+    scene.began(1, b.midX, b.midY, now: 1)
+    for i in 1...10 { scene.moved(1, b.midX + Double(i) * 8, b.midY, now: 1 + Double(i) / 60) }
+    scene.ended(1, now: 1.5)
+    XCTAssertGreaterThan(rig.unit.engine.value(cutoff.id), cutoff.start)
+    XCTAssertEqual(rig.unit.parameterTree?.parameter(withAddress: AUParameterAddress(cutoff.id))?.value, rig.unit.engine.value(cutoff.id))
+    let heard = expectation(for: NSPredicate { _, _ in told.contains { $0.0 == UInt64(cutoff.id) && $0.2 == .release } }, evaluatedWith: nil)
+    wait(for: [heard], timeout: 10)
+    XCTAssertTrue(told.contains { $0.0 == UInt64(cutoff.id) && $0.2 == .touch })
+    rig.unit.parameterTree?.removeParameterObserver(token)
+
+    let other = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    other.patch = FaceSound.all[1].patch
+    rig.unit.fullState = other.fullState
+    wait(for: [expectation(for: NSPredicate { _, _ in scene.ink.ink == .sun }, evaluatedWith: nil)], timeout: 10)
+    XCTAssertEqual(model.values, FaceSound.all[1].patch.values)
+    XCTAssertEqual(scene.listed.count, 6)
   }
 
   func testAFormatOnlyBetweenRenders() throws {

@@ -1,8 +1,8 @@
 // SynthKit - the app's own sound: the audio session, and an AVAudioEngine with the synth's Audio Unit in it.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 //
-// A small one for the proof screen. What GlowHost (apple/Kit/GlowHost.swift) has learnt besides (playing on in the
-// background, instruments that keep it awake) comes with the synth's own screens. Main thread only.
+// A small one. What GlowHost (apple/Kit/GlowHost.swift) has learnt besides (playing on in the
+// background, instruments that keep it awake) comes later. Main thread only.
 
 import AVFoundation
 import Combine
@@ -24,7 +24,7 @@ public final class SynthHost: ObservableObject {
   /// Once, when the app opens.
   public func start() {
     guard watching.isEmpty else { return }
-    AUAudioUnit.registerSubclass(SynthAudioUnit.self, as: SynthAudioUnit.inApp, name: "Evan Lusky: ATELIER Synth (in the app)", version: 1)
+    SynthAudioUnit.register()
     on(.AVAudioEngineConfigurationChange) { host, note in
       if note.object as? AVAudioEngine === host.engine { host.play() }
     }
@@ -66,7 +66,8 @@ public final class SynthHost: ObservableObject {
   }
 
   private func build() {
-    let patch = unit?.patch
+    // (the first time: the first sound of our own)
+    let patch = unit?.patch ?? FaceSound.all[0].patch, tempo = model?.tempo ?? FaceSound.all[0].bpm
     engine = AVAudioEngine()
     unit = nil
     AVAudioUnit.instantiate(with: SynthAudioUnit.inApp, options: []) { [weak self] node, error in
@@ -76,7 +77,8 @@ public final class SynthHost: ObservableObject {
           self.trouble = "No sound: \(error?.localizedDescription ?? "the synth did not open")"
           return
         }
-        if let patch = patch { unit.patch = patch }
+        unit.patch = patch
+        unit.keep(tempo: tempo)
         self.engine.attach(node)
         self.engine.connect(node, to: self.engine.mainMixerNode, format: SynthAudioUnit.format)
         self.unit = unit

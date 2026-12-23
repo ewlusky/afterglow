@@ -4,15 +4,16 @@ A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (A
 hosts. A finger or a host's note goes through the plug-in to the core and is heard: two oscillators (sine, triangle, saw,
 pulse, each with its pitch, width and level), a sub and noise, through a filter with drive, under an envelope; and what
 moves them: a second envelope, two LFOs, the finger's own strike, press, slide and lift, four macros, over 32 routes. Behind
-all that stand a chorus, a delay that keeps the host's time, and a reverb. Nothing here has run on a real iPhone or iPad, or
-in a real host.
+all that stand a chorus, a delay that keeps the host's time, and a reverb. One screen shows all of it as pictures that are
+dragged, in any size a window can have. Nothing here has run on a real iPhone or iPad, or in a real host.
 
 | Folder | What |
 |---|---|
 | `../Core/synth/` | **SynthCore**, the synth in plain C: up to 16 voices, MPE, no lock, no memory asked for and no system call while it plays, and its own maths, so the same source makes the same sound to the last bit on every chip. `include/synthcore.h` is its whole face and says who may call what. |
 | `../Core/synth/synth_params.json` | The one list of parameters. `node apple/Core/synth/tools/gen_params.mjs` makes the C tables from it. |
 | `AU/` | The one C function where Apple's audio meets the core. All that runs on the audio thread. |
-| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthAudioUnit`, `SynthHost` (the app's own sound), `SynthView` (the proof screen). |
+| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthAudioUnit`, `SynthHost` (the app's own sound), and what brings the screen onto a device: `SynthView`, `SynthModel`, `SynthFaceView`, `FacePane`. |
+| `Face/` | The screen itself, in Swift that imports nothing of Apple's but Foundation: where things lie, how they look, what a finger does, what the line at the top says. |
 | `Extension/`, `App/` | The plug-in, and the app that carries it. |
 | `targets.yml` | Their Xcode targets, which `../project.yml` includes. |
 
@@ -41,8 +42,10 @@ or new ones only at the end. After the first release a parameter that goes stays
 
 1. Write it into `synth_params.json`, with a number from its group's range, and run `gen_params.mjs`.
 2. Make it do something in `synth.c`. The bench turns every knob and fails on one that nothing hears.
-3. That is all: the host's tree, patches and the proof screen read the table. `golden.txt` must still play as before with
-   the new parameter at its start, or old patches would sound different.
+3. Say in one sentence what it does (`FaceWords.help`): with that it stands on the screen, in the sheet of its group.
+   `testEverySettingCanBeReached` fails on one that has no sentence or no place.
+4. The host's tree and the patches read the table by themselves. `golden.txt` must still play as before with the new
+   parameter at its start, or old patches would sound different.
 
 If the sound is meant to change, `build/synth-plain/synthtest golden apple/Core/synth/test/golden.txt new` prints the
 script with its new hashes.
@@ -174,15 +177,44 @@ tones that stand out by 5 dB: sixteen lines have too few tones of their own for 
 for. And a room has no ceiling: a minute of loud noise in one that takes a minute to die away adds up to 9.6 dB more than half a
 second of it, as it does on paper. The delay has one, at 2, so that endless echoes cannot grow.
 
+## The screen
+
+What it is made for: to see how a sound is made and what moves in it, and to change both with a finger on the picture itself.
+There is no page of knobs. The look is that of the two apps (`../Look`: a few of its files are compiled in as they are):
+the colour is the sound's, white is what a mover adds, what is not sounding is dark.
+
+- **Drag a picture or a line** and it changes. Tap a line for its exact number; tap it twice and it is back at its start.
+- **A mover in two touches.** Tap one of the sixteen in the row below, a finger's press say, and the same pictures and lines now
+  say how far it moves them, in white. Dragged back to where it stands, there is no route any more. No cable, no matrix.
+- **The sound's own picture** is measured, not drawn: a second synth plays one note of the patch where nobody hears it
+  (`synth_picture.c`), its spectrum over three seconds becomes a ring of dots, and with a mover chosen the note is played once more
+  with that mover all the way up, and what that adds is white. It takes a tenth of a second, off the main thread.
+- **Every setting has a sentence**, under "More". One line at the top says what to do, or what a finger is doing.
+- **Everything can be taken back.** A step takes back only what it had changed, so a knob that a host has turned since stays.
+
+`FaceScene` is the whole screen as one thing, and knows nothing of the device: it is told its size, its fingers and the time.
+`FaceLayout` says where everything lies: all five parts beside each other in a large window, pages on an iPhone, one flat
+row in a plug-in's low window. `FaceDraw` and `FacePictures` fill a list of shapes and a list of words. `SynthFaceView` hands
+the shapes to the GPU and the words to UIKit, says every part aloud for VoiceOver, and stands still while nothing moves.
+That is why every size and every finger can be tested without a Mac (`KitTests/FaceTests.swift`), and why
+`FACE_SHOTS=FOLDER sh apple/Synth/KitTests/linux.sh` writes the screen in ten sizes as pictures that a browser opens.
+
+In the app the tempo is that of the sound that was chosen; in a host it is the host's.
+
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
   oscillators, the filter, the modulation, the effects, and `golden.txt`, a script of notes, bends, automation, settings,
   routes and tempos that every build must play to the last bit.
-- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, on the real core.
+- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, and the screen, on the real
+  core. In ten sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
+  nothing a finger is meant for is smaller than 28 points or lies on something else, no word is cut off, under 13 points or
+  weaker than 4.5 to 1 against its ground, and every parameter can be reached. Then what each finger does, up to the MIDI
+  that comes out of a chord.
 - `Synth/KitTests/` on a Mac (`xcodebuild test -scheme SynthApp`): the same script through the Audio Unit's render block
   with everything in the host's own list, a project saved and opened again at another rate, and the plug-in found and run
-  by iOS in its own process, played and saved.
+  by iOS in its own process, played and saved. `ScreenTests.swift` has the screen on a device: the letters are as wide as the
+  table says they are, the light has its shader, a number is written, VoiceOver finds a name for everything.
 - `.github/workflows/synth.yml` runs all of it. `testflight.yml` does not send this app anywhere yet.
 
 ## What iOS does with a parameter
@@ -199,6 +231,7 @@ effect has yet are kept for them. An LFO in a host's tempo, a delay before an en
 later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. The app takes no MIDI of its own (Core MIDI), does not play in
-the background, keeps no patches and has no icon. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
+the background and has no icon. Six sounds of our own are there to begin with; a person's own cannot be kept by name yet, and
+a host's list of presets does not show the six. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
 has not been run. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
 is saved.

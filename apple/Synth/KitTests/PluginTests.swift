@@ -1,11 +1,10 @@
 // SynthKit's tests - the plug-in as AUM or GarageBand opens it: found by its component, run by iOS in a process of its
-// own, played and saved from here. And a picture of its screen.
+// own, played and saved from here.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
 import XCTest
 import AVFoundation
 import CoreAudioKit
-import SwiftUI
 import SynthKit
 
 final class PluginTests: XCTestCase {
@@ -76,27 +75,5 @@ final class PluginTests: XCTestCase {
     }
     wait(for: [shown], timeout: 60)
     engine.stop()
-  }
-
-  /// SYNTH_SHOT=FOLDER: the proof screen as a person sees it, upright and wide, in pictures (synth.yml prints them).
-  @MainActor func testAPictureOfTheScreen() throws {
-    guard let folder = ProcessInfo.processInfo.environment["SYNTH_SHOT"] else { throw XCTSkip("no folder for pictures") }
-    let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
-    let cutoff = try XCTUnwrap(SynthTarget.named("filter1.cutoff")), pitch = try XCTUnwrap(SynthTarget.named("voice.pitch"))
-    unit.set(SynthRoute(try XCTUnwrap(SynthSource.named("press")), to: cutoff, depth: 2.5), at: 0)
-    unit.set(SynthRoute(try XCTUnwrap(SynthSource.named("lfo1")), bothWays: true, by: SynthSource.named("press"), to: pitch, depth: 0.5), at: 1)
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene = try XCTUnwrap(scenes.first)
-    for (name, size) in [("phone", CGSize(width: 402, height: 874)), ("plugin", CGSize(width: 1024, height: 560))] {
-      let window = UIWindow(windowScene: scene)
-      window.frame = CGRect(origin: .zero, size: size)
-      window.rootViewController = UIHostingController(rootView: SynthView(model: SynthModel(unit: unit)).preferredColorScheme(.dark))
-      window.overrideUserInterfaceStyle = .dark
-      window.isHidden = false
-      RunLoop.main.run(until: Date().addingTimeInterval(1))
-      let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
-      try XCTUnwrap(picture.jpegData(compressionQuality: 0.6)).write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).jpg"))
-      window.isHidden = true
-    }
   }
 }

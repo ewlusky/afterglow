@@ -7,6 +7,7 @@
 
 import AudioToolbox
 import AVFoundation
+import CoreAudioKit
 import SynthCore
 import SynthRender
 
@@ -16,6 +17,9 @@ public final class SynthAudioUnit: AUAudioUnit {
   public static let component = description("syn1")
   /// The app's own, made inside the app: by a number of its own, so that nobody can take it for the plug-in.
   public static let inApp = description("syna")
+  /// Before the first of those is made.
+  static func register() { _ = registered }
+  private static let registered: Void = AUAudioUnit.registerSubclass(SynthAudioUnit.self, as: inApp, name: "Evan Lusky: ATELIER Synth (in the app)", version: 1)
 
   private static func description(_ subtype: String) -> AudioComponentDescription {
     let code = { (s: String) in s.utf8.reduce(OSType(0)) { ($0 << 8) | OSType($1) } }
@@ -190,7 +194,7 @@ public final class SynthAudioUnit: AUAudioUnit {
     kernel.pointee.l = buffers
     kernel.pointee.r = buffers + cap
     kernel.pointee.cap = UInt32(cap)
-    synth_au_context(kernel, musicalContextBlock)    // (the host has set it by now)
+    synth_au_context(kernel, alone ? nil : musicalContextBlock)    // (the host has set it by now)
     try super.allocateRenderResources()
   }
 
@@ -203,6 +207,14 @@ public final class SynthAudioUnit: AUAudioUnit {
     scratch?.deallocate()
     scratch = nil
   }
+
+  /// In the app no host knows a tempo: there it is that of the sound (`keep`), and an AVAudioEngine is not asked for one.
+  private var alone: Bool { componentDescription.componentSubType == SynthAudioUnit.inApp.componentSubType }
+  /// Beats a minute, for echoes that keep time. A host's own tempo is not touched.
+  public func keep(tempo: Double) { if alone { synth_tempo(engine.raw, tempo) } }
+
+  /// The screen has a shape for every size (Face/FaceLayout.swift), so a host may give it any.
+  public override func supportedViewConfigurations(_ offered: [AUAudioUnitViewConfiguration]) -> IndexSet { IndexSet(integersIn: offered.indices) }
 
   /// How long a host that renders to a file has to go on after the last note: the release, the echoes and the reverb.
   public override var tailTime: TimeInterval { engine.tail }

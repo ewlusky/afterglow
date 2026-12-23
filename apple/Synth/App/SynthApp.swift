@@ -1,4 +1,4 @@
-// The synth as an app of its own - for now the proof screen (Kit/SynthView.swift) over the Audio Unit.
+// The synth as an app of its own: its screen (Kit/SynthView.swift) over its Audio Unit.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 //
 // Its plug-in (Extension/) is inside this app: installing the app is what puts the synth into AUM, GarageBand and the
@@ -14,11 +14,17 @@ struct SynthApp: App {
 
   var body: some Scene {
     WindowGroup {
-      VStack(spacing: 0) {
-        if !host.trouble.isEmpty { Text(host.trouble).padding() }
-        if let model = host.model { SynthView(model: model) } else { Spacer() }
+      ZStack {
+        Color.black.ignoresSafeArea()
+        if let model = host.model { SynthView(model: model) }
+      }
+      .overlay(alignment: .bottom) {
+        if !host.trouble.isEmpty { Text(host.trouble).padding().background(.regularMaterial, in: Capsule()).padding().allowsHitTesting(false) }
       }
       .preferredColorScheme(.dark)
+      // (the keys lie at the bottom edge: a swipe there is a player's first)
+      .persistentSystemOverlays(.hidden)
+      .defersSystemGestures(on: .bottom)
       .onAppear {
         // (the tests run inside the app: there it starts nothing, they make their own)
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { host.start() }
