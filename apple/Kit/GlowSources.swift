@@ -51,8 +51,8 @@ public struct GlowSource: Identifiable, Equatable {
   /// -1: not driven.
   public let view: Int
   /// One of ROLI's blocks says how full its battery is, 0 ... 100, and whether it is being charged; -1: it has not
-  /// told, or it is no block. It tells when it is linked and whenever the blocks on its cable are told of again,
-  /// not while it is played: after an hour without either this is an hour old.
+  /// told, or it is no block. The blocks on a cable are asked twice a minute (glow_roli.c CB_AGAIN_MS), and a level
+  /// that changed comes as any change of the list does: it is half a minute old at most.
   public let battery: Int
   public let charging: Bool
 

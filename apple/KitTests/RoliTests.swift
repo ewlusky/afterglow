@@ -276,18 +276,22 @@ final class RoliTests: XCTestCase {
       return stage.picture()
     }
 
-    // what comes in through a port plays that port's track (the notes as Core MIDI's thread hands them to the engine)
-    engine.midi(.aux, from: a.port, pad: true, 0x91, 60, 100)
+    // what comes in through a port plays that port's track (the notes as Core MIDI's thread hands them to the engine).
+    // Each Lightpad plays the first pad of the grid it shows: the left seat's sound is the kit, and a kit has no
+    // note but its sixteen drums (a 60 there is silence, which a Mac's first run of this test showed).
+    let grids = stage.picture().strips.map { $0.notes }
+    guard let noteA = grids[seatA.rawValue].first, let noteB = grids[seatB.rawValue].first else { return XCTFail("each seat's grid has its notes") }
+    engine.midi(.aux, from: a.port, pad: true, 0x91, noteA, 110)
     engine.midi(.aux, from: k.port, pad: false, 0x90, 64, 100)
-    engine.midi(.aux, from: b.port, pad: true, 0x91, 67, 100)
+    engine.midi(.aux, from: b.port, pad: true, 0x91, noteB, 110)
     var p = played()
-    XCTAssertEqual(p.strips[seatA.rawValue].sounding, [60], "the first Lightpad's note on its seat's track")
+    XCTAssertEqual(p.strips[seatA.rawValue].sounding, [noteA], "the first Lightpad's note on its seat's track")
     XCTAssertEqual(p.strips[1].sounding, [64], "the keyboard's on the keys' track")
-    XCTAssertEqual(p.strips[seatB.rawValue].sounding, [67], "the second Lightpad's on its seat's track")
+    XCTAssertEqual(p.strips[seatB.rawValue].sounding, [noteB], "the second Lightpad's on its seat's track")
     XCTAssertEqual(p.strips[3].sounding, [], "nothing on the extra track")
-    engine.midi(.aux, from: a.port, pad: true, 0x81, 60, 0)
+    engine.midi(.aux, from: a.port, pad: true, 0x81, noteA, 0)
     engine.midi(.aux, from: k.port, pad: false, 0x80, 64, 0)
-    engine.midi(.aux, from: b.port, pad: true, 0x81, 67, 0)
+    engine.midi(.aux, from: b.port, pad: true, 0x81, noteB, 0)
     p = played(48_000)
 
     // the second Lightpad's side button comes back through Core MIDI as that pad's: REC for its own loop
