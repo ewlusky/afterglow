@@ -30,7 +30,8 @@ voices' rate, before the way down, fed bus A and bus B, with one voice's slots (
 voice 1 and then the voice of each arpeggio step from the first place of its list; with it off, the newest note; rack-q8
 statement 6) and the preset's FX power, chain mixes and Parallel switch (statement 49); `trio_render_buses` gives the
 two buses before them. `trio_render` hands the engine a macro turned after the start from the next 512-frame buffer,
-as the player does once the lab waits for each macro to land.
+as the player does once the lab waits for each macro to land, and reads the judge's `part` and `unheard` lines: where
+each of the lab's calls begins, and the second the player runs unheard after a macro set while nothing sounds.
 
 The judge that holds TRIO against the original runs on the owner's PC, where the recordings are (they never leave it):
 the lab's made-up presets and their takes, rendered by `tools/trio_render.c` and compared take by take.
