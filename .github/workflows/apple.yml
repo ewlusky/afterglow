@@ -9,8 +9,8 @@
 #             Lightpad and LUMI through Core MIDI; a stage of two pretend Lightpads and a LUMI, each on its own track;
 #             the pack reader as Xcode builds it against the pages' own, and a library folder of made-up packs played
 #             through the unit), AFTERGLOW and ATELIER built for a real device, unsigned. And, only when they are
-#             asked for, pictures of ATELIER's stage in an iPad simulator, in the log (apple/tools/shots.sh; AFTERGLOW's
-#             screens are screens.yml's, run by hand).
+#             asked for, pictures of both apps' screens in simulators, in the log (apple/tools/shots.sh; screens.yml,
+#             run by hand, takes AFTERGLOW's alone, on one size more).
 # One Mac for a run, not two: GitHub is short of them, and a job that waits too long for one is given up, which turns
 # the run red though nothing failed (on 22 Dec 2026, 45 of 130 Mac jobs). again.yml asks again for such a job.
 # Nothing is signed here and no app is uploaded. What passes here on main is then signed and sent to the owner's own
@@ -122,24 +122,30 @@ jobs:
           done
           # each copy of the engine keeps what it may change in sections of its own: they are in the framework
           otool -l DerivedData/Build/Products/Release-iphoneos/Afterglow.app/Frameworks/GlowKit.framework/GlowKit | grep -E "sectname __glow" | sort | uniq -c
-      - name: Pictures of ATELIER's stage in an iPad simulator, when they are asked for (into this log, between @@SHOT and @@END, as JPEG in base64)
+      - name: Pictures of both apps' screens in simulators, when they are asked for (into this log, between @@SHOT and @@END, as JPEG in base64)
         # Asked for by a push whose last commit has [pictures] in its message, or by running this workflow by hand:
         # every other run leaves the Mac to the next one sooner. A debug build of ATELIER for the simulator, opened
         # with ATELIER_SHOT naming the state to show (Atelier/AtelierApp.swift shot() seats made-up instruments and
         # StageDesk.swift pose() opens the page named; "-turned": as it is on an iPad on its side, drawn a quarter turned
         # in the upright screen; "-wide" asks iOS itself to turn, last, in case the simulator stays turned). Pictures
-        # never hold the Mac: the script gives itself 13 minutes, and a step that fails here does not fail the job.
+        # never hold the Mac: the script stops itself at its limit, and a step that fails here does not fail the job.
+        # AFTERGLOW's screens (AFTERGLOW_SHOT: App/Shots.swift) come after, on the largest iPhone and the smallest.
         # (Nothing else here compiles what ATELIER has for a debug build only: the release build above leaves it out,
         # and the tests are hosted by AFTERGLOW.)
         # (Also when a test above failed: what is on the screen is then the more worth seeing.)
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pictures]')) }}
-        timeout-minutes: 14
+        timeout-minutes: 36
         continue-on-error: true
         run: |
+          rc=0
           SHOTS_LIMIT=780 sh apple/tools/shots.sh Atelier com.evanlusky.atelier ATELIER_SHOT "iPad mini (A17 Pro)" \
             seated-turned stage-turned seated-sound-turned seated-chords-turned seated-effects-turned seated-loops-turned \
             seated-sounds-turned seated-layouts-turned seated-song-turned seated-instruments-turned \
-            stage seated seated-sound seated-effects seated-loops seated-wide
+            stage seated seated-sound seated-effects seated-loops seated-wide || rc=1
+          phone() { SHOTS_WAIT=13 sh apple/tools/shots.sh Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "$@" || rc=1; }
+          SHOTS_LIMIT=780 phone "iPhone 18 Pro Max" grid take band loops chords arp effects sounds touch song kit instruments
+          SHOTS_LIMIT=420 phone "iPhone SE (3rd generation)" band loops chords arp effects touch
+          exit $rc
       - name: What failed, with what stands around it
         if: failure()
         run: |
