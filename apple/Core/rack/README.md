@@ -46,7 +46,13 @@ in most kinds, while the Delay and TinCanVerb keep both at full up to the middle
 the original's null under -49 dB but for the highest corner and Res 95 %) is described in `rack_mod.c`; in the lab the
 player's song stands at beat 1 at a take's first frame. The Delay hears only its left input unless SumInput is on (then
 the two sides' mean), and its swung side sits at 0.5099 of the time up to a quarter of a second, coming back to a half by
-two thirds of a second (13 note lengths, to the frame). The FXverb is now the original's own network, as the
+two thirds of a second (13 note lengths, to the frame); its rounds come round a frame later than its first echo (its
+group nulls at -55.9 dB, was -46.0; long notes still fall 2 to 6 frames early, not yet understood). EQ, EQ-6F and
+PitchEQ, fitted as poles on their saw takes (-95 to -121 dB): their shelves are of the first order, tuned at Freq with
+the corners either side by the square root of the gain; EQ-6F's cuts are cookbook sections at Q 0.7, one or two; and
+one law takes the file's Q to the cookbook's for every bell, Q (0.69643 + 0.02624 Q^-1.8397), with EQ's L and H bells
+at 1.7631. EQ-6F nulls at -70.3 dB (was -58.9, worst -49 from -8), EQ at -65.7 (was -47.1), PitchEQ at -64.4. Open:
+the bells above a few kHz (-38 to -52), and EQ-Filter's 18 dB high-pass, which no plain form fits. The FXverb is now the original's own network, as the
 lab's code reader wrote it down and its check numbers confirm (ours give every one to six places): a soft clip after
 each gain; an early part of two 16-tap lines that hear themselves; four fixed all-passes in front that never move on in
 memory and so are only a gain (why Density never spreads the click); a ring of four lines, each two all-passes and a
@@ -75,13 +81,13 @@ left and right as Spread says, each beside half its own side. Its sines null at 
 -70 and the saws at -56 to -60 (median -86.6; it was -37.2), and ours give the reader's check numbers to five places.
 
 The Flanger, read the same way, has a line for each side. Each line's delay follows a raised cosine, Pos + (Depth /
-50) x 2.52 x (1 + cos) ms, on the song's clock, through a one-pole low pass whose time is an eighth of a turn: from 0
+50) x 2.50 x (1 + cos) ms, read two frames of 88.2 kHz further back than that (two still takes show it), on the song's clock, through a one-pole low pass whose time is an eighth of a turn: from 0
 at the song's start it takes a few turns to reach its sweep (a slow Freq takes seconds), and then runs 0.786 of the
 wave's swing and 38 degrees behind it at every Freq. Into a line goes its input and what comes out of it, each
 through a low cut at 42.18 Hz; a round gives back the square root of Feedback, and the input is turned down as
 Feedback grows. Each side hears its own line's input one frame of 44.1 kHz late at half (the dry sound, and a second
 copy of its own line) and both lines at 0.245; Mode -ve makes the rounds negative and turns the lines over. The
-group nulls at -24.9 dB (it was +1.7), every level within 0.35 dB.
+group nulls at -26.5 dB (it was +1.7), every level within 0.35 dB.
 
 Drive and BitCrusher are as the code reader read them (rack-q1, statements 8 to 11). Both take a band between two
 one-pole filters (LPFreq, then HPFreq fed by it), put it through their rough part, a one-pole Tone, mix it with the
