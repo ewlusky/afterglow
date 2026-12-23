@@ -51,7 +51,8 @@ Plans, history and the owner's standing rules live in the owner's private repo `
 - GitHub is short of Macs: a job that waits too long for one is given up ("was not acquired by Runner"), which turns a
   run red though nothing failed. `.github/workflows/again.yml` starts such jobs again, twice at most; after that,
   "Re-run failed jobs" by hand does the same. So ask for a Mac sparingly: one Mac job in a workflow, and none for what
-  a Linux job can show.
+  a Linux job can show. On a branch a newer push stops the run before it; on `main` the next run of `apple.yml` waits
+  for the one before, so a merge never costs the build that was on its way.
 - The FM-1 package is built only by `.github/workflows/fm1-build.yml` (it runs on every push to `main` and
   `claude/**`). Do not fetch the JieLi toolchain or AC79 SDK into a cloud session, and do not route around the proxy
   to get them. The package comes out of the job log (`@@FILE` base64 between markers, SHA-256 printed).

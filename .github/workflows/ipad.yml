@@ -26,7 +26,16 @@ jobs:
       - name: Sound slot test
         run: node ipad/test/slots.mjs
       - name: FLAC decoder test
-        run: node ipad/test/flac.mjs
+        # Now and then Node does not end after this test's last line: on 22 Dec 2026 in 4 of 47 runs, "all passed"
+        # printed and the runner then held for the job's whole 15 minutes (a rare deadlock as Node shuts down is
+        # known: nodejs/node issue 54918). A try that does not end is stopped after a minute and made again. A test
+        # that fails is a failure at once.
+        run: |
+          for try in 1 2 3; do
+            code=0; timeout -k 5 60 node ipad/test/flac.mjs || code=$?
+            case "$code" in 124|137) echo "::warning::Node did not end after the FLAC test (try $try)." ;; *) exit "$code" ;; esac
+          done
+          echo "::error::Node did not end after the FLAC test, three times."; exit 1
       - name: Drums test (parts, their knobs, the groove)
         run: node ipad/test/drums.mjs
       - name: Loops test (AFTERGLOW for iPad's song view)

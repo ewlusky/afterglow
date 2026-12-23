@@ -25,17 +25,21 @@ on:
 permissions:
   contents: read
 
+# On a branch a newer push overtakes the run before it. On main the next run waits for the one before instead (and a
+# still newer one takes the waiting one's place): main's run is what a build for TestFlight follows, and with merges
+# a quarter of an hour apart no run there would ever reach its end.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30   # (it takes 15 to 19 minutes, 9 of them the arm64 build in qemu; 20 was a minute away)
     steps:
       - uses: actions/checkout@v4
       - name: Tools (clang with its sanitizers, wasm-ld, the arm64 C library, qemu)
+        timeout-minutes: 5   # (it takes 20 seconds; once the package server held it until the job's own limit)
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q clang lld libclang-rt-18-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user gcc-mingw-w64-x86-64-win32

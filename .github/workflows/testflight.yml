@@ -32,8 +32,13 @@ on:
 permissions:
   contents: read
 
+# One at a time. One more may wait, and a newer one takes its place: nothing is lost by that, for the newer commit
+# holds all the older one did. A run with nothing to send (apple did not pass: it ends at once below) is kept out of
+# that line, or it would take the place of a run that waits with a build.
 concurrency:
-  group: testflight
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    && 'testflight' || format('testflight-nothing-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:

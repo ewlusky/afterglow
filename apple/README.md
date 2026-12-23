@@ -40,7 +40,9 @@ One Mac builds and sends both apps, and an app that cannot be built or sent does
 short of Macs: a job that waits too long for one is given up, and its run turns red though nothing failed.
 `.github/workflows/again.yml` starts such a job again, twice at most, for this workflow as for `apple.yml` and the
 pages' tests. A second try's builds carry its own number (17.2 after 17.1). A run that failed is not taken as sent:
-the next run that passes sends both apps, with everything since the last build that went out whole.
+the next run that passes sends both apps, with everything since the last build that went out whole. On `main` a merge
+does not stop the run of `apple.yml` before it (the next one waits its turn), so a build on its way is not lost to the
+next merge.
 
 There is no certificate to look after: with an App Store Connect team key (it must have Admin access; lower roles are
 refused at "cloud signing"), Xcode has Apple sign in its cloud. The archive itself is made unsigned, so no development
