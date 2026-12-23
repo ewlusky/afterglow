@@ -208,7 +208,12 @@ enum PadLight {
   static func draw(_ g: Gesture, size: Double, at o: (x: Double, y: Double), ink: Ink, in list: inout LightList) {
     let n = 9, pitch = size / Double(n), c = size / 2, z = size / 132
     for i in 0..<(n * n) { list.dot(o.x + (Double(i % n) + 0.5) * pitch, o.y + (Double(i / n) + 0.5) * pitch, 0.7, ink.rest.mix(Ink.ground, 0.35)) }
-    func tail(_ dx: Double, _ dy: Double) -> [PadTouch.Step] { (1..<6).map { PadTouch.Step(x: c + dx * (1 - Double($0) / 3), y: c + dy * (1 - Double($0) / 3), age: 0.08 * Double($0)) } }
+    func tail(_ dx: Double, _ dy: Double) -> [PadTouch.Step] {
+      (1..<6).map { (i: Int) -> PadTouch.Step in
+        let k: Double = 1 - Double(i) / 3
+        return PadTouch.Step(x: c + dx * k, y: c + dy * k, age: 0.08 * Double(i))
+      }
+    }
     var touches: [PadTouch] = [], rings: [PadRing] = []
     switch g {
     case .strike:
