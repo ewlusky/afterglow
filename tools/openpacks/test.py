@@ -70,6 +70,25 @@ for (const f of process.argv.slice(1)) {
 }
 console.log(JSON.stringify(out));'''
 
+def library(t, root, out, run):
+    """a factory library that lies somewhere else, whose set and wavetable two of the packs' sounds were waiting for"""
+    lib, out2 = os.path.join(t, 'elsewhere', 'Factory Library'), out + '2'; W = 'wavetables/Made up'; low = v2((1, 'Hall'))
+    keymap(lib, 'samples/sampler/Keys/Some Synth', 'Nobody', [('no', 'lokey=0 hikey=127 pitch_keycenter=60')], {'no': wav(tone(9000, 90, 4), 44100)})
+    keymap(lib, 'samples/granular', 'Hall', [('other', 'lokey=0 hikey=127 pitch_keycenter=60')], {'other': wav(tone(9000, 90, 4), 44100)})
+    put(os.path.join(lib, W, 'Two In One_2.wav'), wav(cycles(3), 44100))
+    put(os.path.join(lib, 'some_wavetable_index.csv'), 'relative_path,file,block_index,uuid,wav_file\r\n%s/Two In One.equatorwavetable,x,1,%s,Two In One_2.wav\r\n' % (W, dash(TABLES['Locked']).lower()))
+    for f, u, text in (('A/MPE/Glass', 'e1', low), ('A/Standard/Glass', 'e2', low), ('A/Standard/Only For Keys', 'e3', low), ('B/Standard/Hall Keys', 'e4', low), ('B/MPE/Glass', 'e5', v2((3, 'Nobody'))), ('../Preset Templates/Blank', 'e6', low)):
+        put(os.path.join(lib, 'Presets', *f.split('/')) + '.equatorpreset', text.replace(' name="x"', ' uuid="%s"' % (u * 16)))
+    r = run(os.path.join(HERE, 'openpacks.py'), root, out2, '--loose', lib + '=The Library', '--only', 'Equator2 packs', '--jobs', '2'); path = os.path.join(out2, 'Equator2 packs.zip')
+    ok(r.returncode == 0 and os.path.exists(path), 'with a library that lies elsewhere: ' + ' '.join(x for x in r.stdout.split('\n') if 'play wavetables' in x).strip() + r.stderr[-300:])
+    if not os.path.exists(path): return
+    with zipfile.ZipFile(path) as f:
+        names = f.namelist(); sets = dict(x.split(' ', 1) for x in f.read('glowsets.txt').decode().strip().split('\n')); tabs = dict(x.split(' ', 1) for x in f.read('glowtables.txt').decode().strip().split('\n'))
+        md5 = f.read(tabs[TABLES['Locked']])[26:42] if TABLES['Locked'] in tabs else b''; man = f.read('The Library/The Library.manifest').decode()
+    ok(sets.get(ID['Nobody']) == 'The Library/Equator2/Samples/Nobody/Nobody.sfz' and sets[ID['Hall']] == 'Alpha/Equator2/Samples/Hall/Hall.sfz' and not any('other' in n for n in names), "the set that nobody had is the library's; one that a pack has too is the pack's")
+    ok(tabs.get(TABLES['Locked']) == 'The Library/Equator2/Wavetables/Two In One_2.flac' and md5 == hashlib.md5(wav(cycles(3), 44100)[44:]).digest(), 'and so is the wavetable, found through its one long list')
+    ok([x.split('"')[0] for x in man.split(' name="')[2:]] == ['Glass', 'Only For Keys', 'Glass 2'], 'its presets: the 5D ones, and those for plain keys that have no 5D twin here or in a pack; no templates')
+
 def main():
     with tempfile.TemporaryDirectory() as t:
         root, out, noise = os.path.join(t, 'packs'), os.path.join(t, 'out'), os.path.join(t, 'noise')
@@ -164,6 +183,7 @@ def main():
         r = run(os.path.join(HERE, 'openpacks.py'), root, out, '--loops', loops, '--only', 'Equator2 packs')
         with zipfile.ZipFile(os.path.join(out, zips[0])) as f: new = f.read('Alpha/Equator2/Wavetables/Loud Table.flac')
         ok(was == os.stat(tab).st_mtime_ns and new[26:42] == hashlib.md5(wav(cycles(4, .5), R)[44:]).digest(), 'made again: a wavetable that changed is made anew, the other not')
+        library(t, root, out, run)
         ok(r.returncode == 0 and before == {f: os.stat(os.path.join(out, '_work', ID['Hall'], f)).st_mtime_ns for f in before}, 'made again: a set that has not changed is not made twice')
 
 main()
