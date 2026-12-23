@@ -205,7 +205,7 @@ enum TileLight {
     case .plays, .adds: return ink.rest
     case .records: return RGB(0x5E1410)
     case .stopped, .muted, .waits: return Ink.board.mix(ink.deep, 0.75)
-    case .rests, .comes: return Ink.board.mix(ink.deep, 0.3)
+    case .rests, .comes: return Ink.board.mix(ink.deep, 0.45)
     }
   }
 
@@ -256,7 +256,7 @@ enum TileLight {
       } }
       let u = (Double(c) + 0.5) / Double(columns)
       for (r, v) in cells.enumerated() where v > 0.04 {
-        var col = quiet ? ink.rest.mix(ink.main, state == .rests ? 0.2 : 0.5) : red ? RGB(0xFFB3A6) : Ink.cream
+        var col = quiet ? ink.rest.mix(ink.main, state == .rests ? 0.65 : 0.5) : red ? RGB(0xFFB3A6) : Ink.cream
         if let head = head, !red {
           let z = (head - u + 1).truncatingRemainder(dividingBy: 1)
           if z < 0.09 { col = .white } else if u > head { col = ink.rest.mix(Ink.cream, 0.55) }

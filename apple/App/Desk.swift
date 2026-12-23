@@ -44,6 +44,12 @@ final class Desk: ObservableObject {
   weak var answer: AnswerSurface?
   weak var rings: ArpSurface?
 
+  // the loops that wait, as they were heard; the one each instrument is at; the empty place that is to be recorded in
+  fileprivate var drawn = [[[LoopEar.Step]?]](repeating: [[LoopEar.Step]?](repeating: nil, count: Parts.most), count: Afterglow.tracks)
+  @Published fileprivate var at = [Int](repeating: 0, count: Afterglow.tracks)
+  fileprivate var lays: (track: Int, row: Int, asked: Bool)?
+  fileprivate var beats = 0
+
   // what fingers hold on the wheel and on the rings
   fileprivate var struck = Strikes()
   // the phrase was started so that an effect is heard on something
@@ -94,13 +100,14 @@ final class Desk: ObservableObject {
 
   func names(_ app: Afterglow) -> [String] { app.looks.map { Said.name($0.name) } }
 
-  private func speak() {
+  fileprivate func speak() {
     guard let app = app else { return }
     // (a take is the player's own: the app's finger is not recorded)
     if shows, app.transport.recording >= 0 { return stopShowing() }
     strip?.wake()
     tiles?.wake()
     rings?.wake()
+    if lays != nil { pads?.wake() }
     read(app)
     var m = Guide.Moment()
     m.page = app.showMixer ? .pads : page
@@ -108,6 +115,12 @@ final class Desk: ObservableObject {
     m.transport = app.transport
     m.selected = app.song.selected
     m.next = app.live.snap.next
+    m.slots = app.live.snap.slot
+    m.rows = Parts.rows(app.live.snap)
+    if beats > 0, let t = app.live.snap.queued.firstIndex(where: { $0 >= 0 }) {
+      let row = app.live.snap.queued[t], more = app.live.snap.queued.filter { $0 >= 0 }.count > 1
+      m.comes = Guide.Comes(track: more ? nil : t, row: row, beats: beats, lays: lays != nil)
+    }
     m.names = names(app)
     let look = app.looks[app.song.selected], tr = app.song.tracks[app.song.selected]
     m.isKit = look.isKit
@@ -156,7 +169,8 @@ final class Desk: ObservableObject {
   /// Beats to go before a loop is laid, and how far into this one it is.
   func counting() -> (count: Int, beat: Double) {
     guard let app = app else { return (0, 0) }
-    let now = CACurrentMediaTime(), c = app.live.snap.count
+    // (a place in the rows that is to be recorded in counts in as a take does)
+    let now = CACurrentMediaTime(), c = lays != nil ? beats : app.live.snap.count
     if c != count {
       count = c
       countAt = now
@@ -452,6 +466,96 @@ extension Desk {
   }
 }
 
+// MARK: the loops in rows
+extension Desk {
+  /// A finger on a place that its instrument is not at: the loop there comes in on the next bar line, or one is recorded
+  /// there from that line on; again, and it does not.
+  func bring(_ t: Int, _ row: Int) {
+    guard let app = app else { return }
+    let s = app.live.snap
+    switch Parts.place(s, t, row) {
+    case .at: return
+    case .comes:
+      lays = nil
+      app.queue(t, slot: row)
+    case .waits:
+      if lays?.track == t { lays = nil }
+      app.queue(t, slot: row)
+      go(s)
+    case .free:
+      lays = (t, row, false)
+      app.queue(t, slot: row)
+      app.select(t)
+      // (nothing but the glass is there to play: the pads, in time for the first note)
+      if app.sources.isEmpty { toPads() }
+    }
+    strip?.wake()
+    tiles?.wake()
+  }
+
+  /// A row comes in, all of it together.
+  func bring(row: Int) {
+    guard let app = app else { return }
+    let s = app.live.snap
+    lays = nil
+    app.queueSet(row)
+    go(s)
+    strip?.wake()
+    tiles?.wake()
+  }
+
+  /// Every loop of every row goes, and each instrument is at its first place again.
+  func clearLoops() {
+    lays = nil
+    app?.clearAll()
+    for t in 0..<Afterglow.tracks where app?.live.snap.slot[t] ?? 0 > 0 { app?.queue(t, slot: 0) }
+    strip?.wake()
+    tiles?.wake()
+  }
+
+  /// (a loop that is brought in is heard: the clock starts if it stood)
+  private func go(_ s: Snap) {
+    guard let app = app, !s.running, s.recording < 0 else { return }
+    if s.phrase { app.phrase(false) }
+    app.play()
+  }
+
+  fileprivate func toPads() {
+    app?.showMixer = false
+    if page == .effects { page = .pads }
+  }
+
+  /// With every picture of the engine: which loop each instrument is at now, and whether the empty place that was asked for
+  /// is there. -> true: something is still to come.
+  fileprivate func follow(_ s: Snap) -> Bool {
+    for t in 0..<Afterglow.tracks {
+      for r in 0..<Parts.most where !Parts.filled(s, t, r) && r != s.slot[t] { drawn[t][r] = nil }
+      guard s.slot[t] != at[t] else { continue }
+      drawn[t][at[t]] = faces[t].change(to: drawn[t][s.slot[t]])
+      at[t] = s.slot[t]
+    }
+    if let l = lays, let app = app {
+      if s.slot[l.track] == l.row, s.queued[l.track] < 0 {
+        lays = nil
+        if s.loops[l.track].bars == 0, s.recording != l.track {
+          app.rec(true, track: l.track)
+          app.rec(false, track: l.track)
+        }
+      } else if s.queued[l.track] == l.row {
+        lays?.asked = true
+      } else if l.asked {
+        lays = nil                                   // (called off, here or elsewhere)
+      }
+    }
+    let now = Parts.beats(s)
+    if now != beats {
+      beats = now
+      speak()
+    }
+    return lays != nil || s.queued.contains { $0 >= 0 }
+  }
+}
+
 // MARK: a sound tried away from the pads
 extension Desk {
   /// Eight notes of the scale from the home note nearest the middle of the pads; a kit's first eight drums.
@@ -557,6 +661,7 @@ final class StripSurface: LightSurface {
     let snap = app.live.snap, column = Double(bounds.width) / Double(Afterglow.tracks), y = disc / 2 + 5, k = disc / 86
     var still = true
     let effects = desk.page == .effects && !app.showMixer
+    if desk.follow(snap) { still = false }
     let laid = take.laid(records: snap.loops.contains { $0.state == .rec }, bar: snap.bar, clock: now, tempo: Double(app.song.tempo))
     var states = desk.states
     asked += dt
@@ -628,15 +733,13 @@ extension Desk {
   }
 }
 
-/// The loops as tiles, side by side: their notes, and where they are.
+/// The loops as tiles, in rows: their notes, where those are that go round, and what comes in on the next bar line.
 final class TileSurface: LightSurface {
   weak var desk: Desk?
-  /// One tile's side and the way between two, points.
-  var side = 80.0
-  var gap = 8.0
+  var layout = PartsLayout(width: 343, height: 400, rows: 1, clears: false)
 
   init() {
-    super.init(room: 4 * (16 * 8 + 12), rate: 60, ground: Ink.ground)
+    super.init(room: 4 * Parts.most * (16 * 8 + 12), rate: 60, ground: Ink.ground)
     isUserInteractionEnabled = false
   }
 
@@ -644,24 +747,33 @@ final class TileSurface: LightSurface {
 
   override func compose(now: CFTimeInterval, dt: Double) -> Bool {
     guard let desk = desk, let app = desk.app else { return true }
-    let snap = app.live.snap
+    let snap = app.live.snap, l = layout
     var still = true
-    for t in 0..<Afterglow.tracks {
-      let loop = snap.loops[t], at = desk.faces[t].place, muted = app.song.tracks[t].mute
-      var state = TileLight.State.empty(selected: snap.recording < 0), ring = desk.faces[t].ear.ring
-      switch loop.state {
-      case .empty: break
-      case .armed: state = .waits(count: snap.count)
-      case .rec:
-        state = .records(at: at)
-        ring = desk.faces[t].laid(FaceLife.Loop(target: snap.target))
-      case .dub: state = snap.running ? .adds(at: at) : .stopped
-      case .play: state = muted ? .muted : snap.running ? .plays(at: at) : .stopped
+    for row in 0..<Parts.rows(snap) {
+      for t in 0..<Afterglow.tracks {
+        let (state, ring, moves) = tile(t, row, snap, app, desk)
+        if moves { still = false }
+        TileLight.draw(state, ring, in: &list, x: l.x(t), y: l.y(row), width: l.tile, height: l.high, ink: Ink.track(t), bars: snap.slotBars[t][row])
       }
-      if loop.state != .empty && (snap.running || snap.count > 0) { still = false }
-      TileLight.draw(state, ring, in: &list, x: Double(t) * (side + gap), y: 0, width: side, height: side, ink: Ink.track(t))
     }
     return still
+  }
+
+  private func tile(_ t: Int, _ row: Int, _ snap: Snap, _ app: Afterglow, _ desk: Desk) -> (TileLight.State, [LoopEar.Step], moves: Bool) {
+    switch Parts.place(snap, t, row) {
+    case .free(let first): return (.empty(selected: first && snap.recording < 0), [], false)
+    case .waits: return (.rests, desk.drawn[t][row] ?? [], false)
+    case .comes(let lays): return (.comes(Parts.near(snap) ?? 0, lays: lays), desk.drawn[t][row] ?? [], true)
+    case .at: break
+    }
+    let loop = snap.loops[t], at = desk.faces[t].place, moves = loop.state != .empty && (snap.running || snap.count > 0)
+    switch loop.state {
+    case .empty: return (.empty(selected: snap.recording < 0), [], false)
+    case .armed: return (.waits(count: snap.count), [], moves)
+    case .rec: return (.records(at: at), desk.faces[t].laid(FaceLife.Loop(target: snap.target)), moves)
+    case .dub: return (snap.running ? .adds(at: at) : .stopped, desk.faces[t].ear.ring, moves)
+    case .play: return (app.song.tracks[t].mute ? .muted : snap.running ? .plays(at: at) : .stopped, desk.faces[t].ear.ring, moves)
+    }
   }
 }
 
@@ -685,8 +797,7 @@ struct StripHost: UIViewRepresentable {
 
 struct TileHost: UIViewRepresentable {
   @EnvironmentObject private var desk: Desk
-  let side: Double
-  let gap: Double
+  let layout: PartsLayout
   func makeUIView(context: Context) -> TileSurface {
     let v = TileSurface()
     v.desk = desk
@@ -694,8 +805,7 @@ struct TileHost: UIViewRepresentable {
     return v
   }
   func updateUIView(_ v: TileSurface, context: Context) {
-    v.side = side
-    v.gap = gap
+    v.layout = layout
     v.wake()
   }
 }

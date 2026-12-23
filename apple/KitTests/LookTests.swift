@@ -74,7 +74,8 @@ final class LookTests: XCTestCase {
       XCTAssertGreaterThanOrEqual(list.shapes.count, LoopEar.steps, "\(s)")
       inside(list, width: 100, height: 100, "\(s)", soft: 16)
     }
-    let tiles: [TileLight.State] = [.empty(selected: true), .empty(selected: false), .stopped, .muted, .plays(at: 0.5), .adds(at: 0), .records(at: 1), .waits(count: 3)]
+    let tiles: [TileLight.State] = [.empty(selected: true), .empty(selected: false), .stopped, .muted, .plays(at: 0.5), .adds(at: 0), .records(at: 1), .waits(count: 3),
+                                    .rests, .comes(0, lays: false), .comes(1, lays: false), .comes(0.5, lays: true)]
     for s in tiles {
       var list = LightList(room: 400)
       TileLight.draw(s, ear.ring, in: &list, x: 10, y: 10, width: 80, height: 60, ink: .orchid)
@@ -224,6 +225,114 @@ final class LookTests: XCTestCase {
     XCTAssertTrue(moment { $0.mixer = true }.small.contains("becomes a loop"))
     XCTAssertTrue(moment { ($0.mixer, $0.transport.loops[1].state) = (true, .play) }.small.contains("add a layer"))
     XCTAssertEqual(moment { ($0.page, $0.said) = (.effects, (21, 1)) }.tone, .teaches, "the phrase a finger started is no news")
+  }
+
+  // MARK: the loops in rows
+
+  func testTheRowsOfLoops() {
+    var s = Snap()
+    XCTAssertEqual(Parts.rows(s), 1, "a new song has a place for each instrument")
+    XCTAssertEqual(Parts.place(s, 2, 0), .at)
+    // two loops of the first instrument, one of the second
+    s.slotBars[0][0] = 2
+    s.slotBars[0][1] = 4
+    s.slotBars[1][0] = 2
+    s.running = true
+    XCTAssertEqual(Parts.rows(s), 3)
+    XCTAssertEqual(Parts.place(s, 0, 1), .waits)
+    XCTAssertEqual(Parts.place(s, 0, 2), .free(first: true), "its next one goes under its last")
+    XCTAssertEqual(Parts.place(s, 1, 1), .free(first: true))
+    XCTAssertEqual(Parts.place(s, 1, 2), .free(first: false))
+    XCTAssertEqual(Parts.place(s, 2, 1), .free(first: false), "it has none yet: the first row asks for it")
+    XCTAssertTrue(Parts.plays(s, 0))
+    XCTAssertFalse(Parts.plays(s, 1))
+    XCTAssertFalse(Parts.plays(s, 2), "nothing is in it")
+    // on the way
+    s.queued[0] = 1
+    s.toSwitch = 1.2
+    XCTAssertEqual(Parts.place(s, 0, 1), .comes(lays: false))
+    XCTAssertEqual(Parts.place(s, 0, 0), .at, "until the line it plays")
+    XCTAssertEqual(Parts.beats(s), 2)
+    XCTAssertEqual(try XCTUnwrap(Parts.near(s)), 0.7, accuracy: 0.001)
+    s.queued[1] = 2
+    XCTAssertEqual(Parts.place(s, 1, 2), .comes(lays: true))
+    XCTAssertEqual(Parts.rows(s), 4)
+    // there
+    (s.slot[0], s.queued, s.toSwitch) = (1, [-1, -1, -1, -1], -1)
+    XCTAssertEqual(Parts.place(s, 0, 0), .waits)
+    XCTAssertFalse(Parts.plays(s, 0))
+    XCTAssertTrue(Parts.plays(s, 1))
+    // the last row there is
+    for r in 0..<Parts.most { s.slotBars[3][r] = 1 }
+    XCTAssertEqual(Parts.rows(s), Parts.most)
+  }
+
+  /// Every iPhone, and an iPad's column: the rows and the faders have their room, and a finger finds each place.
+  func testTheRowsFitThePage() {
+    for (w, h) in [(343.0, 405.0), (358.0, 480.0), (370.0, 500.0), (408.0, 576.0), (420.0, 700.0), (360.0, 330.0)] {
+      for rows in 1...Parts.most {
+        let l = PartsLayout(width: w, height: h, rows: rows, clears: rows > 1), at = "\(Int(w))x\(Int(h)), \(rows) rows"
+        XCTAssertGreaterThanOrEqual(l.tile, 44, at)
+        XCTAssertGreaterThanOrEqual(l.high, 44, at)
+        XCTAssertGreaterThanOrEqual(l.fader, 90, at)
+        XCTAssertGreaterThanOrEqual(l.shown, l.high, at)
+        XCTAssertLessThanOrEqual(4 * l.tile + 4 * PartsLayout.gap + PartsLayout.last, w + 0.01, at)
+        XCTAssertLessThanOrEqual(PartsLayout.line + PartsLayout.gap + l.shown + 24 + l.fader + PartsLayout.gap + PartsLayout.mute, h + 0.01, at)
+        if l.shown < l.whole - 0.01 {
+          let cut = l.shown.truncatingRemainder(dividingBy: l.high + PartsLayout.gap)
+          XCTAssertTrue(cut > 10 && cut < l.high - 5 || l.shown == l.high, "a row is cut in its middle, \(at): \(cut)")
+        }
+      }
+    }
+  }
+
+  func testTheLineOverTheRows() {
+    let one = moment { ($0.mixer, $0.rows, $0.comes) = (true, 3, Guide.Comes(track: 1, row: 1, beats: 3)) }
+    XCTAssertEqual(one.big, "Loop 2 in 3")
+    XCTAssertTrue(one.small.contains("Afterglow"))
+    XCTAssertEqual(moment { $0.comes = Guide.Comes(track: nil, row: 2, beats: 1) }.big, "Row 3 in 1")
+    let lays = moment { $0.comes = Guide.Comes(track: 2, row: 1, beats: 4, lays: true) }
+    XCTAssertEqual(lays.big, "Recording in 4")
+    XCTAssertTrue(moment { ($0.mixer, $0.rows, $0.transport.loops[0].state) = (true, 3, .play) }.small.contains("next bar"))
+    // kept: where the instrument is, or beside what it plays
+    XCTAssertTrue(moment { $0.said = (23, 0 | 0 << 4 | 2 << 8) }.small.contains("goes round"))
+    let waits = moment { $0.said = (23, 1 | 3 << 4 | 1 << 8) }
+    XCTAssertEqual(waits.big, "Kept: 1 bar")
+    XCTAssertTrue(waits.small.contains("loop 4"))
+    for l in [one, lays, waits] { XCTAssertLessThan(l.small.count, 48, l.small) }
+  }
+
+  /// An instrument goes to another of its loops and back: each is drawn as it was heard, and none is taken for a new one.
+  func testEachLoopKeepsItsPicture() {
+    var f = FaceLife(), n = FaceLife.Now()
+    n.running = true
+    n.loop = FaceLife.Loop(state: .rec, bars: 0, place: 0, laid: 0, target: 1)
+    for k in 0..<8 {
+      n.loop.laid = Double(k) / 8
+      n.amps = k == 2 ? [60: 0.5] : [:]
+      n.peak = k == 2 ? 0.5 : 0
+      _ = f.step(n, dt: 0.02, clock: 0, asked: 99)
+    }
+    n.amps = [:]
+    n.peak = 0
+    n.loop = FaceLife.Loop(state: .play, bars: 1, place: 0)
+    XCTAssertTrue(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
+    let heard = f.ear.ring
+    XCTAssertTrue(heard.contains { !$0.notes.isEmpty })
+    // to an empty place, and back
+    let first = f.change(to: nil)
+    XCTAssertEqual(first, heard)
+    n.loop = FaceLife.Loop()
+    XCTAssertFalse(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
+    XCTAssertTrue(f.ear.ring.allSatisfy { $0.notes.isEmpty })
+    _ = f.change(to: first)
+    n.loop = FaceLife.Loop(state: .play, bars: 1, place: 0)
+    XCTAssertFalse(f.step(n, dt: 0.02, clock: 0, asked: 99).closed, "it was there before")
+    XCTAssertEqual(f.ear.ring.map { $0.notes.keys.sorted() }, heard.map { $0.notes.keys.sorted() })
+    // kept, where there was none: that is a new one
+    var g = FaceLife()
+    _ = g.step(FaceLife.Now(), dt: 0.02, clock: 0, asked: 99)
+    XCTAssertTrue(g.step(n, dt: 0.02, clock: 0, asked: 99).closed)
   }
 
   // MARK: what the song does not keep

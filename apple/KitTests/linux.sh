@@ -92,7 +92,7 @@ TESTS="StageTests TouchTests"
 # shellcheck disable=SC2086
 run kit none $TESTS
 # shellcheck disable=SC2086
-plain Afterglow $LOOK App/Guide.swift App/Snap.swift App/Extras.swift
+plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Extras.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
 plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Layouts.swift

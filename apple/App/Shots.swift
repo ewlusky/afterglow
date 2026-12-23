@@ -10,8 +10,8 @@ enum Shots {
   static var asked: String? { ProcessInfo.processInfo.environment["AFTERGLOW_SHOT"] }
 
   /// `song` and `touch` open those pages. `band` lays three loops and plays over them; `loops` shows them on their
-  /// page; `chords`, `arp` and `effects` are those pages over the same three loops, with a finger down; `take` is in the
-  /// middle of laying the third.
+  /// page, `rows` with more of them under those, one always on its way; `chords`, `arp` and `effects` are those pages over
+  /// the same three loops, with a finger down; `take` is in the middle of laying the third.
   static func pose(_ app: Afterglow, _ desk: Desk, song: @escaping () -> Void, touch: @escaping () -> Void) {
     guard let what = asked else { return }
     switch what {
@@ -20,7 +20,7 @@ enum Shots {
       pick(app, 0, "BRASS SWELL")
       after(0.6, touch)
       after(4.9) { desk.play(.press) }
-    case "band", "loops", "take", "chords", "arp", "effects":
+    case "band", "loops", "rows", "take", "chords", "arp", "effects":
       band(app, desk, what)
     default: break
     }
@@ -97,6 +97,27 @@ enum Shots {
     func done() {
       switch what {
       case "loops": app.showMixer = true
+      case "rows":
+        // (three more, kept of what is played over them, and one of them on its way)
+        app.showMixer = true
+        for (t, notes) in [(1, [(0, 67, 6, 90), (6, 65, 4, 84), (10, 63, 6, 88)]), (2, [(0, 44, 7, 100), (8, 43, 7, 96)])] {
+          app.select(t)
+          for (k, n) in notes.enumerated() {
+            app.screen(0x90 | (1 + k), n.1, n.3)
+            app.screen(0x80 | (1 + k), n.1, 64)
+          }
+          app.keep(t)
+        }
+        after(0.3) {
+          desk.bring(row: 1)
+          once({ !app.live.snap.queued.contains { $0 >= 0 } }) {
+            func round() {
+              desk.bring(1, app.live.snap.slot[1] == 0 ? 1 : 0)
+              once({ !app.live.snap.queued.contains { $0 >= 0 } }) { round() }
+            }
+            round()
+          }
+        }
       case "chords":
         app.select(3)
         app.toggleChords()

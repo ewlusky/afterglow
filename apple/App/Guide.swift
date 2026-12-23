@@ -10,6 +10,15 @@ import Foundation
 enum DeskPage { case pads, chords, arp, effects }
 
 enum Guide {
+  /// What comes in on the next bar line: a loop of one instrument, or a whole row (`track` nil); or an empty place, to be
+  /// recorded in. `beats` to go.
+  struct Comes: Equatable {
+    var track: Int?
+    var row = 0
+    var beats = 0
+    var lays = false
+  }
+
   /// All the line depends on.
   struct Moment {
     var page = DeskPage.pads
@@ -28,6 +37,10 @@ enum Guide {
     var arp = false
     /// Whose recording begins when the one being made closes (-1: nobody's).
     var next = -1
+    var comes: Comes?
+    /// Which of its loops each instrument is at, and how many rows of them there are to see.
+    var slots = [0, 0, 0, 0]
+    var rows = 1
     /// Its sound plays one note at a time, and no arp plays a chord's notes in turn.
     var single = false
     /// An instrument is connected: there is something to hold a chord on, whatever the glass shows.
@@ -44,6 +57,7 @@ enum Guide {
 
   static func line(_ m: Moment) -> Line {
     if let l = making(m) { return l }
+    if let c = m.comes { return coming(c, m) }
     if let note = m.note { return Line(small: note) }
     // (that the loops run or the sound plays is no news on the effects' page: a finger there starts them)
     if let s = m.said, !(m.page == .effects && [16, 21].contains(s.code)), let l = said(s.code, s.arg, m) { return l }
@@ -58,7 +72,15 @@ enum Guide {
 
   private static func loops(_ m: Moment) -> Line {
     if m.transport.loops.allSatisfy({ $0.state == .empty }) { return Line(small: "Tap a square and play: it becomes a loop.\nThe dots under it are how loud it is.") }
-    return Line(small: "Tap a loop to add a layer or to clear it.\nThe dots under it are how loud it is.")
+    if m.transport.memory >= 60 { return Line(small: "The loops have used \(m.transport.memory) % of their room.\nClear one you do not need.") }
+    if m.rows > 2 { return Line(small: "Tap a loop: it comes in on the next bar.\nA number brings in its whole row.") }
+    return Line(small: "Tap a loop to add a layer or to clear it.\nTap a plus to record another one.")
+  }
+
+  private static func coming(_ c: Comes, _ m: Moment) -> Line {
+    if c.lays, let t = c.track { return Line(big: "Recording in \(c.beats)", small: "Find your first note on \(m.names[t]).", tone: .strong) }
+    guard let t = c.track else { return Line(big: "Row \(c.row + 1) in \(c.beats)", small: "Its loops come in together on the bar.", tone: .strong) }
+    return Line(big: "Loop \(c.row + 1) in \(c.beats)", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
   }
 
   private static func chords(_ m: Moment) -> Line {
@@ -102,7 +124,7 @@ enum Guide {
   }
 
   private static func said(_ code: Int, _ arg: Int, _ m: Moment) -> Line? {
-    LoopTalk.said(code, arg, names: m.names, selected: m.selected, free: m.transport.loops.contains { $0.state == .empty },
+    LoopTalk.said(code, arg, names: m.names, selected: m.selected, slots: m.slots, free: m.transport.loops.contains { $0.state == .empty },
                   more: (next: "Tap another instrument above to add to it.", mix: "All four are playing. Open Loops to mix them."))
   }
 

@@ -203,12 +203,11 @@ struct TopBar: View {
     let s = app.song
     HStack(spacing: 8) {
       Button { song = true } label: {
-        HStack(spacing: 9) {
-          Text(TopBar.key(app)).font(.look(17)).foregroundColor(Ink.cream.color)
-          Text("\(s.tempo) bpm").font(.look(15, .medium).monospacedDigit()).foregroundColor(Ink.quiet.color)
+        ViewThatFits(in: .horizontal) {
+          keyAndSpeed("\(s.tempo) bpm")
+          keyAndSpeed("\(s.tempo)")
+          keyAndSpeed("\(s.tempo)", least: 0.6)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
         .padding(.horizontal, 14)
         .frame(height: 44)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
@@ -229,12 +228,33 @@ struct TopBar: View {
       }
       .accessibilityLabel("The click")
       .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))])
+      Button { app.undo() } label: {
+        Image(systemName: "arrow.uturn.backward")
+          .font(.system(size: 18, weight: .semibold))
+          .foregroundColor(Ink.cream.color)
+          .frame(width: 44, height: 44)
+          .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
+      }
+      .buttonStyle(Dims())
+      .disabled(app.transport.recording < 0 && app.transport.loops[s.selected].layers == 0)
+      .accessibilityLabel("Undo")
+      .accessibilityHint("Takes back the last layer of the instrument in front, or what was kept last")
       Spacer(minLength: 0)
       Button { app.sheet = .instruments } label: { Connected(sources: app.sources.count, lit: app.sources.contains { $0.shows == .lit }) }
         .buttonStyle(Dims())
         .accessibilityLabel(app.sources.isEmpty ? "No instrument connected" : "Connected: " + app.sources.map { $0.name }.joined(separator: ", "))
     }
     .frame(height: 44)
+  }
+
+  /// The key and the speed, as large as there is room beside the buttons.
+  private func keyAndSpeed(_ speed: String, least: CGFloat = 1) -> some View {
+    HStack(spacing: 9) {
+      Text(TopBar.key(app)).font(.look(17)).foregroundColor(Ink.cream.color)
+      Text(speed).font(.look(15, .medium).monospacedDigit()).foregroundColor(Ink.quiet.color)
+    }
+    .lineLimit(1)
+    .minimumScaleFactor(least)
   }
 
   static func key(_ app: Afterglow) -> String {
@@ -601,7 +621,7 @@ private struct HandChip: View {
 
 // MARK: the foot
 
-/// The loops and taking back at the left; in the middle, near the thumb, what makes a loop; play and stop, and the effects,
+/// The loops, and keeping what was just played, at the left; in the middle, near the thumb, what records a loop; play and stop, and the effects,
 /// at the right. Whatever stands in the pads' place, the way back to them is the last one (on the loops' page the first).
 struct FootBar: View {
   @EnvironmentObject private var app: Afterglow
@@ -617,9 +637,9 @@ struct FootBar: View {
         app.showMixer.toggle()
       }
       .accessibilityHint(app.showMixer ? "Back to the pads" : "Each instrument's loop, and the mix")
-      FootButton(icon: "arrow.uturn.backward", word: "Undo") { app.undo() }
-        .disabled(tp.recording < 0 && tp.loops[app.song.selected].layers == 0)
-        .accessibilityHint("Takes back the last layer of the instrument in front")
+      FootButton(icon: "bookmark.fill", word: "Keep that") { app.keep(app.song.selected) }
+        .disabled(tp.recording == app.song.selected)
+        .accessibilityHint("Makes a loop of what you just played")
       HoldButton(changed: { app.rec($0) }) { down in
         VStack(spacing: 4) {
           RecordFace(state: other && !next ? .ready : record(tp)).opacity(down ? 0.7 : 1)

@@ -32,8 +32,8 @@ enum LoopTalk {
   }
 
   /// The player's message (app/ag_play.h SAY_*) in words. `names`: the instruments; `selected`: the one Record is for;
-  /// `free`: some of them have no loop yet; `more`: how another one is picked, and where the loops are mixed.
-  static func said(_ code: Int, _ arg: Int, names: [String], selected: Int, free: Bool, more: (next: String, mix: String)) -> Line? {
+  /// `slots`: which of its loops each one is at; `free`: some of them have no loop yet; `more`: how another one is picked, and where the loops are mixed.
+  static func said(_ code: Int, _ arg: Int, names: [String], selected: Int, slots: [Int] = [], free: Bool, more: (next: String, mix: String)) -> Line? {
     let t = min(max(0, arg & 3), names.count - 1), n = arg >> 4, name = names[t]
     func strong(_ big: String, _ small: String) -> Line { Line(big: big, small: small, tone: .strong) }
     func plain(_ big: String, _ small: String) -> Line { Line(big: big, small: small) }
@@ -52,9 +52,14 @@ enum LoopTalk {
     case 16: return plain("Your loops are running.", "Play along, or tap Record to add one.")
     case 17: return plain("Stopped. Your loops are kept.", "Tap Play to hear them again.")
     case 18: return plain("\(name) has no loop yet.", "Tap Record to lay one.")
-    case 19: return plain("Nothing was played.", "So there is no loop. Tap Record to try again.")
+    case 19: return plain("Nothing was played.", "So there is no loop. Play something, then try again.")
     case 21: return arg != 0 ? plain("\(names[selected]) by itself", "Tap Stop, then it is your turn.") : nil
     case 22: return plain("No loops yet.", "Tap Record to lay one.")
+    case 23:
+      let slot = arg >> 4 & 15
+      // (where the instrument had no loop it plays on at once; else it waits beside the one that plays)
+      return strong("Kept: \(bars(arg >> 8))", t < slots.count && slots[t] != slot ? "It waits in Loops as \(name)’s loop \(slot + 1)." : "\(name) goes round. Undo lets it go again.")
+    case 24: return plain("\(name) has twelve loops, and that is all.", "Clear one to keep another.")
     default: return nil
     }
   }
