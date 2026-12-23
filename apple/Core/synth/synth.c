@@ -118,6 +118,7 @@ static void take(synth *s)
   if (atomic_load(&s->patches) != patches) return;
   memcpy(s->p, p, sizeof p);
   memcpy(s->wish, wish, sizeof wish);
+  s->still = 0;
   s->seen = changes;
   work_out(s);
 }
@@ -126,6 +127,7 @@ static void take(synth *s)
 static void put(synth *s, int i, float v)
 {
   s->p[i] = synth_param_fit(i, v);
+  s->still = 0;
   atomic_store(&s->set[i], s->p[i]);
 }
 
@@ -161,6 +163,7 @@ static void ramp_on(synth *s, int i, float v)
   ramp *r = &s->ramps[i];
   float was = r->now;
   v = synth_param_fit(i, v);
+  s->still = 0;
   if (atomic_compare_exchange_strong(&s->set[i], &was, v)) { s->p[i] = r->now = v; return; }
   r->on = 0;
   s->ramping--;
@@ -709,12 +712,12 @@ static void phases(const synth *s, voice *v)
 static float unit(float v, float lo) { return !sm_sane(v) ? 0 : v < lo ? lo : v > 1 ? 1 : v; }
 
 static int quiet(const synth *s);
+static int empty(const synth *s) { for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE) return 0; return 1; }
 /* Where no song runs, the beat is the player's: an LFO that would stand where the song does counts from the first note
    after a silence. */
 static void first_beat(synth *s)
 {
-  if (s->plays) return;
-  for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE) return;
+  if (s->plays || !empty(s)) return;
   for (int k = 0; k < 2; k++) if (in_beats(s, k)) leap(s, k, 0 - s->pace[k] * (uint64_t)s->at, quiet(s));
 }
 
@@ -938,6 +941,7 @@ static void rpn(synth *s, int ch, int v)
     for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE && s->v[i].ch >> 4 == hand) s->v[i].state = V_LEFT;
     set_pedal(s, ch, 0);
     s->plain += !v - !s->fingers[hand];
+    s->still = 0;
     s->fingers[hand] = v < 15 ? v : 15;
     for (int i = 0; i < 16; i++) clear_channel(&s->ch[ch + i]);
     set_wheel(s, 0);
@@ -990,7 +994,7 @@ static void hand_over(synth *s, int hand)
 {
   obey(s);
   const int ch = 16 * hand;
-  if (s->fingers[hand]) set_pedal(s, ch, 0); else s->plain--;
+  if (s->fingers[hand]) set_pedal(s, ch, 0); else { s->plain--; s->still = 0; }
   for (int i = 0; i < VOICES; i++) if ((s->v[i].state == V_HELD || s->v[i].state == V_KEPT) && s->v[i].ch >> 4 == hand) let_go(s, &s->v[i], 0);
   s->fingers[hand] = 15;
   for (int i = 0; i < 16; i++) clear_channel(&s->ch[ch + i]);
@@ -1060,7 +1064,7 @@ static void silence(synth *s)
   memset(s->ramps, 0, sizeof s->ramps);
   s->ramping = 0;
   s->down[0] = s->down[1] = (down){ 0 };
-  s->ringing = 0;
+  s->ringing = s->still = 0;
   s->clock = 0;
   s->at = 0;
   s->born = 0;
@@ -1184,9 +1188,11 @@ static int quiet(const synth *s) { return !s->ringing && !heard(s) && !synth_fx_
 
 /* A voice struck this moment has made no sound yet: while none has, nobody hears a level jump, and they all do, so that
    a note never opens at a volume that was set before it. The routes too stand as they are asked for. (The master is heard
-   as long as an effect rings on.) */
+   as long as an effect rings on.) Once all that is done and nobody plays, it stays done until something is set: an app that
+   waits for a hand should cost next to nothing. */
 static void settle(synth *s)
 {
+  if (s->still && empty(s)) { set_clocks(s, 1); effects(s, 1); return; }
   double to[GLIDES];
   goals(s, to);
   for (int i = quiet(s) ? 0 : G_RIGHT + 1; i < GLIDES; i++) s->g[i] = (glide){ to[i], 0 };
@@ -1210,7 +1216,9 @@ static void settle(synth *s)
     draw_filter(s, v, 0);
     if (other) v->f[0][0] = v->f[0][1] = rested(s, v, v->dice);
   }
-  if (quiet(s)) effects(s, 1);
+  if (!quiet(s)) return;
+  effects(s, 1);
+  s->still = empty(s);
 }
 
 static double beats_a_frame(const synth *s) { return atomic_load(&s->bpm) / (60.0 * s->rate); }
@@ -1226,6 +1234,8 @@ static void look(synth *s)
 {
   take(s);
   if (s->ramping) run_ramps(s);
+  s->wheel = nearer(s->wheel, s->wheel_to, s->k_glide);
+  if (s->still) { s->was_busy = s->busy; set_clocks(s, 0); return; }     /* (all the rest stands where it did: settle) */
   double to[GLIDES];
   goals(s, to);
   for (int i = 0; i < GLIDES; i++) {
@@ -1236,7 +1246,6 @@ static void look(synth *s)
   gather(s, 0);
   s->was_busy = s->busy;
   places_on(s, 0);
-  s->wheel = nearer(s->wheel, s->wheel_to, s->k_glide);
   set_clocks(s, 0);
   /* another type of filter: every voice begins it from rest while the one before it fades (a third waits its turn) */
   if (!s->turning && s->type != (int)s->p[I_FILTER1_TYPE]) {
@@ -1246,9 +1255,7 @@ static void look(synth *s)
     s->turned = 1;
   }
   share(s);
-  int any = 0;
-  for (int i = 0; i < VOICES; i++) any |= s->v[i].state != V_NONE;
-  if (!any && s->ringing && down_quiet(&s->down[0]) && down_quiet(&s->down[1])) { s->down[0] = s->down[1] = (down){ 0 }; s->ringing = 0; }
+  if (s->ringing && empty(s) && down_quiet(&s->down[0]) && down_quiet(&s->down[1])) { s->down[0] = s->down[1] = (down){ 0 }; s->ringing = 0; }
 }
 
 /* the voices' lines: every voice's when a SYNTH_GRID begins, and at any time that of one struck this moment */
@@ -1270,6 +1277,7 @@ static void arrive(synth *s)
   for (int k = 0; k < 2; k++) for (int i = 0; !s->many[k].alone && i < COPIES; i++) for (int c = 0; c < 2; c++) s->many[k].g[i][c].now += s->many[k].g[i][c].d * SYNTH_GRID;
   for (int i = 0; i < VOICES; i++) {
     voice *v = &s->v[i];
+    if (v->state == V_NONE) continue;
     for (int k = 0; k < 2; k++) {
       v->octave[k] += v->doctave[k] * (SYNTH_GRID * s->over);
       for (int j = 0; j < v->copies[k]; j++) { copy *o = &v->o[k][j]; o->sine += o->dsine * (SYNTH_GRID * s->over); o->off += o->doff * (SYNTH_GRID * s->over); }

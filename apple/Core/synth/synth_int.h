@@ -157,6 +157,7 @@ struct synth {
   double wheel, wheel_to;       /* the one that all hands with fingers share: smoothed, and where it was moved to */
   down down[2];                 /* left, right: the way to the host's rate */
   int ringing;                  /* there is a note, or something left of one in there */
+  int still;                    /* nobody hears anything, and everything stands as it was asked for (settle) */
   /* the effects behind all that */
   synth_fx fx;
   _Atomic float bpm;            /* the host's */
