@@ -221,6 +221,7 @@ typedef struct {
   float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
   double keynow, keyfrom, keyto, glideq, glidet, velq;
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
+  double ar, mr;                /* the release times the last look before key-up read (LAW_REL_HOLD) */
   float lc, lca, fca;
   float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, vpos, eux, euy;
   int tcset;
@@ -256,6 +257,8 @@ struct solo {
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
   band_arp arp; band_arp_set aset;  /* the arpeggiator and its lane (band/band_arp.c), set from the preset's ArpNode */
   unsigned char arpch[128];     /* the finger's channel each key came in on, for the notes the arpeggiator makes of it */
+  unsigned char arpon[128];     /* the channel each sounding arpeggiator note was started on: its end goes there (a key pressed again
+                                   on another finger meanwhile must not move it) */
   band_arp_event aev[64]; int naev, iaev;
 };
 
@@ -263,12 +266,8 @@ struct solo {
 #define LAW_MAIN 1.0033f        /* LAW level: saw and pulse stand this much taller than a sub wave before its shaper (measured: 1.0705 x the shaped sine) */
 #define LAW_LOWCUT 30.0         /* LAW low cut: one pole, 2.68 dB down at 32.7 Hz, 0.83 at 65.4 (measured on a saw at key 24) */
 #define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
-#define LAW_DRIVE_MOST 7.943f   /* LAW drive: what comes out is made up by 2 / drive, but by no more than 18 dB: below -12 dB of drive the level falls with it (at -30 dB the filter costs 12.04 dB) */
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
-#define LAW_FILT_IN 1.0f        /* LAW filter: how hard a 100 % wave hits the first stage at 0 dB drive */
-#define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (the pass band falls as 1/(1 + 4 Res); peaks at Res 50 to 95 % fit 4.035 to 0.3 dB, the faint whistle at exactly 100 % fits 4.02) */
-#define LAW_FILT_PASS 2.0f      /* LAW filter: with the filter on the pass band stands 6.02 dB higher, in every mode, at every drive from -12 to +18 dB (a full sine comes out 5.64 dB up: the rest is the press that follows) */
-#define LAW_CUT_TOP 17740.0     /* LAW filter: the cutoff's ceiling (Cutoff 84 and 96 st sound alike; fitted stage = 73 st) */
+#define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (read: k = 4.03 Res, held to 0..32; measured before: peaks at Res 50 to 95 % fit 4.035 to 0.3 dB) */
 #define LAW_AMP_IN 0.1253f      /* LAW amp: how hard a 100 % sine hits the amp at 0 dB (measured from its third harmonic) */
 #define LAW_RAMP_TIME (8.0 / 9.0) /* LAW ramp: its wait and rise run 8/9 of the time set, in ms and in beats alike (rise 0.3, 0.5, 2 s, wait 0.2 s: 0.889 to 0.894) */
 #define LAW_VELGLIDE_TAU 0.5     /* LAW strike glide: its time constant is half the time set (100 ms: 50 ms, read on three notes) */
@@ -356,6 +355,27 @@ static inline double nat(const so_voice *v, int p) { return so_nat(so_kind(p), v
 static inline double clampd(double x, double a, double b) { return x >= a ? (x <= b ? x : b) : a; }      /* NaN gives a */
 
 static int groups(const solo *s, int *uni);
+/* LAW lfo rate: a rate set in beats stays on the note values when a slot moves it (moved lfo 2, 1/4 to 1/16 note at
+   25/50/75 %: 2.667, 4.000, 5.333 Hz, not 2.83 and 5.66): the move is made in octaves, then the note value nearest in
+   hertz is taken, from 1/64 note to 2 bars, plain, dotted and triplet */
+#ifndef LAW_REL_HOLD
+#define LAW_REL_HOLD 0          /* 1 the amp release, 2 the mod envelope's, 3 both keep their time from key-up. Cypher2 holds it;
+                                   Strobe2 does NOT: on three real presets whose AmpR slots are fed by lift or key-up speed, holding
+                                   it made the fall 20 dB wrong (3 dB without); the mod envelope's changed nothing measured */
+#endif
+#ifndef LAW_LFO_SNAP
+#define LAW_LFO_SNAP 1          /* 1 nearest in hertz, 2 the next slower (the takes cannot tell them apart), 0 none */
+#endif
+static double lfo_hz(const so_patch *pt, double lhz, double bpm) {
+  double hz = exp(lhz), best = hz, bd = 1e300;
+  if (!LAW_LFO_SNAP || pt->base[P_LfoSync] < 0.5 || bpm <= 0) return hz;
+  for (int k = 0; k < 8; k++)
+    for (int t = 0; t < 3; t++) {
+      double beats = (1 << k) / 16.0 * (t == 1 ? 1.5 : t == 2 ? 2.0 / 3 : 1), f = bpm / 60 / beats, d = LAW_LFO_SNAP == 2 ? (f <= hz * (1 + 1e-9) ? hz - f : 1e300) : fabs(f - hz);
+      if (d < bd) { bd = d; best = f; }
+    }
+  return bd < 1e300 ? best : hz;
+}
 static void voice_look(solo *s, so_voice *v, double dt) {
   so_patch *pt = &s->patch; const double *V = v->val; float sv[S_COUNT];
   int ch = v->ch & 15;
@@ -384,10 +404,14 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   if (dt > 0) { if (v->late > 0) v->late--; if (v->latl > 0) v->latl--; if (v->moff > 0 && --v->moff == 0) env_gate(&v->menv, 0); }
   double mult = clampd(V[P_RampMultiplier], 0, 4) * LAW_RAMP_TIME;
   ramp_run(&v->ramp, dt, exp(V[P_RampDelay]) * mult * (pt->base[P_RampDelay] == 0 ? 0 : 1), exp(V[P_RampRise]) * mult, pt->base[P_RampLoop] != 0);
-  env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], exp(V[P_AmpR]), pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
-  env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], exp(V[P_ModR]), pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
+  /* LAW release: in Strobe2 a release follows its slots, lift and key-up speed included (LAW_REL_HOLD, measured on real
+   * presets); Cypher2 keeps the time it began with */
+  if (v->gate || !(LAW_REL_HOLD & 1)) v->ar = exp(V[P_AmpR]);
+  if (v->gate || !(LAW_REL_HOLD & 2)) v->mr = exp(V[P_ModR]);
+  env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], v->ar, pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
+  env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], v->mr, pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
   so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;      /* LAW lfo: one for all = voice 1's */
-  if (L == &v->lfo && ldt > 0) so_lfo_run(L, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, exp(V[P_LfoRate]), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
+  if (L == &v->lfo && ldt > 0) so_lfo_run(L, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, V[P_LfoRate], s->bpm), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
   /* sources */
   memset(sv, 0, sizeof sv);
   sv[S_CONST] = 1; sv[S_PERF1] = s->macro[0]; sv[S_PERF2] = s->macro[1]; sv[S_PERF3] = s->macro[2]; sv[S_PERFX] = s->macro[3]; sv[S_PERFY] = s->macro[4];
@@ -498,17 +522,22 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   /* the filter */
   v->filt_on = pt->base[P_FiltPwr] != 0;
   v->lca = (float)(1 - exp(-2 * PI * LAW_LOWCUT / osr)); v->fca = (float)(1 - exp(-2 * PI * LAW_FILT_CUT / osr));
-  v->filt.bk = (float)(1 - exp(-1 / (LAW_FILT_BIAS_T * osr)));
   double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + V[P_CutoffLfo] * lfo + V[P_CutoffEnv] * env;
   double fc = V[P_Tune] * pow(2, (LAW_CUT_REF - 69 + cst) / 12);
-  if (fc < 5) fc = 5; if (fc > LAW_CUT_TOP) fc = LAW_CUT_TOP;
-  double tg = tan(PI * fc / (2 * osr)); float g = (float)(2 * tg / (1 + tg));
+  if (fc < 5) fc = 5;
+  /* LAW filter (read): c = cutoff / the voice rate, held to 0.2; a = 1 - exp(-2 pi c); the stage's gain is a times a
+     short polynomial in a, and P(a) takes the place of 1 - 0.75 g^2 on the way back */
+  double cc = fc / osr; if (cc > 0.2) cc = 0.2;
+  double fa = 1 - exp(-2 * PI * cc); float g = (float)(fa * (0.99155 + 0.111105 * fa - 0.131474 * fa * fa + 0.393442 * fa * fa * fa));
+  double fp = 1.00175 - 0.0635353 * fa - 0.0408209 * fa * fa - 0.22 * fa * fa * fa;
   int mode = (int)(V[P_FiltMode] + 0.5); if (mode < 0) mode = 0; if (mode >= FM_COUNT) mode = FM_COUNT - 1;
   memcpy(v->c, so_fmodes[mode].c, sizeof v->c);
-  v->k = (float)(LAW_FILT_K * clampd(V[P_Res], 0, 1.5)); v->drive = (float)clampd(V[P_FiltDrive], 0, 1000) * LAW_FILT_IN; { double lk = clampd(V[P_FiltLeak], 0, 1); v->leak = (float)(lk * lk * lk); }   /* LAW leak: the bare wave, as it goes in, added at the cube of the control (measured: 5, 10, 25, 50 % = -78.1, -60.0, -36.1, -18.1 dB, flat, no turn) */
+  { double kk = LAW_FILT_K * V[P_Res]; if (kk < 0) kk = 0; if (kk > 32) kk = 32; v->k = (float)(0.4 * kk * fp); }      /* LAW filter (read): k = 4.03 Res, held to 0..32 (Res is not held at 109 %: the rings at 110, 120, 130 % differ in pitch as the model says) */
+  v->drive = (float)clampd(so_dbgain(V[P_FiltDrive]), 0, 1000);
+  { double lk = clampd(V[P_FiltLeak], 0, 1); v->leak = (float)(lk * lk * lk); }   /* LAW leak: the bare wave, as it goes in, added at the cube of the control (measured: 5, 10, 25, 50 % = -78.1, -60.0, -36.1, -18.1 dB, flat, no turn) */
   /* the amp */
-  float amp = (float)(clampd(V[P_Amp], 0, 100) * v->aenv.y) * LAW_AMP_IN;
-  double pan = clampd(V[P_Pan], -1, 1), lev = clampd(V[P_Level], 0, 100) * LAW_OUT / LAW_AMP_IN;
+  float amp = (float)(clampd(so_dbgain(V[P_Amp]), 0, 100) * v->aenv.y) * LAW_AMP_IN;
+  double pan = clampd(V[P_Pan], -1, 1), lev = clampd(so_dbgain(V[P_Level]), 0, 100) * LAW_OUT / LAW_AMP_IN;
   v->panl = (float)(lev * (pan < 0 ? 1 + pan : 1)); v->panr = (float)(lev * (pan > 0 ? 1 - pan : 1));                    /* LAW pan: one side falls in a straight line, the other stays; +50 = right 6.02 dB down (measured) */
   if (jump) { v->inc = inc; v->dinc = 0; v->g = g; v->dg = 0; v->amp = amp; v->damp = 0; }
   else { v->dinc = (inc - v->inc) / n; v->dg = (g - v->g) / n; v->damp = (amp - v->amp) / n; }
@@ -568,9 +597,10 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
     if (v->filt_on) {
       float d = v->drive;                                   /* LAW drive: what goes in is raised and what comes out lowered by the same, down to about -12 dB; below that only what goes in falls */
       float xd = x * d; v->filt.dc[0] += v->fca * (xd - v->filt.dc[0]); xd -= v->filt.dc[0];
-      y = filt_run(&v->filt, xd, v->g, v->k, v->c, v->fca) * (d * LAW_DRIVE_MOST > LAW_FILT_PASS ? LAW_FILT_PASS / d : LAW_DRIVE_MOST);
+      y = filt_read(&v->filt, xd * 0.5f, v->g, v->k, v->c, v->fca) * (d * 8 > 2 ? 2 / d : 8);      /* LAW filter (read): in at drive / 2, the mix doubled, made up by 2 / drive up to 8 */
       { float a = LAW_FOLLOW_OVER * fabsf(y), p = v->filt.p * LAW_FOLLOW_FALL; if (a > p) p += LAW_FOLLOW_RISE * (a - p); v->filt.p = p; if (p > 1) y /= p; }
-      y = y / (1 + LAW_FILT_KINK * fabsf(y)); v->filt.dc[2] += v->fca * (y - v->filt.dc[2]); y -= v->filt.dc[2]; y += v->leak * x;
+      { float w = y > 16 ? 16 : y < -16 ? -16 : y; y = w - w * fabsf(w) * (1.f / 32); }                  /* LAW filter (read): out = 8 Q(w / 8) */
+      v->filt.dc[2] += v->fca * (y - v->filt.dc[2]); y -= v->filt.dc[2]; y += v->leak * x;
     }
     y = tanhf(y * v->amp);                                  /* LAW amp: the amp's own overdrive, */
     { float a = fabsf(y); if (a > LAW_AMP_KNEE) { a = a < 2 * LAW_AMP_TOP - LAW_AMP_KNEE ? a - (a - LAW_AMP_KNEE) * (a - LAW_AMP_KNEE) / (4 * (LAW_AMP_TOP - LAW_AMP_KNEE)) : LAW_AMP_TOP; y = y < 0 ? -a : a; } }   /* then a ceiling it bends into */
@@ -831,7 +861,8 @@ static void render_part(solo *s, float *left, float *right, int frames) {
   while (done < frames) {
     while (s->iaev < s->naev && arp_frame(s, s->iaev) <= done) {      /* the arpeggiator's notes due now */
       const band_arp_event *e = &s->aev[s->iaev++];
-      if (e->on) play_on(s, s->arpch[e->key & 127], e->key, e->strike); else play_off(s, s->arpch[e->key & 127], e->key, 0);
+      if (e->on) { int c = s->arpch[e->key & 127]; s->arpon[e->key & 127] = (unsigned char)c; play_on(s, c, e->key, e->strike); }
+      else play_off(s, s->arpon[e->key & 127], e->key, 0);
     }
     int look = s->tick == 0, n = SO_CTL - s->tick; if (n > frames - done) n = frames - done;
     if (s->iaev < s->naev) { int at = arp_frame(s, s->iaev); if (at > done && at - done < n) n = at - done; }
@@ -839,7 +870,7 @@ static void render_part(solo *s, float *left, float *right, int frames) {
     s->lfoc.vrate = s->rate * SO_OS; s->lfoc.bpm = s->bpm;
     if (look && !s->v[0].active) {                    /* LAW lfo: voice 1's LFO runs from load, key or no key */
       const double *D = pt->dom;
-      so_lfo_run(&s->v[0].lfo, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, exp(D[P_LfoRate]), (int)(D[P_LfoMode] + 0.5), D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(D[P_LfoSubRate] + 0.5)));
+      so_lfo_run(&s->v[0].lfo, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, D[P_LfoRate], s->bpm), (int)(D[P_LfoMode] + 0.5), D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(D[P_LfoSubRate] + 0.5)));
     }
     memset(s->busl, 0, sizeof(float) * (size_t)(n * SO_OS)); memset(s->busr, 0, sizeof(float) * (size_t)(n * SO_OS));
     for (int i = 0; i < SO_MAXV; i++) {

@@ -255,6 +255,7 @@ EXPORT("g_kit_pad") const char *g_kit_pad(int s, int pad) { return ag_kit_pad(s,
 EXPORT("g_key_name") const char *g_key_name(int k) { return AGP_KEY_NAME[k % 12]; }
 EXPORT("g_scale_name") const char *g_scale_name(int s) { return s >= 0 && s < AGP_SCALES ? AGP_SCALE_NAME[s] : ""; }
 EXPORT("g_scale_count") int g_scale_count(void) { return AGP_SCALES; }
+EXPORT("g_scale_menu") int g_scale_menu(int i) { return i >= 0 && i < AGP_SCALES ? AGP_SCALE_MENU[i] : -1; }
 EXPORT("g_chord_type_name") const char *g_chord_type_name(int i) { return i >= 0 && i < AGC_TYPES ? AGC_TYPE_NAME[i] : ""; }
 EXPORT("g_chord_cplx_name") const char *g_chord_cplx_name(int i) { return i >= 0 && i < AGC_CPLX ? AGC_CPLX_NAME[i] : ""; }
 EXPORT("g_arp_pat_name") const char *g_arp_pat_name(int i) { return i >= 0 && i < AGA_PATS ? AGA_PAT_NAME[i] : ""; }

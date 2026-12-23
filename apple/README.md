@@ -14,6 +14,7 @@ instruments' drivers have met the real ones from a PC, not yet through Core MIDI
 | `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`, and `glow_preset.c` for a pack's synth sounds). No Apple header: built and tested on Linux too. |
 | `Core/solo/`, `Core/rack/` | **SOLO**, our own engine for presets of the ".Strobe2" kind, and **RACK**, the 29 effects that presets of the ".Strobe2" and ".Cypher2" kinds put behind their voices. Plain C, rebuilt from the makers' public manuals and from measurements of a licensed copy (each guessed constant is marked `LAW`); tested on the bench by `test/solotest.c` with a made-up preset. Not built into an app yet. Their own READMEs say how they are judged. |
 | `Core/trio/` | **TRIO**, an engine of our own for presets of the Cypher2 kind, measured against the original (its own README). Not in an app yet. |
+| `Core/touch/` | A touch layout for every kind of sound, and tunings from Scala's files (see "Touch layouts" below). In the apps' core, not on their screens yet. |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. |
@@ -122,6 +123,29 @@ source has a number (`glow_midi_from`), and its fingers get channels of the engi
 (`glowcore.c` `midi_in`). One instrument alone plays exactly as before, to the last bit; two sound as with their
 channels kept apart by hand (`glowtest unit` holds both). ALL NOTES OFF from one, or its cable pulled, lets only its own
 notes go. Two blocks on one cable still share its channels.
+
+## Touch layouts
+
+Every kind of sound brings its own way to be played, on the same square of 15 x 15 cells (a Lightpad's lights, or as many
+on a screen): keys in fourths, a harp to strum, a bass neck, two ribbons for a lead, chord columns for a pad, a square
+that moves two macros at once, sixteen drums. The upper twelve rows play, the lower three shape the sound, always in the
+same place. The app picks the layout by the sound's category; a person may choose another. The idea comes from
+Embodme's Erae, whose player can make a layout for each sound; these seven are our own design. Nobody has played them on
+a real Lightpad yet.
+
+- `touch/glow_layout.c` (`include/glow_layout.h`, rules in `touch/layouts.md`): fingers in; notes, glides, slides,
+  pressure and control values out, and the picture as at most 25 rectangles. It knows nothing of the engine. A layout is
+  data (`touch/glow_made.c`), so an eighth is a few lines.
+- `touch/glow_tune.c` (`include/glow_tune.h`, rules in `touch/tunings.md`): Scala's scale files (.scl) and keyboard
+  mappings (.kbm) as 128 pitches.
+- `touch/glow_play.c` (`include/glow_play.h`; `Kit/GlowTouch.swift` in Swift): the two on the engine. Each finger is an
+  MPE note with the numbers the screen's grid already sends, the controls are the track's macros and the hold pedal, and
+  under a tuning every pad sounds its own pitch and a glide ends in tune. Chords, the arp, kits and other instruments
+  are not tuned.
+
+The tests (`test/layout_check.c`, `tune_check.c`, `playtest.c`) hold the notes against ROLI's own grid program run in
+ROLI's own virtual machine, the pitches against the Surge Synth Team's tuning-library, and what a finger plays against
+the same MPE sent by hand, to the last bit. How it feels takes a person's hands.
 
 ## A person's own sounds
 

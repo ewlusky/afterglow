@@ -12,8 +12,11 @@
 #define AG_PLAY_H
 #include "ag_engine.h"
 
-#define AGP_SCALES 10
+#define AGP_SCALES 19                                /* (ROLI's nineteen; what is kept of a player's keeps its number: new ones go at the end) */
+#define AGP_CHROMATIC 9                              /* every note: no scale at all */
 extern const char *const AGP_SCALE_NAME[AGP_SCALES];   /* the order ag_pad.c's apad_scale_id expects */
+extern const uint8_t AGP_SCALE_MENU[AGP_SCALES];     /* the order a person reads them in: like with like, CHROMATIC last */
+int   agp_scale_step(int scale, int d);              /* the scale d places on in that order (it stops at the ends) */
 extern const char *const AGP_KEY_NAME[12];
 #define AGP_KEYS 27
 
@@ -239,7 +242,7 @@ int   agp_degree_chord(int track, int d, int32_t *root_pc, uint32_t *ivs);
 void  agp_chord_name(int root_pc, uint32_t ivs, int n, char *out);
 /* a degree's numeral as the chord on it is (I, ii, vii o, III+): out holds 8 */
 void  agp_numeral(int d, uint32_t ivs, int n, char *out);
-/* (0.6) the CHORDS screen: column d (0..6, a degree of the key's 7-note scale; CHROMATIC: the major scale's) as cx (2
+/* (0.6) the CHORDS screen: column d (0..6, a degree of the scale the key's chords come from; CHROMATIC: the major scale's) as cx (2
    triad, 3 seventh, 4 ninth) plays it on track t: the note a finger there plays (from the pad's lowest C of the key, in
    the track's octave) and the chord's intervals; -> how many notes, 0 on a kit */
 int   agp_scr_chord(int track, int d, int cx, int32_t *note, uint32_t *ivs);

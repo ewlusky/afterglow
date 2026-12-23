@@ -125,13 +125,16 @@ static int value(int kind, const char *v, tr_val *out) {
 }
 
 /* ---- the moving scale ----
- * LAW moving scale (a guess carried over from SOLO, to be settled by the lab's group `moved`): a slot moves a control
- * along a straight line from its setting to its depth. For most controls the line is drawn in the unit of the text.
- * Guessed otherwise: a gain in dB moves as the gain itself, a time, a rate and a frequency as their logarithm. A beat
- * detune (hertz either side of zero) is straight. A place past the end ("!!") is counted on the same scale. */
+ * LAW moving scale: a slot moves a control along a straight line from its setting to its depth, for most controls in
+ * the unit of the text. LAW db scale (measured, `moved/07` to `12`, as Strobe2's thread found): a control in dB moves
+ * in dB (Amp 0 to -12 dB within 0.1 dB a step), and -oo counts as -40 dB, where it is silent (Amp from -oo to +6 dB:
+ * silent at 0, then within about 1 dB of the line from -40 but the lowest step, 3.6 dB under it). Guessed: a time, a
+ * rate and a frequency move as their logarithm. A beat detune (hertz either side of zero) is straight. A place past
+ * the end ("!!") is counted on the same scale. */
+#define LAW_DB_FLOOR -40.0
 static double scale_of(int p, double x) {
   switch (TAB[p].kind) {
-  case K_DB: return x == -HUGE_VAL ? 0 : pow(10, x / 20);
+  case K_DB: return x < LAW_DB_FLOOR ? LAW_DB_FLOOR : x;
   case K_TIME: return log(x < 1e-5 ? 1e-5 : x);
   case K_RATE: return TAB[p].lo < 0 ? x : log(x < 1e-4 ? 1e-4 : x);
   case K_HZ: return log(x < 1 ? 1 : x);
@@ -151,8 +154,9 @@ double tr_nat(int p, double d) {
   switch (TAB[p].kind) {
   case K_TIME: case K_HZ: return exp(d);
   case K_RATE: return TAB[p].lo < 0 ? d : exp(d);
+  case K_DB: return d <= LAW_DB_FLOOR ? 0 : pow(10, d / 20);     /* a K_DB control comes back as its gain */
   }
-  return d;                                             /* a K_DB control comes back as its gain */
+  return d;
 }
 
 /* ---- sources ---- */
@@ -205,7 +209,13 @@ static int source(const char *v, tr_src *out) {
   else if (v[n - 1] == '-') { form = F_INV; n -= 1; }
   if (n >= sizeof stem) return 0;
   memcpy(stem, v, n); stem[n] = 0;
-  for (size_t i = 0; i < sizeof SRC / sizeof *SRC; i++) if (!strcmp(SRC[i].stem, stem)) { out->id = SRC[i].id; out->form = (unsigned char)form; return 1; }
+  for (size_t i = 0; i < sizeof SRC / sizeof *SRC; i++) if (!strcmp(SRC[i].stem, stem)) {
+    out->id = SRC[i].id;
+    /* LAW bend plus (lab `source/PlBend plus`, `MnBend plus`, as Strobe2's thread found): a bend's "+" form is the bend
+       itself, -1..1 and 0 at rest, not moved onto 0..1 */
+    if (form == F_UNI && (out->id == S_PLBEND || out->id == S_MNBEND)) form = F_RAW;
+    out->form = (unsigned char)form; return 1;
+  }
   return 0;
 }
 

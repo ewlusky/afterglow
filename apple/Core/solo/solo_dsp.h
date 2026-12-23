@@ -134,40 +134,37 @@ static inline double so_spline(const double *c, double x) {
   return y0 + (y1 - y0) * ((1 + p) * u / (1 - p + 2 * p * u));
 }
 
-/* ---- the filter: four equal stages in a row, a way back around them, and a mix of what stands between them ----
- * LAW filter (measured, groups filter and drive; engines/strobe2-laws.md): it runs two steps for each sample of the
- * voice, so at four times the output rate. A stage is the plain step y += g (in - W(y)), each fed by the stage before
- * as that one stands after the same step, with its pole where the bilinear rule would put it, g = 2 t / (1 + t),
- * t = tan(pi fc / rate), and W(y) = y but for a small uneven part. What comes back is the fourth stage as it stood two steps ago. The mix is taken at both steps and
- * halved, which is what makes the high-pass modes a little quieter and the notches a little sharp near the top.
- * What goes in carries a small fixed offset: it is what gives the drive its even overtones, and, since two slow low
- * cuts after the mix take it out again, what makes the slow thump at the start of a note in every mode that lets the
- * bottom through. */
-typedef struct { float y[4], h[2], dc[3], bias, bk, p; } so_filt;      /* dc: the three low cuts; bias: the offset as it has come in so far; bk: how fast it comes; p: the level follower's meter */
+/* ---- the filter: four stages in a row, a way back around them, and a mix of what stands between them ---- */
+typedef struct { float y[4], prev[4], dc[3], p; } so_filt;          /* dc: the three low cuts; p: the level follower's meter */
 typedef struct { float c[5]; } so_fmode;                             /* mix of what goes in and what stands after stages 1..4 */
 extern const so_fmode so_fmodes[FM_COUNT];
-#define LAW_FILT_SAG 0.75f      /* LAW filter: the way back weakens as k (1 - 0.75 g^2), which keeps a peak's height up to the ceiling (fitted at Res 90 %, Cutoff 60 to 96 st) */
-#define LAW_FILT_EVEN 0.00133f  /* LAW filter: a stage lets go a little unevenly, y += g (in - y + 0.00133 y^2), in units of a 100 % wave at 0 dB drive (a sine's 2nd overtone: -55.2 dB through L4, -60.3 through L2, 6 dB more for every 6 dB of drive; its angle says it is the stage's own level that is squared) */
-#define LAW_FILT_FAR 64.0f      /* LAW filter: guessed; past this a stage's uneven part grows no more (the level gives way between +24 and +36 dB of drive) */
-#define LAW_FILT_BACK 1.8f      /* LAW filter: what comes back is pressed, y - y |y| / (4 x 1.8) up to twice 1.8 and level at 1.8 beyond (with Res 80 % a sine's 3rd overtone stands at -39 dB at 0 dB drive and gains 6 to 8 dB for every 6 dB; at +24 dB the loop has nearly let go) */
-static inline float so_back(float y) { float a = fabsf(y); return a < 2 * LAW_FILT_BACK ? y - y * a * (0.25f / LAW_FILT_BACK) : y < 0 ? -LAW_FILT_BACK : LAW_FILT_BACK; }
-#define LAW_FILT_BIAS (-0.050f) /* LAW filter: the offset on what goes in, same units (the thump's size against a sine, the same at every drive below -12 dB; falls as 1 / drive above, and as 1 / (1 + 4 Res)) */
-#define LAW_FILT_BIAS_T 0.0045 /* LAW filter: on a voice's first note the offset comes in as a one-pole of 4.5 ms (group thump: the thump peaks 10.5 ms in, not 2) */
-#define LAW_FILT_KINK 0.0287f   /* LAW filter: after the level is made up the wave is pressed a little, o / (1 + 0.0287 |o|): a sine's 3rd overtone stands at -40.9 dB from -12 to +18 dB of drive and falls with the level below */
-static inline float so_sat(float y) { float u = y > LAW_FILT_FAR ? LAW_FILT_FAR : y < -LAW_FILT_FAR ? -LAW_FILT_FAR : y; return y - LAW_FILT_EVEN * u * u; }
-static inline float filt_run(so_filt *f, float x, float g, float k, const float *c, float cut) {
-  float y0 = f->y[0], y1 = f->y[1], y2 = f->y[2], y3 = f->y[3], h0 = f->h[0], h1 = f->h[1], acc = 0;
-  f->bias += f->bk * (LAW_FILT_BIAS - f->bias);
-  k *= 1 - LAW_FILT_SAG * g * g; x += f->bias;
-  float rest = f->bias / (1 + k);                    /* where the offset leaves the fourth stage at rest: the press on the way back is centred there (with Res 80 % a sine's 2nd overtone stays as low as without) */
-  for (int s = 0; s < 2; s++) {
-    float u = x - k * (so_back(h1 - rest) + rest);
-    y0 += g * (u - so_sat(y0)); y1 += g * (y0 - so_sat(y1)); y2 += g * (y1 - so_sat(y2)); y3 += g * (y2 - so_sat(y3));
-    h1 = h0; h0 = y3;
-    acc += c[0] * u + c[1] * y0 + c[2] * y1 + c[3] * y2 + c[4] * y3;
-  }
-  f->y[0] = y0; f->y[1] = y1; f->y[2] = y2; f->y[3] = y3; f->h[0] = h0; f->h[1] = h1;
-  acc *= 0.5f;
+/* The filter as the code reader gives it (solo-lab questions/strobe2-q1-answer.md, statements 2 to 10), one step a
+ * voice sample. LAW filter (read, then measured: a self-oscillating L4 with nothing going in rings at exactly the
+ * original's pitch, 259.82 against 259.88 Hz at Cutoff 0 and Res 100 %, 2073.20 against 2073.25 at Cutoff 36 and
+ * Res 130 %, flat by 12 to 25 cents as Res rises, which the bilinear stages did not do; ten of ten within 0.1 Hz).
+ * A stage hears 0.74 of its source's newest value and 0.26 of the one before, less its own state; that difference is
+ * held to -12..12 and bent, v = d - d^3/144 + |d| d^3/3456, and the state moves by b (v - e v^2). What comes back is
+ * the fourth stage one step ago, f = 0.4 k P(a) y4 + 0.01 held to -2..2, and enters as -2.5 Q(f), Q(v) = v - v|v|/4:
+ * so it never adds more than 2.5, and at rest it adds the small fixed offset that makes the thump. */
+#define LAW_FILT_BLEND 0.74f
+static inline float so_fq(float v) { return v - v * fabsf(v) * 0.25f; }
+static inline float filt_stage(float *y, float *prev, float src, float b, float e) {
+  float d = LAW_FILT_BLEND * src + (1 - LAW_FILT_BLEND) * *prev - *y, v;
+  *prev = src;
+  if (d > 12) d = 12; else if (d < -12) d = -12;
+  v = d - d * d * d * (1.f / 144) + fabsf(d) * d * d * d * (1.f / 3456);
+  *y += b * (v - e * v * v);
+  return *y;
+}
+static inline float filt_read(so_filt *f, float x, float b, float kp, const float *c, float cut) {
+  float fb = kp * f->y[3] + 0.01f, u, acc;
+  if (fb > 2) fb = 2; else if (fb < -2) fb = -2;
+  u = x - 2.5f * so_fq(fb);
+  filt_stage(&f->y[0], &f->prev[0], u, b, 1.f / 24);
+  filt_stage(&f->y[1], &f->prev[1], f->y[0], b, 47.f / 1200);
+  filt_stage(&f->y[2], &f->prev[2], f->y[1], b, 1.f / 24);
+  filt_stage(&f->y[3], &f->prev[3], f->y[2], b, 49.f / 1200);
+  acc = 2 * (c[0] * u + c[1] * f->y[0] + c[2] * f->y[1] + c[3] * f->y[2] + c[4] * f->y[3]);
   f->dc[1] += cut * (acc - f->dc[1]); acc -= f->dc[1];
   return acc;
 }
