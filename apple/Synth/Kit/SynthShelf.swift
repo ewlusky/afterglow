@@ -92,8 +92,9 @@ public final class SynthShelf {
       let others = files.filter { $0.key != to.lastPathComponent && $0.value.patch.map { SynthShelf.same($0.name, patch.name) } == true }
         .map { folder.appendingPathComponent($0.key) }
       // Where capitals do not matter to the disk, its file has the new name already, and nothing can be written there under
-      // it: it gets the new letters first.
-      for other in others where SynthShelf.one(other, to) { rename(other.path, to.path) }
+      // it: it gets the new letters first. (Always, and not only where the two are one file: a simulator tells the names
+      // apart when it is asked for one, and its Mac's disk does not when one is made.)
+      if files[to.lastPathComponent] == nil, let other = others.first { rename(other.path, to.path) }
       try data.write(to: to, options: .atomic)
       for other in others where FileManager.default.fileExists(atPath: other.path) && !SynthShelf.one(other, to) { try FileManager.default.removeItem(at: other) }
       files[to.lastPathComponent] = nil              // (read it again: a file may be written twice in one tick of its clock)
