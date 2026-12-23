@@ -536,6 +536,44 @@ int main(void) {
     }
     check(worst < 0.05, "Rand1: every note's value as the original's, from the load on", "LAW Rand1", worst);
   }
+  /* Alt1 with three unison voices on +12 st: the source steps once for each voice a note starts, so the first note's
+   * voices stand at 1, 0, 1 and the next note's at 0, 1, 0. Two voices at one pitch are 6 dB over the lone one at the
+   * other; counted once a note, all three would share one pitch (a real lead of unison fourths showed it on every key) */
+  {
+    static float o[RATE], r[RATE];
+    const char *xml = preset("UnisonCount=3;VoiceCount=3;Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=Alt1+");
+    trio *t = trio_new(RATE); double d1, d2;
+    if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the Alt1 preset did not load\n"); exit(1); }
+    trio_render(t, o, r, RATE / 10); trio_note_on(t, 1, 60, 1.0); trio_render(t, o + RATE / 10, r + RATE / 10, 2 * RATE / 5);
+    trio_note_off(t, 1, 60, 0.5); trio_render(t, o + RATE / 2, r + RATE / 2, RATE / 2);
+    d1 = db(part(o, C5, 0.35, 40), part(o, LAW_C4_HZ, 0.35, 20));
+    trio_note_on(t, 1, 60, 1.0); trio_render(t, o, r, 2 * RATE / 5); trio_free(t);
+    d2 = db(part(o, C5, 0.25, 40), part(o, LAW_C4_HZ, 0.25, 20));
+    check(fabs(d1 - 6.02) < 0.3 && fabs(d2 + 6.02) < 0.3, "Alt1 steps for each unison voice: two voices an octave up, then two at the key",
+          "LAW alt per voice", d1 - d2);
+  }
+  /* which voice it counts first: two unison voices, Unison1 puts the second an octave up and Alt1 pans them. The count
+   * starts at the last voice, so the octave (Alt1 +1) stands right and the key (-1) left; from the first voice up it
+   * would be the other way (a real pad of eight unison voices leaned to the original's side only so) */
+  {
+    double rc5, rc4, lc5, lc4;
+    x = play("UnisonCount=2;VoiceCount=2;Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=Unison1+;PanMod2=+100;ModSource1=Alt1\xc2\xb1",
+             60, 0.1, 0.5, 0.6, 0);
+    lc5 = part(x, C5, 0.3, 40); lc4 = part(x, LAW_C4_HZ, 0.3, 20); rc5 = part(right, C5, 0.3, 40); rc4 = part(right, LAW_C4_HZ, 0.3, 20);
+    check(db(rc5, rc4) > 40 && db(lc4, lc5) > 40, "Alt1 counts from the last unison voice: the octave right, the key left",
+          "LAW alt per voice", db(rc5, rc4));
+  }
+  /* a slot on a beat (lab `moved/27`: Osc1Beat 0 Hz, a slot to 10 Hz by a macro): at 50 % the original beats 1.35 Hz
+   * and at 25 % 0.38 Hz, on w = ln(1 + 4 Hz); a straight line would give 5 and 2.5 */
+  {
+    double b1, b2;
+    x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Beat=0 Hz;Osc1BeatMod1=10 Hz;ModSource0=Perf1+;Perf1=50 %", 48, 0.1, 1.5, 1.6, 0);
+    b1 = freq(x, 0.8, 1.0) - LAW_C4_HZ / 2;
+    x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Beat=0 Hz;Osc1BeatMod1=10 Hz;ModSource0=Perf1+;Perf1=25 %", 48, 0.1, 1.5, 1.6, 0);
+    b2 = freq(x, 0.8, 1.0) - LAW_C4_HZ / 2;
+    check(fabs(b1 - 1.351) < 0.02 && fabs(b2 - 0.383) < 0.02, "a slot moves a beat on its curve: 1.35 Hz half way to 10 Hz, 0.38 a quarter of the way",
+          "LAW beat scale", b1);
+  }
   /* analogue noise (trio_dirt.h): the code reader's numbers (trio-lab `questions/cypher2-q5-answer.md`, its last
    * tables: blocks of exactly 64 from step 0, at rest, x 1000), then a made-up voice with no oscillator */
   {

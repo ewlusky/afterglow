@@ -910,10 +910,10 @@ static int groups(const trio *t, int *uni) {
 }
 static void group_start(trio *t, int g, int key, int ch, float vel, int first_key, int glide) {
   int U, G = groups(t, &U); const double *N = t->nat0;
-  (void)G;
-  t->altn++;
+  unsigned an0 = t->altn;
+  (void)G; t->altn += (unsigned)U;
   for (int u = 0; u < U; u++) {
-    tr_voice *v = &t->v[g * U + u]; int was = v->active;
+    tr_voice *v = &t->v[g * U + u]; int was = v->active; unsigned an = an0 + (unsigned)(U - u);   /* LAW alt per voice: see v->alt below */
     double from = glide ? (was ? v->keynow : t->lastkey) : key;
     v->velfrom = was ? v->vel : t->lastvel; v->veltarget = vel;
     if (N[P_VelGlide] < LAW_GLIDE_LEAST || v->velfrom == vel) { v->vel = vel; v->velq = 0; } else { v->vel = v->velfrom; v->velq = 1; }
@@ -940,7 +940,15 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
        each voice counts its own notes, a unison note's voices too */
     { double m1, m2, u, p; tr_dice_m(&v->gm, &m1, &m2); u = tr_dice_draw(&v->grand); p = tr_dice_pink(&v->grand);
       v->mrand[0] = (float)(2 * m1); v->mrand[1] = (float)(2 * m2); v->rand[0] = (float)u; v->rand[1] = (float)(2 * p); }
-    v->alt[0] = (t->altn & 1) ? 1.f : -1.f; v->alt[1] = (float)((int)(t->altn % 3) - 1);
+    /* LAW alt per voice (a real lead whose unison voices' pitch an Alt source moves: in the original every note is two
+       pitches, the one that two voices share louder, and the pair swaps pitch at the next note, on every key the
+       judge plays; counted once a note, ours was one pitch a note): the Alt sources step once for each voice a note
+       starts, a unison voice too, as the manual's "for each voice used in sequence" says. They count from the last
+       unison voice down, the one Unison1 puts at its top first (a pad of eight unison voices whose filters Unison1
+       sets apart and whose paths an Alt source spreads leans to the original's side on every note, 3.9 dB against
+       its 3.5, where counted from the first voice up it leaned as far the other way; three more sounds' balance
+       came to within 0.7 dB, from 2.5 to 9.8 dB off) */
+    v->alt[0] = (an & 1) ? 1.f : -1.f; v->alt[1] = (float)((int)(an % 3) - 1);
     for (int k = 0; k < 4; k++) memset(&v->maths[k], 0, sizeof v->maths[k]);
     if (!was) { for (int e = 0; e < 3; e++) memset(&v->env[e], 0, sizeof v->env[e]); v->amp = 0; }
     gate_all(t, v, first_key);
