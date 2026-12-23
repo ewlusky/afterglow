@@ -290,6 +290,7 @@ struct solo {
  * loses 16 t dB: zeros at c / 2^t and poles at c x 2^t times the pitch, both with Q 0.7465, c = 3.981 for the main
  * waves and the noise and half that for the sub waves. Measured on a saw at 25, 50, 75 and 100 %: this form fits every
  * overtone within 0.03 dB. Below zero the control does nothing in the instrument (measured: not 0.01 dB). */
+#define LAW_F0_TOP 7000.0
 #define LAW_NOISE 1.0f          /* LAW noise (q2 statement 13): flat between -1 and 1, new every step, times Noise^3 */
 #define LAW_TONE_DB 8.0
 #define LAW_TONE_AT 3.981
@@ -367,6 +368,7 @@ static inline double nat(const so_voice *v, int p) { return so_nat(so_kind(p), v
 static inline double clampd(double x, double a, double b) { return x >= a ? (x <= b ? x : b) : a; }      /* NaN gives a */
 
 static int groups(const solo *s, int *uni);
+static int sub_rate_step(double x, double base);
 /* LAW lfo rate: a rate set in beats stays on the note values when a slot moves it (moved lfo 2, 1/4 to 1/16 note at
    25/50/75 %: 2.667, 4.000, 5.333 Hz, not 2.83 and 5.66): the move is made in octaves, then the note value nearest in
    hertz is taken, from 1/64 note to 2 bars, plain, dotted and triplet */
@@ -443,7 +445,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], v->ar, pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
   env_run(&v->menv, mdt, exp(V[P_ModA]), exp(V[P_ModD]), V[P_ModS], v->mr, pt->base[P_ModLinear] != 0, pt->base[P_ModLoop] != 0);
   so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;      /* LAW lfo: one for all = voice 1's */
-  if (L == &v->lfo && ldt > 0) so_lfo_run(L, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, V[P_LfoRate], s->bpm), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(V[P_LfoSubRate] + 0.5)));
+  if (L == &v->lfo && ldt > 0) so_lfo_run(L, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, V[P_LfoRate], s->bpm), (int)(V[P_LfoMode] + 0.5), V[P_LfoPw], V[P_LfoSwing], V[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio(sub_rate_step(V[P_LfoSubRate], pt->dom[P_LfoSubRate])));
   /* sources */
   memset(sv, 0, sizeof sv);
   sv[S_CONST] = 1; sv[S_PERF1] = s->macro[0]; sv[S_PERF2] = s->macro[1]; sv[S_PERF3] = s->macro[2]; sv[S_PERFX] = s->macro[3]; sv[S_PERFY] = s->macro[4];
@@ -515,6 +517,9 @@ static int stepped(double x, double base, int top) {
   if (!(x > 0)) return 0; if (x > top) return top;
   return (int)floor(x);
 }
+/* LAW steps: the second LFO's ratio is rounded, not cut down, and also never quite reaches the next (group moved,
+ * "LfoSubRate 1/2 by 4", list places 5 to 16: at a quarter 7.75 plays 8, at half 10.5 plays 10, at three quarters 13.25 plays 13) */
+static int sub_rate_step(double x, double base) { x += x > base + 1e-9 ? -1e-4 : 1e-4; return (int)floor(x + 0.5); }
 static inline float fader(double x) { x = clampd(x, 0, 1); return (float)(x * x * x); }      /* 0 to 100 % (Cypher2's "!!1.5" plays as 100 %) */
 /* from the controls to what the sound loop needs; n = voice-rate samples until the next look */
 static void voice_set(solo *s, so_voice *v, int n, int jump) {
@@ -525,10 +530,10 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + so_lfo_st(V[P_PitchLfo]) * lfo + V[P_PitchEnv] * env;
   { double b = s->ch[0].bend; st += b >= 0 ? b * V[P_BendUp] : -b * V[P_BendDn]; }
   double f0 = V[P_Tune] * pow(2, (st - 69) / 12) + (hzmode ? V[P_Fine] : 0);
-  if (f0 < 0.01) f0 = 0.01; if (f0 > osr * 0.45) f0 = osr * 0.45;
+  if (f0 < 0.01) f0 = 0.01; if (f0 > LAW_F0_TOP) f0 = LAW_F0_TOP;      /* LAW pitch: a voice never plays above 7 kHz (take "past the top 120": 5920 Hz at 54 st, then 7000.0 Hz at 63 and 72) */
   double inc = f0 / osr;
   /* the stack */
-  double stack = clampd(V[P_OscStack], 1, SO_STACK), det = hzmode ? V[P_OscDetune] : pow(2, V[P_OscDetune] / 12) - 1, even = 1 / sqrt(stack);
+  double stack = clampd(V[P_OscStack], 1, SO_STACK), dv = nat(v, P_OscDetune), det = hzmode ? dv : pow(2, dv / 12) - 1, even = 1 / sqrt(stack);
   v->ne = (int)ceil(stack - 1e-9); if (v->ne < 1) v->ne = 1;
   for (int e = 0; e < v->ne; e++) {
     v->w[e] = (float)(even * (e == 0 ? 1 : clampd(stack - e, 0, 1)));
@@ -601,7 +606,8 @@ static inline float shaper(float x, float a, float cap) {      /* cap: the stren
 static double turn(double p) { return p - floor(p); }
 /* LAW start (q2 statements 10, 11): the sub waves hear a new pitch one 64-step block late, so at a note's start each
  * stands 64 (new advance - last advance) / 2^octave of a turn behind, the last advance being the voice's own in the last
- * step it ran (0 before its first note); and every wave runs 17 samples on (at a voice's first note the two together are
+ * step it ran (0 before its first note; with SubLink on a part's last advance is r x the voice's, without the part's
+ * fixed Hz detune, as read: so in Hz mode even a repeated pitch steps the subs); and every wave runs 17 samples on (at a voice's first note the two together are
  * the 17 ahead and 15 behind measured on the onset group) */
 #define LAW_SUB_BLOCK 64.0
 static double sub_step(double sm_new, double sm_last) {
@@ -958,7 +964,7 @@ static void render_part(solo *s, float *left, float *right, int frames) {
     s->lfoc.vrate = s->rate * SO_OS; s->lfoc.bpm = s->bpm;
     if (look && !s->v[0].active) {                    /* LAW lfo: voice 1's LFO runs from load, key or no key */
       const double *D = pt->dom;
-      so_lfo_run(&s->v[0].lfo, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, D[P_LfoRate], s->bpm), (int)(D[P_LfoMode] + 0.5), D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio((int)(D[P_LfoSubRate] + 0.5)));
+      so_lfo_run(&s->v[0].lfo, &s->lfoc, 2 * s->frames, SO_CTL * SO_OS, lfo_hz(pt, D[P_LfoRate], s->bpm), (int)(D[P_LfoMode] + 0.5), D[P_LfoPw], D[P_LfoSwing], D[P_LfoPhase] / 360, (int)pt->base[P_LfoSubMode], so_sub_ratio(sub_rate_step(D[P_LfoSubRate], D[P_LfoSubRate])));
     }
     memset(s->busl, 0, sizeof(float) * (size_t)(n * SO_OS)); memset(s->busr, 0, sizeof(float) * (size_t)(n * SO_OS));
     for (int i = 0; i < SO_MAXV; i++) {

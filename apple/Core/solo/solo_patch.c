@@ -85,6 +85,7 @@ static int value(int kind, const char *v, double *out) {
   switch (kind) {
   case K_PCT: x /= 100; break;
   case K_TIME: if (ends(v, "ms")) x /= 1000; if (x < 0) x = 0; break;
+  case K_RATE: if (x < 0) x = 0; break;              /* a rate below 0 Hz (a slot's target) is the bottom of the range, never a note value */
   case K_OCT: x = fabs(x); break;
   }
   if (!(fabs(x) < 1e9)) return 0;                     /* "nan", "inf", "1e999": not a setting (read as unknown) */
@@ -92,16 +93,18 @@ static int value(int kind, const char *v, double *out) {
 }
 
 /* the scale a control is moved on: a slot adds (target - base) x source there */
+#define LAW_LFORATE_LO 0.0625
 double so_dom(int kind, double v, double bpm) {
   switch (kind) {
   case K_DB: return v == -HUGE_VAL ? SO_DB_OO : v;      /* LAW slots: dB controls move in dB (group moved: Amp -24 to
                                                                     18, Level 0 to 12, 0 to -12, a straight line in dB); -oo is LAW_DB_FLOOR */
   case K_TIME: if (v < 0) v = -v * 60 / bpm; return log(v < 1e-5 ? 1e-5 : v);      /* LAW? times move as their logarithm */
   case K_RATE: if (v < 0) v = bpm / 60 / -v; return log(v < 1e-4 ? 1e-4 : v);
+  case K_DETUNE: return cbrt(v);                         /* LAW? the stack's detune moves on its knob, the cube root of what it does */
   }
   return v;
 }
-double so_nat(int kind, double d) { return kind == K_TIME || kind == K_RATE ? exp(d) : d; }
+double so_nat(int kind, double d) { return kind == K_TIME || kind == K_RATE ? exp(d) : kind == K_DETUNE ? d * d * d : d; }
 
 /* ---- sources ---- */
 static const struct { const char *name; unsigned char id, form; } SRC[] = {
@@ -158,6 +161,8 @@ void so_patch_tempo(so_patch *pt, double bpm) {
         || m->p == P_AmpS || m->p == P_ModS)
       t = t < 0 ? 0 : t > 1 ? 1 : t;
     if (m->p == P_Cutoff && t < -48) t = -48;
+    if (m->p == P_Pitch) t = t < -72 ? -72 : t > 72 ? 72 : t;      /* LAW slot range: pitch reaches +-72 st at most (takes "past the top 120", "past the bottom -120": 9 st a step of 12.5 %) */
+    if (m->p == P_LfoRate && t >= 0 && t < LAW_LFORATE_LO) t = LAW_LFORATE_LO;      /* LAW slot range: the LFO's slowest is 1/16 Hz (take "LfoRate 8 Hz by -7 Hz": 8, 2.38, 0.71, 0.21, 0.06 Hz at quarters) */
     m->d = so_dom(TAB[m->p].kind, t, bpm) - pt->dom[m->p];
   }
 }
