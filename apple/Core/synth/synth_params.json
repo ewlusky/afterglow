@@ -1,0 +1,24 @@
+{
+  "format": "synth-params",
+  "groups": [
+    { "key": "master", "name": "Master", "ids": [1, 99] },
+    { "key": "play", "name": "Playing", "ids": [100, 199] },
+    { "key": "amp", "name": "Amp", "ids": [200, 299] }
+  ],
+  "params": [
+    { "id": 1, "key": "master.volume", "name": "Volume", "kind": "float", "unit": "dB", "min": -60, "max": 6, "default": -6, "curve": "lin", "min_text": "Off" },
+    { "id": 2, "key": "master.balance", "name": "Balance", "kind": "float", "unit": "%", "min": -100, "max": 100, "default": 0, "curve": "lin" },
+
+    { "id": 100, "key": "play.voices", "name": "Voices", "kind": "int", "unit": "", "min": 1, "max": 16, "default": 16 },
+    { "id": 101, "key": "play.bend_note", "name": "Bend of one finger", "kind": "int", "unit": "st", "min": 0, "max": 96, "default": 48 },
+    { "id": 102, "key": "play.bend_all", "name": "Bend of all notes", "kind": "int", "unit": "st", "min": 0, "max": 96, "default": 2 },
+    { "id": 103, "key": "play.strike_curve", "name": "Strike curve", "kind": "enum", "values": ["Soft", "Straight", "Hard", "Fixed"], "default": "Straight" },
+
+    { "id": 200, "key": "amp.strike", "name": "Strike to level", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 80, "curve": "lin" },
+    { "id": 201, "key": "amp.attack", "name": "Attack", "kind": "float", "unit": "s", "min": 0.001, "max": 10, "default": 0.005, "curve": "exp" },
+    { "id": 202, "key": "amp.decay", "name": "Decay", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.6, "curve": "exp" },
+    { "id": 203, "key": "amp.sustain", "name": "Sustain", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 70, "curve": "lin" },
+    { "id": 204, "key": "amp.release", "name": "Release", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.3, "curve": "exp" }
+  ],
+  "retired": []
+}

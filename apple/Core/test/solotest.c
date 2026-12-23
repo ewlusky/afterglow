@@ -160,8 +160,8 @@ static void test_rack(void) {
   rack_ctl_init(&c); c.place[1] = 0; rack_set(r, &c);
   rack_render(r, il, ir, NULL, NULL, ol, or_, N);
   double worst = 0;
-  for (int i = 1024; i < N; i++) { double d = fabs(ol[i] - 0.5 * il[i]); if (d > worst) worst = d; }
-  check(worst < 1e-4, "rack: Gain at -6.02 dB halves the sound");
+  for (int i = 1024; i < N; i++) { double y = 0.5 * il[i] / 8, d = fabs(ol[i] - 8 * (y - y * y * y)); if (d > worst) worst = d; }
+  check(worst < 1e-4, "rack: Gain at -6.02 dB halves the sound, with the original's slight bend (rack-q8)");
   /* the same in blocks of other sizes, both places on */
   rack_ctl_init(&c); rack_set(r, &c); rack_reset(r);
   rack_render(r, il, ir, NULL, NULL, ol, or_, N);

@@ -1,0 +1,711 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<EQUATOR_PRESET version="2.0.11" uuid="8d43e8e07c96504e8e9ff8bcad719d3f" tags="Uncategorized,5D"
+                description="">
+  <MODMATRIX>
+    <CONNECTION source="Glidetracking:0" dest="Source 1:1" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+    <CONNECTION source="Glidetracking:0" dest="Source 2:1" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="-0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+    <CONNECTION source="Glidetracking:0" dest="Source 3:1" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+    <CONNECTION source="Glidetracking:0" dest="Source 4:1" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="-0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+    <CONNECTION source="Glidetracking:0" dest="Source 5:1" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="-0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+    <CONNECTION source="Glidetracking:0" dest="Source 6:1" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="-0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+    <CONNECTION source="Amp Envelope:0" dest="Output Mixer Gain:0" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="-0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+    <CONNECTION source="Amp Envelope:0" dest="Output Mixer Gain:1" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+    <CONNECTION source="Amp Envelope:0" dest="Output Mixer Gain:2" weight="1.0">
+      <CURVE_STATE>
+        <NODE x="0.0" y="0.0" coef="0.0"/>
+        <NODE x="1.0" y="1.0" coef="0.0"/>
+      </CURVE_STATE>
+    </CONNECTION>
+  </MODMATRIX>
+  <PARAM id="FMEnabled" value="0"/>
+  <PARAM id="Pressure Mapping Coef" value="0"/>
+  <PARAM id="Strike Mapping Coef" value="0"/>
+  <PARAM id="Pitch Bend Mapping Coef" value="0"/>
+  <PARAM id="Octave Shift" value="0"/>
+  <KEYTRACKING2 mode="2">
+    <NODE pitch="0.0" amount="0.0"/>
+    <NODE pitch="1.0" amount="1.0"/>
+  </KEYTRACKING2>
+  <KEYTRACKING3 mode="2">
+    <NODE pitch="0.0" amount="0.0"/>
+    <NODE pitch="1.0" amount="1.0"/>
+  </KEYTRACKING3>
+  <KEYTRACKING4 mode="2">
+    <NODE pitch="0.0" amount="0.0"/>
+    <NODE pitch="1.0" amount="1.0"/>
+  </KEYTRACKING4>
+  <MacroToAliasState>
+    <MAPPING MacroID="Macro:0" AliasID="RISE Left Fader"/>
+    <MAPPING MacroID="Macro:1" AliasID="RISE Middle Fader"/>
+    <MAPPING MacroID="Macro:2" AliasID="RISE Right Fader"/>
+    <MAPPING MacroID="Macro:3" AliasID="RISE Pad Horizontal"/>
+    <MAPPING MacroID="Macro:4" AliasID="RISE Pad Vertical"/>
+  </MacroToAliasState>
+  <MacroValues/>
+  <TouchDimensionsConfiguration>
+    <Sensitivities>
+      <Strike Value="1.0"/>
+      <Glide Value="0.0"/>
+      <Slide Value="1.0"/>
+      <Press Value="1.0"/>
+      <Lift Value="1.0"/>
+    </Sensitivities>
+  </TouchDimensionsConfiguration>
+  <PARAM id="Source 1 Type" value="0.0"/>
+  <PARAM id="Source 2 Type" value="0.0"/>
+  <PARAM id="Source 3 Type" value="3.0"/>
+  <PARAM id="Source 4 Type" value="1.0"/>
+  <PARAM id="Source 5 Type" value="1.0"/>
+  <PARAM id="Source 6 Type" value="2.0"/>
+  <PARAM id="Effect 1 Type" value="0.0"/>
+  <PARAM id="Effect 2 Type" value="0.0"/>
+  <PARAM id="Effect 3 Type" value="0.0"/>
+  <PARAM id="Effect 4 Type" value="0.0"/>
+  <PARAM id="Effect 5 Type" value="0.0"/>
+  <PARAM id="Effect 6 Type" value="0.0"/>
+  <PARAM id="Effect 7 Type" value="0.0"/>
+  <PARAM id="Effect 8 Type" value="0.0"/>
+  <PARAM id="Effect 9 Type" value="0.0"/>
+  <PARAM id="Effect 10 Type" value="0.0"/>
+  <PARAM id="Effect 11 Type" value="0.0"/>
+  <PARAM id="Effect 12 Type" value="0.0"/>
+  <PARAM id="Source 4 Enabled" value="0.0"/>
+  <PARAM id="Source 4 Level" value="0.6595880389213562"/>
+  <PARAM id="Source 4 Pan" value="0.0"/>
+  <PARAM id="Source 4 Coarse" value="0.0"/>
+  <PARAM id="Source 4 Fine" value="0.0"/>
+  <PARAM id="Source 5 Enabled" value="0.0"/>
+  <PARAM id="Source 5 Level" value="0.6575639247894287"/>
+  <PARAM id="Source 5 Pan" value="0.0"/>
+  <PARAM id="Source 5 Coarse" value="0.0"/>
+  <PARAM id="Source 5 Fine" value="0.0"/>
+  <PARAM id="Source 1 Enabled" value="1.0"/>
+  <PARAM id="Source 1 Level" value="0.6596946120262146"/>
+  <PARAM id="Source 1 Pan" value="0.0"/>
+  <PARAM id="Source 1 Coarse" value="0.0"/>
+  <PARAM id="Source 1 Fine" value="0.0"/>
+  <PARAM id="Source 1 Wavetable Pulse Width" value="0.25"/>
+  <PARAM id="Source 2 Enabled" value="0.0"/>
+  <PARAM id="Source 2 Level" value="0.6627130508422852"/>
+  <PARAM id="Source 2 Pan" value="0.0"/>
+  <PARAM id="Source 2 Coarse" value="0.0"/>
+  <PARAM id="Source 2 Fine" value="0.0"/>
+  <PARAM id="Source 2 Wavetable Pulse Width" value="0.25"/>
+  <PARAM id="Source 3 Enabled" value="0.0"/>
+  <PARAM id="Source 3 Level" value="0.6583451628684998"/>
+  <PARAM id="Source 3 Pan" value="0.0"/>
+  <PARAM id="Source 3 Coarse" value="0.0"/>
+  <PARAM id="Source 3 Fine" value="0.0"/>
+  <PARAM id="Source 6 Enabled" value="0.0"/>
+  <PARAM id="Source 6 Level" value="0.4679312705993652"/>
+  <PARAM id="Source 6 Noise Type" value="0.0"/>
+  <PARAM id="Source 6 Noise Width" value="0.5"/>
+  <PARAM id="Filter 1 Type" value="0.0"/>
+  <PARAM id="Filter 1 Enabled" value="0.0"/>
+  <PARAM id="Filter 1 Cutoff" value="0.591397849462366"/>
+  <PARAM id="Filter 1 Resonance" value="0.1"/>
+  <PARAM id="Filter 1 Comb Delay" value="0.5"/>
+  <PARAM id="Filter 1 Comb Mix" value="0.0"/>
+  <PARAM id="Filter 1 Comb Feedback" value="0.0"/>
+  <PARAM id="Filter 2 Type" value="0.0"/>
+  <PARAM id="Filter 2 Enabled" value="0.0"/>
+  <PARAM id="Filter 2 Cutoff" value="0.591397849462366"/>
+  <PARAM id="Filter 2 Resonance" value="0.1"/>
+  <PARAM id="Filter 2 Comb Delay" value="0.5"/>
+  <PARAM id="Filter 2 Comb Mix" value="0.0"/>
+  <PARAM id="Filter 2 Comb Feedback" value="0.0"/>
+  <PARAM id="Source 4 Filter Type" value="0.0"/>
+  <PARAM id="Source 4 Filter Enabled" value="0.0"/>
+  <PARAM id="Source 4 Filter Cutoff" value="0.5924005508422852"/>
+  <PARAM id="Source 4 Filter Resonance" value="0.1000000014901161"/>
+  <PARAM id="Source 4 Filter Comb Delay" value="0.5"/>
+  <PARAM id="Source 4 Filter Comb Mix" value="0.0"/>
+  <PARAM id="Source 4 Filter Comb Feedback" value="0.0"/>
+  <PARAM id="Source 5 Filter Type" value="0.0"/>
+  <PARAM id="Source 5 Filter Enabled" value="0.0"/>
+  <PARAM id="Source 5 Filter Cutoff" value="0.600781261920929"/>
+  <PARAM id="Source 5 Filter Resonance" value="0.1000000014901161"/>
+  <PARAM id="Source 5 Filter Comb Delay" value="0.5"/>
+  <PARAM id="Source 5 Filter Comb Mix" value="0.0"/>
+  <PARAM id="Source 5 Filter Comb Feedback" value="0.0"/>
+  <PARAM id="Source 6 Filter Type" value="0.0"/>
+  <PARAM id="Source 6 Filter Enabled" value="0.0"/>
+  <PARAM id="Source 6 Filter Cutoff" value="0.5951428413391113"/>
+  <PARAM id="Source 6 Filter Resonance" value="0.1000000014901161"/>
+  <PARAM id="Source 6 Filter Comb Delay" value="0.5"/>
+  <PARAM id="Source 6 Filter Comb Mix" value="0.0"/>
+  <PARAM id="Source 6 Filter Comb Feedback" value="0.0"/>
+  <PARAM id="Amp Envelope Repeat Type" value="0.0"/>
+  <PARAM id="Amp Envelope Level" value="1.0"/>
+  <PARAM id="Amp Envelope Attack" value="0.0"/>
+  <PARAM id="Amp Envelope Attack Slope" value="0.0"/>
+  <PARAM id="Amp Envelope Decay" value="0.0"/>
+  <PARAM id="Amp Envelope Decay Slope" value="0.0"/>
+  <PARAM id="Amp Envelope Sustain" value="1.0"/>
+  <PARAM id="Amp Envelope Release" value="0.01"/>
+  <PARAM id="Amp Envelope Release Slope" value="0.0"/>
+  <PARAM id="Amp Envelope Pluck Off Level" value="1.0"/>
+  <PARAM id="Amp Envelope Pluck Off Width" value="0.1000000014901161"/>
+  <PARAM id="Envelope 2 Repeat Type" value="0.0"/>
+  <PARAM id="Envelope 2 Level" value="1.0"/>
+  <PARAM id="Envelope 2 Attack" value="0.0"/>
+  <PARAM id="Envelope 2 Attack Slope" value="0.0"/>
+  <PARAM id="Envelope 2 Decay" value="0.3066279292106628"/>
+  <PARAM id="Envelope 2 Decay Slope" value="0.0"/>
+  <PARAM id="Envelope 2 Sustain" value="0.95"/>
+  <PARAM id="Envelope 2 Release" value="0.009432682767510414"/>
+  <PARAM id="Envelope 2 Release Slope" value="0.0"/>
+  <PARAM id="Envelope 2 Pluck Off Level" value="1.0"/>
+  <PARAM id="Envelope 2 Pluck Off Width" value="0.1000000014901161"/>
+  <PARAM id="Envelope 3 Repeat Type" value="0.0"/>
+  <PARAM id="Envelope 3 Level" value="1.0"/>
+  <PARAM id="Envelope 3 Attack" value="0.0"/>
+  <PARAM id="Envelope 3 Attack Slope" value="0.0"/>
+  <PARAM id="Envelope 3 Decay" value="0.305968314409256"/>
+  <PARAM id="Envelope 3 Decay Slope" value="0.0"/>
+  <PARAM id="Envelope 3 Sustain" value="0.95"/>
+  <PARAM id="Envelope 3 Release" value="0.01038780808448792"/>
+  <PARAM id="Envelope 3 Release Slope" value="0.0"/>
+  <PARAM id="Envelope 3 Pluck Off Level" value="1.0"/>
+  <PARAM id="Envelope 3 Pluck Off Width" value="0.1000000014901161"/>
+  <PARAM id="Envelope 4 Repeat Type" value="0.0"/>
+  <PARAM id="Envelope 4 Level" value="1.0"/>
+  <PARAM id="Envelope 4 Attack" value="0.0"/>
+  <PARAM id="Envelope 4 Attack Slope" value="0.0"/>
+  <PARAM id="Envelope 4 Decay" value="0.3060927987098694"/>
+  <PARAM id="Envelope 4 Decay Slope" value="0.0"/>
+  <PARAM id="Envelope 4 Sustain" value="0.95"/>
+  <PARAM id="Envelope 4 Release" value="0.009260543622076511"/>
+  <PARAM id="Envelope 4 Release Slope" value="0.0"/>
+  <PARAM id="Envelope 4 Pluck Off Level" value="1.0"/>
+  <PARAM id="Envelope 4 Pluck Off Width" value="0.1000000014901161"/>
+  <PARAM id="Envelope 5 Repeat Type" value="0.0"/>
+  <PARAM id="Envelope 5 Level" value="1.0"/>
+  <PARAM id="Envelope 5 Attack" value="0.0"/>
+  <PARAM id="Envelope 5 Attack Slope" value="0.0"/>
+  <PARAM id="Envelope 5 Decay" value="0.3060168027877808"/>
+  <PARAM id="Envelope 5 Decay Slope" value="0.0"/>
+  <PARAM id="Envelope 5 Sustain" value="0.95"/>
+  <PARAM id="Envelope 5 Release" value="0.006501624826341867"/>
+  <PARAM id="Envelope 5 Release Slope" value="0.0"/>
+  <PARAM id="Envelope 5 Pluck Off Level" value="1.0"/>
+  <PARAM id="Envelope 5 Pluck Off Width" value="0.1000000014901161"/>
+  <PARAM id="LFO 1 Polarity" value="0.0"/>
+  <PARAM id="LFO 1 Wave Shape" value="3.0"/>
+  <PARAM id="LFO 1 Level" value="1.0"/>
+  <PARAM id="LFO 1 Frequency" value="0.09999999403953552"/>
+  <PARAM id="LFO 1 Trigger" value="1.0"/>
+  <PARAM id="LFO 1 Fade" value="0.0"/>
+  <PARAM id="LFO 2 Polarity" value="0.0"/>
+  <PARAM id="LFO 2 Wave Shape" value="3.0"/>
+  <PARAM id="LFO 2 Level" value="1.0"/>
+  <PARAM id="LFO 2 Frequency" value="0.09999999403953552"/>
+  <PARAM id="LFO 2 Trigger" value="1.0"/>
+  <PARAM id="LFO 2 Fade" value="0.0"/>
+  <PARAM id="Input 1 to FX 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Input 1 to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Input 1 to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Input 2 to FX 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Input 2 to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Output to FX 1 Mixer Gain" value="0.0"/>
+  <PARAM id="Output to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Output to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Source 1 to Filter 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 1 to Filter 2 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 1 to FX 1 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 1 to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 1 to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Source 2 to Filter 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 2 to Filter 2 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 2 to FX 1 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 2 to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 2 to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Source 3 to Filter 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 3 to Filter 2 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 3 to FX 1 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 3 to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 3 to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Source 4 to Filter 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 4 to Filter 2 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 4 to FX 1 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 4 to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 4 to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Source 5 to Filter 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 5 to Filter 2 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 5 to FX 1 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 5 to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 5 to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Source 6 to Filter 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 6 to Filter 2 Mixer Gain" value="1.0"/>
+  <PARAM id="Source 6 to FX 1 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 6 to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Source 6 to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Ring Mod to Filter 1 Mixer Gain" value="1.0"/>
+  <PARAM id="Ring Mod to Filter 2 Mixer Gain" value="1.0"/>
+  <PARAM id="Ring Mod to FX 1 Mixer Gain" value="0.0"/>
+  <PARAM id="Ring Mod to FX 2 Mixer Gain" value="0.0"/>
+  <PARAM id="Ring Mod to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Effect 2 Enabled" value="0.0"/>
+  <PARAM id="Effect 4 Enabled" value="0.0"/>
+  <PARAM id="Effect 7 Enabled" value="0.0"/>
+  <PARAM id="Effect 5 Enabled" value="0.0"/>
+  <PARAM id="Effect 3 Enabled" value="0.0"/>
+  <PARAM id="Ring Mod Enabled" value="0.0"/>
+  <PARAM id="Filter Routing Type" value="0.0"/>
+  <PARAM id="Modulation Legacy Mode" value="0.0"/>
+  <PARAM id="Preset Level" value="0.6615158319473267"/>
+  <PARAM id="Source 4 Sampler Normalisation Gain" value="0.0"/>
+  <PARAM id="Source 5 Sampler Normalisation Gain" value="0.0"/>
+  <STRIKE0>
+    <CURVE_STATE/>
+  </STRIKE0>
+  <LIFT0>
+    <CURVE_STATE/>
+  </LIFT0>
+  <GLIDE0>
+    <CURVE_STATE>
+      <NODE x="-1.0" y="-1.0" coef="0.0"/>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="1.0" y="1.0"/>
+    </CURVE_STATE>
+  </GLIDE0>
+  <PRESS0>
+    <CURVE_STATE/>
+  </PRESS0>
+  <SLIDE0>
+    <CURVE_STATE>
+      <NODE x="-1.0" y="-1.0" coef="0.0"/>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="1.0" y="1.0"/>
+    </CURVE_STATE>
+  </SLIDE0>
+  <STRIKE1>
+    <CURVE_STATE/>
+  </STRIKE1>
+  <LIFT1>
+    <CURVE_STATE/>
+  </LIFT1>
+  <GLIDE1>
+    <CURVE_STATE>
+      <NODE x="-1.0" y="-1.0" coef="0.0"/>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="1.0" y="1.0"/>
+    </CURVE_STATE>
+  </GLIDE1>
+  <PRESS1>
+    <CURVE_STATE/>
+  </PRESS1>
+  <SLIDE1>
+    <CURVE_STATE>
+      <NODE x="-1.0" y="-1.0" coef="0.0"/>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="1.0" y="1.0"/>
+    </CURVE_STATE>
+  </SLIDE1>
+  <STRIKE2>
+    <CURVE_STATE/>
+  </STRIKE2>
+  <LIFT2>
+    <CURVE_STATE/>
+  </LIFT2>
+  <GLIDE2>
+    <CURVE_STATE>
+      <NODE x="-1.0" y="-1.0" coef="0.0"/>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="1.0" y="1.0"/>
+    </CURVE_STATE>
+  </GLIDE2>
+  <PRESS2>
+    <CURVE_STATE/>
+  </PRESS2>
+  <SLIDE2>
+    <CURVE_STATE>
+      <NODE x="-1.0" y="-1.0" coef="0.0"/>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="1.0" y="1.0"/>
+    </CURVE_STATE>
+  </SLIDE2>
+  <STRIKE3>
+    <CURVE_STATE/>
+  </STRIKE3>
+  <LIFT3>
+    <CURVE_STATE/>
+  </LIFT3>
+  <GLIDE3>
+    <CURVE_STATE>
+      <NODE x="-1.0" y="-1.0" coef="0.0"/>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="1.0" y="1.0"/>
+    </CURVE_STATE>
+  </GLIDE3>
+  <PRESS3>
+    <CURVE_STATE/>
+  </PRESS3>
+  <SLIDE3>
+    <CURVE_STATE>
+      <NODE x="-1.0" y="-1.0" coef="0.0"/>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="1.0" y="1.0"/>
+    </CURVE_STATE>
+  </SLIDE3>
+  <KEYTRACKING1 mode="0">
+    <NODE pitch="0.0" amount="0.0"/>
+    <NODE pitch="1.0" amount="1.0"/>
+  </KEYTRACKING1>
+  <SAMPLER>
+    <MODULE0>
+      <INSTRUMENT uuid="a11ce000-0000-4000-8000-000000000004" name="Made-up set 4"/>
+    </MODULE0>
+    <MODULE1>
+      <INSTRUMENT uuid="a11ce000-0000-4000-8000-000000000004" name="Made-up set 4"/>
+    </MODULE1>
+    <MODULE2>
+      <INSTRUMENT uuid="a11ce000-0000-4000-8000-000000000002" name="Made-up set 2"/>
+    </MODULE2>
+    <MODULE3>
+      <INSTRUMENT uuid="a11ce000-0000-4000-8000-000000000004" name="Made-up set 4"/>
+    </MODULE3>
+    <MODULE4>
+      <INSTRUMENT uuid="a11ce000-0000-4000-8000-000000000001" name="Made-up set 1"/>
+    </MODULE4>
+    <MODULE5>
+      <INSTRUMENT uuid="a11ce000-0000-4000-8000-000000000004" name="Made-up set 4"/>
+    </MODULE5>
+  </SAMPLER>
+  <WAVETABlE>
+    <SLOT0 id="sawtooth" name=""/>
+    <SLOT1 id="sine" name=""/>
+    <SLOT2 id="sine" name=""/>
+    <SLOT3 id="sine" name=""/>
+    <SLOT4 id="sine" name=""/>
+    <SLOT5 id="sine" name=""/>
+  </WAVETABlE>
+  <PARAM id="Source 1 Wavetable Detune" value="0.1"/>
+  <PARAM id="Source 1 Wavetable Symmetry" value="0.0"/>
+  <PARAM id="Source 1 Wavetable Morph" value="1.0"/>
+  <PARAM id="Source 2 Wavetable Detune" value="0.1000000014901161"/>
+  <PARAM id="Source 2 Wavetable Symmetry" value="0.0"/>
+  <PARAM id="Source 2 Wavetable Morph" value="1.0"/>
+  <PARAM id="Source 6 Noise Density" value="1.0"/>
+  <PARAM id="Source 2 Filter Enabled" value="0.0"/>
+  <PARAM id="Source 3 Filter Enabled" value="0.0"/>
+  <PARAM id="LFO 3 Frequency" value="0.09992935508489609"/>
+  <PARAM id="LFO 3 Wave Shape" value="3.0"/>
+  <PARAM id="LFO 4 Frequency" value="0.1001341938972473"/>
+  <PARAM id="LFO 4 Wave Shape" value="3.0"/>
+  <PARAM id="LFO 5 Frequency" value="0.100154921412468"/>
+  <PARAM id="LFO 5 Wave Shape" value="3.0"/>
+  <MacroDescriptions>
+    <MacroDescription:0 Value="Macro 1"/>
+    <MacroDescription:1 Value="Macro 2"/>
+    <MacroDescription:2 Value="Macro 3"/>
+    <MacroDescription:3 Value="Macro X"/>
+    <MacroDescription:4 Value="Macro Y"/>
+  </MacroDescriptions>
+  <PARAM id="Effect 1 Enabled" value="0.0"/>
+  <PARAM id="Effect 11 Enabled" value="0.0"/>
+  <PARAM id="Effect 12 Enabled" value="0.0"/>
+  <PARAM id="LFO 3 Level" value="1.0"/>
+  <PARAM id="LFO 3 Polarity" value="0.0"/>
+  <PARAM id="LFO 4 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="LFO 4 Level" value="1.0"/>
+  <PARAM id="Source 1 Wavetable Stereo Spread" value="0.0"/>
+  <PARAM id="Source 1 Wavetable Unison" value="0.5"/>
+  <PARAM id="Source 2 Wavetable Stereo Spread" value="0.0"/>
+  <PARAM id="Source 2 Wavetable Unison" value="0.0"/>
+  <PARAM id="Math 1 Quantise Resolution" value="0.0"/>
+  <PARAM id="Math 2 Quantise Resolution" value="0.0"/>
+  <PARAM id="Math 3 Quantise Resolution" value="0.0"/>
+  <PARAM id="Math 4 Quantise Resolution" value="0.0"/>
+  <PARAM id="Filter 1 Keytracking" value="0.0"/>
+  <PARAM id="Filter 2 Keytracking" value="0.0"/>
+  <PARAM id="Source 1 Filter Keytracking" value="0.0"/>
+  <PARAM id="Source 2 Filter Keytracking" value="0.0"/>
+  <PARAM id="Source 3 Filter Keytracking" value="0.0"/>
+  <PARAM id="Source 4 Filter Keytracking" value="0.0"/>
+  <PARAM id="Source 5 Filter Keytracking" value="0.0"/>
+  <PARAM id="Source 6 Filter Keytracking" value="0.0"/>
+  <EFFECT_CHAIN>
+    <EFFECT_SLOT0 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT1 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT2 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT3 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT4 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT5 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT6 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT7 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT8 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT9 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT10 uuid="" categoryId="0" modified="0"/>
+    <EFFECT_SLOT11 uuid="" categoryId="0" modified="0"/>
+  </EFFECT_CHAIN>
+  <PARAM id="Slide Absolute To Relative Mode Enabled" value="1.0"/>
+  <PARAM id="Transpose" value="0.0"/>
+  <PARAM id="Fine Tune" value="0.0"/>
+  <PARAM id="Effect Modulation Mode" value="0.0"/>
+  <PARAM id="Voice Mode" value="0.0"/>
+  <PARAM id="Voice Count" value="16.0"/>
+  <PARAM id="Portamento Duration" value="0.0"/>
+  <PARAM id="Portamento Sync" value="0.0"/>
+  <PARAM id="Effect Routing Type" value="0.0"/>
+  <PARAM id="Effect Routing Feedback" value="0.0"/>
+  <PARAM id="Effect 6 Enabled" value="0.0"/>
+  <PARAM id="Effect 8 Enabled" value="0.0"/>
+  <PARAM id="Effect 9 Enabled" value="0.0"/>
+  <PARAM id="Effect 10 Enabled" value="0.0"/>
+  <PARAM id="Filter 1 Drive" value="0.0"/>
+  <PARAM id="Filter 1 Waveshaper Bias" value="0.0"/>
+  <PARAM id="Filter 1 Waveshaper Level" value="1.0"/>
+  <PARAM id="Filter 1 Tone Enabled" value="0.0"/>
+  <PARAM id="Filter 1 Tone Post Mode Enabled" value="0.0"/>
+  <PARAM id="Filter 1 Tone HPF" value="0.0"/>
+  <PARAM id="Filter 1 Tone LPF" value="1.0"/>
+  <PARAM id="Filter 2 Drive" value="0.0"/>
+  <PARAM id="Filter 2 Waveshaper Bias" value="0.0"/>
+  <PARAM id="Filter 2 Waveshaper Level" value="1.0"/>
+  <PARAM id="Filter 2 Tone Enabled" value="0.0"/>
+  <PARAM id="Filter 2 Tone Post Mode Enabled" value="0.0"/>
+  <PARAM id="Filter 2 Tone HPF" value="0.0"/>
+  <PARAM id="Filter 2 Tone LPF" value="1.0"/>
+  <PARAM id="Source 1 Filter Enabled" value="0.0"/>
+  <PARAM id="Source 1 Filter Type" value="0.0"/>
+  <PARAM id="Source 1 Filter Cutoff" value="0.5973366498947144"/>
+  <PARAM id="Source 1 Filter Resonance" value="0.1000000014901161"/>
+  <PARAM id="Source 1 Filter Drive" value="0.0"/>
+  <PARAM id="Source 1 Filter Comb Delay" value="0.5"/>
+  <PARAM id="Source 1 Filter Comb Mix" value="0.0"/>
+  <PARAM id="Source 1 Filter Comb Feedback" value="0.0"/>
+  <PARAM id="Source 1 Filter Waveshaper Bias" value="0.0"/>
+  <PARAM id="Source 1 Filter Waveshaper Level" value="1.0"/>
+  <PARAM id="Source 1 Filter Tone Enabled" value="0.0"/>
+  <PARAM id="Source 1 Filter Tone Post Mode Enabled" value="0.0"/>
+  <PARAM id="Source 1 Filter Tone HPF" value="0.0"/>
+  <PARAM id="Source 1 Filter Tone LPF" value="1.0"/>
+  <PARAM id="Source 2 Filter Type" value="0.0"/>
+  <PARAM id="Source 2 Filter Cutoff" value="0.5990766882896423"/>
+  <PARAM id="Source 2 Filter Resonance" value="0.1000000014901161"/>
+  <PARAM id="Source 2 Filter Drive" value="0.0"/>
+  <PARAM id="Source 2 Filter Comb Delay" value="0.5"/>
+  <PARAM id="Source 2 Filter Comb Mix" value="0.0"/>
+  <PARAM id="Source 2 Filter Comb Feedback" value="0.0"/>
+  <PARAM id="Source 2 Filter Waveshaper Bias" value="0.0"/>
+  <PARAM id="Source 2 Filter Waveshaper Level" value="1.0"/>
+  <PARAM id="Source 2 Filter Tone Enabled" value="0.0"/>
+  <PARAM id="Source 2 Filter Tone Post Mode Enabled" value="0.0"/>
+  <PARAM id="Source 2 Filter Tone HPF" value="0.0"/>
+  <PARAM id="Source 2 Filter Tone LPF" value="1.0"/>
+  <PARAM id="Source 3 Filter Type" value="0.0"/>
+  <PARAM id="Source 3 Filter Cutoff" value="0.5988991260528564"/>
+  <PARAM id="Source 3 Filter Resonance" value="0.1000000014901161"/>
+  <PARAM id="Source 3 Filter Drive" value="0.0"/>
+  <PARAM id="Source 3 Filter Comb Delay" value="0.5"/>
+  <PARAM id="Source 3 Filter Comb Mix" value="0.0"/>
+  <PARAM id="Source 3 Filter Comb Feedback" value="0.0"/>
+  <PARAM id="Source 3 Filter Waveshaper Bias" value="0.0"/>
+  <PARAM id="Source 3 Filter Waveshaper Level" value="1.0"/>
+  <PARAM id="Source 3 Filter Tone Enabled" value="0.0"/>
+  <PARAM id="Source 3 Filter Tone Post Mode Enabled" value="0.0"/>
+  <PARAM id="Source 3 Filter Tone HPF" value="0.0"/>
+  <PARAM id="Source 3 Filter Tone LPF" value="1.0"/>
+  <PARAM id="Source 4 Filter Drive" value="0.0"/>
+  <PARAM id="Source 4 Filter Waveshaper Bias" value="0.0"/>
+  <PARAM id="Source 4 Filter Waveshaper Level" value="1.0"/>
+  <PARAM id="Source 4 Filter Tone Enabled" value="0.0"/>
+  <PARAM id="Source 4 Filter Tone Post Mode Enabled" value="0.0"/>
+  <PARAM id="Source 4 Filter Tone HPF" value="0.0"/>
+  <PARAM id="Source 4 Filter Tone LPF" value="1.0"/>
+  <PARAM id="Source 5 Filter Drive" value="0.0"/>
+  <PARAM id="Source 5 Filter Waveshaper Bias" value="0.0"/>
+  <PARAM id="Source 5 Filter Waveshaper Level" value="1.0"/>
+  <PARAM id="Source 5 Filter Tone Enabled" value="0.0"/>
+  <PARAM id="Source 5 Filter Tone Post Mode Enabled" value="0.0"/>
+  <PARAM id="Source 5 Filter Tone HPF" value="0.0"/>
+  <PARAM id="Source 5 Filter Tone LPF" value="1.0"/>
+  <PARAM id="Source 6 Filter Drive" value="0.0"/>
+  <PARAM id="Source 6 Filter Waveshaper Bias" value="0.0"/>
+  <PARAM id="Source 6 Filter Waveshaper Level" value="1.0"/>
+  <PARAM id="Source 6 Filter Tone Enabled" value="0.0"/>
+  <PARAM id="Source 6 Filter Tone Post Mode Enabled" value="0.0"/>
+  <PARAM id="Source 6 Filter Tone HPF" value="0.0"/>
+  <PARAM id="Source 6 Filter Tone LPF" value="1.0"/>
+  <PARAM id="Input 2 to Dry Mixer Gain" value="0.0"/>
+  <PARAM id="Source 1 Mute" value="0.0"/>
+  <PARAM id="Source 1 Solo" value="0.0"/>
+  <PARAM id="Source 1 Pitch Keytracking Enabled" value="1.0"/>
+  <PARAM id="Source 1 Wavetable Position" value="0.0"/>
+  <PARAM id="Source 1 FM Modulator 1" value="0.0"/>
+  <PARAM id="Source 1 FM Source Amount 1" value="0.0"/>
+  <PARAM id="Source 1 FM Modulator 2" value="0.0"/>
+  <PARAM id="Source 1 FM Source Amount 2" value="0.0"/>
+  <PARAM id="Source 1 Ring Mod Source" value="0.0"/>
+  <PARAM id="Source 1 Ring Mod Amount" value="0.0"/>
+  <PARAM id="Source 2 Mute" value="0.0"/>
+  <PARAM id="Source 2 Solo" value="0.0"/>
+  <PARAM id="Source 2 Pitch Keytracking Enabled" value="1.0"/>
+  <PARAM id="Source 2 Wavetable Position" value="0.0"/>
+  <PARAM id="Source 2 FM Modulator 1" value="0.0"/>
+  <PARAM id="Source 2 FM Source Amount 1" value="0.0"/>
+  <PARAM id="Source 2 FM Modulator 2" value="0.0"/>
+  <PARAM id="Source 2 FM Source Amount 2" value="0.0"/>
+  <PARAM id="Source 2 Ring Mod Source" value="0.0"/>
+  <PARAM id="Source 2 Ring Mod Amount" value="0.0"/>
+  <PARAM id="Source 3 Mute" value="0.0"/>
+  <PARAM id="Source 3 Solo" value="0.0"/>
+  <PARAM id="Source 3 Pitch Keytracking Enabled" value="1.0"/>
+  <PARAM id="Source 3 Granular BPM Sync Enabled" value="0.0"/>
+  <PARAM id="Source 3 Granular Rate" value="0.1515151560306549"/>
+  <PARAM id="Source 3 Granular Position" value="0.0"/>
+  <PARAM id="Source 3 Granular Grain Size" value="0.4968553781509399"/>
+  <PARAM id="Source 3 Granular Grain Tilt" value="0.0"/>
+  <PARAM id="Source 3 Granular Grain Shape" value="0.5"/>
+  <PARAM id="Source 3 Granular Pitch Random Depth" value="0.00416666641831398"/>
+  <PARAM id="Source 3 Granular Start Position Random Depth" value="0.1000000014901161"/>
+  <PARAM id="Source 3 Granular Stereo Width" value="1.0"/>
+  <PARAM id="Source 3 Granular Sampler Index" value="0.5"/>
+  <PARAM id="Source 3 Granular Note or Index" value="0.0"/>
+  <PARAM id="Source 3 Granular Update Grain Pitch" value="0.0"/>
+  <PARAM id="Source 3 Granular Scan Rate" value="0.5"/>
+  <PARAM id="Source 3 Granular Grain Direction" value="0.5"/>
+  <PARAM id="Source 4 Mute" value="0.0"/>
+  <PARAM id="Source 4 Solo" value="0.0"/>
+  <PARAM id="Source 4 Pitch Keytracking Enabled" value="1.0"/>
+  <PARAM id="Source 4 Sampler Start Offset" value="0.0"/>
+  <PARAM id="Source 5 Mute" value="0.0"/>
+  <PARAM id="Source 5 Solo" value="0.0"/>
+  <PARAM id="Source 5 Pitch Keytracking Enabled" value="1.0"/>
+  <PARAM id="Source 5 Sampler Start Offset" value="0.0"/>
+  <PARAM id="Source 6 Mute" value="0.0"/>
+  <PARAM id="Source 6 Solo" value="0.0"/>
+  <PARAM id="Source 6 Pan" value="0.0"/>
+  <PARAM id="Source 6 Coarse" value="0.0"/>
+  <PARAM id="Source 6 Fine" value="0.0"/>
+  <PARAM id="Source 6 Pitch Keytracking Enabled" value="1.0"/>
+  <PARAM id="Amp Envelope BPM Sync Enabled" value="0.0"/>
+  <PARAM id="Envelope 2 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="Envelope 3 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="Envelope 4 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="Envelope 5 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="LFO 1 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="LFO 2 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="LFO 3 Trigger" value="1.0"/>
+  <PARAM id="LFO 3 Fade" value="0.0"/>
+  <PARAM id="LFO 3 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="LFO 4 Polarity" value="0.0"/>
+  <PARAM id="LFO 4 Trigger" value="1.0"/>
+  <PARAM id="LFO 4 Fade" value="0.0"/>
+  <PARAM id="LFO 5 Polarity" value="0.0"/>
+  <PARAM id="LFO 5 Level" value="1.0"/>
+  <PARAM id="LFO 5 Trigger" value="1.0"/>
+  <PARAM id="LFO 5 Fade" value="0.0"/>
+  <PARAM id="LFO 5 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="Math 1 Mode" value="0.0"/>
+  <PARAM id="Math 1 Source 1 Amount" value="0.0"/>
+  <PARAM id="Math 1 Source 2 Amount" value="0.0"/>
+  <PARAM id="Math 1 Scale Factor" value="0.5"/>
+  <PARAM id="Math 1 Lag Amount" value="0.05000000074505806"/>
+  <PARAM id="Math 2 Mode" value="0.0"/>
+  <PARAM id="Math 2 Source 1 Amount" value="0.0"/>
+  <PARAM id="Math 2 Source 2 Amount" value="0.0"/>
+  <PARAM id="Math 2 Scale Factor" value="0.5"/>
+  <PARAM id="Math 2 Lag Amount" value="0.05000000074505806"/>
+  <PARAM id="Math 3 Mode" value="0.0"/>
+  <PARAM id="Math 3 Source 1 Amount" value="0.0"/>
+  <PARAM id="Math 3 Source 2 Amount" value="0.0"/>
+  <PARAM id="Math 3 Scale Factor" value="0.5"/>
+  <PARAM id="Math 3 Lag Amount" value="0.05000000074505806"/>
+  <PARAM id="Math 4 Mode" value="0.0"/>
+  <PARAM id="Math 4 Source 1 Amount" value="0.0"/>
+  <PARAM id="Math 4 Source 2 Amount" value="0.0"/>
+  <PARAM id="Math 4 Scale Factor" value="0.5"/>
+  <PARAM id="Math 4 Lag Amount" value="0.05000000074505806"/>
+  <PARAM id="Multi-mod 1 Mode" value="2.0"/>
+  <PARAM id="Multi-mod 1 Trigger Enabled" value="0.0"/>
+  <PARAM id="Multi-mod 1 Release Enabled" value="0.0"/>
+  <PARAM id="Multi-mod 1 Level" value="1.0"/>
+  <PARAM id="Multi-mod 1 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="Multi-mod 1 Polarity" value="0.0"/>
+  <PARAM id="Multi-mod 1 Frequency" value="0.4999999701976776"/>
+  <PARAM id="Multi-mod 1 Loop Start Position" value="0.0"/>
+  <PARAM id="Multi-mod 1 Loop End Position" value="1.0"/>
+  <PARAM id="Multi-mod 1 Sustain Position" value="0.5"/>
+  <PARAM id="Multi-mod 2 Mode" value="2.0"/>
+  <PARAM id="Multi-mod 2 Trigger Enabled" value="0.0"/>
+  <PARAM id="Multi-mod 2 Release Enabled" value="0.0"/>
+  <PARAM id="Multi-mod 2 Level" value="1.0"/>
+  <PARAM id="Multi-mod 2 BPM Sync Enabled" value="0.0"/>
+  <PARAM id="Multi-mod 2 Polarity" value="0.0"/>
+  <PARAM id="Multi-mod 2 Frequency" value="0.4999999701976776"/>
+  <PARAM id="Multi-mod 2 Loop Start Position" value="0.0"/>
+  <PARAM id="Multi-mod 2 Loop End Position" value="1.0"/>
+  <PARAM id="Multi-mod 2 Sustain Position" value="0.5"/>
+  <PARAM id="Macro 1" value="0.0"/>
+  <PARAM id="Macro 2" value="0.0"/>
+  <PARAM id="Macro 3" value="0.0"/>
+  <PARAM id="Macro 4" value="0.0"/>
+  <PARAM id="Macro 5" value="0.0"/>
+  <PARAM id="Flip Flop 1" value="0.0"/>
+  <PARAM id="Randomise 1" value="0.0"/>
+  <PARAM id="Randomise 2" value="0.0"/>
+  <PARAM id="Randomise 3" value="0.0"/>
+  <PARAM id="Randomise 4" value="0.0"/>
+  <MM_INSTANCE1>
+    <CURVE_STATE>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="0.5" y="1.0" coef="0.0"/>
+      <NODE x="1.0" y="0.0"/>
+    </CURVE_STATE>
+  </MM_INSTANCE1>
+  <MM_INSTANCE2>
+    <CURVE_STATE>
+      <NODE x="0.0" y="0.0" coef="0.0"/>
+      <NODE x="0.5" y="1.0" coef="0.0"/>
+      <NODE x="1.0" y="0.0"/>
+    </CURVE_STATE>
+  </MM_INSTANCE2>
+  <MULTI_MOD>
+    <MM_INSTANCE1 uuid="a11ce000000040008000000000010001" modified="0"/>
+    <MM_INSTANCE2 uuid="a11ce000000040008000000000010001" modified="0"/>
+  </MULTI_MOD>
+  <PARAM id="Effects Bypass" value="0.0"/>
+</EQUATOR_PRESET>

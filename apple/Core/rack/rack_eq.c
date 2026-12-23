@@ -10,21 +10,24 @@
 /* ================================================================= Gain ====================================== */
 enum { G_WET, G_AMP, G_LIN, G_PAN, G_N };
 static const rk_ctl gain_ctl[G_N] = { WET,
-  { "Amp", RK_DB, RT_DBOO, -60, 20, 0, NULL },          /* LAW way: the manual says "up to 18 dB"; files go to 20 */
+  { "Amp", RK_DB, RT_AMP, RK_OFF_DB, 36, 0, NULL },
   { "AmpLin", RK_NUM, RT_LIN, 0, 1, 1, NULL },
   { "Pan", RK_PAN, RT_LIN, -100, 100, 0, NULL } };
 typedef struct { rk_ramp l, r; float tl, tr; } gain_st;
 RK_FITS(gain_st);
 static void gain_set(rk_place *p) {
   gain_st *s = RK_ST_OF(gain_st, p); double g = rk_lin(p->v[G_AMP]) * rk_clamp(p->v[G_LIN], 0, 1), pan = rk_clamp(p->v[G_PAN] / 100.0, -1, 1);
-  /* LAW pan: the side turned away from falls in a straight line, the other stays (as the synths' own pan does) */
+  /* pan: the side turned away from falls in a straight line, the other stays (rack-q8, statement 3) */
   s->tl = (float)(g * (pan > 0 ? 1 - pan : 1)); s->tr = (float)(g * (pan < 0 ? 1 + pan : 1));
 }
+/* the original's gain is not clean when loud (rack-q8, statement 4): u / 8 held to -1..1, then 8 (y - y^3); it bends a
+ * little from 0 dB on and folds back down past y = 0.577 */
+static inline float gain_bend(double u) { double y = rk_clamp(u / 8, -1, 1); return (float)(8 * (y - y * y * y)); }
 static void gain_start(rk_place *p) { gain_st *s = RK_ST_OF(gain_st, p); gain_set(p); s->l.now = s->tl; s->r.now = s->tr; }
 static void gain_run(rk_place *p, float *l, float *r, int n) {
   gain_st *s = RK_ST_OF(gain_st, p);
   rk_ramp_to(&s->l, s->tl, n); rk_ramp_to(&s->r, s->tr, n);
-  for (int i = 0; i < n; i++) { l[i] *= rk_ramp_next(&s->l); r[i] *= rk_ramp_next(&s->r); }
+  for (int i = 0; i < n; i++) { l[i] = gain_bend(rk_ramp_next(&s->l) * l[i]); r[i] = gain_bend(rk_ramp_next(&s->r) * r[i]); }
 }
 const rk_fx rk_fx_gain = { "Gain", "VAmpGainS", gain_ctl, G_N, gain_start, gain_set, gain_run, 0 };
 

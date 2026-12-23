@@ -1,0 +1,5 @@
+// What the audio thread of the synth's Audio Unit runs, in C, so that no Swift runs there.
+module SynthRender {
+  header "synth_au.h"
+  export *
+}
