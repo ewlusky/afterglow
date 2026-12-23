@@ -456,7 +456,9 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   memset(sv, 0, sizeof sv);
   sv[S_CONST] = 1; sv[S_PERF1] = s->macro[0]; sv[S_PERF2] = s->macro[1]; sv[S_PERF3] = s->macro[2]; sv[S_PERFX] = s->macro[3]; sv[S_PERFY] = s->macro[4];
   sv[S_MODENV] = (float)v->menv.y; sv[S_AMPENV] = (float)v->aenv.y;
-  sv[S_LFO] = L->out; sv[S_LFOSUB] = L->sub; sv[S_LFOBOTH] = 0.5f * (L->out + L->sub); sv[S_LFOGATE] = L->gate;
+  /* LAW source: Lfo+Sub is the two LFOs added, not their mean (lab take source "Lfo plusSub", 13.7 -> 1.0 dB; AR Pulse
+   * Modulator H's sub then swells on each turn as the original's does) */
+  sv[S_LFO] = L->out; sv[S_LFOSUB] = L->sub; sv[S_LFOBOTH] = L->out + L->sub; sv[S_LFOGATE] = L->gate;
   sv[S_RAMP] = v->ramp.y; { float r = 1 - v->ramp.y; sv[S_RAMPTRANS] = r * r * r; }      /* LAW ramp: RampTrans falls as (1 - u)^3 (group ramp, 500 and 2000 ms) */
   sv[S_STEPSEQ] = s->stepval;
   sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PLBEND] = s->ch[ch].bend;      /* LAW source: PlBend+ is the bend itself, -1..1, 0 at rest (source "PlBend plus") */
