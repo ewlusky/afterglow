@@ -632,6 +632,26 @@ int main(void) {
     }
     check(worst < 0.3, "glide: LinTime, Exp1, Exp2 between notes apart, none apart with Legato, and the strike's glide", "LAW glide modes", worst);
   }
+  /* the bend on channel 1 (lab `glide/master bend`, `tilt/key 100 bend`): key 72, the bend sent to +12 st at 0.5 s;
+   * 20 ms on, the pitch stands 12 e^(-18.5 / 6) st short (heard from the next block, reached a block on, then one pole
+   * of 6 ms). And with the filter's Key at 100 %, key 60 bent up 12 st passes its first overtone as key 72 does */
+  {
+    static float l[RATE], r[RATE]; double got, want, a[2]; trio *t; const char *xml = preset("");
+    t = trio_new(RATE);
+    if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the bend preset did not load\n"); exit(1); }
+    trio_note_on(t, 1, 72, 1); trio_render(t, l, r, RATE / 2); trio_bend(t, 0, 0.25); trio_render(t, l + RATE / 2, r + RATE / 2, RATE / 2); trio_free(t);
+    got = 12 * log2(freq(l, 0.52, 0.004) / LAW_C4_HZ) + 60; want = 84 - 12 * exp(-0.0185 / 0.006);
+    check(fabs(got - want) < 0.2, "a bend on channel 1 moves along one pole of 6 ms", "LAW bend on channel 1", got - want);
+    xml = preset("Filt1Pwr=on;Filt1Key=100 %;Filt1Scale=+0.0000 st");
+    for (int c = 0; c < 2; c++) {
+      t = trio_new(RATE);
+      if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the bend preset did not load\n"); exit(1); }
+      if (!c) trio_bend(t, 0, 0.25);
+      trio_render(t, l, r, RATE / 10); trio_note_on(t, 1, c ? 72 : 60, 1); trio_render(t, l, r, RATE / 2); trio_free(t);
+      a[c] = part(l, 523.2511306, 0.4, 40);
+    }
+    check(fabs(db(a[0], a[1])) < 0.1, "the filter's Key follows the bend on channel 1 as it does the key", "LAW bend on channel 1", db(a[0], a[1]));
+  }
   /* other rates play the same note */
   {
     trio *t = trio_new(48000); const char *xml = preset(""); static float l[48000], r[48000]; double re = 0, im = 0;

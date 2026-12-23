@@ -60,6 +60,12 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 #define LAW_C4 261.6255653      /* LAW pitch (measured, statement 9): key 60 at Tune 440 */
 #define LAW_OUT 0.1015f         /* LAW level (measured, statement 8): a saw at Out 100 %, Amp 0 dB, Level 0 dB swings this far */
 #define LAW_BEND 48.0           /* LAW bend (measured, statement 41): a bend on channel 1 at full throw, in semitones */
+/* LAW bend on channel 1 (lab `glide/master bend`, a jump of 48 st back to the middle followed through its periods): it
+ * moves to where it is sent along one pole of 6 ms, once a block (4.19 -> 1.76 dB; 5 and 7 ms are worse), and the
+ * filters' Key follows it as it does the key (`tilt/key 100 bend` 14.6 -> 1.3 dB). Whether an oscillator's Key does
+ * too is not measured: here the bend moves every oscillator in full, as the lab heard at Key 100 %. The player takes
+ * it at the start of its buffer (trio_render) */
+#define LAW_MBEND_TAU 0.006
 /* LAW fm (statement 14, measured on `fm/Osc1 FM2 N ratio 2`, `ratio 7`, `ratio half` and `keys` by fitting the index
  * of a model of two bent sines to each take's harmonics): the modulator's plain wave times a swing in hertz is added to
  * the frequency, through zero and backwards. The swing is the same on every key (so a low note is moved far more than a
@@ -202,7 +208,7 @@ struct trio {
   int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
   tr_chan ch[16]; float macro[5], wheel, breath, expr;
   tr_voice v[TR_MAXV];
-  unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel;   /* phase: frames into a block of blen; nheld: keys down */
+  unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel; double mbend;   /* mbend: the bend on channel 1 as it has moved */   /* phase: frames into a block of blen; nheld: keys down */
   struct { int ch, key; float strike; unsigned order; } hk[TR_KEYS]; int nhk; unsigned keyclock;   /* every key down */
   long song;                                        /* frames since the load: the song's clock ticks on it */
   int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
@@ -559,7 +565,7 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
   static const int SCALE[3] = { P_Osc1Scale, P_Osc2Scale, P_Osc3Scale }, KEY[3] = { P_Osc1Key, P_Osc2Key, P_Osc3Key }, BEAT[3] = { P_Osc1Beat, P_Osc2Beat, P_Osc3Beat };
   static const int WAVE[3] = { P_Osc1Wave, P_Osc2Wave, P_Osc3Wave }, BLEND[3] = { P_Osc1Blend, P_Osc2Blend, P_Osc3Blend }, MIX[3] = { P_Osc1Mix, P_Osc2Mix, P_Osc3Mix };
   static const int RINGP[3] = { P_Osc1x2, P_Osc2x3, P_Osc3x1 };
-  double pitch = V[P_OscPitch] + V[P_OscFine] + LAW_BEND * t->ch[0].bend, tune = V[P_Tune] / 440 * LAW_C4;
+  double pitch = V[P_OscPitch] + V[P_OscFine] + LAW_BEND * t->mbend, tune = V[P_Tune] / 440 * LAW_C4;
   for (int k = 0; k < 3; k++) {
     /* LAW pitch (statements 9 and 10): master pitch, the oscillator's own scale, Key % of the way from key 60, then the beat in hertz */
     double st = pitch + V[SCALE[k]] + V[KEY[k]] * (v->keynow - 60), f = tune * pow(2, st / 12) + V[BEAT[k]], inc, b = tr_clamp(V[BLEND[k]], 0, 1), lv;
@@ -598,9 +604,10 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     { double lv = tr_clamp(V[P_AnalogNoise], 0, 1) / 2; v->dm = t->dirt_on ? lv * lv * lv : 0; }
     for (int p = 0; p < 2; p++) {
       /* LAW cutoff (statement 24, measured on `filter/KIND L4 cutoff N`): 261.63 Hz times the filter's Scale, raised by
-       * Key % of (key - 60) semitones; with Link on also by VCF 1+2 and the two envelopes times their depths */
+       * Key % of (key - 60) semitones, the bend on channel 1 counted in the key; with Link on also by VCF 1+2 and the
+       * two envelopes times their depths */
       int q = p ? 1 : 0;
-      double st = V[q ? P_Filt2Scale : P_Filt1Scale] + V[q ? P_Filt2Key : P_Filt1Key] * (v->keynow - 60);
+      double st = V[q ? P_Filt2Scale : P_Filt1Scale] + V[q ? P_Filt2Key : P_Filt1Key] * (v->keynow + LAW_BEND * t->mbend - 60);
       if (V[q ? P_Filt2Link : P_Filt1Link] != 0) st += V[P_FiltCutoff] + V[P_FiltEnv1] * v->sv[S_ENV1] + V[P_FiltEnv2] * v->sv[S_ENV2];
       v->fon[p] = V[q ? P_Filt2Pwr : P_Filt1Pwr] != 0;
       if (v->fon[p]) tr_filt_set(&v->filt[p], (int)V[q ? P_Filt2Mode : P_Filt1Mode], LAW_C4 * pow(2, st / 12), V[q ? P_Filt2Res : P_Filt1Res], V[q ? P_Filt2Drive : P_Filt1Drive], osr);
@@ -914,6 +921,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
       t->phase = 0;
     }
     dt = t->blen / t->rate;
+    t->mbend += (t->ch[0].bend - t->mbend) * (1 - exp(-dt / LAW_MBEND_TAU));
     for (int i = 0; i < TR_MAXV; i++) voice_dice_block(&t->v[i], dt);
     /* voice 1's LFOs run while it is silent too (statement 9) */
     if (!t->v[0].active) { memcpy(t->v[0].val, t->nat0, sizeof t->v[0].val); lfo_look(t, &t->v[0], dt); }
