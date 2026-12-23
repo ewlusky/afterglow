@@ -139,6 +139,33 @@ int main(void)
   agp_set.scale = 7; { int w[] = { 60, 63, 67 }; want_chord(60, 100, w, 3, "PENTA MIN: C gets C minor (from the minor scale)"); }
   agp_set.scale = 8; { int w[] = { 66, 70, 73 }; want_chord(66, 100, w, 3, "BLUES: its F# is not of C minor: a major triad"); }
   agp_set.scale = 9; { int w[] = { 62, 66, 69 }; want_chord(62, 100, w, 3, "CHROMATIC: every note a major triad"); }
+  agp_set.scale = 10; { int w[] = { 62, 66, 69 }; want_chord(62, 100, w, 3, "LYDIAN: D gets D major (II)"); }
+  agp_set.scale = 11; { int w[] = { 60, 63, 66 }; want_chord(60, 100, w, 3, "LOCRIAN: C gets C diminished"); }
+  agp_set.scale = 12; { int w[] = { 62, 66, 70 }; want_chord(62, 100, w, 3, "WHOLE TONE: D gets D augmented"); }
+  agp_set.scale = 13; { int w[] = { 65, 69, 72 }; want_chord(65, 100, w, 3, "PENTA NEUT: F gets F major (from the dorian scale)"); }
+  agp_set.scale = 14; { int w[] = { 71, 74, 77 }; want_chord(71, 100, w, 3, "ARABIC A: its eighth note, B, gets B diminished"); }
+  agp_set.scale = 16; { int w[] = { 60, 64, 67 }; want_chord(60, 100, w, 3, "JAPANESE: C gets C major (from the lydian scale)"); }
+  agp_set.scale = 18; { int w[] = { 61, 65, 68 }; want_chord(61, 100, w, 3, "SPANISH 8: C# gets C# major (from the locrian scale)"); }
+  /* a chord of the key is made of the key's notes: every scale that stacks its own, every degree, up to the eleventh */
+  { static const uint8_t OWN[] = { 0, 1, 2, 3, 4, 5, 10, 11, 12, 14, 15 }; int chords = 0, foreign = 0, down = 0;
+    for (unsigned i = 0; i < sizeof OWN; i++) for (int cx = AGC_FIFTH; cx <= AGC_ELEVENTH; cx++) for (int k = 0; k < 12; k++) {
+      agp_set.scale = OWN[i]; agp_set.key = k; agp_set.ch[0].cplx = cx;
+      for (int d = 0; d < 7; d++) {
+        int32_t r; uint32_t iv; int n = agp_degree_chord(0, d, &r, &iv), last = -1;
+        if (!n) continue;
+        chords++;
+        for (int j = 0; j < n; j++) { int v = (int)(iv >> (5 * j) & 31u); if (!agp_in_scale(60 + r + v)) foreign++; if (v <= last) down++; last = v; }
+      }
+    }
+    snprintf(m, sizeof m, "SMART: %d chords in 11 scales and 12 keys, %d notes out of the key, %d out of order", chords, foreign, down);
+    check(chords == (11 * 7 - 1) * 5 * 12 && !foreign && !down, m); }
+  /* the menu: every scale once, a step at a time from one end to the other and no further */
+  { int seen = 0, s = AGP_SCALE_MENU[0], ok = agp_scale_step(s, -1) == s;
+    for (int i = 0; i < AGP_SCALES; i++) { seen |= 1 << s; ok &= s == AGP_SCALE_MENU[i]; s = agp_scale_step(s, 1); }
+    check(ok && s == AGP_CHROMATIC && seen == (1 << AGP_SCALES) - 1, "the scales in a menu's order: each once, CHROMATIC last, stopping at the ends"); }
+  { int32_t nt; uint32_t iv; agp_set.key = 0; agp_set.scale = 12;
+    check(agp_scr_chord(0, 5, 2, &nt, &iv) == 3 && agp_scr_chord(0, 6, 2, &nt, &iv) == 0, "WHOLE TONE has six chords: a seventh column plays nothing"); }
+  agp_set.ch[0].cplx = AGC_TRIAD;
   agp_set.scale = 0; agp_set.key = 2;
   { int w[] = { 64, 67, 71 }; want_chord(64, 100, w, 3, "D MAJOR: E gets E minor (ii)"); }
   { int w[] = { 73, 76, 79 }; want_chord(73, 100, w, 3, "D MAJOR: C# gets C# diminished (vii)"); }
