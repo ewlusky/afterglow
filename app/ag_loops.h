@@ -447,7 +447,18 @@ static void take_finalize(int t, int bars)
   if (rec_nx >= 0 && tp_run) { int n = rec_nx; rec_nx = -1; lp_rec(n); }   /* (the take handed over begins here) */
 #endif
 }
+#ifdef AG_LOOP_SLOTS
+static void dub_close_(int t, int code);
+static void dub_close(int t, int code)               /* (native) a layer that closes for any reason hands over too:
+                                                        a take asked for begins where it closes */
+{
+  dub_close_(t, code);
+  if (rec_nx >= 0 && rec_t < 0 && tp_run) { int n = rec_nx; rec_nx = -1; lp_rec(n); }
+}
+static void dub_close_(int t, int code)
+#else
 static void dub_close(int t, int code)               /* a layer laid over a loop closes (REC, or out of room) */
+#endif
 {
   ltrack *k = &LK[t];
   lay_release(t);

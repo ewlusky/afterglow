@@ -683,7 +683,15 @@ int main(void)
           "on the line: track 2's layer kept (%d layers), track 1's begins (st %d, beat %d)", agp_st.lp_layers[1], agp_st.lp_st[0], agp_st.tp_beat);
     agp_post(PE_REC, 2, 0); blocks(1); agp_post(PE_REC, 2, 0); blocks(1);
     CHECK(agp_st.lp_next == -1 && agp_st.lp_st[0] == AGL_DUB, "asked twice: not handed over after all");
-    agp_post(PE_REC, 0, 0); blocks(2);
+    /* handed over, then the layer closed by its own REC before the line: the other track's take begins right there */
+    while (agp_st.tp_beat == 1) block();
+    agp_post(PE_REC, 1, 0); blocks(1);
+    int nx = agp_st.lp_next;
+    agp_post(PE_REC, 0, 0); blocks(1);
+    CHECK(nx == 1 && agp_st.lp_st[0] == AGL_PLAY && agp_st.lp_st[1] == AGL_DUB && agp_st.lp_rec == 1 && agp_st.lp_next == -1,
+          "handed over, then REC for the layer's own track: it closes and the other's begins at once (st %d %d, next %d)", agp_st.lp_st[0], agp_st.lp_st[1], agp_st.lp_next);
+    agp_post(PE_REC, 1, 0); blocks(2);
+    CHECK(agp_st.lp_rec == -1 && agp_st.lp_next == -1, "and nothing left waiting once that closes");
     /* every loop goes: every slot's, and the memory with them */
     agp_post(PE_CLEAR, 0, 0); blocks(1);
     CHECK(agp_st.lp_sbars[0][0] == 0 && agp_st.lp_sbars[0][1] == 2 && agp_st.lp_m == 1 && agp_st.lp_any, "CLEAR: the slot that plays goes, slot 2 stays, M too");
