@@ -1,7 +1,8 @@
 /* rack_dyn.c - RACK's level kinds: Comp Chan, Comp Bus, Comp VCA, NoiseGate and EnvShaper.
- * The three compressors are one published design with different numbers: the level in dB, a curve that says how much
- * to take away, and that amount smoothed with one time on the way in and another on the way back (D. Giannoulis,
- * M. Massberg and J. Reiss, "Digital Dynamic Range Compressor Design", JAES 2012).
+ * Comp Chan, Comp Bus and EnvShaper are as the lab's code reader read them (rack-q4, rack-q6). Comp VCA is still the
+ * published design the three began as: the level in dB, a curve that says how much to take away, and that amount
+ * smoothed with one time on the way in and another on the way back (D. Giannoulis, M. Massberg and J. Reiss, "Digital
+ * Dynamic Range Compressor Design", JAES 2012).
  * Measured so far (one made-up preset each, 22 Dec 2026, a sine that swells or jumps): Comp Bus at Threshold -6,
  * Ratio 4 takes two thirds of every dB over -22.5 dB peak; Comp Chan at Input 17, Ratio 4 lifts by 19.8 dB and gives
  * 0.29 dB for each dB over -11.4 dB peak at its output; Comp VCA at -20 dB, 4:1 holds a -8 dB peak sine 7.9 dB down and
@@ -328,27 +329,54 @@ static void gate_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_noisegate = { "NoiseGate", "VNoiseGateS", noisegate_ctl, NG_N, gate_start, gate_set, gate_run, 0 };
 
 /* ================================================================= EnvShaper ================================= */
-/* The stroke and the ringing-on of each sound made stronger or weaker: a quick and a slow follower of the level, and
- * the gain goes by how far they are apart (the "transient designer" idea; P. Wolpert's SPL circuit is the known one).
- * Measured: at 50 / 50 / 50 the sound passes untouched. LAW: the times, the 12 dB at the ends, "Fast Sustain" as the
- * slow follower's speed (the manual calls it Signal Bias). */
+/* The stroke and the ringing-on of each sound made stronger or weaker. As the code reader read it (rack-q6,
+ * statements 10 and 11; all 11 takes at -68 dB or better in its model): one key for both sides, the left input; four
+ * followers of it, V0 and V1 quick (their difference is the stroke), V2 and V3 slow (the ringing-on). A time is
+ * t(v) = 2^(12 v - 9) s for a label v of 0..1, its share a frame 2 pi / (rate t), at most 1; h = 0.3 max(0, Attack - 0.5):
+ *   V0 rises 8 times label 0's share and falls label 0.755 + 0.015 h's; V1 rises 8 times label 0.58 + h's, falls as V0;
+ *   V2 rises label 0.2's and falls label 0.55 + 0.3 Fast's; V3 rises label 0.25's and falls label 0.45 + 0.3 Fast's.
+ *   V0 to V2 follow j = 1.5 |key|: their e jumps up to j, then goes the fall's share towards it, and V goes the rise's
+ *   share towards e. V3 follows j = min(|key|, 1): at each jump its fall's share starts at 0.05 of its own and grows
+ *   1.00001 times a frame (it holds first, then falls faster and faster). All four are held to 0..1, under 1e-5 they
+ *   are 0.
+ * a = max(0, V0 - V1) / V0 and b = max(0, V3 - V2) / V3; gain = ((1 + a (2 Attack - 1)) (1 + b / (1 + 1.5 a) (2 Sustain
+ * - 1)))^3, the same on both sides, so 50 / 50 leaves the sound as it is (Fast Sustain too, as we measured). The side
+ * chain (Sidechain on) is not wired in this rack: the left input keys it then too. */
 enum { ES_WET, ES_ATTACK, ES_SUSTAIN, ES_FAST, ES_SC, ES_N };
 static const rk_ctl envshaper_ctl[ES_N] = { WET, PCT("Attack", 50), PCT("Sustain", 50), PCT("Fast Sustain", 50), ONOFF("Sidechain", 0) };
-typedef struct { rk_env quick, slow; double att, sus; int still; } shaper_st;
+#ifndef ES_UNIT
+#define ES_UNIT 0.98387
+#endif
+typedef struct { double rise[4], fall[4], e[4], V[4], r3, att, sus; } shaper_st;
 RK_FITS(shaper_st);
+static double es_share(double v, double rate) { double t = rk_pow2(12.0 * v - 9.0), k = 2.0 * RK_PI / (rate * t); return k > 1 ? 1 : k; }
 static void shaper_set(rk_place *p) {
-  shaper_st *s = RK_ST_OF(shaper_st, p); const float *v = p->v; double bias = pow(4.0, (rk_clamp(v[ES_FAST], 0, 100) - 50.0) / 50.0);
-  s->att = (rk_clamp(v[ES_ATTACK], 0, 100) - 50.0) / 50.0; s->sus = (rk_clamp(v[ES_SUSTAIN], 0, 100) - 50.0) / 50.0;
-  s->still = s->att == 0 && s->sus == 0;
-  rk_env_set(&s->quick, 0.5, 30.0 * bias, p->rate); rk_env_set(&s->slow, 20.0 * bias, 300.0 * bias, p->rate);
+  shaper_st *s = RK_ST_OF(shaper_st, p); const float *v = p->v; double fast = rk_clamp(v[ES_FAST] / 100.0, 0, 1), h;
+  s->att = rk_clamp(v[ES_ATTACK] / 100.0, 0, 1); s->sus = rk_clamp(v[ES_SUSTAIN] / 100.0, 0, 1);
+  h = 0.3 * (s->att > 0.5 ? s->att - 0.5 : 0);
+  s->rise[0] = 8 * es_share(0, p->rate);            s->fall[0] = es_share(0.755 + 0.015 * h, p->rate);
+  s->rise[1] = 8 * es_share(0.58 + h, p->rate);     s->fall[1] = s->fall[0];
+  s->rise[2] = es_share(0.2, p->rate);              s->fall[2] = es_share(0.55 + 0.3 * fast, p->rate);
+  s->rise[3] = es_share(0.25, p->rate);             s->fall[3] = es_share(0.45 + 0.3 * fast, p->rate);
+  for (int k = 0; k < 4; k++) if (s->rise[k] > 1) s->rise[k] = 1;
 }
-static void shaper_start(rk_place *p) { shaper_set(p); }
+static void shaper_start(rk_place *p) { shaper_st *s = RK_ST_OF(shaper_st, p); for (int k = 0; k < 4; k++) s->e[k] = s->V[k] = 0; s->r3 = 0; shaper_set(p); }
+static inline double es_hold(double v) { return v > 1 ? 1 : v < 1e-5 ? 0 : v; }
 static void shaper_run(rk_place *p, float *l, float *r, int n) {
   shaper_st *s = RK_ST_OF(shaper_st, p);
   for (int i = 0; i < n; i++) {
-    double key = fabs(l[i]) > fabs(r[i]) ? fabs(l[i]) : fabs(r[i]), q = rk_db(rk_env_run(&s->quick, key) + 1e-6), w = rk_db(rk_env_run(&s->slow, key) + 1e-6), d = q - w, g;
-    if (s->still) continue;
-    g = pow(10.0, rk_clamp((d > 0 ? s->att : -s->sus) * 0.5 * fabs(d), -24, 24) / 20.0);
+    double key = fabs(ES_UNIT * l[i]), j = 1.5 * key, j3 = key > 1 ? 1 : key, a, b, g;
+    for (int k = 0; k < 3; k++) {
+      if (j > s->e[k]) s->e[k] = j;
+      s->e[k] += (j - s->e[k]) * s->fall[k];
+      s->V[k] = es_hold(s->V[k] + (s->e[k] - s->V[k]) * s->rise[k]);
+    }
+    if (j3 > s->e[3]) { s->e[3] = j3; s->r3 = 0.05 * s->fall[3]; }
+    s->e[3] += (j3 - s->e[3]) * s->r3; s->r3 *= 1.00001;
+    s->V[3] = es_hold(s->V[3] + (s->e[3] - s->V[3]) * s->rise[3]);
+    a = s->V[0] > 0 && s->V[0] > s->V[1] ? (s->V[0] - s->V[1]) / s->V[0] : 0;
+    b = s->V[3] > 0 && s->V[3] > s->V[2] ? (s->V[3] - s->V[2]) / s->V[3] : 0;
+    g = (1 + a * (2 * s->att - 1)) * (1 + b / (1 + 1.5 * a) * (2 * s->sus - 1)); g = g * g * g;
     l[i] = (float)(l[i] * g); r[i] = (float)(r[i] * g);
   }
 }

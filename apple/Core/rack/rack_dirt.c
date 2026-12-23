@@ -131,7 +131,8 @@ static const rk_ctl bitcrusher_ctl[B_N] = { WET, { "Drive", RK_DB, RT_LIN, 0, 50
 typedef struct { dpath x; rk_ramp g; float g_to, cnt, inc; double N, held[2]; int placed; } crush_st;
 RK_FITS(crush_st);
 /* 2^x as the original works it out: 2^n (1 + 0.69606566 r + 0.22449434 r^2 + 0.079440236 r^3), n the whole part
- * (judged: worked in doubles 800 Hz and 12 kHz hold -42 dB, this way -70; 5.308 kHz stays at -54, one last bit off) */
+ * (judged: worked in doubles 800 Hz and 12 kHz hold -42 dB, this way -70; 5.308 kHz also needs 1 / 88200 rounded down
+ * before the product, statement 11: -54 -> -70.6 in the reader's model) */
 static double crush_pow2(double x) {   /* in 32-bit numbers, each step rounding down, in Horner's order */
   float xf = rk_down32(x), n = floorf(xf), r = rk_down32((double)xf - n), t;
   t = rk_down32((double)0.079440236f * r); t = rk_down32((double)0.22449434f + t); t = rk_down32((double)t * r);
@@ -143,7 +144,8 @@ static void crush_set(rk_place *p) {
   crush_st *s = RK_ST_OF(crush_st, p); double hz = rk_clamp(p->v[B_FREQ], 1, 100000), st;
   s->g_to = (float)rk_lin(rk_clamp(p->v[B_DRIVE], 0, 60));
   s->N = crush_pow2(rk_clamp(p->v[B_BITS], 1, 16));
-  st = rk_down32(2 * crush_pow2(rk_down32(log2(hz))) / p->rate); s->inc = st >= 1 ? 1.0f : (float)st;
+  st = rk_down32((double)rk_down32(1.0 / p->rate) * 2 * crush_pow2(rk_down32(log2(hz))));   /* 1 / rate rounded down first */
+  s->inc = st >= 1 ? 1.0f : (float)st;
   dpath_set(&s->x, p->v + B_CROSS, p->rate, 1, 100000, 2);
 }
 static void crush_start(rk_place *p) { crush_st *s = RK_ST_OF(crush_st, p); crush_set(p); s->g.now = s->g_to; dpath_start(&s->x); s->placed = 0; }
@@ -187,21 +189,22 @@ const rk_fx rk_fx_bitcrusher = { "BitCrusher", "VBitCrusherS", bitcrusher_ctl, B
  *     (2^-5.4 s up, 2^-4.2 s down, to 1 %), r a draw of the original's random counter, 0..1, two a frame (left first)
  *     from the song's start.
  * The triangle's turn counts from 0 at the song's start (as BitCrusher's counter) in 32-bit numbers
- * that round down, the place before each step being the one heard; its step glides from 0.0001 over the song's first
- * 64 frames (the corners are rounded by the step it glides to), and over 64 frames whenever Frequency moves. Measured
- * on two saws: the original's turn also falls behind such a count by about 1.25e-7 a step (0.011 turns a second, at
- * 5 and at 10 kHz), which we take off too (base saw -43.5 -> -74 dB); why is not known. */
+ * that round down, the place before each step being the one heard (the corners are rounded by the step it goes to).
+ * Its step starts at 0.0001 and every 64 frames takes a 64th of what is left to its value and adds that in each frame,
+ * all in 32 bits rounding down (rack-q1, statement 12): so it stops a little short for good (1.28e-7 of a turn a frame
+ * at 5 kHz, which our saws had measured as a loss of 1.25e-7; base saw -74 -> -88 dB in the reader's model). The
+ * sound is in the inner unit while it is stepped (statement 13: Bits 8 -48 -> -93 dB there). */
 enum { K_WET, K_FREQ, K_AA, K_BITS, K_N };
 static const rk_ctl dirtydac_ctl[K_N] = { WET, { "Frequency", RK_HZ, RT_LOG, 1000, 10000, 10000, NULL }, PCT("AntiAlias", 0), { "Bits", RK_NUM, RT_LIN, 6, 16, 16, NULL } };
 #define DAC_GLIDE 64
-#ifndef DAC_LOSS
-#define DAC_LOSS 1.25e-7   /* measured: the turn falls behind ours 0.0106 turns a second at 5 kHz, 0.0116 at 10 (two saws) */
+#ifndef DAC_UNIT
+#define DAC_UNIT 0.98387
 #endif
 #ifndef DAC_EARLY
 #define DAC_EARLY 0   /* frames before the song that they start (as BitCrusher's counter) */
 #endif
 typedef struct {
-  rk_bq lp, hp; rk_bqz zl[2][2], zh[2][3]; double N, e, kup, kdown, lost; float p, step, step_to, from; int g, placed; uint32_t x;
+  rk_bq lp, hp; rk_bqz zl[2][2], zh[2][3]; double N, e, kup, kdown; float p, step, step_to, dinc; int g, placed; uint32_t x;
 } dac_st;
 RK_FITS(dac_st);
 static inline double dac_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194304.0 - 1.0; *x = *x * 196314163u + 907633515u; return d; }
@@ -211,25 +214,23 @@ static void dac_set(rk_place *p) {
   rk_bq_set(&s->lp, BQ_LP, hz * (1.5 - aa), 0.707, 0, p->rate);
   rk_bq_set(&s->hp, BQ_HP, 0.7 * hz, 0.707, 0, p->rate);
   s->kup = pow(0.01, 1.0 / (p->rate * pow(2.0, -5.4))); s->kdown = pow(0.01, 1.0 / (p->rate * pow(2.0, -4.2)));
-  { float to = rk_down32(hz / p->rate);
-    if (s->placed && to != s->step_to) { s->from = s->step; s->g = 0; }
-    s->step_to = to; }
+  s->step_to = rk_down32(hz / p->rate);
 }
 static void dac_start(rk_place *p) { dac_st *s = RK_ST_OF(dac_st, p); s->placed = 0; dac_set(p); }
 /* one frame of the triangle's turn (the place before the step is the one heard) and of its step's glide */
 static inline double dac_turn(dac_st *s) {
-  double p = s->p - s->lost;
-  if (p < 0) p += 1;
-  s->lost += DAC_LOSS; if (s->lost >= 1) s->lost -= 1;
-  if (s->g < DAC_GLIDE) s->step = rk_down32(s->from + (double)(s->step_to - s->from) * s->g++ / DAC_GLIDE); else s->step = s->step_to;
+  double p = s->p;
+  if (s->g == 0) s->dinc = rk_down32((double)s->step_to - s->step) / DAC_GLIDE;
+  if (++s->g >= DAC_GLIDE) s->g = 0;
   s->p = rk_down32((double)s->p + s->step); if (s->p > 1.0f) s->p -= 1.0f;
+  s->step = rk_down32((double)s->step + s->dinc);                     /* the step moves after it is used */
   return p;
 }
 static void dac_run(rk_place *p, float *l, float *r, int n) {
   dac_st *s = RK_ST_OF(dac_st, p); float *io[2] = { l, r };
   if (p->jumped || !s->placed) {   /* the triangle and the draws count from the song's start */
     double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; long to = (t > 0 ? lround(t * p->rate) : 0) + DAC_EARLY;
-    s->p = 0; s->lost = 0; s->step = s->from = 0.0001f; s->g = 0; s->x = 4277009102u;
+    s->p = 0; s->step = 0.0001f; s->g = 0; s->x = 4277009102u;
     if (to > (1L << 24)) to = 1L << 24;
     for (long i = 0; i < to; i++) { dac_turn(s); dac_draw(&s->x); dac_draw(&s->x); }
     s->placed = 1;
@@ -240,7 +241,7 @@ static void dac_run(rk_place *p, float *l, float *r, int n) {
     hi = c - 1 + a > 0 ? c - 1 + a : 0; lo = -c - 1 + a > 0 ? -c - 1 + a : 0;
     tri = c - hi * hi / a + lo * lo / a;
     for (int k = 0; k < 2; k++) {
-      double y = rk_bq_run(&s->lp, &s->zl[k][1], rk_bq_run(&s->lp, &s->zl[k][0], io[k][i])), h = y;
+      double y = rk_bq_run(&s->lp, &s->zl[k][1], rk_bq_run(&s->lp, &s->zl[k][0], DAC_UNIT * io[k][i])), h = y;
       for (int q = 0; q < 3; q++) h = rk_bq_run(&s->hp, &s->zh[k][q], h);
       z[k] = y + 4.0 * tri * h;
     }
@@ -250,7 +251,7 @@ static void dac_run(rk_place *p, float *l, float *r, int n) {
       q -= nearbyint(q);
       if (q > 0.25) q = 0.5 - q; else if (q < -0.25) q = -0.5 - q;
       sm = 2.32 * q; sm = 0.65 * (sm - sm * sm * sm);
-      io[k][i] = (float)(z[k] * (1.0 - 1.0 / s->N) + (sm + 4.0 * s->e * rr) / s->N);
+      io[k][i] = (float)((z[k] * (1.0 - 1.0 / s->N) + (sm + 4.0 * s->e * rr) / s->N) / DAC_UNIT);
     }
   }
 }

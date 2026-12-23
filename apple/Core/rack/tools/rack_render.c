@@ -8,6 +8,8 @@
  * names    bpm, beat (where the song stands at the first frame), power, parallel, mixA, mixB, place1..place6, slot0..slot23 (what the synth would say), given once
  *          on the line or over time in a ctl file of lines "SECONDS NAME VALUE"
  * b=       a second file for the bus that joins past chain A
+ * host=    the second at which the host's buffers are counted anew (rack_host_buffers): the lab asked for its silent
+ *          lead-in and its take in two calls
  * It prints what it read to stderr: the six places, how many moves, and any name it did not know.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "../rack.h"
@@ -39,7 +41,7 @@ static int set_one(rack *r, rack_ctl *c, const char *name, double v) {
 }
 
 int main(int argc, char **argv) {
-  double rate = 44100, tail = 0; size_t plen = 0, ilen = 0, blen = 0; char *preset, *in, *bin = NULL; rack *r; rack_ctl c; FILE *out;
+  double rate = 44100, tail = 0, host = -1; size_t plen = 0, ilen = 0, blen = 0; char *preset, *in, *bin = NULL; rack *r; rack_ctl c; FILE *out;
   ev *evs = NULL; int nev = 0, at = 0; long frames, total;
   if (argc < 4) { fprintf(stderr, "rack_render PRESET IN.f32 OUT.f32 [rate] [name=value ...] [ctl=FILE] [b=B.f32] [tail=SECONDS]\n"); return 2; }
   if (argc > 4 && !strchr(argv[4], '=')) rate = atof(argv[4]);
@@ -63,6 +65,7 @@ int main(int argc, char **argv) {
       fclose(f);
     } else if (!strcmp(argv[i], "b")) { bin = slurp(eq + 1, &blen); if (!bin) { fprintf(stderr, "rack_render: cannot read %s\n", eq + 1); return 1; } }
     else if (!strcmp(argv[i], "tail")) tail = atof(eq + 1);
+    else if (!strcmp(argv[i], "host")) host = atof(eq + 1);
     else if (!set_one(r, &c, argv[i], atof(eq + 1))) { fprintf(stderr, "rack_render: what is %s?\n", argv[i]); return 2; }
   }
   for (int i = 0; i < RACK_PLACES; i++) fprintf(stderr, "place %d: %s%s", i + 1, rack_place_name(r, i)[0] ? rack_place_name(r, i) : "-", i == RACK_PLACES - 1 ? "\n" : ", ");
@@ -75,8 +78,11 @@ int main(int argc, char **argv) {
     enum { N = 64 };                                   /* the synth's own block: slots are told this often */
     float al[N], ar[N], bl[N], br[N], ol[N], orr[N], io[2 * N]; const float *src = (const float *)(const void *)in, *bsrc = (const float *)(const void *)bin;
     long bframes = (long)(blen / (2 * sizeof(float)));
-    for (long done = 0; done < total; done += N) {
-      int n = total - done > N ? N : (int)(total - done);
+    long hf = host >= 0 ? (long)(host * rate + 0.5) : -1;
+    for (long done = 0, n; done < total; done += n) {
+      n = total - done > N ? N : total - done;
+      if (hf > done && hf < done + n) n = hf - done;     /* a block ends where the host's buffers start again */
+      if (done == hf) rack_host_buffers(r);
       while (at < nev && evs[at].t * rate <= (double)done) { set_one(r, &c, evs[at].name, evs[at].v); at++; }
       rack_set(r, &c);
       for (int i = 0; i < n; i++) {
@@ -84,7 +90,7 @@ int main(int argc, char **argv) {
         al[i] = k < frames ? src[2 * k] : 0; ar[i] = k < frames ? src[2 * k + 1] : 0;
         bl[i] = bsrc && k < bframes ? bsrc[2 * k] : 0; br[i] = bsrc && k < bframes ? bsrc[2 * k + 1] : 0;
       }
-      rack_render(r, al, ar, bsrc ? bl : NULL, bsrc ? br : NULL, ol, orr, n);
+      rack_render(r, al, ar, bsrc ? bl : NULL, bsrc ? br : NULL, ol, orr, (int)n);
       for (int i = 0; i < n; i++) { io[2 * i] = ol[i]; io[2 * i + 1] = orr[i]; }
       fwrite(io, sizeof(float), (size_t)(2 * n), out);
     }

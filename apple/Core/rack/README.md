@@ -84,14 +84,13 @@ their stream begins at its 16th number, which is why a later 30 s render had oth
 left and right as Spread says, each beside half its own side. Its sines null at -84 to -97 dB, the clicks at -59 to
 -70 and the saws at -56 to -60 (median -86.6; it was -37.2), and ours give the reader's check numbers to five places.
 
-The Flanger, read the same way, has a line for each side. Each line's delay follows a raised cosine, Pos + (Depth /
-50) x 2.50 x (1 + cos) ms, read two frames of 88.2 kHz further back than that (two still takes show it), on the song's clock, through a one-pole low pass whose time is an eighth of a turn: from 0
-at the song's start it takes a few turns to reach its sweep (a slow Freq takes seconds), and then runs 0.786 of the
-wave's swing and 38 degrees behind it at every Freq. Into a line goes its input and what comes out of it, each
-through a low cut at 42.18 Hz; a round gives back the square root of Feedback, and the input is turned down as
-Feedback grows. Each side hears its own line's input one frame of 44.1 kHz late at half (the dry sound, and a second
-copy of its own line) and both lines at 0.245; Mode -ve makes the rounds negative and turns the lines over. The
-group nulls at -26.5 dB (it was +1.7), every level within 0.35 dB.
+The Flanger is as the code reader read it (rack-q6, statements 1 to 3); our own saw-edge measurements had found its
+shape. Each side's delay goes a share 8 Freq / rate of the way a frame to a raised cosine, Pos + Depth x 10 ms x (0.5 +
+0.5 cos), whose turn counts from the effect's making, all in 32-bit numbers that round down (which holds the delay a
+few frames short at a slow Freq) and drop to the next smaller 32-bit number every second block; it is read two
+frames further back, with Lagrange's cubic. Into the line goes knee(g x what came out + k x the input) less its own 40 Hz low pass, g and
+k the original's quick roots of Feedback and of 1 - 0.95 sqrt(Feedback); each side hears both lines and its own
+line's input two frames late. The group nulls at -68.6 dB (it was -26.5), every take but one under -60.
 
 Drive and BitCrusher are as the code reader read them (rack-q1, statements 8 to 11). Both take a band between two
 one-pole filters (LPFreq, then HPFreq fed by it), put it through their rough part, a one-pole Tone, mix it with the
@@ -101,15 +100,27 @@ knee down to -0.0995 below, Ota is tanh with an offset of 0.09 for its even over
 loop found by at most five Newton steps (the steps that stop short of the bend are part of its sound). Its group nulls
 at -75.5 dB (median; it was -31.5). BitCrusher lays knee(Drive x band) on 2^Bits steps and holds it on one counter
 for both sides that adds twice Freq (by the original's own cubic for 2^x) a frame and rounds down, from the song's
-start: median -70.7 (was -27.3); a sine at 5.308 kHz and Bits 4 to 8 stay near -50. DirtyDAC (statements 12 and 13)
+start (1 / 88200 rounded down first, then the product, so 5.308 kHz holds where it should): median -70.7 (was -27.3);
+Bits 4 to 8 stay near -50. DirtyDAC (statements 12 and 13)
 holds nothing: two Butterworth low-passes at Frequency x (1.5 - AntiAlias), then its high part (three high-passes at
 0.7 x Frequency) times a triangle turning at Frequency is added back (the faint mirror lines), and Bits lays a smooth
-quarter-step wave and a hiss that follows the level, drawn from the original's random counter, over the sound. Its
-triangle's turn falls behind by about 1.25e-7 a step for a reason not yet known; median -77.1 (was -46), the two
-takes with Bits under 8 at -48. The Enhancer (statements 14 and 15) high-passes at Frequency, folds the part that
+quarter-step wave and a hiss that follows the level, drawn from the original's random counter, over the sound, in
+the inner unit. Its triangle's step glides from 0.0001 a 64th of what is left every 64 frames, in 32-bit numbers
+rounding down, and so stops 1.3e-7 of a turn short for good: median -93.0 dB (was -77.1, -46 before the reader). The Enhancer (statements 14 and 15) high-passes at Frequency, folds the part that
 stands above k times its own 88.2 Hz level (k = 12, -4, -20, -36 for the four Modes), high-passes again and adds
 0.98872 x Amount of that: its ramps null at -60 to -89 dB, its saws only at -24 to -46 (the original's top over 22
 kHz, which the recordings do not have; statement 2).
+
+RingModAnalog, EnvShaper and DirtyDelay are as the code reader read them (rack-q6, statements 4 to 11). The ring is
+Parker's four diodes as two half parabolas around a carrier of (Drive^3 + 0.025) / 2, its own leak taken away, its
+wave a hair under C4 counting in 32 bits from the effect's making, Tone a high shelf at three times the wave's pitch
+with a make-up gain: -69.6 dB (it was +3.2; the bright Tone +100 saw stays at -32, the saw's missing top). EnvShaper
+is four followers of the left input, two quick and two slow, and a cubed gain from how far each pair is apart: -84.6
+(it was -24.3). DirtyDelay (with rack-q7) is a plain line at the effect's rate with DirtyDAC's dirt (its triangle
+starting over at every block of 64 frames) in the loop and on each side's tap, and a swing that drops a last bit every
+second block for good, so its echoes creep earlier (about 2 frames a second, up to 18): -77.1 (it was -11.0), every
+take under -60. Those blocks are cut by the song's ticks and by the host's buffers; the lab asked for its silent lead-in
+and its take in two calls, which counts the buffers anew, and `rack_host_buffers` lets the judge say so.
 
 Amber Formants is as the code reader read it (rack-q3): eight small sections of Chamberlin's filter, each saturating
 in both its sums (a soft cubic, flat at 3) and in its damping (Drive's Diode curve, so a loud band damps its own
@@ -160,8 +171,8 @@ right) times 6 at Size 100 and the cube of Size below it. Pinch shortens the com
 96 kHz gives numbers only, the same frames in blocks of any size and after `rack_reset`, and falls quiet after silence;
 then the measured laws: EQ-Filter's low-pass, the Delay's echo times to the frame and its left-only input, the NoiseGate's
 opening level, the FXverb's
-check numbers, the code reader's check numbers for Amber Chorus, Drive and the Enhancer's four Modes, the Flanger's and Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's lift in Modes I and II, the reader's check numbers for Amber Formants, RingMod's Drive curve, the reader's check numbers for Filter Mod,
-PhaseArray, Comp Chan and Comp Bus, the shifter's quarter
+check numbers, the code reader's check numbers for Amber Chorus, Drive and the Enhancer's four Modes, Chorus's taps, Drive's rails, BitCrusher's holds, DirtyDAC's low-pass, the Enhancer's lift in Modes I and II, the reader's check numbers for Amber Formants, RingMod's Drive curve, the reader's check numbers for Filter Mod,
+PhaseArray, Comp Chan, Comp Bus, the Flanger, RingModAnalog, EnvShaper and DirtyDelay, the shifter's quarter
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps

@@ -2,8 +2,8 @@
  * RingModAnalog.
  * Measured so far (one made-up preset each, 22 Dec 2026): a Pitch of "+0 st" is C4 (ring modulator, shifter); the ring
  * modulator's line comes out 12.6 dB under the input; the shifter moves a tone by C4 (2^(st/12) - 1) Hz at +12 st and
- * comes out 5 dB down; the flanger is two lines, each coming round on itself, the input beside them, all of it at 0.315.
- * The rest is first form from the manual and from the published designs named at each kind, and says LAW.
+ * comes out 5 dB down. Most kinds here are now as measured on their full sets of takes or as the lab's code reader read
+ * them (each says which at its head); what is neither says LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 #include <stdint.h>
@@ -238,91 +238,75 @@ static void chorus_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start, chorus_set, chorus_run, 0 };
 
 /* ================================================================= Flanger =================================== */
-/* A line for each side (left fed by the left input, right by the right), each coming round on itself. Measured
- * 22 Dec 2026 on its saw takes (each falling edge read as a click, lines to 0.005 ms) and click takes:
- *   each line's delay follows Pos + (Depth / 50) x 2.52 x (1 + cos(2 pi Freq t + Phase on the right)) ms, t the song's
- *   time, through a one-pole low pass whose time is 1 / (8 Freq): from 0 at the song's start, it reaches its sweep
- *   after a few turns (at 0.1 Hz the middle is still 0.1 ms short at 4.5 s), then runs 0.786 of the wave's swing
- *   (1.97 ms at Depth 50) and 38 deg behind it, at every Freq (0.1, 0.5 and 2 Hz, Pos 1 and 4 ms, Depth 50 and
- *   100 %, Phase 90 and 180 deg agree);
- *   into a line goes k x its input + g x what comes out of it, each through a one-pole low cut at 42.18 Hz (a pole
- *   of 0.997 at 88.2 kHz); a round gives back g = sqrt(Feedback), negative in Mode -ve; k falls with Feedback
- *   (1, .760, .634, .455, .315 at 0, 20, 40, 70, 90 %);
- *   each side hears its own line's input one frame of 44.1 kHz late at half (the input's share as the dry sound,
- *   the round's share as a second copy of its own line), and both lines at 0.245; Mode -ve turns the lines over
- *   but not the dry sound.
- * LAW: k's curve between those points (within 0.017), what Spread does (not heard on a centred sine). */
+/* A line for each side, each coming round on itself. Read by the code reader from Studio Player 1.4.1 (rack-q6,
+ * statements 1 to 3; our own saw-edge measurements of 22 Dec had the shape: a smoothed cosine, k falling with
+ * Feedback), all 36 takes at -57.7 dB or better in their model:
+ *   p counts turns at min(5, Freq) a second from the effect's making, in 32-bit numbers that round down; each side's
+ *   goal is (0.5 + 0.5 cos(2 pi (p + Phase / 360 on the right))) x Depth x 10 ms + Pos (at most 10 ms), and its delay
+ *   d goes a = min(1, 8 Freq / rate) of the way there each frame, also in 32 bits rounding down (which holds d a few
+ *   frames short at low Freq: rounding to nearest makes another flanger), and at the start of every second block it
+ *   drops to the next smaller 32-bit number (as DirtyDelay's swing, rack-q7: the reader's "loses its last bit"). The line is read d + 2 frames back with Lagrange's cubic, before the frame is written.
+ *   Into the line goes w = v less its own one-pole low pass at 40 Hz, v = knee(g y + k x): y what was read (turned over
+ *   in Mode -ve), g the quick root of Feedback and k that of 1 - 0.95 sqrt(Feedback) (our measured k to 0.003).
+ *   Wet = 0.5 (own y + other y of the other side + w of two frames ago): own = 0.5 + Spread / 2, other = 0.5 - Spread / 2.
+ * x is the input times the inner unit, the output over it again. */
 enum { L_WET, L_FREQ, L_DEPTH, L_POS, L_FB, L_SPREAD, L_PHASE, L_MODE, L_N };
 static const rk_ctl flanger_ctl[L_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 0.5f, NULL }, PCT("Depth", 50), { "Pos", RK_MS, RT_LIN, 0, 15, 1, NULL }, PCT("Feedback", 40),
   PCT("Spread", 0), { "Phase", RK_DEG, RT_LIN, 0, 360, 180, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 1, 0, "+ve\0-ve\0" } };
-#ifndef FL_MID
-#define FL_MID 2.4973    /* ms at Depth 50 %: the wave runs Pos to Pos + 2 x FL_MID x Depth / 50 (2.52 before FL_EXTRA was read) */
+#ifndef FL_UNIT
+#define FL_UNIT 0.98387
 #endif
-#ifndef FL_SWING
-#define FL_SWING 2.505   /* ms at Depth 50 %, before the smoothing */
+#ifndef FL_LOSE
+#define FL_LOSE 1        /* d drops to the next smaller 32-bit number at the start of blocks 0, 2, 4 ... (worst take -49.9 -> -57.2) */
 #endif
-#ifndef FL_PLACE
-#define FL_PLACE -0.008  /* the left line's wave (a cosine) at song time 0 (rad) */
+#ifndef FL_STEP_FIRST
+#define FL_STEP_FIRST 1  /* p steps before the goal is worked out */
 #endif
-#ifndef FL_SMOOTH
-#define FL_SMOOTH 8.0    /* the delay follows its wave through a one-pole low pass at FL_SMOOTH x Freq / (2 pi) Hz */
-#endif
-#ifndef FL_LINE
-#define FL_LINE 0.245    /* each line to both sides */
-#endif
-#ifndef FL_EXTRA
-#define FL_EXTRA 2.0     /* measured: a still line is read two frames of 88.2 kHz further back than its time (two takes) */
-#endif
-#ifndef FL_CUT
-#define FL_CUT 42.18     /* Hz, on the way into the lines */
-#endif
-typedef struct { rk_dl d[2], x[2], y[2]; double t, f, depth, pos, dl[2], g, k, own, other, off, sign, cut, ix[2], iy[2], fx[2], fy[2]; int placed; } flanger_st;
+typedef struct { rk_dl d[2]; double g, k, own, other, sign, lc, s[2], w1[2], w2[2]; float p, inc, dd[2], shift, a, depth, pos;
+  long at, next, blocks; int block; } flanger_st;
 RK_FITS(flanger_st);
 static void flanger_set(rk_place *p) {
-  flanger_st *s = RK_ST_OF(flanger_st, p); const float *v = p->v; double sp = rk_clamp(v[L_SPREAD] / 100.0, 0, 1), fb = rk_clamp(v[L_FB] / 100.0, 0, 0.99);
-  s->f = rk_clamp(v[L_FREQ], 0.001, 20); s->depth = rk_clamp(v[L_DEPTH] / 50.0, 0, 2); s->pos = rk_clamp(v[L_POS], 0, 15);
-  s->g = sqrt(fb); s->k = cbrt(1.0 - fb) / (1.0 + 0.5 * sqrt(fb));            /* LAW: k fitted to 5 points, 0.017 */
-  s->own = FL_LINE * (1.0 + sp); s->other = FL_LINE * (1.0 - sp);             /* LAW: Spread */
-  s->off = rk_clamp(v[L_PHASE], 0, 360) * RK_PI / 180.0; s->sign = v[L_MODE] > 0.5f ? -1.0 : 1.0;
-  s->cut = exp(-2.0 * RK_PI * FL_CUT / p->rate);
+  flanger_st *s = RK_ST_OF(flanger_st, p); const float *v = p->v; double sp = rk_clamp(v[L_SPREAD] / 100.0, 0, 1), fb = rk_clamp(v[L_FB] / 100.0, 0, 1), f;
+  f = rk_clamp(v[L_FREQ], 0, 5);
+  s->inc = (float)(f / p->rate); s->a = (float)rk_clamp(8.0 * f / p->rate, 0, 1);
+  s->depth = (float)(rk_clamp(v[L_DEPTH] / 100.0, 0, 1) * 0.01 * p->rate); s->pos = (float)(rk_clamp(v[L_POS] / 1000.0, 0, 0.01) * p->rate);
+  s->g = rk_qroot((float)fb); s->k = rk_qroot((float)(1.0 - 0.95 * sqrt(fb)));   /* a true root inside (the table: k 0.3140 at 90 %) */
+  s->own = 0.5 + 0.5 * sp; s->other = 0.5 - 0.5 * sp;
+  s->shift = (float)(rk_clamp(v[L_PHASE], 0, 360) / 360.0); s->sign = v[L_MODE] > 0.5f ? -1.0 : 1.0;
+  s->lc = 2.0 * RK_PI * 40.0 / p->rate;
 }
 static void flanger_start(rk_place *p) {
   flanger_st *s = RK_ST_OF(flanger_st, p);
-  for (int c = 0; c < 2; c++) {
-    line_take(p, &s->d[c], 0.04); line_take(p, &s->x[c], 0.001); line_take(p, &s->y[c], 0.001);
-    s->ix[c] = s->iy[c] = s->fx[c] = s->fy[c] = 0;
-  }
-  s->placed = 0; flanger_set(p);
+  for (int c = 0; c < 2; c++) { line_take(p, &s->d[c], 0.025); s->s[c] = s->w1[c] = s->w2[c] = 0; s->dd[c] = 0; }
+  s->p = 0; s->at = s->next = 0; s->blocks = 0; s->block = (int)lround(64.0 * p->rate / 88200.0); if (s->block < 1) s->block = 1;
+  flanger_set(p);
 }
 static void flanger_run(rk_place *p, float *l, float *r, int n) {
-  flanger_st *s = RK_ST_OF(flanger_st, p); double fr = p->rate / 1000.0, dt = 1.0 / p->rate, late = p->rate / 44100.0 + 1.0;
-  double a1 = 1.0 - exp(-FL_SMOOTH * s->f * dt);
-  if (p->jumped || !s->placed) {   /* where the smoothed wave stands, had it run from the song's start at 0 */
-    double w = TWO_PI * s->f, q = w / (FL_SMOOTH * s->f), hm = 1.0 / sqrt(1.0 + q * q), ha = -atan(q), e;
-    s->t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; s->placed = 1; e = exp(-FL_SMOOTH * s->f * s->t);
-    for (int c = 0; c < 2; c++) {
-      double ph = FL_PLACE + (c ? s->off : 0.0);
-      s->dl[c] = (s->pos + s->depth * FL_MID) * (1.0 - e) + s->depth * FL_SWING * hm * (cos(w * s->t + ph + ha) - e * cos(ph + ha));
-    }
-  }
+  flanger_st *s = RK_ST_OF(flanger_st, p); float *io[2] = { l, r };
   for (int i = 0; i < n; i++) {
-    double th = TWO_PI * fmod(s->f * s->t, 1.0) + FL_PLACE, in[2] = { l[i], r[i] }, y[2];
-    for (int c = 0; c < 2; c++) {
-      double d, a, b;
-      s->dl[c] += a1 * (s->pos + s->depth * (FL_MID + FL_SWING * cos(th + (c ? s->off : 0.0))) - s->dl[c]);
-      d = s->dl[c];
-      y[c] = rk_dl_herm(&s->d[c], (d < 0.02 ? 0.02 : d) * fr + FL_EXTRA * p->rate / 88200.0);
-      s->iy[c] = a = s->cut * (s->iy[c] + in[c] - s->ix[c]); s->ix[c] = in[c];        /* the low cut, on each part */
-      s->fy[c] = b = s->cut * (s->fy[c] + y[c] - s->fx[c]); s->fx[c] = y[c];
-      rk_dl_put(&s->d[c], (float)(s->k * a + s->sign * s->g * b + RK_TINY));
-      rk_dl_put(&s->x[c], (float)a); rk_dl_put(&s->y[c], (float)b);
+    double x[2], y[2];
+    if (s->at == s->next) {
+      s->next = rk_block_end(p, s->at, i, s->block);
+      if (FL_LOSE && !(s->blocks & 1)) for (int c = 0; c < 2; c++) s->dd[c] = nextafterf(s->dd[c], -INFINITY);
+      s->blocks++;
     }
+    s->at++;
+    if (FL_STEP_FIRST) { float q = rk_down32((double)s->p + s->inc); if (q >= 1.0f) q = rk_down32((double)q - 1.0); s->p = q; }
     for (int c = 0; c < 2; c++) {
-      double o = 0.5 * s->k * rk_dl_lin(&s->x[c], late)
-               + s->sign * (s->own * y[c] + s->other * y[1 - c] + 0.5 * s->g * rk_dl_lin(&s->y[c], late));
-      if (c) r[i] = (float)o; else l[i] = (float)o;
+      double goal = (0.5 + 0.5 * cos(TWO_PI * ((double)s->p + (c ? s->shift : 0.0f)))) * s->depth + s->pos;
+      s->dd[c] = rk_down32((double)s->dd[c] + (double)s->a * (goal - (double)s->dd[c]));
+      x[c] = FL_UNIT * io[c][i];
+      y[c] = s->sign * rk_dl_lag(&s->d[c], (double)s->dd[c] + 2.0);
     }
-    s->t += dt;
+    if (!FL_STEP_FIRST) { float q = rk_down32((double)s->p + s->inc); if (q >= 1.0f) q = rk_down32((double)q - 1.0); s->p = q; }
+    for (int c = 0; c < 2; c++) {
+      double v = rk_knee(s->g * y[c] + s->k * x[c]), w = v - s->s[c], o;
+      s->s[c] += s->lc * w;
+      rk_dl_put(&s->d[c], (float)(w + RK_TINY));
+      o = 0.5 * (s->own * y[c] + s->other * y[1 - c] + s->w2[c]);
+      s->w2[c] = s->w1[c]; s->w1[c] = w;
+      io[c][i] = (float)(o / FL_UNIT);
+    }
   }
 }
 const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_start, flanger_set, flanger_run, 0 };
@@ -590,40 +574,59 @@ static void ring_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_ringmod = { "RingMod", "VRingModS", ringmod_ctl, M_N, ring_start, ring_set, ring_run, 0 };
 
 /* ================================================================= RingModAnalog ============================= */
-/* The four-diode ring: the wave and half the input meet in the diodes with both signs, and the difference of what
- * passes is heard (J. Parker, "A Simple Digital Model of the Diode-Based Ring-Modulator", DAFx-11). One take, whose
- * wave lay an octave under the input so that every line fell on another: nothing of it is measured yet. LAW: the
- * diode's knee, the levels, Drive, Tone. */
+/* The four-diode ring (J. Parker's circuit, "A Simple Digital Model of the Diode-Based Ring-Modulator", DAFx-11), as the
+ * code reader read it (rack-q6, statements 7 to 9; 9 of its 10 takes at -53 to -85 dB in its model):
+ *   the wave: f = 261.624 x pow2(Pitch / 12) Hz (a hair under C4, which the null hears), its turn p from 0 at the
+ *   effect's making, its step climbing from 0 to f in a straight line over the first 64 frames, both in 32-bit numbers
+ *   rounding down. Tri is t = 4 min(p, 1 - p) - 1 with its corners rounded over h = 4 steps (t - max(0, t - 1 + h)^2 / h
+ *   + max(0, -t - 1 + h)^2 / h); Sin is s = 2.6 (z - z^3), z = 0.58 x that; Sin3 is 2 s - s^3, Sin9 its cube;
+ *   the diodes: K = (Drive^3 + 0.025) / 2, c = K x wave, a = x / 8; two half curves, P(u) = 2 (q - q^2) with q = u / 2
+ *   held to 0..0.5 and N(u) = 2 (q + q^2) with q held to -0.5..0; y = 16 / K (P(1 + c + max(a, 0)) + N(c - 1 + min(a, 0))
+ *   - P(1 + c) - N(c - 1)): the carrier's own leak taken away, Drive the carrier's level (not a gain on the input);
+ *   Tone: an RBJ high shelf at 3 f (held to 0.001..0.45 of the rate), Q 0.75, 24 x Tone dB, then pow2(-dB / 9) for a
+ *   boost, pow2(-dB / 18) for a cut, 0.99467 at 0 dB.
+ * Every take was Sin: Tri, Sin3 and Sin9 are read only. */
 enum { N_WET, N_DRIVE, N_MODE, N_PITCH, N_TONE, N_N };
 static const rk_ctl ringanalog_ctl[N_N] = { WET, PCT("Drive", 50), { "Mode", RK_ENUM, RT_STEP, 0, 3, 0, "Sin\0Tri\0Sin3\0Sin9\0" }, { "Pitch", RK_ST, RT_LIN, -72, 72, -12, NULL },
   { "Tone", RK_PCT, RT_LIN, -100, 100, 0, NULL } };
-typedef struct { double ph, inc, drive; int mode, tone_on; rk_p1 tone[2]; } ringa_st;
+#ifndef RA_UNIT
+#define RA_UNIT 0.98387
+#endif
+#ifndef RA_C4
+#define RA_C4 261.624
+#endif
+typedef struct { rk_bq sh; rk_bqz z[2]; double K, make; float p, step, step_to; int g, mode, flat; } ringa_st;
 RK_FITS(ringa_st);
-/* a diode as Parker draws it: nothing below vb, a parabola up to vl, a straight line of slope h after */
-static inline double diode(double v) {
-  const double vb = 0.2, vl = 0.4, h = 4.0;
-  if (v <= vb) return 0;
-  if (v <= vl) return h * (v - vb) * (v - vb) / (2 * vl - 2 * vb);
-  return h * v - h * vl + h * (vl - vb) * (vl - vb) / (2 * vl - 2 * vb);
-}
+static inline double ra_P(double u) { double q = u / 2; q = q < 0 ? 0 : q > 0.5 ? 0.5 : q; return 2 * (q - q * q); }
+static inline double ra_N(double u) { double q = u / 2; q = q < -0.5 ? -0.5 : q > 0 ? 0 : q; return 2 * (q + q * q); }
 static void ringa_set(rk_place *p) {
-  ringa_st *s = RK_ST_OF(ringa_st, p); double tone = rk_clamp(p->v[N_TONE] / 100.0, -1, 1);
-  s->inc = RK_C4 * rk_st(rk_clamp(p->v[N_PITCH], -72, 72)) / p->rate; if (s->inc > 0.49) s->inc = 0.49;
-  s->drive = pow(10.0, (rk_clamp(p->v[N_DRIVE], 0, 100) - 50.0) / 50.0 * 1.2);       /* LAW: 24 dB either way of 50 % */
-  s->mode = (int)(p->v[N_MODE] + 0.5f); s->tone_on = tone > 0.01;
-  for (int c = 0; c < 2; c++) rk_p1_set(&s->tone[c], 20000.0 * pow(0.01, tone > 0 ? tone : 0), p->rate);
+  ringa_st *s = RK_ST_OF(ringa_st, p); double tone = rk_clamp(p->v[N_TONE] / 100.0, -1, 1), dr = rk_clamp(p->v[N_DRIVE] / 100.0, 0, 1), f, db, hz;
+  f = RA_C4 * rk_pow2(rk_clamp(p->v[N_PITCH], -72, 72) / 12.0);
+  s->step_to = rk_down32(f / p->rate); if (s->step_to > 0.49f) s->step_to = 0.49f;
+  s->K = (dr * dr * dr + 0.025) / 2; s->mode = (int)(p->v[N_MODE] + 0.5f);
+  db = 24 * tone; s->flat = db == 0; hz = rk_clamp(3 * f, 0.001 * p->rate, 0.45 * p->rate);
+  rk_bq_set(&s->sh, BQ_HISHELF, hz, 0.75, db, p->rate);
+  s->make = db > 0 ? rk_pow2(-db / 9) : db < 0 ? rk_pow2(-db / 18) : 0.99467;
 }
-static void ringa_start(rk_place *p) { ringa_set(p); }
+static void ringa_start(rk_place *p) { ringa_st *s = RK_ST_OF(ringa_st, p); memset(s->z, 0, sizeof s->z); s->p = 0; s->step = 0; s->g = 0; ringa_set(p); }
 static void ringa_run(rk_place *p, float *l, float *r, int n) {
   ringa_st *s = RK_ST_OF(ringa_st, p); float *io[2] = { l, r };
   for (int i = 0; i < n; i++) {
-    double ph = turn(&s->ph, s->inc), c = s->mode == 1 ? shape(1, ph) : sin(TWO_PI * ph);
-    if (s->mode == 2) c = c * c * c;
-    if (s->mode == 3) { double c3 = c * c * c; c = c3 * c3 * c3; }
+    double t, h, w, z;
+    float ph = s->p;                                   /* the place heard is the one before the step */
+    if (s->g <= 64) { s->step = rk_down32((double)s->step_to * s->g / 64); s->g++; }   /* 0, f / 64, ... f */
+    s->p = rk_down32((double)s->p + s->step); if (s->p >= 1.0f) s->p = rk_down32((double)s->p - 1.0);
+    t = 4.0 * (ph < 1.0f - ph ? ph : 1.0f - ph) - 1.0; h = 4.0 * s->step;
+    w = h > 0 ? t - (t - 1 + h > 0 ? (t - 1 + h) * (t - 1 + h) : 0) / h + (-t - 1 + h > 0 ? (-t - 1 + h) * (-t - 1 + h) : 0) / h : t;
+    if (s->mode != 1) {
+      z = 0.58 * w; w = 2.6 * (z - z * z * z);
+      if (s->mode >= 2) { w = 2 * w - w * w * w; if (s->mode == 3) w = w * w * w; }
+    }
     for (int k = 0; k < 2; k++) {
-      double x = 0.5 * s->drive * io[k][i], y = diode(c + x) + diode(-c - x) - diode(c - x) - diode(x - c);
-      y *= 0.25 / (s->drive > 1 ? sqrt(s->drive) : 1);
-      io[k][i] = (float)(s->tone_on ? rk_p1_lp(&s->tone[k], y) : y);
+      double a = RA_UNIT * io[k][i] / 8, c = s->K * w, y;
+      y = 16 / s->K * (ra_P(1 + c + (a > 0 ? a : 0)) + ra_N(c - 1 + (a < 0 ? a : 0)) - ra_P(1 + c) - ra_N(c - 1));
+      if (!s->flat) y = rk_bq_run(&s->sh, &s->z[k], y);
+      io[k][i] = (float)(s->make * y / RA_UNIT);
     }
   }
 }
