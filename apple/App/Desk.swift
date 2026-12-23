@@ -107,6 +107,7 @@ final class Desk: ObservableObject {
     m.mixer = app.showMixer
     m.transport = app.transport
     m.selected = app.song.selected
+    m.next = app.live.snap.next
     m.names = names(app)
     let look = app.looks[app.song.selected], tr = app.song.tracks[app.song.selected]
     m.isKit = look.isKit

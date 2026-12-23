@@ -609,6 +609,8 @@ struct FootBar: View {
 
   var body: some View {
     let tp = app.transport, plays = tp.running || tp.phrase || tp.count > 0, away = desk.page != .pads && !app.showMixer
+    // (another instrument is being recorded: Record is for the one in front, whose turn comes when that one closes)
+    let other = tp.recording >= 0 && tp.recording != app.song.selected, next = other && app.live.snap.next == app.song.selected
     HStack(spacing: 0) {
       FootButton(icon: app.showMixer ? "circle.grid.3x3.fill" : "circle.dotted", word: app.showMixer ? "Pads" : "Loops") {
         desk.page = .pads
@@ -620,13 +622,13 @@ struct FootBar: View {
         .accessibilityHint("Takes back the last layer of the instrument in front")
       HoldButton(changed: { app.rec($0) }) { down in
         VStack(spacing: 4) {
-          RecordFace(state: record(tp)).opacity(down ? 0.7 : 1)
-          Text(tp.recording < 0 ? "Record" : tp.recState == .armed ? "Not yet" : "Loop it").font(.look(13)).foregroundColor(Ink.cream.color)
+          RecordFace(state: other && !next ? .ready : record(tp)).opacity(down ? 0.7 : 1)
+          Text(next ? "Is next" : tp.recording < 0 || other ? "Record" : tp.recState == .armed ? "Not yet" : "Loop it").font(.look(13)).foregroundColor(Ink.cream.color)
         }
         .frame(maxWidth: .infinity, minHeight: 70)
       }
       .accessibilityElement()
-      .accessibilityLabel(tp.recording < 0 ? "Record" : tp.recState == .armed ? "Call the recording off" : "Loop it now")
+      .accessibilityLabel(next ? "Records next. Call it off" : tp.recording < 0 || other ? "Record" : tp.recState == .armed ? "Call the recording off" : "Loop it now")
       .accessibilityHint(tp.recording < 0 ? "Records the instrument in front, and loops it" : "")
       .accessibilityAddTraits(.isButton)
       .accessibilityAction {

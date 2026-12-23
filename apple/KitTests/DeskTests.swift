@@ -84,23 +84,24 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(StageGuide.line(m).big, "Adding layer 2 to Glass Harp")
   }
 
-  func testOneRecordAtATimeIsTold() throws {
+  /// Record for a second player while the first is recorded: the line says when the first closes and who is next.
+  func testWhoRecordsNextIsTold() throws {
     var m = try stage()
-    m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .recording)
-    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops at the end of its bar")
-    // (also while the first one is still laid to the end of its bar: that Record has to be pressed again is news)
     m.picture.recording = 0
     m.picture.strips[0].loop.state = .recording
     m.picture.strips[0].loop.closesAt = 4
     m.live.bars = [2, 0, 0, 0]
-    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops at the end of its bar")
-    XCTAssertEqual(StageGuide.line(m).small, "Press Record again for Night Keys.")
-    m.picture.recording = -1
-    m.picture.strips[0].loop.state = .playing
-    m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .recording, closed: true)
-    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp’s loop is done")
-    m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .armed)
-    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp is called off")
+    m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .recording)
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops by itself in 3 bars")
+    XCTAssertEqual(StageGuide.line(m).small, "Then Night Keys records by itself.")
+    m.live.bars = [4, 0, 0, 0]
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops by itself after this bar")
+    m.picture.strips[0].loop.state = .layering
+    m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .layering)
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp’s layer ends after this bar")
+    // (called off: the first is recorded as before)
+    m.picture.next = nil
+    XCTAssertTrue(StageGuide.line(m).big?.hasPrefix("Adding layer") ?? false)
   }
 
   /// Whatever the state, there is something to read, and it has room: about 60 letters fit beside the tabs of the smallest

@@ -103,7 +103,7 @@ private struct LoopTile: View {
 
   private func words(_ loop: Snap.Loop) -> String {
     switch loop.state {
-    case .empty: return app.transport.recording < 0 ? "Tap to\nrecord" : ""
+    case .empty: return app.live.snap.next == t ? "Records\nnext" : "Tap to\nrecord"
     case .armed: return "Get ready"
     case .rec: return "Tap to\nloop it"
     case .play, .dub:

@@ -46,6 +46,7 @@ struct LoopsPage: View {
   /// The words of a row, over its light; a tap on the row records it.
   private func tile(_ t: Int, _ row: Double) -> some View {
     let face = LoopRows.face(row), s = desk.strip(t), ink = Ink.track(t), layers = s?.loop.layers ?? 0, empty = s?.loop.state == .empty, lays = model.picture.recording == t
+    let next = model.picture.next?.asked == t
     return Button { desk.record(t) } label: {
       HStack(alignment: .bottom, spacing: 0) {
         VStack(spacing: 0) {
@@ -59,7 +60,7 @@ struct LoopsPage: View {
         .frame(width: LoopsPage.left - 14)
         .padding(.trailing, 14)
         HStack(spacing: 10) {
-          Text(empty ? "Tap to record \(Seats.the(t))" : desk.states[t]).foregroundColor((lays ? RGB.white : empty ? ink.high : Ink.cream).color)
+          Text(next ? "Records next" : empty ? "Tap to record \(Seats.the(t))" : desk.states[t]).foregroundColor((lays || next ? RGB.white : empty ? ink.high : Ink.cream).color)
           if layers > 1 { Text("\(layers) layers").foregroundColor(Ink.cream.color) }
         }
         .font(.look(14.5))
@@ -76,8 +77,8 @@ struct LoopsPage: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(Dims())
-    .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)). \(desk.states[t])")
-    .accessibilityHint(lays ? "Ends the recording" : empty ? "Records a loop" : "Records another layer over it")
+    .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)). \(next ? "Records next" : desk.states[t])")
+    .accessibilityHint(lays ? "Ends the recording" : next ? "Calls it off" : model.picture.recording >= 0 ? "Records when the one being recorded loops" : empty ? "Records a loop" : "Records another layer over it")
   }
 
   private func controls(_ t: Int, _ wide: Bool) -> some View {

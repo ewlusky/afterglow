@@ -39,7 +39,7 @@ enum LoopTalk {
     func plain(_ big: String, _ small: String) -> Line { Line(big: big, small: small) }
     switch code {
     case 6:
-      if t != selected { return strong("\(name)’s loop is done", "Press Record again to record \(names[selected]).") }
+      if t != selected { return strong("\(name)’s loop is done", "Tap Record to record \(names[selected]).") }
       return strong("That’s a loop", free ? more.next : more.mix)
     case 8: return strong("Layer added", "Undo takes it off again.")
     case 9: return n > 0 ? plain("Took the last layer off.", "\(name) keeps \(n == 1 ? "one layer" : "\(n) layers").") : plain("Took the loop off.", "Tap Record to lay a new one.")
