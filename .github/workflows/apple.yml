@@ -1,12 +1,15 @@
 # AFTERGLOW and ATELIER as native apps (apple/): tests the engine's native core and builds the app.
 #   core      Linux: the core against the page's engine (golden scripts, to the last bit), its Lightpad and LUMI
 #             drivers against pretend instruments, and its reader of sound packs against the pages' own over made-up
-#             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu
+#             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu;
+#             and the Swift that needs nothing of Apple's (the stage: who plays which track; the touch layouts), with
+#             the runner's swiftc
 #   mac-app   a Mac with Xcode. First the same C tests with Apple's compiler on Apple's chip; then the project made by
 #             XcodeGen, the app's tests in an iPhone simulator (the Audio Unit against the golden scripts; a pretend
-#             Lightpad and LUMI through Core MIDI; the pack reader as Xcode builds it against the pages' own, and a
-#             library folder of made-up packs played through the unit), AFTERGLOW and ATELIER built for a real device,
-#             unsigned
+#             Lightpad and LUMI through Core MIDI; a stage of two pretend Lightpads and a LUMI, each on its own track;
+#             the pack reader as Xcode builds it against the pages' own, and a library folder of made-up packs played
+#             through the unit), AFTERGLOW and ATELIER built for a real device, unsigned. And, only when they are
+#             asked for, pictures of ATELIER's stage in an iPad simulator, in the log (apple/tools/shots.sh).
 # One Mac for a run, not two: GitHub is short of them, and a job that waits too long for one is given up, which turns
 # the run red though nothing failed (on 22 Dec 2026, 45 of 130 Mac jobs). again.yml asks again for such a job.
 # Nothing is signed here and no app is uploaded. What passes here on main is then signed and sent to the owner's own
@@ -35,7 +38,7 @@ concurrency:
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30   # (it takes 15 to 19 minutes, 9 of them the arm64 build in qemu; 20 was a minute away)
+    timeout-minutes: 30   # (it takes 15 to 22 minutes, 10 of them the arm64 build in qemu; 20 was a minute away)
     steps:
       - uses: actions/checkout@v4
       - name: Tools (clang with its sanitizers, wasm-ld, the arm64 C library, qemu)
@@ -62,6 +65,8 @@ jobs:
         run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
       - name: Built for arm64 and run in qemu
         run: sh apple/Core/test/run.sh arm64
+      - name: The Swift that needs nothing of Apple's (the stage, the touch layouts) against the core and pretend instruments, with the runner's own swiftc
+        run: GLOW_NEED_SWIFT=1 sh apple/KitTests/linux.sh
       - name: The tool that puts the drivers before real instruments on a Windows PC still builds
         run: sh apple/Core/tools/rolitap.sh build/rolitap
       - name: The tool that plays a pack's synth voices into files on a Windows PC still builds
@@ -114,6 +119,18 @@ jobs:
           done
           # each copy of the engine keeps what it may change in sections of its own: they are in the framework
           otool -l DerivedData/Build/Products/Release-iphoneos/Afterglow.app/Frameworks/GlowKit.framework/GlowKit | grep -E "sectname __glow" | sort | uniq -c
+      - name: Pictures of ATELIER's stage in an iPad simulator, when they are asked for (into this log, between @@SHOT and @@END, as JPEG in base64)
+        # Asked for by a push whose last commit has [pictures] in its message, or by running this workflow by hand:
+        # every other run leaves the Mac to the next one sooner. A debug build of ATELIER for the simulator, opened
+        # with ATELIER_SHOT naming the state to show (Atelier/AtelierApp.swift shot(); "-turned": the stage as it is
+        # on an iPad on its side, drawn a quarter turned in the upright screen; "-wide" asks iOS itself to turn, last,
+        # in case the simulator stays turned). Pictures never hold the Mac: the script gives itself ten minutes, and
+        # a step that fails here does not fail the job. (Nothing else here compiles what ATELIER has for a debug
+        # build only: the release build above leaves it out, and the tests are hosted by AFTERGLOW.)
+        if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pictures]') }}
+        timeout-minutes: 14
+        continue-on-error: true
+        run: sh apple/tools/shots.sh Atelier com.evanlusky.atelier ATELIER_SHOT "iPad mini (A17 Pro)" stage seated seated-turned seated-wide
       - name: What failed, with what stands around it
         if: failure()
         run: |

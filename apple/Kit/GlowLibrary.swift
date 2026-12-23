@@ -115,6 +115,18 @@ public final class GlowReady {
   }
 }
 
+extension GlowEngine {
+  /// A sound made ready goes into a slot, in place of what the slot held (the voices that played that stop). The
+  /// engine has it from here, also when it refuses it. False: the slot is none, the sound was given before or is
+  /// not sane, or too many wait for an audio thread that does not run.
+  @discardableResult
+  public func put(_ sound: GlowReady, slot: Int) -> Bool {
+    guard let s = sound.raw else { return false }
+    sound.raw = nil
+    return glow_put(raw, Int32(slot), s) != 0
+  }
+}
+
 /// A zip of the folder, open, with what GlowCore found in it. It is never changed once made, so any thread may read it;
 /// it lives as long as the library or any sound of it does.
 ///

@@ -1,8 +1,7 @@
 /* rack_delay.c - RACK's echoes: Delay, DirtyDelay and PatternDelay.
- * What is measured (one made-up preset each, 22 Dec 2026): Delay's two taps at Swing 100 % lie at T - 1 frame (left)
- * and T/2 + 32 frames (right) of the 88.2 kHz the original works at, single frames at 0.9994; PatternDelay's tap N
- * lies at N steps and, at Blend 50 %, is a band-pass. DirtyDelay is as the lab's code reader read it (rack-q6). What is
- * neither says LAW.
+ * Delay and DirtyDelay are as the lab's code reader read them (rack-q9, rack-q6). PatternDelay is measured (one
+ * made-up preset each, 22 Dec 2026): tap N lies at N steps and, at Blend 50 %, is a band-pass. What is neither says
+ * LAW.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 
@@ -10,85 +9,90 @@
 #define ONOFF(n, d) { n, RK_ONOFF, RT_STEP, 0, 1, d, NULL }
 #define PCT(n, d) { n, RK_PCT, RT_LIN, 0, 100, d, NULL }
 #define LONGEST_S 8.0          /* two whole notes at 60 beats a minute; a slower tempo is held at this */
-#define GLIDE_MS 60.0          /* LAW: a moved time slides there like tape (the "moved" takes say how the original does it) */
 
-/* what comes back round is held under 1 softly, so that Feedback over 100 % swells and stays (LAW: where and how) */
-static inline double hold(double x) { double a = fabs(x); return a <= 1.0 ? x : (x > 0 ? 1.0 : -1.0) * (1.0 + tanh(a - 1.0)); }
-/* The echo's two cuts are the plainest one-pole forms, y += a (x - y) with a = 1 - exp(-2 pi hz / rate): measured on the
- * echo of a click, where the low cut at "1 Hz" leaves its slow tail (55 dB a second) and the high cut at "100 kHz"
- * leaves the frame at 0.9992 with nothing beside it. */
-#ifndef DELAY_LOOP_ON
-#define DELAY_LOOP_ON 1.0      /* measured: the rounds come round a frame later than the first echo (each +0.94 frames) */
-#endif
-#ifndef DELAY_FULL_OFF
-#define DELAY_FULL_OFF 1.0     /* frames of 88.2 kHz the whole time falls short by (measured) */
-#endif
-/* Where the swung side sits at Swing 100 %, as a share of the whole time: measured at 120 BPM on 13 note lengths from
- * 1/64 to 1/2, to the frame. 0.5099 up to a quarter of a second, then down to a half by two thirds of a second.
- * LAW: that it goes by seconds and not by notes at other tempos; why it is so. */
-static double swung_share(double sec) {
-  static const double at[5] = { 0.25, 1.0 / 3, 0.375, 0.5, 2.0 / 3 }, share[5] = { 0.509932, 0.507279, 0.504218, 0.500726, 0.499966 };
-  if (sec <= at[0]) return share[0];
-  for (int i = 1; i < 5; i++) if (sec <= at[i]) return share[i - 1] + (share[i] - share[i - 1]) * (sec - at[i - 1]) / (at[i] - at[i - 1]);
-  return 0.49999;
-}
+/* the chooser of plain, dotted and triplet notes (rack-q9, statement 1): v = log2 of a length in quarters; the nearest
+ * length, through the original's cubic 2^x (so dotted and triplet notes come out a little short) */
+static double chosen(double v) { double n = floor(0.5 - v), m = floor(3 * (-v - n) + 0.5); return rk_pow2(-n - 0.41503751 * m); }
 
 /* ================================================================= Delay ===================================== */
+/* As the lab's code reader read it (rack-q9, statements 1 to 5; -59 dB at the median of 53 takes in its model, -82.5
+ * below 18 kHz, the dry takes having nothing above 22 kHz):
+ *   Time's place is straight in the log of its length, from 1/64 to 2 notes; with Sync on BPM the chooser takes the
+ *   nearest plain, dotted or triplet note, and the delay in frames is d = down(down(length x a quarter's seconds) x
+ *   rate), not made whole. It starts at 5 frames when the effect is made and slides to each new time as DirtyDelay's
+ *   does (1 - old / new a frame, in 32 bits rounding down), held to at least 2.
+ *   The swing goes to 1 + Swing / 2 on the left and 1 - Swing / 2 on the right (each held to 0.5..1) from 1, gliding
+ *   as DirtyDelay's (a one-pole at 2 Hz in 32 bits, a last bit lost every second block) only in "moving" blocks: a
+ *   block is moving while the time slides or a side is more than 0.01 from its goal. Once a block is still, the swing
+ *   stays where it froze, for good, until the time or the swing changes: a short note's right side freezes at 0.5099,
+ *   the measured place, and the left just under 1, which is the frame or two early the long notes showed.
+ *   Moving, the line is read between frames with Lagrange's cubic: the way round at d before the frame is written, the
+ *   two heard taps at down(d x s) after it. Still, whole frames: d and d x s rounded to the nearest.
+ *   The way round: y = knee(read) x Feedback + x; a one-pole high cut, then a one-pole low cut whose step is taken in
+ *   32 bits, and what is left times (1 - its step) goes into the line, so the first echo has been through them once.
+ *   Feedback runs to 150 %, held by the knee alone. Both heard taps read the line of the left input (or of (L + R) / 2
+ *   with SumInput); Width mixes them: left = g A + (1 - g) B, right the other way round, g = (1 + Width) / 2. */
 enum { D_WET, D_TIME, D_SYNC, D_FB, D_SWING, D_SUM, D_LOCUT, D_HICUT, D_WIDTH, D_N };
 static const rk_ctl delay_ctl[D_N] = { WET,
-  { "Time", RK_NOTE, RT_NOTES, 1.f / 64, 2, 0.25f, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "BPM\0Seconds\0" },
-  { "Feedback", RK_PCT, RT_LIN, 0, 120, 0, NULL }, { "Swing", RK_PCT, RT_LIN, -100, 100, 100, NULL }, ONOFF("SumInput", 0),
+  { "Time", RK_NOTE, RT_LOG, 1.f / 64, 2, 0.25f, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "BPM\0Seconds\0" },
+  { "Feedback", RK_PCT, RT_LIN, 0, 150, 0, NULL }, { "Swing", RK_PCT, RT_LIN, -100, 100, 100, NULL }, ONOFF("SumInput", 0),
   { "LowCut", RK_HZ, RT_LOG, 1, 20000, 1, NULL }, { "HighCut", RK_HZ, RT_LOG, 20, 100000, 100000, NULL }, { "Width", RK_PCT, RT_LIN, -100, 100, 100, NULL } };
+#ifndef DELAY_UNIT
+#define DELAY_UNIT 0.98387     /* the original's inner unit (rack-q1, statement 8) */
+#endif
 typedef struct {
-  rk_dl d[2]; double full, full_to, tap[2], tap_to[2], glide;   /* frames back: the whole time, and where each side is heard */
-  rk_c1 hp[2], lp[2]; int sum; double fb, width;
+  rk_dl d; double fb, width, k1, k2, z1, z2;
+  float dly, dly_to, slide, sw[2], goal[2], swk;
+  long at, next, blocks; int block, sum, moving;
 } delay_st;
 RK_FITS(delay_st);
-static void delay_times(rk_place *p, delay_st *s, double notes, int in_seconds, double swing) {
-  double t = rk_note_s(p, notes, in_seconds) * p->rate, k = p->rate / 88200.0, early, top = s->d[0].n - 4;
-  double sw = rk_clamp(fabs(swing) / 100.0, 0, 1);
-  if (t > top) t = top;
-  s->full_to = t - DELAY_FULL_OFF * k > 2 ? t - DELAY_FULL_OFF * k : 2;
-  /* the swung side comes forward to swung_share of the time at 100 % (LAW: in a straight line below; at 50 % that is
-   * 3.5 frames from the measured place) */
-  early = s->full_to - sw * (s->full_to - swung_share(t / p->rate) * t); if (early < 2) early = 2; if (early > top) early = top;
-  if (s->full_to > top) s->full_to = top;
-  s->tap_to[0] = swing < 0 ? early : s->full_to; s->tap_to[1] = swing > 0 ? early : s->full_to;
-}
 static void delay_set(rk_place *p) {
   delay_st *s = RK_ST_OF(delay_st, p); const float *v = p->v;
-  delay_times(p, s, v[D_TIME], v[D_SYNC] > 0.5f, v[D_SWING]);
-  s->fb = rk_clamp(v[D_FB] / 100.0, 0, 1.2); s->sum = v[D_SUM] > 0.5f; s->width = rk_clamp(v[D_WIDTH] / 100.0, -1, 1);
-  for (int c = 0; c < 2; c++) { rk_c1_set(&s->hp[c], v[D_LOCUT], p->rate); rk_c1_set(&s->lp[c], v[D_HICUT], p->rate); }
-  s->glide = 1.0 - exp(-1000.0 / (GLIDE_MS * p->rate));
+  double lv = log2(4.0 * (v[D_TIME] > 0 ? v[D_TIME] : 0.25)), sw = rk_clamp(v[D_SWING] / 100.0, -1, 1), to, top = s->d.n - 8;
+  if (v[D_SYNC] > 0.5f) to = rk_down32((double)rk_down32(rk_pow2(lv - 1)) * p->rate);
+  else to = rk_down32((double)rk_down32(chosen(lv) * 60.0 / (p->bpm > 0 ? p->bpm : 120)) * p->rate);
+  if (to > top) to = top;
+  if (to < 2) to = 2;
+  if ((float)to != s->dly_to) { s->dly_to = (float)to; s->slide = (float)(1.0 - s->dly / to); if (s->slide == 0) s->dly = s->dly_to; }
+  s->goal[0] = (float)rk_clamp(1 + sw / 2, 0.5, 1); s->goal[1] = (float)rk_clamp(1 - sw / 2, 0.5, 1);
+  s->swk = (float)(1.0 - exp(-4.0 * RK_PI / p->rate));
+  s->fb = rk_clamp(v[D_FB] / 100.0, 0, 1.5); s->sum = v[D_SUM] > 0.5f; s->width = rk_clamp(v[D_WIDTH] / 100.0, -1, 1);
+  s->k1 = 1.0 - exp(-2.0 * RK_PI * rk_clamp(v[D_HICUT], 1, 100000) / p->rate); if (s->k1 > 1) s->k1 = 1;
+  s->k2 = 1.0 - (double)rk_down32(exp(-2.0 * RK_PI * rk_clamp(v[D_LOCUT], 0, 20000) / p->rate));
 }
 static void delay_start(rk_place *p) {
   delay_st *s = RK_ST_OF(delay_st, p); size_t got;
-  for (int c = 0; c < 2; c++) { s->d[c].b = rk_take(p, (size_t)(LONGEST_S * p->rate) + 8, 64, &got); s->d[c].n = (int)got; s->d[c].w = 0; }
-  if (s->d[1].n < s->d[0].n) s->d[0].n = s->d[1].n;   /* both sides as long as the shorter (a spent pool gives less) */
-  delay_set(p); s->full = s->full_to; s->tap[0] = s->tap_to[0]; s->tap[1] = s->tap_to[1];
+  s->d.b = rk_take(p, (size_t)(LONGEST_S * p->rate) + 16, 64, &got); s->d.n = (int)got; s->d.w = 0;
+  s->z1 = s->z2 = 0; s->sw[0] = s->sw[1] = 1; s->dly = 5; s->dly_to = -1; s->slide = 0;
+  s->at = s->next = 0; s->blocks = 0; s->moving = 1; s->block = (int)lround(64.0 * p->rate / 88200.0); if (s->block < 1) s->block = 1;
+  delay_set(p);
 }
-/* a length on its way to where it should be; whole frames once it is there, so a still echo is the very frames */
-static inline double slide(double now, double to, double k) { double d = to - now; return fabs(d) < 0.01 ? to : now + d * k; }
-static inline double tap_at(const rk_dl *d, double back) { double w = floor(back); return w == back ? rk_dl_at(d, (int)w) : rk_dl_lin(d, back); }
 static void delay_run(rk_place *p, float *l, float *r, int n) {
-  delay_st *s = RK_ST_OF(delay_st, p); double k88 = p->rate / 88200.0;
+  delay_st *s = RK_ST_OF(delay_st, p);
   for (int i = 0; i < n; i++) {
-    double in[2] = { l[i], r[i] }, out[2], m, sd;
-    /* measured: both lines hear the LEFT input alone (a right-only click gives no echo at all), or the two sides'
-     * mean with SumInput on (6 dB under a one-sided click) */
-    in[0] = in[1] = s->sum ? 0.5 * (in[0] + in[1]) : in[0];
-    s->full = slide(s->full, s->full_to, s->glide);
-    for (int c = 0; c < 2; c++) {
-      double back;
-      s->tap[c] = slide(s->tap[c], s->tap_to[c], s->glide);
-      /* LAW: the cuts sit where the line is written (so the first echo has them, as measured, and each round adds them again) */
-      out[c] = tap_at(&s->d[c], s->tap[c]);
-      back = tap_at(&s->d[c], s->full + DELAY_LOOP_ON * k88);
-      rk_dl_put(&s->d[c], (float)(rk_c1_lp(&s->lp[c], rk_c1_hp(&s->hp[c], in[c] + hold(back * s->fb))) + RK_TINY));
+    double x, rd, y, h, A, B, g = 0.5 + 0.5 * s->width;
+    if (s->at == s->next) {                             /* a new block: moving or still? */
+      s->next = rk_block_end(p, s->at, i, s->block);
+      s->moving = s->slide != 0 || fabsf(s->sw[0] - s->goal[0]) > 0.01f || fabsf(s->sw[1] - s->goal[1]) > 0.01f;
+      if (s->moving && !(s->blocks & 1)) for (int k = 0; k < 2; k++) s->sw[k] = nextafterf(s->sw[k], -INFINITY);
+      s->blocks++;
     }
-    m = 0.5 * (out[0] + out[1]); sd = 0.5 * (out[0] - out[1]) * s->width;
-    l[i] = (float)(m + sd); r[i] = (float)(m - sd);
+    s->at++;
+    if (s->slide != 0) {                                /* the slide, ending exactly on the new time */
+      if (fabsf(s->dly_to - s->dly) <= fabsf(s->slide)) { s->dly = s->dly_to; s->slide = 0; } else s->dly = rk_down32((double)s->dly + s->slide);
+      if (s->dly < 2) s->dly = 2;
+    }
+    x = DELAY_UNIT * (s->sum ? 0.5 * (l[i] + r[i]) : l[i]);
+    if (s->moving) {
+      for (int k = 0; k < 2; k++) s->sw[k] = rk_down32((double)s->sw[k] + rk_down32((double)s->swk * ((double)s->goal[k] - s->sw[k])));
+      rd = rk_dl_lag(&s->d, s->dly);
+    } else rd = rk_dl_at(&s->d, (int)floor((double)s->dly + 0.5));
+    y = rk_knee(rd) * s->fb + x;
+    s->z1 += s->k1 * (y - s->z1); h = s->z1 - s->z2; s->z2 += s->k2 * h;
+    rk_dl_put(&s->d, (float)(h * (1.0 - s->k2) + RK_TINY));
+    if (s->moving) { A = rk_dl_lag(&s->d, (double)rk_down32((double)s->dly * s->sw[0]) + 1.0); B = rk_dl_lag(&s->d, (double)rk_down32((double)s->dly * s->sw[1]) + 1.0); }
+    else { A = rk_dl_at(&s->d, (int)floor((double)s->dly * s->sw[0] + 0.5) + 1); B = rk_dl_at(&s->d, (int)floor((double)s->dly * s->sw[1] + 0.5) + 1); }
+    l[i] = (float)((g * A + (1 - g) * B) / DELAY_UNIT); r[i] = (float)(((1 - g) * A + g * B) / DELAY_UNIT);
   }
 }
 const rk_fx rk_fx_delay = { "Delay", "VDelayStereo", delay_ctl, D_N, delay_start, delay_set, delay_run, 1 };
@@ -229,7 +233,7 @@ const rk_fx rk_fx_dirtydelay = { "DirtyDelay", "VDelayStereoDirty", dirtydelay_c
  * the sides and filter; the repeat line carries what the taps gave back into the pattern after Repeat-Steps steps. */
 enum { P_WET, P_STEP, P_RIN, P_RSTEPS, P_REGEN, P_RMIX, P_RDRIVE, P_HPF, P_LPF, P_TAP0, P_N = P_TAP0 + 28 };
 enum { T_IN, T_STEPS, T_LEVEL, T_PAN, T_CUTOFF, T_RES, T_BLEND, T_EACH };
-#define TAP(n, st) ONOFF(n "-In", 0), { n "-Steps", RK_NUM, RT_STEP, 1, 16, st, NULL }, { n "-Level", RK_DB, RT_DBOO, -60, 6, 0, NULL }, PCT(n "-Pan", 50), \
+#define TAP(n, st) ONOFF(n "-In", 0), { n "-Steps", RK_NUM, RT_STEP, 1, 16, st, NULL }, { n "-Level", RK_DB, RT_AMP, RK_OFF_DB, 0, 0, NULL }, PCT(n "-Pan", 50), \
   { n "-Cutoff", RK_ST, RT_LIN, -60, 60, 0, NULL }, PCT(n "-Res", 0), PCT(n "-Blend", 50)
 static const rk_ctl pattern_ctl[P_N] = { WET,
   { "StepLength", RK_NOTE, RT_NOTES, 1.f / 96, 0.25f, 0.125f, NULL }, ONOFF("Repeat-In", 0), { "Repeat-Steps", RK_NUM, RT_STEP, 1, 16, 4, NULL },

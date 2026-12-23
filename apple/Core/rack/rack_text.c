@@ -109,11 +109,22 @@ static int note_near(double v) {
   return best;
 }
 
+/* the two ways of a level (rack-q8): where its bottom and top stand inside, and back to dB */
+#define AMP_C 0.016367754
+static double way_x(int taper, double db) {
+  if (db <= RK_OFF_DB + 1) return taper == RT_AMP ? log2(AMP_C) : 0;
+  return taper == RT_AMP ? log2(pow(10.0, db / 20.0) + AMP_C) : pow(10.0, db / 60.0);
+}
+static double way_db(int taper, double x) {
+  double g = taper == RT_AMP ? exp2(x) - AMP_C : x * x * x;
+  return g <= 1e-12 ? RK_OFF_DB : 20 * log10(g);
+}
 double rk_pos_of(const rk_ctl *c, double v) {
   double lo = c->lo, hi = c->hi, p;
   switch (c->taper) {
     case RT_LOG: if (v < lo) v = lo; p = log(v / lo) / log(hi / lo); break;
     case RT_DBOO: if (v <= RK_OFF_DB + 1) return 0; p = (v - lo) / (hi - lo); if (p < 1e-4) p = 1e-4; break;
+    case RT_AMP: case RT_CUBE: { double b = way_x(c->taper, lo); p = (way_x(c->taper, v) - b) / (way_x(c->taper, hi) - b); break; }
     case RT_NOTES: { int a = note_near(lo), b = note_near(hi); p = b > a ? (double)(note_near(v) - a) / (b - a) : 0; break; }
     default: p = hi != lo ? (v - lo) / (hi - lo) : 0;
   }
@@ -125,6 +136,7 @@ double rk_nat_of(const rk_ctl *c, double p) {
   switch (c->taper) {
     case RT_LOG: return lo * pow(hi / lo, p);
     case RT_DBOO: return p <= 0 ? RK_OFF_DB : lo + p * (hi - lo);
+    case RT_AMP: case RT_CUBE: { double b = way_x(c->taper, lo); return way_db(c->taper, b + p * (way_x(c->taper, hi) - b)); }
     case RT_STEP: return floor(lo + p * (hi - lo) + 0.5);
     case RT_NOTES: { int a = note_near(lo), b = note_near(hi); return note_at(a + (int)floor(p * (b - a) + 0.5)); }
     default: return lo + p * (hi - lo);

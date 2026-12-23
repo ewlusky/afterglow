@@ -198,6 +198,11 @@ static int build(const band_arp *a, const band_arp_set *s, int *ex, double *exs)
   return n;
 }
 
+int band_arp_first(const band_arp *a, const band_arp_set *s) {
+  int ex[BAND_ARP_KEYS * 4]; double exs[BAND_ARP_KEYS * 4];
+  return a->nheld > 0 && build(a, s, ex, exs) > 0 ? ex[0] : -1;
+}
+
 /* the index in the list of the next note (n >= 1); updates pos and dir */
 static int choose(ctx *c, int n) {
   band_arp *a = c->a;
