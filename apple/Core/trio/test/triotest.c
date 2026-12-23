@@ -579,10 +579,12 @@ int main(void) {
    * to the bottom and to 63/64 of +12 st at the top; through the slide curve it goes up either way */
   {
     static float o[RATE], r[RATE];
-    const char *way[2] = { "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=PlSlide+",
-                           "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=PlSlideCurve" };
-    double f[2][2];
-    for (int w = 0; w < 2; w++) for (int e = 0; e < 2; e++) {
+    const char *way[4] = { "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=PlSlide+",
+                           "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=PlSlideCurve",
+                           "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=PlSlide\xc2\xb1",
+                           "Osc1Wave=0 %;Osc1Sin=on;OscPitchMod1=+12.0000 st;ModSource0=PlSlide-" };
+    double f[4][2];
+    for (int w = 0; w < 4; w++) for (int e = 0; e < 2; e++) {
       const char *xml = preset(way[w]); trio *t = trio_new(RATE);
       if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the slide preset did not load\n"); exit(1); }
       trio_slide(t, 1, 64 / 127.); trio_render(t, o, r, RATE / 10); trio_note_on(t, 1, 60, 1.0);
@@ -592,6 +594,8 @@ int main(void) {
     check(fabs(f[0][0] + 12) < 0.05 && fabs(f[0][1] - 11.8125) < 0.05, "a slide keeps its side: down to the bottom -12 st, up to the top 63/64 of +12",
           "LAW slide sides", f[0][0]);
     check(fabs(f[1][0] - 12) < 0.05 && fabs(f[1][1] - 11.8125) < 0.05, "the slide curve reads how far it went, either way", "LAW slide sides", f[1][0]);
+    check(fabs(f[2][0] + 12) < 0.05 && f[3][0] < 12.05 && f[3][1] > -0.05, "the slide's other forms stay inside the slot's way (no preset uses them)",
+          "LAW slide sides", f[3][0]);
   }
   /* a pitch slot written past its end is held there, and the bottom end is -72 st (lab `slots/past the bottom -120`: at
    * a quarter -18 st, not -16) */
