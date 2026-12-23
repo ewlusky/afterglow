@@ -5,7 +5,8 @@
  *   cc (number, 0-127), bend (0-16383), macro (CH unused: A = 1..5, B = 0..100), tempo (A = bpm),
  *   unheard (CH 0, A = seconds: the player ran that long here and the recording does not hold it; run, keep nothing,
  *   later lines keep their times), part (CH 0, A = seconds: a call of the player starts here, and with it a fresh run
- *   of 512-frame buffers). Lines at one time act in the file's order. A line of another kind is skipped.
+ *   of 512-frame buffers; after its A seconds the player is called a second at a time until the next part). Every call
+ *   is told to the engine (solo_host_call). Lines at one time act in the file's order. A line of another kind is skipped.
  * CH is the MIDI channel, 1..16. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "../solo.h"
 #include <stdio.h>
@@ -37,7 +38,8 @@ int main(int argc, char **argv) {
   { /* as the lab plays it: half a second of silence after loading before the take (the LFOs' dice and voice 1's LFO
        have run that long when the take starts); SOLO_PREROLL=seconds changes it */
     const char *pr = getenv("SOLO_PREROLL"); long pre = (long)((pr ? atof(pr) : 0.5) * rate + 0.5);
-    while (pre > 0) { int m = pre > 512 ? 512 : (int)pre; solo_render(s, l, r, m); pre -= m; } }
+    solo_host_call(s, pre); while (pre > 0) { int m = pre > 512 ? 512 : (int)pre; solo_render(s, l, r, m); pre -= m; } }
+  long cend = -1, pend = total;      /* where the player's present call ends, and where the part's own call does */
   while (at < total) {
     while (k < ne && (long)(E[k].t * rate + 0.5) <= at) {
       ev *e = &E[k++]; int ch = (e->ch - 1) & 15;
@@ -49,11 +51,18 @@ int main(int argc, char **argv) {
       else if (!strcmp(e->kind, "macro")) solo_macro(s, (int)e->a - 1, floor(e->b + 1e-9) / 100);      /* the lab's player holds a macro in whole percents, cut down (12.5 plays 12) */
       else if (!strcmp(e->kind, "tempo")) solo_tempo(s, e->a);
       else if (!strcmp(e->kind, "unheard")) {           /* a call of its own, in 512-frame buffers, heard by no one */
-        for (long u = (long)(e->a * rate + 0.5); u > 0;) { int m = u > 512 ? 512 : (int)u; solo_render(s, l, r, m); u -= m; }
+        long u = (long)(e->a * rate + 0.5); solo_host_call(s, u);
+        for (; u > 0;) { int m = u > 512 ? 512 : (int)u; solo_render(s, l, r, m); u -= m; }
+        cend = -1;
       }
-      else if (!strcmp(e->kind, "part")) base = at;
+      else if (!strcmp(e->kind, "part")) { pend = at + (long)(e->a * rate + 0.5); if (pend <= at) pend = total; cend = -1; }
     }
-    long m = 512 - (at - base) % 512; if (m > total - at) m = total - at;    /* the player's 512-frame buffers, from the part's start */
+    if (at >= cend) {                                  /* a call begins: the part's own, then a second at a time, to the next part */
+      long nx = total; for (int q = k; q < ne; q++) if (!strcmp(E[q].kind, "part")) { nx = (long)(E[q].t * rate + 0.5); break; }
+      cend = at < pend ? pend : at + (long)(rate + 0.5); if (cend > nx && nx > at) cend = nx; if (cend > total) cend = total;
+      base = at; solo_host_call(s, cend - at);
+    }
+    long m = 512 - (at - base) % 512; if (m > total - at) m = total - at; if (m > cend - at) m = cend - at;    /* the player's 512-frame buffers, from the call's start */
     if (k < ne) { long nx = (long)(E[k].t * rate + 0.5) - at; if (nx < m) m = nx; if (m < 1) m = 1; }
     solo_render(s, l, r, (int)m);
     for (long i = 0; i < m; i++) { io[2 * i] = l[i]; io[2 * i + 1] = r[i]; }
