@@ -1,0 +1,89 @@
+#!/bin/sh
+# Pictures of an app in a simulator, on a Mac with Xcode: for where nobody can look at the screen.
+# SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+#
+#   sh apple/tools/shots.sh SCHEME BUNDLE-ID VARIABLE "SIMULATOR'S NAME" NAME...
+#   sh apple/tools/shots.sh Atelier com.evanlusky.atelier ATELIER_SHOT "iPad mini (A17 Pro)" stage seated
+#
+# Builds the scheme's debug build for the simulator (after `xcodegen generate`, in apple/), opens it once for each
+# NAME with VARIABLE=NAME in its environment (a debug build shows the state that name asks for: Atelier/AtelierApp.swift
+# shot()), and prints each picture as JPEG in base64 between "@@SHOT <scheme> <name> <width> <height>" and "@@END".
+# In CI the log is where the pictures are read from. A debug build shows the built-in sounds and made-up
+# instruments' names: no sound pack, nothing signed.
+#
+# It never holds the Mac. All of the work runs beside this script with its words in a file; this script waits for it
+# SHOTS_LIMIT seconds at most (600), then stops what is left of it and prints what there is. Each simulator command
+# has a time of its own as well. (A simulator that will not boot once held a job until its last minute.)
+# -> 0 when every picture was made.
+set -u
+[ $# -ge 5 ] || { echo "shots.sh SCHEME BUNDLE-ID VARIABLE SIMULATOR NAME..." >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+apple=$(cd "$here/.." && pwd)
+scheme="$1"; bundle="$2"; variable="$3"; sim="$4"; shift 4
+limit="${SHOTS_LIMIT:-600}"
+tmp="${TMPDIR:-/tmp}/shots-$$"
+mkdir -p "$tmp"
+
+# every process under one, the lowest first
+stop() { for c in $(pgrep -P "$1" 2>/dev/null); do stop "$c"; done; kill -9 "$1" 2>/dev/null || true; }
+
+within() { # within <seconds> <command...>: the command, stopped with all it started if it takes longer
+  secs="$1"; shift
+  "$@" & p=$!
+  ( trap 'kill "$s" 2>/dev/null; exit 0' TERM      # (the command ended first: the clock goes with its watcher)
+    sleep "$secs" & s=$!
+    wait "$s" && { stop "$p"; echo "  (stopped after $secs s: $*)"; } ) & w=$!
+  r=0; wait "$p" || r=$?
+  kill "$w" 2>/dev/null || true; wait "$w" 2>/dev/null || true
+  return $r
+}
+
+work() {
+  cd "$apple" || return 1
+  within 420 xcodebuild build -project Afterglow.xcodeproj -scheme "$scheme" -configuration Debug -derivedDataPath DerivedData \
+    -destination "platform=iOS Simulator,name=$sim" > "$tmp/build.log" 2>&1 || true
+  grep -E "error:|\*\* " "$tmp/build.log" | cut -c1-600 | head -60
+  app="DerivedData/Build/Products/Debug-iphonesimulator/$scheme.app"
+  # (the build's own word, not only the folder: one from a build before is no picture of this code)
+  grep -q "\*\* BUILD SUCCEEDED \*\*" "$tmp/build.log" && [ -d "$app" ] || { echo "no simulator build of $scheme"; return 1; }
+  dev=$(xcrun simctl list devices available | grep -F "$sim (" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+  [ -n "$dev" ] || { echo "no simulator named $sim"; return 1; }
+  echo "$sim: booting"
+  within 60 xcrun simctl boot "$dev" 2>/dev/null || true
+  within 240 xcrun simctl bootstatus "$dev" -b > /dev/null || { echo "$sim: did not boot"; return 1; }
+  within 30 xcrun simctl status_bar "$dev" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
+  echo "$sim: installing"
+  within 120 xcrun simctl install "$dev" "$app" || { echo "$sim: not installed"; return 1; }
+  missed=0
+  for shot in "$@"; do
+    echo "$sim: $shot"
+    within 30 xcrun simctl terminate "$dev" "$bundle" 2>/dev/null || true
+    # (simctl hands every SIMCTL_CHILD_x on to the app as x)
+    within 60 env "SIMCTL_CHILD_$variable=$shot" xcrun simctl launch "$dev" "$bundle" > /dev/null || { echo "  not launched"; missed=$((missed + 1)); continue; }
+    sleep 9
+    f="$tmp/$shot"
+    within 60 xcrun simctl io "$dev" screenshot "$f.png" > /dev/null 2>&1 || { echo "  no picture"; missed=$((missed + 1)); continue; }
+    sips -s format jpeg -s formatOptions 60 --resampleHeightWidthMax 1200 "$f.png" --out "$f.jpg" > /dev/null
+    echo "@@SHOT $(echo "$scheme" | tr '[:upper:]' '[:lower:]') $shot $(sips -g pixelWidth -g pixelHeight "$f.png" | awk '/pixel/ {printf "%s ", $2}')"
+    base64 -b 120 -i "$f.jpg"
+    echo "@@END"
+  done
+  within 30 xcrun simctl terminate "$dev" "$bundle" 2>/dev/null || true
+  within 60 xcrun simctl shutdown "$dev" 2>/dev/null || true
+  return "$missed"
+}
+
+( work "$@"; echo "$?" > "$tmp/done" ) > "$tmp/log" 2>&1 < /dev/null &
+job=$!
+waited=0
+while kill -0 "$job" 2>/dev/null && [ "$waited" -lt "$limit" ]; do sleep 5; waited=$((waited + 5)); done
+if kill -0 "$job" 2>/dev/null; then
+  stop "$job"
+  echo "shots.sh: not done after $limit s: what was left of it is stopped. What it had by then:"
+fi
+cat "$tmp/log"
+rc=1
+[ -f "$tmp/done" ] && rc=$(cat "$tmp/done")
+[ "$rc" = 0 ] || { echo "shots.sh: not every picture was made"; grep -n -B2 -A8 "error:" "$tmp/build.log" 2>/dev/null | cut -c1-600 | head -200; }
+rm -rf "$tmp"
+exit "$rc"
