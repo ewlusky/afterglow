@@ -129,14 +129,20 @@ static int value(int kind, const char *v, tr_val *out) {
  * the unit of the text. LAW db scale (measured, `moved/07` to `12`, as Strobe2's thread found): a control in dB moves
  * in dB (Amp 0 to -12 dB within 0.1 dB a step), and -oo counts as -40 dB, where it is silent (Amp from -oo to +6 dB:
  * silent at 0, then within about 1 dB of the line from -40 but the lowest step, 3.6 dB under it). Guessed: a time, a
- * rate and a frequency move as their logarithm. A beat detune (hertz either side of zero) is straight. A place past
- * the end ("!!") is counted on the same scale. */
+ * rate and a frequency move as their logarithm. LAW beat scale (measured, `moved/27`, a slot taking Osc1Beat from 0 to
+ * 10 Hz by a macro in eighths: 0.14, 0.38, 0.74, 1.35, 2.25, 3.80, 6.08 Hz, each within 0.01 Hz of the curve with the
+ * player's whole-% macro, where a straight line is 1.2 to 3.7 Hz over): a beat detune, hertz either side of zero, moves
+ * on w = ln(1 + 4 |h|) with h's sign, so near zero almost straight and far out as its logarithm. Across zero the same
+ * curve the other way is a guess (a real lead whose slot takes its beat a little under zero by a key zone stands 0.5 Hz
+ * under its setting in the original, as the curve says; straight it stood 5 Hz under). A place past the end ("!!") is
+ * counted on the same scale. */
 #define LAW_DB_FLOOR -40.0
+#define LAW_BEAT_K 4.0
 static double scale_of(int p, double x) {
   switch (TAB[p].kind) {
   case K_DB: return x < LAW_DB_FLOOR ? LAW_DB_FLOOR : x;
   case K_TIME: return log(x < 1e-5 ? 1e-5 : x);
-  case K_RATE: return TAB[p].lo < 0 ? x : log(x < 1e-4 ? 1e-4 : x);
+  case K_RATE: return TAB[p].lo < 0 ? (x < 0 ? -log1p(-LAW_BEAT_K * x) : log1p(LAW_BEAT_K * x)) : log(x < 1e-4 ? 1e-4 : x);
   case K_HZ: return log(x < 1 ? 1 : x);
   }
   return x;
@@ -153,7 +159,7 @@ double tr_dom(int p, tr_val v, double bpm) {
 double tr_nat(int p, double d) {
   switch (TAB[p].kind) {
   case K_TIME: case K_HZ: return exp(d);
-  case K_RATE: return TAB[p].lo < 0 ? d : exp(d);
+  case K_RATE: return TAB[p].lo < 0 ? (d < 0 ? -expm1(-d) : expm1(d)) / LAW_BEAT_K : exp(d);
   case K_DB: return d <= LAW_DB_FLOOR ? 0 : pow(10, d / 20);     /* a K_DB control comes back as its gain */
   }
   return d;
