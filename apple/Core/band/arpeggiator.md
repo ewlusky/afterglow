@@ -96,8 +96,9 @@ manual, the measurement wins.
   (the original's generator is its own; ours differs note for note).
 - **ours** Order within a step: the lane moves (or is reset), then Seq Resets Arp acts, then the note is chosen, then
   Arp Resets Seq acts.
-- **manual** Slew glides between the lane's values. **ours** With slew 0 the value jumps at the step. With slew s the
-  value moves in a straight line from where it is to the new step's value over s x step seconds.
+- **manual** Slew glides between the lane's values. **measured** With slew 0 the value jumps at the step. With slew s
+  the value moves in a straight line from where it is to the new step's value over s / 2 x step seconds (Strobe2 lab
+  take `lane slew 50`; Cypher2's step page reads the same).
 
 ## What the check holds you to
 

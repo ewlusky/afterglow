@@ -129,10 +129,12 @@ static void fire_pending(ctx *c) {
   note_on(c, (int)a->reserve[R_PKEY], a->reserve[R_PSTRIKE], gate_of(c->s) * (c->step - swing_d(c)));
 }
 
-/* the lane goes to step pos; with slew it glides there over slew x step seconds from where it is */
+/* the lane goes to step pos; with slew it glides there over slew / 2 of the step from where it is.
+   LAW lane slew (Strobe2 lab take arp\lane slew 50: a 1 st step at 1/16 reaches its value 31 ms in, not 62; the same
+   half as Cypher2's step page, band_seq.c) */
 static void set_lane(ctx *c, int pos) {
   band_arp *a = c->a;
-  double T = c->s->slew * c->step;
+  double T = c->s->slew * 0.5 * c->step;
   a->lanepos = pos;
   a->lane_to = c->s->lane[pos];
   if (c->s->slew > 0 && T > 0) {
