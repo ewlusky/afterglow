@@ -2269,7 +2269,7 @@ private:
                 return 0.0F;
             return evaluateModulationCurve (
                 config.keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (values.note) / 120.0F, 1.0F));
+                std::min (static_cast<float> (values.note) / 127.0F, 1.0F));   // tropic: Studio's key place (fixes.py, "key tracking reads the key out of 127")
         case RuntimeModulationSource::Randomise:
             if (route.sourceTarget >= values.randomise.size())
                 return 0.0F;
@@ -2377,11 +2377,22 @@ private:
         float scale = 1.0F;
         float minimum = -std::numeric_limits<float>::infinity();
         float maximum = std::numeric_limits<float>::infinity();
+        // tropic: Studio's key tracking kinds (fixes.py, "key tracking's four kinds"): Scale and the limits work on the
+        // depth of the other sources wired to this control, and with no other source they add as Add does
+        bool keyOthers = existingOffset != 0.0F, keyShaping = false;
+        double keyAlone = 0.0, keyDepthMax = std::numeric_limits<double>::infinity(),
+               keyDepthMin = -std::numeric_limits<double>::infinity();
         for (std::size_t position = first; position < last; ++position)
         {
             const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
             if (route.destination != destination)
                 continue;
+            if (route.weight != 0.0F
+                && route.target == (sourceSpecific (destination) ? config.noteModulationTarget : target)
+                && route.parameter == parameter
+                && ! (route.source == RuntimeModulationSource::Keytracking && config.keytracking != nullptr
+                      && route.sourceTarget < 4 && config.keytracking[route.sourceTarget].mode != KeytrackingMode::Add))
+                keyOthers = true;   // tropic: as above
             const bool ampInput =
                 destination == RuntimeModulationDestination::AmpAttack
                 || destination == RuntimeModulationDestination::AmpEnvelopeDecay
@@ -2439,14 +2450,20 @@ private:
             {
                 switch (config.keytracking[route.sourceTarget].mode)
                 {
-                case KeytrackingMode::Scale:
+                case KeytrackingMode::Scale:   // tropic: as above
                     scale *= value;
+                    keyAlone += value;
+                    keyShaping = true;
                     break;
                 case KeytrackingMode::LimitMax:
-                    maximum = std::min (maximum, value);
+                    keyDepthMax = std::min (keyDepthMax, static_cast<double> (value));
+                    keyAlone += value;
+                    keyShaping = true;
                     break;
                 case KeytrackingMode::LimitMin:
-                    minimum = std::max (minimum, value);
+                    keyDepthMin = std::max (keyDepthMin, static_cast<double> (value));
+                    keyAlone += value;
+                    keyShaping = true;
                     break;
                 case KeytrackingMode::Add:
                     additive += value;
@@ -2456,6 +2473,13 @@ private:
             else
                 additive += value;
         }
+        if (keyShaping && ! keyOthers)   // tropic: as above
+        {
+            additive += keyAlone;
+            scale = 1.0F;
+        }
+        else if (keyShaping)
+            additive = std::min (std::max (additive, keyDepthMin), std::max (keyDepthMax, keyDepthMin));
         const auto result = static_cast<double> (base) + additive * scale;
         const auto limited = std::clamp (static_cast<float> (result), minimum, maximum);
         if (cached != nullptr)

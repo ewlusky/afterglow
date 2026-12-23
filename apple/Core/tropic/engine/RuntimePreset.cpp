@@ -779,9 +779,8 @@ bool routeCanRaiseZero (const RuntimePreset& preset, const std::size_t target,
 
         const auto lane = route.sourceTarget;
         const auto* notes = preset.noteSources.get();
-        if (route.source == Source::Keytracking && notes
-            && notes->keytracking[lane].mode == KeytrackingMode::Scale)
-            continue;
+        // tropic: a Scale key tracking alone adds, so it can raise a control from nothing too (fixes.py, "key
+        // tracking's four kinds")
         // Use the same polarity as SourceProcessor::noteSourceValue.
         const bool bipolar = route.source == Source::Glide
             || (route.source == Source::Slide && preset.mpeSlideRelative)
@@ -1512,7 +1511,7 @@ bool compileKeytrackingLane (
             }) != 1)
         return false;
     const auto mode = parsedNumber (curve->mode.value);
-    if (! mode || *mode != std::floor (*mode) || *mode < 0.0 || *mode > 2.0)
+    if (! mode || *mode != std::floor (*mode) || *mode < 0.0 || *mode > 3.0)   // tropic: Limit MIN too
         return false;
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     if (curve->points.empty()
@@ -1561,7 +1560,10 @@ bool compileKeytrackingLane (
     if (! compiled.valid())
         return false;
     runtime = {
-        *mode == 1.0 ? KeytrackingMode::Scale : KeytrackingMode::Add,
+        // tropic: Studio's four kinds, as its manual names them: Add, Scale, Limit MAX, Limit MIN (fixes.py, "key
+        // tracking's four kinds")
+        *mode == 1.0 ? KeytrackingMode::Scale : *mode == 2.0 ? KeytrackingMode::LimitMax
+            : *mode == 3.0 ? KeytrackingMode::LimitMin : KeytrackingMode::Add,
         compiled.curve};
     return true;
 }
@@ -4524,7 +4526,7 @@ float PresetProcessor::modulationSourceValue (
         return voice == nullptr ? 0.0F
             : evaluateModulationCurve (
                 keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (voice->note) / 120.0F, 1.0F));
+                std::min (static_cast<float> (voice->note) / 127.0F, 1.0F));   // tropic: as in SourceProcessor (fixes.py, "key tracking reads the key out of 127")
     case RuntimeModulationSource::Randomise:
         if (voice == nullptr)
             return 0.0F;
