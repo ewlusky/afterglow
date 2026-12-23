@@ -43,6 +43,7 @@
 #define ag_note_age GLOW_NS(ag_note_age)
 #define ag_note_bend GLOW_NS(ag_note_bend)
 #define ag_note_delay GLOW_NS(ag_note_delay)
+#define ag_note_left GLOW_NS(ag_note_left)
 #define ag_note_off GLOW_NS(ag_note_off)
 #define ag_note_on GLOW_NS(ag_note_on)
 #define ag_note_on_from GLOW_NS(ag_note_on_from)

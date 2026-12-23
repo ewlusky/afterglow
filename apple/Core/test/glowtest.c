@@ -654,7 +654,8 @@ static double looped(int who, int *on_kit, int *on_keys, int *selected_after)
 /* The same judge over a long time: three players who never stop, each with four fingers of its own that glide, press
    and slide, and the keyboard's own keys on channel 1 beside them; a made-up score from one seed, so both ways get the
    same. how 0: every instrument a source with its track; 1: by hand, as stage(); 2: as 0, with four voices kept back
-   (GS_VOICE_SPARE), which is how the apps start their engine. -> the sound's hash (*peak: how loud it got; *st: what
+   (GS_VOICE_SPARE) and sounds that answer to leaning in (GS_PRESS), which is how the apps start their engine. -> the
+   sound's hash (*peak: how loud it got; *st: what
    the engine counted; *sent: the events given; *hung: voices that still sound three seconds after every finger
    lifted) */
 static uint32_t soak(int how, double secs, double *peak, glow_stats *st, long *sent_out, int *hung)
@@ -665,7 +666,7 @@ static uint32_t soak(int how, double secs, double *peak, glow_stats *st, long *s
   glow_config cfg = { 48000.0f, 0, 0 };
   glow *g = how == 1 ? glow_open(&cfg) : glow_open_views(&cfg, 3);
   if (!g) return 0;
-  if (how == 2) glow_set(g, GS_VOICE_SPARE, 0, 4);
+  if (how == 2) { glow_set(g, GS_VOICE_SPARE, 0, 4); glow_set(g, GS_PRESS, 0, GLOW_APPS_PRESS); }
   int note[4][FING + 1];                              /* the note each finger holds, 0: none ([0]: the keyboard's key on channel 1) */
   uint32_t s = 20261222u; long sent = 0;
   memset(note, 0, sizeof note);
@@ -948,6 +949,165 @@ static void kept_back(void)
        four4 == none ? "the same sound to the last bit: these players never ran out of voices" : "another sound: these players run out of twenty voices"); }
 }
 
+/* ---- leaning in (GS_PRESS): a switch that is off until it is set ----------------------------------------------------- */
+enum { LEAN_FRAMES = 3 * 48000 / 2 };
+/* One note of a built-in sound for a second and a half, the finger at `rests` of its weight (0..127) and from 0.3 s on
+   its way to `leans`, there at 0.6 s -> its sound (left and right in turn) in `out`, how loud its last half second is */
+static double leant(int sound, int on, int rests, int leans, int strike, float *out)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  double p = 1e-12;
+  if (!g) return -1.0;
+  glow_set(g, GS_SOUND, 0, (float)sound); glow_set(g, GS_SPACE, 0, 0);
+  if (on >= 0) glow_set(g, GS_PRESS, 0, (float)on);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 60, strike);
+  for (int f = 0; f < LEAN_FRAMES; f += 480) {
+    const int to = f < 14400 ? rests : f < 28800 ? rests + (leans - rests) * (f - 14400) / 14400 : leans;
+    glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xD0, to, 0);
+    glow_render(g, BL, BR, 480, 0);
+    for (int i = 0; i < 480; i++) {
+      out[2 * (f + i)] = BL[i]; out[2 * (f + i) + 1] = BR[i];
+      if (f >= 48000) p += (double)BL[i] * BL[i] + (double)BR[i] * BR[i];
+    }
+  }
+  glow_close(g);
+  return 10.0 * log10(p);
+}
+/* Two keys of WARM PAD, two of KALIMBA on another track held until they have died away, and a third of the pad with four
+   voices to sound on: a key that nobody hears gives way, not one of the pad's -> the pad's voices that sound */
+static int gave_way(int on)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) return -1;
+  glow_set(g, GS_SOUND, 0, 6); glow_set(g, GS_SOUND, 1, 21); glow_set(g, GS_PRESS, 0, (float)on);
+  glow_set(g, GS_VOICE_LIMIT, 0, 5); glow_set(g, GS_VOICE_SPARE, 0, 1);   /* (as the apps have it: voices kept back) */
+  glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, 1, 0); render(g, 32);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 48, 90); glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 52, 90); render(g, 4800);
+  glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, 0, 0); render(g, 32);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 72, 90); glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 76, 90); render(g, 8 * 48000);
+  glow_post(g, GLOW_PORT_MIDI, 0, PE_SELECT, 1, 0); render(g, 32);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 55, 90); render(g, 9600);
+  const int n = voices_on(g, 1);
+  glow_close(g);
+  return n;
+}
+static double level_of(glow *g, int frames)           /* how loud it is for so long, in dB */
+{
+  double p = 1e-12;
+  for (int f = 0; f < frames; f += 480) { glow_render(g, BL, BR, 480, 0); for (int i = 0; i < 480; i++) p += (double)BL[i] * BL[i] + (double)BR[i] * BR[i]; }
+  return 10.0 * log10(p / frames);
+}
+/* SUB PRESS, one voice: a key held by a finger that rests, a second finger over it that lifts through nothing, and back
+   to the first, which never moved -> how loud that is */
+static double came_back(int on)
+{
+  static const int UP[3] = { 40, 15, 0 };
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) return 0;
+  glow_set(g, GS_SOUND, 0, 10); glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_PRESS, 0, (float)on);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xD1, 70, 0); glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x91, 40, 90); glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xD1, 70, 0); render(g, 24000);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xD2, 70, 0); glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x92, 43, 90); glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xD2, 70, 0); render(g, 19200);
+  for (int k = 0; k < 3; k++) { glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xD2, UP[k], 0); render(g, 960); }
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x82, 43, 64); render(g, 24000);
+  const double l = level_of(g, 24000);
+  glow_close(g);
+  return l;
+}
+/* KALIMBA with the pedal down: a key leaned on as hard as it goes, let go at once -> how loud it is three seconds on
+   (*on_: the voices it still has) */
+static double pedalled(int on, int *on_)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) return 0;
+  glow_set(g, GS_SOUND, 0, 6); glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_PRESS, 0, (float)on);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xB0, 64, 127); glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x91, 67, 90);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xD1, 45, 0); render(g, 14400);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0xD1, 127, 0); render(g, 24000);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x81, 67, 64); render(g, 3 * 48000);
+  const double l = level_of(g, 4800);
+  render(g, 4 * 48000); *on_ = voices_on(g, 0);
+  glow_close(g);
+  return l;
+}
+/* SUB PRESS: a key held, the switch set, a second key over it -> the voices that sound (*after: two seconds after both
+   are up) */
+static int switched_between(int *after)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) return -1;
+  glow_set(g, GS_SOUND, 0, 10);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 40, 90); render(g, 4800);
+  glow_set(g, GS_PRESS, 0, 1);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 43, 90); render(g, 4800);
+  const int n = voices_on(g, 0);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x80, 43, 0); glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x80, 40, 0); render(g, 96000);
+  *after = voices_on(g, 0);
+  glow_close(g);
+  return n;
+}
+static void leaning(void)
+{
+  /* the sounds that LEAN (app/ag_sounds.h) names */
+  static const char *const MORE[] = { "AFTERGLOW", "GLASS EP", "MUSIC BOX", "CLAV", "CLUB PLUCK", "KALIMBA", "SOFT PLUCK",
+                                      "JAWARI", "CHIP PLUCK", "SUB PRESS", "CHIP LEAD", "LASER" };
+  enum { N_MORE = sizeof MORE / sizeof MORE[0] };
+  static float was[2 * LEAN_FRAMES], is[2 * LEAN_FRAMES];
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) { OK(0, "the engine opens"); return; }
+  const glow_names *q = glow_names_of(g);
+  const int sounds = q->g_builtin_count();
+  OK(glow_get(g, GS_PRESS, 0) == 0.0f, "the sounds answer to pressing as they were made until GS_PRESS is set");
+  int found = 0, same_off = 0, same_rest = 0, same_lean = 0, pitched = 0, more = 0;
+  double least = 1e9, most_apart = 0; const char *weakest = "", *apart_in = "";
+  for (int s = 0; s < sounds; s++) {
+    int named = 0;
+    for (int k = 0; k < N_MORE; k++) named |= !strcmp(q->g_sound_name(s), MORE[k]);
+    found += named; pitched++;
+    leant(s, -1, 50, 127, 90, was); leant(s, 0, 50, 127, 90, is);
+    same_off += !memcmp(was, is, sizeof was);
+    const double before = leant(s, 0, 50, 127, 90, was), after = leant(s, 1, 50, 127, 90, is);
+    if (!named) same_lean += !memcmp(was, is, sizeof was);
+    else { more++; if (after - before < least) { least = after - before; weakest = q->g_sound_name(s); } }
+    /* a finger that rests, light, as heavy as a phone's glass has it or heavier than that, struck hard or not: the
+       sound as it was */
+    for (int k = 0; k < 3; k++) {
+      static const int REST[3] = { 0, 70, 100 }, STRIKE[3] = { 60, 90, 127 };
+      double pk0 = 0, d = 0;
+      leant(s, 0, REST[k], REST[k], STRIKE[k], was); leant(s, 1, REST[k], REST[k], STRIKE[k], is);
+      for (int i = 0; i < 2 * LEAN_FRAMES; i++) {
+        const double x = fabs((double)was[i]), e = fabs((double)is[i] - was[i]);
+        if (x > pk0) pk0 = x;
+        if (e > d) d = e;
+      }
+      if (pk0 > 0 && d / pk0 > most_apart) { most_apart = d / pk0; apart_in = q->g_sound_name(s); }
+      same_rest += pk0 > 0.005 && d <= pk0 * 1e-3;
+    }
+  }
+  glow_close(g);
+  OK(found == N_MORE && more == N_MORE, "every sound that is to answer more is there by its name (%d of %d)", found, (int)N_MORE);
+  OK(same_off == pitched, "switched off, all %d built-in sounds are to the last bit what they were with the switch never touched", pitched);
+  OK(same_rest == 3 * pitched, "switched on, a finger that only rests plays every sound as it was (%d of %d notes; the furthest is %.1f dB under the note's peak, %s)",
+     same_rest, 3 * pitched, 20.0 * log10(most_apart + 1e-12), apart_in);
+  OK(same_lean == pitched - N_MORE, "and the other %d sounds answer to leaning in as they did, to the last bit", pitched - N_MORE);
+  OK(least > 2.0, "leaning in, the %d are all louder than they were: the least by %.1f dB (%s)", (int)N_MORE, least, weakest);
+  const double back0 = came_back(0), back1 = came_back(1);
+  OK(back0 > -60.0 && fabs(back1 - back0) < 0.1, "back to a key whose finger never moved, the second finger's lift is no lean: %+.2f dB", back1 - back0);
+  int left0, left1;
+  const double ped0 = pedalled(0, &left0), ped1 = pedalled(1, &left1);
+  OK(ped1 < -50.0 && left0 == 0 && left1 == 0, "a pluck let go while it is leaned on dies away under the pedal (%.0f dB three seconds on, %.0f with the switch off) and gives its voice back", ped1, ped0);
+  int after = -1;
+  const int both = switched_between(&after);
+  OK(both == 1 && after == 0, "the switch set under a held key: a bass is still one voice (%d), and it ends (%d)", both, after);
+  const int off = gave_way(0), on = gave_way(1);
+  OK(off == 3 && on == 3, "a held note that has died away and only waits for the finger to lean in gives its voice before a note that sounds (%d of 3 sound; %d with the switch off)", on, off);
+}
+
 /* ---- threads: a screen and a MIDI thread play while the audio thread makes the sound ------------------------------- */
 static glow *TG; static _Atomic int stop_all; static _Atomic uint64_t sent_n;
 static void nap(long ns) { struct timespec t = { 0, ns }; nanosleep(&t, 0); }
@@ -981,7 +1141,8 @@ static void threads(double secs, const char *golden_dir)
   const int B = glow_names_of(TG)->g_builtin_count();
   freed_n = 0;
   pthread_t a, m; uint32_t s = 3; int pictures = 0; uint64_t mine = 0;
-  glow_set(TG, GS_VOICE_SPARE, 0, 4); mine++;         /* (as the apps start their engine: GlowHost.voicesKeptBack) */
+  glow_set(TG, GS_VOICE_SPARE, 0, 4); mine++;         /* (as the apps start their engine: GlowHost.voicesKeptBack, leansIn) */
+  glow_set(TG, GS_PRESS, 0, GLOW_APPS_PRESS); mine++;
   pthread_create(&a, 0, audio_main, 0); pthread_create(&m, 0, midi_main, 0);
   struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
   for (;;) {                                          /* this thread is the screen */
@@ -1117,7 +1278,7 @@ int main(int argc, char **argv)
     if (dump) fclose(dump);
     return good ? 0 : 1;
   }
-  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); played_last(); waits(); room(); kept_back(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); played_last(); waits(); room(); kept_back(); leaning(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
   fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");

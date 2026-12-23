@@ -74,6 +74,10 @@ glow *GLOW_NULLABLE glow_open(const glow_config *cfg);
    once. A view more costs one more copy of the build's (an engine of v views takes 1 + v of its 2 * glow_engines()):
    0 when so many are not free. Settings and sounds go to every view. */
 #define GLOW_VIEWS 4
+/* Both apps start their engine with GS_PRESS at this (GlowHost.leansIn), and the pictures of the sounds are made so
+   (glow_picture.c): the built-in sounds that hardly answered to pressing answer to a finger that leans in. 0 here takes
+   it back everywhere. */
+#define GLOW_APPS_PRESS 1
 glow *GLOW_NULLABLE glow_open_views(const glow_config *cfg, int views);
 int glow_views(const glow *g);
 /* The same engine at another rate, where it is: everyone who holds g holds it still. It starts again as glow_open

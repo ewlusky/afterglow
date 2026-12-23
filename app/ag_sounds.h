@@ -27,7 +27,11 @@ enum { F_OFF, F_LP, F_LP24, F_BP, F_HP,                         /* the filter */
 enum { L_SINE, L_TRI, L_SQR, L_SH, L_SAW };                     /* the LFO's shape */
 
 /* the matrix: what moves (a source) and what it moves (a destination), by how much (percent of the destination's span) */
-enum { S_STRIKE, S_PRESS, S_SLIDE, S_LIFT, S_M1, S_M2, S_M3, S_KEY, S_RAND, S_ENV2, S_LFO, S_GLIDE, S_N };
+enum { S_STRIKE, S_PRESS, S_SLIDE, S_LIFT, S_M1, S_M2, S_M3, S_KEY, S_RAND, S_ENV2, S_LFO, S_GLIDE,
+#ifdef AG_PRESS
+       S_LEAN,                                                  /* pressing harder than a resting finger does (LEAN, below) */
+#endif
+       S_N };
 enum { D_NONE,
        D_CUT,      /* 60 semitones of cutoff */
        D_RES,      /* the whole resonance */
@@ -56,6 +60,14 @@ enum { D_NONE,
 typedef struct { uint8_t src, dst, sq; int8_t amt; } ag_route;     /* sq: the source squared (a gentler start); in a slot's
                                                                       synth voice more ways (ag_engine.c, bent) */
 #define AG_ROUTES 8
+#ifdef AG_PRESS
+#ifndef AG_SYNTH_SLOTS
+#error "AG_PRESS is the native build's (AG_SYNTH_SLOTS): it holds notes up by D_SUS"
+#endif
+#define AG_LEANS 4                                                /* more routes a sound: LEAN, at the end */
+#else
+#define AG_LEANS 0
+#endif
 typedef struct {
   const char *name;
   uint8_t cat, kit, mono; int8_t oct;
@@ -78,7 +90,7 @@ typedef struct {
   float lvib, lcut, lamp, lpos;   /* what the LFO moves: semitones, semitones of cutoff, level 0..1, place */
   float glide;                    /* a mono sound's legato glide (s) */
   float pan, gain, cho, dly, rev; /* where it sits, its level, its sends */
-  ag_route rt[AG_ROUTES];
+  ag_route rt[AG_ROUTES + AG_LEANS];
   uint16_t zone0, nzones;         /* a bank's sound (wa = W_SMP): its zones */
 #ifdef AG_SYNTH_SLOTS
   float lzero, e2zero;            /* (a slot's synth voice) how much of what the LFO and envelope 2 move is not there
@@ -338,3 +350,23 @@ static const ag_sound SOUNDS[AG_NSOUNDS] = {
   { .name = "DUST KIT", .cat = CAT_DRUMS, .kit = 3, .col = { C_PEACH, C_GREEN }, .mac = { "TUNE", "DECAY", "GRIT" },
     .gain = 1.540f, .dly = 0.15f, .rev = 0.15f },
 };
+
+#ifdef AG_PRESS
+/* What leaning in does to a sound, with ag_prm.press on (the native apps; ag_engine.c lean_make): these routes besides
+   its own. */
+typedef struct { uint8_t sound; const char *name; ag_route rt[AG_LEANS]; } ag_lean;
+static const ag_lean LEAN[] = {
+  { 0, "AFTERGLOW", { { S_LEAN, D_SUS, 1, 40 }, { S_LEAN, D_LEVEL, 0, 25 }, { S_LEAN, D_FM, 0, 18 }, { S_LEAN, D_SPACE, 1, 40 } } },
+  { 1, "GLASS EP", { { S_LEAN, D_SUS, 1, 52 }, { S_LEAN, D_FM, 0, 26 }, { S_LEAN, D_DRIVE, 1, 20 } } },
+  { 3, "MUSIC BOX", { { S_LEAN, D_SUS, 1, 64 }, { S_LEAN, D_FM, 0, 12 }, { S_LEAN, D_TREM, 1, -30 } } },
+  { 4, "CLAV", { { S_LEAN, D_SUS, 1, 55 }, { S_LEAN, D_LEVEL, 1, 28 }, { S_LEAN, D_FINE, 1, 8 } } },
+  { 5, "CLUB PLUCK", { { S_LEAN, D_SUS, 1, 48 }, { S_LEAN, D_CUT, 0, 10 } } },
+  { 6, "KALIMBA", { { S_LEAN, D_SUS, 1, 54 }, { S_LEAN, D_FM, 0, 10 } } },
+  { 7, "SOFT PLUCK", { { S_LEAN, D_SUS, 1, 52 }, { S_LEAN, D_CUT, 0, 28 } } },
+  { 8, "JAWARI", { { S_LEAN, D_SUS, 1, 42 }, { S_LEAN, D_DRIVE, 1, 30 }, { S_LEAN, D_CUT, 0, 12 }, { S_LEAN, D_LEVEL, 0, 25 } } },
+  { 9, "CHIP PLUCK", { { S_LEAN, D_SUS, 1, 44 }, { S_LEAN, D_POS, 0, 40 } } },
+  { 10, "SUB PRESS", { { S_LEAN, D_LEVEL, 1, 80 } } },
+  { 16, "CHIP LEAD", { { S_LEAN, D_LEVEL, 1, 60 }, { S_LEAN, D_POS, 0, 45 } } },
+  { 26, "LASER", { { S_LEAN, D_SUS, 1, 52 }, { S_LEAN, D_RES, 0, 25 } } },
+};
+#endif

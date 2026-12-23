@@ -159,13 +159,13 @@ final class DeskTests: XCTestCase {
     // one of them
     m.picture.strips[1].slots.queued = 1
     m.live.beatsToSwitch = 2.3
-    XCTAssertEqual(StageGuide.line(m).big, "Loop 2 in 3")
+    XCTAssertEqual(StageGuide.line(m).big, "Loop 2 in 3 beats")
     XCTAssertTrue(StageGuide.line(m).small.contains("Night Keys"))
     // a part of the song
     m.picture.strips[0].slots.queued = 1
-    XCTAssertEqual(StageGuide.line(m).big, "Part 2 in 3")
+    XCTAssertEqual(StageGuide.line(m).big, "Part 2 in 3 beats")
     m.picture.strips[0].slots.queued = 3
-    XCTAssertEqual(StageGuide.line(m).big, "New loops in 3")
+    XCTAssertEqual(StageGuide.line(m).big, "New loops in 3 beats")
     // a new one at an empty place
     m.picture.strips[1].slots.queued = nil
     m.lays = 0

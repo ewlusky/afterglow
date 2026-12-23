@@ -159,11 +159,25 @@ static char BK_NAME[AGB_SOUNDS][17], BK_MAC[AGB_SOUNDS][3][13];
 static volatile int32_t bank_n;                           /* the bank's sounds that may be played (0: none) */
 static volatile uint32_t bk_req, bk_ack;                  /* a detach asked, and done by the audio */
 
+#ifdef AG_PRESS
+/* (AG_PRESS, ag_prm.press: the native apps) The built-in sounds once more, those of ag_sounds.h's LEAN with its routes
+   after their own. Made by ag_engine_init, before anything sounds, and only read from then on. */
+static ag_sound LEANED[AG_NSOUNDS];
+static void lean_make(void)
+{
+  for (int i = 0; i < AG_NSOUNDS; i++) LEANED[i] = SOUNDS[i];
+  for (int i = 0; i < (int)(sizeof LEAN / sizeof LEAN[0]); i++)
+    for (int r = 0; r < AG_LEANS; r++) LEANED[LEAN[i].sound].rt[AG_ROUTES + r] = LEAN[i].rt[r];
+}
+#endif
 static inline const ag_sound *SND(int s)
 {
   int n = AG_NSOUNDS + bank_n;
   if (s < 0) s = 0;
   if (s >= n) s = n - 1;
+#ifdef AG_PRESS
+  if (s < AG_NSOUNDS && ag_prm.press) return &LEANED[s];
+#endif
   return s < AG_NSOUNDS ? &SOUNDS[s] : &BANK_SND[s - AG_NSOUNDS];
 }
 int ag_builtin_count(void) { return AG_NSOUNDS; }
@@ -280,6 +294,11 @@ typedef struct {
   float djc, dj1, dj2, dj3, dj4;                          /* that filter's cutoff (a note number, gliding) and its state */
   float pdg, pfl, ppk, psg, plg;                          /* DECAY: the fade's gain; the tail's lift: the level, its peak,
                                                              the lift; LEVEL's gain, as the last step left it */
+#endif
+#ifdef AG_PRESS
+  float lean, rest; uint16_t since; uint8_t gone;         /* how far the finger leans in, what it weighs when it only
+                                                             rests, the control steps since it landed (lean_step), and
+                                                             1: it has left, the pedal holds the note */
 #endif
 #ifdef AG_SPARE
   uint8_t leave;                                          /* it gave way to another note and is on its way out (voice_leave) */
@@ -589,7 +608,7 @@ static float bent(float x, int sq)
 static float route_sum(const ag_sound *s, int dst, const float *src)   /* one destination, from every route to it */
 {
   float d = 0;
-  for (int r = 0; r < AG_ROUTES; r++) {
+  for (int r = 0; r < AG_ROUTES + AG_LEANS; r++) {
     const ag_route *rt = &s->rt[r];
     if (!rt->amt || rt->dst != dst) continue;
     float x = src[rt->src];
@@ -686,6 +705,12 @@ static void voice_leave(voice *v)
 static int voice_victim(int lim, int track)               /* who gives way, of those not on their way out: -1 none */
 {
   int best = -1; float lo = 1e9f; uint32_t old = 0;
+#ifdef AG_PRESS
+  /* a struck sound that has died away under its finger and only waits for that one to lean in: nobody hears it go */
+  if (ag_prm.press)
+    for (int i = 0; i < lim; i++)
+      if (V[i].on && !V[i].leave && V[i].gate && !V[i].kit && V[i].st1 == 2 && V[i].e1 < 2e-4f) return i;
+#endif
   for (int i = 0; i < lim; i++) if (V[i].on && !V[i].leave && !V[i].gate) { float e = voice_lvl(&V[i]); if (e < lo) { lo = e; best = i; } }
   if (best >= 0) return best;
   for (int i = 0; i < lim; i++) {                          /* the oldest, of this track first (but none of its newest) */
@@ -754,9 +779,44 @@ static void touch_at(voice *v, float bend, float slide)
 {
   v->bend = v->bend_t = bend; v->slide = v->slide_t = slide; v->bend_n = v->slide_n = 0;
 }
+#ifdef AG_PRESS
+/* Leaning in: how much harder the finger presses than when it only rests, 0..1. A finger that rests is not at 0: a tap
+   on a Lightpad weighs 0.3 and more, a finger on a phone's glass is read as 0.55 before it does anything, a chord the
+   app plays holds 0.35. And a hard strike is a press as well, for a moment. So nothing counts as leaning until LEAN_S
+   after the finger landed; what it weighs then is its rest (but LEAN_REST at most: a finger that struck as hard as it
+   can and stays there does lean), and the lightest it has been since. Of what is left above the rest the first LEAN_FREE
+   is nobody's intent (a finger that settles, a key that is simply held down); the lean goes from there, and all of it is
+   there at LEAN_TOP, so that nobody has to press as hard as the pad can tell. It comes in 20 ms and goes in 60. */
+#define LEAN_S 0.12f
+#define LEAN_REST 0.8f
+#define LEAN_FREE 0.12f
+#define LEAN_TOP 0.85f
+static inline void lean_step(voice *v)
+{
+  if (v->since < 0xFFFF) v->since++;
+  if ((float)v->since * (float)AG_SUB * ISR >= LEAN_S) {
+    if (v->rest > LEAN_REST) v->rest = LEAN_REST;
+    if (v->press < v->rest) v->rest = v->press;
+  }
+  float to = v->press > v->rest && !v->gone ? ((v->press - v->rest) / (1.0f - v->rest) - LEAN_FREE) / (LEAN_TOP - LEAN_FREE) : 0.0f, was = v->lean;
+  to = f_clamp(to, 0.0f, 1.0f);
+  v->lean = snap0(was + (to - was) * (1.0f - f_coef(to > was ? 0.02f : 0.06f, SR / (float)AG_SUB)));
+}
+/* another finger takes the note over while it sounds (legato, and back to the key held before; a chord that slides): it
+   leans if it presses harder than a finger may rest, until it has shown what it weighs itself */
+static inline void lean_land(voice *v) { v->since = 0; v->rest = LEAN_REST; v->gone = 0; }
+/* a built-in sound by itself, whichever of the two tables it was started from */
+static inline const ag_sound *plain_of(const ag_sound *s) { return s >= LEANED && s < LEANED + AG_NSOUNDS ? &SOUNDS[s - LEANED] : s; }
+#define SAME_SOUND(a, b) (plain_of(a) == plain_of(b))
+#else
+#define SAME_SOUND(a, b) ((a) == (b))
+#endif
 static inline void touch_step(voice *v)                    /* a control step of the touch */
 {
   v->press += (v->press_t - v->press) * 0.22f; v->press = snap0(v->press);
+#ifdef AG_PRESS
+  lean_step(v);
+#endif
   if (v->bend_n) v->bend = --v->bend_n ? v->bend + v->bend_i : v->bend_t;
   if (v->slide_n) v->slide = --v->slide_n ? v->slide + v->slide_i : v->slide_t;
   v->landed = 0;
@@ -780,6 +840,9 @@ static void voice_start(voice *v, const ag_sound *s, int track, int note, float 
   v->pha = ph[0]; v->pha2 = ph[1] + 0.37f; v->phb = ph[2]; v->phs = ph[3];
   v->pitch = v->target = (float)(note + s->oct);
   v->e1 = keep; v->st1 = 1; v->st2 = 1;
+#ifdef AG_PRESS
+  v->rest = 1.0f;                                          /* (nothing is a lean yet) */
+#endif
   v->lph = s->lshape == L_SH ? 0.999f : 0.0f;
   env_times(v);
 }
@@ -800,10 +863,10 @@ static voice *mono_voice(int track, const ag_sound *s)
                                                               Or the next key finds the wrong voice: no legato but a
                                                               second note, and one of the two is never let go) */
   for (int i = 0; i < AG_VOICES; i++)
-    if (V[i].on && V[i].mono && V[i].track == track && V[i].s == s) { if (!V[i].leave) return &V[i]; if (!out) out = &V[i]; }
+    if (V[i].on && V[i].mono && V[i].track == track && SAME_SOUND(V[i].s, s)) { if (!V[i].leave) return &V[i]; if (!out) out = &V[i]; }
   return out;
 #else
-  for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].mono && V[i].track == track && V[i].s == s) return &V[i];
+  for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].mono && V[i].track == track && SAME_SOUND(V[i].s, s)) return &V[i];
   return 0;
 #endif
 }
@@ -873,6 +936,9 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
     if (v && v->gate) {                                    /* legato: the voice glides to the new note */
       v->id = id; v->note = (int8_t)note; v->target = (float)(note + s->oct);
       v->press_t = 0; touch_at(v, 0, 0); v->landed = 1; v->strike = f_clamp(strike, 0.0f, 1.0f);
+#ifdef AG_PRESS
+      lean_land(v);
+#endif
       glide_time(v);
       return;
     }
@@ -914,7 +980,7 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
   voice *o = 0, *v;
   for (int i = 0; i < AG_VOICES; i++) {                    /* the youngest that plays it */
     voice *w = &V[i];
-    if (!w->on || w->kit || w->track != track || w->s != s || w->note != from || (int32_t)(before - w->age) < 0) continue;
+    if (!w->on || w->kit || w->track != track || !SAME_SOUND(w->s, s) || w->note != from || (int32_t)(before - w->age) < 0) continue;
 #ifdef AG_SPARE
     if (w->leave) continue;                                /* (one on its way out is no note to go on from) */
 #endif
@@ -933,6 +999,9 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
     v->slide_n = finger_line(0, 0.0f, &v->slide, &v->slide_t, &v->slide_i);   /* (it sounds: the new finger's place comes
                                                               to it as any place does, in a line) */
     v->st1 = 1; v->st2 = 1;                                /* (struck again, from the level it has) */
+#ifdef AG_PRESS
+    lean_land(v);
+#endif
     env_times(v);
   } else {
     uint32_t oa = o ? o->age : 0;
@@ -964,6 +1033,10 @@ void ag_note_slide(uint32_t id, float sl)
   held_t *h = held_find(id, 0); if (h) h->slide = sl;
   voice *v = voice_of(id); if (v) v->slide_n = finger_line(v->landed, sl, &v->slide, &v->slide_t, &v->slide_i);
 }
+#ifdef AG_PRESS
+/* the finger has left and the pedal holds its note: its last pressure stays, but nobody leans on it any more */
+void ag_note_left(uint32_t id) { voice *v = voice_of(id); if (v) v->gone = 1; }
+#endif
 void ag_note_off(uint32_t id, float lift)
 {
   int t = -1;
@@ -978,6 +1051,9 @@ void ag_note_off(uint32_t id, float lift)
     held_t *h = &HELD[v->track][held_n[v->track] - 1];
     v->id = h->id; v->note = h->note; v->target = (float)(h->note + v->s->oct);
     v->press_t = h->press; touch_at(v, h->bend, h->slide);
+#ifdef AG_PRESS
+    lean_land(v);
+#endif
     glide_time(v);
     return;
   }
@@ -1099,6 +1175,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #ifdef AG_SYNTH_SLOTS
   int holds = 0;                                           /* a touch moves where the level stays (SUS) */
 #endif
+#ifdef AG_PRESS
+  int leans = 0;                                           /* the sound answers to a finger that leans in */
+#endif
 #ifdef AG_PARTS
   const part_t *pp = v->part ? &PT[v->track][v->part - 1] : 0;
 #endif
@@ -1138,6 +1217,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   src[S_M1] = t->mb[0]; src[S_M2] = t->mb[1]; src[S_M3] = t->mb[2];
   src[S_KEY] = ((float)v->note + v->sl - 60.0f) * (1.0f / 24.0f); src[S_RAND] = v->rnd; src[S_ENV2] = v->e2;
   src[S_GLIDE] = f_clamp(f_abs(v->bend) * (1.0f / 12.0f), 0.0f, 1.0f);
+#ifdef AG_PRESS
+  src[S_LEAN] = v->lean;
+#endif
   float lr = s->lrate, lfo = 0;
   if (lr > 0) {                                            /* (its rate can be moved by the matrix: read it first) */
     float lrm = 0, ldm;
@@ -1160,7 +1242,7 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   v->tph += 4.7f * dts; if (v->tph >= 1.0f) v->tph -= 1.0f;
   /* the matrix */
   for (i = 0; i < D_N; i++) D[i] = 0;
-  for (int r = 0; r < AG_ROUTES; r++) {
+  for (int r = 0; r < AG_ROUTES + AG_LEANS; r++) {
     const ag_route *rt = &s->rt[r];
     if (!rt->amt) continue;
     float x = src[rt->src], a = (float)rt->amt * 0.01f;
@@ -1168,8 +1250,15 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     if (rt->sq > 1) x = bent(x, rt->sq); else
 #endif
     if (rt->sq) x = x * f_abs(x);
+#ifdef AG_PRESS
+    leans |= rt->src == S_LEAN;
+#endif
 #ifdef AG_SYNTH_SLOTS
     if (rt->dst == D_LEVEL && rt->sq >= 16) lvl *= a > 0 ? 1.0f - a + a * x : 1.0f + a * x;   /* (one side of a source: from nothing to all) */
+    else
+#endif
+#ifdef AG_PRESS
+    if (rt->dst == D_LEVEL && rt->src == S_LEAN) lvl *= 1.0f + a * x;   /* (more than the sound as it is, never less) */
     else
 #endif
     if (rt->dst == D_LEVEL) { float u = is_bi(rt->src) ? 0.5f * (x + 1.0f) : x; lvl *= a > 0 ? 1.0f - a + a * u : 1.0f + a * u; }
@@ -1268,7 +1357,13 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   /* the level: the envelope a frame at a time, the gain gliding across the step */
   float trem = 1.0f - f_clamp(D[D_TREM], 0.0f, 1.0f) * 0.5f * (1.0f + fsin(v->tph));
   float lamp = 1.0f - f_clamp(s->lamp * ld, 0.0f, 1.0f) * 0.5f * (1.0f + lfo);
+#ifdef AG_PRESS
+  float hit = strike_gain(v->strike);
+  if (leans) hit += (1.0f - hit) * 0.7f * v->lean * v->lean;   /* (a note struck softly swells nearly as far as a hard one) */
+  float g = s->gain * hit * lvl * trem * lamp * t->gain;
+#else
   float g = s->gain * strike_gain(v->strike) * lvl * trem * lamp * t->gain;
+#endif
   if (g < 0) g = 0;
   float pan = f_clamp(s->pan + t->pan + D[D_PAN], -1.0f, 1.0f);
   float gl = fsin((pan + 1.0f) * 0.125f + 0.25f) * 1.41421f, gr = fsin((pan + 1.0f) * 0.125f) * 1.41421f;
@@ -1387,6 +1482,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   v->g = g; v->gl = gl; v->gr = gr; v->e1 = e1; v->st1 = (uint8_t)st;
 #ifdef AG_SYNTH_SLOTS
   v->q1 = snap0(q1);
+#ifdef AG_PRESS
+  if (leans && v->gone) holds = 0;                         /* (nobody can lean on it any more) */
+#endif
   if (st == 2 && sus <= 0.0f && e1 < 2e-4f && !holds) v->st1 = st = 0;   /* (one that a touch may still bring back waits for it) */
 #else
   if (st == 2 && sus <= 0.0f && e1 < 2e-4f) v->st1 = st = 0;   /* a struck sound that has died away under a held key */
@@ -1559,6 +1657,9 @@ void ag_engine_init(float sr)
 #else
   bank_n = 0; bk_req = bk_ack = 0; bk_nsp = 0;                /* (no bank: the app attaches its own after this) */
 #endif
+#ifdef AG_PRESS
+  lean_make();
+#endif
   SR = sr; ISR = 1.0f / sr;
 #ifdef AG_SYNTH_SLOTS
   pfx_reset();
@@ -1655,7 +1756,7 @@ static void bk_make(int i, const agb_sound *b)
   q->gain = bk_f(b->gain, 0, 8, 1); q->cho = bk_f(b->cho, 0, 1, 0); q->dly = bk_f(b->dly, 0, 1, 0); q->rev = bk_f(b->rev, 0, 1, 0);
   for (int r = 0; r < AG_ROUTES; r++) {
     const agb_route *a = &b->rt[r];
-    if (a->src < S_N && a->dst < D_N) { q->rt[r].src = a->src; q->rt[r].dst = a->dst; q->rt[r].sq = a->sq ? 1 : 0; q->rt[r].amt = a->amt; }
+    if (a->src <= S_GLIDE && a->dst < D_N) { q->rt[r].src = a->src; q->rt[r].dst = a->dst; q->rt[r].sq = a->sq ? 1 : 0; q->rt[r].amt = a->amt; }
   }
   q->zone0 = b->zone0; q->nzones = b->nzones;
 }

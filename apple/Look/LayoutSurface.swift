@@ -72,6 +72,9 @@ final class LayoutSurface: FingerSurface {
     f.voice = free.removeFirst()
     let from = cells(CGPoint(x: f.x0, y: f.y0))
     touch?(.down, f.voice, from.x, from.y, max(0.14, pow(strike(f), 0.8)))
+    // (and what it weighs, at once: a finger that lies still sends nothing more, and the engine would take the first
+    // word of its weight, whenever that comes, for a finger that leans in)
+    touch?(.move, f.voice, from.x, from.y, pressure(f))
     return true
   }
 

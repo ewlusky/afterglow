@@ -138,6 +138,16 @@ stay in their slots, and whoever holds the engine holds it still.
   scripts and the pages' sound do not move; both apps keep four back (`GlowHost.voicesKeptBack`: an engine an app
   starts for its own sound), so twenty notes sound on at once where it was twenty-four. Nobody has heard it on a
   device yet.
+- **Built-in sounds that answer to a finger that leans in, as a switch** (`glow_set(g, GS_PRESS, 0, 1)`; native builds
+  only: `AG_PRESS`). A dozen of the 28 pitched built-in sounds hardly changed when a finger pressed harder: struck
+  sounds had died away before it could. With the switch on, `LEAN` in `app/ag_sounds.h` gives each of the twelve up to
+  four more routes: pressing holds the note up or brings it back, and opens it a little, each in its own way. What
+  moves them is not the pressure itself but how far it goes above that of a finger which only rests
+  (`app/ag_engine.c`, `lean_step`): a resting finger is never at 0 (a phone's glass reads 0.55, a light tap on a
+  Lightpad 0.3, a chord the app plays 0.35; a large finger lying flat on glass 0.7 at most, `Look/FingerSize.swift`).
+  So a sound that is played without leaning in is the sound it was, the other sixteen are so whatever the finger does,
+  and without the switch all of them are, to the last bit (`test/glowtest.c`, `leaning`). Both apps set it (`GlowHost.leansIn`) and the pictures of the sounds are made with it;
+  `GLOW_APPS_PRESS` in `Core/include/glowcore.h` at 0 takes it back in both places. Nobody has felt it on a device yet.
 
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
