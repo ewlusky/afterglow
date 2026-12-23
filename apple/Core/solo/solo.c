@@ -364,7 +364,7 @@ static inline float unit_run(so_unit *u, int kind, float *ring, int n, double im
 /* ---- what moves: one look at every source, then every control ---- */
 static float formed(const so_src *s, const float *sv) {
   float x = sv[s->id];
-  switch (s->form) { case F_UNI: x = 0.5f * (x + 1); break; case F_INV: x = 1 - x; break; }
+  switch (s->form) { case F_UNI: x = 0.5f * (x + 1); break; case F_INV: x = 1 - x; break; case F_TWO: x = 2 * x - 1; break; }
   return s->id == S_CONST ? s->k : x;
 }
 static inline double nat(const so_voice *v, int p) { return so_nat(so_kind(p), v->val[p]); }
