@@ -29,4 +29,7 @@
 /* voices can be kept back, so that a note which gives way to another fades out in its own voice instead of being cut
    off in one frame (ag_engine.c, glue.h GS_VOICE_SPARE): a setting, none until it is set */
 #define AG_SPARE
+/* a dozen built-in sounds can answer to pressing more than they were first made to (ag_sounds.h LEAN, glue.h GS_PRESS):
+   a switch, off until it is set */
+#define AG_PRESS
 #endif

@@ -56,6 +56,10 @@ public final class GlowHost {
   /// when every other voice sounds stays clean. An engine made any other way keeps none back, as the pages' engine
   /// does, and the golden scripts are played so.
   public static let voicesKeptBack: Float = 4
+  /// The built-in sounds that hardly answered to pressing answer to a finger that leans in, when the engine is an app's
+  /// own sound (GS_PRESS; `GLOW_APPS_PRESS` in glowcore.h is the one place to take it back). An engine made any other
+  /// way has them as they were first made, as the pages' engine does.
+  public static let leansIn = Float(GLOW_APPS_PRESS)
 
   private var av = AVAudioEngine()
   private var node: AVAudioUnit?
@@ -183,7 +187,10 @@ public final class GlowHost {
           done(.failure(error ?? Failure.noUnit))
           return
         }
-        if self.engine == nil { unit.engine.set(GS_VOICE_SPARE, 0, GlowHost.voicesKeptBack) }   // (the first start)
+        if self.engine == nil {                        // (the first start)
+          unit.engine.set(GS_VOICE_SPARE, 0, GlowHost.voicesKeptBack)
+          unit.engine.set(GS_PRESS, 0, GlowHost.leansIn)
+        }
         if self.lostMeanwhile {                        // (what was just made is dead already: once more)
           self.lostMeanwhile = false
           self.engine = unit.engine

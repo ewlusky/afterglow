@@ -16,6 +16,7 @@ struct Line: Equatable {
 
 enum LoopTalk {
   static func bars(_ n: Int) -> String { n == 1 ? "1 bar" : "\(n) bars" }
+  static func beats(_ n: Int) -> String { n == 1 ? "1 beat" : "\(n) beats" }
 
   /// What an instrument's loop does, under its name. `bar`: the bar it is in, from 1.
   static func state(_ loop: FaceLife.Loop.State, bars: Int, bar: Int, running: Bool, muted: Bool) -> String {

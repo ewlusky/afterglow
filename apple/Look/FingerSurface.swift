@@ -3,10 +3,8 @@
 // for pads and keys, LayoutSurface for the touch layouts).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// The touch is read as the iPad page reads it (ipad/core/surface.js), so the two play alike:
-//   STRIKE  a Pencil: its force at the start; a finger: how wide it lands (iOS reports a touch's size in coarse steps,
-//           so the surface learns the smallest and the largest it sees), read over the first 20 ms.
-//   PRESS   the Pencil's force, or the finger's size against what it landed with.
+//   STRIKE  a Pencil: its force at the start; a finger: how wide it lands, read over the first 20 ms.
+//   PRESS   the Pencil's force, or the finger's size, a large one's against what it landed with (FingerSize).
 // An iPhone follows five fingers; a sixth cancels all of them, and each lets its note go.
 
 import UIKit
@@ -31,6 +29,7 @@ class FingerSurface: LightSurface {
     fileprivate let r0: CGFloat
     fileprivate var r: CGFloat
     fileprivate var rMax: CGFloat
+    fileprivate var landed: CGFloat                  // (the largest it was while it landed)
     fileprivate var force: CGFloat
     fileprivate var forceMax: CGFloat
     let started: CFTimeInterval
@@ -55,6 +54,7 @@ class FingerSurface: LightSurface {
       r0 = r
       self.r = r
       rMax = r
+      landed = r
       self.force = force
       forceMax = force
       started = CACurrentMediaTime()
@@ -78,8 +78,7 @@ class FingerSurface: LightSurface {
 
   private(set) var fingers: [ObjectIdentifier: Finger] = [:]
   private var lifted: [(x: CGFloat, y: CGFloat, at: CFTimeInterval)] = []
-  private var smallest = CGFloat.infinity
-  private var largest: CGFloat = 0
+  private var sizes = FingerSize()
   /// The finger that shows how a sound is played (`show(point:press:)`): it has no UITouch.
   private let shown = NSObject()
 
@@ -149,7 +148,7 @@ class FingerSurface: LightSurface {
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
     for t in touches {
-      learn(t.majorRadius)
+      sizes.learn(Double(t.majorRadius))
       land(ObjectIdentifier(t), at: t.location(in: self), r: t.majorRadius, force: FingerSurface.force(of: t))
     }
     tell()
@@ -163,7 +162,8 @@ class FingerSurface: LightSurface {
       if r > 0 {
         f.r = r
         f.rMax = max(f.rMax, r)
-        learn(r)
+        if CACurrentMediaTime() - f.started < FingerSize.landing { f.landed = max(f.landed, r) }
+        sizes.learn(Double(r))
       }
       let force = FingerSurface.force(of: t)
       if force > 0 || f.force > 0 {
@@ -230,24 +230,11 @@ class FingerSurface: LightSurface {
 
   // MARK: how hard
 
-  /// A touch's size as 0 ... 1 between the smallest and largest seen so far.
-  private func size01(_ r: CGFloat) -> Double {
-    guard r > 0 else { return 0.5 }
-    guard largest - smallest >= 2 else { return 0.55 }
-    return min(1, max(0, Double((r - smallest) / max(2, largest - smallest))))
-  }
-
-  private func learn(_ r: CGFloat) {
-    guard r > 0 else { return }
-    smallest = min(smallest, r)
-    largest = max(largest, r)
-  }
-
   /// How hard it struck, and how hard it presses now, 0 ... 1.
-  func strike(_ f: Finger) -> Double { min(1, max(0, f.forceMax > 0 ? Double(f.forceMax) : size01(max(f.r0, f.rMax)))) }
+  func strike(_ f: Finger) -> Double { min(1, max(0, f.forceMax > 0 ? Double(f.forceMax) : sizes.place(Double(max(f.r0, f.rMax))))) }
   func pressure(_ f: Finger) -> Double {
     if f.force > 0 { return min(1, max(0, Double(f.force))) }
-    return f.r > 0 ? size01(f.r) : 40.0 / 127
+    return f.r > 0 ? sizes.press(Double(f.r), landed: Double(f.landed)) : 40.0 / 127
   }
 
   // MARK: for drawing

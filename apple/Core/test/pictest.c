@@ -56,7 +56,7 @@ int main(int argc, char **argv)
     if (n->g_sound_is_kit(s)) OK(!memcmp(a, b, sizeof a), "%s is a kit and answers pressing", name);
     else swells += power(b, 0, GLOW_PICTURE_BANDS, 16, go) - power(a, 0, GLOW_PICTURE_BANDS, 16, go) > 1.5;
   }
-  OK(every > 1 || swells >= 6, "only %d sounds swell under a pressing finger", swells);
+  OK(every > 1 || swells >= 20, "only %d sounds swell under a pressing finger", swells);   /* (12 without GS_PRESS) */
   OK(!glow_picture_play(g, sounds + n->g_slots(), mid, &plain, a) && !glow_picture_play(g, -1, mid, &plain, a), "a sound that is none was played");
   /* an effect changes the picture, and nothing of it is left afterwards */
   int marked = 0;
