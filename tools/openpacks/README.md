@@ -26,9 +26,10 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
   full level, and "it opens" and "it is not silent" say nothing. Its bytes are spread evenly over all 256 values and no
   frame goes with the next. A set with one such file is left out and named.
 - **A sound tuned by octaves plays other samples.** The knob "Coarse" of a sampler moves the key first and then looks for
-  its zone: 24 semitones down, middle C plays the samples of the C two octaves below. Measured on Equator2 against the
-  original's recordings of one note (the share of the recording that a plain filter makes out of the right sample: 0.998,
-  out of the sample at the held key: 0.61). The readers do this, the zips hold the sets as they are.
+  its zone: 24 semitones down, middle C plays the samples of the C two octaves below. Measured on both synthesizers
+  against the original's recordings: the share of a recording that a plain filter makes out of the right sample was 0.998
+  on Equator2 (out of the sample at the held key: 0.61), and on Equator, an octave up and an octave down at three keys
+  each, 0.63 to 0.997 (held key: 0.16 to 0.27). The readers do this, the zips hold the sets as they are.
 - **Wavetables go by ids too.** An Equator2 preset names one in its list (`<WAVETABlE>`, spelled so): slot n belongs to
   source n + 1, which plays a table as type 0; what is no id there is the name of a plain shape, the engine's own to
   make. An open table is a mono `.wav` of whole waves, 2048 samples each, beside an `index.csv` whose columns `wav` and
