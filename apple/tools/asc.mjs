@@ -4,20 +4,28 @@
 //
 //   node apple/tools/asc.mjs ids                    register both apps' bundle ids (those that are not there yet)
 //   node apple/tools/asc.mjs apps                   which app has its entry in App Store Connect (made by hand, on the site:
-//                                                   Apple's API cannot), and its newest builds
+//                                                   Apple's API cannot), and its newest builds: whether testers have
+//                                                   each, and how often it was installed, opened and crashed
 //   node apple/tools/asc.mjs tester EMAIL           an internal group that gets every build, with this person in it
 //                                                   (the person must be a user of the App Store Connect team)
 //   node apple/tools/asc.mjs wait BUNDLE NUMBER [NOTES]   wait until Apple has worked through a build; NOTES: "What to Test"
 //   node apple/tools/asc.mjs team                   the team's id, alone (for a pipe into a secret: do not print it)
+//   node apple/tools/asc.mjs feedback [FOLDER]      what testers sent from TestFlight, the newest first: screenshots with
+//                                                   their words, crashes with their logs; pictures and logs into FOLDER
 //
 // The key comes from the environment and is never printed: ASC_KEY_ID, ASC_ISSUER_ID, and the .p8 itself in ASC_KEY_P8 or
 // its path in ASC_KEY_FILE. This repository's logs are public: nothing here prints a name, an address or an id of the
-// account's owner.
-import { readFileSync } from 'node:fs';
+// account's owner. ("feedback" tells of a tester's device, so it refuses to run where a log is public.)
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createPrivateKey, sign } from 'node:crypto';
 
 const APPS = { 'com.evanlusky.afterglow': 'AFTERGLOW', 'com.evanlusky.atelier': 'ATELIER' };
 const GROUP = 'Every build';
+/** Apple's word for whether the team's own testers can have a build, and ours. */
+const TESTERS = { IN_BETA_TESTING: 'testers have it', READY_FOR_BETA_TESTING: 'ready for testers', PROCESSING: 'not yet with testers',
+  MISSING_EXPORT_COMPLIANCE: 'HELD: the question on encryption is not answered', IN_EXPORT_COMPLIANCE_REVIEW: 'HELD: Apple looks at its encryption',
+  PROCESSING_EXCEPTION: 'HELD: Apple could not work through it', EXPIRED: 'no longer with testers' };
 const API = 'https://api.appstoreconnect.apple.com';
 const env = process.env;
 
@@ -94,8 +102,18 @@ const commands = {
       const a = await app(id);
       if (!a) { missing++; console.log(`${id}: no app entry yet`); continue; }
       console.log(`${id}: "${a.attributes.name}"`);
-      const { data } = await get('/v1/builds', { 'filter[app]': a.id, sort: '-uploadedDate', limit: '5' });
-      for (const b of data) console.log(`  build ${b.attributes.version}: ${b.attributes.processingState}, ${b.attributes.uploadedDate}${b.attributes.expired ? ', expired' : ''}`);
+      const { data, included } = await get('/v1/builds', { 'filter[app]': a.id, sort: '-uploadedDate', limit: '5', include: 'buildBetaDetail' });
+      for (const b of data) {
+        // (a TestFlight build opens for 90 days; "VALID" only says that Apple read it: whether a tester can have it is
+        // the other word, and whether one ever did is in the counts, which Apple brings up to date in its own time)
+        const state = included?.find((x) => x.type === 'buildBetaDetails' && x.id === b.relationships?.buildBetaDetail?.data?.id)?.attributes.internalBuildState;
+        const used = { installCount: 0, sessionCount: 0, crashCount: 0, feedbackCount: 0 };
+        const usage = await get(`/v1/builds/${b.id}/metrics/betaBuildUsages`).catch(() => null);
+        for (const point of (usage?.data ?? []).flatMap((x) => x.dataPoints ?? [])) for (const k of Object.keys(used)) used[k] += point.values?.[k] ?? 0;
+        console.log(`  build ${b.attributes.version}: ${b.attributes.processingState}, ${b.attributes.uploadedDate}, ${b.attributes.expired ? 'expired' : `opens until ${b.attributes.expirationDate?.slice(0, 10)}`}`
+          + `, ${TESTERS[state] ?? state ?? 'no word on testers'}`
+          + (usage ? `; installed ${used.installCount}, opened ${used.sessionCount}, crashed ${used.crashCount}, feedback ${used.feedbackCount}` : '; no counts to be had'));
+      }
     }
     if (missing) process.exitCode = 3;
   },
@@ -116,12 +134,55 @@ const commands = {
       })).data;
       const same = (t) => t.attributes.email?.toLowerCase() === email.toLowerCase();
       const inGroup = async () => (await get(`/v1/betaGroups/${group.id}/betaTesters`, { limit: '200' })).data.some(same);
-      if (!(await inGroup())) {
-        const known = (await get('/v1/betaTesters', { 'filter[email]': email, limit: '200' })).data.find(same);
-        if (known) await call('POST', `/v1/betaGroups/${group.id}/relationships/betaTesters`, { data: [{ type: 'betaTesters', id: known.id }] });
-        else await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } } } });
-      }
+      // (also for a person who tests the other app already: Apple refuses to assign a known tester to an internal group,
+      // "Tester(s) cannot be assigned", but takes the same person made again)
+      if (!(await inGroup())) await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } } } });
       console.log(`${id}: the group "${GROUP}" gets every build; the tester is ${(await inGroup()) ? 'in it' : 'NOT in it'}`);
+    }
+  },
+
+  /**
+   * What a tester sent from TestFlight, the newest first. A screenshot with their words: iOS offers "Share Beta Feedback"
+   * when a screenshot is taken in an app that came from TestFlight. A crash with its log: TestFlight asks after one.
+   * With a folder, the pictures and the logs are saved there (a picture's address at Apple lasts only a while).
+   */
+  async feedback(folder) {
+    if (env.GITHUB_ACTIONS || env.CI) throw new Error('feedback tells of a tester and their device: not where a log is public');
+    if (folder) mkdirSync(folder, { recursive: true });
+    for (const [id, name] of Object.entries(APPS)) {
+      const a = await app(id);
+      if (!a) { console.log(`${id}: no app entry yet`); continue; }
+      const sent = [];
+      for (const [kind, path] of [['screenshot', 'betaFeedbackScreenshotSubmissions'], ['crash', 'betaFeedbackCrashSubmissions']]) {
+        const page = await get(`/v1/apps/${a.id}/${path}`, { include: 'build', sort: '-createdDate', limit: '20' });
+        const builds = new Map((page.included ?? []).filter((x) => x.type === 'builds').map((x) => [x.id, x.attributes.version]));
+        for (const x of page.data) sent.push({ ...x.attributes, kind, id: x.id, build: builds.get(x.relationships?.build?.data?.id) ?? '?' });
+      }
+      sent.sort((p, q) => (p.createdDate < q.createdDate ? 1 : -1));
+      console.log(`${id}: ${sent.length || 'nothing'} sent`);
+      for (const f of sent) {
+        const open = f.appUptimeInMilliseconds == null ? '' : `, open for ${Math.round(f.appUptimeInMilliseconds / 1000)} s`;
+        console.log(`  ${f.createdDate}  ${f.kind}, build ${f.build}, ${f.deviceModel} with ${f.osVersion}${open}`);
+        if (f.comment) console.log(`    "${f.comment.trim().replace(/\s+/g, ' ')}"`);
+        const stem = folder && join(folder, `${String(f.createdDate).slice(0, 19).replace(/:/g, '-')}-${name.toLowerCase()}-${f.kind}-${f.id.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`);
+        if (f.kind === 'crash') {
+          const text = (await get(`/v1/betaFeedbackCrashSubmissions/${f.id}/crashLog`).catch(() => null))?.data?.attributes?.logText;
+          if (!text) { console.log('    (its log is not to be had)'); continue; }
+          for (const line of text.split('\n')) if (/^(Exception Type|Exception Codes|Termination Reason|Crashed Thread|Triggered by Thread):/.test(line)) console.log(`    ${line.trim()}`);
+          if (stem) { writeFileSync(`${stem}.crash`, text); console.log(`    ${stem}.crash`); }
+        } else if (!stem) {
+          if (f.screenshots?.length) console.log(`    ${f.screenshots.length} picture(s): name a folder to have them`);
+        } else {
+          let n = 0;
+          for (const shot of f.screenshots ?? []) {
+            const r = await fetch(shot.url).catch(() => null);
+            if (!r?.ok) { console.log(`    (a picture could not be fetched${r ? `: ${r.status}` : ''})`); continue; }
+            const file = `${stem}-${++n}.${/png/.test(r.headers.get('content-type') ?? '') ? 'png' : 'jpg'}`;
+            writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+            console.log(`    ${file}`);
+          }
+        }
+      }
     }
   },
 
@@ -164,7 +225,7 @@ const commands = {
 
 const [what, ...rest] = process.argv.slice(2);
 if (!Object.hasOwn(commands, what ?? '') || what === 'notes') {
-  console.error('asc.mjs ids | apps | tester EMAIL | wait BUNDLE NUMBER [NOTES] | team');
+  console.error('asc.mjs ids | apps | tester EMAIL | wait BUNDLE NUMBER [NOTES] | team | feedback [FOLDER]');
   process.exit(2);
 }
 commands[what](...rest).catch((e) => { console.error(`asc: ${e.message}`); process.exitCode = 1; });

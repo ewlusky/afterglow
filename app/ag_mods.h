@@ -9,7 +9,9 @@
  *
  * Smart Chords, as Studio's module does it: every note of the key gets the key's own chord on it, stacked in thirds
  * from the scale (a note outside the key: a dominant; no key, CHROMATIC: a major shape), or every note one shape. A
- * pentatonic key takes its chords from the scale it comes from (PENTA MAJ: MAJOR; PENTA MIN and BLUES: MINOR).
+ * pentatonic key takes its chords from the scale it comes from (PENTA MAJ: MAJOR; PENTA MIN and BLUES: MINOR; PENTA
+ * NEUT: DORIAN; JAPANESE: LYDIAN; RYUKYU: MAJOR), and SPANISH 8 from LOCRIAN, seven of its eight. WHOLE TONE and
+ * ARABIC A, six and eight notes, stack their own: augmented chords on every step, diminished ones on every step.
  *
  * The arp, as Studio's module does it: three layers, each a Euclidean rhythm (steps, hits, an offset that turns the
  * pattern later, a step's length) playing the held notes in a pattern of its own; the second layer an octave down, the
@@ -106,20 +108,23 @@ static const int8_t SHAPE[AGC_TYPES][6] = {
   { 0, 2, 7, 10, 14, 21 },                           /* SUS2 (its ninth: the second again, an octave up) */
   { 0, 5, 7, 10, 14, 21 } };                         /* SUS4 */
 #define CH_MAX 8                                     /* a chord's notes, its bass with them */
-static int chord_scale(void)                         /* the 7-note scale a key's chords come from (9: none, CHROMATIC) */
+static int chord_scale(void)                         /* the scale a key's chords come from, of 6 to 8 notes (AGP_CHROMATIC: none) */
 {
-  int sc = sc_id();
-  return sc == 6 ? 0 : sc == 7 || sc == 8 ? 1 : sc;
+  static const uint8_t FROM[AGP_SCALES] = { 0, 1, 2, 3, 4, 5, 0, 1, 1, 9, 10, 11, 12, 2, 14, 15, 10, 0, 11 };
+  return FROM[sc_id()];
 }
-static int scale_deg(int cs, int pc)                 /* pc's degree in the 7-note scale cs, or -1 */
+static int scale_deg(int cs, int pc)                 /* pc's degree in the scale cs, or -1 */
 {
-  for (int i = 0; i < 7; i++) if (SC_IV[cs][i] == pc) return i;
+  for (int i = 0; i < SC_N[cs]; i++) if (SC_IV[cs][i] == pc) return i;
   return -1;
 }
-static int stack_iv(int cs, int i, int k)            /* tone k (0 root, 1 third ..) of the chord on degree i, from its root */
+/* tone k (0 root, 1 third .. 5 eleventh) of the chord on degree i, from its root. Every other note of the scale; past
+   the seventh the notes next to the root and to the third, an octave up, however many notes the scale has */
+static int stack_iv(int cs, int i, int k)
 {
-  int idx = i + 2 * k, o = 0;
-  while (idx >= 7) { idx -= 7; o += 12; }
+  static const uint8_t ON[3][6] = { { 0, 2, 4, 5, 7, 9 }, { 0, 2, 4, 6, 8, 10 }, { 0, 2, 4, 6, 9, 11 } };
+  int N = SC_N[cs], idx = i + ON[N - 6][k], o = 0;
+  while (idx >= N) { idx -= N; o += 12; }
   return SC_IV[cs][idx] + o - SC_IV[cs][i];
 }
 static int cplx_tones(int cx, int *tone)             /* the tones a complexity takes -> how many */
@@ -135,9 +140,9 @@ static int chord_ivs(int t, int note, int cx, int *iv, int *deg)
   const agp_chords_t *c = &agp_set.ch[t & 3];
   int type = clampi(c->type, 0, AGC_TYPES - 1), tone[6], n = cplx_tones(cx, tone), cs = chord_scale(), i = -1;
   *deg = -1;
-  if (type == AGC_SCALE && cs < AGP_SCALES - 1) i = scale_deg(cs, mod12(note - agp_set.key));
+  if (type == AGC_SCALE && cs != AGP_CHROMATIC) i = scale_deg(cs, mod12(note - agp_set.key));
   for (int k = 0; k < n; k++)
-    iv[k] = i >= 0 ? stack_iv(cs, i, tone[k]) : SHAPE[type == AGC_SCALE && cs >= AGP_SCALES - 1 ? AGC_MAJOR : type][tone[k]];
+    iv[k] = i >= 0 ? stack_iv(cs, i, tone[k]) : SHAPE[type == AGC_SCALE && cs == AGP_CHROMATIC ? AGC_MAJOR : type][tone[k]];
   if (i >= 0) *deg = i;
   return n;
 }
@@ -259,8 +264,8 @@ int agp_degree_chord(int t, int d, int32_t *root_pc, uint32_t *ivs)
   int type = clampi(c->type, 0, AGC_TYPES - 1), cx = clampi(c->cplx, 0, AGC_CPLX - 1), iv[6], deg, cs = chord_scale();
   if (cx == AGC_DYNAMIC) cx = AGC_SEVENTH;
   if (d < 0 || d > 6) return 0;
-  int sc = type == AGC_SCALE ? (cs < AGP_SCALES - 1 ? cs : 0) : sc_id();   /* a shape: on the key's own notes */
-  if (sc >= AGP_SCALES - 1) sc = 0;                  /* (CHROMATIC: shown on the major scale's) */
+  int sc = type == AGC_SCALE ? cs : sc_id();   /* a shape: on the key's own notes */
+  if (sc == AGP_CHROMATIC) sc = 0;                   /* (CHROMATIC: shown on the major scale's) */
   if (d >= SC_N[sc]) return 0;
   int note = 60 + agp_set.key + SC_IV[sc][d];
   int m = chord_ivs(t, note, cx, iv, &deg);
@@ -272,7 +277,8 @@ int agp_scr_chord(int t, int d, int cx, int32_t *note, uint32_t *ivs)
 {
   int iv[6], deg, cs = chord_scale();
   if (is_kit(t) || d < 0 || d > 6) return 0;
-  if (cs >= AGP_SCALES - 1) cs = 0;                  /* (CHROMATIC: the major scale's degrees) */
+  if (cs == AGP_CHROMATIC) cs = 0;                   /* (CHROMATIC: the major scale's degrees) */
+  if (d >= SC_N[cs]) return 0;                       /* (WHOLE TONE has six) */
   int root = clamp_note(48 + 12 * agp_set.grid_oct + agp_set.key + SC_IV[cs][d] + 12 * oct_of(t));
   int m = chord_ivs(t, root, clampi(cx - 1, AGC_TRIAD, AGC_NINTH), iv, &deg);
   *note = root; *ivs = ivs_pack(iv, m);
@@ -293,7 +299,7 @@ int agp_strings(int t, int32_t *out, int max)
 }
 static int key_flats(void)                           /* the key's chords are spelt with flats (C minor: Eb Ab Bb) */
 {
-  static const int8_t PARENT[AGP_SCALES] = { 0, 3, -2, -4, 5, 3, 0, 3, 3, 0 };   /* the major scale it comes from */
+  static const int8_t PARENT[AGP_SCALES] = { 0, 3, -2, -4, 5, 3, 0, 3, 3, 0, -5, 1, 0, -2, 3, 8, -5, 0, 1 };   /* the major scale it comes from */
   int k = mod12(agp_set.key), p = mod12(k + PARENT[sc_id()] + 12);
   if (k == 1 || k == 3 || k == 6 || k == 8 || k == 10) return 0;   /* (a key named with a sharp keeps its sharps) */
   return p == 5 || p == 10 || p == 3 || p == 8 || p == 1;

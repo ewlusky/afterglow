@@ -7,6 +7,7 @@
 // 0.2.1: BOUNCE (bounce.js): what plays, into a WAV file.
 // 0.3: the loops kept through a reload (the engine's image of them, as the FM-1 keeps them through a power-off).
 // 0.3.1: the sound back on the next tap after iPadOS paused it (engine.js).
+// 0.3.2: nineteen scales (ag_mods.h), like with like in the menu.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, LOOP, SAY, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
@@ -73,9 +74,9 @@ function applyAll() {
 applyAll();
 
 // ---- the header: the selected track's sound, the key, the tempo ----------------------------------------------------
-const opt = (sel, names, val) => { sel.innerHTML = ''; names.forEach((n, i) => { const o = document.createElement('option'); o.value = i; o.textContent = n; sel.appendChild(o); }); sel.value = val; };
+const opt = (sel, names, val, order = names.map((_, i) => i)) => { sel.innerHTML = ''; order.forEach((i) => { const o = document.createElement('option'); o.value = i; o.textContent = names[i]; sel.appendChild(o); }); sel.value = val; };
 opt($('key'), Array.from({ length: 12 }, (_, i) => eng.keyName(i)), st.key);
-opt($('scale'), eng.scaleNames(), st.scale);
+opt($('scale'), eng.scaleNames(), st.scale, eng.scaleMenu());
 $('key').onchange = (e) => { st.key = +e.target.value; eng.set(S.KEY, 0, st.key); save(); gridChanged(); };
 $('scale').onchange = (e) => { st.scale = +e.target.value; eng.set(S.SCALE, 0, st.scale); save(); gridChanged(); };
 const setTempo = (v) => { st.tempo = Math.max(40, Math.min(240, Math.round(v))); $('tempo').textContent = st.tempo; eng.set(S.TEMPO, 0, st.tempo); save(); };

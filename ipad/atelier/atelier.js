@@ -6,6 +6,7 @@
 // 0.3.2: BOUNCE (bounce.js): what plays, into a WAV file.
 // 0.3.3: what Safari decodes is checked against the file (it can hand back an empty sound for a FLAC): flac.js then.
 // 0.3.5: CHORDS has SLIDE (each chord slides in from the one before) and VOICES FOUR.
+// 0.3.6: nineteen scales (ag_mods.h), like with like in the menu.
 // 0.3.4: the sound back on the next tap after iPadOS paused it (engine.js); the header keeps room for the sound's name.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, readSnap, hex } from './engine.js';
@@ -70,9 +71,9 @@ function applyAll() {
 applyAll();
 
 // ---- the header ----------------------------------------------------------------------------------------------------
-const opt = (sel, names, val) => { sel.innerHTML = ''; names.forEach((n, i) => { const o = document.createElement('option'); o.value = i; o.textContent = n; sel.appendChild(o); }); sel.value = val; };
+const opt = (sel, names, val, order = names.map((_, i) => i)) => { sel.innerHTML = ''; order.forEach((i) => { const o = document.createElement('option'); o.value = i; o.textContent = names[i]; sel.appendChild(o); }); sel.value = val; };
 opt($('key'), Array.from({ length: 12 }, (_, i) => eng.keyName(i)), st.key);
-opt($('scale'), eng.scaleNames(), st.scale);
+opt($('scale'), eng.scaleNames(), st.scale, eng.scaleMenu());
 $('key').onchange = (e) => { st.key = +e.target.value; eng.set(S.KEY, 0, st.key); save(); refreshGrid(); renderDegrees(); };
 $('scale').onchange = (e) => { st.scale = +e.target.value; eng.set(S.SCALE, 0, st.scale); save(); refreshGrid(); renderDegrees(); };
 const setTempo = (t) => { st.tempo = Math.max(40, Math.min(240, Math.round(t))); $('tempo').textContent = st.tempo; eng.set(S.TEMPO, 0, st.tempo); save(); };
