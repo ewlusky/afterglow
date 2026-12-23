@@ -2,8 +2,8 @@
 
 A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (AUv3) for AUM, GarageBand, Logic and other
 hosts. A finger or a host's note goes through the plug-in to the core and is heard: two oscillators (sine, triangle, saw,
-pulse, each with its pitch, width and level), a sub and noise, under one envelope. Filters, modulation and effects come
-next, each into a place that is already tested. Nothing here has run on a real iPhone or iPad, or in a real host.
+pulse, each with its pitch, width and level), a sub and noise, through a filter with drive, under one envelope. More
+envelopes, modulation and effects come next, each into a place that is already tested. Nothing here has run on a real iPhone or iPad, or in a real host.
 
 | Folder | What |
 |---|---|
@@ -61,10 +61,36 @@ The narrowest pulse, whose own first overtone is weak, is allowed 12 dB more and
 `build/synth-plain/osctest table` prints every wave and key. All waves start at nothing and go up together, so two of them
 add up and never cancel, and none has a constant part, which a driven filter would hear as a lean to one side.
 
+## The filter
+
+Five types: a ladder of four stages (Low 24) and a state-variable filter (Low 12, Band, High, Notch), with a drive in front
+of either. Each is solved on every sample without a delay in its loop, so the cutoff may move as fast as it likes. From
+97 % of resonance on it sings, at the pitch the cutoff says and at an even level, and with "Follows the keys" at 100 % the
+keys play it. Off is where it starts, and Off changes no bit. `synth_filt.h` says how it works and whose methods it uses.
+`test/filttest.c` has the thirteen marks, twelve of them set before there was a filter to measure. The ones one hears:
+
+| | mark | measured |
+|---|---|---|
+| its shape against the analogue filter's formula, to 10 kHz | 1 dB | 0.76 |
+| it sings in tune, 50 Hz to 8 kHz | 3 cents | 0.22 |
+| overtones of a driven tone against the circuit's equations, integrated 64 times finer | 0.5 dB | 0.32 |
+| false tones of a saw up to C7, driven by 12 dB, filter wide open, to 5 / 10 / 16 / 20 kHz | -90 / -80 / -65 / -60 dB | -91 / -86 / -77 / -74 |
+| the same at 36 dB, the end of the knob | -70 / -60 / -50 / -40 | -71 / -66 / -61 / -59 |
+| the biggest step when a knob or the type changes under a note, against the sound's own | 1.5 | 1.26 |
+| what sixteen notes take, against the same without a filter | 2 times | 1.7 |
+
+At the end of the drive two limits were set after measuring, and say so in the test: 2 dB more to 5 kHz where the host runs
+at 44.1 kHz, and 12 and 5 dB more in the first two bands with 60 % of resonance. `build/synth-plain/filttest table` prints
+every type and key.
+
+Four voices go through the filter side by side, in the processor's own vectors (`four` in `synth_filt.h`). A voice must
+never be able to tell which others lie beside it, or a render cut elsewhere would sound different in the last bit: so
+nothing in there may depend on another number of the same vector, and `beside` in the test looks at that.
+
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
-  oscillators, and `golden.txt`, a script of notes, bends, automation and settings that every build must play to the last
+  oscillators, the filter, and `golden.txt`, a script of notes, bends, automation and settings that every build must play to the last
   bit.
 - `Synth/KitTests/` on a Mac (`xcodebuild test -scheme SynthApp`): the same script through the Audio Unit's render block
   with everything in the host's own list, a project saved and opened again at another rate, and the plug-in found and run

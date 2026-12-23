@@ -1,6 +1,6 @@
 /* rack_dyn.c - RACK's level kinds: Comp Chan, Comp Bus, Comp VCA, NoiseGate and EnvShaper.
  * Comp Chan, Comp Bus, Comp VCA and EnvShaper are as the lab's code reader read them (rack-q4, rack-q6, rack-q9).
- * NoiseGate is measured on made-up presets (22 Dec 2026). What is neither says LAW. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+ * NoiseGate as the reader read it too (rack-q10). What is neither says LAW. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 
 #define WET { "WetMix", RK_PCT, RT_LIN, 0, 100, 100, NULL }
@@ -112,9 +112,9 @@ const rk_fx rk_fx_compchan = { "Comp Chan", "VCompressorUrei1176S", compchan_ctl
  * down to it, a Release resistor (or Auto's two capacitors) lets it back to 0, and the gain is 7.46 dB a volt. The
  * ratio curves are the reader's own law fitted to the original's (within 13.5 mV). */
 enum { CB_WET, CB_THR, CB_ATTACK, CB_RATIO, CB_RELEASE, CB_MAKEUP, CB_IN, CB_EXT, CB_SCHP, CB_LIMIT, CB_LOG, CB_N };
-static const rk_ctl compbus_ctl[CB_N] = { WET, { "Threshold", RK_DB, RT_LIN, -20, 20, -6, NULL }, { "Attack", RK_MS, RT_LOG, 0.1f, 30, 0.3f, NULL }, { "Ratio", RK_NUM, RT_STEP, 2, 10, 4, NULL },
-  { "Release", RK_MS, RT_LOG, 100, 1200, 300, "Auto\0" }, { "Makeup", RK_DB, RT_LIN, 0, 20, 0, NULL }, ONOFF("In", 1), ONOFF("ExtSidechain", 0),
-  { "SidechainHP", RK_HZ, RT_LOG, 20, 500, 0, "Off\0" }, ONOFF("AnalogLimit", 0), ONOFF("Log", 0) };
+static const rk_ctl compbus_ctl[CB_N] = { WET, { "Threshold", RK_DB, RT_LIN, -30, 20, -6, NULL }, { "Attack", RK_MS, RT_LOG, 0.1f, 30, 0.3f, NULL }, { "Ratio", RK_NUM, RT_STEP, 2, 10, 4, NULL },
+  { "Release", RK_MS, RT_LOG, 100, 1200, 300, "Auto\0" }, { "Makeup", RK_DB, RT_LIN, -30, 20, 0, NULL }, ONOFF("In", 1), ONOFF("ExtSidechain", 0),
+  { "SidechainHP", RK_HZ, RT_LOG, 20, 2000, 0, "Off\0" }, ONOFF("AnalogLimit", 0), ONOFF("Log", 0) };
 /* v0 S c i0 R c1 i1 zc cc, at Ratio 2, 4, 10, AnalogLimit off then on */
 static const double cb_curve[2][3][9] = {
   { { 0.02656, 3.3903, 0.0762, 8.02e-14, 10.91, 0.04755, 8.87e-5, 0, 0 },
@@ -256,54 +256,54 @@ static void compvca_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_compvca = { "Comp VCA", "VCompressorFastS", compvca_ctl, CV_N, compvca_start, compvca_set, compvca_run, 0 };
 
 /* ================================================================= NoiseGate ================================= */
-/* Shut until the key's level passes Threshold; open for Hold after it last was over Threshold + Hysteresis; then shut
- * again at the pace of Release (the manual's own words). Measured (16 takes, steps and ramps of a 262 Hz sine):
- * - the threshold's scale is about a third: it opens where the key's PEAK reaches 0.3318 x Threshold + 0.1 dB (-90
- *   dB opens at -29.8 dB peak, -60 at -19.8, -30 at -9.9; a sine's rms is 3 dB lower), so -20 and above never open
- *   on a sound under -6.5 dB peak; -90 is a value the files use, so the range reaches below -80;
- * - Release: the gain falls 54.4 dB in the written time (a one-pole whose time constant is Release / 2 pi), and the
- *   detector lets go just as fast: after a drop from -8 to -35 dB peak it shuts 0.29 x Release - 11 ms later, which
- *   is where a peak follower with that release passes Threshold / 3 + Hysteresis / 3 (15.3 dB down);
- * - opening is at once (Attack 0.1 ms); HPFreq 1 kHz keeps a 262 Hz key shut (two poles), LPFreq 5 kHz changes
- *   nothing: the filters act on the key only;
- * - after about 0.7 s shut the original holds a floor near -110 dB, then true silence: left out.
- * LAW: Hysteresis (-20 sounds exactly as the -9.75 default, 0 does not), Hold, Sidechain. */
+/* As the code reader wrote it down (rack-q10, statement 11). The detector hears the input through a one-pole low-pass
+ * at LPFreq and then a one-pole high-pass at HPFreq, and takes the louder side, v. Threshold and Hysteresis are cubes
+ * on the knob's way, but the gate forgets to cube them: it compares with X = 10^(dB / 60), so -60 dB opens at -20.
+ * env = v, or env kr if that is larger; kr = exp(-2 pi / (Release 88200)), ka the same of Attack. A counter is set to
+ * H = Hold 88200 + 0.5 (made whole, a half to the even one) while v is over X(Threshold), or while the counter is
+ * above 1 and env over X(Threshold) X(Hysteresis); otherwise it falls by 2 a frame, so Hold lasts half as long as
+ * written. While the counter is 0 or more the gain goes up, gain += (1 - gain)(1 - ka); below 0 it falls, gain *= kr.
+ * Hysteresis below -12 dB is held at -12 (the table's bottom). With Preview on the detector's filtered sound is heard.
+ * The measured opening at 0.3318 x Threshold + 0.1 dB of a sine's peak (22 Dec) is this X seen through the filters. */
 enum { NG_WET, NG_ATTACK, NG_HOLD, NG_RELEASE, NG_THR, NG_SC, NG_HYST, NG_LP, NG_HP, NG_PREVIEW, NG_N };
-static const rk_ctl noisegate_ctl[NG_N] = { WET, { "Attack", RK_MS, RT_LOG, 0.01f, 100, 0.1f, NULL }, { "Hold", RK_MS, RT_LOG, 0.1f, 1000, 0.28f, NULL }, { "Release", RK_MS, RT_LOG, 1, 2000, 300, NULL },
-  { "Threshold", RK_DB, RT_LIN, -120, 0, -20, NULL }, ONOFF("Sidechain", 0), { "Hysteresis", RK_DB, RT_LIN, -24, 0, -9.75f, NULL },
-  { "LPFreq", RK_HZ, RT_LOG, 20, 100000, 100000, NULL }, { "HPFreq", RK_HZ, RT_LOG, 1, 20000, 1, NULL }, ONOFF("Preview", 0) };
-#define GATE_SCALE 0.3318  /* the opening peak, dB, against Threshold: from -90 to -30, within 0.05 dB */
-#define GATE_LIFT 0.10
-#ifndef GATE_HYST_MAX
-#define GATE_HYST_MAX 9.75   /* LAW: -20 acts as -9.75 */
+static const rk_ctl noisegate_ctl[NG_N] = { WET, { "Attack", RK_MS, RT_LOG, 0.1f, 1000, 0.1f, NULL }, { "Hold", RK_MS, RT_LOG, 0.1f, 1000, 0.28f, NULL }, { "Release", RK_MS, RT_LOG, 1, 10000, 300, NULL },
+  { "Threshold", RK_DB, RT_CUBE, -96, 0, -20, NULL }, ONOFF("Sidechain", 0), { "Hysteresis", RK_DB, RT_CUBE, -12, 0, -9.75f, NULL },
+  { "LPFreq", RK_HZ, RT_LOG, 1, 100000, 100000, NULL }, { "HPFreq", RK_HZ, RT_LOG, 1, 100000, 1, NULL }, ONOFF("Preview", 0) };
+#ifndef GATE_UNIT
+#define GATE_UNIT 0.98387   /* the original's inner unit (rack-q1, statement 8) */
 #endif
-typedef struct { rk_bq lp, hp; rk_bqz lz[2], hz[2]; double open_at, shut_at, up, down, det, g; long hold, held; int open, preview, lp_on, hp_on; } gate_st;
+typedef struct { double alp, ahp, lp[2], hl[2], open_at, keep_at, ka, kr, env, g, count, h; int preview; } gate_st;
 RK_FITS(gate_st);
+static double gate_pole(double hz, double rate) { return 1.0 - exp(-2 * RK_PI * hz / rate); }
 static void gate_set(rk_place *p) {
-  gate_st *s = RK_ST_OF(gate_st, p); const float *v = p->v; double hy = -v[NG_HYST];
-  if (hy < 0) hy = 0;
-  if (hy > GATE_HYST_MAX) hy = GATE_HYST_MAX;
-  s->open_at = rk_lin(GATE_SCALE * v[NG_THR] + GATE_LIFT); s->shut_at = rk_lin(GATE_SCALE * (v[NG_THR] - hy) + GATE_LIFT);
-  s->up = 1000.0 / ((v[NG_ATTACK] < 0.01f ? 0.01 : v[NG_ATTACK]) * p->rate);
-  s->down = exp(-2 * RK_PI * 1000.0 / ((v[NG_RELEASE] < 1 ? 1 : v[NG_RELEASE]) * p->rate));
-  s->hold = (long)(v[NG_HOLD] * p->rate / 1000.0); s->preview = v[NG_PREVIEW] > 0.5f;
-  s->lp_on = v[NG_LP] < 0.45 * p->rate; s->hp_on = v[NG_HP] > 2;
-  if (s->lp_on) rk_bq_set(&s->lp, BQ_LP, v[NG_LP], 0.7071, 0, p->rate);
-  if (s->hp_on) rk_bq_set(&s->hp, BQ_HP, v[NG_HP], 0.7071, 0, p->rate);
+  gate_st *s = RK_ST_OF(gate_st, p); const float *v = p->v;
+  double hy = rk_clamp(v[NG_HYST], -12, 0), held = v[NG_HOLD] / 1000.0 * p->rate + 0.5;
+  s->open_at = pow(10.0, v[NG_THR] / 60.0); s->keep_at = s->open_at * pow(10.0, hy / 60.0);
+  s->ka = exp(-2 * RK_PI / (fmax(v[NG_ATTACK], 0.01) / 1000.0 * p->rate));
+  s->kr = exp(-2 * RK_PI / (fmax(v[NG_RELEASE], 0.1) / 1000.0 * p->rate));
+  s->h = nearbyint(held);   /* the default rounding is to the nearest, a half to the even one */
+  s->alp = gate_pole(v[NG_LP], p->rate); s->ahp = gate_pole(v[NG_HP], p->rate); s->preview = v[NG_PREVIEW] > 0.5f;
 }
-static void gate_start(rk_place *p) { gate_set(p); }
+static void gate_start(rk_place *p) {
+  gate_st *s = RK_ST_OF(gate_st, p);
+  s->lp[0] = s->lp[1] = s->hl[0] = s->hl[1] = s->env = s->g = 0; s->count = -2; gate_set(p);
+}
 static void gate_run(rk_place *p, float *l, float *r, int n) {
   gate_st *s = RK_ST_OF(gate_st, p);
   for (int i = 0; i < n; i++) {
-    double ka = l[i], kb = r[i], key;
-    if (s->hp_on) { ka = rk_bq_run(&s->hp, &s->hz[0], ka); kb = rk_bq_run(&s->hp, &s->hz[1], kb); }
-    if (s->lp_on) { ka = rk_bq_run(&s->lp, &s->lz[0], ka); kb = rk_bq_run(&s->lp, &s->lz[1], kb); }
-    key = fabs(ka) > fabs(kb) ? fabs(ka) : fabs(kb);
-    s->det = key > s->det * s->down ? key : s->det * s->down;
-    if (s->det >= s->open_at) { s->open = 1; s->held = 0; }
-    else if (s->open) { if (s->det >= s->shut_at) s->held = 0; else if (++s->held > s->hold) s->open = 0; }
-    if (s->open) { s->g += s->up; if (s->g > 1) s->g = 1; } else s->g *= s->down;
-    if (s->preview) { l[i] = (float)ka; r[i] = (float)kb; } else { l[i] = (float)(l[i] * s->g); r[i] = (float)(r[i] * s->g); }
+    double k[2] = { l[i] * GATE_UNIT, r[i] * GATE_UNIT }, v = 0;
+    for (int c = 0; c < 2; c++) {
+      s->lp[c] += s->alp * (k[c] - s->lp[c]);                 /* one-pole low-pass at LPFreq */
+      s->hl[c] += s->ahp * (s->lp[c] - s->hl[c]); k[c] = s->lp[c] - s->hl[c];   /* then a one-pole high-pass at HPFreq */
+      if (fabs(k[c]) > v) v = fabs(k[c]);
+    }
+    s->env = v > s->env * s->kr ? v : s->env * s->kr;
+    if (v > s->open_at || (s->count > 1 && s->env > s->keep_at)) s->count = s->h;
+    else if (s->count > -2) s->count -= 2;
+    if (s->count >= 0) s->g += (1 - s->g) * (1 - s->ka); else s->g *= s->kr;
+    if (s->g < 1e-30) s->g = 0;
+    if (s->preview) { l[i] = (float)(k[0] / GATE_UNIT); r[i] = (float)(k[1] / GATE_UNIT); }
+    else { l[i] = (float)(l[i] * s->g); r[i] = (float)(r[i] * s->g); }
   }
 }
 const rk_fx rk_fx_noisegate = { "NoiseGate", "VNoiseGateS", noisegate_ctl, NG_N, gate_start, gate_set, gate_run, 0 };

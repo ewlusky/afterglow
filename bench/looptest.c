@@ -677,6 +677,10 @@ int main(void)
     key(19, 90); wait_beats(0.3); key(19, 0);
     while (agp_st.tp_beat == 1) block();
     agp_post(PE_REC, 0, 0); blocks(1);
+    agp_post(PE_QUEUE, 1, 1); blocks(1);
+    float sw = agp_st.lp_switch; int q1 = agp_st.lp_queued[1];
+    agp_post(PE_QUEUE, 1, 255); blocks(1);
+    CHECK(q1 == 1 && sw < 0, "a slot queued on the track being laid waits for it to close: no countdown to a line where nothing comes in (%.2f)", sw);
     CHECK(agp_st.lp_next == 0 && agp_st.lp_st[1] == AGL_DUB, "REC for track 1: the layer waits for the line (next %d)", agp_st.lp_next);
     while (agp_st.lp_st[1] == AGL_DUB) block();
     CHECK(agp_st.lp_st[1] == AGL_PLAY && agp_st.lp_layers[1] == 2 && agp_st.lp_st[0] == AGL_DUB && agp_st.tp_beat == 1,
@@ -695,6 +699,9 @@ int main(void)
     /* every loop goes: every slot's, and the memory with them */
     agp_post(PE_CLEAR, 0, 0); blocks(1);
     CHECK(agp_st.lp_sbars[0][0] == 0 && agp_st.lp_sbars[0][1] == 2 && agp_st.lp_m == 1 && agp_st.lp_any, "CLEAR: the slot that plays goes, slot 2 stays, M too");
+    agp_post(PE_QUEUE, 0, 1); blocks(1);
+    agp_post(PE_CLEAR_SLOT, 0, 1); blocks(1);
+    CHECK(agp_st.lp_sbars[0][1] == 0 && agp_st.lp_queued[0] == -1 && agp_st.lp_switch < 0, "a waiting slot cleared: its loop gone, and the switch to it with it");
     agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(1);
     int none = 1; for (int t = 0; t < AG_TRACKS; t++) for (int s2 = 0; s2 < AGL_SLOTS; s2++) if (agp_st.lp_sbars[t][s2]) none = 0;
     CHECK(none && !agp_st.lp_any && agp_st.lp_mem == 0 && agp_st.lp_m == 0, "every loop gone: every slot empty, the memory free (%d%%)", agp_st.lp_mem);

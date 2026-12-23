@@ -53,7 +53,7 @@ static const double x_m[4] = { 5.5, 8, 6, 7.5 };
 #endif
 #define X_BLOCK 64
 #ifndef X_BQF
-#define X_BQF 3                /* the shelves' numbers kept as 32-bit floats (bit 0 high, bit 1 low): 0.3 dB of null */
+#define X_BQF 4                /* the shelves: 4 = in 32 bits rounding down (rack-q10); 3 = 64-bit work on 32-bit numbers */
 #endif
 #ifndef X_HOST
 #define X_HOST 1               /* and at each of the host's buffers (rk_block_end) */
@@ -73,12 +73,14 @@ static inline float x_count(float ph, float inc) {
 typedef struct { rk_dl d; int len; double at, step; } x_ap;
 typedef struct { x_ap a[2]; rk_dl d; int len; } x_line;
 typedef struct {
-  rk_dl e[2]; x_line ring[4]; rk_bq hs, ls; rk_bqz zh[2], zl[2];
+  rk_dl e[2]; x_line ring[4]; rk_bq hs, ls; rk_bqz zh[2], zl[2]; rk_bqd dh, dh_to, dlo; rk_bqdz qh[2], ql[2]; int shelved;
   int et[2][X_NP], block; float eg[X_NP], ph, inc;
   double gin, gout, early, late, dens, g, decay, d2, eo[2], dt4;
   long pos, next; int placed, moving;
 } fxverb_st;
 RK_FITS(fxverb_st);
+/* the shelves' numbers as the original makes them (rack-q10 statement 2, Q 0.7072): the cookbook's in 64 bits, but over
+ * an a0 already rounded down to 32 bits, and each rounded down (the reader's five for 30 Hz, -2 dB come out exactly) */
 static void fxverb_set(rk_place *p) {
   fxverb_st *s = RK_ST_OF(fxverb_st, p); const float *v = p->v; double k = p->rate / X_HERE;
   double R = rk_clamp(v[X_ROOM], 0, 100) / 100.0, D = rk_clamp(v[X_DECAY], 0, 100) / 100.0, S = rk_clamp(v[X_DENSITY], 0, 100) / 100.0;
@@ -101,15 +103,20 @@ static void fxverb_set(rk_place *p) {
   }
   rk_bq_set(&s->hs, BQ_HISHELF, 500 + 19500 * F * F, 0.7072, -24 + 22 * G, p->rate);
   rk_bq_set(&s->ls, BQ_LOSHELF, 30, 0.7072, -2, p->rate);
-  if (X_BQF) { rk_bq *c[2] = { &s->hs, &s->ls }; for (int k = 0; k < 2; k++) { if (!(X_BQF & (1 << k))) continue;
+  if (X_BQF & 3) { rk_bq *c[2] = { &s->hs, &s->ls }; for (int k = 0; k < 2; k++) { if (!(X_BQF & (1 << k))) continue;
     c[k]->b0 = (float)c[k]->b0; c[k]->b1 = (float)c[k]->b1; c[k]->b2 = (float)c[k]->b2; c[k]->a1 = (float)c[k]->a1; c[k]->a2 = (float)c[k]->a2; } }
+  if (X_BQF & 4) {   /* a new high shelf is glided to (x_glide) */
+    rk_shelf32(&s->dh_to, 1, 500 + 19500 * F * F, -24 + 22 * G, p->rate); rk_shelf32(&s->dlo, 0, 30, -2, p->rate);
+    if (!s->shelved) { s->dh = s->dh_to; s->shelved = 1; }
+  }
   s->inc = (float)(X_MOD_HZ / p->rate); s->block = (int)lround(X_BLOCK * k); if (s->block < 1) s->block = 1;
 }
 static void fxverb_start(rk_place *p) {
   fxverb_st *s = RK_ST_OF(fxverb_st, p);
   for (int c = 0; c < 2; c++) line_take(p, &s->e[c], 0.68);
   for (int j = 0; j < 4; j++) { line_take(p, &s->ring[j].a[0].d, 0.06); line_take(p, &s->ring[j].a[1].d, 0.075); line_take(p, &s->ring[j].d, 0.09); }
-  s->placed = 0; s->moving = 0;
+  s->placed = 0; s->moving = 0; s->shelved = 0;
+  memset(s->qh, 0, sizeof s->qh); memset(s->ql, 0, sizeof s->ql);
   fxverb_set(p);
 }
 /* where an all-pass reads at the end of the block, and the steps there */
@@ -123,6 +130,13 @@ static void fxverb_aim(fxverb_st *s, int m) {
     a->step = (to - a->at) / m;
   }
   s->moving = 1;
+}
+/* each frame a changed shelf's numbers take 1/32 of what is left, for as long as that is 0.00001 or more */
+static inline void x_glide1(float *c, float to) { float d = (to - *c) / 32.0f; if (fabsf(d) >= 1e-5f) *c += d; }
+static inline void x_glide(rk_bqd *c, const rk_bqd *to) { x_glide1(&c->b0, to->b0); x_glide1(&c->b1, to->b1); x_glide1(&c->b2, to->b2); x_glide1(&c->a1, to->a1); x_glide1(&c->a2, to->a2); }
+static inline double x_damp(fxverb_st *s, int k, double x) {
+  if (X_BQF & 4) return rk_bqd_run(&s->dlo, &s->ql[k], rk_bqd_run(&s->dh, &s->qh[k], (float)x));
+  return rk_bq_run(&s->ls, &s->zl[k], rk_bq_run(&s->hs, &s->zh[k], x));
 }
 static inline double x_ap_run(x_ap *a, double g, double x) {
   double y = rk_dl_lin(&a->d, a->at) - g * x;
@@ -161,12 +175,13 @@ static void fxverb_run(rk_place *p, float *l, float *r, int n) {
     /* late: the ring */
     for (int j = 0; j < 4; j++) {
       x_line *ln = &s->ring[j];
-      u = j == 0 ? mid + s->d2 * s->dt4 : j == 1 ? t[0] : j == 2 ? mid + s->d2 * rk_bq_run(&s->ls, &s->zl[0], rk_bq_run(&s->hs, &s->zh[0], t[1])) : t[2];
+      u = j == 0 ? mid + s->d2 * s->dt4 : j == 1 ? t[0] : j == 2 ? mid + s->d2 * x_damp(s, 0, t[1]) : t[2];
       t[j] = rk_dl_at(&ln->d, ln->len);
       u = x_ap_run(&ln->a[1], s->g, x_ap_run(&ln->a[0], s->g, u));
       rk_dl_put(&ln->d, (float)(u + RK_TINY));
     }
-    s->dt4 = rk_bq_run(&s->ls, &s->zl[1], rk_bq_run(&s->hs, &s->zh[1], t[3]));
+    s->dt4 = x_damp(s, 1, t[3]);
+    if (X_BQF & 4) x_glide(&s->dh, &s->dh_to);
     l[i] = (float)x_sat(s->gout * (s->early * EL + s->late * (t[0] + t[1] + t[2] + dl)));
     r[i] = (float)x_sat(s->gout * (s->early * ER + s->late * (t[0] + t[2] + t[3] + dr)));
   }

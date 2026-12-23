@@ -35,13 +35,15 @@ enum { RT_LIN,                 /* a straight line in the natural unit */
                                   RK_OFF_DB); the original's own way for Gain's Amp and others (rack-q8, way A) */
        RT_CUBE,                /* a level, gain = x^3 with x straight on the way (x 0 when lo is RK_OFF_DB); Drive,
                                   BitCrusher, FreqShift, RingMod and Filter Mod's levels (rack-q8, way B) */
+       RT_ATAN,                /* dB = 8 tan(x), x straight on the way: the gains of EQ, EQ-6F and PitchEQ (rack-q10) */
        RT_STEP,                /* whole steps from lo to hi (switches, lists, counts) */
        RT_NOTES };             /* the list of note lengths between lo and hi */
 
 typedef struct {
   const char *name;            /* as in the file */
   unsigned char kind, taper;
-  float lo, hi, def;           /* the whole way and where it stands when the file does not say, natural */
+  float lo, hi, def;           /* the whole way and where it stands when the file does not say, natural; a way that
+                                  falls (Bits, Q) has lo above hi */
   const char *names;           /* RK_ENUM: the words, each ended by a 0, the list by another */
 } rk_ctl;
 
@@ -110,6 +112,34 @@ static inline double rk_bq_run(const rk_bq *c, rk_bqz *z, double x) {
   double y = c->b0 * x + z->z1; z->z1 = c->b1 * x - c->a1 * y + z->z2; z->z2 = c->b2 * x - c->a2 * y; return y;
 }
 enum { BQ_LP, BQ_HP, BQ_BP, BQ_NOTCH, BQ_PEAK, BQ_LOSHELF, BQ_HISHELF, BQ_AP, BQ_LP1, BQ_HP1 };
+/* 32-bit arithmetic that rounds down, towards minus infinity, at every step, as the original's FXverb shelves are
+ * worked (rack-q10). A product of two 32-bit numbers is exact in 64 bits, so rounding it down once is the same; a sum
+ * also carries the bits a 64-bit sum would lose (Knuth's two-sum), so a true sum just under a 32-bit number goes down */
+static inline float rk_down32(double s);
+static inline float rk_mul_down(float a, float b) { return rk_down32((double)a * (double)b); }
+static inline float rk_sum_down(float a, float b) {
+  double s = (double)a + (double)b, bb = s - a, e = (a - (s - bb)) + (b - bb); float f = rk_down32(s);
+  if (e < 0 && (double)f == s) f = nextafterf(f, -INFINITY);
+  return f;
+}
+/* direct form one, y = ((b2 x2 + b1 x1 + b0 x) - a1 y1) - a2 y2, every product and sum rounded down */
+typedef struct { float b0, b1, b2, a1, a2; } rk_bqd;
+typedef struct { float x1, x2, y1, y2; } rk_bqdz;
+static inline float rk_bqd_run(const rk_bqd *c, rk_bqdz *z, float x) {
+  float t = rk_sum_down(rk_mul_down(c->b2, z->x2), rk_mul_down(c->b1, z->x1));
+  t = rk_sum_down(t, rk_mul_down(c->b0, x)); t = rk_sum_down(t, -rk_mul_down(c->a1, z->y1)); t = rk_sum_down(t, -rk_mul_down(c->a2, z->y2));
+  z->x2 = z->x1; z->x1 = x; z->y2 = z->y1; z->y1 = t; return t;
+}
+/* the cookbook's shelf (hi 1: high, 0: low; Q 0.7072) worked as the original works it: in 64 bits over a0 already cut
+ * down to 32 bits, each coefficient then cut down to 32 bits (the code reader's five, rack-q10, come out exactly) */
+static inline void rk_shelf32(rk_bqd *c, int hi, double hz, double db, double rate) {
+  double A = pow(10.0, db / 40.0), w = 2 * RK_PI * hz / rate, cs = cos(w), q = sin(w) * sqrt(A) / 0.7072, m = A - 1, a0;
+  double b0, b1, b2, a1, a2, sg = hi ? -1 : 1;
+  b0 = A * ((A + 1 - sg * m * cs) + q); b1 = sg * 2 * A * (m - sg * (A + 1) * cs); b2 = A * ((A + 1 - sg * m * cs) - q);
+  a0 = A + 1 + sg * m * cs + q; a1 = -sg * 2 * (m + sg * (A + 1) * cs); a2 = (A + 1 + sg * m * cs) - q;
+  a0 = rk_down32(a0);
+  c->b0 = rk_down32(b0 / a0); c->b1 = rk_down32(b1 / a0); c->b2 = rk_down32(b2 / a0); c->a1 = rk_down32(a1 / a0); c->a2 = rk_down32(a2 / a0);
+}
 /* the original's own curves, shared by kinds (rack_dirt.c): its Diode curve as Drive reads it (a place every 1/32,
  * straight between, held at |u| = 31.94; rk_diode_tables first, once) and its cubic for 2^x, in plain numbers */
 void rk_diode_tables(void);
