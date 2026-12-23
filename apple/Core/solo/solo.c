@@ -505,7 +505,7 @@ static void voice_look(solo *s, so_voice *v, double dt) {
 }
 
 /* LAW fader: a mixer fader is a cube: half way is 18.06 dB down (measured at 100, 50, 25 and 10 %) */
-static inline float fader(double x) { x = clampd(x, 0, 2); return (float)(x * x * x); }
+static inline float fader(double x) { x = clampd(x, 0, 1); return (float)(x * x * x); }      /* 0 to 100 % (Cypher2's "!!1.5" plays as 100 %) */
 /* from the controls to what the sound loop needs; n = voice-rate samples until the next look */
 static void voice_set(solo *s, so_voice *v, int n, int jump) {
   const so_patch *pt = &s->patch; const double *V = v->val; double osr = s->rate * SO_OS;
