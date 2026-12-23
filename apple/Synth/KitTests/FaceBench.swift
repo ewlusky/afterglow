@@ -62,6 +62,8 @@ final class FacePerson {
   /// How often the button for instruments was tapped.
   private(set) var found = 0
 
+  /// The plain sound: one saw, and nothing moves.
+  static let plain = FaceSound.all.firstIndex { $0.name == "Start here" }!
   static let iPad = FaceScreen(w: 1194, h: 834, top: 24, bottom: 20), mini = FaceScreen(w: 1133, h: 744, top: 24, bottom: 20)
   static let upright = FaceScreen(w: 834, h: 1194, top: 24, bottom: 20), large = FaceScreen(w: 1376, h: 1032, top: 24, bottom: 20)
   static let phone = FaceScreen(w: 402, h: 874, top: 62, bottom: 34), small = FaceScreen(w: 375, h: 667, top: 20)

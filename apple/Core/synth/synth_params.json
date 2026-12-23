@@ -33,16 +33,18 @@
     { "id": 203, "key": "amp.sustain", "name": "Sustain", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 70, "curve": "lin" },
     { "id": 204, "key": "amp.release", "name": "Release", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.3, "curve": "exp" },
 
-    { "id": 300, "key": "osc1.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Pulse"], "default": "Saw" },
+    { "id": 300, "key": "osc1.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Pulse", "Sync", "Fold", "Glass", "Organ", "Voice"], "default": "Saw" },
     { "id": 301, "key": "osc1.semis", "name": "Semitones", "kind": "int", "unit": "st", "min": -48, "max": 48, "default": 0 },
     { "id": 302, "key": "osc1.fine", "name": "Fine", "kind": "float", "unit": "ct", "min": -100, "max": 100, "default": 0, "curve": "lin" },
     { "id": 303, "key": "osc1.width", "name": "Width", "kind": "float", "unit": "%", "min": 5, "max": 95, "default": 50, "curve": "lin" },
+    { "id": 305, "key": "osc1.morph", "name": "Morph", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 30, "curve": "lin" },
     { "id": 304, "key": "osc1.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": 0, "curve": "lin", "min_text": "Off" },
 
-    { "id": 400, "key": "osc2.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Pulse"], "default": "Saw" },
+    { "id": 400, "key": "osc2.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Pulse", "Sync", "Fold", "Glass", "Organ", "Voice"], "default": "Saw" },
     { "id": 401, "key": "osc2.semis", "name": "Semitones", "kind": "int", "unit": "st", "min": -48, "max": 48, "default": 0 },
     { "id": 402, "key": "osc2.fine", "name": "Fine", "kind": "float", "unit": "ct", "min": -100, "max": 100, "default": 7, "curve": "lin" },
     { "id": 403, "key": "osc2.width", "name": "Width", "kind": "float", "unit": "%", "min": 5, "max": 95, "default": 50, "curve": "lin" },
+    { "id": 405, "key": "osc2.morph", "name": "Morph", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 30, "curve": "lin" },
     { "id": 404, "key": "osc2.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
 
     { "id": 500, "key": "sub.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
@@ -137,6 +139,8 @@
     { "key": "chorus.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
     { "key": "delay.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
     { "key": "delay.feedback", "name": "Feedback", "unit": "%", "most": 100, "low": 0, "high": 100 },
-    { "key": "reverb.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 }
+    { "key": "reverb.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "osc1.morph", "name": "Morph", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "osc2.morph", "name": "Morph", "unit": "%", "most": 100, "low": 0, "high": 100 }
   ]
 }

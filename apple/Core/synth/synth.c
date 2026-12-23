@@ -185,6 +185,7 @@ static void run_ramps(synth *s)
 /* what stands in s->g for all voices as long as no route is on it */
 static const int GLIDE_OF[SYNTH_TARGETS] = {
   [SYNTH_TO_OSC1_WIDTH] = G_WIDTH1, [SYNTH_TO_OSC1_LEVEL] = G_OSC1, [SYNTH_TO_OSC2_WIDTH] = G_WIDTH2, [SYNTH_TO_OSC2_LEVEL] = G_OSC2,
+  [SYNTH_TO_OSC1_MORPH] = G_MORPH1, [SYNTH_TO_OSC2_MORPH] = G_MORPH2,
   [SYNTH_TO_SUB_LEVEL] = G_SUB, [SYNTH_TO_NOISE_LEVEL] = G_NOISE, [SYNTH_TO_FILTER1_RESONANCE] = G_RESONANCE, [SYNTH_TO_FILTER1_DRIVE] = G_DRIVE };
 
 static void seat(const synth *s, place *p, uint64_t wish)
@@ -374,6 +375,10 @@ static void tune(const synth *s, voice *v, int a, int at_once)
     if (at_once) v->sine[k] = high;
     v->dsine[k] = (high - v->sine[k]) / n;
     v->sine[k] -= v->dsine[k] * gone;
+    const double octave = sm_log2(to * s->vrate);
+    if (at_once) v->octave[k] = octave;
+    v->doctave[k] = (octave - v->octave[k]) / n;
+    v->octave[k] -= v->doctave[k] * gone;
   }
   const double g = cutoff_of(s, v, turns);
   if (at_once) v->g = g;
@@ -479,7 +484,7 @@ static void lay(synth *s, voice *v)
   const int a = v->fresh ? s->at : 0, left = SYNTH_GRID - a;
   if (v->state == V_LEFT) {                       /* (one fading out keeps its pitch and all the rest) */
     for (int k = 0; k < OSCS; k++) v->o[k].dstep = 0;
-    v->dsine[OSC1] = v->dsine[OSC2] = v->dg = 0;
+    v->dsine[OSC1] = v->dsine[OSC2] = v->doctave[OSC1] = v->doctave[OSC2] = v->dg = 0;
     const uint32_t newly = s->busy & ~s->was_busy;
     for (int t = 1; t < SYNTH_TARGETS; t++) if (GLIDE_OF[t]) v->m[t] = (glide){ newly & BIT(t) && !v->fresh ? s->g[GLIDE_OF[t]].now : v->m[t].now, 0 };
     for (int c = 0; c < 2; c++) v->side[c] = (glide){ s->was_busy & SIDE_ROUTED || v->fresh ? v->side[c].now : 1, 0 };
@@ -610,12 +615,34 @@ void synth_note_off(synth *s, int ch, int key, float lift)
   }
 }
 
+/* what oscillator k of the voice is told of in this SYNTH_GRID */
+#define SYNC_MOST 14.1357092861044      /* Sync's saw runs no faster than 18 kHz (its logarithm): beyond that nobody hears it go up */
+static osc_lines lines_of(const synth *s, const voice *v, int k, int shape)
+{
+  static const int WIDTH[2] = { SYNTH_TO_OSC1_WIDTH, SYNTH_TO_OSC2_WIDTH }, MORPH[2] = { SYNTH_TO_OSC1_MORPH, SYNTH_TO_OSC2_MORPH };
+  const double per = 1.0 / s->over;
+  const glide *w = stands(s, v, WIDTH[k]);
+  osc_lines l = { .width = { w->now, w->d * per }, .sine = { v->sine[k], v->dsine[k] }, .ratio = { 1, 0 }, .octave = { v->octave[k], v->doctave[k] } };
+  const glide *m = stands(s, v, MORPH[k]);
+  l.far = (osc_line){ m->now, m->d * per };
+  if (shape == SYNTH_OSC1_SHAPE_SYNC || v->o[k].shape == SYNTH_OSC1_SHAPE_SYNC) {
+    double at[2];
+    for (int e = 0; e < 2; e++) {
+      const double room = SYNC_MOST - (v->octave[k] + v->doctave[k] * (e * SYNTH_GRID * s->over)), to = 4 * (m->now + m->d * (e * SYNTH_GRID)), up = to < room ? to : room;
+      at[e] = sm_exp2(up > 0 ? up : 0);
+    }
+    l.ratio = (osc_line){ at[0], (at[1] - at[0]) / (SYNTH_GRID * s->over) };
+  }
+  if (shape >= WAVE_FIRST && s->waves->w[shape - WAVE_FIRST].stepped) l.octave.from += s->low_rate;
+  return l;
+}
+
 /* The voice's tone, its next n samples. so_far: samples of the voice into this SYNTH_GRID. out: as it is heard without a
    filter; clean: as a filter gets it (synth_filt.h). Either may be null. */
 #define MOST (SYNTH_GRID * OVER)
 static void voice_tone(const synth *s, voice *v, float *out, float *clean, int n, int so_far)
 {
-  static const int LEVEL[OSCS] = { SYNTH_TO_OSC1_LEVEL, SYNTH_TO_OSC2_LEVEL, SYNTH_TO_SUB_LEVEL }, WIDTH[2] = { SYNTH_TO_OSC1_WIDTH, SYNTH_TO_OSC2_WIDTH };
+  static const int LEVEL[OSCS] = { SYNTH_TO_OSC1_LEVEL, SYNTH_TO_OSC2_LEVEL, SYNTH_TO_SUB_LEVEL };
   const int shape[OSCS] = { (int)s->p[I_OSC1_SHAPE], (int)s->p[I_OSC2_SHAPE], SYNTH_OSC1_SHAPE_PULSE };
   const double per = 1.0 / s->over;
   float tone[MOST + 2 * CLEAN_LAG];
@@ -627,9 +654,9 @@ static void voice_tone(const synth *s, voice *v, float *out, float *clean, int n
     if (g->now == 0 && g->d == 0) { osc_rest(&v->o[k], shape[k], n); continue; }
     float e[MOST + OSC_CARRY] = { 0 };
     memcpy(e, v->o[k].e, sizeof v->o[k].e);
-    osc_line width = { 0.5, 0 }, sine = { 0, 0 };
-    if (k != SUB) { const glide *w = stands(s, v, WIDTH[k]); width = (osc_line){ w->now, w->d * per }; sine = (osc_line){ v->sine[k], v->dsine[k] }; }
-    osc_run(&v->o[k], shape[k], e, n, so_far, width, sine);
+    const osc_lines l = k == SUB ? (osc_lines){ .width = { 0.5, 0 } } : lines_of(s, v, k, shape[k]);
+    if (shape[k] >= WAVE_FIRST) wave_run(&v->o[k], &s->waves->w[shape[k] - WAVE_FIRST], shape[k], e, n, so_far, &l);
+    else osc_run(&v->o[k], shape[k], e, n, so_far, &l);
     for (int i = 0; i < n; i++) t[i] += e[i] * (float)(g->now + g->d * per * (so_far + i + 1));
   }
   if (out) for (int i = 0; i < n; i++)
@@ -897,6 +924,8 @@ static void goals(const synth *s, double to[GLIDES])
   to[G_NOISE] = gain_of(s, I_NOISE_LEVEL);
   to[G_WIDTH1] = s->p[I_OSC1_WIDTH] * 0.01;
   to[G_WIDTH2] = s->p[I_OSC2_WIDTH] * 0.01;
+  to[G_MORPH1] = s->p[I_OSC1_MORPH] * 0.01;
+  to[G_MORPH2] = s->p[I_OSC2_MORPH] * 0.01;
   to[G_CUTOFF] = sm_log2(s->p[I_FILTER1_CUTOFF]);
   to[G_RESONANCE] = s->p[I_FILTER1_RESONANCE] * 0.01;
   to[G_DRIVE] = s->p[I_FILTER1_DRIVE] * (3.32192809488736 / 20);
@@ -1052,7 +1081,7 @@ static void arrive(synth *s)
   for (int i = 0; i < GLIDES; i++) s->g[i].now += s->g[i].d * SYNTH_GRID;
   for (int i = 0; i < VOICES; i++) {
     voice *v = &s->v[i];
-    for (int k = 0; k < 2; k++) v->sine[k] += v->dsine[k] * (SYNTH_GRID * s->over);
+    for (int k = 0; k < 2; k++) { v->sine[k] += v->dsine[k] * (SYNTH_GRID * s->over); v->octave[k] += v->doctave[k] * (SYNTH_GRID * s->over); }
     v->g += v->dg * (SYNTH_GRID * s->over);
     if (!s->busy) continue;
     for (int t = 1; t < SYNTH_TARGETS; t++) v->m[t].now += v->m[t].d * SYNTH_GRID;
@@ -1125,7 +1154,9 @@ void synth_render(synth *s, float *left, float *right, int32_t frames)
       float *out = c ? right : left;
       const glide *g = &s->g[G_LEFT + c];
       for (int i = 0; i < n; i++) {
-        out[i] *= (float)(g->now + g->d * (s->at + i + 1));
+        /* (+ 0: a nothing is always the same nothing. An effect that wakes takes the silence before the first sound for something
+           it knows or for nothing at all, as a host cuts its buffer, and says -0 or 0 for it.) */
+        out[i] = out[i] * (float)(g->now + g->d * (s->at + i + 1)) + 0.0f;
         const float high = out[i] < 0 ? -out[i] : out[i];
         if (high > peak) peak = high;
       }
@@ -1187,6 +1218,7 @@ int synth_set_rate(synth *s, double rate)
   s->over = rate < OVER_BELOW ? OVER : 1;
   s->vrate = rate * s->over;
   s->fade_step = (float)(1 / (FADE_S * s->vrate));
+  s->low_rate = s->vrate < 88200 ? sm_log2(88200 / s->vrate) : 0;
   s->k_still = 1 - sm_exp2(-1.44269504088896 * 2 * 3.14159265358979 * FILT_CUT_HZ / s->vrate);
   s->k_glide = 1 - sm_exp2(-1.44269504088896 * SYNTH_GRID / (SMOOTH_S * rate));
   silence(s);
@@ -1199,8 +1231,10 @@ double synth_rate(const synth *s) { return s->rate; }
 
 synth *synth_new(double rate)
 {
-  synth *s = calloc(1, sizeof *s);
+  const wave_set *waves = synth_waves();
+  synth *s = waves ? calloc(1, sizeof *s) : 0;
   if (!s) return 0;
+  s->waves = waves;
   for (int i = 0; i < SYNTH_PARAMS; i++) put(s, i, TABLE[i].start);
   for (int i = 0; i < SYNTH_TARGETS; i++) {
     const synth_target *t = &TARGETS[i];

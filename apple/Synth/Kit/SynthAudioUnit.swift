@@ -190,7 +190,7 @@ public final class SynthAudioUnit: AUAudioUnit {
   var shelf = SynthShelf.own
 
   /// Ours, by their places.
-  public override var factoryPresets: [AUAudioUnitPreset]? { FaceSound.all.enumerated().map { SynthAudioUnit.preset($1.name, $0) } }
+  public override var factoryPresets: [AUAudioUnitPreset]? { FaceSound.all.map { SynthAudioUnit.preset($0.name, $0.number) } }
   public override var supportsUserPresets: Bool { true }
   /// Theirs, by numbers below 0 that a name keeps.
   public override var userPresets: [AUAudioUnitPreset] {
@@ -204,7 +204,7 @@ public final class SynthAudioUnit: AUAudioUnit {
   }
   private static func number(_ name: String) -> Int { -1 - Int(name.lowercased().utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 } >> 2) }
   private func patch(of p: AUAudioUnitPreset) -> SynthPatch? {
-    if p.number >= 0 { return FaceSound.all.indices.contains(p.number) ? FaceSound.all[p.number].patch : nil }
+    if p.number >= 0 { return FaceSound.all.first { $0.number == p.number }?.patch }
     return shelf.named(p.name) ?? shelf.sounds.first { SynthAudioUnit.number($0.name) == p.number }
   }
 
@@ -213,7 +213,7 @@ public final class SynthAudioUnit: AUAudioUnit {
     get {
       let name = patchName
       if shelf.named(name) != nil { return SynthAudioUnit.preset(name, SynthAudioUnit.number(name)) }
-      return FaceSound.all.firstIndex { $0.name == name }.map { SynthAudioUnit.preset(name, $0) }
+      return FaceSound.named(name).map { SynthAudioUnit.preset(name, $0.number) }
     }
     set { if let p = newValue, let found = patch(of: p) { patch = found } }
   }

@@ -110,6 +110,18 @@ extension FaceScene {
       if !own { cannot(nil) }
       if on { pen.fill(corner: 12, k.main) } else if pressed(t.item) { pen.fill(corner: 12, k.button) }
       FaceArt.draw(name, on ? Ink.onLight : k.main, &pen)
+    case .wave(let i):
+      let name = edit.text(i), own = FaceBox(box.x, box.y, box.w, box.h)
+      cannot(nil)
+      pen.fill(corner: 12, pressed(t.item) ? k.rest : k.button)
+      let wide = FaceFont.width(name, 14, .semibold), room = box.w - 40 >= wide
+      if room { pen.write(name, 14, .semibold, Ink.cream, in: FaceBox(box.midX - (wide + 30) / 2 + 30, box.y, wide + 2, box.h)) }
+      pen.place(room ? FaceBox(box.midX - (wide + 30) / 2 - 2, box.y, 28, box.h) : own, clip: pen.clip)
+      FaceArt.draw(name, k.high, &pen)
+    case .step(_, let up):
+      cannot(nil)
+      if pressed(t.item) { pen.fill(corner: 12, k.button) }
+      symbol(up ? "chevron.right" : "chevron.left", 16, k.high, &pen)
     case .opens(let i):
       pen.fill(corner: 12, k.button)
       pen.write(FaceTable.params[i].name, 14, .semibold, Ink.cream, in: box.inset(12, 0))
@@ -369,7 +381,14 @@ extension FaceScene {
       default: return
       }
       if on { pen.fill(corner: 12, Ink.cream) } else if pressed(t.item) { pen.fill(corner: 12, Ink.edge) }
-      pen.write(name, FaceFont.width(name, 15, .semibold) > box.w - 28 ? 13 : 15, .semibold, on ? dark : Ink.cream, in: box.inset(14, 0))
+      var pictured = false
+      if case .choices(let p) = self.card { pictured = FaceTable.params[p].choices.allSatisfy { FaceArt.icon($0) != nil } }
+      let left: Double = pictured ? 46 : 14
+      pen.write(name, FaceFont.width(name, 15, .semibold) > box.w - left - 14 ? 13 : 15, .semibold, on ? dark : Ink.cream, in: FaceBox(box.x + left, box.y, box.w - left - 14, box.h))
+      if pictured {
+        pen.place(FaceBox(box.x + 10, box.y, 28, box.h), clip: pen.clip)
+        FaceArt.draw(name, on ? dark : art.ink.ink.main, &pen)
+      }
     case .word(.yours): pen.write("Yours", 15, .bold, Ink.cream)
     case .word(.ours): pen.write("Made for it", 15, .bold, Ink.cream)
     case .word(let w):

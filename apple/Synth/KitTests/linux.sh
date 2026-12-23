@@ -24,7 +24,7 @@ fi
 out=$(cd "$here/../../.." && pwd)/build/synth-swift
 mkdir -p "$out"
 cd "$out"
-for f in synth synth_params synth_fx synth_picture; do ${CC:-clang} -std=c11 -O2 -ffp-contract=off -c -o "$f.o" "$synth/$f.c"; done
+for f in synth synth_params synth_fx synth_wave synth_picture; do ${CC:-clang} -std=c11 -O2 -ffp-contract=off -c -o "$f.o" "$synth/$f.c"; done
 SWIFT="-swift-version 5 -Onone -I $synth/include"
 # shellcheck disable=SC2086
 swiftc $SWIFT -module-name SynthKit -emit-module -emit-module-path SynthKit.swiftmodule -emit-object -parse-as-library -wmo \
@@ -43,7 +43,7 @@ swiftc $SWIFT -module-name SynthKit -emit-module -emit-module-path SynthKit.swif
 n=$(grep -c '^  ("test' main.swift)
 # shellcheck disable=SC2086
 swiftc $SWIFT -I . -module-name SynthKitTests "$here/PatchTests.swift" "$here/ShelfTests.swift" "$here/FaceBench.swift" "$here/FaceTests.swift" main.swift \
-  SynthKit.o synth.o synth_params.o synth_fx.o synth_picture.o -lm -o kittests
+  SynthKit.o synth.o synth_params.o synth_fx.o synth_wave.o synth_picture.o -lm -o kittests
 ./kittests > kittests.log 2>&1 && rc=0 || rc=$?
 grep -E "error:|passed \(|failed \(" kittests.log | grep -v "^Test Suite" | sed 's/^/     /' | head -n 200 || true
 if [ "$rc" -eq 0 ] && grep -q "Executed $n tests, with 0 failures" kittests.log; then

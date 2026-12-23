@@ -12,6 +12,9 @@
  * back: J. Pekonen et al., "Optimized polynomial spline basis function design ..." (IEEE Signal Process. Lett. 19, 2012).
  * test/osctest.c holds each wave against its Fourier series and against the mean itself, worked out the long way.
  *
+ * "Sync" is a saw that runs `w` times as fast as the note and is begun anew with every turn of it: jumps like all the others.
+ * The waves that are kept as forms (synth_wave.h) are none of the shapes in here.
+ *
  * Every wave begins at nothing and goes up, its first overtone in step with the others', so two of them never cancel;
  * and none has a constant part, however narrow it is: a filter that is driven must not lean to one side. */
 #ifndef SYNTH_OSC_H
@@ -53,16 +56,23 @@ static inline void osc_corner(float *e, double f, double a)
   for (int j = 3; j < 6; j++) e[j] += (float)(a * osc_c(6 - f - j));
 }
 
-/* the wave on paper, p 0..1 of a turn, w the width 0..1 */
+/* a saw at any time q >= 0 */
+static inline double osc_saw(double q) { q -= (double)(int64_t)q; return q < 0.5 ? 2 * q : 2 * q - 2; }
+/* what is left standing of one that is broken off after w turns */
+static inline double osc_lean(double w) { double z = w - (double)(int64_t)w; if (z >= 0.5) z = 1 - z; return z * z / w; }
+
+/* the wave on paper, p 0..1 of a turn, w the width 0..1; for Sync, how often the saw runs in it, 1 or more */
 static inline double osc_wave(int shape, double p, double w)
 {
   switch (shape) {
+  case SYNTH_OSC1_SHAPE_SINE: return sm_sine((uint32_t)(p * 4294967296.0));
   case SYNTH_OSC1_SHAPE_TRIANGLE:
     if (p < w * 0.5) return 2 * p / w;
     return p < 1 - w * 0.5 ? (1 - 2 * p) / (1 - w) : 2 * (p - 1) / w;
   case SYNTH_OSC1_SHAPE_SAW: return p < 0.5 ? 2 * p : 2 * p - 2;
   case SYNTH_OSC1_SHAPE_PULSE: return p < w ? 2 - 2 * w : -2 * w;
-  default: return sm_sine((uint32_t)(p * 4294967296.0));
+  case SYNTH_OSC1_SHAPE_SYNC: return osc_saw(w * p) - osc_lean(w);
+  default: return 0;                                    /* (the forms: their mean smooths where they begin and end) */
   }
 }
 
@@ -87,22 +97,40 @@ static inline int osc_pass(double p0, double p1, double m0, double m1, double *f
    2 / (1 - w), and a width on its way (dw a sample) adds its share */
 static inline double osc_turn(double w, double step, double dw) { return (2 * step + dw) / (w * (1 - w)); }
 
+/* Sync's saw goes from q0 to q1 of its turns while the sample goes from t0 to t1 of its length: it falls half way through
+   each turn (and is lifted again if it is pulled back over that) */
+static inline void osc_teeth(float *e, double q0, double q1, double t0, double t1)
+{
+  const int64_t a = (int64_t)(q0 + 0.5), b = (int64_t)(q1 + 0.5);
+  for (int64_t k = a; k < b; k++) osc_jump(e, 1 - (t0 + (t1 - t0) * ((double)k + 0.5 - q0) / (q1 - q0)), -2);
+  for (int64_t k = b; k < a; k++) osc_jump(e, 1 - (t0 + (t1 - t0) * ((double)k + 0.5 - q0) / (q1 - q0)), 2);
+}
+
 /* something that moves in a line: where it stood when the line began, and by how much it moves a sample */
 typedef struct { double from, d; } osc_line;
+/* what an oscillator is told of: its width, the height of its sine, how fast Sync's saw runs; and for the forms how far they
+   have morphed (0..1) and the octave of the note's pitch */
+typedef struct { osc_line width, sine, ratio, far, octave; } osc_lines;
+static inline double osc_on(const osc_line *l, int k) { return l->from + l->d * k; }
+
+/* another shape under a sounding note: the wave jumps from one to the other where the last sample stood, a whole one before
+   the next, and that jump, as high as it is in the tone, is rounded too */
+static inline void osc_change(osc *o, int shape, float *e, int so_far, const osc_lines *l)
+{
+  if (shape == o->shape) return;
+  const double high = osc_on(&l->sine, so_far), width = osc_on(&l->width, so_far), ratio = osc_on(&l->ratio, so_far);
+  osc_jump(e, 1, osc_sent(shape, o->at, shape == SYNTH_OSC1_SHAPE_SYNC ? ratio : width, high) - osc_sent(o->shape, o->at, o->shape == SYNTH_OSC1_SHAPE_SYNC ? ratio : width, high));
+  o->shape = shape;
+}
 
 /* The next n samples (n > 0) are added to e, which begins with o->e and has room for n + OSC_CARRY; e[0] .. e[n - 1] are
    final after that. so_far: how far the lines of the width and of a sine's height have come. (Each sample asks for its
    place on the line anew: added up step by step it would come out a last bit different when the stretch is cut.) */
-static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, osc_line width, osc_line sine)
+static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, const osc_lines *l)
 {
   double at = o->at, step = o->step, f;
-  /* another shape under a sounding note: the wave jumps from one to the other where the last sample stood, a whole one
-     before the next, and that jump, as high as it is in the tone, is rounded too */
-  if (shape != o->shape) {
-    const double w = width.from + width.d * so_far, high = sine.from + sine.d * so_far;
-    osc_jump(e, 1, osc_sent(shape, at, w, high) - osc_sent(o->shape, at, w, high));
-    o->shape = shape;
-  }
+  const osc_line width = shape == SYNTH_OSC1_SHAPE_SYNC ? l->ratio : l->width, sine = l->sine;
+  osc_change(o, shape, e, so_far, l);
   for (int i = 0; i < n; i++, step += o->dstep) {
     double to = at + step;
     const double w0 = width.from + width.d * (so_far + i), w1 = width.from + width.d * (so_far + i + 1);
@@ -125,6 +153,16 @@ static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, osc_l
         if (way) osc_corner(e + i, f, -way * osc_turn(w1 - width.d * f, step, -width.d));
         way = osc_pass(at, to, k + 1 - w0 * 0.5, k + 1 - w1 * 0.5, &f);
         if (way) osc_corner(e + i, f, way * osc_turn(w1 - width.d * f, step, width.d));
+      }
+      break;
+    case SYNTH_OSC1_SHAPE_SYNC:
+      if (to < 1) osc_teeth(e + i, w0 * at, w1 * to, 0, 1);
+      else {                                            /* (the note's turn is over within this sample) */
+        const double t = (1 - at) / step, w = w0 + (w1 - w0) * t;
+        osc_teeth(e + i, w0 * at, w, 0, t);
+        osc_jump(e + i, 1 - t, -osc_saw(w));
+        if (w1 != w0) osc_corner(e + i, 1 - t, -2 * (w1 - w0));   /* (being pulled bent it the more the longer it had run) */
+        osc_teeth(e + i, 0, w1 * (to - 1), t, 1);
       }
       break;
     default: break;

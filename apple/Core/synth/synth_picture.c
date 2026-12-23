@@ -1,5 +1,6 @@
 /* SynthCore - what a sound looks like (include/synth_picture.h). SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "include/synth_picture.h"
+#include "synth_int.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -171,4 +172,19 @@ void synth_picture_ink(const float *db, const float *against, float *ink)
     const float *a = v + row * NT;
     ink[row * NT + t] = 0.25f * a[t ? t - 1 : t] + 0.5f * a[t] + 0.25f * a[t < NT - 1 ? t + 1 : t];
   }
+}
+
+void synth_picture_wave(int shape, double width, double morph, int n, float *out)
+{
+  const wave_set *all = shape >= WAVE_FIRST ? synth_waves() : 0;
+  const wave *w = all && shape < WAVE_FIRST + WAVE_KINDS ? &all->w[shape - WAVE_FIRST] : 0;
+  const double row = w ? sm_log2(131) * w->up + w->base : 0, narrow = shape == SYNTH_OSC1_SHAPE_SYNC ? sm_exp2(0.04 * morph) : 0.01 * width;
+  float most = 0;
+  for (int i = 0; i < n; i++) {
+    const double p = (i + 0.5) / n;
+    out[i] = shape == SYNTH_OSC1_SHAPE_PULSE ? (p < narrow ? 1 : -1) : shape == SYNTH_OSC1_SHAPE_SYNC ? (float)osc_saw(narrow * p)
+           : w ? wave_at(w, p, 0.01 * morph * (w->forms - 1), row) : (float)osc_wave(shape, p, narrow);
+    if (fabsf(out[i]) > most) most = fabsf(out[i]);
+  }
+  for (int i = 0; i < n && most > 0; i++) out[i] /= most;
 }

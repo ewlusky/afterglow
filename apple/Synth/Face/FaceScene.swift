@@ -319,10 +319,12 @@ final class FaceScene {
     f.trail = [(now, x, y)]
     if card != nil, f.thing?.card != true {
       // (beside a card: it closes. A second tap on what had opened it only closes it)
-      let opener: FaceItem
+      var opener: FaceItem
       switch card! {
       case .sounds: opener = .button(.name)
-      case .choices(let i): opener = .opens(i)
+      case .choices(let i):
+        opener = .opens(i)
+        if f.thing?.item == .wave(i) { opener = .wave(i) }
       case .by(let place): opener = .by(place)
       case .exact, .naming: opener = .field          // (nothing there: a second tap on a line means something else)
       }
@@ -569,8 +571,11 @@ final class FaceScene {
     case .effect(let key): open(.one(key))
     case .pick(let i, let c):
       edit.once { edit.set(i, Float(c)) }
-      say("\(FaceTable.params[i].choices[c]). \(FaceWords.help(i))")
-    case .opens(let i): open(.choices(i))
+      say("\(FaceTable.params[i].choices[c]). \(FaceWords.help(i, choice: c))")
+    case .opens(let i), .wave(let i): open(.choices(i))
+    case .step(let i, let up):                       // (round and round)
+      let n = FaceTable.params[i].choices.count
+      tap(.pick(i, (Int(edit.values[i]) + (up ? 1 : n - 1)) % n))
     case .by(let place): open(.by(place))
     case .route(let place): if mover == nil, let r = edit.routes[place] { choose(FaceMover.of(r.from)) }
     case .drop(let place):
@@ -591,7 +596,7 @@ final class FaceScene {
     case .sounds: load(i)
     case .choices(let p):
       edit.once { edit.set(p, Float(i)) }
-      say("\(FaceWords.full(p)): \(edit.text(p)). \(FaceWords.help(p))")
+      say("\(FaceWords.full(p)): \(edit.text(p)). \(FaceWords.help(p, choice: i))")
     case .by(let place):
       guard let m = mover, var r = edit.routes[place] else { return }
       let who = FaceLayout.partners(m)[i]

@@ -9,6 +9,7 @@
 #include "synth_osc.h"
 #include "synth_down.h"
 #include "synth_filt.h"
+#include "synth_wave.h"
 #include "synth_mod.h"
 #include "synth_fx.h"
 
@@ -30,7 +31,7 @@ enum { V_NONE, V_HELD, V_KEPT, V_FREED, V_LEFT };
 
 /* What must not jump when a knob does: it goes to a new value like a capacitor of 10 ms, in a straight line through each
    SYNTH_GRID. now: where it stood when this SYNTH_GRID began; d: how it moves, a frame. */
-enum { G_LEFT, G_RIGHT, G_OSC1, G_OSC2, G_SUB, G_NOISE, G_WIDTH1, G_WIDTH2, G_CUTOFF, G_RESONANCE, G_DRIVE, G_KEYS,
+enum { G_LEFT, G_RIGHT, G_OSC1, G_OSC2, G_SUB, G_NOISE, G_WIDTH1, G_WIDTH2, G_MORPH1, G_MORPH2, G_CUTOFF, G_RESONANCE, G_DRIVE, G_KEYS,
        G_PHASE1, G_PHASE2, G_MACRO1, G_MACRO2, G_MACRO3, G_MACRO4, GLIDES };
 typedef struct { double now, d; } glide;
 
@@ -43,6 +44,7 @@ typedef struct {
   uint32_t born;                /* which note of the synth's this is: the lowest is the oldest */
   osc o[OSCS];
   double sine[2], dsine[2];     /* how high a sine of oscillator 1 and 2 stands (osc_tilt) and how that moves, a sample */
+  double octave[2], doctave[2]; /* the logarithm of their pitch in hertz, for a wave that has other forms for other notes */
   float tone[2 * CLEAN_LAG];    /* the last samples of the oscillators, for TILT and CLEAN */
   uint32_t dice;                /* the noise */
   filt f[2];                    /* the filter, and the one of another type that is on its way out */
@@ -119,6 +121,8 @@ struct synth {
   float fade_step;
   double k_glide, k_still;
   double ratio[2];              /* oscillator 1 and 2 against the note */
+  const wave_set *waves;
+  double low_rate;              /* so many octaves too slow are the voices for the forms' overtones: at a host under 44.1 kHz */
   glide g[GLIDES];
   int type, was, turning;       /* the filter's type; the one before it, for so many SYNTH_GRIDs more */
   int turned;                   /* it is another one from this SYNTH_GRID on */

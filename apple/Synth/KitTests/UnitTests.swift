@@ -373,12 +373,12 @@ final class UnitTests: XCTestCase {
     XCTAssertGreaterThan(rig.loudest(4096), 0.01, "and plays again")
   }
 
-  /// A host's own list of sounds: ours by their places, the person's below 0.
+  /// A host's own list of sounds: ours by numbers that they keep, the person's below 0.
   func testAHostsListOfSounds() throws {
     let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
     unit.shelf = SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-host-\(UUID().uuidString)"))
     defer { try? FileManager.default.removeItem(at: unit.shelf.folder) }
-    XCTAssertEqual(unit.factoryPresets?.map(\.number), Array(FaceSound.all.indices))
+    XCTAssertEqual(unit.factoryPresets?.map(\.number), FaceSound.all.map(\.number))
     XCTAssertNil(unit.currentPreset, "the sound of a new synth is in no list")
     unit.currentPreset = unit.factoryPresets?[3]
     XCTAssertEqual(unit.patch.values, FaceSound.all[3].patch.values)

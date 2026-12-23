@@ -76,7 +76,7 @@ import SynthCore
   }
 
   func testItIsSaidAloud() throws {
-    let (_, view) = try open(CGSize(width: 1194, height: 834), sound: 5)
+    let (_, view) = try open(CGSize(width: 1194, height: 834), sound: FaceSound.all.firstIndex { $0.name == "Start here" }!)
     let all = try XCTUnwrap(view.accessibilityElements as? [UIAccessibilityElement])
     XCTAssertGreaterThan(all.count, 50)
     for e in all { XCTAssertFalse(e.accessibilityLabel?.isEmpty ?? true) }
@@ -137,7 +137,7 @@ import SynthCore
 
   /// The screen stands still while nothing moves, and wakes when a host's note sounds.
   func testItRestsAndWakes() throws {
-    let (unit, view) = try open(CGSize(width: 800, height: 560), sound: 5)
+    let (unit, view) = try open(CGSize(width: 800, height: 560), sound: FaceSound.all.firstIndex { $0.name == "Start here" }!)
     let first = until(60, "the sound has a picture") { view.scene.dots.contains(where: \.on) }
     let measured = until(60, "and so has every sound of ours") { view.scene.unseenSound == nil }, busy = view.frames
     let rests = until(20, "it rests") { view.resting }, drawn = view.frames

@@ -719,6 +719,8 @@ static uint64_t piece_with(int i, float v)
   synth_set(s, SYNTH_CHORUS_MIX, 40); synth_set(s, SYNTH_DELAY_MIX, 40); synth_set(s, SYNTH_REVERB_MIX, 40);
   synth_tempo(s, 960);
   if (i >= 0) synth_set(s, ID(i), v);
+  if (i >= 0 && ID(i) == SYNTH_OSC1_MORPH) synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_GLASS);
+  if (i >= 0 && ID(i) == SYNTH_OSC2_MORPH) synth_set(s, SYNTH_OSC2_SHAPE, SYNTH_OSC2_SHAPE_VOICE);
   if (i >= 0 && ID(i) == SYNTH_DELAY_TIME) synth_set(s, SYNTH_DELAY_NOTE, SYNTH_DELAY_NOTE_FREE);     /* (which no other echo keeps to) */
   synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
   for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
@@ -730,12 +732,11 @@ static uint64_t piece_with(int i, float v)
 static void heard(void)
 {
   int all = 1, moved = 1;
-  const uint64_t as_it_starts = piece_with(-1, 0);
   for (int i = 0; i < SYNTH_PARAMS; i++) {
     const synth_param *p = synth_param_at(i);
     const float to[3] = { p->min, p->max, synth_param_turn(i, 0.5f) };      /* (a phase of 100 % is one of 0 %) */
-    int differs = 0;
-    for (int k = 0; k < 3; k++) differs |= piece_with(i, to[k]) != as_it_starts;
+    const uint64_t low = piece_with(i, to[0]);
+    const int differs = piece_with(i, to[1]) != low || piece_with(i, to[2]) != low;
     if (!differs) { all = 0; printf("     %s changes nothing\n", p->key); }
     uint64_t of[32] = { 0 };
     if (p->kind == SYNTH_KIND_ENUM) for (int a = 0; a < p->choices && a < 32; a++) {
@@ -892,8 +893,33 @@ static int saying_threads(void)
   return fails;
 }
 
+/* two plug-ins opened at once: whichever makes the waves, both have them. (The first synths of this program are these.) */
+static void *opened(void *p)
+{
+  static float x[2][2][9600];
+  static _Atomic int who;
+  const int me = atomic_fetch_add(&who, 1);
+  synth *s = synth_new(48000);
+  if (!s) return 0;
+  synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_VOICE);
+  synth_note_on(s, 1, 57, 1);
+  synth_render(s, x[me][0], x[me][1], 9600);
+  synth_free(s);
+  *(uint64_t *)p = hash(HASH0, x[me][0], x[me][1], 9600);
+  return 0;
+}
+static void opening_threads(void)
+{
+  uint64_t said[2] = { 0, 1 };
+  pthread_t t[2];
+  for (int i = 0; i < 2; i++) pthread_create(&t[i], 0, opened, &said[i]);
+  for (int i = 0; i < 2; i++) pthread_join(t[i], 0);
+  ok(said[0] == said[1], "two threads open the first synths at once, and both have the waves");
+}
+
 static int threads(double secs)
 {
+  opening_threads();
   saying_threads();
   atomic_store(&stop, 0);
   synth *s = fresh();

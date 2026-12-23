@@ -36,6 +36,9 @@ enum FaceItem: Hashable {
   case effect(String)
   case pick(Int, Int)
   case opens(Int)
+  /// One of many small pictures, with its name: it opens the list of them. Beside it: the one before, the one after.
+  case wave(Int)
+  case step(Int, up: Bool)
   case route(Int)
   case drop(Int)
   case by(Int)
@@ -378,6 +381,13 @@ struct FaceLayout {
   }
   private mutating func picks(_ key: String, _ box: FaceBox, most: Double = .infinity) {
     let i = FaceTable.at(key), n = FaceTable.params[i].choices.count, w = min(most, box.w / Double(n))
+    guard w >= 36 || n < 9 else {                    // (more than there is room for)
+      let c = box.columns([40, -1, 40])
+      add(.step(i, up: false), c[0])
+      add(.wave(i), c[1])
+      add(.step(i, up: true), c[2])
+      return
+    }
     for c in 0..<n { add(.pick(i, c), FaceBox(box.x + Double(c) * w, box.y, w, box.h)) }
   }
 
@@ -588,7 +598,7 @@ struct FaceLayout {
       add(.word(.exact), FaceBox(r[0].x + 4, r[0].y, r[0].w - 8, 26))
       add(.field, FaceBox(parts[0].x + 4, parts[0].y, parts[0].w - 4, 44))
       add(.button(.set), parts[1])
-    case .choices(let i): offers(FaceTable.params[i].choices, by: box(.opens(i)))
+    case .choices(let i): offers(FaceTable.params[i].choices, by: box(.opens(i)) ?? box(.wave(i)))
     case .by(let place): offers(FaceLayout.partners(pose.mover).map { $0.map { "as much as \(FaceWords.short($0))" } ?? "always" }, by: box(.by(place)))
     case .exact:
       let narrow = all.w < 452, w = narrow ? all.w : 452, at = inside(s.w / 2 - w / 2, under + 4, w, narrow ? 156 : 106)

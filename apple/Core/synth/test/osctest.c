@@ -124,7 +124,8 @@ static void means(void)
   for (int c = 0; c < COUNT(CASES); c++) {
     const int sine = CASES[c].shape == SYNTH_OSC1_SHAPE_SINE || CASES[c].then == SYNTH_OSC1_SHAPE_SINE;
     osc o = { .at = 0.02, .step = CASES[c].step, .dstep = sine ? 0 : CASES[c].step * 0.001, .shape = CASES[c].shape };
-    const osc_line w = { CASES[c].w, CASES[c].dw }, high = { 1 / osc_tilt(CASES[c].step), 0 };
+    const osc_line w = { CASES[c].w, CASES[c].dw };
+    const osc_lines l = { .width = w, .sine = { 1 / osc_tilt(CASES[c].step), 0 } };
     double at = o.at, step = o.step;
     for (int i = 0; i < MADE; i++, at += step, step += o.dstep) for (int k = 0; k < FINE; k++) {
       const double x = (k + 0.5) / FINE, p = at + step * x;
@@ -134,7 +135,7 @@ static void means(void)
       float e[64 + OSC_CARRY] = { 0 };
       const int end = i < MADE / 2 ? MADE / 2 : MADE, n = end - i < 37 ? end - i : 37;
       memcpy(e, o.e, sizeof o.e);
-      osc_run(&o, i < MADE / 2 ? CASES[c].shape : CASES[c].then, e, n, i, w, high);
+      osc_run(&o, i < MADE / 2 ? CASES[c].shape : CASES[c].then, e, n, i, &l);
       memcpy(out + i, e, (size_t)n * sizeof *out);
       i += n;
     }

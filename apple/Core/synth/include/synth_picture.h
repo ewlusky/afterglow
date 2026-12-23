@@ -34,6 +34,10 @@ int synth_picture(const float *values, const synth_route *routes, const synth_ha
    against (the same sound, touched otherwise), so that what is stronger looks stronger. */
 void synth_picture_ink(const float *db, const float *against, float *ink);
 
+/* One turn of an oscillator's wave as it looks: n points of it, its highest at 1 or -1. shape: SYNTH_OSC1_SHAPE_*; width and
+   morph in percent, as the parameters are. (A Voice is looked at in the octave below the middle of the keys.) */
+void synth_picture_wave(int shape, double width, double morph, int n, float *out);
+
 #if defined(__clang__)
 #pragma clang assume_nonnull end
 #endif
