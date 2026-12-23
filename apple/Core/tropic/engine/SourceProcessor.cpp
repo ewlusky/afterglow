@@ -24,6 +24,12 @@ inline constexpr std::size_t grainsPerVoice = 16;   // tropic: Studio's (fixes.p
 inline constexpr int maxUnison = 5;
 inline constexpr float singleWavetableGain = 0.49202F;  // tropic: Studio Player 1.4.1 plays 0.077 dB louder (0.48768 before)
 inline constexpr int middleC = 60;
+// tropic: Studio's pulse is high for 0.005 + 0.99 x its Pulse Width of each turn, never wholly up or down (fixes.py, "a
+// pulse's width as Studio's")
+inline float studioPulseDuty (const float width) noexcept
+{
+    return 0.005F + 0.99F * std::clamp (width, 0.0F, 1.0F);
+}
 inline constexpr std::size_t wavetableSize = 1024;
 inline constexpr std::size_t storedCycleSize = 2048;
 inline constexpr double defaultSampleRate = 48000.0;
@@ -1430,11 +1436,12 @@ private:
         if (pulse)
         {
             const auto height = std::abs (table->samples.front());
+            pulseHeight = height;   // tropic: as above
             pulseCycle.resize (cycleLength);
             for (std::size_t index = 0; index < cycleLength; ++index)
                 pulseCycle[index] =
                     static_cast<double> (index) / static_cast<double> (cycleLength)
-                        < config.wavetablePulseWidth
+                        < studioPulseDuty (config.wavetablePulseWidth)   // tropic: as Studio's
                     ? height : -height;
         }
         cycles = selectCycles (
@@ -3336,10 +3343,10 @@ private:
                     if (warped < 0.0)
                         warped += 1.0;
                 }
-                const auto width = voice.wavetablePulseWidth;
+                const auto width = studioPulseDuty (voice.wavetablePulseWidth);   // tropic: as Studio's
                 if (config.wavetablePulse)
                 {
-                    const auto baseWidth = config.wavetablePulseWidth;
+                    const auto baseWidth = studioPulseDuty (config.wavetablePulseWidth);
                     warped = width <= 0.0F ? baseWidth
                         : width >= 1.0F ? 0.0F
                         : warped < width
@@ -3364,6 +3371,8 @@ private:
                 dc += wavetableDcStep * (sample - dc);
                 if (voice.symmetry != 0.0F)
                     sample -= dc;
+                else if (config.wavetablePulse)   // tropic: a moved pulse keeps no steady part, as Studio's (fixes.py)
+                    sample -= 2.0F * pulseHeight * (width - studioPulseDuty (config.wavetablePulseWidth));
                 output.left += sample * oscillator.left;
                 output.right += sample * oscillator.right;
             }
@@ -3547,6 +3556,7 @@ private:
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
     std::vector<float> pulseCycle;
+    float pulseHeight = 0.0F;   // tropic: the drawn pulse's height (fixes.py, "a pulse's width as Studio's")
     std::vector<RuntimeModulationRoute> noteRoutes;
     std::array<bool, runtimeDestinationCount> ampRoutes {};
     std::array<bool, runtimeDestinationCount> dynamicRoutes {};
