@@ -424,15 +424,16 @@ int main(void) {
     x = play("OscPitchMod1=+12.0000 st;ModSource0=PlBend+", 69, 0.1, 1.5, 1.6, 0); f = freq(x, 0.8, 0.2);
     check(fabs(f - A4) < 0.5, "a bend's plus form is 0 at rest", "LAW bend plus", f);
   }
-  /* a release keeps the time it began with: a slot from the key-up's lift does not lengthen it (a real preset); a slot
+  /* a slot from the key-up's lift reaches the release from its start: lift 0.5 on a slot from 20 ms toward 2 s plays
+   * as a macro at 0.5 on the same slot, held from the note's start (the lab's env2 `release by lift 127`). A slot
    * moves an LFO's sub rate in its list of ratios (a real preset): 1 moved all the way to 2 plays as 2 */
   {
     static float a[MAXN]; double l0, l1, worst = 0;
-    x = play("AmpR=20 ms", 69, 0.1, 1.0, 1.2, 0); memcpy(a, x, sizeof a);
-    x = play("AmpR=20 ms;AmpRMod1=2 s;ModSource0=OffVel+", 69, 0.1, 1.0, 1.2, 0);
+    x = play("AmpR=20 ms;AmpRMod1=2 s;ModSource0=Perf1+;Perf1=50 %", 69, 0.1, 1.0, 1.5, 0); memcpy(a, x, sizeof a);
+    x = play("AmpR=20 ms;AmpRMod1=2 s;ModSource0=OffVel+", 69, 0.1, 1.0, 1.5, 0);
     l0 = 0; l1 = 0;
-    for (int i = (int)(1.02 * RATE); i < (int)(1.06 * RATE); i++) { l0 += a[i] * a[i]; l1 += x[i] * x[i]; }
-    check(fabs(db(sqrt(l1) + 1e-12, sqrt(l0) + 1e-12)) < 0.5, "a release does not follow a slot fed by the key-up's lift", "LAW release time held", db(sqrt(l1) + 1e-12, sqrt(l0) + 1e-12));
+    for (int i = (int)(1.05 * RATE); i < (int)(1.45 * RATE); i++) { l0 += a[i] * a[i]; l1 += x[i] * x[i]; }
+    check(l0 > 1e-6 && fabs(db(sqrt(l1) + 1e-12, sqrt(l0) + 1e-12)) < 0.1, "the key-up's lift reaches the release's time from its start", "LAW release time", db(sqrt(l1) + 1e-12, sqrt(l0) + 1e-12));
     x = play("Lfo1Rate=3 Hz;Lfo1SubRate=2;OscPitchMod1=+12.0000 st;ModSource0=Lfo1Sub\xc2\xb1", 60, 0.1, 1.5, 1.6, 0); memcpy(a, x, sizeof a);
     x = play("Lfo1Rate=3 Hz;Lfo1SubRate=1;Lfo1SubRateMod2=2;ModSource1=Perf1+;Perf1=100 %;OscPitchMod1=+12.0000 st;ModSource0=Lfo1Sub\xc2\xb1", 60, 0.1, 1.5, 1.6, 0);
     for (int i = 0; i < (int)(1.6 * RATE); i++) worst = fmax(worst, fabs(x[i] - a[i]));
@@ -553,9 +554,10 @@ int main(void) {
     check(half < 1e-5, "the effects: a Gain at -6.02 dB behind the voice halves it", "statement 49", half);
     check(off == 0 && pre < 1e-6, "the effects: none with GlobalFxPower off, none before them", "statement 49", fmax(off, pre));
   }
-  /* a slot on the step page's own control (q8 statements 5 to 7): SeqPitch 0 moved 25 % by macro 1, which stands at
-   * 100 %: the page's notes after the first play 12 semitones up; the first, before any voice has looked at its slots,
-   * at the key */
+  /* a slot on the step page's own control (q8 statements 5 to 7, the lab's q8 takes): SeqPitch 0 moved 25 % by
+   * macro 1, which stands at 100 %, on source 1 (a page control's _Mod1 reads source 1, a voice slot's ModSource0):
+   * every note plays 12 semitones up, the first too, as voice 1's slots stand from the load. Source 0 is a macro at
+   * 0, which a voice slot's reading would follow */
   {
     static float o[RATE], r[RATE]; static char pg[20000];
     const char *PAGE = "<NodeStringState name=\"ArpNode\" effect_name=\"Arpeggiator\" effect_class=\"VArpeggiator3\">\n"
@@ -563,12 +565,28 @@ int main(void) {
       "<EffectParamTuple name=\"ArpRate\" val=\"1/8 note\" /><EffectParamTuple name=\"ArpSequenceLength\" val=\"8\" />"
       "<EffectParamTuple name=\"SeqDuration\" val=\"90 %\" /><EffectParamTuple name=\"SeqPitch\" val=\"0\" />"
       "<EffectParamTuple name=\"SeqPitch_Mod1\" val=\"25.000000 %\" />\n</NodeStringState>\n";
-    char *xml = preset("ModSource0=Perf1+;Perf1=100 %"), *end = strstr(xml, "</SynthPreset>"); trio *t = trio_new(RATE); double f1, f3;
+    char *xml = preset("ModSource0=Perf2+;Perf2=0 %;ModSource1=Perf1+;Perf1=100 %"), *end = strstr(xml, "</SynthPreset>"); trio *t = trio_new(RATE); double f1, f3;
     snprintf(pg, sizeof pg, "%.*s%s%s", (int)(end - xml), xml, PAGE, end);
     if (!t || trio_load(t, pg, strlen(pg))) { printf("FAIL the page preset did not load\n"); exit(1); }
     trio_note_on(t, 1, 60, 1); trio_render(t, o, r, RATE); trio_free(t);
     f1 = 12 * log2(freq(o, 0.15, 0.1) / LAW_C4_HZ); f3 = 12 * log2(freq(o, 0.65, 0.1) / LAW_C4_HZ);
-    check(fabs(f1) < 0.1 && fabs(f3 - 12) < 0.05, "a slot on the page's SeqPitch: its notes 12 semitones up, from the second", "q8 statements 5 to 7", f3);
+    check(fabs(f1 - 12) < 0.05 && fabs(f3 - 12) < 0.05, "a slot on the page's SeqPitch reads source 1: its notes 12 semitones up, the first too", "q8 statements 5 to 7, lab q8", f1);
+  }
+  /* a release whose R a macro moves after the key goes up is planned again from where it stands (the lab's env2
+   * `release by macro moved after key-up`): Linear, sustain 100 %, R 200 ms, moved to 2 s 50 ms after key-up. A
+   * quarter of the way gone, the straight way left 0.75 then falls at 1 / 2 s, so at 0.6 s after key-up the level is
+   * 1 - (0.25 + 0.55 / 1.5) = 0.383 of the sustain; held, it would be silent; added up with the first w, 0.475 */
+  {
+    const char *xml = preset("AmpA=2.5 ms;AmpD=2.5 ms;AmpS=100 %;AmpMode=Linear;AmpR=200 ms;AmpRMod1=2 s;ModSource0=Perf1+;Perf1=0 %");
+    trio *t = trio_new(RATE); static float l[2 * RATE], r[2 * RATE]; double s0 = 0, s1 = 0, k;
+    if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the release preset did not load\n"); exit(1); }
+    trio_note_on(t, 1, 69, 1); trio_render(t, l, r, RATE);
+    trio_note_off(t, 1, 69, 0.5); trio_render(t, l + RATE, r + RATE, RATE / 20);
+    trio_macro(t, 0, 1); trio_render(t, l + RATE + RATE / 20, r + RATE + RATE / 20, RATE - RATE / 20); trio_free(t);
+    for (int i = (int)(0.8 * RATE); i < (int)(0.9 * RATE); i++) s0 += l[i] * l[i];
+    for (int i = (int)(1.59 * RATE); i < (int)(1.61 * RATE); i++) s1 += l[i] * l[i];
+    k = sqrt(s1 / (0.02 * RATE)) / sqrt(s0 / (0.1 * RATE));
+    check(fabs(k - 0.383) < 0.01, "a release whose R moves goes on from where it stands, at the new R over the way left", "LAW release time", k);
   }
   /* other rates play the same note */
   {

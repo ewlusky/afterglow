@@ -322,6 +322,7 @@ void trio_reset(trio *t) {
   memset(t->dec, 0, sizeof t->dec); t->nheld = 0; rack_reset(t->fx);
   t->seq.nnotes = 0; t->seq.nkeys = 0; t->seq.ndown = 0; t->seq.pending = 0;
 }
+static void voice_look(trio *t, tr_voice *v, double dt);
 int trio_load(trio *t, const char *xml, size_t len) {
   tr_patch *pt = malloc(sizeof *pt); int r;
   if (!pt) return -1;
@@ -343,6 +344,14 @@ int trio_load(trio *t, const char *xml, size_t len) {
     tr_dirt_load(&t->dirt); tr_dirt_set(&t->dirt, tr_clamp(t->nat0[P_AnalogNoiseBal], 0, 1), tr_clamp(t->nat0[P_AnalogNoiseTone], 0, 1), t->rate * TR_OS);
     t->dirt_on = t->nat0[P_AnalogNoise] > 0 || t->moved[P_AnalogNoise];
     for (int i = 0; i < TR_MAXV; i++) { t->v[i].played = 0; t->v[i].dm = 0; t->v[i].dirt_amp = 0; t->v[i].dleft = -1; }
+    /* LAW page slots before any note (the lab's q8 takes: a step-page slot on a source that is the constant 1 moves
+       the very first step): voice 1's slots, which the page reads while nothing sounds, stand as the sources give them
+       at the load. Worked out on a copy, so that voice 1 itself starts its first note as any voice does. Only the
+       constant is measured; a macro or an LFO at the load is read the same way */
+    if (t->page.nmods) {
+      tr_voice *c = malloc(sizeof *c);
+      if (c) { *c = t->v[0]; memcpy(c->val, t->nat0, sizeof c->val); c->slots_ok = 0; voice_look(t, c, 0); memcpy(t->v[0].slot, c->slot, sizeof c->slot); free(c); }
+    }
   }
   free(pt);
   return r;
@@ -830,8 +839,9 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
          sent at its start, before the starts (q6 statement 7); its lanes are worked out for the block's end */
       band_seq_event ev[BAND_SEQ_NOTES + 4]; int ne; const band_seq_set *pg = &t->page;
       if (t->page.nmods) {
-        /* LAW page slots (code reading, q8 statements 5 and 6, unmeasured): the page reads one voice's slots, the
-           newest sounding one's (else voice 1's as they last stood), once a block at its very start, so a block old */
+        /* LAW page slots (code reading, q8 statements 5 and 6; the lab's q8 climb: all 53 notes): the page reads one
+           voice's slots, the newest sounding one's (else voice 1's as they last stood), once a block at its very
+           start, so a block old. A page control's _ModN reads source N (band_seq_moved) */
         const tr_voice *nv = 0;
         for (int i = 0; i < TR_MAXV; i++) if (t->v[i].active && (!nv || t->v[i].born > nv->born)) nv = &t->v[i];
         band_seq_moved(&t->page, (nv ? nv : &t->v[0])->slot, TR_SLOTS, &t->pagev); pg = &t->pagev;

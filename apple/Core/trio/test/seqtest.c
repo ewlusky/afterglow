@@ -163,12 +163,14 @@ int main(void) {
 #define MOD(N, K, T) do { snprintf(s.mods[s.nmods].name, sizeof s.mods[0].name, "%s", N); s.mods[s.nmods].slot = K; s.mods[s.nmods].to = T; s.nmods++; } while (0)
     MOD("SeqPitch", 1, 0.25); MOD("ArpRate", 2, 0.2); MOD("SeqMem", 3, 1.0); MOD("SeqStepShift", 4, 0.5); MOD("SeqStepShift", 5, 0.5); MOD("SeqMode", 6, 1.0);
 #undef MOD
-    for (int k = 0; k <= 4; k++) { sl[0] = (float)(k / 4.0); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 3 * k) bad++; }
-    sl[0] = (float)(1 / 24.0 - 0.001); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 0) bad++;      /* a semitone at the half */
-    sl[0] = (float)(1 / 24.0 + 0.001); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 1) bad++;
-    sl[0] = 1; sl[1] = 1; sl[2] = 0.5f; sl[3] = 1; sl[4] = 1; lost = band_seq_moved(&s, sl, 24, &m);
+    for (int k = 0; k <= 4; k++) { sl[1] = (float)(k / 4.0); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 3 * k) bad++; }
+    sl[1] = (float)(1 / 24.0 - 0.001); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 0) bad++;      /* a semitone at the half */
+    sl[1] = (float)(1 / 24.0 + 0.001); band_seq_moved(&s, sl, 24, &m); if (m.pitch != 1) bad++;
+    sl[0] = 1; band_seq_moved(&s, sl, 24, &m); if (m.pitch != 1) bad++;                                  /* _Mod1 reads source 1, not 0 */
+    { band_seq_set o = s; o.stepshift = 40; float z[24] = { 0 }; band_seq_moved(&o, z, 24, &m); if (m.stepshift != 40) bad++; }   /* at rest: as written */
+    sl[1] = 1; sl[2] = 1; sl[3] = 0.5f; sl[4] = 1; sl[5] = 1; lost = band_seq_moved(&s, sl, 24, &m);
     check(!bad && m.pitch == 12 && fabs(m.rate.notes - 0.125) < 1e-12 && m.mem == 5 && m.stepshift == 32 && lost == 1 && s.pitch == 0 && s.mem == 1,
-          "slots on the page: SeqPitch 25 % to +12, ArpRate 1/4 + 20 % = 1/8, SeqMem, two summed, SeqMode counted", "q8 statements 7, 8",
+          "slots on the page: _ModN reads source N, SeqPitch 25 % to +12, ArpRate 1/4 + 20 % = 1/8, SeqMem, two summed, at rest as written, SeqMode counted", "q8 statements 7, 8 + the lab's q8",
           bad * 1000 + m.pitch); }
   printf("%d of %d checks pass\n", checks - fails, checks);
   return fails != 0;

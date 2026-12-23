@@ -295,11 +295,11 @@ int band_seq_moved(const band_seq_set *base, const float *slot, int nslots, band
     if (again) continue;                                /* every slot of one control is summed at its first */
     for (size_t k = 0; k < sizeof MOVE / sizeof *MOVE; k++) if (!strcmp(MOVE[k].name, n)) m = (int)k;
     for (int j = i; j < base->nmods; j++) if (!strcmp(base->mods[j].name, n)) {
-      int k = base->mods[j].slot - 1;
+      int k = base->mods[j].slot;                       /* a page control's _ModN reads source N, a voice slot's N - 1 */
       if (m < 0) lost++;
       else if (k >= 0 && k < nslots) sum += base->mods[j].to * slot[k];
     }
-    if (m < 0 || MOVE[m].kind == MV_NONE) continue;
+    if (m < 0 || MOVE[m].kind == MV_NONE || sum == 0) continue;   /* slots at rest: the control as written */
     if (MOVE[m].kind == MV_RATE) {
       band_rate *r = rate_in(out, n);
       if (!r || r->hz > 0 || r->notes <= 0) continue;   /* a rate in hertz: how a slot moves it is not known */

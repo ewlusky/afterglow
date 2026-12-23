@@ -72,7 +72,7 @@ w - 0.5 (-1..1); SeqMem round(8 (w - 0.5)), which the code reader confirmed (q8)
 out, not at that step's own time (it decides when that is). The scales' "last note" moves on a step whose strike gives
 no note too (as built; not yet held against a take).
 
-## Slots on the page's own controls (q8 statements 5 to 8, read, not yet held against a take)
+## Slots on the page's own controls (q8 statements 5 to 8, read; the lab's `q8` takes)
 
 185 of the 870 presets move a page control by a slot (`SeqMem_Mod5` and the like; SeqMem, the lanes' MemSelect,
 SeqDuration and ArpRate most). The page reads one voice's slot values: the newest sounding voice's, ringing ones
@@ -81,8 +81,15 @@ old: a step's own note cannot set the controls it starts with. A control's place
 ranges are in `band_seq.c`), each slot adds its share times its value, the sum is held to 0..1, and a whole-number
 control takes floor(v + 0.5). A rate (ArpRate, SeqNRate) is counted in octaves of speed from 1 note (0) to 1/32 note
 (5) and brought to the nearest third of an octave, one of 16 lengths (the thirds being dotted and triplet): 20 % doubles
-its speed. `band_seq_moved` does it; a slot on SeqMode is not played (3 presets). The lab's `q8` takes (SeqPitch with
-a 25 % macro slot) are asked for.
+its speed. `band_seq_moved` does it; a slot on SeqMode is not played (3 presets); slots that add up to nothing leave a
+control as written.
+
+Measured on the lab's `q8` takes (SeqPitch 0 with a 25 % slot): a page control's `X_ModN` reads source N, where a
+voice slot's `XModN` reads source N - 1 (with the macro on source 0 and source 1 at 0, the notes stay on the key; with
+it on source 1 they climb 12 semitones). Every one of the climb's 53 notes lands on theirs: a step at the moment the
+macro moves still plays the value before. Before any note the page reads voice 1's slots as the sources gave them at
+the load: a slot on the constant 1 moves the very first step. Studio Player hands a macro on in whole percents, a half
+going down (12.5 % plays as 12 %): the lab's judge does the same with its macro events, the engine does not.
 
 ## Not yet
 

@@ -40,7 +40,8 @@ static inline double tr_clamp(double x, double a, double b) { return x < a ? a :
 enum { TR_ENV_IDLE, TR_ENV_ATTACK, TR_ENV_DECAY, TR_ENV_RELEASE = 4 };
 typedef struct {
   int stage, loop, ls;          /* ls: where a looped one is in its round: 0 rising, 1 at the top, 2 falling */
-  double w, w0, wrel, rrel, time, lt, ft, y[EM_COUNT], yrel[EM_COUNT];     /* rrel: R as the release began */
+  double w, w0, wrel, rrel, xr, wr, xnow, time, lt, ft, y[EM_COUNT], yrel[EM_COUNT];
+  /* rrel: the R the release goes by; xr, wr: its x and straight way where it was last planned; xnow: its x */
 } tr_env;
 #define LAW_ENV_END 1e-5        /* a release below this (-100 dB) is over */
 #define LAW_ENV_LOOP_JUMP 0.03  /* a looped envelope with an attack shorter than this starts again at the top */
@@ -124,13 +125,18 @@ static inline void tr_env_run(tr_env *e, double dt, double A, double D, double S
     break;
   }
   default: {                                            /* the release */
-    /* LAW release time held (a real preset whose key-up lift lengthens its amp's release: the original's release does
-       not follow the lift; that preset's fall 15.6 -> 9.3 dB from the original's): R is taken as the release begins,
-       from the slots as they stood a block before, and held */
+    /* LAW release time (the lab's env2 takes: a release whose R a lift of 127 lengthens 13.4 -> 0.04 dB, one whose R a
+       macro moves 50 ms after the key goes up 5.1 -> 1.0 dB, every other release unchanged at 0.02 to 0.08): R is
+       taken at the release's second block, once the key-up's lift has reached the slots, and counts from the
+       release's start. When R changes after that, the rest of the release is planned again from where it stands: x
+       goes on from its value then, at the speed 1 / (new R times the straight way left then), and the straight way
+       falls from there by time / R. Neither holding R (the change not heard) nor reading it live in x = time / (R w)
+       (the level jumps back) nor adding up time / (R w) with the first w (twice too slow) gives the original */
     double x, most = 0;
-    if (e->rrel < 0) e->rrel = R;
-    R = e->rrel;
-    e->time += dt; e->w = tr_pos(e->wrel - e->time / R); x = e->time / (R * fmax(e->wrel, 0.01));
+    if (e->rrel < -1.5) e->rrel = R;
+    else if (e->rrel < 0) { e->rrel = -2; e->xr = 0; e->wr = e->wrel; }
+    else if (R != e->rrel) { e->xr = e->xnow; e->wr = e->w; e->time = 0; e->rrel = R; }
+    e->time += dt; e->w = tr_pos(e->wr - e->time / R); x = e->xr + e->time / (R * fmax(e->wr, 0.01)); e->xnow = x;
     for (int m = 0; m < EM_COUNT; m++) { e->y[m] = e->yrel[m] * tr_env_fall(m, x); most = fmax(most, e->y[m]); }
     if (most <= LAW_ENV_END) tr_env_still(e);
   }
