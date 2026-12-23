@@ -221,11 +221,13 @@ static void beginnings(void)
     worst = fmax(worst, fabs(is - want)); found += fabs(is - want) < 0.03;
   }
   synth_free(s);
-  /* but the keys of one chord, struck a few milliseconds apart after a rest, are not tied to each other */
+  /* but the keys of one chord, struck a few milliseconds apart after a rest, are not tied to each other; nor where the note
+     before the rest still rings, and its voice is taken over */
   int chord = 1;
-  for (int mode = 0; mode < 3; mode++) {
+  for (int way = 0; way < 6; way++) {
+    const int mode = way % 3, before = chord;
     s = bare(48000);
-    synth_set(s, SYNTH_PLAY_NOTES, (float)mode); synth_set(s, SYNTH_PLAY_GLIDE, 1); synth_set(s, SYNTH_PLAY_GLIDES, SYNTH_PLAY_GLIDES_TIED_NOTES); synth_set(s, SYNTH_AMP_RELEASE, 0.01f);
+    synth_set(s, SYNTH_PLAY_NOTES, (float)mode); synth_set(s, SYNTH_PLAY_GLIDE, 1); synth_set(s, SYNTH_PLAY_GLIDES, SYNTH_PLAY_GLIDES_TIED_NOTES); synth_set(s, SYNTH_AMP_RELEASE, way < 3 ? 0.01f : 5);
     synth_note_on(s, 1, 40, 1); synth_render(s, L, R, 4800); synth_note_off(s, 1, 40, 0); synth_render(s, L, R, 24000);
     for (int i = 0; i < 4; i++) { synth_note_on(s, 2 + i, 60 + 4 * i, 1); synth_render(s, L, R, 377); chord &= fabs(stands(s) - (60 + 4 * i)) < 0.01; }
     if (mode) {                                    /* (and a run as quick as that is tied from its third note on) */
@@ -236,6 +238,7 @@ static void beginnings(void)
       synth_free(q);
     }
     synth_render(s, L, R, 1200); synth_note_on(s, 7, 48, 1); synth_render(s, L, R, 9600); chord &= fabs(stands(s) - (48 + 24 * left_of(0.2))) < 0.03;
+    if (before && !chord) printf("     way %d\n", way);
     synth_free(s);
   }
   ok(chord, "tied notes: the keys of one chord do not slide from each other, the next note does");

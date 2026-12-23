@@ -814,6 +814,7 @@ static void take_over(synth *s, voice *v, hold h, double from, int tied, int ane
   v->was_level = v->level + (v->handing ? (v->was_level - v->level) * before(s, v) : 0);
   if (!v->handing) v->loud = (glide){ v->level, 0 };
   v->handing = hands_over(s);
+  if (v->state == V_FREED) v->came = s->clock;       /* (no key held it: what is held begins here) */
   v->state = V_HELD; v->ch = h.ch; v->key = h.key; v->lift = -1;
   if (anew) {
     v->born = s->born++;

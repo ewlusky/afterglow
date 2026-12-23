@@ -75,7 +75,7 @@ typedef struct {
   glide m[SYNTH_TARGETS];       /* the targets that stand in s->g for all voices, for this one, while a route is on them */
   glide side[2];                /* the voice's own level, left and right */
   filt_set fs[2];
-  int64_t came;                 /* when it was struck out of nothing (s->clock) */
+  int64_t came;                 /* since when keys, or the pedal, have held it without a break (s->clock) */
   /* its glide: it began so many semitones from its key, then, for so many frames; and where it stands at the end of this
      SYNTH_GRID */
   double far, over, slid;
