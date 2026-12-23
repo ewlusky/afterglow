@@ -86,6 +86,12 @@ static inline float dec_run(tr_dec *d, float first, float second) {
  * spectrum 5.0 -> 3.5 dB). The numbers fitted together on `osc/same 1`, `osc/triangle wave 0` and `amp/amp sine 0`:
  * what is left after the first 4 ms is 42, 53 and 48 dB under the original. Both sit before the amp: once a note's
  * release is over the output is exactly zero, with no tail of either. */
+#ifndef LAW_CUT_REST
+#define LAW_CUT_REST 1
+#endif
+#ifndef LAW_FREE_TAU
+#define LAW_FREE_TAU 2.0
+#endif
 #ifndef LAW_SHIFT_BLEND
 #define LAW_SHIFT_BLEND 1
 #endif
@@ -154,6 +160,7 @@ typedef struct {
   float last[3], gO[3], gH[3], gN[3], ringk[3], lev1[3], lev2[3], pink[3][3];
   double cut[3][2];             /* each oscillator's own slow low cut (LAW start; [k][1]), at rest only before the voice's first note */
   double pcut[2];               /* the 2.5 Hz cut after each path (LAW cut after) */
+  double freed;                 /* when the voice last fell free, in seconds since the load (LAW cuts at rest) */
   tr_shp shp[2];                /* each path's shaper (LAW shapers) */
   double wait;                  /* voice-rate samples the waves still stand at their start (LAW wait) */
   float fm12, fm13, fm23, wm32, sync2, sync3;
@@ -184,7 +191,7 @@ struct trio {
   int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
   tr_chan ch[16]; float macro[5], wheel, breath, expr;
   tr_voice v[TR_MAXV];
-  unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel; double mbend; int named;   /* mbend: the bend on channel 1 as it has moved; named: fx_voice */   /* phase: frames into a block of blen; nheld: keys down */
+  double now; unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel; double mbend; int named;   /* mbend: the bend on channel 1 as it has moved; named: fx_voice */   /* phase: frames into a block of blen; nheld: keys down */
   struct { int ch, key; float strike; unsigned order; } hk[TR_KEYS]; int nhk; unsigned keyclock;   /* every key down */
   long song;                                        /* frames since the load: the song's clock ticks on it */
   int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
@@ -764,6 +771,21 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
     if (N[P_VelGlide] < LAW_GLIDE_LEAST || v->velfrom == vel) { v->vel = vel; v->velq = 0; } else { v->vel = v->velfrom; v->velq = 1; }
     v->active = 1; v->played = 1; v->dleft = -1; v->held = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->lift = 0; v->born = ++t->clock; v->first = 1;
     v->slide_on = t->ch[ch & 15].slide; v->curve_set = 0;
+#if LAW_CUT_REST
+    /* LAW cuts at rest (six notes 8 s apart of three Dimension Art leads and clavs, each as loud as the same note alone
+     * after a load, to within 1 to 4 dB; with the cuts held while the voice was free ours went up to 25 dB quiet through
+     * the rings): with Reset on, what an oscillator's slow cut and its paths' 2.5 Hz cuts held fades while the voice
+     * stands free, so a note after a long pause opens with the one size low again, as a fresh voice does. The slow
+     * cut's fade over LAW_FREE_TAU is a fit: at its own 0.97 s the lab's `zones` (notes 0.5 s apart) came out 0.6 dB
+     * loud, and with no fade below 1 s `onset/saw reset on` lost its gain (1.92 -> 1.14 dB at 2 s; `moved` 1.51 -> 0.93,
+     * `slots` 2.06 -> 1.62, the step pages and `source` better too). With Reset off they keep what they held (`saw reset
+     * off` and `sine reset off` worse otherwise: the wave goes on where it stood). Not read in the code: cypher2-q11 */
+    if (!was) {
+      double g = t->now - v->freed, k2 = exp(-g / LAW_FREE_TAU), k1 = exp(-2 * TR_PI * LAW_LOWCUT1 * g); int any = 0;
+      for (int k = 0; k < 3; k++) if (N[P_Osc1Reset + k] != 0) { v->cut[k][1] *= k2; any = 1; }
+      if (any) { v->pcut[0] *= k1; v->pcut[1] *= k1; }
+    }
+#endif
     v->keyfrom = from; v->glide_q = from == key ? 1 : 0; v->glidet = 0; v->keynow = v->keyfrom;
     /* LAW dice at a note (q9 statements 2, 3, 7): the voice draws its MRand pair, then Rand: a draw and a pink value;
        each voice counts its own notes, a unison note's voices too */
@@ -945,7 +967,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
       }
       t->phase = 0;
     }
-    dt = t->blen / t->rate;
+    dt = t->blen / t->rate; t->now += dt;
     t->mbend += (t->ch[0].bend - t->mbend) * (1 - exp(-dt / LAW_MBEND_TAU));
     for (int i = 0; i < TR_MAXV; i++) voice_dice_block(&t->v[i], dt);
     /* voice 1's LFOs run while it is silent too (statement 9) */
@@ -955,7 +977,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
       memcpy(v->val, t->nat0, sizeof v->val);
       voice_look(t, v, dt); voice_set(t, v, t->blen * TR_OS, 0);
       if (!v->held && tr_env_quiet(&v->env[2], (int)t->nat0[P_AmpMode])) {
-        v->active = 0; v->damp = 0;
+        v->active = 0; v->damp = 0; v->freed = t->now;
         /* LAW dirt tail (lab `dirt/nothing 10`, `40`, `100`: at Level 10 % the last of the noise is 63.4 ms after the
            key went up, 55.6 ms after it came back in; at 40 and 100 % it runs to the end, 12 s on; the line between
            and when the time is counted from are guesses) */

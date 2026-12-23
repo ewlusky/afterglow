@@ -102,6 +102,17 @@ static double freq(const float *x, double at, double win) {
   for (int i = a; i < b; i++) if (x[i] < 0 && x[i + 1] >= 0) { double z = i + x[i] / (x[i] - x[i + 1]); if (!k++) first = z; last = z; }
   return k > 1 ? (k - 1) * RATE / (last - first) : 0;
 }
+/* the same with a straight line through the window taken off first: a note after a pause carries the dying offset of
+   LAW start (LAW cuts at rest), which moves the crossings of a steady pitch */
+static double freq_flat(const float *x, double at, double win) {
+  int a = (int)((at - win / 2) * RATE), b = (int)((at + win / 2) * RATE), k = 0; double first = 0, last = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, n = b - a + 1, m, c;
+  for (int i = a; i <= b; i++) { double u = i - a; sx += u; sy += x[i]; sxx += u * u; sxy += u * x[i]; }
+  m = (n * sxy - sx * sy) / (n * sxx - sx * sx); c = (sy - m * sx) / n;
+#define FQ(i) (x[i] - (c + m * ((i) - a)))
+  for (int i = a; i < b; i++) if (FQ(i) < 0 && FQ(i + 1) >= 0) { double z = i + FQ(i) / (FQ(i) - FQ(i + 1)); if (!k++) first = z; last = z; }
+#undef FQ
+  return k > 1 ? (k - 1) * RATE / (last - first) : 0;
+}
 static const double A4 = 440, C5 = 523.2511306;
 #define LAW_C4_HZ 261.6255653
 
@@ -476,7 +487,7 @@ int main(void) {
     }
     trio_free(t);
     for (int k = 0; k < 8; k++) {
-      double f = freq(o, k * 0.8 + 0.25, 0.2), st = 12 * log2(f / LAW_C4_HZ);
+      double f = freq_flat(o, k * 0.8 + 0.25, 0.2), st = 12 * log2(f / LAW_C4_HZ);
       if (fabs(st - THEIRS[k]) > worst) worst = fabs(st - THEIRS[k]);
     }
     check(worst < 0.05, "Rand1: every note's value as the original's, from the load on", "LAW Rand1", worst);
