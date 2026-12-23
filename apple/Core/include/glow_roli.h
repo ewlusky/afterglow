@@ -111,7 +111,7 @@ enum { GLOW_LUMI_MIDI_MODE = 2,          /* 0 multi-channel, 1 MPE, 2 one channe
        GLOW_LUMI_PRESS = 103 };          /* and tell how hard they are held down: 103 + 7 * m, 0 or 1 */
 #define GLOW_KEYS_UNKNOWN (-1000)
 enum { GLOW_KEYS_INDEX,                  /* glow_keys_info: its number among ROLI's blocks (its messages carry it) */
-       GLOW_KEYS_BATTERY,                /* 0..31, as it said when asked what it is */
+       GLOW_KEYS_BATTERY,                /* 0..31, as it last said when asked what it is (on a cable: every half minute) */
        GLOW_KEYS_CHARGING,
        GLOW_KEYS_READ,                   /* settings it told */
        GLOW_KEYS_WRITTEN,                /* settings written to it since it linked */

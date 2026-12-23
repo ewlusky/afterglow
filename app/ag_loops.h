@@ -94,15 +94,40 @@ static struct { uint8_t down, fired, defer, skip; int t; uint32_t t0; } lp_hold;
 static uint32_t lp_ca_t;                             /* FX + PLAY: when, the first time */
 static uint8_t lp_ca_arm;
 static int32_t L_of(const ltrack *k) { return k->bars * U_BAR; }
+#ifdef AG_LOOP_SLOTS
+/* (native) the slots: LK[t] is the loop track t plays, from its slot lk_slot[t]; the others wait in LS[t] as they were
+   (their pieces of memory stay theirs; LS[t][lk_slot[t]] itself is empty). lk_q[t]: the slot that comes in on the next
+   bar line (-1: none). lk_in[t]: a slot that came in inside the block before, where it is when that block ends (-1:
+   none; lp_advance puts it there in place of moving it on). rec_nx: the track whose take begins when the one being
+   laid closes (-1: none). */
+static ltrack LS[AG_TRACKS][AGL_SLOTS];
+static int8_t lk_slot[AG_TRACKS], lk_q[AG_TRACKS];
+static int32_t lk_in[AG_TRACKS];
+static int rec_nx = -1;
+static int sl_bars(int t, int s) { return s == lk_slot[t] ? LK[t].bars : LS[t][s].bars; }
+static void kr_init(void);
+#endif
 static void lp_init(void)                            /* (power-on) no loop, the clock stopped */
 {
   memset(&lp_hold, 0, sizeof lp_hold); lp_ca_arm = 0;
   memset(LK, 0, sizeof LK); memset(LN, 0, sizeof LN);
+#ifdef AG_LOOP_SLOTS
+  memset(LS, 0, sizeof LS); rec_nx = -1;
+  for (int t = 0; t < AG_TRACKS; t++) { lk_slot[t] = 0; lk_q[t] = -1; lk_in[t] = -1; }
+  kr_init();
+#endif
   for (int s = 0; s < AG_TOUCH; s++) { LR[s].ser = -1; LR[s].t = -1; }
   tp_run = 0; M = 0; rec_t = -1; tp_cin = tp_pos = tp_du = beat_u = 0; tp_beat = 0; tp_frac = 0; ar_lead = -1;
   nfree = -1; lp_nn = 0;
 }
-static int lp_any(void) { for (int t = 0; t < AG_TRACKS; t++) if (LK[t].bars) return 1; return 0; }
+static int lp_any(void)
+{
+  for (int t = 0; t < AG_TRACKS; t++) if (LK[t].bars) return 1;
+#ifdef AG_LOOP_SLOTS
+  for (int t = 0; t < AG_TRACKS; t++) for (int s = 0; s < AGL_SLOTS; s++) if (s != lk_slot[t] && LS[t][s].bars) return 1;
+#endif
+  return 0;
+}
 static int is_live(int src) { return src == SRC_KEYS || src == SRC_KEYB || src == SRC_MPE || src == SRC_SCREEN; }
 
 /* ================================================================ memory ======================================== */
@@ -138,9 +163,64 @@ static int lev_put(int t, int kind, int ser, int val, int32_t time)
 
 /* ================================================================ laying ========================================= */
 static int laying(int t) { return t >= 0 && rec_t == t && (LK[t].st == AGL_REC || LK[t].st == AGL_DUB); }
+#ifdef AG_LOOP_SLOTS
+/* (native) "Keep that": what each track was played live, not laid by REC, kept in a ring as it came (KR_N events a
+   track), so that a phrase just played can become a loop afterwards (kp_keep). Times are units of a clock that always
+   runs (kc_now: the loops' clock while it runs, the tempo's beat while it is stopped); an ON keeps where in the bar it
+   came (-1: the clock was stopped). kr_from: the first event not kept yet (what was kept is never kept again). */
+#define KR_N 1024
+typedef struct { uint32_t u, w1; int32_t bp; uint8_t k; } krev;
+static krev KRV[AG_TRACKS][KR_N];
+static uint32_t kr_w[AG_TRACKS], kr_from[AG_TRACKS];
+static uint16_t kr_ser[AG_TRACKS];
+static struct { int32_t ser; int t; float last[3]; } KS[AG_TOUCH];
+static uint32_t kc_now, kc_du;
+static float kc_frac;
+static int8_t kp_last[AG_TRACKS];                    /* the slot the last keep went to (-1: none to take back) */
+static uint32_t kp_prev[AG_TRACKS];                  /* kr_from before it */
+static void kr_put(int t, int kind, int ser, int val)
+{
+  krev *e = &KRV[t][kr_w[t] & (KR_N - 1)];
+  e->u = kc_now; e->k = (uint8_t)kind; e->w1 = (uint32_t)ser << 16 | (uint32_t)(val & 0xFFFF);
+  e->bp = tp_run && tp_cin <= 0 ? tp_beat * U_BEAT + beat_u : -1;
+  kr_w[t]++;
+  if (kr_w[t] - kr_from[t] > KR_N) kr_from[t] = kr_w[t] - KR_N;   /* (the oldest is written over) */
+}
+static void kr_end(int s, float lift);
+static void kr_on(int s, int t, int note, float vel, int src, int cx)
+{
+  if (KS[s].ser >= 0) kr_end(s, 0.5f);               /* (a touch held when a take begins: it ends here, for the ring) */
+  KS[s].ser = -1;
+  if (!is_live(src) || laying(t) || t < 0 || t >= AG_TRACKS) return;
+  int v8 = (int)(vel * 255.0f + 0.5f);
+  v8 = v8 < 1 ? 1 : v8 > 255 ? 255 : v8;
+  KS[s].ser = kr_ser[t]++; KS[s].t = t; KS[s].last[0] = KS[s].last[1] = KS[s].last[2] = -1000.0f;
+  kr_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, KS[s].ser, (note & 127) | v8 << 7);
+}
+static void kr_end(int s, float lift)
+{
+  if (s < 0 || KS[s].ser < 0) return;
+  kr_put(KS[s].t, LE_OFF, KS[s].ser, (int)(f_clamp(lift, 0.0f, 1.0f) * 65535.0f));
+  KS[s].ser = -1;
+}
+static void kr_expr(int s, int kd, float v)          /* (as lr_expr: a tremble is not kept) */
+{
+  static const float DB[3] = { 0.04f, 0.012f, 0.02f };
+  if (s < 0 || KS[s].ser < 0) return;
+  float d = v - KS[s].last[kd];
+  if (d < 0) d = -d;
+  int end = kd == 1 ? (v <= 0.0f || v >= 1.0f) : v == 0.0f;
+  if (d < DB[kd] && !(end && d > 0.0f)) return;
+  kr_put(KS[s].t, LE_BEND + kd, KS[s].ser, kd == 0 ? (int)(v * 256.0f) + 32768 : kd == 1 ? (int)(v * 65535.0f) : (int)(v * 32767.0f) + 32768);
+  KS[s].last[kd] = v;
+}
+#endif
 static int32_t lay_time(int t) { const ltrack *k = &LK[t]; return k->st == AGL_REC ? k->rel : k->ph; }
 static void lr_on(int s, int t, int note, float vel, int src, int cx)   /* touch s began on track t */
 {
+#ifdef AG_LOOP_SLOTS
+  kr_on(s, t, note, vel, src, cx);
+#endif
   LR[s].ser = -1;
   if (!is_live(src) || !laying(t)) return;
   ltrack *k = &LK[t];
@@ -154,6 +234,9 @@ static void lr_on(int s, int t, int note, float vel, int src, int cx)   /* touch
 }
 static void lr_end(int s, float lift)                /* touch s let go, or was cut */
 {
+#ifdef AG_LOOP_SLOTS
+  kr_end(s, lift);
+#endif
   lrec *r = &LR[s];
   if (r->ser < 0) return;
   if (laying(r->t)) lev_put(r->t, LE_OFF, r->ser, (int)(f_clamp(lift, 0.0f, 1.0f) * 65535.0f), lay_time(r->t));
@@ -162,6 +245,9 @@ static void lr_end(int s, float lift)                /* touch s let go, or was c
 static void lr_expr(int s, int kd, float v)          /* touch s moved: kd 0 glide (semitones), 1 press, 2 slide */
 {
   static const float DB[3] = { 0.04f, 0.012f, 0.02f };   /* less than this is a tremble: not kept */
+#ifdef AG_LOOP_SLOTS
+  kr_expr(s, kd, v);
+#endif
   lrec *r = &LR[s];
   if (s < 0 || r->ser < 0 || !laying(r->t)) return;
   float d = v - r->last[kd];
@@ -182,6 +268,9 @@ static void lay_forget(int t)                        /* (a layer called off: its
 static void lay_begin(int t)
 {
   ltrack *k = &LK[t];
+#ifdef AG_LOOP_SLOTS
+  kp_last[t] = -1;                                   /* (UNDO takes back the layer now, not the keep) */
+#endif
   int dub = k->bars > 0;
   for (int s = 0; s < AG_TOUCH; s++) LR[s].ser = -1;
   k->ly0[k->nl++] = (uint8_t)k->nlap;
@@ -318,6 +407,9 @@ static int take_bars(const ltrack *k)
   for (int m = 1; m <= 8; m <<= 1) { float e = f_absf(x - (float)(M * m)); if (e < best) { best = e; bars = M * m; } }
   return bars;
 }
+#ifdef AG_LOOP_SLOTS
+static void lp_rec(int t);
+#endif
 /* a first take gets its length: its events, laid from where it began, are put round the loop (a lap each time round) */
 static void take_finalize(int t, int bars)
 {
@@ -351,8 +443,22 @@ static void take_finalize(int t, int bars)
   }
   laps_seek(k, first, now + 1);                      /* (what was just laid was just heard: from the next time round) */
   say(SAY_LOOP, t | bars << 4);
+#ifdef AG_LOOP_SLOTS
+  if (rec_nx >= 0 && tp_run) { int n = rec_nx; rec_nx = -1; lp_rec(n); }   /* (the take handed over begins here) */
+#endif
 }
+#ifdef AG_LOOP_SLOTS
+static void dub_close_(int t, int code);
+static void dub_close(int t, int code)               /* (native) a layer that closes for any reason hands over too:
+                                                        a take asked for begins where it closes */
+{
+  dub_close_(t, code);
+  if (rec_nx >= 0 && rec_t < 0 && tp_run) { int n = rec_nx; rec_nx = -1; lp_rec(n); }
+}
+static void dub_close_(int t, int code)
+#else
 static void dub_close(int t, int code)               /* a layer laid over a loop closes (REC, or out of room) */
+#endif
 {
   ltrack *k = &LK[t];
   lay_release(t);
@@ -388,6 +494,9 @@ static void lp_none_left(void)                       /* no loop left: the clock 
 static void lay_cancel(int t)                        /* the layer being laid, or the count-in, is called off */
 {
   ltrack *k = &LK[t];
+#ifdef AG_LOOP_SLOTS
+  rec_nx = -1;
+#endif
   if (k->st == AGL_ARMED) { tp_cin = 0; k->st = k->bars ? AGL_PLAY : AGL_EMPTY; rec_t = -1; lp_none_left(); return; }
   lay_forget(t);
   layer_drop(t);
@@ -396,8 +505,14 @@ static void lay_cancel(int t)                        /* the layer being laid, or
   if (!k->bars) { k->nl = 0; k->nlap = 0; k->nev = 0; trk_trim(k); }
   lp_none_left();
 }
+#ifdef AG_LOOP_SLOTS
+static void sl_swap(int t, int s);
+#endif
 static void clock_stop(void)
 {
+#ifdef AG_LOOP_SLOTS
+  rec_nx = -1;                                       /* (a take handed over does not begin: the clock stops) */
+#endif
   if (rec_t >= 0) {                                  /* what is being laid closes as REC would close it */
     int r = rec_t;
     ltrack *k = &LK[r];
@@ -407,6 +522,9 @@ static void clock_stop(void)
   }
   tp_run = 0; tp_cin = 0;
   for (int t = 0; t < AG_TRACKS; t++) lp_notes_off(t, -1);
+#ifdef AG_LOOP_SLOTS
+  for (int t = 0; t < AG_TRACKS; t++) if (lk_q[t] >= 0) sl_swap(t, lk_q[t]);   /* (what was queued: in now, stopped) */
+#endif
 #ifdef AG_GROOVE
   gv_halt();
 #endif
@@ -415,6 +533,22 @@ static void clock_stop(void)
 /* ================================================================ the panel ====================================== */
 static void lp_rec(int t)                            /* REC: what is being laid closes; else track t's loop is laid */
 {
+#ifdef AG_LOOP_SLOTS
+  if (rec_t >= 0 && (t & 3) != rec_t) {              /* REC for another track: a hand-over */
+    int r = rec_t;
+    t &= 3;
+    if (LK[r].st == AGL_ARMED) { lay_cancel(r); lp_rec(t); return; }   /* (counted in: the other track is, instead) */
+    if (rec_nx == t) { rec_nx = -1; say(SAY_CANCELLED, t); return; }   /* (asked again: it is not handed over) */
+    rec_nx = t;
+    if (LK[r].st == AGL_REC && !LK[r].target) {      /* a first take: it closes on its bar, as REC closes it */
+      int bars = take_bars(&LK[r]);
+      if (LK[r].rel >= bars * U_BAR) { take_finalize(r, bars); return; }
+      LK[r].target = bars;
+    }
+    say(SAY_CLOSES, r | (LK[r].st == AGL_REC ? LK[r].target : 0) << 4);   /* (a layer: on the next bar line, lp_advance) */
+    return;
+  }
+#endif
   if (rec_t >= 0) {
     int r = rec_t;
     ltrack *k = &LK[r];
@@ -438,10 +572,16 @@ static void lp_rec(int t)                            /* REC: what is being laid 
   k->st = AGL_ARMED; rec_t = t; tp_cin = U_BAR;      /* a bar of clicks first */
   say(SAY_ARMED, t);
 }
+#ifdef AG_LOOP_SLOTS
+static int kp_undo(int t);
+#endif
 static void lp_undo(int t)
 {
   ltrack *k = &LK[t & 3];
   t &= 3;
+#ifdef AG_LOOP_SLOTS
+  if (kp_undo(t)) return;
+#endif
   if (rec_t == t) { lay_cancel(t); say(SAY_CANCELLED, t); return; }
   if (!k->nl) { say(SAY_NOTHING_OFF, t); return; }
   layer_drop(t);
@@ -454,15 +594,35 @@ static void lp_clear(int t, int quiet)
   t &= 3;
   if (rec_t == t) lay_cancel(t);
   if (!k->nl && !quiet) { say(SAY_EMPTY, t); return; }
+#ifdef AG_LOOP_SLOTS
+  if (kp_last[t] == lk_slot[t]) kp_last[t] = -1;
+#endif
   lp_notes_off(t, -1);
   k->bars = 0; k->nl = 0; k->nlap = 0; k->nev = 0; k->st = AGL_EMPTY; k->target = 0;
   trk_trim(k);
   lp_none_left();
   if (!quiet) say(SAY_CLEARED, t);
 }
+#ifdef AG_LOOP_SLOTS
+static void sl_clear_all(void)                       /* every slot's loop goes (not the ones that play: lp_clear) */
+{
+  for (int t = 0; t < AG_TRACKS; t++) {
+    for (int s = 0; s < AGL_SLOTS; s++) {
+      ltrack *k = &LS[t][s];
+      if (s == lk_slot[t] || !k->nch) continue;
+      k->nev = 0; trk_trim(k);
+      memset(k, 0, sizeof *k);
+    }
+    lk_q[t] = -1; lk_in[t] = -1; kp_last[t] = -1;
+  }
+}
+#endif
 static void lp_clear_all(void)
 {
   if (rec_t >= 0) lay_cancel(rec_t);
+#ifdef AG_LOOP_SLOTS
+  sl_clear_all();
+#endif
   for (int t = 0; t < AG_TRACKS; t++) lp_clear(t, 1);
   M = 0; tp_run = 0; tp_cin = 0;
   say(SAY_ALL_CLEARED, 0);
@@ -519,6 +679,190 @@ static void lp_hold_tick(void)                       /* REC held a second */
 /* the player's own: a track's touches were cut (its sound changed, or everything stopped): its loop touches are gone */
 static void lp_track_cut(int t) { for (int j = 0; j < LP_POLY; j++) LN[t & 3][j].on = 0; }
 
+#ifdef AG_LOOP_SLOTS
+/* ================================================================ the slots (native) ============================= */
+static void sl_swap(int t, int s)                    /* track t plays slot s, from its first bar: the loop before lets
+                                                        go, and waits in its slot as it is */
+{
+  int c = lk_slot[t];
+  lk_q[t] = -1;
+  if (s == c || s < 0 || s >= AGL_SLOTS) return;
+  lp_notes_off(t, -1);
+  LS[t][c] = LK[t];
+  LK[t] = LS[t][s];
+  memset(&LS[t][s], 0, sizeof LS[t][s]);
+  lk_slot[t] = (int8_t)s;
+  ltrack *k = &LK[t];
+  k->ph = 0; k->rel = 0; k->target = 0; laps_top(k);
+  k->st = k->bars ? AGL_PLAY : AGL_EMPTY;
+}
+static void lp_queue(int t, int s)                   /* PE_QUEUE */
+{
+  t &= 3;
+  if (s < 0 || s >= AGL_SLOTS || s == lk_slot[t]) { lk_q[t] = -1; return; }
+  lk_q[t] = (int8_t)s;
+  if (!tp_run && rec_t != t) sl_swap(t, s);          /* (the clock stopped: at once) */
+}
+static void lp_clear_slot(int t, int s)              /* PE_CLEAR_SLOT: a slot's loop goes, the one that plays or one
+                                                        that waits */
+{
+  t &= 3;
+  if (s < 0 || s >= AGL_SLOTS) return;
+  if (s == lk_slot[t]) { lp_clear(t, 0); return; }
+  ltrack *k = &LS[t][s];
+  if (!k->bars) { say(SAY_EMPTY, t); return; }
+  k->nev = 0; trk_trim(k);
+  memset(k, 0, sizeof *k);
+  if (lk_q[t] == s) lk_q[t] = -1;
+  if (kp_last[t] == s) kp_last[t] = -1;
+  lp_none_left();
+  say(SAY_CLEARED, t);
+}
+static void lp_queue_set(int s)                      /* PE_QUEUE_SET */
+{
+  if (s < 0 || s >= AGL_SLOTS) return;
+  for (int t = 0; t < AG_TRACKS; t++) if (sl_bars(t, s)) lp_queue(t, s);
+}
+
+/* ---- "Keep that" (PE_KEEP): the phrase just played on a track, not laid by REC, becomes a loop in its next free slot.
+   The phrase: the touches since the last rest of a bar or more (none: since what was kept last, or as far as the ring
+   goes). It starts on the bar line before its first touch (a touch a sixteenth or less before a line counts from that
+   line, at its very top); with the clock stopped its first touch is beat one. It goes round in as many bars as it takes
+   (or as it was asked): 1, 2, 4 or 8, or with loops already M, 2M, 4M or 8M; a longer one keeps its last bars. Into
+   the slot that plays if that is empty (then it plays on at once, in time; the clock stopped: it starts, as if the
+   phrase had been laid), else the next empty one after it (it waits there; none: nothing kept). Never the same touches
+   twice; UNDO takes it back (until a layer is laid on that track). */
+#define KP_EARLY (U_BEAT / 4)
+static void kr_init(void)
+{
+  memset(KS, 0, sizeof KS);
+  for (int s = 0; s < AG_TOUCH; s++) KS[s].ser = -1;
+  for (int t = 0; t < AG_TRACKS; t++) { kr_w[t] = kr_from[t] = 0; kr_ser[t] = 0; kp_last[t] = -1; kp_prev[t] = 0; }
+  kc_now = kc_du = 0; kc_frac = 0;
+}
+static int kp_bars(int want)                         /* the bars a kept loop goes round in, for a phrase of want */
+{
+  int base = M ? M : 1, b = base;
+  while (b < want && b < 8 * base) b <<= 1;
+  return b;
+}
+static int kp_keep(int t, int ask)
+{
+  t &= 3;
+  if (rec_t == t) { say(SAY_NOTHING_LAID, t); return -1; }   /* (being laid, or counted in: REC has it) */
+  uint32_t w = kr_w[t], i0 = kr_from[t];
+  /* the last phrase: from the last ON after a rest of a bar or more (nothing held, a bar long) */
+  uint16_t held[LP_POLY]; int nh = 0, has = 0; uint32_t pb = 0, last_up = 0;
+  for (uint32_t i = i0; i != w; i++) {
+    const krev *e = &KRV[t][i & (KR_N - 1)];
+    int ser = (int)(e->w1 >> 16);
+    if (e->k == LE_ON || e->k >= LE_ONX) {
+      if (!nh && (!has || (int32_t)(e->u - last_up) >= U_BAR)) { pb = i; has = 1; }
+      if (nh < LP_POLY) held[nh++] = (uint16_t)ser;
+    } else if (e->k == LE_OFF) {
+      for (int j = 0; j < nh; j++) if (held[j] == ser) { held[j] = held[--nh]; if (!nh) last_up = e->u; break; }
+    }
+  }
+  if (!has) { say(SAY_NOTHING_LAID, t); return -1; }
+  /* where it starts, and how long it is */
+  const krev *f = &KRV[t][pb & (KR_N - 1)];
+  uint32_t S = f->u;
+  if (f->bp >= 0) S = f->bp > U_BAR - KP_EARLY ? f->u + (uint32_t)(U_BAR - f->bp) : f->u - (uint32_t)f->bp;
+  uint32_t E = nh ? kc_now : KRV[t][(w - 1) & (KR_N - 1)].u;
+  int32_t span = (int32_t)(E - S);
+  int need = span <= 0 ? 1 : (int)((span + U_BAR - 1) / U_BAR);
+  int bars = kp_bars(ask > 0 ? ask : need);
+  if (need > bars) S += (uint32_t)((need - bars) * U_BAR);   /* (longer than it can be: its last bars) */
+  int32_t L = bars * U_BAR;
+  /* the slot: the one that plays if it is empty, else the next empty one */
+  int c = lk_slot[t], slot = -1;
+  if (!LK[t].bars) slot = c;
+  else for (int d = 1; d < AGL_SLOTS && slot < 0; d++) { int q = (c + d) % AGL_SLOTS; if (!LS[t][q].bars) slot = q; }
+  if (slot < 0) { say(SAY_SLOTS_FULL, t); return -1; }
+  /* the loop: its touches from the phrase's (an ON before S, more than a sixteenth: not its), in time */
+  ltrack nk; memset(&nk, 0, sizeof nk);
+  uint16_t on[64]; int non = 0, n = 0, kept = 0;        /* (on: its touches still down, as the loop is made) */
+  for (uint32_t i = pb; i != w; i++) {
+    const krev *e = &KRV[t][i & (KR_N - 1)];
+    int ser = (int)(e->w1 >> 16), j = -1;
+    int32_t ph = (int32_t)(e->u - S);
+    for (int q = 0; q < non; q++) if (on[q] == ser) j = q;
+    if (e->k == LE_ON || e->k >= LE_ONX) {
+      if (ph < -KP_EARLY || ph >= L || non >= 64) continue;
+      j = non++; on[j] = (uint16_t)ser; kept++;
+    } else if (j < 0) continue;
+    if (ph < 0) ph = 0;
+    if (ph >= L) { if (e->k == LE_OFF) { ph = L - 1; } else continue; }
+    if (nk.nev >= nk.nch * LP_CH) {
+      if (nfree <= 1) break;                         /* (no room: what fits) */
+      nk.ch[nk.nch++] = lfree[--nfree];
+    }
+    lev *v = &LEV[nk.ch[nk.nev >> 6]][nk.nev & (LP_CH - 1)];
+    v->w0 = (uint32_t)ph | (uint32_t)e->k << 24; v->w1 = e->w1;
+    nk.nev++; n++;
+    if (e->k == LE_OFF) on[j] = on[--non];
+  }
+  int32_t end = nh ? (int32_t)(kc_now - S) : L - 1;   /* (what is still held lets go where it is now, or at the end) */
+  if (end >= L) end = L - 1;
+  if (end < 0) end = 0;
+  for (int q = 0; q < non; q++) {
+    if (nk.nev >= nk.nch * LP_CH) { if (nfree <= 0) break; nk.ch[nk.nch++] = lfree[--nfree]; }
+    lev *v = &LEV[nk.ch[nk.nev >> 6]][nk.nev & (LP_CH - 1)];
+    int32_t last = nk.nev ? LEV_T(&LEV[nk.ch[(nk.nev - 1) >> 6]][(nk.nev - 1) & (LP_CH - 1)]) : 0;
+    v->w0 = (uint32_t)(end > last ? end : last) | (uint32_t)LE_OFF << 24; v->w1 = (uint32_t)on[q] << 16 | 32768u;
+    nk.nev++; n++;
+  }
+  if (!kept) { nk.nev = 0; trk_trim(&nk); say(SAY_NOTHING_LAID, t); return -1; }
+  nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0;
+  nk.lp[0].ev0 = 0; nk.lp[0].n = n; nk.lp[0].cur = 0; nk.lp[0].layer = 0; nk.lp[0].open = 0;
+  nk.st = AGL_PLAY;
+  kp_prev[t] = kr_from[t]; kr_from[t] = w; kp_last[t] = (int8_t)slot;
+  if (!M) M = bars;
+  if (slot != c) { LS[t][slot] = nk; say(SAY_KEPT, t | slot << 4 | bars << 8); return slot; }
+  lp_notes_off(t, -1);
+  LK[t].nev = 0; trk_trim(&LK[t]);
+  LK[t] = nk;
+  ltrack *k = &LK[t];
+  int32_t now = (int32_t)(kc_now - S);
+  if (now < 0) now = 0;
+  if (tp_run && tp_cin <= 0) {                       /* plays on, in time, from what comes next */
+    while (now >= L) now -= L;
+    k->ph = now; laps_seek(k, 0, now + 1);
+  } else if (!tp_cin) {                              /* the clock starts, as if the phrase had been laid */
+    clock_start();
+    int32_t top = 8 * M * U_BAR, bu;
+    while (now >= top) now -= top;
+    tp_pos = now; bu = now;
+    while (bu >= U_BAR) bu -= U_BAR;
+    tp_beat = 0; beat_u = bu;
+    while (beat_u >= U_BEAT) { beat_u -= U_BEAT; tp_beat++; }
+    for (int u = 0; u < AG_TRACKS; u++) {
+      ltrack *x = &LK[u];
+      if (!x->bars) continue;
+      int32_t p = now, Lx = L_of(x);
+      while (p >= Lx) p -= Lx;
+      x->ph = p; laps_seek(x, 0, u == t ? p + 1 : p);
+    }
+  }
+  say(SAY_KEPT, t | slot << 4 | bars << 8);
+  return slot;
+}
+static int kp_undo(int t)                            /* UNDO after a keep: it goes, its touches can be kept again */
+{
+  int s = kp_last[t];
+  if (s < 0 || rec_t == t) return 0;
+  kp_last[t] = -1;
+  ltrack *k = s == lk_slot[t] ? &LK[t] : &LS[t][s];
+  if (s == lk_slot[t]) lp_notes_off(t, -1);
+  k->nev = 0; trk_trim(k);
+  memset(k, 0, sizeof *k);
+  kr_from[t] = kr_w[t] - kp_prev[t] > KR_N ? kr_w[t] - KR_N : kp_prev[t];   /* (what the ring still holds of them) */
+  lp_none_left();
+  say(SAY_UNDONE, t);
+  return 1;
+}
+#endif
+
 /* ================================================================ every block ==================================== */
 /* the clock moves on by the block before: the count-in ends, a first take reaches its bars, a layer goes round */
 static void lp_advance(void)
@@ -526,6 +870,9 @@ static void lp_advance(void)
   int32_t du = tp_du;
   tp_du = 0;
   if (nfree < 0) pool_init();
+#ifdef AG_LOOP_SLOTS
+  kc_now += kc_du; kc_du = 0;                        /* (with the loops' clock: the same units, the same moment) */
+#endif
   if (tp_cin > 0) {
     tp_cin -= du;
     if (tp_cin <= 0) {                               /* the count-in's bar is over: the clock starts, the take begins */
@@ -536,12 +883,18 @@ static void lp_advance(void)
     return;
   }
   if (!tp_run || du <= 0) return;
+#ifdef AG_LOOP_SLOTS
+  int bar_line = tp_beat * U_BEAT + beat_u + du >= U_BAR;   /* (the block before crossed a bar line of the clock) */
+#endif
   beat_u += du;
   while (beat_u >= U_BEAT) { beat_u -= U_BEAT; tp_beat = (tp_beat + 1) & 3; }
   tp_pos += du;
   if (M) while (tp_pos >= 8 * M * U_BAR) tp_pos -= 8 * M * U_BAR;
   for (int t = 0; t < AG_TRACKS; t++) {
     ltrack *k = &LK[t];
+#ifdef AG_LOOP_SLOTS
+    if (lk_in[t] >= 0) { k->ph = lk_in[t]; lk_in[t] = -1; continue; }   /* (a slot that came in: where it is now) */
+#endif
     if (k->st == AGL_REC) {
       k->rel += du;
       int cap = M ? 8 * M : AGL_MAX_BARS;
@@ -569,6 +922,13 @@ static void lp_advance(void)
       }
     }
   }
+#ifdef AG_LOOP_SLOTS
+  if (bar_line && rec_nx >= 0 && rec_t >= 0 && LK[rec_t].st == AGL_DUB) {   /* a layer handed over closes on the bar
+                                                        line, and the other track's take begins there */
+    int n = rec_nx;
+    rec_nx = -1; dub_close(rec_t, SAY_LAYER_DONE); lp_rec(n);
+  }
+#endif
 }
 
 /* the clicks and the loops' events that fall in this block; the arps' ticks when the clock leads them */
@@ -597,6 +957,22 @@ static void lp_block(int frames)
       if (on && off < du) ag_click((int)((float)off * fpu), (beat_u == 0 ? tp_beat : (tp_beat + 1) & 3) == 0);
       for (int t = 0; t < AG_TRACKS; t++) {
         ltrack *k = &LK[t];
+#ifdef AG_LOOP_SLOTS
+        if (lk_q[t] >= 0 && rec_t != t) {            /* a slot queued: does the bar line fall in this block? */
+          int32_t bu = tp_beat * U_BEAT + beat_u, ub = bu ? U_BAR - bu : 0;
+          if (ub < du) {
+            if (k->bars && ub > 0) {                 /* the loop before, up to the line */
+              int32_t L = L_of(k), a = k->ph, b = a + ub;
+              if (b < L) lp_range(t, a, b, 0, fpu);
+              else { lp_range(t, a, L, 0, fpu); laps_top(k); lp_range(t, 0, b - L, L - a, fpu); }
+            }
+            sl_swap(t, lk_q[t]);                     /* the new one from its first bar, from the line on */
+            if (k->bars) lp_range(t, 0, du - ub, ub, fpu);
+            lk_in[t] = du - ub;
+            continue;
+          }
+        }
+#endif
         if (!k->bars || k->st == AGL_REC) continue;
         int32_t L = L_of(k), a = k->ph, b = a + du;
         if (b < L) lp_range(t, a, b, 0, fpu);       /* (a block that ends right on the loop's end goes round too: else
@@ -606,10 +982,19 @@ static void lp_block(int frames)
 #ifdef AG_GROOVE
       gv_block(du, fpu);
 #endif
+#ifdef AG_LOOP_SLOTS
+      kc_du = (uint32_t)du;
+#endif
       ar_lead = (int)(((tp_pos + du) >> 8) - (tp_pos >> 8));   /* the arps' ticks: the clock's, in this block */
       ar_t0 = (float)(((tp_pos >> 8) + 1) * 256 - tp_pos) * fpu; ar_dt = 256.0f * fpu;
     }
   } else tp_du = 0;
+#ifdef AG_LOOP_SLOTS
+  if (!(tp_run && tp_cin <= 0)) {                    /* (the clock stopped, or counting in: the tempo's own units) */
+    float x = (float)frames * upf + kc_frac;
+    kc_du = (uint32_t)x; kc_frac = x - (float)kc_du;
+  }
+#endif
   /* for the screen */
   int lmax = 0, bar = 0;
   for (int t = 0; t < AG_TRACKS; t++) {
@@ -624,6 +1009,18 @@ static void lp_block(int frames)
   agp_st.lp_rec = rec_t; agp_st.lp_target = rec_t >= 0 ? LK[rec_t].target : 0;
   agp_st.lp_mem = nfree < 0 ? 0 : (int32_t)((float)(LP_CHUNKS - nfree) * (100.0f / (float)LP_CHUNKS) + 0.5f);
   agp_st.lp_any = lp_any(); agp_st.lp_notes = lp_nn;
+#ifdef AG_LOOP_SLOTS
+  int qd = 0;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    agp_st.lp_slot[t] = lk_slot[t]; agp_st.lp_queued[t] = lk_q[t];
+    if (lk_q[t] >= 0 && rec_t != t) qd = 1;          /* (a track being laid keeps its slot: no switch on that line) */
+    for (int s = 0; s < AGL_SLOTS; s++) agp_st.lp_sbars[t][s] = sl_bars(t, s);
+  }
+  int32_t bu = tp_beat * U_BEAT + beat_u;
+  agp_st.lp_switch = qd && tp_run && tp_cin <= 0 ? (float)(U_BAR - bu) * (1.0f / (float)U_BEAT) : -1.0f;
+  agp_st.lp_m = M; agp_st.lp_next = rec_nx;
+  agp_st.lp_take = rec_t >= 0 && LK[rec_t].st == AGL_REC ? (LK[rec_t].target ? LK[rec_t].target : take_bars(&LK[rec_t])) : 0;
+#endif
 }
 
 /* ================================================================ keeping (0.9) ================================== */
@@ -697,6 +1094,9 @@ static void kp_clear(void)                           /* no loop at all, nothing 
   if (nfree < 0) pool_init();
   if (rec_t >= 0) lay_cancel(rec_t);
   if (tp_run || tp_cin) clock_stop();                /* (and the groove with it, on the iPad) */
+#ifdef AG_LOOP_SLOTS
+  sl_clear_all();                                    /* (an image has the loops that play: the other slots go) */
+#endif
   for (int t = 0; t < AG_TRACKS; t++) lp_clear(t, 1);
   M = 0; tp_run = 0; tp_cin = 0; tp_pos = 0; beat_u = 0; tp_beat = 0; tp_frac = 0;
 }

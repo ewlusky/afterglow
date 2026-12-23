@@ -629,6 +629,12 @@ void agp_block(int frames)
     else if (ev == PE_CLEAR) lp_clear(a, 0);
     else if (ev == PE_CLEAR_ALL) lp_clear_all();
     else if (ev == PE_TRANSPORT) lp_transport(a != 0);
+#ifdef AG_LOOP_SLOTS
+    else if (ev == PE_QUEUE) lp_queue(a, b);
+    else if (ev == PE_QUEUE_SET) lp_queue_set(a);
+    else if (ev == PE_KEEP) kp_keep(a, b);
+    else if (ev == PE_CLEAR_SLOT) lp_clear_slot(a, b);
+#endif
     else if (ev == PE_BTN_REC) lp_btn_rec(a != 0, b != 0);
     else if (ev == PE_BTN_PLAY) lp_btn_play(a != 0, b != 0);
     else if (ev == PE_FX) ag_fx_touch(a, b != 0, 0.0f);

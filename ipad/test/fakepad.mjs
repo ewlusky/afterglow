@@ -2,6 +2,8 @@
 // AFTERGLOW's driver (app/ag_pad.c, app/ag_grid.c) needs it. The messages follow ROLI's roli_blocks_basics (ISC,
 // (c) 2020 ROLI Ltd): settings kept and read back, API mode (let go after 5 s without a ping), packets written into its
 // program + heap area and acknowledged, our program answering PING once every byte of it is in place, its side button.
+// With opts.finger a finger is on it all the while: ROLI's own word of a touch (its protocol's 0x10 to 0x15) comes
+// before everything else in every packet, as a block in API mode tells of every touch beside what its program does.
 // It also notes anything a test must never see: a program saved as the pad's default (command 5), a write outside the
 // area. Plain ES module with no imports: the page test puts it into the page as it is.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
@@ -46,6 +48,7 @@ export class FakePad {
     this.out = [];                               // what it sends back, for the test to deliver
     this.silent = !!opts.silent;                 // (a pad that answers nothing at all)
     this.noAck = !!opts.noAck;                   // (a pad that takes no program: its packets never acknowledged)
+    this.finger = opts.finger || 0;              // (a finger on it: ROLI's own word of it, 0x10 .. 0x15, first in every packet)
   }
   // a SysEx from the host
   receive(bytes, now = this.now) {
@@ -104,6 +107,10 @@ export class FakePad {
   }
   send(fill) {
     const w = new Bits().put(this.now >>> 0, 32);
+    if (this.finger) {                           // ROLI's protocol: 5 its time, 5 the finger, 12 12 8 where; from 0x13 on 8 8 8 how fast
+      w.put(this.finger, 7).put(3, 5).put(1, 5).put(1234, 12).put(3210, 12).put(200, 8);
+      if (this.finger >= 0x13) w.put(0x55, 8).put(0x2A, 8).put(0x7F, 8);
+    }
     fill(w); w.put(0, 7);
     this.out.push(Uint8Array.from([0xF0, 0x00, 0x21, 0x10, 0x77, 0x41, ...w.b, checksum(w.b), 0xF7]));
   }

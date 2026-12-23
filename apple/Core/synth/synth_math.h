@@ -36,6 +36,9 @@ static inline double sm_log2(double x)
   return (double)e + 2 * z * p * 1.44269504088896340736;
 }
 
+/* the square root of an x over 0 (the processor has one, but a compiler may ask the system for it) */
+static inline double sm_root(double x) { return sm_exp2(0.5 * sm_log2(x)); }
+
 /* the sine of a turn's fraction, the turn being 2^32: a phase that wraps by itself and never drifts */
 static inline float sm_sine(uint32_t phase)
 {

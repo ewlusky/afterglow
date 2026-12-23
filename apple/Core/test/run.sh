@@ -74,6 +74,33 @@ if [ "$kind" != tsan ]; then
         echo "FAIL $name at 32 frames, $mode"; fails=$((fails + 1))
       fi
     done
+    # As the apps start their engine, with four voices kept back (GlowHost.voicesKeptBack, GS_VOICE_SPARE): while no
+    # note has to give way and no one-voice sound is struck again as it rings, that changes nothing, so such a script
+    # is still the page's sound to the last bit. The five named here are such scripts and must stay so; player runs
+    # out of twenty voices and sounds strikes one-voice sounds again, so theirs is another sound, as a new script's
+    # may be: such a script is then played at 32 frames too, as the apps run, where how the host asks must not matter
+    # with voices kept back either. Not in qemu, which is slow: the Mac job plays these on a real chip of that kind.
+    if [ "$kind" != arm64 ]; then
+      # shellcheck disable=SC2086
+      if GLOW_KEPT_BACK=4 $T play "$s" 128 plain 11 > "$out/$name.kept"; then
+        if cmp -s "$out/$name.kept" "$here/golden/$name.expect"; then
+          echo "ok   $name with four voices kept back, as the apps start their engine: still the page's engine's sound, to the last bit"
+        else
+          case "$name" in
+            drums|fx|loops|slides|slots) echo "FAIL $name with four voices kept back: no longer the page's engine's sound, though no note of it has to give way"; fails=$((fails + 1)) ;;
+            *) echo "ok   $name with four voices kept back: it plays through (another sound than the page's: notes of it give way, or a one-voice sound is struck again as it rings)"
+               # shellcheck disable=SC2086
+               if GLOW_KEPT_BACK=4 $T play "$s" 32 plain 5 > "$out/$name.kept.q32" && GLOW_KEPT_BACK=4 $T play "$s" 32 host 23 > "$out/$name.kept.q32.host" && cmp -s "$out/$name.kept.q32.host" "$out/$name.kept.q32"; then
+                 echo "ok   $name with four voices kept back, at 32 frames: the same sound however the host asks for it"
+               else
+                 echo "FAIL $name with four voices kept back, at 32 frames"; fails=$((fails + 1))
+               fi ;;
+          esac
+        fi
+      else
+        echo "FAIL $name with four voices kept back: a checkpoint was too quiet"; fails=$((fails + 1))
+      fi
+    fi
   done
 fi
 if [ "$kind" != tsan ]; then
@@ -121,6 +148,9 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; 
 0 real lights tap.log 3
 0 told play tap.log 3
 0 told lights tap.log 3
+0 held look tap.log
+0 held play tap.log 3
+0 held lights tap.log 3
 TAPS
 fi
 if [ "$kind" != tsan ]; then

@@ -579,6 +579,211 @@ int main(void)
     CHECK(agp_st.lp_mem == bmem, "the same memory (%d%%)", agp_st.lp_mem);
     agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
   }
+#ifdef AG_LOOP_SLOTS
+  /* ---------------------------------------------------------------- (native) the slots: a loop comes in on a bar line */
+  {
+    reset(AGL_CLICK_OFF);
+    /* track 1, slot 1: a bar, C4 a little after its top */
+    agp_post(PE_REC, 0, 0); blocks(2);
+    key(7, 100); wait_beats(0.25); key(7, 0); wait_beats(3.4);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    while (agp_st.lp_st[0] == AGL_REC) block();
+    CHECK(agp_st.lp_slot[0] == 0 && agp_st.lp_sbars[0][0] == 1 && agp_st.lp_m == 1 && agp_st.lp_queued[0] == -1 && agp_st.lp_switch < 0,
+          "a loop in slot 1 of track 1: 1 bar, M 1, nothing queued (slot %d bars %d M %d queued %d switch %.2f)",
+          agp_st.lp_slot[0], agp_st.lp_sbars[0][0], agp_st.lp_m, agp_st.lp_queued[0], agp_st.lp_switch);
+    /* where C4 falls in its loop: a bar line, then the note */
+    while (!(agp_st.tp_beat == 4)) block();
+    while (agp_st.tp_beat == 4) block();
+    int line = blk - 2; nev = 0;                       /* (the block the line fell in: the one before beat 1 shows) */
+    wait_beats(1.0);
+    int nn[8], na[8], n = ons(0, blk, 0, nn, na, 8), c_in = n ? na[0] - line : -1;
+    CHECK(n == 1 && nn[0] == 60, "it plays C4 %d blocks after a bar line", c_in);
+    /* slot 2 queued (empty): the track goes quiet on the next bar line */
+    wait_beats(0.6);
+    agp_post(PE_QUEUE, 0, 1); blocks(1);
+    CHECK(agp_st.lp_queued[0] == 1 && agp_st.lp_slot[0] == 0 && agp_st.lp_switch > 0.0f && agp_st.lp_switch <= 4.0f,
+          "slot 2 queued: it waits, %.2f beats to the bar line", agp_st.lp_switch);
+    float left = agp_st.lp_switch; int q_at = blk;
+    while (agp_st.lp_slot[0] == 0 && blk - q_at < 2000) block();
+    int beat_in = agp_st.tp_beat; block();             /* (it came in inside the block the line falls in: beat 1 next) */
+    CHECK(agp_st.lp_slot[0] == 1 && agp_st.lp_queued[0] == -1 && agp_st.lp_st[0] == AGL_EMPTY && beat_in == 4 && agp_st.tp_beat == 1,
+          "on the bar line slot 2 plays: empty (st %d, beat %d)", agp_st.lp_st[0], agp_st.tp_beat);
+    CHECK(fabs((blk - 2 - q_at) - left * beat_blocks()) <= 2.0, "as many beats later as it said (%d blocks, %.1f said)", blk - 2 - q_at, left * beat_blocks());
+    nev = 0; wait_beats(8.0);
+    CHECK(ons(0, blk, 0, 0, 0, 8) == 0 && agp_st.tp_run, "two bars of nothing on track 1, the clock running on");
+    /* a take into slot 2: two bars (2M), G4 */
+    agp_post(PE_REC, 0, 0); blocks(2);
+    key(14, 90); wait_beats(0.5); key(14, 0); wait_beats(7.2);
+    agp_post(PE_REC, 0, 0); blocks(1);
+    while (agp_st.lp_st[0] == AGL_REC) block();
+    CHECK(agp_st.lp_slot[0] == 1 && agp_st.lp_sbars[0][1] == 2 && agp_st.lp_sbars[0][0] == 1, "a take into slot 2: 2 bars, slot 1 still 1 (%d, %d)", agp_st.lp_sbars[0][1], agp_st.lp_sbars[0][0]);
+    /* slot 1 back: from its own first bar, on the line, C4 where it was */
+    agp_post(PE_QUEUE, 0, 0); blocks(1);
+    q_at = blk; nev = 0;
+    while (agp_st.lp_slot[0] != 0 && blk - q_at < 2000) block();
+    line = blk - 1;
+    int g_late = 0; for (int i = 0; i < nev; i++) if (EV[i].on && EV[i].note == 67 && EV[i].blk >= line) g_late = 1;
+    nev = 0; wait_beats(1.0);
+    n = ons(0, blk, 0, nn, na, 8);
+    CHECK(n == 1 && nn[0] == 60 && na[0] - line == c_in, "slot 1 back on the line: C4 from its own top (%d blocks in, was %d)", n ? na[0] - line : -1, c_in);
+    CHECK(!g_late, "slot 2's G4 not heard from the line on");
+    /* queued, then called off; the slot that plays queued: nothing waits */
+    agp_post(PE_QUEUE, 0, 1); blocks(1); agp_post(PE_QUEUE, 0, 255); blocks(1);
+    int off1 = agp_st.lp_queued[0];
+    agp_post(PE_QUEUE, 0, 1); blocks(1); agp_post(PE_QUEUE, 0, 0); blocks(1);
+    CHECK(off1 == -1 && agp_st.lp_queued[0] == -1 && agp_st.lp_switch < 0, "a queue called off, and the slot that plays asked for: nothing waits");
+    /* track 2: a loop in slot 1 (F3) */
+    agp_post(PE_SELECT, 1, 0); blocks(1);
+    agp_post(PE_REC, 1, 0); blocks(2);
+    key(5, 100); wait_beats(0.5); key(5, 0); wait_beats(3.2);
+    agp_post(PE_REC, 1, 0); blocks(1);
+    while (agp_st.lp_st[1] == AGL_REC) block();
+    /* a set: slot 2 on every track that has one; track 2 has none and plays on */
+    agp_post(PE_QUEUE_SET, 1, 0); blocks(1);
+    CHECK(agp_st.lp_queued[0] == 1 && agp_st.lp_queued[1] == -1, "set 2 queued: track 1 waits for it, track 2 (no slot 2) not (%d %d)", agp_st.lp_queued[0], agp_st.lp_queued[1]);
+    q_at = blk;
+    while (agp_st.lp_slot[0] != 1 && blk - q_at < 2000) block();
+    nev = 0; wait_beats(8.0);
+    int t0 = ons(0, blk, 0, nn, na, 8), t1 = ons(0, blk, 1, 0, 0, 8);
+    CHECK(agp_st.lp_slot[0] == 1 && agp_st.lp_slot[1] == 0 && t0 == 1 && nn[0] == 67 && t1 == 2, "on the line: track 1 plays slot 2 (G4 once in 2 bars), track 2 its own (%d notes, %d)", t0, t1);
+    /* the clock stopped: a slot comes in at once, and PLAY plays it from the top */
+    agp_post(PE_TRANSPORT, 0, 0); blocks(2);
+    agp_post(PE_QUEUE, 0, 0); blocks(1);
+    CHECK(agp_st.lp_slot[0] == 0 && agp_st.lp_queued[0] == -1 && !agp_st.tp_run, "stopped: slot 1 in at once");
+    agp_post(PE_TRANSPORT, 1, 0); blocks(1);
+    int top = blk - 1; nev = 0; wait_beats(1.0);
+    n = ons(0, blk, 0, nn, na, 8);
+    CHECK(n == 1 && nn[0] == 60 && abs(na[0] - top - c_in) <= 1, "PLAY: slot 1 from its top (C4 %d blocks in)", n ? na[0] - top : -1);
+    /* queued and the clock stopped before the line: in, stopped */
+    agp_post(PE_QUEUE, 0, 1); blocks(1); agp_post(PE_TRANSPORT, 0, 0); blocks(1);
+    CHECK(agp_st.lp_slot[0] == 1 && agp_st.lp_queued[0] == -1, "queued, then STOP before the line: it is in, stopped");
+    /* ---------------------------------------------------------------- REC handed from one track to another */
+    agp_post(PE_TRANSPORT, 1, 0); blocks(2);
+    agp_post(PE_REC, 2, 0); blocks(2);
+    key(9, 90); wait_beats(0.5); key(9, 0); wait_beats(2.0);
+    CHECK(agp_st.lp_st[2] == AGL_REC && agp_st.lp_take == 1, "track 3 laid: it would close on 1 bar (%d)", agp_st.lp_take);
+    agp_post(PE_REC, 3, 0); blocks(1);
+    CHECK(agp_st.lp_next == 3 && agp_st.lp_rec == 2 && agp_st.lp_target == 1, "REC for track 4: handed over, track 3 closes on its bar (next %d target %d)", agp_st.lp_next, agp_st.lp_target);
+    while (agp_st.lp_st[2] == AGL_REC) block();
+    CHECK(agp_st.lp_st[2] == AGL_PLAY && agp_st.lp_st[3] == AGL_REC && agp_st.lp_rec == 3 && agp_st.lp_next == -1,
+          "track 3 closed, and in the same block track 4's take began (st %d %d)", agp_st.lp_st[2], agp_st.lp_st[3]);
+    key(12, 90); wait_beats(0.5); key(12, 0); wait_beats(1.0);
+    agp_post(PE_REC, 3, 0); blocks(1);
+    while (agp_st.lp_st[3] == AGL_REC) block();
+    /* a layer handed over: it closes on the next bar line, and track 1's layer begins there */
+    agp_post(PE_QUEUE, 0, 0); while (agp_st.lp_slot[0] != 0) block();
+    agp_post(PE_REC, 1, 0); blocks(2);
+    CHECK(agp_st.lp_st[1] == AGL_DUB, "a layer over track 2 (st %d)", agp_st.lp_st[1]);
+    key(19, 90); wait_beats(0.3); key(19, 0);
+    while (agp_st.tp_beat == 1) block();
+    agp_post(PE_REC, 0, 0); blocks(1);
+    agp_post(PE_QUEUE, 1, 1); blocks(1);
+    float sw = agp_st.lp_switch; int q1 = agp_st.lp_queued[1];
+    agp_post(PE_QUEUE, 1, 255); blocks(1);
+    CHECK(q1 == 1 && sw < 0, "a slot queued on the track being laid waits for it to close: no countdown to a line where nothing comes in (%.2f)", sw);
+    CHECK(agp_st.lp_next == 0 && agp_st.lp_st[1] == AGL_DUB, "REC for track 1: the layer waits for the line (next %d)", agp_st.lp_next);
+    while (agp_st.lp_st[1] == AGL_DUB) block();
+    CHECK(agp_st.lp_st[1] == AGL_PLAY && agp_st.lp_layers[1] == 2 && agp_st.lp_st[0] == AGL_DUB && agp_st.tp_beat == 1,
+          "on the line: track 2's layer kept (%d layers), track 1's begins (st %d, beat %d)", agp_st.lp_layers[1], agp_st.lp_st[0], agp_st.tp_beat);
+    agp_post(PE_REC, 2, 0); blocks(1); agp_post(PE_REC, 2, 0); blocks(1);
+    CHECK(agp_st.lp_next == -1 && agp_st.lp_st[0] == AGL_DUB, "asked twice: not handed over after all");
+    /* handed over, then the layer closed by its own REC before the line: the other track's take begins right there */
+    while (agp_st.tp_beat == 1) block();
+    agp_post(PE_REC, 1, 0); blocks(1);
+    int nx = agp_st.lp_next;
+    agp_post(PE_REC, 0, 0); blocks(1);
+    CHECK(nx == 1 && agp_st.lp_st[0] == AGL_PLAY && agp_st.lp_st[1] == AGL_DUB && agp_st.lp_rec == 1 && agp_st.lp_next == -1,
+          "handed over, then REC for the layer's own track: it closes and the other's begins at once (st %d %d, next %d)", agp_st.lp_st[0], agp_st.lp_st[1], agp_st.lp_next);
+    agp_post(PE_REC, 1, 0); blocks(2);
+    CHECK(agp_st.lp_rec == -1 && agp_st.lp_next == -1, "and nothing left waiting once that closes");
+    /* every loop goes: every slot's, and the memory with them */
+    agp_post(PE_CLEAR, 0, 0); blocks(1);
+    CHECK(agp_st.lp_sbars[0][0] == 0 && agp_st.lp_sbars[0][1] == 2 && agp_st.lp_m == 1 && agp_st.lp_any, "CLEAR: the slot that plays goes, slot 2 stays, M too");
+    agp_post(PE_QUEUE, 0, 1); blocks(1);
+    agp_post(PE_CLEAR_SLOT, 0, 1); blocks(1);
+    CHECK(agp_st.lp_sbars[0][1] == 0 && agp_st.lp_queued[0] == -1 && agp_st.lp_switch < 0, "a waiting slot cleared: its loop gone, and the switch to it with it");
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(1);
+    int none = 1; for (int t = 0; t < AG_TRACKS; t++) for (int s2 = 0; s2 < AGL_SLOTS; s2++) if (agp_st.lp_sbars[t][s2]) none = 0;
+    CHECK(none && !agp_st.lp_any && agp_st.lp_mem == 0 && agp_st.lp_m == 0, "every loop gone: every slot empty, the memory free (%d%%)", agp_st.lp_mem);
+    blocks(400);
+  }
+  /* ---------------------------------------------------------------- (native) "Keep that" */
+  {
+    reset(AGL_CLICK_OFF);
+    int nn[16], na[16], n;
+    /* the clock stopped: C4, then Eb4 a beat later, then Keep that: a bar from C4, and the clock runs on from there */
+    int c_at = blk; key(7, 100); wait_beats(0.5); key(7, 0); wait_beats(0.5);
+    int e_at = blk; key(10, 90); wait_beats(0.5); key(10, 0); wait_beats(0.6);
+    nev = 0; int k_at = blk;
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    CHECK(agp_st.lp_sbars[0][0] == 1 && agp_st.lp_slot[0] == 0 && agp_st.lp_m == 1 && agp_st.tp_run && agp_st.say == SAY_KEPT,
+          "stopped, two notes played, Keep that: a 1-bar loop in the slot that plays, the clock runs (bars %d M %d run %d)",
+          agp_st.lp_sbars[0][0], agp_st.lp_m, agp_st.tp_run);
+    int L = (int)(4 * beat_blocks() + 0.5);
+    while (blk < e_at + 2 * L + 4) block();
+    n = ons(k_at, blk, 0, nn, na, 16);
+    CHECK(n == 4 && nn[0] == 60 && nn[1] == 63 && abs(na[0] - c_at - L) <= 1 && abs(na[1] - e_at - L) <= 1 && abs(na[2] - c_at - 2 * L) <= 1,
+          "it goes round from C4 as beat one: C4 a bar after it was played, Eb4 a beat later, again the bar after (%d notes, %d %d off)",
+          n, n > 0 ? na[0] - c_at - L : 99, n > 1 ? na[1] - e_at - L : 99);
+    /* never the same touches twice */
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    CHECK(agp_st.say == SAY_NOTHING_LAID && agp_st.lp_sbars[0][1] == 0, "Keep that again: nothing new played, nothing kept");
+    /* the clock running: a phrase on track 1 over its loop goes to slot 2, which waits */
+    while (agp_st.tp_beat != 2) block();
+    key(14, 100); wait_beats(0.5); key(14, 0); wait_beats(1.0);
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    CHECK(agp_st.lp_sbars[0][1] == 1 && agp_st.lp_slot[0] == 0 && (agp_st.say_arg >> 4 & 15) == 1, "over a loop that plays: kept in slot 2, slot 1 plays on");
+    /* UNDO takes it back, and its touches can be kept again */
+    agp_post(PE_UNDO, 0, 0); blocks(1);
+    int undone = agp_st.lp_sbars[0][1] == 0 && agp_st.lp_sbars[0][0] == 1;
+    agp_post(PE_KEEP, 0, 0); blocks(1);
+    CHECK(undone && agp_st.lp_sbars[0][1] == 1, "UNDO: slot 2 empty again, slot 1 still there; Keep that again: back in slot 2");
+    /* track 2, running: a note, a rest of more than a bar, two notes: only the last phrase is kept, from its bar line */
+    agp_post(PE_SELECT, 1, 0); blocks(1);
+    key(5, 100); wait_beats(0.4); key(5, 0); wait_beats(6.0);
+    while (agp_st.tp_beat != 1) block();
+    while (agp_st.tp_beat == 1) block();
+    int line = blk - 2;                               /* (the block the bar line fell in) */
+    wait_beats(0.5);
+    int g_at = blk; key(9, 100); wait_beats(0.3); key(9, 0); wait_beats(1.5); key(12, 80); wait_beats(0.3); key(12, 0);
+    wait_beats(0.5);
+    agp_post(PE_KEEP, 1, 2); blocks(1);
+    CHECK(agp_st.lp_sbars[1][0] == 2 && agp_st.lp_slot[1] == 0, "a rest of more than a bar, then a phrase, kept as 2 bars (asked): %d", agp_st.lp_sbars[1][0]);
+    nev = 0; int from = blk;
+    while (blk < line + 2 * (2 * L) + 4) block();
+    n = ons(from, blk, 1, nn, na, 16);
+    int a0 = n > 0 ? na[0] - line : -1;
+    CHECK(n == 2 && nn[0] == 62 && nn[1] == 65 && abs((na[0] - 2 * L) - g_at) <= 1, "only the last phrase, from the bar line before it: D4 then F4 (%d notes, the first %d blocks after its line, played %d)", n, a0 - 2 * L, g_at - line);
+    /* a touch a little before a bar line counts from that line, at its top */
+    agp_post(PE_SELECT, 2, 0); blocks(1);
+    while (agp_st.tp_beat != 4) block();
+    wait_beats(0.92);
+    key(7, 100); wait_beats(0.3); key(7, 0); wait_beats(0.5);
+    while (agp_st.tp_beat != 1) block();
+    agp_post(PE_KEEP, 2, 0); blocks(1);
+    nev = 0;
+    while (agp_st.tp_beat == 1) block();
+    while (agp_st.tp_beat != 1) block();
+    int line2 = blk - 2;
+    wait_beats(0.5);
+    n = ons(0, blk, 2, nn, na, 16);
+    CHECK(agp_st.lp_sbars[2][0] == 1 && n == 1 && na[0] - line2 >= 0 && na[0] - line2 <= 1, "a touch just before the line: kept from that line, at its top (%d blocks in)", n ? na[0] - line2 : -1);
+    /* UNDO after more was played than the ring holds: what it gives back is what the ring still has, once each */
+    agp_post(PE_SELECT, 3, 0); blocks(1);
+    key(7, 100); wait_beats(0.3); key(7, 0); blocks(2);
+    agp_post(PE_KEEP, 3, 0); blocks(1);
+    for (int i = 0; i < 600; i++) { key(7 + (i & 3), 100); blocks(1); key(7 + (i & 3), 0); blocks(1); }   /* (1,200 events) */
+    agp_post(PE_UNDO, 3, 0); blocks(1);
+    int m0 = agp_st.lp_mem;
+    agp_post(PE_KEEP, 3, 0); blocks(1);
+    int bars3 = agp_st.lp_sbars[3][0], Lr = (int)(bars3 * 4 * beat_blocks() + 0.5);
+    nev = 0; blocks(Lr);
+    int heard = ons(0, blk, 3, 0, 0, 2000);
+    CHECK(bars3 == 4 && agp_st.lp_mem - m0 <= 13 && abs(heard - 512) <= 2,
+          "UNDO, then 600 notes, more than the ring holds: kept again from what it still has, each once (%d bars, %d notes a time round, memory %d%% more)", bars3, heard, agp_st.lp_mem - m0);
+    agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
+  }
+#endif
   printf("%d of %d checks passed\n", checks - fails, checks);
   return fails ? 1 : 0;
 }

@@ -57,9 +57,17 @@ check() {
     # shellcheck disable=SC2086
     $CC $F -DAG_NOTE_HOOK=lt_note -I "$HERE/app" -o "$HERE/build/looptest" "$HERE/bench/looptest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
+    $CC $F -DAG_LOOP_SLOTS -DAG_NOTE_HOOK=lt_note -I "$HERE/app" -o "$HERE/build/looptest-slots" "$HERE/bench/looptest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
     $CC $F -DAG_ROOM_DENSE -I "$HERE/app" -o "$HERE/build/roomtest" "$HERE/bench/roomtest.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -o "$HERE/build/roomtest-plain" "$HERE/bench/roomtest.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
+    $CC $F -include "$HERE/apple/Core/glow_build.h" -I "$HERE/app" -o "$HERE/build/stealtest" "$HERE/bench/stealtest.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
+    $CC $F -include "$HERE/apple/Core/glow_build.h" -DSTEAL_PLAIN -I "$HERE/app" -o "$HERE/build/stealtest-plain" "$HERE/bench/stealtest.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
+    $CC $F -DAG_SPARE -I "$HERE/app" -o "$HERE/build/stealtest-ten" "$HERE/bench/stealtest.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -o "$HERE/build/sticktest" "$HERE/bench/sticktest.c" "$HERE/app/ag_stick.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
@@ -72,10 +80,17 @@ check() {
     "$HERE/build/modtest"
     echo "== the loops: REC, the count-in, the bars, layers, UNDO, CLEAR, PLAY, the tempo, chords and the arp through a loop, memory, timing"
     "$HERE/build/looptest"
+    echo "== the native apps' loop slots: a slot in on a bar line, from its own top; a set; stopped; REC handed over; every slot cleared"
+    "$HERE/build/looptest-slots"
     echo "== the room: one click in, plain and dense (the native apps' switch)"
     "$HERE/build/roomtest"
     "$HERE/build/roomtest" raw > "$HERE/build/room-dense-off.f32"; "$HERE/build/roomtest-plain" raw > "$HERE/build/room-plain.f32"
     cmp "$HERE/build/room-dense-off.f32" "$HERE/build/room-plain.f32" && echo "ok   with the switch off it is the room of a build without it, to the last bit"
+    echo "== a note that gives way to another, with voices kept back (the native apps' setting): as the apps build the engine, then with ten voices"
+    "$HERE/build/stealtest"
+    "$HERE/build/stealtest-ten"
+    "$HERE/build/stealtest" raw > "$HERE/build/steal-spare-off.f32"; "$HERE/build/stealtest-plain" raw > "$HERE/build/steal-plain.f32"
+    cmp "$HERE/build/steal-spare-off.f32" "$HERE/build/steal-plain.f32" && echo "ok   with none kept back it is the engine of a build without the setting, to the last bit"
     echo "== every sound: loudness, DC, ending, NaN"
     "$HERE/build/bench" sounds
     echo "== every macro and touch, heard"
