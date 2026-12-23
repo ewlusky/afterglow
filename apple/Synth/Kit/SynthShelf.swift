@@ -87,13 +87,15 @@ public final class SynthShelf {
   public func keep(_ patch: SynthPatch) throws {
     try lock.withLock {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      let to = url(patch.name)
-      try patch.data().write(to: to, options: .atomic)
+      let to = url(patch.name), data = try patch.data()
       // (the same name in other letters: one sound, not two)
-      for (file, was) in files where file != to.lastPathComponent && was.patch.map({ SynthShelf.same($0.name, patch.name) }) == true {
-        let other = folder.appendingPathComponent(file)
-        if FileManager.default.fileExists(atPath: other.path), !SynthShelf.one(other, to) { try FileManager.default.removeItem(at: other) }
-      }
+      let others = files.filter { $0.key != to.lastPathComponent && $0.value.patch.map { SynthShelf.same($0.name, patch.name) } == true }
+        .map { folder.appendingPathComponent($0.key) }
+      // Where capitals do not matter to the disk, its file has the new name already, and nothing can be written there under
+      // it: it gets the new letters first.
+      for other in others where SynthShelf.one(other, to) { rename(other.path, to.path) }
+      try data.write(to: to, options: .atomic)
+      for other in others where FileManager.default.fileExists(atPath: other.path) && !SynthShelf.one(other, to) { try FileManager.default.removeItem(at: other) }
       files[to.lastPathComponent] = nil              // (read it again: a file may be written twice in one tick of its clock)
       read()
     }
