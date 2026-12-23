@@ -106,6 +106,10 @@ typedef struct {
   int32_t spare;                      /* voices kept back, so that a note which gives way to another fades out in its
                                          own voice instead of being cut off in one frame (0: as ever, none) */
 #endif
+#ifdef AG_PRESS
+  int32_t press;                      /* 1: a dozen built-in sounds answer to pressing more than they were first made to
+                                         (ag_sounds.h LEAN). A note keeps what it started with */
+#endif
 } ag_params;
 extern ag_params ag_prm;
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */
@@ -122,6 +126,9 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
 uint32_t ag_note_age(void);
 void ag_note_press(uint32_t id, float p);     /* 0..1 */
 void ag_note_slide(uint32_t id, float s);     /* -1..1 from where the finger landed */
+#ifdef AG_PRESS
+void ag_note_left(uint32_t id);               /* its finger has left, the pedal holds the note */
+#endif
 void ag_note_off(uint32_t id, float lift);    /* lift 0..1: how fast the finger left (0.5 if not known) */
 void ag_all_off(int hard);                    /* every note lets go (hard: silent at once) */
 void ag_note_delay(int frames);               /* (0.4) the notes started from now on, until the block's end, start this many

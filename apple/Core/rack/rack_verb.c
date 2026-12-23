@@ -159,7 +159,8 @@ static void fxverb_run(rk_place *p, float *l, float *r, int n) {
       long e = s->pos + s->block;
       if (X_TICKS && p->bpm > 0) { double k = p->rate / 44100.0, T = 44100.0 * 60.0 / (p->bpm * 96.0), h = s->pos / k;
         long tick = (long)lround(k * floor((floor(h / T + 1e-9) + 1) * T)); if (tick > s->pos && tick < e) e = tick; }
-      if (X_HOST) { long hb = (long)lround(512 * p->rate / 44100.0), h = p->host + i, b = s->pos + (hb - h % hb); if (hb > 0 && b < e) e = b; }
+      if (X_HOST) { long hb = (long)lround(512 * p->rate / 44100.0), h = p->host + i, b = s->pos + (hb - h % hb); if (hb > 0 && b < e) e = b;
+        if (p->call > 0) { b = s->pos + (p->call - h); if (b > s->pos && b < e) e = b; } }
       for (long q = s->pos; q < e; q++) s->ph = x_count(s->ph, s->inc);
       fxverb_aim(s, (int)(e - s->pos)); s->next = e;
     }

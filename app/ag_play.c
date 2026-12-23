@@ -77,6 +77,9 @@ static void tn_off(int s, float lift);
 static void tn_bend(int s, float v);
 static void tn_press(int s, float v);
 static void tn_slide(int s, float v);
+#ifdef AG_PRESS
+static void tn_left(int s);
+#endif
 /* (0.4) the loops (ag_loops.h): a live touch laid into the loop being laid, as it begins, moves and ends */
 static void lr_on(int s, int t, int note, float vel, int src, int cx);
 static void lr_end(int s, float lift);
@@ -99,7 +102,13 @@ static void ct_off(int s, float lift)
 static void ct_let_go(int s, float lift)             /* a finger or a key lets go: under SUSTAIN the note rings on */
 {
   if (s < 0 || !CT[s].on) return;
-  if (sustain) { CT[s].sus = 1; CT[s].lift = lift; return; }
+  if (sustain) {
+    CT[s].sus = 1; CT[s].lift = lift;
+#ifdef AG_PRESS
+    tn_left(s);
+#endif
+    return;
+  }
   ct_off(s, lift);
 }
 static void sustain_set(int on)

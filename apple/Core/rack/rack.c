@@ -22,7 +22,8 @@ struct rack {
   float mix_was[2];
   float power_was[RACK_PLACES + 1];
   long quiet;                  /* frames of silence in and out */
-  long host;                   /* frames since the host's buffers were counted from (rack_new, rack_reset, rack_host_buffers) */
+  long host;                   /* frames since the host's buffers were counted from (rack_new, rack_reset, rack_host_call) */
+  long call;                   /* frames in the host's present call, 0 when not known */
   int nunknown; char unknown[16][48];
 };
 
@@ -83,7 +84,7 @@ static void place_start(rk_place *p) {
   f->start(p); p->fresh = 1;
 }
 void rack_reset(rack *r) {
-  r->pool_used = 0; r->longest = 0; r->quiet = 0; r->beat = 0; r->host = 0; r->song_gen++;
+  r->pool_used = 0; r->longest = 0; r->quiet = 0; r->beat = 0; r->host = 0; r->call = 0; r->song_gen++;
   for (int i = 0; i < RACK_PLACES; i++) place_start(&r->place[i]);
   r->mix_was[0] = r->ctl.mix[0]; r->mix_was[1] = r->ctl.mix[1];
 }
@@ -104,7 +105,7 @@ static void on_node(void *ctx, int place, const char *name, const char *cls) {
   memset(p->moved, 0, sizeof p->moved);
   for (int k = 0; k < RK_KINDS; k++) if (strcmp(kinds[k]->cls, cls) == 0) { p->fx = kinds[k]; break; }
   if (!p->fx) { if (strcmp(cls, "VDSPNodeBlank") != 0) unknown(r, "kind", cls[0] ? cls : name); return; }
-  for (int i = 0; i < p->fx->nctl; i++) { p->nat[i] = p->fx->ctl[i].def; p->pos[i] = (float)rk_pos_of(&p->fx->ctl[i], p->nat[i]); }
+  for (int i = 0; i < p->fx->nctl; i++) { p->nat[i] = p->fx->ctl[i].def; p->at[i] = p->pos[i] = (float)rk_pos_of(&p->fx->ctl[i], p->nat[i]); }
 }
 static void on_setting(void *ctx, int place, const char *name, const char *val) {
   rack *r = (rack *)ctx; rk_place *p = &r->place[place]; const rk_fx *f = p->fx;
@@ -122,7 +123,7 @@ static void on_setting(void *ctx, int place, const char *name, const char *val) 
       if (rk_text_value(c, val, val + strlen(val), &v)) {
         int word = c->names && c->kind != RK_ENUM && v > fmaxf(c->lo, c->hi), off = (c->taper == RT_DBOO || c->lo <= RK_OFF_DB + 1) && v <= RK_OFF_DB + 1;
         if (!word && !off) v = (float)rk_clamp(v, fminf(c->lo, c->hi), fmaxf(c->lo, c->hi));   /* a setting past the control's own way: its end */
-        p->nat[i] = v; p->pos[i] = (float)rk_pos_of(c, v);
+        p->nat[i] = v; p->at[i] = p->pos[i] = (float)rk_pos_of(c, v);
       }
       else unknown(r, c->name, val);
     } else {
@@ -146,7 +147,8 @@ int rack_load(rack *r, const char *xml, size_t len) {
   return rc;
 }
 void rack_song(rack *r, double beat) { if (beat >= 0 && beat < 1e9) { r->beat = beat; r->song_gen++; } }
-void rack_host_buffers(rack *r) { r->host = 0; }
+void rack_host_call(rack *r, long frames) { r->host = 0; r->call = frames > 0 ? frames : 0; }
+void rack_host_buffers(rack *r) { rack_host_call(r, 0); }
 void rack_tempo(rack *r, double bpm) {
   if (!(bpm >= 1 && bpm <= 999) || bpm == r->bpm) return;
   r->bpm = bpm;
@@ -169,11 +171,13 @@ static int place_controls(rack *r, rk_place *p) {
       int s = p->move[m].slot;
       if (s < r->ctl.nslots) at[p->move[m].ctl] += p->move[m].depth * r->ctl.slot[s];
     }
+    for (int i = 0; i < f->nctl; i++) p->at[i] = at[i];
     for (int i = 0; i < f->nctl; i++) if (p->moved[i] && !(f->ctl[i].names && f->ctl[i].kind != RK_ENUM && p->nat[i] > f->ctl[i].hi)) {   /* a word ("Auto", "Off") stays put */
       float v = (float)rk_nat_of(&f->ctl[i], at[i]);
       if (v != p->v[i]) { p->v[i] = v; if (i) changed = 1; }
     }
   }
+  else for (int i = 0; i < f->nctl; i++) p->at[i] = p->pos[i];
   p->wet = (float)rk_clamp(p->v[0] / 100.0, 0, 1);
   p->fresh = 0;
   return changed;
@@ -187,7 +191,7 @@ static void chain(rack *r, int first, float *xl, float *xr, int n) {
     if (!p->fx || !on) { r->power_was[i] = 0; continue; }
     if (place_controls(r, p)) p->fx->set(p);
     if (p->wet <= 0 && p->wet_was <= 0 && !p->moved[0]) continue;            /* never heard: not worked */
-    p->beat = r->beat; p->host = r->host; p->jumped = p->song_gen != r->song_gen; p->song_gen = r->song_gen;
+    p->beat = r->beat; p->host = r->host; p->call = r->call; p->jumped = p->song_gen != r->song_gen; p->song_gen = r->song_gen;
     memcpy(yl, xl, (size_t)n * sizeof(float)); memcpy(yr, xr, (size_t)n * sizeof(float));
     p->fx->run(p, yl, yr, n);
     {   /* the mix, measured (WetMix 0, 25, 50, 75 %): most kinds go in a straight line from what came in to what the

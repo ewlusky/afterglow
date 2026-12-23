@@ -62,11 +62,13 @@ struct rk_place {
   rack *rk; const rk_fx *fx;
   double rate, bpm, beat;     /* beat: where the song stands at the head of the block being worked */
   long host;                  /* frames since the host's buffers were counted from, at the head of that block */
+  long call;                  /* frames in the host's present call (0: not known), counted from where host is 0 */
   int jumped, song_gen;       /* jumped: the song was set (rack_song, rack_reset) since this place last worked; waves that
                                  run on the song's clock take their place from beat then, and count on by themselves */
   float nat[RK_MAXCTL];        /* each control as the file has it, natural */
   float pos[RK_MAXCTL];        /* the same as a place on its way, 0..1 */
   float v[RK_MAXCTL];          /* as it is played now, natural */
+  float at[RK_MAXCTL];         /* as it is played now, as a place on its way (its own place plus each slot's depth x value) */
   unsigned char moved[RK_MAXCTL];
   struct { unsigned char ctl, slot; float depth; } move[RK_MAXMOVE];
   int nmove;
@@ -218,8 +220,9 @@ static inline double rk_knee(double v) { double v3; if (v > 2) v = 2; else if (v
 #define RK_DRAW_SEED 4277009102u
 static inline double rk_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194304.0 - 1.0; *x = *x * 196314163u + 907633515u; return d; }
 
-/* the original's blocks of work: at most `block` frames (64 at 88.2 kHz), cut at each tick of the song (96 a beat) and
- * at each of the host's buffers (512 frames of 44.1 kHz in the lab, counted as rack_host_buffers says). `at` counts
+/* the original's blocks of work: at most `block` frames (64 at 88.2 kHz), cut at each tick of the song (96 a beat), at
+ * each of the host's buffers (512 frames of 44.1 kHz in the lab, counted as rack_host_call says) and at the end of the
+ * host's call when it is known (rack-q11, statement 8: a block never runs into the next call). `at` counts
  * frames from the effect's making, i is the frame of this run (the song stands at p->beat at i = 0). Gives where the
  * block that starts at `at` ends. Not cut at notes, which the rack does not hear (the code reader: barely heard). */
 static inline long rk_block_end(const rk_place *p, long at, int i, int block) {
@@ -230,6 +233,7 @@ static inline long rk_block_end(const rk_place *p, long at, int i, int block) {
     if (dt > 0 && at + dt < e) e = at + dt;
   }
   hb = (long)lround(512 * k); if (hb > 0) { long h = p->host + i, b = at + (hb - h % hb); if (b < e) e = b; }
+  if (p->call > 0) { long b = at + (p->call - (p->host + i)); if (b > at && b < e) e = b; }
   return e;
 }
 

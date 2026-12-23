@@ -236,10 +236,10 @@ enum StageGuide {
     let sets = m.picture.sets, turning = Parts.turning(sets), n = Parts.beats(sets, toGo: m.live.beatsToSwitch)
     guard n > 0, let t = turning.first, let row = sets[t].queued, t < m.names.count else { return nil }
     if turning.count > 1 {
-      return Line(big: turning.allSatisfy { sets[$0].queued == row } ? "Part \(row + 1) in \(n)" : "New loops in \(n)", small: "They come in together on the bar.", tone: .strong)
+      return Line(big: turning.allSatisfy { sets[$0].queued == row } ? "Part \(row + 1) in \(LoopTalk.beats(n))" : "New loops in \(LoopTalk.beats(n))", small: "They come in together on the bar.", tone: .strong)
     }
     if m.lays == t { return Line(big: "Recording \(m.names[t]) in \(n)", small: "Find your first note.", tone: .strong) }
-    return Line(big: "Loop \(row + 1) in \(n)", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
+    return Line(big: "Loop \(row + 1) in \(LoopTalk.beats(n))", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
   }
 
   /// Nothing is happening: what this page is for.

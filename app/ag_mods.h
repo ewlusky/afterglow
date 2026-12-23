@@ -716,6 +716,14 @@ static void tn_expr(int s, int k, float v)           /* k: 0 bend (semitones), 1
 static void tn_bend(int s, float v) { tn_expr(s, 0, v); }
 static void tn_press(int s, float v) { tn_expr(s, 1, v); }
 static void tn_slide(int s, float v) { tn_expr(s, 2, v); }
+#ifdef AG_PRESS
+static void tn_left(int s)                           /* its finger has left, the pedal holds what it plays */
+{
+  mtouch *m = &MT[s];
+  if (m->mode == MD_DIRECT) ag_note_left(id_of(s));
+  else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ag_note_left(ch_id(s, j)); }
+}
+#endif
 
 /* ARP turned on or off under held touches: they go over to it, or come back from it, without being played again */
 static void arp_switch(int t, int on)

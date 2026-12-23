@@ -1573,13 +1573,12 @@ private:
                 pitchBend = voice.glideMemoBend;
             else
             {
-            const auto expression = std::clamp (
-                transferCurveValue (config.mpe.curves.glide[0], voice.mpe.glide),
-                -1.0F, 1.0F);
+            // tropic: Studio bends the pitch by the whole bend, through neither the glide's own curve nor the
+            // connection's weight (fixes.py, "glide tracking unshaped")
+            const auto expression = std::clamp (voice.mpe.glide, -1.0F, 1.0F);
             const auto routeValue = evaluateModulationCurve (
                 config.mpe.glidePitch, 0.5F + 0.5F * expression);
             pitchBend = static_cast<double> (config.mpePitchBendRange)
-                * static_cast<double> (config.mpe.glidePitchWeight)
                 * static_cast<double> (2.0F * routeValue - 1.0F);
                 voice.glideMemoInput = voice.mpe.glide;
                 voice.glideMemoBend = pitchBend;
@@ -1615,8 +1614,9 @@ private:
             for (int i = 0; i < voice.unison; ++i)
             {
                 const auto index = static_cast<std::size_t> (i);
+                // tropic: Studio picks a table's band as at 48 kHz, whatever the rate (fixes.py, "wavetable bands as at 48 kHz")
                 voice.wavetableReads[index] = selectWavetableBand (
-                    voice.phaseStep * voice.oscillators[index].pitchRatio);
+                    voice.phaseStep * voice.oscillators[index].pitchRatio * sampleRate / 48000.0);
             }
         }
         if (voice.sample != nullptr)

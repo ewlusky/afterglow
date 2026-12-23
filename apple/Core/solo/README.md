@@ -11,12 +11,12 @@ name is used only to say which files SOLO reads.
 
 | File | What |
 |---|---|
-| `solo.h` | The interface: `solo_new(rate)`, `solo_load(s, xml, len)`, MPE notes and touches, five macros, `solo_render`. |
+| `solo.h` | The interface: `solo_new(rate)`, `solo_load(s, xml, len)`, MPE notes and touches, five macros, `solo_render`, and `solo_host_call` for a host that knows its calls (the effects never run a block past one). |
 | `solo_params.h` | Every control of a preset: its name in the file, what its text means, its value in a new voice. |
 | `solo_patch.c` | A preset's text into numbers: controls, slots and what each slot moves, touch curves, effects as text, drawn curves, key tables, arpeggiator steps. |
 | `solo_dsp.h` | The parts of a voice: rounded steps for the waves, envelopes, LFO, ramp, touch curves, the filter. |
 | `solo.c` | Voices, what moves them, the sound, the effects (RACK, `../rack`, at twice the rate), and the way down. |
-| `tools/solo_render.c` | A preset and a list of events into a file of samples, for the judge and the bench. |
+| `tools/solo_render.c` | A preset and a list of events into a file of samples, for the judge and the bench; it calls the engine as the lab's player did (each part a call, then a second at a time). |
 
 ## How a constant gets its value
 

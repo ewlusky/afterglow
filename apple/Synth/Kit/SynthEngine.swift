@@ -195,7 +195,10 @@ public final class SynthEngine {
     synth_set_patch(raw, patch.values, patch.routes.map { $0?.raw ?? synth_route() })
   }
 
-  /// Every note stops.
+  /// How long it rings on after the last note is let go, in seconds; `SYNTH_TAIL_MOST` for echoes without an end.
+  public var tail: Double { synth_tail(raw) }
+
+  /// Every note stops, and every echo.
   public func hush() { synth_hush(raw) }
 
   public var stats: synth_stats {

@@ -10,6 +10,7 @@
 #include "synth_down.h"
 #include "synth_filt.h"
 #include "synth_mod.h"
+#include "synth_fx.h"
 
 #define MAXV 16                 /* the most notes at once (play.voices ends here) */
 #define LEAVING 8               /* and so many more that are on their way out */
@@ -122,5 +123,10 @@ struct synth {
   double wheel;                 /* the keyboard channel's, smoothed */
   down down[2];                 /* left, right: the way to the host's rate */
   int ringing;                  /* there is a note, or something left of one in there */
+  /* the effects behind all that */
+  synth_fx fx;
+  _Atomic float bpm;            /* the host's */
+  double last[SYNTH_SOURCES][2];  /* what the sources were for the note the effects listened to last, */
+  uint32_t listened, looked;    /* which that was, and "born" when they looked */
 };
 #endif

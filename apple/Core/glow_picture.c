@@ -36,6 +36,7 @@ static int play(glow *g, int sound, const float knobs[3], const glow_hand *h, co
   const int kit = n->g_sound_is_kit(sound), cat = n->g_sound_cat(sound);
   /* a bass where a bass plays, a lead a little higher, the rest in the middle of the keyboard */
   const int note = cat == 2 ? 36 : cat == 3 ? 60 : 55;
+  glow_set(g, GS_PRESS, 0, GLOW_APPS_PRESS);                              /* (as the apps start their engine) */
   glow_post(g, GLOW_PORT_SCREEN, 0, EV_SELECT, 0, 0);
   glow_set(g, GS_SOUND, 0, (float)sound);
   glow_set(g, GS_LEVEL, 0, 0.4f);

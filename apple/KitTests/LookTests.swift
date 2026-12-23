@@ -227,6 +227,31 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(moment { ($0.page, $0.said) = (.effects, (21, 1)) }.tone, .teaches, "the phrase a finger started is no news")
   }
 
+  // MARK: fingers on glass
+
+  /// A finger that only rests never weighs more than a resting finger may, however large it is, and every finger can
+  /// press harder than it rests.
+  func testALargeFingerIsNotAPressingOne() {
+    var s = FingerSize()
+    s.learn(20.8)
+    XCTAssertEqual(s.press(20.8, landed: 20.8), 0.55, "one size seen: nothing to tell it from")
+    s.learn(41.7)
+    XCTAssertEqual(s.place(41.7), 1)
+    XCTAssertEqual(s.press(41.7, landed: 41.7), FingerSize.rest, accuracy: 1e-9, "the largest finger, resting")
+    XCTAssertEqual(s.press(20.8, landed: 20.8), 0, "the smallest")
+    XCTAssertEqual(s.press(31.25, landed: 31.25), 0.5, accuracy: 1e-9, "one between: its place")
+    XCTAssertEqual(s.press(41.7, landed: 20.8), 1, "a small finger that grows as large as the largest presses fully")
+    s.learn(52.1)                                    // (the thumb flattens: a size never seen before)
+    XCTAssertEqual(s.press(52.1, landed: 41.7), 1, accuracy: 1e-9, "a large finger can lean in too")
+    var before = -1.0                                // (and nothing jumps on the way there and back)
+    for k in 0...100 {
+      let p = s.press(20.8 + Double(k) / 100 * 31.3, landed: 47)
+      XCTAssertGreaterThanOrEqual(p, before)
+      if k > 0 { XCTAssertLessThan(p - before, 0.03) }
+      before = p
+    }
+  }
+
   // MARK: the loops in rows
 
   func testTheRowsOfLoops() {
@@ -357,10 +382,10 @@ final class LookTests: XCTestCase {
 
   func testTheLineOverTheRows() {
     let one = moment { ($0.mixer, $0.rows, $0.comes) = (true, 3, Guide.Comes(track: 1, row: 1, beats: 3)) }
-    XCTAssertEqual(one.big, "Loop 2 in 3")
+    XCTAssertEqual(one.big, "Loop 2 in 3 beats")
     XCTAssertTrue(one.small.contains("Afterglow"))
-    XCTAssertEqual(moment { $0.comes = Guide.Comes(track: nil, row: 2, beats: 1) }.big, "Row 3 in 1")
-    XCTAssertEqual(moment { $0.comes = Guide.Comes(track: nil, row: nil, beats: 2) }.big, "New loops in 2")
+    XCTAssertEqual(moment { $0.comes = Guide.Comes(track: nil, row: 2, beats: 1) }.big, "Row 3 in 1 beat")
+    XCTAssertEqual(moment { $0.comes = Guide.Comes(track: nil, row: nil, beats: 2) }.big, "New loops in 2 beats")
     let lays = moment { $0.comes = Guide.Comes(track: 2, row: 1, beats: 4, lays: true) }
     XCTAssertEqual(lays.big, "Recording in 4")
     XCTAssertTrue(moment { ($0.mixer, $0.rows, $0.transport.loops[0].state) = (true, 3, .play) }.small.contains("bring it in"))

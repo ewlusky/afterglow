@@ -47,7 +47,26 @@ enum {
   I_MACRO_M1,
   I_MACRO_M2,
   I_MACRO_M3,
-  I_MACRO_M4
+  I_MACRO_M4,
+  I_CHORUS_MIX,
+  I_CHORUS_RATE,
+  I_CHORUS_DETUNE,
+  I_CHORUS_VOICES,
+  I_CHORUS_LOW_CUT,
+  I_DELAY_MIX,
+  I_DELAY_NOTE,
+  I_DELAY_TIME,
+  I_DELAY_FEEDBACK,
+  I_DELAY_WAY,
+  I_DELAY_LOW_CUT,
+  I_DELAY_HIGH_CUT,
+  I_REVERB_MIX,
+  I_REVERB_DECAY,
+  I_REVERB_SIZE,
+  I_REVERB_BEFORE,
+  I_REVERB_DAMP,
+  I_REVERB_LOW_CUT,
+  I_REVERB_MOTION
 };
 static const char *const VALUES_PLAY_STRIKE_CURVE[] = { "Soft", "Straight", "Hard", "Fixed" };
 static const char *const VALUES_OSC1_SHAPE[] = { "Sine", "Triangle", "Saw", "Pulse" };
@@ -57,6 +76,8 @@ static const char *const VALUES_LFO1_SHAPE[] = { "Sine", "Triangle", "Saw", "Squ
 static const char *const VALUES_LFO1_START[] = { "Each note", "Free" };
 static const char *const VALUES_LFO2_SHAPE[] = { "Sine", "Triangle", "Saw", "Square", "Steps", "Drift" };
 static const char *const VALUES_LFO2_START[] = { "Each note", "Free" };
+static const char *const VALUES_DELAY_NOTE[] = { "Free", "1/1", "1/2 dotted", "1/2", "1/2 triplet", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16 dotted", "1/16", "1/16 triplet", "1/32" };
+static const char *const VALUES_DELAY_WAY[] = { "Straight", "Ping-pong" };
 static const synth_param TABLE[SYNTH_PARAMS] = {
   { 1, "master.volume", "Volume", "Master", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 6.0f, -6.0f, 0, 0, "Off" },
   { 2, "master.balance", "Balance", "Master", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -100.0f, 100.0f, 0.0f, 0, 0, 0 },
@@ -103,7 +124,26 @@ static const synth_param TABLE[SYNTH_PARAMS] = {
   { 1000, "macro.m1", "Macro 1", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
   { 1001, "macro.m2", "Macro 2", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
   { 1002, "macro.m3", "Macro 3", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
-  { 1003, "macro.m4", "Macro 4", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 }
+  { 1003, "macro.m4", "Macro 4", "Macros", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 1400, "chorus.mix", "Mix", "Chorus", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 1401, "chorus.rate", "Rate", "Chorus", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.05f, 10.0f, 0.6f, 0, 0, 0 },
+  { 1402, "chorus.detune", "Out of tune by", "Chorus", "ct", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 50.0f, 8.0f, 0, 0, 0 },
+  { 1403, "chorus.voices", "Voices", "Chorus", "", SYNTH_KIND_INT, SYNTH_CURVE_LIN, 1.0f, 4.0f, 2.0f, 0, 0, 0 },
+  { 1404, "chorus.low_cut", "Low cut", "Chorus", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 20.0f, 1000.0f, 100.0f, 0, 0, "Off" },
+  { 1600, "delay.mix", "Mix", "Delay", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 1601, "delay.note", "In time", "Delay", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 14.0f, 8.0f, 15, VALUES_DELAY_NOTE, 0 },
+  { 1602, "delay.time", "Time when free", "Delay", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 4.0f, 0.375f, 0, 0, 0 },
+  { 1603, "delay.feedback", "Feedback", "Delay", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 35.0f, 0, 0, 0 },
+  { 1604, "delay.way", "Echoes", "Delay", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 1.0f, 0.0f, 2, VALUES_DELAY_WAY, 0 },
+  { 1605, "delay.low_cut", "Low cut", "Delay", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 20.0f, 2000.0f, 100.0f, 0, 0, "Off" },
+  { 1606, "delay.high_cut", "High cut", "Delay", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 500.0f, 20000.0f, 8000.0f, 0, 0, 0 },
+  { 1700, "reverb.mix", "Mix", "Reverb", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 1701, "reverb.decay", "Decay", "Reverb", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.2f, 60.0f, 2.5f, 0, 0, 0 },
+  { 1702, "reverb.size", "Size", "Reverb", "m", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 3.0f, 60.0f, 18.0f, 0, 0, 0 },
+  { 1703, "reverb.before", "Before it", "Reverb", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 0.5f, 0.01f, 0, 0, "Nothing" },
+  { 1704, "reverb.damp", "Highs half as long from", "Reverb", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 500.0f, 20000.0f, 5000.0f, 0, 0, 0 },
+  { 1705, "reverb.low_cut", "Low cut", "Reverb", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 20.0f, 1000.0f, 120.0f, 0, 0, "Off" },
+  { 1706, "reverb.motion", "Motion", "Reverb", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 40.0f, 0, 0, 0 }
 };
 static const synth_source SOURCES[SYNTH_SOURCES] = {
   { "", "None" },
@@ -142,5 +182,9 @@ static const synth_target TARGETS[SYNTH_TARGETS] = {
   { "filter1.resonance", "Resonance", "Filter 1", "%", 100.0f, 0.0f, 100.0f },
   { "filter1.drive", "Drive", "Filter 1", "dB", 36.0f, 0.0f, 36.0f },
   { "lfo1.rate", "Rate", "LFO 1", "oct", 12.0f, 0.01f, 40.0f },
-  { "lfo2.rate", "Rate", "LFO 2", "oct", 12.0f, 0.01f, 40.0f }
+  { "lfo2.rate", "Rate", "LFO 2", "oct", 12.0f, 0.01f, 40.0f },
+  { "chorus.mix", "Mix", "Chorus", "%", 100.0f, 0.0f, 100.0f },
+  { "delay.mix", "Mix", "Delay", "%", 100.0f, 0.0f, 100.0f },
+  { "delay.feedback", "Feedback", "Delay", "%", 100.0f, 0.0f, 100.0f },
+  { "reverb.mix", "Mix", "Reverb", "%", 100.0f, 0.0f, 100.0f }
 };

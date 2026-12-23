@@ -18,6 +18,8 @@ static int fails = 0, passes = 0;
 static void check(int ok, const char *what) {
   if (ok) passes++; else { fails++; printf("FAIL %s\n", what); }
 }
+/* RingMod's curve: the knee on the input in the original's inner unit times Drive, and back out of that unit */
+static double ring_knee(double u) { return rk_knee(0.98387 * u) / 0.98387; }
 
 static const char *const kinds[29][2] = {
   { "FXverb", "VDSPFXpansionReverb" }, { "Delay", "VDelayStereo" }, { "Amber Chorus", "VChorusAmber" }, { "EQ-6F", "VEQ6FS" },
@@ -417,7 +419,7 @@ static void laws(void) {
   {
     int n = 70000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
     static const struct { const char *sets; int at[4]; double want[4]; } pc[6] = {
-      { "1-Res=0 %;1-Blend=50 %", { 11024, 11025, 11027, 11035 }, { 0, 0.048223, 0.028924, -0.00225223 } },
+      { "1-Res=0 %;1-Blend=50 %", { 11024, 11025, 11027, 11035 }, { 0.000047, 0.048213, 0.028924, -0.00225223 } },
       { "1-Res=80 %;1-Blend=50 %", { 11025, 11026, 11035, 11125 }, { 0.0493076, 0.0470482, 0.0138113, -0.0051126 } },
       { "1-Res=0 %;1-Cutoff=+72 st;1-Blend=25 %", { 11025, 11026, 11027, 11028 }, { 0, 0.469907, 0.518452, 0.0712321 } },
       { "1-Blend=50 %;Repeat-In=On;Repeat-Mix=0 %", { 55125, 55126, 55127, 55128 }, { 0, 0.00141305, 0.00563437, 0.0106431 } },
@@ -432,6 +434,7 @@ static void laws(void) {
       memset(l, 0, 4 * n); memset(rr, 0, 4 * n); l[0] = rr[0] = (float)(1 / 0.98387);
       rack_render(r, l, rr, NULL, NULL, ol, orr, n);
       for (int k = 0; k < 4; k++) worst = fmax(worst, fmax(fabs(ol[pc[m].at[k]] * 0.98387 - pc[m].want[k]), fabs(orr[pc[m].at[k]] * 0.98387 - pc[m].want[k])));
+      if (m == 0) for (int k = 0; k < 2; k++) if (fabs(ol[pc[m].at[k]] * 0.98387 - pc[m].want[k]) > 5e-6) worst = 1;
       if (m == 5) worst = fmax(worst, fabs(ol[66151]) > 1e-6 ? 0 : 1);   /* at Mix 100 % the repeat comes only through the taps */
       rack_free(r);
     }
@@ -442,8 +445,11 @@ static void laws(void) {
       sides = fabsf(ol[11025]) > 1e-3f && fabsf(ol[33075]) > 1e-3f && fabsf(ol[22050]) < 1e-9f && fabsf(ol[44100]) < 1e-9f && fabsf(orr[22050]) < 1e-9f;
       rack_free(r);
     }
+    /* rack-q10's numbers were made with whole steps; a 1/16 at 120 BPM is 11024.999 frames (rack-q12, statement 6), so
+     * each value is 1023/1024 of itself plus 1/1024 of the next frame's (a repeat of four steps 1/256): the reader's
+     * own two (11024 and 11025, by that rule) within 5e-6, as the tap's soft curves bend it, the rest within 1e-3 */
     snprintf(what, sizeof what, "PatternDelay: the reader's check numbers within %.1e (taps, Res, the top, Repeat-Mix 0/50/100 %%), taps 2 and 4 on the right: %s", worst, sides ? "yes" : "no");
-    check(worst < 1e-6 && sides, what);   /* the reader gave six figures */
+    check(worst < 1e-3 && sides, what);
     free(l); free(rr); free(ol); free(orr);
   }
   {
@@ -468,13 +474,161 @@ static void laws(void) {
     check(worst < 1e-3, what);
     free(l); free(rr); free(ol); free(orr);
   }
-  /* RingMod's Drive curve, as measured: softer than tanh (14 dB on a steady 0.2 gives 0.8187, tanh 0.7625), flat at
-   * 0.9963 from 1.753 up; the wave at 0.5 carries it */
+  /* rack-q11, the code reader's numbers: RingMod's wave from its own start (the original's first draw, 0.99582) at
+   * -72 st, then 0 st from frame 88200 where a host call starts, the step gliding over that call's first block; the
+   * places after each frame's own step, as the reader gives them (five figures, cut down). A small input keeps Drive's
+   * curve straight, so the output over 0.5 x the curve is the wave's sine. The reader's model starts the step at its
+   * goal; ours climbs from 0 over the first block (the moved Pitch take: -40 -> -74 dB), which leaves every place 31.5
+   * steps of -72 st behind the reader's. */
+  {
+    static const long at[5] = { 88199, 88200, 88263, 88264, 176400 };
+    static const double place[5] = { 0.08197, 0.08206, 0.17983, 0.18280, 0.61567 };
+    int n = 176401; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    double worst = 0, x = 1e-3, k = 0.5 * ring_knee(x), climb = 31.5 * 261.62555 / 64 / 88200;
+    rack *r = with(88200, "RingMod", "VRingModS", "Mode=Sin;Drive=0 dB;Pitch=-72 st;Pitch_Mod0=100 %");
+    rack_ctl c; rack_ctl_init(&c); c.nslots = 24; c.slot[0] = 0; rack_set(r, &c);
+    for (int i = 0; i < n; i++) l[i] = rr[i] = (float)x;
+    for (int done = 0, m; done < n; done += m) {
+      m = n - done < 64 ? n - done : 64; if (done < 88200 && done + m > 88200) m = 88200 - done;
+      if (done == 0 || done == 88200) { rack_host_call(r, 88200); if (done) { c.slot[0] = 0.5f; rack_set(r, &c); } }
+      rack_render(r, l + done, rr + done, NULL, NULL, ol + done, orr + done, m);
+    }
+    for (int q = 0; q < 5; q++) {   /* the reader's place p, cut down to five figures: the true one is in p .. p + 1e-5 */
+      double s = ol[at[q]] / k, best = 1;
+      for (int h = 0; h <= 10; h++) best = fmin(best, fabs(s - sin(2 * RK_PI * (place[q] - climb + h * 1e-6))));
+      worst = fmax(worst, best);
+    }
+    snprintf(what, sizeof what, "RingMod (rack-q11): its wave from its own start, the step's glide over a host call's first block: the reader's five places (less the climb) within %.1e", worst);
+    check(worst < 2e-5, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
+  /* Gain works in the inner unit too (rack-q11, statement 6): 0.1 at a gain of 7.9836 gives 0.79066 */
+  {
+    float l[256], rr[256], ol[256], orr[256]; char sets[64];
+    for (int i = 0; i < 256; i++) l[i] = rr[i] = 0.1f;
+    snprintf(sets, sizeof sets, "Amp=%.6f dB", 20 * log10(7.9836));
+    rack *r = with(88200, "Gain", "VAmpGainS", sets);
+    rack_render(r, l, rr, NULL, NULL, ol, orr, 256);
+    snprintf(what, sizeof what, "Gain in the inner unit: 0.1 at 7.9836 gives 0.79066 (%.5f)", ol[255]);
+    check(fabs(ol[255] - 0.79066) < 1e-5, what);
+    rack_free(r);
+  }
+  /* rack-q12, the code reader's numbers. A step of PatternDelay in frames (statement 6): down(1 / BPM) x 240 x the note x
+   * 88200, each product cut down to 32 bits, then times the steps. A small click through tap 1 alone (Blend on the tap
+   * itself) comes out over two frames, 1 - s and s, s the delay's share past a whole frame, read here while the place
+   * is small enough to keep it. */
+  {
+    static const double bpm[3] = { 120, 100, 140 };
+    static const char *note[3] = { "1/16", "1/8", "1/8t" };
+    static const double want[3][3][2] = { { { 11024.99902, 44099.99609 }, { 22049.99805, 88199.99219 }, { 14700.07227, 58800.28906 } },
+                                          { { 13229.99902, 52919.99609 }, { 26459.99805, 105839.9922 }, { 17640.08594, 70560.34375 } },
+                                          { { 9449.999023, 37799.99609 }, { 18899.99805, 75599.99219 }, { 12600.06152, 50400.24609 } } };
+    int n = 110000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4); double worst = 0;
+    for (int b = 0; b < 3; b++) for (int k = 0; k < 3; k++) for (int st = 0; st < 2; st++) {
+      static char text[4096]; char sets[300]; rack_ctl c; rack *r = rack_new(88200); int at = -1; double d;
+      snprintf(sets, sizeof sets, "StepLength=%s note;WetMix=100 %%;1-In=On;1-Steps=%d;1-Level=0 dB;1-Pan=50 %%;1-Blend=0 %%;2-In=Off;3-In=Off;4-In=Off;Repeat-In=Off", note[k], st ? 4 : 1);
+      rack_load(r, text, preset(text, sizeof text, "PatternDelay", "VPatternDelay", sets)); rack_tempo(r, bpm[b]); rack_song(r, 1.0); rack_ctl_init(&c); rack_set(r, &c);
+      memset(l, 0, 4 * n); memset(rr, 0, 4 * n); l[0] = rr[0] = 1e-3f;
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = 1; i < n - 1 && at < 0; i++) if (ol[i] != 0) at = i;
+      d = at < 0 ? 0 : at + ol[at + 1] / (ol[at] + ol[at + 1]);   /* the first frame with sound is 1 - s, the next s */
+      worst = fmax(worst, fabs(d - want[b][k][st]));
+      rack_free(r);
+    }
+    snprintf(what, sizeof what, "PatternDelay (rack-q12): the reader's 18 step lengths (120, 100, 140 BPM; 1/16, 1/8, 1/8t; one step and four) within %.1e frames", worst);
+    check(worst < 2e-5, what);
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* Delay's low cut (statement 8), the whole way from 1 Hz to 100 kHz: the first echo of a click is the click times e
+   * (and the high cut's own step at 100 kHz), e = exp(-2 pi f / 88200) in 32 bits, f the cubic power of two */
+  {
+    static const char *hz[5] = { "100 Hz", "1000 Hz", "5623.413 Hz", "22387.21 Hz", "100000 Hz" };
+    static const double e[5] = { 0.992902, 0.931238, 0.669940, 0.202972, 0.00080606 };
+    int n = 12000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4); double worst = 0, k1 = 1 - exp(-2 * RK_PI * 100000 / 88200.0);
+    for (int q = 0; q < 5; q++) {
+      char sets[200]; int at = -1;
+      snprintf(sets, sizeof sets, "Time=1/64 note;Sync=BPM;Feedback=0 %%;Swing=0 %%;SumInput=off;HighCut=100000 Hz;Width=100 %%;LowCut=%s", hz[q]);
+      rack *r = with(88200, "Delay", "VDelayStereo", sets);
+      memset(l, 0, 4 * n); memset(rr, 0, 4 * n); l[6000] = 0.5f;
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = 6001; i < n && at < 0; i++) if (fabsf(ol[i]) > 1e-9f) at = i;   /* past the tiny offset that keeps numbers from going denormal */
+      worst = fmax(worst, at < 0 ? 1 : fabs(ol[at] / (0.5 * k1) - e[q]));
+      rack_free(r);
+    }
+    snprintf(what, sizeof what, "Delay's low cut (rack-q12): the reader's five e from 100 Hz to 100 kHz within %.1e", worst);
+    check(worst < 1e-6, what);   /* the reader gave six decimals */
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* RingMod's step from a macro (statement 4): Pitch in octaves, down(down(12 p) - 6), p its place after the slots. From
+   * -72 st with 100 % of macro 1, the wave after its climb and 30000 frames is where the reader's step takes it (one
+   * last digit of the step moves it by 2e-4 of a turn at 87 %), the glide running on with no end (rack-q13) */
+  {
+    static const float mac[9] = { 0, 0.12f, 0.25f, 0.37f, 0.5f, 0.62f, 0.75f, 0.87f, 1 };
+    static const double step[9] = { 0.000046348061, 0.000125742052, 0.000370784488, 0.00100593676, 0.0029662759, 0.00804749411, 0.0237302072, 0.0643799305, 0.189841658 };
+    int n = 30000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4); double worst = 0, x = 1e-3, k = 0.5 * ring_knee(x);
+    for (int m = 0; m < 9; m++) {
+      rack *r = with(88200, "RingMod", "VRingModS", "Mode=Sin;Drive=0 dB;Pitch=-72 st;Pitch_Mod0=100 %");
+      rack_ctl c; rack_ctl_init(&c); c.nslots = 24; c.slot[0] = mac[m]; rack_set(r, &c);
+      float ph = 0.99581873f, st = 0, d = 0, g = (float)step[m];   /* the climb and the count, as statement 1 and rack-q11 */
+      rk_place pl; long next = 0;                                    /* the blocks: 64 frames, cut at the song's ticks */
+      memset(&pl, 0, sizeof pl); pl.rate = 88200; pl.bpm = 120; pl.beat = 1.0;
+      for (int i = 0; i < n; i++) { l[i] = rr[i] = (float)x; }
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int i = 0; i < n; i++) {
+        float use;
+        if (i == next) { int bl; next = rk_block_end(&pl, i, i, 64); bl = (int)(next - i); d = rk_down32((double)rk_down32((double)g - st) * (double)rk_down32(1.0 / bl)); }
+        use = st = rk_down32((double)st + d);   /* the glide has no end (rack-q13) */
+        ph = rk_down32((double)ph + use); if (ph >= 1.0f) ph = rk_down32((double)ph - 1.0);
+        if (i == n - 1 || i == n / 2) worst = fmax(worst, fabs(ol[i] / k - sin(2 * RK_PI * ph)));
+      }
+      rack_free(r);
+    }
+    snprintf(what, sizeof what, "RingMod (rack-q12): Pitch from macro 1 in octaves, the reader's nine steps (0 to 100 %%) within %.1e of the wave", worst);
+    check(worst < 1e-5, what);
+    free(l); free(rr); free(ol); free(orr);
+  }
+  /* RingMod's Tri (statements 2 and 3): 0 st, made at frame 0, blocks of 64; the reader's wave w (five figures) after
+   * frames 0, 1, 63, 64, 200 and 1000. A small input keeps Drive's curve straight: the output over the curve is w. */
+  {
+    static const int at[6] = { 0, 1, 63, 64, 200, 1000 };
+    static const double w[6] = { 0.51156, 0.51719, 0.68780, 0.69307, 1.35520, 0.26777 };
+    int n = 1001; float l[1001], rr[1001], ol[1001], orr[1001]; double worst = 0, x = 1e-3, k = ring_knee(x);
+    rack *r = with(88200, "RingMod", "VRingModS", "Mode=Tri;Drive=0 dB;Pitch=0 st");
+    for (int i = 0; i < n; i++) l[i] = rr[i] = (float)x;
+    rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    for (int q = 0; q < 6; q++) { double v = ol[at[q]] / k; worst = fmax(worst, v < w[q] - 1e-5 ? w[q] - v : v > w[q] + 2e-5 ? v - w[q] : 0); }
+    snprintf(what, sizeof what, "RingMod's Tri (rack-q12): a slope added up frame by frame less its slow mean, started five frames ahead: the reader's six frames within %.1e", worst);
+    check(worst < 1e-6, what);
+    rack_free(r);
+  }
+  /* PatternDelay reads its lines as the original does (rack-q11, statements 7 and 10): 2^20 frames long, the place cut
+   * towards zero, so for one delay's length after a line comes round a click comes back as -f and 1 + f instead of
+   * 1 - f and f (f the delay's share past a whole frame). A tap of one 1/8t step at 120 BPM (14700.07 frames), a small
+   * click (the soft clips straight) well before the wrap and one just before it */
+  {
+    int n = (1 << 20) + 20000; long k1 = 200000, k0 = (1L << 20) - 100; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    double a[3], b[3], f, ea, eb;
+    rack *r = with(88200, "PatternDelay", "VPatternDelay", "StepLength=1/8t note;WetMix=100 %;1-In=On;1-Steps=1;1-Level=0 dB;1-Pan=50 %;1-Blend=0 %;"
+                   "2-In=Off;3-In=Off;4-In=Off;Repeat-In=Off");
+    l[k1] = rr[k1] = l[k0] = rr[k0] = 1e-4f;
+    rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+    for (int q = 0; q < 3; q++) { a[q] = ol[k1 + 14699 + q]; b[q] = ol[k0 + 14699 + q]; }
+    f = a[2] / (a[1] + a[2]);                              /* the share, from the ordinary pair */
+    ea = fabs(a[0]) / fabs(a[1]);
+    /* the delay is 14700.072266 frames (rack-q12): just after the wrap the place is small and keeps the whole share,
+     * at 214700 a 32-bit place keeps sixty-fourths of a frame: 0.0723 is read as 5/64 */
+    eb = fmax(fabs(b[0] / b[1] + 0.072265625 / 1.072265625), fabs(b[2] / b[1]));
+    snprintf(what, sizeof what, "PatternDelay's tap after its line comes round: -f and 1 + f, f 0.072266 (off by %.1e), before it at 214700 1 - f and f (f %.6f, 5/64; frame before %.1e)", eb, f, ea);
+    check(fabs(f - 5.0 / 64) < 1e-6 && eb < 1e-4 && ea < 1e-6, what);
+    rack_free(r); free(l); free(rr); free(ol); free(orr);
+  }
+  /* RingMod's Drive curve, as measured: the knee in the inner unit (14 dB on a steady 0.2 gives 0.8187 x 0.5, tanh would
+   * give 0.7625), and 1 / 0.98387 from u 2 / 0.98387 up; the wave at 0.5 carries it */
   {
     double rate = 88200; int n = (int)(0.2 * rate);
     float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
     for (int pass = 0; pass < 2; pass++) {
-      double in = pass ? 1.0 : 0.2, want = pass ? 0.4981623 : 0.4093318, top = 0;
+      double in = pass ? 1.0 : 0.2, want = 0.5 * ring_knee(pow(10, 14 / 20.0) * in), top = 0;
       rack *r = with(rate, "RingMod", "VRingModS", "Drive=14 dB");
       for (int i = 0; i < n; i++) l[i] = rr[i] = (float)in;
       rack_render(r, l, rr, NULL, NULL, ol, orr, n);
@@ -693,15 +847,15 @@ static void laws(void) {
     check(fabs(ga - 2.79) < 0.02 && fabs(gb + 11.11) < 0.02, what);
     rack_free(a); rack_free(b);
   }
-  /* Gain bends when loud: u / 8 held to -1..1, then 8 (y - y^3) */
+  /* Gain bends when loud: u / 8 held to -1..1, then 8 (y - y^3), u in the inner unit (x 0.98387 in, divided out after) */
   {
     int n = 4096; float *l = malloc(n * 4), *rr = malloc(n * 4), *ol = malloc(n * 4), *orr = malloc(n * 4);
     rack *a = with(rate, "Gain", "VAmpGainS", "Amp=20 dB"), *b = with(rate, "Gain", "VAmpGainS", "Amp=36 dB");
     for (int i = 0; i < n; i++) { l[i] = 0.5f; rr[i] = 0.05f; }
     rack_render(a, l, rr, NULL, NULL, ol, orr, n); double x = ol[n - 1];
     rack_render(b, l, rr, NULL, NULL, ol, orr, n); double y = orr[n - 1];
-    snprintf(what, sizeof what, "Gain: 0.5 at gain 10 comes out 3.04688 (%.5f), 0.05 at gain 63.1 2.6643 (%.5f)", x, y);
-    check(fabs(x - 3.04688) < 1e-4 && fabs(y - 2.6643) < 2e-4, what);
+    snprintf(what, sizeof what, "Gain: 0.5 at gain 10 comes out 3.10937 (%.5f), 0.05 at gain 63.1 2.67989 (%.5f)", x, y);
+    check(fabs(x - 3.10937) < 1e-4 && fabs(y - 2.67989) < 2e-4, what);
     rack_free(a); rack_free(b); free(l); free(rr); free(ol); free(orr);
   }
 }
