@@ -13,6 +13,8 @@
  *                           of four held on four voices and four more notes, each taking the place of a held one.
  *                           -both.wav has each passage as it was and then as it is, one after the other.
  *                           With the room as an app has it. The engine's own sounds: nobody's samples.
+ *   build/stealtest storm FROM COUNT  the storm of keys (check 12) from other seeds than the check's own twelve: every
+ *                           passage that breaks one of its rules, and how many did
  * The measure is the largest step between two frames of the output. A held note that is cut off in one frame makes
  * the output jump by what its wave was worth at that moment, which a smooth sound never does by itself: a click. The
  * step at the moment one note gives way is held against the largest steps the two notes make alone.
@@ -149,9 +151,38 @@ static int sounding_on(void)                               /* those that sound o
 }
 static int has_note(uint32_t id) { for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].id == id) return 1; return 0; }
 
+/* voices that answer to the same key as another (a key has one voice, or none) */
+static int twins(void)
+{
+  int k = 0;
+  for (int i = 0; i < AG_VOICES; i++) for (int j = i + 1; j < AG_VOICES; j++) k += V[i].on && V[j].on && V[i].id && V[i].id == V[j].id;
+  return k;
+}
+/* tracks on which a sound with one voice has more than one that sounds on (one on its way out is not counted) */
+static int mono_more(void)
+{
+  int k = 0;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    int n = 0;
+    for (int i = 0; i < AG_VOICES; i++) {
+      if (!V[i].on || !V[i].mono || V[i].track != t) continue;
+#ifdef AG_SPARE
+      if (V[i].leave) continue;
+#endif
+      n++;
+    }
+    k += n > 1;
+  }
+  return k;
+}
+static int held_now(void) { int k = 0; for (int i = 0; i < AG_VOICES; i++) k += V[i].on && V[i].gate; return k; }
+
 /* what a passage showed: the most voices at once, the most that sounded on, notes that had no voice when struck, bad
-   numbers; when no more than `settle` voices sounded for the last time before the end (frames; -1 never) */
-typedef struct { int most, most_on, unheard, nan, settled; } seen_t;
+   numbers; when no more than `settle` voices sounded for the last time before the end (frames; -1 never); blocks at
+   whose start two voices answered to one key (twins), or a sound with one voice had two that sounded on (mono2);
+   unheard_many: the notes without a voice that were not a one-voice sound's (of two keys struck in one block such a
+   sound's voice has gone on to the second: the first has none, and nothing is wrong) */
+typedef struct { int most, most_on, unheard, nan, settled, twins, mono2, unheard_many; } seen_t;
 static seen_t play(double secs, int settle)
 {
   seen_t r; memset(&r, 0, sizeof r); r.settled = -1;
@@ -171,8 +202,9 @@ static seen_t play(double secs, int settle)
       case E_BEND: ag_note_bend(x->id, x->v); break;
       }
     }
-    for (int k = e0; k < e; k++) if (EV[k].kind == E_ON && !has_note(EV[k].id)) r.unheard++;
+    for (int k = e0; k < e; k++) if (EV[k].kind == E_ON && !has_note(EV[k].id)) { r.unheard++; r.unheard_many += !track_sound(EV[k].track)->mono; }
     { int a = sounding(), b = sounding_on(); if (a > r.most) r.most = a; if (b > r.most_on) r.most_on = b; }
+    r.twins += twins() != 0; r.mono2 += mono_more() != 0;
     ag_block_begin(BLK);
     ag_block_voices(0, AG_SPLIT, 0);
     ag_block_voices(AG_SPLIT, AG_VOICES, 1);
@@ -319,6 +351,47 @@ static void hear_put(int part, double secs)                /* a passage (or, par
   else { memcpy(HL + hear_n, PL[part], sizeof(float) * (size_t)n); memcpy(HR + hear_n, PR[part], sizeof(float) * (size_t)n); }
   hear_n += n;
 }
+static int sound_named(const char *name);
+/* A storm of keys, made up from a seed: two sounds with one voice, a pad played far over the limit and a kit, keys
+   going down and up from a block to a quarter of a second apart, as often on top of the key before as after it, so
+   that every moment a note can be in (held, ringing out, on its way out, struck in the block another was) meets every
+   other. It is held to what must be so whatever is played: no two voices answer to one key, a sound with one voice
+   never has two that sound on, never more sound on than may, nothing but numbers, and when every key is up no note
+   is held; with voices kept back also that every key of a sound with many voices has a voice when it is struck (with
+   none a chord can take its own notes: that is the fault they are kept back for). -> what the passage showed (*keys:
+   how many were struck; *held: notes still held at the end, when every key is up) */
+static seen_t storm(uint32_t seed, int spare, int *keys, int *held)
+{
+  static const double gaps[8] = { 0.0, (double)BLK / FS, 0.008, 0.012, 0.02, 0.03, 0.09, 0.25 };
+  static const double holds[6] = { 0.006, 0.012, 0.025, 0.06, 0.2, 0.9 };
+  int mono[8], nm = 0, kit = 0, n = 0;
+  for (int s = 0; s < AG_NSOUNDS && nm < 8; s++) if (SOUNDS[s].mono) mono[nm++] = s;
+  for (int s = 0; s < AG_NSOUNDS; s++) if (SOUNDS[s].kit) { kit = s; break; }
+  start(sound_named("WARM PAD"), AG_VOICES, spare); NEV = 0;
+  if (nm) { ag_prm.tr[0].sound = mono[seed % (uint32_t)nm]; ag_prm.tr[2].sound = mono[(seed / 2u + 1u) % (uint32_t)nm]; }
+  ag_prm.tr[3].sound = kit;
+  uint32_t h = seed * 2654435761u, id = 1;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    double at = 0.05 + 0.01 * t;
+    while (at < 3.5 && NEV < 1000) {                       /* (the last key is up by 4.7 s, of 5) */
+      h = h * 1664525u + 1013904223u;
+      const double hold = t == 1 ? 0.3 + holds[(h >> 9) % 6u] : holds[(h >> 9) % 6u];   /* (the pad's keys stay down: it runs out of voices) */
+      ev(at, E_ON, id, t, (t == 3 ? 36 : 40) + (int)((h >> 14) % (t == 3 ? 16u : 30u)), 0.3f + 0.7f * (float)((h >> 20) % 8u) / 7.0f);
+      ev(at + hold, E_OFF, id, t, 0, 0.5f);
+      id++; n++;
+      at += t == 1 ? 0.02 + 0.5 * gaps[(h >> 24) % 8u] : gaps[(h >> 24) % 8u] + (((h >> 28) & 1u) ? 0.0 : hold);
+    }
+  }
+  seen_t r = play(5.0, AG_VOICES);
+  *keys = n; *held = held_now();
+  return r;
+}
+static void storm_line(int seed, int spare, const seen_t *r, int held)
+{
+  printf("       seed %d, %d kept back: bad numbers %d, keys of a many-voiced sound with no voice %d, the most voices %d, the most that sound on %d, "
+         "blocks with two voices for a key %d, with two for a one-voice sound %d, notes held at the end %d\n",
+         seed, spare, r->nan, r->unheard_many, r->most, r->most_on, r->twins, r->mono2, held);
+}
 static int sound_named(const char *name)
 {
   for (int s = 0; s < AG_NSOUNDS; s++) if (!strcmp(SOUNDS[s].name, name)) return s;
@@ -388,8 +461,21 @@ int main(int argc, char **argv)
 #ifndef AG_SPARE
   printf("stealtest: built without AG_SPARE, only `raw` says anything\n"); return 0;
 #else
-  char m[320];
+  char m[640];
   if (argc > 2 && !strcmp(argv[1], "hear")) return hear(argv[2]);
+  if (argc > 3 && !strcmp(argv[1], "storm")) {             /* other seeds than the check's own: each one that breaks a rule */
+    const int from = atoi(argv[2]), count = atoi(argv[3]), sp = AG_VOICES >= 16 ? 4 : 2;
+    int broke = 0; long keys = 0;
+    for (int i = 0; i < count; i++)
+      for (int k = 0; k < 2; k++) {
+        int n = 0, held = 0;
+        seen_t r = storm((uint32_t)(from + i), k ? sp : 0, &n, &held);
+        if (!k) keys += n;
+        if (r.nan || (k && r.unheard_many) || r.twins || r.mono2 || held || r.most > AG_VOICES || (k && r.most_on > AG_VOICES - sp)) { broke++; storm_line(from + i, k ? sp : 0, &r, held); }
+      }
+    printf("stealtest storm: seeds %d to %d (%ld keys), with %d kept back and with none: %d passages broke a rule\n", from, from + count - 1, keys, sp, broke);
+    return broke ? 1 : 0;
+  }
   if (argc > 1 && !strcmp(argv[1], "list")) {              /* every sound's numbers, to read */
     printf("%-12s  %s\n", "", "the step where a note gives way, over what the two notes make alone");
     printf("%-12s  %-18s %s\n", "sound", "cut off in a frame", "fading in a voice kept back (and over after); then the energy above 4 kHz around the");
@@ -737,6 +823,60 @@ int main(int argc, char **argv)
     snprintf(m, sizeof m, "a passage of %d notes on four tracks that never needs a voice kept back (%d sound at once at most, %d may with %d kept back): the same with them and without, to the last bit",
              notes, most[1], AG_VOICES - sp, sp);
     check(!memcmp(kl, OL, sizeof kl) && !memcmp(kr, OR_, sizeof kr) && !bad && most[0] == most[1] && most[1] < AG_VOICES - sp && most[1] * 2 >= AG_VOICES - sp, m);
+  }
+  /* 11: a sound with one voice, in the moment a note of it is on its way out: the key struck next still finds the
+     sound's own voice. (The fault this holds, found by reading on 23 Dec 2026 before anything was heard: struck again
+     while it rang out, the note before was told to go and for a thirtieth of a second stood before the new one in the
+     list of voices. A second key that landed in that time while the first was held was then no legato but a note of
+     its own: both sounded, and when the keys were lifted one of the two stayed for good.) Two keys a block, 10, 20
+     and 30 ms apart, the second struck while the first is held, and again with the first lifted halfway between:
+     one voice sounds on throughout, no two voices answer to one key, and when every key is up no note is held. */
+#ifdef AG_SPARE
+  {
+    int n = 0, bad = 0, two = 0, tw = 0, held = 0;
+    for (int s = 0; s < AG_NSOUNDS; s++) {
+      if (!SOUNDS[s].mono) continue;
+      for (int g = 0; g < 4; g++) for (int lifted = 0; lifted < 2; lifted++) {
+        static const double gap[4] = { (double)BLK / FS, 0.010, 0.020, 0.030 };
+        const double t2 = 0.35, t3 = t2 + gap[g];
+        start(s, AG_VOICES, 2); NEV = 0;
+        ev(0.05, E_ON, 1, 0, 48, 0.7f); ev(0.25, E_OFF, 1, 0, 0, 0.5f);   /* a note, let go: it rings out */
+        ev(t2, E_ON, 2, 0, 50, 0.7f);                                       /* struck again while it does */
+        ev(lifted ? t2 + 0.5 * gap[g] : t3 + 0.1, E_OFF, 2, 0, 0, 0.5f);
+        ev(t3, E_ON, 3, 0, 52, 0.7f);                                       /* and a second key, in the same moment */
+        ev(t3 + 0.2, E_OFF, 3, 0, 0, 0.5f);
+        seen_t r = play(t3 + 0.25, 0);
+        bad += r.nan + r.unheard; two += r.most_on > 1 || r.mono2; tw += r.twins != 0; held += held_now() != 0;
+        n++;
+      }
+    }
+    snprintf(m, sizeof m, "a one-voice sound struck again while it rings out, and a second key within 30 ms (%d ways): one voice sounds on (%d with two), "
+             "no two voices answer to one key (%d), and with every key up no note is held (%d)", n, two, tw, held);
+    check(n >= 8 && !bad && !two && !tw && !held, m);
+  }
+#endif
+  /* 12: a storm of keys (storm(), above), with voices kept back and with none. It is this that finds the fault of 11
+     by itself: 8 notes held for good in these 12 seeds. `stealtest storm FROM COUNT` tries other seeds. */
+  {
+    enum { SEEDS = 12 };
+    static seen_t got[SEEDS][2]; static int end_held[SEEDS][2];
+    int notes = 0, bad = 0, lost[2] = { 0, 0 }, tw[2] = { 0, 0 }, two[2] = { 0, 0 }, over = 0, held[2] = { 0, 0 };
+    const int sp = AG_VOICES >= 16 ? 4 : 2;
+    for (uint32_t seed = 1; seed <= SEEDS; seed++)
+      for (int k = 0; k < 2; k++) {
+        int n = 0;
+        seen_t r = storm(seed, k ? sp : 0, &n, &end_held[seed - 1][k]);
+        got[seed - 1][k] = r; if (!k) notes += n;
+        bad += r.nan; lost[k] += r.unheard_many; tw[k] += r.twins; two[k] += r.mono2; held[k] += end_held[seed - 1][k];
+        over += r.most > AG_VOICES || (k && r.most_on > AG_VOICES - sp);
+      }
+    snprintf(m, sizeof m, "a storm of %d keys from %d seeds on four tracks (two one-voice sounds, a pad far over the limit, a kit), with %d kept back and with none: "
+             "no two voices answer to one key (%d, %d), a one-voice sound never has two that sound on (%d, %d), with every key up no note is held (%d, %d), "
+             "never more sound on than may, and kept back every key of a many-voiced sound has a voice when struck (%d had none; with none kept back %d)",
+             notes, (int)SEEDS, sp, tw[1], tw[0], two[1], two[0], held[1], held[0], lost[1], lost[0]);
+    const int good = notes > 1000 && !bad && !lost[1] && !tw[0] && !tw[1] && !two[0] && !two[1] && !over && !held[0] && !held[1];
+    check(good, m);
+    if (!good) for (int i = 0; i < SEEDS; i++) for (int k = 0; k < 2; k++) storm_line(i + 1, k ? sp : 0, &got[i][k], end_held[i][k]);
   }
   printf(fails ? "stealtest: %d FAILED\n" : "stealtest: all passed\n", fails);
   return fails ? 1 : 0;

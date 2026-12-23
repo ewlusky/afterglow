@@ -75,6 +75,11 @@ MISTAKES = [
   'nothing has to give way no longer the sound of a build without the setting, to the last bit',
   'if (!V[i].on) { if (fr < 0) fr = i; } else if (!V[i].leave) live++; }',
   'if (!V[i].on) { fr = i; } else if (!V[i].leave) live++; }'),
+ ('monofirst', "a one-voice sound's voice is the first of its voices in the list, also one on its way out: a second key "
+  'within a thirtieth of a second of a note struck again is then a note of its own, and one of the two is never let go '
+  '(the fault found by reading on 23 Dec 2026)',
+  '{ if (!V[i].leave) return &V[i]; if (!out) out = &V[i]; }',
+  '{ return &V[i]; }'),
 ]
 
 def run(only):

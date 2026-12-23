@@ -792,8 +792,20 @@ static voice *voice_of(uint32_t id)
 }
 static voice *mono_voice(int track, const ag_sound *s)
 {
+#ifdef AG_SPARE
+  voice *out = 0;                                          /* (with voices kept back a note struck again leaves the one
+                                                              before on its way out for a moment, and that one may
+                                                              stand first: the sound's voice is the one that is not on
+                                                              its way out, and such a one only while there is no other.
+                                                              Or the next key finds the wrong voice: no legato but a
+                                                              second note, and one of the two is never let go) */
+  for (int i = 0; i < AG_VOICES; i++)
+    if (V[i].on && V[i].mono && V[i].track == track && V[i].s == s) { if (!V[i].leave) return &V[i]; if (!out) out = &V[i]; }
+  return out;
+#else
   for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].mono && V[i].track == track && V[i].s == s) return &V[i];
   return 0;
+#endif
 }
 static void held_drop(int t, uint32_t id)
 {

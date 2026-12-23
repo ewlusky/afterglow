@@ -696,6 +696,9 @@ static uint32_t soak(int how, double secs, double *peak, glow_stats *st, long *s
   *peak = top; *sent_out = sent;
   return sound;
 }
+/* those players with none kept back, as staged() made them: kept_back() holds its four against them, and the same ten
+   minutes are not made twice */
+static struct { double secs, loud; long sent; uint32_t sound; } SOAK_NONE;
 static void staged(void)
 {
   glow_config cfg = { 48000.0f, 0, 0 };
@@ -718,6 +721,7 @@ static void staged(void)
     double loud = 0, loud2 = 0; glow_stats st, st2; long sent = 0, sent2 = 0; int hung = -1, hung2 = -1;
     struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
     const uint32_t told2 = soak(0, secs, &loud, &st, &sent, &hung);
+    SOAK_NONE.secs = secs; SOAK_NONE.loud = loud; SOAK_NONE.sent = sent; SOAK_NONE.sound = told2;
     clock_gettime(CLOCK_MONOTONIC, &t1);
     const uint32_t hand2 = soak(1, secs, &loud2, &st2, &sent2, &hung2);
     const double took = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
@@ -867,6 +871,34 @@ static double handover(int limit, int spare)
   glow_close(g);
   return m;
 }
+/* A bass with one voice: a key, let go, and while it rings out a second key and 10 ms on a third, the second still
+   down; then both up. With voices kept back the note before is on its way out for a moment when the third key lands,
+   and the third must still find the sound's own voice (the engine's mono_voice: it once found the one on its way out,
+   two notes sounded and one was never let go). -> voices that still sound three seconds after the keys are up, -1 if
+   the engine has no sound of that name */
+static int struck_thrice(int spare)
+{
+  static float s[1024];
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) return -1;
+  const glow_names *q = glow_names_of(g);
+  int bass = -1, n = 0;
+  for (int i = 0; i < q->g_sound_count(); i++) if (!strcmp(q->g_sound_name(i), "SUB PRESS")) bass = i;
+  if (bass < 0) { glow_close(g); return -1; }
+  heard_reset();
+  glow_set(g, GS_SOUND, 0, (float)bass); glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_VOICE_SPARE, 0, (float)spare);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 48, 100); render(g, 9600);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x80, 48, 0); render(g, 4800);     /* it rings out */
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 50, 100); render(g, 480);    /* struck again */
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x90, 52, 100); render(g, 14400);  /* a second key 10 ms on, the first still down */
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x80, 50, 0); render(g, 9600);
+  glow_midi(g, GLOW_PORT_MIDI, 0, 0, 0x80, 52, 0); render(g, 3 * 48000);
+  while (glow_snapshot(g, s, 1024)) { }
+  for (int v = 0, nv = (int)glow_get(g, GS_N_VOICES, 0); v < nv; v++) { const float *x = s + 16 + v * 8; n += x[0] >= 0.0f && x[1] >= 0.0f && x[5] > 0.01f; }
+  glow_close(g);
+  return pk > 0.02 ? n : -1;                            /* (and it was heard) */
+}
 static void kept_back(void)
 {
   int on0, on4;
@@ -875,12 +907,20 @@ static void kept_back(void)
   OK(four && four != off && on0 == 24 && on4 == 20, "four kept back: twenty voices sound on (%d), with none all (%d)", on4, on0);
   const double cut = handover(2, 0), fade = handover(3, 1);
   OK(fade > 0.0 && fade * 3.0 < cut, "a held note that gives way to a new key fades in a voice of its own: the largest step is %.4f where it was %.4f", fade, cut);
+  const int hung0 = struck_thrice(0), hung4 = struck_thrice(4);
+  OK(hung0 == 0 && hung4 == 0, "a one-voice bass struck again while it rings out, and a second key 10 ms on with the first still down: three seconds after both are up "
+     "nothing sounds, with four kept back (%d voices) as with none (%d)", hung4, hung0);
   { /* the stage's three players (soak), as the apps start their engine: the long scenes above all play with none kept
        back, as the pages' engine does, and no app does */
     const char *env = getenv("GLOW_SOAK_SECS");
     const double secs = env && atof(env) > 0 ? atof(env) : 600.0;
-    double loud = 0, loud4 = 0; glow_stats st, st4; long sent = 0, sent4 = 0; int hung = -1, hung4 = -1;
-    const uint32_t none = soak(0, secs, &loud, &st, &sent, &hung), four4 = soak(2, secs, &loud4, &st4, &sent4, &hung4);
+    double loud4 = 0; glow_stats st4; long sent4 = 0; int hung4 = -1;
+    if (SOAK_NONE.secs != secs) {                       /* (staged() has not run: made here) */
+      glow_stats st; int hung = -1;
+      SOAK_NONE.sound = soak(0, secs, &SOAK_NONE.loud, &st, &SOAK_NONE.sent, &hung); SOAK_NONE.secs = secs;
+    }
+    const double loud = SOAK_NONE.loud; const long sent = SOAK_NONE.sent;
+    const uint32_t none = SOAK_NONE.sound, four4 = soak(2, secs, &loud4, &st4, &sent4, &hung4);
     OK(none && four4 && sent4 == sent && st4.dropped == 0 && hung4 == 0 && loud4 > 0.02 && loud4 < 2.0 * loud,
        "three players for %.0f s with four voices kept back, as the apps start their engine: every one of the %ld events taken, no note hung (%d voices), "
        "peak %.3f where it is %.3f with none kept back (%s)", secs, sent4, hung4, loud4, loud,
