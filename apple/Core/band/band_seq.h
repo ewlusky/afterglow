@@ -91,6 +91,9 @@ int band_seq_step(band_seq *q, const band_seq_set *s, double bpm, int most, band
  * octave of speed from 1 note to 1/32 note; slots that add up to nothing leave the control as written. Returns how many
  * of the slots name a control it does not move (a switch of SeqMode, say) */
 int band_seq_moved(const band_seq_set *base, const float *slot, int nslots, band_seq_set *out);
+/* the 16 lengths a slot moves a page's rate over, in notes (1 = a whole note), slowest first: 1, 3/4, 2/3, 1/2 ... 1/32;
+   a rate's place is log2(1 / notes) / 5, and a moved place takes the length nearest 15 x place */
+extern const double band_page_rates[16];
 /* a lane's value at the end of the last span, 0..1: 0 the main lane (StepSeq), 1..3 the mod lanes (StepSeq1..3) */
 double band_seq_lane(const band_seq *q, int k);
 /* the scale's note for a raw note (statement 10), as the page plays it next; for tests */

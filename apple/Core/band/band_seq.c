@@ -242,8 +242,8 @@ static const struct { const char *name; double lo, hi; int kind; } MOVE[] = {
   { "ArpGateTime", 0, 0, MV_NONE },                    /* nothing reads it (statement 6 of q6), so a slot on it does nothing */
 };
 /* LAW page rates (q8 statement 8): the 16 lengths a rate can take, a third of an octave of speed apart, the thirds
-   being the dotted and the triplet ones */
-static const double RATES[16] = { 1, 0.75, 2.0 / 3, 0.5, 0.375, 1.0 / 3, 0.25, 0.1875, 1.0 / 6, 0.125, 0.09375, 1.0 / 12,
+   being the dotted and the triplet ones. Strobe2's arpeggiator moves its ArpRate over the same 16 (lab group arpslots) */
+const double band_page_rates[16] = { 1, 0.75, 2.0 / 3, 0.5, 0.375, 1.0 / 3, 0.25, 0.1875, 1.0 / 6, 0.125, 0.09375, 1.0 / 12,
   0.0625, 0.046875, 1.0 / 24, 0.03125 };
 /* where a moved control is kept in the set */
 static int *whole_of(band_seq_set *s, const char *n) {
@@ -306,7 +306,7 @@ int band_seq_moved(const band_seq_set *base, const float *slot, int nslots, band
       band_rate *r = rate_in(out, n);
       if (!r || r->hz > 0 || r->notes <= 0) continue;   /* a rate in hertz: how a slot moves it is not known */
       p = clampd(log2(1 / r->notes) / 5 + sum, 0, 1);
-      r->notes = RATES[(int)floor(15 * p + 0.5)];
+      r->notes = band_page_rates[(int)floor(15 * p + 0.5)];
     } else {
       double lo = MOVE[m].lo, hi = MOVE[m].hi, v;
       int *w = MOVE[m].kind == MV_WHOLE ? whole_of(out, n) : 0; double *x = w ? 0 : real_of(out, n);

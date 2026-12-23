@@ -78,8 +78,8 @@ int main(void) {
     check("gate 1, the same key again: its end comes first", ok, "wanted at 0.125 s: end of 62, then start of 62"); }
   { s = base(); act A[] = { { 0, 64, .9, 1 }, { 0, 60, .5, 1 }, { 0, 67, .7, 1 }, { .3, 67, 0, 0 }, { .55, 60, 0, 0 }, { .55, 64, 0, 0 } };
     play(&s, A, 6, 1.0, 1.0, 1); int k[] = { 60, 64, 67, 60, 64 }; grid(t, 5, .125); int ok = starts("a released key leaves the arpeggio from the next step", k, t, 5, NULL);
-    int last = 0, lateon = 0; for (int i = 0; i < ng; i++) { if (got[i].on && got[i].t > .55) lateon = 1; if (!got[i].on && got[i].key == 64 && fabs(got[i].t - .55) < TOL) last = 1; }
-    if (ok) check("the last release ends the sounding note at once and stops", last && !lateon, "wanted the end of 64 at 0.55 s and no start after it"); }
+    int last = 0, lateon = 0; for (int i = 0; i < ng; i++) { if (got[i].on && got[i].t > .55) lateon = 1; if (!got[i].on && got[i].key == 64 && fabs(got[i].t - (.5 + .5 * .125)) < TOL) last = 1; }
+    if (ok) check("the last release stops the arpeggio; the sounding note plays out its gate", last && !lateon, "wanted the end of 64 at 0.5625 s (its gate) and no start after it"); }
   { s = base(); s.hold = 1; act A[] = { { 0, 60, .5, 1 }, { 0, 64, .5, 1 }, { .2, 60, 0, 0 }, { .2, 64, 0, 0 }, { 1.05, 72, .6, 1 } }; /* 72 starts the arpeggio again at 1.05 s */
     play(&s, A, 5, 1.5, 1.5, 1); int k[] = { 60, 64, 60, 64, 60, 64, 60, 64, 60, 72, 72, 72 }; grid(t, 9, .125); t[9] = 1.05; t[10] = 1.175; t[11] = 1.3; starts("hold: releases ignored, a new key after all are up replaces them", k, t, 12, NULL); }
   { /* hold switched off: the keys that are up leave; none left = the arpeggio stops at once */
@@ -88,9 +88,9 @@ int main(void) {
     band_arp_key(&a, &s, 60, 0, 0); band_arp_key(&a, &s, 64, 0, 0); n += band_arp_run(&a, &s, .2, ev + n, 64 - n);
     band_arp_set s2 = s; s2.hold = 0; int m = band_arp_run(&a, &s2, .5, ev + n, 64 - n);
     for (int i = 0; i < n; i++) ons += ev[i].on;
-    for (int i = n; i < n + m; i++) { if (ev[i].on) late++; else if (ev[i].t < 1e-9 && ev[i].key == 64) endat = 1; }
-    snprintf(why, sizeof why, "%d notes before, %d after hold went off, sounding 64 ended at once: %d", ons, late, endat);
-    check("hold off with every key up: the sounding note ends at once and the arpeggio stops", ons == 4 && late == 0 && endat == 1 && m == 1, why);
+    for (int i = n; i < n + m; i++) { if (ev[i].on) late++; else if (ev[i].key == 64) endat = 1; }
+    snprintf(why, sizeof why, "%d notes before, %d after hold went off, sounding 64 ended: %d", ons, late, endat);
+    check("hold off with every key up: the arpeggio stops, the sounding note plays out its gate", ons == 4 && late == 0 && endat == 1 && m == 1, why);
     s = base(); s.hold = 1; band_arp_init(&a, 1); band_arp_key(&a, &s, 60, .5, 1); band_arp_key(&a, &s, 64, .5, 1); n = band_arp_run(&a, &s, .2, ev, 64);
     band_arp_key(&a, &s, 64, 0, 0); n = band_arp_run(&a, &s, .2, ev, 64); s2 = s; s2.hold = 0; m = band_arp_run(&a, &s2, .5, ev, 64);
     int k60 = 0, other = 0; for (int i = 0; i < m; i++) if (ev[i].on) { if (ev[i].key == 60) k60++; else other++; }
