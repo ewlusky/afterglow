@@ -5,7 +5,8 @@
 #   mac    a Mac with Xcode, only once core has passed: the bench with Apple's compiler; in an iPhone simulator the Audio
 #          Unit against the same script, a host's project saved and opened, the plug-in found and run by iOS in a process
 #          of its own; the app with its plug-in inside, built for a real device, unsigned
-# Nothing is signed or uploaded, and testflight.yml does not know this app.
+# Nothing is signed or uploaded here. What passes on main is then sent to the owner's own TestFlight by
+# synth-testflight.yml, whose scripts are tried here too: on a pretend repository, and before a pretend Apple.
 name: synth
 
 on:
@@ -45,6 +46,10 @@ jobs:
           # (Face/ is not on that script's list, so it may call nothing of the kind)
           if grep -rnE '^import ' apple/Synth/Face | grep -vE 'import (Foundation|SynthCore)$'; then exit 1; fi
           if grep -rnE 'UserDefaults|FileManager|systemUptime|DispatchTime' apple/Synth/Face; then exit 1; fi
+      - name: What sends a build to TestFlight, and what it asks of Apple first
+        run: |
+          sh apple/Synth/tools/gatetest.sh
+          node apple/Synth/tools/asctest.mjs
       - name: The bench, the script, the threads
         run: sh apple/Core/synth/test/run.sh plain
       - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer
@@ -101,6 +106,8 @@ jobs:
           test "$(ls "$app/Frameworks/SynthKit.framework/" | grep -c '^InstrumentSans-.*ttf$')" = 4
           of() { plutil -extract "$2" raw -o - "$1/Info.plist"; }
           test "$(of "$app" CFBundleVersion)" = "$(of "$plugin" CFBundleVersion)"
+          test "$(of "$app" CFBundleShortVersionString)" = "$(of "$plugin" CFBundleShortVersionString)"
+          sh tools/appcheck.sh "$app"      # (what App Store Connect refuses an app for)
           of "$plugin" NSExtension.NSExtensionAttributes.AudioComponents.0.name
           du -sh "$app"
       - name: Pictures of the screen (JPEG, base64)

@@ -1,0 +1,180 @@
+# ATELIER Synth, with its plug-in inside, to the owner's own iPad and iPhone through TestFlight. What testflight.yml is
+# for the two apps, apart from it: neither's builds ever wait for the other's, or fail with them.
+#
+# When: a commit on main that the workflow "synth" has passed, if something that is in the synth changed since the last
+# build that was sent. Or by hand, which always sends:
+#   gh workflow run synth-testflight.yml
+#   gate       Linux: is there anything new? It writes the build's notes ("What to Test") too. No secret
+#   entry      Linux: may Apple be sent one? `asc.mjs ready` registers the app's and the plug-in's ids, looks for the
+#              app's entry on App Store Connect (only the owner can make one, on Apple's site) and gives the builds to
+#              the people who test the other apps. No entry yet: the run says so and ends here, and no Mac is asked for
+#   upload     a Mac: built, looked over, signed in Apple's cloud, sent
+#   processed  Linux: waits for Apple's answer and sets the notes
+#
+# The key and its rules are testflight.yml's (the environment "testflight", which gives its secrets to runs of main
+# alone; apple/README.md, "To a device, through TestFlight"). So is what holds for logs and files, which are public: no
+# signed file is kept, only errors are shown, with names, addresses and ids taken out, and the key is on the disk only
+# while the app is signed and sent. testFlightInternalTestingOnly: these builds can reach nobody but the team's own
+# testers.
+name: synth-testflight
+# (a run is named after the commit it is about: the next run reads here what the last build held)
+run-name: synth-testflight ${{ github.event.workflow_run.head_sha || github.sha }}
+
+on:
+  workflow_run:
+    workflows: [synth]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time. One more may wait, and a newer one takes its place: the newer commit holds all the older one did. A run
+# with nothing to send (synth did not pass) is kept out of that line.
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    && 'synth-testflight' || format('synth-testflight-nothing-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+env:
+  BUNDLE: com.evanlusky.synth
+
+jobs:
+  gate:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      send: ${{ steps.new.outputs.send }}
+      notes: ${{ steps.new.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: new
+        name: What is new since the last build that was sent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh apple/Synth/tools/gate.sh
+
+  entry:
+    needs: gate
+    if: needs.gate.outputs.send == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: testflight
+    outputs:
+      ready: ${{ steps.ask.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - id: ask
+        name: Its ids, its entry on App Store Connect, its testers
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [ -z "$ASC_KEY_P8" ]; then
+            echo "::notice::No App Store Connect key in the environment \"testflight\": nothing is sent."; exit 0
+          fi
+          said=0; node apple/tools/asc.mjs ready "$BUNDLE" || said=$?
+          case $said in
+            0) echo "ready=yes" >> "$GITHUB_OUTPUT" ;;
+            3) echo "::notice::Nothing sent: $BUNDLE has no app entry on App Store Connect yet (apple/README.md says how the owner makes one)." ;;
+            *) exit $said ;;
+          esac
+
+  upload:
+    needs: [gate, entry]
+    if: needs.entry.outputs.ready == 'yes'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: testflight
+    outputs:
+      number: ${{ steps.number.outputs.number }}
+    steps:
+      - id: number
+        # (made here and not in "gate": a second try runs only the jobs that failed, and its build needs a number of its own)
+        run: echo "number=$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: The archive, not signed yet
+        # (unsigned on purpose, and with no secret in reach: testflight.yml says why. The export below signs it all at once)
+        env:
+          NUMBER: ${{ steps.number.outputs.number }}
+        run: |
+          brew install xcodegen > /dev/null
+          cd apple && xcodegen generate --quiet
+          log="$RUNNER_TEMP/archive.log"
+          if ! xcodebuild archive -project Afterglow.xcodeproj -scheme SynthApp -configuration Release \
+                 -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/SynthApp.xcarchive" \
+                 CURRENT_PROJECT_VERSION="$NUMBER" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+                 > "$log" 2>&1; then
+            grep -E "error:|\*\* " "$log" | head -40 || true
+            echo "::error::The synth could not be built."; exit 1
+          fi
+          sh tools/appcheck.sh "$RUNNER_TEMP/SynthApp.xcarchive/Products/Applications/SynthApp.app" "$NUMBER"
+      - name: Signed in Apple's cloud and sent
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_TEAM_ID: ${{ secrets.ASC_TEAM_ID }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/key.p8"; options="$RUNNER_TEMP/export.plist"; log="$RUNNER_TEMP/export.log"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string upload "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert teamID -string "$ASC_TEAM_ID" "$options"
+          plutil -insert testFlightInternalTestingOnly -bool true "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
+          if xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/SynthApp.xcarchive" -exportOptionsPlist "$options" \
+               -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates \
+               -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+               > "$log" 2>&1 && grep -q "EXPORT SUCCEEDED" "$log"; then
+            echo "Sent to App Store Connect."
+          else
+            echo "::error::The synth was not sent."
+            { grep -iE "error|ITMS|fail" "$log" || true; } | sort -u | head -40 \
+              | sed -E 's/(Apple Distribution|iPhone Distribution|Apple Development|iOS Team[^:]*): [^"]*/\1: (name)/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/(address)/g; s/\([A-Z0-9]{10}\)/(team)/g; s/[Tt]eam "[^"]*"/team "(name)"/g'
+            exit 1
+          fi
+
+  processed:
+    # Sent is not taken: Apple looks at a build for some minutes and may still refuse it.
+    needs: [gate, upload]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - name: Apple's answer, and what is new as the build's notes
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          NUMBER: ${{ needs.upload.outputs.number }}
+          NOTES: ${{ needs.gate.outputs.notes }}
+        run: node apple/tools/asc.mjs wait "$BUNDLE" "$NUMBER" "$NOTES"

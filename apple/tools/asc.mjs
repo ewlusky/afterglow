@@ -2,12 +2,15 @@
 // The few things of App Store Connect that TestFlight needs, over Apple's own API. Node 20 or newer, nothing to install.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-//   node apple/tools/asc.mjs ids                    register both apps' bundle ids (those that are not there yet)
+//   node apple/tools/asc.mjs ids                    register the apps' bundle ids (those that are not there yet)
 //   node apple/tools/asc.mjs apps                   which app has its entry in App Store Connect (made by hand, on the site:
 //                                                   Apple's API cannot), and its newest builds: whether testers have
 //                                                   each, and how often it was installed, opened and crashed
 //   node apple/tools/asc.mjs tester EMAIL           an internal group that gets every build, with this person in it
 //                                                   (the person must be a user of the App Store Connect team)
+//   node apple/tools/asc.mjs ready BUNDLE           can a build of this app be sent? Registers its ids (its plug-in's too),
+//                                                   looks for its entry (none: it says so and exits 3), and has the people
+//                                                   who test our other apps get every build of this one as well
 //   node apple/tools/asc.mjs wait BUNDLE NUMBER [NOTES]   wait until Apple has worked through a build; NOTES: "What to Test"
 //   node apple/tools/asc.mjs team                   the team's id, alone (for a pipe into a secret: do not print it)
 //   node apple/tools/asc.mjs feedback [FOLDER]      what testers sent from TestFlight, the newest first: screenshots with
@@ -20,7 +23,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPrivateKey, sign } from 'node:crypto';
 
-const APPS = { 'com.evanlusky.afterglow': 'AFTERGLOW', 'com.evanlusky.atelier': 'ATELIER' };
+const APPS = { 'com.evanlusky.afterglow': 'AFTERGLOW', 'com.evanlusky.atelier': 'ATELIER', 'com.evanlusky.synth': 'ATELIER Synth' };
+/** What travels inside an app has an id of its own, and no entry. (Apple takes letters, digits and spaces in a name.) */
+const INSIDE = { 'com.evanlusky.synth.AU': 'ATELIER Synth AU' };
 const GROUP = 'Every build';
 /** Apple's word for whether the team's own testers can have a build, and ours. */
 const TESTERS = { IN_BETA_TESTING: 'testers have it', READY_FOR_BETA_TESTING: 'ready for testers', PROCESSING: 'not yet with testers',
@@ -79,9 +84,33 @@ async function app(id) {
   return data.find((x) => x.attributes.bundleId === id);
 }
 
+/** The people in an app's own group, or none if it has no such group yet. */
+async function group(a) {
+  const { data } = await get(`/v1/apps/${a.id}/betaGroups`, { limit: '200' });
+  return data.find((g) => g.attributes.isInternalGroup && g.attributes.name === GROUP);
+}
+const people = async (g) => (g ? (await get(`/v1/betaGroups/${g.id}/betaTesters`, { limit: '200' })).data.map((t) => t.attributes.email?.toLowerCase()).filter(Boolean) : []);
+
+/** The app's group gets every build, and this person is in it. Says whether that is so. */
+async function enrol(a, email) {
+  const g = (await group(a)) ?? (await call('POST', '/v1/betaGroups', {
+    data: {
+      type: 'betaGroups',
+      attributes: { name: GROUP, isInternalGroup: true, hasAccessToAllBuilds: true },
+      relationships: { app: link('apps', a.id) },
+    },
+  })).data;
+  const inGroup = async () => (await people(g)).includes(email.toLowerCase());
+  // (also for a person who tests the other app already: Apple refuses to assign a known tester to an internal group,
+  // "Tester(s) cannot be assigned", but takes the same person made again)
+  if (!(await inGroup())) await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: g.id }] } } } });
+  return inGroup();
+}
+
 const commands = {
-  async ids() {
-    for (const [identifier, name] of Object.entries(APPS)) {
+  async ids(only) {
+    for (const [identifier, name] of Object.entries({ ...APPS, ...INSIDE })) {
+      if (only && identifier !== only && !identifier.startsWith(`${only}.`)) continue;
       const had = await bundle(identifier);
       if (!had) await call('POST', '/v1/bundleIds', { data: { type: 'bundleIds', attributes: { identifier, name, platform: 'IOS' } } });
       console.log(`${identifier}: ${had ? 'was registered already' : 'registered'}`);
@@ -123,22 +152,25 @@ const commands = {
     for (const id of Object.keys(APPS)) {
       const a = await app(id);
       if (!a) { console.log(`${id}: no app entry yet`); process.exitCode = 3; continue; }
-      const groups = (await get(`/v1/apps/${a.id}/betaGroups`, { limit: '200' })).data;
-      let group = groups.find((g) => g.attributes.isInternalGroup && g.attributes.name === GROUP);
-      group ??= (await call('POST', '/v1/betaGroups', {
-        data: {
-          type: 'betaGroups',
-          attributes: { name: GROUP, isInternalGroup: true, hasAccessToAllBuilds: true },
-          relationships: { app: link('apps', a.id) },
-        },
-      })).data;
-      const same = (t) => t.attributes.email?.toLowerCase() === email.toLowerCase();
-      const inGroup = async () => (await get(`/v1/betaGroups/${group.id}/betaTesters`, { limit: '200' })).data.some(same);
-      // (also for a person who tests the other app already: Apple refuses to assign a known tester to an internal group,
-      // "Tester(s) cannot be assigned", but takes the same person made again)
-      if (!(await inGroup())) await call('POST', '/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: group.id }] } } } });
-      console.log(`${id}: the group "${GROUP}" gets every build; the tester is ${(await inGroup()) ? 'in it' : 'NOT in it'}`);
+      console.log(`${id}: the group "${GROUP}" gets every build; the tester is ${(await enrol(a, email)) ? 'in it' : 'NOT in it'}`);
     }
+  },
+
+  async ready(id) {
+    if (!Object.hasOwn(APPS, id ?? '')) throw new Error('ready BUNDLE, one of ours');
+    await commands.ids(id);
+    const a = await app(id);
+    if (!a) { console.log(`${id}: no app entry yet`); process.exitCode = 3; return; }
+    console.log(`${id}: has its app entry`);
+    const testers = new Set();
+    for (const other of Object.keys(APPS)) {
+      const b = other !== id && (await app(other));
+      if (b) for (const email of await people(await group(b))) testers.add(email);
+    }
+    let joined = 0;
+    for (const email of testers) if (await enrol(a, email)) joined++;
+    console.log(`${id}: the group "${GROUP}" gets every build; ${joined} of the ${testers.size} who test our other apps in it`);
+    if (joined < testers.size || !testers.size) throw new Error('nobody, or not everybody, would get the build');
   },
 
   /**
@@ -225,7 +257,8 @@ const commands = {
 
 const [what, ...rest] = process.argv.slice(2);
 if (!Object.hasOwn(commands, what ?? '') || what === 'notes') {
-  console.error('asc.mjs ids | apps | tester EMAIL | wait BUNDLE NUMBER [NOTES] | team | feedback [FOLDER]');
+  console.error('asc.mjs ids | apps | tester EMAIL | ready BUNDLE | wait BUNDLE NUMBER [NOTES] | team | feedback [FOLDER]');
   process.exit(2);
 }
-commands[what](...rest).catch((e) => { console.error(`asc: ${e.message}`); process.exitCode = 1; });
+// (what Apple says in a refusal can name a person)
+commands[what](...rest).catch((e) => { console.error(`asc: ${e.message.replace(/[^\s"'<>(),;:]+@[^\s"'<>(),;:]+/g, '(address)')}`); process.exitCode = 1; });

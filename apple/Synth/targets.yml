@@ -1,6 +1,7 @@
 # The synth's targets (SynthApp and its plug-in SynthAU), taken into the Xcode project by apple/project.yml's "include".
 # Paths are read from apple/, as in project.yml. They share nothing with AFTERGLOW and ATELIER but the project's settings:
-# neither app's scheme builds them, .github/workflows/synth.yml tests them, and testflight.yml sends them nowhere.
+# neither app's scheme builds them, .github/workflows/synth.yml tests them, and synth-testflight.yml sends them to the
+# owner's own devices (testflight.yml sends the two apps and knows nothing of these).
 # SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
 settingGroups:
@@ -116,7 +117,9 @@ targets:
         CFBundleDisplayName: ATELIER Synth
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        # (dark from the first moment: without a colour iOS opens an app on white)
+        UILaunchScreen:
+          UIColorName: LaunchGround
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -129,6 +132,7 @@ targets:
       groups: [synth]
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.synth
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon     # (drawn by Synth/tools/icon.py)
         TARGETED_DEVICE_FAMILY: "1,2"
 
   # They run inside the app, so that its plug-in is installed beside them and can be opened as a host opens it.

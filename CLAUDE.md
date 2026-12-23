@@ -62,7 +62,8 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   (internal testers only) and seen through Apple's processing. So merge to `main` only what runs, and give a pull
   request a title in plain words: the titles since the build before are that build's notes, which the owner reads in
   TestFlight. `apple/README.md` ("To a device, through TestFlight") has the setup, and how to ask Apple what became of
-  a build and what a tester sent back (`apple/tools/asc.mjs apps`, `feedback`).
+  a build and what a tester sent back (`apple/tools/asc.mjs apps`, `feedback`). The synth goes the same way by a workflow
+  of its own, `synth-testflight.yml`, after `synth.yml`.
 - GitHub is short of Macs: a job that waits too long for one is given up ("was not acquired by Runner"), which turns a
   run red though nothing failed. `.github/workflows/again.yml` starts such jobs again, twice at most; after that,
   "Re-run failed jobs" by hand does the same. So ask for a Mac sparingly: one Mac job in a workflow, and none for what

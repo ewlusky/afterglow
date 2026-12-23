@@ -29,7 +29,7 @@ output latency iOS reports added. The counting is tested; what the numbers are o
 | `Core/trio/` | **TRIO**, an engine of our own for presets of the Cypher2 kind, measured against the original (its own README). Not in an app yet. |
 | `Core/tropic/` | **TROPIC**, the engine for presets of the Equator2 kind: Solstice (MIT) with our fixes measured against the original, C++17 under a plain C face (`tropic.h`) that takes sample sets and wavetables from GlowCore's pack reader by id (its own README). Not in an app yet. |
 | `Core/touch/` | A touch layout for every kind of sound, and tunings from Scala's files (see "Touch layouts" below). In the apps' core, not on their screens yet. |
-| `Core/synth/`, `Synth/` | **ATELIER Synth**, a synthesizer of its own beside the two apps, with a plug-in for other hosts. It shares no code with them, has its own workflow (`synth.yml`) and is not sent to TestFlight yet. [Its own README](Synth/README.md). |
+| `Core/synth/`, `Synth/` | **ATELIER Synth**, a synthesizer of its own beside the two apps, with a plug-in for other hosts. It shares no code with them, has its own workflows (`synth.yml`, and `synth-testflight.yml` to a device). [Its own README](Synth/README.md). |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowSources` (the instruments behind a port, as the screens are told of them), `GlowStage` (three seats: who sits where and plays which track, remembered by the instrument's serial; the mixer with a pan for each track, the sounds and the loops' buttons, one for each track or one for the whole stage that means whoever played last; each seat's surface on the screen as a touch layout; the engine's picture for a screen, with each loop's bar, each block's battery, and what a REC for one track did while another's loop was being laid), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. And the stage (`StageTests.swift`): who sits where, the mixer and the loops on an engine, one REC button for whoever played last, a touch layout on each seat with three fingers gliding at once, two pretend Lightpads and a LUMI each on a port of its own, and the three snapped together; it needs nothing of Apple's, so `sh apple/KitTests/linux.sh` runs it on Linux as well (with `TouchTests.swift`, `LookTests.swift` for what both apps draw and say, and `DeskTests.swift` for ATELIER's screens without a screen: that everything fits in every window, that a layout plays the notes it shows, that settings stay), and `RoliTests.swift` puts the same three behind Core MIDI. |
@@ -73,6 +73,15 @@ certificate and no registered device is needed. Setting it up, once:
 2. `node apple/tools/asc.mjs ids` registers the bundle ids; then the app entries (Apps, +, New App) by hand on App Store
    Connect, because Apple's API cannot make one; then `node apple/tools/asc.mjs tester EMAIL` makes the group that gets
    every build.
+
+**The synth** has a workflow of its own, `synth-testflight.yml`, with the same key and the same rules: a commit on `main`
+that `synth.yml` has passed is sent if something in the synth changed since the last build of it, and neither the synth nor
+the two apps ever wait for each other. Before it asks for a Mac, `asc.mjs ready com.evanlusky.synth` registers the ids of the
+app and its plug-in, looks for the app's entry, and puts the people who test the other apps into the synth's own group. While
+there is no entry the run ends there and says so. To make the entry (only the account's owner can): App Store Connect, Apps,
++, New App; platform iOS; any name that is still free (it can be changed later); the bundle id `ATELIER Synth -
+com.evanlusky.synth`; any word as SKU; full access. Then `gh workflow run synth-testflight.yml`, or the next change to the
+synth, sends the first build.
 
 What Apple knows of the builds, asked from a machine that has the key (`ASC_KEY_ID`, `ASC_ISSUER_ID` and the file's path
 in `ASC_KEY_FILE`):
