@@ -19,6 +19,22 @@ final class FaceTests: XCTestCase {
     for key in ["press", "lfo1", "env2", "amp", "macro1"] { shown(key) { $0.choose(FaceMover.all[FaceMover.place(key)]) } }
     for s in [FaceSheet.waves, .filter, .note, .space, .one("env2"), .one("lfo2"), .one("delay")] { shown(s.title) { $0.open(s) } }
     shown("the sounds") { $0.open(FaceCard.sounds) }
+    shown("a name") {
+      $0.wrote("A name as long as ever a name may be, no")
+      $0.open(FaceCard.naming)
+    }
+    // (with sounds of the person's own, whatever they are called, and one of them changed)
+    let p = FacePerson(screen, sound: sound)
+    for n in ["Bass", "A name as long as ever a name may be, no", "夜の雨が降る街角でひとり待っている", "Été", "5", "6", "7", "8"] {
+      var kept = FaceSound.all[sound].patch
+      kept.name = n
+      XCTAssertNoThrow(try p.bench.shelf.keep(kept))
+    }
+    p.scene.load(p.scene.sounds.firstIndex { $0.name.hasPrefix("A name") }!)
+    p.scene.edit.once { p.scene.edit.set(FaceTable.at("filter1.drive"), 30) }
+    look(p, "one's own at rest")
+    p.scene.open(FaceCard.sounds)
+    look(p, "one's own sounds")
     shown("a number") { $0.open(FaceCard.exact(FaceTable.at("filter1.resonance"))) }
     shown("a choice") {
       $0.open(FaceSheet.space)
@@ -332,7 +348,7 @@ final class FaceTests: XCTestCase {
     XCTAssertNil(p.scene.card)
     // written with the device's keys: "Set" takes what stands there, a tap beside the card leaves all as it was
     var field = ""
-    p.scene.type = { XCTAssertEqual($0, drive) }
+    p.scene.type = { XCTAssertEqual(p.scene.writes?.label, FaceWords.full(drive)) }
     p.scene.typed = { field }
     for (written, tapped, then) in [("6", FaceItem.button(.set), Float(6)), ("9", .head(.space), 6), ("11", .button(.start), 0)] {
       p.tap(line)
@@ -601,7 +617,7 @@ final class FaceTests: XCTestCase {
     for (name, screen) in FacePerson.screens {
       everyWay(screen, sound: 0) { p, way in
         p.scene.took((FaceLook.dots(FaceLook.ours[0]), FaceLook.dots(FaceLook.ours[5])))
-        p.scene.took(gallery: FaceLook.ours.map { FaceLook.dots($0, rings: 9) })
+        while let s = p.scene.unseenSound { p.scene.took(s, FaceLook.small(s)) }
         let keys = p.scene.layout.keys ? p.box(.keys) : nil
         if let k = keys { for i in 0..<5 { p.down(i, k.x + k.w * (0.1 + 0.2 * Double(i)), k.bottom - 10); p.move(i, k.x + k.w * (0.1 + 0.2 * Double(i)), k.y) } }
         for layer in FaceLayer.allCases {
@@ -629,6 +645,20 @@ final class FaceTests: XCTestCase {
       let sheet = FacePerson(screen, sound: 2)
       sheet.scene.open(FaceSheet.space)
       try save("\(name)_sheet", sheet)
+      // (sounds of the person's own among ours, and one that is about to be kept)
+      let own = FacePerson(screen, sound: 1)
+      for (n, i) in [("Attic Choir", 5), ("My Bass", 1), ("Rain on Tin", 0), ("Slow Weather 2", 0)] {
+        var kept = FaceSound.all[i].patch
+        (kept.name, kept.like) = (n, FaceSound.all[i].name)
+        try own.bench.shelf.keep(kept)
+      }
+      own.scene.load(1)
+      own.scene.edit.once { own.scene.edit.set(FaceTable.at("filter1.drive"), 24) }
+      own.scene.open(FaceCard.sounds)
+      while let s = own.scene.unseenSound { own.scene.took(s, FaceLook.small(s)) }
+      try save("\(name)_sounds", own)
+      own.scene.tap(.button(.keep))
+      try save("\(name)_naming", own)
     }
   }
 }

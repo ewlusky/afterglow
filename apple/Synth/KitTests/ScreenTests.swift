@@ -12,9 +12,10 @@ import SynthCore
   private var window: UIWindow!
 
   /// The screen in a window of its own, as the app and the plug-in show it, playing `sound`.
-  private func open(_ size: CGSize, sound: Int = 0, find: (() -> Void)? = nil) throws -> (unit: SynthAudioUnit, view: SynthFaceView) {
+  private func open(_ size: CGSize, sound: Int = 0, shelf: SynthShelf? = nil, find: (() -> Void)? = nil) throws -> (unit: SynthAudioUnit, view: SynthFaceView) {
     let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
     unit.patch = FaceSound.all[sound].patch
+    unit.shelf = shelf ?? SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-no-sounds"))
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     window = UIWindow(windowScene: scene)
     window.frame = CGRect(origin: .zero, size: size)
@@ -33,9 +34,9 @@ import SynthCore
     XCTAssertTrue(there(), what)
     return Date().timeIntervalSince(from)
   }
-  /// Until the sound's picture has been measured (the six of our own are worked out first).
+  /// Until the sound's picture has been measured, and after it those in the list.
   private func settle(_ view: SynthFaceView) {
-    until(60, "the sound has a picture") { !view.scene.gallery.isEmpty && view.scene.dots.contains(where: \.on) }
+    until(60, "the sound has a picture") { view.scene.unseenSound == nil && view.scene.dots.contains(where: \.on) }
     wait(0.5)
   }
   override func tearDown() async throws {
@@ -111,11 +112,34 @@ import SynthCore
     until(5, "the field goes with its card") { view.subviews.compactMap { $0 as? UITextField }.isEmpty }
   }
 
+  /// A sound is kept under a name, on the shelf that the plug-in or the app has.
+  func testASoundIsKept() throws {
+    let shelf = SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-screen-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: shelf.folder) }
+    let (unit, view) = try open(CGSize(width: 402, height: 874), sound: 3, shelf: shelf)
+    view.scene.open(FaceCard.sounds)
+    wait(0.2)
+    view.scene.tap(.button(.keep))
+    let field = try XCTUnwrap(view.subviews.compactMap { $0 as? UITextField }.first)
+    XCTAssertEqual(field.text, "\(FaceSound.all[3].name) 2")
+    field.text = "By the sea"
+    field.sendActions(for: .editingChanged)
+    XCTAssertEqual(view.scene.naming, "By the sea")
+    XCTAssertFalse(view.textFieldShouldReturn(field))
+    XCTAssertEqual(shelf.sounds.map(\.name), ["By the sea"])
+    XCTAssertEqual(unit.patchName, "By the sea")
+    XCTAssertEqual(unit.currentPreset?.name, "By the sea")
+    until(5, "the field goes with its card") { view.subviews.compactMap { $0 as? UITextField }.isEmpty }
+    view.scene.tap(.button(.undo))
+    XCTAssertEqual(shelf.sounds.count, 0)
+    XCTAssertEqual(unit.patchName, FaceSound.all[3].name)
+  }
+
   /// The screen stands still while nothing moves, and wakes when a host's note sounds.
   func testItRestsAndWakes() throws {
     let (unit, view) = try open(CGSize(width: 800, height: 560), sound: 5)
     let first = until(60, "the sound has a picture") { view.scene.dots.contains(where: \.on) }
-    let measured = until(60, "and so has every sound of ours") { !view.scene.gallery.isEmpty }, busy = view.frames
+    let measured = until(60, "and so has every sound of ours") { view.scene.unseenSound == nil }, busy = view.frames
     let rests = until(20, "it rests") { view.resting }, drawn = view.frames
     wait(2)
     XCTAssertLessThanOrEqual(view.frames - drawn, 5, "nothing moves, and it draws")
@@ -164,10 +188,17 @@ import SynthCore
       ("plugin", CGSize(width: 800, height: 560), 3, { $0.scene.open(FaceCard.sounds) }),
       ("flat", CGSize(width: 1000, height: 334), 4, { _ in })
     ]
+    let shelf = SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-shot-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: shelf.folder) }
+    for (name, from) in [("By the sea", 0), ("Night bus", 1), ("Glass for Two", 4)] {
+      var kept = FaceSound.all[from].patch
+      (kept.name, kept.like) = (name, FaceSound.all[from].name)
+      try shelf.keep(kept)
+    }
     let format = UIGraphicsImageRendererFormat()
     format.scale = 2
     for (name, size, sound, pose) in shots {
-      let (_, view) = try open(size, sound: sound, find: name == "plugin" ? nil : {})
+      let (_, view) = try open(size, sound: sound, shelf: name == "plugin" ? shelf : nil, find: name == "plugin" ? nil : {})
       if name == "ipad" { view.model.instruments = ["Pretend Keys"] }
       pose(view)
       settle(view)

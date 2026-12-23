@@ -2,7 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- What the synth and its plug-in tell Apple about privacy: they track nobody, collect nothing, and give the
      reason for each "required reason" API they call. A new call to one needs its reason here (sh apple/tools/privacy.sh
-     looks). System boot time: the screen's clock is CACurrentMediaTime (35F9.1, time between events). -->
+     looks). File timestamps: which of a person's own sounds in the app's own folder have changed (C617.1). System boot
+     time: the screen's clock is CACurrentMediaTime (35F9.1, time between events). -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>
@@ -13,6 +14,12 @@
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array><string>C617.1</string></array>
+		</dict>
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>

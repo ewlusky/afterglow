@@ -12,7 +12,7 @@ dragged, in any size a window can have. Nothing here has run on a real iPhone or
 | `../Core/synth/` | **SynthCore**, the synth in plain C: up to 16 voices, MPE, no lock, no memory asked for and no system call while it plays, and its own maths, so the same source makes the same sound to the last bit on every chip. `include/synthcore.h` is its whole face and says who may call what. |
 | `../Core/synth/synth_params.json` | The one list of parameters. `node apple/Core/synth/tools/gen_params.mjs` makes the C tables from it. |
 | `AU/` | The two C functions where Apple's audio and Apple's MIDI meet the core: all that runs on the audio thread, and on Core MIDI's. |
-| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthAudioUnit`, `SynthHost` (the app's own sound), `SynthMIDI` and `SynthHands` (the instruments that play it), and what brings the screen onto a device: `SynthView`, `SynthModel`, `SynthFaceView`, `FacePane`. |
+| `Kit/` | **SynthKit**, Swift, for the app and the plug-in alike: `SynthParam`, `SynthRoute` and `SynthEngine` (the core's table and settings), `SynthPatch` (a sound as a small JSON file), `SynthShelf` (a person's own sounds), `SynthAudioUnit`, `SynthHost` (the app's own sound), `SynthMIDI` and `SynthHands` (the instruments that play it), and what brings the screen onto a device: `SynthView`, `SynthModel`, `SynthFaceView`, `FacePane`. |
 | `Face/` | The screen itself, in Swift that imports nothing of Apple's but Foundation: where things lie, how they look, what a finger does, what the line at the top says. |
 | `Extension/`, `App/` | The plug-in, and the app that carries it. |
 | `targets.yml` | Their Xcode targets, which `../project.yml` includes. |
@@ -195,6 +195,23 @@ Off the screen the app plays on for whoever plays an instrument, with the notes 
 minutes after the last note; with no instrument it rests at once. In a host, instruments are the host's, and the plug-in has
 no button for them.
 
+## A person's own sounds
+A sound is a file, `NAME.synthpatch`, in a folder that `SynthShelf` keeps; the name of the file is the name of the sound, so
+that renaming, copying or deleting one in the Files app does what a person means by it. Beside the values and the routes it
+says at what tempo it was kept, and from which of our own sounds it was made (`like`: its colour and its key come from there).
+A file that is no sound to this version, a later one's perhaps, is left out of the list and never written over. Names that
+differ only in capitals are one name. Nothing takes a name from one of our six: the next free one is "Slow Weather 2".
+
+- On the screen: the list of sounds, "Keep this sound". A name that one of the person's own has already replaces it, and the
+  button says so before. Keeping, replacing and removing can each be taken back.
+- In a host: the six are its factory presets, by their places from 0; the person's own are its user presets (`userPresets`,
+  `saveUserPreset`, ...), numbered below 0 by their names. Both lists are the same folder as the screen's.
+- In the app: the folder is the one that the Files app shows, and a `.synthpatch` that is opened from there or from a message is
+  kept as one more, and plays. The app opens with the sound as it was left (`SynthHost`, in Application Support).
+
+The plug-in has a folder of its own: iOS lets an app and its plug-in share one only through an App Group, which has to be made on
+Apple's side first. Until then each has a list of its own, and a host's project carries whatever sound it plays.
+
 ## The screen
 
 What it is made for: to see how a sound is made and what moves in it, and to change both with a finger on the picture itself.
@@ -224,16 +241,16 @@ In the app the tempo is that of the sound that was chosen; in a host it is the h
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
   oscillators, the filter, the modulation, the effects, and `golden.txt`, a script of notes, bends, automation, settings,
   routes and tempos that every build must play to the last bit.
-- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, and the screen, on the real
-  core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
+- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, the folder of a person's own sounds, and the
+  screen, on the real core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
   nothing a finger is meant for is smaller than 28 points or lies on something else, no word is cut off, under 13 points or
   weaker than 4.5 to 1 against its ground, and every parameter can be reached. Then what each finger does, up to the MIDI
   that comes out of a chord.
 - `Synth/KitTests/` on a Mac (`xcodebuild test -scheme SynthApp`): the same script through the Audio Unit's render block
   with everything in the host's own list, a pretend instrument that comes, plays and goes through Core MIDI itself, a project
-  saved and opened again at another rate, and the plug-in found and run
-  by iOS in its own process, played and saved. `ScreenTests.swift` has the screen on a device: the letters are as wide as the
-  table says they are, the light has its shader, a number is written, VoiceOver finds a name for everything.
+  saved and opened again at another rate, a host's lists of sounds, the app opened again with the sound it was left with, and
+  the plug-in found and run by iOS in its own process, played, saved and its sounds kept. `ScreenTests.swift` has the screen on a device: the letters are as wide as the
+  table says they are, the light has its shader, a number is written, a sound is kept, VoiceOver finds a name for everything.
 - `.github/workflows/synth.yml` runs all of it. What passes on `main` goes to the owner's own devices through
   `.github/workflows/synth-testflight.yml` ([how](../README.md#to-a-device-through-testflight)), once the app has its entry
   on App Store Connect. `tools/gatetest.sh` and `tools/asctest.mjs` try what that workflow does before it asks for a Mac.
@@ -253,7 +270,6 @@ later, since each starts at "changes nothing". Pressure of a single key without 
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. A keyboard that sends on
 another channel than the first counts as a finger. The app is no instrument for other apps (it has no port of its own that
-they could play). Six sounds of our own are there to begin with; a person's own cannot be kept by name yet, and
-a host's list of presets does not show the six. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
+they could play). The app and the plug-in do not share a person's own sounds yet. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
 has not been run. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
 is saved.

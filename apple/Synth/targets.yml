@@ -124,6 +124,20 @@ targets:
         NSBluetoothAlwaysUsageDescription: Your Bluetooth MIDI instruments play ATELIER Synth.
         # (whoever plays it on an instrument may turn to another app, for the notes: Kit/SynthHost.swift says when it rests)
         UIBackgroundModes: [audio]
+        # (a person's own sounds are files: the Files app shows them, and one that is opened comes to them)
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.evanlusky.synth.patch
+            UTTypeDescription: ATELIER Synth sound
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [synthpatch]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: ATELIER Synth sound
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.evanlusky.synth.patch]
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UISupportedInterfaceOrientations~ipad:
@@ -144,7 +158,7 @@ targets:
     platform: iOS
     sources:
       - path: Synth/KitTests
-        excludes: ["*.sh"]      # (linux.sh runs PatchTests and FaceTests where there is no Mac: not a part of the bundle)
+        excludes: ["*.sh"]      # (linux.sh runs PatchTests, ShelfTests and FaceTests where there is no Mac: not a part of the bundle)
       - path: Core/synth/test/golden.txt
         buildPhase: resources
     dependencies:

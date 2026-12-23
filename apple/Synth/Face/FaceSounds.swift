@@ -1,4 +1,4 @@
-// The synth's face - six sounds of our own to begin with, each with its colour and a phrase that shows it.
+// The synth's face - six sounds of ours to begin with, each with its colour and a phrase that shows it; and a person's own.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
 import Foundation
@@ -35,6 +35,17 @@ struct FaceSound {
     if name == SynthPatch().name { return .bone }
     let h = name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
     return Ink.of[Int(h % UInt32(Ink.of.count))]
+  }
+
+  /// One that a person has kept (SynthShelf): its colour, the key its picture is measured at and its phrase are those of the
+  /// sound it was made from.
+  init(own p: SynthPatch) {
+    let like = p.like.flatMap(FaceSound.named)
+    patch = p
+    ink = like?.ink ?? FaceSound.ink(of: p.name)
+    key = like?.key ?? 60
+    bpm = p.tempo ?? like?.bpm ?? 120
+    phrase = (like ?? FaceSound.all.last!).phrase
   }
 
   private typealias Way = (from: String, to: String, depth: Float, both: Bool, by: String?)

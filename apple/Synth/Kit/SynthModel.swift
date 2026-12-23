@@ -22,6 +22,8 @@ public final class SynthModel {
   /// The instruments that play it, by name. In a host they are the host's, and nobody tells of them here.
   public internal(set) var instruments: [String] = [] { didSet { if instruments != oldValue { plugged() } } }
   var plugged: () -> Void = {}
+  /// A sound that has come from outside, by its name on the shelf: the screen loads it, so that it can be taken back.
+  var come: ((_ name: String) -> Void)?
   private let unit: SynthAudioUnit
   private var watch: Timer?
   /// How much sound had been made when somebody looked last, and how often it has been the same since while notes wait.
@@ -66,6 +68,14 @@ public final class SynthModel {
     if stalls >= 5 { unit.engine.hush() }
   }
 
+  /// Plays one of the person's own.
+  func open(_ patch: SynthPatch) {
+    if let come = come { return come(patch.name) }
+    play(patch)
+    if let t = patch.tempo { keep(tempo: t) }
+    changed()
+  }
+
   /// Every note stops, the screen's own among them.
   func hush() {
     quiet()
@@ -95,6 +105,12 @@ extension SynthModel: FaceSynth {
     unit.patch = patch
     (values, routes, name) = (unit.engine.values, unit.engine.routes, unit.patchName)
   }
+
+  func call(_ name: String) {
+    unit.call(name)
+    self.name = name
+  }
+  var shelf: SynthShelf { unit.shelf }
 
   func midi(_ bytes: [UInt8]) { unit.engine.say(SynthEngine.screen, bytes) }
 

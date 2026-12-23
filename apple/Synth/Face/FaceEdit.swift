@@ -23,8 +23,12 @@ protocol FaceSynth: AnyObject {
   func set(_ route: SynthRoute?, at place: Int)
   func play(_ patch: SynthPatch)
   func midi(_ bytes: [UInt8])
-  /// The tempo of a sound of our own, where no host has one.
+  /// The tempo of a sound of ours, where no host has one.
   func keep(tempo: Double)
+  /// It is as it was, under another name.
+  func call(_ name: String)
+  /// Where the person's own sounds are.
+  var shelf: SynthShelf { get }
 }
 
 /// One hand's changes. A step that is taken back changes only what it had changed: what a host has turned in the meantime
@@ -36,7 +40,9 @@ final class FaceEdit {
     var name: (from: String, to: String)?
     /// That of the sound. In a host it is the host's: no sound changes it, and none is noted.
     var tempo: (from: Double, to: Double)?
-    var empty: Bool { values.isEmpty && routes.isEmpty && name == nil && tempo == nil }
+    /// A sound was kept, or taken off the shelf: what stood there under that name before, and since.
+    var kept: (name: String, from: SynthPatch?, to: SynthPatch?)?
+    var empty: Bool { values.isEmpty && routes.isEmpty && name == nil && tempo == nil && kept == nil }
 
     // (from where it stood before the step, however often it changes in it)
     mutating func note(_ i: Int, from: Float, to: Float) { values[i] = (values[i]?.from ?? from, to) }
@@ -124,18 +130,37 @@ final class FaceEdit {
     changed()
   }
 
+  /// Puts a sound on the shelf, or takes one off, and leaves the synth as it is.
+  func shelve(_ name: String, _ patch: SynthPatch?) throws {
+    let was = synth.shelf.named(name)
+    try put(name, patch)
+    open?.kept = (name, was, patch)
+  }
+  private func put(_ name: String, _ patch: SynthPatch?) throws {
+    if let p = patch { try synth.shelf.keep(p) } else { try synth.shelf.remove(name) }
+  }
+  func call(_ name: String) {
+    open?.note(from: synth.name, to: name)
+    synth.call(name)
+    changed()
+  }
+
   func undo() {
     guard fingers == 0, let step = past.popLast() else { return }
     ahead.append(step)
+    if let k = step.kept { try? put(k.name, k.from) }
     apply(step.values.mapValues { $0.from }, step.routes.mapValues { $0.from }, step.name?.from, step.tempo?.from)
   }
   func redo() {
     guard fingers == 0, let step = ahead.popLast() else { return }
     past.append(step)
+    if let k = step.kept { try? put(k.name, k.to) }
     apply(step.values.mapValues { $0.to }, step.routes.mapValues { $0.to }, step.name?.to, step.tempo?.to)
   }
   private func apply(_ values: [Int: Float], _ routes: [Int: SynthRoute?], _ name: String?, _ tempo: Double?) {
-    if let name = name {                             // (another sound: all of it at once)
+    if let name = name, values.isEmpty, routes.isEmpty {
+      synth.call(name)
+    } else if let name = name {                      // (another sound: all of it at once)
       var p = SynthPatch(name: name, values: synth.values, routes: synth.routes)
       for (i, v) in values { p.values[i] = v }
       for (i, r) in routes { p.routes[i] = r }

@@ -5,7 +5,7 @@
 import XCTest
 import AVFoundation
 import CoreAudioKit
-import SynthKit
+@testable import SynthKit
 
 final class PluginTests: XCTestCase {
   func testAHostOpensThePlugin() throws {
@@ -66,6 +66,24 @@ final class PluginTests: XCTestCase {
     state[key] = patch.data()
     unit.fullState = state
     XCTAssertEqual(try SynthPatch(data: try XCTUnwrap(unit.fullState?[key] as? Data)), patch)
+
+    // its sounds in the host's own list: ours, and those that a person keeps from there
+    XCTAssertEqual(unit.factoryPresets?.map(\.name), FaceSound.all.map(\.name))
+    func plays(_ name: String) { wait(for: [expectation(for: NSPredicate { _, _ in (unit.fullState?[key] as? Data).flatMap { try? SynthPatch(data: $0) }?.name == name }, evaluatedWith: nil)], timeout: 30) }
+    unit.currentPreset = unit.factoryPresets?[1]
+    plays("Copper Bass")
+    XCTAssertTrue(unit.supportsUserPresets)
+    let kept = AUAudioUnitPreset()
+    (kept.name, kept.number) = ("From a host", -1)
+    try unit.saveUserPreset(kept)
+    let there = try XCTUnwrap(unit.userPresets.first { $0.name == "From a host" }, "\(unit.userPresets.map(\.name))")
+    XCTAssertLessThan(there.number, 0)
+    unit.currentPreset = unit.factoryPresets?[0]
+    plays("Slow Weather")
+    unit.currentPreset = there
+    plays("From a host")
+    try unit.deleteUserPreset(there)
+    XCTAssertFalse(unit.userPresets.contains { $0.name == "From a host" })
 
     // its screen
     let shown = expectation(description: "the plug-in's screen")

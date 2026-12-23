@@ -373,6 +373,48 @@ final class UnitTests: XCTestCase {
     XCTAssertGreaterThan(rig.loudest(4096), 0.01, "and plays again")
   }
 
+  /// A host's own list of sounds: ours by their places, the person's below 0.
+  func testAHostsListOfSounds() throws {
+    let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    unit.shelf = SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-host-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: unit.shelf.folder) }
+    XCTAssertEqual(unit.factoryPresets?.map(\.number), Array(FaceSound.all.indices))
+    XCTAssertNil(unit.currentPreset, "the sound of a new synth is in no list")
+    unit.currentPreset = unit.factoryPresets?[3]
+    XCTAssertEqual(unit.patch.values, FaceSound.all[3].patch.values)
+    XCTAssertEqual(unit.currentPreset?.number, 3)
+
+    unit.parameterTree?.parameter(withAddress: 201)?.value = 0.25
+    let wanted = AUAudioUnitPreset()
+    (wanted.name, wanted.number) = ("Mine/1", -1)
+    try unit.saveUserPreset(wanted)
+    let mine = try XCTUnwrap(unit.userPresets.first)
+    XCTAssertEqual(mine.name, "Mine-1")
+    XCTAssertEqual(unit.currentPreset?.number, mine.number)
+    let kept = unit.patch
+    unit.currentPreset = unit.factoryPresets?[0]
+    XCTAssertNotEqual(unit.patch, kept)
+    unit.currentPreset = mine
+    XCTAssertEqual(unit.patch.values, kept.values)
+    // the way a host may do it: it asks for the state, and sets that
+    let other = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    other.fullState = try unit.presetState(for: mine)
+    XCTAssertEqual(other.patch.values, kept.values)
+    XCTAssertEqual(other.patchName, "Mine-1")
+
+    let told = expectation(description: "the host hears that the list has changed")
+    told.assertForOverFulfill = false
+    let watch = (unit as AUAudioUnit).observe(\.userPresets) { _, _ in told.fulfill() }
+    defer { watch.invalidate() }
+    wanted.name = FaceSound.all[0].name
+    try unit.saveUserPreset(wanted)
+    wait(for: [told], timeout: 10)
+    XCTAssertEqual(unit.userPresets.map(\.name), ["Mine-1", "Slow Weather 2"], "none of ours gives way")
+    try unit.deleteUserPreset(mine)
+    XCTAssertEqual(unit.userPresets.map(\.name), ["Slow Weather 2"])
+    XCTAssertThrowsError(try unit.presetState(for: mine))
+  }
+
   func testAFormatOnlyBetweenRenders() throws {
     let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
     let other = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2))
@@ -386,7 +428,9 @@ final class UnitTests: XCTestCase {
   /// The app's own way: the session, an AVAudioEngine, the screen's model. (A machine with no way out for sound says so
   /// in `trouble`; the synth and its screen are there all the same.)
   func testTheAppOpensItsSynth() throws {
-    let host = SynthHost()
+    let left = FileManager.default.temporaryDirectory.appendingPathComponent("synth-left-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: left) }
+    let host = SynthHost(left: left)
     host.start()
     let open = expectation(for: NSPredicate { _, _ in host.model != nil }, evaluatedWith: nil)
     wait(for: [open], timeout: 30)
@@ -398,6 +442,17 @@ final class UnitTests: XCTestCase {
     XCTAssertFalse(host.awake)
     host.front()
     XCTAssertEqual(host.trouble, trouble)
+    // it opens with the sound that was left, and at its tempo
+    var patch = FaceSound.all[2].patch
+    patch.name = "Left like this"
+    host.unit?.patch = patch
+    host.model?.keep(tempo: 77)
     host.leave()
+    let next = SynthHost(left: left)
+    next.start()
+    wait(for: [expectation(for: NSPredicate { _, _ in next.model != nil }, evaluatedWith: nil)], timeout: 30)
+    XCTAssertEqual(next.unit?.patch, patch)
+    XCTAssertEqual(next.model?.tempo, 77)
+    next.leave()
   }
 }

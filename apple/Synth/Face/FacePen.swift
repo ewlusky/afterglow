@@ -102,9 +102,19 @@ enum FaceFont {
     let w = widths[weight.rawValue]
     return s.unicodeScalars.reduce(0.0) { sum, c in
       let i = Int(c.value) - 32
-      let one = w.indices.contains(i) ? w[i] : c == "’" ? 270 : c == "→" ? 870 : 560
+      // (letters that the font does not have, in a name somebody has given: the system's own, about as wide as this)
+      let one = w.indices.contains(i) ? w[i] : c == "’" ? 270 : c == "→" ? 870 : c == "…" ? 770 : c.value < 0x2E80 ? 640 : c.value < 0x1F000 ? 1000 : 1300
       return sum + Double(one)
     } * size / 1000
+  }
+
+  /// A name somebody else has given, which may be longer than there is room for.
+  static func cut(_ s: String, _ size: Double, _ weight: FaceText.Weight, in room: Double) -> String {
+    guard width(s, size, weight) > room else { return s }
+    var short = s
+    while !short.isEmpty, width(short + "…", size, weight) > room { short.removeLast() }
+    while short.last == " " { short.removeLast() }
+    return short + "…"
   }
 
   /// A sentence in lines that fit so much room.

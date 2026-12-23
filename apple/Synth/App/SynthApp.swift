@@ -32,6 +32,7 @@ struct SynthApp: App {
         // (the tests run inside the app: there it starts nothing, they make their own)
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { host.start() }
       }
+      .onOpenURL { host.open($0) }
       .onChange(of: host.awake) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
       .onChange(of: phase) { _, now in
         if now == .active { host.front() }

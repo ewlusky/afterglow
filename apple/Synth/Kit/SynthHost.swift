@@ -25,8 +25,15 @@ public final class SynthHost: ObservableObject {
   /// Off the screen; and there it has been put to rest.
   private var away = false, resting = false
   private var watching: [NSObjectProtocol] = []
+  /// The sound as it was left, for the next time the app opens; and as it was written last.
+  private let left: URL
+  private var wrote: SynthPatch?
+  /// One that was opened with the app before there was a synth to play it.
+  private var wanted: SynthPatch?
 
-  public init() {}
+  public init(left: URL? = nil) {
+    self.left = left ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("left.\(SynthShelf.ending)")
+  }
 
   deinit {
     watch?.invalidate()
@@ -60,9 +67,29 @@ public final class SynthHost: ObservableObject {
 
   /// Off the screen.
   public func leave() {
+    write()
     away = true
     look()
     if !awake || model?.instruments.isEmpty ?? true { rest() }
+  }
+
+  /// A sound that a person has opened with the app, in Files or from a message: it goes to their own, and plays.
+  public func open(_ file: URL) {
+    guard let patch = SynthShelf.own.take(file) else {
+      let words = "\(file.lastPathComponent) is not a sound for this synth."
+      trouble = words
+      return DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.trouble == words { self?.trouble = "" } }
+    }
+    if let model = model { model.open(patch) } else { wanted = patch }
+  }
+
+  private func write() {
+    guard var now = unit?.patch, let model = model else { return }
+    now.tempo = model.tempo
+    guard now != wrote else { return }
+    wrote = now
+    try? FileManager.default.createDirectory(at: left.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? now.data().write(to: left, options: .atomic)
   }
 
   /// Plays on if it had stopped, unless it rests.
@@ -97,6 +124,7 @@ public final class SynthHost: ObservableObject {
 
   /// Has anybody played?
   private func look() {
+    write()
     guard let now = unit?.engine.stats else { return }
     if now.notes != heard.notes || now.voices > 0 { heard = (now.notes, Date()) }
     let lately = Date().timeIntervalSince(heard.at) < 600
@@ -111,8 +139,9 @@ public final class SynthHost: ObservableObject {
   }
 
   private func build() {
-    // (the first time: the first sound of our own)
-    let patch = unit?.patch ?? FaceSound.all[0].patch, tempo = model?.tempo ?? FaceSound.all[0].bpm
+    // (the first time: the sound as it was left, or the first of ours)
+    let was = (try? Data(contentsOf: left)).flatMap { try? SynthPatch(data: $0) }
+    let patch = unit?.patch ?? was ?? FaceSound.all[0].patch, tempo = model?.tempo ?? was?.tempo ?? FaceSound.all[0].bpm
     midi = nil
     engine = AVAudioEngine()
     unit = nil
@@ -128,7 +157,10 @@ public final class SynthHost: ObservableObject {
         self.engine.attach(node)
         self.engine.connect(node, to: self.engine.mainMixerNode, format: SynthAudioUnit.format)
         self.unit = unit
-        self.model = SynthModel(unit: unit)
+        let model = SynthModel(unit: unit)
+        if let sound = self.wanted { model.open(sound) }
+        self.wanted = nil
+        self.model = model
         self.play()
       }
     }

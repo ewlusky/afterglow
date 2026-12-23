@@ -48,8 +48,11 @@ extension FaceScene {
     case .button(.name):
       var size: Double = layout.shape == .low ? 19 : screen.w > 680 ? 24 : 21
       // (on the narrowest iPhone a long name is written smaller)
-      while size > 15, FaceFont.width(edit.synth.name, size, .bold) > box.w - 12 { size -= 1 }
-      pen.write(edit.synth.name, size, .bold, Ink.cream, in: box.inset(6, 0))
+      let name = edit.synth.name, room = box.w - (changed ? 24 : 12)
+      while size > 15, FaceFont.width(name, size, .bold) > room { size -= 1 }
+      pen.write(FaceFont.cut(name, size, .bold, in: room), size, .bold, Ink.cream, in: box.inset(6, 0))
+      // (a dot beside it: it is not as it was kept)
+      if changed { pen.dot(6 + min(FaceFont.width(name, size, .bold), room) + 9, box.h / 2, 3, k.high) }
     case .button(.undo): symbol("arrow.uturn.backward", 19, Ink.cream, &pen, there: edit.canUndo)
     case .button(.redo): symbol("arrow.uturn.forward", 19, Ink.cream, &pen, there: edit.canRedo)
     case .button(.find): symbol("pianokeys", 19, instruments.isEmpty ? Ink.cream : k.high, &pen)
@@ -348,10 +351,13 @@ extension FaceScene {
     case .ground: pen.fill(corner: 18, Ink.cream)
     case .offer(let i):
       if case .sounds = self.card {
-        let s = FaceSound.all[i], on = s.name == edit.synth.name, r = (box.h - 46) / 2
-        if on || pressed(t.item) { pen.fill(corner: 14, Ink.table) }
-        if gallery.indices.contains(i) { PictureLight.draw(gallery[i], in: &pen.list, x: box.midX, y: box.y + 12 + r, radius: r, ink: s.ink) }
-        pen.write(s.name, 14, .semibold, Ink.cream, .middle, in: FaceBox(box.x, box.bottom - 28, box.w, 20))
+        let s = sounds[i], r = (box.h - 46) / 2
+        if i == number || pressed(t.item) { pen.fill(corner: 14, Ink.table) }
+        let y = box.y + 12 + r, size: Double = FaceFont.width(s.name, 14, .semibold) > box.w - 6 ? 13 : 14
+        // (only as far as the list goes)
+        let seen = (gallery[s.name]?.dots ?? []).filter { t.clip.holds(box.midX, y + $0.y * r) }
+        PictureLight.draw(seen, in: &pen.list, x: box.midX, y: y, radius: r, ink: s.ink)
+        pen.write(FaceFont.cut(s.name, size, .semibold, in: box.w - 6), size, .semibold, Ink.cream, .middle, in: FaceBox(box.x, box.bottom - 28, box.w, 20))
         return
       }
       let on: Bool, name: String
@@ -364,7 +370,10 @@ extension FaceScene {
       }
       if on { pen.fill(corner: 12, Ink.cream) } else if pressed(t.item) { pen.fill(corner: 12, Ink.edge) }
       pen.write(name, FaceFont.width(name, 15, .semibold) > box.w - 28 ? 13 : 15, .semibold, on ? dark : Ink.cream, in: box.inset(14, 0))
+    case .word(.yours): pen.write("Yours", 15, .bold, Ink.cream)
+    case .word(.ours): pen.write("Made for it", 15, .bold, Ink.cream)
     case .word(let w):
+      if self.card == .naming { pen.write("Keep this sound as", 14, .bold, dark) }
       guard case .exact(let i) = self.card else { return }
       let p = FaceTable.params[i]
       switch w {
@@ -373,12 +382,16 @@ extension FaceScene {
       default: pen.write(p.unit, 14, .semibold, dark)
       }
     case .field:
-      pen.fill(FaceBox(box.x, box.bottom - 2, box.w + 36, 2), dark)
-      if case .exact(let i) = self.card, !typing { pen.write(written(i), 20, .semibold, dark) }
+      pen.fill(FaceBox(box.x, box.bottom - 2, box.w + (self.card == .naming ? 0 : 36), 2), dark)
+      if let w = writes, !typing { pen.write(FaceFont.cut(w.text, 20, .semibold, in: box.w), 20, .semibold, dark) }
+    case .button(.keep):
+      pen.fill(corner: 12, pressed(t.item) ? .white : Ink.cream)
+      pen.write("Keep this sound", 14, .semibold, dark, .middle)
+    case .button(.remove): button("Remove", Ink.table, &pen, pressed: pressed(t.item))
     case .button(let b):
       let strong = b == .set
       pen.fill(corner: 12, strong ? dark : Ink.cream.mix(dark, pressed(t.item) ? 0.2 : 0.09))
-      pen.write([.less: "−", .greater: "+", .start: "Start value", .set: "Set"][b] ?? "", b == .less || b == .greater ? 19 : 14, .semibold, strong ? Ink.cream : dark, .middle)
+      pen.write([.less: "−", .greater: "+", .start: "Start value", .set: self.card != .naming ? "Set" : replaces ? "Replace" : "Keep"][b] ?? "", b == .less || b == .greater ? 19 : 14, .semibold, strong ? Ink.cream : dark, .middle)
     default: break
     }
   }

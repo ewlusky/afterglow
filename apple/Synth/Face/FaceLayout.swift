@@ -9,10 +9,10 @@
 
 import Foundation
 
-enum FaceButton: Hashable { case before, name, after, undo, redo, find, done, more, show, hold, down, up, close, less, greater, start, set }
+enum FaceButton: Hashable { case before, name, after, undo, redo, find, done, more, show, hold, down, up, close, less, greater, start, set, keep, remove }
 
 enum FaceWord: Hashable {
-  case line, side, routes, follows, title, heading(String), help(Int), label(Int), exact, range, unit
+  case line, side, routes, follows, title, heading(String), help(Int), label(Int), exact, range, unit, yours, ours
 }
 
 enum FaceItem: Hashable {
@@ -44,10 +44,10 @@ enum FaceItem: Hashable {
 }
 
 /// What can be scrolled.
-enum FaceRoll: Hashable { case flow, stage(FaceStage), movers, sheet, routes }
+enum FaceRoll: Hashable { case flow, stage(FaceStage), movers, sheet, routes, sounds }
 
 /// What lies over everything.
-enum FaceCard: Equatable { case sounds, choices(Int), by(Int), exact(Int) }
+enum FaceCard: Equatable { case sounds, naming, choices(Int), by(Int), exact(Int) }
 
 struct FaceThing: Equatable {
   let item: FaceItem
@@ -77,6 +77,12 @@ struct FacePose {
   /// The places of the routes in the list.
   var routes: [Int] = []
   var name = ""
+  /// It is not as it was kept, or as it was made.
+  var changed = false
+  /// How many of the sounds in the list are the person's own, and how many are ours. The one that plays is one of the first.
+  var yours = 0
+  var ours = FaceSound.all.count
+  var own = false
   /// There is a button for instruments.
   var finds = false
   var rolled: [FaceRoll: Double] = [:]
@@ -249,7 +255,7 @@ struct FaceLayout {
   /// The sound's name, and one before and one after it. While a mover is chosen on a small screen, the name alone.
   private mutating func who(_ box: FaceBox, _ size: Double) {
     let arrows = shape == .whole || pose.mover == nil
-    let most = box.w - (arrows ? 88 : 0), named = min(most, FaceFont.width(pose.name, size, .bold) + 14)
+    let most = box.w - (arrows ? 88 : 0), named = min(most, FaceFont.width(pose.name, size, .bold) + 14 + (pose.changed ? 12 : 0))
     let y = box.midY - 22
     if arrows { add(.button(.before), FaceBox(box.x, y, 44, 44)) }
     add(.button(.name), FaceBox(box.x + (arrows ? 44 : 0), y, named, 44))
@@ -549,12 +555,39 @@ struct FaceLayout {
     }
     switch card {
     case .sounds:
-      let n = FaceSound.all.count, small = shape == .low, narrow = shape == .tall && all.w < 440
-      let across = small ? 6 : narrow ? 2 : 3, one = small ? 104 : narrow ? (all.w - 24 - 6) / 2 : 132, tall = small ? 112.0 : 142
-      let down = (n + across - 1) / across
-      let at = inside(s.left + 16, under, one * Double(across) + 6 * Double(across - 1) + 24, tall * Double(down) + 6 * Double(down - 1) + 24)
+      let small = shape == .low, narrow = shape == .tall && all.w < 440
+      let across = small ? 6 : narrow ? 2 : pose.yours > 6 && all.w > 720 ? 5 : 3, one = small ? 104 : narrow ? (all.w - 24 - 6) / 2 : 132, tall = small ? 112.0 : 142
+      let yours = pose.yours, title = yours > 0 ? 30.0 : 0
+      func rows(_ n: Int) -> Double { Double((n + across - 1) / across) * (tall + 6) }
+      let long = (yours > 0 ? title + rows(yours) + title : 0) + rows(pose.ours) - 6, room = all.bottom - under
+      let at = inside(s.left + 16, under, one * Double(across) + 6 * Double(across - 1) + 24, min(12 + 44 + 8 + long + 12, room > 300 ? room : all.h))
       add(.ground(.card), at)
-      for i in 0..<n { add(.offer(i), FaceBox(at.x + 12 + Double(i % across) * (one + 6), at.y + 12 + Double(i / across) * (tall + 6), one, tall)) }
+      let head = FaceBox(at.x + 12, at.y + 12, at.w - 24, 44), keep = FaceFont.width("Keep this sound", 14, .semibold) + 32
+      add(.button(.keep), FaceBox(head.x, head.y, keep, 44))
+      if pose.own { add(.button(.remove), FaceBox(head.right - 90, head.y, 90, 44)) }
+      rolling(.sounds, FaceBox(head.x, head.bottom + 8, head.w, at.bottom - 12 - head.bottom - 8), across: false) { me, b in
+        var y = b.y
+        func tiles(_ range: Range<Int>) {
+          for (n, i) in range.enumerated() { me.add(.offer(i), FaceBox(b.x + Double(n % across) * (one + 6), y + Double(n / across) * (tall + 6), one, tall)) }
+          y += rows(range.count)
+        }
+        if yours > 0 {
+          me.add(.word(.yours), FaceBox(b.x + 4, y, b.w - 8, title - 4))
+          y += title
+          tiles(0..<yours)
+          me.add(.word(.ours), FaceBox(b.x + 4, y, b.w - 8, title - 4))
+          y += title
+        }
+        tiles(yours..<yours + me.pose.ours)
+        return y - 6 - b.y
+      }
+    case .naming:
+      let w = min(all.w, 452), at = inside(s.w / 2 - w / 2, under + 4, w, 106)
+      add(.ground(.exact), at)
+      let r = at.inset(12, 10).rows([26, 44], gap: 8), parts = r[1].columns([-1, 104], gap: 10)
+      add(.word(.exact), FaceBox(r[0].x + 4, r[0].y, r[0].w - 8, 26))
+      add(.field, FaceBox(parts[0].x + 4, parts[0].y, parts[0].w - 4, 44))
+      add(.button(.set), parts[1])
     case .choices(let i): offers(FaceTable.params[i].choices, by: box(.opens(i)))
     case .by(let place): offers(FaceLayout.partners(pose.mover).map { $0.map { "as much as \(FaceWords.short($0))" } ?? "always" }, by: box(.by(place)))
     case .exact:

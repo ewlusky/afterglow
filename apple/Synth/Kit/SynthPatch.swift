@@ -11,6 +11,9 @@
 // A route is what it says: a finger's press takes the cutoff up to 2.5 octaves higher. "from_sides" is 1 for a source read
 // from 0 to 1, 2 for one read from -1 to 1; "by" and "by_sides" name a second source that the first is multiplied with. A
 // route that names something this version does not know is passed over as a whole: half of it would be another sound.
+//
+// A sound that a person has kept may say two things more: "tempo", in beats a minute, for where no host has one, and "like",
+// the sound of ours it was made from, whose colour and whose phrase it goes on having.
 
 import Foundation
 
@@ -30,6 +33,8 @@ public struct SynthPatch: Equatable {
   public var values: [Float]
   /// In their places, `SynthRoute.places` of them; nil where there is none. The order does not matter to the sound.
   public var routes: [SynthRoute?]
+  public var tempo: Double?
+  public var like: String?
 
   /// The sound a new synth has.
   public init(name: String = "Init", values: [Float] = SynthParam.all.map { $0.start },
@@ -50,6 +55,8 @@ public struct SynthPatch: Equatable {
       default: return p.start
       }
     }
+    if case .number(let t)? = file.tempo, t >= 10, t <= 1000 { tempo = Double(t) }
+    if case .choice(let l)? = file.like { like = l }
     routes = SynthRoute.none
     for r in file.routes?.list ?? [] {
       guard let from = r.from.flatMap(SynthSource.named), let to = r.to.flatMap(SynthTarget.named), let depth = r.depth,
@@ -70,7 +77,7 @@ public struct SynthPatch: Equatable {
     coder.outputFormatting = [.prettyPrinted, .sortedKeys]
     // (numbers and names: there is nothing in it that could not be written)
     return try! coder.encode(File(format: SynthPatch.format, version: SynthPatch.version, name: name, params: params,
-                                  routes: ways.isEmpty ? nil : Routes(list: ways)))
+                                  routes: ways.isEmpty ? nil : Routes(list: ways), tempo: tempo.map { .number(Float($0)) }, like: like.map { .choice($0) }))
   }
 
   private struct File: Codable {
@@ -79,6 +86,7 @@ public struct SynthPatch: Equatable {
     let name: String
     let params: [String: Value]
     let routes: Routes?                              // (not written where there are none, nor in files from before them)
+    let tempo, like: Value?
   }
 
   /// Whatever stands there, reading it never fails: one route that is spoiled does not cost a person the patch.

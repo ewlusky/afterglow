@@ -24,7 +24,11 @@ extension FaceScene {
       return t.map { let d = edit.depth(m.source, $0); return d == 0 ? "not moved by \(m.name)" : "moved by \($0.text(Float(d)))" } ?? "\(m.name) cannot move this"
     }
     switch item {
-    case .ground, .field, .word(.exact), .word(.range), .word(.unit), .word(.help), .word(.label): return nil
+    case .ground, .word(.exact), .word(.range), .word(.unit), .word(.help), .word(.label): return nil
+    // (while it is written in, the device's own field is what is read out)
+    case .field: return card == .naming && !typing ? Spoken(name: "Its name", value: naming, hint: "Tap to write it") : nil
+    case .word(.yours): return Spoken(name: "Yours", still: true)
+    case .word(.ours): return Spoken(name: "Made for it", still: true)
     case .word(.line): return Spoken(name: words, still: true)
     case .word(.side): return Spoken(name: mover?.name ?? "The sound", still: true)
     case .word(.title): return Spoken(name: sheet?.title ?? "", still: true)
@@ -59,7 +63,7 @@ extension FaceScene {
     case .by(let place): return Spoken(name: "How much of it", value: edit.routes[place]?.by.map { "as much as \(FaceMover.of($0).name)" } ?? "always")
     case .offer(let i):
       switch card {
-      case .sounds: return Spoken(name: FaceSound.all[i].name, on: FaceSound.all[i].name == edit.synth.name)
+      case .sounds: return Spoken(name: sounds[i].name, on: i == number)
       case .choices(let p): return Spoken(name: FaceTable.params[p].choices[i], on: Int(edit.values[p]) == i)
       case .by(let place):
         let who = FaceLayout.partners(mover)[i]
@@ -74,7 +78,7 @@ extension FaceScene {
     let n = edit.synth.name
     switch b {
     case .before: return Spoken(name: "The sound before")
-    case .name: return Spoken(name: n, hint: "Opens the list of sounds")
+    case .name: return Spoken(name: n, value: changed ? "changed" : "", hint: "Opens the list of sounds")
     case .after: return Spoken(name: "The next sound")
     case .undo: return Spoken(name: "Undo")
     case .redo: return Spoken(name: "Redo")
@@ -89,7 +93,9 @@ extension FaceScene {
     case .less: return Spoken(name: "A little less")
     case .greater: return Spoken(name: "A little more")
     case .start: return Spoken(name: "Start value")
-    case .set: return Spoken(name: "Set")
+    case .set: return Spoken(name: card != .naming ? "Set" : replaces ? "Replace the one of that name" : "Keep")
+    case .keep: return Spoken(name: "Keep this sound", hint: "Asks for a name")
+    case .remove: return Spoken(name: "Remove \(n) from the list")
     }
   }
 

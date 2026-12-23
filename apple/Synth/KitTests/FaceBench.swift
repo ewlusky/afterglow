@@ -35,6 +35,10 @@ final class FaceBench: FaceSynth {
     XCTAssertTrue(engine.say(SynthEngine.screen, bytes))
   }
   func keep(tempo: Double) { self.tempo = tempo }
+  func call(_ name: String) { self.name = name }
+  /// A folder of its own, empty to begin with, that goes with it.
+  let shelf = SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-shelf-\(UUID().uuidString)"))
+  deinit { try? FileManager.default.removeItem(at: shelf.folder) }
   func forget() {
     told = []
     sent = []
