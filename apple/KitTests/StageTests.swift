@@ -728,6 +728,13 @@ final class StageTests: XCTestCase {
     stage.queue(track: 1, slot: 0)
     p = look(frames: 480)
     XCTAssertNil(p.strips[1].slots.queued, "nor after a set was asked for")
+    stage.queue(track: 1, slot: 0, again: false)
+    stage.queue(track: 1, slot: 0, again: false)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips[1].slots.queued, 0, "asked for plainly, however often, it stays asked for")
+    stage.queue(track: 1, slot: 0)
+    p = look(frames: 480)
+    XCTAssertNil(p.strips[1].slots.queued, "(and a tap calls it off)")
     p = look(frames: 48_000)              // 4.56
     XCTAssertEqual(p.strips[1].slots.at, 3, "past the bar line the keys are where they were")
     XCTAssertEqual(p.strips[1].loop.state, .playing)
