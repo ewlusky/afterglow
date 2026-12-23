@@ -609,7 +609,12 @@ void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
         for (int i = 0; i < 16; i++) { uint32_t c = br_get(&r, 7); s[i] = (char)(c >= 32u && c < 127u ? c : '?'); }
         s[16] = 0;
         const int idx = (int)br_get(&r, 7), batt = (int)br_get(&r, 5), chg = (int)br_get(&r, 1);
-        if (k->state != GLOW_KEYS_ASKING || lumi) continue;
+        if (k->state != GLOW_KEYS_ASKING) {            /* linked: the same keyboard, told again (a cable asks every
+                                                         half a minute, as ROLI's host does), says how full it is now */
+          if (k->index >= 0 && !memcmp(s, k->serial, sizeof s)) { k->battery = batt; k->charging = chg; }
+          continue;
+        }
+        if (lumi) continue;
         if (!any) memcpy(k->serial, s, sizeof s);     /* (what answered, if it is no LUMI) */
         any = 1;
         if (s[0] == 'L' && s[1] == 'K' && s[2] == 'B') {

@@ -149,7 +149,10 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   block. So every port with one of ROLI's names is asked what is on it (their topology: each block's serial says what
   it is, and the number its messages carry), and the Lightpad and the LUMI there are each driven by their own number.
   Until a port has told, its name decides: "lightpad" in it, or "lumi" or "piano m". What is there is asked again twice
-  a minute, and a block taken off lets its notes go.
+  a minute, and a block taken off lets its notes go. Each answer also says how full every block's battery is and
+  whether it charges, so those are never more than half a minute old (`glow_block`, and the LUMI's driver for its own:
+  `GLOW_KEYS_BATTERY`); ROLI's protocol has no other word for the battery, and ROLI's own host keeps it true the same
+  way. ROLI's host calls a battery low under a fifth and high from 0.88 of full.
 - **A Lightpad that goes silent** with our grid on it (it started anew, its link stalled) for six seconds is set up
   again, as soon as it is heard.
 

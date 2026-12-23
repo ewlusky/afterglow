@@ -85,6 +85,7 @@ typedef struct {
   struct { int id; int32_t v; } sets[2048]; int sets_n;
   int asks, packets, pings, topos;
   int index;                           /* the number its messages carry */
+  int drained;                         /* how much of its battery is gone (it tells 20 of 31 less this) */
   int finger;                          /* a finger is on it (0x10 .. 0x15, the kind of ROLI's word of it; 0: none): that
                                           word comes first in every packet it sends but its list of blocks */
   char bad[256];
@@ -141,7 +142,7 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
       p->topos++;
       wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, 1, 7); wput(&w, 0, 8);
       for (const char *c = "LPMTESTPAD000001"; *c; c++) wput(&w, (uint32_t)*c, 7);
-      wput(&w, (uint32_t)p->index, 7); wput(&w, 20, 5); wput(&w, 0, 1); dev_end(&p->out, p->index, &w);
+      wput(&w, (uint32_t)p->index, 7); wput(&w, (uint32_t)(20 - p->drained), 5); wput(&w, 0, 1); dev_end(&p->out, p->index, &w);
     }
     else fp_bad(p, cmd == 5 ? "its program saved as its default" : "a command it must never get");
   } else if (type == 0x10) {                        /* a setting */
@@ -196,6 +197,8 @@ typedef struct {
   int index; char serial[17]; const char *version;
   int32_t cfg[256]; uint8_t has[256];
   int silent, no_sync, no_end, no_ask, clamp_bend, with_pad_first;
+  int drained;                         /* how much of its battery is gone (it tells 31 less this, and with any gone that
+                                          it is off its charger) */
   int long_sync, no_touch, fixed_touch; /* its sync tells all it has; it has no switches for its modes' bend and pressure; it has them and will not change one */
   int finger;                          /* a key is held (0x10 .. 0x15, the kind of ROLI's word of a finger, or 0x20: one of
                                           its own buttons is; 0: none): that comes first in every packet it sends but its
@@ -274,7 +277,7 @@ static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
       k->topos++;
       wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, k->with_pad_first ? 2 : 1, 7); wput(&w, 0, 8);
       if (k->with_pad_first) fk_device(&w, "LPMTESTPAD000001", k->index + 1, 20, 0);
-      fk_device(&w, k->serial, k->index, 31, 1);
+      fk_device(&w, k->serial, k->index, 31 - k->drained, !k->drained);
       wput(&w, 0x06, 7); wput(&w, (uint32_t)k->index, 7); wput(&w, (uint32_t)strlen(k->version), 7);
       for (const char *c = k->version; *c; c++) wput(&w, (uint32_t)*c, 7);
       dev_end(&k->out, k->index, &w);
@@ -357,8 +360,8 @@ static void fc_topology(fchain *c, uint32_t now)
   const int np = c->pad != 0, nk = c->keys != 0, ns = c->seaboard != 0, nd = np + nk + ns;
   wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, (uint32_t)nd, 7); wput(&w, (uint32_t)(nd ? nd - 1 : 0), 8);
   for (int i = 0; i < 2; i++) {
-    if (nk && i == !c->keys_first) fk_device(&w, c->keys->serial, c->keys->index, 31, 1);
-    if (np && i == c->keys_first) fk_device(&w, "LPMTESTPAD000001", c->pad->index, 20, 0);
+    if (nk && i == !c->keys_first) fk_device(&w, c->keys->serial, c->keys->index, 31 - c->keys->drained, !c->keys->drained);
+    if (np && i == c->keys_first) fk_device(&w, "LPMTESTPAD000001", c->pad->index, 20 - c->pad->drained, 0);
   }
   if (ns) fk_device(&w, "SBBTESTSEAB00001", 9, 12, 0);
   for (int i = 1; i < nd; i++) wput(&w, 0x123456u, 24);

@@ -714,6 +714,16 @@ static void test_cable(void)
     fp_let_go(r.pad); memset(r.pad->mem, 0, sizeof r.pad->mem); a.f.pad = r.pad; r.pad->index = 12; fc_topology(&a.f, r.now); crun(&r, one, 1, 9000);
     OK(pad_lit(&a) && same(&r) && keys_lit(&a) && r.keys->sets_n == before && !a.f.wrong, "and snapped on again, with another number: the grid is on it again, nothing written to the LUMI"); }
   { const int asked = a.f.asked; crun(&r, one, 1, 61000); OK(a.f.asked - asked == 2 && pad_lit(&a), "a minute on, what is there was asked twice"); }
+  /* how full each block is, through a long session: what it tells when asked again is what the app reads */
+  { glow_keys *kb = glow_cable_keys(a.c); glow_block k; int pad_now = -1;
+    const int full = kb && glow_keys_info(kb, GLOW_KEYS_BATTERY) == 31 && glow_keys_info(kb, GLOW_KEYS_CHARGING) == 1;
+    const int sets = r.keys->sets_n, syncs = r.keys->syncs, packets = r.pad->packets, changes = r.changes;
+    r.keys->drained = 9; r.pad->drained = 6; crun(&r, one, 1, 31000);
+    for (int i = 0; glow_cable_block(a.c, i, &k); i++) if (k.kind == GLOW_BLOCK_LIGHTPAD) pad_now = k.battery;
+    OK(full && glow_keys_info(kb, GLOW_KEYS_BATTERY) == 22 && glow_keys_info(kb, GLOW_KEYS_CHARGING) == 0 && pad_now == 14 && r.changes > changes,
+       "half a minute on, played down and off the charger: the app is told, and reads each block's battery as it is now (the LUMI's %d of 31, the pad's %d)", glow_keys_info(kb, GLOW_KEYS_BATTERY), pad_now);
+    OK(pad_lit(&a) && keys_lit(&a) && same(&r) && r.keys->sets_n == sets && r.keys->syncs == syncs && r.pad->packets == packets && !r.keys->bad[0] && !r.pad->bad[0],
+       "and nothing else moved for it: no setting written, nothing read or loaded again"); }
   glow_cable_detach(a.c, r.now);
   OK(!glow_cable_pad(a.c) && !glow_cable_keys(a.c) && glow_cable_blocks(a.c) == 0, "unplugged: nothing there");
   cable_close(&a); rig_close(&r);
