@@ -10,7 +10,7 @@ import SynthKit
 
 @objc(SynthViewController)
 public final class SynthViewController: AUViewController, AUAudioUnitFactory {
-  private var unit: AUAudioUnit?                     // (main thread)
+  private var unit: SynthAudioUnit?                  // (main thread)
   private var shown = false
 
   public nonisolated func createAudioUnit(with componentDescription: AudioComponentDescription) throws -> AUAudioUnit {

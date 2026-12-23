@@ -1,0 +1,160 @@
+// The synth's face - its words: a plain sentence for everything that can be turned, and who can move what.
+// SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+
+import Foundation
+
+/// The core's table with what a screen asks of it.
+enum FaceTable {
+  static let params = SynthParam.all
+  private static let places = Dictionary(uniqueKeysWithValues: SynthParam.all.map { ($0.key, $0.index) })
+  static func at(_ key: String) -> Int { places[key]! }
+
+  /// What a mover moves when a parameter is dragged; nil: nothing can.
+  static let target: [SynthTarget?] = params.map { p in SynthTarget.named(p.key) }
+  static let targets = Dictionary(uniqueKeysWithValues: SynthTarget.all.map { ($0.key, $0) })
+  static func groups(_ key: String) -> [SynthParam] { params.filter { $0.groupKey == key } }
+}
+
+/// Something that can move the sound, in the order of the row on the screen.
+struct FaceMover {
+  let source: SynthSource
+  let name: String
+  let about: String
+  /// Dragged onto something, it goes both ways from where that stands.
+  let bothWays: Bool
+  /// Turned by hand: a macro's parameter, or the wheel.
+  let macro: Int?
+  var key: String { source.key }
+  var isWheel: Bool { key == "wheel" }
+  var turns: Bool { isWheel || macro != nil }
+  var isLFO: Bool { key.hasPrefix("lfo") }
+
+  static let all: [FaceMover] = [
+    make("strike", "Strike", "How hard a finger lands"),
+    make("press", "Press", "How hard it leans on the note"),
+    make("slide", "Slide", "Up and down on the key"),
+    make("bend", "Bend", "Sideways", both: true),
+    make("lift", "Lift", "How fast it lets go"),
+    make("env2", "Envelope 2", "A curve that runs once for each note"),
+    make("lfo1", "LFO 1", "Goes back and forth", both: true),
+    make("lfo2", "LFO 2", "Goes back and forth", both: true),
+    make("amp", "Loudness", "As loud as the note is"),
+    make("macro1", "Macro 1", "Turn it, or let your host turn it"),
+    make("macro2", "Macro 2", "Turn it, or let your host turn it"),
+    make("macro3", "Macro 3", "Turn it, or let your host turn it"),
+    make("macro4", "Macro 4", "Turn it, or let your host turn it"),
+    make("key", "Key", "Low keys and high keys", both: true),
+    make("dice", "Dice", "Another throw for every note", both: true),
+    make("wheel", "Wheel", "The mod wheel")
+  ]
+  /// The last one of each kind: a little room after it.
+  static let ends: Set<Int> = [4, 8, 12]
+  static func of(_ source: SynthSource) -> FaceMover { all.first { $0.source == source }! }
+  static func place(_ key: String) -> Int { all.firstIndex { $0.key == key }! }
+
+  private static func make(_ key: String, _ name: String, _ about: String, both: Bool = false) -> FaceMover {
+    FaceMover(source: SynthSource.named(key)!, name: name, about: about, bothWays: both,
+              macro: key.hasPrefix("macro") ? FaceTable.at("macro.m" + key.suffix(1)) : nil)
+  }
+}
+
+enum FaceWords {
+  /// One plain sentence for a parameter.
+  static func help(_ i: Int) -> String {
+    let p = FaceTable.params[i]
+    if let said = whole[p.key] { return said }
+    if p.groupKey.hasPrefix("osc"), let said = wave[p.ownKey] { return said }
+    if p.groupKey.hasPrefix("lfo"), let said = lfo[p.ownKey] { return said }
+    return p.groupKey == "macro" ? "Turns all that this macro moves." : ""
+  }
+
+  private static let wave = [
+    "shape": "The wave itself: from soft to buzzing.", "semis": "Higher or lower, in semitones.",
+    "fine": "A hair out of tune. Two waves apart make it wide.", "width": "How narrow the pulse is. Narrow is thin and nasal.",
+    "level": "How much of it you hear."
+  ]
+  private static let lfo = [
+    "shape": "The way it moves.", "rate": "How fast it moves.", "phase": "Where in its way it begins.",
+    "fade": "How long it takes to set in.", "start": "Begins with each note, or runs on by itself."
+  ]
+  private static let whole = [
+    "master.volume": "How loud the whole synth is.", "master.balance": "The whole synth, left or right.",
+    "play.voices": "How many notes may sound at once. One: a new note takes over.",
+    "play.bend_note": "How far a finger bends its own note at the end of its way.",
+    "play.bend_all": "How far the bend wheel takes all notes.", "play.strike_curve": "How a hard strike turns into a loud one.",
+    "amp.strike": "How much louder a hard strike is.", "amp.attack": "How long a note takes to get loud.",
+    "amp.decay": "How long it takes to settle.", "amp.sustain": "Where it settles while you hold it.",
+    "amp.release": "How long it fades when you let go.",
+    "sub.level": "A deep tone an octave below.", "noise.level": "Breath and hiss.",
+    "filter1.type": "What the filter lets through.", "filter1.cutoff": "Lower is darker, higher is brighter.",
+    "filter1.resonance": "How much it sings at the cutoff.", "filter1.drive": "Pushes the filter until it growls.",
+    "filter1.keys": "High notes open the filter further.",
+    "env2.attack": "How long it takes to rise.", "env2.decay": "How long it takes to settle.",
+    "env2.sustain": "Where it settles while you hold.", "env2.release": "How long it falls when you let go.",
+    "chorus.mix": "Makes one note sound like several.", "chorus.rate": "How fast the copies drift.",
+    "chorus.detune": "How far out of tune they go.", "chorus.voices": "How many copies on each side.",
+    "chorus.low_cut": "Keeps the deep tones still.",
+    "delay.mix": "How loud the echoes are.", "delay.note": "How far apart the echoes are, in the time of the song.",
+    "delay.time": "How far apart they are when they run free.", "delay.feedback": "How many echoes come. At 100 they never end.",
+    "delay.way": "Straight, or from ear to ear.", "delay.low_cut": "Each echo loses some of its lows.",
+    "delay.high_cut": "Each echo gets darker.",
+    "reverb.mix": "How much room you hear.", "reverb.decay": "How long the room rings.",
+    "reverb.size": "How large the room is, in metres.", "reverb.before": "A breath of silence before the room answers.",
+    "reverb.damp": "Lower: heavy curtains. Higher: bare stone.", "reverb.low_cut": "Keeps the room from booming.",
+    "reverb.motion": "The room drifts, so that nothing in it rings."
+  ]
+
+  /// A parameter's name where no heading stands over it: "Oscillator 2, level".
+  static func full(_ i: Int) -> String {
+    let p = FaceTable.params[i]
+    return ["master", "play", "amp", "filter1", "macro"].contains(p.groupKey) ? p.name : "\(p.group), \(p.name.lowercased())"
+  }
+
+  private static let whose = [
+    "voice": "the note’s", "osc1": "the first wave’s", "osc2": "the second wave’s", "sub": "the sub’s", "noise": "the noise’s",
+    "filter1": "the filter’s", "lfo1": "LFO 1’s", "lfo2": "LFO 2’s", "chorus": "the chorus’s", "delay": "the delay’s",
+    "reverb": "the reverb’s"
+  ]
+  /// What a mover moves, in the middle of a sentence: "the filter’s cutoff".
+  static func what(_ t: SynthTarget) -> String {
+    let group = String(t.key[..<(t.key.firstIndex(of: ".") ?? t.key.endIndex)])
+    return "\(whose[group] ?? "the") \(t.name.lowercased())"
+  }
+  /// The same in a list: "Filter cutoff".
+  static func short(_ t: SynthTarget) -> String {
+    switch t.group {
+    case "Voice": return t.name
+    case let g: return "\(g.replacingOccurrences(of: "Oscillator ", with: "Osc ").replacingOccurrences(of: "Filter 1", with: "Filter")) \(t.name.lowercased())"
+    }
+  }
+  static func short(_ m: FaceMover) -> String { m.name.replacingOccurrences(of: "Envelope", with: "Env") }
+}
+
+/// The five parts of the sound, from left to right as it is made.
+enum FaceStage: Int, CaseIterable {
+  case sound, waves, filter, note, space
+  var tab: String { ["Sound", "Waves", "Filter", "Note", "Space"][rawValue] }
+  var title: String { ["The sound", "Waves", "Filter", "Each note", "Space"][rawValue] }
+  /// What its "More" opens.
+  var sheet: FaceSheet? { [nil, .waves, .filter, .note, .space][rawValue] }
+}
+
+/// Everything a part has, with its numbers.
+struct FaceSheet: Equatable {
+  let title: String
+  let groups: [String]
+
+  static let waves = FaceSheet(title: "Waves", groups: ["osc1", "osc2", "sub", "noise"])
+  static let filter = FaceSheet(title: "Filter", groups: ["filter1"])
+  static let note = FaceSheet(title: "Each note", groups: ["amp", "master", "play"])
+  static let space = FaceSheet(title: "Space", groups: ["chorus", "delay", "reverb"])
+  static func one(_ group: String) -> FaceSheet { FaceSheet(title: FaceTable.groups(group)[0].group, groups: [group]) }
+
+  /// The picture that a sheet of one part has beside it.
+  var picture: FacePicture? { groups.count == 1 ? FacePicture(rawValue: groups[0]) : nil }
+}
+
+/// A picture that can be dragged. Its name is its group's.
+enum FacePicture: String, CaseIterable {
+  case osc1, osc2, filter1, amp, env2, chorus, delay, reverb
+}

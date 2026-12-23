@@ -1057,7 +1057,7 @@ double synth_tail(const synth *s)
 void synth_stats_read(synth *s, synth_stats *out)
 {
   *out = (synth_stats){ atomic_load(&s->s_frames), atomic_load(&s->s_notes), atomic_load(&s->s_cut), atomic_load(&s->s_voices),
-                        atomic_exchange(&s->s_peak, 0) };
+                        atomic_exchange(&s->s_peak, 0), atomic_load(&s->bpm) };
 }
 
 /* ---- opening ------------------------------------------------------------------------------------------------------- */

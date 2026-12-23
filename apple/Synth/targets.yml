@@ -22,6 +22,7 @@ targets:
       - path: Core/synth/synth.c
       - path: Core/synth/synth_params.c
       - path: Core/synth/synth_fx.c
+      - path: Core/synth/synth_picture.c
       - path: Synth/AU/synth_au.m
     settings:
       groups: [synth]
@@ -34,12 +35,21 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
 
-  # Swift's face on it: parameters, patches, the Audio Unit, the proof screen. The app and the plug-in share it.
+  # Swift's side of it: parameters, patches, the Audio Unit, the screen. The app and the plug-in share it. Its colours, its
+  # light and its letters are those of the two apps (Look/), a few files of them, taken as they are.
   SynthKit:
     type: framework
     platform: iOS
     sources:
       - path: Synth/Kit
+      - path: Synth/Face
+      - path: Look/Ink.swift
+      - path: Look/Shapes.swift
+      - path: Look/SoundPicture.swift
+      - path: Look/LightSurface.swift
+      - path: Look/Fonts
+        includes: ["*.ttf"]
+        buildPhase: resources
     dependencies:
       - target: SynthCore
         link: true
@@ -58,6 +68,7 @@ targets:
     platform: iOS
     sources:
       - path: Synth/Extension
+      - path: Look/Light.metal      # (LightSurface looks for its shader in the app's own bundle, or the plug-in's)
       - path: Synth/App/PrivacyInfo.xcprivacy
     dependencies:
       - target: SynthKit
@@ -95,6 +106,7 @@ targets:
     platform: iOS
     sources:
       - path: Synth/App
+      - path: Look/Light.metal
     dependencies:
       - target: SynthKit
       - target: SynthAU
@@ -125,7 +137,7 @@ targets:
     platform: iOS
     sources:
       - path: Synth/KitTests
-        excludes: ["*.sh"]      # (linux.sh runs PatchTests where there is no Mac: not a part of the bundle)
+        excludes: ["*.sh"]      # (linux.sh runs PatchTests and FaceTests where there is no Mac: not a part of the bundle)
       - path: Core/synth/test/golden.txt
         buildPhase: resources
     dependencies:

@@ -1,0 +1,43 @@
+/* synth_picture.h - what a sound looks like: a synth of its own plays one note where nobody hears it, and its loudness is
+ * read in 24 bands at 48 moments, for the left ear and the right.
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+ *
+ * The law is that of GlowCore's pictures (apple/Core/include/glow_picture.h), so that a sound of the synth stands beside
+ * the other instruments' in the same handwriting: apple/Look/SoundPicture.swift draws both. For a screen, never for the
+ * audio thread: it asks for memory, uses the maths library, and takes a good part of a second. */
+#ifndef SYNTH_PICTURE_H
+#define SYNTH_PICTURE_H
+#include "synthcore.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+#if defined(__clang__)
+#pragma clang assume_nonnull begin
+#endif
+
+#define SYNTH_PICTURE_BANDS 24         /* 55 Hz to 13 kHz */
+#define SYNTH_PICTURE_TIMES 48         /* the first 2.6 seconds, closer together at the start: 2.6 * (place ^ 1.8) */
+#define SYNTH_PICTURE_SIZE (2 * SYNTH_PICTURE_BANDS * SYNTH_PICTURE_TIMES)
+
+/* the finger that plays it: held for 1.4 s; press, slide and bend are reached half a second after the strike */
+typedef struct synth_hand {
+  int32_t key;
+  float strike, press, slide, lift, wheel;                    /* 0..1; a slide rests at 0.5 */
+  float bend;                                                 /* semitones, 48 at most */
+} synth_hand;
+
+/* Plays a patch (SYNTH_PARAMS values, SYNTH_ROUTES routes) and reads it: loudness in dB, [(ear * 24 + band) * 48 + moment],
+   ear 0 the left one. -> 1, or 0 with no memory */
+int synth_picture(const float *values, const synth_route *routes, const synth_hand *hand, float *db);
+/* The same as ink, 0 to a little over 1. Its strength is taken from `against`: itself, or the picture it will be held
+   against (the same sound, touched otherwise), so that what is stronger looks stronger. */
+void synth_picture_ink(const float *db, const float *against, float *ink);
+
+#if defined(__clang__)
+#pragma clang assume_nonnull end
+#endif
+#ifdef __cplusplus
+}
+#endif
+#endif

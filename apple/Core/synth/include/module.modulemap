@@ -1,6 +1,7 @@
-// SynthCore for Swift: the whole public face is synthcore.h and the parameters' numbers.
+// SynthCore for Swift: the synth (synthcore.h), the parameters' numbers, and what a sound looks like (synth_picture.h).
 module SynthCore {
   header "synthcore.h"
   header "synth_params.h"
+  header "synth_picture.h"
   export *
 }

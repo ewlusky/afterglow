@@ -1,0 +1,201 @@
+// The synth's face - a hand on a patch: values and routes changed, taken back, done again; and how far a mover takes a
+// setting.
+// SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+
+import Foundation
+
+/// Where in a movement a value is set. A host that records wants to know when a finger comes and when it goes.
+enum FaceTouch { case touched, moved, letGo }
+
+/// The synth behind the screen: on a device the Audio Unit (Kit/SynthView.swift), in a test the engine itself.
+protocol FaceSynth: AnyObject {
+  var name: String { get }
+  var values: [Float] { get }
+  var routes: [SynthRoute?] { get }
+  /// Beats a minute, the host's.
+  var tempo: Double { get }
+  /// How many notes sound now, and how many were ever struck, whoever plays them.
+  var voices: Int { get }
+  var struck: UInt64 { get }
+  func set(_ p: SynthParam, _ value: Float, _ touch: FaceTouch)
+  func set(_ route: SynthRoute?, at place: Int)
+  func play(_ patch: SynthPatch)
+  func midi(_ bytes: [UInt8])
+  /// The tempo of a sound of our own, where no host has one.
+  func keep(tempo: Double)
+}
+
+/// One hand's changes. A step that is taken back changes only what it had changed: what a host has turned in the meantime
+/// stays where the host has it.
+final class FaceEdit {
+  struct Step {
+    var values: [Int: (from: Float, to: Float)] = [:]
+    var routes: [Int: (from: SynthRoute?, to: SynthRoute?)] = [:]
+    var name: (from: String, to: String)?
+    /// That of the sound. In a host it is the host's: no sound changes it, and none is noted.
+    var tempo: (from: Double, to: Double)?
+    var empty: Bool { values.isEmpty && routes.isEmpty && name == nil && tempo == nil }
+
+    // (from where it stood before the step, however often it changes in it)
+    mutating func note(_ i: Int, from: Float, to: Float) { values[i] = (values[i]?.from ?? from, to) }
+    mutating func note(_ i: Int, from: SynthRoute?, to: SynthRoute?) { routes[i] = (routes[i].map { $0.from } ?? from, to) }
+    mutating func note(from: String, to: String) { name = (name?.from ?? from, to) }
+    mutating func note(tempo from: Double, to: Double) { tempo = (tempo?.from ?? from, to) }
+  }
+
+  let synth: FaceSynth
+  /// Anything changed.
+  var changed: () -> Void = {}
+  private var past: [Step] = []
+  private var ahead: [Step] = []
+  private var open: Step?
+  private var fingers = 0
+  private var touched: Set<Int> = []
+
+  init(_ synth: FaceSynth) { self.synth = synth }
+
+  var canUndo: Bool { !past.isEmpty }
+  var canRedo: Bool { !ahead.isEmpty }
+  var values: [Float] { synth.values }
+  var routes: [SynthRoute?] { synth.routes }
+  subscript(_ key: String) -> Double { Double(synth.values[FaceTable.at(key)]) }
+  func choice(_ key: String) -> String { let i = FaceTable.at(key); return FaceTable.params[i].choices[Int(synth.values[i])] }
+
+  /// What several fingers do at once is one step: from the first that comes to the last that goes.
+  func begin() {
+    fingers += 1
+    if open == nil { open = Step() }
+  }
+  func end() {
+    fingers = max(0, fingers - 1)
+    guard fingers == 0, var step = open else { return }
+    open = nil
+    for i in touched { synth.set(FaceTable.params[i], synth.values[i], .letGo) }
+    touched = []
+    step.values = step.values.filter { $0.value.from != $0.value.to }
+    step.routes = step.routes.filter { $0.value.from != $0.value.to }
+    if step.name.map({ $0.from == $0.to }) == true { step.name = nil }
+    if step.tempo.map({ $0.from == $0.to }) == true { step.tempo = nil }
+    guard !step.empty else { return }
+    past.append(step)
+    if past.count > 200 { past.removeFirst() }
+    ahead = []
+    changed()
+  }
+  /// One step by itself.
+  func once(_ what: () -> Void) {
+    begin()
+    what()
+    end()
+  }
+
+  func set(_ i: Int, _ value: Float) {
+    let p = FaceTable.params[i], v = p.fit(value), was = synth.values[i]
+    guard v != was else { return }
+    if touched.insert(i).inserted { synth.set(p, was, .touched) }
+    synth.set(p, v, .moved)
+    open?.note(i, from: was, to: v)
+    if open == nil { letGo() }
+    changed()
+  }
+  private func letGo() {
+    for i in touched { synth.set(FaceTable.params[i], synth.values[i], .letGo) }
+    touched = []
+  }
+
+  func set(_ route: SynthRoute?, at place: Int) {
+    let was = synth.routes[place]
+    guard was != route else { return }
+    synth.set(route, at: place)
+    open?.note(place, from: was, to: synth.routes[place])
+    changed()
+  }
+
+  func load(_ patch: SynthPatch, tempo: Double) {
+    let v = synth.values, r = synth.routes, n = synth.name, t = synth.tempo
+    synth.play(patch)
+    synth.keep(tempo: tempo)
+    for i in v.indices { open?.note(i, from: v[i], to: synth.values[i]) }
+    for i in r.indices { open?.note(i, from: r[i], to: synth.routes[i]) }
+    open?.note(from: n, to: patch.name)
+    open?.note(tempo: t, to: synth.tempo)
+    changed()
+  }
+
+  func undo() {
+    guard fingers == 0, let step = past.popLast() else { return }
+    ahead.append(step)
+    apply(step.values.mapValues { $0.from }, step.routes.mapValues { $0.from }, step.name?.from, step.tempo?.from)
+  }
+  func redo() {
+    guard fingers == 0, let step = ahead.popLast() else { return }
+    past.append(step)
+    apply(step.values.mapValues { $0.to }, step.routes.mapValues { $0.to }, step.name?.to, step.tempo?.to)
+  }
+  private func apply(_ values: [Int: Float], _ routes: [Int: SynthRoute?], _ name: String?, _ tempo: Double?) {
+    if let name = name {                             // (another sound: all of it at once)
+      var p = SynthPatch(name: name, values: synth.values, routes: synth.routes)
+      for (i, v) in values { p.values[i] = v }
+      for (i, r) in routes { p.routes[i] = r }
+      synth.play(p)
+    } else {
+      for (i, v) in values {
+        let p = FaceTable.params[i]
+        synth.set(p, synth.values[i], .touched)
+        synth.set(p, v, .moved)
+        synth.set(p, v, .letGo)
+      }
+      for (i, r) in routes { synth.set(r, at: i) }
+    }
+    if let t = tempo { synth.keep(tempo: t) }
+    changed()
+  }
+
+  // MARK: what a mover does to a setting
+
+  func place(_ from: SynthSource, _ to: SynthTarget) -> Int? { synth.routes.firstIndex { $0?.from == from && $0?.to == to } }
+  func depth(_ from: SynthSource, _ to: SynthTarget) -> Double { place(from, to).map { Double(synth.routes[$0]!.depth) } ?? 0 }
+  func all(to: SynthTarget) -> [SynthRoute] { synth.routes.compactMap { $0?.to == to ? $0 : nil } }
+
+  /// False: every place is taken.
+  @discardableResult func setDepth(_ mover: FaceMover, _ to: SynthTarget, _ depth: Double) -> Bool {
+    let d = Float(bounded(depth, -Double(to.most), Double(to.most)))
+    if let i = place(mover.source, to) {
+      var r = synth.routes[i]!
+      r.depth = d
+      set(r, at: i)
+      return true
+    }
+    guard d != 0 else { return true }
+    guard let free = synth.routes.firstIndex(of: nil) else { return false }
+    set(SynthRoute(mover.source, bothWays: mover.bothWays, to: to, depth: d), at: free)
+    return true
+  }
+  /// A route that moves nothing is none.
+  func tidy(_ mover: FaceMover) {
+    for (i, r) in synth.routes.enumerated() where r?.from == mover.source && r?.depth == 0 { set(nil, at: i) }
+  }
+
+  /// A level as it is heard: 0 to 1 for the decibels, and back.
+  static func share(_ db: Double) -> Double { db <= -60 ? 0 : pow(10, db / 20) }
+  static func level(_ share: Double) -> Double { share <= 0.001 ? -60 : 20 * log10(share) }
+
+  /// Where a setting stands once a depth is added to it (the core's own law), and the depth that would bring it there.
+  func moved(_ i: Int, _ to: SynthTarget, by d: Double) -> Double {
+    let v = Double(values[i])
+    if to.unit == "oct" { return v * exp2(d) }
+    return to.unit == "%" && FaceTable.params[i].unit == "dB" ? FaceEdit.level(bounded(FaceEdit.share(v) + d / 100)) : v + d
+  }
+  func depth(_ i: Int, _ to: SynthTarget, reaching v: Double) -> Double {
+    let a = Double(values[i])
+    if to.unit == "oct" { return log2(v / a) }
+    return to.unit == "%" && FaceTable.params[i].unit == "dB" ? 100 * (FaceEdit.share(v) - FaceEdit.share(a)) : v - a
+  }
+  /// Where a line's knob would stand then, 0 to 1.
+  func knob(_ i: Int, _ to: SynthTarget, by d: Double) -> Double {
+    let p = FaceTable.params[i]
+    return Double(p.knob(p.fit(Float(moved(i, to, by: d)))))
+  }
+  func knob(_ i: Int) -> Double { Double(FaceTable.params[i].knob(values[i])) }
+  func text(_ i: Int) -> String { FaceTable.params[i].text(values[i]) }
+}
