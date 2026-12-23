@@ -335,6 +335,66 @@ int main(int argc, char **argv)
         }
     }
 
+    /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
+       of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
+       that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */
+    {
+        const char *chorus = "fx chorus/dry  wet 0.5.equatorpreset";
+        const char *mix_from = "id=\"Effect 1 Chorus Dry / Wet\" value=\"0.5\"";
+        const char *mix_to[3] = {"id=\"Effect 1 Chorus Dry / Wet\" value=\"0.0\"", mix_from,
+                                 "id=\"Effect 1 Chorus Dry / Wet\" value=\"1.0\""};
+        float *at[3][2] = {{NULL, NULL}, {NULL, NULL}, {NULL, NULL}};
+        for (int m = 0; m < 3; ++m) {
+            t = open_changed(laws, chorus, mix_from, mix_to[m], 48000, NULL, why);
+            CHECK(t != NULL, "the made-up chorus opens at mix %s (%s)", m == 0 ? "0" : m == 1 ? "0.5" : "1", t ? "" : why);
+            if (!t) break;
+            tropic_bend(t, 0, 2, 8192);
+            tropic_cc(t, 0, 2, 74, 64);
+            tropic_note_on(t, 0, 2, 48, 127);
+            tropic_press(t, 480, 2, 64);
+            n = play(t, 48000, 1.0, 256, &at[m][0], &at[m][1]);
+            tropic_close(t);
+        }
+        if (at[0][0] && at[1][0] && at[2][0]) {
+            double rest = 0, whole = 0;
+            for (int c = 0; c < 2; ++c)
+                for (long i = 12000; i < n; ++i) {
+                    const double d = at[1][c][i] - (0.621729 * at[0][c][i] + 0.610870 * at[2][c][i]);
+                    rest += d * d; whole += (double) at[1][c][i] * at[1][c][i];
+                }
+            const double db = rest > 0 && whole > 0 ? 10 * log10(rest / whole) : (whole > 0 ? -300 : 0);
+            CHECK(whole > 0 && db < -90, "the chorus at mix 0.5 is its table's mix of the dry and the wet sound (rest at %.1f dB)", db);
+        }
+        for (int m = 0; m < 3; ++m) { free(at[m][0]); free(at[m][1]); }
+
+        const char *moved = "fx moved/press on the chorus mix.equatorpreset";
+        float *pressed[2][2] = {{NULL, NULL}, {NULL, NULL}};
+        for (int s = 0; s < 2; ++s) {
+            t = s == 0 ? open_made(laws, moved, 48000, NULL, why)
+                       : open_changed(laws, moved, mix_to[0], mix_to[2], 48000, NULL, why);
+            CHECK(t != NULL, "the made-up chorus moved by a press opens%s (%s)", s ? " at mix 1" : "", t ? "" : why);
+            if (!t) break;
+            tropic_bend(t, 0, 2, 8192);
+            tropic_cc(t, 0, 2, 74, 64);
+            tropic_note_on(t, 0, 2, 48, 127);
+            tropic_press(t, 0, 2, 0);
+            tropic_press(t, 24000, 2, 127);
+            n = play(t, 48000, 2.0, 256, &pressed[s][0], &pressed[s][1]);
+            tropic_close(t);
+        }
+        if (pressed[0][0] && pressed[1][0]) {
+            double rest = 0, whole = 0;
+            for (int c = 0; c < 2; ++c)
+                for (long i = 72000; i < n; ++i) {
+                    const double d = pressed[0][c][i] - pressed[1][c][i];
+                    rest += d * d; whole += (double) pressed[1][c][i] * pressed[1][c][i];
+                }
+            const double db = rest > 0 && whole > 0 ? 10 * log10(rest / whole) : (whole > 0 ? -300 : 0);
+            CHECK(whole > 0 && db < -60, "a chorus at mix 0 runs on: pressed up to mix 1 it plays as one at 1 all along (%.1f dB apart)", db);
+        }
+        for (int s = 0; s < 2; ++s) { free(pressed[s][0]); free(pressed[s][1]); }
+    }
+
     /* a sampler: the host hands over a made-up set by its id */
     t = open_made(laws, "sampler/key 66.equatorpreset", 44100, NULL, why);
     CHECK(t == NULL && strstr(why, "a11ce000-0000-4000-8000-000000000003") != NULL, "a set the host does not hand over is refused, by its id (%s)", why);
