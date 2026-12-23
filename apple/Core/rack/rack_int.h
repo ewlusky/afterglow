@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
 #define RK_PI 3.14159265358979323846
 #define RK_BLOCK 16            /* controls are worked out once for this many frames */
@@ -54,6 +55,7 @@ typedef struct {
 struct rk_place {
   rack *rk; const rk_fx *fx;
   double rate, bpm, beat;     /* beat: where the song stands at the head of the block being worked */
+  long host;                  /* frames since the host's buffers were counted from, at the head of that block */
   int jumped, song_gen;       /* jumped: the song was set (rack_song, rack_reset) since this place last worked; waves that
                                  run on the song's clock take their place from beat then, and count on by themselves */
   float nat[RK_MAXCTL];        /* each control as the file has it, natural */
@@ -111,6 +113,8 @@ enum { BQ_LP, BQ_HP, BQ_BP, BQ_NOTCH, BQ_PEAK, BQ_LOSHELF, BQ_HISHELF, BQ_AP, BQ
 void rk_diode_tables(void);
 double rk_diode(double u);
 double rk_pow2(double x);
+double rk_pow2_32(double x);   /* the same in 32-bit numbers, each step rounding down */
+float rk_qroot(float x);       /* the original's quick square root (one Newton step on a guess) */
 void rk_bq_set(rk_bq *c, int kind, double hz, double q, double db, double rate);
 static inline void rk_bq_flat(rk_bq *c) { c->b0 = 1; c->b1 = c->b2 = c->a1 = c->a2 = 0; }
 double rk_bq_gain(const rk_bq *c, double hz, double rate);        /* what it does to a sine of hz, as a factor */
@@ -174,6 +178,27 @@ static inline double rk_dl_lag(const rk_dl *d, double back) {
   int i = (int)back; double f = back - i;
   double xm = rk_dl_at(d, i - 1), x0 = rk_dl_at(d, i), x1 = rk_dl_at(d, i + 1), x2 = rk_dl_at(d, i + 2);
   return -f * (f - 1) * (f - 2) / 6 * xm + (f + 1) * (f - 1) * (f - 2) / 2 * x0 - (f + 1) * f * (f - 2) / 2 * x1 + (f + 1) * f * (f - 1) / 6 * x2;
+}
+
+/* knee(v): v held to -2..2, then v - v^3 / 4 + |v| v^3 / 16 (1 at 2 and flat there): the original's soft clip */
+static inline double rk_knee(double v) { double v3; if (v > 2) v = 2; else if (v < -2) v = -2; v3 = v * v * v; return v - v3 / 4 + fabs(v) * v3 / 16; }
+/* the original's random counter (cypher2-q9): a draw of -1..1, then the counter steps; RK_DRAW_SEED where it starts */
+#define RK_DRAW_SEED 4277009102u
+static inline double rk_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194304.0 - 1.0; *x = *x * 196314163u + 907633515u; return d; }
+
+/* the original's blocks of work: at most `block` frames (64 at 88.2 kHz), cut at each tick of the song (96 a beat) and
+ * at each of the host's buffers (512 frames of 44.1 kHz in the lab, counted as rack_host_buffers says). `at` counts
+ * frames from the effect's making, i is the frame of this run (the song stands at p->beat at i = 0). Gives where the
+ * block that starts at `at` ends. Not cut at notes, which the rack does not hear (the code reader: barely heard). */
+static inline long rk_block_end(const rk_place *p, long at, int i, int block) {
+  long e = at + block, hb; double k = p->rate / 44100.0;
+  if (p->bpm > 0) {
+    double T = 44100.0 * 60.0 / (p->bpm * 96.0), sf = p->beat * 60.0 / p->bpm * p->rate + i, h = sf / k;   /* song frames */
+    double tick = k * floor((floor(h / T + 1e-9) + 1) * T); long dt = (long)lround(tick - sf);
+    if (dt > 0 && at + dt < e) e = at + dt;
+  }
+  hb = (long)lround(512 * k); if (hb > 0) { long h = p->host + i, b = at + (hb - h % hb); if (b < e) e = b; }
+  return e;
 }
 
 /* follows a value without steps: a straight line to each new target over one block */
