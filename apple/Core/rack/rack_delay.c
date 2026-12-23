@@ -30,6 +30,8 @@ static double chosen(double v) { double n, m; v = nearbyint(v * 1e4) / 1e4; n = 
  *   two heard taps at down(d x s) after it. Still, whole frames: d and d x s rounded to the nearest.
  *   The way round: y = knee(read) x Feedback + x; a one-pole high cut, then a one-pole low cut whose step is taken in
  *   32 bits, and what is left times (1 - its step) goes into the line, so the first echo has been through them once.
+ *   The low cut runs the whole way, 1 Hz to 100 kHz (the cubic power of two of its place on the log), held nowhere:
+ *   at 100 kHz the echo is 62 dB down (rack-q12, statement 8).
  *   Feedback runs to 150 %, held by the knee alone. Both heard taps read the line of the left input (or of (L + R) / 2
  *   with SumInput); Width mixes them: left = g A + (1 - g) B, right the other way round, g = (1 + Width) / 2. */
 enum { D_WET, D_TIME, D_SYNC, D_FB, D_SWING, D_SUM, D_LOCUT, D_HICUT, D_WIDTH, D_N };
@@ -58,7 +60,7 @@ static void delay_set(rk_place *p) {
   s->swk = (float)(1.0 - exp(-4.0 * RK_PI / p->rate));
   s->fb = rk_clamp(v[D_FB] / 100.0, 0, 1.5); s->sum = v[D_SUM] > 0.5f; s->width = rk_clamp(v[D_WIDTH] / 100.0, -1, 1);
   s->k1 = 1.0 - exp(-2.0 * RK_PI * rk_clamp(v[D_HICUT], 1, 100000) / p->rate); if (s->k1 > 1) s->k1 = 1;
-  s->k2 = 1.0 - (double)rk_down32(exp(-2.0 * RK_PI * rk_clamp(v[D_LOCUT], 0, 20000) / p->rate));
+  s->k2 = 1.0 - (double)rk_down32(exp(-2.0 * RK_PI * rk_pow2(rk_clamp(p->at[D_LOCUT], 0, 1) * log2(100000.0)) / p->rate));   /* rack-q12, statement 8 */
 }
 static void delay_start(rk_place *p) {
   delay_st *s = RK_ST_OF(delay_st, p); size_t got;
@@ -268,23 +270,48 @@ typedef struct {
   rk_dl pat[2], rep[2];
   struct { int on, side; double back, gl, gr, lev, mix[5], f, k, low, band; } tap[4];
   int rep_on; double rep_back, regen, rmix; rk_bq hp, lp; rk_bqz zh[2], zl[2];
+  unsigned long made;          /* frames since the effect was made */
 } pattern_st;
 RK_FITS(pattern_st);
+/* How the original reads its lines (rack-q11, statements 7 and 10; rack-q12, statement 6): each is 2^20 frames long
+ * (11.89 s), and the read place, the write place less the delay, is a 32-bit number rounded down whose whole part is
+ * cut towards zero. So a delay's share of a frame lives only while the place is small (for four steps of 1/8 at 120
+ * BPM, 88199.992 frames, the 1/128 is there while the place is under 131072; beyond, the rounding swallows it and the
+ * delay is whole). For the first D frames after a line comes round (D the delay, counted from the effect's making) the
+ * place is below zero, cutting goes up instead of down, and the share comes out negative: with u the share of the
+ * later frame, (2 - u) x the later frame less (1 - u) x the one after it, in place of (1 - u) x the earlier + u x the
+ * later. It lifts the highs of that repeat (1.08 at 4 kHz, 1.27 at 8, 1.82 at 16 for a share of 1/128), and what it
+ * gives back keeps the lift: the extra highs of Repeat-Regen near full. Before a line first comes round, a place below
+ * zero reads the silence from before the making as any other place (the reader's numbers: 1/16 at 120 BPM puts
+ * 1/1024 of a click a frame early, nothing more). `written` is how many frames the line has taken since the making,
+ * `back` as rk_dl_lin has it. */
+#define PAT_WRAP (1UL << 20)
+static inline double pat_read(const rk_dl *d, double back, unsigned long written) {
+  long wm = (long)(written & (PAT_WRAP - 1)), i, k; float rp; double u;
+  if (back < 1 || back > d->n - 3) return rk_dl_lin(d, back);
+  rp = rk_down32((double)wm - back); i = written < PAT_WRAP ? (long)floor(rp) : (long)rp; u = (double)rp - (double)i; k = wm - i;
+  if (k > d->n - 1) k = d->n - 1;
+  if (u == 0) return rk_dl_at(d, (int)k);
+  return (1 - u) * rk_dl_at(d, (int)k) + u * rk_dl_at(d, (int)(k > 1 ? k - 1 : 1));
+}
 static double pat_soft(double v) { double u = v * 0.25; u = u > 0.66 ? 0.66 : u < -0.66 ? -0.66 : u; return 4.0 * (u - u * u * u); }
-/* a note length of the list in steps of frames: a triplet (half again is a power of two) is 0.66667 of the plain note */
-static double pat_step(const rk_place *p, double note) {
-  double plain = note * 1.5, e = log2(plain);
-  if (fabs(e - floor(e + 0.5)) < 1e-6) note = pow(2.0, floor(e + 0.5)) * TRIPLET;
-  return rk_note_s(p, note, 0) * p->rate;
+/* a step in frames (rack-q12, statement 6): down(1 / BPM) x 240 x the note x the rate, from left to right, each product
+ * rounded down to 32 bits; the note is the length as a part of a whole note, a triplet (half again is a power of two)
+ * 0.66667 of the plain one. 1/16 at 120 BPM is 11024.999 frames. */
+static float pat_step(const rk_place *p, double note) {
+  double plain = note * 1.5, e = log2(plain), bpm = p->bpm > 0 ? p->bpm : 120; float nt = (float)note, x;
+  if (fabs(e - floor(e + 0.5)) < 1e-6) nt = rk_down32(pow(2.0, floor(e + 0.5)) * (double)(float)TRIPLET);
+  x = rk_down32((double)rk_down32(1.0 / bpm) * 240.0); x = rk_down32((double)x * nt);
+  return rk_down32((double)x * p->rate);
 }
 static void pattern_set(rk_place *p) {
   pattern_st *s = RK_ST_OF(pattern_st, p); const float *v = p->v;
-  double step = pat_step(p, v[P_STEP]), top = s->pat[0].n - 4;
+  float step = pat_step(p, v[P_STEP]); double top = s->pat[0].n - 4;
   for (int t = 0; t < 4; t++) {
     const float *c = v + P_TAP0 + t * T_EACH; double b = rk_clamp(c[T_BLEND] / 100.0, 0, 1) * 4.0, pan = rk_clamp(c[T_PAN] / 100.0, 0, 1), w, r, y, f0, rr, k0, e;
     int seg = b >= 4 ? 3 : (int)b;
     s->tap[t].on = c[T_IN] > 0.5f; s->tap[t].side = t & 1;
-    s->tap[t].back = rk_clamp(c[T_STEPS] * step, 1, top);
+    s->tap[t].back = rk_clamp(rk_down32((double)c[T_STEPS] * step), 1, top);   /* the steps' frames, rounded down */
     s->tap[t].lev = rk_lin(c[T_LEVEL]); s->tap[t].gl = 1.0 - pan; s->tap[t].gr = pan;
     /* Blend: the tap, low, band, high, the tap less the band (mix[0..3] = t, low, band, high; mix[4] the band taken) */
     w = b - seg; for (int k = 0; k < 5; k++) s->tap[t].mix[k] = 0;
@@ -297,7 +324,7 @@ static void pattern_set(rk_place *p) {
     s->tap[t].f = rk_clamp(f0 - e, 0.001, 0.999); s->tap[t].k = k0 - e;
   }
   s->rep_on = v[P_RIN] > 0.5f;
-  s->rep_back = rk_clamp(v[P_RSTEPS] * step + 1, 1, s->rep[0].n - 4);
+  s->rep_back = rk_clamp((double)rk_down32((double)v[P_RSTEPS] * step) + 1, 1, s->rep[0].n - 4);
   s->regen = rk_clamp(v[P_REGEN] / 100.0, 0, 1); s->rmix = rk_clamp(v[P_RMIX] / 100.0, 0, 1);
   rk_bq_set(&s->hp, BQ_HP, rk_clamp(v[P_HPF], 10, 0.24 * p->rate), 0.7, 0, p->rate);
   rk_bq_set(&s->lp, BQ_LP, rk_clamp(v[P_LPF], 10, 0.24 * p->rate), 0.7, 0, p->rate);
@@ -311,15 +338,16 @@ static void pattern_start(rk_place *p) {
   if (s->pat[1].n < s->pat[0].n) s->pat[0].n = s->pat[1].n;
   if (s->rep[1].n < s->rep[0].n) s->rep[0].n = s->rep[1].n;
   for (int t = 0; t < 4; t++) s->tap[t].low = s->tap[t].band = 0;
+  s->made = 0;
   pattern_set(p);
 }
 static void pattern_run(rk_place *p, float *l, float *r, int n) {
   pattern_st *s = RK_ST_OF(pattern_st, p);
   for (int i = 0; i < n; i++) {
     double in[2] = { l[i] * PAT_UNIT, r[i] * PAT_UNIT }, back[2], sum[2] = { 0, 0 };
-    for (int c = 0; c < 2; c++) { back[c] = rk_dl_lin(&s->rep[c], s->rep_back); rk_dl_put(&s->pat[c], (float)(in[c] + back[c])); }
+    for (int c = 0; c < 2; c++) { back[c] = pat_read(&s->rep[c], s->rep_back, s->made); rk_dl_put(&s->pat[c], (float)(in[c] + back[c])); }
     for (int t = 0; t < 4; t++) if (s->tap[t].on) {
-      double x = 0.5 * rk_dl_lin(&s->pat[s->tap[t].side], s->tap[t].back + 1), bb = pat_soft(s->tap[t].band), hi, y; const double *m = s->tap[t].mix;
+      double x = 0.5 * pat_read(&s->pat[s->tap[t].side], s->tap[t].back + 1, s->made + 1), bb = pat_soft(s->tap[t].band), hi, y; const double *m = s->tap[t].mix;
       s->tap[t].low += s->tap[t].f * bb;
       hi = pat_soft(pat_soft(x) - s->tap[t].low - s->tap[t].k * bb - pat_soft(bb));
       s->tap[t].band = bb + s->tap[t].f * hi;
@@ -332,6 +360,7 @@ static void pattern_run(rk_place *p, float *l, float *r, int n) {
       rk_dl_put(&s->rep[c], (float)(into + RK_TINY));
     }
     l[i] = (float)(2.0 * sum[0] / PAT_UNIT); r[i] = (float)(2.0 * sum[1] / PAT_UNIT);   /* the rack mixes it in (1 - WetMix) */
+    s->made++;
   }
 }
 const rk_fx rk_fx_patterndelay = { "PatternDelay", "VPatternDelay", pattern_ctl, P_N, pattern_start, pattern_set, pattern_run, 0 };

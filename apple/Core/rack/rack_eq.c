@@ -24,10 +24,16 @@ static void gain_set(rk_place *p) {
  * little from 0 dB on and folds back down past y = 0.577 */
 static inline float gain_bend(double u) { double y = rk_clamp(u / 8, -1, 1); return (float)(8 * (y - y * y * y)); }
 static void gain_start(rk_place *p) { gain_st *s = RK_ST_OF(gain_st, p); gain_set(p); s->l.now = s->tl; s->r.now = s->tr; }
+#ifndef GAIN_UNIT
+#define GAIN_UNIT 0.98387   /* the original's inner unit, which Gain was missing (rack-q11, statement 6) */
+#endif
 static void gain_run(rk_place *p, float *l, float *r, int n) {
   gain_st *s = RK_ST_OF(gain_st, p);
   rk_ramp_to(&s->l, s->tl, n); rk_ramp_to(&s->r, s->tr, n);
-  for (int i = 0; i < n; i++) { l[i] = gain_bend(rk_ramp_next(&s->l) * l[i]); r[i] = gain_bend(rk_ramp_next(&s->r) * r[i]); }
+  for (int i = 0; i < n; i++) {
+    l[i] = (float)(gain_bend(rk_ramp_next(&s->l) * (GAIN_UNIT * l[i])) / GAIN_UNIT);
+    r[i] = (float)(gain_bend(rk_ramp_next(&s->r) * (GAIN_UNIT * r[i])) / GAIN_UNIT);
+  }
 }
 const rk_fx rk_fx_gain = { "Gain", "VAmpGainS", gain_ctl, G_N, gain_start, gain_set, gain_run, 0 };
 
@@ -82,7 +88,7 @@ static void cut(eq_row *e, int kind, double hz, int steep, double rate) {
   if (steep) row_add(e, kind, hz, EQ6_CUT_Q, 0, rate);
 }
 static void shelf1(eq_row *e, int high, double hz, double db, double rate) {
-  double A = pow(10.0, db / 20.0), K = tan(RK_PI * rk_clamp(hz, 1, 0.45 * rate) / rate), b0, b1, a0, a1;
+  double A = pow(10.0, db / 20.0), K = tan(RK_PI * rk_clamp(hz, 0.001 * rate, 0.45 * rate) / rate), b0, b1, a0, a1;   /* corner held to 0.001 .. 0.45 of the rate: 88.2 Hz at the least (rack-q13, 6-7) */
   rk_bq *c;
   if (e->n >= EQ_MAX) return;
   c = &e->c[e->n++];
@@ -125,6 +131,8 @@ const rk_fx rk_fx_eq6f = { "EQ-6F", "VEQ6FS", eq6_ctl, S_N, eq_start, eq6_set, e
 
 /* ================================================================= PitchEQ =================================== */
 enum { Q_WET, Q_PITCH, Q_LOBELL, Q_HIBELL, Q_BAND, Q_N = Q_BAND + 12 };      /* bands LO MID HI: Q Pitch Gain In */
+/* a band's Pitch starts 24 st under its own bottom before a file is read: the original's own slip (rack-q10, statement 7),
+ * kept as it is; every PitchEQ file writes its own, so no preset hears it */
 #define PBAND(n, lo, hi) { n "-Q", RK_NUM, RT_LOG, 12, 0.25f, 2, NULL }, { n "-Pitch", RK_ST, RT_LIN, lo, hi, lo - 24, NULL }, { n "-Gain", RK_DB, RT_ATAN, -24, 24, 0, NULL }, ONOFF(n "-In", 1)
 static const rk_ctl peq_ctl[Q_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, 0, NULL }, ONOFF("LO-Bell", 0), ONOFF("HI-Bell", 0),
   PBAND("LO", -24, 0), PBAND("MID", 0, 24), PBAND("HI", 24, 48) };
