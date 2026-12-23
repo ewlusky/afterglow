@@ -213,10 +213,7 @@ final class FaceScene {
 
   func load(named name: String) { if let i = sounds.firstIndex(where: { SynthShelf.same($0.name, name) }) { load(i) } }
 
-  private func taken(_ name: String) -> Bool {
-    let same = { SynthShelf.same($0, name) }
-    return FaceSound.all.contains { same($0.name) } || synth.shelf.strange(name) || synth.shelf.named(name) != nil
-  }
+  private func taken(_ name: String) -> Bool { synth.shelf.taken(name) }
   /// Asks for a name: its own, or the next one that is free.
   private func ask() {
     naming = own?.name ?? (synth.name == SynthPatch().name ? SynthShelf.free("My sound", taken) : SynthShelf.free(SynthShelf.name(synth.name), taken))

@@ -70,8 +70,9 @@ if [ "$kind" = plain ]; then
   # what the core asks of the system: memory once, and nothing that sounds different from one system to the next
   # (.._chk: the same memset and memcpy, which Apple's headers have look at the room there is; .._chkstk_darwin: Apple's
   # compiler looks, before a function with much on its stack, whether the thread's stack has room for it: a few
-  # instructions of libpthread's, no call of the system)
-  asked=$(nm -u "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" | awk 'NF && !/:$/ { print $NF }' | sed 's/^_//' | grep -vE '^(synth_.*|calloc|free|memset|memcpy|bzero|strcmp|_*(memset|memcpy)_chk|_*stack_chk_.*|_*chkstk_darwin)$' | sort -u)
+  # instructions of libpthread's, no call of the system; memset_pattern16: what Apple's compiler makes of a loop that writes one
+  # number into a whole array)
+  asked=$(nm -u "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" | awk 'NF && !/:$/ { print $NF }' | sed 's/^_//' | grep -vE '^(synth_.*|calloc|free|memset|memset_pattern16|memcpy|bzero|strcmp|_*(memset|memcpy)_chk|_*stack_chk_.*|_*chkstk_darwin)$' | sort -u)
   if [ -z "$asked" ]; then echo "ok   the core asks the system for nothing but memory"; else echo "FAIL the core asks the system for:" $asked; fails=$((fails + 1)); fi
   node "$here/genparams.mjs" || fails=$((fails + 1))
 fi

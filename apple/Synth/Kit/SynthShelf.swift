@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 //
 // A file is a patch (SynthPatch.swift), and its name is the sound's name, whatever stands inside: who renames the file has
-// renamed the sound. The app's folder is the one the Files app shows. The plug-in lives in a folder of its own, where the
+// renamed the sound. Only a name of one of our own sounds is not to be had: such a file's sound goes by the next one that is
+// free ("Slow Weather 2"), and the file stays as it is. The app's folder is the one the Files app shows. The plug-in lives in a folder of its own, where the
 // app's sounds are not: iOS lets the two share one only through an App Group, which is still to come.
 // Any thread: a host asks for them on whichever it likes.
 
@@ -38,6 +39,9 @@ public final class SynthShelf {
   func strange(_ name: String) -> Bool {
     lock.withLock { files.contains { $0.value.patch == nil && SynthShelf.same(($0.key as NSString).deletingPathExtension, name) } }
   }
+  /// Nobody else can have it: it is one of ours, or a file has it.
+  func taken(_ name: String) -> Bool { SynthShelf.ours(name) || strange(name) || named(name) != nil }
+  private static func ours(_ name: String) -> Bool { FaceSound.all.contains { same($0.name, name) } }
   /// Two names that a person would take for one.
   static func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: .caseInsensitive) == .orderedSame }
 
@@ -54,9 +58,18 @@ public final class SynthShelf {
         now[file] = was
         continue
       }
-      var patch = (try? Data(contentsOf: url)).flatMap { try? SynthPatch(data: $0) }
-      patch?.name = url.deletingPathExtension().lastPathComponent
-      now[file] = (from, size, patch)
+      now[file] = (from, size, (try? Data(contentsOf: url)).flatMap { try? SynthPatch(data: $0) })
+    }
+    // (put here through the Files app, or kept before there was one of ours of that name)
+    let name = { (file: String) in (file as NSString).deletingPathExtension }
+    var had = now.keys.map(name).filter { !SynthShelf.ours($0) }
+    for file in now.keys.sorted() where now[file]?.patch != nil {
+      var n = name(file)
+      if SynthShelf.ours(n) {
+        n = SynthShelf.free(n) { m in SynthShelf.ours(m) || had.contains { SynthShelf.same($0, m) } }
+        had.append(n)
+      }
+      now[file]?.patch?.name = n
     }
     files = now
     let all = now.values.compactMap(\.patch).sorted { a, b in
@@ -104,10 +117,11 @@ public final class SynthShelf {
     guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 20,
           let data = try? Data(contentsOf: file), var patch = try? SynthPatch(data: data) else { return nil }
     look()
+    if SynthShelf.one(file.deletingLastPathComponent(), folder), let here = lock.withLock({ files[file.lastPathComponent]?.patch }) { return here }
     patch.name = SynthShelf.name(file.deletingPathExtension().lastPathComponent)
     if patch.name.isEmpty { patch.name = "A sound" }
-    if named(patch.name) == patch { return patch }   // (it is there already, or it was opened where it lies)
-    patch.name = SynthShelf.free(patch.name) { n in named(n) != nil || strange(n) }
+    if named(patch.name) == patch { return patch }   // (it is there already)
+    patch.name = SynthShelf.free(patch.name, taken)
     guard (try? keep(patch)) != nil else { return nil }
     // (iOS lays what another app hands over into a folder in here: it has been kept, and goes)
     if file.deletingLastPathComponent().lastPathComponent == "Inbox", file.path.contains(folder.path) { try? FileManager.default.removeItem(at: file) }

@@ -222,10 +222,8 @@ public final class SynthAudioUnit: AUAudioUnit {
     var kept = patch
     kept.name = SynthShelf.name(p.name)
     // (never in the place of a file that is no sound to us, and never a second of the name of one of ours)
-    if kept.name.isEmpty || shelf.strange(kept.name) || FaceSound.all.contains(where: { SynthShelf.same($0.name, kept.name) }) {
-      kept.name = SynthShelf.free(kept.name.isEmpty ? "My sound" : kept.name) { n in
-        shelf.strange(n) || shelf.named(n) != nil || FaceSound.all.contains { SynthShelf.same($0.name, n) }
-      }
+    if kept.name.isEmpty || (shelf.taken(kept.name) && shelf.named(kept.name) == nil) {
+      kept.name = SynthShelf.free(kept.name.isEmpty ? "My sound" : kept.name, shelf.taken)
     }
     kept.like = shelf.named(patchName)?.like ?? FaceSound.named(patchName)?.name
     try shelf.keep(kept)

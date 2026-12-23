@@ -87,6 +87,38 @@ final class ShelfTests: XCTestCase {
     XCTAssertEqual(shelf.sounds.count, 2)
   }
 
+  /// A name of one of ours is not to be had, whichever way the file comes: two sounds of one name, and a host or the list
+  /// would take the one for the other.
+  func testAFileWithANameOfOurs() throws {
+    let shelf = SynthShelf(folder), away = folder.appendingPathComponent("Inbox"), ours = FaceSound.all[0].name
+    try FileManager.default.createDirectory(at: away, withIntermediateDirectories: true)
+    let sent = away.appendingPathComponent("\(ours.lowercased()).synthpatch")
+    try sound("Whatever", 1).data().write(to: sent)
+    XCTAssertEqual(shelf.take(sent)?.name, "\(ours.lowercased()) 2")
+    XCTAssertEqual(shelf.sounds.map(\.name), ["\(ours.lowercased()) 2"])
+    // laid into the folder by hand: the file stays as it is, and the sound goes by the next name that is free
+    let laid = file("\(ours).synthpatch")
+    try sound("Whatever", 2).data().write(to: laid)
+    shelf.look()
+    XCTAssertEqual(Set(shelf.sounds.map(\.name)), ["\(ours.lowercased()) 2", "\(ours) 3"])
+    XCTAssertNil(shelf.named(ours))
+    XCTAssertEqual(shelf.named("\(ours) 3")?.values, sound("Whatever", 2).values)
+    XCTAssertEqual(shelf.take(laid)?.name, "\(ours) 3", "opened where it lies, it is the one that is there")
+    XCTAssertEqual(shelf.sounds.count, 2)
+    let before = shelf.version
+    shelf.look()
+    XCTAssertEqual(shelf.version, before, "and looked at again it is still called that")
+    // kept again it is a file of that name, and taken away it is gone
+    try shelf.keep(sound("\(ours) 3", 4))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: laid.path))
+    XCTAssertEqual(shelf.named("\(ours) 3"), sound("\(ours) 3", 4))
+    try sound("Whatever", 2).data().write(to: laid)
+    shelf.look()
+    try shelf.remove("\(ours) 4")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: laid.path))
+    XCTAssertEqual(shelf.sounds.count, 2)
+  }
+
   func testNames() {
     XCTAssertEqual(SynthShelf.name("  AC/DC: live\n"), "AC-DC- live")
     XCTAssertEqual(SynthShelf.name("..hidden"), "hidden")
