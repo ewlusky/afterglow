@@ -105,7 +105,7 @@ static void on_node(void *ctx, int place, const char *name, const char *cls) {
   memset(p->moved, 0, sizeof p->moved);
   for (int k = 0; k < RK_KINDS; k++) if (strcmp(kinds[k]->cls, cls) == 0) { p->fx = kinds[k]; break; }
   if (!p->fx) { if (strcmp(cls, "VDSPNodeBlank") != 0) unknown(r, "kind", cls[0] ? cls : name); return; }
-  for (int i = 0; i < p->fx->nctl; i++) { p->nat[i] = p->fx->ctl[i].def; p->pos[i] = (float)rk_pos_of(&p->fx->ctl[i], p->nat[i]); }
+  for (int i = 0; i < p->fx->nctl; i++) { p->nat[i] = p->fx->ctl[i].def; p->at[i] = p->pos[i] = (float)rk_pos_of(&p->fx->ctl[i], p->nat[i]); }
 }
 static void on_setting(void *ctx, int place, const char *name, const char *val) {
   rack *r = (rack *)ctx; rk_place *p = &r->place[place]; const rk_fx *f = p->fx;
@@ -123,7 +123,7 @@ static void on_setting(void *ctx, int place, const char *name, const char *val) 
       if (rk_text_value(c, val, val + strlen(val), &v)) {
         int word = c->names && c->kind != RK_ENUM && v > fmaxf(c->lo, c->hi), off = (c->taper == RT_DBOO || c->lo <= RK_OFF_DB + 1) && v <= RK_OFF_DB + 1;
         if (!word && !off) v = (float)rk_clamp(v, fminf(c->lo, c->hi), fmaxf(c->lo, c->hi));   /* a setting past the control's own way: its end */
-        p->nat[i] = v; p->pos[i] = (float)rk_pos_of(c, v);
+        p->nat[i] = v; p->at[i] = p->pos[i] = (float)rk_pos_of(c, v);
       }
       else unknown(r, c->name, val);
     } else {
@@ -171,11 +171,13 @@ static int place_controls(rack *r, rk_place *p) {
       int s = p->move[m].slot;
       if (s < r->ctl.nslots) at[p->move[m].ctl] += p->move[m].depth * r->ctl.slot[s];
     }
+    for (int i = 0; i < f->nctl; i++) p->at[i] = at[i];
     for (int i = 0; i < f->nctl; i++) if (p->moved[i] && !(f->ctl[i].names && f->ctl[i].kind != RK_ENUM && p->nat[i] > f->ctl[i].hi)) {   /* a word ("Auto", "Off") stays put */
       float v = (float)rk_nat_of(&f->ctl[i], at[i]);
       if (v != p->v[i]) { p->v[i] = v; if (i) changed = 1; }
     }
   }
+  else for (int i = 0; i < f->nctl; i++) p->at[i] = p->pos[i];
   p->wet = (float)rk_clamp(p->v[0] / 100.0, 0, 1);
   p->fresh = 0;
   return changed;

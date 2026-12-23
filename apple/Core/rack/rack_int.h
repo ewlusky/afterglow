@@ -68,6 +68,7 @@ struct rk_place {
   float nat[RK_MAXCTL];        /* each control as the file has it, natural */
   float pos[RK_MAXCTL];        /* the same as a place on its way, 0..1 */
   float v[RK_MAXCTL];          /* as it is played now, natural */
+  float at[RK_MAXCTL];         /* as it is played now, as a place on its way (its own place plus each slot's depth x value) */
   unsigned char moved[RK_MAXCTL];
   struct { unsigned char ctl, slot; float depth; } move[RK_MAXMOVE];
   int nmove;
