@@ -387,7 +387,7 @@ private struct BarWords: View {
     let bar = max(1, now.bar)
     VStack(alignment: .leading, spacing: 9) {
       if !p.playing && p.recording < 0 {
-        Text(bars > 0 ? "Stopped" : narrow ? " " : "Nothing recorded yet").font(.look(narrow ? 17 : 19)).foregroundColor(Ink.dim.color)
+        Text(p.sets.contains { $0.bars.contains { $0 > 0 } } ? "Stopped" : narrow ? " " : "Nothing recorded yet").font(.look(narrow ? 17 : 19)).foregroundColor(Ink.dim.color)
       } else {
         Text(now.countIn > 0 ? "\(now.countIn)" : bars > 1 ? "Bar \(bar) of \(bars)" : take ? "Bar \(bar)" : "1 bar").font(.look(narrow ? 19 : 24, .title).monospacedDigit()).foregroundColor(Ink.cream.color)
         dots(bars: max(bars, bar), bar: bar, beat: max(1, now.beat))
