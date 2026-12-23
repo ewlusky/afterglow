@@ -611,6 +611,27 @@ int main(void) {
     }
     check(worst < 0.1, "one voice, four keys: Priority says which sounds, and who takes over when one comes up", "LAW held keys", worst);
   }
+  /* glide (the lab's glide takes, SOLO's laws): 60 from 0.1 to 0.5 s, then 72 alone at 1.0 s, 100 ms of glide. Legato
+   * off: LinTime is half way at 50 ms (66), Exp1 at 72 - 12 e^-1 (67.6), Exp2 at 72 - 12 (1 + 2) e^-2 (67.1); Legato on:
+   * a note apart does not glide. Strike glide 100 ms from 20 to 120 on a +12 st slot from the strike: 50 ms in, the
+   * strike is 120 - 100 e^-1, the pitch 12 times that over 127 */
+  {
+    static const struct { const char *p; double want; } C[5] = {
+      { "PitchGlide=100 ms;GlideMode=LinTime;Legato=off", 66 }, { "PitchGlide=100 ms;GlideMode=Exp1;Legato=off", 72 - 12 * 0.36787944 },
+      { "PitchGlide=100 ms;GlideMode=Exp2;Legato=off", 72 - 36 * 0.13533528 }, { "PitchGlide=100 ms;GlideMode=LinTime;Legato=on", 72 },
+      { "VelGlide=100 ms;ModSource0=OnVel+;OscPitchMod1=+12.0000 st", 60 + 12 * (120 - 100 * 0.36787944) / 127 } };
+    static float l[2 * RATE], r[2 * RATE]; double worst = 0, got[5];
+    for (int c = 0; c < 5; c++) {
+      const char *xml = preset(C[c].p); trio *t = trio_new(RATE); int k2 = c == 4 ? 60 : 72;
+      if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the glide preset did not load\n"); exit(1); }
+      trio_render(t, l, r, RATE / 10); trio_note_on(t, 1, 60, c == 4 ? 20 / 127.0 : 1);
+      trio_render(t, l + RATE / 10, r + RATE / 10, 4 * RATE / 10); trio_note_off(t, 1, 60, 0.5);
+      trio_render(t, l + RATE / 2, r + RATE / 2, RATE / 2); trio_note_on(t, 1, k2, c == 4 ? 120 / 127.0 : 1);
+      trio_render(t, l + RATE, r + RATE, RATE / 2); trio_free(t);
+      got[c] = 12 * log2(freq(l, 1.05, 0.01) / LAW_C4_HZ) + 60; worst = fmax(worst, fabs(got[c] - C[c].want));
+    }
+    check(worst < 0.3, "glide: LinTime, Exp1, Exp2 between notes apart, none apart with Legato, and the strike's glide", "LAW glide modes", worst);
+  }
   /* other rates play the same note */
   {
     trio *t = trio_new(48000); const char *xml = preset(""); static float l[48000], r[48000]; double re = 0, im = 0;

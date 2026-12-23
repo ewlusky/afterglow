@@ -109,6 +109,8 @@ static inline float dec_run(tr_dec *d, float first, float second) {
  * for a moment after the amp has begun: 8.9 samples at 44.1 kHz on every key from 36 to 96, 16.7 on the first note
  * after a preset is loaded. (Keys 108 and up show -1.6: open.) */
 #define TR_KEYS 32
+#define LAW_VELGLIDE_TAU 0.5
+#define LAW_GLIDE_LEAST 0.001     /* s: a glide time under this is none */
 #ifndef LAW_VOICE_NEXT
 #define LAW_VOICE_NEXT 0
 #endif
@@ -164,8 +166,8 @@ typedef struct { float press, slide, bend; } tr_chan;
 typedef struct {
   int active, held, key, ch, uni, group, i, first;
   unsigned born, rng, korder;      /* korder: when its key went down (held keys, LAW priority) */
-  float vel, lift, slide_on;
-  double keyfrom, keynow, glide_q;
+  float vel, lift, slide_on, velfrom, veltarget;   /* veltarget: the strike; vel: where its glide stands (LAW strike glide) */
+  double keyfrom, keynow, glide_q, glidet, velq;
   /* the sound */
   tr_osc osc[3]; tr_wave wave[3];
   double inc[3], dinc[3], tinc[3], wave3, p0[3];     /* tinc: where the pitch goes in the next block (LAW block) */
@@ -200,7 +202,7 @@ struct trio {
   int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
   tr_chan ch[16]; float macro[5], wheel, breath, expr;
   tr_voice v[TR_MAXV];
-  unsigned clock, rng, altn; int lastkey, nheld, phase, blen;   /* phase: frames into a block of blen; nheld: keys down */
+  unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel;   /* phase: frames into a block of blen; nheld: keys down */
   struct { int ch, key; float strike; unsigned order; } hk[TR_KEYS]; int nhk; unsigned keyclock;   /* every key down */
   long song;                                        /* frames since the load: the song's clock ticks on it */
   int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
@@ -258,7 +260,6 @@ static void what_is_missing(trio *t) {
     /* an LFO's gates are all read (statement 8) but PolyOff, which no take has */
     if ((int)b[P_Lfo1Gate].v == G_POLYOFF || (int)b[P_Lfo2Gate].v == G_POLYOFF) todo(t, "LFO gate PolyOff");
   }
-  if (b[P_GlideMode].v != GL_LINTIME) todo(t, "glide modes other than LinTime");
   if (b[P_Hold].v != 0) todo(t, "hold");
   if (t->page.found && t->page.power) {
     if (t->page.mode == SEQ_ARPEGGI && band_seq_takes_keys(&t->page)) todo(t, "the arpeggiator's notes");
@@ -300,7 +301,7 @@ trio *trio_new(double rate) {
   trio *t = calloc(1, sizeof *t);
   if (!t) return 0;
   tables();
-  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60; t->fresh = 1;
+  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60; t->lastvel = 0.5f; t->fresh = 1;
   for (int i = 0; i < 2; i++) t->hpa[i] = 1 - exp(-2 * TR_PI * (i ? LAW_LOWCUT2 : LAW_LOWCUT1) / (t->rate * TR_OS));
   for (int c = 0; c < 8; c++) {
     for (int k = 0; k < SP_N; k++) t->cp[c][k] = curve_param(c, CURVE_TAIL[k]);
@@ -450,10 +451,25 @@ static void voice_look(trio *t, tr_voice *v, double dt) {
   if (v->slots_ok) slots_move(t, v);
   /* glide (SOLO's reading of LinTime: a straight line in pitch, on time) */
   if (v->glide_q < 1) {
-    double T = V[P_PitchGlide];
-    v->glide_q = T < 1e-4 ? 1 : v->glide_q + dt / T; if (v->glide_q > 1) v->glide_q = 1;
-    v->keynow = v->keyfrom + (v->key - v->keyfrom) * v->glide_q;
+    double T = V[P_PitchGlide]; int gm = (int)N[P_GlideMode];
+    /* LAW glide modes (SOLO's laws, held against the lab's glide takes here): LinRate's time is an octave's; Exp1 falls
+       away as exp(-t / tau), tau half the time; Exp2 as two such in a row, (1 + t / tau) exp(-t / tau), tau a quarter */
+    if (gm == GL_LINRATE) T *= fabs(v->key - v->keyfrom) / 12;
+    if (gm >= GL_EXP1) {
+      double tau = T * (gm == GL_EXP1 ? 0.5 : 0.25), x, r;
+      v->glidet += dt; x = tau < 1e-4 ? 1e9 : v->glidet / tau; r = gm == GL_EXP1 ? exp(-x) : (1 + x) * exp(-x);
+      if (r < 1e-5) { v->glide_q = 1; v->keynow = v->key; } else v->keynow = v->key + (v->keyfrom - v->key) * r;
+    } else {
+      v->glide_q = T < 1e-4 ? 1 : v->glide_q + dt / T; if (v->glide_q > 1) v->glide_q = 1;
+      v->keynow = v->keyfrom + (v->key - v->keyfrom) * v->glide_q;
+    }
   } else v->keynow = v->key;
+  /* LAW strike glide (SOLO's law): from the last note's strike, falling away as exp(-t / tau), tau half the time set */
+  if (v->velq > 0) {
+    double T = V[P_VelGlide] * LAW_VELGLIDE_TAU;
+    v->velq = T < 1e-4 ? 0 : v->velq * exp(-dt / T); if (v->velq < 1e-5) v->velq = 0;
+    v->vel = v->veltarget + (v->velfrom - v->veltarget) * (float)v->velq;
+  }
   /* the touches and the macros */
   sv[S_PERF1] = t->macro[0]; sv[S_PERF2] = t->macro[1]; sv[S_PERF3] = t->macro[2]; sv[S_PERFX] = t->macro[3]; sv[S_PERFY] = t->macro[4];
   sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PRESS] = t->ch[ch].press; sv[S_PLBEND] = t->ch[ch].bend;
@@ -723,9 +739,12 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
   t->altn++;
   for (int u = 0; u < U; u++) {
     tr_voice *v = &t->v[g * U + u]; int was = v->active;
-    v->active = 1; v->played = 1; v->dleft = -1; v->held = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->vel = vel; v->lift = 0; v->born = ++t->clock; v->first = 1;
+    double from = glide ? (was ? v->keynow : t->lastkey) : key;
+    v->velfrom = was ? v->vel : t->lastvel; v->veltarget = vel;
+    if (N[P_VelGlide] < LAW_GLIDE_LEAST || v->velfrom == vel) { v->vel = vel; v->velq = 0; } else { v->vel = v->velfrom; v->velq = 1; }
+    v->active = 1; v->played = 1; v->dleft = -1; v->held = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->lift = 0; v->born = ++t->clock; v->first = 1;
     v->slide_on = t->ch[ch & 15].slide; v->curve_set = 0;
-    v->keyfrom = glide ? t->lastkey : key; v->glide_q = glide ? 0 : 1; v->keynow = v->keyfrom;
+    v->keyfrom = from; v->glide_q = from == key ? 1 : 0; v->glidet = 0; v->keynow = v->keyfrom;
     /* LAW dice at a note (q9 statements 2, 3, 7): the voice draws its MRand pair, then Rand: a draw and a pink value;
        each voice counts its own notes, a unison note's voices too */
     { double m1, m2, u, p; tr_dice_m(&v->gm, &m1, &m2); u = tr_dice_draw(&v->grand); p = tr_dice_pink(&v->grand);
@@ -777,10 +796,12 @@ static int key_sounding(const trio *t, unsigned order) {
 static void key_start(trio *t, int g, int ch, int key, float strike, unsigned order, int first_key) {
   int U; groups(t, &U);
   t->phase = 0;                                         /* LAW block: a note event cuts the block */
-  /* LAW glide (SOLO's reading: only between overlapped notes) */
-  group_start(t, g, key, ch, strike, first_key, !first_key && t->nat0[P_PitchGlide] > 1e-4);
+  /* LAW glide (the lab's glide `apart` takes): with Legato off every note glides from the last one, apart or not;
+     with Legato on only a note that overlaps one still down. At the knob's foot (0.5 ms, the lab's base) no note
+     glides: the key-zone takes jump from key to key with the wave exact. Under 1 ms counts as none, as in SOLO */
+  group_start(t, g, key, ch, strike, first_key, t->nat0[P_PitchGlide] >= LAW_GLIDE_LEAST && (t->nat0[P_Legato] == 0 || !first_key));
   for (int u = 0; u < U; u++) t->v[g * U + u].korder = order;
-  t->lastkey = key; t->fresh = 0;
+  t->lastkey = key; t->lastvel = strike; t->fresh = 0;
 }
 static void voice_off(trio *t, int ch, int key, double lift);
 static void voice_on(trio *t, int ch, int key, double strike) {
@@ -795,11 +816,11 @@ static void voice_on(trio *t, int ch, int key, double strike) {
     int w = 0;
     for (int i = 1; i < G; i++) {
       const tr_voice *a = &t->v[w * U], *b = &t->v[i * U];
-      if (key_beats(prio, a->key, a->vel, a->korder, b->key, b->vel, b->korder)) w = i;
+      if (key_beats(prio, a->key, a->veltarget, a->korder, b->key, b->veltarget, b->korder)) w = i;
     }
     g = w;
     { const tr_voice *l = &t->v[g * U];
-      if (!key_beats(prio, key, (float)tr_clamp(strike, 0, 1), order, l->key, l->vel, l->korder)) { t->phase = 0; return; } }   /* it waits */
+      if (!key_beats(prio, key, (float)tr_clamp(strike, 0, 1), order, l->key, l->veltarget, l->korder)) { t->phase = 0; return; } }   /* it waits */
     for (int u = 0; u < U; u++) t->v[g * U + u].held = 0;
   }
   key_start(t, g, ch, key, (float)tr_clamp(strike, 0, 1), order, first_key);
