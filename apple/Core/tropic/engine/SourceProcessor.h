@@ -339,6 +339,7 @@ struct SourceVoiceFrame
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
     float ringModAmount = 0.0F;
+    float dry = 0.0F;   // tropic: the voice's sample before its pan (fixes.py, "the ring's product panned once")
     std::array<float, 5> sourceSendOffsets {};
     std::array<std::array<float, 3>, 2> filterSendOffsets {};
 };
@@ -472,6 +473,12 @@ private:
 
     // Audio thread. Applies one event annotated by PresetProcessor. It cannot fail or allocate.
     void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;
+
+    // tropic: audio thread. A mono legato sound hands a held voice to a new key: its envelopes go on and its pitch glides
+    // there in `seconds`, answering from then on to `newSerial` and to the new key's tuning (fixes.py, "mono and the
+    // voice cap"). It cannot fail or allocate.
+    void legatoMove (std::size_t voice, std::uint64_t serial, std::uint64_t newSerial, int channel, int note, bool local,
+                     int tuningCents, double seconds) noexcept;
 
     // tropic: audio thread. A note's touch moved along its line: what it drives is worked out afresh (fixes.py, "touch glide").
     void touchMoved() noexcept;

@@ -20,10 +20,16 @@ namespace solstice::synth
 namespace
 {
 inline constexpr std::size_t voiceCount = mpeVoiceCount;
-inline constexpr std::size_t grainsPerVoice = 8;
+inline constexpr std::size_t grainsPerVoice = 16;   // tropic: Studio's (fixes.py, "grains: sixteen a note")
 inline constexpr int maxUnison = 5;
 inline constexpr float singleWavetableGain = 0.49202F;  // tropic: Studio Player 1.4.1 plays 0.077 dB louder (0.48768 before)
 inline constexpr int middleC = 60;
+// tropic: Studio's pulse is high for 0.005 + 0.99 x its Pulse Width of each turn, never wholly up or down (fixes.py, "a
+// pulse's width as Studio's")
+inline float studioPulseDuty (const float width) noexcept
+{
+    return 0.005F + 0.99F * std::clamp (width, 0.0F, 1.0F);
+}
 inline constexpr std::size_t wavetableSize = 1024;
 inline constexpr std::size_t storedCycleSize = 2048;
 inline constexpr double defaultSampleRate = 48000.0;
@@ -38,9 +44,9 @@ inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 inline constexpr float whiteNoiseGain = 0.992F;
 inline constexpr float samplerLevelGain = 0.992F;
 inline constexpr float fmInputGain = 0.9774F;  // tropic: Studio's FM index is 0.9668 of Solstice's (1.02 before; the modulator is 0.077 dB louder with Studio's wavetable level)
-// tropic: Studio's grains 2.2 dB louder than Solstice had them (with the shape and launch above, and without the low
-// peaks after them, below: 1.4 dB with them)
-inline constexpr float granularLevelGain = 3.3F * 1.2902F;
+// tropic: Studio's grains 1.6 dB louder than Solstice had them, read on grains that sound one at a time (fixes.py,
+// "grains: Studio's level")
+inline constexpr float granularLevelGain = 3.3F * 1.2014F;
 inline constexpr float granularSideGain = 2.8F;
 inline constexpr float crackleGain = 0.433F;
 inline constexpr std::size_t crackleStartupFrames = 192;
@@ -383,6 +389,8 @@ public:
         double startRight = 0.0;
         double pitchRight = 0.0;
         const PreparedRegion* sample = nullptr;
+        // tropic: the grain's window, fixed at its launch (fixes.py, "grains: Studio's window")
+        double length = 0.0, rise = 0.0, bend = 1.0, norm = 1.0;
     };
 
     struct NoiseChannel
@@ -462,6 +470,18 @@ public:
         bool sampleStartApplied = false;
         std::array<std::array<float, 10>, 2> filterOffsets {};
         std::array<float, 3> outputValues {};
+        // tropic: key tracking's Scale and limits on an output, worked out for this key, shape the amp envelope's route
+        // to that output (fixes.py, "key tracking's four kinds, on the outputs")
+        std::array<bool, 3> outputKeyShaped {};
+        std::array<float, 3> outputKeyScale {1.0F, 1.0F, 1.0F}, outputKeyMin {-1.0e30F, -1.0e30F, -1.0e30F},
+                             outputKeyMax {1.0e30F, 1.0e30F, 1.0e30F};
+        float keyShaped (const std::size_t bus, const float route) const noexcept
+        {
+            return outputKeyShaped[bus]
+                ? std::min (std::max (route * outputKeyScale[bus], outputKeyMin[bus]),
+                            std::max (outputKeyMax[bus], outputKeyMin[bus]))
+                : route;
+        }
         std::array<float, 5> sourceSendValues {};
         std::array<std::array<float, 3>, 2> filterSendValues {};
         std::array<float, 2> fmAmounts {};
@@ -474,6 +494,7 @@ public:
         double controlPhaseFrom = 0.0, controlPhaseTo = 0.0, controlSampleFrom = 0.0, controlSampleTo = 0.0;
         bool controlStarted = false;
         std::size_t samplesSinceNote = 0;
+        double portamento = 0.0, portamentoStep = 0.0;   // tropic: semitones still to glide, and by how many a sample (fixes.py, "mono and the voice cap")
         bool local = false;
         int slideOrigin = detail::defaultMpeSlide;
         bool slideOriginPending = false;
@@ -515,6 +536,7 @@ public:
         double pluckStartEnvelope = 0.0;
         std::uint32_t noiseState = 1;
         std::uint32_t grainStartSeed = 1;
+        std::uint32_t grainJitterSeed = 1;   // tropic: fixes.py, "grains: later ones start a little later"
         NoiseChannel leftNoise;
         NoiseChannel rightNoise;
         float sharedBass = 0.0F;
@@ -581,6 +603,8 @@ public:
                     {
                         grain.age *= scale;
                         grain.span *= scale;
+                        grain.length *= scale;   // tropic: fixes.py, "grains: Studio's window"
+                        grain.rise *= scale;
                         grain.launchStep /= scale;
                     }
             }
@@ -832,6 +856,27 @@ public:
 
     void touchMoved() noexcept { invalidateRoutes(); }   // tropic: (fixes.py, "touch glide")
 
+    void legatoMove (const std::size_t index, const std::uint64_t serial, const std::uint64_t newSerial, const int channel,
+                     const int note, const bool local, const int tuningCents, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+    {
+        if (index >= voices.size() || ! voices[index].active || voices[index].serial != serial)
+            return;
+        auto& voice = voices[index];
+        const auto from = static_cast<double> (voice.note) + voice.portamento;
+        voice.serial = newSerial;
+        nextVoiceSerial = std::max (nextVoiceSerial, newSerial);
+        voice.note = note;
+        voice.channel = channel;
+        voice.local = local;
+        voice.tuningCents = tuningCents;
+        voice.portamento = seconds > 0.0 ? from - static_cast<double> (note) : 0.0;
+        voice.portamentoStep = seconds > 0.0 ? std::abs (voice.portamento) / (seconds * sampleRate) : 0.0;
+        voice.touch[0].start (voice.mpe.glide, channelGlide[static_cast<std::size_t> (channel - 1)], sampleRate);
+        voice.pitchValid = false;
+        updateVoicePitch (voice);
+        invalidateRoutes();   // what follows the key reads the new one
+    }
+
     [[nodiscard]] float presetAmpEnvelope (const std::size_t index) const noexcept
     {
         if (index >= voices.size())
@@ -919,6 +964,9 @@ public:
             if (! voice.active)
                 continue;
             voice.touch[0].next (voice.mpe.glide);   // tropic: the touches glide (fixes.py, "touch glide")
+            if (voice.portamento != 0.0)   // tropic: a legato key's glide (fixes.py, "mono and the voice cap")
+                voice.portamento = voice.portamento > 0.0 ? std::max (0.0, voice.portamento - voice.portamentoStep)
+                                                          : std::min (0.0, voice.portamento + voice.portamentoStep);
             if (voice.touch[1].next (voice.mpe.slide))
                 voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
             routeVoice = &voice;
@@ -1218,6 +1266,7 @@ public:
                 ? fmInputGain * frame.left / leftPan : 0.0F;
             out.fmRight = audible && rightPan > 0.0F
                 ? fmInputGain * frame.right / rightPan : 0.0F;
+            out.dry = leftPan > 0.0F ? frame.left / leftPan : rightPan > 0.0F ? frame.right / rightPan : 0.0F;   // tropic: (fixes.py, "the ring's product panned once")
             // tropic (speed): the routes from the amp envelope to the outputs, kept while the level stands
             if (voice.outputMemoEpoch != configEpoch || std::memcmp (&voice.outputMemoLevel, &level, sizeof (float)) != 0)
             {
@@ -1233,14 +1282,16 @@ public:
                 if (modulation.routed[bus])
                 {
                     const auto routed = voice.outputMemo[bus];
-                    gain = std::clamp (gain + routed, 0.0F, 1.0F);
+                    // tropic: the amp envelope's route as key tracking's Scale and limits shape it (fixes.py, "key
+                    // tracking's four kinds, on the outputs")
+                    gain = std::clamp (gain + voice.keyShaped (bus, routed), 0.0F, 1.0F);
                 }
                 if (voice.outputValues[bus] != 0.0F)
                 {
                     const auto routedBase = voice.outputMemo[bus];
                     gain = std::clamp (
                         mixerGain (modulation.normalizedBases[bus]
-                            + voice.outputValues[bus]) + routedBase,
+                            + voice.outputValues[bus]) + voice.keyShaped (bus, routedBase),   // tropic: as above
                         0.0F, 1.0F);
                 }
                 if (! hasRoutes)
@@ -1425,11 +1476,12 @@ private:
         if (pulse)
         {
             const auto height = std::abs (table->samples.front());
+            pulseHeight = height;   // tropic: as above
             pulseCycle.resize (cycleLength);
             for (std::size_t index = 0; index < cycleLength; ++index)
                 pulseCycle[index] =
                     static_cast<double> (index) / static_cast<double> (cycleLength)
-                        < config.wavetablePulseWidth
+                        < studioPulseDuty (config.wavetablePulseWidth)   // tropic: as Studio's
                     ? height : -height;
         }
         cycles = selectCycles (
@@ -1531,8 +1583,8 @@ private:
     void updateGrains (float rate, float seconds) noexcept
     {
         grainRate = std::min (sampleRate, static_cast<double> (rate));
-        grainSpan = std::max (2.0, std::round (seconds * sampleRate) - 1.0);
-        grainGain = 1.0F / std::clamp (rate * seconds, 1.0F, static_cast<float> (grainsPerVoice));
+        grainSpan = std::max (2.0, std::round (seconds * sampleRate) + 1.0);   // tropic: fixes.py, "grains: Studio's length"
+        grainGain = 1.0F / std::clamp (rate * seconds, 2.0F, static_cast<float> (grainsPerVoice));   // tropic: as above
     }
 
     static double granularRateHz (
@@ -1585,6 +1637,8 @@ private:
                 voice.glideMemoEpoch = configEpoch;
             }
         }
+        if (config.pitchKeytracking)   // tropic: a legato key's glide, where the pitch follows the key (fixes.py, "mono and the voice cap")
+            pitchBend += voice.portamento;
         const auto fineCents = 99.0 * static_cast<double> (voice.fineValue)
             * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
         const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)
@@ -2088,6 +2142,7 @@ private:
             selected->grainStartSeed = mixSeed (selected->noiseState ^ 0xA0761D65U);
             if (selected->grainStartSeed == 0)
                 selected->grainStartSeed = 1;
+            selected->grainJitterSeed = mixSeed (selected->noiseState ^ 0x8BB84B93U) | 1U;   // tropic: as above
         }
         if (selected->noiseState == 0)
             selected->noiseState = 1;
@@ -2256,7 +2311,7 @@ private:
                 return 0.0F;
             return evaluateModulationCurve (
                 config.keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (values.note) / 120.0F, 1.0F));
+                std::min (static_cast<float> (values.note) / 127.0F, 1.0F));   // tropic: Studio's key place (fixes.py, "key tracking reads the key out of 127")
         case RuntimeModulationSource::Randomise:
             if (route.sourceTarget >= values.randomise.size())
                 return 0.0F;
@@ -2364,11 +2419,22 @@ private:
         float scale = 1.0F;
         float minimum = -std::numeric_limits<float>::infinity();
         float maximum = std::numeric_limits<float>::infinity();
+        // tropic: Studio's key tracking kinds (fixes.py, "key tracking's four kinds"): Scale and the limits work on the
+        // depth of the other sources wired to this control, and with no other source they add as Add does
+        bool keyOthers = existingOffset != 0.0F, keyShaping = false;
+        double keyAlone = 0.0, keyDepthMax = std::numeric_limits<double>::infinity(),
+               keyDepthMin = -std::numeric_limits<double>::infinity();
         for (std::size_t position = first; position < last; ++position)
         {
             const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
             if (route.destination != destination)
                 continue;
+            if (route.weight != 0.0F
+                && route.target == (sourceSpecific (destination) ? config.noteModulationTarget : target)
+                && route.parameter == parameter
+                && ! (route.source == RuntimeModulationSource::Keytracking && config.keytracking != nullptr
+                      && route.sourceTarget < 4 && config.keytracking[route.sourceTarget].mode != KeytrackingMode::Add))
+                keyOthers = true;   // tropic: as above
             const bool ampInput =
                 destination == RuntimeModulationDestination::AmpAttack
                 || destination == RuntimeModulationDestination::AmpEnvelopeDecay
@@ -2426,14 +2492,20 @@ private:
             {
                 switch (config.keytracking[route.sourceTarget].mode)
                 {
-                case KeytrackingMode::Scale:
+                case KeytrackingMode::Scale:   // tropic: as above
                     scale *= value;
+                    keyAlone += value;
+                    keyShaping = true;
                     break;
                 case KeytrackingMode::LimitMax:
-                    maximum = std::min (maximum, value);
+                    keyDepthMax = std::min (keyDepthMax, static_cast<double> (value));
+                    keyAlone += value;
+                    keyShaping = true;
                     break;
                 case KeytrackingMode::LimitMin:
-                    minimum = std::max (minimum, value);
+                    keyDepthMin = std::max (keyDepthMin, static_cast<double> (value));
+                    keyAlone += value;
+                    keyShaping = true;
                     break;
                 case KeytrackingMode::Add:
                     additive += value;
@@ -2443,6 +2515,13 @@ private:
             else
                 additive += value;
         }
+        if (keyShaping && ! keyOthers)   // tropic: as above
+        {
+            additive += keyAlone;
+            scale = 1.0F;
+        }
+        else if (keyShaping)
+            additive = std::min (std::max (additive, keyDepthMin), std::max (keyDepthMax, keyDepthMin));
         const auto result = static_cast<double> (base) + additive * scale;
         const auto limited = std::clamp (static_cast<float> (result), minimum, maximum);
         if (cached != nullptr)
@@ -2823,10 +2902,43 @@ private:
                     - config.filterSendValues[filter][send];
             }
         for (std::size_t output = 0; output < voice.outputValues.size(); ++output)
+        {
             voice.outputValues[output] = routedValue (
                 static_cast<RuntimeModulationDestination> (output), 0, 0,
                 values, outputModulation.normalizedBases[output])
                 - outputModulation.normalizedBases[output];
+            // tropic: (fixes.py, "key tracking's four kinds, on the outputs")
+            voice.outputKeyShaped[output] = false;
+            voice.outputKeyScale[output] = 1.0F;
+            voice.outputKeyMin[output] = -1.0e30F;
+            voice.outputKeyMax[output] = 1.0e30F;
+            const auto destination = static_cast<RuntimeModulationDestination> (output);
+            if (config.keytracking == nullptr || ! outputModulation.routed[output])
+                continue;
+            for (auto position = routeGroups.begin (destination); position < routeGroups.end (destination); ++position)
+            {
+                const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
+                if (route.destination != destination || route.source != RuntimeModulationSource::Keytracking
+                    || route.sourceTarget >= 4 || route.weight == 0.0F
+                    || route.target != (sourceSpecific (destination) ? config.noteModulationTarget : 0)
+                    || route.parameter != 0)
+                    continue;
+                const auto mode = config.keytracking[route.sourceTarget].mode;
+                if (mode == KeytrackingMode::Add)
+                    continue;
+                bool bipolar = false;
+                const auto source = noteSourceValue (route, values, 0.0F, bipolar);
+                const auto value = bipolar ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
+                                           : evaluateModulationRoute (route.curve, route.weight, source);
+                voice.outputKeyShaped[output] = true;
+                if (mode == KeytrackingMode::Scale)
+                    voice.outputKeyScale[output] *= value;
+                else if (mode == KeytrackingMode::LimitMax)
+                    voice.outputKeyMax[output] = std::min (voice.outputKeyMax[output], value);
+                else
+                    voice.outputKeyMin[output] = std::max (voice.outputKeyMin[output], value);
+            }
+        }
     }
 
     [[nodiscard]] float ampEnvelopeLevel (const Voice& voice) const noexcept
@@ -2988,7 +3100,7 @@ private:
     {
         const auto grain = std::find_if (voice.grains.begin(), voice.grains.end(),
                                         [] (const Grain& g) { return g.age >= g.span; });
-        // Skip launches when all eight grains are active.
+        // Skip launches when all sixteen grains are active.
         if (grain == voice.grains.end())
             return;
 
@@ -3042,7 +3154,7 @@ private:
                 ? grainSpanSeconds (voice.granularSize, routedGrainRate)
                 : (0.1 + 15.9 * static_cast<double> (voice.granularSize))
                     / routedGrainRate)
-                * sampleRate) - 1.0);
+                * sampleRate) + 1.0);   // tropic: Studio's grain is two samples longer (fixes.py, "grains: Studio's length")
         const auto voiceSpan = voice.inPreset ? routedGrainSpan : grainSpan;
         const auto travel = std::min (last, step * voiceSpan);
         const auto stepRight = voice.sampleStep * pitchRight;
@@ -3075,23 +3187,93 @@ private:
             const auto available = backwards ? offset : last - offset;
             return available >= stepOf * voiceSpan ? voiceSpan : std::floor (available / stepOf);
         };
-        const auto offset = offsetOf (start, travel, reverse);
-        const auto offsetRight = offsetOf (startRight, travelRight, reverseRight);
+        auto offset = offsetOf (start, travel, reverse);
+        auto offsetRight = offsetOf (startRight, travelRight, reverseRight);
+        // tropic: each grain after a note's first starts a few samples further on, by one whole number in both ears, up to a
+        // thousandth of the room it has to start in (fixes.py, "grains: later ones start a little later")
+        if (! voice.firstGrain)
+        {
+            const auto jump = std::floor (0.5 * (static_cast<double> (noiseSample (voice.grainJitterSeed)) + 1.0)
+                                          * 0.001 * std::max (0.0, last - travel));
+            offset = std::min (last, offset + jump);
+            offsetRight = std::min (last, offsetRight + jump);
+        }
         const auto position = static_cast<double> (region.start) + offset;
         const auto span = std::min (spanOf (offset, step, reverse), spanOf (offsetRight, stepRight, reverseRight));
         if (span < 2.0)
             return;
-        const auto age = 1.0;
+        // tropic: a grain launched on the clock sounds from that very sample, a note's first (launched after it) from the
+        // next; the window's first sample is silent either way (fixes.py, "grains: Studio's window")
+        const auto age = sampleRate >= 40000.0 && ! voice.firstGrain ? 0.0 : 1.0;
         voice.firstGrain = false;
         *grain = {age, span, position, reverse ? -pitch : pitch, voice.sampleStep,
                   static_cast<double> (region.start) + offsetRight, reverseRight ? -pitchRight : pitchRight,
                   &region};
+        const auto shape = static_cast<double> (std::clamp (
+            voice.inPreset ? voice.granularShape : config.grainShape, 0.0F, 1.0F));
+        const auto curve = 15.0 / 16.0 * (2.0 * shape - 1.0);
+        const auto fade = 0.001 * sampleRate;
+        grain->length = span;
+        grain->rise = grainPeak * span;
+        grain->bend = (1.0 + curve) / (1.0 - curve);
+        if (grain->rise >= span)
+        {
+            // ending at its peak, it fades out over one more millisecond, which must fit in the sample too: where less is
+            // left, the grain ends that much sooner, faded all the same
+            const auto roomOf = [&] (double from, double stepOf, bool backwards)
+            {
+                return std::floor ((backwards ? from : last - from) / stepOf);
+            };
+            const auto room = std::min (roomOf (offset, step, reverse), roomOf (offsetRight, stepRight, reverseRight));
+            const auto tail = std::ceil (fade);
+            if (room < span + tail)
+                grain->length = grain->rise = std::max (1.0, room - tail);
+            grain->span = grain->length + tail;
+        }
+        const auto m = grain->bend - 1.0;
+        const auto area = std::abs (m) < 1.0e-3 ? 0.5 - m / 6.0 + m * m / 12.0
+            : -1.0 / m + grain->bend * std::log (grain->bend) / (m * m);
+        auto lost = 0.0;
+        for (auto a = 0.0; a < std::min (fade, grain->length); a += 1.0)
+            lost += grainMain (*grain, a) * (1.0 - grainCurve (a / fade, grain->bend));
+        grain->norm = std::min (0.5 * grain->length / std::max (grain->length * area - lost, 1.0e-9),
+                                grainSharpGain + grainSharpGainPerBend * grain->bend);
+    }
+
+    // tropic: Studio's grain window (fixes.py, "grains: Studio's window"): on each side of its peak a hyperbola
+    // u / (K - (K - 1) u), K from the Shape (1 at 50 %, 31 at 100 %, 1/31 at 0 %); faded in over its first millisecond and,
+    // where it ends at its peak (Tilt 1), out over one more, with the same bend; scaled to the area of a straight one, but
+    // past a Shape of about 75 % by no more than 1.472 + 0.029 K
+    static constexpr double grainSharpGain = 1.472, grainSharpGainPerBend = 0.029;
+
+    static double grainCurve (double u, double bend) noexcept
+    {
+        return u / (bend - (bend - 1.0) * u);
+    }
+
+    static double grainMain (const Grain& grain, double age) noexcept
+    {
+        if (age < grain.rise)
+            return grainCurve (age / grain.rise, grain.bend);
+        if (age < grain.length)
+            return grainCurve ((grain.length - age) / (grain.length - grain.rise), grain.bend);
+        return grain.rise >= grain.length ? 1.0 : 0.0;
+    }
+
+    static float grainWindow (const Grain& grain, double fade) noexcept
+    {
+        const auto age = grain.age;
+        const auto in = age < fade ? grainCurve (age / fade, grain.bend) : 1.0;
+        const auto out = age < grain.length ? 1.0
+            : grainCurve (std::max (0.0, grain.length + fade - age) / fade, grain.bend);
+        return static_cast<float> (grain.norm * grainMain (grain, age) * in * out);
     }
 
     StereoFrame renderGrains (Voice& voice, float ampLevel) const noexcept
     {
-        // tropic: Studio's grain at Tilt 0 starts at its loudest and only falls; at Tilt 1 it rises for nine tenths of it
-        const auto grainPeak = 0.9 * std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F);
+        // tropic: Studio's grain peaks at Tilt along its length: at its start at Tilt 0, at its end at Tilt 1 (with the fades
+        // of "grains: Studio's window" at both ends)
+        const auto grainPeak = static_cast<double> (std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F));
         const auto noteGrainRate = voice.inPreset
             ? std::min (
                 sampleRate,
@@ -3102,7 +3284,7 @@ private:
         const auto gain = voice.inPreset
             ? 1.0F / std::clamp (static_cast<float> (
                     0.1 + 15.9 * static_cast<double> (voice.granularSize)),
-                    1.0F, static_cast<float> (grainsPerVoice))
+                    2.0F, static_cast<float> (grainsPerVoice))   // tropic: fixes.py, "grains: no louder than two at once"
             : grainGain;
         const bool running = voice.active && noteGrainRate > 0.0;
         const bool launch = running && voice.grainClock <= 0.0;
@@ -3125,19 +3307,10 @@ private:
                 continue;
             }
 
-            const auto phase = grain.age / grain.span;
-            const auto ramp = static_cast<float> (phase < grainPeak
-                ? phase / grainPeak
-                : (1.0 - phase) / (1.0 - grainPeak));
-            const auto grainShape = voice.inPreset
-                ? voice.granularShape : config.grainShape;
+            // tropic: Studio's grain window, fixed at the grain's launch (fixes.py, "grains: Studio's window")
             const auto grainWidth = voice.inPreset
                 ? voice.granularStereoWidth : config.grainWidth;
-            // tropic: Studio's Grain Shape bends the grain's ramps: straight at 50 %, the fourth power at 100 % (a sharp
-            // peak), the fourth root at 0 % (a rounded one)
-            const auto bend = grainShape == 0.5F ? 1.0 : std::exp2 (2.0 * (2.0 * static_cast<double> (grainShape) - 1.0));
-            const auto window = (bend == 1.0 ? ramp
-                : static_cast<float> (std::pow (static_cast<double> (ramp), bend))) * gain;
+            const auto window = grainWindow (grain, 0.001 * sampleRate) * gain;
             const auto frame = readFrames (region, position, false);
             const auto mid = (frame.left + frame.right) * 0.5F;
             const auto side = (frame.left - frame.right)
@@ -3281,10 +3454,10 @@ private:
                     if (warped < 0.0)
                         warped += 1.0;
                 }
-                const auto width = voice.wavetablePulseWidth;
+                const auto width = studioPulseDuty (voice.wavetablePulseWidth);   // tropic: as Studio's
                 if (config.wavetablePulse)
                 {
-                    const auto baseWidth = config.wavetablePulseWidth;
+                    const auto baseWidth = studioPulseDuty (config.wavetablePulseWidth);
                     warped = width <= 0.0F ? baseWidth
                         : width >= 1.0F ? 0.0F
                         : warped < width
@@ -3309,6 +3482,8 @@ private:
                 dc += wavetableDcStep * (sample - dc);
                 if (voice.symmetry != 0.0F)
                     sample -= dc;
+                else if (config.wavetablePulse)   // tropic: a moved pulse keeps no steady part, as Studio's (fixes.py)
+                    sample -= 2.0F * pulseHeight * (width - studioPulseDuty (config.wavetablePulseWidth));
                 output.left += sample * oscillator.left;
                 output.right += sample * oscillator.right;
             }
@@ -3492,6 +3667,7 @@ private:
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
     std::vector<float> pulseCycle;
+    float pulseHeight = 0.0F;   // tropic: the drawn pulse's height (fixes.py, "a pulse's width as Studio's")
     std::vector<RuntimeModulationRoute> noteRoutes;
     std::array<bool, runtimeDestinationCount> ampRoutes {};
     std::array<bool, runtimeDestinationCount> dynamicRoutes {};
@@ -3599,6 +3775,13 @@ void SourceProcessor::processPresetEvent (
 void SourceProcessor::touchMoved() noexcept   // tropic: (fixes.py, "touch glide")
 {
     impl->touchMoved();
+}
+
+void SourceProcessor::legatoMove (const std::size_t voice, const std::uint64_t serial, const std::uint64_t newSerial,
+                                  const int channel, const int note, const bool local, const int tuningCents,
+                                  const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+{
+    impl->legatoMove (voice, serial, newSerial, channel, note, local, tuningCents, seconds);
 }
 
 std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (

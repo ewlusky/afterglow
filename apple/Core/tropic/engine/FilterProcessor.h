@@ -61,6 +61,9 @@ public:
     // SvLP12, and SvLP24 then give 128 frames of silence and fade in over the next 128 frames.
     // It runs in constant time and cannot fail or allocate.
     void startNote (int note) noexcept;
+    // tropic: a mono legato key's move: the filter carries on, retuned to the new key where it follows the key (fixes.py,
+    // "mono and the voice cap")
+    void moveNote (int note) noexcept;
 
     // Audio thread. Starts the lane at note, then takes the filter history of previous if
     // both lanes have the same type. A settings change then does not restart the sound.

@@ -561,8 +561,14 @@ float evaluateMultiModCurve (
             if (second.x == first.x)
                 return second.y;
             auto fraction = (value - first.x) / (second.x - first.x);
+            // tropic: Studio bends a multi-mod's segment exponentially, (1 - e^(-k f)) / (1 - e^(-k)) with k = 10 x the bend,
+            // a positive coefficient bulging the segment up whichever way it runs (fixes.py, "a multi-mod's bends")
             if (first.coefficient != 0.0F)
-                fraction = std::pow (fraction, std::exp2 (2.0F * first.coefficient));
+            {
+                const auto k = 10.0 * static_cast<double> (second.y < first.y ? -first.coefficient : first.coefficient);
+                const auto bent = (1.0 - std::exp (-k * static_cast<double> (fraction))) / (1.0 - std::exp (-k));
+                return static_cast<float> (static_cast<double> (first.y) + bent * static_cast<double> (second.y - first.y));
+            }
             return first.y + fraction * (second.y - first.y);
         }
     }

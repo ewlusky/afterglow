@@ -23,12 +23,13 @@ constexpr std::size_t performanceControlCount = 5;
 // tropic: a synced LFO or multi-mod runs one turn in a note length counted from the top of its knob: a thirty-second
 // note, then each length 4/3, 3/2 and 2 times the one two before it (1/32, 1/24, 3/64, 1/16 ... 16 beats, as Equator 1's
 // synced times and Solstice's own synced effects run). An LFO has 35 stops, a multi-mod 29; the stop is the nearest,
-// a half going to the longer. The LFO's last stop (the knob at 0) stands still. Returns beats, 0 for still.
+// a half going to the longer. The last stop (the knob at 0) stands still, on an LFO and a multi-mod alike. Returns
+// beats, 0 for still.
 inline double studioSyncBeats (const float frequency, const int steps) noexcept
 {
     const auto stop = static_cast<int> (std::floor (
         static_cast<double> (steps) * (1.0 - static_cast<double> (std::clamp (frequency, 0.0F, 1.0F))) + 0.5));
-    if (steps == 34 && stop == steps)
+    if (stop == steps)
         return 0.0;
     constexpr double third[] {1.0, 4.0 / 3.0, 1.5};
     return std::exp2 (std::floor (stop / 3.0) - 5.0) * third[stop % 3];
@@ -778,9 +779,8 @@ bool routeCanRaiseZero (const RuntimePreset& preset, const std::size_t target,
 
         const auto lane = route.sourceTarget;
         const auto* notes = preset.noteSources.get();
-        if (route.source == Source::Keytracking && notes
-            && notes->keytracking[lane].mode == KeytrackingMode::Scale)
-            continue;
+        // tropic: a Scale key tracking alone adds, so it can raise a control from nothing too (fixes.py, "key
+        // tracking's four kinds")
         // Use the same polarity as SourceProcessor::noteSourceValue.
         const bool bipolar = route.source == Source::Glide
             || (route.source == Source::Slide && preset.mpeSlideRelative)
@@ -1511,7 +1511,7 @@ bool compileKeytrackingLane (
             }) != 1)
         return false;
     const auto mode = parsedNumber (curve->mode.value);
-    if (! mode || *mode != std::floor (*mode) || *mode < 0.0 || *mode > 2.0)
+    if (! mode || *mode != std::floor (*mode) || *mode < 0.0 || *mode > 3.0)   // tropic: Limit MIN too
         return false;
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     if (curve->points.empty()
@@ -1560,7 +1560,10 @@ bool compileKeytrackingLane (
     if (! compiled.valid())
         return false;
     runtime = {
-        *mode == 1.0 ? KeytrackingMode::Scale : KeytrackingMode::Add,
+        // tropic: Studio's four kinds, as its manual names them: Add, Scale, Limit MAX, Limit MIN (fixes.py, "key
+        // tracking's four kinds")
+        *mode == 1.0 ? KeytrackingMode::Scale : *mode == 2.0 ? KeytrackingMode::LimitMax
+            : *mode == 3.0 ? KeytrackingMode::LimitMin : KeytrackingMode::Add,
         compiled.curve};
     return true;
 }
@@ -2626,6 +2629,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     }
     runtime.mpeSlideRelative =
         number (parameters, "Slide Absolute To Relative Mode Enabled", 1.0) > 0.5;
+    // tropic: (fixes.py, "mono and the voice cap")
+    runtime.voiceMode = static_cast<int> (std::lround (std::clamp (number (parameters, "Voice Mode", 0.0), 0.0, 2.0)));
+    runtime.voiceCount = static_cast<int> (std::lround (std::clamp (number (parameters, "Voice Count", 16.0), 1.0, 16.0)));
+    runtime.portamento = static_cast<float> (std::clamp (number (parameters, "Portamento Duration", 0.0), 0.0, 1.0));
     compileMpeCurves (document, runtime, result);
 
     std::string ampField;
@@ -4205,6 +4212,10 @@ void PresetProcessor::releaseModulationChannel (
         detail::defaultMpeSlide;
 }
 
+// tropic: a portamento's time, Studio's at Portamento Duration 0.3 and 0.5 (0.270 and 1.64 s): a line through two
+// points until more are read (fixes.py, "mono and the voice cap")
+static constexpr double studioPortamentoScale = 18.97, studioPortamentoPower = 3.532;
+
 MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noexcept
 {
     auto annotated = event;
@@ -4523,7 +4534,7 @@ float PresetProcessor::modulationSourceValue (
         return voice == nullptr ? 0.0F
             : evaluateModulationCurve (
                 keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (voice->note) / 120.0F, 1.0F));
+                std::min (static_cast<float> (voice->note) / 127.0F, 1.0F));   // tropic: as in SourceProcessor (fixes.py, "key tracking reads the key out of 127")
     case RuntimeModulationSource::Randomise:
         if (voice == nullptr)
             return 0.0F;
@@ -4936,7 +4947,8 @@ void PresetProcessor::advanceModulation (
         double advance = 40.0 * static_cast<double> (frequency) / rate;
         if (config.sync)
         {
-            advance = lastTempoBpm / (60.0 * studioSyncBeats (frequency, 28) * rate);   // tropic: as above
+            const auto syncBeats = studioSyncBeats (frequency, 28);   // tropic: as above
+            advance = syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0;
         }
         if (advance == 0.0)
             return;
@@ -5122,6 +5134,9 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     }
     mpeCurves = preset.mpeCurves;
     mpeSlideRelative = preset.mpeSlideRelative;
+    voiceMode = preset.voiceMode;   // tropic: (fixes.py, "mono and the voice cap")
+    voiceCount = preset.voiceCount;
+    portamento = preset.portamento;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
         multiModBipolar[lane] = multiMods[lane].bipolar;
     modulationRoutes =
@@ -5700,7 +5715,7 @@ void PresetProcessor::processBlock (
         effectStart = end;
     };
     bool controlEvent = false;
-    const auto processMidi = [&] (const MidiEvent& event)
+    const auto deliverMidi = [&] (const MidiEvent& event)   // tropic: processMidi below decides first (fixes.py, "mono and the voice cap")
     {
         controlEvent = true;
         if (++globalRouteCache->change == 0)
@@ -5730,6 +5745,180 @@ void PresetProcessor::processBlock (
         for (std::size_t i = 0; i < sources.size(); ++i)
             if (sourceActive (i))
                 sources[i].processPresetEvent (annotated, hasRoutes, routedAttack);
+    };
+    // tropic: Studio's voice mode and voice cap (fixes.py, "mono and the voice cap"). Past the cap a new key cuts a
+    // note let go before one still held, the oldest first (a cap of 1 sounds two, as 2 does); a mono sound cuts every other note, a retrigger one
+    // starting afresh from silence; a legato one hands a held note's voice to the new key, its envelopes going on and its
+    // pitch gliding there over the Portamento Duration, the same time for any distance. A mono sound remembers the keys
+    // still held: letting go of the one that sounds goes back to the newest of the others, legato gliding there and
+    // retrigger starting it afresh.
+    const auto processMidi = [&] (const MidiEvent& event)
+    {
+        const auto cut = [&] (const std::size_t index)
+        {
+            auto off = event;
+            off.type = MidiEvent::Type::AllSoundOff;
+            off.channel = noteModulation[index].channel;
+            off.performanceSerial = noteModulation[index].serial;
+            deliverMidi (off);
+        };
+        const auto sounding = [&]   // a mono sound's note: the newest one not let go
+        {
+            std::size_t held = noteModulation.size();
+            for (std::size_t index = 0; index < noteModulation.size(); ++index)
+                if (noteModulation[index].active && ! noteModulation[index].release
+                    && (held == noteModulation.size() || noteModulation[index].serial > noteModulation[held].serial))
+                    held = index;
+            return held;
+        };
+        // A legato voice handed to another key answers to that key's serial, as a note started afresh would (a
+        // chord's or the arpeggiator's key-up carries it), takes that key's tuning, and what follows the key is worked
+        // out again; its filters carry on, retuned to the key where they follow it.
+        const auto move = [&] (const std::size_t held, const int channel, const int note, const bool local,
+                               const std::uint64_t serial, const int tuningCents)
+        {
+            auto& voice = noteModulation[held];
+            voice.note = note;
+            voice.channel = channel;
+            voice.local = local;
+            voice.touch[0].start (voice.glide, channelGlide[static_cast<std::size_t> (channel - 1)], rate);
+            const auto seconds = portamento > 0.0F
+                ? studioPortamentoScale * std::pow (static_cast<double> (portamento), studioPortamentoPower) : 0.0;
+            const auto from = voice.serial;
+            voice.serial = serial != 0 ? serial : ++nextModulationSerial;
+            nextModulationSerial = std::max (nextModulationSerial, voice.serial);
+            for (std::size_t i = 0; i < sources.size(); ++i)
+                if (sourceActive (i))
+                    sources[i].legatoMove (held, from, voice.serial, channel, note, local, tuningCents, seconds);
+            if (filterVoiceSerials[held] == from)
+            {
+                filterVoiceSerials[held] = voice.serial;
+                for (auto& lane : filters[held])
+                    if (lane)
+                        lane->moveNote (note);
+            }
+            controlEvent = true;
+            if (++globalRouteCache->change == 0)
+                ++globalRouteCache->change;
+        };
+        // the keys a mono sound could go back to forget what an all-off, a reset or an overflow (whose key-ups may be
+        // lost) takes away
+        if (event.type == MidiEvent::Type::AllNotesOff || event.type == MidiEvent::Type::AllSoundOff
+            || event.type == MidiEvent::Type::Reset || event.type == MidiEvent::Type::MidiOverflow)
+        {
+            std::size_t kept = 0;
+            for (std::size_t k = 0; k < heldKeyCount; ++k)
+                if (event.type == MidiEvent::Type::MidiOverflow ? heldKeys[k].local != event.local
+                    : event.type != MidiEvent::Type::Reset
+                      && (event.performanceSerial != 0 ? heldKeys[k].serial != event.performanceSerial
+                                                       : heldKeys[k].channel != event.channel))
+                    heldKeys[kept++] = heldKeys[k];
+            heldKeyCount = kept;
+        }
+        const bool keyUp = event.type == MidiEvent::Type::NoteOff
+            || (event.type == MidiEvent::Type::NoteOn && event.velocity <= 0);
+        if (voiceMode != 0 && keyUp)
+        {
+            for (std::size_t k = heldKeyCount; k-- > 0;)
+                if (heldKeys[k].channel == event.channel && heldKeys[k].note == event.note
+                    && heldKeys[k].local == event.local
+                    && (event.performanceSerial == 0 || heldKeys[k].serial == 0
+                        || heldKeys[k].serial == event.performanceSerial))
+                {
+                    for (auto j = k; j + 1 < heldKeyCount; ++j)
+                        heldKeys[j] = heldKeys[j + 1];
+                    --heldKeyCount;
+                    break;
+                }
+            const auto held = sounding();
+            if (held < noteModulation.size() && heldKeyCount > 0
+                && noteModulation[held].channel == event.channel && noteModulation[held].note == event.note
+                && noteModulation[held].local == event.local
+                && (event.performanceSerial == 0 || noteModulation[held].serial == event.performanceSerial))
+            {
+                const auto back = heldKeys[heldKeyCount - 1];
+                if (voiceMode == 2)
+                    move (held, back.channel, back.note, back.local, back.serial, back.tuningCents);
+                else
+                {
+                    cut (held);
+                    auto on = event;
+                    on.type = MidiEvent::Type::NoteOn;
+                    on.channel = back.channel;
+                    on.note = back.note;
+                    on.velocity = back.velocity;
+                    on.local = back.local;
+                    on.performanceSerial = back.serial;
+                    on.tuningCents = back.tuningCents;
+                    deliverMidi (on);
+                }
+                return;
+            }
+            deliverMidi (event);
+            return;
+        }
+        if (event.type != MidiEvent::Type::NoteOn || event.velocity <= 0 || event.velocity > 127
+            || event.channel < 1 || event.channel > 16 || event.note < 0 || event.note > 127)
+        {
+            deliverMidi (event);
+            return;
+        }
+        if (voiceMode != 0)
+        {
+            for (std::size_t k = 0; k < heldKeyCount; ++k)
+                if (heldKeys[k].channel == event.channel && heldKeys[k].note == event.note
+                    && heldKeys[k].local == event.local)
+                {
+                    for (auto j = k; j + 1 < heldKeyCount; ++j)
+                        heldKeys[j] = heldKeys[j + 1];
+                    --heldKeyCount;
+                    break;
+                }
+            if (heldKeyCount == heldKeys.size())
+            {
+                for (std::size_t j = 0; j + 1 < heldKeyCount; ++j)
+                    heldKeys[j] = heldKeys[j + 1];
+                --heldKeyCount;
+            }
+            heldKeys[heldKeyCount++] = {event.channel, event.note, event.velocity, event.tuningCents, event.local,
+                                        event.performanceSerial};
+            const auto held = sounding();
+            if (voiceMode == 2 && held < noteModulation.size())
+            {
+                for (std::size_t index = 0; index < noteModulation.size(); ++index)
+                    if (index != held && noteModulation[index].active)
+                        cut (index);
+                move (held, event.channel, event.note, event.local, event.performanceSerial, event.tuningCents);
+                return;
+            }
+            for (std::size_t index = 0; index < noteModulation.size(); ++index)
+                if (noteModulation[index].active)
+                    cut (index);
+            deliverMidi (event);
+            return;
+        }
+        for (;;)
+        {
+            std::size_t count = 0, oldest = noteModulation.size();
+            bool again = false;
+            for (std::size_t index = 0; index < noteModulation.size(); ++index)
+            {
+                const auto& voice = noteModulation[index];
+                if (! voice.active)
+                    continue;
+                again = again || (! voice.release && voice.channel == event.channel && voice.note == event.note
+                                  && voice.local == event.local);
+                ++count;
+                // a note let go is cut before one still held, the oldest first
+                if (oldest == noteModulation.size() || (voice.release && ! noteModulation[oldest].release)
+                    || (voice.release == noteModulation[oldest].release && voice.serial < noteModulation[oldest].serial))
+                    oldest = index;
+            }
+            if (again || count < static_cast<std::size_t> (std::max (voiceCount, 2)) || oldest == noteModulation.size())
+                break;
+            cut (oldest);
+        }
+        deliverMidi (event);
     };
     midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
                                 performanceFrame, processMidi);
@@ -6384,8 +6573,11 @@ void PresetProcessor::processBlock (
                 const auto gain = 2.0F * carrier.ringModAmount;
                 if (gain == 0.0F)
                     continue;
-                const auto left = gain * carrier.left * modulator.left;
-                const auto right = gain * carrier.right * modulator.right;
+                // tropic: Studio rings the two sources before their pans and sets the product in the middle, whatever
+                // either source's pan (fixes.py, "the ring's product panned once"). 0.7128 is Studio's level, read in the
+                // middle and with either source panned (within 0.2 %); the pan table's middle would give 0.7071
+                const auto left = gain * carrier.dry * modulator.dry * 0.7128F;
+                const auto right = left;
                 for (std::size_t bus = 0; bus < ringModSends.size(); ++bus)
                 {
                     auto send = ringModSends[bus];
