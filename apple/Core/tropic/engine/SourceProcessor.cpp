@@ -844,13 +844,15 @@ public:
 
     void touchMoved() noexcept { invalidateRoutes(); }   // tropic: (fixes.py, "touch glide")
 
-    void legatoMove (const std::size_t index, const std::uint64_t serial, const int channel, const int note,
-                     const bool local, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+    void legatoMove (const std::size_t index, const std::uint64_t serial, const std::uint64_t newSerial, const int channel,
+                     const int note, const bool local, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
     {
         if (index >= voices.size() || ! voices[index].active || voices[index].serial != serial)
             return;
         auto& voice = voices[index];
         const auto from = static_cast<double> (voice.note) + voice.portamento;
+        voice.serial = newSerial;
+        nextVoiceSerial = std::max (nextVoiceSerial, newSerial);
         voice.note = note;
         voice.channel = channel;
         voice.local = local;
@@ -859,6 +861,7 @@ public:
         voice.touch[0].start (voice.mpe.glide, channelGlide[static_cast<std::size_t> (channel - 1)], sampleRate);
         voice.pitchValid = false;
         updateVoicePitch (voice);
+        invalidateRoutes();   // what follows the key reads the new one
     }
 
     [[nodiscard]] float presetAmpEnvelope (const std::size_t index) const noexcept
@@ -3712,10 +3715,10 @@ void SourceProcessor::touchMoved() noexcept   // tropic: (fixes.py, "touch glide
     impl->touchMoved();
 }
 
-void SourceProcessor::legatoMove (const std::size_t voice, const std::uint64_t serial, const int channel,
-                                  const int note, const bool local, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+void SourceProcessor::legatoMove (const std::size_t voice, const std::uint64_t serial, const std::uint64_t newSerial,
+                                  const int channel, const int note, const bool local, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
 {
-    impl->legatoMove (voice, serial, channel, note, local, seconds);
+    impl->legatoMove (voice, serial, newSerial, channel, note, local, seconds);
 }
 
 std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (

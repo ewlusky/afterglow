@@ -5786,9 +5786,17 @@ void PresetProcessor::processBlock (
                 voice.touch[0].start (voice.glide, channelGlide[channel], rate);
                 const auto seconds = portamento > 0.0F
                     ? studioPortamentoScale * std::pow (static_cast<double> (portamento), studioPortamentoPower) : 0.0;
+                // The moved voice answers to the new note's serial, as a note started afresh would (a chord's or the
+                // arpeggiator's key-up carries it), and what follows the key is worked out again.
+                const auto from = voice.serial;
+                voice.serial = event.performanceSerial != 0 ? event.performanceSerial : ++nextModulationSerial;
+                nextModulationSerial = std::max (nextModulationSerial, voice.serial);
                 for (std::size_t i = 0; i < sources.size(); ++i)
                     if (sourceActive (i))
-                        sources[i].legatoMove (held, voice.serial, event.channel, event.note, event.local, seconds);
+                        sources[i].legatoMove (held, from, voice.serial, event.channel, event.note, event.local, seconds);
+                controlEvent = true;
+                if (++globalRouteCache->change == 0)
+                    ++globalRouteCache->change;
                 return;
             }
             for (std::size_t index = 0; index < noteModulation.size(); ++index)

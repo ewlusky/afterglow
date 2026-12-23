@@ -231,6 +231,28 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
+    /* legato and key tracking: once the held voice moves to a new key, what follows the key reads that key, so the
+       moved note is as loud as the new key played alone */
+    {
+        double moved = 0, alone = 0;
+        for (int pass = 0; pass < 2; ++pass) {
+            t = open_changed(laws, "keytrack/kind 0 on the level.equatorpreset", "id=\"Voice Mode\" value=\"0.0\"",
+                             "id=\"Voice Mode\" value=\"2.0\"", 48000, NULL, why);
+            CHECK(t != NULL, "the made-up key-tracked sine opens as mono legato (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_bend(t, 0, 2, 8192);
+            tropic_bend(t, 0, 3, 8192);
+            if (pass == 0) tropic_note_on(t, 0, 2, 48, 127);
+            tropic_note_on(t, pass == 0 ? 24000 : 0, 3, 84, 127);
+            n = play(t, 48000, 1.5, 256, &l, &r);
+            if (pass == 0) moved = rms(l + 36000, 24000); else alone = rms(l + 12000, 24000);
+            free(l); free(r);
+            tropic_close(t);
+        }
+        CHECK(moved > 0 && alone > 0 && fabs(20 * log10(moved / alone)) < 0.1,
+              "legato: a key-tracked level follows the new key (%+.2f dB from the key alone)", 20 * log10(moved / alone));
+    }
+
     /* a sampler: the host hands over a made-up set by its id */
     t = open_made(laws, "sampler/key 66.equatorpreset", 44100, NULL, why);
     CHECK(t == NULL && strstr(why, "a11ce000-0000-4000-8000-000000000003") != NULL, "a set the host does not hand over is refused, by its id (%s)", why);
