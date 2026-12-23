@@ -377,6 +377,7 @@ private:
         float slide = 0.0F;
         float press = 0.0F;
         float lift = 0.0F;
+        std::array<TouchGlide, 3> touch {};   // tropic: glide, slide and press on their way (fixes.py, "touch glide")
         std::array<float, 4> randomise {};
         bool flipFlop = false;
         std::array<MultiModPlayhead, 2> multiMod;
