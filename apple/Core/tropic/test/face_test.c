@@ -308,6 +308,33 @@ int main(int argc, char **argv)
         }
     }
 
+    /* Octave Shift and Transpose move the key itself, not only the pitch: a key-tracked sine set an octave down and
+       played at key 72, or moved up 7 and played at key 53, is key 60 of the sine as it is, in pitch and in level */
+    {
+        const char *from[2] = {"id=\"Octave Shift\" value=\"0\"", "id=\"Transpose\" value=\"0.0\""};
+        const char *to[2] = {"id=\"Octave Shift\" value=\"-1\"", "id=\"Transpose\" value=\"7.0\""};
+        const int played[2] = {72, 53};
+        double plain_hz = 0, plain_level = 0;
+        for (int s = -1; s < 2; ++s) {
+            t = s < 0 ? open_made(laws, "keytrack/kind 0 on the level.equatorpreset", 48000, NULL, why)
+                      : open_changed(laws, "keytrack/kind 0 on the level.equatorpreset", from[s], to[s], 48000, NULL, why);
+            CHECK(t != NULL, "the made-up key-tracked sine opens%s (%s)", s < 0 ? "" : s == 0 ? " an octave down" : " moved up 7",
+                  t ? "" : why);
+            if (!t) break;
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 0, 2, s < 0 ? 60 : played[s], 127);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            hz = pitch(l + 12000, 24000, 48000);
+            const double level = rms(l + 12000, 24000);
+            free(l); free(r);
+            tropic_close(t);
+            if (s < 0) { plain_hz = hz; plain_level = level; continue; }
+            const double gain = level > 0 && plain_level > 0 ? 20 * log10(level / plain_level) : 99;
+            CHECK(fabs(hz - plain_hz) < 0.1 && fabs(gain) < 0.01, "%s: key %d plays key 60 (%.2f Hz against %.2f, %+.3f dB)",
+                  s == 0 ? "Octave Shift -1" : "Transpose 7", played[s], hz, plain_hz, gain);
+        }
+    }
+
     /* a sampler: the host hands over a made-up set by its id */
     t = open_made(laws, "sampler/key 66.equatorpreset", 44100, NULL, why);
     CHECK(t == NULL && strstr(why, "a11ce000-0000-4000-8000-000000000003") != NULL, "a set the host does not hand over is refused, by its id (%s)", why);

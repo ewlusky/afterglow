@@ -881,7 +881,7 @@ std::array<bool, 6> activeSourceSlots (
 }
 
 bool compileSource (RuntimeSource& source, const Parameters& parameters, std::size_t index,
-                    float presetSemitones)
+                    float presetSemitones, int keyShift)
 {
     const auto prefix = "Source " + std::to_string (index + 1) + " ";
     const auto raw = [&] (std::string_view field, double fallback = 0.0)
@@ -903,8 +903,12 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     const auto fine = std::clamp (raw ("Fine"), -1.0, 1.0);
     source.fineCents = static_cast<float> (99.0 * fine * fine * fine);
     config.fineValue = static_cast<float> (fine);
-    config.pitchSemitones = presetSemitones + source.coarseSemitones + 0.01F * source.fineCents;
     config.pitchKeytracking = raw ("Pitch Keytracking Enabled", 1.0) > 0.5;
+    // tropic: a source whose pitch follows the key hears Octave Shift and Transpose through the key itself; one whose
+    // pitch ignores the key is still moved by them, as Studio's is (fixes.py, "Octave Shift and Transpose move the key")
+    config.pitchSemitones = (config.pitchKeytracking ? presetSemitones : presetSemitones + static_cast<float> (keyShift))
+        + source.coarseSemitones + 0.01F * source.fineCents;
+    config.keyShift = keyShift;
     config.pan = static_cast<float> (std::clamp (raw ("Pan"), -1.0, 1.0));
     config.performance.normalizedLevel = unit ("Level", index == 0 ? 0.659695 : 0.661516);
     config.level = mixerGain (config.performance.normalizedLevel);
@@ -2588,12 +2592,15 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     {
         return std::round (std::clamp (number (parameters, field, 0.0), -limit, limit));
     };
-    const auto presetSemitones = static_cast<float> (12.0 * tuning ("Octave Shift", 3.0)
-        + tuning ("Transpose", 11.0) + 0.01 * tuning ("Fine Tune", 99.0));
+    // tropic: Octave Shift and Transpose move the key played itself, before anything reads it: key tracking, the key
+    // tables, the filters' key tracking and the sample zones all follow the key that sounds. Only Fine Tune is left on
+    // the pitch alone (fixes.py, "Octave Shift and Transpose move the key").
+    runtime.keyShift = static_cast<int> (12.0 * tuning ("Octave Shift", 3.0) + tuning ("Transpose", 11.0));
+    const auto presetSemitones = static_cast<float> (0.01 * tuning ("Fine Tune", 99.0));   // a source adds keyShift where its pitch ignores the key
     RuntimePresetResult result;
     for (std::size_t i = 0; i < runtime.sources.size(); ++i)
     {
-        if (! compileSource (runtime.sources[i], parameters, i, presetSemitones))
+        if (! compileSource (runtime.sources[i], parameters, i, presetSemitones, runtime.keyShift))
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ", ! legacy);   // tropic: its comb adds too
@@ -5108,6 +5115,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       ringModSends (preset.ringModSends),
       ringModSendValues (preset.ringModSendValues),
       filterRouting (preset.filterRouting),
+      keyShift (preset.keyShift),
       routingFeedbackBase (preset.effects.feedback),
       routingFeedbackEnabled (! preset.effects.bypass
           && (preset.effects.routing == EffectRouting::MixedFeedback
@@ -6180,8 +6188,11 @@ void PresetProcessor::processBlock (
         controlEvent = false;
         while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
-            midiTransformer.input (
-                captureTuningCents (events[eventIndex]), processMidi);
+            auto shifted = events[eventIndex];   // tropic: fixes.py, "Octave Shift and Transpose move the key"
+            if (keyShift != 0 && shifted.note >= 0 && shifted.note <= 127
+                && (shifted.type == MidiEvent::Type::NoteOn || shifted.type == MidiEvent::Type::NoteOff))
+                shifted.note = std::clamp (shifted.note + keyShift, 0, 127);   // past an end it stops there, as Studio's does
+            midiTransformer.input (captureTuningCents (shifted), processMidi);
             ++eventIndex;
         }
         midiTransformer.frame (performanceFrame + frame, processMidi);

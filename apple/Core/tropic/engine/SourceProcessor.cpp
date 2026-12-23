@@ -1996,8 +1996,9 @@ private:
         sample = nullptr;
         if (! usesSampleRegions (config.source))
             return true;
-        // tropic: the zone of the key that sounds, the key held moved by Coarse in whole semitones (Fine, the preset's
-        // own Octave Shift and Transpose are not counted: unmeasured)
+        // tropic: the zone of the key that sounds, the key held moved by Coarse in whole semitones (Fine is not
+        // counted: unmeasured). The preset's Octave Shift and Transpose have moved the key held already (fixes.py,
+        // "Octave Shift and Transpose move the key")
         const auto note = std::clamp (heldNote + static_cast<int> (std::lround (48.0F * config.coarseValue)), 0, 127);
         if (config.source == SourceType::Granular && config.grainUseIndex && ! regions.empty())
         {
@@ -3540,7 +3541,7 @@ private:
             frame.left *= leftBaseGain;
             frame.right *= rightBaseGain;
         }
-        if (config.source == SourceType::WavetableAsset && voice.note <= 48
+        if (config.source == SourceType::WavetableAsset && voice.note - config.keyShift <= 48   // tropic: the key pressed
             && voice.samplesSinceNote < 4096)
         {
             const auto scale = [] (float sample)
@@ -3552,7 +3553,7 @@ private:
             frame.right *= scale (frame.right);
             ++voice.samplesSinceNote;
         }
-        if (config.source == SourceType::WavetableAsset && voice.note <= 48
+        if (config.source == SourceType::WavetableAsset && voice.note - config.keyShift <= 48   // tropic: the key pressed
             && sampleRate >= 40000.0)
             for (std::size_t filter = 0; filter < wavetableShape.size(); ++filter)
             {
