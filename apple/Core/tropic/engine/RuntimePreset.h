@@ -265,6 +265,7 @@ public:
     // effects can stand still"); the lab's renderer uses it to play its takes as they were made. Audio thread.
     void setEffectsStill (std::size_t frames) noexcept { effectsStill = frames; }
     std::size_t effectsStill = 0;
+#define TROPIC_FX_STILL 1
 
     // Audio thread. Overwrites one complete or partial block. It borrows sorted
     // MIDI events for this call. It ignores invalid events and events outside
