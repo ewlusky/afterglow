@@ -1,0 +1,107 @@
+# The synth (apple/Core/synth and apple/Synth): its tests, on their own, apart from AFTERGLOW and ATELIER (apple.yml).
+#   core   Linux: the bench, the script played to the last bit, the parameters' list and what is made from it, under
+#          AddressSanitizer and ThreadSanitizer too, and built for arm64 and run in qemu
+#   mac    a Mac with Xcode, only once core has passed: the bench with Apple's compiler; in an iPhone simulator the Audio
+#          Unit against the same script, a host's project saved and opened, the plug-in found and run by iOS in a process
+#          of its own; the app with its plug-in inside, built for a real device, unsigned
+# Nothing is signed or uploaded, and testflight.yml does not know this app.
+name: synth
+
+on:
+  push:
+    branches: ['main', 'claude/**', 'ewl/**']
+    # (project.yml: the synth's targets take their Swift and iOS versions from it)
+    paths: ['apple/Core/synth/**', 'apple/Synth/**', 'apple/project.yml', '.github/workflows/synth.yml', '!**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (clang with its sanitizers, the arm64 C library, qemu)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang libclang-rt-18-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+          sudo sysctl -w vm.mmap_rnd_bits=28   # (ThreadSanitizer cannot map its shadow with more)
+          clang --version | head -1
+      - name: What is made from the list of parameters is what the list makes
+        run: node apple/Core/synth/tools/gen_params.mjs --check
+      - name: Every required-reason API the apps call is in their privacy manifests
+        run: sh apple/tools/privacy.sh
+      - name: The bench, the script, the threads
+        run: sh apple/Core/synth/test/run.sh plain
+      - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer
+        run: sh apple/Core/synth/test/run.sh asan
+      - name: The threads under ThreadSanitizer
+        run: SYNTH_THREAD_SECS=10 sh apple/Core/synth/test/run.sh tsan
+      - name: Built for arm64 and run in qemu
+        run: sh apple/Core/synth/test/run.sh arm64
+
+  mac:
+    needs: core
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          command -v node > /dev/null || brew install node
+      - name: The bench with Apple's compiler, on Apple's chip
+        run: sh apple/Core/synth/test/run.sh plain
+      - name: The Xcode project
+        id: project
+        run: cd apple && xcodegen generate
+      - name: The Audio Unit, the plug-in and the app in an iPhone simulator
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/shots
+          cd apple
+          TEST_RUNNER_SYNTH_SHOT=/tmp/shots xcodebuild test -project Afterglow.xcodeproj -scheme SynthApp -derivedDataPath DerivedData \
+            -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' 2>&1 | tee /tmp/test.log \
+            | grep -E "error:|SynthHost:|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
+      - name: The app and its plug-in for a real device (unsigned)
+        # (also when a test failed: Macs are scarce, so one run says all it can)
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          cd apple
+          xcodebuild build -project Afterglow.xcodeproj -scheme SynthApp -configuration Release -derivedDataPath DerivedData \
+            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee /tmp/build.log \
+            | grep -E "error:|\*\* " || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build.log
+          app=DerivedData/Build/Products/Release-iphoneos/SynthApp.app; plugin=$app/PlugIns/SynthAU.appex
+          plutil -lint "$app/PrivacyInfo.xcprivacy" "$plugin/PrivacyInfo.xcprivacy"
+          test -d "$app/Frameworks/SynthKit.framework"
+          test ! -e "$plugin/Frameworks"
+          of() { plutil -extract "$2" raw -o - "$1/Info.plist"; }
+          test "$(of "$app" CFBundleVersion)" = "$(of "$plugin" CFBundleVersion)"
+          of "$plugin" NSExtension.NSExtensionAttributes.AudioComponents.0.name
+          du -sh "$app"
+      - name: Pictures of the proof screen (JPEG, base64)
+        if: always()
+        run: |
+          for f in /tmp/shots/*.jpg; do
+            [ -f "$f" ] || continue
+            echo "@@SHOT $(basename "$f")"; base64 -i "$f" | fold -w 4000; echo "@@END"
+          done
+      - name: What failed, with what stands around it
+        if: failure()
+        run: |
+          for f in /tmp/test.log /tmp/build.log; do
+            [ -f "$f" ] || continue
+            echo "==== $f"
+            grep -n -B3 -A14 -E "error:|XCTAssert|failed -|Fatal error|\*\* .* FAILED" "$f" | cut -c1-600 | head -500
+          done
+          true
