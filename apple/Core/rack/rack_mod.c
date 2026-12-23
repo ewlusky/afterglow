@@ -168,7 +168,7 @@ const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N
  *     turn counted at Freq from the song's start, stepped before use;
  *   - P glide straight to goals: at a start 4 draws of the original's random counter are the goals and the next 4 where
  *     the P begin; a second count at a third of the turn's step draws 4 new goals each time it reaches 1, and each
- *     frame P goes (step / 3)(goal - where it was at the draw). The counter is never started again: two starts had
+ *     frame P goes (step / 3)(goal - where it was at the draw or at Freq's last move). The counter is never started again: two starts had
  *     gone before the lab's takes, so their stream begins at draw 16 (here too: any start would do in an app);
  *   - A = y1 + 0.75 y2 + 0.25 y3, B = y4 + 0.75 y3 + 0.25 y2, s = (1 - Spread) / 2: wet left = (s B + (1 - s) A + L) / 2,
  *     wet right = (s A + (1 - s) B + R) / 2.
@@ -186,9 +186,11 @@ typedef struct {
 } chorus_st;
 RK_FITS(chorus_st);
 static inline double ch_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194304.0 - 1.0; *x = *x * 196314163u + 907633515u; return d; }
-static void ch_aim(chorus_st *s) {   /* each P's step to its goal, from where it is, over what is left of the count */
-  double left = 1.0 - s->c2;
-  for (int k = 0; k < 4; k++) s->pinc[k] = rk_down32((double)s->inc / 3.0 * (s->goal[k] - s->P[k]) / (left > 1e-9 ? left : 1e-9));
+/* each P's step to its goal, from where it is, at a third of the turn's step, when a goal is drawn and when Freq
+   changes; not over what is left of the count (rack-q11, statement 3): after a move in mid-count a P does not reach
+   its goal by the next draw, and the next goal is aimed at from where it stands */
+static void ch_aim(chorus_st *s) {
+  for (int k = 0; k < 4; k++) s->pinc[k] = rk_down32((double)s->inc / 3.0 * (s->goal[k] - s->P[k]));
 }
 static void chorus_set(rk_place *p) {
   chorus_st *s = RK_ST_OF(chorus_st, p); double dp = rk_clamp(p->v[H_DEPTH] / 100.0, 0, 1);
@@ -451,25 +453,22 @@ static void parray_run(rk_place *p, float *l, float *r, int n) {
 }
 const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_N, parray_start, parray_set, parray_run, 0 };
 
-/* Where a free wave stands: read from six RingMod takes (Pitch -48 to +24 st), the wave's place at a take's first frame
- * is f x 1.417 s, as if it set out at 0 that long before; the lab's song stands at 0.5 s there, so such waves are
- * placed from the song's clock plus 0.917 s, then count on by themselves. They count as the FXverb's sine does (the
- * code reader's rack-q2), in 32-bit numbers that round down: that runs each 1.6 to 2.9 mHz slow, by an amount that
- * goes by the bits of its step (measured at five pitches, and gone with the counter); placed at the song's start
- * (the lab's takes had half a second of silence before them), it then stands 0.00416 of a turn behind. */
-#ifndef RING_T0
-#define RING_T0 0.9169957  /* s */
-#endif
-#ifndef RING_F32
-#define RING_F32 1
-#endif
+/* Where RingMod's wave stands (rack-q11, statements 1 and 2): it is placed once, when the effect is made, at the first
+ * draw of the original's random counter put on 0..1 (0.99582), and a new place is drawn only when Mode changes; the
+ * song never sets it, nor does a move of Pitch. Each frame it goes on by its step, in a 32-bit number that rounds
+ * down, and loses 1 on reaching 1. The step glides to its goal, 2^(st / 12) C4 / 88200 (the cubic power of two, C4
+ * and 1 / 88200 each rounded down to 32 bits, held to 0..0.5), in a straight line over each of the effect's own
+ * blocks: at a block's start the change per frame is (goal - step) / its frames, rounded down, and each frame adds it
+ * to the step (rounding down) before the step goes to the place. A change too small to move the step any more hands
+ * it the goal (the reader's numbers close that way). Drive glides over the block too. At the making the step is 0 and
+ * climbs to its first goal over the first block, as RingModAnalog's does (rack-q6): measured on the moved Pitch take,
+ * whose parts at 0 to 75 % go from -40 to -67..-74 dB with it (the reader's fitted start 0.9944 is the draw less the
+ * 31.5 steps the climb loses at -72 st), and the still takes go to -73 dB (median) with nothing fitted: the reader's
+ * "0.917 s more running" there is 240 turns of C4 (0.917341 s), a whole number of turns at every octave they used. */
 #define RING_UC 1.75303   /* where the curve's top is */
 #define RING_TOP 0.9963246
 #ifndef RING_TRI
 #define RING_TRI 0.771   /* measured: the triangle stands 0.771 of a turn on from the sine (one take, -33 dB) */
-#endif
-#ifndef RING_P0
-#define RING_P0 (-0.00416)   /* turns, measured (five takes, within 0.0004 rad) */
 #endif
 
 /* ================================================================= FreqShift ================================= */
@@ -480,7 +479,7 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
  * low-pass (row A this frame, row B the frame before), each half rung by the wave sin + cos (an eighth of a turn) at
  * its own place, and put back together through the same rows again. The half-band is not steep (4.7 dB at 200 Hz over
  * its edge, 29.7 at 2 kHz), so low notes leave a mirror image: part of the original's sound. The wave's step is
- * worked out in 32-bit numbers that round down, and the place counts the same way from 0 at the making: the shift
+ * worked out in 32-bit numbers that round down (C4 too: 261.62555, rack-q11 statement 5), and the place counts the same way from 0 at the making: the shift
  * moves in grains of about 5 mHz, which is the few mHz the takes showed. Amp is the cube way (rack-q8), its gain in a
  * straight line over the block; the pitch steps at the block's start. */
 enum { S_WET, S_PITCH, S_AMP, S_N };
@@ -496,7 +495,7 @@ static inline double shift_row(const double *c, int n, double (*m)[2], double u)
 static inline double shift_wave(double q) { q -= floor(q); return sin(TWO_PI * q) + cos(TWO_PI * q); }
 static void shift_set(rk_place *p) {
   shift_st *s = RK_ST_OF(shift_st, p); double st = rk_clamp(p->v[S_PITCH], -36, 36);
-  double u = rk_down32(rk_down32((double)rk_down32(rk_pow2_32(st / 12.0) - 1.0) * (double)(float)RK_C4) * (double)rk_down32(1.0 / p->rate));
+  double u = rk_down32(rk_down32((double)rk_down32(rk_pow2_32(st / 12.0) - 1.0) * (double)rk_down32(RK_C4)) * (double)rk_down32(1.0 / p->rate));
   s->step = (float)rk_clamp(rk_down32(u + 0.5), 0, 1);
   s->amp_to = rk_lin(p->v[S_AMP]);
 }
@@ -523,11 +522,11 @@ const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N
 
 /* ================================================================= RingMod =================================== */
 /* The input times a wave of its own. Measured: Pitch "+0 st" is C4, and the wave is at 0.5 (six takes: y = 0.5 sin x
- * tanh(input), the wave placed by RING_T0). LAW: the other shapes' levels, Drive's curve, the noises. */
+ * tanh(input)). LAW: the other shapes' levels, Drive's curve, the noises. */
 enum { M_WET, M_DRIVE, M_MODE, M_PITCH, M_N };
 static const rk_ctl ringmod_ctl[M_N] = { WET, { "Drive", RK_DB, RT_CUBE, RK_OFF_DB, 28.6273f, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 6, 0, "Sin\0Tri\0Saw\0Sqr\0Par\0White\0Pink\0" },
   { "Pitch", RK_ST, RT_LIN, -72, 72, 0, NULL } };
-typedef struct { double ph, inc, drive; float ph32, inc32; int mode, placed; unsigned seed; double pink[3]; } ring_st;
+typedef struct { float ph, step, d, goal; double drive, ddrive, drive_to; long at, next; int block, mode, placed; uint32_t x; unsigned seed; double pink[3]; } ring_st;
 RK_FITS(ring_st);
 static inline double noise(unsigned *seed) { *seed = *seed * 1664525u + 1013904223u; return (double)(int)(*seed) / 2147483648.0; }
 static inline double shape(int mode, double ph) {
@@ -546,30 +545,39 @@ static inline double ring_curve(double u) {
   if (s > RING_UC * RING_UC) return u > 0 ? RING_TOP : -RING_TOP;
   return u * (1 - 0.04448 * s) / (1 + 0.16888 * s);
 }
+static inline float ring_draw(uint32_t *x) { float f = (float)((double)(*x >> 9) / 8388608.0); *x = *x * 196314163u + 907633515u; return f; }
 static void ring_set(rk_place *p) {
-  ring_st *s = RK_ST_OF(ring_st, p);
-  s->inc = RK_C4 * rk_st(rk_clamp(p->v[M_PITCH], -72, 72)) / p->rate; if (s->inc > 0.49) s->inc = 0.49;
-  s->inc32 = rk_down32(s->inc);
-  s->drive = rk_lin(p->v[M_DRIVE]); s->mode = (int)(p->v[M_MODE] + 0.5f);
+  ring_st *s = RK_ST_OF(ring_st, p); int mode = (int)(p->v[M_MODE] + 0.5f);
+  double g = rk_down32(rk_down32(rk_pow2(rk_clamp(p->v[M_PITCH], -72, 72) / 12.0) * (double)rk_down32(RK_C4)) * (double)rk_down32(1.0 / p->rate));
+  s->goal = (float)rk_clamp(g, 0, 0.5);
+  s->drive_to = rk_lin(p->v[M_DRIVE]);
+  if (s->placed && mode != s->mode) s->ph = ring_draw(&s->x);           /* a new Mode draws a new place */
+  s->mode = mode;
 }
 static inline float ring_count(float ph, float inc) {   /* one step of the wave's counter: a 32-bit float that rounds down */
   float f = rk_down32((double)ph + inc);
   if (f >= 1.0f) f = rk_down32((double)f - 1.0);
   return f;
 }
-static void ring_place(rk_place *p, ring_st *s) {
-  double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + RING_T0, f = s->inc * p->rate;
-  s->ph = fmod(f * t + RING_P0, 1.0) - s->inc; if (s->ph < 0) s->ph += 1.0;
-  if (RING_F32) s->ph32 = (float)s->ph;
-  s->placed = 1;
+static void ring_start(rk_place *p) {
+  ring_st *s = RK_ST_OF(ring_st, p);
+  s->seed = 22222u; s->placed = 0; s->x = RK_DRAW_SEED; s->ph = ring_draw(&s->x);
+  s->at = s->next = 0; s->block = (int)lround(64.0 * p->rate / 88200.0); if (s->block < 1) s->block = 1;
+  ring_set(p); s->step = 0; s->d = 0; s->drive = s->drive_to; s->ddrive = 0; s->placed = 1;
 }
-static void ring_start(rk_place *p) { ring_st *s = RK_ST_OF(ring_st, p); s->seed = 22222u; s->placed = 0; ring_set(p); }
 static void ring_run(rk_place *p, float *l, float *r, int n) {
   ring_st *s = RK_ST_OF(ring_st, p);
-  if (p->jumped || !s->placed) ring_place(p, s);
   for (int i = 0; i < n; i++) {
-    double c;
-    if (RING_F32) s->ph = s->ph32 = ring_count(s->ph32, s->inc32); else turn(&s->ph, s->inc);
+    double c; float st;
+    if (s->at == s->next) {                             /* a new block: the step and Drive aim at their goals over it */
+      int m; s->next = rk_block_end(p, s->at, i, s->block); m = (int)(s->next - s->at);
+      s->d = rk_down32(((double)s->goal - s->step) / m); s->ddrive = (s->drive_to - s->drive) / m;
+    }
+    s->at++;
+    st = s->d != 0 ? rk_down32((double)s->step + s->d) : s->step;
+    if (st == s->step && s->d != 0) { s->ph = ring_count(s->ph, s->step); s->step = s->goal; s->d = 0; }   /* nothing left to glide */
+    else { s->step = st; s->ph = ring_count(s->ph, s->step); }
+    s->drive += s->ddrive;
     if (s->mode == 5) c = noise(&s->seed);
     else if (s->mode == 6) {                             /* white through three one-poles: Paul Kellet's economy pink */
       double w = noise(&s->seed);

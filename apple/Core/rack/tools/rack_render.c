@@ -8,9 +8,10 @@
  * names    bpm, beat (where the song stands at the first frame), power, parallel, mixA, mixB, place1..place6, slot0..slot23 (what the synth would say), given once
  *          on the line or over time in a ctl file of lines "SECONDS NAME VALUE"
  * b=       a second file for the bus that joins past chain A
- * host=    the seconds at which the host's buffers are counted anew (rack_host_buffers), one or more, split by commas:
- *          where the lab's host started a new call (its silent lead-in, the take; before each part of a macro take, the
- *          second of silence it leaves out). Values in a ctl file timed there land on that very frame
+ * host=    the seconds at which the host started a new call (rack_host_call), one or more, split by commas: where the
+ *          lab's host started one (its silent lead-in, the take; before each part of a macro take, the second of
+ *          silence it leaves out). Each call lasts to the next (the first from the file's start, the last to its end).
+ *          Values in a ctl file timed there land on that very frame
  * It prints what it read to stderr: the six places, how many moves, and any name it did not know.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "../rack.h"
@@ -85,7 +86,11 @@ int main(int argc, char **argv) {
       hf = hn < nhost ? (long)(host[hn] * rate + 0.5) : -1;
       n = total - done > N ? N : total - done;
       if (hf > done && hf < done + n) n = hf - done;     /* a block ends where the host's buffers start again */
-      if (done == hf) rack_host_buffers(r);
+      if (done == hf || (done == 0 && nhost > 0)) {     /* a call begins: how long it lasts, to the next or the end */
+        long nx = total;
+        for (int q = 0; q < nhost; q++) { long h = (long)(host[q] * rate + 0.5); if (h > done && h < nx) nx = h; }
+        rack_host_call(r, nx - done);
+      }
       while (at < nev && (long)(evs[at].t * rate + 0.5) <= done) { set_one(r, &c, evs[at].name, evs[at].v); at++; }
       rack_set(r, &c);
       for (int i = 0; i < n; i++) {
