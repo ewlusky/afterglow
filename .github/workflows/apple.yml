@@ -2,7 +2,8 @@
 #   core      Linux: the core against the page's engine (golden scripts, to the last bit), its Lightpad and LUMI
 #             drivers against pretend instruments, and its reader of sound packs against the pages' own over made-up
 #             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu;
-#             and the Swift that needs nothing of Apple's (the stage: who plays which track), with the runner's swiftc
+#             and the Swift that needs nothing of Apple's (the stage: who plays which track; the touch layouts), with
+#             the runner's swiftc
 #   mac-core  a Mac: the same C tests with Apple's compiler on Apple's chip
 #   mac-app   a Mac with Xcode: the project made by XcodeGen, the app's tests in an iPhone simulator (the Audio Unit
 #             against the golden scripts; a pretend Lightpad and LUMI through Core MIDI; a stage of two pretend
@@ -56,7 +57,7 @@ jobs:
         run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
       - name: Built for arm64 and run in qemu
         run: sh apple/Core/test/run.sh arm64
-      - name: The stage's Swift (who plays which track) against the core and pretend instruments, with the runner's own swiftc
+      - name: The Swift that needs nothing of Apple's (the stage, the touch layouts) against the core and pretend instruments, with the runner's own swiftc
         run: GLOW_NEED_SWIFT=1 sh apple/KitTests/linux.sh
       - name: The tool that puts the drivers before real instruments on a Windows PC still builds
         run: sh apple/Core/tools/rolitap.sh build/rolitap

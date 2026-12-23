@@ -40,8 +40,9 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   packs into files, to be held against the original where a person's packs are (`sh apple/Core/tools/voices.sh OUT
   win` builds it for a Windows PC; `voices read PRESET` says how the reader came to one voice). Swift is built and
   tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift.
-  The exception is what imports nothing of Apple's (`GlowEngine`, `GlowSources`, `GlowStage`: who plays which track):
-  `sh apple/KitTests/linux.sh` runs `StageTests.swift` wherever a `swiftc` is, as CI's Linux job does.
+  The exception is what imports nothing of Apple's (`GlowEngine`, `GlowSources`, `GlowStage`: who plays which track;
+  `GlowTouch`): `sh apple/KitTests/linux.sh` runs `StageTests.swift` and `TouchTests.swift` wherever a `swiftc` is,
+  as CI's Linux job does; a test file of that kind joins the script's `TESTS`.
   On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
   their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
   (both readers over every zip in the folder; what it writes stays outside the repo and is removed).
