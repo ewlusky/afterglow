@@ -25,7 +25,7 @@
 #include <time.h>
 
 /* ag_play.h's events, the few these tests send (the engine says what its last one is: checked in unit) */
-enum { PE_SELECT = 3, PE_SUSTAIN = 6, PE_PANIC = 17, PE_LAST_KNOWN = 26 };
+enum { PE_SELECT = 3, PE_SUSTAIN = 6, PE_PANIC = 17, PE_LAST_KNOWN = 27 };
 
 static int fails;
 #define OK(c, ...) do { int ok_ = (c); printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)

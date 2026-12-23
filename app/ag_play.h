@@ -172,7 +172,8 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
        PE_KEEP,                       /* "Keep that": a = track, b = bars (0: as many as the phrase takes): what was just
                                          played on it, not laid by REC, becomes a loop in its next free slot (ag_loops.h
                                          kp_keep); UNDO takes it back */
-       PE_LAST = PE_KEEP };
+       PE_CLEAR_SLOT,                 /* a = track, b = one of its slots: that slot's loop goes, whether it plays or waits */
+       PE_LAST = PE_CLEAR_SLOT };
 #else
        PE_LAST = PE_FILL };
 #endif
