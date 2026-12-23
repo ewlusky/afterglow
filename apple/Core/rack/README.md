@@ -81,13 +81,13 @@ left and right as Spread says, each beside half its own side. Its sines null at 
 -70 and the saws at -56 to -60 (median -86.6; it was -37.2), and ours give the reader's check numbers to five places.
 
 The Flanger, read the same way, has a line for each side. Each line's delay follows a raised cosine, Pos + (Depth /
-50) x 2.52 x (1 + cos) ms, on the song's clock, through a one-pole low pass whose time is an eighth of a turn: from 0
+50) x 2.50 x (1 + cos) ms, read two frames of 88.2 kHz further back than that (two still takes show it), on the song's clock, through a one-pole low pass whose time is an eighth of a turn: from 0
 at the song's start it takes a few turns to reach its sweep (a slow Freq takes seconds), and then runs 0.786 of the
 wave's swing and 38 degrees behind it at every Freq. Into a line goes its input and what comes out of it, each
 through a low cut at 42.18 Hz; a round gives back the square root of Feedback, and the input is turned down as
 Feedback grows. Each side hears its own line's input one frame of 44.1 kHz late at half (the dry sound, and a second
 copy of its own line) and both lines at 0.245; Mode -ve makes the rounds negative and turns the lines over. The
-group nulls at -24.9 dB (it was +1.7), every level within 0.35 dB.
+group nulls at -26.5 dB (it was +1.7), every level within 0.35 dB.
 
 Drive and BitCrusher are as the code reader read them (rack-q1, statements 8 to 11). Both take a band between two
 one-pole filters (LPFreq, then HPFreq fed by it), put it through their rough part, a one-pole Tone, mix it with the
