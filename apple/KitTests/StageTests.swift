@@ -635,6 +635,231 @@ final class StageTests: XCTestCase {
     XCTAssertNil(p.next)
   }
 
+  func testTwelveLoopsATrackAndKeepThat() {
+    guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
+    let stage = GlowStage(engine: engine, keep: nil)
+    // (every picture taken here is looked at twice: the slot a track is at has the bars the track's loop has, which
+    // the picture says in another place)
+    func look(frames: Int = 4800, line: UInt = #line) -> GlowStage.Picture {
+      let p = play(engine, stage, frames: frames)
+      for s in p.strips { XCTAssertEqual(s.slots.bars[s.slots.at], s.loop.bars, "\(s.track): its slot and its loop", line: line) }
+      return p
+    }
+    var p = look()
+    let drum = p.strips[0].notes[0], key = p.strips[1].notes[7], lead = p.strips[2].notes[12]
+    let none = [Int](repeating: 0, count: GlowStage.slots)
+    stage.setTempo(240)                                  // (a bar a second)
+    stage.setClick(3)                                    // (no click: a recording starts at once)
+    XCTAssertEqual(p.strips.map { $0.slots.at }, [0, 0, 0, 0], "every track is at its first slot")
+    XCTAssertEqual(p.strips.map { $0.slots.bars }, [none, none, none, none], "and all twelve of each are empty")
+    XCTAssertNil(p.strips[1].slots.playing)
+    XCTAssertEqual(p.strips[1].slots.free, 0)
+
+    // a loop of one bar on the keys: it is in the slot the keys are at
+    stage.record(track: 1)
+    play(engine, stage)                                  // 0.1
+    stage.touch(.keys, finger: 0, note: key, on: true)
+    play(engine, stage)
+    stage.touch(.keys, finger: 0, note: key, on: false)
+    play(engine, stage, frames: 33_600)                  // 0.9
+    stage.record(track: 1)
+    p = look(frames: 9_600)               // 1.1
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(p.strips[1].slots.bars[0], 1)
+    XCTAssertEqual(p.strips[1].slots.playing, 0)
+    XCTAssertEqual(p.strips[1].slots.free, 1, "what is kept next would go to the next empty slot")
+    XCTAssertNil(p.strips[1].slots.queued)
+    XCTAssertNil(p.beatsToSwitch)
+
+    // its fourth slot is asked for: it comes in on the next bar line, and the picture counts the beats to it
+    stage.queue(track: 1, slot: 3)
+    p = look()                              // 1.2
+    XCTAssertEqual(p.strips[1].slots.queued, 3)
+    XCTAssertEqual(p.strips[1].slots.at, 0, "until the bar line the keys play on")
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(p.beatsToSwitch ?? -1, 3.2, accuracy: 0.15, "the bar line is 0.8 bars away")
+    XCTAssertEqual(p.live.beatsToSwitch, p.beatsToSwitch, "the picture that moves has the beats")
+    XCTAssertNil(p.still.beatsToSwitch, "the one that stands says only that a slot is queued")
+    XCTAssertEqual(p.still.strips[1].slots.queued, 3)
+    p = look(frames: 43_200)              // 2.1: past the bar line
+    XCTAssertEqual(p.strips[1].slots.at, 3)
+    XCTAssertNil(p.strips[1].slots.queued)
+    XCTAssertNil(p.beatsToSwitch)
+    XCTAssertEqual(p.strips[1].loop.state, .empty, "an empty slot: the keys are quiet there, ready for REC")
+    XCTAssertEqual(p.strips[1].slots.bars[0], 1, "the loop waits in its slot as it is")
+    XCTAssertNil(p.strips[1].slots.playing)
+    XCTAssertEqual(p.strips[1].slots.free, 3)
+    XCTAssertEqual(p.firstBars, 1, "(a loop is still kept: the bars it set stay)")
+
+    // REC lays into the slot the keys are at now
+    stage.record(track: 1)
+    play(engine, stage)
+    stage.touch(.keys, finger: 0, note: key + 2, on: true)
+    play(engine, stage)
+    stage.touch(.keys, finger: 0, note: key + 2, on: false)
+    stage.record(track: 1)
+    p = look(frames: 57_600)              // 3.5: it closed a bar after it began
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(p.strips[1].slots.playing, 3)
+    XCTAssertEqual(p.strips[1].slots.bars[3], 1)
+    XCTAssertEqual(p.strips[1].slots.bars[0], 1)
+    XCTAssertEqual(p.strips[1].slots.free, 4)
+
+    // the first slot again, and asked for once more before the bar line: the switch is called off
+    stage.queue(track: 1, slot: 0)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips[1].slots.queued, 0)
+    stage.queue(track: 1, slot: 0)
+    p = look(frames: 480)
+    XCTAssertNil(p.strips[1].slots.queued, "the queued slot asked for again: no switch waits")
+    stage.queue(track: 1, slot: 0)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips[1].slots.queued, 0)
+    stage.queue(track: 1, slot: 3)
+    p = look(frames: 480)
+    XCTAssertNil(p.strips[1].slots.queued, "nor when the slot the track is at is asked for")
+    p = look(frames: 48_000)              // 4.54
+    XCTAssertEqual(p.strips[1].slots.at, 3, "past the bar line the keys are where they were")
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+
+    // a loop for the right pad too, which then goes to an empty slot of its own
+    stage.record(track: 2)
+    play(engine, stage)
+    stage.touch(.right, finger: 0, note: lead, on: true)
+    play(engine, stage)
+    stage.touch(.right, finger: 0, note: lead, on: false)
+    stage.record(track: 2)
+    p = look(frames: 57_600)
+    XCTAssertEqual(p.strips[2].slots.bars[0], 1)
+    stage.queue(track: 2, slot: 5)
+    p = look(frames: 48_000)
+    XCTAssertEqual(p.strips.map { $0.slots.at }, [0, 3, 5, 0])
+    XCTAssertEqual(p.strips[2].loop.state, .empty)
+
+    // one slot on every track, on one bar line: the tracks that have a loop in it go there, the others play on
+    stage.queueSet(0)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips.map { $0.slots.queued }, [nil, 0, 0, nil], "the keys and the right pad have a loop in their first slot")
+    p = look(frames: 48_000)
+    XCTAssertEqual(p.strips.map { $0.slots.at }, [0, 0, 0, 0])
+    XCTAssertEqual(p.strips.map { $0.loop.state }, [.empty, .playing, .playing, .empty])
+    stage.queueSet(3)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips.map { $0.slots.queued }, [nil, 3, nil, nil], "only the keys have a loop in their fourth")
+    p = look(frames: 48_000)
+    XCTAssertEqual(p.strips.map { $0.slots.at }, [0, 3, 0, 0], "the right pad plays on with what it has")
+    XCTAssertEqual(p.strips.map { $0.loop.state }, [.empty, .playing, .playing, .empty])
+
+    // a slot asked for on a track that is being laid waits until that has closed: the bar lines before pass it
+    // by, no beats are counted for it, and nothing played there can be kept (REC has it)
+    stage.record(track: 2)                               // (a layer over the right pad's loop)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips[2].loop.state, .layering)
+    stage.queue(track: 2, slot: 5)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips[2].slots.queued, 5)
+    XCTAssertTrue(p.strips[2].switchWaits)
+    XCTAssertNil(p.beatsToSwitch, "nothing comes in on the next bar line")
+    XCTAssertNil(stage.keep(track: 2), "a track that is being laid keeps nothing")
+    p = look(frames: 480)
+    XCTAssertEqual(p.said, "RIGHT PAD · NOTHING PLAYED")
+    p = look(frames: 57_600)              // (a bar line and more)
+    XCTAssertEqual(p.strips[2].slots.at, 0, "the right pad is still being laid where it was")
+    XCTAssertEqual(p.strips[2].slots.queued, 5)
+    XCTAssertEqual(p.strips[2].loop.state, .layering)
+    stage.queue(track: 1, slot: 0)                       // (the keys meanwhile go on the bar line, as ever)
+    p = look(frames: 480)
+    XCTAssertFalse(p.strips[1].switchWaits)
+    XCTAssertNotNil(p.beatsToSwitch, "the beats are counted for the keys")
+    p = look(frames: 48_000)
+    XCTAssertEqual(p.strips.map { $0.slots.at }, [0, 0, 0, 0], "the keys went, the right pad stayed")
+    XCTAssertEqual(p.strips[2].slots.queued, 5)
+    XCTAssertNil(p.beatsToSwitch)
+    stage.record(track: 2)                               // the layer closes
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips[2].loop.state, .playing)
+    XCTAssertFalse(p.strips[2].switchWaits)
+    XCTAssertNotNil(p.beatsToSwitch, "now the right pad's slot comes in on the bar line")
+    p = look(frames: 48_000)
+    XCTAssertEqual(p.strips.map { $0.slots.at }, [0, 0, 5, 0])
+    XCTAssertEqual(p.strips[2].loop.state, .empty)
+
+    // the loops are stopped: a slot comes in at once
+    stage.transport(play: false)
+    play(engine, stage)
+    stage.queue(track: 1, slot: 3)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips[1].slots.at, 3, "with the clock standing the slot is in at once")
+    XCTAssertNil(p.strips[1].slots.queued)
+    XCTAssertNil(p.beatsToSwitch)
+
+    // CLEAR takes the loop of the slot a track is at, CLEAR ALL every loop of every slot
+    stage.clear(track: 1)
+    p = look()
+    XCTAssertEqual(p.strips[1].slots.bars[3], 0)
+    XCTAssertEqual(p.strips[1].slots.bars[0], 1, "the keys' other loop stays in its slot")
+    stage.clearAll()
+    p = look()
+    XCTAssertEqual(p.strips.map { $0.slots.bars }, [none, none, none, none])
+    XCTAssertEqual(p.firstBars, 0)
+    XCTAssertFalse(p.playing)
+
+    // "Keep that": what was just played on the left pad becomes a loop, though REC was never pressed. The slot the
+    // left pad is at is empty, so the loop goes there and plays on at once: the clock, which stood, runs.
+    for _ in 0..<3 {                                     // (three hits, a beat apart)
+      stage.touch(.left, finger: 0, note: drum, on: true)
+      play(engine, stage, frames: 2_400)
+      stage.touch(.left, finger: 0, note: drum, on: false)
+      play(engine, stage, frames: 9_600)
+    }
+    XCTAssertEqual(stage.keep(track: 0), 0, "it says which slot the loop goes to")
+    p = look()
+    XCTAssertEqual(p.said, "LEFT PAD · KEPT IN SLOT 1 · 1 BAR")
+    XCTAssertEqual(p.strips[0].loop.state, .playing)
+    XCTAssertEqual(p.strips[0].loop.bars, 1)
+    XCTAssertEqual(p.strips[0].slots.bars[0], 1)
+    XCTAssertEqual(p.strips[0].slots.playing, 0)
+    XCTAssertTrue(p.playing, "the clock runs: what was kept plays on in time")
+    XCTAssertEqual(p.firstBars, 1)
+
+    // nothing was played since: there is nothing to keep, and the engine says so
+    stage.keep(track: 0)
+    p = look()
+    XCTAssertEqual(p.said, "LEFT PAD · NOTHING PLAYED")
+    XCTAssertEqual(p.strips[0].slots.bars, [1] + none.dropFirst(), "no slot was filled")
+
+    // a rest of more than a bar, another hit, and "Keep that" again: the slot the left pad is at is taken, so the
+    // loop goes into the next empty one and waits there
+    play(engine, stage, frames: 72_000)
+    stage.touch(.left, finger: 0, note: drum, on: true)
+    play(engine, stage, frames: 2_400)
+    stage.touch(.left, finger: 0, note: drum, on: false)
+    play(engine, stage, frames: 2_400)
+    XCTAssertEqual(stage.keep(track: 0), 1)
+    p = look()
+    XCTAssertEqual(p.said, "LEFT PAD · KEPT IN SLOT 2 · 1 BAR")
+    XCTAssertEqual(p.strips[0].slots.bars[1], 1)
+    XCTAssertEqual(p.strips[0].slots.at, 0, "it waits in its slot: the left pad plays on with the first")
+    XCTAssertEqual(p.strips[0].slots.free, 2)
+
+    // UNDO takes back what was kept
+    stage.undo(track: 0)
+    p = look()
+    XCTAssertEqual(p.strips[0].slots.bars[1], 0)
+    XCTAssertEqual(p.strips[0].slots.bars[0], 1, "(the loop before it stays)")
+
+    // where a kept loop goes when the slots fill up: round the twelve from the one the track is at, or nowhere
+    var full = GlowStage.Slots()
+    full.bars = [Int](repeating: 2, count: GlowStage.slots)
+    full.at = 10
+    XCTAssertNil(full.free, "every slot full")
+    full.bars[3] = 0
+    XCTAssertEqual(full.free, 3, "past the twelfth it goes on from the first")
+    XCTAssertEqual(full.playing, 10)
+    XCTAssertFalse(full.filled(3))
+    XCTAssertFalse(full.filled(12), "(there is no thirteenth)")
+  }
+
   func testATrackBetweenTheSpeakers() {
     guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
     let stage = GlowStage(engine: engine, keep: nil)

@@ -277,6 +277,13 @@ final class AtelierModel: ObservableObject {
   func clear(track: Int) { stage?.clear(track: track) }
   func clearAll() { stage?.clearAll() }
   func transport(play: Bool) { stage?.transport(play: play) }
+  /// A track's twelve loops (each strip's `slots`): one of them in on the next bar line, the same slot on every
+  /// track, and "Keep that", which makes a loop of what was just played and says which slot it goes to. How long
+  /// until a queued one comes in: `live.now.beatsToSwitch`.
+  func queue(track: Int, slot: Int) { stage?.queue(track: track, slot: slot) }
+  func queueSet(_ slot: Int) { stage?.queueSet(slot) }
+  @discardableResult
+  func keep(track: Int, bars: Int? = nil) -> Int? { stage?.keep(track: track, bars: bars) }
 
   func setTempo(_ beats: Double) {
     stage?.setTempo(beats)
