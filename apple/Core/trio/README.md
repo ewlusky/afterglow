@@ -1,0 +1,31 @@
+# TRIO: an engine for presets of the Cypher2 kind
+
+Plain freestanding C (no Apple header), MIT. Three oscillators whose waves morph, frequency modulation through zero,
+sync, ring, two shaper-and-filter paths and a matrix of 24 modulation slots, reading a `.Cypher2` preset's text as it
+is (`trio_patch.c`). Written from the maker's public manual and from measurements of how a licensed copy answers
+made-up presets; the specification and every statement it rests on are in the owner's private repo
+(`ewlusky/noisier-handoff`, `engines/cypher2-spec.md`). No code, preset or recording of anyone's is in here.
+
+Not in an app yet: `apple/project.yml` does not build it, and the TestFlight workflow leaves this folder out of "what
+changed in the apps" until it does (`.github/workflows/testflight.yml`; take that line out when an app compiles TRIO).
+
+| File | What |
+|---|---|
+| `trio.h` | the interface: load a preset, notes and MPE touches, render (before the effects, or summed) |
+| `trio.c` | voices, oscillators to amp, the way down from twice the rate (an elliptic half-band) |
+| `trio_osc.h` | the oscillator: a rounded step for every corner of the wave, the morph and the sine bend |
+| `trio_move.h` | envelopes, LFOs, ramps, curves, Maths (the same laws as the Strobe2 kind; to be shared) |
+| `trio_dirt.h` | analogue noise: the hum and hiss Level, Hum Hiss and Tone let into the pitch, the oscillators and the amp |
+| `trio_patch.c`, `trio_params.h` | the 297 controls, their texts and units; slots, sources and depths |
+| `../band/band_seq.c` | the step page beside the synth: Step Seq's notes, its lanes (the StepSeq sources), its clock (`../band/sequencer.md`); compile it with TRIO |
+| `tools/trio_render.c` | a preset and a list of events into a raw file, for the bench and the judge, in the lab's buffers and calls |
+| `tools/trio_read.c` | what the reader made of a preset |
+| `test/` | `sh apple/Core/trio/test/run.sh`: checks on made-up presets and made-up pages (plain, then with the sanitizers) |
+
+A constant of the instrument is marked `LAW` in the source with how it was found: "measured" (on the lab's takes of
+made-up presets, with the take named) or "guess" (from the manual's words, or from the Strobe2 kind, until measured).
+The effects after the voices are the shared rack's (`apple/Core/rack`, built apart); `trio_render_buses` gives the
+two buses it takes.
+
+The judge that holds TRIO against the original runs on the owner's PC, where the recordings are (they never leave it):
+the lab's made-up presets and their takes, rendered by `tools/trio_render.c` and compared take by take.

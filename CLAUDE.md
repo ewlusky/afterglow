@@ -11,8 +11,8 @@ One sound engine, three products:
   C, with the Lightpad and LUMI keyboard drivers in `glow_roli.c` and the reader of sound packs in `glow_zip.c`,
   `glow_audio.c` and `glow_packs.c`, a port of `ipad/core/zip.js`, `flac.js`, `packs.js` and `library.js` that must
   answer as they do; beyond the pages, `glow_preset.c` reads a pack's synth sounds, which have no samples, as voices
-  of the engine), GlowKit (`apple/Kit`, Swift) and a proof screen so
-  far. `apple/README.md` says what each folder is.
+  of the engine; `apple/Core/touch` has the touch layouts and the tunings), GlowKit (`apple/Kit`, Swift) and a proof
+  screen so far. `apple/README.md` says what each folder is.
 
 Plans, history and the owner's standing rules live in the owner's private repo `ewlusky/noisier-handoff`
 (START-HERE.md). Ask the owner for access if it is not attached.
@@ -20,7 +20,9 @@ Plans, history and the owner's standing rules live in the owner's private repo `
 ## Build and test
 
 - `sh build.sh check`: engine, player, chords, arp and loops on the bench (C compiler + Node). `PAD=1` adds the pad
-  program in ROLI's LittleFoot VM.
+  program in ROLI's LittleFoot VM. A change to the pad program that should change nothing it does (room made, a
+  function rewritten) is held against the build before it: `python3 pad/same.py OLD.bin NEW.bin`. A Lightpad has
+  7,200 bytes for program and heap; `sh pad/lfc/build.sh` says how many are taken.
 - `sh ipad/build.sh`, then the Node and browser tests listed in `ipad/README.md`. Page tests also run in WebKit on a
   Mac in CI (`.github/workflows/ipad.yml`, job `webkit`): layouts must pass there, not only in Chromium.
 - `sh apple/Core/test/run.sh plain` (also `asan`, `tsan`, `arm64`) and `sh apple/Core/tools/gen.sh --check` for the
@@ -41,8 +43,16 @@ Plans, history and the owner's standing rules live in the owner's private repo `
   their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
   (both readers over every zip in the folder; what it writes stays outside the repo and is removed).
 - Both native apps reach the owner's devices only through `.github/workflows/testflight.yml`: a commit on `main` that
-  `apple.yml` passes is signed, sent to TestFlight (internal testers only) and seen through Apple's processing. So merge
-  to `main` only what runs. `apple/README.md` ("To a device, through TestFlight") has the setup.
+  `apple.yml` passes, and that changes something in an app since the last build sent, is signed, sent to TestFlight
+  (internal testers only) and seen through Apple's processing. So merge to `main` only what runs, and give a pull
+  request a title in plain words: the titles since the build before are that build's notes, which the owner reads in
+  TestFlight. `apple/README.md` ("To a device, through TestFlight") has the setup, and how to ask Apple what became of
+  a build and what a tester sent back (`apple/tools/asc.mjs apps`, `feedback`).
+- GitHub is short of Macs: a job that waits too long for one is given up ("was not acquired by Runner"), which turns a
+  run red though nothing failed. `.github/workflows/again.yml` starts such jobs again, twice at most; after that,
+  "Re-run failed jobs" by hand does the same. So ask for a Mac sparingly: one Mac job in a workflow, and none for what
+  a Linux job can show. On a branch a newer push stops the run before it; on `main` the next run of `apple.yml` waits
+  for the one before, so a merge never costs the build that was on its way.
 - The FM-1 package is built only by `.github/workflows/fm1-build.yml` (it runs on every push to `main` and
   `claude/**`). Do not fetch the JieLi toolchain or AC79 SDK into a cloud session, and do not route around the proxy
   to get them. The package comes out of the job log (`@@FILE` base64 between markers, SHA-256 printed).

@@ -244,6 +244,8 @@ typedef struct {
   float bend_t, bend_i, slide_t, slide_i;                 /* where the finger is, and the step a control step takes to it */
   uint8_t bend_n, slide_n, landed;                        /* how many such steps are left; the note has not sounded yet */
   float pitch, target, gtime;                             /* where it plays (a mono sound glides to target) */
+  float sl_from, sl_q, sl_i, sl;                          /* a slide in (ag_note_on_from): from how far, what is left of its
+                                                             time (1..0), a step's share of it; how far it is now */
   float pha, pha2, phb, phs; uint32_t nz;                 /* the oscillators */
   float dta, dtb, pos0, rb;                               /* the last step's, for gliding between steps */
   float f1, f2, f3, f4;                                   /* the filter (two stages) */
@@ -647,6 +649,13 @@ static void voice_release(voice *v, float lift)
 #endif
   v->st1 = 3; v->st2 = v->st2 ? 3 : 0;
 }
+static void voice_fade(voice *v, float r)                  /* a voice let go is over sooner */
+{
+  v->r1c = f_coef(r, SR);
+#ifdef AG_SYNTH_SLOTS
+  v->rl = 0;
+#endif
+}
 static int voice_alloc(int track)
 {
   int lim = ag_voice_limit, best = -1; float lo = 1e9f; uint32_t old = 0;
@@ -811,6 +820,43 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
   v = &V[voice_alloc(track)];
   voice_start(v, s, track, note, strike, id);
   if (s->mono) glide_time(v);
+}
+uint32_t ag_note_age(void) { return v_age; }
+void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, float secs, uint32_t before)
+{
+  track &= 3;
+  const ag_sound *s = track_sound(track);
+  if (s->kit || s->mono || secs < 0.01f) { ag_note_on(id, track, note, strike); return; }
+  if (note < 0) note = 0;
+  if (note > 127) note = 127;
+  voice *o = 0, *v;
+  for (int i = 0; i < AG_VOICES; i++) {                    /* the youngest that plays it */
+    voice *w = &V[i];
+    if (!w->on || w->kit || w->track != track || w->s != s || w->note != from || (int32_t)(before - w->age) < 0) continue;
+    if (!o || (int32_t)(w->age - o->age) > 0) o = w;
+  }
+  float off = (float)(from - note) + (o ? o->sl + o->bend : 0.0f);
+  if (o && s->wa != W_SMP) {                               /* its voice goes on: its oscillators, filter and level as they are */
+#ifdef AG_NOTE_HOOK
+    AG_NOTE_HOOK(1, id, track, note, strike);
+#endif
+    v = o;
+    v->id = id; v->age = ++v_age; v->gate = 1; v->note = (int8_t)note; v->strike = f_clamp(strike, 0.0f, 1.0f);
+    v->pitch = v->target = (float)(note + s->oct);
+    v->press_t = 0; v->lift = 0;
+    v->bend = v->bend_t = 0; v->bend_n = 0;                /* (where its finger had bent it is in the slide now) */
+    v->slide_n = finger_line(0, 0.0f, &v->slide, &v->slide_t, &v->slide_i);   /* (it sounds: the new finger's place comes
+                                                              to it as any place does, in a line) */
+    v->st1 = 1; v->st2 = 1;                                /* (struck again, from the level it has) */
+    env_times(v);
+  } else {
+    uint32_t oa = o ? o->age : 0;
+    ag_note_on(id, track, note, strike);
+    v = voice_of(id);
+    if (o && o->on && o->age == oa) { voice_release(o, 0.5f); voice_fade(o, 0.05f); }   /* (else the new note took its voice) */
+    if (!v) return;
+  }
+  v->sl_from = v->sl = off; v->sl_q = 1.0f; v->sl_i = (float)AG_SUB / (secs * SR);
 }
 void ag_note_bend(uint32_t id, float semis)
 {
@@ -994,10 +1040,14 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #endif
   default: break;
   }
+  if (v->sl_q > 0) {                                       /* sliding in from another note, on half a sine */
+    v->sl_q -= v->sl_i; if (v->sl_q < 0) v->sl_q = 0;
+    v->sl = v->sl_from * (0.5f - 0.5f * fsin(0.5f * v->sl_q + 0.25f));
+  }
   for (i = 0; i < S_N; i++) src[i] = 0;
   src[S_STRIKE] = v->strike; src[S_PRESS] = v->press; src[S_SLIDE] = v->slide; src[S_LIFT] = v->gate ? 0.0f : v->lift;
   src[S_M1] = t->mb[0]; src[S_M2] = t->mb[1]; src[S_M3] = t->mb[2];
-  src[S_KEY] = ((float)v->note - 60.0f) * (1.0f / 24.0f); src[S_RAND] = v->rnd; src[S_ENV2] = v->e2;
+  src[S_KEY] = ((float)v->note + v->sl - 60.0f) * (1.0f / 24.0f); src[S_RAND] = v->rnd; src[S_ENV2] = v->e2;
   src[S_GLIDE] = f_clamp(f_abs(v->bend) * (1.0f / 12.0f), 0.0f, 1.0f);
   float lr = s->lrate, lfo = 0;
   if (lr > 0) {                                            /* (its rate can be moved by the matrix: read it first) */
@@ -1054,7 +1104,7 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     if (f_abs(v->target - v->pitch) < 0.001f) v->pitch = v->target;
   } else v->pitch = v->target;
   float vib = f_clamp(D[D_VIB], 0.0f, 2.0f) * fsin(v->vph);
-  float p = v->pitch + v->bend + s->e2pitch * e2 + s->lvib * ld * lfo + D[D_PITCH] * 12.0f + D[D_FINE] + vib;
+  float p = v->pitch + v->sl + v->bend + s->e2pitch * e2 + s->lvib * ld * lfo + D[D_PITCH] * 12.0f + D[D_FINE] + vib;
 #ifdef AG_PARTS
   if (pp) p += pp->pitch;
 #endif
@@ -2039,7 +2089,7 @@ void ag_block_end(float *out_l, float *out_r)
     const voice *v = &V[i];
     if (v->on) nv++;
     ag_st.v_track[i] = v->on ? v->track : -1; ag_st.v_note[i] = v->note;
-    ag_st.v_pitch[i] = v->kit ? (float)v->note + v->bend : (float)v->note + (v->pitch - v->target) + v->bend;
+    ag_st.v_pitch[i] = v->kit ? (float)v->note + v->bend : (float)v->note + (v->pitch - v->target) + v->sl + v->bend;
     ag_st.v_press[i] = v->press; ag_st.v_slide[i] = v->slide; ag_st.v_amp[i] = v->on ? v->amp : 0.0f;
   }
   ag_st.voices = nv;

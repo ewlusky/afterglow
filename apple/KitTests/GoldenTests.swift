@@ -142,7 +142,7 @@ final class Rig {
 }
 
 final class GoldenTests: XCTestCase {
-  static let scripts = ["sounds", "player", "fx", "loops", "drums"]
+  static let scripts = ["sounds", "player", "fx", "loops", "drums", "slides"]
   enum Mode { case chunks, host }
 
   private var seed: UInt32 = 1

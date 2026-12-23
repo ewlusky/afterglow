@@ -5,7 +5,8 @@
 #   sh apple/Core/test/run.sh            the plain build: golden (every mode), the layer's checks, a pretend Lightpad
 #                                        and a pretend LUMI keyboard (and, on Linux, the Windows tool rolitap before
 #                                        them), threads, and the pack reader against the pages' own over made-up
-#                                        packs (whole, and damaged GLOW_FUZZ ways each: 60, on arm64 10)
+#                                        packs (whole, and damaged GLOW_FUZZ ways each: 60, on arm64 10), and the
+#                                        touch layouts and tunings, by themselves and on the engine
 #   sh apple/Core/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/test/run.sh arm64      the golden scripts and the pack reader built for arm64 Linux and run in qemu
@@ -113,6 +114,11 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; 
 0 pad play tap.log 3
 1 mute lights tap.log 3
 2 pad lights tap.log 3
+0 real look tap.log
+0 real play tap.log 3
+0 real lights tap.log 3
+0 told play tap.log 3
+0 told lights tap.log 3
 TAPS
 fi
 if [ "$kind" != tsan ]; then
@@ -142,6 +148,43 @@ if [ "$kind" != tsan ]; then
   else
     echo "FAIL the pack reader is not tested: Node makes the made-up packs and the pages' answers (packgold.mjs), and there is none here"; fails=$((fails + 1))
   fi
+fi
+if [ "$kind" != tsan ]; then
+  # SOLO (the engine for ".Strobe2" presets, solo/) and RACK (the effects of ".Strobe2" and ".Cypher2" presets, rack/)
+  # on the bench with a preset made up in solotest.c: read whole, numbers only, the same in any blocks, silence after a
+  # note, every cut of the file read or refused. How they sound is judged against the original on the owner's PC.
+  # Not built into an app yet (apple/project.yml).
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -o "$out/solotest" "$here/solotest.c" "$core"/solo/solo.c "$core"/solo/solo_patch.c "$core"/rack/*.c "$core"/band/band_arp.c $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/solotest" || fails=$((fails + 1))
+  # RACK alone: all 29 kinds at 44.1, 88.2 and 96 kHz (numbers only, any blocks, reset, quiet again) and the laws its
+  # sources say were measured on the original, with made-up inputs
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -o "$out/racktest" "$here/racktest.c" "$core"/rack/*.c $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/racktest" || fails=$((fails + 1))
+  # The arpeggiator and step sequencer of those presets (band/band_arp.c) against its rules (band/arpeggiator.md):
+  # 36 made-up key patterns, each note's key, time and strike.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -o "$out/arp_check" "$here/arp_check.c" "$core"/band/band_arp.c $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/arp_check" || fails=$((fails + 1))
+fi
+if [ "$kind" != tsan ]; then
+  # The touch layouts (touch/): the layouts by themselves against their rules (touch/layouts.md), Scala's files against
+  # theirs (touch/tunings.md) and another program's pitches, then both on the engine.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -Wno-misleading-indentation -I "$core" -I "$core/include" -o "$out/layout_check" "$here/layout_check.c" "$core/touch/glow_layout.c" "$core/touch/glow_made.c" $LIBS
+  # shellcheck disable=SC2086
+  $CC $FLAGS -Wno-misleading-indentation -I "$core" -I "$core/include" -o "$out/tune_check" "$here/tune_check.c" "$core/touch/glow_tune.c" $LIBS
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/playtest" \
+    "$here/playtest.c" "$core"/touch/*.c "$core/glowcore.c" "$core"/copies/*.c $LIBS
+  for t in layout_check tune_check playtest; do
+    # shellcheck disable=SC2086
+    if $RUN "$out/$t" > "$out/$t.log" 2>&1; then cat "$out/$t.log"; else echo "FAIL $t"; cat "$out/$t.log"; fails=$((fails + 1)); fi
+  done
 fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then

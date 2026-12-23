@@ -406,7 +406,7 @@ static void gw_load(void)                /* the saved settings, or the defaults 
         m->ch_type = gw_lim(m->ch_type, AGC_TYPES - 1);
         m->ch_cplx = gw_lim(m->ch_cplx, AGC_CPLX - 1);
         m->ch_bass = gw_lim(m->ch_bass, 1);
-        m->ch_inv = gw_lim(m->ch_inv, 1);
+        m->ch_inv = gw_lim(m->ch_inv, 2);
         m->ch_strum = gw_lim8(m->ch_strum, -100, 100);
         m->arp_on = gw_lim(m->arp_on, 1);
         m->arp_preset = gw_lim(m->arp_preset, AGA_PRESETS - 1);
@@ -2140,6 +2140,10 @@ static int32_t gw_step(uint8_t *p, int32_t d, int32_t max)   /* a setting moved 
     }
     return v;
 }
+static int32_t gw_scale(int32_t d)                 /* the scale moved by d in the order they are read in */
+{
+    return gw_step(&gw_set.scale, agp_scale_step(gw_set.scale, (int)d) - (int32_t)gw_set.scale, AGP_SCALES - 1);
+}
 static int32_t gw_step8(int8_t *p, int32_t d, int32_t lo, int32_t hi)
 {
     int32_t v = clamp((int32_t)*p + d, lo, hi);
@@ -2181,7 +2185,7 @@ static void gw_item(int it, int32_t d, gw_txt *o)
         gw_ts(o, AGP_KEY_NAME[gw_step(&gw_set.key, d, 11)]);
         break;
     case GW_S_SCALE:
-        gw_ts(o, AGP_SCALE_NAME[gw_step(&gw_set.scale, d, AGP_SCALES - 1)]);
+        gw_ts(o, AGP_SCALE_NAME[gw_scale(d)]);
         break;
     case GW_S_GOCT:
         gw_tsigned(o, gw_step8(&gw_set.grid_oct, d, -2, 2));
@@ -2345,8 +2349,8 @@ static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_
             gw_ts(o, v ? "ON" : "OFF");
         } else {
             *name = "INVERT";                        /* (AUTO INVERT) */
-            v = gw_onoff(&m->ch_inv, d);
-            gw_ts(o, v ? "ON" : "OFF");
+            v = gw_step(&m->ch_inv, d, 2);
+            gw_ts(o, v == 2 ? "4 VOICES" : v ? "ON" : "OFF");
         }
     } else if (page == GW_KP_ARP) {
         gw_mods_t *m = &gw_set.md[t & 3];
@@ -2393,7 +2397,7 @@ static int32_t gw_knob(int page, int i, int t, int32_t d, const char **name, gw_
             gw_ts(o, AGP_KEY_NAME[v]);
         } else if (i == 1) {
             *name = "SCALE";
-            v = gw_step(&gw_set.scale, d, AGP_SCALES - 1);
+            v = gw_scale(d);
             gw_ts(o, AGP_SCALE_NAME[v]);
         } else if (i == 2) {
             *name = "PAD NOTES";
@@ -4162,7 +4166,8 @@ static void gw_draw_knobs(uint32_t now, int all)
         uint16_t nc = (page == GW_KP_SOUND && i < 3) || page == GW_KP_CHORDS || page == GW_KP_ARP ? gw_rgb(gw_tcol(sel), 13u)
                     : page == GW_KP_FX && i < 3 ? gw_rgb(ag_fx_col(gw_set.fx[gw_ui.fx_cur % AG_FX_SLOTS][0], 0), 13u) : C_GRAY;
         cv_text(6 + i * 60, 3, &FONT_XS, name[i], nc);
-        cv_text(6 + i * 60, f == &FONT_B ? 15 : 18, f, val[i].t, lit[i] ? C_WHITE : C_HI);
+        int32_t over = i ? text_w(f, val[i].t) - 56 : 0;   /* (WHOLE TONE, PENTA NEUT: a little to the left, not into the next) */
+        cv_text(6 + i * 60 - (over > 0 ? over : 0), f == &FONT_B ? 15 : 18, f, val[i].t, lit[i] ? C_WHITE : C_HI);
     }
     cv_blit(0, 156);
 }

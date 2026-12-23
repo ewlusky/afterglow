@@ -8,13 +8,14 @@ runs inside the FM-1, compiled to WebAssembly and played in an AudioWorklet.
   on a 5 x 5 grid (Studio's note-grid colours) that reads strike, press, glide and slide from a finger or an Apple
   Pencil, from a ROLI Lightpad, or from a MIDI keyboard. Since 0.2 a person's own sounds too, added from zip files
   on the iPad (MY SOUNDS). Test build 0.3: DRUMS beside the PLAYER, after Studio Drums (below); 0.3.1: a Lightpad lit
-  with the grid, its side button switching PLAYER and DRUMS (below); 0.3.4: the sound back on the next tap after
-  iPadOS paused it (a lock, a call, another app).
+  with the grid, its side button switching PLAYER and DRUMS (below); 0.3.6: nineteen scales, each with its own
+  chords; 0.3.5: CHORDS has SLIDE and four voices (below); 0.3.4: the sound back on the next tap after iPadOS paused it
+  (a lock, a call, another app).
 - **AFTERGLOW for iPad** (`afterglow/`) – after NOISE. NOISE's 5 x 5 grid in the sound's two colours (roots white,
   notes out of the key dark slate but playable; a kit on a 4 x 4 in its own colours), four tracks side by side, and a
   loop on each laid with one tap of the track's square: the same loops as AFTERGLOW on the FM-1 (`app/ag_loops.h`).
   Test build 0.2: a Lightpad lit with the grid, NOISE's way, its side button stepping the tracks (below); 0.3: the
-  loops kept through a reload; 0.3.1: the sound back on the next tap after iPadOS paused it.
+  loops kept through a reload; 0.3.1: the sound back on the next tap after iPadOS paused it; 0.3.2: nineteen scales.
 
 Plan: https://claude.ai/artifact/Vs2eNCQr9TJmFjBYY1XvG6
 
@@ -95,6 +96,14 @@ Hermite interpolation. A slot holds 512 zones; a sound's samples stay under 128 
 layer), and the slots together under 256 MB (the oldest one no track plays makes room). Loudness is matched to the
 built-in sounds (BS.1770 momentary maximum: -11 LUFS melodic, -12 kits). The five dimensions and three macros (TONE,
 SWELL, RELEASE; a kit's TONE, PUNCH, LENGTH) are wired as ROLI's own presets mostly wire them.
+
+## Chords that move (0.3.5)
+
+On CHORDS, SLIDE makes each chord slide in from the one before: every note comes from the note of the old chord it is
+paired with (the least motion, never crossing), its voice playing on as the new note. A slow change or a soft touch
+slides slower, up to 1.2 s with the slider full; a chord let go more than half a second ago is over, and the next one is
+just played. VOICES: AS PLAYED, NEAREST (the inversion nearest the chord before) or FOUR: the root in the bass and three
+voices over it, led as a choir's, with parallel fifths and octaves, crossings and leaps kept out where the chord allows.
 
 ## DRUMS (0.3)
 

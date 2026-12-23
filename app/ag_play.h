@@ -12,8 +12,11 @@
 #define AG_PLAY_H
 #include "ag_engine.h"
 
-#define AGP_SCALES 10
+#define AGP_SCALES 19                                /* (ROLI's nineteen; what is kept of a player's keeps its number: new ones go at the end) */
+#define AGP_CHROMATIC 9                              /* every note: no scale at all */
 extern const char *const AGP_SCALE_NAME[AGP_SCALES];   /* the order ag_pad.c's apad_scale_id expects */
+extern const uint8_t AGP_SCALE_MENU[AGP_SCALES];     /* the order a person reads them in: like with like, CHROMATIC last */
+int   agp_scale_step(int scale, int d);              /* the scale d places on in that order (it stops at the ends) */
 extern const char *const AGP_KEY_NAME[12];
 #define AGP_KEYS 27
 
@@ -31,6 +34,7 @@ enum { AGA_PRESET, AGA_UP, AGA_DOWN, AGA_UPDOWN, AGA_DOWNUP, AGA_UPUPDOWN, AGA_D
        AGA_PERMUTE, AGA_PATS };
 #define AGA_PRESETS 10
 #define AGA_LAYERS 3
+#define AGC_SLIDE_MS 1200
 #define AGC_STRUM_MS 120               /* STRUM at 100: this long from a note to the next */
 extern const char *const AGC_TYPE_NAME[AGC_TYPES];
 extern const char *const AGC_CPLX_NAME[AGC_CPLX];
@@ -42,7 +46,10 @@ typedef struct {
   volatile int32_t cplx;              /* AGC_FIFTH .. AGC_ELEVENTH, or AGC_DYNAMIC: the strike picks (soft: a triad, hard: a ninth) */
   volatile int32_t strum;             /* -100..100: 0 all at once; right: up, low to high; left: down */
   volatile int32_t bass;              /* 1: the root an octave under the chord too */
-  volatile int32_t invert;            /* 1: each chord turned to sit nearest the one before (voice leading) */
+  volatile int32_t invert;            /* 1: each chord turned to sit nearest the one before (voice leading); 2: FOUR VOICES,
+                                         its root in the bass and three voices led as a choir's are */
+  volatile int32_t slide;             /* 0..100: each chord slides in from the one before (0: it is just played); 100: the
+                                         slowest, up to AGC_SLIDE_MS. Slower when the change is slow or the touch soft */
 } agp_chords_t;
 typedef struct {
   volatile int32_t on;
@@ -235,7 +242,7 @@ int   agp_degree_chord(int track, int d, int32_t *root_pc, uint32_t *ivs);
 void  agp_chord_name(int root_pc, uint32_t ivs, int n, char *out);
 /* a degree's numeral as the chord on it is (I, ii, vii o, III+): out holds 8 */
 void  agp_numeral(int d, uint32_t ivs, int n, char *out);
-/* (0.6) the CHORDS screen: column d (0..6, a degree of the key's 7-note scale; CHROMATIC: the major scale's) as cx (2
+/* (0.6) the CHORDS screen: column d (0..6, a degree of the scale the key's chords come from; CHROMATIC: the major scale's) as cx (2
    triad, 3 seventh, 4 ninth) plays it on track t: the note a finger there plays (from the pad's lowest C of the key, in
    the track's octave) and the chord's intervals; -> how many notes, 0 on a kit */
 int   agp_scr_chord(int track, int d, int cx, int32_t *note, uint32_t *ivs);

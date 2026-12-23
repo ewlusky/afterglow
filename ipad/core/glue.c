@@ -157,6 +157,7 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_CH_STRUM: agp_set.ch[t].strum = iv; break;
   case GS_CH_BASS: agp_set.ch[t].bass = iv; break;
   case GS_CH_INVERT: agp_set.ch[t].invert = iv; break;
+  case GS_CH_SLIDE: agp_set.ch[t].slide = iv; break;
   /* the arp, track t */
   case GS_ARP_ON: agp_set.arp[t].on = iv; break;
   case GS_ARP_PRESET: agp_set.arp[t].preset = iv; break;
@@ -208,6 +209,7 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_CH_STRUM: return (float)agp_set.ch[t].strum;
   case GS_CH_BASS: return (float)agp_set.ch[t].bass;
   case GS_CH_INVERT: return (float)agp_set.ch[t].invert;
+  case GS_CH_SLIDE: return (float)agp_set.ch[t].slide;
   case GS_ARP_ON: return (float)agp_set.arp[t].on;
   case GS_ARP_PRESET: return (float)agp_set.arp[t].preset;
   case GS_ARP_PATTERN: return (float)agp_set.arp[t].pattern;
@@ -253,6 +255,7 @@ EXPORT("g_kit_pad") const char *g_kit_pad(int s, int pad) { return ag_kit_pad(s,
 EXPORT("g_key_name") const char *g_key_name(int k) { return AGP_KEY_NAME[k % 12]; }
 EXPORT("g_scale_name") const char *g_scale_name(int s) { return s >= 0 && s < AGP_SCALES ? AGP_SCALE_NAME[s] : ""; }
 EXPORT("g_scale_count") int g_scale_count(void) { return AGP_SCALES; }
+EXPORT("g_scale_menu") int g_scale_menu(int i) { return i >= 0 && i < AGP_SCALES ? AGP_SCALE_MENU[i] : -1; }
 EXPORT("g_chord_type_name") const char *g_chord_type_name(int i) { return i >= 0 && i < AGC_TYPES ? AGC_TYPE_NAME[i] : ""; }
 EXPORT("g_chord_cplx_name") const char *g_chord_cplx_name(int i) { return i >= 0 && i < AGC_CPLX ? AGC_CPLX_NAME[i] : ""; }
 EXPORT("g_arp_pat_name") const char *g_arp_pat_name(int i) { return i >= 0 && i < AGA_PATS ? AGA_PAT_NAME[i] : ""; }

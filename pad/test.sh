@@ -19,12 +19,11 @@ echo "$out" | grep -q "setLocalConfig(20" && bad "BTNM 0: the button still chang
 # a soft landing (the pad says strike ~0 when a finger lands before any pressure) plays at once, at the floor
 d=$($LFC sim "$bin" cfg:20=5 init repaint "touch:0,0.3,0.3,0,0.01" | grep NoteOn)
 echo "$d" | grep -q "sendNoteOn(1, 68, 31)" && ok "a soft landing plays at once, at the floor" || bad "soft landing ($d)"
-# pad looks: PADC on pad 5, PADF 2 (outline) leaves its middle dark; PADF 5 (dark) dims pad 10
-P=$((0x50414443)); F=$((0x50414446))
-d=$($LFC sim "$bin" cfg:20=4 init "msg:$P,5,$((0xff00ff00))" "msg:$F,5,2" "msg:$F,10,5" repaint dump | grep -E "^  [0-9A-F]{6} ")
+# pad looks, each a word in the heap: pad 5 its own green as an outline (its middle stays dark), pad 10 the grid's colour made dark
+d=$($LFC sim "$bin" cfg:20=4 init "heap:144=00FF0082" "heap:164=00000005" "heap:224=01" repaint dump | grep -E "^  [0-9A-F]{6} ")
 row5=$(echo "$d" | sed -n 6p | awk '{print $5, $6, $7}'); row9=$(echo "$d" | sed -n 9p | awk '{print $9}')
-[ "$row5" = "00FF00 000000 00FF00" ] && ok "PADC + PADF outline" || bad "outline look ($row5)"
-[ "$row9" = "0D121F" ] && ok "PADF dark" || bad "dark look ($row9)"
+[ "$row5" = "00FF00 000000 00FF00" ] && ok "a pad's own colour as an outline" || bad "outline look ($row5)"
+[ "$row9" = "0D121F" ] && ok "a pad made dark" || bad "dark look ($row9)"
 # a screen written straight into the heap (NOISE's way): pad 0 red solid, pad 5 green outline, then the redraw count
 h=$($LFC sim "$bin" cfg:20=4 init repaint "heap:124=0000FF81" "heap:144=00FF0082" "heap:224=01" repaint dump | grep -E "^  [0-9A-F]{6} ")
 [ "$(echo "$h" | sed -n 1p | awk '{print $1}')" = "FF0000" ] && [ "$(echo "$h" | sed -n 6p | awk '{print $5, $6, $7}')" = "00FF00 000000 00FF00" ] \
@@ -91,6 +90,21 @@ h=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "heap:124=00FF0090" "heap:128=555
 s=$($LFC sim "$bin" cfg:20=5 init "msg:$M,3,0" "touch:0,0.4,0.2,0.5,0.6" "move:0,0.8,0.2,0.5,0.6" "end:0,0.8,0.2,0,0.3" | grep "event:")
 echo "$s" | grep -q "sendMessageToHost($((T + 1)), $((400 << 8 | 200 << 20)), 974)" && echo "$s" | grep -q "sendMessageToHost($((T + 2)), " \
   && ! echo "$s" | grep -q "Note" && ok "MODE 3: touches go to the host, no notes" || bad "MODE 3 touches"
+
+# SCALE ONLY in every scale: a finger on each of the 25 squares plays, by ROLI's own grid and scale code, the note the
+# player's grid has there (bench/gridtest.c prints it), so what the screen shows is what the pad plays
+g=$(mktemp -d); trap 'rm -rf "$g"' EXIT
+${CC:-cc} -O1 -ffp-contract=off -std=c99 -w -I "$pad/../app" -o "$g/gridtest" "$pad/../bench/gridtest.c" "$pad/../app/ag_play.c" \
+  "$pad/../app/ag_engine.c" "$pad/../app/ag_bank.c" "$pad/../app/ag_pad.c" -lm && "$g/gridtest" > "$g/ours"
+touches=$(awk 'BEGIN { for (k = 0; k < 25; k++) { p = sprintf("0,%.1f,%.1f", 0.2 + 0.4 * (k % 5), 1.8 - 0.4 * int(k / 5)); print "touch:" p ",0.5,0.5"; print "end:" p ",0,0.2" } }')
+scales=0
+while read -r id name notes; do
+  # shellcheck disable=SC2086
+  r=$("$LFC" sim "$bin" cfg:20=5 cfg:22="$id" cfg:23=1 cfg:5=2 init repaint $touches </dev/null | sed -n 's/.*sendNoteOn([0-9]*, \([0-9]*\),.*/\1/p' | tr '\n' ' ')
+  [ "$r" = "$notes " ] && scales=$((scales + 1)) || bad "SCALE ONLY, $name (ROLI's $id): the pad plays $r, the screen shows $notes"
+done < "$g/ours"
+[ "$scales" = 19 ] && [ "$(cut -d' ' -f1 "$g/ours" | sort -un | wc -l)" = 19 ] \
+  && ok "SCALE ONLY: in each of the 19 scales the pad plays what the screen shows, square by square" || bad "SCALE ONLY: $scales of 19 scales agree"
 
 # ---- AFTERGLOW KEYS (a LUMI keyboard): the heap says what every note looks like
 K=$pad/afterglow-keys.bin

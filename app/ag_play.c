@@ -15,10 +15,21 @@ void *memset(void *, int, size_t);                   /* (no C library is needed:
 agp_set_t agp_set;
 agp_state_t agp_st;
 const char *const AGP_KEY_NAME[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-const char *const AGP_SCALE_NAME[AGP_SCALES] = { "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "MIXOLYD", "HARM MIN", "PENTA MAJ", "PENTA MIN", "BLUES", "CHROMATIC" };
-static const uint8_t SC_N[AGP_SCALES] = { 7, 7, 7, 7, 7, 7, 5, 5, 6, 12 };
+const char *const AGP_SCALE_NAME[AGP_SCALES] = { "MAJOR", "MINOR", "DORIAN", "PHRYGIAN", "MIXOLYD", "HARM MIN", "PENTA MAJ", "PENTA MIN", "BLUES", "CHROMATIC",
+  "LYDIAN", "LOCRIAN", "WHOLE TONE", "PENTA NEUT", "ARABIC A", "ARABIC B", "JAPANESE", "RYUKYU", "SPANISH 8" };
+const uint8_t AGP_SCALE_MENU[AGP_SCALES] = { 0, 1, 2, 3, 10, 4, 11, 5, 6, 7, 13, 8, 12, 14, 15, 18, 16, 17, 9 };
+static const uint8_t SC_N[AGP_SCALES] = { 7, 7, 7, 7, 7, 7, 5, 5, 6, 12, 7, 7, 6, 5, 8, 7, 5, 5, 8 };
 static const uint8_t SC_IV[AGP_SCALES][12] = { { 0, 2, 4, 5, 7, 9, 11 }, { 0, 2, 3, 5, 7, 8, 10 }, { 0, 2, 3, 5, 7, 9, 10 }, { 0, 1, 3, 5, 7, 8, 10 },
-  { 0, 2, 4, 5, 7, 9, 10 }, { 0, 2, 3, 5, 7, 8, 11 }, { 0, 2, 4, 7, 9 }, { 0, 3, 5, 7, 10 }, { 0, 3, 5, 6, 7, 10 }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } };
+  { 0, 2, 4, 5, 7, 9, 10 }, { 0, 2, 3, 5, 7, 8, 11 }, { 0, 2, 4, 7, 9 }, { 0, 3, 5, 7, 10 }, { 0, 3, 5, 6, 7, 10 }, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+  { 0, 2, 4, 6, 7, 9, 11 }, { 0, 1, 3, 5, 6, 8, 10 }, { 0, 2, 4, 6, 8, 10 }, { 0, 2, 5, 7, 10 }, { 0, 2, 3, 5, 6, 8, 9, 11 }, { 0, 2, 4, 5, 6, 8, 10 },
+  { 0, 4, 6, 7, 11 }, { 0, 4, 5, 7, 11 }, { 0, 1, 3, 4, 5, 6, 8, 10 } };
+int agp_scale_step(int scale, int d)
+{
+  int i = 0;
+  while (i < AGP_SCALES - 1 && AGP_SCALE_MENU[i] != scale) i++;
+  i += d;
+  return AGP_SCALE_MENU[i < 0 ? 0 : i >= AGP_SCALES ? AGP_SCALES - 1 : i];
+}
 
 static float SR = 44100.0f;
 static uint32_t now;                                 /* frames since the start; it goes round, only differences count */
@@ -414,8 +425,8 @@ int agp_grid_n(void) { return layout() == LY_4 ? 4 : 5; }
 #ifdef AG_PCM
 void agp_view(int track) { select_track(track); }
 #endif
-static int sc_id(void) { int sc = agp_set.scale; return sc < 0 || sc >= AGP_SCALES ? AGP_SCALES - 1 : sc; }
-static int lay_scale(void) { return layout() == LY_KEY ? sc_id() : AGP_SCALES - 1; }   /* the scale the pads are laid out in */
+static int sc_id(void) { int sc = agp_set.scale; return sc < 0 || sc >= AGP_SCALES ? AGP_CHROMATIC : sc; }
+static int lay_scale(void) { return layout() == LY_KEY ? sc_id() : AGP_CHROMATIC; }   /* the scale the pads are laid out in */
 static int key_base(void) { return layout() == LY_4 ? 36 : 48 + 12 * agp_set.grid_oct + agp_set.key; }
 static float deg_to_pitch(float d)                   /* a place on the grid, in pads from the bottom left one -> a pitch */
 {

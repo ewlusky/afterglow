@@ -4,7 +4,11 @@ AFTERGLOW	afterglow
 PENTA MIN	minor pentatonic
 PENTA MAJ	major pentatonic
 HARM MIN	harmonic minor
+PENTA NEUT	neutral pentatonic
 MIXOLYD	mixolydian
+ARABIC A	arabic A
+ARABIC B	arabic B
+SPANISH 8	eight tone spanish
 BT	bluetooth
 GLOW 808	glow eight oh eight
 FM BASS	F M bass

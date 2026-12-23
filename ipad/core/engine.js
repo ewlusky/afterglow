@@ -6,7 +6,7 @@ const dec = new TextDecoder();
 export const S = {                       // g_set / g_get ids (glue.c)
   SOUND: 1, MACRO: 2, LEVEL: 3, PAN: 4, MUTE: 5, SPACE: 10, VOLUME: 11, FEEL: 12, TEMPO: 13, TONE: 14, CLICK: 15,
   KEY: 20, SCALE: 21, GRID_OCT: 22, TR_OCT: 23, PAD_NOTES: 24, SLIDE_REL: 25, BEND: 26, MPE: 27, PAD_LINK: 28,
-  CH_ON: 30, CH_TYPE: 31, CH_CPLX: 32, CH_STRUM: 33, CH_BASS: 34, CH_INVERT: 35,
+  CH_ON: 30, CH_TYPE: 31, CH_CPLX: 32, CH_STRUM: 33, CH_BASS: 34, CH_INVERT: 35, CH_SLIDE: 36,
   ARP_ON: 40, ARP_PRESET: 41, ARP_PATTERN: 42, ARP_DENSITY: 43, ARP_OCTAVES: 44, ARP_LATCH: 45,
   FX_KIND: 50, FX_X: 51, FX_Y: 52, FX_Z: 53, FX_LATCH: 54, VOICE_LIMIT: 60,
   // (Drums) a kit track's parts: PARTS_ON a = track; PART_* a = track | pad << 2 (ag_engine.h AGP_*)
@@ -247,6 +247,7 @@ export class Engine {
   }
   keyName(k) { return this.str(this.E.g_key_name(k)); }
   scaleNames() { const n = []; for (let i = 0; i < this.E.g_scale_count(); i++) n.push(this.str(this.E.g_scale_name(i))); return n; }
+  scaleMenu() { return Array.from({ length: this.E.g_scale_count() }, (_, i) => this.E.g_scale_menu(i)); }   // the order a person reads them in
   names(fn, count) { const n = []; for (let i = 0; i < count; i++) n.push(this.str(fn(i))); return n; }
   chordTypes() { return this.names(this.E.g_chord_type_name, 8); }
   chordCplx() { return this.names(this.E.g_chord_cplx_name, 6); }

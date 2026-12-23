@@ -9,7 +9,9 @@
  *
  * Smart Chords, as Studio's module does it: every note of the key gets the key's own chord on it, stacked in thirds
  * from the scale (a note outside the key: a dominant; no key, CHROMATIC: a major shape), or every note one shape. A
- * pentatonic key takes its chords from the scale it comes from (PENTA MAJ: MAJOR; PENTA MIN and BLUES: MINOR).
+ * pentatonic key takes its chords from the scale it comes from (PENTA MAJ: MAJOR; PENTA MIN and BLUES: MINOR; PENTA
+ * NEUT: DORIAN; JAPANESE: LYDIAN; RYUKYU: MAJOR), and SPANISH 8 from LOCRIAN, seven of its eight. WHOLE TONE and
+ * ARABIC A, six and eight notes, stack their own: augmented chords on every step, diminished ones on every step.
  *
  * The arp, as Studio's module does it: three layers, each a Euclidean rhythm (steps, hits, an offset that turns the
  * pattern later, a step's length) playing the held notes in a pattern of its own; the second layer an octave down, the
@@ -106,20 +108,23 @@ static const int8_t SHAPE[AGC_TYPES][6] = {
   { 0, 2, 7, 10, 14, 21 },                           /* SUS2 (its ninth: the second again, an octave up) */
   { 0, 5, 7, 10, 14, 21 } };                         /* SUS4 */
 #define CH_MAX 8                                     /* a chord's notes, its bass with them */
-static int chord_scale(void)                         /* the 7-note scale a key's chords come from (9: none, CHROMATIC) */
+static int chord_scale(void)                         /* the scale a key's chords come from, of 6 to 8 notes (AGP_CHROMATIC: none) */
 {
-  int sc = sc_id();
-  return sc == 6 ? 0 : sc == 7 || sc == 8 ? 1 : sc;
+  static const uint8_t FROM[AGP_SCALES] = { 0, 1, 2, 3, 4, 5, 0, 1, 1, 9, 10, 11, 12, 2, 14, 15, 10, 0, 11 };
+  return FROM[sc_id()];
 }
-static int scale_deg(int cs, int pc)                 /* pc's degree in the 7-note scale cs, or -1 */
+static int scale_deg(int cs, int pc)                 /* pc's degree in the scale cs, or -1 */
 {
-  for (int i = 0; i < 7; i++) if (SC_IV[cs][i] == pc) return i;
+  for (int i = 0; i < SC_N[cs]; i++) if (SC_IV[cs][i] == pc) return i;
   return -1;
 }
-static int stack_iv(int cs, int i, int k)            /* tone k (0 root, 1 third ..) of the chord on degree i, from its root */
+/* tone k (0 root, 1 third .. 5 eleventh) of the chord on degree i, from its root. Every other note of the scale; past
+   the seventh the notes next to the root and to the third, an octave up, however many notes the scale has */
+static int stack_iv(int cs, int i, int k)
 {
-  int idx = i + 2 * k, o = 0;
-  while (idx >= 7) { idx -= 7; o += 12; }
+  static const uint8_t ON[3][6] = { { 0, 2, 4, 5, 7, 9 }, { 0, 2, 4, 6, 8, 10 }, { 0, 2, 4, 6, 9, 11 } };
+  int N = SC_N[cs], idx = i + ON[N - 6][k], o = 0;
+  while (idx >= N) { idx -= N; o += 12; }
   return SC_IV[cs][idx] + o - SC_IV[cs][i];
 }
 static int cplx_tones(int cx, int *tone)             /* the tones a complexity takes -> how many */
@@ -135,9 +140,9 @@ static int chord_ivs(int t, int note, int cx, int *iv, int *deg)
   const agp_chords_t *c = &agp_set.ch[t & 3];
   int type = clampi(c->type, 0, AGC_TYPES - 1), tone[6], n = cplx_tones(cx, tone), cs = chord_scale(), i = -1;
   *deg = -1;
-  if (type == AGC_SCALE && cs < AGP_SCALES - 1) i = scale_deg(cs, mod12(note - agp_set.key));
+  if (type == AGC_SCALE && cs != AGP_CHROMATIC) i = scale_deg(cs, mod12(note - agp_set.key));
   for (int k = 0; k < n; k++)
-    iv[k] = i >= 0 ? stack_iv(cs, i, tone[k]) : SHAPE[type == AGC_SCALE && cs >= AGP_SCALES - 1 ? AGC_MAJOR : type][tone[k]];
+    iv[k] = i >= 0 ? stack_iv(cs, i, tone[k]) : SHAPE[type == AGC_SCALE && cs == AGP_CHROMATIC ? AGC_MAJOR : type][tone[k]];
   if (i >= 0) *deg = i;
   return n;
 }
@@ -172,6 +177,57 @@ static void voice_lead(int t, int *v, int m)
   for (int j = 0; j < m; j++) v[j] = best[j];
   sort_i(v, m);
 }
+/* FOUR VOICES: the root in the bass and three voices over it, led by what a teacher of harmony marks. The fourth voice of
+   a triad doubles the root, or a perfect fifth, or a minor third (a major one only where the rest is worse); a seventh has its four; a ninth leaves its fifth out,
+   an eleventh its fifth and one more. The bass stands 3 to 12 semitones under the others, neighbours above it at most 12
+   apart. Of all the places the voices can take, the one with the least wrong with it: two voices moving in parallel
+   fifths or octaves (8), a voice crossing where its neighbour just was (3), two arriving on a fifth or octave the same way
+   (2), a leap over 8 semitones (1). Then the least motion, and a pull to where the chord was played, which it never
+   leaves by more than nine semitones. */
+static int hollow(int d) { d = mod12(d < 0 ? -d : d); return d == 0 || d == 7; }
+static int four_voices(int t, int note, const int *iv, int m, int *v)
+{
+  int up[3][3], nu = 0, np = ch_prev_n[t], best = 1 << 30, have = 0, bright = -1;
+  const int *P = ch_prev[t];
+  if (m == 3) {
+    int dbl[3], nd = 0;
+    dbl[nd++] = 0; if (iv[2] == 7) dbl[nd++] = 7; dbl[nd++] = iv[1];
+    bright = iv[1] == 4 ? nd - 1 : -1;
+    for (; nu < nd; nu++) { up[nu][0] = iv[1]; up[nu][1] = iv[2]; up[nu][2] = dbl[nu]; }
+  } else {
+    int a = iv[1], b = iv[2], c = iv[3];                    /* a seventh; a ninth: 3 7 9; an eleventh: 7 11 and the third (the
+                                                               ninth, where a major third would rub against the eleventh) */
+    if (m == 5) b = iv[4];
+    if (m >= 6) { b = iv[5]; if (iv[1] == 4 && iv[5] == 17) a = iv[4]; }
+    up[0][0] = a; up[0][1] = b; up[0][2] = c; nu = 1;
+  }
+  for (int u = 0; u < nu; u++)
+    for (int k = 0; k < 54; k++) {
+      int c[4], q = k >= 27 ? k - 27 : k, sum = 0, rank = 0, move = 0;
+      c[0] = k >= 27 ? note : note - 12;
+      for (int j = 0; j < 3; j++) {
+        int o = 0; while (q >= (j == 0 ? 9 : j == 1 ? 3 : 1)) { q -= j == 0 ? 9 : j == 1 ? 3 : 1; o++; }
+        c[1 + j] = note + mod12(up[u][j]) + 12 * (o - 1); sum += c[1 + j];
+      }
+      sort_i(c + 1, 3);
+      int off = sum - 3 * (note + 6); if (off < 0) off = -off;
+      if (off > 27 || c[1] - c[0] < 3 || c[1] - c[0] > 12 || c[2] == c[1] || c[3] == c[2] || c[2] - c[1] > 12 || c[3] - c[2] > 12) continue;
+      if (np == 4) {
+        int leap = 0, cross = 0, same = 0, par = 0;
+        for (int i = 1; i < 4; i++) { int d = c[i] - P[i]; if (d < 0) d = -d; move += d; if (d > 8 && d != 12) leap = 1; }
+        for (int i = 0; i < 3; i++) if (c[i] >= P[i + 1] || c[i + 1] <= P[i]) cross = 1;
+        for (int i = 0; i < 3; i++) for (int j = i + 1; j < 4; j++) {
+          int di = c[i] - P[i], dj = c[j] - P[j];
+          if (!hollow(c[j] - c[i]) || !((di > 0 && dj > 0) || (di < 0 && dj < 0))) continue;
+          if (hollow(P[j] - P[i])) par = 1; else same = 1;
+        }
+        rank = 8 * par + 3 * cross + 2 * same + leap + (u == bright ? 4 : 0);
+      }
+      int cost = rank * 1000 + 10 * move + 2 * off;
+      if (cost < best) { best = cost; have = 1; for (int j = 0; j < 4; j++) v[j] = c[j]; }
+    }
+  return have ? 4 : 0;
+}
 /* the notes a touch of note on track t sounds as a chord -> how many (ascending, the bass first); the chord for the
    screen into *iv / *m / *deg. force (0.6, the CHORDS screen): 2..4 a triad, a seventh, a ninth whatever COMPLEXITY says */
 static int chord_build(int t, int note, float vel, int force, int *out, int *ivo, int *mo, int *deg)
@@ -182,7 +238,8 @@ static int chord_build(int t, int note, float vel, int force, int *out, int *ivo
   int m = chord_ivs(t, note, cx, iv, deg);
   for (int j = 0; j < m; j++) { v[j] = note + iv[j]; ivo[j] = iv[j]; }
   *mo = m;
-  if (c->invert) voice_lead(t, v, m);
+  int four = c->invert == 2 && m >= 3 ? four_voices(t, note, iv, m, v) : 0;
+  if (four) m = four; else if (c->invert) voice_lead(t, v, m);
   for (int j = 0; j < m; j++) ch_prev[t][j] = v[j];
   ch_prev_n[t] = m;
   if (c->bass) out[n++] = note - 12;
@@ -207,8 +264,8 @@ int agp_degree_chord(int t, int d, int32_t *root_pc, uint32_t *ivs)
   int type = clampi(c->type, 0, AGC_TYPES - 1), cx = clampi(c->cplx, 0, AGC_CPLX - 1), iv[6], deg, cs = chord_scale();
   if (cx == AGC_DYNAMIC) cx = AGC_SEVENTH;
   if (d < 0 || d > 6) return 0;
-  int sc = type == AGC_SCALE ? (cs < AGP_SCALES - 1 ? cs : 0) : sc_id();   /* a shape: on the key's own notes */
-  if (sc >= AGP_SCALES - 1) sc = 0;                  /* (CHROMATIC: shown on the major scale's) */
+  int sc = type == AGC_SCALE ? cs : sc_id();   /* a shape: on the key's own notes */
+  if (sc == AGP_CHROMATIC) sc = 0;                   /* (CHROMATIC: shown on the major scale's) */
   if (d >= SC_N[sc]) return 0;
   int note = 60 + agp_set.key + SC_IV[sc][d];
   int m = chord_ivs(t, note, cx, iv, &deg);
@@ -220,7 +277,8 @@ int agp_scr_chord(int t, int d, int cx, int32_t *note, uint32_t *ivs)
 {
   int iv[6], deg, cs = chord_scale();
   if (is_kit(t) || d < 0 || d > 6) return 0;
-  if (cs >= AGP_SCALES - 1) cs = 0;                  /* (CHROMATIC: the major scale's degrees) */
+  if (cs == AGP_CHROMATIC) cs = 0;                   /* (CHROMATIC: the major scale's degrees) */
+  if (d >= SC_N[cs]) return 0;                       /* (WHOLE TONE has six) */
   int root = clamp_note(48 + 12 * agp_set.grid_oct + agp_set.key + SC_IV[cs][d] + 12 * oct_of(t));
   int m = chord_ivs(t, root, clampi(cx - 1, AGC_TRIAD, AGC_NINTH), iv, &deg);
   *note = root; *ivs = ivs_pack(iv, m);
@@ -241,7 +299,7 @@ int agp_strings(int t, int32_t *out, int max)
 }
 static int key_flats(void)                           /* the key's chords are spelt with flats (C minor: Eb Ab Bb) */
 {
-  static const int8_t PARENT[AGP_SCALES] = { 0, 3, -2, -4, 5, 3, 0, 3, 3, 0 };   /* the major scale it comes from */
+  static const int8_t PARENT[AGP_SCALES] = { 0, 3, -2, -4, 5, 3, 0, 3, 3, 0, -5, 1, 0, -2, 3, 8, -5, 0, 1 };   /* the major scale it comes from */
   int k = mod12(agp_set.key), p = mod12(k + PARENT[sc_id()] + 12);
   if (k == 1 || k == 3 || k == 6 || k == 8 || k == 10) return 0;   /* (a key named with a sharp keeps its sharps) */
   return p == 5 || p == 10 || p == 3 || p == 8 || p == 1;
@@ -310,6 +368,8 @@ typedef struct {
   uint8_t started;                                   /* bit j: note j sounds (a strum starts them one by one) */
   int16_t root;                                      /* the note the touch played */
   int8_t note[CH_MAX];
+  int8_t from[CH_MAX]; float slide_in; uint32_t before; /* the note of the chord before that note j slides in from, in so many
+                                                        seconds (0: it is just played), and that chord's age (ag_note_on_from) */
   int32_t wait[CH_MAX];                              /* frames until note j starts */
   float vel, bend, press, slide;
 } mtouch;
@@ -324,6 +384,57 @@ static void ex_all(uint32_t id, const mtouch *m)     /* a note just started take
   if (m->bend != 0) ag_note_bend(id, m->bend);
   if (m->press > 0) ag_note_press(id, m->press);
   if (m->slide != 0) ag_note_slide(id, m->slide);
+}
+
+/* ---- a chord slides in from the one before (SLIDE) --------------------------------------------------------------- */
+/* Each note of the new chord comes from one of the old, the pairs of least motion that never cross; where the new chord
+   has more notes, some share one and part from it. The old chord is held still, or was let go half a second ago at most.
+   Chords less than 60 ms apart are played together: they come from the same one. */
+typedef struct { int8_t n, held, note[CH_MAX]; int s; uint32_t at, off; } schord;
+static schord SL[AG_TRACKS][2];                      /* a track's last chord, and the one it came from */
+static uint32_t sl_before[AG_TRACKS];
+static int sl_not;                                   /* 1: a touch goes over to its chord unplayed (arp_switch) */
+static void pair_up(const int *a, int n, const int8_t *b, int m, int8_t *from)
+{
+  int c[CH_MAX][CH_MAX], way[CH_MAX][CH_MAX], more = n > m, k;
+  const int NO = 1 << 20;
+  for (int j = 0; j < n; j++)
+    for (k = 0; k < m; k++) {
+      int d = a[j] - b[k], w = k, best = NO; if (d < 0) d = -d;
+      if (!j) best = more && k ? NO : 0;
+      else if (more) { best = c[j - 1][k]; if (k && c[j - 1][k - 1] < best) { best = c[j - 1][k - 1]; w = k - 1; } }
+      else for (int q = 0; q < k; q++) if (c[j - 1][q] < best) { best = c[j - 1][q]; w = q; }
+      c[j][k] = best >= NO ? NO : best + d; way[j][k] = w;
+    }
+  k = m - 1;
+  if (!more) for (int q = 0; q < m; q++) if (c[n - 1][q] < c[n - 1][k]) k = q;
+  for (int j = n - 1; j >= 0; j--) { from[j] = b[k]; k = way[j][k]; }
+}
+static float chord_slide(int s, int t, const int *notes, int n, float vel)   /* -> how long touch s's chord slides in, s */
+{
+  schord *L = &SL[t][0], *P = &SL[t][1];
+  mtouch *m = &MT[s];
+  float secs = 0;
+  if (sl_not) return 0;
+  if (!L->n || (float)(now - L->at) > 0.06f * SR) { *P = *L; sl_before[t] = ag_note_age(); }
+  L->n = (int8_t)n; L->held = 1; L->s = s; L->at = now;
+  for (int j = 0; j < n; j++) L->note[j] = (int8_t)notes[j];
+  if (P->n && agp_set.ch[t].slide > 0 && (P->held || (float)(now - P->off) <= 0.5f * SR)) {
+    float gap = (float)(now - P->at) / SR, most = (float)clampi(agp_set.ch[t].slide, 0, 100) * (0.00001f * (float)AGC_SLIDE_MS);
+    secs = most * (0.3f * (gap > 2.0f ? 2.0f : gap) + 0.4f * (1.0f - vel));
+    if (secs > 0.8f * gap) secs = 0.8f * gap;        /* (it is there before the next, at the pace so far) */
+    pair_up(notes, n, P->note, P->n, m->from);
+    m->before = sl_before[t];
+  }
+  return secs;
+}
+static void chord_let_go(int s) { for (int t = 0; t < AG_TRACKS; t++) for (int i = 0; i < 2; i++) if (SL[t][i].held && SL[t][i].s == s) { SL[t][i].held = 0; SL[t][i].off = now; } }
+static void chord_note(int s, int j)                 /* note j of touch s's chord starts */
+{
+  mtouch *m = &MT[s];
+  if (m->slide_in > 0) ag_note_on_from(ch_id(s, j), m->track, m->note[j], m->vel, m->from[j], m->slide_in, m->before);
+  else ag_note_on(ch_id(s, j), m->track, m->note[j], m->vel);
+  m->started |= (uint8_t)(1u << j);
 }
 
 /* ---- the arp ----------------------------------------------------------------------------------------------------- */
@@ -571,12 +682,12 @@ static void tn_on(int s, int t, int note, float vel, int src, int cx)
   if (n > 1 && !ag_sound_mono(ag_prm.tr[t].sound)) { /* a chord: strummed, or all at once */
     int st = clampi(agp_set.ch[t].strum, -100, 100);
     float gap = (float)(st < 0 ? -st : st) * 0.01f * ((float)AGC_STRUM_MS * 0.001f) * SR;
-    m->mode = MD_CHORD; m->n = (uint8_t)n;
+    m->mode = MD_CHORD; m->n = (uint8_t)n; m->slide_in = chord_slide(s, t, notes, n, vel);
     for (int j = 0; j < n; j++) {
       int rank = st >= 0 ? j : n - 1 - j;
       m->note[j] = (int8_t)notes[j];
       m->wait[j] = (int32_t)((float)rank * gap);
-      if (m->wait[j] <= 0) { ag_note_on(ch_id(s, j), t, notes[j], vel); m->started |= (uint8_t)(1u << j); }
+      if (m->wait[j] <= 0) chord_note(s, j);
     }
     chord_said(t, note, iv, mm, deg, agp_set.ch[t].bass != 0);
     return;
@@ -590,6 +701,7 @@ static void tn_off(int s, float lift)
   if (m->mode == MD_DIRECT) ag_note_off(id_of(s), lift);
   else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ag_note_off(ch_id(s, j), lift); }
   else if (m->mode == MD_ARP) arp_let_go(m->track, s);
+  chord_let_go(s);
   m->mode = MD_FREE; m->n = 0; m->started = 0;
 }
 static void tn_expr(int s, int k, float v)           /* k: 0 bend (semitones), 1 press, 2 slide */
@@ -617,7 +729,7 @@ static void arp_switch(int t, int on)
     if (m->mode == MD_DIRECT) ag_note_off(id_of(s), 0.5f);
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ag_note_off(ch_id(s, j), 0.5f); }
     m->mode = MD_FREE;
-    tn_on(s, t, root, vel, src, cx);
+    sl_not = 1; tn_on(s, t, root, vel, src, cx); sl_not = 0;
     m->bend = b; m->press = p; m->slide = sl;
     if (m->mode == MD_DIRECT) ex_all(id_of(s), m);
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ex_all(ch_id(s, j), m); }
@@ -639,7 +751,7 @@ static void mods_block(int frames)
     for (int j = 0; j < m->n; j++) {
       if (m->started >> j & 1u) continue;
       m->wait[j] -= frames;
-      if (m->wait[j] <= 0) { ag_note_on(ch_id(s, j), m->track, m->note[j], m->vel); ex_all(ch_id(s, j), m); m->started |= (uint8_t)(1u << j); }
+      if (m->wait[j] <= 0) { chord_note(s, j); ex_all(ch_id(s, j), m); }
     }
   }
   for (int t = 0; t < AG_TRACKS; t++) {              /* an arp that started in this block: its first notes */
@@ -690,6 +802,7 @@ static void mods_reset(void)                         /* everything stops (the no
     a->n = 0; a->run = 0; a->first = 0;
     for (int l = 0; l < AGA_LAYERS; l++) { a->cur[l] = 0; a->cur_src[l] = -1; a->off_left[l] = 0; }
     agp_st.arp_held[t] = 0;
+    SL[t][0].n = SL[t][1].n = 0; SL[t][0].held = SL[t][1].held = 0;
   }
   agp_st.arp_run = 0;
 }
@@ -703,6 +816,7 @@ static void mods_track_off(int t)                    /* track t's sound changed:
 {
   atrack *a = &AT[t & 3];
   for (int l = 0; l < AGA_LAYERS; l++) { a->cur[l] = 0; a->cur_src[l] = -1; a->off_left[l] = 0; }   /* (ag_track_off lets them go) */
+  SL[t & 3][0].n = SL[t & 3][1].n = 0; SL[t & 3][0].held = SL[t & 3][1].held = 0;
   for (int s = 0; s < AG_TOUCH; s++) {
     mtouch *m = &MT[s];
     if (m->mode == MD_FREE || m->track != (t & 3)) continue;
