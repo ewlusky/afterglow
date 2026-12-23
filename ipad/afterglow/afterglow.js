@@ -7,6 +7,7 @@
 // 0.2.1: BOUNCE (bounce.js): what plays, into a WAV file.
 // 0.3: the loops kept through a reload (the engine's image of them, as the FM-1 keeps them through a power-off).
 // 0.3.1: the sound back on the next tap after iPadOS paused it (engine.js).
+// 0.3.2: nineteen scales (ag_mods.h), like with like in the menu.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 import { Engine, S, PE, LOOP, SAY, readSnap, hex } from './engine.js';
 import { Surface } from './surface.js';
