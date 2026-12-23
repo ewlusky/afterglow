@@ -20,7 +20,7 @@ namespace solstice::synth
 namespace
 {
 inline constexpr std::size_t voiceCount = mpeVoiceCount;
-inline constexpr std::size_t grainsPerVoice = 8;
+inline constexpr std::size_t grainsPerVoice = 16;   // tropic: Studio's (fixes.py, "grains: sixteen a note")
 inline constexpr int maxUnison = 5;
 inline constexpr float singleWavetableGain = 0.49202F;  // tropic: Studio Player 1.4.1 plays 0.077 dB louder (0.48768 before)
 inline constexpr int middleC = 60;
@@ -38,9 +38,9 @@ inline constexpr float noiseBinWidth = 2.0F / 16777216.0F;
 inline constexpr float whiteNoiseGain = 0.992F;
 inline constexpr float samplerLevelGain = 0.992F;
 inline constexpr float fmInputGain = 0.9774F;  // tropic: Studio's FM index is 0.9668 of Solstice's (1.02 before; the modulator is 0.077 dB louder with Studio's wavetable level)
-// tropic: Studio's grains 2.2 dB louder than Solstice had them (with the shape and launch above, and without the low
-// peaks after them, below: 1.4 dB with them)
-inline constexpr float granularLevelGain = 3.3F * 1.2902F;
+// tropic: Studio's grains 1.6 dB louder than Solstice had them, read on grains that sound one at a time (fixes.py,
+// "grains: Studio's level")
+inline constexpr float granularLevelGain = 3.3F * 1.2014F;
 inline constexpr float granularSideGain = 2.8F;
 inline constexpr float crackleGain = 0.433F;
 inline constexpr std::size_t crackleStartupFrames = 192;
@@ -383,6 +383,8 @@ public:
         double startRight = 0.0;
         double pitchRight = 0.0;
         const PreparedRegion* sample = nullptr;
+        // tropic: the grain's window, fixed at its launch (fixes.py, "grains: Studio's window")
+        double length = 0.0, rise = 0.0, bend = 1.0, norm = 1.0;
     };
 
     struct NoiseChannel
@@ -515,6 +517,7 @@ public:
         double pluckStartEnvelope = 0.0;
         std::uint32_t noiseState = 1;
         std::uint32_t grainStartSeed = 1;
+        std::uint32_t grainJitterSeed = 1;   // tropic: fixes.py, "grains: later ones start a little later"
         NoiseChannel leftNoise;
         NoiseChannel rightNoise;
         float sharedBass = 0.0F;
@@ -581,6 +584,8 @@ public:
                     {
                         grain.age *= scale;
                         grain.span *= scale;
+                        grain.length *= scale;   // tropic: fixes.py, "grains: Studio's window"
+                        grain.rise *= scale;
                         grain.launchStep /= scale;
                     }
             }
@@ -1531,8 +1536,8 @@ private:
     void updateGrains (float rate, float seconds) noexcept
     {
         grainRate = std::min (sampleRate, static_cast<double> (rate));
-        grainSpan = std::max (2.0, std::round (seconds * sampleRate) - 1.0);
-        grainGain = 1.0F / std::clamp (rate * seconds, 1.0F, static_cast<float> (grainsPerVoice));
+        grainSpan = std::max (2.0, std::round (seconds * sampleRate) + 1.0);   // tropic: fixes.py, "grains: Studio's length"
+        grainGain = 1.0F / std::clamp (rate * seconds, 2.0F, static_cast<float> (grainsPerVoice));   // tropic: as above
     }
 
     static double granularRateHz (
@@ -2088,6 +2093,7 @@ private:
             selected->grainStartSeed = mixSeed (selected->noiseState ^ 0xA0761D65U);
             if (selected->grainStartSeed == 0)
                 selected->grainStartSeed = 1;
+            selected->grainJitterSeed = mixSeed (selected->noiseState ^ 0x8BB84B93U) | 1U;   // tropic: as above
         }
         if (selected->noiseState == 0)
             selected->noiseState = 1;
@@ -2988,7 +2994,7 @@ private:
     {
         const auto grain = std::find_if (voice.grains.begin(), voice.grains.end(),
                                         [] (const Grain& g) { return g.age >= g.span; });
-        // Skip launches when all eight grains are active.
+        // Skip launches when all sixteen grains are active.
         if (grain == voice.grains.end())
             return;
 
@@ -3042,7 +3048,7 @@ private:
                 ? grainSpanSeconds (voice.granularSize, routedGrainRate)
                 : (0.1 + 15.9 * static_cast<double> (voice.granularSize))
                     / routedGrainRate)
-                * sampleRate) - 1.0);
+                * sampleRate) + 1.0);   // tropic: Studio's grain is two samples longer (fixes.py, "grains: Studio's length")
         const auto voiceSpan = voice.inPreset ? routedGrainSpan : grainSpan;
         const auto travel = std::min (last, step * voiceSpan);
         const auto stepRight = voice.sampleStep * pitchRight;
@@ -3075,23 +3081,81 @@ private:
             const auto available = backwards ? offset : last - offset;
             return available >= stepOf * voiceSpan ? voiceSpan : std::floor (available / stepOf);
         };
-        const auto offset = offsetOf (start, travel, reverse);
-        const auto offsetRight = offsetOf (startRight, travelRight, reverseRight);
+        auto offset = offsetOf (start, travel, reverse);
+        auto offsetRight = offsetOf (startRight, travelRight, reverseRight);
+        // tropic: each grain after a note's first starts a few samples further on, by one whole number in both ears, up to a
+        // thousandth of the room it has to start in (fixes.py, "grains: later ones start a little later")
+        if (! voice.firstGrain)
+        {
+            const auto jump = std::floor (0.5 * (static_cast<double> (noiseSample (voice.grainJitterSeed)) + 1.0)
+                                          * 0.001 * std::max (0.0, last - travel));
+            offset = std::min (last, offset + jump);
+            offsetRight = std::min (last, offsetRight + jump);
+        }
         const auto position = static_cast<double> (region.start) + offset;
         const auto span = std::min (spanOf (offset, step, reverse), spanOf (offsetRight, stepRight, reverseRight));
         if (span < 2.0)
             return;
-        const auto age = 1.0;
+        // tropic: a grain launched on the clock sounds from that very sample, a note's first (launched after it) from the
+        // next; the window's first sample is silent either way (fixes.py, "grains: Studio's window")
+        const auto age = sampleRate >= 40000.0 && ! voice.firstGrain ? 0.0 : 1.0;
         voice.firstGrain = false;
         *grain = {age, span, position, reverse ? -pitch : pitch, voice.sampleStep,
                   static_cast<double> (region.start) + offsetRight, reverseRight ? -pitchRight : pitchRight,
                   &region};
+        const auto shape = static_cast<double> (std::clamp (
+            voice.inPreset ? voice.granularShape : config.grainShape, 0.0F, 1.0F));
+        const auto curve = 15.0 / 16.0 * (2.0 * shape - 1.0);
+        const auto fade = 0.001 * sampleRate;
+        grain->length = span;
+        grain->rise = grainPeak * span;
+        grain->bend = (1.0 + curve) / (1.0 - curve);
+        if (grain->rise >= span)
+            grain->span = span + std::ceil (fade);
+        const auto m = grain->bend - 1.0;
+        const auto area = std::abs (m) < 1.0e-3 ? 0.5 - m / 6.0 + m * m / 12.0
+            : -1.0 / m + grain->bend * std::log (grain->bend) / (m * m);
+        auto lost = 0.0;
+        for (auto a = 0.0; a < std::min (fade, span); a += 1.0)
+            lost += grainMain (*grain, a) * (1.0 - grainCurve (a / fade, grain->bend));
+        grain->norm = std::min (0.5 * span / std::max (span * area - lost, 1.0e-9),
+                                grainSharpGain + grainSharpGainPerBend * grain->bend);
+    }
+
+    // tropic: Studio's grain window (fixes.py, "grains: Studio's window"): on each side of its peak a hyperbola
+    // u / (K - (K - 1) u), K from the Shape (1 at 50 %, 31 at 100 %, 1/31 at 0 %); faded in over its first millisecond and,
+    // where it ends at its peak (Tilt 1), out over one more, with the same bend; scaled to the area of a straight one, but
+    // past a Shape of about 75 % by no more than 1.472 + 0.029 K
+    static constexpr double grainSharpGain = 1.472, grainSharpGainPerBend = 0.029;
+
+    static double grainCurve (double u, double bend) noexcept
+    {
+        return u / (bend - (bend - 1.0) * u);
+    }
+
+    static double grainMain (const Grain& grain, double age) noexcept
+    {
+        if (age < grain.rise)
+            return grainCurve (age / grain.rise, grain.bend);
+        if (age < grain.length)
+            return grainCurve ((grain.length - age) / (grain.length - grain.rise), grain.bend);
+        return grain.rise >= grain.length ? 1.0 : 0.0;
+    }
+
+    static float grainWindow (const Grain& grain, double fade) noexcept
+    {
+        const auto age = grain.age;
+        const auto in = age < fade ? grainCurve (age / fade, grain.bend) : 1.0;
+        const auto out = age < grain.length ? 1.0
+            : grainCurve (std::max (0.0, grain.length + fade - age) / fade, grain.bend);
+        return static_cast<float> (grain.norm * grainMain (grain, age) * in * out);
     }
 
     StereoFrame renderGrains (Voice& voice, float ampLevel) const noexcept
     {
-        // tropic: Studio's grain at Tilt 0 starts at its loudest and only falls; at Tilt 1 it rises for nine tenths of it
-        const auto grainPeak = 0.9 * std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F);
+        // tropic: Studio's grain peaks at Tilt along its length: at its start at Tilt 0, at its end at Tilt 1 (with the fades
+        // of "grains: Studio's window" at both ends)
+        const auto grainPeak = static_cast<double> (std::clamp (config.grainTilt + voice.sourceOffset, 0.0F, 1.0F));
         const auto noteGrainRate = voice.inPreset
             ? std::min (
                 sampleRate,
@@ -3102,7 +3166,7 @@ private:
         const auto gain = voice.inPreset
             ? 1.0F / std::clamp (static_cast<float> (
                     0.1 + 15.9 * static_cast<double> (voice.granularSize)),
-                    1.0F, static_cast<float> (grainsPerVoice))
+                    2.0F, static_cast<float> (grainsPerVoice))   // tropic: fixes.py, "grains: no louder than two at once"
             : grainGain;
         const bool running = voice.active && noteGrainRate > 0.0;
         const bool launch = running && voice.grainClock <= 0.0;
@@ -3125,19 +3189,10 @@ private:
                 continue;
             }
 
-            const auto phase = grain.age / grain.span;
-            const auto ramp = static_cast<float> (phase < grainPeak
-                ? phase / grainPeak
-                : (1.0 - phase) / (1.0 - grainPeak));
-            const auto grainShape = voice.inPreset
-                ? voice.granularShape : config.grainShape;
+            // tropic: Studio's grain window, fixed at the grain's launch (fixes.py, "grains: Studio's window")
             const auto grainWidth = voice.inPreset
                 ? voice.granularStereoWidth : config.grainWidth;
-            // tropic: Studio's Grain Shape bends the grain's ramps: straight at 50 %, the fourth power at 100 % (a sharp
-            // peak), the fourth root at 0 % (a rounded one)
-            const auto bend = grainShape == 0.5F ? 1.0 : std::exp2 (2.0 * (2.0 * static_cast<double> (grainShape) - 1.0));
-            const auto window = (bend == 1.0 ? ramp
-                : static_cast<float> (std::pow (static_cast<double> (ramp), bend))) * gain;
+            const auto window = grainWindow (grain, 0.001 * sampleRate) * gain;
             const auto frame = readFrames (region, position, false);
             const auto mid = (frame.left + frame.right) * 0.5F;
             const auto side = (frame.left - frame.right)

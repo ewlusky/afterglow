@@ -271,7 +271,7 @@ int main(int argc, char **argv)
     }
 
     /* what eight held notes cost here, at 48 kHz in buffers of 256 (the apps' budget is 25 % of one core); the two
-       busy ones (busy.py) are wired as densely as his real sounds, the made-up sample set standing in for the open one */
+       busy ones (busy.py) are wired as densely as real sounds, the made-up sample set standing in for the open one */
     static const char *usual[] = {"wave/sine.equatorpreset", "unison/voices 0.5.equatorpreset",
                                   "filter/type 7 res 0.7.equatorpreset", "fx big reverb/as it comes, held saw.equatorpreset",
                                   "bench/busy grains.equatorpreset", "bench/busy waves.equatorpreset"};

@@ -23,12 +23,13 @@ constexpr std::size_t performanceControlCount = 5;
 // tropic: a synced LFO or multi-mod runs one turn in a note length counted from the top of its knob: a thirty-second
 // note, then each length 4/3, 3/2 and 2 times the one two before it (1/32, 1/24, 3/64, 1/16 ... 16 beats, as Equator 1's
 // synced times and Solstice's own synced effects run). An LFO has 35 stops, a multi-mod 29; the stop is the nearest,
-// a half going to the longer. The LFO's last stop (the knob at 0) stands still. Returns beats, 0 for still.
+// a half going to the longer. The last stop (the knob at 0) stands still, on an LFO and a multi-mod alike. Returns
+// beats, 0 for still.
 inline double studioSyncBeats (const float frequency, const int steps) noexcept
 {
     const auto stop = static_cast<int> (std::floor (
         static_cast<double> (steps) * (1.0 - static_cast<double> (std::clamp (frequency, 0.0F, 1.0F))) + 0.5));
-    if (steps == 34 && stop == steps)
+    if (stop == steps)
         return 0.0;
     constexpr double third[] {1.0, 4.0 / 3.0, 1.5};
     return std::exp2 (std::floor (stop / 3.0) - 5.0) * third[stop % 3];
@@ -4936,7 +4937,8 @@ void PresetProcessor::advanceModulation (
         double advance = 40.0 * static_cast<double> (frequency) / rate;
         if (config.sync)
         {
-            advance = lastTempoBpm / (60.0 * studioSyncBeats (frequency, 28) * rate);   // tropic: as above
+            const auto syncBeats = studioSyncBeats (frequency, 28);   // tropic: as above
+            advance = syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0;
         }
         if (advance == 0.0)
             return;
