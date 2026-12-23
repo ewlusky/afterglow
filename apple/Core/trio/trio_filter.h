@@ -9,6 +9,9 @@
 #define TRIO_FILTER_H
 #include "trio_int.h"
 
+#ifndef LAW_MG                   /* 1: Mgf and MgX are the code reading's ladder (cypher2-q10), 0: our TPT ladder */
+#define LAW_MG 1
+#endif
 #ifndef LAW_TAP_S                /* LAW ladder modes' levels: see TR_TAPN */
 #define LAW_TAP_S -0.29
 #endif
@@ -105,6 +108,12 @@ typedef struct {
   double da, ds;                /* MgX's cut after it: its coefficient (0: none) and state */
   double fk, fa, fc, fm, fst[2][3]; /* Fat: feedback, its split, the cut's coefficient and state, each stage's p, q, last S(q) */
   int cw, cmd, cneg;            /* where the comb writes; its mode (0 plain, 1 D, 2 L, 3 H); turned over (-Ve) */
+  double hz, dhz, fx, gok;      /* the corner (Hz) as it glides across a block, its step a frame, the kind's own factor
+                                   on it, whether g stands for it (LAW corner) */
+  double fg, dfg;               /* Fat: its step as it glides, the step's step */
+  double mk, ga, dga, mlc, mm, mfr, mc, mgg, mcomp, mp[5], my[5]; /* Mgf, MgX (LAW mg): feedback; Drive (1 + k) as it
+                                   glides and its step; the 20 Hz cut's coefficient and state; the last corner worked
+                                   out, its c, g and feedback factor; the stages' bent outputs a frame ago; the stages */
   float cd[TR_COMB_N];          /* its delay line */
 } tr_filt;
 
@@ -173,8 +182,16 @@ static inline double tr_comb_P1(double v) { v = v > 2.281 ? 2.281 : v < -2.281 ?
 static inline double tr_comb_P(double v) { return tr_comb_P1(tr_comb_P1(v)); }
 static inline double tr_comb_C(double k, double N) { double c = k / N; return c < 0.7 ? c : 0.7; }
 
-static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, double drive, double fs) {
-  int kind = modeval / FM_PER, mode = modeval % FM_PER; double r = res < 0 ? 0 : res, fe;
+/* LAW corner (cypher2-q10-answer.md statements 1, 2, 4): the corner in Hz, worked out once a block, glides to its new
+ * value in a straight line over the block (n frames; a jump at a note's start), and so does the Mgf and MgX ladder's
+ * drive and Fat's step; Res moves once a block. Oscillator 3's push is added to it in Hz each frame (tr_filt_run), and
+ * only then is the sum held: the ladders to 0..0.2 of the rate, Svf takes its size first (a push below nothing folds
+ * back up), Fat adds the push to its step, the comb to its feedback. There is no lowest corner */
+static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, double drive, double fs, int n, int jump) {
+  int kind = modeval / FM_PER, mode = modeval % FM_PER, same = !jump && n > 0 && f->kind == kind && f->fs == fs;
+  double r = res < 0 ? 0 : res, fe;
+  if (same) f->dhz = (hz - f->hz) / n; else { f->hz = hz; f->dhz = 0; }
+  f->gok = 0; f->fx = 1;
   f->kind = kind; f->mode = mode; f->hg = 0; f->vs = 0; f->beta = 0;
   f->da = kind == FT_MGX && LAW_MGX_DC > 0 ? 1 - exp(-2 * TR_PI * LAW_MGX_DC / fs) : 0;
   if (kind == FT_FAT) {
@@ -190,7 +207,8 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     f->fa = f->fk / 4 < 1 ? f->fk / 4 : 1;
     f->fc = 0.0001 * 88200 / fs;                       /* its low cut after the stages: 1.4 Hz */
     f->gin = 0.15 * drive * LAW_FAT_IN;
-    f->fe = hz; f->fs = fs; f->g = tr_fat_g(hz, fs);
+    f->fe = hz; f->fs = fs;
+    { double g = tr_fat_g(hz, fs); if (same) f->dfg = (g - f->fg) / n; else { f->fg = g; f->dfg = 0; } }
     return;
   } else if (kind == FT_SVF) {
     double q = r <= 1 ? tr_filt_tab(TR_SVF_Q, r, 1) : 0;
@@ -204,10 +222,21 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     /* LAW svf second stage (the 4-pole modes, fitted on `Svf L4|B4|H4|N4 res N`): Q 0.59 at rest, near 0.95 above 40 % */
     f->k2 = 1 / (0.59 + 0.36 * (1 - exp(-r / 0.25)));
     /* LAW svf cutoff (the same fits): the middle stands 2.2 % of the damping above the cutoff */
-    fe = hz * (1 + 0.022 * (f->k1 > 0 ? f->k1 : 0));
+    fe = hz * (1 + 0.022 * (f->k1 > 0 ? f->k1 : 0)); f->fx = 1 + 0.022 * (f->k1 > 0 ? f->k1 : 0);
     f->out = (mode == FM_L2 || mode == FM_L4) ? 0 : (mode == FM_B2 || mode == FM_B4) ? 1 : (mode == FM_H2 || mode == FM_H4) ? 2 : mode == FM_P4 ? 3 : 4;
     /* LAW svf gain: what goes in, as Drive sets it (no make-up: Drive -30 dB is 30 dB down) */
     f->gin = drive;
+  } else if (LAW_MG && (kind == FT_MGF || kind == FT_MGX)) {
+    /* LAW mg (cypher2-q10-answer.md statements 5 to 9; the lab's `filter`, `drive` and `ring`): feedback 4.02 x Res
+     * (MgX 0.65 of it), held to 0..32 and running on past 100 %, made up by (1 + k) at the input, with Drive as a plain
+     * gain; MgX takes a quarter of that. The modes are the plain mixes of the stages' bent outputs */
+    double k = 4.02 * r * (kind == FT_MGX ? 0.65 : 1), ga;
+    if (k > 32) k = 32;
+    ga = drive * (1 + k) * (kind == FT_MGX ? 0.25 : 1);
+    if (same) f->dga = (ga - f->ga) / n; else { f->ga = ga; f->dga = 0; }
+    f->mk = k; f->mlc = 1 - exp(-2 * TR_PI * 20 / fs); f->mfr = -1;
+    for (int i = 0; i < 5; i++) f->tc[i] = TR_TAPS[mode][i];
+    f->fe = hz; f->fs = fs; return;
   } else if (kind == FT_MGF || kind == FT_MGX || kind == FT_JPT) {
     double rr = r > 1 ? 1 : r;
     /* LAW ladder feedback (`Jpt|Mgf L2|L4|B2 res N`): 4 x Res, as a ladder that rings at 4, and nothing at Res 0 (the
@@ -244,7 +273,8 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     /* LAW ladder cutoff (the same takes, with the modes' levels; Jpt and Mgf L4 at nine cutoffs): on the mark at every
      * resonance (a fit without the levels had put it 3.8 % low at rest) */
     fe = hz;
-    if (r >= 1) fe *= pow(2, (r < 1.1 ? c[0] + (c[1] - c[0]) * (r - 1) / 0.1 : c[1] + (c[2] - c[1]) * (r - 1.1) / 0.2) / 1200);
+    if (r >= 1) f->fx = pow(2, (r < 1.1 ? c[0] + (c[1] - c[0]) * (r - 1) / 0.1 : c[1] + (c[2] - c[1]) * (r - 1.1) / 0.2) / 1200);
+    fe *= f->fx;
   } else if (kind == FT_COMB) {
     /* LAW comb (statements 1-5 of the code reading trio-lab `questions/cypher2-q3-answer.md`, held against the lab's 88
      * `comb` takes: overtones to 12 kHz within 0.02 dB, Drive takes 0.06 dB, the ring at 110 % within 0.01 dB and
@@ -264,15 +294,6 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     f->gin = drive * LAW_FAT_IN; return;
   } else { f->gin = 1; f->g = 0; return; }
   f->fe = fe; f->fs = fs;
-  if (fe < 10) fe = 10;
-  if (fe > 0.45 * fs) fe = 0.45 * fs;
-  f->g = tan(TR_PI * fe / fs);
-}
-
-/* the cutoff moved, sample by sample, to m times where it was set (a comb's delay to 1/m of its own) */
-static inline void tr_filt_move(tr_filt *f, double m) {
-  if (f->kind == FT_COMB) { double t = f->cn0 / (m > 1e-3 ? m : 1e-3); f->cn = t < 2 ? 2 : t > TR_COMB_N - 4 ? TR_COMB_N - 4 : t; return; }
-  { double fe = f->fe * m; if (fe < 10) fe = 10; if (fe > 0.45 * f->fs) fe = 0.45 * f->fs; f->g = f->kind == FT_FAT ? tr_fat_g(fe, f->fs) : tan(TR_PI * fe / f->fs); }
 }
 
 static inline double tr_svf1(double *s, double g, double k, double x, int out) {
@@ -282,8 +303,56 @@ static inline double tr_svf1(double *s, double g, double k, double x, int out) {
 }
 
 
-static inline double tr_filt_run(tr_filt *f, double x) {
+/* LAW mg bend (statement 8): each stage's output held to -8..8 and bent, oddly by v + (|v|/1024 - 1/64) v^3 and evenly by
+ * a share of its square, a share of its own for each of the five (the input's, then the four stages'): the even
+ * overtones as the original makes them */
+static const double TR_MG_B[5] = { -0.05, -0.23, -0.33, -0.19, -0.38 };
+static inline double tr_mg_bend(double v, double b) {
+  double s; v = v > 8 ? 8 : v < -8 ? -8 : v;
+  s = v + (fabs(v) / 1024 - 1.0 / 64) * v * v * v;
+  return s + b * s * s / 8;
+}
+/* LAW mg, one frame (statements 5 to 7): the corner and push as a share fr of the rate, c = 1 - e^(-2 pi fr), the stages'
+ * step g a quartic in c; the input halved, through a 20 Hz cut, less k times what comes round times a factor that falls
+ * as the corner rises (to 0.86 at 16.7 kHz); then four stages, each moved by g times 0.74 of what enters it now and 0.26
+ * of what entered it a frame ago, less its own output a frame ago. What comes round is the fourth stage's output a frame
+ * ago, in MgX through a curve of its own. Out twice the mode's mix, Mgf 0.9 of it and MgX 4 times it, no clip after */
+static inline double tr_mg_run(tr_filt *f, double x, double fm) {
+  double fr = (f->hz + fm) / f->fs, u, b, p[5], o = 0;
+  fr = fr < 0 ? 0 : fr > 0.2 ? 0.2 : fr;
+  if (fr != f->mfr) {
+    double c = 1 - exp2(-9.0647202 * fr);
+    f->mfr = fr; f->mc = c;
+    f->mgg = c * (0.99154902 + c * (0.111105 + c * (-0.131474 + 0.393442 * c)));
+    f->mcomp = 1.00175 - c * (0.063535303 + c * (0.0408209 + 0.22 * c));
+  }
+  f->ga += f->dga;
+  u = 0.5 * x * f->ga - f->mm; f->mm += f->mlc * u;
+  if (f->kind == FT_MGF) b = f->mp[4];
+  else { double t = 10 * (f->mp[4] + 0.1); t += t >= 0 ? 1 : -1; b = 0.1 * (0.65 * (t - 1 / (t * t * t)) - 0.1); }
+  u -= b * f->mk * f->mcomp;
+  p[0] = tr_mg_bend(u, TR_MG_B[0]);
+  for (int i = 1; i < 5; i++) {
+    f->my[i] += f->mgg * (0.74 * p[i - 1] + 0.26 * f->mp[i - 1] - f->mp[i]);
+    p[i] = tr_mg_bend(f->my[i], TR_MG_B[i]);
+  }
+  for (int i = 0; i < 5; i++) { o += f->tc[i] * p[i]; f->mp[i] = p[i]; }
+  return 2 * (f->kind == FT_MGF ? 0.9 : 4) * o;
+}
+
+/* one frame of a filter; fm: oscillator 3's push in Hz (statement 3) */
+static inline double tr_filt_run(tr_filt *f, double x, double fm) {
   double *s = f->s;
+  f->hz += f->dhz;
+  if (LAW_MG && (f->kind == FT_MGF || f->kind == FT_MGX)) return tr_mg_run(f, x, fm);
+  if (f->kind == FT_SVF || f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
+    if (!f->gok || f->dhz != 0 || fm != 0) {
+      double e = f->hz + fm;
+      e = f->kind == FT_SVF ? fabs(e) : e < 0 ? 0 : e;
+      if (e > 0.2 * f->fs) e = 0.2 * f->fs;
+      f->g = tan(TR_PI * e * f->fx / f->fs); f->gok = fm == 0;
+    }
+  } else if (f->kind == FT_FAT) { f->fg += f->dfg; f->g = f->fg + fm / f->fs; }
   x *= f->gin;
   if (f->hg > 0) { double v = (x - f->hs) * f->hg / (1 + f->hg), lp = v + f->hs; f->hs = lp + v; x -= lp; }
   if (f->kind == FT_FAT) {
@@ -311,7 +380,7 @@ static inline double tr_filt_run(tr_filt *f, double x) {
     } else if (f->cmd == 3) {
       a = tr_comb_C(4, N); f->co[0] += a * (y - f->co[0]); o = y - f->co[0]; f->co[1] += a * (o - f->co[1]); o -= f->co[1];
     } else o = y;
-    f->cd[w] = (float)tr_comb_P(f->cg * y + tr_comb_P(x)); f->cw = (w + 1) & K;
+    f->cd[w] = (float)tr_comb_P((f->cg + 3 * fm / f->fs) * y + tr_comb_P(x)); f->cw = (w + 1) & K;
     return o / LAW_FAT_IN;
   }
   if (f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
