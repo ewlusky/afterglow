@@ -29,6 +29,10 @@ void solo_cc(solo *s, int ch, int cc, double v);                /* 1 wheel, 2 br
 void solo_macro(solo *s, int i, double v);                      /* 0..4: the five macros, 0..1; a load sets them from the preset */
 double solo_macro_get(const solo *s, int i);
 void solo_render(solo *s, float *left, float *right, int frames);
+/* a host that knows its calls says when one begins and how many frames it will ask for in all (0: not known). The
+ * original's effects work in blocks that never run past a call's end, and count the host's 512-frame buffers from its
+ * start (rack_host_call). A host that just plays need not call it. */
+void solo_host_call(solo *s, long frames);
 /* what the reader made of the last preset, for tools and tests: number of names it did not know */
 int solo_unknown(const solo *s);
 const char *solo_unknown_name(const solo *s, int i);
