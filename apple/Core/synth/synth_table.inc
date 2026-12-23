@@ -24,11 +24,17 @@ enum {
   I_OSC2_WIDTH,
   I_OSC2_LEVEL,
   I_SUB_LEVEL,
-  I_NOISE_LEVEL
+  I_NOISE_LEVEL,
+  I_FILTER1_TYPE,
+  I_FILTER1_CUTOFF,
+  I_FILTER1_RESONANCE,
+  I_FILTER1_DRIVE,
+  I_FILTER1_KEYS
 };
 static const char *const VALUES_PLAY_STRIKE_CURVE[] = { "Soft", "Straight", "Hard", "Fixed" };
 static const char *const VALUES_OSC1_SHAPE[] = { "Sine", "Triangle", "Saw", "Pulse" };
 static const char *const VALUES_OSC2_SHAPE[] = { "Sine", "Triangle", "Saw", "Pulse" };
+static const char *const VALUES_FILTER1_TYPE[] = { "Off", "Low 24", "Low 12", "Band", "High", "Notch" };
 static const synth_param TABLE[SYNTH_PARAMS] = {
   { 1, "master.volume", "Volume", "Master", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 6.0f, -6.0f, 0, 0, "Off" },
   { 2, "master.balance", "Balance", "Master", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -100.0f, 100.0f, 0.0f, 0, 0, 0 },
@@ -52,5 +58,10 @@ static const synth_param TABLE[SYNTH_PARAMS] = {
   { 403, "osc2.width", "Width", "Oscillator 2", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 5.0f, 95.0f, 50.0f, 0, 0, 0 },
   { 404, "osc2.level", "Level", "Oscillator 2", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 0.0f, -60.0f, 0, 0, "Off" },
   { 500, "sub.level", "Level", "Sub", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 0.0f, -60.0f, 0, 0, "Off" },
-  { 550, "noise.level", "Level", "Noise", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 0.0f, -60.0f, 0, 0, "Off" }
+  { 550, "noise.level", "Level", "Noise", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, -60.0f, 0.0f, -60.0f, 0, 0, "Off" },
+  { 600, "filter1.type", "Type", "Filter 1", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 5.0f, 0.0f, 6, VALUES_FILTER1_TYPE, 0 },
+  { 601, "filter1.cutoff", "Cutoff", "Filter 1", "Hz", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 20.0f, 20000.0f, 1000.0f, 0, 0, 0 },
+  { 602, "filter1.resonance", "Resonance", "Filter 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 },
+  { 603, "filter1.drive", "Drive", "Filter 1", "dB", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 36.0f, 0.0f, 0, 0, 0 },
+  { 604, "filter1.keys", "Follows the keys", "Filter 1", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 0.0f, 0, 0, 0 }
 };

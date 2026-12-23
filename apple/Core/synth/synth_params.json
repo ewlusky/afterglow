@@ -7,7 +7,8 @@
     { "key": "osc1", "name": "Oscillator 1", "ids": [300, 399] },
     { "key": "osc2", "name": "Oscillator 2", "ids": [400, 499] },
     { "key": "sub", "name": "Sub", "ids": [500, 549] },
-    { "key": "noise", "name": "Noise", "ids": [550, 599] }
+    { "key": "noise", "name": "Noise", "ids": [550, 599] },
+    { "key": "filter1", "name": "Filter 1", "ids": [600, 699] }
   ],
   "params": [
     { "id": 1, "key": "master.volume", "name": "Volume", "kind": "float", "unit": "dB", "min": -60, "max": 6, "default": -6, "curve": "lin", "min_text": "Off" },
@@ -37,7 +38,13 @@
     { "id": 404, "key": "osc2.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
 
     { "id": 500, "key": "sub.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
-    { "id": 550, "key": "noise.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" }
+    { "id": 550, "key": "noise.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
+
+    { "id": 600, "key": "filter1.type", "name": "Type", "kind": "enum", "values": ["Off", "Low 24", "Low 12", "Band", "High", "Notch"], "default": "Off" },
+    { "id": 601, "key": "filter1.cutoff", "name": "Cutoff", "kind": "float", "unit": "Hz", "min": 20, "max": 20000, "default": 1000, "curve": "exp" },
+    { "id": 602, "key": "filter1.resonance", "name": "Resonance", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 603, "key": "filter1.drive", "name": "Drive", "kind": "float", "unit": "dB", "min": 0, "max": 36, "default": 0, "curve": "lin" },
+    { "id": 604, "key": "filter1.keys", "name": "Follows the keys", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" }
   ],
   "retired": []
 }

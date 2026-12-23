@@ -1,6 +1,7 @@
 # SynthCore's script (test/synthtest.c golden says how to read it): every build plays it to the last bit.
 # A chord of four fingers, bent and pressed; the pedal; a knob, an automation and a choice on the way; sixteen notes and more;
-# every shape, width and level of the oscillators, the sub and the noise.
+# every shape, width and level of the oscillators, the sub and the noise; every type of filter, still and moving, driven and
+# singing, and one type taking over from another with notes held.
 r 100
 m 0 91 3c 50
 m 7 92 40 64
@@ -88,3 +89,52 @@ p 550 -60
 m 100 b0 7b 0
 r 9600
 h f68c9af14d266107
+p 300 2
+p 301 50
+p 400 2
+p 404 -6
+p 600 1
+p 601 700
+p 602 65
+p 604 60
+m 0 91 24 70
+m 10 92 37 60
+m 20 93 43 50
+m 30 94 4b 7f
+m 40 95 5a 40
+m 900 e3 00 58
+a 1200 601 9000 2500
+a 1300 603 36 3000
+r 5000
+h 43db1078a1441967
+p 600 2
+r 700
+a 100 602 100 900
+r 2300
+h b749d896b5b8ed7b
+p 600 3
+r 90
+p 600 4
+a 500 601 80 2000
+m 600 81 24 0
+m 700 91 30 7f
+r 3100
+p 600 5
+a 200 604 0 500
+a 300 603 0 900
+r 2600
+h 979ecabedabcd03b
+p 600 0
+r 1000
+p 404 -60
+p 600 1
+p 602 100
+p 601 440
+p 604 100
+m 0 96 45 7f
+m 5 b0 7b 0
+m 900 96 39 7f
+r 6000
+m 0 b0 7b 0
+r 9600
+h 00d3354f55d3b115
