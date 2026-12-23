@@ -105,6 +105,36 @@ public final class GlowStage {
     }
   }
 
+  /// A track keeps this many loops and plays one of them at a time (the engine's slots).
+  public static let slots = 12
+
+  /// A track's loop slots.
+  public struct Slots: Equatable {
+    /// Each slot's bars, `GlowStage.slots` of them; 0: the slot is empty. (The one the track is at has its bars
+    /// once its first take has closed.)
+    public var bars = [Int](repeating: 0, count: GlowStage.slots)
+    /// The slot the track is at: REC lays into it, and the strip's `loop` is its loop.
+    public var at = 0
+    /// The slot that comes in on the next bar line (`GlowStage.queue`); nil: none waits. (On a track that is being
+    /// laid it waits longer: `Strip.switchWaits`.)
+    public var queued: Int?
+
+    public init() {}
+
+    /// The slot holds a loop.
+    public func filled(_ slot: Int) -> Bool { slot >= 0 && slot < bars.count && bars[slot] > 0 }
+    /// The slot whose loop the track plays; nil: the one it is at is empty.
+    public var playing: Int? { filled(at) ? at : nil }
+    /// Where "Keep that" puts a loop (`GlowStage.keep`): the slot the track is at when that is empty, else the next
+    /// empty one after it, round the twelve; nil: every slot is full.
+    public var free: Int? {
+      guard at >= 0, at < bars.count else { return nil }
+      if !filled(at) { return at }
+      for d in 1..<bars.count where !filled((at + d) % bars.count) { return (at + d) % bars.count }
+      return nil
+    }
+  }
+
   /// A track as the stage shows it.
   public struct Strip: Equatable, Identifiable {
     public var id: Int { track }
@@ -124,13 +154,23 @@ public final class GlowStage {
     /// How loud it is now, 0 ... 1.
     public var peak: Float = 0
     public var loop = Loop()
+    /// Its twelve loops: which one it is at (`loop` is that one), which comes in next, how long each is.
+    public var slots = Slots()
+    /// The queued slot waits for more than the bar line: the track is being laid (or counted in), and its slot comes
+    /// in on the first bar line after that has closed. `Picture.beatsToSwitch` does not count for it.
+    public var switchWaits: Bool {
+      slots.queued != nil && (loop.state == .armed || loop.state == .recording || loop.state == .layering)
+    }
     /// Its grid as a Lightpad shows it: `side` pads a side, `fills[row * side + column]` (row 0 at the bottom, each
     /// 0xRRGGBB) and the note each pad plays.
     public var side = 0
     public var fills: [UInt32] = []
     public var notes: [Int] = []
-    /// The notes of it that sound now.
+    /// The notes of it that sound now, and how loud each is (0 ... 1 and a little more).
     public var sounding: [Int] = []
+    public var loud: [Int: Float] = [:]
+    /// The steps its arp's three layers are at; empty: it does not play.
+    public var arp: [Int] = []
     /// Who sits here; for the fourth track, who has no seat. Each says its battery when it is a block that told.
     public var instruments: [GlowSource] = []
     /// The touch layout its surface on the screen shows (GlowTouch's number: `GlowTouch.name`); -1 until that
@@ -158,10 +198,20 @@ public final class GlowStage {
     public var next: Next?
     /// The first loop's bars: every loop goes round in that many, or 2, 4 or 8 times as many. 0: no loop yet.
     public var firstBars = 0
+    /// Beats until the slots that are queued come in, on the clock's next bar line (4 ... 0); nil: none is queued
+    /// that goes on that line (a track that is being laid keeps its slot until that has closed:
+    /// `Strip.switchWaits`), a count-in runs, or the clock stands (a slot then comes in at once). It moves all the
+    /// time: `Live.beatsToSwitch`.
+    public var beatsToSwitch: Double?
     public var tempo = 100.0
     public var click = 0
     /// What the player last said, for a few seconds.
     public var said = ""
+    /// The same as the player said it (app/ag_play.h SAY_*): the message's number and its argument. 0: nothing new.
+    public var saidCode = 0
+    public var saidArgument = 0
+    /// The hold pedal is down.
+    public var hold = false
 
     public init() {}
 
@@ -171,23 +221,28 @@ public final class GlowStage {
 
     /// What of it moves all the time, for the few views that must follow it.
     public var live: Live {
-      Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, positions: strips.map { $0.loop.position },
-           bars: strips.map { $0.loop.bar }, beat: beat, countIn: countIn, bar: bar, playedLast: playedLast, recordTrack: recordTrack)
+      Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, loud: strips.map { $0.loud }, arps: strips.map { $0.arp }, positions: strips.map { $0.loop.position },
+           bars: strips.map { $0.loop.bar }, beat: beat, countIn: countIn, bar: bar, playedLast: playedLast, recordTrack: recordTrack,
+           beatsToSwitch: beatsToSwitch)
     }
 
     /// The same picture without what moves all the time: it changes when a person or an instrument did something,
     /// so a screen made from it is not made again thirty times a second. (Who played last is left out of it too,
     /// and with it the track one REC button means: with three people playing they change at every note. The bars
-    /// the loops are in are left out as well; `Loop.barsLeft(in:)` takes the live one.)
+    /// the loops are in are left out as well; `Loop.barsLeft(in:)` takes the live one. So are the beats to a switch
+    /// of slots: that one is queued is in each strip's `slots`.)
     public var still: Picture {
       var p = self
       p.beat = 0
       p.countIn = 0
       p.bar = 0
+      p.beatsToSwitch = nil
       p.playedLast = -1
       for i in p.strips.indices {
         p.strips[i].peak = 0
         p.strips[i].sounding = []
+        p.strips[i].loud = [:]
+        p.strips[i].arp = []
         p.strips[i].loop.position = 0
         p.strips[i].loop.bar = 0
       }
@@ -199,6 +254,10 @@ public final class GlowStage {
   public struct Live: Equatable {
     public var peaks: [Float] = []
     public var sounding: [[Int]] = []
+    /// The same notes by how loud they are (Strip.loud).
+    public var loud: [[Int: Float]] = []
+    /// The steps each track's arp is at (Strip.arp).
+    public var arps: [[Int]] = []
     /// How far round each loop is, 0 ..< 1.
     public var positions: [Double] = []
     /// The bar each loop is in (Loop.bar).
@@ -211,11 +270,16 @@ public final class GlowStage {
     public var playedLast = -1
     /// The track one REC button for the whole stage means now (Picture.recordTrack); -1 before the first picture.
     public var recordTrack = -1
+    /// Beats until the slots that are queued come in (Picture.beatsToSwitch); nil: none is, or the clock stands.
+    public var beatsToSwitch: Double?
 
     public init() {}
-    init(peaks: [Float], sounding: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int, recordTrack: Int) {
+    init(peaks: [Float], sounding: [[Int]], loud: [[Int: Float]], arps: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int, recordTrack: Int,
+         beatsToSwitch: Double?) {
       self.peaks = peaks
       self.sounding = sounding
+      self.loud = loud
+      self.arps = arps
       self.positions = positions
       self.bars = bars
       self.beat = beat
@@ -223,6 +287,7 @@ public final class GlowStage {
       self.bar = bar
       self.playedLast = playedLast
       self.recordTrack = recordTrack
+      self.beatsToSwitch = beatsToSwitch
     }
   }
 
@@ -257,9 +322,14 @@ public final class GlowStage {
   private var snap: [Float] = []
   private var saidCount = -1
   private var saidText = ""
+  private var saidNow = (code: 0, argument: 0)
   private var saidAt = Date.distantPast
-  /// The track being laid, as the newest picture had it.
+  /// The track being laid and every track's slots, as the newest picture had them. Between two pictures the stage
+  /// also notes in `slotsNow` what it has asked of the queued slots itself, so that an ask that follows another
+  /// before the next picture is taken (a tap after a tap, a screen's "clear everything" that then sends each track
+  /// to its first slot) is read as what it is. The next picture says how it really is.
   private var laying = -1
+  private var slotsNow = [Slots](repeating: Slots(), count: GlowStage.tracks)
   /// The seats' surfaces on the screen as touch layouts, each made when it is first asked for.
   private var glass = [GlowTouch?](repeating: nil, count: Seat.allCases.count)
 
@@ -277,6 +347,9 @@ public final class GlowStage {
   /// The player's events (app/ag_play.h PE_*).
   private enum Event {
     static let trackOff = 7, record = 10, undo = 11, clear = 12, clearAll = 13, transport = 14
+    /// (the loop slots: a track's slot in on the next bar line, one slot on every track, "Keep that", a slot's
+    /// loop gone)
+    static let queue = 24, queueSet = 25, keep = 26, clearSlot = 27
   }
 
   /// `keep`: where the seats, the mixer and the sounds are kept between launches; nil keeps nothing.
@@ -513,13 +586,63 @@ public final class GlowStage {
     return t
   }
 
-  /// The layer being laid is called off, or the last one taken off.
+  /// What was laid last on the track is taken back: the layer being laid is called off, else the last layer goes,
+  /// or, right after "Keep that", what was kept (its touches can then be kept again).
   public func undo(track: Int) { engine.post(.screen, Event.undo, track, 0) }
-  /// A track's loop goes.
+  /// The loop a track plays goes: the one in the slot it is at. Its other slots stay as they are.
   public func clear(track: Int) { engine.post(.screen, Event.clear, track, 0) }
-  public func clearAll() { engine.post(.screen, Event.clearAll, 0, 0) }
+  /// One of a track's loops goes, wherever it is: the one in the slot the track is at (as `clear(track:)`), or one
+  /// that waits in another slot, which the track need not go to first. A switch that was queued to it is called off.
+  public func clear(track: Int, slot: Int) {
+    guard track >= 0, track < GlowStage.tracks, slot >= 0, slot < GlowStage.slots else { return }
+    engine.post(.screen, Event.clearSlot, track, slot)
+    if slotsNow[track].queued == slot && slotsNow[track].filled(slot) { slotsNow[track].queued = nil }
+  }
+  /// Every loop goes, in every slot of every track.
+  public func clearAll() {
+    engine.post(.screen, Event.clearAll, 0, 0)
+    for t in slotsNow.indices { slotsNow[t].queued = nil }     // (every switch that waited goes with the loops)
+  }
   /// The loops play from the top, or stop.
   public func transport(play: Bool) { engine.post(.screen, Event.transport, play ? 1 : 0, 0) }
+
+  /// One of a track's twelve loops comes in on the clock's next bar line, from its own first bar, and the one that
+  /// played waits in its slot as it is; with the clock standing it comes in at once (and what is queued when the
+  /// loops are stopped comes in then). An empty slot makes the track quiet there, ready for REC. The slot the track
+  /// is at, or the queued one asked for again, calls the switch off. A track that is being laid keeps its slot
+  /// until that has closed, and goes on the first bar line after it (`Strip.switchWaits`).
+  public func queue(track: Int, slot: Int) {
+    guard track >= 0, track < GlowStage.tracks, slot >= 0, slot < GlowStage.slots else { return }
+    let again = slotsNow[track].queued == slot
+    engine.post(.screen, Event.queue, track, again ? 255 : slot)
+    slotsNow[track].queued = again || slot == slotsNow[track].at ? nil : slot
+  }
+
+  /// The same slot on every track that has a loop in it, on one bar line: a set of loops, a part of a song. A track
+  /// whose slot of that number is empty plays on with what it has; one that is there already stays, and a switch
+  /// that waited on it is called off.
+  public func queueSet(_ slot: Int) {
+    guard slot >= 0, slot < GlowStage.slots else { return }
+    engine.post(.screen, Event.queueSet, slot, 0)
+    for t in slotsNow.indices where slotsNow[t].filled(slot) { slotsNow[t].queued = slot == slotsNow[t].at ? nil : slot }
+  }
+
+  /// "Keep that": the phrase just played on the track becomes a loop, though REC was never pressed. The phrase is
+  /// what was played since the track's last rest of a bar or more, never what was kept or laid by REC before. It
+  /// starts on the bar line before its first touch (the clock standing: that touch is beat one) and goes round in
+  /// as many bars as it takes, or as asked: 1, 2, 4 or 8, and with loops already the first loop's bars or 2, 4 or
+  /// 8 times as many; a longer one keeps its last bars. It goes into the slot the track is at when that is empty,
+  /// and plays on at once, in time (the clock starts if it stood); else into the next empty slot, where it waits
+  /// (`queue`). `undo` takes it back. A track that is being laid keeps nothing: REC has what is played on it.
+  /// The slot it goes to, as the newest picture has the slots (`Slots.free`); nil: every slot is full, or the track
+  /// is being laid. The engine says what came of it (`Picture.said`): kept in which slot and how many bars, every
+  /// slot full, or nothing played.
+  @discardableResult
+  public func keep(track: Int, bars: Int? = nil) -> Int? {
+    guard track >= 0, track < GlowStage.tracks else { return nil }
+    engine.post(.screen, Event.keep, track, max(0, min(64, bars ?? 0)))   // (at most eight times a first loop of eight)
+    return laying == track ? nil : slotsNow[track].free
+  }
   public func setTempo(_ beats: Double) { engine.set(GS_TEMPO, 0, Float(max(40, min(240, beats)))) }
   /// When the loops' click sounds (GS_CLICK: recording, always, the count-in only, off).
   public func setClick(_ mode: Int) { engine.set(GS_CLICK, 0, Float(mode)) }
@@ -571,8 +694,13 @@ public final class GlowStage {
       for v in 0..<voices {
         let at = 16 + v * 8
         let t = Int(snap[at]), note = Int(snap[at + 1])
-        if t >= 0 && t < n && note >= 0 && snap[at + 5] > 0.01 && !strips[t].sounding.contains(note) { strips[t].sounding.append(note) }
+        guard t >= 0 && t < n && note >= 0 && snap[at + 5] > 0.01 else { continue }
+        if !strips[t].sounding.contains(note) { strips[t].sounding.append(note) }
+        strips[t].loud[note] = max(strips[t].loud[note] ?? 0, snap[at + 5])
       }
+      let arps = Int(snap[12])
+      for t in 0..<n where arps >> t & 1 != 0 && voices >= n * 3 { strips[t].arp = (0..<3).map { Int(snap[16 + (t * 3 + $0) * 8 + 6]) } }
+      p.hold = snap[4] != 0
       o += effects * 2 + 3 + 5
       for t in 0..<n { strips[t].peak = max(0, min(1, snap[o + t])) }
       p.playing = snap[o + 9] != 0
@@ -586,6 +714,7 @@ public final class GlowStage {
       if count != saidCount {
         if saidCount >= 0 {
           saidText = GlowStage.said(code, argument)
+          saidNow = (code, argument)
           saidAt = Date()
         }
         saidCount = count
@@ -603,10 +732,21 @@ public final class GlowStage {
         strips[t].loop = loop
       }
       laying = p.recording
-      // The loop slots' numbers, past that tail (glue.c, native: fourteen a track, then four): of the last three,
-      // the first loop's bars, the bars the take being laid would close on, and the track REC was handed to.
-      let past = 16 + voices * 8 + effects * 2 + 52 + n * 14
+      // The loop slots' numbers, past that tail (glue.c, native). Fourteen a track: the slot it is at, the one
+      // queued (-1: none) and each slot's bars. Then four: the beats to the switch (-1: none waits), the first
+      // loop's bars, the bars the take being laid would close on, and the track REC was handed to.
+      let each = 2 + GlowStage.slots
+      let past = 16 + voices * 8 + effects * 2 + 52 + n * each
       if snap.count >= past + 4 {
+        for t in 0..<n {
+          let at = past - (n - t) * each
+          let queued = Int(snap[at + 1])
+          strips[t].slots.at = max(0, min(GlowStage.slots - 1, Int(snap[at])))
+          strips[t].slots.queued = queued >= 0 && queued < GlowStage.slots ? queued : nil
+          strips[t].slots.bars = (0..<GlowStage.slots).map { max(0, Int(snap[at + 2 + $0])) }
+        }
+        // (the engine counts no beats for a slot queued on the track being laid: it does not go on that line)
+        p.beatsToSwitch = snap[past] >= 0 ? Double(snap[past]) : nil
         let first = Int(snap[past + 1]), take = Int(snap[past + 2]), to = Int(snap[past + 3])
         p.firstBars = first
         if p.recording >= 0 && p.recording < n {
@@ -619,11 +759,18 @@ public final class GlowStage {
             p.next = Next(closing: p.recording, asked: to, was: was)
           }
         }
+      } else {                                         // (an engine with one loop a track: it is the first slot's)
+        for t in 0..<n { strips[t].slots.bars[0] = strips[t].loop.bars }
       }
+      slotsNow = strips.map { $0.slots }
     }
     for t in 0..<n { strips[t].sounding.sort() }
     p.strips = strips
-    p.said = Date().timeIntervalSince(saidAt) < 3.5 ? saidText : ""
+    if Date().timeIntervalSince(saidAt) < 3.5 {
+      p.said = saidText
+      p.saidCode = saidNow.code
+      p.saidArgument = saidNow.argument
+    }
     return p
   }
 

@@ -1,0 +1,142 @@
+// AFTERGLOW for the iPhone – the screens posed for a picture (.github/workflows/screens.yml): the app plays itself for a
+// few seconds, so that loops, rings and lit pads are seen as they are. Not in a release build.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+#if DEBUG
+import Foundation
+
+enum Shots {
+  /// What the app was asked to open in (AFTERGLOW_SHOT). Model.swift's own states are not here.
+  static var asked: String? { ProcessInfo.processInfo.environment["AFTERGLOW_SHOT"] }
+
+  /// `song` and `touch` open those pages. `band` lays three loops and plays over them; `loops` shows them on their
+  /// page, `rows` with more of them under those, one always on its way; `chords`, `arp` and `effects` are those pages over
+  /// the same three loops, with a finger down; `take` is in the middle of laying the third.
+  static func pose(_ app: Afterglow, _ desk: Desk, song: @escaping () -> Void, touch: @escaping () -> Void) {
+    guard let what = asked else { return }
+    switch what {
+    case "song": after(0.6, song)
+    case "touch":
+      pick(app, 0, "BRASS SWELL")
+      after(0.6, touch)
+      after(4.9) { desk.play(.press) }
+    case "band", "loops", "rows", "take", "chords", "arp", "effects":
+      band(app, desk, what)
+    default: break
+    }
+  }
+
+  private static func after(_ s: Double, _ what: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: what) }
+
+  /// As soon as that is so.
+  private static func once(_ so: @escaping () -> Bool, _ what: @escaping () -> Void) {
+    if so() { what() } else { after(0.02) { once(so, what) } }
+  }
+
+  private static func pick(_ app: Afterglow, _ t: Int, _ name: String) {
+    if let s = app.builtIns.first(where: { $0.name == name }) { app.choose(builtIn: s.id, track: t) }
+  }
+
+  /// A bar is a second and a half: each loop is two of them, and starts at once (no clicks, no count-in).
+  private static func band(_ app: Afterglow, _ desk: Desk, _ what: String) {
+    app.setTempo(160)
+    app.setClick(3)
+    for (t, name) in ["DUST KIT", "AFTERGLOW", "REESE", "STRINGS"].enumerated() { pick(app, t, name) }
+    let sixteenth = 60.0 / 160 / 4
+    // (sixteenth, pad or note, how long, how hard)
+    let kit: [(Int, Int, Int, Int)] = (0..<32).flatMap { i -> [(Int, Int, Int, Int)] in
+      var n: [(Int, Int, Int, Int)] = []
+      if [0, 6, 8, 16, 22, 26].contains(i) { n.append((i, 36, 1, 112)) }
+      if i % 8 == 4 { n.append((i, 38, 1, 104)) }
+      if i % 2 == 0 { n.append((i, 42, 1, i % 4 == 0 ? 90 : 58)) }
+      return n
+    }
+    let keys = [(0, 60, 6, 92), (0, 63, 6, 80), (0, 67, 6, 80), (8, 58, 6, 84), (8, 62, 6, 78), (8, 65, 6, 78),
+                (16, 56, 6, 92), (16, 60, 6, 80), (16, 63, 6, 80), (26, 67, 3, 90), (29, 70, 3, 86)]
+    let bass = [(0, 36, 5, 100), (6, 36, 2, 80), (8, 34, 7, 96), (16, 32, 7, 100), (24, 34, 4, 90), (28, 35, 3, 86)]
+    /// Notes from now on; their channels are fingers of their own.
+    func play(_ notes: [(Int, Int, Int, Int)]) {
+      for (k, n) in notes.enumerated() {
+        let ch = 1 + k % 14, on = 0.03 + Double(n.0) * sixteenth
+        after(on) {
+          app.screen(0xE0 | ch, 0, 64)
+          app.screen(0xB0 | ch, 74, 64)
+          app.screen(0x90 | ch, n.1, n.3)
+          app.screen(0xD0 | ch, 70, 0)
+        }
+        after(on + Double(n.2) * sixteenth * 0.9) { app.screen(0x80 | ch, n.1, 64) }
+      }
+    }
+    func press(_ t: Int) {
+      app.rec(true, track: t)
+      app.rec(false)
+    }
+    // (each step waits for the engine to say that the one before is done: a simulator is not always in time)
+    func lay(_ t: Int, _ notes: [(Int, Int, Int, Int)], then: @escaping () -> Void) {
+      app.select(t)
+      press(t)
+      once({ app.transport.loops[t].state == .rec }) {
+        play(notes)
+        once({ app.transport.bar >= 2 }) {
+          after(0.7) { press(t) }
+          once({ app.transport.loops[t].state == .play }, then)
+        }
+      }
+    }
+    after(0.8) {
+      lay(0, kit) {
+        lay(1, keys) {
+          if what == "take" {
+            app.select(2)
+            press(2)
+            once({ app.transport.loops[2].state == .rec }) { play(bass) }
+          } else { lay(2, bass, then: done) }
+        }
+      }
+    }
+    func done() {
+      switch what {
+      case "loops": app.showMixer = true
+      case "rows":
+        // (two more, kept of what is played over the three, a step at a time, and then always one on its way)
+        app.showMixer = true
+        func more(_ rest: [(Int, [(Int, Int, Int, Int)])]) {
+          guard let one = rest.first else { return round() }
+          app.select(one.0)
+          after(0.3) { play(one.1) }
+          after(2.1) {
+            app.keep(one.0)
+            let last = Date() + 2
+            once({ app.live.snap.sets[one.0].bars[1] > 0 || Date() > last }) { more(Array(rest.dropFirst())) }
+          }
+        }
+        /// (the engine's next picture has what was asked for: only then is there something to wait for)
+        func round() {
+          guard app.live.snap.sets[1].bars[1] > 0 else { return }
+          desk.bring(1, app.live.snap.slot[1] == 0 ? 1 : 0)
+          after(0.3) { once({ !app.live.snap.queued.contains { $0 >= 0 } }, round) }
+        }
+        more([(1, [(0, 67, 5, 90), (6, 65, 3, 84), (10, 63, 6, 88)]), (2, [(0, 44, 7, 100), (8, 43, 7, 96)])])
+      case "chords":
+        app.select(3)
+        app.toggleChords()
+        desk.page = .chords
+        after(0.8) { if let s = desk.wheel(app).spots.first(where: { $0.fits && !$0.home && $0.kind == .major }) { desk.chord(s, on: true) } }
+      case "arp":
+        app.select(3)
+        app.toggleArp()
+        desk.page = .arp
+        after(0.8) { desk.ring(on: true) }
+      case "effects":
+        app.select(1)
+        desk.page = .effects
+        desk.leave(card: 3, on: true)
+        after(0.8) { desk.touch(card: desk.card, (x: 0.22, y: 0.74)) }
+      default:
+        app.select(1)
+        desk.show()
+      }
+    }
+  }
+}
+#endif

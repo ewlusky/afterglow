@@ -1,0 +1,547 @@
+// ATELIER's screens without a screen: where everything stands in a window of any size, the line that says what to do, the
+// settings that are kept, and that a layout drawn is the layout played. Nothing of Apple's here: it runs on Linux
+// (linux.sh), where ATELIER's plain files are compiled as a module of their own.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import Foundation
+import XCTest
+import GlowCore
+import GlowKit
+@testable import Atelier
+
+final class DeskTests: XCTestCase {
+  // MARK: where everything stands
+
+  /// Every iPad's screen less its bars, both ways up, and the windows beside another app.
+  private static let windows: [(Double, Double)] = [
+    (1133, 700), (1024, 724), (1080, 766), (1180, 776), (1194, 790), (1210, 790), (1366, 980), (1376, 988),
+    (744, 1089), (768, 980), (810, 1036), (820, 1136), (834, 1150), (1024, 1322), (1032, 1332),
+    (678, 980), (981, 980), (694, 790), (590, 776), (639, 980)
+  ]
+
+  func testEverythingFitsInEveryWindow() {
+    for (w, h) in DeskTests.windows {
+      for touched in [true, false] {
+        let l = StageLayout(width: w, height: h, touched: touched), at = "\(Int(w))x\(Int(h)) \(touched)"
+        let fixed = StageLayout.header + (l.lineBelow ? 44 : 0) + StageLayout.foot + StageLayout.names
+        if l.wide {
+          XCTAssertEqual(2 * l.margin + 2 * l.pad + 2 * StageLayout.gap + l.keysWidth, w, accuracy: 0.01, at)
+          XCTAssertLessThanOrEqual(fixed + StageLayout.label + l.pad + l.art, h, at)
+          XCTAssertGreaterThan(l.keysWidth, l.pad * 1.2, "the keys are the widest \(at)")
+        } else {
+          XCTAssertLessThanOrEqual(2 * l.margin + 2 * l.pad + StageLayout.gap, w, at)
+          XCTAssertLessThanOrEqual(fixed + 2 * StageLayout.label + l.pad + l.keysHeight + l.art, h, at)
+        }
+        XCTAssertGreaterThan(l.art, 89, "the players have a floor \(at)")
+        // (four pads a side on the glass, each as large as a finger)
+        if touched { XCTAssertGreaterThanOrEqual(l.pad / 5, 44, "a finger's pads \(at)") }
+        let whites = Keys.whites(width: l.keysWidth)
+        XCTAssertGreaterThanOrEqual(whites, 8, at)
+        XCTAssertGreaterThanOrEqual(l.keysWidth / Double(whites), 44, "a finger's keys \(at)")
+      }
+    }
+  }
+
+  // MARK: the line
+
+  private func stage() throws -> StageGuide.Moment {
+    var m = StageGuide.Moment()
+    let engine = try XCTUnwrap(GlowEngine())
+    m.names = ["Glass Harp", "Night Keys", "Low Tide", "Paper Kit"]
+    m.picture = GlowStage(engine: engine, keep: nil).picture()
+    m.picture.playing = true
+    m.live = m.picture.live
+    m.key = "A minor"
+    return m
+  }
+
+  func testTheLineSaysWhatHappens() throws {
+    var m = try stage()
+    XCTAssertEqual(StageGuide.line(m).small, "Play any of them. Tap a name to change its sound.")
+    m.live.playedLast = 0
+    XCTAssertEqual(StageGuide.line(m).small, "Tap Record and play: it becomes a loop.")
+
+    m.picture.recording = 0
+    m.picture.strips[0].loop.state = .armed
+    m.live.countIn = 3
+    XCTAssertEqual(StageGuide.line(m).big, "Recording Glass Harp in 3")
+    m.live.countIn = 0
+    XCTAssertEqual(StageGuide.line(m).big, "Get ready")
+
+    m.picture.strips[0].loop.state = .recording
+    m.live.bars = [2, 0, 0, 0]
+    XCTAssertEqual(StageGuide.line(m).big, "Recording Glass Harp, bar 2")
+    XCTAssertEqual(StageGuide.line(m).tone, .records)
+    m.picture.strips[0].loop.closesAt = 4
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops by itself in 3 bars")
+    XCTAssertEqual(StageGuide.line(m).small, "Keep playing: it will be 4 bars long.")
+    XCTAssertEqual(StageGuide.state(0, m, chords: false, arp: false), "Recording, 3 bars left")
+    m.live.bars[0] = 4
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops by itself after this bar")
+
+    m.picture.strips[0].loop.state = .layering
+    m.picture.strips[0].loop.layers = 1
+    XCTAssertEqual(StageGuide.line(m).big, "Adding layer 2 to Glass Harp")
+  }
+
+  /// Record for a second player while the first is recorded: the line says when the first closes and who is next.
+  func testWhoRecordsNextIsTold() throws {
+    var m = try stage()
+    m.picture.recording = 0
+    m.picture.strips[0].loop.state = .recording
+    m.picture.strips[0].loop.closesAt = 4
+    m.live.bars = [2, 0, 0, 0]
+    m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .recording)
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops by itself in 3 bars")
+    XCTAssertEqual(StageGuide.line(m).small, "Then Night Keys records by itself.")
+    m.live.bars = [4, 0, 0, 0]
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops by itself after this bar")
+    m.picture.strips[0].loop.state = .layering
+    m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .layering)
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp’s layer ends after this bar")
+    // (called off: the first is recorded as before)
+    m.picture.next = nil
+    XCTAssertTrue(StageGuide.line(m).big?.hasPrefix("Adding layer") ?? false)
+  }
+
+  // MARK: the loops
+
+  func testNothingInTheFootStandsOnAnotherThing() {
+    for (w, h) in DeskTests.windows {
+      let l = StageLayout(width: w, height: h, touched: true), inside = w - 2 * l.margin, at = "\(Int(w))x\(Int(h))"
+      XCTAssertGreaterThanOrEqual(l.footSide, 44, at)
+      if w < 700 {
+        XCTAssertLessThanOrEqual(l.footWords + l.footButtons, inside, at)
+        continue
+      }
+      let beside = (inside - l.footButtons) / 2
+      XCTAssertLessThanOrEqual(l.footWords, beside - 10, "the bars \(at)")
+      if let mix = l.footMix {
+        XCTAssertLessThanOrEqual(mix.fader + (mix.named ? StageLayout.mixName : StageLayout.mixSign), beside - 19, "the whole mix \(at)")
+        XCTAssertGreaterThanOrEqual(mix.fader, 110, at)
+      }
+    }
+    XCTAssertEqual(StageLayout(width: 1133, height: 700, touched: true).footMix?.named, true, "an iPad mini has room for the name")
+  }
+
+  func testTheLoopsPageFitsInEveryWindow() {
+    for (w, h) in DeskTests.windows {
+      let page = StageLayout(width: w, height: h, touched: true), width = w - 2 * page.margin
+      let height = h - StageLayout.header - (page.lineBelow ? 44 : 0) - StageLayout.foot - 8
+      for parts in 1...Parts.most {
+        let l = LoopsLayout(width: width, height: height, parts: parts), at = "\(Int(w))x\(Int(h)), \(parts) parts"
+        XCTAssertEqual(l.main + l.shown + l.side + 2 * LoopsLayout.between, width, accuracy: 0.01, at)
+        XCTAssertLessThanOrEqual(l.rows + LoopsLayout.over + LoopsLayout.foot, height + 0.01, at)
+        XCTAssertGreaterThanOrEqual(l.row, 44, at)
+        XCTAssertGreaterThanOrEqual(l.tile, 44, at)
+        XCTAssertGreaterThan(l.main - LoopsLayout.faces, 130, "the loop that plays can be read \(at)")
+        XCTAssertGreaterThanOrEqual(l.shown, min(l.whole, 2 * (l.tile + LoopsLayout.column)), at)
+        if l.shown < l.whole {
+          let cut = l.shown.truncatingRemainder(dividingBy: l.tile + LoopsLayout.column)
+          XCTAssertTrue(cut > 10 && cut < l.tile - 5, "a column is cut in its middle, \(at): \(cut)")
+        }
+      }
+    }
+  }
+
+  func testTheLineBeforeOtherLoopsComeIn() throws {
+    var m = try stage()
+    m.page = .loops
+    XCTAssertEqual(StageGuide.line(m).small, "Tap a row to record it, or to add a layer.")
+    for t in 0..<2 {
+      m.picture.strips[t].slots.bars[0] = 2
+      m.picture.strips[t].slots.bars[1] = 4
+      m.picture.strips[t].loop.state = .playing
+      m.picture.strips[t].loop.bars = 2
+    }
+    XCTAssertTrue(StageGuide.line(m).small.contains("whole part"))
+    XCTAssertLessThan(StageGuide.line(m).small.count, 62)
+    // one of them
+    m.picture.strips[1].slots.queued = 1
+    m.live.beatsToSwitch = 2.3
+    XCTAssertEqual(StageGuide.line(m).big, "Loop 2 in 3")
+    XCTAssertTrue(StageGuide.line(m).small.contains("Night Keys"))
+    // a part of the song
+    m.picture.strips[0].slots.queued = 1
+    XCTAssertEqual(StageGuide.line(m).big, "Part 2 in 3")
+    m.picture.strips[0].slots.queued = 3
+    XCTAssertEqual(StageGuide.line(m).big, "New loops in 3")
+    // a new one at an empty place
+    m.picture.strips[1].slots.queued = nil
+    m.lays = 0
+    XCTAssertEqual(StageGuide.line(m).big, "Recording Glass Harp in 3")
+    // (the one being recorded is news, not what waits behind it)
+    m.picture.recording = 0
+    m.picture.strips[0].loop.state = .layering
+    XCTAssertTrue(StageGuide.line(m).big?.hasPrefix("Adding layer") ?? false)
+    XCTAssertEqual(Parts.beats(m.picture.sets, toGo: 2.3), 0)
+  }
+
+  /// The whole of it on the real engine: a tap on an empty place, and the new loop is recorded there on the bar line with no
+  /// second tap; the first one waits with its notes and comes back with them; what was only played is kept beside them.
+  func testANewLoopAtAnEmptyPlace() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil), band = Band()
+    var p = stage.picture(), clock = 1.0, made: [Int] = []
+    stage.setTempo(240)                                  // (a bar a second)
+    stage.setClick(3)                                    // (a recording starts at once)
+    band.sets = { p.sets }
+    band.now = { p.strips.map { s in
+      var n = FaceLife.Now()
+      n.amps = p.live.loud[s.track]
+      n.peak = Double(p.live.peaks[s.track])
+      n.loop = FaceLife.Loop(state: s.loop.state.face, bars: s.loop.bars, place: p.live.positions[s.track], laid: Double(p.live.bars[s.track]), target: s.loop.closesAt)
+      n.running = p.playing
+      return n
+    } }
+    band.lay = { stage.record(track: $0) }
+    band.closed = { made.append($0) }
+    /// Thirty pictures a second, as a screen has them.
+    var l = [Float](repeating: 0, count: 1600), r = l
+    func go(_ seconds: Double) {
+      for _ in 0..<Int((seconds * 30).rounded()) {
+        engine.pump()
+        glow_render(engine.raw, &l, &r, 1600, 0)
+        p = stage.picture()
+        clock += 1.0 / 30
+        band.step(clock)
+      }
+    }
+    func play(_ note: Int) {
+      stage.touch(.keys, finger: 0, note: note, on: true)
+      go(0.3)
+      stage.touch(.keys, finger: 0, note: note, on: false)
+    }
+    go(0.1)
+    let low = p.strips[1].notes[3], high = p.strips[1].notes[10]
+    stage.record(track: 1)
+    play(low)
+    go(0.5)
+    stage.record(track: 1)
+    go(2.4)
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(made, [1])
+    XCTAssertTrue(band.faces[1].ear.ring.contains { $0.notes[low] != nil })
+    XCTAssertEqual(Parts.place(p.sets, 1, 1), .free(first: true))
+
+    // the plus beside it
+    band.shelf.lay(1, 1)
+    stage.queue(track: 1, slot: 1)
+    var waited = 0
+    while p.recording != 1, waited < 60 {
+      go(1.0 / 30)
+      waited += 1
+      if p.recording != 1, p.strips[1].slots.queued == 1 { XCTAssertEqual(Parts.place(p.sets, 1, 1), .comes(lays: true)) }
+    }
+    XCTAssertLessThan(waited, 36, "a bar is thirty pictures")
+    XCTAssertEqual(p.strips[1].slots.at, 1)
+    XCTAssertEqual(p.strips[1].loop.state, .recording, "with no second tap")
+    XCTAssertEqual(Parts.place(p.sets, 1, 0), .waits)
+    XCTAssertTrue(band.shelf.drawn[1][0]?.contains { $0.notes[low] != nil } ?? false, "it waits with its notes")
+    play(high)
+    go(0.4)
+    stage.record(track: 1)
+    go(2.4)
+    XCTAssertEqual(p.strips[1].slots.playing, 1)
+    XCTAssertTrue(band.faces[1].ear.ring.contains { $0.notes[high] != nil })
+    XCTAssertFalse(band.faces[1].ear.ring.contains { $0.notes[low] != nil })
+
+    // the first part again, by its number
+    stage.queueSet(0)
+    go(1.2)
+    XCTAssertEqual(p.strips[1].slots.playing, 0)
+    XCTAssertTrue(Parts.plays(p.sets, 0))
+    XCTAssertTrue(band.faces[1].ear.ring.contains { $0.notes[low] != nil }, "it came back as it was heard")
+    XCTAssertTrue(band.shelf.drawn[1][1]?.contains { $0.notes[high] != nil } ?? false)
+
+    // played, not recorded: it is kept in the next place
+    play(high + 2)
+    XCTAssertEqual(stage.keep(track: 1), 2)
+    go(0.1)
+    XCTAssertEqual(p.saidCode, 23)
+    XCTAssertEqual(p.saidArgument & 3, 1)
+    XCTAssertEqual(Parts.place(p.sets, 1, 2), .waits)
+    XCTAssertEqual(Parts.rows(p.sets), 4)
+    // and Undo, for the player who was kept, lets it go
+    stage.undo(track: 1)
+    go(0.1)
+    XCTAssertEqual(Parts.place(p.sets, 1, 2), .free(first: true))
+    XCTAssertEqual(p.strips[1].loop.layers, 1, "the loop that plays stays")
+  }
+
+  /// Whatever the state, there is something to read, and it has room: about 60 letters fit beside the tabs of the smallest
+  /// iPad on its side.
+  func testEveryPageAndPanelHasItsLine() throws {
+    let panels: [StagePanel?] = [nil, .sounds, .layouts(.left), .layouts(.right), .song, .instruments]
+    for page in StagePage.allCases {
+      for panel in panels {
+        for front in 0..<4 {
+          var m = try stage()
+          m.page = page
+          m.panel = panel
+          m.front = front
+          let l = StageGuide.line(m)
+          XCTAssertFalse((l.big ?? "").isEmpty && l.small.isEmpty)
+          XCTAssertLessThan(l.small.count, 62, l.small)
+          XCTAssertLessThan((l.big ?? "").count, 48)
+        }
+      }
+    }
+    for code in 0..<30 {
+      for arg in [0, 1, 0x12, 0x33] {
+        var m = try stage()
+        m.picture.saidCode = code
+        m.picture.saidArgument = arg
+        let l = StageGuide.line(m)
+        XCTAssertFalse((l.big ?? "").isEmpty && l.small.isEmpty, "message \(code)")
+      }
+    }
+  }
+
+  func testWhatAPlayerDoes() throws {
+    var m = try stage()
+    XCTAssertEqual(StageGuide.state(1, m, chords: false, arp: false), "No loop")
+    XCTAssertEqual(StageGuide.state(1, m, chords: true, arp: true), "Chords and arp on")
+    m.picture.strips[1].loop.state = .playing
+    m.picture.strips[1].loop.bars = 4
+    m.live.bars = [0, 3, 0, 0]
+    XCTAssertEqual(StageGuide.state(1, m, chords: true, arp: false), "Bar 3 of 4")
+    m.picture.strips[1].muted = true
+    XCTAssertEqual(StageGuide.state(1, m, chords: false, arp: false), "Muted")
+    m.away = [2]
+    m.loading = "Low Tide"
+    XCTAssertEqual(StageGuide.state(2, m, chords: false, arp: false), "On its way")
+    XCTAssertEqual(StageGuide.line(m).small, "Low Tide is on its way.")
+    m.single = [3]
+    XCTAssertEqual(StageGuide.state(3, m, chords: true, arp: false), "No loop", "no chord comes out of one note at a time")
+  }
+
+  // MARK: the wheel
+
+  /// Every place of the wheel is somebody's, and a finger in the middle of a chord plays that chord.
+  func testAFingerPlaysTheChordUnderIt() {
+    let wheel = ChordWheel(key: 9, scale: [0, 2, 3, 5, 7, 8, 10])
+    for s in wheel.spots {
+      XCTAssertEqual(wheel.near(s.x, s.y), s.id)
+      XCTAssertEqual(wheel.near(s.x + s.radius * 0.5, s.y - s.radius * 0.5), s.id, "off the middle of \(s.id)")
+    }
+    XCTAssertNil(wheel.near(0, 0), "the middle of the wheel is nobody's")
+  }
+
+  /// The notes that sound on a track, as pitch classes.
+  private func tones(_ snap: [Float], track: Int) -> Set<Int> {
+    var out: Set<Int> = []
+    for v in 0..<16 where snap.count > 16 + v * 8 + 5 && Int(snap[16 + v * 8]) == track && snap[16 + v * 8 + 5] > 0 { out.insert(Int(snap[16 + v * 8 + 2].rounded()) % 12) }
+    return out
+  }
+
+  /// Whatever the key, the scale and the player's own chords are: what the wheel says is what is heard; and what may go
+  /// into a loop is what the loop will play again, by the player's chords alone.
+  func testTheWheelPlaysWhatItSays() throws {
+    var open = 0, shut = 0
+    for (key, scale) in [(0, 0), (9, 1), (7, 9), (4, 14), (11, 18)] {
+      for (type, shape, chords) in [(0, 1, true), (0, 0, true), (1, 1, true), (2, 1, false)] {
+        let engine = try XCTUnwrap(GlowEngine()), t = 1
+        engine.set(GS_KEY, 0, Float(key))
+        engine.set(GS_SCALE, 0, Float(scale))
+        engine.set(GS_CH_ON, t, chords ? 1 : 0)
+        engine.set(GS_CH_TYPE, t, Float(type))
+        engine.set(GS_CH_CPLX, t, Float(shape))
+        engine.source(GlowStage.surface(.keys), track: t)
+        // (a sound that is over soon)
+        engine.set(GS_SOUND, t, Float(try XCTUnwrap((0..<engine.builtinCount).first { engine.soundName($0) == "CHIP PLUCK" })))
+        _ = render(engine)
+        var d = Dials(reading: engine).tracks[t]
+        XCTAssertEqual(d.type, type)
+        let wheel = ChordWheel(key: key, scale: NoteLook(engine: engine, track: t).scale)
+        for s in wheel.spots {
+          for laying in [false, true] {
+            d = Dials(reading: engine).tracks[t]
+            let way = ChordWay.of(s.kind, root: s.root, track: t, d, laying: laying, engine), at = "\(key) \(scale) \(type) \(shape) \(chords): \(s.root) \(s.kind) \(way)"
+            let note = ChordWheel.note(s.root, from: 48)
+            var notes = [note]
+            if way == .cannot {
+              shut += 1
+              XCTAssertTrue(laying && chords, at)
+              continue
+            }
+            if laying { open += 1 }
+            if way == .notes { notes = s.kind.notes.map { note + $0 } }
+            if laying && chords { XCTAssertEqual(way, .own, at) }
+            if way == .own && !laying { engine.set(GS_CH_ON, t, 1) }
+            if case .set(let k, let size) = way {
+              engine.set(GS_CH_ON, t, 1)
+              engine.set(GS_CH_TYPE, t, Float(k))
+              engine.set(GS_CH_CPLX, t, Float(size))
+            }
+            for (i, n) in notes.enumerated() { engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x90 | (1 + i), n, 90) }
+            engine.set(GS_CH_ON, t, chords ? 1 : 0)
+            engine.set(GS_CH_TYPE, t, Float(type))
+            engine.set(GS_CH_CPLX, t, Float(shape))
+            let heard = tones(render(engine, 1200), track: t)
+            // (a player set to fifths plays fifths into its loop)
+            let want = laying && chords && shape == 0 ? s.tones.subtracting([(s.root + s.kind.notes[1]) % 12]) : s.tones
+            XCTAssertEqual(heard, want, at)
+            for (i, n) in notes.enumerated() { engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x80 | (1 + i), n, 64) }
+            _ = render(engine, 36000)
+          }
+        }
+      }
+    }
+    XCTAssertGreaterThan(open, 150)
+    XCTAssertGreaterThan(shut, 50)
+  }
+
+  /// Of two effects of one family one is left on at most.
+  func testNoEffectIsLeftOnInVain() {
+    var d = Dials()
+    func shares(_ a: Int, _ b: Int) -> Bool { a / 4 == b / 4 }
+    for (i, k) in [1, 2, 9, 13].enumerated() { d.slots[i].kind = k }
+    for i in 0..<4 { d.slots.leave(i, on: true, shares: shares) }
+    XCTAssertEqual(d.slots.map { $0.stays }, [false, true, true, true])
+    d.slots.leave(0, on: true, shares: shares)
+    XCTAssertEqual(d.slots.map { $0.stays }, [true, false, true, true])
+    d.slots.leave(0, on: false, shares: shares)
+    XCTAssertEqual(d.slots.map { $0.stays }, [false, false, true, true])
+  }
+
+  /// The sounds of one note at a time are told of, so that the chords' page can say so.
+  func testWhichSoundsPlayOneNoteAtATime() throws {
+    let engine = try XCTUnwrap(GlowEngine()), all = (0..<engine.builtinCount).filter { engine.soundIsMono($0) }
+    XCTAssertFalse(all.isEmpty)
+    XCTAssertLessThan(all.count, engine.builtinCount / 2)
+    for s in all { XCTAssertFalse(engine.soundIsKit(s)) }
+  }
+
+  // MARK: the settings
+
+  private func render(_ engine: GlowEngine, _ frames: Int = 4800) -> [Float] {
+    var l = [Float](repeating: 0, count: frames), r = l
+    glow_render(engine.raw, &l, &r, Int32(frames), 0)
+    return engine.snapshot() ?? []
+  }
+
+  /// Something other than what the engine starts with, everywhere.
+  private func turned() -> Dials {
+    var d = Dials()
+    for t in d.tracks.indices {
+      d.tracks[t] = Dials.Track(knobs: [0.25, 0.75, 0.125 * Double(t + 1)], chords: t % 2 == 0, type: t + 1, shape: 2, strum: 10 * t - 20, bass: t == 1, voicing: 2, slide: 30,
+                                arp: t == 3, rhythm: t + 3, order: 2, busy: 75, octaves: 2, stays: t == 2)
+    }
+    for i in d.slots.indices { d.slots[i] = Dials.Card(kind: Effects.first[i], x: 0.25 * Double(i), y: 0.75, z: 0.625, stays: i == 2) }
+    (d.key, d.scale, d.volume, d.tone, d.space, d.tempo, d.click) = (9, 3, 0.75, 0.25, 0.875, 132, 2)
+    return d
+  }
+
+  func testTheEngineHoldsWhatIsPutOnIt() throws {
+    let engine = try XCTUnwrap(GlowEngine()), d = turned()
+    d.put(on: engine)
+    _ = render(engine)
+    XCTAssertEqual(Dials(reading: engine), d)
+  }
+
+  func testOnlyWhatChangedIsSaidAgain() throws {
+    let engine = try XCTUnwrap(GlowEngine()), d = turned()
+    d.put(on: engine)
+    _ = render(engine)
+    engine.set(GS_TEMPO, 0, 90)                      // (somebody else turned the speed: a knob's move leaves it)
+    var e = d
+    e.tracks[2].knobs[1] = 0.5
+    e.slots[1].x = 1
+    e.put(on: engine, over: d)
+    _ = render(engine)
+    var want = e
+    want.tempo = 90
+    XCTAssertEqual(Dials(reading: engine), want)
+    // another effect on a card comes with the card's own places, not with those of its own
+    var f = e
+    f.slots[0].kind = 5
+    f.put(on: engine, over: e)
+    _ = render(engine)
+    XCTAssertEqual(Dials(reading: engine).slots[0], f.slots[0])
+  }
+
+  func testSettingsAreKept() throws {
+    let name = "desk-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    XCTAssertNil(Dials.kept(in: store))
+    let d = turned()
+    d.keep(in: store)
+    XCTAssertEqual(Dials.kept(in: store), d)
+    store.set(Data("{\"tracks\":[]}".utf8), forKey: "desk.dials.v1")
+    XCTAssertNil(Dials.kept(in: store), "what makes no sense is left")
+  }
+
+  /// The four effects a new stage starts with can all be heard at once.
+  func testTheFirstEffectsDoNotTakeTurns() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    let families = Set(Effects.first.map { Effects.family($0, engine) })
+    XCTAssertEqual(families.count, Dials.cards)
+    for k in 0..<Effects.count {
+      XCTAssertFalse(Effects.name(k, engine).isEmpty)
+      XCTAssertFalse(Effects.says(k).isEmpty)
+      for i in 0..<3 { XCTAssertFalse(Effects.knob(k, i, engine).isEmpty, "effect \(k) knob \(i)") }
+    }
+  }
+
+  // MARK: what is drawn is what plays
+
+  /// The pitch of the loudest voice in a snapshot (ipad/core/glue.c g_snap: 16 numbers, then eight a voice).
+  private func pitch(_ snap: [Float]) -> Float {
+    var best: Float = 0, pitch: Float = -1
+    for v in 0..<16 where snap.count > 16 + v * 8 + 5 && snap[16 + v * 8] >= 0 && snap[16 + v * 8 + 5] > best {
+      best = snap[16 + v * 8 + 5]
+      pitch = snap[16 + v * 8 + 2]
+    }
+    return pitch
+  }
+
+  /// A finger in the middle of every pad of every layout, in two keys: the note that sounds is the note that is drawn.
+  func testEveryPadPlaysTheNoteItShows() throws {
+    XCTAssertEqual(Layouts.names.count, GlowTouch.count)
+    XCTAssertEqual(Layouts.says.count, GlowTouch.count)
+    for (key, scale) in [(0, 9), (9, 1)] {
+      for n in 0..<Layouts.drums {
+        let engine = try XCTUnwrap(GlowEngine()), touch = try XCTUnwrap(GlowTouch(engine: engine))
+        engine.set(GS_KEY, 0, Float(key))
+        engine.set(GS_SCALE, 0, Float(scale))
+        XCTAssertEqual(touch.follow(track: 0, layout: n), n)
+        let drawn = Layouts.layout(n, look: NoteLook(engine: engine, track: 0))
+        XCTAssertGreaterThan(drawn.pads.count, 8)
+        XCTAssertFalse(drawn.controls.isEmpty)
+        for p in drawn.pads {
+          let x = p.x + p.w / 2, y = p.y + p.h / 2
+          XCTAssertEqual(drawn.pad(x, y).map { drawn.pads[$0].note }, p.note)
+          touch.finger(.down, 0, x: x, y: y, z: 0.8)
+          XCTAssertEqual(pitch(render(engine, 1200)), Float(p.note), accuracy: 0.01, "\(Layouts.names[n]) \(key) \(x),\(y)")
+          touch.finger(.up, 0, x: x, y: y, z: 0)
+          _ = render(engine, 48000)
+        }
+      }
+    }
+  }
+
+  func testAKitShowsItsDrums() throws {
+    let engine = try XCTUnwrap(GlowEngine()), touch = try XCTUnwrap(GlowTouch(engine: engine))
+    let kit = try XCTUnwrap((0..<engine.builtinCount).first { engine.soundIsKit($0) })
+    engine.set(GS_SOUND, 0, Float(kit))
+    let look = NoteLook(engine: engine, track: 0)
+    XCTAssertTrue(look.kit)
+    XCTAssertEqual(touch.follow(track: 0), Layouts.drums)
+    let drawn = Layouts.layout(Layouts.drums, look: look)
+    XCTAssertEqual(drawn.pads.map { $0.note }, Array(36..<52))
+    XCTAssertEqual(Set(drawn.pads.map { $0.tile.label }).count, 16, "sixteen drums, each by its name")
+  }
+
+  // MARK: the keys
+
+  func testTheKeysFollowTheHand() {
+    for whites in [8, 14, 15, 22, 29] {
+      for note in 21...108 {
+        let low = Keys.follow(note, low: 48, whites: whites)
+        XCTAssertEqual(low % 12, 0, "from a C")
+        if note >= 24, note < 84 + 12 { XCTAssertTrue((low...Keys.high(low: low, whites: whites)).contains(note), "\(note) in sight of \(whites) from \(low)") }
+      }
+      XCTAssertEqual(Keys.follow(55, low: 48, whites: whites), 48, "what is in sight stays")
+    }
+  }
+}

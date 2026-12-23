@@ -8,21 +8,21 @@
 #             XcodeGen, the app's tests in an iPhone simulator (the Audio Unit against the golden scripts; a pretend
 #             Lightpad and LUMI through Core MIDI; a stage of two pretend Lightpads and a LUMI, each on its own track;
 #             the pack reader as Xcode builds it against the pages' own, and a library folder of made-up packs played
-#             through the unit), AFTERGLOW and ATELIER built for a real device, unsigned. And, only when they are
-#             asked for, pictures of ATELIER's stage in an iPad simulator, in the log (apple/tools/shots.sh).
+#             through the unit), AFTERGLOW and ATELIER built for a real device, unsigned. (Pictures of their screens are
+#             screens.yml's, run by hand.)
 # One Mac for a run, not two: GitHub is short of them, and a job that waits too long for one is given up, which turns
 # the run red though nothing failed (on 22 Dec 2026, 45 of 130 Mac jobs). again.yml asks again for such a job.
 # Nothing is signed here and no app is uploaded. What passes here on main is then signed and sent to the owner's own
 # TestFlight by testflight.yml; a signed build goes nowhere else.
 # It releases nothing and writes nothing back to the repository.
-# (Words alone do not start it, nor does the script that asks App Store Connect, which nothing here runs: Macs are
+# (Words alone do not start it, nor do the scripts that nothing here runs, asc.mjs and shots.sh: Macs are
 # scarce.)
 name: apple
 
 on:
   push:
     branches: ['main', 'claude/**', 'ewl/**']
-    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'ipad/test/fixtures.mjs', 'ipad/test/flac/**', '.github/workflows/apple.yml', '!apple/**/*.md', '!apple/tools/asc.mjs',
+    paths: ['apple/**', 'ipad/core/**', 'ipad/build.sh', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'ipad/test/fixtures.mjs', 'ipad/test/flac/**', '.github/workflows/apple.yml', '!apple/**/*.md', '!apple/tools/asc.mjs', '!apple/tools/shots.sh',
             '!apple/Core/synth/**', '!apple/Synth/**']   # (the synth has tests of its own: synth.yml)
   workflow_dispatch:
 
@@ -81,7 +81,7 @@ jobs:
 
   mac-app:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -112,6 +112,8 @@ jobs:
             | grep -E "error:|warning: unre|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
       - name: Both apps for a real device (unsigned), with what App Store Connect wants in them
+        # (a minute or two; a limit of its own, so that a build that hangs still leaves this job's log to read)
+        timeout-minutes: 15
         run: |
           set -o pipefail
           cd apple
@@ -124,18 +126,6 @@ jobs:
           done
           # each copy of the engine keeps what it may change in sections of its own: they are in the framework
           otool -l DerivedData/Build/Products/Release-iphoneos/Afterglow.app/Frameworks/GlowKit.framework/GlowKit | grep -E "sectname __glow" | sort | uniq -c
-      - name: Pictures of ATELIER's stage in an iPad simulator, when they are asked for (into this log, between @@SHOT and @@END, as JPEG in base64)
-        # Asked for by a push whose last commit has [pictures] in its message, or by running this workflow by hand:
-        # every other run leaves the Mac to the next one sooner. A debug build of ATELIER for the simulator, opened
-        # with ATELIER_SHOT naming the state to show (Atelier/AtelierApp.swift shot(); "-turned": the stage as it is
-        # on an iPad on its side, drawn a quarter turned in the upright screen; "-wide" asks iOS itself to turn, last,
-        # in case the simulator stays turned). Pictures never hold the Mac: the script gives itself ten minutes, and
-        # a step that fails here does not fail the job. (Nothing else here compiles what ATELIER has for a debug
-        # build only: the release build above leaves it out, and the tests are hosted by AFTERGLOW.)
-        if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pictures]') }}
-        timeout-minutes: 14
-        continue-on-error: true
-        run: sh apple/tools/shots.sh Atelier com.evanlusky.atelier ATELIER_SHOT "iPad mini (A17 Pro)" stage seated seated-turned seated-wide
       - name: What failed, with what stands around it
         if: failure()
         run: |
