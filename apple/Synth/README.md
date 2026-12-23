@@ -236,6 +236,7 @@ and the test says which and why):
 | 315 notches of the phaser: how deep the shallowest is, and how far a sweep is off | 40 dB, 2 % | 79 dB, 0.7 % |
 | the compressor against its curve; its attack and release | 0.25 dB, 5 % | 0.02 dB, 0.0 % |
 | all seven in any order against the same by hand | the same bits | the same bits |
+| each of the four turned off and on again with other settings, against one that was never on (a mark added when a review found a band of the equalizer still lifting with its knob at 0) | the same bits | the same bits |
 | the biggest step when the order changes under a sound, against the sounds on the way | 1.5 | 1.09 |
 | what the four take together, against sixteen notes | a fifth | 0.16 |
 

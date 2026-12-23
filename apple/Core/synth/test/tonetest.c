@@ -38,7 +38,10 @@
  *     fxtest.c).
  * 11. Left is left: what comes out of drive, equalizer and phaser on one side is what it would be with nothing on the other, to
  *     the last bit; and the phaser's right side does what its left one did a quarter of a turn before.
- * 12. Cheap: the four together take no more than a fifth of what sixteen notes take. */
+ * 12. Cheap: the four together take no more than a fifth of what sixteen notes take.
+ * 13. What an effect was set to before leaves nothing behind: turned off, all at once in a silence or under a sound, and on again
+ *     with other settings, it does what one does that was never on, to the last bit. (Added when a review found that a band of
+ *     the equalizer went on lifting with its knob back at 0.) */
 #include "spectrum.h"
 
 static uint32_t dice = 2463534242u;
@@ -558,6 +561,36 @@ static void sides(void)
   SAY(off < 1e-4, "the phaser's right side does what its left one did a quarter of a turn before (%.6f off)", off);
 }
 
+/* on, off, on again with something else, beside one that was never on before */
+static void begun_again(void)
+{
+  enum { MANY = 24000 };
+  static const char *const NAME[] = { "drive", "equalizer, a band at a time", "phaser", "compressor" };
+  static float in[MANY], x[2][2][MANY];
+  char which[200] = "";
+  for (int i = 0; i < MANY; i++) in[i] = (float)(0.3 * hiss());
+  for (int e = 0; e < 4; e++) for (int how = 0; how < 2; how++) for (int b = 0; b < 3; b++) {
+    fx_goals g[3] = { plain(), plain(), plain() };          /* before, off, after */
+    if (e == 0) { g[0].drive_mix = 1; g[0].drive_kind = 1 + b; g[0].drive_amount = 30 * TONE_DB; g[0].drive_high = 900; g[2].drive_mix = 0.6; g[2].drive_high = 5000; }
+    if (e == 1) { for (int i = 0; i < 3; i++) g[0].eq[i] = 9 - 5 * i; g[2].eq[b] = 3; }
+    if (e == 2) { g[0].phaser_mix = 0.9; g[0].phaser_notches = 6 - b; g[0].phaser_at = 3000; g[2].phaser_mix = 0.5; }
+    if (e == 3) { g[0].comp_mix = 1; g[0].comp_threshold = -40; g[0].comp_ratio = 12; g[2].comp_mix = 0.7; }
+    synth_fx *f[2] = { box(48000), box(48000) };
+    for (int k = 0; k < 2; k++) {
+      memcpy(A, in, sizeof in); memcpy(B, in, sizeof in);
+      through(f[k], k ? &g[1] : &g[0], A, B, MANY, 1);
+      memcpy(A, in, sizeof in); memcpy(B, in, sizeof in);
+      through(f[k], &g[1], A, B, MANY, how == 0);
+      f[k]->phaser.turn = 0;                                /* (its sweep goes on by itself) */
+      memcpy(x[k][0], in, sizeof in); memcpy(x[k][1], in, sizeof in);
+      through(f[k], &g[2], x[k][0], x[k][1], MANY, how == 0);
+      unbox(f[k]);
+    }
+    if (memcmp(x[0], x[1], sizeof x[0]) && !strstr(which, NAME[e])) { strcat(which, " "); strcat(which, NAME[e]); }
+  }
+  SAY(!which[0], "drive, equalizer, phaser and compressor turned off and on again with other settings do what they do when they were never on, to the last bit%s%s", which[0] ? ", but not:" : "", which);
+}
+
 static int by_size(const void *a, const void *b) { const double x = *(const double *)a, y = *(const double *)b; return (x > y) - (x < y); }
 /* one after the other, a fifth of a second of sound at a time, and the middle of so many: whatever else the machine does */
 static void cost(void)
@@ -588,7 +621,7 @@ static void cost(void)
 int main(int argc, char **argv)
 {
   slow = argc > 1;
-  bends(); false_tones(); hardly(); as_loud(); equal(); notched(); phased_loud(); held_down(); in_order(); changes(); sides();
+  bends(); false_tones(); hardly(); as_loud(); equal(); notched(); phased_loud(); held_down(); in_order(); changes(); sides(); begun_again();
   if (!slow) cost();                             /* (time means nothing there) */
   (void)argv;
   printf(fails ? "tonetest: %d FAILED\n" : "tonetest: all passed\n", fails);

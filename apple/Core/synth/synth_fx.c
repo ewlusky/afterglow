@@ -244,7 +244,11 @@ static int eq_look(synth_fx *f, const fx_goals *g, int at_once)
   const double k = f->k_glide;
   int on = 0;
   for (int b = 0; b < FX_BANDS; b++) on |= g->eq[b] != 0 || (e->lift[b] != 0 && !at_once);
-  if (!on) { for (int b = 0; b < FX_BANDS; b++) e->lift[b] = 0; eq_rest(e); return 0; }
+  if (!on) {
+    for (int b = 0; b < FX_BANDS; b++) { e->lift[b] = 0; e->at[b] = -1; }       /* (-1: each band is worked out afresh when one is next asked for) */
+    eq_rest(e);
+    return 0;
+  }
   const int rests = at_once || !e->life.awake;
   const double width = rests ? g->eq_width : nearer(e->width, g->eq_width, k, 1e-4);
   for (int b = 0; b < FX_BANDS; b++) {
