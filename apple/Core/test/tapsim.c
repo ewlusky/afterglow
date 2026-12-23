@@ -8,14 +8,18 @@
  *
  *   tapsim WHO GRID KEYS ARGS ...
  *     WHO          both: a Lightpad and a LUMI keyboard, a port each, as on a PC; keys; pad;
- *                  mute: a LUMI that acknowledges nothing written to its memory
+ *                  mute: a LUMI that acknowledges nothing written to its memory;
+ *                  real: a LUMI whose modes' switches for its keys' bend and pressure are as a real one's were (most
+ *                  off: roli_fakes.h fk_touch_17), so that the driver changes one and the tool must put it back;
+ *                  told: the same, telling all thirty-two of its settings in its sync, as the real one also did
  *     GRID, KEYS   pad/afterglow-grid.bin and pad/afterglow-keys.bin: the programs the pretend ones may be given
  *     ARGS         rolitap's own: self | list | look LOG | play LOG S | lights LOG S
  *
  * Time is pretend: the tool's Sleep moves the clock and lets the instruments answer, so a minute's run takes a moment.
  * Someone plays the keyboard all the while (a note a second, bent, pressed and slid), for `lights` counts it.
  * -> the tool's own verdict; or 3 when it was content and should not have been: a pretend instrument was sent what it
- *    must never get, the keyboard's settings are not as they were found, one was left in API mode or a port left open. */
+ *    must never get, the keyboard's settings are not as they were found, one was left in API mode or a port left open;
+ *    `look` wrote a setting; or, with real and told, `play` or `lights` never switched the keys' bend on. */
 #define TAP_PRETEND 1
 #define main rolitap_main
 #include "../tools/rolitap.c"
@@ -38,7 +42,8 @@ static int g_wrong;
 static port *port_of(int h) { return h >= 1 && h <= g_ports ? &g_port[h - 1] : 0; }
 static void wrong(const char *what, const char *more) { printf("tapsim: %s%s\n", what, more); g_wrong++; }
 
-/* a pretend person at the keyboard: a note a second on the first member channel, with a bend, pressure and slide */
+/* a pretend person at the keyboard: a note a second on the first member channel, with a bend, pressure and slide; the
+   bend and the pressure only where the mode it is in has its switch for them on, as on a real one */
 static void someone_plays(port *p, int h)
 {
   static DWORD t; static int down;
@@ -46,8 +51,9 @@ static void someone_plays(port *p, int h)
   t = g_now; down ^= 1;
   p->heard(h, MIM_DATA, p->user, down ? 0x643C91u : 0x403C81u, 0);
   if (!down) return;
-  p->heard(h, MIM_DATA, p->user, 0x5000E1u, 0);
-  p->heard(h, MIM_DATA, p->user, 0x0050D1u, 0);
+  const int mode = (int)(p->keys->cfg[20] & 3);
+  if (p->keys->cfg[102 + 7 * mode]) p->heard(h, MIM_DATA, p->user, 0x5000E1u, 0);
+  if (p->keys->cfg[103 + 7 * mode]) p->heard(h, MIM_DATA, p->user, 0x0050D1u, 0);
   p->heard(h, MIM_DATA, p->user, 0x404AB1u, 0);
 }
 
@@ -145,11 +151,11 @@ static int load(const char *path, uint8_t *to)
 
 int main(int argc, char **argv)
 {
-  static const char *WHO[] = { "both", "keys", "pad", "mute" };
+  static const char *WHO[] = { "both", "keys", "pad", "mute", "real", "told" };
   static int32_t found[256];
   int who = -1;
-  for (int i = 0; i < 4 && argc > 1; i++) if (!strcmp(argv[1], WHO[i])) who = i;
-  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute GRID KEYS, then rolitap's own arguments\n"); return 2; }
+  for (int i = 0; i < 6 && argc > 1; i++) if (!strcmp(argv[1], WHO[i])) who = i;
+  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told GRID KEYS, then rolitap's own arguments\n"); return 2; }
   const int grid_n = load(argv[2], g_grid_bin), keys_n = load(argv[3], g_keys_bin);
   if (!grid_n || !keys_n) { printf("tapsim: no program in %s or in %s\n", argv[2], argv[3]); return 2; }
   if (who == 0 || who == 2) {
@@ -159,6 +165,8 @@ int main(int argc, char **argv)
   if (who != 2) {
     fk_init(&g_keys, 38);
     g_keys.program = g_keys_bin; g_keys.program_n = keys_n; g_keys.no_ack = who == 3;
+    if (who >= 4) fk_touch_17(&g_keys);
+    g_keys.long_sync = who == 5;
     g_port[g_ports].name = "ROLI Piano M"; g_port[g_ports++].keys = &g_keys;
   }
   memcpy(found, g_keys.cfg, sizeof found);
@@ -170,6 +178,13 @@ int main(int argc, char **argv)
   if (g_keys.bad[0]) wrong("the keyboard was sent: ", g_keys.bad);
   for (int id = 0; id < 256; id++)
     if (g_keys.cfg[id] != found[id]) { printf("tapsim: the keyboard's setting %d was found at %ld and left at %ld\n", id, (long)found[id], (long)g_keys.cfg[id]); g_wrong++; }
+  const int drives = !strcmp(argv[4], "play") || !strcmp(argv[4], "lights");   /* (argv[4]: rolitap's way, as it was given) */
+  if (!strcmp(argv[4], "look") && g_keys.sets_n) wrong("`look` wrote a setting to the keyboard", "");
+  if (who >= 4 && drives && !said) {
+    int on = 0;
+    for (int i = 0; i < g_keys.sets_n; i++) on |= g_keys.sets[i].id == 102 && g_keys.sets[i].v == 1;
+    if (!on) wrong("the keys' bend was off in the keyboard's mode and was never switched on", "");
+  }
   if (g_keys.api) wrong("the keyboard was left in API mode", "");
   if (g_pad.api) wrong("the Lightpad was left in API mode", "");
   for (int i = 0; i < g_ports; i++) if (g_port[i].in_open || g_port[i].out_open) wrong("a port was left open: ", g_port[i].name);

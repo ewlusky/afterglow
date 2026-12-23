@@ -142,7 +142,7 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: KitTests/Pretend.h
         GCC_C_LANGUAGE_STANDARD: c11
 
-  # AFTERGLOW for the iPhone. For now: the proof screen of step 1.
+  # AFTERGLOW for the iPhone: its own screens (App/).
   Afterglow:
     templates: [GlowApp]
     sources:
@@ -152,6 +152,8 @@ targets:
       properties:
         CFBundleDisplayName: AFTERGLOW
         NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
+        # the grid is drawn at the display's own rate: 120 a second on a ProMotion iPhone (60 without this key)
+        CADisableMinimumFrameDurationOnPhone: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.afterglow
