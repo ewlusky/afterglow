@@ -460,12 +460,13 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
  * that in 32 bits rounding down, times C4 and 1 / 88200 each rounded down to 32 bits, held to 0..0.5. The step glides
  * to it in a straight line over each of the effect's own blocks: at a block's start the change per frame is (goal -
  * step) / its frames, rounded down, and each frame adds it to the step (rounding down) before the step goes to the
- * place. A change too small to move the step any more hands it the goal (the reader's numbers close that way). Drive
+ * place. A change too small to move the step any more hands it the number just below its goal: measured on the moved
+ * Pitch take, where at 87 % Studio's wave runs 0.69 parts per million slow (a bit or more short) and every other part is
+ * exact at the goal or a bit under it (-28 -> -61 dB); the reader's own numbers close on the goal itself. Drive
  * glides over the block too. At the making the step is 0 and Drive's gain 1, and both climb to their goals over the
  * first block, as RingModAnalog's step does: found on the moved Pitch take (-40 -> -74 dB at every place) and the still
  * takes (-73 with nothing fitted), and confirmed by the code reader (rack-q12). */
-#define RING_UC 1.75303   /* where the curve's top is */
-#define RING_TOP 0.9963246
+#define RING_UNIT 0.98387   /* the original's inner unit (rack-q1, statement 8) */
 
 /* ================================================================= FreqShift ================================= */
 /* Every part of the sound moved by the same number of Hz. As the lab's code reader read it (rack-q9, statements 11 to
@@ -536,13 +537,11 @@ static inline double shape(int mode, double ph) {
     default: return sin(TWO_PI * ph);
   }
 }
-/* Drive's curve, measured (three level ramps at Drive 0, 6 and 14 dB, the line at twice C4 against the input's): softer
- * than tanh (u - 0.20 u^3 for small u), flat at 1 from u = 1.75; this rational form fits every window to 0.0014 */
-static inline double ring_curve(double u) {
-  double s = u * u;
-  if (s > RING_UC * RING_UC) return u > 0 ? RING_TOP : -RING_TOP;
-  return u * (1 - 0.04448 * s) / (1 + 0.16888 * s);
-}
+/* Drive's curve is the knee that FXverb and the delays use (held to -2..2, v - v^3/4 + |v| v^3/16), on the input in the
+ * original's inner unit times Drive, and back out of that unit: read from the three level ramps (Drive 0, 6 and 14 dB),
+ * whose ratio to the knee is within 0.0003 from u 0.2 to 2 and whose top is 1/0.98387 (a rational fit of ours had
+ * 0.9963 there, and the 14 dB ramp nulled at -39 dB) */
+static inline double ring_curve(double u) { return rk_knee(RING_UNIT * u) / RING_UNIT; }
 static inline float ring_draw(uint32_t *x) { float f = (float)((double)(*x >> 9) / 8388608.0); *x = *x * 196314163u + 907633515u; return f; }
 /* the place of the wave just chosen: the counter's next draw; Tri also runs five frames ahead at its goal's step, and a
  * wrap of q in them does not turn the slope round (the original's slip, statement 3) */
@@ -599,7 +598,7 @@ static void ring_run(rk_place *p, float *l, float *r, int n) {
     }
     s->at++;
     st = s->d != 0 ? rk_down32((double)s->step + s->d) : s->step;
-    if (st == s->step && s->d != 0) { use = s->step; s->step = s->goal; s->d = 0; }   /* nothing left to glide */
+    if (st == s->step && s->d != 0) { use = s->step; s->step = nextafterf(s->goal, 0); s->d = 0; }   /* nothing left to glide */
     else use = s->step = st;
     s->ph = ring_count(s->ph, use);
     s->drive += s->ddrive;

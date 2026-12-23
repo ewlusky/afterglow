@@ -18,6 +18,8 @@ static int fails = 0, passes = 0;
 static void check(int ok, const char *what) {
   if (ok) passes++; else { fails++; printf("FAIL %s\n", what); }
 }
+/* RingMod's curve: the knee on the input in the original's inner unit times Drive, and back out of that unit */
+static double ring_knee(double u) { return rk_knee(0.98387 * u) / 0.98387; }
 
 static const char *const kinds[29][2] = {
   { "FXverb", "VDSPFXpansionReverb" }, { "Delay", "VDelayStereo" }, { "Amber Chorus", "VChorusAmber" }, { "EQ-6F", "VEQ6FS" },
@@ -482,7 +484,7 @@ static void laws(void) {
     static const long at[5] = { 88199, 88200, 88263, 88264, 176400 };
     static const double place[5] = { 0.08197, 0.08206, 0.17983, 0.18280, 0.61567 };
     int n = 176401; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
-    double worst = 0, x = 1e-3, k = 0.5 * x * (1 - 0.04448 * x * x) / (1 + 0.16888 * x * x), climb = 31.5 * 261.62555 / 64 / 88200;
+    double worst = 0, x = 1e-3, k = 0.5 * ring_knee(x), climb = 31.5 * 261.62555 / 64 / 88200;
     rack *r = with(88200, "RingMod", "VRingModS", "Mode=Sin;Drive=0 dB;Pitch=-72 st;Pitch_Mod0=100 %");
     rack_ctl c; rack_ctl_init(&c); c.nslots = 24; c.slot[0] = 0; rack_set(r, &c);
     for (int i = 0; i < n; i++) l[i] = rr[i] = (float)x;
@@ -559,11 +561,11 @@ static void laws(void) {
   }
   /* RingMod's step from a macro (statement 4): Pitch in octaves, down(down(12 p) - 6), p its place after the slots. From
    * -72 st with 100 % of macro 1, the wave after its climb and 30000 frames is where the reader's step takes it (one
-   * last digit of the step moves it by 2e-4 of a turn at 87 %) */
+   * last digit of the step moves it by 2e-4 of a turn at 87 %), the glide ending a bit below it as measured */
   {
     static const float mac[9] = { 0, 0.12f, 0.25f, 0.37f, 0.5f, 0.62f, 0.75f, 0.87f, 1 };
     static const double step[9] = { 0.000046348061, 0.000125742052, 0.000370784488, 0.00100593676, 0.0029662759, 0.00804749411, 0.0237302072, 0.0643799305, 0.189841658 };
-    int n = 30000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4); double worst = 0, x = 1e-3, k = 0.5 * x * (1 - 0.04448 * x * x) / (1 + 0.16888 * x * x);
+    int n = 30000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4); double worst = 0, x = 1e-3, k = 0.5 * ring_knee(x);
     for (int m = 0; m < 9; m++) {
       rack *r = with(88200, "RingMod", "VRingModS", "Mode=Sin;Drive=0 dB;Pitch=-72 st;Pitch_Mod0=100 %");
       rack_ctl c; rack_ctl_init(&c); c.nslots = 24; c.slot[0] = mac[m]; rack_set(r, &c);
@@ -574,7 +576,7 @@ static void laws(void) {
         float s2, use;
         if (i % 64 == 0) d = rk_down32(((double)g - st) / 64);
         s2 = d != 0 ? rk_down32((double)st + d) : st;
-        if (s2 == st && d != 0) { use = st; st = g; d = 0; } else use = st = s2;
+        if (s2 == st && d != 0) { use = st; st = nextafterf(g, 0); d = 0; } else use = st = s2;   /* the glide ends a bit short */
         ph = rk_down32((double)ph + use); if (ph >= 1.0f) ph = rk_down32((double)ph - 1.0);
         if (i == n - 1 || i == n / 2) worst = fmax(worst, fabs(ol[i] / k - sin(2 * RK_PI * ph)));
       }
@@ -589,7 +591,7 @@ static void laws(void) {
   {
     static const int at[6] = { 0, 1, 63, 64, 200, 1000 };
     static const double w[6] = { 0.51156, 0.51719, 0.68780, 0.69307, 1.35520, 0.26777 };
-    int n = 1001; float l[1001], rr[1001], ol[1001], orr[1001]; double worst = 0, x = 1e-3, k = x * (1 - 0.04448 * x * x) / (1 + 0.16888 * x * x);
+    int n = 1001; float l[1001], rr[1001], ol[1001], orr[1001]; double worst = 0, x = 1e-3, k = ring_knee(x);
     rack *r = with(88200, "RingMod", "VRingModS", "Mode=Tri;Drive=0 dB;Pitch=0 st");
     for (int i = 0; i < n; i++) l[i] = rr[i] = (float)x;
     rack_render(r, l, rr, NULL, NULL, ol, orr, n);
@@ -619,13 +621,13 @@ static void laws(void) {
     check(fabs(f - 5.0 / 64) < 1e-6 && eb < 1e-4 && ea < 1e-6, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
-  /* RingMod's Drive curve, as measured: softer than tanh (14 dB on a steady 0.2 gives 0.8187, tanh 0.7625), flat at
-   * 0.9963 from 1.753 up; the wave at 0.5 carries it */
+  /* RingMod's Drive curve, as measured: the knee in the inner unit (14 dB on a steady 0.2 gives 0.8187 x 0.5, tanh would
+   * give 0.7625), and 1 / 0.98387 from u 2 / 0.98387 up; the wave at 0.5 carries it */
   {
     double rate = 88200; int n = (int)(0.2 * rate);
     float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
     for (int pass = 0; pass < 2; pass++) {
-      double in = pass ? 1.0 : 0.2, want = pass ? 0.4981623 : 0.4093318, top = 0;
+      double in = pass ? 1.0 : 0.2, want = 0.5 * ring_knee(pow(10, 14 / 20.0) * in), top = 0;
       rack *r = with(rate, "RingMod", "VRingModS", "Drive=14 dB");
       for (int i = 0; i < n; i++) l[i] = rr[i] = (float)in;
       rack_render(r, l, rr, NULL, NULL, ol, orr, n);
