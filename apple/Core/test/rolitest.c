@@ -104,6 +104,24 @@ static void expect(rig_t *r, uint32_t w[25])
 static int same(rig_t *r) { uint32_t w[25]; expect(r, w); for (int i = 0; i < 25; i++) if (fp_word(r->pad, i) != w[i]) return 0; return 1; }
 static int last_sweep(rig_t *r) { uint32_t b = 99; fp_events(r->pad, FC('S', 'C', 'R', 'N'), &b, 0); return (int)b; }
 static void press(rig_t *r) { fp_press(r->pad, 1); run(r, 80, 1); fp_press(r->pad, 0); run(r, 60, 1); }
+/* every scale of the engine, one after the other: how many the instrument then has by the number that means the same notes
+   to ROLI (its open library's Scale.littlefoot: bit n, the note n semitones over the key) */
+static int each_scale(rig_t *r, int keys)
+{
+  static const uint16_t ROLI[19] = { 0xAB5, 0x5AD, 0x9AD, 0x4A5, 0x295, 0x4A9, 0x4E9, 0x6AD, 0x5AB, 0xAD5, 0x6B5, 0x56B, 0x555, 0xB6D, 0x575, 0x8D1, 0x8B1, 0x57B, 0xFFF };
+  const glow_names *q = glow_names_of(r->g);
+  const int key = (int)glow_get(r->g, GS_KEY, 0);
+  int right = 0;
+  for (int s = 0; s < q->g_scale_count(); s++) {
+    unsigned notes = 0;
+    glow_set(r->g, GS_SCALE, 0, (float)s); run(r, 800, 1);
+    for (int n = 0; n < 12; n++) notes |= (unsigned)(q->g_in_scale(60 + key + n) != 0) << n;
+    const int32_t id = keys ? r->keys->cfg[22] : r->pad->cfg[22];
+    if (id >= 0 && id < 19 && ROLI[id] == notes && (keys || same(r))) right++;
+    else printf("     scale %d, %s: ROLI's %d, notes %03X\n", s, q->g_scale_name(s), (int)id, notes);
+  }
+  return right;
+}
 #define C(id) (r.pad->cfg[id])
 #define K(id) (r.keys->cfg[id])
 
@@ -200,6 +218,8 @@ static void test_pad(void)
   OK(C(22) == 7 && same(&r), "DORIAN: its scale follows (ROLI's number for it: %d)", C(22));
   glow_set(r.g, GS_PAD_NOTES, 0, 1); run(&r, 400, 1);
   OK(C(23) == 1 && same(&r), "SCALE ONLY: the pad lays out only the scale's notes, as the screen does");
+  { const int right = each_scale(&r, 0); OK(right == 19, "every scale the engine has: the pad is told ROLI's number for just those notes (%d of 19)", right); }
+  glow_set(r.g, GS_SCALE, 0, 2);
   glow_set(r.g, GS_PAD_NOTES, 0, 0); glow_set(r.g, GS_GRID_OCT, 0, 1); run(&r, 400, 1);
   OK(C(23) == 0 && C(4) == 1 && same(&r), "an octave up: the pad's octave follows (%d)", C(4));
   { const int before = fp_screens(r.pad); run(&r, 1000, 1);
@@ -277,6 +297,7 @@ static void test_keys(void)
   OK(K(27) == 1 && fk_frame_inner(r.keys, "10 30 23 00 00 00 00 00"), "KEY C#: its key follows, in the bytes ROLI Dashboard sent for it");
   glow_set(r.g, GS_SCALE, 0, 9); run(&r, 400, 1);
   OK(K(22) == 18 && fk_frame_inner(r.keys, "10 60 42 04 00 00 00 00"), "CHROMATIC: its scale follows (ROLI's 18), in Dashboard's bytes");
+  { const int right = each_scale(&r, 1); OK(right == 19, "every scale the engine has: the keyboard is told ROLI's number for just those notes (%d of 19)", right); }
   glow_set(r.g, GS_SCALE, 0, 2); run(&r, 800, 1);
   OK(K(22) == 7, "DORIAN: 7");
   { const int w0 = fk_set_of(r.keys, 27);
