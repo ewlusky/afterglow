@@ -512,7 +512,7 @@ extension Desk {
   func clearLoops() {
     shelf.drop()
     app?.clearAll()
-    for t in 0..<Afterglow.tracks where app?.live.snap.slot[t] ?? 0 > 0 { app?.queue(t, slot: 0) }
+    for t in 0..<Afterglow.tracks where app?.live.snap.slot[t] ?? 0 > 0 { app?.queue(t, slot: 0, again: false) }
     strip?.wake()
     tiles?.wake()
   }
