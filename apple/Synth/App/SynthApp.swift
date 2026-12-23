@@ -15,7 +15,7 @@ struct SynthApp: App {
   var body: some Scene {
     WindowGroup {
       ZStack {
-        Color.black.ignoresSafeArea()
+        Color("LaunchGround").ignoresSafeArea()     // (what iOS showed while it opened: no flash between)
         if let model = host.model { SynthView(model: model) }
       }
       .overlay(alignment: .bottom) {

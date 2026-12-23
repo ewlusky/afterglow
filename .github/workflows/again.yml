@@ -16,7 +16,7 @@ name: again
 
 on:
   workflow_run:
-    workflows: [apple, testflight, iPad apps, synth]
+    workflows: [apple, testflight, iPad apps, synth, synth-testflight]
     types: [completed]
 
 permissions:

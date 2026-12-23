@@ -16,6 +16,7 @@ dragged, in any size a window can have. Nothing here has run on a real iPhone or
 | `Face/` | The screen itself, in Swift that imports nothing of Apple's but Foundation: where things lie, how they look, what a finger does, what the line at the top says. |
 | `Extension/`, `App/` | The plug-in, and the app that carries it. |
 | `targets.yml` | Their Xcode targets, which `../project.yml` includes. |
+| `tools/` | The icon (`icon.py`: the filter's picture, and the light dot a finger takes hold of), and what decides whether a build is sent (`gate.sh`). |
 
 ## What is settled for good
 
@@ -215,7 +216,9 @@ In the app the tempo is that of the sound that was chosen; in a host it is the h
   with everything in the host's own list, a project saved and opened again at another rate, and the plug-in found and run
   by iOS in its own process, played and saved. `ScreenTests.swift` has the screen on a device: the letters are as wide as the
   table says they are, the light has its shader, a number is written, VoiceOver finds a name for everything.
-- `.github/workflows/synth.yml` runs all of it. `testflight.yml` does not send this app anywhere yet.
+- `.github/workflows/synth.yml` runs all of it. What passes on `main` goes to the owner's own devices through
+  `.github/workflows/synth-testflight.yml` ([how](../README.md#to-a-device-through-testflight)), once the app has its entry
+  on App Store Connect. `tools/gatetest.sh` and `tools/asctest.mjs` try what that workflow does before it asks for a Mac.
 
 ## What iOS does with a parameter
 
@@ -231,7 +234,7 @@ effect has yet are kept for them. An LFO in a host's tempo, a delay before an en
 later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. The app takes no MIDI of its own (Core MIDI), does not play in
-the background and has no icon. Six sounds of our own are there to begin with; a person's own cannot be kept by name yet, and
+the background. Six sounds of our own are there to begin with; a person's own cannot be kept by name yet, and
 a host's list of presets does not show the six. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
 has not been run. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
 is saved.
