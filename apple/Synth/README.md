@@ -52,10 +52,18 @@ script with its new hashes.
   by iOS in its own process, played and saved.
 - `.github/workflows/synth.yml` runs all of it. `testflight.yml` does not send this app anywhere yet.
 
+## What iOS does with a parameter
+
+The host's tree keeps each value itself, and what the engine changes on its own is not seen there: `AUParameter.value`
+goes on giving what was last set through the tree (seen in the simulator of Xcode 27; Apple's header only says that the
+engine is asked for a value "known to be stale"). So whatever changes a parameter from within the core, as a bend range by
+MIDI does, is told to the tree from outside the audio thread: `SynthAudioUnit.catchUp()`.
+
 ## Not there yet
 
 Pressure and slide are heard by the core and move nothing until there is a modulation matrix. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. The app takes no MIDI of its own (Core MIDI), does not play in
 the background, keeps no patches and has no icon. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
-has not been run.
+has not been run. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
+is saved.

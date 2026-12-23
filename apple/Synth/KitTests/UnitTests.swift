@@ -74,10 +74,43 @@ final class UnitTests: XCTestCase {
         found.value = p.turn(knob)
         XCTAssertEqual(unit.engine.value(p.id), p.turn(knob), p.key)
       }
-      unit.engine.set(p.id, p.start)
-      XCTAssertEqual(found.value, p.start, p.key)
+      found.value = p.start
+      XCTAssertEqual(unit.engine.value(p.id), p.start, p.key)
     }
     XCTAssertTrue(unit.supportsMPE)
+  }
+
+  /// A controller that is plugged in sends its bend range (RPN 0). It is heard at once; the host's tree, which keeps its
+  /// values itself, learns of it when the unit catches up, and so do a screen and a project.
+  func testAHostLearnsOfAControllersBendRange() throws {
+    let rig = try Rig()
+    let tree = try XCTUnwrap(rig.unit.parameterTree)
+    let finger = try XCTUnwrap(SynthParam.named("play.bend_note")), all = try XCTUnwrap(SynthParam.named("play.bend_all"))
+    func shown(_ p: SynthParam) -> Float? { tree.parameter(withAddress: AUParameterAddress(p.id))?.value }
+    func send(_ range: UInt8, channel: UInt8) {
+      for (number, value) in [(101, 0), (100, 0), (6, range)] as [(UInt8, UInt8)] { rig.midi([0xB0 | channel, number, value]) }
+      XCTAssertEqual(rig.make(64), noErr)
+    }
+    send(24, channel: 1)
+    XCTAssertEqual(rig.unit.engine.value(finger.id), 24)
+    rig.unit.catchUp()
+    XCTAssertEqual(shown(finger), 24)
+    XCTAssertEqual(shown(all), all.start)
+    XCTAssertEqual(rig.unit.engine.value(finger.id), 24, "what the host is told does not come back as another value")
+
+    send(12, channel: 0)
+    let state = try XCTUnwrap(rig.unit.fullState)
+    XCTAssertEqual(shown(all), 12, "a project is saved with what is played")
+    let again = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    again.fullState = state
+    XCTAssertEqual(again.engine.value(finger.id), 24)
+    XCTAssertEqual(again.engine.value(all.id), 12)
+
+    // (a screen that opens later shows it, and one that is open learns of it)
+    let screen = SynthModel(unit: rig.unit)
+    XCTAssertEqual(screen.values[finger.index], 24)
+    send(36, channel: 1)
+    wait(for: [expectation(for: NSPredicate { _, _ in screen.values[finger.index] == 36 }, evaluatedWith: nil)], timeout: 30)
   }
 
   /// The core's own script (apple/Core/synth/test/golden.txt says how it reads) through the unit's render block: the

@@ -81,7 +81,8 @@ public final class SynthAudioUnit: AUAudioUnit {
     let tree = AUParameterTree.createTree(withChildren: groups.map {
       AUParameterTree.createGroup(withIdentifier: $0.key, name: $0.name, children: $0.params)
     })
-    // (these run on whatever thread a value is set or asked for on; they hold the engine, not the unit)
+    // (these run on whatever thread a value is set or asked for on; they hold the engine, not the unit. The tree keeps
+    // its values itself and asks the engine only when the system thinks one is out of date: see catchUp)
     tree.implementorValueObserver = { param, value in engine.set(UInt32(param.address), value) }
     tree.implementorValueProvider = { param in engine.value(UInt32(param.address)) }
     tree.implementorStringFromValueCallback = { param, value in
@@ -114,6 +115,16 @@ public final class SynthAudioUnit: AUAudioUnit {
     set {}
   }
 
+  /// Tells the host and every screen what the engine has set by itself: the two bend ranges, which a controller sends when
+  /// it is plugged in. The screen calls this while it is open, and it is done before a host saves its project.
+  public func catchUp() {
+    for id in [SYNTH_PLAY_BEND_NOTE, SYNTH_PLAY_BEND_ALL] {
+      let played = engine.value(UInt32(id))
+      guard let shown = tree.parameter(withAddress: AUParameterAddress(id)), shown.value != played else { continue }
+      shown.value = played
+    }
+  }
+
   // MARK: patches and a host's projects
 
   /// The patch it plays. Set, the sound changes all at once, and the host and the screens hear of every parameter.
@@ -130,6 +141,7 @@ public final class SynthAudioUnit: AUAudioUnit {
   /// names them. A state with our patch in it is read from the patch; one without, by the numbers.
   public override var fullState: [String: Any]? {
     get {
+      catchUp()                                      // (so that both parts say the same)
       var state = super.fullState ?? [:]
       state[SynthAudioUnit.stateKey] = patch.data()
       return state

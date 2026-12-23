@@ -10,13 +10,16 @@ import AudioToolbox
 
 /// What the screen shows of one Audio Unit. Main thread.
 public final class SynthModel: ObservableObject {
-  @Published fileprivate(set) var values: [Float]
+  @Published public fileprivate(set) var values: [Float]
   @Published fileprivate(set) var held: Set<Int> = []
   private let unit: AUAudioUnit
   private var token: AUParameterObserverToken?
+  private var watch: Timer?
 
   public init(unit: AUAudioUnit) {
     self.unit = unit
+    let ours = unit as? SynthAudioUnit               // (in another process it is only a stand-in for ours)
+    ours?.catchUp()
     values = SynthParam.all.map { unit.parameterTree?.parameter(withAddress: AUParameterAddress($0.id))?.value ?? $0.start }
     // (a host's automation, a patch, another screen: told on a thread of the system's)
     token = unit.parameterTree?.token(byAddingParameterObserver: { [weak self] address, value in
@@ -25,9 +28,13 @@ public final class SynthModel: ObservableObject {
         self?.values[p.index] = value
       }
     })
+    if let ours = ours {
+      watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak ours] _ in ours?.catchUp() }
+    }
   }
 
   deinit {
+    watch?.invalidate()
     if let token = token { unit.parameterTree?.removeParameterObserver(token) }
   }
 

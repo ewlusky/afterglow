@@ -60,6 +60,7 @@ jobs:
       - name: The bench with Apple's compiler, on Apple's chip
         run: sh apple/Core/synth/test/run.sh plain
       - name: The Xcode project
+        id: project
         run: cd apple && xcodegen generate
       - name: The Audio Unit, the plug-in and the app in an iPhone simulator
         run: |
@@ -71,6 +72,8 @@ jobs:
             | grep -E "error:|SynthHost:|Test (Case|Suite)|Test skipped|Executed|\*\* |Testing (started|failed)" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" /tmp/test.log
       - name: The app and its plug-in for a real device (unsigned)
+        # (also when a test failed: Macs are scarce, so one run says all it can)
+        if: ${{ !cancelled() && steps.project.outcome == 'success' }}
         run: |
           set -o pipefail
           cd apple
