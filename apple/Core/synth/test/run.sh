@@ -1,7 +1,8 @@
 #!/bin/sh
 # SynthCore's tests (synthtest.c says what each looks at). SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 #   sh apple/Core/synth/test/run.sh            the bench, the script (golden.txt), the oscillators (osctest.c), the filter
-#                                              (filttest.c), the modulation (modtest.c), threads, the parameters' generator
+#                                              (filttest.c), the modulation (modtest.c), the effects (fxtest.c), threads, the
+#                                              parameters' generator
 #   sh apple/Core/synth/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/synth/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/synth/test/run.sh arm64      the bench and the script built for arm64 Linux and run in qemu
@@ -25,18 +26,20 @@ case "$kind" in
 esac
 out="$root/build/synth-$kind"
 mkdir -p "$out"
-for f in synth synth_params; do
+for f in synth synth_params synth_fx; do
   # shellcheck disable=SC2086
   $CC $FLAGS -c -o "$out/$f.o" "$synth/$f.c"
 done
 # shellcheck disable=SC2086
-$CC $FLAGS -o "$out/synthtest" "$here/synthtest.c" "$out/synth.o" "$out/synth_params.o" -lm -lpthread
+$CC $FLAGS -o "$out/synthtest" "$here/synthtest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" -lm -lpthread
 # shellcheck disable=SC2086
-$CC $FLAGS -o "$out/osctest" "$here/osctest.c" "$out/synth.o" "$out/synth_params.o" -lm
+$CC $FLAGS -o "$out/osctest" "$here/osctest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" -lm
 # shellcheck disable=SC2086
-$CC $FLAGS -o "$out/filttest" "$here/filttest.c" "$out/synth.o" "$out/synth_params.o" -lm
+$CC $FLAGS -o "$out/filttest" "$here/filttest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" -lm
 # shellcheck disable=SC2086
-$CC $FLAGS -o "$out/modtest" "$here/modtest.c" "$out/synth.o" "$out/synth_params.o" -lm
+$CC $FLAGS -o "$out/modtest" "$here/modtest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" -lm
+# shellcheck disable=SC2086
+$CC $FLAGS -o "$out/fxtest" "$here/fxtest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" -lm
 T="$RUN $out/synthtest"
 fails=0
 if [ "$kind" != tsan ]; then
@@ -52,6 +55,8 @@ if [ "$kind" != tsan ] && [ "$kind" != arm64 ]; then
   "$out/filttest" $slow || fails=$((fails + 1))
   # shellcheck disable=SC2086
   "$out/modtest" $slow || fails=$((fails + 1))
+  # shellcheck disable=SC2086
+  "$out/fxtest" $slow || fails=$((fails + 1))
 fi
 if [ "$kind" != arm64 ]; then $T threads "${SYNTH_THREAD_SECS:-3}" || fails=$((fails + 1)); fi
 if [ "$kind" = plain ]; then
@@ -59,7 +64,7 @@ if [ "$kind" = plain ]; then
   # (.._chk: the same memset and memcpy, which Apple's headers have look at the room there is; .._chkstk_darwin: Apple's
   # compiler looks, before a function with much on its stack, whether the thread's stack has room for it: a few
   # instructions of libpthread's, no call of the system)
-  asked=$(nm -u "$out/synth.o" "$out/synth_params.o" | awk 'NF && !/:$/ { print $NF }' | sed 's/^_//' | grep -vE '^(synth_.*|calloc|free|memset|memcpy|bzero|strcmp|_*(memset|memcpy)_chk|_*stack_chk_.*|_*chkstk_darwin)$' | sort -u)
+  asked=$(nm -u "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" | awk 'NF && !/:$/ { print $NF }' | sed 's/^_//' | grep -vE '^(synth_.*|calloc|free|memset|memcpy|bzero|strcmp|_*(memset|memcpy)_chk|_*stack_chk_.*|_*chkstk_darwin)$' | sort -u)
   if [ -z "$asked" ]; then echo "ok   the core asks the system for nothing but memory"; else echo "FAIL the core asks the system for:" $asked; fails=$((fails + 1)); fi
   node "$here/genparams.mjs" || fails=$((fails + 1))
 fi

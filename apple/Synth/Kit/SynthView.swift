@@ -125,10 +125,11 @@ private struct SynthControl: View {
       }
       .accessibilityHidden(true)
       if p.kind == .choice {
-        Picker(p.fullName, selection: Binding(get: { Int(value) }, set: { model.set(p, Float($0)) })) {
+        let choice = Picker(p.fullName, selection: Binding(get: { Int(value) }, set: { model.set(p, Float($0)) })) {
           ForEach(p.choices.indices, id: \.self) { Text(p.choices[$0]).tag($0) }
         }
-        .pickerStyle(.segmented)
+        // (more than a finger can tell apart side by side: a menu)
+        if p.choices.count > 7 { choice.pickerStyle(.menu) } else { choice.pickerStyle(.segmented) }
       } else {
         Slider(value: Binding(get: { p.knob(value) }, set: { model.set(p, p.turn($0)) }), in: 0...1) { touched in
           model.set(p, value, touched ? .touch : .release)

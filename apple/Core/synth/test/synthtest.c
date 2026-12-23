@@ -537,7 +537,7 @@ static void stealing(void)
 }
 
 /* a short piece that gives every parameter something to do: both oscillators in shapes that have a width, the filter on,
-   a route from everything that only routes make heard */
+   a route from everything that only routes make heard, every effect on, and beats so quick that the longest echo comes too */
 static uint64_t piece_with(int i, float v)
 {
   synth *s = fresh();
@@ -549,7 +549,10 @@ static uint64_t piece_with(int i, float v)
   synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_PULSE); synth_set(s, SYNTH_OSC1_WIDTH, 40);
   synth_set(s, SYNTH_OSC2_SHAPE, SYNTH_OSC2_SHAPE_TRIANGLE); synth_set(s, SYNTH_OSC2_LEVEL, -6); synth_set(s, SYNTH_OSC2_WIDTH, 30);
   synth_set(s, SYNTH_FILTER1_TYPE, SYNTH_FILTER1_TYPE_LOW_24); synth_set(s, SYNTH_FILTER1_RESONANCE, 30);
+  synth_set(s, SYNTH_CHORUS_MIX, 40); synth_set(s, SYNTH_DELAY_MIX, 40); synth_set(s, SYNTH_REVERB_MIX, 40);
+  synth_tempo(s, 960);
   if (i >= 0) synth_set(s, ID(i), v);
+  if (i >= 0 && ID(i) == SYNTH_DELAY_TIME) synth_set(s, SYNTH_DELAY_NOTE, SYNTH_DELAY_NOTE_FREE);     /* (which no other echo keeps to) */
   synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
   for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
   for (int k = 0; k < 4; k++) synth_midi(s, 0x81 + k, 60 + 4 * k, 0);
@@ -567,8 +570,11 @@ static void heard(void)
     int differs = 0;
     for (int k = 0; k < 3; k++) differs |= piece_with(i, to[k]) != as_it_starts;
     if (!differs) { all = 0; printf("     %s changes nothing\n", p->key); }
-    if (p->kind == SYNTH_KIND_ENUM) for (int a = 0; a < p->choices; a++) for (int b = a + 1; b < p->choices; b++)
-      if (piece_with(i, (float)a) == piece_with(i, (float)b)) { all = 0; printf("     %s: %s and %s are one\n", p->key, p->choice[a], p->choice[b]); }
+    uint64_t of[32] = { 0 };
+    if (p->kind == SYNTH_KIND_ENUM) for (int a = 0; a < p->choices && a < 32; a++) {
+      of[a] = piece_with(i, (float)a);
+      for (int b = 0; b < a; b++) if (of[a] == of[b]) { all = 0; printf("     %s: %s and %s are one\n", p->key, p->choice[b], p->choice[a]); }
+    }
   }
   ok(all, "every parameter a host is shown changes the sound, and every choice of one is its own");
   /* turned while a note sounds: no step bigger than the tone's own */
@@ -602,8 +608,9 @@ static void heard(void)
 }
 
 /* ---- the script that every build must play alike --------------------------------------------------------------------
-   Lines: "p ID VALUE" sets a parameter; "w PLACE FROM SIDES BY SIDES TO DEPTH" a route, by its keys, "-" being none; "m OFFSET STATUS D1 D2" (hex) and "a OFFSET ID VALUE FRAMES" (automation) happen
-   in the next render; "r FRAMES" renders; "h HASH" is what everything so far must have come to. The Audio Unit plays the
+   Lines: "p ID VALUE" sets a parameter; "w PLACE FROM SIDES BY SIDES TO DEPTH" a route, by its keys, "-" being none;
+   "t BPM" is the host's tempo from the next render on; "m OFFSET STATUS D1 D2" (hex) and "a OFFSET ID VALUE FRAMES"
+   (automation) happen in the next render; "r FRAMES" renders; "h HASH" is what everything so far must have come to. The Audio Unit plays the
    same script (apple/Synth/KitTests). */
 static int golden(const char *path, int renew)
 {
@@ -618,6 +625,7 @@ static int golden(const char *path, int renew)
     unsigned a, b, c, d; float v; unsigned long long want;
     char from[24], by[24], to[40];
     if (line[0] == 'p' && sscanf(line, "p %u %f", &a, &v) == 2) synth_set(s, a, v);
+    else if (line[0] == 't' && sscanf(line, "t %f", &v) == 1) synth_tempo(s, v);
     else if (line[0] == 'w' && sscanf(line, "w %u %23s %u %23s %u %39s %f", &a, from, &b, by, &c, to, &v) == 7) {
       const synth_route w = { synth_source_find(from), synth_source_find(by), synth_target_find(to), (int)b, (int)c, v };
       if ((!w.from && *from != '-') || (!w.by && *by != '-') || (!w.to && *to != '-')) { wrong++; printf("     nobody's name: %s", line); }

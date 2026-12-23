@@ -13,7 +13,10 @@
     { "key": "lfo1", "name": "LFO 1", "ids": [800, 899] },
     { "key": "lfo2", "name": "LFO 2", "ids": [900, 999] },
     { "key": "macro", "name": "Macros", "ids": [1000, 1099] },
-    { "key": "voice", "name": "Voice", "ids": [1100, 1199] }
+    { "key": "voice", "name": "Voice", "ids": [1100, 1199] },
+    { "key": "chorus", "name": "Chorus", "ids": [1400, 1499] },
+    { "key": "delay", "name": "Delay", "ids": [1600, 1699] },
+    { "key": "reverb", "name": "Reverb", "ids": [1700, 1799] }
   ],
   "params": [
     { "id": 1, "key": "master.volume", "name": "Volume", "kind": "float", "unit": "dB", "min": -60, "max": 6, "default": -6, "curve": "lin", "min_text": "Off" },
@@ -71,7 +74,29 @@
     { "id": 1000, "key": "macro.m1", "name": "Macro 1", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
     { "id": 1001, "key": "macro.m2", "name": "Macro 2", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
     { "id": 1002, "key": "macro.m3", "name": "Macro 3", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
-    { "id": 1003, "key": "macro.m4", "name": "Macro 4", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" }
+    { "id": 1003, "key": "macro.m4", "name": "Macro 4", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+
+    { "id": 1400, "key": "chorus.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1401, "key": "chorus.rate", "name": "Rate", "kind": "float", "unit": "Hz", "min": 0.05, "max": 10, "default": 0.6, "curve": "exp" },
+    { "id": 1402, "key": "chorus.detune", "name": "Out of tune by", "kind": "float", "unit": "ct", "min": 0, "max": 50, "default": 8, "curve": "lin" },
+    { "id": 1403, "key": "chorus.voices", "name": "Voices", "kind": "int", "unit": "", "min": 1, "max": 4, "default": 2 },
+    { "id": 1404, "key": "chorus.low_cut", "name": "Low cut", "kind": "float", "unit": "Hz", "min": 20, "max": 1000, "default": 100, "curve": "exp", "min_text": "Off" },
+
+    { "id": 1600, "key": "delay.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1601, "key": "delay.note", "name": "In time", "kind": "enum", "values": ["Free", "1/1", "1/2 dotted", "1/2", "1/2 triplet", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16 dotted", "1/16", "1/16 triplet", "1/32"], "default": "1/8 dotted" },
+    { "id": 1602, "key": "delay.time", "name": "Time when free", "kind": "float", "unit": "s", "min": 0.001, "max": 4, "default": 0.375, "curve": "exp" },
+    { "id": 1603, "key": "delay.feedback", "name": "Feedback", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 35, "curve": "lin" },
+    { "id": 1604, "key": "delay.way", "name": "Echoes", "kind": "enum", "values": ["Straight", "Ping-pong"], "default": "Straight" },
+    { "id": 1605, "key": "delay.low_cut", "name": "Low cut", "kind": "float", "unit": "Hz", "min": 20, "max": 2000, "default": 100, "curve": "exp", "min_text": "Off" },
+    { "id": 1606, "key": "delay.high_cut", "name": "High cut", "kind": "float", "unit": "Hz", "min": 500, "max": 20000, "default": 8000, "curve": "exp" },
+
+    { "id": 1700, "key": "reverb.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1701, "key": "reverb.decay", "name": "Decay", "kind": "float", "unit": "s", "min": 0.2, "max": 60, "default": 2.5, "curve": "exp" },
+    { "id": 1702, "key": "reverb.size", "name": "Size", "kind": "float", "unit": "m", "min": 3, "max": 60, "default": 18, "curve": "exp" },
+    { "id": 1703, "key": "reverb.before", "name": "Before it", "kind": "float", "unit": "s", "min": 0, "max": 0.5, "default": 0.01, "curve": "lin", "min_text": "Nothing" },
+    { "id": 1704, "key": "reverb.damp", "name": "Highs half as long from", "kind": "float", "unit": "Hz", "min": 500, "max": 20000, "default": 5000, "curve": "exp" },
+    { "id": 1705, "key": "reverb.low_cut", "name": "Low cut", "kind": "float", "unit": "Hz", "min": 20, "max": 1000, "default": 120, "curve": "exp", "min_text": "Off" },
+    { "id": 1706, "key": "reverb.motion", "name": "Motion", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 40, "curve": "lin" }
   ],
   "retired": [],
   "sources": [
@@ -108,6 +133,10 @@
     { "key": "filter1.resonance", "name": "Resonance", "unit": "%", "most": 100, "low": 0, "high": 100 },
     { "key": "filter1.drive", "name": "Drive", "unit": "dB", "most": 36, "low": 0, "high": 36 },
     { "key": "lfo1.rate", "name": "Rate", "unit": "oct", "most": 12, "low": 0.01, "high": 40 },
-    { "key": "lfo2.rate", "name": "Rate", "unit": "oct", "most": 12, "low": 0.01, "high": 40 }
+    { "key": "lfo2.rate", "name": "Rate", "unit": "oct", "most": 12, "low": 0.01, "high": 40 },
+    { "key": "chorus.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "delay.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "delay.feedback", "name": "Feedback", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "reverb.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 }
   ]
 }

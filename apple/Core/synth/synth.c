@@ -4,7 +4,8 @@
  * What stands here for good is the frame: events that are heard on their own frame, parameters that any thread may
  * set, MPE's rules, stealing without a click. A voice plays two oscillators, the square an octave under the first and
  * noise (voice_tone) through a filter (voices_filtered, four voices at a time) under one envelope (voice_add). Up to 32
- * routes move nearly all of that, for each voice in its own way (sources, sums, lay; synth_mod.h says when).
+ * routes move nearly all of that, for each voice in its own way (sources, sums, lay; synth_mod.h says when). Behind the
+ * voices stand the effects (effects; synth_fx.h), and behind those the master.
  *
  * Time. Whatever is looked at now and then (parameters, bends, the master's gain) is looked at every SYNTH_GRID frames
  * counted from the start, never at the borders of a host's buffer; whatever runs, runs frame by frame. So a render can
@@ -746,6 +747,7 @@ void synth_control(synth *s, int ch, int cc, int v)
       voice *n = &s->v[i];
       if (n->state != V_NONE && (s->fingers || n->ch == ch)) n->state = V_LEFT;
     }
+    synth_fx_leave(&s->fx);
     break;
   case 121:
     if (zone) set_pedal(s, ch, 0);
@@ -789,6 +791,10 @@ static void silence(synth *s)
   s->clocks[0] = s->clocks[1] = 0;
   s->wheel = 0;
   for (int i = 0; i < 16; i++) clear_channel(&s->ch[i]);
+  synth_fx_silence(&s->fx);
+  memset(s->last, 0, sizeof s->last);
+  s->looked = 0;
+  s->listened = ~0u;
 }
 
 /* Where the levels and widths are going. */
@@ -824,13 +830,73 @@ static void share(synth *s)
   s->f[1] = set_of(s, s->was, &s->g[G_RESONANCE], &s->g[G_DRIVE], 0);
 }
 
+/* ---- the effects: they listen to one note, the one struck last of those held. When all are let go they stay with the one
+   they heard last, and when that has died away, with what it said last, but for what is no note's: the macros, the wheel,
+   an LFO that is Free. */
+#define FX_ROUTED (BIT(SYNTH_TO_CHORUS_MIX) | BIT(SYNTH_TO_DELAY_MIX) | BIT(SYNTH_TO_DELAY_FEEDBACK) | BIT(SYNTH_TO_REVERB_MIX))
+static void listened(synth *s, readings x)
+{
+  const voice *best = 0;
+  for (int i = 0; i < VOICES; i++) {
+    const voice *v = &s->v[i];
+    if (v->state == V_NONE || v->state == V_LEFT) continue;
+    const int held = v->state == V_HELD, new = (int32_t)(v->born - s->looked) >= 0;     /* (struck and let go since the last look) */
+    if (!held && !new && v->born != s->listened) continue;
+    if (!best || held > (best->state == V_HELD) || (held == (best->state == V_HELD) && best->born - v->born > 0x80000000u)) best = v;
+  }
+  s->looked = s->born;
+  if (best) { s->listened = best->born; sources(s, best, x); memcpy(s->last, x, sizeof s->last); return; }
+  memcpy(x, s->last, sizeof s->last);
+  read_macros(s, x);
+  if (s->fingers) read_one(x[SYNTH_FROM_WHEEL], s->wheel);
+  for (int k = 0; k < 2; k++)
+    if (s->p[k ? I_LFO2_START : I_LFO1_START] == SYNTH_LFO1_START_FREE) read_lfo(s, x[SYNTH_FROM_LFO1 + k], k, s->clocks[k] + s->pace[k] * SYNTH_GRID, (uint32_t)k + 1, 1);
+}
+
+static double hz_of(const synth *s, int i) { return s->p[i] <= TABLE[i].min ? 0 : s->p[i]; }             /* (a low cut at its end is off) */
+static double hz_under(const synth *s, int i) { return s->p[i] >= TABLE[i].max ? 0 : s->p[i]; }          /* (and a high one open) */
+
+/* a note's length in seconds, four beats to a whole one; one too long for the delay is halved until it fits, which is in
+   time too */
+static double echo_time(int note, double free, double bpm)
+{
+  static const double NOTE[] = { 0, 1, 3 / 4.0, 1 / 2.0, 1 / 3.0, 3 / 8.0, 1 / 4.0, 1 / 6.0, 3 / 16.0, 1 / 8.0, 1 / 12.0, 3 / 32.0, 1 / 16.0, 1 / 24.0, 1 / 32.0 };
+  double t = note ? NOTE[note] * 240 / bpm : free;
+  while (t > FX_ECHO_MOST) t *= 0.5;
+  return t;
+}
+
+/* once a SYNTH_GRID, and at any time while nobody hears anything: then all stands there at once */
+static void effects(synth *s, int at_once)
+{
+  double sum[SYNTH_TARGETS] = { 0 };
+  if (s->busy & FX_ROUTED) { readings x; listened(s, x); sums(s, x, sum); }
+  const float *p = s->p;
+  const fx_goals g = {
+    .chorus_mix = within(s, SYNTH_TO_CHORUS_MIX, p[I_CHORUS_MIX] * 0.01 + sum[SYNTH_TO_CHORUS_MIX]), .chorus_rate = p[I_CHORUS_RATE],
+    .chorus_detune = sm_exp2(p[I_CHORUS_DETUNE] * (1 / 1200.0)) - 1, .chorus_low = hz_of(s, I_CHORUS_LOW_CUT), .chorus_voices = (int)p[I_CHORUS_VOICES],
+    .delay_mix = within(s, SYNTH_TO_DELAY_MIX, p[I_DELAY_MIX] * 0.01 + sum[SYNTH_TO_DELAY_MIX]),
+    .delay_feedback = within(s, SYNTH_TO_DELAY_FEEDBACK, p[I_DELAY_FEEDBACK] * 0.01 + sum[SYNTH_TO_DELAY_FEEDBACK]),
+    .delay_low = hz_of(s, I_DELAY_LOW_CUT), .delay_high = hz_under(s, I_DELAY_HIGH_CUT), .delay_pong = (int)p[I_DELAY_WAY],
+    .delay_time = echo_time((int)p[I_DELAY_NOTE], p[I_DELAY_TIME], atomic_load(&s->bpm)),
+    .verb_mix = within(s, SYNTH_TO_REVERB_MIX, p[I_REVERB_MIX] * 0.01 + sum[SYNTH_TO_REVERB_MIX]), .verb_decay = p[I_REVERB_DECAY],
+    .verb_size = p[I_REVERB_SIZE], .verb_before = p[I_REVERB_BEFORE], .verb_damp = hz_under(s, I_REVERB_DAMP), .verb_low = hz_of(s, I_REVERB_LOW_CUT),
+    .verb_motion = p[I_REVERB_MOTION] * 0.01 };
+  synth_fx_look(&s->fx, &g, at_once);
+}
+
+/* nothing sounds, and nothing is still on its way out */
+static int heard(const synth *s);
+static int quiet(const synth *s) { return !s->ringing && !heard(s) && !synth_fx_rings(&s->fx); }
+
 /* A voice struck this moment has made no sound yet: while none has, nobody hears a level jump, and they all do, so that
-   a note never opens at a volume that was set before it. The routes too stand as they are asked for. */
+   a note never opens at a volume that was set before it. The routes too stand as they are asked for. (The master is heard
+   as long as an effect rings on.) */
 static void settle(synth *s)
 {
   double to[GLIDES];
   goals(s, to);
-  for (int i = 0; i < GLIDES; i++) s->g[i] = (glide){ to[i], 0 };
+  for (int i = quiet(s) ? 0 : G_RIGHT + 1; i < GLIDES; i++) s->g[i] = (glide){ to[i], 0 };
   places_on(s, 1);
   set_clocks(s);
   const int other = s->turned || s->type != (int)s->p[I_FILTER1_TYPE];
@@ -850,8 +916,10 @@ static void settle(synth *s)
     draw_filter(s, v, 0);
     if (other) v->f[0] = rested(s, v, v->dice);
   }
+  if (quiet(s)) effects(s, 1);
 }
 
+static int struck(const synth *s) { for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE && s->v[i].fresh) return 1; return 0; }
 static int heard(const synth *s)
 {
   for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE && s->v[i].y > 0) return 1;
@@ -920,8 +988,10 @@ void synth_render(synth *s, float *left, float *right, int32_t frames)
   int sounding = 0;
   while (frames > 0) {
     if (!s->at) look(s);
-    if (!heard(s)) settle(s);
+    const int settled = quiet(s);
+    if (!heard(s) && (!s->at || struck(s))) settle(s);    /* (never where a host only cut its buffer) */
     lay_all(s);
+    if (!s->at && !settled) effects(s, 0);
     const int n = frames < SYNTH_GRID - s->at ? frames : SYNTH_GRID - s->at;
     const int m = n * s->over, so_far = s->at * s->over;
     float mix[2][MOST] = { { 0 } };
@@ -936,26 +1006,53 @@ void synth_render(synth *s, float *left, float *right, int32_t frames)
       for (int k = 0; k < many; k++) { voice_add(s, v[k], x[k], mix, m, so_far); sounding += v[k]->state != V_NONE; }
       s->ringing = 1;
     }
-    /* (the master stands before the way down: what still rings there keeps the volume it was played at) */
     for (int c = 0; c < 2; c++) {
-      float *out = c ? right : left, x[MOST];
-      if (!s->ringing) { memset(out, 0, (size_t)n * sizeof *out); continue; }
-      const osc_line g = { s->g[G_LEFT + c].now, s->g[G_LEFT + c].d / s->over };
-      for (int i = 0; i < m; i++) x[i] = mix[s->busy & SIDE_ROUTED ? c : 0][i] * (float)(g.from + g.d * (so_far + i + 1));
-      if (s->over == 1) memcpy(out, x, (size_t)n * sizeof *out);
+      float *out = c ? right : left;
+      const float *x = mix[s->busy & SIDE_ROUTED ? c : 0];
+      if (!s->ringing) memset(out, 0, (size_t)n * sizeof *out);
+      else if (s->over == 1) memcpy(out, x, (size_t)n * sizeof *out);
       else for (int i = 0; i < n; i++) out[i] = down_run(&s->down[c], x[2 * i], x[2 * i + 1]);
-      for (int i = 0; i < n; i++) { const float high = out[i] < 0 ? -out[i] : out[i]; if (high > peak) peak = high; }
+    }
+    synth_fx_run(&s->fx, left, right, n, s->at);
+    for (int c = 0; c < 2; c++) {
+      float *out = c ? right : left;
+      const glide *g = &s->g[G_LEFT + c];
+      for (int i = 0; i < n; i++) {
+        out[i] *= (float)(g->now + g->d * (s->at + i + 1));
+        const float high = out[i] < 0 ? -out[i] : out[i];
+        if (high > peak) peak = high;
+      }
     }
     left += n; right += n; frames -= n;
     s->clock += n;
     s->at += n;
-    if (s->at == SYNTH_GRID) { s->at = 0; arrive(s); }
+    if (s->at == SYNTH_GRID) { s->at = 0; arrive(s); synth_fx_arrive(&s->fx); }
   }
   atomic_store(&s->s_voices, sounding);
   if (peak > atomic_load(&s->s_peak)) atomic_store(&s->s_peak, peak);
 }
 
 void synth_hush(synth *s) { atomic_store(&s->hush, 1); }
+
+void synth_tempo(synth *s, double bpm) { if (bpm >= 10 && bpm <= 1000) atomic_store(&s->bpm, (float)bpm); }
+
+/* (each part's own time to fall 60 dB, one after the other: a little more than it takes) */
+double synth_tail(const synth *s)
+{
+  int32_t on = 0;                                               /* a bit for each target that a route is on */
+  for (int i = 0; i < SYNTH_ROUTES; i++) { const synth_route r = synth_route_get(s, i); if (r.from && r.depth != 0) on |= 1 << r.to; }
+#define SET(i) ((double)atomic_load(&s->set[i]))
+  double t = SET(I_AMP_RELEASE);
+  if (SET(I_CHORUS_MIX) > 0 || on >> SYNTH_TO_CHORUS_MIX & 1) t += 0.04;
+  if (SET(I_DELAY_MIX) > 0 || on >> SYNTH_TO_DELAY_MIX & 1) {
+    const double back = on >> SYNTH_TO_DELAY_FEEDBACK & 1 ? 1 : SET(I_DELAY_FEEDBACK) * 0.01;
+    const double times = back <= 0.001 ? 1 : back >= 0.999 ? 1e6 : 1 + FALL_TURNS / -sm_log2(back);
+    t += times * echo_time((int)SET(I_DELAY_NOTE), SET(I_DELAY_TIME), atomic_load(&s->bpm));
+  }
+  if (SET(I_REVERB_MIX) > 0 || on >> SYNTH_TO_REVERB_MIX & 1) t += SET(I_REVERB_BEFORE) + SET(I_REVERB_DECAY);
+#undef SET
+  return t < SYNTH_TAIL_MOST ? t : SYNTH_TAIL_MOST;
+}
 
 void synth_stats_read(synth *s, synth_stats *out)
 {
@@ -966,7 +1063,7 @@ void synth_stats_read(synth *s, synth_stats *out)
 /* ---- opening ------------------------------------------------------------------------------------------------------- */
 int synth_set_rate(synth *s, double rate)
 {
-  if (!(rate >= SYNTH_RATE_MIN && rate <= SYNTH_RATE_MAX)) return 0;
+  if (!(rate >= SYNTH_RATE_MIN && rate <= SYNTH_RATE_MAX) || !synth_fx_open(&s->fx, rate)) return 0;
   s->rate = rate;
   s->over = rate < OVER_BELOW ? OVER : 1;
   s->vrate = rate * s->over;
@@ -996,9 +1093,15 @@ synth *synth_new(double rate)
   const synth_route none = { .from_sides = 1, .by_sides = 1 };
   for (int i = 0; i < SYNTH_ROUTES; i++) atomic_store(&s->route[i], wired(none));
   s->fingers = 15;
+  atomic_store(&s->bpm, 120);
   if (synth_set_rate(s, rate)) return s;
   free(s);
   return 0;
 }
 
-void synth_free(synth *s) { free(s); }
+void synth_free(synth *s)
+{
+  if (!s) return;
+  synth_fx_close(&s->fx);
+  free(s);
+}

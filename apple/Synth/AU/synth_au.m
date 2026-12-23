@@ -3,6 +3,7 @@
  *
  * Plain C in an Objective-C file. Nothing here locks, allocates or calls the system. */
 #import "synth_au.h"
+#include <Block.h>
 
 /* Universal MIDI Packets: MIDI 1.0 channel voice messages as they are, MIDI 2.0 ones with all their bits (the unit asks
    for 1.0, a host's list may hold them all the same); everything else is passed over. */
@@ -55,6 +56,22 @@ static void event_in(synth *s, const AURenderEvent *e)
   }
 }
 
+/* (kept as a plain pointer, so that Swift sees a plain struct and the audio thread counts no references) */
+void synth_au_context(synth_au *k, AUHostMusicalContextBlock block)
+{
+  const void *was = k->context;
+  k->context = block ? _Block_copy((__bridge const void *)block) : 0;
+  if (was) _Block_release(was);
+}
+
+static void tempo_in(const synth_au *k)
+{
+  if (!k->context) return;
+  __unsafe_unretained AUHostMusicalContextBlock ask = (__bridge __unsafe_unretained AUHostMusicalContextBlock)k->context;
+  double bpm = 0;
+  if (ask(&bpm, 0, 0, 0, 0, 0) && bpm > 0) synth_tempo(k->s, bpm);
+}
+
 OSStatus synth_au_render(const synth_au *k, const AudioTimeStamp *ts, uint32_t frames, AudioBufferList *out,
                          const AURenderEvent *events)
 {
@@ -65,6 +82,7 @@ OSStatus synth_au_render(const synth_au *k, const AudioTimeStamp *ts, uint32_t f
     if (!l) l = k->l;
     if (!r) r = k->r;
   }
+  tempo_in(k);
   const int64_t t0 = (ts->mFlags & kAudioTimeStampSampleTimeValid) ? (int64_t)ts->mSampleTime : 0;
   int64_t at = 0;
   for (const AURenderEvent *e = events; e; e = e->head.next) {

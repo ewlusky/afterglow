@@ -3,8 +3,9 @@
 A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (AUv3) for AUM, GarageBand, Logic and other
 hosts. A finger or a host's note goes through the plug-in to the core and is heard: two oscillators (sine, triangle, saw,
 pulse, each with its pitch, width and level), a sub and noise, through a filter with drive, under an envelope; and what
-moves them: a second envelope, two LFOs, the finger's own strike, press, slide and lift, four macros, over 32 routes.
-Effects come next, into a place that is already tested. Nothing here has run on a real iPhone or iPad, or in a real host.
+moves them: a second envelope, two LFOs, the finger's own strike, press, slide and lift, four macros, over 32 routes. Behind
+all that stand a chorus, a delay that keeps the host's time, and a reverb. Nothing here has run on a real iPhone or iPad, or
+in a real host.
 
 | Folder | What |
 |---|---|
@@ -130,11 +131,54 @@ passes an overtone is louder there.
 
 A new source or target goes into `synth_params.json`; `sources` or `stands` in `synth.c` gives it its meaning.
 
+## The effects
+
+Chorus, delay and reverb, in that order, at the host's rate, and behind them the master volume, so that a tail follows it.
+They are the synth's own, made after published work (`synth_fx.h` names it), and like the rest of the core they play the same
+bits on every chip. What was decided, and why:
+
+- **Mix.** Up to 50 % the sound stays as it is, to the last bit, and the effect comes up beside it; from there on the sound
+  goes. At 0 an effect is not worked out at all, and one that has nothing left to say sleeps.
+- **The chorus is set by how far it is out of tune**, in cents, not by milliseconds of depth: another rate then sounds as
+  thick as before. (A copy wanders 15 ms each way at most, so a very slow chorus is less out of tune than its knob says: with
+  "Rate" at 0.1 Hz no more than 10 cents.) What it changes goes through a low cut, so that a bass stays in its place.
+- **The delay's lengths are whole frames**, so an echo is the sound itself and one at 100 % feedback stays itself. Another
+  length does not glide, which would sing: the old echoes go while the new ones come, in 50 ms. It keeps time with the host
+  (`synth_tempo`; the Audio Unit asks for it on every render), 120 beats a minute where the host does not say.
+- **The reverb is a network of sixteen delays** as long as a room of so many metres makes them. Its decay is the time to fall
+  by 60 dB, the same for every tone up to "Highs half as long from", where it is half that. "Motion" turns pairs of the
+  network's lines into each other and leaves their lengths alone, so that a held tone breathes and is not put out of tune.
+  What comes in is made so loud that half a second of sound fills the room to its own height, whatever its size and decay;
+  what is already in there stays as it is when they change.
+- **Four routes reach them**: the three mixes and the delay's feedback. There is one reverb and there are ten fingers, so it
+  listens to the note struck last of those held, and stays with it when it is let go.
+- `synth_tail` says how long all that rings on, and the host is told (`tailTime`).
+
+`test/fxtest.c` has the sixteen marks, set before there was any effect to measure. The ones one hears:
+
+| | mark | measured |
+|---|---|---|
+| an echo: its frame, its level | the very one, 0.001 dB | the very one, 0.00001 dB |
+| the chorus's copies out of tune by what the knob says | 3 % | 1.3 % |
+| false tones of a copy beside a tone at 1 / 5 / 10 / 15 kHz | -70 / -70 / -65 / -55 dB | -81 / -82 / -76 / -70 |
+| the room's decay, 0.3 to 30 s in 6, 18 and 50 metres | 5 % | 1.4 % |
+| how dense it is from 25 ms on (Abel and Huang's measure: 1 is noise), least and mean | 0.8, 0.95 | 0.88, 0.99 |
+| its loudest single tone against what noise shows | 3 dB | 2.8 |
+| left against right, for a sound in the middle (correlation) | 0.1 | 0.006 |
+| out of tune with all of its motion | 0.5 cent | 0.2 |
+| the biggest step when any knob is thrown from end to end under a sound, against the sounds on the way | 1.5 | 1.1 |
+| what all three take, against sixteen notes | half | a quarter |
+
+Two marks were set anew right after measuring, and the test says so. With no motion at all a room of 12 metres has single
+tones that stand out by 5 dB: sixteen lines have too few tones of their own for so small a room, and that is what "Motion" is
+for. And a room has no ceiling: a minute of loud noise in one that takes a minute to die away adds up to 9.6 dB more than half a
+second of it, as it does on paper. The delay has one, at 2, so that endless echoes cannot grow.
+
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
-  oscillators, the filter, the modulation, and `golden.txt`, a script of notes, bends, automation, settings and routes that
-  every build must play to the last bit.
+  oscillators, the filter, the modulation, the effects, and `golden.txt`, a script of notes, bends, automation, settings,
+  routes and tempos that every build must play to the last bit.
 - `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, on the real core.
 - `Synth/KitTests/` on a Mac (`xcodebuild test -scheme SynthApp`): the same script through the Audio Unit's render block
   with everything in the host's own list, a project saved and opened again at another rate, and the plug-in found and run
@@ -150,7 +194,8 @@ MIDI does, is told to the tree from outside the audio thread: `SynthAudioUnit.ca
 
 ## Not there yet
 
-An LFO in a host's tempo, a delay before an envelope, curves for a route, a route to an envelope's times: each can come
+More effects (drive, phaser, equalizer, compressor) and their order as part of a patch; the numbers from 1200 to 1800 that no
+effect has yet are kept for them. An LFO in a host's tempo, a delay before an envelope, curves for a route, a route to an envelope's times: each can come
 later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. The app takes no MIDI of its own (Core MIDI), does not play in
