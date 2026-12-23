@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // The library is a folder of zips and nothing more: the app's Documents folder, which the Files app shows and a
-// computer fills over a cable. Every zip in it is mapped and read by GlowCore (Core/include/glow_packs.h: the reader
-// the web apps have, in C, with the same answers): NOISE packs, folders of rendered kits, .sfz instruments. What is
-// mapped is a copy of the app's own that nobody else can reach (`GlowZip`): a file of that folder may be cut short or
-// written over under the app's feet. A sound is decoded only when it is asked for (`prepare`, on any thread), and
+// computer fills over a cable. Every zip in it is read by GlowCore (Core/include/glow_packs.h: the reader the web apps
+// have, in C, with the same answers): NOISE packs, folders of rendered kits, .sfz instruments. What is read is a copy
+// of the app's own that nobody else can reach (`GlowZip`): a file of that folder may be cut short or written over
+// under the app's feet. A sound is decoded only when it is asked for (`prepare`, on any thread), and
 // then goes into one of the engine's slots (`GlowSlots`). Nothing is sent anywhere, and nothing is kept but the zips.
 //
 // A NOISE pack's sounds that have no samples, only oscillators, are here too (`isSynth`): GlowCore reads each as a
@@ -36,7 +36,7 @@ public struct GlowPackSound: Identifiable {
   /// A synth voice read from a preset of oscillators, not samples: no zones, and no memory to speak of.
   public let isSynth: Bool
 
-  /// Its zip (kept mapped as long as this sound is) and GlowCore's own record of it there.
+  /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there.
   let zip: GlowZip
   let raw: UnsafePointer<glow_psound>
 }
@@ -127,29 +127,32 @@ extension GlowEngine {
   }
 }
 
-/// A zip of the folder, mapped, with what GlowCore found in it. It is never changed once made, so any thread may
-/// read it; it lives as long as the library or any sound of it does.
+/// A zip of the folder, open, with what GlowCore found in it. It is never changed once made, so any thread may read it;
+/// it lives as long as the library or any sound of it does.
 ///
-/// The bytes mapped are not the file in the folder but a copy of it in the app's Caches. On an iPhone's disk such a
-/// copy is a clone: no byte is copied and no room is taken while the two are the same. The folder's file is the
-/// person's: the Files app, a cable or another app may cut it short or write over it at any time, and a page mapped
-/// from beyond a file's new end ends the app. Nobody else reaches the copy, and its name is taken away as soon as it
-/// is mapped, so that it is gone with the mapping, whatever becomes of the app.
+/// It is read a piece at a time, only what is asked for, and never mapped: an app may map only so much of an iPhone's
+/// memory space, and a library of all of a person's packs is larger than that. A disk that fails gives an error here.
+///
+/// The bytes read are not the file in the folder but a copy of it in the app's Caches. On an iPhone's disk such a copy
+/// is a clone: no byte is copied and no room is taken while the two are the same. The folder's file is the person's:
+/// the Files app, a cable or another app may cut it short or write over it at any time, and half of a sound would be
+/// of the old file, half of the new. Nobody else reaches the copy, and its name is taken away as soon as it is open, so
+/// that it is gone when it is closed, whatever becomes of the app.
 final class GlowZip {
   let file: String
   let size: Int
   let changed: Date
   let zip: OpaquePointer
   private let scan: OpaquePointer
-  private let data: NSData
+  private let source: OpenFile
 
   init(url: URL, size: Int, changed: Date) throws {
     file = url.lastPathComponent
     self.size = size
     self.changed = changed
-    let mapped = try GlowZip.map(url)
+    let copy = try GlowZip.copy(url)
     var why: UnsafePointer<CChar>?
-    guard let z = glow_zip_open(mapped.bytes.assumingMemoryBound(to: UInt8.self), mapped.length, &why) else {
+    guard let z = glow_zip_open_read(OpenFile.read, Unmanaged.passUnretained(copy).toOpaque(), copy.size, &why) else {
       throw GlowLibrary.Failure(GlowLibrary.text(why, or: "it is not a zip"))
     }
     guard let s = glow_scan_zip(z, url.deletingPathExtension().lastPathComponent, &why) else {
@@ -157,7 +160,7 @@ final class GlowZip {
       glow_zip_close(z)
       throw GlowLibrary.Failure(said)
     }
-    data = mapped
+    source = copy
     zip = z
     scan = s
   }
@@ -167,12 +170,47 @@ final class GlowZip {
     glow_zip_close(zip)
   }
 
-  /// Where the copies lie for the moment between their making and their mapping.
+  /// A file that is open for reading, for as long as this is there.
+  private final class OpenFile {
+    let size: UInt64
+    private let file: Int32
+
+    init?(_ path: String) {
+      let f = Darwin.open(path, O_RDONLY | O_CLOEXEC)
+      guard f >= 0 else { return nil }
+      var about = stat()
+      guard fstat(f, &about) == 0, about.st_size > 0 else {
+        Darwin.close(f)
+        return nil
+      }
+      file = f
+      size = UInt64(about.st_size)
+    }
+
+    deinit { Darwin.close(file) }
+
+    /// What GlowCore reads the zip with (`glow_read`), on any thread and several at once: `pread` has no place in the
+    /// file that two could fight over.
+    static let read: glow_read = { me, at, into, count in
+      guard let me = me else { return 0 }
+      let file = Unmanaged<OpenFile>.fromOpaque(me).takeUnretainedValue().file
+      var done = 0
+      while done < count {
+        let got = pread(file, into + done, count - done, off_t(at) + off_t(done))
+        if got < 0 && errno == EINTR { continue }
+        if got <= 0 { return 0 }
+        done += got
+      }
+      return 1
+    }
+  }
+
+  /// Where the copies lie for the moment between their making and their opening.
   static let shadows = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("GlowZips", isDirectory: true)
   /// What this run of the app names its own files with: a later run knows by it what an earlier one left behind.
   static let mine = "\(ProcessInfo.processInfo.processIdentifier)-"
 
-  private static func map(_ url: URL) throws -> NSData {
+  private static func copy(_ url: URL) throws -> OpenFile {
     let files = FileManager.default
     try? files.createDirectory(at: shadows, withIntermediateDirectories: true)
     let shadow = shadows.appendingPathComponent(mine + UUID().uuidString + ".zip")
@@ -182,10 +220,8 @@ final class GlowZip {
       throw GlowLibrary.Failure("it could not be opened")
     }
     defer { try? files.removeItem(at: shadow) }
-    guard let mapped = try? NSData(contentsOf: shadow, options: .alwaysMapped), mapped.length > 0 else {
-      throw GlowLibrary.Failure("it could not be opened")
-    }
-    return mapped
+    guard let file = OpenFile(shadow.path) else { throw GlowLibrary.Failure("it could not be opened") }
+    return file
   }
 
   /// Its packs, as the library lists them.
@@ -266,7 +302,7 @@ public final class GlowLibrary {
   }
 
   /// What an earlier run of the app left behind when it was ended in the middle of something: half a copy of a zip
-  /// in the folder (a hidden .part file), a zip's copy that was not mapped yet. This run's own are left alone.
+  /// in the folder (a hidden .part file), a zip's copy that was not opened yet. This run's own are left alone.
   private static func sweep(_ folder: URL) {
     let files = FileManager.default
     for url in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [])) ?? [] {

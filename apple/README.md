@@ -33,7 +33,7 @@ output latency iOS reports added. The counting is tested; what the numbers are o
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. And the stage (`StageTests.swift`): who sits where, the mixer and the loops on an engine, one REC button for whoever played last, a touch layout on each seat with three fingers gliding at once, two pretend Lightpads and a LUMI each on a port of its own, and the three snapped together; it needs nothing of Apple's, so `sh apple/KitTests/linux.sh` runs it on Linux as well (with `TouchTests.swift`, `LookTests.swift` for what both apps draw and say, and `DeskTests.swift` for ATELIER's screens without a screen: that everything fits in every window, that a layout plays the notes it shows, that settings stay), and `RoliTests.swift` puts the same three behind Core MIDI. |
 | `Look/` | The look of both apps, compiled into each: colours and type, the pictures of the sounds, the loops as rings and tiles, the pads' light, the wheel of chords, an arp's rings and an effect's field (`HandViews.swift`), and how an instrument's chords, arp and effects are read and set (`PlayerDials.swift`). What is drawn is worked out in plain Swift as a list of shapes (`Shapes.swift`; tested by `KitTests/LookTests.swift`, on Linux too) and drawn by one shader (`Light.metal`). A sound's picture is measured from the sound itself (`Core/glow_picture.c`) on a spare engine nobody hears. The letters are Instrument Sans (`Fonts/OFL.txt`). |
 | `App/` | AFTERGLOW for the iPhone (and an iPad). `Model.swift` holds the state and talks to the engine; `Desk.swift` stands between it and what is lit, and `Guide.swift` has the one line that says what to do now. Its screens: `PlayScreen.swift` (the four instruments with their loops round them, the pads, Record near the thumb), and in the pads' place `HandsPage.swift` (an instrument's chords as a wheel, its arp as rings; both can be played), `EffectsPage.swift` (four effects on the whole mix, each a square to move a finger in) and `LoopsPage.swift`; `SoundsPage.swift` (every sound by its picture, and a person's own packs), `TouchPage.swift` (what a hand does to a sound, measured), `SongSheet.swift` and `InstrumentsView.swift`. `Extras.swift` keeps what the song does not: how chords and arps are played, and the effects. `Shots.swift` poses them for pictures (debug builds only). |
-| `Atelier/` | ATELIER for the iPad. `AtelierApp.swift` holds the model, `StageDesk.swift` stands between it and the screens (who stands in front, the settings, what is lit), and `StageGuide.swift` has the pages, where everything stands in a window of any size, and the one line that says what to do now. `StageFrame.swift` is what stays on every page: the pages' names, the key and the speed at the top; Undo, Record, Play and Show me at the foot; the four players beside a page that is one player's. The pages: `StageView.swift` (four players on a floor, dragged to mix, held to mute; before them the pad, the keys and the pad of `Seats.swift`: what an instrument there plays, or a surface to play), `SoundPage.swift`, `ChordsPage.swift`, `EffectsPage.swift` and `LoopsPage.swift`. Over them: `SoundsPanel.swift` (every sound by its picture, and a person's own packs) and `Panels.swift` (a pad's layouts, the key and the speed, the instruments and what the device reports). `Dials.swift` is every setting the stage does not keep itself, `Layouts.swift` the touch layouts as shapes. |
+| `Atelier/` | ATELIER for the iPad. `AtelierApp.swift` holds the model, `StageDesk.swift` stands between it and the screens (who stands in front, the settings, what is lit), and `StageGuide.swift` has the pages, where everything stands in a window of any size, and the one line that says what to do now. `StageFrame.swift` is what stays on every page: the pages' names, the key and the speed at the top; Undo, Record, Play and Show me at the foot; the four players beside a page that is one player's. The pages: `StageView.swift` (four players on a floor, dragged to mix, held to mute; before them the pad, the keys and the pad of `Seats.swift`: what an instrument there plays, or a surface to play), `SoundPage.swift`, `ChordsPage.swift`, `EffectsPage.swift` and `LoopsPage.swift`. Over them: `SoundsPanel.swift` (every sound by its picture, and a person's own packs) and `Panels.swift` (a pad's layouts, the key and the speed, the instruments and what the device reports). `Dials.swift` keeps every setting the stage does not (`Look/PlayerDials.swift`), `Layouts.swift` the touch layouts as shapes. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
 `.github/workflows/apple.yml` runs all of it on every push: the C tests on Linux and on a Mac, the app's tests in an
@@ -193,7 +193,8 @@ the same MPE sent by hand, to the last bit. How it feels takes a person's hands.
 The web apps read a zip of sounds in the browser (`ipad/core/zip.js`, `packs.js`, `flac.js`, `library.js`). The native
 apps read the same zips to the same answers, in C (`include/glow_packs.h`):
 
-- `glow_zip.c`: a zip read where it lies (ZIP64, stored and deflated entries, a name found whatever its case).
+- `glow_zip.c`: a zip read where it lies, in memory or by a function of the host's (ZIP64, stored and deflated entries, a
+  name found whatever its case).
 - `glow_audio.c`: FLAC, WAV and AIFF decoded, and the loudness measure that levels a sound against the built-in ones.
 - `glow_packs.c`: what a zip holds (a NOISE pack by its manifest, kits listed in a `renders.json`, loose SFZ
   instruments), a plan for what fits the memory a sound may take (stereo to mono, then fewer layers, then long notes
@@ -202,8 +203,12 @@ apps read the same zips to the same answers, in C (`include/glow_packs.h`):
 
 It is a port of the pages' code, number for number: zone numbers are kept as JavaScript keeps them and every pattern
 the page matches is matched the same way, so a pack is the same instrument on the page and in the app. The one known
-difference: names are compared without case for ASCII letters only. A sound file C does not decode here (Ogg, MP3) is
-asked of the host through a hook (`glow_decoder`): the app will hand it to Apple's decoders.
+difference: names are compared without case for ASCII letters only. A zip made by `tools/openpacks` says in its
+`glowsets.txt` where each sample set lies by its id, so packs share sets; an engine with a sampler of its own takes a set
+whole and untouched (`glow_samples_open`, `glow_samples_decode`: every zone, 16 bits, each sample at its own rate), and
+its wavetables the same way (`glowtables.txt`, `glow_table_open`: waves of 2048 samples).
+A sound file C does not decode here (Ogg, MP3) is asked of the host through a hook (`glow_decoder`): the app will hand it
+to Apple's decoders.
 
 In the apps the library is a folder of zips and nothing else (`Kit/GlowLibrary.swift`): the app's Documents folder,
 which the Files app shows as AFTERGLOW's and a computer can fill over a cable. A zip can also be picked in the app or
@@ -300,11 +305,14 @@ What iOS does to an app that makes sound, and what the app does about it (`Kit/G
   start again is made again.
 - **Memory:** when iOS says it is short, every one of a person's sounds that no track plays leaves its slot at once and
   the room is halved (not under 256 MB). A sound that left is decoded again when it is next asked for.
-- **A zip is a person's file.** The Files app, a cable or another app may cut it short or write over it at any time,
-  and a page mapped from beyond a file's new end ends an app. So what is mapped is the app's own copy in its Caches (a
-  clone: on an iPhone's disk it takes no room while the two are the same), whose name is removed as soon as it is
-  mapped. A zip from somewhere else is read the way iOS asks (`NSFileCoordinator`), so one in iCloud is fetched first.
-- **Ended in the middle:** half a copy of a zip (a hidden `.part` file in the folder) and a copy not yet mapped carry
+- **A zip is a person's file.** The Files app, a cable or another app may cut it short or write over it at any time. So
+  what is read is the app's own copy in its Caches (a clone: on an iPhone's disk it takes no room while the two are the
+  same), whose name is removed as soon as it is open. A zip from somewhere else is read the way iOS asks
+  (`NSFileCoordinator`), so one in iCloud is fetched first.
+- **A library may be larger than an app may map.** iOS gives an app only so much memory space, and all of a person's
+  packs together may pass it. So no zip is mapped: GlowCore asks for the pieces it wants (`glow_zip_open_read`) and the
+  app reads them from the open file; of each zip only its directory stays in memory.
+- **Ended in the middle:** half a copy of a zip (a hidden `.part` file in the folder) and a copy not yet opened carry
   the number of the run that made them, and the next run removes what is not its own.
 - **Core MIDI:** the 10 ms timer runs only while one of ROLI's instruments is there to be driven. What Core MIDI's
   thread was given for a source that has gone is kept (the newest 32) instead of freed after a guessed while.
