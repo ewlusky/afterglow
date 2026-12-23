@@ -61,6 +61,15 @@ static void dev_end(outq_t *q, int index, wb_t *w)
   m[n++] = checksum(w->b, w->n); m[n++] = 0xF7;
   q->len[q->n++] = n;
 }
+/* ROLI's own word of a finger, as its protocol has it (roli_BlocksProtocolDefinitions.h: 7 the kind, 5 its time after
+   the packet's, 5 the finger, 12 12 8 where it is, and from 0x13 on 8 8 8 how fast): a block in API mode tells of every
+   touch so, beside whatever its program makes of the touch. 0x10 down, 0x11 moved, 0x12 up; 0x13 to 0x15 with speed. */
+static void dev_touch(wb_t *w, int kind, int finger, int x, int y, int z)
+{
+  wput(w, (uint32_t)kind, 7); wput(w, 3, 5); wput(w, (uint32_t)finger, 5);
+  wput(w, (uint32_t)x, 12); wput(w, (uint32_t)y, 12); wput(w, (uint32_t)z, 8);
+  if (kind >= 0x13) { wput(w, 0x55, 8); wput(w, 0x2A, 8); wput(w, 0x7F, 8); }
+}
 static int is_blocks(const uint8_t *d, int n) { return n >= 9 && d[0] == 0xF0 && !d[1] && d[2] == 0x21 && d[3] == 0x10 && d[4] == 0x77 && d[n - 1] == 0xF7; }
 
 /* ---- a pretend Lightpad (fakepad.mjs) ------------------------------------------------------------------------------ */
@@ -76,6 +85,8 @@ typedef struct {
   struct { int id; int32_t v; } sets[2048]; int sets_n;
   int asks, packets, pings, topos;
   int index;                           /* the number its messages carry */
+  int finger;                          /* a finger is on it (0x10 .. 0x15, the kind of ROLI's word of it; 0: none): that
+                                          word comes first in every packet it sends but its list of blocks */
   char bad[256];
   outq_t out;
 } fpad;
@@ -88,7 +99,8 @@ static void fp_init(fpad *p, const uint8_t *program, int n)
   p->program = program; p->program_n = n; p->version = 5; p->index = 1;
   for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { p->cfg[C[i][0]] = C[i][1]; p->has[C[i][0]] = 1; }
 }
-static void fp_ack(fpad *p, int pk) { wb_t w; dev_begin(&w, p->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)pk, 10); dev_end(&p->out, p->index, &w); }
+static void fp_begin(const fpad *p, wb_t *w, uint32_t now) { dev_begin(w, now); if (p->finger) dev_touch(w, p->finger, 1, 1234, 3210, 200); }
+static void fp_ack(fpad *p, int pk) { wb_t w; fp_begin(p, &w, p->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)pk, 10); dev_end(&p->out, p->index, &w); }
 static void fp_let_go(fpad *p) { p->api = 0; p->running = 0; }
 /* a packet of a block's memory: what it says is written -> 0 when any of it falls outside the program's area */
 static int mem_put(uint8_t *mem, int *at, int *last, int v)
@@ -141,7 +153,7 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
       if (p->sets_n < 2048) { p->sets[p->sets_n].id = id; p->sets[p->sets_n].v = v; p->sets_n++; }
     } else if (cmd == 1) {
       rget(&r, 32); const int id = (int)rget(&r, 8); const int32_t v = p->has[id] ? p->cfg[id] : 0; p->asks++;
-      wb_t w; dev_begin(&w, p->now); wput(&w, 0x18, 7); wput(&w, 4, 4); wput(&w, (uint32_t)id, 8); wput(&w, (uint32_t)v, 32);
+      wb_t w; fp_begin(p, &w, p->now); wput(&w, 0x18, 7); wput(&w, 4, 4); wput(&w, (uint32_t)id, 8); wput(&w, (uint32_t)v, 32);
       wput(&w, (uint32_t)-10, 32); wput(&w, 127, 32); dev_end(&p->out, p->index, &w);
     } else fp_bad(p, cmd == 2 ? "asked for all its settings (a keyboard's question)" : "a config command it does not know");
   } else if (type == 0x02) {                        /* packets of the shared memory: written, then acknowledged */
@@ -156,7 +168,7 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
     const uint32_t a = rget(&r, 32), b = rget(&r, 32), c = rget(&r, 32);
     if (p->ev_n < 8192) { p->ev[p->ev_n].a = a; p->ev[p->ev_n].b = b; p->ev[p->ev_n].c = c; p->ev_n++; }
     if (p->api && p->running && a == FC('P', 'I', 'N', 'G')) {
-      wb_t w; dev_begin(&w, p->now); wput(&w, 0x28, 7); wput(&w, FC('P', 'O', 'N', 'G'), 32); wput(&w, b, 32); wput(&w, (uint32_t)p->version, 32); dev_end(&p->out, p->index, &w);
+      wb_t w; fp_begin(p, &w, p->now); wput(&w, 0x28, 7); wput(&w, FC('P', 'O', 'N', 'G'), 32); wput(&w, b, 32); wput(&w, (uint32_t)p->version, 32); dev_end(&p->out, p->index, &w);
     }
   } else fp_bad(p, "a message type it does not know");
 }
@@ -165,7 +177,7 @@ static void fp_at(fpad *p, uint32_t now) { p->now = now; if (p->api && now - p->
 /* its side button: in API mode it is reported; else ROLI's program steps its grid 1, 2, 4, 5 with it */
 static void fp_press(fpad *p, int down)
 {
-  if (p->api) { wb_t w; dev_begin(&w, p->now); wput(&w, down ? 0x20 : 0x21, 7); wput(&w, 0, 5); wput(&w, 0, 12); dev_end(&p->out, p->index, &w); return; }
+  if (p->api) { wb_t w; fp_begin(p, &w, p->now); wput(&w, down ? 0x20 : 0x21, 7); wput(&w, 0, 5); wput(&w, 0, 12); dev_end(&p->out, p->index, &w); return; }
   if (down) { static const int G[4] = { 1, 2, 4, 5 }; int g = p->cfg[20] ? p->cfg[20] : 5, i = 0; while (i < 3 && G[i] != g) i++; p->cfg[20] = G[(i + 1) % 4]; }
 }
 /* what our program would paint: the 25 words AFTERGLOW put into its heap, and how many screens it has been given */
@@ -185,6 +197,9 @@ typedef struct {
   int32_t cfg[256]; uint8_t has[256];
   int silent, no_sync, no_end, no_ask, clamp_bend, with_pad_first;
   int long_sync, no_touch, fixed_touch; /* its sync tells all it has; it has no switches for its modes' bend and pressure; it has them and will not change one */
+  int finger;                          /* a key is held (0x10 .. 0x15, the kind of ROLI's word of a finger, or 0x20: one of
+                                          its own buttons is; 0: none): that comes first in every packet it sends but its
+                                          list of blocks */
   uint32_t now;
   struct { int id; int32_t v; } sets[2048]; int sets_n;
   int asks, syncs, topos;
@@ -226,7 +241,13 @@ static void fk_config(fkeys *k, wb_t *w, int id)
 {
   wput(w, 0x18, 7); wput(w, 4, 4); wput(w, (uint32_t)id, 8); wput(w, (uint32_t)k->cfg[id], 32); wput(w, 0, 32); wput(w, 127, 32);
 }
-static void fk_ack(fkeys *k) { wb_t w; dev_begin(&w, k->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)k->last_packet, 10); dev_end(&k->out, k->index, &w); }
+static void fk_begin(const fkeys *k, wb_t *w, uint32_t now)
+{
+  dev_begin(w, now);
+  if (k->finger == 0x20) { wput(w, 0x20, 7); wput(w, 3, 5); wput(w, 0x0A5, 12); }
+  else if (k->finger) dev_touch(w, k->finger, 2, 777, 0, 90);
+}
+static void fk_ack(fkeys *k) { wb_t w; fk_begin(k, &w, k->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)k->last_packet, 10); dev_end(&k->out, k->index, &w); }
 /* time passes: as the Lightpad, 5 s without a ping and it runs its own program again */
 static void fk_at(fkeys *k, uint32_t now) { k->now = now; if (k->api && now - k->api_at > 5000u) { k->api = 0; k->running = 0; } }
 /* what AFTERGLOW KEYS would show for a note: its resting colour, its light's colour, how bright that is (0..7) */
@@ -278,7 +299,7 @@ static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
     const uint32_t a = rget(&r, 32), b = rget(&r, 32);
     if (a != FC('P', 'I', 'N', 'G')) { fk_bad(k, "a message its program does not know"); return; }
     if (!k->api || !k->running || k->no_pong) return;
-    wb_t w; dev_begin(&w, now); wput(&w, 0x28, 7); wput(&w, FC('P', 'O', 'N', 'G'), 32); wput(&w, b, 32); wput(&w, 1, 32); dev_end(&k->out, k->index, &w);
+    wb_t w; fk_begin(k, &w, now); wput(&w, 0x28, 7); wput(&w, FC('P', 'O', 'N', 'G'), 32); wput(&w, b, 32); wput(&w, 1, 32); dev_end(&k->out, k->index, &w);
     return;
   }
   if (type == 0x02 || type == 0x03) { fk_bad(k, "a program or a program's message (the Lightpad's)"); return; }
@@ -299,7 +320,7 @@ static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
   } else if (cmd == 1) {
     rget(&r, 32); const int id = (int)rget(&r, 8); k->asks++;
     if (k->no_ask || (k->no_touch && fk_is_touch(id))) return;
-    wb_t w; dev_begin(&w, now); fk_config(k, &w, id); dev_end(&k->out, k->index, &w);
+    wb_t w; fk_begin(k, &w, now); fk_config(k, &w, id); dev_end(&k->out, k->index, &w);
   } else if (cmd == 2) {
     /* What it tells of itself, as Evan's did on 17 December 2026 (tools/rolitap.c): a reset, ten settings in this
        order, five a packet, and the end in a packet of its own. Its mode, its modes' colour schemes, its bend range
@@ -311,13 +332,13 @@ static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
     const uint8_t *told = k->long_sync ? LONG : TOLD; const int told_n = k->long_sync ? 32 : 10;
     k->syncs++;
     if (k->no_sync) return;
-    wb_t w; dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 9, 4);
+    wb_t w; fk_begin(k, &w, now); wput(&w, 0x18, 7); wput(&w, 9, 4);
     for (int i = 0; i < told_n; i++) {
       if (k->has[told[i]] && !(k->no_touch && fk_is_touch(told[i]))) fk_config(k, &w, told[i]);
-      if (i % 5 == 4 && i + 1 < told_n) { dev_end(&k->out, k->index, &w); dev_begin(&w, now); }
+      if (i % 5 == 4 && i + 1 < told_n) { dev_end(&k->out, k->index, &w); fk_begin(k, &w, now); }
     }
     dev_end(&k->out, k->index, &w);
-    if (!k->no_end) { dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 7, 4); dev_end(&k->out, k->index, &w); }
+    if (!k->no_end) { fk_begin(k, &w, now); wput(&w, 0x18, 7); wput(&w, 7, 4); dev_end(&k->out, k->index, &w); }
   } else fk_bad(k, "a config command it does not know");
 }
 static int fk_set_of(const fkeys *k, int id) { int n = 0; for (int i = 0; i < k->sets_n; i++) n += k->sets[i].id == id; return n; }
@@ -325,7 +346,7 @@ static int fk_set_of(const fkeys *k, int id) { int n = 0; for (int i = 0; i < k-
 static void fk_mode_button(fkeys *k)
 {
   k->cfg[20] = (k->cfg[20] + 1) % 4;
-  wb_t w; dev_begin(&w, k->now); wput(&w, 0x18, 7); wput(&w, 0, 4); wput(&w, 20, 8); wput(&w, (uint32_t)k->cfg[20], 32); dev_end(&k->out, k->index, &w);
+  wb_t w; fk_begin(k, &w, k->now); wput(&w, 0x18, 7); wput(&w, 0, 4); wput(&w, 20, 8); wput(&w, (uint32_t)k->cfg[20], 32); dev_end(&k->out, k->index, &w);
 }
 /* ---- blocks snapped together on one cable ---------------------------------------------------------------------------- */
 /* A message with block 0's number, or the first block's own, is for the block on the cable; the others get theirs by

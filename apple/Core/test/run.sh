@@ -119,6 +119,9 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; 
 0 real lights tap.log 3
 0 told play tap.log 3
 0 told lights tap.log 3
+0 held look tap.log
+0 held play tap.log 3
+0 held lights tap.log 3
 TAPS
 fi
 if [ "$kind" != tsan ]; then

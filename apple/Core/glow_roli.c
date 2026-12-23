@@ -634,7 +634,18 @@ void glow_keys_rx(glow_keys *k, const uint8_t *m, int n, uint32_t ms)
       else if (cmd == 7) { if (ours && k->syncs) k->synced = 1; }  /* that was all it tells of itself */
       else if (cmd != 9) break;
     }
-    else break;                                       /* touches: not ours */
+    else if (t >= 0x10 && t <= 0x15) {                /* ROLI's own word of a finger (from 0x13 with its speed): read
+                                                         past by its size in ROLI's protocol, for what stands behind
+                                                         it in the packet (an acknowledged packet, a setting) is ours */
+      if (br_left(&r) < (t >= 0x13 ? 66 : 42)) break;
+      br_get(&r, 10); br_get(&r, 32);
+      if (t >= 0x13) br_get(&r, 24);
+    }
+    else if (t == 0x20 || t == 0x21) {                /* a button of its own, down or up: read past (5 its time, 12 which) */
+      if (br_left(&r) < 17) break;
+      br_get(&r, 17);
+    }
+    else break;                                       /* (nothing else is known: the rest of the packet is left) */
   }
 }
 

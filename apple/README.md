@@ -111,6 +111,13 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   `app/ag_grid.c`): set to MPE, given the track's grid, key and scale, and our pad program is put into its memory (RAM
   only: never its firmware, never its default program; let go, it runs its own again). The screen's grid is painted on
   it in the sound's colours, and its side button steps the tracks. One Lightpad an engine for now.
+- **A packet is read to its end.** A block in API mode tells of every touch in ROLI's own words too (its protocol's
+  messages 0x10 to 0x15, a button of its own as 0x20 and 0x21), beside whatever its program makes of the touch, and a
+  packet is a run of messages. Both drivers used to stop at the first such word, so what stood behind it in the same
+  packet was lost: a packet's acknowledgement (the screen then sent again a quarter of a second later), the side
+  button, a setting told. They now read past it by its size in ROLI's protocol, as ROLI's own reader does. The pretend
+  instruments can have a finger on them all the while, that word first in every packet they send, and link, load and
+  answer as without. Whether a real one packs its messages so is not known: no log of ours has a finger on a pad.
 - **A LUMI keyboard** lights AFTERGLOW's key and scale in the sound's colour, with the root white. A LUMI keeps what it
   is given, so it is first asked what it is (only a serial that starts LKB is touched) and what it has (all it tells
   of itself, then, one by one, what a real one leaves out of that: its mode, its modes' colour schemes, its bend
@@ -376,6 +383,9 @@ bit-identical to the page's.
   cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS.
 - A LUMI's switch for its keys' bend, on a real keyboard. It is written and read back on the pretend one; that a real
   one then sends bends is what `rolitap lights` is there to show (part 1 against part 5).
+- How a real Lightpad or LUMI packs ROLI's own word of a touch with its other messages (see "A packet is read to
+  its end"). `rolitap`'s log keeps every packet an instrument sends, to be read for that once someone has played
+  one during a run.
 - A Lightpad and a LUMI snapped together, on the real ones. Both light up through one port with the pretend pair, made
   from ROLI's own sources; how the two share the port's channels for their fingers is not known.
 - More than one person's packs. Both readers have read the owner's twenty (on his PC, where they stayed: 167 sounds
