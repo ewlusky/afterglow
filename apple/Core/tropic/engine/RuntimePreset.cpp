@@ -4645,8 +4645,8 @@ PresetProcessor::modulationFrames (
             {
                 mpe.values[0][lane] = evaluateModulationCurve (
                     mpeCurves.strike[lane], voice.strike);
-                mpe.values[1][lane] = evaluateModulationCurve (
-                    mpeCurves.glide[lane], voice.glide);
+                mpe.values[1][lane] = evaluateModulationCurve (   // tropic: an octave of bend is the whole of it
+                    mpeCurves.glide[lane], std::clamp (4.0F * voice.glide, -1.0F, 1.0F));   // (fixes.py, "the bend as a mover, an octave")
                 mpe.values[2][lane] = evaluateModulationCurve (
                     mpeCurves.slide[lane], voice.slide);
                 mpe.values[3][lane] = evaluateModulationCurve (
