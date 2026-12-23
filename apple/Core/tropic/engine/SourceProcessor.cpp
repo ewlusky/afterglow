@@ -478,6 +478,7 @@ public:
         int slideOrigin = detail::defaultMpeSlide;
         bool slideOriginPending = false;
         MpeVoiceValues mpe;
+        std::array<TouchGlide, 2> touch {};   // tropic: glide and slide on their way (fixes.py, "touch glide")
         int unison = 0;
         float detune = 0.0F, spread = 0.0F, symmetry = 0.0F;
         std::array<WavetableOscillator, maxUnison> oscillators {};
@@ -741,7 +742,13 @@ public:
                 ++eventIndex;
             }
             for (auto& voice : voices)
+            {
                 voice.slideOriginPending = false;
+                if (voice.touch[0].next (voice.mpe.glide))   // tropic: the touches glide (fixes.py, "touch glide")
+                    updateVoicePitch (voice);
+                if (voice.touch[1].next (voice.mpe.slide))
+                    voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
+            }
 
             double leftOutput = 0.0;
             double rightOutput = 0.0;
@@ -822,6 +829,8 @@ public:
     {
         processEvent (event, true, hasRoutes, routedAttack);
     }
+
+    void touchMoved() noexcept { invalidateRoutes(); }   // tropic: (fixes.py, "touch glide")
 
     [[nodiscard]] float presetAmpEnvelope (const std::size_t index) const noexcept
     {
@@ -909,6 +918,9 @@ public:
             voice.slideOriginPending = false;
             if (! voice.active)
                 continue;
+            voice.touch[0].next (voice.mpe.glide);   // tropic: the touches glide (fixes.py, "touch glide")
+            if (voice.touch[1].next (voice.mpe.slide))
+                voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
             routeVoice = &voice;
             // tropic (control): on Studio's grid (every controlInterval samples of the run) or at a note's first
             // sample the modulation is worked out afresh; in between its results follow a straight line
@@ -1335,6 +1347,7 @@ public:
             voice.strikeInput = held->strikeInput;
             voice.envelope2 = held->envelope2;
             voice.mpe = held->mpe;
+            voice.touch = held->touch;   // tropic: (fixes.py, "touch glide")
             voice.slideOrigin = held->slideOrigin;
             voice.slideOriginPending = held->slideOriginPending;
             voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
@@ -2160,7 +2173,7 @@ private:
         for (auto& voice : voices)
             if (voice.active && voice.gate && voice.channel == channel && (serial == 0 || voice.serial == serial))
             {
-                voice.mpe.glide = bend;
+                voice.touch[0].start (voice.mpe.glide, bend, sampleRate);   // tropic: glides there (fixes.py, "touch glide")
                 updateVoicePitch (voice);
             }
     }
@@ -2174,8 +2187,8 @@ private:
             {
                 if (voice.slideOriginPending)
                     voice.slideOrigin = value;
-                voice.mpe.slide = detail::mpeSlidePosition (
-                    config.mpeSlideRelative, voice.slideOrigin, value);
+                voice.touch[1].start (voice.mpe.slide, detail::mpeSlidePosition (   // tropic: glides there (fixes.py, "touch glide")
+                    config.mpeSlideRelative, voice.slideOrigin, value), sampleRate);
                 voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
             }
     }
@@ -3574,6 +3587,11 @@ void SourceProcessor::processPresetEvent (
     const MidiEvent& event, const bool hasRoutes, const bool routedAttack) noexcept
 {
     impl->processPresetEvent (event, hasRoutes, routedAttack);
+}
+
+void SourceProcessor::touchMoved() noexcept   // tropic: (fixes.py, "touch glide")
+{
+    impl->touchMoved();
 }
 
 std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (

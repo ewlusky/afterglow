@@ -44,8 +44,11 @@ from GNU's in the last bit of a sine or a power.
 allocation while eight notes play with presses, slides, bends and macros, and finds none. What eight held notes cost
 at 48 kHz in buffers of 256, as the test prints it: about 5 to 8 % of one core on the plain made-up presets, 25 to 30 %
 on the two made as busy as real sounds (wired as densely: two to four sources, 30 to 55 routes).
+A touch (press, slide, bend) moves to each new value along a straight line of about 18 ms, as the original's do, so
+the filter and the pitch that follow it are worked out every sample while it moves: with every finger of eight moving,
+a slide or a bend costs about 3 % of one core more than before, a press nothing measurable.
 
 ## How close it is
 
-Judged against the original on six real synth sounds (on the owner's PC; the judge is in the private repo): 91 of 154
-checks pass. Where it still differs, and what is being measured next, is in `engines/equator2.md` there.
+Judged against the original on six real synth sounds (on the owner's PC; the judge is in the private repo): 101 of
+165 checks pass. Where it still differs, and what is being measured next, is in `engines/equator2.md` there.

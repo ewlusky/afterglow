@@ -240,6 +240,36 @@ struct MpeVoiceValues
     float lift = 0.0F;
 };
 
+/**
+ * tropic: how a touch (bend, slide or press) reaches a new value, as Studio Player plays it: on a straight line of
+ * touchGlideSeconds, started afresh from where it is at each new value (fixes.py, "touch glide").
+ */
+inline constexpr double touchGlideSeconds = 0.0182;
+struct TouchGlide
+{
+    float to = 0.0F, step = 0.0F;
+    std::uint32_t left = 0;
+    void start (float& value, const float target, const double sampleRate) noexcept
+    {
+        if (left != 0 ? target == to : target == value)
+            return;
+        const auto frames = static_cast<std::uint32_t> (touchGlideSeconds * sampleRate + 0.5);
+        to = target;
+        left = frames;
+        if (frames == 0)
+            value = target;
+        else
+            step = (target - value) / static_cast<float> (frames);
+    }
+    bool next (float& value) noexcept   // one sample on: true while the value moves
+    {
+        if (left == 0)
+            return false;
+        value = --left == 0 ? to : value + step;
+        return true;
+    }
+};
+
 /** The fixed MPE voice capacity. Any thread can read it without failure. */
 inline constexpr std::size_t mpeVoiceCount = 16;
 
@@ -442,6 +472,9 @@ private:
 
     // Audio thread. Applies one event annotated by PresetProcessor. It cannot fail or allocate.
     void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;
+
+    // tropic: audio thread. A note's touch moved along its line: what it drives is worked out afresh (fixes.py, "touch glide").
+    void touchMoved() noexcept;
 
     // Audio thread. Returns the last Amp Envelope output of a preset voice, or zero for an inactive voice.
     [[nodiscard]] float presetAmpEnvelope (std::size_t voice) const noexcept;
