@@ -86,7 +86,9 @@ ROLI Studio's two note modules sit between a touch and the sound, one of each pe
 
 **Smart Chords** (SEQ tapped: on or off; held: the CHORDS page). Every note of the key plays the key's own chord on it,
 stacked in thirds from the scale: in C minor, C plays C minor, D plays D diminished, E flat plays E flat major. A note
-outside the key plays a dominant chord, the way out of it. INVERT turns each chord to the inversion nearest the one
+outside the key plays a dominant chord, the way out of it. SCALE has the nineteen a Lightpad knows; a scale of five
+notes takes its chords from the one it comes from (JAPANESE: lydian), WHOLE TONE plays augmented chords, ARABIC A
+diminished ones. INVERT turns each chord to the inversion nearest the one
 before, so a run of chords moves by small steps instead of jumping; at 4 VOICES the root stays in the bass and three
 voices over it move as a choir's do, seldom two in parallel fifths or octaves. The CHORDS page shows the key's seven chords as
 columns with their numerals (i, iio, III, iv, v, VI, VII), lights the one played and names it (Cm7, Ebmaj9, G7sus4 ..).

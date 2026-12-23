@@ -67,10 +67,10 @@ int apad_enc_cmd(int cmd, uint8_t *out)
 }
 
 /* ---- what we want ----------------------------------------------------------------------------------------------- */
-int apad_scale_id(int sc)                            /* MAJOR MINOR DORIAN PHRYGIAN MIXOLYD HARM MIN PENTA MAJ PENTA MIN BLUES CHROMATIC */
+int apad_scale_id(int sc)                            /* in AGP_SCALE_NAME's order */
 {
-  static const uint8_t R[10] = { 0, 1, 7, 8, 10, 2, 4, 5, 6, 18 };
-  return sc >= 0 && sc < 10 ? R[sc] : 18;
+  static const uint8_t R[19] = { 0, 1, 7, 8, 10, 2, 4, 5, 6, 18, 9, 11, 12, 3, 13, 14, 15, 16, 17 };
+  return sc >= 0 && sc < 19 ? R[sc] : 18;
 }
 void apad_want(int item, int32_t v)
 {

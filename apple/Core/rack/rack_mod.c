@@ -256,7 +256,7 @@ enum { L_WET, L_FREQ, L_DEPTH, L_POS, L_FB, L_SPREAD, L_PHASE, L_MODE, L_N };
 static const rk_ctl flanger_ctl[L_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 0.5f, NULL }, PCT("Depth", 50), { "Pos", RK_MS, RT_LIN, 0, 15, 1, NULL }, PCT("Feedback", 40),
   PCT("Spread", 0), { "Phase", RK_DEG, RT_LIN, 0, 360, 180, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 1, 0, "+ve\0-ve\0" } };
 #ifndef FL_MID
-#define FL_MID 2.52      /* ms at Depth 50 %: the wave runs Pos to Pos + 2 x FL_MID x Depth / 50 */
+#define FL_MID 2.4973    /* ms at Depth 50 %: the wave runs Pos to Pos + 2 x FL_MID x Depth / 50 (2.52 before FL_EXTRA was read) */
 #endif
 #ifndef FL_SWING
 #define FL_SWING 2.505   /* ms at Depth 50 %, before the smoothing */
@@ -269,6 +269,9 @@ static const rk_ctl flanger_ctl[L_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5,
 #endif
 #ifndef FL_LINE
 #define FL_LINE 0.245    /* each line to both sides */
+#endif
+#ifndef FL_EXTRA
+#define FL_EXTRA 2.0     /* measured: a still line is read two frames of 88.2 kHz further back than its time (two takes) */
 #endif
 #ifndef FL_CUT
 #define FL_CUT 42.18     /* Hz, on the way into the lines */
@@ -308,7 +311,7 @@ static void flanger_run(rk_place *p, float *l, float *r, int n) {
       double d, a, b;
       s->dl[c] += a1 * (s->pos + s->depth * (FL_MID + FL_SWING * cos(th + (c ? s->off : 0.0))) - s->dl[c]);
       d = s->dl[c];
-      y[c] = rk_dl_herm(&s->d[c], (d < 0.02 ? 0.02 : d) * fr);
+      y[c] = rk_dl_herm(&s->d[c], (d < 0.02 ? 0.02 : d) * fr + FL_EXTRA * p->rate / 88200.0);
       s->iy[c] = a = s->cut * (s->iy[c] + in[c] - s->ix[c]); s->ix[c] = in[c];        /* the low cut, on each part */
       s->fy[c] = b = s->cut * (s->fy[c] + y[c] - s->fx[c]); s->fx[c] = y[c];
       rk_dl_put(&s->d[c], (float)(s->k * a + s->sign * s->g * b + RK_TINY));
