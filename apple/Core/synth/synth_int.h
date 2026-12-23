@@ -10,6 +10,7 @@
 #include "synth_down.h"
 #include "synth_filt.h"
 #include "synth_wave.h"
+#include "synth_many.h"
 #include "synth_mod.h"
 #include "synth_fx.h"
 
@@ -31,23 +32,29 @@ enum { V_NONE, V_HELD, V_KEPT, V_FREED, V_LEFT };
 
 /* What must not jump when a knob does: it goes to a new value like a capacitor of 10 ms, in a straight line through each
    SYNTH_GRID. now: where it stood when this SYNTH_GRID began; d: how it moves, a frame. */
-enum { G_LEFT, G_RIGHT, G_OSC1, G_OSC2, G_SUB, G_NOISE, G_WIDTH1, G_WIDTH2, G_MORPH1, G_MORPH2, G_CUTOFF, G_RESONANCE, G_DRIVE, G_KEYS,
+enum { G_LEFT, G_RIGHT, G_OSC1, G_OSC2, G_SUB, G_NOISE, G_WIDTH1, G_WIDTH2, G_MORPH1, G_MORPH2, G_SPREAD1, G_SPREAD2, G_CUTOFF, G_RESONANCE, G_DRIVE, G_KEYS,
        G_PHASE1, G_PHASE2, G_MACRO1, G_MACRO2, G_MACRO3, G_MACRO4, GLIDES };
 typedef struct { double now, d; } glide;
 
 /* what a hand moves in steps, smoothed: one-sided, and of the two that rest in the middle two-sided too */
 enum { T_PRESS, T_SLIDE, T_SLIDE_2, T_LIFT, T_LIFT_2, T_BEND, T_WHEEL, TOUCHES };
 
+/* One of the copies of an oscillator. sine: how high a sine of its pitch stands (osc_tilt); off: how far it is from the note,
+   in octaves; and how those move, a sample. */
+typedef struct { osc o; double sine, dsine, off, doff; } copy;
+
 enum { OSC1, OSC2, SUB, OSCS };
 typedef struct {
   int state, ch, key, stage;
   uint32_t born;                /* which note of the synth's this is: the lowest is the oldest */
-  osc o[OSCS];
-  double sine[2], dsine[2];     /* how high a sine of oscillator 1 and 2 stands (osc_tilt) and how that moves, a sample */
+  copy o[2][COPIES];
+  int copies[2];                /* so many of them are going */
+  int wide;                     /* its left and its right are not the same any more (it stays so until it ends) */
+  osc sub;
   double octave[2], doctave[2]; /* the logarithm of their pitch in hertz, for a wave that has other forms for other notes */
-  float tone[2 * CLEAN_LAG];    /* the last samples of the oscillators, for TILT and CLEAN */
+  float tone[2][2 * CLEAN_LAG]; /* the last samples of the oscillators, left and right, for TILT and CLEAN */
   uint32_t dice;                /* the noise */
-  filt f[2];                    /* the filter, and the one of another type that is on its way out */
+  filt f[2][2];                 /* the filter, and the one of another type that is on its way out; each left and right */
   double g, dg;                 /* its cutoff (filt_tan) and how that moves, a sample */
   double y;                     /* the envelope */
   float level;                  /* what the strike made of it */
@@ -83,6 +90,11 @@ typedef struct { uint32_t wire; int from, by, to, from_two, by_two, fade; double
 
 /* now: what it wrote into "set" last. When something else stands there, somebody has set the parameter since. */
 typedef struct { float from, to, now; int64_t start; int32_t frames; int on; } ramp;
+
+/* What the voices share of an oscillator's unison: how loud each copy is on both sides (way: half way there), and where it
+   lies when this SYNTH_GRID is over (1: Spread). many: so many can be heard; alone: there is one, as if there were no
+   unison; wide: left and right differ, or will. */
+typedef struct { int many, alone, wide; glide g[COPIES][2]; double way[COPIES][2], off[COPIES]; } unison;
 
 struct synth {
   double rate, vrate;           /* the host's, and what the voices run at: */
@@ -121,6 +133,7 @@ struct synth {
   float fade_step;
   double k_glide, k_still;
   double ratio[2];              /* oscillator 1 and 2 against the note */
+  unison many[2];
   const wave_set *waves;
   double low_rate;              /* so many octaves too slow are the voices for the forms' overtones: at a host under 44.1 kHz */
   glide g[GLIDES];
@@ -135,6 +148,12 @@ struct synth {
   int stray;                    /* a bit for each LFO whose rate is moved by something that is not the same for all */
   double scale[SYNTH_TARGETS], low[SYNTH_TARGETS], high[SYNTH_TARGETS];   /* a unit of the target's, and its limits, as they are worked out */
   uint64_t clocks[2], pace[2];  /* the LFOs' common clocks: where they stood when this SYNTH_GRID began, and how far a frame takes them */
+  /* an LFO that keeps to the host's song: where that stood when this SYNTH_GRID began, in quarter notes, and whether it runs. One
+     that is taken to another place in it goes there in a fade: for so many SYNTH_GRIDs more it is heard also where it was, so
+     far from where it is. */
+  double beats;
+  int plays, leap[2];
+  uint64_t behind[2];
   double wheel, wheel_to;       /* the one that all hands with fingers share: smoothed, and where it was moved to */
   down down[2];                 /* left, right: the way to the host's rate */
   int ringing;                  /* there is a note, or something left of one in there */

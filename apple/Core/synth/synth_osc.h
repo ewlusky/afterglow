@@ -126,11 +126,10 @@ static inline void osc_change(osc *o, int shape, float *e, int so_far, const osc
 /* The next n samples (n > 0) are added to e, which begins with o->e and has room for n + OSC_CARRY; e[0] .. e[n - 1] are
    final after that. so_far: how far the lines of the width and of a sine's height have come. (Each sample asks for its
    place on the line anew: added up step by step it would come out a last bit different when the stretch is cut.) */
-static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, const osc_lines *l)
+__attribute__((always_inline)) static inline void osc_run_as(const int shape, osc *o, float *e, int n, int so_far, const osc_lines *l)
 {
   double at = o->at, step = o->step, f;
   const osc_line width = shape == SYNTH_OSC1_SHAPE_SYNC ? l->ratio : l->width, sine = l->sine;
-  osc_change(o, shape, e, so_far, l);
   for (int i = 0; i < n; i++, step += o->dstep) {
     double to = at + step;
     const double w0 = width.from + width.d * (so_far + i), w1 = width.from + width.d * (so_far + i + 1);
@@ -148,7 +147,7 @@ static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, const
       break;
     }
     case SYNTH_OSC1_SHAPE_TRIANGLE:
-      for (int k = 0; k < 2; k++) {
+      for (int k = 0; k < (to < 1 ? 1 : 2); k++) {          /* (the next turn's corners all lie beyond 1) */
         int way = osc_pass(at, to, k + w0 * 0.5, k + w1 * 0.5, &f);
         if (way) osc_corner(e + i, f, -way * osc_turn(w1 - width.d * f, step, -width.d));
         way = osc_pass(at, to, k + 1 - w0 * 0.5, k + 1 - w1 * 0.5, &f);
@@ -174,6 +173,18 @@ static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, const
   o->at = at;
   o->step = step;
   for (int i = 0; i < OSC_CARRY; i++) o->e[i] = e[n + i];
+}
+/* (a loop for each shape, so that it is asked for once and not at every sample) */
+static inline void osc_run(osc *o, int shape, float *e, int n, int so_far, const osc_lines *l)
+{
+  osc_change(o, shape, e, so_far, l);
+  switch (shape) {
+  case SYNTH_OSC1_SHAPE_SINE: osc_run_as(SYNTH_OSC1_SHAPE_SINE, o, e, n, so_far, l); break;
+  case SYNTH_OSC1_SHAPE_TRIANGLE: osc_run_as(SYNTH_OSC1_SHAPE_TRIANGLE, o, e, n, so_far, l); break;
+  case SYNTH_OSC1_SHAPE_SAW: osc_run_as(SYNTH_OSC1_SHAPE_SAW, o, e, n, so_far, l); break;
+  case SYNTH_OSC1_SHAPE_PULSE: osc_run_as(SYNTH_OSC1_SHAPE_PULSE, o, e, n, so_far, l); break;
+  default: osc_run_as(SYNTH_OSC1_SHAPE_SYNC, o, e, n, so_far, l); break;
+  }
 }
 
 /* nobody hears it: it only goes on turning */

@@ -19,12 +19,13 @@ typedef struct synth_au {
   float *_Nullable l;                  /* cap frames each, for a host that hands over no buffers of its own */
   float *_Nullable r;
   uint32_t cap;
-  const void *_Nullable context;       /* the host's block that knows its tempo: synth_au_context's */
+  const void *_Nullable context;       /* the host's blocks that know its tempo and beat, and whether it runs: synth_au_host's */
+  const void *_Nullable transport;
 } synth_au;
 
-/* While nothing renders: whom to ask for the tempo from now on (an Audio Unit's musicalContextBlock), or nobody. A host
-   that does not say has 120 beats a minute. */
-void synth_au_context(synth_au *k, AUHostMusicalContextBlock _Nullable block);
+/* While nothing renders: whom to ask from now on for the tempo and the beat (an Audio Unit's musicalContextBlock), and for
+   whether the song runs (its transportStateBlock), or nobody. A host that does not say has 120 beats a minute, and no song. */
+void synth_au_host(synth_au *k, AUHostMusicalContextBlock _Nullable context, AUHostTransportStateBlock _Nullable transport);
 
 /* An instrument of the app's own: whose notes they are (synthcore.h: hands). What a connection of Core MIDI's is given, so it
    stays where it is as long as anything may still come of that connection. */
@@ -37,7 +38,7 @@ typedef struct synth_au_hand {
 void synth_au_hear(const synth_au_hand *who, const MIDIEventList *list);
 
 /* The audio thread. Every event of the host's list (notes and controllers, old MIDI or an event list; a parameter, at
-   once or on its way) is heard on its own frame; the tempo is asked for once, at the start. Stereo, 32-bit float, not interleaved. */
+   once or on its way) is heard on its own frame; the tempo and the song's place are asked for once, at the start. Stereo, 32-bit float, not interleaved. */
 OSStatus synth_au_render(const synth_au *k, const AudioTimeStamp *ts, uint32_t frames, AudioBufferList *out,
                          const AURenderEvent *_Nullable events);
 

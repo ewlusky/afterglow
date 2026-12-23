@@ -80,10 +80,13 @@ final class FaceScene {
   /// The routes the list shows: all, or those of the mover that is chosen.
   var listed: [Int] { synth.routes.indices.filter { synth.routes[$0] != nil && (mover == nil || synth.routes[$0]!.from == mover!.source) } }
 
+  /// The mover that is chosen is an LFO that keeps the song's time.
+  var timed: Bool { mover.map { $0.isLFO && edit[$0.key + ".note"] > 0 } ?? false }
+
   var layout: FaceLayout {
     if let l = made { return l }
-    var pose = FacePose(mover: mover, sheet: sheet, card: card, row: edit.row, effect: effect, routes: listed, name: synth.name, changed: changed, yours: yours, own: own != nil,
-                        finds: find != nil, rolled: rolled)
+    var pose = FacePose(mover: mover, timed: timed, sheet: sheet, card: card, row: edit.row, effect: effect, routes: listed, name: synth.name, changed: changed, yours: yours, own: own != nil,
+                        finds: find != nil, beats: synth.alone, rolled: rolled)
     var l = FaceLayout(screen, pose)
     // (a list that has become shorter, a window that has become larger)
     let kept = rolled.filter { r, at in l.rooms[r].map { at <= $0.most + 0.01 } ?? true }
@@ -215,13 +218,14 @@ final class FaceScene {
   var changed: Bool {
     guard let s = sound?.patch else { return false }
     let v = synth.values
+    if synth.alone, !synth.steady, abs(synth.tempo - (sound?.bpm ?? synth.tempo)) > 0.01 { return true }
     return s.routes.filter { $0 != nil } != synth.routes.filter { $0 != nil } || v.indices.contains { v[$0] != s.values[$0] && !FaceTable.params[$0].key.hasPrefix("play.bend") }
   }
 
   func load(_ i: Int) {
     let all = sounds, s = all[((i % all.count) + all.count) % all.count]
     player.silence()
-    edit.once { edit.load(s.patch, tempo: s.bpm) }
+    edit.once { edit.load(s.patch, tempo: pace(of: s)) }
     lookAtWhatIsHeard()
     say("\(s.name). Play it, or tap Show me.")
   }
@@ -230,6 +234,34 @@ final class FaceScene {
 
   private func taken(_ name: String) -> Bool { synth.shelf.taken(name) }
   /// Asks for a name: its own, or the next one that is free.
+  /// The tempo a sound comes with, or the one that stays.
+  private func pace(of s: FaceSound) -> Double { synth.steady ? synth.tempo : s.bpm }
+
+  // MARK: the tempo, where no host has one
+
+  /// That of the sound, as it was made or kept.
+  var ownTempo: Double { sound?.bpm ?? 120 }
+  private var taps = FaceTaps()
+  /// These taps have changed the tempo: what they do on is the same step.
+  private var tapping = false
+
+  private func tellTempo() { say("\(FaceWords.tempo(synth.tempo)) beats a minute. Echoes and LFOs in the song’s time keep to it.") }
+  /// The beat is tapped: what counts is when a finger comes, not when it goes.
+  private func beaten() {
+    typing = false
+    let now = taps.tap(clock)
+    if taps.count < 3 { tapping = false }
+    guard let t = now else { return say("And again, in time.") }
+    if edit.keep(tempo: t.rounded(), joined: tapping) { tapping = true }
+    tellTempo()
+  }
+  /// One more, or one less.
+  func faster(_ way: Int) {
+    let t = synth.tempo
+    edit.keep(tempo: way > 0 ? (t + 0.001).rounded(.down) + 1 : (t - 0.001).rounded(.up) - 1)
+    tellTempo()
+  }
+
   private func ask() {
     naming = own?.name ?? (synth.name == SynthPatch().name ? SynthShelf.free("My sound", taken) : SynthShelf.free(SynthShelf.name(synth.name), taken))
     open(.naming)
@@ -268,7 +300,7 @@ final class FaceScene {
       do {
         try edit.shelve(s.name, nil)
         let next = sounds[at]                        // (there are always ours after them)
-        edit.load(next.patch, tempo: next.bpm)
+        edit.load(next.patch, tempo: pace(of: next))
         say("\(s.name) is gone. Undo brings it back.")
       } catch { say("It could not be taken away. \(error.localizedDescription)") }
     }
@@ -344,6 +376,7 @@ final class FaceScene {
         opener = .opens(i)
         if f.thing?.item == .wave(i) { opener = .wave(i) }
       case .by(let place): opener = .by(place)
+      case .tempo: opener = .button(.beat)
       case .exact, .naming: opener = .field          // (nothing there: a second tap on a line means something else)
       }
       open(nil as FaceCard?)
@@ -367,7 +400,7 @@ final class FaceScene {
     case .keys: f.hold = press(id, f.at.x, f.at.y)
     case .fader(let i, let own):
       begin()
-      hold(&f, x: FaceGrip(FaceTable.params[i].key, thing.box.w - 16))
+      hold(&f, x: FaceArt.grip(i, w: thing.box.w))
       guard let m = mover, !own else { return tell(i) }
       if let to = FaceTable.target[i] { say("\(m.name) can move \(FaceWords.what(to)). Drag to say how far.", stay: true) } else { say("\(m.name) cannot move this.") }
     case .only(let key):
@@ -379,6 +412,10 @@ final class FaceScene {
       begin()
       f.knob.x = Double(edit.values[i])
       tell(i)
+    case .button(.beat):
+      begin()
+      f.knob.x = synth.tempo
+    case .button(.tap): beaten()
     case .link(let e):
       begin()
       f.knob.x = Double(edit.row.firstIndex(of: e)!)
@@ -386,7 +423,7 @@ final class FaceScene {
       begin()
       let g = FaceArt(edit: edit, ink: ink, mover: mover, lit: false).grips(p, at: x, w: thing.box.w, h: thing.box.h)
       hold(&f, x: g.x, y: g.y)
-      guard let m = mover else { if let g = g.x ?? g.y { tell(g.param) }; return }
+      guard let m = mover else { if let g = p.small ? g.y : g.x ?? g.y { tell(g.param) }; return }
       let can = g.x?.target != nil || g.y?.target != nil
       say(can ? "\(m.name): drag to say how far it goes." : "\(m.name) cannot move this.", stay: can)
     case .mover(let i):
@@ -446,7 +483,7 @@ final class FaceScene {
       return under.last { r in layout.rooms[r].map { $0.across == a && $0.most > 0.5 } ?? false }
     }
     switch f.thing?.item {
-    case .picture: return .dragging
+    case .picture, .button(.beat): return .dragging
     case .fader, .only, .link: if across || scrolls(false) == nil { return .dragging }
     case .semis: if !across || scrolls(true) == nil { return .dragging }
     case .mover(let i): if FaceMover.all[i].turns, !across || scrolls(true) == nil { return .dragging }
@@ -465,11 +502,19 @@ final class FaceScene {
     case .semis(let i):
       edit.set(i, Float(f.knob.x + ((dx - dy) / 9).rounded()))
       tell(i)
+    case .button(.beat):
+      edit.keep(tempo: (f.knob.x + (dx - dy) / 3).rounded())
+      tellTempo()
     case .link(let e):
       if let m = mover { return say("\(m.name) cannot move this.") }
       carry(e, to: Int(bounded((f.knob.x + dx / thing.box.w).rounded(), 0, Double(FaceTable.effects.count - 1))))
     case .mover(let i): turnKnob(FaceMover.all[i], f.knob.x + (dx - dy) / 1.6)
-    case .picture:
+    case .picture(let p):
+      if p.small, mover == nil {                     // (one way at a time here too: a hair sideways would put its copies out of tune)
+        if f.across == nil { f.across = abs(dx) > abs(dy) }
+        turn(f.across! ? f.grips.x! : f.grips.y!, f.across! ? f.knob.x : f.knob.y, 0, f.across! ? dx : -dy, own: false)
+        return
+      }
       if mover == nil {
         for (g, k, d) in [(f.grips.x, f.knob.x, dx), (f.grips.y, f.knob.y, -dy)] {
           if let g = g { edit.set(g.param, FaceTable.params[g.param].turn(Float(bounded(k + d / g.way)))) }
@@ -499,7 +544,7 @@ final class FaceScene {
   private func turn(_ g: FaceGrip, _ knob: Double, _ depth: Double, _ way: Double, own: Bool) {
     let p = FaceTable.params[g.param]
     guard let m = mover, !own else {
-      edit.set(g.param, p.turn(Float(bounded(knob + way / g.way))))
+      edit.set(g.param, max(FaceTable.least(g.param), p.turn(Float(bounded(knob + way / g.way)))))
       tell(g.param)
       return
     }
@@ -561,6 +606,7 @@ final class FaceScene {
     let twice = lastTap.map { $0.item == thing.item && clock - $0.at < 0.35 } ?? false
     lastTap = twice ? nil : (thing.item, clock)
     if twice, again(thing.item, f) { return }
+    if thing.item == .button(.tap) { return }        // (it was heard as the finger came)
     if case .semis(let i) = thing.item {
       let up: Float = f.at.y < thing.box.midY ? 1 : -1
       edit.set(i, edit.values[i] + up)
@@ -583,7 +629,8 @@ final class FaceScene {
     case .fader(_, let own):
       open(nil as FaceCard?)
       back(f.grips.x, own)
-    case .picture:
+    case .picture(let p):
+      if p.small, mover == nil { return false }      // (quick taps: one copy more with each)
       back(f.grips.y, false)
       back(f.grips.x, false)
     case .only(let key): if let m = mover { reach(m, FaceTable.targets[key]!, 0) }
@@ -594,7 +641,12 @@ final class FaceScene {
 
   func tap(_ item: FaceItem) {
     switch item {
-    case .fader(let i, let own): if mover == nil || own { open(.exact(i)) }
+    case .fader(let i, let own): if mover == nil || own { open(FaceTable.params[i].kind == .choice ? .choices(i) : .exact(i)) }
+    case .picture(let p):                            // (one more, and after the most one again)
+      guard p.small, mover == nil else { return }
+      let i = FaceTable.at(p.group + ".unison"), most = FaceTable.params[i].range.upperBound
+      edit.once { edit.set(i, edit.values[i] < most ? edit.values[i] + 1 : 1) }
+      tell(i)
     case .tab(let stage):
       if sheet != nil { open(nil as FaceSheet?) }
       if let room = layout.rooms[.flow], let at = layout.starts[stage] { glide(.flow, to: min(at, room.most)) }
@@ -647,7 +699,7 @@ final class FaceScene {
 
   private func push(_ b: FaceButton) {
     if typing {                                      // (a number that is half written counts, whatever is tapped on the card)
-      if b != .start, let s = typed() { put(s) }
+      if b != .start, b != .tap, let s = typed() { put(s) }
       typing = false
     }
     switch b {
@@ -657,6 +709,7 @@ final class FaceScene {
     case .undo:
       guard edit.canUndo else { return say("There is nothing to take back.") }
       edit.undo()
+      tapping = false
       say("Taken back.")
     case .redo:
       guard edit.canRedo else { return say("There is nothing to do again.") }
@@ -666,6 +719,11 @@ final class FaceScene {
       say(instruments.isEmpty ? "An instrument on a cable plays at once. One by Bluetooth is connected here." : "\(FaceWords.list(instruments)) \(instruments.count == 1 ? "plays" : "play") it now.")
       find?()
     case .done: choose(nil)
+    case .time:
+      guard let m = mover, m.isLFO else { return }
+      edit.time(m.key, !timed)
+      say(timed ? "\(m.name) keeps the song’s time: once round in \(edit.choice(m.key + ".note")). Drag the line for another note."
+                : "\(m.name) goes at a speed of its own: \(edit.text(FaceTable.at(m.key + ".rate"))).")
     case .more: if let m = mover { open(.one(m.key)) }
     case .close: open(nil as FaceSheet?)
     case .show: show()
@@ -675,8 +733,23 @@ final class FaceScene {
       say(keeps ? "Notes stay until you tap them again." : "Notes stop when you let go.")
     case .down: low = max(12, low - 12)
     case .up: low = min(84, low + 12)
-    case .less, .greater: if case .exact(let i) = card { step(i, b == .less ? -1 : 1) }
+    case .beat:
+      taps = FaceTaps()
+      open(.tempo)
+      say("Tap the beat, or write how many it has in a minute.")
+    case .tap: beaten()
+    case .steady:
+      synth.steady.toggle()
+      say(synth.steady ? "It stays for every sound now." : "Each sound brings its own now.")
+    case .less, .greater:
+      if case .exact(let i) = card { step(i, b == .less ? -1 : 1) }
+      if card == .tempo { faster(b == .less ? -1 : 1) }
     case .start:
+      if card == .tempo {
+        edit.keep(tempo: ownTempo)
+        tellTempo()
+        return open(nil as FaceCard?)
+      }
       guard case .exact(let i) = card else { return }
       edit.once { edit.set(i, FaceTable.params[i].start) }
       tell(i)
@@ -691,14 +764,20 @@ final class FaceScene {
   /// A little more or less: a hundredth of a line, or the next whole one.
   func step(_ i: Int, _ way: Int) {
     let p = FaceTable.params[i], v = edit.values[i]
-    edit.once { edit.set(i, p.kind == .number ? p.turn(Float(bounded(Double(p.knob(v)) + 0.01 * Double(way)))) : v + Float(way)) }
+    edit.once { edit.set(i, p.kind == .number ? p.turn(Float(bounded(Double(p.knob(v)) + 0.01 * Double(way)))) : max(FaceTable.least(i), v + Float(way))) }
     tell(i)
     wordsEnd = clock + 3.8
   }
 
   /// What a person has written for the setting whose card is open. A comma is a point too. False: that is no number.
   @discardableResult func exact(_ written: String) -> Bool {
-    guard case .exact(let i) = card, let v = Float(written.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)), v.isFinite else { return false }
+    guard let v = Float(written.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)), v.isFinite else { return false }
+    if card == .tempo {
+      edit.keep(tempo: (10 * Double(v)).rounded() / 10)
+      tellTempo()
+      return true
+    }
+    guard case .exact(let i) = card else { return false }
     edit.once { edit.set(i, v) }
     tell(i)
     wordsEnd = clock + 3.8
@@ -716,6 +795,7 @@ final class FaceScene {
     switch card {
     case .exact(let i): return (written(i), FaceWords.full(i), true)
     case .naming: return (naming, "Its name", false)
+    case .tempo: return (FaceWords.tempo(synth.tempo), "Tempo", true)
     default: return nil
     }
   }

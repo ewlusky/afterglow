@@ -315,21 +315,23 @@ static double cost(int shape, float bend)
   synth *s = with(48000, shape, 40);
   synth_set(s, SYNTH_OSC2_SHAPE, (float)shape); synth_set(s, SYNTH_OSC2_MORPH, 63); synth_set(s, SYNTH_OSC2_LEVEL, 0);
   for (int k = 0; k < 16; k++) { synth_bend(s, k % 16, bend); synth_note_on(s, k % 16, 40 + 3 * k, 1); }
-  double best = 1e9;
-  for (int t = 0; t < 5; t++) {
-    const clock_t from = clock();
-    for (int k = 0; k < 48000; k += 256) synth_render(s, L, R, 256);
-    best = fmin(best, (double)(clock() - from) / CLOCKS_PER_SEC);
-  }
+  const clock_t from = clock();
+  for (int k = 0; k < 48000; k += 256) synth_render(s, L, R, 256);
+  const double is = (double)(clock() - from) / CLOCKS_PER_SEC;
   synth_free(s);
-  return best;
+  return is;
 }
 static void costs(void)
 {
-  const double saw = cost(SYNTH_OSC1_SHAPE_SAW, 0.01f);
-  double worst = 0;
+  /* (the least of nine rounds, each wave once in each: a machine that is busy for a while is busy for them all) */
+  double saw = 1e9, least[COUNT(WAVES)], worst = 0;
+  for (int w = 0; w < COUNT(WAVES); w++) least[w] = 1e9;
+  for (int t = 0; t < 9; t++) {
+    saw = fmin(saw, cost(SYNTH_OSC1_SHAPE_SAW, 0.01f));
+    for (int w = 0; w < COUNT(WAVES); w++) least[w] = fmin(least[w], cost(WAVES[w].shape, 0.01f));
+  }
   printf("     sixteen notes of two saws take %.1f %% of this processor;", 100 * saw);
-  for (int w = 0; w < COUNT(WAVES); w++) { const double c = cost(WAVES[w].shape, 0.01f); printf(" %s %.1f %%", WAVES[w].name, 100 * c); worst = fmax(worst, c / saw); }
+  for (int w = 0; w < COUNT(WAVES); w++) { printf(" %s %.1f %%", WAVES[w].name, 100 * least[w]); worst = fmax(worst, least[w] / saw); }
   puts("");
   char t[120]; snprintf(t, sizeof t, "none of them takes more than %.1f times what a saw takes", worst);
   ok(worst <= COST, t);

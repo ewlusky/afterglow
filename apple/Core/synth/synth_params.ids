@@ -16,12 +16,18 @@
 303	osc1.width	float	5	95	%	50
 304	osc1.level	float	-60	0	dB	0
 305	osc1.morph	float	0	100	%	30
+306	osc1.unison	int	1	8	-	1
+307	osc1.spread	float	0	100	ct	12
+308	osc1.apart	float	0	100	%	70
 400	osc2.shape	enum	Sine|Triangle|Saw|Pulse|Sync|Fold|Glass|Organ|Voice	Saw
 401	osc2.semis	int	-48	48	st	0
 402	osc2.fine	float	-100	100	ct	7
 403	osc2.width	float	5	95	%	50
 404	osc2.level	float	-60	0	dB	-60
 405	osc2.morph	float	0	100	%	30
+406	osc2.unison	int	1	8	-	1
+407	osc2.spread	float	0	100	ct	12
+408	osc2.apart	float	0	100	%	70
 500	sub.level	float	-60	0	dB	-60
 550	noise.level	float	-60	0	dB	-60
 600	filter1.type	enum	Off|Low 24|Low 12|Band|High|Notch	Off
@@ -38,11 +44,13 @@
 802	lfo1.phase	float	0	100	%	0
 803	lfo1.fade	float	0.001	20	s	0.001
 804	lfo1.start	enum	Each note|Free	Each note
+805	lfo1.note	enum	Free|8/1|4/1|2/1|1/1|1/2 dotted|1/2|1/2 triplet|1/4 dotted|1/4|1/4 triplet|1/8 dotted|1/8|1/8 triplet|1/16 dotted|1/16|1/16 triplet|1/32	Free
 900	lfo2.shape	enum	Sine|Triangle|Saw|Square|Steps|Drift	Sine
 901	lfo2.rate	float	0.01	40	Hz	0.5
 902	lfo2.phase	float	0	100	%	0
 903	lfo2.fade	float	0.001	20	s	0.001
 904	lfo2.start	enum	Each note|Free	Each note
+905	lfo2.note	enum	Free|8/1|4/1|2/1|1/1|1/2 dotted|1/2|1/2 triplet|1/4 dotted|1/4|1/4 triplet|1/8 dotted|1/8|1/8 triplet|1/16 dotted|1/16|1/16 triplet|1/32	Free
 1000	macro.m1	float	0	100	%	0
 1001	macro.m2	float	0	100	%	0
 1002	macro.m3	float	0	100	%	0
@@ -139,3 +147,5 @@ to	drive.amount	dB	36	0	36
 to	eq.mid_at	oct	7	100	10000
 to	phaser.mix	%	100	0	100
 to	phaser.at	oct	6	50	10000
+to	osc1.spread	ct	100	0	100
+to	osc2.spread	ct	100	0	100

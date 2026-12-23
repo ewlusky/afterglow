@@ -1,10 +1,10 @@
 #!/bin/sh
 # SynthCore's tests (synthtest.c says what each looks at). SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 #   sh apple/Core/synth/test/run.sh            the bench, the script (golden.txt), the oscillators (osctest.c), the waves one
-#                                              can move through (wavetest.c), the filter (filttest.c), the modulation
-#                                              (modtest.c), the effects (fxtest.c; tonetest.c: drive, equalizer, phaser,
-#                                              compressor and the order), what a sound looks like (picturetest.c), threads,
-#                                              the parameters' generator
+#                                              can move through (wavetest.c), unison (manytest.c), the filter
+#                                              (filttest.c), the modulation (modtest.c), the effects (fxtest.c; tonetest.c:
+#                                              drive, equalizer, phaser, compressor and the order), what a sound looks like
+#                                              (picturetest.c), threads, the parameters' generator
 #   sh apple/Core/synth/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/synth/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/synth/test/run.sh arm64      the bench and the script built for arm64 Linux and run in qemu
@@ -39,6 +39,8 @@ $CC $FLAGS -o "$out/osctest" "$here/osctest.c" "$out/synth.o" "$out/synth_params
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$out/wavetest" "$here/wavetest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" -lm
 # shellcheck disable=SC2086
+$CC $FLAGS -o "$out/manytest" "$here/manytest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" -lm
+# shellcheck disable=SC2086
 $CC $FLAGS -o "$out/filttest" "$here/filttest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" -lm
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$out/modtest" "$here/modtest.c" "$out/synth.o" "$out/synth_params.o" "$out/synth_fx.o" "$out/synth_wave.o" -lm
@@ -61,6 +63,8 @@ if [ "$kind" != tsan ] && [ "$kind" != arm64 ]; then
   "$out/osctest" || fails=$((fails + 1))
   # shellcheck disable=SC2086
   "$out/wavetest" $slow || fails=$((fails + 1))
+  # shellcheck disable=SC2086
+  "$out/manytest" $slow || fails=$((fails + 1))
   # shellcheck disable=SC2086
   "$out/filttest" $slow || fails=$((fails + 1))
   # shellcheck disable=SC2086

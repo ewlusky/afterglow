@@ -2,7 +2,7 @@
 
 A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (AUv3) for AUM, GarageBand, Logic and other
 hosts. A finger, an instrument that is plugged in or a host's note goes to the core and is heard: two oscillators (sine,
-triangle, saw, pulse and five that change shape, each with its pitch, width and level), a sub and noise, through a filter
+triangle, saw, pulse and five that change shape, each with its pitch, width and level, and as up to eight copies of itself), a sub and noise, through a filter
 with drive, under an envelope; and what moves them: a second envelope, two LFOs, the finger's own strike, press, slide and
 lift, four macros, over 32 routes. Behind all that stand seven effects in any order: a drive, an equalizer, a phaser, a
 chorus, a delay that keeps the host's time, a reverb and a compressor. One screen shows all of it as pictures that are
@@ -100,7 +100,36 @@ measure:
 | as loud as a saw, all the way through | 0.5 dB | 0.2 |
 | a glide over octaves against sines that glide along | -45 dB | -61 |
 | a voice's overtones at 44.1, 48 and 96 kHz against each other | 0.1 dB | 0.02 |
-| what sixteen notes of two such waves take, against two saws | 3 times | 2.1 |
+| what sixteen notes of two such waves take, against two saws | 3 times | 1.8 |
+
+## Many copies of a wave
+
+Either wave can be up to eight copies of itself. Three knobs: how many (Unison), how far they are out of tune (Spread: the outermost so
+many cents above and below, the others evenly between), and how far they stand from left to right. Spread is a route's target, so
+a finger's press can open one note into a swarm, or call a swarm together into one note. With one copy the wave is what it was,
+to the last bit.
+
+Three things that are often left to chance are settled here (`synth_many.h`):
+
+- **How a note begins.** Copies that start at the same place start with a blow and copies that start anywhere are sometimes
+  hollow: three of them can cancel the ground tone almost whole. So there are sixteen beginnings for each number of copies,
+  worked out beforehand so that the first three overtones have their fair height, and each note takes one of them, or its mirror
+  image, and turns it by chance.
+- **How loud they are.** Any number at any spread is as loud as the one was, on the mean; so Unison is a colour, not a volume.
+- **Left and right.** Each side has the same power, and each goes through a filter of its own, so a driven filter does not pull a
+  wide sound together.
+
+`test/manytest.c` has the twelve marks, set before the code (one was set anew after measuring, and the test says which and why):
+
+| | mark | measured |
+|---|---|---|
+| any number of copies of any wave against one, how loud | 0.5 dB | 0.11 |
+| 400 beginnings with no spread, the first overtone of six to eight copies; of two to five | 1, 3 dB | 0.8, 2.7 |
+| once parted, 5 / 6 / 7 / 8 copies never come together again: at most, against all in phase | -2.5 / -4.5 / -5 / -6 dB | -2.9 / -4.9 / -5.4 / -6.3 |
+| false tones, to 10 / 16 / 20 kHz | -90 / -80 / -70 dB | -124 / -104 / -86 |
+| the biggest step when a knob is turned under a note, against those there are | 1.5 | 1.13 |
+| a route to Spread against the knob | -100 dB | -240 |
+| what sixteen notes of two filtered waves of eight copies take, against one of each | 4 times | 3.5 |
 
 ## The filter
 
@@ -147,8 +176,14 @@ and why:
 - **Everything moves in lines of 32 frames** (0.7 ms at 48 kHz), whose ends lie in the same places however a render is cut.
   A route that is made or taken away while notes sound comes and goes over 24 of them, 16 ms.
 - With no route at all the sound is what it was before there were any, to the last bit.
+- **An LFO can keep the time of the song** ("In time": eight bars to a thirty-second for once round). One that begins with each
+  note takes its speed from the tempo and no more. One that runs free stands where the song stands (`synth_song`): bar five
+  sounds as bar five whether the song was played from its beginning or from there, Steps and Drift too. What a tempo that climbs
+  puts between the two is made good within a few milliseconds; where the song leaps, going round say, the LFO goes over in 50 ms.
+  Where no song runs, in the app or in a host that stands still, the beat is the player's: it begins with the first note after a
+  silence. An LFO whose rate is moved by a route goes its own way.
 
-`test/modtest.c` has the twelve marks, set before there was any modulation to measure, and more checks beside them. The ones one
+`test/modtest.c` has the marks, set before there was any modulation to measure, and more checks beside them. The ones one
 hears:
 
 | | mark | measured |
@@ -160,6 +195,10 @@ hears:
 | the shapes at 5 Hz, and a sine at 40 Hz | 1 % | 0.33, 0.41 % |
 | the biggest step when a route is made, unmade or turned under a note, against the sounds on the way | 1.5 | 1.45 |
 | what sixteen notes take with sixteen routes, against the same without | 1.4 times | 1.1 to 1.3 |
+| an LFO in time against the length of its note, 17 notes at three tempos | 0.0001 % | 0.00004 % |
+| the same against the song's place, in ten minutes of a tempo that climbs | 0.0002 of a turn | 0.00005 |
+| beat sixteen from the song's beginning or after a leap to it, what is left of the sound | -100 dB | nothing is left |
+| the biggest step when a song starts, leaps or goes round, against none | 1.5 | 1.36 |
 
 Two marks were put right after measuring, and the test says so. An envelope drawn in lines of 0.7 ms cuts its corners: a
 fall of 100 ms is within 2 %, one of 20 ms within 5 %, and every moment is within 1 % of what the curve on paper is less
@@ -290,6 +329,10 @@ the colour is the sound's, white is what a mover adds, what is not sounding is d
 - **A wave is a picture too.** Dragged sideways it goes the way that wave has: Morph for the five that have one, Width for a
   pulse and a triangle, a hair out of tune for a sine and a saw; up and down is always its level. Where there is no room for nine
   small pictures there is one with its name, arrows to try them one by one, and a list.
+- **An LFO is put in time with the note beside its line.** It goes on about as fast as it went, and the line then has a stop for
+  each note. Tapped again, it goes free with the speed it has.
+- **A wave's copies are dots in a tile beside it**: further right or left as they stand, further up or down as they are out of tune. A
+  tap is one copy more, a finger up or down turns their number, sideways it spreads them.
 - **The effects are a row of seven small pictures**, in the order the sound goes through them. Dragged along the row, one changes
   its place; tapped, it stands large below: its picture (what the drive makes of a sine, the equalizer's curve, the phaser's
   notches, how loud the compressor lets a sound out: all from the core, `synth_picture.c`) and its three first settings.
@@ -303,12 +346,17 @@ the shapes to the GPU and the words to UIKit, says every part aloud for VoiceOve
 That is why every size and every finger can be tested without a Mac (`KitTests/FaceTests.swift`), and why
 `FACE_SHOTS=FOLDER sh apple/Synth/KitTests/linux.sh` writes the screen in eleven sizes as pictures that a browser opens.
 
-In the app the tempo is that of the sound that was chosen; in a host it is the host's.
+In a host the tempo is the host's, and so is the song's place, which the Audio Unit asks for with every render
+(`musicalContextBlock`, and `transportStateBlock` for whether it runs). In the app each sound brings its own, and a person sets
+another at the note with a number beside it: dragged, written, or tapped. A tap counts when the finger comes, not when it
+goes, and the tempo is that of a straight line through the last sixteen taps by least squares (`FaceTaps`): the mean of the gaps
+between them would be only the last tap less the first, with both their faults. "For every sound" lets it stay while one goes
+through the list, and the next time the app opens.
 
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
-  oscillators, the waves one can move through, the filter, the modulation, the effects, what they look like, and `golden.txt`, a script of notes, bends, automation, settings,
+  oscillators, the waves one can move through, unison, the filter, the modulation, the effects, what they look like, and `golden.txt`, a script of notes, bends, automation, settings,
   routes and tempos that every build must play to the last bit.
 - `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, the folder of a person's own sounds, and the
   screen, on the real core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
@@ -333,11 +381,12 @@ MIDI does, is told to the tree from outside the audio thread: `SynthAudioUnit.ca
 
 ## Not there yet
 
-An LFO in a host's tempo, a delay before an envelope, curves for a route, a route to an envelope's times: each can come
+A delay before an envelope, curves for a route, a route to an envelope's times: each can come
 later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. A keyboard that sends on
 another channel than the first counts as a finger. The app is no instrument for other apps (it has no port of its own that
 they could play). The app and the plug-in do not share a person's own sounds yet. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
-has not been run. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
+passed on 23 Dec 2026 on a MacBook with a build of the plug-in for the Mac (three times, and once with `-strict`); nobody has opened it in a real host
+yet. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
 is saved.

@@ -718,10 +718,12 @@ static uint64_t piece_with(int i, float v)
   synth_set(s, SYNTH_FILTER1_TYPE, SYNTH_FILTER1_TYPE_LOW_24); synth_set(s, SYNTH_FILTER1_RESONANCE, 30);
   synth_set(s, SYNTH_CHORUS_MIX, 40); synth_set(s, SYNTH_DELAY_MIX, 40); synth_set(s, SYNTH_REVERB_MIX, 40);
   synth_set(s, SYNTH_DRIVE_MIX, 40); synth_set(s, SYNTH_EQ_LOW, 3); synth_set(s, SYNTH_EQ_MID, -6); synth_set(s, SYNTH_EQ_HIGH, 3); synth_set(s, SYNTH_PHASER_MIX, 40); synth_set(s, SYNTH_COMP_MIX, 60);
-  synth_tempo(s, 960);
+  synth_tempo(s, 990);                            /* (at 960 eight bars are as long as LFO 2 takes by itself) */
   if (i >= 0) synth_set(s, ID(i), v);
   if (i >= 0 && ID(i) == SYNTH_OSC1_MORPH) synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_GLASS);
   if (i >= 0 && ID(i) == SYNTH_OSC2_MORPH) synth_set(s, SYNTH_OSC2_SHAPE, SYNTH_OSC2_SHAPE_VOICE);
+  if (i >= 0 && (ID(i) == SYNTH_OSC1_SPREAD || ID(i) == SYNTH_OSC1_APART)) synth_set(s, SYNTH_OSC1_UNISON, 3);
+  if (i >= 0 && (ID(i) == SYNTH_OSC2_SPREAD || ID(i) == SYNTH_OSC2_APART)) synth_set(s, SYNTH_OSC2_UNISON, 3);
   if (i >= 0 && ID(i) == SYNTH_DELAY_TIME) synth_set(s, SYNTH_DELAY_NOTE, SYNTH_DELAY_NOTE_FREE);     /* (which no other echo keeps to) */
   synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
   for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
@@ -795,6 +797,7 @@ static int golden(const char *path, int renew)
     char from[24], by[24], to[40];
     if (line[0] == 'p' && sscanf(line, "p %u %f", &a, &v) == 2) synth_set(s, a, v);
     else if (line[0] == 't' && sscanf(line, "t %f", &v) == 1) synth_tempo(s, v);
+    else if (line[0] == 's' && sscanf(line, "s %f %u", &v, &a) == 2) synth_song(s, v, (int)a);
     else if (line[0] == 'w' && sscanf(line, "w %u %23s %u %23s %u %39s %f", &a, from, &b, by, &c, to, &v) == 7) {
       const synth_route w = { synth_source_find(from), synth_source_find(by), synth_target_find(to), (int)b, (int)c, v };
       if ((!w.from && *from != '-') || (!w.by && *by != '-') || (!w.to && *to != '-')) { wrong++; printf("     nobody's name: %s", line); }

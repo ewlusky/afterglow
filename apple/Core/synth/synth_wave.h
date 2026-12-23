@@ -57,35 +57,46 @@ SIDE float wave_spot(const wave_row *r, int j, float u, double p)
   return ((a[0] + a[1]) + (a[2] + a[3])) * (1 / 6.0f);
 }
 
-/* the wave at p of a turn, with y forms gone by, in row x */
-SIDE float wave_at(const wave *w, double p, double y, double x)
+/* where in the forms one reads: y forms gone by, in row x. further: how much of the next row there is, none if 0 */
+typedef struct { const wave_row *row; int j; float u, further; } wave_place;
+SIDE wave_place wave_to(const wave *w, double y, double x)
 {
   y = y < 0 ? 0 : y > w->forms - 1 ? w->forms - 1 : y;
   const int j = (int)y < w->forms - 1 ? (int)y : w->forms - 2;
-  const float u = (float)(y - j);
   x = x < 0 ? 0 : x > w->rows - 1 ? w->rows - 1 : x;
   int r = (int)x;
   double t = x - r;
   if (w->stepped) t = t < 1 / 3.0 ? 3 * t : 1;
   if (t > 1 - 1e-6) { r++; t = 0; }                     /* (on a key there is one row, and only that is read) */
   if (r > w->rows - 1) r = w->rows - 1;
-  const float a = wave_spot(&w->row[r], j, u, p);
-  if (t < 1e-6 || r == w->rows - 1) return a;
-  return a + (wave_spot(&w->row[r + 1], j, u, p) - a) * (float)t;
+  return (wave_place){ &w->row[r], j, (float)(y - j), t < 1e-6 || r == w->rows - 1 ? 0 : (float)t };
+}
+/* the wave there, p of a turn */
+SIDE float wave_at(const wave_place *k, double p)
+{
+  const float a = wave_spot(k->row, k->j, k->u, p);
+  return k->further == 0 ? a : a + (wave_spot(k->row + 1, k->j, k->u, p) - a) * k->further;
 }
 
-/* The next n samples, as osc_run makes them. far: how far it has morphed, 0..1; octave: of the note's pitch. */
+/* The next n samples, at most WAVE_MOST, as osc_run makes them. far: how far it has morphed, 0..1; octave: of the note's
+   pitch. */
+#define WAVE_MOST 64
 SIDE void wave_run(osc *o, const wave *w, int shape, float *e, int n, int so_far, const osc_lines *l)
 {
+  static const float MEAN[5] = { 1 / 120.0f, 26 / 120.0f, 66 / 120.0f, 26 / 120.0f, 1 / 120.0f };
   double at = o->at, step = o->step;
+  const int still = l->far.d == 0 && l->octave.d == 0;
+  wave_place k = { 0 };
+  float y[WAVE_MOST];
   osc_change(o, shape, e, so_far, l);
   for (int i = 0; i < n; i++, step += o->dstep) {
     at += step;
     if (at >= 1) at -= 1;
-    const int k = so_far + i + 1;
-    const float y = wave_at(w, at, (l->far.from + l->far.d * k) * (w->forms - 1), (l->octave.from + l->octave.d * k) * w->up + w->base);
-    e[i + 1] += y * (1 / 120.0f); e[i + 2] += y * (26 / 120.0f); e[i + 3] += y * (66 / 120.0f); e[i + 4] += y * (26 / 120.0f); e[i + 5] += y * (1 / 120.0f);
+    if (!i || !still) k = wave_to(w, osc_on(&l->far, so_far + i + 1) * (w->forms - 1), osc_on(&l->octave, so_far + i + 1) * w->up + w->base);
+    y[i] = wave_at(&k, at);
   }
+  /* (each sum in the order of time, so that a cut changes nothing) */
+  for (int j = 4; j >= 0; j--) for (int i = 0; i < n; i++) e[i + 1 + j] += y[i] * MEAN[j];
   o->at = at;
   o->step = step;
   for (int i = 0; i < OSC_CARRY; i++) o->e[i] = e[n + i];

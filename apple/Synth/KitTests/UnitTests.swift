@@ -14,20 +14,27 @@ private final class Rig {
   private let render: AURenderBlock
   private let list = AudioBufferList.allocate(maximumBuffers: 2)
   private(set) var position = 0
-  /// The host's, which the unit asks for: beats a minute.
-  let tempo: UnsafeMutablePointer<Double>
+  /// The host's, which the unit asks for: beats a minute, the song's beat at the next sound, and whether it runs (1).
+  let host: UnsafeMutablePointer<Double>
   let l = UnsafeMutablePointer<Float>.allocate(capacity: Rig.cap)
   let r = UnsafeMutablePointer<Float>.allocate(capacity: Rig.cap)
 
-  init(_ unit: SynthAudioUnit) throws {
+  /// `change`: what this host does otherwise than others, before anything sounds.
+  init(_ unit: SynthAudioUnit, _ change: () -> Void = {}) throws {
     self.unit = unit
-    let beats = UnsafeMutablePointer<Double>.allocate(capacity: 1)
-    beats.initialize(to: 120)
-    tempo = beats
-    unit.musicalContextBlock = { bpm, _, _, _, _, _ in
-      bpm?.pointee = beats.pointee
+    let says = UnsafeMutablePointer<Double>.allocate(capacity: 3)
+    for (i, v) in [120.0, 0, 0].enumerated() { (says + i).initialize(to: v) }
+    host = says
+    unit.musicalContextBlock = { bpm, _, _, beat, _, _ in
+      bpm?.pointee = says[0]
+      beat?.pointee = says[1]
       return true
     }
+    unit.transportStateBlock = { flags, _, _, _ in
+      flags?.pointee = says[2] == 1 ? .moving : []
+      return true
+    }
+    change()
     try unit.allocateRenderResources()
     render = unit.renderBlock
   }
@@ -37,7 +44,7 @@ private final class Rig {
   deinit {
     unit.deallocateRenderResources()
     free(list.unsafeMutablePointer)
-    tempo.deallocate()
+    host.deallocate()
     l.deallocate()
     r.deallocate()
   }
@@ -53,6 +60,7 @@ private final class Rig {
     list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(frames * 4), mData: UnsafeMutableRawPointer(r))
     let status = render(&flags, &stamp, AUAudioFrameCount(frames), 0, list.unsafeMutablePointer, nil)
     position += frames
+    if host[2] == 1 { host[1] += Double(frames) * host[0] / (60 * unit.engine.sampleRate) }
     return status
   }
 
@@ -142,7 +150,8 @@ final class UnitTests: XCTestCase {
         let f = line.split(separator: " ").map(String.init)
         switch f[0] {
         case "p": rig.unit.engine.set(UInt32(f[1])!, Float(f[2])!)
-        case "t": rig.tempo.pointee = Double(Float(f[1])!)
+        case "t": rig.host[0] = Double(Float(f[1])!)
+        case "s": (rig.host[1], rig.host[2]) = (Double(f[1])!, Double(f[2])!)
         case "w":
           let route = SynthSource.named(f[2]).map {
             SynthRoute($0, bothWays: f[3] == "2", by: SynthSource.named(f[4]), byBothWays: f[5] == "2", to: SynthTarget.named(f[6])!, depth: Float(f[7])!)
@@ -271,7 +280,7 @@ final class UnitTests: XCTestCase {
     try set("amp.decay", 0.001)
     try set("amp.sustain", 0)
     try set("amp.release", 0.005)
-    rig.tempo.pointee = 150                          // (a sixteenth is 0.1 s: 4,800 frames)
+    rig.host[0] = 150                          // (a sixteenth is 0.1 s: 4,800 frames)
     rig.midi([0x90, 69, 127])
     XCTAssertGreaterThan(rig.loudest(1000), 0.01)
     XCTAssertLessThan(rig.loudest(3800), 1e-4)
@@ -280,13 +289,40 @@ final class UnitTests: XCTestCase {
     XCTAssertLessThan(quiet, 1)
   }
 
+  /// An LFO in time stands where the host's song stands: whoever renders from bar three alone gets bar three as it is in the
+  /// whole song. A host that says nothing of its song, or that it stands still, leaves the LFO to itself.
+  func testAnLFOStandsWhereTheSongStands() throws {
+    func rig(from beat: Double, runs: Bool, _ change: (SynthAudioUnit) -> Void = { _ in }) throws -> Rig {
+      let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+      let rig = try Rig(unit) { change(unit) }
+      for (key, choice) in [("lfo1.note", "2/1"), ("lfo1.start", "Free")] {
+        let p = try XCTUnwrap(SynthParam.named(key))
+        unit.engine.set(p.id, Float(try XCTUnwrap(p.choices.firstIndex(of: choice))))
+      }
+      unit.set(try route("lfo1", bothWays: true, by: nil, to: "voice.level", depth: 95), at: 0)
+      (rig.host[0], rig.host[1], rig.host[2]) = (120, beat, runs ? 1 : 0)
+      rig.midi([0x90, 57, 100])
+      return rig
+    }
+    /// How loud each half beat is: at 120 that is a quarter of a second.
+    func halves(_ rig: Rig) -> [Float] { (0..<8).map { _ in (0..<3).map { _ in rig.loudest(4000) }.max()! } }
+    let first = halves(try rig(from: 0, runs: true)), second = halves(try rig(from: 4, runs: true)), later = halves(try rig(from: 12, runs: true))
+    XCTAssertGreaterThan(first[3], second[3] * 10, "two bars are one turn: the first loud, the second soft")
+    for (a, b) in zip(second, later) { XCTAssertEqual(a, b, accuracy: 0.02 * second.max()!, "bar two and bar four") }
+
+    let still = halves(try rig(from: 4, runs: false))
+    for (a, b) in zip(still, first) { XCTAssertEqual(a, b, accuracy: 0.02 * first.max()!, "a song that stands still") }
+    XCTAssertEqual(halves(try rig(from: 4, runs: true) { $0.transportStateBlock = nil }), still, "a host that does not say whether it runs")
+    XCTAssertEqual(halves(try rig(from: 4, runs: true) { $0.musicalContextBlock = { _, _, _, _, _, _ in false } }), still, "a host with no song")
+  }
+
   /// In the app there is no host: the echoes keep the time of the sound that was chosen, whatever an AVAudioEngine says.
   func testInTheAppEchoesKeepTheSoundsTime() throws {
     SynthAudioUnit.register()
     let host = try Rig(), app = try Rig(SynthAudioUnit(componentDescription: SynthAudioUnit.inApp, options: []))
     for rig in [host, app] {
       rig.unit.keep(tempo: 96)
-      rig.tempo.pointee = 150
+      rig.host[0] = 150
       XCTAssertEqual(rig.make(512), noErr)
     }
     XCTAssertEqual(host.unit.engine.stats.tempo, 150)
@@ -429,7 +465,7 @@ final class UnitTests: XCTestCase {
   /// in `trouble`; the synth and its screen are there all the same.)
   func testTheAppOpensItsSynth() throws {
     let left = FileManager.default.temporaryDirectory.appendingPathComponent("synth-left-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: left) }
+    defer { [left, left.appendingPathExtension("steady")].forEach { try? FileManager.default.removeItem(at: $0) } }
     let host = SynthHost(left: left)
     host.start()
     let open = expectation(for: NSPredicate { _, _ in host.model != nil }, evaluatedWith: nil)
@@ -447,12 +483,21 @@ final class UnitTests: XCTestCase {
     patch.name = "Left like this"
     host.unit?.patch = patch
     host.model?.keep(tempo: 77)
+    XCTAssertEqual(host.model?.steady, false)
+    host.model?.steady = true
     host.leave()
     let next = SynthHost(left: left)
     next.start()
     wait(for: [expectation(for: NSPredicate { _, _ in next.model != nil }, evaluatedWith: nil)], timeout: 30)
     XCTAssertEqual(next.unit?.patch, patch)
     XCTAssertEqual(next.model?.tempo, 77)
+    // the tempo that is to stay, stays: a sound that is opened with the app does not change it
+    XCTAssertEqual(next.model?.steady, true)
+    patch.tempo = 140
+    next.model?.open(patch)
+    XCTAssertEqual(next.model?.tempo, 77)
+    next.model?.steady = false
     next.leave()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: left.appendingPathExtension("steady").path))
   }
 }

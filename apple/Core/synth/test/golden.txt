@@ -4,7 +4,10 @@
 # singing, and one type taking over from another with notes held; then routes from every source, some of them in a ring;
 # then chorus, delay and reverb, every knob of theirs on the move, at two tempos, moved by a finger, cut off and left to end.
 # then drive, equalizer, phaser and compressor: every kind, every knob on the move, one to six notches, moved by a finger, and in
-# other orders with the three before them; and at last the five waves one can move through, over their whole way.
+# other orders with the three before them; then the five waves one can move through, over their whole way; and at last unison:
+# two to eight copies of both waves, coming and going under held notes, spread by the wheel, filtered on both sides; then two LFOs
+# in the time of a song that starts, goes round and stops ("s BEAT RUNS": where it stands from here on, and whether it runs); its
+# tempo changes on a multiple of 32 frames, for only there do a host that counts beats and this script say the same.
 r 100
 m 0 91 3c 50
 m 7 92 40 64
@@ -413,3 +416,71 @@ a 0 305 100 5000
 a 100 405 0 5000
 r 6000
 h ecac54ac1c566298
+m 0 81 30 0
+m 0 82 37 0
+m 0 91 30 0
+m 0 92 43 0
+m 0 93 54 0
+r 9600
+h d48ea291a734c9fb
+p 300 2
+p 400 4
+p 401 0
+p 306 7
+p 307 24
+p 308 100
+p 406 5
+p 407 9
+p 408 40
+p 600 1
+p 601 1800
+p 602 45
+m 0 91 28 60
+m 0 92 34 50
+m 200 93 40 70
+r 6000
+h 0739997c9d6b081a
+a 0 307 90 4000
+a 1000 408 100 3000
+p 306 2
+r 6000
+p 306 8
+p 406 1
+p 300 3
+r 6000
+h 7d1e8b5840a9b7ab
+w 31 wheel 1 - 1 osc1.spread 60
+m 0 b0 01 7f
+p 600 4
+p 400 6
+p 406 8
+p 308 0
+r 6000
+m 0 81 28 0
+m 0 82 34 0
+p 306 1
+r 6000
+h b2308caae9a1fc3b
+p 805 12
+p 804 1
+p 800 2
+p 905 8
+p 904 1
+p 900 5
+w 30 lfo1 1 - 1 filter1.cutoff 3
+w 29 lfo2 2 - 1 voice.pitch 2
+t 97.5
+s 3.25 1
+m 0 90 28 70
+m 2000 91 34 60
+r 9000
+s 0 1
+r 5002
+t 141
+r 5000
+h 7f871a60ada4756b
+s 7.5 0
+p 804 0
+m 300 92 39 70
+r 6000
+h 320dd47a96afff48

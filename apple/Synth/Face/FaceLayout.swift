@@ -9,7 +9,7 @@
 
 import Foundation
 
-enum FaceButton: Hashable { case before, name, after, undo, redo, find, done, more, show, hold, down, up, close, less, greater, start, set, keep, remove }
+enum FaceButton: Hashable { case before, name, after, undo, redo, find, beat, done, more, time, show, hold, down, up, close, less, greater, start, set, keep, remove, tap, steady }
 
 enum FaceWord: Hashable {
   case line, side, routes, follows, title, heading(String), help(Int), label(Int), exact, range, unit, yours, ours
@@ -52,7 +52,7 @@ enum FaceItem: Hashable {
 enum FaceRoll: Hashable { case flow, stage(FaceStage), movers, sheet, routes, sounds }
 
 /// What lies over everything.
-enum FaceCard: Equatable { case sounds, naming, choices(Int), by(Int), exact(Int) }
+enum FaceCard: Equatable { case sounds, naming, tempo, choices(Int), by(Int), exact(Int) }
 
 struct FaceThing: Equatable {
   let item: FaceItem
@@ -77,6 +77,8 @@ struct FaceScreen: Equatable {
 /// What decides where things lie, beside the size.
 struct FacePose {
   var mover: FaceMover?
+  /// It is an LFO that keeps the song's time.
+  var timed = false
   var sheet: FaceSheet?
   var card: FaceCard?
   /// The effects as the sound goes through them, and the one that is large.
@@ -93,6 +95,8 @@ struct FacePose {
   var own = false
   /// There is a button for instruments.
   var finds = false
+  /// The tempo is the person's to set.
+  var beats = false
   var rolled: [FaceRoll: Double] = [:]
 }
 
@@ -193,7 +197,13 @@ struct FaceLayout {
       let parts = head.columns([-1, toolsWide])
       who(parts[0], 21)
       tools(parts[1])
-      add(.word(.line), rows[1].inset(16, 0))
+      let line = rows[1].inset(16, 0)
+      if pose.beats {                                // (beside the name there is no room for it)
+        add(.word(.line), FaceBox(line.x, line.y, line.w - beatWide, line.h))
+        add(.button(.beat), FaceBox(line.right + 8 - beatWide, line.y, beatWide, line.h))
+      } else {
+        add(.word(.line), line)
+      }
       tabs(rows[2].inset(8, 0))
     }
     let from = wide ? 2 : 3, flow = FaceBox(0, rows[from].y, s.w, rows[from].h)
@@ -270,15 +280,22 @@ struct FaceLayout {
     if arrows { add(.button(.after), FaceBox(box.x + 44 + named, y, 44, 44)) }
   }
 
-  private var toolsWide: Double { 90 + (keys ? 0 : 46) + (pose.finds ? 46 : 0) + (pose.mover != nil && shape != .whole ? 74 : 0) }
-  /// From the right: again, back, "Show me" where there are no keys, instruments where the app connects them, and "Done"
-  /// while a mover is chosen.
+  private var beatWide: Double { 66 }
+  /// The tempo stands among the tools. Not on a narrow screen, and not where "Done" needs the room.
+  private var beatHere: Bool { pose.beats && (shape == .whole || shape == .tall && screen.w - screen.left - screen.right >= 680 || shape == .low && pose.mover == nil) }
+  private var toolsWide: Double { 90 + (keys ? 0 : 46) + (pose.finds ? 46 : 0) + (beatHere ? beatWide + 2 : 0) + (pose.mover != nil && shape != .whole ? 74 : 0) }
+  /// From the right: again, back, "Show me" where there are no keys, instruments where the app connects them, the tempo, and
+  /// "Done" while a mover is chosen.
   private mutating func tools(_ box: FaceBox) {
     let y = box.midY - 22
     var x = box.right - 44
     for b in [FaceButton.redo, .undo] + (keys ? [] : [.show]) + (pose.finds ? [.find] : []) {
       add(.button(b), FaceBox(x, y, 44, 44))
       x -= 46
+    }
+    if beatHere {
+      add(.button(.beat), FaceBox(x + 44 - beatWide, y, beatWide, 44))
+      x -= beatWide + 2
     }
     if pose.mover != nil, shape != .whole { add(.button(.done), FaceBox(x + 44 - 68, y, 68, 44)) }
   }
@@ -374,8 +391,19 @@ struct FaceLayout {
 
   private mutating func oscillator(_ o: String, _ box: FaceBox) {
     let r = box.rows([-1, 44], gap: 2), top = r[0].columns([-1, 44], gap: 6)
-    add(.picture(FacePicture(rawValue: o)!), top[0])
-    add(.semis(FaceTable.at(o + ".semis")), top[1])
+    let copies = FacePicture.copies(o), high = top[1]
+    // (its copies: under the pitch, or beside it where that is too low; where there is no room at all, More has them)
+    if high.h >= 110 {
+      let c = high.rows([-1, 44], gap: 4)
+      add(.picture(FacePicture(rawValue: o)!), top[0])
+      add(.semis(FaceTable.at(o + ".semis")), c[0])
+      add(.picture(copies), c[1])
+    } else {
+      let c = top[0].columns([-1, 44], gap: 6), room = c[0].w >= 80 && high.h >= 44
+      add(.picture(FacePicture(rawValue: o)!), room ? c[0] : top[0])
+      if room { add(.picture(copies), FaceBox(c[1].x, high.midY - min(high.h, 72) / 2, 44, min(high.h, 72))) }
+      add(.semis(FaceTable.at(o + ".semis")), high)
+    }
     picks(o + ".shape", r[1])
   }
   private mutating func faders(_ keys: [String], _ box: FaceBox) {
@@ -455,7 +483,9 @@ struct FaceLayout {
     let more = FaceFont.width("More", 14, .semibold) + 28
     if m.isLFO {
       picks(m.key + ".shape", FaceBox(box.x, box.y, box.w, 44))
-      add(.fader(FaceTable.at(m.key + ".rate"), own: true), FaceBox(box.x, box.y + 46, box.w, 44))
+      let pace = FaceBox(box.x, box.y + 46, box.w, 44).columns([-1, 44], gap: 8)
+      add(.fader(FaceTable.at(m.key + (pose.timed ? ".note" : ".rate")), own: true), pace[0])
+      add(.button(.time), pace[1])
       let last = FaceBox(box.x, box.y + 94, box.w, 44).columns([-1, more], gap: 4)
       add(.opens(FaceTable.at(m.key + ".start")), last[0])
       add(.button(.more), last[1])
@@ -614,7 +644,22 @@ struct FaceLayout {
       add(.word(.exact), FaceBox(r[0].x + 4, r[0].y, r[0].w - 8, 26))
       add(.field, FaceBox(parts[0].x + 4, parts[0].y, parts[0].w - 4, 44))
       add(.button(.set), parts[1])
-    case .choices(let i): offers(FaceTable.params[i].choices, by: box(.opens(i)) ?? box(.wave(i)))
+    case .tempo:
+      // (below what opened it, and below the line at the top: that says what the taps have made)
+      let w = min(all.w, 452), o = box(.button(.beat)), at = inside((o?.midX ?? s.w / 2) - w / 2, (o?.bottom ?? under) + 4, w, min(246, all.h))
+      add(.ground(.exact), at)
+      let r = at.inset(12, 10).rows([26, 44, -1, 44], gap: 9), parts = r[1].columns([44, -1, 44, 62], gap: 6)
+      add(.word(.exact), FaceBox(r[0].x + 4, r[0].y, r[0].w * 0.62, 26))
+      add(.word(.range), FaceBox(r[0].x + r[0].w * 0.62, r[0].y, r[0].w * 0.38 - 4, 26))
+      add(.button(.less), parts[0])
+      add(.field, FaceBox(parts[1].x + 4, parts[1].y, parts[1].w - 8, 44))
+      add(.button(.greater), parts[2])
+      add(.button(.set), parts[3])
+      add(.button(.tap), r[2])
+      let last = r[3].columns([-1, -1], gap: 6)
+      add(.button(.start), last[0])
+      add(.button(.steady), last[1])
+    case .choices(let i): offers(FaceTable.params[i].choices, by: box(.opens(i)) ?? box(.wave(i)) ?? box(.fader(i, own: true)))
     case .by(let place): offers(FaceLayout.partners(pose.mover).map { $0.map { "as much as \(FaceWords.short($0))" } ?? "always" }, by: box(.by(place)))
     case .exact:
       let narrow = all.w < 452, w = narrow ? all.w : 452, at = inside(s.w / 2 - w / 2, under + 4, w, narrow ? 156 : 106)

@@ -43,6 +43,9 @@
     { "id": 303, "key": "osc1.width", "name": "Width", "kind": "float", "unit": "%", "min": 5, "max": 95, "default": 50, "curve": "lin" },
     { "id": 305, "key": "osc1.morph", "name": "Morph", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 30, "curve": "lin" },
     { "id": 304, "key": "osc1.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": 0, "curve": "lin", "min_text": "Off" },
+    { "id": 306, "key": "osc1.unison", "name": "Unison", "kind": "int", "unit": "", "min": 1, "max": 8, "default": 1 },
+    { "id": 307, "key": "osc1.spread", "name": "Spread", "kind": "float", "unit": "ct", "min": 0, "max": 100, "default": 12, "curve": "lin" },
+    { "id": 308, "key": "osc1.apart", "name": "Left to right", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 70, "curve": "lin" },
 
     { "id": 400, "key": "osc2.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Pulse", "Sync", "Fold", "Glass", "Organ", "Voice"], "default": "Saw" },
     { "id": 401, "key": "osc2.semis", "name": "Semitones", "kind": "int", "unit": "st", "min": -48, "max": 48, "default": 0 },
@@ -50,6 +53,9 @@
     { "id": 403, "key": "osc2.width", "name": "Width", "kind": "float", "unit": "%", "min": 5, "max": 95, "default": 50, "curve": "lin" },
     { "id": 405, "key": "osc2.morph", "name": "Morph", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 30, "curve": "lin" },
     { "id": 404, "key": "osc2.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
+    { "id": 406, "key": "osc2.unison", "name": "Unison", "kind": "int", "unit": "", "min": 1, "max": 8, "default": 1 },
+    { "id": 407, "key": "osc2.spread", "name": "Spread", "kind": "float", "unit": "ct", "min": 0, "max": 100, "default": 12, "curve": "lin" },
+    { "id": 408, "key": "osc2.apart", "name": "Left to right", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 70, "curve": "lin" },
 
     { "id": 500, "key": "sub.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
     { "id": 550, "key": "noise.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
@@ -67,12 +73,14 @@
 
     { "id": 800, "key": "lfo1.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Square", "Steps", "Drift"], "default": "Sine" },
     { "id": 801, "key": "lfo1.rate", "name": "Rate", "kind": "float", "unit": "Hz", "min": 0.01, "max": 40, "default": 5, "curve": "exp" },
+    { "id": 805, "key": "lfo1.note", "name": "In time", "kind": "enum", "values": ["Free", "8/1", "4/1", "2/1", "1/1", "1/2 dotted", "1/2", "1/2 triplet", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16 dotted", "1/16", "1/16 triplet", "1/32"], "default": "Free" },
     { "id": 802, "key": "lfo1.phase", "name": "Phase", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
     { "id": 803, "key": "lfo1.fade", "name": "Fades in", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.001, "curve": "exp", "min_text": "At once" },
     { "id": 804, "key": "lfo1.start", "name": "Starts", "kind": "enum", "values": ["Each note", "Free"], "default": "Each note" },
 
     { "id": 900, "key": "lfo2.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Square", "Steps", "Drift"], "default": "Sine" },
     { "id": 901, "key": "lfo2.rate", "name": "Rate", "kind": "float", "unit": "Hz", "min": 0.01, "max": 40, "default": 0.5, "curve": "exp" },
+    { "id": 905, "key": "lfo2.note", "name": "In time", "kind": "enum", "values": ["Free", "8/1", "4/1", "2/1", "1/1", "1/2 dotted", "1/2", "1/2 triplet", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16 dotted", "1/16", "1/16 triplet", "1/32"], "default": "Free" },
     { "id": 902, "key": "lfo2.phase", "name": "Phase", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
     { "id": 903, "key": "lfo2.fade", "name": "Fades in", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.001, "curve": "exp", "min_text": "At once" },
     { "id": 904, "key": "lfo2.start", "name": "Starts", "kind": "enum", "values": ["Each note", "Free"], "default": "Each note" },
@@ -183,6 +191,8 @@
     { "key": "drive.amount", "name": "Amount", "unit": "dB", "most": 36, "low": 0, "high": 36 },
     { "key": "eq.mid_at", "name": "Middle at", "unit": "oct", "most": 7, "low": 100, "high": 10000 },
     { "key": "phaser.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
-    { "key": "phaser.at", "name": "Around", "unit": "oct", "most": 6, "low": 50, "high": 10000 }
+    { "key": "phaser.at", "name": "Around", "unit": "oct", "most": 6, "low": 50, "high": 10000 },
+    { "key": "osc1.spread", "name": "Spread", "unit": "ct", "most": 100, "low": 0, "high": 100 },
+    { "key": "osc2.spread", "name": "Spread", "unit": "ct", "most": 100, "low": 0, "high": 100 }
   ]
 }
