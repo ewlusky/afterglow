@@ -293,13 +293,11 @@ static void drop(ctx *c) {
     if (a->reserve[R_TAIL + 2 * i] >= 0) end_tail(c, i);
 }
 
-/* the last key went up: nothing more starts; sounding notes end at t = 0 of the next run */
+/* the last key went up: nothing more starts; the notes sounding play out their gate (LAW arp stop, measured: Strobe2's
+ * lab group arpslots, gate 110 to 400 %: the last note ends gate x step after its own start, past the key's release) */
 static void stop_arp(band_arp *a) {
   a->running = 0;
   a->reserve[R_PST] = -1;
-  if (a->sounding >= 0) a->offin = 0;
-  for (int i = 0; i < NTAIL; i++)
-    if (a->reserve[R_TAIL + 2 * i] >= 0) a->reserve[R_TAIL + 2 * i + 1] = 0;
 }
 
 /* hold went from on to off: every key that is physically up leaves the list at once; keys still down stay */
@@ -396,7 +394,6 @@ int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event
     a->relane = 0;                        /* the lane start again from it, as an arpeggio would (measured on real presets) */
     if (s->retrig && !s->input) { a->until = c.step; set_lane(&c, 0); }
   }
-  if (!a->running && a->sounding >= 0) end_sounding(&c);   /* stopped: its end at t = 0 */
 
   if (a->reserve[R_START]) {              /* keys went down while nothing ran (or replaced a held list) */
     int re = a->reserve[R_RESTART] != 0;

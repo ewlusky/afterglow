@@ -3,6 +3,7 @@
 #include "solo_dsp.h"
 #include "../rack/rack.h"
 #include "../band/band_arp.h"
+#include "../band/band_seq.h"
 
 /* ================= the way down to the output rate ================= */
 /* LAW way down: a half-band filter made of two chains of all-passes, nine coefficients, a twentieth of the voices'
@@ -259,6 +260,8 @@ struct solo {
   rack *fx; int fxon;           /* the six effects, at the voices' rate, before the way down; fxon = the preset has them */
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
   band_arp arp; band_arp_set aset;  /* the arpeggiator and its lane (band/band_arp.c), set from the preset's ArpNode */
+  band_arp_set amv;             /* aset as the slots move it (LAW arp slots), taken afresh at the start of every part */
+  struct { unsigned char ctl, slot; float depth; } arpmv[16]; int narpmv;   /* the ArpNode's "X_ModN" */
   unsigned char arpch[128];     /* the finger's channel each key came in on, for the notes the arpeggiator makes of it */
   unsigned char arpon[128];     /* the channel each sounding arpeggiator note was started on: its end goes there (a key pressed again
                                    on another finger meanwhile must not move it) */
@@ -742,7 +745,7 @@ int solo_load(solo *s, const char *xml, size_t len) {
 }
 int solo_unknown(const solo *s) { return s->patch.nunknown; }
 const char *solo_unknown_name(const solo *s, int i) { return i >= 0 && i < s->patch.nunknown && i < 16 ? s->patch.unknown[i] : ""; }
-void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); s->aset.step = arp_step(&s->patch, bpm); } }
+void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); s->aset.step = arp_step(&s->patch, bpm); s->amv.step = s->aset.step; } }
 void solo_song(solo *s, double beat) { rack_song(s->fx, beat); }
 void solo_macro(solo *s, int i, double v) { if (i >= 0 && i < 5) s->macro[i] = (float)clampd(v, 0, 1); }
 double solo_macro_get(const solo *s, int i) { return i >= 0 && i < 5 ? s->macro[i] : 0; }
@@ -868,13 +871,16 @@ static void play_off(solo *s, int ch, int key, double lift) {
  * not, and a free voice keeps its last values. While GlobalArpPower is on (196 of 200 presets) that is voice 1 of the pool,
  * from the load until an arpeggio note on the first held key names its own; with the power off it is the newest note that
  * still has a voice (ringing ones too), else voice 1. */
-static void fx_look(solo *s) {
-  const so_voice *nv = 0; rack_ctl c; const double *V; const so_patch *pt = &s->patch;
+static const so_voice *fx_voice(solo *s) {
+  const so_voice *nv = 0; const so_patch *pt = &s->patch;
   if (!LAW_FX_VOICE || pt->base[P_GlobalArpPower] < 0.5) s->named = -1;
   if (s->named >= 0) nv = &s->v[s->named];
   else for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && (!nv || s->v[i].born > nv->born)) nv = &s->v[i];
   if (!nv && LAW_FX_VOICE) nv = &s->v[0];
-  if (nv && !nv->born) nv = 0;                      /* a voice that never played: the preset's own values */
+  return nv && nv->born ? nv : 0;                   /* a voice that never played: the preset's own values */
+}
+static void fx_look(solo *s) {
+  const so_voice *nv = fx_voice(s); rack_ctl c; const double *V; const so_patch *pt = &s->patch;
   V = nv ? nv->val : pt->dom;
   rack_ctl_init(&c);
   c.power = (float)V[P_GlobalFxPower];
@@ -885,6 +891,9 @@ static void fx_look(solo *s) {
   rack_set(s->fx, &c);
 }
 /* ---- the arpeggiator page: the preset's ArpNode as band_arp_set; keys go to it when it is on, its notes to the voices */
+enum { AM_GATE, AM_RANGE, AM_SWING, AM_LENGTH, AM_RATE, ARP_MOVES };
+static const struct { const char *name; double lo, hi; } ARP_MOVE[ARP_MOVES] = {
+  { "ArpGateTime", 10, 400 }, { "ArpRange", 1, 4 }, { "ArpSwing", -100, 100 }, { "ArpSequenceLength", 1, 32 }, { "ArpRate", 0, 1 } };
 static const char *arp_val(const so_patch *pt, const char *name) {
   for (int i = 0; i < pt->arp.n; i++) if (!strcmp(pt->arp.p[i].name, name)) return pt->arp.p[i].val;
   return 0;
@@ -925,16 +934,61 @@ static void arp_setup(solo *s) {
   a->length = (int)clampd(arp_num(pt, "ArpSequenceLength", 16), 1, BAND_ARP_STEPS); a->slew = clampd(arp_num(pt, "ArpSequenceSlew", 0) / 100, 0, 1);
   for (int i = 0; i < BAND_ARP_STEPS; i++) a->lane[i] = (float)clampd(pt->step[i], 0, 1);
   a->retrig = arp_flag(pt, "ArpRetrig", 1); a->arp_resets_seq = arp_flag(pt, "ArpResetSeq", 0); a->seq_resets_arp = arp_flag(pt, "ArpSeqResetArp", 0);
+  s->narpmv = 0;
+  for (int i = 0; i < pt->arp.n && s->narpmv < 16; i++) {       /* "ArpGateTime_Mod3" = "23 %": slot 3 (source 3, LAW arp slots) */
+    const char *nm = pt->arp.p[i].name, *u = strstr(nm, "_Mod"); char *e;
+    if (!u || !u[4]) continue;
+    long k = strtol(u + 4, &e, 10); double d = strtod(pt->arp.p[i].val, 0);
+    if (*e || k < 0 || k >= SO_SLOTS || !isfinite(d) || d == 0) continue;
+    for (int c = 0; c < ARP_MOVES; c++)
+      if (strlen(ARP_MOVE[c].name) == (size_t)(u - nm) && !memcmp(ARP_MOVE[c].name, nm, (size_t)(u - nm))) {
+        s->arpmv[s->narpmv].ctl = (unsigned char)c; s->arpmv[s->narpmv].slot = (unsigned char)k; s->arpmv[s->narpmv].depth = (float)(d / 100); s->narpmv++;
+      }
+  }
+  s->amv = *a;
+}
+/* LAW arp slots (lab group arpslots, 14 takes, as Cypher2's step page, cypher2-spec q8): "X_ModN" reads source N. A
+ * control's place runs 0..1 over its whole way (ArpGateTime 10..400 %: a slot taking it to 0 plays it as 10 %; ArpRange
+ * 1..4; ArpSwing -100..100 %, so 50 % of a slot at a quarter is 25 % of swing, and below 0 none); each slot adds its
+ * share times its source, as the voice the effects follow gives it (that voice at rest, or voice 1 before any note:
+ * its slots as the sources stand now, so a macro moved between notes already moves the first step; the effects keep
+ * a free voice's last values, LAW fx voice); the sum is held to 0..1; whole-number
+ * controls take the nearest (2.5 octaves: 3); slots that add up to nothing leave a control as written. ArpRate moves
+ * over the page's 16 lengths, 1 note to 1/32 note (band_page_rates); "8 Hz" moves exactly as 1/16 note does at 120 BPM,
+ * so a rate in Hz counts as its length in notes at the tempo. ArpSequenceLength 1..32 is not measured yet. */
+static void arp_move(solo *s) {
+  s->amv = s->aset;
+  if (!s->narpmv) return;
+  const so_voice *nv = fx_voice(s); double add[ARP_MOVES] = { 0 }; int any[ARP_MOVES] = { 0 }; so_voice rest;
+  if (!nv || !nv->active) { rest = nv ? *nv : s->v[0]; voice_look(s, &rest, 0); nv = &rest; }   /* a voice at rest: its slots as the sources stand */
+  for (int i = 0; i < s->narpmv; i++) { add[s->arpmv[i].ctl] += s->arpmv[i].depth * (nv ? nv->slot[s->arpmv[i].slot] : 0); any[s->arpmv[i].ctl] = 1; }
+  band_arp_set *a = &s->amv;
+  for (int c = 0; c < ARP_MOVES; c++) {
+    if (!any[c] || add[c] == 0) continue;
+    const double lo = ARP_MOVE[c].lo, hi = ARP_MOVE[c].hi;
+    if (c == AM_RATE) {                                                        /* in notes; a rate in Hz as its notes at the tempo */
+      double notes = s->aset.step * s->bpm / 240;
+      if (!(notes > 0)) continue;
+      a->step = band_page_rates[(int)floor(15 * clampd(log2(1 / notes) / 5 + add[c], 0, 1) + 0.5)] * 240 / s->bpm;
+      continue;
+    }
+    double was = c == AM_GATE ? s->aset.gate * 100 : c == AM_RANGE ? s->aset.range : c == AM_SWING ? s->aset.swing * 100 : s->aset.length;
+    double x = lo + (hi - lo) * clampd((was - lo) / (hi - lo) + add[c], 0, 1);
+    if (c == AM_GATE) a->gate = clampd(x / 100, 0.01, 4);
+    else if (c == AM_RANGE) a->range = (int)clampd(floor(x + 0.5), 1, 4);
+    else if (c == AM_SWING) a->swing = clampd(x / 100, 0, 1);
+    else a->length = (int)clampd(floor(x + 0.5), 1, BAND_ARP_STEPS);
+  }
 }
 void solo_note_on(solo *s, int ch, int key, double strike) {
   if (key < 0 || key > 127) return;
   ch &= 15; s->arpch[key] = (unsigned char)ch;
-  if (band_arp_key(&s->arp, &s->aset, key, clampd(strike, 0, 1), 1) == 0) return;      /* the arpeggiator took it */
+  if (band_arp_key(&s->arp, &s->amv, key, clampd(strike, 0, 1), 1) == 0) return;      /* the arpeggiator took it */
   play_on(s, ch, key, strike);
 }
 void solo_note_off(solo *s, int ch, int key, double lift) {
   if (key < 0 || key > 127) return;
-  if (band_arp_key(&s->arp, &s->aset, key, 0, 0) == 0) return;
+  if (band_arp_key(&s->arp, &s->amv, key, 0, 0) == 0) return;
   play_off(s, ch & 15, key, lift);
 }
 /* the frame of the part an arpeggiator note falls on; a note whose time lands on a whole frame stays on it however the
@@ -946,7 +1000,8 @@ void solo_render(solo *s, float *left, float *right, int frames) {
   for (int done = 0; done < frames;) {                /* in parts of at most 256 frames: the arpeggiator's notes for each first */
     int m = frames - done < 256 ? frames - done : 256, keep = s->naev - s->iaev;
     memmove(s->aev, s->aev + s->iaev, sizeof s->aev[0] * (size_t)keep);     /* notes that fell on the last part's end come first */
-    s->naev = keep + (s->aset.power ? band_arp_run(&s->arp, &s->aset, m / s->rate, s->aev + keep, 64 - keep) : 0); s->iaev = 0;
+    arp_move(s);
+    s->naev = keep + (s->amv.power ? band_arp_run(&s->arp, &s->amv, m / s->rate, s->aev + keep, 64 - keep) : 0); s->iaev = 0;
     render_part(s, left + done, right + done, m);
     for (int i = s->iaev; i < s->naev; i++) s->aev[i].t -= m / s->rate;
     s->stepval = (float)band_arp_lane(&s->arp);
@@ -961,7 +1016,7 @@ static void render_part(solo *s, float *left, float *right, int frames) {
       const band_arp_event *e = &s->aev[s->iaev++];
       if (e->on) {
         int c = s->arpch[e->key & 127]; s->arpon[e->key & 127] = (unsigned char)c; play_on(s, c, e->key, e->strike);
-        int f = s->aset.input ? band_arp_first(&s->arp, &s->aset) : -1;   /* LAW fx voice: a step that plays the first held */
+        int f = s->amv.input ? band_arp_first(&s->arp, &s->amv) : -1;   /* LAW fx voice: a step that plays the first held */
         if (f >= 0 && e->key >= f && (e->key - f) % 12 == 0)                 /* key, at any octave, names its voice (one key: every step; Helios) */
           for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && s->v[i].born == s->order) { s->named = i - s->v[i].uni; break; }
       }

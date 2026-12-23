@@ -65,14 +65,15 @@ manual, the measurement wins.
 - **ours** Changing the list keeps the place: the next note is at the place after the one reached, in the new list,
   or at its first place if that is past the end (Fwd; FwdRev turns there instead).
 - Without hold, a key released leaves the list from the next step; the note already sounding plays out its gate. When
-  the last key is released the arpeggio stops: the sounding note, if any, ends at t = 0 of the next run, and nothing
-  more starts.
+  the last key is released the arpeggio stops: nothing more starts. **measured** The notes sounding still play out
+  their gate: with the gate at 110, 210, 310 and 400 % one held key sounds as one note that ends gate x step after the
+  last step's start, past the key's release (Strobe2, lab group `arpslots`, 23 Dec).
 - **manual** With hold, releases are ignored and the arpeggio goes on. **ours** When every key is physically up and a
   new key is pressed, the held list is replaced by that key (and the keys pressed with it, before the next run).
   **measured** And the arpeggio starts again from that key, as from no keys (its first note comes with the key).
 - **ours** When hold goes from on to off (seen at the start of a run), every key that is physically up leaves the list
   at once. Keys still down stay, and the arpeggio goes on with them; the note sounding plays out its gate. If no key is
-  left, it is as when the last key is released: the sounding note ends at t = 0 of that run and nothing more starts.
+  left, it is as when the last key is released: nothing more starts, and the notes sounding play out their gate.
   (The manual says only that hold ignores note-offs; this is what most arpeggiators do, to be checked against the
   original when it can be measured.)
 
