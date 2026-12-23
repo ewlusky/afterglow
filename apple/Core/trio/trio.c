@@ -281,6 +281,10 @@ trio *trio_new(double rate) {
   if (!t) return 0;
   tables();
   t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60; t->lastvel = 0.5f; t->fresh = 1;
+  /* LAW free oscillators (q10 statement 15): when the engine is made each voice draws a place for each oscillator, and
+     nothing sets them after that but Reset. The original's draws differ run to run; these are the same every run */
+  { unsigned s = 0x9E3779B9u;
+    for (int i = 0; i < TR_MAXV; i++) for (int k = 0; k < 3; k++) { s = s * 1664525u + 1013904223u; t->v[i].osc[k].p = (s >> 8) / 16777216.0; } }
   for (int i = 0; i < 2; i++) t->hpa[i] = 1 - exp(-2 * TR_PI * (i ? LAW_LOWCUT2 : LAW_LOWCUT1) / (t->rate * TR_OS));
   for (int c = 0; c < 8; c++) {
     for (int k = 0; k < SP_N; k++) t->cp[c][k] = curve_param(c, CURVE_TAIL[k]);
@@ -322,7 +326,13 @@ int trio_load(trio *t, const char *xml, size_t len) {
     t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t); t->fresh = 1;
     t->fxon = rack_load(t->fx, xml, len) == 0; rack_tempo(t->fx, t->bpm);
     for (int i = 0; i < 5; i++) t->macro[i] = (float)tr_clamp(t->nat0[M[i]], 0, 1);
-    for (int i = 0; i < TR_MAXV; i++) { voice_dice_load(&t->v[i]); memset(t->v[i].osc, 0, sizeof t->v[i].osc); }
+    /* LAW free oscillators (cypher2-q10-answer.md statement 15): a load sets no oscillator's place; with Reset off a note
+       starts where its voice's last one ended (a free voice's oscillators stand still) */
+    for (int i = 0; i < TR_MAXV; i++) {
+      double at[3]; for (int k = 0; k < 3; k++) at[k] = t->v[i].osc[k].p;
+      voice_dice_load(&t->v[i]); memset(t->v[i].osc, 0, sizeof t->v[i].osc);
+      for (int k = 0; k < 3; k++) t->v[i].osc[k].p = at[k];
+    }
     /* LAW dice (statement 10): every LFO's counter is set when the engine loads, and never again; voice 1's LFOs run
        from here on, key or no key (statement 9) */
     for (int i = 0; i < TR_MAXV; i++) for (int l = 0; l < 2; l++) tr_lfo_load(&t->v[i].lfo[l]);
