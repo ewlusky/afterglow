@@ -4,6 +4,7 @@
  *   synthtest                   everything on the bench: the maths against libm, the table, the envelopes' times, events
  *                               on their own frame, any cut of the sound, the MPE standard's rules, stealing, every
  *                               parameter heard, a wild hour of nonsense
+ *   synthtest brief             the same, a sixth of the made-up performances (for a chip that is pretended)
  *   synthtest golden FILE       a script of notes and settings plays to the hash the script names, on this chip too
  *   synthtest golden FILE new   the script again with the hashes as they are now (after a change that is meant)
  *   synthtest threads SECS      settings and patches from two threads while a third plays (for ThreadSanitizer) */
@@ -21,12 +22,16 @@ static void ok(int good, const char *what) { printf("%s %s\n", good ? "ok  " : "
 #define RATE 48000
 #define ID(i) (synth_param_at(i)->id)
 
+static int brief;                 /* (in qemu, where a second of sound takes three) */
+static int rounds(int n) { return brief ? (n + 5) / 6 : n; }
+
 static float L[RATE * 12], R[RATE * 12];
 static synth *fresh(void) { synth *s = synth_new(RATE); if (!s) { puts("FAIL no memory"); exit(1); } return s; }
 /* a synth whose one voice is a plain tone of level VOICE_GAIN: no strike, no decay, the master at 0 dB */
 static synth *plain(void)
 {
   synth *s = fresh();
+  synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_SINE);
   synth_set(s, SYNTH_MASTER_VOLUME, 0); synth_set(s, SYNTH_AMP_STRIKE, 0);
   synth_set(s, SYNTH_AMP_ATTACK, 0.001f); synth_set(s, SYNTH_AMP_SUSTAIN, 100);
   return s;
@@ -101,6 +106,7 @@ static void table(void)
   say &= says(SYNTH_PLAY_BEND_NOTE, 48, "48 st"); say &= says(SYNTH_PLAY_STRIKE_CURVE, 2, "Hard"); say &= says(SYNTH_AMP_ATTACK, 0.005f, "5.0 ms");
   say &= says(SYNTH_AMP_ATTACK, 0.0099f, "9.9 ms"); say &= says(SYNTH_AMP_ATTACK, 0.00996f, "10 ms"); say &= says(SYNTH_AMP_DECAY, 0.25f, "250 ms");
   say &= says(SYNTH_AMP_DECAY, 0.9996f, "1.00 s"); say &= says(SYNTH_AMP_DECAY, 12.345f, "12.35 s"); say &= says(SYNTH_AMP_SUSTAIN, 0, "0 %");
+  say &= says(SYNTH_OSC2_FINE, 7, "7.0 ct"); say &= says(SYNTH_OSC1_FINE, -12.34f, "-12.3 ct"); say &= says(SYNTH_OSC1_SEMIS, -12, "-12 st"); say &= says(SYNTH_SUB_LEVEL, -60, "Off");
   char t[4]; const int n = synth_param_text(0, -6, t, sizeof t);
   ok(say && n == 7 && !strcmp(t, "-6."), "values in words, and never past the end of the room given");
 }
@@ -156,7 +162,9 @@ static void times(void)
     synth_render(s, L, R, n + 64);
     synth_render(s, L, R, 512);
     synth_stats st; synth_stats_read(s, &st);
-    if (st.voices || loudest(L, 512) != 0) { release = 0; puts("     a note never ends"); }
+    const float rings = loudest(L, 512);             /* (what is left of it on the way down) */
+    synth_render(s, L, R, 512);
+    if (st.voices || rings > 1e-5f || loudest(L, 512) != 0) { release = 0; puts("     a note never ends"); }
     synth_free(s);
   }
   ok(attack, "an attack reaches the top when its time is over, from 1 ms to 4 s");
@@ -217,12 +225,13 @@ static void cuts(void)
   static happening h[600];
   int same = 1;
   dice = 20261222;
-  for (int k = 0; k < 12; k++) {
+  for (int k = 0; k < rounds(12); k++) {
     const int n = make_up(h, 400, RATE * 2);
     const uint64_t whole = play(h, n, RATE * 2, 0, 0);
     if (play(h, n, RATE * 2, 7, 0) != whole || play(h, n, RATE * 2, 300, 0) != whole || play(h, n, RATE * 2, 1, 0) != whole) same = 0;
   }
-  ok(same, "the sound is the same to the last bit however it is cut (12 made-up performances, 4 ways each)");
+  char t[120]; snprintf(t, sizeof t, "the sound is the same to the last bit however it is cut (%d made-up performances, 4 ways each)", rounds(12));
+  ok(same, t);
 }
 
 static void wild(void)
@@ -230,9 +239,9 @@ static void wild(void)
   static happening h[6000];
   float high = 0;
   dice = 7;
-  for (int k = 0; k < 20; k++) { make_up(h, 6000, RATE * 3); play(h, 6000, RATE * 3, 512, &high); }
-  char t[120]; snprintf(t, sizeof t, "a minute of 120,000 random events: every sample a number, the loudest %.2f", high);
-  ok(high < 2 * VOICES * 0.25f, t);
+  for (int k = 0; k < rounds(20); k++) { make_up(h, 6000, RATE * 3); play(h, 6000, RATE * 3, 512, &high); }
+  char t[120]; snprintf(t, sizeof t, "%d seconds of %d random events: every sample a number, the loudest %.2f", rounds(20) * 3, rounds(20) * 6000, high);
+  ok(high < 2 * VOICES * 0.25f * 5.8f, t);         /* (6 dB of master, two pulses of up to 1.9, the sub and the noise) */
 }
 
 static void frames(void)
@@ -522,10 +531,12 @@ static void stealing(void)
   synth_free(s);
 }
 
-/* a short piece that gives every parameter something to do */
+/* a short piece that gives every parameter something to do: both oscillators in shapes that have a width */
 static uint64_t piece_with(int i, float v)
 {
   synth *s = fresh();
+  synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_PULSE); synth_set(s, SYNTH_OSC1_WIDTH, 40);
+  synth_set(s, SYNTH_OSC2_SHAPE, SYNTH_OSC2_SHAPE_TRIANGLE); synth_set(s, SYNTH_OSC2_LEVEL, -6); synth_set(s, SYNTH_OSC2_WIDTH, 30);
   if (i >= 0) synth_set(s, ID(i), v);
   synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
   for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
@@ -542,7 +553,7 @@ static void heard(void)
     const synth_param *p = synth_param_at(i);
     const float to[2] = { p->min, p->max };
     int differs = 0;
-    for (int k = 0; k < 2; k++) if (to[k] != p->start) differs |= piece_with(i, to[k]) != as_it_starts;
+    for (int k = 0; k < 2; k++) differs |= piece_with(i, to[k]) != as_it_starts;
     if (!differs) { all = 0; printf("     %s changes nothing\n", p->key); }
     if (p->kind == SYNTH_KIND_ENUM) for (int a = 0; a < p->choices; a++) for (int b = a + 1; b < p->choices; b++)
       if (piece_with(i, (float)a) == piece_with(i, (float)b)) { all = 0; printf("     %s: %s and %s are one\n", p->key, p->choice[a], p->choice[b]); }
@@ -558,7 +569,12 @@ static void heard(void)
     synth_render(s, L, R, 2400);
     if (jump(L, 2400) > calm + 0.25f / (0.01f * RATE)) moved = 0;
   }
-  ok(moved, "the master's knobs move the sound without a click");
+  for (int k = 0; k < 20; k++) {
+    synth_set(s, SYNTH_OSC1_LEVEL, k & 1 ? 0 : -60);
+    synth_render(s, L, R, 2400);
+    if (jump(L, 2400) > calm + 0.25f / (0.01f * RATE)) moved = 0;
+  }
+  ok(moved, "a level moves the sound without a click, the master's and an oscillator's");
   synth_free(s);
   s = plain();
   synth_note_on(s, 1, 69, 1);
@@ -682,6 +698,7 @@ int main(int argc, char **argv)
 {
   if (argc > 2 && !strcmp(argv[1], "golden")) return golden(argv[2], argc > 3) != 0;
   if (argc > 2 && !strcmp(argv[1], "threads")) return threads(atof(argv[2])) != 0;
+  brief = argc > 1 && !strcmp(argv[1], "brief");
   maths(); table(); opening(); times(); frames(); cuts(); mpe(); starting(); newest(); stealing(); heard(); wild();
   if (fails) printf("%d FAILED\n", fails); else puts("synthtest: all passed");
   return fails != 0;

@@ -1,6 +1,7 @@
 #!/bin/sh
 # SynthCore's tests (synthtest.c says what each looks at). SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
-#   sh apple/Core/synth/test/run.sh            the bench, the script (golden.txt), threads, the parameters' generator
+#   sh apple/Core/synth/test/run.sh            the bench, the script (golden.txt), the oscillators (osctest.c), threads, the
+#                                              parameters' generator
 #   sh apple/Core/synth/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/synth/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/synth/test/run.sh arm64      the bench and the script built for arm64 Linux and run in qemu
@@ -11,13 +12,14 @@ synth=$(cd "$here/.." && pwd)
 root=$(cd "$synth/../../.." && pwd)
 kind="${1:-plain}"
 CC="${CC:-clang}"
+brief=
 RUN="${RUN:-}"
 FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra"
 case "$kind" in
   plain) ;;
   asan) FLAGS="$FLAGS -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" ;;
   tsan) FLAGS="$FLAGS -fsanitize=thread" ;;
-  arm64) CC="${CC_ARM64:-clang --target=aarch64-linux-gnu}"; RUN="${RUN:-qemu-aarch64 -L /usr/aarch64-linux-gnu}" ;;
+  arm64) brief=brief; CC="${CC_ARM64:-clang --target=aarch64-linux-gnu}"; RUN="${RUN:-qemu-aarch64 -L /usr/aarch64-linux-gnu}" ;;
   *) echo "run.sh: plain, asan, tsan or arm64" >&2; exit 2 ;;
 esac
 out="$root/build/synth-$kind"
@@ -28,14 +30,18 @@ for f in synth synth_params; do
 done
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$out/synthtest" "$here/synthtest.c" "$out/synth.o" "$out/synth_params.o" -lm -lpthread
+# shellcheck disable=SC2086
+$CC $FLAGS -o "$out/osctest" "$here/osctest.c" "$out/synth.o" "$out/synth_params.o" -lm
 T="$RUN $out/synthtest"
 fails=0
 if [ "$kind" != tsan ]; then
   # shellcheck disable=SC2086
-  $T || fails=$((fails + 1))
+  $T $brief || fails=$((fails + 1))
   # shellcheck disable=SC2086
   $T golden "$here/golden.txt" || fails=$((fails + 1))
 fi
+# (its thousands of spectra take minutes in qemu, and the script has said already that arm64 makes the same sound)
+if [ "$kind" != tsan ] && [ "$kind" != arm64 ]; then "$out/osctest" || fails=$((fails + 1)); fi
 if [ "$kind" != arm64 ]; then $T threads "${SYNTH_THREAD_SECS:-3}" || fails=$((fails + 1)); fi
 if [ "$kind" = plain ]; then
   # what the core asks of the system: memory once, and nothing that sounds different from one system to the next

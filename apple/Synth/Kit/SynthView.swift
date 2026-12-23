@@ -102,7 +102,7 @@ private struct SynthControl: View {
       }
       .accessibilityHidden(true)
       if p.kind == .choice {
-        Picker(p.name, selection: Binding(get: { Int(value) }, set: { model.set(p, Float($0)) })) {
+        Picker(p.fullName, selection: Binding(get: { Int(value) }, set: { model.set(p, Float($0)) })) {
           ForEach(p.choices.indices, id: \.self) { Text(p.choices[$0]).tag($0) }
         }
         .pickerStyle(.segmented)
@@ -110,7 +110,7 @@ private struct SynthControl: View {
         Slider(value: Binding(get: { p.knob(value) }, set: { model.set(p, p.turn($0)) }), in: 0...1) { touched in
           model.set(p, value, touched ? .touch : .release)
         }
-        .accessibilityLabel(p.name)
+        .accessibilityLabel(p.fullName)
         .accessibilityValue(p.text(value))
       }
     }

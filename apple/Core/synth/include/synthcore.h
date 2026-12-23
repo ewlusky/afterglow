@@ -71,7 +71,8 @@ void synth_hush(synth *s);
 /* ---- the audio thread ----------------------------------------------------------------------------------------------
    What is called here happens before the next frame that is rendered. A host's event 100 frames into its buffer is
    heard there exactly: render 100 frames, give the event, render the rest. How the sound is cut into calls never
-   changes it.
+   changes it. (The way of the sound through the synth's own filters takes 3.3 frames at 48 kHz, 0.07 ms, always the
+   same.)
 
    Fingers and keyboards, by the MPE standard (RP-053): channel 0 is the keyboard, and what it sends moves every note;
    channels 1 to 15 each carry the bend, press and slide of one finger. A controller that says otherwise (RPN 6) is

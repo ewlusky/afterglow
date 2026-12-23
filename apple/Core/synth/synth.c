@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
  *
  * What stands here for good is the frame: events that are heard on their own frame, parameters that any thread may
- * set, MPE's rules, stealing without a click. What a voice plays is one plain sine for now: the oscillators, filters
- * and modulation come next, in its place (voice_add).
+ * set, MPE's rules, stealing without a click. A voice plays two oscillators, the square an octave under the first and
+ * noise (voice_tone), shaped by one envelope (voice_add). Filters and modulation come next, between the two.
  *
  * Time. Whatever is looked at now and then (parameters, bends, the master's gain) is looked at every SYNTH_GRID frames
  * counted from the start, never at the borders of a host's buffer; whatever runs, runs frame by frame. So a render can
@@ -13,8 +13,8 @@
 #include <stdlib.h>
 
 #define FADE_S 0.003            /* a stolen note's way out */
-#define SMOOTH_S 0.010          /* the master's gain goes to a new value like a capacitor of this time */
-#define VOICE_GAIN 0.25f        /* one voice at full strike: room for a chord */
+#define SMOOTH_S 0.010          /* a level or a width goes to a new value like a capacitor of this time */
+#define VOICE_GAIN 0.25f        /* one voice at full strike, one oscillator: room for a chord */
 #define ENDS 1e-5               /* an envelope at -100 dB is over */
 /* The attack loads towards 1.3 and is cut off at 1, which it reaches when its time is over (the way of the analogue
    ones: nearly straight, a little round at the top). Decay and release fall 60 dB in their time. */
@@ -50,10 +50,12 @@ static double k_of(double turns, double seconds, double rate) { return 1 - sm_ex
 
 static void work_out(synth *s)
 {
-  s->k_attack = k_of(ATTACK_TURNS, s->p[I_AMP_ATTACK], s->rate);
-  s->k_decay = k_of(FALL_TURNS, s->p[I_AMP_DECAY], s->rate);
-  s->k_release = k_of(FALL_TURNS, s->p[I_AMP_RELEASE], s->rate);
+  s->k_attack = k_of(ATTACK_TURNS, s->p[I_AMP_ATTACK], s->vrate);
+  s->k_decay = k_of(FALL_TURNS, s->p[I_AMP_DECAY], s->vrate);
+  s->k_release = k_of(FALL_TURNS, s->p[I_AMP_RELEASE], s->vrate);
   s->sustain = s->p[I_AMP_SUSTAIN] * 0.01;
+  s->ratio[OSC1] = sm_exp2((s->p[I_OSC1_SEMIS] + s->p[I_OSC1_FINE] * 0.01) / 12);
+  s->ratio[OSC2] = sm_exp2((s->p[I_OSC2_SEMIS] + s->p[I_OSC2_FINE] * 0.01) / 12);
 }
 
 /* The audio thread takes what was set since it last looked: everything, or (a patch is being written this moment)
@@ -125,13 +127,29 @@ static void run_ramps(synth *s)
 /* ---- a voice ------------------------------------------------------------------------------------------------------- */
 static float finger_bend(const synth *s, int ch) { return s->fingers && ch > 0 ? s->ch[ch].bend * s->p[I_PLAY_BEND_NOTE] : 0; }
 
-static double step_of(const synth *s, const voice *v)
+/* what the note's own pitch turns by, a sample of the voice */
+static double turns_of(const synth *s, const voice *v)
 {
   const float own = v->state == V_HELD ? finger_bend(s, v->ch) : v->own;
   const float all = s->ch[s->fingers ? 0 : v->ch].bend * s->p[I_PLAY_BEND_ALL];
-  double turns = 440 * sm_exp2((v->key - 69 + (double)own + all) / 12) / s->rate;
-  if (turns > 0.49) turns = 0.49;
-  return turns * 4294967296.0;
+  return 440 * sm_exp2((v->key - 69 + (double)own + all) / 12) / s->vrate;
+}
+
+/* where the voice's oscillators and the heights of their sines are to stand a SYNTH_GRID from now, or (at_once) now */
+static void tune(const synth *s, voice *v, int at_once)
+{
+  const double turns = turns_of(s, v), n = SYNTH_GRID * s->over;
+  for (int k = 0; k < OSCS; k++) {
+    double to = turns * (k == SUB ? s->ratio[OSC1] : s->ratio[k]);
+    if (to > 0.49) to = 0.49;
+    if (k == SUB) to *= 0.5;
+    if (at_once) v->o[k].step = to;
+    v->o[k].dstep = (to - v->o[k].step) / n;
+    if (k == SUB) continue;
+    const double high = 1 / osc_tilt(to);
+    if (at_once) v->sine[k] = high;
+    v->dsine[k] = (high - v->sine[k]) / n;
+  }
 }
 
 static void let_go(synth *s, voice *v, int kept)
@@ -203,7 +221,12 @@ void synth_note_on(synth *s, int ch, int key, float strike)
   *v = (voice){ .state = V_HELD, .ch = ch, .key = key, .stage = E_ATTACK, .born = s->born++, .fade = 1 };
   const float c = strike_curve((int)s->p[I_PLAY_STRIKE_CURVE], unit(strike, 0)), much = s->p[I_AMP_STRIKE] * 0.01f;
   v->level = VOICE_GAIN * (1 - much + much * c * c);          /* (squared: 40 dB for ten times the strike, General MIDI's way) */
-  v->step = step_of(s, v);
+  v->o[OSC1].shape = (int)s->p[I_OSC1_SHAPE];
+  v->o[OSC2].shape = (int)s->p[I_OSC2_SHAPE];
+  v->o[SUB].shape = SYNTH_OSC1_SHAPE_PULSE;
+  v->dice = v->born * 0x9E3779B1u + 0x7F4A7C15u;
+  if (!v->dice) v->dice = 1;
+  tune(s, v, 1);
   atomic_fetch_add(&s->s_notes, 1);
 }
 
@@ -214,10 +237,46 @@ void synth_note_off(synth *s, int ch, int key, float lift)
     if (s->v[i].state == V_HELD && s->v[i].ch == ch && s->v[i].key == key) let_go(s, &s->v[i], pedal(s, ch));
 }
 
-/* one voice's next n frames, added to out */
-static void voice_add(synth *s, voice *v, float *out, int n)
+/* The voice's tone, its next n samples. so_far: samples of the voice into this SYNTH_GRID. */
+#define MOST (SYNTH_GRID * OVER)
+static void voice_tone(const synth *s, voice *v, float *out, int n, int so_far)
+{
+  static const int LEVEL[OSCS] = { G_OSC1, G_OSC2, G_SUB };
+  const int shape[OSCS] = { (int)s->p[I_OSC1_SHAPE], (int)s->p[I_OSC2_SHAPE], SYNTH_OSC1_SHAPE_PULSE };
+  const double per = 1.0 / s->over;
+  float tone[MOST + 2 * TILT_LAG];
+  memcpy(tone, v->tone, sizeof v->tone);
+  float *t = tone + 2 * TILT_LAG;
+  memset(t, 0, (size_t)n * sizeof *t);
+  for (int k = 0; k < OSCS; k++) {
+    const glide *g = &s->g[LEVEL[k]];
+    if (g->now == 0 && g->d == 0) { osc_rest(&v->o[k], shape[k], n); continue; }
+    float e[MOST + OSC_CARRY] = { 0 };
+    memcpy(e, v->o[k].e, sizeof v->o[k].e);
+    osc_line width = { 0.5, 0 }, sine = { 0, 0 };
+    if (k != SUB) { width = (osc_line){ s->g[G_WIDTH1 + k].now, s->g[G_WIDTH1 + k].d * per }; sine = (osc_line){ v->sine[k], v->dsine[k] }; }
+    osc_run(&v->o[k], shape[k], e, n, so_far, width, sine);
+    for (int i = 0; i < n; i++) t[i] += e[i] * (float)(g->now + g->d * per * (so_far + i + 1));
+  }
+  for (int i = 0; i < n; i++)
+    out[i] = (float)TILT2 * (tone[i] + tone[i + 4]) + (float)TILT1 * (tone[i + 1] + tone[i + 3]) + (float)TILT0 * tone[i + 2];
+  memcpy(v->tone, tone + n, sizeof v->tone);
+  const glide *g = &s->g[G_NOISE];
+  if (g->now == 0 && g->d == 0) return;
+  for (int i = 0; i < n; i++) {
+    uint32_t x = v->dice;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    v->dice = x;
+    out[i] += (float)(int32_t)x * (1 / 2147483648.0f) * (float)(g->now + g->d * per * (so_far + i + 1));
+  }
+}
+
+/* one voice's next n samples, added to out */
+static void voice_add(const synth *s, voice *v, float *out, int n, int so_far)
 {
   const double ka = s->k_attack, kd = s->k_decay, kr = s->k_release, sustain = s->sustain;
+  float x[MOST];
+  voice_tone(s, v, x, n, so_far);
   for (int i = 0; i < n; i++) {
     if (v->stage == E_ATTACK) {
       v->y += (AIM - v->y) * ka;
@@ -233,9 +292,7 @@ static void voice_add(synth *s, voice *v, float *out, int n)
       v->fade -= s->fade_step;
       if (v->fade <= 0) { v->state = V_NONE; return; }
     }
-    out[i] += sm_sine(v->phase) * (float)v->y * v->level * v->fade;
-    v->phase += (uint32_t)(int64_t)v->step;
-    v->step += v->dstep;
+    out[i] += x[i] * (float)v->y * v->level * v->fade;
   }
 }
 
@@ -330,20 +387,40 @@ static void silence(synth *s)
   memset(s->v, 0, sizeof s->v);
   memset(s->ramps, 0, sizeof s->ramps);
   s->ramping = 0;
+  s->down[0] = s->down[1] = (down){ 0 };
+  s->ringing = 0;
   s->clock = 0;
   s->at = 0;
   s->born = 0;
   for (int i = 0; i < 16; i++) clear_channel(&s->ch[i]);
 }
 
-/* Where the master's gain is going. A voice struck this moment has made no sound yet: while none has, nobody hears the
-   gain jump, and it does, so that a note never opens at a volume that was set before it. */
-static void master(synth *s, float to[2])
+/* Where the levels and widths are going. */
+static double gain_of(const synth *s, int i)
 {
-  const float volume = s->p[I_MASTER_VOLUME], balance = s->p[I_MASTER_BALANCE] * 0.01f;
-  const float gain = volume <= TABLE[I_MASTER_VOLUME].min ? 0 : (float)sm_exp2(volume * (3.32192809488736 / 20));   /* log2(10) / 20 */
-  to[0] = balance > 0 ? gain * (1 - balance) : gain;
-  to[1] = balance < 0 ? gain * (1 + balance) : gain;
+  return s->p[i] <= TABLE[i].min ? 0 : sm_exp2(s->p[i] * (3.32192809488736 / 20));       /* log2(10) / 20 */
+}
+
+static void goals(const synth *s, double to[GLIDES])
+{
+  const double balance = s->p[I_MASTER_BALANCE] * 0.01, gain = gain_of(s, I_MASTER_VOLUME);
+  to[G_LEFT] = balance > 0 ? gain * (1 - balance) : gain;
+  to[G_RIGHT] = balance < 0 ? gain * (1 + balance) : gain;
+  to[G_OSC1] = gain_of(s, I_OSC1_LEVEL);
+  to[G_OSC2] = gain_of(s, I_OSC2_LEVEL);
+  to[G_SUB] = gain_of(s, I_SUB_LEVEL);
+  to[G_NOISE] = gain_of(s, I_NOISE_LEVEL);
+  to[G_WIDTH1] = s->p[I_OSC1_WIDTH] * 0.01;
+  to[G_WIDTH2] = s->p[I_OSC2_WIDTH] * 0.01;
+}
+
+/* A voice struck this moment has made no sound yet: while none has, nobody hears a level jump, and they all do, so that
+   a note never opens at a volume that was set before it. */
+static void settle(synth *s)
+{
+  double to[GLIDES];
+  goals(s, to);
+  for (int i = 0; i < GLIDES; i++) s->g[i] = (glide){ to[i], 0 };
 }
 
 static int heard(const synth *s)
@@ -357,18 +434,30 @@ static void look(synth *s)
 {
   take(s);
   if (s->ramping) run_ramps(s);
+  int any = 0;
   for (int i = 0; i < VOICES; i++) {
     voice *v = &s->v[i];
-    if (v->state != V_NONE) v->dstep = v->state == V_LEFT ? 0 : (step_of(s, v) - v->step) / SYNTH_GRID;     /* (one fading out keeps its pitch) */
+    if (v->state == V_NONE) continue;
+    any = 1;
+    if (v->state != V_LEFT) { tune(s, v, 0); continue; }
+    for (int k = 0; k < OSCS; k++) v->o[k].dstep = 0;                /* (one fading out keeps its pitch) */
+    v->dsine[OSC1] = v->dsine[OSC2] = 0;
   }
-  float to[2];
-  master(s, to);
-  const float k = (float)(1 - sm_exp2(-1.44269504088896 * SYNTH_GRID / (SMOOTH_S * s->rate)));
-  for (int c = 0; c < 2; c++) {
-    const float way = to[c] > s->gain[c] ? to[c] - s->gain[c] : s->gain[c] - to[c];
-    if (way < 1e-6f) { s->gain[c] = to[c]; s->dgain[c] = 0; }
-    else s->dgain[c] = (to[c] - s->gain[c]) * k / SYNTH_GRID;
+  if (!any && s->ringing && down_quiet(&s->down[0]) && down_quiet(&s->down[1])) { s->down[0] = s->down[1] = (down){ 0 }; s->ringing = 0; }
+  double to[GLIDES];
+  goals(s, to);
+  for (int i = 0; i < GLIDES; i++) {
+    const double way = to[i] - s->g[i].now;
+    if (way < 1e-6 && way > -1e-6) s->g[i] = (glide){ to[i], 0 };
+    else s->g[i].d = way * s->k_glide / SYNTH_GRID;
   }
+}
+
+/* a SYNTH_GRID is over: everything that moves in lines stands at the end of them */
+static void arrive(synth *s)
+{
+  for (int i = 0; i < GLIDES; i++) s->g[i].now += s->g[i].d * SYNTH_GRID;
+  for (int i = 0; i < VOICES; i++) for (int k = 0; k < 2; k++) s->v[i].sine[k] += s->v[i].dsine[k] * (SYNTH_GRID * s->over);
 }
 
 void synth_render(synth *s, float *left, float *right, int32_t frames)
@@ -380,26 +469,31 @@ void synth_render(synth *s, float *left, float *right, int32_t frames)
   int sounding = 0;
   while (frames > 0) {
     if (!s->at) look(s);
-    if (!heard(s)) { master(s, s->gain); s->dgain[0] = s->dgain[1] = 0; }
+    if (!heard(s)) settle(s);
     const int n = frames < SYNTH_GRID - s->at ? frames : SYNTH_GRID - s->at;
-    float mono[SYNTH_GRID] = { 0 };
+    const int m = n * s->over, so_far = s->at * s->over;
+    float mix[MOST] = { 0 };
     sounding = 0;
     for (int i = 0; i < VOICES; i++) {
       if (s->v[i].state == V_NONE) continue;
-      voice_add(s, &s->v[i], mono, n);
+      voice_add(s, &s->v[i], mix, m, so_far);
       sounding += s->v[i].state != V_NONE;
+      s->ringing = 1;
     }
-    for (int i = 0; i < n; i++) {
-      const float l = mono[i] * s->gain[0], r = mono[i] * s->gain[1];
-      s->gain[0] += s->dgain[0]; s->gain[1] += s->dgain[1];
-      left[i] = l; right[i] = r;
-      const float al = l < 0 ? -l : l, ar = r < 0 ? -r : r;
-      if (al > peak) peak = al;
-      if (ar > peak) peak = ar;
+    /* (the master stands before the way down: what still rings there keeps the volume it was played at) */
+    for (int c = 0; c < 2; c++) {
+      float *out = c ? right : left, x[MOST];
+      if (!s->ringing) { memset(out, 0, (size_t)n * sizeof *out); continue; }
+      const osc_line g = { s->g[G_LEFT + c].now, s->g[G_LEFT + c].d / s->over };
+      for (int i = 0; i < m; i++) x[i] = mix[i] * (float)(g.from + g.d * (so_far + i + 1));
+      if (s->over == 1) memcpy(out, x, (size_t)n * sizeof *out);
+      else for (int i = 0; i < n; i++) out[i] = down_run(&s->down[c], x[2 * i], x[2 * i + 1]);
+      for (int i = 0; i < n; i++) { const float high = out[i] < 0 ? -out[i] : out[i]; if (high > peak) peak = high; }
     }
     left += n; right += n; frames -= n;
     s->clock += n;
-    s->at = (s->at + n) % SYNTH_GRID;
+    s->at += n;
+    if (s->at == SYNTH_GRID) { s->at = 0; arrive(s); }
   }
   atomic_store(&s->s_voices, sounding);
   if (peak > atomic_load(&s->s_peak)) atomic_store(&s->s_peak, peak);
@@ -418,7 +512,10 @@ int synth_set_rate(synth *s, double rate)
 {
   if (!(rate >= SYNTH_RATE_MIN && rate <= SYNTH_RATE_MAX)) return 0;
   s->rate = rate;
-  s->fade_step = (float)(1 / (FADE_S * rate));
+  s->over = rate < OVER_BELOW ? OVER : 1;
+  s->vrate = rate * s->over;
+  s->fade_step = (float)(1 / (FADE_S * s->vrate));
+  s->k_glide = 1 - sm_exp2(-1.44269504088896 * SYNTH_GRID / (SMOOTH_S * rate));
   silence(s);
   take(s);
   work_out(s);
