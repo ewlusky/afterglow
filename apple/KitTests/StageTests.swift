@@ -398,136 +398,241 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(p.recordTrack, 1, "while the keys' loop is being laid REC closes it, whoever played last")
     XCTAssertEqual(p.live.recordTrack, 1)
     p = play(engine, stage, frames: 14_400)              // 1.7
+    XCTAssertEqual(p.strips[1].loop.closesNow, 2, "REC now would close the take on the nearest bar line, the end of its second bar")
+    XCTAssertEqual(p.strips[1].loop.closesAlone, 8, "left alone, the stage's first loop closes by itself after eight bars")
+    XCTAssertEqual(p.strips[1].loop.closesAt, 0, "(nothing is decided yet)")
+    XCTAssertEqual(p.firstBars, 0, "(and there is no loop yet)")
 
-    // REC for the left pad (its own side button, say): the keys' take is told to close; nothing new is started
+    // REC for the left pad (its own side button, say): the keys' take is told to close, and the left pad's begins
+    // where it does, with no second press
     stage.record(track: 0)
     p = play(engine, stage, frames: 480)
-    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 0, was: .recording), "REC for the left pad while the keys' take runs: the picture says who closes and who asked")
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 0, was: .recording), "REC for the left pad while the keys' take runs: the picture says who closes and who is next")
     XCTAssertEqual(p.recording, 1, "the keys' take runs on to its bar line")
     XCTAssertEqual(p.strips[1].loop.closesAt, 2, "which is the end of its second bar, the nearest")
+    XCTAssertEqual(p.strips[1].loop.closesNow, 2)
     XCTAssertEqual(p.strips[1].loop.bar, 2)
     XCTAssertEqual(p.strips[1].loop.barsLeft, 0, "it is in its last bar")
     XCTAssertEqual(p.still.strips[1].loop.barsLeft(in: p.live.bars[1]), 0, "the picture that stands has where it closes, the one that moves the bar")
     XCTAssertEqual(p.still.strips[1].loop.barsLeft(in: 1), 1)
+    XCTAssertEqual(p.still.next, p.next, "the picture that stands has the hand-over too")
     XCTAssertEqual(p.said, "KEYS · CLOSES AT 2 BARS")
-    XCTAssertEqual(p.next.map(GlowStage.said), "KEYS closes on its bar line: then press REC again for LEFT PAD")
-    XCTAssertEqual(p.strips[0].loop.state, .empty, "the left pad's loop was not started")
+    XCTAssertEqual(p.next.map(GlowStage.said), "KEYS closes on its bar line: then LEFT PAD is laid")
+    XCTAssertEqual(p.strips[0].loop.state, .empty, "the left pad's take has not begun")
+    XCTAssertEqual(p.recordTrack, 1, "(the one button still means the take that runs)")
     p = play(engine, stage, frames: 24_000)              // 2.21: past the bar line
-    XCTAssertEqual(p.recording, -1)
     XCTAssertEqual(p.strips[1].loop.state, .playing)
     XCTAssertEqual(p.strips[1].loop.bars, 2)
-    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 0, was: .recording, closed: true), "the keys' loop is done: REC again lays the left pad's")
-    XCTAssertEqual(p.next.map(GlowStage.said), "KEYS loop is done: press REC again for LEFT PAD")
+    XCTAssertEqual(p.recording, 0, "on the keys' bar line the left pad's take began by itself")
+    XCTAssertEqual(p.strips[0].loop.state, .recording)
+    XCTAssertNil(p.next, "the hand-over is done")
+    XCTAssertEqual(p.said, "LEFT PAD · RECORDING")
+    XCTAssertEqual(p.firstBars, 2, "the first loop has two bars: every loop goes round in 2, 4, 8 or 16")
+    XCTAssertEqual(p.strips[0].loop.closesNow, 2, "so REC now would close the left pad's take at two bars")
+    XCTAssertEqual(p.strips[0].loop.closesAlone, 16, "and left alone it closes after eight times the first loop's bars")
+    XCTAssertEqual(p.strips[0].loop.closesAt, 0)
+    XCTAssertEqual(p.strips[1].loop.closesNow, 0, "(those are a take's numbers: a loop that goes round has none)")
+    XCTAssertEqual(p.strips[1].loop.closesAlone, 0)
     XCTAssertEqual(p.strips[1].loop.bar, 1, "the loop that goes round is in its first bar")
     XCTAssertNil(p.strips[1].loop.barsLeft, "(bars left are a first take's)")
-    XCTAssertEqual(p.recordTrack, 0, "nothing is being laid: the one button means the left pad, which played last")
-    p = play(engine, stage, frames: 48_000)              // 3.21
-    XCTAssertEqual(p.strips[1].loop.bar, 2, "a bar later in its second, of two")
-    XCTAssertEqual(p.bar, 2, "the clock's bar is the longest loop's")
-    XCTAssertEqual(p.next?.closed, true, "(the word stays for some seconds)")
-
-    // REC again, from the one button: the left pad's loop is laid, and the word is over
-    XCTAssertEqual(stage.record(), 0)
-    p = play(engine, stage)
-    XCTAssertEqual(p.recording, 0)
-    XCTAssertEqual(p.strips[0].loop.state, .recording)
-    XCTAssertNil(p.next)
     XCTAssertEqual(p.strips[0].loop.bar, 1)
     XCTAssertEqual(p.bar, 1, "while a first take is laid the clock's bar is the take's")
-    XCTAssertTrue((1...2).contains(p.strips[1].loop.bar), "and the keys' loop goes round under it")
+    XCTAssertEqual(p.recordTrack, 0, "the one button means the take that runs now")
 
-    // the word goes by itself, some seconds after the loop has closed
-    stage.record(track: 0)
-    play(engine, stage, frames: 96_000)
-    stage.record(track: 1)                               // (a layer over the keys' loop)
-    p = play(engine, stage)
-    XCTAssertEqual(p.strips[1].loop.state, .layering)
-    stage.nextStays = 0
-    stage.record(track: 2)
-    p = play(engine, stage)
-    XCTAssertNil(p.next, "with no time to stay, the word is gone as soon as the layer has closed")
-    XCTAssertEqual(p.strips[1].loop.state, .playing)
-    XCTAssertEqual(p.strips[2].loop.state, .empty)
+    // the keys are played meanwhile: they played last, but the one button closes the left pad's take
+    stage.touch(.keys, finger: 0, note: key, on: true)
+    play(engine, stage)                                  // 2.31
+    stage.touch(.keys, finger: 0, note: key, on: false)
+    p = play(engine, stage, frames: 43_200)              // 3.21: 1.21 bars into the left pad's take
+    XCTAssertEqual(p.playedLast, 1)
+    XCTAssertEqual(p.strips[0].loop.bar, 2)
+    XCTAssertEqual(p.strips[1].loop.bar, 2, "a bar later the keys' loop is in its second, of two")
+    XCTAssertEqual(stage.record(), 0, "REC from the one button is for the take that runs")
+    p = play(engine, stage)                              // 3.31
+    XCTAssertEqual(p.strips[0].loop.closesAt, 2)
+    XCTAssertEqual(p.strips[0].loop.barsLeft, 0)
+    XCTAssertNil(p.next, "REC for the track that is being laid hands nothing over")
+    p = play(engine, stage, frames: 38_400)              // 4.11: past its bar line
+    XCTAssertEqual(p.recording, -1, "it closed, and nothing else began: nobody asked")
+    XCTAssertEqual(p.strips[0].loop.state, .playing)
+    XCTAssertEqual(p.strips[0].loop.bars, 2)
+    XCTAssertEqual(p.bar, 1, "the clock's bar is the longest loop's")
+    XCTAssertEqual(p.recordTrack, 1, "nothing is being laid: the one button means the keys, which played last")
   }
 
   func testRecForOneTrackWhileAnotherIsBeingLaid() {
     guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
     let stage = GlowStage(engine: engine, keep: nil)
     var p = play(engine, stage)
-    let lead = p.strips[2].notes[12]
+    let lead = p.strips[2].notes[12], key = p.strips[1].notes[7]
     stage.setTempo(240)                                  // (a bar a second)
 
-    // with the click on, the first loop is counted in: REC for another track meanwhile calls the count-in off
+    // with the click on, the first loop is counted in: REC for another track meanwhile moves the count-in to it
     stage.setClick(0)
     stage.record(track: 1)
     p = play(engine, stage)
     XCTAssertEqual(p.strips[1].loop.state, .armed)
     XCTAssertEqual(p.recording, 1)
     XCTAssertEqual(p.countIn, 4, "four beats of count-in to go")
+    p = play(engine, stage, frames: 24_000)
+    XCTAssertEqual(p.countIn, 2, "half of it is over")
     stage.record(track: 2)
     p = play(engine, stage)
-    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 2, was: .armed, closed: true), "the keys' count-in is called off; the right pad's does not start")
-    XCTAssertEqual(p.recording, -1)
-    XCTAssertEqual(p.strips.map { $0.loop.state }, [.empty, .empty, .empty, .empty])
-    XCTAssertEqual(p.said, "KEYS · CALLED OFF")
-    XCTAssertEqual(p.next.map(GlowStage.said), "KEYS count-in called off: press REC again for RIGHT PAD")
-
-    // REC once more for the right pad: now it is counted in, and the word is over
-    stage.record(track: 2)
-    p = play(engine, stage)
-    XCTAssertNil(p.next)
-    XCTAssertEqual(p.strips[2].loop.state, .armed)
-    p = play(engine, stage, frames: 48_000)              // the bar of count-in is over
+    XCTAssertEqual(p.recording, 2, "the right pad is counted in instead")
+    XCTAssertEqual(p.strips.map { $0.loop.state }, [.empty, .empty, .armed, .empty])
+    XCTAssertEqual(p.countIn, 4, "from the top: a whole bar of clicks")
+    XCTAssertEqual(p.said, "RIGHT PAD · COUNT-IN")
+    XCTAssertNil(p.next, "nothing is handed over: no loop was being laid yet")
+    p = play(engine, stage, frames: 48_000)              // the bar of count-in is over: 0.1 bars into the take
     XCTAssertEqual(p.strips[2].loop.state, .recording)
     XCTAssertEqual(p.countIn, 0)
     stage.touch(.right, finger: 0, note: lead, on: true)
     play(engine, stage)
     stage.touch(.right, finger: 0, note: lead, on: false)
-    play(engine, stage, frames: 33_600)                  // 0.9 bars into the take
+    play(engine, stage, frames: 33_600)                  // 0.9
     stage.record(track: 2)
-    p = play(engine, stage, frames: 9_600)
+    p = play(engine, stage, frames: 9_600)               // 1.1
     XCTAssertEqual(p.strips[2].loop.state, .playing, "REC for the track that is being laid closes it")
     XCTAssertEqual(p.strips[2].loop.bars, 1)
-    XCTAssertNil(p.next, "and there is nothing to say: nobody else asked")
+    XCTAssertEqual(p.recording, -1)
+    XCTAssertNil(p.next, "and nothing is handed over: nobody else asked")
+    XCTAssertEqual(p.firstBars, 1)
 
-    // a layer over it, and REC for the keys meanwhile: the layer closes at once, the keys' loop does not start
+    // a layer over it, and REC for the keys meanwhile: the layer is laid on to the next bar line, and there the
+    // keys' take begins
     stage.record(track: 2)
-    p = play(engine, stage)
+    p = play(engine, stage)                              // 1.2
     XCTAssertEqual(p.strips[2].loop.state, .layering)
+    XCTAssertEqual(p.strips[2].loop.closesNow, 0, "(a layer has no bars of its own)")
     stage.touch(.right, finger: 0, note: lead + 2, on: true)
     play(engine, stage)
     stage.touch(.right, finger: 0, note: lead + 2, on: false)
-    play(engine, stage)
+    play(engine, stage)                                  // 1.4
     stage.record(track: 1)
-    p = play(engine, stage)
-    XCTAssertEqual(p.next, GlowStage.Next(closing: 2, asked: 1, was: .layering, closed: true))
-    XCTAssertEqual(p.next.map(GlowStage.said), "RIGHT PAD layer is done: press REC again for KEYS")
-    XCTAssertEqual(p.strips[2].loop.state, .playing)
-    XCTAssertEqual(p.strips[2].loop.layers, 2)
+    p = play(engine, stage)                              // 1.5
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 2, asked: 1, was: .layering), "the picture says whose layer closes and who is next")
+    XCTAssertEqual(p.said, "RIGHT PAD · CLOSES ON THE BAR LINE")
+    XCTAssertEqual(p.next.map(GlowStage.said), "RIGHT PAD layer closes on the bar line: then KEYS is laid")
+    XCTAssertEqual(p.strips[2].loop.state, .layering, "the layer is still being laid")
+    XCTAssertEqual(p.recording, 2)
     XCTAssertEqual(p.strips[1].loop.state, .empty)
-
-    // a person does the next thing with the loops: the word is over
-    stage.undo(track: 2)
-    p = play(engine, stage)
+    p = play(engine, stage, frames: 33_600)              // 2.2: past the bar line
+    XCTAssertEqual(p.strips[2].loop.state, .playing, "on the bar line the layer closed")
+    XCTAssertEqual(p.strips[2].loop.layers, 2)
+    XCTAssertEqual(p.recording, 1, "and the keys' take began there, by itself")
+    XCTAssertEqual(p.strips[1].loop.state, .recording)
+    XCTAssertEqual(p.strips[1].loop.bar, 1)
     XCTAssertNil(p.next)
-    XCTAssertEqual(p.strips[2].loop.layers, 1)
+    XCTAssertEqual(p.strips[1].loop.closesNow, 1, "a later take closes on the first loop's bars or 2, 4 or 8 times as many: now the nearest is one bar")
+    XCTAssertEqual(p.strips[1].loop.closesAlone, 8)
+
+    // REC for the left pad while the keys' take runs, and REC for it once more: the hand-over is called off. The
+    // keys' take still closes on its bar line, as REC said, and nothing begins there.
+    stage.touch(.keys, finger: 0, note: key, on: true)
+    play(engine, stage)                                  // 2.3
+    stage.touch(.keys, finger: 0, note: key, on: false)
+    stage.record(track: 0)
+    p = play(engine, stage)                              // 2.4
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 0, was: .recording))
+    XCTAssertEqual(p.strips[1].loop.closesAt, 1)
+    XCTAssertEqual(p.said, "KEYS · CLOSES AT 1 BAR")
+    stage.record(track: 0)
+    p = play(engine, stage)                              // 2.5
+    XCTAssertNil(p.next, "REC once more for the track that asked calls the hand-over off")
+    XCTAssertEqual(p.said, "LEFT PAD · CALLED OFF")
+    XCTAssertEqual(p.recording, 1)
+    XCTAssertEqual(p.strips[1].loop.closesAt, 1, "the keys' take still closes on its bar line")
+    p = play(engine, stage, frames: 38_400)              // 3.3
+    XCTAssertEqual(p.recording, -1, "and nothing begins there")
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(p.strips[1].loop.bars, 1)
+    XCTAssertEqual(p.strips[0].loop.state, .empty)
+
+    // REC for another track when the take is already past the bars it would close on: it closes at once (what
+    // was laid past the bar line goes round to the top), and the other's take begins at once
+    stage.record(track: 0)
+    p = play(engine, stage, frames: 62_400)              // 1.3 bars into the left pad's take
+    XCTAssertEqual(p.strips[0].loop.state, .recording)
+    XCTAssertEqual(p.strips[0].loop.bar, 2)
+    XCTAssertEqual(p.strips[0].loop.closesNow, 1, "in its second bar, the nearest of 1, 2, 4 and 8 is still one bar")
+    stage.record(track: 3)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[0].loop.state, .playing)
+    XCTAssertEqual(p.strips[0].loop.bars, 1)
+    XCTAssertEqual(p.recording, 3, "the take that was past its bars closed at once, and the fourth track's began")
+    XCTAssertEqual(p.strips[3].loop.state, .recording)
+    XCTAssertNil(p.next)
+
+    // the loops are stopped while a hand-over waits: what is being laid closes as REC would close it, and the
+    // other's layer does not begin
+    stage.record(track: 2)
+    p = play(engine, stage)
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 3, asked: 2, was: .recording))
+    stage.transport(play: false)
+    p = play(engine, stage)
+    XCTAssertNil(p.next, "the loops stop: nothing is handed over any more")
+    XCTAssertEqual(p.recording, -1)
+    XCTAssertEqual(p.strips[3].loop.bars, 1, "the take that was laid is a loop")
+    XCTAssertEqual(p.strips[2].loop.layers, 2, "and no layer was begun over the right pad's")
+    stage.transport(play: true)
+    p = play(engine, stage, frames: 96_000)
+    XCTAssertEqual(p.recording, -1, "nor does one begin when the loops play again")
+    XCTAssertNil(p.next)
+
+    // a layer that is handed over is called off with UNDO: the hand-over goes with it
+    stage.record(track: 2)
+    play(engine, stage)
+    stage.touch(.right, finger: 0, note: lead + 4, on: true)
+    play(engine, stage)
+    stage.touch(.right, finger: 0, note: lead + 4, on: false)
+    stage.record(track: 0)
+    p = play(engine, stage, frames: 480)
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 2, asked: 0, was: .layering))
+    stage.undo(track: 2)
+    p = play(engine, stage, frames: 480)
+    XCTAssertNil(p.next)
+    XCTAssertEqual(p.recording, -1)
+    p = play(engine, stage, frames: 96_000)
+    XCTAssertEqual(p.strips[2].loop.layers, 2, "the layer was called off")
+    XCTAssertEqual(p.strips[0].loop.layers, 1, "and none begun over the left pad's loop")
+    XCTAssertEqual(p.recording, -1)
 
     // A take that closed by itself a moment before REC came for another track (here: eight bars went by with no
-    // picture read, so the stage still thinks the keys' take runs): the engine lays the other track's loop after
-    // all, and the picture must not say "press again".
+    // picture read): the engine lays the other track's loop, and the picture says nothing of a hand-over.
     stage.clearAll()
     stage.setClick(3)
-    play(engine, stage)
+    p = play(engine, stage)
+    XCTAssertEqual(p.firstBars, 0, "(every loop is gone: the next one sets the bars)")
     stage.record(track: 1)
     p = play(engine, stage)
     XCTAssertEqual(p.recording, 1)
+    XCTAssertEqual(p.strips[1].loop.closesAlone, 8)
     render(engine, frames: 8 * 48_000 + 9_600)
     stage.record(track: 0)
     p = play(engine, stage)
     XCTAssertEqual(p.strips[1].loop.state, .playing, "left alone, the stage's first loop closed by itself")
     XCTAssertEqual(p.strips[1].loop.bars, 8, "after eight bars")
     XCTAssertEqual(p.recording, 0, "so REC for the left pad laid the left pad's loop")
-    XCTAssertNil(p.next, "and the picture says nothing of a press that is still owed")
+    XCTAssertNil(p.next, "and nothing waits to be handed over")
+    XCTAssertEqual(p.strips[0].loop.closesAlone, 64)
+
+    // REC for the layer's own track while the layer is handed over closes the layer there and then. From that
+    // moment it is not being laid, so the picture tells of no hand-over from it.
+    stage.undo(track: 0)                                 // (the left pad's take is called off)
+    stage.record(track: 1)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].loop.state, .layering)
+    stage.touch(.keys, finger: 0, note: key, on: true)
+    play(engine, stage)
+    stage.touch(.keys, finger: 0, note: key, on: false)
+    stage.record(track: 2)
+    p = play(engine, stage, frames: 480)
+    XCTAssertEqual(p.next, GlowStage.Next(closing: 1, asked: 2, was: .layering))
+    stage.record(track: 1)
+    p = play(engine, stage, frames: 480)
+    XCTAssertEqual(p.strips[1].loop.state, .playing)
+    XCTAssertEqual(p.strips[1].loop.layers, 2)
+    XCTAssertNil(p.next)
   }
 
   func testATrackBetweenTheSpeakers() {

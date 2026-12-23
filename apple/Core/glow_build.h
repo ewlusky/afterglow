@@ -18,6 +18,10 @@
 #define AG_GLIDE_REF 128
 /* a slot may hold a synth voice instead of samples (ag_engine.h ag_pcm_slot_synth): a pack's synthesis preset */
 #define AG_SYNTH_SLOTS
+/* each track keeps 12 loops and plays one at a time, switched on a bar line (app/ag_play.h PE_QUEUE); the loops'
+   memory twice the FM-1's: 256 pieces of 64 events, 128 KB */
+#define AG_LOOP_SLOTS
+#define LP_CHUNKS 256
 /* the room can be dense from its first moment (ag_engine.c, glue.h GS_ROOM_DENSE): a switch, off until it is set */
 #define AG_ROOM_DENSE
 /* the picture for the screens tells where every track's arp is, not only the first one's (ipad/core/glue.c g_snap) */
