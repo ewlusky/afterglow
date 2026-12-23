@@ -363,7 +363,7 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(moment { $0.comes = Guide.Comes(track: nil, row: nil, beats: 2) }.big, "New loops in 2")
     let lays = moment { $0.comes = Guide.Comes(track: 2, row: 1, beats: 4, lays: true) }
     XCTAssertEqual(lays.big, "Recording in 4")
-    XCTAssertTrue(moment { ($0.mixer, $0.rows, $0.transport.loops[0].state) = (true, 3, .play) }.small.contains("next bar"))
+    XCTAssertTrue(moment { ($0.mixer, $0.rows, $0.transport.loops[0].state) = (true, 3, .play) }.small.contains("bring it in"))
     // kept: where the instrument is, or beside what it plays
     XCTAssertTrue(moment { $0.said = (23, 0 | 0 << 4 | 2 << 8) }.small.contains("goes round"))
     let waits = moment { $0.said = (23, 1 | 3 << 4 | 1 << 8) }

@@ -73,7 +73,7 @@ enum Guide {
   private static func loops(_ m: Moment) -> Line {
     if m.transport.loops.allSatisfy({ $0.state == .empty }) { return Line(small: "Tap a square and play: it becomes a loop.\nThe dots under it are how loud it is.") }
     if m.transport.memory >= 60 { return Line(small: "The loops have used \(m.transport.memory) % of their room.\nClear one you do not need.") }
-    if m.rows > 2 { return Line(small: "Tap a loop: it comes in on the next bar.\nA number brings in its whole row.") }
+    if m.rows > 2 { return Line(small: "Tap a loop to bring it in, hold it to clear it.\nA number brings in its whole row.") }
     return Line(small: "Tap a loop to add a layer or to clear it.\nTap a plus to record another one.")
   }
 

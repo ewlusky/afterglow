@@ -23,7 +23,7 @@ struct LoopsPage: View {
             VStack(spacing: LoopsLayout.gap) { ForEach(0..<GlowStage.tracks, id: \.self) { t in tile(t, l.row, many: parts > 2).frame(height: l.row) } }
           }
           .frame(height: l.rows)
-          Text(any ? "Up is higher, along is time." : "Every loop you record shows its notes here.").font(.look(14.5, .medium)).foregroundColor(Ink.dim.color)
+          Text(parts > 2 ? "Hold a loop to clear it." : any ? "Up is higher, along is time." : "Every loop you record shows its notes here.").font(.look(14.5, .medium)).foregroundColor(Ink.dim.color)
             .lineLimit(1).minimumScaleFactor(0.7)
             .frame(height: LoopsLayout.foot)
         }
@@ -73,8 +73,12 @@ struct LoopsPage: View {
 
   private func place(_ t: Int, _ row: Int, _ sets: [LoopSet]) -> some View {
     let p = Parts.place(sets, t, row), bars = t < sets.count ? sets[t].bars[row] : 0
-    return Button { desk.bring(t, row) } label: { Color.clear }
-      .buttonStyle(Pressed())
+    return Group {
+      switch p {
+      case .waits, .comes(lays: false): WaitingLoop(tap: { desk.bring(t, row) }, clear: { model.clear(track: t, slot: row) })
+      default: Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
+      }
+    }
       .accessibilityLabel("\(desk.names[t]), loop \(row + 1)")
       .accessibilityValue(LoopTalk.place(p, bars: bars, now: desk.states[t]))
       .accessibilityHint(LoopTalk.hint(p, bars: bars))

@@ -120,6 +120,8 @@ private struct LoopPlace: View {
               }
             }
         }
+      case .waits, .comes(lays: false):
+        WaitingLoop(tap: { desk.bring(t, row) }, clear: { app.clear(t, slot: row) })
       default:
         Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
       }

@@ -137,6 +137,20 @@ struct Pressed: ButtonStyle {
   }
 }
 
+/// A loop that is not the one its instrument plays, over its light: a tap does what it does there, and a finger that rests on
+/// it is asked whether the loop shall go.
+struct WaitingLoop: View {
+  let tap: () -> Void
+  let clear: () -> Void
+  var body: some View {
+    Menu {
+      Button(role: .destructive, action: clear) { Label("Clear this loop", systemImage: "trash") }
+    } label: { Color.clear.contentShape(Rectangle()) } primaryAction: { tap() }
+      .menuStyle(.button)
+      .buttonStyle(Pressed())
+  }
+}
+
 /// The number of a part of the song: lit while all of its loops play, ringed while they are on their way.
 struct PartNumber: View {
   let row: Int
