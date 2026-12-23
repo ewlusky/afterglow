@@ -275,6 +275,8 @@ final class AtelierModel: ObservableObject {
   func record() { stage?.record() }
   func undo(track: Int) { stage?.undo(track: track) }
   func clear(track: Int) { stage?.clear(track: track) }
+  /// One of a track's twelve loops goes, the one it plays or one that waits in another slot.
+  func clear(track: Int, slot: Int) { stage?.clear(track: track, slot: slot) }
   func clearAll() { stage?.clearAll() }
   func transport(play: Bool) { stage?.transport(play: play) }
   /// A track's twelve loops (each strip's `slots`): one of them in on the next bar line, the same slot on every

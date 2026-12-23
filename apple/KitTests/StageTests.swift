@@ -842,11 +842,41 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(p.strips[0].slots.at, 0, "it waits in its slot: the left pad plays on with the first")
     XCTAssertEqual(p.strips[0].slots.free, 2)
 
-    // UNDO takes back what was kept
+    // UNDO takes back what was kept, and the same touches can be kept again
     stage.undo(track: 0)
     p = look()
     XCTAssertEqual(p.strips[0].slots.bars[1], 0)
     XCTAssertEqual(p.strips[0].slots.bars[0], 1, "(the loop before it stays)")
+    XCTAssertEqual(stage.keep(track: 0), 1)
+    p = look()
+    XCTAssertEqual(p.said, "LEFT PAD · KEPT IN SLOT 2 · 1 BAR")
+    XCTAssertEqual(p.strips[0].slots.bars[1], 1)
+
+    // a loop that waits goes without the track going to it first, and the switch that was queued to it is called
+    // off; for the slot a track is at, it is CLEAR
+    for _ in 0..<40 where p.beat != 2 { p = look(frames: 2_400) }   // (well clear of the bar line, within two bars)
+    XCTAssertEqual(p.beat, 2, "the clock runs: the left pad's loop plays")
+    stage.queue(track: 0, slot: 1)
+    p = look(frames: 480)
+    XCTAssertEqual(p.strips[0].slots.queued, 1)
+    XCTAssertNotNil(p.beatsToSwitch)
+    stage.clear(track: 0, slot: 1)
+    p = look(frames: 480)
+    XCTAssertEqual(p.said, "LEFT PAD · LOOP CLEARED")
+    XCTAssertEqual(p.strips[0].slots.bars[1], 0, "the waiting loop is gone")
+    XCTAssertNil(p.strips[0].slots.queued, "and nothing waits for the bar line")
+    XCTAssertNil(p.beatsToSwitch)
+    XCTAssertEqual(p.strips[0].slots.at, 0)
+    XCTAssertEqual(p.strips[0].loop.state, .playing, "the loop the left pad plays is as it was")
+    stage.clear(track: 0, slot: 4)                       // (nothing is there)
+    p = look(frames: 480)
+    XCTAssertEqual(p.said, "LEFT PAD · NO LOOP YET")
+    XCTAssertEqual(p.strips[0].slots.bars[0], 1)
+    stage.clear(track: 0, slot: 0)
+    p = look()
+    XCTAssertEqual(p.strips[0].slots.bars, none)
+    XCTAssertEqual(p.strips[0].loop.state, .empty)
+    XCTAssertEqual(p.firstBars, 0, "no loop is left anywhere")
 
     // where a kept loop goes when the slots fill up: round the twelve from the one the track is at, or nowhere
     var full = GlowStage.Slots()

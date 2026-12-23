@@ -344,8 +344,9 @@ public final class GlowStage {
   /// The player's events (app/ag_play.h PE_*).
   private enum Event {
     static let trackOff = 7, record = 10, undo = 11, clear = 12, clearAll = 13, transport = 14
-    /// (the loop slots: a track's slot in on the next bar line, one slot on every track, "Keep that")
-    static let queue = 24, queueSet = 25, keep = 26
+    /// (the loop slots: a track's slot in on the next bar line, one slot on every track, "Keep that", a slot's
+    /// loop gone)
+    static let queue = 24, queueSet = 25, keep = 26, clearSlot = 27
   }
 
   /// `keep`: where the seats, the mixer and the sounds are kept between launches; nil keeps nothing.
@@ -587,6 +588,12 @@ public final class GlowStage {
   public func undo(track: Int) { engine.post(.screen, Event.undo, track, 0) }
   /// The loop a track plays goes: the one in the slot it is at. Its other slots stay as they are.
   public func clear(track: Int) { engine.post(.screen, Event.clear, track, 0) }
+  /// One of a track's loops goes, wherever it is: the one in the slot the track is at (as `clear(track:)`), or one
+  /// that waits in another slot, which the track need not go to first. A switch that was queued to it is called off.
+  public func clear(track: Int, slot: Int) {
+    guard track >= 0, track < GlowStage.tracks, slot >= 0, slot < GlowStage.slots else { return }
+    engine.post(.screen, Event.clearSlot, track, slot)
+  }
   /// Every loop goes, in every slot of every track.
   public func clearAll() { engine.post(.screen, Event.clearAll, 0, 0) }
   /// The loops play from the top, or stop.
@@ -728,9 +735,8 @@ public final class GlowStage {
           strips[t].slots.queued = queued >= 0 && queued < GlowStage.slots ? queued : nil
           strips[t].slots.bars = (0..<GlowStage.slots).map { max(0, Int(snap[at + 2 + $0])) }
         }
-        // (the engine counts the beats for any queued slot; one on the track being laid does not go on that line)
-        let goes = strips.contains { $0.slots.queued != nil && !$0.switchWaits }
-        p.beatsToSwitch = goes && snap[past] >= 0 ? Double(snap[past]) : nil
+        // (the engine counts no beats for a slot queued on the track being laid: it does not go on that line)
+        p.beatsToSwitch = snap[past] >= 0 ? Double(snap[past]) : nil
         let first = Int(snap[past + 1]), take = Int(snap[past + 2]), to = Int(snap[past + 3])
         p.firstBars = first
         if p.recording >= 0 && p.recording < n {
