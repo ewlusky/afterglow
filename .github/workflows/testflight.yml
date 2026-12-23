@@ -77,7 +77,9 @@ jobs:
                   ':(exclude,glob)**/*.md' ':(exclude)apple/Core/trio' ':(exclude)apple/Core/tropic'
                   # SOLO, RACK and BAND (the Strobe2 engine, the effects, the arpeggiator they share with TRIO) are not in
                   # apple/project.yml yet: take these lines out the day an app builds them
-                  ':(exclude)apple/Core/solo' ':(exclude)apple/Core/rack' ':(exclude)apple/Core/band')
+                  ':(exclude)apple/Core/solo' ':(exclude)apple/Core/rack' ':(exclude)apple/Core/band'
+                  # the synth is an app of its own, which this workflow does not send
+                  ':(exclude)apple/Core/synth' ':(exclude)apple/Synth')
           # The commit of the last build that was sent: the newest run of this workflow that ended well and in which
           # "upload" ran. (A run that ended well without it held nothing new. One that failed or was called off does
           # not count, so what it held is still new, even where one of the two apps did go out.)
@@ -100,7 +102,8 @@ jobs:
               why="the apps changed since $last"
               if [ "$last" != "$sha" ] && git merge-base --is-ancestor "$sha" "$last"; then
                 send=no; why="a later commit went out already ($last)"
-              elif git diff --quiet "$last" "$sha" -- "${in_app[@]}"; then
+              # (nor does the line of project.yml that takes the synth's targets in change an app)
+              elif git diff --quiet -I'^include: ' "$last" "$sha" -- "${in_app[@]}"; then
                 send=no; why="nothing that is in an app changed since $last"
               fi
             fi

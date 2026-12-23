@@ -1,0 +1,107 @@
+/* synthcore.h - SynthCore: a polyphonic synthesizer in plain C, for the native apps and their AUv3 plug-in (apple/Synth).
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+ *
+ * It shares nothing with GlowCore (apple/Core) and names nothing that GlowCore names: both can be in one program, and
+ * so can any number of synths. No Apple header, no maths library, nothing asked of the system but calloc and free: it is
+ * built and tested on Linux, and the same source makes the same sound to the last bit on every chip.
+ *
+ * Who may call what:
+ *   any thread        synth_set, synth_get, synth_set_all, synth_hush, synth_stats_read, and everything about the table
+ *   the audio thread  synth_midi, synth_note_on .. synth_control, synth_ramp, synth_render: no lock, no memory asked for,
+ *                     no system call
+ *   whoever owns it   synth_new, synth_free, synth_set_rate, while nothing renders */
+#ifndef SYNTHCORE_H
+#define SYNTHCORE_H
+#include <stddef.h>
+#include <stdint.h>
+#include "synth_params.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+#if defined(__clang__)
+#pragma clang assume_nonnull begin
+#define SYNTH_NULLABLE _Nullable
+#else
+#define SYNTH_NULLABLE
+#endif
+
+/* ---- the table of parameters (made from synth_params.json) ---------------------------------------------------------
+   A value is always the thing itself: decibels, seconds, semitones, the place of a choice in its list. Never a share of
+   the range from 0 to 1: a range may grow one day, and what a person saved must still mean what it meant. */
+enum { SYNTH_KIND_FLOAT, SYNTH_KIND_INT, SYNTH_KIND_ENUM };
+enum { SYNTH_CURVE_LIN, SYNTH_CURVE_EXP };
+typedef struct synth_param {
+  uint32_t id;                         /* its number for good: a host's address for it */
+  const char *key;                     /* its name for good, in patches: "amp.attack" */
+  const char *name, *group, *unit;     /* for people; unit "" when it has none */
+  int32_t kind, curve;                 /* SYNTH_KIND_*; SYNTH_CURVE_*: how a knob goes through the range */
+  float min, max, start;
+  int32_t choices;                     /* SYNTH_KIND_ENUM: how many, and their names */
+  const char *SYNTH_NULLABLE const *SYNTH_NULLABLE choice;
+  const char *SYNTH_NULLABLE min_text; /* what the lowest value is called, when it has a name ("Off") */
+} synth_param;
+
+const synth_param *SYNTH_NULLABLE synth_param_at(int i);      /* i: 0 .. SYNTH_PARAMS - 1, in the order of the numbers */
+int synth_param_index(uint32_t id);                           /* its place in the table, or -1 */
+int synth_param_find(const char *key);                        /* the same by its key */
+float synth_param_fit(int i, float v);                        /* v brought into the range; whole for ints and choices */
+float synth_param_knob(int i, float v);                       /* where a knob stands for v: 0..1 */
+float synth_param_turn(int i, float knob);                    /* and the value for where it stands */
+int synth_param_text(int i, float v, char *out, int cap);     /* "-6.0 dB", "250 ms", "Soft"; -> its length */
+
+/* ---- a synth ------------------------------------------------------------------------------------------------------ */
+typedef struct synth synth;
+#define SYNTH_RATE_MIN 8000
+#define SYNTH_RATE_MAX 192000
+synth *SYNTH_NULLABLE synth_new(double rate);                 /* silent, every parameter at its start; null: no memory, or no such rate */
+void synth_free(synth *SYNTH_NULLABLE s);
+/* another rate: the notes stop, every parameter stays. 1, or 0 for a rate there is not */
+int synth_set_rate(synth *s, double rate);
+double synth_rate(const synth *s);
+
+/* A parameter by its number. Heard from the next SYNTH_GRID frames on; what is not a number is not taken. */
+void synth_set(synth *s, uint32_t id, float v);
+float synth_get(const synth *s, uint32_t id);                 /* 0 for a number nobody has */
+/* a whole patch, SYNTH_PARAMS values in the table's order: the audio thread takes all of it at once, never half */
+void synth_set_all(synth *s, const float *values);
+/* every note stops, as a host's reset or a panic button wants it, at the next synth_render */
+void synth_hush(synth *s);
+
+/* ---- the audio thread ----------------------------------------------------------------------------------------------
+   What is called here happens before the next frame that is rendered. A host's event 100 frames into its buffer is
+   heard there exactly: render 100 frames, give the event, render the rest. How the sound is cut into calls never
+   changes it.
+
+   Fingers and keyboards, by the MPE standard (RP-053): channel 0 is the keyboard, and what it sends moves every note;
+   channels 1 to 15 each carry the bend, press and slide of one finger. A controller that says otherwise (RPN 6) is
+   believed: with no finger channels, every channel is a keyboard of its own. */
+#define SYNTH_GRID 32
+void synth_note_on(synth *s, int ch, int key, float strike);   /* strike 0..1 */
+void synth_note_off(synth *s, int ch, int key, float lift);
+void synth_bend(synth *s, int ch, float v);                   /* -1..1 of the channel's bend range */
+void synth_press(synth *s, int ch, float v);                  /* 0..1 */
+void synth_slide(synth *s, int ch, float v);                  /* 0..1 (controller 74) */
+void synth_control(synth *s, int ch, int cc, int v);          /* any other controller, 0..127 */
+void synth_midi(synth *s, int status, int d1, int d2);        /* a MIDI 1.0 message: one of the above */
+/* a host's automation: the parameter goes to v in a straight line over so many frames (0: at once) */
+void synth_ramp(synth *s, uint32_t id, float v, int32_t frames);
+void synth_render(synth *s, float *left, float *right, int32_t frames);
+
+/* ---- for the screens ---------------------------------------------------------------------------------------------- */
+typedef struct synth_stats {
+  uint64_t frames;                     /* made since it was opened */
+  uint64_t notes;                      /* struck */
+  uint64_t cut;                        /* notes that were cut off with no fade (over eight stolen within 3 ms) */
+  int32_t voices;                      /* sounding now */
+  float peak;                          /* the loudest sample since the last synth_stats_read */
+} synth_stats;
+void synth_stats_read(synth *s, synth_stats *out);
+
+#if defined(__clang__)
+#pragma clang assume_nonnull end
+#endif
+#ifdef __cplusplus
+}
+#endif
+#endif

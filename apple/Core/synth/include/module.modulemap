@@ -1,0 +1,6 @@
+// SynthCore for Swift: the whole public face is synthcore.h and the parameters' numbers.
+module SynthCore {
+  header "synthcore.h"
+  header "synth_params.h"
+  export *
+}

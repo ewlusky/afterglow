@@ -1,0 +1,12 @@
+# Every parameter number ever given out: number, key, kind, range and unit or choices, start. Kept by tools/gen_params.mjs.
+1	master.volume	float	-60	6	dB	-6
+2	master.balance	float	-100	100	%	0
+100	play.voices	int	1	16	-	16
+101	play.bend_note	int	0	96	st	48
+102	play.bend_all	int	0	96	st	2
+103	play.strike_curve	enum	Soft|Straight|Hard|Fixed	Straight
+200	amp.strike	float	0	100	%	80
+201	amp.attack	float	0.001	10	s	0.005
+202	amp.decay	float	0.001	20	s	0.6
+203	amp.sustain	float	0	100	%	70
+204	amp.release	float	0.001	20	s	0.3
