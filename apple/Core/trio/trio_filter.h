@@ -9,6 +9,12 @@
 #define TRIO_FILTER_H
 #include "trio_int.h"
 
+#ifndef LAW_TAP_S                /* LAW ladder modes' levels: see TR_TAPN */
+#define LAW_TAP_S -0.29
+#endif
+#ifndef LAW_TAP_R
+#define LAW_TAP_R -0.12
+#endif
 #ifndef LAW_LAD_CUT
 #define LAW_LAD_CUT 20.0
 #endif
@@ -88,6 +94,7 @@
 typedef struct {
   int kind, mode, out;          /* FT_..., FM_...; out: what a stage gives (0 low, 1 band, 2 high, 3 peak, 4 notch) */
   double g, k1, k2, kf, gin;    /* tan of the cutoff, the two state-variable stages' damping, the ladder's feedback, gain in */
+  double tc[5];                 /* a ladder mode's mix of its stages, with the mode's level */
   double s[4];                  /* the state: two per state-variable stage, one per ladder stage */
   double hg, hs;                /* the ladder kinds' low cut: its tan and its state (hg 0: none) */
   double vs;                    /* where the loop's input stage bends (0: it does not) */
@@ -107,7 +114,26 @@ typedef struct {
 static const double TR_SVF_R[] = { 0, .2, .4, .5, .7, .8, .9, 1.0 };
 static const double TR_SVF_Q[] = { 0.58, 1.40, 2.25, 2.90, 5.20, 7.60, 13.1, 44.0 };
 /* LAW MgX feedback (fitted on `filter/MgX L2|L4 res N`, 0.2-0.5 dB rms): Res against the ladder's feedback */
-static const double TR_MGX_K[] = { 0.07, 0.59, 1.37, 1.84, 2.87, 3.37, 3.82, 4.0 };
+static const double TR_MGX_K[] = { 0, 0.59, 1.37, 1.84, 2.87, 3.37, 3.82, 4.0 };
+/* LAW ladder modes (the lab's `filter` takes, Mgf, MgX and Jpt in all eight modes at Res 0 to 90, each overtone against
+ * the saw with the filter off; with the cutoff, feedback and gains below: within 0.2 dB to 8 kHz, MgX at Res 50 within
+ * 0.4). The stages' outputs are mixed, so every mode shares the loop's (1 + s)^4 + k. Their phase, overtone by overtone
+ * (`phaselook`), settles two: B2 comes out turned over, and P4 is the ladder's own input, the sound less its feedback
+ * (flat at Res 0, a peak as it rises; no phase turn at all, where the all-pass (1 - s)^4 of the same gains turned the
+ * wave 22 samples late). A mode whose mix is s^n over the loop, n in TR_TAPN, stands LAW_TAP_S dB under the low passes
+ * for each power of s (H4 1.2 dB, B4 and H2 0.6, B2 0.3), and every mode but the low passes LAW_TAP_R dB more at
+ * 100 %. The notch, (s^2 + 1)^2 = s^4 + 2 s^2 + 1, takes its high pass part at the level of s^4, its low pass part as
+ * L4 and the middle at the root of the two, so that it still cancels whole (a little above the cutoff, as theirs) */
+static const double TR_TAPS[FM_PER][5] = {
+  { 0, 0, 1, 0, 0 }, { 0, 0, 0, 0, 1 }, { 0, -1, 1, 0, 0 }, { 0, 0, 2, -4, 2 },
+  { 1, -2, 1, 0, 0 }, { 1, -4, 6, -4, 1 }, { 1, 0, 0, 0, 0 }, { 1, -4, 8, -8, 4 },
+};
+static const int TR_TAPN[FM_PER] = { 0, 0, 1, 2, 2, 4, 0, 4 };
+static double tr_lad_level(int mode, double r) {
+  return mode == FM_L2 || mode == FM_L4 ? 1 : pow(10, (LAW_TAP_S * TR_TAPN[mode] + LAW_TAP_R * r) / 20);
+}
+/* LAW MgX level by Res (the same takes, its low passes): dB against (1 + feedback)^0.75, at the points of TR_SVF_R */
+static const double TR_MGX_G[] = { -0.35, 0.3, 0.3, 0.35, 0.15, 0.05, -0.1, -0.1 };
 
 static double tr_filt_tab(const double *y, double r, int logs) {
   int n = (int)(sizeof TR_SVF_R / sizeof *TR_SVF_R), i = 1;
@@ -184,12 +210,18 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     f->gin = drive;
   } else if (kind == FT_MGF || kind == FT_MGX || kind == FT_JPT) {
     double rr = r > 1 ? 1 : r;
-    /* LAW ladder feedback (fitted on `Jpt|Mgf L2|L4|B2 res N`, 0.1-0.5 dB rms): 4 x Res, as a ladder that rings at 4 */
-    double kb = kind == FT_MGX ? (r <= 1 ? tr_filt_tab(TR_MGX_K, r, 0) : 4.0 + LAW_RING_SX * (r - 1)) : 0.04 + 3.96 * r;
+    /* LAW ladder feedback (`Jpt|Mgf L2|L4|B2 res N`): 4 x Res, as a ladder that rings at 4, and nothing at Res 0 (the
+     * pass band's last octave below the cutoff sits 0.4 dB under a feedback of 0.04) */
+    double kb = kind == FT_MGX ? (r <= 1 ? tr_filt_tab(TR_MGX_K, r, 0) : 4.0 + LAW_RING_SX * (r - 1)) : 4 * r;
     double kc = kb > 3.98 ? 3.98 : kb, w = (r - 0.95) / 0.05, c[3];
-    /* LAW ladder gain: Jpt 3.6 dB over Drive and nothing made up; Mgf 0.4 dB under, made up by 1 + 0.87 x the
-     * feedback; MgX 0.4 dB over, made up by (1 + feedback)^0.75 */
-    f->gin = drive * (kind == FT_JPT ? 1.514 : kind == FT_MGF ? 0.955 * (1 + 0.87 * kc) : 1.047 * pow(1 + kc, 0.75));
+    /* LAW ladder gain (the same takes, the low passes' pass band, within 0.1 dB at Res 0 to 90): Jpt 3.5 dB over Drive
+     * and nothing made up; Mgf 0.9 dB under, the feedback's loss made up in full; MgX 0.4 dB over, made up by
+     * (1 + feedback)^0.75 and TR_MGX_G. Then each mode's level (TR_TAPN) */
+    f->gin = drive * (kind == FT_JPT ? 1.492 : kind == FT_MGF ? 0.90 * (1 + kc) : 1.047 * pow(1 + kc, 0.75));
+    { double gx = kind == FT_MGX ? pow(10, tr_filt_tab(TR_MGX_G, r, 0) / 20) : 1, h = tr_lad_level(FM_N4, rr);
+      for (int n = 0; n < 5; n++)
+        f->tc[n] = gx * (mode != FM_N4 ? TR_TAPS[mode][n] * tr_lad_level(mode, rr)
+                                       : TR_TAPS[FM_H4][n] * h + TR_TAPS[FM_B4][n] * sqrt(h) + TR_TAPS[FM_L4][n]); }
     /* LAW ladder ring (`ringlook`, the filter group's takes at Res 100, 110 and 130 %): every ladder rings on its own
      * from 100 %, near the cutoff asked for. The loop's input stage bends as V tanh(u / V), which holds the ring
      * where the bend's gain times the feedback comes back to 4; the feedback passes 4 by a little at 100 % (Jpt, Mgf,
@@ -209,8 +241,9 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
      * at every resonance, so in the sound's own path: 20 Hz in Mgf and MgX (+31, +17, +11, +9 degrees at 33, 65, 98,
      * 131 Hz; -1.22 dB at 33 Hz, -1.27 expected), 7.5 Hz in Jpt. Before the ladder or after it is not settled */
     f->hg = tan(TR_PI * (kind == FT_JPT ? LAW_LAD_CUT_J : LAW_LAD_CUT) / fs);
-    /* LAW ladder cutoff (the same fits): 3.8 % low at rest, on the mark at 100 % */
-    fe = hz * (0.962 + 0.038 * rr * sqrt(rr));
+    /* LAW ladder cutoff (the same takes, with the modes' levels; Jpt and Mgf L4 at nine cutoffs): on the mark at every
+     * resonance (a fit without the levels had put it 3.8 % low at rest) */
+    fe = hz;
     if (r >= 1) fe *= pow(2, (r < 1.1 ? c[0] + (c[1] - c[0]) * (r - 1) / 0.1 : c[1] + (c[2] - c[1]) * (r - 1.1) / 0.2) / 1200);
   } else if (kind == FT_COMB) {
     /* LAW comb (statements 1-5 of the code reading trio-lab `questions/cypher2-q3-answer.md`, held against the lab's 88
@@ -248,14 +281,6 @@ static inline double tr_svf1(double *s, double g, double k, double x, int out) {
   switch (out) { case 0: return lp; case 1: return bp; case 2: return hp; case 3: return lp - hp; default: return lp + hp; }
 }
 
-/* LAW ladder modes (fitted, `Jpt KIND res N` for all eight: 0.0-0.5 dB, N4 1.4-2 dB): the stages' outputs mixed, so
- * every mode shares the loop's (1 + s)^4 + k. Their phase, overtone by overtone (`phaselook`), settles two: B2 comes
- * out turned over, and P4 is the ladder's own input, the sound less its feedback (flat at Res 0, a peak as it rises;
- * no phase turn at all, where the all-pass (1 - s)^4 of the same gains turned the wave 22 samples late) */
-static const double TR_TAPS[FM_PER][5] = {
-  { 0, 0, 1, 0, 0 }, { 0, 0, 0, 0, 1 }, { 0, -1, 1, 0, 0 }, { 0, 0, 2, -4, 2 },
-  { 1, -2, 1, 0, 0 }, { 1, -4, 6, -4, 1 }, { 1, 0, 0, 0, 0 }, { 1, -4, 8, -8, 4 },
-};
 
 static inline double tr_filt_run(tr_filt *f, double x) {
   double *s = f->s;
@@ -290,7 +315,7 @@ static inline double tr_filt_run(tr_filt *f, double x) {
     return o / LAW_FAT_IN;
   }
   if (f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
-    double g = f->g, G = g / (1 + g), b = 1 / (1 + g), G4 = G * G * G * G, S, u, y[5], o = 0; const double *c = TR_TAPS[f->mode];
+    double g = f->g, G = g / (1 + g), b = 1 / (1 + g), G4 = G * G * G * G, S, u, y[5], o = 0; const double *c = f->tc;
     S = b * (G * G * G * s[0] + G * G * s[1] + G * s[2] + s[3]);
     if (f->kind == FT_MGX) {          /* its clip is in the feedback: on the fourth stage as the loop would have it */
       double y4 = (G4 * x + S) / (1 + f->kf * G4);
