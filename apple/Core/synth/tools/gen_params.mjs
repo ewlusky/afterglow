@@ -7,7 +7,8 @@
 //                           parameter by its number or its key for years, so this refuses a number used again, a key
 //                           moved to another number, a range made smaller, another unit, another start (a patch from
 //                           before the parameter was there opens with it), and a choice taken out or put in the middle
-//                           of a list. A parameter that has to go is moved to "retired" in the JSON.
+//                           of a list. A parameter that has to go is moved to "retired" in the JSON. It remembers the
+//                           sources and targets of the modulation too, which a patch names by their keys.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +27,7 @@ if (spec.format !== 'synth-params') bad(`format is ${spec.format}`)
 
 const FIELDS = { float: ['curve', 'min', 'max', 'unit'], int: ['min', 'max', 'unit'], enum: ['values'] }
 const UNITS = ['', 'dB', '%', 's', 'st', 'ct', 'Hz']
+const TARGET_UNITS = ['dB', '%', 'st', 'oct']
 const fits = v => typeof v === 'number' && Number.isFinite(v)
 const groups = new Map(spec.groups.map(g => [g.key, g]))
 const ids = new Set(), keys = new Set()
@@ -59,14 +61,34 @@ for (const p of spec.params) {
   if (p.curve === 'exp' && !(p.min > 0)) bad(`${who}: an exp curve starts over 0`)
   if (!UNITS.includes(p.unit)) bad(`${who}: unit ${p.unit} (synth_params.c writes the values out: teach it first)`)
 }
+const sources = spec.sources, targets = spec.targets
+for (const [list, fields] of [[sources, ['key', 'name']], [targets, ['key', 'name', 'unit', 'most', 'low', 'high']]]) {
+  const seen = new Set()
+  for (const x of list) {
+    if (seen.has(x.key)) bad(`${x.key}: there twice`)
+    seen.add(x.key)
+    if (!x.name) bad(`${x.key}: no name`)
+    for (const f of Object.keys(x)) if (!fields.includes(f)) bad(`${x.key}: ${f} means nothing here`)
+  }
+}
+for (const x of sources) if (!/^[a-z][a-z0-9]*$/.test(x.key)) bad(`${x.key}: a source's key is one word in small letters`)
+for (const x of targets) {
+  if (!/^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$/.test(x.key) || !groups.has(x.key.split('.')[0])) bad(`${x.key}: a target's key is group.name, of a group there is`)
+  if (!TARGET_UNITS.includes(x.unit)) bad(`${x.key}: unit ${x.unit}`)
+  if (!fits(x.most) || !(x.most > 0)) bad(`${x.key}: "most", the deepest a route may be`)
+  if (('low' in x) !== ('high' in x) || ('low' in x && !(fits(x.low) && fits(x.high) && x.low < x.high))) bad(`${x.key}: its limits`)
+}
 
 // ---- the memory ----
 const line = p => [p.id, p.key, p.kind, ...(p.kind === 'enum' ? [p.values.join('|')] : [p.min, p.max, p.unit || '-']), p.default].join('\t')
-const memory = new Map()
+const targetLine = x => ['to', x.key, x.unit, x.most, x.low ?? '-', x.high ?? '-'].join('\t')
+const memory = new Map(), oldSources = [], oldTargets = []
 const memoryFile = join(here, 'synth_params.ids')
 if (existsSync(memoryFile)) {
   for (const l of readFileSync(memoryFile, 'utf8').split('\n')) {
     if (!l || l.startsWith('#')) continue
+    if (l.startsWith('from\t')) { oldSources.push(l.split('\t')[1]); continue }
+    if (l.startsWith('to\t')) { const [, key, unit, most, low, high] = l.split('\t'); oldTargets.push({ key, unit, most, low, high }); continue }
     const [id, key, kind, ...rest] = l.split('\t'), start = rest.pop(), [a, b, unit] = rest
     memory.set(Number(id), { id: Number(id), key, kind, a, b, unit, start, line: l })
   }
@@ -88,6 +110,14 @@ for (const old of memory.values()) {
   if (p.kind === old.kind && String(p.default) !== old.start) bad(`${who} started at ${old.start}: a patch from before it was there opens with that`)
 }
 for (const p of spec.retired) if (!memory.has(p.id)) bad(`${p.key} (${p.id}) is retired but was never given out`)
+for (const key of oldSources) if (!sources.some(x => x.key === key)) bad(`the source ${key} was there once: patches name it`)
+for (const old of oldTargets) {
+  const x = targets.find(x => x.key === old.key)
+  if (!x) bad(`the target ${old.key} was there once: patches name it`)
+  else if (x.unit !== old.unit) bad(`the target ${old.key} was moved in ${old.unit}: the depth a patch kept would mean something else`)
+  else if (x.most < Number(old.most)) bad(`the target ${old.key} could be moved by ${old.most}: that may only grow`)
+  else if (String(x.low ?? '-') !== old.low || String(x.high ?? '-') !== old.high) bad(`the target ${old.key} stopped at ${old.low} and ${old.high}: a patch that ran against its end would go on`)
+}
 
 if (problems.length) {
   for (const p of problems) console.error(`synth_params.json: ${p}`)
@@ -114,7 +144,12 @@ ${params.map(p => `  SYNTH_${upper(p.key)} = ${p.id}`).join(',\n')}
 for (const p of params.filter(p => p.kind === 'enum')) {
   h += `enum { ${p.values.map((v, i) => `SYNTH_${upper(p.key)}_${upper(v)}${i ? '' : ' = 0'}`).join(', ')} };\n`
 }
-h += '#endif\n'
+h += `/* where the modulation comes from and what it moves: places in two lists, for programs. They are not for good: a patch
+   names a source and a target by their keys. 0 is none. */
+enum { SYNTH_FROM_NONE = 0, ${sources.map(x => `SYNTH_FROM_${upper(x.key)}`).join(', ')}, SYNTH_SOURCES };
+enum { SYNTH_TO_NONE = 0, ${targets.map(x => `SYNTH_TO_${upper(x.key)}`).join(', ')}, SYNTH_TARGETS };
+#endif
+`
 
 let inc = `/* synth_table.inc - the table of parameters. MADE from synth_params.json by tools/gen_params.mjs: not written by hand.
  * ${LICENCE} */
@@ -130,12 +165,23 @@ ${params.map(p => {
     `${number(e ? p.values.indexOf(p.default) : p.default)}, ${e ? p.values.length : 0}, ${e ? `VALUES_${upper(p.key)}` : '0'}, ${p.min_text ? text(p.min_text) : '0'} }`
 }).join(',\n')}
 };
+static const synth_source SOURCES[SYNTH_SOURCES] = {
+  { "", "None" },
+${sources.map(x => `  { ${text(x.key)}, ${text(x.name)} }`).join(',\n')}
+};
+/* (one with no limits has two zeros there) */
+static const synth_target TARGETS[SYNTH_TARGETS] = {
+  { "", "None", "", "", 0, 0, 0 },
+${targets.map(x => `  { ${text(x.key)}, ${text(x.name)}, ${text(groups.get(x.key.split('.')[0]).name)}, ${text(x.unit)}, ${[x.most, x.low ?? 0, x.high ?? 0].map(number).join(', ')} }`).join(',\n')}
+};
 `
 
 const remembered = new Map([...memory.values()].map(m => [m.id, m.line]))
 for (const p of params) remembered.set(p.id, line(p))
 const mem = '# Every parameter number ever given out: number, key, kind, range and unit or choices, start. Kept by tools/gen_params.mjs.\n' +
-  [...remembered.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1] + '\n').join('')
+  [...remembered.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1] + '\n').join('') +
+  "# Every source and target of the modulation: key; of a target its unit, the deepest a route may be, and where it stops.\n" +
+  sources.map(x => `from\t${x.key}\n`).join('') + targets.map(x => targetLine(x) + '\n').join('')
 
 let stale = 0
 for (const [name, content] of [['include/synth_params.h', h], ['synth_table.inc', inc], ['synth_params.ids', mem]]) {
@@ -145,4 +191,4 @@ for (const [name, content] of [['include/synth_params.h', h], ['synth_table.inc'
   else { writeFileSync(file, content); console.log(`wrote ${name}`) }
 }
 if (stale) process.exit(1)
-console.log(`${params.length} parameters, ${spec.retired.length} retired: as synth_params.json says`)
+console.log(`${params.length} parameters, ${spec.retired.length} retired, ${sources.length} sources, ${targets.length} targets: as synth_params.json says`)

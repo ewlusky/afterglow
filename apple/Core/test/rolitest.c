@@ -585,6 +585,45 @@ static void test_lights(void)
 }
 
 /* ---- both at once ---------------------------------------------------------------------------------------------------- */
+/* ROLI's own word of a finger. A block in API mode tells of every touch in its packets (ROLI's protocol: 0x10 to 0x15;
+   a button of its own is 0x20 and 0x21), and by ROLI's own reader a packet is a run of messages read to its end. So
+   what stands behind such a word (a packet acknowledged, a setting told, a program's answer, the side button) is as
+   much ours as what stands alone. Here the word leads every packet but the list of blocks: the worst a block could do.
+   Whether a real one packs them so is not known: no log of ours has a finger on a pad. */
+static void test_fingers(void)
+{
+  static const int PAD_KIND[2] = { 0x11, 0x14 }, KEY_KIND[3] = { 0x10, 0x13, 0x20 };
+  for (int v = 0; v < 2; v++) {
+    rig_t r;
+    if (!rig_open(&r, 1, 0, 0)) { OK(0, "an engine for a Lightpad with a finger on it"); return; }
+    r.pad->finger = PAD_KIND[v];
+    glow_pad_attach(r.lp, r.now);
+    const int on = until_pad(&r, GLOW_PAD_ON, 8000);
+    run(&r, 300, 1);
+    OK(on && glow_pad_info(r.lp, GPAD_RESENDS) == 0 && !r.pad->bad[0] && same(&r) && C(20) == 5 && C(2) == 1,
+       "a finger on the pad all the while (ROLI's word of it, 0x%02X, first in every packet): its settings are read, the program is in it and answers, the screen is on it, no packet goes twice (%d)",
+       PAD_KIND[v], glow_pad_info(r.lp, GPAD_RESENDS));
+    press(&r);
+    OK(r.sides == 1 && r.sel == 1, "and the side button is heard behind it");
+    run(&r, 300, 1);
+    OK(same(&r) && glow_pad_info(r.lp, GPAD_RESENDS) == 0, "and the next track's grid is on the pad, sent once");
+    rig_close(&r);
+  }
+  for (int v = 0; v < 3; v++) {
+    rig_t r;
+    if (!lights_open(&r)) { OK(0, "an engine for a keyboard with a key held"); return; }
+    r.keys->finger = KEY_KIND[v];
+    fk_touch_17(r.keys);
+    const int on = until_lights(&r, GLOW_LIGHTS_ON, 8000);
+    run(&r, 600, 1);
+    OK(on && glow_keys_state(r.kb) == GLOW_KEYS_ON && r.keys->running && glow_keys_info(r.kb, GLOW_KEYS_RESENDS) == 0 && !r.keys->bad[0],
+       "a key held on the keyboard all the while (0x%02X first in every packet): it is read, AFTERGLOW KEYS is in it and answers, no packet goes twice (%d)",
+       KEY_KIND[v], glow_keys_info(r.kb, GLOW_KEYS_RESENDS));
+    OK(glow_keys_found(r.kb, GLOW_LUMI_BENDS) == 0 && glow_keys_has(r.kb, GLOW_LUMI_BENDS) == 1 && r.keys->cfg[GLOW_LUMI_BENDS] == 1,
+       "and its mode's switch for the keys' bend was read behind it, written and read back");
+    rig_close(&r);
+  }
+}
 static void test_both(void)
 {
   rig_t r;
@@ -677,6 +716,16 @@ static void test_cable(void)
     fp_let_go(r.pad); memset(r.pad->mem, 0, sizeof r.pad->mem); a.f.pad = r.pad; r.pad->index = 12; fc_topology(&a.f, r.now); crun(&r, one, 1, 9000);
     OK(pad_lit(&a) && same(&r) && keys_lit(&a) && r.keys->sets_n == before && !a.f.wrong, "and snapped on again, with another number: the grid is on it again, nothing written to the LUMI"); }
   { const int asked = a.f.asked; crun(&r, one, 1, 61000); OK(a.f.asked - asked == 2 && pad_lit(&a), "a minute on, what is there was asked twice"); }
+  /* how full each block is, through a long session: what it tells when asked again is what the app reads */
+  { glow_keys *kb = glow_cable_keys(a.c); glow_block k; int pad_now = -1;
+    const int full = kb && glow_keys_info(kb, GLOW_KEYS_BATTERY) == 31 && glow_keys_info(kb, GLOW_KEYS_CHARGING) == 1;
+    const int sets = r.keys->sets_n, syncs = r.keys->syncs, packets = r.pad->packets, changes = r.changes;
+    r.keys->drained = 9; r.pad->drained = 6; crun(&r, one, 1, 31000);
+    for (int i = 0; glow_cable_block(a.c, i, &k); i++) if (k.kind == GLOW_BLOCK_LIGHTPAD) pad_now = k.battery;
+    OK(full && glow_keys_info(kb, GLOW_KEYS_BATTERY) == 22 && glow_keys_info(kb, GLOW_KEYS_CHARGING) == 0 && pad_now == 14 && r.changes > changes,
+       "half a minute on, played down and off the charger: the app is told, and reads each block's battery as it is now (the LUMI's %d of 31, the pad's %d)", glow_keys_info(kb, GLOW_KEYS_BATTERY), pad_now);
+    OK(pad_lit(&a) && keys_lit(&a) && same(&r) && r.keys->sets_n == sets && r.keys->syncs == syncs && r.pad->packets == packets && !r.keys->bad[0] && !r.pad->bad[0],
+       "and nothing else moved for it: no setting written, nothing read or loaded again"); }
   glow_cable_detach(a.c, r.now);
   OK(!glow_cable_pad(a.c) && !glow_cable_keys(a.c) && glow_cable_blocks(a.c) == 0, "unplugged: nothing there");
   cable_close(&a); rig_close(&r);
@@ -931,7 +980,7 @@ int main(int argc, char **argv)
     f = fopen(argv[3], "rb");
     if (!f) { fprintf(stderr, "rolitest: no %s\n", argv[3]); return 2; }
     KEYS_N = (int)fread(keys, 1, sizeof keys, f); fclose(f); KEYS = keys;
-    test_sx(); test_pad(); test_keys(); test_touch(); test_lights(); test_both(); test_silent(); test_cable(); test_stage();
+    test_sx(); test_pad(); test_keys(); test_touch(); test_lights(); test_fingers(); test_both(); test_silent(); test_cable(); test_stage();
     printf(fails ? "%d FAILED\n" : "all passed\n", fails);
     return fails ? 1 : 0;
   }

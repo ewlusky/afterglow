@@ -7,7 +7,13 @@
     { "key": "osc1", "name": "Oscillator 1", "ids": [300, 399] },
     { "key": "osc2", "name": "Oscillator 2", "ids": [400, 499] },
     { "key": "sub", "name": "Sub", "ids": [500, 549] },
-    { "key": "noise", "name": "Noise", "ids": [550, 599] }
+    { "key": "noise", "name": "Noise", "ids": [550, 599] },
+    { "key": "filter1", "name": "Filter 1", "ids": [600, 699] },
+    { "key": "env2", "name": "Envelope 2", "ids": [700, 799] },
+    { "key": "lfo1", "name": "LFO 1", "ids": [800, 899] },
+    { "key": "lfo2", "name": "LFO 2", "ids": [900, 999] },
+    { "key": "macro", "name": "Macros", "ids": [1000, 1099] },
+    { "key": "voice", "name": "Voice", "ids": [1100, 1199] }
   ],
   "params": [
     { "id": 1, "key": "master.volume", "name": "Volume", "kind": "float", "unit": "dB", "min": -60, "max": 6, "default": -6, "curve": "lin", "min_text": "Off" },
@@ -37,7 +43,71 @@
     { "id": 404, "key": "osc2.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
 
     { "id": 500, "key": "sub.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
-    { "id": 550, "key": "noise.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" }
+    { "id": 550, "key": "noise.level", "name": "Level", "kind": "float", "unit": "dB", "min": -60, "max": 0, "default": -60, "curve": "lin", "min_text": "Off" },
+
+    { "id": 600, "key": "filter1.type", "name": "Type", "kind": "enum", "values": ["Off", "Low 24", "Low 12", "Band", "High", "Notch"], "default": "Off" },
+    { "id": 601, "key": "filter1.cutoff", "name": "Cutoff", "kind": "float", "unit": "Hz", "min": 20, "max": 20000, "default": 1000, "curve": "exp" },
+    { "id": 602, "key": "filter1.resonance", "name": "Resonance", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 603, "key": "filter1.drive", "name": "Drive", "kind": "float", "unit": "dB", "min": 0, "max": 36, "default": 0, "curve": "lin" },
+    { "id": 604, "key": "filter1.keys", "name": "Follows the keys", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+
+    { "id": 700, "key": "env2.attack", "name": "Attack", "kind": "float", "unit": "s", "min": 0.001, "max": 10, "default": 0.005, "curve": "exp" },
+    { "id": 701, "key": "env2.decay", "name": "Decay", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.6, "curve": "exp" },
+    { "id": 702, "key": "env2.sustain", "name": "Sustain", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 703, "key": "env2.release", "name": "Release", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.3, "curve": "exp" },
+
+    { "id": 800, "key": "lfo1.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Square", "Steps", "Drift"], "default": "Sine" },
+    { "id": 801, "key": "lfo1.rate", "name": "Rate", "kind": "float", "unit": "Hz", "min": 0.01, "max": 40, "default": 5, "curve": "exp" },
+    { "id": 802, "key": "lfo1.phase", "name": "Phase", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 803, "key": "lfo1.fade", "name": "Fades in", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.001, "curve": "exp", "min_text": "At once" },
+    { "id": 804, "key": "lfo1.start", "name": "Starts", "kind": "enum", "values": ["Each note", "Free"], "default": "Each note" },
+
+    { "id": 900, "key": "lfo2.shape", "name": "Shape", "kind": "enum", "values": ["Sine", "Triangle", "Saw", "Square", "Steps", "Drift"], "default": "Sine" },
+    { "id": 901, "key": "lfo2.rate", "name": "Rate", "kind": "float", "unit": "Hz", "min": 0.01, "max": 40, "default": 0.5, "curve": "exp" },
+    { "id": 902, "key": "lfo2.phase", "name": "Phase", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 903, "key": "lfo2.fade", "name": "Fades in", "kind": "float", "unit": "s", "min": 0.001, "max": 20, "default": 0.001, "curve": "exp", "min_text": "At once" },
+    { "id": 904, "key": "lfo2.start", "name": "Starts", "kind": "enum", "values": ["Each note", "Free"], "default": "Each note" },
+
+    { "id": 1000, "key": "macro.m1", "name": "Macro 1", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1001, "key": "macro.m2", "name": "Macro 2", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1002, "key": "macro.m3", "name": "Macro 3", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1003, "key": "macro.m4", "name": "Macro 4", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" }
   ],
-  "retired": []
+  "retired": [],
+  "sources": [
+    { "key": "amp", "name": "Amp envelope" },
+    { "key": "env2", "name": "Envelope 2" },
+    { "key": "lfo1", "name": "LFO 1" },
+    { "key": "lfo2", "name": "LFO 2" },
+    { "key": "strike", "name": "Strike" },
+    { "key": "lift", "name": "Lift" },
+    { "key": "press", "name": "Press" },
+    { "key": "slide", "name": "Slide" },
+    { "key": "bend", "name": "Bend" },
+    { "key": "key", "name": "Key" },
+    { "key": "dice", "name": "Dice" },
+    { "key": "wheel", "name": "Wheel" },
+    { "key": "macro1", "name": "Macro 1" },
+    { "key": "macro2", "name": "Macro 2" },
+    { "key": "macro3", "name": "Macro 3" },
+    { "key": "macro4", "name": "Macro 4" }
+  ],
+  "targets": [
+    { "key": "voice.pitch", "name": "Pitch", "unit": "st", "most": 96 },
+    { "key": "voice.level", "name": "Level", "unit": "%", "most": 200, "low": 0, "high": 200 },
+    { "key": "voice.pan", "name": "Pan", "unit": "%", "most": 200, "low": -100, "high": 100 },
+    { "key": "osc1.pitch", "name": "Pitch", "unit": "st", "most": 96 },
+    { "key": "osc1.width", "name": "Width", "unit": "%", "most": 90, "low": 5, "high": 95 },
+    { "key": "osc1.level", "name": "Level", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "osc2.pitch", "name": "Pitch", "unit": "st", "most": 96 },
+    { "key": "osc2.width", "name": "Width", "unit": "%", "most": 90, "low": 5, "high": 95 },
+    { "key": "osc2.level", "name": "Level", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "sub.level", "name": "Level", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "noise.level", "name": "Level", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "filter1.cutoff", "name": "Cutoff", "unit": "oct", "most": 10, "low": 10, "high": 22000 },
+    { "key": "filter1.resonance", "name": "Resonance", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "filter1.drive", "name": "Drive", "unit": "dB", "most": 36, "low": 0, "high": 36 },
+    { "key": "lfo1.rate", "name": "Rate", "unit": "oct", "most": 12, "low": 0.01, "high": 40 },
+    { "key": "lfo2.rate", "name": "Rate", "unit": "oct", "most": 12, "low": 0.01, "high": 40 }
+  ]
 }

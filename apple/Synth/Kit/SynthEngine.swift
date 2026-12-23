@@ -1,4 +1,4 @@
-// SynthKit - SynthCore for Swift: the parameters, and a synth's settings from any thread.
+// SynthKit - SynthCore for Swift: the parameters, the routes, and a synth's settings from any thread.
 // SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
 import Foundation
@@ -65,6 +65,92 @@ public struct SynthParam: Identifiable {
   }
 }
 
+/// What can move a sound, from the same list: an LFO, an envelope, a finger's press.
+public struct SynthSource: Identifiable, Hashable {
+  /// Its place in the core's list (SYNTH_FROM_...), which may move with a version. Its name for good is `key`: "press".
+  public let id: Int32
+  public let key: String
+  public let name: String
+
+  public static let all: [SynthSource] = (1..<Int32(SYNTH_SOURCES)).map {
+    let s = synth_source_at($0)!.pointee
+    return SynthSource(id: $0, key: String(cString: s.key), name: String(cString: s.name))
+  }
+  public static func named(_ key: String) -> SynthSource? { all.first { $0.key == key } }
+  static func at(_ id: Int32) -> SynthSource? { all.first { $0.id == id } }
+}
+
+/// What can be moved.
+public struct SynthTarget: Identifiable, Hashable {
+  /// Its place in the core's list (SYNTH_TO_...), which may move with a version. Its name for good is `key`.
+  public let id: Int32
+  public let key: String
+  public let name: String
+  public let group: String
+  /// Where it stands with no heading over it: "Filter 1: Cutoff".
+  public var fullName: String { "\(group): \(name)" }
+  /// What a depth is in: "oct", "st", "%", "dB". It goes from -most to most.
+  public let unit: String
+  public let most: Float
+
+  public static let all: [SynthTarget] = (1..<Int32(SYNTH_TARGETS)).map {
+    let t = synth_target_at($0)!.pointee
+    return SynthTarget(id: $0, key: String(cString: t.key), name: String(cString: t.name), group: String(cString: t.group),
+                       unit: String(cString: t.unit), most: t.most)
+  }
+  public static func named(_ key: String) -> SynthTarget? { all.first { $0.key == key } }
+  static func at(_ id: Int32) -> SynthTarget? { all.first { $0.id == id } }
+
+  /// Where a knob stands (-1 to 1, finer near the middle) for a depth, and the depth for where it stands.
+  public func knob(_ depth: Float) -> Float { synth_depth_knob(id, depth) }
+  public func turn(_ knob: Float) -> Float { synth_depth_turn(id, knob) }
+  /// "+2.50 oct".
+  public func text(_ depth: Float) -> String {
+    var room = [CChar](repeating: 0, count: 48)
+    synth_depth_text(id, depth, &room, Int32(room.count))
+    return String(cString: room)
+  }
+}
+
+/// A source, what it moves, and how far.
+public struct SynthRoute: Equatable {
+  /// How many a synth has room for.
+  public static let places = Int(SYNTH_ROUTES)
+  /// Every place empty.
+  public static let none = [SynthRoute?](repeating: nil, count: places)
+
+  public var from: SynthSource
+  /// The source is read from -1 to 1, not from 0 to 1.
+  public var bothWays: Bool
+  /// A second source that the first is multiplied with: an LFO on the pitch, by the press.
+  public var by: SynthSource?
+  public var byBothWays: Bool
+  public var to: SynthTarget
+  /// In the target's own unit.
+  public var depth: Float
+
+  public init(_ from: SynthSource, bothWays: Bool = false, by: SynthSource? = nil, byBothWays: Bool = false, to: SynthTarget, depth: Float) {
+    self.from = from
+    self.bothWays = bothWays
+    self.by = by
+    self.byBothWays = byBothWays
+    self.to = to
+    self.depth = depth
+  }
+
+  /// As a synth keeps it: no deeper than its target allows.
+  public var fitted: SynthRoute { SynthRoute(synth_route_fit(raw)) ?? self }
+
+  var raw: synth_route {
+    synth_route(from: from.id, by: by?.id ?? 0, to: to.id, from_sides: bothWays ? 2 : 1,
+                by_sides: by != nil && byBothWays ? 2 : 1, depth: depth)
+  }
+  init?(_ raw: synth_route) {
+    guard let from = SynthSource.at(raw.from), let to = SynthTarget.at(raw.to) else { return nil }
+    self.init(from, bothWays: raw.from_sides == 2, by: SynthSource.at(raw.by), byBothWays: raw.by_sides == 2, to: to, depth: raw.depth)
+  }
+}
+
 /// One synth. Its settings may be read and changed from any thread; its sound is made by whoever holds `raw` on the
 /// audio thread (AU/synth_au.m).
 public final class SynthEngine {
@@ -95,6 +181,18 @@ public final class SynthEngine {
       defer { whole.unlock() }
       synth_set_all(raw, newValue)
     }
+  }
+
+  /// The routes in their places. One that is set, changed or taken away while notes sound does so without a click.
+  public var routes: [SynthRoute?] { (0..<Int32(SYNTH_ROUTES)).map { SynthRoute(synth_route_get(raw, $0)) } }
+  public func set(_ route: SynthRoute?, at place: Int) { synth_route_set(raw, Int32(place), route?.raw ?? synth_route()) }
+
+  /// A whole patch, heard all at once: values and routes.
+  public func play(_ patch: SynthPatch) {
+    precondition(patch.values.count == SynthParam.all.count && patch.routes.count == SynthRoute.places)
+    whole.lock()
+    defer { whole.unlock() }
+    synth_set_patch(raw, patch.values, patch.routes.map { $0?.raw ?? synth_route() })
   }
 
   /// Every note stops.

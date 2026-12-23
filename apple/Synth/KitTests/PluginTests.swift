@@ -59,7 +59,8 @@ final class PluginTests: XCTestCase {
     XCTAssertEqual(try loudest(4), 0, "and ends")
 
     // what a project keeps, there and back
-    let patch = SynthPatch(name: "Kept", values: SynthParam.all.map { $0.turn(0.25) })
+    var patch = SynthPatch(name: "Kept", values: SynthParam.all.map { $0.turn(0.25) })
+    patch.routes[3] = SynthRoute(try XCTUnwrap(SynthSource.named("press")), to: try XCTUnwrap(SynthTarget.named("filter1.cutoff")), depth: 2.5)
     var state = try XCTUnwrap(unit.fullState)
     let key = "synth-patch"
     XCTAssertEqual(try SynthPatch(data: try XCTUnwrap(state[key] as? Data)), SynthPatch())
@@ -81,6 +82,9 @@ final class PluginTests: XCTestCase {
   @MainActor func testAPictureOfTheScreen() throws {
     guard let folder = ProcessInfo.processInfo.environment["SYNTH_SHOT"] else { throw XCTSkip("no folder for pictures") }
     let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+    let cutoff = try XCTUnwrap(SynthTarget.named("filter1.cutoff")), pitch = try XCTUnwrap(SynthTarget.named("voice.pitch"))
+    unit.set(SynthRoute(try XCTUnwrap(SynthSource.named("press")), to: cutoff, depth: 2.5), at: 0)
+    unit.set(SynthRoute(try XCTUnwrap(SynthSource.named("lfo1")), bothWays: true, by: SynthSource.named("press"), to: pitch, depth: 0.5), at: 1)
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     let scene = try XCTUnwrap(scenes.first)
     for (name, size) in [("phone", CGSize(width: 402, height: 874)), ("plugin", CGSize(width: 1024, height: 560))] {

@@ -29,6 +29,8 @@ enum {
   /* an FX slot: a = the slot */
   GS_FX_KIND = 50, GS_FX_X = 51, GS_FX_Y = 52, GS_FX_Z = 53, GS_FX_LATCH = 54,
   GS_VOICE_LIMIT = 60,
+  GS_VOICE_SPARE = 61,         /* (AG_SPARE: the native apps) voices kept back, so that a note which gives way to another
+                                  fades out in its own voice instead of being cut off: 0 none, as ever; at most 8 */
   /* (AG_PARTS, ATELIER Drums) a kit track's parts: GS_PARTS_ON a = the track; the others a = track | pad << 2, in
      the order of ag_engine.h's AGP_* */
   GS_PARTS_ON = 70, GS_PART_SOUND = 71, GS_PART_PAD = 72, GS_PART_PITCH = 73, GS_PART_DECAY = 74, GS_PART_TONE = 75,

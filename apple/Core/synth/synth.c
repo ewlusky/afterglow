@@ -3,7 +3,8 @@
  *
  * What stands here for good is the frame: events that are heard on their own frame, parameters that any thread may
  * set, MPE's rules, stealing without a click. A voice plays two oscillators, the square an octave under the first and
- * noise (voice_tone), shaped by one envelope (voice_add). Filters and modulation come next, between the two.
+ * noise (voice_tone) through a filter (voices_filtered, four voices at a time) under one envelope (voice_add). Up to 32
+ * routes move nearly all of that, for each voice in its own way (sources, sums, lay; synth_mod.h says when).
  *
  * Time. Whatever is looked at now and then (parameters, bends, the master's gain) is looked at every SYNTH_GRID frames
  * counted from the start, never at the borders of a host's buffer; whatever runs, runs frame by frame. So a render can
@@ -15,12 +16,9 @@
 #define FADE_S 0.003            /* a stolen note's way out */
 #define SMOOTH_S 0.010          /* a level or a width goes to a new value like a capacitor of this time */
 #define VOICE_GAIN 0.25f        /* one voice at full strike, one oscillator: room for a chord */
+#define TURN 8                  /* another type of filter takes over within so many SYNTH_GRIDs; */
+#define FADES 24                /* a route comes and goes within so many */
 #define ENDS 1e-5               /* an envelope at -100 dB is over */
-/* The attack loads towards 1.3 and is cut off at 1, which it reaches when its time is over (the way of the analogue
-   ones: nearly straight, a little round at the top). Decay and release fall 60 dB in their time. */
-#define AIM 1.3
-#define ATTACK_TURNS 2.11548    /* log2(1.3 / 0.3) */
-#define FALL_TURNS 9.96578      /* log2(1000) */
 
 /* ---- parameters ---------------------------------------------------------------------------------------------------- */
 void synth_set(synth *s, uint32_t id, float v)
@@ -46,7 +44,51 @@ void synth_set_all(synth *s, const float *values)
   atomic_fetch_sub(&s->laying, 1);
 }
 
+/* A route as anyone's side keeps it: one number, so that nobody ever finds half of it. */
+#define WIRE_FROM(w) ((int)((w) & 255))
+#define WIRE_BY(w) ((int)((w) >> 8 & 255))
+#define WIRE_TO(w) ((int)((w) >> 16 & 255))
+#define WIRE_FROM_TWO(w) ((int)((w) >> 24 & 1))
+#define WIRE_BY_TWO(w) ((int)((w) >> 25 & 1))
+static uint64_t wired(synth_route r)
+{
+  uint32_t depth;
+  r = synth_route_fit(r);
+  memcpy(&depth, &r.depth, sizeof depth);
+  return (uint64_t)depth << 32 | (uint32_t)(r.from | r.by << 8 | r.to << 16 | (r.from_sides - 1) << 24 | (r.by_sides - 1) << 25);
+}
+static float depth_of(uint64_t wish) { const uint32_t u = (uint32_t)(wish >> 32); float v; memcpy(&v, &u, sizeof v); return v; }
+
+void synth_route_set(synth *s, int place, synth_route r)
+{
+  if (place < 0 || place >= SYNTH_ROUTES) return;
+  atomic_store(&s->route[place], wired(r));
+  atomic_fetch_add(&s->changes, 1);
+}
+
+synth_route synth_route_get(const synth *s, int place)
+{
+  if (place < 0 || place >= SYNTH_ROUTES) return (synth_route){ .from_sides = 1, .by_sides = 1 };
+  const uint64_t u = atomic_load(&s->route[place]);
+  const uint32_t w = (uint32_t)u;
+  return (synth_route){ WIRE_FROM(w), WIRE_BY(w), WIRE_TO(w), WIRE_FROM_TWO(w) + 1, WIRE_BY_TWO(w) + 1, depth_of(u) };
+}
+
+void synth_set_patch(synth *s, const float *values, const synth_route *routes)
+{
+  atomic_fetch_add(&s->laying, 1);
+  atomic_fetch_add(&s->patches, 1);
+  for (int i = 0; i < SYNTH_ROUTES; i++) atomic_store(&s->route[i], wired(routes[i]));
+  for (int i = 0; i < SYNTH_PARAMS; i++) if (sm_sane(values[i])) atomic_store(&s->set[i], synth_param_fit(i, values[i]));
+  atomic_fetch_add(&s->changes, 1);
+  atomic_fetch_sub(&s->laying, 1);
+}
+
 static double k_of(double turns, double seconds, double rate) { return 1 - sm_exp2(-turns / (seconds * rate)); }
+static env_set env_of(const synth *s, int attack, int decay, int sustain, int release)
+{
+  return (env_set){ ATTACK_TURNS / (s->p[attack] * s->rate), FALL_TURNS / (s->p[decay] * s->rate), FALL_TURNS / (s->p[release] * s->rate), s->p[sustain] * 0.01 };
+}
 
 static void work_out(synth *s)
 {
@@ -54,6 +96,8 @@ static void work_out(synth *s)
   s->k_decay = k_of(FALL_TURNS, s->p[I_AMP_DECAY], s->vrate);
   s->k_release = k_of(FALL_TURNS, s->p[I_AMP_RELEASE], s->vrate);
   s->sustain = s->p[I_AMP_SUSTAIN] * 0.01;
+  s->amp = env_of(s, I_AMP_ATTACK, I_AMP_DECAY, I_AMP_SUSTAIN, I_AMP_RELEASE);
+  s->env2 = env_of(s, I_ENV2_ATTACK, I_ENV2_DECAY, I_ENV2_SUSTAIN, I_ENV2_RELEASE);
   s->ratio[OSC1] = sm_exp2((s->p[I_OSC1_SEMIS] + s->p[I_OSC1_FINE] * 0.01) / 12);
   s->ratio[OSC2] = sm_exp2((s->p[I_OSC2_SEMIS] + s->p[I_OSC2_FINE] * 0.01) / 12);
 }
@@ -67,9 +111,12 @@ static void take(synth *s)
   const uint32_t patches = atomic_load(&s->patches);
   if (atomic_load(&s->laying)) return;
   float p[SYNTH_PARAMS];
+  uint64_t wish[SYNTH_ROUTES];
   for (int i = 0; i < SYNTH_PARAMS; i++) p[i] = atomic_load(&s->set[i]);
+  for (int i = 0; i < SYNTH_ROUTES; i++) wish[i] = atomic_load(&s->route[i]);
   if (atomic_load(&s->patches) != patches) return;
   memcpy(s->p, p, sizeof p);
+  memcpy(s->wish, wish, sizeof wish);
   s->seen = changes;
   work_out(s);
 }
@@ -124,23 +171,192 @@ static void run_ramps(synth *s)
   work_out(s);
 }
 
+/* ---- modulation: the routes, for all voices ------------------------------------------------------------------------ */
+#define BIT(i) (1u << (i))
+#define LFO_RATES (BIT(SYNTH_TO_LFO1_RATE) | BIT(SYNTH_TO_LFO2_RATE))
+/* what stands in s->g for all voices as long as no route is on it */
+static const int GLIDE_OF[SYNTH_TARGETS] = {
+  [SYNTH_TO_OSC1_WIDTH] = G_WIDTH1, [SYNTH_TO_OSC1_LEVEL] = G_OSC1, [SYNTH_TO_OSC2_WIDTH] = G_WIDTH2, [SYNTH_TO_OSC2_LEVEL] = G_OSC2,
+  [SYNTH_TO_SUB_LEVEL] = G_SUB, [SYNTH_TO_NOISE_LEVEL] = G_NOISE, [SYNTH_TO_FILTER1_RESONANCE] = G_RESONANCE, [SYNTH_TO_FILTER1_DRIVE] = G_DRIVE };
+
+static void seat(const synth *s, place *p, uint64_t wish)
+{
+  const uint32_t w = (uint32_t)wish;
+  *p = (place){ .wire = w, .from = WIRE_FROM(w), .by = WIRE_BY(w), .to = WIRE_FROM(w) ? WIRE_TO(w) : SYNTH_TO_NONE,
+                .from_two = WIRE_FROM_TWO(w), .by_two = WIRE_BY_TWO(w) };
+  p->depth = depth_of(wish) * s->scale[p->to];
+}
+
+/* a source that is the same for every voice (an LFO: if its clock is) */
+static uint32_t common(const synth *s, int stray)
+{
+  uint32_t b = BIT(SYNTH_FROM_NONE) | BIT(SYNTH_FROM_MACRO1) | BIT(SYNTH_FROM_MACRO2) | BIT(SYNTH_FROM_MACRO3) | BIT(SYNTH_FROM_MACRO4);
+  if (s->fingers) b |= BIT(SYNTH_FROM_WHEEL);
+  if (s->p[I_LFO1_START] == SYNTH_LFO1_START_FREE && !(stray & 1)) b |= BIT(SYNTH_FROM_LFO1);
+  if (s->p[I_LFO2_START] == SYNTH_LFO2_START_FREE && !(stray & 2)) b |= BIT(SYNTH_FROM_LFO2);
+  return b;
+}
+
+/* The places, a SYNTH_GRID on (at_once: as they are asked for, because nobody hears it). */
+static void places_on(synth *s, int at_once)
+{
+  s->busy = s->listen = 0;
+  for (int i = 0; i < SYNTH_ROUTES; i++) {
+    place *p = &s->places[i];
+    const uint64_t wish = s->wish[i];
+    const int before = p->fade;
+    if (at_once) { if (p->wire != (uint32_t)wish || p->fade != FADES) seat(s, p, wish); p->depth = depth_of(wish) * s->scale[p->to]; p->fade = FADES; }
+    else if (p->wire != (uint32_t)wish && p->fade > 0) p->fade--;
+    else {
+      if (p->wire != (uint32_t)wish) seat(s, p, wish);
+      const double way = depth_of(wish) * s->scale[p->to] - p->depth;
+      if (way < 1e-6 && way > -1e-6) p->depth += way; else p->depth += way * s->k_glide;
+      if (p->fade < FADES) p->fade++;
+    }
+    if (!p->to) { p->fade = 0; continue; }
+    p->deep = p->depth * p->fade * (1.0 / FADES);
+    if (before || p->fade) { s->busy |= BIT(p->to); s->listen |= BIT(p->from) | BIT(p->by); }
+  }
+  /* (an LFO that is Free keeps to the common clock unless its rate hangs on something that is each voice's own; two looks,
+     as one LFO may move the other) */
+  s->stray = 0;
+  for (int k = 0; k < 2 && s->busy & LFO_RATES; k++) {
+    const uint32_t all = common(s, s->stray);
+    for (int i = 0; i < SYNTH_ROUTES; i++) {
+      const place *p = &s->places[i];
+      if (p->to < SYNTH_TO_LFO1_RATE || !(BIT(p->to) & LFO_RATES)) continue;
+      if (!(BIT(p->from) & all) || !(BIT(p->by) & all)) s->stray |= 1 << (p->to - SYNTH_TO_LFO1_RATE);
+    }
+  }
+}
+
+/* What each source is: one-sided, two-sided. */
+typedef double readings[SYNTH_SOURCES][2];
+static void read_one(double x[2], double v) { x[0] = v; x[1] = 2 * v - 1; }
+static void read_two(double x[2], double v) { x[0] = 0.5 * v + 0.5; x[1] = v; }
+static void read_lfo(const synth *s, double x[2], int k, uint64_t at, uint32_t seed, double fade)
+{
+  const glide *g = &s->g[G_PHASE1 + k];
+  read_two(x, lfo_wave((int)s->p[k ? I_LFO2_SHAPE : I_LFO1_SHAPE], at + (uint64_t)((g->now + g->d * SYNTH_GRID) * LFO_TURN), seed));
+  x[0] *= fade; x[1] *= fade;
+}
+static void read_macros(const synth *s, readings x)
+{
+  x[SYNTH_FROM_NONE][0] = x[SYNTH_FROM_NONE][1] = 1;            /* (a route "by" nothing) */
+  for (int k = 0; k < 4; k++) { const glide *g = &s->g[G_MACRO1 + k]; read_one(x[SYNTH_FROM_MACRO1 + k], g->now + g->d * SYNTH_GRID); }
+}
+
+static void sums(const synth *s, readings x, double sum[SYNTH_TARGETS])
+{
+  memset(sum, 0, SYNTH_TARGETS * sizeof *sum);
+  for (int i = 0; s->busy && i < SYNTH_ROUTES; i++) {
+    const place *p = &s->places[i];
+    if (p->to) sum[p->to] += p->deep * x[p->from][p->from_two] * x[p->by][p->by_two];
+  }
+}
+
+static double within(const synth *s, int t, double v) { return v < s->low[t] ? s->low[t] : v > s->high[t] ? s->high[t] : v; }
+
+/* how far a frame takes an LFO, whose rate the routes move by so many octaves */
+static uint64_t pace(const synth *s, int k, double octaves)
+{
+  const double hz = s->p[k ? I_LFO2_RATE : I_LFO1_RATE];
+  return (uint64_t)((octaves == 0 ? hz : within(s, SYNTH_TO_LFO1_RATE + k, hz * sm_exp2(octaves))) * (LFO_TURN / s->rate) + 0.5);
+}
+
+static double nearer(double from, double to, double k) { const double way = to - from; return way < 1e-6 && way > -1e-6 ? to : from + way * k; }
+
+/* how fast the common clocks go in this SYNTH_GRID */
+static void set_clocks(synth *s)
+{
+  double sum[2] = { 0, 0 };
+  if (s->busy & LFO_RATES) {
+    const uint32_t all = common(s, s->stray);
+    readings x = { { 0 } };
+    read_macros(s, x);
+    read_one(x[SYNTH_FROM_WHEEL], s->wheel);
+    for (int k = 0; k < 2; k++) read_lfo(s, x[SYNTH_FROM_LFO1 + k], k, s->clocks[k], (uint32_t)k + 1, 1);
+    for (int i = 0; i < SYNTH_ROUTES; i++) {
+      const place *p = &s->places[i];
+      if (p->to && BIT(p->to) & LFO_RATES && BIT(p->from) & all && BIT(p->by) & all)
+        sum[p->to - SYNTH_TO_LFO1_RATE] += p->deep * x[p->from][p->from_two] * x[p->by][p->by_two];
+    }
+  }
+  for (int k = 0; k < 2; k++) s->pace[k] = pace(s, k, sum[k]);
+}
+
 /* ---- a voice ------------------------------------------------------------------------------------------------------- */
 static float finger_bend(const synth *s, int ch) { return s->fingers && ch > 0 ? s->ch[ch].bend * s->p[I_PLAY_BEND_NOTE] : 0; }
+
+/* how far the note is bent, by its finger and by the keyboard, in semitones */
+static double bend_of(const synth *s, const voice *v)
+{
+  const float own = v->state == V_HELD ? finger_bend(s, v->ch) : v->own;
+  const float all = s->ch[s->fingers ? 0 : v->ch].bend * s->p[I_PLAY_BEND_ALL];
+  return (double)own + all;
+}
 
 /* what the note's own pitch turns by, a sample of the voice */
 static double turns_of(const synth *s, const voice *v)
 {
-  const float own = v->state == V_HELD ? finger_bend(s, v->ch) : v->own;
-  const float all = s->ch[s->fingers ? 0 : v->ch].bend * s->p[I_PLAY_BEND_ALL];
-  return 440 * sm_exp2((v->key - 69 + (double)own + all) / 12) / s->vrate;
+  return 440 * sm_exp2((v->key - 69 + bend_of(s, v) + v->sum[SYNTH_TO_VOICE_PITCH]) / 12) / s->vrate;
 }
 
-/* where the voice's oscillators and the heights of their sines are to stand a SYNTH_GRID from now, or (at_once) now */
-static void tune(const synth *s, voice *v, int at_once)
+/* what the filter's cutoff comes to for this voice when this SYNTH_GRID is over. A cutoff that follows the keys stands
+   where the knob says at middle C, and it follows the finger's bend too. */
+static double cutoff_of(const synth *s, const voice *v, double turns)
 {
-  const double turns = turns_of(s, v), n = SYNTH_GRID * s->over;
+  const glide *c = &s->g[G_CUTOFF], *k = &s->g[G_KEYS];
+  const double keys = k->now + k->d * SYNTH_GRID;
+  double octave = c->now + c->d * SYNTH_GRID;
+  if (keys > 0) octave += keys * sm_log2(turns * s->vrate * (1 / 261.6255653005986));
+  const double hz = within(s, SYNTH_TO_FILTER1_CUTOFF, sm_exp2(octave + v->sum[SYNTH_TO_FILTER1_CUTOFF]));
+  return filt_tan(hz > s->vrate * 0.25 ? 0.25 : hz / s->vrate);
+}
+
+/* A line that is at `from` now, a frames into this SYNTH_GRID, and at `to` when it is over (its beginning is where it
+   would have been had it begun with the grid). */
+static glide way(double from, double to, int a) { const double d = (to - from) / (SYNTH_GRID - a); return (glide){ from - d * a, d }; }
+static osc_line line(const synth *s, double from, double to, int a)
+{
+  const double d = (to - from) / ((SYNTH_GRID - a) * s->over);
+  return (osc_line){ from - d * (a * s->over), d };
+}
+
+/* how a filter of that type is set from here to the end of this SYNTH_GRID */
+static filt_set set_of(const synth *s, int type, const glide *r, const glide *d, int a)
+{
+  const int at[2] = { a, SYNTH_GRID }, ladder = type == SYNTH_FILTER1_TYPE_LOW_24;
+  double far[2], drive[2];
+  for (int e = 0; e < 2; e++) { far[e] = filt_far(r->now + r->d * at[e]); drive[e] = sm_exp2(d->now + d->d * at[e]); }
+  return (filt_set){ .k = ladder ? line(s, filt_ladder(far[0]), filt_ladder(far[1]), a) : line(s, filt_damp(far[0]), filt_damp(far[1]), a),
+    .in = line(s, drive[0] / FILT_CEIL, drive[1] / FILT_CEIL, a), .out = line(s, filt_tame(drive[0]), filt_tame(drive[1]), a) };
+}
+
+#define FILT_ROUTED (BIT(SYNTH_TO_FILTER1_RESONANCE) | BIT(SYNTH_TO_FILTER1_DRIVE))
+#define SIDE_ROUTED (BIT(SYNTH_TO_VOICE_LEVEL) | BIT(SYNTH_TO_VOICE_PAN))
+/* where a target stands for this voice: on a line of its own while a route is on it, else on the one for all */
+static const glide *stands(const synth *s, const voice *v, int target)
+{
+  return s->busy & BIT(target) ? &v->m[target] : &s->g[GLIDE_OF[target]];
+}
+
+/* the voice's filter as it begins */
+static filt rested(const synth *s, const voice *v, uint32_t dice)
+{
+  const osc_line *k = s->busy & FILT_ROUTED ? &v->fs[0].k : &s->f[0].k;
+  return filt_rest(s->type, k->from + k->d * (SYNTH_GRID * s->over), dice);
+}
+
+/* Where the voice's oscillators, the heights of their sines and the cutoff are to stand at the end of this SYNTH_GRID; a:
+   frames into it. At once: they stand there now. */
+static void tune(const synth *s, voice *v, int a, int at_once)
+{
+  const double turns = turns_of(s, v), n = (SYNTH_GRID - a) * s->over, gone = a * s->over;
   for (int k = 0; k < OSCS; k++) {
+    const double sum = v->sum[k == OSC2 ? SYNTH_TO_OSC2_PITCH : SYNTH_TO_OSC1_PITCH];
     double to = turns * (k == SUB ? s->ratio[OSC1] : s->ratio[k]);
+    if (sum != 0) to *= sm_exp2(sum / 12);
     if (to > 0.49) to = 0.49;
     if (k == SUB) to *= 0.5;
     if (at_once) v->o[k].step = to;
@@ -149,14 +365,153 @@ static void tune(const synth *s, voice *v, int at_once)
     const double high = 1 / osc_tilt(to);
     if (at_once) v->sine[k] = high;
     v->dsine[k] = (high - v->sine[k]) / n;
+    v->sine[k] -= v->dsine[k] * gone;
   }
+  const double g = cutoff_of(s, v, turns);
+  if (at_once) v->g = g;
+  v->dg = (g - v->g) / n;
+  v->g -= v->dg * gone;
+}
+
+/* the voice's own level on both sides: the pan at equal power, and nothing is louder in the middle than it is with no pan */
+static void sides_of(const synth *s, const voice *v, double to[2])
+{
+  const double level = within(s, SYNTH_TO_VOICE_LEVEL, 1 + v->sum[SYNTH_TO_VOICE_LEVEL]), pan = within(s, SYNTH_TO_VOICE_PAN, v->sum[SYNTH_TO_VOICE_PAN]);
+  to[0] = to[1] = level;
+  if (pan == 0) return;
+  to[0] *= 1.41421356237309504880 * sm_sine((uint32_t)((1 - pan) * 536870912.0));
+  to[1] *= 1.41421356237309504880 * sm_sine((uint32_t)((1 + pan) * 536870912.0));
+}
+
+/* the targets that routes are on, as tune does it for the pitches and the cutoff */
+static void draw(const synth *s, voice *v, int a, int at_once)
+{
+  if (!s->busy) return;
+  const uint32_t newly = s->busy & ~s->was_busy;
+  for (int t = 1; t < SYNTH_TARGETS; t++) {
+    if (!GLIDE_OF[t] || !(s->busy & BIT(t))) continue;
+    const glide *all = &s->g[GLIDE_OF[t]];
+    const double to = within(s, t, all->now + all->d * SYNTH_GRID + v->sum[t]);
+    v->m[t] = at_once ? (glide){ to, 0 } : way(newly & BIT(t) && !v->fresh ? all->now : v->m[t].now, to, a);
+  }
+  if (s->busy & SIDE_ROUTED) {
+    double to[2];
+    sides_of(s, v, to);
+    for (int c = 0; c < 2; c++)
+      v->side[c] = at_once ? (glide){ to[c], 0 } : way(s->was_busy & SIDE_ROUTED || v->fresh ? v->side[c].now : 1, to[c], a);
+  }
+}
+static void draw_filter(const synth *s, voice *v, int a)
+{
+  if (!(s->busy & FILT_ROUTED)) return;
+  const glide *r = stands(s, v, SYNTH_TO_FILTER1_RESONANCE), *d = stands(s, v, SYNTH_TO_FILTER1_DRIVE);
+  v->fs[0] = set_of(s, s->type, r, d, a);
+  if (s->turning) v->fs[1] = set_of(s, s->was, r, d, a);
+}
+
+/* What the hand does to this note at this moment: its finger's own until it is lifted, and the keyboard's. */
+static void hand(const synth *s, const voice *v, double to[TOUCHES])
+{
+  const int finger = s->fingers && v->ch > 0, held = v->state == V_HELD;
+  const channel *own = &s->ch[v->ch], *all = &s->ch[s->fingers ? 0 : v->ch];
+  const double press = finger ? (held ? own->press : v->own_press) : 0, slide = !finger ? all->slide : held ? own->slide : v->own_slide;
+  const double bend = bend_of(s, v) * (1 / 12.0);
+  to[T_PRESS] = press > all->press ? press : all->press;
+  to[T_SLIDE] = slide;
+  to[T_SLIDE_2] = mod_middle(slide);
+  to[T_LIFT] = v->lift < 0 ? 0 : v->lift;
+  to[T_LIFT_2] = v->lift < 0 ? 0 : mod_middle(v->lift);
+  to[T_BEND] = bend < -1 ? -1 : bend > 1 ? 1 : bend;
+  to[T_WHEEL] = all->wheel;
+}
+
+static void sources(const synth *s, const voice *v, readings x)
+{
+  read_macros(s, x);
+  read_one(x[SYNTH_FROM_AMP], v->amp);
+  read_one(x[SYNTH_FROM_ENV2], v->e2.y);
+  read_one(x[SYNTH_FROM_STRIKE], v->strike);
+  read_one(x[SYNTH_FROM_PRESS], v->touch[T_PRESS]);
+  read_one(x[SYNTH_FROM_WHEEL], v->touch[T_WHEEL]);
+  read_two(x[SYNTH_FROM_BEND], v->touch[T_BEND]);
+  x[SYNTH_FROM_LIFT][0] = v->touch[T_LIFT]; x[SYNTH_FROM_LIFT][1] = v->touch[T_LIFT_2];
+  x[SYNTH_FROM_SLIDE][0] = v->touch[T_SLIDE]; x[SYNTH_FROM_SLIDE][1] = v->touch[T_SLIDE_2];
+  const int key = v->key - 60;                                 /* (five octaves each way) */
+  read_two(x[SYNTH_FROM_KEY], key > 60 ? 1 : key * (1 / 60.0));
+  read_two(x[SYNTH_FROM_DICE], mod_dice(v->born, 0x51CE));
+  for (int k = 0; k < 2; k++) {
+    if (!(s->listen & BIT(SYNTH_FROM_LFO1 + k))) { x[SYNTH_FROM_LFO1 + k][0] = x[SYNTH_FROM_LFO1 + k][1] = 0; continue; }
+    const float over = s->p[k ? I_LFO2_FADE : I_LFO1_FADE];
+    double fade = 1;
+    if (over > TABLE[I_LFO1_FADE].min) { fade = (double)v->age / (over * s->rate); if (fade > 1) fade = 1; }
+    const int free = s->p[k ? I_LFO2_START : I_LFO1_START] == SYNTH_LFO1_START_FREE;
+    read_lfo(s, x[SYNTH_FROM_LFO1 + k], k, v->lfo[k], free ? (uint32_t)k + 1 : v->born * 2 + (uint32_t)k + 3, fade);
+  }
+}
+
+/* A note as it begins: all stands where its first moment says. */
+static void begin(synth *s, voice *v)
+{
+  readings x;
+  for (int k = 0; k < 2; k++)
+    v->lfo[k] = s->p[k ? I_LFO2_START : I_LFO1_START] == SYNTH_LFO1_START_FREE ? s->clocks[k] + s->pace[k] * (uint64_t)s->at : 0;
+  hand(s, v, v->touch);
+  if (s->busy) sources(s, v, x);
+  sums(s, x, v->sum);
+  tune(s, v, s->at, 1);
+  draw(s, v, s->at, 1);
+  draw_filter(s, v, s->at);
+  v->f[0] = rested(s, v, v->dice);
+}
+
+/* The voice's lines from here to the end of this SYNTH_GRID. */
+static void lay(synth *s, voice *v)
+{
+  if (v->fresh && s->busy) begin(s, v);           /* (what came on its own frame, after it, is where it begins) */
+  const int a = v->fresh ? s->at : 0, left = SYNTH_GRID - a;
+  if (v->state == V_LEFT) {                       /* (one fading out keeps its pitch and all the rest) */
+    for (int k = 0; k < OSCS; k++) v->o[k].dstep = 0;
+    v->dsine[OSC1] = v->dsine[OSC2] = v->dg = 0;
+    const uint32_t newly = s->busy & ~s->was_busy;
+    for (int t = 1; t < SYNTH_TARGETS; t++) if (GLIDE_OF[t]) v->m[t] = (glide){ newly & BIT(t) && !v->fresh ? s->g[GLIDE_OF[t]].now : v->m[t].now, 0 };
+    for (int c = 0; c < 2; c++) v->side[c] = (glide){ s->was_busy & SIDE_ROUTED || v->fresh ? v->side[c].now : 1, 0 };
+    draw_filter(s, v, a);
+    v->fresh = 0;
+    return;
+  }
+  env amp = { v->y, v->stage };
+  env_on(&amp, &s->amp, left);
+  v->amp = amp.y;
+  env_on(&v->e2, &s->env2, left);
+  v->age += left;
+  for (int k = 0; k < 2; k++) {
+    const int free = s->p[k ? I_LFO2_START : I_LFO1_START] == SYNTH_LFO1_START_FREE;
+    if (free && !((s->stray | v->strayed) >> k & 1)) { v->lfo[k] = s->clocks[k] + s->pace[k] * SYNTH_GRID; continue; }
+    if (free) v->strayed |= 1 << k;
+    v->lfo[k] += pace(s, k, v->sum[SYNTH_TO_LFO1_RATE + k]) * (uint64_t)left;
+  }
+  double to[TOUCHES];
+  hand(s, v, to);
+  for (int i = 0; i < TOUCHES; i++) v->touch[i] = nearer(v->touch[i], to[i], s->k_glide);
+  readings x;
+  if (s->busy) sources(s, v, x);
+  sums(s, x, v->sum);
+  tune(s, v, a, 0);
+  draw(s, v, a, 0);
+  draw_filter(s, v, a);
+  v->fresh = 0;
 }
 
 static void let_go(synth *s, voice *v, int kept)
 {
-  if (v->state == V_HELD) v->own = finger_bend(s, v->ch);
+  if (v->state == V_HELD) {
+    v->own = finger_bend(s, v->ch);
+    v->own_press = s->ch[v->ch].press;
+    v->own_slide = s->ch[v->ch].slide;
+    if (v->lift < 0) v->lift = 64 / 127.0f;       /* (what MIDI says of a key let go by one that cannot tell how) */
+  }
   v->state = kept ? V_KEPT : V_FREED;
-  if (!kept) v->stage = E_RELEASE;
+  if (!kept) v->stage = v->e2.stage = E_RELEASE;
 }
 
 static int pedal(const synth *s, int ch) { return s->ch[s->fingers ? 0 : ch].pedal; }
@@ -218,65 +573,102 @@ void synth_note_on(synth *s, int ch, int key, float strike)
     if (v->ch == ch || (s->fingers && v->state == V_KEPT && v->own > -0.5f && v->own < 0.5f)) let_go(s, v, 0);
   }
   voice *v = room(s);
-  *v = (voice){ .state = V_HELD, .ch = ch, .key = key, .stage = E_ATTACK, .born = s->born++, .fade = 1 };
+  *v = (voice){ .state = V_HELD, .ch = ch, .key = key, .stage = E_ATTACK, .born = s->born++, .fade = 1, .fresh = 1, .lift = -1, .e2.stage = E_ATTACK };
   const float c = strike_curve((int)s->p[I_PLAY_STRIKE_CURVE], unit(strike, 0)), much = s->p[I_AMP_STRIKE] * 0.01f;
+  v->strike = c;
   v->level = VOICE_GAIN * (1 - much + much * c * c);          /* (squared: 40 dB for ten times the strike, General MIDI's way) */
   v->o[OSC1].shape = (int)s->p[I_OSC1_SHAPE];
   v->o[OSC2].shape = (int)s->p[I_OSC2_SHAPE];
   v->o[SUB].shape = SYNTH_OSC1_SHAPE_PULSE;
   v->dice = v->born * 0x9E3779B1u + 0x7F4A7C15u;
   if (!v->dice) v->dice = 1;
-  tune(s, v, 1);
+  begin(s, v);
   atomic_fetch_add(&s->s_notes, 1);
 }
 
 void synth_note_off(synth *s, int ch, int key, float lift)
 {
-  (void)lift;                                     /* (moves nothing yet) */
-  for (int i = 0; i < VOICES; i++)
-    if (s->v[i].state == V_HELD && s->v[i].ch == ch && s->v[i].key == key) let_go(s, &s->v[i], pedal(s, ch));
+  for (int i = 0; i < VOICES; i++) {
+    voice *v = &s->v[i];
+    if (v->state != V_HELD || v->ch != ch || v->key != key) continue;
+    v->lift = unit(lift, 0);
+    let_go(s, v, pedal(s, ch));
+  }
 }
 
-/* The voice's tone, its next n samples. so_far: samples of the voice into this SYNTH_GRID. */
+/* The voice's tone, its next n samples. so_far: samples of the voice into this SYNTH_GRID. out: as it is heard without a
+   filter; clean: as a filter gets it (synth_filt.h). Either may be null. */
 #define MOST (SYNTH_GRID * OVER)
-static void voice_tone(const synth *s, voice *v, float *out, int n, int so_far)
+static void voice_tone(const synth *s, voice *v, float *out, float *clean, int n, int so_far)
 {
-  static const int LEVEL[OSCS] = { G_OSC1, G_OSC2, G_SUB };
+  static const int LEVEL[OSCS] = { SYNTH_TO_OSC1_LEVEL, SYNTH_TO_OSC2_LEVEL, SYNTH_TO_SUB_LEVEL }, WIDTH[2] = { SYNTH_TO_OSC1_WIDTH, SYNTH_TO_OSC2_WIDTH };
   const int shape[OSCS] = { (int)s->p[I_OSC1_SHAPE], (int)s->p[I_OSC2_SHAPE], SYNTH_OSC1_SHAPE_PULSE };
   const double per = 1.0 / s->over;
-  float tone[MOST + 2 * TILT_LAG];
+  float tone[MOST + 2 * CLEAN_LAG];
   memcpy(tone, v->tone, sizeof v->tone);
-  float *t = tone + 2 * TILT_LAG;
+  float *t = tone + 2 * CLEAN_LAG;
   memset(t, 0, (size_t)n * sizeof *t);
   for (int k = 0; k < OSCS; k++) {
-    const glide *g = &s->g[LEVEL[k]];
+    const glide *g = stands(s, v, LEVEL[k]);
     if (g->now == 0 && g->d == 0) { osc_rest(&v->o[k], shape[k], n); continue; }
     float e[MOST + OSC_CARRY] = { 0 };
     memcpy(e, v->o[k].e, sizeof v->o[k].e);
     osc_line width = { 0.5, 0 }, sine = { 0, 0 };
-    if (k != SUB) { width = (osc_line){ s->g[G_WIDTH1 + k].now, s->g[G_WIDTH1 + k].d * per }; sine = (osc_line){ v->sine[k], v->dsine[k] }; }
+    if (k != SUB) { const glide *w = stands(s, v, WIDTH[k]); width = (osc_line){ w->now, w->d * per }; sine = (osc_line){ v->sine[k], v->dsine[k] }; }
     osc_run(&v->o[k], shape[k], e, n, so_far, width, sine);
     for (int i = 0; i < n; i++) t[i] += e[i] * (float)(g->now + g->d * per * (so_far + i + 1));
   }
-  for (int i = 0; i < n; i++)
-    out[i] = (float)TILT2 * (tone[i] + tone[i + 4]) + (float)TILT1 * (tone[i + 1] + tone[i + 3]) + (float)TILT0 * tone[i + 2];
+  if (out) for (int i = 0; i < n; i++)
+    out[i] = (float)TILT2 * (t[i - 4] + t[i]) + (float)TILT1 * (t[i - 3] + t[i - 1]) + (float)TILT0 * t[i - 2];
+  if (clean) {
+    const float *mid = t - CLEAN_LAG;
+    for (int i = 0; i < n; i++) clean[i] = CLEAN[0] * mid[i];
+    for (int k = 1; k <= CLEAN_LAG; k++) for (int i = 0; i < n; i++) clean[i] += CLEAN[k] * (mid[i - k] + mid[i + k]);
+  }
   memcpy(v->tone, tone + n, sizeof v->tone);
-  const glide *g = &s->g[G_NOISE];
+  const glide *g = stands(s, v, SYNTH_TO_NOISE_LEVEL);
   if (g->now == 0 && g->d == 0) return;
   for (int i = 0; i < n; i++) {
     uint32_t x = v->dice;
     x ^= x << 13; x ^= x >> 17; x ^= x << 5;
     v->dice = x;
-    out[i] += (float)(int32_t)x * (1 / 2147483648.0f) * (float)(g->now + g->d * per * (so_far + i + 1));
+    const float y = (float)(int32_t)x * (1 / 2147483648.0f) * (float)(g->now + g->d * per * (so_far + i + 1));
+    if (out) out[i] += y;
+    if (clean) clean[i] += y;
   }
 }
 
-/* one voice's next n samples, added to out */
-static void voice_add(const synth *s, voice *v, float *out, int n, int so_far)
+/* Up to four voices' tones through their filters; while another type takes over, through both. */
+static void voices_filtered(const synth *s, voice *const v[], int many, float x[][MOST], int n, int so_far)
 {
+  const int off = s->type == SYNTH_FILTER1_TYPE_OFF, was_off = s->was == SYNTH_FILTER1_TYPE_OFF;
+  if (!s->turning && off) { for (int k = 0; k < many; k++) voice_tone(s, v[k], x[k], 0, n, so_far); return; }
+  float clean[FILT_LANES][MOST], old[FILT_LANES][MOST];
+  const float *in[FILT_LANES];
+  float *now[FILT_LANES], *was[FILT_LANES];
+  filt *f[2][FILT_LANES];
+  const filt_set *set[2][FILT_LANES];
+  osc_line g[FILT_LANES];
+  for (int k = 0; k < many; k++) {
+    voice_tone(s, v[k], !s->turning ? 0 : off ? x[k] : was_off ? old[k] : 0, clean[k], n, so_far);
+    in[k] = clean[k]; now[k] = x[k]; was[k] = old[k];
+    for (int i = 0; i < 2; i++) { f[i][k] = &v[k]->f[i]; set[i][k] = s->busy & FILT_ROUTED ? &v[k]->fs[i] : &s->f[i]; }
+    g[k] = (osc_line){ v[k]->g, v[k]->dg };
+  }
+  if (!off) filt_run(f[0], many, s->type, in, now, n, so_far, g, set[0], s->k_still);
+  if (!s->turning) return;
+  if (!was_off) filt_run(f[1], many, s->was, in, was, n, so_far, g, set[1], s->k_still);
+  const int whole = TURN * SYNTH_GRID * s->over, gone = whole - s->turning * SYNTH_GRID * s->over + so_far + 1;
+  for (int k = 0; k < many; k++) for (int i = 0; i < n; i++) x[k][i] = old[k][i] + (x[k][i] - old[k][i]) * ((float)(gone + i) / (float)whole);
+}
+
+/* one voice's next n samples, x, under its envelope: added to mix, whose second half is for the right side when routes
+   move a voice's own level or pan */
+static void voice_add(const synth *s, voice *v, const float *x, float mix[2][MOST], int n, int so_far)
+{
+  const int wide = (s->busy & SIDE_ROUTED) != 0;
+  const double per = 1.0 / s->over;
   const double ka = s->k_attack, kd = s->k_decay, kr = s->k_release, sustain = s->sustain;
-  float x[MOST];
-  voice_tone(s, v, x, n, so_far);
   for (int i = 0; i < n; i++) {
     if (v->stage == E_ATTACK) {
       v->y += (AIM - v->y) * ka;
@@ -292,17 +684,18 @@ static void voice_add(const synth *s, voice *v, float *out, int n, int so_far)
       v->fade -= s->fade_step;
       if (v->fade <= 0) { v->state = V_NONE; return; }
     }
-    out[i] += x[i] * (float)v->y * v->level * v->fade;
+    const float y = x[i] * (float)v->y * v->level * v->fade;
+    if (!wide) { mix[0][i] += y; continue; }
+    for (int c = 0; c < 2; c++) mix[c][i] += y * (float)(v->side[c].now + v->side[c].d * per * (so_far + i + 1));
   }
 }
 
 /* ---- fingers and controllers --------------------------------------------------------------------------------------- */
 void synth_bend(synth *s, int ch, float v) { obey(s); if (ch >= 0 && ch < 16) s->ch[ch].bend = unit(v, -1); }
-/* (the press and the slide are kept as MPE asks; they move something once there is a modulation matrix) */
 void synth_press(synth *s, int ch, float v) { obey(s); if (ch >= 0 && ch < 16) s->ch[ch].press = unit(v, 0); }
 void synth_slide(synth *s, int ch, float v) { obey(s); if (ch >= 0 && ch < 16) s->ch[ch].slide = unit(v, 0); }
 
-static void clear_channel(channel *c) { *c = (channel){ .slide = 0.5f, .rpn_msb = 127, .rpn_lsb = 127 }; }
+static void clear_channel(channel *c) { *c = (channel){ .slide = 64 / 127.0f, .rpn_msb = 127, .rpn_lsb = 127 }; }
 
 static void set_pedal(synth *s, int ch, int down)
 {
@@ -340,6 +733,7 @@ void synth_control(synth *s, int ch, int cc, int v)
   obey(s);
   const int zone = !s->fingers || ch == 0;        /* (MPE: the pedal and "all sound off" on a finger's channel are nobody's) */
   switch (cc) {
+  case 1: if (zone) s->ch[ch].wheel = (float)v * (1 / 127.0f); break;
   case 6: rpn(s, ch, v); break;
   case 64: if (zone) set_pedal(s, ch, v >= 64); break;
   case 74: synth_slide(s, ch, (float)v * (1 / 127.0f)); break;
@@ -392,6 +786,8 @@ static void silence(synth *s)
   s->clock = 0;
   s->at = 0;
   s->born = 0;
+  s->clocks[0] = s->clocks[1] = 0;
+  s->wheel = 0;
   for (int i = 0; i < 16; i++) clear_channel(&s->ch[i]);
 }
 
@@ -412,15 +808,48 @@ static void goals(const synth *s, double to[GLIDES])
   to[G_NOISE] = gain_of(s, I_NOISE_LEVEL);
   to[G_WIDTH1] = s->p[I_OSC1_WIDTH] * 0.01;
   to[G_WIDTH2] = s->p[I_OSC2_WIDTH] * 0.01;
+  to[G_CUTOFF] = sm_log2(s->p[I_FILTER1_CUTOFF]);
+  to[G_RESONANCE] = s->p[I_FILTER1_RESONANCE] * 0.01;
+  to[G_DRIVE] = s->p[I_FILTER1_DRIVE] * (3.32192809488736 / 20);
+  to[G_KEYS] = s->p[I_FILTER1_KEYS] * 0.01;
+  to[G_PHASE1] = s->p[I_LFO1_PHASE] * 0.01;
+  to[G_PHASE2] = s->p[I_LFO2_PHASE] * 0.01;
+  for (int k = 0; k < 4; k++) to[G_MACRO1 + k] = s->p[I_MACRO_M1 + k] * 0.01;
+}
+
+/* what the voices' filters share, from here to the end of this SYNTH_GRID */
+static void share(synth *s)
+{
+  s->f[0] = set_of(s, s->type, &s->g[G_RESONANCE], &s->g[G_DRIVE], 0);
+  s->f[1] = set_of(s, s->was, &s->g[G_RESONANCE], &s->g[G_DRIVE], 0);
 }
 
 /* A voice struck this moment has made no sound yet: while none has, nobody hears a level jump, and they all do, so that
-   a note never opens at a volume that was set before it. */
+   a note never opens at a volume that was set before it. The routes too stand as they are asked for. */
 static void settle(synth *s)
 {
   double to[GLIDES];
   goals(s, to);
   for (int i = 0; i < GLIDES; i++) s->g[i] = (glide){ to[i], 0 };
+  places_on(s, 1);
+  set_clocks(s);
+  const int other = s->turned || s->type != (int)s->p[I_FILTER1_TYPE];
+  s->type = (int)s->p[I_FILTER1_TYPE];
+  s->turning = s->turned = 0;
+  share(s);
+  for (int i = 0; i < VOICES; i++) {
+    voice *v = &s->v[i];
+    if (v->state == V_NONE) continue;
+    if (v->fresh) { begin(s, v); continue; }
+    readings x;
+    if (s->busy) sources(s, v, x);
+    sums(s, x, v->sum);
+    v->g = cutoff_of(s, v, turns_of(s, v));
+    v->dg = 0;
+    draw(s, v, 0, 1);
+    draw_filter(s, v, 0);
+    if (other) v->f[0] = rested(s, v, v->dice);
+  }
 }
 
 static int heard(const synth *s)
@@ -434,16 +863,6 @@ static void look(synth *s)
 {
   take(s);
   if (s->ramping) run_ramps(s);
-  int any = 0;
-  for (int i = 0; i < VOICES; i++) {
-    voice *v = &s->v[i];
-    if (v->state == V_NONE) continue;
-    any = 1;
-    if (v->state != V_LEFT) { tune(s, v, 0); continue; }
-    for (int k = 0; k < OSCS; k++) v->o[k].dstep = 0;                /* (one fading out keeps its pitch) */
-    v->dsine[OSC1] = v->dsine[OSC2] = 0;
-  }
-  if (!any && s->ringing && down_quiet(&s->down[0]) && down_quiet(&s->down[1])) { s->down[0] = s->down[1] = (down){ 0 }; s->ringing = 0; }
   double to[GLIDES];
   goals(s, to);
   for (int i = 0; i < GLIDES; i++) {
@@ -451,13 +870,45 @@ static void look(synth *s)
     if (way < 1e-6 && way > -1e-6) s->g[i] = (glide){ to[i], 0 };
     else s->g[i].d = way * s->k_glide / SYNTH_GRID;
   }
+  s->was_busy = s->busy;
+  places_on(s, 0);
+  s->wheel = nearer(s->wheel, s->ch[0].wheel, s->k_glide);
+  set_clocks(s);
+  /* another type of filter: every voice begins it from rest while the one before it fades (a third waits its turn) */
+  if (!s->turning && s->type != (int)s->p[I_FILTER1_TYPE]) {
+    s->was = s->type;
+    s->type = (int)s->p[I_FILTER1_TYPE];
+    s->turning = TURN;
+    s->turned = 1;
+  }
+  share(s);
+  int any = 0;
+  for (int i = 0; i < VOICES; i++) any |= s->v[i].state != V_NONE;
+  if (!any && s->ringing && down_quiet(&s->down[0]) && down_quiet(&s->down[1])) { s->down[0] = s->down[1] = (down){ 0 }; s->ringing = 0; }
+}
+
+/* the voices' lines: every voice's when a SYNTH_GRID begins, and at any time that of one struck this moment */
+static void lay_all(synth *s)
+{
+  for (int i = 0; i < VOICES; i++) if (s->v[i].state != V_NONE && (!s->at || s->v[i].fresh)) lay(s, &s->v[i]);
+  for (int i = 0; s->turned && i < VOICES; i++) { s->v[i].f[1] = s->v[i].f[0]; s->v[i].f[0] = rested(s, &s->v[i], s->v[i].f[1].dice); }
+  s->turned = 0;
 }
 
 /* a SYNTH_GRID is over: everything that moves in lines stands at the end of them */
 static void arrive(synth *s)
 {
   for (int i = 0; i < GLIDES; i++) s->g[i].now += s->g[i].d * SYNTH_GRID;
-  for (int i = 0; i < VOICES; i++) for (int k = 0; k < 2; k++) s->v[i].sine[k] += s->v[i].dsine[k] * (SYNTH_GRID * s->over);
+  for (int i = 0; i < VOICES; i++) {
+    voice *v = &s->v[i];
+    for (int k = 0; k < 2; k++) v->sine[k] += v->dsine[k] * (SYNTH_GRID * s->over);
+    v->g += v->dg * (SYNTH_GRID * s->over);
+    if (!s->busy) continue;
+    for (int t = 1; t < SYNTH_TARGETS; t++) v->m[t].now += v->m[t].d * SYNTH_GRID;
+    for (int c = 0; c < 2; c++) v->side[c].now += v->side[c].d * SYNTH_GRID;
+  }
+  for (int k = 0; k < 2; k++) s->clocks[k] += s->pace[k] * SYNTH_GRID;
+  if (s->turning) s->turning--;
 }
 
 void synth_render(synth *s, float *left, float *right, int32_t frames)
@@ -470,14 +921,19 @@ void synth_render(synth *s, float *left, float *right, int32_t frames)
   while (frames > 0) {
     if (!s->at) look(s);
     if (!heard(s)) settle(s);
+    lay_all(s);
     const int n = frames < SYNTH_GRID - s->at ? frames : SYNTH_GRID - s->at;
     const int m = n * s->over, so_far = s->at * s->over;
-    float mix[MOST] = { 0 };
+    float mix[2][MOST] = { { 0 } };
     sounding = 0;
-    for (int i = 0; i < VOICES; i++) {
-      if (s->v[i].state == V_NONE) continue;
-      voice_add(s, &s->v[i], mix, m, so_far);
-      sounding += s->v[i].state != V_NONE;
+    for (int i = 0; i < VOICES;) {
+      voice *v[FILT_LANES];
+      float x[FILT_LANES][MOST];
+      int many = 0;
+      for (; i < VOICES && many < FILT_LANES; i++) if (s->v[i].state != V_NONE) v[many++] = &s->v[i];
+      if (!many) break;
+      voices_filtered(s, v, many, x, m, so_far);
+      for (int k = 0; k < many; k++) { voice_add(s, v[k], x[k], mix, m, so_far); sounding += v[k]->state != V_NONE; }
       s->ringing = 1;
     }
     /* (the master stands before the way down: what still rings there keeps the volume it was played at) */
@@ -485,7 +941,7 @@ void synth_render(synth *s, float *left, float *right, int32_t frames)
       float *out = c ? right : left, x[MOST];
       if (!s->ringing) { memset(out, 0, (size_t)n * sizeof *out); continue; }
       const osc_line g = { s->g[G_LEFT + c].now, s->g[G_LEFT + c].d / s->over };
-      for (int i = 0; i < m; i++) x[i] = mix[i] * (float)(g.from + g.d * (so_far + i + 1));
+      for (int i = 0; i < m; i++) x[i] = mix[s->busy & SIDE_ROUTED ? c : 0][i] * (float)(g.from + g.d * (so_far + i + 1));
       if (s->over == 1) memcpy(out, x, (size_t)n * sizeof *out);
       else for (int i = 0; i < n; i++) out[i] = down_run(&s->down[c], x[2 * i], x[2 * i + 1]);
       for (int i = 0; i < n; i++) { const float high = out[i] < 0 ? -out[i] : out[i]; if (high > peak) peak = high; }
@@ -515,6 +971,7 @@ int synth_set_rate(synth *s, double rate)
   s->over = rate < OVER_BELOW ? OVER : 1;
   s->vrate = rate * s->over;
   s->fade_step = (float)(1 / (FADE_S * s->vrate));
+  s->k_still = 1 - sm_exp2(-1.44269504088896 * 2 * 3.14159265358979 * FILT_CUT_HZ / s->vrate);
   s->k_glide = 1 - sm_exp2(-1.44269504088896 * SYNTH_GRID / (SMOOTH_S * rate));
   silence(s);
   take(s);
@@ -529,6 +986,15 @@ synth *synth_new(double rate)
   synth *s = calloc(1, sizeof *s);
   if (!s) return 0;
   for (int i = 0; i < SYNTH_PARAMS; i++) put(s, i, TABLE[i].start);
+  for (int i = 0; i < SYNTH_TARGETS; i++) {
+    const synth_target *t = &TARGETS[i];
+    s->scale[i] = !strcmp(t->unit, "%") ? 0.01 : !strcmp(t->unit, "dB") ? 3.32192809488736 / 20 : 1;
+    const double k = strcmp(t->unit, "oct") ? s->scale[i] : 1;
+    s->low[i] = t->low * k;
+    s->high[i] = t->high * k;
+  }
+  const synth_route none = { .from_sides = 1, .by_sides = 1 };
+  for (int i = 0; i < SYNTH_ROUTES; i++) atomic_store(&s->route[i], wired(none));
   s->fingers = 15;
   if (synth_set_rate(s, rate)) return s;
   free(s);

@@ -172,11 +172,12 @@ static void times(void)
 }
 
 /* what a script can hold: enough for every kind of thing that can happen to a synth between two frames */
-typedef struct { int at, kind, a, b, c; float v; } happening;
+typedef struct { int at, kind, a, b, c; float v; synth_route r; } happening;
 static void happen(synth *s, const happening *h)
 {
   if (h->kind == 0) synth_midi(s, h->a, h->b, h->c);
   else if (h->kind == 1) synth_ramp(s, (uint32_t)h->a, h->v, h->b);
+  else if (h->kind == 3) synth_route_set(s, h->a, h->r);
   else synth_set(s, (uint32_t)h->a, h->v);
 }
 static unsigned dice;
@@ -185,8 +186,12 @@ static int by_time(const void *a, const void *b) { return ((const happening *)a)
 static int make_up(happening *h, int n, int frames)
 {
   for (int i = 0; i < n; i++) {
-    h[i] = (happening){ .at = (int)roll((unsigned)frames), .kind = roll(8) ? 0 : 1 + (int)roll(2) };
-    if (h[i].kind) {
+    h[i] = (happening){ .at = (int)roll((unsigned)frames), .kind = roll(8) ? 0 : 1 + (int)roll(3) };
+    if (h[i].kind == 3) {
+      const int to = (int)roll(SYNTH_TARGETS);
+      h[i].a = (int)roll(SYNTH_ROUTES);
+      h[i].r = (synth_route){ (int)roll(SYNTH_SOURCES), roll(3) ? 0 : (int)roll(SYNTH_SOURCES), to, 1 + (int)roll(2), 1 + (int)roll(2), synth_depth_turn(to, (float)roll(2001) / 1000 - 1) };
+    } else if (h[i].kind) {
       const int p = (int)roll(SYNTH_PARAMS);
       h[i].a = (int)ID(p); h[i].b = (int)roll(5000); h[i].v = synth_param_turn(p, (float)roll(1001) / 1000);
     } else {
@@ -531,12 +536,19 @@ static void stealing(void)
   synth_free(s);
 }
 
-/* a short piece that gives every parameter something to do: both oscillators in shapes that have a width */
+/* a short piece that gives every parameter something to do: both oscillators in shapes that have a width, the filter on,
+   a route from everything that only routes make heard */
 static uint64_t piece_with(int i, float v)
 {
   synth *s = fresh();
+  static const synth_route ROUTES[] = {
+    { SYNTH_FROM_ENV2, 0, SYNTH_TO_FILTER1_CUTOFF, 1, 1, 2 }, { SYNTH_FROM_LFO1, 0, SYNTH_TO_VOICE_PITCH, 2, 1, 0.3f }, { SYNTH_FROM_LFO2, 0, SYNTH_TO_OSC1_WIDTH, 2, 1, 20 },
+    { SYNTH_FROM_MACRO1, 0, SYNTH_TO_VOICE_PAN, 1, 1, 60 }, { SYNTH_FROM_MACRO2, 0, SYNTH_TO_FILTER1_DRIVE, 1, 1, 12 }, { SYNTH_FROM_MACRO3, 0, SYNTH_TO_SUB_LEVEL, 1, 1, 50 },
+    { SYNTH_FROM_LFO2, SYNTH_FROM_MACRO4, SYNTH_TO_VOICE_LEVEL, 2, 1, 50 } };
+  for (int k = 0; k < (int)(sizeof ROUTES / sizeof *ROUTES); k++) synth_route_set(s, 4 * k, ROUTES[k]);
   synth_set(s, SYNTH_OSC1_SHAPE, SYNTH_OSC1_SHAPE_PULSE); synth_set(s, SYNTH_OSC1_WIDTH, 40);
   synth_set(s, SYNTH_OSC2_SHAPE, SYNTH_OSC2_SHAPE_TRIANGLE); synth_set(s, SYNTH_OSC2_LEVEL, -6); synth_set(s, SYNTH_OSC2_WIDTH, 30);
+  synth_set(s, SYNTH_FILTER1_TYPE, SYNTH_FILTER1_TYPE_LOW_24); synth_set(s, SYNTH_FILTER1_RESONANCE, 30);
   if (i >= 0) synth_set(s, ID(i), v);
   synth_midi(s, 0xE1, 0, 0x44); synth_midi(s, 0xE0, 0, 0x48);
   for (int k = 0; k < 4; k++) { synth_midi(s, 0x91 + k, 60 + 4 * k, 50 + 9 * k); synth_render(s, L + k * 2400, R + k * 2400, 2400); }
@@ -551,9 +563,9 @@ static void heard(void)
   const uint64_t as_it_starts = piece_with(-1, 0);
   for (int i = 0; i < SYNTH_PARAMS; i++) {
     const synth_param *p = synth_param_at(i);
-    const float to[2] = { p->min, p->max };
+    const float to[3] = { p->min, p->max, synth_param_turn(i, 0.5f) };      /* (a phase of 100 % is one of 0 %) */
     int differs = 0;
-    for (int k = 0; k < 2; k++) differs |= piece_with(i, to[k]) != as_it_starts;
+    for (int k = 0; k < 3; k++) differs |= piece_with(i, to[k]) != as_it_starts;
     if (!differs) { all = 0; printf("     %s changes nothing\n", p->key); }
     if (p->kind == SYNTH_KIND_ENUM) for (int a = 0; a < p->choices; a++) for (int b = a + 1; b < p->choices; b++)
       if (piece_with(i, (float)a) == piece_with(i, (float)b)) { all = 0; printf("     %s: %s and %s are one\n", p->key, p->choice[a], p->choice[b]); }
@@ -590,7 +602,7 @@ static void heard(void)
 }
 
 /* ---- the script that every build must play alike --------------------------------------------------------------------
-   Lines: "p ID VALUE" sets a parameter; "m OFFSET STATUS D1 D2" (hex) and "a OFFSET ID VALUE FRAMES" (automation) happen
+   Lines: "p ID VALUE" sets a parameter; "w PLACE FROM SIDES BY SIDES TO DEPTH" a route, by its keys, "-" being none; "m OFFSET STATUS D1 D2" (hex) and "a OFFSET ID VALUE FRAMES" (automation) happen
    in the next render; "r FRAMES" renders; "h HASH" is what everything so far must have come to. The Audio Unit plays the
    same script (apple/Synth/KitTests). */
 static int golden(const char *path, int renew)
@@ -604,10 +616,16 @@ static int golden(const char *path, int renew)
   uint64_t sum = HASH0;
   while (fgets(line, sizeof line, f)) {
     unsigned a, b, c, d; float v; unsigned long long want;
+    char from[24], by[24], to[40];
     if (line[0] == 'p' && sscanf(line, "p %u %f", &a, &v) == 2) synth_set(s, a, v);
+    else if (line[0] == 'w' && sscanf(line, "w %u %23s %u %23s %u %39s %f", &a, from, &b, by, &c, to, &v) == 7) {
+      const synth_route w = { synth_source_find(from), synth_source_find(by), synth_target_find(to), (int)b, (int)c, v };
+      if ((!w.from && *from != '-') || (!w.by && *by != '-') || (!w.to && *to != '-')) { wrong++; printf("     nobody's name: %s", line); }
+      synth_route_set(s, (int)a, w);
+    }
     else if ((line[0] == 'm' || line[0] == 'a') && n && sscanf(line + 1, "%u", &a) == 1 && (int)a < h[n - 1].at) { wrong++; printf("     out of its time (a host sorts them): %s", line); }
-    else if (line[0] == 'm' && n < 64 && sscanf(line, "m %u %x %x %x", &a, &b, &c, &d) == 4) h[n++] = (happening){ (int)a, 0, (int)b, (int)c, (int)d, 0 };
-    else if (line[0] == 'a' && n < 64 && sscanf(line, "a %u %u %f %u", &a, &b, &v, &c) == 4) h[n++] = (happening){ (int)a, 1, (int)b, (int)c, 0, v };
+    else if (line[0] == 'm' && n < 64 && sscanf(line, "m %u %x %x %x", &a, &b, &c, &d) == 4) h[n++] = (happening){ .at = (int)a, .a = (int)b, .b = (int)c, .c = (int)d };
+    else if (line[0] == 'a' && n < 64 && sscanf(line, "a %u %u %f %u", &a, &b, &v, &c) == 4) h[n++] = (happening){ .at = (int)a, .kind = 1, .a = (int)b, .b = (int)c, .v = v };
     else if (line[0] == 'r' && sscanf(line, "r %u", &a) == 1) {
       int at = 0;
       for (int i = 0; i <= n; i++) {
@@ -645,13 +663,16 @@ static void *turns(void *p)
    thread meets half laid ones, then a wait for the audio thread to say what it holds. (A thread that lays patches
    without ever pausing can keep the audio thread on the patch before for as long as it does so. No caller does that.) */
 static _Atomic int asked, told;               /* runs laid (an odd one ends on the top) and runs answered for */
+#define LAST_ROUTE (synth_route){ SYNTH_SOURCES - 1, SYNTH_SOURCES - 1, SYNTH_TARGETS - 1, 2, 2, 3 }
 static void *patches(void *p)
 {
   synth *s = p;
   float low[SYNTH_PARAMS], high[SYNTH_PARAMS];
+  synth_route none[SYNTH_ROUTES], full[SYNTH_ROUTES];
+  for (int i = 0; i < SYNTH_ROUTES; i++) { none[i] = (synth_route){ .from_sides = 1, .by_sides = 1 }; full[i] = LAST_ROUTE; }
   for (int i = 0; i < SYNTH_PARAMS; i++) { low[i] = synth_param_at(i)->min; high[i] = synth_param_at(i)->max; }
   for (int run = 1; !atomic_load(&stop); run++) {
-    for (int k = 2 * (run % 12); k >= 0; k--) synth_set_all(s, (run + k) & 1 ? high : low);
+    for (int k = 2 * (run % 12); k >= 0; k--) { const int up = (run + k) & 1; synth_set_patch(s, up ? high : low, up ? full : none); }
     atomic_store(&asked, run);
     while (atomic_load(&told) != run && !atomic_load(&stop)) sched_yield();
   }
@@ -680,8 +701,10 @@ static int threads(double secs)
       /* (this is the audio thread: what it holds, but for the volume, which the other thread turns, is one patch) */
       int lows = 0, highs = 0;
       for (int i = 0; i < SYNTH_PARAMS; i++) if (i != I_MASTER_VOLUME) { lows += s->p[i] == synth_param_at(i)->min; highs += s->p[i] == synth_param_at(i)->max; }
+      int none = 0, full = 0;
+      for (int i = 0; i < SYNTH_ROUTES; i++) { none += !(uint32_t)s->wish[i]; full += (s->wish[i] & 255) == SYNTH_SOURCES - 1 && s->wish[i] >> 32; }
       looks++;
-      if (lows != SYNTH_PARAMS - 1 && highs != SYNTH_PARAMS - 1) torn++;
+      if ((lows != SYNTH_PARAMS - 1 || none != SYNTH_ROUTES) && (highs != SYNTH_PARAMS - 1 || full != SYNTH_ROUTES)) torn++;
       /* (SYNTH_GRID frames after a run is over, its last patch is what is held) */
       if (run != atomic_load(&told) && (since += n) >= SYNTH_GRID) { since = 0; late += (run & 1 ? highs : lows) != SYNTH_PARAMS - 1; atomic_store(&told, run); }
     }

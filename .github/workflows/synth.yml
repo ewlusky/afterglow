@@ -1,6 +1,7 @@
 # The synth (apple/Core/synth and apple/Synth): its tests, on their own, apart from AFTERGLOW and ATELIER (apple.yml).
 #   core   Linux: the bench, the script played to the last bit, the parameters' list and what is made from it, under
-#          AddressSanitizer and ThreadSanitizer too, and built for arm64 and run in qemu
+#          AddressSanitizer and ThreadSanitizer too, and built for arm64 and run in qemu; and the Swift that needs nothing
+#          of Apple's (a patch, its routes), with the runner's own swiftc
 #   mac    a Mac with Xcode, only once core has passed: the bench with Apple's compiler; in an iPhone simulator the Audio
 #          Unit against the same script, a host's project saved and opened, the plug-in found and run by iOS in a process
 #          of its own; the app with its plug-in inside, built for a real device, unsigned
@@ -45,6 +46,8 @@ jobs:
         run: SYNTH_THREAD_SECS=10 sh apple/Core/synth/test/run.sh tsan
       - name: Built for arm64 and run in qemu
         run: sh apple/Core/synth/test/run.sh arm64
+      - name: The Swift that needs nothing of Apple's (a patch, its routes)
+        run: SYNTH_NEED_SWIFT=1 sh apple/Synth/KitTests/linux.sh
 
   mac:
     needs: core

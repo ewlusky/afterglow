@@ -1,10 +1,10 @@
-// AFTERGLOW for the iPhone – the grid's shapes, drawn by the GPU: rounded pads, soft light, rings.
+// The look of both apps – its shapes, drawn by the GPU: rounded tiles, dots, soft light, rings.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// Everything on the grid is one of three shapes, each a quad of its own (instanced): a rounded rectangle filled, a
-// disc whose light falls off to nothing at its rim (a finger's trail), and a ring (a finger). Each is cut out of its
-// quad by its distance from the shape's edge, a pixel soft, so edges stay smooth at any size and on any screen.
-// Colours are straight alpha in; what comes out is premultiplied (the pipeline blends one, one minus source alpha).
+// Everything that moves is one of four shapes, each a quad of its own (instanced): a rounded rectangle filled, light that
+// falls off to nothing at its rim, a ring, and a dot. Each is cut out of its quad by its distance from the shape's edge, a
+// pixel soft, so edges stay smooth at any size and on any screen. Colours are straight alpha in; what comes out is
+// premultiplied (the pipeline blends one, one minus source alpha). Shapes.swift makes them.
 
 #include <metal_stdlib>
 using namespace metal;
@@ -14,7 +14,7 @@ struct Shape {
   float2 extent;      // half its width and height, points
   float4 colour;
   float radius;       // a rectangle's corners, points
-  float kind;         // 0 rounded rectangle, 1 soft disc, 2 ring
+  float kind;         // 0 rounded rectangle, 1 light, 2 ring, 3 dot
   float line;         // a ring's width, points
   float spare;
 };
@@ -38,7 +38,7 @@ struct Out {
 
 constant float2 corner[4] = { float2(-1.0, -1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0, 1.0) };
 
-vertex Out grid_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+vertex Out light_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
                        constant Shape *shapes [[buffer(0)]], constant Frame &frame [[buffer(1)]]) {
   const Shape s = shapes[iid];
   const float pixel = 1.0 / frame.scale;
@@ -57,7 +57,7 @@ vertex Out grid_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
   return o;
 }
 
-fragment float4 grid_fragment(Out in [[stage_in]]) {
+fragment float4 light_fragment(Out in [[stage_in]]) {
   float a;
   if (in.kind < 0.5) {
     const float r = min(in.radius, min(in.extent.x, in.extent.y));
@@ -66,6 +66,9 @@ fragment float4 grid_fragment(Out in [[stage_in]]) {
     a = clamp(0.5 - d / in.pixel, 0.0, 1.0);
   } else if (in.kind < 1.5) {
     a = clamp(1.0 - length(in.local) / max(in.extent.x, in.pixel), 0.0, 1.0);
+    a *= a;                                          // (it fades out without an edge the eye finds)
+  } else if (in.kind > 2.5) {
+    a = clamp(0.5 - (length(in.local) - in.extent.x) / in.pixel, 0.0, 1.0);
   } else {
     const float d = abs(length(in.local) - (in.extent.x - in.line * 0.5)) - in.line * 0.5;
     a = clamp(0.5 - d / in.pixel, 0.0, 1.0);

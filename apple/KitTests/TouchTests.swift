@@ -72,4 +72,18 @@ final class TouchTests: XCTestCase {
     XCTAssertEqual(menu.sorted(), Array(0 ..< 19))
     XCTAssertEqual(menu.last, 9, "CHROMATIC, whose number songs already keep")
   }
+
+  /// A sound's picture through the framework (what it shows is judged in C: Core/test/pictest.c).
+  func testASoundHasItsPicture() throws {
+    let engine = try XCTUnwrap(GlowEngine()), knobs: [Float] = [0.5, 0.5, 0.5]
+    let plain = glow_hand(strike: 90, press: 50, slide: 64, glide: 0, lift: 64), hard = glow_hand(strike: 127, press: 50, slide: 64, glide: 0, lift: 64)
+    let a = try XCTUnwrap(engine.picture(of: 0, knobs: knobs, hand: plain)), b = try XCTUnwrap(engine.picture(of: 0, knobs: knobs, hand: hard))
+    XCTAssertEqual(a.count, GlowEngine.pictureLength)
+    XCTAssertGreaterThan(b.max() ?? 0, a.max() ?? 0, "struck harder it is louder")
+    let ink = GlowEngine.ink(a, against: a)
+    XCTAssertEqual(ink.max() ?? 0, 1, accuracy: 0.05)
+    let room = try XCTUnwrap(engine.picture(of: 0, knobs: knobs, hand: plain, through: glow_touch_fx(kind: 13, x: 0.8, y: 0.8, z: 0.8)))
+    XCTAssertNotEqual(room, a, "an effect changes it")
+    XCTAssertNil(engine.picture(of: 0, knobs: [], hand: plain))
+  }
 }

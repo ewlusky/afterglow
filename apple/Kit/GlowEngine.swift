@@ -41,6 +41,11 @@ public final class GlowEngine {
 
   deinit { glow_close(raw) }
 
+  /// The build has one engine more than an app plays. Whoever borrows it for a moment, on any thread, holds this lock as
+  /// long as the engine is open: a pack's synth voice is played on it, unheard, for its level (GlowLibrary.prepare),
+  /// and the screens measure a sound's picture on it.
+  public static let spare = NSLock()
+
   /// The engine at another sample rate, where it is: its settings and its loops start again, the sounds in its slots
   /// stay. Only while nothing renders and no other thread sends to it (an Audio Unit before its render resources are
   /// allocated). False for a rate that is none: the engine is as it was.
@@ -180,6 +185,13 @@ public final class GlowEngine {
     return got != 0 ? picture : nil
   }
 
+  /// The steps the three layers of a track's arp are at, by the newest picture that was asked for (`snapshot`); empty: it
+  /// does not play.
+  public func arpSteps(track t: Int) -> [Int] {
+    guard t >= 0, t < 4, Int(picture[12]) >> t & 1 != 0 else { return [] }
+    return (0..<3).map { Int(picture[16 + (t * 3 + $0) * 8 + 6]) }
+  }
+
   public var stats: glow_stats {
     var s = glow_stats()
     glow_stats_read(raw, &s)
@@ -224,6 +236,8 @@ public final class GlowEngine {
   public var soundCount: Int { Int(names.g_sound_count()) }
   public func soundName(_ sound: Int) -> String { text(names.g_sound_name(Int32(sound))) }
   public func soundIsKit(_ sound: Int) -> Bool { names.g_sound_is_kit(Int32(sound)) != 0 }
+  /// It plays one note at a time: a chord comes out of it only through the arp.
+  public func soundIsMono(_ sound: Int) -> Bool { names.g_sound_mono(Int32(sound)) != 0 }
   /// A sound's two colours (i: 0 or 1), 0xRRGGBB.
   public func soundColour(_ sound: Int, _ i: Int) -> UInt32 { UInt32(names.g_sound_col(Int32(sound), Int32(i))) & 0xFF_FFFF }
   /// The side of the grid of the track on view: 5 for a melodic sound, 4 for a kit.

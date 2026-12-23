@@ -5,8 +5,8 @@ inside an Audio Unit inside an app, checked against the web engine to the last b
 keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments, and a reader of a person's
 own sound packs, checked against the web apps' reader on made-up packs and on one person's twenty real ones: a zip in
 the app's folder is a pack, and any of its sounds goes onto a track, also a pack's synth sounds that have no samples
-(read as voices of the engine's own). AFTERGLOW's own screens are in: the grid, the tracks and their loops, the
-transport, NOISE's switches, the mixer and the sounds. Nothing here has run on a real iPhone or iPad yet; the two
+(read as voices of the engine's own). AFTERGLOW's own screens are in: the pads, the loops, an instrument's
+chords and its arp, the effects, the sounds, what a touch does to one, and the song. Nothing here has run on a real iPhone or iPad yet; the two
 instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
 
 ATELIER has its first screen of its own, the stage: a keyboard with a pad on either side, each an instrument of its own
@@ -19,7 +19,7 @@ in through one port and so play one track (`glow_source_channels` is there for g
 
 How long a note waits is counted in the core (`glow_waits`): from the time Core MIDI stamped on a note to the time the
 frames it first sounds in are due out, for a cable's notes apart from Bluetooth's (`GlowMIDI` tells them apart by the
-driver Core MIDI names). ATELIER's sheet shows the median, the worst and how many waited longer than 5 ms, with the
+driver Core MIDI names). ATELIER's Instruments panel shows the median, the worst and how many waited longer than 5 ms, with the
 output latency iOS reports added. The counting is tested; what the numbers are on a real iPad nobody has read yet.
 
 | Folder | What |
@@ -32,17 +32,17 @@ output latency iOS reports added. The counting is tested; what the numbers are o
 | `Core/synth/`, `Synth/` | **ATELIER Synth**, a synthesizer of its own beside the two apps, with a plug-in for other hosts. It shares no code with them, has its own workflow (`synth.yml`) and is not sent to TestFlight yet. [Its own README](Synth/README.md). |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowSources` (the instruments behind a port, as the screens are told of them), `GlowStage` (three seats: who sits where and plays which track, remembered by the instrument's serial; the mixer with a pan for each track, the sounds and the loops' buttons, one for each track or one for the whole stage that means whoever played last; each seat's surface on the screen as a touch layout; the engine's picture for a screen, with each loop's bar, each block's battery, and what a REC for one track did while another's loop was being laid), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
-| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. And the stage (`StageTests.swift`): who sits where, the mixer and the loops on an engine, one REC button for whoever played last, a touch layout on each seat with three fingers gliding at once, two pretend Lightpads and a LUMI each on a port of its own, and the three snapped together; it needs nothing of Apple's, so `sh apple/KitTests/linux.sh` runs it on Linux as well (with `TouchTests.swift`, which needs nothing of Apple's either), and `RoliTests.swift` puts the same three behind Core MIDI. |
-| `App/` | AFTERGLOW for the iPhone (and an iPad): the iPad page's AFTERGLOW (`ipad/afterglow/`) as a native app. `Model.swift` holds the state and talks to the engine; `PlayScreen.swift` the screen (upright: the sound, the four tracks with their loop squares, the transport, the grid, NOISE's switches; wider than tall: the song beside the grid); `GridSurface.swift` and `Grid.metal` the grid, drawn with Metal at the display's rate, read as MPE as the page reads a touch (`ipad/core/surface.js`); `Tracks.swift`, `MixView.swift`, `SoundBrowser.swift` (built-in sounds and a person's own packs), `InstrumentsView.swift` (MIDI sources, what each one's lights show, what the hardware reports); `Snap.swift` reads the engine's picture of what plays; `Song.swift` is what is kept between launches. CI takes pictures of the screens in the simulator (`apple.yml`, into its log). |
-| `Atelier/` | ATELIER for the iPad. `StageView.swift` is the stage: LEFT PAD, KEYS and RIGHT PAD side by side, each with who sits there (and a menu to move it), its sound, a grid that plays it and lights for whoever plays it, its level and mute, and its loop (REC, also on that pad's side button); below them the extra track for instruments without a seat, the loops' clock, and SWAP PADS. `LibraryView.swift` is the sheet behind it (the proof screen that was): a person's own packs, the MIDI sources, what the device reports. `AtelierApp.swift` holds what they show. |
+| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. And the stage (`StageTests.swift`): who sits where, the mixer and the loops on an engine, one REC button for whoever played last, a touch layout on each seat with three fingers gliding at once, two pretend Lightpads and a LUMI each on a port of its own, and the three snapped together; it needs nothing of Apple's, so `sh apple/KitTests/linux.sh` runs it on Linux as well (with `TouchTests.swift`, `LookTests.swift` for what both apps draw and say, and `DeskTests.swift` for ATELIER's screens without a screen: that everything fits in every window, that a layout plays the notes it shows, that settings stay), and `RoliTests.swift` puts the same three behind Core MIDI. |
+| `Look/` | The look of both apps, compiled into each: colours and type, the pictures of the sounds, the loops as rings and tiles, the pads' light, the wheel of chords, an arp's rings and an effect's field (`HandViews.swift`), and how an instrument's chords, arp and effects are read and set (`PlayerDials.swift`). What is drawn is worked out in plain Swift as a list of shapes (`Shapes.swift`; tested by `KitTests/LookTests.swift`, on Linux too) and drawn by one shader (`Light.metal`). A sound's picture is measured from the sound itself (`Core/glow_picture.c`) on a spare engine nobody hears. The letters are Instrument Sans (`Fonts/OFL.txt`), to which `tools/accidentals.py` adds a flat and a sharp of our own: it has none. Both apps' icons are drawn by `tools/icons.py`. |
+| `App/` | AFTERGLOW for the iPhone (and an iPad). `Model.swift` holds the state and talks to the engine; `Desk.swift` stands between it and what is lit, and `Guide.swift` has the one line that says what to do now. Its screens: `PlayScreen.swift` (the four instruments with their loops round them, the pads, Record near the thumb), and in the pads' place `HandsPage.swift` (an instrument's chords as a wheel, its arp as rings; both can be played), `EffectsPage.swift` (four effects on the whole mix, each a square to move a finger in) and `LoopsPage.swift` (twelve loops for each instrument, a row for each part of the song); `SoundsPage.swift` (every sound by its picture, and a person's own packs), `TouchPage.swift` (what a hand does to a sound, measured), `SongSheet.swift` and `InstrumentsView.swift`. `Extras.swift` keeps what the song does not: how chords and arps are played, and the effects. `Shots.swift` poses them for pictures (debug builds only). |
+| `Atelier/` | ATELIER for the iPad. `AtelierApp.swift` holds the model, `StageDesk.swift` stands between it and the screens (who stands in front, the settings, what is lit), and `StageGuide.swift` has the pages, where everything stands in a window of any size, and the one line that says what to do now. `StageFrame.swift` is what stays on every page: the pages' names, the key and the speed at the top; Undo, Keep that, Record, Play and Show me at the foot; the four players beside a page that is one player's. The pages: `StageView.swift` (four players on a floor, dragged to mix, held to mute; before them the pad, the keys and the pad of `Seats.swift`: what an instrument there plays, or a surface to play), `SoundPage.swift`, `ChordsPage.swift`, `EffectsPage.swift` and `LoopsPage.swift` (each player's twelve loops: the one it is at from end to end, all of them small beside it, and a number under each column that brings in a whole part of the song). Over them: `SoundsPanel.swift` (every sound by its picture, and a person's own packs) and `Panels.swift` (a pad's layouts, the key and the speed, the instruments and what the device reports). `Dials.swift` keeps every setting the stage does not (`Look/PlayerDials.swift`), `Layouts.swift` the touch layouts as shapes. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
 `.github/workflows/apple.yml` runs all of it on every push: the C tests on Linux and on a Mac, the app's tests in an
 iPhone simulator, and an unsigned build of both apps for a real device, checked for what App Store Connect refuses
-(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside). When it is asked to, it also
-photographs ATELIER's stage in an iPad simulator, into its log (`tools/shots.sh`): a push whose last commit has
-`[pictures]` in its message asks, and so does running the workflow by hand. Any other run leaves the Mac to the next
-one sooner.
+(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside). `screens.yml`,
+run by hand on the branch to be looked at, photographs both apps' screens in an iPad and two iPhone simulators, into its
+log (`tools/shots.sh`).
 
 ## To a device, through TestFlight
 
@@ -119,8 +119,25 @@ stay in their slots, and whoever holds the engine holds it still.
   drums and plucks. With the switch on, the sound reaches the room's eight lines through a diffuser (four steps of
   delays, turns and a mix of all channels), and the answer is as dense as noise after 12 ms, as long and as loud as
   before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
-  sound do not move. AFTERGLOW's MIX has it as SMOOTHER ROOM (ATELIER's proof screen as "Smoother room (try both)"), so
+  sound do not move. AFTERGLOW's song sheet has it as "Smoother room" (ATELIER's in the panel of the key and the speed), so
   it can be judged by ear; nobody has yet.
+- **Voices kept back, so that a note which gives way to another fades instead of being cut off**
+  (`glow_set(g, GS_VOICE_SPARE, 0, 4)`; native builds only: `AG_SPARE`). When every voice is in use the engine starts
+  a new note in another's voice, and the note that was there is cut off in one frame: on a smooth sound a click (on
+  WARM PAD a step eight times what the two notes make by themselves). A bass with one voice does the same when it is
+  struck again while its last note rings out. With n kept back no more than 24 - n sound on: the note that gives way
+  lets go in its own voice in a few thousandths of a second while the new one starts in a free one, which is how Vital
+  and the Surge team's voice manager do it. A one-voice sound struck again is handed what the note before had come to
+  (its level, where its waves stood), so it is the note it was and only the cut is gone. And a chord no longer takes
+  its own first notes for its last ones (of four struck while another track held every voice, one sounded).
+  While no note has to give way the setting changes nothing, to the last bit.
+  `bench/stealtest.c` (in `sh build.sh check`) measures all of it on every sound and on made-up pack sounds;
+  `build/stealtest hear DIR` writes the same notes before and after as sound files, for an ear (a third file has
+  each passage as it was and then as it is); `python3 bench/stealmut.py` is the test of that test (mistakes put into
+  a copy of the engine, one at a time: each must fail a check). None is kept back until it is set, so the golden
+  scripts and the pages' sound do not move; both apps keep four back (`GlowHost.voicesKeptBack`: an engine an app
+  starts for its own sound), so twenty notes sound on at once where it was twenty-four. Nobody has heard it on a
+  device yet.
 
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
@@ -133,6 +150,13 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   `app/ag_grid.c`): set to MPE, given the track's grid, key and scale, and our pad program is put into its memory (RAM
   only: never its firmware, never its default program; let go, it runs its own again). The screen's grid is painted on
   it in the sound's colours, and its side button steps the tracks. One Lightpad an engine for now.
+- **A packet is read to its end.** A block in API mode tells of every touch in ROLI's own words too (its protocol's
+  messages 0x10 to 0x15, a button of its own as 0x20 and 0x21), beside whatever its program makes of the touch, and a
+  packet is a run of messages. Both drivers used to stop at the first such word, so what stood behind it in the same
+  packet was lost: a packet's acknowledgement (the screen then sent again a quarter of a second later), the side
+  button, a setting told. They now read past it by its size in ROLI's protocol, as ROLI's own reader does. The pretend
+  instruments can have a finger on them all the while, that word first in every packet they send, and link, load and
+  answer as without. Whether a real one packs its messages so is not known: no log of ours has a finger on a pad.
 - **A LUMI keyboard** lights AFTERGLOW's key and scale in the sound's colour, with the root white. A LUMI keeps what it
   is given, so it is first asked what it is (only a serial that starts LKB is touched) and what it has (all it tells
   of itself, then, one by one, what a real one leaves out of that: its mode, its modes' colour schemes, its bend
@@ -164,7 +188,10 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   block. So every port with one of ROLI's names is asked what is on it (their topology: each block's serial says what
   it is, and the number its messages carry), and the Lightpad and the LUMI there are each driven by their own number.
   Until a port has told, its name decides: "lightpad" in it, or "lumi" or "piano m". What is there is asked again twice
-  a minute, and a block taken off lets its notes go.
+  a minute, and a block taken off lets its notes go. Each answer also says how full every block's battery is and
+  whether it charges, so those are never more than half a minute old (`glow_block`, and the LUMI's driver for its own:
+  `GLOW_KEYS_BATTERY`); ROLI's protocol has no other word for the battery, and ROLI's own host keeps it true the same
+  way. ROLI's host calls a battery low under a fifth and high from 0.88 of full.
 - **A Lightpad that goes silent** with our grid on it (it started anew, its link stalled) for six seconds is set up
   again, as soon as it is heard.
 
@@ -408,6 +435,9 @@ bit-identical to the page's.
   cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS.
 - A LUMI's switch for its keys' bend, on a real keyboard. It is written and read back on the pretend one; that a real
   one then sends bends is what `rolitap lights` is there to show (part 1 against part 5).
+- How a real Lightpad or LUMI packs ROLI's own word of a touch with its other messages (see "A packet is read to
+  its end"). `rolitap`'s log keeps every packet an instrument sends, to be read for that once someone has played
+  one during a run.
 - A Lightpad and a LUMI snapped together, on the real ones. Both light up through one port with the pretend pair, made
   from ROLI's own sources; how the two share the port's channels for their fingers is not known.
 - More than one person's packs. Both readers have read the owner's twenty (on his PC, where they stayed: 167 sounds

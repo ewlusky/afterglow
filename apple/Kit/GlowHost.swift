@@ -12,6 +12,7 @@
 
 import AVFoundation
 import AudioToolbox
+import GlowCore
 import UIKit
 
 public final class GlowHost {
@@ -50,6 +51,11 @@ public final class GlowHost {
   public var manualFrames: AVAudioFrameCount = 0
   /// The AVAudioEngine the unit is in now (another after `rebuild`).
   public var audio: AVAudioEngine { av }
+  /// Voices the engine keeps back when it is an app's own sound (GS_VOICE_SPARE), so that a note which gives way to
+  /// another fades out in a voice of its own instead of being cut off, which clicks: four, so a chord of four struck
+  /// when every other voice sounds stays clean. An engine made any other way keeps none back, as the pages' engine
+  /// does, and the golden scripts are played so.
+  public static let voicesKeptBack: Float = 4
 
   private var av = AVAudioEngine()
   private var node: AVAudioUnit?
@@ -177,6 +183,7 @@ public final class GlowHost {
           done(.failure(error ?? Failure.noUnit))
           return
         }
+        if self.engine == nil { unit.engine.set(GS_VOICE_SPARE, 0, GlowHost.voicesKeptBack) }   // (the first start)
         if self.lostMeanwhile {                        // (what was just made is dead already: once more)
           self.lostMeanwhile = false
           self.engine = unit.engine

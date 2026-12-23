@@ -1,12 +1,11 @@
 // ATELIER for the iPad – the app, and what its screens are made from.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// The stage (StageView.swift): a keyboard with a pad on either side, each an instrument of its own, played, mixed and
-// looped together. Each seat is a ROLI instrument when one is connected and sits there, else a surface on the screen.
-// Behind it a sheet (LibraryView.swift): a person's own sound packs (the zips in the app's folder: any of their
-// sounds goes onto a track), every MIDI source connected (cable and Bluetooth) with what its own lights show, and what
-// the hardware and the audio thread report. Who sits where, the mixer and the sounds are GlowKit's (GlowStage), tested
-// there; this file gives them a screen.
+// The stage: a keyboard with a pad on either side, each an instrument of its own, played, mixed and looped together. Each
+// seat is a ROLI instrument when one is connected and sits there, else a surface on the screen. Who sits where, the mixer
+// and the sounds are GlowKit's (GlowStage), tested there; AtelierModel here is what the screens ask of it, of the library
+// (the zips in the app's folder: any of their sounds goes onto a track), of Core MIDI and of the audio session.
+// StageDesk.swift stands between it and the screens; StageFrame.swift is where they start.
 
 import SwiftUI
 import UIKit
@@ -16,6 +15,10 @@ import GlowCore
 @main
 struct AtelierApp: App {
   @StateObject private var model = AtelierModel()
+
+#if DEBUG
+  init() { Posed.fresh("ATELIER_SHOT") }
+#endif
 
   var body: some Scene {
     WindowGroup {
@@ -28,18 +31,18 @@ struct AtelierApp: App {
   }
 }
 
-/// The stage. (A debug build asked for a picture of it on its side, where nothing turns the iPad, draws it turned
+/// The screens. (A debug build asked for a picture of them on their side, where nothing turns the iPad, draws them turned
 /// inside the upright screen: AtelierModel.shot.)
 struct Root: View {
   var body: some View {
 #if DEBUG
     if AtelierModel.shotTurned {
-      Turned { StageView() }
+      Turned { StageFrame() }
     } else {
-      StageView()
+      StageFrame()
     }
 #else
-    StageView()
+    StageFrame()
 #endif
   }
 }
@@ -101,8 +104,12 @@ final class AtelierModel: ObservableObject {
   @Published var unread: [GlowLibrary.Unread] = []
   /// The ids of the pack sounds the engine holds.
   @Published var held: Set<String> = []
-  /// The id of the pack sound that is being decoded.
+  /// The id of the pack sound that is being decoded, its name, and the track it is for (-1: none).
   @Published var loading: String?
+  private(set) var loadingName = ""
+  private(set) var loadingTrack = -1
+  /// The tracks whose sound of the last launch is on its way back (`restore`).
+  @Published private(set) var returning: Set<Int> = []
   /// What the library last had to say: a zip that is no pack, a sound that could not be made ready.
   @Published var note = ""
   /// The room dense from its first moment (GS_ROOM_DENSE): off is the room as it was, on the one to be judged by ear.
@@ -127,6 +134,9 @@ final class AtelierModel: ObservableObject {
   private var wantsFacts = false
   /// The pack sounds the tracks had when the app was last open, by track: still to be decoded and put back.
   private var owed: [Int: String] = [:]
+  private var owedTold = false
+  /// How often a person gave each track a sound: one that was decoded meanwhile learns whether it is still wanted.
+  private var picks = [Int](repeating: 0, count: AtelierModel.tracks)
 
   init() {
     // (under a test the app starts nothing: tests make their own engines and their own MIDI)
@@ -236,8 +246,20 @@ final class AtelierModel: ObservableObject {
     frame()
   }
 
-  /// A sound onto a track: the engine's number of a built-in one, or of a pack's that the engine holds.
+  /// A track's sound when it is a person's own (GlowPackSound.id); nil: a built-in one, also while the person's own is
+  /// still on its way back after a launch.
+  func packSound(track: Int) -> String? {
+    guard let id = stage?.packSounds[track], !id.isEmpty, let engine = engine, Int(engine.get(GS_SOUND, track)) >= engine.builtinCount else { return nil }
+    return id
+  }
+
+  /// A person gives a track a sound: the engine's number of a built-in one, or of a pack's that the engine holds.
   func setSound(_ number: Int, track: Int) {
+    if picks.indices.contains(track) { picks[track] += 1 }
+    put(number, track: track)
+  }
+
+  private func put(_ number: Int, track: Int) {
     guard let stage = stage else { return }
     let pack = (slots?.held ?? []).compactMap { $0 }.first { $0.sound == number }?.id ?? ""
     stage.setSound(number, track: track, pack: pack)
@@ -253,8 +275,17 @@ final class AtelierModel: ObservableObject {
   func record() { stage?.record() }
   func undo(track: Int) { stage?.undo(track: track) }
   func clear(track: Int) { stage?.clear(track: track) }
+  /// One of a track's twelve loops goes, the one it plays or one that waits in another slot.
+  func clear(track: Int, slot: Int) { stage?.clear(track: track, slot: slot) }
   func clearAll() { stage?.clearAll() }
   func transport(play: Bool) { stage?.transport(play: play) }
+  /// A track's twelve loops (each strip's `slots`): one of them in on the next bar line, the same slot on every
+  /// track, and "Keep that", which makes a loop of what was just played and says which slot it goes to. How long
+  /// until a queued one comes in: `live.now.beatsToSwitch`.
+  func queue(track: Int, slot: Int) { stage?.queue(track: track, slot: slot) }
+  func queueSet(_ slot: Int) { stage?.queueSet(slot) }
+  @discardableResult
+  func keep(track: Int, bars: Int? = nil) -> Int? { stage?.keep(track: track, bars: bars) }
 
   func setTempo(_ beats: Double) {
     stage?.setTempo(beats)
@@ -366,21 +397,29 @@ final class AtelierModel: ObservableObject {
     readLibrary()
   }
 
-  /// A sound of a pack onto the track the sheet looks at: decoded if the engine does not hold it yet.
-  func play(_ sound: GlowPackSound) {
+  /// A sound of a pack onto the track the sheet looks at: decoded if the engine does not hold it yet. `done` is told the
+  /// track once the sound is on it (not when it could not be made ready, or another was picked meanwhile).
+  func play(_ sound: GlowPackSound, done: ((Int) -> Void)? = nil) {
     guard let slots = slots, loading == nil else { return }
     let track = self.track
+    picks[track] += 1
+    let pick = picks[track]
+    loadingTrack = track
+    loadingName = sound.name
     loading = sound.id
     note = ""
     slots.load(sound) { [weak self] result in
       guard let self = self else { return }
+      self.loadingTrack = -1
       self.loading = nil
       switch result {
       case .failure(let error):
         self.note = "\(sound.name): \(error.localizedDescription)"
       case .success(let number):
         self.readHeld()
-        self.setSound(number, track: track)
+        guard self.picks[track] == pick else { return }
+        self.put(number, track: track)
+        done?(track)
       }
     }
   }
@@ -392,20 +431,35 @@ final class AtelierModel: ObservableObject {
   }
 
   /// The pack sounds the tracks had when the app was last open are decoded again and put back, each onto its track
-  /// (a track plays its built-in sound meanwhile). One whose zip has left the folder is passed over.
+  /// (a track plays its built-in sound meanwhile). One whose zip has left the folder is told of once, and comes back when
+  /// the zip does.
   private func restore() {
     guard let slots = slots, let stage = stage, !owed.isEmpty else { return }
     let all = packs.flatMap { $0.sounds }
-    let wanted = owed.sorted { $0.key < $1.key }
-    owed = [:]
-    for (track, id) in wanted {
-      guard let sound = all.first(where: { $0.id == id }) else { continue }
-      slots.load(sound) { [weak self] result in
-        // (a person may have given the track another sound while this one was decoded: theirs stays)
-        guard let self = self, case .success(let number) = result, stage.packSounds[track] == id else { return }
-        self.readHeld()
-        self.setSound(number, track: track)
+    var gone = 0
+    for (track, id) in owed.sorted(by: { $0.key < $1.key }) {
+      guard let sound = all.first(where: { $0.id == id }) else {
+        gone += 1
+        continue
       }
+      owed[track] = nil
+      returning.insert(track)
+      slots.load(sound) { [weak self] result in
+        guard let self = self else { return }
+        self.returning.remove(track)
+        // (a person may have given the track another sound while this one was decoded: theirs stays)
+        guard stage.packSounds[track] == id else { return }
+        switch result {
+        case .failure(let error): self.note = "\(sound.name) could not be put back: \(error.localizedDescription)"
+        case .success(let number):
+          self.readHeld()
+          self.put(number, track: track)
+        }
+      }
+    }
+    if gone > 0, !owedTold {
+      owedTold = true
+      note = gone == 1 ? "A sound’s pack is gone. A built-in one plays instead." : "The packs of \(gone) sounds are gone. Built-in ones play instead."
     }
   }
 
@@ -474,7 +528,7 @@ final class AtelierModel: ObservableObject {
   /// A picture was asked for whose name ends in "-turned" (see `shot`).
   static let shotTurned = ProcessInfo.processInfo.environment["ATELIER_SHOT"]?.hasSuffix("-turned") ?? false
 
-  /// CI photographs the stage in a simulator (.github/workflows/apple.yml): ATELIER_SHOT in the launch's environment
+  /// CI photographs the stage in a simulator (.github/workflows/screens.yml): ATELIER_SHOT in the launch's environment
   /// names the state to show. "seated": made-up instruments in the three seats, a loop going round under the left
   /// pad, a chord held at the keys. A name that ends in "-wide" asks iOS to turn the iPad on its side; one that ends
   /// in "-turned" draws the stage as it is on its side inside the upright screen (`Turned`), for where iOS turns
