@@ -358,6 +358,26 @@ static int groups(const solo *s, int *uni);
 /* LAW lfo rate: a rate set in beats stays on the note values when a slot moves it (moved lfo 2, 1/4 to 1/16 note at
    25/50/75 %: 2.667, 4.000, 5.333 Hz, not 2.83 and 5.66): the move is made in octaves, then the note value nearest in
    hertz is taken, from 1/64 note to 2 bars, plain, dotted and triplet */
+/* LAW pitchlfo (group pitchlfo, 10 takes): the LFO-to-pitch control is written in semitones on a cubed knob: what it does
+ * is 12 (v / 12)^3 semitones (+1 st: 0.007, +4: 0.44, +12: 12, -4 like +4 the other way), and a slot moves the written
+ * value v in a straight line before the cube (a slot to +4 st at a quarter, half, three quarters: 1, 2, 3 st written) */
+#ifndef LAW_CUTLFO_UNI
+#define LAW_CUTLFO_UNI 1         /* LAW depths: the filter's own LFO control only opens it: cutoff + v (lfo + 1) / 2 (4 takes, spec 2-10 -> 0.2-1.1 dB) */
+#endif
+#ifndef LAW_CUTLFO_R
+#define LAW_CUTLFO_R 0           /* and it is not cubed (24, 48, 96 all worse) */
+#endif
+#ifndef LAW_CUTENV_R
+#define LAW_CUTENV_R 0           /* the filter's envelope control: straight, as written (4 takes within 0.2 dB) */
+#endif
+#ifndef LAW_PWLFO_R
+#define LAW_PWLFO_R 1            /* LAW depths: the pulse width's LFO and envelope controls are cubed knobs over 0..100 % */
+#endif
+#ifndef LAW_PWENV_R
+#define LAW_PWENV_R 1            /* (8 takes: wave match 0.55-0.88 -> 0.999) */
+#endif
+static double so_cube(double v, double r) { if (r <= 0) return v; v = clampd(v, -r, r) / r; return r * v * v * v; }   /* a cubed knob of range r; 0: straight */
+static double so_lfo_st(double v) { v = clampd(v, -12, 12); return v * v * v / 144; }
 #ifndef LAW_REL_HOLD
 #define LAW_REL_HOLD 0          /* 1 the amp release, 2 the mod envelope's, 3 both keep their time from key-up. Cypher2 holds it;
                                    Strobe2 does NOT: on three real presets whose AmpR slots are fed by lift or key-up speed, holding
@@ -483,7 +503,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;
   double lfo = L->out, env = v->menv.y, keyrel = v->keynow - 60;
   int hzmode = pt->base[P_DetuneHz] != 0;
-  double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + V[P_PitchLfo] * lfo + V[P_PitchEnv] * env;
+  double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + so_lfo_st(V[P_PitchLfo]) * lfo + V[P_PitchEnv] * env;
   { double b = s->ch[0].bend; st += b >= 0 ? b * V[P_BendUp] : -b * V[P_BendDn]; }
   double f0 = V[P_Tune] * pow(2, (st - 69) / 12) + (hzmode ? V[P_Fine] : 0);
   if (f0 < 0.01) f0 = 0.01; if (f0 > osr * 0.45) f0 = osr * 0.45;
@@ -499,7 +519,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   v->sync = (float)pow(2, clampd(V[P_SyncPitch], 0, 96) / 12); v->link = pt->base[P_SubLink] != 0;
   int op = pt->base[P_OscPwr] != 0, sp = pt->base[P_SubPwr] != 0, np = pt->base[P_NoisePwr] != 0;
   v->saw = op ? LAW_MAIN * fader(V[P_Saw]) : 0; v->pls = op ? LAW_MAIN * fader(V[P_Pls]) : 0;
-  v->pw = (float)clampd(V[P_Pw] + V[P_PwKey] * keyrel / 60 + V[P_PwLfo] * lfo + V[P_PwEnv] * env, 0.01, 0.99);      /* LAW pw: its limits, and what a key adds */
+  v->pw = (float)clampd(V[P_Pw] + V[P_PwKey] * keyrel / 60 + so_cube(V[P_PwLfo], LAW_PWLFO_R) * lfo + so_cube(V[P_PwEnv], LAW_PWENV_R) * env, 0.01, 0.99);      /* LAW pw: its limits, and what a key adds */
   v->sub[0] = sp ? fader(V[P_SubSin]) : 0; v->sub[1] = sp ? fader(V[P_SubTri]) : 0;
   v->sub[2] = sp ? fader(V[P_SubSaw]) : 0; v->sub[3] = sp ? fader(V[P_SubPls]) : 0;
   v->oct[0] = (int)clampd(pt->base[P_SubSinOct], 0, 8); v->oct[1] = (int)clampd(pt->base[P_SubTriOct], 0, 8);
@@ -522,7 +542,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   /* the filter */
   v->filt_on = pt->base[P_FiltPwr] != 0;
   v->lca = (float)(1 - exp(-2 * PI * LAW_LOWCUT / osr)); v->fca = (float)(1 - exp(-2 * PI * LAW_FILT_CUT / osr));
-  double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + V[P_CutoffLfo] * lfo + V[P_CutoffEnv] * env;
+  double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + so_cube(V[P_CutoffLfo], LAW_CUTLFO_R) * (LAW_CUTLFO_UNI ? (lfo + 1) / 2 : lfo) + so_cube(V[P_CutoffEnv], LAW_CUTENV_R) * env;
   double fc = V[P_Tune] * pow(2, (LAW_CUT_REF - 69 + cst) / 12);
   if (fc < 5) fc = 5;
   /* LAW filter (read): c = cutoff / the voice rate, held to 0.2; a = 1 - exp(-2 pi c); the stage's gain is a times a
@@ -657,6 +677,7 @@ int solo_load(solo *s, const char *xml, size_t len) {
 int solo_unknown(const solo *s) { return s->patch.nunknown; }
 const char *solo_unknown_name(const solo *s, int i) { return i >= 0 && i < s->patch.nunknown && i < 16 ? s->patch.unknown[i] : ""; }
 void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); s->aset.step = arp_step(&s->patch, bpm); } }
+void solo_song(solo *s, double beat) { rack_song(s->fx, beat); }
 void solo_macro(solo *s, int i, double v) { if (i >= 0 && i < 5) s->macro[i] = (float)clampd(v, 0, 1); }
 double solo_macro_get(const solo *s, int i) { return i >= 0 && i < 5 ? s->macro[i] : 0; }
 void solo_press(solo *s, int ch, double v) { s->ch[ch & 15].press = (float)clampd(v, 0, 1); }
