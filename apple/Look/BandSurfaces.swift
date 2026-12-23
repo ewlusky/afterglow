@@ -1,0 +1,181 @@
+// The look of both apps – the players beside a page (the rail), their loops as wide tiles in rows, an arp's rings, and an
+// effect's field: what of them is light that moves (their drawing: Band.swift, LoopRing.swift, ArpLight.swift,
+// FieldLight.swift).
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import UIKit
+
+/// The four players one under the other (or side by side), each with its loop round it.
+final class RailSurface: LightSurface {
+  var band: Band?
+  /// How high a player's place is with the gap under it, where in it the face is, and the ring's radius, points.
+  var step = 138.0
+  /// Side by side, each in a quarter of the width.
+  var across = false { didSet { if across != oldValue { wake() } } }
+  var middle = 46.0
+  var radius = 37.0
+  private var wardrobe = Wardrobe()
+
+  init() {
+    super.init(room: Band.players * (900 + 80), rate: 60, ground: nil)
+    isUserInteractionEnabled = false
+  }
+
+  required init(coder: NSCoder) { fatalError("made in code") }
+
+  override func compose(now: CFTimeInterval, dt: Double) -> Bool {
+    guard let band = band else { return true }
+    let still = band.step(now), pictures = band.pictures?() ?? [], calm = UIAccessibility.isReduceMotionEnabled
+    for t in 0..<Band.players {
+      let dots = wardrobe.dots(t, t < pictures.count ? pictures[t] : nil, radius: radius * FaceLife.inside)
+      let w = Double(bounds.width), x = across ? w * (Double(t) + 0.5) / 4 : w / 2, y = across ? middle : step * Double(t) + middle
+      band.faces[t].draw(dots, in: &list, x: x, y: y, radius: radius, ink: Ink.track(t), muted: band.muted[t], calm: calm)
+    }
+    return still
+  }
+}
+
+/// The four loops, a wide tile each, with the player's face before it.
+final class LoopRows: LightSurface {
+  var band: Band?
+  /// Beats of count-in still to go. Read as it draws.
+  var counting: (() -> Int)?
+  /// The room for the faces at the left, and the gap between two rows, points.
+  var left = 112.0
+  var gap = 9.0
+  private var wardrobe = Wardrobe()
+
+  init() {
+    super.init(room: Band.players * (900 + TileLight.wide * TileLight.rows + 12), rate: 60, ground: nil)
+    isUserInteractionEnabled = false
+  }
+
+  required init(coder: NSCoder) { fatalError("made in code") }
+
+  /// A row's height when four of them fill so much.
+  static func row(_ height: Double, gap: Double) -> Double { max(40, (height - 3 * gap) / 4) }
+
+  override func compose(now: CFTimeInterval, dt: Double) -> Bool {
+    guard let band = band, Double(bounds.width) > left + 60 else { return true }
+    let still = band.step(now), pictures = band.pictures?() ?? [], h = LoopRows.row(Double(bounds.height), gap: gap), w = Double(bounds.width)
+    // (the names stand under the faces: 38 points)
+    let r = max(16, min(38, (h - 42) / 2)), count = counting?() ?? 0
+    for t in 0..<Band.players {
+      let y = Double(t) * (h + gap), ink = Ink.track(t)
+      let dots = wardrobe.dots(t, t < pictures.count ? pictures[t] : nil, radius: r)
+      PictureLight.draw(dots, in: &list, x: left / 2 - 4, y: y + r + 2, radius: r, ink: ink, at: band.faces[t].at, muted: band.muted[t])
+      let tile = band.tile(t, count: count)
+      TileLight.draw(tile.state, tile.ring, in: &list, x: left, y: y, width: w - left, height: h, ink: ink, columns: TileLight.wide)
+    }
+    return still
+  }
+}
+
+/// An arp's rings, and where they are.
+final class ArpSurface: LightSurface {
+  var rings: [ArpRing] = [] { didSet { if rings != oldValue { wake() } } }
+  var ink = Ink.sky { didSet { if ink != oldValue { wake() } } }
+  /// The step each ring is at; empty: it does not play. Read as it draws.
+  var at: (() -> [Int])?
+  private var last: [Int] = []
+  private var fresh = [0.0, 0.0, 0.0]
+
+  init() {
+    super.init(room: ArpLight.room, rate: 60, ground: nil)
+    isUserInteractionEnabled = false
+  }
+
+  required init(coder: NSCoder) { fatalError("made in code") }
+
+  override func compose(now: CFTimeInterval, dt: Double) -> Bool {
+    let steps = at?() ?? []
+    for l in 0..<3 {
+      let moved = l < steps.count && (l >= last.count || last[l] != steps[l])
+      fresh[l] = moved ? 1 : fresh[l] * pow(0.86, dt * 60)
+      if fresh[l] < 0.01 { fresh[l] = 0 }
+    }
+    last = steps
+    ArpLight.draw(rings, at: steps, fresh: UIAccessibility.isReduceMotionEnabled ? [0, 0, 0] : fresh, radius: Double(min(bounds.width, bounds.height)) / 2, ink: ink,
+                  x: Double(bounds.width) / 2, y: Double(bounds.height) / 2, in: &list)
+    return steps.isEmpty && fresh.allSatisfy { $0 == 0 }
+  }
+}
+
+/// An effect under a finger: across and up are its two knobs, and it is on while it is touched.
+final class FieldSurface: LightSurface {
+  /// Where its knobs stand, 0 ... 1, and whether it is on without a finger.
+  var knobs = (x: 0.5, y: 0.5) { didSet { if knobs != oldValue { wake() } } }
+  var stays = false { didSet { if stays != oldValue { wake() } } }
+  /// A sound without it and with it.
+  var answer: SoundPictures.Answer? { didSet { if answer != oldValue { dress() } } }
+  /// The finger is on the field at these knobs; nil: it left.
+  var touched: (((x: Double, y: Double)?) -> Void)?
+
+  private var before: [SoundPicture.Dot] = []
+  private var after: [SoundPicture.Dot] = []
+  private var finger: UITouch?
+  private var on = 0.0
+
+  init() {
+    super.init(room: FieldLight.room, rate: 60, ground: RGB(0x17141B))
+    isMultipleTouchEnabled = false
+    isAccessibilityElement = true
+    accessibilityTraits = .allowsDirectInteraction
+  }
+
+  required init(coder: NSCoder) { fatalError("made in code") }
+
+  private func dress() {
+    before = answer?.before.dots(rings: 12) ?? []
+    after = answer?.after.dots(rings: 12) ?? []
+    wake()
+  }
+
+  private func place(_ t: UITouch) {
+    let p = t.location(in: self), k = FieldLight.knobs(Double(p.x), Double(p.y), width: Double(bounds.width), height: Double(bounds.height))
+    knobs = k
+    touched?(k)
+    wake()
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    guard finger == nil, let t = touches.first else { return }
+    finger = t
+    place(t)
+  }
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { if let t = finger, touches.contains(t) { place(t) } }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { end(touches) }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { end(touches) }
+
+  private func end(_ touches: Set<UITouch>) {
+    guard let t = finger, touches.contains(t) else { return }
+    finger = nil
+    touched?(nil)
+    wake()
+  }
+
+  override func willMove(toWindow newWindow: UIWindow?) {
+    super.willMove(toWindow: newWindow)
+    if newWindow == nil, finger != nil {
+      finger = nil
+      touched?(nil)
+    }
+  }
+
+  override func compose(now: CFTimeInterval, dt: Double) -> Bool {
+    let target = finger != nil || stays ? 1.0 : 0.0
+    on += (target - on) * (1 - pow(0.75, dt * 60))
+    if abs(on - target) < 0.01 { on = target }
+    var s = FieldLight.Scene()
+    s.width = Double(bounds.width)
+    s.height = Double(bounds.height)
+    s.x = knobs.x
+    s.y = knobs.y
+    s.on = on
+    s.before = before
+    s.after = after
+    list.box(x: 0, y: 0, width: s.width, height: s.height, corner: 0, RGB(0x17141B).mix(RGB(0x211D27), on))
+    FieldLight.draw(s, in: &list)
+    return on == target
+  }
+}

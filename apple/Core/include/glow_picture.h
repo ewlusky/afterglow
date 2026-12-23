@@ -43,6 +43,12 @@ typedef struct glow_hand {
    again first (its slots keep their sounds). 1; 0 when there is no such sound or no memory. */
 int glow_picture_play(glow *g, int sound, const float *knobs, const glow_hand *hand, float *db);
 
+/* An effect of the whole mix (ipad/core/glue.h GS_FX_KIND), held all the while: which, and where its three knobs stand,
+   0..1. */
+typedef struct glow_touch_fx { int32_t kind; float x, y, z; } glow_touch_fx;
+/* The same with that effect on; no effect: glow_picture_play. */
+int glow_picture_fx(glow *g, int sound, const float *knobs, const glow_hand *hand, const glow_touch_fx *GLOW_NULLABLE fx, float *db);
+
 /* The loudness as ink, 0..1 (a little over 1 where it outgrows the picture it is held against): the loudest 48 dB of
    `against` (the same db, or the plain touch's when this one is to be compared with it). */
 void glow_picture_ink(const float *db, const float *against, float *ink);

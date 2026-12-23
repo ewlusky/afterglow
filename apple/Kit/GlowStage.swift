@@ -119,8 +119,11 @@ public final class GlowStage {
     public var side = 0
     public var fills: [UInt32] = []
     public var notes: [Int] = []
-    /// The notes of it that sound now.
+    /// The notes of it that sound now, and how loud each is (0 ... 1 and a little more).
     public var sounding: [Int] = []
+    public var loud: [Int: Float] = [:]
+    /// The steps its arp's three layers are at; empty: it does not play.
+    public var arp: [Int] = []
     /// Who sits here; for the fourth track, who has no seat. Each says its battery when it is a block that told.
     public var instruments: [GlowSource] = []
     /// The touch layout its surface on the screen shows (GlowTouch's number: `GlowTouch.name`); -1 until that
@@ -150,6 +153,11 @@ public final class GlowStage {
     public var click = 0
     /// What the player last said, for a few seconds.
     public var said = ""
+    /// The same as the player said it (app/ag_play.h SAY_*): the message's number and its argument. 0: nothing new.
+    public var saidCode = 0
+    public var saidArgument = 0
+    /// The hold pedal is down.
+    public var hold = false
 
     public init() {}
 
@@ -159,7 +167,7 @@ public final class GlowStage {
 
     /// What of it moves all the time, for the few views that must follow it.
     public var live: Live {
-      Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, positions: strips.map { $0.loop.position },
+      Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, loud: strips.map { $0.loud }, arps: strips.map { $0.arp }, positions: strips.map { $0.loop.position },
            bars: strips.map { $0.loop.bar }, beat: beat, countIn: countIn, bar: bar, playedLast: playedLast, recordTrack: recordTrack)
     }
 
@@ -176,6 +184,8 @@ public final class GlowStage {
       for i in p.strips.indices {
         p.strips[i].peak = 0
         p.strips[i].sounding = []
+        p.strips[i].loud = [:]
+        p.strips[i].arp = []
         p.strips[i].loop.position = 0
         p.strips[i].loop.bar = 0
       }
@@ -187,6 +197,10 @@ public final class GlowStage {
   public struct Live: Equatable {
     public var peaks: [Float] = []
     public var sounding: [[Int]] = []
+    /// The same notes by how loud they are (Strip.loud).
+    public var loud: [[Int: Float]] = []
+    /// The steps each track's arp is at (Strip.arp).
+    public var arps: [[Int]] = []
     /// How far round each loop is, 0 ..< 1.
     public var positions: [Double] = []
     /// The bar each loop is in (Loop.bar).
@@ -201,9 +215,11 @@ public final class GlowStage {
     public var recordTrack = -1
 
     public init() {}
-    init(peaks: [Float], sounding: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int, recordTrack: Int) {
+    init(peaks: [Float], sounding: [[Int]], loud: [[Int: Float]], arps: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int, recordTrack: Int) {
       self.peaks = peaks
       self.sounding = sounding
+      self.loud = loud
+      self.arps = arps
       self.positions = positions
       self.bars = bars
       self.beat = beat
@@ -247,6 +263,7 @@ public final class GlowStage {
   private var snap: [Float] = []
   private var saidCount = -1
   private var saidText = ""
+  private var saidNow = (code: 0, argument: 0)
   private var saidAt = Date.distantPast
   /// The track being laid and every track's loop, as the newest picture had them.
   private var laying = -1
@@ -578,8 +595,13 @@ public final class GlowStage {
       for v in 0..<voices {
         let at = 16 + v * 8
         let t = Int(snap[at]), note = Int(snap[at + 1])
-        if t >= 0 && t < n && note >= 0 && snap[at + 5] > 0.01 && !strips[t].sounding.contains(note) { strips[t].sounding.append(note) }
+        guard t >= 0 && t < n && note >= 0 && snap[at + 5] > 0.01 else { continue }
+        if !strips[t].sounding.contains(note) { strips[t].sounding.append(note) }
+        strips[t].loud[note] = max(strips[t].loud[note] ?? 0, snap[at + 5])
       }
+      let arps = Int(snap[12])
+      for t in 0..<n where arps >> t & 1 != 0 && voices >= n * 3 { strips[t].arp = (0..<3).map { Int(snap[16 + (t * 3 + $0) * 8 + 6]) } }
+      p.hold = snap[4] != 0
       o += effects * 2 + 3 + 5
       for t in 0..<n { strips[t].peak = max(0, min(1, snap[o + t])) }
       p.playing = snap[o + 9] != 0
@@ -593,6 +615,7 @@ public final class GlowStage {
       if count != saidCount {
         if saidCount >= 0 {
           saidText = GlowStage.said(code, argument)
+          saidNow = (code, argument)
           saidAt = Date()
         }
         saidCount = count
@@ -637,7 +660,11 @@ public final class GlowStage {
     p.next = next
     for t in 0..<n { strips[t].sounding.sort() }
     p.strips = strips
-    p.said = Date().timeIntervalSince(saidAt) < 3.5 ? saidText : ""
+    if Date().timeIntervalSince(saidAt) < 3.5 {
+      p.said = saidText
+      p.saidCode = saidNow.code
+      p.saidArgument = saidNow.argument
+    }
     return p
   }
 

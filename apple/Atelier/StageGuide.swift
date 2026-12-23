@@ -1,0 +1,201 @@
+// ATELIER for the iPad – its pages, where everything stands on a screen of any size, and the one plain line that says what
+// to do now.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+//
+// Nothing of Apple's here: it is tested on Linux too (KitTests/DeskTests.swift).
+
+import Foundation
+import GlowKit
+
+enum StagePage: Int, CaseIterable {
+  case stage, sound, chords, effects, loops
+
+  var title: String {
+    switch self {
+    case .stage: return "Stage"
+    case .sound: return "Sound"
+    case .chords: return "Chords"
+    case .effects: return "Effects"
+    case .loops: return "Loops"
+    }
+  }
+  /// It is one player's: the four of them stand beside it, the one in front joined to it.
+  var isPlayers: Bool { self == .sound || self == .chords }
+}
+
+/// What lies over a page until it is put away.
+enum StagePanel: Equatable {
+  case sounds, layouts(GlowStage.Seat), song, instruments
+
+  /// It is one player's.
+  var isPlayers: Bool {
+    switch self {
+    case .sounds, .layouts: return true
+    case .song, .instruments: return false
+    }
+  }
+}
+
+/// The seats as a person says them.
+enum Seats {
+  static func name(_ t: Int) -> String { ["Left pad", "Keys", "Right pad", "Extra"][min(3, max(0, t))] }
+  /// Inside a sentence: "the left pad".
+  static func the(_ t: Int) -> String { ["the left pad", "the keys", "the right pad", "the extra one"][min(3, max(0, t))] }
+  static func short(_ t: Int) -> String { ["left pad", "keys", "right pad", "extra"][min(3, max(0, t))] }
+}
+
+/// Where everything stands, for a window so wide and high (points, inside the safe area).
+struct StageLayout: Equatable {
+  static let header = 48.0, foot = 76.0, names = 64.0, label = 40.0, gap = 20.0
+
+  let width: Double
+  let height: Double
+  /// The keys with a pad on either side; else the pads side by side and the keys under them.
+  let wide: Bool
+  let margin: Double
+  /// The line of words stands under the tabs: there is no room for it beside them.
+  let lineBelow: Bool
+  /// The pads, a square; the keys.
+  let pad: Double
+  let keysWidth: Double
+  let keysHeight: Double
+  /// The players on their floor.
+  let art: Double
+
+  /// `touched`: somebody has to play a seat on the glass, so its surface is large; else instruments lie on the table, and
+  /// what is on the glass shows what they play.
+  init(width: Double, height: Double, touched: Bool) {
+    self.width = width
+    self.height = height
+    wide = width > height * 1.05
+    margin = width < 700 ? 14 : 20
+    lineBelow = width < 1000
+    let inside = width - 2 * margin, free = height - StageLayout.header - (lineBelow ? 44 : 0) - StageLayout.foot - StageLayout.names - 12
+    if wide {
+      let all = free - StageLayout.label
+      pad = max(140, min(touched ? 400 : 270, all * (touched ? 0.6 : 0.37), (inside - 2 * StageLayout.gap) * 0.29)).rounded()
+      keysHeight = pad
+      keysWidth = inside - 2 * pad - 2 * StageLayout.gap
+      art = max(90, all - pad)
+    } else {
+      let all = free - 2 * StageLayout.label
+      pad = min((inside - StageLayout.gap) / 2, max(touched ? 220 : 120, all * (touched ? 0.44 : 0.3))).rounded()
+      keysHeight = max(110, min(touched ? 260 : 190, all * (touched ? 0.27 : 0.22))).rounded()
+      keysWidth = inside
+      art = max(90, all - pad - keysHeight)
+    }
+  }
+
+  /// The players beside a page: how wide their column is (wide) or how high their row (upright).
+  static let railWide = 112.0, railHigh = 122.0
+}
+
+enum StageGuide {
+  /// All the line depends on.
+  struct Moment {
+    var page = StagePage.stage
+    var panel: StagePanel?
+    var picture = GlowStage.Picture()
+    var live = GlowStage.Live()
+    /// The sounds' names, as a screen says them.
+    var names = ["", "", "", ""]
+    /// The player in front.
+    var front = 1
+    /// "A minor".
+    var key = ""
+    /// What the library has to say, while it is new.
+    var note = ""
+    /// The player whose sound is being made ready, -1: none.
+    var loading = -1
+    /// The knob or the touch whose work the picture shows.
+    var shown = ""
+  }
+
+  static func line(_ m: Moment) -> Line {
+    if let l = making(m) { return l }
+    if let n = m.picture.next, let l = next(n, m) { return l }
+    if !m.note.isEmpty { return Line(small: m.note) }
+    if m.loading >= 0, m.loading < m.names.count { return Line(small: "\(m.names[m.loading]) is on its way.") }
+    let p = m.picture
+    if p.saidCode != 0,
+       let l = LoopTalk.said(p.saidCode, p.saidArgument, names: m.names, selected: m.front, free: p.strips.contains { $0.loop.state == .empty },
+                             more: (next: "Now add another player to it.", mix: "All four are playing. Drag them to mix.")) { return l }
+    return rest(m)
+  }
+
+  /// A loop is being laid.
+  private static func making(_ m: Moment) -> Line? {
+    let r = m.picture.recording
+    guard r >= 0, r < m.names.count, r < m.picture.strips.count else { return nil }
+    let loop = m.picture.strips[r].loop, name = m.names[r], bar = r < m.live.bars.count ? m.live.bars[r] : 0
+    switch loop.state {
+    case .armed:
+      let n = m.live.countIn
+      return Line(big: n > 0 && n < 4 ? "Recording \(name) in \(n)" : "Get ready", small: "Find your first note. The clicks count you in.", tone: .strong)
+    case .recording:
+      if let left = loop.barsLeft(in: bar) {
+        return Line(big: left == 0 ? "\(name) loops by itself after this bar" : "\(name) loops by itself in \(LoopTalk.bars(left + 1))",
+                    small: "Keep playing: it will be \(LoopTalk.bars(loop.closesAt)) long.", tone: .records)
+      }
+      return Line(big: "Recording \(name), bar \(max(1, bar))", small: "Tap Loop it and it goes round.", tone: .records)
+    case .layering:
+      return Line(big: "Adding layer \(loop.layers + 1) to \(name)", small: "Play over it. Tap Loop it when it is done.", tone: .records)
+    default: return nil
+    }
+  }
+
+  /// Record was pressed for one player while another one was being recorded.
+  private static func next(_ n: GlowStage.Next, _ m: Moment) -> Line? {
+    guard n.closing < m.names.count, n.asked < m.names.count else { return nil }
+    let done = m.names[n.closing], again = "Press Record again for \(m.names[n.asked])."
+    switch n.was {
+    case .armed: return Line(big: "\(done) is called off", small: again, tone: .strong)
+    case .layering: return Line(big: "\(done)’s layer is done", small: again, tone: .strong)
+    default: return Line(big: n.closed ? "\(done)’s loop is done" : "\(done) loops at the end of its bar", small: again, tone: .strong)
+    }
+  }
+
+  /// Nothing is happening: what this page is for.
+  private static func rest(_ m: Moment) -> Line {
+    if let panel = m.panel {
+      switch panel {
+      case .sounds: return Line(small: "Tap a sound and play it on \(Seats.the(m.front)) at once.")
+      case .layouts: return Line(small: "Tap one and the pad changes at once.")
+      case .song: return Line(small: "One key and one speed for the whole stage.")
+      case .instruments: return Line(small: "Every instrument plays the seat you give it.")
+      }
+    }
+    switch m.page {
+    case .stage:
+      if m.picture.strips.contains(where: { $0.loop.state != .empty }) { return Line(small: "Drag a player to mix it. Hold it to mute it.") }
+      return Line(small: m.live.playedLast < 0 ? "Play any of them. Tap a name to change its sound." : "Tap Record and play: it becomes a loop.")
+    case .sound: return Line(small: m.shown.isEmpty ? "White is what a touch or a knob adds." : m.shown)
+    case .chords: return Line(small: "Tap a chord to hear it. The big ones fit \(m.key).")
+    case .effects: return Line(small: "On the whole mix. White is what each one adds.")
+    case .loops: return Line(small: "Tap a row to record it, or to play over it.")
+    }
+  }
+
+  /// What a player does, under its name.
+  static func state(_ t: Int, _ m: Moment, chords: Bool, arp: Bool) -> String {
+    guard t < m.picture.strips.count else { return "" }
+    if m.loading == t { return "On its way" }
+    let s = m.picture.strips[t], bar = t < m.live.bars.count ? m.live.bars[t] : 0
+    if s.loop.state == .recording, let left = s.loop.barsLeft(in: bar) { return left == 0 ? "Recording, last bar" : "Recording, \(LoopTalk.bars(left + 1)) left" }
+    if s.loop.state == .empty, !s.muted, chords || arp { return chords && arp ? "Chords and arp on" : chords ? "Chords on" : "Arp on" }
+    return LoopTalk.state(s.loop.state.face, bars: s.loop.bars, bar: bar, running: m.picture.playing, muted: s.muted)
+  }
+}
+
+extension GlowStage.LoopState {
+  /// The same for the loops' faces (Look/FaceLife.swift).
+  var face: FaceLife.Loop.State {
+    switch self {
+    case .empty: return .empty
+    case .armed: return .armed
+    case .recording: return .rec
+    case .playing: return .play
+    case .layering: return .dub
+    }
+  }
+}

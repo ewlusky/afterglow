@@ -140,7 +140,7 @@ struct SoundsPage: View {
         Section {
           ForEach(app.builtIns.filter { $0.category == c }) { s in
             Button { app.choose(builtIn: s.id) } label: {
-              SoundTile(name: Said.name(s.name), key: .builtIn(s.id), kit: s.isKit, chosen: app.plays(builtIn: s.id, track: app.song.selected), loading: false)
+              SoundTile(name: Said.name(s.name), key: .builtIn(s.id), ink: Ink.track(app.song.selected), kit: s.isKit, chosen: app.plays(builtIn: s.id, track: app.song.selected), loading: false)
             }
             .buttonStyle(Dims())
             .id(s.id)
@@ -194,7 +194,7 @@ struct SoundsPage: View {
           Section {
             ForEach(p.sounds.sorted { $0.name < $1.name }) { s in
               Button { app.choose(mine: s) } label: {
-                SoundTile(name: s.name, key: .mine(s.id), kit: s.isKit, chosen: app.plays(mine: s.id, track: t),
+                SoundTile(name: s.name, key: .mine(s.id), ink: Ink.track(t), kit: s.isKit, chosen: app.plays(mine: s.id, track: t),
                           loading: app.looks[t].loading && app.plays(mine: s.id, track: t))
               }
               .buttonStyle(Dims())
@@ -235,7 +235,7 @@ struct SoundsPage: View {
           .disabled(app.transport.recording >= 0)
           .accessibilityHint("Plays a phrase on this sound")
       }
-      TryPads(ink: ink).frame(height: 64)
+      TryPads(notes: desk.tryNotes(), ink: ink) { desk.tries($0, finger: $1, on: $2) }.frame(height: 64)
       HStack(spacing: 8) {
         Button(action: surprise) { Label("Surprise me", systemImage: "dice") }
           .buttonStyle(Chip(fill: ink.button, height: 52, size: 17, round: 26))
@@ -259,57 +259,5 @@ struct SoundsPage: View {
     }
     let from = app.builtIns.filter { (kind == .all || kind == .category($0.category)) && !app.plays(builtIn: $0.id, track: t) }
     if let s = from.randomElement() { app.choose(builtIn: s.id) }
-  }
-}
-
-/// A sound: its picture, its name, what it is like.
-private struct SoundTile: View {
-  @EnvironmentObject private var app: Afterglow
-  @EnvironmentObject private var pictures: SoundPictures
-  let name: String
-  let key: SoundKey
-  let kit: Bool
-  let chosen: Bool
-  let loading: Bool
-
-  var body: some View {
-    let ink = Ink.track(app.song.selected)
-    VStack(spacing: 3) {
-      SoundFace(picture: pictures.all[key], ink: ink, lit: chosen).frame(width: 92, height: 92)
-        .overlay { if loading { ProgressView().tint(Ink.cream.color) } }
-      Text(name).font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
-      Text(kit ? "drum kit" : pictures.characters[key] ?? " ").font(.look(13.5, .medium)).foregroundColor((chosen ? ink.say : Ink.dim).color).lineLimit(1).minimumScaleFactor(0.8)
-    }
-    .padding(.vertical, 6)
-    .padding(.horizontal, 4)
-    .frame(maxWidth: .infinity)
-    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(chosen ? Ink.board.mix(ink.deep, 0.85).color : Color.clear))
-    .contentShape(Rectangle())
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
-  }
-}
-
-/// Eight pads in a row to try a sound with: an octave of the scale, or a kit's first drums. How far up a finger lies on
-/// a pad when it lands is how hard it strikes.
-struct TryPads: View {
-  @EnvironmentObject private var app: Afterglow
-  @EnvironmentObject private var desk: Desk
-  let ink: Ink
-
-  var body: some View {
-    let notes = desk.tryNotes()
-    HStack(spacing: 6) {
-      ForEach(notes.indices, id: \.self) { i in
-        let n = notes[i]
-        HoldButton(changed: { desk.tries(n, finger: i, on: $0) }) { down in
-          ZStack {
-            RoundedRectangle(cornerRadius: 13, style: .continuous).fill((down ? ink.main : n.home ? ink.rest : ink.deep.mix(ink.rest, 0.42)).color)
-            Circle().fill((down ? ink.hot : n.home ? Ink.cream : ink.main.mix(Ink.cream, 0.45)).color).frame(width: n.home ? 24 : 13, height: n.home ? 24 : 13)
-          }
-        }
-        .accessibilityLabel(n.name)
-      }
-    }
   }
 }

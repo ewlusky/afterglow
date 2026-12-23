@@ -131,7 +131,8 @@ jobs:
         # never hold the Mac: the script gives itself 13 minutes, and a step that fails here does not fail the job.
         # (Nothing else here compiles what ATELIER has for a debug build only: the release build above leaves it out,
         # and the tests are hosted by AFTERGLOW.)
-        if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pictures]') }}
+        # (Also when a test above failed: what is on the screen is then the more worth seeing.)
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pictures]')) }}
         timeout-minutes: 14
         continue-on-error: true
         run: |

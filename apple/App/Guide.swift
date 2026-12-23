@@ -6,14 +6,6 @@
 
 import Foundation
 
-struct Line: Equatable {
-  enum Tone { case plain, strong, records }
-  /// What is happening, large; nil: nothing is, and only the quiet words show.
-  var big: String?
-  var small: String
-  var tone = Tone.plain
-}
-
 enum Guide {
   /// All the line depends on.
   struct Moment {
@@ -31,7 +23,7 @@ enum Guide {
     var note: String?
   }
 
-  static func bars(_ n: Int) -> String { n == 1 ? "1 bar" : "\(n) bars" }
+  static func bars(_ n: Int) -> String { LoopTalk.bars(n) }
 
   static func line(_ m: Moment) -> Line {
     if let l = making(m) { return l }
@@ -62,30 +54,8 @@ enum Guide {
   }
 
   private static func said(_ code: Int, _ arg: Int, _ m: Moment) -> Line? {
-    let t = arg & 3, n = arg >> 4, name = m.names[t]
-    func strong(_ big: String, _ small: String) -> Line { Line(big: big, small: small, tone: .strong) }
-    func plain(_ big: String, _ small: String) -> Line { Line(big: big, small: small) }
-    switch code {
-    case 6:
-      if t != m.selected { return strong("\(name)’s loop is done", "Press Record again to record \(m.names[m.selected]).") }
-      let free = m.transport.loops.contains { $0.state == .empty }
-      return strong("That’s a loop", free ? "Tap another instrument above to add to it." : "All four are playing. Open Loops to mix them.")
-    case 8: return strong("Layer added", "Undo takes it off again.")
-    case 9: return n > 0 ? plain("Took the last layer off.", "\(name) keeps \(n == 1 ? "one layer" : "\(n) layers").") : plain("Took the loop off.", "Tap Record to lay a new one.")
-    case 10: return plain("Nothing to undo yet.", "It takes back the last layer of \(name).")
-    case 11: return plain("Not recording.", "Tap Record when you are ready.")
-    case 12: return plain("\(name)’s loop is gone.", "Tap Record to lay a new one.")
-    case 13: return plain("All loops are gone.", "Tap Record to lay the first one.")
-    case 14: return plain("The loops are full.", "Clear one to make room.")
-    case 15: return plain("Eight layers is the most.", "Undo takes the last one off.")
-    case 16: return plain("Your loops are running.", "Play along, or tap Record to add one.")
-    case 17: return plain("Stopped. Your loops are kept.", "Tap Play to hear them again.")
-    case 18: return plain("\(name) has no loop yet.", "Tap Record to lay one.")
-    case 19: return plain("Nothing was played.", "So there is no loop. Tap Record to try again.")
-    case 21: return arg != 0 ? plain("\(m.names[m.selected]) by itself", "Tap Stop, then it is your turn.") : nil
-    case 22: return plain("No loops yet.", "Tap Record to lay one.")
-    default: return nil
-    }
+    LoopTalk.said(code, arg, names: m.names, selected: m.selected, free: m.transport.loops.contains { $0.state == .empty },
+                  more: (next: "Tap another instrument above to add to it.", mix: "All four are playing. Open Loops to mix them."))
   }
 
   /// Nothing is happening: how this is played.
@@ -101,17 +71,7 @@ enum Guide {
 
   /// What a tab says of its instrument. `bar`: the bar of its loop it is in, from 1.
   static func state(_ loop: Snap.Loop, running: Bool, bar: Int, muted: Bool, loading: Bool) -> String {
-    if loading { return "Loading" }
-    switch loop.state {
-    case .armed: return "Get ready"
-    case .rec: return "Recording"
-    case .dub: return "Adding"
-    case .empty: return muted ? "Muted" : "No loop"
-    case .play:
-      if muted { return "Muted" }
-      if !running { return "Stopped" }
-      return loop.bars <= 1 ? "1 bar" : "Bar \(min(loop.bars, max(1, bar))) of \(loop.bars)"
-    }
+    loading ? "Loading" : LoopTalk.state(loop.state.face, bars: loop.bars, bar: bar, running: running, muted: muted)
   }
 
   /// The chord a finger plays with Smart Chords: its root and what kind the scale makes of it.
@@ -120,5 +80,18 @@ enum Guide {
     guard above.count >= 4 else { return name }
     let third = above[1], fifth = above[3]
     return name + (third == 3 ? (fifth == 6 ? "°" : "m") : third == 4 && fifth == 8 ? "+" : "")
+  }
+}
+
+extension LoopState {
+  /// The same for the loops' faces (Look/FaceLife.swift).
+  var face: FaceLife.Loop.State {
+    switch self {
+    case .empty: return .empty
+    case .armed: return .armed
+    case .rec: return .rec
+    case .play: return .play
+    case .dub: return .dub
+    }
   }
 }

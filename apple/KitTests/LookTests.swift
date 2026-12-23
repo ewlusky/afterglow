@@ -217,4 +217,129 @@ final class LookTests: XCTestCase {
       XCTAssertLessThan(small.shapes.count, 300, "\(g)")
     }
   }
+
+  // MARK: a face, and the iPad's drawing
+
+  /// A note starts the picture and ends it; a take that closes says so once; nothing moves when nothing sounds.
+  func testAFaceLivesAndRests() {
+    var f = FaceLife(), n = FaceLife.Now()
+    XCTAssertTrue(f.step(n, dt: 0.02, clock: 0, asked: 99).still)
+    n.amps = [60: 0.5]
+    n.peak = 0.5
+    XCTAssertFalse(f.step(n, dt: 0.02, clock: 0, asked: 99).still)
+    XCTAssertNotNil(f.at)
+    n.amps = [:]
+    n.peak = 0
+    for _ in 0..<200 { _ = f.step(n, dt: 0.02, clock: 0, asked: 99) }
+    XCTAssertNil(f.at)
+    n.loop = FaceLife.Loop(state: .rec, laid: 0.5, target: 2)
+    n.peak = 0.6
+    XCTAssertFalse(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
+    XCTAssertEqual(f.place, 0.25, accuracy: 0.001)
+    n.loop = FaceLife.Loop(state: .play, bars: 2, place: 0.1)
+    n.running = true
+    XCTAssertTrue(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
+    XCTAssertFalse(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
+    XCTAssertGreaterThan(f.ear.levels[8], 0.5)               // (heard where it was laid: a quarter of the way round)
+  }
+
+  /// A finger on a keyboard finds the key it is over, and sounds the key it slides to.
+  func testKeys() {
+    let b = KeyBoard(low: 48, whites: 14)
+    XCTAssertEqual(b.high, 71)
+    XCTAssertEqual(b.keys(width: 700, height: 200).count, 24)
+    XCTAssertEqual(b.key(atX: 25, y: 190, width: 700, height: 200)?.note, 48)
+    XCTAssertEqual(b.key(atX: 50, y: 30, width: 700, height: 200)?.note, 49)
+    XCTAssertEqual(b.key(atX: 699, y: 30, width: 700, height: 200)?.note, 71)
+    XCTAssertNil(b.key(atX: 720, y: 30, width: 700, height: 200))
+    for k in b.keys(width: 700, height: 200) { XCTAssertEqual(b.pitch(atX: k.middle, width: 700), Double(k.note), accuracy: 0.0001) }
+    XCTAssertLessThan(b.pitch(atX: 0, width: 700), 48)
+    XCTAssertGreaterThan(b.pitch(atX: 700, width: 700), 71)
+  }
+
+  /// The pads of a layout: rows from the bottom, notes of the scale only where the layout says so.
+  func testLayouts() {
+    let minor = [0, 2, 3, 5, 7, 8, 10], look = { (n: Int, _: Int) in PadTile(kind: n % 12 == 0 ? .home : .scale, strength: 0.5) }
+    let keys = TouchLayout([TouchLayout.Zone(kind: .grid, x: 0, y: 0, w: 15, h: 12, columns: 5, rows: 4, rowStep: 5),
+                            TouchLayout.Zone(kind: .strip, x: 0, y: 12, w: 15, h: 3)], home: 48, scale: minor, tile: look)
+    XCTAssertEqual(keys.pads.count, 20)
+    XCTAssertEqual(keys.controls.count, 1)
+    XCTAssertEqual(keys.pad(0.5, 11.5).map { keys.pads[$0].note }, 48)
+    XCTAssertEqual(keys.pad(1, 7).map { keys.pads[$0].note }, 53)
+    XCTAssertNil(keys.pad(7, 13))
+    let harp = TouchLayout([TouchLayout.Zone(kind: .grid, x: 0, y: 0, w: 15, h: 12, columns: 8, rows: 2, degrees: true)], home: 48, scale: minor, tile: look)
+    XCTAssertEqual(harp.pads.prefix(8).map { $0.note }, [48, 50, 51, 53, 55, 56, 58, 60])
+    XCTAssertEqual(harp.pads[8].note, 60)
+    let high = TouchLayout([TouchLayout.Zone(kind: .grid, x: 0, y: 0, w: 15, h: 12, columns: 5, rows: 4, rowStep: 5)], home: 120, scale: minor, tile: look)
+    XCTAssertEqual(high.pads.last?.note, -1)
+  }
+
+  /// A drag on the stage is a mix, and every place of it is on the stage.
+  func testTheStageIsAMixer() {
+    for plan in [StagePlan(width: 1093, height: 330), StagePlan(width: 1326, height: 420), StagePlan(width: 704, height: 300)] {
+      for t in 0..<StagePlan.players {
+        for level in [0.0, 0.5, 1.0] {
+          for pan in [-1.0, 0, 1] {
+            let p = plan.place(t, level: level, pan: pan)
+            XCTAssertGreaterThan(p.x - p.radius, 0, "\(t)")
+            XCTAssertLessThan(p.x + p.radius, plan.width)
+            XCTAssertGreaterThan(p.y - p.radius, 0)
+            XCTAssertLessThan(p.floor, plan.height)
+          }
+        }
+        let all = (0..<4).map { plan.place($0, level: 1, pan: 0) }
+        XCTAssertEqual(plan.player(all[t].x, all[t].y, places: all), t)
+      }
+      let m = plan.moved(0, dx: 30, dy: 30, level: 0.5, pan: 0)
+      XCTAssertGreaterThan(m.level, 0.5)
+      XCTAssertGreaterThan(m.pan, 0)
+      XCTAssertEqual(plan.moved(0, dx: 2, dy: 0, level: 0.5, pan: 0).pan, 0)
+    }
+    XCTAssertEqual(StagePlan.said(level: 0.8, pan: 0), "80 %, in the middle")
+    XCTAssertEqual(StagePlan.said(level: 0.5, pan: -0.2), "50 %, a little left")
+  }
+
+  /// The fullest pictures of the iPad fit in the room their views have.
+  func testTheIPadsPicturesFit() {
+    let ink = Ink.sky, wide = 860.0, high = 300.0
+    var b = KeyBoard(low: 36, whites: 21, ink: ink), list = LightList(room: 100_000)
+    b.tiles = (36...b.high).map { _ in PadTile(kind: .scale, strength: 0.5) }
+    let fingers = (0..<10).map { i in PadTouch(x: Double(i) * wide / 10, y: high * 0.6, press: 1, age: 1, trail: (0..<24).map { PadTouch.Step(x: Double(i) * wide / 10 + Double($0), y: high * 0.5, age: 0.1) }) }
+    KeyLight.draw(b, width: wide, height: high, touches: fingers, rings: [], lit: Dictionary(uniqueKeysWithValues: (36...b.high).map { ($0, 1.0) }), held: [], at: (0, 0), in: &list)
+    XCTAssertLessThanOrEqual(list.shapes.count, KeyLight.room)
+    list.clear()
+    let l = TouchLayout([TouchLayout.Zone(kind: .grid, x: 0, y: 0, w: 15, h: 12, columns: 5, rows: 5, rowStep: 5), TouchLayout.Zone(kind: .square, x: 0, y: 6, w: 15, h: 6, control2: 1),
+                         TouchLayout.Zone(kind: .strip, x: 0, y: 12, w: 15, h: 3, control: 2)], home: 48, scale: [], tile: { _, _ in PadTile(kind: .home, strength: 1) })
+    let all = (0..<10).map { PadTouch(x: Double($0) * 40, y: Double($0) * 40, press: 1, age: 1, trail: (0..<24).map { PadTouch.Step(x: Double($0) * 16, y: 200, age: 0.1) }) }
+    LayoutLight.draw(l, values: [1, 1, 1, 1], touches: all, rings: [], size: 400, ink: ink, at: (0, 0), in: &list)
+    XCTAssertLessThanOrEqual(list.shapes.count, LayoutLight.room)
+    list.clear()
+    let plan = StagePlan(width: 1326, height: 460), places = (0..<4).map { plan.place($0, level: 1, pan: 0) }
+    StageLight.floor(plan, places.enumerated().map { StageLight.Light(place: $1, ink: Ink.track($0), on: 1) }, in: &list)
+    let flat = SoundPicture([Float](repeating: 1, count: SoundPicture.count))!
+    for t in 0..<4 {
+      var f = FaceLife(), n = FaceLife.Now()
+      n.loop = FaceLife.Loop(state: .play, bars: 4, place: 0.2)
+      n.running = true
+      n.amps = [60: 1]
+      _ = f.step(n, dt: 0.02, clock: 0, asked: 99)
+      f.draw(flat.dots(rings: 13), in: &list, x: places[t].x, y: places[t].y, radius: places[t].radius, ink: Ink.track(t), muted: false, calm: false, grain: 2)
+    }
+    XCTAssertLessThanOrEqual(list.shapes.count, StageLight.room)
+  }
+
+  /// "Show me" leans in, slides, glides a note and lets go; a kit's bar lifts between its hits.
+  func testShowMe() {
+    XCTAssertEqual(ShowMe.note(0)?.finger, ShowMe.Finger(press: 0.05))
+    XCTAssertGreaterThan(ShowMe.note(1.8)?.finger?.press ?? 0, 0.9)
+    XCTAssertEqual(ShowMe.note(5.3)?.finger?.right ?? 0, 1, accuracy: 0.001)
+    XCTAssertEqual(ShowMe.note(5.3, right: false)?.finger?.right ?? 0, -1, accuracy: 0.001)
+    XCTAssertNotNil(ShowMe.note(6))
+    XCTAssertNil(ShowMe.note(6)?.finger)
+    XCTAssertNil(ShowMe.note(6.7))
+    XCTAssertEqual(ShowMe.kit(0.05)?.down, true)
+    XCTAssertEqual(ShowMe.kit(0.3)?.down, false)
+    XCTAssertEqual(ShowMe.kit(0.36)?.pad, 6)
+    XCTAssertNil(ShowMe.kit(3.2))
+  }
 }

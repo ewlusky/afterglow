@@ -1,15 +1,11 @@
 # Pictures of AFTERGLOW's screens in an iPhone and an iPad simulator, by hand only (Actions, "screens", Run workflow):
 # a debug build of the built-in sounds' screens, nothing signed and no sound pack in it; the pictures come into the
 # job's log between @@SHOT and @@END as JPEG in base64. It shares the Mac runners with apple.yml, so it never runs on
-# a push (but for one that changes this file on the branch that reworks the screens: a workflow that is not on main yet
-# cannot be started by hand).
+# a push.
 name: screens
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['ewl/project-thread-b7dzwu']
-    paths: ['.github/workflows/screens.yml']
 
 permissions:
   contents: read

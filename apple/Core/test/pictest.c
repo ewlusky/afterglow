@@ -58,7 +58,20 @@ int main(int argc, char **argv)
   }
   OK(every > 1 || swells >= 6, "only %d sounds swell under a pressing finger", swells);
   OK(!glow_picture_play(g, sounds + n->g_slots(), mid, &plain, a) && !glow_picture_play(g, -1, mid, &plain, a), "a sound that is none was played");
+  /* an effect changes the picture, and nothing of it is left afterwards */
+  int marked = 0;
+  glow_picture_play(g, 0, mid, &plain, a);
+  for (int k = 0; k < 14; k++) {
+    const glow_touch_fx fx = { k, 0.4f, 0.6f, 0.5f };
+    OK(glow_picture_fx(g, 0, mid, &plain, &fx, b), "effect %d is not played", k);
+    double apart = 0;
+    for (int i = 0; i < GLOW_PICTURE_LEN; i++) if (a[i] > -70 || b[i] > -70) apart += fabs(a[i] - b[i]) / GLOW_PICTURE_LEN;
+    OK(apart > 0.3, "%s changes the picture by only %.2f dB", n->g_fx_name(k), apart);
+    marked += apart > 0.3;
+  }
+  glow_picture_play(g, 0, mid, &plain, b);
+  OK(!memcmp(a, b, sizeof a), "an effect was left on");
   glow_close(g);
-  if (!fails) printf("ok   pictures: %d sounds, each the same twice, louder when struck harder; %d swell under a pressing finger\n", seen, swells);
+  if (!fails) printf("ok   pictures: %d sounds, each the same twice, louder when struck harder; %d swell under a pressing finger, %d effects mark them\n", seen, swells, marked);
   return fails != 0;
 }

@@ -18,14 +18,11 @@ final class Desk: ObservableObject {
   @Published private(set) var shows = false
 
   let pictures = SoundPictures()
-  /// Each instrument's loop as it was heard (LoopRing.swift), fed by the strip.
-  fileprivate(set) var ears = [LoopEar](repeating: LoopEar(), count: Afterglow.tracks)
-  /// How far round each loop is, 0 ..< 1, at the last picture.
-  fileprivate(set) var places = [Double](repeating: 0, count: Afterglow.tracks)
+  /// What each instrument plays now and has played round its loop (Look/FaceLife.swift), stepped by the strip.
+  fileprivate(set) var faces = [FaceLife](repeating: FaceLife(), count: Afterglow.tracks)
 
-  /// When the touch that is being shown away from the pads began, and what lets its note go.
-  fileprivate(set) var playing: CFTimeInterval?
-  fileprivate var letGo: (() -> Void)?
+  /// Plays a touch away from the pads, for the page that shows what it adds.
+  let player = HandPlayer()
 
   weak var app: Afterglow?
   weak var pads: PadSurface?
@@ -48,6 +45,7 @@ final class Desk: ObservableObject {
   func follow(_ app: Afterglow) {
     guard self.app == nil else { return }
     self.app = app
+    player.emit = { [weak app] status, d1, d2 in app?.screen(status, d1, d2) }
     app.live.onGlow = { [weak self] in
       self?.pads?.wake()
       self?.strip?.wake()
@@ -57,8 +55,8 @@ final class Desk: ObservableObject {
       self?.pads?.releaseAll()
     }
     // (@Published tells before it changes: the words are made a moment later, once for all that changed together)
-    app.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.speak() }.store(in: &watching)
-    pictures.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.strip?.wake() }.store(in: &watching)
+    app.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.speak() }.store(in: &watching)
+    pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.strip?.wake() }.store(in: &watching)
     pictures.start()
     speak()
   }
@@ -174,13 +172,9 @@ final class Desk: ObservableObject {
     speak()
   }
 
-  /// A kit's bar: when, which pad.
-  private static let beat: [(Double, Int)] = [(0, 0), (0.35, 6), (0.7, 2), (1.05, 6), (1.4, 0), (1.6, 0), (1.75, 6), (2.1, 2), (2.45, 10)]
-
   fileprivate func showStep() {
     guard let app = app, let pads = pads else { return stopShowing() }
     let t = CACurrentMediaTime() - showAt
-    func ease(_ u: Double) -> Double { u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u) }
     func tell(_ big: String, _ small: String) {
       let l = Line(big: big, small: small, tone: .strong)
       if l != showLine {
@@ -188,39 +182,22 @@ final class Desk: ObservableObject {
         speak()
       }
     }
-    let side = Double(max(1, app.grid.side))
     if showKit {
-      tell("Watch", "Kick, hat, snare. Then it is your turn.")
-      if t > 3.1 { return stopShowing() }
-      guard let k = Desk.beat.lastIndex(where: { $0.0 <= t }) else { return }
-      let (at, pad) = Desk.beat[k]
-      if hit != k {
+      guard let k = ShowMe.kit(t) else { return stopShowing() }
+      tell(k.big, k.small)
+      if hit != k.hit {
         pads.show(nil, press: 0)
-        hit = k
-        pads.show(CGPoint(x: (Double(pad % 4) + 0.5) / 4, y: (3.5 - Double(pad / 4)) / 4), press: 0.55)
-      } else if t - at > 0.13 {
-        pads.show(nil, press: 0)
+        hit = k.hit
       }
+      pads.show(k.down ? CGPoint(x: (Double(k.pad % 4) + 0.5) / 4, y: (3.5 - Double(k.pad / 4)) / 4) : nil, press: 0.55)
       return
     }
     // (on the home note nearest the middle)
-    let mid = Desk.home(app)
-    let x = (Double(mid % app.grid.side) + 0.5) / side, y = (side - 0.5 - Double(mid / app.grid.side)) / side, pad = 1 / side
-    if t < 1.9 {
-      tell("Lean in", "Press harder, slowly, and listen.")
-      pads.show(CGPoint(x: x, y: y), press: CGFloat(0.05 + 0.9 * ease((t - 0.3) / 1.1)))
-    } else if t < 3.7 {
-      tell("Slide up and down", "It changes the colour of the sound.")
-      pads.show(CGPoint(x: x, y: y - 0.9 * pad * sin((t - 1.9) / 1.8 * 2 * .pi)), press: 0.55)
-    } else if t < 5.4 {
-      tell("Glide sideways", "It bends the note.")
-      pads.show(CGPoint(x: x + pad * ease((t - 3.7) / 0.95) * (mid % app.grid.side < app.grid.side - 1 ? 1 : -1), y: y), press: 0.5)
-    } else if t < 6.6 {
-      tell("Let go", "Fast stops short, slow lingers.")
-      pads.show(nil, press: 0)
-    } else {
-      stopShowing()
-    }
+    let n = app.grid.side, mid = Desk.home(app), side = Double(max(1, n))
+    guard let s = ShowMe.note(t, right: mid % n < n - 1) else { return stopShowing() }
+    tell(s.big, s.small)
+    let x = Double(mid % n) + 0.5, y = side - 0.5 - Double(mid / n)
+    pads.show(s.finger.map { CGPoint(x: (x + $0.right) / side, y: (y - $0.up) / side) }, press: CGFloat(s.finger?.press ?? 0))
   }
 
   /// The pad of a home note, the nearest to the middle.
@@ -230,13 +207,6 @@ final class Desk: ObservableObject {
     func far(_ i: Int) -> Double { hypot(Double(i % n) - c, Double(i / n) - c) }
     return homes.min { far($0) < far($1) } ?? (n * n) / 2
   }
-}
-
-/// A pad to try a sound with, away from the pads.
-struct TryNote: Equatable {
-  let note: Int
-  let home: Bool
-  let name: String
 }
 
 // MARK: a sound tried away from the pads
@@ -262,7 +232,7 @@ extension Desk {
     let ch = 1 + finger % 15
     if on {
       if app.transport.phrase { app.phrase(false) }
-      stopPlaying()
+      player.stop()
       app.screen(0xE0 | ch, 0, 64)
       app.screen(0xB0 | ch, 74, 64)
       app.screen(0xD0 | ch, 50, 0)
@@ -278,49 +248,16 @@ extension Desk {
     app.phrase(!app.transport.phrase)
   }
 
-  /// A touch, played as it was measured (Core/glow_picture.c): it grows over the first half second and lets go at 1.4.
+  /// A touch, played as its picture was measured.
   func play(_ hand: SoundPictures.Hand) {
     guard let app = app, app.transport.recording < 0, let note = tryNotes().first(where: { $0.home })?.note else { return }
-    stopPlaying()
-    let h = hand.hand, ch = Desk.ownChannel, kit = app.grid.kit
-    shape(h, 0)
-    app.screen(0x90 | ch, note, Int(h.strike))
-    playing = CACurrentMediaTime()
+    player.play(hand, note: note, kit: app.grid.kit)
     answer?.wake()
-    let my = playing
-    let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self, weak app] timer in
-      guard let self = self, let app = app, self.playing == my, let began = my else { return timer.invalidate() }
-      let t = CACurrentMediaTime() - began
-      if t < 0.55 { self.shape(h, min(1, max(0, (t - 0.08) / 0.37))) }
-      if t > (kit ? 0.3 : 1.4) {
-        app.screen(0x80 | ch, note, Int(h.lift))
-        self.letGo = nil
-        timer.invalidate()
-      }
-    }
-    letGo = { [weak app] in app?.screen(0x80 | ch, note, 64) }
-    RunLoop.main.add(timer, forMode: .common)
-  }
-
-  private static let ownChannel = 15
-
-  /// The finger that far on its way (0 ... 1), as the picture's hand goes (Core/glow_picture.c).
-  private func shape(_ h: glow_hand, _ u: Double) {
-    let ch = Desk.ownChannel, bend = min(16383, 8192 + Int((Double(h.glide) * u / PadSurface.bendRange * 8192).rounded()))
-    app?.screen(0xE0 | ch, bend & 127, bend >> 7)
-    app?.screen(0xB0 | ch, 74, 64 + Int((Double(h.slide - 64) * u).rounded()))
-    app?.screen(0xD0 | ch, Int((Double(h.press) * (0.4 + 0.6 * u)).rounded()), 0)
-  }
-
-  private func stopPlaying() {
-    letGo?()
-    letGo = nil
-    playing = nil
   }
 
   /// The page went: nothing it started plays on.
   func stopTrying() {
-    stopPlaying()
+    player.stop()
     if app?.transport.phrase ?? false { app?.phrase(false) }
   }
 }
@@ -342,22 +279,13 @@ final class StripSurface: LightSurface {
   /// The middle of the faces from the top, and how large one is with its ring, points.
   var disc = 86.0 { didSet { if disc != oldValue { wake() } } }
 
-  private struct Face {
+  private struct Dressed {
     var key: SoundKey?
     var picture: SoundPicture?
     var rings = 0
     var dots: [SoundPicture.Dot] = []
-    /// Seconds into the sound since its last note; the loudest since then; the notes that sound.
-    var age = 99.0
-    var top: Float = 0
-    var amps: [Int: Float] = [:]
-    var state = LoopState.empty
-    var bars = 0
-    /// 1 ... 0 after a loop was made.
-    var flash = 0.0
-    var press = 0.0
   }
-  private var faces = [Face](repeating: Face(), count: Afterglow.tracks)
+  private var dressed = [Dressed](repeating: Dressed(), count: Afterglow.tracks)
   /// The bar, and when its beat last changed: between two pictures of the engine the take goes on.
   private var beatAt = (bar: 0, beat: 0, at: 0.0)
   /// Seconds since a loop was made: the empty places ask for the next one.
@@ -377,88 +305,27 @@ final class StripSurface: LightSurface {
 
   override func compose(now: CFTimeInterval, dt: Double) -> Bool {
     guard let desk = desk, let app = desk.app else { return true }
-    let snap = app.live.snap, column = Double(bounds.width) / Double(faces.count), y = disc / 2 + 5
-    let calm = UIAccessibility.isReduceMotionEnabled
+    let snap = app.live.snap, column = Double(bounds.width) / Double(Afterglow.tracks), y = disc / 2 + 5, k = disc / 86
     var still = true
     if snap.bar != beatAt.bar || snap.beat != beatAt.beat { beatAt = (snap.bar, snap.beat, now) }
     let beats = Double(snap.beat - 1) + min(1, (now - beatAt.at) * Double(app.song.tempo) / 60)
-    let inBars = max(0, Double(snap.bar - 1) + beats / 4)
     var states = desk.states
     asked += dt
-    for t in faces.indices {
-      let ink = Ink.track(t), x = column * (Double(t) + 0.5), k = disc / 86
-      let loop = t < snap.loops.count ? snap.loops[t] : Snap.Loop(), muted = app.song.tracks[t].mute
+    for t in 0..<Afterglow.tracks {
+      let loop = t < snap.loops.count ? snap.loops[t] : Snap.Loop()
       dress(t, app, desk, radius: 30.8 * k)
-
-      // the notes: a new one starts the picture again; it waits at "held" while the note is held
-      var amps: [Int: Float] = [:], most: Float = 0, fresh = false
-      for v in snap.voices where v.track == t {
-        amps[v.note] = max(amps[v.note] ?? 0, v.amp)
-        most = max(most, v.amp)
-      }
-      for (n, a) in amps where a > 0.02 && a > (faces[t].amps[n] ?? 0) * 1.6 + 0.02 && (faces[t].amps[n] ?? 0) < faces[t].top * 0.5 { fresh = true }
-      if fresh {
-        faces[t].age = 0
-        faces[t].top = most
-      }
-      faces[t].amps = amps
-      faces[t].top = max(most, faces[t].top * 0.995)
-      let holds = most > 0.35 * faces[t].top && most > 0.01
-      faces[t].age = holds && faces[t].age < 1.35 ? min(1.35, faces[t].age + dt) : holds ? faces[t].age : faces[t].age + dt
-      let at = faces[t].age < SoundPicture.seconds && !muted ? SoundPicture.place(seconds: faces[t].age) : nil
-      if at != nil { still = false }
-
-      // the loop
-      if loop.state != faces[t].state || loop.bars != faces[t].bars {
-        if faces[t].state == .rec, loop.bars > 0 {
-          desk.closed(t, bars: loop.bars)
-          faces[t].flash = 1
-          asked = 0
-        }
-        if loop.bars == 0, loop.state == .empty || loop.state == .armed { desk.forget(t) }
-        faces[t].state = loop.state
-        faces[t].bars = loop.bars
-      }
-      if faces[t].flash > 0 {
-        faces[t].flash = max(0, faces[t].flash - dt / 0.7)
-        still = false
-      }
-      let heard = amps.reduce(into: [Int: Double]()) { $0[$1.key] = min(1, sqrt(Double($1.value)) * 1.3) }
-      let pulse = 0.5 + 0.5 * sin(now * 7.7)
-      var ring = RingLight.State.empty(asks: 0), levels = desk.ears[t].levels
-      switch loop.state {
-      case .empty:
-        if asked < 6, !calm { ring = .empty(asks: 0.5 - 0.5 * cos(asked * 4.2)) }
-        if asked < 6 { still = false }
-      case .armed:
-        ring = .waits(pulse: calm ? 0.6 : pulse)
-        still = false
-      case .rec:
-        let round = snap.target > 0 ? snap.target : 4
-        desk.lay(t, bars: inBars, peak: Double(snap.peak[t]), notes: heard)
-        levels = desk.ears[t].laid(over: round).map { $0.level }
-        let at = (inBars / Double(round)).truncatingRemainder(dividingBy: 1)
-        ring = .records(at: at, pulse: pulse)
-        desk.at(t, at)
-        still = false
-      case .play, .dub:
-        if snap.running {
-          if !muted { desk.hear(t, place: loop.pos, peak: Double(snap.peak[t]), notes: heard) }
-          let at = calm ? (loop.pos * 32).rounded(.down) / 32 : loop.pos
-          ring = loop.state == .dub ? .adds(at: at) : .plays(at: at)
-          still = false
-        } else {
-          ring = .stopped
-        }
-        desk.at(t, loop.pos)
-      }
-      RingLight.draw(ring, levels: levels, in: &list, x: x, y: y, radius: 39.6 * k, ink: ink, muted: muted, flash: calm ? 0 : faces[t].flash)
-      if faces[t].dots.isEmpty {
-        list.dot(x, y, 2, ink.faint)
-      } else {
-        PictureLight.draw(faces[t].dots, in: &list, x: x, y: y, radius: 30.8 * k, ink: ink, at: at, muted: muted)
-      }
-      states[t] = Guide.state(loop, running: snap.running, bar: Int(loop.pos * Double(loop.bars)) + 1, muted: muted, loading: app.looks[t].loading)
+      var n = FaceLife.Now()
+      for v in snap.voices where v.track == t { n.amps[v.note] = max(n.amps[v.note] ?? 0, v.amp) }
+      n.peak = Double(snap.peak[t])
+      n.loop = FaceLife.Loop(state: loop.state.face, bars: loop.bars, place: loop.pos, laid: max(0, Double(snap.bar - 1) + beats / 4), target: snap.target)
+      n.running = snap.running
+      n.muted = app.song.tracks[t].mute
+      n.calm = UIAccessibility.isReduceMotionEnabled
+      let s = desk.step(t, n, dt: dt, clock: now, asked: asked)
+      if s.closed { asked = 0 }
+      if !s.still { still = false }
+      desk.faces[t].draw(dressed[t].dots, in: &list, x: column * (Double(t) + 0.5), y: y, radius: 39.6 * k, ink: Ink.track(t), muted: n.muted, calm: n.calm)
+      states[t] = Guide.state(loop, running: snap.running, bar: Int(loop.pos * Double(loop.bars)) + 1, muted: n.muted, loading: app.looks[t].loading)
     }
     if states != desk.states { desk.states = states }
     if !still { desk.tiles?.wake() }
@@ -468,21 +335,16 @@ final class StripSurface: LightSurface {
   /// The face's dots, made again when its sound or its size changed.
   private func dress(_ t: Int, _ app: Afterglow, _ desk: Desk, radius: Double) {
     let key = StripSurface.key(app, t), picture = desk.pictures.all[key], rings = SoundPicture.rings(radius: radius)
-    guard key != faces[t].key || picture != faces[t].picture || rings != faces[t].rings else { return }
+    guard key != dressed[t].key || picture != dressed[t].picture || rings != dressed[t].rings else { return }
     if picture == nil, case .mine(let id) = key, let s = app.mySounds.first(where: { $0.id == id }) { desk.pictures.want(s) }
-    faces[t].key = key
-    faces[t].picture = picture
-    faces[t].rings = rings
-    faces[t].dots = picture?.dots(rings: rings) ?? []
+    dressed[t] = Dressed(key: key, picture: picture, rings: rings, dots: picture?.dots(rings: rings) ?? [])
   }
 }
 
 extension Desk {
-  fileprivate func closed(_ t: Int, bars: Int) { ears[t].close(bars: bars) }
-  fileprivate func forget(_ t: Int) { ears[t].forget() }
-  fileprivate func lay(_ t: Int, bars: Double, peak: Double, notes: [Int: Double]) { ears[t].lay(bars: bars, peak: peak, notes: notes) }
-  fileprivate func hear(_ t: Int, place: Double, peak: Double, notes: [Int: Double]) { ears[t].hear(place: place, peak: peak, notes: notes) }
-  fileprivate func at(_ t: Int, _ place: Double) { places[t] = place }
+  fileprivate func step(_ t: Int, _ n: FaceLife.Now, dt: Double, clock: Double, asked: Double) -> (still: Bool, closed: Bool) {
+    faces[t].step(n, dt: dt, clock: clock, asked: asked)
+  }
 }
 
 /// The loops as tiles, side by side: their notes, and where they are.
@@ -504,14 +366,14 @@ final class TileSurface: LightSurface {
     let snap = app.live.snap
     var still = true
     for t in 0..<Afterglow.tracks {
-      let loop = snap.loops[t], at = desk.places[t], muted = app.song.tracks[t].mute
-      var state = TileLight.State.empty(selected: snap.recording < 0), ring = desk.ears[t].ring
+      let loop = snap.loops[t], at = desk.faces[t].place, muted = app.song.tracks[t].mute
+      var state = TileLight.State.empty(selected: snap.recording < 0), ring = desk.faces[t].ear.ring
       switch loop.state {
       case .empty: break
       case .armed: state = .waits(count: snap.count)
       case .rec:
         state = .records(at: at)
-        ring = desk.ears[t].laid(over: snap.target > 0 ? snap.target : 4)
+        ring = desk.faces[t].laid(FaceLife.Loop(target: snap.target))
       case .dub: state = snap.running ? .adds(at: at) : .stopped
       case .play: state = muted ? .muted : snap.running ? .plays(at: at) : .stopped
       }

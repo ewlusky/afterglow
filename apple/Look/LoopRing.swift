@@ -98,25 +98,28 @@ enum RingLight {
     case waits(pulse: Double)
   }
 
-  /// `flash` 1 ... 0: the loop has just been made.
+  /// `flash` 1 ... 0: the loop has just been made. `grain`: how many dots tell a step of the loop: a large ring is told in
+  /// smaller dots, not in larger ones.
   static func draw(_ state: State, levels: [Double], in list: inout LightList, x: Double, y: Double, radius: Double, ink: Ink,
-                   muted: Bool = false, flash: Double = 0) {
-    let n = LoopEar.steps, k = radius / 39.6
-    let r1 = radius + 5 * k * flash * sin(flash * .pi)
-    for i in 0..<n {
-      let turn = Double(i) / Double(n), th = turn * 2 * .pi
-      let px = x + r1 * sin(th), py = y - r1 * cos(th), level = i < levels.count ? levels[i] : 0
+                   muted: Bool = false, flash: Double = 0, grain: Int = 1) {
+    let g = max(1, grain), n = LoopEar.steps * g, k = radius / 39.6 / pow(Double(g), 0.9)
+    let r1 = radius + 5 * radius / 39.6 * flash * sin(flash * .pi)
+    for j in 0..<n {
+      let turn = Double(j) / Double(n), th = turn * 2 * .pi, i = j / g, between = Double(j % g) / Double(g)
+      let px = x + r1 * sin(th), py = y - r1 * cos(th), here = i < levels.count ? levels[i] : 0
+      let level = between == 0 || levels.isEmpty ? here : here + (levels[(i + 1) % levels.count] - here) * between
+      let beat = j % (8 * g) == 0, half = j % (4 * g) == 0
       var r = 0.0, c = RGB.white
       switch state {
       case .empty(let asks):
-        r = i % 8 == 0 ? 2 : i % 4 == 0 ? 1.5 : 1
-        c = i % 4 == 0 ? RGB(0x6B6474) : RGB(0x4A4552)
+        r = beat ? 2 : half ? 1.5 : 1
+        c = half ? RGB(0x6B6474) : RGB(0x4A4552)
         if asks > 0 {
           c = c.mix(ink.main, asks)
           r += 1.1 * asks
         }
       case .waits(let pulse):
-        r = i % 8 == 0 ? 2.4 : 1.4
+        r = beat ? 2.4 : 1.4
         c = RGB(0xA0584E).mix(Ink.red, pulse)
       case .records(let at, let pulse):
         if let at = at {
@@ -155,6 +158,8 @@ enum RingLight {
 
 enum TileLight {
   static let columns = 16
+  /// A tile as wide as a whole row tells every step.
+  static let wide = LoopEar.steps
   static let rows = 8
   enum State: Equatable {
     case empty(selected: Bool)
@@ -177,7 +182,8 @@ enum TileLight {
   }
 
   /// A loop's notes: along is time, up is higher, a dot's size is how loud.
-  static func draw(_ state: State, _ ring: [LoopEar.Step], in list: inout LightList, x: Double, y: Double, width w: Double, height h: Double, ink: Ink) {
+  static func draw(_ state: State, _ ring: [LoopEar.Step], in list: inout LightList, x: Double, y: Double, width w: Double, height h: Double, ink: Ink,
+                   columns: Int = TileLight.columns) {
     list.box(x: x, y: y, width: w, height: h, corner: 16, ground(state, ink: ink))
     if case .empty(let selected) = state {
       let c = selected ? ink.main : RGB(0x77707F), cx = x + w / 2, cy = y + h / 2

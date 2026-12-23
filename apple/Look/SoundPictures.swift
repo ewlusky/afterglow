@@ -149,6 +149,41 @@ final class SoundPictures: ObservableObject {
     }
   }
 
+  /// What a knob does: a sound with its knobs in one place, and in another. `done` on the main thread.
+  func turned(_ key: SoundKey, mine: GlowPackSound?, from: [Double], to: [Double], done: @escaping (Answer?) -> Void) {
+    queue.async { [weak self] in
+      let out: Answer? = self?.with(mine) { engine, slot in
+        let n = SoundPictures.number(key, slot), hand = SoundPictures.plainHand
+        guard let a = SoundPictures.measure(engine, n, hand, from.map { Float($0) }), let b = SoundPictures.measure(engine, n, hand, to.map { Float($0) }) else { return nil }
+        return self?.answer(.press, a, b)
+      }
+      DispatchQueue.main.async { done(out) }
+    }
+  }
+
+  /// An effect on the whole mix: which, and its three knobs.
+  struct Effect: Equatable {
+    var kind: Int
+    var x: Double
+    var y: Double
+    var z: Double
+  }
+
+  /// What some effects make of a sound, each by itself: the sound without it, and with it. `done` on the main thread;
+  /// empty when the sound cannot be measured.
+  func made(of key: SoundKey, mine: GlowPackSound?, knobs: [Double], by effects: [Effect], done: @escaping ([Answer]) -> Void) {
+    queue.async { [weak self] in
+      let out: [Answer] = self?.with(mine) { engine, slot in
+        let n = SoundPictures.number(key, slot), k = knobs.map { Float($0) }
+        guard let plain = SoundPictures.measure(engine, n, SoundPictures.plainHand, k) else { return nil }
+        return effects.compactMap { e in
+          SoundPictures.measure(engine, n, SoundPictures.plainHand, k, through: e).flatMap { SoundPictures.answer(plain, $0) }
+        }
+      } ?? []
+      DispatchQueue.main.async { done(out.count == effects.count ? out : []) }
+    }
+  }
+
   // MARK: on the queue
 
   /// The build's spare engine for one piece of work, with a person's sound in its first slot if there is one (smaller
@@ -172,10 +207,17 @@ final class SoundPictures: ObservableObject {
     return slot
   }
 
-  private static func measure(_ engine: GlowEngine, _ sound: Int, _ hand: glow_hand, _ knobs: [Float]) -> [Float]? {
-    guard knobs.count == 3 else { return nil }
-    var db = [Float](repeating: 0, count: SoundPicture.count), h = hand
-    return glow_picture_play(engine.raw, Int32(sound), knobs, &h, &db) != 0 ? db : nil
+  private static func measure(_ engine: GlowEngine, _ sound: Int, _ hand: glow_hand, _ knobs: [Float], through effect: Effect? = nil) -> [Float]? {
+    let fx = effect.map { glow_touch_fx(kind: Int32($0.kind), x: Float($0.x), y: Float($0.y), z: Float($0.z)) }
+    return engine.picture(of: sound, knobs: knobs, hand: hand, through: fx)
+  }
+
+  /// Two measurements of one sound held against each other as they are (an effect may change all that sounds have in
+  /// common, so that is not turned down here).
+  private static func answer(_ without: [Float], _ with: [Float]) -> Answer? {
+    guard let a = inked(without, against: without), let b = inked(with, against: without) else { return nil }
+    let said = words(without, with, tail: true)
+    return Answer(before: a, after: b, words: said.words, changes: said.changes)
   }
 
   private static func plain(_ engine: GlowEngine, _ sound: Int) -> SoundPicture? {
@@ -185,13 +227,7 @@ final class SoundPictures: ObservableObject {
   private static let nothing = [Float](repeating: 0, count: SoundPicture.count)
 
   private static func inked(_ db: [Float], against: [Float]) -> SoundPicture? {
-    var ink = [Float](repeating: 0, count: SoundPicture.count)
-    if db == against {
-      db.withUnsafeBufferPointer { p in glow_picture_ink(p.baseAddress!, p.baseAddress!, &ink) }
-    } else {
-      glow_picture_ink(db, against, &ink)
-    }
-    return SoundPicture(ink)
+    SoundPicture(GlowEngine.ink(db, against: against))
   }
 
   private func answer(_ hand: Hand, _ without: [Float], _ with: [Float]) -> Answer? {

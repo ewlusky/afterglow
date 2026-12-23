@@ -1,7 +1,8 @@
 # AFTERGLOW and ATELIER as native apps: the Xcode project, made by XcodeGen (brew install xcodegen):
 #   cd apple && xcodegen generate
 # Afterglow.xcodeproj, App/Info.plist and Made/ are made from this file and are not committed.
-# Two apps on one engine: Afterglow (App/, iPhone and iPad) and Atelier (Atelier/, iPad). Nothing here names a signing
+# Two apps on one engine: Afterglow (App/, iPhone and iPad; on the device it is called Cacophony, the working name here
+# stays) and Atelier (Atelier/, iPad). Nothing here names a signing
 # team or a certificate: the signed builds are made by .github/workflows/testflight.yml with the owner's key.
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 name: Afterglow
@@ -119,7 +120,8 @@ targets:
     platform: iOS
     sources:
       - path: KitTests
-        excludes: ["*.sh"]      # (linux.sh runs StageTests where there is no Mac: not a part of the bundle)
+        # (linux.sh runs what it can where there is no Mac; DeskTests are ATELIER's, and these tests live in AFTERGLOW)
+        excludes: ["*.sh", DeskTests.swift]
       - path: Core/test/golden
         buildPhase: resources
       # the pack reader's own C test, run in the simulator (KitTests/LibraryTests.swift), over made-up packs that are
@@ -153,8 +155,8 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: AFTERGLOW
-        NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
+        CFBundleDisplayName: Cacophony
+        NSBluetoothAlwaysUsageDescription: Cacophony plays and lights your Bluetooth MIDI instruments.
         # the grid is drawn at the display's own rate: 120 a second on a ProMotion iPhone (60 without this key)
         CADisableMinimumFrameDurationOnPhone: true
         UIAppFonts: [InstrumentSans-Regular.ttf, InstrumentSans-Medium.ttf, InstrumentSans-SemiBold.ttf, InstrumentSans-Bold.ttf]
@@ -163,18 +165,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.afterglow
         TARGETED_DEVICE_FAMILY: "1,2"
 
-  # ATELIER for the iPad: the stage (a keyboard with a pad on either side, each an instrument of its own), and behind
-  # it the sheet for a person's sound packs and instruments.
+  # ATELIER for the iPad: the stage (a keyboard with a pad on either side, each an instrument of its own) and the pages
+  # beside it.
   Atelier:
     templates: [GlowApp]
     sources:
       - path: Atelier
+      - path: Look            # (the same look as AFTERGLOW's, with its type)
       - path: App/PrivacyInfo.xcprivacy       # (one manifest: both apps are the same Kit and Core)
     info:
       path: Made/Atelier-Info.plist
       properties:
-        CFBundleDisplayName: ATELIER
-        NSBluetoothAlwaysUsageDescription: ATELIER plays and lights your Bluetooth MIDI instruments.
+        CFBundleDisplayName: Atelier
+        NSBluetoothAlwaysUsageDescription: Atelier plays and lights your Bluetooth MIDI instruments.
+        UIAppFonts: [InstrumentSans-Regular.ttf, InstrumentSans-Medium.ttf, InstrumentSans-SemiBold.ttf, InstrumentSans-Bold.ttf]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.atelier

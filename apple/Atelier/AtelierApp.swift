@@ -1,12 +1,11 @@
 // ATELIER for the iPad – the app, and what its screens are made from.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// The stage (StageView.swift): a keyboard with a pad on either side, each an instrument of its own, played, mixed and
-// looped together. Each seat is a ROLI instrument when one is connected and sits there, else a surface on the screen.
-// Behind it a sheet (LibraryView.swift): a person's own sound packs (the zips in the app's folder: any of their
-// sounds goes onto a track), every MIDI source connected (cable and Bluetooth) with what its own lights show, and what
-// the hardware and the audio thread report. Who sits where, the mixer and the sounds are GlowKit's (GlowStage), tested
-// there; this file gives them a screen.
+// The stage: a keyboard with a pad on either side, each an instrument of its own, played, mixed and looped together. Each
+// seat is a ROLI instrument when one is connected and sits there, else a surface on the screen. Who sits where, the mixer
+// and the sounds are GlowKit's (GlowStage), tested there; AtelierModel here is what the screens ask of it, of the library
+// (the zips in the app's folder: any of their sounds goes onto a track), of Core MIDI and of the audio session.
+// StageDesk.swift stands between it and the screens; StageFrame.swift is where they start.
 
 import SwiftUI
 import UIKit
@@ -28,18 +27,18 @@ struct AtelierApp: App {
   }
 }
 
-/// The stage. (A debug build asked for a picture of it on its side, where nothing turns the iPad, draws it turned
+/// The screens. (A debug build asked for a picture of them on their side, where nothing turns the iPad, draws them turned
 /// inside the upright screen: AtelierModel.shot.)
 struct Root: View {
   var body: some View {
 #if DEBUG
     if AtelierModel.shotTurned {
-      Turned { StageView() }
+      Turned { StageFrame() }
     } else {
-      StageView()
+      StageFrame()
     }
 #else
-    StageView()
+    StageFrame()
 #endif
   }
 }
@@ -234,6 +233,12 @@ final class AtelierModel: ObservableObject {
   func setLayout(_ layout: Int?, seat: GlowStage.Seat) {
     stage?.setLayout(layout, seat: seat)
     frame()
+  }
+
+  /// A track's sound when it is a person's own (GlowPackSound.id); nil: a built-in one.
+  func packSound(track: Int) -> String? {
+    guard let id = stage?.packSounds[track], !id.isEmpty else { return nil }
+    return id
   }
 
   /// A sound onto a track: the engine's number of a built-in one, or of a pack's that the engine holds.

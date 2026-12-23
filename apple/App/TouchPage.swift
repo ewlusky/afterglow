@@ -14,11 +14,6 @@ struct TouchPage: View {
   @State private var asked = 0
   @State private var later: DispatchWorkItem?
 
-  private static let rows: [(hand: SoundPictures.Hand, gesture: PadLight.Gesture, name: String, how: String)] = [
-    (.strike, .strike, "Strike", "Harder"), (.press, .press, "Press", "Leaning in"), (.glide, .glide, "Glide", "Sideways"),
-    (.slide, .slide, "Slide", "Up"), (.lift, .lift, "Lift", "Letting go slowly")
-  ]
-
   var body: some View {
     let t = app.song.selected, look = app.looks[t], tr = app.song.tracks[t], ink = Ink.track(t)
     VStack(spacing: 0) {
@@ -37,9 +32,9 @@ struct TouchPage: View {
 
       ScrollView {
         VStack(spacing: 0) {
-          picture(ink, kit: look.isKit)
-          Text(white(kit: look.isKit)).font(.look(17)).foregroundColor(.white).multilineTextAlignment(.center).padding(.horizontal, 20).padding(.bottom, 8)
-          ForEach(TouchPage.rows.filter { !look.isKit || $0.hand == .strike }, id: \.hand) { r in row(r, ink) }
+          picture(ink)
+          Text(hand.white).font(.look(17)).foregroundColor(.white).multilineTextAlignment(.center).padding(.horizontal, 20).padding(.bottom, 8)
+          ForEach(SoundPictures.Hand.of(kit: look.isKit), id: \.self) { h in row(h, ink) }
           HStack(alignment: .top, spacing: 14) {
             ForEach(0..<3, id: \.self) { i in
               VStack(alignment: .leading, spacing: 2) {
@@ -80,9 +75,9 @@ struct TouchPage: View {
     .onDisappear { desk.stopTrying() }
   }
 
-  private func picture(_ ink: Ink, kit: Bool) -> some View {
+  private func picture(_ ink: Ink) -> some View {
     ZStack {
-      AnswerHost(answer: answers[hand], ink: ink)
+      AnswerHost(answer: answers[hand], ink: ink, player: desk.player) { desk.answer = $0 }
       VStack {
         Text("starts")
         Spacer()
@@ -100,21 +95,21 @@ struct TouchPage: View {
     .foregroundColor(Ink.quiet.color)
     .frame(height: 262)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("The picture of this sound. " + white(kit: kit))
+    .accessibilityLabel("The picture of this sound. " + hand.white)
   }
 
-  private func row(_ r: (hand: SoundPictures.Hand, gesture: PadLight.Gesture, name: String, how: String), _ ink: Ink) -> some View {
-    let on = hand == r.hand
+  private func row(_ h: SoundPictures.Hand, _ ink: Ink) -> some View {
+    let on = hand == h
     return Button {
-      hand = r.hand
-      desk.play(r.hand)
+      hand = h
+      desk.play(h)
     } label: {
       HStack(spacing: 14) {
-        LightCanvas(make: { size, list in PadLight.draw(r.gesture, size: Double(min(size.width, size.height)), at: (0, 0), ink: ink, in: &list) }, room: 300)
+        LightCanvas(make: { size, list in PadLight.draw(h.gesture, size: Double(min(size.width, size.height)), at: (0, 0), ink: ink, in: &list) }, room: 300)
           .frame(width: 54, height: 54)
         VStack(alignment: .leading, spacing: 2) {
-          Text(r.name).font(.look(17)).foregroundColor(Ink.cream.color)
-          Text(says(r)).font(.look(15, .medium)).foregroundColor((on ? ink.say : Ink.dim).color).lineLimit(1).minimumScaleFactor(0.7)
+          Text(h.name).font(.look(17)).foregroundColor(Ink.cream.color)
+          Text(h.says(answers[h])).font(.look(15, .medium)).foregroundColor((on ? ink.say : Ink.dim).color).lineLimit(1).minimumScaleFactor(0.7)
         }
         Spacer(minLength: 0)
         Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold)).foregroundColor((on ? Ink.cream : Ink.dim).color).padding(.trailing, 8)
@@ -129,74 +124,12 @@ struct TouchPage: View {
     .accessibilityAddTraits(on ? .isSelected : [])
   }
 
-  /// What a touch does here, as it was measured.
-  private func says(_ r: (hand: SoundPictures.Hand, gesture: PadLight.Gesture, name: String, how: String)) -> String {
-    if r.hand == .glide { return "Sideways bends the note" }
-    guard let a = answers[r.hand] else { return " " }
-    if a.words.isEmpty { return r.how + (a.changes ? " changes its tone" : " hardly changes this sound") }
-    return r.how + " makes it " + (a.words.count == 1 ? a.words[0] : a.words.dropLast().joined(separator: ", ") + " and " + a.words.last!)
-  }
-
-  private func white(kit: Bool) -> String {
-    switch hand {
-    case .strike: return "White is what striking harder adds."
-    case .press: return "White is what pressing adds."
-    case .glide: return "White is where the note goes, an octave up."
-    case .slide: return "White is what sliding up adds."
-    case .lift: return "White is what letting go slowly adds."
-    }
-  }
-
   private func measure() {
     let t = app.song.selected, tr = app.song.tracks[t], mine = tr.mine.flatMap { id in app.mySounds.first { $0.id == id } }
     asked += 1
     let my = asked
-    desk.pictures.answers(StripSurface.key(app, t), mine: mine, knobs: tr.macros, hands: app.looks[t].isKit ? [.strike] : [.strike, .press, .glide, .slide, .lift]) { got in
+    desk.pictures.answers(StripSurface.key(app, t), mine: mine, knobs: tr.macros, hands: SoundPictures.Hand.of(kit: app.looks[t].isKit)) { got in
       if my == asked { answers = got }
     }
-  }
-}
-
-/// A sound and, in white, what a touch adds to it.
-final class AnswerSurface: LightSurface {
-  weak var desk: Desk?
-  var answer: SoundPictures.Answer? { didSet { if answer != oldValue { dress() } } }
-  var ink = Ink.sun { didSet { if ink != oldValue { wake() } } }
-  private var before: [SoundPicture.Dot] = []
-  private var after: [SoundPicture.Dot] = []
-
-  init() {
-    super.init(room: 2 * 1400, rate: 60, ground: Ink.ground)
-    isUserInteractionEnabled = false
-  }
-
-  required init(coder: NSCoder) { fatalError("made in code") }
-
-  private func dress() {
-    before = answer?.before.dots(rings: 13) ?? []
-    after = answer?.after.dots(rings: 13) ?? []
-    wake()
-  }
-
-  override func compose(now: CFTimeInterval, dt: Double) -> Bool {
-    let r = Double(min(bounds.width, bounds.height)) / 2 - 20, at = desk?.playing.map { SoundPicture.place(seconds: now - $0) }
-    PictureLight.compare(before, with: after, in: &list, x: Double(bounds.width) / 2, y: Double(bounds.height) / 2, radius: r, ink: ink, at: at)
-    return (at ?? 9) > 1.05
-  }
-}
-
-private struct AnswerHost: UIViewRepresentable {
-  @EnvironmentObject private var desk: Desk
-  let answer: SoundPictures.Answer?
-  let ink: Ink
-  func makeUIView(context: Context) -> AnswerSurface {
-    let v = AnswerSurface()
-    v.desk = desk
-    desk.answer = v
-    return v
-  }
-  func updateUIView(_ v: AnswerSurface, context: Context) {
-    v.ink = ink
-    v.answer = answer
   }
 }

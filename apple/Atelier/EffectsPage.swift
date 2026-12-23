@@ -1,0 +1,167 @@
+// ATELIER for the iPad – four effects on the whole mix, each a field to touch: across is one knob, up another, and it is on
+// while a finger is there, or for as long as it is left on. White is what it adds to the player in front, measured.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import SwiftUI
+import GlowKit
+
+struct EffectsPage: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let layout: StageLayout
+  @State private var answers: [SoundPictures.Answer] = []
+  @State private var asked = 0
+  @State private var later: DispatchWorkItem?
+
+  /// All that the pictures depend on.
+  private struct Of: Equatable {
+    var key: SoundKey
+    var knobs: [Double]
+    var effects: [SoundPictures.Effect]
+  }
+
+  var body: some View {
+    let of = Of(key: desk.key(desk.front), knobs: desk.dials.tracks[desk.front].knobs,
+                effects: desk.dials.slots.map { SoundPictures.Effect(kind: $0.kind, x: $0.x, y: $0.y, z: $0.z) })
+    VStack(spacing: 10) {
+      if layout.wide {
+        HStack(spacing: 12) { ForEach(0..<Dials.cards, id: \.self) { i in card(i) } }
+      } else {
+        VStack(spacing: 12) {
+          HStack(spacing: 12) { ForEach(0..<2, id: \.self) { i in card(i) } }
+          HStack(spacing: 12) { ForEach(2..<4, id: \.self) { i in card(i) } }
+        }
+      }
+      whole
+    }
+    .padding(.top, 8)
+    .padding(.horizontal, layout.margin)
+    .onChange(of: of, initial: true) { _, new in
+      later?.cancel()
+      let w = DispatchWorkItem { measure(new) }
+      later = w
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: w)
+    }
+    .onDisappear { later?.cancel() }
+  }
+
+  private func measure(_ of: Of) {
+    asked += 1
+    let my = asked
+    desk.pictures.made(of: of.key, mine: desk.mineOn(desk.front), knobs: of.knobs, by: of.effects) { got in if my == asked, !got.isEmpty { answers = got } }
+  }
+
+  private func card(_ i: Int) -> some View {
+    EffectCard(index: i, answer: i < answers.count ? answers[i] : nil)
+  }
+
+  /// What the whole mix always goes through: how bright it is, and how much room there is round it.
+  private var whole: some View {
+    HStack(spacing: 24) {
+      slim("Tone", "darker", "brighter", desk.dials.tone) { v in desk.turn { $0.tone = v } }
+      slim("Room", "dry", "wide", desk.dials.space) { v in desk.turn { $0.space = v } }
+    }
+    .frame(height: 48)
+    .padding(.horizontal, 6)
+  }
+
+  private func slim(_ name: String, _ low: String, _ high: String, _ value: Double, _ set: @escaping (Double) -> Void) -> some View {
+    HStack(spacing: 12) {
+      Text(name).font(.look(16)).foregroundColor(Ink.cream.color)
+      Text(low).font(.look(13.5, .medium)).foregroundColor(Ink.dim.color)
+      DotFader(label: "\(name) of the whole mix", value: value, ink: .bone, reset: 0.5, steps: 17, set: set)
+      Text(high).font(.look(13.5, .medium)).foregroundColor(Ink.dim.color)
+    }
+    .lineLimit(1)
+  }
+}
+
+private struct EffectCard: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let index: Int
+  let answer: SoundPictures.Answer?
+
+  var body: some View {
+    if let engine = model.engine {
+      let s = desk.dials.slots[index], touched = desk.touched.contains(index), on = touched || s.stays, ground = on ? RGB(0x332C3B) : RGB(0x1E1A24)
+      // (two of one family share their place in the engine: the one touched last is heard)
+      let twin = desk.dials.slots.indices.first { $0 != index && Effects.shares(desk.dials.slots[$0].kind, s.kind, engine) }
+      VStack(alignment: .leading, spacing: 0) {
+        FieldHost(card: index, knobs: (s.x, s.y), stays: s.stays, answer: answer)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .accessibilityLabel("\(Said.name(Effects.name(s.kind, engine))): touch to hear it")
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(alignment: .firstTextBaseline) {
+            Text(Said.name(Effects.name(s.kind, engine))).font(.look(22, .title)).tracking(-0.3).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6)
+            Spacer(minLength: 4)
+            Text(touched ? "On" : s.stays ? "Left on" : "Off").font(.look(16)).foregroundColor((on ? Ink.cream : Ink.dim).color).fixedSize()
+          }
+          Text(twin == nil ? Effects.says(s.kind) : "Takes turns with \(Said.name(Effects.name(desk.dials.slots[twin ?? 0].kind, engine)))")
+            .font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2)
+          HStack(spacing: 0) {
+            value("arrow.right", Said.name(Effects.knob(s.kind, 0, engine)), s.x)
+            value("arrow.up", Said.name(Effects.knob(s.kind, 1, engine)), s.y)
+          }
+          .padding(.top, 10)
+          Text(Said.name(Effects.knob(s.kind, 2, engine))).font(.look(15)).foregroundColor(Ink.cream.color).padding(.top, 10)
+          DotFader(label: Said.name(Effects.knob(s.kind, 2, engine)), value: s.z, ink: .bone, steps: 14) { v in desk.turn { $0.slots[index].z = v } }.frame(height: 40)
+          HStack(spacing: 8) {
+            Button { desk.turn { $0.slots[index].stays.toggle() } } label: { Text(s.stays ? "Left on" : "Leave on") }
+              .buttonStyle(Chip(on: s.stays, fill: on ? RGB(0x4A4252) : RGB(0x35303B), height: 48, size: 15.5, round: 18, padding: 6))
+              .accessibilityAddTraits(s.stays ? .isSelected : [])
+            Menu {
+              ForEach(0..<Effects.count, id: \.self) { k in
+                Way(words: "\(Said.name(Effects.name(k, engine))): \(Effects.says(k).lowercased())", on: s.kind == k) { desk.change(card: index, to: k) }
+              }
+            } label: {
+              Text("Change").font(.look(15.5)).foregroundColor(Ink.cream.color).frame(maxWidth: .infinity, minHeight: 48)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill((on ? RGB(0x4A4252) : RGB(0x35303B)).color))
+            }
+            .accessibilityLabel("Another effect here")
+          }
+          .padding(.top, 8)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 14)
+      }
+      .background(ground.color)
+      .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+      .animation(.easeOut(duration: 0.12), value: on)
+    }
+  }
+
+  private func value(_ icon: String, _ name: String, _ v: Double) -> some View {
+    VStack(alignment: .leading, spacing: 1) {
+      HStack(spacing: 5) {
+        Image(systemName: icon).font(.system(size: 11, weight: .bold))
+        Text(name).font(.look(14.5, .medium)).lineLimit(1).minimumScaleFactor(0.7)
+      }
+      .foregroundColor(Ink.quiet.color)
+      Text("\(Int((v * 100).rounded()))").font(.look(22, .title).monospacedDigit()).foregroundColor(Ink.cream.color)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
+  }
+}
+
+private struct FieldHost: UIViewRepresentable {
+  @EnvironmentObject private var desk: StageDesk
+  let card: Int
+  let knobs: (x: Double, y: Double)
+  let stays: Bool
+  let answer: SoundPictures.Answer?
+
+  func makeUIView(context: Context) -> FieldSurface {
+    let v = FieldSurface(), i = card
+    v.touched = { [weak desk] at in desk?.touch(card: i, at) }
+    return v
+  }
+
+  func updateUIView(_ v: FieldSurface, context: Context) {
+    v.knobs = knobs
+    v.stays = stays
+    v.answer = answer
+  }
+}

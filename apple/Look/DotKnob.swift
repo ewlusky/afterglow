@@ -1,0 +1,77 @@
+// The look of both apps – a knob of dots: they grow along its way, a cream one where it stands, its value in the middle.
+// It is turned by dragging: up or to the right is more. Two quick taps put it back.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import SwiftUI
+
+struct DotKnob: View {
+  let label: String
+  /// What it does, in a few words.
+  var note = ""
+  let value: Double
+  let ink: Ink
+  var reset: Double?
+  /// It is the one that is being turned: what it adds is white.
+  var hot = false
+  let set: (Double) -> Void
+  /// The finger came or went.
+  var held: (Bool) -> Void = { _ in }
+
+  @State private var from: Double?
+  @State private var lastDown = Date.distantPast
+  private static let steps = 17, travel = 220.0
+
+  var body: some View {
+    VStack(spacing: 1) {
+      Canvas { gc, size in draw(gc, size) }
+        .frame(width: 104, height: 92)
+        .overlay {
+          Text("\(Int((value * 100).rounded()))").font(.look(23, .title).monospacedDigit()).foregroundColor(hot ? .white : Ink.cream.color).offset(y: 2)
+        }
+      Text(label).font(.look(17, hot ? .title : .strong)).foregroundColor(hot ? .white : Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
+      if !note.isEmpty { Text(note).font(.look(13.5, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.8) }
+    }
+    .contentShape(Rectangle())
+    .gesture(
+      DragGesture(minimumDistance: 0)
+        .onChanged { v in turn(v) }
+        .onEnded { _ in
+          from = nil
+          held(false)
+        }
+    )
+    .accessibilityElement()
+    .accessibilityLabel(note.isEmpty ? label : "\(label), \(note)")
+    .accessibilityValue("\(Int((value * 100).rounded())) percent")
+    .accessibilityAdjustableAction { d in set(min(1, max(0, value + (d == .increment ? 0.05 : -0.05)))) }
+  }
+
+  private func turn(_ v: DragGesture.Value) {
+    if from == nil {
+      held(true)
+      let now = Date()
+      if let reset = reset, now.timeIntervalSince(lastDown) < 0.3 {
+        lastDown = .distantPast
+        from = .nan                                    // (the second tap: it stays there until the finger lifts)
+        set(reset)
+        return
+      }
+      lastDown = now
+      from = value
+    }
+    guard let start = from, !start.isNaN else { return }
+    let way = Double(v.translation.width) - Double(v.translation.height)
+    guard abs(way) > 2 else { return }
+    set(min(1, max(0, start + way / DotKnob.travel)))
+  }
+
+  private func draw(_ gc: GraphicsContext, _ size: CGSize) {
+    let n = DotKnob.steps, r = 38.0, cx = Double(size.width) / 2, cy = Double(size.height) / 2 + 2, k = Int((value * Double(n - 1)).rounded())
+    func dot(_ i: Int, _ more: Double, _ c: RGB) {
+      let u = Double(i) / Double(n - 1), a = (-140 + 280 * u) * .pi / 180, q = 1.6 + 3 * u + more
+      gc.fill(Path(ellipseIn: CGRect(x: cx + r * sin(a) - q, y: cy - r * cos(a) - q, width: 2 * q, height: 2 * q)), with: .color(c.color))
+    }
+    for i in 0..<n { dot(i, 0, i > k ? ink.panel.mix(ink.rest, 0.5) : hot ? .white : ink.main) }
+    dot(k, 2.6, Ink.cream)
+  }
+}

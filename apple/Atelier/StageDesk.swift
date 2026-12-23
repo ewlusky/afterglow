@@ -1,0 +1,566 @@
+// ATELIER for the iPad – what the screens need beyond the model: which page is up and which player stands in front, the line
+// that says what to do, the settings the stage itself does not keep, the sounds' pictures, and "Show me", the app's own
+// finger.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import SwiftUI
+import Combine
+import UIKit
+import GlowKit
+import GlowCore
+
+final class StageDesk: ObservableObject {
+  @Published var page = StagePage.stage { didSet { if page != oldValue { left(oldValue) } } }
+  @Published var panel: StagePanel? { didSet { if panel != oldValue { quiet() } } }
+  /// The player in front: the one tapped last, or on the stage the one somebody plays. Its sound, chords and Record are
+  /// what the screens are about.
+  @Published private(set) var front = 1
+  @Published private(set) var line = Line(small: "")
+  /// What each player does, under its name.
+  @Published private(set) var states = ["", "", "", ""]
+  @Published private(set) var dials = Dials()
+  /// "Show me" is under way.
+  @Published private(set) var shows = false
+  /// The keys on the glass start from this C.
+  @Published var low = 48
+  /// What the picture on the sound's page shows in white, in words.
+  @Published var shown = "" { didSet { if shown != oldValue { speak() } } }
+  /// The engine is there and the stage stands.
+  @Published private(set) var ready = false
+
+  let pictures = SoundPictures()
+  /// Plays a touch away from the instruments, for the page that shows what it adds.
+  let player = HandPlayer()
+  let band = Band()
+  weak var answer: AnswerSurface?
+
+  private(set) weak var model: AtelierModel?
+  private var watching: Set<AnyCancellable> = []
+  private var kept: DispatchWorkItem?
+  /// The surfaces that are on the screen: woken when something sounds.
+  private struct Weak { weak var it: LightSurface? }
+  private var surfaces: [Weak] = []
+  private var seats: [Int: Weak] = [:]
+  // who played last, and when each was last heard to
+  private var playedNotes = 0
+  private var playedAt = [Double](repeating: 0, count: GlowStage.tracks)
+  // the beat, between two pictures of the engine
+  private var beatAt = (bar: 0, beat: 0, at: 0.0)
+  private var countAt = (count: 0, at: 0.0)
+  /// The players in the order their loops were laid, the last one last.
+  private var laid: [Int] = []
+  private var note = (text: "", at: -99.0)
+  private var showLine: Line?
+  private var showTimer: CADisplayLink?
+  private var showAt = 0.0
+  private var hit = -1
+
+  // MARK: following the model
+
+  func follow(_ model: AtelierModel) {
+    guard self.model == nil else { return }
+    self.model = model
+    band.now = { [weak self] in self?.now() ?? [] }
+    band.pictures = { [weak self] in self?.faces() ?? [] }
+    band.closed = { [weak self] t in self?.closed(t) }
+    player.emit = { [weak self] status, d1, d2 in self?.send(status, d1, d2) }
+    model.$picture.receive(on: DispatchQueue.main).sink { [weak self] p in
+      self?.begin(p)
+      self?.look()
+    }.store(in: &watching)
+    model.live.$now.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.tick() }.store(in: &watching)
+    model.$note.receive(on: DispatchQueue.main).sink { [weak self] n in
+      self?.note = (n, CACurrentMediaTime())
+      self?.speak()
+    }.store(in: &watching)
+    model.$loading.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.speak() }.store(in: &watching)
+    model.$packs.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.wantFaces() }.store(in: &watching)
+    pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.wake() }.store(in: &watching)
+    pictures.start()
+  }
+
+  /// The stage stands for the first time: what was kept is put back.
+  private func begin(_ p: GlowStage.Picture) {
+    guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
+    if let was = Dials.kept(in: .standard) {
+      was.put(on: engine)
+    } else {
+      for (i, kind) in Dials.first.enumerated() { engine.set(GS_FX_KIND, i, Float(kind)) }
+    }
+    dials = Dials(reading: engine)
+    front = 1
+    model?.choose(track: front)
+    ready = true
+    wantFaces()
+#if DEBUG
+    pose()
+#endif
+  }
+
+  /// Something changed that a person or an instrument did.
+  private func look() {
+    read()
+    wantFaces()
+    speak()
+    wake()
+  }
+
+  /// Thirty times a second while anything moves.
+  private func tick() {
+    guard ready, let model = model else { return }
+    band.step(CACurrentMediaTime())
+    if let p = model.engine?.played, p.notes != playedNotes {
+      playedNotes = p.notes
+      let now = CACurrentMediaTime()
+      playedAt[p.track] = now
+      // (with two people playing it stays with the one it is on, until that one rests)
+      if page == .stage, panel == nil, p.track != front, now - playedAt[front] > 1.6, model.picture.recording < 0 { step(to: p.track) }
+    }
+    if front == 1 || front == 3 { followKeys() }
+    read()
+    speak()
+    wake()
+  }
+
+  /// The settings as the engine has them: an instrument or a layout's strip may have moved one.
+  private func read() {
+    guard ready, let engine = model?.engine else { return }
+    let now = Dials(reading: engine)
+    guard now != dials else { return }
+    dials = now
+    keepSoon()
+  }
+
+  private func keepSoon() {
+    kept?.cancel()
+    let w = DispatchWorkItem { [weak self] in self?.dials.keep(in: .standard) }
+    kept = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+  }
+
+  /// The app is about to leave the screen: what was turned a moment ago is kept now, and no finger stays down.
+  func rest() {
+    kept?.cancel()
+    if ready { dials.keep(in: .standard) }
+    quiet()
+    for s in surfaces { (s.it as? FingerSurface)?.releaseAll() }
+  }
+
+  // MARK: settings
+
+  /// Settings changed by a person: onto the engine at once.
+  func turn(_ change: (inout Dials) -> Void) {
+    guard let engine = model?.engine else { return }
+    var d = dials
+    change(&d)
+    guard d != dials else { return }
+    d.put(on: engine, over: dials)
+    // (what the engine made of it: a new effect comes with knobs of its own)
+    dials = Dials(reading: engine)
+    keepSoon()
+  }
+
+  func turnTrack(_ change: (inout Dials.Track) -> Void) { let t = front; turn { change(&$0.tracks[t]) } }
+
+  /// Another effect onto a card, with the knobs it comes with.
+  func change(card: Int, to kind: Int) {
+    guard let engine = model?.engine, card < Dials.cards else { return }
+    touch(card: card, nil)
+    engine.set(GS_FX_KIND, card, Float(kind))
+    dials = Dials(reading: engine)
+    keepSoon()
+  }
+
+  /// A finger on an effect's field: its two knobs, and it is on while the finger is there.
+  func touch(card: Int, _ at: (x: Double, y: Double)?) {
+    guard let engine = model?.engine else { return }
+    if let k = at {
+      turn {
+        $0.slots[card].x = k.x
+        $0.slots[card].y = k.y
+      }
+      if !touched.contains(card) {
+        touched.insert(card)
+        engine.post(.screen, 9, card, 1)
+      }
+    } else if touched.remove(card) != nil {
+      engine.post(.screen, 9, card, 0)
+    }
+  }
+  @Published private(set) var touched: Set<Int> = []
+
+  // MARK: the players
+
+  /// A player steps to the front.
+  func step(to t: Int) {
+    guard t != front, t >= 0, t < GlowStage.tracks else { return }
+    stopTrying()
+    front = t
+    shown = ""
+    model?.choose(track: t)
+    if t == 1 || t == 3 { followKeys() }
+    speak()
+    wake()
+  }
+
+  func strip(_ t: Int) -> GlowStage.Strip? { model.flatMap { t < $0.picture.strips.count ? $0.picture.strips[t] : nil } }
+
+  /// The players' sounds as a screen says them.
+  @Published private(set) var names = ["", "", "", ""]
+  func name(_ t: Int) -> String { names[t] }
+  private func rename() {
+    let now = (0..<GlowStage.tracks).map { t in mineOn(t)?.name ?? strip(t).map { Said.name($0.name) } ?? "" }
+    if now != names { names = now }
+  }
+
+  /// A person's own sound by its id.
+  func mine(_ id: String) -> GlowPackSound? { model?.packs.lazy.flatMap { $0.sounds }.first { $0.id == id } }
+  func key(_ t: Int) -> SoundKey {
+    if let id = model?.packSound(track: t) { return .mine(id) }
+    return .builtIn(strip(t)?.sound ?? 0)
+  }
+  func mineOn(_ t: Int) -> GlowPackSound? { model?.packSound(track: t).flatMap { mine($0) } }
+
+  private func faces() -> [SoundPicture?] { (0..<GlowStage.tracks).map { pictures.all[key($0)] } }
+  private func wantFaces() {
+    rename()
+    for t in 0..<GlowStage.tracks { if let s = mineOn(t) { pictures.want(s) } }
+  }
+
+  /// "A minor".
+  func keyWords() -> String {
+    guard let engine = model?.engine else { return "" }
+    let scale = Said.scale(engine.scaleName(dials.scale))
+    return Said.key(engine.keyName(dials.key)) + " " + scale.prefix(1).lowercased() + scale.dropFirst()
+  }
+
+  /// A sound for the player in front, its knobs where it was made.
+  func choose(_ sound: Int) {
+    model?.setSound(sound, track: front)
+    fresh()
+  }
+  func choose(_ sound: GlowPackSound) {
+    guard let model = model, model.loading == nil else { return }
+    model.choose(track: front)
+    model.play(sound)
+    fresh()
+  }
+  private func fresh() {
+    shown = ""
+    turnTrack { $0.knobs = [0.5, 0.5, 0.5] }
+  }
+
+  // MARK: the loops
+
+  /// Record is for the one being recorded, else for the player in front.
+  var recordTrack: Int { model.map { $0.picture.recording >= 0 ? $0.picture.recording : front } ?? front }
+  func record() {
+    stopTrying()
+    model?.record(track: recordTrack)
+  }
+  func record(_ t: Int) {
+    stopTrying()
+    step(to: t)
+    model?.record(track: t)
+  }
+
+  /// Whose last layer Undo takes: the one being laid, else the one laid last.
+  var undoTrack: Int? {
+    guard let p = model?.picture else { return nil }
+    if p.recording >= 0 { return p.recording }
+    return laid.last { t in p.strips[t].loop.layers > 0 } ?? p.strips.last { $0.loop.layers > 0 }?.track
+  }
+  func undo() { if let t = undoTrack { model?.undo(track: t) } }
+
+  private func closed(_ t: Int) {
+    laid.removeAll { $0 == t }
+    laid.append(t)
+  }
+
+  func transport() { if let model = model { model.transport(play: !model.picture.playing) } }
+
+  // MARK: what the light is made from
+
+  private func beats(_ now: Double) -> Double {
+    guard let live = model?.live.now else { return 0 }
+    if live.bar != beatAt.bar || live.beat != beatAt.beat { beatAt = (live.bar, live.beat, now) }
+    return Double(max(0, live.beat - 1)) + min(1, (now - beatAt.at) * dials.tempo / 60)
+  }
+
+  private func now() -> [FaceLife.Now] {
+    guard let model = model, model.picture.strips.count == GlowStage.tracks else { return [] }
+    let live = model.live.now, time = CACurrentMediaTime(), in4 = beats(time) / 4
+    return model.picture.strips.map { s in
+      let t = s.track
+      var n = FaceLife.Now()
+      if t < live.loud.count { n.amps = live.loud[t] }
+      if t < live.peaks.count { n.peak = Double(live.peaks[t]) }
+      n.loop = FaceLife.Loop(state: s.loop.state.face, bars: s.loop.bars, place: t < live.positions.count ? live.positions[t] : 0,
+                             laid: max(0, Double(live.bar - 1) + in4), target: s.loop.closesAt)
+      n.running = model.picture.playing
+      n.muted = s.muted
+      n.calm = UIAccessibility.isReduceMotionEnabled
+      return n
+    }
+  }
+
+  /// The notes of a player that sound, by how strongly their keys and pads shine.
+  func sounding(_ t: Int) -> [Int: Double] {
+    guard let live = model?.live.now, t < live.loud.count else { return [:] }
+    return live.loud[t].mapValues { min(1, Double($0).squareRoot() * 1.3) }
+  }
+
+  /// Beats of count-in still to go, and how far into this one it is.
+  func counting() -> (count: Int, beat: Double) {
+    guard let live = model?.live.now else { return (0, 0) }
+    let time = CACurrentMediaTime()
+    if live.countIn != countAt.count { countAt = (live.countIn, time) }
+    return (live.countIn, min(1, (time - countAt.at) * dials.tempo / 60))
+  }
+
+  /// A surface came onto the screen.
+  func shows(_ v: LightSurface) {
+    surfaces.removeAll { $0.it == nil || $0.it === v }
+    surfaces.append(Weak(it: v))
+  }
+  /// A seat's own surface: "Show me" plays on it.
+  func seat(_ t: Int, _ v: FingerSurface) {
+    shows(v)
+    seats[t] = Weak(it: v)
+  }
+  private func wake() { for s in surfaces { s.it?.wake() } }
+
+  /// The keys on the glass go to where the notes are that somebody plays elsewhere.
+  private func followKeys() {
+    let t = front == 3 && glassKeys ? 3 : 1
+    guard let live = model?.live.now, t < live.sounding.count, let v = seats[1]?.it as? KeySurface, v.fingers.isEmpty, !v.board.tiles.contains(where: { $0.isDrum }) else { return }
+    guard let n = live.sounding[t].first, !live.sounding[t].contains(where: { $0 >= v.board.low && $0 <= v.board.high }) else { return }
+    let to = Keys.follow(n, low: low, whites: v.board.whites)
+    if to != low { low = to }
+  }
+
+  /// Nobody sits at the keys: the glass is played there, and it plays the extra one when that stands in front.
+  var glassKeys: Bool { strip(1)?.instruments.isEmpty ?? true }
+  /// The track the keys on the glass play.
+  var keysTrack: Int { front == 3 && glassKeys ? 3 : 1 }
+
+  // MARK: notes of the app's own
+
+  /// A MIDI message for a player, from a finger on the glass (or the app's own).
+  func send(_ status: Int, _ d1: Int, _ d2: Int, track: Int? = nil) {
+    let t = track ?? front, from = GlowStage.Seat(rawValue: t).map { GlowStage.surface($0) } ?? GlowEngine.screenSource
+    model?.engine?.midi(.screen, from: from, pad: true, status, d1, d2)
+  }
+
+  /// Eight notes to try the sound in front with: the scale from the home note; a kit's first eight drums.
+  func tryNotes() -> [TryNote] {
+    guard let engine = model?.engine else { return [] }
+    let look = NoteLook(engine: engine, track: front)
+    if look.kit { return (0..<8).map { TryNote(note: NoteLook.drums + $0, home: $0 == 0, name: Said.name(engine.kitPadName(look.sound, pad: $0))) } }
+    let from = 48 + look.key, bass = engine.soundCategory(look.sound) == 2 ? -12 : 0
+    return look.scale.map { from + bass + $0 }.eight(from + bass).map {
+      TryNote(note: $0, home: ($0 - from) % 12 == 0, name: Said.key(engine.keyName($0 % 12)))
+    }
+  }
+
+  func tries(_ n: TryNote, finger: Int, on: Bool) {
+    guard n.note >= 0, n.note < 128 else { return }
+    let ch = 1 + finger % 14
+    if on {
+      player.stop()
+      send(0xE0 | ch, 0, 64)
+      send(0xB0 | ch, 74, 64)
+      send(0xD0 | ch, 50, 0)
+      send(0x90 | ch, n.note, 92)
+    } else {
+      send(0x80 | ch, n.note, 64)
+    }
+  }
+
+  /// A touch, played as its picture was measured.
+  func play(_ hand: SoundPictures.Hand) {
+    guard model?.picture.recording ?? 0 < 0, let note = tryNotes().first(where: { $0.home })?.note else { return }
+    player.play(hand, note: note, kit: strip(front)?.kit ?? false)
+    answer?.wake()
+  }
+
+  func stopTrying() { player.stop() }
+
+  /// A chord of the wheel goes down or comes up. The player's own chords play it when they make the same one from its root
+  /// (the key's own chords do); else its kind is set for this one note, and set back at once.
+  func chord(_ spot: ChordWheel.Spot, on: Bool) {
+    guard let engine = model?.engine else { return }
+    let t = front, now = dials.tracks[t], note = ChordWheel.note(spot.root, from: 48), ch = 13
+    guard on else { return send(0x80 | ch, note, 64) }
+    let kind = spot.kind == .major ? 1 : spot.kind == .minor ? 2 : 3
+    // (what is set and the notes reach the sound in the order they are given)
+    engine.set(GS_CH_ON, t, 1)
+    if !(spot.fits && now.type == 0) { engine.set(GS_CH_TYPE, t, Float(kind)) }
+    if now.shape == 0 { engine.set(GS_CH_CPLX, t, 1) }
+    send(0xE0 | ch, 0, 64)
+    send(0xB0 | ch, 74, 64)
+    send(0xD0 | ch, 45, 0)
+    send(0x90 | ch, note, 88)
+    engine.set(GS_CH_ON, t, now.chords ? 1 : 0)
+    engine.set(GS_CH_TYPE, t, Float(now.type))
+    engine.set(GS_CH_CPLX, t, Float(now.shape))
+  }
+
+  // MARK: "Show me"
+
+  /// The app's own finger plays the player in front on its seat, a line for each touch.
+  func show() {
+    if shows { return stopShowing() }
+    guard let model = model, model.picture.recording < 0 else { return }
+    panel = nil
+    page = .stage
+    stopTrying()
+    shows = true
+    hit = -1
+    showLine = nil
+    showAt = CACurrentMediaTime() + 0.25             // (the stage may have to come up first)
+    let link = CADisplayLink(target: ShowTicker(self), selector: #selector(ShowTicker.tick))
+    link.add(to: .main, forMode: .common)
+    showTimer = link
+  }
+
+  func stopShowing() {
+    guard shows else { return }
+    showTimer?.invalidate()
+    showTimer = nil
+    shows = false
+    showLine = nil
+    for s in seats.values { (s.it as? FingerSurface)?.show(point: nil, press: 0) }
+    speak()
+  }
+
+  fileprivate func showStep() {
+    let t = CACurrentMediaTime() - showAt, seat = front == 3 ? 1 : front
+    guard t >= 0 else { return }
+    guard let v = seats[seat]?.it as? FingerSurface, v.window != nil, !v.played else { return stopShowing() }
+    func tell(_ big: String, _ small: String) {
+      let l = Line(big: big, small: small, tone: .strong)
+      if l != showLine {
+        showLine = l
+        speak()
+      }
+    }
+    if strip(front)?.kit ?? false {
+      guard let k = ShowMe.kit(t) else { return stopShowing() }
+      tell(k.big, k.small)
+      if hit != k.hit {
+        v.show(point: nil, press: 0)
+        hit = k.hit
+      }
+      v.show(point: k.down ? v.drum(k.pad) : nil, press: 0.55)
+      return
+    }
+    guard let home = v.home(), let s = ShowMe.note(t, right: true) else { return stopShowing() }
+    tell(s.big, s.small)
+    v.show(point: s.finger.map { CGPoint(x: home.at.x + CGFloat($0.right) * home.step.width, y: home.at.y - CGFloat($0.up) * home.step.height) }, press: CGFloat(s.finger?.press ?? 0))
+  }
+
+  // MARK: words
+
+  private func moment() -> StageGuide.Moment {
+    var m = StageGuide.Moment()
+    m.page = page
+    m.panel = panel
+    m.front = front
+    m.names = names
+    m.key = keyWords()
+    m.shown = shown
+    if let model = model {
+      m.picture = model.picture
+      m.live = model.live.now
+      if let id = model.loading { m.loading = (0..<GlowStage.tracks).first { model.packSound(track: $0) == id } ?? model.track }
+    }
+    if !note.text.isEmpty, CACurrentMediaTime() - note.at < 7 { m.note = note.text }
+    return m
+  }
+
+  func speak() {
+    guard ready else { return }
+    let m = moment(), l = showLine ?? StageGuide.line(m)
+    if l != line { line = l }
+    let s = (0..<GlowStage.tracks).map { StageGuide.state($0, m, chords: dials.tracks[$0].chords, arp: dials.tracks[$0].arp) }
+    if s != states { states = s }
+  }
+
+  private func left(_ old: StagePage) {
+    quiet()
+    panel = nil
+    shown = ""
+    speak()
+  }
+
+  /// Nothing that a page started plays on.
+  private func quiet() {
+    stopTrying()
+    for card in touched { touch(card: card, nil) }
+    speak()
+  }
+
+#if DEBUG
+  /// A picture of a page was asked for (AtelierModel.shot plays the made-up instruments): "seated-sound-turned" is the sound's page.
+  private func pose() {
+    guard let what = ProcessInfo.processInfo.environment["ATELIER_SHOT"] else { return }
+    let words = what.split(separator: "-").map(String.init)
+    func after(_ s: Double, _ work: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: work) }
+    for w in words {
+      switch w {
+      case "sound":
+        after(3.6) {
+          self.step(to: 2)
+          self.page = .sound
+        }
+        after(4.6) { self.turnTrack { $0.knobs[0] = 0.88 } }
+      case "chords":
+        after(3.6) {
+          self.step(to: 1)
+          self.page = .chords
+          self.turnTrack {
+            $0.chords = true
+            $0.arp = true
+          }
+        }
+      case "effects":
+        after(3.6) {
+          self.page = .effects
+          self.turn {
+            $0.slots[3].stays = true
+            $0.slots[2].stays = true
+          }
+        }
+      case "loops": after(3.6) { self.page = .loops }
+      case "sounds": after(3.6) { self.panel = .sounds }
+      case "layouts":
+        after(3.6) {
+          self.step(to: 2)
+          self.panel = .layouts(.right)
+        }
+      case "song": after(3.6) { self.panel = .song }
+      case "instruments": after(3.6) { self.panel = .instruments }
+      default: break
+      }
+    }
+  }
+#endif
+}
+
+private extension Array where Element == Int {
+  /// A scale's first notes up to its octave: eight of them, more of the next octave where the scale is short.
+  func eight(_ home: Int) -> [Int] {
+    guard !isEmpty else { return [home] }
+    return (0..<8).map { self[$0 % count] + 12 * ($0 / count) }
+  }
+}
+
+/// The display link holds its target strongly: this holds the desk weakly.
+private final class ShowTicker: NSObject {
+  weak var desk: StageDesk?
+  init(_ desk: StageDesk) { self.desk = desk }
+  @objc func tick(_ link: CADisplayLink) {
+    if let desk = desk { desk.showStep() } else { link.invalidate() }
+  }
+}
