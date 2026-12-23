@@ -5,8 +5,9 @@ inside an Audio Unit inside an app, checked against the web engine to the last b
 keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments, and a reader of a person's
 own sound packs, checked against the web apps' reader on made-up packs and on one person's twenty real ones: a zip in
 the app's folder is a pack, and any of its sounds goes onto a track, also a pack's synth sounds that have no samples
-(read as voices of the engine's own). There is no real app yet, only a proof screen. Nothing here has run on a real
-iPhone or iPad; the two instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
+(read as voices of the engine's own). AFTERGLOW's own screens are in: the grid, the tracks and their loops, the
+transport, NOISE's switches, the mixer and the sounds. Nothing here has run on a real iPhone or iPad yet; the two
+instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
 
 | Folder | What |
 |---|---|
@@ -17,7 +18,7 @@ iPhone or iPad; the two instruments' drivers have met the real ones from a PC, n
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. |
-| `App/` | AFTERGLOW for the iPhone. For now the proof screen: four tracks and their sounds, a grid for fingers in the colours a Lightpad shows, a person's own packs, the MIDI sources with what each one's lights show, and what the hardware and the audio thread report. |
+| `App/` | AFTERGLOW for the iPhone (and an iPad): the iPad page's AFTERGLOW (`ipad/afterglow/`) as a native app. `Model.swift` holds the state and talks to the engine; `PlayScreen.swift` the screen (upright: the sound, the four tracks with their loop squares, the transport, the grid, NOISE's switches; wider than tall: the song beside the grid); `GridSurface.swift` and `Grid.metal` the grid, drawn with Metal at the display's rate, read as MPE as the page reads a touch (`ipad/core/surface.js`); `Tracks.swift`, `MixView.swift`, `SoundBrowser.swift` (built-in sounds and a person's own packs), `InstrumentsView.swift` (MIDI sources, what each one's lights show, what the hardware reports); `Snap.swift` reads the engine's picture of what plays; `Song.swift` is what is kept between launches. CI takes pictures of the screens in the simulator (`apple.yml`, into its log). |
 | `Atelier/` | ATELIER for the iPad. For now the same proof screen under its own name and icon. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
@@ -98,7 +99,8 @@ stay in their slots, and whoever holds the engine holds it still.
   drums and plucks. With the switch on, the sound reaches the room's eight lines through a diffuser (four steps of
   delays, turns and a mix of all channels), and the answer is as dense as noise after 12 ms, as long and as loud as
   before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
-  sound do not move. The proof screen has it as "Smoother room (try both)", so it can be judged by ear; nobody has yet.
+  sound do not move. AFTERGLOW's MIX has it as SMOOTHER ROOM (ATELIER's proof screen as "Smoother room (try both)"), so
+  it can be judged by ear; nobody has yet.
 
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
