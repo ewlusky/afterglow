@@ -78,6 +78,8 @@ targets:
       - path: Core/glow_audio.c
       - path: Core/glow_packs.c
       - path: Core/glow_preset.c
+      - path: Core/touch
+        excludes: ["*.md"]
       - path: Core/copies
         excludes: ["*.h"]
       - path: AU/glow_au.m

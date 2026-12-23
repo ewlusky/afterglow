@@ -13,6 +13,7 @@ iPhone or iPad; the two instruments' drivers have met the real ones from a PC, n
 | `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`, and `glow_preset.c` for a pack's synth sounds). No Apple header: built and tested on Linux too. |
 | `Core/solo/`, `Core/rack/` | **SOLO**, our own engine for presets of the ".Strobe2" kind, and **RACK**, the 29 effects that presets of the ".Strobe2" and ".Cypher2" kinds put behind their voices. Plain C, rebuilt from the makers' public manuals and from measurements of a licensed copy (each guessed constant is marked `LAW`); tested on the bench by `test/solotest.c` with a made-up preset. Not built into an app yet. Their own READMEs say how they are judged. |
 | `Core/trio/` | **TRIO**, an engine of our own for presets of the Cypher2 kind, measured against the original (its own README). Not in an app yet. |
+| `Core/touch/` | A touch layout for every kind of sound, and tunings from Scala's files (see "Touch layouts" below). In the apps' core, not on their screens yet. |
 | `Core/synth/`, `Synth/` | **ATELIER Synth**, a synthesizer of its own beside the two apps, with a plug-in for other hosts. It shares no code with them, has its own workflow (`synth.yml`) and is not sent to TestFlight yet. [Its own README](Synth/README.md). |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
@@ -27,10 +28,22 @@ iPhone simulator, and an unsigned build of both apps for a real device, checked 
 
 ## To a device, through TestFlight
 
-`.github/workflows/testflight.yml` signs both apps and sends them to App Store Connect whenever `apple.yml` has passed on
-`main`, or by hand (`gh workflow run testflight.yml`), then waits for Apple's answer and writes the commit's title as the
-build's notes. The builds are marked for internal testing only: they can reach nobody outside the owner's own team. No
-signed file is kept by GitHub, and the logs, which are public, show errors only, without names or ids.
+`.github/workflows/testflight.yml` signs both apps and sends them to App Store Connect when `apple.yml` has passed on
+`main` and something that is in an app has changed since the last build sent, or by hand (`gh workflow run
+testflight.yml`), then waits for Apple's answer. A change to tests, tools, workflows or words alone sends nothing: the
+first job, `gate`, says why. The build's notes ("What to Test" in TestFlight) are the titles of the commits since the
+build before, so a pull request's title is what a tester reads: plain words pay. A build's number is the run's number
+and attempt (3.1), and the run's title names the commit it built. The builds are marked for internal testing only: they
+can reach nobody outside the owner's own team. No signed file is kept by GitHub, and the logs, which are public, show
+errors only, without names or ids.
+
+One Mac builds and sends both apps, and an app that cannot be built or sent does not hold the other back. GitHub is
+short of Macs: a job that waits too long for one is given up, and its run turns red though nothing failed.
+`.github/workflows/again.yml` starts such a job again, twice at most, for this workflow as for `apple.yml` and the
+pages' tests. A second try's builds carry its own number (17.2 after 17.1). A run that failed is not taken as sent:
+the next run that passes sends both apps, with everything since the last build that went out whole. On `main` a merge
+does not stop the run of `apple.yml` before it (the next one waits its turn), so a build on its way is not lost to the
+next merge.
 
 There is no certificate to look after: with an App Store Connect team key (it must have Admin access; lower roles are
 refused at "cloud signing"), Xcode has Apple sign in its cloud. The archive itself is made unsigned, so no development
@@ -43,7 +56,17 @@ certificate and no registered device is needed. Setting it up, once:
    Connect, because Apple's API cannot make one; then `node apple/tools/asc.mjs tester EMAIL` makes the group that gets
    every build.
 
-A TestFlight build opens for 90 days: after a quiet spell, run the workflow by hand.
+What Apple knows of the builds, asked from a machine that has the key (`ASC_KEY_ID`, `ASC_ISSUER_ID` and the file's path
+in `ASC_KEY_FILE`):
+
+- `node apple/tools/asc.mjs apps`: each app's newest builds, whether the testers have each, until when it opens, and how
+  often it was installed, opened and crashed (Apple brings these counts up to date in its own time). "VALID" alone only
+  says that Apple could read a build.
+- `node apple/tools/asc.mjs feedback [FOLDER]`: what testers sent from TestFlight, the newest first. A screenshot taken
+  in the app can be shared as beta feedback with a few words, and after a crash TestFlight offers to share it: the
+  pictures and the crash logs are saved into FOLDER. This tells of a tester's device, so it refuses to run in CI.
+
+A TestFlight build opens for 90 days (`apps` says until when): after a quiet spell, run the workflow by hand.
 
 ## Building it on a Mac
 
@@ -121,6 +144,29 @@ source has a number (`glow_midi_from`), and its fingers get channels of the engi
 (`glowcore.c` `midi_in`). One instrument alone plays exactly as before, to the last bit; two sound as with their
 channels kept apart by hand (`glowtest unit` holds both). ALL NOTES OFF from one, or its cable pulled, lets only its own
 notes go. Two blocks on one cable still share its channels.
+
+## Touch layouts
+
+Every kind of sound brings its own way to be played, on the same square of 15 x 15 cells (a Lightpad's lights, or as many
+on a screen): keys in fourths, a harp to strum, a bass neck, two ribbons for a lead, chord columns for a pad, a square
+that moves two macros at once, sixteen drums. The upper twelve rows play, the lower three shape the sound, always in the
+same place. The app picks the layout by the sound's category; a person may choose another. The idea comes from
+Embodme's Erae, whose player can make a layout for each sound; these seven are our own design. Nobody has played them on
+a real Lightpad yet.
+
+- `touch/glow_layout.c` (`include/glow_layout.h`, rules in `touch/layouts.md`): fingers in; notes, glides, slides,
+  pressure and control values out, and the picture as at most 25 rectangles. It knows nothing of the engine. A layout is
+  data (`touch/glow_made.c`), so an eighth is a few lines.
+- `touch/glow_tune.c` (`include/glow_tune.h`, rules in `touch/tunings.md`): Scala's scale files (.scl) and keyboard
+  mappings (.kbm) as 128 pitches.
+- `touch/glow_play.c` (`include/glow_play.h`; `Kit/GlowTouch.swift` in Swift): the two on the engine. Each finger is an
+  MPE note with the numbers the screen's grid already sends, the controls are the track's macros and the hold pedal, and
+  under a tuning every pad sounds its own pitch and a glide ends in tune. Chords, the arp, kits and other instruments
+  are not tuned.
+
+The tests (`test/layout_check.c`, `tune_check.c`, `playtest.c`) hold the notes against ROLI's own grid program run in
+ROLI's own virtual machine, the pitches against the Surge Synth Team's tuning-library, and what a finger plays against
+the same MPE sent by hand, to the last bit. How it feels takes a person's hands.
 
 ## A person's own sounds
 
