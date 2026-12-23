@@ -370,6 +370,18 @@ int main(void) {
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=90 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
       r90 = part(x, ring, 1.0, 400); d = db(r110, r90);
       check(d > 40, "Jpt L4 at Res 110 % rings on its own", "LAW ladder ring", d);
+      /* low down, Jpt's ring sits under its corner by the frame's own tuning and the pull past 4 (the original's lab
+       * takes: 21.3 cents under 131 Hz at 120 %; a zero-delay ladder rings on the mark) */
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=120 %;Filt1Scale=-12 st", 60, 0.1, 1.5, 1.6, 0);
+      d = 1200 * log2(freq(x, 1.0, 0.4) / (LAW_C4_HZ / 2));
+      check(fabs(d + 21.3) < 1.5, "Jpt L4 at Res 120 % rings 21 cents under a corner of 131 Hz", "LAW jpt frame, pull", d);
+      /* with no oscillator, the analogue noise alone starts the ring (`jptlow2`'s noise takes), where at 90 % it only
+       * hisses through */
+      x = play("Osc1Level=0 %;AnalogNoise=12 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=106 %;Filt1Scale=+12 st", 60, 0.1, 1.5, 1.6, 0);
+      r110 = part(x, freq(x, 1.0, 0.2), 1.0, 200);
+      x = play("Osc1Level=0 %;AnalogNoise=12 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=90 %;Filt1Scale=+12 st", 60, 0.1, 1.5, 1.6, 0);
+      r90 = part(x, LAW_C4_HZ * 2, 1.0, 200); d = db(r110, r90);
+      check(d > 30 && r110 > 0.05, "the analogue noise alone starts Jpt's ring at Res 106 %", "LAW jpt noise", d);
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=110 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
       r110 = part(x, 2093.0045, 1.0, 400);
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=100 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);

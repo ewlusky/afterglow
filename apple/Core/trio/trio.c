@@ -874,6 +874,7 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n, int heard) {
       /* LAW paths (statements 21 and 29): each path (its shaper and filter, path_run), side by side (1+2), the second
        * turned over (1-2), or one into the other (1>2, 2>1). The tap "pre" is what enters a path, "post" what leaves it (what the taps carry in one-into-the-other is a guess) */
       int R = v->route;
+      v->filt[0].nl = v->filt[1].nl = mL; v->filt[0].nr = v->filt[1].nr = mR;   /* LAW jpt noise */
       if (R == 3) {
         post[1] = path_run(v, 1, x[1], b[2]); pre[1] = x[1];
         pre[0] = x[0] + post[1]; post[0] = path_run(v, 0, pre[0], b[2]);

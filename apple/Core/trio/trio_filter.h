@@ -86,6 +86,16 @@
 #ifndef LAW_LAD_BIAS_M
 #define LAW_LAD_BIAS_M 0.3
 #endif
+#ifndef LAW_JQ                   /* 1: Jpt runs on the frame of cypher2-q10 statement 5 (LAW jpt frame), 0: our TPT ladder */
+#define LAW_JQ 1
+#endif
+#ifndef LAW_JQ_PULL              /* how far Jpt's ring is pulled down past 4 (LAW jpt pull), cents */
+#define LAW_JQ_PULL 15.5
+#endif
+#ifndef LAW_JQ_NS                /* Jpt's stages' share of the noise (LAW jpt noise), in our unit */
+#define LAW_JQ_NS 11.936
+#endif
+#define LAW_JQ_NF 11025.0               /* Jpt's corner moves by this times m R, in Hz (LAW jpt noise) */
 #ifndef LAW_LAD_BIAS_J
 #define LAW_LAD_BIAS_J 0.0
 #endif
@@ -114,6 +124,7 @@ typedef struct {
   double mk, ga, dga, mlc, mm, mfr, mc, mgg, mcomp, mp[5], my[5]; /* Mgf, MgX (LAW mg): feedback; Drive (1 + k) as it
                                    glides and its step; the 20 Hz cut's coefficient and state; the last corner worked
                                    out, its c, g and feedback factor; the stages' bent outputs a frame ago; the stages */
+  double nl, nr;                /* the voice's analogue noise this frame, m L and m R (LAW jpt noise; 0 with none) */
   float cd[TR_COMB_N];          /* its delay line */
 } tr_filt;
 
@@ -138,8 +149,8 @@ static const double TR_TAPS[FM_PER][5] = {
   { 1, -2, 1, 0, 0 }, { 1, -4, 6, -4, 1 }, { 1, 0, 0, 0, 0 }, { 1, -4, 8, -8, 4 },
 };
 static const int TR_TAPN[FM_PER] = { 0, 0, 1, 2, 2, 4, 0, 4 };
-static double tr_lad_level(int mode, double r) {
-  return mode == FM_L2 || mode == FM_L4 ? 1 : pow(10, (LAW_TAP_S * TR_TAPN[mode] + LAW_TAP_R * r) / 20);
+static double tr_lad_level(int mode, double r, double ts) {
+  return mode == FM_L2 || mode == FM_L4 ? 1 : pow(10, (ts * TR_TAPN[mode] + LAW_TAP_R * r) / 20);
 }
 /* LAW MgX level by Res (the same takes, its low passes): dB against (1 + feedback)^0.75, at the points of TR_SVF_R */
 static const double TR_MGX_G[] = { -0.35, 0.3, 0.3, 0.35, 0.15, 0.05, -0.1, -0.1 };
@@ -151,6 +162,14 @@ static double tr_filt_tab(const double *y, double r, int logs) {
   while (i < n - 1 && TR_SVF_R[i] < r) i++;
   { double a = (r - TR_SVF_R[i - 1]) / (TR_SVF_R[i] - TR_SVF_R[i - 1]);
     return logs ? exp(log(y[i - 1]) + a * (log(y[i]) - log(y[i - 1]))) : y[i - 1] + a * (y[i] - y[i - 1]); }
+}
+
+/* LAW jpt pull's tuning: cents Jpt's frame stands over Mgf's, by octaves of the corner from 131 Hz (held past the ends) */
+static const double TR_JQ_TUNE[6] = { 0, 0.5, 0.8, 1.5, 2.4, 2.8 };
+static double tr_jq_tune(double hz) {
+  double o = hz > 130.8128 ? log2(hz / 130.8128) : 0; int i = (int)o;
+  if (i >= 5) return TR_JQ_TUNE[5];
+  return TR_JQ_TUNE[i] + (o - i) * (TR_JQ_TUNE[i + 1] - TR_JQ_TUNE[i]);
 }
 
 /* Fat's step for a cutoff: 1 - e^(-w) put back through four terms of its logarithm (so about w), at most 1 */
@@ -247,9 +266,12 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
      * and nothing made up; Mgf 0.9 dB under, the feedback's loss made up in full; MgX 0.4 dB over, made up by
      * (1 + feedback)^0.75 and TR_MGX_G. Then each mode's level (TR_TAPN) */
     f->gin = drive * (kind == FT_JPT ? 1.492 : kind == FT_MGF ? 0.90 * (1 + kc) : 1.047 * pow(1 + kc, 0.75));
-    { double gx = kind == FT_MGX ? pow(10, tr_filt_tab(TR_MGX_G, r, 0) / 20) : 1, h = tr_lad_level(FM_N4, rr);
+    /* LAW jpt modes (the filter group's Jpt B2, B4, H2, H4 at Res 0, 50, 90): on Jpt's own frame a power of s loses its
+     * LAW_TAP_S by itself (the frame's blend of this input and the last), so it is not taken again */
+    { double gx = kind == FT_MGX ? pow(10, tr_filt_tab(TR_MGX_G, r, 0) / 20) : 1,
+             ts = LAW_JQ && kind == FT_JPT ? 0 : LAW_TAP_S, h = tr_lad_level(FM_N4, rr, ts);
       for (int n = 0; n < 5; n++)
-        f->tc[n] = gx * (mode != FM_N4 ? TR_TAPS[mode][n] * tr_lad_level(mode, rr)
+        f->tc[n] = gx * (mode != FM_N4 ? TR_TAPS[mode][n] * tr_lad_level(mode, rr, ts)
                                        : TR_TAPS[FM_H4][n] * h + TR_TAPS[FM_B4][n] * sqrt(h) + TR_TAPS[FM_L4][n]); }
     /* LAW ladder ring (`ringlook`, the filter group's takes at Res 100, 110 and 130 %): every ladder rings on its own
      * from 100 %, near the cutoff asked for. The loop's input stage bends as V tanh(u / V), which holds the ring
@@ -273,7 +295,14 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     /* LAW ladder cutoff (the same takes, with the modes' levels; Jpt and Mgf L4 at nine cutoffs): on the mark at every
      * resonance (a fit without the levels had put it 3.8 % low at rest) */
     fe = hz;
-    if (r >= 1) f->fx = pow(2, (r < 1.1 ? c[0] + (c[1] - c[0]) * (r - 1) / 0.1 : c[1] + (c[2] - c[1]) * (r - 1.1) / 0.2) / 1200);
+    if (LAW_JQ && kind == FT_JPT) {
+      /* LAW jpt pull (`jptlow`, `jptlow2`: Res 95 to 130 % at corners of 33 Hz to 4.2 kHz): past the point where it
+       * rings, Jpt's ring sits lower than the frame alone puts it, by LAW_JQ_PULL x e^0.4 cents, e being how far the
+       * feedback is past 4 (a 25th of it); and its frame is tuned a little higher than Mgf's from 200 Hz up (TR_JQ_TUNE,
+       * the same at every Res). The frame takes it as a factor on the corner */
+      double e = f->kf / 4 - 1, ct = tr_jq_tune(hz);
+      f->fx = pow(2, ((e > 0 ? -LAW_JQ_PULL * pow(e, 0.4) : 0) + ct) / 1200); f->mfr = -1;
+    } else if (r >= 1) f->fx = pow(2, (r < 1.1 ? c[0] + (c[1] - c[0]) * (r - 1) / 0.1 : c[1] + (c[2] - c[1]) * (r - 1.1) / 0.2) / 1200);
     fe *= f->fx;
   } else if (kind == FT_COMB) {
     /* LAW comb (statements 1-5 of the code reading trio-lab `questions/cypher2-q3-answer.md`, held against the lab's 88
@@ -340,11 +369,51 @@ static inline double tr_mg_run(tr_filt *f, double x, double fm) {
   return 2 * (f->kind == FT_MGF ? 0.9 : 4) * o;
 }
 
+/* LAW jpt frame (the lab's `jptlow`, B2:Jpt with Key 100 % at five corners, Res 100 and 130 %): where Jpt rings is
+ * the q10 frame's own tuning, not a ladder's that rings on its mark. At Res 100 % it rings 13.6, 12.9, 12.5, 12.6, 8.0
+ * and 2.1 cents under corners of 65, 131, 262, 523, 1046 and 2093 Hz; the frame of statement 5, with nothing bent,
+ * rings 14.0, 13.3, 12.0, 9.7, 6.0 and 1.3 under them, and our zero-delay ladder on its mark at every one. So Jpt is
+ * built on that frame: the step g from the corner, the stages' 0.74 and 0.26, the feedback a frame late and its
+ * factor; with Jpt's own input (its gain, its 7.5 Hz cut, its bend V tanh(u / V) after the feedback), its ceiling,
+ * and no bend in the stages. The ring's pull past 4 (LAW jpt pull) stays a factor on the corner (fx). All 64 takes of
+ * `jptlow` and `jptlow2` where it rings: within 2 cents and 0.5 dB of the original (the TPT ladder: up to 14 cents).
+ * LAW jpt noise (cypher2-q5-answer.md statement 10, the lab's `jptlow2` takes with the analogue noise alone at Res 100
+ * and 103 %): the voice's noise m L and m R (m = (Level / 2)^3) moves the corner by 11025 m R Hz, goes into the input
+ * as 2 m R before the gain (the reader's m R before Drive and its quarter, in our unit), and into the four stages as
+ * m L, m R, m L, m R at 1.492 / 0.25 times our unit's 2. So the noise alone starts a ring: the original's take at
+ * 103 % and 2 hm reaches -80 dB in 181 ms, ours in 189, both topping out at -21.3 dB */
+static inline double tr_jq_run(tr_filt *f, double x, double fm) {
+  double fr = (f->hz * f->fx + fm + LAW_JQ_NF * f->nr) / f->fs, u, p[5], o = 0;
+  const double n4[5] = { 0, f->nl, f->nr, f->nl, f->nr };
+  fr = fr < 0 ? 0 : fr > 0.2 ? 0.2 : fr;
+  if (fr != f->mfr) {
+    double c = 1 - exp2(-9.0647202 * fr);
+    f->mfr = fr; f->mc = c;
+    f->mgg = c * (0.99154902 + c * (0.111105 + c * (-0.131474 + 0.393442 * c)));
+    f->mcomp = 1.00175 - c * (0.063535303 + c * (0.0408209 + 0.22 * c));
+  }
+  x = (x + 2 * f->nr) * f->gin;
+  if (f->hg > 0) { double v = (x - f->hs) * f->hg / (1 + f->hg), lp = v + f->hs; f->hs = lp + v; x -= lp; }
+  u = x - f->kf * f->mcomp * f->mp[4];
+  if (f->vs > 0) {
+    if (LAW_LAD_BIAS_J == 0) u = f->vs * tanh(u / f->vs);
+    else { double tb = tanh(LAW_LAD_BIAS_J); u = f->vs * (tanh(u / f->vs + LAW_LAD_BIAS_J) - tb) / (1 - tb * tb); }
+  }
+  p[0] = u;
+  for (int i = 1; i < 5; i++) {
+    f->my[i] += f->mgg * (0.74 * p[i - 1] + 0.26 * f->mp[i - 1] - f->mp[i] + LAW_JQ_NS * n4[i]);
+    p[i] = f->my[i];
+  }
+  for (int i = 0; i < 5; i++) { o += f->tc[i] * p[i]; f->mp[i] = p[i]; }
+  return LAW_OUT_VJ * tanh(o / LAW_OUT_VJ);
+}
+
 /* one frame of a filter; fm: oscillator 3's push in Hz (statement 3) */
 static inline double tr_filt_run(tr_filt *f, double x, double fm) {
   double *s = f->s;
   f->hz += f->dhz;
   if (LAW_MG && (f->kind == FT_MGF || f->kind == FT_MGX)) return tr_mg_run(f, x, fm);
+  if (LAW_JQ && f->kind == FT_JPT) return tr_jq_run(f, x, fm);
   if (f->kind == FT_SVF || f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
     if (!f->gok || f->dhz != 0 || fm != 0) {
       double e = f->hz + fm;
