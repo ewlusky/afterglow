@@ -5,8 +5,9 @@ inside an Audio Unit inside an app, checked against the web engine to the last b
 keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments, and a reader of a person's
 own sound packs, checked against the web apps' reader on made-up packs and on one person's twenty real ones: a zip in
 the app's folder is a pack, and any of its sounds goes onto a track, also a pack's synth sounds that have no samples
-(read as voices of the engine's own). There is no real app yet, only a proof screen. Nothing here has run on a real
-iPhone or iPad; the two instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
+(read as voices of the engine's own). AFTERGLOW's own screens are in: the grid, the tracks and their loops, the
+transport, NOISE's switches, the mixer and the sounds. Nothing here has run on a real iPhone or iPad yet; the two
+instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
 
 | Folder | What |
 |---|---|
@@ -17,7 +18,7 @@ iPhone or iPad; the two instruments' drivers have met the real ones from a PC, n
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
 | `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. |
-| `App/` | AFTERGLOW for the iPhone. For now the proof screen: four tracks and their sounds, a grid for fingers in the colours a Lightpad shows, a person's own packs, the MIDI sources with what each one's lights show, and what the hardware and the audio thread report. |
+| `App/` | AFTERGLOW for the iPhone (and an iPad): the iPad page's AFTERGLOW (`ipad/afterglow/`) as a native app. `Model.swift` holds the state and talks to the engine; `PlayScreen.swift` the screen (upright: the sound, the four tracks with their loop squares, the transport, the grid, NOISE's switches; wider than tall: the song beside the grid); `GridSurface.swift` and `Grid.metal` the grid, drawn with Metal at the display's rate, read as MPE as the page reads a touch (`ipad/core/surface.js`); `Tracks.swift`, `MixView.swift`, `SoundBrowser.swift` (built-in sounds and a person's own packs), `InstrumentsView.swift` (MIDI sources, what each one's lights show, what the hardware reports); `Snap.swift` reads the engine's picture of what plays; `Song.swift` is what is kept between launches. CI takes pictures of the screens in the simulator (`apple.yml`, into its log). |
 | `Atelier/` | ATELIER for the iPad. For now the same proof screen under its own name and icon. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
@@ -98,7 +99,8 @@ stay in their slots, and whoever holds the engine holds it still.
   drums and plucks. With the switch on, the sound reaches the room's eight lines through a diffuser (four steps of
   delays, turns and a mix of all channels), and the answer is as dense as noise after 12 ms, as long and as loud as
   before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
-  sound do not move. The proof screen has it as "Smoother room (try both)", so it can be judged by ear; nobody has yet.
+  sound do not move. AFTERGLOW's MIX has it as SMOOTHER ROOM (ATELIER's proof screen as "Smoother room (try both)"), so
+  it can be judged by ear; nobody has yet.
 
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
@@ -118,6 +120,15 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   written until it stands still. The colours only show in a mode whose colour scheme is "User": a mode that has it is
   chosen, and a mode's scheme is changed only when none has. What the keyboard had when it first linked is kept in the
   app's settings (`lumi.found.<serial>`), so a person's own colours can be put back.
+- **Its keys' bend and pressure.** Each of a LUMI's four modes has a switch for its keys' bend (a key pushed sideways
+  bends its note, by a semitone as ROLI ships it) and one for their pressure, and with a switch off the keyboard sends
+  none of it, whatever its MIDI mode (ROLI's account of the switches; both are off in its own table of defaults). A
+  real one (17 December 2026) told the bend off in three of its modes, the one it was in among them: its keys would
+  have bent nothing through AFTERGLOW, and nothing would have said why. So the mode the keyboard
+  is in once it has linked (the one chosen for the colours, where one was chosen) gets both switched on: once, and only
+  a switch the keyboard told. `glow_keys_touch` lets an app say otherwise (on, off, or as the keyboard has it). Its
+  other modes keep theirs, its own mode button stays the person's, and what every mode had is kept with the rest
+  (`lumi.found.<serial>`).
 - **A light for every key** (`glow_keys_lights`, off until it has been tried on a real keyboard). Settings can only show
   a key and a scale. With this on, a small program of ours (`pad/AfterglowKeys.littlefoot`) goes into the LUMI's memory,
   as the Lightpad's does (RAM only), and draws the lights while ROLI's firmware goes on playing the keys: the scale in
@@ -314,7 +325,8 @@ ever reaches the keyboard.
 (`sh apple/Core/tools/rolitap.sh OUT` builds `rolitap.exe` on Linux with mingw; CI builds it too). The tool has code
 of its own (its gates, its buffers, what it puts back), so `run.sh` runs it as well, on Linux: `test/tapsim.c` answers
 the few Windows calls it makes (`test/win/`) with the pretend instruments, time is pretend, and every way of the tool
-runs in a moment, plain and under the sanitizers, down to a keyboard that acknowledges nothing. What the tool leaves
+runs in a moment, plain and under the sanitizers, down to a keyboard that acknowledges nothing and one whose modes'
+switches are as the real one's were, where the tool has to put back what the driver switched on. What the tool leaves
 behind is judged there too: the keyboard's settings as they were found, nothing in API mode, no port open. The
 encoders of `glow_roli.c` say how much they write (`out[static N]`), and both builds stop when an array handed to one
 is smaller. `rolitap look LOG` only asks: what each instrument is, and what a LUMI has. `rolitap play LOG` runs both
@@ -323,10 +335,13 @@ every setting it changed on the LUMI back as it was found and reads it back. Wha
 again before it goes out, and what is not on a short list is not sent (never a firmware packet, a reset, a name or a
 program saved as the default). `rolitap lights LOG` is the trial of the LUMI's single lights: seven short parts, each
 saying what to do and look for, and counting what the keyboard sent, so that part 1 (the keyboard as it is) can be held
-against part 5 (the same with our program on it). On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
+against part 5 (the same with our program on it). It says what the mode's switches for the keys' bend and pressure
+were and what the driver made of them, and sets the bends of part 1 beside those of part 5: on a keyboard whose keys
+did not bend, none before and some after. On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
 through it by cable: the Lightpad had our grid in 7.5 s (160 packets, none sent twice), the keyboard was lit in 1.7 s
 and followed every change. That run is where the pretend LUMI's answers come from: a real one tells ten settings when
-asked for all of them and the rest only one by one. Core MIDI and Bluetooth are not tested by it.
+asked for all of them and the rest only one by one (a quarter of an hour later the same keyboard told thirty-two, its
+modes' switches among them; the pretend one does either). Core MIDI and Bluetooth are not tested by it.
 
 `test/golden/*.txt` are scripts (notes, settings, loops, effects, drums; no recorded audio). `golden.mjs` plays them
 through the page's engine and writes a hash of the sound at each checkpoint into `*.expect`. `run.sh` builds the native
@@ -361,6 +376,8 @@ bit-identical to the page's.
 - Anything on a real iPhone or iPad: latency, load, Bluetooth.
 - A real Lightpad or LUMI through Core MIDI. Both drivers have run on the real instruments, but from a Windows PC by
   cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS.
+- A LUMI's switch for its keys' bend, on a real keyboard. It is written and read back on the pretend one; that a real
+  one then sends bends is what `rolitap lights` is there to show (part 1 against part 5).
 - A Lightpad and a LUMI snapped together, on the real ones. Both light up through one port with the pretend pair, made
   from ROLI's own sources; how the two share the port's channels for their fingers is not known.
 - More than one person's packs. Both readers have read the owner's twenty (on his PC, where they stayed: 167 sounds

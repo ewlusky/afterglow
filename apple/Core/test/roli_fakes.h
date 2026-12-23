@@ -184,6 +184,7 @@ typedef struct {
   int index; char serial[17]; const char *version;
   int32_t cfg[256]; uint8_t has[256];
   int silent, no_sync, no_end, no_ask, clamp_bend, with_pad_first;
+  int long_sync, no_touch, fixed_touch; /* its sync tells all it has; it has no switches for its modes' bend and pressure; it has them and will not change one */
   uint32_t now;
   struct { int id; int32_t v; } sets[2048]; int sets_n;
   int asks, syncs, topos;
@@ -196,17 +197,26 @@ typedef struct {
 } fkeys;
 static void fk_bad(fkeys *k, const char *what) { if (strlen(k->bad) + strlen(what) + 3 < sizeof k->bad) { if (k->bad[0]) strcat(k->bad, ", "); strcat(k->bad, what); } }
 /* Evan's ROLI Piano M as `pianom.py info` found it: MPE, bend 48, 15 channels, Japanese in C, mode 1 with the User
-   scheme and his two colours, modes 2-4 Pro, Rainbow, Stage, brightness 100 */
+   scheme and his two colours, modes 2-4 Pro, Rainbow, Stage, brightness 100. Every mode's bend and pressure are on
+   here; on 17 December his keyboard told most of them off, which fk_touch_17 sets for the tests that are about them. */
 static void fk_init(fkeys *k, int index)
 {
   static const int32_t C[][2] = { { 0, 2 }, { 1, 16 }, { 2, 1 }, { 3, 48 }, { 4, 0 }, { 5, 0 }, { 9, 15 }, { 10, 100 }, { 13, 64 }, { 14, 64 },
     { 15, 0 }, { 16, 127 }, { 20, 0 }, { 22, 15 }, { 24, 0 }, { 27, 0 }, { 30, 1 }, { 32, 1 }, { 34, (int32_t)0xFFDB1EF0 }, { 35, (int32_t)0xFF18F046 },
-    { 36, 100 }, { 40, 0 }, { 100, 1 }, { 102, 1 }, { 103, 1 }, { 107, 0 }, { 109, 1 }, { 110, 1 }, { 114, 4 }, { 116, 1 }, { 117, 1 },
-    { 121, 3 }, { 123, 1 } };
+    { 36, 100 }, { 40, 0 }, { 41, 1 }, { 100, 1 }, { 102, 1 }, { 103, 1 }, { 107, 0 }, { 109, 1 }, { 110, 1 }, { 114, 4 }, { 116, 1 }, { 117, 1 },
+    { 121, 3 }, { 123, 1 }, { 124, 1 } };
   memset(k, 0, sizeof *k);
   k->index = index; strcpy(k->serial, "LKBTESTKEYS00001"); k->version = "1.3.9";
   for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { k->cfg[C[i][0]] = C[i][1]; k->has[C[i][0]] = 1; }
 }
+/* its modes' switches as the real one told them in its sync on 17 December 2026 (rolitap play, firmware 1.3.9): the
+   keys' bend on in mode 4 alone, their pressure in modes 1 and 2 */
+static void fk_touch_17(fkeys *k)
+{
+  static const uint8_t T[4][2] = { { 0, 1 }, { 0, 1 }, { 0, 0 }, { 1, 0 } };
+  for (int m = 0; m < 4; m++) for (int j = 0; j < 2; j++) k->cfg[102 + 7 * m + j] = T[m][j];
+}
+static int fk_is_touch(int id) { return id >= 102 && id <= 124 && (id - 102) % 7 <= 1; }
 static void fk_device(wb_t *w, const char *serial, int index, int battery, int charging)
 {
   for (int i = 0; i < 16; i++) wput(w, (uint32_t)serial[i], 7);
@@ -277,25 +287,34 @@ static void fk_receive(fkeys *k, const uint8_t *d, int n, uint32_t now)
   const int cmd = (int)rget(&r, 4);
   if (cmd == 0) {
     const int id = (int)rget(&r, 8); int32_t v = (int32_t)rget(&r, 32);
+    static const uint8_t OURS[] = { 2, 3, 20, 22, 27, 34, 35, 100, 107, 114, 121 };   /* what AFTERGLOW keeps on a LUMI, and nothing else */
+    int ours = fk_is_touch(id) && (v == 0 || v == 1);
+    for (unsigned i = 0; i < sizeof OURS; i++) ours |= id == OURS[i];
     if (id == 5 || id == 4 || id == 23 || id == 6 || id == 7 || id == 0 || id == 1 || (id >= 10 && id <= 15)) fk_bad(k, "a Lightpad's setting");
+    else if (!ours) fk_bad(k, fk_is_touch(id) ? "a mode's switch set to neither on nor off" : "a setting AFTERGLOW does not keep on it");
     if (id == 3 && k->clamp_bend && v > 48) v = 48;
+    if (k->fixed_touch && fk_is_touch(id)) v = k->cfg[id];
     k->cfg[id] = v; k->has[id] = 1;
     if (k->sets_n < 2048) { k->sets[k->sets_n].id = id; k->sets[k->sets_n].v = v; k->sets_n++; }
   } else if (cmd == 1) {
     rget(&r, 32); const int id = (int)rget(&r, 8); k->asks++;
-    if (k->no_ask) return;
+    if (k->no_ask || (k->no_touch && fk_is_touch(id))) return;
     wb_t w; dev_begin(&w, now); fk_config(k, &w, id); dev_end(&k->out, k->index, &w);
   } else if (cmd == 2) {
     /* What it tells of itself, as Evan's did on 17 December 2026 (tools/rolitap.c): a reset, ten settings in this
        order, five a packet, and the end in a packet of its own. Its mode, its modes' colour schemes, its bend range
-       and its brightness are not among them: each is told when asked for. */
+       and its brightness are not among them: each is told when asked for. A quarter of an hour later the same keyboard
+       told thirty-two, in the order of LONG, five a packet (long_sync). */
     static const uint8_t TOLD[10] = { 2, 4, 9, 40, 22, 24, 27, 34, 35, 32 };
+    static const uint8_t LONG[32] = { 2, 3, 4, 5, 9, 40, 41, 10, 13, 14, 15, 16, 20, 22, 27, 34, 35, 36, 30, 32, 100, 102, 103, 107, 109, 110, 114, 116,
+                                      117, 121, 123, 124 };
+    const uint8_t *told = k->long_sync ? LONG : TOLD; const int told_n = k->long_sync ? 32 : 10;
     k->syncs++;
     if (k->no_sync) return;
     wb_t w; dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 9, 4);
-    for (int i = 0; i < 10; i++) {
-      if (k->has[TOLD[i]]) fk_config(k, &w, TOLD[i]);
-      if (i == 4) { dev_end(&k->out, k->index, &w); dev_begin(&w, now); }
+    for (int i = 0; i < told_n; i++) {
+      if (k->has[told[i]] && !(k->no_touch && fk_is_touch(told[i]))) fk_config(k, &w, told[i]);
+      if (i % 5 == 4 && i + 1 < told_n) { dev_end(&k->out, k->index, &w); dev_begin(&w, now); }
     }
     dev_end(&k->out, k->index, &w);
     if (!k->no_end) { dev_begin(&w, now); wput(&w, 0x18, 7); wput(&w, 7, 4); dev_end(&k->out, k->index, &w); }
