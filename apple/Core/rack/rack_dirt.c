@@ -9,8 +9,8 @@
 #define WET { "WetMix", RK_PCT, RT_LIN, 0, 100, 100, NULL }
 #define ONOFF(n, d) { n, RK_ONOFF, RT_STEP, 0, 1, d, NULL }
 #define PCT(n, d) { n, RK_PCT, RT_LIN, 0, 100, d, NULL }
-#define CROSS { "LPFreq", RK_HZ, RT_LOG, 20, 100000, 100000, NULL }, { "HPFreq", RK_HZ, RT_LOG, 1, 20000, 1, NULL }, { "Dirty", RK_DB, RT_CUBE, RK_OFF_DB, 0, 0, NULL }, \
-  { "Clean", RK_DB, RT_CUBE, RK_OFF_DB, 0, RK_OFF_DB, NULL }, { "Tone", RK_HZ, RT_LOG, 20, 100000, 100000, NULL }
+#define CROSS(lo, hi) { "LPFreq", RK_HZ, RT_LOG, lo, hi, hi, NULL }, { "HPFreq", RK_HZ, RT_LOG, lo, hi, lo, NULL }, { "Dirty", RK_DB, RT_CUBE, RK_OFF_DB, 0, 0, NULL }, \
+  { "Clean", RK_DB, RT_CUBE, RK_OFF_DB, 0, RK_OFF_DB, NULL }, { "Tone", RK_HZ, RT_LOG, 10, 100000, 100000, NULL }
 
 /* Drive's path, which BitCrusher shares (the code reader, rack-q1 statements 8 and 11): s1 a one-pole low-pass at
  * LPFreq, s2 a one-pole at HPFreq fed by s1, the band = s1 less the new s2 (the corners held to the kind's range); out
@@ -49,7 +49,7 @@ static inline double dpath_out(dpath *x, int c, double in, double band, double r
 #define DRIVE_UNIT 0.98387
 #endif
 enum { V_WET, V_MODE, V_DRIVE, V_CROSS, V_N = V_CROSS + 5 };
-static const rk_ctl drive_ctl[V_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 3, 0, "Diode\0Ota\0OpAmp\0HalfRect\0" }, { "Drive", RK_DB, RT_CUBE, 0, 50, 15, NULL }, CROSS };
+static const rk_ctl drive_ctl[V_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 3, 0, "Diode\0Ota\0OpAmp\0HalfRect\0" }, { "Drive", RK_DB, RT_CUBE, 0, 50, 15, NULL }, CROSS(3, 30000) };
 #define DR_TAB 1023                      /* places each side of nought, 1/32 of u apart */
 static float drive_tab[2][2 * DR_TAB + 1];   /* Ota, Diode */
 static inline double dr_knee(double v) { double v3; if (v > 2) v = 2; else if (v < -2) v = -2; v3 = v * v * v; return v - v3 / 4 + fabs(v) * v3 / 16; }
@@ -127,7 +127,7 @@ const rk_fx rk_fx_drive = { "Drive", "VAudioShaperS", drive_ctl, V_N, drive_star
                            stood at the song's beat 1 and a frame: the song had started with the effect) */
 #endif
 enum { B_WET, B_DRIVE, B_FREQ, B_BITS, B_CROSS, B_N = B_CROSS + 5 };
-static const rk_ctl bitcrusher_ctl[B_N] = { WET, { "Drive", RK_DB, RT_CUBE, RK_OFF_DB, 50, 0, NULL }, { "Freq", RK_HZ, RT_LOG, 1, 100000, 100000, NULL }, { "Bits", RK_NUM, RT_LIN, 1, 16, 16, NULL }, CROSS };
+static const rk_ctl bitcrusher_ctl[B_N] = { WET, { "Drive", RK_DB, RT_CUBE, RK_OFF_DB, 50, 0, NULL }, { "Freq", RK_HZ, RT_LOG, 1, 100000, 100000, NULL }, { "Bits", RK_NUM, RT_LIN, 16, 1, 16, NULL }, CROSS(1, 100000) };
 typedef struct { dpath x; rk_ramp g; float g_to, cnt, inc; double N, held[2]; int placed; } crush_st;
 RK_FITS(crush_st);
 /* 2^x as the original works it out: 2^n (1 + 0.69606566 r + 0.22449434 r^2 + 0.079440236 r^3), n the whole part
@@ -195,7 +195,7 @@ const rk_fx rk_fx_bitcrusher = { "BitCrusher", "VBitCrusherS", bitcrusher_ctl, B
  * at 5 kHz, which our saws had measured as a loss of 1.25e-7; base saw -74 -> -88 dB in the reader's model). The
  * sound is in the inner unit while it is stepped (statement 13: Bits 8 -48 -> -93 dB there). */
 enum { K_WET, K_FREQ, K_AA, K_BITS, K_N };
-static const rk_ctl dirtydac_ctl[K_N] = { WET, { "Frequency", RK_HZ, RT_LOG, 1000, 10000, 10000, NULL }, PCT("AntiAlias", 0), { "Bits", RK_NUM, RT_LIN, 6, 16, 16, NULL } };
+static const rk_ctl dirtydac_ctl[K_N] = { WET, { "Frequency", RK_HZ, RT_LIN, 1000, 10000, 10000, NULL }, PCT("AntiAlias", 0), { "Bits", RK_NUM, RT_LIN, 6, 16, 16, NULL } };
 #define DAC_GLIDE 64
 #ifndef DAC_UNIT
 #define DAC_UNIT 0.98387
@@ -267,7 +267,7 @@ const rk_fx rk_fx_dirtydac = { "DirtyDAC", "VDirtyDAC", dirtydac_ctl, K_N, dac_s
  * part is taken from the sound rather than added. A low saw is spikes after a high-pass, which is why its takes hardly
  * told the Modes apart (we had read them as one high-pass at 2.474 x Frequency, a look-alike on that saw). */
 enum { E_WET, E_FREQ, E_MODE, E_AMOUNT, E_N };
-static const rk_ctl enhancer_ctl[E_N] = { WET, { "Frequency", RK_HZ, RT_LOG, 1000, 10000, 5000, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 3, 1, "I\0II\0III\0IV\0" }, { "Amount", RK_DB, RT_AMP, -24, 24, 8, NULL } };
+static const rk_ctl enhancer_ctl[E_N] = { WET, { "Frequency", RK_HZ, RT_LIN, 1000, 10000, 5000, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 3, 1, "I\0II\0III\0IV\0" }, { "Amount", RK_DB, RT_AMP, -24, 24, 8, NULL } };
 typedef struct { rk_bq hp, lp; rk_bqz z[2][3]; double g, k; } enh_st;
 RK_FITS(enh_st);
 static void enh_set(rk_place *p) {
@@ -295,9 +295,9 @@ const rk_fx rk_fx_enhancer = { "Enhancer", "VEnhancer", enhancer_ctl, E_N, enh_s
  * pow2, a low cut of 10 Hz last; and the follower a small circuit: two diodes charge a capacitor, a smoothing behind
  * it, the cutoff following the log2 of that, so that quiet sound pushes the cutoff far down. */
 enum { F_WET, F_DRIVE, F_MODE, F_PITCH, F_RES, F_OUT, F_IN, F_EXT, F_ATTACK, F_RELEASE, F_ENV, F_FM, F_N };
-static const rk_ctl filtermod_ctl[F_N] = { WET, { "Drive", RK_DB, RT_CUBE, RK_OFF_DB, 30, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 4, 0, "Low\0Band\0Peak\0Notch\0High\0" }, { "Pitch", RK_ST, RT_LIN, -48, 72, 12, NULL },
-  { "Res", RK_NUM, RT_LIN, 0, 1, 0, NULL }, { "OutDrive", RK_DB, RT_CUBE, 0, 30, 0, NULL }, ONOFF("In", 1), ONOFF("ExtSidechain", 0),
-  { "Attack", RK_MS, RT_LOG, 1, 1000, 10, NULL }, { "Release", RK_MS, RT_LOG, 1, 2000, 100, NULL }, PCT("EnvDepth", 0), PCT("FMDepth", 0) };
+static const rk_ctl filtermod_ctl[F_N] = { WET, { "Drive", RK_DB, RT_CUBE, RK_OFF_DB, 30, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 4, 0, "Low\0Band\0Peak\0Notch\0High\0" }, { "Pitch", RK_ST, RT_LIN, -72, 72, 12, NULL },
+  { "Res", RK_NUM, RT_LIN, 0, 1.2f, 0, NULL }, { "OutDrive", RK_DB, RT_CUBE, 0, 30, 0, NULL }, ONOFF("In", 1), ONOFF("ExtSidechain", 0),
+  { "Attack", RK_MS, RT_LOG, 0.1f, 1000, 10, NULL }, { "Release", RK_MS, RT_LOG, 1, 10000, 100, NULL }, PCT("EnvDepth", 0), PCT("FMDepth", 0) };
 #define FM_UNIT 0.98387
 #ifndef FM_ROOT
 #define FM_ROOT rk_qroot

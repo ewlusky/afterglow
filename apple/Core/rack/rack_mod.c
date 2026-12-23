@@ -174,7 +174,7 @@ const rk_fx rk_fx_amberchorus = { "Amber Chorus", "VChorusAmber", amber_ctl, C_N
  *     wet right = (s A + (1 - s) B + R) / 2.
  * Every count is in 32-bit numbers that round down. */
 enum { H_WET, H_FREQ, H_DEPTH, H_SPREAD, H_N };
-static const rk_ctl chorus_ctl[H_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 1, NULL }, PCT("Depth", 50), PCT("Spread", 100) };
+static const rk_ctl chorus_ctl[H_N] = { WET, { "Freq", RK_HZ, RT_LIN, 0, 5, 1, NULL }, PCT("Depth", 50), PCT("Spread", 100) };
 #ifndef CH_DRAW0
 #define CH_DRAW0 16
 #endif
@@ -251,7 +251,7 @@ const rk_fx rk_fx_chorus = { "Chorus", "VChorusS", chorus_ctl, H_N, chorus_start
  *   Wet = 0.5 (own y + other y of the other side + w of two frames ago): own = 0.5 + Spread / 2, other = 0.5 - Spread / 2.
  * x is the input times the inner unit, the output over it again. */
 enum { L_WET, L_FREQ, L_DEPTH, L_POS, L_FB, L_SPREAD, L_PHASE, L_MODE, L_N };
-static const rk_ctl flanger_ctl[L_N] = { WET, { "Freq", RK_HZ, RT_LOG, 0.01f, 5, 0.5f, NULL }, PCT("Depth", 50), { "Pos", RK_MS, RT_LIN, 0, 15, 1, NULL }, PCT("Feedback", 40),
+static const rk_ctl flanger_ctl[L_N] = { WET, { "Freq", RK_HZ, RT_LIN, 0, 5, 0.5f, NULL }, PCT("Depth", 50), { "Pos", RK_MS, RT_LIN, 0, 10, 1, NULL }, PCT("Feedback", 40),
   PCT("Spread", 0), { "Phase", RK_DEG, RT_LIN, 0, 360, 180, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 1, 0, "+ve\0-ve\0" } };
 #ifndef FL_UNIT
 #define FL_UNIT 0.98387
@@ -325,7 +325,7 @@ const rk_fx rk_fx_flanger = { "Flanger", "VFlangerS", flanger_ctl, L_N, flanger_
  * chooser of plain, dotted and triplet notes as Delay's Time. */
 enum { R_WET, R_MODE, R_PITCH, R_RES, R_DEPTH, R_RATE, R_SYNC, R_PHASE, R_N };
 static const rk_ctl phaser_ctl[R_N] = { WET, { "Mode", RK_ENUM, RT_STEP, 0, 7, 4, "P4-\0P4+\0P6-\0P6+\0P8-\0P8+\0P12-\0P12+\0" }, { "Pitch", RK_ST, RT_LIN, -48, 72, 24, NULL },
-  { "Res", RK_PCT, RT_LIN, 0, 110, 0, NULL }, { "Depth", RK_ST, RT_LIN, 0, 48, 0, NULL }, { "Rate", RK_NOTE, RT_NOTES, 1.f / 128, 16, 1, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "Beats\0Freq\0" },
+  { "Res", RK_PCT, RT_LIN, 0, 110, 0, NULL }, { "Depth", RK_ST, RT_LIN, 0, 48, 0, NULL }, { "Rate", RK_NOTE, RT_LOG, 1.f / 128, 16, 1, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "Beats\0Freq\0" },
   { "Phase", RK_DEG, RT_LIN, 0, 360, 0, NULL } };
 #ifndef PH_UNIT
 #define PH_UNIT 0.98387  /* the original's inner unit (rack-q1, statement 8) */
@@ -390,7 +390,7 @@ const rk_fx rk_fx_phaser = { "Phaser", "VPhaser12", phaser_ctl, R_N, phaser_star
  * the effect is made and count in 32-bit numbers that round down, steps worked out the same way. */
 enum { A_WET, A_PITCH, A_MODE, A_STACK, A_WIDTH, A_SPREAD, A_ATTACK, A_RELEASE, A_DEPTH, A_COMP, A_N };
 static const rk_ctl phasearray_ctl[A_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, -12, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 2, 0, "A\0B\0C\0" }, { "Stack", RK_NUM, RT_LIN, 1, 4, 2.5f, NULL },
-  PCT("Width", 50), PCT("Spread", 0), { "Attack", RK_MS, RT_LOG, 0.1f, 100, 1, NULL }, { "Release", RK_MS, RT_LOG, 1, 1000, 10, NULL }, PCT("Depth", 0), PCT("DepthComp", 0) };
+  PCT("Width", 50), PCT("Spread", 0), { "Attack", RK_MS, RT_LIN, 1, 100, 1, NULL }, { "Release", RK_MS, RT_LIN, 10, 1000, 10, NULL }, PCT("Depth", 0), PCT("DepthComp", 0) };
 #define PA_UNIT 0.98387
 #ifndef PA_POW2
 #define PA_POW2 exp2      /* a true power of two here (the cubic one leaves Spread 50 % at -23 dB, this -69) */

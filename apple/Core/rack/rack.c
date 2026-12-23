@@ -120,8 +120,8 @@ static void on_setting(void *ctx, int place, const char *name, const char *val) 
     if (strlen(c->name) != base || memcmp(c->name, name, base) != 0) continue;
     if (slot < 0) {
       if (rk_text_value(c, val, val + strlen(val), &v)) {
-        int word = c->names && c->kind != RK_ENUM && v > c->hi, off = (c->taper == RT_DBOO || c->lo <= RK_OFF_DB + 1) && v <= RK_OFF_DB + 1;
-        if (!word && !off) v = (float)rk_clamp(v, c->lo, c->hi);      /* a setting past the control's own way: its end */
+        int word = c->names && c->kind != RK_ENUM && v > fmaxf(c->lo, c->hi), off = (c->taper == RT_DBOO || c->lo <= RK_OFF_DB + 1) && v <= RK_OFF_DB + 1;
+        if (!word && !off) v = (float)rk_clamp(v, fminf(c->lo, c->hi), fmaxf(c->lo, c->hi));   /* a setting past the control's own way: its end */
         p->nat[i] = v; p->pos[i] = (float)rk_pos_of(c, v);
       }
       else unknown(r, c->name, val);

@@ -36,7 +36,7 @@ enum { D_WET, D_TIME, D_SYNC, D_FB, D_SWING, D_SUM, D_LOCUT, D_HICUT, D_WIDTH, D
 static const rk_ctl delay_ctl[D_N] = { WET,
   { "Time", RK_NOTE, RT_LOG, 1.f / 64, 2, 0.25f, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "BPM\0Seconds\0" },
   { "Feedback", RK_PCT, RT_LIN, 0, 150, 0, NULL }, { "Swing", RK_PCT, RT_LIN, -100, 100, 100, NULL }, ONOFF("SumInput", 0),
-  { "LowCut", RK_HZ, RT_LOG, 1, 20000, 1, NULL }, { "HighCut", RK_HZ, RT_LOG, 20, 100000, 100000, NULL }, { "Width", RK_PCT, RT_LIN, -100, 100, 100, NULL } };
+  { "LowCut", RK_HZ, RT_LOG, 1, 100000, 1, NULL }, { "HighCut", RK_HZ, RT_LOG, 1, 100000, 100000, NULL }, { "Width", RK_PCT, RT_LIN, -100, 100, 100, NULL } };
 #ifndef DELAY_UNIT
 #define DELAY_UNIT 0.98387     /* the original's inner unit (rack-q1, statement 8) */
 #endif
@@ -127,9 +127,9 @@ const rk_fx rk_fx_delay = { "Delay", "VDelayStereo", delay_ctl, D_N, delay_start
 enum { Y_WET, Y_TIME, Y_SYNC, Y_FB, Y_SWING, Y_SUM, Y_LOCUT, Y_HICUT, Y_WIDTH, Y_BASE, Y_BITS, Y_AA, Y_N };
 static const rk_ctl dirtydelay_ctl[Y_N] = { WET,
   { "Time", RK_NOTE, RT_NOTES, 1.f / 64, 2, 0.25f, NULL }, { "Sync", RK_ENUM, RT_STEP, 0, 1, 0, "BPM\0Seconds\0" },
-  { "Feedback", RK_PCT, RT_LIN, 0, 120, 0, NULL }, { "Swing", RK_PCT, RT_LIN, -100, 100, 100, NULL }, ONOFF("SumInput", 0),
-  { "LowCut", RK_HZ, RT_LOG, 1, 20000, 1, NULL }, { "HighCut", RK_HZ, RT_LOG, 20, 100000, 20000, NULL }, { "Width", RK_PCT, RT_LIN, -100, 100, 100, NULL },
-  { "BaseTime", RK_MS, RT_LOG, 10, 1000, 300, NULL }, { "Bits", RK_NUM, RT_LIN, 1, 16, 16, NULL }, PCT("AntiAlias", 50) };
+  { "Feedback", RK_PCT, RT_LIN, 0, 150, 0, NULL }, { "Swing", RK_PCT, RT_LIN, -100, 100, 100, NULL }, ONOFF("SumInput", 0),
+  { "LowCut", RK_HZ, RT_LOG, 1, 100000, 1, NULL }, { "HighCut", RK_HZ, RT_LOG, 1, 100000, 20000, NULL }, { "Width", RK_PCT, RT_LIN, -100, 100, 100, NULL },
+  { "BaseTime", RK_MS, RT_LOG, 10, 1000, 300, NULL }, { "Bits", RK_NUM, RT_LIN, 2, 16, 16, NULL }, PCT("AntiAlias", 50) };
 #ifndef DD_UNIT
 #define DD_UNIT 0.98387
 #endif
@@ -234,70 +234,73 @@ const rk_fx rk_fx_dirtydelay = { "DirtyDelay", "VDelayStereoDirty", dirtydelay_c
 enum { P_WET, P_STEP, P_RIN, P_RSTEPS, P_REGEN, P_RMIX, P_RDRIVE, P_HPF, P_LPF, P_TAP0, P_N = P_TAP0 + 28 };
 enum { T_IN, T_STEPS, T_LEVEL, T_PAN, T_CUTOFF, T_RES, T_BLEND, T_EACH };
 #define TAP(n, st) ONOFF(n "-In", 0), { n "-Steps", RK_NUM, RT_STEP, 1, 16, st, NULL }, { n "-Level", RK_DB, RT_AMP, RK_OFF_DB, 0, 0, NULL }, PCT(n "-Pan", 50), \
-  { n "-Cutoff", RK_ST, RT_LIN, -60, 60, 0, NULL }, PCT(n "-Res", 0), PCT(n "-Blend", 50)
+  { n "-Cutoff", RK_ST, RT_LIN, -72, 72, 0, NULL }, PCT(n "-Res", 0), PCT(n "-Blend", 50)
 static const rk_ctl pattern_ctl[P_N] = { WET,
   { "StepLength", RK_NOTE, RT_NOTES, 1.f / 96, 0.25f, 0.125f, NULL }, ONOFF("Repeat-In", 0), { "Repeat-Steps", RK_NUM, RT_STEP, 1, 16, 4, NULL },
-  PCT("Repeat-Regen", 0), PCT("Repeat-Mix", 0), PCT("Repeat-Drive", 50), { "HPF-Freq", RK_HZ, RT_LOG, 20, 2000, 20, NULL }, { "LPF-Freq", RK_HZ, RT_LOG, 500, 15000, 15000, NULL },
+  PCT("Repeat-Regen", 0), PCT("Repeat-Mix", 0), PCT("Repeat-Drive", 50), { "HPF-Freq", RK_HZ, RT_LOG, 20, 800, 20, NULL }, { "LPF-Freq", RK_HZ, RT_LOG, 1200, 15000, 15000, NULL },
   TAP("1", 1), TAP("2", 2), TAP("3", 3), TAP("4", 4) };
-/* Measured on the tap takes (cross-spectra of a click's first echo against the click, fitted as poles: -55 to -81 dB):
- * each tap is Chamberlin's filter, times 0.5, exactly N steps late. Blend runs unfiltered (0 %), low-pass (25 %),
- * band-pass (50 %), high-pass (75 %) and the input less the band (100 %: a dip at Res 0, a peak turned over at high
- * Res), a straight line between neighbours. Damping q = 2.104 (1 - Res^0.808) (2.104, 0.903, 0.348 at Res 0, 50, 80;
- * held at 0.035, as Res 100 measured). The tuning: F from F^2 + F q c / 2 - 2 c = 0, c = 1 - cos w (so a lower q
- * stands higher: 1397 Hz at Res 0, 1434 at Res 100), times (1 + 0.1334 w), w = 2 pi 1416.06 Hz x Cutoff's ratio
- * over 88.2 kHz (every Cutoff from -45 to +30 st within 0.05 %). The taps hear the left input only (a left click
- * gives both sides as much as a click on both), and Pan shares a straight line: 2 (1 - Pan) left, 2 Pan right. */
-#define TAP_ZERO_HZ 1416.06
-#define TAP_GAIN 0.5
-#define TAP_K0 2.10425
-#define TAP_KMIN 0.035
-#define TAP_RES_P 0.808
-#define TAP_WARP 0.1334
-#ifndef PAT_REGEN
-#define PAT_REGEN 1.0   /* LAW */
+/* As the code reader wrote it down (rack-q10, statements 8 to 10). Two lines a side: the pattern line, which four taps
+ * read, and the repeat line, which brings back what went in Repeat-Steps steps later. Taps 1 and 3 read the left
+ * pattern line, taps 2 and 4 the right. A step is 4 quarters times StepLength, a triplet 0.66667 of the plain note (not
+ * two thirds: 1/4T is 29400.15 frames at 120 BPM), and no time is made whole: every line reads in a straight line
+ * between two frames. A tap reads its steps back counting the frame just written; the repeat line is read before its
+ * write, a frame later than its steps.
+ * Each tap's filter is a Chamberlin state-variable filter with a soft curve in its loop, on half of what the tap read:
+ * Soft(v) = 4 (u - u^3), u = v / 4 held to -0.66..0.66; B = Soft(band), low += F B, high = Soft(Soft(t) - low - k B -
+ * Soft(B)), band = B + F high. Its tuning: r = 1.41 C4 2^(Cutoff / 12) / 88200, at most 0.46 and folded at a quarter,
+ * F0 = 4 s(r) with s = 2.6 (y - y^3), y = 2.32 r (sin 2 pi r as a cubic); k0 = 2 - 2 sqrt(R), R = 2.2 Res held to
+ * 0.2..2.2; e = F0^2 k0 / 8, F = F0 - e held to 0.001..0.999, k = k0 - e. Blend runs a quarter apart through the tap
+ * itself, low, band, high and the tap less the band, in a straight line between neighbours; the mix goes through Soft
+ * once more and is times Level. Pan is a straight line (the left 1 - Pan, the right Pan) and the output is
+ * in (1 - WetMix) + 2 WetMix (the taps' sum).
+ * The repeat line takes Regen ((1 - Mix) (in + back) + Mix (that side's taps)) through a cookbook high-pass at
+ * HPF-Freq and then a low-pass at LPF-Freq, both Q 0.7, and what it gives back joins the input of the pattern line.
+ * With Repeat-In off it still runs, fed with nothing. Repeat-Drive is used nowhere. */
+#define TAP_C4 261.6256
+#define TRIPLET 0.66667
+#ifndef PAT_UNIT
+#define PAT_UNIT 0.98387   /* the original's inner unit (rack-q1, statement 8) */
 #endif
-#ifndef PAT_Q
-#define PAT_Q 0.7
-#endif
-#ifndef PAT_RETAP
-#define PAT_RETAP 0.5   /* LAW */
+#ifndef PAT_MIXSUM
+#define PAT_MIXSUM 1.0     /* what of the taps' sum of a side the repeat line hears at Mix 100 % */
 #endif
 typedef struct {
   rk_dl pat[2], rep[2];
-  struct { int on; double back, gl, gr, dry, lp, bp, hp; rk_csvf f[2]; } tap[4];
-  int rep_on; double rep_back, regen, rmix, drive; rk_bq hp, lp; rk_bqz zh[2], zl[2];
+  struct { int on, side; double back, gl, gr, lev, mix[5], f, k, low, band; } tap[4];
+  int rep_on; double rep_back, regen, rmix; rk_bq hp, lp; rk_bqz zh[2], zl[2];
 } pattern_st;
 RK_FITS(pattern_st);
+static double pat_soft(double v) { double u = v * 0.25; u = u > 0.66 ? 0.66 : u < -0.66 ? -0.66 : u; return 4.0 * (u - u * u * u); }
+/* a note length of the list in steps of frames: a triplet (half again is a power of two) is 0.66667 of the plain note */
+static double pat_step(const rk_place *p, double note) {
+  double plain = note * 1.5, e = log2(plain);
+  if (fabs(e - floor(e + 0.5)) < 1e-6) note = pow(2.0, floor(e + 0.5)) * TRIPLET;
+  return rk_note_s(p, note, 0) * p->rate;
+}
 static void pattern_set(rk_place *p) {
   pattern_st *s = RK_ST_OF(pattern_st, p); const float *v = p->v;
-  double step = rk_note_s(p, v[P_STEP], 0) * p->rate, top = s->pat[0].n - 4;
+  double step = pat_step(p, v[P_STEP]), top = s->pat[0].n - 4;
   for (int t = 0; t < 4; t++) {
-    const float *c = v + P_TAP0 + t * T_EACH; double b = rk_clamp(c[T_BLEND] / 100.0, 0, 1) * 4.0, pan = rk_clamp(c[T_PAN] / 100.0, 0, 1), g, k, w;
-    s->tap[t].on = c[T_IN] > 0.5f;
-    s->tap[t].back = rk_clamp(floor(c[T_STEPS] * step + 0.5), 2, top);
-    g = TAP_GAIN * rk_lin(c[T_LEVEL]);
-    /* measured: Pan shares a straight line between the sides, twice the level on one side at 0 or 100 % */
-    s->tap[t].gl = g * 2.0 * (1.0 - pan); s->tap[t].gr = g * 2.0 * pan;
-    /* Blend: unfiltered - low-pass - band-pass - high-pass - the input less the band, a straight line between neighbours */
-    w = b - floor(b); s->tap[t].dry = s->tap[t].lp = s->tap[t].bp = s->tap[t].hp = 0;
-    if (b < 1) { s->tap[t].dry = 1 - w; s->tap[t].lp = w; } else if (b < 2) { s->tap[t].lp = 1 - w; s->tap[t].bp = w; }
-    else if (b < 3) { s->tap[t].bp = 1 - w; s->tap[t].hp = w; } else if (b < 4) { s->tap[t].hp = 1 - w; s->tap[t].dry = w; s->tap[t].bp = -w; }
-    else { s->tap[t].dry = 1; s->tap[t].bp = -1; }
-    k = TAP_K0 * (1.0 - pow(rk_clamp(c[T_RES] / 100.0, 0, 1), TAP_RES_P)); if (k < TAP_KMIN) k = TAP_KMIN;
-    {
-      double wt = 2 * RK_PI * rk_clamp(TAP_ZERO_HZ * rk_st(c[T_CUTOFF]) / p->rate, 1e-6, 0.24), cc = 1 - cos(wt), qc = 0.5 * k * cc;
-      double f = 0.5 * (-qc + sqrt(qc * qc + 8 * cc)) * (1 + TAP_WARP * wt);
-      f = f > 1.9 ? 1.9 : f;
-      for (int ch = 0; ch < 2; ch++) rk_csvf_set(&s->tap[t].f[ch], p->rate * asin(0.5 * f) / RK_PI, k, p->rate);
-    }
+    const float *c = v + P_TAP0 + t * T_EACH; double b = rk_clamp(c[T_BLEND] / 100.0, 0, 1) * 4.0, pan = rk_clamp(c[T_PAN] / 100.0, 0, 1), w, r, y, f0, rr, k0, e;
+    int seg = b >= 4 ? 3 : (int)b;
+    s->tap[t].on = c[T_IN] > 0.5f; s->tap[t].side = t & 1;
+    s->tap[t].back = rk_clamp(c[T_STEPS] * step, 1, top);
+    s->tap[t].lev = rk_lin(c[T_LEVEL]); s->tap[t].gl = 1.0 - pan; s->tap[t].gr = pan;
+    /* Blend: the tap, low, band, high, the tap less the band (mix[0..3] = t, low, band, high; mix[4] the band taken) */
+    w = b - seg; for (int k = 0; k < 5; k++) s->tap[t].mix[k] = 0;
+    if (seg < 3) { s->tap[t].mix[seg] = 1 - w; s->tap[t].mix[seg + 1] = w; }
+    else { s->tap[t].mix[3] = 1 - w; s->tap[t].mix[0] = w; s->tap[t].mix[2] = -w; }
+    r = fmin(0.46, 1.41 * TAP_C4 * rk_st(c[T_CUTOFF]) / 88200.0); if (r > 0.25) r = 0.5 - r;
+    y = 2.32 * r; f0 = 4.0 * 2.6 * (y - y * y * y);
+    rr = rk_clamp(2.2 * rk_clamp(c[T_RES] / 100.0, 0, 1), 0.2, 2.2); k0 = 2.0 - 2.0 * sqrt(rr);
+    e = f0 * f0 * k0 / 8.0;
+    s->tap[t].f = rk_clamp(f0 - e, 0.001, 0.999); s->tap[t].k = k0 - e;
   }
   s->rep_on = v[P_RIN] > 0.5f;
-  s->rep_back = rk_clamp(floor(v[P_RSTEPS] * step + 0.5), 2, s->rep[0].n - 4);
-  s->regen = PAT_REGEN * rk_clamp(v[P_REGEN] / 100.0, 0, 1); s->rmix = rk_clamp(v[P_RMIX] / 100.0, 0, 1);
-  s->drive = pow(4.0, (rk_clamp(v[P_RDRIVE], 0, 100) - 50.0) / 50.0);   /* LAW: 50 % (every preset counted) leaves the loop as it is */
-  /* measured (the first repeat against the first echo, fitted as poles: -63 dB): RBJ high- and low-passes, Q 0.7 */
-  rk_bq_set(&s->hp, BQ_HP, rk_clamp(v[P_HPF], 10, 0.24 * p->rate), PAT_Q, 0, p->rate);
-  rk_bq_set(&s->lp, BQ_LP, rk_clamp(v[P_LPF], 10, 0.24 * p->rate), PAT_Q, 0, p->rate);
+  s->rep_back = rk_clamp(v[P_RSTEPS] * step + 1, 1, s->rep[0].n - 4);
+  s->regen = rk_clamp(v[P_REGEN] / 100.0, 0, 1); s->rmix = rk_clamp(v[P_RMIX] / 100.0, 0, 1);
+  rk_bq_set(&s->hp, BQ_HP, rk_clamp(v[P_HPF], 10, 0.24 * p->rate), 0.7, 0, p->rate);
+  rk_bq_set(&s->lp, BQ_LP, rk_clamp(v[P_LPF], 10, 0.24 * p->rate), 0.7, 0, p->rate);
 }
 static void pattern_start(rk_place *p) {
   pattern_st *s = RK_ST_OF(pattern_st, p); size_t got;
@@ -307,32 +310,28 @@ static void pattern_start(rk_place *p) {
   }
   if (s->pat[1].n < s->pat[0].n) s->pat[0].n = s->pat[1].n;
   if (s->rep[1].n < s->rep[0].n) s->rep[0].n = s->rep[1].n;
+  for (int t = 0; t < 4; t++) s->tap[t].low = s->tap[t].band = 0;
   pattern_set(p);
 }
 static void pattern_run(rk_place *p, float *l, float *r, int n) {
   pattern_st *s = RK_ST_OF(pattern_st, p);
   for (int i = 0; i < n; i++) {
-    double in[2] = { l[i], l[i] }, out[2] = { 0, 0 }, rep[2] = { 0, 0 };   /* measured: the taps hear the left input only */
+    double in[2] = { l[i] * PAT_UNIT, r[i] * PAT_UNIT }, back[2], sum[2] = { 0, 0 };
+    for (int c = 0; c < 2; c++) { back[c] = rk_dl_lin(&s->rep[c], s->rep_back); rk_dl_put(&s->pat[c], (float)(in[c] + back[c])); }
     for (int t = 0; t < 4; t++) if (s->tap[t].on) {
-      for (int c = 0; c < 2; c++) {
-        double x = rk_dl_at(&s->pat[c], (int)s->tap[t].back), lp, bp, hp;
-        rk_csvf_run(&s->tap[t].f[c], x, &lp, &bp, &hp);
-        out[c] += (c ? s->tap[t].gr : s->tap[t].gl) * (s->tap[t].dry * x + s->tap[t].lp * lp + s->tap[t].bp * bp + s->tap[t].hp * hp);
-      }
+      double x = 0.5 * rk_dl_lin(&s->pat[s->tap[t].side], s->tap[t].back + 1), bb = pat_soft(s->tap[t].band), hi, y; const double *m = s->tap[t].mix;
+      s->tap[t].low += s->tap[t].f * bb;
+      hi = pat_soft(pat_soft(x) - s->tap[t].low - s->tap[t].k * bb - pat_soft(bb));
+      s->tap[t].band = bb + s->tap[t].f * hi;
+      y = s->tap[t].lev * pat_soft(m[0] * x + m[1] * s->tap[t].low + (m[2] + m[4]) * s->tap[t].band + m[3] * hi);
+      sum[0] += s->tap[t].gl * y; sum[1] += s->tap[t].gr * y;
     }
-    if (s->rep_on) for (int c = 0; c < 2; c++) {
-      /* measured (click trains): the repeat line hears the output, Repeat-Steps late, times Regen; Repeat-Mix sends
-       * that much of it back into the pattern line (to be tapped again) and leaves the rest in the output */
-      double back = rk_dl_at(&s->rep[c], (int)s->rep_back + 1);   /* measured: a frame later than the steps */
-      back = rk_bq_run(&s->lp, &s->zl[c], rk_bq_run(&s->hp, &s->zh[c], back));
-      back = tanh(back * s->drive) / s->drive;
-      rep[c] = s->regen * back;
-      out[c] += (1.0 - s->rmix) * rep[c];
-      rk_dl_put(&s->rep[c], (float)(out[c] + RK_TINY));
-      rep[c] *= PAT_RETAP * s->rmix;
+    for (int c = 0; c < 2; c++) {
+      double into = s->rep_on ? s->regen * ((1.0 - s->rmix) * (in[c] + back[c]) + s->rmix * PAT_MIXSUM * sum[c]) : 0;
+      into = rk_bq_run(&s->lp, &s->zl[c], rk_bq_run(&s->hp, &s->zh[c], into));
+      rk_dl_put(&s->rep[c], (float)(into + RK_TINY));
     }
-    for (int c = 0; c < 2; c++) rk_dl_put(&s->pat[c], (float)(in[c] + rep[c]));
-    l[i] = (float)out[0]; r[i] = (float)out[1];
+    l[i] = (float)(2.0 * sum[0] / PAT_UNIT); r[i] = (float)(2.0 * sum[1] / PAT_UNIT);   /* the rack mixes it in (1 - WetMix) */
   }
 }
 const rk_fx rk_fx_patterndelay = { "PatternDelay", "VPatternDelay", pattern_ctl, P_N, pattern_start, pattern_set, pattern_run, 0 };

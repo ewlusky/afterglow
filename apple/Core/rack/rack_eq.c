@@ -64,10 +64,10 @@ const rk_fx rk_fx_eqfilter = { "EQ-Filter", "VFiltersSSLChanS", eqf_ctl, F_N, eq
 enum { E_WET, E_LFBELL, E_LFF, E_LFG, E_LFIN, E_LMQ, E_LMF, E_LMG, E_LMIN, E_HMQ, E_HMF, E_HMG, E_HMIN, E_HFBELL, E_HFF, E_HFG, E_HFIN, E_SC, E_N };
 #define ONOFF(n, d) { n, RK_ONOFF, RT_STEP, 0, 1, d, NULL }
 static const rk_ctl eq_ctl[E_N] = { WET,
-  ONOFF("LF-Bell", 0), { "LF-Freq", RK_HZ, RT_LOG, 40, 600, 200, NULL }, { "LF-Gain", RK_DB, RT_LIN, -16.5f, 16.5f, 0, NULL }, ONOFF("LF-In", 1),
-  { "LMF-Q", RK_NUM, RT_LIN, 0.5f, 2.5f, 1, NULL }, { "LMF-Freq", RK_HZ, RT_LOG, 200, 2000, 800, NULL }, { "LMF-Gain", RK_DB, RT_LIN, -20, 20, 0, NULL }, ONOFF("LMF-In", 1),
-  { "HMF-Q", RK_NUM, RT_LIN, 0.5f, 2.5f, 1, NULL }, { "HMF-Freq", RK_HZ, RT_LOG, 800, 7000, 2500, NULL }, { "HMF-Gain", RK_DB, RT_LIN, -20, 20, 0, NULL }, ONOFF("HMF-In", 1),
-  ONOFF("HF-Bell", 0), { "HF-Freq", RK_HZ, RT_LOG, 600, 14000, 4000, NULL }, { "HF-Gain", RK_DB, RT_LIN, -20, 20, 0, NULL }, ONOFF("HF-In", 1),
+  ONOFF("LF-Bell", 0), { "LF-Freq", RK_HZ, RT_LOG, 40, 600, 200, NULL }, { "LF-Gain", RK_DB, RT_ATAN, -16.5f, 16.5f, 0, NULL }, ONOFF("LF-In", 1),
+  { "LMF-Q", RK_NUM, RT_LOG, 2.5f, 0.5f, 1, NULL }, { "LMF-Freq", RK_HZ, RT_LOG, 200, 2000, 800, NULL }, { "LMF-Gain", RK_DB, RT_ATAN, -20, 20, 0, NULL }, ONOFF("LMF-In", 1),
+  { "HMF-Q", RK_NUM, RT_LOG, 2.5f, 0.5f, 1, NULL }, { "HMF-Freq", RK_HZ, RT_LOG, 800, 7000, 2500, NULL }, { "HMF-Gain", RK_DB, RT_ATAN, -20, 20, 0, NULL }, ONOFF("HMF-In", 1),
+  ONOFF("HF-Bell", 0), { "HF-Freq", RK_HZ, RT_LOG, 600, 14000, 4000, NULL }, { "HF-Gain", RK_DB, RT_ATAN, -20, 20, 0, NULL }, ONOFF("HF-In", 1),
   ONOFF("Sidechain", 0) };
 /* The file's Q to the cookbook's bell, the same in EQ, EQ-6F and PitchEQ: fitted as poles on EQ-6F's band takes at Q
  * 0.5, 2 and 5 (+12 dB; the cookbook's form nulls at -77 to -113 dB), Q (0.69643 + 0.02624 Q^-1.8397); it gives
@@ -104,10 +104,10 @@ const rk_fx rk_fx_eq = { "EQ", "VEQSSLESeriesS", eq_ctl, E_N, eq_start, eq_set, 
 
 /* ================================================================= EQ-6F ===================================== */
 enum { S_WET, S_HPIN, S_HPF, S_HPS, S_LPIN, S_LPF, S_LPS, S_LOBELL, S_HIBELL, S_BAND, S_N = S_BAND + 24 };   /* bands LO 1 2 3 4 HI: Q Freq Gain In */
-#define BAND(n, f) { n "-Q", RK_NUM, RT_LOG, 0.25f, 12, 2, NULL }, { n "-Freq", RK_HZ, RT_LOG, 20, 20000, f, NULL }, { n "-Gain", RK_DB, RT_LIN, -24, 24, 0, NULL }, ONOFF(n "-In", 1)
+#define BAND(n, f) { n "-Q", RK_NUM, RT_LOG, 12, 0.25f, 2, NULL }, { n "-Freq", RK_HZ, RT_LOG, 20, 20000, f, NULL }, { n "-Gain", RK_DB, RT_ATAN, -24, 24, 0, NULL }, ONOFF(n "-In", 1)
 static const rk_ctl eq6_ctl[S_N] = { WET,
-  ONOFF("HPF-In", 0), { "HPF-Freq", RK_HZ, RT_LOG, 20, 500, 80, NULL }, { "HPF-Slope", RK_ENUM, RT_STEP, 0, 1, 0, "12dB\00024dB\0" },
-  ONOFF("LPF-In", 0), { "LPF-Freq", RK_HZ, RT_LOG, 1000, 20000, 12000, NULL }, { "LPF-Slope", RK_ENUM, RT_STEP, 0, 1, 0, "12dB\00024dB\0" },
+  ONOFF("HPF-In", 0), { "HPF-Freq", RK_HZ, RT_LOG, 20, 300, 80, NULL }, { "HPF-Slope", RK_ENUM, RT_STEP, 0, 1, 0, "12dB\00024dB\0" },
+  ONOFF("LPF-In", 0), { "LPF-Freq", RK_HZ, RT_LOG, 1000, 15000, 12000, NULL }, { "LPF-Slope", RK_ENUM, RT_STEP, 0, 1, 0, "12dB\00024dB\0" },
   ONOFF("LO-Bell", 0), ONOFF("HI-Bell", 0),
   BAND("LO", 200), BAND("1", 160), BAND("2", 320), BAND("3", 950), BAND("4", 2186), BAND("HI", 2987) };
 static void eq6_set(rk_place *p) {
@@ -125,9 +125,9 @@ const rk_fx rk_fx_eq6f = { "EQ-6F", "VEQ6FS", eq6_ctl, S_N, eq_start, eq6_set, e
 
 /* ================================================================= PitchEQ =================================== */
 enum { Q_WET, Q_PITCH, Q_LOBELL, Q_HIBELL, Q_BAND, Q_N = Q_BAND + 12 };      /* bands LO MID HI: Q Pitch Gain In */
-#define PBAND(n, st) { n "-Q", RK_NUM, RT_LOG, 0.25f, 12, 2, NULL }, { n "-Pitch", RK_ST, RT_LIN, -60, 60, st, NULL }, { n "-Gain", RK_DB, RT_LIN, -24, 24, 0, NULL }, ONOFF(n "-In", 1)
-static const rk_ctl peq_ctl[Q_N] = { WET, { "Pitch", RK_ST, RT_LIN, -60, 60, 0, NULL }, ONOFF("LO-Bell", 0), ONOFF("HI-Bell", 0),
-  PBAND("LO", -24), PBAND("MID", 12), PBAND("HI", 24) };
+#define PBAND(n, lo, hi) { n "-Q", RK_NUM, RT_LOG, 12, 0.25f, 2, NULL }, { n "-Pitch", RK_ST, RT_LIN, lo, hi, lo - 24, NULL }, { n "-Gain", RK_DB, RT_ATAN, -24, 24, 0, NULL }, ONOFF(n "-In", 1)
+static const rk_ctl peq_ctl[Q_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, 0, NULL }, ONOFF("LO-Bell", 0), ONOFF("HI-Bell", 0),
+  PBAND("LO", -24, 0), PBAND("MID", 0, 24), PBAND("HI", 24, 48) };
 static void peq_set(rk_place *p) {
   eq_row *e = RK_ST_OF(eq_row, p); const float *v = p->v; e->n = 0;
   for (int b = 0; b < 3; b++) {
@@ -160,9 +160,9 @@ const rk_fx rk_fx_pitcheq = { "PitchEQ", "VPitchEQ", peq_ctl, Q_N, eq_start, peq
 #endif
 enum { A_WET, A_POWER, A_NOTCH, A_SCALE, A_F1, A_F2, A_F3, A_F4, A_RES, A_G1, A_G2, A_G3, A_G4, A_N };
 static const rk_ctl form_ctl[A_N] = { WET, ONOFF("Power", 1), ONOFF("Notch", 0), { "FreqScale", RK_ST, RT_LIN, -24, 24, 0, NULL },
-  { "Freq1", RK_HZ, RT_LOG, 20, 20000, 300, NULL }, { "Freq2", RK_HZ, RT_LOG, 20, 20000, 900, NULL }, { "Freq3", RK_HZ, RT_LOG, 20, 20000, 2000, NULL }, { "Freq4", RK_HZ, RT_LOG, 20, 20000, 3500, NULL },
-  { "Res", RK_PCT, RT_LIN, 0, 100, 85, NULL },
-  { "Gain1", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain2", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain3", RK_DB, RT_DBOO, -60, 6, 0, NULL }, { "Gain4", RK_DB, RT_DBOO, -60, 6, 0, NULL } };
+  { "Freq1", RK_HZ, RT_LOG, 50, 5000, 300, NULL }, { "Freq2", RK_HZ, RT_LOG, 50, 5000, 900, NULL }, { "Freq3", RK_HZ, RT_LOG, 50, 5000, 2000, NULL }, { "Freq4", RK_HZ, RT_LOG, 50, 5000, 3500, NULL },
+  { "Res", RK_PCT, RT_LIN, 0, 97, 85, NULL },
+  { "Gain1", RK_DB, RT_AMP, RK_OFF_DB, 6, 0, NULL }, { "Gain2", RK_DB, RT_AMP, RK_OFF_DB, 6, 0, NULL }, { "Gain3", RK_DB, RT_AMP, RK_OFF_DB, 6, 0, NULL }, { "Gain4", RK_DB, RT_AMP, RK_OFF_DB, 6, 0, NULL } };
 typedef struct { double lo, bd, now, o, hi; } form_sec;
 typedef struct { form_sec sec[2][8]; double w[8], q[8], g[4]; int notch, on; } form_st;
 RK_FITS(form_st);
