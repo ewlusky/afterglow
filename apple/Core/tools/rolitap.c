@@ -100,10 +100,12 @@ static int framed(const uint8_t *m, int n, const uint8_t **d, int *dn)   /* a ho
 }
 static int nothing_more(const uint8_t *d, int dn, int at) { while (at < dn * 7) if (bits(d, dn, &at, 1)) return 0; return 1; }
 /* A LUMI. 1: requestTopology, 2: requestFactorySync, 3: requestConfig; and where sets may go (`play`), 4: setConfig of
-   one of the settings glow_keys keeps. 0: anything else, which is not sent. */
+   one of the settings glow_keys keeps (a mode's switch for its keys' bend or their pressure: on or off, nothing else).
+   0: anything else, which is not sent. */
 static int allowed_keys(const uint8_t *m, int n, int sets)
 {
   static const uint8_t KEPT[] = { 2, 3, 20, 22, 27, 34, 35, 100, 107, 114, 121 };
+  static const uint8_t SWITCH[] = { 102, 103, 109, 110, 116, 117, 123, 124 };
   const uint8_t *d; int dn, at = 0, what = 0;
   if (n > 24 || !framed(m, n, &d, &dn)) return 0;
   const uint32_t type = bits(d, dn, &at, 7);
@@ -114,8 +116,9 @@ static int allowed_keys(const uint8_t *m, int n, int sets)
     else if (cmd == 1u && dn == 8) { if (bits(d, dn, &at, 32)) return 0; bits(d, dn, &at, 8); what = 3; }
     else if (cmd == 0u && dn == 8 && sets) {
       const uint32_t item = bits(d, dn, &at, 8);
-      bits(d, dn, &at, 32);
+      const uint32_t value = bits(d, dn, &at, 32);
       for (unsigned i = 0; i < sizeof KEPT; i++) if (item == KEPT[i]) what = 4;
+      for (unsigned i = 0; i < sizeof SWITCH; i++) if (item == SWITCH[i] && value <= 1u) what = 4;
       if (!what) return 0;
     } else return 0;
   } else return 0;
@@ -336,9 +339,12 @@ static void say_serial(const glow_keys *k)
          glow_keys_info(k, GLOW_KEYS_CHARGING), glow_keys_version(k));
 }
 static const int ITEM[] = { GLOW_LUMI_MIDI_MODE, GLOW_LUMI_BEND, GLOW_LUMI_MODE, GLOW_LUMI_SCALE, GLOW_LUMI_KEY, GLOW_LUMI_COLOUR, GLOW_LUMI_ROOT_COLOUR,
-                            GLOW_LUMI_SCHEME, GLOW_LUMI_SCHEME + 7, GLOW_LUMI_SCHEME + 14, GLOW_LUMI_SCHEME + 21 };
-static const char *NAME[] = { "MIDI mode", "bend", "mode", "scale", "key", "colour", "root colour", "scheme 1", "scheme 2", "scheme 3", "scheme 4" };
-#define ITEMS 11
+                            GLOW_LUMI_SCHEME, GLOW_LUMI_SCHEME + 7, GLOW_LUMI_SCHEME + 14, GLOW_LUMI_SCHEME + 21,
+                            GLOW_LUMI_BENDS, GLOW_LUMI_BENDS + 7, GLOW_LUMI_BENDS + 14, GLOW_LUMI_BENDS + 21,
+                            GLOW_LUMI_PRESS, GLOW_LUMI_PRESS + 7, GLOW_LUMI_PRESS + 14, GLOW_LUMI_PRESS + 21 };
+static const char *NAME[] = { "MIDI mode", "bend", "mode", "scale", "key", "colour", "root colour", "scheme 1", "scheme 2", "scheme 3", "scheme 4",
+                              "key bend 1", "key bend 2", "key bend 3", "key bend 4", "pressure 1", "pressure 2", "pressure 3", "pressure 4" };
+#define ITEMS 19
 static void say_value(const char *name, int j, int32_t v)
 {
   if (v == GLOW_KEYS_UNKNOWN) printf("    %-12s not told\n", name);
@@ -632,25 +638,40 @@ static const char *lights_name(int s)
   static const char *N[] = { "not on", "asking for API mode", "sending the program", "waiting for its answer", "ON", "being let go", "FAILED" };
   return s >= 0 && s < 7 ? N[s] : "?";
 }
-static void say_played(inst *x)                       /* and count anew */
+static long say_played(inst *x)                       /* and count anew -> how many bends there were */
 {
   const LONG c = InterlockedExchange(&x->chans, 0);
+  const long bends = (long)InterlockedExchange(&x->bend, 0);
   int n = 0; for (int i = 0; i < 16; i++) n += (int)(c >> i & 1);
   printf("    it sent: notes on %ld, off %ld, on %d channels; bends %ld (%ld to %ld); pressure %ld; slide %ld\n",
-         (long)InterlockedExchange(&x->on, 0), (long)InterlockedExchange(&x->off, 0), n, (long)InterlockedExchange(&x->bend, 0),
+         (long)InterlockedExchange(&x->on, 0), (long)InterlockedExchange(&x->off, 0), n, bends,
          (long)InterlockedExchange(&x->low, 0), (long)InterlockedExchange(&x->high, 0), (long)InterlockedExchange(&x->press, 0),
          (long)InterlockedExchange(&x->slide, 0));
+  return bends;
+}
+/* the switches of the mode it is in, for its keys' bend and their pressure: as they were found, and as the driver has them */
+static void say_touch(const glow_keys *k)
+{
+  const int mode = (int)glow_keys_has(k, GLOW_LUMI_MODE);
+  if (mode < 0 || mode > 3) { printf("    it did not tell which mode it is in: its keys' bend and pressure are left as they are\n"); return; }
+  for (int j = 0; j < 2; j++) {
+    const int item = (j ? GLOW_LUMI_PRESS : GLOW_LUMI_BENDS) + 7 * mode;
+    const int32_t was = glow_keys_found(k, item), is = glow_keys_has(k, item);
+    printf("    its keys' %s in this mode (mode %d): %s\n", j ? "pressure" : "bend", mode + 1,
+           was == GLOW_KEYS_UNKNOWN ? "not told, left alone" : is == was ? (is ? "on, as it was found" : "off, as it was found")
+           : is ? "was OFF, switched on (put back at the end)" : "was on, switched OFF (put back at the end)");
+  }
 }
 static int lights(const char *log, int hold)
 {
   enum { LISTEN, LINK, OWN, LOAD, REST, PLAY, OCTAVE, FINGERS, TRACK2, DRUMS, OVER };
   static const char *DO[] = { 0, 0,
-    "1 of 7. The keyboard as it is, for comparison: play some notes, slide a finger along the keys, press harder, slide up a key.",
+    "1 of 7. The keyboard as it is, for comparison: play some notes; hold one and push its key sideways, left and right; press harder into a held key.",
     0,
     "2 of 7. Our lights. Hands off: the notes of the scale coloured, C white, the others dark. No flicker?",
     "3 of 7. Play single notes, then hold a chord and let go: each key lights as you press it, brighter when hit harder, then fades.",
     "4 of 7. The octave buttons, up and down, and play after each: the pressed key is still the one that lights?",
-    "5 of 7. As in part 1: slide a finger along the keys, press harder, slide up a key.",
+    "5 of 7. As in part 1: hold a note and push its key sideways, left and right; press harder into a held key.",
     "6 of 7. Another sound: the resting colour changes. Play a little.",
     "7 of 7. Drums: every key in its drum's colour. Play a little.", 0 };
   static float l[480], r[480];
@@ -668,6 +689,7 @@ static int lights(const char *log, int hold)
   if (!x) { printf("no LUMI keyboard to try it on\n"); close_ports(); timeEndPeriod(1); fclose(g_log); return 2; }
   printf("No sound will come from any of this. Seven parts, %d seconds each.\n", hold);
   DWORD t_stage = 0, t_link = 0, played_ms = 0;
+  long bends_as_it_was = -1, bends_as_we_set_it = -1;
   glow_view(g, 0);
   g_plays = g;
   while (stage != OVER) {
@@ -703,8 +725,11 @@ static int lights(const char *log, int hold)
       printf("our program: %s after %.1f s, version %d, %d packets, %d sent again\n", lights_name(was), (double)(ms - t_link) / 1000.0,
              glow_keys_info(x->k, GLOW_KEYS_LIGHTS_VERSION), glow_keys_info(x->k, GLOW_KEYS_PACKETS), glow_keys_info(x->k, GLOW_KEYS_RESENDS));
       if (was != GLOW_LIGHTS_ON) { problems++; break; }
+      say_touch(x->k);
     } else if (stage != LISTEN) {
-      say_played(x);
+      const long bends = say_played(x);
+      if (stage == OWN) bends_as_it_was = bends;
+      if (stage == FINGERS) bends_as_we_set_it = bends;
       if (stage > LOAD) printf("    lights: %s; packets %d, sent again %d, not sent %d\n", lights_name(was), glow_keys_info(x->k, GLOW_KEYS_PACKETS),
                                glow_keys_info(x->k, GLOW_KEYS_RESENDS), x->refused);
       if (stage > LOAD && was != GLOW_LIGHTS_ON) problems++;
@@ -721,6 +746,8 @@ static int lights(const char *log, int hold)
   uint8_t out[32];
   if (index >= 0) send(x, out, enc_command(index, 2, out), GATE_LIGHTS);   /* API mode off: ROLI's own program again */
   pump(1000, 0);
+  if (bends_as_we_set_it >= 0)
+    printf("\nIts keys' bend: %ld bends in part 1 (the keyboard as it was), %ld in part 5 (as AFTERGLOW sets it).\n", bends_as_it_was, bends_as_we_set_it);
   printf("\nLet go: the keyboard should show its own lights again, and play as before.\n");
   problems += put_back(x);
   pump(6000, 0);
@@ -740,6 +767,16 @@ static int self(void)                                 /* the gates on themselves
   n = enc_set(5, GLOW_LUMI_MODE, 1, m); if (allowed_keys(m, n, 0) || allowed_keys(m, n, 1) != 4) bad++;   /* a set: only in play */
   n = enc_set(5, GLOW_LUMI_BRIGHTNESS, 1, m); if (allowed_keys(m, n, 1)) bad++;                        /* and only what is kept */
   n = enc_set(5, 5, 1, m); if (allowed_keys(m, n, 1)) bad++;
+  for (int mode = 0; mode < 4; mode++)                /* a mode's two switches: on or off, in play only; never what lies beside them */
+    for (int j = 0; j < 7; j++) {
+      const int item = GLOW_LUMI_SCHEME + 7 * mode + j, sw = j == 2 || j == 3;
+      n = enc_set(5, item, 1, m); if ((allowed_keys(m, n, 1) != 0) != (sw || j == 0) || allowed_keys(m, n, 0)) bad++;
+      n = enc_set(5, item, 2, m); if ((allowed_keys(m, n, 1) != 0) != (j == 0)) bad++;
+      n = enc_set(5, item, -1, m); if ((allowed_keys(m, n, 1) != 0) != (j == 0)) bad++;
+      n = enc_set(5, item, 0, m); if ((allowed_keys(m, n, 1) != 0) != (sw || j == 0)) bad++;
+    }
+  n = enc_set(5, 95, 1, m); if (allowed_keys(m, n, 1)) bad++;      /* (the setting below mode 1's: never) */
+  n = enc_set(5, 96, 1, m); if (allowed_keys(m, n, 1)) bad++;
   for (int cmd = 0; cmd < 8; cmd++) {                 /* device commands: 0..3 to a Lightpad, only 1 to a LUMI, never 4 or 5 */
     bw_t w = { { 0 }, 0, 0 };
     bw_put(&w, 0x01, 7); bw_put(&w, (uint32_t)cmd, 9); n = bw_frame(0, &w, m);
