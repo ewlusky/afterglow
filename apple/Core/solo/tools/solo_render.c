@@ -9,6 +9,7 @@
  * CH is the MIDI channel, 1..16. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "../solo.h"
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 typedef struct { double t; char kind[8]; int ch; double a, b; int seq; } ev;
@@ -45,7 +46,7 @@ int main(int argc, char **argv) {
       else if (!strcmp(e->kind, "press")) solo_press(s, ch, e->a / 127);
       else if (!strcmp(e->kind, "cc")) { if ((int)e->a == 74) solo_slide(s, ch, e->b / 127); else solo_cc(s, ch, (int)e->a, e->b / 127); }
       else if (!strcmp(e->kind, "bend")) solo_bend(s, ch, (e->a - 8192) / 8192);
-      else if (!strcmp(e->kind, "macro")) solo_macro(s, (int)e->a - 1, e->b / 100);
+      else if (!strcmp(e->kind, "macro")) solo_macro(s, (int)e->a - 1, floor(e->b + 1e-9) / 100);      /* the lab's player holds a macro in whole percents, cut down (12.5 plays 12) */
       else if (!strcmp(e->kind, "tempo")) solo_tempo(s, e->a);
       else if (!strcmp(e->kind, "unheard")) {           /* a call of its own, in 512-frame buffers, heard by no one */
         for (long u = (long)(e->a * rate + 0.5); u > 0;) { int m = u > 512 ? 512 : (int)u; solo_render(s, l, r, m); u -= m; }

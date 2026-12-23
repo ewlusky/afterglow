@@ -290,6 +290,7 @@ struct solo {
  * loses 16 t dB: zeros at c / 2^t and poles at c x 2^t times the pitch, both with Q 0.7465, c = 3.981 for the main
  * waves and the noise and half that for the sub waves. Measured on a saw at 25, 50, 75 and 100 %: this form fits every
  * overtone within 0.03 dB. Below zero the control does nothing in the instrument (measured: not 0.01 dB). */
+#define LAW_F0_TOP 7000.0
 #define LAW_NOISE 1.0f          /* LAW noise (q2 statement 13): flat between -1 and 1, new every step, times Noise^3 */
 #define LAW_TONE_DB 8.0
 #define LAW_TONE_AT 3.981
@@ -529,7 +530,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + so_lfo_st(V[P_PitchLfo]) * lfo + V[P_PitchEnv] * env;
   { double b = s->ch[0].bend; st += b >= 0 ? b * V[P_BendUp] : -b * V[P_BendDn]; }
   double f0 = V[P_Tune] * pow(2, (st - 69) / 12) + (hzmode ? V[P_Fine] : 0);
-  if (f0 < 0.01) f0 = 0.01; if (f0 > osr * 0.45) f0 = osr * 0.45;
+  if (f0 < 0.01) f0 = 0.01; if (f0 > LAW_F0_TOP) f0 = LAW_F0_TOP;      /* LAW pitch: a voice never plays above 7 kHz (take "past the top 120": 5920 Hz at 54 st, then 7000.0 Hz at 63 and 72) */
   double inc = f0 / osr;
   /* the stack */
   double stack = clampd(V[P_OscStack], 1, SO_STACK), dv = nat(v, P_OscDetune), det = hzmode ? dv : pow(2, dv / 12) - 1, even = 1 / sqrt(stack);

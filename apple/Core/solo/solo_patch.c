@@ -161,6 +161,7 @@ void so_patch_tempo(so_patch *pt, double bpm) {
         || m->p == P_AmpS || m->p == P_ModS)
       t = t < 0 ? 0 : t > 1 ? 1 : t;
     if (m->p == P_Cutoff && t < -48) t = -48;
+    if (m->p == P_Pitch) t = t < -72 ? -72 : t > 72 ? 72 : t;      /* LAW slot range: pitch reaches +-72 st at most (takes "past the top 120", "past the bottom -120": 9 st a step of 12.5 %) */
     if (m->p == P_LfoRate && t >= 0 && t < LAW_LFORATE_LO) t = LAW_LFORATE_LO;      /* LAW slot range: the LFO's slowest is 1/16 Hz (take "LfoRate 8 Hz by -7 Hz": 8, 2.38, 0.71, 0.21, 0.06 Hz at quarters) */
     m->d = so_dom(TAB[m->p].kind, t, bpm) - pt->dom[m->p];
   }
