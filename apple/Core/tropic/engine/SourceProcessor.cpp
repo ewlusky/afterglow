@@ -1573,13 +1573,12 @@ private:
                 pitchBend = voice.glideMemoBend;
             else
             {
-            const auto expression = std::clamp (
-                transferCurveValue (config.mpe.curves.glide[0], voice.mpe.glide),
-                -1.0F, 1.0F);
+            // tropic: Studio bends the pitch by the whole bend, through neither the glide's own curve nor the
+            // connection's weight (fixes.py, "glide tracking unshaped")
+            const auto expression = std::clamp (voice.mpe.glide, -1.0F, 1.0F);
             const auto routeValue = evaluateModulationCurve (
                 config.mpe.glidePitch, 0.5F + 0.5F * expression);
             pitchBend = static_cast<double> (config.mpePitchBendRange)
-                * static_cast<double> (config.mpe.glidePitchWeight)
                 * static_cast<double> (2.0F * routeValue - 1.0F);
                 voice.glideMemoInput = voice.mpe.glide;
                 voice.glideMemoBend = pitchBend;

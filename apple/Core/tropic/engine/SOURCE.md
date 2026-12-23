@@ -96,6 +96,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - random LFO shapes, read (RuntimePreset.cpp)
 - random LFO shapes, read at the effects (RuntimePreset.cpp)
 - random LFO shapes, from 0 (RuntimePreset.cpp)
+- glide tracking unshaped (SourceProcessor.cpp)
 - speed: filter table (Modulation.h)
 - speed: filter table, the function (Modulation.h)
 - speed: source table (SourceProcessor.cpp)
