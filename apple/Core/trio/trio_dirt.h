@@ -67,9 +67,11 @@ static inline void tr_dirt_step(tr_dirt *d, double *L, double *R) {
   *R = tr_shp_bq(d->b, d->a, d->x[1], d->y[1], 0.35 * (h - d->k * u2));
 }
 
-/* LAW dirt amp (statement 5): the amp in the original's unit takes u = 0.05 a (1 + m N) x + 0.1 m N into the comb's
- * bend and gives P(u) / 0.05: the noise comes in after the amp's own gain, so a quiet Amp lets it stand out and the amp
- * envelope does not fade it. Here in TRIO's unit (twice the original's), mN = m times this side's L or R. */
-static inline double tr_dirt_amp(double a, double x, double mN) { return tr_comb_P(0.025 * a * (1 + mN) * x + 0.1 * mN) / 0.025; }
+/* LAW dirt amp (statement 5): the amp takes u = c a (1 + m N) x + 4 c m N into the comb's bend and gives P(u) / c: the
+ * noise comes in after the amp's own gain, so a quiet Amp lets it stand out and the amp envelope does not fade it. c is
+ * the amp's scale, LAW_AMP_IN (trio.c: 0.05 in TRIO's unit, as measured). With c = 0.025 this is the reader's
+ * u = 0.05 a (1 + m N) x + 0.1 m N in a unit of half ours, and gives the reader's numbers; whatever c, the noise stays
+ * 4 m N against a full oscillator of 1, the lab's `dirt` takes. mN = m times this side's L or R. */
+static inline double tr_dirt_amp(double a, double x, double mN, double c) { return tr_comb_P(c * a * (1 + mN) * x + 4 * c * mN) / c; }
 
 #endif

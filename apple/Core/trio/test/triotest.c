@@ -175,7 +175,13 @@ int main(void) {
     x = play("Amp=-18.0000 dB", 69, 0.1, 1.5, 2.0, 0); d = db(part(x, A4, 0.8, 40), full);
     check(fabs(d - 6) < 0.05, "Amp -18 dB is 6 dB over Amp -24 dB", "", d);
     x = play("Amp=17.0000 dB", 69, 0.1, 1.5, 2.0, 0); d = db(part(x, A4, 0.8, 40), full);
-    check(fabs(d - 41) < 0.05, "Amp +17 dB is 41 dB over -24 dB (no clipping)", "", d);
+    check(fabs(d - 40.95) < 0.015, "Amp +17 dB is 40.95 dB over -24 dB: the amp's bend takes 0.05 dB off a saw (lab `amp saw 17`)", "LAW amp bend", d);
+    /* a sine at +17 dB: the oscillators' slow offset (LAW start) through the bend gives a 2nd overtone 60.7 dB under the
+     * first in the original (lab `amp/amp sine 17`, 0.4 to 0.8 s into the note) */
+    { const double C4 = 261.6256;
+      x = play("Osc1Wave=0 %;Osc1Sin=on;Amp=17.0000 dB;Level=-6.0000 dB", 60, 0.1, 1.3, 1.6, 0);
+      d = db(part(x, 2 * C4, 0.7, 80), part(x, C4, 0.7, 40));
+      check(fabs(d + 60.7) < 1, "a sine at Amp +17 dB: its 2nd overtone 60.7 dB under the first, as the original's", "LAW amp bend", d); }
   }
   /* LAW env Linear: a straight line over the stage's time, the sustain a straight part of the height */
   {
@@ -552,9 +558,9 @@ int main(void) {
         tr_dirt_step(&d, &L, &R); ph += 0.04 * 0.125 * L;
         if (n != AT[j]) continue;
         wn = fmax(wn, fmax(fabs(1000 * L - LR[r][0][j]), fabs(1000 * R - LR[r][1][j])));
-        if (r == 2) {             /* Level 100 %: m = 0.125; the amp for a sine of 0.5 in the original's unit (1 here) */
+        if (r == 2) {             /* Level 100 %: m = 0.125; the amp for a sine of 0.5 in the reader's unit, at the reader's scale */
           wp = fmax(wp, fabs(1e6 * ph - PH[j]));
-          wa = fmax(wa, fabs(tr_dirt_amp(1, sin(2 * TR_PI * n / 300), 0.125 * L) / 2 - AMP[j]));
+          wa = fmax(wa, fabs(tr_dirt_amp(1, sin(2 * TR_PI * n / 300), 0.125 * L, 0.025) / 2 - AMP[j]));
         }
         j++;
       }

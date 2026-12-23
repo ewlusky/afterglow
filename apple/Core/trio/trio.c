@@ -783,10 +783,14 @@ static inline float path_run(tr_voice *v, int p, float x, double w3) {
 }
 
 /* n voice-rate samples of one voice, added to the four buses (A left, A right, B left, B right) */
-/* LAW amp bend (code reading, cypher2-q5-answer.md statement 5; lab `amp`, a sine at +12 dB: its first overtone
- * 0.361 % low, as theirs): the amp's gain a times the wave, in the original's unit (a full oscillator 0.5, here 1),
- * scaled by 0.05 into the comb's bend P (held to 2.281, v - (0.4 v)^3 twice) and back. Level and Pan come after. */
-#define LAW_AMP_IN 0.025f
+/* LAW amp bend (code reading, cypher2-q5-answer.md statement 5): the amp's gain a times the wave, scaled by 0.05 into
+ * the comb's bend P (held to 2.281, v - (0.4 v)^3 twice) and back; Level and Pan come after. The 0.05 is in OUR unit
+ * (a full oscillator 1 here), not the reader's: halved for the reader's unit, the lab's `amp/amp sine 17` and `12` had
+ * their 2nd and 4th overtones 11 to 12 dB under the original's and +17 dB stood 40.98 dB over -24 dB; at 0.05 the
+ * overtones land within 0.1 dB and the step is 40.90, the original's (the saw's 40.95 too). A real bass whose amp an
+ * LFO swings far (Elemental EDM's "Cypherised Wobble 5D") is pressed hard at the top of each swing: its voice take
+ * came 2.9 dB loud and is now within 0.4 dB, the top's peak-to-rms the original's. */
+#define LAW_AMP_IN 0.05
 static inline float amp_bend(float a, float x) { return (float)(tr_comb_P(LAW_AMP_IN * a * x) / LAW_AMP_IN); }
 static void voice_sound(trio *t, tr_voice *v, int at, int n, int heard) {
   float *AL = t->bus[0] + at, *AR = t->bus[1] + at, *BL = t->bus[2] + at, *BR = t->bus[3] + at;
@@ -885,9 +889,9 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n, int heard) {
       }
       if (!heard) continue;
       /* LAW dirt amp (statements 5 and 6), in bus A, or in B when the voice sends everything there (a guess) */
-      if (nA) { AL[s] += (float)tr_dirt_amp(v->amp, xa[0], mL) * v->lvl[0]; AR[s] += (float)tr_dirt_amp(v->amp, xa[1], mR) * v->lvl[1]; }
+      if (nA) { AL[s] += (float)tr_dirt_amp(v->amp, xa[0], mL, LAW_AMP_IN) * v->lvl[0]; AR[s] += (float)tr_dirt_amp(v->amp, xa[1], mR, LAW_AMP_IN) * v->lvl[1]; }
       else { AL[s] += amp_bend(v->amp, xa[0]) * v->lvl[0]; AR[s] += amp_bend(v->amp, xa[1]) * v->lvl[1]; }
-      if (nB) { BL[s] += (float)tr_dirt_amp(v->amp, xb[0], mL) * v->lvl[0]; BR[s] += (float)tr_dirt_amp(v->amp, xb[1], mR) * v->lvl[1]; }
+      if (nB) { BL[s] += (float)tr_dirt_amp(v->amp, xb[0], mL, LAW_AMP_IN) * v->lvl[0]; BR[s] += (float)tr_dirt_amp(v->amp, xb[1], mR, LAW_AMP_IN) * v->lvl[1]; }
       else if (v->toB[0] != 0 || v->toB[1] != 0) { BL[s] += amp_bend(v->amp, xb[0]) * v->lvl[0]; BR[s] += amp_bend(v->amp, xb[1]) * v->lvl[1]; }
     }
   }
@@ -1226,7 +1230,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
         b = v->toB[0] >= 1 && v->toB[1] >= 1 ? 2 : 0;
         for (int s = 0; s < n2; s++) {
           v->amp += v->damp;
-          if (v->dirt_amp && v->dm != 0) { t->bus[b][s] += (float)tr_dirt_amp(v->amp, 0, v->dm * t->dl[s]) * v->lvl[0]; t->bus[b + 1][s] += (float)tr_dirt_amp(v->amp, 0, v->dm * t->dr[s]) * v->lvl[1]; any = 1; }
+          if (v->dirt_amp && v->dm != 0) { t->bus[b][s] += (float)tr_dirt_amp(v->amp, 0, v->dm * t->dl[s], LAW_AMP_IN) * v->lvl[0]; t->bus[b + 1][s] += (float)tr_dirt_amp(v->amp, 0, v->dm * t->dr[s], LAW_AMP_IN) * v->lvl[1]; any = 1; }
         }
         continue;
       }
@@ -1234,8 +1238,8 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
       if (v->dleft > 0) { if (v->dleft < m2) m2 = (int)v->dleft; v->dleft -= m2; }
       b = v->toB[0] >= 1 && v->toB[1] >= 1 ? 2 : 0;
       for (int s = 0; s < m2; s++) {
-        t->bus[b][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dl[s]) * v->lvl[0];
-        t->bus[b + 1][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dr[s]) * v->lvl[1];
+        t->bus[b][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dl[s], LAW_AMP_IN) * v->lvl[0];
+        t->bus[b + 1][s] += (float)tr_dirt_amp(0, 0, v->dm * t->dr[s], LAW_AMP_IN) * v->lvl[1];
       }
       any = 1;
     }
