@@ -13,12 +13,16 @@ enum PE {
   static let sustain = 6
   static let trackOff = 7
   static let demo = 8
+  static let rec = 10
   static let undo = 11
   static let clear = 12
   static let clearAll = 13
   static let btnRec = 15
   static let btnPlay = 16
   static let panic = 17
+  /// (the native engine's loop slots, AG_LOOP_SLOTS) a track's slot in on the next bar line; a set of them
+  static let queue = 24
+  static let queueSet = 25
 }
 
 /// A built-in sound, as the browser lists it.
@@ -64,7 +68,8 @@ struct LoopSlot: Equatable {
   let bars: Int
 }
 
-/// A track's loop slots (always 12, as NOISE had a sound's), the one playing and the one waiting for the bar line.
+/// A track's loop slots (always 12, as NOISE had a sound's), the one it plays (nil: that slot is empty) and the one
+/// waiting for the bar line.
 struct TrackLoops: Equatable {
   static let slots = 12
   let slots: [LoopSlot]
@@ -313,11 +318,11 @@ final class Afterglow: ObservableObject {
     live.snap = s
     let t = Transport(s)
     if t != transport { transport = t }
-    let l = s.loops.map { x -> TrackLoops in
-      var slots = TrackLoops.none.slots
-      let on = x.state == .play || x.state == .dub
-      slots[0] = LoopSlot(filled: on, bars: on ? x.bars : 0)
-      return TrackLoops(slots: slots, playing: on ? 0 : nil, queued: nil)
+    let l = (0..<Afterglow.tracks).map { t -> TrackLoops in
+      let slots = s.slotBars[t].map { LoopSlot(filled: $0 > 0, bars: $0) }
+      let p = s.slot[t], q = s.queued[t]
+      return TrackLoops(slots: slots, playing: p >= 0 && p < slots.count && slots[p].filled ? p : nil,
+                        queued: q >= 0 && q < slots.count ? q : nil)
     }
     if l != loops { loops = l }
     for i in 0..<Afterglow.tracks { live.meters[i] = max(s.peak[i], live.meters[i] * 0.8) }
@@ -429,19 +434,27 @@ final class Afterglow: ObservableObject {
     engine?.set(GS_CLICK, 0, Float(song.click))
   }
 
-  // MARK: the loop slots (for now one a track: slot 0; queue and keep come with the engine's slots)
+  // MARK: the loop slots (12 a track; REC lays into the one that plays; keep comes next)
 
-  /// Beats until the queued loops switch, nil when nothing is queued.
-  var beatsToSwitch: Double? { nil }
+  /// Beats until the queued loops switch, nil when nothing is queued (or the clock is stopped: then they switch at
+  /// once). It changes every picture: read it while drawing, as the loop squares read how far round they are.
+  var beatsToSwitch: Double? {
+    let b = live.snap.toSwitch
+    return b >= 0 ? b : nil
+  }
 
-  /// The track's slot starts at the next bar line, from its own first bar.
+  /// The track's slot starts at the next bar line, from its own first bar (the clock stopped: at once). An empty slot
+  /// makes the track quiet there, ready for REC. The slot it plays, or a queued one asked again, calls the switch off.
   func queue(_ track: Int, slot: Int) {
-    guard track >= 0, track < Afterglow.tracks, slot >= 0, slot < TrackLoops.slots else { return }
+    guard let engine = engine, track >= 0, track < Afterglow.tracks, slot >= 0, slot < TrackLoops.slots else { return }
+    let again = loops[track].queued == slot
+    engine.post(.screen, PE.queue, track, again ? 255 : slot)
   }
 
   /// The same slot on every track, on one bar line; a track whose slot is empty keeps playing what it has.
   func queueSet(_ slot: Int) {
-    guard slot >= 0, slot < TrackLoops.slots else { return }
+    guard let engine = engine, slot >= 0, slot < TrackLoops.slots else { return }
+    engine.post(.screen, PE.queueSet, slot, 0)
   }
 
   /// "Keep that": what was just played on the track becomes a loop in its next free slot. The slot, or nil.
@@ -461,6 +474,14 @@ final class Afterglow: ObservableObject {
   func rec(_ down: Bool, track t: Int? = nil) {
     guard let engine = engine else { return }
     let t = t ?? song.selected
+    let laying = live.snap.recording
+    if down, laying >= 0, laying < Afterglow.tracks, laying != t {
+      // another track's take is being laid: it closes on its bar (a layer on the next bar line) and this one's begins
+      // there; asked again, it is not handed over after all (a count-in is this track's instead)
+      if t != song.selected { select(t) }
+      engine.post(.screen, PE.rec, t, 0)
+      return
+    }
     if down {
       if t != song.selected { select(t) }
       live.recDownAt[t] = CACurrentMediaTime()

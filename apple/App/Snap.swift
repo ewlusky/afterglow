@@ -48,6 +48,19 @@ struct Snap {
   var sayCount = 0
   /// The phrase plays (PLAY with no loop: what the sound is, heard without a pad).
   var phrase = false
+  /// Each track's loop slots (the native engine's, AG_LOOP_SLOTS): the bars of each (0: empty), the one it plays and
+  /// the one queued for the next bar line (-1: none).
+  var slotBars: [[Int]] = Array(repeating: Array(repeating: 0, count: 12), count: 4)
+  var slot: [Int] = [0, 0, 0, 0]
+  var queued: [Int] = [-1, -1, -1, -1]
+  /// Beats to the bar line where what is queued comes in (-1: nothing queued, or the clock stopped).
+  var toSwitch: Double = -1
+  /// The first loop's bars (every loop goes round in that many, or 2, 4 or 8 times as many; 0: no loop yet).
+  var firstBars = 0
+  /// The bars the take being laid closes on (if REC came now, or as REC set them; 0: none laid).
+  var takeBars = 0
+  /// The track whose take begins when the one being laid closes (REC handed over; -1: none).
+  var next = -1
 
   init() {}
 
@@ -83,6 +96,19 @@ struct Snap {
       o += 4
     }
     phrase = s[o + 1] != 0
+    // the slots, after glue.c's tail (SNAP_TAIL 52): 2 + 12 a track, then 4
+    o = 16 + nv * 8 + fxSlots * 2 + 52
+    guard s.count >= o + 4 * 14 + 4 else { return }
+    for t in 0..<4 {
+      slot[t] = i(o)
+      queued[t] = i(o + 1)
+      slotBars[t] = (0..<12).map { i(o + 2 + $0) }
+      o += 14
+    }
+    toSwitch = Double(s[o])
+    firstBars = i(o + 1)
+    takeBars = i(o + 2)
+    next = i(o + 3)
   }
 }
 
@@ -150,7 +176,7 @@ enum Say {
     case 2: return "SUSTAIN " + (arg != 0 ? "ON" : "OFF")
     case 3: return tr + "COUNT-IN"
     case 4: return tr + "RECORDING"
-    case 5: return tr + "CLOSES AT " + bars(n)
+    case 5: return tr + (n > 0 ? "CLOSES AT " + bars(n) : "CLOSES ON THE BAR LINE")
     case 6: return tr + "LOOP " + bars(n)
     case 7: return tr + "LAYER \(n) RECORDING"
     case 8: return tr + "\(n) LAYER\(n == 1 ? "" : "S")"
