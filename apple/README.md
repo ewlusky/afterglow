@@ -121,6 +121,23 @@ stay in their slots, and whoever holds the engine holds it still.
   before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
   sound do not move. AFTERGLOW's song sheet has it as "Smoother room" (ATELIER's in the panel of the key and the speed), so
   it can be judged by ear; nobody has yet.
+- **Voices kept back, so that a note which gives way to another fades instead of being cut off**
+  (`glow_set(g, GS_VOICE_SPARE, 0, 4)`; native builds only: `AG_SPARE`). When every voice is in use the engine starts
+  a new note in another's voice, and the note that was there is cut off in one frame: on a smooth sound a click (on
+  WARM PAD a step eight times what the two notes make by themselves). A bass with one voice does the same when it is
+  struck again while its last note rings out. With n kept back no more than 24 - n sound on: the note that gives way
+  lets go in its own voice in a few thousandths of a second while the new one starts in a free one, which is how Vital
+  and the Surge team's voice manager do it. A one-voice sound struck again is handed what the note before had come to
+  (its level, where its waves stood), so it is the note it was and only the cut is gone. And a chord no longer takes
+  its own first notes for its last ones (of four struck while another track held every voice, one sounded).
+  While no note has to give way the setting changes nothing, to the last bit.
+  `bench/stealtest.c` (in `sh build.sh check`) measures all of it on every sound and on made-up pack sounds;
+  `build/stealtest hear DIR` writes the same notes before and after as sound files, for an ear (a third file has
+  each passage as it was and then as it is); `python3 bench/stealmut.py` is the test of that test (mistakes put into
+  a copy of the engine, one at a time: each must fail a check). None is kept back until it is set, so the golden
+  scripts and the pages' sound do not move; both apps keep four back (`GlowHost.voicesKeptBack`: an engine an app
+  starts for its own sound), so twenty notes sound on at once where it was twenty-four. Nobody has heard it on a
+  device yet.
 
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
@@ -133,6 +150,13 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   `app/ag_grid.c`): set to MPE, given the track's grid, key and scale, and our pad program is put into its memory (RAM
   only: never its firmware, never its default program; let go, it runs its own again). The screen's grid is painted on
   it in the sound's colours, and its side button steps the tracks. One Lightpad an engine for now.
+- **A packet is read to its end.** A block in API mode tells of every touch in ROLI's own words too (its protocol's
+  messages 0x10 to 0x15, a button of its own as 0x20 and 0x21), beside whatever its program makes of the touch, and a
+  packet is a run of messages. Both drivers used to stop at the first such word, so what stood behind it in the same
+  packet was lost: a packet's acknowledgement (the screen then sent again a quarter of a second later), the side
+  button, a setting told. They now read past it by its size in ROLI's protocol, as ROLI's own reader does. The pretend
+  instruments can have a finger on them all the while, that word first in every packet they send, and link, load and
+  answer as without. Whether a real one packs its messages so is not known: no log of ours has a finger on a pad.
 - **A LUMI keyboard** lights AFTERGLOW's key and scale in the sound's colour, with the root white. A LUMI keeps what it
   is given, so it is first asked what it is (only a serial that starts LKB is touched) and what it has (all it tells
   of itself, then, one by one, what a real one leaves out of that: its mode, its modes' colour schemes, its bend
@@ -140,6 +164,15 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   written until it stands still. The colours only show in a mode whose colour scheme is "User": a mode that has it is
   chosen, and a mode's scheme is changed only when none has. What the keyboard had when it first linked is kept in the
   app's settings (`lumi.found.<serial>`), so a person's own colours can be put back.
+- **Its keys' bend and pressure.** Each of a LUMI's four modes has a switch for its keys' bend (a key pushed sideways
+  bends its note, by a semitone as ROLI ships it) and one for their pressure, and with a switch off the keyboard sends
+  none of it, whatever its MIDI mode (ROLI's account of the switches; both are off in its own table of defaults). A
+  real one (17 December 2026) told the bend off in three of its modes, the one it was in among them: its keys would
+  have bent nothing through AFTERGLOW, and nothing would have said why. So the mode the keyboard
+  is in once it has linked (the one chosen for the colours, where one was chosen) gets both switched on: once, and only
+  a switch the keyboard told. `glow_keys_touch` lets an app say otherwise (on, off, or as the keyboard has it). Its
+  other modes keep theirs, its own mode button stays the person's, and what every mode had is kept with the rest
+  (`lumi.found.<serial>`).
 - **A light for every key** (`glow_keys_lights`, off until it has been tried on a real keyboard). Settings can only show
   a key and a scale. With this on, a small program of ours (`pad/AfterglowKeys.littlefoot`) goes into the LUMI's memory,
   as the Lightpad's does (RAM only), and draws the lights while ROLI's firmware goes on playing the keys: the scale in
@@ -155,7 +188,10 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   block. So every port with one of ROLI's names is asked what is on it (their topology: each block's serial says what
   it is, and the number its messages carry), and the Lightpad and the LUMI there are each driven by their own number.
   Until a port has told, its name decides: "lightpad" in it, or "lumi" or "piano m". What is there is asked again twice
-  a minute, and a block taken off lets its notes go.
+  a minute, and a block taken off lets its notes go. Each answer also says how full every block's battery is and
+  whether it charges, so those are never more than half a minute old (`glow_block`, and the LUMI's driver for its own:
+  `GLOW_KEYS_BATTERY`); ROLI's protocol has no other word for the battery, and ROLI's own host keeps it true the same
+  way. ROLI's host calls a battery low under a fifth and high from 0.88 of full.
 - **A Lightpad that goes silent** with our grid on it (it started anew, its link stalled) for six seconds is set up
   again, as soon as it is heard.
 
@@ -346,7 +382,8 @@ ever reaches the keyboard.
 (`sh apple/Core/tools/rolitap.sh OUT` builds `rolitap.exe` on Linux with mingw; CI builds it too). The tool has code
 of its own (its gates, its buffers, what it puts back), so `run.sh` runs it as well, on Linux: `test/tapsim.c` answers
 the few Windows calls it makes (`test/win/`) with the pretend instruments, time is pretend, and every way of the tool
-runs in a moment, plain and under the sanitizers, down to a keyboard that acknowledges nothing. What the tool leaves
+runs in a moment, plain and under the sanitizers, down to a keyboard that acknowledges nothing and one whose modes'
+switches are as the real one's were, where the tool has to put back what the driver switched on. What the tool leaves
 behind is judged there too: the keyboard's settings as they were found, nothing in API mode, no port open. The
 encoders of `glow_roli.c` say how much they write (`out[static N]`), and both builds stop when an array handed to one
 is smaller. `rolitap look LOG` only asks: what each instrument is, and what a LUMI has. `rolitap play LOG` runs both
@@ -355,10 +392,13 @@ every setting it changed on the LUMI back as it was found and reads it back. Wha
 again before it goes out, and what is not on a short list is not sent (never a firmware packet, a reset, a name or a
 program saved as the default). `rolitap lights LOG` is the trial of the LUMI's single lights: seven short parts, each
 saying what to do and look for, and counting what the keyboard sent, so that part 1 (the keyboard as it is) can be held
-against part 5 (the same with our program on it). On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
+against part 5 (the same with our program on it). It says what the mode's switches for the keys' bend and pressure
+were and what the driver made of them, and sets the bends of part 1 beside those of part 5: on a keyboard whose keys
+did not bend, none before and some after. On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
 through it by cable: the Lightpad had our grid in 7.5 s (160 packets, none sent twice), the keyboard was lit in 1.7 s
 and followed every change. That run is where the pretend LUMI's answers come from: a real one tells ten settings when
-asked for all of them and the rest only one by one. Core MIDI and Bluetooth are not tested by it.
+asked for all of them and the rest only one by one (a quarter of an hour later the same keyboard told thirty-two, its
+modes' switches among them; the pretend one does either). Core MIDI and Bluetooth are not tested by it.
 
 `test/golden/*.txt` are scripts (notes, settings, loops, effects, drums; no recorded audio). `golden.mjs` plays them
 through the page's engine and writes a hash of the sound at each checkpoint into `*.expect`. `run.sh` builds the native
@@ -393,6 +433,11 @@ bit-identical to the page's.
 - Anything on a real iPhone or iPad: latency, load, Bluetooth.
 - A real Lightpad or LUMI through Core MIDI. Both drivers have run on the real instruments, but from a Windows PC by
   cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS.
+- A LUMI's switch for its keys' bend, on a real keyboard. It is written and read back on the pretend one; that a real
+  one then sends bends is what `rolitap lights` is there to show (part 1 against part 5).
+- How a real Lightpad or LUMI packs ROLI's own word of a touch with its other messages (see "A packet is read to
+  its end"). `rolitap`'s log keeps every packet an instrument sends, to be read for that once someone has played
+  one during a run.
 - A Lightpad and a LUMI snapped together, on the real ones. Both light up through one port with the pretend pair, made
   from ROLI's own sources; how the two share the port's channels for their fingers is not known.
 - More than one person's packs. Both readers have read the owner's twenty (on his PC, where they stayed: 167 sounds

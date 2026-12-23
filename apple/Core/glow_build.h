@@ -26,4 +26,7 @@
 #define AG_ROOM_DENSE
 /* the picture for the screens tells where every track's arp is, not only the first one's (ipad/core/glue.c g_snap) */
 #define AG_SNAP_ARPS
+/* voices can be kept back, so that a note which gives way to another fades out in its own voice instead of being cut
+   off in one frame (ag_engine.c, glue.h GS_VOICE_SPARE): a setting, none until it is set */
+#define AG_SPARE
 #endif

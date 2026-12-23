@@ -102,6 +102,10 @@ typedef struct {
 #ifdef AG_ROOM_DENSE
   int32_t dense;                      /* 1: the room is dense from its first moment (a diffuser on its way in) */
 #endif
+#ifdef AG_SPARE
+  int32_t spare;                      /* voices kept back, so that a note which gives way to another fades out in its
+                                         own voice instead of being cut off in one frame (0: as ever, none) */
+#endif
 } ag_params;
 extern ag_params ag_prm;
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */
