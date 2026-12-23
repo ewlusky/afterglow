@@ -4720,6 +4720,13 @@ PresetProcessor::modulationFrames (
                         RuntimeModulationDestination::EnvelopePluckWidth, lane), 0.0F, 1.0F);
                 settings.attackSeconds = 0.0001F
                     + 31.9999F * settings.normalizedAttack * settings.normalizedAttack;
+                // tropic: fixes.py, "a mod envelope's shortest attack": Studio's mod envelopes rise over 2.25 ms at
+                // the least and stay at the top 1.8 ms more before they fall
+                if (settings.attackSeconds < 0.00225F)
+                {
+                    settings.attackSeconds = 0.00225F;
+                    settings.holdSeconds = 0.0018F;
+                }
                 settings.releaseSeconds = 0.005F
                     + 31.995F * settings.normalizedRelease * settings.normalizedRelease;
                 settings.pluckWidthSeconds = 0.0001F

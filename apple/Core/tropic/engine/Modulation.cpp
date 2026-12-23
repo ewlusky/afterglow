@@ -72,16 +72,16 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
                     elapsed = elapsed - previousAttack + settings.attackSeconds;
             }
             previousAttack = settings.attackSeconds;
-            double decayTime = elapsed - settings.attackSeconds;
+            double decayTime = elapsed - settings.attackSeconds - settings.holdSeconds;   // tropic: fixes.py, "a mod envelope's shortest attack"
             if (decayTime > 0.0 && previousDecay > 0.0
                 && previousDecay != settings.decaySeconds)
             {
                 decayTime *= static_cast<double> (settings.decaySeconds) / previousDecay;
-                elapsed = settings.attackSeconds + decayTime;
+                elapsed = settings.attackSeconds + settings.holdSeconds + decayTime;
             }
             double value = settings.sustainLevel;
             if (decayTime < 0.0)
-                value = elapsed / settings.attackSeconds;
+                value = std::min (1.0, elapsed / settings.attackSeconds);
             else if (decayTime < settings.decaySeconds)
             {
                 value = 1.0 + (settings.sustainLevel - 1.0)
@@ -167,7 +167,7 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
         {
             value = 1.0;
             stage = Stage::Decay;
-            elapsed = 0.0;
+            elapsed = -static_cast<double> (settings.holdSeconds);   // tropic: fixes.py, "a mod envelope's shortest attack"
         }
         break;
     }
