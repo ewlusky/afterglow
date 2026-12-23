@@ -74,7 +74,9 @@ struct FaceLife {
     let loop = n.loop
     if loop.state != was.state || loop.bars != was.bars {
       if was.state == .rec, loop.bars > 0 {
-        ear.close(bars: loop.bars)
+        // (where the take began in the loop: where it is now, less what was laid)
+        let from = loop.place - was.laid / Double(loop.bars)
+        ear.close(bars: loop.bars, from: from - from.rounded(.down))
         flash = 1
         closed = true
       }

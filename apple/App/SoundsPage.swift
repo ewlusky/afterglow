@@ -58,6 +58,11 @@ struct SoundsPage: View {
       Text("\(removing?.file ?? "") leaves \(Brand.name)’s folder on this device, with every pack in it. An instrument that plays one of its sounds goes back to its own.")
     }
     .onDisappear { desk.stopTrying() }
+    // (a Lightpad's side button takes the next instrument, also while this is open: the one left keeps what it plays)
+    .onChange(of: app.song.selected) { _, now in
+      before = app.song.tracks[now]
+      if app.song.tracks[now].mine == nil, kind == .mine { kind = .all }
+    }
   }
 
   private var header: some View {
@@ -89,17 +94,33 @@ struct SoundsPage: View {
 
   /// Closed without choosing: the sound from before, with its knobs where they were.
   private func goBack() {
-    let t = app.song.selected
-    if changed, let b = before {
+    restore(app.song.selected)
+    dismiss()
+  }
+  private func restore(_ t: Int) {
+    guard let b = before else { return }
+    let now = app.song.tracks[t]
+    if now.mine != b.mine || (b.mine == nil && now.sound != b.sound) {
       if let id = b.mine, let s = app.mySounds.first(where: { $0.id == id }) {
         for i in 0..<3 { app.setMacro(t, i, b.macros[i]) }
-        app.choose(mine: s, keepMacros: true)
-      } else {
-        app.choose(builtIn: b.sound)
-        for i in 0..<3 { app.setMacro(t, i, b.macros[i]) }
+        app.choose(mine: s, track: t, keepMacros: true)
+        return
       }
+      app.choose(builtIn: b.sound, track: t)
     }
-    dismiss()
+    if app.song.tracks[t].macros != b.macros { for i in 0..<3 { app.setMacro(t, i, b.macros[i]) } }
+  }
+  /// The sound this opened on, tapped again: it comes back as it was, not as it was made.
+  private func isOld(builtIn id: Int) -> Bool { before.map { $0.mine == nil && $0.sound == id } ?? false }
+  private func pick(builtIn id: Int) {
+    let t = app.song.selected
+    guard !app.plays(builtIn: id, track: t) else { return }
+    if isOld(builtIn: id) { restore(t) } else { app.choose(builtIn: id) }
+  }
+  private func pick(mine s: GlowPackSound) {
+    let t = app.song.selected
+    guard !app.plays(mine: s.id, track: t) else { return }
+    if before?.mine == s.id { restore(t) } else { app.choose(mine: s) }
   }
 
   // MARK: what there is
@@ -139,7 +160,7 @@ struct SoundsPage: View {
       ForEach(used.filter { kind == .all || kind == .category($0) }, id: \.self) { c in
         Section {
           ForEach(app.builtIns.filter { $0.category == c }) { s in
-            Button { app.choose(builtIn: s.id) } label: {
+            Button { pick(builtIn: s.id) } label: {
               SoundTile(name: Said.name(s.name), key: .builtIn(s.id), ink: Ink.track(app.song.selected), kit: s.isKit, chosen: app.plays(builtIn: s.id, track: app.song.selected), loading: false)
             }
             .buttonStyle(Dims())
@@ -193,7 +214,7 @@ struct SoundsPage: View {
         ForEach(one.map { [$0] } ?? all) { p in
           Section {
             ForEach(p.sounds.sorted { $0.name < $1.name }) { s in
-              Button { app.choose(mine: s) } label: {
+              Button { pick(mine: s) } label: {
                 SoundTile(name: s.name, key: .mine(s.id), ink: Ink.track(t), kit: s.isKit, chosen: app.plays(mine: s.id, track: t),
                           loading: app.looks[t].loading && app.plays(mine: s.id, track: t))
               }
@@ -230,7 +251,7 @@ struct SoundsPage: View {
         }
         Spacer(minLength: 0)
         Button { desk.phrase() } label: { Text(app.transport.phrase ? "Stop" : "Hear it") }
-          .buttonStyle(Chip(on: app.transport.phrase, fill: ink.button, lit: ink.high, height: 40, wide: false, round: 20, padding: 15))
+          .buttonStyle(Chip(on: app.transport.phrase, fill: ink.button, lit: ink.high, height: 44, wide: false, round: 22, padding: 15))
           .fixedSize()
           .disabled(app.transport.recording >= 0)
           .accessibilityHint("Plays a phrase on this sound")
@@ -254,10 +275,10 @@ struct SoundsPage: View {
     let t = app.song.selected
     if kind == .mine {
       let from = (packs.first { $0.id == pack }.map { $0.sounds } ?? app.mySounds).filter { !app.plays(mine: $0.id, track: t) }
-      if let s = from.randomElement() { app.choose(mine: s) }
+      if let s = from.randomElement() { pick(mine: s) }
       return
     }
     let from = app.builtIns.filter { (kind == .all || kind == .category($0.category)) && !app.plays(builtIn: $0.id, track: t) }
-    if let s = from.randomElement() { app.choose(builtIn: s.id) }
+    if let s = from.randomElement() { pick(builtIn: s.id) }
   }
 }

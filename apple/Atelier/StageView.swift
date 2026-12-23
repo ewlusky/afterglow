@@ -31,10 +31,10 @@ struct StagePageView: View {
 
   private var upright: some View {
     VStack(spacing: 0) {
-      HStack(alignment: .top, spacing: StageLayout.gap) {
+      HStack(alignment: .top, spacing: 0) {
         Spacer(minLength: 0)
         seat(.left, layout.pad, layout.pad)
-        Spacer(minLength: 0)
+        Spacer(minLength: StageLayout.gap)
         seat(.right, layout.pad, layout.pad)
         Spacer(minLength: 0)
       }

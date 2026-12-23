@@ -88,7 +88,15 @@ final class DeskTests: XCTestCase {
     var m = try stage()
     m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .recording)
     XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops at the end of its bar")
+    // (also while the first one is still laid to the end of its bar: that Record has to be pressed again is news)
+    m.picture.recording = 0
+    m.picture.strips[0].loop.state = .recording
+    m.picture.strips[0].loop.closesAt = 4
+    m.live.bars = [2, 0, 0, 0]
+    XCTAssertEqual(StageGuide.line(m).big, "Glass Harp loops at the end of its bar")
     XCTAssertEqual(StageGuide.line(m).small, "Press Record again for Night Keys.")
+    m.picture.recording = -1
+    m.picture.strips[0].loop.state = .playing
     m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .recording, closed: true)
     XCTAssertEqual(StageGuide.line(m).big, "Glass Harp’s loop is done")
     m.picture.next = GlowStage.Next(closing: 0, asked: 1, was: .armed)
@@ -134,9 +142,109 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(StageGuide.state(1, m, chords: true, arp: false), "Bar 3 of 4")
     m.picture.strips[1].muted = true
     XCTAssertEqual(StageGuide.state(1, m, chords: false, arp: false), "Muted")
-    m.loading = 2
+    m.away = [2]
+    m.loading = "Low Tide"
     XCTAssertEqual(StageGuide.state(2, m, chords: false, arp: false), "On its way")
     XCTAssertEqual(StageGuide.line(m).small, "Low Tide is on its way.")
+    m.single = [3]
+    XCTAssertEqual(StageGuide.state(3, m, chords: true, arp: false), "No loop", "no chord comes out of one note at a time")
+  }
+
+  // MARK: the wheel
+
+  /// Every place of the wheel is somebody's, and a finger in the middle of a chord plays that chord.
+  func testAFingerPlaysTheChordUnderIt() {
+    let wheel = ChordWheel(key: 9, scale: [0, 2, 3, 5, 7, 8, 10])
+    for s in wheel.spots {
+      XCTAssertEqual(wheel.near(s.x, s.y), s.id)
+      XCTAssertEqual(wheel.near(s.x + s.radius * 0.5, s.y - s.radius * 0.5), s.id, "off the middle of \(s.id)")
+    }
+    XCTAssertNil(wheel.near(0, 0), "the middle of the wheel is nobody's")
+  }
+
+  /// The notes that sound on a track, as pitch classes.
+  private func tones(_ snap: [Float], track: Int) -> Set<Int> {
+    var out: Set<Int> = []
+    for v in 0..<16 where snap.count > 16 + v * 8 + 5 && Int(snap[16 + v * 8]) == track && snap[16 + v * 8 + 5] > 0 { out.insert(Int(snap[16 + v * 8 + 2].rounded()) % 12) }
+    return out
+  }
+
+  /// Whatever the key, the scale and the player's own chords are: what the wheel says is what is heard; and what may go
+  /// into a loop is what the loop will play again, by the player's chords alone.
+  func testTheWheelPlaysWhatItSays() throws {
+    var open = 0, shut = 0
+    for (key, scale) in [(0, 0), (9, 1), (7, 9), (4, 14), (11, 18)] {
+      for (type, shape, chords) in [(0, 1, true), (0, 0, true), (1, 1, true), (2, 1, false)] {
+        let engine = try XCTUnwrap(GlowEngine()), t = 1
+        engine.set(GS_KEY, 0, Float(key))
+        engine.set(GS_SCALE, 0, Float(scale))
+        engine.set(GS_CH_ON, t, chords ? 1 : 0)
+        engine.set(GS_CH_TYPE, t, Float(type))
+        engine.set(GS_CH_CPLX, t, Float(shape))
+        engine.source(GlowStage.surface(.keys), track: t)
+        // (a sound that is over soon)
+        engine.set(GS_SOUND, t, Float(try XCTUnwrap((0..<engine.builtinCount).first { engine.soundName($0) == "CHIP PLUCK" })))
+        _ = render(engine)
+        var d = Dials(reading: engine).tracks[t]
+        XCTAssertEqual(d.type, type)
+        let wheel = ChordWheel(key: key, scale: NoteLook(engine: engine, track: t).scale)
+        for s in wheel.spots {
+          for laying in [false, true] {
+            d = Dials(reading: engine).tracks[t]
+            let way = ChordWay.of(s.kind, root: s.root, track: t, d, laying: laying, engine), at = "\(key) \(scale) \(type) \(shape) \(chords): \(s.root) \(s.kind) \(way)"
+            let note = ChordWheel.note(s.root, from: 48)
+            var notes = [note]
+            if way == .cannot {
+              shut += 1
+              XCTAssertTrue(laying && chords, at)
+              continue
+            }
+            if laying { open += 1 }
+            if way == .notes { notes = s.kind.notes.map { note + $0 } }
+            if laying && chords { XCTAssertEqual(way, .own, at) }
+            if way == .own && !laying { engine.set(GS_CH_ON, t, 1) }
+            if case .set(let k, let size) = way {
+              engine.set(GS_CH_ON, t, 1)
+              engine.set(GS_CH_TYPE, t, Float(k))
+              engine.set(GS_CH_CPLX, t, Float(size))
+            }
+            for (i, n) in notes.enumerated() { engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x90 | (1 + i), n, 90) }
+            engine.set(GS_CH_ON, t, chords ? 1 : 0)
+            engine.set(GS_CH_TYPE, t, Float(type))
+            engine.set(GS_CH_CPLX, t, Float(shape))
+            let heard = tones(render(engine, 1200), track: t)
+            // (a player set to fifths plays fifths into its loop)
+            let want = laying && chords && shape == 0 ? s.tones.subtracting([(s.root + s.kind.notes[1]) % 12]) : s.tones
+            XCTAssertEqual(heard, want, at)
+            for (i, n) in notes.enumerated() { engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x80 | (1 + i), n, 64) }
+            _ = render(engine, 36000)
+          }
+        }
+      }
+    }
+    XCTAssertGreaterThan(open, 150)
+    XCTAssertGreaterThan(shut, 50)
+  }
+
+  /// Of two effects of one family one is left on at most.
+  func testNoEffectIsLeftOnInVain() {
+    var d = Dials()
+    func shares(_ a: Int, _ b: Int) -> Bool { a / 4 == b / 4 }
+    for (i, k) in [1, 2, 9, 13].enumerated() { d.slots[i].kind = k }
+    for i in 0..<4 { d.leave(i, on: true, shares: shares) }
+    XCTAssertEqual(d.slots.map { $0.stays }, [false, true, true, true])
+    d.leave(0, on: true, shares: shares)
+    XCTAssertEqual(d.slots.map { $0.stays }, [true, false, true, true])
+    d.leave(0, on: false, shares: shares)
+    XCTAssertEqual(d.slots.map { $0.stays }, [false, false, true, true])
+  }
+
+  /// The sounds of one note at a time are told of, so that the chords' page can say so.
+  func testWhichSoundsPlayOneNoteAtATime() throws {
+    let engine = try XCTUnwrap(GlowEngine()), all = (0..<engine.builtinCount).filter { engine.soundIsMono($0) }
+    XCTAssertFalse(all.isEmpty)
+    XCTAssertLessThan(all.count, engine.builtinCount / 2)
+    for s in all { XCTAssertFalse(engine.soundIsKit(s)) }
   }
 
   // MARK: the settings

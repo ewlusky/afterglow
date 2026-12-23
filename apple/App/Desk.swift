@@ -16,6 +16,8 @@ final class Desk: ObservableObject {
   @Published fileprivate(set) var states = ["", "", "", ""]
   /// "Show me" is under way.
   @Published private(set) var shows = false
+  /// Something is heard: the light in the faders moves.
+  @Published fileprivate(set) var sounds = false
 
   let pictures = SoundPictures()
   /// What each instrument plays now and has played round its loop (Look/FaceLife.swift), stepped by the strip.
@@ -57,6 +59,12 @@ final class Desk: ObservableObject {
     // (@Published tells before it changes: the words are made a moment later, once for all that changed together)
     app.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.speak() }.store(in: &watching)
     pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.strip?.wake() }.store(in: &watching)
+    // (a person's own sound put back at the start is known before the library is read, and has no picture until then)
+    app.$packs.receive(on: DispatchQueue.main).sink { [weak self, weak app] _ in
+      guard let self = self, let app = app else { return }
+      let all = app.mySounds
+      for t in 0..<Afterglow.tracks { if let id = app.song.tracks[t].mine, let s = all.first(where: { $0.id == id }) { self.pictures.want(s) } }
+    }.store(in: &watching)
     pictures.start()
     speak()
   }
@@ -286,8 +294,8 @@ final class StripSurface: LightSurface {
     var dots: [SoundPicture.Dot] = []
   }
   private var dressed = [Dressed](repeating: Dressed(), count: Afterglow.tracks)
-  /// The bar, and when its beat last changed: between two pictures of the engine the take goes on.
-  private var beatAt = (bar: 0, beat: 0, at: 0.0)
+  /// How far the take is, between two pictures of the engine.
+  private var take = TakeClock()
   /// Seconds since a loop was made: the empty places ask for the next one.
   private var asked = 99.0
 
@@ -307,8 +315,7 @@ final class StripSurface: LightSurface {
     guard let desk = desk, let app = desk.app else { return true }
     let snap = app.live.snap, column = Double(bounds.width) / Double(Afterglow.tracks), y = disc / 2 + 5, k = disc / 86
     var still = true
-    if snap.bar != beatAt.bar || snap.beat != beatAt.beat { beatAt = (snap.bar, snap.beat, now) }
-    let beats = Double(snap.beat - 1) + min(1, (now - beatAt.at) * Double(app.song.tempo) / 60)
+    let laid = take.laid(records: snap.loops.contains { $0.state == .rec }, bar: snap.bar, clock: now, tempo: Double(app.song.tempo))
     var states = desk.states
     asked += dt
     for t in 0..<Afterglow.tracks {
@@ -317,7 +324,7 @@ final class StripSurface: LightSurface {
       var n = FaceLife.Now()
       for v in snap.voices where v.track == t { n.amps[v.note] = max(n.amps[v.note] ?? 0, v.amp) }
       n.peak = Double(snap.peak[t])
-      n.loop = FaceLife.Loop(state: loop.state.face, bars: loop.bars, place: loop.pos, laid: max(0, Double(snap.bar - 1) + beats / 4), target: snap.target)
+      n.loop = FaceLife.Loop(state: loop.state.face, bars: loop.bars, place: loop.pos, laid: laid, target: snap.target)
       n.running = snap.running
       n.muted = app.song.tracks[t].mute
       n.calm = UIAccessibility.isReduceMotionEnabled
@@ -328,6 +335,9 @@ final class StripSurface: LightSurface {
       states[t] = Guide.state(loop, running: snap.running, bar: Int(loop.pos * Double(loop.bars)) + 1, muted: n.muted, loading: app.looks[t].loading)
     }
     if states != desk.states { desk.states = states }
+    let heard = snap.peak.contains { $0 > 0.0004 }
+    if heard != desk.sounds { desk.sounds = heard }
+    if heard { still = false }
     if !still { desk.tiles?.wake() }
     return still
   }

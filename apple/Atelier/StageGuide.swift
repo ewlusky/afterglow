@@ -46,7 +46,7 @@ enum Seats {
 
 /// Where everything stands, for a window so wide and high (points, inside the safe area).
 struct StageLayout: Equatable {
-  static let header = 48.0, foot = 76.0, names = 64.0, label = 40.0, gap = 20.0
+  static let header = 48.0, foot = 76.0, names = 64.0, label = 44.0, gap = 20.0
 
   let width: Double
   let height: Double
@@ -105,17 +105,23 @@ enum StageGuide {
     var key = ""
     /// What the library has to say, while it is new.
     var note = ""
-    /// The player whose sound is being made ready, -1: none.
-    var loading = -1
+    /// The sound that is being made ready; "": none is.
+    var loading = ""
+    /// The players whose sound is on its way.
+    var away: Set<Int> = []
+    /// The players whose sound plays one note at a time while no arp plays its chords.
+    var single: Set<Int> = []
     /// The knob or the touch whose work the picture shows.
     var shown = ""
   }
 
   static func line(_ m: Moment) -> Line {
+    // (Record was pressed for another one: that it has to be pressed again is news, that the first is still laid is not)
+    if let n = m.picture.next, !n.closed, n.closing == m.picture.recording, let l = next(n, m) { return l }
     if let l = making(m) { return l }
     if let n = m.picture.next, let l = next(n, m) { return l }
     if !m.note.isEmpty { return Line(small: m.note) }
-    if m.loading >= 0, m.loading < m.names.count { return Line(small: "\(m.names[m.loading]) is on its way.") }
+    if !m.loading.isEmpty { return Line(small: "\(m.loading) is on its way.") }
     let p = m.picture
     if p.saidCode != 0,
        let l = LoopTalk.said(p.saidCode, p.saidArgument, names: m.names, selected: m.front, free: p.strips.contains { $0.loop.state == .empty },
@@ -170,16 +176,20 @@ enum StageGuide {
       if m.picture.strips.contains(where: { $0.loop.state != .empty }) { return Line(small: "Drag a player to mix it. Hold it to mute it.") }
       return Line(small: m.live.playedLast < 0 ? "Play any of them. Tap a name to change its sound." : "Tap Record and play: it becomes a loop.")
     case .sound: return Line(small: m.shown.isEmpty ? "White is what a touch or a knob adds." : m.shown)
-    case .chords: return Line(small: "Tap a chord to hear it. The big ones fit \(m.key).")
+    case .chords:
+      if m.front < m.picture.strips.count, m.picture.strips[m.front].kit { return Line(small: "Drums play no chords. Pick another player.") }
+      if m.single.contains(m.front) { return Line(small: "One note at a time: only the arp plays its chords.") }
+      return Line(small: "Tap a chord to hear it. The big ones fit \(m.key).")
     case .effects: return Line(small: "On the whole mix. White is what each one adds.")
-    case .loops: return Line(small: "Tap a row to record it, or to play over it.")
+    case .loops: return Line(small: "Tap a row to record it, or to add a layer.")
     }
   }
 
   /// What a player does, under its name.
   static func state(_ t: Int, _ m: Moment, chords: Bool, arp: Bool) -> String {
     guard t < m.picture.strips.count else { return "" }
-    if m.loading == t { return "On its way" }
+    if m.away.contains(t) { return "On its way" }
+    let chords = chords && !m.single.contains(t)
     let s = m.picture.strips[t], bar = t < m.live.bars.count ? m.live.bars[t] : 0
     if s.loop.state == .recording, let left = s.loop.barsLeft(in: bar) { return left == 0 ? "Recording, last bar" : "Recording, \(LoopTalk.bars(left + 1)) left" }
     if s.loop.state == .empty, !s.muted, chords || arp { return chords && arp ? "Chords and arp on" : chords ? "Chords on" : "Arp on" }

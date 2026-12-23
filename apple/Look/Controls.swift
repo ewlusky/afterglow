@@ -1,38 +1,40 @@
-// The look of both apps – two buttons SwiftUI has not: one that is held, and one that repeats while it is held.
+// The look of both apps – buttons SwiftUI has not: one that is held, one that repeats while it is held, and places that many
+// fingers hold at once.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
+import UIKit
 
 /// A button that says when it goes down and when it comes up (Record, a note to try): the engine times the hold itself.
+/// A touch that iOS takes away (a call, a swipe home) comes up too: SwiftUI then ends no gesture, it only forgets its state.
 struct HoldButton<Label: View>: View {
   let changed: (Bool) -> Void
   @ViewBuilder let label: (Bool) -> Label
   @State private var down = false
+  @GestureState private var touching = false
 
   var body: some View {
     label(down)
       .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 0)
+          .updating($touching) { _, state, _ in state = true }
           .onChanged { _ in
             if !down {
               down = true
               changed(true)
             }
           }
-          .onEnded { _ in
-            if down {
-              down = false
-              changed(false)
-            }
-          }
+          .onEnded { _ in up() }
       )
-      .onDisappear {
-        if down {
-          down = false
-          changed(false)
-        }
-      }
+      .onChange(of: touching) { _, now in if !now { up() } }
+      .onDisappear { up() }
+  }
+
+  private func up() {
+    guard down else { return }
+    down = false
+    changed(false)
   }
 }
 
@@ -42,12 +44,14 @@ struct RepeatButton<Label: View>: View {
   let again: () -> Void
   @ViewBuilder let label: () -> Label
   @State private var timer: Timer?
+  @GestureState private var touching = false
 
   var body: some View {
     label()
       .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 0)
+          .updating($touching) { _, state, _ in state = true }
           .onChanged { _ in
             guard timer == nil else { return }
             once()
@@ -61,11 +65,64 @@ struct RepeatButton<Label: View>: View {
           }
           .onEnded { _ in stop() }
       )
+      .onChange(of: touching) { _, now in if !now { stop() } }
       .onDisappear { stop() }
   }
 
   private func stop() {
     timer?.invalidate()
     timer = nil
+  }
+}
+
+/// Fingers on a picture of many places (the wheel of chords): each finger holds the place nearest to it until it lifts.
+struct NearestTouch: UIViewRepresentable {
+  /// The place under a point of the view, if any.
+  let pick: (CGPoint, CGSize) -> Int?
+  /// A place goes down or comes up.
+  let changed: (Int, Bool) -> Void
+
+  func makeUIView(context: Context) -> NearestView {
+    let v = NearestView()
+    v.isMultipleTouchEnabled = true
+    v.backgroundColor = .clear
+    v.isAccessibilityElement = false
+    return v
+  }
+
+  func updateUIView(_ v: NearestView, context: Context) {
+    v.pick = pick
+    v.changed = changed
+  }
+
+  static func dismantleUIView(_ v: NearestView, coordinator: ()) { v.releaseAll() }
+}
+
+final class NearestView: UIView {
+  var pick: (CGPoint, CGSize) -> Int? = { _, _ in nil }
+  var changed: (Int, Bool) -> Void = { _, _ in }
+  private var held: [ObjectIdentifier: Int] = [:]
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for t in touches {
+      guard let place = pick(t.location(in: self), bounds.size), !held.values.contains(place) else { continue }
+      held[ObjectIdentifier(t)] = place
+      changed(place, true)
+    }
+  }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { up(touches) }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { up(touches) }
+  override func willMove(toWindow window: UIWindow?) {
+    if window == nil { releaseAll() }
+    super.willMove(toWindow: window)
+  }
+
+  private func up(_ touches: Set<UITouch>) {
+    for t in touches { if let place = held.removeValue(forKey: ObjectIdentifier(t)) { changed(place, false) } }
+  }
+  func releaseAll() {
+    let all = held.values
+    held = [:]
+    for place in all { changed(place, false) }
   }
 }

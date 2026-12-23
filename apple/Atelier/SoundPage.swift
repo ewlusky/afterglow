@@ -50,10 +50,17 @@ struct SoundPage: View {
             .padding(.leading, 18)
           }
         } else {
-          picture(ink).frame(height: max(180, geo.size.height * 0.34))
+          // (a window that is neither wide nor high: the picture stands beside what the hands do)
+          let short = geo.size.height < 640
+          if short {
+            HStack(spacing: 8) {
+              picture(ink)
+              list(kit, ink)
+            }
+          } else { picture(ink).frame(height: max(180, geo.size.height * 0.34)) }
           TryPads(notes: desk.tryNotes(), ink: ink) { desk.tries($0, finger: $1, on: $2) }.frame(height: 64).padding(.vertical, 6)
           knobs(t, ink, across: true)
-          ScrollView { rows(kit, ink) }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+          if !short { list(kit, ink) }
         }
       }
       .padding(.horizontal, 22)
@@ -61,17 +68,15 @@ struct SoundPage: View {
       .padding(.bottom, 16)
     }
     .onChange(of: of, initial: true) { old, new in
-      if old.key != new.key || hands.isEmpty {
+      // (the first time both are the same)
+      if old.key != new.key || old == new {
         hands = [:]
         knob = nil
         shown = .hand(kit ? .strike : .press)
         turning = -1
       }
       // (while a knob is turned its own picture follows it; what the hands do is measured once it rests)
-      later?.cancel()
-      let w = DispatchWorkItem { measure(new, kit) }
-      later = w
-      DispatchQueue.main.asyncAfter(deadline: .now() + (turning >= 0 ? 0.06 : 0.12), execute: w)
+      measure(new, kit, after: turning >= 0 ? 0.06 : 0.12)
       say()
     }
     .onDisappear {
@@ -130,6 +135,7 @@ struct SoundPage: View {
   }
 
   @ViewBuilder private func knobs(_ t: Int, _ ink: Ink, across: Bool) -> some View {
+    let kit = desk.strip(t)?.kit ?? false
     let all = ForEach(0..<3, id: \.self) { i in
       DotKnob(label: label(i), value: desk.dials.tracks[t].knobs[i], ink: ink, reset: 0.5, hot: shown == .knob(i), set: { v in
         desk.turnTrack { $0.knobs[i] = v }
@@ -138,9 +144,11 @@ struct SoundPage: View {
         if on, shown != .knob(i) {
           shown = .knob(i)
           knob = nil
-          measure(Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs), false)
+          measure(Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs), kit)
           say()
         }
+        // (let go: now what the hands do is measured with the knob where it stands)
+        if !on { measure(Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs), kit, after: 0.12) }
       })
       .frame(maxWidth: .infinity)
     }
@@ -154,6 +162,8 @@ struct SoundPage: View {
   }
 
   // MARK: what the hands do
+
+  private func list(_ kit: Bool, _ ink: Ink) -> some View { ScrollView { rows(kit, ink) }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize) }
 
   private func rows(_ kit: Bool, _ ink: Ink) -> some View {
     VStack(spacing: 2) {
@@ -190,6 +200,13 @@ struct SoundPage: View {
 
   // MARK: measuring
 
+  private func measure(_ of: Of, _ kit: Bool, after: Double) {
+    later?.cancel()
+    let w = DispatchWorkItem { measure(of, kit) }
+    later = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + after, execute: w)
+  }
+
   private func measure(_ of: Of, _ kit: Bool) {
     asked += 1
     let my = asked, mine = desk.mineOn(desk.front)
@@ -215,7 +232,7 @@ struct SoundTitle: View {
         HStack(spacing: 12) {
           Text(desk.names[desk.front]).font(.look(30, .title)).tracking(-0.5).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6)
           Image(systemName: "chevron.down").font(.system(size: 17, weight: .bold)).foregroundColor(ink.high.color)
-          if model.loading != nil { ProgressView().tint(Ink.cream.color) }
+          if desk.isAway(desk.front) { ProgressView().tint(Ink.cream.color) }
         }
         .frame(minHeight: 48)
         .contentShape(Rectangle())

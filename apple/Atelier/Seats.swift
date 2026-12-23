@@ -25,6 +25,7 @@ struct PadSeat: View {
         }
       }
       .background(ink.panel.color)
+      .overlay { if !strip.instruments.contains(where: { $0.kind == .lightpad }) { CountOver(track: t, ink: ink) } }
       .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder((desk.front == t ? ink.rest : Ink.edge).color, lineWidth: 1.5))
     }
@@ -104,6 +105,7 @@ struct KeySeat: View {
       let look = NoteLook(engine: engine, track: t), ink = Ink.track(t)
       KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t)
         .background(ink.panel.color)
+        .overlay { CountOver(track: t, ink: ink) }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder((desk.front == t ? ink.rest : Ink.edge).color, lineWidth: 1.5))
     }
@@ -137,6 +139,25 @@ private struct KeysHost: UIViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator() }
 }
 
+/// The count-in, as large as the seat it is about to be played on: whoever looks at their fingers sees it. (A Lightpad's
+/// own pads light up as the digit.)
+private struct CountOver: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let track: Int
+  let ink: Ink
+  var body: some View {
+    if desk.count > 0, model.picture.recording == track {
+      GeometryReader { geo in
+        Text("\(desk.count)").font(.look(min(geo.size.width, geo.size.height) * 0.62, .title).monospacedDigit()).foregroundColor(ink.hot.color).opacity(0.85)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+    }
+  }
+}
+
 // MARK: the words over a seat
 
 /// Whose seat it is, who sits there and how full its battery is; and what it is laid out as.
@@ -160,25 +181,28 @@ struct SeatLabel: View {
             Image(systemName: "cable.connector").font(.system(size: 13, weight: .semibold)).foregroundColor(Ink.quiet.color)
           }
         }
-        .frame(height: 40)
+        .frame(height: StageLayout.label)
         .contentShape(Rectangle())
       }
       .accessibilityLabel("\(Seats.name(t)): \(here.isEmpty ? "played on the screen" : here.map { $0.name }.joined(separator: ", "))")
       Spacer(minLength: 0)
       if seat == .keys { range } else if !here.contains(where: { $0.kind == .lightpad }) { layout(strip) }
     }
-    .frame(height: 40)
+    .frame(height: StageLayout.label)
   }
 
   /// A pad's layout; a kit has only its drums.
   private func layout(_ strip: GlowStage.Strip?) -> some View {
     let n = max(0, strip?.layout ?? 0)
-    return Button { desk.panel = .layouts(seat) } label: {
+    return Button {
+      desk.step(to: seat.rawValue)
+      desk.panel = .layouts(seat)
+    } label: {
       HStack(spacing: 5) {
         Text(n < Layouts.names.count ? Layouts.names[n] : "").font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
         if !(strip?.kit ?? false) { Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundColor(Ink.cream.color) }
       }
-      .frame(height: 40)
+      .frame(height: StageLayout.label)
       .contentShape(Rectangle())
     }
     .buttonStyle(Dims())
@@ -200,7 +224,7 @@ struct SeatLabel: View {
 
   private func octave(_ icon: String, _ words: String, _ by: Int) -> some View {
     Button { desk.low = min(Keys.highest, max(Keys.lowest, desk.low + by)) } label: {
-      Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 40, height: 40)
+      Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 44, height: StageLayout.label)
     }
     .buttonStyle(Dims())
     .disabled(by < 0 ? desk.low <= Keys.lowest : desk.low >= Keys.highest)

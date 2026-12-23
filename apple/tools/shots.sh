@@ -39,16 +39,30 @@ within() { # within <seconds> <command...>: the command, stopped with all it sta
   return $r
 }
 
+# the simulator of that name, or one made now: a runner's image has not every model ready (Xcode 27's has no iPad). Where
+# Xcode does not know the very model, the newest of its kind ("iPad mini").
+simulator() {
+  found=$(xcrun simctl list devices available | grep -F "$sim (" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+  if [ -z "$found" ]; then
+    types=$(xcrun simctl list devicetypes)
+    kind=$(echo "$types" | grep -F "$sim (com." | tail -1)
+    [ -n "$kind" ] || kind=$(echo "$types" | grep -F "${sim%% (*} (" | tail -1)
+    kind=$(echo "$kind" | grep -oE "com\.apple\.[A-Za-z0-9.-]+" | tail -1)
+    [ -z "$kind" ] || found=$(within 60 xcrun simctl create "$sim" "$kind" | tail -1)
+  fi
+  echo "$found"
+}
+
 work() {
   cd "$apple" || return 1
+  dev=$(simulator)
+  [ -n "$dev" ] || { echo "no simulator named $sim, and none can be made. Xcode knows:"; xcrun simctl list devicetypes | grep -E "iPad|iPhone" | tail -30; return 1; }
   within 420 xcodebuild build -project Afterglow.xcodeproj -scheme "$scheme" -configuration Debug -derivedDataPath DerivedData \
-    -destination "platform=iOS Simulator,name=$sim" > "$tmp/build.log" 2>&1 || true
+    -destination "id=$dev" > "$tmp/build.log" 2>&1 || true
   grep -E "error:|\*\* " "$tmp/build.log" | cut -c1-600 | head -60
   app="DerivedData/Build/Products/Debug-iphonesimulator/$scheme.app"
   # (the build's own word, not only the folder: one from a build before is no picture of this code)
   grep -q "\*\* BUILD SUCCEEDED \*\*" "$tmp/build.log" && [ -d "$app" ] || { echo "no simulator build of $scheme"; return 1; }
-  dev=$(xcrun simctl list devices available | grep -F "$sim (" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
-  [ -n "$dev" ] || { echo "no simulator named $sim"; return 1; }
   echo "$sim: booting"
   within 60 xcrun simctl boot "$dev" 2>/dev/null || true
   within 240 xcrun simctl bootstatus "$dev" -b > /dev/null || { echo "$sim: did not boot"; return 1; }

@@ -19,6 +19,7 @@ struct DotKnob: View {
 
   @State private var from: Double?
   @State private var lastDown = Date.distantPast
+  @GestureState private var touching = false
   private static let steps = 17, travel = 220.0
 
   var body: some View {
@@ -34,16 +35,22 @@ struct DotKnob: View {
     .contentShape(Rectangle())
     .gesture(
       DragGesture(minimumDistance: 0)
+        .updating($touching) { _, state, _ in state = true }
         .onChanged { v in turn(v) }
-        .onEnded { _ in
-          from = nil
-          held(false)
-        }
+        .onEnded { _ in up() }
     )
+    // (a touch that iOS takes away ends no gesture)
+    .onChange(of: touching) { _, now in if !now { up() } }
     .accessibilityElement()
     .accessibilityLabel(note.isEmpty ? label : "\(label), \(note)")
     .accessibilityValue("\(Int((value * 100).rounded())) percent")
     .accessibilityAdjustableAction { d in set(min(1, max(0, value + (d == .increment ? 0.05 : -0.05)))) }
+  }
+
+  private func up() {
+    guard from != nil else { return }
+    from = nil
+    held(false)
   }
 
   private func turn(_ v: DragGesture.Value) {

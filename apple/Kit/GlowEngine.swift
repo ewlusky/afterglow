@@ -229,6 +229,8 @@ public final class GlowEngine {
   public var soundCount: Int { Int(names.g_sound_count()) }
   public func soundName(_ sound: Int) -> String { text(names.g_sound_name(Int32(sound))) }
   public func soundIsKit(_ sound: Int) -> Bool { names.g_sound_is_kit(Int32(sound)) != 0 }
+  /// It plays one note at a time: a chord comes out of it only through the arp.
+  public func soundIsMono(_ sound: Int) -> Bool { names.g_sound_mono(Int32(sound)) != 0 }
   /// A sound's two colours (i: 0 or 1), 0xRRGGBB.
   public func soundColour(_ sound: Int, _ i: Int) -> UInt32 { UInt32(names.g_sound_col(Int32(sound), Int32(i))) & 0xFF_FFFF }
   /// The side of the grid of the track on view: 5 for a melodic sound, 4 for a kit.

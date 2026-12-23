@@ -69,6 +69,8 @@ struct PlayScreen: View {
       TouchPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)
     }
     .overlay { if !app.ready { StartingView() } }
+    // (nothing plays on behind a page)
+    .onChange(of: app.sheet != nil || song || touch) { _, open in if open { desk.stopShowing() } }
     .onChange(of: app.ready, initial: true) { _, ready in
       guard ready else { return }
       desk.follow(app)
@@ -104,6 +106,8 @@ struct PlayScreen: View {
       .padding(.top, 6)
       FootBar().frame(height: PlayLayout.foot).padding(.horizontal, 14)
     }
+    // (a take began from the loops, and nothing but the glass is there to play: the pads come back for it)
+    .onChange(of: app.transport.recording) { old, now in if old < 0, now >= 0, app.sources.isEmpty { app.showMixer = false } }
   }
 
   /// An iPad on its side: the pads beside the rest.
@@ -279,6 +283,7 @@ private struct Tab: View {
   let disc: CGFloat
   @State private var hold: DispatchWorkItem?
   @State private var muted = 0
+  @GestureState private var touching = false
 
   var body: some View {
     let front = app.song.selected == t && !app.showMixer, state = desk.states[t], ink = Ink.track(t)
@@ -298,6 +303,7 @@ private struct Tab: View {
     .contentShape(Rectangle())
     .gesture(
       DragGesture(minimumDistance: 0)
+        .updating($touching) { _, state, _ in state = true }
         .onChanged { v in
           if hold == nil {
             app.select(t)
@@ -312,11 +318,10 @@ private struct Tab: View {
             hold?.cancel()
           }
         }
-        .onEnded { _ in
-          hold?.cancel()
-          hold = nil
-        }
+        .onEnded { _ in up() }
     )
+    // (a touch that iOS takes away ends no gesture)
+    .onChange(of: touching) { _, now in if !now { up() } }
     .sensoryFeedback(.impact, trigger: muted)
     .accessibilityElement()
     .accessibilityLabel(Said.name(app.looks[t].name))
@@ -324,6 +329,11 @@ private struct Tab: View {
     .accessibilityAddTraits(front ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { app.select(t) }
     .accessibilityAction(named: app.song.tracks[t].mute ? "Unmute" : "Mute") { app.toggleMute(t) }
+  }
+
+  private func up() {
+    hold?.cancel()
+    hold = nil
   }
 
   private func colour(_ state: String, _ ink: Ink) -> RGB {
@@ -373,7 +383,7 @@ struct PadsHead: View {
       .accessibilityLabel(name + ". All sounds")
       Spacer(minLength: 4)
       Button { desk.show() } label: { Text(desk.shows ? "Stop" : "Show me") }
-        .buttonStyle(Chip(on: desk.shows, fill: ink.button, lit: ink.high, height: 40, wide: false, round: 20, padding: 15))
+        .buttonStyle(Chip(on: desk.shows, fill: ink.button, lit: ink.high, height: 44, wide: false, round: 22, padding: 15))
         .fixedSize()
         .disabled(app.transport.recording >= 0)
         .accessibilityHint("Plays each touch of this sound for you")
@@ -512,7 +522,7 @@ struct Switches: View {
 
   private func step(_ icon: String, _ d: Int, _ label: String) -> some View {
     Button { app.octave(d) } label: {
-      Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 40, height: 44)
+      Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 44, height: 44)
     }
     .buttonStyle(Dims())
     .accessibilityLabel(label)

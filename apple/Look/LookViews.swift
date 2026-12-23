@@ -149,16 +149,19 @@ struct DotFader: View {
   var steps = 13
   /// What sounds now, 0 ... 1 of the way: the light in the dots. Read as it draws.
   var live: (() -> Double)?
+  /// Nothing sounds: the light in the dots rests.
+  var rests = false
   var quiet = false
   let set: (Double) -> Void
   @State private var lastDown = Date.distantPast
   @State private var from: Double?
+  @GestureState private var touching = false
 
   var body: some View {
     GeometryReader { geo in
       Group {
         if let live = live {
-          TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+          TimelineView(.animation(minimumInterval: 1.0 / 30, paused: rests)) { _ in
             Canvas { gc, size in draw(gc, size, now: live()) }
           }
         } else {
@@ -168,9 +171,11 @@ struct DotFader: View {
       .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 0)
+          .updating($touching) { _, state, _ in state = true }
           .onChanged { v in drag(v, geo.size) }
           .onEnded { _ in from = nil }
       )
+      .onChange(of: touching) { _, now in if !now { from = nil } }
     }
     .accessibilityElement()
     .accessibilityLabel(label)

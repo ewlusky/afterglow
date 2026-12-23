@@ -59,12 +59,16 @@ struct LoopsPage: View {
         .padding(.trailing, 14)
         HStack(spacing: 10) {
           Text(empty ? "Tap to record \(Seats.the(t))" : desk.states[t]).foregroundColor((lays ? RGB.white : empty ? ink.high : Ink.cream).color)
-          if layers > 1 { Text("\(layers) layers").foregroundColor(Ink.cream.color).opacity(0.8) }
+          if layers > 1 { Text("\(layers) layers").foregroundColor(Ink.cream.color) }
         }
         .font(.look(14.5))
         .lineLimit(1)
-        .padding(.leading, 16)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        // (the notes of a loop are light: the words stand on something dark)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill((empty ? Color.clear : ink.deep.color)))
+        .padding(.leading, 8)
+        .padding(.bottom, 7)
         Spacer(minLength: 0)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -100,7 +104,7 @@ struct LoopsPage: View {
         DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: 0.8, live: { [weak desk] in
           let live = desk?.model?.live.now.peaks ?? []
           return t < live.count ? min(1, Double(live[t]).squareRoot()) : 0
-        }, quiet: muted) { model.setLevel($0, track: t) }
+        }, rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) }
           .frame(height: 44)
       }
       Spacer(minLength: 0)

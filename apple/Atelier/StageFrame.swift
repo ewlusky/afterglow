@@ -109,9 +109,11 @@ struct HeaderBar: View {
           Text(desk.keyWords()).font(.look(16.5)).foregroundColor((desk.panel == .song ? Ink.onLight : Ink.cream).color)
           if layout.width >= 900 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((desk.panel == .song ? Ink.onLight : Ink.quiet).color) }
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
       }
       .buttonStyle(Chip(on: desk.panel == .song, wide: false, padding: 14))
-      .fixedSize()
+      .layoutPriority(-1)
       .accessibilityLabel("Key and speed: \(desk.keyWords()), \(Int(desk.dials.tempo.rounded())) beats a minute")
       ClickMenu()
       Button { flip(.instruments) } label: {

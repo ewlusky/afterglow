@@ -11,6 +11,8 @@ struct InstrumentsView: View {
   @EnvironmentObject private var app: Afterglow
   @Environment(\.dismiss) private var dismiss
   @State private var bluetooth = false
+  /// (one for all: a publisher made in the body starts afresh with every beat of the loops, and never comes to its time)
+  private static let half = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
   var body: some View {
     let ink = Ink.track(app.song.selected)
@@ -59,7 +61,7 @@ struct InstrumentsView: View {
     }
     .onAppear { app.watchFacts(true) }
     .onDisappear { app.watchFacts(false) }
-    .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in app.readFacts() }
+    .onReceive(InstrumentsView.half) { _ in app.readFacts() }
   }
 
   private func row(_ source: GlowMIDI.Source, _ ink: Ink) -> some View {

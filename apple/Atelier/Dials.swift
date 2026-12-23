@@ -129,6 +129,15 @@ struct Dials: Equatable, Codable {
     set(GS_CLICK, 0, click, old?.click, Float(click))
   }
 
+  /// An effect is left on, or it is there only for a finger again. Of one family only one can be heard (`shares`): one that
+  /// is left on takes the place of another that was, so that no card says "Left on" and is silent.
+  mutating func leave(_ card: Int, on: Bool, shares: (Int, Int) -> Bool) {
+    guard slots.indices.contains(card) else { return }
+    slots[card].stays = on
+    guard on else { return }
+    for i in slots.indices where i != card && shares(slots[i].kind, slots[card].kind) { slots[i].stays = false }
+  }
+
   // MARK: kept between launches
 
   private static let name = "desk.dials.v1"
@@ -169,4 +178,45 @@ enum Effects {
     "Stops the tape, again and again", "A room, opened wide"
   ]
   static func says(_ kind: Int) -> String { kind >= 0 && kind < does.count ? does[kind] : "" }
+}
+
+/// How a chord of the wheel is played by a player. A loop keeps the note that was touched, not the chord that came of it: it
+/// is played again through the player's chords as they stand. So what is laid into a loop has to be what those make.
+enum ChordWay: Equatable {
+  /// Its root: the player's own chords make this very one.
+  case own
+  /// Its root, with the chords set to this kind (g_chord_type_name) and size for the one note.
+  case set(type: Int, shape: Int)
+  /// Its three notes, each by itself.
+  case notes
+  /// Not now: the loop would play another chord than the one that was heard.
+  case cannot
+
+  /// `laying`: a loop of this player is being laid, or counted in.
+  static func of(_ kind: ChordWheel.Kind, root: Int, track: Int, _ d: Dials.Track, laying: Bool, _ engine: GlowEngine) -> ChordWay {
+    if laying && !d.chords { return .notes }
+    let over = third(root, track: track, d, engine), same = over.map { ($0.third ?? kind.notes[1]) == kind.notes[1] && $0.fifth == kind.notes[2] } ?? false
+    if laying { return same ? .own : .cannot }
+    // (a player set to fifths still says which chord it is when the wheel is tapped)
+    return same && d.shape != 0 ? .own : .set(type: kind == .major ? 1 : kind == .minor ? 2 : 3, shape: max(1, d.shape))
+  }
+
+  /// The third (nil: it plays none) and the fifth that a player's chords put over a root, in semitones; nil: not known.
+  static func third(_ root: Int, track: Int, _ d: Dials.Track, _ engine: GlowEngine) -> (third: Int?, fifth: Int)? {
+    // (app/ag_mods.h SHAPE: the kinds that are the same on every note, and what a note outside the key gets)
+    let kinds = [(4, 7), (4, 7), (3, 7), (3, 6), (3, 6), (4, 8), (2, 7), (5, 7)]
+    let fixed = kinds[min(kinds.count - 1, max(0, d.type))], key = Int(engine.get(GS_KEY))
+    let bare: (third: Int?, fifth: Int) = (d.shape == 0 ? nil : fixed.0, fixed.1)
+    if d.type > 0 { return bare }
+    let size = (0..<12).filter { engine.inScale(note: 60 + key + $0) }.count
+    if size == 12 { return bare }                      // (chromatic: major on every note)
+    let names = glow_names_of(engine.raw).pointee
+    for degree in 0..<7 {
+      let n = Int(names.g_degree_chord(Int32(track), Int32(degree)))
+      guard n > 1, Int(names.g_degree_root()) == ((root % 12) + 12) % 12 else { continue }
+      let ivs = Int(names.g_degree_ivs())
+      return n > 2 ? (ivs >> 5 & 31, ivs >> 10 & 31) : (nil, ivs >> 5 & 31)
+    }
+    return size > 7 ? nil : bare                       // (an eighth note of a scale is not told of)
+  }
 }

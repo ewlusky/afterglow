@@ -59,7 +59,7 @@ struct LayoutsPanel: View {
   private func one(_ n: Int, _ now: Int, _ side: CGFloat, _ ink: Ink) -> some View {
     let on = n == now
     return Button {
-      model.setLayout(n, seat: seat)
+      desk.layOut(n, seat)
     } label: {
       VStack(spacing: 3) {
         LayoutPicture(layout: n, track: seat.rawValue).frame(width: side, height: side)
@@ -76,8 +76,8 @@ struct LayoutsPanel: View {
 
   private func own(_ side: CGFloat, _ ink: Ink) -> some View {
     VStack(alignment: .leading, spacing: 14) {
-      Text("Every sound picks the layout that suits it. Pick another and the pad keeps it.").font(.look(16, .medium)).lineSpacing(3).foregroundColor(ink.say.color)
-      Button { model.setLayout(nil, seat: seat) } label: { Text("Let the sound pick") }.buttonStyle(Chip(fill: ink.button, height: 48, size: 16, round: 24))
+      Text("Every sound picks the layout that suits it. Pick another and it stays with this sound.").font(.look(16, .medium)).lineSpacing(3).foregroundColor(ink.say.color)
+      Button { desk.layOut(nil, seat) } label: { Text("Let the sound pick") }.buttonStyle(Chip(fill: ink.button, height: 48, size: 16, round: 24))
     }
     .frame(width: side, height: side)
   }
@@ -210,7 +210,7 @@ struct InstrumentsPanel: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 10) {
           if model.sources.isEmpty {
-            Text("Nothing is connected yet: the stage plays on the glass. Plug in a Lightpad, a LUMI or any keyboard, or find one over Bluetooth. Pads take a place at either side and keys the middle, each with a sound of its own.")
+            Text("Nothing is connected yet: the stage plays on the glass. Plug in a Lightpad, a LUMI or any keyboard, or find one over Bluetooth. Lightpads take a place at either side and a LUMI the middle. Any other keyboard plays the extra one until you give it a place here.")
               .font(.look(17, .medium)).lineSpacing(4).foregroundColor(Ink.quiet.color).frame(maxWidth: 640, alignment: .leading).padding(.bottom, 6)
           }
           ForEach(model.sources) { s in row(s) }

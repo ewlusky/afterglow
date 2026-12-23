@@ -6,6 +6,7 @@ import SwiftUI
 
 struct LoopsPage: View {
   @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
   let width: CGFloat
   @State private var clearing = false
 
@@ -38,7 +39,7 @@ struct LoopsPage: View {
         ForEach(0..<Afterglow.tracks, id: \.self) { t in Strip(t: t).frame(width: tile) }
         VStack(spacing: 8) {
           DotFader(label: "The whole mix", value: app.song.volume, ink: .bone, reset: 0.8, upright: true, steps: 11,
-                   live: { min(1, sqrt(Double(app.live.meters.max() ?? 0)) * app.song.volume) }) { app.setVolume($0) }
+                   live: { min(1, sqrt(Double(app.live.meters.max() ?? 0)) * app.song.volume) }, rests: !desk.sounds) { app.setVolume($0) }
           Text("Whole\nmix").font(.look(13.5)).foregroundColor(Ink.quiet.color).multilineTextAlignment(.center).frame(height: 44)
         }
         .frame(width: last)
@@ -115,13 +116,14 @@ private struct LoopTile: View {
 /// An instrument's level, and whether it is heard.
 private struct Strip: View {
   @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
   let t: Int
 
   var body: some View {
     let tr = app.song.tracks[t], name = Said.name(app.looks[t].name)
     VStack(spacing: 8) {
       DotFader(label: "\(name), how loud", value: tr.level, ink: Ink.track(t), reset: 0.8, upright: true, steps: 11,
-               live: { min(1, sqrt(Double(app.live.meters[t]))) }, quiet: tr.mute) { app.setLevel(t, $0) }
+               live: { min(1, sqrt(Double(app.live.meters[t]))) }, rests: !desk.sounds, quiet: tr.mute) { app.setLevel(t, $0) }
       Button { app.toggleMute(t) } label: { Text(tr.mute ? "Muted" : "Mute") }
         .buttonStyle(Chip(on: tr.mute, size: 14.5, padding: 4))
         .accessibilityLabel(tr.mute ? "Unmute \(name)" : "Mute \(name)")

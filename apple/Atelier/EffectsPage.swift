@@ -12,6 +12,8 @@ struct EffectsPage: View {
   @State private var answers: [SoundPictures.Answer] = []
   @State private var asked = 0
   @State private var later: DispatchWorkItem?
+  /// Where there is room for one card at a time: this one.
+  @State private var one = 0
 
   /// All that the pictures depend on.
   private struct Of: Equatable {
@@ -24,12 +26,19 @@ struct EffectsPage: View {
     let of = Of(key: desk.key(desk.front), knobs: desk.dials.tracks[desk.front].knobs,
                 effects: desk.dials.slots.map { SoundPictures.Effect(kind: $0.kind, x: $0.x, y: $0.y, z: $0.z) })
     VStack(spacing: 10) {
-      if layout.wide {
-        HStack(spacing: 12) { ForEach(0..<Dials.cards, id: \.self) { i in card(i) } }
-      } else {
-        VStack(spacing: 12) {
-          HStack(spacing: 12) { ForEach(0..<2, id: \.self) { i in card(i) } }
-          HStack(spacing: 12) { ForEach(2..<4, id: \.self) { i in card(i) } }
+      GeometryReader { geo in
+        if layout.wide {
+          HStack(spacing: 12) { ForEach(0..<Dials.cards, id: \.self) { i in card(i) } }
+        } else if geo.size.height > 690 {
+          VStack(spacing: 12) {
+            HStack(spacing: 12) { ForEach(0..<2, id: \.self) { i in card(i) } }
+            HStack(spacing: 12) { ForEach(2..<4, id: \.self) { i in card(i) } }
+          }
+        } else {
+          VStack(spacing: 10) {
+            HStack(spacing: 8) { ForEach(0..<Dials.cards, id: \.self) { i in chip(i) } }
+            card(one).id(one)
+          }
         }
       }
       whole
@@ -53,6 +62,20 @@ struct EffectsPage: View {
 
   private func card(_ i: Int) -> some View {
     EffectCard(index: i, answer: i < answers.count ? answers[i] : nil)
+  }
+
+  /// A card's name; a dot says that it is left on.
+  private func chip(_ i: Int) -> some View {
+    let s = desk.dials.slots[i], name = model.engine.map { Said.name(Effects.name(s.kind, $0)) } ?? ""
+    return Button { one = i } label: {
+      HStack(spacing: 6) {
+        if s.stays { Circle().fill((one == i ? Ink.onLight : Ink.cream).color).frame(width: 8, height: 8) }
+        Text(name).lineLimit(1).minimumScaleFactor(0.6)
+      }
+    }
+    .buttonStyle(Chip(on: one == i, height: 48, size: 15.5, padding: 6))
+    .accessibilityLabel(name + (s.stays ? ", left on" : ""))
+    .accessibilityAddTraits(one == i ? .isSelected : [])
   }
 
   /// What the whole mix always goes through: how bright it is, and how much room there is round it.
@@ -107,7 +130,7 @@ private struct EffectCard: View {
           Text(Said.name(Effects.knob(s.kind, 2, engine))).font(.look(15)).foregroundColor(Ink.cream.color).padding(.top, 10)
           DotFader(label: Said.name(Effects.knob(s.kind, 2, engine)), value: s.z, ink: .bone, steps: 14) { v in desk.turn { $0.slots[index].z = v } }.frame(height: 40)
           HStack(spacing: 8) {
-            Button { desk.turn { $0.slots[index].stays.toggle() } } label: { Text(s.stays ? "Left on" : "Leave on") }
+            Button { desk.leave(card: index, on: !s.stays) } label: { Text(s.stays ? "Left on" : "Leave on") }
               .buttonStyle(Chip(on: s.stays, fill: on ? RGB(0x4A4252) : RGB(0x35303B), height: 48, size: 15.5, round: 18, padding: 6))
               .accessibilityAddTraits(s.stays ? .isSelected : [])
             Menu {

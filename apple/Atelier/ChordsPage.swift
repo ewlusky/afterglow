@@ -9,6 +9,8 @@ import GlowCore
 
 struct ChordsPage: View {
   @EnvironmentObject private var desk: StageDesk
+  /// Where there is room for one of the two: the arp is up.
+  @State private var arp = false
 
   var body: some View {
     let ink = Ink.track(desk.front), kit = desk.strip(desk.front)?.kit ?? false
@@ -23,35 +25,67 @@ struct ChordsPage: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if geo.size.width > 760 {
           HStack(spacing: 0) {
-            ChordHalf().frame(maxWidth: .infinity)
+            ChordHalf(beside: false) { HalfTitle(words: "Chords", what: .chords) }.frame(maxWidth: .infinity)
             Rectangle().fill(ink.button.color).frame(width: 2).padding(.vertical, 6).padding(.horizontal, 20)
-            ArpHalf().frame(maxWidth: .infinity)
+            ArpHalf { HalfTitle(words: "Arp", what: .arp) }.frame(maxWidth: .infinity)
           }
-        } else {
+        } else if geo.size.height > 700 {
           VStack(spacing: 0) {
-            ChordHalf().frame(maxHeight: .infinity)
+            ChordHalf(beside: true) { HalfTitle(words: "Chords", what: .chords) }.frame(maxHeight: .infinity)
             Rectangle().fill(ink.button.color).frame(height: 2).padding(.vertical, 12)
-            ArpHalf().frame(maxHeight: .infinity)
+            ArpHalf { HalfTitle(words: "Arp", what: .arp) }.frame(maxHeight: .infinity)
           }
+        } else if arp {
+          ArpHalf { both }
+        } else {
+          ChordHalf(beside: geo.size.height < 540) { both }
         }
       }
       .padding(.horizontal, 22)
       .padding(.vertical, 14)
     }
   }
+
+  /// Both names where only one half fits: the other's name brings it.
+  private var both: some View {
+    HStack(spacing: 20) {
+      name("Chords", !arp) { arp = false }
+      name("Arp", arp) { arp = true }
+      Spacer()
+      HalfSwitch(words: arp ? "Arp" : "Chords", what: arp ? .arp : .chords)
+    }
+  }
+
+  private func name(_ words: String, _ on: Bool, _ go: @escaping () -> Void) -> some View {
+    Button(action: go) { Text(words).font(.look(24, .title)).tracking(-0.3).foregroundColor((on ? Ink.cream : Ink.track(desk.front).say.mix(Ink.track(desk.front).panel, 0.35)).color).frame(minHeight: 44).contentShape(Rectangle()) }
+      .buttonStyle(Dims())
+      .accessibilityAddTraits(on ? .isSelected : [])
+  }
 }
+
+private enum Half { case chords, arp }
 
 /// A half's name and its switch.
 private struct HalfTitle: View {
   let words: String
-  let on: Bool
-  let ink: Ink
-  let flip: () -> Void
+  let what: Half
   var body: some View {
     HStack {
       Text(words).font(.look(24, .title)).tracking(-0.3).foregroundColor(Ink.cream.color).accessibilityAddTraits(.isHeader)
       Spacer()
-      Button(action: flip) { if on { Label("On", systemImage: "checkmark") } else { Text("Off") } }
+      HalfSwitch(words: words, what: what)
+    }
+  }
+}
+
+private struct HalfSwitch: View {
+  @EnvironmentObject private var desk: StageDesk
+  let words: String
+  let what: Half
+  var body: some View {
+    let d = desk.dials.tracks[desk.front], on = what == .arp ? d.arp : d.chords, ink = Ink.track(desk.front)
+    HStack {
+      Button { desk.turnTrack { if what == .arp { $0.arp.toggle() } else { $0.chords.toggle() } } } label: { if on { Label("On", systemImage: "checkmark") } else { Text("Off") } }
         .buttonStyle(Chip(on: on, fill: ink.button, lit: Ink.cream, size: 16, wide: false, padding: 18))
         .fixedSize()
         .accessibilityLabel(words)
@@ -103,49 +137,98 @@ struct Way: View {
 
 // MARK: the chords
 
-private struct ChordHalf: View {
+private struct ChordHalf<Title: View>: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
+  /// The settings stand beside the wheel, not under it: it has more width than height.
+  let beside: Bool
+  @ViewBuilder let title: () -> Title
 
-  private static let shapes = ["Fifth", "Triad", "Seventh", "Ninth", "Eleventh", "Harder is fuller"]
-  private static let strums = [(0, "Off"), (30, "Quick, upwards"), (70, "Slow, upwards"), (-30, "Quick, downwards"), (-70, "Slow, downwards")]
-  private static let voicings = ["As played", "Nearest", "Four voices"]
-  private static let kinds = ["The key’s own", "Major", "Minor", "Diminished", "Half diminished", "Augmented", "Suspended second", "Suspended fourth"]
+  private let shapes = ["Fifth", "Triad", "Seventh", "Ninth", "Eleventh", "Harder is fuller"]
+  private let ways = [(0, "Off"), (30, "Quick, upwards"), (70, "Slow, upwards"), (-30, "Quick, downwards"), (-70, "Slow, downwards")]
+  private let voicings = ["As played", "Nearest", "Four voices"]
+  private let kinds = ["The key’s own", "Major", "Minor", "Diminished", "Half diminished", "Augmented", "Suspended second", "Suspended fourth"]
 
   var body: some View {
     let t = desk.front, ink = Ink.track(t), c = desk.dials.tracks[t]
     VStack(spacing: 8) {
-      HalfTitle(words: "Chords", on: c.chords, ink: ink) { desk.turnTrack { $0.chords.toggle() } }
-      Wheel(live: model.live, ink: ink).frame(maxWidth: .infinity, maxHeight: .infinity)
-      HStack(spacing: 6) {
-        Pill(title: "Shape", value: ChordHalf.shapes[min(5, max(0, c.shape))], ink: ink) {
-          ForEach(ChordHalf.shapes.indices, id: \.self) { i in Way(words: ChordHalf.shapes[i], on: c.shape == i) { desk.turnTrack { $0.shape = i } } }
-        }
-        Pill(title: "One finger", value: ChordHalf.kinds[min(7, max(0, c.type))], ink: ink) {
-          ForEach(ChordHalf.kinds.indices, id: \.self) { i in Way(words: ChordHalf.kinds[i], on: c.type == i) { desk.turnTrack { $0.type = i } } }
-        }
-        Pill(title: "Strum", value: strum(c.strum), ink: ink) {
-          ForEach(ChordHalf.strums.indices, id: \.self) { i in
-            let s = ChordHalf.strums[i]
-            Way(words: s.1, on: c.strum == s.0) { desk.turnTrack { $0.strum = s.0 } }
+      title()
+      if desk.isSingle(t) { single(ink) } else if beside {
+        HStack(spacing: 16) {
+          Wheel(live: model.live, ink: ink).frame(maxWidth: .infinity, maxHeight: .infinity)
+          VStack(spacing: 6) {
+            Spacer(minLength: 0)
+            HStack(spacing: 6) { shape(c, ink); finger(c, ink) }
+            HStack(spacing: 6) { strums(c, ink); voicing(c, ink) }
+            HStack(spacing: 6) { slide(c, ink); bass(c, ink) }
+            Spacer(minLength: 0)
           }
+          .frame(maxWidth: 300)
         }
-      }
-      HStack(spacing: 6) {
-        Pill(title: "Voicing", value: ChordHalf.voicings[min(2, max(0, c.voicing))], ink: ink) {
-          ForEach(ChordHalf.voicings.indices, id: \.self) { i in Way(words: ChordHalf.voicings[i], on: c.voicing == i) { desk.turnTrack { $0.voicing = i } } }
-        }
-        Pill(title: "Into the next", value: c.slide == 0 ? "At once" : c.slide < 50 ? "Slides a little" : "Slides", ink: ink) {
-          Way(words: "At once", on: c.slide == 0) { desk.turnTrack { $0.slide = 0 } }
-          Way(words: "Slides a little", on: c.slide > 0 && c.slide < 50) { desk.turnTrack { $0.slide = 25 } }
-          Way(words: "Slides", on: c.slide >= 50) { desk.turnTrack { $0.slide = 70 } }
-        }
-        Button { desk.turnTrack { $0.bass.toggle() } } label: { PillFace(title: "Low note", value: c.bass ? "On" : "Off", ink: ink, on: c.bass) }
-          .buttonStyle(Dims())
-          .accessibilityLabel("Low note under each chord")
-          .accessibilityValue(c.bass ? "on" : "off")
+      } else {
+        Wheel(live: model.live, ink: ink).frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack(spacing: 6) { shape(c, ink); finger(c, ink); strums(c, ink) }
+        HStack(spacing: 6) { voicing(c, ink); slide(c, ink); bass(c, ink) }
       }
     }
+  }
+
+  /// A sound of one note at a time: no chord comes out of it by itself.
+  private func single(_ ink: Ink) -> some View {
+    VStack(spacing: 10) {
+      Text("\(desk.names[desk.front]) plays one note at a time").font(.look(22, .title)).foregroundColor(Ink.cream.color)
+      Text("With the arp on it plays the notes of a chord in turn. Another sound plays them together.").font(.look(17, .medium)).lineSpacing(3).foregroundColor(ink.say.color)
+      HStack(spacing: 8) {
+        Button {
+          desk.turnTrack {
+            $0.arp = true
+            $0.chords = true
+          }
+        } label: { Text("Turn the arp on") }.buttonStyle(Chip(on: true, height: 48, size: 16, wide: false, round: 24, padding: 22)).fixedSize()
+        Button { desk.panel = .sounds } label: { Text("Choose a sound") }.buttonStyle(Chip(fill: ink.button, height: 48, size: 16, wide: false, round: 24, padding: 22)).fixedSize()
+      }
+      .padding(.top, 8)
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: 420, maxHeight: .infinity)
+    .frame(maxWidth: .infinity)
+  }
+
+  private func shape(_ c: Dials.Track, _ ink: Ink) -> some View {
+    Pill(title: "Shape", value: shapes[min(5, max(0, c.shape))], ink: ink) {
+      ForEach(shapes.indices, id: \.self) { i in Way(words: shapes[i], on: c.shape == i) { desk.turnTrack { $0.shape = i } } }
+    }
+  }
+  private func finger(_ c: Dials.Track, _ ink: Ink) -> some View {
+    Pill(title: "One finger", value: kinds[min(7, max(0, c.type))], ink: ink) {
+      ForEach(kinds.indices, id: \.self) { i in Way(words: kinds[i], on: c.type == i) { desk.turnTrack { $0.type = i } } }
+    }
+  }
+  private func strums(_ c: Dials.Track, _ ink: Ink) -> some View {
+    Pill(title: "Strum", value: strum(c.strum), ink: ink) {
+      ForEach(ways.indices, id: \.self) { i in
+        let s = ways[i]
+        Way(words: s.1, on: c.strum == s.0) { desk.turnTrack { $0.strum = s.0 } }
+      }
+    }
+  }
+  private func voicing(_ c: Dials.Track, _ ink: Ink) -> some View {
+    Pill(title: "Voicing", value: voicings[min(2, max(0, c.voicing))], ink: ink) {
+      ForEach(voicings.indices, id: \.self) { i in Way(words: voicings[i], on: c.voicing == i) { desk.turnTrack { $0.voicing = i } } }
+    }
+  }
+  private func slide(_ c: Dials.Track, _ ink: Ink) -> some View {
+    Pill(title: "Into the next", value: c.slide == 0 ? "At once" : c.slide < 50 ? "Slides a little" : "Slides", ink: ink) {
+      Way(words: "At once", on: c.slide == 0) { desk.turnTrack { $0.slide = 0 } }
+      Way(words: "Slides a little", on: c.slide > 0 && c.slide < 50) { desk.turnTrack { $0.slide = 25 } }
+      Way(words: "Slides", on: c.slide >= 50) { desk.turnTrack { $0.slide = 70 } }
+    }
+  }
+  private func bass(_ c: Dials.Track, _ ink: Ink) -> some View {
+    Button { desk.turnTrack { $0.bass.toggle() } } label: { PillFace(title: "Low note", value: c.bass ? "On" : "Off", ink: ink, on: c.bass) }
+      .buttonStyle(Dims())
+      .accessibilityLabel("Low note under each chord")
+      .accessibilityValue(c.bass ? "on" : "off")
   }
 
   private func strum(_ v: Int) -> String { v == 0 ? "Off" : (abs(v) < 50 ? "Quick " : "Slow ") + (v > 0 ? "up" : "down") }
@@ -156,27 +239,48 @@ private struct Wheel: View {
   @EnvironmentObject private var desk: StageDesk
   @ObservedObject var live: StageLive
   let ink: Ink
+  @State private var down: Set<Int> = []
 
   var body: some View {
     if let engine = model.engine {
       let look = NoteLook(engine: engine, track: desk.front), wheel = ChordWheel(key: look.key, scale: look.scale)
       let notes = desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [], heard = wheel.heard(notes)
+      // (into a loop go the chords that the player makes by itself: the others rest meanwhile)
+      let laying = model.picture.recording == desk.front && desk.dials.tracks[desk.front].chords
+      let closed = laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : []
       GeometryReader { geo in
         let r = Double(min(geo.size.width, geo.size.height)) / 2, x = Double(geo.size.width) / 2, y = Double(geo.size.height) / 2
         ZStack {
           ForEach(wheel.spots) { s in
-            let name = Said.key(engine.keyName(s.root)) + s.kind.sign, d = max(44, 2 * s.radius * r)
-            HoldButton(changed: { desk.chord(s, on: $0) }) { down in
-              spot(s, name, lit: down || heard?.id == s.id, size: 2 * s.radius * r).frame(width: d, height: d)
-            }
-            .position(x: x + s.x * r, y: y + s.y * r)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(name + (s.home ? ", home" : s.fits ? "" : ", outside the key"))
-            .accessibilityAddTraits(.isButton)
+            let name = Said.key(engine.keyName(s.root)) + s.kind.sign
+            spot(s, name, lit: down.contains(s.id) || heard?.id == s.id, size: 2 * s.radius * r)
+              .opacity(closed.contains(s.id) ? 0.3 : 1)
+              .position(x: x + s.x * r, y: y + s.y * r)
+              .accessibilityElement(children: .ignore)
+              .accessibilityLabel(name + (s.home ? ", home" : s.fits ? "" : ", outside the key"))
+              .accessibilityAddTraits(.isButton)
+              .accessibilityAction {
+                desk.chord(s, on: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak desk] in desk?.chord(s, on: false) }
+              }
           }
-          Text(heard.map { Said.key(engine.keyName($0.root)) + $0.kind.sign } ?? "").font(.look(CGFloat(max(22, r * 0.17)), .title)).foregroundColor(ink.high.color)
-            .position(x: x, y: y)
-            .allowsHitTesting(false)
+          Group {
+            if let h = heard { Text(Said.key(engine.keyName(h.root)) + h.kind.sign).font(.look(CGFloat(max(22, r * 0.17)), .title)).foregroundColor(ink.high.color) } else if !closed.isEmpty {
+              Text("The loop takes\nthe bright ones").font(.look(14, .medium)).foregroundColor(ink.say.color).multilineTextAlignment(.center)
+            }
+          }
+          .position(x: x, y: y)
+          // (each finger plays the chord nearest to it: the spots are close together, and none is in another's way)
+          NearestTouch(pick: { at, size in
+            let r = Double(min(size.width, size.height)) / 2
+            guard r > 0 else { return nil }
+            let x = (Double(at.x) - Double(size.width) / 2) / r, y = (Double(at.y) - Double(size.height) / 2) / r
+            return wheel.near(x, y).flatMap { closed.contains($0) ? nil : $0 }
+          }, changed: { i, on in
+            guard let s = wheel.spots.first(where: { $0.id == i }) else { return }
+            if on { down.insert(i) } else { down.remove(i) }
+            desk.chord(s, on: on)
+          })
         }
       }
     }
@@ -196,17 +300,21 @@ private struct Wheel: View {
 
 // MARK: the arp
 
-private struct ArpHalf: View {
+private struct ArpHalf<Title: View>: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
+  @ViewBuilder let title: () -> Title
 
-  private static let rhythms = ["Sixteenths", "Triplets", "Two parts, sixteenths", "Two parts, dotted", "Two parts, one after the other", "Two parts, falling", "Three parts", "My triplets", "Triplet march", "Wonky"]
-  private static let orders = ["The rhythm’s own", "Up", "Down", "Up and down", "Down and up", "Up twice, down", "Down twice, up", "As played", "Any", "Shuffled"]
+  private let rhythms = ["Sixteenths", "Triplets", "Two parts, sixteenths", "Two parts, dotted", "Two parts, one after the other", "Two parts, falling", "Three parts", "My triplets", "Triplet march", "Wonky"]
+  private let orders = ["The rhythm’s own", "Up", "Down", "Up and down", "Down and up", "Up twice, down", "Down twice, up", "As played", "Any", "Shuffled"]
+  /// The same in a pill's width.
+  private let rhythm = ["Sixteenths", "Triplets", "Two, sixteenths", "Two, dotted", "Two, in turn", "Two, falling", "Three parts", "My triplets", "Triplet march", "Wonky"]
+  private let order = ["Its own", "Up", "Down", "Up, down", "Down, up", "Up, up, down", "Down, down, up", "As played", "Any", "Shuffled"]
 
   var body: some View {
-    let t = desk.front, ink = Ink.track(t), a = desk.dials.tracks[t], rings = ArpHalf.rings(model.engine, t)
+    let t = desk.front, ink = Ink.track(t), a = desk.dials.tracks[t], rings = ArpRings.now(model.engine, t)
     VStack(spacing: 8) {
-      HalfTitle(words: "Arp", on: a.arp, ink: ink) { desk.turnTrack { $0.arp.toggle() } }
+      title()
       GeometryReader { geo in
         HStack(spacing: 10) {
           ArpHost(rings: rings, ink: ink, track: t).frame(maxWidth: .infinity, maxHeight: .infinity).opacity(a.arp ? 1 : 0.55)
@@ -225,11 +333,11 @@ private struct ArpHalf: View {
       }
       .frame(height: 50)
       HStack(spacing: 6) {
-        Pill(title: "Rhythm", value: ArpHalf.rhythms[min(9, max(0, a.rhythm))], ink: ink) {
-          ForEach(ArpHalf.rhythms.indices, id: \.self) { i in Way(words: ArpHalf.rhythms[i], on: a.rhythm == i) { desk.turnTrack { $0.rhythm = i } } }
+        Pill(title: "Rhythm", value: rhythm[min(9, max(0, a.rhythm))], ink: ink) {
+          ForEach(rhythms.indices, id: \.self) { i in Way(words: rhythms[i], on: a.rhythm == i) { desk.turnTrack { $0.rhythm = i } } }
         }
-        Pill(title: "Order", value: ArpHalf.orders[min(9, max(0, a.order))], ink: ink) {
-          ForEach(ArpHalf.orders.indices, id: \.self) { i in Way(words: ArpHalf.orders[i], on: a.order == i) { desk.turnTrack { $0.order = i } } }
+        Pill(title: "Order", value: order[min(9, max(0, a.order))], ink: ink) {
+          ForEach(orders.indices, id: \.self) { i in Way(words: orders[i], on: a.order == i) { desk.turnTrack { $0.order = i } } }
         }
         Pill(title: "Octaves", value: "\(a.octaves)", ink: ink) {
           ForEach(1..<5, id: \.self) { i in Way(words: i == 1 ? "1 octave" : "\(i) octaves", on: a.octaves == i) { desk.turnTrack { $0.octaves = i } } }
@@ -258,9 +366,11 @@ private struct ArpHalf: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
   }
+}
 
+private enum ArpRings {
   /// The rings as the engine plays them now.
-  static func rings(_ engine: GlowEngine?, _ t: Int) -> [ArpRing] {
+  static func now(_ engine: GlowEngine?, _ t: Int) -> [ArpRing] {
     guard let engine = engine else { return [] }
     let n = glow_names_of(engine.raw).pointee
     return (0..<3).map { l in

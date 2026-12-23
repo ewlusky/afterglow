@@ -236,11 +236,40 @@ final class LookTests: XCTestCase {
     n.peak = 0.6
     XCTAssertFalse(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
     XCTAssertEqual(f.place, 0.25, accuracy: 0.001)
-    n.loop = FaceLife.Loop(state: .play, bars: 2, place: 0.1)
+    n.loop = FaceLife.Loop(state: .play, bars: 2, place: 0.26)
     n.running = true
     XCTAssertTrue(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
     XCTAssertFalse(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
     XCTAssertGreaterThan(f.ear.levels[8], 0.5)               // (heard where it was laid: a quarter of the way round)
+  }
+
+  /// A later loop goes with the bars that run already: begun in the middle of one, it closes in the middle of itself, and
+  /// what was heard first stands there.
+  func testATakeBegunInTheMiddleOfABar() {
+    var f = FaceLife(), n = FaceLife.Now()
+    n.peak = 0.6
+    n.loop = FaceLife.Loop(state: .rec, laid: 0, target: 2)
+    _ = f.step(n, dt: 0.02, clock: 0, asked: 99)
+    n.peak = 0
+    n.loop.laid = 1.999
+    _ = f.step(n, dt: 0.02, clock: 0, asked: 99)
+    n.loop = FaceLife.Loop(state: .play, bars: 2, place: 0.25)
+    XCTAssertTrue(f.step(n, dt: 0.02, clock: 0, asked: 99).closed)
+    XCTAssertEqual(f.ear.levels.firstIndex { $0 > 0.5 }, 8)
+    XCTAssertLessThan(f.ear.levels[0], 0.02)
+  }
+
+  /// The take's own time, from its bar alone.
+  func testHowFarATakeIs() {
+    var c = TakeClock()
+    XCTAssertEqual(c.laid(records: false, bar: 3, clock: 10, tempo: 120), 0)
+    XCTAssertEqual(c.laid(records: true, bar: 1, clock: 11, tempo: 120), 0)
+    XCTAssertEqual(c.laid(records: true, bar: 1, clock: 12, tempo: 120), 0.5, accuracy: 1e-9)
+    XCTAssertEqual(c.laid(records: true, bar: 1, clock: 14, tempo: 120), 1, accuracy: 1e-9)    // (it waits for the engine's word)
+    XCTAssertEqual(c.laid(records: true, bar: 2, clock: 14.1, tempo: 120), 1, accuracy: 1e-9)
+    XCTAssertEqual(c.laid(records: true, bar: 2, clock: 15.1, tempo: 120), 1.5, accuracy: 1e-9)
+    XCTAssertEqual(c.laid(records: false, bar: 2, clock: 16, tempo: 120), 0)
+    XCTAssertEqual(c.laid(records: true, bar: 1, clock: 30, tempo: 120), 0)                    // (the next take)
   }
 
   /// A finger on a keyboard finds the key it is over, and sounds the key it slides to.

@@ -68,6 +68,13 @@ struct ChordWheel: Equatable {
     return all.first { $0.root == bass } ?? all.first { $0.fits } ?? all.first
   }
 
+  /// The spot nearest to a place of the wheel, its own radius 1; nil: nothing is near.
+  func near(_ x: Double, _ y: Double) -> Int? {
+    func far(_ s: Spot) -> Double { ((s.x - x) * (s.x - x) + (s.y - y) * (s.y - y)).squareRoot() }
+    guard let s = spots.min(by: { far($0) < far($1) }), far(s) < 0.2 else { return nil }
+    return s.id
+  }
+
   /// Where a chord's root is played: the octave from `base` up.
   static func note(_ root: Int, from base: Int) -> Int { base + (((root - base) % 12) + 12) % 12 }
 }

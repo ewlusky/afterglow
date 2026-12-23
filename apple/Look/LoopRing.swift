@@ -45,10 +45,13 @@ struct LoopEar: Equatable {
     return LoopEar.spread((0..<round).map { from + $0 < take.count ? take[from + $0] : Step() })
   }
 
-  /// It closed as a loop of so many bars.
-  mutating func close(bars: Int) {
-    let round = max(1, bars) * LoopEar.perBar
-    ring = LoopEar.spread((0..<round).map { $0 < take.count ? take[$0] : Step() })
+  /// It closed as a loop of so many bars. `from`: where in the loop (0 ..< 1) the take began: a later loop goes with the
+  /// bars that run already, and may have been begun in the middle of one.
+  mutating func close(bars: Int, from: Double = 0) {
+    let round = max(1, bars) * LoopEar.perBar, start = Int((from * Double(round)).rounded())
+    var told = [Step](repeating: Step(), count: round)
+    for i in 0..<min(round, take.count) { told[((i + start) % round + round) % round] = take[i] }
+    ring = LoopEar.spread(told)
     take = []
     last = -1
   }
@@ -82,6 +85,22 @@ struct LoopEar: Equatable {
       for x in v[a..<min(b, v.count)] { s.add(x.level, x.notes) }
       return s
     }
+  }
+}
+
+/// How far a take is, between two pictures of the engine: they tell its bar and nothing finer. (The clock's own beat is of
+/// the bars that run already, not of a take begun in the middle of one.)
+struct TakeClock {
+  private var bar = 0, at = 0.0, runs = false
+
+  /// `bar`: the take's, from 1. -> bars since it began.
+  mutating func laid(records: Bool, bar now: Int, clock: Double, tempo: Double) -> Double {
+    if records != runs || now != bar {
+      bar = now
+      at = clock
+      runs = records
+    }
+    return records ? Double(max(0, now - 1)) + min(1, max(0, clock - at) * tempo / 240) : 0
   }
 }
 

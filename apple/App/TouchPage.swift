@@ -65,6 +65,13 @@ struct TouchPage: View {
       if look.isKit { hand = .strike }
       measure()
     }
+    // (a Lightpad's side button takes the next instrument, also while this is open)
+    .onChange(of: StripSurface.key(app, t)) { _, _ in
+      let kit = app.looks[app.song.selected].isKit
+      if !SoundPictures.Hand.of(kit: kit).contains(hand) { hand = kit ? .strike : .press }
+      answers = [:]
+      measure()
+    }
     .onChange(of: tr.macros) { _, _ in
       // (while a knob moves it is not measured at every step, but a moment after it rests)
       later?.cancel()
