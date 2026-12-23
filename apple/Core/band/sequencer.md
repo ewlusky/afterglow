@@ -36,9 +36,11 @@ the same as long as a page runs only one of the two, as it does in Step Seq or A
 
 The page counts steps from the load, keys or not, at ArpRate and the song's tempo; a step sounds on the sample where
 the count passes the next whole number (the step at the load included). With ArpRetrig on, the first key down from none
-sets the count, the three lanes and the ALT counts back, so step 1 sounds at once. ArpSequenceLength steps (0 stops
-it). SeqStepShift moves the place read, wrapped into 1..32 (not into the length); SeqTimeShift moves every step by that
-share of a step (after a restart it can delay step 1, not bring it before the key). A note lasts SeqDuration steps
+sets the count, the three lanes and the ALT counts back, so step 1 sounds at once, with the input off too (Studio's
+own recordings of real presets with ArpInputEnable off: every part of a take runs its lanes from that part's first
+key, never from the load; two such sounds came 6.5 to 2.2 and 17 to 7 dB nearer in loudness, no lab group moved).
+ArpSequenceLength steps (0 stops it). SeqStepShift moves the place read, wrapped into 1..32 (not into the length);
+SeqTimeShift moves every step by that share of a step (after a restart it can delay step 1, not bring it before the key). A note lasts SeqDuration steps
 (0..2) by its own clock; its end is sent at the start of the block it falls in, before any start there. A note of the
 same key and channel that still sounds when the next starts ends first (as the arpeggiator's do), so its late end does
 not cut the new one. Strobe2's page starts one step and 576 frames later than this (`band_arp`, measured there);

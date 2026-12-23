@@ -327,9 +327,18 @@ static void restart(band_seq *q) {
   memset(q->alt, 0, sizeof q->alt);
   for (int k = 0; k < 3; k++) { q->lorg[k] = (double)q->now; q->lnext[k] = 0; q->lpos[k] = 0; }
 }
+/* LAW with ArpRetrig a key from none starts the count again whether the page takes keys or not (Studio's own
+   recordings of real presets with ArpInputEnable off: in every part of a take their lanes run from that part's first
+   key, never from the load; two such sounds' loudness came 6.5 -> 2.2 and 17 -> 7 dB nearer over the whole take,
+   every lab group unchanged) */
 void band_seq_key(band_seq *q, const band_seq_set *s, int key, int ch, double strike, int on) {
   int i;
-  if (!s->found || !s->power || !s->input) return;
+  if (!s->found || !s->power) return;
+  if (!s->input) {
+    if (on && q->ndown++ == 0 && s->retrig) restart(q);
+    if (!on && q->ndown > 0) q->ndown--;
+    return;
+  }
   if (on) {
     if (q->ndown == 0) {
       if (s->hold == 1) q->nkeys = 0;                    /* statement 13: a key from none empties what Hold kept */
