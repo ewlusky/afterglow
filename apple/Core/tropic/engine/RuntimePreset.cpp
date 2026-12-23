@@ -5801,14 +5801,17 @@ void PresetProcessor::processBlock (
             if (++globalRouteCache->change == 0)
                 ++globalRouteCache->change;
         };
+        // the keys a mono sound could go back to forget what an all-off, a reset or an overflow (whose key-ups may be
+        // lost) takes away
         if (event.type == MidiEvent::Type::AllNotesOff || event.type == MidiEvent::Type::AllSoundOff
-            || event.type == MidiEvent::Type::Reset)
+            || event.type == MidiEvent::Type::Reset || event.type == MidiEvent::Type::MidiOverflow)
         {
             std::size_t kept = 0;
             for (std::size_t k = 0; k < heldKeyCount; ++k)
-                if (event.type != MidiEvent::Type::Reset
-                    && (event.performanceSerial != 0 ? heldKeys[k].serial != event.performanceSerial
-                                                     : heldKeys[k].channel != event.channel))
+                if (event.type == MidiEvent::Type::MidiOverflow ? heldKeys[k].local != event.local
+                    : event.type != MidiEvent::Type::Reset
+                      && (event.performanceSerial != 0 ? heldKeys[k].serial != event.performanceSerial
+                                                       : heldKeys[k].channel != event.channel))
                     heldKeys[kept++] = heldKeys[k];
             heldKeyCount = kept;
         }
