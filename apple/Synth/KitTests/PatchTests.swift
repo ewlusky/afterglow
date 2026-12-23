@@ -94,6 +94,10 @@ final class PatchTests: XCTestCase {
       [{"place":2,"from":"key","to":"voice.pan","depth":10}, {"place":2,"from":"dice","to":"voice.pan","depth":20},
        {"from":"strike","to":"voice.pan","depth":30}, {"place":99,"from":"lift","by":null,"to":"filter1.drive","depth":99}]
       """#), ["1 dice by - to voice.pan 20.0", "2 key by - to voice.pan 10.0", "3 strike by - to voice.pan 30.0", "4 lift by - to filter1.drive 36.0"])
+    // places as far out as a number goes
+    for far in ["-9223372036854775808", "9223372036854775807", "0", "-1", "33", "1e300", "2.5"] {
+      XCTAssertEqual(try routes(#"[{"place":\#(far),"from":"press","to":"voice.pan","depth":1}]"#), ["1 press by - to voice.pan 1.0"], far)
+    }
     // spoiled: the rest of the patch is read all the same
     for bad in ["null", "7", #""all""#, "{}", "[]", "[7, null, []]", #"[{"from":7,"to":"voice.pan","depth":1}]"#,
                 #"[{"from":"press","by":7,"to":"voice.pan","depth":1}]"#, #"[{"from":"press","to":"voice.pan"}]"#, #"[{"from":"press","to":"voice.pan","depth":"far"}]"#] {

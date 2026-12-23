@@ -55,7 +55,7 @@ public struct SynthPatch: Equatable {
       guard let from = r.from.flatMap(SynthSource.named), let to = r.to.flatMap(SynthTarget.named), let depth = r.depth,
             r.by == nil || SynthSource.named(r.by!) != nil else { continue }
       // (a place that is not said, taken or not there: the first free one)
-      let said = r.place.map { $0 - 1 }.flatMap { routes.indices.contains($0) && routes[$0] == nil ? $0 : nil }
+      let said = r.place.flatMap { (1...routes.count).contains($0) && routes[$0 - 1] == nil ? $0 - 1 : nil }
       guard let place = said ?? routes.firstIndex(of: nil) else { break }
       routes[place] = SynthRoute(from, bothWays: r.fromSides == 2, by: r.by.flatMap(SynthSource.named), byBothWays: r.bySides == 2,
                                  to: to, depth: depth).fitted
