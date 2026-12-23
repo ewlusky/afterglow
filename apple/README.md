@@ -183,7 +183,8 @@ the same MPE sent by hand, to the last bit. How it feels takes a person's hands.
 The web apps read a zip of sounds in the browser (`ipad/core/zip.js`, `packs.js`, `flac.js`, `library.js`). The native
 apps read the same zips to the same answers, in C (`include/glow_packs.h`):
 
-- `glow_zip.c`: a zip read where it lies (ZIP64, stored and deflated entries, a name found whatever its case).
+- `glow_zip.c`: a zip read where it lies, in memory or by a function of the host's (ZIP64, stored and deflated entries, a
+  name found whatever its case).
 - `glow_audio.c`: FLAC, WAV and AIFF decoded, and the loudness measure that levels a sound against the built-in ones.
 - `glow_packs.c`: what a zip holds (a NOISE pack by its manifest, kits listed in a `renders.json`, loose SFZ
   instruments), a plan for what fits the memory a sound may take (stereo to mono, then fewer layers, then long notes
@@ -192,8 +193,12 @@ apps read the same zips to the same answers, in C (`include/glow_packs.h`):
 
 It is a port of the pages' code, number for number: zone numbers are kept as JavaScript keeps them and every pattern
 the page matches is matched the same way, so a pack is the same instrument on the page and in the app. The one known
-difference: names are compared without case for ASCII letters only. A sound file C does not decode here (Ogg, MP3) is
-asked of the host through a hook (`glow_decoder`): the app will hand it to Apple's decoders.
+difference: names are compared without case for ASCII letters only. A zip made by `tools/openpacks` says in its
+`glowsets.txt` where each sample set lies by its id, so packs share sets; an engine with a sampler of its own takes a set
+whole and untouched (`glow_samples_open`, `glow_samples_decode`: every zone, 16 bits, each sample at its own rate), and
+its wavetables the same way (`glowtables.txt`, `glow_table_open`: waves of 2048 samples).
+A sound file C does not decode here (Ogg, MP3) is asked of the host through a hook (`glow_decoder`): the app will hand it
+to Apple's decoders.
 
 In the apps the library is a folder of zips and nothing else (`Kit/GlowLibrary.swift`): the app's Documents folder,
 which the Files app shows as AFTERGLOW's and a computer can fill over a cable. A zip can also be picked in the app or
@@ -288,11 +293,14 @@ What iOS does to an app that makes sound, and what the app does about it (`Kit/G
   start again is made again.
 - **Memory:** when iOS says it is short, every one of a person's sounds that no track plays leaves its slot at once and
   the room is halved (not under 256 MB). A sound that left is decoded again when it is next asked for.
-- **A zip is a person's file.** The Files app, a cable or another app may cut it short or write over it at any time,
-  and a page mapped from beyond a file's new end ends an app. So what is mapped is the app's own copy in its Caches (a
-  clone: on an iPhone's disk it takes no room while the two are the same), whose name is removed as soon as it is
-  mapped. A zip from somewhere else is read the way iOS asks (`NSFileCoordinator`), so one in iCloud is fetched first.
-- **Ended in the middle:** half a copy of a zip (a hidden `.part` file in the folder) and a copy not yet mapped carry
+- **A zip is a person's file.** The Files app, a cable or another app may cut it short or write over it at any time. So
+  what is read is the app's own copy in its Caches (a clone: on an iPhone's disk it takes no room while the two are the
+  same), whose name is removed as soon as it is open. A zip from somewhere else is read the way iOS asks
+  (`NSFileCoordinator`), so one in iCloud is fetched first.
+- **A library may be larger than an app may map.** iOS gives an app only so much memory space, and all of a person's
+  packs together may pass it. So no zip is mapped: GlowCore asks for the pieces it wants (`glow_zip_open_read`) and the
+  app reads them from the open file; of each zip only its directory stays in memory.
+- **Ended in the middle:** half a copy of a zip (a hidden `.part` file in the folder) and a copy not yet opened carry
   the number of the run that made them, and the next run removes what is not its own.
 - **Core MIDI:** the 10 ms timer runs only while one of ROLI's instruments is there to be driven. What Core MIDI's
   thread was given for a source that has gone is kept (the newest 32) instead of freed after a guessed while.
