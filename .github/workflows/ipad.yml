@@ -4,6 +4,8 @@ on:
     paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
   pull_request:
     paths: ['ipad/**', 'app/ag_engine.*', 'app/ag_play.*', 'app/ag_bank.*', 'app/ag_fx*', 'app/ag_mods.h', 'app/ag_loops.h', 'app/ag_groove.h', 'app/ag_sounds.h', 'app/ag_wt.h', 'app/ag_pad.*', 'app/ag_grid*', 'pad/afterglow-grid.bin', '.github/workflows/ipad.yml']
+  # By hand (Actions, "iPad apps", Run workflow, on any branch): the same, and after it the page tests in WebKit.
+  workflow_dispatch:
 # A newer push overtakes the run before it, as in apple.yml: an overtaken run would still wait for its Mac, and GitHub
 # is short of them.
 concurrency:
@@ -54,10 +56,12 @@ jobs:
     # The page tests in WebKit, Safari's engine, on a Mac: the nearest thing to an iPad short of one. Fingers are made in
     # the page there the way an iPad sends them (ipad/test/browser.mjs).
     needs: build
-    # A push to a branch that has a pull request starts this workflow twice, once for the push and once for the pull
-    # request. GitHub is short of Macs (a job that waits too long for one is given up), so only one of the two asks
-    # for one: the pull request's. On main the push does.
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    # Only when it is asked for by hand (Run workflow). The apps are native now (apple/) and the owner needs no web
+    # versions of them (22 Dec 2026): the pages stay as what the native core is held against (the Node tests above)
+    # and as test builds, and how they sit in Safari is not worth a Mac at every pull request. GitHub is short of Macs
+    # (a job that waits too long for one is given up): on the evening of 22 Dec 2026 this job took 6 of the 24 it
+    # gave this repository in two hours, while builds of the native apps waited up to 47 minutes for theirs.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 40
     steps:

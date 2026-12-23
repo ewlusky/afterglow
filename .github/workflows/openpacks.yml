@@ -1,0 +1,23 @@
+name: open packs
+# The tool that makes a person's own packs into zips for the apps (tools/openpacks), on made-up packs, read back by the
+# pages' reader. Apart from the page tests (ipad.yml): those ask for a Mac, and this tool needs none.
+on:
+  push:
+    paths: ['tools/openpacks/**', 'ipad/core/**', '.github/workflows/openpacks.yml']
+  pull_request:
+    paths: ['tools/openpacks/**', 'ipad/core/**', '.github/workflows/openpacks.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  openpacks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (ffmpeg, numpy)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg python3-numpy
+      - name: Pack making test
+        run: /usr/bin/python3 tools/openpacks/test.py

@@ -16,10 +16,11 @@ extern "C" {
 #define BAND_SEQ_MEMS 8
 #define BAND_SEQ_KEYS 32        /* keys the page holds at once; one more is ignored */
 #define BAND_SEQ_NOTES 32       /* its notes sounding at once */
-#define BAND_SEQ_MODS 48        /* slots on the page's own controls (kept, not yet played) */
+#define BAND_SEQ_MODS 48        /* slots on the page's own controls */
 
 enum { SEQ_ARPEGGI, SEQ_STEP, SEQ_OFF };                                              /* SeqMode */
 enum { SQ_NEWEST, SQ_OLDEST, SQ_HIGHEST, SQ_LOWEST, SQ_HARDEST, SQ_SOFTEST };         /* ArpPriority */
+enum { SQ_FWD, SQ_FWDREV, SQ_RND, SQ_MANUAL };                                        /* ArpMode */
 enum { SC_CHROMATIC, SC_MAJOR, SC_HARMIN, SC_MELMIN, SC_AUG, SC_DIM, SC_WHOLEHALF, SC_BLUES6MAJ, SC_BLUES6MIN,
        SC_BLUESPENT, SC_PENTMINOR, SC_PENTMAJOR, SC_COUNT };                           /* ScaleNType */
 
@@ -28,7 +29,7 @@ typedef struct { double notes, hz; } band_rate;
 
 typedef struct {
   int found;                    /* 1 when the preset has the page */
-  int power, input, mode, retrig, hold, priority, range, record;
+  int power, input, mode, retrig, hold, priority, range, record, arpmode;
   band_rate rate;               /* ArpRate: one step */
   int length;                   /* ArpSequenceLength, 0..32 (0 stops the page) */
   double slew;                  /* ArpSequenceSlew, 0..1: the main lane's glide */
@@ -64,7 +65,7 @@ typedef struct {
   /* the keys the page holds, in the order they came */
   int nkeys, keys[BAND_SEQ_KEYS], chs[BAND_SEQ_KEYS], down[BAND_SEQ_KEYS]; double strikes[BAND_SEQ_KEYS];
   int ndown;                    /* fingers down */
-  int open, alt[BAND_SEQ_STEPS], last_note, last_raw, arp;
+  int open, alt[BAND_SEQ_STEPS], last_note, last_raw, arp, anote, again;   /* anote: the arpeggio's place, kept apart from arp (the lane's end count); again: the count was just set back by a key */
   /* its notes that sound, and a start waiting for the next span */
   int nnotes, nkey[BAND_SEQ_NOTES], nch[BAND_SEQ_NOTES]; double nend[BAND_SEQ_NOTES]; long nfrom[BAND_SEQ_NOTES];
   int pending; band_seq_event start;
@@ -82,6 +83,13 @@ void band_seq_key(band_seq *q, const band_seq_set *s, int key, int ch, double st
  * begin its next block there. Writes what happens at the span's start: the ends that fall within it first, then the
  * notes that start; at most max, *n gets how many. Returns the frames it moved (1 or more when most is). */
 int band_seq_step(band_seq *q, const band_seq_set *s, double bpm, int most, band_seq_event *out, int max, int *n);
+/* the page's controls as its slots move them (code reader's q8 statements 5 to 8), into out: base as written, slot[i]
+ * what source i gives (source times scaler) for the voice the page follows. A page control's X_ModN reads source N,
+ * not N - 1 as a voice's XModN does (the lab's q8 takes). Each moved control's place on its whole range, plus each of
+ * its slots' share times the slot, held to 0..1; a whole-number control rounded to the nearest; a rate in thirds of an
+ * octave of speed from 1 note to 1/32 note; slots that add up to nothing leave the control as written. Returns how many
+ * of the slots name a control it does not move (a switch of SeqMode, say) */
+int band_seq_moved(const band_seq_set *base, const float *slot, int nslots, band_seq_set *out);
 /* a lane's value at the end of the last span, 0..1: 0 the main lane (StepSeq), 1..3 the mod lanes (StepSeq1..3) */
 double band_seq_lane(const band_seq *q, int k);
 /* the scale's note for a raw note (statement 10), as the page plays it next; for tests */

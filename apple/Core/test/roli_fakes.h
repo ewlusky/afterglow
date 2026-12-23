@@ -88,6 +88,7 @@ typedef struct {
   int drained;                         /* how much of its battery is gone (it tells 20 of 31 less this) */
   int finger;                          /* a finger is on it (0x10 .. 0x15, the kind of ROLI's word of it; 0: none): that
                                           word comes first in every packet it sends but its list of blocks */
+  char serial[17];
   char bad[256];
   outq_t out;
 } fpad;
@@ -98,6 +99,7 @@ static void fp_init(fpad *p, const uint8_t *program, int n)
   static const int16_t C[][2] = { { 2, 1 }, { 0, 1 }, { 1, 1 }, { 3, 48 }, { 6, 74 }, { 7, 2 }, { 20, 4 }, { 22, 0 }, { 23, 0 }, { 5, 0 }, { 4, 0 } };
   memset(p, 0, sizeof *p);
   p->program = program; p->program_n = n; p->version = 5; p->index = 1;
+  strcpy(p->serial, "LPMTESTPAD000001");
   for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { p->cfg[C[i][0]] = C[i][1]; p->has[C[i][0]] = 1; }
 }
 static void fp_begin(const fpad *p, wb_t *w, uint32_t now) { dev_begin(w, now); if (p->finger) dev_touch(w, p->finger, 1, 1234, 3210, 200); }
@@ -141,7 +143,7 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
     else if (cmd == 1) {                            /* what are you? (a real one tells, asked on block 0) */
       p->topos++;
       wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, 1, 7); wput(&w, 0, 8);
-      for (const char *c = "LPMTESTPAD000001"; *c; c++) wput(&w, (uint32_t)*c, 7);
+      for (const char *c = p->serial; *c; c++) wput(&w, (uint32_t)*c, 7);
       wput(&w, (uint32_t)p->index, 7); wput(&w, (uint32_t)(20 - p->drained), 5); wput(&w, 0, 1); dev_end(&p->out, p->index, &w);
     }
     else fp_bad(p, cmd == 5 ? "its program saved as its default" : "a command it must never get");
@@ -353,18 +355,31 @@ static void fk_mode_button(fkeys *k)
 }
 /* ---- blocks snapped together on one cable ---------------------------------------------------------------------------- */
 /* A message with block 0's number, or the first block's own, is for the block on the cable; the others get theirs by
-   their number, and answer through it with their number. What is there is told when asked for, and when it changes. */
-typedef struct { fpad *pad; fkeys *keys; int keys_first, no_topology, seaboard, asked, wrong; outq_t out; } fchain;
+   their number, and answer through it with their number. What is there is told when asked for, and when it changes.
+   A second Lightpad may be snapped on (pad2). Where a Lightpad is by the keyboard is told as ROLI's blocks tell it
+   (pad_side, pad2_side: -1 its right edge on the keyboard's left one, 1 its left edge on the keyboard's right one; a
+   connector is counted clockwise from a block's top left corner); 0: a link that says nothing a host can read. */
+typedef struct { fpad *pad; fkeys *keys; int keys_first, no_topology, seaboard, asked, wrong; fpad *pad2; int pad_side, pad2_side; outq_t out; } fchain;
+static void fc_link(wb_t *w, const fpad *p, const fkeys *k, int side)
+{
+  if (!side || !k) { wput(w, 0x123456u, 24); return; }
+  if (side < 0) { wput(w, (uint32_t)p->index, 7); wput(w, 2, 5); wput(w, (uint32_t)k->index, 7); wput(w, 0, 5); }
+  else { wput(w, (uint32_t)k->index, 7); wput(w, 6, 5); wput(w, (uint32_t)p->index, 7); wput(w, 7, 5); }
+}
 static void fc_topology(fchain *c, uint32_t now)
 {
-  const int np = c->pad != 0, nk = c->keys != 0, ns = c->seaboard != 0, nd = np + nk + ns;
+  const int np = c->pad != 0, nk = c->keys != 0, ns = c->seaboard != 0, n2 = c->pad2 != 0, nd = np + nk + ns + n2;
   wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, (uint32_t)nd, 7); wput(&w, (uint32_t)(nd ? nd - 1 : 0), 8);
   for (int i = 0; i < 2; i++) {
     if (nk && i == !c->keys_first) fk_device(&w, c->keys->serial, c->keys->index, 31 - c->keys->drained, !c->keys->drained);
-    if (np && i == c->keys_first) fk_device(&w, "LPMTESTPAD000001", c->pad->index, 20 - c->pad->drained, 0);
+    if (np && i == c->keys_first) fk_device(&w, c->pad->serial, c->pad->index, 20 - c->pad->drained, 0);
   }
+  if (n2) fk_device(&w, c->pad2->serial, c->pad2->index, 25, 0);
   if (ns) fk_device(&w, "SBBTESTSEAB00001", 9, 12, 0);
-  for (int i = 1; i < nd; i++) wput(&w, 0x123456u, 24);
+  int links = nd ? nd - 1 : 0;
+  if (np && nk && links) { fc_link(&w, c->pad, c->keys, c->pad_side); links--; }
+  if (n2 && links) { fc_link(&w, c->pad2, c->keys, c->pad2_side); links--; }
+  for (; links > 0; links--) wput(&w, 0x123456u, 24);
   dev_end(&c->out, c->keys && (c->keys_first || !c->pad) ? c->keys->index : c->pad ? c->pad->index : 9, &w);
 }
 static void fc_receive(fchain *c, const uint8_t *d, int n, uint32_t now)
@@ -374,6 +389,7 @@ static void fc_receive(fchain *c, const uint8_t *d, int n, uint32_t now)
   if (type == 0x01 && cmd == 1) { c->asked++; if (!c->no_topology) fc_topology(c, now); return; }
   const int first_keys = c->keys && (c->keys_first || !c->pad);
   if (c->pad && (to == c->pad->index || (to == 0 && !first_keys))) fp_receive(c->pad, d, n, now);
+  else if (c->pad2 && to == c->pad2->index) fp_receive(c->pad2, d, n, now);
   else if (c->keys && (to == c->keys->index || (to == 0 && first_keys))) {
     uint8_t m[512]; memcpy(m, d, (size_t)n); m[5] = (uint8_t)c->keys->index;
     fk_receive(c->keys, m, n, now);

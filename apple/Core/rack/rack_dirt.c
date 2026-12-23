@@ -123,25 +123,29 @@ const rk_fx rk_fx_drive = { "Drive", "VAudioShaperS", drive_ctl, V_N, drive_star
  * drops its whole part and a new value is taken (a new one every frame from 44.1 kHz up). pow2 is the original's own
  * cubic for 2^x (below). */
 #ifndef CRUSH_EARLY
-#define CRUSH_EARLY 1   /* the counter starts this many frames before the song (the reader: 44101 frames before the take) */
+#define CRUSH_EARLY 0   /* frames before the song that the counter starts (the reader: 44101 before the lab's takes, which
+                           stood at the song's beat 1 and a frame: the song had started with the effect) */
 #endif
 enum { B_WET, B_DRIVE, B_FREQ, B_BITS, B_CROSS, B_N = B_CROSS + 5 };
 static const rk_ctl bitcrusher_ctl[B_N] = { WET, { "Drive", RK_DB, RT_LIN, 0, 50, 0, NULL }, { "Freq", RK_HZ, RT_LOG, 1, 100000, 100000, NULL }, { "Bits", RK_NUM, RT_LIN, 1, 16, 16, NULL }, CROSS };
 typedef struct { dpath x; rk_ramp g; float g_to, cnt, inc; double N, held[2]; int placed; } crush_st;
 RK_FITS(crush_st);
 /* 2^x as the original works it out: 2^n (1 + 0.69606566 r + 0.22449434 r^2 + 0.079440236 r^3), n the whole part
- * (judged: worked in doubles 800 Hz and 12 kHz hold -42 dB, this way -70; 5.308 kHz stays at -54, one last bit off) */
+ * (judged: worked in doubles 800 Hz and 12 kHz hold -42 dB, this way -70; 5.308 kHz also needs 1 / 88200 rounded down
+ * before the product, statement 11: -54 -> -70.6 in the reader's model) */
 static double crush_pow2(double x) {   /* in 32-bit numbers, each step rounding down, in Horner's order */
   float xf = rk_down32(x), n = floorf(xf), r = rk_down32((double)xf - n), t;
   t = rk_down32((double)0.079440236f * r); t = rk_down32((double)0.22449434f + t); t = rk_down32((double)t * r);
   t = rk_down32((double)0.69606566f + t); t = rk_down32((double)t * r); t = rk_down32(1.0 + t);
   return ldexp(t, (int)n);
 }
+double rk_pow2_32(double x) { return crush_pow2(x); }
 static void crush_set(rk_place *p) {
   crush_st *s = RK_ST_OF(crush_st, p); double hz = rk_clamp(p->v[B_FREQ], 1, 100000), st;
   s->g_to = (float)rk_lin(rk_clamp(p->v[B_DRIVE], 0, 60));
   s->N = crush_pow2(rk_clamp(p->v[B_BITS], 1, 16));
-  st = rk_down32(2 * crush_pow2(rk_down32(log2(hz))) / p->rate); s->inc = st >= 1 ? 1.0f : (float)st;
+  st = rk_down32((double)rk_down32(1.0 / p->rate) * 2 * crush_pow2(rk_down32(log2(hz))));   /* 1 / rate rounded down first */
+  s->inc = st >= 1 ? 1.0f : (float)st;
   dpath_set(&s->x, p->v + B_CROSS, p->rate, 1, 100000, 2);
 }
 static void crush_start(rk_place *p) { crush_st *s = RK_ST_OF(crush_st, p); crush_set(p); s->g.now = s->g_to; dpath_start(&s->x); s->placed = 0; }
@@ -184,22 +188,23 @@ const rk_fx rk_fx_bitcrusher = { "BitCrusher", "VBitCrusherS", bitcrusher_ctl, B
  *     folded at a quarter, s = 2.32 q, 0.65 (s - s^3)) and a hiss of 4 e r, e following |left| + |right| of z
  *     (2^-5.4 s up, 2^-4.2 s down, to 1 %), r a draw of the original's random counter, 0..1, two a frame (left first)
  *     from the song's start.
- * The triangle's turn counts from 0 at the song's start (a frame before it, as BitCrusher's counter) in 32-bit numbers
- * that round down, the place before each step being the one heard; its step glides from 0.0001 over the song's first
- * 64 frames (the corners are rounded by the step it glides to), and over 64 frames whenever Frequency moves. Measured
- * on two saws: the original's turn also falls behind such a count by about 1.25e-7 a step (0.011 turns a second, at
- * 5 and at 10 kHz), which we take off too (base saw -43.5 -> -74 dB); why is not known. */
+ * The triangle's turn counts from 0 at the song's start (as BitCrusher's counter) in 32-bit numbers
+ * that round down, the place before each step being the one heard (the corners are rounded by the step it goes to).
+ * Its step starts at 0.0001 and every 64 frames takes a 64th of what is left to its value and adds that in each frame,
+ * all in 32 bits rounding down (rack-q1, statement 12): so it stops a little short for good (1.28e-7 of a turn a frame
+ * at 5 kHz, which our saws had measured as a loss of 1.25e-7; base saw -74 -> -88 dB in the reader's model). The
+ * sound is in the inner unit while it is stepped (statement 13: Bits 8 -48 -> -93 dB there). */
 enum { K_WET, K_FREQ, K_AA, K_BITS, K_N };
 static const rk_ctl dirtydac_ctl[K_N] = { WET, { "Frequency", RK_HZ, RT_LOG, 1000, 10000, 10000, NULL }, PCT("AntiAlias", 0), { "Bits", RK_NUM, RT_LIN, 6, 16, 16, NULL } };
 #define DAC_GLIDE 64
-#ifndef DAC_LOSS
-#define DAC_LOSS 1.25e-7   /* measured: the turn falls behind ours 0.0106 turns a second at 5 kHz, 0.0116 at 10 (two saws) */
+#ifndef DAC_UNIT
+#define DAC_UNIT 0.98387
 #endif
 #ifndef DAC_EARLY
-#define DAC_EARLY 1   /* they start this many frames before the song (as BitCrusher's counter) */
+#define DAC_EARLY 0   /* frames before the song that they start (as BitCrusher's counter) */
 #endif
 typedef struct {
-  rk_bq lp, hp; rk_bqz zl[2][2], zh[2][3]; double N, e, kup, kdown, lost; float p, step, step_to, from; int g, placed; uint32_t x;
+  rk_bq lp, hp; rk_bqz zl[2][2], zh[2][3]; double N, e, kup, kdown; float p, step, step_to, dinc; int g, placed; uint32_t x;
 } dac_st;
 RK_FITS(dac_st);
 static inline double dac_draw(uint32_t *x) { double d = (double)(*x >> 9) / 4194304.0 - 1.0; *x = *x * 196314163u + 907633515u; return d; }
@@ -209,25 +214,23 @@ static void dac_set(rk_place *p) {
   rk_bq_set(&s->lp, BQ_LP, hz * (1.5 - aa), 0.707, 0, p->rate);
   rk_bq_set(&s->hp, BQ_HP, 0.7 * hz, 0.707, 0, p->rate);
   s->kup = pow(0.01, 1.0 / (p->rate * pow(2.0, -5.4))); s->kdown = pow(0.01, 1.0 / (p->rate * pow(2.0, -4.2)));
-  { float to = rk_down32(hz / p->rate);
-    if (s->placed && to != s->step_to) { s->from = s->step; s->g = 0; }
-    s->step_to = to; }
+  s->step_to = rk_down32(hz / p->rate);
 }
 static void dac_start(rk_place *p) { dac_st *s = RK_ST_OF(dac_st, p); s->placed = 0; dac_set(p); }
 /* one frame of the triangle's turn (the place before the step is the one heard) and of its step's glide */
 static inline double dac_turn(dac_st *s) {
-  double p = s->p - s->lost;
-  if (p < 0) p += 1;
-  s->lost += DAC_LOSS; if (s->lost >= 1) s->lost -= 1;
-  if (s->g < DAC_GLIDE) s->step = rk_down32(s->from + (double)(s->step_to - s->from) * s->g++ / DAC_GLIDE); else s->step = s->step_to;
+  double p = s->p;
+  if (s->g == 0) s->dinc = rk_down32((double)s->step_to - s->step) / DAC_GLIDE;
+  if (++s->g >= DAC_GLIDE) s->g = 0;
   s->p = rk_down32((double)s->p + s->step); if (s->p > 1.0f) s->p -= 1.0f;
+  s->step = rk_down32((double)s->step + s->dinc);                     /* the step moves after it is used */
   return p;
 }
 static void dac_run(rk_place *p, float *l, float *r, int n) {
   dac_st *s = RK_ST_OF(dac_st, p); float *io[2] = { l, r };
   if (p->jumped || !s->placed) {   /* the triangle and the draws count from the song's start */
     double t = p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0; long to = (t > 0 ? lround(t * p->rate) : 0) + DAC_EARLY;
-    s->p = 0; s->lost = 0; s->step = s->from = 0.0001f; s->g = 0; s->x = 4277009102u;
+    s->p = 0; s->step = 0.0001f; s->g = 0; s->x = 4277009102u;
     if (to > (1L << 24)) to = 1L << 24;
     for (long i = 0; i < to; i++) { dac_turn(s); dac_draw(&s->x); dac_draw(&s->x); }
     s->placed = 1;
@@ -238,7 +241,7 @@ static void dac_run(rk_place *p, float *l, float *r, int n) {
     hi = c - 1 + a > 0 ? c - 1 + a : 0; lo = -c - 1 + a > 0 ? -c - 1 + a : 0;
     tri = c - hi * hi / a + lo * lo / a;
     for (int k = 0; k < 2; k++) {
-      double y = rk_bq_run(&s->lp, &s->zl[k][1], rk_bq_run(&s->lp, &s->zl[k][0], io[k][i])), h = y;
+      double y = rk_bq_run(&s->lp, &s->zl[k][1], rk_bq_run(&s->lp, &s->zl[k][0], DAC_UNIT * io[k][i])), h = y;
       for (int q = 0; q < 3; q++) h = rk_bq_run(&s->hp, &s->zh[k][q], h);
       z[k] = y + 4.0 * tri * h;
     }
@@ -248,7 +251,7 @@ static void dac_run(rk_place *p, float *l, float *r, int n) {
       q -= nearbyint(q);
       if (q > 0.25) q = 0.5 - q; else if (q < -0.25) q = -0.5 - q;
       sm = 2.32 * q; sm = 0.65 * (sm - sm * sm * sm);
-      io[k][i] = (float)(z[k] * (1.0 - 1.0 / s->N) + (sm + 4.0 * s->e * rr) / s->N);
+      io[k][i] = (float)((z[k] * (1.0 - 1.0 / s->N) + (sm + 4.0 * s->e * rr) / s->N) / DAC_UNIT);
     }
   }
 }
@@ -286,58 +289,103 @@ const rk_fx rk_fx_enhancer = { "Enhancer", "VEnhancer", enhancer_ctl, E_N, enh_s
 
 /* ================================================================= Filter Mod ================================ */
 /* A two-pole filter of several kinds (manual: 12 dB an octave, state-variable, self-ringing at high Res), a drive
- * before and one behind, its pitch pushed by a follower of the input and by the input itself. */
+ * before and one behind, its pitch pushed by a follower of the input and by the input itself. As the code reader
+ * read it (trio-lab rack-q5, statements 1 to 5; its model nulls at -58 dB or better on all 24 takes): one section of
+ * Amber Formants (a Chamberlin filter that saturates in both sums and Diode-damps), its cutoff from the original's
+ * pow2, a low cut of 10 Hz last; and the follower a small circuit: two diodes charge a capacitor, a smoothing behind
+ * it, the cutoff following the log2 of that, so that quiet sound pushes the cutoff far down. */
 enum { F_WET, F_DRIVE, F_MODE, F_PITCH, F_RES, F_OUT, F_IN, F_EXT, F_ATTACK, F_RELEASE, F_ENV, F_FM, F_N };
 static const rk_ctl filtermod_ctl[F_N] = { WET, { "Drive", RK_DB, RT_LIN, -12, 24, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 4, 0, "Low\0Band\0Peak\0Notch\0High\0" }, { "Pitch", RK_ST, RT_LIN, -48, 72, 12, NULL },
   { "Res", RK_NUM, RT_LIN, 0, 1, 0, NULL }, { "OutDrive", RK_DB, RT_LIN, 0, 24, 0, NULL }, ONOFF("In", 1), ONOFF("ExtSidechain", 0),
   { "Attack", RK_MS, RT_LOG, 1, 1000, 10, NULL }, { "Release", RK_MS, RT_LOG, 1, 2000, 100, NULL }, PCT("EnvDepth", 0), PCT("FMDepth", 0) };
-typedef struct { double lo, band; } fmod_cf;
-typedef struct { fmod_cf f[2]; rk_p1 dc[2]; rk_env env; double drive, out, pitch, q, F, envd, fm, rate; int mode, on, still; } fmod_st;
+#define FM_UNIT 0.98387
+#ifndef FM_ROOT
+#define FM_ROOT rk_qroot
+#endif
+typedef struct { double low, band; } fmod_cf;
+typedef struct {
+  fmod_cf f[2]; double dc[2], x1[2], i[2], V, sm;
+  double drive, out, oct, q0, E, fm, R, smk, hk, dck; int mode, on;
+} fmod_st;
 RK_FITS(fmod_st);
-/* Measured (cross-spectra of saw takes at five Pitches and five Res, fitted as poles: -57 to -70 dB): a Chamberlin
- * state-variable filter (H. Chamberlin, "Musical Applications of Microprocessors", 1985) at the effect's rate, its
- * low-pass one frame late, tuned so that the low-pass is a quarter turn behind at the cutoff (the analog filter's
- * own mark), its damping q = 1.988 - 1.965 sqrt(Res); the cutoff sits a little sharp high up (table). */
-static const double fmod_sharp[5][2] = { { -24, -0.0008 }, { 0, -0.0008 }, { 12, 0.0019 }, { 24, 0.0079 }, { 48, 0.0389 } };
-static double fmod_F(double st, double q, double rate) {
-  double hz = RK_C4 * rk_st(st), m, w, c, F;
-  int i = 0;
-  if (st <= fmod_sharp[0][0]) m = fmod_sharp[0][1];
-  else {
-    while (i < 3 && st > fmod_sharp[i + 1][0]) i++;
-    m = fmod_sharp[i][1] + (st - fmod_sharp[i][0]) * (fmod_sharp[i + 1][1] - fmod_sharp[i][1]) / (fmod_sharp[i + 1][0] - fmod_sharp[i][0]);
-  }
-  w = 2.0 * RK_PI * hz / rate; if (w > 2.6) w = 2.6;
-  c = 1 - cos(w);
-  F = (1 + m) * 0.5 * (sqrt(q * q * c * c + 8 * c) - q * c);   /* F^2 + F q c - 2 c = 0: a quarter turn at the cutoff */
-  return F > 0.8 ? 0.8 : F;
+/* the saturation in the section's sums */
+static inline double fm_S(double u) { double u3; if (u > 20.0 / 3) u = 20.0 / 3; else if (u < -20.0 / 3) u = -20.0 / 3; u3 = u * u * u; return u - 0.0225 * u3 + 0.0016875 * fabs(u) * u3; }
+/* the original's quick square root: exact at 0.5 and 2, 0.27 % low at 1 and 4 */
+float rk_qroot(float x) {
+  union { float f; uint32_t u; } a; float r;
+  if (x <= 0) return 0;
+  a.f = x; a.u = 0x5f3504f3u - (a.u >> 1); r = a.f;
+  r = r * (1.5f - 0.5f * x * r * r);
+  return x * r;
+}
+/* the original's quick log2: n - 2.1495896 + 3.0337445 m - 1.0388360 m^2 + 0.1546811 m^3 for 2^n m, m in 1..2 */
+static double fm_lg(double v) {
+  int n; double m = frexp(v, &n) * 2; n--;
+  return n - 2.1495896 + m * (3.0337445 + m * (-1.0388360 + m * 0.1546811));
 }
 static void fmod_set(rk_place *p) {
-  fmod_st *s = RK_ST_OF(fmod_st, p); const float *v = p->v;
-  s->drive = rk_lin(v[F_DRIVE]); s->out = rk_lin(rk_clamp(v[F_OUT], 0, 24)); s->pitch = v[F_PITCH]; s->mode = (int)(v[F_MODE] + 0.5f); s->on = v[F_IN] > 0.5f;
-  s->q = 1.988 - 1.965 * sqrt(rk_clamp(v[F_RES], 0, 1));
-  s->envd = 48.0 * rk_clamp(v[F_ENV] / 100.0, -1, 1);     /* LAW: semitones the follower pushes at full level */
-  s->fm = 48.0 * rk_clamp(v[F_FM] / 100.0, -1, 1);        /* LAW: semitones the input pushes at full level */
-  s->still = s->envd == 0 && s->fm == 0; s->rate = p->rate;
-  s->F = fmod_F(s->pitch, s->q, p->rate);
-  rk_env_set(&s->env, v[F_ATTACK], v[F_RELEASE], p->rate);
-  for (int c = 0; c < 2; c++) rk_p1_set(&s->dc[c], 10.0, p->rate);
+  fmod_st *s = RK_ST_OF(fmod_st, p); const float *v = p->v; double fmd = rk_clamp(v[F_FM] / 100.0, 0, 1);
+  s->drive = rk_lin(v[F_DRIVE]) / 0.3; s->out = 0.3 * rk_lin(rk_clamp(v[F_OUT], 0, 24)) / FM_UNIT;
+  s->oct = v[F_PITCH] / 12.0; s->mode = (int)(v[F_MODE] + 0.5f); s->on = v[F_IN] > 0.5f;
+  s->q0 = 2 - 2 * (double)FM_ROOT((float)rk_clamp(v[F_RES], 0, 1));
+  s->E = 10 * rk_clamp(v[F_ENV] / 100.0, 0, 1); s->fm = 5 * fmd * fmd;
+  s->R = 1.8e6 * rk_clamp(v[F_RELEASE], 1, 2000) / 1000.0;
+  s->smk = 1 - exp(-1.0 / (3.854 * rk_clamp(v[F_ATTACK], 1, 1000) / 1000.0 * p->rate));
+  s->hk = 1 - exp(-2 * RK_PI * 2.4 / p->rate); s->dck = 1 - exp(-2 * RK_PI * 10.0 / p->rate);
 }
-static void fmod_start(rk_place *p) { fmod_set(p); }
-static void fmod_run(rk_place *p, float *l, float *r, int n) {
-  fmod_st *s = RK_ST_OF(fmod_st, p); float *io[2] = { l, r };
-  if (!s->on) return;
-  for (int i = 0; i < n; i++) {
-    double e = rk_env_run(&s->env, 0.5 * (fabs(l[i]) + fabs(r[i])));       /* "a full-wave rectified envelope follower" (manual) */
+static void fmod_start(rk_place *p) {
+  fmod_st *s = RK_ST_OF(fmod_st, p); rk_diode_tables(); memset(s, 0, sizeof *s); fmod_set(p);
+}
+/* the follower's two diodes and their shared 820 ohm: 820 (i1 + i2) + 0.0475 ln(i + 5.9e-9) + 0.90004486 = u - V,
+ * no current below 0; from the last frame's currents, at most three Newton steps (the original's own solve) */
+static void fm_diodes(double *i, const double *u, double V) {
+  const double Is = 5.9e-9, Rs = 820, Vt = 0.0475, K = 0.90004486;
+  int on[2] = { u[0] > V, u[1] > V };
+  if (!on[0] && !on[1]) { i[0] = i[1] = 0; return; }
+  for (int c = 0; c < 2; c++) if (on[c] && i[c] <= 0) i[c] = 1e-9;
+  for (int it = 0; it < 3; it++) {
+    double F[2], J00, J01, J10, J11, det, d0 = 0, d1 = 0, moved = 0;
+    for (int c = 0; c < 2; c++) F[c] = on[c] ? Rs * (i[0] + i[1]) + Vt * log(i[c] + Is) + K - (u[c] - V) : 0;
+    if (on[0] && on[1]) {
+      J00 = Rs + Vt / (i[0] + Is); J01 = Rs; J10 = Rs; J11 = Rs + Vt / (i[1] + Is); det = J00 * J11 - J01 * J10;
+      d0 = (F[0] * J11 - F[1] * J01) / det; d1 = (J00 * F[1] - J10 * F[0]) / det;
+    } else if (on[0]) d0 = F[0] / (Rs + Vt / (i[0] + Is));
+    else d1 = F[1] / (Rs + Vt / (i[1] + Is));
+    i[0] -= d0; i[1] -= d1;
     for (int c = 0; c < 2; c++) {
-      fmod_cf *f = &s->f[c]; double x = io[c][i], F = s->F, notch, hi, y;
-      if (!s->still) F = fmod_F(s->pitch + s->envd * e + s->fm * x, s->q, s->rate);
-      x = rk_p1_hp(&s->dc[c], x);
-      if (s->drive != 1.0) x = tanh(s->drive * x);                          /* LAW: the drive's curve; at 0 dB the take shows none */
-      notch = x - s->q * f->band; f->lo += F * f->band; hi = notch - f->lo; f->band += F * hi;
-      y = s->mode == 0 ? f->lo : s->mode == 1 ? f->band : s->mode == 2 ? f->lo - hi : s->mode == 3 ? notch : hi;
-      if (s->out != 1.0) y = tanh(s->out * y);
-      io[c][i] = (float)y;
+      if (i[c] < 0) i[c] = 0;
+      if (on[c]) { double m = fabs(c ? d1 : d0) / (i[c] > 1e-30 ? i[c] : 1e-30); if (m > moved) moved = m; }
+    }
+    if (moved < 0.001) break;
+  }
+  for (int c = 0; c < 2; c++) if (!on[c]) i[c] = 0;
+}
+static void fmod_run(rk_place *p, float *l, float *r, int n) {
+  fmod_st *s = RK_ST_OF(fmod_st, p); float *io[2] = { l, r }; double dt = 1.0 / p->rate;
+  if (!s->on) return;
+  for (int k = 0; k < n; k++) {
+    double x[2] = { FM_UNIT * l[k], FM_UNIT * r[k] }, env = 0, oct, f, rr, w0, c, w, q;
+    if (s->E > 0) {   /* the follower */
+      double u[2];
+      for (int ch = 0; ch < 2; ch++) { double d = x[ch] - s->x1[ch]; s->x1[ch] += s->hk * d; u[ch] = fm_S(fabs(2 * s->E * d)); }
+      fm_diodes(s->i, u, s->V);
+      s->V += (s->i[0] + s->i[1] - s->V / s->R - s->V / 3.3e6) / 0.47e-6 * dt;
+      s->sm += s->smk * (s->V - s->sm);
+      env = s->E * (fm_lg(1 + s->sm) - 1);
+    } else env = 0;
+    oct = rk_clamp(s->oct + env, -10, 10);
+    f = 261.6256 * rk_pow2(oct);
+    rr = rk_clamp(f * dt * (1 + s->fm * x[0]), 0, 0.48);
+    w0 = 2 * sin(RK_PI * rr); c = s->q0 * w0 * w0 / 6; w = w0 - c; q = s->q0 - c;
+    for (int ch = 0; ch < 2; ch++) {
+      fmod_cf *z = &s->f[ch]; double v = x[ch] * s->drive, high, y, o;
+      z->low += w * fm_S(z->band);
+      high = v - z->low - q * z->band - (z->band - rk_diode(z->band));
+      z->band += w * fm_S(high);
+      y = s->mode == 0 ? z->low : s->mode == 1 ? z->band : s->mode == 2 ? z->low - high : s->mode == 3 ? z->low + high : high;
+      o = s->out * fm_S(y);
+      y = o - s->dc[ch]; s->dc[ch] += s->dck * y;                           /* the 10 Hz low cut, last */
+      io[ch][k] = (float)y;
     }
   }
 }

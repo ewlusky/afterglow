@@ -34,7 +34,8 @@ export function noteNum(v) {                      // 60, c4, c#4, db4 (sfz: c4 =
   return NOTE[m[1].toLowerCase()] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12 * (Number(m[3]) + 1);
 }
 // -> regions [{ sample (the entry's path), lokey, hikey, root, lovel, hivel, volume (dB), tune (cents), offset, end,
-//    ls, le (the loop, frames: le past its last frame; null = none), release }]
+//    ls, le (the loop, frames: le past its last frame; null = none), release, seq (its place in a round of samples that
+//    take turns: 1 for a zone that plays every time) }]
 export function parseSfz(text, dir) {
   const out = [];
   let global = {}, master = {}, group = {}, region = null, defPath = '', section = '';
@@ -65,9 +66,13 @@ export function parseSfz(text, dir) {
     const looped = ls != null && le != null && mode !== 'no_loop' && mode !== 'one_shot' && Number(le) > Number(ls);
     return { sample: normPath(dir + defPath + r.sample), lokey, hikey, root, lovel: Number(r.lovel ?? 0), hivel: Number(r.hivel ?? 127),
       volume: Number(r.volume || 0), tune: Number(r.tune || 0), offset: Number(r.offset || 0), end: r.end != null ? Number(r.end) : null,
-      ls: looped ? Number(ls) : null, le: looped ? Number(le) + 1 : null, release: r.ampeg_release != null ? Number(r.ampeg_release) : null };
+      ls: looped ? Number(ls) : null, le: looped ? Number(le) + 1 : null, release: r.ampeg_release != null ? Number(r.ampeg_release) : null,
+      seq: Number(r.seq_position || 1) };
   });
 }
+
+// the zones a slot plays: their samples are here, and of samples that take turns the first (all would sound at once)
+const playedZones = (regions, has) => regions.filter((r) => !(r.seq > 1) && has(r.sample));
 
 // ---------------------------------------------------------------- what a sound is called and how it is played --
 const FIRST_TAG = { bass: CAT.BASS, pad: CAT.PAD, strings: CAT.PAD, string: CAT.PAD, orchestral: CAT.PAD, vocal: CAT.PAD,
@@ -110,6 +115,58 @@ const tidy = (s) => s.replace(/\s+(4x4|2x2)$/i, '').replace(/\s+/g, ' ').trim();
 function argb(s) { const v = parseInt(s, 16); return Number.isNaN(v) ? null : v & 0xffffff; }
 const colours = (text) => [...String(text || '').matchAll(/argb="([0-9a-fA-F]{8})"/g)].map((m) => argb(m[1]));
 
+// ---------------------------------------------------------------- sample sets by their id -----------------------
+// A zip made by tools/openpacks lists its sample sets in glowsets.txt, a line a set: the id its presets ask for (32 hex
+// digits) and where its .sfz lies. Names differ between a preset and a set, ids do not, and a set of one pack is found
+// there by the presets of another.
+async function setsById(zip, has) {
+  const f = has('glowsets.txt'), out = new Map();
+  if (f) for (const l of (await zip.text(f)).split('\n')) { const m = /^([0-9a-f]{32}) (.*?)\r?$/.exec(l), s = m && has(m[2]); if (s && !out.has(m[1])) out.set(m[1], s); }
+  return out;
+}
+const idOf = (tag) => (/\buuid="([^"]*)"/i.exec(tag)?.[1] || '').replace(/-/g, '').toLowerCase();
+// a preset's number, or `none` where it does not give it
+const knob = (pre, id, none) => { const m = new RegExp(`\\bid="${id}" value="([^"]*)"`).exec(pre), v = m ? Number(m[1]) : NaN; return Number.isNaN(v) ? none : v; };
+// semitones a sampler is tuned by: a knob of four octaves either way that stops at whole ones (an octave is saved as
+// 11.6 to 12.4 of them, wherever the hand let go)
+const coarse = (pre, id) => { const v = Math.round(48 * knob(pre, id, 0)); return v || 0; };
+// cents its fine knob adds: slow about the middle, 99 at either end
+const fine = (pre, id) => { const v = knob(pre, id, 0); return 99 * v * v * v || 0; };
+// A set tuned by a preset's knobs. A sampler plays the sample of the key that sounds, not of the key that is held
+// (measured on Equator2: a preset two octaves down plays the samples from two octaves down), so a zone's keys move as
+// its root does. The first and last zones keep the ends of the keyboard; a zone that no key reaches goes.
+function tuned(regions, { semis, cents }) {
+  const out = [];
+  for (const r of regions) {
+    let { lokey, hikey, root } = r;
+    if (semis) {
+      lokey = lokey <= 0 ? 0 : lokey - semis; hikey = hikey >= 127 ? 127 : hikey - semis;
+      if (lokey > 127 || hikey < 0) continue;
+      if (lokey < 0) lokey = 0;
+      if (hikey > 127) hikey = 127;
+      root -= semis;
+    }
+    out.push({ ...r, lokey, hikey, root, tune: cents ? r.tune + cents : r.tune });
+  }
+  return out;
+}
+// What an Equator2 preset plays here: { sfz, semis, cents } or { why }. Its own engine is not in the pages, so only a
+// sound that is nothing but samples is played, by the loudest of its (up to six) sources.
+function equator2(pre, sets) {
+  const block = /<SAMPLER>[\s\S]*?<\/SAMPLER>/.exec(pre)?.[0] || '';
+  let best = null, lost = null, other = false;
+  for (let k = 1; k <= 6; k++) {
+    if (!(knob(pre, `Source ${k} Enabled`, 0) > 0)) continue;
+    if (Math.trunc(knob(pre, `Source ${k} Type`, 0)) !== 1) { other = true; continue; }
+    const tag = new RegExp(`<MODULE${k - 1}>\\s*<INSTRUMENT[^>]*>`).exec(block)?.[0] || '', sfz = sets.get(idOf(tag)) || null, level = knob(pre, `Source ${k} Level`, 0);
+    if (!sfz) { lost = lost ?? (xmlattr(tag, 'name') || '?'); continue; }
+    if (!best || level > best.level) best = { sfz, level, semis: coarse(pre, `Source ${k} Coarse`), cents: fine(pre, `Source ${k} Fine`) };
+  }
+  if (other) return { why: 'a sound for the Equator2 engine' };
+  if (lost != null) return { why: `its samples (${lost}) are not in this pack` };
+  return best || { why: 'none of its sources is on' };
+}
+
 // ---------------------------------------------------------------- NOISE packs -----------------------------------
 // a .Multisynth kit's pads: [{ pad (0..15, bottom left first), files: [{ f, lovel, hivel }], name, colour }]
 function kitPads(xml, resFiles, kitName, cols) {
@@ -143,7 +200,7 @@ function kitPads(xml, resFiles, kitName, cols) {
   }
   return out;
 }
-async function noisePack(zip, manName, has) {
+async function noisePack(zip, manName, has, sets) {
   const text = await zip.text(manName), base = dirOf(manName);
   const head = /<SoundPack[^>]*>/.exec(text)?.[0] || '';
   const pack = xmlattr(head, 'name') || baseOf(manName).replace(/\.manifest$/i, '');
@@ -158,17 +215,21 @@ async function noisePack(zip, manName, has) {
       const head2 = /<EQUATOR_PRESET[^>]*>/.exec(pre)?.[0] || '';
       const tags = xmlattr(head2, 'tags') || '', desc = (xmlattr(head2, 'description') || '').trim();
       const on = (k) => { const q = new RegExp(`id="Sampler ${k}Enabled" value="([^"]*)"`).exec(pre); return q ? Number(q[1]) > 0.5 : false; };
-      let sfz = null, set = null;
-      for (const k of [0, 1]) {
+      let sfz = null, set = null, tuning = { semis: 0, cents: 0 };
+      if (/\sversion="2/.test(head2)) {
+        const e2 = equator2(pre, sets);
+        if (e2.why) { skipped.push({ name, why: e2.why }); continue; }
+        sfz = e2.sfz; tuning = e2;
+      } else for (const k of [0, 1]) {
         if (!on(k + 1)) continue;
-        const mod = new RegExp(`<Module_${k}>[\\s\\S]*?<Instrument[^>]*Name="([^"]*)"`).exec(pre);
+        const mod = new RegExp(`<Module_${k}>[\\s\\S]*?(<Instrument[^>]*Name="([^"]*)"[^>]*)`).exec(pre);
         if (!mod) continue;
-        set = unxml(mod[1]);
-        sfz = has(normPath(`${base}Equator/Samples/${set}/${set}.sfz`));
-        if (sfz) break;
+        set = unxml(mod[2]);
+        sfz = sets.get(idOf(mod[1])) || has(normPath(`${base}Equator/Samples/${set}/${set}.sfz`));
+        if (sfz) { tuning = { semis: coarse(pre, `Sampler ${k + 1}Coarse`), cents: fine(pre, `Sampler ${k + 1}Fine`) }; break; }
       }
       if (!sfz) { skipped.push({ name, why: set ? `its samples (${set}) are not in this pack` : 'a synth sound (no samples)' }); continue; }
-      const regions = parseSfz(await zip.text(sfz), dirOf(sfz)).filter((r) => has(r.sample));
+      const regions = tuned(playedZones(parseSfz(await zip.text(sfz), dirOf(sfz)), has), tuning);
       if (!regions.length) { skipped.push({ name, why: 'its .sfz names no sample that is here' }); continue; }
       const cat = guessCat(name, tags);
       sounds.push({ pack, name, kind: 'melodic', cat, tags, desc, col: [cols[0] ?? 0xff8a3d, cols[1] ?? cols[0] ?? 0xff3d9a],
@@ -217,7 +278,7 @@ async function sfzSounds(zip, list, has, zipName) {
   const sounds = [], skipped = [];
   for (const s of list) {
     const name = baseOf(s).replace(/\.sfz$/i, '');
-    const regions = parseSfz(await zip.text(s), dirOf(s)).filter((r) => has(r.sample));
+    const regions = playedZones(parseSfz(await zip.text(s), dirOf(s)), has);
     if (!regions.length) { skipped.push({ name, why: 'its samples are not in the zip' }); continue; }
     sounds.push({ pack: zipName, name, kind: 'melodic', cat: guessCat(name, ''), tags: '', desc: '', col: [0x7199ff, 0x6fe6ff],
       zones: regions.map((r) => ({ f: has(r.sample), lokey: r.lokey, hikey: r.hikey, root: r.root, lovel: r.lovel, hivel: r.hivel,
@@ -232,7 +293,8 @@ export async function scanZip(zip, zipName = 'Sounds') {
   const has = finder(zip.names), out = [];
   const mans = zip.names.filter((n) => /\.manifest$/i.test(n));
   const inNoise = (n) => mans.some((m) => n.startsWith(dirOf(m)));
-  for (const m of mans) out.push(await noisePack(zip, m, has));
+  const sets = await setsById(zip, has);
+  for (const m of mans) out.push(await noisePack(zip, m, has, sets));
   for (const r of zip.names.filter((n) => /(^|\/)renders\.json$/i.test(n))) out.push(await renderedKits(zip, r, has, zipName));
   const loose = zip.names.filter((n) => /\.sfz$/i.test(n) && !inNoise(n));
   if (loose.length) out.push(await sfzSounds(zip, loose, has, zipName));

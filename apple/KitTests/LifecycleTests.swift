@@ -394,7 +394,7 @@ final class LifecycleTests: XCTestCase {
     XCTAssertEqual(library.unread.map { $0.id }, ["Test Pack.zip"])
     XCTAssertEqual(try GlowLibrary.prepare(keys).bytes, before.bytes, "a sound still held keeps its zip's copy")
 
-    // nothing of the copies is left lying in the app's caches: each one's name goes as soon as it is mapped
+    // nothing of the copies is left lying in the app's caches: each one's name goes as soon as it is open
     let shadows = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("GlowZips")
     let lying = (try? FileManager.default.contentsOfDirectory(atPath: shadows.path)) ?? []
     XCTAssertEqual(lying, [])
@@ -409,7 +409,7 @@ final class LifecycleTests: XCTestCase {
     try files.createDirectory(at: shadows, withIntermediateDirectories: true)
     let mine = "\(ProcessInfo.processInfo.processIdentifier)-"
 
-    // an earlier run (no run has the number 0) was ended half way through a copy, and before a zip's copy was mapped
+    // an earlier run (no run has the number 0) was ended half way through a copy, and before a zip's copy was opened
     let half = folder.appendingPathComponent(".0-left-behind.part")
     let shadow = shadows.appendingPathComponent("0-left-behind.zip")
     // this run's own, and files that are a person's

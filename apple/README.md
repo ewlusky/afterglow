@@ -5,8 +5,22 @@ inside an Audio Unit inside an app, checked against the web engine to the last b
 keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments, and a reader of a person's
 own sound packs, checked against the web apps' reader on made-up packs and on one person's twenty real ones: a zip in
 the app's folder is a pack, and any of its sounds goes onto a track, also a pack's synth sounds that have no samples
-(read as voices of the engine's own). There is no real app yet, only a proof screen. Nothing here has run on a real
-iPhone or iPad; the two instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
+(read as voices of the engine's own). AFTERGLOW's own screens are in: the grid, the tracks and their loops, the
+transport, NOISE's switches, the mixer and the sounds. Nothing here has run on a real iPhone or iPad yet; the two
+instruments' drivers have met the real ones from a PC, not yet through Core MIDI.
+
+ATELIER has its first screen of its own, the stage: a keyboard with a pad on either side, each an instrument of its own
+(its own sound, level and loop), all three played at once. An instrument plays the track of the seat it sits in,
+whichever track is selected (`glow_source_track`), a Lightpad shows that track's grid from a driver in a view of its
+own (`glow_open_views`, `glow_pad_new_at`), a LUMI that track's colours, and a seat nobody sits in is played on the
+screen. Checked with pretend instruments only: three at once against the engine's own sound to the last bit, also over
+ten minutes of three scripted players. Not yet with two real Lightpads; and blocks that are snapped together still come
+in through one port and so play one track (`glow_source_channels` is there for giving each block channels of its own).
+
+How long a note waits is counted in the core (`glow_waits`): from the time Core MIDI stamped on a note to the time the
+frames it first sounds in are due out, for a cable's notes apart from Bluetooth's (`GlowMIDI` tells them apart by the
+driver Core MIDI names). ATELIER's sheet shows the median, the worst and how many waited longer than 5 ms, with the
+output latency iOS reports added. The counting is tested; what the numbers are on a real iPad nobody has read yet.
 
 | Folder | What |
 |---|---|
@@ -15,15 +29,18 @@ iPhone or iPad; the two instruments' drivers have met the real ones from a PC, n
 | `Core/trio/` | **TRIO**, an engine of our own for presets of the Cypher2 kind, measured against the original (its own README). Not in an app yet. |
 | `Core/touch/` | A touch layout for every kind of sound, and tunings from Scala's files (see "Touch layouts" below). In the apps' core, not on their screens yet. |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
-| `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
-| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. |
-| `App/` | AFTERGLOW for the iPhone. For now the proof screen: four tracks and their sounds, a grid for fingers in the colours a Lightpad shows, a person's own packs, the MIDI sources with what each one's lights show, and what the hardware and the audio thread report. |
-| `Atelier/` | ATELIER for the iPad. For now the same proof screen under its own name and icon. |
+| `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowSources` (the instruments behind a port, as the screens are told of them), `GlowStage` (three seats: who sits where and plays which track, remembered by the instrument's serial; the mixer with a pan for each track, the sounds and the loops' buttons, one for each track or one for the whole stage that means whoever played last; each seat's surface on the screen as a touch layout; the engine's picture for a screen, with each loop's bar, each block's battery, and what a REC for one track did while another's loop was being laid), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
+| `KitTests/` | The Audio Unit's tests: the golden scripts through its render block, with MIDI in its own event list, and inside an AVAudioEngine. A pretend Lightpad and a pretend LUMI behind Core MIDI ports, found and lit by `GlowMIDI`. And the library: the pack reader's own C test over made-up packs, and their sounds played through the unit. And an app's life (`LifecycleTests.swift`): iOS resets its audio, a host asks for another rate, the background, short memory, a zip cut short under the app. And the stage (`StageTests.swift`): who sits where, the mixer and the loops on an engine, one REC button for whoever played last, a touch layout on each seat with three fingers gliding at once, two pretend Lightpads and a LUMI each on a port of its own, and the three snapped together; it needs nothing of Apple's, so `sh apple/KitTests/linux.sh` runs it on Linux as well (with `TouchTests.swift`, which needs nothing of Apple's either), and `RoliTests.swift` puts the same three behind Core MIDI. |
+| `App/` | AFTERGLOW for the iPhone (and an iPad): the iPad page's AFTERGLOW (`ipad/afterglow/`) as a native app. `Model.swift` holds the state and talks to the engine; `PlayScreen.swift` the screen (upright: the sound, the four tracks with their loop squares, the transport, the grid, NOISE's switches; wider than tall: the song beside the grid); `GridSurface.swift` and `Grid.metal` the grid, drawn with Metal at the display's rate, read as MPE as the page reads a touch (`ipad/core/surface.js`); `Tracks.swift`, `MixView.swift`, `SoundBrowser.swift` (built-in sounds and a person's own packs), `InstrumentsView.swift` (MIDI sources, what each one's lights show, what the hardware reports); `Snap.swift` reads the engine's picture of what plays; `Song.swift` is what is kept between launches. CI takes pictures of the screens in the simulator (`apple.yml`, into its log). |
+| `Atelier/` | ATELIER for the iPad. `StageView.swift` is the stage: LEFT PAD, KEYS and RIGHT PAD side by side, each with who sits there (and a menu to move it), its sound, a grid that plays it and lights for whoever plays it, its level and mute, and its loop (REC, also on that pad's side button); below them the extra track for instruments without a seat, the loops' clock, and SWAP PADS. `LibraryView.swift` is the sheet behind it (the proof screen that was): a person's own packs, the MIDI sources, what the device reports. `AtelierApp.swift` holds what they show. |
 | `project.yml` | The Xcode project, made by [XcodeGen](https://github.com/yonaskolb/XcodeGen): `cd apple && xcodegen generate`. |
 
 `.github/workflows/apple.yml` runs all of it on every push: the C tests on Linux and on a Mac, the app's tests in an
 iPhone simulator, and an unsigned build of both apps for a real device, checked for what App Store Connect refuses
-(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside).
+(`tools/appcheck.sh`: icon, version, privacy manifest, and that no sound file is inside). When it is asked to, it also
+photographs ATELIER's stage in an iPad simulator, into its log (`tools/shots.sh`): a push whose last commit has
+`[pictures]` in its message asks, and so does running the workflow by hand. Any other run leaves the Mac to the next
+one sooner.
 
 ## To a device, through TestFlight
 
@@ -85,7 +102,9 @@ stay in their slots, and whoever holds the engine holds it still.
 - **Two copies of the engine for each instrument.** The engine keeps its state in globals, so `tools/gen.sh` compiles its
   six files once per copy with every external name renamed (`glow_rename.h`, `copies/`). One copy plays on the audio
   thread, the other answers the screens (names, colours, grid notes). Nothing of the engine is shared between threads.
-  The build holds two instruments now (`GLOW_ENGINES=2 sh apple/Core/tools/gen.sh` chose that).
+  The build holds three instruments now, six copies (`GLOW_ENGINES=3 sh apple/Core/tools/gen.sh` chose that). An
+  engine may have more screens' copies than one, a view each (`glow_open_views`): ATELIER's stage is one engine of
+  three views and takes four of the six, which leaves two, one engine more.
 - **An exact restart.** Each copy's writable state sits in its own sections, so opening an engine again gives the same
   sound to the last bit as a fresh program does.
 - **Any block length from the host.** The engine always renders a fixed quantum (32 frames by default); whatever
@@ -98,7 +117,8 @@ stay in their slots, and whoever holds the engine holds it still.
   drums and plucks. With the switch on, the sound reaches the room's eight lines through a diffuser (four steps of
   delays, turns and a mix of all channels), and the answer is as dense as noise after 12 ms, as long and as loud as
   before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
-  sound do not move. The proof screen has it as "Smoother room (try both)", so it can be judged by ear; nobody has yet.
+  sound do not move. AFTERGLOW's MIX has it as SMOOTHER ROOM (ATELIER's proof screen as "Smoother room (try both)"), so
+  it can be judged by ear; nobody has yet.
 
 `include/glowcore.h` is the engine's public face and says which thread may call what.
 
@@ -191,7 +211,8 @@ the same MPE sent by hand, to the last bit. How it feels takes a person's hands.
 The web apps read a zip of sounds in the browser (`ipad/core/zip.js`, `packs.js`, `flac.js`, `library.js`). The native
 apps read the same zips to the same answers, in C (`include/glow_packs.h`):
 
-- `glow_zip.c`: a zip read where it lies (ZIP64, stored and deflated entries, a name found whatever its case).
+- `glow_zip.c`: a zip read where it lies, in memory or by a function of the host's (ZIP64, stored and deflated entries, a
+  name found whatever its case).
 - `glow_audio.c`: FLAC, WAV and AIFF decoded, and the loudness measure that levels a sound against the built-in ones.
 - `glow_packs.c`: what a zip holds (a NOISE pack by its manifest, kits listed in a `renders.json`, loose SFZ
   instruments), a plan for what fits the memory a sound may take (stereo to mono, then fewer layers, then long notes
@@ -200,8 +221,12 @@ apps read the same zips to the same answers, in C (`include/glow_packs.h`):
 
 It is a port of the pages' code, number for number: zone numbers are kept as JavaScript keeps them and every pattern
 the page matches is matched the same way, so a pack is the same instrument on the page and in the app. The one known
-difference: names are compared without case for ASCII letters only. A sound file C does not decode here (Ogg, MP3) is
-asked of the host through a hook (`glow_decoder`): the app will hand it to Apple's decoders.
+difference: names are compared without case for ASCII letters only. A zip made by `tools/openpacks` says in its
+`glowsets.txt` where each sample set lies by its id, so packs share sets; an engine with a sampler of its own takes a set
+whole and untouched (`glow_samples_open`, `glow_samples_decode`: every zone, 16 bits, each sample at its own rate), and
+its wavetables the same way (`glowtables.txt`, `glow_table_open`: waves of 2048 samples).
+A sound file C does not decode here (Ogg, MP3) is asked of the host through a hook (`glow_decoder`): the app will hand it
+to Apple's decoders.
 
 In the apps the library is a folder of zips and nothing else (`Kit/GlowLibrary.swift`): the app's Documents folder,
 which the Files app shows as AFTERGLOW's and a computer can fill over a cable. A zip can also be picked in the app or
@@ -262,7 +287,9 @@ The engine got a second kind of slot for it (`ag_pcm_slot_synth`, in native buil
 build's `engine.wasm` and the FM-1 package do not move): a slot's sound may be a synth voice instead of samples
 (`glow_sound_synth`), which takes no memory. No sample says how loud a voice is, so `glow_pack_prepare` plays it once
 on an engine nobody hears (middle C, a firm touch that presses on) and brings it to the level a sampled sound has;
-that needs one of the build's two engines to be free, and the app runs one. In a pack's list a synth sound stands
+that needs two of the build's six copies of the engine to be free: AFTERGLOW's one engine takes two, ATELIER's stage
+four, so either app has room for exactly one more (when it is taken, the voice gets a usual level instead, and
+`GlowReady.measured` says so). In a pack's list a synth sound stands
 where the pack has it (`glow_psound.voice`, `GlowPackSound.isSynth`).
 
 No preset of anybody's is in the repository: the tests make their own (`packgold.mjs`, "Synth Pack" and, one preset
@@ -296,11 +323,14 @@ What iOS does to an app that makes sound, and what the app does about it (`Kit/G
   start again is made again.
 - **Memory:** when iOS says it is short, every one of a person's sounds that no track plays leaves its slot at once and
   the room is halved (not under 256 MB). A sound that left is decoded again when it is next asked for.
-- **A zip is a person's file.** The Files app, a cable or another app may cut it short or write over it at any time,
-  and a page mapped from beyond a file's new end ends an app. So what is mapped is the app's own copy in its Caches (a
-  clone: on an iPhone's disk it takes no room while the two are the same), whose name is removed as soon as it is
-  mapped. A zip from somewhere else is read the way iOS asks (`NSFileCoordinator`), so one in iCloud is fetched first.
-- **Ended in the middle:** half a copy of a zip (a hidden `.part` file in the folder) and a copy not yet mapped carry
+- **A zip is a person's file.** The Files app, a cable or another app may cut it short or write over it at any time. So
+  what is read is the app's own copy in its Caches (a clone: on an iPhone's disk it takes no room while the two are the
+  same), whose name is removed as soon as it is open. A zip from somewhere else is read the way iOS asks
+  (`NSFileCoordinator`), so one in iCloud is fetched first.
+- **A library may be larger than an app may map.** iOS gives an app only so much memory space, and all of a person's
+  packs together may pass it. So no zip is mapped: GlowCore asks for the pieces it wants (`glow_zip_open_read`) and the
+  app reads them from the open file; of each zip only its directory stays in memory.
+- **Ended in the middle:** half a copy of a zip (a hidden `.part` file in the folder) and a copy not yet opened carry
   the number of the run that made them, and the next run removes what is not its own.
 - **Core MIDI:** the 10 ms timer runs only while one of ROLI's instruments is there to be driven. What Core MIDI's
   thread was given for a source that has gone is kept (the newest 32) instead of freed after a guessed while.

@@ -4,6 +4,8 @@
 // A thin face on GlowCore (Core/include/glowcore.h, which says which thread may call what). Everything here is for the
 // screens' thread, the main thread, except `midi` and `post` on a port other than `.screen`, which belong to that
 // port's one thread. The audio thread never comes through this file: it runs glow_au_render (AU/glow_au.m).
+// Nothing here is Apple's: this file, GlowSources.swift and GlowStage.swift are compiled and tested on Linux too
+// (KitTests/linux.sh).
 
 import Foundation
 import GlowCore
@@ -20,13 +22,18 @@ public final class GlowEngine {
   public private(set) var sampleRate: Double
   /// Frames the engine makes at a time (32 in the apps; a test asks for 128 to compare with a page's blocks).
   public let quantum: Int
+  /// The views it was opened with: the screens' own, and one more for every Lightpad that is to show a track of its
+  /// own (glowcore.h glow_open_views).
+  public let views: Int
   private var picture: [Float]
 
-  /// Nil when every engine of this build is open already, or the sample rate is none.
-  public init?(sampleRate: Double = 48_000, quantum: Int = 0) {
+  /// Nil when every engine of this build is open already, or the sample rate is none. `views`: 1 for an app that
+  /// shows one track at a time; a stage of several instruments asks for one more for each Lightpad (1 ... 4).
+  public init?(sampleRate: Double = 48_000, quantum: Int = 0, views: Int = 1) {
     var cfg = glow_config(sample_rate: Float(sampleRate), quantum: Int32(quantum), snap_frames: 0)
-    guard let g = glow_open(&cfg) else { return nil }
+    guard let g = glow_open_views(&cfg, Int32(views)) else { return nil }
     raw = g
+    self.views = Int(glow_views(g))
     self.sampleRate = sampleRate
     self.quantum = Int(glow_quantum(g))
     picture = [Float](repeating: 0, count: Int(glow_snap_len(g)))
@@ -54,6 +61,83 @@ public final class GlowEngine {
   public func select(track: Int) {
     glow_post(raw, GlowPort.screen.rawValue, 0, 3, Int32(track), 0)
     glow_view(raw, Int32(track))
+  }
+
+  // MARK: several instruments at once
+
+  /// A source of MIDI plays a track of its own from now on, whichever track is selected: a keyboard with a Lightpad
+  /// either side, each its own instrument. nil: the selected track again, as every source starts.
+  public func source(_ from: Int32, track: Int?) { glow_source_track(raw, from, Int32(track ?? -1)) }
+  /// The track another view of the engine shows (0 is the screens' own, `view(track:)`): the Lightpad whose driver
+  /// is in that view shows its grid.
+  public func view(_ view: Int, track: Int) { glow_view_at(raw, Int32(view), Int32(track)) }
+  /// Numbers for surfaces on the screen that are instruments of their own, beside the screen's (`screenSource`):
+  /// GlowMIDI gives the instruments the numbers below these.
+  public static let surfaceSources: Range<Int32> = (Int32(GLOW_SOURCES) - 3)..<Int32(GLOW_SOURCES)
+
+  // MARK: how long a note waits (glowcore.h glow_waits)
+
+  /// What a source of MIDI comes over: what a cable brings is counted apart from what Bluetooth brings.
+  public enum Link: Int32 {
+    case other = 0, cable = 1, bluetooth = 2
+  }
+
+  /// How long the note-ons of one link waited: from the time their source put on them (Core MIDI's stamp) to the
+  /// time the frames they first sound in were due out. What the hardware adds after that (the audio session's
+  /// output latency) is not in it: `said(outputMs:)` adds it.
+  public struct Waits: Equatable {
+    /// Note-ons counted.
+    public let notes: Int
+    /// Note-ons that came with no time, and so were not counted.
+    public let bare: Int
+    /// Of the counted, those that waited longer than `limitMs`.
+    public let over: Int
+    /// (To an eighth of a millisecond; a wait of 64 ms or more counts as 64 ms here.)
+    public let medianMs: Double
+    public let worstMs: Double
+    /// The aim: a note that comes by cable sounds within this.
+    public static let limitMs = Double(GLOW_WAIT_LIMIT_US) / 1000
+
+    public init(notes: Int, bare: Int, over: Int, medianMs: Double, worstMs: Double) {
+      self.notes = notes
+      self.bare = bare
+      self.over = over
+      self.medianMs = medianMs
+      self.worstMs = worstMs
+    }
+
+    /// In words, with what the output adds after the engine (iOS's own figure for it).
+    public func said(outputMs: Double) -> String {
+      guard notes > 0 else { return bare > 0 ? "no note with a time yet (\(bare) without)" : "no note yet" }
+      func ms(_ v: Double) -> String { String(format: "%.1f", v) }
+      var text = "median \(ms(medianMs)) ms, worst \(ms(worstMs)) ms, \(over) of \(notes) over \(Int(Waits.limitMs)) ms"
+      text += "; with the output's \(ms(outputMs)) ms: median \(ms(medianMs + outputMs)) ms, worst \(ms(worstMs + outputMs)) ms"
+      if bare > 0 { text += " (\(bare) more came without a time)" }
+      return text
+    }
+  }
+
+  /// The link a source comes over (a source starts as `.other`, and is it again once it went and came).
+  public func source(_ from: Int32, link: Link) { glow_source_link(raw, from, link.rawValue) }
+
+  public func waits(_ link: Link) -> Waits {
+    var w = glow_waits()
+    glow_waits_read(raw, link.rawValue, &w)
+    return Waits(notes: Int(w.notes), bare: Int(w.bare), over: Int(w.over), medianMs: Double(w.median_us) / 1000, worstMs: Double(w.worst_us) / 1000)
+  }
+
+  /// The counting starts anew (another output, another buffer length).
+  public func resetWaits() { glow_waits_reset(raw) }
+
+  // MARK: who played last (glowcore.h glow_played)
+
+  /// The track of the note that came last from an instrument or from a surface on the screen, and how many such
+  /// notes there were so far; nil before the first. A person's notes only: what the engine plays by itself (a loop
+  /// that goes round, an arp, a phrase) does not count.
+  public var played: (track: Int, notes: Int)? {
+    var notes: UInt32 = 0
+    let track = glow_played(raw, &notes)
+    return track < 0 ? nil : (Int(track), Int(notes))
   }
 
   // MARK: notes and the player's events
@@ -106,7 +190,8 @@ public final class GlowEngine {
   /// still while the host asks for none).
   public var quietSeconds: Double { Double(stats.quiet) / sampleRate }
 
-  // MARK: a person's own sounds (the engine's slots; Kit/GlowLibrary.swift makes the sounds and GlowSlots keeps count)
+  // MARK: a person's own sounds (the engine's slots; Kit/GlowLibrary.swift makes the sounds, puts one into a slot
+  // (`put`, there) and GlowSlots keeps count)
 
   /// The built-in sounds are 0 ..< builtinCount; slot k's sound is builtinCount + k.
   public var builtinCount: Int { Int(names.g_builtin_count()) }
@@ -122,16 +207,6 @@ public final class GlowEngine {
   public func slotState(_ slot: Int) -> SlotState { SlotState(rawValue: glow_slot(raw, Int32(slot))) ?? .empty }
   /// The samples' bytes of the sound last put in a slot.
   public func slotBytes(_ slot: Int) -> Int { Int(glow_slot_bytes(raw, Int32(slot))) }
-
-  /// A sound made ready goes into a slot, in place of what the slot held (the voices that played that stop). The
-  /// engine has it from here, also when it refuses it. False: the slot is none, the sound was given before or is
-  /// not sane, or too many wait for an audio thread that does not run.
-  @discardableResult
-  public func put(_ sound: GlowReady, slot: Int) -> Bool {
-    guard let s = sound.raw else { return false }
-    sound.raw = nil
-    return glow_put(raw, Int32(slot), s) != 0
-  }
 
   /// A slot emptied.
   @discardableResult
@@ -155,6 +230,25 @@ public final class GlowEngine {
   public var gridSide: Int { Int(names.g_grid_n()) }
   public func gridNote(track: Int, column: Int, row: Int) -> Int { Int(names.g_grid_note(Int32(track), Int32(column), Int32(row))) }
   public func isRoot(note: Int) -> Bool { names.g_is_root(Int32(note)) != 0 }
+  /// The note is in the key's scale (the grid paints the others dark; they still play).
+  public func inScale(note: Int) -> Bool { names.g_in_scale(Int32(note)) != 0 }
+
+  /// A sound's category (0 ..< categoryCount) and its name (KEYS, PLUCK, BASS ...).
+  public func soundCategory(_ sound: Int) -> Int { Int(names.g_sound_cat(Int32(sound))) }
+  public static let categoryCount = 7
+  public func categoryName(_ category: Int) -> String { text(names.g_cat_name(Int32(category))) }
+  /// The name of a sound's macro i (0, 1, 2): what its three knobs do.
+  public func macroName(_ sound: Int, _ i: Int) -> String { text(names.g_sound_macro(Int32(sound), Int32(i))) }
+  /// A kit's pad (0 ..< 16, row 0 at the bottom): its colour (0xRRGGBB) and what it is (KICK, SNARE ...).
+  public func kitColour(_ sound: Int, pad: Int) -> UInt32 { UInt32(names.g_kit_col(Int32(sound), Int32(pad))) & 0xFF_FFFF }
+  public func kitPadName(_ sound: Int, pad: Int) -> String { text(names.g_kit_pad(Int32(sound), Int32(pad))) }
+  /// The twelve keys' names (0: C) and the scales'.
+  public func keyName(_ key: Int) -> String { text(names.g_key_name(Int32(key))) }
+  public var scaleCount: Int { Int(names.g_scale_count()) }
+  public func scaleName(_ scale: Int) -> String { text(names.g_scale_name(Int32(scale))) }
+  /// The loops' click: when it sounds (GS_CLICK 0 ..< 4).
+  public static let clickCount = 4
+  public func clickName(_ i: Int) -> String { text(names.g_click_name(Int32(i))) }
 
   /// The grid of the track on view as the screens paint it and a Lightpad shows it (Core/include/glow_roli.h
   /// glow_grid): `side` pads a side, `fills[row * side + column]` with row 0 at the bottom, each 0xRRGGBB.
@@ -163,5 +257,15 @@ public final class GlowEngine {
     var kit: Int32 = 0
     let side = Int(glow_grid(raw, &fills, &kit))
     return (side, kit != 0, Array(fills.prefix(side * side)))
+  }
+
+  /// The grid of any track, whichever is on view, and the note each pad plays (`notes` as `fills`): for a screen
+  /// that shows several tracks at once.
+  public func grid(track: Int) -> (side: Int, kit: Bool, fills: [UInt32], notes: [Int]) {
+    var fills = [UInt32](repeating: 0, count: 25)
+    var notes = [Int32](repeating: 0, count: 25)
+    var kit: Int32 = 0
+    let side = Int(glow_grid_of(raw, Int32(track), &fills, &notes, &kit))
+    return (side, kit != 0, Array(fills.prefix(side * side)), notes.prefix(side * side).map { Int($0) })
   }
 }

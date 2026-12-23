@@ -221,6 +221,7 @@ typedef struct {
   float slot[SO_SLOTS];       /* what each slot gave at the last look: the effects follow the newest voice's */
   double keynow, keyfrom, keyto, glideq, glidet, velq;
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
+  float hq; int hang;           /* its own far low cut, after the amp; output frames it runs on once its sound is over (LAW_VOICE_HANG) */
   double ar, mr;                /* the release times the last look before key-up read (LAW_REL_HOLD) */
   float lc, lca, fca;
   float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, vpos, eux, euy;
@@ -252,7 +253,8 @@ struct solo {
   so_lfoctx lfoc;               /* what the LFOs need from around them: rates, tempo, where the last note event cut their block */
   long long frames;             /* frames since load (or reset) */
   so_voice v[SO_MAXV];
-  so_dec dl, dr; double hql, hqr, hqa;
+  so_dec dl, dr; double hql, hqr, hqa; float hqv;
+  int named;                    /* the voice the effects follow, or -1: the newest note (LAW fx voice) */
   rack *fx; int fxon;           /* the six effects, at the voices' rate, before the way down; fxon = the preset has them */
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
   band_arp arp; band_arp_set aset;  /* the arpeggiator and its lane (band/band_arp.c), set from the preset's ArpNode */
@@ -266,6 +268,13 @@ struct solo {
 #define LAW_MAIN 1.0033f        /* LAW level: saw and pulse stand this much taller than a sub wave before its shaper (measured: 1.0705 x the shaped sine) */
 #define LAW_LOWCUT 30.0         /* LAW low cut: one pole, 2.68 dB down at 32.7 Hz, 0.83 at 65.4 (measured on a saw at key 24) */
 #define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
+#ifndef LAW_FX_VOICE
+#define LAW_FX_VOICE 1
+#endif
+#ifndef LAW_VOICE_HANG
+#define LAW_VOICE_HANG 4096     /* LAW voice end (real presets: the release's end, then 92 to 95 ms, then the voice is cut, its far low
+                                   cut's tail with it; 3 sounds, R 3 to 21 ms, 4 notes each): output frames a voice runs on, 0 = the old way */
+#endif
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
 #define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (read: k = 4.03 Res, held to 0..32; measured before: peaks at Res 50 to 95 % fit 4.035 to 0.3 dB) */
 #define LAW_AMP_IN 0.1253f      /* LAW amp: how hard a 100 % sine hits the amp at 0 dB (measured from its third harmonic) */
@@ -358,6 +367,26 @@ static int groups(const solo *s, int *uni);
 /* LAW lfo rate: a rate set in beats stays on the note values when a slot moves it (moved lfo 2, 1/4 to 1/16 note at
    25/50/75 %: 2.667, 4.000, 5.333 Hz, not 2.83 and 5.66): the move is made in octaves, then the note value nearest in
    hertz is taken, from 1/64 note to 2 bars, plain, dotted and triplet */
+/* LAW pitchlfo (group pitchlfo, 10 takes): the LFO-to-pitch control is written in semitones on a cubed knob: what it does
+ * is 12 (v / 12)^3 semitones (+1 st: 0.007, +4: 0.44, +12: 12, -4 like +4 the other way), and a slot moves the written
+ * value v in a straight line before the cube (a slot to +4 st at a quarter, half, three quarters: 1, 2, 3 st written) */
+#ifndef LAW_CUTLFO_UNI
+#define LAW_CUTLFO_UNI 1         /* LAW depths: the filter's own LFO control only opens it: cutoff + v (lfo + 1) / 2 (4 takes, spec 2-10 -> 0.2-1.1 dB) */
+#endif
+#ifndef LAW_CUTLFO_R
+#define LAW_CUTLFO_R 0           /* and it is not cubed (24, 48, 96 all worse) */
+#endif
+#ifndef LAW_CUTENV_R
+#define LAW_CUTENV_R 0           /* the filter's envelope control: straight, as written (4 takes within 0.2 dB) */
+#endif
+#ifndef LAW_PWLFO_R
+#define LAW_PWLFO_R 1            /* LAW depths: the pulse width's LFO and envelope controls are cubed knobs over 0..100 % */
+#endif
+#ifndef LAW_PWENV_R
+#define LAW_PWENV_R 1            /* (8 takes: wave match 0.55-0.88 -> 0.999) */
+#endif
+static double so_cube(double v, double r) { if (r <= 0) return v; v = clampd(v, -r, r) / r; return r * v * v * v; }   /* a cubed knob of range r; 0: straight */
+static double so_lfo_st(double v) { v = clampd(v, -12, 12); return v * v * v / 144; }
 #ifndef LAW_REL_HOLD
 #define LAW_REL_HOLD 0          /* 1 the amp release, 2 the mod envelope's, 3 both keep their time from key-up. Cypher2 holds it;
                                    Strobe2 does NOT: on three real presets whose AmpR slots are fed by lift or key-up speed, holding
@@ -483,7 +512,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   so_lfo *L = pt->base[P_LfoMono] != 0 ? &s->v[0].lfo : &v->lfo;
   double lfo = L->out, env = v->menv.y, keyrel = v->keynow - 60;
   int hzmode = pt->base[P_DetuneHz] != 0;
-  double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + V[P_PitchLfo] * lfo + V[P_PitchEnv] * env;
+  double st = 60 + keyrel * V[P_PitchKey] + V[P_Pitch] + (hzmode ? 0 : V[P_Fine] / 100) + so_lfo_st(V[P_PitchLfo]) * lfo + V[P_PitchEnv] * env;
   { double b = s->ch[0].bend; st += b >= 0 ? b * V[P_BendUp] : -b * V[P_BendDn]; }
   double f0 = V[P_Tune] * pow(2, (st - 69) / 12) + (hzmode ? V[P_Fine] : 0);
   if (f0 < 0.01) f0 = 0.01; if (f0 > osr * 0.45) f0 = osr * 0.45;
@@ -499,7 +528,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   v->sync = (float)pow(2, clampd(V[P_SyncPitch], 0, 96) / 12); v->link = pt->base[P_SubLink] != 0;
   int op = pt->base[P_OscPwr] != 0, sp = pt->base[P_SubPwr] != 0, np = pt->base[P_NoisePwr] != 0;
   v->saw = op ? LAW_MAIN * fader(V[P_Saw]) : 0; v->pls = op ? LAW_MAIN * fader(V[P_Pls]) : 0;
-  v->pw = (float)clampd(V[P_Pw] + V[P_PwKey] * keyrel / 60 + V[P_PwLfo] * lfo + V[P_PwEnv] * env, 0.01, 0.99);      /* LAW pw: its limits, and what a key adds */
+  v->pw = (float)clampd(V[P_Pw] + V[P_PwKey] * keyrel / 60 + so_cube(V[P_PwLfo], LAW_PWLFO_R) * lfo + so_cube(V[P_PwEnv], LAW_PWENV_R) * env, 0.01, 0.99);      /* LAW pw: its limits, and what a key adds */
   v->sub[0] = sp ? fader(V[P_SubSin]) : 0; v->sub[1] = sp ? fader(V[P_SubTri]) : 0;
   v->sub[2] = sp ? fader(V[P_SubSaw]) : 0; v->sub[3] = sp ? fader(V[P_SubPls]) : 0;
   v->oct[0] = (int)clampd(pt->base[P_SubSinOct], 0, 8); v->oct[1] = (int)clampd(pt->base[P_SubTriOct], 0, 8);
@@ -522,7 +551,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   /* the filter */
   v->filt_on = pt->base[P_FiltPwr] != 0;
   v->lca = (float)(1 - exp(-2 * PI * LAW_LOWCUT / osr)); v->fca = (float)(1 - exp(-2 * PI * LAW_FILT_CUT / osr));
-  double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + V[P_CutoffLfo] * lfo + V[P_CutoffEnv] * env;
+  double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + so_cube(V[P_CutoffLfo], LAW_CUTLFO_R) * (LAW_CUTLFO_UNI ? (lfo + 1) / 2 : lfo) + so_cube(V[P_CutoffEnv], LAW_CUTENV_R) * env;
   double fc = V[P_Tune] * pow(2, (LAW_CUT_REF - 69 + cst) / 12);
   if (fc < 5) fc = 5;
   /* LAW filter (read): c = cutoff / the voice rate, held to 0.2; a = 1 - exp(-2 pi c); the stage's gain is a times a
@@ -604,6 +633,7 @@ static void voice_sound(solo *s, so_voice *v, float *bl, float *br, int n) {
     }
     y = tanhf(y * v->amp);                                  /* LAW amp: the amp's own overdrive, */
     { float a = fabsf(y); if (a > LAW_AMP_KNEE) { a = a < 2 * LAW_AMP_TOP - LAW_AMP_KNEE ? a - (a - LAW_AMP_KNEE) * (a - LAW_AMP_KNEE) / (4 * (LAW_AMP_TOP - LAW_AMP_KNEE)) : LAW_AMP_TOP; y = y < 0 ? -a : a; } }   /* then a ceiling it bends into */
+    if (LAW_VOICE_HANG) { v->hq += s->hqv * (y - v->hq); y -= v->hq; }     /* LAW low cut: the far one is the voice's own, after its amp */
     bl[i] += y * v->panl; br[i] += y * v->panr;
   }
 }
@@ -628,11 +658,11 @@ solo *solo_new(double rate) {
   s->rate = rate > 8000 ? rate : 44100;
   s->fx = rack_new(s->rate * SO_OS);
   if (!s->fx) { free(s); return 0; }
-  s->hqa = 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60; s->lastvel = 0.5f;
+  s->hqa = LAW_VOICE_HANG ? 0 : 1 - exp(-2 * PI * LAW_LOWCUT2 / s->rate); s->hqv = (float)(1 - exp(-2 * PI * LAW_LOWCUT2 / (s->rate * SO_OS))); s->bpm = 120; s->rng = 0x1234567; s->vmseed = 0x9E3779B9u; s->lastkey = 60; s->lastvel = 0.5f;
   so_patch_init(&s->patch);
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   for (int c = 0; c < 16; c++) s->ch[c].slide = 0.5f;
-  band_arp_init(&s->arp, 1); arp_setup(s);
+  band_arp_init(&s->arp, 1); arp_setup(s); s->named = 0;
   return s;
 }
 void solo_free(solo *s) { if (s) { rack_free(s->fx); free(s); } }
@@ -640,7 +670,7 @@ void solo_reset(solo *s) {
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   s->nheld = 0; s->tick = 0; s->time = 0; s->frames = 0; s->lfoc.cut = -1;
   memset(&s->dl, 0, sizeof s->dl); memset(&s->dr, 0, sizeof s->dr); s->hql = s->hqr = 0;
-  rack_reset(s->fx);
+  rack_reset(s->fx); s->named = 0;
   band_arp_init(&s->arp, 1); s->naev = s->iaev = 0; s->stepval = 0;     /* the same seed every time: Rnd plays the same after a load */
 }
 int solo_load(solo *s, const char *xml, size_t len) {
@@ -657,6 +687,7 @@ int solo_load(solo *s, const char *xml, size_t len) {
 int solo_unknown(const solo *s) { return s->patch.nunknown; }
 const char *solo_unknown_name(const solo *s, int i) { return i >= 0 && i < s->patch.nunknown && i < 16 ? s->patch.unknown[i] : ""; }
 void solo_tempo(solo *s, double bpm) { if (bpm >= 20 && bpm <= 999) { s->bpm = bpm; so_patch_tempo(&s->patch, bpm); rack_tempo(s->fx, bpm); s->aset.step = arp_step(&s->patch, bpm); } }
+void solo_song(solo *s, double beat) { rack_song(s->fx, beat); }
 void solo_macro(solo *s, int i, double v) { if (i >= 0 && i < 5) s->macro[i] = (float)clampd(v, 0, 1); }
 double solo_macro_get(const solo *s, int i) { return i >= 0 && i < 5 ? s->macro[i] : 0; }
 void solo_press(solo *s, int ch, double v) { s->ch[ch & 15].press = (float)clampd(v, 0, 1); }
@@ -696,7 +727,7 @@ static void group_start(solo *s, int g, int key, int ch, float vel, int again) {
         v->fresh = 2;                                    /* and once its pitch is known, each wave is moved on (voice_lead) */
       }
     }
-    v->active = 1; v->gate = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->born = s->order;
+    v->active = 1; v->gate = 1; v->hang = 0; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->born = s->order;
     v->keyfrom = from; v->keyto = key; v->glideq = from == key ? 1 : 0; v->glidet = 0; if (v->glideq >= 1) v->keynow = key;
     v->velfrom = was ? v->vel : s->lastvel; v->veltarget = vel;
     if (exp(pt->dom[P_VelGlide]) * LAW_VELGLIDE_TAU < 1e-4 || v->velfrom == vel) { v->vel = vel; v->velq = 0; } else { v->vel = v->velfrom; v->velq = 1; }
@@ -775,10 +806,18 @@ static void play_off(solo *s, int ch, int key, double lift) {
 
 /* what the synth tells its effects: its own effect controls and the slots of its newest voice (none sounding: the
    preset's own settings, every slot at 0) */
+/* LAW fx voice (the code reader, rack-q8, and the lab's take fxvoice): the effects follow ONE voice, whether it sounds or
+ * not, and a free voice keeps its last values. While GlobalArpPower is on (196 of 200 presets) that is voice 1 of the pool,
+ * from the load until an arpeggio note on the first held key names its own; with the power off it is the newest note that
+ * still has a voice (ringing ones too), else voice 1. */
 static void fx_look(solo *s) {
-  const so_voice *nv = 0; rack_ctl c; const double *V;
-  for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && (!nv || s->v[i].born > nv->born)) nv = &s->v[i];
-  V = nv ? nv->val : s->patch.dom;
+  const so_voice *nv = 0; rack_ctl c; const double *V; const so_patch *pt = &s->patch;
+  if (!LAW_FX_VOICE || pt->base[P_GlobalArpPower] < 0.5) s->named = -1;
+  if (s->named >= 0) nv = &s->v[s->named];
+  else for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && (!nv || s->v[i].born > nv->born)) nv = &s->v[i];
+  if (!nv && LAW_FX_VOICE) nv = &s->v[0];
+  if (nv && !nv->born) nv = 0;                      /* a voice that never played: the preset's own values */
+  V = nv ? nv->val : pt->dom;
   rack_ctl_init(&c);
   c.power = (float)V[P_GlobalFxPower];
   for (int i = 0; i < RACK_PLACES; i++) c.place[i] = (float)V[P_FxPower1 + i];
@@ -861,7 +900,12 @@ static void render_part(solo *s, float *left, float *right, int frames) {
   while (done < frames) {
     while (s->iaev < s->naev && arp_frame(s, s->iaev) <= done) {      /* the arpeggiator's notes due now */
       const band_arp_event *e = &s->aev[s->iaev++];
-      if (e->on) { int c = s->arpch[e->key & 127]; s->arpon[e->key & 127] = (unsigned char)c; play_on(s, c, e->key, e->strike); }
+      if (e->on) {
+        int c = s->arpch[e->key & 127]; s->arpon[e->key & 127] = (unsigned char)c; play_on(s, c, e->key, e->strike);
+        int f = s->aset.input ? band_arp_first(&s->arp, &s->aset) : -1;   /* LAW fx voice: a step that plays the first held */
+        if (f >= 0 && e->key >= f && (e->key - f) % 12 == 0)                 /* key, at any octave, names its voice (one key: every step; Helios) */
+          for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && s->v[i].born == s->order) { s->named = i - s->v[i].uni; break; }
+      }
       else play_off(s, s->arpon[e->key & 127], e->key, 0);
     }
     int look = s->tick == 0, n = SO_CTL - s->tick; if (n > frames - done) n = frames - done;
@@ -881,7 +925,9 @@ static void render_part(solo *s, float *left, float *right, int frames) {
         voice_look(s, v, dt); voice_set(s, v, SO_CTL * SO_OS, 0);
       }
       voice_sound(s, v, s->busl, s->busr, n * SO_OS);
-      if (!v->gate && v->aenv.stage == 0 && s->tick + n == SO_CTL) v->active = 0;
+      if (!v->gate && v->aenv.stage == 0 && s->tick + n == SO_CTL) {
+        if (!LAW_VOICE_HANG || v->hang >= LAW_VOICE_HANG) v->active = 0; else v->hang += SO_CTL;
+      }
     }
     if (s->fxon) {                                    /* the effects, at twice the rate, before the way down */
       if (look) fx_look(s);

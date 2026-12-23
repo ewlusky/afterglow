@@ -212,8 +212,11 @@ static str join(arena *a, str x, str y, str z)
   return (str){ o, x.n + y.n + z.n };
 }
 
+typedef struct { char id[32]; int f; } idrow;            /* an id and the entry it stands for */
+typedef struct { idrow *v; int n, cap; } idlist;
 struct glow_scan {
   arena keep, pack, one;                /* what is handed out; a pack's texts while it is read; one sound's */
+  idlist sets, tables;                  /* what the zip lists by ids: its sample sets' .sfz (glowsets.txt), its wavetables (glowtables.txt) */
   jmp_buf out;
   const glow_zip *z;
   const char *why;
@@ -309,13 +312,15 @@ static int note_num(str v, int given, double *out)   /* 60, c4, c#4, db4 (sfz: c
   return 1;
 }
 enum { K_SAMPLE, K_KEY, K_LOKEY, K_HIKEY, K_CENTER, K_TRANSPOSE, K_LOOP_MODE, K_LOOPMODE, K_LOOP_START, K_LOOPSTART, K_LOOP_END,
-  K_LOOPEND, K_LOVEL, K_HIVEL, K_VOLUME, K_TUNE, K_OFFSET, K_END, K_RELEASE, NK };
+  K_LOOPEND, K_LOVEL, K_HIVEL, K_VOLUME, K_TUNE, K_OFFSET, K_END, K_RELEASE, K_SEQ, K_SEQ_OF, K_PAN, NK };
 static const char *const OPCODE[NK] = { "sample", "key", "lokey", "hikey", "pitch_keycenter", "transpose", "loop_mode", "loopmode",
-  "loop_start", "loopstart", "loop_end", "loopend", "lovel", "hivel", "volume", "tune", "offset", "end", "ampeg_release" };
+  "loop_start", "loopstart", "loop_end", "loopend", "lovel", "hivel", "volume", "tune", "offset", "end", "ampeg_release",
+  "seq_position", "seq_length", "pan" };
 typedef struct { str v[NK]; uint32_t given; } ops;   /* the opcodes this reader asks for, as a header or a region gives them */
 typedef struct {
   str sample;                           /* the entry's path */
   double lokey, hikey, root, lovel, hivel, volume, tune, offset, end, ls, le, release;
+  double seq, seq_of, pan;              /* its place in a round of samples that take turns, and how many they are */
   int has_end, has_loop, has_release;
 } region;
 
@@ -420,6 +425,8 @@ static region *parse_sfz(arena *a, str text, str dir, int *count)
     o->has_end = given(r, K_END); o->end = o->has_end ? js_number(r->v[K_END]) : 0;
     o->ls = o->has_loop ? js_number(r->v[ks]) : 0; o->le = o->has_loop ? js_number(r->v[ke]) + 1 : 0;
     o->has_release = given(r, K_RELEASE); o->release = o->has_release ? js_number(r->v[K_RELEASE]) : 0;
+    o->seq = filled(r, K_SEQ) ? js_number(r->v[K_SEQ]) : 1; o->seq_of = filled(r, K_SEQ_OF) ? js_number(r->v[K_SEQ_OF]) : 1;
+    o->pan = filled(r, K_PAN) ? js_number(r->v[K_PAN]) : 0;
   }
   *count = nall;
   return out;
@@ -628,8 +635,25 @@ static void pack_done(glow_scan *sc, making *m, str id, int kind)
   p->id = p->name = pid; p->kind = kind;
   p->sounds = m->s; p->nsounds = m->n; p->skipped = m->skip; p->nskipped = m->nskip;
 }
-/* a melodic sound's zones from an .sfz's regions: those whose sample is in the zip */
-static glow_pzone *sfz_zones(glow_scan *sc, arena *a, int sfz, int *count, int *has_release, double *release)
+/* A zone of a set tuned by a preset's knobs (packs.js tuned): a sampler plays the sample of the key that sounds, not of
+   the key that is held, so a zone's keys move as its root does. The first and last zones keep the ends of the keyboard;
+   0 = no key reaches it any more. */
+typedef struct { double semis, cents; } tuning;
+static int tuned(glow_pzone *o, tuning t)
+{
+  if (t.semis != 0) {
+    o->lokey = o->lokey <= 0 ? 0 : o->lokey - t.semis; o->hikey = o->hikey >= 127 ? 127 : o->hikey - t.semis;
+    if (o->lokey > 127 || o->hikey < 0) return 0;
+    if (o->lokey < 0) o->lokey = 0;
+    if (o->hikey > 127) o->hikey = 127;
+    o->root -= t.semis;
+  }
+  if (t.cents != 0) o->tune += t.cents;
+  return 1;
+}
+/* a melodic sound's zones from an .sfz's regions: those whose sample is in the zip, and of samples that take turns the
+   first (a slot would play them all at once), tuned as the preset says; the release is the first's that says one */
+static glow_pzone *sfz_zones(glow_scan *sc, arena *a, int sfz, tuning how, int *count, int *has_release, double *release)
 {
   int nr = 0, n = 0;
   region *r = parse_sfz(a, text_of(sc, a, sfz), dir_of(name_of(sc, sfz)), &nr);
@@ -637,13 +661,15 @@ static glow_pzone *sfz_zones(glow_scan *sc, arena *a, int sfz, int *count, int *
   *has_release = 0; *release = 0;
   for (int i = 0; i < nr; i++) {
     int f = has(sc, r[i].sample);
-    if (f < 0) continue;
-    glow_pzone *o = &z[n++];
+    if (f < 0 || r[i].seq > 1) continue;
+    glow_pzone *o = &z[n];
     memset(o, 0, sizeof *o);
     o->file = f; o->lokey = r[i].lokey; o->hikey = r[i].hikey; o->root = r[i].root; o->lovel = r[i].lovel; o->hivel = r[i].hivel;
     o->tune = r[i].tune; o->vol = r[i].volume; o->off = r[i].offset;
     o->has_end = r[i].has_end; o->end = r[i].end; o->has_loop = r[i].has_loop; o->ls = r[i].ls; o->le = r[i].le;
     o->pad = GLOW_NONE; o->pcol = GLOW_NONE;
+    if (!tuned(o, how)) continue;
+    n++;
     if (!*has_release && r[i].has_release) { *has_release = 1; *release = r[i].release; }
   }
   *count = n;
@@ -758,8 +784,8 @@ static int sampler_on(str pre, int k)               /* new RegExp(`id="Sampler $
   const char *q = (const char *)memchr(pre.p + v, '"', pre.n - v);
   return q && js_number(sub(pre, v, (size_t)(q - pre.p))) > 0.5;
 }
-/* new RegExp(`<Module_${k}>[\\s\\S]*?<Instrument[^>]*Name="([^"]*)"`): the sample set a preset's sampler plays */
-static int module_set(str pre, int k, str *out)
+/* new RegExp(`<Module_${k}>[\\s\\S]*?<Instrument[^>]*Name="([^"]*)"`): the sample set a preset's sampler plays, and its tag */
+static int module_set(str pre, int k, str *out, str *tag)
 {
   char pat[] = "<Module_?>";
   pat[8] = (char)('0' + k);
@@ -774,10 +800,111 @@ static int module_set(str pre, int k, str *out)
     for (size_t j = stop; j >= a0 + 6; j--) {         /* the last Name=" of the tag that is closed again */
       if (memcmp(pre.p + j - 6, "Name=\"", 6)) continue;
       const char *q = (const char *)memchr(pre.p + j, '"', pre.n - j);
-      if (q) { *out = sub(pre, j, (size_t)(q - pre.p)); return 1; }
+      if (!q) continue;
+      const char *e = (const char *)memchr(q, '>', pre.n - (size_t)(q - pre.p));
+      *out = sub(pre, j, (size_t)(q - pre.p)); *tag = sub(pre, from, e ? (size_t)(e - pre.p) : pre.n);
+      return 1;
     }
   }
 }
+/* ---- sample sets by their id (packs.js setsById, idOf, knob, coarse, fine, equator2), and wavetables ---- */
+static void list_by_id(glow_scan *sc, const char *name, idlist *o)
+{
+  int f = glow_zip_find(sc->z, name);
+  if (f < 0) return;
+  str t = text_of(sc, &sc->keep, f);
+  for (size_t at = 0; at <= t.n;) {
+    size_t e = find(t, LIT("\n"), at), n = 0;
+    if (e == NPOS) e = t.n;
+    str l = sub(t, at, e);
+    at = e + 1;
+    if (l.n && l.p[l.n - 1] == '\r') l.n--;
+    while (n < l.n && n < 32 && (is_digit(l.p[n]) || (l.p[n] >= 'a' && l.p[n] <= 'f'))) n++;
+    if (n < 32 || l.n < 34 || l.p[32] != ' ' || memchr(l.p, '\r', l.n)) continue;
+    int s = has(sc, cstr(dup_s(&sc->keep, sub(l, 33, l.n)))), k;
+    for (k = 0; k < o->n; k++) if (!memcmp(o->v[k].id, l.p, 32)) break;
+    if (s < 0 || k < o->n) continue;
+    idrow *r = PUSH(&sc->keep, o->v, o->n, o->cap);
+    memcpy(r->id, l.p, 32); r->f = s;
+  }
+}
+static int by_id(const idlist *l, const char *id, size_t n)   /* the entry of an id written with or without its dashes, or -1 */
+{
+  char h[32]; size_t k = 0;
+  for (size_t i = 0; i < n; i++) {
+    if (id[i] == '-') continue;
+    if (k == 32) return -1;
+    h[k++] = (char)low(id[i]);
+  }
+  if (k == 32) for (int i = 0; i < l->n; i++) if (!memcmp(l->v[i].id, h, 32)) return l->v[i].f;
+  return -1;
+}
+static int set_by_tag(const glow_scan *sc, str tag) /* the set a preset's tag names by its uuid="..." (any letter case), or -1 */
+{
+  for (size_t at = 0; (at = findi(tag, LIT("uuid=\""), at)) != NPOS; at++) {
+    if (at > 0 && is_word((unsigned char)tag.p[at - 1])) continue;
+    const char *v = tag.p + at + 6, *q = (const char *)memchr(v, '"', tag.n - at - 6);
+    if (q) return by_id(&sc->sets, v, (size_t)(q - v));
+  }
+  return -1;
+}
+/* a preset's number (id: "Source ? Level", the ? its number), or `none` where it does not give it */
+static double knob(str pre, const char *id, int k, double none)
+{
+  char pat[64]; size_t n = 0;
+  memcpy(pat, "id=\"", 4); n = 4;
+  for (; *id; id++) pat[n++] = *id == '?' ? (char)('0' + k) : *id;
+  memcpy(pat + n, "\" value=\"", 9); n += 9;
+  for (size_t at = 0; (at = find(pre, (str){ pat, n }, at)) != NPOS; at++) {
+    if (at > 0 && is_word((unsigned char)pre.p[at - 1])) continue;
+    const char *v = pre.p + at + n, *q = (const char *)memchr(v, '"', pre.n - at - n);
+    if (!q) continue;
+    double x = js_number((str){ v, (size_t)(q - v) });
+    return x == x ? x : none;
+  }
+  return none;
+}
+/* semitones a sampler is tuned by: a knob of four octaves either way that stops at whole ones (an octave is saved as
+   11.6 to 12.4 of them, wherever the hand let go) */
+static double coarse(str pre, const char *id, int k) { double v = jround(48 * knob(pre, id, k, 0)); return truthy(v) ? v : 0; }
+/* cents its fine knob adds: slow about the middle, 99 at either end */
+static double fine(str pre, const char *id, int k) { double v = knob(pre, id, k, 0); v = 99 * v * v * v; return truthy(v) ? v : 0; }
+static int is_equator2(str head)                    /* /\sversion="2/ */
+{
+  for (size_t at = 0; (at = find(head, LIT("version=\"2"), at)) != NPOS; at++) if (at > 0 && ws_before(head.p, at)) return 1;
+  return 0;
+}
+/* What an Equator2 preset plays in a slot: a set's .sfz and how it is tuned, or -1 and why. Its own engine
+   is not behind the slots yet, so only a sound that is nothing but samples is played, by the loudest of its sources. */
+static int equator2(glow_scan *sc, arena *a, str pre, tuning *how, str *why)
+{
+  size_t b0 = find(pre, LIT("<SAMPLER>"), 0), b1 = b0 == NPOS ? NPOS : find(pre, LIT("</SAMPLER>"), b0 + 9);
+  str block = b1 == NPOS ? (str){ pre.p, 0 } : sub(pre, b0, b1 + 10), lost = { 0, 0 };
+  int best = -1, other = 0, gone = 0; double most = 0;
+  for (int k = 1; k <= 6; k++) {
+    if (!(knob(pre, "Source ? Enabled", k, 0) > 0)) continue;
+    if (trunc(knob(pre, "Source ? Type", k, 0)) != 1) { other = 1; continue; }
+    char pat[] = "<MODULE?>";
+    str tag = { pre.p, 0 };
+    pat[7] = (char)('0' + k - 1);
+    for (size_t at = 0; !tag.n && (at = find(block, cstr(pat), at)) != NPOS; at++) {
+      size_t v = at + sizeof pat - 1, w;
+      while (v < block.n && (w = ws_at(block.p + v, block.n - v)) != 0) v += w;
+      if (starts(sub(block, v, block.n), LIT("<INSTRUMENT"))) {
+        const char *q = (const char *)memchr(block.p + v, '>', block.n - v);
+        if (q) tag = sub(block, at, (size_t)(q - block.p) + 1);
+      }
+    }
+    int sfz = set_by_tag(sc, tag); double level = knob(pre, "Source ? Level", k, 0);
+    if (sfz < 0) { if (!gone) { lost = xmlattr(a, tag, "name"); if (!lost.n) lost = LIT("?"); } gone = 1; continue; }
+    if (best < 0 || level > most) { best = sfz; most = level; *how = (tuning){ coarse(pre, "Source ? Coarse", k), fine(pre, "Source ? Fine", k) }; }
+  }
+  if (other) { *why = LIT("a sound for the Equator2 engine"); return -1; }
+  if (gone) { *why = join(a, LIT("its samples ("), lost, LIT(") are not in this pack")); return -1; }
+  if (best < 0) *why = LIT("none of its sources is on");
+  return best;
+}
+
 static void noise_pack(glow_scan *sc, int man)
 {
   arena *pa = &sc->pack, *oa = &sc->one;
@@ -805,12 +932,16 @@ static void noise_pack(glow_scan *sc, int man)
     if (startsi(engine, LIT("equator")) && p >= 0) {
       str pre = text_of(sc, oa, p), head = element(pre, LIT("<EQUATOR_PRESET"));
       str tags = xmlattr(oa, head, "tags"), desc = trim(xmlattr(oa, head, "description")), set = { 0, 0 };
-      int sfz = -1;
-      for (int k = 0; k < 2 && sfz < 0; k++) {
-        str raw;
-        if (!sampler_on(pre, k + 1) || !module_set(pre, k, &raw)) continue;
-        set = unxml(oa, raw);
-        sfz = has(sc, norm_path(oa, join(oa, join(oa, base, LIT("Equator/Samples/"), set), LIT("/"), join(oa, set, LIT(".sfz"), LIT("")))));
+      int sfz = -1; tuning how = { 0, 0 };
+      if (is_equator2(head)) {
+        str why = { 0, 0 };
+        sfz = equator2(sc, oa, pre, &how, &why);
+        if (sfz < 0) { skipped(sc, &m, name, why); continue; }
+      } else for (int k = 0; k < 2 && sfz < 0; k++) {
+        str raw, tag;
+        if (!sampler_on(pre, k + 1) || !module_set(pre, k, &raw, &tag)) continue;
+        set = unxml(oa, raw); sfz = set_by_tag(sc, tag); how = (tuning){ coarse(pre, "Sampler ?Coarse", k + 1), fine(pre, "Sampler ?Fine", k + 1) };
+        if (sfz < 0) sfz = has(sc, norm_path(oa, join(oa, join(oa, base, LIT("Equator/Samples/"), set), LIT("/"), join(oa, set, LIT(".sfz"), LIT("")))));
       }
       if (sfz < 0) {
         /* no samples at all: its oscillators as a voice of the engine's own, if anything of them is heard */
@@ -826,7 +957,7 @@ static void noise_pack(glow_scan *sc, int man)
         continue;
       }
       int nz = 0, has_release = 0; double release = 0;
-      glow_pzone *z = sfz_zones(sc, oa, sfz, &nz, &has_release, &release);
+      glow_pzone *z = sfz_zones(sc, oa, sfz, how, &nz, &has_release, &release);
       if (!nz) { skipped(sc, &m, name, LIT("its .sfz names no sample that is here")); continue; }
       glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
                              ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, z, nz);
@@ -1060,7 +1191,7 @@ static void sfz_sounds(glow_scan *sc, const int *list, int n, str zip_name)
     drop(oa);
     str name = base_of(name_of(sc, list[i]));
     if (endsi(name, LIT(".sfz"))) name.n -= 4;
-    glow_pzone *z = sfz_zones(sc, oa, list[i], &nz, &has_release, &release);
+    glow_pzone *z = sfz_zones(sc, oa, list[i], (tuning){ 0, 0 }, &nz, &has_release, &release);
     if (!nz) { skipped(sc, &m, name, LIT("its samples are not in the zip")); continue; }
     glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, LIT("")), LIT(""), LIT(""), 0x7199ffu, 0x6fe6ffu, z, nz);
     s->has_release = has_release; s->release = release;
@@ -1079,6 +1210,7 @@ glow_scan *glow_scan_zip(const glow_zip *z, const char *zip_name, const char **w
   int code = setjmp(sc->out);
   if (code) { if (why) *why = code == 1 ? "no memory" : sc->why; glow_scan_free(sc); return 0; }
   int total = glow_zip_count(z), nloose = 0, nman = 0;
+  list_by_id(sc, "glowsets.txt", &sc->sets); list_by_id(sc, "glowtables.txt", &sc->tables);
   for (int i = 0; i < total; i++) if (endsi(name_of(sc, i), LIT(".manifest"))) { nman++; noise_pack(sc, i); }
   for (int i = 0; i < total; i++) if (eqi(base_of(name_of(sc, i)), LIT("renders.json"))) rendered_kits(sc, i, cstr(zip_name));
   int *loose = (int *)get(&sc->pack, (size_t)(total ? total : 1) * sizeof *loose);
@@ -1129,6 +1261,13 @@ static double zone_frames(const glow_pzone *z, double frames)
   double end = L.has ? L.le : z->has_end ? jmin(frames, z->end + 1) : frames, n = jmax(0, end - off);
   return truthy(z->cap) && !L.has ? jmin(n, z->cap) : n;
 }
+static int head_info(const glow_zip *z, int f, uint8_t *head, glow_ainfo *ai)   /* (head: 65536 bytes of room; a FLAC says it all in the first few) */
+{
+  size_t n = glow_zip_head(z, f, head, 4096);
+  if (n && glow_audio_info(head, n, ai)) return 1;
+  n = n < 4096 ? 0 : glow_zip_head(z, f, head, 65536);
+  return n && glow_audio_info(head, n, ai);
+}
 /* a file's frames and channels from its first bytes (one whose header does not say counts as 10 s of stereo) */
 static const meta *meta_of(metas *ms, int f)
 {
@@ -1137,9 +1276,8 @@ static const meta *meta_of(metas *ms, int f)
   meta *m = &ms->all[f];
   if (!m->known) {
     glow_ainfo ai;
-    size_t n = glow_zip_head(ms->z, f, ms->head, 65536);
     *m = none;
-    if (n && glow_audio_info(ms->head, n, &ai)) { m->known = 1; m->ch = ai.ch; m->frames = (double)ai.frames; }
+    if (head_info(ms->z, f, ms->head, &ai)) { m->known = 1; m->ch = ai.ch; m->frames = (double)ai.frames; }
   }
   return m;
 }
@@ -1450,3 +1588,118 @@ out:
   free(plan.zones); free(at); free(rep); free(loud); free(zb); free(done);
   return snd;
 }
+
+/* ---- a sample set, whole -------------------------------------------------------------------------------------------- */
+/* (set first: the two are one address; a scan of its own holds its texts and its lists, so the caller's is only read) */
+typedef struct { glow_samples set; glow_scan sc; } whole;
+
+static int32_t midi(double v, int32_t none) { return v == v ? clampi(jround(v), 0, 127) : none; }
+static uint32_t frame_of(double v, uint32_t most) { return !(v > 0) ? 0 : v >= (double)most ? most : (uint32_t)v; }
+glow_samples *glow_samples_open(const glow_scan *s, const char *uuid, const char **why)
+{
+  whole *w = (whole *)calloc(1, sizeof *w);
+  if (why) *why = 0;
+  if (!w) { if (why) *why = "no memory"; return 0; }
+  glow_scan *sc = &w->sc;
+  sc->z = s->z; sc->keep.out = sc->pack.out = sc->one.out = &sc->out;
+  int code = setjmp(sc->out);
+  if (code) { if (why) *why = code == 1 ? "no memory" : sc->why; glow_samples_free(&w->set); return 0; }
+  int sfz = by_id(&s->sets, uuid, strlen(uuid)), nr = 0, total = glow_zip_count(s->z), nz = 0, ns = 0;
+  if (sfz < 0) { if (why) *why = "a sample set that is not in this zip"; glow_samples_free(&w->set); return 0; }
+  region *r = parse_sfz(&sc->one, text_of(sc, &sc->one, sfz), dir_of(name_of(sc, sfz)), &nr);
+  glow_szone *z = (glow_szone *)get(&sc->keep, (size_t)(nr ? nr : 1) * sizeof *z);
+  glow_ssample *m = (glow_ssample *)get(&sc->keep, (size_t)(nr ? nr : 1) * sizeof *m);
+  int *at = (int *)get(&sc->one, (size_t)(total ? total : 1) * sizeof *at);   /* an entry -> its sample + 1 (-1: no good) */
+  uint8_t *head = (uint8_t *)get(&sc->one, 65536);
+  memset(at, 0, (size_t)(total ? total : 1) * sizeof *at);
+  for (int i = 0; i < nr; i++) {
+    int f = has(sc, r[i].sample);
+    if (f < 0 || at[f] < 0) continue;
+    if (!at[f]) {
+      glow_ainfo ai;
+      if (!head_info(s->z, f, head, &ai) || ai.ch < 1 || ai.frames < 1 || ai.frames > 0x7fffffffu) { at[f] = -1; continue; }
+      glow_ssample *o = &m[ns];
+      memset(o, 0, sizeof *o);
+      o->file = f; o->rate = ai.rate; o->ch = ai.ch < 2 ? 1 : 2; o->frames = (uint32_t)ai.frames;
+      w->set.bytes += (uint64_t)o->frames * o->ch * 2;
+      at[f] = ++ns;
+    }
+    glow_szone *o = &z[nz];
+    uint32_t n = m[at[f] - 1].frames;
+    memset(o, 0, sizeof *o);
+    o->sample = at[f] - 1;
+    o->lokey = midi(r[i].lokey, 0); o->hikey = midi(r[i].hikey, 127); o->lovel = midi(r[i].lovel, 0); o->hivel = midi(r[i].hivel, 127);
+    o->root = r[i].root == r[i].root ? r[i].root : 60;
+    o->tune = truthy(r[i].tune) ? r[i].tune : 0; o->vol = truthy(r[i].volume) ? r[i].volume : 0; o->pan = truthy(r[i].pan) ? r[i].pan : 0;
+    o->seq = clampi(r[i].seq, 1, 9999); o->seq_of = clampi(r[i].seq_of, o->seq, 9999);
+    o->start = frame_of(r[i].offset, n); o->end = r[i].has_end ? frame_of(r[i].end + 1, n) : n;
+    if (o->end <= o->start) continue;                 /* (nothing of it is played) */
+    if (r[i].has_loop) {
+      uint32_t ls = frame_of(r[i].ls, n), le = frame_of(r[i].le, o->end);   /* (one that gives the file's length ends with the file) */
+      if (ls >= o->start && le > ls + 1) { o->loop = 1; o->ls = ls; o->le = le; }
+    }
+    nz++;
+  }
+  drop(&sc->one);
+  if (!nz) { if (why) *why = "its .sfz names no sample that is here"; glow_samples_free(&w->set); return 0; }
+  w->set.nz = nz; w->set.ns = ns; w->set.zones = z; w->set.samples = m;
+  return &w->set;
+}
+int glow_samples_decode(glow_samples *set, int k, const char **why)
+{
+  size_t n = 0; void *own = 0;
+  glow_audio ab;
+  if (why) *why = 0;
+  if (k < 0 || k >= set->ns) { if (why) *why = "not a sample of this set"; return 0; }
+  glow_ssample *m = &set->samples[k];
+  if (m->pcm[0]) return 1;
+  const uint8_t *b = glow_zip_bytes(((whole *)(void *)set)->sc.z, m->file, &n, &own, why);
+  if (!b) return 0;
+  memset(&ab, 0, sizeof ab);
+  int ok = glow_audio_decode(b, n, &ab, why);
+  free(own);
+  if (!ok) return 0;
+  int16_t *d = ab.ch == m->ch ? (int16_t *)calloc((size_t)m->frames, m->ch * sizeof *d) : 0;
+  if (!d) { if (why) *why = ab.ch == m->ch ? "no memory" : "a sound file whose header makes no sense"; glow_audio_free(&ab); return 0; }
+  uint64_t have = ab.frames < m->frames ? ab.frames : m->frames;
+  for (uint32_t c = 0; c < m->ch; c++) for (uint64_t i = 0; i < have; i++) d[(uint64_t)c * m->frames + i] = pcm16((double)ab.x[i * ab.ch + c] * 32768);
+  glow_audio_free(&ab);
+  m->pcm[1] = m->ch == 2 ? d + m->frames : d;
+  m->pcm[0] = d;
+  return 1;
+}
+void glow_samples_free(glow_samples *set)
+{
+  if (!set) return;
+  whole *w = (whole *)(void *)set;
+  for (int i = 0; i < set->ns; i++) free((void *)(uintptr_t)set->samples[i].pcm[0]);
+  drop(&w->sc.keep); drop(&w->sc.one);
+  free(w);
+}
+
+/* ---- a wavetable ---------------------------------------------------------------------------------------------------- */
+glow_table *glow_table_open(const glow_scan *s, const char *id, const char **why)
+{
+  int f = by_id(&s->tables, id, strlen(id));
+  size_t n = 0; void *own = 0;
+  glow_audio ab;
+  glow_table *t = 0;
+  if (why) *why = 0;
+  if (f < 0) { if (why) *why = "a wavetable that is not in this zip"; return 0; }
+  const uint8_t *b = glow_zip_bytes(s->z, f, &n, &own, why);
+  if (!b) return 0;
+  memset(&ab, 0, sizeof ab);
+  int ok = glow_audio_decode(b, n, &ab, why);
+  free(own);
+  if (!ok) return 0;
+  if (ab.ch != 1 || !ab.frames || ab.frames % GLOW_CYCLE || ab.frames / GLOW_CYCLE > 4096) { if (why) *why = "a wavetable that is not whole waves of 2048 samples"; }
+  else if (!(t = (glow_table *)malloc(sizeof *t + (size_t)ab.frames * sizeof(int16_t)))) { if (why) *why = "no memory"; }
+  else {
+    int16_t *d = (int16_t *)(void *)(t + 1);            /* (in one piece with it) */
+    for (uint64_t i = 0; i < ab.frames; i++) d[i] = pcm16((double)ab.x[i] * 32768);
+    t->cycles = (int32_t)(ab.frames / GLOW_CYCLE); t->pcm = d;
+  }
+  glow_audio_free(&ab);
+  return t;
+}
+void glow_table_free(glow_table *t) { free(t); }
