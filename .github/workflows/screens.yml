@@ -26,59 +26,14 @@ jobs:
           brew install xcodegen
       - name: The Xcode project
         run: cd apple && xcodegen generate
-      - name: A debug build for the simulator
-        timeout-minutes: 15
-        run: |
-          set -o pipefail
-          cd apple
-          xcodebuild build -project Afterglow.xcodeproj -scheme Afterglow -configuration Debug -derivedDataPath DerivedData \
-            -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' 2>&1 | tee /tmp/build.log | grep -E "error:|\*\* " || true
-          grep -q "\*\* BUILD SUCCEEDED \*\*" /tmp/build.log
       - name: Pictures of the screens in the simulator (into this log, between @@SHOT and @@END, as JPEG in base64)
-        # A debug build only: AFTERGLOW_SHOT names the state the app opens in (App/Model.swift shot(), App/Shots.swift). No sound pack
-        # and nothing signed is in it; the pictures are the built-in sounds' screens. Pictures never hold the job up:
-        # each simulator command has a time it may take (a stuck one held the whole job once), a step that fails
-        # here does not fail the job, and it comes last, after the builds for a device.
-        timeout-minutes: 21
+        # A debug build only: AFTERGLOW_SHOT names the state the app opens in (App/Model.swift shot(), App/Shots.swift).
+        # The script holds the Mac no longer than its limit, prints what it has by then, and says what failed. The later
+        # sizes are looked at whether or not the first one went well.
         run: |
-          ( sleep 1140; echo "(pictures: out of time)"; pkill -9 -f simctl; pkill -9 -f Simulator; kill -9 $$ ) & dog=$!
-          cd apple
-          app=DerivedData/Build/Products/Debug-iphonesimulator/Afterglow.app
-          [ -d "$app" ] || { echo "no simulator build"; exit 1; }
-          within() { # within <seconds> <command...>: the command, stopped if it takes longer
-            secs="$1"; shift
-            "$@" & p=$!
-            ( sleep "$secs"; kill -9 "$p" 2>/dev/null && echo "  (stopped after $secs s: $*)" ) & w=$!
-            r=0; wait "$p" || r=$?
-            kill "$w" 2>/dev/null || true; wait "$w" 2>/dev/null || true
-            return $r
-          }
-          shoot() { # shoot <device name> <states...>
-            name="$1"; shift
-            dev=$(within 60 xcrun simctl list devices available | grep -F "$name (" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
-            [ -n "$dev" ] || { echo "no simulator named $name"; return 0; }
-            echo "$name: booting"
-            within 60 xcrun simctl boot "$dev" 2>/dev/null || true
-            within 240 xcrun simctl bootstatus "$dev" -b > /dev/null || { echo "$name: did not boot"; return 0; }
-            within 30 xcrun simctl status_bar "$dev" override --time "9:41" --batteryState charged --batteryLevel 100 2>/dev/null || true
-            echo "$name: installing"
-            within 120 xcrun simctl install "$dev" "$app" || { echo "$name: not installed"; return 0; }
-            for shot in "$@"; do
-              echo "$name: $shot"
-              within 30 xcrun simctl terminate "$dev" com.evanlusky.afterglow 2>/dev/null || true
-              SIMCTL_CHILD_AFTERGLOW_SHOT=$shot within 60 xcrun simctl launch "$dev" com.evanlusky.afterglow > /dev/null || { echo "  not launched"; continue; }
-              case "$shot" in band | loops) sleep 13 ;; take) sleep 11 ;; *) sleep 7 ;; esac   # (App/Shots.swift plays itself first)
-              f="/tmp/shot-$(echo "$name" | tr -cd 'A-Za-z0-9')-$shot"
-              within 60 xcrun simctl io "$dev" screenshot "$f.png" > /dev/null 2>&1 || { echo "  no picture"; continue; }
-              sips -s format jpeg -s formatOptions 62 --resampleWidth 560 "$f.png" --out "$f.jpg" > /dev/null
-              echo "@@SHOT $name $shot $(sips -g pixelWidth -g pixelHeight "$f.png" | awk '/pixel/ {printf "%s ", $2}')"
-              base64 -b 120 -i "$f.jpg"
-              echo "@@END"
-            done
-            within 30 xcrun simctl terminate "$dev" com.evanlusky.afterglow 2>/dev/null || true
-            within 60 xcrun simctl shutdown "$dev" 2>/dev/null || true
-          }
-          shoot "iPhone 18 Pro Max" grid take band loops sounds touch song kit instruments
-          shoot "iPhone SE (3rd generation)" band loops touch
-          shoot "iPad mini (A17 Pro)" band loops
-          kill "$dog" 2>/dev/null || true
+          rc=0
+          shoot() { sh apple/tools/shots.sh Afterglow com.evanlusky.afterglow AFTERGLOW_SHOT "$@" || rc=1; }
+          SHOTS_WAIT=13 SHOTS_LIMIT=900 shoot "iPhone 18 Pro Max" grid take band loops sounds touch song kit instruments
+          SHOTS_WAIT=13 SHOTS_LIMIT=480 shoot "iPhone SE (3rd generation)" band loops touch
+          SHOTS_WAIT=13 SHOTS_LIMIT=480 shoot "iPad mini (A17 Pro)" band loops
+          exit $rc

@@ -13,7 +13,8 @@
 #
 # It never holds the Mac. All of the work runs beside this script with its words in a file; this script waits for it
 # SHOTS_LIMIT seconds at most (600), then stops what is left of it and prints what there is. Each simulator command
-# has a time of its own as well. (A simulator that will not boot once held a job until its last minute.)
+# has a time of its own as well. (A simulator that will not boot once held a job until its last minute.) An app has
+# SHOTS_WAIT seconds (9) from its launch to its picture: longer where it plays itself something first.
 # -> 0 when every picture was made.
 set -u
 [ $# -ge 5 ] || { echo "shots.sh SCHEME BUNDLE-ID VARIABLE SIMULATOR NAME..." >&2; exit 2; }
@@ -60,7 +61,7 @@ work() {
     within 30 xcrun simctl terminate "$dev" "$bundle" 2>/dev/null || true
     # (simctl hands every SIMCTL_CHILD_x on to the app as x)
     within 60 env "SIMCTL_CHILD_$variable=$shot" xcrun simctl launch "$dev" "$bundle" > /dev/null || { echo "  not launched"; missed=$((missed + 1)); continue; }
-    sleep 9
+    sleep "${SHOTS_WAIT:-9}"
     f="$tmp/$shot"
     within 60 xcrun simctl io "$dev" screenshot "$f.png" > /dev/null 2>&1 || { echo "  no picture"; missed=$((missed + 1)); continue; }
     sips -s format jpeg -s formatOptions 60 --resampleHeightWidthMax 1200 "$f.png" --out "$f.jpg" > /dev/null
