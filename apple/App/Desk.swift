@@ -493,13 +493,18 @@ extension Desk {
     tiles?.wake()
   }
 
-  /// A row comes in, all of it together.
+  /// A row comes in, all of it together; again, and it does not.
   func bring(row: Int) {
     guard let app = app else { return }
     let s = app.live.snap
     lays = nil
-    app.queueSet(row)
-    go(s)
+    let comes = s.queued.indices.filter { s.queued[$0] == row }
+    if comes.isEmpty {
+      app.queueSet(row)
+      go(s)
+    } else {
+      for t in comes { app.queue(t, slot: row) }
+    }
     strip?.wake()
     tiles?.wake()
   }

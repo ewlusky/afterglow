@@ -67,7 +67,7 @@ struct LoopsPage: View {
     .disabled(!any)
     .accessibilityLabel("Row \(row + 1)")
     .accessibilityValue(plays ? "Plays" : comes ? "Comes in" : "")
-    .accessibilityHint("Brings its loops in together")
+    .accessibilityHint(comes ? "Calls it off" : "Brings its loops in together")
     .accessibilityAddTraits(plays ? .isSelected : [])
   }
 
