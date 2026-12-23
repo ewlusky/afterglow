@@ -4,7 +4,7 @@
  * rack_reset as when new, silent again after silence, at 44.1, 88.2 and 96 kHz. Then the laws the sources say were
  * measured on the original (the effects run at twice the output's rate, so most of them are checked at 88.2 kHz):
  * EQ-Filter's low-pass, the Delay's times and its left-only ear, the FXverb's check numbers, the shifter's
- * quarter turn as measured, RingMod's Drive curve, the reader's check numbers for Filter Mod, PhaseArray, Comp Chan and Comp Bus, Amber Chorus's, Drive's and the Enhancer's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
+ * quarter turn as measured, RingMod's Drive curve, the reader's check numbers for Filter Mod, PhaseArray, Comp Chan, Comp Bus, PatternDelay, NoiseGate and FXverb's low shelf, Amber Chorus's, Drive's and the Enhancer's check numbers. How each sounds against the original is judged on the owner's PC only (fx-lab judge.py); no sound of
  * anyone's is here: the inputs are made up below.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include <math.h>
@@ -397,6 +397,77 @@ static void laws(void) {
       check(worst < 2e-6, what); }
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
+  /* rack-q10, the code reader's numbers to check a build with: FXverb's low shelf alone (30 Hz, -2 dB) as the original
+   * makes and works it, in 32 bits cutting down (the two signs of a step differ: the mark of cutting down); PatternDelay
+   * at 120 BPM, 1/16, tap 1 on one step, a click of 1 on both sides inside; and NoiseGate's gain over a square */
+  {
+    static const double co[5] = { 0.999825954, -1.99679959, 0.996977627, -1.99679911, 0.996804118 };
+    static const int sat[5] = { 0, 1, 100, 1000, 88199 };
+    static const double up[5] = { 0.249956489, 0.249869496, 0.241472945, 0.199772775, 0.200842083 }, dn[5] = { -0.249956489, -0.249869466, -0.241403416, -0.197553784, -0.197881311 };
+    rk_bqd c; rk_bqdz z; double worst = 0; int k = 0;
+    rk_shelf32(&c, 0, 30, -2, 88200);
+    worst = fmax(fmax(fmax(fabs(c.b0 - co[0]), fabs(c.b1 - co[1])), fmax(fabs(c.b2 - co[2]), fabs(c.a1 - co[3]))), fabs(c.a2 - co[4]));
+    for (int sg = 0; sg < 2; sg++) {
+      memset(&z, 0, sizeof z); k = 0;
+      for (int i = 0; i < 88200; i++) { float y = rk_bqd_run(&c, &z, sg ? -0.25f : 0.25f); if (k < 5 && i == sat[k]) { worst = fmax(worst, fabs(y - (sg ? dn : up)[k])); k++; } }
+    }
+    snprintf(what, sizeof what, "FXverb's low shelf in 32 bits cut down: the reader's five numbers and ten frames of a step within %.1e", worst);
+    check(worst < 2e-9, what);
+  }
+  {
+    int n = 70000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    static const struct { const char *sets; int at[4]; double want[4]; } pc[6] = {
+      { "1-Res=0 %;1-Blend=50 %", { 11024, 11025, 11027, 11035 }, { 0, 0.048223, 0.028924, -0.00225223 } },
+      { "1-Res=80 %;1-Blend=50 %", { 11025, 11026, 11035, 11125 }, { 0.0493076, 0.0470482, 0.0138113, -0.0051126 } },
+      { "1-Res=0 %;1-Cutoff=+72 st;1-Blend=25 %", { 11025, 11026, 11027, 11028 }, { 0, 0.469907, 0.518452, 0.0712321 } },
+      { "1-Blend=50 %;Repeat-In=On;Repeat-Mix=0 %", { 55125, 55126, 55127, 55128 }, { 0, 0.00141305, 0.00563437, 0.0106431 } },
+      { "1-Blend=50 %;Repeat-In=On;Repeat-Mix=50 %", { 55125, 55126, 55125, 55126 }, { 0, 0.000706537, 0, 0.000706537 } },
+      { "1-Blend=50 %;Repeat-In=On;Repeat-Mix=100 %", { 55126, 60000, 66150, 66150 }, { 0, 0, 0, 0 } } };
+    double worst = 0; int sides = 0;
+    for (int m = 0; m < 6; m++) {
+      char sets[400];
+      snprintf(sets, sizeof sets, "StepLength=1/16 note;WetMix=100 %%;1-In=On;1-Steps=1;1-Level=0 dB;1-Pan=50 %%;1-Cutoff=0 st;2-In=Off;3-In=Off;4-In=Off;"
+               "Repeat-Steps=4;Repeat-Regen=50 %%;HPF-Freq=80 Hz;LPF-Freq=8000 Hz;%s", pc[m].sets);
+      rack *r = with(88200, "PatternDelay", "VPatternDelay", sets);
+      memset(l, 0, 4 * n); memset(rr, 0, 4 * n); l[0] = rr[0] = (float)(1 / 0.98387);
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int k = 0; k < 4; k++) worst = fmax(worst, fmax(fabs(ol[pc[m].at[k]] * 0.98387 - pc[m].want[k]), fabs(orr[pc[m].at[k]] * 0.98387 - pc[m].want[k])));
+      if (m == 5) worst = fmax(worst, fabs(ol[66151]) > 1e-6 ? 0 : 1);   /* at Mix 100 % the repeat comes only through the taps */
+      rack_free(r);
+    }
+    {   /* taps 1 and 3 read the left, 2 and 4 the right: a click of 0.5 on the left sounds on steps 1 and 3 only */
+      rack *r = with(88200, "PatternDelay", "VPatternDelay", "StepLength=1/16 note;WetMix=100 %;1-In=On;1-Steps=1;2-In=On;2-Steps=2;3-In=On;3-Steps=3;4-In=On;4-Steps=4");
+      memset(l, 0, 4 * n); memset(rr, 0, 4 * n); l[0] = (float)(0.5 / 0.98387);
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      sides = fabsf(ol[11025]) > 1e-3f && fabsf(ol[33075]) > 1e-3f && fabsf(ol[22050]) < 1e-9f && fabsf(ol[44100]) < 1e-9f && fabsf(orr[22050]) < 1e-9f;
+      rack_free(r);
+    }
+    snprintf(what, sizeof what, "PatternDelay: the reader's check numbers within %.1e (taps, Res, the top, Repeat-Mix 0/50/100 %%), taps 2 and 4 on the right: %s", worst, sides ? "yes" : "no");
+    check(worst < 1e-6 && sides, what);   /* the reader gave six figures */
+    free(l); free(rr); free(ol); free(orr);
+  }
+  {
+    int n = 26000; float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);
+    static const int at[7] = { 1000, 1088, 12500, 13000, 15000, 20000, 25000 };
+    static const double g[2][7] = { { 0.068754, 0.998235, 0.995026, 0.696851, 0.167634, 0.073188, 0.229838 }, { 0.068754, 0.998235, 1, 0.760126, 0.182856, 0.073591, 1 } };
+    double worst = 0;
+    for (int i = 0; i < n; i++) {
+      double h = i >= 21000 ? 0.066 : i >= 20000 ? 0.2 : i >= 12000 ? 0.05 : i >= 3000 ? 0.0716 : i >= 1000 ? 0.2 : 0;
+      l[i] = (float)(((i / 50) & 1 ? -h : h) / 0.98387); rr[i] = 0.5f * l[i];
+    }
+    for (int m = 0; m < 2; m++) {
+      rack *r = with(88200, "NoiseGate", "VNoiseGateS", m ? "Attack=1 ms;Hold=10 ms;Release=100 ms;Threshold=-60 dB;Hysteresis=-20 dB;LPFreq=100 kHz;HPFreq=1 Hz"
+                                                          : "Attack=1 ms;Hold=10 ms;Release=100 ms;Threshold=-60 dB;Hysteresis=-9.75 dB;LPFreq=100 kHz;HPFreq=1 Hz");
+      rack_render(r, l, rr, NULL, NULL, ol, orr, n);
+      for (int k = 0; k < 7; k++) worst = fmax(worst, fabs(ol[at[k]] / l[at[k]] - g[m][k]));
+      rack_free(r);
+    }
+    /* within a frame of the reader's: at -9.75 dB ours shuts one frame after theirs (7e-4), and every gain differs by
+     * about 6e-6 from theirs, as if their Attack's pole were 1e-4 slower; none of it is heard in the takes (-96 dB) */
+    snprintf(what, sizeof what, "NoiseGate, Hysteresis -9.75 and -20 (held at -12): the reader's 14 gains over a square within %.1e", worst);
+    check(worst < 1e-3, what);
+    free(l); free(rr); free(ol); free(orr);
+  }
   /* RingMod's Drive curve, as measured: softer than tanh (14 dB on a steady 0.2 gives 0.8187, tanh 0.7625), flat at
    * 0.9963 from 1.753 up; the wave at 0.5 carries it */
   {
@@ -566,7 +637,7 @@ static void laws(void) {
     check(fabs(ol[0] - 0.5) < 1e-6 && fabs(orr[0]) < 1e-6 && fabs(ol[1323] - 0.5) < 1e-4 && fabs(orr[1323] - 0.5) < 1e-4, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
-  /* the noise gate, as measured: it opens where the key's peak reaches 0.3318 x Threshold + 0.1 dB (-60: -19.8 dB) */
+  /* the noise gate (rack-q10): it compares with 10^(Threshold / 60), so -60 dB opens where the key passes -20 dB inside */
   {
     double rate = 88200; int n = (int)(0.5 * rate);
     float *l = calloc(n, 4), *rr = calloc(n, 4), *ol = calloc(n, 4), *orr = calloc(n, 4);

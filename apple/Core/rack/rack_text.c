@@ -122,7 +122,8 @@ static double way_db(int taper, double x) {
 double rk_pos_of(const rk_ctl *c, double v) {
   double lo = c->lo, hi = c->hi, p;
   switch (c->taper) {
-    case RT_LOG: if (v < lo) v = lo; p = log(v / lo) / log(hi / lo); break;
+    case RT_LOG: v = rk_clamp(v, fmin(lo, hi), fmax(lo, hi)); p = log(v / lo) / log(hi / lo); break;
+    case RT_ATAN: p = (atan(v / 8) - atan(lo / 8)) / (atan(hi / 8) - atan(lo / 8)); break;
     case RT_DBOO: if (v <= RK_OFF_DB + 1) return 0; p = (v - lo) / (hi - lo); if (p < 1e-4) p = 1e-4; break;
     case RT_AMP: case RT_CUBE: { double b = way_x(c->taper, lo); p = (way_x(c->taper, v) - b) / (way_x(c->taper, hi) - b); break; }
     case RT_NOTES: { int a = note_near(lo), b = note_near(hi); p = b > a ? (double)(note_near(v) - a) / (b - a) : 0; break; }
@@ -135,6 +136,7 @@ double rk_nat_of(const rk_ctl *c, double p) {
   p = rk_clamp(p, 0, 1);
   switch (c->taper) {
     case RT_LOG: return lo * pow(hi / lo, p);
+    case RT_ATAN: return 8 * tan(atan(lo / 8) + p * (atan(hi / 8) - atan(lo / 8)));
     case RT_DBOO: return p <= 0 ? RK_OFF_DB : lo + p * (hi - lo);
     case RT_AMP: case RT_CUBE: { double b = way_x(c->taper, lo); return way_db(c->taper, b + p * (way_x(c->taper, hi) - b)); }
     case RT_STEP: return floor(lo + p * (hi - lo) + 0.5);
