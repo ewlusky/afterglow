@@ -336,9 +336,9 @@ int main(void) {
         { FM_B4, 1.1, 523.25, 20, { 0, 0, 0.0212, 0.1809, -0.8280, 1.2456 } } };
       static const int at[6] = { 0, 1, 2, 10, 100, 1000 }; double worst = 0;
       for (int c = 0; c < 4; c++) {
-        static tr_filt f; memset(&f, 0, sizeof f); tr_filt_set(&f, FT_FAT * FM_PER + F[c].mode, F[c].hz, F[c].res, 1.0, 88200);
+        static tr_filt f; memset(&f, 0, sizeof f); tr_filt_set(&f, FT_FAT * FM_PER + F[c].mode, F[c].hz, F[c].res, 1.0, 88200, 1, 1);
         for (int i = 0, j = 0; i <= 1000; i++) {
-          double y = tr_filt_run(&f, i == 0 ? F[c].X / LAW_FAT_IN : 0) * LAW_FAT_IN;
+          double y = tr_filt_run(&f, i == 0 ? F[c].X / LAW_FAT_IN : 0, 0) * LAW_FAT_IN;
           if (i == at[j]) { if (fabs(y - F[c].y[j]) > worst) worst = fabs(y - F[c].y[j]); j++; }
         }
       }
@@ -381,9 +381,9 @@ int main(void) {
       static const int at[6] = { 50, 100, 200, 400, 700, 1000 };
       static tr_filt f; double worst = 0;
       for (int r = 0; r < 8; r++) {
-        memset(&f, 0, sizeof f); tr_filt_set(&f, FT_COMB * FM_PER + T[r].mode, T[r].f, T[r].res, pow(10, T[r].db / 20), 88200);
+        memset(&f, 0, sizeof f); tr_filt_set(&f, FT_COMB * FM_PER + T[r].mode, T[r].f, T[r].res, pow(10, T[r].db / 20), 88200, 1, 1);
         for (int n = 0, j = 0; n <= 1000; n++) {
-          double y = tr_filt_run(&f, 0.5 * sin(2 * TR_PI * n / 300) / LAW_FAT_IN) * LAW_FAT_IN;
+          double y = tr_filt_run(&f, 0.5 * sin(2 * TR_PI * n / 300) / LAW_FAT_IN, 0) * LAW_FAT_IN;
           if (n == at[j]) { if (fabs(y - T[r].v[j]) > worst) worst = fabs(y - T[r].v[j]); j++; }
         }
       }
