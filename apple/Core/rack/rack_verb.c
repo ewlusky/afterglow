@@ -1,8 +1,8 @@
 /* rack_verb.c - RACK's two rooms: FXverb (the large one, in two of every three presets) and TinCanVerb (the cheap one).
  * Both are now the originals' own networks: FXverb as the lab's code reader wrote it down from the original and its
  * check numbers confirm (below), TinCanVerb a published design matched take for take (Jezar's Freeverb). Each was
- * judged against the original's own takes on the owner's PC (FXverb: 58 takes, null median -38 dB, levels within
- * 0.04 dB; TinCanVerb: every take with sound under -63 dB).
+ * judged against the original's own takes on the owner's PC (FXverb: 59 takes, null median -43.3 dB, levels within
+ * 0.04 dB, nearly all that is left below 10 Hz in the ring's long tail; TinCanVerb: every take with sound under -63 dB).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 
@@ -35,7 +35,8 @@ static inline double allp_run(allp *a, double x) { double z = rk_dl_at(&a->d, a-
  *     d). damp: RBJ's high shelf, Q 0.7072, at 500 + 19500 F^2 Hz of -24 + 22 G dB, then a low shelf at 30 Hz of -2
  *     dB. Left = t1 + t2 + t3 + d left, right = t1 + t3 + t4 + d right.
  *   - What moves: the all-passes' reading points, at L1 + whole part of 0.02 L1 sin p and L2 + of 0.02 L2 cos p, p
- *     worked out for a block's last frame (blocks of 64 frames here) and gone to in even steps, read between frames on
+ *     worked out for a block's last frame (blocks of 64 frames, also ended at the song's ticks and the host's buffers of
+ *     512 at 44.1 kHz; at a key too in the original, which is worth nothing in the takes) and gone to in even steps, read between frames on
  *     a straight line. p is a sine at 0.9 + 0.6 x 0.995819 Hz counted up in 32-bit floats that round down (so 1.49472
  *     Hz), from the song's start. */
 enum { X_WET, X_ROOM, X_DECAY, X_DENSITY, X_DAMPG, X_DAMPF, X_IN, X_OUT, X_PRE, X_EARLY, X_LATE, X_N };
@@ -51,6 +52,12 @@ static const double x_m[4] = { 5.5, 8, 6, 7.5 };
 #define X_SWING 0.02
 #endif
 #define X_BLOCK 64
+#ifndef X_BQF
+#define X_BQF 3                /* the shelves' numbers kept as 32-bit floats (bit 0 high, bit 1 low): 0.3 dB of null */
+#endif
+#ifndef X_HOST
+#define X_HOST 1               /* and at each of the host's buffers (rk_block_end) */
+#endif
 #ifndef X_TICKS
 #define X_TICKS 1              /* blocks also end at the song's ticks, 96 a beat (the original's voices' blocks): 4.5 dB of null */
 #endif
@@ -94,6 +101,8 @@ static void fxverb_set(rk_place *p) {
   }
   rk_bq_set(&s->hs, BQ_HISHELF, 500 + 19500 * F * F, 0.7072, -24 + 22 * G, p->rate);
   rk_bq_set(&s->ls, BQ_LOSHELF, 30, 0.7072, -2, p->rate);
+  if (X_BQF) { rk_bq *c[2] = { &s->hs, &s->ls }; for (int k = 0; k < 2; k++) { if (!(X_BQF & (1 << k))) continue;
+    c[k]->b0 = (float)c[k]->b0; c[k]->b1 = (float)c[k]->b1; c[k]->b2 = (float)c[k]->b2; c[k]->a1 = (float)c[k]->a1; c[k]->a2 = (float)c[k]->a2; } }
   s->inc = (float)(X_MOD_HZ / p->rate); s->block = (int)lround(X_BLOCK * k); if (s->block < 1) s->block = 1;
 }
 static void fxverb_start(rk_place *p) {
@@ -136,6 +145,7 @@ static void fxverb_run(rk_place *p, float *l, float *r, int n) {
       long e = s->pos + s->block;
       if (X_TICKS && p->bpm > 0) { double k = p->rate / 44100.0, T = 44100.0 * 60.0 / (p->bpm * 96.0), h = s->pos / k;
         long tick = (long)lround(k * floor((floor(h / T + 1e-9) + 1) * T)); if (tick > s->pos && tick < e) e = tick; }
+      if (X_HOST) { long hb = (long)lround(512 * p->rate / 44100.0), h = p->host + i, b = s->pos + (hb - h % hb); if (hb > 0 && b < e) e = b; }
       for (long q = s->pos; q < e; q++) s->ph = x_count(s->ph, s->inc);
       fxverb_aim(s, (int)(e - s->pos)); s->next = e;
     }

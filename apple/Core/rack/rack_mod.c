@@ -459,7 +459,7 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
  * strong mirror line: that is the original's sound. At 0 st the wave stands an eighth of a turn in, which makes the
  * output half of each row. */
 enum { S_WET, S_PITCH, S_AMP, S_N };
-static const rk_ctl freqshift_ctl[S_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, 0, NULL }, { "Amp", RK_DB, RT_DBOO, -60, 12, 0, NULL } };
+static const rk_ctl freqshift_ctl[S_N] = { WET, { "Pitch", RK_ST, RT_LIN, -36, 36, 0, NULL }, { "Amp", RK_DB, RT_CUBE, RK_OFF_DB, 18.0618f, 0, NULL } };
 #ifndef SHIFT_P0
 #define SHIFT_P0 0.125   /* measured: an eighth of a turn at song time 0 (every 0 st take -84 dB) */
 #endif
@@ -517,7 +517,7 @@ const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N
 /* The input times a wave of its own. Measured: Pitch "+0 st" is C4, and the wave is at 0.5 (six takes: y = 0.5 sin x
  * tanh(input), the wave placed by RING_T0). LAW: the other shapes' levels, Drive's curve, the noises. */
 enum { M_WET, M_DRIVE, M_MODE, M_PITCH, M_N };
-static const rk_ctl ringmod_ctl[M_N] = { WET, { "Drive", RK_DB, RT_LIN, -12, 24, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 6, 0, "Sin\0Tri\0Saw\0Sqr\0Par\0White\0Pink\0" },
+static const rk_ctl ringmod_ctl[M_N] = { WET, { "Drive", RK_DB, RT_CUBE, RK_OFF_DB, 28.6273f, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 6, 0, "Sin\0Tri\0Saw\0Sqr\0Par\0White\0Pink\0" },
   { "Pitch", RK_ST, RT_LIN, -72, 72, 0, NULL } };
 typedef struct { double ph, inc, drive; float ph32, inc32; int mode, placed; unsigned seed; double pink[3]; } ring_st;
 RK_FITS(ring_st);

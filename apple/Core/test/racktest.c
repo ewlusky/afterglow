@@ -577,6 +577,41 @@ static void laws(void) {
     check(first == 565 && fabs(at - 0.125 * 0.0625) < 1e-5 && right < 1e-9, what);
     rack_free(r); free(l); free(rr); free(ol); free(orr);
   }
+  /* the two ways of a level (rack-q8, the code reader's numbers to check a build with; theirs work 2^x out with a cubic,
+   * 0.014 dB at most) */
+  {
+    const rk_ctl amp = { "Amp", RK_DB, RT_AMP, RK_OFF_DB, 36, 0, NULL }, drv = { "Drive", RK_DB, RT_CUBE, 0, 50, 15, NULL },
+                 fsa = { "Amp", RK_DB, RT_CUBE, RK_OFF_DB, 18.0618f, 0, NULL };
+    const double ap[7] = { 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 1 }, adb[7] = { -57.01, -33.55, -18.97, 0.00, 18.05, 28.83, 36.00 };
+    const double bp[4] = { 0.12, 0.25, 0.5, 0.75 }, ddb[4] = { 13.79, 23.38, 35.51, 43.75 }, fp[4] = { 0.25, 0.375, 0.5, 0.75 }, fdb[4] = { -18.06, -7.50, 0.00, 10.57 };
+    double worst = 0;
+    for (int i = 0; i < 7; i++) worst = fmax(worst, fabs(rk_nat_of(&amp, ap[i]) - adb[i]));
+    for (int i = 0; i < 4; i++) worst = fmax(worst, fmax(fabs(rk_nat_of(&drv, bp[i]) - ddb[i]), fabs(rk_nat_of(&fsa, fp[i]) - fdb[i])));
+    snprintf(what, sizeof what, "levels: Gain's Amp at 7 places, Drive's and FreqShift's cubes at 4, each within 0.02 dB (%.3f); 0 dB at the middle (%.5f)",
+             worst, rk_pos_of(&amp, 0));
+    check(worst < 0.02 && fabs(rk_pos_of(&amp, 0) - 0.5) < 1e-5 && rk_nat_of(&amp, 0) <= RK_OFF_DB, what);
+  }
+  /* a slot adds its amount times its value to the place, not to the dB: -12 dB + 50 % of 0.4 = +2.79, 0 dB - 30 % of
+   * 0.5 = -11.11 */
+  {
+    rack *a = with(rate, "Gain", "VAmpGainS", "Amp=-12 dB;Amp_Mod0=50 %"), *b = with(rate, "Gain", "VAmpGainS", "Amp=0 dB;Amp_Mod0=-30 %");
+    rack_ctl c; rack_ctl_init(&c); c.nslots = 24; c.slot[0] = 0.4f; rack_set(a, &c); c.slot[0] = 0.5f; rack_set(b, &c);
+    double ga = through(a, rate, 1000), gb = through(b, rate, 1000);
+    snprintf(what, sizeof what, "Gain: a slot moves the place: -12 dB and 50 %% of 0.4 play at +2.79 (%.3f), 0 dB and -30 %% of 0.5 at -11.11 (%.3f)", ga, gb);
+    check(fabs(ga - 2.79) < 0.02 && fabs(gb + 11.11) < 0.02, what);
+    rack_free(a); rack_free(b);
+  }
+  /* Gain bends when loud: u / 8 held to -1..1, then 8 (y - y^3) */
+  {
+    int n = 4096; float *l = malloc(n * 4), *rr = malloc(n * 4), *ol = malloc(n * 4), *orr = malloc(n * 4);
+    rack *a = with(rate, "Gain", "VAmpGainS", "Amp=20 dB"), *b = with(rate, "Gain", "VAmpGainS", "Amp=36 dB");
+    for (int i = 0; i < n; i++) { l[i] = 0.5f; rr[i] = 0.05f; }
+    rack_render(a, l, rr, NULL, NULL, ol, orr, n); double x = ol[n - 1];
+    rack_render(b, l, rr, NULL, NULL, ol, orr, n); double y = orr[n - 1];
+    snprintf(what, sizeof what, "Gain: 0.5 at gain 10 comes out 3.04688 (%.5f), 0.05 at gain 63.1 2.6643 (%.5f)", x, y);
+    check(fabs(x - 3.04688) < 1e-4 && fabs(y - 2.6643) < 2e-4, what);
+    rack_free(a); rack_free(b); free(l); free(rr); free(ol); free(orr);
+  }
 }
 
 int main(void) {

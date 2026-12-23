@@ -31,6 +31,10 @@ enum { RK_NUM,                 /* a bare number                                 
 enum { RT_LIN,                 /* a straight line in the natural unit */
        RT_LOG,                 /* a straight line in its logarithm (frequencies, times) */
        RT_DBOO,                /* dB with "-oo" at the very bottom */
+       RT_AMP,                 /* a level, gain = 2^x - c with x straight on the way (c 0.016367754: "-oo" when lo is
+                                  RK_OFF_DB); the original's own way for Gain's Amp and others (rack-q8, way A) */
+       RT_CUBE,                /* a level, gain = x^3 with x straight on the way (x 0 when lo is RK_OFF_DB); Drive,
+                                  BitCrusher, FreqShift, RingMod and Filter Mod's levels (rack-q8, way B) */
        RT_STEP,                /* whole steps from lo to hi (switches, lists, counts) */
        RT_NOTES };             /* the list of note lengths between lo and hi */
 

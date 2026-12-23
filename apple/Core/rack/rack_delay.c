@@ -229,7 +229,7 @@ const rk_fx rk_fx_dirtydelay = { "DirtyDelay", "VDelayStereoDirty", dirtydelay_c
  * the sides and filter; the repeat line carries what the taps gave back into the pattern after Repeat-Steps steps. */
 enum { P_WET, P_STEP, P_RIN, P_RSTEPS, P_REGEN, P_RMIX, P_RDRIVE, P_HPF, P_LPF, P_TAP0, P_N = P_TAP0 + 28 };
 enum { T_IN, T_STEPS, T_LEVEL, T_PAN, T_CUTOFF, T_RES, T_BLEND, T_EACH };
-#define TAP(n, st) ONOFF(n "-In", 0), { n "-Steps", RK_NUM, RT_STEP, 1, 16, st, NULL }, { n "-Level", RK_DB, RT_DBOO, -60, 6, 0, NULL }, PCT(n "-Pan", 50), \
+#define TAP(n, st) ONOFF(n "-In", 0), { n "-Steps", RK_NUM, RT_STEP, 1, 16, st, NULL }, { n "-Level", RK_DB, RT_AMP, RK_OFF_DB, 0, 0, NULL }, PCT(n "-Pan", 50), \
   { n "-Cutoff", RK_ST, RT_LIN, -60, 60, 0, NULL }, PCT(n "-Res", 0), PCT(n "-Blend", 50)
 static const rk_ctl pattern_ctl[P_N] = { WET,
   { "StepLength", RK_NOTE, RT_NOTES, 1.f / 96, 0.25f, 0.125f, NULL }, ONOFF("Repeat-In", 0), { "Repeat-Steps", RK_NUM, RT_STEP, 1, 16, 4, NULL },
