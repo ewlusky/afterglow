@@ -34,6 +34,11 @@ public final class GlowEngine {
 
   deinit { glow_close(raw) }
 
+  /// The build has one engine more than an app plays. Whoever borrows it for a moment, on any thread, holds this lock as
+  /// long as the engine is open: a pack's synth voice is played on it, unheard, for its level (GlowLibrary.prepare),
+  /// and the screens measure a sound's picture on it.
+  public static let spare = NSLock()
+
   /// The engine at another sample rate, where it is: its settings and its loops start again, the sounds in its slots
   /// stay. Only while nothing renders and no other thread sends to it (an Audio Unit before its render resources are
   /// allocated). False for a rate that is none: the engine is as it was.

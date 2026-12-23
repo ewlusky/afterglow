@@ -1,0 +1,245 @@
+// The look of both apps – the pictures of the sounds: measured on the device by an engine of their own that nobody hears
+// (Core/include/glow_picture.h), once for each sound, and kept.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import Combine
+import Foundation
+import GlowKit
+import GlowCore
+
+/// Which sound: one of the engine's own, or one of a person's packs (GlowPackSound.id).
+enum SoundKey: Hashable {
+  case builtIn(Int)
+  case mine(String)
+
+  /// The name its picture is kept under.
+  fileprivate var file: String {
+    switch self {
+    case .builtIn(let n): return "own-\(n)"
+    case .mine(let id):
+      var h: UInt64 = 0xcbf2_9ce4_8422_2325                      // (FNV-1a: an id may hold any letter, a file's name may not)
+      for b in id.utf8 { h = (h ^ UInt64(b)) &* 0x100_0000_01b3 }
+      return "mine-" + String(h, radix: 16)
+    }
+  }
+}
+
+final class SoundPictures: ObservableObject {
+  /// The pictures as they are drawn (what all sounds have in common turned down). A sound is in here once it is measured.
+  @Published private(set) var all: [SoundKey: SoundPicture] = [:]
+  /// What each is like, in two words.
+  @Published private(set) var characters: [SoundKey: String] = [:]
+
+  /// A way of touching.
+  enum Hand: CaseIterable {
+    case strike, press, glide, slide, lift
+
+    /// The touch that does it, and the one it is held against: the same without it (a soft strike, no pressing, a
+    /// finger that stays, one that leaves at once).
+    var hand: glow_hand {
+      switch self {
+      case .strike: return glow_hand(strike: 127, press: 50, slide: 64, glide: 0, lift: 64)
+      case .press: return glow_hand(strike: 90, press: 127, slide: 64, glide: 0, lift: 64)
+      case .glide: return glow_hand(strike: 90, press: 50, slide: 64, glide: 12, lift: 64)
+      case .slide: return glow_hand(strike: 90, press: 50, slide: 127, glide: 0, lift: 64)
+      case .lift: return glow_hand(strike: 90, press: 50, slide: 64, glide: 0, lift: 1)
+      }
+    }
+    var without: glow_hand {
+      switch self {
+      case .strike: return glow_hand(strike: 50, press: 50, slide: 64, glide: 0, lift: 64)
+      case .press: return glow_hand(strike: 90, press: 0, slide: 64, glide: 0, lift: 64)
+      case .glide, .slide: return SoundPictures.plainHand
+      case .lift: return glow_hand(strike: 90, press: 50, slide: 64, glide: 0, lift: 127)
+      }
+    }
+  }
+  private static let plainHand = glow_hand(strike: 90, press: 50, slide: 64, glide: 0, lift: 64)
+
+  /// How a sound answers a touch: what it is without it, what it becomes, and that in words.
+  struct Answer: Equatable {
+    let before: SoundPicture
+    let after: SoundPicture
+    /// louder, brighter, longer ... none when it changes in a way these don't say (`changes`) or hardly at all.
+    let words: [String]
+    let changes: Bool
+  }
+
+  // (everything below but `all` belongs to the queue)
+  private let queue = DispatchQueue(label: "sound pictures", qos: .utility)
+  private var raw: [SoundKey: SoundPicture] = [:]
+  private var common: [Float]?
+  private var wanted: Set<SoundKey> = []
+  private let folder: URL?
+
+  /// A new way of measuring gets a new number here: pictures kept from before are measured again.
+  private static let version = 1
+
+  init() {
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
+    folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("Pictures-\(SoundPictures.version)-\(build)", isDirectory: true)
+  }
+
+  /// The engine's own sounds, all of them, in the background.
+  func start() {
+    queue.async { [weak self] in
+      guard let self = self, self.common == nil else { return }
+      if let folder = self.folder { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+      // (which of them are kits; then one at a time, so that a pack's sound that waits for the spare engine gets its turn)
+      let kits: [Bool] = self.with(nil) { engine, _ in (0..<engine.builtinCount).map { engine.soundIsKit($0) } } ?? []
+      var own: [SoundPicture] = []
+      for (s, kit) in kits.enumerated() {
+        let key = SoundKey.builtIn(s)
+        guard let p = self.kept(key) ?? self.with(nil, { engine, _ in SoundPictures.plain(engine, s) }) else { continue }
+        self.raw[key] = p
+        self.keep(p, key)
+        if !kit { own.append(p) }
+      }
+      let common = SoundPicture.mean(of: own)
+      self.common = common
+      var shown: [SoundKey: SoundPicture] = [:], said: [SoundKey: String] = [:]
+      for (key, p) in self.raw {
+        var kit = false
+        if case .builtIn(let s) = key { kit = kits[s] }
+        shown[key] = kit ? p : p.own(without: common)
+        said[key] = p.character
+      }
+      DispatchQueue.main.async { [shown, said] in
+        self.characters.merge(said) { _, new in new }
+        self.all.merge(shown) { _, new in new }
+      }
+    }
+  }
+
+  /// A sound of a person's own: measured when it is first shown, and kept.
+  func want(_ sound: GlowPackSound) {
+    let key = SoundKey.mine(sound.id)
+    guard all[key] == nil else { return }
+    queue.async { [weak self] in
+      guard let self = self, self.wanted.insert(key).inserted else { return }
+      guard let p = self.kept(key) ?? self.with(sound, { engine, n in SoundPictures.plain(engine, n) }) else { return }
+      self.raw[key] = p
+      self.keep(p, key)
+      let shown = sound.isKit ? p : p.own(without: self.common ?? SoundPictures.nothing), said = p.character
+      DispatchQueue.main.async {
+        self.characters[key] = said
+        self.all[key] = shown
+      }
+    }
+  }
+
+  /// What each touch does to a sound with its knobs where they are. `done` on the main thread.
+  func answers(_ key: SoundKey, mine: GlowPackSound?, knobs: [Double], hands: [Hand], done: @escaping ([Hand: Answer]) -> Void) {
+    queue.async { [weak self] in
+      var out: [Hand: Answer] = [:]
+      if let self = self {
+        let k = knobs.map { Float($0) }
+        out = self.with(mine) { engine, slot in
+          let n = SoundPictures.number(key, slot)
+          var got: [Hand: Answer] = [:]
+          for h in hands {
+            guard let a = SoundPictures.measure(engine, n, h.without, k), let b = SoundPictures.measure(engine, n, h.hand, k) else { continue }
+            got[h] = self.answer(h, a, b)
+          }
+          return got
+        } ?? [:]
+      }
+      DispatchQueue.main.async { [out] in done(out) }
+    }
+  }
+
+  // MARK: on the queue
+
+  /// The build's spare engine for one piece of work, with a person's sound in its first slot if there is one (smaller
+  /// than it would be played: only its picture is wanted). Opening it takes a third of a millisecond, so it is never
+  /// held longer: reading a pack's synth voice needs it too (GlowEngine.spare).
+  private func with<T>(_ mine: GlowPackSound?, _ work: (GlowEngine, Int) -> T?) -> T? {
+    var ready: GlowReady?
+    if let mine = mine {
+      ready = try? GlowLibrary.prepare(mine, budget: 24 * 1_048_576)
+      if ready == nil { return nil }
+    }
+    return GlowEngine.spare.withLock {
+      guard let engine = GlowEngine(sampleRate: 48_000) else { return nil }
+      if let ready = ready, !engine.put(ready, slot: 0) { return nil }
+      return work(engine, engine.builtinCount)
+    }
+  }
+
+  private static func number(_ key: SoundKey, _ slot: Int) -> Int {
+    if case .builtIn(let n) = key { return n }
+    return slot
+  }
+
+  private static func measure(_ engine: GlowEngine, _ sound: Int, _ hand: glow_hand, _ knobs: [Float]) -> [Float]? {
+    guard knobs.count == 3 else { return nil }
+    var db = [Float](repeating: 0, count: SoundPicture.count), h = hand
+    return glow_picture_play(engine.raw, Int32(sound), knobs, &h, &db) != 0 ? db : nil
+  }
+
+  private static func plain(_ engine: GlowEngine, _ sound: Int) -> SoundPicture? {
+    measure(engine, sound, plainHand, [0.5, 0.5, 0.5]).flatMap { inked($0, against: $0) }
+  }
+
+  private static let nothing = [Float](repeating: 0, count: SoundPicture.count)
+
+  private static func inked(_ db: [Float], against: [Float]) -> SoundPicture? {
+    var ink = [Float](repeating: 0, count: SoundPicture.count)
+    if db == against {
+      db.withUnsafeBufferPointer { p in glow_picture_ink(p.baseAddress!, p.baseAddress!, &ink) }
+    } else {
+      glow_picture_ink(db, against, &ink)
+    }
+    return SoundPicture(ink)
+  }
+
+  private func answer(_ hand: Hand, _ without: [Float], _ with: [Float]) -> Answer? {
+    guard let a = SoundPictures.inked(without, against: without), let b = SoundPictures.inked(with, against: without) else { return nil }
+    let common = self.common ?? SoundPictures.nothing, said = SoundPictures.words(without, with, tail: hand == .lift)
+    return Answer(before: a.own(without: common), after: b.own(without: common, like: a), words: said.words, changes: said.changes)
+  }
+
+  /// What a change did, read from the loudness of the two: louder or softer, brighter or darker, and for the end of a
+  /// note (`tail`) longer or shorter.
+  private static func words(_ a: [Float], _ b: [Float], tail: Bool) -> (words: [String], changes: Bool) {
+    let nb = SoundPicture.bands, nt = SoundPicture.times, floor = Double(a.max() ?? 0) - 48
+    let go = Int(SoundPicture.place(seconds: 1.4) * Double(nt - 1))          // (the note is let go there)
+    /// The power of some bands over some moments. What lies too deep to be heard beside the rest counts as silence.
+    func power(_ v: [Float], _ bands: Range<Int>, _ times: Range<Int>) -> Double {
+      var p = 1e-12
+      for e in 0..<2 { for c in bands { for t in times {
+        p += pow(10, max(Double(v[(e * nb + c) * nt + t]), floor) / 10)
+      } } }
+      return p
+    }
+    func grew(_ bands: Range<Int>, _ times: Range<Int>) -> Double { 10 * log10(power(b, bands, times) / power(a, bands, times)) }
+    var apart = 0.0, heard = 0.0
+    for i in 0..<SoundPicture.count {
+      let x = max(Double(a[i]), floor), y = max(Double(b[i]), floor)
+      if x > floor || y > floor { heard += 1 }
+      apart += abs(x - y)
+    }
+    let half = nb / 2, louder = grew(0..<nb, 0..<go), brighter = grew(half..<nb, 0..<go) - grew(0..<half, 0..<go)
+    var w: [String] = []
+    if louder > 1.5 { w.append("louder") } else if louder < -1.5 { w.append("softer") }
+    if brighter > 1.5 { w.append("brighter") } else if brighter < -1.5 { w.append("darker") }
+    if tail {
+      let longer = grew(0..<nb, (go + 1)..<nt) - louder
+      if longer > 1.5 { w.append("longer") } else if longer < -1.5 { w.append("shorter") }
+    }
+    return (w, !w.isEmpty || apart > 1.5 * heard)
+  }
+
+  // MARK: kept
+
+  private func kept(_ key: SoundKey) -> SoundPicture? {
+    guard let url = folder?.appendingPathComponent(key.file), let d = try? Data(contentsOf: url), d.count == SoundPicture.count else { return nil }
+    return SoundPicture(d.map { Float($0) / 255 })
+  }
+
+  private func keep(_ p: SoundPicture, _ key: SoundKey) {
+    guard let url = folder?.appendingPathComponent(key.file), !FileManager.default.fileExists(atPath: url.path) else { return }
+    try? Data(p.ink.map { UInt8(min(255, max(0, ($0 * 255).rounded()))) }).write(to: url, options: .atomic)
+  }
+}

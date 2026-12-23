@@ -1,0 +1,87 @@
+// AFTERGLOW for the iPhone – the screens posed for a picture (.github/workflows/screens.yml): the app plays itself for a
+// few seconds, so that loops, rings and lit pads are seen as they are. Not in a release build.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+#if DEBUG
+import Foundation
+
+enum Shots {
+  /// What the app was asked to open in (AFTERGLOW_SHOT). Model.swift's own states are not here.
+  static var asked: String? { ProcessInfo.processInfo.environment["AFTERGLOW_SHOT"] }
+
+  /// `song` and `touch` open those pages. `band` lays three loops and plays over them; `loops` shows them on their
+  /// page; `take` is in the middle of laying the third.
+  static func pose(_ app: Afterglow, _ desk: Desk, song: @escaping () -> Void, touch: @escaping () -> Void) {
+    guard let what = asked else { return }
+    switch what {
+    case "song": after(0.6, song)
+    case "touch":
+      pick(app, 0, "BRASS SWELL")
+      after(0.6, touch)
+      after(4.9) { desk.play(.press) }
+    case "band", "loops", "take":
+      band(app, desk, what)
+    default: break
+    }
+  }
+
+  private static func after(_ s: Double, _ what: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: what) }
+
+  private static func pick(_ app: Afterglow, _ t: Int, _ name: String) {
+    if let s = app.builtIns.first(where: { $0.name == name }) { app.choose(builtIn: s.id, track: t) }
+  }
+
+  /// A bar is a second and a half: each loop is two of them, and starts at once (no clicks, no count-in).
+  private static func band(_ app: Afterglow, _ desk: Desk, _ what: String) {
+    app.setTempo(160)
+    app.setClick(3)
+    for (t, name) in ["DUST KIT", "AFTERGLOW", "REESE", "STRINGS"].enumerated() { pick(app, t, name) }
+    let sixteenth = 60.0 / 160 / 4
+    // (sixteenth, pad or note, how long, how hard)
+    let kit: [(Int, Int, Int, Int)] = (0..<32).flatMap { i -> [(Int, Int, Int, Int)] in
+      var n: [(Int, Int, Int, Int)] = []
+      if [0, 6, 8, 16, 22, 26].contains(i) { n.append((i, 36, 1, 112)) }
+      if i % 8 == 4 { n.append((i, 38, 1, 104)) }
+      if i % 2 == 0 { n.append((i, 42, 1, i % 4 == 0 ? 90 : 58)) }
+      return n
+    }
+    let keys = [(0, 60, 6, 92), (0, 63, 6, 80), (0, 67, 6, 80), (8, 58, 6, 84), (8, 62, 6, 78), (8, 65, 6, 78),
+                (16, 56, 6, 92), (16, 60, 6, 80), (16, 63, 6, 80), (26, 67, 3, 90), (29, 70, 3, 86)]
+    let bass = [(0, 36, 5, 100), (6, 36, 2, 80), (8, 34, 7, 96), (16, 32, 7, 100), (24, 34, 4, 90), (28, 35, 3, 86)]
+    func lay(_ t: Int, _ notes: [(Int, Int, Int, Int)], at: Double, close: Bool = true) {
+      after(at) {
+        app.select(t)
+        app.rec(true, track: t)
+        app.rec(false)
+      }
+      for (k, n) in notes.enumerated() {
+        let ch = 1 + k % 14, on = at + 0.03 + Double(n.0) * sixteenth
+        after(on) {
+          app.screen(0xE0 | ch, 0, 64)
+          app.screen(0xB0 | ch, 74, 64)
+          app.screen(0x90 | ch, n.1, n.3)
+          app.screen(0xD0 | ch, 70, 0)
+        }
+        after(on + Double(n.2) * sixteenth * 0.9) { app.screen(0x80 | ch, n.1, 64) }
+      }
+      if close {
+        after(at + 30 * sixteenth) {
+          app.rec(true, track: t)
+          app.rec(false)
+        }
+      }
+    }
+    lay(0, kit, at: 0.8)
+    lay(1, keys, at: 0.8 + 33 * sixteenth)
+    lay(2, bass, at: 0.8 + 66 * sixteenth, close: what != "take")
+    let done = 0.8 + 100 * sixteenth
+    if what == "take" { return }
+    after(done) {
+      if what == "loops" { app.showMixer = true } else {
+        app.select(1)
+        desk.show()
+      }
+    }
+  }
+}
+#endif

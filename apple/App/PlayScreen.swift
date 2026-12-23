@@ -1,268 +1,558 @@
-// AFTERGLOW for the iPhone – the screen you play on. Upright (the iPhone): the sound of the track on view, the four
-// tracks with their loops, the transport, the grid as wide as the screen, NOISE's switches. On an iPad on its side
-// the song and the switches stand beside the grid. MIX swaps the grid for the mixer and the song's settings.
+// AFTERGLOW for the iPhone – the screen you play on: the song at the top, the four instruments with their loops round
+// them, the pads of the one in front, and what makes a loop near the thumb. The chosen instrument's tab is one piece
+// with the panel its pads stand on. An iPad on its side has the pads beside the rest.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
 
+/// Where everything stands: the pads get the most, the rest gives way on a smaller screen.
+struct PlayLayout {
+  let width: CGFloat
+  let wide: Bool
+  /// A face with its ring round it; the pads' square; the line's two rows of words.
+  var disc: CGFloat
+  var pads: CGFloat
+  let line: CGFloat
+  /// Between the parts.
+  let gap: CGFloat
+
+  static let foot: CGFloat = 70
+  static let top: CGFloat = 44
+  static let names: CGFloat = 62
+  static let title: CGFloat = 48
+  static let switches: CGFloat = 44
+
+  init(_ size: CGSize) {
+    width = size.width
+    wide = size.width > size.height * 0.9
+    let small = size.height < 700
+    line = small ? 50 : 58
+    gap = small ? 6 : 10
+    let rest = PlayLayout.top + 6 + PlayLayout.names + 8 + PlayLayout.title + line + 8 + gap + PlayLayout.switches + gap + PlayLayout.foot
+    if wide {
+      pads = max(240, min(size.height - 24, size.width * 0.56))
+      disc = max(48, min(120, (size.width - pads - 40) / 4 - 14, size.height - rest - 40))
+    } else {
+      // (the pads as wide as the screen, as long as the faces keep 60 points; then both give way)
+      let want = min(size.width - 32, 640), free = size.height - rest
+      disc = min(86, max(small ? 46 : 60, free - want))
+      pads = max(200, min(want, free - disc))
+    }
+  }
+
+  var tabs: CGFloat { disc + 3 + PlayLayout.names }
+}
+
 struct PlayScreen: View {
   @EnvironmentObject private var app: Afterglow
+  @StateObject private var desk = Desk()
+  @State private var song = false
+  @State private var touch = false
 
   var body: some View {
     GeometryReader { geo in
-      let wide = geo.size.width > geo.size.height * 0.9
+      let l = PlayLayout(geo.size)
+      if l.wide { beside(l, geo.size) } else { upright(l) }
+    }
+    .background(Ink.ground.color.ignoresSafeArea())
+    .environmentObject(desk)
+    .environmentObject(desk.pictures)
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    .fullScreenCover(isPresented: shown(.sounds)) {
+      SoundsPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)
+    }
+    .sheet(isPresented: shown(.instruments)) { InstrumentsView().environmentObject(app) }
+    .sheet(isPresented: $song) {
+      SongSheet().environmentObject(app).presentationDetents([.large]).presentationDragIndicator(.visible)
+    }
+    .fullScreenCover(isPresented: $touch) {
+      TouchPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)
+    }
+    .overlay { if !app.ready { StartingView() } }
+    .onChange(of: app.ready, initial: true) { _, ready in
+      guard ready else { return }
+      desk.follow(app)
+#if DEBUG
+      Shots.pose(app, desk, song: { song = true }, touch: { touch = true })
+#endif
+    }
+  }
+
+  private func shown(_ s: Afterglow.Sheet) -> Binding<Bool> {
+    Binding(get: { app.sheet == s }, set: { if !$0 && app.sheet == s { app.sheet = nil } })
+  }
+
+  /// The iPhone: everything in one column.
+  private func upright(_ l: PlayLayout) -> some View {
+    VStack(spacing: 0) {
+      TopBar(song: $song).padding(.horizontal, 16)
       ZStack(alignment: .top) {
-        Color.ground.ignoresSafeArea()
-        if wide { beside(geo.size) } else { upright(geo.size) }
-        ToastView()
+        if !app.showMixer {
+          PanelShape(at: Double(app.song.selected), tab: l.tabs)
+            .fill(Ink.track(app.song.selected).panel.color)
+            .animation(.easeOut(duration: 0.18), value: app.song.selected)
+        }
+        VStack(spacing: 0) {
+          Tabs(disc: l.disc).frame(height: l.tabs)
+          if app.showMixer {
+            LoopsPage(width: l.width)
+          } else {
+            PadsPage(layout: l, touch: $touch)
+          }
+        }
       }
-    }
-    .sheet(item: $app.sheet) { sheet in
-      switch sheet {
-      case .sounds:
-        SoundBrowser()
-          .environmentObject(app)
-          .presentationDetents([.medium, .large])
-          .presentationDragIndicator(.visible)
-      case .instruments:
-        InstrumentsView()
-          .environmentObject(app)
-      }
-    }
-    .overlay {
-      if !app.ready { StartingView() }
+      .padding(.top, 6)
+      FootBar().frame(height: PlayLayout.foot).padding(.horizontal, 14)
     }
   }
 
-  /// The iPhone: everything in one column, the grid as wide as the screen.
-  private func upright(_ size: CGSize) -> some View {
-    let pad: CGFloat = 8, gap: CGFloat = 8
-    let column = (size.width - 2 * pad - 3 * 6) / 4
-    let square = max(44, min(column - 10, 96))
-    // (what stands above and below the grid: the sound, the tracks (a loop square and 104 points of name, info and
-    // edges), the transport, two rows of switches, the gaps between the seven, the bottom edge. The grid takes what is
-    // left, at most the width.)
-    let fixed: CGFloat = 46 + (square + 104) + 46 + (44 * 2 + 6) + gap * 6 + 4
-    let grid = max(160, min(size.width - 2 * pad, size.height - fixed))
-    return VStack(spacing: gap) {
-      SoundBar(browse: { app.sheet = .sounds }, instruments: { app.sheet = .instruments })
-      TrackStrip(square: square)
-      TransportBar()
-      Spacer(minLength: 0)
-      Group {
-        if app.showMixer { MixView() } else { GridView() }
-      }
-      .frame(width: grid, height: grid)
-      Spacer(minLength: 0)
-      SwitchBar(columns: 4)
-    }
-    .padding(.horizontal, pad)
-    .padding(.bottom, 4)
-  }
-
-  /// An iPad on its side (or any screen wider than tall): the song beside the grid.
-  private func beside(_ size: CGSize) -> some View {
-    let pad: CGFloat = 12
-    let grid = max(200, min(size.height - 2 * pad, size.width * 0.58))
-    let left = size.width - grid - 3 * pad
-    let column = (left - 3 * 6) / 4
-    let square = max(44, min(column - 10, 120))
-    return HStack(alignment: .top, spacing: pad) {
-      VStack(spacing: 10) {
-        SoundBar(browse: { app.sheet = .sounds }, instruments: { app.sheet = .instruments })
-        TrackStrip(square: square)
-        TransportBar()
-        Spacer(minLength: 0)
-        SwitchBar(columns: 4)
+  /// An iPad on its side: the pads beside the rest.
+  private func beside(_ l: PlayLayout, _ size: CGSize) -> some View {
+    let left = size.width - l.pads - 36
+    let ink = Ink.track(app.song.selected)
+    return HStack(spacing: 12) {
+      VStack(spacing: 0) {
+        TopBar(song: $song)
+        ZStack(alignment: .top) {
+          if !app.showMixer {
+            PanelShape(at: Double(app.song.selected), tab: l.tabs, foot: 24).fill(ink.panel.color)
+              .animation(.easeOut(duration: 0.18), value: app.song.selected)
+          }
+          VStack(spacing: 0) {
+            Tabs(disc: l.disc).frame(height: l.tabs)
+            if app.showMixer {
+              LoopsPage(width: left)
+            } else {
+              PadsHead().padding(.horizontal, 20)
+              LineView().frame(height: 84, alignment: .top).padding(.horizontal, 20)
+              Spacer(minLength: 0)
+              Switches(touch: $touch).padding(16)
+            }
+          }
+        }
+        .padding(.top, 6)
+        FootBar().frame(height: PlayLayout.foot)
       }
       .frame(width: left)
-      Group {
-        if app.showMixer { MixView() } else { GridView() }
-      }
-      .frame(width: grid, height: grid)
+      Pads()
+        .frame(width: l.pads, height: l.pads)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(ink.panel.color))
     }
-    .padding(pad)
+    .padding(12)
   }
 }
 
-/// The sound of the track on view: ◀ its name ▶ (a tap: every sound), and the instruments.
-struct SoundBar: View {
+/// The panel and the tab it is joined to, as one shape. The tab slides from one instrument to the next.
+struct PanelShape: Shape {
+  /// Which tab, also between two while it slides.
+  var at: Double
+  let tab: CGFloat
+  var foot: CGFloat = 0
+  var animatableData: Double {
+    get { at }
+    set { at = newValue }
+  }
+
+  func path(in rect: CGRect) -> Path {
+    let w = rect.width / CGFloat(Afterglow.tracks), x = rect.minX + w * CGFloat(at), corner: CGFloat = 24
+    // (where the tab stands at an edge the panel has no corner there)
+    let left = min(corner, max(0, x - rect.minX)), right = min(corner, max(0, rect.maxX - x - w)), y = rect.minY + tab
+    var p = Path()
+    p.move(to: CGPoint(x: rect.minX + foot, y: rect.maxY))
+    p.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: y), radius: foot)
+    p.addArc(tangent1End: CGPoint(x: rect.minX, y: y), tangent2End: CGPoint(x: rect.minX + corner, y: y), radius: left)
+    p.addLine(to: CGPoint(x: x, y: y))
+    p.addArc(tangent1End: CGPoint(x: x, y: rect.minY), tangent2End: CGPoint(x: x + corner, y: rect.minY), radius: corner)
+    p.addArc(tangent1End: CGPoint(x: x + w, y: rect.minY), tangent2End: CGPoint(x: x + w, y: y), radius: corner)
+    p.addLine(to: CGPoint(x: x + w, y: y))
+    p.addArc(tangent1End: CGPoint(x: rect.maxX, y: y), tangent2End: CGPoint(x: rect.maxX, y: rect.maxY), radius: right)
+    p.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.maxY), radius: foot)
+    p.closeSubpath()
+    return p
+  }
+}
+
+// MARK: the top
+
+/// The song on the left; taking back, and what is connected, on the right.
+struct TopBar: View {
   @EnvironmentObject private var app: Afterglow
-  let browse: () -> Void
-  let instruments: () -> Void
+  @Binding var song: Bool
+  /// When the click sounds, as a player says it (GS_CLICK).
+  static let clicks = ["While recording", "Always", "Only the count-in", "Never"]
 
   var body: some View {
-    let t = app.song.selected
-    let look = app.looks[t]
+    let s = app.song
+    HStack(spacing: 8) {
+      Button { song = true } label: {
+        HStack(spacing: 9) {
+          Text(TopBar.key(app)).font(.look(17)).foregroundColor(Ink.cream.color)
+          Text("\(s.tempo) bpm").font(.look(15, .medium).monospacedDigit()).foregroundColor(Ink.quiet.color)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
+      }
+      .buttonStyle(Dims())
+      .accessibilityLabel("Key \(TopBar.key(app)), speed \(s.tempo)")
+      .accessibilityHint("Changes the key, the scale, the speed and the volume")
+      Menu {
+        Picker("The click sounds", selection: Binding(get: { app.song.click }, set: { app.setClick($0) })) {
+          ForEach(0..<TopBar.clicks.count, id: \.self) { i in Text(TopBar.clicks[i]).tag(i) }
+        }
+      } label: {
+        Image(systemName: "metronome")
+          .font(.system(size: 19, weight: .semibold))
+          .foregroundColor((s.click == 1 ? Ink.onLight : s.click == 3 ? Ink.dim : Ink.cream).color)
+          .frame(width: 44, height: 44)
+          .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill((s.click == 1 ? Ink.cream : Ink.raised).color))
+      }
+      .accessibilityLabel("The click")
+      .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))])
+      Spacer(minLength: 0)
+      Button { app.undo() } label: {
+        Image(systemName: "arrow.uturn.backward").font(.system(size: 20, weight: .semibold)).foregroundColor(Ink.cream.color).frame(width: 44, height: 44)
+      }
+      .buttonStyle(Dims())
+      .accessibilityLabel("Undo")
+      .accessibilityHint("Takes back the last layer of the instrument in front")
+      Button { app.sheet = .instruments } label: { Connected(sources: app.sources.count, lit: app.sources.contains { $0.shows == .lit }) }
+        .buttonStyle(Dims())
+        .accessibilityLabel(app.sources.isEmpty ? "No instrument connected" : "Connected: " + app.sources.map { $0.name }.joined(separator: ", "))
+    }
+    .frame(height: 44)
+  }
+
+  static func key(_ app: Afterglow) -> String {
+    let i = min(app.song.scale, app.scaleNames.count - 1)
+    return Said.key(app.keyNames[app.song.key]) + " " + Said.scale(app.scaleNames[max(0, i)]).lowercased()
+  }
+}
+
+/// A pad with its lights: bright when one of a person's instruments shows ours, plain when one is connected, dim when
+/// there is none.
+private struct Connected: View {
+  let sources: Int
+  let lit: Bool
+  var body: some View {
+    let c = sources == 0 ? Ink.dim : Ink.cream
     HStack(spacing: 6) {
-      Button { app.step(-1) } label: { Image(systemName: "chevron.left") }
-        .buttonStyle(Pill(height: 46, size: 15))
-        .frame(width: 44)
-        .accessibilityLabel("The sound before")
-      Button(action: browse) {
-        HStack(spacing: 8) {
-          Text("\(t + 1)")
-            .font(.system(size: 14, weight: .heavy))
-            .foregroundColor(Color.ground)
-            .frame(width: 26, height: 26)
-            .background(RoundedRectangle(cornerRadius: 7).fill(look.colour.color))
-          VStack(alignment: .leading, spacing: 1) {
-            Text(look.name)
-              .font(.system(size: 15, weight: .heavy))
-              .foregroundColor(.ink)
-              .lineLimit(1)
-              .minimumScaleFactor(0.7)
-            Text(look.detail)
-              .font(.system(size: 10, weight: .bold))
-              .foregroundColor(.faint)
-              .lineLimit(1)
+      Canvas { gc, size in
+        let r = CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1)
+        gc.stroke(Path(roundedRect: r, cornerRadius: 5), with: .color(c.color), lineWidth: 1.8)
+        for i in 0..<9 {
+          let x = r.minX + r.width * (0.25 + 0.25 * CGFloat(i % 3)), y = r.minY + r.height * (0.25 + 0.25 * CGFloat(i / 3)), q: CGFloat = lit && i == 4 ? 2.6 : 1.4
+          gc.fill(Path(ellipseIn: CGRect(x: x - q, y: y - q, width: 2 * q, height: 2 * q)), with: .color((lit && i == 4 ? Ink.sun.main : c).color))
+        }
+      }
+      .frame(width: 22, height: 22)
+      if sources > 1 { Text("\(sources)").font(.look(15)).foregroundColor(c.color) }
+    }
+    .frame(minWidth: 44, minHeight: 44)
+  }
+}
+
+// MARK: the instruments
+
+struct Tabs: View {
+  @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
+  let disc: CGFloat
+
+  var body: some View {
+    ZStack(alignment: .top) {
+      StripHost(disc: Double(disc)).frame(height: disc + 10)
+      HStack(spacing: 0) {
+        ForEach(0..<Afterglow.tracks, id: \.self) { t in Tab(t: t, disc: disc) }
+      }
+    }
+  }
+}
+
+/// One instrument: a touch brings it to the front, half a second on it mutes it.
+private struct Tab: View {
+  @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
+  let t: Int
+  let disc: CGFloat
+  @State private var hold: DispatchWorkItem?
+  @State private var muted = 0
+
+  var body: some View {
+    let front = app.song.selected == t && !app.showMixer, state = desk.states[t], ink = Ink.track(t)
+    VStack(spacing: 1) {
+      Text(Said.name(app.looks[t].name))
+        .font(.look(14))
+        .foregroundColor((front ? Ink.cream : Ink.quiet).color)
+      Text(state)
+        .font(.look(15, state == "No loop" || state == "Stopped" ? .medium : .strong).monospacedDigit())
+        .foregroundColor(colour(state, ink).color)
+    }
+    .lineLimit(1)
+    .minimumScaleFactor(0.7)
+    .padding(.horizontal, 4)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    .padding(.top, disc + 11)
+    .contentShape(Rectangle())
+    .gesture(
+      DragGesture(minimumDistance: 0)
+        .onChanged { v in
+          if hold == nil {
+            app.select(t)
+            let w = DispatchWorkItem {
+              app.toggleMute(t)
+              muted += 1
+              app.say(Said.name(app.looks[t].name) + (app.song.tracks[t].mute ? " is muted. Hold it again to bring it back." : " is back."))
+            }
+            hold = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: w)
+          } else if hypot(v.translation.width, v.translation.height) > 14 {
+            hold?.cancel()
           }
-          Spacer(minLength: 0)
-          LinearGradient(colors: look.colours.map { $0.color }, startPoint: .leading, endPoint: .trailing)
-            .frame(width: 28, height: 8)
-            .clipShape(Capsule())
-          Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundColor(.faint)
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.panel))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(look.colour.color.opacity(0.6), lineWidth: 1))
-        .contentShape(Rectangle())
+        .onEnded { _ in
+          hold?.cancel()
+          hold = nil
+        }
+    )
+    .sensoryFeedback(.impact, trigger: muted)
+    .accessibilityElement()
+    .accessibilityLabel(Said.name(app.looks[t].name))
+    .accessibilityValue(state)
+    .accessibilityAddTraits(front ? [.isButton, .isSelected] : .isButton)
+    .accessibilityAction { app.select(t) }
+    .accessibilityAction(named: app.song.tracks[t].mute ? "Unmute" : "Mute") { app.toggleMute(t) }
+  }
+
+  private func colour(_ state: String, _ ink: Ink) -> RGB {
+    switch app.transport.loops[t].state {
+    case .rec, .dub, .armed: return Ink.redWord
+    case .play where app.transport.running && !app.song.tracks[t].mute: return ink.high
+    default: return Ink.dim
+    }
+  }
+}
+
+// MARK: the pads and what is round them
+
+struct PadsPage: View {
+  let layout: PlayLayout
+  @Binding var touch: Bool
+
+  var body: some View {
+    let l = layout, spill = 2 * PadSurface.margin
+    VStack(spacing: 0) {
+      PadsHead().padding(.leading, 20).padding(.trailing, 12).padding(.top, 8)
+      LineView().frame(height: l.line, alignment: .top).padding(.horizontal, 20)
+      Spacer(minLength: 0)
+      Pads().frame(width: l.pads + spill, height: l.pads + spill).padding(.vertical, -PadSurface.margin + 4)
+      Spacer(minLength: 0)
+      Switches(touch: $touch).padding(.horizontal, 16).padding(.vertical, l.gap)
+    }
+  }
+}
+
+/// The sound's name (a tap: every sound), "Show me", and the sounds beside it.
+struct PadsHead: View {
+  @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
+
+  var body: some View {
+    let t = app.song.selected, ink = Ink.track(t), name = Said.name(app.looks[t].name)
+    HStack(spacing: 4) {
+      Button { app.sheet = .sounds } label: {
+        HStack(spacing: 6) {
+          Text(name).font(.look(30, .title)).tracking(-0.4).lineLimit(1).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
+          Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundColor(ink.high.mix(Ink.cream, 0.3).color)
+        }
+        .frame(height: 48)
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Track \(t + 1) sound: \(look.name). Choose another")
-      Button { app.step(1) } label: { Image(systemName: "chevron.right") }
-        .buttonStyle(Pill(height: 46, size: 15))
-        .frame(width: 44)
+      .buttonStyle(Dims())
+      .accessibilityLabel(name + ". All sounds")
+      Spacer(minLength: 4)
+      Button { desk.show() } label: { Text(desk.shows ? "Stop" : "Show me") }
+        .buttonStyle(Chip(on: desk.shows, fill: ink.button, lit: ink.high, height: 40, wide: false, round: 20, padding: 15))
+        .fixedSize()
+        .disabled(app.transport.recording >= 0)
+        .accessibilityHint("Plays each touch of this sound for you")
+      Button { app.step(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44) }
+        .buttonStyle(Dims())
+        .accessibilityLabel("The sound before")
+      Button { app.step(1) } label: { Image(systemName: "chevron.right").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44) }
+        .buttonStyle(Dims())
         .accessibilityLabel("The next sound")
-      Button(action: instruments) { Image(systemName: app.sources.isEmpty ? "pianokeys" : "pianokeys.inverse") }
-        .buttonStyle(Pill(on: !app.sources.isEmpty, height: 46, size: 15))
-        .frame(width: 44)
-        .accessibilityLabel("Instruments")
+    }
+    .foregroundColor(Ink.cream.color)
+    .frame(height: 48)
+  }
+}
+
+/// What to do now; and what the hand holds.
+struct LineView: View {
+  @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
+  var plain = false
+
+  var body: some View {
+    let l = desk.line, ink = Ink.track(app.song.selected)
+    let big: RGB = l.tone == .records ? Ink.redWord : l.tone == .strong ? .white : Ink.cream
+    let quiet = plain ? Ink.quiet : ink.say
+    VStack(alignment: .leading, spacing: 2) {
+      if let s = l.big {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(s).font(.look(22, .title).monospacedDigit()).foregroundColor(big.color).lineLimit(1).minimumScaleFactor(0.7)
+          Spacer(minLength: 0)
+          readout(ink)
+        }
+        Text(l.small).font(.look(17, .medium)).foregroundColor(quiet.color).lineLimit(1).minimumScaleFactor(0.7)
+      } else {
+        HStack(alignment: .top, spacing: 8) {
+          Text(l.small).font(.look(17, .medium)).lineSpacing(3).foregroundColor(quiet.color).lineLimit(2).minimumScaleFactor(0.7)
+          Spacer(minLength: 0)
+          readout(ink)
+        }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(Rectangle())
+    .onTapGesture { app.dismissToast() }
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.updatesFrequently)
+  }
+
+  @ViewBuilder private func readout(_ ink: Ink) -> some View {
+    if !desk.read.isEmpty && !plain {
+      Text(desk.read).font(.look(22, .title).monospacedDigit()).foregroundColor(ink.high.color).lineLimit(1).fixedSize()
     }
   }
 }
 
-/// PLAY, REC, UNDO, where the loops are, MIX.
-struct TransportBar: View {
+struct Pads: View {
   @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
 
   var body: some View {
-    let tp = app.transport
-    let rec = tp.recState
-    HStack(spacing: 6) {
-      Button { app.play() } label: {
-        Text(tp.running ? "■ STOP" : tp.phrase ? "■ PHRASE" : "▶ PLAY")
-      }
-      .buttonStyle(Pill(on: tp.running || tp.phrase, tint: .ink, height: 46, size: 14))
-      .frame(maxWidth: 92)
-
-      HoldButton(changed: { app.rec($0) }) { _ in
-        TimelineView(.animation(minimumInterval: 0.5, paused: rec != .armed)) { time in
-          let blink = rec == .armed && Int(time.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
-          Text("● REC")
-            .font(.system(size: 14, weight: .heavy))
-            .foregroundColor(rec == .rec || rec == .dub ? .white : Palette.recSoft.color)
-            .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
-            .background(RoundedRectangle(cornerRadius: 12).fill(rec == .rec || rec == .dub ? Color.rec : Color.panel))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(rec != .empty && !blink ? Color.rec : Color.line, lineWidth: rec == .armed ? 2 : 1))
+    let board = desk.board(app)
+    ZStack {
+      PadHost(board: board, chords: app.song.tracks[app.song.selected].chords)
+      if app.grid.kit {
+        KitNames(board: board).allowsHitTesting(false)
+        if app.transport.count > 0 && app.transport.count < 5 {
+          Text("\(app.transport.count)")
+            .font(.custom(Letters.title.name, fixedSize: 150))
+            .foregroundColor(board.ink.hot.color)
+            .opacity(0.85)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
       }
-      .frame(maxWidth: 92)
-      .accessibilityLabel("Record on the track on view")
-      .accessibilityHint("Tap to record or to close the loop, hold a second to take the last layer off")
+    }
+  }
+}
 
-      Button { app.undo() } label: { Text("UNDO") }
-        .buttonStyle(Pill(height: 46, size: 13))
-        .frame(maxWidth: 70)
+/// What each pad of a kit is.
+private struct KitNames: View {
+  let board: PadBoard
 
-      VStack(spacing: 1) {
-        Text(tp.position)
-          .font(.system(size: 12, weight: .heavy).monospacedDigit())
-          .foregroundColor(tp.count > 0 ? Color.rec : Color.ink)
+  var body: some View {
+    GeometryReader { geo in
+      let side = min(geo.size.width, geo.size.height) - 2 * PadSurface.margin, cell = side / CGFloat(board.side)
+      let x0 = (geo.size.width - side) / 2, y0 = (geo.size.height - side) / 2
+      ForEach(board.tiles.indices, id: \.self) { i in
+        Text(Said.name(board.tiles[i].label))
+          .font(.custom(Letters.strong.name, fixedSize: max(10, cell * 0.155)))
+          .foregroundColor(Ink.cream.color)
           .lineLimit(1)
-          .minimumScaleFactor(0.7)
-        if tp.memory >= 50 {
-          Text("MEMORY \(tp.memory) %").font(.system(size: 9, weight: .bold)).foregroundColor(.arpYellow)
-        }
+          .minimumScaleFactor(0.6)
+          .frame(width: cell * 0.84)
+          .position(x: x0 + cell * (CGFloat(i % board.side) + 0.5), y: y0 + cell * (CGFloat(board.side - 1 - i / board.side) + 0.21))
       }
-      .frame(maxWidth: .infinity)
-
-      Button { app.showMixer.toggle() } label: { Text("MIX") }
-        .buttonStyle(Pill(on: app.showMixer, height: 46, size: 13))
-        .frame(maxWidth: 62)
     }
+    .accessibilityHidden(true)
   }
 }
 
-/// NOISE's one-tap switches: the octave, only the scale's notes, Smart Chords, the arp, sustain.
-struct SwitchBar: View {
+/// How this instrument is played: its octave, chords, the arp, notes that stay; and what the hands do to the sound.
+struct Switches: View {
   @EnvironmentObject private var app: Afterglow
-  var columns: Int
+  @Binding var touch: Bool
 
   var body: some View {
-    let t = app.song.selected
-    let tr = app.song.tracks[t]
-    let kit = app.looks[t].isKit
-    VStack(spacing: 6) {
-      HStack(spacing: 6) {
-        Button { app.octave(-1) } label: { Text("OCT −") }
-          .buttonStyle(Pill())
-          .disabled(kit || tr.octave <= -2)
-        Text(kit ? "–" : (tr.octave > 0 ? "+\(tr.octave)" : "\(tr.octave)"))
-          .font(.system(size: 16, weight: .heavy).monospacedDigit())
-          .foregroundColor(tr.octave != 0 && !kit ? .switchOn : .ink)
-          .frame(width: 40, height: 44)
-          .accessibilityLabel("Octave \(tr.octave)")
-        Button { app.octave(1) } label: { Text("OCT +") }
-          .buttonStyle(Pill())
-          .disabled(kit || tr.octave >= 2)
-        Button { app.toggleHide() } label: { Text("SCALE ONLY") }
-          .buttonStyle(Pill(on: app.song.hide))
-          .disabled(kit)
+    let t = app.song.selected, tr = app.song.tracks[t], ink = Ink.track(t), kit = app.looks[t].isKit
+    HStack(spacing: 6) {
+      HStack(spacing: 0) {
+        step("minus", -1, "Octave down").disabled(kit || tr.octave <= -2)
+        Text(tr.octave == 0 || kit ? "Octave" : (tr.octave > 0 ? "+\(tr.octave)" : "−\(-tr.octave)"))
+          .font(.look(tr.octave == 0 || kit ? 13 : 17).monospacedDigit())
+          .foregroundColor(Ink.cream.color)
+          .opacity(kit ? 0.42 : 1)
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
+          .frame(maxWidth: .infinity)
+        step("plus", 1, "Octave up").disabled(kit || tr.octave >= 2)
       }
-      HStack(spacing: 6) {
-        Button { app.toggleChords() } label: { Text("CHORDS") }
-          .buttonStyle(Pill(on: tr.chords, tint: .chordPink))
-        Button { app.toggleArp() } label: { Text("ARP") }
-          .buttonStyle(Pill(on: tr.arp, tint: .arpYellow))
-        HoldButton(changed: { app.sustain($0) }) { down in
-          PillFace(text: "SUSTAIN", on: down || app.transport.sustain)
-        }
-        .accessibilityLabel("Sustain, while held")
-      }
+      .frame(width: 134, height: 44)
+      .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ink.button.color))
+      Button { app.toggleChords() } label: { Text("Chords") }
+        .buttonStyle(chip(tr.chords && !kit, ink)).disabled(kit).accessibilityAddTraits(tr.chords ? .isSelected : [])
+      Button { app.toggleArp() } label: { Text("Arp") }
+        .buttonStyle(chip(tr.arp && !kit, ink)).disabled(kit).accessibilityAddTraits(tr.arp ? .isSelected : [])
+      Button { app.sustain(!app.transport.sustain) } label: { Text("Hold") }
+        .buttonStyle(chip(app.transport.sustain, ink)).accessibilityAddTraits(app.transport.sustain ? .isSelected : [])
+      Button { touch = true } label: { Text("Touch") }
+        .buttonStyle(chip(false, ink))
+        .accessibilityHint("What your hands do to this sound")
     }
-    .opacity(app.showMixer ? 0.35 : 1)
-    .disabled(app.showMixer)
+    .frame(height: 44)
+  }
+
+  private func chip(_ on: Bool, _ ink: Ink) -> Chip { Chip(on: on, fill: ink.button, lit: ink.high, size: 14.5, padding: 4) }
+
+  private func step(_ icon: String, _ d: Int, _ label: String) -> some View {
+    Button { app.octave(d) } label: {
+      Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 40, height: 44)
+    }
+    .buttonStyle(Dims())
+    .accessibilityLabel(label)
   }
 }
 
-/// The player's messages, a moment over the top of the screen (a tap sends one away).
-struct ToastView: View {
+// MARK: the foot
+
+/// The loops at the left; in the middle, near the thumb, what makes one; play and stop at the right.
+struct FootBar: View {
   @EnvironmentObject private var app: Afterglow
 
   var body: some View {
-    VStack {
-      if let toast = app.toast {
-        Text(toast.text)
-          .font(.system(size: 13, weight: .heavy))
-          .foregroundColor(.ink)
-          .multilineTextAlignment(.center)
-          .padding(.horizontal, 16)
-          .padding(.vertical, 10)
-          .background(Capsule().fill(Color.raised))
-          .overlay(Capsule().stroke(Color.line, lineWidth: 1))
-          .shadow(color: .black.opacity(0.5), radius: 10)
-          .onTapGesture { app.dismissToast() }
-          .transition(.move(edge: .top).combined(with: .opacity))
-          .id(toast.id)
-          .padding(.top, 4)
-          .accessibilityAddTraits(.updatesFrequently)
+    let tp = app.transport, plays = tp.running || tp.phrase || tp.count > 0
+    HStack(spacing: 0) {
+      FootButton(icon: app.showMixer ? "circle.grid.3x3.fill" : "circle.dotted", word: app.showMixer ? "Pads" : "Loops") { app.showMixer.toggle() }
+        .accessibilityHint(app.showMixer ? "Back to the pads" : "Each instrument's loop, and the mix")
+      HoldButton(changed: { app.rec($0) }) { down in
+        VStack(spacing: 4) {
+          RecordFace(state: record(tp)).opacity(down ? 0.7 : 1)
+          Text(tp.recording < 0 ? "Record" : tp.recState == .armed ? "Not yet" : "Loop it").font(.look(13)).foregroundColor(Ink.cream.color)
+        }
+        .frame(maxWidth: .infinity, minHeight: 70)
       }
-      Spacer()
+      .accessibilityElement()
+      .accessibilityLabel(tp.recording < 0 ? "Record" : tp.recState == .armed ? "Call the recording off" : "Loop it now")
+      .accessibilityHint(tp.recording < 0 ? "Records the instrument in front, and loops it" : "")
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction {
+        app.rec(true)
+        app.rec(false)
+      }
+      FootButton(icon: plays ? "stop.fill" : "play.fill", word: plays ? "Stop" : "Play") { app.play() }
+        .accessibilityHint(plays ? "Stops the loops" : "Plays the loops, or this sound by itself when there is none")
     }
-    .animation(.easeOut(duration: 0.2), value: app.toast)
-    .allowsHitTesting(app.toast != nil)
+  }
+
+  private func record(_ tp: Transport) -> RecordFace.State {
+    guard tp.recording >= 0 else { return .ready }
+    return tp.recState == .armed ? .counts(tp.count) : .records
   }
 }
 
@@ -272,11 +562,11 @@ struct StartingView: View {
 
   var body: some View {
     ZStack {
-      Color.ground.ignoresSafeArea()
+      Ink.ground.color.ignoresSafeArea()
       VStack(spacing: 14) {
-        Text(Brand.name).font(.system(size: 28, weight: .black)).foregroundColor(.ink)
-        Text(app.status).font(.system(size: 14, weight: .semibold)).foregroundColor(.faint).multilineTextAlignment(.center)
-        if app.status.hasPrefix("Starting") { ProgressView().tint(.switchOn) }
+        Text(Brand.name).font(.look(28, .title)).foregroundColor(Ink.cream.color)
+        Text(app.status).font(.look(16, .medium)).foregroundColor(Ink.dim.color).multilineTextAlignment(.center)
+        if app.status.hasPrefix("Starting") { ProgressView().tint(Ink.cream.color) }
       }
       .padding(30)
     }

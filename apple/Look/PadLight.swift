@@ -1,0 +1,229 @@
+// The look of both apps – the pads you play: what each looks like at rest, and the light a finger makes on them.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+//
+// A pad's dot says how close to home its note is: the biggest, a cream one, is the home note; the next ones are the
+// notes that feel nearest to it. How near was measured with listeners (C. Krumhansl and E. Kessler, "Tracing the dynamic
+// changes in perceived tonal organization in a spatial representation of musical keys", 1982): the profile of the minor
+// keys for a scale with the minor third, of the major keys for the others. A touch is halftone light: its size and
+// heat are how hard it presses. A slide leaves a short trail; a finger that lifts leaves a ring that opens; the notes a
+// chord adds are rings. The pads stay readable under all of it.
+
+import Foundation
+
+/// How close a note is to home, 0 ... 1, by its distance in semitones from the key (0 ..< 12).
+enum Home {
+  private static let minor = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+  private static let major = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+  static func strength(_ semitone: Int, minor isMinor: Bool) -> Double {
+    let v = (isMinor ? minor : major)[((semitone % 12) + 12) % 12]
+    return min(1, max(0, (v - 2.2) / 4.15))
+  }
+}
+
+/// A pad at rest.
+struct PadTile: Equatable {
+  enum Kind: Equatable {
+    /// The home note; a note of the scale; one outside it (it plays all the same); no note.
+    case home, scale, outside, none
+    /// A drum, by how heavy it is, 0 ... 1.
+    case drum(Double)
+  }
+  var kind: Kind = .none
+  /// How close to home, 0 ... 1.
+  var strength = 0.0
+  var label = ""
+
+  /// A drum's weight from its name, as the engine writes it (KICK, OPEN HAT ...).
+  static func weight(ofDrum name: String) -> Double {
+    let words: [(String, Double)] = [
+      ("KICK", 1), ("BOOM", 1), ("SUB", 1), ("808", 1), ("SNARE", 0.72), ("CRASH", 0.8), ("CYM", 0.75), ("RIDE", 0.6), ("CLAP", 0.55), ("LOW TOM", 0.72),
+      ("LO TOM", 0.72), ("TOM", 0.6), ("OPEN", 0.45), ("CONGA", 0.5), ("BONGO", 0.45), ("RIM", 0.3), ("STICK", 0.3), ("HAT", 0.28), ("COW", 0.35),
+      ("SHAK", 0.22), ("TAMB", 0.25), ("CLAV", 0.25), ("SNAP", 0.35)
+    ]
+    let n = name.uppercased()
+    return words.first { n.contains($0.0) }?.1 ?? 0.4
+  }
+}
+
+/// A finger on the pads, or a note a loop, a chord or the arp plays there. Points from the pads' top left.
+struct PadTouch {
+  struct Step {
+    let x: Double
+    let y: Double
+    /// Seconds ago.
+    var age: Double
+  }
+  var x: Double
+  var y: Double
+  /// 0 ... 1
+  var press: Double
+  /// Seconds since it landed.
+  var age: Double
+  /// 1 a finger, less for what plays by itself.
+  var weight = 1.0
+  var trail: [Step] = []
+}
+
+/// A ring on the pads: a finger that lifted (it opens and fades), or a note a chord adds (it stays while it is held).
+struct PadRing {
+  var x: Double
+  var y: Double
+  /// Seconds since the finger lifted; nil: held.
+  var age: Double?
+  var press = 0.0
+  static let life = 0.55
+}
+
+struct PadScene {
+  var side = 5
+  var tiles: [PadTile] = []          // [row * side + column], row 0 at the bottom
+  var ink = Ink.sun
+  /// The pads' square, points.
+  var size = 408.0
+  /// How far the pads have stepped back behind a touch, 0 ... 1.
+  var dim = 0.0
+  /// Beats to go before a loop is laid (0: none), and how far into this beat it is, 0 ... 1.
+  var count = 0
+  var beat = 0.0
+  /// No movement that is not a finger's own (the device's Reduce Motion).
+  var calm = false
+
+  var cell: Double { size / Double(max(1, side)) }
+
+  /// The middle of a pad.
+  func middle(_ i: Int) -> (x: Double, y: Double) {
+    let c = i % side, r = i / side
+    return ((Double(c) + 0.5) * cell, (Double(side - 1 - r) + 0.5) * cell)
+  }
+}
+
+enum PadLight {
+  /// Lights a side of the pads' square: the dots of light stand on this lattice.
+  static let lattice = 36
+  /// The most shapes a scene comes to.
+  static let room = 2 * 25 + lattice * lattice + 96
+
+  /// 3 x 5 numbers for the count-in, on the pads' middle columns.
+  private static let digit: [Int: [Character]] = [
+    4: Array("101101111001001"), 3: Array("111001111001111"), 2: Array("111001111100111"), 1: Array("010110010010111")
+  ]
+
+  static func draw(_ s: PadScene, touches: [PadTouch], rings: [PadRing], at origin: (x: Double, y: Double), in list: inout LightList) {
+    let ink = s.ink, cell = s.cell, n = s.side
+    let gap = max(2, cell * 0.0725), w = cell - gap, z = cell / 82.8 * Double(n) / 5
+    func low(_ c: RGB) -> RGB { s.dim > 0.01 ? c.mix(ink.panel, min(1, s.dim * 1.15)) : c }
+    let number = n == 5 ? digit[s.count] : nil
+    for i in 0..<(n * n) {
+      let t = i < s.tiles.count ? s.tiles[i] : PadTile(), c = i % n, r = i / n
+      let x = origin.x + Double(c) * cell + gap / 2, y = origin.y + Double(n - 1 - r) * cell + gap / 2
+      let cx = x + w / 2, cy = y + w / 2, corner = w * 0.17
+      var fill = RGB(0x211D27), dot = RGB(0x6B6474), radius = w * 0.036, dotY = cy
+      switch t.kind {
+      case .home:
+        fill = ink.rest
+        dot = Ink.cream
+        radius = w * 0.275
+      case .scale:
+        fill = ink.deep.mix(ink.rest, 0.18 + 0.5 * t.strength)
+        dot = ink.main.mix(Ink.cream, 0.45)
+        radius = w * (0.075 + 0.2 * pow(t.strength, 1.15))
+      case .outside: break
+      case .none: radius = 0
+      case .drum(let heavy):
+        fill = ink.deep.mix(ink.rest, 0.2 + 0.8 * heavy * heavy)
+        dot = heavy >= 1 ? Ink.cream : ink.main.mix(Ink.cream, 0.45)
+        radius = w * (0.05 + 0.2 * heavy)
+        dotY = y + w * 0.61
+      }
+      if let number = number, c > 0, c < 4, number[(n - 1 - r) * 3 + c - 1] == "1" {
+        list.box(x: x, y: y, width: w, height: w, corner: corner, ink.main.mix(ink.hot, s.calm ? 0.5 : 0.9 - 0.75 * s.beat))
+        if t.kind == .home { list.dot(cx, cy, radius + 3, ink.deep) }
+        list.dot(cx, cy, radius + (t.kind == .home ? 0 : 1), t.kind == .home ? .white : ink.deep)
+        continue
+      }
+      list.box(x: x, y: y, width: w, height: w, corner: corner, low(fill))
+      list.dot(cx, dotY, radius, s.dim > 0.01 && t.kind != .home ? dot.mix(ink.panel, s.dim * 0.35) : dot)
+    }
+    light(s, touches: touches, rings: rings, z: z, at: origin, in: &list)
+  }
+
+  /// The halftone: every light of the lattice as strong as the strongest that reaches it.
+  private static func light(_ s: PadScene, touches: [PadTouch], rings: [PadRing], z: Double, at o: (x: Double, y: Double), lights n: Int = lattice,
+                            in list: inout LightList) {
+    guard !touches.isEmpty || !rings.isEmpty else { return }
+    let pitch = s.size / Double(n), ink = s.ink
+    var v = [Double](repeating: 0, count: n * n)
+    /// Every light within `reach` of a point, with how far it is.
+    func near(_ x: Double, _ y: Double, _ reach: Double, _ f: (Double) -> Double) {
+      let a = max(0, Int((x - reach) / pitch)), b = min(n - 1, Int((x + reach) / pitch))
+      let c = max(0, Int((y - reach) / pitch)), d = min(n - 1, Int((y + reach) / pitch))
+      guard a <= b, c <= d else { return }
+      for j in c...d {
+        let dy = (Double(j) + 0.5) * pitch - y
+        for i in a...b {
+          let dx = (Double(i) + 0.5) * pitch - x
+          let e = f((dx * dx + dy * dy).squareRoot())
+          if e > v[j * n + i] { v[j * n + i] = e }
+        }
+      }
+    }
+    for t in touches {
+      let hit = max(0, 1 - t.age / 0.16)
+      let reach = (27 + 36 * t.press + 10 * hit) * z, a = (0.72 + 0.5 * t.press + 0.4 * hit) * t.weight
+      list.glow(o.x + t.x, o.y + t.y, reach * 2.6, ink.main, alpha: 0.5 * min(1, a))
+      near(t.x, t.y, reach * 2.2) { a * exp(-0.8 * ($0 / reach) * ($0 / reach)) }
+      for p in t.trail {
+        let old = p.age / 0.5
+        guard old < 1 else { continue }
+        let r = (17 + 8 * (1 - old)) * z
+        near(p.x, p.y, r * 2) { (1 - old) * 0.75 * exp(-($0 / r) * ($0 / r)) }
+      }
+    }
+    for q in rings {
+      let r: Double, a: Double
+      if let age = q.age {
+        let u = min(1, age / PadRing.life)
+        r = s.calm ? 34 * z : (22 + 60 * u) * z
+        a = 0.8 * (1 - u)
+      } else {
+        r = (25 + 8 * q.press) * z
+        a = 0.95
+      }
+      guard a > 0.07 else { continue }
+      near(q.x, q.y, r + 18 * z) { a * exp(-(($0 - r) / (9 * z)) * (($0 - r) / (9 * z))) }
+    }
+    let most = pitch * 0.545, warm = ink.high.mix(ink.hot, 0.35)
+    for j in 0..<n {
+      for i in 0..<n where v[j * n + i] > 0.07 {
+        let e = v[j * n + i]
+        list.dot(o.x + (Double(i) + 0.5) * pitch, o.y + (Double(j) + 0.5) * pitch, min(most, pitch * 0.56 * pow(min(1, e), 0.8)),
+                 e > 0.78 ? ink.hot : e > 0.55 ? warm : e > 0.33 ? ink.high : ink.main)
+      }
+    }
+  }
+
+  /// The five touches, each as the light it leaves.
+  enum Gesture: CaseIterable { case strike, press, glide, slide, lift }
+
+  /// A small picture of one of them, in a square of `size` points.
+  static func draw(_ g: Gesture, size: Double, at o: (x: Double, y: Double), ink: Ink, in list: inout LightList) {
+    let n = 9, pitch = size / Double(n), c = size / 2, z = size / 132
+    for i in 0..<(n * n) { list.dot(o.x + (Double(i % n) + 0.5) * pitch, o.y + (Double(i / n) + 0.5) * pitch, 0.7, ink.rest.mix(Ink.ground, 0.35)) }
+    var s = PadScene()
+    s.size = size
+    s.ink = ink
+    s.calm = true
+    func tail(_ dx: Double, _ dy: Double) -> [PadTouch.Step] { (1..<6).map { PadTouch.Step(x: c + dx * (1 - Double($0) / 3), y: c + dy * (1 - Double($0) / 3), age: 0.08 * Double($0)) } }
+    var touches: [PadTouch] = [], rings: [PadRing] = []
+    switch g {
+    case .strike:
+      touches = [PadTouch(x: c, y: c, press: 0, age: 1, weight: 0.8)]
+      rings = [PadRing(x: c, y: c, age: nil, press: 3.2)]
+    case .press: touches = [PadTouch(x: c, y: c, press: 1, age: 1)]
+    case .glide: touches = [PadTouch(x: c + size * 0.28, y: c, press: 0, age: 1, trail: tail(size * 0.28, 0))]
+    case .slide: touches = [PadTouch(x: c, y: c - size * 0.28, press: 0, age: 1, trail: tail(0, -size * 0.28))]
+    case .lift: rings = [PadRing(x: c, y: c, age: nil, press: 2.6)]
+    }
+    light(s, touches: touches, rings: rings, z: z, at: o, lights: n, in: &list)
+  }
+}

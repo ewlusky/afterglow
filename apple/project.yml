@@ -77,6 +77,7 @@ targets:
       - path: Core/glow_audio.c
       - path: Core/glow_packs.c
       - path: Core/glow_preset.c
+      - path: Core/glow_picture.c
       - path: Core/touch
         excludes: ["*.md"]
       - path: Core/copies
@@ -147,6 +148,7 @@ targets:
     templates: [GlowApp]
     sources:
       - path: App
+      - path: Look            # (colours, type, sound pictures, loop rings, lit pads: the same for both apps)
     info:
       path: App/Info.plist
       properties:
@@ -154,6 +156,7 @@ targets:
         NSBluetoothAlwaysUsageDescription: AFTERGLOW plays and lights your Bluetooth MIDI instruments.
         # the grid is drawn at the display's own rate: 120 a second on a ProMotion iPhone (60 without this key)
         CADisableMinimumFrameDurationOnPhone: true
+        UIAppFonts: [InstrumentSans-Regular.ttf, InstrumentSans-Medium.ttf, InstrumentSans-SemiBold.ttf, InstrumentSans-Bold.ttf]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.afterglow

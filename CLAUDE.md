@@ -11,8 +11,8 @@ One sound engine, three products:
   C, with the Lightpad and LUMI keyboard drivers in `glow_roli.c` and the reader of sound packs in `glow_zip.c`,
   `glow_audio.c` and `glow_packs.c`, a port of `ipad/core/zip.js`, `flac.js`, `packs.js` and `library.js` that must
   answer as they do; beyond the pages, `glow_preset.c` reads a pack's synth sounds, which have no samples, as voices
-  of the engine; `apple/Core/touch` has the touch layouts and the tunings), GlowKit (`apple/Kit`, Swift) and a proof
-  screen so far. `apple/README.md` says what each folder is.
+  of the engine; `apple/Core/touch` has the touch layouts and the tunings), GlowKit (`apple/Kit`, Swift), the look both apps
+  share (`apple/Look`: what is drawn is plain Swift, tested on Linux too) and their screens (`apple/App`, `apple/Atelier`). `apple/README.md` says what each folder is.
 
 Plans, history and the owner's standing rules live in the owner's private repo `ewlusky/noisier-handoff`
 (START-HERE.md). Ask the owner for access if it is not attached.
