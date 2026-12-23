@@ -561,7 +561,7 @@ static void laws(void) {
   }
   /* RingMod's step from a macro (statement 4): Pitch in octaves, down(down(12 p) - 6), p its place after the slots. From
    * -72 st with 100 % of macro 1, the wave after its climb and 30000 frames is where the reader's step takes it (one
-   * last digit of the step moves it by 2e-4 of a turn at 87 %), the glide ending a bit below it as measured */
+   * last digit of the step moves it by 2e-4 of a turn at 87 %), the glide running on with no end (rack-q13) */
   {
     static const float mac[9] = { 0, 0.12f, 0.25f, 0.37f, 0.5f, 0.62f, 0.75f, 0.87f, 1 };
     static const double step[9] = { 0.000046348061, 0.000125742052, 0.000370784488, 0.00100593676, 0.0029662759, 0.00804749411, 0.0237302072, 0.0643799305, 0.189841658 };
@@ -570,13 +570,14 @@ static void laws(void) {
       rack *r = with(88200, "RingMod", "VRingModS", "Mode=Sin;Drive=0 dB;Pitch=-72 st;Pitch_Mod0=100 %");
       rack_ctl c; rack_ctl_init(&c); c.nslots = 24; c.slot[0] = mac[m]; rack_set(r, &c);
       float ph = 0.99581873f, st = 0, d = 0, g = (float)step[m];   /* the climb and the count, as statement 1 and rack-q11 */
+      rk_place pl; long next = 0;                                    /* the blocks: 64 frames, cut at the song's ticks */
+      memset(&pl, 0, sizeof pl); pl.rate = 88200; pl.bpm = 120; pl.beat = 1.0;
       for (int i = 0; i < n; i++) { l[i] = rr[i] = (float)x; }
       rack_render(r, l, rr, NULL, NULL, ol, orr, n);
       for (int i = 0; i < n; i++) {
-        float s2, use;
-        if (i % 64 == 0) d = rk_down32(((double)g - st) / 64);
-        s2 = d != 0 ? rk_down32((double)st + d) : st;
-        if (s2 == st && d != 0) { use = st; st = nextafterf(g, 0); d = 0; } else use = st = s2;   /* the glide ends a bit short */
+        float use;
+        if (i == next) { int bl; next = rk_block_end(&pl, i, i, 64); bl = (int)(next - i); d = rk_down32((double)rk_down32((double)g - st) * (double)rk_down32(1.0 / bl)); }
+        use = st = rk_down32((double)st + d);   /* the glide has no end (rack-q13) */
         ph = rk_down32((double)ph + use); if (ph >= 1.0f) ph = rk_down32((double)ph - 1.0);
         if (i == n - 1 || i == n / 2) worst = fmax(worst, fabs(ol[i] / k - sin(2 * RK_PI * ph)));
       }

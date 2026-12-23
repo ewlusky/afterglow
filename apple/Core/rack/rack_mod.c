@@ -460,9 +460,10 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
  * that in 32 bits rounding down, times C4 and 1 / 88200 each rounded down to 32 bits, held to 0..0.5. The step glides
  * to it in a straight line over each of the effect's own blocks: at a block's start the change per frame is (goal -
  * step) / its frames, rounded down, and each frame adds it to the step (rounding down) before the step goes to the
- * place. A change too small to move the step any more hands it the number just below its goal: measured on the moved
- * Pitch take, where at 87 % Studio's wave runs 0.69 parts per million slow (a bit or more short) and every other part is
- * exact at the goal or a bit under it (-28 -> -61 dB); the reader's own numbers close on the goal itself. Drive
+ * place. The glide has no end (rack-q13, statements 1 and 2): d = down(down(goal - step) x down(1 / n)) at every
+ * block's start, step = down(step + d) in every frame, and nothing hands the step its goal. Rounding down decides where
+ * it rests: coming from below a d under one bit is lost, so the step stays short until a short block's larger 1 / n
+ * moves it; coming from above it falls through and stands under. At rest it is 0 or 1 bit under the goal. Drive
  * glides over the block too. At the making the step is 0 and Drive's gain 1, and both climb to their goals over the
  * first block, as RingModAnalog's step does: found on the moved Pitch take (-40 -> -74 dB at every place) and the still
  * takes (-73 with nothing fitted), and confirmed by the code reader (rack-q12). */
@@ -591,15 +592,13 @@ static inline double ring_tri(ring_st *s, float use) {
 static void ring_run(rk_place *p, float *l, float *r, int n) {
   ring_st *s = RK_ST_OF(ring_st, p);
   for (int i = 0; i < n; i++) {
-    double c; float st, use;
+    double c; float use;
     if (s->at == s->next) {                             /* a new block: the step and Drive aim at their goals over it */
       int m; s->next = rk_block_end(p, s->at, i, s->block); m = (int)(s->next - s->at);
-      s->d = rk_down32(((double)s->goal - s->step) / m); s->ddrive = (s->drive_to - s->drive) / m;
+      s->d = rk_down32((double)rk_down32((double)s->goal - s->step) * (double)rk_down32(1.0 / m)); s->ddrive = (s->drive_to - s->drive) / m;
     }
     s->at++;
-    st = s->d != 0 ? rk_down32((double)s->step + s->d) : s->step;
-    if (st == s->step && s->d != 0) { use = s->step; s->step = nextafterf(s->goal, 0); s->d = 0; }   /* nothing left to glide */
-    else use = s->step = st;
+    use = s->step = rk_down32((double)s->step + s->d);   /* no end: the same sum in every block, for good (rack-q13) */
     s->ph = ring_count(s->ph, use);
     s->drive += s->ddrive;
     if (s->mode == 1) c = 2.0 * ring_tri(s, use);

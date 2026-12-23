@@ -88,7 +88,7 @@ static void cut(eq_row *e, int kind, double hz, int steep, double rate) {
   if (steep) row_add(e, kind, hz, EQ6_CUT_Q, 0, rate);
 }
 static void shelf1(eq_row *e, int high, double hz, double db, double rate) {
-  double A = pow(10.0, db / 20.0), K = tan(RK_PI * rk_clamp(hz, 1, 0.45 * rate) / rate), b0, b1, a0, a1;
+  double A = pow(10.0, db / 20.0), K = tan(RK_PI * rk_clamp(hz, 0.001 * rate, 0.45 * rate) / rate), b0, b1, a0, a1;   /* corner held to 0.001 .. 0.45 of the rate: 88.2 Hz at the least (rack-q13, 6-7) */
   rk_bq *c;
   if (e->n >= EQ_MAX) return;
   c = &e->c[e->n++];
