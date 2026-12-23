@@ -1,4 +1,4 @@
-/* synth_fx.c - chorus, delay and reverb (synth_fx.h says what each is made after, and how time and sleep work here).
+/* synth_fx.c - the effects (synth_fx.h says what each is made after, and how time, sleep and their order work here).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "synth_fx.h"
 #include "synth_filt.h"
@@ -12,6 +12,8 @@
 #define FADE_FX_S 0.050         /* another length, another room: the old goes and the new comes in this time */
 #define LEAVE 8                 /* "all sound off" takes so many SYNTH_GRIDs; */
 #define OPEN 8                  /* and an effect turned on under a sound lets it in within so many */
+#define STILL_HZ 5.0            /* what a drive leaves standing is cut under this */
+#define DIP 16                  /* another order: so many to go down, and as many up */
 
 /* ---- lines ---- */
 static void go(fx_line *l, double to, double k, int at_once)
@@ -117,6 +119,260 @@ static int mix_to(fx_line *dry, fx_line *wet, double mix, double k, int at_once)
   go(dry, mix < 0.5 ? 1 : 2 - 2 * mix, k, at_once);
   go(wet, mix < 0.5 ? 2 * mix : 1, k, at_once);
   return !(is(dry, 1) && is(wet, 0));
+}
+
+/* The four of synth_tone.h make what they ADD to the sound, y, and hand it on through this. */
+static void add_to(fx_life *a, float *x[2], float y[2][GRID], int n, const float *pass)
+{
+  for (int c = 0; c < 2; c++) {
+    a->loud = loudest(loudest(a->loud, x[c], n), y[c], n);
+    for (int i = 0; i < n; i++) x[c][i] += pass[i] * y[c][i];
+  }
+}
+static double nearer(double from, double to, double k, double close) { const double way = to - from; return way < close && way > -close ? to : from + way * k; }
+
+/* ---- drive ---- */
+static void drive_rest(fx_drive *d) { d->life = asleep(&d->life); d->fading = 0; d->s = (tone_drive){ .bent = { tone_unbent(d->kind) } }; }
+
+static int drive_look(synth_fx *f, const fx_goals *g, int at_once)
+{
+  fx_drive *d = &f->drive;
+  const int rests = at_once || !d->life.awake;
+  const double k = f->k_glide, upper = f->rate * f->over;
+  go(&d->mix, g->drive_mix, k, at_once);
+  go(&d->here, g->drive_mix > 0, k, at_once || (rests && g->drive_mix > 0));
+  if (is(&d->here, 0)) { drive_rest(d); return 0; }
+  const int other = d->kind != g->drive_kind;
+  if (rests) { d->kind = g->drive_kind; drive_rest(d); }
+  else if (!d->fading && other) {
+    d->was = d->kind; d->kind = g->drive_kind;
+    d->tame[1] = d->tame[0];
+    d->s.bent[1] = d->s.bent[0]; d->s.bent[0] = tone_unbent(d->kind);
+    d->fading = fades(f);
+  }
+  const double amount = rests ? g->drive_amount : nearer(d->amount, g->drive_amount, k, 1e-5);
+  const int begins = d->fading == fades(f), moves = amount != d->amount || begins || (rests && other);
+  d->amount = amount;
+  if (moves || rests) {                                          /* (what the bends take is worked out only when it is another) */
+    const double gain = sm_exp2(amount);
+    go(&d->gain, gain, 1, rests);
+    if (moves) d->tames[0] = tone_tame(d->kind, gain);
+    go(&d->tame[0], d->tames[0], 1, rests || begins);
+    if (d->fading) { d->tames[1] = tone_tame(d->was, gain); go(&d->tame[1], d->tames[1], 1, 0); }
+  } else d->gain.d = d->tame[0].d = d->tame[1].d = 0;
+  /* the high cut, two poles; open, it stands where nobody hears it */
+  const double open = TONE_OPEN * upper, to = sm_log2(g->drive_high > 0 && g->drive_high < open ? g->drive_high : open);
+  const double high = rests ? to : nearer(d->high, to, k, 1e-5);
+  memcpy(d->cut[0], d->cut[1], sizeof d->cut[0]);
+  if (high != d->high) {
+    const double t = filt_tan(sm_exp2(high) / upper), a = 1 / (1 + t * (t + 1.41421356237309504880));
+    d->cut[1][0] = a; d->cut[1][1] = t * a; d->cut[1][2] = t * t * a;
+  }
+  if (rests) memcpy(d->cut[0], d->cut[1], sizeof d->cut[0]);
+  d->high = high;
+  return 1;
+}
+
+static void drive_run(synth_fx *f, float *x[2], const float *in[2], int n, int so_far, const float *pass)
+{
+  fx_drive *d = &f->drive;
+  tone_drive *s = &d->s;
+  const int over = f->over, m = n * over, turns = d->cut[0][0] != d->cut[1][0] || d->cut[0][1] != d->cut[1][1] || d->cut[0][2] != d->cut[1][2];
+  const double part = 1.0 / over;
+  const fader w = fader_of(f, d->fading);
+  two u[TONE_LATE + TONE_MOST], *now = u + TONE_LATE, lean[TONE_MOST], v[TONE_MOST], bent[2][TONE_MOST];
+  float y[2][GRID];
+  memcpy(u, s->u, sizeof s->u);
+  for (int i = 0; i < n; i++) {
+    const two now_in = { in[0][i], in[1][i] };
+    if (over == 4) {
+      two a = now_in, b = now_in;
+      two_chains(DOWN_C, s->up.x, s->up.y, DOWN_N, &a, &b);
+      wide_up(&s->up2, a, now + 4 * i);
+      wide_up(&s->up2, b, now + 4 * i + 2);
+    } else wide_up(&s->up2, now_in, now + 2 * i);
+    const two was = s->loud;
+    s->loud += (two_size(now_in) - was) * f->k_loud;
+    for (int j = 0; j < over; j++) lean[i * over + j] = -TUBE_LEAN * (was + (s->loud - was) * ((j + 1) * part));
+  }
+  memcpy(s->u, u + m, sizeof s->u);
+  for (int e = 0; e < (d->fading ? 2 : 1); e++) {
+    const int kind = e ? d->was : d->kind;
+    for (int i = 0; i < m; i++) {
+      two o = now[i - 1] + TONE_AHEAD * (2 * now[i - 1] - now[i] - now[i - 2]);
+      if (kind == SYNTH_DRIVE_KIND_TUBE) o += lean[i];
+      v[i] = o * (d->gain.now + d->gain.d * (so_far + (i + 1) * part));
+    }
+    tone_bends_as(kind, &s->bent[e], v, bent[e], m);
+    for (int i = 0; i < m; i++) bent[e][i] *= d->tame[e].now + d->tame[e].d * (so_far + (i + 1) * part);
+  }
+  two s1 = s->cut[0], s2 = s->cut[1], still = s->still;
+  double a1 = d->cut[1][0], a2 = d->cut[1][1], a3 = d->cut[1][2];
+  for (int i = 0; i < m; i++) {
+    const double t = so_far + (i + 1) * part, q = t * (1.0 / GRID);
+    const two b = d->fading ? bent[1][i] + (bent[0][i] - bent[1][i]) * (w.from + w.d * t) : bent[0][i];
+    if (turns) {
+      a1 = d->cut[0][0] + (d->cut[1][0] - d->cut[0][0]) * q; a2 = d->cut[0][1] + (d->cut[1][1] - d->cut[0][1]) * q; a3 = d->cut[0][2] + (d->cut[1][2] - d->cut[0][2]) * q;
+    }
+    const two v3 = b - s2, v1 = a1 * s1 + a2 * v3, v2 = s2 + a2 * s1 + a3 * v3;
+    s1 = 2 * v1 - s1; s2 = 2 * v2 - s2;
+    const two straight = u[i], more = (v2 - straight) * (d->mix.now + d->mix.d * t) - still;
+    still += more * f->k_still;                                  /* (a bend that leans leaves something standing) */
+    v[i] = straight + more;
+  }
+  s->cut[0] = s1; s->cut[1] = s2; s->still = still;
+  for (int i = 0; i < n; i++) {
+    two back;
+    if (over == 4) {
+      two b = wide_down(&s->to2, v + 4 * i), a = wide_down(&s->to2, v + 4 * i + 2);
+      two_chains(DOWN_C, s->to.x, s->to.y, DOWN_N, &a, &b);
+      back = 0.5 * (a + b);
+    } else back = wide_down(&s->to2, v + 2 * i);
+    back = (back - (two){ in[0][i], in[1][i] }) * (d->here.now + d->here.d * (so_far + i + 1));
+    y[0][i] = (float)back[0]; y[1][i] = (float)back[1];
+  }
+  add_to(&d->life, x, y, n, pass);
+}
+
+/* ---- equalizer ---- */
+static void eq_rest(fx_eq *e) { e->life = asleep(&e->life); memset(e->s, 0, sizeof e->s); }
+
+static int eq_look(synth_fx *f, const fx_goals *g, int at_once)
+{
+  static const int KIND[FX_BANDS] = { TONE_LOW, TONE_BELL, TONE_HIGH };
+  fx_eq *e = &f->eq;
+  const double k = f->k_glide;
+  int on = 0;
+  for (int b = 0; b < FX_BANDS; b++) on |= g->eq[b] != 0 || (e->lift[b] != 0 && !at_once);
+  if (!on) { for (int b = 0; b < FX_BANDS; b++) e->lift[b] = 0; eq_rest(e); return 0; }
+  const int rests = at_once || !e->life.awake;
+  const double width = rests ? g->eq_width : nearer(e->width, g->eq_width, k, 1e-4);
+  for (int b = 0; b < FX_BANDS; b++) {
+    const double hz = g->eq_at[b] < 0.45 * f->rate ? g->eq_at[b] : 0.45 * f->rate, to = sm_log2(hz);
+    const double lift = rests ? g->eq[b] : nearer(e->lift[b], g->eq[b], k, 1e-4), at = rests ? to : nearer(e->at[b], to, k, 1e-5);
+    e->from[b] = e->to[b];
+    if (lift != e->lift[b] || at != e->at[b] || (b == 1 && width != e->width))
+      e->to[b] = tone_band(KIND[b], lift, sm_exp2(at) / f->rate, b == 1 ? tone_width(width) : 1.41421356237309504880);
+    if (rests) e->from[b] = e->to[b];
+    e->lift[b] = lift; e->at[b] = at;
+  }
+  e->width = width;
+  return 1;
+}
+
+static void eq_run(synth_fx *f, float *x[2], const float *in[2], int n, int so_far, const float *pass)
+{
+  fx_eq *e = &f->eq;
+  float y[2][GRID];
+  two v[GRID];
+  for (int i = 0; i < n; i++) v[i] = (two){ in[0][i], in[1][i] };
+  for (int b = 0; b < FX_BANDS; b++) tone_band_run(e->s[b], &e->from[b], &e->to[b], v, n, so_far);
+  for (int i = 0; i < n; i++) { y[0][i] = (float)(v[i][0] - in[0][i]); y[1][i] = (float)(v[i][1] - in[1][i]); }
+  add_to(&e->life, x, y, n, pass);
+}
+
+/* ---- phaser ----
+   Its all-passes go up and down by so many octaves along a sine, the right side's a quarter of a turn behind the left's. */
+#define LOOP_LOW 100.0          /* Hz: its way back has no bass under this, */
+#define LOOP_HIGH 8000.0        /* and no hiss over this */
+static void phaser_rest(fx_phaser *p) { p->life = asleep(&p->life); p->fading = 0; memset(p->s, 0, sizeof p->s); }
+
+static double phaser_stands(const synth_fx *f, uint64_t turn, int side)
+{
+  const fx_phaser *p = &f->phaser;
+  const double at = p->at + 0.5 * p->sweep * tone_sine((double)(turn & ((1ull << 40) - 1)) * (1 / 1099511627776.0) - 0.25 * side);
+  const double hz = sm_exp2(at), most = 0.45 * f->rate;
+  return filt_tan((hz < most ? hz : most) / f->rate);
+}
+
+static int phaser_look(synth_fx *f, const fx_goals *g, int at_once)
+{
+  fx_phaser *p = &f->phaser;
+  const int rests = at_once || !p->life.awake;
+  const double k = f->k_glide, m = g->phaser_mix, back = g->phaser_feedback;
+  double dry, wet;
+  phase_shares(m, back, g->phaser_notches, &dry, &wet);
+  go(&p->keep, m > 0 ? dry - 1 : 0, k, at_once);
+  go(&p->add, m > 0 ? wet : 0, k, at_once);
+  if (is(&p->keep, 0) && is(&p->add, 0)) { phaser_rest(p); return 0; }
+  go(&p->back, back, k, rests);
+  const int many = 2 * g->phaser_notches;
+  if (rests) { p->many = many; p->fading = 0; }
+  else if (!p->fading && many != p->many) {
+    p->was = p->many; p->many = many;
+    p->s[1] = p->s[0]; p->s[0] = (tone_phase){ 0 };
+    p->fading = fades(f);
+  }
+  const double to = sm_log2(g->phaser_at);
+  p->at = rests ? to : nearer(p->at, to, k, 1e-5);
+  p->sweep = rests ? g->phaser_sweep : nearer(p->sweep, g->phaser_sweep, k, 1e-5);
+  p->pace = (uint64_t)(g->phaser_rate * (1099511627776.0 / f->rate) + 0.5);
+  for (int c = 0; c < 2; c++) {
+    p->g[c][0] = rests ? phaser_stands(f, p->turn, c) : p->g[c][1];
+    p->g[c][1] = phaser_stands(f, p->turn + p->pace * GRID, c);
+  }
+  return 1;
+}
+
+static void phaser_run(synth_fx *f, float *x[2], const float *in[2], int n, int so_far, const float *pass)
+{
+  fx_phaser *p = &f->phaser;
+  const fader w = fader_of(f, p->fading);
+  float y[2][GRID];
+  const two from = { p->g[0][0], p->g[1][0] }, d = ((two){ p->g[0][1], p->g[1][1] } - from) * (1.0 / GRID);
+  for (int i = 0; i < n; i++) {
+    const double t = so_far + i + 1, k = p->back.now + p->back.d * t;
+    const two g = from + d * t, v = { in[0][i], in[1][i] };
+    two add = tone_phased(&p->s[0], p->many, v, g, k, f->phaser_low, f->phaser_high);
+    if (p->fading) { const two old = tone_phased(&p->s[1], p->was, v, g, k, f->phaser_low, f->phaser_high); add = old + (add - old) * (w.from + w.d * t); }
+    add = (p->keep.now + p->keep.d * t) * v + (p->add.now + p->add.d * t) * add;
+    y[0][i] = (float)add[0]; y[1][i] = (float)add[1];
+  }
+  add_to(&p->life, x, y, n, pass);
+}
+
+/* ---- compressor ---- */
+static void comp_rest(fx_comp *c) { c->life = asleep(&c->life); c->top = c->takes = 0; }
+
+static int comp_look(synth_fx *f, const fx_goals *g, int at_once)
+{
+  fx_comp *c = &f->comp;
+  const int rests = at_once || !c->life.awake;
+  const double k = f->k_glide, share = 1 - 1 / g->comp_ratio;
+  go(&c->mix, g->comp_mix, k, at_once);
+  if (is(&c->mix, 0)) { comp_rest(c); return 0; }
+  go(&c->threshold, g->comp_threshold, k, rests);
+  go(&c->share, share, k, rests);
+  /* (what it takes from a sound as high as a note, it gives to all: so loud and quiet come nearer to a note, and a note
+     stays where it is) */
+  go(&c->make, comp_takes(COMP_NOTE - g->comp_threshold, share), k, rests);
+  c->attack = 1 - sm_exp2(-1.44269504088896 / (g->comp_attack * f->rate));
+  c->release = 1 - sm_exp2(-1.44269504088896 / (g->comp_release * f->rate));
+  return 1;
+}
+
+static void comp_run(synth_fx *f, float *x[2], const float *in[2], int n, int so_far, const float *pass)
+{
+  fx_comp *c = &f->comp;
+  float y[2][GRID];
+  for (int i = 0; i < n; i++) {
+    const double t = so_far + i + 1, make = c->make.now + c->make.d * t;
+    const double l = in[0][i] < 0 ? -in[0][i] : in[0][i], r = in[1][i] < 0 ? -in[1][i] : in[1][i], high = l > r ? l : r;
+    const double level = high > 1e-7 ? sm_log2(high) * (1 / TONE_DB) : -140;
+    const double to = comp_takes(level - (c->threshold.now + c->threshold.d * t), c->share.now + c->share.d * t);
+    /* (a knob that is turned moves "make" and what is taken alike: nothing jumps, and the sound finds its new height in the
+       time that Attack and Release give it) */
+    c->top += c->make.d; c->takes += c->make.d;
+    c->top = to > c->top ? to : c->top + (to - c->top) * c->release;
+    c->takes += (c->top - c->takes) * c->attack;
+    /* a sound that it has not caught yet, and that would come out over full scale: caught at once */
+    const double most = make + (level < 0 ? level : 0);
+    if (most > c->takes) c->takes = most;
+    const float gain = (float)((sm_exp2((make - c->takes) * TONE_DB) - 1) * (c->mix.now + c->mix.d * t));
+    y[0][i] = gain * in[0][i];
+    y[1][i] = gain * in[1][i];
+  }
+  add_to(&c->life, x, y, n, pass);
 }
 
 /* ---- chorus ----
@@ -448,27 +704,94 @@ static void verb_run(synth_fx *f, float *x[2], const float *from[2], int n, int 
 }
 
 /* ---- all of them ---- */
+static fx_life *life_of(synth_fx *f, int e)
+{
+  switch (e) {
+  case FX_DRIVE: return &f->drive.life;
+  case FX_EQ: return &f->eq.life;
+  case FX_PHASER: return &f->phaser.life;
+  case FX_CHORUS: return &f->chorus.life;
+  case FX_DELAY: return &f->delay.life;
+  case FX_VERB: return &f->verb.life;
+  default: return &f->comp.life;
+  }
+}
+static void rest(synth_fx *f, int e)
+{
+  switch (e) {
+  case FX_DRIVE: drive_rest(&f->drive); return;
+  case FX_EQ: eq_rest(&f->eq); return;
+  case FX_PHASER: phaser_rest(&f->phaser); return;
+  case FX_CHORUS: chorus_rest(&f->chorus); return;
+  case FX_DELAY: delay_rest(&f->delay); return;
+  case FX_VERB: verb_rest(&f->verb); return;
+  default: comp_rest(&f->comp);
+  }
+}
+/* so many frames after its last sound it knows of nothing any more */
+static int64_t remembers(const synth_fx *f, int e)
+{
+  switch (e) {
+  case FX_CHORUS: return f->chorus.ring[0].size;
+  case FX_DELAY: return f->delay.length;
+  case FX_VERB: return f->verb.room[0].before + (int64_t)(2 * SPREAD_MOST * f->rate) + f->verb.room[0].length[FX_LINES - 1];
+  default: return (int64_t)(0.05 * f->rate);
+  }
+}
+
+/* the order that the places ask for */
+static void ordered(const int place[FX_MANY], int order[FX_MANY])
+{
+  for (int e = 0; e < FX_MANY; e++) {
+    int i = e;
+    for (; i > 0 && place[order[i - 1]] > place[e]; i--) order[i] = order[i - 1];
+    order[i] = e;
+  }
+}
+/* 1 when the effects that are heard stand alike in both */
+static int alike(const int *a, const int *b, const int heard[FX_MANY])
+{
+  for (int i = 0, k = 0;; i++, k++) {
+    while (i < FX_MANY && !heard[a[i]]) i++;
+    while (k < FX_MANY && !heard[b[k]]) k++;
+    if (i == FX_MANY || k == FX_MANY) return i == k;
+    if (a[i] != b[k]) return 0;
+  }
+}
+
 void synth_fx_look(synth_fx *f, const fx_goals *g, int at_once)
 {
-  static int (*const LOOK[3])(synth_fx *, const fx_goals *, int) = { chorus_look, delay_look, verb_look };
-  fx_life *const life[3] = { &f->chorus.life, &f->delay.life, &f->verb.life };
-  for (int e = 0; e < 3; e++) {
-    const int was = life[e]->on;
-    life[e]->on = LOOK[e](f, g, at_once);
-    if (at_once) life[e]->opening = 0; else if (life[e]->on && !was) life[e]->opening = OPEN;
+  static int (*const LOOK[FX_MANY])(synth_fx *, const fx_goals *, int) = { drive_look, eq_look, phaser_look, chorus_look, delay_look, verb_look, comp_look };
+  int heard[FX_MANY], order[FX_MANY];
+  for (int e = 0; e < FX_MANY; e++) {
+    fx_life *a = life_of(f, e);
+    const int was = a->on;
+    a->on = LOOK[e](f, g, at_once);
+    if (at_once) a->opening = 0; else if (a->on && !was) a->opening = OPEN;
+    heard[e] = a->on && was;
   }
+  ordered(g->place, order);
+  if (at_once) f->dip = 0;
+  if (at_once || f->dip == DIP || alike(f->order, order, heard)) memcpy(f->order, order, sizeof order);
+  else if (!f->dip) f->dip = 2 * DIP;
 }
 
 void synth_fx_run(synth_fx *f, float *left, float *right, int n, int so_far)
 {
-  static void (*const RUN[3])(synth_fx *, float *[2], const float *[2], int, int, const float *) = { chorus_run, delay_run, verb_run };
-  fx_life *const life[3] = { &f->chorus.life, &f->delay.life, &f->verb.life };
-  float *x[2] = { left, right }, pass[GRID];
+  static void (*const RUN[FX_MANY])(synth_fx *, float *[2], const float *[2], int, int, const float *) = { drive_run, eq_run, phaser_run, chorus_run, delay_run, verb_run, comp_run };
+  float *x[2] = { left, right }, pass[GRID], joint[GRID];
   for (int i = 0; i < n; i++) pass[i] = f->leaving ? (float)(f->leaving * GRID - so_far - i - 1) * (1.0f / (LEAVE * GRID)) : 1;
-  for (int e = 0; e < 3; e++) {
-    fx_life *a = life[e];
+  for (int i = 0; f->dip && i < n; i++) {
+    const int at = (2 * DIP - f->dip) * GRID + so_far + i + 1;
+    joint[i] = (float)(at < DIP * GRID ? DIP * GRID - at : at - DIP * GRID) * (1.0f / (DIP * GRID));
+  }
+  for (int k = 0; k <= FX_MANY; k++) {
+    fx_life *a = k < FX_MANY ? life_of(f, f->order[k]) : 0;
+    if (a && !a->on) continue;
+    for (int c = 0; f->dip && c < 2; c++) for (int i = 0; i < n; i++) x[c][i] *= joint[i];
+    if (!a) break;
     /* (one that sleeps wakes with the first frame that is not nothing) */
-    if (!a->on || (!a->awake && nothing(left, right, n))) continue;
+    if (!a->awake && nothing(left, right, n)) continue;
     a->awake = 1;
     float some[2][GRID];
     const float *in[2] = { left, right };
@@ -476,7 +799,7 @@ void synth_fx_run(synth_fx *f, float *left, float *right, int n, int so_far)
       for (int i = 0; i < n; i++) some[c][i] = x[c][i] * ((float)((OPEN - a->opening) * GRID + so_far + i + 1) * (1.0f / (OPEN * GRID)));
       in[c] = some[c];
     }
-    RUN[e](f, x, in, n, so_far, pass);
+    RUN[f->order[k]](f, x, in, n, so_far, pass);
     a->at += n;
     a->known += n;
   }
@@ -484,9 +807,21 @@ void synth_fx_run(synth_fx *f, float *left, float *right, int n, int so_far)
 
 void synth_fx_arrive(synth_fx *f)
 {
+  fx_drive *b = &f->drive;
+  fx_eq *q = &f->eq;
+  fx_phaser *p = &f->phaser;
+  fx_comp *h = &f->comp;
   fx_chorus *c = &f->chorus;
   fx_delay *d = &f->delay;
   fx_verb *v = &f->verb;
+  there(&b->here); there(&b->mix); there(&b->gain); there(&b->tame[0]); there(&b->tame[1]);
+  if (b->fading) b->fading--;
+  memcpy(q->from, q->to, sizeof q->from);
+  there(&p->keep); there(&p->add); there(&p->back);
+  p->turn += p->pace * GRID;
+  if (p->fading) p->fading--;
+  there(&h->mix); there(&h->threshold); there(&h->share); there(&h->make);
+  if (h->takes > 0.01) h->life.loud = 1;                         /* (it still holds down what comes next) */
   there(&c->dry); there(&c->wet); there(&c->wide);
   for (int k = 0; k < FX_COPIES; k++) there(&c->copy[k]);
   c->turn += c->pace * GRID;
@@ -499,32 +834,30 @@ void synth_fx_arrive(synth_fx *f)
     v->turn[j] += verb_pace(f, j);
   }
   if (v->fading) v->fading--;
-  if (c->life.opening) c->life.opening--;
-  if (d->life.opening) d->life.opening--;
-  if (v->life.opening) v->life.opening--;
+  if (f->dip) f->dip--;
   const int gone = f->leaving && !--f->leaving;
-  if (gone) {
-    /* a note struck meanwhile is sounding by now: it comes into each of them from nothing, and the chorus, which has let go of
-       the sound itself too, begins as if its mix came from 0 */
-    c->life.opening = d->life.opening = v->life.opening = OPEN;
-    c->dry = (fx_line){ 1, 0 }; c->wet = (fx_line){ 0, 0 };
+  /* a note struck during "all sound off" is sounding by now: it comes into each of them from nothing, and the chorus, which has
+     let go of the sound itself too, begins as if its mix came from 0 */
+  if (gone) { c->dry = (fx_line){ 1, 0 }; c->wet = (fx_line){ 0, 0 }; }
+  for (int e = 0; e < FX_MANY; e++) {
+    fx_life *a = life_of(f, e);
+    if (gone) a->opening = OPEN; else if (a->opening) a->opening--;
+    if (tires(a, remembers(f, e)) || gone) rest(f, e);
   }
-  if (tires(&c->life, c->ring[0].size) || gone) chorus_rest(c);
-  if (tires(&d->life, d->length) || gone) delay_rest(d);
-  if (tires(&v->life, v->room[0].before + (int64_t)(2 * SPREAD_MOST * f->rate) + v->room[0].length[FX_LINES - 1]) || gone) verb_rest(v);
 }
 
 void synth_fx_leave(synth_fx *f) { if (!f->leaving) f->leaving = LEAVE; }
-int synth_fx_rings(const synth_fx *f) { return f->chorus.life.awake || f->delay.life.awake || f->verb.life.awake; }
+int synth_fx_rings(const synth_fx *f)
+{
+  return f->drive.life.awake || f->eq.life.awake || f->phaser.life.awake || f->chorus.life.awake || f->delay.life.awake || f->verb.life.awake || f->comp.life.awake;
+}
 
 void synth_fx_silence(synth_fx *f)
 {
-  chorus_rest(&f->chorus);
-  delay_rest(&f->delay);
-  verb_rest(&f->verb);
-  f->chorus.turn = 0;
+  for (int e = 0; e < FX_MANY; e++) rest(f, e);
+  f->chorus.turn = f->phaser.turn = 0;
   for (int j = 0; j < FX_LINES / 2; j++) f->verb.turn[j] = (uint64_t)j << 37;
-  f->leaving = 0;
+  f->leaving = f->dip = 0;
 }
 
 /* the reader: a sinc under Kaiser's window, 16 frames wide */
@@ -569,6 +902,14 @@ int synth_fx_open(synth_fx *f, double rate)
   f->k_glide = 1 - sm_exp2(-1.44269504088896 * GRID / (SMOOTH_FX_S * rate));
   f->k_slow = 1 - sm_exp2(-1.44269504088896 * GRID / (WANDER_S * rate));
   f->chorus_low = f->verb_low = -1;
+  f->drive.amount = f->drive.high = -1;                          /* (nowhere yet: so all that follows from them is worked out) */
+  for (int b = 0; b < FX_BANDS; b++) f->eq.at[b] = -1;
+  f->over = rate < 80000 ? 4 : 2;
+  f->k_loud = 1 - sm_exp2(-1.44269504088896 / (TUBE_S * rate));
+  f->k_still = 1 - sm_exp2(-1.44269504088896 * 2 * TONE_PI * STILL_HZ / (rate * f->over));
+  const double low = filt_tan(LOOP_LOW / rate), high = LOOP_HIGH < 0.45 * rate ? filt_tan(LOOP_HIGH / rate) : filt_tan(0.45);
+  f->phaser_low = low / (1 + low);
+  f->phaser_high = high / (1 + high);
   f->verb.room[0].size = 0;
   if (!f->reader[0][FX_TAPS / 2 - 1]) make_reader(f);
   synth_fx_silence(f);

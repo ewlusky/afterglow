@@ -38,6 +38,18 @@ void synth_picture_ink(const float *db, const float *against, float *ink);
    morph in percent, as the parameters are. (A Voice is looked at in the octave below the middle of the keys.) */
 void synth_picture_wave(int shape, double width, double morph, int n, float *out);
 
+/* What the effects do to a sound, worked out as they work it out themselves. Settings are the parameters', in their units. */
+
+/* A note's sine as the drive leaves it, one turn, its highest at 1 or -1. kind: SYNTH_DRIVE_KIND_*. (The high cut as a note
+   at 250 Hz meets it.) */
+void synth_picture_drive(int kind, double amount, double high_cut, int n, float *out);
+/* How many dB louder or quieter each tone becomes, at n of them from 20 Hz to 20 kHz, each as far from the next. */
+void synth_picture_eq(double low, double low_at, double mid, double mid_at, double mid_width, double high, double high_at, int n, float *db);
+/* The same for the phaser, in the middle of its way. mix and feedback in percent. */
+void synth_picture_phaser(double mix, double at, int notches, double feedback, int n, float *db);
+/* How loud a sound comes out of the compressor that goes in at `level`, in dB, once it has settled. */
+double synth_picture_comp(double level, double threshold, double ratio);
+
 #if defined(__clang__)
 #pragma clang assume_nonnull end
 #endif

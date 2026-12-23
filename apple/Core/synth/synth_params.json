@@ -14,9 +14,13 @@
     { "key": "lfo2", "name": "LFO 2", "ids": [900, 999] },
     { "key": "macro", "name": "Macros", "ids": [1000, 1099] },
     { "key": "voice", "name": "Voice", "ids": [1100, 1199] },
+    { "key": "drive", "name": "Drive", "ids": [1200, 1299] },
+    { "key": "eq", "name": "Equalizer", "ids": [1300, 1399] },
     { "key": "chorus", "name": "Chorus", "ids": [1400, 1499] },
+    { "key": "phaser", "name": "Phaser", "ids": [1500, 1599] },
     { "key": "delay", "name": "Delay", "ids": [1600, 1699] },
-    { "key": "reverb", "name": "Reverb", "ids": [1700, 1799] }
+    { "key": "reverb", "name": "Reverb", "ids": [1700, 1799] },
+    { "key": "comp", "name": "Compressor", "ids": [1800, 1899] }
   ],
   "params": [
     { "id": 1, "key": "master.volume", "name": "Volume", "kind": "float", "unit": "dB", "min": -60, "max": 6, "default": -6, "curve": "lin", "min_text": "Off" },
@@ -78,11 +82,35 @@
     { "id": 1002, "key": "macro.m3", "name": "Macro 3", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
     { "id": 1003, "key": "macro.m4", "name": "Macro 4", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
 
+    { "id": 1200, "key": "drive.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1201, "key": "drive.kind", "name": "Kind", "kind": "enum", "values": ["Soft", "Tube", "Hard", "Fold"], "default": "Soft" },
+    { "id": 1202, "key": "drive.amount", "name": "Amount", "kind": "float", "unit": "dB", "min": 0, "max": 36, "default": 12, "curve": "lin" },
+    { "id": 1203, "key": "drive.high_cut", "name": "High cut", "kind": "float", "unit": "Hz", "min": 500, "max": 20000, "default": 20000, "curve": "exp" },
+    { "id": 1250, "key": "drive.place", "name": "Place", "kind": "int", "unit": "", "min": 1, "max": 16, "default": 1 },
+
+    { "id": 1300, "key": "eq.low", "name": "Low", "kind": "float", "unit": "dB", "min": -18, "max": 18, "default": 0, "curve": "lin" },
+    { "id": 1301, "key": "eq.low_at", "name": "Low up to", "kind": "float", "unit": "Hz", "min": 30, "max": 1000, "default": 120, "curve": "exp" },
+    { "id": 1302, "key": "eq.mid", "name": "Middle", "kind": "float", "unit": "dB", "min": -18, "max": 18, "default": 0, "curve": "lin" },
+    { "id": 1303, "key": "eq.mid_at", "name": "Middle at", "kind": "float", "unit": "Hz", "min": 100, "max": 10000, "default": 1000, "curve": "exp" },
+    { "id": 1304, "key": "eq.mid_width", "name": "Middle's width", "kind": "float", "unit": "oct", "min": 0.2, "max": 4, "default": 1.5, "curve": "exp" },
+    { "id": 1305, "key": "eq.high", "name": "High", "kind": "float", "unit": "dB", "min": -18, "max": 18, "default": 0, "curve": "lin" },
+    { "id": 1306, "key": "eq.high_at", "name": "High from", "kind": "float", "unit": "Hz", "min": 1000, "max": 16000, "default": 5000, "curve": "exp" },
+    { "id": 1350, "key": "eq.place", "name": "Place", "kind": "int", "unit": "", "min": 1, "max": 16, "default": 2 },
+
     { "id": 1400, "key": "chorus.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
     { "id": 1401, "key": "chorus.rate", "name": "Rate", "kind": "float", "unit": "Hz", "min": 0.05, "max": 10, "default": 0.6, "curve": "exp" },
     { "id": 1402, "key": "chorus.detune", "name": "Out of tune by", "kind": "float", "unit": "ct", "min": 0, "max": 50, "default": 8, "curve": "lin" },
     { "id": 1403, "key": "chorus.voices", "name": "Voices", "kind": "int", "unit": "", "min": 1, "max": 4, "default": 2 },
     { "id": 1404, "key": "chorus.low_cut", "name": "Low cut", "kind": "float", "unit": "Hz", "min": 20, "max": 1000, "default": 100, "curve": "exp", "min_text": "Off" },
+    { "id": 1450, "key": "chorus.place", "name": "Place", "kind": "int", "unit": "", "min": 1, "max": 16, "default": 4 },
+
+    { "id": 1500, "key": "phaser.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1501, "key": "phaser.rate", "name": "Rate", "kind": "float", "unit": "Hz", "min": 0.02, "max": 10, "default": 0.3, "curve": "exp" },
+    { "id": 1502, "key": "phaser.sweep", "name": "Sweep", "kind": "float", "unit": "oct", "min": 0, "max": 6, "default": 3, "curve": "lin" },
+    { "id": 1503, "key": "phaser.at", "name": "Around", "kind": "float", "unit": "Hz", "min": 100, "max": 5000, "default": 800, "curve": "exp" },
+    { "id": 1504, "key": "phaser.notches", "name": "Notches", "kind": "int", "unit": "", "min": 1, "max": 6, "default": 3 },
+    { "id": 1505, "key": "phaser.feedback", "name": "Feedback", "kind": "float", "unit": "%", "min": -90, "max": 90, "default": 40, "curve": "lin" },
+    { "id": 1550, "key": "phaser.place", "name": "Place", "kind": "int", "unit": "", "min": 1, "max": 16, "default": 3 },
 
     { "id": 1600, "key": "delay.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
     { "id": 1601, "key": "delay.note", "name": "In time", "kind": "enum", "values": ["Free", "1/1", "1/2 dotted", "1/2", "1/2 triplet", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16 dotted", "1/16", "1/16 triplet", "1/32"], "default": "1/8 dotted" },
@@ -91,6 +119,7 @@
     { "id": 1604, "key": "delay.way", "name": "Echoes", "kind": "enum", "values": ["Straight", "Ping-pong"], "default": "Straight" },
     { "id": 1605, "key": "delay.low_cut", "name": "Low cut", "kind": "float", "unit": "Hz", "min": 20, "max": 2000, "default": 100, "curve": "exp", "min_text": "Off" },
     { "id": 1606, "key": "delay.high_cut", "name": "High cut", "kind": "float", "unit": "Hz", "min": 500, "max": 20000, "default": 8000, "curve": "exp" },
+    { "id": 1650, "key": "delay.place", "name": "Place", "kind": "int", "unit": "", "min": 1, "max": 16, "default": 5 },
 
     { "id": 1700, "key": "reverb.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
     { "id": 1701, "key": "reverb.decay", "name": "Decay", "kind": "float", "unit": "s", "min": 0.2, "max": 60, "default": 2.5, "curve": "exp" },
@@ -98,7 +127,15 @@
     { "id": 1703, "key": "reverb.before", "name": "Before it", "kind": "float", "unit": "s", "min": 0, "max": 0.5, "default": 0.01, "curve": "lin", "min_text": "Nothing" },
     { "id": 1704, "key": "reverb.damp", "name": "Highs half as long from", "kind": "float", "unit": "Hz", "min": 500, "max": 20000, "default": 5000, "curve": "exp" },
     { "id": 1705, "key": "reverb.low_cut", "name": "Low cut", "kind": "float", "unit": "Hz", "min": 20, "max": 1000, "default": 120, "curve": "exp", "min_text": "Off" },
-    { "id": 1706, "key": "reverb.motion", "name": "Motion", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 40, "curve": "lin" }
+    { "id": 1706, "key": "reverb.motion", "name": "Motion", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 40, "curve": "lin" },
+    { "id": 1750, "key": "reverb.place", "name": "Place", "kind": "int", "unit": "", "min": 1, "max": 16, "default": 6 },
+
+    { "id": 1800, "key": "comp.mix", "name": "Mix", "kind": "float", "unit": "%", "min": 0, "max": 100, "default": 0, "curve": "lin" },
+    { "id": 1801, "key": "comp.threshold", "name": "Holds down from", "kind": "float", "unit": "dB", "min": -48, "max": 0, "default": -24, "curve": "lin" },
+    { "id": 1802, "key": "comp.ratio", "name": "By", "kind": "float", "unit": ":1", "min": 1, "max": 20, "default": 4, "curve": "exp" },
+    { "id": 1803, "key": "comp.attack", "name": "Attack", "kind": "float", "unit": "s", "min": 0.0001, "max": 0.2, "default": 0.01, "curve": "exp" },
+    { "id": 1804, "key": "comp.release", "name": "Release", "kind": "float", "unit": "s", "min": 0.01, "max": 2, "default": 0.15, "curve": "exp" },
+    { "id": 1850, "key": "comp.place", "name": "Place", "kind": "int", "unit": "", "min": 1, "max": 16, "default": 7 }
   ],
   "retired": [],
   "sources": [
@@ -141,6 +178,11 @@
     { "key": "delay.feedback", "name": "Feedback", "unit": "%", "most": 100, "low": 0, "high": 100 },
     { "key": "reverb.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
     { "key": "osc1.morph", "name": "Morph", "unit": "%", "most": 100, "low": 0, "high": 100 },
-    { "key": "osc2.morph", "name": "Morph", "unit": "%", "most": 100, "low": 0, "high": 100 }
+    { "key": "osc2.morph", "name": "Morph", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "drive.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "drive.amount", "name": "Amount", "unit": "dB", "most": 36, "low": 0, "high": 36 },
+    { "key": "eq.mid_at", "name": "Middle at", "unit": "oct", "most": 7, "low": 100, "high": 10000 },
+    { "key": "phaser.mix", "name": "Mix", "unit": "%", "most": 100, "low": 0, "high": 100 },
+    { "key": "phaser.at", "name": "Around", "unit": "oct", "most": 6, "low": 50, "high": 10000 }
   ]
 }

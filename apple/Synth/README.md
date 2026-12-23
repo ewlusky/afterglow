@@ -1,10 +1,11 @@
 # ATELIER Synth (work in progress)
 
 A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (AUv3) for AUM, GarageBand, Logic and other
-hosts. A finger, an instrument that is plugged in or a host's note goes to the core and is heard: two oscillators (sine, triangle, saw,
-pulse, each with its pitch, width and level), a sub and noise, through a filter with drive, under an envelope; and what
-moves them: a second envelope, two LFOs, the finger's own strike, press, slide and lift, four macros, over 32 routes. Behind
-all that stand a chorus, a delay that keeps the host's time, and a reverb. One screen shows all of it as pictures that are
+hosts. A finger, an instrument that is plugged in or a host's note goes to the core and is heard: two oscillators (sine,
+triangle, saw, pulse and five that change shape, each with its pitch, width and level), a sub and noise, through a filter
+with drive, under an envelope; and what moves them: a second envelope, two LFOs, the finger's own strike, press, slide and
+lift, four macros, over 32 routes. Behind all that stand seven effects in any order: a drive, an equalizer, a phaser, a
+chorus, a delay that keeps the host's time, a reverb and a compressor. One screen shows all of it as pictures that are
 dragged, in any size a window can have. Nothing here has run on a real iPhone or iPad, or in a real host.
 
 | Folder | What |
@@ -169,9 +170,9 @@ A new source or target goes into `synth_params.json`; `sources` or `stands` in `
 
 ## The effects
 
-Chorus, delay and reverb, in that order, at the host's rate, and behind them the master volume, so that a tail follows it.
-They are the synth's own, made after published work (`synth_fx.h` names it), and like the rest of the core they play the same
-bits on every chip. What was decided, and why:
+Drive, equalizer, phaser, chorus, delay, reverb and compressor, in the order that the patch says, at the host's rate, and
+behind them the master volume, so that a tail follows it. They are the synth's own, made after published work (`synth_fx.h`
+names it), and like the rest of the core they play the same bits on every chip. What was decided, and why:
 
 - **Mix.** Up to 50 % the sound stays as it is, to the last bit, and the effect comes up beside it; from there on the sound
   goes. At 0 an effect is not worked out at all, and one that has nothing left to say sleeps.
@@ -186,7 +187,19 @@ bits on every chip. What was decided, and why:
   network's lines into each other and leaves their lengths alone, so that a held tone breathes and is not put out of tune.
   What comes in is made so loud that half a second of sound fills the room to its own height, whatever its size and decay;
   what is already in there stays as it is when they change.
-- **Four routes reach them**: the three mixes and the delay's feedback. There is one reverb and there are ten fingers, so it
+- **The order is seven numbers**, each effect's "Place" from 1 to 16, the lowest first, and where two are the same the list
+  above decides. (Nine places more than there are effects: another effect later moves no old one.) A patch from before there
+  were seven has the first order. Another order under a sound goes in 1.3 ms of quiet, only where it is one that is heard, and
+  only at the joints between effects that are on.
+- **The drive gives back what it takes in level**, so the knob is how rough it is and not how loud: a note is as loud at any
+  "Amount". It works at four times the host's rate with the mean of its bend over three samples (`synth_tone.h` names the paper).
+- **The equalizer has the analog curves up to the top**: the usual digital ones are squeezed near 20 kHz.
+- **The phaser's notches stay notches at any feedback**, and it is as loud as the sound: what is heard is the inside of its
+  loop and its end together, and its height is worked out for the settings, not set by a knob.
+- **The compressor has no make-up knob.** What it takes from a sound as high as one note it gives back to all, so that quiet
+  comes up, loud comes down, and a note stays. A strike that would come out over full scale is caught at once, whatever "Attack" is.
+- **Nine routes reach them**: the mixes of drive, phaser, chorus, delay and reverb, the drive's amount, where the equalizer's
+  middle lies, what the phaser wanders about, and the delay's feedback. There is one reverb and there are ten fingers, so it
   listens to the note struck last of those held, and stays with it when it is let go.
 - `synth_tail` says how long all that rings on, and the host is told (`tailTime`).
 
@@ -203,12 +216,28 @@ bits on every chip. What was decided, and why:
 | left against right, for a sound in the middle (correlation) | 0.1 | 0.006 |
 | out of tune with all of its motion | 0.5 cent | 0.2 |
 | the biggest step when any knob is thrown from end to end under a sound, against the sounds on the way | 1.5 | 1.1 |
-| what all three take, against sixteen notes | half | a quarter |
+| what chorus, delay and reverb take, against sixteen notes | half | a quarter |
 
 Two marks were set anew right after measuring, and the test says so. With no motion at all a room of 12 metres has single
 tones that stand out by 5 dB: sixteen lines have too few tones of their own for so small a room, and that is what "Motion" is
 for. And a room has no ceiling: a minute of loud noise in one that takes a minute to die away adds up to 9.6 dB more than half a
 second of it, as it does on paper. The delay has one, at 2, so that endless echoes cannot grow.
+
+`test/tonetest.c` has those of the four that came later, set before there were any too (three were set anew right after measuring,
+and the test says which and why):
+
+| | mark | measured |
+|---|---|---|
+| the drive's overtones against paper, 157 of them at 0 to 36 dB | 0.1 dB | 0.045 |
+| its false tones at 24 dB of drive, for a tone at 1 / 5 / 10 kHz: Soft and Fold, the worse of the two | -90 / -80 / -70 dB | -146 / -105 / -97 |
+| the same of Tube and Hard | -80 / -70 / -60 dB | -101 / -101 / -82 |
+| a note's level at any amount of any kind | 1 dB | 0.01 |
+| the equalizer against its analog model, 20 Hz to 20 kHz at 44.1 and 48 kHz; its middle at 18 dB | 0.6, 0.9 dB | 0.58, 0.86 |
+| 315 notches of the phaser: how deep the shallowest is, and how far a sweep is off | 40 dB, 2 % | 79 dB, 0.7 % |
+| the compressor against its curve; its attack and release | 0.25 dB, 5 % | 0.02 dB, 0.0 % |
+| all seven in any order against the same by hand | the same bits | the same bits |
+| the biggest step when the order changes under a sound, against the sounds on the way | 1.5 | 1.09 |
+| what the four take together, against sixteen notes | a fifth | 0.16 |
 
 ## Who plays it
 
@@ -232,7 +261,8 @@ A sound is a file, `NAME.synthpatch`, in a folder that `SynthShelf` keeps; the n
 that renaming, copying or deleting one in the Files app does what a person means by it. Beside the values and the routes it
 says at what tempo it was kept, and from which of our own sounds it was made (`like`: its colour and its key come from there).
 A file that is no sound to this version, a later one's perhaps, is left out of the list and never written over. Names that
-differ only in capitals are one name. Nothing takes a name from one of our six: the next free one is "Slow Weather 2".
+differ only in capitals are one name. Nothing takes a name from one of ours: the next free one is "Slow Weather 2", also for a
+file that somebody lays into the folder, which stays as it is and stands in the list under that name.
 
 - On the screen: the list of sounds, "Keep this sound". A name that one of the person's own has already replaces it, and the
   button says so before. Keeping, replacing and removing can each be taken back.
@@ -259,6 +289,9 @@ the colour is the sound's, white is what a mover adds, what is not sounding is d
 - **A wave is a picture too.** Dragged sideways it goes the way that wave has: Morph for the five that have one, Width for a
   pulse and a triangle, a hair out of tune for a sine and a saw; up and down is always its level. Where there is no room for nine
   small pictures there is one with its name, arrows to try them one by one, and a list.
+- **The effects are a row of seven small pictures**, in the order the sound goes through them. Dragged along the row, one changes
+  its place; tapped, it stands large below: its picture (what the drive makes of a sine, the equalizer's curve, the phaser's
+  notches, how loud the compressor lets a sound out: all from the core, `synth_picture.c`) and its three first settings.
 - **Every setting has a sentence**, under "More". One line at the top says what to do, or what a finger is doing.
 - **Everything can be taken back.** A step takes back only what it had changed, so a knob that a host has turned since stays.
 
@@ -274,7 +307,7 @@ In the app the tempo is that of the sound that was chosen; in a host it is the h
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
-  oscillators, the waves one can move through, the filter, the modulation, the effects, and `golden.txt`, a script of notes, bends, automation, settings,
+  oscillators, the waves one can move through, the filter, the modulation, the effects, what they look like, and `golden.txt`, a script of notes, bends, automation, settings,
   routes and tempos that every build must play to the last bit.
 - `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, the folder of a person's own sounds, and the
   screen, on the real core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
@@ -299,8 +332,7 @@ MIDI does, is told to the tree from outside the audio thread: `SynthAudioUnit.ca
 
 ## Not there yet
 
-More effects (drive, phaser, equalizer, compressor) and their order as part of a patch; the numbers from 1200 to 1800 that no
-effect has yet are kept for them. An LFO in a host's tempo, a delay before an envelope, curves for a route, a route to an envelope's times: each can come
+An LFO in a host's tempo, a delay before an envelope, curves for a route, a route to an envelope's times: each can come
 later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. A keyboard that sends on

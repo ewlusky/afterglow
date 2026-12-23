@@ -53,7 +53,11 @@ extension FaceScene {
     case .keys: return Spoken(name: "Keys", hint: "Drag up a key to press harder, sideways to bend")
     case .tab(let s): return Spoken(name: s.title, on: s == near && sheet == nil)
     case .head(let s): return Spoken(name: s.title, hint: "Opens all its settings")
-    case .effect(let g): return Spoken(name: FaceTable.groups(g)[0].group, hint: "Opens all its settings")
+    case .effect(let g): return Spoken(name: "All settings of \(FaceWords.the(g))")
+    case .link(let e):
+      let row = edit.row
+      return Spoken(name: FaceTable.groups(e)[0].group, value: "\(edit.heard(e) ? "on" : "off"), \(row.firstIndex(of: e)! + 1) of \(row.count)",
+                    hint: "Shows it. Up and down moves it along the row", turns: true, on: e == effect)
     case .pick(let i, let c): return Spoken(name: "\(FaceWords.full(i)): \(FaceTable.params[i].choices[c])", on: Int(edit.values[i]) == c)
     case .wave(let i): return Spoken(name: FaceWords.full(i), value: edit.text(i), hint: FaceWords.help(i, choice: Int(edit.values[i])), turns: true)
     case .step(let i, let up): return Spoken(name: "\(FaceWords.full(i)): the \(up ? "next" : "one before")")
@@ -146,6 +150,12 @@ extension FaceScene {
     switch item {
     case .fader(let i, let own): one(i, FaceTable.target[i], own: own)
     case .semis(let i), .wave(let i): step(i, way)
+    case .link(let e):
+      let at = edit.row.firstIndex(of: e)! + way
+      guard edit.row.indices.contains(at) else { return say(FaceWords.stands(e, in: edit.row)) }
+      edit.begin()
+      carry(e, to: at)
+      edit.end()
     case .picture(let p):
       let (x, y) = stands(p)
       if let g = mover == nil || x?.target != nil ? x : y { one(g.param, g.target) }

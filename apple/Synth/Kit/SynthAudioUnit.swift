@@ -113,6 +113,8 @@ public final class SynthAudioUnit: AUAudioUnit {
     case "st": return .relativeSemiTones
     case "ct": return .cents
     case "Hz": return .hertz
+    case "oct": return .octaves
+    case ":1": return .ratio
     case "m": return .meters
     default: return .generic
     }

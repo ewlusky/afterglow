@@ -8,6 +8,9 @@ import SynthCore
 final class FaceTests: XCTestCase {
   // MARK: what a person sees
 
+  private static let allOn: [(String, Float)] = [("drive.mix", 80), ("drive.amount", 18), ("drive.kind", 1), ("eq.low", 5), ("eq.mid", -12.5), ("eq.high", 3), ("phaser.mix", 50),
+                                                 ("chorus.mix", 40), ("delay.mix", 30), ("reverb.mix", 25), ("comp.mix", 100), ("comp.threshold", -32)]
+
   /// The screen in the ways it can stand: at rest, with each kind of mover chosen, with each sheet and each card open.
   private func everyWay(_ screen: FaceScreen, sound: Int, _ look: (FacePerson, String) -> Void) {
     func shown(_ name: String, _ set: (FaceScene) -> Void) {
@@ -17,7 +20,20 @@ final class FaceTests: XCTestCase {
     }
     shown("at rest") { _ in }
     for key in ["press", "lfo1", "env2", "amp", "macro1"] { shown(key) { $0.choose(FaceMover.all[FaceMover.place(key)]) } }
-    for s in [FaceSheet.waves, .filter, .note, .space, .one("env2"), .one("lfo2"), .one("delay")] { shown(s.title) { $0.open(s) } }
+    for s in [FaceSheet.waves, .filter, .note, .effects, .one("env2"), .one("lfo2"), .one("delay"), .one("eq")] { shown(s.title) { $0.open(s) } }
+    for e in FaceTable.effects {
+      shown("the \(e)") {
+        $0.edit.begin()
+        for (key, v) in FaceTests.allOn { $0.edit.set(FaceTable.at(key), v) }
+        $0.edit.end()
+        $0.bring(e)
+      }
+    }
+    shown("a mover before the drive") {
+      $0.bring("drive")
+      $0.edit.once { [s = $0] in s.edit.setDepth(FaceMover.all[FaceMover.place("press")], FaceTable.targets["drive.amount"]!, 12) }
+      $0.choose(FaceMover.all[FaceMover.place("press")])
+    }
     shown("the sounds") { $0.open(FaceCard.sounds) }
     shown("a name") {
       $0.wrote("A name as long as ever a name may be, no")
@@ -37,7 +53,7 @@ final class FaceTests: XCTestCase {
     look(p, "one's own sounds")
     shown("a number") { $0.open(FaceCard.exact(FaceTable.at("filter1.resonance"))) }
     shown("a choice") {
-      $0.open(FaceSheet.space)
+      $0.open(FaceSheet.effects)
       $0.open(FaceCard.choices(FaceTable.at("delay.note")))
     }
     shown("by whom") {
@@ -127,7 +143,7 @@ final class FaceTests: XCTestCase {
   func testEverySettingCanBeReached() {
     for (name, screen) in FacePerson.screens {
       var met: Set<Int> = []
-      for s in [FaceSheet.waves, .filter, .note, .space, .one("env2"), .one("lfo1"), .one("lfo2")] {
+      for s in [FaceSheet.waves, .filter, .note, .effects, .one("env2"), .one("lfo1"), .one("lfo2")] {
         let p = FacePerson(screen)
         p.scene.open(s)
         // (all of a sheet, scrolled to its end too)
@@ -147,6 +163,8 @@ final class FaceTests: XCTestCase {
         }
       }
       for m in FaceMover.all { if let i = m.macro { met.insert(i) } }
+      // (where an effect stands is set by its tile)
+      for t in FacePerson(screen).scene.layout.things { if case .link(let e) = t.item { met.insert(FaceTable.at(e + ".place")) } }
       XCTAssertEqual(Set(FaceTable.params.indices).subtracting(met).map { FaceTable.params[$0].key }, [], name)
     }
     for i in FaceTable.params.indices { XCTAssertFalse(FaceWords.help(i).isEmpty, FaceTable.params[i].key) }
@@ -182,7 +200,7 @@ final class FaceTests: XCTestCase {
     XCTAssertEqual(phone.scene.page(across: true, -1), "The sound")
     phone.wait(1)
     XCTAssertNil(phone.scene.page(across: true, -1), "there is nothing before the first")
-    phone.scene.open(FaceSheet.space)
+    phone.scene.open(FaceSheet.effects)
     XCTAssertNotNil(phone.scene.page(across: false, 1))
     phone.wait(1)
     XCTAssertGreaterThan(phone.scene.rolledTo(.sheet), 100)
@@ -350,7 +368,7 @@ final class FaceTests: XCTestCase {
     var field = ""
     p.scene.type = { XCTAssertEqual(p.scene.writes?.label, FaceWords.full(drive)) }
     p.scene.typed = { field }
-    for (written, tapped, then) in [("6", FaceItem.button(.set), Float(6)), ("9", .head(.space), 6), ("11", .button(.start), 0)] {
+    for (written, tapped, then) in [("6", FaceItem.button(.set), Float(6)), ("9", .head(.effects), 6), ("11", .button(.start), 0)] {
       p.tap(line)
       p.tap(.field)
       p.scene.typing = true
@@ -482,17 +500,155 @@ final class FaceTests: XCTestCase {
     XCTAssertEqual(p.scene.rolledTo(.flow), wide, accuracy: 0.5)
     XCTAssertEqual(p.scene.near, .waves)
     XCTAssertFalse(p.scene.moving)
-    p.tap(.tab(.space))
+    p.tap(.tab(.effects))
     p.wait(1)
-    XCTAssertEqual(p.scene.near, .space)
-    // along a line it turns, across it the page scrolls
-    let mix = FaceItem.fader(FaceTable.at("chorus.mix"), own: false), was = p.value("chorus.mix")
+    XCTAssertEqual(p.scene.near, .effects)
+    XCTAssertEqual(p.scene.layout.rooms[.stage(.effects)]?.most, 0, "all of it is there at once")
+  }
+
+  func testAlongALineItTurnsAndAcrossItThePageScrolls() {
+    let p = FacePerson(FacePerson.small, sound: 0)
+    show(.effects, p)
+    XCTAssertEqual(p.scene.effect, "reverb")
+    let mix = FaceItem.fader(FaceTable.at("reverb.mix"), own: false), was = p.value("reverb.mix")
     p.drag(mix, 0, -60)
-    XCTAssertEqual(p.value("chorus.mix"), was)
-    XCTAssertGreaterThan(p.scene.rolledTo(.stage(.space)), 0)
+    XCTAssertEqual(p.value("reverb.mix"), was)
+    XCTAssertGreaterThan(p.scene.rolledTo(.stage(.effects)), 0)
     p.wait(1)
     p.drag(mix, 50, 5)
-    XCTAssertGreaterThan(p.value("chorus.mix"), was + 5)
+    XCTAssertGreaterThan(p.value("reverb.mix"), was + 5)
+  }
+
+  // MARK: the row of effects
+
+  /// Seven tiles in the order the sound goes through them: a tap brings one out large, a drag moves it.
+  func testEffectsAreMovedAlongTheirRow() {
+    for (name, screen) in FacePerson.screens {
+      let p = FacePerson(screen, sound: 0), all = FaceTable.effects
+      if screen.w < 1060 || screen.h < 540 { show(.effects, p) }
+      let was = p.bench.values, page = p.scene.rolledTo(.flow)
+      XCTAssertEqual(p.scene.edit.row, all, name)
+      let boxes = all.map { p.box(.link($0)) }
+      for (a, b) in zip(boxes, boxes.dropFirst()) { XCTAssertEqual(a.right, b.x, accuracy: 0.01, name) }
+      // the drive, first, goes behind the phaser: two tiles on
+      p.bench.forget()
+      p.drag(.link("drive"), 2 * boxes[0].w, 3)
+      XCTAssertEqual(p.scene.edit.row, ["eq", "phaser", "drive", "chorus", "delay", "reverb", "comp"], name)
+      XCTAssertEqual(p.scene.effect, "drive", "\(name): and it is large now")
+      XCTAssertEqual(p.scene.words, "The drive comes after the phaser, before the chorus.")
+      XCTAssertEqual(p.scene.rolledTo(.flow), page, "\(name): the page stays")
+      XCTAssertEqual(p.box(.link("drive")).x, boxes[2].x, accuracy: 0.01, name)
+      for key in ["drive.place", "eq.place", "phaser.place"] {
+        let told = p.bench.told.filter { $0.key == key }.map(\.touch)
+        XCTAssertEqual([told.first, told.last], [.touched, .letGo], "\(name): \(key)")
+      }
+      XCTAssertFalse(p.bench.told.contains { !$0.key.hasSuffix(".place") }, "\(name): and nothing else")
+      // far beyond the end it is last, back at its start nothing is left to take back
+      p.drag(.link("eq"), 900, 0)
+      XCTAssertEqual(p.scene.edit.row.last, "eq", name)
+      XCTAssertEqual(p.scene.words, "The equalizer comes last, after the compressor.")
+      p.tap(.button(.undo))
+      p.tap(.button(.undo))
+      XCTAssertEqual(p.bench.values, was, name)
+    }
+  }
+
+  func testTheEffectThatIsLarge() {
+    let p = FacePerson(sound: 0), was = p.bench.values
+    for e in FaceTable.effects {
+      p.tap(.link(e))
+      XCTAssertEqual(p.scene.effect, e)
+      XCTAssertTrue(p.scene.words.hasPrefix(FaceWords.effects[e]!), p.scene.words)
+      XCTAssertNotNil(p.scene.layout.box(.picture(FacePicture(rawValue: e)!)))
+      for key in FaceTable.first[e]! {
+        XCTAssertTrue(p.scene.layout.things.contains { t in
+          if case .pick(let i, _) = t.item { return i == FaceTable.at(key) }
+          return t.item == .fader(FaceTable.at(key), own: false)
+        }, key)
+      }
+      p.tap(.effect(e))
+      XCTAssertEqual(p.scene.sheet, .one(e))
+      p.tap(.button(.close))
+    }
+    XCTAssertEqual(p.bench.values, was, "looking changes nothing")
+    // a sound with other effects: one that it has comes out; one that is heard stays
+    p.scene.load(FacePerson.plain)
+    XCTAssertFalse(p.scene.edit.heard("comp"))
+    p.scene.edit.once { p.scene.edit.set(FaceTable.at("eq.mid"), -4) }
+    XCTAssertTrue(p.scene.edit.heard("eq"))
+    p.scene.load(0)
+    XCTAssertTrue(p.scene.edit.heard(p.scene.effect))
+    // what is moved by nobody and does nothing is off, and a mover brings it to life
+    let to = FaceTable.targets["phaser.mix"]!
+    XCTAssertFalse(p.scene.edit.heard("phaser"))
+    p.scene.edit.once { p.scene.edit.setDepth(FaceMover.all[FaceMover.place("press")], to, 40) }
+    XCTAssertTrue(p.scene.edit.heard("phaser"))
+    // and its route leads there
+    p.tap(.route(p.scene.listed.first { p.bench.routes[$0]?.to == to }!))
+    XCTAssertEqual(p.scene.mover?.key, "press")
+    XCTAssertEqual(p.scene.effect, "phaser")
+    // a mover moves no effect along the row
+    let row = p.scene.edit.row
+    p.drag(.link("drive"), 80, 0)
+    XCTAssertEqual(p.scene.edit.row, row)
+    XCTAssertEqual(p.scene.words, "Press cannot move this.")
+  }
+
+  /// Another program may number the places as it likes, and give two the same one.
+  func testTheRowIsTheCores() {
+    let p = FacePerson(sound: 0)
+    for (e, at) in [("drive", 9), ("eq", 3), ("phaser", 16), ("chorus", 3), ("delay", 1), ("reverb", 9), ("comp", 2)] { p.bench.set(SynthParam.named(e + ".place")!, Float(at), .moved) }
+    p.scene.refresh()
+    XCTAssertEqual(p.scene.edit.row, ["delay", "comp", "eq", "chorus", "drive", "reverb", "phaser"])
+    // the first time one is moved they get numbers of their own, all in one step
+    p.scene.nudge(.link("comp"), 1)
+    XCTAssertEqual(p.scene.edit.row, ["delay", "eq", "comp", "chorus", "drive", "reverb", "phaser"])
+    XCTAssertEqual(p.scene.edit.row.map { p.value($0 + ".place") }, [1, 2, 3, 4, 5, 6, 7])
+    XCTAssertEqual(p.scene.spoken(.link("comp"))?.value, "off, 3 of 7")
+    p.scene.edit.undo()
+    XCTAssertEqual(p.value("phaser.place"), 16)
+    p.scene.nudge(.link("delay"), -1)
+    XCTAssertEqual(p.scene.words, "The delay comes first, before the compressor.")
+  }
+
+  /// A ring in a picture lies where its setting is, and stays under the finger.
+  func testRingsStayUnderTheFinger() {
+    let p = FacePerson(sound: FacePerson.plain)
+    p.tap(.link("eq"))
+    let b = p.box(.picture(.eq))
+    for (n, from, dx, dy) in [("low", 0.2, 20.0, -30.0), ("mid", 0.55, -14, 25), ("high", 0.95, -20, -20)] {
+      let at = p.value("eq.\(n)_at"), was = p.value("eq." + n)
+      p.drag(.picture(.eq), from: (from, 0.5), dx, dy)
+      XCTAssertEqual(FaceFilter.across(Double(p.value("eq.\(n)_at"))) * b.w, FaceFilter.across(Double(at)) * b.w + dx, accuracy: 0.6, n)
+      XCTAssertEqual(Double(p.value("eq." + n)), Double(was) - dy / b.h * 44, accuracy: 0.1, n)
+    }
+    p.tap(.link("comp"))
+    p.drag(.picture(.comp), 20, 0)
+    XCTAssertEqual(Double(p.value("comp.threshold")), -24 + 20 / p.box(.picture(.comp)).w * 60, accuracy: 0.1)
+    p.tap(.link("phaser"))
+    p.drag(.picture(.phaser), 30, 0)
+    XCTAssertEqual(log2(Double(p.value("phaser.at")) / 800), 30 / p.box(.picture(.phaser)).w * log2(1000), accuracy: 0.02)
+    // a mover takes the equalizer's middle along, wherever the finger comes down
+    p.tap(.link("eq"))
+    p.scene.choose(FaceMover.all[FaceMover.place("press")])
+    p.drag(.picture(.eq), from: (0.05, 0.5), 30, 0)
+    XCTAssertGreaterThan(p.depth("press", "eq.mid_at") ?? 0, 0.5)
+  }
+
+  /// Windows of a host come in every size: nothing that is tapped is ever under 28 points.
+  func testNoWindowMakesATargetTooSmall() {
+    for w in stride(from: 320.0, through: 1400, by: 20) {
+      for h in stride(from: 240.0, through: 1000, by: 40) {
+        for effect in ["drive", "delay"] {
+          let l = FaceLayout(FaceScreen(w: w, h: h), FacePose(row: FaceTable.effects, effect: effect, name: "Slow Weather"))
+          for t in l.things where FaceScene.answers(t.item) {
+            guard min(t.box.w, t.box.h) < 28 else { continue }
+            XCTFail("\(Int(w)) x \(Int(h)): \(t.item) \(t.box)")
+            return
+          }
+        }
+      }
+    }
   }
 
   func testAnotherSoundIsOneStep() {
@@ -649,10 +805,13 @@ final class FaceTests: XCTestCase {
     p.look()
     let more = try XCTUnwrap(p.scene.more)
     XCTAssertGreaterThan(zip(p.scene.dots, more).filter { $1.r > $0.r + 0.0045 && $1.value > 0.08 }.count, 20)
-    // the six of our own do not look alike
+    // ours do not look alike
     let all = FaceLook.ours.map { FaceLook.dots($0) }
-    for (i, a) in all.enumerated() {
-      for b in all[(i + 1)...] { XCTAssertGreaterThan(zip(a, b).reduce(0) { $0 + abs($1.0.value - $1.1.value) } / Double(a.count), 0.05) }
+    for i in all.indices {
+      for j in all.indices where j > i {
+        let apart = zip(all[i], all[j]).reduce(0) { $0 + abs($1.0.value - $1.1.value) } / Double(all[i].count)
+        XCTAssertGreaterThan(apart, 0.05, "\(FaceSound.all[i].name) and \(FaceSound.all[j].name)")
+      }
     }
   }
 
@@ -685,8 +844,19 @@ final class FaceTests: XCTestCase {
       let press = FacePerson(screen, sound: 0)
       press.scene.choose(FaceMover.all[FaceMover.place("press")])
       try save("\(name)_press", press)
+      // (each effect large, in a row that is not in its first order)
+      for e in ["ipad", "phone", "flat"].contains(name) ? FaceTable.effects : [] {
+        let p = FacePerson(screen, sound: 0)
+        p.scene.edit.once {
+          for (key, v) in FaceTests.allOn { p.scene.edit.set(FaceTable.at(key), key == "delay.mix" ? 0 : v) }
+          p.scene.edit.move("comp", to: 1)
+        }
+        p.scene.bring(e)
+        if name != "ipad" { show(.effects, p) }
+        try save("\(name)_\(e)", p)
+      }
       let sheet = FacePerson(screen, sound: 2)
-      sheet.scene.open(FaceSheet.space)
+      sheet.scene.open(FaceSheet.effects)
       try save("\(name)_sheet", sheet)
       // (sounds of the person's own among ours, and one that is about to be kept)
       let own = FacePerson(screen, sound: 1)

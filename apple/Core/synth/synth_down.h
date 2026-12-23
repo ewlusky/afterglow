@@ -12,18 +12,25 @@
 
 #define DOWN_N 8
 typedef struct { double x[DOWN_N], y[DOWN_N]; } down;
+static const double DOWN_C[DOWN_N] = {
+  0.037358376062309746, 0.13933870119659986, 0.28130536543865176, 0.43620995090558917,
+  0.5844075475882383, 0.7170190883784874, 0.8345501081768917, 0.944292118423108 };
 
+/* n all-passes, every other one in each of the two chains */
+static inline __attribute__((always_inline)) void down_chains(const double *c, double *x, double *y, int n, double *one, double *other)
+{
+  double a = *one, b = *other;
+  for (int i = 0; i < n; i += 2) {
+    const double ya = c[i] * (a - y[i]) + x[i], yb = c[i + 1] * (b - y[i + 1]) + x[i + 1];
+    x[i] = a; y[i] = a = ya;
+    x[i + 1] = b; y[i + 1] = b = yb;
+  }
+  *one = a; *other = b;
+}
 static inline float down_run(down *d, float first, float second)
 {
-  static const double C[DOWN_N] = {
-    0.037358376062309746, 0.13933870119659986, 0.28130536543865176, 0.43620995090558917,
-    0.5844075475882383, 0.7170190883784874, 0.8345501081768917, 0.944292118423108 };
   double a = second, b = first;
-  for (int i = 0; i < DOWN_N; i += 2) {
-    const double ya = C[i] * (a - d->y[i]) + d->x[i], yb = C[i + 1] * (b - d->y[i + 1]) + d->x[i + 1];
-    d->x[i] = a; d->y[i] = a = ya;
-    d->x[i + 1] = b; d->y[i + 1] = b = yb;
-  }
+  down_chains(DOWN_C, d->x, d->y, DOWN_N, &a, &b);
   return (float)(0.5 * (a + b));
 }
 

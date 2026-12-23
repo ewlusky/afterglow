@@ -79,8 +79,11 @@ extension FaceScene {
       pen.write(stage.title, 18, .bold, Ink.cream)
       pen.write("More", 13, .medium, say, .right)
     case .effect(let key):
-      pen.write(FaceTable.groups(key)[0].group, 15, .bold, Ink.cream)
-      pen.write(state(of: key), 13, .medium, say, .right)
+      let name = FaceTable.groups(key)[0].group, room = box.w - FaceFont.width(name, 15, .bold) - 10, said = state(of: key)
+      pen.write(name, 15, .bold, Ink.cream)
+      pen.write(said.first { FaceFont.width($0, 13, .medium) <= room } ?? "", 13, .medium, say, .right)
+
+    case .link(let key): link(key, art, &pen, pressed: pressed(t.item))
 
     case .picture(let p):
       let (x, y) = art.grips(p, at: box.w / 4, w: box.w, h: box.h)
@@ -170,20 +173,33 @@ extension FaceScene {
     let l = layout
     guard let room = l.rooms[.flow] else { return .sound }
     let at = rolledTo(.flow)
-    if at >= room.most - 4, l.shape == .low || room.stops.last != room.stops.dropLast().last { return .space }
+    if at >= room.most - 4, l.shape == .low || room.stops.last != room.stops.dropLast().last { return .effects }
     return FaceStage.allCases.last { l.starts[$0]! <= at + room.box.w * 0.3 } ?? .sound
   }
 
-  /// An effect in two words, beside its name.
-  private func state(of key: String) -> String {
-    let mix = FaceTable.at(key + ".mix")
-    if edit.values[mix] == 0, edit.all(to: FaceTable.target[mix]!).isEmpty { return "Off" }
+  /// An effect in two words, beside its name; and in one, where there is no room for them.
+  private func state(of key: String) -> [String] {
+    guard edit.heard(key) else { return ["Off"] }
     func t(_ own: String) -> String { edit.text(FaceTable.at("\(key).\(own)")) }
     switch key {
-    case "chorus": return t("detune")
-    case "delay": return edit.choice("delay.note") == "Free" ? t("time") : t("note")
-    default: return "\(t("size")), \(t("decay"))"
+    case "drive": return ["\(t("kind")), \(t("amount"))", t("kind")]
+    case "eq":                                       // (what it does most)
+      let most = ["low", "mid", "high"].max { abs(edit["eq." + $0]) < abs(edit["eq." + $1]) }!
+      return ["\(FaceTable.params[FaceTable.at("eq." + most)].name) \(t(most))", t(most)]
+    case "phaser", "chorus": return [t("rate")]
+    case "comp": return ["\(t("ratio")), \(t("threshold"))", t("ratio")]
+    case "delay": return [edit.choice("delay.note") == "Free" ? t("time") : t("note")]
+    default: return ["\(t("size")), \(t("decay"))", t("decay")]
     }
+  }
+
+  /// A tile of the row of effects: lit when it is heard, white when the mover that is chosen moves something in it, light
+  /// while a finger carries it.
+  private func link(_ key: String, _ art: FaceArt, _ pen: inout FacePen, pressed: Bool) {
+    let k = art.ink.ink, on = key == effect, held = carried == key, room = pen.box, inner = FaceBox(room.x + 1, room.y, room.w - 2, room.h)
+    if held { pen.fill(inner, corner: 10, Ink.cream) } else if on || pressed { pen.fill(inner, corner: 10, k.button) }
+    let moved = mover.map { m in edit.routes.contains { r in r.map { $0.from == m.source && $0.depth != 0 && $0.to.key.hasPrefix(key + ".") } ?? false } } ?? false
+    FaceArt.draw(key, held ? Ink.onLight : moved ? .white : edit.heard(key) ? (on ? k.high : k.main) : k.rest, &pen)
   }
 
   private func symbol(_ name: String, _ size: Double, _ c: RGB, _ pen: inout FacePen, there: Bool = true) {

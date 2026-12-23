@@ -1,6 +1,7 @@
 /* SynthCore - what a sound looks like (include/synth_picture.h). SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "include/synth_picture.h"
 #include "synth_int.h"
+#include "synth_tone.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -187,4 +188,70 @@ void synth_picture_wave(int shape, double width, double morph, int n, float *out
     if (fabsf(out[i]) > most) most = fabsf(out[i]);
   }
   for (int i = 0; i < n && most > 0; i++) out[i] /= most;
+}
+
+void synth_picture_drive(int kind, double amount, double high_cut, int n, float *out)
+{
+  const double gain = sm_exp2(amount * TONE_DB), lean = kind == SYNTH_DRIVE_KIND_TUBE ? -TUBE_LEAN * TONE_NOTE * (2 / TONE_PI) : 0;
+  const double open = 1 - sm_exp2(-1.44269504088896 * 2 * TONE_PI * high_cut / (250.0 * n));
+  double sum = 0, most = 0;
+  for (int i = 0; i < n; i++) out[i] = (float)tone_bend(kind, two_of(gain * (TONE_NOTE * tone_sine((i + 0.5) / n) + lean)))[0];
+  /* (two poles: one forwards and one backwards, so that the wave stays where it is. Some turns first, until it runs) */
+  for (int way = 0; way < 2; way++) {
+    double one = 0;
+    for (int i = 0; i < 5 * n; i++) {
+      const int k = way ? n - 1 - i % n : i % n;
+      one += open * (out[k] - one);
+      if (i >= 4 * n) out[k] = (float)one;
+    }
+  }
+  for (int i = 0; i < n; i++) sum += out[i];
+  sum /= n;                                                      /* (what stands still is not heard) */
+  for (int i = 0; i < n; i++) { out[i] -= (float)sum; if (fabsf(out[i]) > most) most = fabsf(out[i]); }
+  for (int i = 0; i < n && most > 0; i++) out[i] = (float)(out[i] / most);
+}
+
+/* the i-th of n tones from 20 Hz to 20 kHz */
+static double tone_at(int i, int n) { return 20 * sm_exp2(9.965784284662087 * i / (n - 1)); }
+
+void synth_picture_eq(double low, double low_at, double mid, double mid_at, double mid_width, double high, double high_at, int n, float *db)
+{
+  const double rate = 96000;                                     /* (as at any other: tonetest.c) */
+  const tone_set band[3] = { tone_band(TONE_LOW, low, low_at / rate, 1.41421356237309504880), tone_band(TONE_BELL, mid, mid_at / rate, tone_width(mid_width)),
+                             tone_band(TONE_HIGH, high, high_at / rate, 1.41421356237309504880) };
+  for (int i = 0; i < n; i++) {
+    const double hz = tone_at(i, n), tan = filt_tan(hz / rate);
+    db[i] = 0;
+    for (int b = 0; b < 3; b++) {
+      /* two integrators that a tone goes through: 1 + m0 + (m1 s + m2) / (s s + k s + 1), s = j w */
+      const tone_set *t = &band[b];
+      const double g = t->a3 / t->a2, k = (1 / t->a1 - 1) / g - g, w = tan / g, re = 1 - w * w, im = k * w;
+      const double x = (1 + t->m0) * re + t->m2, y = (1 + t->m0) * im + t->m1 * w;
+      db[i] += (float)(3.01029995663981 * sm_log2((x * x + y * y) / (re * re + im * im)));
+    }
+  }
+}
+
+void synth_picture_phaser(double mix, double at, int notches, double feedback, int n, float *db)
+{
+  double dry, wet;
+  const double k = 0.01 * feedback;
+  phase_shares(0.01 * mix, k, notches, &dry, &wet);
+  for (int i = 0; i < n; i++) {
+    /* each all-pass turns a tone by (1 - s) / (1 + s), s = j hz / at; the end of all is y = e u, and u = x / (1 - k e) */
+    const double w = tone_at(i, n) / at, a = (1 - w * w) / (1 + w * w), b = -2 * w / (1 + w * w);
+    double re = 1, im = 0;
+    for (int s = 0; s < 2 * notches; s++) { const double r = re * a - im * b; im = re * b + im * a; re = r; }
+    const double x = 1 - k * re, y = -k * im, size = x * x + y * y;
+    /* u + y - x, for an x of 1 */
+    const double ur = ((1 + re) * x + im * y) / size - 1, ui = (im * x - (1 + re) * y) / size;
+    const double hr = dry + wet * ur, hi = wet * ui;
+    db[i] = (float)(3.01029995663981 * sm_log2(hr * hr + hi * hi + 1e-9));
+  }
+}
+
+double synth_picture_comp(double level, double threshold, double ratio)
+{
+  const double share = 1 - 1 / ratio;
+  return level + comp_takes(COMP_NOTE - threshold, share) - comp_takes(level - threshold, share);
 }
