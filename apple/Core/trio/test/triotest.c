@@ -588,6 +588,29 @@ int main(void) {
     k = sqrt(s1 / (0.02 * RATE)) / sqrt(s0 / (0.1 * RATE));
     check(fabs(k - 0.383) < 0.01, "a release whose R moves goes on from where it stands, at the new R over the way left", "LAW release time", k);
   }
+  /* held keys with one voice (the lab's glide `priority` takes): 60, 67, 55, 62 go down 0.5 s apart, 60 and 67 come
+   * up at 2.0 and 2.5 s. Highest: 60, then 67 kept through 55 and 62, then 62. Oldest: 60 kept, then 67, then 55.
+   * Lowest: 60, 55 from its key on, kept through 62. Newest: every new key */
+  {
+    static const struct { const char *p; int want[5]; } C[4] = {
+      { "VoiceCount=1;Priority=Highest", { 60, 67, 67, 67, 62 } }, { "VoiceCount=1;Priority=Oldest", { 60, 60, 60, 67, 55 } },
+      { "VoiceCount=1;Priority=Lowest", { 60, 60, 55, 55, 55 } }, { "VoiceCount=1;Priority=Newest", { 60, 67, 55, 62, 62 } } };
+    static const double AT[5] = { 0.4, 0.9, 1.4, 2.3, 2.8 };
+    static float l[3 * RATE], r[3 * RATE]; double worst = 0;
+    for (int c = 0; c < 4; c++) {
+      static const int K[4] = { 60, 67, 55, 62 };
+      const char *xml = preset(C[c].p); trio *t = trio_new(RATE); int at = 0;
+      if (!t || trio_load(t, xml, strlen(xml))) { printf("FAIL the priority preset did not load\n"); exit(1); }
+      for (int k = 0; k < 6; k++) {
+        int to = k < 4 ? (int)((0.1 + 0.5 * k) * RATE) : (int)((2.0 + 0.5 * (k - 4)) * RATE);
+        trio_render(t, l + at, r + at, to - at); at = to;
+        if (k < 4) trio_note_on(t, 2, K[k], 1); else trio_note_off(t, 2, K[k - 4], 0.5);
+      }
+      trio_render(t, l + at, r + at, 3 * RATE - at); trio_free(t);
+      for (int i = 0; i < 5; i++) worst = fmax(worst, fabs(12 * log2(freq(l, AT[i], 0.1) / LAW_C4_HZ) + 60 - C[c].want[i]));
+    }
+    check(worst < 0.1, "one voice, four keys: Priority says which sounds, and who takes over when one comes up", "LAW held keys", worst);
+  }
   /* other rates play the same note */
   {
     trio *t = trio_new(48000); const char *xml = preset(""); static float l[48000], r[48000]; double re = 0, im = 0;

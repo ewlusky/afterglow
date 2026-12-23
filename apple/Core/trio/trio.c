@@ -108,6 +108,7 @@ static inline float dec_run(tr_dec *d, float first, float second) {
 /* LAW wait (measured on `pitch/keys`, `osc/same 1`, `amp/chord`): with Reset on, the waves stand still at their start
  * for a moment after the amp has begun: 8.9 samples at 44.1 kHz on every key from 36 to 96, 16.7 on the first note
  * after a preset is loaded. (Keys 108 and up show -1.6: open.) */
+#define TR_KEYS 32
 #ifndef LAW_VOICE_NEXT
 #define LAW_VOICE_NEXT 0
 #endif
@@ -162,7 +163,7 @@ static inline double ffm_move(double d, double w) { return LAW_FFM_EXP ? exp2(d 
 typedef struct { float press, slide, bend; } tr_chan;
 typedef struct {
   int active, held, key, ch, uni, group, i, first;
-  unsigned born, rng;
+  unsigned born, rng, korder;      /* korder: when its key went down (held keys, LAW priority) */
   float vel, lift, slide_on;
   double keyfrom, keynow, glide_q;
   /* the sound */
@@ -199,7 +200,8 @@ struct trio {
   int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
   tr_chan ch[16]; float macro[5], wheel, breath, expr;
   tr_voice v[TR_MAXV];
-  unsigned clock, rng, altn; int lastkey, nheld, phase, blen;   /* phase: frames into a block of blen */
+  unsigned clock, rng, altn; int lastkey, nheld, phase, blen;   /* phase: frames into a block of blen; nheld: keys down */
+  struct { int ch, key; float strike; unsigned order; } hk[TR_KEYS]; int nhk; unsigned keyclock;   /* every key down */
   long song;                                        /* frames since the load: the song's clock ticks on it */
   int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
   tr_dec dec[4]; double hpa[2];
@@ -319,7 +321,7 @@ trio *trio_new(double rate) {
 void trio_free(trio *t) { if (t) { for (int b = 0; b < 4; b++) free(t->bus[b]); rack_free(t->fx); free(t); } }
 void trio_reset(trio *t) {
   for (int i = 0; i < TR_MAXV; i++) { t->v[i].active = 0; t->v[i].held = 0; memset(t->v[i].cut, 0, sizeof t->v[i].cut); }
-  memset(t->dec, 0, sizeof t->dec); t->nheld = 0; rack_reset(t->fx);
+  memset(t->dec, 0, sizeof t->dec); t->nheld = 0; t->nhk = 0; rack_reset(t->fx);
   t->seq.nnotes = 0; t->seq.nkeys = 0; t->seq.ndown = 0; t->seq.pending = 0;
 }
 static void voice_look(trio *t, tr_voice *v, double dt);
@@ -742,48 +744,86 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
     v->slots_ok = 0; voice_look(t, v, 0); v->first = 1; voice_look(t, v, 0); voice_set(t, v, 1, 1);
   }
 }
+/* LAW held keys (the lab's glide `priority` takes, Voices 1, four keys down at once): a key that finds every voice
+   held by a key sounds only if it wins, by Priority, over the note that would give way; else it waits, still down. A
+   sounding key let go hands its voice to the best key still waiting. Ties go to the key that went down first (Softest
+   with equal strikes plays as Oldest) */
+static int key_beats(int prio, int ka, float sa, unsigned oa, int kb, float sb, unsigned ob) {
+  switch (prio) {
+  case PR_OLDEST: return oa < ob;
+  case PR_HIGHEST: return ka != kb ? ka > kb : oa < ob;
+  case PR_LOWEST: return ka != kb ? ka < kb : oa < ob;
+  case PR_HARDEST: return sa != sb ? sa > sb : oa < ob;
+  case PR_SOFTEST: return sa != sb ? sa < sb : oa < ob;
+  default: return oa > ob;
+  }
+}
+static void key_down(trio *t, int ch, int key, float strike, unsigned order) {
+  if (t->nhk == TR_KEYS) { memmove(&t->hk[0], &t->hk[1], (TR_KEYS - 1) * sizeof t->hk[0]); t->nhk--; }
+  t->hk[t->nhk].ch = ch; t->hk[t->nhk].key = key; t->hk[t->nhk].strike = strike; t->hk[t->nhk].order = order; t->nhk++;
+  t->nheld = t->nhk;
+}
+static void key_up(trio *t, int ch, int key) {
+  for (int i = 0; i < t->nhk; i++) if (t->hk[i].ch == ch && t->hk[i].key == key) {
+    memmove(&t->hk[i], &t->hk[i + 1], (size_t)(t->nhk - i - 1) * sizeof t->hk[0]); t->nhk--; break;
+  }
+  t->nheld = t->nhk;
+}
+static int key_sounding(const trio *t, unsigned order) {
+  int U, G = groups(t, &U);
+  for (int g = 0; g < G; g++) if (t->v[g * U].active && t->v[g * U].held && t->v[g * U].korder == order) return 1;
+  return 0;
+}
+static void key_start(trio *t, int g, int ch, int key, float strike, unsigned order, int first_key) {
+  int U; groups(t, &U);
+  t->phase = 0;                                         /* LAW block: a note event cuts the block */
+  /* LAW glide (SOLO's reading: only between overlapped notes) */
+  group_start(t, g, key, ch, strike, first_key, !first_key && t->nat0[P_PitchGlide] > 1e-4);
+  for (int u = 0; u < U; u++) t->v[g * U + u].korder = order;
+  t->lastkey = key; t->fresh = 0;
+}
 static void voice_off(trio *t, int ch, int key, double lift);
 static void voice_on(trio *t, int ch, int key, double strike) {
-  int U, G = groups(t, &U), g = -1, prio = (int)t->nat0[P_Priority], first_key = t->nheld == 0; unsigned best = 0;
+  int U, G = groups(t, &U), g = -1, prio = (int)t->nat0[P_Priority], first_key = t->nheld == 0; unsigned best = 0, order;
   if (strike <= 0) { voice_off(t, ch, key, 0); return; }
+  order = ++t->keyclock; key_down(t, ch, key, (float)tr_clamp(strike, 0, 1), order);
   /* a silent voice takes the note: with LAW_VOICE_NEXT the one that started longest ago (so notes go round all the
      voices), else the first */
   for (int i = 0; i < G; i++) if (!t->v[i * U].active && (g < 0 || (LAW_VOICE_NEXT && t->v[i * U].born < best))) { g = i; best = t->v[i * U].born; if (!LAW_VOICE_NEXT) break; }
   if (g < 0) for (int i = 0; i < G; i++) if (!t->v[i * U].held && (g < 0 || t->v[i * U].born < best)) { g = i; best = t->v[i * U].born; }
-  if (g < 0) {                                          /* all sounding and held: which one gives way */
-    for (int i = 0; i < G; i++) {
-      const tr_voice *v = &t->v[i * U]; int better;
-      if (g < 0) { g = i; continue; }
-      switch (prio) {
-      case PR_OLDEST: better = v->born > t->v[g * U].born; break;       /* the oldest are kept: the newest gives way */
-      case PR_HIGHEST: better = v->key < t->v[g * U].key; break;
-      case PR_LOWEST: better = v->key > t->v[g * U].key; break;
-      case PR_HARDEST: better = v->vel < t->v[g * U].vel; break;
-      case PR_SOFTEST: better = v->vel > t->v[g * U].vel; break;
-      default: better = v->born < t->v[g * U].born;
-      }
-      if (better) g = i;
+  if (g < 0) {                                          /* all held: the note that loses to every other may give way */
+    int w = 0;
+    for (int i = 1; i < G; i++) {
+      const tr_voice *a = &t->v[w * U], *b = &t->v[i * U];
+      if (key_beats(prio, a->key, a->vel, a->korder, b->key, b->vel, b->korder)) w = i;
     }
-    if (t->v[g * U].held && t->nheld > 0) t->nheld--;                  /* one note gives way, however many voices it had */
+    g = w;
+    { const tr_voice *l = &t->v[g * U];
+      if (!key_beats(prio, key, (float)tr_clamp(strike, 0, 1), order, l->key, l->vel, l->korder)) { t->phase = 0; return; } }   /* it waits */
     for (int u = 0; u < U; u++) t->v[g * U + u].held = 0;
   }
-  /* LAW glide (SOLO's reading: only between overlapped notes) */
-  t->phase = 0;                                         /* LAW block: a note event cuts the block */
-  group_start(t, g, key, ch, (float)tr_clamp(strike, 0, 1), first_key, !first_key && t->nat0[P_PitchGlide] > 1e-4);
-  t->nheld += 1; t->lastkey = key; t->fresh = 0;
+  key_start(t, g, ch, key, (float)tr_clamp(strike, 0, 1), order, first_key);
 }
 static void voice_off(trio *t, int ch, int key, double lift) {
-  int U, G = groups(t, &U);
+  int U, G = groups(t, &U), prio = (int)t->nat0[P_Priority];
+  key_up(t, ch, key);
   for (int g = 0; g < G; g++) {
-    tr_voice *v0 = &t->v[g * U];
+    tr_voice *v0 = &t->v[g * U]; int w = -1;
     if (!v0->active || !v0->held || v0->key != key || v0->ch != ch) continue;
     t->phase = 0;
+    /* the best key still waiting takes this voice */
+    for (int i = 0; i < t->nhk; i++) if (!key_sounding(t, t->hk[i].order) &&
+        (w < 0 || key_beats(prio, t->hk[i].key, t->hk[i].strike, t->hk[i].order, t->hk[w].key, t->hk[w].strike, t->hk[w].order))) w = i;
+    if (w >= 0) {
+      for (int u = 0; u < U; u++) t->v[g * U + u].held = 0;
+      t->lastkey = key; key_start(t, g, t->hk[w].ch, t->hk[w].key, t->hk[w].strike, t->hk[w].order, 0);
+      return;
+    }
     for (int u = 0; u < U; u++) {
       tr_voice *v = &t->v[g * U + u];
       v->held = 0; v->lift = (float)tr_clamp(lift, 0, 1);
       for (int e = 0; e < 3; e++) tr_env_gate(&v->env[e], 0, 0);
     }
-    if (t->nheld > 0) t->nheld--;
     return;
   }
 }
