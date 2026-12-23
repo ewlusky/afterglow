@@ -415,10 +415,19 @@ static void parray_run(rk_place *p, float *l, float *r, int n) {
 const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_N, parray_start, parray_set, parray_run, 0 };
 
 /* Where a free wave stands: read from six RingMod takes (Pitch -48 to +24 st), the wave's place at a take's first frame
- * is f x 1.417 s to within 0.007 rad, as if it set out at 0 that long before; the lab's song stands at 0.5 s there,
- * so such waves are placed from the song's clock plus 0.917 s, then count on by themselves. */
+ * is f x 1.417 s, as if it set out at 0 that long before; the lab's song stands at 0.5 s there, so such waves are
+ * placed from the song's clock plus 0.917 s, then count on by themselves. They count as the FXverb's sine does (the
+ * code reader's rack-q2), in 32-bit numbers that round down: that runs each 1.6 to 2.9 mHz slow, by an amount that
+ * goes by the bits of its step (measured at five pitches, and gone with the counter). By a take's first frame the
+ * counter has run 0.404 s (fitted on those drifts), and the wave stands 0.0043 of a turn behind. */
 #ifndef RING_T0
-#define RING_T0 0.917005   /* 0.91696 when judged with a sharp cut; the original's way down from 88.2 kHz is 4 frames late */
+#define RING_T0 0.917007   /* s */
+#endif
+#ifndef RING_COUNT
+#define RING_COUNT 0.404   /* s: how long the counter has run by a take's first frame (fitted on its drift) */
+#endif
+#ifndef RING_F32
+#define RING_F32 1
 #endif
 #define RING_UC 1.75303   /* where the curve's top is */
 #define RING_TOP 0.9963246
@@ -426,7 +435,7 @@ const rk_fx rk_fx_phasearray = { "PhaseArray", "VPhaseArray", phasearray_ctl, A_
 #define RING_TRI 0.771   /* measured: the triangle stands 0.771 of a turn on from the sine (one take, -33 dB) */
 #endif
 #ifndef RING_P0
-#define RING_P0 (-0.0082)   /* measured: the sine stands 3 degrees behind f x 1.417 s (six takes, within 0.007 rad) */
+#define RING_P0 (-0.0043)   /* turns, measured (six takes, within 0.0005 rad) */
 #endif
 
 /* ================================================================= FreqShift ================================= */
@@ -500,7 +509,7 @@ const rk_fx rk_fx_freqshift = { "FreqShift", "VFreqShifterS", freqshift_ctl, S_N
 enum { M_WET, M_DRIVE, M_MODE, M_PITCH, M_N };
 static const rk_ctl ringmod_ctl[M_N] = { WET, { "Drive", RK_DB, RT_LIN, -12, 24, 0, NULL }, { "Mode", RK_ENUM, RT_STEP, 0, 6, 0, "Sin\0Tri\0Saw\0Sqr\0Par\0White\0Pink\0" },
   { "Pitch", RK_ST, RT_LIN, -72, 72, 0, NULL } };
-typedef struct { double ph, inc, drive; int mode, placed; unsigned seed; double pink[3]; } ring_st;
+typedef struct { double ph, inc, drive; float ph32, inc32; int mode, placed; unsigned seed; double pink[3]; } ring_st;
 RK_FITS(ring_st);
 static inline double noise(unsigned *seed) { *seed = *seed * 1664525u + 1013904223u; return (double)(int)(*seed) / 2147483648.0; }
 static inline double shape(int mode, double ph) {
@@ -522,11 +531,23 @@ static inline double ring_curve(double u) {
 static void ring_set(rk_place *p) {
   ring_st *s = RK_ST_OF(ring_st, p);
   s->inc = RK_C4 * rk_st(rk_clamp(p->v[M_PITCH], -72, 72)) / p->rate; if (s->inc > 0.49) s->inc = 0.49;
+  s->inc32 = rk_down32(s->inc);
   s->drive = rk_lin(p->v[M_DRIVE]); s->mode = (int)(p->v[M_MODE] + 0.5f);
+}
+static inline float ring_count(float ph, float inc) {   /* one step of the wave's counter: a 32-bit float that rounds down */
+  float f = rk_down32((double)ph + inc);
+  if (f >= 1.0f) f = rk_down32((double)f - 1.0);
+  return f;
 }
 static void ring_place(rk_place *p, ring_st *s) {
   double t = (p->bpm > 0 ? p->beat * 60.0 / p->bpm : 0) + RING_T0, f = s->inc * p->rate;
   s->ph = fmod(f * t + RING_P0, 1.0) - s->inc; if (s->ph < 0) s->ph += 1.0;
+  if (RING_F32) {   /* the counter has run RING_COUNT already, losing a little to its rounding */
+    long to = lround(RING_COUNT * p->rate); double q = fmod(f * t + RING_P0 - (to + 1) * s->inc, 1.0);
+    if (q < 0) q += 1.0;
+    s->ph32 = (float)q;
+    for (long i = 0; i < to; i++) s->ph32 = ring_count(s->ph32, s->inc32);
+  }
   s->placed = 1;
 }
 static void ring_start(rk_place *p) { ring_st *s = RK_ST_OF(ring_st, p); s->seed = 22222u; s->placed = 0; ring_set(p); }
@@ -535,7 +556,7 @@ static void ring_run(rk_place *p, float *l, float *r, int n) {
   if (p->jumped || !s->placed) ring_place(p, s);
   for (int i = 0; i < n; i++) {
     double c;
-    turn(&s->ph, s->inc);
+    if (RING_F32) s->ph = s->ph32 = ring_count(s->ph32, s->inc32); else turn(&s->ph, s->inc);
     if (s->mode == 5) c = noise(&s->seed);
     else if (s->mode == 6) {                             /* white through three one-poles: Paul Kellet's economy pink */
       double w = noise(&s->seed);
