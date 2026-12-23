@@ -68,6 +68,8 @@ int band_arp_key(band_arp *a, const band_arp_set *s, int key, double strike, int
 int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event *out, int max);
 /* the lane's value now, 0..1 (StepSeq+); StepSeq+- is 2 v - 1 */
 double band_arp_lane(const band_arp *a);
+/* the arpeggio's first note: the held key that comes first in its order, at its lowest octave; -1 with no keys */
+int band_arp_first(const band_arp *a, const band_arp_set *s);
 
 #ifdef __cplusplus
 }

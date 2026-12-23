@@ -254,7 +254,7 @@ struct solo {
   long long frames;             /* frames since load (or reset) */
   so_voice v[SO_MAXV];
   so_dec dl, dr; double hql, hqr, hqa; float hqv;
-  rack_ctl fxlast; int fxheld;  /* what the effects last heard from a sounding voice (LAW fx hold) */
+  int named;                    /* the voice the effects follow, or -1: the newest note (LAW fx voice) */
   rack *fx; int fxon;           /* the six effects, at the voices' rate, before the way down; fxon = the preset has them */
   float busl[SO_CTL * SO_OS], busr[SO_CTL * SO_OS];
   band_arp arp; band_arp_set aset;  /* the arpeggiator and its lane (band/band_arp.c), set from the preset's ArpNode */
@@ -268,8 +268,8 @@ struct solo {
 #define LAW_MAIN 1.0033f        /* LAW level: saw and pulse stand this much taller than a sub wave before its shaper (measured: 1.0705 x the shaped sine) */
 #define LAW_LOWCUT 30.0         /* LAW low cut: one pole, 2.68 dB down at 32.7 Hz, 0.83 at 65.4 (measured on a saw at key 24) */
 #define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
-#ifndef LAW_FX_HOLD
-#define LAW_FX_HOLD 1
+#ifndef LAW_FX_VOICE
+#define LAW_FX_VOICE 1
 #endif
 #ifndef LAW_VOICE_HANG
 #define LAW_VOICE_HANG 4096     /* LAW voice end (real presets: the release's end, then 92 to 95 ms, then the voice is cut, its far low
@@ -662,7 +662,7 @@ solo *solo_new(double rate) {
   so_patch_init(&s->patch);
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   for (int c = 0; c < 16; c++) s->ch[c].slide = 0.5f;
-  band_arp_init(&s->arp, 1); arp_setup(s);
+  band_arp_init(&s->arp, 1); arp_setup(s); s->named = 0;
   return s;
 }
 void solo_free(solo *s) { if (s) { rack_free(s->fx); free(s); } }
@@ -670,7 +670,7 @@ void solo_reset(solo *s) {
   for (int i = 0; i < SO_MAXV; i++) voice_blank(s, i);
   s->nheld = 0; s->tick = 0; s->time = 0; s->frames = 0; s->lfoc.cut = -1;
   memset(&s->dl, 0, sizeof s->dl); memset(&s->dr, 0, sizeof s->dr); s->hql = s->hqr = 0;
-  rack_reset(s->fx); s->fxheld = 0;
+  rack_reset(s->fx); s->named = 0;
   band_arp_init(&s->arp, 1); s->naev = s->iaev = 0; s->stepval = 0;     /* the same seed every time: Rnd plays the same after a load */
 }
 int solo_load(solo *s, const char *xml, size_t len) {
@@ -806,19 +806,24 @@ static void play_off(solo *s, int ch, int key, double lift) {
 
 /* what the synth tells its effects: its own effect controls and the slots of its newest voice (none sounding: the
    preset's own settings, every slot at 0) */
+/* LAW fx voice (the code reader, rack-q8, and the lab's take fxvoice): the effects follow ONE voice, whether it sounds or
+ * not, and a free voice keeps its last values. While GlobalArpPower is on (196 of 200 presets) that is voice 1 of the pool,
+ * from the load until an arpeggio note on the first held key names its own; with the power off it is the newest note that
+ * still has a voice (ringing ones too), else voice 1. */
 static void fx_look(solo *s) {
-  const so_voice *nv = 0; rack_ctl c; const double *V;
-  for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && (!nv || s->v[i].born > nv->born)) nv = &s->v[i];
-  V = nv ? nv->val : s->patch.dom;
+  const so_voice *nv = 0; rack_ctl c; const double *V; const so_patch *pt = &s->patch;
+  if (!LAW_FX_VOICE || pt->base[P_GlobalArpPower] < 0.5) s->named = -1;
+  if (s->named >= 0) nv = &s->v[s->named];
+  else for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && (!nv || s->v[i].born > nv->born)) nv = &s->v[i];
+  if (!nv && LAW_FX_VOICE) nv = &s->v[0];
+  if (nv && !nv->born) nv = 0;                      /* a voice that never played: the preset's own values */
+  V = nv ? nv->val : pt->dom;
   rack_ctl_init(&c);
   c.power = (float)V[P_GlobalFxPower];
   for (int i = 0; i < RACK_PLACES; i++) c.place[i] = (float)V[P_FxPower1 + i];
   c.mix[0] = (float)V[P_FxLevel1]; c.mix[1] = (float)V[P_FxLevel2];
   c.parallel = 0; c.nslots = SO_SLOTS;
   for (int i = 0; i < SO_SLOTS; i++) c.slot[i] = nv ? nv->slot[i] : 0;
-  /* LAW fx hold (the effects thread, on real presets: a reverb moved by a macro slot, a delay by pressure): once no voice
-   * sounds, the effects keep what the last one gave them; at 0 the tails were 8-12 dB short */
-  if (nv) { s->fxlast = c; s->fxheld = 1; } else if (s->fxheld && LAW_FX_HOLD) c = s->fxlast;
   rack_set(s->fx, &c);
 }
 /* ---- the arpeggiator page: the preset's ArpNode as band_arp_set; keys go to it when it is on, its notes to the voices */
@@ -895,7 +900,12 @@ static void render_part(solo *s, float *left, float *right, int frames) {
   while (done < frames) {
     while (s->iaev < s->naev && arp_frame(s, s->iaev) <= done) {      /* the arpeggiator's notes due now */
       const band_arp_event *e = &s->aev[s->iaev++];
-      if (e->on) { int c = s->arpch[e->key & 127]; s->arpon[e->key & 127] = (unsigned char)c; play_on(s, c, e->key, e->strike); }
+      if (e->on) {
+        int c = s->arpch[e->key & 127]; s->arpon[e->key & 127] = (unsigned char)c; play_on(s, c, e->key, e->strike);
+        int f = s->aset.input ? band_arp_first(&s->arp, &s->aset) : -1;   /* LAW fx voice: a step that plays the first held */
+        if (f >= 0 && e->key >= f && (e->key - f) % 12 == 0)                 /* key, at any octave, names its voice (one key: every step; Helios) */
+          for (int i = 0; i < SO_MAXV; i++) if (s->v[i].active && s->v[i].born == s->order) { s->named = i - s->v[i].uni; break; }
+      }
       else play_off(s, s->arpon[e->key & 127], e->key, 0);
     }
     int look = s->tick == 0, n = SO_CTL - s->tick; if (n > frames - done) n = frames - done;
