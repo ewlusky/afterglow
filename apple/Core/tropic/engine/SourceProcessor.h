@@ -473,6 +473,10 @@ private:
     // Audio thread. Applies one event annotated by PresetProcessor. It cannot fail or allocate.
     void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;
 
+    // tropic: audio thread. A mono legato sound hands a held voice to a new key: its envelopes go on and its pitch glides
+    // there in `seconds` (fixes.py, "mono and the voice cap"). It cannot fail or allocate.
+    void legatoMove (std::size_t voice, std::uint64_t serial, int channel, int note, bool local, double seconds) noexcept;
+
     // tropic: audio thread. A note's touch moved along its line: what it drives is worked out afresh (fixes.py, "touch glide").
     void touchMoved() noexcept;
 

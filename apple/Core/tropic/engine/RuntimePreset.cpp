@@ -2629,6 +2629,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     }
     runtime.mpeSlideRelative =
         number (parameters, "Slide Absolute To Relative Mode Enabled", 1.0) > 0.5;
+    // tropic: (fixes.py, "mono and the voice cap")
+    runtime.voiceMode = static_cast<int> (std::lround (std::clamp (number (parameters, "Voice Mode", 0.0), 0.0, 2.0)));
+    runtime.voiceCount = static_cast<int> (std::lround (std::clamp (number (parameters, "Voice Count", 16.0), 1.0, 16.0)));
+    runtime.portamento = static_cast<float> (std::clamp (number (parameters, "Portamento Duration", 0.0), 0.0, 1.0));
     compileMpeCurves (document, runtime, result);
 
     std::string ampField;
@@ -4208,6 +4212,10 @@ void PresetProcessor::releaseModulationChannel (
         detail::defaultMpeSlide;
 }
 
+// tropic: a portamento's time, Studio's at Portamento Duration 0.3 and 0.5 (0.270 and 1.64 s): a line through two
+// points until more are read (fixes.py, "mono and the voice cap")
+static constexpr double studioPortamentoScale = 18.97, studioPortamentoPower = 3.532;
+
 MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noexcept
 {
     auto annotated = event;
@@ -5126,6 +5134,9 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     }
     mpeCurves = preset.mpeCurves;
     mpeSlideRelative = preset.mpeSlideRelative;
+    voiceMode = preset.voiceMode;   // tropic: (fixes.py, "mono and the voice cap")
+    voiceCount = preset.voiceCount;
+    portamento = preset.portamento;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
         multiModBipolar[lane] = multiMods[lane].bipolar;
     modulationRoutes =
@@ -5704,7 +5715,7 @@ void PresetProcessor::processBlock (
         effectStart = end;
     };
     bool controlEvent = false;
-    const auto processMidi = [&] (const MidiEvent& event)
+    const auto deliverMidi = [&] (const MidiEvent& event)   // tropic: processMidi below decides first (fixes.py, "mono and the voice cap")
     {
         controlEvent = true;
         if (++globalRouteCache->change == 0)
@@ -5734,6 +5745,78 @@ void PresetProcessor::processBlock (
         for (std::size_t i = 0; i < sources.size(); ++i)
             if (sourceActive (i))
                 sources[i].processPresetEvent (annotated, hasRoutes, routedAttack);
+    };
+    // tropic: Studio's voice mode and voice cap (fixes.py, "mono and the voice cap"). Past the cap a new key cuts the
+    // oldest note still sounding; a mono sound cuts every other note, a retrigger one starting afresh from silence; a
+    // legato one hands a held note's voice to the new key, its envelopes going on and its pitch gliding there over the
+    // Portamento Duration, the same time for any distance.
+    const auto processMidi = [&] (const MidiEvent& event)
+    {
+        if (event.type != MidiEvent::Type::NoteOn || event.velocity <= 0 || event.velocity > 127
+            || event.channel < 1 || event.channel > 16 || event.note < 0 || event.note > 127)
+        {
+            deliverMidi (event);
+            return;
+        }
+        const auto cut = [&] (const std::size_t index)
+        {
+            auto off = event;
+            off.type = MidiEvent::Type::AllSoundOff;
+            off.channel = noteModulation[index].channel;
+            off.performanceSerial = noteModulation[index].serial;
+            deliverMidi (off);
+        };
+        if (voiceMode != 0)
+        {
+            std::size_t held = noteModulation.size();
+            for (std::size_t index = 0; index < noteModulation.size(); ++index)
+                if (noteModulation[index].active && ! noteModulation[index].release
+                    && (held == noteModulation.size() || noteModulation[index].serial > noteModulation[held].serial))
+                    held = index;
+            if (voiceMode == 2 && held < noteModulation.size())
+            {
+                for (std::size_t index = 0; index < noteModulation.size(); ++index)
+                    if (index != held && noteModulation[index].active)
+                        cut (index);
+                auto& voice = noteModulation[held];
+                const auto channel = static_cast<std::size_t> (event.channel - 1);
+                voice.note = event.note;
+                voice.channel = event.channel;
+                voice.local = event.local;
+                voice.touch[0].start (voice.glide, channelGlide[channel], rate);
+                const auto seconds = portamento > 0.0F
+                    ? studioPortamentoScale * std::pow (static_cast<double> (portamento), studioPortamentoPower) : 0.0;
+                for (std::size_t i = 0; i < sources.size(); ++i)
+                    if (sourceActive (i))
+                        sources[i].legatoMove (held, voice.serial, event.channel, event.note, event.local, seconds);
+                return;
+            }
+            for (std::size_t index = 0; index < noteModulation.size(); ++index)
+                if (noteModulation[index].active)
+                    cut (index);
+            deliverMidi (event);
+            return;
+        }
+        for (;;)
+        {
+            std::size_t count = 0, oldest = noteModulation.size();
+            bool again = false;
+            for (std::size_t index = 0; index < noteModulation.size(); ++index)
+            {
+                const auto& voice = noteModulation[index];
+                if (! voice.active)
+                    continue;
+                again = again || (! voice.release && voice.channel == event.channel && voice.note == event.note
+                                  && voice.local == event.local);
+                ++count;
+                if (oldest == noteModulation.size() || voice.serial < noteModulation[oldest].serial)
+                    oldest = index;
+            }
+            if (again || count < static_cast<std::size_t> (voiceCount) || oldest == noteModulation.size())
+                break;
+            cut (oldest);
+        }
+        deliverMidi (event);
     };
     midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
                                 performanceFrame, processMidi);

@@ -210,6 +210,27 @@ int main(int argc, char **argv)
     free(l); free(r);
     tropic_close(t);
 
+    /* mono: a second key held over the first. Legato hands the held note's voice to it, so one note sounds, at the new
+       key's pitch and as loud as one; retrigger cuts the first and starts the second afresh */
+    for (int mode = 1; mode <= 2; ++mode) {
+        char to[64];
+        snprintf(to, sizeof to, "id=\"Voice Mode\" value=\"%d.0\"", mode);
+        t = open_changed(laws, "wave/sine.equatorpreset", "id=\"Voice Mode\" value=\"0.0\"", to, 48000, NULL, why);
+        CHECK(t != NULL, "the made-up sine opens as mono %s (%s)", mode == 1 ? "retrigger" : "legato", t ? "" : why);
+        if (!t) continue;
+        tropic_bend(t, 0, 2, 8192);
+        tropic_bend(t, 0, 3, 8192);
+        tropic_note_on(t, 0, 2, 69, 127);
+        tropic_note_on(t, 24000, 3, 81, 127);
+        n = play(t, 48000, 1.5, 256, &l, &r);
+        hz = pitch(l + 36000, 24000, 48000);
+        double gain = 20 * log10(rms(l + 36000, 24000) / sine_level);
+        CHECK(fabs(hz - 880.0) < 1.0 && fabs(gain) < 0.1, "mono %s: the second key sounds alone, at %.2f Hz and %+.2f dB",
+              mode == 1 ? "retrigger" : "legato", hz, gain);
+        free(l); free(r);
+        tropic_close(t);
+    }
+
     /* a sampler: the host hands over a made-up set by its id */
     t = open_made(laws, "sampler/key 66.equatorpreset", 44100, NULL, why);
     CHECK(t == NULL && strstr(why, "a11ce000-0000-4000-8000-000000000003") != NULL, "a set the host does not hand over is refused, by its id (%s)", why);

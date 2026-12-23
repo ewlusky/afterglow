@@ -482,6 +482,7 @@ public:
         double controlPhaseFrom = 0.0, controlPhaseTo = 0.0, controlSampleFrom = 0.0, controlSampleTo = 0.0;
         bool controlStarted = false;
         std::size_t samplesSinceNote = 0;
+        double portamento = 0.0, portamentoStep = 0.0;   // tropic: semitones still to glide, and by how many a sample (fixes.py, "mono and the voice cap")
         bool local = false;
         int slideOrigin = detail::defaultMpeSlide;
         bool slideOriginPending = false;
@@ -843,6 +844,23 @@ public:
 
     void touchMoved() noexcept { invalidateRoutes(); }   // tropic: (fixes.py, "touch glide")
 
+    void legatoMove (const std::size_t index, const std::uint64_t serial, const int channel, const int note,
+                     const bool local, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+    {
+        if (index >= voices.size() || ! voices[index].active || voices[index].serial != serial)
+            return;
+        auto& voice = voices[index];
+        const auto from = static_cast<double> (voice.note) + voice.portamento;
+        voice.note = note;
+        voice.channel = channel;
+        voice.local = local;
+        voice.portamento = seconds > 0.0 ? from - static_cast<double> (note) : 0.0;
+        voice.portamentoStep = seconds > 0.0 ? std::abs (voice.portamento) / (seconds * sampleRate) : 0.0;
+        voice.touch[0].start (voice.mpe.glide, channelGlide[static_cast<std::size_t> (channel - 1)], sampleRate);
+        voice.pitchValid = false;
+        updateVoicePitch (voice);
+    }
+
     [[nodiscard]] float presetAmpEnvelope (const std::size_t index) const noexcept
     {
         if (index >= voices.size())
@@ -930,6 +948,9 @@ public:
             if (! voice.active)
                 continue;
             voice.touch[0].next (voice.mpe.glide);   // tropic: the touches glide (fixes.py, "touch glide")
+            if (voice.portamento != 0.0)   // tropic: a legato key's glide (fixes.py, "mono and the voice cap")
+                voice.portamento = voice.portamento > 0.0 ? std::max (0.0, voice.portamento - voice.portamentoStep)
+                                                          : std::min (0.0, voice.portamento + voice.portamentoStep);
             if (voice.touch[1].next (voice.mpe.slide))
                 voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
             routeVoice = &voice;
@@ -1597,6 +1618,7 @@ private:
                 voice.glideMemoEpoch = configEpoch;
             }
         }
+        pitchBend += voice.portamento;   // tropic: a legato key's glide (fixes.py, "mono and the voice cap")
         const auto fineCents = 99.0 * static_cast<double> (voice.fineValue)
             * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
         const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)
@@ -3688,6 +3710,12 @@ void SourceProcessor::processPresetEvent (
 void SourceProcessor::touchMoved() noexcept   // tropic: (fixes.py, "touch glide")
 {
     impl->touchMoved();
+}
+
+void SourceProcessor::legatoMove (const std::size_t voice, const std::uint64_t serial, const int channel,
+                                  const int note, const bool local, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
+{
+    impl->legatoMove (voice, serial, channel, note, local, seconds);
 }
 
 std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (

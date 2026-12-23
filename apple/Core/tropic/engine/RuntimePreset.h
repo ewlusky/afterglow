@@ -116,6 +116,11 @@ struct RuntimePreset
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
     float mpePitchBendRange = 48.0F;
+    // tropic: Studio's Voice Mode (0 poly, 1 mono retrigger, 2 mono legato), Voice Count and Portamento Duration (fixes.py,
+    // "mono and the voice cap")
+    int voiceMode = 0;
+    int voiceCount = 16;
+    float portamento = 0.0F;
     std::shared_ptr<RuntimeModulationSources> noteSources;
     std::array<RuntimeModulationRoute, maxRuntimeRoutes> modulationRoutes;
     std::size_t modulationRouteCount = 0;
@@ -511,6 +516,8 @@ private:
     double lastTempoBpm = 120.0;
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
+    int voiceMode = 0, voiceCount = 16;   // tropic: as RuntimePreset's (fixes.py, "mono and the voice cap")
+    float portamento = 0.0F;
     MidiTransformer midiTransformer;
     std::uint64_t performanceFrame = 0;
     std::array<bool, 2> filterCutoffRouted {};
