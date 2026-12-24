@@ -41,8 +41,9 @@ enum SynthWaveFile {
 /// Between the synth's screen and a person's files.
 @MainActor final class FaceFiles: NSObject, UIDocumentPickerDelegate, UIDropInteractionDelegate {
   private weak var view: SynthFaceView?
-  /// For which oscillator the window with the files is open.
-  private var wanted = 0
+  /// Which oscillator each window was opened for. (Kept by window: iOS says that one is there only once it has come, and a
+  /// second tap in the meantime opens none, and must not send the first one's file elsewhere.)
+  private let wanted = NSMapTable<UIDocumentPickerViewController, NSNumber>.weakToStrongObjects()
   /// How many files each oscillator has been given: only the last one counts.
   private var given = [0, 0]
   private static let desk = DispatchQueue(label: "synth.files", qos: .userInitiated)
@@ -59,16 +60,16 @@ enum SynthWaveFile {
   private func pick(for osc: Int) {
     guard let view = view, let from = sequence(first: view as UIResponder, next: { $0.next }).lazy.compactMap({ $0 as? UIViewController }).first,
           from.presentedViewController == nil else { return }
-    wanted = osc
     let window = UIDocumentPickerViewController(forOpeningContentTypes: SynthWaveFile.kinds, asCopy: true)
+    wanted.setObject(NSNumber(value: osc), forKey: window)
     window.delegate = self
     from.present(window, animated: true)
   }
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    guard let url = urls.first else { return }
+    guard let url = urls.first, let osc = wanted.object(forKey: controller)?.intValue else { return }
     // (it is a copy, which is ours to throw away; whatever lies anywhere else is the person's)
     let ours = url.resolvingSymlinksInPath().path.hasPrefix(FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path)
-    open(url, for: wanted, copy: ours)
+    open(url, for: osc, copy: ours)
   }
 
   func open(_ url: URL, for osc: Int, copy: Bool = false) {

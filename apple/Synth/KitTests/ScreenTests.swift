@@ -138,16 +138,18 @@ import SynthCore
   /// The window with the person's files, and a file out of it that becomes a wave.
   func testAFileBecomesAWave() throws {
     let (unit, view) = try open(CGSize(width: 1194, height: 834))
+    let there = { self.window.rootViewController?.presentedViewController ?? view.window?.rootViewController?.presentedViewController }
     view.scene.fetch?(0)
-    let files = try XCTUnwrap(window.rootViewController?.presentedViewController ?? view.window?.rootViewController?.presentedViewController)
-    XCTAssertTrue(files is UIDocumentPickerViewController)
-    files.dismiss(animated: false)
-    until(10, "the window with the files closes") { window.rootViewController?.presentedViewController == nil }
+    view.scene.fetch?(1)                             // (too soon: the first window is still on its way, and stays the only one)
+    until(10, "the window with the files opens") { there() != nil }
+    let files = try XCTUnwrap(there() as? UIDocumentPickerViewController)
 
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("Plucked \(UUID().uuidString.prefix(4)).wav"), name = url.deletingPathExtension().lastPathComponent
     try MadeWave.wav(MadeWave.note(220)).write(to: url)
-    view.files.open(url, for: 0, copy: true)
-    XCTAssertEqual(view.scene.listening[0], name)
+    view.files.documentPicker(files, didPickDocumentsAt: [url])
+    XCTAssertEqual(view.scene.listening, [0: name], "it is for the wave whose button was tapped")
+    files.dismiss(animated: false)
+    until(10, "the window with the files closes") { there() == nil }
     until(20, "it is a wave") { view.model.waves[0] != nil }
     XCTAssertEqual(unit.patch.waves[0]?.name, name)
     XCTAssertTrue(view.scene.words.contains("its note is A"), view.scene.words)
