@@ -178,7 +178,7 @@ The apps need a Mac with Xcode 27: ["Building it on a Mac"](apple/README.md#buil
 them (`.github/workflows/apple.yml`) on a push that changes something in the apps or the engine, and [docs/ci-and-builds.md](docs/ci-and-builds.md) says how far one gets on Linux.
 
 **Name your branch `claude/...`.** Only `main` and branches of that name get all the builds. On `ewl/...` the apps and the synth are tested but the
-FM-1 package is not built, and on a branch of any other name nothing runs unless you start it by hand under Actions.
+FM-1 package is not built, and on a branch of any other name neither the apps nor the synth nor the FM-1 package are built unless you start it by hand under Actions.
 
 **How a build reaches a phone.** A pull request is merged to `main`; `apple.yml` tests it; if something inside an app changed,
 `testflight.yml` signs both apps and sends them to Apple. The titles of the pull requests become the notes the owner reads in
