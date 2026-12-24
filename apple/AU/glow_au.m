@@ -5,6 +5,7 @@
  * system; glow_au_send and glow_au_received, on the screens' thread, hand a message to Core MIDI. */
 #import "glow_au.h"
 #include <mach/mach_time.h>
+#include <stdatomic.h>
 #include <string.h>
 
 static mach_timebase_info_data_t timebase;
@@ -18,6 +19,23 @@ uint64_t glow_au_ns(uint64_t host_time)
 {
   if (!host_time || !timebase.denom) return 0;
   return (uint64_t)(((__uint128_t)host_time * timebase.numer) / timebase.denom);
+}
+
+/* ---- how hard the engine works: the time a render took, as a part of the time its frames last -------------------- */
+static _Atomic float load_now, load_worst;
+static void load_took(uint64_t from, uint32_t frames, double rate)
+{
+  if (!timebase.denom || !frames || !(rate > 0)) return;
+  const float x = (float)((double)glow_au_ns(mach_absolute_time() - from) * 1e-9 * rate / frames);
+  const float n = atomic_load_explicit(&load_now, memory_order_relaxed);
+  atomic_store_explicit(&load_now, n + (x - n) * 0.02f, memory_order_relaxed);
+  if (x > atomic_load_explicit(&load_worst, memory_order_relaxed)) atomic_store_explicit(&load_worst, x, memory_order_relaxed);
+}
+float glow_au_load(float *worst)
+{
+  const float w = atomic_exchange_explicit(&load_worst, 0, memory_order_relaxed);
+  if (worst) *worst = w;
+  return atomic_load_explicit(&load_now, memory_order_relaxed);
 }
 
 /* ---- where a MIDI message goes: the host's own list for the next block, or a port's queue ---------------------- */
@@ -154,7 +172,9 @@ OSStatus glow_au_render(const glow_au *k, const AudioTimeStamp *ts, uint32_t fra
         sink_list(&s, &e->MIDIEventsList.eventList, 0);
       }
     }
+    const uint64_t began = mach_absolute_time();
     glow_render(g, l, r, (int32_t)frames, (ts->mFlags & kAudioTimeStampHostTimeValid) ? glow_au_ns(ts->mHostTime) : 0);
+    load_took(began, frames, glow_rate(g));
   }
   for (UInt32 b = 0; b < out->mNumberBuffers; b++) {
     if (!out->mBuffers[b].mData) out->mBuffers[b].mData = b == 0 ? l : r;

@@ -34,6 +34,14 @@ public final class GlowAudioUnit: AUAudioUnit {
     AUAudioUnit.registerSubclass(GlowAudioUnit.self, as: componentDescription, name: "Evan Lusky: AFTERGLOW", version: 1)
   }
 
+  /// How much of the audio thread's time the engine takes (1: all of it), evened out, and the worst block since this was
+  /// last asked.
+  public static func load() -> (now: Double, worst: Double) {
+    var worst: Float = 0
+    let now = glow_au_load(&worst)
+    return (Double(now), Double(worst))
+  }
+
   private static let handOver = NSLock()
   private static var waiting: GlowEngine?
   /// The engine the next unit made is to play, in place of a fresh one of its own: the app's, when iOS's audio has to

@@ -88,6 +88,7 @@ int glow_reopen(glow *g, const glow_config *cfg);
 void glow_close(glow *GLOW_NULLABLE g);   /* the audio thread has stopped calling glow_render before this */
 float glow_sample_rate(const glow *g);
 int glow_quantum(const glow *g);
+float glow_rate(const glow *g);          /* the rate it was opened at (any thread, while it is open) */
 
 /* ---- settings: the screens' thread ----------------------------------------------------------------------------
    glue.h's GS_*. The screens' copy has the value at once; the copy that plays gets it before its next 32 frames, in

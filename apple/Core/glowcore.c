@@ -307,6 +307,7 @@ void glow_close(glow *g)
 
 float glow_sample_rate(const glow *g) { return g->sr; }
 int glow_quantum(const glow *g) { return g->q; }
+float glow_rate(const glow *g) { return g->sr; }
 const glow_names *glow_names_of(const glow *g) { return &g->ui->names; }
 int glow_snap_len(const glow *g) { return g->snap_len; }
 

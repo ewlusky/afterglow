@@ -213,8 +213,8 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
    loading them empties the other places.** So the format has to learn the twelve places first; then GlowCore has to offer it to the apps, and
    `Song` in `apple/App/Song.swift` to keep it.
 4. **ATELIER Synth on TestFlight,** then the test in Logic before its first release.
-5. **TROPIC into the apps,** which look up what a preset asks for in every open zip (`glowneeds.txt`, [Sound packs](#sound-packs)): until then a
-   preset whose samples lie in another zip does not play.
+5. **TROPIC on a real iPad.** It plays Equator2 presets in both apps' slots; the load on a device is not known yet (ATELIER's own sounds page
+   shows it). A preset over a third of the slots' room does not play before point 8.
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
 7. **A listening check.** All closeness so far is measured; nobody has compared by ear.
 8. **Large sampled sounds from the disk** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)).
