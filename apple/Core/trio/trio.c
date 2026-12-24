@@ -19,6 +19,14 @@
  * ramps, LFOs, curves, maths), then oscillators, filters and the amp. So a slot fed by a module hears what the module
  * gave a block before, and a slot fed by the strike or the key this block's; a curve is a module. That replaces the
  * old reading that the pitch reaches what a block works out only when the next block ends (LAW_PITCH_LATE) */
+#ifndef LAW_PRESS_GLIDE          /* 1: a voice's pressure starts at 0 and glides to the finger's (cypher2-q12 statement 5) */
+#define LAW_PRESS_GLIDE 1
+#endif
+#ifndef LAW_CURVE_SLEW           /* 1: the curves' start and slew as cypher2-q12 statements 6 and 7 read them */
+#define LAW_CURVE_SLEW 1
+#endif
+#define LAW_CURVE_START 48       /* blocks from a key in which a curve follows its line at once (the reader: 44 by the
+                                    reading, 48 by the fit) */
 #ifndef LAW_ORDER
 #define LAW_ORDER 1
 #endif
@@ -236,7 +244,7 @@ typedef struct {
   double fmr[3]; float fmq[3][8]; int fmi;   /* LAW fm cut: each pushing oscillator's second cut, its last 8 outputs */
   int sine[3], pwr[3], pinkon[3], reset[3];
   float amp, damp, gl[2], gr[2], lvl[2], dry[2], wet[2], toB[2];      /* gl, gr: each path's Width share; lvl: Level and Pan, after the amp */
-  double dm; int played, dirt_amp;    /* analogue noise: m = (Level / 2)^3; whether this voice ever played since the load,
+  double dm, dmf; int played, dirt_amp;    /* analogue noise: m = (Level / 2)^3; whether this voice ever played since the load,
                                          and whether its amp lets the noise in this block (LAW dirt) */
   long dleft;                         /* steps a quiet voice still lets a small share of the noise in (-1: for good) */
   tr_filt filt[2]; int fon[2], route;  /* the two paths' filters, kept between notes */
@@ -244,6 +252,8 @@ typedef struct {
   /* what moves it */
   tr_env env[3]; tr_lfo lfo[2]; tr_ramp ramp[2]; tr_maths maths[4];
   float curve[8]; int curve_set;
+  float pg, cin[8], cy[8]; int cblk;  /* LAW press glide: the voice's pressure; LAW curve slew: each curve's input and
+                                         target when last worked out, blocks since the key */
   float rand[2], mrand[2], vmrand[2], alt[2], noise[2];
   tr_dice gdrift, grand, gnoise, gm, gvm; double dT, dg, dy;    /* LAW dice: the voice's five generators; Drift's timer, target, value */
   float sv[S_COUNT], slot[TR_SLOTS]; int slots_ok;        /* slots_ok: slot[] holds this note's last look */
@@ -266,7 +276,7 @@ struct trio {
   float *bus[4]; int cap;
   int ntodo; const char *todo[TR_TODO];
   band_seq_set page, pagev; band_seq seq; float lane[4];   /* the step page (band_seq.h), as its slots move it, and its four lanes at the block's end */
-  tr_dirt dirt; int dirt_on; double dl[TR_BLOCK * TR_OS], dr[TR_BLOCK * TR_OS];   /* analogue noise, L and R for the samples under way */
+  tr_dirt dirt; int dirt_on, dirt_run; double dl[TR_BLOCK * TR_OS], dr[TR_BLOCK * TR_OS];   /* analogue noise, L and R for the samples under way */
   rack *fx; int fxon;                               /* the six effects (../rack), at the voices' rate, before the way down */
 };
 
@@ -419,7 +429,13 @@ int trio_load(trio *t, const char *xml, size_t len) {
     /* LAW dirt: the noise's counter starts when the sound starts to run, and only voices that have played let it in */
     tr_dirt_load(&t->dirt); tr_dirt_set(&t->dirt, tr_clamp(t->nat0[P_AnalogNoiseBal], 0, 1), tr_clamp(t->nat0[P_AnalogNoiseTone], 0, 1), t->rate * TR_OS);
     t->dirt_on = t->nat0[P_AnalogNoise] > 0 || t->moved[P_AnalogNoise];
+    /* LAW jpt seed (cypher2-q13 statement 8): a voice's share of the noise is never let under LAW_DIRT_FLOOR, even at
+       Level 0 %, and what Jpt takes of it is what starts its ring in silence; the noise runs wherever Jpt may sound */
+    t->dirt_run = t->dirt_on || (LAW_JQ && (t->moved[P_Filt1Mode] || t->moved[P_Filt2Mode] ||
+                  (int)t->nat0[P_Filt1Mode] / FM_PER == FT_JPT || (int)t->nat0[P_Filt2Mode] / FM_PER == FT_JPT));
     for (int i = 0; i < TR_MAXV; i++) { t->v[i].played = 0; t->v[i].dm = 0; t->v[i].dirt_amp = 0; t->v[i].dleft = -1; }
+    /* LAW jpt ladder (q13 statement 7): a load sets each filter's kind, so Jpt's starts from nothing */
+    for (int i = 0; i < TR_MAXV; i++) t->v[i].filt[0].kind = t->v[i].filt[1].kind = -1;
     /* LAW ramp at rest (q11 statement 8): a ramp runs from the load with no key down, so before a voice's first note it
        stands at 1 (Ramp- 0, its Trans 0), and that is what the first block's slots hear (LAW order) */
     for (int i = 0; i < TR_MAXV; i++) {
@@ -499,15 +515,25 @@ static int sum_free(int p) {
   return 0;
 }
 /* every control a slot moves, from the slots as they stand (statements 2 and 3) */
+static int env_setting(int p) {
+  return (p >= P_Env1A && p < P_Env1A + 4) || (p >= P_Env2A && p < P_Env2A + 4) || (p >= P_AmpA && p < P_AmpA + 4);
+}
 static void slots_move(const trio *t, tr_voice *v) {
   const tr_patch *pt = &t->patch; double *V = v->val;
   if (pt->nmods) {
     static double d[P_COUNT];
-    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] = 0;
-    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] += v->slot[pt->mods[i].slot] * t->modd[i];
+    static float df[P_COUNT];
+    for (int i = 0; i < pt->nmods; i++) d[pt->mods[i].p] = 0, df[pt->mods[i].p] = 0;
+    for (int i = 0; i < pt->nmods; i++) {
+      d[pt->mods[i].p] += v->slot[pt->mods[i].slot] * t->modd[i];
+      df[pt->mods[i].p] += v->slot[pt->mods[i].slot] * (float)t->modd[i];
+    }
     for (int i = 0; i < pt->nmods; i++) {
       /* LAW past the end: the setting stands at its end before the slots add to it */
       int p = pt->mods[i].p; double x = tr_clamp(t->dom[p], t->lo[p], t->hi[p]) + d[p];
+      /* LAW env plan: an envelope's A, D, S and R are summed in single precision (cypher2-q12 statement 6), so a
+         source creeping by less than a step of a float leaves them where they are */
+      if (LAW_CURVE_SLEW && env_setting(p)) x = (float)tr_clamp(t->dom[p], t->lo[p], t->hi[p]) + df[p];
       V[p] = nat(t, p, LAW_SUM_FREE && sum_free(p) ? x : tr_clamp(x, t->lo[p], t->hi[p]));
     }
   }
@@ -574,7 +600,14 @@ static void voice_look(trio *t, tr_voice *v, double dt, int mods) {
   }
   /* the touches and the macros */
   sv[S_PERF1] = t->macro[0]; sv[S_PERF2] = t->macro[1]; sv[S_PERF3] = t->macro[2]; sv[S_PERFX] = t->macro[3]; sv[S_PERFY] = t->macro[4];
-  sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PRESS] = t->ch[ch].press; sv[S_PLBEND] = t->ch[ch].bend;
+  /* LAW press glide (cypher2-q12 statement 5, the Dimension Art clavs whose ends hang on where the key fell in the
+     host's buffer): a note's pressure starts at 0 and goes, in each block however short, 1 - e^(-2 pi 20 Hz 64 / rate)
+     of the rest of the way to the finger's (0.1668 at 44.1 kHz) */
+  if (LAW_PRESS_GLIDE) {
+    if (dt > 0) v->pg += (float)(1 - exp(-2 * TR_PI * 20 * 64 / t->rate)) * (t->ch[ch].press - v->pg);
+    sv[S_PRESS] = v->pg;
+  } else sv[S_PRESS] = t->ch[ch].press;
+  sv[S_ONVEL] = v->vel; sv[S_OFFVEL] = v->lift; sv[S_PLBEND] = t->ch[ch].bend;
   sv[S_PLSLIDEABS] = t->ch[ch].slide; sv[S_PLSLIDEABSON] = v->slide_on;
   /* LAW slide sides (lab: source "PlSlide plus", curve "Slide low", "Slide ends"): a finger's slide is how far it has
      moved from where it came down, a 64th of the controller's way a step, and keeps its side: from the middle down to
@@ -657,10 +690,20 @@ static void voice_look(trio *t, tr_voice *v, double dt, int mods) {
     }
     else y = bi ? 2 * tr_spline(cv, x) - 1 : tr_spline(cv, x);
     y *= N[t->cgain[c]];
-    if (!v->curve_set || sl < 0.0005) v->curve[c] = (float)y; else v->curve[c] += (float)((y - v->curve[c]) * (1 - exp(-dt / sl)));
+    if (LAW_CURVE_SLEW) {
+      /* LAW curve slew (cypher2-q12 statements 6 and 7): for its first 48 blocks from a key a curve follows its line at
+         once; then in each block it goes (block time) / Slew of what is left, all in single precision. Its line is read
+         again only when its input has moved by a millionth or more, and within a millionth of where it goes it stays.
+         So behind a slow Slew it creeps on for a second or two after the finger has settled, in steps that cannot be
+         heard but move the amp's S (LAW env plan) */
+      if (!v->curve_set || fabsf((float)x - v->cin[c]) >= 1e-6f) { v->cin[c] = (float)x; v->cy[c] = (float)y; }
+      if (!v->curve_set || v->cblk < LAW_CURVE_START || sl < 0.0005) v->curve[c] = v->cy[c];
+      else { float r = v->cy[c] - v->curve[c]; if (fabsf(r) >= 1e-6f) v->curve[c] += r * (float)(dt < sl ? dt / sl : 1); }
+    }
+    else if (!v->curve_set || sl < 0.0005) v->curve[c] = (float)y; else v->curve[c] += (float)((y - v->curve[c]) * (1 - exp(-dt / sl)));
     sv[S_STRIKEC + c] = v->curve[c];
   }
-  v->curve_set = 1;
+  v->curve_set = 1; if (dt > 0) v->cblk++;
   /* Maths: inputs AuxModSource 0..7, each times its scale */
   for (int m = 0; m < 4; m++) {
     int P0 = P_Maths1Mode + 3 * m, mode = (int)N[P0];
@@ -737,7 +780,8 @@ static void voice_set(trio *t, tr_voice *v, int n, int jump) {
     v->lvl[0] = l; v->lvl[1] = r;
     if (jump) { v->amp = amp; v->damp = 0; } else v->damp = (amp - v->amp) / n;
     /* LAW dirt (statement 4): each voice's share of the noise, once a block */
-    { double lv = tr_clamp(V[P_AnalogNoise], 0, 1) / 2; v->dm = t->dirt_on ? lv * lv * lv : 0; }
+    { double lv = tr_clamp(V[P_AnalogNoise], 0, 1) / 2; v->dm = t->dirt_on ? lv * lv * lv : 0;
+      v->dmf = lv * lv * lv > LAW_DIRT_FLOOR ? lv * lv * lv : LAW_DIRT_FLOOR; }
     for (int p = 0; p < 2; p++) {
       /* LAW cutoff (statement 24, measured on `filter/KIND L4 cutoff N`): 261.63 Hz times the filter's Scale, raised by
        * Key % of (key - 60) semitones, the bend on channel 1 counted in the key; with Link on also by VCF 1+2 and the
@@ -802,7 +846,7 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n, int heard) {
   const double m = v->dm, dhz = LAW_DIRT_HZ / (t->rate * TR_OS);
   const int nA = v->dirt_amp && !(v->toB[0] >= 1 && v->toB[1] >= 1), nB = v->dirt_amp && !nA;
   for (int s = 0; s < n; s++) {
-    int i = v->i++; double i1, i2, i3, sf, mL = m * t->dl[s], mR = m * t->dr[s]; float r[3], h[3], b[3], o[3], x[2], y, pre[2], post[2];
+    int i = v->i++; double i1, i2, i3, sf, mL = m * t->dl[s], mR = m * t->dr[s], fL = v->dmf * t->dl[s], fR = v->dmf * t->dr[s]; float r[3], h[3], b[3], o[3], x[2], y, pre[2], post[2];
     v->amp += v->damp;
     for (int k = 0; k < 3; k++) v->inc[k] += v->dinc[k];
 #if LAW_LEVEL_LINE
@@ -874,6 +918,7 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n, int heard) {
       /* LAW paths (statements 21 and 29): each path (its shaper and filter, path_run), side by side (1+2), the second
        * turned over (1-2), or one into the other (1>2, 2>1). The tap "pre" is what enters a path, "post" what leaves it (what the taps carry in one-into-the-other is a guess) */
       int R = v->route;
+      v->filt[0].nl = v->filt[1].nl = fL; v->filt[0].nr = v->filt[1].nr = fR;   /* LAW jpt ladder, LAW jpt seed */
       if (R == 3) {
         post[1] = path_run(v, 1, x[1], b[2]); pre[1] = x[1];
         pre[0] = x[0] + post[1]; post[0] = path_run(v, 0, pre[0], b[2]);
@@ -923,7 +968,7 @@ static void group_start(trio *t, int g, int key, int ch, float vel, int first_ke
     v->velfrom = was ? v->vel : t->lastvel; v->veltarget = vel;
     if (N[P_VelGlide] < LAW_GLIDE_LEAST || v->velfrom == vel) { v->vel = vel; v->velq = 0; } else { v->vel = v->velfrom; v->velq = 1; }
     v->active = 1; v->played = 1; v->dleft = -1; v->held = 1; v->key = key; v->ch = ch; v->uni = u; v->group = g; v->lift = 0; v->born = ++t->clock; v->first = 1;
-    v->slide_on = t->ch[ch & 15].slide; v->curve_set = 0;
+    v->slide_on = t->ch[ch & 15].slide; v->curve_set = 0; v->pg = 0; v->cblk = 0;
     v->B = 1; v->stopped = 0; v->rung = 0; v->dirtwait = 0;   /* LAW busy */
 #if LAW_CUT_REST
     /* LAW cuts at rest (six notes 8 s apart of three Dimension Art leads and clavs, each as loud as the same note alone
@@ -1227,7 +1272,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
   if (n > room) n = room;
   n2 = n * TR_OS;
   for (int b = 0; b < 4; b++) memset(t->bus[b], 0, sizeof(float) * (size_t)n2);
-  if (t->dirt_on) for (int s = 0; s < n2; s++) tr_dirt_step(&t->dirt, &t->dl[s], &t->dr[s]);
+  if (t->dirt_run) for (int s = 0; s < n2; s++) tr_dirt_step(&t->dirt, &t->dl[s], &t->dr[s]);
   {
     int any = 0;
     for (int i = 0; i < TR_MAXV; i++) {

@@ -16,8 +16,9 @@
  *   24 (Tone - 0.5) dB: Tone is a tilt, flat at 50 %.
  * The 60 Hz switch does nothing (statement 12). A voice takes m = (Level / 2)^3 of them, worked out once a block: into
  * its oscillators' pitch, their output and its amp (trio.c, voice_sound). At the 10 % most presets have that is 112 dB
- * under a full oscillator; at 100 % 52 dB. What the reader found going into the filters (statement 10, read only) is
- * 70 dB and more under the wave there at the most any preset sets (80.6 %), and is left out. */
+ * under a full oscillator; at 100 % 52 dB. It goes into the Jpt filter too (statement 10; cypher2-q13 statement 8,
+ * trio_filter.h LAW jpt ladder), where, never let under LAW_DIRT_FLOOR, it is what starts a ring in silence; the
+ * other filters take none (70 dB and more under the wave there at the most any preset sets, 80.6 %). */
 #ifndef TRIO_DIRT_H
 #define TRIO_DIRT_H
 #include "trio_move.h"
@@ -26,6 +27,7 @@
 #define LAW_DIRT_SEED 4277009102u
 #define LAW_DIRT_HZ 3528.0              /* the oscillators' pitch moves by this times m L, in hertz (0.04 a step) */
 #define LAW_DIRT_KEEP 0.001             /* a quiet voice with a share m under this (Level 20 %) lets the noise in ... */
+#define LAW_DIRT_FLOOR 1e-14           /* the least share m a voice takes, at Level 0 % too (cypher2-q13 statement 8) */
 #define LAW_DIRT_TAIL 0.0506            /* ... for this long after it went quiet (s, fitted on one take); with more, for good */
 
 typedef struct {
