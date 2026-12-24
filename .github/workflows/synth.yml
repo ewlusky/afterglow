@@ -29,7 +29,7 @@ concurrency:
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Tools (clang with its sanitizers, the arm64 C library, qemu)

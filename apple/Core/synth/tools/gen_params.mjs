@@ -2,7 +2,7 @@
 //   node apple/Core/synth/tools/gen_params.mjs          writes the three files below
 //   node apple/Core/synth/tools/gen_params.mjs --check  fails when they are not what the JSON makes (CI)
 //   include/synth_params.h  the numbers: SYNTH_MASTER_VOLUME ..., for C and Swift
-//   synth_table.inc         the table: every parameter's key, name, range, start and choices
+//   synth_params.inc        the table: every parameter's key, name, range, start and choices
 //   synth_params.ids        the memory: every number ever given out. A host's project and a person's patch name a
 //                           parameter by its number or its key for years, so this refuses a number used again, a key
 //                           moved to another number, a range made smaller, another unit, another start (a patch from
@@ -151,7 +151,7 @@ enum { SYNTH_TO_NONE = 0, ${targets.map(x => `SYNTH_TO_${upper(x.key)}`).join(',
 #endif
 `
 
-let inc = `/* synth_table.inc - the table of parameters. MADE from synth_params.json by tools/gen_params.mjs: not written by hand.
+let inc = `/* synth_params.inc - the table of parameters. MADE from synth_params.json by tools/gen_params.mjs: not written by hand.
  * ${LICENCE} */
 /* the place of each in the table, which is in the order of the numbers */
 enum {
@@ -184,7 +184,7 @@ const mem = '# Every parameter number ever given out: number, key, kind, range a
   sources.map(x => `from\t${x.key}\n`).join('') + targets.map(x => targetLine(x) + '\n').join('')
 
 let stale = 0
-for (const [name, content] of [['include/synth_params.h', h], ['synth_table.inc', inc], ['synth_params.ids', mem]]) {
+for (const [name, content] of [['include/synth_params.h', h], ['synth_params.inc', inc], ['synth_params.ids', mem]]) {
   const file = join(here, name)
   if (existsSync(file) && readFileSync(file, 'utf8') === content) continue
   if (check) { console.error(`${name} is not what synth_params.json makes: run node apple/Core/synth/tools/gen_params.mjs`); stale++ }

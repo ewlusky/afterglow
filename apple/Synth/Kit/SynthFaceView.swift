@@ -18,6 +18,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   private var field: UITextField?
   private var asked: (card: FaceCard?, sheet: FaceSheet?, mover: String?) = (nil, nil, nil)
   private var watching: [NSObjectProtocol] = []
+  private(set) lazy var files = FaceFiles(self)
 
   init(model: SynthModel, find: (() -> Void)? = nil) {
     SynthLetters.open()
@@ -41,6 +42,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     model.plugged = { [weak self] in self?.scene.instruments = self?.model.instruments ?? [] }
     model.come = { [weak self] in self?.scene.load(named: $0) }
     scene.find = find
+    _ = files                                        // (it says what the scene is to do for a file, and takes what is dropped)
     scene.tick(CACurrentMediaTime())
     model.plugged()
     watch(UIAccessibility.reduceMotionStatusDidChangeNotification) { $0.scene.calm = UIAccessibility.isReduceMotionEnabled }

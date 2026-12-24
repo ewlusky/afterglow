@@ -13,6 +13,8 @@ public final class SynthShelf {
   public static let ending = "synthpatch"
   /// Told on the main thread, by the shelf: its sounds are not the ones that they were.
   static let turned = Notification.Name("SynthShelf.turned")
+  /// No sound is larger: with two waves of its own it has some 3 MB.
+  static let most = 8 << 20
   /// The longest name there is room for.
   static let longest = 40
 
@@ -117,7 +119,7 @@ public final class SynthShelf {
     let lent = file.startAccessingSecurityScopedResource()   // (it may lie in another app's folder)
     defer { if lent { file.stopAccessingSecurityScopedResource() } }
     #endif
-    guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 20,
+    guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < SynthShelf.most,
           let data = try? Data(contentsOf: file), var patch = try? SynthPatch(data: data) else { return nil }
     look()
     if SynthShelf.one(file.deletingLastPathComponent(), folder), let here = lock.withLock({ files[file.lastPathComponent]?.patch }) { return here }

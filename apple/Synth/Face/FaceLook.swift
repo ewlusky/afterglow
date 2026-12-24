@@ -9,6 +9,7 @@ struct FaceLook {
   struct Take {
     var values: [Float]
     var routes: [SynthRoute?]
+    var waves: [SynthWave?]
     var hand: synth_hand
   }
 
@@ -17,8 +18,8 @@ struct FaceLook {
 
   static func hand(_ key: Int) -> synth_hand { synth_hand(key: Int32(key), strike: 0.7, press: 0, slide: 0.5, lift: 0.5, wheel: 0, bend: 0) }
 
-  init(_ values: [Float], _ routes: [SynthRoute?], key: Int, mover: FaceMover? = nil) {
-    plain = Take(values: values, routes: routes, hand: FaceLook.hand(key))
+  init(_ values: [Float], _ routes: [SynthRoute?], _ waves: [SynthWave?], key: Int, mover: FaceMover? = nil) {
+    plain = Take(values: values, routes: routes, waves: waves, hand: FaceLook.hand(key))
     guard let m = mover else { return }
     var full = plain
     switch m.key {
@@ -50,7 +51,10 @@ struct FaceLook {
 
   private static func play(_ t: Take) -> [Float]? {
     var db = [Float](repeating: 0, count: SoundPicture.count), hand = t.hand
-    return synth_picture(t.values, t.routes.map { $0?.raw ?? synth_route() }, &hand, &db) == 1 ? db : nil
+    let own = t.waves.map { $0?.table() }
+    return withExtendedLifetime(own) {
+      synth_picture(t.values, t.routes.map { $0?.raw ?? synth_route() }, own[0]?.raw, own[1]?.raw, &hand, &db) == 1 ? db : nil
+    }
   }
   private static func ink(_ db: [Float], against: [Float]) -> [Float] {
     var out = [Float](repeating: 0, count: SoundPicture.count)
@@ -59,11 +63,11 @@ struct FaceLook {
   }
 
   /// Our own sounds, and what they have in common. Worked out once, when first asked for: half a second.
-  static let ours: [[Float]] = FaceSound.all.map { FaceLook($0.patch.values, $0.patch.routes, key: $0.key).made()?.plain ?? [Float](repeating: 0, count: SoundPicture.count) }
+  static let ours: [[Float]] = FaceSound.all.map { FaceLook($0.patch.values, $0.patch.routes, $0.patch.waves, key: $0.key).made()?.plain ?? [Float](repeating: 0, count: SoundPicture.count) }
   static let common = SoundPicture.mean(of: ours.compactMap { SoundPicture($0) })
   /// As small as it stands in the list of sounds.
   static func small(_ s: FaceSound) -> [SoundPicture.Dot] {
-    let made = zip(FaceSound.all, ours).first { $0.0.patch == s.patch }?.1 ?? FaceLook(s.patch.values, s.patch.routes, key: s.key).made()?.plain
+    let made = zip(FaceSound.all, ours).first { $0.0.patch == s.patch }?.1 ?? FaceLook(s.patch.values, s.patch.routes, s.patch.waves, key: s.key).made()?.plain
     return made.map { dots($0, rings: 9) } ?? []
   }
 

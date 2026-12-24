@@ -97,6 +97,7 @@ extension FaceScene {
     case .picture(let p):
       let (x, y) = art.grips(p, at: box.w / 4, w: box.w, h: box.h)
       if p == .amp || p == .env2 { cannot(nil) } else { cannot(x?.target ?? y?.target) }
+      if let o = over, !p.small, FacePicture(rawValue: "osc\(o + 1)") == p { pen.fill(corner: 12, k.button) }
       art.draw(p, &pen)
     case .fader(let i, let own):
       let p = FaceTable.params[i], to = own ? nil : FaceTable.target[i], d = art.depth(to)
@@ -131,6 +132,7 @@ extension FaceScene {
       if room { pen.write(name, 14, .semibold, Ink.cream, in: FaceBox(box.midX - (wide + 30) / 2 + 30, box.y, wide + 2, box.h)) }
       pen.place(room ? FaceBox(box.midX - (wide + 30) / 2 - 2, box.y, 28, box.h) : own, clip: pen.clip)
       FaceArt.draw(name, k.high, &pen)
+    case .file(let o): file(o, k, &pen, pressed: pressed(t.item))
     case .step(_, let up):
       cannot(nil)
       if pressed(t.item) { pen.fill(corner: 12, k.button) }
@@ -201,6 +203,34 @@ extension FaceScene {
     case "delay": return [edit.choice("delay.note") == "Free" ? t("time") : t("note")]
     default: return ["\(t("size")), \(t("decay"))", t("decay")]
     }
+  }
+
+  /// The name of a wave of the person's own; or, as large as there is room, that it waits for one.
+  private func file(_ o: Int, _ k: Ink, _ pen: inout FacePen, pressed: Bool) {
+    let box = pen.box, held = over == o, sign = held ? Ink.onLight : k.high, word = held ? Ink.onLight : Ink.cream
+    pen.fill(corner: 12, held ? Ink.cream : pressed ? k.button.mix(.white, 0.12) : k.button)
+    if let w = edit.waves[o], listening[o] == nil {
+      let size = 14.0, room = box.w - 44
+      pen.write(FaceFont.cut(w.name, size, .semibold, in: room), size, .semibold, word, in: FaceBox(box.x + 12, box.y, room + 2, box.h))
+      pen.write("folder", 13, .semibold, sign, .middle, in: FaceBox(box.right - 32, box.y, 24, box.h), symbol: true)
+      return
+    }
+    let title = listening[o] != nil ? "Listening" : held ? "Let go here" : "Pick a sound", wide = box.w - 12
+    let small = "A wavetable, or one long note", lines = FaceFont.wrapped(small, 13, .medium, in: wide).count, below = Double(lines) * FaceFont.line(13)
+    let above = box.h >= 26 + 22 + 4 + below + 12, said = box.h >= 22 + 4 + below + 12 && listening[o] == nil
+    guard above || said else {                        // (one line, with its sign before it)
+      let w = FaceFont.width(title, 14, .semibold), x = box.midX - (w + 24) / 2
+      pen.write("folder", 14, .semibold, sign, .middle, in: FaceBox(x, box.y, 18, box.h), symbol: true)
+      pen.write(title, 14, .semibold, word, in: FaceBox(x + 24, box.y, w + 2, box.h))
+      return
+    }
+    var y = box.midY - ((above ? 26 : 0) + 22 + (said ? 4 + below : 0)) / 2
+    if above {
+      pen.write("folder", 18, .semibold, sign, .middle, in: FaceBox(box.x, y, box.w, 24), symbol: true)
+      y += 26
+    }
+    pen.write(title, 15, .semibold, word, .middle, in: FaceBox(box.x + 6, y, wide, 22))
+    if said { pen.write(small, 13, .medium, held ? Ink.onLight : k.say, .middle, in: FaceBox(box.x + 6, y + 26, wide, below), lines: lines) }
   }
 
   /// A tile of the row of effects: lit when it is heard, white when the mover that is chosen moves something in it, light

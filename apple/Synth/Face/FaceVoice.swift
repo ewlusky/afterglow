@@ -60,6 +60,8 @@ extension FaceScene {
                     hint: "Shows it. Up and down moves it along the row", turns: true, on: e == effect)
     case .pick(let i, let c): return Spoken(name: "\(FaceWords.full(i)): \(FaceTable.params[i].choices[c])", on: Int(edit.values[i]) == c)
     case .wave(let i): return Spoken(name: FaceWords.full(i), value: edit.text(i), hint: FaceWords.help(i, choice: Int(edit.values[i])), turns: true)
+    case .file(let o):
+      return Spoken(name: "\(FaceTable.groups("osc\(o + 1)")[0].group), a wave of your own", value: listening[o] != nil ? "listening" : edit.waves[o]?.name ?? "none yet", hint: "Picks a wavetable, or a sound with one long note")
     case .step(let i, let up): return Spoken(name: "\(FaceWords.full(i)): the \(up ? "next" : "one before")")
     case .opens(let i): return Spoken(name: FaceWords.full(i), value: edit.text(i), hint: FaceWords.help(i))
     case .route(let place):

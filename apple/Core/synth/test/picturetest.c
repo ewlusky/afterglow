@@ -126,28 +126,28 @@ int main(void)
   waves();
   effects();
   fresh();
-  check(synth_picture(V, R, &H, A), "it is measured", 1);
+  check(synth_picture(V, R, 0, 0, &H, A), "it is measured", 1);
   check(loudest(A, 0, mid) == band_of(440) && loudest(A, 1, mid) == band_of(440), "a sine of 440 Hz stands in its band, in both ears", loudest(A, 0, mid));
   const float side = at(A, 0, band_of(440), mid) - at(A, 0, band_of(440) + 4, mid);
   check(side > 60, "and in no other: dB to the fourth band above", side);
   check(at(A, 0, band_of(440), mid) - at(A, 0, band_of(440), end) > 60, "let go, it is gone: dB", at(A, 0, band_of(440), mid) - at(A, 0, band_of(440), end));
   check(at(A, 0, band_of(440), 0) - at(A, 0, band_of(440), mid) > -8, "it is there from the first moment: dB to later", at(A, 0, band_of(440), 0) - at(A, 0, band_of(440), mid));
-  synth_picture(V, R, &H, B);
+  synth_picture(V, R, 0, 0, &H, B);
   check(!memcmp(A, B, sizeof A), "measured again it is the same", 1);
 
   H.key = 45;
-  synth_picture(V, R, &H, B);
+  synth_picture(V, R, 0, 0, &H, B);
   check(loudest(B, 0, mid) == band_of(110), "two octaves lower, two octaves lower", loudest(B, 0, mid));
   H.key = 69;
 
   set("amp.attack", 1);
-  synth_picture(V, R, &H, B);
+  synth_picture(V, R, 0, 0, &H, B);
   const float early = at(B, 0, band_of(440), moment(1.0)) - at(B, 0, band_of(440), moment(0.05));
   check(early > 12, "a slow attack swells: dB from 0.05 s to 1 s", early);
 
   fresh();
   set("master.balance", -100);
-  synth_picture(V, R, &H, B);
+  synth_picture(V, R, 0, 0, &H, B);
   const float ears = at(B, 0, band_of(440), mid) - at(B, 1, band_of(440), mid);
   check(ears > 40, "all the way to the left it is on the left: dB", ears);
 
@@ -157,7 +157,7 @@ int main(void)
   for (int i = 0; i < SYNTH_PICTURE_SIZE; i++) { most = fmax(most, C[i]); least = fmin(least, C[i]); }
   check(most <= 1 && most > 0.8 && least >= 0, "ink lies between 0 and 1 and reaches up", most);
   for (int i = 0; i < SYNTH_PARAMS; i++) if (strstr(synth_param_at(i)->key, ".level")) V[i] = -60;
-  synth_picture(V, R, &H, B);
+  synth_picture(V, R, 0, 0, &H, B);
   synth_picture_ink(B, B, C);
   most = 0;
   for (int i = 0; i < SYNTH_PICTURE_SIZE; i++) most = fmax(most, C[i]);
@@ -170,9 +170,9 @@ int main(void)
   set("filter1.cutoff", 500);
   H.key = 48;
   R[0] = (synth_route){ synth_source_find("press"), 0, synth_target_find("filter1.cutoff"), 1, 1, 3 };
-  synth_picture(V, R, &H, A);
+  synth_picture(V, R, 0, 0, &H, A);
   H.press = 1;
-  synth_picture(V, R, &H, B);
+  synth_picture(V, R, 0, 0, &H, B);
   synth_picture_ink(A, A, C);
   const double calm = ink_from(C, band_of(1200)), low = at(B, 0, band_of(130), mid) - at(A, 0, band_of(130), mid);
   synth_picture_ink(B, A, C);

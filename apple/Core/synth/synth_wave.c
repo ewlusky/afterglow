@@ -89,6 +89,9 @@ static int sung(double *a, int j, int row)
   return most;
 }
 
+/* what a person's own wave is until there is one: a sine */
+static int plain(double *a) { a[1] = 1; return 1; }
+
 /* all as loud as a saw, whose power is a third */
 static void as_loud(double *a, int most)
 {
@@ -129,7 +132,7 @@ typedef struct { double a[(MOST + 1) * FORMS]; float b[(MOST + 1) * FORMS], sine
 /* -> how many samples it takes altogether; made only if there is room for them */
 static size_t make(wave_set *s, desk *d, float *out)
 {
-  static const struct { int forms, most; } HAS[WAVE_KINDS] = { { FOLDS, 32 }, { BELLS, 128 }, { (STOPS - 1) * PULLS + 1, 16 }, { SUNG + 1, 0 } };
+  static const struct { int forms, most; } HAS[WAVE_KINDS] = { { FOLDS, 32 }, { BELLS, 128 }, { (STOPS - 1) * PULLS + 1, 16 }, { SUNG + 1, 0 }, { 2, 1 } };
   size_t all = 0;
   for (int i = 0; i < WAVE_KINDS; i++) {
     const int shape = WAVE_FIRST + i, forms = HAS[i].forms, stepped = HAS[i].most > 0;
@@ -140,7 +143,7 @@ static size_t make(wave_set *s, desk *d, float *out)
       if (out) {
         for (int j = 0; j < forms; j++) {
           double a[MOST + 1] = { 0 };
-          const int has = shape == SYNTH_OSC1_SHAPE_FOLD ? folded(a, j) : shape == SYNTH_OSC1_SHAPE_GLASS ? glass(a, j) : shape == SYNTH_OSC1_SHAPE_ORGAN ? organ(a, j) : sung(a, j, r);
+          const int has = shape == SYNTH_OSC1_SHAPE_FOLD ? folded(a, j) : shape == SYNTH_OSC1_SHAPE_GLASS ? glass(a, j) : shape == SYNTH_OSC1_SHAPE_ORGAN ? organ(a, j) : shape == SYNTH_OSC1_SHAPE_VOICE ? sung(a, j, r) : plain(a);
           as_loud(a, has);
           for (int k = 1; k <= most; k++) d->a[k * forms + j] = a[k];
         }

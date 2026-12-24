@@ -12,6 +12,10 @@
 // from 0 to 1, 2 for one read from -1 to 1; "by" and "by_sides" name a second source that the first is multiplied with. A
 // route that names something this version does not know is passed over as a whole: half of it would be another sound.
 //
+// "waves" has what an oscillator plays as "Own", whole, so that a sound needs no other file: { "osc1": { "name": "Cello",
+// "forms": 64, "size": 1024, "samples": "..." } }, the samples form after form, whole numbers of 16 bits, the low byte
+// first, in base64. One that is spoiled is passed over, and "Own" is a sine then.
+//
 // A sound that a person has kept may say two things more: "tempo", in beats a minute, for where no host has one, and "like",
 // the sound of ours it was made from, whose colour and whose phrase it goes on having.
 
@@ -33,15 +37,18 @@ public struct SynthPatch: Equatable {
   public var values: [Float]
   /// In their places, `SynthRoute.places` of them; nil where there is none. The order does not matter to the sound.
   public var routes: [SynthRoute?]
+  /// What each of the two oscillators has as its own wave.
+  public var waves: [SynthWave?]
   public var tempo: Double?
   public var like: String?
 
   /// The sound a new synth has.
   public init(name: String = "Init", values: [Float] = SynthParam.all.map { $0.start },
-              routes: [SynthRoute?] = SynthRoute.none) {
+              routes: [SynthRoute?] = SynthRoute.none, waves: [SynthWave?] = [nil, nil]) {
     self.name = name
     self.values = values
     self.routes = routes
+    self.waves = waves
   }
 
   public init(data: Data) throws {
@@ -57,6 +64,7 @@ public struct SynthPatch: Equatable {
     }
     if case .number(let t)? = file.tempo, t >= 10, t <= 1000 { tempo = Double(t) }
     if case .choice(let l)? = file.like { like = l }
+    waves = [file.waves?.osc1?.wave, file.waves?.osc2?.wave]
     routes = SynthRoute.none
     for r in file.routes?.list ?? [] {
       guard let from = r.from.flatMap(SynthSource.named), let to = r.to.flatMap(SynthTarget.named), let depth = r.depth,
@@ -77,7 +85,7 @@ public struct SynthPatch: Equatable {
     coder.outputFormatting = [.prettyPrinted, .sortedKeys]
     // (numbers and names: there is nothing in it that could not be written)
     return try! coder.encode(File(format: SynthPatch.format, version: SynthPatch.version, name: name, params: params,
-                                  routes: ways.isEmpty ? nil : Routes(list: ways), tempo: tempo.map { .number(Float($0)) }, like: like.map { .choice($0) }))
+                                  routes: ways.isEmpty ? nil : Routes(list: ways), waves: waves.contains { $0 != nil } ? Waves(waves) : nil, tempo: tempo.map { .number(Float($0)) }, like: like.map { .choice($0) }))
   }
 
   private struct File: Codable {
@@ -86,6 +94,7 @@ public struct SynthPatch: Equatable {
     let name: String
     let params: [String: Value]
     let routes: Routes?                              // (not written where there are none, nor in files from before them)
+    let waves: Waves?
     let tempo, like: Value?
   }
 
@@ -97,6 +106,26 @@ public struct SynthPatch: Equatable {
     func encode(to encoder: Encoder) throws {
       var box = encoder.singleValueContainer()
       try box.encode(list)
+    }
+  }
+
+  /// The same here: a wave that is spoiled costs nothing but itself.
+  private struct Waves: Codable {
+    enum CodingKeys: String, CodingKey { case osc1, osc2 }
+    struct Wave: Codable {
+      let name: String
+      let forms, size: Int
+      let samples: Data
+      init(_ w: SynthWave) { (name, forms, size, samples) = (w.name, w.forms, w.size, w.samples) }
+      var wave: SynthWave? { SynthWave(name: SynthWave.fit(name), forms: forms, size: size, samples: samples) }
+    }
+    var osc1, osc2: Wave?
+
+    init(_ all: [SynthWave?]) { (osc1, osc2) = (all[0].map(Wave.init), all[1].map(Wave.init)) }
+    init(from decoder: Decoder) throws {
+      guard let box = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+      osc1 = try? box.decode(Wave.self, forKey: .osc1)
+      osc2 = try? box.decode(Wave.self, forKey: .osc2)
     }
   }
 

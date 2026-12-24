@@ -146,7 +146,7 @@ public final class SynthAudioUnit: AUAudioUnit {
 
   /// The patch it plays. Set, the sound changes all at once, and the host and the screens hear of every parameter.
   public var patch: SynthPatch {
-    get { SynthPatch(name: patchName, values: engine.values, routes: engine.routes) }
+    get { SynthPatch(name: patchName, values: engine.values, routes: engine.routes, waves: engine.waves) }
     set {
       willChangeValue(forKey: "currentPreset")       // (a host shows which one it is)
       patchName = newValue.name
@@ -168,6 +168,13 @@ public final class SynthAudioUnit: AUAudioUnit {
   public func set(_ route: SynthRoute?, at place: Int) {
     willChangeValue(forKey: "allParameterValues")
     engine.set(route, at: place)
+    didChangeValue(forKey: "allParameterValues")
+  }
+
+  /// The same for a wave of the person's own.
+  public func set(_ wave: SynthWave?, of osc: Int) {
+    willChangeValue(forKey: "allParameterValues")
+    engine.set(wave, of: osc)
     didChangeValue(forKey: "allParameterValues")
   }
 

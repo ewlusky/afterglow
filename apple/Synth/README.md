@@ -102,6 +102,38 @@ measure:
 | a voice's overtones at 44.1, 48 and 96 kHz against each other | 0.1 dB | 0.02 |
 | what sixteen notes of two such waves take, against two saws | 3 times | 1.8 |
 
+## A wave of one's own
+
+The tenth shape, "Own", is whatever a person gives it, one wave for each oscillator, and Morph goes through its forms
+(`synth_table.c`, `include/synth_table.h`):
+
+- **A wavetable**: `.wav` with the mark of Serum's kind, Hive's or Surge's that says how long a form is, or with none, and then
+  it is found out from how the forms close; `.wt` as Surge and Bitwig write it. Up to 256 forms of up to 2,048 samples; of more
+  forms, some, equally far from each other.
+- **One turn of a wave**, however long.
+- **A recording of one note**, sung, plucked or bowed, in any kind of file that iOS opens (`Kit/SynthFiles.swift`). Its pitch is
+  followed all the way (`synth_follow.c`, after YIN and pYIN), and up to 64 of its forms are taken from it, each as loud as
+  the others: that a string dies away is for the envelope to say. A slide or a vibrato in the recording does no harm. Chords,
+  drums and noise have no one note, and the synth says so.
+
+What is kept is small, 16 bits a sample and 1 MB at most, and stands inside the sound itself (`waves` in a `.synthpatch`), so
+that a host's project, a sound that is sent to somebody and an undo are whole without the file. What is played is made
+from that again, to the last bit: each form once for every octave of notes, with no overtone that would fold. Another wave under a held note
+fades over in 5 ms, and the synth gives the old one back when no note sounds from it any more. `test/tabletest.c` makes its
+own files and its own recordings; no one's samples are in it, and its marks were set first:
+
+| | mark | measured |
+|---|---|---|
+| false tones to 5 / 10 / 16 / 20 kHz, with every overtone up to the top | -100 / -95 / -90 / -80 dB | -140 / -120 / -121 / -115 |
+| every overtone up to 20 kHz against the file's | 0.1 dB | 0.042 |
+| the note of 200 random sounds: the right octave; within 5 cents | 194; 180 | 200; 198 |
+| overtones of a voice, ah to ee with vibrato, against how it was made | 1 dB | 0.13 |
+| of 102 wavetables that do not say how long their forms are, understood | 97 | 101 |
+| 6,000 spoiled files | each has an answer | each has one |
+| the biggest step when a wave is changed under a held note, against the two waves' own | 1.5 times | 1.0 |
+| sixteen notes of the largest one, against Fold | 1.3 times | 1.14 |
+| to make the largest one from what is kept | 0.5 s | 0.1 |
+
 ## Many copies of a wave
 
 Either wave can be up to eight copies of itself. Three knobs: how many (Unison), how far they are out of tune (Spread: the outermost so
@@ -358,8 +390,10 @@ the colour is the sound's, white is what a mover adds, what is not sounding is d
   (`synth_picture.c`), its spectrum over three seconds becomes a ring of dots, and with a mover chosen the note is played once more
   with that mover all the way up, and what that adds is white. It takes a tenth of a second, off the main thread.
 - **A wave is a picture too.** Dragged sideways it goes the way that wave has: Morph for the five that have one, Width for a
-  pulse and a triangle, a hair out of tune for a sine and a saw; up and down is always its level. Where there is no room for nine
+  pulse and a triangle, a hair out of tune for a sine and a saw; up and down is always its level. Where there is no room for ten
   small pictures there is one with its name, arrows to try them one by one, and a list.
+- **A wave of one's own has its name over its picture**, and a tap there opens the person's files. A sound can be dropped on the
+  wave too, from Files or any other app; what becomes of it is said in the line at the top, with the note that was found.
 - **An LFO is put in time with the note beside its line.** It goes on about as fast as it went, and the line then has a stop for
   each note. Tapped again, it goes free with the speed it has.
 - **A wave's copies are dots in a tile beside it**: further right or left as they stand, further up or down as they are out of tune. A
@@ -367,7 +401,8 @@ the colour is the sound's, white is what a mover adds, what is not sounding is d
 - **The effects are a row of seven small pictures**, in the order the sound goes through them. Dragged along the row, one changes
   its place; tapped, it stands large below: its picture (what the drive makes of a sine, the equalizer's curve, the phaser's
   notches, how loud the compressor lets a sound out: all from the core, `synth_picture.c`) and its three first settings.
-- **Many, One or Tied stand as words** under the picture of a note, and the glide below them.
+- **Many, One or Tied stand as words** under the picture of a note, and the glide below them. The pitch, the level and the place of a whole
+  note have no setting, only movers: their lines come once a mover is chosen, in the room of the curve, which no mover moves.
 - **Every setting has a sentence**, under "More". One line at the top says what to do, or what a finger is doing.
 - **Everything can be taken back.** A step takes back only what it had changed, so a knob that a host has turned since stays.
 
@@ -388,9 +423,9 @@ through the list, and the next time the app opens.
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
-  oscillators, the waves one can move through, unison, one note after another, the filter, the modulation, the effects, what they look like, and `golden.txt`, a script of notes, bends, automation, settings,
+  oscillators, the waves one can move through, those of one's own, unison, one note after another, the filter, the modulation, the effects, what they look like, and `golden.txt`, a script of notes, bends, automation, settings,
   routes and tempos that every build must play to the last bit.
-- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, the folder of a person's own sounds, and the
+- `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, the folder of a person's own sounds, their own waves, and the
   screen, on the real core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:
   nothing a finger is meant for is smaller than 28 points or lies on something else, no word is cut off, under 13 points or
   weaker than 4.5 to 1 against its ground, and every parameter can be reached. Then what each finger does, up to the MIDI
@@ -399,7 +434,7 @@ through the list, and the next time the app opens.
   with everything in the host's own list, a pretend instrument that comes, plays and goes through Core MIDI itself, a project
   saved and opened again at another rate, a host's lists of sounds, the app opened again with the sound it was left with, and
   the plug-in found and run by iOS in its own process, played, saved and its sounds kept. `ScreenTests.swift` has the screen on a device: the letters are as wide as the
-  table says they are, the light has its shader, a number is written, a sound is kept, VoiceOver finds a name for everything.
+  table says they are, the light has its shader, a number is written, a sound is kept, a file becomes a wave, VoiceOver finds a name for everything.
 - `.github/workflows/synth.yml` runs all of it. What passes on `main` goes to the owner's own devices through
   `.github/workflows/synth-testflight.yml` ([how](../README.md#to-a-device-through-testflight)), once the app has its entry
   on App Store Connect. `tools/gatetest.sh` and `tools/asctest.mjs` try what that workflow does before it asks for a Mac.
@@ -413,7 +448,8 @@ MIDI does, is told to the tree from outside the audio thread: `SynthAudioUnit.ca
 
 ## Not there yet
 
-A delay before an envelope, curves for a route, a route to an envelope's times: each can come
+The list of a person's own sounds holds every sound in memory with its waves, up to 2 MB each: with a hundred sounds of large
+wavetables that is too much for a plug-in, and they will have to be read when they are played. A delay before an envelope, curves for a route, a route to an envelope's times: each can come
 later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
 (channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
 range and its first channel's bend and pedal are not known. A keyboard that sends on
