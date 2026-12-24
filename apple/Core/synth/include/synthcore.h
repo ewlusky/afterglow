@@ -133,7 +133,8 @@ int synth_unheard(const synth *s);
    Fingers and keyboards, by the MPE standard (RP-053): channel 0 is the keyboard, and what it sends moves every note;
    channels 1 to 15 each carry the bend, press and slide of one finger. A controller that says otherwise (RPN 6) is
    believed: with no finger channels, every channel is a keyboard of its own. What a finger does is its note's until it is
-   lifted; what the keyboard's channel does (its bend, the larger of the two presses, the wheel) is every note's.
+   lifted; what the keyboard's channel does (its bend, the largest of the presses, the wheel) is every note's. A keyboard
+   without fingers may still tell how hard each key is held (synth_key_press): that is the key's note's alone.
 
    Hands: two controllers at once both have a finger on channel 1, and a bend of the one would bend the other's note. So
    each has sixteen channels of its own: ch is 16 * hand + channel. A host's is hand 0. Bends, presses, slides and who has
@@ -146,6 +147,7 @@ void synth_note_on(synth *s, int ch, int key, float strike);   /* strike 0..1 */
 void synth_note_off(synth *s, int ch, int key, float lift);
 void synth_bend(synth *s, int ch, float v);                   /* -1..1 of the channel's bend range */
 void synth_press(synth *s, int ch, float v);                  /* 0..1 */
+void synth_key_press(synth *s, int ch, int key, float v);     /* 0..1, of one key ("polyphonic aftertouch") */
 void synth_slide(synth *s, int ch, float v);                  /* 0..1 (controller 74) */
 void synth_control(synth *s, int ch, int cc, int v);          /* any other controller, 0..127 */
 void synth_midi(synth *s, int status, int d1, int d2);        /* a MIDI 1.0 message of hand 0: one of the above */

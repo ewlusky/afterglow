@@ -296,6 +296,49 @@ final class FaceTests: XCTestCase {
     XCTAssertEqual(p.scene.player.notes.count, 0)
   }
 
+  /// A computer's keyboard plays: the letters by where they lie, one finger of the synth's for each.
+  func testTheLettersPlay() {
+    let a = 0x04, w = 0x1A, s = 0x16, d = 0x07, g = 0x0A, quote = 0x34, z = 0x1D, x = 0x1B, q = 0x14
+    let p = FacePerson(sound: FacePerson.plain)
+    func keys() -> [Int] { p.scene.player.notes.values.map(\.key).sorted() }
+    p.wait(1)
+    for l in [a, d, g] { XCTAssertTrue(p.scene.letter(l, down: true)) }
+    XCTAssertEqual(keys(), [48, 52, 55])
+    XCTAssertEqual(Set(p.scene.player.notes.values.map(\.channel)).count, 3)
+    XCTAssertTrue(p.scene.words.contains("Z and X"), p.scene.words)
+    p.bench.play(seconds: 0.1)
+    XCTAssertEqual(p.bench.voices, 3)
+    XCTAssertTrue(p.scene.letter(d, down: true), "one that stays down is said again")
+    XCTAssertEqual(p.bench.sent.filter { $0[0] & 0xF0 == 0x90 }.count, 3)
+    // another octave for those that come, and not for those that are held
+    XCTAssertTrue(p.scene.letter(x, down: true) && p.scene.letter(x, down: false))
+    XCTAssertTrue(p.scene.letter(w, down: true) && p.scene.letter(quote, down: true))
+    XCTAssertEqual(keys(), [48, 52, 55, 61, 77])
+    for l in [a, d, g, w, quote] { XCTAssertTrue(p.scene.letter(l, down: false)) }
+    XCTAssertEqual(keys(), [])
+    XCTAssertTrue(p.scene.letter(z, down: true) && p.scene.letter(z, down: false))
+    XCTAssertEqual(p.scene.low, 48)
+    // what is no key of ours, and one that came up without having gone down here
+    XCTAssertFalse(p.scene.letter(q, down: true))
+    XCTAssertFalse(p.scene.letter(a, down: false))
+    // they stay with "Hold", and a second one takes them away
+    p.tap(.button(.hold))
+    for l in [a, s, a] { XCTAssertTrue(p.scene.letter(l, down: true) && p.scene.letter(l, down: false)) }
+    XCTAssertEqual(keys(), [50])
+    p.tap(.button(.hold))
+    // while something is written they are letters, and none is left sounding
+    XCTAssertTrue(p.scene.letter(a, down: true))
+    p.scene.typing = true
+    XCTAssertEqual(keys(), [])
+    XCTAssertFalse(p.scene.letter(s, down: true))
+    p.scene.typing = false
+    XCTAssertTrue(p.scene.letter(s, down: true))
+    p.scene.leave(now: p.now)
+    XCTAssertEqual(keys(), [])
+    XCTAssertFalse(p.scene.letter(s, down: false))
+    XCTAssertEqual(p.bench.sent.filter { $0[0] & 0xF0 == 0x90 }.count, p.bench.sent.filter { $0[0] & 0xF0 == 0x80 }.count)
+  }
+
   func testOneDragTurnsTheFilterAndUndoTakesItBack() {
     let p = FacePerson(sound: 0), was = p.bench.values
     p.bench.forget()
@@ -1044,6 +1087,29 @@ final class FaceTests: XCTestCase {
             guard min(t.box.w, t.box.h) < 28 else { continue }
             XCTFail("\(Int(w)) x \(Int(h)): \(t.item) \(t.box)")
             return
+          }
+        }
+      }
+    }
+  }
+
+  /// And none of what stands still lies outside the window, or on something else: the app has two buttons more than the plug-in.
+  func testNoWindowCutsAButtonOff() {
+    var press = FacePose(row: FaceTable.effects, name: "Slow Weather With A Long Name")
+    press.mover = FaceMover.all[FaceMover.place("press")]
+    for w in stride(from: 320.0, through: 1400, by: 20) {
+      for h in stride(from: 240.0, through: 1000, by: 40) {
+        for pose in [FacePose(row: FaceTable.effects, name: "Slow Weather With A Long Name"), FacePose(row: FaceTable.effects, name: "Undertow"), press] {
+          for app in [false, true] {
+            var pose = pose
+            (pose.finds, pose.beats) = (app, app)
+            let still = FaceLayout(FaceScreen(w: w, h: h), pose).things.filter { FaceScene.answers($0.item) && $0.rolls.isEmpty }
+            for (i, t) in still.enumerated() {
+              let out = t.box.x < -0.01 || t.box.y < -0.01 || t.box.right > w + 0.01 || t.box.bottom > h + 0.01
+              let on = still[(i + 1)...].first { !t.box.inset(0.5, 0.5).apart(from: $0.box.inset(0.5, 0.5)) }
+              guard out || on != nil else { continue }
+              XCTFail("\(Int(w)) x \(Int(h)), \(app ? "app" : "plug-in"), \(pose.name), \(pose.mover?.key ?? "no mover"): \(t.item) \(t.box) \(out ? "is outside" : "lies on \(on!.item) \(on!.box)")")
+            }
           }
         }
       }

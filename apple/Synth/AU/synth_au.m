@@ -23,6 +23,7 @@ static void words_in(synth *s, const uint32_t *w, uint32_t n)
       switch ((x >> 20) & 15) {
       case 0x8: synth_note_off(s, ch, a, (float)(v >> 16) / 65535); break;
       case 0x9: synth_note_on(s, ch, a, (float)(v >> 16) / 65535); break;
+      case 0xA: synth_key_press(s, ch, a, (float)(v / 4294967295.0)); break;
       case 0xB: if (a == 74) synth_slide(s, ch, (float)(v / 4294967295.0)); else synth_control(s, ch, a, (int)(v >> 25)); break;
       case 0xD: synth_press(s, ch, (float)(v / 4294967295.0)); break;
       case 0xE: { const double b = (double)v - 2147483648.0; synth_bend(s, ch, (float)(b < 0 ? b / 2147483648.0 : b / 2147483647.0)); } break;

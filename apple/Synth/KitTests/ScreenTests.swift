@@ -12,8 +12,8 @@ import SynthCore
   private var window: UIWindow!
 
   /// The screen in a window of its own, as the app and the plug-in show it, playing `sound`.
-  private func open(_ size: CGSize, sound: Int = 0, shelf: SynthShelf? = nil, find: (() -> Void)? = nil) throws -> (unit: SynthAudioUnit, view: SynthFaceView) {
-    let unit = try SynthAudioUnit(componentDescription: SynthAudioUnit.component, options: [])
+  private func open(_ size: CGSize, sound: Int = 0, shelf: SynthShelf? = nil, app: Bool = false, find: (() -> Void)? = nil) throws -> (unit: SynthAudioUnit, view: SynthFaceView) {
+    let unit = try SynthAudioUnit(componentDescription: app ? SynthAudioUnit.inApp : SynthAudioUnit.component, options: [])
     unit.patch = FaceSound.all[sound].patch
     unit.shelf = shelf ?? SynthShelf(FileManager.default.temporaryDirectory.appendingPathComponent("synth-no-sounds"))
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -183,6 +183,54 @@ import SynthCore
     synth_render(unit.engine.raw, made, made + 512, 512)
     let wakes = until(10, "it wakes") { !view.resting && view.scene.sounding }
     print(String(format: "SynthScreen: the sound measured after %.1f s, all of ours %.1f s later; at rest %.1f s and %d frames later, awake after %.2f s", first, measured, rests, drawn - busy, wakes))
+  }
+
+  /// The letters of a computer's keyboard are keys in the app; in a host they are the host's.
+  func testAComputersKeyboardPlaysTheApp() throws {
+    let (_, app) = try open(CGSize(width: 1194, height: 834), app: true)
+    XCTAssertTrue(app.isFirstResponder)
+    let a = Pressed(), d = Pressed(), q = Pressed(), command = Pressed(), copy = Pressed()
+    d.letter.code = .keyboardD
+    q.letter.code = .keyboardQ
+    command.letter.code = .keyboardLeftGUI
+    copy.letter.with = .command
+    app.pressesBegan([a, q], with: nil)
+    app.pressesBegan([d], with: nil)
+    XCTAssertEqual(app.scene.player.notes.values.map(\.key).sorted(), [48, 52])
+    app.pressesEnded([a, q], with: nil)
+    XCTAssertEqual(app.scene.player.notes.values.map(\.key), [52])
+    // with Command down nobody says that a letter came up, nor once another window is in front
+    app.pressesBegan([command], with: nil)
+    XCTAssertTrue(app.scene.player.notes.isEmpty)
+    app.pressesBegan([copy], with: nil)
+    XCTAssertTrue(app.scene.player.notes.isEmpty)
+    app.pressesEnded([command, copy], with: nil)
+    app.pressesBegan([d], with: nil)
+    XCTAssertEqual(app.scene.player.notes.values.map(\.key), [52])
+    NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+    XCTAssertTrue(app.scene.player.notes.isEmpty)
+    app.pressesBegan([d], with: nil)
+    // a name is written with the same letters
+    app.scene.open(FaceCard.exact(try XCTUnwrap(SynthParam.named("filter1.drive")).index))
+    wait(0.2)
+    app.scene.tap(.field)
+    XCTAssertTrue(app.scene.player.notes.isEmpty)
+    let field = try XCTUnwrap(app.subviews.compactMap { $0 as? UITextField }.first)
+    XCTAssertTrue(field.isFirstResponder)
+    XCTAssertFalse(app.textFieldShouldReturn(field))
+    until(5, "the letters are keys again") { app.isFirstResponder }
+
+    let (_, plugged) = try open(CGSize(width: 1194, height: 834))
+    XCTAssertFalse(plugged.canBecomeFirstResponder)
+  }
+  private final class Letter: UIKey {
+    var code = UIKeyboardHIDUsage.keyboardA, with: UIKeyModifierFlags = []
+    override var keyCode: UIKeyboardHIDUsage { code }
+    override var modifierFlags: UIKeyModifierFlags { with }
+  }
+  private final class Pressed: UIPress {
+    let letter = Letter()
+    override var key: UIKey? { letter }
   }
 
   /// The app has a button for instruments, and says who has come; in a host both are the host's.

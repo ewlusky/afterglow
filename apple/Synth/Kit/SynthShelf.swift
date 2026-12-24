@@ -19,16 +19,20 @@ public final class SynthShelf {
   static let longest = 40
 
   /// The app's, or the plug-in's.
-  public static let own = SynthShelf(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0])
+  public static let own = SynthShelf(FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
+                                     rest: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Waves"))
 
   let folder: URL
+  private let rest: SynthRest?
   private let lock = NSLock()
   private var files: [String: (from: Date, size: Int, patch: SynthPatch?)] = [:]
   private var known: [SynthPatch] = []
   private var turn = 0
 
-  init(_ folder: URL) {
+  /// rest: where the sounds' waves lie while nobody plays them; nil: in memory.
+  init(_ folder: URL, rest: URL? = nil) {
     self.folder = folder
+    self.rest = rest.map(SynthRest.init)
     look()
   }
 
@@ -60,7 +64,7 @@ public final class SynthShelf {
         now[file] = was
         continue
       }
-      now[file] = (from, size, (try? Data(contentsOf: url)).flatMap { try? SynthPatch(data: $0) })
+      now[file] = (from, size, SynthShelf.alone { opened(url) })
     }
     // (put here through the Files app, or kept before there was one of ours of that name)
     let name = { (file: String) in (file as NSString).deletingPathExtension }
@@ -81,8 +85,23 @@ public final class SynthShelf {
     if all != known {
       known = all
       turn += 1
+      rest?.keep(all.flatMap { $0.waves.compactMap { $0 } })
       DispatchQueue.main.async { [weak self] in NotificationCenter.default.post(name: SynthShelf.turned, object: self) }
     }
+  }
+
+  private func opened(_ file: URL) -> SynthPatch? {
+    guard let data = try? Data(contentsOf: file), var patch = try? SynthPatch(data: data) else { return nil }
+    if let rest = rest { patch.waves = patch.waves.map { $0.map(rest.lay) } }
+    return patch
+  }
+  /// What reading a file took is given back before the next one is read.
+  private static func alone<T>(_ work: () -> T) -> T {
+    #if canImport(Darwin)
+    return autoreleasepool(invoking: work)
+    #else
+    return work()
+    #endif
   }
 
   /// Puts it there under its name, in place of the one that had it.

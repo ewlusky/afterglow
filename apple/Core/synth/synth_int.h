@@ -62,6 +62,7 @@ typedef struct {
   float fade;                   /* 1, going to 0 once it is LEFT */
   float own;                    /* the finger's bend in semitones when it was lifted: a later bend is another note's */
   float own_press, own_slide;   /* and its press and slide */
+  float key_press;              /* what its key said of itself, if the keyboard has keys that do */
   /* its modulation, each as it is at the end of this SYNTH_GRID */
   int fresh;                    /* struck, and no sound made yet */
   float strike, lift;           /* 0..1, the strike after its curve; lift: under 0 until the finger is */
@@ -88,7 +89,7 @@ typedef struct {
   glide loud;
 } voice;
 
-typedef struct { int ch, key; float strike; } hold;
+typedef struct { int ch, key; float strike, press; } hold;
 
 typedef struct {
   float bend, press, slide;     /* kept for a channel with no note too: a note starts from where its finger is */

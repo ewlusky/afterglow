@@ -30,7 +30,12 @@ final class FaceScene {
   private(set) var low = 48                          // (the lowest key)
   private(set) var words = ""
   /// A number is being written on the card: the device's own field stands there, and its keys are out.
-  var typing = false { didSet { if typing != oldValue { wake(.card) } } }
+  var typing = false {
+    didSet {
+      if typing != oldValue { wake(.card) }
+      if typing { lettersUp() }                      // (from now on they are written)
+    }
+  }
   var type: () -> Void = {}
   /// What stands in that field.
   var typed: () -> String? = { nil }
@@ -607,6 +612,7 @@ final class FaceScene {
   /// All fingers are taken away: the app goes, the window closes.
   func leave(now: Double) {
     for id in Array(fingers.keys) { ended(id, now: now, taken: true) }
+    letters = []
     player.silence()
     freed = now
     wake(.live)
@@ -895,22 +901,54 @@ final class FaceScene {
   }
 
   private func press(_ id: Int, _ x: Double, _ y: Double) -> Hold {
-    guard let box = layout.box(.keys), let key = FaceKeys(box, from: low).at(x, y) else { return .nothing }
-    player.stop()
-    if let same = player.notes.first(where: { $0.value.key == key.note })?.key {
-      off(same)
-      if keeps { return .nothing }
-    }
-    let who = keeps ? FacePlayer.Holder.kept(key.note) : .finger(id)
-    player.on(who, key.note, strike: 0.45 + 0.5 * bounded((y - box.y) / box.h))
-    struck = clock
+    guard let box = layout.box(.keys), let key = FaceKeys(box, from: low).at(x, y),
+          let who = on(.finger(id), key.note, strike: 0.45 + 0.5 * bounded((y - box.y) / box.h)) else { return .nothing }
     say("Drag up the key to press harder, sideways to bend.")
     return .key(who, wide: key.box.w)
+  }
+  /// Whose the note is from now on. Nil: it was tapped away.
+  private func on(_ who: FacePlayer.Holder, _ key: Int, strike: Double) -> FacePlayer.Holder? {
+    player.stop()
+    if let same = player.notes.first(where: { $0.value.key == key })?.key {
+      off(same)
+      if keeps { return nil }
+    }
+    let who = keeps ? FacePlayer.Holder.kept(key) : who
+    player.on(who, key, strike: strike)
+    struck = clock
+    return who
   }
   private func off(_ who: FacePlayer.Holder) {
     player.off(who)
     if player.notes.isEmpty { freed = clock }
   }
+
+  /// The letters of a computer's keyboard that are down.
+  private var letters: Set<Int> = []
+  private var lettersKnown = false
+
+  /// One goes down or comes up. False: it means nothing here, and is for somebody else to hear.
+  func letter(_ usage: Int, down: Bool) -> Bool {
+    guard down else {
+      guard letters.remove(usage) != nil else { return false }
+      if player.notes[.letter(usage)] != nil { off(.letter(usage)) }
+      wake(.live)
+      return true
+    }
+    guard !typing, let what = FaceLetter(usage) else { return false }
+    guard letters.insert(usage).inserted else { return true }        // (a computer says a key that stays down again and again)
+    switch what {
+    case .lower: tap(.button(.down))
+    case .higher: tap(.button(.up))
+    case .key(let n): _ = on(.letter(usage), low + n, strike: 0.72)
+    }
+    if !lettersKnown { say("The letters play: A is C, the row above has the black keys. Z and X change the octave.") }
+    lettersKnown = true
+    wake(.live)
+    return true
+  }
+  /// None of them is held any more, as far as anybody can tell.
+  func lettersUp() { for l in letters { _ = letter(l, down: false) } }
 
   func show() {
     if player.showing {
