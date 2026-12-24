@@ -8,6 +8,9 @@ enum {
   I_PLAY_BEND_NOTE,
   I_PLAY_BEND_ALL,
   I_PLAY_STRIKE_CURVE,
+  I_PLAY_NOTES,
+  I_PLAY_GLIDE,
+  I_PLAY_GLIDES,
   I_AMP_STRIKE,
   I_AMP_ATTACK,
   I_AMP_DECAY,
@@ -108,6 +111,8 @@ enum {
   I_COMP_PLACE
 };
 static const char *const VALUES_PLAY_STRIKE_CURVE[] = { "Soft", "Straight", "Hard", "Fixed" };
+static const char *const VALUES_PLAY_NOTES[] = { "Many", "One", "Tied" };
+static const char *const VALUES_PLAY_GLIDES[] = { "Every note", "Tied notes" };
 static const char *const VALUES_OSC1_SHAPE[] = { "Sine", "Triangle", "Saw", "Pulse", "Sync", "Fold", "Glass", "Organ", "Voice" };
 static const char *const VALUES_OSC2_SHAPE[] = { "Sine", "Triangle", "Saw", "Pulse", "Sync", "Fold", "Glass", "Organ", "Voice" };
 static const char *const VALUES_FILTER1_TYPE[] = { "Off", "Low 24", "Low 12", "Band", "High", "Notch" };
@@ -127,6 +132,9 @@ static const synth_param TABLE[SYNTH_PARAMS] = {
   { 101, "play.bend_note", "Bend of one finger", "Playing", "st", SYNTH_KIND_INT, SYNTH_CURVE_LIN, 0.0f, 96.0f, 48.0f, 0, 0, 0 },
   { 102, "play.bend_all", "Bend of all notes", "Playing", "st", SYNTH_KIND_INT, SYNTH_CURVE_LIN, 0.0f, 96.0f, 2.0f, 0, 0, 0 },
   { 103, "play.strike_curve", "Strike curve", "Playing", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 3.0f, 1.0f, 4, VALUES_PLAY_STRIKE_CURVE, 0 },
+  { 104, "play.notes", "Notes", "Playing", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 2.0f, 0.0f, 3, VALUES_PLAY_NOTES, 0 },
+  { 105, "play.glide", "Glide", "Playing", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 5.0f, 0.001f, 0, 0, "Off" },
+  { 106, "play.glides", "Glides on", "Playing", "", SYNTH_KIND_ENUM, SYNTH_CURVE_LIN, 0.0f, 1.0f, 0.0f, 2, VALUES_PLAY_GLIDES, 0 },
   { 200, "amp.strike", "Strike to level", "Amp", "%", SYNTH_KIND_FLOAT, SYNTH_CURVE_LIN, 0.0f, 100.0f, 80.0f, 0, 0, 0 },
   { 201, "amp.attack", "Attack", "Amp", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 10.0f, 0.005f, 0, 0, 0 },
   { 202, "amp.decay", "Decay", "Amp", "s", SYNTH_KIND_FLOAT, SYNTH_CURVE_EXP, 0.001f, 20.0f, 0.6f, 0, 0, 0 },

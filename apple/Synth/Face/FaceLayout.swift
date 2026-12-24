@@ -246,7 +246,7 @@ struct FaceLayout {
       return
     }
     add(.ground(.panel), rows[1])
-    let widths: [Double] = [410, 520, 430, 360, 560], spare = max(1, room.w / widths.reduce(0, +))
+    let widths: [Double] = [410, 520, 430, 500, 560], spare = max(1, room.w / widths.reduce(0, +))
     var stops: [Double] = [0]
     for w in widths.dropLast() { stops.append(stops.last! + w * spare) }
     let last = widths.reduce(0, +) * spare - room.w
@@ -314,7 +314,7 @@ struct FaceLayout {
     case .sound: return 36 + 160 + ownHeight + 24 + routesHeight + 24
     case .waves: return 36 + 2 * 124 + 88 + 18
     case .filter: return 36 + 120 + 44 + 88 + 18
-    case .note: return 36 + 120 + 176 + 12
+    case .note: return 36 + 120 + 92 + 176 + 18
     case .effects: return 36 + 48 + 30 + 92 + 132 + 16
     }
   }
@@ -338,10 +338,11 @@ struct FaceLayout {
       picks("filter1.type", r[2])
       faders(["filter1.resonance", "filter1.drive"], r[3])
     case .note:
-      let r = box.rows([36, -1, 176], gap: 6)
+      let r = box.rows([36, -1, 92, 176], gap: 6)
       add(.head(stage), r[0])
       add(.picture(.amp), r[1])
-      note(r[2])
+      after(r[2])
+      note(r[3])
     default:
       let r = box.rows([36, 48, -1], gap: 6), e = r[2].rows([30, -1, 132], gap: 2)
       add(.head(stage), r[0])
@@ -374,9 +375,10 @@ struct FaceLayout {
       picks("filter1.type", left[1])
       faders(["filter1.resonance", "filter1.drive"], middle(c[1], 88))
     case .note:
-      let c = b.columns([-1, 150], gap: 14)
+      let c = b.columns([-1, 150, 150], gap: 14)
       add(.picture(.amp), c[0])
-      note(middle(c[1], min(c[1].h, 176)))
+      after(middle(c[1], 92))
+      note(middle(c[2], min(c[2].h, 176)))
     case .effects:
       let head = r[0].columns([150, -1], gap: 14), c = b.columns([-1, 320], gap: 14)
       add(.head(stage), head[0])
@@ -408,6 +410,12 @@ struct FaceLayout {
   }
   private mutating func faders(_ keys: [String], _ box: FaceBox) {
     for (key, b) in zip(keys, box.rows(keys.map { _ in -1 })) { add(.fader(FaceTable.at(key), own: false), b) }
+  }
+  /// How one note comes after another: many at once, one at a time, or tied; and how long it glides there.
+  private mutating func after(_ box: FaceBox) {
+    let r = box.rows([44, 44], gap: 4)
+    picks("play.notes", r[0])
+    add(.fader(FaceTable.at("play.glide"), own: false), r[1])
   }
   private mutating func note(_ box: FaceBox) {
     let r = box.rows([-1, -1, -1, -1])

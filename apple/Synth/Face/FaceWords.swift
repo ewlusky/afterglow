@@ -97,11 +97,15 @@ enum FaceWords {
   /// The same for one choice of it, where each has something to say.
   static func help(_ i: Int, choice c: Int) -> String {
     let p = FaceTable.params[i]
-    return (p.groupKey.hasPrefix("osc") && p.ownKey == "shape" ? waves[p.choices[c]] : p.key == "drive.kind" ? bends[p.choices[c]] : nil) ?? help(i)
+    return (p.groupKey.hasPrefix("osc") && p.ownKey == "shape" ? waves[p.choices[c]] : p.key == "drive.kind" ? bends[p.choices[c]] : p.key == "play.notes" ? notes[p.choices[c]] : nil) ?? help(i)
   }
   private static let bends = [
     "Soft": "Rounds the tops off: warm.", "Tube": "Leans to one side: warm, with an octave above.", "Hard": "Cuts the tops off: rough.",
     "Fold": "Turns the tops back down: from hollow to metal."
+  ]
+  private static let notes = [
+    "Many": "Chords: every key sounds.", "One": "One note at a time, each struck anew. Lift it, and the one before comes back.",
+    "Tied": "One note at a time, and those that overlap are one long breath."
   ]
   private static let waves = [
     "Sine": "The softest: one pure tone.", "Triangle": "Soft. Drag it sideways and it leans over.",
@@ -125,7 +129,8 @@ enum FaceWords {
   ]
   private static let whole = [
     "master.volume": "How loud the whole synth is.", "master.balance": "The whole synth, left or right.",
-    "play.voices": "How many notes may sound at once. One: a new note takes over.",
+    "play.voices": "How many notes may sound at once.", "play.notes": "Chords, or one note at a time.",
+    "play.glide": "How long a note slides from the one before it.", "play.glides": "Every note slides, or only one struck while another is held.",
     "play.bend_note": "How far a finger bends its own note at the end of its way.",
     "play.bend_all": "How far the bend wheel takes all notes.", "play.strike_curve": "How a hard strike turns into a loud one.",
     "amp.strike": "How much louder a hard strike is.", "amp.attack": "How long a note takes to get loud.",

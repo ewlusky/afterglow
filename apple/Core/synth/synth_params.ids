@@ -5,6 +5,9 @@
 101	play.bend_note	int	0	96	st	48
 102	play.bend_all	int	0	96	st	2
 103	play.strike_curve	enum	Soft|Straight|Hard|Fixed	Straight
+104	play.notes	enum	Many|One|Tied	Many
+105	play.glide	float	0.001	5	s	0.001
+106	play.glides	enum	Every note|Tied notes	Every note
 200	amp.strike	float	0	100	%	80
 201	amp.attack	float	0.001	10	s	0.005
 202	amp.decay	float	0.001	20	s	0.6

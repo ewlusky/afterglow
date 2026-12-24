@@ -4,7 +4,7 @@ A synthesizer of our own for the iPhone and iPad: an app, and in it a plug-in (A
 hosts. A finger, an instrument that is plugged in or a host's note goes to the core and is heard: two oscillators (sine,
 triangle, saw, pulse and five that change shape, each with its pitch, width and level, and as up to eight copies of itself), a sub and noise, through a filter
 with drive, under an envelope; and what moves them: a second envelope, two LFOs, the finger's own strike, press, slide and
-lift, four macros, over 32 routes. Behind all that stand seven effects in any order: a drive, an equalizer, a phaser, a
+lift, four macros, over 32 routes. It plays chords, or one note at a time, and glides from one to the next. Behind all that stand seven effects in any order: a drive, an equalizer, a phaser, a
 chorus, a delay that keeps the host's time, a reverb and a compressor. One screen shows all of it as pictures that are
 dragged, in any size a window can have. Nothing here has run on a real iPhone or iPad, or in a real host.
 
@@ -156,6 +156,37 @@ every type and key.
 Four voices go through the filter side by side, in the processor's own vectors (`four` in `synth_filt.h`). A voice must
 never be able to tell which others lie beside it, or a render cut elsewhere would sound different in the last bit: so
 nothing in there may depend on another number of the same vector, and `beside` in the test looks at that.
+
+## One note after another
+
+"Notes" says what a second key does. *Many*: it sounds beside the first. *One*: it takes the voice over and is struck anew. *Tied*:
+it takes the voice over, and as long as keys overlap (or the pedal holds) they are one breath, one curve of each envelope, with the first
+one's strike. In both the key struck last is the one that sounds, and when it is lifted the one before it that is still down comes back:
+that is how a trill is played on one held key. "Glide" is how long a note takes to get there from the one before, "Glides on" whether every
+note does or only a tied one. What was decided, and why:
+
+- **A glide takes its time however far it goes**, quick at first, as a charge does: the way every envelope here goes, and nothing is
+  left of it when its time is over. It begins where the pitch is at that moment: in the middle of another glide, on a finger's bend.
+- **With many notes each has a glide of its own**, from the note struck last. One chord melts into the next.
+- **The keys of one chord are not tied to each other.** Nobody strikes four keys in the same millisecond. What comes within 25 ms of the
+  first is a chord, or its notes would come sliding out of the first one.
+- **The voice is handed over, not cut**: waves and filter run on, the envelopes rise from where they are, and what the two notes do not
+  share, strike, key, dice and the place of an LFO that begins with each note, goes over in 5 ms. A note that has died away under its key
+  is no note any more, and the next one is a new one.
+- **The finger whose note sounds is the one that is listened to.** One that waits may press as it likes; when its key comes back, so do
+  its press, slide and bend as they are by then.
+
+`test/linetest.c` has the marks, set before the code but for the tenth:
+
+| | mark | measured |
+|---|---|---|
+| a glide against its formula, 1 to 36 semitones in 30 ms to 2 s | 3 cents | 0.56 |
+| after its time is over | 0.1 cents | 0.02 |
+| 38,000 random keys and pedals on 15 channels, against a list kept by hand | the same key, and it alone | the same |
+| tied: a key struck again by another finger, against one long note | the same bits | the same bits |
+| one: both envelopes from where they are, against the formula | 0.1 % | 0.01 % |
+| the biggest step when a note takes over, softer or harder, with routes, against those in the two notes | 1.5 | 1.46 |
+| what all routes make of such a note, against a new one | 0.1 % of their depth | 0.04 % |
 
 ## The modulation
 
@@ -336,6 +367,7 @@ the colour is the sound's, white is what a mover adds, what is not sounding is d
 - **The effects are a row of seven small pictures**, in the order the sound goes through them. Dragged along the row, one changes
   its place; tapped, it stands large below: its picture (what the drive makes of a sine, the equalizer's curve, the phaser's
   notches, how loud the compressor lets a sound out: all from the core, `synth_picture.c`) and its three first settings.
+- **Many, One or Tied stand as words** under the picture of a note, and the glide below them.
 - **Every setting has a sentence**, under "More". One line at the top says what to do, or what a finger is doing.
 - **Everything can be taken back.** A step takes back only what it had changed, so a knob that a host has turned since stays.
 
@@ -356,7 +388,7 @@ through the list, and the next time the app opens.
 ## Tests
 
 - `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), anywhere with clang and Node: the bench, the
-  oscillators, the waves one can move through, unison, the filter, the modulation, the effects, what they look like, and `golden.txt`, a script of notes, bends, automation, settings,
+  oscillators, the waves one can move through, unison, one note after another, the filter, the modulation, the effects, what they look like, and `golden.txt`, a script of notes, bends, automation, settings,
   routes and tempos that every build must play to the last bit.
 - `sh apple/Synth/KitTests/linux.sh`, wherever there is a `swiftc`: a patch and its routes in Swift, the folder of a person's own sounds, and the
   screen, on the real core. In eleven sizes, from an iPhone SE to a 13-inch iPad and a flat plug-in window, with every kind of sheet and card open:

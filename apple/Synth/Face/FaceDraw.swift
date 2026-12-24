@@ -120,8 +120,9 @@ extension FaceScene {
     case .pick(let i, let c):
       let on = Int(edit.values[i]) == c, name = FaceTable.params[i].choices[c], own = mover.map { FaceTable.params[i].groupKey == $0.key } ?? false
       if !own { cannot(nil) }
-      if on { pen.fill(corner: 12, k.main) } else if pressed(t.item) { pen.fill(corner: 12, k.button) }
-      FaceArt.draw(name, on ? Ink.onLight : k.main, &pen)
+      let word = FaceArt.icon(name) == nil               // (a word stands on the lighter ink, or it can hardly be read)
+      if on { pen.fill(corner: 12, word ? k.high : k.main) } else if pressed(t.item) { pen.fill(corner: 12, k.button) }
+      if word { pen.write(name, 14, .semibold, on ? Ink.onLight : k.high, .middle) } else { FaceArt.draw(name, on ? Ink.onLight : k.main, &pen) }
     case .wave(let i):
       let name = edit.text(i), own = FaceBox(box.x, box.y, box.w, box.h)
       cannot(nil)
