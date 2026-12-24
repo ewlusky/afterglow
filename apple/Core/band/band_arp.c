@@ -6,6 +6,7 @@
 #include <string.h>
 
 #define EPS 1e-9
+#define LATE_TIE 1e-7 /* seconds: a step or end this close before a span's end waits for the next span */
 
 /* reserve[] slots */
 #define R_PST 0      /* seconds until a swung note starts; < 0 = none */
@@ -425,7 +426,10 @@ int band_arp_run(band_arp *a, const band_arp_set *s, double span, band_arp_event
     double ds = dtick < dpst ? dtick : dpst;
     int starts = ds <= dend + EPS;        /* a start and an end at the same time: the start first */
     double dt = starts ? ds : dend;
-    if (!(dt < rem)) break;               /* events at the end of the span wait for the next call */
+    if (!(dt < rem - LATE_TIE)) break;    /* LAW arp: events at the end of the span wait for the next call; a key event
+                                           always begins a span, so a step on a key-up finds the key gone (code reader
+                                           rack-q15). LATE_TIE takes in what the countdown loses to rounding, which put a
+                                           step a hair before the key-up and played a note the original leaves out */
     rem -= dt;
     c.now += dt;
     a->until -= dt;
