@@ -105,6 +105,7 @@ struct RuntimePreset
     std::array<std::array<float, 3>, 2> filterSends {};
     std::array<std::array<float, 3>, 2> filterSendValues {};
     std::array<float, 2> filterInputGains {};
+    int keyShift = 0;   // tropic: semitones that Octave Shift and Transpose move each key (fixes.py, "Octave Shift and Transpose move the key")
     std::array<float, 5> ringModSends {};
     std::array<float, 5> ringModSendValues {};
     FilterRouting filterRouting = FilterRouting::Parallel;
@@ -442,6 +443,7 @@ private:
     std::array<std::array<float, 3>, 2> filterSendValues;
     std::array<float, 2> filterInputGains;
     FilterRouting filterRouting;
+    int keyShift = 0;   // tropic: fixes.py, "Octave Shift and Transpose move the key"
     float routingFeedbackBase = 0.0F;
     bool routingFeedbackEnabled = false;
     bool routingFeedbackRouted = false;

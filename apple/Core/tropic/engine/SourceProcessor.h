@@ -186,6 +186,7 @@ struct SourceProcessorConfig
     float noiseDensity = 1.0F; // Sparse to dense (0 to 1).
     std::uint32_t noiseSeedSalt = 0; // Separates Noise streams from different source slots.
     bool pitchKeytracking = true; // False uses middle C or the sample region root note.
+    int keyShift = 0; // tropic: Octave Shift and Transpose, which have moved voice.note (fixes.py, "Octave Shift and Transpose move the key")
     float wavetableSymmetry = 0.0F; // Phase warp (-1 to 1).
     int wavetableUnison = 1; // Playback oscillators per note (1 to 5).
     float normalizedUnison = 0.0F; // Apply modulation before rounding the stored value to voices.

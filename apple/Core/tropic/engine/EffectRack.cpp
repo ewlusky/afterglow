@@ -1316,8 +1316,8 @@ struct ChorusState
 
     void processBlock (float* left, float* right, std::size_t frames) noexcept
     {
-        if (gains[1] == 0.0)
-            return;
+        // tropic: no early return at mix 0. Studio's chorus runs on, its delay line filled and its sweep moving, so a
+        // mix turned up later finds it where Studio's is (fixes.py, "the chorus runs with its mix at 0")
         for (std::size_t i = 0; i < frames; ++i)
         {
             // Smooth the shared oscillator so live Width edits keep the delay history.
@@ -1357,6 +1357,8 @@ struct ChorusState
         auto& history = histories[channel];
         const double filtered = lowPass.process (highPass.process (dry, history[0]), history[1]);
         delay[write][channel] = finiteSample (filtered);
+        if (gains[1] == 0.0)
+            return finiteSample (gains[0] * dry);   // tropic: at mix 0 the line is filled, its taps not read (the same sound)
         double tap = 0.0;
         // Three reads of the same delay line, 120 degrees apart.
         constexpr double sin120 = 0.8660254037844386;
@@ -1378,15 +1380,15 @@ struct ChorusState
         // A fully wet reference still has a direct path. These gains blend the two measured endpoints.
         constexpr std::array stops {0.0, 0.125, 0.25, 0.5, 0.75, 0.875, 1.0};
         constexpr std::array dry {1.0, 0.939963, 0.855100, 0.621729, 0.325794, 0.164320, 0.0};
-        constexpr std::array wet {0.0, 0.158058, 0.316152, 0.610870, 0.847538, 0.935520, 1.035};
+        constexpr std::array wet {0.0, 0.158058, 0.316152, 0.610870, 0.847538, 0.935520, 1.0};   // tropic: Studio's wet end (fit 1.003)
         const auto high = static_cast<std::size_t> (std::lower_bound (
             stops.begin() + 1, stops.end(), mix) - stops.begin());
         const auto low = high - 1;
         const double t = (mix - stops[low]) / (stops[high] - stops[low]);
-        const double integratedGain = 1.07 + 0.05 * mix;
+        // tropic: Studio's chorus mixes by this table alone, with no gain over it (fixes.py, "the chorus's mix as Studio's")
         return {
-            integratedGain * (dry[low] + t * (dry[high] - dry[low])),
-            integratedGain * (wet[low] + t * (wet[high] - wet[low]))
+            dry[low] + t * (dry[high] - dry[low]),
+            wet[low] + t * (wet[high] - wet[low])
         };
     }
 
