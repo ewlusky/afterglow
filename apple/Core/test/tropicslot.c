@@ -1,0 +1,159 @@
+/* GlowCore – TROPIC in a slot (glow_tropic.c), on made-up presets and two zips made here: what a preset needs of another
+ * zip is found there, and the player's notes, bends, levels and slots reach the engine.
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+ *
+ *   tropicslot apple/Core/tropic/test/made */
+#include "glow_tropic.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails;
+#define OK(c, ...) do { int ok_ = (c) != 0; printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); fails += !ok_; } while (0)
+
+/* ---- a zip, its files stored ---- */
+typedef struct { uint8_t b[1 << 20]; size_t n; uint8_t dir[4096]; size_t nd; int files; } zipper;
+static uint32_t crc(const uint8_t *p, size_t n)
+{
+  uint32_t c = ~0u;
+  while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xEDB88320u & (0u - (c & 1u))); }
+  return ~c;
+}
+static void le(uint8_t *p, uint32_t v, int n) { while (n--) { *p++ = (uint8_t)v; v >>= 8; } }
+static void add(zipper *z, const char *name, const void *data, size_t n)
+{
+  size_t k = strlen(name); uint32_t c = crc((const uint8_t *)data, n);
+  uint8_t *h = z->b + z->n, *d = z->dir + z->nd;
+  le(d, 0x02014b50, 4); le(d + 4, 20, 2); le(d + 6, 20, 2); le(d + 16, c, 4); le(d + 20, (uint32_t)n, 4); le(d + 24, (uint32_t)n, 4);
+  le(d + 28, (uint32_t)k, 2); le(d + 42, (uint32_t)z->n, 4); memcpy(d + 46, name, k); z->nd += 46 + k;
+  le(h, 0x04034b50, 4); le(h + 4, 20, 2); le(h + 14, c, 4); le(h + 18, (uint32_t)n, 4); le(h + 22, (uint32_t)n, 4); le(h + 26, (uint32_t)k, 2);
+  memcpy(h + 30, name, k); memcpy(h + 30 + k, data, n); z->n += 30 + k + n; z->files++;
+}
+static glow_zip *shut(zipper *z)
+{
+  uint8_t *e = z->b + z->n + z->nd; const char *why = 0;
+  memcpy(z->b + z->n, z->dir, z->nd);
+  le(e, 0x06054b50, 4); le(e + 8, (uint32_t)z->files, 2); le(e + 10, (uint32_t)z->files, 2); le(e + 12, (uint32_t)z->nd, 4); le(e + 16, (uint32_t)z->n, 4);
+  glow_zip *o = glow_zip_open(z->b, z->n + z->nd + 22, &why);
+  if (!o) printf("     (%s)\n", why ? why : "?");
+  return o;
+}
+static char *file(const char *dir, const char *name, size_t *n)
+{
+  char p[1024]; snprintf(p, sizeof p, "%s/%s", dir, name);
+  FILE *f = fopen(p, "rb"); if (!f) { printf("no file %s\n", p); exit(2); }
+  char *b = (char *)malloc(1 << 18); *n = fread(b, 1, 1 << 18, f); fclose(f); return b;
+}
+
+/* ---- an engine heard ---- */
+static float L[96000], R[96000];
+static double loud, hz;
+static void hear(glow *g, int frames, float rate)     /* what it plays from here on: its rms, and its pitch in the second half */
+{
+  double s = 0, first = -1, last = -1; int n = 0;
+  for (int at = 0; at < frames; at += 128) glow_render(g, L + at, R + at, 128, 0);
+  for (int i = 0; i < frames; i++) s += (double)L[i] * L[i];
+  loud = sqrt(s / frames);
+  for (int i = frames / 2; i < frames; i++) if (L[i - 1] < 0 && L[i] >= 0) {
+    double at = i - 1 + L[i - 1] / (double)(L[i - 1] - L[i]);
+    if (first < 0) first = at; else { last = at; n++; }
+  }
+  hz = n ? n * (double)rate / (last - first) : 0;
+}
+static void m3(glow *g, int st, int a, int b) { glow_midi(g, GLOW_PORT_SCREEN, 0, 1, st, a, b); }
+
+int main(int argc, char **argv)
+{
+  if (argc < 2) return 2;
+  setvbuf(stdout, 0, _IONBF, 0);
+  static zipper za, zb;
+  static const char ID[] = "a11ce00000004000800000000000 0003";
+  char id[33], line[256], why[200];
+  size_t n, k = 0;
+  for (const char *p = ID; *p; p++) if (*p != ' ') id[k++] = *p;
+  id[k] = 0;
+  char *t = file(argv[1], "wave/sine.equatorpreset", &n); add(&za, "A/Equator2/Presets/Sine.equatorpreset", t, n); free(t);
+  t = file(argv[1], "sampler/key 66.equatorpreset", &n); add(&za, "A/Equator2/Presets/Far.equatorpreset", t, n); free(t);
+  const char *man = "<SoundPack name=\"A\">\n<Preset name=\"Sine\" engine=\"equator2\" path=\"Equator2/Presets/Sine.equatorpreset\"/>\n"
+                    "<Preset name=\"Far\" engine=\"equator2\" path=\"Equator2/Presets/Far.equatorpreset\"/>\n</SoundPack>\n";
+  add(&za, "A/A.manifest", man, strlen(man));
+  snprintf(line, sizeof line, "%s Pack B\n", id); add(&za, "glowneeds.txt", line, strlen(line));
+  static uint8_t wav[44 + 2 * 44100];
+  memcpy(wav, "RIFF", 4); le(wav + 4, 36 + 88200, 4); memcpy(wav + 8, "WAVEfmt ", 8); le(wav + 16, 16, 4); le(wav + 20, 1, 2); le(wav + 22, 1, 2);
+  le(wav + 24, 44100, 4); le(wav + 28, 88200, 4); le(wav + 32, 2, 2); le(wav + 34, 16, 2); memcpy(wav + 36, "data", 4); le(wav + 40, 88200, 4);
+  for (int i = 0; i < 44100; i++) le(wav + 44 + 2 * i, (uint32_t)(int32_t)(16000 * sin(6.283185307179586 * 440 * i / 44100)) & 0xffff, 2);
+  add(&zb, "S/x.wav", wav, sizeof wav);
+  const char *sfz = "<region> sample=x.wav pitch_keycenter=69 lokey=0 hikey=127 loop_mode=loop_continuous loop_start=0 loop_end=44099\n";
+  add(&zb, "S/x.sfz", sfz, strlen(sfz));
+  snprintf(line, sizeof line, "%s S/x.sfz\n", id); add(&zb, "glowsets.txt", line, strlen(line));
+
+  glow_zip *a = shut(&za), *b = shut(&zb);
+  if (!a || !b) { OK(0, "the two zips open"); return 1; }
+  glow_scan *sa = glow_scan_zip(a, "Pack A", 0), *sb = glow_scan_zip(b, "Pack B", 0);
+  const glow_ppack *p = sa && glow_scan_packs(sa) ? glow_scan_pack(sa, 0) : 0;
+  OK(p && p->nsounds == 2 && p->nskipped == 0 && p->sounds[0].preset >= 0 && p->sounds[1].preset >= 0 && !p->sounds[1].nz && p->sounds[1].page,
+     "a zip's two Equator2 presets are sounds for TROPIC");
+  if (!p || p->nsounds != 2) return 1;
+  OK(glow_scan_need(sa, id) && !strcmp(glow_scan_need(sa, id), "Pack B") && glow_scan_has(sb, id, 0) && !glow_scan_has(sa, id, 0), "the zip says which other one has the samples");
+  const glow_scan *shelf[2] = { sa, sb };
+  glow_tropic_made made;
+  glow_sound *none = glow_tropic_prepare(a, &p->sounds[1], shelf, 1, 48000, 1e9, 0, why, sizeof why);
+  OK(!none && strstr(why, "Pack B"), "without that zip it is not made: %s", why);
+  none = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1000, 0, why, sizeof why);
+  OK(!none && *why, "nor over its budget: %s", why);
+  glow_sound *far = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, &made, why, sizeof why);
+  OK(far && made.bytes >= 88200, "with it it is: %llu bytes, %.1f LUFS brought up by %.2f, load %.3f %s", (unsigned long long)made.bytes, made.lufs, made.gain, made.load, why);
+  glow_sound *sine = glow_tropic_prepare(a, &p->sounds[0], shelf, 2, 44100, 1e9, &made, why, sizeof why);
+  OK(sine != 0, "and the one of a plain wave: %.1f LUFS brought up by %.2f, load %.3f %s", made.lufs, made.gain, made.load, why);
+  const glow_ppack *pb = glow_scan_pack(sb, 0);
+  glow_sound *smp = glow_pack_prepare(b, &pb->sounds[0], 1e9, 0, 0, 0, 0);
+  glow_scan_free(sa); glow_scan_free(sb); glow_zip_close(a); glow_zip_close(b);   /* (they hold all they play) */
+
+  glow_config cfg = { 48000, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g || !far || !sine || !smp) { OK(0, "all is there to be played"); return 1; }
+  const int B = glow_names_of(g)->g_builtin_count();
+  OK(glow_put(g, 0, far) && glow_put(g, 1, sine) && glow_put(g, 2, smp), "both go into slots, beside a sampled sound");
+  glow_set(g, GS_SPACE, 0, 0);
+  glow_set(g, GS_SOUND, 0, (float)(B + 2)); hear(g, 4800, 48000);
+  m3(g, 0x91, 69, 100); hear(g, 24064, 48000); double want = loud; m3(g, 0x81, 69, 0); hear(g, 48000, 48000);
+  glow_set(g, GS_SOUND, 0, (float)B); hear(g, 4736, 48000);
+  OK(!strcmp(glow_names_of(g)->g_sound_name(B), "FAR") && !glow_names_of(g)->g_sound_is_kit(B), "its name is there for the screens: %s", glow_names_of(g)->g_sound_name(B));
+  m3(g, 0x91, 69, 100); hear(g, 24064, 48000);
+  OK(fabs(hz - 440) < 1 && loud > 0.01, "a key plays it, at 48 kHz a sample of 44.1: %.2f Hz, rms %.3f", hz, loud);
+  double db = 20 * log10(loud / want);
+  OK(fabs(db) < 4, "about as loud as the sampled sound (%.1f dB from it)", db);
+  static float s[1024]; int seen = 0, have = glow_snapshot(g, s, 1024);
+  for (int v = 0; have && v < 24; v++) seen += s[16 + 8 * v] == 0 && s[17 + 8 * v] == 69 && s[21 + 8 * v] > 0;
+  OK(seen == 1, "the picture for the screens has the note (%d)", seen);
+  m3(g, 0xE1, 0, 64 + 16); hear(g, 24064, 48000);
+  OK(fabs(hz - 880) < 3, "a finger an octave on: %.2f Hz", hz);
+  m3(g, 0x92, 69, 100); m3(g, 0x81, 69, 64); hear(g, 48000, 48000);
+  OK(fabs(hz - 440) < 1, "the next finger's note has its own bend: %.2f Hz", hz);
+  const float lvl = 0.8f;                             /* (the engine tells no track's level back) */
+  glow_set(g, GS_LEVEL, 0, 0); hear(g, 48000, 48000); hear(g, 4736, 48000);
+  OK(loud < 1e-4, "its track's level is over it (rms %.6f)", loud);
+  glow_set(g, GS_LEVEL, 0, lvl); hear(g, 48000, 48000);
+  OK(loud > 0.01, "and brings it back (level %.2f, rms %.3f)", lvl, loud);
+  m3(g, 0x82, 69, 0); hear(g, 96000 / 128 * 128, 48000); hear(g, 48000, 48000);
+  OK(loud < 1e-4, "let go it ends (rms %.6f)", loud);
+  for (int i = 0; i < 24; i++) m3(g, 0x91 + i % 15, 40 + i, 90);
+  hear(g, 4736, 48000); double many = loud;
+  for (int i = 0; i < 24; i++) m3(g, 0x81 + i % 15, 40 + i, 0);
+  hear(g, 96000 / 128 * 128, 48000); hear(g, 96000 / 128 * 128, 48000); hear(g, 4736, 48000);
+  OK(many > 0.01 && loud < 1e-4, "twenty-four keys at once, and none hangs (rms %.3f, then %.6f)", many, loud);
+  glow_set(g, GS_SOUND, 0, (float)(B + 1)); hear(g, 4736, 48000);
+  m3(g, 0x91, 69, 100); hear(g, 24064, 48000);
+  OK(fabs(hz - 440) < 2 && loud > 0.01, "one made for 44.1 kHz plays right at 48: %.2f Hz, rms %.3f", hz, loud);
+  glow_config other = { 44100, 0, 0 };
+  OK(glow_reopen(g, &other), "the engine opens again at 44.1 kHz");
+  glow_set(g, GS_SOUND, 0, (float)(B + 1)); hear(g, 4736, 44100);
+  m3(g, 0x91, 69, 100); hear(g, 24064, 44100);
+  OK(fabs(hz - 440) < 2 && loud > 0.01, "and its sounds with it: %.2f Hz, rms %.3f", hz, loud);
+  glow_clear(g, 1); hear(g, 4736, 44100); hear(g, 48000, 44100);
+  OK(loud < 1e-4 && glow_slot(g, 1) == GLOW_SLOT_EMPTY, "a slot emptied under a held note is silent (rms %.6f)", loud);
+  glow_close(g);
+  if (fails) printf("tropicslot: %d FAILED\n", fails); else printf("tropicslot: all passed\n");
+  return fails != 0;
+}

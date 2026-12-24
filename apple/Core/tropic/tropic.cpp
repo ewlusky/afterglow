@@ -122,6 +122,21 @@ public:
         return {s.regions.front().audio, s.regions.data(), s.regions.size()};
     }
 
+    std::size_t bytes() const noexcept
+    {
+        std::size_t n = 0;
+        for (const auto& t : tables)
+            n += t.second.samples.size() * sizeof (float);
+        for (const auto& s : sets)
+            if (s.second)
+                for (const auto& a : s.second->audio)
+                {
+                    for (const auto& c : a->channels) n += c.size() * sizeof (c[0]);
+                    for (const auto& c : a->channels16) n += c.size() * sizeof (c[0]);
+                }
+        return n;
+    }
+
     mutable std::vector<std::string> missing;
     mutable std::string refused;
 
@@ -253,6 +268,23 @@ extern "C" void tropic_close (tropic* t)
     try { delete t; } catch (...) {}
 }
 
+extern "C" int tropic_restart (tropic* t, double rate)
+{
+    if (t == nullptr || ! (rate >= 8000.0 && rate <= 384000.0))
+        return 0;
+    try
+    {
+        auto fresh = std::make_unique<synth::PresetProcessor> (*t->preset, rate);
+        t->engine = std::move (fresh);
+        t->queued = 0;
+        t->failed = false;
+        return 1;
+    }
+    catch (...) {}
+    return 0;
+}
+extern "C" size_t tropic_bytes (const tropic* t) { return t == nullptr ? 0 : t->assets->bytes(); }
+
 namespace
 {
 int put (tropic* t, long frame, synth::MidiEvent e) noexcept
@@ -318,6 +350,14 @@ extern "C" int tropic_cc (tropic* t, long frame, int channel, int number, int va
 extern "C" int tropic_all_notes_off (tropic* t, long frame)
 {
     return put (t, frame, midi (synth::MidiEvent::Type::AllNotesOff, 1));
+}
+
+extern "C" int tropic_all_sound_off (tropic* t, long frame)
+{
+    int all = 1;
+    for (int c = 1; c <= 16; ++c)
+        all &= put (t, frame, midi (synth::MidiEvent::Type::AllSoundOff, c));
+    return all;
 }
 
 extern "C" void tropic_macro (tropic* t, int number, float value)

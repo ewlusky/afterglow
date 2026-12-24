@@ -182,6 +182,25 @@ if [ "$kind" != tsan ]; then
     echo "FAIL the pack reader is not tested: Node makes the made-up packs and the pages' answers (packgold.mjs), and there is none here"; fails=$((fails + 1))
   fi
 fi
+if [ "$kind" = plain ] || [ "$kind" = asan ]; then
+  # TROPIC in a slot of the player's (glow_tropic.c), on its made-up presets and two zips that share their samples
+  # (its engine is C++: with the C++ compiler that goes with $CC, or with CXX)
+  cxx="${CXX:-$(printf %s "$CC" | sed 's/clang/clang++/; s/^gcc/g++/')}"
+  o="$out/tropicslot.o"; rm -rf "$o"; mkdir -p "$o"; te="$core/tropic/engine"
+  for f in "$here/tropicslot.c" "$core/glow_tropic.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$core"/copies/*.c; do
+    # shellcheck disable=SC2086
+    $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -c "$f" -o "$o/$(basename "$f" .c).o" &
+  done
+  san=; [ "$kind" = asan ] && san="-fsanitize=address,undefined"
+  for f in "$core/tropic/tropic.cpp" "$te"/*.cpp; do
+    case "$f" in */EffectRack.cpp) continue ;; esac   # (EffectRackModulation.cpp has it in it)
+    # shellcheck disable=SC2086
+    $cxx -std=c++17 -O2 -ffp-contract=off -w $san -I "$te" -c "$f" -o "$o/$(basename "$f" .cpp).o" &
+  done
+  wait
+  # shellcheck disable=SC2086
+  if $cxx $san "$o"/*.o -o "$out/tropicslot" $LIBS && $RUN "$out/tropicslot" "$core/tropic/test/made"; then :; else echo "FAIL tropicslot"; fails=$((fails + 1)); fi
+fi
 if [ "$kind" != tsan ]; then
   # SOLO (the engine for ".Strobe2" presets, solo/) and RACK (the effects of ".Strobe2" and ".Cypher2" presets, rack/)
   # on the bench with a preset made up in solotest.c: read whole, numbers only, the same in any blocks, silence after a

@@ -36,6 +36,8 @@ public struct GlowPackSound: Identifiable {
   /// A synth voice read from a preset of oscillators, not samples: no zones, and no memory to speak of.
   public let isSynth: Bool
 
+  /// An Equator2 preset, which TROPIC plays (Core/include/glow_tropic.h). Its samples may lie in another zip of the folder.
+  public let isTropic: Bool
   /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there.
   let zip: GlowZip
   let raw: UnsafePointer<glow_psound>
@@ -89,6 +91,8 @@ public final class GlowReady {
   /// `measured` is false when no engine was free for that and a usual level was taken.
   public let isSynth: Bool
   public let measured: Bool
+  /// An Equator2 preset: the part of one core's time that a held note took when it was measured. 0 for the others.
+  public let load: Double
 
   /// GlowCore's sound; nil once an engine has it.
   var raw: OpaquePointer?
@@ -107,6 +111,25 @@ public final class GlowReady {
     gain = made.gain
     isSynth = sound.isSynth
     measured = !sound.isSynth || made.measured != 0
+    load = 0
+    self.raw = raw
+  }
+
+  init(sound: GlowPackSound, raw: OpaquePointer, tropic made: glow_tropic_made) {
+    id = sound.id
+    name = sound.name
+    isKit = false
+    bytes = Int(made.bytes)
+    zones = sound.zones
+    samples = 0
+    mono = false
+    firmOnly = false
+    shortened = false
+    lufs = made.lufs
+    gain = made.gain
+    isSynth = false
+    measured = made.lufs > -100
+    load = Double(made.load)
     self.raw = raw
   }
 
@@ -143,7 +166,11 @@ final class GlowZip {
   let size: Int
   let changed: Date
   let zip: OpaquePointer
-  private let scan: OpaquePointer
+  let scan: OpaquePointer
+  /// The folder's zips as they were when this one was last listed, itself among them: where a preset's samples are
+  /// looked for. (Weak: a zip that has left the folder is not kept open by the others.)
+  private let beside = OSAllocatedUnfairLock(uncheckedState: [Weak]())
+  private struct Weak { weak var zip: GlowZip? }
   private let source: OpenFile
 
   init(url: URL, size: Int, changed: Date) throws {
@@ -224,6 +251,13 @@ final class GlowZip {
     return file
   }
 
+  /// Every zip a preset of this one is looked up in: itself first, then the others.
+  var shelf: [GlowZip] { [self] + beside.withLockUnchecked { $0.compactMap { $0.zip } }.filter { $0 !== self } }
+  func stand(beside zips: [GlowZip]) {
+    let all = zips.map { Weak(zip: $0) }
+    beside.withLockUnchecked { $0 = all }
+  }
+
   /// Its packs, as the library lists them.
   func packs() -> [GlowPack] {
     var out: [GlowPack] = []
@@ -245,6 +279,7 @@ final class GlowZip {
           about: GlowLibrary.text(s.desc),
           zones: Int(s.nz),
           isSynth: s.voice != nil,
+          isTropic: s.preset >= 0,
           zip: self,
           raw: raw))
       }
@@ -459,6 +494,8 @@ public final class GlowLibrary {
       }
       shelf.packs.append(contentsOf: packs)
     }
+    let all = shelf.zips.sorted { $0.key < $1.key }.map { $0.value }
+    for zip in all { zip.stand(beside: all) }
     shelf.packs.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     shelf.unread.sort { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
     return shelf
@@ -470,7 +507,16 @@ public final class GlowLibrary {
   /// AIFF are decoded by GlowCore as the pages decode them, anything else by iOS (an .m4a, an .mp3, a .caf).
   /// A synth voice has nothing to decode: it is played for a moment, unheard, for its level (GlowCore opens a second
   /// engine for that and closes it again: the app runs one, so one is free, and GlowEngine.spare keeps it so).
+  ///
+  /// An Equator2 preset is made for TROPIC, with its samples from whichever zip has them. One that is nothing but
+  /// samples falls back on those when TROPIC does not take it. `load` of what comes back says how much of one core's
+  /// time a held note took here.
   public static func prepare(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) throws -> GlowReady {
+    if sound.isTropic {
+      do {
+        return try tropic(sound, budget: budget)
+      } catch where sound.zones > 0 {}
+    }
     var made = glow_made()
     var why: UnsafePointer<CChar>?
     if sound.isSynth { GlowEngine.spare.lock() }
@@ -479,6 +525,21 @@ public final class GlowLibrary {
       throw Failure(text(why, or: "it could not be made ready"))
     }
     return GlowReady(sound: sound, raw: raw, made: made)
+  }
+
+  private static func tropic(_ sound: GlowPackSound, budget: Double) throws -> GlowReady {
+    let zips = sound.zip.shelf
+    var scans: [OpaquePointer] = zips.map { $0.scan }
+    var made = glow_tropic_made()
+    var why = [CChar](repeating: 0, count: 256)
+    // (the rate is only where it starts: the engine says its own when the sound goes into a slot)
+    let raw = withExtendedLifetime(zips) {
+      scans.withUnsafeMutableBufferPointer { shelf in
+        glow_tropic_prepare(sound.zip.zip, sound.raw, shelf.baseAddress!, Int32(shelf.count), 48_000, budget, &made, &why, why.count)
+      }
+    }
+    guard let raw = raw else { throw Failure(String(cString: why)) }
+    return GlowReady(sound: sound, raw: raw, tropic: made)
   }
 
   /// The samples' bytes a sound will take once made ready, known from its files' first bytes: nothing is decoded.

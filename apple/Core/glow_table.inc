@@ -9,6 +9,7 @@ GLUE_PCM(GLUE_DECL)
 GLUE_GROOVE(GLUE_DECL)
 int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *sm, int ns);
 int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o);
+int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);
 
 #define GLOW_VALUE(r, n, p) n,
 const glow_engine GLOW_NS(table) = {
@@ -18,5 +19,6 @@ const glow_engine GLOW_NS(table) = {
   GLUE_PAD(GLOW_VALUE)
   ag_pcm_slot,
   ag_pcm_slot_synth,
+  ag_pcm_slot_host,
   GLOW_BSS_A, GLOW_BSS_Z, GLOW_DATA_A, GLOW_DATA_Z
 };

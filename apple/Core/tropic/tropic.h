@@ -76,6 +76,11 @@ typedef struct tropic_assets {
 tropic *tropic_open(const char *text, size_t length, double rate, const tropic_assets *assets, char *why, size_t why_size);
 void tropic_close(tropic *t);
 
+/* The same preset from the start, at another rate: nothing plays, nothing is queued, the macros and the tempo stay.
+   As tropic_open, never while the handle is rendering. 1, or 0: it is as it was. */
+int tropic_restart(tropic *t, double rate);
+size_t tropic_bytes(const tropic *t);               /* what its samples and wavetables take in memory */
+
 /* Events, played at frame (0 = the first frame of the next tropic_render; a frame past that call's end is kept for
    a later one). Values are MIDI's, as the engine reads them: key and velocity 0..127, lift 0..127, press 0..127,
    bend 0..16383 (8192 is none; the range is the preset's), cc number and value 0..127 (74 is slide). Each returns 1,
@@ -86,6 +91,7 @@ int tropic_press(tropic *t, long frame, int channel, int value);
 int tropic_bend(tropic *t, long frame, int channel, int value);
 int tropic_cc(tropic *t, long frame, int channel, int number, int value);
 int tropic_all_notes_off(tropic *t, long frame);
+int tropic_all_sound_off(tropic *t, long frame);    /* and no release: every channel (the effects ring out) */
 
 /* Macros 1..5 at 0..1 (they start where the preset stores them) and the tempo in beats a minute (120 at open). They
    hold from the next tropic_render on. */

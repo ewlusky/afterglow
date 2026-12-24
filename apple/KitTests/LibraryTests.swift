@@ -254,13 +254,36 @@ final class LibraryTests: XCTestCase {
   func testPacksThatShareTheirSampleSetsLieInOneZip() throws {
     let library = try self.library(["Open Packs.zip"])
     XCTAssertEqual(library.packs.map { $0.name }, ["First Pack", "Second Pack"])
-    XCTAssertEqual(library.packs.map { $0.sounds.count }, [5, 3])
+    XCTAssertEqual(library.packs.map { $0.sounds.filter { $0.zones > 0 }.count }, [5, 3])
     let own = try GlowLibrary.prepare(try sound(library, "First Pack", "Plain"))
     let next = try GlowLibrary.prepare(try sound(library, "Second Pack", "From Next Door"))
     XCTAssertEqual(next.bytes, own.bytes, "a set of the first pack, played by a preset of the second")
     XCTAssertEqual(next.samples, 4)
-    let why = library.packs[0].skipped.first { $0.name == "Grain" }?.why
-    XCTAssertEqual(why, "a sound for the Equator2 engine")
+    XCTAssertTrue(try sound(library, "First Pack", "Grain").isTropic, "what is not only samples is a sound for TROPIC")
+  }
+
+  /// An Equator2 preset on its own engine in a slot, its samples in another zip of the folder.
+  func testAnEquator2PresetPlaysWithTheSamplesOfAnotherZip() throws {
+    let library = try self.library(["Tropic.zip"])
+    let alone = try sound(library, "Tropic", "Far")
+    XCTAssertTrue(alone.isTropic)
+    XCTAssertEqual(alone.zones, 0)
+    XCTAssertThrowsError(try GlowLibrary.prepare(alone)) { error in
+      XCTAssertEqual(error.localizedDescription, "it needs the zip \"Tropic Samples\"")
+    }
+    try library.add(try madeUp().appendingPathComponent("Tropic Samples.zip"))
+    let far = try GlowLibrary.prepare(try sound(library, "Tropic", "Far"))
+    XCTAssertGreaterThan(far.bytes, 80_000)
+    XCTAssertTrue(far.measured)
+    XCTAssertGreaterThan(far.load, 0)
+    let rig = try Rig()
+    let slots = GlowSlots(engine: rig.unit.engine)
+    let wave = try slots.hold(try GlowLibrary.prepare(try sound(library, "Tropic", "Wave")))
+    let there = try slots.hold(far)
+    try library.remove(file: "Tropic Samples.zip")
+    var position = 0
+    XCTAssertGreaterThan(loudest(rig, at: &position, sound: there, note: 69), 0.01)
+    XCTAssertGreaterThan(loudest(rig, at: &position, sound: wave, note: 60), 0.01)
   }
 
   func testASoundTheReaderDoesNotDecodeGoesThroughIOS() throws {

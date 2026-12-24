@@ -730,6 +730,14 @@ if (real) {
 } else {
   const zips = { ...makeFixtures(), 'Odd.zip': oddZip(), 'Hard.zip': hardZip(), 'Synth Pack.zip': synthZip(), 'Synth Ways.zip': waysZip(), 'Open Packs.zip': openPacksZip() };
   zips['Host.zip'] = zipOf([['Host Keys/Host Keys.sfz', '<region> sample=tone.caf pitch_keycenter=60\n'], ['Host Keys/tone.caf', cafOf(tone(4000, 1, 44100, 100, 0, 77))]]);
+  // two zips of a library that shares its sounds (tools/openpacks/library.py): the first one's sampled preset for the
+  // Equator2 engine plays what the second has. (The native reader has them for TROPIC; a page leaves them out)
+  const madeUp = (f) => fs.readFileSync(path.join(here, '../tropic/test/made', f)), far = 'a11ce000000040008000000000000003';
+  zips['Tropic.zip'] = zipOf([['T/T.manifest', '<SoundPack name="Tropic">\n<Preset name="Wave" engine="Equator2" path="Equator2/Presets/Wave.equatorpreset"/>\n<Preset name="Far" engine="Equator2" path="Equator2/Presets/Far.equatorpreset"/>\n</SoundPack>\n'],
+    ['T/Equator2/Presets/Wave.equatorpreset', madeUp('wave/sine.equatorpreset')], ['T/Equator2/Presets/Far.equatorpreset', madeUp('sampler/key 66.equatorpreset')],
+    ['glowneeds.txt', `${far} Tropic Samples\n`]]);
+  zips['Tropic Samples.zip'] = zipOf([['glowsets.txt', `${far} Sounds/A/A.sfz\n`], ['Sounds/A/A.wav', wavOf(tone(44100, 1, 44100, 100, 0, 5), 'i16')],
+    ['Sounds/A/A.sfz', '<region> sample=A.wav lokey=0 hikey=127 pitch_keycenter=69 loop_mode=loop_continuous loop_start=0 loop_end=44099\n']]);
   const whole = zips['Test Pack.zip'];
   zips['Not A Zip.zip'] = Buffer.from('this is not a zip file at all, only some text that is long enough');
   zips['Cut Short.zip'] = whole.subarray(0, whole.length >> 1);

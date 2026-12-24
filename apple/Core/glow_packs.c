@@ -216,6 +216,7 @@ typedef struct { char id[32]; int f; } idrow;            /* an id and the entry 
 typedef struct { idrow *v; int n, cap; } idlist;
 struct glow_scan {
   arena keep, pack, one;                /* what is handed out; a pack's texts while it is read; one sound's */
+  idlist needs; const char **need; int nneed, cneed;   /* and what its presets need of another zip's (glowneeds.txt): its name */
   idlist sets, tables;                  /* what the zip lists by ids: its sample sets' .sfz (glowsets.txt), its wavetables (glowtables.txt) */
   jmp_buf out;
   const glow_zip *z;
@@ -607,22 +608,23 @@ static glow_psound *sound(glow_scan *sc, making *m, str name, int kit, int cat, 
   s->kit = kit; s->cat = cat; s->col[0] = c0; s->col[1] = c1; s->at = m->at++;
   glow_pzone *z = (glow_pzone *)get(&sc->keep, (size_t)(nz > 0 ? nz : 1) * sizeof *z);
   if (nz > 0) memcpy(z, zones, (size_t)nz * sizeof *z);
-  s->zones = z; s->nz = nz;
+  s->zones = z; s->nz = nz; s->preset = GLOW_NONE;
   return s;
 }
+#define OWN(s) ((s)->voice != 0 || (s)->page != 0)          /* (a sound of this reader's own: a page leaves it out) */
 static void pack_done(glow_scan *sc, making *m, str id, int kind)
 {
   glow_ppack *p = PUSH(&sc->keep, sc->packs, sc->npacks, sc->cpacks);
   const char *pid = dup_s(&sc->keep, id);
   /* (two sounds of one name in a pack: the second is NAME 2. The sampled ones first, among themselves as on a page;
-     then the synth voices, each unlike every name there is by then) */
+     then the synth voices and TROPIC's, each unlike every name there is by then) */
   for (int voices = 0; voices < 2; voices++) for (int i = 0; i < m->n; i++) {
     glow_psound *s = &m->s[i];
-    if ((s->voice != 0) != voices) continue;
+    if (OWN(s) != voices) continue;
     str base = cstr(s->name), n = base;
     for (int k = 2;; k++) {
       int j;
-      for (j = 0; j < m->n; j++) if (j != i && (j < i || (voices && !m->s[j].voice)) && (voices || !m->s[j].voice) && eqi(cstr(m->s[j].name), n)) break;
+      for (j = 0; j < m->n; j++) if (j != i && (j < i || (voices && !OWN(&m->s[j]))) && (voices || !OWN(&m->s[j])) && eqi(cstr(m->s[j].name), n)) break;
       if (j == m->n) break;
       char num[16]; int d = 0, v = k;
       num[15] = 0;
@@ -828,6 +830,25 @@ static void list_by_id(glow_scan *sc, const char *name, idlist *o)
     memcpy(r->id, l.p, 32); r->f = s;
   }
 }
+static void list_needs(glow_scan *sc)               /* glowneeds.txt: ids that another zip has, and which (n: its name's place) */
+{
+  int f = glow_zip_find(sc->z, "glowneeds.txt");
+  if (f < 0) return;
+  str t = text_of(sc, &sc->keep, f);
+  for (size_t at = 0; at <= t.n;) {
+    size_t e = find(t, LIT("\n"), at), n = 0;
+    if (e == NPOS) e = t.n;
+    str l = sub(t, at, e);
+    at = e + 1;
+    if (l.n && l.p[l.n - 1] == '\r') l.n--;
+    while (n < l.n && n < 32 && (is_digit(l.p[n]) || (l.p[n] >= 'a' && l.p[n] <= 'f'))) n++;
+    if (n < 32 || l.n < 34 || l.p[32] != ' ') continue;
+    idrow *r = PUSH(&sc->keep, sc->needs.v, sc->needs.n, sc->needs.cap);
+    memcpy(r->id, l.p, 32); r->f = sc->needs.n - 1;
+    const char **w = PUSH(&sc->keep, sc->need, sc->nneed, sc->cneed);
+    *w = dup_s(&sc->keep, sub(l, 33, l.n));
+  }
+}
 static int by_id(const idlist *l, const char *id, size_t n)   /* the entry of an id written with or without its dashes, or -1 */
 {
   char h[32]; size_t k = 0;
@@ -874,8 +895,9 @@ static int is_equator2(str head)                    /* /\sversion="2/ */
   for (size_t at = 0; (at = find(head, LIT("version=\"2"), at)) != NPOS; at++) if (at > 0 && ws_before(head.p, at)) return 1;
   return 0;
 }
-/* What an Equator2 preset plays in a slot: a set's .sfz and how it is tuned, or -1 and why. Its own engine
-   is not behind the slots yet, so only a sound that is nothing but samples is played, by the loudest of its sources. */
+/* What an Equator2 preset plays in a slot: a set's .sfz and how it is tuned, or -1 and why.
+   Only a sound that is nothing but samples is one here, played by the loudest of its sources; every other is for its own
+   engine (glow_tropic.h). -2: nothing of it sounds. */
 static int equator2(glow_scan *sc, arena *a, str pre, tuning *how, str *why)
 {
   size_t b0 = find(pre, LIT("<SAMPLER>"), 0), b1 = b0 == NPOS ? NPOS : find(pre, LIT("</SAMPLER>"), b0 + 9);
@@ -901,7 +923,7 @@ static int equator2(glow_scan *sc, arena *a, str pre, tuning *how, str *why)
   }
   if (other) { *why = LIT("a sound for the Equator2 engine"); return -1; }
   if (gone) { *why = join(a, LIT("its samples ("), lost, LIT(") are not in this pack")); return -1; }
-  if (best < 0) *why = LIT("none of its sources is on");
+  if (best < 0) { *why = LIT("none of its sources is on"); return -2; }
   return best;
 }
 
@@ -936,7 +958,13 @@ static void noise_pack(glow_scan *sc, int man)
       if (is_equator2(head)) {
         str why = { 0, 0 };
         sfz = equator2(sc, oa, pre, &how, &why);
-        if (sfz < 0) { skipped(sc, &m, name, why); continue; }
+        if (sfz == -2) { skipped(sc, &m, name, why); continue; }
+        if (sfz < 0) {                                     /* (TROPIC plays it: its sets may lie in another zip) */
+          glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
+                                 ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, 0, 0);
+          s->preset = p; s->page = dup_s(&sc->keep, why);
+          continue;
+        }
       } else for (int k = 0; k < 2 && sfz < 0; k++) {
         str raw, tag;
         if (!sampler_on(pre, k + 1) || !module_set(pre, k, &raw, &tag)) continue;
@@ -962,6 +990,7 @@ static void noise_pack(glow_scan *sc, int man)
       glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
                              ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, z, nz);
       s->has_release = has_release; s->release = release;
+      if (is_equator2(head)) s->preset = p;
     } else if (startsi(engine, LIT("multisynth")) && p >= 0) {
       str res_dir = join(oa, name_of(sc, p), LIT(".resources/"), LIT(""));
       kfile *files = 0; int nf = 0, cf = 0, nres = 0, total = glow_zip_count(sc->z);
@@ -1211,6 +1240,7 @@ glow_scan *glow_scan_zip(const glow_zip *z, const char *zip_name, const char **w
   if (code) { if (why) *why = code == 1 ? "no memory" : sc->why; glow_scan_free(sc); return 0; }
   int total = glow_zip_count(z), nloose = 0, nman = 0;
   list_by_id(sc, "glowsets.txt", &sc->sets); list_by_id(sc, "glowtables.txt", &sc->tables);
+  list_needs(sc);
   for (int i = 0; i < total; i++) if (endsi(name_of(sc, i), LIT(".manifest"))) { nman++; noise_pack(sc, i); }
   for (int i = 0; i < total; i++) if (eqi(base_of(name_of(sc, i)), LIT("renders.json"))) rendered_kits(sc, i, cstr(zip_name));
   int *loose = (int *)get(&sc->pack, (size_t)(total ? total : 1) * sizeof *loose);
@@ -1524,7 +1554,7 @@ glow_sound *glow_pack_prepare(const glow_zip *z, const glow_psound *s, double bu
   if (made) memset(made, 0, sizeof *made);
   if (why) *why = 0;
   if (s->voice) return voice_prepare(s, made, why);
-  if (s->nz < 1) { if (why) *why = "a sound without a sample"; return 0; }
+  if (s->nz < 1) { if (why) *why = s->page ? "a sound for the Equator2 engine" : "a sound without a sample"; return 0; }
   if (!glow_pack_plan(z, s, budget, &plan)) { if (why) *why = "no memory"; return 0; }
   nz = plan.nz;
   if (!plan.fits) { w = "its samples are larger than a sound may be"; goto out; }
@@ -1588,6 +1618,13 @@ out:
   free(plan.zones); free(at); free(rep); free(loud); free(zb); free(done);
   return snd;
 }
+
+const char *glow_scan_need(const glow_scan *s, const char *id)
+{
+  int k = by_id(&s->needs, id, strlen(id));
+  return k < 0 ? 0 : s->need[k];
+}
+int glow_scan_has(const glow_scan *s, const char *id, int table) { return by_id(table ? &s->tables : &s->sets, id, strlen(id)) >= 0; }
 
 /* ---- a sample set, whole -------------------------------------------------------------------------------------------- */
 /* (set first: the two are one address; a scan of its own holds its texts and its lists, so the caller's is only read) */
