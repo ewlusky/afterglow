@@ -1093,6 +1093,29 @@ final class FaceTests: XCTestCase {
     }
   }
 
+  /// And none of what stands still lies outside the window, or on something else: the app has two buttons more than the plug-in.
+  func testNoWindowCutsAButtonOff() {
+    var press = FacePose(row: FaceTable.effects, name: "Slow Weather With A Long Name")
+    press.mover = FaceMover.all[FaceMover.place("press")]
+    for w in stride(from: 320.0, through: 1400, by: 20) {
+      for h in stride(from: 240.0, through: 1000, by: 40) {
+        for pose in [FacePose(row: FaceTable.effects, name: "Slow Weather With A Long Name"), FacePose(row: FaceTable.effects, name: "Undertow"), press] {
+          for app in [false, true] {
+            var pose = pose
+            (pose.finds, pose.beats) = (app, app)
+            let still = FaceLayout(FaceScreen(w: w, h: h), pose).things.filter { FaceScene.answers($0.item) && $0.rolls.isEmpty }
+            for (i, t) in still.enumerated() {
+              let out = t.box.x < -0.01 || t.box.y < -0.01 || t.box.right > w + 0.01 || t.box.bottom > h + 0.01
+              let on = still[(i + 1)...].first { !t.box.inset(0.5, 0.5).apart(from: $0.box.inset(0.5, 0.5)) }
+              guard out || on != nil else { continue }
+              XCTFail("\(Int(w)) x \(Int(h)), \(app ? "app" : "plug-in"), \(pose.name), \(pose.mover?.key ?? "no mover"): \(t.item) \(t.box) \(out ? "is outside" : "lies on \(on!.item) \(on!.box)")")
+            }
+          }
+        }
+      }
+    }
+  }
+
   func testAnotherSoundIsOneStep() {
     let p = FacePerson(sound: 0), was = p.bench.values, routes = p.bench.routes
     p.tap(.button(.after))

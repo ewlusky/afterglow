@@ -194,7 +194,7 @@ struct FaceLayout {
     let head = rows[0].inset(wide ? 20 : 8, 0)
     if wide {
       let named = FaceFont.width(pose.name, 24, .bold) + 14 + (pose.mover == nil ? 88 : 0)
-      let parts = head.columns([min(named, 340), -1, toolsWide], gap: 12)
+      let parts = head.columns([min(named, 340, head.w - toolsWide - 24), -1, toolsWide], gap: 12)
       who(parts[0], 24)
       add(.word(.line), parts[1])
       tools(parts[2])
@@ -242,10 +242,11 @@ struct FaceLayout {
     let s = screen, room = FaceBox(s.left + 10, s.top + 4, s.w - s.left - s.right - 20, s.h - s.top - 4 - max(6, s.bottom))
     let rows = room.rows([44, -1, 72], gap: 4), named = FaceFont.width(pose.name, 19, .bold) + 14 + (pose.mover == nil ? 88 : 0)
     let tabbed = room.w >= 900
-    let head = rows[0].columns([min(named, 300)] + (tabbed ? [310] : []) + [-1, toolsWide], gap: 10)
+    // (in a narrow window the name gives way, and not the buttons)
+    let head = rows[0].columns([tabbed ? min(named, 300) : min(named, 300, room.w - toolsWide - 20)] + (tabbed ? [310] : []) + [-1, toolsWide], gap: 10)
     who(head[0], 19)
     if tabbed { tabs(head[1]) }
-    add(.word(.line), head[head.count - 2])
+    if head[head.count - 2].w >= 110 { add(.word(.line), head[head.count - 2]) }     // (or it would be one word above the other)
     tools(head[head.count - 1])
     if let sheet = pose.sheet {
       self.sheet(sheet, FaceBox(room.x, rows[1].y, room.w, rows[2].bottom - rows[1].y))
@@ -278,7 +279,7 @@ struct FaceLayout {
 
   /// The sound's name, and one before and one after it. While a mover is chosen on a small screen, the name alone.
   private mutating func who(_ box: FaceBox, _ size: Double) {
-    let arrows = shape == .whole || pose.mover == nil
+    let arrows = shape == .whole || pose.mover == nil && box.w >= 132
     let most = box.w - (arrows ? 88 : 0), named = min(most, FaceFont.width(pose.name, size, .bold) + 14 + (pose.changed ? 12 : 0))
     let y = box.midY - 22
     if arrows { add(.button(.before), FaceBox(box.x, y, 44, 44)) }
@@ -288,14 +289,16 @@ struct FaceLayout {
 
   private var beatWide: Double { 66 }
   /// The tempo stands among the tools. Not on a narrow screen, and not where "Done" needs the room.
-  private var beatHere: Bool { pose.beats && (shape == .whole || shape == .tall && screen.w - screen.left - screen.right >= 680 || shape == .low && pose.mover == nil) }
-  private var toolsWide: Double { 90 + (keys ? 0 : 46) + (pose.finds ? 46 : 0) + (beatHere ? beatWide + 2 : 0) + (pose.mover != nil && shape != .whole ? 74 : 0) }
+  private var beatHere: Bool { pose.beats && (shape == .whole || shape == .tall && breadth >= 680 || shape == .low && pose.mover == nil && breadth >= 560) }
+  private var findHere: Bool { pose.finds && (shape != .low || pose.mover == nil || breadth >= 480) }
+  private var breadth: Double { screen.w - screen.left - screen.right }
+  private var toolsWide: Double { 90 + (keys ? 0 : 46) + (findHere ? 46 : 0) + (beatHere ? beatWide + 2 : 0) + (pose.mover != nil && shape != .whole ? 74 : 0) }
   /// From the right: again, back, "Show me" where there are no keys, instruments where the app connects them, the tempo, and
   /// "Done" while a mover is chosen.
   private mutating func tools(_ box: FaceBox) {
     let y = box.midY - 22
     var x = box.right - 44
-    for b in [FaceButton.redo, .undo] + (keys ? [] : [.show]) + (pose.finds ? [.find] : []) {
+    for b in [FaceButton.redo, .undo] + (keys ? [] : [.show]) + (findHere ? [.find] : []) {
       add(.button(b), FaceBox(x, y, 44, 44))
       x -= 46
     }
