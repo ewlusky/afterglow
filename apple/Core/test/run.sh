@@ -187,7 +187,7 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # (its engine is C++: with the C++ compiler that goes with $CC, or with CXX)
   cxx="${CXX:-$(printf %s "$CC" | sed 's/clang/clang++/; s/^gcc/g++/')}"
   o="$out/tropicslot.o"; rm -rf "$o"; mkdir -p "$o"; te="$core/tropic/engine"
-  for f in "$here/tropicslot.c" "$core/glow_tropic.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$core"/copies/*.c; do
+  for f in "$here/tropicslot.c" "$core/glow_tropic.c" "$core/glow_store.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$core"/copies/*.c; do
     # shellcheck disable=SC2086
     $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -c "$f" -o "$o/$(basename "$f" .c).o" &
   done
@@ -199,7 +199,7 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   done
   wait
   # shellcheck disable=SC2086
-  if $cxx $san "$o"/*.o -o "$out/tropicslot" $LIBS && $RUN "$out/tropicslot" "$core/tropic/test/made"; then :; else echo "FAIL tropicslot"; fails=$((fails + 1)); fi
+  if $cxx $san "$o"/*.o -o "$out/tropicslot" $LIBS && rm -rf "$out/store" && mkdir -p "$out/store" && $RUN "$out/tropicslot" "$core/tropic/test/made" "$out/store"; then :; else echo "FAIL tropicslot"; fails=$((fails + 1)); fi
 fi
 if [ "$kind" != tsan ]; then
   # SOLO (the engine for ".Strobe2" presets, solo/) and RACK (the effects of ".Strobe2" and ".Cypher2" presets, rack/)

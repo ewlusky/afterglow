@@ -2,8 +2,9 @@
  * zip is found there, and the player's notes, bends, levels and slots reach the engine.
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
  *
- *   tropicslot apple/Core/tropic/test/made */
+ *   tropicslot apple/Core/tropic/test/made FOLDER (an empty one: the store's, glow_store.c) */
 #include "glow_tropic.h"
+#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +47,7 @@ static char *file(const char *dir, const char *name, size_t *n)
   char *b = (char *)malloc(1 << 18); *n = fread(b, 1, 1 << 18, f); fclose(f); return b;
 }
 
+#define NO_STORE 0
 /* ---- an engine heard ---- */
 static float L[96000], R[96000];
 static double loud, hz;
@@ -65,7 +67,7 @@ static void m3(glow *g, int st, int a, int b) { glow_midi(g, GLOW_PORT_SCREEN, 0
 
 int main(int argc, char **argv)
 {
-  if (argc < 2) return 2;
+  if (argc < 3) { printf("tropicslot MADE FOLDER (an empty one, for the store)\n"); return 2; }
   setvbuf(stdout, 0, _IONBF, 0);
   static zipper za, zb;
   static const char ID[] = "a11ce00000004000800000000000 0003";
@@ -109,16 +111,42 @@ int main(int argc, char **argv)
   OK(glow_scan_need(sa, id) && !strcmp(glow_scan_need(sa, id), "Pack B") && glow_scan_has(sb, id, 0) && !glow_scan_has(sa, id, 0), "the zip says which other one has the samples");
   const glow_scan *shelf[2] = { sa, sb };
   glow_tropic_made made;
-  glow_sound *none = glow_tropic_prepare(a, &p->sounds[1], shelf, 1, 48000, 1e9, 0, why, sizeof why);
+  glow_sound *none = glow_tropic_prepare(a, &p->sounds[1], shelf, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
   OK(!none && strstr(why, "Pack B"), "without that zip it is not made: %s", why);
-  none = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1000, 0, why, sizeof why);
+  none = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1000, NO_STORE, 0, why, sizeof why);
   OK(!none && *why, "nor over its budget: %s", why);
-  glow_sound *far = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, &made, why, sizeof why);
+  glow_sound *far = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, NO_STORE, &made, why, sizeof why);
   OK(far && made.bytes >= 88200, "with it it is: %llu bytes, %.1f LUFS brought up by %.2f, load %.3f %s", (unsigned long long)made.bytes, made.lufs, made.gain, made.load, why);
-  glow_sound *sine = glow_tropic_prepare(a, &p->sounds[0], shelf, 2, 44100, 1e9, &made, why, sizeof why);
-  glow_sound *named = glow_tropic_prepare(a, &p->sounds[2], shelf, 1, 48000, 1e9, 0, why, sizeof why);
+  glow_tropic_made was = made;
+  /* the same from a store: the set as a file, read where it lies */
+  glow_store *st = glow_store_open(argv[2], 1 << 20, 0);
+  glow_tropic_made kept;
+  glow_sound *from = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, st, &kept, why, sizeof why);
+  OK(from && kept.stored == 88200 && kept.bytes == was.bytes - 88200 + 22050 && kept.lufs == was.lufs && kept.gain == was.gain, "from the store it is the same: %.1f LUFS, %d bytes read there, %d held in memory %s",
+     kept.lufs, (int)kept.stored, (int)kept.bytes, why);
+  glow_sound *again = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, st, &kept, why, sizeof why);
+  OK(again && kept.lufs == was.lufs, "and once more, with the file that is there %s", why);
+  glow_sound_free(again); glow_sound_free(from);
+  { char path[1400]; int n = 0; const char *q = argv[2]; DIR *d = opendir(q); struct dirent *e;
+    while (d && (e = readdir(d)) != 0) if (strstr(e->d_name, ".gset")) { snprintf(path, sizeof path, "%s/%s", q, e->d_name); n++; }
+    if (d) closedir(d);
+    OK(n == 1 && !strncmp(strrchr(path, '/') + 1, "a11ce000", 8), "one file, called by the set's id (%d)", n);
+    FILE *f = fopen(path, "r+b"); if (f) { fseek(f, 12, SEEK_SET); fputs("what?", f); fclose(f); }
+    from = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, st, &kept, why, sizeof why);
+    OK(from && kept.lufs == was.lufs, "a file that is not what it should be is made again %s", why);
+    glow_store *tiny = glow_store_open(q, 1000, 0);
+    glow_sound *no = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, tiny, 0, why, sizeof why);
+    OK(no != 0, "a store that is too small still reads what is there"); glow_sound_free(no);
+    glow_sound_free(from); remove(path);
+    OK(!glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, tiny, 0, why, sizeof why) && strstr(why, "room"), "but takes nothing new: %s", why);
+    glow_store_close(tiny);
+    snprintf(path, sizeof path, "%s/old-0.gset", q); f = fopen(path, "wb"); if (f) { for (int i = 0; i < 1000; i++) fwrite(wav, 1, 1024, f); fclose(f); }
+    glow_sound_free(far); far = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, st, &was, why, sizeof why);
+    OK(far && !(f = fopen(path, "rb")), "an older file makes way for a new one %s", why); }
+  glow_sound *sine = glow_tropic_prepare(a, &p->sounds[0], shelf, 2, 44100, 1e9, NO_STORE, &made, why, sizeof why);
+  glow_sound *named = glow_tropic_prepare(a, &p->sounds[2], shelf, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
     OK(!named && strstr(why, "Pack B"), "a wave called by its name is asked of the zip that has it: %s", why);
-    named = glow_tropic_prepare(a, &p->sounds[2], shelf, 2, 48000, 1e9, &made, why, sizeof why);
+    named = glow_tropic_prepare(a, &p->sounds[2], shelf, 2, 48000, 1e9, NO_STORE, &made, why, sizeof why);
     OK(named != 0 && made.gain > 8, "and played from there: faint, %.1f LUFS, brought up by %.1f %s", made.lufs, made.gain, named ? "" : why);
   OK(sine != 0, "and the one of a plain wave: %.1f LUFS brought up by %.2f, load %.3f %s", made.lufs, made.gain, made.load, why);
   const glow_ppack *pb = glow_scan_pack(sb, 0);
@@ -175,7 +203,7 @@ int main(int argc, char **argv)
   OK(fabs(hz - 440) < 2 && loud > 0.01, "and its sounds with it: %.2f Hz, rms %.3f", hz, loud);
   glow_clear(g, 1); hear(g, 4736, 44100); hear(g, 48000, 44100);
   OK(loud < 1e-4 && glow_slot(g, 1) == GLOW_SLOT_EMPTY, "a slot emptied under a held note is silent (rms %.6f)", loud);
-  glow_close(g);
+  glow_close(g); glow_store_close(st);
   if (fails) printf("tropicslot: %d FAILED\n", fails); else printf("tropicslot: all passed\n");
   return fails != 0;
 }

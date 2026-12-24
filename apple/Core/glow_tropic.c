@@ -14,12 +14,15 @@
 #include <time.h>
 
 /* ---- what the player says to it (ag_engine.h ag_host), on the audio thread ----------------------------------------- */
+#define SETS 12                                       /* big sets a preset may have (it has six sources) */
+typedef struct { tropic *t; int n; glow_kept *kept[SETS]; } hosted;
 static int seven(float v) { return v <= 0 ? 0 : v >= 1 ? 127 : (int)(v * 127.0f + 0.5f); }
 static void say(void *ctx, int what, int at, int ch, int note, float v)
 {
-  tropic *t = (tropic *)ctx;
+  const hosted *h = (const hosted *)ctx;
+  tropic *t = h->t;
   switch (what) {
-  case AGH_ON: { int s = seven(v); tropic_note_on(t, at, ch, note, s ? s : 1); break; }
+  case AGH_ON: { int s = seven(v); for (int i = 0; i < h->n; i++) glow_kept_note(h->kept[i], note, s ? s : 1); tropic_note_on(t, at, ch, note, s ? s : 1); break; }
   case AGH_OFF: tropic_note_off(t, at, ch, note, seven(v)); break;
   case AGH_BEND: {                                    /* (a finger's whole way is 48 semitones, as every MPE instrument
                                                          sends it; how far the preset goes along is the preset's) */
@@ -34,14 +37,21 @@ static void say(void *ctx, int what, int at, int ch, int note, float v)
   default: break;
   }
 }
-static void render(void *ctx, float *l, float *r, int n) { tropic_render((tropic *)ctx, l, r, n); }
-static int rate_of(void *ctx, float sr) { return tropic_restart((tropic *)ctx, sr); }
-static void gone(void *ctx) { tropic_close((tropic *)ctx); }
+static void render(void *ctx, float *l, float *r, int n) { tropic_render(((hosted *)ctx)->t, l, r, n); }
+static int rate_of(void *ctx, float sr) { return tropic_restart(((hosted *)ctx)->t, sr); }
+static void gone(void *ctx)
+{
+  hosted *h = (hosted *)ctx;
+  if (h->t) tropic_close(h->t);                       /* (first: it reads them) */
+  for (int i = 0; i < h->n; i++) glow_store_drop(h->kept[i]);
+  free(h);
+}
 
 /* ---- its samples and wavetables, from whichever zip has them ------------------------------------------------------- */
 typedef struct {
   const glow_scan *const *shelf; int n;
-  double budget; uint64_t bytes;
+  double budget; uint64_t bytes, stored;
+  glow_store *store; hosted *h;
   glow_samples *set; glow_table *table;               /* the last ones handed over (the engine has copied them by now) */
   tropic_audio *audio; tropic_region *regions;
   const short **ch;
@@ -73,17 +83,23 @@ static int find_set(void *ctx, const char *id, tropic_set *out)
   if (!s) return 0;
   if (!(f->set = glow_samples_open(s, id, &w))) return refuse(f, w);
   glow_samples *g = f->set;
-  if ((double)(f->bytes + g->bytes) > f->budget) return refuse(f, "its samples are larger than a sound may be");
-  f->bytes += g->bytes;
+  glow_kept *big = 0;
+  if (f->store && glow_store_wants(f->store, g->bytes) && f->h->n < SETS) {
+    if (!(big = glow_store_keep(f->store, id, g, &w))) return refuse(f, w);
+    f->h->kept[f->h->n++] = big; f->stored += g->bytes; f->bytes += glow_kept_held(big);
+  } else {
+    if ((double)(f->bytes + g->bytes) > f->budget) return refuse(f, "its samples are larger than a sound may be");
+    f->bytes += g->bytes;
+  }
   f->audio = (tropic_audio *)calloc((size_t)g->ns, sizeof *f->audio);
   f->ch = (const short **)calloc((size_t)g->ns * 2, sizeof *f->ch);
   f->regions = (tropic_region *)calloc((size_t)g->nz, sizeof *f->regions);
   if (!f->audio || !f->ch || !f->regions) return refuse(f, "no memory");
   for (int k = 0; k < g->ns; k++) {
-    if (!glow_samples_decode(g, k, &w)) return refuse(f, w);
+    if (!big && !glow_samples_decode(g, k, &w)) return refuse(f, w);
     const glow_ssample *m = &g->samples[k];
-    f->ch[2 * k] = m->pcm[0]; f->ch[2 * k + 1] = m->pcm[1];
-    f->audio[k] = (tropic_audio){ 0, (int)m->ch, (long)m->frames, (double)m->rate, &f->ch[2 * k] };
+    for (int c = 0; c < 2; c++) f->ch[2 * k + c] = big ? glow_kept_pcm(big, k, c) : m->pcm[c];
+    f->audio[k] = (tropic_audio){ 0, (int)m->ch, (long)m->frames, (double)m->rate, &f->ch[2 * k], big != 0 };
   }
   int nr = 0;
   for (int i = 0; i < g->nz; i++) {
@@ -184,7 +200,7 @@ static void macro_name(char out[12], const char *p, size_t n, int k)
   }
 }
 glow_sound *glow_tropic_prepare(const glow_zip *z, const glow_psound *s, const glow_scan *const *shelf, int n, float rate, double budget,
-                                glow_tropic_made *made, char *why, size_t why_size)
+                                glow_store *store, glow_tropic_made *made, char *why, size_t why_size)
 {
   size_t len = 0; void *own = 0; const char *w = 0; char said[256] = "";
   finder f;
@@ -193,15 +209,18 @@ glow_sound *glow_tropic_prepare(const glow_zip *z, const glow_psound *s, const g
   if (why && why_size) why[0] = 0;
   const uint8_t *text = s->preset < 0 ? 0 : glow_zip_bytes(z, s->preset, &len, &own, &w);
   if (!text) { if (why) snprintf(why, why_size, "%s", w ? w : "it is no sound for the Equator2 engine"); return 0; }
-  f.shelf = shelf; f.n = n; f.budget = budget;
+  hosted *host = (hosted *)calloc(1, sizeof *host);
+  if (!host) { free(own); if (why) snprintf(why, why_size, "no memory"); return 0; }
+  f.shelf = shelf; f.n = n; f.budget = budget; f.store = store; f.h = host;
   tropic_assets a = { find_set, &f, find_table };
   tropic *t = tropic_open((const char *)text, len, rate, &a, said, sizeof said);
+  host->t = t;
   put_away(&f);
   agb_sound b;
   memset(&b, 0, sizeof b);
   for (int m = 0; m < 3; m++) macro_name(b.mac[m], (const char *)text, len, m);
   free(own);
-  if (!t) { if (why) snprintf(why, why_size, "%s", f.lost[0] ? f.lost : said[0] ? said : "it does not open"); return 0; }
+  if (!t) { if (why) snprintf(why, why_size, "%s", f.lost[0] ? f.lost : said[0] ? said : "it does not open"); gone(host); return 0; }
   /* The level of the others: a sample of -11 LUFS, played the same way, comes to this before the volume knob. */
   float load = 0;
   double lu = loudness(t, rate, HEAR, &load);
@@ -210,13 +229,14 @@ glow_sound *glow_tropic_prepare(const glow_zip *z, const glow_psound *s, const g
   if (!(gain <= 16)) gain = 16;                       /* (floats all the way: nothing coarse is brought up) */
   if (gain < 0.02) gain = 0.02;
   size_t bytes = tropic_bytes(t);
-  if (tropic_failed(t) || !tropic_restart(t, rate)) { tropic_close(t); if (why) snprintf(why, why_size, "it stopped by itself"); return 0; }
+  for (int i = 0; i < host->n; i++) bytes += (size_t)glow_kept_held(host->kept[i]);
+  if (tropic_failed(t) || !tropic_restart(t, rate)) { gone(host); if (why) snprintf(why, why_size, "it stopped by itself"); return 0; }
   for (int i = 0; i < 15 && s->name[i]; i++) b.name[i] = s->name[i] >= 32 && s->name[i] < 127 ? s->name[i] : ' ';
   b.cat = (uint8_t)s->cat; b.col[0] = s->col[0] & 0xffffffu; b.col[1] = s->col[1] & 0xffffffu;
   b.cut = 132; b.a = b.a2 = 0.002f; b.d = b.s = 1; b.r = 0.3f; b.d2 = 0.5f; b.r2 = 0.3f; b.gain = (float)gain;
-  ag_host h = { t, say, render };
+  ag_host h = { host, say, render };
   glow_sound *snd = glow_sound_host((const uint8_t *)&b, &h, bytes, rate_of, gone);
-  if (!snd) { tropic_close(t); if (why) snprintf(why, why_size, "no memory"); return 0; }
-  if (made) { made->bytes = bytes; made->lufs = lu; made->gain = gain; made->load = load; }
+  if (!snd) { gone(host); if (why) snprintf(why, why_size, "no memory"); return 0; }
+  if (made) { made->bytes = bytes; made->stored = f.stored; made->lufs = lu; made->gain = gain; made->load = load; }
   return snd;
 }

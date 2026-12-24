@@ -215,10 +215,11 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
    `Song` in `apple/App/Song.swift` to keep it.
 4. **ATELIER Synth on TestFlight,** then the test in Logic before its first release.
 5. **TROPIC on a real iPad.** It plays Equator2 presets in both apps' slots; the load on a device is not known yet (ATELIER's own sounds page
-   shows it). A preset over a third of the slots' room does not play before point 8.
+   shows it). Its sample sets of 16 MB and more are read from the storage (`apple/Core/glow_store.c`).
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
 7. **A listening check.** All closeness so far is measured; nobody has compared by ear.
-8. **Large sampled sounds from the disk** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)).
+8. **Large sampled sounds from the disk for the player's own engine too** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)): TROPIC
+   has it; not yet heard or measured on a device.
 9. **The two apps as plug-ins** ([docs/cards/ios-auv3.md](docs/cards/ios-auv3.md) says what is owed), and the rest of what a player would miss.
 10. Small ones in the code: what `parked/` holds, and "Not known" at the end of [docs/synth-notes.md](docs/synth-notes.md).
 

@@ -179,6 +179,9 @@ glow_samples *GLOW_NULLABLE glow_samples_open(const glow_scan *s, const char *uu
    decoded stays as it is. A file that holds fewer frames than it says is silent from there on. The zip must still be
    open; the scan need not. */
 int glow_samples_decode(glow_samples *set, int sample, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+/* Its decoded samples let go again (one thread at a time per sample); and the size of the sample's file in the zip. */
+void glow_samples_undo(glow_samples *set, int sample);
+uint64_t glow_samples_size(const glow_samples *set, int sample);
 void glow_samples_free(glow_samples *GLOW_NULLABLE set);
 
 /* ---- a wavetable, for the same engine ----------------------------------------------------------------------------- */

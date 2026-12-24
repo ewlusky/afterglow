@@ -5,6 +5,7 @@ module GlowCore {
   header "glowcore.h"
   header "glow_roli.h"
   header "glow_packs.h"
+  header "glow_store.h"
   header "glow_tropic.h"
   header "glow_layout.h"
   header "glow_tune.h"

@@ -26,13 +26,15 @@ typedef struct tropic tropic;
 
 /* One decoded audio file of a set: channel_count (1 or 2) pointers to frames samples each, at rate: floats in
    channels, or 16-bit samples in channels16 (read as value / 32768, and kept so: half the memory; channels is then
-   NULL). The engine copies what it needs at open; the host may free its own copy as soon as tropic_open returns. */
+   NULL). The engine copies what it needs at open; the host may free its own copy as soon as tropic_open returns, but
+   for 16-bit samples that `stay`: those are read where they lie, until tropic_close. */
 typedef struct tropic_audio {
     const float *const *channels;
     int channel_count;
     long frames;
     double rate;
     const short *const *channels16;
+    int stay;
 } tropic_audio;
 
 /* One key zone of a set, as the set's key map gives it. end may lie past the audio's last frame (the engine takes

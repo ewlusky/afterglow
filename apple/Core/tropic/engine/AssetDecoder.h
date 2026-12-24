@@ -6,10 +6,30 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace solstice::synth
 {
+/* tropic: a channel of 16-bit samples: its own, or somebody's that stays where it is for as long as the engine */
+class Samples16
+{
+public:
+    Samples16 (const std::int16_t* from, const std::int16_t* to) : own (from, to), first (own.data()), count (own.size()) {}
+    Samples16 (const std::int16_t* stays, std::size_t n) noexcept : first (stays), count (n) {}
+    Samples16 (Samples16&& o) noexcept : own (std::move (o.own)), first (o.first), count (o.count) {}   // (a vector moved keeps its place)
+    Samples16 (const Samples16&) = delete;
+    Samples16& operator= (const Samples16&) = delete;
+    [[nodiscard]] const std::int16_t* data() const noexcept { return first; }
+    [[nodiscard]] std::size_t size() const noexcept { return count; }
+    [[nodiscard]] std::size_t owned() const noexcept { return own.size(); }
+
+private:
+    std::vector<std::int16_t> own;
+    const std::int16_t* first = nullptr;
+    std::size_t count = 0;
+};
+
 struct DecodedAudio
 {
     std::uint32_t version = 0;
@@ -18,7 +38,7 @@ struct DecodedAudio
     std::uint64_t loopStart = 0;
     std::uint64_t loopEnd = 0;
     std::vector<std::vector<float>> channels;
-    std::vector<std::vector<std::int16_t>> channels16;   // tropic: or 16-bit samples, read as value / 32768
+    std::vector<Samples16> channels16;                  // tropic: or 16-bit samples, read as value / 32768
 
     [[nodiscard]] std::uint64_t frameCount() const noexcept
     {

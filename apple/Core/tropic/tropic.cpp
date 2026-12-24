@@ -132,7 +132,7 @@ public:
                 for (const auto& a : s.second->audio)
                 {
                     for (const auto& c : a->channels) n += c.size() * sizeof (c[0]);
-                    for (const auto& c : a->channels16) n += c.size() * sizeof (c[0]);
+                    for (const auto& c : a->channels16) n += c.owned() * sizeof (std::int16_t);
                 }
         return n;
     }
@@ -170,6 +170,8 @@ private:
             for (int c = 0; c < g.channel_count; ++c)
                 if (g.channels != nullptr)
                     d->channels.emplace_back (g.channels[c], g.channels[c] + g.frames);
+                else if (g.stay != 0)
+                    d->channels16.emplace_back (g.channels16[c], static_cast<std::size_t> (g.frames));
                 else
                     d->channels16.emplace_back (g.channels16[c], g.channels16[c] + g.frames);
             set->audio.push_back (std::move (d));

@@ -530,6 +530,20 @@ public final class GlowLibrary {
     return GlowReady(sound: sound, raw: raw, made: made)
   }
 
+  /// Where big sample sets are kept decoded, to be read from there while they sound (Core/include/glow_store.h): a folder of
+  /// the app's caches, which iOS may empty while the app is not running. They may take a third of the storage that is
+  /// free, 1 to 16 GB. Nil (big sets stay in memory) when there is no such folder.
+  static let store: OpaquePointer? = {
+    let files = FileManager.default
+    guard let caches = files.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+    let folder = caches.appendingPathComponent("Samples", isDirectory: true)
+    guard (try? files.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
+    let there = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey]))?.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) } ?? 0
+    let free = (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity) ?? 0
+    let most = min(max((Double(free) + Double(there)) / 3, 1_073_741_824), 16 * 1_073_741_824)
+    return folder.path.withCString { glow_store_open($0, UInt64(most), 16 * 1_048_576) }
+  }()
+
   private static func tropic(_ sound: GlowPackSound, budget: Double) throws -> GlowReady {
     let zips = sound.zip.shelf
     var scans: [OpaquePointer] = zips.map { $0.scan }
@@ -538,7 +552,7 @@ public final class GlowLibrary {
     // (the rate is only where it starts: the engine says its own when the sound goes into a slot)
     let raw = withExtendedLifetime(zips) {
       scans.withUnsafeMutableBufferPointer { shelf in
-        glow_tropic_prepare(sound.zip.zip, sound.raw, shelf.baseAddress!, Int32(shelf.count), 48_000, budget, &made, &why, why.count)
+        glow_tropic_prepare(sound.zip.zip, sound.raw, shelf.baseAddress!, Int32(shelf.count), 48_000, budget, store, &made, &why, why.count)
       }
     }
     guard let raw = raw else { throw Failure(String(cString: why)) }

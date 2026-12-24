@@ -1705,6 +1705,16 @@ int glow_samples_decode(glow_samples *set, int k, const char **why)
   m->pcm[0] = d;
   return 1;
 }
+void glow_samples_undo(glow_samples *set, int k)
+{
+  if (k < 0 || k >= set->ns) return;
+  free((void *)(uintptr_t)set->samples[k].pcm[0]);
+  set->samples[k].pcm[0] = set->samples[k].pcm[1] = 0;
+}
+uint64_t glow_samples_size(const glow_samples *set, int k)
+{
+  return k < 0 || k >= set->ns ? 0 : glow_zip_size(((const whole *)(const void *)set)->sc.z, set->samples[k].file);
+}
 void glow_samples_free(glow_samples *set)
 {
   if (!set) return;
