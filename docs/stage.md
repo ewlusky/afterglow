@@ -9,7 +9,7 @@ must do. The files are listed in [apple/README.md](../apple/README.md); this pag
   seat's track whatever is selected (`glow_source_track`), and a Lightpad shows that track from a driver in a view of its own (`glow_open_views`,
   `glow_pad_new_at`).
 - The LUMI takes the keys, Lightpads the left and then the right. Seats are remembered by serial number, and a person's own choice wins ("Swap pads").
-- `GLOW_ENGINES` = 3, so six copies of the engine; the stage takes four and one is spare.
+- `GLOW_ENGINES` = 3, so six copies of the engine; the stage takes four, and the two left are one spare engine.
 - Level, pan, mute, chords and arp are each track's own. Effects, key, scale, tempo and the room are one set for all.
 - A Lightpad's side button is REC for its own track. Surfaces on the glass are sources 29 to 31.
 - On a real Lightpad only Grid and Drums can be shown so far; the seven touch layouts are for the glass ([touch-layouts.md](touch-layouts.md)).

@@ -6,7 +6,7 @@ How builds go out is in [apple/README.md](../apple/README.md#to-a-device-through
 
 - "The job was not acquired by Runner" means that no Mac came: nothing failed. Measured on 22 December 2026 over 17 hours: of 310 Mac jobs 119 ran. GitHub gave about 8 Macs an hour
   however many were asked for, with a median wait of 20 minutes. So ask for fewer, and ask again. `again.yml` does that twice by itself; for `screens.yml` do it by hand.
-- One Mac job a workflow. `apple.yml` runs the C tests and the app's in the same one (11 to 17 minutes). Its Linux job `core` takes 18 to 25 of its 40 minutes: count them before adding a
+- One Mac job a workflow. `apple.yml` runs the C tests and the app's in the same one (11 to 17 minutes). Its Linux job `core` takes 20 to 30 of its 40 minutes (the note beside `timeout-minutes` in `apple.yml` is kept up to date): count them before adding a
   test.
 - A merge right behind another costs no second Mac: on `main` the waiting run is replaced by the newer one, which carries both.
 - **A push of `main`'s head under a branch's name starts that branch's Mac jobs for nothing.** Push it with the first new commit, or cancel the run
@@ -17,9 +17,9 @@ How builds go out is in [apple/README.md](../apple/README.md#to-a-device-through
 
 ## Pictures of the screens
 
-`screens.yml`, by hand, on the branch to be looked at. Its inputs `ipad`, `iphone` and `small` are lists of states, or `none`; all 33 take about 50 minutes, so name only those you need. `rows:28` waits 28 s
-after the launch. The states are in `apple/tools/shots.sh`: for the iPad `stage`, `seated` and `seated-<page>`, with `-turned` for landscape; for the iPhone `grid`, `playing`, `loops`, `chords`, `arp`,
-`effects`, `sounds`, `touch`, `song`, `take` and more (`apple/App/Shots.swift`). They come out of the job's log as JPEG in base64 between `@@SHOT name` and `@@END`; skip a line that is not pure base64. The
+`screens.yml`, by hand, on the branch to be looked at. Its inputs `ipad`, `iphone` and `small` are lists of states, or `none`; all 35 take about 50 minutes, so name only those you need. `rows:28` waits 28 s
+after the launch. Their names are the defaults in `screens.yml` (an unknown name gives a picture of the idle screen and no error): for the iPad `stage`, `seated` and `seated-<page>`, with `-turned` for landscape; for the iPhone `grid`, `play`, `loops`, `chords`, `arp`,
+`effects`, `sounds`, `touch`, `song`, `take` and more (`apple/App/Shots.swift`). They come out of the job's log as JPEG in base64 between `@@SHOT <scheme> <name> <width> <height>` and `@@END`; skip a line that is not pure base64. The
 `-turned` ones lie on their side.
 
 ## The app's Swift without a Mac

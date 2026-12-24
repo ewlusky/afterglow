@@ -15,7 +15,7 @@ static void report(const char *name, double v, const char *op, double target, co
   printf("%-34s %12.4f  %s %-9g %s  %s\n", name, v, op, target, ok ? "PASS" : "FAIL", note);
 }
 
-/* 1. one-pole time constants: f_coef(s, rate) must reach 1/e after s seconds (the exp2 lesson, vibe-sdk-exp2-fault) */
+/* 1. one-pole time constants: f_coef(s, rate) must reach 1/e after s seconds (a good f_exp2 can still give a wrong time: see docs/cards/dsp-core.md) */
 static void judge_coef(void)
 {
   static const float rates[3] = { 44100.0f, 48000.0f, 96000.0f };

@@ -57,8 +57,7 @@ two, to 32767 three, larger or negative five. `const` is free, and a global take
 - A slip not to copy: the Mixer notes on touch-down whether a finger began on a button or a fader, but its move
   handler does not ask, so a finger that began on a button and slides down drags the fader beneath.
   @src roli_blocks_basics littlefoot/scripts/Factory~Scripts/Mixer~Block.littlefoot#L176 "if (! isTouchingButton (y))"
-- The Drum Block adds nothing to NoteGridBase that our grid lacks; the drum grid Studio sends to a pad is the same
-  base with a colour for each pad read from the heap.
+- The Drum Block adds nothing to NoteGridBase that our grid lacks.
 - The firmware can glide by itself: `sendPitchBend (channel, bend, rate)`, missing from the function page, used for glide lock.
   @src roli_blocks_basics littlefoot/scripts/LittleFootLibrary/NoteGridBase.littlefoot#L701 "sendPitchBend (NoteGridBase_glideLockChannel, int (NoteGridBase_glideLockTarget)"
 - A LUMI program that wants the keys itself: keyStrike, keyPress, keyLift, keyMove.

@@ -3,11 +3,12 @@
 *What still glows after NOISE went dark.*
 
 The Lightpad Block and the LUMI keys were made to be played with two apps, NOISE and ROLI Studio. This repo is for those
-instruments to go on without them: one sound engine in plain C, and the instruments built round it.
+instruments to go on without them: one sound engine in plain C with the instruments built round it, a synthesizer of its own, and
+engines that play a person's own presets.
 
 | Product | For | Where | State, 24 December 2026 |
 |---|---|---|---|
-| **Cacophony** (in the code: AFTERGLOW) | iPhone, after NOISE | [apple/](apple/README.md) | in private testing on TestFlight; not yet confirmed on a real device |
+| **Cacophony** (in the code: AFTERGLOW) | iPhone, after NOISE (it runs on an iPad too) | [apple/](apple/README.md) | in private testing on TestFlight; not yet confirmed on a real device |
 | **Atelier** | iPad, after ROLI Studio: a Lightpad, LUMI keys and a second Lightpad at once | [apple/](apple/README.md) | the same |
 | **ATELIER Synth** | iPhone, iPad, Mac, and as a plug-in (AUv3): a synthesizer of its own, with MPE touch | [apple/Synth](apple/Synth/README.md) | built and tested; waits for its App Store Connect entry |
 | **AFTERGLOW for the FM-1** | the Mvave FM-1, played with a Lightpad | [the manual](app/README.md) | 0.10, in development. [Install page](https://evanlusky.com/fm1/native/#afterglow) |
@@ -20,7 +21,7 @@ instruments to go on without them: one sound engine in plain C, and the instrume
 - **You pick up the work,** a person or an AI: [HANDOFF.md](HANDOFF.md) says where everything stands, what comes next and what waits
   for whom. [CLAUDE.md](CLAUDE.md) has the rules of the code and works for any model. [docs/](docs/README.md) has what was learned on
   the way, [parked/](parked/README.md) the pieces that wait.
-- **You want to build it:** any Linux or Mac with a C compiler and Node:
+- **You want to build it:** any Linux or Mac with clang and Node (more under [Building, testing, sending](HANDOFF.md#building-testing-sending)):
 
 ```sh
 sh build.sh check                      # the sound engine, on the bench
@@ -40,8 +41,8 @@ cd apple && xcodegen generate && open Afterglow.xcodeproj      # the apps: a Mac
 | `docs/`, `parked/` | notes behind the code, and finished work that waits for a test or a decision |
 
 No ROLI audio, preset or pack is in this repo or in any build of it: the apps read the packs a person owns, on that person's own
-device. ROLI, NOISE, Lightpad, LUMI, Equator, Strobe2 and Cypher2 are names of ROLI's and its partners'; they are used here only to say which
-instruments and files this software works with. This project is not made, approved or supported by them.
+device. ROLI, NOISE, Lightpad, LUMI, Equator, Strobe2 and Cypher2 are names of ROLI and of FXpansion, which later became part of ROLI; they
+are used here only to say which instruments and files this software works with. This project is not made, approved or supported by them.
 
 ## Licence
 

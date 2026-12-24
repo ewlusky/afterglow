@@ -4,13 +4,13 @@ How it works and how it is tested is in [apple/Synth/README.md](../apple/Synth/R
 
 ## Decided, and open until a first build goes out
 
-- A parameter keeps its value as it is (dB, seconds, a choice by name), never 0 to 1. The keys are in `synth_params.ids` and never move. 1200 to 1800 belong to the seven effects.
+- A parameter keeps its value as it is (dB, seconds, a choice by name), never 0 to 1. The keys are in `synth_params.ids` and never move. 1200 to 1899 belong to the seven effects, a hundred for each.
 - **A new parameter's start must change nothing,** or a project saved before it sounds different: `filter1.type` starts at Off. `golden.txt`'s old checkpoints prove it.
 - 32 routes live in the patch and are never host parameters; a host automates the four macros. A route's depth is in its target's own unit, routes add up first, and the target's limits come after.
   A route with a name nobody knows is passed over whole.
 - A finger's press and slide freeze when it lifts.
-- The effects are the synth's own, not RACK's: RACK copies another synth's effects with their quirks, needs a C library's maths (not the same bits on every chip) and costs more than the synth's
-  notes. Ours follow published work, named in `synth_fx.h`.
+- The effects are the synth's own, not RACK's: RACK is made to play the effects that `.Strobe2` and `.Cypher2` presets name as the original does, oddities included, needs a C library's maths (not the
+  same bits on every chip) and costs more than the synth's notes. Ours follow published work, named in `synth_fx.h`.
 - A bank of its own sounds: 23, each with a number it keeps for good (`FaceSound.number`).
 - Before the first release: **find out in Logic whether adding a parameter moves recorded automation.** JUCE's authors say that Logic and GarageBand recall an AUv3's parameters by place. Then choose: a
   fixed list, spares, or only ever adding at the end.
@@ -54,4 +54,5 @@ the effects, and every round found marks that did not look. A shortened test (`f
 - A real iPad or iPhone; GarageBand, Logic or AUM and their transport; the Mac's light mode; whether a saved sound survives an update of the Mac app.
 - Later, each starting at "changes nothing": a vowel filter, MIDI clock in the app, humming into the microphone as a wave, an App Group so that the app and the plug-in share a person's sounds (that needs a setting on Apple's site).
 
-Clean-room: the synth is made from published papers, public manuals and our own measurements. Nothing read out of anyone's program is in it.
+The synth's code is our own, written from published papers and articles, public manuals and our own measurements. Open projects were read for ideas only, and [docs/cards](cards/README.md) names them.
+No code, preset or sound of anyone else's is in it.

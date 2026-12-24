@@ -1,5 +1,7 @@
 # AFTERGLOW and ATELIER as native apps (work in progress)
 
+On a device AFTERGLOW is called **Cacophony**. Where the project stands and what comes next: [HANDOFF.md](../HANDOFF.md).
+
 The native iPhone and iPad apps: Swift on top of the same C engine the FM-1 and the web apps play. So far: the engine
 inside an Audio Unit inside an app, checked against the web engine to the last bit, and a ROLI Lightpad and a LUMI
 keyboard (the ROLI Piano M) driven through Core MIDI, checked against pretend instruments, and a reader of a person's
@@ -28,7 +30,7 @@ output latency iOS reports added. The counting is tested; what the numbers are o
 | `Core/solo/`, `Core/rack/` | **SOLO**, our own engine for presets of the ".Strobe2" kind, and **RACK**, the 29 effects that presets of the ".Strobe2" and ".Cypher2" kinds put behind their voices. Plain C, rebuilt from the makers' public manuals and from measurements of a licensed copy (each guessed constant is marked `LAW`); tested on the bench by `test/solotest.c` with a made-up preset. Not built into an app yet. Their own READMEs say how they are judged. |
 | `Core/trio/` | **TRIO**, an engine of our own for presets of the Cypher2 kind, measured against the original (its own README). Not in an app yet. |
 | `Core/tropic/` | **TROPIC**, the engine for presets of the Equator2 kind: Solstice (MIT) with our fixes measured against the original, C++17 under a plain C face (`tropic.h`) that takes sample sets and wavetables from GlowCore's pack reader by id (its own README). Not in an app yet. |
-| `Core/touch/` | A touch layout for every kind of sound, and tunings from Scala's files (see "Touch layouts" below). In the apps' core, not on their screens yet. |
+| `Core/touch/` | A touch layout for every kind of sound, and tunings from Scala's files (see "Touch layouts" below). The layouts are on ATELIER's screen; the tunings are on no screen yet. |
 | `Core/synth/`, `Synth/` | **ATELIER Synth**, a synthesizer of its own beside the two apps, with a plug-in for other hosts. It shares no code with them, has its own workflows (`synth.yml`, and `synth-testflight.yml` to a device). [Its own README](Synth/README.md). |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
 | `Kit/` | **GlowKit**, a Swift framework: `GlowEngine` (settings, notes, names, slots), `GlowAudioUnit` (an instrument: MIDI in, stereo out), `GlowHost` (the audio session and the app's own AVAudioEngine), `GlowMIDI` (every Core MIDI source, cable or Bluetooth; a Lightpad and a LUMI are set up and lit), `GlowSources` (the instruments behind a port, as the screens are told of them), `GlowStage` (three seats: who sits where and plays which track, remembered by the instrument's serial; the mixer with a pan for each track, the sounds and the loops' buttons, one for each track or one for the whole stage that means whoever played last; each seat's surface on the screen as a touch layout; the engine's picture for a screen, with each loop's bar, each block's battery, and what a REC for one track did while another's loop was being laid), `GlowLibrary` and `GlowSlots` (a folder of zips as a library of sounds, and which of them the engine holds). |
@@ -183,7 +185,7 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
 - **A Lightpad** is driven as the FM-1 and the web apps drive it, by the engine's own driver (`app/ag_pad.c`,
   `app/ag_grid.c`): set to MPE, given the track's grid, key and scale, and our pad program is put into its memory (RAM
   only: never its firmware, never its default program; let go, it runs its own again). The screen's grid is painted on
-  it in the sound's colours, and its side button steps the tracks. One Lightpad an engine for now.
+  it in the sound's colours, and its side button steps the tracks. One Lightpad for each view of the engine: one in AFTERGLOW, two in ATELIER.
 - **A packet is read to its end.** A block in API mode tells of every touch in ROLI's own words too (its protocol's
   messages 0x10 to 0x15, a button of its own as 0x20 and 0x21), beside whatever its program makes of the touch, and a
   packet is a run of messages. Both drivers used to stop at the first such word, so what stood behind it in the same
@@ -491,8 +493,7 @@ bit-identical to the page's.
   the notifications are posted by hand and the AVAudioEngine renders when asked.
 - Swift's strict concurrency checking is off: GlowKit says "main thread only" in words, not yet with `@MainActor`.
 - As an AUv3 in another app, the unit does not yet hand its state to the host (`fullState`) or publish parameters.
-- Which track plays which pack sound is not kept from one launch to the next.
-- Two Lightpads at once (the engine holds one driver).
+- Two real Lightpads at once (tested with two pretend ones), and by ear: the glide, and how the built-in sounds answer to pressure.
 - The LUMI's single lights on a real keyboard (`rolitap lights`): whether ROLI's firmware still sends glide, press and
   slide, and still minds the octave buttons, while a program of ours draws. Its simulator and the pretend LUMI cannot say.
 - How a 32-frame quantum sounds next to the page's 128 (`glowtest diff` measures it).
