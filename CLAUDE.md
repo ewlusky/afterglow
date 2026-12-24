@@ -2,7 +2,7 @@
 
 One sound engine, three products:
 
-- `app/` + `pad/`: **AFTERGLOW on the Mvave FM-1** (fm1-base), played with a ROLI Lightpad. The engine itself is
+- `app/` + `pad/`: **AFTERGLOW on the Mvave FM-1** (fm1-base), played with a ROLI Lightpad; its manual is `app/README.md`. The engine itself is
   `app/ag_engine.c` and `app/ag_play.c` (plain freestanding C, no libc), with the Lightpad driver in `app/ag_pad.c`
   and `app/ag_grid.c`.
 - `ipad/`: **ATELIER** (after ROLI Studio) and **AFTERGLOW for iPad** (after NOISE), the same C compiled to
@@ -16,8 +16,11 @@ One sound engine, three products:
   plain Swift, tested on Linux too) and their screens (`apple/App`, `apple/Atelier`). `apple/README.md` says what each
   folder is.
 
-Plans, history and the owner's standing rules live in the owner's private repo `ewlusky/noisier-handoff`
-(START-HERE.md). Ask the owner for access if it is not attached.
+`HANDOFF.md` says where the project stands and what comes next: read it first, and bring it up to date before you stop.
+`docs/` has what was learned and measured, `parked/` the pieces that wait for a test. What is not public (the laws of the
+preset engines, their judge, the labs) is in one folder on the owner's PC, `afterglow-private`; "The private folder" in
+`HANDOFF.md` says what is in it and which work needs it. A comment that says `noisier-handoff` and a path, or names a
+file of that old repo, means the same path in that folder.
 
 ## Build and test
 

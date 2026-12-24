@@ -5,7 +5,8 @@ sources, two filters, the modulation matrix with its touches, envelopes, LFOs, d
 preset's effects. The engine is Solstice (github.com/sabbour/solstice, MIT, Copyright (c) 2026 Ahmed Sabbour, its
 LICENSE in `engine/`), with our fixes in it: each found by recording made-up presets in a licensed copy of the
 original player and holding the engine against the takes. The fixes, the takes and the lab that makes them are in
-the owner's private repo (`ewlusky/noisier-handoff`, `engines/equator2.md`). No preset, sample, wavetable or recording
+the owner's private folder (`engines/equator2.md` and `research/roli/tools/tropic-lab` there;
+[HANDOFF.md](../../../HANDOFF.md#the-private-folder) says what that folder is). No preset, sample, wavetable or recording
 of anyone's is in here. (Equator2 is ROLI's instrument; this project is not ROLI's and is not endorsed by ROLI.)
 
 Not in an app yet: `apple/project.yml` does not build it, and the TestFlight workflow leaves this folder out of "what
@@ -50,5 +51,6 @@ a slide or a bend costs about 3 % of one core more than before, a press nothing 
 
 ## How close it is
 
-Judged against the original on six real synth sounds (on the owner's PC; the judge is in the private repo): 102 of
-165 checks pass. Where it still differs, and what is being measured next, is in `engines/equator2.md` there.
+It is held against the original by a judge on the owner's PC, where the recordings are. The four real sounds judged so
+far that need no sample files pass most of their checks; the newest numbers, and what is still off, are in the private
+folder (`HANDOFF-PRIVATE.md`, "Equator2 (TROPIC)"). How sampled sounds compare has only begun to be looked at.

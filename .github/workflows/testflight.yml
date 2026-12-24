@@ -74,7 +74,7 @@ jobs:
           # take each out of this list when it is.
           in_app=(. ':(exclude).github' ':(exclude)apple/KitTests' ':(exclude)apple/Core/test' ':(exclude)apple/Core/tools'
                   ':(exclude)apple/tools' ':(exclude)ipad/test' ':(exclude)ipad/build.sh' ':(exclude,glob)ipad/core/*.js'
-                  ':(exclude,glob)**/*.md' ':(exclude)apple/Core/trio' ':(exclude)apple/Core/tropic'
+                  ':(exclude,glob)**/*.md' ':(exclude)docs' ':(exclude)parked' ':(exclude)apple/Core/trio' ':(exclude)apple/Core/tropic'
                   # SOLO, RACK and BAND (the Strobe2 engine, the effects, the arpeggiator they share with TRIO) are not in
                   # apple/project.yml yet: take these lines out the day an app builds them
                   ':(exclude)apple/Core/solo' ':(exclude)apple/Core/rack' ':(exclude)apple/Core/band'

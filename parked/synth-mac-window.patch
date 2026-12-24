@@ -1,0 +1,35 @@
+From e56afac0a1dc4d3544de9ed223427f06853e90c3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 05:36:00 +0000
+Subject: [PATCH] ATELIER Synth: the Mac's first window in the middle of the
+ screen [skip ci]
+
+Unfinished: written and not tried on a Mac. In what is on main the first window opens at the left edge, since the window's own
+place is still zero when the app asks. No workflow builds this part (Mac only, apple/Synth/mac.sh), so none is started here.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NYAiqzHaxNha2BCpkwkFsV
+---
+ apple/Synth/App/SynthApp.swift | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/apple/Synth/App/SynthApp.swift b/apple/Synth/App/SynthApp.swift
+index 580c976..c34cd95 100644
+--- a/apple/Synth/App/SynthApp.swift
++++ b/apple/Synth/App/SynthApp.swift
+@@ -58,9 +58,9 @@ private enum MacWindow {
+     guard !FileManager.default.fileExists(atPath: known.path) else { return }
+     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+     try? Data().write(to: known)
+-    let now = scene.effectiveGeometry.systemFrame, screen = scene.screen.bounds
+-    let w = max(now.width, min(1240, screen.width)), h = max(now.height, min(860, screen.height - 80))
+-    let frame = CGRect(x: max(0, min(now.midX - w / 2, screen.width - w)), y: max(40, min(now.midY - h / 2, screen.height - h - 40)), width: w, height: h)
++    // (where it is now, isn't known yet as it opens)
++    let screen = scene.screen.bounds, w = min(1240, screen.width), h = min(860, screen.height - 80)
++    let frame = CGRect(x: (screen.width - w) / 2, y: (screen.height - h) / 2, width: w, height: h)
+     scene.requestGeometryUpdate(UIWindowScene.GeometryPreferences.Mac(systemFrame: frame))
+   }
+ }
+-- 
+2.43.0
+

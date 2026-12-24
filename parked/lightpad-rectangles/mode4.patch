@@ -1,0 +1,53 @@
+--- a/pad/AfterglowGrid.littlefoot	2026-12-22 21:27:04.323461596 +0000
++++ b/pad/AfterglowGrid.littlefoot	2026-12-22 21:27:04.325097684 +0000
+@@ -223,7 +223,7 @@
+             : screenMode == 2 ? (y >= 1.6 ? 7 : (lx < 6 ? lx / 2 : (lx < 9 ? 3 : (lx - 1) / 2)))   // a column, the strip
+                               : clamp (0, 4, int (y * 2.5)) * 5 + clamp (0, 4, int (x * 2.5));
+     float level = z < trailFloor ? trailFloor : z;
+-    addPressurePoint (NoteGridBase_getTrailColour (screenColour (pad)), x, y, level * trailGain);
++    addPressurePoint (screenMode == 4 ? 0xffffffff : NoteGridBase_getTrailColour (screenColour (pad)), x, y, level * trailGain);
+ }
+ 
+ void screenTouch (int kind, int index, float x, float y, float z)
+@@ -358,6 +358,19 @@
+     }
+ }
+ 
++// 'MODE' 4: up to 25 rectangles of the host's, a later one over an earlier one
++void drawBoxes()
++{
++    for (int i = 0; i < 25; ++i)
++    {
++        int b = getHeapInt (Heap_pad + i * 4);
++
++        if (b != 0)
++            fillRect (0xff000000 | ((b >> 8) & 0xf80000) | ((b >> 11) & 0xfc00) | ((b >> 13) & 0xf8),
++                      b & 15, (b >> 4) & 15, ((b >> 8) & 15) + 1, ((b >> 12) & 15) + 1);
++    }
++}
++
+ void drawPads()
+ {
+     if (screenMode == 2)
+@@ -372,6 +385,12 @@
+         return;
+     }
+ 
++    if (screenMode == 4)
++    {
++        drawBoxes();
++        return;
++    }
++
+     int size = screenMode != 0 ? 5 : NoteGridBase_size;
+     int dimColour = NoteGridBase_dimFactor << 24;
+     int step = screenMode != 0 ? 3 : NoteGridBase_padWidth;
+@@ -532,7 +551,7 @@
+     }
+     else if (p1 == 0x4D4F4445)                   // 'MODE'
+     {
+-        screenMode = p2 >= 1 && p2 <= 3 ? p2 : 0;
++        screenMode = p2 >= 1 && p2 <= 4 ? p2 : 0;
+     }
+     else if (p1 == 0x50494E47)                   // 'PING'
+     {

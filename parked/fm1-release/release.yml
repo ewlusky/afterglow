@@ -1,0 +1,18 @@
+# A version tag (v0.4) builds the FM-1 package on GitHub with the hub's shared workflow, signs it and makes the
+# release: the card then shows "Built from source on GitHub" (thefirmwarehub.com/kb/#sign). Do not add or replace
+# the .fwsc by hand afterwards: the hub compares it with the signed one. release.sh runs the steps of fm1-build.yml's
+# package job, so the release is the package every push builds.
+name: release
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      build: 'sh release.sh "${GITHUB_REF_NAME#v}"'
+      packages: out/*.fwsc
