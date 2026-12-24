@@ -91,9 +91,13 @@ def share(packs, lost):
             if s['bad']: lost.append((k['zip'], 'sound ' + s['name'], s['bad'])); continue
             names[op.flat(s['name'])].append(s)
             if s['id'] and s['id'] not in byid: byid[s['id']] = s
+            # what its files and its loops go by: its id, but for one that shares its id with another sound
+            s['key'] = s['id'] if s['id'] and byid[s['id']] is s else hashlib.md5((s['pack'] + '/' + s['name']).encode()).hexdigest()
     def find(i, n):
         if i in byid: return byid[i]
-        own = names.get(op.flat(n), []); return own[0] if n and own else None
+        own = names.get(op.flat(n), []) if n else []
+        if not own: return None
+        t = byid.get(own[0]['id'], own[0]); return t if t is own[0] or same(t, own[0]) else own[0]   # (a copy that is not packed: the one that is)
     for k in packs:                                  # the sets Equator (1) presets play lie beside them
         for p in k['presets']:
             for i, n in p['asks']:
@@ -180,14 +184,13 @@ def main():
     if a.check: return
     work = os.path.join(a.out, '_work'); os.makedirs(work, exist_ok=True); lp = os.path.join(work, 'loops.json')
     every = list({id(s): s for k in todo for s in k['ship']}.values())
-    for s in every: s['key'] = s['id'] if s['id'] and not any(o is not s and o['id'] == s['id'] for o in every) else hashlib.md5((s['pack'] + '/' + s['name']).encode()).hexdigest()
     if os.path.exists(lp): loops = json.load(open(lp, encoding='utf-8'))
     else:
         loops = putloops.put([s for k in packs for s in k['ship']], putloops.noise_loops(a.noise), a.jobs)
         with open(lp, 'w', encoding='utf-8') as f: json.dump(loops, f)
     made, waves = {}, {}
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
-        fs = {ex.submit(op.make_set, {**s, 'id': s['key']}, loops.get(s['id'] or '', {}), work, a.ffmpeg): s for s in every}
+        fs = {ex.submit(op.make_set, {**s, 'id': s['key']}, loops.get(s['key'], {}), work, a.ffmpeg): s for s in every}
         for n, f in enumerate(concurrent.futures.as_completed(fs)):
             made[id(fs[f])] = f.result()
             if n % 25 == 24: print('  %d of %d sounds made' % (n + 1, len(fs)), flush=True)

@@ -88,17 +88,18 @@ def one(job):
     return t, None if not q else [q[0], q[1], q[2], 'this one is ours, found in the sound'], None if not q else q[3]
 
 def put(sets, known, jobs, only=None):
-    """{set id: {sample: its loop}} for the sets that need one. (a set's `was`: {sample: what NOISE calls it}, where that is another name)"""
+    """{set id: {sample: its loop}} for the sets that need one; by its `key` where it has one, for two sounds may share an id. (a set's `was`: {sample: what NOISE calls it}, where that is another name)"""
     out = {}; seen = set()
     with concurrent.futures.ProcessPoolExecutor(jobs) as ex:
         for s in sets:
-            if s['bad'] or not s['id'] or s['id'] in seen or (only and only not in s['name']): continue
-            seen.add(s['id']); d = os.path.dirname(s['sfz'])
+            i = s.get('key') or s['id']
+            if s['bad'] or not s['id'] or i in seen or (only and only not in s['name']): continue
+            seen.add(i); d = os.path.dirname(s['sfz'])
             dry = [w for w in s['wavs'] if not any(z['sample'] == w and z.get('loop_start') for z in s['zones'])]
             if not dry or any(z.get('loop_mode') == 'one_shot' for z in s['zones']): continue
             pick = [dry[int(i)] for i in np.unique(np.linspace(0, len(dry) - 1, 12).round())]
             t = [tail(op.pcm_of(os.path.join(d, w), s['wavs'][w]), s['wavs'][w]['rate']) for w in pick]; t = [v for v in t if v is not None]
-            k = known.get(s['id'], {})
+            k = known.get(i, {})
             if not k and (not t or sum(v > LOUD for v in t) < max(1, SHARE * len(t))): continue
             if not k and max(s['wavs'][w]['frames'] / s['wavs'][w]['rate'] for w in dry) > 38 and len(dry) == 1: continue   # (one long recording: an effect, not a held note)
             r = dict(zip(dry, ex.map(one, [(os.path.join(d, w), s['wavs'][w], k.get(s.get('was', {}).get(w, w[:-4]).lower())) for w in dry])))
@@ -107,7 +108,7 @@ def put(sets, known, jobs, only=None):
             e = [v[2] for v in r.values() if v[2] is not None]
             if e and np.median([v[0] for v in r.values() if v[0] is not None]) < HELD and np.median(e) > ALIKE:
                 print('%-22s %-28s left as it is: it rings out' % (s['pack'][:22], s['name'][:28]), flush=True); continue
-            out[s['id']] = got
+            out[i] = got
             print('%-22s %-28s %3d of %3d files looped, %3d from NOISE%s' % (s['pack'][:22], s['name'][:28], len(got), len(dry), sum('NOISE' in v[3] for v in got.values()), ('; found: ends unlike by %.4f (middle), %.3f (worst)' % (np.median(e), max(e))) if e else ''), flush=True)
     return out
 

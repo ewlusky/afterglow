@@ -126,6 +126,10 @@ with an `.sfz` and the original key map, `.roliinstrument`):
 4. `sh apple/Core/test/real.sh OUT` has both readers read them, on the owner's own machine.
 5. The zips go to a device by cable (the Finder, or Apple Devices on Windows: Files, the app) or through the Files app.
 
+A library of one's own (folders with a `pack.json` each, whose presets' originals lie elsewhere) becomes a zip a pack with
+`python3 tools/openpacks/library.py LIBRARY LISTS OUT` ([its README](tools/openpacks/README.md), "A library"). Its zips share what they hold:
+`glowneeds.txt` in each says which other zip has a sample set or a wavetable that a preset asks for.
+
 Only WAV files with an SFZ, and none of a pack's own files: zip the folder as it is. The apps read loose SFZ instruments, and step 4 tests that
 zip too. Files that are locked are not opened by anything here.
 
@@ -209,7 +213,8 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
    loading them empties the other places.** So the format has to learn the twelve places first; then GlowCore has to offer it to the apps, and
    `Song` in `apple/App/Song.swift` to keep it.
 4. **ATELIER Synth on TestFlight,** then the test in Logic before its first release.
-5. **The packs,** when they are here ([Sound packs](#sound-packs)), then TROPIC into the apps.
+5. **TROPIC into the apps,** which look up what a preset asks for in every open zip (`glowneeds.txt`, [Sound packs](#sound-packs)): until then a
+   preset whose samples lie in another zip does not play.
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
 7. **A listening check.** All closeness so far is measured; nobody has compared by ear.
 8. **Large sampled sounds from the disk** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)).
