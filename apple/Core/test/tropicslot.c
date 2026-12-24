@@ -75,15 +75,26 @@ int main(int argc, char **argv)
   id[k] = 0;
   char *t = file(argv[1], "wave/sine.equatorpreset", &n); add(&za, "A/Equator2/Presets/Sine.equatorpreset", t, n); free(t);
   t = file(argv[1], "sampler/key 66.equatorpreset", &n); add(&za, "A/Equator2/Presets/Far.equatorpreset", t, n); free(t);
+  /* a third that calls its wave by a name, as presets call the synth's own (in a zip it goes by the name in hex) */
+  static const char SEVEN[] = "6469676974616c370000000000000000";
+  t = file(argv[1], "wave/sine.equatorpreset", &n); t[n < (1 << 18) ? n : n - 1] = 0;
+  { char *w = strstr(t, "<SLOT0 id=\"sine\""), *u = (char *)malloc(n + 32); size_t to = w ? (size_t)(w - t) : 0;
+    if (!w) { OK(0, "the made-up preset has a wave to call"); return 1; }
+    memcpy(u, t, to); int m = snprintf(u + to, 32, "<SLOT0 id=\"digital_7\""); memcpy(u + to + m, w + 16, n - to - 16);
+    add(&za, "A/Equator2/Presets/Named.equatorpreset", u, n + (size_t)m - 16); free(u); free(t); }
   const char *man = "<SoundPack name=\"A\">\n<Preset name=\"Sine\" engine=\"equator2\" path=\"Equator2/Presets/Sine.equatorpreset\"/>\n"
-                    "<Preset name=\"Far\" engine=\"equator2\" path=\"Equator2/Presets/Far.equatorpreset\"/>\n</SoundPack>\n";
+                    "<Preset name=\"Far\" engine=\"equator2\" path=\"Equator2/Presets/Far.equatorpreset\"/>\n"
+                    "<Preset name=\"Named\" engine=\"equator2\" path=\"Equator2/Presets/Named.equatorpreset\"/>\n</SoundPack>\n";
   add(&za, "A/A.manifest", man, strlen(man));
-  snprintf(line, sizeof line, "%s Pack B\n", id); add(&za, "glowneeds.txt", line, strlen(line));
+  snprintf(line, sizeof line, "%s Pack B\n%s Pack B\n", id, SEVEN); add(&za, "glowneeds.txt", line, strlen(line));
   static uint8_t wav[44 + 2 * 44100];
   memcpy(wav, "RIFF", 4); le(wav + 4, 36 + 88200, 4); memcpy(wav + 8, "WAVEfmt ", 8); le(wav + 16, 16, 4); le(wav + 20, 1, 2); le(wav + 22, 1, 2);
   le(wav + 24, 44100, 4); le(wav + 28, 88200, 4); le(wav + 32, 2, 2); le(wav + 34, 16, 2); memcpy(wav + 36, "data", 4); le(wav + 40, 88200, 4);
   for (int i = 0; i < 44100; i++) le(wav + 44 + 2 * i, (uint32_t)(int32_t)(16000 * sin(6.283185307179586 * 440 * i / 44100)) & 0xffff, 2);
   add(&zb, "S/x.wav", wav, sizeof wav);
+  le(wav + 4, 36 + 4096, 4); le(wav + 40, 4096, 4);
+  for (int i = 0; i < 2048; i++) le(wav + 44 + 2 * i, (uint32_t)(int32_t)(16000 * sin(6.283185307179586 * i / 2048)) & 0xffff, 2);
+  add(&zb, "W/seven.wav", wav, 44 + 4096); snprintf(line, sizeof line, "%s W/seven.wav\n", SEVEN); add(&zb, "glowtables.txt", line, strlen(line));
   const char *sfz = "<region> sample=x.wav pitch_keycenter=69 lokey=0 hikey=127 loop_mode=loop_continuous loop_start=0 loop_end=44099\n";
   add(&zb, "S/x.sfz", sfz, strlen(sfz));
   snprintf(line, sizeof line, "%s S/x.sfz\n", id); add(&zb, "glowsets.txt", line, strlen(line));
@@ -92,9 +103,9 @@ int main(int argc, char **argv)
   if (!a || !b) { OK(0, "the two zips open"); return 1; }
   glow_scan *sa = glow_scan_zip(a, "Pack A", 0), *sb = glow_scan_zip(b, "Pack B", 0);
   const glow_ppack *p = sa && glow_scan_packs(sa) ? glow_scan_pack(sa, 0) : 0;
-  OK(p && p->nsounds == 2 && p->nskipped == 0 && p->sounds[0].preset >= 0 && p->sounds[1].preset >= 0 && !p->sounds[1].nz && p->sounds[1].page,
-     "a zip's two Equator2 presets are sounds for TROPIC");
-  if (!p || p->nsounds != 2) return 1;
+  OK(p && p->nsounds == 3 && p->nskipped == 0 && p->sounds[0].preset >= 0 && p->sounds[1].preset >= 0 && !p->sounds[1].nz && p->sounds[1].page,
+     "a zip's three Equator2 presets are sounds for TROPIC");
+  if (!p || p->nsounds != 3) return 1;
   OK(glow_scan_need(sa, id) && !strcmp(glow_scan_need(sa, id), "Pack B") && glow_scan_has(sb, id, 0) && !glow_scan_has(sa, id, 0), "the zip says which other one has the samples");
   const glow_scan *shelf[2] = { sa, sb };
   glow_tropic_made made;
@@ -105,6 +116,10 @@ int main(int argc, char **argv)
   glow_sound *far = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, &made, why, sizeof why);
   OK(far && made.bytes >= 88200, "with it it is: %llu bytes, %.1f LUFS brought up by %.2f, load %.3f %s", (unsigned long long)made.bytes, made.lufs, made.gain, made.load, why);
   glow_sound *sine = glow_tropic_prepare(a, &p->sounds[0], shelf, 2, 44100, 1e9, &made, why, sizeof why);
+  { glow_sound *named = glow_tropic_prepare(a, &p->sounds[2], shelf, 1, 48000, 1e9, 0, why, sizeof why);
+    OK(!named && strstr(why, "Pack B"), "a wave called by its name is asked of the zip that has it: %s", why);
+    named = glow_tropic_prepare(a, &p->sounds[2], shelf, 2, 48000, 1e9, &made, why, sizeof why);
+    OK(named != 0, "and played from there (%.1f LUFS) %s", made.lufs, named ? "" : why); glow_sound_free(named); }
   OK(sine != 0, "and the one of a plain wave: %.1f LUFS brought up by %.2f, load %.3f %s", made.lufs, made.gain, made.load, why);
   const glow_ppack *pb = glow_scan_pack(sb, 0);
   glow_sound *smp = glow_pack_prepare(b, &pb->sounds[0], 1e9, 0, 0, 0, 0);

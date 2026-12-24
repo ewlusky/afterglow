@@ -96,8 +96,28 @@ static int find_set(void *ctx, const char *id, tropic_set *out)
   *out = (tropic_set){ f->audio, g->ns, f->regions, nr };
   return 1;
 }
-static int find_table(void *ctx, const char *id, tropic_table *out)
+/* A slot may name a wave the synth has by itself ("digital_7") where others have an id. In a library's zips such a wave goes by
+   its name's first sixteen letters and digits, written as the 32 hex digits of an id (tools/openpacks: spelled). */
+static const char *spelled(const char *id, char out[33])
 {
+  int hex = 0, other = 0, n = 0;
+  for (const char *p = id; *p; p++) {
+    int c = *p >= 'A' && *p <= 'Z' ? *p + 32 : *p;
+    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) hex++; else if (c != '-' && c != '{' && c != '}') other = 1;
+  }
+  if (hex == 32 && !other) return id;
+  for (const char *p = id; *p && n < 32; p++) {
+    int c = *p >= 'A' && *p <= 'Z' ? *p + 32 : *p;
+    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')) { out[n++] = "0123456789abcdef"[c >> 4]; out[n++] = "0123456789abcdef"[c & 15]; }
+  }
+  while (n < 32) out[n++] = '0';
+  out[32] = 0;
+  return out;
+}
+static int find_table(void *ctx, const char *name, tropic_table *out)
+{
+  char named[33];
+  const char *id = spelled(name, named);
   finder *f = (finder *)ctx;
   const char *w = 0;
   put_away(f);
