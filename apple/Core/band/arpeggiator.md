@@ -68,6 +68,10 @@ manual, the measurement wins.
   the last key is released the arpeggio stops: nothing more starts. **measured** The notes sounding still play out
   their gate: with the gate at 110, 210, 310 and 400 % one held key sounds as one note that ends gate x step after the
   last step's start, past the key's release (Strobe2, lab group `arpslots`, 23 Dec).
+- **measured** A step that falls on the very moment the last key goes up is not played: the key goes up first and the
+  step finds no key (Strobe2, code reader rack-q15, 14 arpeggio sounds; AR Tricky Tripster 5D plays 12 notes in its
+  first phrase, none at the key-up at 3.2 s). **ours** A step or a note's end less than 1e-7 s before the end of a
+  call waits for the next call, so the countdown's rounding cannot put a step just before the key-up.
 - **manual** With hold, releases are ignored and the arpeggio goes on. **ours** When every key is physically up and a
   new key is pressed, the held list is replaced by that key (and the keys pressed with it, before the next run).
   **measured** And the arpeggio starts again from that key, as from no keys (its first note comes with the key).

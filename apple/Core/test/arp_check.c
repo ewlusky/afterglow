@@ -134,6 +134,17 @@ int main(void) {
     double blocks[] = { 64 / 44100.0, 37 / 44100.0, 1 / 44100.0, .1 };
     for (int b = 0; b < 4 && ok; b++) { play(&s, A, 7, 2.5, blocks[b], 3); if (ng != nref) ok = 0; for (int i = 0; i < ng && ok; i++) if (got[i].on != ref[i].on || got[i].key != ref[i].key || fabs(got[i].t - ref[i].t) > TOL) ok = 0; }
     snprintf(why, sizeof why, "calls of other lengths gave other notes (%d events in one call)", nref); check("calls of any length give the same notes", ok, why); }
+  /* a step that falls on the key-up is not played (code reader rack-q15, AR Tricky Tripster 5D): the key event begins its
+     block, so the step finds no key. Steps of 1/4, 1/6 and 1/12 s counted down in 64-frame blocks of 88.2 kHz used to
+     round a hair short and land just before the key-up */
+  { double st[] = { .25, 1 / 6.0, 1 / 12.0 }; int extra = 0, fewer = 0;
+    for (int i = 0; i < 3; i++) for (int m = 4; m <= 24; m += 4) {
+      s = base(); s.step = st[i]; act A[] = { { .2, 60, .5, 1 }, { .2 + m * st[i], 60, 0, 0 } };
+      play(&s, A, 2, .7 + m * st[i], 64 / 88200.0, 1); int on = 0;
+      for (int j = 0; j < ng; j++) if (got[j].on) { on++; if (got[j].t > A[1].t - 1e-6) extra++; }
+      if (on != m) fewer++; }
+    snprintf(why, sizeof why, "%d notes on or after a key-up, %d of 18 holds with another count than their steps", extra, fewer);
+    check("a step on the key-up is not played", extra == 0 && fewer == 0, why); }
   printf("%d of %d cases pass\n", passed, cases);
   return passed == cases ? 0 : 1;
 }
