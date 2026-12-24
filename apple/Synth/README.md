@@ -450,6 +450,14 @@ through the list, and the next time the app opens.
   `.github/workflows/synth-testflight.yml` ([how](../README.md#to-a-device-through-testflight)), once the app has its entry
   on App Store Connect. `tools/gatetest.sh` and `tools/asctest.mjs` try what that workflow does before it asks for a Mac.
 
+## On a Mac
+
+`sh apple/Synth/mac.sh` builds the synth as an app for the Mac it runs on, with Xcode and xcodegen, and puts it into the Applications
+folder of one's own home, with its plug-in for GarageBand and Logic; run again, it puts the newer one in the older one's place
+and the older one into the Trash. The person's own sounds are elsewhere and stay. It is the iPad's app, built for the Mac
+(Catalyst) in the Mac's own size, in the sandbox, and signed for that one machine only: as an app for others it would need a
+Developer ID. No workflow builds it.
+
 ## What iOS does with a parameter
 
 The host's tree keeps each value itself, and what the engine changes on its own is not seen there: `AUParameter.value`
