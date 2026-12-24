@@ -74,13 +74,15 @@ typedef struct tropic_assets {
 
 /* Opens a preset. text need not end in a zero. rate is the output rate (44100, 48000 ...). assets may be NULL when
    the preset plays no samples. Returns NULL when the preset cannot be played, with the reason in why (when why is
-   not NULL; always ends in a zero). */
+   not NULL; always ends in a zero). A modulation route the engine does not have is left out and the rest plays:
+   tropic_left_out says how many were. */
 tropic *tropic_open(const char *text, size_t length, double rate, const tropic_assets *assets, char *why, size_t why_size);
 void tropic_close(tropic *t);
 
 /* The same preset from the start, at another rate: nothing plays, nothing is queued, the macros and the tempo stay.
    As tropic_open, never while the handle is rendering. 1, or 0: it is as it was. */
 int tropic_restart(tropic *t, double rate);
+int tropic_left_out(const tropic *t);
 size_t tropic_bytes(const tropic *t);               /* what its samples and wavetables take in memory */
 
 /* Events, played at frame (0 = the first frame of the next tropic_render; a frame past that call's end is kept for

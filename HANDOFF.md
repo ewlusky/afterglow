@@ -216,6 +216,8 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
 4. **ATELIER Synth on TestFlight,** then the test in Logic before its first release.
 5. **TROPIC on a real iPad.** It plays Equator2 presets in both apps' slots; the load on a device is not known yet (ATELIER's own sounds page
    shows it). Its sample sets of 16 MB and more are read from the storage (`apple/Core/glow_store.c`).
+   A modulation route the engine does not have is left out and the rest plays (`tropic_left_out`). Still refused: delays longer than its
+   storage limit, a loop of routes, a few files with numbers written oddly or a setting given twice.
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
 7. **A listening check.** All closeness so far is measured; nobody has compared by ear.
 8. **Large sampled sounds from the disk for the player's own engine too** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)): TROPIC

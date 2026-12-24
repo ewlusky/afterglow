@@ -230,8 +230,39 @@ struct tropic
     std::array<float, 5> stored {};
     double tempo = 120.0;
     bool failed = false;
+    int leftOut = 0;
     synth::StereoBlock block;
 };
+
+namespace
+{
+/* The text without the routes the engine will not take, so that the rest of the preset plays; how many there were
+   in left. Empty when something else stands in the way too, or a route is not where it says. */
+std::string withoutRoutes (const std::string& text, const preset::PresetDocument& document,
+                           const std::vector<synth::RuntimePresetResult::Diagnostic>& all, int& left)
+{
+    std::map<std::size_t, std::size_t> spans;   // (by where they start: they are changed from the last to the first)
+    for (const auto& d : all)
+    {
+        if (d.route == 0 || d.route > document.connections().size()
+            || (d.error != synth::RuntimePresetError::UnsupportedRoute && d.error != synth::RuntimePresetError::DuplicateRoute
+                && d.error != synth::RuntimePresetError::UnsupportedCurveShape && d.error != synth::RuntimePresetError::UnsupportedModulationRule))
+            return {};
+        const auto& c = document.connections()[d.route - 1];
+        const auto s = c.span;                  // (its lines, from the opening tag's to the closing tag's)
+        if (s.end <= s.start || s.end > text.size()) return {};
+        const auto it = text.substr (s.start, s.end - s.start);
+        const auto one = it.find ("<CONNECTION");
+        if (one == std::string::npos || it.find ("<CONNECTION", one + 1) != std::string::npos || it.find ("</CONNECTION>") == std::string::npos)
+            return {};
+        spans[s.start] = s.end;
+    }
+    std::string out = text;
+    for (auto s = spans.rbegin(); s != spans.rend(); ++s) out.erase (s->first, s->second - s->first);
+    left += static_cast<int> (spans.size());
+    return out;
+}
+} // namespace
 
 extern "C" tropic* tropic_open (const char* text, size_t length, double rate, const tropic_assets* assets, char* why, size_t whySize)
 {
@@ -239,11 +270,22 @@ extern "C" tropic* tropic_open (const char* text, size_t length, double rate, co
     {
         if (text == nullptr || length == 0) { say (why, whySize, "no preset text"); return nullptr; }
         if (! (rate >= 8000.0 && rate <= 384000.0)) { say (why, whySize, "a rate the engine does not play"); return nullptr; }
-        const auto parsed = preset::parse (std::string (text, length));
+        std::string own (text, length);
+        auto parsed = preset::parse (own);
         if (! parsed.document) { say (why, whySize, "not an Equator2 preset"); return nullptr; }
         auto t = std::make_unique<tropic>();
         t->assets = std::make_unique<Assets> (assets);
         auto compiled = synth::compileRuntimePreset (*parsed.document, *t->assets);
+        for (int tries = 0; ! compiled.preset && tries < 4; ++tries)
+        {
+            auto less = withoutRoutes (own, *parsed.document, compiled.diagnostics, t->leftOut);
+            if (less.empty()) break;
+            auto again = preset::parse (less);
+            if (! again.document) break;
+            own = std::move (less);
+            parsed = std::move (again);
+            compiled = synth::compileRuntimePreset (*parsed.document, *t->assets);
+        }
         if (! compiled.preset)
         {
             std::string reason = compiled.errorMessage (*parsed.document);
@@ -285,6 +327,7 @@ extern "C" int tropic_restart (tropic* t, double rate)
     catch (...) {}
     return 0;
 }
+extern "C" int tropic_left_out (const tropic* t) { return t == nullptr ? 0 : t->leftOut; }
 extern "C" size_t tropic_bytes (const tropic* t) { return t == nullptr ? 0 : t->assets->bytes(); }
 
 namespace

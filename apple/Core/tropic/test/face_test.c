@@ -396,6 +396,35 @@ int main(int argc, char **argv)
         for (int s = 0; s < 2; ++s) { free(pressed[s][0]); free(pressed[s][1]); }
     }
 
+    /* a route to a place the engine does not have is left out, and the rest plays as it does with that route led nowhere */
+    {
+        size_t len = 0;
+        char *text = slurp(laws, "wave/sine.equatorpreset", &len), *made[2] = {NULL, NULL};
+        const char *to[2] = {"Multi-mod 1:0", "No Modulation:0"};
+        float *heard[2][2] = {{NULL, NULL}, {NULL, NULL}};
+        int left[2] = {-1, -1};
+        const long n = 24000;
+        for (int k = 0; text && k < 2; ++k) {
+            const char *at = NULL;
+            for (size_t i = 0; !at && i + 17 < len; ++i) if (!memcmp(text + i, "dest=\"Source 1:1\"", 17)) at = text + i + 6;
+            if (!at) break;
+            const size_t before = (size_t) (at - text), after = len - before - 10, word = strlen(to[k]);
+            made[k] = malloc(before + word + after);
+            memcpy(made[k], text, before); memcpy(made[k] + before, to[k], word); memcpy(made[k] + before + word, at + 10, after);
+            t = tropic_open(made[k], before + word + after, 48000, NULL, why, sizeof why);
+            if (!t) break;
+            left[k] = tropic_left_out(t);
+            for (int c = 0; c < 2; ++c) heard[k][c] = calloc((size_t) n, sizeof(float));
+            tropic_note_on(t, 0, 1, 60, 100);
+            for (long i = 0; i < n; i += 480) tropic_render(t, heard[k][0] + i, heard[k][1] + i, 480);
+            tropic_close(t);
+        }
+        CHECK(left[0] == 1 && left[1] == 0, "a route the engine does not have is left out, and counted (%d, %d) %s", left[0], left[1], why);
+        CHECK(heard[0][0] && heard[1][0] && rms(heard[1][0], n) > 1e-4 && !memcmp(heard[0][0], heard[1][0], (size_t) n * sizeof(float)), "and the rest plays as it does without it");
+        for (int k = 0; k < 2; ++k) { free(made[k]); free(heard[k][0]); free(heard[k][1]); }
+        free(text);
+    }
+
     /* a sampler: the host hands over a made-up set by its id */
     t = open_made(laws, "sampler/key 66.equatorpreset", 44100, NULL, why);
     CHECK(t == NULL && strstr(why, "a11ce000-0000-4000-8000-000000000003") != NULL, "a set the host does not hand over is refused, by its id (%s)", why);
