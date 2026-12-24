@@ -53,9 +53,11 @@ private enum MacWindow {
   static func open() {
     guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
     scene.sizeRestrictions?.minimumSize = CGSize(width: 700, height: 640)   // (smaller than this there are no keys)
-    let known = "window", kept = UserDefaults.standard
-    guard !kept.bool(forKey: known) else { return }
-    kept.set(true, forKey: known)
+    // (an empty file says that it was)
+    let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0], known = folder.appendingPathComponent("window")
+    guard !FileManager.default.fileExists(atPath: known.path) else { return }
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try? Data().write(to: known)
     let now = scene.effectiveGeometry.systemFrame, screen = scene.screen.bounds
     let w = max(now.width, min(1240, screen.width)), h = max(now.height, min(860, screen.height - 80))
     let frame = CGRect(x: max(0, min(now.midX - w / 2, screen.width - w)), y: max(40, min(now.midY - h / 2, screen.height - h - 40)), width: w, height: h)
