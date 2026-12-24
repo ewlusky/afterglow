@@ -125,12 +125,14 @@ static void read(room *m, float *db)
   }
 }
 
-int synth_picture(const float *values, const synth_route *routes, const synth_hand *hand, float *db)
+int synth_picture(const float *values, const synth_route *routes, const synth_table *own1, const synth_table *own2, const synth_hand *hand, float *db)
 {
   room *m = calloc(1, sizeof *m);
   synth *s = m ? synth_new(RATE) : 0;
   if (s) {
     synth_set_patch(s, values, routes);
+    synth_table_give(s, 1, own1);
+    synth_table_give(s, 2, own2);
     play(s, hand, m->l, m->r);
     read(m, db);
   }

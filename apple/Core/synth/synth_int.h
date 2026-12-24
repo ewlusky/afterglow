@@ -5,7 +5,7 @@
 #include "include/synthcore.h"
 #include <stdatomic.h>
 #include <string.h>
-#include "synth_table.inc"
+#include "synth_params.inc"
 #include "synth_osc.h"
 #include "synth_down.h"
 #include "synth_filt.h"
@@ -110,6 +110,15 @@ typedef struct { float from, to, now; int64_t start; int32_t frames; int on; } r
    unison; wide: left and right differ, or will. */
 typedef struct { int many, alone, wide; glide g[COPIES][2]; double way[COPIES][2], off[COPIES]; } unison;
 
+/* a wave of a person's own (include/synth_table.h) */
+struct synth_table {
+  wave w;                       /* as the voices read it, */
+  float *rows;
+  int forms, size;              /* and as it is kept */
+  int16_t *kept;
+  double note, at[256], hz[256];/* out of a sound: its note, and where each form comes from (seconds), with its pitch there */
+};
+
 struct synth {
   double rate, vrate;           /* the host's, and what the voices run at: */
   int over;                     /* so many times as much */
@@ -153,6 +162,14 @@ struct synth {
   double ratio[2];              /* oscillator 1 and 2 against the note */
   unison many[2];
   const wave_set *waves;
+  /* The waves of a person's own, one for each oscillator: what was given last (any thread writes it), what the voices play, and
+     what they still play a little of while it goes over into that (these two are the audio thread's). What stands in any of the
+     three is not freed (synth_table_used). own, left: the same two as the voices read them; a sine if there is none. own_turns:
+     so many SYNTH_GRIDs more */
+  _Atomic(const struct synth_table *) given[2], taken[2], leaves[2];
+  const wave *own[2], *left[2];
+  int own_turns[2];
+  double own_step;              /* and so much of it goes in each */
   double low_rate;              /* so many octaves too slow are the voices for the forms' overtones: at a host under 44.1 kHz */
   glide g[GLIDES];
   int type, was, turning;       /* the filter's type; the one before it, for so many SYNTH_GRIDs more */

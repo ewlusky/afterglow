@@ -22,6 +22,13 @@ enum FaceTable {
   /// The least a drag or a step takes a setting to. An LFO's note stays a note: the button beside it lets the time go.
   static func least(_ i: Int) -> Float { params[i].key.hasPrefix("lfo") && params[i].ownKey == "note" ? 1 : params[i].range.lowerBound }
 
+  /// The shape that is a wave of the person's own, and where the shapes of the two oscillators stand.
+  static let own = "Own"
+  static let shapes = [at("osc1.shape"), at("osc2.shape")]
+  static let ownPlace = params[shapes[0]].choices.firstIndex(of: own)!
+  static func owns(_ values: [Float], _ osc: Int) -> Bool { values[shapes[osc]] == Float(ownPlace) }
+  static func oscillator(_ group: String) -> Int { group == "osc2" ? 1 : 0 }
+
   /// The effects as the core numbers them (synth_fx.c): where two stand at one place, the sound goes through them so.
   static let effects = ["drive", "eq", "phaser", "chorus", "delay", "reverb", "comp"]
   /// What each has beside its picture, without its sheet.
@@ -112,12 +119,13 @@ enum FaceWords {
     "Saw": "Bright and full: strings and brass begin here.", "Pulse": "Hollow. Drag it sideways to make it thin.",
     "Sync": "A saw torn off with every turn. Drag it sideways: it screams.", "Fold": "A sine folded into itself. Drag it sideways: soft to metal.",
     "Glass": "Drag it sideways: from a flute to a struck bell.", "Organ": "Drag it sideways to pull the stops.",
-    "Voice": "Drag it sideways and it sings oo, oh, ah, eh, ee."
+    "Voice": "Drag it sideways and it sings oo, oh, ah, eh, ee.",
+    "Own": "Any sound of yours becomes the wave: a wavetable, or one long note."
   ]
   private static let wave = [
     "shape": "The wave itself: from soft to buzzing.", "semis": "Higher or lower, in semitones.",
     "fine": "A hair out of tune. Two waves apart make it wide.", "width": "Pulse: how narrow, thin and nasal. Triangle: how far it leans.",
-    "morph": "The way through Sync, Fold, Glass, Organ or Voice.",
+    "morph": "The way through Sync, Fold, Glass, Organ, Voice or a wave of your own.",
     "unison": "So many copies of it play at once. One is a clean line, eight are a wall.",
     "spread": "How far out of tune its copies are: from a shimmer to a swarm.", "apart": "How far its copies stand from left to right.",
     "level": "How much of it you hear."
@@ -165,6 +173,30 @@ enum FaceWords {
     "reverb.damp": "Lower: heavy curtains. Higher: bare stone.", "reverb.low_cut": "Keeps the room from booming.",
     "reverb.motion": "The room drifts, so that nothing in it rings."
   ]
+
+  // a wave of one's own
+  /// A name that leaves a sentence its room.
+  static func short(_ name: String) -> String { name.count > 16 ? name.prefix(15).trimmingCharacters(in: .whitespaces) + "…" : name }
+  static func own(_ w: SynthWave) -> String { "This one is \(short(w.name)). " + (w.forms > 1 ? "Drag it sideways to go through it." : "It has one form.") }
+  /// What came of a file: whoever knows its note can hear from this whether it was found.
+  static func found(_ f: SynthWave.Found) -> String {
+    let many = f.wave.forms == 1 ? "one form" : "\(f.wave.forms) forms", drag = f.wave.forms > 1 ? " Drag it sideways to go through them." : ""
+    let name = short(f.wave.name)
+    return (f.note.map { "\(name): its note is \(note($0)), followed through \(many)." } ?? "\(name): \(many).") + drag
+  }
+  static func unfit(_ why: SynthWave.Unfit, _ file: String) -> String {
+    let name = short(file)
+    switch why {
+    case .noFile: return "“\(name)” can’t be read here."
+    case .silent: return "“\(name)” is silent."
+    case .noNote: return "No note in “\(name)”. One long note works best."
+    case .noMemory: return "No memory is left for “\(name)”."
+    }
+  }
+  static func note(_ hz: Double) -> String {
+    let n = Int((12 * log2(hz / 440)).rounded())
+    return ["A", "B flat", "B", "C", "C sharp", "D", "E flat", "E", "F", "F sharp", "G", "A flat"][((n % 12) + 12) % 12]
+  }
 
   /// One sentence for an effect.
   static let effects = [

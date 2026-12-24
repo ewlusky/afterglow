@@ -39,6 +39,14 @@ final class FaceScene {
   private var wordsEnd = Double.infinity
   /// What the button for instruments does; without it there is none.
   var find: (() -> Void)? { didSet { redo() } }
+  /// Asks the person for a file that oscillator 0 or 1 is to have as its own wave.
+  var fetch: ((Int) -> Void)?
+  /// The files that are being listened to, for which oscillator.
+  private(set) var listening: [Int: String] = [:]
+  /// Those whose file was for a sound that is gone: it comes too late.
+  private var late: Set<Int> = []
+  /// A file is held over that oscillator: there it goes if it is let go.
+  private(set) var over: Int?
   /// The instruments that play the synth, by name.
   var instruments: [String] = [] { didSet { plugged(oldValue) } }
 
@@ -83,9 +91,11 @@ final class FaceScene {
   /// The mover that is chosen is an LFO that keeps the song's time.
   var timed: Bool { mover.map { $0.isLFO && edit[$0.key + ".note"] > 0 } ?? false }
 
+  private var files: [FaceFile] { [0, 1].map { FaceTable.owns(edit.values, $0) ? (edit.waves[$0] == nil ? .asked : .there) : .no } }
+
   var layout: FaceLayout {
     if let l = made { return l }
-    var pose = FacePose(mover: mover, timed: timed, sheet: sheet, card: card, row: edit.row, effect: effect, routes: listed, name: synth.name, changed: changed, yours: yours, own: own != nil,
+    var pose = FacePose(mover: mover, timed: timed, sheet: sheet, card: card, row: edit.row, effect: effect, files: files, routes: listed, name: synth.name, changed: changed, yours: yours, own: own != nil,
                         finds: find != nil, beats: synth.alone, rolled: rolled)
     var l = FaceLayout(screen, pose)
     // (a list that has become shorter, a window that has become larger)
@@ -219,12 +229,14 @@ final class FaceScene {
     guard let s = sound?.patch else { return false }
     let v = synth.values
     if synth.alone, !synth.steady, abs(synth.tempo - (sound?.bpm ?? synth.tempo)) > 0.01 { return true }
-    return s.routes.filter { $0 != nil } != synth.routes.filter { $0 != nil } || v.indices.contains { v[$0] != s.values[$0] && !FaceTable.params[$0].key.hasPrefix("play.bend") }
+    return s.routes.filter { $0 != nil } != synth.routes.filter { $0 != nil } || s.waves != synth.waves || v.indices.contains { v[$0] != s.values[$0] && !FaceTable.params[$0].key.hasPrefix("play.bend") }
   }
 
   func load(_ i: Int) {
     let all = sounds, s = all[((i % all.count) + all.count) % all.count]
     player.silence()
+    late.formUnion(listening.keys)
+    listening = [:]
     edit.once { edit.load(s.patch, tempo: pace(of: s)) }
     lookAtWhatIsHeard()
     say("\(s.name). Play it, or tap Show me.")
@@ -279,7 +291,7 @@ final class FaceScene {
     var name = SynthShelf.name(written)
     guard !name.isEmpty else { return say("Write a name for it.") }
     if taken(name), synth.shelf.named(name) == nil { name = SynthShelf.free(name, taken) }
-    var p = SynthPatch(name: name, values: synth.values, routes: synth.routes)
+    var p = SynthPatch(name: name, values: synth.values, routes: synth.routes, waves: synth.waves)
     p.tempo = synth.tempo
     p.like = own?.patch.like ?? sound?.name
     open(nil as FaceCard?)
@@ -655,13 +667,12 @@ final class FaceScene {
     case .link(let e):
       bring(e)
       say("\(FaceWords.effects[e]!) \(mover == nil ? "Drag it along the row to change the order." : idle)", stay: mover != nil)
-    case .pick(let i, let c):
-      edit.once { edit.set(i, Float(c)) }
-      say("\(FaceTable.params[i].choices[c]). \(FaceWords.help(i, choice: c))")
+    case .pick(let i, let c): pick(i, c, asks: true)
     case .opens(let i), .wave(let i): open(.choices(i))
     case .step(let i, let up):                       // (round and round)
       let n = FaceTable.params[i].choices.count
-      tap(.pick(i, (Int(edit.values[i]) + (up ? 1 : n - 1)) % n))
+      pick(i, (Int(edit.values[i]) + (up ? 1 : n - 1)) % n, asks: false)
+    case .file(let o): ask(for: o)
     case .by(let place): open(.by(place))
     case .route(let place): 
       guard mover == nil, let r = edit.routes[place] else { return }
@@ -683,9 +694,7 @@ final class FaceScene {
     open(nil as FaceCard?)
     switch c {
     case .sounds: load(i)
-    case .choices(let p):
-      edit.once { edit.set(p, Float(i)) }
-      say("\(FaceWords.full(p)): \(edit.text(p)). \(FaceWords.help(p, choice: i))")
+    case .choices(let p): pick(p, i, asks: true, whose: "\(FaceWords.full(p)): ")
     case .by(let place):
       guard let m = mover, var r = edit.routes[place] else { return }
       let who = FaceLayout.partners(m)[i]
@@ -695,6 +704,75 @@ final class FaceScene {
       say(who.map { "Now \(m.name) works only as much as \($0.name) does." } ?? "\(m.name) always works.")
     default: break
     }
+  }
+
+  /// One of a setting's choices. `asks`: whoever chooses a wave of their own and has none, or chooses it once more, is asked for
+  /// a file. (Not whoever only comes past it.)
+  private func pick(_ i: Int, _ c: Int, asks: Bool, whose: String = "") {
+    let before = Int(edit.values[i]), name = FaceTable.params[i].choices[c], osc = name == FaceTable.own ? FaceTable.shapes.firstIndex(of: i) : nil
+    edit.once { edit.set(i, Float(c)) }
+    say("\(whose)\(name). \(osc.flatMap { edit.waves[$0] }.map(FaceWords.own) ?? FaceWords.help(i, choice: c))")
+    if let o = osc, asks, before == c || edit.waves[o] == nil { fetch?(o) }
+  }
+
+  // MARK: a wave of the person's own
+
+  private func ask(for o: Int) {
+    say(FaceWords.help(FaceTable.shapes[o], choice: FaceTable.ownPlace))
+    fetch?(o)
+  }
+  /// A file has come and is being listened to.
+  func listens(_ o: Int, to file: String) {
+    listening[o] = file
+    late.remove(o)
+    say("Listening to “\(FaceWords.short(file))”.", stay: true)
+    wake(.still)
+  }
+  /// And this is what came of it. -> whether anybody waits for it still
+  @discardableResult func took(_ found: Result<SynthWave.Found, SynthWave.Unfit>, for o: Int, from file: String) -> Bool {
+    if late.remove(o) != nil { return false }
+    listening[o] = nil
+    switch found {
+    case .success(let f):
+      edit.once {
+        edit.set(f.wave, of: o)
+        edit.set(FaceTable.shapes[o], Float(FaceTable.ownPlace))
+      }
+      say(FaceWords.found(f))
+    case .failure(let why): say(FaceWords.unfit(why, file))
+    }
+    redo()
+    return true
+  }
+
+  /// Which oscillator (0, 1) something belongs to.
+  private static func oscillator(_ item: FaceItem) -> Int? {
+    func of(_ i: Int) -> Int? { ["osc1", "osc2"].firstIndex(of: FaceTable.params[i].groupKey) }
+    switch item {
+    case .file(let o): return o
+    case .picture(let p): return ["osc1", "osc2"].firstIndex(of: p.group)
+    case .semis(let i), .wave(let i), .step(let i, _), .pick(let i, _), .opens(let i), .fader(let i, _): return of(i)
+    default: return nil
+    }
+  }
+  /// A file is held over the screen there, or is no longer (nil). -> which oscillator takes it if it is let go
+  @discardableResult func hover(_ at: (x: Double, y: Double)?) -> Int? {
+    var there: Int?
+    if let (x, y) = at, card == nil {
+      for o in 0...1 {
+        let all = layout.things.filter { $0.shown && FaceScene.oscillator($0.item) == o }.map { $0.box.cut($0.clip) }
+        guard let first = all.first else { continue }
+        // (between two of its things too)
+        let (l, t) = all.reduce((first.x, first.y)) { (min($0.0, $1.x), min($0.1, $1.y)) }, (r, b) = all.reduce((first.right, first.bottom)) { (max($0.0, $1.right), max($0.1, $1.bottom)) }
+        if FaceBox(l, t, r - l, b - t).holds(x, y) { there = o }
+      }
+    }
+    if there != over {
+      over = there
+      if let o = there { say("Let go, and it is wave \(o + 1).", stay: true) } else if at == nil || listening.isEmpty { say(idle, stay: true) }
+      wake(.still)
+    }
+    return there
   }
 
   private func push(_ b: FaceButton) {
@@ -948,7 +1026,7 @@ final class FaceScene {
   func look() -> FaceLook? {
     guard unseen else { return nil }
     unseen = false
-    return FaceLook(synth.values, synth.routes, key: sound?.key ?? 60, mover: mover)
+    return FaceLook(synth.values, synth.routes, synth.waves, key: sound?.key ?? 60, mover: mover)
   }
   func took(_ made: (plain: [SoundPicture.Dot], with: [SoundPicture.Dot]?)) {
     dots = made.plain

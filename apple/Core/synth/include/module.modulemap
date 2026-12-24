@@ -1,7 +1,9 @@
-// SynthCore for Swift: the synth (synthcore.h), the parameters' numbers, and what a sound looks like (synth_picture.h).
+// SynthCore for Swift: the synth (synthcore.h), the parameters' numbers, and what a sound looks like (synth_picture.h),
+// and waves of a person's own (synth_table.h).
 module SynthCore {
   header "synthcore.h"
   header "synth_params.h"
+  header "synth_table.h"
   header "synth_picture.h"
   export *
 }

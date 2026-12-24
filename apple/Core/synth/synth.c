@@ -11,6 +11,7 @@
  * counted from the start, never at the borders of a host's buffer; whatever runs, runs frame by frame. So a render can
  * be cut anywhere and gives the same sound to the last bit. */
 #include "synth_int.h"
+#include "include/synth_table.h"
 #include "synth_math.h"
 #include <stdlib.h>
 
@@ -122,6 +123,40 @@ static void take(synth *s)
   s->seen = changes;
   work_out(s);
 }
+
+/* A wave of a person's own that was given (any thread, synth_table_give) becomes the one that is played, in 5 ms, or at once if
+   nobody hears it. Whoever gave it frees the one before when it is used no more: so what will be read is said first, and only
+   then looked at whether it is still the one given; if not, whoever gave another may have freed it before it was said. */
+#define OWN_S 0.005
+static int own_turns(double rate) { return (int)(OWN_S * rate / SYNTH_GRID + 1); }
+static void own_waves(synth *s, int at_once)
+{
+  const wave *none = &s->waves->w[SYNTH_OSC1_SHAPE_OWN - WAVE_FIRST];
+  for (int k = 0; k < 2; k++) {
+    if (at_once) s->own_turns[k] = 0;
+    if (s->own_turns[k] > 0 && --s->own_turns[k] > 0) continue;
+    const synth_table *was = atomic_load(&s->taken[k]), *t = atomic_load(&s->given[k]);
+    if (t == was) { atomic_store(&s->leaves[k], 0); continue; }
+    atomic_store(&s->leaves[k], was);
+    for (const synth_table *now;; t = now) {
+      atomic_store(&s->taken[k], t);
+      if ((now = atomic_load(&s->given[k])) == t) break;
+    }
+    s->left[k] = s->own[k];
+    s->own[k] = t ? &t->w : none;
+    s->own_turns[k] = at_once ? 0 : own_turns(s->rate);
+    if (at_once) atomic_store(&s->leaves[k], 0);
+  }
+}
+void synth_table_give(synth *s, int osc, const synth_table *t) { if (osc == 1 || osc == 2) atomic_store(&s->given[osc - 1], t); }
+int synth_table_used(const synth *s, const synth_table *t)
+{
+  for (int k = 0; k < 2; k++) if (atomic_load(&s->given[k]) == t || atomic_load(&s->taken[k]) == t || atomic_load(&s->leaves[k]) == t) return 1;
+  return 0;
+}
+
+/* the wave, of those that are kept as forms, that oscillator k plays */
+static const wave *stored(const synth *s, int k, int shape) { return shape == SYNTH_OSC1_SHAPE_OWN ? s->own[k] : &s->waves->w[shape - WAVE_FIRST]; }
 
 /* the audio thread sets one itself: a host's automation, a controller that names its bend range */
 static void put(synth *s, int i, float v)
@@ -919,7 +954,7 @@ static osc_lines lines_of(const synth *s, const voice *v, int k, const copy *o, 
     }
     l.ratio = (osc_line){ at[0], (at[1] - at[0]) / (SYNTH_GRID * s->over) };
   }
-  if (shape >= WAVE_FIRST && s->waves->w[shape - WAVE_FIRST].stepped) l.octave.from += s->low_rate;
+  if (shape >= WAVE_FIRST && stored(s, k, shape)->stepped) l.octave.from += s->low_rate;
   return l;
 }
 
@@ -940,6 +975,8 @@ static void voice_tone(const synth *s, voice *v, float *const out[2], float *con
   }
   for (int k = 0; k < OSCS; k++) {
     const glide *g = stands(s, v, LEVEL[k]);
+    const int turns = k < SUB && shape[k] == SYNTH_OSC1_SHAPE_OWN ? s->own_turns[k] : 0;
+    const wave_turn over = { turns ? s->left[k] : 0, { turns * s->own_step, -s->own_step / (SYNTH_GRID * s->over) } };
     const unison *u = k == SUB || s->many[k].alone ? 0 : &s->many[k];
     const int many = u ? v->copies[k] : 1;
     for (int j = 0; j < many; j++) {
@@ -949,7 +986,7 @@ static void voice_tone(const synth *s, voice *v, float *const out[2], float *con
       float e[MOST + OSC_CARRY] = { 0 };
       memcpy(e, o->e, sizeof o->e);
       const osc_lines l = k == SUB ? (osc_lines){ .width = { 0.5, 0 } } : lines_of(s, v, k, &v->o[k][j], shape[k]);
-      if (shape[k] >= WAVE_FIRST) wave_run(o, &s->waves->w[shape[k] - WAVE_FIRST], shape[k], e, n, so_far, &l);
+      if (shape[k] >= WAVE_FIRST) wave_run(o, stored(s, k, shape[k]), shape[k], e, n, so_far, &l, turns ? &over : 0);
       else osc_run(o, shape[k], e, n, so_far, &l);
       for (int c = 0; c < sides; c++) {
         if (!w) for (int i = 0; i < n; i++) t[c][i] += e[i] * (float)(g->now + g->d * per * (so_far + i + 1));
@@ -1342,6 +1379,7 @@ static int quiet(const synth *s) { return !s->ringing && !heard(s) && !synth_fx_
 static void settle(synth *s)
 {
   if (s->still && empty(s)) { set_clocks(s, 1); effects(s, 1); return; }
+  if (quiet(s)) own_waves(s, 1);
   double to[GLIDES];
   goals(s, to);
   for (int i = quiet(s) ? 0 : G_RIGHT + 1; i < GLIDES; i++) s->g[i] = (glide){ to[i], 0 };
@@ -1474,7 +1512,7 @@ void synth_render(synth *s, float *left, float *right, int32_t frames)
   float peak = 0;
   int sounding = 0;
   while (frames > 0) {
-    if (!s->at) look(s);
+    if (!s->at) { own_waves(s, quiet(s)); look(s); }
     const int settled = quiet(s);
     if (!heard(s) && (!s->at || struck(s))) settle(s);    /* (never where a host only cut its buffer) */
     lay_all(s);
@@ -1589,6 +1627,7 @@ int synth_set_rate(synth *s, double rate)
   s->rate = rate;
   s->over = rate < OVER_BELOW ? OVER : 1;
   s->vrate = rate * s->over;
+  s->own_step = 1.0 / own_turns(rate);
   s->fade_step = (float)(1 / (FADE_S * s->vrate));
   s->low_rate = s->vrate < 88200 ? sm_log2(88200 / s->vrate) : 0;
   s->k_still = 1 - sm_exp2(-1.44269504088896 * 2 * 3.14159265358979 * FILT_CUT_HZ / s->vrate);
@@ -1608,6 +1647,7 @@ synth *synth_new(double rate)
   synth *s = waves ? calloc(1, sizeof *s) : 0;
   if (!s) return 0;
   s->waves = waves;
+  s->own[0] = s->own[1] = &waves->w[SYNTH_OSC1_SHAPE_OWN - WAVE_FIRST];
   for (int i = 0; i < SYNTH_PARAMS; i++) put(s, i, TABLE[i].start);
   for (int i = 0; i < SYNTH_TARGETS; i++) {
     const synth_target *t = &TARGETS[i];

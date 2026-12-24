@@ -223,6 +223,68 @@ final class UnitTests: XCTestCase {
     XCTAssertEqual(unit.engine.values, patch.values)
   }
 
+  /// A wave of the person's own is in the project itself: no file is looked for when it is opened.
+  func testAProjectHasItsWavesInIt() throws {
+    let first = try Rig(), wave = try SynthWave.read(MadeWave.wav(MadeWave.note(220)), name: "Plucked").wave, shape = try XCTUnwrap(SynthParam.named("osc1.shape"))
+    var told = 0
+    let watch = first.unit.observe(\.allParameterValues) { _, _ in told += 1 }
+    first.unit.set(wave, of: 0)
+    first.unit.parameterTree?.parameter(withAddress: AUParameterAddress(shape.id))?.value = shape.range.upperBound
+    XCTAssertGreaterThan(told, 0, "a host learns that its project is no longer as it was saved")
+    watch.invalidate()
+    let file = try PropertyListSerialization.data(fromPropertyList: try XCTUnwrap(first.unit.fullState), format: .binary, options: 0)
+    let second = try Rig()
+    second.unit.fullState = try XCTUnwrap(try PropertyListSerialization.propertyList(from: file, format: nil) as? [String: Any])
+    XCTAssertEqual(second.unit.patch.waves, [wave, nil])
+    for rig in [first, second] {
+      XCTAssertEqual(rig.make(4096), noErr)
+      rig.midi([0x90, 57, 100])
+    }
+    var loud: Float = 0
+    for _ in 0..<20 {
+      XCTAssertEqual(first.make(4096), noErr)
+      XCTAssertEqual(second.make(4096), noErr)
+      XCTAssertEqual(memcmp(first.l, second.l, 4 * 4096), 0)
+      loud = (0..<4096).reduce(loud) { max($0, abs(first.l[$1])) }
+    }
+    XCTAssertGreaterThan(loud, 0.01)
+  }
+
+  /// What the core cannot read itself, the system opens.
+  func testEveryKindOfSoundFile() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("synth-files-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let hz = 196.0, x = MadeWave.note(hz, rate: 44_100)
+    let whole: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false]
+    let kinds: [(String, [String: Any])] = [("m4a", [AVFormatIDKey: kAudioFormatMPEG4AAC]), ("flac", [AVFormatIDKey: kAudioFormatFLAC, AVLinearPCMBitDepthKey: 16]),
+                                            ("caf", whole), ("aif", whole.merging([AVLinearPCMIsBigEndianKey: true]) { $1 }), ("wav", whole)]
+    for (ending, kind) in kinds {
+      let url = folder.appendingPathComponent("My guitar.\(ending)")
+      do {
+        // (two channels, one softer: they are heard as one)
+        let file = try AVAudioFile(forWriting: url, settings: kind.merging([AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 2]) { $1 })
+        let piece = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(x.count))), to = try XCTUnwrap(piece.floatChannelData)
+        for i in x.indices { (to[0][i], to[1][i]) = (x[i], 0.5 * x[i]) }
+        piece.frameLength = AVAudioFrameCount(x.count)
+        try file.write(from: piece)
+      }
+      switch SynthWaveFile.read(url, name: "My guitar") {
+      case .success(let f):
+        XCTAssertEqual(try XCTUnwrap(f.note, ending), hz, accuracy: 0.005 * hz, ending)
+        XCTAssertEqual(f.wave.name, "My guitar")
+        XCTAssertGreaterThan(f.wave.forms, 4, ending)
+      case .failure(let why): XCTFail("\(ending): \(why)")
+      }
+    }
+    for (name, bytes) in [("Notes.txt", Data("Dear diary".utf8)), ("Broken.m4a", Data(repeating: 7, count: 5000)), ("Nothing.wav", Data())] {
+      let url = folder.appendingPathComponent(name)
+      try bytes.write(to: url)
+      guard case .failure(.noFile) = SynthWaveFile.read(url, name: name) else { XCTFail(name); continue }
+    }
+    guard case .failure(.noFile) = SynthWaveFile.read(folder.appendingPathComponent("gone.wav"), name: "gone") else { return XCTFail("a file that is not there") }
+  }
+
   private func route(_ from: String, bothWays: Bool = false, by: String? = nil, to: String, depth: Float) throws -> SynthRoute {
     SynthRoute(try XCTUnwrap(SynthSource.named(from)), bothWays: bothWays, by: by.flatMap(SynthSource.named), to: try XCTUnwrap(SynthTarget.named(to)), depth: depth)
   }

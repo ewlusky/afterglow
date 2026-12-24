@@ -135,6 +135,38 @@ import SynthCore
     XCTAssertEqual(unit.patchName, FaceSound.all[3].name)
   }
 
+  /// The window with the person's files, and a file out of it that becomes a wave.
+  func testAFileBecomesAWave() throws {
+    let (unit, view) = try open(CGSize(width: 1194, height: 834))
+    view.scene.fetch?(0)
+    let files = try XCTUnwrap(window.rootViewController?.presentedViewController ?? view.window?.rootViewController?.presentedViewController)
+    XCTAssertTrue(files is UIDocumentPickerViewController)
+    files.dismiss(animated: false)
+    until(10, "the window with the files closes") { window.rootViewController?.presentedViewController == nil }
+
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("Plucked \(UUID().uuidString.prefix(4)).wav"), name = url.deletingPathExtension().lastPathComponent
+    try MadeWave.wav(MadeWave.note(220)).write(to: url)
+    view.files.open(url, for: 0, copy: true)
+    XCTAssertEqual(view.scene.listening[0], name)
+    until(20, "it is a wave") { view.model.waves[0] != nil }
+    XCTAssertEqual(unit.patch.waves[0]?.name, name)
+    XCTAssertTrue(view.scene.words.contains("its note is A"), view.scene.words)
+    XCTAssertEqual(view.scene.edit.choice("osc1.shape"), "Own")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "the copy is thrown away")
+
+    // of two, one after the other, the second counts, however long each takes
+    let slow = FileManager.default.temporaryDirectory.appendingPathComponent("Slow.wav"), quick = FileManager.default.temporaryDirectory.appendingPathComponent("Quick.wav")
+    try MadeWave.wav(MadeWave.note(110, seconds: 12)).write(to: slow)
+    try MadeWave.wav(MadeWave.table(4), mark: "<!>2048 00000000").write(to: quick)
+    view.files.open(slow, for: 0, copy: true)
+    view.files.open(quick, for: 0, copy: true)
+    until(30, "the second is there") { view.scene.listening.isEmpty }
+    wait(1)
+    XCTAssertEqual(unit.patch.waves[0]?.name, "Quick")
+    view.scene.tap(.button(.undo))
+    XCTAssertEqual(unit.patch.waves[0]?.name, name)
+  }
+
   /// The screen stands still while nothing moves, and wakes when a host's note sounds.
   func testItRestsAndWakes() throws {
     let (unit, view) = try open(CGSize(width: 800, height: 560), sound: FaceSound.all.firstIndex { $0.name == "Start here" }!)
@@ -171,7 +203,10 @@ import SynthCore
     guard let folder = ProcessInfo.processInfo.environment["SYNTH_SHOT"] else { throw XCTSkip("no folder for pictures") }
     let ipad = CGSize(width: 1194, height: 834)
     let shots: [(String, CGSize, Int, (SynthFaceView) -> Void)] = [
-      ("ipad", ipad, 0, { _ in }),
+      ("ipad", ipad, 0, { v in
+        guard let own = try? SynthWave.read(MadeWave.wav(MadeWave.note(110)), name: "Attic guitar") else { return }
+        v.scene.took(.success(own), for: 0, from: "Attic guitar")
+      }),
       ("ipad-press", ipad, 0, { v in
         v.scene.choose(FaceMover.all[FaceMover.place("press")])
         guard let keys = v.scene.layout.box(.keys) else { return }
@@ -184,7 +219,7 @@ import SynthCore
         v.scene.open(FaceSheet.effects)
         v.scene.open(FaceCard.choices(FaceTable.at("delay.note")))
       }),
-      ("phone", CGSize(width: 402, height: 874), 1, { _ in }),
+      ("phone", CGSize(width: 402, height: 874), FaceSound.all.firstIndex { $0.name == "Long Road" }!, { $0.scene.tap(.tab(.note)) }),
       ("plugin", CGSize(width: 800, height: 560), 3, { $0.scene.open(FaceCard.sounds) }),
       ("flat", CGSize(width: 1000, height: 334), 4, { _ in })
     ]

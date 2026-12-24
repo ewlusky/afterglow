@@ -41,6 +41,8 @@ enum FaceItem: Hashable {
   /// One of many small pictures, with its name: it opens the list of them. Beside it: the one before, the one after.
   case wave(Int)
   case step(Int, up: Bool)
+  /// The file that an oscillator (0, 1) has its own wave from: another can be picked.
+  case file(Int)
   case route(Int)
   case drop(Int)
   case by(Int)
@@ -74,6 +76,9 @@ struct FaceScreen: Equatable {
   var right = 0.0
 }
 
+/// Does an oscillator play a wave of the person's own, and is there one?
+enum FaceFile { case no, asked, there }
+
 /// What decides where things lie, beside the size.
 struct FacePose {
   var mover: FaceMover?
@@ -84,6 +89,7 @@ struct FacePose {
   /// The effects as the sound goes through them, and the one that is large.
   var row = FaceTable.effects
   var effect = "reverb"
+  var files: [FaceFile] = [.no, .no]
   /// The places of the routes in the list.
   var routes: [Int] = []
   var name = ""
@@ -314,7 +320,7 @@ struct FaceLayout {
     case .sound: return 36 + 160 + ownHeight + 24 + routesHeight + 24
     case .waves: return 36 + 2 * 124 + 88 + 18
     case .filter: return 36 + 120 + 44 + 88 + 18
-    case .note: return 36 + 120 + 92 + 176 + 18
+    case .note: return 36 + 120 + 92 + (pose.mover == nil ? 44 : 176) + 18
     case .effects: return 36 + 48 + 30 + 92 + 132 + 16
     }
   }
@@ -338,11 +344,14 @@ struct FaceLayout {
       picks("filter1.type", r[2])
       faders(["filter1.resonance", "filter1.drive"], r[3])
     case .note:
-      let r = box.rows([36, -1, 92, 176], gap: 6)
+      // (what only a mover moves is there once one is chosen, in the room of the curve, which no mover moves: so the curve is
+      // large when it can be dragged, and nothing under it goes anywhere)
+      let r = box.rows([36, -1, 92, 44], gap: 6), only = pose.mover == nil ? 0 : 3 * 44.0, c = r[1].rows([-1, only])
       add(.head(stage), r[0])
-      add(.picture(.amp), r[1])
+      add(.picture(.amp), c[0])
+      if only > 0 { targets(c[1]) }
       after(r[2])
-      note(r[3])
+      add(.fader(FaceTable.at("amp.strike"), own: false), r[3])
     default:
       let r = box.rows([36, 48, -1], gap: 6), e = r[2].rows([30, -1, 132], gap: 2)
       add(.head(stage), r[0])
@@ -397,16 +406,29 @@ struct FaceLayout {
     // (its copies: under the pitch, or beside it where that is too low; where there is no room at all, More has them)
     if high.h >= 110 {
       let c = high.rows([-1, 44], gap: 4)
-      add(.picture(FacePicture(rawValue: o)!), top[0])
+      form(o, top[0])
       add(.semis(FaceTable.at(o + ".semis")), c[0])
       add(.picture(copies), c[1])
     } else {
       let c = top[0].columns([-1, 44], gap: 6), room = c[0].w >= 80 && high.h >= 44
-      add(.picture(FacePicture(rawValue: o)!), room ? c[0] : top[0])
+      form(o, room ? c[0] : top[0])
       if room { add(.picture(copies), FaceBox(c[1].x, high.midY - min(high.h, 72) / 2, 44, min(high.h, 72))) }
       add(.semis(FaceTable.at(o + ".semis")), high)
     }
     picks(o + ".shape", r[1])
+  }
+  /// A wave's picture. One of the person's own has its name above it: that picks another. While there is none, all of it asks
+  /// for one.
+  private mutating func form(_ o: String, _ box: FaceBox) {
+    let n = FaceTable.oscillator(o), picture = FaceItem.picture(FacePicture(rawValue: o)!)
+    switch pose.files[n] {
+    case .no: add(picture, box)
+    case .asked: add(.file(n), box)
+    case .there:
+      let r = box.rows([box.h < 104 ? 28 : 32, -1], gap: 4)
+      add(.file(n), r[0])
+      add(picture, r[1])
+    }
   }
   private mutating func faders(_ keys: [String], _ box: FaceBox) {
     for (key, b) in zip(keys, box.rows(keys.map { _ in -1 })) { add(.fader(FaceTable.at(key), own: false), b) }
@@ -418,9 +440,13 @@ struct FaceLayout {
     add(.fader(FaceTable.at("play.glide"), own: false), r[1])
   }
   private mutating func note(_ box: FaceBox) {
-    let r = box.rows([-1, -1, -1, -1])
+    let r = box.rows([-1, -3])
     add(.fader(FaceTable.at("amp.strike"), own: false), r[0])
-    for (i, key) in ["voice.pitch", "voice.level", "voice.pan"].enumerated() { add(.only(key), r[i + 1]) }
+    targets(r[1])
+  }
+  /// Of a whole note, what has no setting: a mover moves it.
+  private mutating func targets(_ box: FaceBox) {
+    for (key, b) in zip(["voice.pitch", "voice.level", "voice.pan"], box.rows([-1, -1, -1])) { add(.only(key), b) }
   }
   /// The row of effects. (In the narrowest window it goes a little over the part's edges: no tile is under 29.)
   private mutating func row(_ box: FaceBox) {
@@ -600,6 +626,10 @@ struct FaceLayout {
       y += 22
       picks(p.key, FaceBox(box.x, y, box.w, 44), most: 56)
       y += 46
+      if let n = FaceTable.shapes.firstIndex(of: p.index), pose.files[n] != .no {
+        add(.file(n), FaceBox(box.x, y, box.w, 44))
+        y += 46
+      }
     } else {
       add(p.kind == .choice ? .opens(p.index) : .fader(p.index, own: false), FaceBox(box.x, y, box.w, 44))
       y += p.kind == .choice ? 48 : 45

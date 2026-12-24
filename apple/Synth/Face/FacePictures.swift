@@ -41,6 +41,12 @@ enum FaceWave {
     synth_picture_wave(Int32(shape), width, morph, Int32(points), &all)
     return all
   }
+  /// One of the person's own.
+  static func turn(_ table: SynthTable, morph: Double) -> [Float] {
+    var all = [Float](repeating: 0, count: points)
+    synth_table_picture(table.raw, morph, Int32(points), &all)
+    return all
+  }
 }
 
 /// What the effects do to a sound, as the core says it.
@@ -170,8 +176,9 @@ struct FaceArt {
     let loud2 = bounded(loud + depth(o + ".level") / 100)
     // (two turns; of those that have a way through them, which are full of teeth, one)
     let turns: Double = FaceArt.along(edit.choice(o + ".shape")) == "morph" ? 1 : 2
-    let one = FaceWave.turn(shape, width: width, morph: morph)
-    let two = FaceWave.turn(shape, width: bounded(width + depth(o + ".width"), 5, 95), morph: bounded(morph + depth(o + ".morph"), 0, 100))
+    let own = FaceTable.owns(edit.values, FaceTable.oscillator(o)) ? edit.waves[FaceTable.oscillator(o)]?.table() : nil
+    func turn(_ width: Double, _ morph: Double) -> [Float] { own.map { FaceWave.turn($0, morph: morph) } ?? FaceWave.turn(shape, width: width, morph: morph) }
+    let one = turn(width, morph), two = turn(bounded(width + depth(o + ".width"), 5, 95), bounded(morph + depth(o + ".morph"), 0, 100))
     func inside(_ z: Double, _ here: Double, _ amp: Double) -> Bool { (z < 0) == (here < 0) && abs(here) <= abs(z) * amp * 0.94 + 0.02 }
     pen.field(6.6) { pen, u, v, x, y, r in
       let here = 1 - 2 * v, t = Int(u * turns * Double(FaceWave.points)) % FaceWave.points
@@ -512,6 +519,7 @@ struct FaceArt {
       "Fold": sampled { 16 - 8 * sin(4.4 * sin(($0 - 4) / 24 * 2 * Double.pi)) },
       "Glass": sampled { 16 - 6 * sin(($0 - 4) / 24 * 2 * Double.pi) - 3 * sin(($0 - 4) / 24 * 10 * Double.pi) },
       "Organ": [(7, 14), (7, 24)],
+      "Own": [(16, 4), (16, 28)],
       "Voice": stride(from: 0.0, through: 1, by: 1 / 24).map { (16 + 11 * cos(2 * Double.pi * $0), 16 + (sin(2 * Double.pi * $0) > 0 ? 7 : 5) * sin(2 * Double.pi * $0)) },
       "Steps": [(4, 20), (10, 20), (10, 11), (16, 11), (16, 16), (22, 16), (22, 8), (28, 8)],
       "Drift": sampled { 16 - 5 * sin(($0 - 4) / 3.4) - 3 * sin(($0 - 4) / 1.9 + 1) },
@@ -539,10 +547,11 @@ struct FaceArt {
     "chorus": [1.0, -1.0].map { way in stride(from: 4.0, through: 28, by: 1).map { ($0, 16 - way * 7 * sin(($0 - 4) / 24 * 2 * Double.pi)) } },
     "reverb": [6.0, 14, 22].map { r in stride(from: -0.85, through: 0.86, by: 0.17).map { (5 + r * cos($0), 16 + r * sin($0)) } }
   ]
-  /// Strokes that are not one line: echoes that get smaller, on one side or from side to side, and an organ's pipes.
+  /// Strokes that are not one line: echoes that get smaller, on one side or from side to side, an organ's pipes, a recording.
   private static let bars: [String: [(Double, Double, Double)]] = [
     "Straight": [(7, 9, 23), (14, 13, 23), (21, 16, 23), (28, 19, 23)], "delay": [(6, 7, 24), (13, 12, 24), (20, 16, 24), (27, 20, 24)], "Ping-pong": [(7, 6, 16), (14, 16, 24), (21, 10, 16), (28, 16, 20)],
-    "Organ": [(6, 15, 24), (11, 11, 24), (16, 7, 24), (21, 11, 24), (26, 15, 24)]
+    "Organ": [(6, 15, 24), (11, 11, 24), (16, 7, 24), (21, 11, 24), (26, 15, 24)],
+    "Own": [(4, 14.5, 17.5), (9, 10, 22), (14, 5.5, 26.5), (19, 11.5, 20.5), (24, 8.5, 23.5), (29, 14.5, 17.5)]
   ]
 
   static func draw(_ choice: String, _ c: RGB, _ pen: inout FacePen) {

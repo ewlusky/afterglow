@@ -178,6 +178,9 @@ public struct SynthPlayed: Equatable {
 public final class SynthEngine {
   public let raw: OpaquePointer
   private let whole = NSLock()                       // (one patch at a time: synthcore.h)
+  private var own: [SynthWave?] = [nil, nil]
+  /// What it has been given and may still play from.
+  private var lent: [SynthTable] = []
 
   /// Silent, every parameter at its start. Nil at a rate there is not, or with no memory.
   public init?(sampleRate: Double) {
@@ -209,12 +212,34 @@ public final class SynthEngine {
   public var routes: [SynthRoute?] { (0..<Int32(SYNTH_ROUTES)).map { SynthRoute(synth_route_get(raw, $0)) } }
   public func set(_ route: SynthRoute?, at place: Int) { synth_route_set(raw, Int32(place), route?.raw ?? synth_route()) }
 
-  /// A whole patch, heard all at once: values and routes.
+  /// What each oscillator has as its own wave ("Own"), whether it plays it or not.
+  public var waves: [SynthWave?] { whole.withLock { own } }
+  /// Oscillator 0 or 1 has another, or none. Under a held note the two pass into each other.
+  public func set(_ wave: SynthWave?, of osc: Int) { whole.withLock { give(wave, osc) } }
+  private func give(_ wave: SynthWave?, _ osc: Int) {
+    guard own[osc] != wave else { return }
+    let table = wave?.table()
+    synth_table_give(raw, Int32(osc + 1), table?.raw)
+    own[osc] = wave
+    if let t = table, !lent.contains(where: { $0 === t }) { lent.append(t) }
+    free()
+  }
+  private func free() { lent.removeAll { synth_table_used(raw, $0.raw) == 0 } }
+  /// Lets go of the waves that no note sounds from any more. A screen does it now and then: a wave takes room.
+  public func tidy() { whole.withLock { free() } }
+  /// How many it still holds.
+  var held: Int { whole.withLock { lent.count } }
+
+  /// A whole patch, heard all at once: values, routes, and the waves of its own.
   public func play(_ patch: SynthPatch) {
-    precondition(patch.values.count == SynthParam.all.count && patch.routes.count == SynthRoute.places)
-    whole.lock()
-    defer { whole.unlock() }
-    synth_set_patch(raw, patch.values, patch.routes.map { $0?.raw ?? synth_route() })
+    precondition(patch.values.count == SynthParam.all.count && patch.routes.count == SynthRoute.places && patch.waves.count == 2)
+    // (worked out before anything changes: a large one takes a tenth of a second, and the sound before would play it so long)
+    withExtendedLifetime(patch.waves.map { $0?.table() }) {
+      whole.withLock {
+        for osc in own.indices { give(patch.waves[osc], osc) }
+        synth_set_patch(raw, patch.values, patch.routes.map { $0?.raw ?? synth_route() })
+      }
+    }
   }
 
   /// How long it rings on after the last note is let go, in seconds; `SYNTH_TAIL_MOST` for echoes without an end.

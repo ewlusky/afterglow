@@ -41,6 +41,31 @@ final class FaceTests: XCTestCase {
       $0.edit.once { [s = $0] in s.edit.setDepth(FaceMover.all[FaceMover.place("press")], FaceTable.targets["drive.amount"]!, 12) }
       $0.choose(FaceMover.all[FaceMover.place("press")])
     }
+    // (waves of the person's own: wanted, there, with the longest name, listened to, held over)
+    let shape = [FaceTable.at("osc1.shape"), FaceTable.at("osc2.shape")], ours = Float(FaceTable.ownPlace)
+    for (way, name) in [("wanted", nil), ("there", "Cello"), ("there with a long name", "A name as long as ever a name may be, no")] as [(String, String?)] {
+      let set = { (s: FaceScene) in
+        s.edit.once {
+          for i in shape { s.edit.set(i, ours) }
+          s.edit.set(FaceTable.at("osc2.level"), -6)
+          if let n = name { for o in 0...1 { s.edit.set(SynthWave(name: n, MadeWave.four.table), of: o) } }
+        }
+      }
+      shown("one's own wave \(way)", set)
+      shown("one's own wave \(way), in the sheet") { set($0); $0.open(FaceSheet.waves) }
+      shown("one's own wave \(way), under a mover") { set($0); $0.choose(FaceMover.all[FaceMover.place("press")]) }
+      shown("one's own wave \(way), listening") { set($0); $0.listens(0, to: name ?? "A sound"); $0.listens(1, to: name ?? "A sound") }
+      shown("one's own wave \(way), held over") { [set] s in
+        set(s)
+        if let b = s.layout.things.first(where: { $0.shown && $0.item == .file(0) })?.box { XCTAssertEqual(s.hover((b.midX, b.midY)), 0) }
+      }
+    }
+    for name in ["Cello", "A name as long as ever a name may be, no"] {
+      for note in [nil, 277.2] {
+        shown("a wave that was found") { $0.took(.success(.init(wave: SynthWave(name: name, MadeWave.four.table), table: MadeWave.four.table, note: note)), for: 0, from: name) }
+      }
+      for why in [SynthWave.Unfit.noFile, .silent, .noNote, .noMemory] { shown("a wave that is none") { $0.took(.failure(why), for: 0, from: name) } }
+    }
     shown("the tempo") {
       $0.edit.keep(tempo: 288.5)
       $0.open(FaceCard.tempo)
@@ -328,8 +353,10 @@ final class FaceTests: XCTestCase {
       p.wait(1)
       return
     }
+    // (where all of it is there at once there is nothing to turn to)
     for _ in 0..<12 {
-      let room = p.scene.layout.rooms[.flow]!, at = p.scene.layout.starts[stage]! - p.scene.rolledTo(.flow)
+      guard let room = p.scene.layout.rooms[.flow] else { return }
+      let at = p.scene.layout.starts[stage]! - p.scene.rolledTo(.flow)
       if at < 40 { return }
       let head = p.scene.layout.things.first { if case .word(.side) = $0.item { return true }; if case .head = $0.item { return $0.shown }; return false }!
       let x = min(room.box.right - 10, max(room.box.x + 10, head.box.x + 5)), way = min(at, 150)
@@ -423,11 +450,12 @@ final class FaceTests: XCTestCase {
     XCTAssertNil(p.scene.card)
   }
 
-  /// Nine waves: one by one, from the list, and by a finger that drags through one.
+  /// Ten waves: one by one, from the list, and by a finger that drags through one.
   func testThroughTheWaves() {
     let p = FacePerson(sound: 0), shape = FaceTable.at("osc1.shape"), all = FaceTable.params[shape].choices
     let next = FaceItem.step(shape, up: true), before = FaceItem.step(shape, up: false)
     XCTAssertEqual(p.scene.edit.choice("osc1.shape"), "Saw")
+    p.scene.fetch = { _ in XCTFail("whoever only comes past a wave of their own is asked for nothing") }
     var met: [String] = [], said: Set<String> = []
     for _ in all {
       p.tap(next)
@@ -466,6 +494,161 @@ final class FaceTests: XCTestCase {
     p.scene.choose(press)
     p.drag(.picture(.osc1), 40, 0)
     XCTAssertGreaterThan(p.scene.edit.depth(press.source, morph), 5)
+  }
+
+  /// A wave of the person's own: asked for, listened to, there; and undone.
+  func testAWaveOfYourOwn() throws {
+    for (name, screen) in [("ipad", FacePerson.iPad), ("phone", FacePerson.phone), ("flat", FacePerson.flat)] {
+      let p = FacePerson(screen, sound: 0), shape = FaceTable.at("osc1.shape"), own = FaceItem.offer(FaceTable.ownPlace)
+      var asked: [Int] = []
+      p.scene.fetch = { asked.append($0) }
+      show(.waves, p)
+      func has(_ item: FaceItem) -> Bool { p.scene.layout.things.contains { $0.item == item } }
+      /// The first wave's picture as it is drawn, and the whole sound's as it is measured.
+      func seen() -> [String] {
+        let b = p.box(.picture(.osc1))
+        return FaceLayer.allCases.flatMap { p.drawn($0).list.shapes }.filter { $0.kind == LightShape.dot && b.holds(Double($0.centre.x), Double($0.centre.y)) }
+          .map { "\($0.centre) \($0.extent)" }
+      }
+      func measured() -> [Float]? { p.scene.look()?.made()?.plain }
+      XCTAssertFalse(has(.file(0)), name)
+
+      // (its small picture in the row, or from the list where there is no room for a row)
+      func choose() {
+        if has(.pick(shape, FaceTable.ownPlace)) { return p.tap(.pick(shape, FaceTable.ownPlace)) }
+        p.tap(.wave(shape))
+        p.tap(own)
+      }
+      choose()
+      XCTAssertEqual(asked, [0], "\(name): there is none yet, so the files are opened")
+      XCTAssertEqual(p.scene.edit.choice("osc1.shape"), "Own")
+      XCTAssertTrue(has(.file(0)), name)
+      XCTAssertFalse(has(.picture(.osc1)), "\(name): in the place of the picture, for there is nothing to draw")
+      p.bench.midi([0x90, 60, 100])
+      p.bench.play(seconds: 0.2)
+      XCTAssertGreaterThan(p.bench.peak, 0.01, "it is heard all the same")
+      p.tap(.file(0))
+      XCTAssertEqual(asked, [0, 0])
+
+      // a file comes
+      let cello = try SynthWave.read(MadeWave.wav(MadeWave.note(277.2)), name: "Cello"), before = p.bench.values
+      p.scene.listens(0, to: "Cello")
+      XCTAssertEqual(p.scene.words, "Listening to “Cello”.")
+      XCTAssertEqual(p.scene.spoken(.file(0))?.value, "listening")
+      p.scene.took(.success(cello), for: 0, from: "Cello")
+      XCTAssertEqual(p.scene.words, "Cello: its note is C sharp, followed through \(cello.wave.forms) forms. Drag it sideways to go through them.")
+      XCTAssertEqual(p.bench.waves, [cello.wave, nil])
+      XCTAssertTrue(p.scene.changed)
+      XCTAssertTrue(has(.file(0)) && has(.picture(.osc1)), "\(name): its name, and it")
+      XCTAssertEqual(p.scene.spoken(.file(0))?.value, "Cello")
+      XCTAssertEqual(p.bench.values, before)
+
+      // a finger goes through it: to where it is another form
+      let was = FaceWave.turn(cello.table, morph: Double(p.value("osc1.morph")))
+      p.drag(.picture(.osc1), from: (0.2, 0.5), 60, 0)
+      XCTAssertGreaterThan(p.value("osc1.morph"), before[FaceTable.at("osc1.morph")])
+      let now = FaceWave.turn(cello.table, morph: Double(p.value("osc1.morph")))
+      XCTAssertGreaterThan(zip(was, now).map { abs($0 - $1) }.max()!, 0.05)
+      choose()
+      XCTAssertEqual(asked, [0, 0, 0], "\(name): chosen once more, another file")
+      XCTAssertTrue(p.scene.words.hasSuffix("Own. This one is Cello. Drag it sideways to go through it."), p.scene.words)
+
+      // back to where it was, and forth again
+      p.scene.tap(.button(.undo))
+      p.scene.tap(.button(.undo))
+      XCTAssertEqual(p.bench.waves, [nil, nil])
+      XCTAssertEqual(p.scene.edit.choice("osc1.shape"), "Own")
+      p.scene.tap(.button(.undo))
+      XCTAssertEqual(p.scene.edit.choice("osc1.shape"), "Saw")
+      XCTAssertFalse(p.scene.changed)
+      p.scene.tap(.button(.redo))
+      p.scene.tap(.button(.redo))
+      XCTAssertEqual(p.bench.waves, [cello.wave, nil])
+
+      // one that is laid on a wave that plays something else makes that its own, in one step
+      p.scene.took(.success(MadeWave.four), for: 1, from: "Four")
+      XCTAssertEqual(p.scene.words, "Four: 4 forms. Drag it sideways to go through them.")
+      XCTAssertEqual(p.scene.edit.choice("osc2.shape"), "Own")
+      p.scene.tap(.button(.undo))
+      XCTAssertNotEqual(p.scene.edit.choice("osc2.shape"), "Own")
+      XCTAssertEqual(p.bench.waves, [cello.wave, nil])
+
+      // what cannot be one changes nothing
+      let all = p.bench.values
+      p.scene.took(.failure(.noNote), for: 0, from: "Rain")
+      XCTAssertEqual(p.scene.words, "No note in “Rain”. One long note works best.")
+      XCTAssertEqual(p.bench.waves, [cello.wave, nil])
+      XCTAssertEqual(p.bench.values, all)
+
+      // kept in a sound of the person's own, and there again when it is opened
+      p.scene.open(FaceCard.naming)
+      p.scene.wrote("With a cello")
+      p.scene.tap(.button(.set))
+      XCTAssertEqual(p.bench.shelf.named("With a cello")?.waves, [cello.wave, nil], name)
+      p.scene.load(named: "Slow Weather")
+      XCTAssertEqual(p.bench.waves, [nil, nil], "\(name): another sound has none of it")
+      p.scene.tap(.button(.undo))
+      XCTAssertEqual(p.bench.waves, [cello.wave, nil], "\(name): back at the sound before, its wave is there again")
+      p.scene.tap(.button(.redo))
+      XCTAssertEqual(p.bench.waves, [nil, nil], name)
+      p.scene.load(p.scene.sounds.firstIndex { $0.name == "With a cello" }!)
+      XCTAssertEqual(p.bench.waves, [cello.wave, nil], name)
+      XCTAssertFalse(p.scene.changed)
+      let drawn = seen(), sounds = measured()
+      p.scene.took(.success(MadeWave.four), for: 0, from: "Four")
+      XCTAssertTrue(p.scene.changed, "\(name): another wave alone is a change, with every value as it was")
+      XCTAssertGreaterThan(drawn.count, 50, name)
+      XCTAssertNotEqual(seen(), drawn, "\(name): its picture is its own")
+      XCTAssertNotNil(sounds, name)
+      XCTAssertNotEqual(measured(), sounds, "\(name): and so is the whole sound's")
+      p.scene.tap(.button(.undo))
+      XCTAssertFalse(p.scene.changed, name)
+      XCTAssertEqual(seen(), drawn, name)
+      XCTAssertEqual(measured(), sounds, name)
+    }
+  }
+
+  /// A file may be long on its way (out of a cloud): what comes when another sound has been opened is not for that one.
+  func testAFileThatComesTooLate() throws {
+    let p = FacePerson(sound: 0), four = MadeWave.four
+    p.scene.listens(0, to: "Four")
+    p.scene.load(named: "Slow Weather")
+    let words = p.scene.words, values = p.bench.values
+    XCTAssertTrue(p.scene.listening.isEmpty)
+    XCTAssertFalse(p.scene.took(.success(four), for: 0, from: "Four"))
+    XCTAssertEqual(p.bench.waves, [nil, nil])
+    XCTAssertEqual(p.bench.values, values)
+    XCTAssertEqual(p.scene.words, words, "nor is anything said of it")
+    XCTAssertFalse(p.scene.changed)
+    // the other wave's, asked for since, is taken; and the first one's, asked for again
+    p.scene.listens(1, to: "Four")
+    XCTAssertTrue(p.scene.took(.success(four), for: 1, from: "Four"))
+    XCTAssertEqual(p.bench.waves, [nil, four.wave])
+    p.scene.listens(0, to: "Four")
+    XCTAssertTrue(p.scene.took(.success(four), for: 0, from: "Four"))
+    XCTAssertEqual(p.bench.waves, [four.wave, four.wave])
+  }
+
+  /// A file that is held over the screen: it falls into the wave that it is over.
+  func testAFileHeldOverAWave() {
+    for (name, screen) in FacePerson.screens {
+      let p = FacePerson(screen, sound: 0)
+      show(.waves, p)
+      XCTAssertNil(p.scene.hover((1, 1)), name)
+      for (o, picture) in [(0, FacePicture.osc1), (1, .osc2)] {
+        guard p.scene.layout.things.contains(where: { $0.item == .picture(picture) && $0.shown }) else { continue }
+        let b = p.box(.picture(picture))
+        guard b.h > 4 else { continue }
+        XCTAssertEqual(p.scene.hover((b.midX, b.midY)), o, name)
+        XCTAssertEqual(p.scene.over, o)
+        XCTAssertEqual(p.scene.words, "Let go, and it is wave \(o + 1).")
+      }
+      XCTAssertNil(p.scene.hover(nil))
+      XCTAssertNil(p.scene.over)
+      XCTAssertFalse(p.scene.words.hasPrefix("Let go"), name)
+      p.scene.open(FaceCard.sounds)
+      XCTAssertNil(p.scene.hover((screen.w / 2, screen.h / 2)), "\(name): not through a card")
+    }
   }
 
   /// The tile under a wave's pitch: as many dots as it has copies, up for more of them, sideways for how far they are out of tune.
@@ -1032,10 +1215,15 @@ final class FaceTests: XCTestCase {
   }
 
   func testThereIsRoomForAllItDraws() {
+    var small: [String: [SoundPicture.Dot]] = [:]
     for (name, screen) in FacePerson.screens {
       everyWay(screen, sound: 0) { p, way in
         p.scene.took((FaceLook.dots(FaceLook.ours[0]), FaceLook.dots(FaceLook.ours[5])))
-        while let s = p.scene.unseenSound { p.scene.took(s, FaceLook.small(s)) }
+        while let s = p.scene.unseenSound {
+          let dots = small[s.name] ?? FaceLook.small(s)
+          small[s.name] = dots
+          p.scene.took(s, dots)
+        }
         let keys = p.scene.layout.keys ? p.box(.keys) : nil
         if let k = keys { for i in 0..<5 { p.down(i, k.x + k.w * (0.1 + 0.2 * Double(i)), k.bottom - 10); p.move(i, k.x + k.w * (0.1 + 0.2 * Double(i)), k.y) } }
         for layer in FaceLayer.allCases {
@@ -1062,7 +1250,7 @@ final class FaceTests: XCTestCase {
       try save("\(name)_press", press)
       // (a wave of many copies, and what leaning in does with them)
       let many = FacePerson(screen, sound: FaceSound.all.firstIndex { $0.name == "Beehive" }!)
-      if many.scene.layout.rooms[.flow] != nil { show(.waves, many) }
+      show(.waves, many)
       try save("\(name)_many", many)
       many.scene.choose(FaceMover.all[FaceMover.place("press")])
       try save("\(name)_many_press", many)
@@ -1092,6 +1280,16 @@ final class FaceTests: XCTestCase {
         p.scene.bring(e)
         if name != "ipad" { show(.effects, p) }
         try save("\(name)_\(e)", p)
+      }
+      // (a wave of the person's own: none yet, one that is there, and in the sheet)
+      for (way, wave) in [("own", MadeWave.four), ("wanted", nil)] as [(String, SynthWave.Found?)] {
+        let p = FacePerson(screen, sound: 0)
+        show(.waves, p)
+        if let w = wave { p.scene.took(.success(w), for: 0, from: "Four") } else { p.scene.edit.once { p.scene.edit.set(FaceTable.at("osc1.shape"), Float(FaceTable.ownPlace)) } }
+        p.scene.edit.once { p.scene.edit.set(FaceTable.at("osc1.morph"), 60) }
+        try save("\(name)_\(way)", p)
+        p.scene.open(FaceSheet.waves)
+        try save("\(name)_\(way)_sheet", p)
       }
       let sheet = FacePerson(screen, sound: 2)
       sheet.scene.open(FaceSheet.effects)

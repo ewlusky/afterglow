@@ -11,6 +11,7 @@ import AudioToolbox
 public final class SynthModel {
   public private(set) var values: [Float]
   public private(set) var routes: [SynthRoute?]
+  public private(set) var waves: [SynthWave?]
   private(set) var name: String
   private(set) var tempo: Double
   /// The app's tempo stays as it is when another sound comes (SynthHost keeps it for the next time).
@@ -38,11 +39,13 @@ public final class SynthModel {
     unit.catchUp()
     values = unit.engine.values
     routes = unit.engine.routes
+    waves = unit.engine.waves
     name = unit.patchName
     tempo = Double(unit.engine.stats.tempo)
     let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
       self?.look()
       self?.stall()
+      self?.unit.engine.tidy()
       self?.beat()
     }
     t.tolerance = 0.01
@@ -56,9 +59,9 @@ public final class SynthModel {
   /// Is all as the screen has it? A host may have moved a parameter or opened another project.
   func look() {
     unit.catchUp()
-    let v = unit.engine.values, r = unit.engine.routes, n = unit.patchName, t = Double(unit.engine.stats.tempo)
-    guard v != values || r != routes || n != name || t != tempo else { return }
-    (values, routes, name, tempo) = (v, r, n, t)
+    let v = unit.engine.values, r = unit.engine.routes, w = unit.engine.waves, n = unit.patchName, t = Double(unit.engine.stats.tempo)
+    guard v != values || r != routes || w != waves || n != name || t != tempo else { return }
+    (values, routes, waves, name, tempo) = (v, r, w, n, t)
     changed()
   }
 
@@ -104,9 +107,14 @@ extension SynthModel: FaceSynth {
     routes = unit.engine.routes
   }
 
+  func set(_ wave: SynthWave?, of osc: Int) {
+    unit.set(wave, of: osc)
+    waves = unit.engine.waves
+  }
+
   func play(_ patch: SynthPatch) {
     unit.patch = patch
-    (values, routes, name) = (unit.engine.values, unit.engine.routes, unit.patchName)
+    (values, routes, waves, name) = (unit.engine.values, unit.engine.routes, unit.engine.waves, unit.patchName)
   }
 
   func call(_ name: String) {

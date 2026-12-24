@@ -8,6 +8,7 @@
 #ifndef SYNTH_PICTURE_H
 #define SYNTH_PICTURE_H
 #include "synthcore.h"
+#include "synth_table.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,15 +28,17 @@ typedef struct synth_hand {
   float bend;                                                 /* semitones, 48 at most */
 } synth_hand;
 
-/* Plays a patch (SYNTH_PARAMS values, SYNTH_ROUTES routes) and reads it: loudness in dB, [(ear * 24 + band) * 48 + moment],
-   ear 0 the left one. -> 1, or 0 with no memory */
-int synth_picture(const float *values, const synth_route *routes, const synth_hand *hand, float *db);
+/* Plays a patch (SYNTH_PARAMS values, SYNTH_ROUTES routes, the oscillators' own waves if they have any) and reads it: loudness
+   in dB, [(ear * 24 + band) * 48 + moment], ear 0 the left one. -> 1, or 0 with no memory */
+int synth_picture(const float *values, const synth_route *routes, const synth_table *SYNTH_NULLABLE own1, const synth_table *SYNTH_NULLABLE own2,
+                  const synth_hand *hand, float *db);
 /* The same as ink, 0 to a little over 1. Its strength is taken from `against`: itself, or the picture it will be held
    against (the same sound, touched otherwise), so that what is stronger looks stronger. */
 void synth_picture_ink(const float *db, const float *against, float *ink);
 
 /* One turn of an oscillator's wave as it looks: n points of it, its highest at 1 or -1. shape: SYNTH_OSC1_SHAPE_*; width and
-   morph in percent, as the parameters are. (A Voice is looked at in the octave below the middle of the keys.) */
+   morph in percent, as the parameters are. (A Voice is looked at in the octave below the middle of the keys. A person's own is
+   drawn by synth_table_picture; here it is the sine that it is as long as there is none.) */
 void synth_picture_wave(int shape, double width, double morph, int n, float *out);
 /* Where the copies of a wave are, as many as there are (8 at most): each two numbers, how far to the right (-1..1) and how
    far above the note in cents. many: 1 to 8; spread in cents; apart in percent. */

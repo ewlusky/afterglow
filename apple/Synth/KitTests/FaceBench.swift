@@ -20,6 +20,7 @@ final class FaceBench: FaceSynth {
 
   var values: [Float] { engine.values }
   var routes: [SynthRoute?] { engine.routes }
+  var waves: [SynthWave?] { engine.waves }
   var voices: Int { Int(engine.stats.voices) }
   var struck: UInt64 { engine.stats.notes }
   var played: SynthPlayed { engine.played }
@@ -28,6 +29,7 @@ final class FaceBench: FaceSynth {
     told.append((p.key, touch))
   }
   func set(_ route: SynthRoute?, at place: Int) { engine.set(route, at: place) }
+  func set(_ wave: SynthWave?, of osc: Int) { engine.set(wave, of: osc) }
   func play(_ patch: SynthPatch) {
     name = patch.name
     engine.play(patch)
@@ -165,7 +167,7 @@ final class FacePerson {
         }
       }
       let signs = ["chevron.left": "‹", "chevron.right": "›", "chevron.down": "⌄", "arrow.uturn.backward": "↶", "arrow.uturn.forward": "↷", "play.fill": "▶",
-                   "stop.fill": "■", "xmark": "×", "pianokeys": "🎹"]
+                   "stop.fill": "■", "xmark": "×", "pianokeys": "🎹", "folder": "▤"]
       for t in pen.texts {
         let lines = t.string.split(separator: "\n").flatMap { t.lines > 1 ? FaceFont.wrapped(String($0), t.size, t.weight, in: t.box.w) : [String($0)] }
         let c = colour(t.colour.r, t.colour.g, t.colour.b), high = FaceFont.line(t.size)

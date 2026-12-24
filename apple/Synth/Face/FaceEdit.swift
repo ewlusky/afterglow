@@ -12,6 +12,8 @@ protocol FaceSynth: AnyObject {
   var name: String { get }
   var values: [Float] { get }
   var routes: [SynthRoute?] { get }
+  /// What each of the two oscillators has as its own wave.
+  var waves: [SynthWave?] { get }
   /// Beats a minute, the host's.
   var tempo: Double { get }
   /// No host has a tempo: here it is the person's to set.
@@ -25,6 +27,7 @@ protocol FaceSynth: AnyObject {
   var played: SynthPlayed { get }
   func set(_ p: SynthParam, _ value: Float, _ touch: FaceTouch)
   func set(_ route: SynthRoute?, at place: Int)
+  func set(_ wave: SynthWave?, of osc: Int)
   func play(_ patch: SynthPatch)
   func midi(_ bytes: [UInt8])
   /// The tempo of a sound of ours, where no host has one.
@@ -41,16 +44,18 @@ final class FaceEdit {
   struct Step {
     var values: [Int: (from: Float, to: Float)] = [:]
     var routes: [Int: (from: SynthRoute?, to: SynthRoute?)] = [:]
+    var waves: [Int: (from: SynthWave?, to: SynthWave?)] = [:]
     var name: (from: String, to: String)?
     /// That of the sound. In a host it is the host's: no sound changes it, and none is noted.
     var tempo: (from: Double, to: Double)?
     /// A sound was kept, or taken off the shelf: what stood there under that name before, and since.
     var kept: (name: String, from: SynthPatch?, to: SynthPatch?)?
-    var empty: Bool { values.isEmpty && routes.isEmpty && name == nil && tempo == nil && kept == nil }
+    var empty: Bool { values.isEmpty && routes.isEmpty && waves.isEmpty && name == nil && tempo == nil && kept == nil }
 
     // (from where it stood before the step, however often it changes in it)
     mutating func note(_ i: Int, from: Float, to: Float) { values[i] = (values[i]?.from ?? from, to) }
     mutating func note(_ i: Int, from: SynthRoute?, to: SynthRoute?) { routes[i] = (routes[i].map { $0.from } ?? from, to) }
+    mutating func note(wave i: Int, from: SynthWave?, to: SynthWave?) { waves[i] = (waves[i].map { $0.from } ?? from, to) }
     mutating func note(from: String, to: String) { name = (name?.from ?? from, to) }
     mutating func note(tempo from: Double, to: Double) { tempo = (tempo?.from ?? from, to) }
   }
@@ -70,6 +75,7 @@ final class FaceEdit {
   var canRedo: Bool { !ahead.isEmpty }
   var values: [Float] { synth.values }
   var routes: [SynthRoute?] { synth.routes }
+  var waves: [SynthWave?] { synth.waves }
   subscript(_ key: String) -> Double { Double(synth.values[FaceTable.at(key)]) }
   /// How often an LFO goes round in a second: in time, that is a matter of the tempo.
   func pace(_ lfo: String) -> Double { pace(at: Int(self[lfo + ".note"]), lfo) ?? self[lfo + ".rate"] }
@@ -103,6 +109,7 @@ final class FaceEdit {
     touched = []
     step.values = step.values.filter { $0.value.from != $0.value.to }
     step.routes = step.routes.filter { $0.value.from != $0.value.to }
+    step.waves = step.waves.filter { $0.value.from != $0.value.to }
     if step.name.map({ $0.from == $0.to }) == true { step.name = nil }
     if step.tempo.map({ $0.from == $0.to }) == true { step.tempo = nil }
     guard !step.empty else { return }
@@ -140,12 +147,21 @@ final class FaceEdit {
     changed()
   }
 
+  func set(_ wave: SynthWave?, of osc: Int) {
+    let was = synth.waves[osc]
+    guard was != wave else { return }
+    synth.set(wave, of: osc)
+    open?.note(wave: osc, from: was, to: wave)
+    changed()
+  }
+
   func load(_ patch: SynthPatch, tempo: Double) {
-    let v = synth.values, r = synth.routes, n = synth.name, t = synth.tempo
+    let v = synth.values, r = synth.routes, w = synth.waves, n = synth.name, t = synth.tempo
     synth.play(patch)
     synth.keep(tempo: tempo)
     for i in v.indices { open?.note(i, from: v[i], to: synth.values[i]) }
     for i in r.indices { open?.note(i, from: r[i], to: synth.routes[i]) }
+    for i in w.indices { open?.note(wave: i, from: w[i], to: synth.waves[i]) }
     open?.note(from: n, to: patch.name)
     open?.note(tempo: t, to: synth.tempo)
     changed()
@@ -158,7 +174,7 @@ final class FaceEdit {
   @discardableResult func keep(tempo t: Double, joined: Bool = false) -> Bool {
     let was = synth.tempo, to = bounded(t, FaceEdit.tempos.lowerBound, FaceEdit.tempos.upperBound)
     guard synth.alone, to != was else { return false }
-    if joined, open == nil, var last = past.last, last.tempo != nil, last.name == nil, last.values.isEmpty, last.routes.isEmpty {
+    if joined, open == nil, var last = past.last, last.tempo != nil, last.name == nil, last.values.isEmpty, last.routes.isEmpty, last.waves.isEmpty {
       synth.keep(tempo: to)
       last.tempo!.to = synth.tempo
       past[past.count - 1] = last
@@ -192,21 +208,22 @@ final class FaceEdit {
     guard fingers == 0, let step = past.popLast() else { return }
     ahead.append(step)
     if let k = step.kept { try? put(k.name, k.from) }
-    apply(step.values.mapValues { $0.from }, step.routes.mapValues { $0.from }, step.name?.from, step.tempo?.from)
+    apply(step.values.mapValues { $0.from }, step.routes.mapValues { $0.from }, step.waves.mapValues { $0.from }, step.name?.from, step.tempo?.from)
   }
   func redo() {
     guard fingers == 0, let step = ahead.popLast() else { return }
     past.append(step)
     if let k = step.kept { try? put(k.name, k.to) }
-    apply(step.values.mapValues { $0.to }, step.routes.mapValues { $0.to }, step.name?.to, step.tempo?.to)
+    apply(step.values.mapValues { $0.to }, step.routes.mapValues { $0.to }, step.waves.mapValues { $0.to }, step.name?.to, step.tempo?.to)
   }
-  private func apply(_ values: [Int: Float], _ routes: [Int: SynthRoute?], _ name: String?, _ tempo: Double?) {
-    if let name = name, values.isEmpty, routes.isEmpty {
+  private func apply(_ values: [Int: Float], _ routes: [Int: SynthRoute?], _ waves: [Int: SynthWave?], _ name: String?, _ tempo: Double?) {
+    if let name = name, values.isEmpty, routes.isEmpty, waves.isEmpty {
       synth.call(name)
     } else if let name = name {                      // (another sound: all of it at once)
-      var p = SynthPatch(name: name, values: synth.values, routes: synth.routes)
+      var p = SynthPatch(name: name, values: synth.values, routes: synth.routes, waves: synth.waves)
       for (i, v) in values { p.values[i] = v }
       for (i, r) in routes { p.routes[i] = r }
+      for (i, w) in waves { p.waves[i] = w }
       synth.play(p)
     } else {
       for (i, v) in values {
@@ -216,6 +233,7 @@ final class FaceEdit {
         synth.set(p, v, .letGo)
       }
       for (i, r) in routes { synth.set(r, at: i) }
+      for (i, w) in waves { synth.set(w, of: i) }
     }
     if let t = tempo { synth.keep(tempo: t) }
     changed()

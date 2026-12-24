@@ -26,7 +26,7 @@
 #include "synth_filt.h"
 
 #define WAVE_FIRST SYNTH_OSC1_SHAPE_FOLD
-#define WAVE_KINDS (SYNTH_OSC1_SHAPE_VOICE - WAVE_FIRST + 1)
+#define WAVE_KINDS (SYNTH_OSC1_SHAPE_OWN - WAVE_FIRST + 1)
 #define VOICE_LOW 21            /* Voice's rows: from this key, the lowest of a piano, */
 #define VOICE_HIGH 120          /* to this, */
 #define VOICE_PER 2             /* so many for each */
@@ -78,10 +78,13 @@ SIDE float wave_at(const wave_place *k, double p)
   return k->further == 0 ? a : a + (wave_spot(k->row + 1, k->j, k->u, p) - a) * k->further;
 }
 
+/* one wave that goes over into another: how much of the other there is */
+typedef struct { const wave *to; osc_line much; } wave_turn;
+
 /* The next n samples, at most WAVE_MOST, as osc_run makes them. far: how far it has morphed, 0..1; octave: of the note's
-   pitch. */
+   pitch. turn: null, but for a wave of a person's own that goes over into another. */
 #define WAVE_MOST 64
-SIDE void wave_run(osc *o, const wave *w, int shape, float *e, int n, int so_far, const osc_lines *l)
+SIDE void wave_run(osc *o, const wave *w, int shape, float *e, int n, int so_far, const osc_lines *l, const wave_turn *turn)
 {
   static const float MEAN[5] = { 1 / 120.0f, 26 / 120.0f, 66 / 120.0f, 26 / 120.0f, 1 / 120.0f };
   double at = o->at, step = o->step;
@@ -94,6 +97,10 @@ SIDE void wave_run(osc *o, const wave *w, int shape, float *e, int n, int so_far
     if (at >= 1) at -= 1;
     if (!i || !still) k = wave_to(w, osc_on(&l->far, so_far + i + 1) * (w->forms - 1), osc_on(&l->octave, so_far + i + 1) * w->up + w->base);
     y[i] = wave_at(&k, at);
+    if (turn) {
+      const wave_place k2 = wave_to(turn->to, osc_on(&l->far, so_far + i + 1) * (turn->to->forms - 1), (osc_on(&l->octave, so_far + i + 1)) * turn->to->up + turn->to->base);
+      y[i] += (wave_at(&k2, at) - y[i]) * (float)osc_on(&turn->much, so_far + i + 1);
+    }
   }
   /* (each sum in the order of time, so that a cut changes nothing) */
   for (int j = 4; j >= 0; j--) for (int i = 0; i < n; i++) e[i + 1 + j] += y[i] * MEAN[j];

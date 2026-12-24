@@ -23,7 +23,7 @@ const attempt = change => {
   const folder = mkdtempSync(join(tmpdir(), 'synth-'))
   try {
     mkdirSync(join(folder, 'include'))
-    for (const f of ['synth_params.ids', 'synth_table.inc', 'include/synth_params.h']) cpSync(join(synth, f), join(folder, f))
+    for (const f of ['synth_params.ids', 'synth_params.inc', 'include/synth_params.h']) cpSync(join(synth, f), join(folder, f))
     const s = structuredClone(spec)
     change(s)
     writeFileSync(join(folder, 'synth_params.json'), JSON.stringify(s))
