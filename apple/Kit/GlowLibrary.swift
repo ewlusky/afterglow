@@ -312,6 +312,9 @@ public final class GlowLibrary {
   /// A sound's samples at most, as 16-bit PCM: the pages' limit (ipad/core/library.js BUDGET), so that a sound too
   /// large is cut to fit here exactly as it is there.
   public static let budget = 128.0 * 1_048_576
+  /// The same for an Equator2 preset, which is never cut to fit: a third of the room this device gives all sounds together
+  /// (a set is in memory twice for a moment, as it was decoded and as the engine keeps it).
+  public static var tropicBudget: Double { max(budget, Double(GlowSlots.room()) / 3) }
 
   public let folder: URL
   /// What the folder's zips hold, by name. Main thread.
@@ -514,7 +517,7 @@ public final class GlowLibrary {
   public static func prepare(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) throws -> GlowReady {
     if sound.isTropic {
       do {
-        return try tropic(sound, budget: budget)
+        return try tropic(sound, budget: budget == GlowLibrary.budget ? tropicBudget : budget)
       } catch where sound.zones > 0 {}
     }
     var made = glow_made()

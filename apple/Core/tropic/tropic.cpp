@@ -289,7 +289,10 @@ namespace
 {
 int put (tropic* t, long frame, synth::MidiEvent e) noexcept
 {
-    if (t == nullptr || t->queued >= queueSize)
+    // (what moves a note never takes the last places: a note must always end)
+    const bool ends = e.type == synth::MidiEvent::Type::NoteOff || e.type == synth::MidiEvent::Type::AllNotesOff
+        || e.type == synth::MidiEvent::Type::AllSoundOff;
+    if (t == nullptr || t->queued >= (ends ? queueSize : queueSize - 64))
         return 0;
     // kept in order of frame, events of one frame in the order they came
     std::size_t at = t->queued;

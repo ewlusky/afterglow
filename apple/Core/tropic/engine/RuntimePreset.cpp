@@ -1354,7 +1354,7 @@ std::string rejectedRouteField (
     // An inherited slot with one empty endpoint has no effect. The other endpoint must be known.
     const bool emptySource = source == "No Modulation:0";
     const bool emptyDestination = connection.destination == "No Modulation:0";
-    if (connection.inherited && emptySource != emptyDestination)
+    if ((connection.inherited || emptyDestination) && emptySource != emptyDestination)
         return emptySource ? (validDestination ? std::string {} : "dest")
                            : (known ? std::string {} : "source");
     if (! validDestination)

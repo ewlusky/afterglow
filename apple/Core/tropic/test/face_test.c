@@ -190,7 +190,8 @@ int main(int argc, char **argv)
     /* the queue: a full queue drops what comes after, and rendering goes on */
     int taken = 0;
     for (int i = 0; i < 1100; ++i) taken += tropic_press(t, i, 2, i % 128);
-    CHECK(taken == 1024, "the queue holds 1,024 events and drops the rest (%d taken)", taken);
+    CHECK(taken == 960, "the queue takes 960 events and drops the rest (%d taken)", taken);
+    CHECK(tropic_note_off(t, 1100, 2, 69, 64) == 1, "and still takes a note's end");
     tropic_render(t, l, r, 2048);
     CHECK(!tropic_failed(t), "a full queue renders");
 

@@ -1,5 +1,9 @@
 /* GlowCore – TROPIC, the Equator2 engine, in a slot of the player's (include/glow_tropic.h says what for).
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky). */
+#define _POSIX_C_SOURCE 200809L                         /* (clock_gettime) */
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE
+#endif
 #include "glow_engine.h"
 #include "glow_tropic.h"
 #include "tropic/tropic.h"
@@ -31,7 +35,7 @@ static void say(void *ctx, int what, int at, int ch, int note, float v)
   }
 }
 static void render(void *ctx, float *l, float *r, int n) { tropic_render((tropic *)ctx, l, r, n); }
-static void rate_of(void *ctx, float sr) { tropic_restart((tropic *)ctx, sr); }
+static int rate_of(void *ctx, float sr) { return tropic_restart((tropic *)ctx, sr); }
 static void gone(void *ctx) { tropic_close((tropic *)ctx); }
 
 /* ---- its samples and wavetables, from whichever zip has them ------------------------------------------------------- */
@@ -106,20 +110,28 @@ static int find_table(void *ctx, const char *id, tropic_table *out)
 }
 
 /* ---- made ready ------------------------------------------------------------------------------------------------------ */
-/* Middle C with a firm touch that goes on pressing, for a second and a half: its loudest 400 ms, as a sample is measured
-   (glow_packs.c voice_loudness does the same with a voice of our own). -200: nothing was heard. */
+/* Middle C with a firm touch that goes on pressing, for so many seconds: its loudest 400 ms, as a sample is measured
+   (glow_packs.c voice_loudness does the same with a voice of our own). -200: nothing was heard. A second and a half says
+   it for most; one that is still faint then may only be slow, and is heard for longer. */
 #define HEAR 1.5
+#define HEAR_ON 6.0
+#define FAINT (-30.0)
 #define GLOW_TROPIC_LEVEL (-13.8)
-static double loudness(tropic *t, float rate, float *load)
+static double spent(void)                             /* this thread's time on the processor, seconds */
+{
+  struct timespec t;
+  return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) ? 0 : (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+static double loudness(tropic *t, float rate, double secs, float *load)
 {
   enum { N = 256 };
   float l[N], r[N], top = 0;
-  uint32_t frames = (uint32_t)(HEAR * rate) / N * N;
+  uint32_t frames = (uint32_t)(secs * rate) / N * N;
   float *x = (float *)malloc((size_t)frames * 2 * sizeof *x);
   int16_t *d = (int16_t *)malloc((size_t)frames * 2 * sizeof *d);
   double lu = -200;
   if (x && d) {
-    clock_t c0 = clock();
+    double c0 = spent();
     tropic_note_on(t, 0, 2, 60, 100); tropic_press(t, 0, 2, 64);
     for (uint32_t at = 0; at < frames; at += N) {
       tropic_render(t, l, r, N);
@@ -129,7 +141,7 @@ static double loudness(tropic *t, float rate, float *load)
         if (fabsf(r[i]) > top) top = fabsf(r[i]);
       }
     }
-    *load = (float)((double)(clock() - c0) / CLOCKS_PER_SEC / HEAR);
+    *load = (float)((spent() - c0) / secs);
     if (top > 1e-5f) {
       for (uint32_t i = 0; i < frames * 2; i++) d[i] = (int16_t)(x[i] / top * 32000.0f);
       lu = glow_loudness(d, frames, 2, (uint32_t)rate) + 20 * log10(top / 32000.0 * 32768.0);
@@ -172,8 +184,10 @@ glow_sound *glow_tropic_prepare(const glow_zip *z, const glow_psound *s, const g
   if (!t) { if (why) snprintf(why, why_size, "%s", f.lost[0] ? f.lost : said[0] ? said : "it does not open"); return 0; }
   /* The level of the others: a sample of -11 LUFS, played the same way, comes to this before the volume knob. */
   float load = 0;
-  double lu = loudness(t, rate, &load), gain = lu > -100 ? pow(10, (GLOW_TROPIC_LEVEL - lu) / 20) : 1;
-  if (!(gain <= 8)) gain = 8;
+  double lu = loudness(t, rate, HEAR, &load);
+  if (lu < FAINT && tropic_restart(t, rate)) lu = loudness(t, rate, HEAR_ON, &load);
+  double gain = lu > -100 ? pow(10, (GLOW_TROPIC_LEVEL - lu) / 20) : 1;
+  if (!(gain <= 16)) gain = 16;                       /* (floats all the way: nothing coarse is brought up) */
   if (gain < 0.02) gain = 0.02;
   size_t bytes = tropic_bytes(t);
   if (tropic_failed(t) || !tropic_restart(t, rate)) { tropic_close(t); if (why) snprintf(why, why_size, "it stopped by itself"); return 0; }

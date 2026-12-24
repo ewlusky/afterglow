@@ -34,10 +34,10 @@ typedef struct glow_engine {
 #endif
 
 /* A sound that is an instrument of its own (ag_engine.h ag_host), for the layer's own files (glow_tropic.c): bytes is what
-   it holds; rate says at which rate it will be asked to play (when it is put, and when the engine is opened again: never
-   while it plays); gone frees it. From here on the sound's: gone is called when it is freed, on the screens' thread. */
+   it holds; rate says at which rate it will be asked to play (before it is put, and when the engine is opened again: never
+   while it plays; 0: it cannot); gone frees it. From here on the sound's: gone is called when it is freed, on the screens' thread. */
 glow_sound *GLOW_NULLABLE glow_sound_host(const uint8_t *GLOW_NONNULL sound, const ag_host *GLOW_NONNULL h, size_t bytes,
-                                          void (*GLOW_NULLABLE rate)(void *GLOW_NULLABLE ctx, float sr), void (*GLOW_NULLABLE gone)(void *GLOW_NULLABLE ctx));
+                                          int (*GLOW_NULLABLE rate)(void *GLOW_NULLABLE ctx, float sr), void (*GLOW_NULLABLE gone)(void *GLOW_NULLABLE ctx));
 
 extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
 extern const int glow_copies_n;                  /* (two for each engine of one view: 2 * glow_engines()) */

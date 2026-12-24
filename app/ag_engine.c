@@ -901,6 +901,7 @@ typedef struct {
   int track, live, held;                                   /* where it is heard; frames it is still asked for; its notes */
   float gl, gr, mac[3], tempo, pk;                         /* the last step's gains; what it was told; how loud it is */
   uint32_t left[17];                                       /* when each channel was last let go, by count */
+  int at;                                                  /* the frame of the block that the last thing said to it was for */
 } hslot;
 typedef struct { uint32_t id, age; int slot, ch, note, track; float bend, press, slide; } hnote;   /* (id 0: none) */
 static hslot HS[AGB_SOUNDS];
@@ -917,10 +918,12 @@ static hnote *host_note(uint32_t id)
   if (id) for (int i = 0; i < AG_VOICES; i++) if (HN[i].id == id) return &HN[i];
   return 0;
 }
+/* what comes later is never said for an earlier frame: a note let go in the block it waits in still ends after it began */
+static int host_when(hslot *q) { int a = nd_wait * AG_SUB; if (a > q->at) q->at = a; return q->at; }
 static void host_off(hnote *n, float lift)
 {
   hslot *q = &HS[n->slot];
-  q->h.say(q->h.ctx, AGH_OFF, 0, n->ch, n->note, f_clamp(lift, 0.0f, 1.0f));
+  q->h.say(q->h.ctx, AGH_OFF, q->at, n->ch, n->note, f_clamp(lift, 0.0f, 1.0f));
   q->left[n->ch] = ++hs_count; q->held--;
   n->id = 0;
 }
@@ -944,14 +947,14 @@ static void host_on(int k, uint32_t id, int track, int note, float strike)
   n->bend = n->press = n->slide = 0;
   if (q->track != track) { q->track = track; q->gl = q->gr = -1.0f; }
   q->held++; q->live = (int)(HOST_TAIL * SR);
-  int at = nd_wait * AG_SUB;                               /* (what the finger of the note before left on the channel goes first) */
+  int at = host_when(q);                                   /* (what the finger of the note before left on the channel goes first) */
   q->h.say(q->h.ctx, AGH_BEND, at, ch, 0, 0); q->h.say(q->h.ctx, AGH_PRESS, at, ch, 0, 0); q->h.say(q->h.ctx, AGH_SLIDE, at, ch, 0, 0);
   q->h.say(q->h.ctx, AGH_ON, at, ch, note, f_clamp(strike, 0.0f, 1.0f));
 }
 static void host_all_off(int track, int hard)              /* a track's notes (-1: every one) */
 {
   for (int i = 0; i < AG_VOICES; i++) if (HN[i].id && (track < 0 || HN[i].track == track)) host_off(&HN[i], 0.5f);
-  if (hard) for (int k = 0; k < AGB_SOUNDS; k++) if (HS[k].on && HS[k].live > 0) HS[k].h.say(HS[k].h.ctx, AGH_QUIET, 0, 0, 0, 0);   /* (its own echoes ring out: asked no more, it would keep them for the next note) */
+  if (hard) for (int k = 0; k < AGB_SOUNDS; k++) if (HS[k].on && HS[k].live > 0) HS[k].h.say(HS[k].h.ctx, AGH_QUIET, HS[k].at, 0, 0, 0);   /* (its own echoes ring out: asked no more, it would keep them for the next note) */
 }
 static void host_cut(int slot)                             /* the slot's instrument goes: nothing asks for it again */
 {
@@ -1093,7 +1096,7 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
   v->sl_from = v->sl = off; v->sl_q = 1.0f; v->sl_i = (float)AG_SUB / (secs * SR);
 }
 #ifdef AG_HOST_SLOTS
-#define HOST_TOUCH(what, field, value) { hnote *n = host_note(id); if (n) { n->field = (value); HS[n->slot].h.say(HS[n->slot].h.ctx, what, 0, n->ch, n->note, n->field); return; } }
+#define HOST_TOUCH(what, field, value) { hnote *n = host_note(id); if (n) { n->field = (value); HS[n->slot].h.say(HS[n->slot].h.ctx, what, HS[n->slot].at, n->ch, n->note, n->field); return; } }
 #else
 #define HOST_TOUCH(what, field, value)
 #endif
@@ -1129,7 +1132,7 @@ void ag_note_off(uint32_t id, float lift)
   AG_NOTE_HOOK(0, id, -1, -1, lift);
 #endif
 #ifdef AG_HOST_SLOTS
-  { hnote *n = host_note(id); if (n) { host_off(n, lift); return; } }
+  { hnote *n = host_note(id); if (n) host_off(n, lift); }   /* (and on: a voice of the engine's own may have the same id) */
 #endif
   if (held_find(id, &t)) held_drop(t, id);
   voice *v = voice_of(id);
@@ -1671,7 +1674,7 @@ static void host_render(bus_t *b, int nf)
   static float l[AG_BLOCK], r[AG_BLOCK];
   for (int k = 0; k < AGB_SOUNDS; k++) {
     hslot *q = &HS[k];
-    if (!q->on || q->live <= 0) continue;
+    if (!q->on || q->live <= 0) { q->at = 0; continue; }
     const trk_t *t = &TR[q->track];
     for (int m = 0; m < 3; m++) if (q->mac[m] != t->mb[m]) { q->mac[m] = t->mb[m]; q->h.say(q->h.ctx, AGH_MACRO, 0, 0, m, t->mb[m]); }
     float tempo = f_clamp(ag_prm.tempo, 40.0f, 240.0f), pan = f_clamp(t->pan, -1.0f, 1.0f), pk = 0;
@@ -1679,7 +1682,7 @@ static void host_render(bus_t *b, int nf)
     float g = BANK_SND[k].gain * t->gain;                  /* (as a voice: its middle is unity on both sides) */
     float gl = g * fsin((pan + 1.0f) * 0.125f + 0.25f) * 1.41421f, gr = g * fsin((pan + 1.0f) * 0.125f) * 1.41421f;
     if (q->gl < 0) { q->gl = gl; q->gr = gr; }             /* (it starts, or on another track) */
-    q->h.render(q->h.ctx, l, r, nf);
+    q->h.render(q->h.ctx, l, r, nf); q->at = 0;
     float al = q->gl, ar = q->gr, dl = (gl - al) * (1.0f / (float)nf), dr = (gr - ar) * (1.0f / (float)nf), raw = 0;
     float *L = b->x[B_L], *R = b->x[B_R];
     for (int i = 0; i < nf; i++) {

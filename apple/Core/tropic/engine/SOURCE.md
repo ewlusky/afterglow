@@ -128,6 +128,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - a pulse's width as Studio's, moved (SourceProcessor.cpp)
 - a pulse's width as Studio's, no steady part (SourceProcessor.cpp)
 - a pulse's width as Studio's, its height kept (SourceProcessor.cpp)
+- a route that leads nowhere (RuntimePreset.cpp)
 - a pulse's width as Studio's, its height (SourceProcessor.cpp)
 - key tracking's four kinds (RuntimePreset.cpp)
 - key tracking's four kinds, all of them (RuntimePreset.cpp)

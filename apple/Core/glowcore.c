@@ -38,7 +38,7 @@ _Static_assert(sizeof(agb_synth) == GLOW_SYNTH_BYTES, "a synth voice as glow_pac
 struct glow_sound {
   agb_sound b;
   agb_synth o; int synth;               /* a synth voice (glow_sound_synth): no zones, no samples */
-  ag_host h; void (*rate)(void *, float), (*gone)(void *);   /* an instrument of its own (glow_sound_host; h.render 0: none) */
+  ag_host h; int (*rate)(void *, float); void (*gone)(void *);   /* an instrument of its own (glow_sound_host; h.render 0: none) */
   int nz, ns;
   agb_zone *z;
   ag_pcm *sm;                           /* (ch 0: not given yet) */
@@ -287,9 +287,8 @@ int glow_reopen(glow *g, const glow_config *cfg)
   for (int k = 0; k < SLOTS; k++) {
     glow_sound *s = keep[k];
     if (!s) continue;
-    if (s->rate) s->rate(s->h.ctx, g->sr);
-    if (slot_views(g, k, s) && slot_in(g->rt, k, s, 1)) g->ui_slot[k] = g->rt_slot[k] = s;
-    else { slot_views_clear(g, k); g->rt->g_pcm_clear(k); unlist(g, s); sound_free(s); }   /* (cannot be: it was sane) */
+    if ((!s->rate || s->rate(s->h.ctx, g->sr)) && slot_views(g, k, s) && slot_in(g->rt, k, s, 1)) g->ui_slot[k] = g->rt_slot[k] = s;
+    else { slot_views_clear(g, k); g->rt->g_pcm_clear(k); unlist(g, s); sound_free(s); }   /* (it was sane: an instrument of its own that found no memory) */
   }
   return 1;
 }
@@ -471,7 +470,7 @@ glow_sound *glow_sound_synth(const uint8_t *sound, const uint8_t *synth)
   return s;
 }
 int glow_sound_is_synth(const glow_sound *s) { return s->synth; }
-glow_sound *glow_sound_host(const uint8_t *sound, const ag_host *h, size_t bytes, void (*rate)(void *ctx, float sr), void (*gone)(void *ctx))
+glow_sound *glow_sound_host(const uint8_t *sound, const ag_host *h, size_t bytes, int (*rate)(void *ctx, float sr), void (*gone)(void *ctx))
 {
   if (!sound || !h || !h->say || !h->render) return 0;
   glow_sound *s = (glow_sound *)calloc(1, sizeof *s);
@@ -580,8 +579,8 @@ static int slot_send(glow *g, int slot, glow_sound *s)
 int glow_put(glow *g, int slot, glow_sound *s)
 {
   if (!s || s->put) return 0;                         /* (none, or one an engine has already) */
-  if (!sound_sane(s) || !slot_send(g, slot, s)) { sound_free(s); return 0; }
-  if (s->rate) s->rate(s->h.ctx, g->sr);              /* (nobody plays it yet) */
+  /* (its rate first: once it is sent the audio thread may play it) */
+  if (!sound_sane(s) || (s->rate && !s->rate(s->h.ctx, g->sr)) || !slot_send(g, slot, s)) { sound_free(s); return 0; }
   s->put = 1;
   s->next = g->sounds; if (g->sounds) g->sounds->prev = s; g->sounds = s;
   g->ui_slot[slot] = s;
