@@ -93,7 +93,7 @@ int main(int argc, char **argv)
   for (int i = 0; i < 44100; i++) le(wav + 44 + 2 * i, (uint32_t)(int32_t)(16000 * sin(6.283185307179586 * 440 * i / 44100)) & 0xffff, 2);
   add(&zb, "S/x.wav", wav, sizeof wav);
   le(wav + 4, 36 + 4096, 4); le(wav + 40, 4096, 4);
-  for (int i = 0; i < 2048; i++) le(wav + 44 + 2 * i, (uint32_t)(int32_t)(16000 * sin(6.283185307179586 * i / 2048)) & 0xffff, 2);
+  for (int i = 0; i < 2048; i++) le(wav + 44 + 2 * i, (uint32_t)(int32_t)(4000 * sin(6.283185307179586 * i / 2048)) & 0xffff, 2);
   add(&zb, "W/seven.wav", wav, 44 + 4096); snprintf(line, sizeof line, "%s W/seven.wav\n", SEVEN); add(&zb, "glowtables.txt", line, strlen(line));
   const char *sfz = "<region> sample=x.wav pitch_keycenter=69 lokey=0 hikey=127 loop_mode=loop_continuous loop_start=0 loop_end=44099\n";
   add(&zb, "S/x.sfz", sfz, strlen(sfz));
@@ -116,10 +116,10 @@ int main(int argc, char **argv)
   glow_sound *far = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1e9, &made, why, sizeof why);
   OK(far && made.bytes >= 88200, "with it it is: %llu bytes, %.1f LUFS brought up by %.2f, load %.3f %s", (unsigned long long)made.bytes, made.lufs, made.gain, made.load, why);
   glow_sound *sine = glow_tropic_prepare(a, &p->sounds[0], shelf, 2, 44100, 1e9, &made, why, sizeof why);
-  { glow_sound *named = glow_tropic_prepare(a, &p->sounds[2], shelf, 1, 48000, 1e9, 0, why, sizeof why);
+  glow_sound *named = glow_tropic_prepare(a, &p->sounds[2], shelf, 1, 48000, 1e9, 0, why, sizeof why);
     OK(!named && strstr(why, "Pack B"), "a wave called by its name is asked of the zip that has it: %s", why);
     named = glow_tropic_prepare(a, &p->sounds[2], shelf, 2, 48000, 1e9, &made, why, sizeof why);
-    OK(named != 0, "and played from there (%.1f LUFS) %s", made.lufs, named ? "" : why); glow_sound_free(named); }
+    OK(named != 0 && made.gain > 8, "and played from there: faint, %.1f LUFS, brought up by %.1f %s", made.lufs, made.gain, named ? "" : why);
   OK(sine != 0, "and the one of a plain wave: %.1f LUFS brought up by %.2f, load %.3f %s", made.lufs, made.gain, made.load, why);
   const glow_ppack *pb = glow_scan_pack(sb, 0);
   glow_sound *smp = glow_pack_prepare(b, &pb->sounds[0], 1e9, 0, 0, 0, 0);
@@ -129,7 +129,7 @@ int main(int argc, char **argv)
   glow *g = glow_open(&cfg);
   if (!g || !far || !sine || !smp) { OK(0, "all is there to be played"); return 1; }
   const int B = glow_names_of(g)->g_builtin_count();
-  OK(glow_put(g, 0, far) && glow_put(g, 1, sine) && glow_put(g, 2, smp), "both go into slots, beside a sampled sound");
+  OK(glow_put(g, 0, far) && glow_put(g, 1, sine) && glow_put(g, 2, smp) && glow_put(g, 3, named), "all go into slots, beside a sampled sound");
   glow_set(g, GS_SPACE, 0, 0);
   glow_set(g, GS_SOUND, 0, (float)(B + 2)); hear(g, 4800, 48000);
   m3(g, 0x91, 69, 100); hear(g, 24064, 48000); double want = loud; m3(g, 0x81, 69, 0); hear(g, 48000, 48000);
@@ -139,6 +139,13 @@ int main(int argc, char **argv)
   OK(fabs(hz - 440) < 1 && loud > 0.01, "a key plays it, at 48 kHz a sample of 44.1: %.2f Hz, rms %.3f", hz, loud);
   double db = 20 * log10(loud / want);
   OK(fabs(db) < 4, "about as loud as the sampled sound (%.1f dB from it)", db);
+  m3(g, 0x81, 69, 0); hear(g, 48000, 48000); glow_set(g, GS_SOUND, 0, (float)(B + 3)); hear(g, 4736, 48000);
+  m3(g, 0x91, 69, 100); hear(g, 24064, 48000); db = 20 * log10(loud / want);
+  OK(fabs(db) < 4, "and so is the faint one (%.1f dB from it)", db);
+  for (int i = 0; i < 40; i++) { glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x92, 60 + i % 12, 100); hear(g, 128, 48000); m3(g, 0x92, 48 + i % 12, 90); m3(g, 0x82, 48 + i % 12, 0); m3(g, 0x82, 60 + i % 12, 0); hear(g, 128, 48000); }
+  m3(g, 0x81, 69, 0); hear(g, 48000, 48000); hear(g, 4736, 48000);
+  OK(loud < 1e-4, "notes let go in the block they began in leave nothing hanging (rms %.6f)", loud);
+  glow_set(g, GS_SOUND, 0, (float)B); hear(g, 4736, 48000); m3(g, 0x91, 69, 100); hear(g, 24064, 48000);
   static float s[1024]; int seen = 0, have = glow_snapshot(g, s, 1024);
   for (int v = 0; have && v < 24; v++) seen += s[16 + 8 * v] == 0 && s[17 + 8 * v] == 69 && s[21 + 8 * v] > 0;
   OK(seen == 1, "the picture for the screens has the note (%d)", seen);

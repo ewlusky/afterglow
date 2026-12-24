@@ -1985,6 +1985,7 @@ int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h)
   if (!b || (h && (!h->say || !h->render))) return 0;
   bk_make(slot, b);
   ag_sound *q = &BANK_SND[slot];
+  q->gain = b->gain > 0 && b->gain <= 16 ? b->gain : 1;    /* (an instrument may be fainter than any set of samples: bk_make stops at 8) */
   q->kit = 0; q->mono = 0; q->oct = 0; q->zone0 = (uint16_t)(slot * PCM_ZPS); q->nzones = 0;
   if (h) { HS[slot].h = *h; HS[slot].gl = HS[slot].gr = -1.0f; HS[slot].on = 1; }
   if (slot + 1 > bank_n) bank_n = slot + 1;

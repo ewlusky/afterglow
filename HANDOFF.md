@@ -10,7 +10,8 @@ differ, the code is right; where it and an older note differ, this page is newer
   touch grid, 31 built-in sounds (three of them kits), twelve loops a track, chords, an arpeggiator, effects and a reader for sound packs. Atelier has the stage for three
   instruments at once.
 - **ATELIER Synth** is a synthesizer of its own, app and plug-in. It is built and tested, and waits for its entry in App Store Connect.
-- **Three engines that play a person's own Strobe2, Cypher2 and Equator2 preset files** are built, tested and merged, but in no app yet.
+- **Three engines that play a person's own Strobe2, Cypher2 and Equator2 preset files** are built, tested and merged. TROPIC (Equator2) plays in the
+  slots of both apps; SOLO and TRIO are in no app yet.
 - **AFTERGLOW for the FM-1** is at 0.10, not released.
 - Nothing is running. Everything is merged, or saved in [parked/](parked/README.md) with what it waits for.
 - **Nobody has confirmed either app on a real iPhone or iPad yet.** That comes before everything else.
@@ -41,7 +42,7 @@ these two apps, so no newer build was sent.
 **What works,** shown by tests on GitHub's Macs, in simulators and with pretend instruments: the screens in the look the owner approved;
 all five dimensions of touch; 19 scales; seven touch layouts, on Atelier's screen; four tracks with twelve loops each that switch on the
 bar, and "Keep that", which makes a loop of what was just played; mixer, chords, arpeggiator, effects; packs as zips (NOISE packs, kits, SFZ, and Equator
-packs with open samples, made into zips by `tools/openpacks`; of Equator2 packs only the sounds that are nothing but samples, the rest wait for TROPIC); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound.
+packs with open samples, made into zips by `tools/openpacks`; Equator2 presets on TROPIC, with samples and wavetables from any zip in the folder); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound.
 The instruments' drivers have also run on real ones, by cable from a Windows PC.
 
 **What is not proven:** anything on a real iPhone or iPad (sound delay, load, Bluetooth, the real instruments on iOS); two real
