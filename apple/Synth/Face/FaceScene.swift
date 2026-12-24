@@ -947,7 +947,8 @@ final class FaceScene {
     wake(.live)
     return true
   }
-  private func lettersUp() { for l in letters { _ = letter(l, down: false) } }
+  /// None of them is held any more, as far as anybody can tell.
+  func lettersUp() { for l in letters { _ = letter(l, down: false) } }
 
   func show() {
     if player.showing {

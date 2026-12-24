@@ -358,7 +358,8 @@ that key alone, like a finger's press; of that and the whole keyboard's pressure
 
 A computer's keyboard plays the app too, as in GarageBand: the row from A on is the white keys, the row above it the black ones,
 Z and X change the octave. It goes by where a letter lies, so it is the same in every country, and each letter is a finger
-of its own. While a name or a number is written they are letters. In a host they are the host's.
+of its own. While a name or a number is written they are letters. In a host they are the host's. All of them are let go when
+Command goes down or another window comes to the front, for then a Mac doesn't say any more that a letter came up.
 
 Off the screen the app plays on for whoever plays an instrument, with the notes on another app's page perhaps, and rests ten
 minutes after the last note; with no instrument it rests at once. In a host, instruments are the host's, and the plug-in has

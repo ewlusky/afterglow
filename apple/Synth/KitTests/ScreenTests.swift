@@ -189,15 +189,27 @@ import SynthCore
   func testAComputersKeyboardPlaysTheApp() throws {
     let (_, app) = try open(CGSize(width: 1194, height: 834), app: true)
     XCTAssertTrue(app.isFirstResponder)
-    let a = Pressed(), d = Pressed(), q = Pressed(), copy = Pressed()
+    let a = Pressed(), d = Pressed(), q = Pressed(), command = Pressed(), copy = Pressed()
     d.letter.code = .keyboardD
     q.letter.code = .keyboardQ
+    command.letter.code = .keyboardLeftGUI
     copy.letter.with = .command
     app.pressesBegan([a, q], with: nil)
-    app.pressesBegan([d, copy], with: nil)
+    app.pressesBegan([d], with: nil)
     XCTAssertEqual(app.scene.player.notes.values.map(\.key).sorted(), [48, 52])
-    app.pressesEnded([a, q, copy], with: nil)
+    app.pressesEnded([a, q], with: nil)
     XCTAssertEqual(app.scene.player.notes.values.map(\.key), [52])
+    // with Command down nobody says that a letter came up, nor once another window is in front
+    app.pressesBegan([command], with: nil)
+    XCTAssertTrue(app.scene.player.notes.isEmpty)
+    app.pressesBegan([copy], with: nil)
+    XCTAssertTrue(app.scene.player.notes.isEmpty)
+    app.pressesEnded([command, copy], with: nil)
+    app.pressesBegan([d], with: nil)
+    XCTAssertEqual(app.scene.player.notes.values.map(\.key), [52])
+    NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+    XCTAssertTrue(app.scene.player.notes.isEmpty)
+    app.pressesBegan([d], with: nil)
     // a name is written with the same letters
     app.scene.open(FaceCard.exact(try XCTUnwrap(SynthParam.named("filter1.drive")).index))
     wait(0.2)

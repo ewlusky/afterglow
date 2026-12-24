@@ -49,6 +49,11 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     // (the GPU is nobody's in the background, and no finger is on the screen there)
     for gone in [UIApplication.didEnterBackgroundNotification, .NSExtensionHostDidEnterBackground] { watch(gone) { $0.rest() } }
     for back in [UIApplication.willEnterForegroundNotification, .NSExtensionHostWillEnterForeground] { watch(back) { $0.stir() } }
+    // (a letter that comes up in front of another window is said to that one)
+    watch(UIApplication.willResignActiveNotification) { $0.scene.lettersUp() }
+    registerForTraitChanges([UITraitActiveAppearance.self]) { (view: SynthFaceView, _: UITraitCollection) in
+      if view.traitCollection.activeAppearance == .inactive { view.scene.lettersUp() }
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("made in code") }
@@ -234,6 +239,8 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     letters(presses, down: false) { super.pressesCancelled($0, with: event) }
   }
   private func letters(_ presses: Set<UIPress>, down: Bool, others: (Set<UIPress>) -> Void) {
+    // (a Mac doesn't say of a letter that it came up while Command was down: a note would stay for ever)
+    if down, presses.contains(where: { $0.key.map { $0.modifierFlags.contains(.command) || $0.keyCode == .keyboardLeftGUI || $0.keyCode == .keyboardRightGUI } ?? false }) { scene.lettersUp() }
     let left = presses.filter { p in
       guard let key = p.key, !down || key.modifierFlags.isDisjoint(with: [.command, .control, .alternate]) else { return true }
       return !scene.letter(key.keyCode.rawValue, down: down)
