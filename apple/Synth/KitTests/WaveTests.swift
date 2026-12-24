@@ -166,6 +166,74 @@ final class WaveTests: XCTestCase {
     XCTAssertEqual(SynthShelf(folder.appendingPathComponent("Sounds")).take(sent), p, "one that somebody sends is taken in whole")
   }
 
+  /// What the program has of memory for itself, as iOS counts it before it ends a plug-in that has too much. Nil: not known here.
+  private func memory() -> Int? {
+    #if canImport(Darwin)
+    var info = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let told = withUnsafeMutablePointer(to: &info) { p in
+      p.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) }
+    }
+    return told == KERN_SUCCESS ? Int(info.phys_footprint) : nil
+    #else
+    guard let all = try? String(contentsOfFile: "/proc/self/status", encoding: .utf8),
+          let line = all.split(separator: "\n").first(where: { $0.hasPrefix("RssAnon:") }) else { return nil }
+    return line.split(whereSeparator: { !$0.isNumber }).first.flatMap { Int($0) }.map { $0 * 1024 }
+    #endif
+  }
+
+  /// A person's sounds stand in the list with their waves, however many there are, and take no memory for it.
+  func testTheListOfSoundsIsLight() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("synth-waves-\(UUID().uuidString)"), rest = folder.appendingPathComponent("Rest")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let many = 24
+    // (the largest there are, and no two the same)
+    func wave(_ i: Int) -> SynthWave {
+      var x: UInt64 = 0x9E37_79B9_7F4A_7C15 &* UInt64(i + 1), all = [UInt64](repeating: 0, count: 256 * 2048 / 4)
+      for k in all.indices { x ^= x << 13; x ^= x >> 7; x ^= x << 17; all[k] = x }
+      return SynthWave(name: "\(i)", forms: 256, size: 2048, samples: all.withUnsafeBytes { Data($0) })!
+    }
+    func named(_ i: Int) -> SynthPatch { var p = sound(wave(2 * i), wave(2 * i + 1)); p.name = "Sound \(i + 100)"; return p }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for i in 0..<many { try named(i).data().write(to: folder.appendingPathComponent("Sound \(i + 100).synthpatch")) }
+
+    let before = memory(), began = Date()
+    var shelf = SynthShelf(folder, rest: rest)
+    let took = Date().timeIntervalSince(began)
+    XCTAssertEqual(shelf.sounds.count, many)
+    if let was = before, let now = memory() {
+      print("     \(many) sounds of 2 MB: \((now - was) >> 10) KB of memory, read in \(Int(took * 1000)) ms")
+      XCTAssertLessThan(now - was, many * (2 << 20) / 3)
+    }
+    let files = { try FileManager.default.contentsOfDirectory(atPath: rest.path) }
+    XCTAssertEqual(try files().count, 2 * many)
+    for i in [0, 7, many - 1] { XCTAssertEqual(shelf.named("Sound \(i + 100)"), named(i), "each has its own") }
+
+    // the next day they are there, and one that is spoiled or gone is written anew
+    let all = try files().sorted()
+    let spoiled = rest.appendingPathComponent(all[0]), whole = try Data(contentsOf: spoiled)
+    try Data(count: whole.count).write(to: spoiled)
+    try FileManager.default.removeItem(at: rest.appendingPathComponent(all[1]))
+    shelf = SynthShelf(folder, rest: rest)
+    XCTAssertEqual(try files().sorted(), all)
+    XCTAssertTrue(try Data(contentsOf: spoiled) == whole)
+    for i in 0..<many { XCTAssertEqual(shelf.named("Sound \(i + 100)"), named(i)) }
+
+    // who holds a sound has it whole when it is taken off the shelf, and its waves go from the disk
+    let held = try XCTUnwrap(shelf.named("Sound 103"))
+    try shelf.remove("Sound 103")
+    XCTAssertEqual(try files().count, 2 * many - 2)
+    XCTAssertEqual(held, named(3))
+    XCTAssertNotNil(held.waves[0]?.table())
+    try shelf.keep(held)
+    XCTAssertEqual(try files().count, 2 * many)
+    XCTAssertEqual(shelf.named("Sound 103"), named(3))
+
+    // nowhere to put them: they are as they were
+    let file = folder.appendingPathComponent("a file")
+    try Data().write(to: file)
+    XCTAssertEqual(SynthShelf(folder, rest: file).named("Sound 105"), named(5))
+  }
+
   // MARK: in the synth
 
   func testTheSynthLetsGoOfAWave() throws {

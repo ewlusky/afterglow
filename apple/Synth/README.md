@@ -353,7 +353,12 @@ Apple's own list, behind the button with the keys. `SynthMIDI` connects each one
 thread straight to the core (`synth_say`, no lock) and is heard from the next sound that is made. The screen shows whatever
 is played, by whomever: its keys light, the tiles of strike, press, slide and bend move, and the line at the top says who has
 come or gone. An instrument that goes, lets go of its notes. A keyboard without MPE is played as it is: its bend and its
-pedal are for all its notes.
+pedal are for all its notes. If its keys tell how hard each of them is held ("polyphonic aftertouch"), that is the note's of
+that key alone, like a finger's press; of that and the whole keyboard's pressure the larger counts.
+
+A computer's keyboard plays the app too, as in GarageBand: the row from A on is the white keys, the row above it the black ones,
+Z and X change the octave. It goes by where a letter lies, so it is the same in every country, and each letter is a finger
+of its own. While a name or a number is written they are letters. In a host they are the host's.
 
 Off the screen the app plays on for whoever plays an instrument, with the notes on another app's page perhaps, and rests ten
 minutes after the last note; with no instrument it rests at once. In a host, instruments are the host's, and the plug-in has
@@ -376,6 +381,11 @@ file that somebody lays into the folder, which stays as it is and stands in the 
 
 The plug-in has a folder of its own: iOS lets an app and its plug-in share one only through an App Group, which has to be made on
 Apple's side first. Until then each has a list of its own, and a host's project carries whatever sound it plays.
+
+The list has every sound whole, and one with two large waves of its own has 2 MB in them: a hundred of those would be more
+than iOS lets a plug-in have. So the waves of the sounds in the list lie on the disk, in the folder for what can be made again,
+and are read from there when they are played (`Kit/SynthRest.swift`). Nothing depends on those files: each sound has its waves
+inside, and one that is missing or spoiled there is written anew. `KitTests/WaveTests.swift` weighs a list of such sounds.
 
 ## The screen
 
@@ -448,13 +458,12 @@ MIDI does, is told to the tree from outside the audio thread: `SynthAudioUnit.ca
 
 ## Not there yet
 
-The list of a person's own sounds holds every sound in memory with its waves, up to 2 MB each: with a hundred sounds of large
-wavetables that is too much for a plug-in, and they will have to be read when they are played. A delay before an envelope, curves for a route, a route to an envelope's times: each can come
-later, since each starts at "changes nothing". Pressure of a single key without MPE (polyphonic aftertouch) is not heard. MPE is the usual lower zone
-(channels 2 to 16 are fingers); the notes of an upper zone are played too, as fingers of the lower one, but its own bend
-range and its first channel's bend and pedal are not known. A keyboard that sends on
-another channel than the first counts as a finger. The app is no instrument for other apps (it has no port of its own that
-they could play). The app and the plug-in do not share a person's own sounds yet. On an iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in,
-passed on 23 Dec 2026 on a MacBook with a build of the plug-in for the Mac (three times, and once with `-strict`); nobody has opened it in a real host
-yet. A host sees the bend range that a controller sent only once the plug-in's screen is open or the project
-is saved.
+A delay before an envelope, curves for a route, a route to an envelope's times: each can come later, since each starts
+at "changes nothing". MPE is the usual lower zone (channels 2 to 16 are fingers); the notes of an upper zone are played
+too, as fingers of the lower one, but its own bend range and its first channel's bend and pedal are not known. A
+keyboard that sends on another channel than the first counts as a finger. The app is no instrument for other apps (it
+has no port of its own that they could play). The app and the plug-in do not share a person's own sounds yet. On an
+iPhone the app stays upright. Apple's `auval`, the check a Mac host makes before it opens a plug-in, passed on 23 Dec
+2026 on a MacBook with a build of the plug-in for the Mac (three times, and once with `-strict`); nobody has opened it
+in a real host yet. A host sees the bend range that a controller sent only once the plug-in's screen is open or the
+project is saved.

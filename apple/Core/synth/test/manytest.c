@@ -379,8 +379,9 @@ static double cost(int many)
 }
 static void costs(void)
 {
-  double a = 1e9, b = 1e9, c = 1e9, d = 1e9;                     /* (in turns: a machine that is busy for a while is busy for them all) */
-  for (int t = 0; t < 9; t++) { a = fmin(a, cost(1)); b = fmin(b, cost(2)); c = fmin(c, cost(4)); d = fmin(d, cost(8)); }
+  /* (in turns: a machine that is busy for a while is busy for them all; and more of them if it was busy all along) */
+  double a = 1e9, b = 1e9, c = 1e9, d = 1e9;
+  for (int t = 0; t < 9 || (t < 36 && d > 3.7 * a); t++) { a = fmin(a, cost(1)); b = fmin(b, cost(2)); c = fmin(c, cost(4)); d = fmin(d, cost(8)); }
   char t[200]; snprintf(t, sizeof t, "sixteen notes of two filtered saws take %.1f %% of this processor, as two copies each %.1f %%, four %.1f %%, eight %.1f %% (%.1f times)", 100 * a, 100 * b, 100 * c, 100 * d, d / a);
   ok(d <= 4 * a, t);
 }

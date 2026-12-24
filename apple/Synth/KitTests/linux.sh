@@ -28,7 +28,7 @@ for f in synth synth_params synth_fx synth_wave synth_table synth_follow synth_p
 SWIFT="-swift-version 5 -Onone -I $synth/include"
 # shellcheck disable=SC2086
 swiftc $SWIFT -module-name SynthKit -emit-module -emit-module-path SynthKit.swiftmodule -emit-object -parse-as-library -wmo \
-  -enable-testing "$kit/SynthEngine.swift" "$kit/SynthPatch.swift" "$kit/SynthWave.swift" "$kit/SynthHands.swift" "$kit/SynthShelf.swift" "$face"/*.swift "$look/Ink.swift" "$look/Shapes.swift" "$look/SoundPicture.swift" -o SynthKit.o
+  -enable-testing "$kit/SynthEngine.swift" "$kit/SynthPatch.swift" "$kit/SynthWave.swift" "$kit/SynthHands.swift" "$kit/SynthShelf.swift" "$kit/SynthRest.swift" "$face"/*.swift "$look/Ink.swift" "$look/Shapes.swift" "$look/SoundPicture.swift" -o SynthKit.o
 # (Linux's XCTest is told of every test by name)
 {
   echo "import XCTest"

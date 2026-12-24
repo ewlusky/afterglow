@@ -5,8 +5,8 @@
 import Foundation
 
 final class FacePlayer {
-  /// Who holds a note: a finger, "Hold", or "Show me".
-  enum Holder: Hashable { case finger(Int), kept(Int), shown(Int, Int) }
+  /// Who holds a note: a finger, "Hold", "Show me", or a letter of a computer's keyboard.
+  enum Holder: Hashable { case finger(Int), kept(Int), shown(Int, Int), letter(Int) }
   struct Note: Equatable {
     let channel: UInt8
     let key: Int
@@ -148,6 +148,21 @@ struct FaceKeys {
   static func isBlack(_ note: Int) -> Bool { [1, 3, 6, 8, 10].contains(note % 12) }
   /// The one on top.
   func at(_ x: Double, _ y: Double) -> Key? { all.last { $0.box.holds(x, y) } }
+}
+
+/// A computer's keyboard as an instrument, the way GarageBand and Logic have it: the row from A on is the white keys, from C
+/// up, the row above it the black ones, and Z and X change the octave. By where a letter lies and not by what is printed on it
+/// (the numbers are USB's), so that it is the same in every country.
+enum FaceLetter: Equatable {
+  /// So many semitones above the lowest key.
+  case key(Int)
+  case lower, higher
+
+  init?(_ usage: Int) {
+    //                    A  W  S  E  D  F  T  G  Y  H  U  J  K  O  L  P  ;  '
+    let keys: [Int] = [0x04, 0x1A, 0x16, 0x08, 0x07, 0x09, 0x17, 0x0A, 0x1C, 0x0B, 0x18, 0x0D, 0x0E, 0x12, 0x0F, 0x13, 0x33, 0x34]
+    if let n = keys.firstIndex(of: usage) { self = .key(n) } else if usage == 0x1D { self = .lower } else if usage == 0x1B { self = .higher } else { return nil }
+  }
 }
 
 extension FacePlayer.Note {

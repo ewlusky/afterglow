@@ -475,6 +475,61 @@ static void fingers(void)
   ok(right, "the finger whose note sounds is listened to, and when a key comes back, its finger");
 }
 
+/* A keyboard whose keys each tell how hard they are held, with no fingers of its own (MIDI's "polyphonic key pressure"). */
+static double leans(const synth *s, int ch, int key)
+{
+  for (int i = 0; i < VOICES; i++) {
+    const voice *v = &s->v[i];
+    if (v->state != V_NONE && v->state != V_LEFT && v->ch == ch && v->key == key) return v->touch[T_PRESS];
+  }
+  return -1;
+}
+static void keys_that_press(void)
+{
+  int right = 1;
+#define NEAR(x, y) SAY(fabs((x) - (y)) < 2e-3)
+  for (int way = 0; way < 3; way++) {              /* on the keyboard's channel; on a keyboard of its own; on a finger's channel, which nobody forbids */
+    const int ch = way == 0 ? 0 : 3;
+    synth *s = bare(48000);
+    if (way == 1) { synth_midi(s, 0xB0, 101, 0); synth_midi(s, 0xB0, 100, 6); synth_midi(s, 0xB0, 6, 0); }
+    synth_midi(s, 0xA0 | ch, 60, 127);             /* (a key that is not down says nothing) */
+    synth_note_on(s, ch, 60, 1); synth_note_on(s, ch, 64, 1); synth_note_on(s, ch, 67, 1);
+    synth_render(s, L, R, 9600); NEAR(leans(s, ch, 60), 0);
+    synth_midi(s, 0xA0 | ch, 64, 127); synth_key_press(s, ch, 67, 0.25f);
+    synth_render(s, L, R, 9600); NEAR(leans(s, ch, 60), 0); NEAR(leans(s, ch, 64), 1); NEAR(leans(s, ch, 67), 0.25);
+    synth_press(s, ch, 0.5f);                      /* (the whole channel's: the larger of the two) */
+    synth_render(s, L, R, 9600); NEAR(leans(s, ch, 60), 0.5); NEAR(leans(s, ch, 64), 1); NEAR(leans(s, ch, 67), 0.5);
+    synth_press(s, ch, 0);
+    synth_midi_from(s, 1, 0xA0 | ch, 64, 10); synth_key_press(s, ch + 1, 64, 0.1f); synth_key_press(s, ch, 128, 1); synth_key_press(s, ch, -1, 1); synth_key_press(s, 999, 64, 1);
+    synth_render(s, L, R, 9600); NEAR(leans(s, ch, 60), 0); NEAR(leans(s, ch, 64), 1); NEAR(leans(s, ch, 67), 0.25);
+    synth_key_press(s, ch, 64, 0.75f);
+    synth_note_off(s, ch, 67, 0); synth_note_off(s, ch, 60, 0); synth_render(s, L, R, 9600);
+    synth_played p;
+    synth_played_read(s, &p); NEAR(p.press, 0.75);
+    synth_control(s, way == 1 ? ch : 0, 64, 127); synth_note_off(s, ch, 64, 0);          /* (the pedal keeps the note as it was) */
+    synth_key_press(s, ch, 64, 0);
+    synth_render(s, L, R, 9600); NEAR(leans(s, ch, 64), 0.75);
+    synth_note_on(s, ch, 64, 1);
+    synth_render(s, L, R, 9600); NEAR(newest(s)->touch[T_PRESS], 0);                     /* (struck again, it is as a new one) */
+    synth_key_press(s, ch, 64, 1); synth_render(s, L, R, 9600); NEAR(newest(s)->touch[T_PRESS], 1);
+    synth_control(s, ch, 121, 0); synth_render(s, L, R, 9600); NEAR(newest(s)->touch[T_PRESS], 0);
+    synth_free(s);
+  }
+  for (int mode = 1; mode <= 2; mode++) {          /* one note at a time: a key that waits is heard when it comes back */
+    synth *s = bare(48000);
+    synth_set(s, SYNTH_PLAY_NOTES, (float)mode);
+    synth_note_on(s, 0, 60, 1); synth_key_press(s, 0, 60, 0.75f); synth_render(s, L, R, 9600);
+    synth_note_on(s, 0, 67, 1); synth_render(s, L, R, 9600); NEAR(newest(s)->touch[T_PRESS], 0);
+    synth_key_press(s, 0, 67, 0.25f); synth_key_press(s, 0, 60, 0.5f);
+    synth_render(s, L, R, 9600); NEAR(newest(s)->touch[T_PRESS], 0.25);
+    synth_note_off(s, 0, 67, 0); synth_render(s, L, R, 9600); NEAR(newest(s)->touch[T_PRESS], 0.5);
+    synth_note_on(s, 0, 67, 1); synth_control(s, 0, 121, 0); synth_note_off(s, 0, 67, 0);
+    synth_render(s, L, R, 9600); NEAR(newest(s)->touch[T_PRESS], 0);
+    synth_free(s);
+  }
+  ok(right, "a key that tells how hard it is held moves its own note, and nobody else's");
+}
+
 /* ---- 9 ---- */
 static void cuts(void)
 {
@@ -488,6 +543,7 @@ static void cuts(void)
     synth_route_set(s, 1, (synth_route){ SYNTH_FROM_STRIKE, SYNTH_FROM_NONE, SYNTH_TO_FILTER1_CUTOFF, 1, 1, 3 });
     synth_route_set(s, 2, (synth_route){ SYNTH_FROM_KEY, SYNTH_FROM_NONE, SYNTH_TO_VOICE_PAN, 2, 1, 90 });
     synth_route_set(s, 3, (synth_route){ SYNTH_FROM_DICE, SYNTH_FROM_NONE, SYNTH_TO_OSC2_PITCH, 2, 1, 1 });
+    synth_route_set(s, 4, (synth_route){ SYNTH_FROM_PRESS, SYNTH_FROM_NONE, SYNTH_TO_OSC1_PITCH, 1, 1, 0.5f });
     dice = 91;
     int key[16] = { 0 };
     uint32_t cut = 7;
@@ -501,6 +557,7 @@ static void cuts(void)
       else if (what == 9) synth_set(s, SYNTH_PLAY_GLIDE, (float)(toss() < 0.3 ? 0.001 : 0.3 * toss()));
       else if (what == 10) synth_set(s, SYNTH_PLAY_GLIDES, (float)(toss() < 0.5));
       else synth_control(s, 0, 64, toss() < 0.5 ? 127 : 0);
+      if (key[ch]) synth_key_press(s, ch, key[ch], (float)toss());
       while (at < until) {
         int n = until - at;
         if (t) { cut = cut * 1664525u + 1013904223u; const int c = 1 + (int)((cut >> 8) % (t == 1 ? 97u : 3u)); if (c < n) n = c; }
@@ -574,7 +631,7 @@ static void ends(void)
 int main(void)
 {
   (void)dB;
-  nothing(); law(); beginnings(); by_hand(); tied(); curves(); anew(); clicks(); fingers(); cuts(); ends();
+  nothing(); law(); beginnings(); by_hand(); tied(); curves(); anew(); clicks(); fingers(); keys_that_press(); cuts(); ends();
   printf(fails ? "linetest: %d FAILED\n" : "linetest: all passed\n", fails);
   return fails != 0;
 }

@@ -82,7 +82,9 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window != nil { stir() } else { rest() }
+    guard window != nil else { return rest() }
+    stir()
+    becomeFirstResponder()
   }
 
   /// Its clock stands still.
@@ -198,6 +200,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   private var fingers = 0
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    if field == nil, !isFirstResponder { becomeFirstResponder() }
     for t in touches {
       let at = t.location(in: self)
       fingers += 1
@@ -215,6 +218,27 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { lift(touches, taken: true) }
   private func lift(_ touches: Set<UITouch>, taken: Bool) {
     for t in touches { if let n = numbers.removeValue(forKey: ObjectIdentifier(t)) { scene.ended(n, now: t.timestamp, taken: taken) } }
+  }
+
+  // MARK: a computer's keyboard
+
+  /// (in a host it is the host's: many have keys of their own on it)
+  override var canBecomeFirstResponder: Bool { model.alone }
+  override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    letters(presses, down: true) { super.pressesBegan($0, with: event) }
+  }
+  override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    letters(presses, down: false) { super.pressesEnded($0, with: event) }
+  }
+  override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    letters(presses, down: false) { super.pressesCancelled($0, with: event) }
+  }
+  private func letters(_ presses: Set<UIPress>, down: Bool, others: (Set<UIPress>) -> Void) {
+    let left = presses.filter { p in
+      guard let key = p.key, !down || key.modifierFlags.isDisjoint(with: [.command, .control, .alternate]) else { return true }
+      return !scene.letter(key.keyCode.rawValue, down: down)
+    }
+    if !left.isEmpty { others(left) }
   }
 
   // MARK: a number is written, or a name
@@ -245,6 +269,7 @@ final class SynthFaceView: UIView, UITextFieldDelegate {
     field = nil
     f?.resignFirstResponder()
     f?.removeFromSuperview()
+    becomeFirstResponder()
   }
   func textFieldShouldReturn(_ f: UITextField) -> Bool {
     scene.entered(f.text ?? "")

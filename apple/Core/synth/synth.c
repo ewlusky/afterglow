@@ -582,7 +582,7 @@ static void hand(const synth *s, const voice *v, double to[TOUCHES])
 {
   const int finger = one_finger(s, v->ch), held = v->state == V_HELD;
   const channel *own = &s->ch[v->ch], *all = &s->ch[keyboard(s, v->ch)];
-  const double press = finger ? (held ? own->press : v->own_press) : 0, slide = !finger ? all->slide : held ? own->slide : v->own_slide;
+  const double of_finger = finger ? (held ? own->press : v->own_press) : 0, press = of_finger > v->key_press ? of_finger : v->key_press, slide = !finger ? all->slide : held ? own->slide : v->own_slide;
   const double bend = bend_of(s, v) * (1 / 12.0);
   to[T_PRESS] = press > all->press ? press : all->press;
   to[T_SLIDE] = slide;
@@ -782,7 +782,7 @@ static void struck_key(synth *s, int ch, int key, float strike)
 {
   lifted(s, ch, key);
   if (s->holds == HOLDS) lifted(s, s->held[0].ch, s->held[0].key);
-  s->held[s->holds++] = (hold){ ch, key, strike };
+  s->held[s->holds++] = (hold){ ch, key, strike, 0 };
 }
 /* all of a channel, of a hand (its first channel) with MPE; of every hand with fingers, if that is asked for */
 static void lifted_all(synth *s, int ch, int every)
@@ -850,7 +850,7 @@ static void take_over(synth *s, voice *v, hold h, double from, int tied, int ane
   if (!v->handing) v->loud = (glide){ v->level, 0 };
   v->handing = hands_over(s);
   if (v->state == V_FREED) v->came = s->clock;       /* (no key held it: what is held begins here) */
-  v->state = V_HELD; v->ch = h.ch; v->key = h.key; v->lift = -1;
+  v->state = V_HELD; v->ch = h.ch; v->key = h.key; v->key_press = h.press; v->lift = -1;
   if (anew) {
     v->born = s->born++;
     v->age = 0;
@@ -890,7 +890,7 @@ void synth_note_on(synth *s, int ch, int key, float strike)
   if (!is_channel(ch) || key < 0 || key > 127) return;
   obey(s);
   take(s);
-  const hold h = { ch, key, unit(strike, 0) };
+  const hold h = { ch, key, unit(strike, 0), 0 };
   const double from = where(s);
   const int tied = overlaps(s);
   struck_key(s, ch, key, h.strike);
@@ -1085,6 +1085,15 @@ void synth_bend(synth *s, int ch, float v) { obey(s); if (is_channel(ch)) s->ch[
 void synth_press(synth *s, int ch, float v) { obey(s); if (is_channel(ch)) s->ch[ch].press = unit(v, 0); }
 void synth_slide(synth *s, int ch, float v) { obey(s); if (is_channel(ch)) s->ch[ch].slide = unit(v, 0); }
 
+/* A key that says for itself how hard it is held (key -1: all of the channel's). It is its note's until it is lifted, and
+   kept for one that waits for its turn. */
+static void press_key(synth *s, int ch, int key, float v)
+{
+  for (int i = 0; i < s->holds; i++) if (s->held[i].ch == ch && (s->held[i].key == key || key < 0)) s->held[i].press = v;
+  for (int i = 0; i < VOICES; i++) if (s->v[i].state == V_HELD && s->v[i].ch == ch && (s->v[i].key == key || key < 0)) s->v[i].key_press = v;
+}
+void synth_key_press(synth *s, int ch, int key, float v) { obey(s); if (is_channel(ch) && key >= 0 && key < 128) press_key(s, ch, key, unit(v, 0)); }
+
 static void clear_channel(channel *c) { *c = (channel){ .slide = 64 / 127.0f, .rpn_msb = 127, .rpn_lsb = 127 }; }
 
 static void set_pedal(synth *s, int ch, int down)
@@ -1159,8 +1168,9 @@ void synth_control(synth *s, int ch, int cc, int v)
   case 121:
     if (zone) set_pedal(s, ch, 0);
     clear_channel(&s->ch[ch]);
+    press_key(s, ch, -1, 0);
     if (!fingers || !zone) break;
-    for (int i = 1; i < 16; i++) clear_channel(&s->ch[ch + i]);
+    for (int i = 1; i < 16; i++) { clear_channel(&s->ch[ch + i]); press_key(s, ch + i, -1, 0); }
     set_wheel(s, 0);
     break;
   case 123:
@@ -1193,6 +1203,7 @@ void synth_midi_from(synth *s, int hand, int status, int d1, int d2)
   switch (status & 0xF0) {
   case 0x80: synth_note_off(s, ch, d1, (float)d2 * (1 / 127.0f)); break;
   case 0x90: if (d2) synth_note_on(s, ch, d1, (float)d2 * (1 / 127.0f)); else synth_note_off(s, ch, d1, 64 / 127.0f); break;
+  case 0xA0: synth_key_press(s, ch, d1, (float)d2 * (1 / 127.0f)); break;
   case 0xB0: synth_control(s, ch, d1, d2); break;
   case 0xD0: synth_press(s, ch, (float)d1 * (1 / 127.0f)); break;
   case 0xE0: { const int b = (d1 | d2 << 7) - 8192; synth_bend(s, ch, (float)b * (b < 0 ? 1 / 8192.0f : 1 / 8191.0f)); } break;

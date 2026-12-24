@@ -195,9 +195,9 @@ static int make_up(happening *h, int n, int frames)
       const int p = (int)roll(SYNTH_PARAMS);
       h[i].a = (int)ID(p); h[i].b = (int)roll(5000); h[i].v = synth_param_turn(p, (float)roll(1001) / 1000);
     } else {
-      static const int KIND[] = { 0x90, 0x90, 0x90, 0x80, 0x80, 0xB0, 0xD0, 0xE0, 0xE0 };
+      static const int KIND[] = { 0x90, 0x90, 0x90, 0x80, 0x80, 0xB0, 0xD0, 0xE0, 0xE0, 0xA0 };
       static const int CC[] = { 1, 6, 64, 64, 74, 100, 101, 120, 121, 123 };
-      const int k = KIND[roll(9)];
+      const int k = KIND[roll(10)];
       h[i].a = k | (int)roll(16); h[i].b = k == 0xB0 ? CC[roll(10)] : (k & 0xE0) == 0x80 ? 40 + (int)roll(24) : (int)roll(128); h[i].c = (int)roll(128);
       if (k == 0xB0 && (h[i].b == 100 || h[i].b == 101)) h[i].c = (int)roll(3) * 3;      /* (RPN 0 and 6 now and then) */
     }
