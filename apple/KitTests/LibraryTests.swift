@@ -276,7 +276,7 @@ final class LibraryTests: XCTestCase {
     XCTAssertGreaterThan(far.bytes, 80_000)
     XCTAssertTrue(far.measured)
     XCTAssertGreaterThan(far.load, 0)
-    let rig = try Rig()
+    let rig = try Rig(quantum: 0)
     let slots = GlowSlots(engine: rig.unit.engine)
     let wave = try slots.hold(try GlowLibrary.prepare(try sound(library, "Tropic", "Wave")))
     let there = try slots.hold(far)
