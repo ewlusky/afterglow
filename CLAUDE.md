@@ -60,7 +60,7 @@ file of that old repo, means the same path in that folder (`lib/cards` and `lib/
   `synth_params.json`; after a change run `node apple/Core/synth/tools/gen_params.mjs`. Numbers, keys and choices that a
   person's projects hold never change.
 - `python3 tools/openpacks/test.py` (numpy, ffmpeg, Node): the tool that makes the owner's Equator and Equator2 packs
-  into zips for the apps, on made-up packs. Both readers find a set by its id in a zip's `glowsets.txt` ("Open Packs"
+  into zips for the apps, and a library of packs (`library.py`), on made-up packs. Both readers find a set by its id in a zip's `glowsets.txt` ("Open Packs"
   in `packgold.mjs`); `packtest.c` `sets` checks a set handed over whole (`glow_samples_open`), `tables` a wavetable
   (`glowtables.txt`, `glow_table_open`).
 - Both native apps reach the owner's devices only through `.github/workflows/testflight.yml`: a commit on `main` that
