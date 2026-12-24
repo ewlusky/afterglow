@@ -11,7 +11,7 @@ folder; when it is settled that nobody will need it, delete it.
 | `clean-saw/` | a sawtooth and pulse without false tones at the top (Signalsmith's elliptic BLEP, MIT), as a switch in the engine | an ear that misses it | see below |
 | `synth-mac-window.patch` | ATELIER Synth's first window on a Mac opens in the middle of the screen, not at the left edge (three lines) | someone with a Mac to try it: `sh apple/Synth/mac.sh` | `git am parked/synth-mac-window.patch` |
 | `fm1-release/` | what a signed release of the FM-1 firmware needs: The Firmware Hub's card, `release.sh`, the workflow and the picture | the owner playing AFTERGLOW 0.10 on the FM-1 and saying "release it" | see below |
-| `synth-helpers/` | scripts for work on ATELIER Synth without a Mac: stand-ins for Apple's modules, a script that breaks the code on purpose to see whether the tests notice, pictures of the screen | nothing; they are tools | they hold two paths, `/tmp/wt` (a checkout of this repo with its `build/` folder) and `/tmp/swift` (Swift for Linux): put your own in their place |
+| `synth-helpers/` | scripts for work on ATELIER Synth without a Mac: stand-ins for Apple's modules, a script that breaks the code on purpose to see whether the tests notice, pictures of the screen | nothing; they are tools | put your own paths in place of `/tmp/wt` (a checkout of this repo) and `/tmp/swift` (Swift for Linux). Make the folders first: `build/w` (run `core_go.sh`, then `core_breaks.py`, from inside it), `build/stub` (copy `stub/` there), `build/face/svg`; `swift_breaks.py` needs one run of `apple/Synth/KitTests/linux.sh` before it |
 
 ## The Lightpad's rectangles
 
@@ -30,18 +30,20 @@ arrives, not on the screens' thread; and give `glow_play_touch` the packet's tim
 
 ## The clean sawtooth
 
-`clean-saw.patch` applies to 7f776e3 (22 December 2026). Measured by band (`by-band.txt`), the false tones of the plain oscillator are
-where hardly anybody hears them: for a high C (1046 Hz) -40 dB at 19.7 kHz, but -73 dB under 5 kHz. Up to E7 nothing under 5 kHz is
-louder than -68 dB, and most sounds have a low-pass behind the oscillator. The clean one costs 9.7 ns a sample for the plain one's
-1.5. What it would give: a top 2.5 to 4 dB brighter at 18 kHz, and smoother narrow pulses on high notes. `targets.txt` was written before
-it was built; `cleantest.txt` is how it did against them (two missed, both for the narrow pulse).
+`clean-saw.patch` applies to ed9f8dc on main (22 December 2026) and no longer to today's: `ag_engine.c`, `ag_engine.h`, `glow_build.h` and the pages'
+`glue.c` and `glue.h` have moved on. Apply it there and merge main into it. Measured by band (`by-band.txt`), the false tones of the plain oscillator are
+where hardly anybody hears them: for a high C (1046 Hz) -40 dB at 19.7 kHz, but -73 dB under 5 kHz. Up to E7 nothing of a sawtooth or a square under 5 kHz is
+louder than -68 dB (the narrowest pulse reaches -54 dB), and most sounds have a low-pass behind the oscillator. The clean one costs 7.5 ns a sample for the plain one's
+1.2. What it would give: a top 2.5 to 4 dB brighter at 18 kHz, and smoother narrow pulses on high notes. `targets.txt` was written before
+it was built; `cleantest.txt` is how it did against them (three missed: two for the narrow pulse on high notes, and the loudness, by 0.01 dB).
 
 ## The FM-1's release
 
 1. Copy `fmhub.json` and `release.sh` to the top of the repo, `screen.png` to `docs/screen.png` and `release.yml` to
    `.github/workflows/`. With `docs/screen.png` in the tree, `build.sh package` makes a release build (no DEV mark), so every package
    that CI builds from then on is one.
-2. Set the version, merge, and push a tag `vX.Y`. The hub's shared workflow (`zvenson/fm1-build@v1`) builds, signs and publishes it.
+2. Set the version in the same pull request: `VERSION` in `build.sh` (line 23) still says 0.3, and every package that CI builds takes it from
+   there. Merge, and push a tag `vX.Y` with the same number. The hub's shared workflow (`zvenson/fm1-build@v1`) builds, signs and publishes it.
 3. Install that exact package on an FM-1 and go back to the firmware before it, once.
 4. Send the hub's form, and put the `verify` code from its mail into `fmhub.json`.
 

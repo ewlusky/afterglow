@@ -3,8 +3,8 @@
 What each folder is and how it is tested stands in [apple/README.md](../apple/README.md). This page keeps why it is so, and what cost time.
 
 **Names.** On the device the iPhone app is Cacophony and the iPad app Atelier. In the code they are AFTERGLOW and ATELIER: targets, bundle ids and folders
-keep those, so an installed app updates in place. `Brand.name` in `apple/App/Palette.swift` and the display names in `apple/project.yml` are the only places
-that say the new ones. There will be no web versions of new work; the pages stay as a check on the native core.
+keep those, so an installed app updates in place. `Brand.name` in `apple/App/Palette.swift` and the display names and Bluetooth texts in `apple/project.yml` say the new
+ones, and so do two lines of `apple/Atelier/SoundsPanel.swift`. There will be no web versions of new work; the pages stay as a check on the native core.
 
 ## The audio unit
 

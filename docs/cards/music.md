@@ -10,7 +10,7 @@ verified: 17 and 22 Dec 2026 (pointers by check_pointers.py; chord numbers by do
   @src afterglow app/ag_play.h#L20 "Smart Chords and the arp: ROLI Studio's two note modules"
   Diatonic chord per degree, strum, add-bass, auto-invert (voice leading). How they are played: app/README.md.
 
-## Ideas that would make it deeper (each MIT unless said)
+## Ideas that would make it deeper (a project with an @src is MIT; where there is none, the text gives the licence or only the idea is meant)
 - **Weighted scales (Marbles)**: each scale degree carries a weight; one knob sets a threshold so only the most
   important degrees remain (root+fifth -> triad -> pentatonic -> full scale). A "complexity" control for melodies
   and for which pads light up in hide mode.
@@ -27,7 +27,7 @@ verified: 17 and 22 Dec 2026 (pointers by check_pointers.py; chord numbers by do
 - **Tuning**: Surge's tuning-library (MTS-ESP, .scl/.kbm) is a submodule of surge (MIT per its own repo, not checked
   here: check the licence file before use).
 
-- **Four-part voice leading (the idea of KordsKontrol, a Lightpad program by another ROLI owner).**
+- **Four-part voice leading (the idea of KordsKontrol, a Lightpad program by another ROLI owner; the idea only).**
   Ours takes the nearest inversion by total distance: @src afterglow app/ag_mods.h#L153 "static void voice_lead(int t, int *v, int m)"
   That one adds what a harmony teacher marks. A fourth voice doubles the root, a perfect fifth, or a minor third. The bass
   sits 3 to 12 semitones under the rest, and neighbours above it at most 12 apart. Every spacing is then ranked: worst,
@@ -49,7 +49,7 @@ verified: 17 and 22 Dec 2026 (pointers by check_pointers.py; chord numbers by do
   not a bend: the engine starts the new note ON the old voice (ag_note_on_from: its oscillators, filter and level go on, a pitch offset
   of its own eases out), because the bend is the finger's and a finger that glides would fight it. A sampled sound cannot go on, so the
   old one fades under the new.
-- **A different ornament for each voice of a chord** (the idea of MPE For All, a Live device): bends, a scoop, vibrato, trills, grace slides, each voice its own. Not built. The top voice alone
+- **A different ornament for each voice of a chord** (the idea of MPE For All, a Live device; the idea only): bends, a scoop, vibrato, trills, grace slides, each voice its own. Not built. The top voice alone
   with a slow narrow vibrato while the others stand still is the cheap, musical half of it; SLIDE already gives each voice a pitch offset of its own.
 
 ## Musical defaults that tests can hold (proposed checks)

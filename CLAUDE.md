@@ -1,13 +1,16 @@
 # Working in this repo
 
-One sound engine, three products:
+One sound engine in three products, and beside it a synthesizer and preset engines with code of their own:
 
 - `app/` + `pad/`: **AFTERGLOW on the Mvave FM-1** (fm1-base), played with a ROLI Lightpad; its manual is `app/README.md`. The engine itself is
   `app/ag_engine.c` and `app/ag_play.c` (plain freestanding C, no libc), with the Lightpad driver in `app/ag_pad.c`
   and `app/ag_grid.c`.
 - `ipad/`: **ATELIER** (after ROLI Studio) and **AFTERGLOW for iPad** (after NOISE), the same C compiled to
   WebAssembly. Live test builds: evanlusky.com/atelier/ and /afterglow/ (site repo ewlusky/evanlusky.com, `public/`).
-- `apple/`: the **native iPhone and iPad apps** (Swift, an AUAudioUnit around the same engine): GlowCore (`apple/Core`,
+- `apple/Core/synth` + `apple/Synth`: **ATELIER Synth**, app and plug-in. `apple/Core/solo`, `trio`, `tropic`, `rack`, `band`: engines that
+  play a person's own Strobe2, Cypher2 and Equator2 presets, in no app yet. Their tests: `apple/Core/test/run.sh plain`,
+  `apple/Core/trio/test/run.sh`, `apple/Core/tropic/test/run.sh`.
+- `apple/`: the **native iPhone and iPad apps**, on a device Cacophony (in the code AFTERGLOW) and Atelier (Swift, an AUAudioUnit around the same engine): GlowCore (`apple/Core`,
   C, with the Lightpad and LUMI keyboard drivers in `glow_roli.c` and the reader of sound packs in `glow_zip.c`,
   `glow_audio.c` and `glow_packs.c`, a port of `ipad/core/zip.js`, `flac.js`, `packs.js` and `library.js` that must
   answer as they do; beyond the pages, `glow_preset.c` reads a pack's synth sounds, which have no samples, as voices
@@ -20,7 +23,7 @@ One sound engine, three products:
 `docs/` has what was learned and measured, `parked/` the pieces that wait for a test. What is not public (the laws of the
 preset engines, their judge, the labs) is in one folder on the owner's PC, `afterglow-private`; "The private folder" in
 `HANDOFF.md` says what is in it and which work needs it. A comment that says `noisier-handoff` and a path, or names a
-file of that old repo, means the same path in that folder.
+file of that old repo, means the same path in that folder (`lib/cards` and `lib/judge` are `docs/cards` and `docs/cards/judge` here).
 
 ## Build and test
 

@@ -19,13 +19,13 @@ Still open: the engine learns ONE bend range (RPN 0) for all instruments. One th
 
 ## Glide and slide in a straight line (PR 50)
 
-Bend and slide go to each new place over 20 ms (`FINGER_S`). Without it a glide moved in steps of up to 210 cents, now 8. It costs about
+Bend and slide go to each new place over 20 ms (`FINGER_S`). Without it a glide moved in steps of up to 229 cents, now 8. It costs about
 10 ms of delay on a moving finger. 20 ms is a choice for a player's ears; nobody has listened yet.
 
 ## The room (PR 51)
 
 The plain reverb is grainy at its start: 148 ms until it is as dense as noise, where a good recipe needs 8 ms. `GS_ROOM_DENSE` puts four
-steps of diffusion before it: 12 ms. It is a switch, off until somebody has heard both ("Smoother room" on the Song page). At 96 kHz the
+steps of diffusion before it: 12 ms. It is a switch, off until somebody has heard both ("Smoother room": on the iPhone's Song page, on the iPad in the panel of the key and the speed). At 96 kHz the
 room's lines do not fit `AG_ROOM_N` and the room is half as long.
 
 ## A note that gives way to another (PR 76)

@@ -10,7 +10,7 @@ B=[
 ("age not restarted","    v->age = 0;\n",""),
 ("strayed kept","    v->strayed = 0;\n",""),
 ("env2 not restarted","    v->stage = v->e2.stage = E_ATTACK;\n    v->strayed","    v->stage = E_ATTACK;\n    v->strayed"),
-("lift kept","v->key = h.key; v->lift = -1;","v->key = h.key;"),
+("lift kept","v->key_press = h.press; v->lift = -1;","v->key_press = h.press;"),
 ("glide from the key, not the bend","v->key + own_bend(s, v) + slides(v, s->clock);\n  }","v->key + slides(v, s->clock);\n  }"),
 ("went without the slide","s->went = v->key + own_bend(s, v) + v->slid;","s->went = v->key + own_bend(s, v);"),
 ("went without the bend","s->went = v->key + own_bend(s, v) + v->slid;","s->went = v->key + v->slid;"),

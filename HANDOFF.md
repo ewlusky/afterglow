@@ -29,19 +29,19 @@ differ, the code is right; where it and an older note differ, this page is newer
 Swift on a core in plain C. What each folder is, how the apps are built and what was checked: [apple/README.md](apple/README.md).
 Why things are as they are, and the traps: [docs/apps-notes.md](docs/apps-notes.md), [docs/stage.md](docs/stage.md), [docs/look.md](docs/look.md).
 
-| App | Device | App Store Connect name | Bundle id | State |
-|---|---|---|---|---|
-| Cacophony | iPhone | Cacophony: Noise Reborn | com.evanlusky.afterglow | TestFlight build 58.3 |
-| Atelier | iPad | Atelier: illoR | com.evanlusky.atelier | TestFlight build 58.3 |
-| ATELIER Synth | iPhone, iPad, Mac, plug-in (AUv3) | none yet | com.evanlusky.synth | built and tested |
+| App | Device | Bundle id | State |
+|---|---|---|---|
+| Cacophony | iPhone (runs on an iPad too) | com.evanlusky.afterglow | TestFlight build 58.3 |
+| Atelier | iPad | com.evanlusky.atelier | TestFlight build 58.3 |
+| ATELIER Synth | iPhone, iPad, Mac, plug-in (AUv3) | com.evanlusky.synth | built and tested, no entry in App Store Connect yet |
 
-In the code Cacophony has its old name, AFTERGLOW. Build 58.3 was made from commit 55f714d; later merges changed nothing that is in
+In the code Cacophony has its old name, AFTERGLOW (its scheme in Xcode is Afterglow, the synth's is SynthApp). Build 58.3 was made from commit 55f714d; later merges changed nothing that is in
 these two apps, so no newer build was sent.
 
 **What works,** shown by tests on GitHub's Macs, in simulators and with pretend instruments: the screens in the look the owner approved;
-all five dimensions of touch, 19 scales, seven touch layouts, Scala tunings; four tracks with twelve loops each that switch on the
-bar, and "Keep that", which makes a loop of what was just played; mixer, chords, arpeggiator, effects; packs as zips (NOISE packs, kits, SFZ, and Equator and
-Equator2 packs whose samples are open files); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound.
+all five dimensions of touch; 19 scales; seven touch layouts, on Atelier's screen; four tracks with twelve loops each that switch on the
+bar, and "Keep that", which makes a loop of what was just played; mixer, chords, arpeggiator, effects; packs as zips (NOISE packs, kits, SFZ, and Equator
+packs with open samples, made into zips by `tools/openpacks`; of Equator2 packs only the sounds that are nothing but samples, the rest wait for TROPIC); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound.
 The instruments' drivers have also run on real ones, by cable from a Windows PC.
 
 **What is not proven:** anything on a real iPhone or iPad (sound delay, load, Bluetooth, the real instruments on iOS); two real
@@ -50,12 +50,13 @@ Lightpads at once; how it sounds, since the glide, the "Smoother room" switch an
 
 **What a player would miss,** checked in the code:
 
-- **Cacophony:** recorded loops are not saved when the app closes; one song only; no export; no favourites or search; no snap to
-  the beat; no groove kits; a real Lightpad shows only the grid; no touch sensitivity settings; not yet a plug-in for other music
-  apps; no Ableton Link.
-- **Atelier:** the sounds of the preset engines; five controls named by each sound; filters and favourites for a large library;
-  pages on the Lightpad; one chord shape for each note of the scale; shaping each layer of the arpeggiator; chord and arpeggio lights on the
-  LUMI keys.
+- **Both:** recorded loops are not saved when the app closes; one song only; no export; no favourites or search; no snap to the beat;
+  no groove kits; a real Lightpad shows only the grid (a kit: the drums); no touch sensitivity settings; no way to load a Scala tuning
+  (`apple/Kit/GlowTouch.swift` can, no screen asks it); the sounds of the preset engines; not yet plug-ins for other music apps; no
+  Ableton Link.
+- **Cacophony:** the seven touch layouts.
+- **Atelier:** five controls named by each sound; pages on the Lightpad; one chord shape for each note of the scale; shaping each layer
+  of the arpeggiator; chord and arpeggio lights on the LUMI keys.
 
 ## ATELIER Synth
 
@@ -77,8 +78,10 @@ What was decided, what failed first: [docs/synth-notes.md](docs/synth-notes.md).
 
 ## The preset engines
 
-Each loads a preset file as it is and plays it as an MPE instrument. They were rebuilt from the makers' public manuals and from
-measurements, and each is held against the original by a judge that is not part of it, on the owner's PC.
+Each loads a preset file as it is and plays it as an MPE instrument. SOLO, TRIO and RACK are this project's own code; TROPIC is
+[Solstice](https://github.com/sabbour/solstice) (MIT, by Ahmed Sabbour) with this project's fixes. Each is held against the original by a judge that is
+not part of it, on the owner's PC. Where a law of an engine comes from is said beside it in the code (`LAW`) and written down in full in the
+private folder.
 
 | Engine | Plays | Code | Its test, on any machine | How far |
 |---|---|---|---|---|
@@ -87,11 +90,13 @@ measurements, and each is held against the original by a judge that is not part 
 | TROPIC | `.equatorpreset` | [apple/Core/tropic](apple/Core/tropic/README.md) | `sh apple/Core/tropic/test/run.sh` | about eight in ten on the few sounds that need no sample files; sampled sounds have only begun to be judged |
 | RACK | the 29 effects behind SOLO and TRIO | [apple/Core/rack](apple/Core/rack/README.md) | `sh apple/Core/test/run.sh plain` | done and tested |
 
-`apple/Core/band` has the arpeggiator and the step sequencer that SOLO and TRIO share.
+`apple/Core/band` has SOLO's arpeggiator (`band_arp.c`) and TRIO's step page (`band_seq.c`, whose list of step lengths SOLO uses too).
 
 **Next, with this repo alone:** put SOLO and TRIO into the apps. Build `solo`, `trio`, `band` and `rack` in `apple/project.yml`; let a
 track of GlowCore play a preset through them; list the presets a person has; measure the load on an iPad, which is not known. When an app
-builds an engine, take that engine's line out of the list `in_app` in `.github/workflows/testflight.yml`, or a change to it sends no build.
+builds an engine, take that engine's own entry (such as `':(exclude)apple/Core/trio'`, and those of `rack` and `band` with it) out of the list
+`in_app` in `.github/workflows/testflight.yml`, or a change to it sends no build. Not the whole line: `docs` and `parked` stand on the same one.
+Not settled yet: where a person puts preset files, and how the app finds them.
 
 **Changing how an engine sounds cannot be done with this repo alone.** Its laws, the judge, the recordings and the list of what is still
 off, with the next step for each engine, are in [the private folder](#the-private-folder) and on the owner's PC. Without them there
@@ -110,17 +115,21 @@ the owner to play it. What a release needs is ready in `parked/fm1-release`. The
 The apps read a person's own packs as zips from their Documents folder; nothing of anyone's ships with them.
 [apple/README.md](apple/README.md#a-persons-own-sounds) says what the reader takes.
 
-When a pack arrives as open audio (WAV with an SFZ for each set):
+When an Equator or Equator2 pack arrives with open samples (a folder with its `.manifest`, its presets, and each sample set as `.wav` files
+with an `.sfz` and the original key map, `.roliinstrument`):
 
 1. Keep the pack as it came, and work on a copy. It stays on its owner's machines and devices, never in a repo, a build or a CI run.
 2. `python3 tools/openpacks/openpacks.py FOLDER --check` reads every file, writes nothing, and names any set that is not sound.
-3. `python3 tools/openpacks/openpacks.py FOLDER OUT` makes the zips. [Its README](tools/openpacks/README.md) has the format, and what
-   to do about missing loop points.
+   **"0 packs, 0 sample sets" means that it tested nothing,** though it ends without an error: the pack's own files are missing.
+3. `python3 tools/openpacks/openpacks.py FOLDER OUT` makes the zips. [Its README](tools/openpacks/README.md) has the format, and how
+   `putloops.py` finds missing loop points (`--loops`).
 4. `sh apple/Core/test/real.sh OUT` has both readers read them, on the owner's own machine.
 5. The zips go to a device by cable (the Finder, or Apple Devices on Windows: Files, the app) or through the Files app.
 
-The longer list for the packs the owner waits for, with what to check first and which sounds each one completes, is in the private
-folder's `HANDOFF-PRIVATE.md`, "When the official packs arrive".
+Only WAV files with an SFZ, and none of a pack's own files: zip the folder as it is. The apps read loose SFZ instruments, and step 4 tests that
+zip too. Files that are locked are not opened by anything here.
+
+A longer list, with what to check first and which sounds each pack completes, is in the private folder's `HANDOFF-PRIVATE.md`.
 
 ## The private folder
 
@@ -147,7 +156,9 @@ The recordings the judge compares with are on the same PC and are not in the fol
 
 ## Building, testing, sending
 
-These run on any Linux or Mac and need no account and no pack:
+These run on any Linux or Mac and need no account and no pack. The ones under `apple/Core` need clang. On Ubuntu:
+`apt install clang lld libclang-rt-18-dev`. Without the last of these, put `TRIO_SAN=0` or `TROPIC_SAN=0` before the two engine tests: it leaves out
+their second run, which otherwise ends with a linker error after everything has passed. The apps' core and the synth take about eight minutes each.
 
 ```sh
 sh build.sh check                          # the sound engine of the apps and the FM-1 (C compiler, Node)
@@ -158,11 +169,16 @@ sh apple/Core/trio/test/run.sh             # TRIO
 sh apple/Core/tropic/test/run.sh           # TROPIC
 sh apple/Core/synth/test/run.sh            # ATELIER Synth
 python3 tools/openpacks/test.py            # the pack tool (numpy, ffmpeg, Node)
-sh docs/cards/judge/run.sh                 # what the notes in docs/cards claim, checked again
 ```
 
+`sh docs/cards/judge/run.sh` checks what the notes in `docs/cards` claim. It needs the network and `gh`, and ends with an error today: two checks fail and
+are known ([docs/cards/README.md](docs/cards/README.md)).
+
 The apps need a Mac with Xcode 27: ["Building it on a Mac"](apple/README.md#building-it-on-a-mac). Without a Mac, GitHub builds and tests
-them on every push (`.github/workflows/apple.yml`), and [docs/ci-and-builds.md](docs/ci-and-builds.md) says how far one gets on Linux.
+them (`.github/workflows/apple.yml`) on a push that changes something in the apps or the engine, and [docs/ci-and-builds.md](docs/ci-and-builds.md) says how far one gets on Linux.
+
+**Name your branch `claude/...`.** Only `main` and branches of that name get all the builds. On `ewl/...` the apps and the synth are tested but the
+FM-1 package is not built, and on a branch of any other name nothing runs unless you start it by hand under Actions.
 
 **How a build reaches a phone.** A pull request is merged to `main`; `apple.yml` tests it; if something inside an app changed,
 `testflight.yml` signs both apps and sends them to Apple. The titles of the pull requests become the notes the owner reads in
@@ -188,8 +204,10 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
 
 1. **Hear and touch both apps on real devices.** Everything else is worth more once this is known.
 2. **Put SOLO and TRIO into the apps** ([The preset engines](#the-preset-engines)).
-3. **Save recorded loops when the app closes,** and allow more than one song. It is the first thing a player loses. The engine can
-   already write a loop as bytes (`agp_keep_*` in `app/ag_play.h`); the apps do not call it yet.
+3. **Save recorded loops when the app closes,** and allow more than one song. It is the first thing a player loses. The engine can write
+   loops as bytes (`agp_keep_*` in `app/ag_play.h`; the FM-1 and the iPad page use it), **but only the one loop that plays on each track, and
+   loading them empties the other places.** So the format has to learn the twelve places first; then GlowCore has to offer it to the apps, and
+   `Song` in `apple/App/Song.swift` to keep it.
 4. **ATELIER Synth on TestFlight,** then the test in Logic before its first release.
 5. **The packs,** when they are here ([Sound packs](#sound-packs)), then TROPIC into the apps.
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
@@ -199,6 +217,17 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
 10. Small ones in the code: what `parked/` holds, and "Not known" at the end of [docs/synth-notes.md](docs/synth-notes.md).
 
 What is still off in the engines, and the measurements they need, are in the private folder's own list.
+
+**Known gaps in what is written here,** small, for whoever passes by:
+
+- `build.sh` (line 23) still calls the FM-1's package 0.3 unless `AFTERGLOW_FM1_VERSION` says otherwise, while the firmware is at 0.10.
+- The hardware trials need start scripts that are on the owner's PC: they refuse to run while ROLI's own app is open, and a `rolitap` you build
+  yourself does not check that. Close it first.
+- Comments in the code that name `noisier-handoff lib/cards` or `lib/judge` mean `docs/cards` and `docs/cards/judge` here. Names such as `rack-q8` or
+  `cypher2-q6` are questions of the engines' lab, answered in the private folder's papers or beside them on the owner's PC.
+- What SOLO and TRIO cost on an iPad's processor nobody has measured.
+- This page was tried on a fresh AI on 24 December 2026, once with this repo alone and once with the private folder beside it. What would mislead is put right.
+  A second check of the smaller facts in `docs/` and here was cut short: where a page and the code differ, believe the code.
 
 ## Waiting on the owner
 
@@ -225,6 +254,7 @@ What is still off in the engines, and the measurements they need, are in the pri
 1. Read this page, then the README of the part you will work on, then the page of [docs/](docs/README.md) that names it.
 2. Clone the repo and run the tests above for that part.
 3. See what may have changed since: open pull requests, the last runs under Actions, the date of the TestFlight build.
-4. Work on a branch, open a pull request with a title in plain words, merge when the checks are green.
+4. Work on a branch named `claude/...`, open a pull request with a title in plain words, and merge when `apple` (or `synth`) has run and is green.
+   Other branches still on GitHub are finished work: their pull requests are merged or closed.
 5. For the sound of an engine, start in [the private folder](#the-private-folder) instead.
 6. Bring this page up to date before you stop.
