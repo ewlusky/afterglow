@@ -58,9 +58,9 @@ private enum MacWindow {
     guard !FileManager.default.fileExists(atPath: known.path) else { return }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try? Data().write(to: known)
-    let now = scene.effectiveGeometry.systemFrame, screen = scene.screen.bounds
-    let w = max(now.width, min(1240, screen.width)), h = max(now.height, min(860, screen.height - 80))
-    let frame = CGRect(x: max(0, min(now.midX - w / 2, screen.width - w)), y: max(40, min(now.midY - h / 2, screen.height - h - 40)), width: w, height: h)
+    // (where it is now, isn't known yet as it opens)
+    let screen = scene.screen.bounds, w = min(1240, screen.width), h = min(860, screen.height - 80)
+    let frame = CGRect(x: (screen.width - w) / 2, y: (screen.height - h) / 2, width: w, height: h)
     scene.requestGeometryUpdate(UIWindowScene.GeometryPreferences.Mac(systemFrame: frame))
   }
 }
