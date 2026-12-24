@@ -87,14 +87,12 @@ def one(job):
     q = find_loop(x, h['rate'])
     return t, None if not q else [q[0], q[1], q[2], 'this one is ours, found in the sound'], None if not q else q[3]
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('packs'); ap.add_argument('out'); ap.add_argument('--noise', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4); ap.add_argument('--only')
-    ap.add_argument('--loose', action='append', default=[])
-    a = ap.parse_args(); sets = op.find_sets(a.packs, [x.split('=', 1) for x in a.loose]); op.test_sound(sets, 8); known = noise_loops(a.noise); out = {}; seen = set()
-    with concurrent.futures.ProcessPoolExecutor(a.jobs) as ex:
+def put(sets, known, jobs, only=None):
+    """{set id: {sample: its loop}} for the sets that need one. (a set's `was`: {sample: what NOISE calls it}, where that is another name)"""
+    out = {}; seen = set()
+    with concurrent.futures.ProcessPoolExecutor(jobs) as ex:
         for s in sets:
-            if s['bad'] or not s['id'] or s['id'] in seen or (a.only and a.only not in s['name']): continue
+            if s['bad'] or not s['id'] or s['id'] in seen or (only and only not in s['name']): continue
             seen.add(s['id']); d = os.path.dirname(s['sfz'])
             dry = [w for w in s['wavs'] if not any(z['sample'] == w and z.get('loop_start') for z in s['zones'])]
             if not dry or any(z.get('loop_mode') == 'one_shot' for z in s['zones']): continue
@@ -103,7 +101,7 @@ def main():
             k = known.get(s['id'], {})
             if not k and (not t or sum(v > LOUD for v in t) < max(1, SHARE * len(t))): continue
             if not k and max(s['wavs'][w]['frames'] / s['wavs'][w]['rate'] for w in dry) > 38 and len(dry) == 1: continue   # (one long recording: an effect, not a held note)
-            r = dict(zip(dry, ex.map(one, [(os.path.join(d, w), s['wavs'][w], k.get(w[:-4].lower())) for w in dry])))
+            r = dict(zip(dry, ex.map(one, [(os.path.join(d, w), s['wavs'][w], k.get(s.get('was', {}).get(w, w[:-4]).lower())) for w in dry])))
             got = {w: v[1] for w, v in r.items() if v[1]}
             if not got: continue
             e = [v[2] for v in r.values() if v[2] is not None]
@@ -111,6 +109,13 @@ def main():
                 print('%-22s %-28s left as it is: it rings out' % (s['pack'][:22], s['name'][:28]), flush=True); continue
             out[s['id']] = got
             print('%-22s %-28s %3d of %3d files looped, %3d from NOISE%s' % (s['pack'][:22], s['name'][:28], len(got), len(dry), sum('NOISE' in v[3] for v in got.values()), ('; found: ends unlike by %.4f (middle), %.3f (worst)' % (np.median(e), max(e))) if e else ''), flush=True)
+    return out
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('packs'); ap.add_argument('out'); ap.add_argument('--noise', action='append', default=[]); ap.add_argument('--jobs', type=int, default=4); ap.add_argument('--only')
+    ap.add_argument('--loose', action='append', default=[])
+    a = ap.parse_args(); sets = op.find_sets(a.packs, [x.split('=', 1) for x in a.loose]); op.test_sound(sets, 8); out = put(sets, noise_loops(a.noise), a.jobs, a.only)
     json.dump(out, open(a.out, 'w', encoding='utf-8'), indent=0, sort_keys=True)
     print('%d sets, %d files' % (len(out), sum(len(v) for v in out.values())))
 

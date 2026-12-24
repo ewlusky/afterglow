@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
 Every sound here is made up: sines with a few overtones, and one set of random bytes behind a WAV's header, as scrambled
 data comes."""
-import hashlib, json, os, struct, subprocess, sys, tempfile, zipfile
+import hashlib, json, os, pathlib, re, struct, subprocess, sys, tempfile, zipfile
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import openpacks as op
@@ -89,6 +89,41 @@ def library(t, root, out, run):
     ok(tabs.get(TABLES['Locked']) == 'The Library/Equator2/Wavetables/Two In One_2.flac' and md5 == hashlib.md5(wav(cycles(3), 44100)[44:]).digest(), 'and so is the wavetable, found through its one long list')
     ok([x.split('"')[0] for x in man.split(' name="')[2:]] == ['Glass', 'Only For Keys', 'Glass 2'], 'its presets: the 5D ones, and those for plain keys that have no 5D twin here or in a pack; no templates')
 
+def own_library(t, run):
+    """a library of one's own (library.py): three packs that share a sound, single recordings, wavetables, kits, modules"""
+    lib, lists, out = (os.path.join(t, x) for x in ('library', 'lists', 'libzips')); src = os.path.join(t, 'originals'); T = {k: [] for k in ('set_ids', 'wavetable_ids', 'preset_map', 'sample_map')}
+    def sound(p, name, i, x, more='loop_mode=no_loop', bad=None):
+        f = os.path.join(lib, p); put(os.path.join(f, name + '.sfz'), '<region> sample=samples/%s/s001.wav\nlokey=0 hikey=127 pitch_keycenter=60 %s\n' % (name, more)); put(os.path.join(f, 'samples', name, 's001.wav'), wav(x, 44100, bad))
+        if i: T['set_ids'].append((i, p[:5], name + '.sfz'))
+        T['sample_map'].append((p[:5], name, 'samples/%s/s001.wav' % name, 'C:\\of\\old\\Ahh C3.wav'))
+        return dict(id='s', name=name, sfz=name + '.sfz')
+    def preset(p, n, name, text, two=True):
+        f = os.path.join(src, p, name + ('.equatorpreset.json' if n == 1 else '.json')); put(re.sub(r'(\.equatorpreset)?\.json$', '.equatorpreset', f), text); T['preset_map'].append((p[:5], 'p%d' % n, name, 'synth2' if two else 'synth1', f)); return dict(id='p%d' % n, name=name, file='presets/p%d.json' % n)
+    def tab(p, n, name, ids, x):
+        put(os.path.join(lib, p, 'wavetables', 'wt%d.wav' % n), wav(x, 44100)); T['wavetable_ids'] += [(i, p[:5], 'wavetables/wt%d.wav' % n) for i in ids]; return dict(id='w%d' % n, name=name, file='wavetables/wt%d.wav' % n)
+    hall, low = tone(9000, 90, 4), tone(9000, 300, 6); A, B, C = 'MP-01 Air', 'MP-02 Bells: More', 'MP-03 Rest'; B = B.replace(':', '')
+    put(os.path.join(lib, A, 'pack.json'), json.dumps(dict(id='MP-01', name='Air', sounds=[sound(A, 'Hall', ID['Hall'], hall), sound(A, 'Choir', ID['Choir'], tone(40000, 200))], wavetables=[tab(A, 1, 'Open', [TABLES['Open'], TABLES['Loud']], cycles(3))],
+        presets=[preset(A, 1, 'Both', v2((1, 'Hall'), (1, 'Low'))), preset(A, 2, 'Wave (Standard)', v2((0, None), (0, None), waves=table(TABLES['Loud'], TABLES['Odd'])))])))
+    put(os.path.join(lib, B, 'pack.json'), json.dumps(dict(id='MP-02', name='Bells: More', sounds=[sound(B, 'Hall', ID['Hall'], hall), sound(B, 'Low', ID['Low'], low), sound(B, 'Old', ID['Old'], low), sound(B, 'Static', ID['Static'], low, bad=np.random.default_rng(2).integers(0, 256, 18000, dtype='u1').tobytes())],
+        wavetables=[tab(B, 1, 'Same', [], cycles(3)), tab(B, 2, 'Odd', [TABLES['Odd']], cycles(4))],
+        presets=[preset(B, 1, 'One Of Before', v1('Hall', 'a1' * 16), False), preset(B, 2, 'Lost', v2((1, 'Nobody'))), preset(B, 3, 'By Name', v2((1, 'Old')).replace(dash(ID['Old']), dash('9' * 32)).replace('Old as it was called', 'old')), preset(B, 4, 'Broken', v2((1, 'Static')))])))
+    put(os.path.join(lib, C, 'pack.json'), json.dumps(dict(id='MP-03', name='Rest', sounds=[sound(C, 'Hall', ID['Hall'], hall * .5)], extras=[dict(id='x1', name='Thud', file='samples/x1.wav')], modules=[dict(id='m1', name='Room', kind='effect', file='modules/m1.json')], kits=[dict(id='k1', name='Kit', folder='samples/Kit')])))
+    put(os.path.join(lib, C, 'samples', 'x1.wav'), wav(low, 44100)); put(os.path.join(lib, C, 'modules', 'm1.json'), '{}'); put(os.path.join(lib, C, 'samples', 'Kit', 'p01.wav'), wav(low, 44100)); put(os.path.join(lib, C, 'renders.json'), json.dumps({'Kit': dict(folder='samples/Kit', pads=[dict(pad=1, part='Kick', file='p01.wav')])}))
+    for n, h in (('set_ids', 'id,pack_id,sfz'), ('wavetable_ids', 'id,pack_id,file'), ('preset_map', 'pack_id,preset_id,new_name,engine,source_file'), ('sample_map', 'pack_id,sound,new_sample,source_sample')): put(os.path.join(lists, n + '.csv'), b'\xef\xbb\xbf' + '\r\n'.join([h] + [','.join(r) for r in T[n]]).encode())
+    r = run(os.path.join(HERE, 'library.py'), lib, lists, '--check')
+    ok(r.returncode == 0 and '3 packs; 6 presets, 4 with all they play; 8 sounds, 6 to pack; 3 wavetables, 2 to pack' in r.stdout and all(x in r.stdout for x in ('sound Static: scrambled', 'preset Lost: nobody', 'preset Broken: nobody')) and not os.path.exists(out), "a library of one's own, looked at: " + r.stdout.split('\n')[0] + r.stderr[-400:])
+    r = run(os.path.join(HERE, 'library.py'), lib, lists, out, '--noise', os.path.join(t, 'noise'), '--jobs', '2'); zips = [os.path.join(out, x + '.zip') for x in (A, B, C)]
+    ok(r.returncode == 0 and all(map(os.path.exists, zips)), 'a zip a pack ' + r.stderr[-400:])
+    if r.returncode: return
+    f = [zipfile.ZipFile(z) for z in zips]; lines = lambda k, n: dict(x.split(' ', 1) for x in f[k].read(n).decode().strip().split('\n')) if n in f[k].namelist() else {}
+    ok(lines(0, 'glowsets.txt') == {ID['Choir']: 'Sounds/Choir/Choir.sfz'} and lines(0, 'glowneeds.txt') == {ID['Hall']: B, ID['Low']: B, TABLES['Odd']: B} and lines(0, 'glowtables.txt') == {TABLES['Open']: 'Wavetables/Open.flac', TABLES['Loud']: 'Wavetables/Open.flac'}, 'what a pack plays of another is named with its zip; one wave of two ids lies there once')
+    ok(lines(1, 'glowsets.txt') == {ID['Low']: 'Sounds/Low/Low.sfz', ID['Old']: 'Sounds/Old/Old.sfz', '9' * 32: 'Sounds/Old/Old.sfz', ID['Hall']: 'Sounds/Hall/Hall.sfz'} and not lines(1, 'glowneeds.txt') and lines(1, 'glowtables.txt') == {TABLES['Odd']: 'Wavetables/Odd.flac'}, 'an Equator preset has its set beside it, and an id nobody has is found by its name')
+    ok('Sounds/Hall/Hall.sfz' in f[2].namelist() and not lines(2, 'glowsets.txt') and 'Modules/m1.json' in f[2].namelist() and f[1].read('Bells_ More/Equator2/Presets/p2.equatorpreset').decode() == v2((1, 'Nobody')), 'another sound under the same id is there by its name; presets are the originals')
+    ok('loop_start=4000 loop_end=35999' in f[0].read('Sounds/Choir/Choir.sfz').decode(), "a lost loop is taken from NOISE by the sample's old name")
+    [x.close() for x in f]
+    n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', pathlib.Path(HERE).parents[1].as_uri()), *zips], capture_output=True, text=True); P = [[(p['name'], [s['name'] for s in p['sounds']]) for p in z['packs']] for z in json.loads(n.stdout).values()] if not n.returncode else n.stderr[-400:]
+    ok(not n.returncode and P[1][0] == ('Bells: More', ['One Of Before', 'By Name']) and sorted(P[1][1][1]) == ['Hall', 'Low', 'Old'] and sorted(s for p in P[2] for s in p[1]) == ['Hall', 'Kit', 'Thud'], "the apps' reader finds the presets, every sound by itself, and the kit: %s" % (P,))
+
 def main():
     with tempfile.TemporaryDirectory() as t:
         root, out, noise = os.path.join(t, 'packs'), os.path.join(t, 'out'), os.path.join(t, 'noise')
@@ -147,7 +182,7 @@ def main():
         r = run(os.path.join(HERE, 'openpacks.py'), root, out, '--loops', loops, '--loose', 'Loose Ones=Loose', '--jobs', '2')
         zips = sorted(f for f in os.listdir(out) if f.endswith('.zip')) if r.returncode == 0 else []
         ok(zips == ['Equator2 packs.zip', 'Gamma & Co.zip', 'Loose.zip'] and not any(f.endswith('.part') for f in os.listdir(out)), 'a zip for all the Equator2 packs, and one for each other: ' + ', '.join(zips) + r.stderr[-300:])
-        n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', 'file://' + os.path.dirname(os.path.dirname(HERE))), *[os.path.join(out, z) for z in zips]], capture_output=True, text=True)
+        n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', pathlib.Path(HERE).parents[1].as_uri()), *[os.path.join(out, z) for z in zips]], capture_output=True, text=True)
         ok(n.returncode == 0, "the pages' reader reads them " + n.stderr[-400:])
         if n.returncode or len(zips) != 3: return
         two, gamma, loose = json.loads(n.stdout).values()
@@ -183,7 +218,7 @@ def main():
         r = run(os.path.join(HERE, 'openpacks.py'), root, out, '--loops', loops, '--only', 'Equator2 packs')
         with zipfile.ZipFile(os.path.join(out, zips[0])) as f: new = f.read('Alpha/Equator2/Wavetables/Loud Table.flac')
         ok(was == os.stat(tab).st_mtime_ns and new[26:42] == hashlib.md5(wav(cycles(4, .5), R)[44:]).digest(), 'made again: a wavetable that changed is made anew, the other not')
-        library(t, root, out, run)
+        library(t, root, out, run); own_library(t, run)
         ok(r.returncode == 0 and before == {f: os.stat(os.path.join(out, '_work', ID['Hall'], f)).st_mtime_ns for f in before}, 'made again: a set that has not changed is not made twice')
 
 main()

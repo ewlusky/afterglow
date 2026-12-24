@@ -56,6 +56,7 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
 |---|---|
 | `glowsets.txt` | a line a set: the id (32 hex digits), a space, where its `.sfz` lies in the zip |
 | `glowtables.txt` | the same for the wavetables its presets play, where they are open: the id, a space, the file |
+| `glowneeds.txt` | (a library's zips) what its presets play that lies in another zip: the id, a space, that zip's name |
 | `<Pack>/<Pack>.manifest` | the pack's name, its picture, its 5D presets |
 | `<Pack>/Equator[2]/Presets/` | the presets as they are, with their colours and touch demos where the pack has them |
 | `<Pack>/Equator[2]/Samples/<Set>/` | the set's `.sfz` and its samples |
@@ -64,6 +65,27 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
 Samples and wavetables are FLAC: the same sound to the last bit (each is checked against the MD5 it carries) at about a third of the
 size. Every file has blocks of one size and a seek point for each, so that a player may start anywhere in a sample, or
 read only its beginning until a key is played.
+
+## A library
+
+Packs that a person has put in order themselves (a folder a pack, each with its `pack.json`) are made into zips by
+`library.py`:
+
+```sh
+python3 tools/openpacks/library.py LIBRARY LISTS --check      # what is there and what is missing: writes nothing
+python3 tools/openpacks/library.py LIBRARY LISTS OUT          # a zip a pack, into OUT
+```
+
+`LISTS` is a folder of tables that say what the library's folders do not: which id each sound and wavetable has, and
+which original each preset was read from (the head of `library.py` names the columns). The original goes into the zip,
+for that is what the engines read. A sound without a preset is there too, to be played by itself; drum kits and single
+recordings as well.
+
+Packs of a library share sounds, and a copy in each zip would nearly triple it. So a sound that several packs hold lies
+in one zip, and the others say where: `glowneeds.txt`, a line for each set or wavetable that a preset of this zip plays
+and another zip has, the id, a space, that zip's name without its ending. Equator (1) presets are the exception: their
+zip has all they play. Whoever reads the zips has to look an id up in every zip that is open. **The apps do not do that
+yet**: until they do, a preset that needs another zip is one they cannot play.
 
 ## Who reads it
 
