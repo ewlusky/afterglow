@@ -40,9 +40,14 @@ static inline double tr_clamp(double x, double a, double b) { return x < a ? a :
 enum { TR_ENV_IDLE, TR_ENV_ATTACK, TR_ENV_DECAY, TR_ENV_RELEASE = 4 };
 typedef struct {
   int stage, loop, ls;          /* ls: where a looped one is in its round: 0 rising, 1 at the top, 2 falling */
-  double w, w0, wrel, rrel, xr, wr, xnow, time, lt, ft, y[EM_COUNT], yrel[EM_COUNT];
-  /* rrel: the R the release goes by; xr, wr: its x and straight way where it was last planned; xnow: its x */
+  double w, w0, wrel, rrel, xr, wr, xnow, time, lt, ft, xd, y[EM_COUNT], yrel[EM_COUNT];
+  /* rrel: the R the release goes by; xr, wr: its x and straight way where it was last planned; xnow: its x; xd: the
+     decay's x */
+  float pa, pd, ps, pr;         /* A, D, S and R as the block before had them (LAW env plan) */
 } tr_env;
+#ifndef LAW_ENV_PLAN            /* 1: a release is planned again whenever A, D, S or R moves (cypher2-q12 statements 1, 2) */
+#define LAW_ENV_PLAN 1
+#endif
 #define LAW_ENV_END 1e-5        /* a release below this (-100 dB) is over */
 #define LAW_ENV_LOOP_JUMP 0.03  /* a looped envelope with an attack shorter than this starts again at the top */
 static inline double tr_pos(double u) { return u > 0 ? u : 0; }
@@ -105,22 +110,30 @@ static inline void tr_env_loop(tr_env *e, double dt, double A, double D, double 
   { double x = e->time / (D * fmax(1 - S, 0.01));
     for (int m = 0; m < EM_COUNT; m++) e->y[m] = fade * (S + (1 - S) * tr_env_fall(m, x)); }
 }
+static inline void tr_env_step(tr_env *e, double dt, double A, double D, double S, double R);
 static inline void tr_env_run(tr_env *e, double dt, double A, double D, double S, double R) {
   S = tr_clamp(S, 0, 1);
   if (A < 1e-5) A = 1e-5;
   if (D < 1e-5) D = 1e-5;
   if (R < 1e-5) R = 1e-5;
+  tr_env_step(e, dt, A, D, S, R);
+  e->pa = (float)A; e->pd = (float)D; e->ps = (float)S; e->pr = (float)R;
+}
+static inline void tr_env_step(tr_env *e, double dt, double A, double D, double S, double R) {
   if (e->stage == TR_ENV_IDLE) { tr_env_still(e); return; }
   if (e->loop) { tr_env_loop(e, dt, A, D, S, R); return; }
   switch (e->stage) {
   case TR_ENV_ATTACK:
     e->w += dt / A;
-    if (e->w >= 1) { e->stage = TR_ENV_DECAY; e->w = 1; e->time = 0; for (int m = 0; m < EM_COUNT; m++) e->y[m] = 1; }
+    if (e->w >= 1) { e->stage = TR_ENV_DECAY; e->w = 1; e->time = 0; e->xd = 0; for (int m = 0; m < EM_COUNT; m++) e->y[m] = 1; }
     else for (int m = 0; m < EM_COUNT; m++) e->y[m] = tr_env_rise(m, e->w, e->w0);
     break;
   case TR_ENV_DECAY: {
     double x;
-    e->time += dt; e->w = fmax(S, 1 - e->time / D); x = e->time / (D * fmax(1 - S, 0.01));
+    /* LAW env plan (cypher2-q12 statement 1): the decay's x goes at the speed 1 / (D (1 - S)) of the block, so a
+       moving S changes how fast it goes, not where it has got to (with S at rest the same as time / (D (1 - S))) */
+    e->time += dt; e->w = fmax(S, 1 - e->time / D);
+    if (LAW_ENV_PLAN) { e->xd += dt / (D * fmax(1 - S, 0.01)); x = e->xd; } else x = e->time / (D * fmax(1 - S, 0.01));
     for (int m = 0; m < EM_COUNT; m++) e->y[m] = S + (1 - S) * tr_env_fall(m, x);
     break;
   }
@@ -131,11 +144,17 @@ static inline void tr_env_run(tr_env *e, double dt, double A, double D, double S
        release's start. When R changes after that, the rest of the release is planned again from where it stands: x
        goes on from its value then, at the speed 1 / (new R times the straight way left then), and the straight way
        falls from there by time / R. Neither holding R (the change not heard) nor reading it live in x = time / (R w)
-       (the level jumps back) nor adding up time / (R w) with the first w (twice too slow) gives the original */
+       (the level jumps back) nor adding up time / (R w) with the first w (twice too slow) gives the original.
+       LAW env plan (cypher2-q12 statements 1 and 2, the early ends of the judge's Dimension Art sounds): it is planned
+       again so whenever A, D, S (held to 0..1) or R is not, in single precision, what it was a block before. So an S
+       that moves in every block (an LFO or a ramp on it) plans the release again in every block, always from the
+       straight way left, and the release is over at 0.86 R w0 where with S at rest it is over at 2 R w0 */
     double x, most = 0;
-    if (e->rrel < -1.5) e->rrel = R;
+    int ads = LAW_ENV_PLAN && ((float)A != e->pa || (float)D != e->pd || (float)S != e->ps),
+        moved = LAW_ENV_PLAN ? ads || (float)R != e->pr : R != e->rrel;
+    if (e->rrel < -1.5) { e->rrel = R; if (ads) { e->xr = e->xnow; e->wr = e->w; e->time = 0; } }  /* R from the start */
     else if (e->rrel < 0) { e->rrel = -2; e->xr = 0; e->wr = e->wrel; }
-    else if (R != e->rrel) { e->xr = e->xnow; e->wr = e->w; e->time = 0; e->rrel = R; }
+    else if (moved) { e->xr = e->xnow; e->wr = e->w; e->time = 0; e->rrel = R; }
     e->time += dt; e->w = tr_pos(e->wr - e->time / R); x = e->xr + e->time / (R * fmax(e->wr, 0.01)); e->xnow = x;
     for (int m = 0; m < EM_COUNT; m++) { e->y[m] = e->yrel[m] * tr_env_fall(m, x); most = fmax(most, e->y[m]); }
     if (most <= LAW_ENV_END) tr_env_still(e);

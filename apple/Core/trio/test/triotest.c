@@ -210,6 +210,20 @@ int main(void) {
     x = play("AmpMode=Exp;AmpR=1 s", 72, 0.1, 0.5, 2.0, 0); top = part(x, C5, 0.45, 20);
     d = 20 * log10(part(x, C5, 0.5 + 0.5, 8) / top);
     check(fabs(d + 16.16) < 0.3, "Exp release is 16.2 dB down half way", "LAW env Exp", d);
+    /* LAW env plan (cypher2-q12 statements 1, 2): with S at rest a release of R from w0 is over at 2 R w0; when S moves
+       in every block, even by a hair, it is planned again each block from the straight way left, and is over at about
+       0.86 R w0 (the original's Dimension Art basses with a ramp or an LFO on S: 14 to 15 ms where at rest 28 to 30) */
+    { double end[2];
+      for (int mv = 0; mv < 2; mv++) {
+        int b = (int)(1.0 * RATE), last = b; double pk = 0;
+        x = play(mv ? "AmpMode=Natural;AmpS=70 %;AmpD=50 ms;AmpR=25 ms;AmpSMod1=71 %;ModSource0=Lfo1"
+                    : "AmpMode=Natural;AmpS=70 %;AmpD=50 ms;AmpR=25 ms", 72, 0.1, 1.0, 1.2, 0);
+        for (int i = b - RATE / 20; i < b; i++) pk = fmax(pk, fabs(x[i]));
+        for (int i = b; i < (int)(1.2 * RATE); i++) if (fabs(x[i]) > pk * 0.00316) last = i;
+        end[mv] = 1000.0 * (last - b) / RATE;
+      }
+      check(fabs(end[0] - 34.6) < 1 && fabs(end[1] - 15.8) < 1, "a release with S moving is over at 0.86 R w0, at rest at 2 R w0",
+            "LAW env plan", end[1]); }
     /* the code reader's numbers (trio-lab `questions/cypher2-q7-answer.md`): the curves, and the blocks of the take
        `env Natural sustain 10` (A 2.5 ms, D 100 ms, S 10 %), whose first seven after the key are cut as below */
     { static const double Q[4] = { 0.05, 0.25, 0.5, 0.75 }, X[5] = { 0.05, 0.25, 0.5, 1, 1.5 };
@@ -360,8 +374,8 @@ int main(void) {
     memcpy(dry, play(sine, 24, 0.1, 1.5, 1.6, 0), sizeof dry);
     x = play("Osc1Wave=0 %;Osc1Sin=on;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=50 %;Filt1Scale=+36 st", 24, 0.1, 1.5, 1.6, 0);
     d = db(part(x, LAW_C4_HZ / 8, 0.8, 20), part(dry, LAW_C4_HZ / 8, 0.8, 20));
-    /* 6 dB down, and 0.22 dB more from Jpt's 7.5 Hz low cut at 32.7 Hz */
-    check(fabs(d + 6.22) < 0.2, "Jpt L4 at Res 50 % holds its pass band down 6 dB", "LAW ladder gain", d);
+    /* 1.5 over a loop of feedback 2.015 (6.07 dB down), and 0.08 dB more from Jpt's three 2.5 Hz cuts at 32.7 Hz */
+    check(fabs(d + 6.15) < 0.1, "Jpt L4 at Res 50 % holds its pass band down 6 dB", "LAW jpt ladder", d);
     /* rings on its own past 100 %: a faint sine at key 60, the filter at 2093 Hz; the ring stands far over what the
      * same filter at 90 % gives there (Jpt pulls it 5 cents low at 110 %); Svf does not ring at 100 %, it does at 110 */
     { double ring = 2093.0045 * pow(2, -5.0 / 1200), r110, r90;
@@ -370,18 +384,33 @@ int main(void) {
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=90 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
       r90 = part(x, ring, 1.0, 400); d = db(r110, r90);
       check(d > 40, "Jpt L4 at Res 110 % rings on its own", "LAW ladder ring", d);
-      /* low down, Jpt's ring sits under its corner by the frame's own tuning and the pull past 4 (the original's lab
-       * takes: 21.3 cents under 131 Hz at 120 %; a zero-delay ladder rings on the mark) */
+      /* low down, Jpt's ring sits under its corner by the frame's delay and its rough power of two (the original's lab
+       * takes: 21.3 cents under 131 Hz at 120 %; a zero-delay ladder rings on the mark); at 130 % the original's rings
+       * stand at 64.518, 517.615 and 4170.627 Hz for corners of 1/4, 2 and 16 hm */
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=120 %;Filt1Scale=-12 st", 60, 0.1, 1.5, 1.6, 0);
       d = 1200 * log2(freq(x, 1.0, 0.4) / (LAW_C4_HZ / 2));
-      check(fabs(d + 21.3) < 1.5, "Jpt L4 at Res 120 % rings 21 cents under a corner of 131 Hz", "LAW jpt frame, pull", d);
+      check(fabs(d + 21.3) < 1.5, "Jpt L4 at Res 120 % rings 21 cents under a corner of 131 Hz", "LAW jpt ladder", d);
+      { static const char *sc[3] = { "-24 st", "+12 st", "+48 st" }; static const double hz[3] = { 64.518, 517.615, 4170.627 };
+        double worst = 0; char c[160];
+        for (int i = 0; i < 3; i++) {
+          snprintf(c, sizeof c, "Osc1Wave=0 %%;Osc1Sin=on;Osc1Level=1 %%;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=130 %%;Filt1Scale=%s", sc[i]);
+          x = play(c, 60, 0.1, 1.5, 1.6, 0); d = 1200 * log2(freq(x, 1.0, 0.4) / hz[i]);
+          if (fabs(d) > fabs(worst)) worst = d;
+        }
+        check(fabs(worst) < 0.1, "Jpt L4 at Res 130 % rings where the original does from 65 Hz to 4.2 kHz", "LAW jpt ladder", worst); }
+      /* LAW jpt seed: with nothing going in and no analogue noise, Res 130 % still starts a ring of its own from the
+       * voice noise's least share; silent for its first 20 ms, full by 1 s, at the original's pitch */
+      x = play("Osc1Level=0 %;AnalogNoise=0 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=130 %;Filt1Scale=+12 st", 60, 0.1, 1.5, 1.6, 0);
+      { double early = 0; for (int i = (int)(0.1 * RATE); i < (int)(0.12 * RATE); i++) if (fabs(x[i]) > early) early = fabs(x[i]);
+        r110 = part(x, freq(x, 1.2, 0.2), 1.2, 200); d = 1200 * log2(freq(x, 1.2, 0.2) / 517.615);
+        check(early < 1e-9 && r110 > 0.05 && fabs(d) < 1, "with nothing in, Jpt at Res 130 % starts its ring from the noise floor", "LAW jpt seed", r110); }
       /* with no oscillator, the analogue noise alone starts the ring (`jptlow2`'s noise takes), where at 90 % it only
        * hisses through */
       x = play("Osc1Level=0 %;AnalogNoise=12 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=106 %;Filt1Scale=+12 st", 60, 0.1, 1.5, 1.6, 0);
       r110 = part(x, freq(x, 1.0, 0.2), 1.0, 200);
       x = play("Osc1Level=0 %;AnalogNoise=12 %;Filt1Pwr=on;Filt1Mode=L4:Jpt;Filt1Res=90 %;Filt1Scale=+12 st", 60, 0.1, 1.5, 1.6, 0);
       r90 = part(x, LAW_C4_HZ * 2, 1.0, 200); d = db(r110, r90);
-      check(d > 30 && r110 > 0.05, "the analogue noise alone starts Jpt's ring at Res 106 %", "LAW jpt noise", d);
+      check(d > 30 && r110 > 0.05, "the analogue noise alone starts Jpt's ring at Res 106 %", "LAW jpt ladder", d);
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=110 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
       r110 = part(x, 2093.0045, 1.0, 400);
       x = play("Osc1Wave=0 %;Osc1Sin=on;Osc1Level=1 %;Filt1Pwr=on;Filt1Mode=L2:Svf;Filt1Res=100 %;Filt1Scale=+36 st", 60, 0.1, 1.5, 1.6, 0);
