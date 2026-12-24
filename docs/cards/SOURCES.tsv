@@ -1,0 +1,54 @@
+# id	upstream	full sha read	reuse in MIT afterglow (read from licence files and headers, December 2026)	notes
+AnalogTapeModel	jatinchowdhury18/AnalogTapeModel	604372e4ffd9690c3e283362e4598cb43edbb475	ideas only (GPL-3.0)	tape hysteresis
+ardour	Ardour/ardour	3c50908c49a9804b27dc4453ccd5aee9251b5af2	ideas only (GPL-2.0)	DAW transport, MIDI
+AudioKitSynthOne	AudioKit/AudioKitSynthOne	6466a3715c96b7ecf1dd255a218cbd571408a314	yes, MIT, credit	iPad synth: AUv3 kernel, UI, arp, tapers
+BespokeSynth	BespokeSynth/BespokeSynth	4c1722c25a20bf210701a295f41c101218718ee6	ideas only (GPL-3.0)	modular, Link
+BYOD	Chowdhury-DSP/BYOD	1cf22b6ac802b9dc33cfc9f8dd6af5b3c3e40bc9	ideas only (GPL-3.0)	distortion builder
+Cardinal	DISTRHO/Cardinal	0a530b73273afc914ec71a78e9165cd28c53b599	ideas only (GPL-3.0+; module repos vary)	VCV Rack
+chowdsp_utils	Chowdhury-DSP/chowdsp_utils	e97b826ef3de0b0fd92b15cb2e286076f678d8b9	per module: BSD = common/*, dsp/buffers, dsp/math, dsp/simd, music/rhythm, plugin/{parameters,presets,presets_v2,plugin_state,version,clap_extensions,fuzzy_search}; GPL-3.0 = dsp/{filters,reverb,waveshapers,eq,compressor,modal_dsp,sources,dsp_utils,dsp_data_structures}, gui/*, plugin/{plugin_base,plugin_utils}	verified from each module header's "license:" line
+chowdsp_wdf	Chowdhury-DSP/chowdsp_wdf	3c9265b73f441f79f66cd7f9e3625f56c0e99881	yes, BSD	wave digital filters
+ChowKick	Chowdhury-DSP/ChowKick	4a11869c961f1580b6cf5e8be2eb3aebdb42b1d2	own code BSD	kick synth
+ChowMatrix	Chowdhury-DSP/ChowMatrix	40d8e0ef1f752a6843099ff3dfc3d99132b332eb	own code BSD	delay tree
+ChowMultiTool	Chowdhury-DSP/ChowMultiTool	fed56c01a14503d6416e6cd1036e6455f646fd8a	ideas only (GPL-3.0)	
+eurorack	pichenettes/eurorack	f4cfa7697095a28d292bff758beb51deb49b5a86	STM32 projects MIT (plaits, rings, clouds, elements, marbles, stages, tides2, warps, braids, ...); AVR projects GPL-3.0 (grids, ...): check the file header	README.md#L36-38; THE best MIT DSP source we have
+stmlib	pichenettes/stmlib	e3bd7c9cc00e4364166f9905c0509b6ffd0535ec	yes, MIT	eurorack's submodule at that pin
+faust	grame-cncm/faust	bbf112ac0969f133802934785e5a712d369ef887	compiler LGPL; each faustlibraries file has its own licence (many MIT/STK-4.3)	
+HISE	christophhart/HISE	120c3278784fb7a41912afd88dd9ce575d901597	ideas only (GPL-3.0)	sampler streaming, scripting
+iPlug2	iPlug2/iPlug2	2171bc715ada5b2f64ee2d35dd7b18d40caae1f5	yes, zlib-style	AUv3 wrapper (see ios-auv3 card for its RT faults)
+JUCE	juce-framework/JUCE	70ab2dbca5af5768dea1c1c2de71cff9f74e7c85	ideas only (AGPL-3.0 / commercial); plan: no JUCE	
+KlonCentaur	jatinchowdhury18/KlonCentaur	f3bb633a593b6fbb22a44c1ef9d1dbedbfe92d5b	own code BSD	
+surge	surge-synthesizer/surge	d7af439a12e3d15cec5948b5a4cea9698630f32f	ideas only (GPL-3.0)	
+sst-basic-blocks	surge-synthesizer/sst-basic-blocks	3680738364876bf5bbd2bfd70b873562eb660916	GPL-3.0 EXCEPT 3 MIT headers: dsp/LanczosResampler.h, dsp/HilbertTransform.h, dsp/EllipticBlepOscillators.h	surge submodule pin; README.md#L6-17
+sst-filters	surge-synthesizer/sst-filters	36cd4d23bc6ce5267477f25f6224f10361d7b654	ideas only (GPL-3.0)	surge submodule pin
+sst-effects	surge-synthesizer/sst-effects	987b39dcb2e2e61e6225c3bc390fd00da824d226	ideas only (GPL-3.0)	surge submodule pin
+visage	VitalAudio/visage	c4b9f297693f1241c12312f4d3121c1c4b4017c5	yes, MIT	GPU UI lib; newer: visage-1222
+vital	mtytel/vital	636ca0ef517a4db087a6a08a6a8a5e704e21f836	ideas only (GPL-3.0; README rules out App Store)	read 23 Dec 2026: how a modulation is dragged onto a knob, its meters and table, how a route is kept (mod-routing.md); the other editors not; 23 Dec 2026 also voice_handler.cpp whole and where envelope.cpp ends a voice (voice-manager.md)
+afterglow	ewlusky/afterglow	d7f78432fed45d72dfce2d87f920013d2da37fcb	ours (MIT)	pin = main on 22 Dec 2026 (was 05887f6 on 17 Dec); primitives.c reads the live checkout
+visage-1222	VitalAudio/visage	5754ff8184cd0ba47a6f0a54a5f4a71974301036	yes, MIT	newer than visage above: frame pacing, Metal libraries built ahead
+roli_blocks_basics	WeAreROLI/roli_blocks_basics	212ba4e237638b9ae8c2a4f76dd2070110392031	yes, ISC	ROLI's BLOCKS library, 29 Jun 2026 (we first read 9a6df11); pad/lfc builds with this pin
+GRAB	demixme/GRAB	3096678b826b6641df21aae1476182c641acd060	yes, MIT (it links JUCE: take ideas and tables, not its JUCE code)	another owner's settings app for Seaboard, Lightpad, LUMI, Piano, RISE
+claude-code-apple-skills	rshankras/claude-code-apple-skills	b0ae414a3765452a7f16760f740e30b862ff7f30	MIT (advice, not code we ship)	iOS skills library
+claude-code-ios-dev-guide	keskinonur/claude-code-ios-dev-guide	189b05b506074d1228099a0b32a7e4a6a71f120e	no licence file (ideas only)	Claude Code iOS setup guide
+ios-app-genesis-mega-prompt	dragosroua/ios-app-genesis-mega-prompt	521c186bae8ac8f37c954f3cb7b93d82c2e0db71	MIT (advice)	iOS app build + release checklist
+madronalib	madronalabs/madronalib	48616646edbebd2671c85378f489553a42bead7d	yes, MIT	MPE events to smooth signals (source/app)
+q-lib	cycfi/q	b813c798bd0c12e02c7b8f0abe4944fb17cb8458	yes, MIT	MPE 1.0 receiver with the spec's section numbers
+elliptic-blep	Signalsmith-Audio/elliptic-blep	77bf9866b705ddffe4870b40020411cf9192cf3b	yes, MIT	the cleanest BLEP measured here; one header
+AUv3Support	bradhowes/AUv3Support	33b66795c5f724c1b721e2f27295b6382810447f	yes, MIT	AUv3 parameter events and ramps
+audio-plugin-dev-skills	iPlug3/audio-plugin-dev-skills	e593a808a6fc97d0f13a6fd2e91e61fcf2e5a314	MIT (advice)	how to run auval, pluginval
+audio-plugin-coder	Noizefield/audio-plugin-coder	20c79254aaa119e3522080916c6ba74f5c17e739	yes, MIT (it links JUCE)	its audio gates; its DSP headers repeat what we have
+lumipaint	SimonBourdareau/lumipaint	21cb6e4e38835a78798b1be9b32717acf75585b6	ideas only (GPL-3.0)	per-key colours on LUMI Keys and Piano M: wire speed, message layout
+JUCE-1222	juce-framework/JUCE	2c30378c68f3a28774cb91b27bd2321992767d96	ideas only (AGPL-3.0 / commercial); plan: no JUCE	9.0.6: its AUv3 wrapper, iOS audio session and MPE channel code were read 22 Dec
+solstice	sabbour/solstice	bfc3bc3b82ab08a4cc986d2db9217b7597cef1d9	yes, MIT, credit	an engine for Equator2 presets; our TROPIC stands on it (apple/Core/tropic)
+signalsmith-reverb	Signalsmith-Audio/reverb-example-code	2798498231eac8c31e8d75e7c1ddea1e4c794f18	ideas only (no licence file)	read 22 Dec 2026: the clearest reverb recipe; needs signalsmith-dsp in dsp/ to build
+signalsmith-dsp	Signalsmith-Audio/dsp	ca390d28c41ea5108a528e2e81faa4088f2f8ac8	yes, MIT	read 22 Dec 2026 but for fft.h, perf.h: delays, 2x oversampler, smoothers, peak hold, STFT, windows
+airwindows	airwindows/airwindows	2b01569fde968f0ff7cd6c8caa0cbb5bea7eff89	yes, MIT	22 Dec 2026: the index (Airwindopedia.txt) and two effects read, the other 536 not
+choc	Tracktion/choc	80dac825ed75fc0d44dfe5cf79439f7b5344cbb4	yes, ISC	22 Dec 2026: queues, MIDI and audio parts read; web view, JavaScript, codecs not
+music-synthesizer-for-android	google/music-synthesizer-for-android	f67d41d313b7dc85f6fb99e79e515cc9d208cfff	yes, Apache-2.0	read 22 Dec 2026: how the DX7's chip works, measured (wiki/ and app/src/main/jni)
+dynamic-controls	anthonyalfimov/SWONIC-Dynamic-Controls	74295628ed3298ae4eb3a2dfdd2bbba7218edbaf	yes, MIT, credit (Andreas Swoboda, Anthony Alfimov)	22 Dec 2026: a Lightpad program of 16 buttons, note pads, faders and XY pads (littlefoot.md); its touch, MIDI and drawing code read, the settings block, generated scripts and LE edition not
+sst-voicemanager	surge-synthesizer/sst-voicemanager	5073592e0064a99437391a94951bdc87d0bb1741	yes, MIT (sst-basic-blocks and sst-filters are GPL-3.0; sst-cpputils, sst-jucegui, sst-plugininfra and tuning-library carry MIT texts: licence files read at their main branches 22 Dec 2026)	read 23 Dec 2026: the four headers whole (2,450 lines), of its 22 test files the ones voice-manager.md cites; not built or run. Which voice gives way and how it ends, a key struck again, what a one-voice sound does, what a new voice is handed, MPE; its 154 test cases are the list of cases for an engine's own rules (voice-manager.md)
+six-sines	baconpaul/six-sines	69290db88f97ea763f5012ba4940941332e92659	its own files yes, MIT, credit (Paul Walker and authors); the built synth is GPL-3.0 through sst-basic-blocks and sst-filters, so nothing of those	22 Dec 2026: a small MPE synth by the Surge team's lead, release 1.2.1 (20 Jul 2026); read: how each finger's bend, slide and pressure are kept, smoothed and started, about 300 of 3,405 lines in src/synth; not read: the sound code (src/dsp), the mod matrix, the screens; not built or run; a worked example of sst-voicemanager
+audiokit-waveform	AudioKit/Waveform	357de1945a36e62a27f74a9b3b8f5e45904659d9	yes, MIT, credit	read 22 Dec 2026: licence file, README and a count of the code; not run here. Pictures of loops and samples (Swift, Metal); stands alone, iOS 14
+audiokit-tonic	AudioKit/Tonic	f8af4074c76a5b4a689122ef3c4b294bb7866d30	yes, MIT, credit	read 22 Dec 2026: licence file, README and a count of the code; not run here. Chord, key and scale names, roman numerals (Swift)
+audiokit-pianoroll	AudioKit/PianoRoll	9b71fa67a31c839805eb5c9922b694a2870e876a	yes, MIT, credit	read 22 Dec 2026: licence file, README and a count of the code; not run here. Editing the notes of a loop (Swift, iOS 16)
+audiokit-controls	AudioKit/Controls	717ce0d6d4e18f2849d484b578e0faf13bb38077	yes, MIT, credit	read 22 Dec 2026: licence file, README and a count of the code; not run here. Knob, XY pad, ribbon and wheel gestures (Swift); stands alone
+signalsmith-stretch	Signalsmith-Audio/signalsmith-stretch	88061fd4eda56a2353c5d65c74aa3f4ccf76f9da	yes, MIT	licence file read 22 Dec 2026; the code not read, not run here: time stretch and pitch shift, C++ headers

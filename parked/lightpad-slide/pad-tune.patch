@@ -1,0 +1,2423 @@
+From 8bbcbe27991e748445c9ae8febe7734bf52a3a89 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 06:31:27 +0000
+Subject: [PATCH 1/5] Lightpad program: ROLI's pitch correction on the 5 x 5,
+ and a way to measure it
+
+The grid never made the call ROLI's own grids make, so a glide of one pad covers 95 cents and starts from wherever
+the finger landed. 'TUNE' 0 turns it off again, for comparing; rolitap slide does that with a person's own slides.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NYAiqyK4EVP2SuALWLf6cZ
+---
+ app/ag_grid_bin.h            | 374 ++++++++++++++++++-----------------
+ apple/Core/tools/rolitap.c   | 123 +++++++++++-
+ apple/README.md              |   4 +-
+ pad/AfterglowGrid.littlefoot |  10 +
+ pad/afterglow-grid.bin       | Bin 6435 -> 6473 bytes
+ pad/lfc/lfc.cpp              |   1 +
+ pad/test.sh                  |   4 +
+ 7 files changed, 327 insertions(+), 189 deletions(-)
+
+diff --git a/app/ag_grid_bin.h b/app/ag_grid_bin.h
+index 96ba488..ac86518 100644
+--- a/app/ag_grid_bin.h
++++ b/app/ag_grid_bin.h
+@@ -1,7 +1,7 @@
+ /* AFTERGLOW GRID, compiled (pad/AfterglowGrid.littlefoot with ROLI's compiler, pad/lfc): made by pad/bin2h.sh */
+-#define AGRID_BIN_N 6435
++#define AGRID_BIN_N 6473
+ static const unsigned char AGRID_BIN[AGRID_BIN_N] = {
+-  25,249,35,25,66,0,41,0,8,2,130,48,18,1,190,194,
++  168,2,73,25,66,0,42,0,8,2,130,48,18,1,190,194,
+   17,2,165,153,57,2,236,239,78,2,153,166,133,2,123,19,
+   140,2,69,179,146,2,9,95,154,2,217,234,161,2,125,79,
+   169,2,239,62,176,2,169,32,184,2,40,172,191,2,216,158,
+@@ -13,12 +13,12 @@ static const unsigned char AGRID_BIN[AGRID_BIN_N] = {
+   28,10,227,6,111,10,114,112,186,10,211,32,87,11,175,146,
+   187,11,40,247,234,11,231,145,14,12,5,11,46,12,202,232,
+   68,12,208,139,143,12,126,58,161,12,241,222,189,12,188,19,
+-  222,12,100,140,255,12,125,99,219,13,18,95,206,14,94,113,
+-  82,15,205,58,179,15,17,249,244,15,129,121,14,16,33,129,
+-  57,16,188,143,241,16,206,224,171,17,90,166,42,18,197,130,
+-  102,18,99,113,162,18,119,235,161,19,21,115,143,20,50,197,
+-  146,22,141,111,73,23,105,182,129,23,160,68,202,23,11,234,
+-  223,23,17,11,36,50,3,31,1,14,181,10,1,15,2,17,
++  222,12,100,140,255,12,125,99,219,13,18,95,219,14,94,113,
++  95,15,205,58,192,15,17,249,1,16,129,121,27,16,33,129,
++  70,16,188,143,254,16,206,224,184,17,90,166,55,18,197,130,
++  115,18,99,113,175,18,119,235,174,19,21,115,156,20,50,197,
++  159,22,141,111,86,23,105,182,142,23,160,68,215,23,11,234,
++  236,23,17,11,36,50,3,31,1,14,181,10,1,15,2,17,
+   12,36,50,3,44,1,14,173,5,1,15,2,17,13,2,36,
+   50,3,58,1,14,173,9,1,15,2,17,13,3,36,50,3,
+   72,1,14,165,4,1,15,2,17,13,4,36,50,3,86,1,
+@@ -218,190 +218,192 @@ static const unsigned char AGRID_BIN[AGRID_BIN_N] = {
+   11,13,22,7,181,182,12,13,33,7,246,248,4,23,3,11,
+   29,0,0,12,7,243,62,15,255,255,255,255,29,20,0,15,
+   255,153,113,255,29,21,0,15,0,0,0,255,29,22,0,12,
+-  29,23,0,13,3,29,30,0,15,0,0,128,62,29,31,0,
+-  15,0,0,128,66,29,32,0,15,205,204,204,62,29,33,0,
++  29,23,0,13,3,29,31,0,15,0,0,128,62,29,32,0,
++  15,0,0,128,66,29,33,0,15,205,204,204,62,29,34,0,
+   11,26,0,16,13,25,36,54,3,204,13,11,13,124,18,13,
+   4,34,32,66,16,12,32,26,0,1,179,13,15,255,255,255,
+-  255,29,26,0,12,29,24,0,8,5,0,10,6,13,20,7,
++  255,29,27,0,12,29,24,0,8,5,0,10,6,13,20,7,
+   194,37,26,0,16,12,36,54,17,13,5,36,52,47,3,245,
+   13,13,5,26,0,16,13,3,36,50,3,1,14,13,4,26,
+   0,16,13,5,36,50,3,46,14,28,21,0,28,21,0,13,
+   5,11,13,23,7,194,37,13,4,7,194,37,13,5,7,194,
+   37,13,22,7,194,37,13,5,4,105,3,1,68,14,28,21,
+   0,28,21,0,18,11,11,15,255,255,255,255,11,13,18,24,
+-  8,4,105,3,16,13,5,36,50,3,84,14,13,5,7,194,
+-  37,1,85,14,11,26,1,11,26,2,18,17,18,34,36,54,
+-  3,198,14,28,21,0,26,3,13,12,19,4,140,2,19,36,
+-  7,84,159,26,4,20,11,36,50,3,132,14,28,20,0,26,
+-  3,1,148,14,28,7,0,21,4,57,2,49,3,148,14,28,
+-  22,0,26,3,13,124,19,13,4,34,32,63,26,5,21,15,
+-  0,0,0,128,42,11,36,51,3,174,14,21,26,3,19,15,
+-  0,0,0,255,41,14,228,0,13,4,21,34,32,66,18,12,
+-  32,26,2,1,90,14,11,29,24,0,9,6,5,0,14,224,
+-  0,62,28,37,0,36,51,3,235,14,14,224,0,62,29,37,
+-  0,7,53,112,29,39,0,12,29,24,0,28,25,0,13,22,
+-  7,194,37,36,51,28,26,0,13,20,7,194,37,36,51,47,
+-  28,27,0,13,4,7,194,37,36,51,47,28,28,0,13,23,
+-  7,194,37,36,51,47,28,29,0,13,5,7,194,37,36,51,
+-  47,3,80,15,13,22,7,194,37,29,25,0,13,20,7,194,
+-  37,29,26,0,13,4,7,194,37,29,27,0,13,23,7,194,
+-  37,29,28,0,13,5,7,194,37,29,29,0,12,29,24,0,
+-  5,0,10,3,20,11,37,60,3,95,15,11,1,115,15,20,
+-  15,0,0,128,63,37,58,3,114,15,15,0,0,128,63,1,
+-  115,15,20,26,4,15,0,0,128,63,21,37,26,0,16,26,
+-  1,11,26,2,18,28,30,0,36,54,3,154,15,17,17,35,
+-  26,1,18,12,32,26,2,1,132,15,15,0,0,128,63,18,
+-  37,26,4,20,22,37,60,3,174,15,21,1,175,15,20,9,
+-  253,6,2,11,18,11,36,54,19,28,3,0,28,3,0,34,
+-  36,53,47,3,201,15,1,241,15,21,28,33,0,37,60,3,
+-  216,15,28,33,0,1,217,15,21,26,0,16,28,32,0,35,
+-  21,21,14,228,0,13,4,23,34,32,63,4,167,8,7,120,
+-  138,8,5,4,11,18,4,154,2,26,0,16,14,255,0,36,
+-  51,3,11,16,21,21,21,19,4,179,15,8,5,4,11,13,
+-  124,19,13,4,34,32,63,26,0,16,15,0,0,0,128,42,
+-  11,36,51,3,48,16,16,15,0,0,0,255,41,1,53,16,
+-  15,0,0,0,255,9,255,6,1,10,3,20,15,0,0,240,
+-  64,35,31,13,14,11,7,255,199,26,0,28,38,0,13,3,
+-  36,50,3,105,16,21,15,0,0,192,63,35,31,13,2,11,
+-  7,255,199,13,4,34,1,200,16,28,38,0,13,2,36,50,
+-  3,168,16,21,15,205,204,204,63,37,59,3,131,16,13,7,
+-  1,165,16,16,13,6,36,54,3,146,16,16,13,2,38,1,
+-  165,16,16,13,9,36,54,3,159,16,13,3,1,165,16,16,
+-  12,36,13,2,38,1,200,16,21,15,0,0,32,64,35,31,
+-  13,4,11,7,255,199,13,5,34,21,15,0,0,32,64,35,
+-  31,13,4,11,7,255,199,32,26,1,22,28,33,0,37,60,
+-  3,217,16,28,33,0,1,218,16,22,26,2,18,28,32,0,
+-  35,22,22,20,4,14,16,4,167,8,7,120,138,9,3,5,
+-  3,10,5,24,8,15,0,0,122,68,35,31,14,208,7,11,
+-  7,255,199,26,0,24,9,15,0,0,122,68,35,31,14,208,
+-  7,11,7,255,199,26,1,24,10,15,0,0,122,68,35,31,
+-  14,232,3,11,7,255,199,26,2,23,13,15,42,26,3,22,
+-  13,2,36,50,3,122,17,14,200,1,13,4,21,34,32,63,
+-  26,4,16,21,14,255,7,42,36,7,18,42,13,12,36,54,
+-  18,22,13,11,46,14,255,7,42,36,7,18,42,13,12,36,
+-  54,48,19,22,13,21,46,14,254,3,42,36,7,18,42,13,
+-  25,36,54,48,3,122,17,1,167,17,16,18,13,11,45,41,
+-  19,12,46,13,22,45,41,14,200,1,13,4,22,34,32,66,
+-  18,20,18,13,8,45,41,19,13,20,45,41,15,0,85,79,
+-  84,24,9,41,7,210,206,9,5,5,5,10,2,11,23,4,
+-  82,15,26,0,12,20,13,15,42,45,26,1,28,38,0,11,
+-  36,51,3,246,17,28,40,0,18,41,29,40,0,28,31,0,
+-  24,8,4,82,15,22,22,22,12,4,241,16,16,24,8,37,
+-  58,3,232,17,16,1,238,17,11,24,8,4,82,15,22,22,
+-  4,57,16,1,38,18,28,40,0,18,44,42,29,40,0,28,
+-  31,0,24,8,4,82,15,17,23,23,23,4,194,4,16,24,
+-  8,37,58,3,26,18,16,1,32,18,11,24,8,4,82,15,
+-  22,22,22,4,244,15,9,2,5,5,11,11,22,4,82,15,
+-  26,0,28,40,0,12,20,13,15,42,45,42,11,36,51,3,
+-  84,18,16,21,21,21,13,2,4,241,16,16,21,21,4,57,
+-  16,1,99,18,22,17,22,22,22,4,250,5,16,21,21,21,
+-  4,244,15,8,5,5,11,12,19,13,15,42,45,26,0,28,
+-  40,0,17,42,11,36,51,3,147,18,28,40,0,17,44,42,
+-  29,40,0,11,23,4,82,15,21,21,21,13,3,4,241,16,
+-  1,159,18,11,23,4,82,15,22,22,22,22,4,57,7,8,
+-  5,5,10,8,11,26,3,19,13,7,36,54,3,60,19,13,
+-  124,20,13,4,34,32,63,26,4,19,13,3,36,50,3,198,
+-  18,13,3,1,200,18,13,2,26,5,20,15,0,0,0,128,
+-  42,11,36,51,3,47,19,11,26,6,22,13,3,36,54,3,
+-  47,19,22,13,48,34,13,24,45,15,255,255,255,0,41,21,
+-  15,0,0,0,255,41,7,223,67,26,7,20,13,24,24,8,
+-  32,46,12,42,11,36,51,3,22,19,15,255,255,255,192,24,
+-  8,7,223,67,26,7,13,3,22,13,8,24,9,13,4,34,
+-  36,19,24,11,7,48,36,22,12,32,26,6,1,218,18,16,
+-  22,32,26,0,19,12,32,26,3,1,167,18,14,152,0,63,
+-  26,1,14,156,0,63,26,2,17,15,0,0,0,128,42,11,
+-  36,51,3,157,19,13,3,13,15,13,12,11,15,0,0,0,
+-  200,22,15,0,0,0,255,41,7,223,67,7,48,36,11,26,
+-  3,19,19,36,54,3,157,19,13,3,12,13,12,13,2,23,
+-  34,12,32,13,15,34,13,2,23,34,38,21,15,0,0,0,
+-  255,41,7,48,36,19,12,32,26,3,1,113,19,9,8,5,
+-  0,10,10,11,26,0,16,13,3,36,54,3,139,20,13,124,
+-  17,13,16,34,32,26,1,17,63,26,2,18,13,24,46,13,
+-  31,42,26,3,17,13,4,32,63,26,4,17,13,8,32,63,
+-  26,5,15,255,255,255,255,26,6,18,11,36,53,20,11,36,
+-  50,47,3,232,19,1,131,20,21,11,36,52,3,7,20,17,
+-  13,12,32,63,7,53,112,28,39,0,36,13,16,34,32,20,
+-  23,34,40,22,38,26,6,18,15,0,0,0,255,41,26,7,
+-  11,26,8,24,8,20,36,54,3,131,20,20,24,9,46,12,
+-  42,11,36,51,26,9,16,13,5,34,13,2,32,20,12,36,
+-  13,8,38,36,24,9,13,3,46,13,2,34,32,24,9,13,
+-  7,42,13,2,34,24,10,24,9,36,50,3,99,20,24,11,
+-  3,91,20,15,255,255,255,255,1,96,20,15,80,80,80,255,
+-  1,119,20,24,11,3,109,20,24,9,1,119,20,15,0,0,
+-  0,208,24,10,7,223,67,7,11,194,24,8,12,32,26,8,
+-  1,19,20,16,12,32,26,0,1,166,19,9,10,5,0,10,
+-  12,28,38,0,13,2,36,50,3,161,20,4,162,18,1,142,
+-  22,28,38,0,13,3,36,50,3,177,20,4,161,19,1,142,
+-  22,28,38,0,11,36,51,3,191,20,13,5,1,194,20,28,
+-  3,0,26,0,28,16,0,13,24,45,26,1,28,38,0,11,
+-  36,51,3,218,20,13,3,1,221,20,28,4,0,26,2,28,
+-  38,0,11,36,51,3,237,20,13,3,1,244,20,28,4,0,
+-  28,5,0,36,26,3,28,36,0,13,12,34,14,255,1,42,
+-  26,4,20,14,255,0,36,52,3,19,21,14,255,1,21,36,
+-  1,20,21,20,26,4,16,12,36,50,3,35,21,4,32,9,
+-  1,142,22,11,26,6,22,17,36,54,3,142,22,11,26,7,
+-  23,17,36,54,3,134,22,13,124,22,13,4,34,32,63,13,
+-  24,46,13,7,42,26,8,28,38,0,11,36,51,3,87,21,
+-  21,4,14,16,1,116,21,21,4,7,3,3,102,21,15,255,
+-  255,255,153,1,103,21,17,14,228,0,13,4,24,8,34,32,
+-  63,7,223,67,26,9,23,19,34,26,10,22,19,34,26,11,
+-  24,8,13,3,36,50,3,167,21,11,11,11,14,200,0,24,
+-  8,14,200,0,34,14,255,0,38,36,7,131,63,24,10,7,
+-  223,67,26,9,1,219,21,24,8,13,4,36,50,28,36,0,
+-  13,3,46,12,42,11,36,51,48,3,198,21,15,0,0,0,
+-  255,26,9,1,219,21,24,8,13,5,36,50,3,219,21,15,
+-  0,0,0,224,24,10,7,223,67,26,9,24,8,12,36,50,
+-  24,9,13,3,36,50,47,24,9,13,4,36,50,47,24,9,
+-  13,5,36,50,47,3,6,22,19,20,24,13,24,13,24,13,
+-  7,48,36,1,121,22,24,8,13,2,36,50,3,80,22,12,
+-  20,24,13,24,13,24,13,7,48,36,12,20,24,13,22,32,
+-  12,36,24,13,24,13,7,48,36,19,13,2,36,12,24,13,
+-  12,32,24,13,24,13,7,48,36,19,13,2,36,12,24,13,
+-  12,32,24,13,23,32,12,36,24,13,7,48,36,1,121,22,
+-  19,20,24,13,24,13,15,0,0,0,92,24,14,7,223,67,
+-  15,0,0,0,184,24,15,7,223,67,15,0,0,0,92,24,
+-  16,7,223,67,24,16,7,69,143,21,12,32,26,5,23,12,
+-  32,26,7,1,48,21,22,12,32,26,6,1,38,21,9,12,
+-  5,0,10,5,28,35,0,11,36,55,3,160,22,1,69,23,
+-  13,15,28,35,0,36,26,0,13,40,28,35,0,13,12,34,
+-  32,26,1,11,26,2,18,13,3,36,54,3,60,23,16,19,
+-  36,26,3,14,255,0,14,255,0,14,255,0,20,22,46,7,
+-  131,63,26,4,19,11,36,53,20,13,15,36,54,48,3,52,
+-  23,28,34,0,11,36,50,3,250,22,12,13,15,13,14,22,
+-  36,11,24,8,7,127,37,1,52,23,28,34,0,12,36,50,
+-  3,16,23,12,13,15,21,11,24,8,7,127,37,1,52,23,
+-  28,34,0,13,2,36,50,3,42,23,13,15,12,11,13,14,
+-  23,36,24,8,7,127,37,1,52,23,13,15,12,11,22,24,
+-  8,7,127,37,18,12,32,26,2,1,182,22,28,35,0,13,
+-  2,36,29,35,0,9,5,5,0,28,36,0,12,32,29,36,
+-  0,4,206,14,28,24,0,3,93,23,4,219,13,7,40,125,
+-  4,197,8,28,1,0,3,111,23,4,143,20,7,173,161,7,
+-  229,54,4,146,22,7,224,43,49,3,127,23,7,40,125,5,
+-  0,11,13,127,13,102,7,230,17,7,173,214,12,19,15,0,
+-  78,84,66,7,210,206,18,11,36,50,28,23,0,48,3,199,
+-  23,13,20,7,194,37,12,32,26,0,16,13,5,36,52,3,
+-  181,23,12,26,0,16,13,3,36,50,3,193,23,13,4,26,
+-  0,16,13,20,7,246,248,8,5,1,11,13,102,7,230,17,
+-  7,173,214,11,18,15,0,78,84,66,7,210,206,5,1,17,
+-  15,82,76,79,67,36,50,3,28,24,19,15,0,0,0,255,
+-  41,26,3,18,11,36,50,3,254,23,19,29,20,0,18,12,
+-  36,50,3,9,24,19,29,21,0,18,13,2,36,50,3,21,
+-  24,19,29,22,0,12,29,24,0,1,33,25,17,15,78,82,
+-  67,83,36,50,3,54,24,18,13,3,42,29,34,0,13,15,
+-  29,35,0,1,33,25,17,15,83,78,69,83,36,50,3,131,
+-  24,18,11,36,54,3,76,24,11,1,90,24,18,13,4,36,
+-  52,3,89,24,13,4,1,90,24,18,29,30,0,19,11,36,
+-  54,3,104,24,11,1,118,24,19,13,60,36,52,3,117,24,
+-  13,60,1,118,24,19,30,15,0,0,200,66,39,29,31,0,
+-  1,33,25,17,15,87,79,76,71,36,50,3,211,24,18,13,
+-  8,36,54,3,155,24,13,8,1,169,24,18,13,96,36,52,
+-  3,168,24,13,96,1,169,24,18,30,29,32,0,19,11,36,
+-  54,3,184,24,11,1,198,24,19,13,100,36,52,3,197,24,
+-  13,100,1,198,24,19,30,15,0,0,200,66,39,29,33,0,
+-  1,33,25,17,15,77,78,84,66,36,50,3,232,24,18,11,
+-  36,51,29,23,0,1,33,25,17,15,69,68,79,77,36,50,
+-  3,11,25,18,12,36,53,19,13,3,36,55,48,3,4,25,
+-  18,1,5,25,11,29,38,0,1,33,25,17,15,71,78,73,
+-  80,36,50,3,33,25,13,4,19,15,71,78,79,80,7,210,
+-  206,5,3,
++  8,4,105,3,16,13,5,36,50,28,25,0,49,48,7,148,
++  70,16,13,5,36,50,3,97,14,13,5,7,194,37,1,98,
++  14,11,26,1,11,26,2,18,17,18,34,36,54,3,211,14,
++  28,21,0,26,3,13,12,19,4,140,2,19,36,7,84,159,
++  26,4,20,11,36,50,3,145,14,28,20,0,26,3,1,161,
++  14,28,7,0,21,4,57,2,49,3,161,14,28,22,0,26,
++  3,13,124,19,13,4,34,32,63,26,5,21,15,0,0,0,
++  128,42,11,36,51,3,187,14,21,26,3,19,15,0,0,0,
++  255,41,14,228,0,13,4,21,34,32,66,18,12,32,26,2,
++  1,103,14,11,29,24,0,9,6,5,0,14,224,0,62,28,
++  38,0,36,51,3,248,14,14,224,0,62,29,38,0,7,53,
++  112,29,40,0,12,29,24,0,28,26,0,13,22,7,194,37,
++  36,51,28,27,0,13,20,7,194,37,36,51,47,28,28,0,
++  13,4,7,194,37,36,51,47,28,29,0,13,23,7,194,37,
++  36,51,47,28,30,0,13,5,7,194,37,36,51,47,3,93,
++  15,13,22,7,194,37,29,26,0,13,20,7,194,37,29,27,
++  0,13,4,7,194,37,29,28,0,13,23,7,194,37,29,29,
++  0,13,5,7,194,37,29,30,0,12,29,24,0,5,0,10,
++  3,20,11,37,60,3,108,15,11,1,128,15,20,15,0,0,
++  128,63,37,58,3,127,15,15,0,0,128,63,1,128,15,20,
++  26,4,15,0,0,128,63,21,37,26,0,16,26,1,11,26,
++  2,18,28,31,0,36,54,3,167,15,17,17,35,26,1,18,
++  12,32,26,2,1,145,15,15,0,0,128,63,18,37,26,4,
++  20,22,37,60,3,187,15,21,1,188,15,20,9,253,6,2,
++  11,18,11,36,54,19,28,3,0,28,3,0,34,36,53,47,
++  3,214,15,1,254,15,21,28,34,0,37,60,3,229,15,28,
++  34,0,1,230,15,21,26,0,16,28,33,0,35,21,21,14,
++  228,0,13,4,23,34,32,63,4,167,8,7,120,138,8,5,
++  4,11,18,4,154,2,26,0,16,14,255,0,36,51,3,24,
++  16,21,21,21,19,4,192,15,8,5,4,11,13,124,19,13,
++  4,34,32,63,26,0,16,15,0,0,0,128,42,11,36,51,
++  3,61,16,16,15,0,0,0,255,41,1,66,16,15,0,0,
++  0,255,9,255,6,1,10,3,20,15,0,0,240,64,35,31,
++  13,14,11,7,255,199,26,0,28,39,0,13,3,36,50,3,
++  118,16,21,15,0,0,192,63,35,31,13,2,11,7,255,199,
++  13,4,34,1,213,16,28,39,0,13,2,36,50,3,181,16,
++  21,15,205,204,204,63,37,59,3,144,16,13,7,1,178,16,
++  16,13,6,36,54,3,159,16,16,13,2,38,1,178,16,16,
++  13,9,36,54,3,172,16,13,3,1,178,16,16,12,36,13,
++  2,38,1,213,16,21,15,0,0,32,64,35,31,13,4,11,
++  7,255,199,13,5,34,21,15,0,0,32,64,35,31,13,4,
++  11,7,255,199,32,26,1,22,28,34,0,37,60,3,230,16,
++  28,34,0,1,231,16,22,26,2,18,28,33,0,35,22,22,
++  20,4,27,16,4,167,8,7,120,138,9,3,5,3,10,5,
++  24,8,15,0,0,122,68,35,31,14,208,7,11,7,255,199,
++  26,0,24,9,15,0,0,122,68,35,31,14,208,7,11,7,
++  255,199,26,1,24,10,15,0,0,122,68,35,31,14,232,3,
++  11,7,255,199,26,2,23,13,15,42,26,3,22,13,2,36,
++  50,3,135,17,14,200,1,13,4,21,34,32,63,26,4,16,
++  21,14,255,7,42,36,7,18,42,13,12,36,54,18,22,13,
++  11,46,14,255,7,42,36,7,18,42,13,12,36,54,48,19,
++  22,13,21,46,14,254,3,42,36,7,18,42,13,25,36,54,
++  48,3,135,17,1,180,17,16,18,13,11,45,41,19,12,46,
++  13,22,45,41,14,200,1,13,4,22,34,32,66,18,20,18,
++  13,8,45,41,19,13,20,45,41,15,0,85,79,84,24,9,
++  41,7,210,206,9,5,5,5,10,2,11,23,4,95,15,26,
++  0,12,20,13,15,42,45,26,1,28,39,0,11,36,51,3,
++  3,18,28,41,0,18,41,29,41,0,28,32,0,24,8,4,
++  95,15,22,22,22,12,4,254,16,16,24,8,37,58,3,245,
++  17,16,1,251,17,11,24,8,4,95,15,22,22,4,70,16,
++  1,51,18,28,41,0,18,44,42,29,41,0,28,32,0,24,
++  8,4,95,15,17,23,23,23,4,194,4,16,24,8,37,58,
++  3,39,18,16,1,45,18,11,24,8,4,95,15,22,22,22,
++  4,1,16,9,2,5,5,11,11,22,4,95,15,26,0,28,
++  41,0,12,20,13,15,42,45,42,11,36,51,3,97,18,16,
++  21,21,21,13,2,4,254,16,16,21,21,4,70,16,1,112,
++  18,22,17,22,22,22,4,250,5,16,21,21,21,4,1,16,
++  8,5,5,11,12,19,13,15,42,45,26,0,28,41,0,17,
++  42,11,36,51,3,160,18,28,41,0,17,44,42,29,41,0,
++  11,23,4,95,15,21,21,21,13,3,4,254,16,1,172,18,
++  11,23,4,95,15,22,22,22,22,4,57,7,8,5,5,10,
++  8,11,26,3,19,13,7,36,54,3,73,19,13,124,20,13,
++  4,34,32,63,26,4,19,13,3,36,50,3,211,18,13,3,
++  1,213,18,13,2,26,5,20,15,0,0,0,128,42,11,36,
++  51,3,60,19,11,26,6,22,13,3,36,54,3,60,19,22,
++  13,48,34,13,24,45,15,255,255,255,0,41,21,15,0,0,
++  0,255,41,7,223,67,26,7,20,13,24,24,8,32,46,12,
++  42,11,36,51,3,35,19,15,255,255,255,192,24,8,7,223,
++  67,26,7,13,3,22,13,8,24,9,13,4,34,36,19,24,
++  11,7,48,36,22,12,32,26,6,1,231,18,16,22,32,26,
++  0,19,12,32,26,3,1,180,18,14,152,0,63,26,1,14,
++  156,0,63,26,2,17,15,0,0,0,128,42,11,36,51,3,
++  170,19,13,3,13,15,13,12,11,15,0,0,0,200,22,15,
++  0,0,0,255,41,7,223,67,7,48,36,11,26,3,19,19,
++  36,54,3,170,19,13,3,12,13,12,13,2,23,34,12,32,
++  13,15,34,13,2,23,34,38,21,15,0,0,0,255,41,7,
++  48,36,19,12,32,26,3,1,126,19,9,8,5,0,10,10,
++  11,26,0,16,13,3,36,54,3,152,20,13,124,17,13,16,
++  34,32,26,1,17,63,26,2,18,13,24,46,13,31,42,26,
++  3,17,13,4,32,63,26,4,17,13,8,32,63,26,5,15,
++  255,255,255,255,26,6,18,11,36,53,20,11,36,50,47,3,
++  245,19,1,144,20,21,11,36,52,3,20,20,17,13,12,32,
++  63,7,53,112,28,40,0,36,13,16,34,32,20,23,34,40,
++  22,38,26,6,18,15,0,0,0,255,41,26,7,11,26,8,
++  24,8,20,36,54,3,144,20,20,24,9,46,12,42,11,36,
++  51,26,9,16,13,5,34,13,2,32,20,12,36,13,8,38,
++  36,24,9,13,3,46,13,2,34,32,24,9,13,7,42,13,
++  2,34,24,10,24,9,36,50,3,112,20,24,11,3,104,20,
++  15,255,255,255,255,1,109,20,15,80,80,80,255,1,132,20,
++  24,11,3,122,20,24,9,1,132,20,15,0,0,0,208,24,
++  10,7,223,67,7,11,194,24,8,12,32,26,8,1,32,20,
++  16,12,32,26,0,1,179,19,9,10,5,0,10,12,28,39,
++  0,13,2,36,50,3,174,20,4,175,18,1,155,22,28,39,
++  0,13,3,36,50,3,190,20,4,174,19,1,155,22,28,39,
++  0,11,36,51,3,204,20,13,5,1,207,20,28,3,0,26,
++  0,28,16,0,13,24,45,26,1,28,39,0,11,36,51,3,
++  231,20,13,3,1,234,20,28,4,0,26,2,28,39,0,11,
++  36,51,3,250,20,13,3,1,1,21,28,4,0,28,5,0,
++  36,26,3,28,37,0,13,12,34,14,255,1,42,26,4,20,
++  14,255,0,36,52,3,32,21,14,255,1,21,36,1,33,21,
++  20,26,4,16,12,36,50,3,48,21,4,32,9,1,155,22,
++  11,26,6,22,17,36,54,3,155,22,11,26,7,23,17,36,
++  54,3,147,22,13,124,22,13,4,34,32,63,13,24,46,13,
++  7,42,26,8,28,39,0,11,36,51,3,100,21,21,4,27,
++  16,1,129,21,21,4,7,3,3,115,21,15,255,255,255,153,
++  1,116,21,17,14,228,0,13,4,24,8,34,32,63,7,223,
++  67,26,9,23,19,34,26,10,22,19,34,26,11,24,8,13,
++  3,36,50,3,180,21,11,11,11,14,200,0,24,8,14,200,
++  0,34,14,255,0,38,36,7,131,63,24,10,7,223,67,26,
++  9,1,232,21,24,8,13,4,36,50,28,37,0,13,3,46,
++  12,42,11,36,51,48,3,211,21,15,0,0,0,255,26,9,
++  1,232,21,24,8,13,5,36,50,3,232,21,15,0,0,0,
++  224,24,10,7,223,67,26,9,24,8,12,36,50,24,9,13,
++  3,36,50,47,24,9,13,4,36,50,47,24,9,13,5,36,
++  50,47,3,19,22,19,20,24,13,24,13,24,13,7,48,36,
++  1,134,22,24,8,13,2,36,50,3,93,22,12,20,24,13,
++  24,13,24,13,7,48,36,12,20,24,13,22,32,12,36,24,
++  13,24,13,7,48,36,19,13,2,36,12,24,13,12,32,24,
++  13,24,13,7,48,36,19,13,2,36,12,24,13,12,32,24,
++  13,23,32,12,36,24,13,7,48,36,1,134,22,19,20,24,
++  13,24,13,15,0,0,0,92,24,14,7,223,67,15,0,0,
++  0,184,24,15,7,223,67,15,0,0,0,92,24,16,7,223,
++  67,24,16,7,69,143,21,12,32,26,5,23,12,32,26,7,
++  1,61,21,22,12,32,26,6,1,51,21,9,12,5,0,10,
++  5,28,36,0,11,36,55,3,173,22,1,82,23,13,15,28,
++  36,0,36,26,0,13,40,28,36,0,13,12,34,32,26,1,
++  11,26,2,18,13,3,36,54,3,73,23,16,19,36,26,3,
++  14,255,0,14,255,0,14,255,0,20,22,46,7,131,63,26,
++  4,19,11,36,53,20,13,15,36,54,48,3,65,23,28,35,
++  0,11,36,50,3,7,23,12,13,15,13,14,22,36,11,24,
++  8,7,127,37,1,65,23,28,35,0,12,36,50,3,29,23,
++  12,13,15,21,11,24,8,7,127,37,1,65,23,28,35,0,
++  13,2,36,50,3,55,23,13,15,12,11,13,14,23,36,24,
++  8,7,127,37,1,65,23,13,15,12,11,22,24,8,7,127,
++  37,18,12,32,26,2,1,195,22,28,36,0,13,2,36,29,
++  36,0,9,5,5,0,28,37,0,12,32,29,37,0,4,219,
++  14,28,24,0,3,106,23,4,219,13,7,40,125,4,197,8,
++  28,1,0,3,124,23,4,156,20,7,173,161,7,229,54,4,
++  159,22,7,224,43,49,3,140,23,7,40,125,5,0,11,13,
++  127,13,102,7,230,17,7,173,214,12,19,15,0,78,84,66,
++  7,210,206,18,11,36,50,28,23,0,48,3,212,23,13,20,
++  7,194,37,12,32,26,0,16,13,5,36,52,3,194,23,12,
++  26,0,16,13,3,36,50,3,206,23,13,4,26,0,16,13,
++  20,7,246,248,8,5,1,11,13,102,7,230,17,7,173,214,
++  11,18,15,0,78,84,66,7,210,206,5,1,17,15,82,76,
++  79,67,36,50,3,41,24,19,15,0,0,0,255,41,26,3,
++  18,11,36,50,3,11,24,19,29,20,0,18,12,36,50,3,
++  22,24,19,29,21,0,18,13,2,36,50,3,34,24,19,29,
++  22,0,12,29,24,0,1,71,25,17,15,78,82,67,83,36,
++  50,3,67,24,18,13,3,42,29,35,0,13,15,29,36,0,
++  1,71,25,17,15,83,78,69,83,36,50,3,144,24,18,11,
++  36,54,3,89,24,11,1,103,24,18,13,4,36,52,3,102,
++  24,13,4,1,103,24,18,29,31,0,19,11,36,54,3,117,
++  24,11,1,131,24,19,13,60,36,52,3,130,24,13,60,1,
++  131,24,19,30,15,0,0,200,66,39,29,32,0,1,71,25,
++  17,15,87,79,76,71,36,50,3,224,24,18,13,8,36,54,
++  3,168,24,13,8,1,182,24,18,13,96,36,52,3,181,24,
++  13,96,1,182,24,18,30,29,33,0,19,11,36,54,3,197,
++  24,11,1,211,24,19,13,100,36,52,3,210,24,13,100,1,
++  211,24,19,30,15,0,0,200,66,39,29,34,0,1,71,25,
++  17,15,69,78,85,84,36,50,3,249,24,18,11,36,50,29,
++  25,0,12,29,24,0,1,71,25,17,15,77,78,84,66,36,
++  50,3,14,25,18,11,36,51,29,23,0,1,71,25,17,15,
++  69,68,79,77,36,50,3,49,25,18,12,36,53,19,13,3,
++  36,55,48,3,42,25,18,1,43,25,11,29,39,0,1,71,
++  25,17,15,71,78,73,80,36,50,3,71,25,13,4,19,15,
++  71,78,79,80,7,210,206,5,3,
+ };
+diff --git a/apple/Core/tools/rolitap.c b/apple/Core/tools/rolitap.c
+index 5df6da3..94d8196 100644
+--- a/apple/Core/tools/rolitap.c
++++ b/apple/Core/tools/rolitap.c
+@@ -21,6 +21,10 @@
+  *                        hold what it sends against. AFTERGLOW KEYS goes into its memory only and is let go at the end;
+  *                        MPE and the bend range are put back as `play` does. What is played is counted (notes, bends,
+  *                        pressure, slide) and lights the keys. Still no sound.
++ *   rolitap slide LOG [N]  how well a glide on the Lightpad ends in tune, with ROLI's pitch correction ('TUNE' 1) and
++ *                        without: N slides a turn (6 when not given), four turns, in an order it does not tell until the
++ *                        end. A person slides from one pad to another, stops in its middle and lifts; what the bend said
++ *                        while the finger stood still is held against the nearest semitone. No sound.
+  *   rolitap self         the gates below on themselves
+  *
+  * Every SysEx in and out goes to LOG as hex. LOG holds the instruments' serial numbers: it stays on the PC. What is
+@@ -49,6 +53,7 @@
+ #include <stdio.h>
+ #include <string.h>
+ #include <ctype.h>
++#include <math.h>
+ #include "rolitap.h"
+ #include "../glow_roli.c"               /* the drivers themselves, with what they keep to themselves (enc_ask, enc_set) */
+ #include "ag_play.h"                    /* (only its number for "select a track") */
+@@ -164,6 +169,7 @@ typedef struct {
+ } inst;
+ static inst g_inst[4]; static int g_n;
+ static FILE *g_log; static DWORD g_t0;
++static struct { DWORD ms, v; } g_ring[8192]; static volatile LONG g_ring_n;   /* `slide`: what is played, with its time */
+ static glow *volatile g_plays;                        /* `lights`: the engine that gets what is played */
+ 
+ static void byte_in(inst *x, uint8_t b)
+@@ -201,7 +207,11 @@ static void CALLBACK on_in(HMIDIIN h, UINT msg, DWORD_PTR user, DWORD_PTR p1, DW
+ {
+   inst *x = (inst *)user;
+   (void)p2;
+-  if (msg == MIM_DATA) { InterlockedIncrement(&x->shorts); played(x, (DWORD)p1); return; }
++  if (msg == MIM_DATA) {
++    InterlockedIncrement(&x->shorts); played(x, (DWORD)p1);
++    const LONG i = g_ring_n & 8191; g_ring[i].ms = timeGetTime(); g_ring[i].v = (DWORD)p1; InterlockedIncrement(&g_ring_n);
++    return;
++  }
+   if (msg != MIM_LONGDATA && msg != MIM_LONGERROR) return;
+   MIDIHDR *hd = (MIDIHDR *)p1;
+   for (DWORD i = 0; i < hd->dwBytesRecorded; i++) byte_in(x, (uint8_t)hd->lpData[i]);
+@@ -762,6 +772,111 @@ static int lights(const char *log, int hold)
+   return problems ? 1 : 0;
+ }
+ 
++/* ---- slide: is a glide's end in tune? ------------------------------------------------------------------------------- */
++#define SLIDES 120
++typedef struct { int note, turn; double cents, moved; } slid;
++typedef struct { int on, note, n; DWORD ms[256]; int bend[256]; } finger;
++/* a finger's note ended at `end`: where its glide stood from 350 to 80 ms before (it stood still, or this is no slide) */
++static int slide_of(const finger *f, DWORD end, slid *o)
++{
++  double sum = 0; int n = 0, lo = 1 << 20, hi = -(1 << 20), last = 0;
++  for (int i = f->n > 256 ? f->n - 256 : 0; i < f->n; i++) {
++    const int b = f->bend[i & 255]; const DWORD before = end - f->ms[i & 255];
++    if (before > 350u) { last = b; continue; }        /* (a finger that stands sends nothing: its last word counts) */
++    if (before < 80u) continue;
++    sum += b; n++; if (b < lo) lo = b; if (b > hi) hi = b;
++  }
++  if (!n) { sum = last; n = 1; lo = hi = last; }
++  const double semis = sum / n / 8192.0 * 48.0;
++  if ((hi - lo) / 8192.0 * 48.0 > 0.35 || fabs(semis) < 0.6) return 0;
++  o->note = f->note; o->moved = semis; o->cents = 100.0 * (semis - floor(semis + 0.5));
++  return 1;
++}
++static int slide(const char *log, int each)
++{
++  static finger f[16];
++  static slid s[SLIDES];
++  static const int ORDER[2][4] = { { 1, 0, 0, 1 }, { 0, 1, 1, 0 } };
++  const glow_config cfg = { 48000.0f, 0, 0 };
++  glow *g = glow_open(&cfg);
++  if (!g) { printf("no engine\n"); return 2; }
++  g_log = fopen(log, "w");
++  if (!g_log) { printf("cannot write %s\n", log); return 2; }
++  setvbuf(stdout, 0, _IONBF, 0);
++  timeBeginPeriod(1);
++  g_t0 = timeGetTime();
++  const int *order = ORDER[(GetTickCount() >> 4) & 1];
++  int problems = open_ports(g), n = 0, turn = -1, in_turn = 0, passed = 0; LONG read = 0;
++  inst *x = 0;
++  for (int i = 0; i < g_n && !x; i++) if (g_inst[i].kind == PAD && g_inst[i].in_ok && g_inst[i].out_ok) x = &g_inst[i];
++  glow_pad *pad = x ? glow_pad_new(g) : 0;
++  if (!pad) { printf("no Lightpad to try it on\n"); close_ports(); timeEndPeriod(1); fclose(g_log); return 2; }
++  printf("No sound will come from any of this. Four turns of %d slides.\n"
++         "Press a pad, slide slowly sideways to another pad of the same row, stop in its middle, hold for a second, lift.\n"
++         "Any distance, left or right. Do them all in the same way.\nSetting up the Lightpad (some ten seconds) ...\n", each);
++  DWORD t_last = g_t0;
++  glow_view(g, 0);
++  glow_pad_attach(pad, 0);
++  while (turn < 4) {
++    const DWORD ms = timeGetTime() - g_t0;
++    uint8_t m[GLOW_SX_MAX], out[GLOW_SX_MAX]; int len;
++    for (int i = 0; i < g_n; i++)
++      while (g_inst[i].in_ok && (len = take(&g_inst[i], m, (int)sizeof m, 0)) > 0) if (&g_inst[i] == x) glow_pad_rx(pad, m, len, ms);
++    for (int k = 0; k < 8 && (len = glow_pad_next(pad, ms, out, (int)sizeof out)) > 0; k++) send(x, out, len, GATE_PAD);
++    glow_pad_tick(pad, ms, 4);
++    const int st = glow_pad_state(pad);
++    int next = turn < 0 && st == GLOW_PAD_ON;
++    if (st == GLOW_PAD_FAIL || (turn < 0 && ms > 60000u)) { printf("the Lightpad did not take our program (%s)\n", pad_name(st)); problems++; break; }
++    if (turn >= 0 && timeGetTime() - t_last > 180000u) { printf("nothing was played for three minutes: stopping\n"); break; }
++    for (; read < g_ring_n; read++) {
++      const DWORD t = g_ring[read & 8191].ms, v = g_ring[read & 8191].v;
++      const int ch = (int)(v & 15), type = (int)(v & 0xF0), d1 = (int)(v >> 8 & 127), d2 = (int)(v >> 16 & 127);
++      fprintf(g_log, "%6lu PLAY %02X %02X %02X\n", (unsigned long)(t - g_t0), (unsigned)(v & 0xFF), d1, d2);
++      if (turn < 0) continue;
++      t_last = t;
++      if (type == 0x90 && d2) { f[ch].on = 1; f[ch].note = d1; f[ch].n = 0; }
++      else if (type == 0xE0 && f[ch].on) { const int i = f[ch].n++ & 255; f[ch].ms[i] = t; f[ch].bend[i] = (d2 << 7 | d1) - 8192; }
++      else if ((type == 0x80 || type == 0x90) && f[ch].on) {
++        f[ch].on = 0;
++        if (next || n >= SLIDES || in_turn >= each) continue;
++        if (!slide_of(&f[ch], t, &s[n])) { passed++; printf("  (not counted: too short a slide, or the finger had not stopped)\n"); continue; }
++        s[n].turn = turn; note("slide: turn %d, note %d, %.3f semitones", turn, s[n].note, s[n].moved);
++        n++; in_turn++; printf("  %d of %d\n", in_turn, each);
++        next = in_turn >= each;
++      }
++    }
++    if (next) {
++      turn++; in_turn = 0; t_last = timeGetTime();
++      for (int c = 0; c < 16; c++) f[c].on = 0;
++      if (turn < 4) {
++        send(x, out, enc_event(0, 0x54554E45u, (uint32_t)order[turn], 0, out), GATE_PAD);
++        note("turn %d: correction %d", turn, order[turn]);
++        printf("\nTurn %d of 4: %d slides.\n", turn + 1, each);
++      }
++    }
++    Sleep(5);
++  }
++  if (turn >= 0) printf("\n%-26s %7s %14s %12s\n", "", "slides", "off by (mean)", "worst");
++  for (int w = 0; w < 2 && turn >= 0; w++) {
++    double sum = 0, worst = 0, lean = 0; int k = 0;
++    for (int i = 0; i < n; i++) if (order[s[i].turn] == w) { const double c = fabs(s[i].cents); sum += c; lean += s[i].moved > 0 ? s[i].cents : -s[i].cents; if (c > worst) worst = c; k++; }
++    if (k) printf("%-26s %7d %8.1f cents %6.1f cents   (short of the pad by %.1f)\n", w ? "with ROLI's correction" : "as it is today", k, sum / k, worst, -lean / k);
++  }
++  printf("not counted: %d; the order was", passed);
++  for (int t = 0; t < 4; t++) printf(" %s", order[t] ? "with" : "without");
++  printf("\n");
++  if (x->refused) problems++;
++  glow_pad_detach(pad, timeGetTime() - g_t0);
++  uint8_t out[32];
++  send(x, out, enc_command(0, 2, out), GATE_PAD);        /* API mode off: ROLI's own program again */
++  pump(1000, 0);
++  close_ports();
++  glow_pad_free(pad);
++  timeEndPeriod(1);
++  fclose(g_log);
++  return problems ? 1 : 0;
++}
++
+ static int self(void)                                 /* the gates on themselves: what may pass does, the rest does not */
+ {
+   uint8_t m[GLOW_SX_MAX]; int bad = 0, n;       /* (the longest it frames here: a whole memory cleared, 91 bytes) */
+@@ -821,6 +936,10 @@ int main(int argc, char **argv)
+     const int hold = argc == 4 ? atoi(argv[3]) : 15;
+     return lights(argv[2], hold < 2 ? 2 : hold > 60 ? 60 : hold);
+   }
+-  printf("rolitap list | rolitap look LOG | rolitap play LOG [SECONDS] | rolitap lights LOG [SECONDS] | rolitap self\n");
++  if ((argc == 3 || argc == 4) && !strcmp(argv[1], "slide")) {
++    const int each = argc == 4 ? atoi(argv[3]) : 6;
++    return slide(argv[2], each < 2 ? 2 : each > 30 ? 30 : each);
++  }
++  printf("rolitap list | rolitap look LOG | rolitap play LOG [SECONDS] | rolitap lights LOG [SECONDS] | rolitap slide LOG [N] | rolitap self\n");
+   return 2;
+ }
+diff --git a/apple/README.md b/apple/README.md
+index dafb655..cb7a8be 100644
+--- a/apple/README.md
++++ b/apple/README.md
+@@ -394,7 +394,9 @@ program saved as the default). `rolitap lights LOG` is the trial of the LUMI's s
+ saying what to do and look for, and counting what the keyboard sent, so that part 1 (the keyboard as it is) can be held
+ against part 5 (the same with our program on it). It says what the mode's switches for the keys' bend and pressure
+ were and what the driver made of them, and sets the bends of part 1 beside those of part 5: on a keyboard whose keys
+-did not bend, none before and some after. On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
++did not bend, none before and some after. `rolitap slide LOG` measures
++how near a glide on the Lightpad ends to the pad it was meant for, with ROLI's pitch correction and without, in turns
++whose order it only tells at the end. On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
+ through it by cable: the Lightpad had our grid in 7.5 s (160 packets, none sent twice), the keyboard was lit in 1.7 s
+ and followed every change. That run is where the pretend LUMI's answers come from: a real one tells ten settings when
+ asked for all of them and the rest only one by one (a quarter of an hour later the same keyboard told thirty-two, its
+diff --git a/pad/AfterglowGrid.littlefoot b/pad/AfterglowGrid.littlefoot
+index 1147cf7..b82914d 100644
+--- a/pad/AfterglowGrid.littlefoot
++++ b/pad/AfterglowGrid.littlefoot
+@@ -26,6 +26,8 @@
+          'GLOW' gain, floor             touch trails: gain 8..96 (64: a firm press about as bright as ROLI's drum
+                                         grid at full), floor 0..100: the least a trail glows, in percent (40)
+          'BTNM' 1 or 0, 0               1: the side button also cycles the grid (as ROLI's); 0: it only reports
++         'TUNE' 1 or 0, 0               1 (as it starts): the block's firmware pulls a glide on the 5 x 5 to the pads'
++                                        own pitches, as ROLI's programs have it; 0: the finger's bare way, for comparing
+          'PING' n, 0                    reply 'PONG', n, version
+          'MODE' 1, 2, 3 or 0, 0         1: a screen of the host's own (version 2): the 5 x 5 the host painted, every
+                                         touch sent to the host (below) and no notes; 2: the same, drawn as the host's
+@@ -66,6 +68,7 @@ const int Heap_gen = 224;     // the host's redraw count
+ int colRoot, colScale, colOut;
+ bool buttonCyclesGrid;
+ bool needsRebuild;
++bool bareGlide;               // 'TUNE' 0
+ int lastScale, lastMode, lastOctave, lastHide, lastTranspose;
+ 
+ int curveAmount;              // 0..4
+@@ -133,6 +136,8 @@ void rebuild()
+     else
+         NoteGridBase_initialisePads (gridSize, 18, 0, -1, false, 0, gridSize, colScale, colScale);
+ 
++    setPitchCorrectionEnabled (gridSize == 5 && ! bareGlide);
++
+     int root = gridSize == 5 ? getLocalConfig (5) : 0;
+ 
+     for (int pad = 0; pad < gridSize * gridSize; ++pad)
+@@ -526,6 +531,11 @@ void handleMessage (int p1, int p2, int p3)
+         trailGain = float (p2 < 8 ? 8 : (p2 > 96 ? 96 : p2));
+         trailFloor = float (p3 < 0 ? 0 : (p3 > 100 ? 100 : p3)) / 100.0;
+     }
++    else if (p1 == 0x54554E45)                   // 'TUNE'
++    {
++        bareGlide = p2 == 0;
++        needsRebuild = true;
++    }
+     else if (p1 == 0x42544E4D)                   // 'BTNM'
+     {
+         buttonCyclesGrid = p2 != 0;
+diff --git a/pad/afterglow-grid.bin b/pad/afterglow-grid.bin
+index 190f15ae02497da007e0fe900231f19c0eccca6e..a8ae7d43f453752fe419332190401c94765cf053 100644
+GIT binary patch
+delta 2044
+zcmYjSYiv|S6rS0c?cMFYbKkGMy|>+N@6vX8wB14*uuv_Jriru-RE!!dD2f`55EO!<
+zTR_1dh$Yt_7)c5-5ke>=@`wp&NKK<APz@FRL8A2skDz}^1QY6+yKSVKbk3P`zH`1g
+z=gizMia!>G6N#Qo7b+YQ##i2upWiyDTwQWm(e7h)_s%M{cK0gv(kBnqiK(x(XTNOM
+z$M<a0U)*{|-|^RJ!`gPlERK)ZAHTWIdG*3U=je*x9P#eoXEpqxl&L`qLPN`fY`k^_
+zwMe;o<;t=k7oA~sxGI`t+t>IR)Y2?`x=Llqut+w_EGdlT@e8u(VbM$Inw|^W$fWFB
+z$RkWL=z)Y03Iih^HAV10B>N^9@G;pJkVO|KTF9~Jpj?G7Mki&jv{@Dd7o{tbNS;E=
+z{5dFWCI84=4(1?X(UzbAN#Njnh}n=fZ1t-UGh?aA_YtErVt|-4BUYoBVc6P4)+;e8
+z05r!0faQPyfZRI>7L<L1>NrahRT5LocaYZ=5f3RQuT5uu2`MSDgomQ7idA2O;Jn8b
+zO{?>;E@iz0K2)~rc{sBT@QaFtFGZt@<Nd1Ohl=Ir5bWMmV8yo-%R{PP8~v_?DOa^D
+z%b=H|O4SpWsw$*G(~Y<*YEpye>JcMQ!0oC9+m}1*YFI)ProU%2hp($XSQB794_4?{
+zXZ|rVtTF+ArK+p~_>I7tm=mjMP*16ha77CF?)B)nn)hN-w^UB*wrWEs{aRFK+a|4w
+zZmE5Ef7GUR()}7f7wy#AOM{AsB$FwH`5uPkBJ_#qek0NwgGS_Mk(;7}if!8xeW<E#
+z3aWNbQ}Mr=IAfrzRNNW^<`o`6XpZC1F<M5{>nfhF&mwG!)pR166h)g3mLNT3D>EqY
+z>>G7nJeJ`3EQ^QVqT3oUpbwJV0_YTgB_rm{!CH(v%1LN33DE)0JP3gx_>>;&5W%L4
+z1;AFOM2{Fufco{c8f=#drO$SH)QI~ssY6Mx>n!0V`JkYoIC_U6dKES}w2_YJPrV-3
+zMQJ0fzpblw)<Xu23&H1f`7rAAuzUpmC$#^;C!+x)hfhX3j8K2yNT*;PD@B-=INafA
+z)M&Hs8F<*V#Bd=oO^r#}PPij}Lv-KB;^D|Mi={25E0R}CWg7nQ8>Z6V-#?8%;G6H5
+zZW<(>?q|1B_+z;sj=3pdl)_n4g%#nmM!FJ`O0&~-+N5W6{JG6_K8xR)^t4gdc?+(X
+zEQx<IeS)AlDq`+@uQWRxw@oO|UDKz?OU%s61HOeV*z%Jo^oXBFOv=gAxB&M?o<?w}
+ztOcqS;#$k}C`@aSG+Q*AhLpUl8dQ}_g2ScAX1naTCCpvGgo2lXJXM_6Cg^^Zig&{z
+z5VFnU#rO=r6}@ETV46R&g2p?Rn_@I9atdUD#9P-)Ciz7}(_R|KX8zjUi6*QD*RT!K
+zW&9^Jhj^b2Sbq1`N3#7m-WT=Rixw}nY^Y!bZne@9R50m>a7Eh5sEyY+OaU!~H>d$t
+zIB~Z8aK>HjiN3LOr6(M}4*ZKma3rQM*$&|n2&FuZ4ZI8iH&~DE#uVBixFj;!31|Je
+z4g>*Qew)6tdD27}geaX%A~>*=4f2TIkbM`C*Bp9-2|>eqbUfu_M0Pp!h$)O76K=NA
+z5nGs=+d>XR?>b@dixa<~d`kFtU?CZEr1E4I$wYL?nOACbjktV`9?|(xMAryRq;v8%
+zh!%pY0&)&yJAQ3(cScis*DPNPyUSg;O@*KiF$IXmmbJYrxn<aeXl>*fSHzpai9+g^
+zT}HVQ)F6Y~-Ui#=l54OIFz#_#2j1%%)j;Nlu6p>g#nGPbd$Jp%O+knhKu)+Ug)e}z
+z0U+mHwt*|v@cD}ajzhpnh_?xh*Ic%VE3@(7wdA~4_C7TL@$PeW#UO*Eb?}vnEvtJ6
+zy1*i5z|tBxGwv(;R>NjX2I{ehzaQ<*q>$0^+>991mtDGhd-}npJHx1<boci43)d!+
+F<Ua~1U_t-@
+
+delta 2074
+zcmYjSeP|R%6rZ`7&E92i_IqddHoNh1*~?ee#EVIYO^rlD5HtzVBDG(NV(TBps;#0}
+zP8%zQ(n?+bXlq4dsai^vVk@N-N&`uwXejlcsucaB1*ue!N<pDb-|QvSyW{44%<sM5
+zzV~MKQt6YDoO@WG>qE`&%M<<6>I>UPw5v-lXvV__+JQZ)UU#5d|L*X8efsw2#`@DO
+z=ER#@%uU-*nY-_fS<cSGc4^`We|OtTck9Ii?#UIGUFDBk7YzJXHdl)@g!V5D=Ot@j
+zm`B>xD_53=b@6#tkNx->+m$10RVK;fMf|j?_*n5%rePMMPBIy9Q$72j8raAu_^2Al
+z$f4b-MdWCFOsy%OQyrgJ5FX7mtG^*eokG6P%;x<RUau;lhcZ<XQg5TBK@mmm<gO~@
+zu!!W2SHnh>g$+RtF%F5N_P|HXPNdeL213n>0b=f~7@~w@)ZR*lHGwJ@Lx2lV2w;H-
+z0V%eJ029v>hDjC)RTEn&_K+7f1@F{sQIOu^60$=}Bw_MtB05DM>6HouwFoNkk!Be6
+zKCV2}!ODKK=u?{)d%DOu&B5n2JM&LfN->qF(+UWJUm@yfC6_dOUvq*w1bKhaV8z!p
+z2cif0_^uW$P;|#}EP6ppOH^U|EJh3YUT}+Q?r%|`Ty1)y%rxVUxJM7u4TzDbM7G8o
+zb!*v_9)O+#{jBbYhV~YpB%?Z$@u#}Zs(|?sSW^v&ngR8M&WKR5k+4q1U+G0Z;dWgY
+z+-~R`x*p_FJ?A!6<G=JFyf<EM^wPZsJ`*1@y2>M(kFqw?S{C>ik_(D|8$lB?o5Lm)
+z%tKz9j%b|oEWNMmUK;9q$I$UTLz#8ZZXGw60x-YjF@)i|E*+;8gm3CNZ_Xh&eV}Dh
+zlB6h{j+7xifGZ4=0<ASg4OvR$b6_rYyvgJSFrbel;Q@3Sz*#HdEWk#Biv<ZIA)&ay
+zSp*>v1fMVy9U^erEd#bXt-ydY8S2;5Zn1rKrAyRGIx%TNNvBMf@+C1+vu$g&6u*kY
+zhECEN-!mIAkGT~!-Y|8Z_mKssgWxl!`T^?ovHCImr;Pu>$K#Dw0UwVKT9LWk%A{d(
+zs}-1vB-}gkw^k>=W8qQTQKH2}whfle_rhrk8sjQEk4NK1yHws}dkT5h)@I;?H`v<n
+z@bC=YEsU?&UIrwQ?kBHWzO`Id#=SH!N@L5`VMX|~m8piL*}3T&v*{@lzsH3xrteFe
+zj#(9548Zp`lkm6=GY`$t5%U)K<+<UwVMBR-wF8R$)a<<cDNGN9DUeX)lORGYTTo|k
+z3!Er*2EjvF4yaCqZ3oUIOlyhMJ2anxl%lK#R8>f_E2Kl5?c+&Hn75G0Eq)sE)CgYd
+zp!=$hUxP&^WQ!w;@gaUG-r*Dm&Nzyqs8cYn@CV6JLnM#(CiU<$_@?8f8I4MU8d;bX
+z1Jgz(9Z|EHIkyC?ZpJsACa;QHw#UR*Zj1094p?y}hvOQ)4DX4b;~m{?4u{HC;RYv@
+zh001nJsh1ba+2eImua9yaCtSs3YExLuAZdZJ@I8;C@*${0_-o5M?A|krt%05hg>e=
+z#39O~yWnshw<Z)?Ab3_`svFJi7dj9GaOF0;$VJjr6xO4RBq4a<Y(9(-omK-6k>_1{
+zlgVMz8+0NaU_`dL^sp^|F(&`sNsn;(_7jUpIey!X!XMq_3Kr9&GYLBQwVSO>Y>E63
+zUvlS{18?>n;S;zdOXOeI3T<Qx@)^$x9Rx=RWCvuP+}F4+XJ~^X%h!Ol(}Ppi5*85C
+zfN0`bGuSUYqn@~O$tq95>tPdx)X#W~3MH&Xmhim{zFlR{Vm;t|-D5p?muJ;NFQ@t%
+z;f0t)TQ{_70HR%k5NUuM^H>^x2FeD2ob}iSq13`#GYR+&1e}C;o54BZvCTr6iwC!;
+z;JtcqZ6CzDBiOZvF2YX<YyXO&)nHX}@Yo&V`sivSG-qNdr-Tg^;K1O@Vc1faW7N_H
+M28V{_pQk1AAA2WVl>h($
+
+diff --git a/pad/lfc/lfc.cpp b/pad/lfc/lfc.cpp
+index d49c855..6732f27 100644
+--- a/pad/lfc/lfc.cpp
++++ b/pad/lfc/lfc.cpp
+@@ -78,6 +78,7 @@ static std::map<std::string, Impl> impls =
+     { "getLocalConfig/ii",  [] (void*, const int32* a) -> int32 { return config[a[0]]; } },
+     { "setLocalConfig/vii", [] (void*, const int32* a) -> int32 { config[a[0]] = a[1]; logEvent ("setLocalConfig", a, 2); return 0; } },
+     { "setUseDefaultKeyHandler/vbb", [] (void*, const int32* a) -> int32 { logEvent ("setUseDefaultKeyHandler", a, 2); return 0; } },
++    { "setPitchCorrectionEnabled/vb", [] (void*, const int32* a) -> int32 { logEvent ("setPitchCorrectionEnabled", a, 1); return 0; } },
+     { "isConnectedToHost/b",[] (void*, const int32*) -> int32 { return 1; } },
+     { "getMillisecondCounter/i", [] (void*, const int32*) -> int32 { return msCounter; } },
+     { "assignChannel/ii",   [] (void*, const int32*) -> int32 { return 1; } },
+diff --git a/pad/test.sh b/pad/test.sh
+index a4737c4..4af84e5 100755
+--- a/pad/test.sh
++++ b/pad/test.sh
+@@ -16,6 +16,10 @@ echo "$out" | grep -q "sendMessageToHost(1347374663, 7, 4)" && ok "PING 7 -> PON
+ echo "$out" | grep -q "sendCC(0, 102, 127)" && ok "side button down: CC 102 127 on the master channel" || bad "button CC"
+ echo "$out" | grep -q "sendMessageToHost(1112821248, 0, 0)" && ok "side button up reported to the host" || bad "button event"
+ echo "$out" | grep -q "setLocalConfig(20" && bad "BTNM 0: the button still changes the grid" || ok "BTNM 0: the button leaves the grid alone"
++# the firmware's pitch correction: on for the 5 x 5 as ROLI's grids have it, off for the drum grids and when asked
++t=$($LFC sim "$bin" cfg:20=5 init repaint "msg:$((0x54554E45)),0,0" repaint "msg:$((0x54554E45)),1,0" repaint cfg:20=4 repaint | grep Correction | tr -d ' \n')
++[ "$t" = "event:setPitchCorrectionEnabled(1)event:setPitchCorrectionEnabled(0)event:setPitchCorrectionEnabled(1)event:setPitchCorrectionEnabled(0)" ] \
++  && ok "TUNE: a glide on the 5 x 5 is pulled to the pads' pitches, unless asked not to" || bad "TUNE ($t)"
+ # a soft landing (the pad says strike ~0 when a finger lands before any pressure) plays at once, at the floor
+ d=$($LFC sim "$bin" cfg:20=5 init repaint "touch:0,0.3,0.3,0,0.01" | grep NoteOn)
+ echo "$d" | grep -q "sendNoteOn(1, 68, 31)" && ok "a soft landing plays at once, at the floor" || bad "soft landing ($d)"
+-- 
+2.43.0
+
+
+From 2798bf5e4556fcc0591491fb1918b98bc38c28ce Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 07:37:43 +0000
+Subject: [PATCH 2/5] rolitap snapped: what blocks on one cable tell, by
+ questions only
+
+Two Lightpads and a LUMI are to play three instruments at once, and blocks that
+are snapped together share one cable and one MIDI port. What the app needs to
+know of them can only be asked of real ones:
+
+- which connector of each block a link uses (ROLI's topology gives a number for
+  each end; ROLI's table says where on a block that number is), so that a pad
+  can be seated left or right of the keys by itself;
+- what settings 0, 1, 2, 9 and 40 (first and last MIDI channel, MPE, channel
+  count, MPE zone) read on each block, asked for by the block's own number;
+- which channels each block's notes come on: a person plays one at a time.
+
+`rolitap snapped LOG [S]` asks all three and sets nothing: it goes through the
+question gate only, and `self` now checks that those settings pass as
+questions and that none of the channel settings can be set by any gate a LUMI
+has.
+
+Tests: tapsim gets a `chain` (a Lightpad snapped onto a LUMI, one port; the
+pretend chain's links now name its blocks and a connector each, made up) and a
+`slider` (someone sliding on a Lightpad, for `rolitap slide`); run.sh runs
+`slide`, `snapped` on a chain and `snapped` on two ports.
+
+Not tried on real blocks yet. The engine, engine.wasm and the FM-1 package are
+untouched by this commit.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NYAiqyK4EVP2SuALWLf6cZ
+---
+ apple/Core/test/run.sh     |   3 +
+ apple/Core/test/tapsim.c   | 102 +++++++++++++++-------
+ apple/Core/tools/rolitap.c | 169 ++++++++++++++++++++++++++++++++++++-
+ apple/README.md            |   5 +-
+ 4 files changed, 245 insertions(+), 34 deletions(-)
+
+diff --git a/apple/Core/test/run.sh b/apple/Core/test/run.sh
+index 8bcbd8a..1da8a19 100644
+--- a/apple/Core/test/run.sh
++++ b/apple/Core/test/run.sh
+@@ -151,6 +151,9 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ];
+ 0 held look tap.log
+ 0 held play tap.log 3
+ 0 held lights tap.log 3
++0 slider slide tap.log 3
++0 chain snapped tap.log 3
++0 both snapped tap.log 0
+ TAPS
+ fi
+ if [ "$kind" != tsan ]; then
+diff --git a/apple/Core/test/tapsim.c b/apple/Core/test/tapsim.c
+index 6dab27d..5e9735b 100644
+--- a/apple/Core/test/tapsim.c
++++ b/apple/Core/test/tapsim.c
+@@ -13,9 +13,11 @@
+  *                  off: roli_fakes.h fk_touch_17), so that the driver changes one and the tool must put it back;
+  *                  told: the same, telling all thirty-two of its settings in its sync, as the real one also did;
+  *                  held: both, the keyboard as `real`, and a finger on each all the while: ROLI's own word of a touch
+- *                  stands first in every packet either sends (roli_fakes.h `finger`)
++ *                  stands first in every packet either sends (roli_fakes.h `finger`);
++ *                  chain: a Lightpad snapped onto a LUMI's end, the cable in the keyboard: one port for both;
++ *                  slider: a Lightpad on which someone slides from pad to pad, every two seconds (for `slide`)
+  *     GRID, KEYS   pad/afterglow-grid.bin and pad/afterglow-keys.bin: the programs the pretend ones may be given
+- *     ARGS         rolitap's own: self | list | look LOG | play LOG S | lights LOG S
++ *     ARGS         rolitap's own: self | list | look LOG | play LOG S | lights LOG S | slide LOG N | snapped LOG S
+  *
+  * Time is pretend: the tool's Sleep moves the clock and lets the instruments answer, so a minute's run takes a moment.
+  * Someone plays the keyboard all the while (a note a second, bent, pressed and slid), for `lights` counts it.
+@@ -31,12 +33,13 @@
+ 
+ typedef void (*heard_fn)(HMIDIIN, UINT, DWORD_PTR, DWORD_PTR, DWORD_PTR);
+ typedef struct {
+-  const char *name; fpad *pad; fkeys *keys;
++  const char *name; fpad *pad; fkeys *keys; fchain *chain;   /* (a chain: its pad and its keys are this port's too) */
+   heard_fn heard; DWORD_PTR user; MIDIHDR *buf;
+   int in_open, out_open, listening;
+ } port;
+ static port g_port[2]; static int g_ports;
+-static fpad g_pad; static fkeys g_keys;
++static fpad g_pad; static fkeys g_keys; static fchain g_chain;
++static int g_slides;
+ static uint8_t g_grid_bin[AREA], g_keys_bin[AREA];
+ static DWORD g_now = 1000;
+ static int g_wrong;
+@@ -59,6 +62,38 @@ static void someone_plays(port *p, int h)
+   p->heard(h, MIM_DATA, p->user, 0x404AB1u, 0);
+ }
+ 
++/* and one at a Lightpad, for `slide`: from twenty seconds on, every two seconds a finger goes down, glides one to
++   three semitones up or down in 0.6 s, stands, and lifts after 1.5 s. Where it stops is made up: on the pad when the
++   program was last told 'TUNE' 1, and 4.8 % short of it, a little unevenly, when not. The tool's sums are run by
++   this; what a real pad does is for a real pad to say. */
++static void someone_slides(port *p, int h)
++{
++  static int k, seen = -1; static DWORD was = 9999; static double target; static uint32_t tune;
++  if (g_now < 20000u) return;
++  const DWORD in = (g_now - 20000u) % 2000u;
++  if (seen != p->pad->ev_n) { seen = p->pad->ev_n; fp_events(p->pad, FC('T', 'U', 'N', 'E'), &tune, 0); }
++  if (in < was) { k++; target = (k % 3 + 1) * (k & 1 ? 1 : -1); p->heard(h, MIM_DATA, p->user, 0x643C91u, 0); }
++  was = in;
++  if (in < 1500u) {
++    const double go = in > 600u ? 1.0 : in / 600.0;
++    const double semis = target * go * (tune == 1u ? 1.0 : 0.952) + (tune == 1u ? 0.0 : 0.03 * ((k % 5) - 2));
++    const int b = 8192 + (int)(semis / 48.0 * 8192.0);
++    if (go < 1.0 || in < 640u) p->heard(h, MIM_DATA, p->user, 0xE1u | (DWORD)(b & 127) << 8 | (DWORD)(b >> 7) << 16, 0);
++  } else if (in - 1500u <= 5u) p->heard(h, MIM_DATA, p->user, 0x403C81u, 0);
++}
++/* what a port's instruments said since they were last heard, handed to whoever listens on the port */
++static void hand_over(port *p, int h, outq_t *q)
++{
++  for (int j = 0; j < q->n; j++) {
++    MIDIHDR *b = p->buf;
++    if (!p->heard || !p->listening || !b) continue;   /* (nobody listens: lost, as on a PC) */
++    if ((DWORD)q->len[j] > b->dwBufferLength) { wrong("a buffer the tool lent is smaller than a message of ", p->name); continue; }
++    memcpy(b->lpData, q->m[j], (size_t)q->len[j]); b->dwBytesRecorded = (DWORD)q->len[j];
++    p->heard(h, MIM_LONGDATA, p->user, (DWORD_PTR)b, 0);
++  }
++  q->n = 0;
++}
++
+ /* ---- Windows, as far as the tool calls it (win/windows.h) ---------------------------------------------------------- */
+ DWORD timeGetTime(void) { return g_now; }
+ DWORD GetTickCount(void) { return g_now; }
+@@ -70,17 +105,14 @@ void Sleep(DWORD ms)
+   g_now += ms;
+   for (int i = 0; i < g_ports; i++) {
+     port *p = &g_port[i];
+-    outq_t *q = p->pad ? &p->pad->out : &p->keys->out;
+-    if (p->pad) fp_at(p->pad, g_now); else fk_at(p->keys, g_now);
+-    for (int j = 0; j < q->n; j++) {
+-      MIDIHDR *b = p->buf;
+-      if (!p->heard || !p->listening || !b) continue; /* (nobody listens: lost, as on a PC) */
+-      if ((DWORD)q->len[j] > b->dwBufferLength) { wrong("a buffer the tool lent is smaller than a message of ", p->name); continue; }
+-      memcpy(b->lpData, q->m[j], (size_t)q->len[j]); b->dwBytesRecorded = (DWORD)q->len[j];
+-      p->heard(i + 1, MIM_LONGDATA, p->user, (DWORD_PTR)b, 0);
+-    }
+-    q->n = 0;
+-    if (p->keys && p->heard && p->listening) someone_plays(p, i + 1);
++    if (p->pad) fp_at(p->pad, g_now);
++    if (p->keys) fk_at(p->keys, g_now);
++    if (p->chain) hand_over(p, i + 1, &p->chain->out);
++    if (p->pad) hand_over(p, i + 1, &p->pad->out);
++    if (p->keys) hand_over(p, i + 1, &p->keys->out);
++    if (!p->heard || !p->listening) continue;
++    if (p->keys) someone_plays(p, i + 1);
++    if (p->pad && g_slides) someone_slides(p, i + 1);
+   }
+ }
+ UINT midiInGetNumDevs(void) { return (UINT)g_ports; }
+@@ -135,7 +167,8 @@ MMRESULT midiOutLongMsg(HMIDIOUT h, MIDIHDR *b, UINT size)   /* (Windows sends d
+   port *p = port_of(h);
+   (void)size;
+   if (!p || !p->out_open || !(b->dwFlags & MHDR_PREPARED)) return 2;
+-  if (p->pad) fp_receive(p->pad, (const uint8_t *)b->lpData, (int)b->dwBufferLength, g_now);
++  if (p->chain) fc_receive(p->chain, (const uint8_t *)b->lpData, (int)b->dwBufferLength, g_now);
++  else if (p->pad) fp_receive(p->pad, (const uint8_t *)b->lpData, (int)b->dwBufferLength, g_now);
+   else fk_receive(p->keys, (const uint8_t *)b->lpData, (int)b->dwBufferLength, g_now);
+   b->dwFlags |= MHDR_DONE;
+   return 0;
+@@ -153,38 +186,43 @@ static int load(const char *path, uint8_t *to)
+ 
+ int main(int argc, char **argv)
+ {
+-  static const char *WHO[] = { "both", "keys", "pad", "mute", "real", "told", "held" };
++  enum { BOTH, KEYS_ONLY, PAD_ONLY, MUTE, REAL, TOLD, HELD, CHAIN, SLIDER, WHOS };
++  static const char *WHO[WHOS] = { "both", "keys", "pad", "mute", "real", "told", "held", "chain", "slider" };
+   static int32_t found[256];
+   int who = -1;
+-  for (int i = 0; i < 7 && argc > 1; i++) if (!strcmp(argv[1], WHO[i])) who = i;
+-  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told|held GRID KEYS, then rolitap's own arguments\n"); return 2; }
++  for (int i = 0; i < WHOS && argc > 1; i++) if (!strcmp(argv[1], WHO[i])) who = i;
++  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told|held|chain|slider GRID KEYS, then rolitap's own arguments\n"); return 2; }
+   const int grid_n = load(argv[2], g_grid_bin), keys_n = load(argv[3], g_keys_bin);
+   if (!grid_n || !keys_n) { printf("tapsim: no program in %s or in %s\n", argv[2], argv[3]); return 2; }
+-  if (who == 0 || who == 2 || who == 6) {
+-    fp_init(&g_pad, g_grid_bin, grid_n);
+-    if (who == 6) g_pad.finger = 0x14;
+-    g_port[g_ports].name = "Lightpad Block"; g_port[g_ports++].pad = &g_pad;
+-  }
+-  if (who != 2) {
+-    fk_init(&g_keys, 38);
+-    g_keys.program = g_keys_bin; g_keys.program_n = keys_n; g_keys.no_ack = who == 3;
+-    if (who >= 4) fk_touch_17(&g_keys);
+-    g_keys.long_sync = who == 5;
+-    if (who == 6) g_keys.finger = 0x13;
+-    g_port[g_ports].name = "ROLI Piano M"; g_port[g_ports++].keys = &g_keys;
++  fp_init(&g_pad, g_grid_bin, grid_n);
++  fk_init(&g_keys, 38);
++  g_keys.program = g_keys_bin; g_keys.program_n = keys_n; g_keys.no_ack = who == MUTE;
++  if (who == REAL || who == TOLD || who == HELD) fk_touch_17(&g_keys);
++  g_keys.long_sync = who == TOLD;
++  if (who == HELD) { g_pad.finger = 0x14; g_keys.finger = 0x13; }
++  g_slides = who == SLIDER;
++  if (who == CHAIN) {
++    g_chain.pad = &g_pad; g_chain.keys = &g_keys; g_chain.keys_first = 1;
++    g_chain.pad_side = 1;                              /* (the pad's left edge on the keyboard's right one: connector 6 to 7) */
++    g_port[0].name = "ROLI Piano M"; g_port[0].pad = &g_pad; g_port[0].keys = &g_keys; g_port[0].chain = &g_chain;
++    g_ports = 1;
++  } else {
++    if (who == BOTH || who == PAD_ONLY || who == SLIDER || who == HELD) { g_port[g_ports].name = "Lightpad Block"; g_port[g_ports++].pad = &g_pad; }
++    if (who == BOTH || who == KEYS_ONLY || who == MUTE || who == REAL || who == TOLD || who == HELD) { g_port[g_ports].name = "ROLI Piano M"; g_port[g_ports++].keys = &g_keys; }
+   }
+   memcpy(found, g_keys.cfg, sizeof found);
+ 
+   argv[3] = argv[0];
+   const int said = rolitap_main(argc - 3, argv + 3);
+ 
++  if (g_chain.wrong) wrong("a block that is not on the cable was written to", "");
+   if (g_pad.bad[0]) wrong("the Lightpad was sent: ", g_pad.bad);
+   if (g_keys.bad[0]) wrong("the keyboard was sent: ", g_keys.bad);
+   for (int id = 0; id < 256; id++)
+     if (g_keys.cfg[id] != found[id]) { printf("tapsim: the keyboard's setting %d was found at %ld and left at %ld\n", id, (long)found[id], (long)g_keys.cfg[id]); g_wrong++; }
+   const int drives = !strcmp(argv[4], "play") || !strcmp(argv[4], "lights");   /* (argv[4]: rolitap's way, as it was given) */
+   if (!strcmp(argv[4], "look") && g_keys.sets_n) wrong("`look` wrote a setting to the keyboard", "");
+-  if (who >= 4 && drives && !said) {
++  if ((who == REAL || who == TOLD || who == HELD) && drives && !said) {
+     int on = 0;
+     for (int i = 0; i < g_keys.sets_n; i++) on |= g_keys.sets[i].id == 102 && g_keys.sets[i].v == 1;
+     if (!on) wrong("the keys' bend was off in the keyboard's mode and was never switched on", "");
+diff --git a/apple/Core/tools/rolitap.c b/apple/Core/tools/rolitap.c
+index 94d8196..b03e37e 100644
+--- a/apple/Core/tools/rolitap.c
++++ b/apple/Core/tools/rolitap.c
+@@ -25,6 +25,11 @@
+  *                        without: N slides a turn (6 when not given), four turns, in an order it does not tell until the
+  *                        end. A person slides from one pad to another, stops in its middle and lifts; what the bend said
+  *                        while the finger stood still is held against the nearest semitone. No sound.
++ *   rolitap snapped LOG [S]  what blocks snapped together tell, a Lightpad on a LUMI's end for one: for every port, the
++ *                        blocks on its cable (ROLI's topology: what each is, its number, which connector of each a link
++ *                        uses), five settings read on each by its number (its MIDI channels, MPE, its zone), and then,
++ *                        a block at a time, S seconds (10; 0: not at all) in which a person plays it: the channels its
++ *                        notes came on. Only questions are sent, as in `look`.
+  *   rolitap self         the gates below on themselves
+  *
+  * Every SysEx in and out goes to LOG as hex. LOG holds the instruments' serial numbers: it stays on the PC. What is
+@@ -877,6 +882,159 @@ static int slide(const char *log, int each)
+   return problems ? 1 : 0;
+ }
+ 
++/* ---- snapped: what blocks on one cable tell ------------------------------------------------------------------------ */
++#define ASKED 5
++static const int ASK[ASKED] = { 0, 1, 2, 9, 40 };     /* ROLI's numbers: the first MIDI channel, the last, MPE, how many
++                                                         channels, the MPE zone */
++typedef struct { char serial[17]; int index, battery, charging, told[ASKED]; int32_t v[ASKED]; } tblock;
++typedef struct { int a, pa, b, pb; } tlink;
++typedef struct { tblock block[GLOW_BLOCKS]; tlink link[24]; int n, links, more; } topo;
++/* a device's message that begins with ROLI's list of what is on its cable -> 1, and the list (one message of it) */
++static int topo_read(const uint8_t *m, int n, topo *t)
++{
++  if (n < 13 || !(m[5] & 0x40)) return 0;
++  const uint8_t *d = m + 6; const int dn = n - 8; int at = 32;
++  if (bits(d, dn, &at, 7) != 0x01u) return 0;
++  at += 8;                                            /* (the protocol's version) */
++  const int nd = (int)bits(d, dn, &at, 7), nc = (int)bits(d, dn, &at, 8);
++  if (dn * 7 - at < nd * (16 * 7 + 13) + nc * 24) return 0;
++  memset(t, 0, sizeof *t);
++  for (int i = 0; i < nd; i++) {
++    tblock b; memset(&b, 0, sizeof b);
++    for (int c = 0; c < 16; c++) { const uint32_t ch = bits(d, dn, &at, 7); b.serial[c] = (char)(ch >= 32u && ch < 127u ? ch : '?'); }
++    b.index = (int)bits(d, dn, &at, 7); b.battery = (int)bits(d, dn, &at, 5); b.charging = (int)bits(d, dn, &at, 1);
++    if (t->n < GLOW_BLOCKS) t->block[t->n++] = b;
++  }
++  for (int i = 0; i < nc; i++) {
++    tlink l;
++    l.a = (int)bits(d, dn, &at, 7); l.pa = (int)bits(d, dn, &at, 5); l.b = (int)bits(d, dn, &at, 7); l.pb = (int)bits(d, dn, &at, 5);
++    if (t->links < 24) t->link[t->links++] = l;
++  }
++  t->more = nd >= 6 || nc >= 24;                      /* (a full message: ROLI sends the rest in others) */
++  return 1;
++}
++static const tblock *topo_block(const topo *t, int index)
++{
++  for (int i = 0; i < t->n; i++) if (t->block[i].index == index) return &t->block[i];
++  return 0;
++}
++static const char *block_name(const tblock *b)
++{
++  static const char *N[] = { "something else", "a Lightpad", "a LUMI keyboard", "a Seaboard Block" };
++  return b ? N[block_kind(b->serial)] : "a block the list does not have";
++}
++/* where on a block a connector is, by ROLI's own table of each kind (roli_blocks_basics; the numbers go clockwise).
++   Not measured: the number is what the block told, the words are ROLI's table. */
++static const char *side_of(const tblock *b, int port)
++{
++  static const char *OF_PAD[8] = { "top, left", "top, right", "right, upper", "right, lower", "bottom, right", "bottom, left", "left, lower", "left, upper" };
++  static const char *OF_KEYS[8] = { "left, lower", "left, upper", "top, 1st", "top, 2nd", "top, 3rd", "top, 4th", "right, upper", "right, lower" };
++  const int kind = b ? block_kind(b->serial) : GLOW_BLOCK_OTHER;
++  if (port < 0 || port > 7) return "?";
++  return kind == GLOW_BLOCK_LIGHTPAD ? OF_PAD[port] : kind == GLOW_BLOCK_LUMI ? OF_KEYS[port] : "?";
++}
++/* what came in on every port goes to the log; a list of port i's cable is kept, and what its blocks tell of ASK */
++static void snap_hear(topo *tp, int ms)
++{
++  const DWORD t0 = timeGetTime();
++  do {
++    for (int i = 0; i < g_n; i++) {
++      inst *x = &g_inst[i];
++      uint8_t m[GLOW_SX_MAX]; int len, item; int32_t v; topo t;
++      if (!x->in_ok) continue;
++      while ((len = take(x, m, (int)sizeof m, 0)) > 0) {
++        if (topo_read(m, len, &t)) tp[i] = t;
++        else if (told_setting(m, len, &item, &v))
++          for (int b = 0; b < tp[i].n; b++) for (int a = 0; a < ASKED; a++)
++            if (tp[i].block[b].index == (m[5] & 0x3F) && ASK[a] == item) { tp[i].block[b].v[a] = v; tp[i].block[b].told[a] = 1; }
++      }
++    }
++    Sleep(5);
++  } while (timeGetTime() - t0 < (DWORD)ms);
++}
++static int snapped(const char *log, int hold)
++{
++  static topo tp[4];
++  const glow_config cfg = { 48000.0f, 0, 0 };
++  glow *g = glow_open(&cfg);
++  if (!g) { printf("no engine\n"); return 2; }
++  g_log = fopen(log, "w");
++  if (!g_log) { printf("cannot write %s\n", log); return 2; }
++  setvbuf(stdout, 0, _IONBF, 0);
++  timeBeginPeriod(1);
++  g_t0 = timeGetTime();
++  int problems = open_ports(g), sent = 0, refused = 0;
++  uint8_t out[32];
++  printf("No sound will come from this, and nothing is set: only questions are sent.\n");
++  /* what is on each cable: asked of the block the cable is in, up to four times a second apart (as ROLI's host asks) */
++  for (int ask = 0; ask < 4; ask++) {
++    int waiting = 0;
++    for (int i = 0; i < g_n; i++) {
++      inst *x = &g_inst[i];
++      if (x->in_ok && x->out_ok && !tp[i].n) { send(x, out, enc_topology(out), GATE_ASK); waiting++; }
++    }
++    if (!waiting) break;
++    snap_hear(tp, 1000);
++  }
++  /* five settings of every block, each asked for by the block's own number */
++  for (int i = 0; i < g_n; i++) {
++    inst *x = &g_inst[i];
++    for (int b = 0; b < tp[i].n; b++) for (int a = 0; a < ASKED; a++) {
++      send(x, out, enc_ask(tp[i].block[b].index, ASK[a], out), GATE_ASK);
++      for (int w = 0; w < 6 && !tp[i].block[b].told[a]; w++) snap_hear(tp, 50);
++    }
++  }
++  for (int i = 0; i < g_n; i++) {
++    inst *x = &g_inst[i]; const topo *t = &tp[i];
++    printf("\n\"%s\": ", x->name);
++    if (!x->in_ok || !x->out_ok) { printf("not open\n"); continue; }
++    if (!t->n) { printf("it did not tell what is on its cable\n"); problems++; continue; }
++    printf("%d block%s on its cable%s\n", t->n, t->n == 1 ? "" : "s", t->more ? " and more (LOG has the other messages)" : "");
++    for (int b = 0; b < t->n; b++)
++      printf("  block %d: \"%.3s\", %s; battery %d of 31%s%s\n", t->block[b].index, t->block[b].serial, block_name(&t->block[b]), t->block[b].battery,
++             t->block[b].charging ? ", charging" : "", b ? "" : "; told first");
++    for (int l = 0; l < t->links; l++) {
++      const tlink *k = &t->link[l]; const tblock *a = topo_block(t, k->a), *b = topo_block(t, k->b);
++      printf("  link: block %d (%s) connector %d (%s) to block %d (%s) connector %d (%s)\n", k->a, block_name(a), k->pa, side_of(a, k->pa),
++             k->b, block_name(b), k->pb, side_of(b, k->pb));
++    }
++    printf("  read by each block's number:%12s%10s%6s%10s%10s\n", "first ch.", "last ch.", "MPE", "channels", "MPE zone");
++    for (int b = 0; b < t->n; b++) {
++      printf("    block %-3d %-18s", t->block[b].index, block_name(&t->block[b]));
++      for (int a = 0; a < ASKED; a++) {
++        static const int W[ASKED] = { 12, 10, 6, 10, 10 };
++        if (t->block[b].told[a]) printf("%*ld", W[a], (long)t->block[b].v[a]); else printf("%*s", W[a], "not told");
++      }
++      printf("\n");
++    }
++  }
++  /* which channels each block plays on: a person plays one at a time (blocks on one cable share its port) */
++  for (int i = 0; i < g_n && hold > 0; i++) {
++    inst *x = &g_inst[i];
++    for (int b = 0; b < tp[i].n; b++) {
++      const int kind = block_kind(tp[i].block[b].serial);
++      if (kind == GLOW_BLOCK_OTHER) continue;
++      InterlockedExchange(&x->chans, 0); InterlockedExchange(&x->on, 0); InterlockedExchange(&x->off, 0); InterlockedExchange(&x->bend, 0);
++      InterlockedExchange(&x->low, 0); InterlockedExchange(&x->high, 0); InterlockedExchange(&x->press, 0); InterlockedExchange(&x->slide, 0);
++      printf("\nNow play ONLY the %s (block %d) for %d seconds: a few notes, two at once, a slide.\n", block_name(&tp[i].block[b]) + 2, tp[i].block[b].index, hold);
++      note("playing block %d", tp[i].block[b].index);
++      snap_hear(tp, hold * 1000);
++      const LONG c = x->chans;
++      printf("    its notes came on channel%s", c ? "" : "s: none (nothing was played)");
++      for (int ch = 0; ch < 16; ch++) if (c >> ch & 1) printf(" %d", ch + 1);
++      printf("\n");
++      say_played(x);
++    }
++  }
++  for (int i = 0; i < g_n; i++) { sent += g_inst[i].sent; refused += g_inst[i].refused; }
++  printf("\nOnly questions were sent: %d in all, %d held back.\n", sent, refused);
++  if (refused) problems++;
++  close_ports();
++  timeEndPeriod(1);
++  fclose(g_log);
++  return problems ? 1 : 0;
++}
++
+ static int self(void)                                 /* the gates on themselves: what may pass does, the rest does not */
+ {
+   uint8_t m[GLOW_SX_MAX]; int bad = 0, n;       /* (the longest it frames here: a whole memory cleared, 91 bytes) */
+@@ -919,6 +1077,10 @@ static int self(void)                                 /* the gates on themselves
+     if (allowed_lights(m, n)) bad++;
+   }
+   for (int cmd = 4; cmd < 8; cmd++) { bw_t w = { { 0 }, 0, 0 }; bw_put(&w, 0x01, 7); bw_put(&w, (uint32_t)cmd, 9); n = bw_frame(5, &w, m); if (allowed_lights(m, n)) bad++; }
++  for (int a = 0; a < ASKED; a++) {                   /* `snapped`: its settings are asked for; none but MPE is ever set */
++    n = enc_ask(38, ASK[a], m); if (allowed_keys(m, n, 0) != 3) bad++;
++    n = enc_set(38, ASK[a], 1, m); if (allowed_keys(m, n, 0) || (ASK[a] != GLOW_LUMI_MIDI_MODE && (allowed_keys(m, n, 1) || allowed_lights(m, n)))) bad++;
++  }
+   printf(bad ? "self: %d wrong\n" : "self: the gates hold\n", bad);
+   return bad ? 1 : 0;
+ }
+@@ -940,6 +1102,11 @@ int main(int argc, char **argv)
+     const int each = argc == 4 ? atoi(argv[3]) : 6;
+     return slide(argv[2], each < 2 ? 2 : each > 30 ? 30 : each);
+   }
+-  printf("rolitap list | rolitap look LOG | rolitap play LOG [SECONDS] | rolitap lights LOG [SECONDS] | rolitap slide LOG [N] | rolitap self\n");
++  if ((argc == 3 || argc == 4) && !strcmp(argv[1], "snapped")) {
++    const int hold = argc == 4 ? atoi(argv[3]) : 10;
++    return snapped(argv[2], hold < 0 ? 0 : hold > 60 ? 60 : hold);
++  }
++  printf("rolitap list | rolitap look LOG | rolitap play LOG [SECONDS] | rolitap lights LOG [SECONDS] | rolitap slide LOG [N] |\n"
++         "rolitap snapped LOG [SECONDS] | rolitap self\n");
+   return 2;
+ }
+diff --git a/apple/README.md b/apple/README.md
+index cb7a8be..e422116 100644
+--- a/apple/README.md
++++ b/apple/README.md
+@@ -396,7 +396,10 @@ against part 5 (the same with our program on it). It says what the mode's switch
+ were and what the driver made of them, and sets the bends of part 1 beside those of part 5: on a keyboard whose keys
+ did not bend, none before and some after. `rolitap slide LOG` measures
+ how near a glide on the Lightpad ends to the pad it was meant for, with ROLI's pitch correction and without, in turns
+-whose order it only tells at the end. On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
++whose order it only tells at the end. `rolitap snapped LOG` is for blocks snapped together, which share one cable:
++it asks what is on each cable (ROLI's list: every block's kind and number, and the connector at each end of a link),
++reads five settings on every block by its number (its MIDI channels, MPE, its zone), and has a person play one block
++at a time to see which channels each sends on. It sends questions only. On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
+ through it by cable: the Lightpad had our grid in 7.5 s (160 packets, none sent twice), the keyboard was lit in 1.7 s
+ and followed every change. That run is where the pretend LUMI's answers come from: a real one tells ten settings when
+ asked for all of them and the rest only one by one (a quarter of an hour later the same keyboard told thirty-two, its
+-- 
+2.43.0
+
+
+From a9cbc86419e0ac648e1a479fb9bf3b896f4cea18 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 01:46:13 +0000
+Subject: [PATCH 3/5] rolitap slide: how a touch travels from the pad, three
+ ways
+
+A block in API mode tells a host of a touch as MIDI, in ROLI's own words (its protocol's touch messages,
+with the block's own clock) and, on a screen of the host's, as our program's 'TOU' events. What the app's
+own screens on a pad can be made of hangs on how often each comes while a finger moves and how late one
+is against another, and nobody has measured it on a real pad. So the slide trial ends with two short
+things: ten seconds of one finger on a screen of the host's ('MODE' 1) and three presses of the side
+button. Every SysEx of the pad's is now kept with the time it came (the port's own thread), walked by the
+sizes of ROLI's protocol, and counted: a bend's and a word's rhythm while the grid plays, ROLI's word of a
+touch's start against its note, on the host's screen ROLI's words and 'TOU' by the pad's clock and as
+they came, 'TOU' against the word before it, the button three ways. A packet that is not read to its end
+is counted with the kind it stopped at; what did not come is said.
+
+tapsim's pretend pad tells of its touches in ROLI's words too, circles on the host's screen and presses
+its button, and holds the tool's counts against what it did (slider); away is a pad that tells MIDI only
+and a person who leaves after the slides. A keyboard's notes no longer count as slides.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NYAiqyK4EVP2SuALWLf6cZ
+---
+ apple/Core/test/run.sh     |   3 +-
+ apple/Core/test/tapsim.c   |  93 +++++++++++--
+ apple/Core/tools/rolitap.c | 263 ++++++++++++++++++++++++++++++++++---
+ apple/README.md            |   6 +-
+ 4 files changed, 336 insertions(+), 29 deletions(-)
+
+diff --git a/apple/Core/test/run.sh b/apple/Core/test/run.sh
+index 1da8a19..b50bddc 100644
+--- a/apple/Core/test/run.sh
++++ b/apple/Core/test/run.sh
+@@ -151,7 +151,8 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ];
+ 0 held look tap.log
+ 0 held play tap.log 3
+ 0 held lights tap.log 3
+-0 slider slide tap.log 3
++0 slider slide tap.log 6
++0 away slide tap.log 6
+ 0 chain snapped tap.log 3
+ 0 both snapped tap.log 0
+ TAPS
+diff --git a/apple/Core/test/tapsim.c b/apple/Core/test/tapsim.c
+index 5e9735b..c0326a4 100644
+--- a/apple/Core/test/tapsim.c
++++ b/apple/Core/test/tapsim.c
+@@ -15,7 +15,11 @@
+  *                  held: both, the keyboard as `real`, and a finger on each all the while: ROLI's own word of a touch
+  *                  stands first in every packet either sends (roli_fakes.h `finger`);
+  *                  chain: a Lightpad snapped onto a LUMI's end, the cable in the keyboard: one port for both;
+- *                  slider: a Lightpad on which someone slides from pad to pad, every two seconds (for `slide`)
++ *                  slider: a Lightpad on which someone slides from pad to pad, every two seconds (for `slide`), then
++ *                  circles on the host's screen and presses the side button, the pad telling of every touch in ROLI's
++ *                  own words too;
++ *                  away: the same slides on a pad that tells of touches as MIDI only, by someone who then goes away:
++ *                  nothing on the host's screen, no press of the button
+  *     GRID, KEYS   pad/afterglow-grid.bin and pad/afterglow-keys.bin: the programs the pretend ones may be given
+  *     ARGS         rolitap's own: self | list | look LOG | play LOG S | lights LOG S | slide LOG N | snapped LOG S
+  *
+@@ -23,7 +27,8 @@
+  * Someone plays the keyboard all the while (a note a second, bent, pressed and slid), for `lights` counts it.
+  * -> the tool's own verdict; or 3 when it was content and should not have been: a pretend instrument was sent what it
+  *    must never get, the keyboard's settings are not as they were found, one was left in API mode or a port left open;
+- *    `look` wrote a setting; or, with real, told and held, `play` or `lights` never switched the keys' bend on. */
++ *    `look` wrote a setting; or, with real, told and held, `play` or `lights` never switched the keys' bend on; or,
++ *    with slider and away, what `slide` counted of a touch's way is not what the pretend pad did. */
+ #define TAP_PRETEND 1
+ #define main rolitap_main
+ #include "../tools/rolitap.c"
+@@ -65,21 +70,62 @@ static void someone_plays(port *p, int h)
+ /* and one at a Lightpad, for `slide`: from twenty seconds on, every two seconds a finger goes down, glides one to
+    three semitones up or down in 0.6 s, stands, and lifts after 1.5 s. Where it stops is made up: on the pad when the
+    program was last told 'TUNE' 1, and 4.8 % short of it, a little unevenly, when not. The tool's sums are run by
+-   this; what a real pad does is for a real pad to say. */
++   this; what a real pad does is for a real pad to say.
++   The pad tells of each touch in ROLI's own words too, as a block in API mode does (not with `away`): its start one
++   step of the tool's clock (5 ms) after the note, a move every 10 ms while it glides. Told 'MODE' 1 it has a screen
++   of the host's: a second later a finger circles on it until 'MODE' 0 comes, a word of ROLI's every 5 ms, and behind
++   every second one, in the same packet, our program's 'TOU'; one packet in seven is a step longer on its way. Then
++   the side button, three times: as MIDI, a step later in ROLI's word, a step after that as our program's 'BTN'. */
++static outq_t g_slow;                                 /* (packets that take a step longer) */
++static void pad_event(fpad *pad, wb_t *w, uint32_t a, uint32_t b, uint32_t c) { (void)pad; wput(w, 0x28, 7); wput(w, a, 32); wput(w, b, 32); wput(w, c, 32); }
+ static void someone_slides(port *p, int h)
+ {
+-  static int k, seen = -1; static DWORD was = 9999; static double target; static uint32_t tune;
++  static int k, seen = -1, circling, steps, screened, said; static DWORD was = 9999, mode_at; static double target; static uint32_t tune, mode, mode_was;
++  fpad *pad = p->pad; wb_t w;
++  for (int j = 0; j < g_slow.n && pad->out.n < 48; j++) { memcpy(pad->out.m[pad->out.n], g_slow.m[j], (size_t)g_slow.len[j]); pad->out.len[pad->out.n++] = g_slow.len[j]; }
++  g_slow.n = 0;
+   if (g_now < 20000u) return;
++  if (seen != pad->ev_n) {
++    seen = pad->ev_n; fp_events(pad, FC('T', 'U', 'N', 'E'), &tune, 0); fp_events(pad, FC('M', 'O', 'D', 'E'), &mode, 0);
++    if (mode != mode_was) { mode_was = mode; mode_at = g_now; screened |= mode == 1u; }
++  }
++  if (g_slides > 1) { if (screened) return; }         /* (away: gone after the slides) */
++  else if (mode == 1u) {                              /* a screen of the host's: a finger in circles */
++    if (g_now - mode_at < 1000u) return;
++    dev_begin(&w, g_now);
++    if (!circling) { circling = 1; steps = 0; dev_touch(&w, 0x13, 0, 3248, 2048, 100); dev_end(&pad->out, pad->index, &w); return; }
++    steps++;
++    const int x = 2048 + (int)(1200.0 * cos(steps * 0.05)), y = 2048 + (int)(1200.0 * sin(steps * 0.05));
++    dev_touch(&w, 0x14, 0, x, y, 120);
++    if (steps == 1 || steps % 2 == 0) pad_event(pad, &w, FC('T', 'O', 'U', steps == 1 ? 1 : 2), (uint32_t)(x * 2000 / 4095) << 8 | (uint32_t)(y * 2000 / 4095) << 20, 470);
++    dev_end(steps % 7 == 3 ? &g_slow : &pad->out, pad->index, &w);
++    return;
++  } else if (screened) {                              /* the grid again: the finger lifts, then the side button */
++    const DWORD in = g_now - mode_at - 1000u;
++    if (circling) { circling = 0; dev_begin(&w, g_now); dev_touch(&w, 0x15, 0, 2048, 2048, 0); pad_event(pad, &w, FC('T', 'O', 'U', 3), 0, 0); dev_end(&pad->out, pad->index, &w); }
++    if (said) { dev_begin(&w, g_now); pad_event(pad, &w, FC('B', 'T', 'N', 0), 0, (uint32_t)(said - 1)); dev_end(&pad->out, pad->index, &w); said = 0; }
++    if (g_now - mode_at < 1000u || in >= 1800u) return;
++    if (in % 600u == 0u) { p->heard(h, MIM_DATA, p->user, 0x7F66B0u, 0); fp_press(pad, 1); said = 2; }
++    if (in % 600u == 150u) { p->heard(h, MIM_DATA, p->user, 0x0066B0u, 0); fp_press(pad, 0); said = 1; }
++    return;
++  }
+   const DWORD in = (g_now - 20000u) % 2000u;
+-  if (seen != p->pad->ev_n) { seen = p->pad->ev_n; fp_events(p->pad, FC('T', 'U', 'N', 'E'), &tune, 0); }
+-  if (in < was) { k++; target = (k % 3 + 1) * (k & 1 ? 1 : -1); p->heard(h, MIM_DATA, p->user, 0x643C91u, 0); }
++  const int words = g_slides == 1;
++  if (in < was) {
++    k++; target = (k % 3 + 1) * (k & 1 ? 1 : -1); p->heard(h, MIM_DATA, p->user, 0x643C91u, 0);
++    if (words) { dev_begin(&w, g_now); dev_touch(&w, 0x13, 0, 1000, 2048, 100); dev_end(&pad->out, pad->index, &w); }
++  }
+   was = in;
+   if (in < 1500u) {
+     const double go = in > 600u ? 1.0 : in / 600.0;
+     const double semis = target * go * (tune == 1u ? 1.0 : 0.952) + (tune == 1u ? 0.0 : 0.03 * ((k % 5) - 2));
+     const int b = 8192 + (int)(semis / 48.0 * 8192.0);
+     if (go < 1.0 || in < 640u) p->heard(h, MIM_DATA, p->user, 0xE1u | (DWORD)(b & 127) << 8 | (DWORD)(b >> 7) << 16, 0);
+-  } else if (in - 1500u <= 5u) p->heard(h, MIM_DATA, p->user, 0x403C81u, 0);
++    if (words && go < 1.0 && in % 10u == 0u && in) { dev_begin(&w, g_now); dev_touch(&w, 0x14, 0, 1000 + (int)(go * 800), 2048, 120); dev_end(&pad->out, pad->index, &w); }
++  } else if (in - 1500u <= 5u) {
++    p->heard(h, MIM_DATA, p->user, 0x403C81u, 0);
++    if (words && in == 1500u) { dev_begin(&w, g_now); dev_touch(&w, 0x15, 0, 1800, 2048, 0); dev_end(&pad->out, pad->index, &w); }
++  }
+ }
+ /* what a port's instruments said since they were last heard, handed to whoever listens on the port */
+ static void hand_over(port *p, int h, outq_t *q)
+@@ -186,12 +232,12 @@ static int load(const char *path, uint8_t *to)
+ 
+ int main(int argc, char **argv)
+ {
+-  enum { BOTH, KEYS_ONLY, PAD_ONLY, MUTE, REAL, TOLD, HELD, CHAIN, SLIDER, WHOS };
+-  static const char *WHO[WHOS] = { "both", "keys", "pad", "mute", "real", "told", "held", "chain", "slider" };
++  enum { BOTH, KEYS_ONLY, PAD_ONLY, MUTE, REAL, TOLD, HELD, CHAIN, SLIDER, AWAY, WHOS };
++  static const char *WHO[WHOS] = { "both", "keys", "pad", "mute", "real", "told", "held", "chain", "slider", "away" };
+   static int32_t found[256];
+   int who = -1;
+   for (int i = 0; i < WHOS && argc > 1; i++) if (!strcmp(argv[1], WHO[i])) who = i;
+-  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told|held|chain|slider GRID KEYS, then rolitap's own arguments\n"); return 2; }
++  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told|held|chain|slider|away GRID KEYS, then rolitap's own arguments\n"); return 2; }
+   const int grid_n = load(argv[2], g_grid_bin), keys_n = load(argv[3], g_keys_bin);
+   if (!grid_n || !keys_n) { printf("tapsim: no program in %s or in %s\n", argv[2], argv[3]); return 2; }
+   fp_init(&g_pad, g_grid_bin, grid_n);
+@@ -200,14 +246,14 @@ int main(int argc, char **argv)
+   if (who == REAL || who == TOLD || who == HELD) fk_touch_17(&g_keys);
+   g_keys.long_sync = who == TOLD;
+   if (who == HELD) { g_pad.finger = 0x14; g_keys.finger = 0x13; }
+-  g_slides = who == SLIDER;
++  g_slides = who == SLIDER ? 1 : who == AWAY ? 2 : 0;
+   if (who == CHAIN) {
+     g_chain.pad = &g_pad; g_chain.keys = &g_keys; g_chain.keys_first = 1;
+     g_chain.pad_side = 1;                              /* (the pad's left edge on the keyboard's right one: connector 6 to 7) */
+     g_port[0].name = "ROLI Piano M"; g_port[0].pad = &g_pad; g_port[0].keys = &g_keys; g_port[0].chain = &g_chain;
+     g_ports = 1;
+   } else {
+-    if (who == BOTH || who == PAD_ONLY || who == SLIDER || who == HELD) { g_port[g_ports].name = "Lightpad Block"; g_port[g_ports++].pad = &g_pad; }
++    if (who == BOTH || who == PAD_ONLY || who == SLIDER || who == AWAY || who == HELD) { g_port[g_ports].name = "Lightpad Block"; g_port[g_ports++].pad = &g_pad; }
+     if (who == BOTH || who == KEYS_ONLY || who == MUTE || who == REAL || who == TOLD || who == HELD) { g_port[g_ports].name = "ROLI Piano M"; g_port[g_ports++].keys = &g_keys; }
+   }
+   memcpy(found, g_keys.cfg, sizeof found);
+@@ -227,6 +273,29 @@ int main(int argc, char **argv)
+     for (int i = 0; i < g_keys.sets_n; i++) on |= g_keys.sets[i].id == 102 && g_keys.sets[i].v == 1;
+     if (!on) wrong("the keys' bend was off in the keyboard's mode and was never switched on", "");
+   }
++  if ((who == SLIDER || who == AWAY) && !strcmp(argv[4], "slide") && !said) {   /* what `slide` counted, against what was done */
++    travel *t = &g_travel; uint32_t mode = 9;
++#define HOLDS(what, text) do { if (!(what)) wrong("`slide` counted otherwise: ", text); } while (0)
++#define MID(x) t_at(&t->x, 0.5)
++    HOLDS(t->packets > 0 && t->whole == t->packets && !t->strange && !t->longer, "every packet of the pad's is read to its end");
++    HOLDS(t->counted[0] == 12 && t->counted[1] == 12 && t->mean[1] < 0.5 && t->mean[0] > 2.0 && t->mean[0] < 20.0, "twelve slides each way, in tune with ROLI's correction and some cents off without");
++    HOLDS(t->notes == 24 && MID(bend_gap) == 5.0, "a sliding finger's bend comes every 5 ms");
++    if (who == SLIDER) {
++      HOLDS(t->starts == t->notes && t->start_late.n == t->notes && MID(start_late) == 5.0 && t_at(&t->start_late, 1.0) == 5.0, "ROLI's word of a touch's start comes 5 ms after its note");
++      HOLDS(MID(move_gap) == 10.0, "ROLI's word of a sliding finger comes every 10 ms by the pad's clock");
++      HOLDS(t->screen_ms >= 10000 && t->screen_ms <= 10010 && t->words > 1900 && t->words < 2100 && t->tous > 950 && t->tous < 1050, "ten seconds on the host's screen: some 2,000 of ROLI's words, some 1,000 'TOU'");
++      HOLDS(MID(word_gap) == 5.0 && t_at(&t->word_gap, 1.0) == 5.0 && MID(word_came) == 5.0 && t_at(&t->word_came, 1.0) == 10.0, "ROLI's word every 5 ms by the pad's clock, and here 10 ms apart at most");
++      HOLDS(MID(way) == 0.0 && t_at(&t->way, 0.9) == 5.0 && t_at(&t->way, 1.0) == 5.0, "one packet in seven is 5 ms longer on its way");
++      HOLDS(MID(tou_gap) == 10.0 && MID(tou_came) == 10.0 && t->together == t->tous && MID(tou_late) == 0.0, "'TOU' every 10 ms, each in one packet with ROLI's word");
++      HOLDS(t->downs == 1 && t->down_late.n == 1 && MID(down_late) == 5.0, "a touch's start: 'TOU' 5 ms after ROLI's word");
++      HOLDS(t->behind >= t->tous && t->more >= t->tous, "'TOU' stood behind ROLI's word of the touch in the packet");
++      HOLDS(t->cc == 3 && t->key == 3 && t->btn == 3 && MID(key_late) == 5.0 && MID(btn_late) == 10.0, "three presses: ROLI's word 5 ms after the MIDI, 'BTN' 10 ms after");
++    } else {
++      HOLDS(!t->starts && !t->start_late.n && !t->move_gap.n, "a pad that tells of touches as MIDI only: none of ROLI's words");
++      HOLDS(!t->screen_ms && !t->words && !t->tous && !t->cc && !t->key && !t->btn, "nobody at the pad after the slides: nothing counted");
++    }
++    HOLDS(fp_events(&g_pad, FC('M', 'O', 'D', 'E'), &mode, 0) == 2 && mode == 0u, "the pad was given a screen of the host's once, and the grid again");
++  }
+   if (g_keys.api) wrong("the keyboard was left in API mode", "");
+   if (g_pad.api) wrong("the Lightpad was left in API mode", "");
+   for (int i = 0; i < g_ports; i++) if (g_port[i].in_open || g_port[i].out_open) wrong("a port was left open: ", g_port[i].name);
+diff --git a/apple/Core/tools/rolitap.c b/apple/Core/tools/rolitap.c
+index b03e37e..74d602c 100644
+--- a/apple/Core/tools/rolitap.c
++++ b/apple/Core/tools/rolitap.c
+@@ -24,7 +24,11 @@
+  *   rolitap slide LOG [N]  how well a glide on the Lightpad ends in tune, with ROLI's pitch correction ('TUNE' 1) and
+  *                        without: N slides a turn (6 when not given), four turns, in an order it does not tell until the
+  *                        end. A person slides from one pad to another, stops in its middle and lifts; what the bend said
+- *                        while the finger stood still is held against the nearest semitone. No sound.
++ *                        while the finger stood still is held against the nearest semitone. Then two short things, for
++ *                        the app's own screens on the pad: ten seconds of one finger moving on a screen of the host's
++ *                        ('MODE' 1), and three presses of the side button. A touch reaches a host three ways (as MIDI,
++ *                        in ROLI's own words with the pad's clock, as our program's 'TOU'): how often each comes and
++ *                        how late one is against another is counted and said. No sound.
+  *   rolitap snapped LOG [S]  what blocks snapped together tell, a Lightpad on a LUMI's end for one: for every port, the
+  *                        blocks on its cable (ROLI's topology: what each is, its number, which connector of each a link
+  *                        uses), five settings read on each by its number (its MIDI channels, MPE, its zone), and then,
+@@ -56,6 +60,7 @@
+ #include <stdarg.h>
+ #include <stdint.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <ctype.h>
+ #include <math.h>
+@@ -174,7 +179,12 @@ typedef struct {
+ } inst;
+ static inst g_inst[4]; static int g_n;
+ static FILE *g_log; static DWORD g_t0;
+-static struct { DWORD ms, v; } g_ring[8192]; static volatile LONG g_ring_n;   /* `slide`: what is played, with its time */
++static struct { DWORD ms, v; int who; } g_ring[8192]; static volatile LONG g_ring_n;   /* `slide`: what is played, with its time */
++/* and every SysEx as it came, with its time (the main loop takes them a few ms later): a touch's packet is some forty
++   bytes, a longer one is only counted. A port's thread claims a place, fills it and says so. */
++#define SXIN 4096
++typedef struct { DWORD ms; volatile LONG ready; int who, len; uint8_t m[128]; } sxin;
++static sxin g_sxin[SXIN]; static volatile LONG g_sxin_n;
+ static glow *volatile g_plays;                        /* `lights`: the engine that gets what is played */
+ 
+ static void byte_in(inst *x, uint8_t b)
+@@ -185,6 +195,11 @@ static void byte_in(inst *x, uint8_t b)
+   if (b == 0xF7) {
+     uint32_t w[GLOW_SX_MAX / 6 * 2 + 4];
+     x->part[x->part_n++] = b; x->open = 0;
++    { sxin *e = &g_sxin[(InterlockedIncrement(&g_sxin_n) - 1) & (SXIN - 1)];
++      InterlockedExchange(&e->ready, 0);
++      e->ms = timeGetTime(); e->who = (int)(x - g_inst); e->len = x->part_n <= (int)sizeof e->m ? x->part_n : 0;
++      memcpy(e->m, x->part, (size_t)e->len);
++      InterlockedExchange(&e->ready, 1); }
+     const int n = glow_sx_words(x->part, x->part_n, 0, w, (int)(sizeof w / sizeof w[0]));
+     if (!n) InterlockedIncrement(&x->bad);
+     for (int i = 0; i + 1 < n; i += 2) glow_sx_ump(x->sx, w[i], w[i + 1]);
+@@ -214,7 +229,7 @@ static void CALLBACK on_in(HMIDIIN h, UINT msg, DWORD_PTR user, DWORD_PTR p1, DW
+   (void)p2;
+   if (msg == MIM_DATA) {
+     InterlockedIncrement(&x->shorts); played(x, (DWORD)p1);
+-    const LONG i = g_ring_n & 8191; g_ring[i].ms = timeGetTime(); g_ring[i].v = (DWORD)p1; InterlockedIncrement(&g_ring_n);
++    const LONG i = g_ring_n & 8191; g_ring[i].ms = timeGetTime(); g_ring[i].v = (DWORD)p1; g_ring[i].who = (int)(x - g_inst); InterlockedIncrement(&g_ring_n);
+     return;
+   }
+   if (msg != MIM_LONGDATA && msg != MIM_LONGERROR) return;
+@@ -777,10 +792,10 @@ static int lights(const char *log, int hold)
+   return problems ? 1 : 0;
+ }
+ 
+-/* ---- slide: is a glide's end in tune? ------------------------------------------------------------------------------- */
++/* ---- slide: is a glide's end in tune? and how does a touch travel? -------------------------------------------------- */
+ #define SLIDES 120
+ typedef struct { int note, turn; double cents, moved; } slid;
+-typedef struct { int on, note, n; DWORD ms[256]; int bend[256]; } finger;
++typedef struct { int on, note, n; DWORD ms[256], last; int bend[256]; } finger;
+ /* a finger's note ended at `end`: where its glide stood from 350 to 80 ms before (it stood still, or this is no slide) */
+ static int slide_of(const finger *f, DWORD end, slid *o)
+ {
+@@ -797,12 +812,103 @@ static int slide_of(const finger *f, DWORD end, slid *o)
+   o->note = f->note; o->moved = semis; o->cents = 100.0 * (semis - floor(semis + 0.5));
+   return 1;
+ }
++
++/* A block in API mode tells a host of a touch three ways: as MIDI (the program on it playing), in ROLI's own words
++   (its protocol's touch messages, which carry the block's own clock: a packet's time in ms and each word's time after
++   it), and, on a screen of the host's, as our program's 'TOU' events. What a screen of the app's can be made of hangs
++   on how often each comes while a finger moves and how late one is against another, so `slide` counts that too.
++   Nothing is taken for granted of the firmware: what did not come is said, and a packet that ROLI's sizes do not read
++   to its end is counted with the kind it stopped at.
++
++   A packet, message by message, by the sizes of ROLI's protocol (roli_HostPacketDecoder.h). */
++enum { W_START = 1, W_MOVE, W_END, W_EVENT, W_KEY_DOWN, W_KEY_UP, W_OTHER };
++typedef struct { int what, finger, x, y, z; uint32_t t, a, b, c; } word;   /* t: the block's clock, in ms */
++/* -> how many words; *whole: it was read to its end; *strange: the kind it stopped at when it was not */
++static int walk(const uint8_t *m, int n, word *o, int cap, int *whole, int *strange)
++{
++  const uint8_t *d = m + 6; const int dn = n - 8, all = dn * 7;
++  int at = 0, k = 0;
++  *whole = 0; *strange = 0;
++  if (n < 13 || m[0] != 0xF0 || m[1] || m[2] != 0x21 || m[3] != 0x10 || m[4] != 0x77 || !(m[5] & 0x40) || m[n - 1] != 0xF7
++      || gate_sum(d, dn) != m[n - 2]) return 0;
++  const uint32_t t0 = bits(d, dn, &at, 32);
++  while (k < cap) {
++    if (all - at < 7) { *whole = 1; break; }
++    const int type = (int)bits(d, dn, &at, 7);
++    int need = -1;
++    if (!type) { *whole = nothing_more(d, dn, at); break; }
++    if (type == 0x30) { *whole = 1; break; }             /* (a line for a log: to the packet's end) */
++    if (type >= 0x10 && type <= 0x15) need = type >= 0x13 ? 66 : 42;
++    else if (type == 0x20 || type == 0x21) need = 17;
++    else if (type == 0x28) need = 96;
++    else if (type == 0x02) need = 10;
++    else if (type == 0x03) need = 39;
++    else if (type == 0x05) need = 8;
++    else if (type == 0x18 && all - at >= 4) {
++      const int cmd = (int)bits(d, dn, &at, 4);
++      need = cmd == 4 ? 104 : cmd == 0 ? 40 : cmd == 7 || cmd == 9 ? 0 : -1;
++    } else if ((type == 0x01 || type == 0x04) && all - at >= 23) {
++      at += 8;
++      const int nd = (int)bits(d, dn, &at, 7), nc = (int)bits(d, dn, &at, 8);
++      need = nd * 125 + nc * 24;
++    } else if ((type == 0x06 || type == 0x07) && all - at >= 14) {
++      at += 7;
++      need = 7 * (int)bits(d, dn, &at, 7);
++    }
++    if (need < 0 || all - at < need) { *strange = type; break; }
++    word *w = &o[k++];
++    memset(w, 0, sizeof *w); w->what = W_OTHER; w->t = t0;
++    if (type >= 0x10 && type <= 0x15) {
++      w->what = type == 0x10 || type == 0x13 ? W_START : type == 0x11 || type == 0x14 ? W_MOVE : W_END;
++      w->t = t0 + bits(d, dn, &at, 5); w->finger = (int)bits(d, dn, &at, 5);
++      w->x = (int)bits(d, dn, &at, 12); w->y = (int)bits(d, dn, &at, 12); w->z = (int)bits(d, dn, &at, 8);
++      if (type >= 0x13) at += 24;
++    } else if (type == 0x20 || type == 0x21) {
++      w->what = type == 0x20 ? W_KEY_DOWN : W_KEY_UP; w->t = t0 + bits(d, dn, &at, 5); w->a = bits(d, dn, &at, 12);
++    } else if (type == 0x28) {
++      w->what = W_EVENT; w->a = bits(d, dn, &at, 32); w->b = bits(d, dn, &at, 32); w->c = bits(d, dn, &at, 32);
++    } else at += need;
++  }
++  return k;
++}
++/* times in ms, gathered and then asked: the middle one, the one nine in ten lie under, the longest */
++#define TALLY 8192
++typedef struct { int n; float v[TALLY]; } tally;
++static void t_add(tally *t, double v) { if (t->n < TALLY) t->v[t->n++] = (float)v; }
++static int t_less(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
++static double t_at(tally *t, double part)
++{
++  if (!t->n) return 0;
++  qsort(t->v, (size_t)t->n, sizeof t->v[0], t_less);
++  return t->v[(int)(part * (t->n - 1) + 0.5)];
++}
++static void t_say(const char *before, tally *t, const char *after)
++{
++  if (!t->n) return;
++  printf("%s%.1f ms (nine in ten within %.1f, at most %.1f; of %d)%s", before, t_at(t, 0.5), t_at(t, 0.9), t_at(t, 1.0), t->n, after);
++}
++typedef struct {
++  int packets, whole, strange, strange_kind, more, behind, longer;   /* the Lightpad's packets, from the first turn on */
++  int notes, starts;                           /* while the grid played */
++  tally start_late, bend_gap, move_gap;
++  int screen_ms, words, tous, together, downs; /* on a screen of the host's */
++  tally word_gap, word_came, tou_gap, tou_came, tou_late, down_late, way;
++  int cc, key, btn;                            /* the side button */
++  tally key_late, btn_late;
++  double mean[2]; int counted[2];              /* (the slides: off by, as it is today and with ROLI's correction) */
++} travel;
++static travel g_travel;
++static int late_of(DWORD later, DWORD sooner) { return (int)(int32_t)(later - sooner); }
++
+ static int slide(const char *log, int each)
+ {
++  enum { SCREEN = 4, BUTTON = 5, DONE = 6 };
+   static finger f[16];
+   static slid s[SLIDES];
++  static DWORD note_at[1024], start_at[1024]; static uint8_t start_used[1024];
+   static const int ORDER[2][4] = { { 1, 0, 0, 1 }, { 0, 1, 1, 0 } };
+   const glow_config cfg = { 48000.0f, 0, 0 };
++  travel *tr = &g_travel;
+   glow *g = glow_open(&cfg);
+   if (!g) { printf("no engine\n"); return 2; }
+   g_log = fopen(log, "w");
+@@ -811,18 +917,21 @@ static int slide(const char *log, int each)
+   timeBeginPeriod(1);
+   g_t0 = timeGetTime();
+   const int *order = ORDER[(GetTickCount() >> 4) & 1];
+-  int problems = open_ports(g), n = 0, turn = -1, in_turn = 0, passed = 0; LONG read = 0;
++  int problems = open_ports(g), n = 0, turn = -1, in_turn = 0, passed = 0; LONG read = 0, sx_read = 0;
+   inst *x = 0;
+   for (int i = 0; i < g_n && !x; i++) if (g_inst[i].kind == PAD && g_inst[i].in_ok && g_inst[i].out_ok) x = &g_inst[i];
+   glow_pad *pad = x ? glow_pad_new(g) : 0;
+   if (!pad) { printf("no Lightpad to try it on\n"); close_ports(); timeEndPeriod(1); fclose(g_log); return 2; }
+-  printf("No sound will come from any of this. Four turns of %d slides.\n"
++  printf("No sound will come from any of this. Four turns of %d slides, then two short things more.\n"
+          "Press a pad, slide slowly sideways to another pad of the same row, stop in its middle, hold for a second, lift.\n"
+          "Any distance, left or right. Do them all in the same way.\nSetting up the Lightpad (some ten seconds) ...\n", each);
+-  DWORD t_last = g_t0;
++  DWORD t_last = g_t0, t_step = 0, screen_from = 0, pressed_at = 0;
++  uint32_t word_t[32], tou_t[16]; DWORD word_at[32], tou_at[16], word_last = 0, start_last = 0; int word_on[32], tou_on[16], way0 = 0, way_set = 0, screen = 0;
++  DWORD cc_at[8], key_at[8], btn_at[8];
++  memset(tr, 0, sizeof *tr); memset(word_on, 0, sizeof word_on); memset(tou_on, 0, sizeof tou_on);
+   glow_view(g, 0);
+   glow_pad_attach(pad, 0);
+-  while (turn < 4) {
++  while (turn < DONE) {
+     const DWORD ms = timeGetTime() - g_t0;
+     uint8_t m[GLOW_SX_MAX], out[GLOW_SX_MAX]; int len;
+     for (int i = 0; i < g_n; i++)
+@@ -832,15 +941,26 @@ static int slide(const char *log, int each)
+     const int st = glow_pad_state(pad);
+     int next = turn < 0 && st == GLOW_PAD_ON;
+     if (st == GLOW_PAD_FAIL || (turn < 0 && ms > 60000u)) { printf("the Lightpad did not take our program (%s)\n", pad_name(st)); problems++; break; }
+-    if (turn >= 0 && timeGetTime() - t_last > 180000u) { printf("nothing was played for three minutes: stopping\n"); break; }
++    if (turn >= 0 && turn < SCREEN && timeGetTime() - t_last > 180000u) { printf("nothing was played for three minutes: stopping\n"); break; }
++    /* what it played, as MIDI */
+     for (; read < g_ring_n; read++) {
+       const DWORD t = g_ring[read & 8191].ms, v = g_ring[read & 8191].v;
+       const int ch = (int)(v & 15), type = (int)(v & 0xF0), d1 = (int)(v >> 8 & 127), d2 = (int)(v >> 16 & 127);
++      if (g_ring[read & 8191].who != (int)(x - g_inst)) continue;    /* (a keyboard's notes are no slides) */
+       fprintf(g_log, "%6lu PLAY %02X %02X %02X\n", (unsigned long)(t - g_t0), (unsigned)(v & 0xFF), d1, d2);
+       if (turn < 0) continue;
++      if (turn == BUTTON && type == 0xB0 && d1 == 102 && d2 >= 64) { if (tr->cc < 8) cc_at[tr->cc++] = t; pressed_at = t; }
++      if (turn >= SCREEN) continue;
+       t_last = t;
+-      if (type == 0x90 && d2) { f[ch].on = 1; f[ch].note = d1; f[ch].n = 0; }
+-      else if (type == 0xE0 && f[ch].on) { const int i = f[ch].n++ & 255; f[ch].ms[i] = t; f[ch].bend[i] = (d2 << 7 | d1) - 8192; }
++      if (type == 0x90 && d2) {
++        f[ch].on = 1; f[ch].note = d1; f[ch].n = 0; f[ch].last = 0;
++        if (tr->notes < 1024) note_at[tr->notes++] = t;
++      }
++      else if (type == 0xE0 && f[ch].on) {
++        const int i = f[ch].n++ & 255; f[ch].ms[i] = t; f[ch].bend[i] = (d2 << 7 | d1) - 8192;
++        if (f[ch].last && t - f[ch].last < 100u) t_add(&tr->bend_gap, t - f[ch].last);
++        f[ch].last = t;
++      }
+       else if ((type == 0x80 || type == 0x90) && f[ch].on) {
+         f[ch].on = 0;
+         if (next || n >= SLIDES || in_turn >= each) continue;
+@@ -850,15 +970,87 @@ static int slide(const char *log, int each)
+         next = in_turn >= each;
+       }
+     }
++    /* and in ROLI's words and our program's, each packet with the time it came */
++    for (; sx_read < g_sxin_n; sx_read++) {
++      const sxin *e = &g_sxin[sx_read & (SXIN - 1)];
++      word w[64]; int whole, strange, touched = 0, behind = 0;
++      if (!e->ready) break;
++      if (e->who != (int)(x - g_inst) || turn < 0) continue;
++      tr->packets++;
++      if (!e->len) { tr->longer++; continue; }
++      const int k = walk(e->m, e->len, w, 64, &whole, &strange);
++      if (whole) tr->whole++; else { tr->strange++; tr->strange_kind = strange; note("a packet not read to its end: stopped at kind 0x%02X", strange); }
++      if (k > 1) tr->more++;
++      for (int i = 0; i < k; i++) {
++        const word *o = &w[i]; const int fi = o->finger & 31;
++        const int tou = o->what == W_EVENT && (o->a & 0xFFFFFF00u) == 0x544F5500u ? (int)(o->a & 255u) : 0;
++        if (o->what <= W_END) {
++          static const char *KIND[] = { "", "down", "move", "up" };
++          fprintf(g_log, "%6lu WORD %s finger %d at %d %d %d, the pad's clock %lu\n", (unsigned long)(e->ms - g_t0), KIND[o->what], o->finger, o->x, o->y, o->z, (unsigned long)o->t);
++          touched = 1;
++          if (turn < SCREEN) {
++            if (o->what == W_START && tr->starts < 1024) start_at[tr->starts++] = e->ms;
++            if (o->what == W_MOVE && word_on[fi] && o->t - word_t[fi] < 100u) t_add(&tr->move_gap, o->t - word_t[fi]);
++          } else if (turn == SCREEN && (screen_from || o->what != W_END)) {   /* (not the last slide's lift, on its way) */
++            if (!screen_from) screen_from = e->ms;
++            if (o->what == W_START) start_last = e->ms;
++            if (o->what == W_MOVE) {
++              tr->words++;
++              if (word_on[fi] && o->t - word_t[fi] < 100u) { t_add(&tr->word_gap, o->t - word_t[fi]); t_add(&tr->word_came, e->ms - word_at[fi]); }
++            }
++            if (!way_set) { way0 = (int)(int32_t)(e->ms - o->t); way_set = 1; }
++            t_add(&tr->way, (int)(int32_t)(e->ms - o->t) - way0);
++            word_last = e->ms;
++          }
++          word_on[fi] = o->what != W_END; word_t[fi] = o->t; word_at[fi] = e->ms;
++          continue;
++        }
++        if (touched) behind = 1;
++        if (o->what == W_EVENT) fprintf(g_log, "%6lu SAID %08lX %08lX %08lX, the pad's clock %lu\n", (unsigned long)(e->ms - g_t0), (unsigned long)o->a, (unsigned long)o->b, (unsigned long)o->c, (unsigned long)o->t);
++        if (o->what == W_KEY_DOWN || o->what == W_KEY_UP) fprintf(g_log, "%6lu WORD button %s, the pad's clock %lu\n", (unsigned long)(e->ms - g_t0), o->what == W_KEY_DOWN ? "down" : "up", (unsigned long)o->t);
++        if (tou && turn == SCREEN) {
++          const int ti = (int)(o->b & 15u);
++          if (!screen_from && tou != 3) screen_from = e->ms;
++          if (tou == 1) { tr->downs++; if (start_last && e->ms - start_last < 200u) t_add(&tr->down_late, late_of(e->ms, start_last)); }
++          if (tou == 2) {
++            tr->tous++; tr->together += touched;
++            if (tou_on[ti] && o->t - tou_t[ti] < 100u) { t_add(&tr->tou_gap, o->t - tou_t[ti]); t_add(&tr->tou_came, e->ms - tou_at[ti]); }
++            if (word_last && e->ms - word_last < 100u) t_add(&tr->tou_late, late_of(e->ms, word_last));
++          }
++          tou_on[ti] = tou != 3; tou_t[ti] = o->t; tou_at[ti] = e->ms;
++        }
++        if (turn == BUTTON && o->what == W_KEY_DOWN) { if (tr->key < 8) key_at[tr->key++] = e->ms; pressed_at = e->ms; }
++        if (turn == BUTTON && o->what == W_EVENT && o->a == 0x42544E00u && o->c == 1u) { if (tr->btn < 8) btn_at[tr->btn++] = e->ms; pressed_at = e->ms; }
++      }
++      tr->behind += behind;
++    }
+     if (next) {
+       turn++; in_turn = 0; t_last = timeGetTime();
+       for (int c = 0; c < 16; c++) f[c].on = 0;
+-      if (turn < 4) {
++      if (turn < SCREEN) {
+         send(x, out, enc_event(0, 0x54554E45u, (uint32_t)order[turn], 0, out), GATE_PAD);
+         note("turn %d: correction %d", turn, order[turn]);
+         printf("\nTurn %d of 4: %d slides.\n", turn + 1, each);
++      } else {
++        send(x, out, enc_event(0, 0x4D4F4445u, 1, 0, out), GATE_PAD); screen = 1;
++        note("a screen of the host's ('MODE' 1)");
++        t_step = timeGetTime();
++        printf("\nThank you. Two short things more.\nFirst: put ONE finger on the pad and draw circles, about one a second, for ten seconds. It counts from your touch.\n");
+       }
+     }
++    if (turn == SCREEN && ((screen_from && timeGetTime() - screen_from >= 10000u) || (!screen_from && timeGetTime() - t_step > 45000u))) {
++      if (screen_from) { tr->screen_ms = (int)(timeGetTime() - screen_from); printf("Stop, thank you.\n"); }
++      else printf("  (no touch came from the pad: left out)\n");
++      send(x, out, enc_event(0, 0x4D4F4445u, 0, 0, out), GATE_PAD); screen = 0;
++      note("the grid again ('MODE' 0)");
++      turn = BUTTON; t_step = timeGetTime();
++      printf("Last: press the button on the pad's side three times.\n");
++    }
++    if (turn == BUTTON) {
++      const int downs = tr->cc > tr->key ? (tr->cc > tr->btn ? tr->cc : tr->btn) : (tr->key > tr->btn ? tr->key : tr->btn);
++      if (downs >= 3 && timeGetTime() - pressed_at > 600u) turn = DONE;
++      else if (timeGetTime() - t_step > 30000u) { if (!downs) printf("  (no press of the button came from the pad: left out)\n"); turn = DONE; }
++    }
+     Sleep(5);
+   }
+   if (turn >= 0) printf("\n%-26s %7s %14s %12s\n", "", "slides", "off by (mean)", "worst");
+@@ -866,14 +1058,55 @@ static int slide(const char *log, int each)
+     double sum = 0, worst = 0, lean = 0; int k = 0;
+     for (int i = 0; i < n; i++) if (order[s[i].turn] == w) { const double c = fabs(s[i].cents); sum += c; lean += s[i].moved > 0 ? s[i].cents : -s[i].cents; if (c > worst) worst = c; k++; }
+     if (k) printf("%-26s %7d %8.1f cents %6.1f cents   (short of the pad by %.1f)\n", w ? "with ROLI's correction" : "as it is today", k, sum / k, worst, -lean / k);
++    tr->counted[w] = k; tr->mean[w] = k ? sum / k : 0;
+   }
+   printf("not counted: %d; the order was", passed);
+   for (int t = 0; t < 4; t++) printf(" %s", order[t] ? "with" : "without");
+   printf("\n");
++  /* how a touch travelled */
++  for (int i = 0; i < tr->notes; i++) {                 /* each note and ROLI's word of the touch that made it: the nearest */
++    int best = -1;
++    for (int j = 0; j < tr->starts; j++)
++      if (!start_used[j] && abs(late_of(start_at[j], note_at[i])) <= 60 && (best < 0 || abs(late_of(start_at[j], note_at[i])) < abs(late_of(start_at[best], note_at[i])))) best = j;
++    if (best >= 0) { start_used[best] = 1; t_add(&tr->start_late, late_of(start_at[best], note_at[i])); }
++  }
++  for (int i = 0; i < tr->cc && i < tr->key; i++) t_add(&tr->key_late, late_of(key_at[i], cc_at[i]));
++  for (int i = 0; i < tr->cc && i < tr->btn; i++) t_add(&tr->btn_late, late_of(btn_at[i], cc_at[i]));
++  if (tr->packets) {
++    printf("\nHow a touch travels from the pad (for the app's own screens on it):\n");
++    printf("  the pad's packets: %d, read to their end %d", tr->packets, tr->whole);
++    if (tr->strange) printf(", not %d (the last stopped at a message of kind 0x%02X)", tr->strange, tr->strange_kind);
++    if (tr->longer) printf(", too long to keep %d", tr->longer);
++    printf("; more than one message in %d; something stood behind ROLI's word of a touch in %d\n", tr->more, tr->behind);
++    printf("  while the grid played: %d notes, ROLI's own word of %d touches' starts%s\n", tr->notes, tr->starts,
++           tr->starts ? "" : " (a pad that plays tells a host of its touches as MIDI only)");
++    t_say("    ROLI's word of a touch came after the note it made by ", &tr->start_late, " (less than nothing: before it)\n");
++    t_say("    a sliding finger: a bend every ", &tr->bend_gap, "\n");
++    t_say("    and ROLI's word of it, by the pad's clock, every ", &tr->move_gap, "\n");
++  }
++  if (tr->screen_ms) {
++    const double least = t_at(&tr->way, 0.0);
++    for (int i = 0; i < tr->way.n; i++) tr->way.v[i] -= (float)least;
++    printf("  on a screen of the host's, %.1f s of a finger moving: ROLI's own word of it %d times, our program's 'TOU' %d times\n", tr->screen_ms / 1000.0, tr->words, tr->tous);
++    t_say("    ROLI's word, by the pad's clock, every ", &tr->word_gap, "\n");
++    t_say("    and as it came here, every ", &tr->word_came, "\n");
++    t_say("    on its way here it was longer than the quickest by ", &tr->way, "\n");
++    t_say("    'TOU', by the pad's clock, every ", &tr->tou_gap, "\n");
++    t_say("    and as it came here, every ", &tr->tou_came, "\n");
++    if (tr->tous) printf("    'TOU' in one packet with ROLI's word of the same touch: %d of %d\n", tr->together, tr->tous);
++    t_say("    'TOU' came after ROLI's word before it by ", &tr->tou_late, "\n");
++    t_say("    a touch's start: 'TOU' came after ROLI's word of it by ", &tr->down_late, "\n");
++  }
++  if (tr->cc || tr->key || tr->btn) {
++    printf("  the side button: as MIDI (CC 102) %d, in ROLI's own word %d, as our program's 'BTN' %d\n", tr->cc, tr->key, tr->btn);
++    t_say("    ROLI's word came after the MIDI by ", &tr->key_late, "\n");
++    t_say("    'BTN' came after the MIDI by ", &tr->btn_late, "\n");
++  }
+   if (x->refused) problems++;
++  uint8_t last[32];
++  if (screen) send(x, last, enc_event(0, 0x4D4F4445u, 0, 0, last), GATE_PAD);
+   glow_pad_detach(pad, timeGetTime() - g_t0);
+-  uint8_t out[32];
+-  send(x, out, enc_command(0, 2, out), GATE_PAD);        /* API mode off: ROLI's own program again */
++  send(x, last, enc_command(0, 2, last), GATE_PAD);      /* API mode off: ROLI's own program again */
+   pump(1000, 0);
+   close_ports();
+   glow_pad_free(pad);
+diff --git a/apple/README.md b/apple/README.md
+index e422116..c315819 100644
+--- a/apple/README.md
++++ b/apple/README.md
+@@ -396,7 +396,11 @@ against part 5 (the same with our program on it). It says what the mode's switch
+ were and what the driver made of them, and sets the bends of part 1 beside those of part 5: on a keyboard whose keys
+ did not bend, none before and some after. `rolitap slide LOG` measures
+ how near a glide on the Lightpad ends to the pad it was meant for, with ROLI's pitch correction and without, in turns
+-whose order it only tells at the end. `rolitap snapped LOG` is for blocks snapped together, which share one cable:
++whose order it only tells at the end. It ends with ten seconds of one finger on a screen of the host's and three
++presses of the side button, and says how a touch travels: a block tells a host of one as MIDI, in ROLI's own words
++with the block's clock, and through our program ('TOU', 'BTN'), and how often each comes and how late one is against
++another decides what the app's own screens on a pad can be made of. Every packet is kept with the time it came and
++read by ROLI's sizes; one that is not read to its end is counted. `rolitap snapped LOG` is for blocks snapped together, which share one cable:
+ it asks what is on each cable (ROLI's list: every block's kind and number, and the connector at each end of a link),
+ reads five settings on every block by its number (its MIDI channels, MPE, its zone), and has a person play one block
+ at a time to see which channels each sends on. It sends questions only. On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
+-- 
+2.43.0
+
+
+From 9d4d02b0f836a5240d4de270bbc90b087e8ed38f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 01:59:17 +0000
+Subject: [PATCH 4/5] rolitap slide: a pad's clock that stands still is said,
+ and nothing is counted by it
+
+On 17 December 2026 every packet of a real Lightpad's and LUMI's (493, read again with the tool's reader:
+all to their end, several messages in many) had 0 for its time. None held a touch, so whether a real
+block stamps the packets that do is not known. The report now keeps the time of every packet that held a
+touch, says when it never moved, and then gives its times as they came here only.
+
+tapsim: still, a pad as slider's whose packets say 0 for their time.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NYAiqyK4EVP2SuALWLf6cZ
+---
+ apple/Core/test/roli_fakes.h |  5 +++--
+ apple/Core/test/run.sh       |  1 +
+ apple/Core/test/tapsim.c     | 39 ++++++++++++++++++++----------------
+ apple/Core/tools/rolitap.c   | 24 +++++++++++++++-------
+ 4 files changed, 43 insertions(+), 26 deletions(-)
+
+diff --git a/apple/Core/test/roli_fakes.h b/apple/Core/test/roli_fakes.h
+index 644eb23..9b55407 100644
+--- a/apple/Core/test/roli_fakes.h
++++ b/apple/Core/test/roli_fakes.h
+@@ -86,6 +86,7 @@ typedef struct {
+   int asks, packets, pings, topos;
+   int index;                           /* the number its messages carry */
+   int drained;                         /* how much of its battery is gone (it tells 20 of 31 less this) */
++  int no_clock;                        /* its packets say 0 for their time, as a real one's did (17 December 2026) */
+   int finger;                          /* a finger is on it (0x10 .. 0x15, the kind of ROLI's word of it; 0: none): that
+                                           word comes first in every packet it sends but its list of blocks */
+   char serial[17];
+@@ -102,7 +103,7 @@ static void fp_init(fpad *p, const uint8_t *program, int n)
+   strcpy(p->serial, "LPMTESTPAD000001");
+   for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) { p->cfg[C[i][0]] = C[i][1]; p->has[C[i][0]] = 1; }
+ }
+-static void fp_begin(const fpad *p, wb_t *w, uint32_t now) { dev_begin(w, now); if (p->finger) dev_touch(w, p->finger, 1, 1234, 3210, 200); }
++static void fp_begin(const fpad *p, wb_t *w, uint32_t now) { dev_begin(w, p->no_clock ? 0 : now); if (p->finger) dev_touch(w, p->finger, 1, 1234, 3210, 200); }
+ static void fp_ack(fpad *p, int pk) { wb_t w; fp_begin(p, &w, p->now); wput(&w, 0x02, 7); wput(&w, (uint32_t)pk, 10); dev_end(&p->out, p->index, &w); }
+ static void fp_let_go(fpad *p) { p->api = 0; p->running = 0; }
+ /* a packet of a block's memory: what it says is written -> 0 when any of it falls outside the program's area */
+@@ -142,7 +143,7 @@ static void fp_receive(fpad *p, const uint8_t *d, int n, uint32_t now)   /* a Sy
+     else if (cmd == 3) { if (p->api) p->api_at = now; p->pings++; fp_ack(p, p->last_packet); }
+     else if (cmd == 1) {                            /* what are you? (a real one tells, asked on block 0) */
+       p->topos++;
+-      wb_t w; dev_begin(&w, now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, 1, 7); wput(&w, 0, 8);
++      wb_t w; dev_begin(&w, p->no_clock ? 0 : now); wput(&w, 0x01, 7); wput(&w, 1, 8); wput(&w, 1, 7); wput(&w, 0, 8);
+       for (const char *c = p->serial; *c; c++) wput(&w, (uint32_t)*c, 7);
+       wput(&w, (uint32_t)p->index, 7); wput(&w, (uint32_t)(20 - p->drained), 5); wput(&w, 0, 1); dev_end(&p->out, p->index, &w);
+     }
+diff --git a/apple/Core/test/run.sh b/apple/Core/test/run.sh
+index b50bddc..ef7786a 100644
+--- a/apple/Core/test/run.sh
++++ b/apple/Core/test/run.sh
+@@ -152,6 +152,7 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ];
+ 0 held play tap.log 3
+ 0 held lights tap.log 3
+ 0 slider slide tap.log 6
++0 still slide tap.log 6
+ 0 away slide tap.log 6
+ 0 chain snapped tap.log 3
+ 0 both snapped tap.log 0
+diff --git a/apple/Core/test/tapsim.c b/apple/Core/test/tapsim.c
+index c0326a4..9e61d50 100644
+--- a/apple/Core/test/tapsim.c
++++ b/apple/Core/test/tapsim.c
+@@ -18,6 +18,7 @@
+  *                  slider: a Lightpad on which someone slides from pad to pad, every two seconds (for `slide`), then
+  *                  circles on the host's screen and presses the side button, the pad telling of every touch in ROLI's
+  *                  own words too;
++ *                  still: as slider, on a pad whose packets say 0 for their time, as a real one's did;
+  *                  away: the same slides on a pad that tells of touches as MIDI only, by someone who then goes away:
+  *                  nothing on the host's screen, no press of the button
+  *     GRID, KEYS   pad/afterglow-grid.bin and pad/afterglow-keys.bin: the programs the pretend ones may be given
+@@ -92,7 +93,7 @@ static void someone_slides(port *p, int h)
+   if (g_slides > 1) { if (screened) return; }         /* (away: gone after the slides) */
+   else if (mode == 1u) {                              /* a screen of the host's: a finger in circles */
+     if (g_now - mode_at < 1000u) return;
+-    dev_begin(&w, g_now);
++    dev_begin(&w, pad->no_clock ? 0 : g_now);
+     if (!circling) { circling = 1; steps = 0; dev_touch(&w, 0x13, 0, 3248, 2048, 100); dev_end(&pad->out, pad->index, &w); return; }
+     steps++;
+     const int x = 2048 + (int)(1200.0 * cos(steps * 0.05)), y = 2048 + (int)(1200.0 * sin(steps * 0.05));
+@@ -102,8 +103,8 @@ static void someone_slides(port *p, int h)
+     return;
+   } else if (screened) {                              /* the grid again: the finger lifts, then the side button */
+     const DWORD in = g_now - mode_at - 1000u;
+-    if (circling) { circling = 0; dev_begin(&w, g_now); dev_touch(&w, 0x15, 0, 2048, 2048, 0); pad_event(pad, &w, FC('T', 'O', 'U', 3), 0, 0); dev_end(&pad->out, pad->index, &w); }
+-    if (said) { dev_begin(&w, g_now); pad_event(pad, &w, FC('B', 'T', 'N', 0), 0, (uint32_t)(said - 1)); dev_end(&pad->out, pad->index, &w); said = 0; }
++    if (circling) { circling = 0; dev_begin(&w, pad->no_clock ? 0 : g_now); dev_touch(&w, 0x15, 0, 2048, 2048, 0); pad_event(pad, &w, FC('T', 'O', 'U', 3), 0, 0); dev_end(&pad->out, pad->index, &w); }
++    if (said) { dev_begin(&w, pad->no_clock ? 0 : g_now); pad_event(pad, &w, FC('B', 'T', 'N', 0), 0, (uint32_t)(said - 1)); dev_end(&pad->out, pad->index, &w); said = 0; }
+     if (g_now - mode_at < 1000u || in >= 1800u) return;
+     if (in % 600u == 0u) { p->heard(h, MIM_DATA, p->user, 0x7F66B0u, 0); fp_press(pad, 1); said = 2; }
+     if (in % 600u == 150u) { p->heard(h, MIM_DATA, p->user, 0x0066B0u, 0); fp_press(pad, 0); said = 1; }
+@@ -113,7 +114,7 @@ static void someone_slides(port *p, int h)
+   const int words = g_slides == 1;
+   if (in < was) {
+     k++; target = (k % 3 + 1) * (k & 1 ? 1 : -1); p->heard(h, MIM_DATA, p->user, 0x643C91u, 0);
+-    if (words) { dev_begin(&w, g_now); dev_touch(&w, 0x13, 0, 1000, 2048, 100); dev_end(&pad->out, pad->index, &w); }
++    if (words) { dev_begin(&w, pad->no_clock ? 0 : g_now); dev_touch(&w, 0x13, 0, 1000, 2048, 100); dev_end(&pad->out, pad->index, &w); }
+   }
+   was = in;
+   if (in < 1500u) {
+@@ -121,10 +122,10 @@ static void someone_slides(port *p, int h)
+     const double semis = target * go * (tune == 1u ? 1.0 : 0.952) + (tune == 1u ? 0.0 : 0.03 * ((k % 5) - 2));
+     const int b = 8192 + (int)(semis / 48.0 * 8192.0);
+     if (go < 1.0 || in < 640u) p->heard(h, MIM_DATA, p->user, 0xE1u | (DWORD)(b & 127) << 8 | (DWORD)(b >> 7) << 16, 0);
+-    if (words && go < 1.0 && in % 10u == 0u && in) { dev_begin(&w, g_now); dev_touch(&w, 0x14, 0, 1000 + (int)(go * 800), 2048, 120); dev_end(&pad->out, pad->index, &w); }
++    if (words && go < 1.0 && in % 10u == 0u && in) { dev_begin(&w, pad->no_clock ? 0 : g_now); dev_touch(&w, 0x14, 0, 1000 + (int)(go * 800), 2048, 120); dev_end(&pad->out, pad->index, &w); }
+   } else if (in - 1500u <= 5u) {
+     p->heard(h, MIM_DATA, p->user, 0x403C81u, 0);
+-    if (words && in == 1500u) { dev_begin(&w, g_now); dev_touch(&w, 0x15, 0, 1800, 2048, 0); dev_end(&pad->out, pad->index, &w); }
++    if (words && in == 1500u) { dev_begin(&w, pad->no_clock ? 0 : g_now); dev_touch(&w, 0x15, 0, 1800, 2048, 0); dev_end(&pad->out, pad->index, &w); }
+   }
+ }
+ /* what a port's instruments said since they were last heard, handed to whoever listens on the port */
+@@ -232,12 +233,12 @@ static int load(const char *path, uint8_t *to)
+ 
+ int main(int argc, char **argv)
+ {
+-  enum { BOTH, KEYS_ONLY, PAD_ONLY, MUTE, REAL, TOLD, HELD, CHAIN, SLIDER, AWAY, WHOS };
+-  static const char *WHO[WHOS] = { "both", "keys", "pad", "mute", "real", "told", "held", "chain", "slider", "away" };
++  enum { BOTH, KEYS_ONLY, PAD_ONLY, MUTE, REAL, TOLD, HELD, CHAIN, SLIDER, STILL, AWAY, WHOS };
++  static const char *WHO[WHOS] = { "both", "keys", "pad", "mute", "real", "told", "held", "chain", "slider", "still", "away" };
+   static int32_t found[256];
+   int who = -1;
+   for (int i = 0; i < WHOS && argc > 1; i++) if (!strcmp(argv[1], WHO[i])) who = i;
+-  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told|held|chain|slider|away GRID KEYS, then rolitap's own arguments\n"); return 2; }
++  if (argc < 5 || who < 0) { printf("tapsim both|keys|pad|mute|real|told|held|chain|slider|still|away GRID KEYS, then rolitap's own arguments\n"); return 2; }
+   const int grid_n = load(argv[2], g_grid_bin), keys_n = load(argv[3], g_keys_bin);
+   if (!grid_n || !keys_n) { printf("tapsim: no program in %s or in %s\n", argv[2], argv[3]); return 2; }
+   fp_init(&g_pad, g_grid_bin, grid_n);
+@@ -246,14 +247,15 @@ int main(int argc, char **argv)
+   if (who == REAL || who == TOLD || who == HELD) fk_touch_17(&g_keys);
+   g_keys.long_sync = who == TOLD;
+   if (who == HELD) { g_pad.finger = 0x14; g_keys.finger = 0x13; }
+-  g_slides = who == SLIDER ? 1 : who == AWAY ? 2 : 0;
++  g_slides = who == SLIDER || who == STILL ? 1 : who == AWAY ? 2 : 0;
++  g_pad.no_clock = who == STILL;
+   if (who == CHAIN) {
+     g_chain.pad = &g_pad; g_chain.keys = &g_keys; g_chain.keys_first = 1;
+     g_chain.pad_side = 1;                              /* (the pad's left edge on the keyboard's right one: connector 6 to 7) */
+     g_port[0].name = "ROLI Piano M"; g_port[0].pad = &g_pad; g_port[0].keys = &g_keys; g_port[0].chain = &g_chain;
+     g_ports = 1;
+   } else {
+-    if (who == BOTH || who == PAD_ONLY || who == SLIDER || who == AWAY || who == HELD) { g_port[g_ports].name = "Lightpad Block"; g_port[g_ports++].pad = &g_pad; }
++    if (who == BOTH || who == PAD_ONLY || who == SLIDER || who == STILL || who == AWAY || who == HELD) { g_port[g_ports].name = "Lightpad Block"; g_port[g_ports++].pad = &g_pad; }
+     if (who == BOTH || who == KEYS_ONLY || who == MUTE || who == REAL || who == TOLD || who == HELD) { g_port[g_ports].name = "ROLI Piano M"; g_port[g_ports++].keys = &g_keys; }
+   }
+   memcpy(found, g_keys.cfg, sizeof found);
+@@ -273,20 +275,23 @@ int main(int argc, char **argv)
+     for (int i = 0; i < g_keys.sets_n; i++) on |= g_keys.sets[i].id == 102 && g_keys.sets[i].v == 1;
+     if (!on) wrong("the keys' bend was off in the keyboard's mode and was never switched on", "");
+   }
+-  if ((who == SLIDER || who == AWAY) && !strcmp(argv[4], "slide") && !said) {   /* what `slide` counted, against what was done */
++  if ((who == SLIDER || who == STILL || who == AWAY) && !strcmp(argv[4], "slide") && !said) {   /* what `slide` counted, against what was done */
+     travel *t = &g_travel; uint32_t mode = 9;
+ #define HOLDS(what, text) do { if (!(what)) wrong("`slide` counted otherwise: ", text); } while (0)
+ #define MID(x) t_at(&t->x, 0.5)
+     HOLDS(t->packets > 0 && t->whole == t->packets && !t->strange && !t->longer, "every packet of the pad's is read to its end");
+     HOLDS(t->counted[0] == 12 && t->counted[1] == 12 && t->mean[1] < 0.5 && t->mean[0] > 2.0 && t->mean[0] < 20.0, "twelve slides each way, in tune with ROLI's correction and some cents off without");
+     HOLDS(t->notes == 24 && MID(bend_gap) == 5.0, "a sliding finger's bend comes every 5 ms");
+-    if (who == SLIDER) {
++    if (who != AWAY) {
+       HOLDS(t->starts == t->notes && t->start_late.n == t->notes && MID(start_late) == 5.0 && t_at(&t->start_late, 1.0) == 5.0, "ROLI's word of a touch's start comes 5 ms after its note");
+-      HOLDS(MID(move_gap) == 10.0, "ROLI's word of a sliding finger comes every 10 ms by the pad's clock");
+       HOLDS(t->screen_ms >= 10000 && t->screen_ms <= 10010 && t->words > 1900 && t->words < 2100 && t->tous > 950 && t->tous < 1050, "ten seconds on the host's screen: some 2,000 of ROLI's words, some 1,000 'TOU'");
+-      HOLDS(MID(word_gap) == 5.0 && t_at(&t->word_gap, 1.0) == 5.0 && MID(word_came) == 5.0 && t_at(&t->word_came, 1.0) == 10.0, "ROLI's word every 5 ms by the pad's clock, and here 10 ms apart at most");
+-      HOLDS(MID(way) == 0.0 && t_at(&t->way, 0.9) == 5.0 && t_at(&t->way, 1.0) == 5.0, "one packet in seven is 5 ms longer on its way");
+-      HOLDS(MID(tou_gap) == 10.0 && MID(tou_came) == 10.0 && t->together == t->tous && MID(tou_late) == 0.0, "'TOU' every 10 ms, each in one packet with ROLI's word");
++      HOLDS(MID(word_came) == 5.0 && t_at(&t->word_came, 1.0) == 10.0 && !t->stray, "ROLI's word comes here every 5 ms, 10 ms apart at most, and no note is played on the host's screen");
++      if (who == SLIDER) {
++        HOLDS(t->clock_runs && MID(move_gap) == 10.0, "ROLI's word of a sliding finger comes every 10 ms by the pad's clock");
++        HOLDS(MID(word_gap) == 5.0 && t_at(&t->word_gap, 1.0) == 5.0 && MID(tou_gap) == 10.0, "by the pad's clock ROLI's word every 5 ms, 'TOU' every 10");
++        HOLDS(MID(way) == 0.0 && t_at(&t->way, 0.9) == 5.0 && t_at(&t->way, 1.0) == 5.0, "one packet in seven is 5 ms longer on its way");
++      } else HOLDS(t->clocked > 2000 && !t->clock_runs && !t->clock_lo && !t->move_gap.n && !t->word_gap.n && !t->tou_gap.n && !t->way.n, "a clock that stands still at 0 is said, and nothing is counted by it");
++      HOLDS(MID(tou_came) == 10.0 && t->together == t->tous && MID(tou_late) == 0.0, "'TOU' every 10 ms, each in one packet with ROLI's word");
+       HOLDS(t->downs == 1 && t->down_late.n == 1 && MID(down_late) == 5.0, "a touch's start: 'TOU' 5 ms after ROLI's word");
+       HOLDS(t->behind >= t->tous && t->more >= t->tous, "'TOU' stood behind ROLI's word of the touch in the packet");
+       HOLDS(t->cc == 3 && t->key == 3 && t->btn == 3 && MID(key_late) == 5.0 && MID(btn_late) == 10.0, "three presses: ROLI's word 5 ms after the MIDI, 'BTN' 10 ms after");
+diff --git a/apple/Core/tools/rolitap.c b/apple/Core/tools/rolitap.c
+index 74d602c..36c8c40 100644
+--- a/apple/Core/tools/rolitap.c
++++ b/apple/Core/tools/rolitap.c
+@@ -817,12 +817,13 @@ static int slide_of(const finger *f, DWORD end, slid *o)
+    (its protocol's touch messages, which carry the block's own clock: a packet's time in ms and each word's time after
+    it), and, on a screen of the host's, as our program's 'TOU' events. What a screen of the app's can be made of hangs
+    on how often each comes while a finger moves and how late one is against another, so `slide` counts that too.
+-   Nothing is taken for granted of the firmware: what did not come is said, and a packet that ROLI's sizes do not read
+-   to its end is counted with the kind it stopped at.
++   Nothing is taken for granted of the firmware: what did not come is said, a packet that ROLI's sizes do not read to
++   its end is counted with the kind it stopped at, and a clock that stands still is said and not counted by (on 17
++   December 2026 every packet of a real Lightpad's and LUMI's had 0 for its time; none of them held a touch).
+ 
+    A packet, message by message, by the sizes of ROLI's protocol (roli_HostPacketDecoder.h). */
+ enum { W_START = 1, W_MOVE, W_END, W_EVENT, W_KEY_DOWN, W_KEY_UP, W_OTHER };
+-typedef struct { int what, finger, x, y, z; uint32_t t, a, b, c; } word;   /* t: the block's clock, in ms */
++typedef struct { int what, finger, x, y, z; uint32_t t, pt, a, b, c; } word;   /* t: the block's clock, in ms; pt: its packet's */
+ /* -> how many words; *whole: it was read to its end; *strange: the kind it stopped at when it was not */
+ static int walk(const uint8_t *m, int n, word *o, int cap, int *whole, int *strange)
+ {
+@@ -857,7 +858,7 @@ static int walk(const uint8_t *m, int n, word *o, int cap, int *whole, int *stra
+     }
+     if (need < 0 || all - at < need) { *strange = type; break; }
+     word *w = &o[k++];
+-    memset(w, 0, sizeof *w); w->what = W_OTHER; w->t = t0;
++    memset(w, 0, sizeof *w); w->what = W_OTHER; w->t = t0; w->pt = t0;
+     if (type >= 0x10 && type <= 0x15) {
+       w->what = type == 0x10 || type == 0x13 ? W_START : type == 0x11 || type == 0x14 ? W_MOVE : W_END;
+       w->t = t0 + bits(d, dn, &at, 5); w->finger = (int)bits(d, dn, &at, 5);
+@@ -889,9 +890,10 @@ static void t_say(const char *before, tally *t, const char *after)
+ }
+ typedef struct {
+   int packets, whole, strange, strange_kind, more, behind, longer;   /* the Lightpad's packets, from the first turn on */
++  int clocked, clock_runs; uint32_t clock_lo, clock_hi;              /* the time in its packets that held a touch */
+   int notes, starts;                           /* while the grid played */
+   tally start_late, bend_gap, move_gap;
+-  int screen_ms, words, tous, together, downs; /* on a screen of the host's */
++  int screen_ms, words, tous, together, downs, stray;   /* on a screen of the host's (stray: notes it still played) */
+   tally word_gap, word_came, tou_gap, tou_came, tou_late, down_late, way;
+   int cc, key, btn;                            /* the side button */
+   tally key_late, btn_late;
+@@ -950,6 +952,7 @@ static int slide(const char *log, int each)
+       fprintf(g_log, "%6lu PLAY %02X %02X %02X\n", (unsigned long)(t - g_t0), (unsigned)(v & 0xFF), d1, d2);
+       if (turn < 0) continue;
+       if (turn == BUTTON && type == 0xB0 && d1 == 102 && d2 >= 64) { if (tr->cc < 8) cc_at[tr->cc++] = t; pressed_at = t; }
++      if (turn == SCREEN && type == 0x90 && d2) { tr->stray++; if (!screen_from) screen_from = t; }   /* (it should play nothing now) */
+       if (turn >= SCREEN) continue;
+       t_last = t;
+       if (type == 0x90 && d2) {
+@@ -988,6 +991,8 @@ static int slide(const char *log, int each)
+           static const char *KIND[] = { "", "down", "move", "up" };
+           fprintf(g_log, "%6lu WORD %s finger %d at %d %d %d, the pad's clock %lu\n", (unsigned long)(e->ms - g_t0), KIND[o->what], o->finger, o->x, o->y, o->z, (unsigned long)o->t);
+           touched = 1;
++          if (!tr->clocked++ || o->pt < tr->clock_lo) tr->clock_lo = o->pt;
++          if (o->pt > tr->clock_hi) tr->clock_hi = o->pt;
+           if (turn < SCREEN) {
+             if (o->what == W_START && tr->starts < 1024) start_at[tr->starts++] = e->ms;
+             if (o->what == W_MOVE && word_on[fi] && o->t - word_t[fi] < 100u) t_add(&tr->move_gap, o->t - word_t[fi]);
+@@ -1072,12 +1077,16 @@ static int slide(const char *log, int each)
+   }
+   for (int i = 0; i < tr->cc && i < tr->key; i++) t_add(&tr->key_late, late_of(key_at[i], cc_at[i]));
+   for (int i = 0; i < tr->cc && i < tr->btn; i++) t_add(&tr->btn_late, late_of(btn_at[i], cc_at[i]));
++  tr->clock_runs = tr->clock_hi - tr->clock_lo > 31u;   /* (a word's own time is at most 31 ms after its packet's) */
++  if (!tr->clock_runs) { tr->move_gap.n = 0; tr->word_gap.n = 0; tr->tou_gap.n = 0; tr->way.n = 0; }
+   if (tr->packets) {
+     printf("\nHow a touch travels from the pad (for the app's own screens on it):\n");
+     printf("  the pad's packets: %d, read to their end %d", tr->packets, tr->whole);
+     if (tr->strange) printf(", not %d (the last stopped at a message of kind 0x%02X)", tr->strange, tr->strange_kind);
+     if (tr->longer) printf(", too long to keep %d", tr->longer);
+     printf("; more than one message in %d; something stood behind ROLI's word of a touch in %d\n", tr->more, tr->behind);
++    if (tr->clocked && !tr->clock_runs)
++      printf("  the pad's clock stands still in its packets (%lu in every one that held a touch): times are as they came here\n", (unsigned long)tr->clock_lo);
+     printf("  while the grid played: %d notes, ROLI's own word of %d touches' starts%s\n", tr->notes, tr->starts,
+            tr->starts ? "" : " (a pad that plays tells a host of its touches as MIDI only)");
+     t_say("    ROLI's word of a touch came after the note it made by ", &tr->start_late, " (less than nothing: before it)\n");
+@@ -1088,11 +1097,12 @@ static int slide(const char *log, int each)
+     const double least = t_at(&tr->way, 0.0);
+     for (int i = 0; i < tr->way.n; i++) tr->way.v[i] -= (float)least;
+     printf("  on a screen of the host's, %.1f s of a finger moving: ROLI's own word of it %d times, our program's 'TOU' %d times\n", tr->screen_ms / 1000.0, tr->words, tr->tous);
++    if (tr->stray) printf("    the pad still played notes then (%d): it did not take the host's screen\n", tr->stray);
+     t_say("    ROLI's word, by the pad's clock, every ", &tr->word_gap, "\n");
+-    t_say("    and as it came here, every ", &tr->word_came, "\n");
++    t_say("    ROLI's word, as it came here, every ", &tr->word_came, "\n");
+     t_say("    on its way here it was longer than the quickest by ", &tr->way, "\n");
+     t_say("    'TOU', by the pad's clock, every ", &tr->tou_gap, "\n");
+-    t_say("    and as it came here, every ", &tr->tou_came, "\n");
++    t_say("    'TOU', as it came here, every ", &tr->tou_came, "\n");
+     if (tr->tous) printf("    'TOU' in one packet with ROLI's word of the same touch: %d of %d\n", tr->together, tr->tous);
+     t_say("    'TOU' came after ROLI's word before it by ", &tr->tou_late, "\n");
+     t_say("    a touch's start: 'TOU' came after ROLI's word of it by ", &tr->down_late, "\n");
+-- 
+2.43.0
+
+
+From 405fbba02b24b9d560979a78ea0da3ed4c06d6ac Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 02:22:28 +0000
+Subject: [PATCH 5/5] rolitap slide: three fingers at once, and how far out
+ towards the edges a touch gets
+
+Two short steps more on the host's screen, before the side button. Three fingers moving for six seconds: how
+often the pad tells of one finger among three, in ROLI's words and as our program's 'TOU' (counted a finger at
+a time). And one finger once round the pad's edge: the least and the most of where it was, each way, of 0..2000.
+ROLI's own programs do not agree on that: its XYZ pad maps 7..193 of the surface's 200 to the whole of a control
+(a finger does not get further out), its mixer's faders need all 200. What a fader or an XY field of ours on a
+pad may ask of a finger hangs on it.
+
+tapsim: the pretend person does both (each of three fingers told every 15 ms, its 'TOU' every 30; a lap 70 of
+2000 from every side, its lift told with no place), and what the tool counts is held against that. A gap is only
+counted between two words that came within a quarter of a second, so a rest is no gap where the clock stands still.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01NYAiqyK4EVP2SuALWLf6cZ
+---
+ apple/Core/test/tapsim.c   |  66 ++++++++++++++++----
+ apple/Core/tools/rolitap.c | 119 ++++++++++++++++++++++++++++++-------
+ apple/README.md            |  13 ++--
+ 3 files changed, 161 insertions(+), 37 deletions(-)
+
+diff --git a/apple/Core/test/tapsim.c b/apple/Core/test/tapsim.c
+index 9e61d50..94aa29e 100644
+--- a/apple/Core/test/tapsim.c
++++ b/apple/Core/test/tapsim.c
+@@ -81,7 +81,7 @@ static outq_t g_slow;                                 /* (packets that take a st
+ static void pad_event(fpad *pad, wb_t *w, uint32_t a, uint32_t b, uint32_t c) { (void)pad; wput(w, 0x28, 7); wput(w, a, 32); wput(w, b, 32); wput(w, c, 32); }
+ static void someone_slides(port *p, int h)
+ {
+-  static int k, seen = -1, circling, steps, screened, said; static DWORD was = 9999, mode_at; static double target; static uint32_t tune, mode, mode_was;
++  static int k, seen = -1, circling, steps, three, steps3, edge, steps_e, screened, said; static DWORD was = 9999, mode_at; static double target; static uint32_t tune, mode, mode_was;
+   fpad *pad = p->pad; wb_t w;
+   for (int j = 0; j < g_slow.n && pad->out.n < 48; j++) { memcpy(pad->out.m[pad->out.n], g_slow.m[j], (size_t)g_slow.len[j]); pad->out.len[pad->out.n++] = g_slow.len[j]; }
+   g_slow.n = 0;
+@@ -91,15 +91,53 @@ static void someone_slides(port *p, int h)
+     if (mode != mode_was) { mode_was = mode; mode_at = g_now; screened |= mode == 1u; }
+   }
+   if (g_slides > 1) { if (screened) return; }         /* (away: gone after the slides) */
+-  else if (mode == 1u) {                              /* a screen of the host's: a finger in circles */
+-    if (g_now - mode_at < 1000u) return;
++  else if (mode == 1u) {                              /* a screen of the host's: a finger in circles for ten and a half
++                                                         seconds; three fingers for eight; one once round the pad's edge */
++    const DWORD in1 = g_now - mode_at;
++    if (in1 < 1000u) return;
+     dev_begin(&w, pad->no_clock ? 0 : g_now);
+-    if (!circling) { circling = 1; steps = 0; dev_touch(&w, 0x13, 0, 3248, 2048, 100); dev_end(&pad->out, pad->index, &w); return; }
+-    steps++;
+-    const int x = 2048 + (int)(1200.0 * cos(steps * 0.05)), y = 2048 + (int)(1200.0 * sin(steps * 0.05));
+-    dev_touch(&w, 0x14, 0, x, y, 120);
+-    if (steps == 1 || steps % 2 == 0) pad_event(pad, &w, FC('T', 'O', 'U', steps == 1 ? 1 : 2), (uint32_t)(x * 2000 / 4095) << 8 | (uint32_t)(y * 2000 / 4095) << 20, 470);
+-    dev_end(steps % 7 == 3 ? &g_slow : &pad->out, pad->index, &w);
++    if (in1 < 11500u) {
++      if (!circling) { circling = 1; steps = 0; dev_touch(&w, 0x13, 0, 3248, 2048, 100); dev_end(&pad->out, pad->index, &w); return; }
++      steps++;
++      const int x = 2048 + (int)(1200.0 * cos(steps * 0.05)), y = 2048 + (int)(1200.0 * sin(steps * 0.05));
++      dev_touch(&w, 0x14, 0, x, y, 120);
++      if (steps == 1 || steps % 2 == 0) pad_event(pad, &w, FC('T', 'O', 'U', steps == 1 ? 1 : 2), (uint32_t)(x * 2000 / 4095) << 8 | (uint32_t)(y * 2000 / 4095) << 20, 470);
++      dev_end(steps % 7 == 3 ? &g_slow : &pad->out, pad->index, &w);
++      return;
++    }
++    if (circling) { circling = 0; dev_touch(&w, 0x15, 0, 2048, 2048, 0); pad_event(pad, &w, FC('T', 'O', 'U', 3), 0, 0); dev_end(&pad->out, pad->index, &w); return; }
++    if (in1 >= 13000u && in1 < 21000u) {              /* three: the pad tells of one of them every 5 ms, each in its turn
++                                                         (every 15 ms of each), and our program of every second of those.
++                                                         ROLI's words count the fingers from 0, our program from 1 */
++      const int f = steps3 % 3, x = 1000 + 1000 * f + (int)(200.0 * cos(steps3 * 0.02)), y = 2048 + (int)(200.0 * sin(steps3 * 0.02));
++      three = 1;
++      dev_touch(&w, steps3 < 3 ? 0x13 : 0x14, f, x, y, 110);
++      if (steps3 < 3 || steps3 / 3 % 2 == 0) pad_event(pad, &w, FC('T', 'O', 'U', steps3 < 3 ? 1 : 2), (uint32_t)(f + 1) | (uint32_t)(x * 2000 / 4095) << 8 | (uint32_t)(y * 2000 / 4095) << 20, 430);
++      steps3++;
++      dev_end(&pad->out, pad->index, &w);
++      return;
++    }
++    if (three) {                                      /* all three lift: one packet tells it */
++      three = 0;
++      for (int f = 0; f < 3; f++) dev_touch(&w, 0x15, f, 2048, 2048, 0);
++      for (int f = 0; f < 3; f++) pad_event(pad, &w, FC('T', 'O', 'U', 3), (uint32_t)(f + 1), 0);
++      dev_end(&pad->out, pad->index, &w);
++      return;
++    }
++    if (in1 >= 23000u && edge < 2) {                  /* the edge: from the top left corner round to it again in eight
++                                                         seconds, 70 of 2000 from every side (as far out as ROLI's own
++                                                         XYZ program reckons a finger gets) */
++      const int d = steps_e * 93 / 20, side = d / 1860 % 4, off = d % 1860;
++      const int px = side == 0 ? 70 + off : side == 1 ? 1930 : side == 2 ? 1930 - off : 70, py = side == 0 ? 70 : side == 1 ? 70 + off : side == 2 ? 1930 : 1930 - off;
++      const int kind = steps_e == 0 ? 0x13 : steps_e < 1600 ? 0x14 : 0x15;
++      edge = steps_e < 1600 ? 1 : 2;
++      if (kind == 0x15) dev_touch(&w, kind, 0, 0, 0, 0);   /* (a lift is told with no place: it must not count as one) */
++      else dev_touch(&w, kind, 0, (px * 4095 + 1000) / 2000, (py * 4095 + 1000) / 2000, 90);
++      if (steps_e == 0 || steps_e == 1600 || steps_e % 2 == 0)
++        pad_event(pad, &w, FC('T', 'O', 'U', steps_e == 0 ? 1 : steps_e == 1600 ? 3 : 2), steps_e == 1600 ? 1u : 1u | (uint32_t)px << 8 | (uint32_t)py << 20, 400);
++      steps_e++;
++      dev_end(&pad->out, pad->index, &w);
++    }
+     return;
+   } else if (screened) {                              /* the grid again: the finger lifts, then the side button */
+     const DWORD in = g_now - mode_at - 1000u;
+@@ -294,10 +332,18 @@ int main(int argc, char **argv)
+       HOLDS(MID(tou_came) == 10.0 && t->together == t->tous && MID(tou_late) == 0.0, "'TOU' every 10 ms, each in one packet with ROLI's word");
+       HOLDS(t->downs == 1 && t->down_late.n == 1 && MID(down_late) == 5.0, "a touch's start: 'TOU' 5 ms after ROLI's word");
+       HOLDS(t->behind >= t->tous && t->more >= t->tous, "'TOU' stood behind ROLI's word of the touch in the packet");
++      HOLDS(t->three_ms >= 6000 && t->three_ms <= 6010 && t->words3 > 1150 && t->words3 < 1250 && t->tous3 > 570 && t->tous3 < 630 && t->fingers3[0] == 3 && t->fingers3[1] == 3,
++            "six seconds of three fingers: some 1,200 of ROLI's words and some 600 'TOU', of three fingers each");
++      HOLDS(MID(word3_came) == 15.0 && MID(tou3_came) == 30.0, "of one finger of three, ROLI's word comes here every 15 ms and 'TOU' every 30");
++      if (who == SLIDER) HOLDS(MID(word3_gap) == 15.0 && MID(tou3_gap) == 30.0, "and by the pad's clock the same");
++      else HOLDS(!t->word3_gap.n && !t->tou3_gap.n, "three fingers: nothing is counted by a clock that stands still");
++      HOLDS(t->edge_ms >= 7990 && t->edge_ms <= 8010 && t->edge_words >= 1590 && t->edge_words <= 1610 && t->edge_tous >= 790 && t->edge_tous <= 810, "eight seconds round the edge: some 1,600 of ROLI's words, some 800 'TOU'");
++      HOLDS(t->wx[0] == 70 && t->wx[1] == 1930 && t->wy[0] == 70 && t->wy[1] == 1930, "in ROLI's words the finger got from 70 to 1930 each way");
++      HOLDS(t->ex[0] == 70 && t->ex[1] == 1930 && t->ey[0] == 70 && t->ey[1] == 1930, "and as 'TOU' the same");
+       HOLDS(t->cc == 3 && t->key == 3 && t->btn == 3 && MID(key_late) == 5.0 && MID(btn_late) == 10.0, "three presses: ROLI's word 5 ms after the MIDI, 'BTN' 10 ms after");
+     } else {
+       HOLDS(!t->starts && !t->start_late.n && !t->move_gap.n, "a pad that tells of touches as MIDI only: none of ROLI's words");
+-      HOLDS(!t->screen_ms && !t->words && !t->tous && !t->cc && !t->key && !t->btn, "nobody at the pad after the slides: nothing counted");
++      HOLDS(!t->screen_ms && !t->words && !t->tous && !t->three_ms && !t->words3 && !t->tous3 && !t->edge_words && !t->edge_tous && !t->cc && !t->key && !t->btn, "nobody at the pad after the slides: nothing counted");
+     }
+     HOLDS(fp_events(&g_pad, FC('M', 'O', 'D', 'E'), &mode, 0) == 2 && mode == 0u, "the pad was given a screen of the host's once, and the grid again");
+   }
+diff --git a/apple/Core/tools/rolitap.c b/apple/Core/tools/rolitap.c
+index 36c8c40..d107c0e 100644
+--- a/apple/Core/tools/rolitap.c
++++ b/apple/Core/tools/rolitap.c
+@@ -24,11 +24,13 @@
+  *   rolitap slide LOG [N]  how well a glide on the Lightpad ends in tune, with ROLI's pitch correction ('TUNE' 1) and
+  *                        without: N slides a turn (6 when not given), four turns, in an order it does not tell until the
+  *                        end. A person slides from one pad to another, stops in its middle and lifts; what the bend said
+- *                        while the finger stood still is held against the nearest semitone. Then two short things, for
+- *                        the app's own screens on the pad: ten seconds of one finger moving on a screen of the host's
+- *                        ('MODE' 1), and three presses of the side button. A touch reaches a host three ways (as MIDI,
+- *                        in ROLI's own words with the pad's clock, as our program's 'TOU'): how often each comes and
+- *                        how late one is against another is counted and said. No sound.
++ *                        while the finger stood still is held against the nearest semitone. Then four short things,
++ *                        for the app's own screens on the pad. On a screen of the host's ('MODE' 1): ten seconds of
++ *                        one finger moving, six of three at once (how often does each still come?), and one finger
++ *                        once round the pad's edge (how far out does a touch get: ROLI's XYZ program reckons with 7 to
++ *                        193 of 200, its mixer with all of it). Last, three presses of the side button. A touch reaches
++ *                        a host three ways (as MIDI, in ROLI's own words with the pad's clock, as our program's
++ *                        'TOU'): how often each comes and how late one is against another is counted and said. No sound.
+  *   rolitap snapped LOG [S]  what blocks snapped together tell, a Lightpad on a LUMI's end for one: for every port, the
+  *                        blocks on its cable (ROLI's topology: what each is, its number, which connector of each a link
+  *                        uses), five settings read on each by its number (its MIDI channels, MPE, its zone), and then,
+@@ -895,16 +897,31 @@ typedef struct {
+   tally start_late, bend_gap, move_gap;
+   int screen_ms, words, tous, together, downs, stray;   /* on a screen of the host's (stray: notes it still played) */
+   tally word_gap, word_came, tou_gap, tou_came, tou_late, down_late, way;
++  int three_ms, words3, tous3, fingers3[2];    /* three fingers at once on it ([0] in ROLI's words, [1] as 'TOU') */
++  tally word3_gap, word3_came, tou3_gap, tou3_came;   /* (each of one finger's) */
++  int edge_ms, edge_words, edge_tous, wx[2], wy[2], ex[2], ey[2];   /* one finger round its edge: the least and the most of
++                                                  where it was, of 0..2000 (w: ROLI's words, e: 'TOU') */
+   int cc, key, btn;                            /* the side button */
+   tally key_late, btn_late;
+   double mean[2]; int counted[2];              /* (the slides: off by, as it is today and with ROLI's correction) */
+ } travel;
+ static travel g_travel;
+ static int late_of(DWORD later, DWORD sooner) { return (int)(int32_t)(later - sooner); }
++static void reach(int *x, int *y, int had, int px, int py)   /* the least and the most of where a finger was */
++{
++  if (!had || px < x[0]) x[0] = px;
++  if (!had || px > x[1]) x[1] = px;
++  if (!had || py < y[0]) y[0] = py;
++  if (!had || py > y[1]) y[1] = py;
++}
++static int down(const int *on, int n) { int k = 0; for (int i = 0; i < n; i++) k += on[i] != 0; return k; }
++/* (for a touch that must be the only one: a finger whose lift was lost is not held against it for ever) */
++static int down_lately(const int *on, const DWORD *at, int n, DWORD now) { int k = 0; for (int i = 0; i < n; i++) k += on[i] && now - at[i] < 1000u; return k; }
++static int bits_set(uint32_t v) { int k = 0; for (; v; v &= v - 1) k++; return k; }
+ 
+ static int slide(const char *log, int each)
+ {
+-  enum { SCREEN = 4, BUTTON = 5, DONE = 6 };
++  enum { SCREEN = 4, THREE = 5, EDGE = 6, BUTTON = 7, DONE = 8 };
+   static finger f[16];
+   static slid s[SLIDES];
+   static DWORD note_at[1024], start_at[1024]; static uint8_t start_used[1024];
+@@ -924,10 +941,11 @@ static int slide(const char *log, int each)
+   for (int i = 0; i < g_n && !x; i++) if (g_inst[i].kind == PAD && g_inst[i].in_ok && g_inst[i].out_ok) x = &g_inst[i];
+   glow_pad *pad = x ? glow_pad_new(g) : 0;
+   if (!pad) { printf("no Lightpad to try it on\n"); close_ports(); timeEndPeriod(1); fclose(g_log); return 2; }
+-  printf("No sound will come from any of this. Four turns of %d slides, then two short things more.\n"
++  printf("No sound will come from any of this. Four turns of %d slides, then four short things more.\n"
+          "Press a pad, slide slowly sideways to another pad of the same row, stop in its middle, hold for a second, lift.\n"
+          "Any distance, left or right. Do them all in the same way.\nSetting up the Lightpad (some ten seconds) ...\n", each);
+-  DWORD t_last = g_t0, t_step = 0, screen_from = 0, pressed_at = 0;
++  DWORD t_last = g_t0, t_step = 0, screen_from = 0, three_from = 0, edge_from = 0, edge_last = 0, pressed_at = 0;
++  uint32_t seen3[2] = { 0, 0 }; int leave = 0;
+   uint32_t word_t[32], tou_t[16]; DWORD word_at[32], tou_at[16], word_last = 0, start_last = 0; int word_on[32], tou_on[16], way0 = 0, way_set = 0, screen = 0;
+   DWORD cc_at[8], key_at[8], btn_at[8];
+   memset(tr, 0, sizeof *tr); memset(word_on, 0, sizeof word_on); memset(tou_on, 0, sizeof tou_on);
+@@ -952,7 +970,7 @@ static int slide(const char *log, int each)
+       fprintf(g_log, "%6lu PLAY %02X %02X %02X\n", (unsigned long)(t - g_t0), (unsigned)(v & 0xFF), d1, d2);
+       if (turn < 0) continue;
+       if (turn == BUTTON && type == 0xB0 && d1 == 102 && d2 >= 64) { if (tr->cc < 8) cc_at[tr->cc++] = t; pressed_at = t; }
+-      if (turn == SCREEN && type == 0x90 && d2) { tr->stray++; if (!screen_from) screen_from = t; }   /* (it should play nothing now) */
++      if (turn >= SCREEN && turn < BUTTON && type == 0x90 && d2) { tr->stray++; if (turn == SCREEN && !screen_from) screen_from = t; }   /* (it should play nothing now) */
+       if (turn >= SCREEN) continue;
+       t_last = t;
+       if (type == 0x90 && d2) {
+@@ -1001,28 +1019,50 @@ static int slide(const char *log, int each)
+             if (o->what == W_START) start_last = e->ms;
+             if (o->what == W_MOVE) {
+               tr->words++;
+-              if (word_on[fi] && o->t - word_t[fi] < 100u) { t_add(&tr->word_gap, o->t - word_t[fi]); t_add(&tr->word_came, e->ms - word_at[fi]); }
++              if (word_on[fi] && o->t - word_t[fi] < 100u && e->ms - word_at[fi] < 250u) { t_add(&tr->word_gap, o->t - word_t[fi]); t_add(&tr->word_came, e->ms - word_at[fi]); }
+             }
+             if (!way_set) { way0 = (int)(int32_t)(e->ms - o->t); way_set = 1; }
+             t_add(&tr->way, (int)(int32_t)(e->ms - o->t) - way0);
+             word_last = e->ms;
++          } else if (turn == THREE && three_from && o->what == W_MOVE) {
++            tr->words3++; seen3[0] |= 1u << fi;
++            if (word_on[fi] && o->t - word_t[fi] < 100u && e->ms - word_at[fi] < 250u) { t_add(&tr->word3_gap, o->t - word_t[fi]); t_add(&tr->word3_came, e->ms - word_at[fi]); }
++          } else if (turn == EDGE && (edge_from || (o->what == W_START && !down_lately(word_on, word_at, 32, e->ms)))) {
++            if (!edge_from) edge_from = e->ms;           /* (a finger that came down by itself: the three are gone) */
++            edge_last = e->ms;
++            if (o->what != W_END) reach(tr->wx, tr->wy, tr->edge_words++, (o->x * 2000 + 2047) / 4095, (o->y * 2000 + 2047) / 4095);
+           }
+           word_on[fi] = o->what != W_END; word_t[fi] = o->t; word_at[fi] = e->ms;
++          if (turn == THREE && !three_from && down(word_on, 32) >= 3) three_from = e->ms;
+           continue;
+         }
+         if (touched) behind = 1;
+         if (o->what == W_EVENT) fprintf(g_log, "%6lu SAID %08lX %08lX %08lX, the pad's clock %lu\n", (unsigned long)(e->ms - g_t0), (unsigned long)o->a, (unsigned long)o->b, (unsigned long)o->c, (unsigned long)o->t);
+         if (o->what == W_KEY_DOWN || o->what == W_KEY_UP) fprintf(g_log, "%6lu WORD button %s, the pad's clock %lu\n", (unsigned long)(e->ms - g_t0), o->what == W_KEY_DOWN ? "down" : "up", (unsigned long)o->t);
+-        if (tou && turn == SCREEN) {
++        if (tou && turn >= SCREEN && turn <= EDGE) {
+           const int ti = (int)(o->b & 15u);
+-          if (!screen_from && tou != 3) screen_from = e->ms;
+-          if (tou == 1) { tr->downs++; if (start_last && e->ms - start_last < 200u) t_add(&tr->down_late, late_of(e->ms, start_last)); }
+-          if (tou == 2) {
+-            tr->tous++; tr->together += touched;
+-            if (tou_on[ti] && o->t - tou_t[ti] < 100u) { t_add(&tr->tou_gap, o->t - tou_t[ti]); t_add(&tr->tou_came, e->ms - tou_at[ti]); }
+-            if (word_last && e->ms - word_last < 100u) t_add(&tr->tou_late, late_of(e->ms, word_last));
++          if (turn == SCREEN) {
++            if (!screen_from && tou != 3) screen_from = e->ms;
++            if (tou == 1) { tr->downs++; if (start_last && e->ms - start_last < 200u) t_add(&tr->down_late, late_of(e->ms, start_last)); }
++            if (tou == 2) {
++              tr->tous++; tr->together += touched;
++              if (tou_on[ti] && o->t - tou_t[ti] < 100u && e->ms - tou_at[ti] < 250u) { t_add(&tr->tou_gap, o->t - tou_t[ti]); t_add(&tr->tou_came, e->ms - tou_at[ti]); }
++              if (word_last && e->ms - word_last < 100u) t_add(&tr->tou_late, late_of(e->ms, word_last));
++            }
++          } else if (turn == THREE) {
++            if (three_from && tou == 2) {
++              tr->tous3++; seen3[1] |= 1u << ti;
++              if (tou_on[ti] && o->t - tou_t[ti] < 100u && e->ms - tou_at[ti] < 250u) { t_add(&tr->tou3_gap, o->t - tou_t[ti]); t_add(&tr->tou3_came, e->ms - tou_at[ti]); }
++            }
++          } else {
++            if (!edge_from && tou == 1 && !down_lately(tou_on, tou_at, 16, e->ms)) edge_from = e->ms;
++            if (edge_from) {
++              edge_last = e->ms;
++              if (tou != 3) reach(tr->ex, tr->ey, tr->edge_tous++, (int)(o->b >> 8 & 0xFFFu), (int)(o->b >> 20 & 0xFFFu));
++            }
+           }
+           tou_on[ti] = tou != 3; tou_t[ti] = o->t; tou_at[ti] = e->ms;
++          if (turn == THREE && !three_from && down(tou_on, 16) >= 3) three_from = e->ms;
+         }
+         if (turn == BUTTON && o->what == W_KEY_DOWN) { if (tr->key < 8) key_at[tr->key++] = e->ms; pressed_at = e->ms; }
+         if (turn == BUTTON && o->what == W_EVENT && o->a == 0x42544E00u && o->c == 1u) { if (tr->btn < 8) btn_at[tr->btn++] = e->ms; pressed_at = e->ms; }
+@@ -1040,12 +1080,33 @@ static int slide(const char *log, int each)
+         send(x, out, enc_event(0, 0x4D4F4445u, 1, 0, out), GATE_PAD); screen = 1;
+         note("a screen of the host's ('MODE' 1)");
+         t_step = timeGetTime();
+-        printf("\nThank you. Two short things more.\nFirst: put ONE finger on the pad and draw circles, about one a second, for ten seconds. It counts from your touch.\n");
++        printf("\nThank you. Four short things more.\nFirst: put ONE finger on the pad and draw circles, about one a second, for ten seconds. It counts from your touch.\n");
+       }
+     }
+-    if (turn == SCREEN && ((screen_from && timeGetTime() - screen_from >= 10000u) || (!screen_from && timeGetTime() - t_step > 45000u))) {
+-      if (screen_from) { tr->screen_ms = (int)(timeGetTime() - screen_from); printf("Stop, thank you.\n"); }
+-      else printf("  (no touch came from the pad: left out)\n");
++    const DWORD at = timeGetTime();
++    if (turn == SCREEN && ((screen_from && at - screen_from >= 10000u) || (!screen_from && at - t_step > 45000u))) {
++      if (!screen_from) { printf("  (no touch came from the pad: left out)\n"); leave = 1; }   /* (nobody there: nothing more is asked) */
++      else {
++        tr->screen_ms = (int)(at - screen_from); turn = THREE; t_step = at;
++        note("three fingers");
++        printf("Stop, thank you.\nSecond: now put THREE fingers on the pad and move all three in small circles, for six seconds. It counts once all three are down.\n");
++      }
++    }
++    else if (turn == THREE && ((three_from && at - three_from >= 6000u) || (!three_from && at - t_step > 30000u))) {
++      if (three_from) { tr->three_ms = (int)(at - three_from); printf("Stop, thank you.\n"); }
++      else printf("  (three fingers were never down together: left out)\n");
++      turn = EDGE; t_step = at;
++      note("round the edge");
++      printf("Third: lift all fingers. Then put ONE finger in a corner of the pad and run it once round the pad, right along its edges, about two seconds a side. Lift it when you are round.\n");
++    }
++    else if (turn == EDGE && ((edge_from && ((!down(word_on, 32) && !down(tou_on, 16) && at - edge_last >= 1500u) || at - edge_from >= 15000u))
++                              || (!edge_from && at - t_step > 30000u))) {
++      if (edge_from) { tr->edge_ms = (int)(edge_last - edge_from); printf("Thank you.\n"); }
++      else printf("  (no finger came down by itself: left out)\n");
++      leave = 1;
++    }
++    if (leave) {
++      leave = 0;
+       send(x, out, enc_event(0, 0x4D4F4445u, 0, 0, out), GATE_PAD); screen = 0;
+       note("the grid again ('MODE' 0)");
+       turn = BUTTON; t_step = timeGetTime();
+@@ -1078,7 +1139,8 @@ static int slide(const char *log, int each)
+   for (int i = 0; i < tr->cc && i < tr->key; i++) t_add(&tr->key_late, late_of(key_at[i], cc_at[i]));
+   for (int i = 0; i < tr->cc && i < tr->btn; i++) t_add(&tr->btn_late, late_of(btn_at[i], cc_at[i]));
+   tr->clock_runs = tr->clock_hi - tr->clock_lo > 31u;   /* (a word's own time is at most 31 ms after its packet's) */
+-  if (!tr->clock_runs) { tr->move_gap.n = 0; tr->word_gap.n = 0; tr->tou_gap.n = 0; tr->way.n = 0; }
++  if (!tr->clock_runs) { tr->move_gap.n = 0; tr->word_gap.n = 0; tr->tou_gap.n = 0; tr->way.n = 0; tr->word3_gap.n = 0; tr->tou3_gap.n = 0; }
++  tr->fingers3[0] = bits_set(seen3[0]); tr->fingers3[1] = bits_set(seen3[1]);
+   if (tr->packets) {
+     printf("\nHow a touch travels from the pad (for the app's own screens on it):\n");
+     printf("  the pad's packets: %d, read to their end %d", tr->packets, tr->whole);
+@@ -1107,6 +1169,19 @@ static int slide(const char *log, int each)
+     t_say("    'TOU' came after ROLI's word before it by ", &tr->tou_late, "\n");
+     t_say("    a touch's start: 'TOU' came after ROLI's word of it by ", &tr->down_late, "\n");
+   }
++  if (tr->three_ms) {
++    printf("  three fingers at once, %.1f s: ROLI's own word %d times (of %d fingers), 'TOU' %d times (of %d fingers)\n",
++           tr->three_ms / 1000.0, tr->words3, tr->fingers3[0], tr->tous3, tr->fingers3[1]);
++    t_say("    ROLI's word of one finger, by the pad's clock, every ", &tr->word3_gap, "\n");
++    t_say("    ROLI's word of one finger, as it came here, every ", &tr->word3_came, "\n");
++    t_say("    'TOU' of one finger, by the pad's clock, every ", &tr->tou3_gap, "\n");
++    t_say("    'TOU' of one finger, as it came here, every ", &tr->tou3_came, "\n");
++  }
++  if (tr->edge_words || tr->edge_tous) {
++    printf("  one finger round the pad's edge, %.1f s: how far out a touch gets (of 0 to 2000 each way)\n", tr->edge_ms / 1000.0);
++    if (tr->edge_words) printf("    in ROLI's own word: across %d to %d, down %d to %d (of %d)\n", tr->wx[0], tr->wx[1], tr->wy[0], tr->wy[1], tr->edge_words);
++    if (tr->edge_tous) printf("    as 'TOU': across %d to %d, down %d to %d (of %d)\n", tr->ex[0], tr->ex[1], tr->ey[0], tr->ey[1], tr->edge_tous);
++  }
+   if (tr->cc || tr->key || tr->btn) {
+     printf("  the side button: as MIDI (CC 102) %d, in ROLI's own word %d, as our program's 'BTN' %d\n", tr->cc, tr->key, tr->btn);
+     t_say("    ROLI's word came after the MIDI by ", &tr->key_late, "\n");
+diff --git a/apple/README.md b/apple/README.md
+index c315819..983191c 100644
+--- a/apple/README.md
++++ b/apple/README.md
+@@ -396,11 +396,14 @@ against part 5 (the same with our program on it). It says what the mode's switch
+ were and what the driver made of them, and sets the bends of part 1 beside those of part 5: on a keyboard whose keys
+ did not bend, none before and some after. `rolitap slide LOG` measures
+ how near a glide on the Lightpad ends to the pad it was meant for, with ROLI's pitch correction and without, in turns
+-whose order it only tells at the end. It ends with ten seconds of one finger on a screen of the host's and three
+-presses of the side button, and says how a touch travels: a block tells a host of one as MIDI, in ROLI's own words
+-with the block's clock, and through our program ('TOU', 'BTN'), and how often each comes and how late one is against
+-another decides what the app's own screens on a pad can be made of. Every packet is kept with the time it came and
+-read by ROLI's sizes; one that is not read to its end is counted. `rolitap snapped LOG` is for blocks snapped together, which share one cable:
++whose order it only tells at the end. It ends on a screen of the host's with ten seconds of one finger, six of three
++fingers at once and one finger once round the pad's edge, then three presses of the side button, and says how a touch
++travels: a block tells a host of one as MIDI, in ROLI's own words with the block's clock, and through our program
++('TOU', 'BTN'), and how often each comes (of one finger among three too), how late one is against another and how far
++out towards the edges a touch gets decide what the app's own screens on a pad can be made of. (ROLI's own programs
++do not agree on the last: its XYZ pad takes 7 to 193 of the surface's 200 for the whole of a control, its mixer's
++faders need all 200.) Every packet is kept with the time it came and read by ROLI's sizes; one that is not read to
++its end is counted, and a clock that stands still in a block's packets is said and nothing counted by it. `rolitap snapped LOG` is for blocks snapped together, which share one cable:
+ it asks what is on each cable (ROLI's list: every block's kind and number, and the connector at each end of a link),
+ reads five settings on every block by its number (its MIDI channels, MPE, its zone), and has a person play one block
+ at a time to see which channels each sends on. It sends questions only. On 17 December 2026 a Lightpad Block M (firmware 1.1.0) and a ROLI Piano M (1.3.9) ran
+-- 
+2.43.0
+

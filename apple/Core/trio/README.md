@@ -3,8 +3,9 @@
 Plain freestanding C (no Apple header), MIT. Three oscillators whose waves morph, frequency modulation through zero,
 sync, ring, two shaper-and-filter paths and a matrix of 24 modulation slots, reading a `.Cypher2` preset's text as it
 is (`trio_patch.c`). Written from the maker's public manual and from measurements of how a licensed copy answers
-made-up presets; the specification and every statement it rests on are in the owner's private repo
-(`ewlusky/noisier-handoff`, `engines/cypher2-spec.md`). No code, preset or recording of anyone's is in here.
+made-up presets; the specification and every statement it rests on are in the owner's private folder
+(`engines/cypher2-spec.md` there; [HANDOFF.md](../../../HANDOFF.md#the-private-folder) says what that folder is). No code,
+preset or recording of anyone's is in here.
 
 Not in an app yet: `apple/project.yml` does not build it, and the TestFlight workflow leaves this folder out of "what
 changed in the apps" until it does (`.github/workflows/testflight.yml`; take that line out when an app compiles TRIO).

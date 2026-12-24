@@ -1,0 +1,10 @@
+Cleaner high notes (elliptic BLEP in the engine as a native switch). Targets, written 2026-12-22T08:36:42Z before any of it is built or measured.
+Measure: docs/cards/judge/primitives.c alias_db (worst non-harmonic bin 20 Hz..20 kHz against the fundamental, 1 s at 48 kHz, Blackman-Harris), on the engine's own oscillator code.
+1. Saw, worst alias at 1046.5 / 2637 / 4978 Hz: within 3 dB of what the original header measured (-84.7 / -77.3 / -72.3), so <= -81.7 / -74.3 / -69.3 dB. (Plain: -40.0 / -32.8 / -28.2.)
+2. Pulse at width 0.5 and at the narrowest (place 1.0): worst alias at the same three notes <= -66 dB. (No reference measured; plain will be printed beside.)
+3. It keeps the top: every harmonic of the saw under 18 kHz within 0.5 dB of the ideal saw's (1/k), at 110, 1046.5, 2637, 4978 Hz.
+4. In a glide (saw from 2000 to 4000 Hz over 1 s, in the engine's blocks): everything under 1900 Hz, where no true partial can be, <= -70 dB against the whole. (Plain printed beside.)
+5. As loud: RMS within 0.2 dB of the plain saw at 110, 440, 1046.5 Hz.
+6. Switch off: bit-identical. All golden scripts, engine.wasm, and cmp against a build without the flag.
+7. No NaN; a voice started fresh is silent before its first sample (state cleared at note start).
+Cost, reported and not a CI check: time per oscillator sample here; aim under 9 ns (48 oscillators at 48 kHz under 2 % of one core of this machine).

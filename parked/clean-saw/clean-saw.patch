@@ -1,0 +1,425 @@
+diff --git a/app/ag_engine.c b/app/ag_engine.c
+index d8fa5bc..05fb2de 100644
+--- a/app/ag_engine.c
++++ b/app/ag_engine.c
+@@ -81,6 +81,60 @@ static inline float pblep(float t, float dt)
+   if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+   return 0.0f;
+ }
++#ifdef AG_SAW_CLEAN
++/* A sawtooth's and a pulse's jumps without the false tones pblep leaves (a high C: about -85 dB for its -40). The
++   wave is made plainly, and to it is added what an 11th-order elliptic low-pass would have made of each jump, less the
++   jump itself: a sum of eight one-pole filters that ring on from sample to sample, so a jump is put into them where
++   in time it fell and nothing has to look ahead. The method and the filter's numbers are Signalsmith Audio's
++   "elliptic-blep" (elliptic-blep.h, MIT licence, Copyright 2024 Signalsmith Audio Ltd. / Geraint Luff), written
++   here in C; the cut moves with the rate (0.45 of it), as in that header's default.
++   Native builds only, so its tables are worked out once in double: the firmware and the pages never see this. */
++#define EB_N 8                                             /* the one-pole filters: two real, six complex */
++#define EB_T 127                                           /* steps of the table for a part of a sample */
++typedef struct { float re[EB_N], im[EB_N]; float lev; uint8_t on; } eb_t;   /* (lev: where a pulse stands, +1 or -1) */
++static float eb_tr[EB_T + 2][EB_N], eb_ti[EB_T + 2][EB_N];  /* e^(pole * part of a sample) */
++static float eb_cr[EB_N], eb_ci[EB_N];                     /* what a jump of 1 puts into each filter */
++static void eb_init(void)
++{
++  static const double pole[EB_N][2] = {                    /* in Hz at 44.1 kHz */
++    { -19.99999999999999, 0 }, { -6297.997056605768, 0 },
++    { -10.000000000000018, 17.32050807568877 }, { -5561.9825585455355, 7721.564144482811 },
++    { -3936.722737570645, 13650.19780181135 }, { -2348.139919172614, 17360.27161948123 },
++    { -1177.5927594532213, 19350.80475283612 }, { -351.8363400542262, 20192.23851486371 } };
++  static const double coef[EB_N][2] = {
++    { -0.13806045240640685, 0 }, { 10325.399897117604, 0 },
++    { -0.13756831963707938, 0.07999191657476068 }, { -16453.622887215584, -7298.69713359616 },
++    { 7771.017375184153, 9555.136477869532 }, { -825.4284981496819, -6790.77302673455 },
++    { -1529.6256419632844, 2560.172369638269 }, { 755.24579892029, -310.3432567202606 } };
++  for (int k = 0; k < EB_N; k++) {
++    double pr = pole[k][0], pi = pole[k][1], m = pr * pr + pi * pi;
++    eb_cr[k] = (float)((coef[k][0] * pr + coef[k][1] * pi) / m);    /* a jump is an impulse summed up: coef / pole */
++    eb_ci[k] = (float)((coef[k][1] * pr - coef[k][0] * pi) / m);
++    for (int s = 0; s <= EB_T + 1; s++) {
++      double q = (s > EB_T ? EB_T : s) * (6.283185307179586 / 44100.0 / EB_T), zr = pr * q, zi = pi * q;
++      double er = 1, ei = 0, tr = 1, ti = 0;               /* e^z by its series: |z| stays under 3 */
++      for (int j = 1; j < 40; j++) { double t = (tr * zr - ti * zi) / j; ti = (tr * zi + ti * zr) / j; tr = t; er += tr; ei += ti; }
++      eb_tr[s][k] = (float)er; eb_ti[s][k] = (float)ei;
++    }
++  }
++}
++static inline void eb_step(eb_t *e)                        /* one sample on */
++{
++  const float *sr = eb_tr[EB_T], *si = eb_ti[EB_T];
++  for (int k = 0; k < EB_N; k++) { float r = e->re[k] * sr[k] - e->im[k] * si[k]; e->im[k] = e->re[k] * si[k] + e->im[k] * sr[k]; e->re[k] = r; }
++}
++static inline void eb_add(eb_t *e, float jump, float past) /* a jump that fell past of a sample ago (0..1) */
++{
++  float t = (past < 0.0f ? 0.0f : past > 1.0f ? 1.0f : past) * (float)EB_T;
++  int j = (int)t; float f = t - (float)j;
++  const float *ar = eb_tr[j], *ai = eb_ti[j], *br = eb_tr[j + 1], *bi = eb_ti[j + 1];
++  for (int k = 0; k < EB_N; k++) {
++    float lr = ar[k] + (br[k] - ar[k]) * f, li = ai[k] + (bi[k] - ai[k]) * f;
++    e->re[k] += jump * (eb_cr[k] * lr - eb_ci[k] * li); e->im[k] += jump * (eb_cr[k] * li + eb_ci[k] * lr);
++  }
++}
++static inline float eb_get(const eb_t *e) { float y = 0; for (int k = 0; k < EB_N; k++) y += e->re[k]; return y; }
++#endif
+ static inline int16_t q16(float x, float scale)
+ {
+   x *= scale;
+@@ -241,6 +295,9 @@ typedef struct {
+   uint8_t bend_n, slide_n, landed;                        /* how many such steps are left; the note has not sounded yet */
+   float pitch, target, gtime;                             /* where it plays (a mono sound glides to target) */
+   float pha, pha2, phb, phs; uint32_t nz;                 /* the oscillators */
++#ifdef AG_SAW_CLEAN
++  eb_t eb[3];                                             /* (A, its unison partner, B) what their jumps left ringing */
++#endif
+   float dta, dtb, pos0, rb;                               /* the last step's, for gliding between steps */
+   float f1, f2, f3, f4;                                   /* the filter (two stages) */
+   float ck, ca1, ca2, ca3; int cset;                      /* its last coefficients */
+@@ -698,7 +755,13 @@ static void voice_start(voice *v, const ag_sound *s, int track, int note, float
+   float keep = v->on && !v->kit ? v->e1 : 0.0f;            /* a stolen voice starts from where it was: no click */
+   float ph[4] = { v->pha, v->pha2, v->phb, v->phs };
+   uint32_t nz = v->nz ? v->nz : 0x9E3779B9u ^ (v_age * 2654435761u);
++#ifdef AG_SAW_CLEAN
++  eb_t eb[3]; memcpy(eb, v->eb, sizeof eb);                /* (with the phases: a stolen voice's waves go on as they were) */
++#endif
+   memset(v, 0, sizeof *v);
++#ifdef AG_SAW_CLEAN
++  if (keep > 0.0f) memcpy(v->eb, eb, sizeof eb);
++#endif
+   v->wait = nd_wait;
+   v->on = 1; v->gate = 1; v->landed = 1; v->track = (uint8_t)track; v->note = (int8_t)note; v->id = id; v->age = ++v_age; v->s = s;
+   v->strike = f_clamp(strike, 0.0f, 1.0f); v->nz = nz; v->rnd = noise(&v->nz);
+@@ -933,6 +996,39 @@ static void osc_fill(int w, float p0, float p1, float *php, float dt0, float dt1
+   *php = ph;
+ }
+ 
++#ifdef AG_SAW_CLEAN
++/* a sawtooth or a pulse that nothing modulates, with its jumps taken out by eb (above); osc_fill's own otherwise */
++static void osc_clean(int w, float p0, float p1, float *php, float dt0, float dt1, eb_t *e, float *out, int n)
++{
++  float ph = *php, dt = dt0, ddt = (dt1 - dt0) * (1.0f / (float)n);
++  int i;
++  e->on = 1;
++  if (w == W_SAW) {
++    for (i = 0; i < n; i++) {
++      dt += ddt; ph += dt; eb_step(e);
++      if (ph >= 1) { ph -= 1; eb_add(e, -2.0f, ph / dt); }
++      out[i] = 2.0f * ph - 1.0f + eb_get(e);
++    }
++  } else {
++    float wd = 0.5f - 0.46f * f_clamp(p0, 0.0f, 1.0f), dwd = ((0.5f - 0.46f * f_clamp(p1, 0.0f, 1.0f)) - wd) * (1.0f / (float)n);
++    if (e->lev == 0.0f) e->lev = ph < wd ? 1.0f : -1.0f;
++    for (i = 0; i < n; i++) {
++      dt += ddt; ph += dt; wd += dwd; eb_step(e);
++      if (ph >= 1) { ph -= 1; if (e->lev < 0) { eb_add(e, 2.0f, ph / dt); e->lev = 1.0f; } }
++      if (e->lev > 0 && ph >= wd) { eb_add(e, -2.0f, (ph - wd) / dt); e->lev = -1.0f; }
++      else if (e->lev < 0 && ph < wd) { eb_add(e, 2.0f, 0.0f); e->lev = 1.0f; }   /* (the width came past it) */
++      out[i] = e->lev + (1.0f - 2.0f * wd) + eb_get(e);
++    }
++  }
++  *php = ph;
++}
++#define OSC(w, p0, p1, php, d0, d1, pm, pmi, out, n, e) do { \
++    if (ag_prm.clean && !(pm) && ((w) == W_SAW || (w) == W_PULSE)) osc_clean(w, p0, p1, php, d0, d1, e, out, n); \
++    else { if ((e)->on) memset(e, 0, sizeof *(e)); osc_fill(w, p0, p1, php, d0, d1, pm, pmi, out, n); } } while (0)
++#else
++#define OSC(w, p0, p1, php, d0, d1, pm, pmi, out, n, e) osc_fill(w, p0, p1, php, d0, d1, pm, pmi, out, n)
++#endif
++
+ #ifdef AG_SYNTH_SLOTS
+ /* the curve of a fall that is over on time (ag_sound.fall, rel), where q of its time is left: lb is the curve's bend
+    in octaves (nothing: a straight line; above: steep first; below: the same turned round), iv = 1 / (2^|lb| - 1) */
+@@ -1065,7 +1161,7 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
+   float oR[AG_SUB], xR[AG_SUB], xpre[AG_SUB], yR[AG_SUB]; int two = 0;   /* a stereo sample's right channel */
+ #endif
+   int hasb = s->wb != W_NONE && (mix > 0.0005f || fm > 0.0005f);
+-  if (hasb) osc_fill(s->wb, v->pos0, pos, &v->phb, v->dtb, dtb, 0, 0, ob, n);
++  if (hasb) OSC(s->wb, v->pos0, pos, &v->phb, v->dtb, dtb, 0, 0, ob, n, &v->eb[2]);
+   if (s->wa == W_SMP) {
+ #ifdef AG_PCM
+     if (v->smp) two = smp_fill(v, v->dta * v->smpk, dta * v->smpk, oa, oR, n) == 2; else for (i = 0; i < n; i++) oa[i] = 0;
+@@ -1073,10 +1169,10 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
+     if (v->smp) smp_fill(v, v->dta * v->smpk, dta * v->smpk, oa, n); else for (i = 0; i < n; i++) oa[i] = 0;
+ #endif
+   } else if (s->wa != W_NONE) {
+-    osc_fill(s->wa, v->pos0, pos, &v->pha, v->dta, dta, hasb && fm > 0.0005f ? ob : 0, fm * 0.25f, oa, n);
++    OSC(s->wa, v->pos0, pos, &v->pha, v->dta, dta, hasb && fm > 0.0005f ? ob : 0, fm * 0.25f, oa, n, &v->eb[0]);
+     if (s->spread > 0) {                                   /* the unison pair: a second A, spread cents above */
+       float r2 = f_exp2(spread * (1.0f / 1200.0f)), a2[AG_SUB];
+-      osc_fill(s->wa, v->pos0, pos, &v->pha2, v->dta * r2, dta * r2, hasb && fm > 0.0005f ? ob : 0, fm * 0.25f, a2, n);
++      OSC(s->wa, v->pos0, pos, &v->pha2, v->dta * r2, dta * r2, hasb && fm > 0.0005f ? ob : 0, fm * 0.25f, a2, n, &v->eb[1]);
+       for (i = 0; i < n; i++) oa[i] = (oa[i] + a2[i]) * 0.7f;
+     }
+   } else for (i = 0; i < n; i++) oa[i] = 0;
+@@ -1409,6 +1505,9 @@ void ag_engine_init(float sr)
+     if (off + l > AG_ROOM_N - 9 * (RVN - 1 - i)) l = AG_ROOM_N - 9 * (RVN - 1 - i) - off;
+     rv_off[i] = off; rv_len[i] = l; rv_pos[i] = 0; off += l;
+   }
++#ifdef AG_SAW_CLEAN
++  eb_init();
++#endif
+ #ifdef AG_ROOM_DENSE
+   {                                                        /* each channel a part of the step's range for itself, at a
+                                                               place in it that a fixed scramble chose */
+diff --git a/app/ag_engine.h b/app/ag_engine.h
+index 9359e09..758ee10 100644
+--- a/app/ag_engine.h
++++ b/app/ag_engine.h
+@@ -102,6 +102,9 @@ typedef struct {
+ #ifdef AG_ROOM_DENSE
+   int32_t dense;                      /* 1: the room is dense from its first moment (a diffuser on its way in) */
+ #endif
++#ifdef AG_SAW_CLEAN
++  int32_t clean;                      /* 1: a sawtooth's and a pulse's jumps leave no false tones (ag_engine.c eb_t) */
++#endif
+ } ag_params;
+ extern ag_params ag_prm;
+ extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */
+diff --git a/apple/Core/glow_build.h b/apple/Core/glow_build.h
+index a1fb8e9..eeeb6d4 100644
+--- a/apple/Core/glow_build.h
++++ b/apple/Core/glow_build.h
+@@ -20,4 +20,6 @@
+ #define AG_SYNTH_SLOTS
+ /* the room can be dense from its first moment (ag_engine.c, glue.h GS_ROOM_DENSE): a switch, off until it is set */
+ #define AG_ROOM_DENSE
++/* a sawtooth and a pulse can be free of false tones on high notes (ag_engine.c eb_t, glue.h GS_SAW_CLEAN): a switch, off until set */
++#define AG_SAW_CLEAN
+ #endif
+diff --git a/bench/cleantest.c b/bench/cleantest.c
+new file mode 100644
+index 0000000..3c70bf5
+--- /dev/null
++++ b/bench/cleantest.c
+@@ -0,0 +1,207 @@
++/* AFTERGLOW – the clean sawtooth's and pulse's checks (AG_SAW_CLEAN): false tones, the top, a glide, the level.
++ * Not part of the firmware. SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
++ *   cc -O2 -std=c99 -DAG_SAW_CLEAN -I app -o build/cleantest bench/cleantest.c app/ag_bank.c -lm && build/cleantest
++ *   build/cleantest raw     three sounds played with the switch off, as 32-bit floats: the same from a build without
++ *                           AG_SAW_CLEAN
++ *   build/cleantest time    what an oscillator's sample costs here, plain and clean
++ * The measure of a false tone: one second of the engine's own oscillator at 48 kHz, a Blackman-Harris window, every
++ * 1 Hz bin from 20 Hz to 20 kHz that is not within 6 Hz of a harmonic, the largest against the fundamental. The
++ * targets were set before the clean oscillator was first measured (22 Dec 2026): within 3 dB of what the original
++ * header measured for a sawtooth (-84.7, -77.3, -72.3 dB at the three notes); a pulse under -66 dB; every harmonic
++ * under 18 kHz within 0.5 dB of the ideal; a glide's false tones under -70 dB; as loud within 0.2 dB. */
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++#include <math.h>
++#include <time.h>
++#include "../app/ag_engine.c"
++
++#define FS 48000
++static float X[FS + AG_BLOCK];
++static double W[FS];
++static int fails;
++static void check(int ok, const char *what) { if (!ok) fails++; printf("%s %s\n", ok ? "ok  " : "FAIL", what); }
++
++/* one second of an oscillator in the engine's control steps: from f0 to f1 Hz (a line in its step), place p */
++static int fill(int w, double f0, double f1, float p, int clean)
++{
++  float ph = 0, dt = (float)(f0 / FS);
++  int bad = 0;
++#ifdef AG_SAW_CLEAN
++  eb_t e; memset(&e, 0, sizeof e);
++#endif
++  for (int o = 0; o < FS; o += AG_SUB) {
++    float to = (float)((f0 + (f1 - f0) * (double)(o + AG_SUB) / FS) / FS);
++#ifdef AG_SAW_CLEAN
++    if (clean) osc_clean(w, p, p, &ph, dt, to, &e, X + o, AG_SUB); else
++#endif
++    osc_fill(w, p, p, &ph, dt, to, 0, 0, X + o, AG_SUB);
++    dt = to;
++  }
++  for (int i = 0; i < FS; i++) if (!(X[i] == X[i]) || fabsf(X[i]) > 4.0f) bad++;
++  (void)clean;
++  return bad;
++}
++static void window(void)
++{
++  for (int i = 0; i < FS; i++) {
++    double p = 2.0 * M_PI * i / (FS - 1);
++    W[i] = X[i] * (0.35875 - 0.48829 * cos(p) + 0.14128 * cos(2 * p) - 0.01168 * cos(3 * p));
++  }
++}
++/* the window's spectrum at every 1 Hz bin (48000 = 2^7 * 3 * 5^3: a plain mixed-radix transform, out of place) */
++static double FR[FS], FI[FS], TR_[FS], TI_[FS], MAG[FS / 2];
++static void dft(const double *xr, const double *xi, double *yr, double *yi, int n, int stride)
++{
++  if (n == 1) { yr[0] = xr[0]; yi[0] = xi ? xi[0] : 0; return; }
++  int p = n % 2 == 0 ? 2 : n % 3 == 0 ? 3 : 5, m = n / p;
++  for (int q = 0; q < p; q++) dft(xr + q * stride, xi ? xi + q * stride : 0, yr + q * m, yi + q * m, m, stride * p);
++  for (int k = 0; k < m; k++) {
++    double ar[5], ai[5];
++    for (int q = 0; q < p; q++) { ar[q] = yr[q * m + k]; ai[q] = yi[q * m + k]; }
++    for (int j = 0; j < p; j++) {
++      double sr = 0, si = 0;
++      for (int q = 0; q < p; q++) {
++        double w = -2.0 * M_PI * (double)(((long)q * (k + j * m)) % n) / n, c = cos(w), d = sin(w);
++        sr += ar[q] * c - ai[q] * d; si += ar[q] * d + ai[q] * c;
++      }
++      TR_[j * m + k] = sr; TI_[j * m + k] = si;
++    }
++  }
++  /* (TR_ is shared by every depth, so it is copied out before the caller's next sibling runs) */
++  memcpy(yr, TR_, sizeof(double) * (size_t)n); memcpy(yi, TI_, sizeof(double) * (size_t)n);
++}
++static void spectrum(void)
++{
++  window();
++  dft(W, 0, FR, FI, FS, 1);
++  for (int k = 0; k < FS / 2; k++) MAG[k] = sqrt(FR[k] * FR[k] + FI[k] * FI[k]);
++}
++/* a partial's size whatever its place between two bins: the power in the window's main lobe about it */
++static double lobe(double f) { int c = (int)(f + 0.5); double e = 0; for (int k = c - 4; k <= c + 4; k++) e += MAG[k] * MAG[k]; return sqrt(e); }
++/* the largest false tone against the fundamental, in dB (the judge's measure: lib/judge/primitives.c in the owner's
++   notes), below: the same for the false tones under the note itself, where nothing of the note can hide them;
++   top: how far the harmonics under 18 kHz are from 1/k, in dB (a pulse's are not 1/k: pass 0) */
++static double alias_db(double f0, double *top, double *below)
++{
++  double fund = 0, worst = 0, low = 0, off = 0;
++  spectrum();
++  for (int k = 20; k <= 20000; k++) {
++    double h = k / f0, near = fabs(h - floor(h + 0.5)) * f0;
++    if (near <= 6.0) { if (fabs(k - f0) <= 6.0 && MAG[k] > fund) fund = MAG[k]; }
++    else { if (MAG[k] > worst) worst = MAG[k]; if (k < f0 && MAG[k] > low) low = MAG[k]; }
++  }
++  if (top) {
++    for (int h = 2; h * f0 < 18000.0; h++) { double d = fabs(20.0 * log10(lobe(h * f0) / lobe(f0) * h)); if (d > off) off = d; }
++    *top = off;
++  }
++  if (below) *below = 20.0 * log10(low / fund);
++  return 20.0 * log10(worst / fund);
++}
++static double rms_db(void) { double e = 0; for (int i = FS / 2; i < FS; i++) e += (double)X[i] * X[i]; return 10.0 * log10(e / (FS / 2)); }
++/* a glide from 2000 to 4000 Hz: what lies under 1900 Hz, where no true partial can be, against the whole, in dB */
++static double under_db(void)
++{
++  double lo = 0, all = 0;
++  spectrum();
++  for (int i = 0; i < FS; i++) all += W[i] * W[i];
++  for (int k = 20; k < 1900; k++) lo += MAG[k] * MAG[k];
++  return 10.0 * log10(lo * 2.0 / FS / all);
++}
++
++#ifdef AG_SAW_CLEAN
++static void checks(void)
++{
++  static const double f[3] = { 1046.5, 2637.0, 4978.0 }, want[3] = { -81.7, -74.3, -69.3 };
++  char s[200];
++  int bad = 0;
++  for (int i = 0; i < 3; i++) {
++    double tp, tc, a, b, la, lb;
++    fill(W_SAW, f[i], f[i], 0, 0); a = alias_db(f[i], &tp, &la);
++    bad += fill(W_SAW, f[i], f[i], 0, 1); b = alias_db(f[i], &tc, &lb);
++    snprintf(s, sizeof s, "a sawtooth at %.0f Hz: its largest false tone is %.1f dB under the note (%.1f wanted; plain %.1f)", f[i], -b, -want[i], -a);
++    check(b <= want[i], s);
++    printf("     (under the note itself: %.1f dB; plain %.1f)\n", -lb, -la);
++    snprintf(s, sizeof s, "and it keeps its top: no harmonic under 18 kHz is more than 0.5 dB from the ideal (%.2f dB; plain %.2f)", tc, tp);
++    check(tc <= 0.5, s);
++  }
++  { double tc; bad += fill(W_SAW, 110.0, 110.0, 0, 1); alias_db(110.0, &tc, 0);
++    snprintf(s, sizeof s, "a low sawtooth (110 Hz) keeps its top too (%.2f dB)", tc); check(tc <= 0.5, s); }
++  for (int w = 0; w < 2; w++) for (int i = 0; i < 3; i++) {
++    double a, b; float p = w ? 1.0f : 0.0f;
++    fill(W_PULSE, f[i], f[i], p, 0); a = alias_db(f[i], 0, 0);
++    bad += fill(W_PULSE, f[i], f[i], p, 1); b = alias_db(f[i], 0, 0);
++    snprintf(s, sizeof s, "a %s pulse at %.0f Hz: %.1f dB under the note (66 wanted; plain %.1f)", w ? "narrow" : "square", f[i], -b, -a);
++    check(b <= -66.0, s);
++  }
++  { double a, b;
++    fill(W_SAW, 2000.0, 4000.0, 0, 0); a = under_db();
++    bad += fill(W_SAW, 2000.0, 4000.0, 0, 1); b = under_db();
++    snprintf(s, sizeof s, "a sawtooth gliding from 2000 to 4000 Hz: what lies under 1900 Hz is %.1f dB under the whole (70 wanted; plain %.1f)", -b, -a);
++    check(b <= -70.0, s); }
++  { static const double g[3] = { 110.0, 440.0, 1046.5 }; double worst = 0;
++    for (int i = 0; i < 3; i++) { double a, b; fill(W_SAW, g[i], g[i], 0, 0); a = rms_db(); bad += fill(W_SAW, g[i], g[i], 0, 1); b = rms_db(); if (fabs(b - a) > worst) worst = fabs(b - a); }
++    snprintf(s, sizeof s, "as loud as the plain one at 110, 440 and 1046.5 Hz (within %.2f dB; 0.2 wanted)", worst);
++    check(worst <= 0.2, s); }
++  { /* a pulse whose width moves all the way and back while it sounds: no step is lost, the level stays where it was */
++    float ph = 0; eb_t e; memset(&e, 0, sizeof e); double m = 0; int n = 0;
++    for (int o = 0; o < FS; o += AG_SUB) {
++      float p0 = 0.5f - 0.5f * cosf(6.2831853f * 3.0f * (float)o / FS), p1 = 0.5f - 0.5f * cosf(6.2831853f * 3.0f * (float)(o + AG_SUB) / FS);
++      osc_clean(W_PULSE, p0, p1, &ph, 440.0f / FS, 440.0f / FS, &e, X + o, AG_SUB);
++    }
++    for (int i = 0; i < FS; i++) { if (!(X[i] == X[i]) || fabsf(X[i]) > 4.0f) bad++; m += X[i]; n++; }
++    snprintf(s, sizeof s, "a pulse whose width moves while it sounds stays about the middle (mean %.4f)", m / n);
++    check(fabs(m / n) < 0.01, s); }
++  check(bad == 0, "nothing in any of it is not a number, or out of all range");
++  { eb_t e; memset(&e, 0, sizeof e); check(eb_get(&e) == 0.0f, "a fresh voice's filters are silent"); }
++}
++static void timing(void)
++{
++  static float out[AG_SUB]; float ph = 0; eb_t e; memset(&e, 0, sizeof e);
++  volatile float sink = 0;
++  for (int c = 0; c < 2; c++) {
++    clock_t t0 = clock(); long n = 0;
++    for (int r = 0; r < 200000; r++) { if (c) osc_clean(W_SAW, 0, 0, &ph, 0.02f, 0.02f, &e, out, AG_SUB); else osc_fill(W_SAW, 0, 0, &ph, 0.02f, 0.02f, 0, 0, out, AG_SUB); sink += out[5]; n += AG_SUB; }
++    printf("%s sawtooth: %.2f ns a sample (48 oscillators at 48 kHz: %.2f %% of one core here)\n", c ? "clean" : "plain",
++           (double)(clock() - t0) / CLOCKS_PER_SEC * 1e9 / n, (double)(clock() - t0) / CLOCKS_PER_SEC / n * 48.0 * 48000.0 * 100.0);
++  }
++}
++#endif
++
++/* three built-in sounds that are sawtooths and pulses, a high note each, with the switch off */
++static void raw(void)
++{
++  static float l[AG_BLOCK], r[AG_BLOCK];
++  static const char *names[3] = { "VELVET", "CLAV", "CLUB PLUCK" };
++  ag_engine_init((float)FS);
++  memset(&ag_prm, 0, sizeof ag_prm);
++  ag_prm.volume = 1.0f;
++  for (int t = 0; t < 3; t++) {
++    int s = 0; while (s < ag_sound_count() && strcmp(ag_sound_name(s), names[t])) s++;
++    if (s == ag_sound_count()) { fprintf(stderr, "no sound %s\n", names[t]); exit(2); }
++    ag_prm.tr[t].sound = s; ag_prm.tr[t].level = 0.8f; ag_prm.tr[t].m[0] = ag_prm.tr[t].m[1] = ag_prm.tr[t].m[2] = 0.5f;
++  }
++  for (int b = 0; b < FS / AG_SUB; b++) {
++    if (b == 4) for (int t = 0; t < 3; t++) ag_note_on(100u + (uint32_t)t, t, 84 + 5 * t, 0.8f);
++    if (b == 300) ag_note_bend(100u, 7.0f);
++    if (b == 900) for (int t = 0; t < 3; t++) ag_note_off(100u + (uint32_t)t, 0.5f);
++    ag_block_begin(AG_SUB); ag_block_voices(0, 64, 0); ag_block_voices(0, 0, 1);
++    ag_block_end(l, r);
++    fwrite(l, sizeof(float), AG_SUB, stdout); fwrite(r, sizeof(float), AG_SUB, stdout);
++  }
++}
++
++int main(int c, char **v)
++{
++  if (c > 1 && !strcmp(v[1], "raw")) { raw(); return 0; }
++#ifdef AG_SAW_CLEAN
++  ag_engine_init((float)FS);
++  if (c > 1 && !strcmp(v[1], "time")) { timing(); return 0; }
++  checks();
++  printf(fails ? "cleantest: %d FAILED\n" : "cleantest: all passed\n", fails);
++  return fails != 0;
++#else
++  fprintf(stderr, "cleantest: built without AG_SAW_CLEAN: only 'raw'\n");
++  return 2;
++#endif
++}
+diff --git a/ipad/core/glue.c b/ipad/core/glue.c
+index 6890c80..3914900 100644
+--- a/ipad/core/glue.c
++++ b/ipad/core/glue.c
+@@ -139,6 +139,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
+   case GS_TONE: tone_set(v); break;
+ #ifdef AG_ROOM_DENSE
+   case GS_ROOM_DENSE: ag_prm.dense = iv != 0; break;
++#endif
++#ifdef AG_SAW_CLEAN
++  case GS_SAW_CLEAN: ag_prm.clean = iv != 0; break;
+ #endif
+   case GS_CLICK: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
+   case GS_KEY: agp_set.key = iv % 12; break;
+diff --git a/ipad/core/glue.h b/ipad/core/glue.h
+index 793573b..c3832ef 100644
+--- a/ipad/core/glue.h
++++ b/ipad/core/glue.h
+@@ -18,6 +18,7 @@ enum {
+   GS_TONE = 14,                /* the tilt from dark to bright, 0..1 */
+   GS_CLICK = 15,               /* the loops' click (AGL_CLICK_*) */
+   GS_ROOM_DENSE = 16,          /* (AG_ROOM_DENSE: the native apps) 1: the room is dense from its first moment */
++  GS_SAW_CLEAN = 17,           /* (AG_SAW_CLEAN: the native apps) 1: sawtooth and pulse without false tones on high notes */
+   GS_KEY = 20, GS_SCALE = 21, GS_GRID_OCT = 22,
+   GS_TR_OCT = 23,              /* a track's octave */
+   GS_PAD_NOTES = 24, GS_SLIDE_REL = 25, GS_BEND = 26, GS_MPE = 27, GS_PAD_LINK = 28,

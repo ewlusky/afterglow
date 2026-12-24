@@ -21,10 +21,10 @@ name is used only to say which files SOLO reads.
 ## How a constant gets its value
 
 A number that belongs to the original instrument is marked `LAW` beside it, with what it was read from. The laws that
-are settled, with the lab group each was read from, are written in the owner's private repo
-(noisier-handoff `engines/strobe2-laws.md`); the judge that holds SOLO against Studio Player runs only on the owner's PC,
-where the recordings are (noisier-handoff `research/roli/tools/solo-lab/`). A law changes when a measurement says so,
-never by ear.
+are settled, with the lab group each was read from, are written in the owner's private folder (`engines/strobe2-laws.md`
+there; [HANDOFF.md](../../../HANDOFF.md#the-private-folder) says what that folder is). The judge that holds SOLO against
+Studio Player runs only on the owner's PC, where the recordings are (`judge/README.md` there). A law changes when a
+measurement says so, never by ear.
 
 ## Tests
 
@@ -36,7 +36,6 @@ starts it clean.
 
 ## Not done yet
 
-The arpeggiator and the step sequencer, analogue dirt, resonance past 100 %, and the laws still marked open in
-`engines/strobe2-laws.md`. Two small faults are known: a note arriving inside a control period moves every voice's
-time on by up to 7 frames, and a voice held for more than six hours overflows its sample count. Not built into an app
-yet.
+SOLO is not built into an app. The arpeggiator, the step sequencer and the effects are in (`../band`, `../rack`). The
+laws still marked open, and the sounds that are still off, are listed in the private folder (`HANDOFF-PRIVATE.md`,
+"Strobe2 (SOLO)").
