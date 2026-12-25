@@ -24,8 +24,12 @@ static char *slurp(const char *dir, const char *name, size_t *length)
     long n = ftell(f);
     fseek(f, 0, SEEK_SET);
     char *text = malloc((size_t) n);
-    *length = fread(text, 1, (size_t) n, f);
+    const size_t read = fread(text, 1, (size_t) n, f);
     fclose(f);
+    /* the same lines whether git checked the file out with Windows line ends or not */
+    *length = 0;
+    for (size_t i = 0; i < read; ++i)
+        if (text[i] != '\r') text[(*length)++] = text[i];
     return text;
 }
 
@@ -832,15 +836,15 @@ int main(int argc, char **argv)
                      "<PARAM id=\"Source 1 Filter Drive\" value=\"0.0\"/><PARAM id=\"Source 1 Filter Waveshaper Bias\" value=\"0.0\"/>"
                      "<PARAM id=\"Source 1 Filter Waveshaper Level\" value=\"%s\"/>", s ? "0.446" : "0.0");
             t = open_changed_twice(laws, "fx moved/press on the chorus mix.equatorpreset",
-                                   "<PARAM id=\"Source 1 Filter Enabled\" value=\"0.0\"/>\r\n"
-                                   "  <PARAM id=\"Source 1 Filter Type\" value=\"0.0\"/>\r\n"
-                                   "  <PARAM id=\"Source 1 Filter Cutoff\" value=\"0.5973366498947144\"/>\r\n"
-                                   "  <PARAM id=\"Source 1 Filter Resonance\" value=\"0.1000000014901161\"/>\r\n"
-                                   "  <PARAM id=\"Source 1 Filter Drive\" value=\"0.0\"/>\r\n"
-                                   "  <PARAM id=\"Source 1 Filter Comb Delay\" value=\"0.5\"/>\r\n"
-                                   "  <PARAM id=\"Source 1 Filter Comb Mix\" value=\"0.0\"/>\r\n"
-                                   "  <PARAM id=\"Source 1 Filter Comb Feedback\" value=\"0.0\"/>\r\n"
-                                   "  <PARAM id=\"Source 1 Filter Waveshaper Bias\" value=\"0.0\"/>\r\n"
+                                   "<PARAM id=\"Source 1 Filter Enabled\" value=\"0.0\"/>\n"
+                                   "  <PARAM id=\"Source 1 Filter Type\" value=\"0.0\"/>\n"
+                                   "  <PARAM id=\"Source 1 Filter Cutoff\" value=\"0.5973366498947144\"/>\n"
+                                   "  <PARAM id=\"Source 1 Filter Resonance\" value=\"0.1000000014901161\"/>\n"
+                                   "  <PARAM id=\"Source 1 Filter Drive\" value=\"0.0\"/>\n"
+                                   "  <PARAM id=\"Source 1 Filter Comb Delay\" value=\"0.5\"/>\n"
+                                   "  <PARAM id=\"Source 1 Filter Comb Mix\" value=\"0.0\"/>\n"
+                                   "  <PARAM id=\"Source 1 Filter Comb Feedback\" value=\"0.0\"/>\n"
+                                   "  <PARAM id=\"Source 1 Filter Waveshaper Bias\" value=\"0.0\"/>\n"
                                    "  <PARAM id=\"Source 1 Filter Waveshaper Level\" value=\"1.0\"/>", knobs,
                                    "<CONNECTION source=\"Press 1:0\" dest=\"Effect 1:16\" weight=\"1.0\">",
                                    s ? "<CONNECTION source=\"Press 1:0\" dest=\"Effect 1:16\" weight=\"0.0\">"
