@@ -145,6 +145,9 @@ static void synths(void)
   OK(q && p->nsounds == 1 && p->sounds[0].cat == GLOW_CAT_LEAD && p->sounds[0].preset >= 0 && p->sounds[0].page && !strcmp(q->name, "Loose") && q->nsounds == 2 && !strcmp(q->sounds[0].name, "BA Two") && q->sounds[0].cat == GLOW_CAT_BASS,
      "Strobe2 and Cypher2 presets are found, listed in a pack or lying loose");
   if (!q || q->nsounds != 2) return;
+  glow_scan *same = glow_scan_zip(z, "D", 0);
+  OK(same && glow_scan_packs(same) == 2 && !strcmp(glow_scan_pack(same, 1)->id, "D presets") && !strcmp(glow_scan_pack(same, 1)->sounds[0].id, "D presets/BA Two"), "beside a pack of the zip's name the loose ones have a name of their own");
+  if (same) glow_scan_free(same);
   const glow_scan *shelf[1] = { sc };
   glow_sound *none = glow_tropic_prepare(z, &q->sounds[1], shelf, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
   OK(!none && *why, "one that is torn off is not made: %s", why);

@@ -1329,7 +1329,11 @@ glow_scan *glow_scan_zip(const glow_zip *z, const char *zip_name, const char **w
     glow_psound *s = sound(sc, &pre, name, 0, letters_cat(&sc->one, name), LIT(""), dir_of(n), 0xff8a3du, 0xff3d9au, 0, 0);
     s->preset = i; s->page = "a preset that no pack lists";
   }
-  if (pre.n) pack_done(sc, &pre, cstr(zip_name), GLOW_PACK_NOISE);
+  if (pre.n) {                                               /* (two packs of one id would hide each other's sounds) */
+    str id = cstr(zip_name); int k;
+    for (k = 0; k < sc->npacks && !eqi(cstr(sc->packs[k].id), id); k++) {}
+    pack_done(sc, &pre, k < sc->npacks ? join(&sc->keep, id, LIT(" "), LIT("presets")) : id, GLOW_PACK_NOISE);
+  }
   drop(&sc->pack); drop(&sc->one);
   return sc;
 }
