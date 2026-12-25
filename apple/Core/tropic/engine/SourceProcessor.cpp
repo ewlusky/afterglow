@@ -2106,6 +2106,7 @@ private:
         selected->velocityGain =
             config.source == SourceType::Sine
             || config.source == SourceType::WavetableAsset
+            || config.legacyLevel   // tropic: fixes.py, "Equator 1's strike is only what is wired"
                 ? 1.0F : selected->velocity;
         // Preserve the MIDI midpoint when expanding to the Strike curve's 14-bit range.
         const auto strike = velocity == 127 ? 16383 : 128 * velocity + 2 * std::max (0, velocity - 64);
@@ -3501,8 +3502,9 @@ private:
         const auto bass = lowLeft + lowRight;
         voice.sharedBass += pinkBassStep * (bass - voice.sharedBass);
         const auto common = 0.55F * bass - 0.17F * voice.sharedBass;
-        const auto left = pinkSample (1.07F * first - 0.7F * lowLeft + common, voice.leftNoise);
-        const auto right = pinkSample (1.07F * second - 0.7F * lowRight + common, voice.rightNoise);
+        // tropic: Equator 1's sides share nothing (fixes.py, "Equator 1's pink noise")
+        const auto left = pinkSample (config.legacyLevel ? first : 1.07F * first - 0.7F * lowLeft + common, voice.leftNoise);
+        const auto right = pinkSample (config.legacyLevel ? second : 1.07F * second - 0.7F * lowRight + common, voice.rightNoise);
         const auto threshold = pinkGateMaximum * (1.0F - voice.noiseDensity);
         return projectNoise (std::abs (left) > threshold ? left : 0.0F,
                              std::abs(right) > threshold ? right : 0.0F,

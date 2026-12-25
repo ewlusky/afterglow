@@ -160,8 +160,8 @@ static int find_wave(void *context, const char *id, tropic_table *out)
 }
 
 /* a made-up Equator 1 preset (another way of writing than Equator2's): oscillator 1 drives oscillator 2 when asked to, and
-   is itself heard only where `heard` is 1; its envelope moves its own fine tuning by `fine`; `more` goes in as it is. Plays key 57 for half a second into l and r (24000 frames) */
-static int play_equator1(int wave1, double pan1, int heard, double depth, int crusher, double level, double fine, const char *more, float *l, float *r)
+   is itself heard only where `heard` is 1; its envelope moves its own fine tuning by `fine`; `more` goes in as it is, the key goes down with `strike`. Plays key 57 for half a second into l and r (24000 frames) */
+static int play_equator1(int wave1, double pan1, int heard, double depth, int crusher, double level, double fine, const char *more, int strike, float *l, float *r)
 {
     char text[4096], why[256];
     int n = snprintf(text, sizeof text,
@@ -183,7 +183,7 @@ static int play_equator1(int wave1, double pan1, int heard, double depth, int cr
     tropic *t = tropic_open(text, (size_t) n, 48000, &host, why, sizeof why);
     CHECK(t != NULL, "a made-up Equator 1 preset opens (%s)", t ? "" : why);
     if (!t) return 0;
-    tropic_note_on(t, 0, 2, 57, 127);
+    tropic_note_on(t, 0, 2, 57, strike);
     tropic_render(t, l, r, 24000);
     tropic_close(t);
     return 1;
@@ -546,29 +546,29 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
-    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning" and "key tracking on a modulator"): an oscillator drives the FM the
+    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired" and "pink noise"): an oscillator drives the FM the
        same wherever it is panned; the pulse begins with its low part, so beside a sine it takes away; the bitcrusher's
        Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents; a key curve
        of the "highest" kind holds back what else moves an envelope's decay */
     {
         static float a[24000], b[24000], c[24000], other[24000];
         static const char plain[] = "</MODMATRIX>\n";
-        if (play_equator1(1, -1, 0, 0.05, 0, 1, 0, plain, a, other) && play_equator1(1, 0, 0, 0.05, 0, 1, 0, plain, b, other)
-            && play_equator1(1, 0, 0, 0, 0, 1, 0, plain, c, other)) {
+        if (play_equator1(1, -1, 0, 0.05, 0, 1, 0, plain, 127, a, other) && play_equator1(1, 0, 0, 0.05, 0, 1, 0, plain, 127, b, other)
+            && play_equator1(1, 0, 0, 0, 0, 1, 0, plain, 127, c, other)) {
             double panned = 0, driven = 0;
             for (int i = 0; i < 24000; ++i) { panned = fmax(panned, fabs(a[i] - b[i])); driven = fmax(driven, fabs(a[i] - c[i])); }
             CHECK(driven > 0.01 && panned < 1e-5, "Equator 1: FM is as deep from the middle as from one side (apart %.2g, FM itself %.2g)", panned, driven);
         }
-        if (play_equator1(0, 0, 1, 0, 0, 1, 0, plain, a, other)) {
+        if (play_equator1(0, 0, 1, 0, 0, 1, 0, plain, 127, a, other)) {
             double together = 0, alone = 0;
             for (int i = 4800; i < 24000; ++i) { together += (double) (a[i] - c[i]) * c[i]; alone += (double) c[i] * c[i]; }
             CHECK(alone > 0 && together / alone < -0.5, "Equator 1: the pulse begins low, against a sine (%.2f of it)", together / alone);
         }
-        if (play_equator1(1, 0, 0, 0, 1, 1, 0, plain, a, other) && play_equator1(1, 0, 0, 0, 1, 0.5, 0, plain, b, other)) {
+        if (play_equator1(1, 0, 0, 0, 1, 1, 0, plain, 127, a, other) && play_equator1(1, 0, 0, 0, 1, 0.5, 0, plain, 127, b, other)) {
             double down = 20 * log10(rms(b + 4800, 19200) / rms(a + 4800, 19200));
             CHECK(down < -6, "Equator 1: the bitcrusher's Level turns the unmixed sound down too (%.1f dB at half)", down);
         }
-        if (play_equator1(1, 0, 1, 0, 0, 1, 0.25, plain, a, other)) {
+        if (play_equator1(1, 0, 1, 0, 0, 1, 0.25, plain, 127, a, other)) {
             for (int i = 0; i < 24000; ++i) a[i] -= c[i];   /* (oscillator 2 taken away) */
             double cents = 1200 * log2(pitch(a + 4800, 19200, 48000) / 220.0);
             CHECK(fabs(cents - 24.75) < 1.5, "Equator 1: a route of 0.25 to the fine tuning is 25 cents (%.1f)", cents);
@@ -583,11 +583,24 @@ int main(int argc, char **argv)
                 "<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n"
                 "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.1\"/>\n"
                 "<PARAM id=\"Envelope 2Sustain\" value=\"0\"/>\n<PARAM id=\"Envelope 2Level\" value=\"1\"/>\n", kind);
-            if (!play_equator1(1, 0, 1, 0, 0, 1, 0, more, a, other)) continue;
+            if (!play_equator1(1, 0, 1, 0, 0, 1, 0, more, 127, a, other)) continue;
             for (int i = 0; i < 24000; ++i) a[i] -= c[i];
             double cents = 1200 * log2(pitch(a + 9600, 14400, 48000) / 220.0);
             CHECK(kind ? fabs(cents) < 2 : cents > 30, "Equator 1: a key curve that %s an envelope's decay (%.1f cents still up)",
                   kind ? "limits holds Strike back from" : "adds leaves Strike to", cents);
+        }
+        static float d[24000];
+        static const char pink[] = "<CONNECTION source=\"Amp Envelope:0\" dest=\"Noise Level:0\" weight=\"1\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<PARAM id=\"NoiseEnabled\" value=\"1\"/>\n<PARAM id=\"NoiseWaveform\" value=\"1\"/>\n<PARAM id=\"NoiseWidth\" value=\"1\"/>\n"
+            "<PARAM id=\"NoiseLevel\" value=\"1\"/>\n<PARAM id=\"NoiseFilter 1\" value=\"1\"/>\n";
+        if (play_equator1(1, 0, 0, 0, 0, 1, 0, pink, 127, a, b) && play_equator1(1, 0, 0, 0, 0, 1, 0, pink, 20, d, other)) {
+            double ll = 0, rr = 0, lr = 0, apart = 0;
+            for (int i = 0; i < 24000; ++i) {
+                apart = fmax(apart, fabs(a[i] - d[i]));
+                a[i] -= c[i]; b[i] -= c[i]; ll += (double) a[i] * a[i]; rr += (double) b[i] * b[i]; lr += (double) a[i] * b[i];
+            }
+            CHECK(ll > 0 && apart < 1e-6, "Equator 1: noise is as loud from a soft strike as from a hard one (apart %.2g)", apart);
+            CHECK(ll > 0 && fabs(lr / sqrt(ll * rr)) < 0.25, "Equator 1: wide pink noise shares nothing between left and right (%.2f of it)", lr / sqrt(ll * rr));
         }
     }
 
