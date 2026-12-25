@@ -763,13 +763,14 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
         auto token = bytes.substr(value.start, value.end - value.start);
         if (id.find(" Wavetable Unison") != std::string::npos)
         {
-            // The old control spans one to five voices. The current one spans one to ten.
+            // tropic: the older control counts one to five voices, and so does a saved preset's newer one (fixes.py,
+            // "the older presets' unison"); Solstice made 4/9 of it here
             const auto unison = parseStoredNumber(param.value.value);
             if (!unison)
                 return failure("invalid-number", "Oscillator Unison is not a number.", value.start);
             char converted[32];
             const auto result = std::to_chars(converted, converted + sizeof(converted),
-                std::clamp(*unison, 0.0, 1.0) * 4.0 / 9.0, std::chars_format::fixed, 12);
+                std::clamp(*unison, 0.0, 1.0), std::chars_format::fixed, 12);
             token.assign(converted, result.ptr);
         }
         tailInsertions += indent + "<PARAM id=\"" + id + "\" value=\""

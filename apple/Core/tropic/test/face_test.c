@@ -858,6 +858,26 @@ int main(int argc, char **argv)
         CHECK(loud[1] > 1e-4 && fabs(20 * log10(loud[0] / loud[1])) < 0.1, "0.446 of a wire reaches a shaper's level (%.5f, %.5f by the knob)", loud[0], loud[1]);
     }
 
+    /* an oscillator's unison counts the same under its older name (presets from before 2.0.9): one to five voices */
+    {
+        double loud[2] = {0, 0};
+        for (int s = 0; s < 2; ++s) {
+            float *l = NULL, *r = NULL;
+            t = open_changed_twice(laws, "fx moved/press on the chorus mix.equatorpreset", "<PARAM id=\"Source 1 Wavetable Unison\" value=\"0.0\"/>",
+                                   s ? "<PARAM id=\"Source 1 Wavetable Unison\" value=\"1.0\"/>" : "<PARAM id=\"Source 1 Oscillator Unison\" value=\"1.0\"/>",
+                                   "version=\"2.0.11\"", "version=\"2.0.8\"", 48000, NULL, why);
+            CHECK(t != NULL, "a made-up older preset opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 0, 2, 60, 100);
+            n = play(t, 48000, 2.0, 256, &l, &r);
+            tropic_close(t);
+            loud[s] = rms(l + 4800, 4800);
+            free(l); free(r);
+        }
+        CHECK(loud[1] > 1e-4 && fabs(loud[0] / loud[1] - 1) < 1e-4, "an older preset has as many unison voices (%.5f, %.5f by the newer name)", loud[0], loud[1]);
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */
