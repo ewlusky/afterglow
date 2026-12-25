@@ -2079,6 +2079,16 @@ private:
             sample = indexedRegion (config.grainSamplerIndex);
             return true;
         }
+        if (config.source == SourceType::Granular)
+        {
+            // tropic: grains play the hardest layer of the key held, however it is struck and wherever Coarse moves it,
+            // and the first of the zones that take turns, note after note (fixes.py, "grains play the hardest layer")
+            for (const auto& region : regions)
+                if (heldNote >= region.lowNote && heldNote <= region.highNote
+                    && (sample == nullptr || region.highVelocity > sample->highVelocity))
+                    sample = &region;
+            return sample != nullptr || inPreset;
+        }
         const auto match = std::find_if (regions.begin(), regions.end(),
             [note, velocity] (const PreparedRegion& region)
             {
@@ -3261,26 +3271,7 @@ private:
         // number")
         if (config.grainUseIndex)
             return indexedRegion (voice.granularSamplerIndex);
-        std::size_t matches = 0;
-        for (const auto& region : regions)
-            if (voice.note >= region.lowNote && voice.note <= region.highNote
-                && voice.velocity * 127.0F >= region.lowVelocity
-                && voice.velocity * 127.0F <= region.highVelocity)
-                ++matches;
-        if (matches == 0)
-            return voice.sample;
-        const auto selected = std::min (
-            matches - 1,
-            static_cast<std::size_t> (
-                std::round (voice.granularSamplerIndex
-                    * static_cast<float> (matches - 1))));
-        std::size_t match = 0;
-        for (const auto& region : regions)
-            if (voice.note >= region.lowNote && voice.note <= region.highNote
-                && voice.velocity * 127.0F >= region.lowVelocity
-                && voice.velocity * 127.0F <= region.highVelocity
-                && match++ == selected)
-                return &region;
+        // tropic: the sample its note began with (matchRegion, "grains play the hardest layer")
         return voice.sample;
     }
 

@@ -38,6 +38,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - comb: the second filter's and the sources' as the first's (FilterProcessor.h)
 - comb: the second filter's as the first's, read (RuntimePreset.cpp)
 - comb: the sources' as the first's, read (RuntimePreset.cpp)
+- grains play the hardest layer (SourceProcessor.cpp): Grains play the hardest layer of the key held, however it is struck and wherever Coarse moves it, and the first of zones that take turns; ours went by the strike, as the sampler does.
 - grains: Studio's tilt (SourceProcessor.cpp)
 - grains: one for each ear (SourceProcessor.cpp)
 - grains: one for each ear, the draws (SourceProcessor.cpp)

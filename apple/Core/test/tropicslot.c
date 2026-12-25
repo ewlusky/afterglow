@@ -173,6 +173,40 @@ static void synths(void)
   glow_close(g); glow_scan_free(sc); glow_zip_close(z);
 }
 
+/* a set whose two samples take turns (seq_length), one of them silent: every other note sounds, from the zip to the slot */
+static void turns(const char *dir, const char *id)
+{
+  static zipper zt; static uint8_t wav[44 + 2 * 44100]; char line[64], why[200]; size_t n;
+  char *t = file(dir, "sampler/key 66.equatorpreset", &n); add(&zt, "T/Equator2/Presets/Turns.equatorpreset", t, n); free(t);
+  const char *man = "<SoundPack name=\"T\">\n<Preset name=\"Turns\" engine=\"equator2\" path=\"Equator2/Presets/Turns.equatorpreset\"/>\n</SoundPack>\n";
+  add(&zt, "T/T.manifest", man, strlen(man));
+  memcpy(wav, "RIFF", 4); le(wav + 4, 36 + 88200, 4); memcpy(wav + 8, "WAVEfmt ", 8); le(wav + 16, 16, 4); le(wav + 20, 1, 2); le(wav + 22, 1, 2);
+  le(wav + 24, 44100, 4); le(wav + 28, 88200, 4); le(wav + 32, 2, 2); le(wav + 34, 16, 2); memcpy(wav + 36, "data", 4); le(wav + 40, 88200, 4);
+  add(&zt, "S/none.wav", wav, sizeof wav);
+  for (int i = 0; i < 44100; i++) le(wav + 44 + 2 * i, (uint32_t)(int32_t)(16000 * sin(6.283185307179586 * 440 * i / 44100)) & 0xffff, 2);
+  add(&zt, "S/x.wav", wav, sizeof wav);
+  const char *sfz = "<group> seq_length=2 pitch_keycenter=69 lokey=0 hikey=127 loop_mode=loop_continuous loop_start=0 loop_end=44099\n"
+                    "<region> sample=x.wav seq_position=1\n<region> sample=none.wav seq_position=2\n";
+  add(&zt, "S/x.sfz", sfz, strlen(sfz));
+  snprintf(line, sizeof line, "%s S/x.sfz\n", id); add(&zt, "glowsets.txt", line, strlen(line));
+  glow_zip *z = shut(&zt);
+  glow_scan *sc = z ? glow_scan_zip(z, "Pack T", 0) : 0;
+  const glow_ppack *p = sc && glow_scan_packs(sc) ? glow_scan_pack(sc, 0) : 0;
+  const glow_scan *shelf[1] = { sc };
+  why[0] = 0;
+  glow_sound *s = p && p->nsounds ? glow_tropic_prepare(z, &p->sounds[0], shelf, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why) : 0;
+  glow_config cfg = { 48000, 0, 0 };
+  glow *g = glow_open(&cfg);
+  OK(g && s && glow_put(g, 0, s), "a sound whose samples take turns is made %s", why);
+  if (!g || !s) return;
+  double heard[4];
+  glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_SOUND, 0, (float)glow_names_of(g)->g_builtin_count()); hear(g, 4736, 48000);
+  for (int k = 0; k < 4; k++) { m3(g, 0x91, 69, 100); hear(g, 24064, 48000); heard[k] = loud; m3(g, 0x81, 69, 0); hear(g, 48000, 48000); }
+  OK((heard[0] > 0.01) != (heard[1] > 0.01) && (heard[0] > 0.01) == (heard[2] > 0.01) && (heard[1] > 0.01) == (heard[3] > 0.01),
+     "and every other note is the other sample (rms %.4f, %.4f, %.4f, %.4f)", heard[0], heard[1], heard[2], heard[3]);
+  glow_close(g); glow_scan_free(sc); glow_zip_close(z);
+}
+
 int main(int argc, char **argv)
 {
   if (argc < 3) { printf("tropicslot MADE FOLDER (an empty one, for the store)\n"); return 2; }
@@ -183,6 +217,7 @@ int main(int argc, char **argv)
   size_t n, k = 0;
   for (const char *p = ID; *p; p++) if (*p != ' ') id[k++] = *p;
   id[k] = 0;
+  turns(argv[1], id);
   char *t = file(argv[1], "wave/sine.equatorpreset", &n); add(&za, "A/Equator2/Presets/Sine.equatorpreset", t, n); free(t);
   t = file(argv[1], "sampler/key 66.equatorpreset", &n); add(&za, "A/Equator2/Presets/Far.equatorpreset", t, n); free(t);
   /* a third that calls its wave by a name, as presets call the synth's own (in a zip it goes by the name in hex) */

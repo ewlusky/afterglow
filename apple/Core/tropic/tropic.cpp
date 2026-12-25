@@ -216,6 +216,8 @@ private:
             region.transpose = static_cast<int> (std::lround (g.transpose));
             region.volume = g.volume_db;
             region.pan = g.pan;
+            region.seqLength = g.seq_length > 1 ? g.seq_length : 0;
+            region.seqPosition = std::max (g.seq_position, 1);
             set->regions.push_back (region);
         }
         return set;
