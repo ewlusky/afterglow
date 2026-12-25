@@ -68,6 +68,8 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - the grain delay's time slides (EffectRack.cpp): A new time is reached along a straight line of 0.1 s, which bends the grains that sound meanwhile, and grains that start then go by the new time; ours jumped.
 - a delay has room for its routes (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): The memory of a delay is as long as its routes can turn its time; it was as long as the knob said, and an echo turned up past that was cut short.
 - the tape delay's echo keeps its treble (EffectRack.cpp): The tape brightens the echo that comes round again as it does what comes in; an echo lost 6 dB more above 500 Hz each time.
+- the delay's crossover is the same in all its models (EffectRack.cpp): Full Crossover sends the average of the two sides back to both; models 1 and 2 swapped the sides.
+- how soon the tape saturates (EffectRack.cpp): The tape gives way as tanh(0.75 x) / 0.75 does, not at 2; a driven echo came out 6 dB too soft.
 - the amp envelope is only what is wired (SourceProcessor.cpp): With no wire to an output it only says how long the voice lives, in Equator 2 as in Equator 1; ours turned the output down by it all the same.
 - the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.
 - state-variable: Studio's curves (FilterProcessor.cpp)

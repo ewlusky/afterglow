@@ -1987,6 +1987,9 @@ double loopGain (double raw, double fallback) noexcept
 constexpr double modelPingPongFeedbackGain = 0.8;
 constexpr double modelPassQ = 1.212;
 
+// tropic: how soon the tape gives way; it was 2, and a driven echo came out 6 dB too soft (fixes.py, "how soon the tape saturates")
+constexpr double tapeKnee = 0.75;
+
 struct DelayState
 {
     DelayState (const EffectSlotConfig& config, double sampleRate)
@@ -2009,8 +2012,9 @@ struct DelayState
             feedback.fill (loopGain (model.feedback, 0.1));
             pingPong = model.pingPong;
             modelType = std::clamp (model.model, 0, 2);
-            // Full Crossover sends the channel average back to both lines in Model 0.
-            cross = unit (model.crossover, 0.0) * (modelType == 0 ? 0.5 : 1.0);
+            // tropic: full Crossover sends the channel average back to both lines in all three models; 1 and 2 swapped the sides
+            // (fixes.py, "the delay's crossover is the same in all its models")
+            cross = 0.5 * unit (model.crossover, 0.0);
             width = unit (model.width, 1.0);
             driveGain = std::pow (10.0, unit (model.drive, 0.0));
             inputGain = std::pow (modelType == 2 ? 10.3 : 10.0, unit (model.inputGain, 0.0));
@@ -2174,7 +2178,7 @@ struct DelayState
                 for (std::size_t ch = 0; ch < 2; ++ch)
                     next[ch] = emphasis.process (next[ch], emphasisHistory[ch]);
             for (std::size_t ch = 0; ch < 2; ++ch)
-                next[ch] = modelType == 2 ? std::tanh (next[ch] * driveGain * 2.0) / 2.0
+                next[ch] = modelType == 2 ? std::tanh (next[ch] * driveGain * tapeKnee) / tapeKnee
                                           : std::tanh (0.8 * next[ch]) / 0.8;
         }
         line.write (next[0], next[1]);
@@ -2212,8 +2216,7 @@ struct DelayState
                 1.0, 48000.0 / (rate * slewFrames));
         }
         feedback.fill (loopGain (values[4], 0.1));
-        cross = unit (values[5], 0.0)
-            * (modelType == 0 ? 0.5 : 1.0);
+        cross = 0.5 * unit (values[5], 0.0);   // tropic: the delay's crossover, as above
         if (modelType == 1)
             holdFrames = static_cast<int> (
                 32.0 / (1.0 + 15.0 * unit (values[6], 1.0)));
