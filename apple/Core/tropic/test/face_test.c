@@ -549,7 +549,7 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
-    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift" and "half way"): an oscillator drives the FM the
+    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift", "half way", "envelope loop" and "three ways out"): an oscillator drives the FM the
        same wherever it is panned; the pulse begins with its low part, so beside a sine it takes away; the bitcrusher's
        Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents; a key curve
        of the "highest" kind holds back what else moves an envelope's decay */
@@ -629,6 +629,23 @@ int main(int argc, char **argv)
             else CHECK(cents > 80, "Equator 1: the lift sets an envelope's level at the key-up (%.1f cents)", cents);
         }
         finger_press = finger_up = 0;
+        static const char loops[] = "<CONNECTION source=\"Envelope 2:0\" dest=\"Oscillator Fine:0\" weight=\"1\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<PARAM id=\"Envelope 2RepeatType\" value=\"2\"/>\n<PARAM id=\"Envelope 2Level\" value=\"1\"/>\n<PARAM id=\"Envelope 2Sustain\" value=\"1\"/>\n"
+            "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0\"/>\n<PARAM id=\"Envelope 2BPM Sync Enabled\" value=\"%d\"/>\n";
+        for (int sync = 0; sync < 2; ++sync) {
+            char more[1024];
+            snprintf(more, sizeof more, loops, sync);
+            if (!play_equator1(1, 0, 1, 0, 0, 1, 0, more, 127, a, other) || !play_equator1(1, 0, 0, 0, 0, 1, 0, more, 127, b, other)) continue;
+            for (int i = 0; i < 24000; ++i) a[i] -= b[i];
+            double cents = 1200 * log2(pitch(a + 4800, 16800, 48000) / 220.0);
+            CHECK(cents > 20 && cents < 40, "Equator 1: a looping envelope with no length ripples low%s (%.1f of 99 cents)", sync ? ", synced" : "", cents);
+        }
+        static const char dry[] = "</MODMATRIX>\n<PARAM id=\"Input 1 to Output\" value=\"1\"/>\n<PARAM id=\"Output gain to Dry\" value=\"1\"/>\n";
+        if (play_equator1(1, 0, 1, 0, 1, 0, 0, dry, 127, a, other) && play_equator1(1, 0, 1, 0, 0, 1, 0, plain, 127, b, other)) {
+            double apart = 0;
+            for (int i = 4800; i < 24000; ++i) apart = fmax(apart, fabs(a[i] - b[i]));
+            CHECK(apart < 1e-3, "Equator 1: the dry way passes the effects by (apart %.2g)", apart);
+        }
     }
 
     /* what eight held notes cost here, at 48 kHz in buffers of 256 (the apps' budget is 25 % of one core); the two

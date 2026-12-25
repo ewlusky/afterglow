@@ -250,6 +250,41 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
     return static_cast<float> (value);
 }
 
+// tropic: worked out every 441st of a second with a line between, the time left over carried into the next turn,
+// and no turn shorter than two of those steps (fixes.py, "Equator 1's envelope loop")
+float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexcept
+{
+    constexpr double step = 1.0 / 441.0;
+    if (! detail::isFinite (rate) || rate <= 0.0)
+        rate = 48000.0;
+    if (loopAlong < 0.0 || loopAlong >= 1.0)
+    {
+        const auto rise = std::max (0.0, static_cast<double> (settings.attackSeconds));
+        const auto fall = std::max (static_cast<double> (settings.decaySeconds), 2.0 * step - rise);
+        auto remaining = loopAlong < 0.0 ? 0.92 * step : step;   // the first step falls a little short
+        loopFrom = loopAlong < 0.0 ? 0.0 : loopTo;
+        loopAlong = loopAlong < 0.0 ? 0.0 : loopAlong - 1.0;
+        for (int part = 0; part < 4; ++part)   // a step is at most half a turn
+        {
+            const auto length = loopFalls ? std::max (0.0, fall) : rise;
+            const auto left = (1.0 - loopFraction) * length;
+            if (left > remaining)
+            {
+                loopFraction += remaining / length;
+                break;
+            }
+            remaining -= left;
+            loopFraction = 0.0;
+            loopFalls = ! loopFalls;
+        }
+        loopTo = loopFalls ? 1.0 - settings.decayCurve.progress (loopFraction)
+            : settings.attackCurve.progress (loopFraction);
+    }
+    current = loopFrom + (loopTo - loopFrom) * loopAlong;
+    loopAlong += 1.0 / (rate * step);
+    return static_cast<float> (current);
+}
+
 float WeightedCurve::offset (float value) const noexcept
 {
     return weight == 0.0F ? 0.0F : evaluateModulationRoute (curve, weight, value);

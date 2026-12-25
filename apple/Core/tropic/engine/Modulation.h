@@ -601,6 +601,8 @@ public:
     // Audio thread. Borrows compiled settings for one frame at a positive rate.
     // Returns the unscaled envelope. Release starts at the current value. Cannot fail or allocate.
     [[nodiscard]] float next (const EnvelopeSettings& settings, double rate, bool released) noexcept;
+    // tropic: Equator 1's looping envelope while its key is down (fixes.py, "Equator 1's envelope loop"); next takes the release.
+    [[nodiscard]] float loop (const EnvelopeSettings& settings, double rate) noexcept;
 
 private:
     enum class Stage { Attack, Decay, Sustain, Release, Pluck, Complete };
@@ -613,6 +615,11 @@ private:
     double previousDecay = -1.0;
     double previousRelease = -1.0;
     double previousPluckWidth = -1.0;
+    bool loopFalls = false;     // tropic: for loop: where it is, and the line it is on
+    double loopFraction = 0.0;
+    double loopAlong = -1.0;
+    double loopFrom = 0.0;
+    double loopTo = 0.0;
 };
 
 /** A copied route. The audio thread evaluates it without allocation. An empty curve adds zero. */
