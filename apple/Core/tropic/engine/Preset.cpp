@@ -814,7 +814,7 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             {
                 const AttributeValue resolvedMode = mode
                     ? *mode
-                    : AttributeValue {"0", {tag.end, tag.end}};
+                    : AttributeValue {"2", {tag.end, tag.end}};   // tropic: no kind written is Limit MAX (fixes.py, "Equator 1's blank key tracking curves")
                 data->keytrackingCurves.push_back({
                     *curve, resolvedMode, {}, {tag.start, tag.end},
                 });

@@ -594,6 +594,27 @@ int main(int argc, char **argv)
             CHECK(kind ? fabs(cents) < 2 : cents > 30, "Equator 1: a key curve that %s an envelope's decay (%.1f cents still up)",
                   kind ? "limits holds Strike back from" : "adds leaves Strike to", cents);
         }
+        /* a key curve left blank is a straight line of its kind, and with no kind written it limits; a and b are the blank
+           one and the line written out */
+        static const char *const blank[4][2] = {{"<KEYTRACKING/>", "2"}, {"<KEYTRACKING mode=\"2\"/>", "2"}, {"<KEYTRACKING mode=\"3\"/>", "3"}, {"<KEYTRACKING/>", "0"}};
+        for (int i = 0; i < 4; ++i) {
+            static const char routes[] = "<CONNECTION source=\"Envelope 2:0\" dest=\"Oscillator Fine:0\" weight=\"1\" mapping=\"0\"/>\n"
+                "<CONNECTION source=\"Strike 1:0\" dest=\"Envelope 2:1\" weight=\"0.6\" mapping=\"0\"/>\n"
+                "<CONNECTION source=\"Keytracking 1:0\" dest=\"Envelope 2:1\" weight=\"0.5\" mapping=\"0\"/>\n</MODMATRIX>\n%s\n"
+                "<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n"
+                "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.1\"/>\n"
+                "<PARAM id=\"Envelope 2Sustain\" value=\"0\"/>\n<PARAM id=\"Envelope 2Level\" value=\"1\"/>\n";
+            char more[1200], line[200];
+            snprintf(line, sizeof line, "<KEYTRACKING mode=\"%s\">\n<NODE pitch=\"0\" amount=\"0\"/>\n<NODE pitch=\"1\" amount=\"1\"/>\n</KEYTRACKING>", blank[i][1]);
+            snprintf(more, sizeof more, routes, blank[i][0]);
+            if (!play_equator1(1, 0, 1, 0, 0, 1, 0, more, 127, a, other)) continue;
+            snprintf(more, sizeof more, routes, line);
+            if (!play_equator1(1, 0, 1, 0, 0, 1, 0, more, 127, b, other)) continue;
+            double apart = 0;
+            for (int j = 0; j < 24000; ++j) apart = fmax(apart, fabs(a[j] - b[j]));
+            if (i < 3) CHECK(apart < 1e-6, "Equator 1: a blank key curve (%s) is a straight line of kind %s (apart %.2g)", blank[i][0], blank[i][1], apart);
+            else CHECK(apart > 0.01, "Equator 1: a blank key curve with no kind does not add (apart %.2g)", apart);
+        }
         static float d[24000];
         static const char pink[] = "<CONNECTION source=\"Amp Envelope:0\" dest=\"Noise Level:0\" weight=\"1\" mapping=\"0\"/>\n</MODMATRIX>\n"
             "<PARAM id=\"NoiseEnabled\" value=\"1\"/>\n<PARAM id=\"NoiseWaveform\" value=\"1\"/>\n<PARAM id=\"NoiseWidth\" value=\"1\"/>\n"
