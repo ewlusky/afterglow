@@ -1530,15 +1530,15 @@ bool compileKeytrackingLane (
         return false;
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     if (curve->points.empty()
-        && preset::isEquator1Version (document.version().value)
-        && *mode <= 1.0)   // tropic: fixes.py, "odd key tracking curves"
+        && preset::isEquator1Version (document.version().value))   // tropic: every kind, not only the first two (fixes.py, "Equator 1's blank key tracking curves")
     {
         points = {{
             {0.0F, 0.0F, 0.0F},
             {1.0F, 1.0F, 0.0F},
         }};
         const auto compiled = compileModulationCurve (points.data(), 2);
-        runtime = {*mode == 1.0 ? KeytrackingMode::Scale : KeytrackingMode::Add, compiled.curve};
+        runtime = {*mode == 1.0 ? KeytrackingMode::Scale : *mode == 2.0 ? KeytrackingMode::LimitMax
+                       : *mode == 3.0 ? KeytrackingMode::LimitMin : KeytrackingMode::Add, compiled.curve};
         return compiled.valid();
     }
     const bool legacyModeOne =
