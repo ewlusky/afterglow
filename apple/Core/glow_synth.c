@@ -9,8 +9,9 @@
 #include <string.h>
 
 /* Neither engine takes a time with what it is told: it is told when its turn comes. So what the player says waits here
-   until the block is made, which is cut there. A note is cut to the frame; what moves under a finger waits for the
-   engines' own blocks of 64, for they would not hear it earlier, and a cut at each would only make more blocks. */
+   until the block is made, which is cut there. A note is cut to the frame;
+   what moves under a finger is told at the 64 frames it falls in (1.3 ms early at most), so that fingers do not
+   cut the block into ever smaller ones. */
 #define WAITING 256
 typedef struct { int what, at, ch, note; float v; } word;
 typedef struct {
