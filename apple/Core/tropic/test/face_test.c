@@ -250,6 +250,26 @@ static tropic *open_changed_twice(const char *laws, const char *name, const char
     return t;
 }
 
+/* the made-up sine with its first two LFOs stepped and random, and other wires in place of its first output's */
+static tropic *open_random_lfos(const char *laws, const char *wires, char *why)
+{
+    const char *wire = "<CONNECTION source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\">";
+    size_t n = 0;
+    char *text = slurp(laws, "wave/sine.equatorpreset", &n);
+    if (!text) { snprintf(why, 256, "no file"); return NULL; }
+    char *whole = calloc(n + strlen(wires) + 1, 1);
+    memcpy(whole, text, n);
+    free(text);
+    char *one = strstr(whole, "\"LFO 1 Wave Shape\" value=\"3"), *two = strstr(whole, "\"LFO 2 Wave Shape\" value=\"3"), *at = strstr(whole, wire);
+    if (!one || !two || !at) { snprintf(why, 256, "not the sine this test knows"); free(whole); return NULL; }
+    one[strlen("\"LFO 1 Wave Shape\" value=\"")] = two[strlen("\"LFO 2 Wave Shape\" value=\"")] = '6';
+    memmove(at + strlen(wires), at + strlen(wire), strlen(at + strlen(wire)) + 1);
+    memcpy(at, wires, strlen(wires));
+    tropic *t = tropic_open(whole, strlen(whole), 48000, NULL, why, 256);
+    free(whole);
+    return t;
+}
+
 /* the two waves Equator 1 knows by number that the test needs: 0, the pulse (high, then low), and 1, a sine */
 static short made_wave[2][2048];
 static int find_wave(void *context, const char *id, tropic_table *out)
@@ -992,6 +1012,36 @@ int main(int argc, char **argv)
             }
             free(l); free(r);
         }
+    }
+
+    /* random LFOs move together: two of one note, wired opposite ways, leave the level alone, and two voices struck together
+       for the first time are twice one; yet the values do change */
+    {
+        double step[3][8] = {{0}};
+        for (int k = 0; k < 3; ++k) {   /* 0: one LFO on the output, 1: a second against it, 2: one LFO, two voices */
+            char to[2048];
+            float *l = NULL, *r = NULL;
+            const char *curve = "<CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>";
+            snprintf(to, sizeof to, "<CONNECTION source=\"LFO 1:0\" dest=\"Output Mixer Gain:0\" weight=\"0.4\">%s<CONNECTION source=\"LFO 2:0\" dest=\"Output Mixer Gain:0\" weight=\"%s\">%s"
+                     "<CONNECTION source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"0.5\">", curve, k == 1 ? "-0.4" : "0.0", curve);
+            t = open_random_lfos(laws, to, why);
+            CHECK(t != NULL, "a sine with random LFOs opens (%s)", t ? "" : why);
+            if (!t) continue;
+            tropic_note_on(t, 0, 2, 60, 100);
+            if (k == 2) tropic_note_on(t, 0, 3, 60, 100);
+            play(t, 48000, 2.0, 256, &l, &r);
+            tropic_close(t);
+            for (int i = 0; i < 8; ++i) step[k][i] = rms(l + 12000 * i + 3000, 6000);
+            free(l); free(r);
+        }
+        double low = 1e9, high = 0, still = 0, twice = 0;
+        for (int i = 0; i < 8; ++i) {
+            low = fmin(low, step[0][i]); high = fmax(high, step[0][i]);
+            still = fmax(still, fabs(step[1][i] / step[1][0] - 1)); twice = fmax(twice, fabs(step[2][i] / step[0][i] - 2));
+        }
+        CHECK(high > 1.2 * low, "a random LFO moves the level (%.4f to %.4f)", low, high);
+        CHECK(still < 0.01, "a second one against it cancels it (%.5f left)", still);
+        CHECK(twice < 0.01, "two voices struck together move as one (%.5f apart)", twice);
     }
 
     /* zones that take turns sound one after another, note after note: the first here is a sine, the second silent */

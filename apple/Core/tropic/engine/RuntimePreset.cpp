@@ -4293,10 +4293,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         channelGlide = {};
         channelPress = {};
         freeMultiMod = {};
-        for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
-            freeLfos[lane] = {
-                0.0, 0.0, 0.0F,
-                0x9E3779B9U ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU};
+        freeLfos = {};   // tropic: (fixes.py, "random LFOs move together")
+        freeLfoTicks = 0;
         voiceRandom = freshVoiceRandom();   // tropic: (fixes.py, "random per note")
         for (auto& stream : streams)
             stream.nextFlipFlop = true;   // tropic: as in RuntimePreset.h
@@ -4467,18 +4465,18 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         mpeSlideRelative, selected->slideOrigin, selected->slideOrigin);
     selected->press =
         channelPress[static_cast<std::size_t> (event.channel - 1)];
+    // tropic: a later note goes on from a place of its own, which voices with the same past share when they are struck
+    // together (fixes.py, "random LFOs move together")
+    auto& ticks = lfoTicks[static_cast<std::size_t> (selected - noteModulation.begin())];
+    if (! firstOfVoice)
+        ticks = ticks * 0x9E3779B1U + freeLfoTicks;
     for (std::size_t lane = 0; lane < selected->lfos.size(); ++lane)
     {
-        selected->lfos[lane].random =
-            detail::noteRandomiseSeed (static_cast<std::size_t> (selected->serial), lane);   // tropic: neighbouring keys drew nearly the same first value (fixes.py, "random LFOs, note after note")
         selected->lfos[lane].sample = 0.0F;   // tropic: Studio's random shapes start a voice's first note at 0 (fixes.py, "random LFO shapes")
         if (! firstOfVoice)   // tropic: and every later one anywhere (fixes.py, "random LFOs, note after note")
         {
-            auto& playhead = selected->lfos[lane];
-            playhead.random = detail::nextNoteRandomise (playhead.random);
-            playhead.sample = detail::noteRandomiseValue (playhead.random);
-            playhead.random = detail::nextNoteRandomise (playhead.random);
-            playhead.target = detail::noteRandomiseValue (playhead.random);
+            selected->lfos[lane].sample = detail::lfoRandomValue (ticks);
+            selected->lfos[lane].target = detail::lfoRandomValue (ticks + 0x80000000U);
         }
     }
     // tropic: a voice draws the next four numbers of its own list, one for each lane; the list is the same for every voice
@@ -5011,7 +5009,7 @@ void PresetProcessor::advanceModulation (
         lastTempoBpm = performance.tempoBpm;
     const auto advanceLfo = [this] (
         const std::size_t lane, LfoPlayhead& playhead,
-        const float requestedFrequency)
+        const float requestedFrequency, const std::uint32_t ticks)
     {
         const auto& config = lfos[lane];
         const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
@@ -5028,13 +5026,17 @@ void PresetProcessor::advanceModulation (
         // takes a new value every cycle (fixes.py, "random LFO shapes")
         if (config.shape == RuntimeLfo::Shape::Random || oneOutput ? halfway : wrapped)   // tropic: Equator 1's Sample and Hold every half cycle too (fixes.py, "Equator 1's random LFOs")
         {
-            playhead.random =
-                detail::nextNoteRandomise (playhead.random);
-            playhead.sample = config.shape == RuntimeLfo::Shape::Random
-                ? playhead.target : detail::noteRandomiseValue (playhead.random);
-            playhead.target = detail::noteRandomiseValue (playhead.random);
+            // tropic: the value belongs to the moment, not to the LFO: all of a voice's draw the same one, and so do voices
+            // with the same past (fixes.py, "random LFOs move together")
+            const auto drawn = detail::lfoRandomValue (ticks);
+            playhead.sample = config.shape == RuntimeLfo::Shape::Random ? playhead.target : drawn;
+            playhead.target = drawn;
         }
     };
+    ++freeLfoTicks;   // tropic: (fixes.py, "random LFOs move together")
+    for (std::size_t voice = 0; voice < lfoTicks.size(); ++voice)
+        if (modulationPlayed[voice])
+            ++lfoTicks[voice];
     for (std::size_t lane = 0; lane < lfos.size(); ++lane)
     {
         if (! lfoCompiled[lane])
@@ -5067,13 +5069,13 @@ void PresetProcessor::advanceModulation (
                     : evaluateModulationRoute (
                         route.curve, route.weight, source);
             }
-            advanceLfo (lane, freeLfos[lane], frequency);
+            advanceLfo (lane, freeLfos[lane], frequency, freeLfoTicks);
             continue;
         }
         for (std::size_t voice = 0; voice < noteModulation.size(); ++voice)
             if (noteModulation[voice].active)
                 advanceLfo (lane, noteModulation[voice].lfos[lane],
-                            frames[voice].lfoFrequencies[lane]);
+                            frames[voice].lfoFrequencies[lane], lfoTicks[voice]);
     }
     const auto advanceLane = [this] (
         const std::size_t lane, MultiModPlayhead& playhead,
@@ -5217,6 +5219,9 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     channelPress = previous.channelPress;
     noteModulation = previous.noteModulation;
     modulationPlayed = previous.modulationPlayed;   // tropic: as above
+    voiceRandom = previous.voiceRandom;   // tropic: (fixes.py, "random per note")
+    lfoTicks = previous.lfoTicks;   // tropic: (fixes.py, "random LFOs move together")
+    freeLfoTicks = previous.freeLfoTicks;
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
@@ -5801,10 +5806,9 @@ void PresetProcessor::reset() noexcept
     channelPress = {};
     channelQuarterTone = {};
     freeMultiMod = {};
-    for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
-        freeLfos[lane] = {
-            0.0, 0.0, 0.0F,
-            0x9E3779B9U ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU};
+    freeLfos = {};   // tropic: (fixes.py, "random LFOs move together")
+    freeLfoTicks = 0;
+    lfoTicks = {};
     voiceRandom = freshVoiceRandom();   // tropic: (fixes.py, "random per note")
     for (auto& stream : streams)
         stream.nextFlipFlop = true;   // tropic: as in RuntimePreset.h

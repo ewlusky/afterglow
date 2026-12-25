@@ -637,6 +637,14 @@ std::uint32_t detail::nextNoteRandomise (
     return value;
 }
 
+float detail::lfoRandomValue (std::uint32_t ticks) noexcept
+{
+    ticks += 0x9E3779B9U;
+    ticks = (ticks ^ (ticks >> 16)) * 0x21F0AAADU;
+    ticks = (ticks ^ (ticks >> 15)) * 0x735A2D97U;
+    return static_cast<float> ((ticks ^ (ticks >> 15)) >> 8) / 16777216.0F;
+}
+
 float detail::nextVoiceRandom (std::uint64_t& state) noexcept
 {
     state = (state * 0x5DEECE66DULL + 11U) & 0xFFFFFFFFFFFFULL;
