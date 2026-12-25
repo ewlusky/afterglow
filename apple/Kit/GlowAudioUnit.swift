@@ -36,7 +36,7 @@ public final class GlowAudioUnit: AUAudioUnit {
 
   /// How much of the audio thread's time the engine takes (1: all of it), evened out, and the worst block since this was
   /// last asked.
-  public static func load() -> (now: Double, worst: Double) {
+  public static func engineLoad() -> (now: Double, worst: Double) {
     var worst: Float = 0
     let now = glow_au_load(&worst)
     return (Double(now), Double(worst))

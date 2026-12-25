@@ -130,7 +130,7 @@ struct SoundsPanel: View {
       if all.contains(where: { $0.sounds.contains { $0.isTropic } }) {
         // (what the biggest sounds ask of this iPad, for as long as that is being found out)
         TimelineView(.periodic(from: .now, by: 2)) { _ in
-          let load = GlowAudioUnit.load()
+          let load = GlowAudioUnit.engineLoad()
           small("The sound engine uses \(Int((load.now * 100).rounded())) % of its time, at worst \(Int((load.worst * 100).rounded())) %", ink)
         }
       }
