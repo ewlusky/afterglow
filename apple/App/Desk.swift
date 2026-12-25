@@ -90,8 +90,7 @@ final class Desk: ObservableObject {
     // (a person's own sound put back at the start is known before the library is read, and has no picture until then)
     app.$packs.receive(on: DispatchQueue.main).sink { [weak self, weak app] _ in
       guard let self = self, let app = app else { return }
-      let all = app.mySounds
-      for t in 0..<Afterglow.tracks { if let id = app.song.tracks[t].mine, let s = all.first(where: { $0.id == id }) { self.pictures.want(s) } }
+      for t in 0..<Afterglow.tracks { if let id = app.song.tracks[t].mine, let s = app.mine(id) { self.pictures.want(s) } }
     }.store(in: &watching)
     pictures.start()
     speak()
@@ -453,7 +452,7 @@ extension Desk {
     let w = DispatchWorkItem { [weak self] in
       guard let self = self, let app = self.app else { return }
       self.measured += 1
-      let my = self.measured, mine = app.song.tracks[app.song.selected].mine.flatMap { id in app.mySounds.first { $0.id == id } }
+      let my = self.measured, mine = app.song.tracks[app.song.selected].mine.flatMap { app.mine($0) }
       self.pictures.made(of: of.key, mine: mine, knobs: of.knobs, by: of.effects) { [weak self] got in
         guard let self = self, self.measured == my, !got.isEmpty else { return }
         self.answers = got
@@ -713,7 +712,7 @@ final class StripSurface: LightSurface {
   private func dress(_ t: Int, _ app: Afterglow, _ desk: Desk, radius: Double) {
     let key = StripSurface.key(app, t), picture = desk.pictures.all[key], rings = SoundPicture.rings(radius: radius)
     guard key != dressed[t].key || picture != dressed[t].picture || rings != dressed[t].rings else { return }
-    if picture == nil, case .mine(let id) = key, let s = app.mySounds.first(where: { $0.id == id }) { desk.pictures.want(s) }
+    if picture == nil, case .mine(let id) = key, let s = app.mine(id) { desk.pictures.want(s) }
     dressed[t] = Dressed(key: key, picture: picture, rings: rings, dots: picture?.dots(rings: rings) ?? [])
   }
 }

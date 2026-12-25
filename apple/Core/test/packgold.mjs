@@ -735,7 +735,9 @@ if (real) {
   const madeUp = (f) => fs.readFileSync(path.join(here, '../tropic/test/made', f)), far = 'a11ce000000040008000000000000003';
   zips['Tropic.zip'] = zipOf([['T/T.manifest', '<SoundPack name="Tropic">\n<Preset name="Wave" engine="Equator2" path="Equator2/Presets/Wave.equatorpreset"/>\n<Preset name="Far" engine="Equator2" path="Equator2/Presets/Far.equatorpreset"/>\n</SoundPack>\n'],
     ['T/Equator2/Presets/Wave.equatorpreset', madeUp('wave/sine.equatorpreset')], ['T/Equator2/Presets/Far.equatorpreset', madeUp('sampler/key 66.equatorpreset')],
-    ['glowneeds.txt', `${far} Tropic Samples\n`]]);
+    ['glowneeds.txt', `${far} Tropic Samples\n`],
+    ['glowmodules.txt', 'module\tq\teffect\tQuiet\nslot\t1\t16\t1\nset\tUtility Gain\t0.25\nmodule\tc\tchain\tQuiet Chain\nroute\t0\nslot\t1\t16\t1\nset\tUtility Gain\t0.25\n'
+      + 'module\tm\tmodulator\tSteps\nset\tLevel\t1\nnode\t0\t0\t0\nnode\t1\t1\t0\n']]);
   zips['Tropic Samples.zip'] = zipOf([['glowsets.txt', `${far} Sounds/A/A.sfz\n`], ['Sounds/A/A.wav', wavOf(tone(44100, 1, 44100, 100, 0, 5), 'i16')],
     ['Sounds/A/A.sfz', '<region> sample=A.wav lokey=0 hikey=127 pitch_keycenter=69 loop_mode=loop_continuous loop_start=0 loop_end=44099\n']]);
   const whole = zips['Test Pack.zip'];

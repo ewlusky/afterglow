@@ -17,6 +17,21 @@ import GlowCore
 import os
 import UIKit
 
+/// An effect, a chain of them, a touch curve or a modulator of a library: it goes into an Equator2 sound.
+public struct GlowModule: Identifiable {
+  public enum Kind { case effect, chain, curve, modulator }
+  /// The same from one launch to the next: its zip's file name and its own id in it.
+  public let id: String
+  public let name: String
+  /// What it is, in a person's words: "Chorus", "Effect chains", "Touch curves", "Modulators".
+  public let group: String
+  public let kind: Kind
+  /// What of a sound it takes the place of: two of the same are never on together. Nil: it goes in beside the others.
+  let place: String?
+  let zip: GlowZip
+  let raw: UnsafePointer<glow_module>
+}
+
 /// A sound a pack holds. It is not decoded yet: `GlowLibrary.prepare` does that.
 public struct GlowPackSound: Identifiable {
   /// The same from one launch to the next: its zip's file name and the sound's own id in it.
@@ -41,6 +56,25 @@ public struct GlowPackSound: Identifiable {
   /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there.
   let zip: GlowZip
   let raw: UnsafePointer<glow_psound>
+
+  /// What was put into it, in that order. `id` names them too, so a sound with them is another sound than the one without.
+  public let modules: [GlowModule]
+  /// The id of the sound itself, whatever was put into it.
+  public var base: String { GlowPackSound.base(of: id) }
+
+  /// (a character no file's name has)
+  static let and: Character = "\u{1F}"
+  public static func base(of id: String) -> String { String(id.prefix { $0 != GlowPackSound.and }) }
+
+  /// It with one more: a chain takes the place of all effects, a curve that of the same touch's, a modulator the other's.
+  public func with(_ m: GlowModule) -> GlowPackSound {
+    having(modules.filter { $0.id != m.id && ($0.place == nil || $0.place != m.place) && !(m.kind == .chain && $0.kind == .effect) } + [m])
+  }
+  public func without(_ m: GlowModule) -> GlowPackSound { having(modules.filter { $0.id != m.id }) }
+  func having(_ some: [GlowModule]) -> GlowPackSound {
+    GlowPackSound(id: ([base] + some.map { $0.id }).joined(separator: String(GlowPackSound.and)), name: name, pack: pack, isKit: isKit, category: category,
+                  colours: colours, tags: tags, about: about, zones: zones, isSynth: isSynth, isTropic: isTropic, zip: zip, raw: raw, modules: some)
+  }
 }
 
 /// A pack of the library: what one zip holds under one name.
@@ -258,6 +292,26 @@ final class GlowZip {
     beside.withLockUnchecked { $0 = all }
   }
 
+  /// Its effects, curves and modulators.
+  func modules() -> [GlowModule] {
+    (0..<glow_scan_modules(scan)).compactMap { i in
+      guard let raw = glow_scan_module(scan, i) else { return nil }
+      let m = raw.pointee
+      var kind = GlowModule.Kind.effect
+      var place: String?
+      switch Int(m.kind) {
+      case Int(GLOW_MOD_CHAIN): (kind, place) = (.chain, "chain")
+      case Int(GLOW_MOD_MODULATOR): (kind, place) = (.modulator, "modulator")
+      case Int(GLOW_MOD_CURVE):
+        // (its lines say which touch it is for: "touch", a tab, its name)
+        let lines = String(decoding: UnsafeRawBufferPointer(start: m.text, count: Int(m.n)), as: UTF8.self).split(whereSeparator: { $0.isNewline })
+        (kind, place) = (.curve, lines.first { $0.hasPrefix("touch\t") }.map(String.init) ?? "touch")
+      default: break
+      }
+      return GlowModule(id: file + "/" + GlowLibrary.text(m.id), name: GlowLibrary.text(m.name), group: GlowLibrary.text(m.group), kind: kind, place: place, zip: self, raw: raw)
+    }
+  }
+
   /// Its packs, as the library lists them.
   func packs() -> [GlowPack] {
     var out: [GlowPack] = []
@@ -281,7 +335,8 @@ final class GlowZip {
           isSynth: s.voice != nil,
           isTropic: s.preset >= 0,
           zip: self,
-          raw: raw))
+          raw: raw,
+          modules: []))
       }
       var skipped: [GlowPack.Skipped] = []
       for j in 0..<Int(p.nskipped) {
@@ -320,6 +375,8 @@ public final class GlowLibrary {
   /// What the folder's zips hold, by name. Main thread.
   public private(set) var packs: [GlowPack] = []
   public private(set) var unread: [Unread] = []
+  /// Every effect, chain, curve and modulator of the folder's zips, by name. Main thread.
+  public private(set) var modules: [GlowModule] = []
 
   private var zips: [String: GlowZip] = [:]
   private let work = DispatchQueue(label: "com.evanlusky.glow.library", qos: .userInitiated)
@@ -329,6 +386,16 @@ public final class GlowLibrary {
     var zips: [String: GlowZip] = [:]
     var packs: [GlowPack] = []
     var unread: [Unread] = []
+    var modules: [GlowModule] = []
+  }
+
+  /// A sound by its id, with what was put into it. A module whose zip has left the folder is left out; nil when the
+  /// sound's own has.
+  public func sound(_ id: String) -> GlowPackSound? { GlowLibrary.sound(id, of: packs, modules) }
+  public static func sound(_ id: String, of packs: [GlowPack], _ modules: [GlowModule]) -> GlowPackSound? {
+    let parts = id.split(separator: GlowPackSound.and).map(String.init)
+    guard let base = parts.first, let s = packs.lazy.flatMap({ $0.sounds }).first(where: { $0.id == base }) else { return nil }
+    return parts.count == 1 ? s : s.having(parts.dropFirst().compactMap { p in modules.first { $0.id == p } })
   }
 
   /// `folder` nil: the app's Documents folder. `reload` or `refresh` reads it.
@@ -415,12 +482,14 @@ public final class GlowLibrary {
     }
     zips[file] = nil
     packs.removeAll { $0.file == file }
+    modules.removeAll { $0.zip.file == file }
     unread.removeAll { $0.id == file }
   }
 
   private func take(_ shelf: Shelf) {
     zips = shelf.zips
     packs = shelf.packs
+    modules = shelf.modules
     unread = shelf.unread
   }
 
@@ -491,8 +560,9 @@ public final class GlowLibrary {
       }
       guard let read = zip else { continue }
       shelf.zips[name] = read
-      let packs = read.packs()
-      if packs.isEmpty {
+      let packs = read.packs(), modules = read.modules()
+      shelf.modules.append(contentsOf: modules)
+      if packs.isEmpty && modules.isEmpty {
         shelf.unread.append(Unread(id: name, why: "nothing in it plays here"))
       }
       shelf.packs.append(contentsOf: packs)
@@ -500,6 +570,7 @@ public final class GlowLibrary {
     let all = shelf.zips.sorted { $0.key < $1.key }.map { $0.value }
     for zip in all { zip.stand(beside: all) }
     shelf.packs.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    shelf.modules.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     shelf.unread.sort { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
     return shelf
   }
@@ -518,7 +589,7 @@ public final class GlowLibrary {
     if sound.isTropic {
       do {
         return try tropic(sound, budget: budget == GlowLibrary.budget ? tropicBudget : budget)
-      } catch where sound.zones > 0 || sound.isSynth {}
+      } catch where sound.modules.isEmpty && (sound.zones > 0 || sound.isSynth) {}
     }
     var made = glow_made()
     var why: UnsafePointer<CChar>?
@@ -550,9 +621,12 @@ public final class GlowLibrary {
     var made = glow_tropic_made()
     var why = [CChar](repeating: 0, count: 256)
     // (the rate is only where it starts: the engine says its own when the sound goes into a slot)
-    let raw = withExtendedLifetime(zips) {
+    let modules = sound.modules.map { $0.raw }
+    let raw = withExtendedLifetime((zips, sound)) {
       scans.withUnsafeMutableBufferPointer { shelf in
-        glow_tropic_prepare(sound.zip.zip, sound.raw, shelf.baseAddress!, Int32(shelf.count), 48_000, budget, store, &made, &why, why.count)
+        modules.withUnsafeBufferPointer { mods in
+          glow_tropic_prepare_with(sound.zip.zip, sound.raw, shelf.baseAddress!, Int32(shelf.count), mods.baseAddress, Int32(mods.count), 48_000, budget, store, &made, &why, why.count)
+        }
       }
     }
     guard let raw = raw else { throw Failure(String(cString: why)) }

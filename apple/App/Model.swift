@@ -132,6 +132,8 @@ final class Afterglow: ObservableObject {
   // the library
   @Published private(set) var packs: [GlowPack] = []
   @Published private(set) var unread: [GlowLibrary.Unread] = []
+  /// The library's effects, curves and modulators.
+  @Published private(set) var modules: [GlowModule] = []
   @Published private(set) var libraryNote = ""
   @Published private(set) var adding = false
 
@@ -602,7 +604,7 @@ final class Afterglow: ObservableObject {
   /// ◀ ▶: the next sound for the track on view (one's own: the next of them).
   func step(_ d: Int) {
     let t = song.selected
-    if let mine = song.tracks[t].mine {
+    if let mine = song.tracks[t].mine.map({ GlowPackSound.base(of: $0) }) {
       let all = mySounds
       guard !all.isEmpty else { return }
       let i = all.firstIndex { $0.id == mine } ?? -1
@@ -631,6 +633,9 @@ final class Afterglow: ObservableObject {
     packs.flatMap { $0.sounds }.sorted { ($0.pack, $0.name) < ($1.pack, $1.name) }
   }
 
+  /// One of them by its id, with what was put into it.
+  func mine(_ id: String) -> GlowPackSound? { GlowLibrary.sound(id, of: packs, modules) }
+
   /// One of a person's own sounds on a track: decoded, put in the engine, played.
   func choose(mine s: GlowPackSound, track t: Int? = nil, quiet: Bool = false, keepMacros: Bool = false) {
     guard let slots = slots else { return }
@@ -648,6 +653,13 @@ final class Afterglow: ObservableObject {
         self.mineNow[t] = s
         self.use(t, number: number, keepMacros: keepMacros)
       case .failure(let error):
+        // (what was put into it does not go in: the sound it had plays on)
+        if !s.modules.isEmpty, let was = self.mineNow[t], was.base == s.base {
+          self.change { $0.tracks[t].mine = was.id }
+          self.readLook(t)
+          if !quiet { self.say(error.localizedDescription) }
+          return
+        }
         self.mineNow[t] = nil
         self.change { $0.tracks[t].mine = nil }
         self.engine?.set(GS_SOUND, t, Float(self.song.tracks[t].sound))
@@ -660,7 +672,7 @@ final class Afterglow: ObservableObject {
 
   /// The sound a track plays, as the browser marks it.
   func plays(builtIn id: Int, track t: Int) -> Bool { song.tracks[t].mine == nil && song.tracks[t].sound == id }
-  func plays(mine id: String, track t: Int) -> Bool { song.tracks[t].mine == id }
+  func plays(mine id: String, track t: Int) -> Bool { song.tracks[t].mine.map { GlowPackSound.base(of: $0) == id } ?? false }
 
   // MARK: the library (the app's Documents folder of zips)
 
@@ -684,7 +696,7 @@ final class Afterglow: ObservableObject {
   /// A zip leaves the folder, with every pack in it. A track that played one of its sounds goes back to its own.
   func remove(_ pack: GlowPack) {
     let gone = Set(packs.filter { $0.file == pack.file }.flatMap { $0.sounds.map { $0.id } })
-    for t in 0..<Afterglow.tracks where song.tracks[t].mine.map({ gone.contains($0) }) ?? false {
+    for t in 0..<Afterglow.tracks where song.tracks[t].mine.map({ gone.contains(GlowPackSound.base(of: $0)) }) ?? false {
       choose(builtIn: defaults[t], track: t)
     }
     do {
@@ -694,7 +706,7 @@ final class Afterglow: ObservableObject {
       libraryNote = "\(pack.file): \(error.localizedDescription)"
     }
     if let slots = slots {
-      for (k, held) in slots.held.enumerated() where held.map({ gone.contains($0.id) }) ?? false { slots.drop(slot: k) }
+      for (k, held) in slots.held.enumerated() where held.map({ gone.contains(GlowPackSound.base(of: $0.id)) }) ?? false { slots.drop(slot: k) }
     }
     readLibrary()
   }
@@ -702,13 +714,13 @@ final class Afterglow: ObservableObject {
   private func readLibrary() {
     packs = library.packs
     unread = library.unread
+    modules = library.modules
     guard !libraryRead else { return }
     libraryRead = true
     // each track's own sound back, as it was left (with its macros)
-    let all = Dictionary(mySounds.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     for t in 0..<Afterglow.tracks {
       guard let id = song.tracks[t].mine else { continue }
-      if let s = all[id] {
+      if let s = mine(id) {
         choose(mine: s, track: t, quiet: true, keepMacros: true)
       } else {
         change { $0.tracks[t].mine = nil }

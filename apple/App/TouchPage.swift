@@ -132,7 +132,7 @@ struct TouchPage: View {
   }
 
   private func measure() {
-    let t = app.song.selected, tr = app.song.tracks[t], mine = tr.mine.flatMap { id in app.mySounds.first { $0.id == id } }
+    let t = app.song.selected, tr = app.song.tracks[t], mine = tr.mine.flatMap { app.mine($0) }
     asked += 1
     let my = asked
     desk.pictures.answers(StripSurface.key(app, t), mine: mine, knobs: tr.macros, hands: SoundPictures.Hand.of(kit: app.looks[t].isKit)) { got in

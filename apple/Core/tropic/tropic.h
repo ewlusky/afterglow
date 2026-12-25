@@ -79,6 +79,15 @@ typedef struct tropic_assets {
 tropic *tropic_open(const char *text, size_t length, double rate, const tropic_assets *assets, char *why, size_t why_size);
 void tropic_close(tropic *t);
 
+/* A preset's text with one module of a library put in it (tools/openpacks/modules.py says how a module is written; module
+   is its lines, from its "module" line to the next one's). An effect goes behind the preset's last one; a chain takes the
+   place of all its effects, and of what moved them; a curve is that touch's own from now on; a modulator takes the place of
+   the first one the preset uses. The result is the text of a preset for tropic_open, to be given back to tropic_text_free;
+   NULL when it does not go, with the reason in why. An Equator (1) preset has three effects of its own and takes no module. */
+char *tropic_with_module(const char *text, size_t length, const char *module, size_t module_length, size_t *out_length,
+                         char *why, size_t why_size);
+void tropic_text_free(char *text);
+
 /* The same preset from the start, at another rate: nothing plays, nothing is queued, the macros and the tempo stay.
    As tropic_open, never while the handle is rendering. 1, or 0: it is as it was. */
 int tropic_restart(tropic *t, double rate);

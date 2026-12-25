@@ -12,7 +12,7 @@ struct SoundsPage: View {
   @EnvironmentObject private var desk: Desk
   @Environment(\.dismiss) private var dismiss
   /// What is on view: everything, a person's own, or one of the engine's kinds.
-  private enum Kind: Hashable { case all, mine, category(Int) }
+  private enum Kind: Hashable { case all, mine, addOns, category(Int) }
   @State private var kind = Kind.all
   @State private var pack = ""
   @State private var adding = false
@@ -27,12 +27,12 @@ struct SoundsPage: View {
       kinds.padding(.vertical, 6)
       ScrollViewReader { reader in
         ScrollView {
-          if kind == .mine { mine } else { library }
+          if kind == .mine { mine } else if kind == .addOns { addOns } else { library }
         }
         .scrollIndicators(.hidden)
         .onAppear {
           if before == nil { before = app.song.tracks[t] }
-          if let id = app.song.tracks[t].mine {
+          if let id = app.song.tracks[t].mine.map({ GlowPackSound.base(of: $0) }) {
             kind = .mine
             DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
           } else {
@@ -61,7 +61,7 @@ struct SoundsPage: View {
     // (a Lightpad's side button takes the next instrument, also while this is open: the one left keeps what it plays)
     .onChange(of: app.song.selected) { _, now in
       before = app.song.tracks[now]
-      if app.song.tracks[now].mine == nil, kind == .mine { kind = .all }
+      if app.song.tracks[now].mine == nil, kind == .mine || kind == .addOns { kind = .all }
     }
   }
 
@@ -82,7 +82,7 @@ struct SoundsPage: View {
   /// The sound this opened on.
   private var old: String {
     guard let b = before else { return Said.name(app.looks[app.song.selected].name) }
-    if let id = b.mine { return app.mySounds.first { $0.id == id }?.name ?? "yours" }
+    if let id = b.mine { return app.mine(id)?.name ?? "yours" }
     return b.sound < app.builtIns.count ? Said.name(app.builtIns[b.sound].name) : ""
   }
 
@@ -101,7 +101,7 @@ struct SoundsPage: View {
     guard let b = before else { return }
     let now = app.song.tracks[t]
     if now.mine != b.mine || (b.mine == nil && now.sound != b.sound) {
-      if let id = b.mine, let s = app.mySounds.first(where: { $0.id == id }) {
+      if let id = b.mine, let s = app.mine(id) {
         for i in 0..<3 { app.setMacro(t, i, b.macros[i]) }
         app.choose(mine: s, track: t, keepMacros: true)
         return
@@ -119,7 +119,7 @@ struct SoundsPage: View {
   }
   private func pick(mine s: GlowPackSound) {
     let t = app.song.selected
-    guard !app.plays(mine: s.id, track: t) else { return }
+    guard app.song.tracks[t].mine != s.id else { return }
     if before?.mine == s.id { restore(t) } else { app.choose(mine: s) }
   }
 
@@ -140,6 +140,7 @@ struct SoundsPage: View {
       HStack(spacing: 8) {
         chip("All", .all)
         chip("Mine", .mine)
+        if !app.modules.isEmpty { chip("Add-ons", .addOns) }
         ForEach(used, id: \.self) { c in chip(word(c), .category(c)) }
       }
       .padding(.horizontal, 16)
@@ -180,6 +181,12 @@ struct SoundsPage: View {
   }
 
   private var packs: [GlowPack] { app.packs.filter { !$0.sounds.isEmpty }.sorted { $0.name < $1.name } }
+
+  /// The library's effects, curves and modulators, for the sound that is on.
+  private var addOns: some View {
+    let t = app.song.selected
+    return AddOns(sound: app.song.tracks[t].mine.flatMap { app.mine($0) }, all: app.modules, ink: Ink.track(t), busy: app.looks[t].loading) { app.choose(mine: $0, track: t, keepMacros: true) }
+  }
 
   private var mine: some View {
     let all = packs, one = all.first { $0.id == pack }, t = app.song.selected
@@ -273,7 +280,7 @@ struct SoundsPage: View {
   /// Any other sound of what is on view.
   private func surprise() {
     let t = app.song.selected
-    if kind == .mine {
+    if kind == .mine || kind == .addOns {
       let from = (packs.first { $0.id == pack }.map { $0.sounds } ?? app.mySounds).filter { !app.plays(mine: $0.id, track: t) }
       if let s = from.randomElement() { pick(mine: s) }
       return

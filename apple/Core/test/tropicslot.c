@@ -67,7 +67,7 @@ static void m3(glow *g, int st, int a, int b) { glow_midi(g, GLOW_PORT_SCREEN, 0
 
 /* Equator 1's presets: a sine made up here, written as its first versions write (a finger's bend is "Bend 1", a route
    closes itself, key tracking goes a hair above 1, a macro's number has two points), and one of a version nobody plays. */
-static void equator1(void)
+static void equator1(const glow_scan *mods)
 {
   static const char *const VERSION[2] = { "1.9.1", "1.1" };
   static zipper zc;
@@ -96,6 +96,9 @@ static void equator1(void)
   if (!p || p->nsounds != 2) return;
   const glow_scan *shelf[1] = { sc };
   glow_tropic_made made;
+  const glow_module *room = mods ? glow_scan_module(mods, 0) : 0;
+  glow_sound *kept = room ? glow_tropic_prepare_with(c, &p->sounds[0], shelf, 1, &room, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why) : 0;
+  OK(room && !kept && strstr(why, "Quiet: "), "it takes no module: %s", why);
   glow_sound *one = glow_tropic_prepare(c, &p->sounds[0], shelf, 1, 48000, 1e9, NO_STORE, &made, why, sizeof why);
   OK(one != 0, "it is made: %.1f LUFS brought up by %.2f %s", made.lufs, made.gain, one ? "" : why);
   glow_sound *old = glow_tropic_prepare(c, &p->sounds[1], shelf, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
@@ -164,6 +167,39 @@ int main(int argc, char **argv)
   OK(glow_scan_need(sa, id) && !strcmp(glow_scan_need(sa, id), "Pack B") && glow_scan_has(sb, id, 0) && !glow_scan_has(sa, id, 0), "the zip says which other one has the samples");
   const glow_scan *shelf[2] = { sa, sb };
   glow_tropic_made made;
+  /* a library's effects, curves and modulators, each into the plain sine */
+  static zipper zm;
+  static const char MODS[] = "module\tm1\teffect\tQuiet\nslot\t1\t16\t1\nset\tUtility Gain\t0.25\n"
+    "module\tm2\tchain\tTwo of them\nroute\t0\nslot\t1\t16\t1\nset\tUtility Gain\t0.25\nslot\t2\t16\t0\nset\tUtility Gain\t0.1\r\n"
+    "module\tm3\tcurve\tStandard Full\ntouch\tSTRIKE\nnode\t0\t1\t0\nnode\t1\t1\t0\n"
+    "module\tm4\tnobody knows\tWhat\nslot\t1\t16\t1\n"
+    "module\tm5\tmodulator\tSteps\nset\tLevel\t1\nnode\t0\t0\t0\nnode\t1\t1\t0\nmodule\tm6\teffect\tNone";
+  add(&zm, "glowmodules.txt", MODS, strlen(MODS));
+  add(&zm, "Sounds/x.txt", "x", 1);
+  glow_zip *zmod = shut(&zm);
+  glow_scan *sm = zmod ? glow_scan_zip(zmod, "Pack M", 0) : 0;
+  const glow_module *md[5] = { 0 };
+  for (int i = 0; sm && i < 5; i++) md[i] = glow_scan_module(sm, i);
+  OK(sm && glow_scan_modules(sm) == 5 && !strcmp(md[0]->name, "Quiet") && !strcmp(md[0]->group, "Utility Gain") && !strcmp(md[1]->group, "Effect chains") && !strcmp(md[2]->group, "Touch curves")
+     && !strcmp(md[3]->id, "m5") && !strcmp(md[3]->group, "Modulators") && !glow_scan_module(sm, 5), "a zip's modules are listed, but for a kind nobody knows");
+  if (!md[4]) return 1;
+  glow_tropic_made as_is, with;
+  glow_sound_free(glow_tropic_prepare(a, &p->sounds[0], shelf, 1, 48000, 1e9, NO_STORE, &as_is, why, sizeof why));
+  double down[3];
+  for (int i = 0; i < 3; i++) {
+    const glow_module *use[2] = { md[i == 1], md[1] };   /* the effect; the chain; the effect and then the chain in its place */
+    glow_sound *s = glow_tropic_prepare_with(a, &p->sounds[0], shelf, 1, use, i == 2 ? 2 : 1, 48000, 1e9, NO_STORE, &with, why, sizeof why);
+    down[i] = s ? as_is.lufs - with.lufs : -1;
+    glow_sound_free(s);
+  }
+  OK(down[0] > 1 && fabs(down[1] - down[0]) < 0.01 && fabs(down[2] - down[0]) < 0.01, "an effect that makes it quieter does (%.2f dB), and a chain takes the place of what was there (%.2f, %.2f) %s", down[0], down[1], down[2], why);
+  glow_sound *curved = glow_tropic_prepare_with(a, &p->sounds[0], shelf, 1, &md[2], 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
+  OK(curved != 0, "a curve goes in %s", why);
+  glow_sound_free(curved);
+  curved = glow_tropic_prepare_with(a, &p->sounds[0], shelf, 1, &md[3], 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
+  OK(!curved && strstr(why, "Steps: "), "a modulator that nothing listens to does not: %s", why);
+  curved = glow_tropic_prepare_with(a, &p->sounds[0], shelf, 1, &md[4], 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
+  OK(!curved && strstr(why, "None: "), "nor an effect that is none: %s", why);
   glow_sound *none = glow_tropic_prepare(a, &p->sounds[1], shelf, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
   OK(!none && strstr(why, "Pack B"), "without that zip it is not made: %s", why);
   none = glow_tropic_prepare(a, &p->sounds[1], shelf, 2, 48000, 1000, NO_STORE, 0, why, sizeof why);
@@ -257,7 +293,7 @@ int main(int argc, char **argv)
   glow_clear(g, 1); hear(g, 4736, 44100); hear(g, 48000, 44100);
   OK(loud < 1e-4 && glow_slot(g, 1) == GLOW_SLOT_EMPTY, "a slot emptied under a held note is silent (rms %.6f)", loud);
   glow_close(g); glow_store_close(st);
-  equator1();
+  equator1(sm); glow_scan_free(sm); glow_zip_close(zmod);
   if (fails) printf("tropicslot: %d FAILED\n", fails); else printf("tropicslot: all passed\n");
   return fails != 0;
 }

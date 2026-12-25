@@ -11,6 +11,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <memory>
@@ -353,7 +355,204 @@ void emptySettings (std::string& text)
             || text.find (text.substr (at, end + 1 - at) + " value=\"") != std::string::npos) { text.erase (at, end + 3 - at); if (at > 0) --at; }
     }
 }
+
+/* A preset's text (format 2.0.11) with its numbers changed. */
+struct Pen
+{
+    std::string text;
+
+    static std::string plain (double v)
+    {
+        char b[40];
+        std::snprintf (b, sizeof b, "%.9f", v);
+        return b;
+    }
+    void set (const std::string& id, const std::string& value)
+    {
+        const auto head = "<PARAM id=\"" + id + "\" value=\"";
+        const auto at = text.find (head);
+        if (at != std::string::npos)
+        {
+            const auto from = at + head.size(), to = text.find ('"', from);
+            if (to != std::string::npos) text.replace (from, to - from, value);
+        }
+        else if (const auto end = text.rfind ("</EQUATOR_PRESET>"); end != std::string::npos)
+            text.insert (end, "  " + head + value + "\"/>\n");
+    }
+    double get (const std::string& id) const
+    {
+        const auto head = "<PARAM id=\"" + id + "\" value=\"";
+        const auto at = text.find (head);
+        if (at == std::string::npos) return 0.0;
+        const auto from = at + head.size(), to = text.find ('"', from);
+        return to == std::string::npos ? 0.0 : preset::parseStoredNumber (text.substr (from, to - from)).value_or (0.0);
+    }
+    /* an effect's place is empty: its type 0, and none of the numbers it had */
+    void empty (int slot)
+    {
+        const auto mine = "<PARAM id=\"Effect " + std::to_string (slot) + " ";
+        for (auto at = text.find (mine); at != std::string::npos; at = text.find (mine, at))
+        {
+            const auto end = text.find ("/>", at);
+            if (end == std::string::npos) return;
+            text.erase (at, end + 2 - at);
+        }
+        effect (slot, 0, false);
+    }
+    void effect (int slot, int type, bool on)
+    {
+        const auto mine = "Effect " + std::to_string (slot);
+        set (mine + " Type", std::to_string (type) + ".0");
+        set (mine + " Enabled", on ? "1.0" : "0.0");
+        const auto at = text.find ("<EFFECT_SLOT" + std::to_string (slot - 1) + " ");
+        const auto from = at == std::string::npos ? at : text.find ("categoryId=\"", at), end = at == std::string::npos ? at : text.find ('>', at);
+        if (from < end && end != std::string::npos)
+            if (const auto to = text.find ('"', from + 12); to != std::string::npos) text.replace (from + 12, to - from - 12, std::to_string (type));
+    }
+    /* the curve of the block by this name (<GLIDE0> ...) */
+    bool curve (const std::string& block, const std::string& points)
+    {
+        const auto end = text.find ("</" + block + ">"), at = end == std::string::npos ? end : text.rfind ("<" + block, end);
+        const auto open = at == std::string::npos ? at : text.find ('>', at) + 1;   // (its tag may say how it was drawn)
+        if (at == std::string::npos || open > end) return false;
+        text.replace (open, end - open, "<CURVE_STATE>" + points + "</CURVE_STATE>");
+        return true;
+    }
+};
+
+/* What moved the effects goes with them. */
+std::string withoutEffectRoutes (const std::string& text)
+{
+    const auto parsed = preset::parse (text);
+    std::vector<synth::RuntimePresetResult::Diagnostic> all;
+    for (std::size_t i = 0; parsed.document && i < parsed.document->connections().size(); ++i)
+        if (parsed.document->connections()[i].destination.compare (0, 7, "Effect ") == 0)
+        {
+            synth::RuntimePresetResult::Diagnostic d {};
+            d.error = synth::RuntimePresetError::UnsupportedRoute;
+            d.route = i + 1;
+            all.push_back (d);
+        }
+    int none = 0;
+    const auto out = all.empty() ? std::string {} : withoutRoutes (text, *parsed.document, all, none);
+    return out.empty() ? text : out;
+}
+
+/* The preset with the module in it; a text for why it does not go. */
+std::string withModule (Pen& pen, const std::string& module)
+{
+    std::vector<std::vector<std::string>> lines;
+    for (std::size_t at = 0; at < module.size();)
+    {
+        auto end = module.find ('\n', at);
+        if (end == std::string::npos) end = module.size();
+        std::vector<std::string> parts;
+        for (auto from = at; from <= end;)
+        {
+            auto to = module.find ('\t', from);
+            if (to == std::string::npos || to > end) to = end;
+            parts.push_back (module.substr (from, to - from));
+            if (! parts.back().empty() && parts.back().back() == '\r') parts.back().pop_back();
+            from = to + 1;
+        }
+        at = end + 1;
+        if (parts[0] == "module" && ! lines.empty()) break;
+        for (const auto& p : parts) if (p.find_first_of ("\"<>&") != std::string::npos && parts[0] != "module") return "a module that is not written as one";
+        if (! parts[0].empty()) lines.push_back (std::move (parts));
+    }
+    if (lines.empty() || lines[0].size() < 3 || lines[0][0] != "module") return "no module";
+    const auto& kind = lines[0][2];
+    const auto num = [] (const std::vector<std::string>& l, std::size_t i, double low, double high)
+    { return i < l.size() ? std::clamp (preset::parseStoredNumber (l[i]).value_or (0.0), low, high) : 0.0; };
+    const auto points = [&] {
+        std::string out;
+        for (const auto& l : lines)
+            if (l[0] == "node") out += "<NODE x=\"" + Pen::plain (num (l, 1, -1, 1)) + "\" y=\"" + Pen::plain (num (l, 2, -1, 1)) + "\" coef=\"" + Pen::plain (num (l, 3, -1, 1)) + "\"/>";
+        return out; };
+
+    if (kind == "effect" || kind == "chain")
+    {
+        int slot = 0;
+        if (kind == "chain")
+        {
+            pen.text = withoutEffectRoutes (pen.text);
+            for (int s = 1; s <= 12; ++s) pen.empty (s);
+        }
+        else
+        {
+            for (int s = 1; s <= 12; ++s) if (pen.get ("Effect " + std::to_string (s) + " Type") > 0.5) slot = s;
+            if (++slot > 12)
+                for (slot = 1; slot <= 12 && pen.get ("Effect " + std::to_string (slot) + " Type") > 0.5;) ++slot;
+            if (slot > 12) return "all twelve of its effect places are taken";
+        }
+        int now = 0;
+        for (const auto& l : lines)
+            if (l[0] == "route") pen.set ("Effect Routing Type", Pen::plain (std::round (num (l, 1, 0, 3))));
+            else if (l[0] == "slot")
+            {
+                now = kind == "chain" ? static_cast<int> (num (l, 1, 1, 12)) : slot;
+                if (kind == "effect") pen.empty (now);
+                pen.effect (now, static_cast<int> (num (l, 2, 0, 16)), num (l, 3, 0, 1) > 0.5);
+            }
+            else if (l[0] == "set" && now > 0 && l.size() == 3) pen.set ("Effect " + std::to_string (now) + " " + l[1], Pen::plain (num (l, 2, -1e6, 1e6)));
+        if (now == 0 && kind == "effect") return "an effect that is none";
+        pen.set ("Effects Bypass", "0.0");
+        return {};
+    }
+    if (kind == "curve")
+    {
+        std::string touch;
+        for (const auto& l : lines) if (l[0] == "touch" && l.size() > 1) touch = l[1];
+        return pen.curve (touch + "0", points()) ? "" : "this sound has no such touch";
+    }
+    if (kind == "modulator")
+    {
+        const auto first = pen.text.find ("source=\"Multi-mod 1:"), second = pen.text.find ("source=\"Multi-mod 2:");
+        if (first == std::string::npos && second == std::string::npos) return "nothing in this sound listens to a modulator";
+        const std::string n = first == std::string::npos ? "2" : "1";
+        for (const auto& l : lines) if (l[0] == "set" && l.size() == 3) pen.set ("Multi-mod " + n + " " + l[1], Pen::plain (num (l, 2, -1e6, 1e6)));
+        return pen.curve ("MM_INSTANCE" + n, points()) ? "" : "this sound has no modulator";
+    }
+    return "a kind of module nobody knows";
+}
 } // namespace
+
+extern "C" char* tropic_with_module (const char* text, size_t length, const char* module, size_t moduleLength, size_t* outLength,
+                                     char* why, size_t whySize)
+{
+    try
+    {
+        if (outLength != nullptr) *outLength = 0;
+        if (text == nullptr || module == nullptr) { say (why, whySize, "no preset text"); return nullptr; }
+        Pen pen {std::string (text, length)};
+        todaysNames (pen.text);
+        emptySettings (pen.text);
+        auto parsed = preset::parse (pen.text);
+        if (! parsed.document) { say (why, whySize, "not an Equator2 preset"); return nullptr; }
+        if (preset::isEquator1Version (parsed.document->version().value)) { say (why, whySize, "an Equator (1) sound keeps the effects it has"); return nullptr; }
+        if (parsed.document->version().value != "2.0.11")
+        {
+            const auto newer = preset::upgradeTo2011 (*parsed.document);
+            if (! newer.document || ! newer.document->bytes())
+            {
+                say (why, whySize, newer.diagnostics.empty() ? "it cannot be changed" : newer.diagnostics.front().message);
+                return nullptr;
+            }
+            pen.text = *newer.document->bytes();
+        }
+        const auto reason = withModule (pen, std::string (module, moduleLength));
+        if (! reason.empty()) { say (why, whySize, reason); return nullptr; }
+        auto* out = static_cast<char*> (std::malloc (pen.text.size() + 1));
+        if (out == nullptr) { say (why, whySize, "out of memory"); return nullptr; }
+        std::memcpy (out, pen.text.c_str(), pen.text.size() + 1);
+        if (outLength != nullptr) *outLength = pen.text.size();
+        say (why, whySize, "");
+        return out;
+    }
+    catch (const std::exception& e) { say (why, whySize, std::string ("the engine refused it: ") + e.what()); }
+    return nullptr;
+}
+extern "C" void tropic_text_free (char* text) { std::free (text); }
 
 extern "C" tropic* tropic_open (const char* text, size_t length, double rate, const tropic_assets* assets, char* why, size_t whySize)
 {

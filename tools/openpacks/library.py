@@ -21,7 +21,7 @@ What it reads and writes is a person's own: it never goes into a repository, a b
 import argparse, collections, concurrent.futures, csv, hashlib, json, os, re, shutil, sys, zipfile
 from xml.sax.saxutils import quoteattr
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import openpacks as op, putloops
+import openpacks as op, putloops, modules
 
 def rows(lists, name):
     p = os.path.join(lists, name)
@@ -180,6 +180,8 @@ def write(path, k, made, waves):
                         with open(os.path.join(d, g), 'rb') as h: put(a, h.read())
         for m in k['j'].get('modules') or []:
             with open(os.path.join(k['folder'], *m['file'].split('/')), 'rb') as g: put('Modules/' + os.path.basename(m['file']), g.read())
+        mods = [l for m in k['j'].get('modules') or [] for l in modules.of_file(m['id'], os.path.join(k['folder'], *m['file'].split('/')))]
+        if mods: put('glowmodules.txt', '\n'.join(mods) + '\n')
     os.replace(part, path); return n
 
 def main():

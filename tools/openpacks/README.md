@@ -57,6 +57,7 @@ It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original 
 | `glowsets.txt` | a line a set: the id (32 hex digits), a space, where its `.sfz` lies in the zip |
 | `glowtables.txt` | the same for the wavetables its presets play, where they are open: the id, a space, the file |
 | `glowneeds.txt` | (a library's zips) what its presets play that lies in another zip: the id, a space, that zip's name |
+| `glowmodules.txt` | its effects, effect chains, touch curves and modulators (`modules.py`): what each sets, a line at a time, by the names of today's presets |
 | `<Pack>/<Pack>.manifest` | the pack's name, its picture, its 5D presets |
 | `<Pack>/Equator[2]/Presets/` | the presets as they are, with their colours and touch demos where the pack has them |
 | `<Pack>/Equator[2]/Samples/<Set>/` | the set's `.sfz` and its samples |
