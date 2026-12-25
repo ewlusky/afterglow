@@ -114,6 +114,26 @@ static int find_made_as(const char *id, tropic_set *out, int sixteen)
 static int find_made16(void *context, const char *id, tropic_set *out) { (void) context; return find_made_as(id, out, 1); }
 static int find_made_rounded(void *context, const char *id, tropic_set *out) { (void) context; return find_made_as(id, out, 0); }
 
+/* a set of two samples over every key: a silent one for soft notes only, and one for the hardest that sounds in the left
+   ear alone */
+static float made_nothing[44100];
+static const float *made_silent[2] = {made_nothing, made_nothing};
+static const float *made_left[2] = {made_sine, made_nothing};
+static int find_two(void *context, const char *id, tropic_set *out)
+{
+    static tropic_audio audio[2];
+    static tropic_region region[2];
+    if (!find_made(context, id, out)) return 0;
+    memset(audio, 0, sizeof audio); memset(region, 0, sizeof region);
+    for (int k = 0; k < 2; ++k) {
+        audio[k].channels = k ? made_left : made_silent; audio[k].channel_count = 2; audio[k].frames = 44100; audio[k].rate = 44100;
+        region[k].audio = k; region[k].root = 69; region[k].high_key = 127; region[k].end = 44100;
+        region[k].low_velocity = k ? 101 : 0; region[k].high_velocity = k ? 127 : 100;
+    }
+    out->audio = audio; out->audio_count = 2; out->regions = region; out->region_count = 2;
+    return 1;
+}
+
 /* a made-up wavetable of two waves, a sine at half level and then a square, under an id of its own */
 static short made_table[2 * 2048];
 static int find_table(void *context, const char *id, tropic_table *out)
@@ -385,6 +405,91 @@ int main(int argc, char **argv)
         }
     }
 
+    /* the bitcrusher's Level turns the whole sound down, the uncrushed part too (fixes.py, "the bitcrusher's level"): Studio
+       Player at mix 0 and Level 0.2 is 19.4 dB under Level 1 */
+    {
+        const char *with_fx = "fx chorus/dry  wet 0.5.equatorpreset";
+        const char *type_from = "id=\"Effect 1 Type\" value=\"4.0\"/>";
+        const char *type_to[2] = {
+            "id=\"Effect 1 Type\" value=\"1.0\"/><PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"0.0\"/><PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/>",
+            "id=\"Effect 1 Type\" value=\"1.0\"/><PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"0.0\"/><PARAM id=\"Effect 1 Bitcrusher Level\" value=\"0.2\"/>"};
+        double power[2] = {0, 0};
+        for (int m = 0; m < 2; ++m) {
+            t = open_changed(laws, with_fx, type_from, type_to[m], 48000, NULL, why);
+            CHECK(t != NULL, "the made-up bitcrusher opens at Level %s (%s)", m ? "0.2" : "1", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 48, 127);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            for (long i = 12000; i < n; ++i) power[m] += (double) l[i] * l[i] + (double) r[i] * r[i];
+            free(l); free(r);
+        }
+        const double down = power[0] > 0 && power[1] > 0 ? 10 * log10(power[1] / power[0]) : 0;
+        CHECK(fabs(down + 19.4) < 0.3, "the bitcrusher's Level at 0.2 turns the uncrushed sound down 19.4 dB (%.1f dB)", down);
+    }
+
+    /* grains that pick their sample by number (fixes.py, "grains: a sample by number" and "grains: a stereo sample's
+       sides"): the number counts the samples the hardest note reaches, so 0 is the second of these two even for a soft
+       note; and at Stereo Width 1 a sample that sounds on the left alone is heard on the left alone */
+    {
+        const tropic_assets two = {find_two, NULL, NULL};
+        t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                         "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"1.0\"/>"
+                         "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Stereo Width\" value=\"1.0\"/>",
+                         48000, &two, why);
+        CHECK(t != NULL, "the made-up grains open (%s)", t ? "" : why);
+        if (t) {
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 69, 60);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            CHECK(rms(l, n) > 0.001, "a soft note's grains read the hardest note's sample by number (%.4f)", rms(l, n));
+            CHECK(rms(r, n) < 0.001 * rms(l, n), "a sample on the left alone stays there at Stereo Width 1 (%.4f on the right)", rms(r, n));
+            free(l); free(r);
+        }
+        /* with nothing wired to Strike a sample, grains and noise are as loud struck soft as struck hard */
+        for (int type = 1; type < 4; ++type) {
+        const tropic_assets made = {find_made, NULL, NULL};
+            char to[128];
+            double loud[2] = {0, 0};
+            snprintf(to, sizeof to, "<PARAM id=\"Source 4 Type\" value=\"%d.0\"/>", type);
+            for (int hard = 0; hard < 2; ++hard) {
+                t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", to, 48000, &made, why);
+                CHECK(t != NULL, "the made-up source of kind %d opens (%s)", type, t ? "" : why);
+                if (!t) break;
+                float *l = NULL, *r = NULL;
+                tropic_note_on(t, 0, 2, 69, hard ? 127 : 40);
+                n = play(t, 48000, 1.0, 256, &l, &r);
+                tropic_close(t);
+                loud[hard] = rms(l, n);
+                free(l); free(r);
+            }
+            CHECK(loud[0] > 0.001 && fabs(20 * log10(loud[0] / loud[1])) < 0.3, "kind %d is as loud struck soft (%.4f and %.4f)", type, loud[0], loud[1]);
+        }
+        /* grains in step with the tempo: at 120 beats a minute a rate of 0 starts one every four beats, 2 s apart, and a
+           rate of 1 one every thirty-second of a beat, 750 frames apart; neither stands still */
+        for (int top = 0; top < 2; ++top) {
+            char to[512];
+            snprintf(to, sizeof to, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular BPM Sync Enabled\" value=\"1.0\"/>"
+                     "<PARAM id=\"Source 4 Granular Rate\" value=\"%d.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"0.0\"/>", top);
+            t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", to, 48000, &two, why);
+            CHECK(t != NULL, "the made-up synced grains open (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 69, 127);
+            n = play(t, 48000, 2.5, 256, &l, &r);
+            tropic_close(t);
+            int starts = 0;
+            long quiet = 9999;
+            for (long i = 0; i < n; ++i) {
+                if (fabsf(l[i]) > 1e-6f) { if (quiet > 300) ++starts; quiet = 0; } else ++quiet;
+            }
+            CHECK(top ? starts >= 158 && starts <= 162 : starts == 2, "synced grains start %d times in 2.5 s at rate %d", starts, top);
+            free(l); free(r);
+        }
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */
@@ -552,7 +657,7 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
-    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift", "half way", "envelope loop" and "three ways out"; "Studio's band-pass and notch"): an oscillator drives the FM the
+    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "the bitcrusher's level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift", "half way", "envelope loop" and "three ways out"; "Studio's band-pass and notch"): an oscillator drives the FM the
        same wherever it is panned; the pulse begins with its low part, so beside a sine it takes away; the bitcrusher's
        Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents; a key curve
        of the "highest" kind holds back what else moves an envelope's decay */

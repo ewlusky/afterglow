@@ -66,7 +66,6 @@ struct BitcrusherConfig
     float tone = 1.0F;
     float dryWet = 1.0F;
     float level = 1.0F;
-    bool levelIsLast = false;   // tropic: fixes.py, "Equator 1's bitcrusher level"
 };
 
 /** One compiled Simple Distortion setting group. Any thread can copy it without failure. */

@@ -60,6 +60,10 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - grains: later ones start a little later (SourceProcessor.cpp)
 - grains: later ones start a little later, the draw (SourceProcessor.cpp)
 - grains: later ones start a little later, seeded (SourceProcessor.cpp)
+- grains: a stereo sample's sides (SourceProcessor.cpp): At Stereo Width 1 a grain has the two sides of a stereo sample as they are; they were 2.8 times as loud.
+- grains: a sample by number (SourceProcessor.cpp): A number picks among the zones the hardest strike would reach, over every key, however hard the note is struck.
+- grains: the rate in step with the tempo (SourceProcessor.cpp): 22 stops, from a thirty-second note to four beats.
+- the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.
 - state-variable: Studio's curves (FilterProcessor.cpp)
 - state-variable: Studio's curves, used (FilterProcessor.cpp)
 - state-variable: the cascades' resonance (FilterProcessor.cpp)
@@ -264,12 +268,11 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's levels (SourceProcessor.cpp): What is wired to a level adds up to how much of the knob is heard, an LFO multiplies, the key scales or limits, and the envelope is one of the routes.
 - Equator 1's FM (SourceProcessor.cpp): An oscillator drives the FM by its level, wherever it is panned: one panned hard to a side was half as deep as one in the middle.
 - Equator 1's pulse starts low (SourceProcessor.cpp, SourceProcessor.h, RuntimePreset.cpp): The pulse (waveform 0) and the square (2) begin each turn with their low part; alone they sound the same, beside another oscillator they add or cancel.
-- Equator 1's bitcrusher level (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): The bitcrusher's Level comes after its Blend and turns the whole sound down, not the crushed part alone.
+- the bitcrusher's level (EffectRack.cpp): The bitcrusher's Level comes after its mix and turns the whole sound down, not the crushed part alone, in Equator 1 and 2.
 - a pluck comes down again (SourceProcessor.cpp): A pluck at key-up rises to its top and falls back the same way: one hump.
 - Equator 1's bend (SourceProcessor.cpp): A bend wired to the coarse pitch is the whole bend: it was played twice.
 - Equator 1's fine tuning (SourceProcessor.cpp): What is wired to an oscillator's fine tuning adds its share of 99 cents to the knob's; it went through the knob's own curve, and a small vibrato was nearly gone. What is wired to a pan moves it as far as its own knob does, not 1.5 times that.
 - Equator 1's key tracking on a modulator (RuntimePreset.cpp): On an envelope's or an LFO's own settings a key tracking curve scales or limits what else moves them, as it does on levels and filters; it was added whatever its kind.
-- Equator 1's strike is only what is wired (SourceProcessor.cpp): How hard a key is struck turns a sound down only where the preset wires Strike to a level; samples and noise were turned down by it always.
 - Equator 1's pink noise (SourceProcessor.cpp): Its left and right are made apart; Equator 2's share their bass, which made it 1.3 dB louder and narrower.
 - Equator 1's lift (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): Lift comes with the key-up and moves the level an envelope keeps, but not the sustain it falls from, nor a source's own level.
 - Equator 1's half way (RuntimePreset.cpp): Strike and press read 64 as exactly the middle, as slide does.
