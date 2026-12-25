@@ -917,6 +917,54 @@ int main(int argc, char **argv)
         }
     }
 
+    /* the model delay's time, Tone and ping pong. In step with the tempo it takes one of 29 note lengths: at 120 beats a
+       minute 0.57254 is a beat and 0.54215 a dotted eighth (it was one of 17). Tone in model 1 is how long each value is
+       held, 64 samples for each second of delay at Tone 0 (it was 32 at any length); in model 0 it is how many bits are kept,
+       so at Tone 0 the least sound is a square of 1/256. In ping pong the first echo stays on its own side */
+    for (int way = 0; way < 7; ++way) {
+        static const struct { const char *model, *length, *sync, *tone, *pong, *level; int key; double held; } is[7] = {
+            {"1.0", "0.57254", "1.0", "1.0", "0.0", "0.66", 72, 0.1}, {"1.0", "0.54215", "1.0", "1.0", "0.0", "0.66", 72, 0.1},
+            {"1.0", "0.5", "0.0", "0.0", "0.0", "0.66", 60, 2.0}, {"1.0", "0.25", "0.0", "0.0", "0.0", "0.66", 60, 2.0},
+            {"0.0", "0.1", "0.0", "0.0", "0.0", "0.0001", 60, 2.0}, {"0.0", "0.1", "0.0", "1.0", "0.0", "0.0001", 60, 2.0},
+            {"1.0", "0.25", "0.0", "1.0", "1.0", "0.66", 36, 0.3}};
+        char more[1024], level[80];
+        snprintf(more, sizeof more, "<PARAM id=\"Effect 1 Type\" value=\"6.0\"/><PARAM id=\"Effect 1 Model Delay Model\" value=\"%s\"/>"
+                 "<PARAM id=\"Effect 1 Model Delay Feedback\" value=\"0.0\"/><PARAM id=\"Effect 1 Model Delay Dry / Wet\" value=\"1.0\"/>"
+                 "<PARAM id=\"Effect 1 Model Delay Slew\" value=\"0.0\"/><PARAM id=\"Effect 1 Model Delay Tone\" value=\"%s\"/>"
+                 "<PARAM id=\"Effect 1 Model Delay Ping Pong Enabled\" value=\"%s\"/>"
+                 "<PARAM id=\"Effect 1 Delay Left Length\" value=\"%s\"/><PARAM id=\"Effect 1 Delay Right Length\" value=\"%s\"/>"
+                 "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"%s\"/>", is[way].model, is[way].tone, is[way].pong, is[way].length, is[way].length, is[way].sync);
+        snprintf(level, sizeof level, "<PARAM id=\"Source 1 Level\" value=\"%s\"/>", is[way].level);
+        float *l = NULL, *r = NULL;
+        t = open_changed_twice(laws, "fx moved/press on the chorus mix.equatorpreset", "<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>", more,
+                               "<PARAM id=\"Source 1 Level\" value=\"0.6596946120262146\"/>", level, 48000, NULL, why);
+        CHECK(t != NULL, "a made-up delay by its Tone opens (%s)", t ? "" : why);
+        if (!t) break;
+        tropic_bend(t, 0, 2, 8192);
+        tropic_note_on(t, 96000, 2, is[way].key, 127);
+        tropic_note_off(t, 96000 + (long) (48000 * is[way].held), 2, is[way].key, 64);
+        n = play(t, 48000, 5.0, 256, &l, &r);
+        tropic_close(t);
+        if (way < 2) {
+            long at = 96000;
+            while (at < n && fabsf(l[at]) < 1e-3f) ++at;
+            CHECK(fabs((at - 96000) / 48000.0 - (way ? 0.375 : 0.5)) < 0.003, "a synced delay of %s comes after %.4f s", is[way].length, (at - 96000) / 48000.0);
+        } else if (way < 4) {
+            const double note = pitch_level(l + 158400, 28800, 261.6255653), coarse = pitch_level(l + 158400, 28800, 750 - 261.6255653),
+                         fine = pitch_level(l + 158400, 28800, 1500 - 261.6255653);
+            CHECK(way == 2 ? coarse > 0.1 * note : coarse < 0.05 * note && fine > 0.07 * note, "a delay of %s s holds %d samples at Tone 0 (%.4f, %.4f, %.4f)",
+                  way == 2 ? "1" : "0.5", way == 2 ? 64 : 32, note, coarse, fine);
+        } else if (way < 6) {
+            const double level = rms(l + 144000, 24000), after = rms(l + 220800, 9600);
+            CHECK(way == 4 ? fabs(20 * log10(level * 256)) < 0.5 && after < 1e-6 : level < 1e-4, "model 0 at Tone %s keeps %s (%.7f, then %.9f)", is[way].tone,
+                  way == 4 ? "8 bits" : "them all", level, after);
+        } else {
+            const double left = rms(l + 120000, 14400), right = rms(r + 120000, 14400);
+            CHECK(left > 1e-3 && 20 * log10(left / right) > 15, "the first echo of ping pong stays left (%.1f dB)", 20 * log10(left / right));
+        }
+        free(l); free(r);
+    }
+
     /* the delay's crossover sends the average of the two sides back to both, in each of its three models: of an echo that
        came from the left alone, Crossover 0.5 brings back three quarters left and one quarter right. And the tape driven all
        the way gives way at 1.33, not at 0.5 */

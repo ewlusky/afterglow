@@ -2025,7 +2025,9 @@ struct DelayState
                 const auto slewFrames = modelType == 0 ? 1229.0 : 81.0 + 16.0 * std::floor (624.0 * slew);
                 tapSpeed = std::min (1.0, 48000.0 / (rate * slewFrames));
                 if (modelType == 1)
-                    holdFrames = static_cast<int> (32.0 / (1.0 + 15.0 * unit (model.tone, 1.0)));
+                    holdShare = 1.0 / (1.0 + 15.0 * unit (model.tone, 1.0));
+                else
+                    wordSteps = wordStepsAt (unit (model.tone, 1.0));
                 const auto angle = modelType == 1 ? detail::frequencyAngle (10000.0, rate) : 0.8 * detail::pi;
                 tone = detail::Biquad (detail::BiquadResponse::Lowpass, angle, butterworth);
                 driveSlope = std::hypot (0.3, 0.6 * driveGain);
@@ -2062,7 +2064,12 @@ struct DelayState
                 timing.length[(kind == EffectType::SimpleDelay && ! timing.legacy) || timing.link ? 1 : ch], 0.25);
             const auto seconds = timing.sync ? delayBeats (raw) * 60.0 / bpm : 2.0 * raw;
             if (kind == EffectType::ModelDelay)
+            {
                 target[ch] = rate * modelSeconds (seconds, modelType);
+                // tropic: the digital delay holds each value the longer the longer the delay is, 64 samples for each second of
+                // the right side's time at any rate; none passes it as it is (fixes.py, "how long the digital delay holds")
+                holdFrames = static_cast<int> (64.0 * seconds * holdShare + 1e-9);
+            }
             else
                 target[ch] = 1.0 + rate * seconds;
         }
@@ -2081,9 +2088,20 @@ struct DelayState
         }
     }
 
+    // tropic: Tone is how many bits model 0 keeps, 8 at 0 and 24 at 1 (fixes.py, "how many bits the first delay keeps")
+    static double wordStepsAt (double tone) noexcept { return std::exp2 (7.0 + 16.0 * std::pow (tone, 1.5)); }
+
+    void cutWords (std::array<double, 2>& value) const noexcept
+    {
+        // Halfway between two steps, so the least sound is half a step; none stays none.
+        for (auto& sample : value)
+            if (sample != 0.0)
+                sample = (std::floor (sample * wordSteps) + 0.5) / wordSteps;
+    }
+
     void clockInput (std::array<double, 2>& value) noexcept
     {
-        if (++holdPhase == holdFrames)
+        if (++holdPhase >= holdFrames)
         {
             previous = held;
             held = value;
@@ -2159,10 +2177,20 @@ struct DelayState
                     : inputGain * next[ch] + feedback[ch]
                         * ((1.0 - cross) * delayed[ch] + cross * delayed[1 - ch]);
             }
-            if (modelType == 1)
+            if (modelType == 0)
+                cutWords (next);
+            else if (modelType == 1)
             {
-                clockInput (next);
+                if (holdFrames > 0)
+                    clockInput (next);
+                // tropic: in ping pong what is taken out is the left line's alone; with both lines' it leaked twice as much
+                // from ear to ear (fixes.py, "the digital delay's leak in ping pong")
+                const auto right = next[1];
+                if (pingPong)
+                    next[1] = next[0];
                 blockSharedDc (next, modelInputDcState);
+                if (pingPong)
+                    next[1] = right;
             }
             // tropic: the tape brightens all that is written to it, the echo that comes round again too. Only what came in was,
             // so an echo lost 6 dB more above 500 Hz each time (fixes.py, "the tape delay's echo keeps its treble")
@@ -2210,8 +2238,9 @@ struct DelayState
         feedback.fill (loopGain (values[4], 0.1));
         cross = 0.5 * unit (values[5], 0.0);   // tropic: the delay's crossover, as above
         if (modelType == 1)
-            holdFrames = static_cast<int> (
-                32.0 / (1.0 + 15.0 * unit (values[6], 1.0)));
+            holdShare = 1.0 / (1.0 + 15.0 * unit (values[6], 1.0));
+        else if (modelType == 0)
+            wordSteps = wordStepsAt (unit (values[6], 1.0));
         tone = detail::Biquad (
             detail::BiquadResponse::Lowpass,
             detail::frequencyAngle (
@@ -2245,6 +2274,7 @@ struct DelayState
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {}, step {};
     std::size_t tapeFrame = 0;
     double cross = 0.0, width = 1.0, driveGain = 1.0;
+    double holdShare = 1.0, wordSteps = 8388608.0;
     int holdFrames = 1, holdPhase = 0;
     std::array<double, 2> previous {}, held {};
     double inputGain = 1.0, driveSlope = 1.0;
@@ -3918,12 +3948,15 @@ void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, 
     if (stillFrames > 0)   // tropic: fixes.py, "the effects can stand still"
     {
         stillFrames = std::min (stillFrames, frames);
+        // tropic: a model delay rests with the others, its glide held where it was; it wakes with the whole block the key
+        // falls in, not at the key (fixes.py, "the model delays stand still too")
+        const bool wakes = stillFrames < frames;
         const auto runs = [this] (std::size_t slot) { return state->slots[slot].type == EffectType::ModelDelay; };
         const auto lane = [&] (std::size_t first, float* left, float* right)
         {
             for (std::size_t slot = first; slot < first + 6; ++slot)
             {
-                const auto from = runs (slot) ? std::size_t {0} : stillFrames;
+                const auto from = wakes && runs (slot) ? std::size_t {0} : stillFrames;
                 if (from < frames)
                     state->slots[slot].processBlock (left + from, right + from, frames - from, tempoBpm);
             }
@@ -3935,7 +3968,7 @@ void EffectRack::processBlock (float* fx1Left, float* fx1Right, float* fx2Left, 
                 if (! still)
                     state->conditionFeedbackInput (fx1Left[frame], fx1Right[frame]);
                 for (std::size_t slot = 0; slot < 6; ++slot)
-                    if (! still || runs (slot))
+                    if (! still || (wakes && runs (slot)))
                         state->slots[slot].processBlock (fx1Left + frame, fx1Right + frame, 1, tempoBpm);
                 if (! still)
                     state->storeFeedbackOutput (fx1Left[frame], fx1Right[frame]);
