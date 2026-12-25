@@ -329,8 +329,18 @@ std::vector<PreparedRegion> prepareRegions (const SourceProcessorConfig& config)
     if (config.sampleRegions != nullptr && config.sampleRegionCount > 0)
     {
         for (std::size_t i = 0; i < config.sampleRegionCount; ++i)
-            if (const auto region = prepareRegion (config.sampleRegions[i]))
+        {
+            auto given = config.sampleRegions[i];
+            // tropic: grains read a zone's whole file at its own level, whatever start, end and volume the set marks; its
+            // tuning counts (fixes.py, "grains read the whole file")
+            if (config.source == SourceType::Granular)
+            {
+                given.startFrame = given.endFrame = 0;
+                given.volume = 0.0F;
+            }
+            if (const auto region = prepareRegion (given))
                 regions.push_back (*region);
+        }
     }
     else if (const auto region = prepareRegion (SampleRegion {config.sampleAudio}))
         regions.push_back (*region);
