@@ -60,6 +60,11 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - grains: later ones start a little later (SourceProcessor.cpp)
 - grains: later ones start a little later, the draw (SourceProcessor.cpp)
 - grains: later ones start a little later, seeded (SourceProcessor.cpp)
+- grains: a pair at a time (SourceProcessor.cpp): Every launch is two grains, one for each ear, with their own random start, pitch and direction, the first on the sample's left side and the second on its right; Stereo Width mixes their sound, so at 0 both are heard at half strength in both ears. It mixed the chances instead, and one grain sounded at full strength.
+- grains: a random start only goes forward (SourceProcessor.cpp): A grain starts at the position or later, by up to the depth's share of what is left after it, any place as likely as another; it went as far back as forward.
+- grains: placed at natural speed (SourceProcessor.cpp): A grain starts at its position's share of what a grain at the sample's own speed leaves free, whatever pitch it plays at, and is no longer than the sample; ours went by its own speed.
+- grains: Scan and the sample's end (SourceProcessor.cpp): Scan goes round in the room a grain has to start in, not in the whole sample, and a grain that comes to the end stops there, its window as long as ever; ours squeezed the window in.
+- the older presets' grain position (Upgrade.cpp): Presets saved before 2.0.10 count it double, up to the end of the sample, and the wires to it too.
 - grains: a stereo sample's sides (SourceProcessor.cpp): At Stereo Width 1 a grain has the two sides of a stereo sample as they are; they were 2.8 times as loud.
 - grains: a sample by number (SourceProcessor.cpp): A number picks among the zones the hardest strike would reach, over every key, however hard the note is struck.
 - grains: a collection by number (SourceProcessor.cpp): In a set with every sample on a key of its own, a sample picked by number plays as recorded on middle C, not shifted down from the key it lies on; and with the switch off the key picks, whatever is wired to the number.
@@ -69,6 +74,11 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - a delay has room for its routes (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): The memory of a delay is as long as its routes can turn its time; it was as long as the knob said, and an echo turned up past that was cut short.
 - the tape delay's echo keeps its treble (EffectRack.cpp): The tape brightens the echo that comes round again as it does what comes in; an echo lost 6 dB more above 500 Hz each time.
 - the delay's crossover is the same in all its models (EffectRack.cpp): Full Crossover sends the average of the two sides back to both; models 1 and 2 swapped the sides.
+- a synced delay's note lengths (EffectRack.cpp): In both Equators a delay in step with the tempo takes one of 29 note lengths from nothing to 16 beats, straight, triplet and dotted; for Equator 2 there were 17, so an echo could come a third too late.
+- how long the digital delay holds (EffectRack.cpp): Model 1 holds each value 64 samples for each second of its time (the right side's), divided by 1 + 15 Tone, and passes the sound as it is where that makes less than one; it held 32 / (1 + 15 Tone) at every length.
+- how many bits the first delay keeps (EffectRack.cpp): Tone in model 0 is a number of bits, 8 + 16 Tone^1.5, each value halfway between two steps and none for none; it was left out.
+- the digital delay's leak in ping pong (EffectRack.cpp): What stands still is taken out of the left line alone in ping pong; with both lines' it leaked twice as much from ear to ear.
+- the model delays stand still too (EffectRack.cpp, EffectRack.h, RuntimePreset.h): Held still, the rack holds its model delays with the rest, their glide where it was; for the lab's renderer, the apps never hold the rack.
 - how soon the tape saturates (EffectRack.cpp): The tape gives way as tanh(0.75 x) / 0.75 does, not at 2; a driven echo came out 6 dB too soft.
 - the older presets' unison (Upgrade.cpp): Presets from before 2.0.9 keep an oscillator's unison under an older name with the same one to five voices; it was cut to 4/9, so five voices were three and four were two.
 - a wire's curve on a source that goes both ways (Modulation.cpp): On a slide, an LFO or a multi-mod that goes below nothing a wire's curve runs outward from the middle, and upside down below it; it was stretched from the bottom to the top, and a bent one moved its control with the slide at rest.
