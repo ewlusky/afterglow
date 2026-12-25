@@ -2680,7 +2680,8 @@ private:
             voice.ampAttackSeconds = attackSeconds;
             voice.attackSamples = attackDuration (voice);
             if (voice.attackPosition >= 0.0)
-                voice.attackPosition = std::clamp (progress, 0.0, 1.0)
+                voice.attackPosition = config.legacyLevel ? std::min (voice.attackPosition, voice.attackSamples)
+                    : std::clamp (progress, 0.0, 1.0)   // tropic: the time spent stays (fixes.py, "Equator 1's moved envelopes")
                     * voice.attackSamples;
             voice.envelope = attackLevel (voice);
         }
@@ -2724,7 +2725,8 @@ private:
             if (config.envelopeSync && voice.decaySamples <= 0.0)
                 voice.decaySamples = 1.0;
             if (voice.decayPosition >= 0.0)
-                voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
+                voice.decayPosition = config.legacyLevel ? std::min (voice.decayPosition, voice.decaySamples)   // tropic: as above
+                    : std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
             voice.envelope = voice.decaySamples > 0.0 ? decayLevel (voice) : voice.sustainLevel;
         }
         else

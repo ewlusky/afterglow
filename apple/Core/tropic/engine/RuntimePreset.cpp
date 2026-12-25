@@ -2706,6 +2706,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             if (legacy)   // tropic: whole semitones with a route on it too (fixes.py, "Equator 1's coarse tuning")
                 source.config.coarseValue = std::round (48.0F * source.config.coarseValue) / 48.0F;
             source.config.normalizedDecay = runtime.ampEnvelope.normalizedDecay;
+            if (legacy && runtime.ampEnvelope.sync)   // tropic: fixes.py, "Equator 1's moved envelopes"
+            {
+                source.config.normalizedAttack = envelopeStep (source.config.normalizedAttack);
+                source.config.normalizedDecay = envelopeStep (source.config.normalizedDecay);
+            }
             source.config.normalizedRelease = runtime.ampEnvelope.normalizedRelease;
             source.config.normalizedPluckWidth = runtime.ampEnvelope.normalizedPluckWidth;
         }
@@ -4797,6 +4802,12 @@ PresetProcessor::modulationFrames (
                 if (lane >= envelopeCompiled.size() || ! envelopeCompiled[lane])
                     continue;
                 auto settings = modulationEnvelopes[lane];
+                settings.keepsTime = oneOutput;   // tropic: fixes.py, "Equator 1's moved envelopes"
+                if (oneOutput && settings.sync)
+                {
+                    settings.normalizedAttack = envelopeStep (settings.normalizedAttack);
+                    settings.normalizedDecay = envelopeStep (settings.normalizedDecay);
+                }
                 settings.normalizedAttack = std::clamp (
                     settings.normalizedAttack + routeSum (
                         RuntimeModulationDestination::EnvelopeAttack, lane), 0.0F, 1.0F);

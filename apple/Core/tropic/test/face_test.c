@@ -638,6 +638,26 @@ int main(int argc, char **argv)
             CHECK(way[0] > 0.30 * way[2] && way[0] < 0.55 * way[2] && way[1] > 0.78 * way[2] && way[1] < 0.93 * way[2],
                   "Equator 1: a press is under half way after 6 ms and not there after 21 (%.2f, %.2f)", way[0] / way[2], way[1] / way[2]);
         }
+        /* envelopes a route changes, read as the pan of a square: once through they keep the time spent (a longer fall jumps up),
+           a synced knob goes to its step before the route adds to it, and a loop keeps its place in the whole turn */
+        for (int k = 0; k < 3; ++k) {
+            static const char *moved[3][2] = {
+                {"Press 1:0\" dest=\"Envelope 2:1\" weight=\"0.1\"", "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.3\"/>\n"},
+                {"Strike 1:0\" dest=\"Envelope 2:1\" weight=\"0.04643\"", "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.40714\"/>\n<PARAM id=\"Envelope 2BPM Sync Enabled\" value=\"1\"/>\n"},
+                {"Press 1:0\" dest=\"Envelope 2:1\" weight=\"-0.2\"", "<PARAM id=\"Envelope 2Attack\" value=\"0.2\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.3\"/>\n<PARAM id=\"Envelope 2RepeatType\" value=\"2\"/>\n"}};
+            static const int when[3][2] = {{11900, 14400}, {4800, 10080}, {11900, 15120}};
+            char more[2048];
+            double pan[2];
+            snprintf(more, sizeof more, "<CONNECTION source=\"Envelope 2:0\" dest=\"Oscillator Pan:0\" weight=\"0.3\" mapping=\"0\"/>\n<CONNECTION source=\"%s mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<PRESS0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</PRESS0>\n<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n"
+                "<PARAM id=\"Envelope 2Level\" value=\"1\"/>\n<PARAM id=\"Envelope 2Sustain\" value=\"0\"/>\n%s", moved[k][0], moved[k][1]);
+            if (!play_equator1(0, 0, 1, 0, 0, 1, 0, more, 127, a, b)) continue;
+            for (int j = 0; j < 2; ++j) { pan[j] = 0; for (int i = 0; i < 24; ++i) pan[j] = fmax(pan[j], fabs(a[when[k][j] + i] - b[when[k][j] + i])); }
+            double kept = pan[1] / pan[0];
+            if (k == 0) CHECK(kept > 1.3, "Equator 1: a fall made longer keeps the time spent, and so jumps up (%.2f of before)", kept);
+            else if (k == 1) CHECK(kept < 0.01, "Equator 1: a synced knob goes to its step before a route adds to it (%.2f left)", kept);
+            else CHECK(kept > 0.7 && kept < 1.0, "Equator 1: a loop made shorter keeps its place in the whole turn (%.2f of before)", kept);
+        }
         /* a comb whose delay is moved does not click: no step of the wave is much larger than in the still sound */
         if (play_equator1(1, 0, 0, 0, 0, 1, 0, "<CONNECTION source=\"Press 1:0\" dest=\"Filter 1 Comb Delay:0\" weight=\"0.8\" mapping=\"0\"/>\n</MODMATRIX>\n"
                 "<PRESS0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</PRESS0>\n"
