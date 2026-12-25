@@ -4718,6 +4718,9 @@ PresetProcessor::modulationFrames (
             const std::size_t lane)
         {
             float offset = 0.0F;
+            // tropic: key tracking's kinds, as in SourceProcessor (fixes.py, "Equator 1's key tracking on a modulator")
+            float keyAlone = 0.0F, keyScale = 1.0F, keyLeast = -1.0e30F, keyMost = 1.0e30F;
+            bool keyShaping = false, others = false;
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
             {
@@ -4727,12 +4730,30 @@ PresetProcessor::modulationFrames (
                 bool bipolar = false;
                 const auto value = modulationSourceValue (
                     route, &voice, frame, performance, bipolar);
-                offset += bipolar
+                const auto part = bipolar
                     ? evaluateBipolarModulationRoute (
                         route.curve, route.weight, value)
                     : evaluateModulationRoute (
                         route.curve, route.weight, value);
+                if (oneOutput && route.source == RuntimeModulationSource::Keytracking && route.weight != 0.0F
+                    && keytracking[route.sourceTarget].mode != KeytrackingMode::Add)
+                {
+                    const auto mode = keytracking[route.sourceTarget].mode;
+                    keyShaping = true;
+                    keyAlone += part;
+                    if (mode == KeytrackingMode::Scale)
+                        keyScale *= part;
+                    else if (mode == KeytrackingMode::LimitMax)
+                        keyMost = std::min (keyMost, part);
+                    else
+                        keyLeast = std::max (keyLeast, part);
+                    continue;
+                }
+                others = others || route.weight != 0.0F;
+                offset += part;
             }
+            if (keyShaping)
+                return others ? std::min (std::max (offset, keyLeast), std::max (keyMost, keyLeast)) * keyScale : keyAlone;
             return offset;
         };
 

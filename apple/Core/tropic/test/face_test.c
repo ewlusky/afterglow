@@ -160,15 +160,15 @@ static int find_wave(void *context, const char *id, tropic_table *out)
 }
 
 /* a made-up Equator 1 preset (another way of writing than Equator2's): oscillator 1 drives oscillator 2 when asked to, and
-   is itself heard only where `heard` is 1; its envelope moves its own fine tuning by `fine`. Plays key 57 for half a second into l and r (24000 frames) */
-static int play_equator1(int wave1, double pan1, int heard, double depth, int crusher, double level, double fine, float *l, float *r)
+   is itself heard only where `heard` is 1; its envelope moves its own fine tuning by `fine`; `more` goes in as it is. Plays key 57 for half a second into l and r (24000 frames) */
+static int play_equator1(int wave1, double pan1, int heard, double depth, int crusher, double level, double fine, const char *more, float *l, float *r)
 {
     char text[4096], why[256];
     int n = snprintf(text, sizeof text,
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EQUATOR_PRESET version=\"1.9.4\" uuid=\"ca1e0c6efb415ad4b83dc3c8d1741a9e\" tags=\"\" description=\"\">\n"
         "<MODMATRIX>\n<CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0\"/>\n"
         "<CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:1\" weight=\"1\" mapping=\"0\"/>\n"
-        "<CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Fine:0\" weight=\"%g\" mapping=\"0\"/>\n</MODMATRIX>\n"
+        "<CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Fine:0\" weight=\"%g\" mapping=\"0\"/>\n%s"
         "<PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n<PARAM id=\"OSC 1Waveform\" value=\"%d\"/>\n<PARAM id=\"OSC 1Level\" value=\"1\"/>\n"
         "<PARAM id=\"OSC 1Pan\" value=\"%g\"/>\n<PARAM id=\"OSC 1PulseWidth\" value=\"0.5\"/>\n"
         "<PARAM id=\"OSC 1Filter 1\" value=\"%d\"/>\n<PARAM id=\"OSC 1Filter 2\" value=\"0\"/>\n"
@@ -178,7 +178,7 @@ static int play_equator1(int wave1, double pan1, int heard, double depth, int cr
         "<PARAM id=\"Input 1 to FX\" value=\"1\"/>\n<PARAM id=\"Output gain to FX\" value=\"1\"/>\n"
         "<PARAM id=\"BitcrusherEnabled\" value=\"%d\"/>\n<PARAM id=\"Bitcrusher Blend\" value=\"0\"/>\n<PARAM id=\"Bitcrusher Level\" value=\"%g\"/>\n"
         "<PARAM id=\"Amp EnvelopeSustain\" value=\"1\"/>\n<PARAM id=\"Amp EnvelopeLevel\" value=\"1\"/>\n<PARAM id=\"Preset Level\" value=\"0.5\"/>\n"
-        "</EQUATOR_PRESET>\n", fine, wave1, pan1, heard, depth > 0, depth, crusher, level);
+        "</EQUATOR_PRESET>\n", fine, more, wave1, pan1, heard, depth > 0, depth, crusher, level);
     tropic_assets host = {NULL, find_wave, NULL};
     tropic *t = tropic_open(text, (size_t) n, 48000, &host, why, sizeof why);
     CHECK(t != NULL, "a made-up Equator 1 preset opens (%s)", t ? "" : why);
@@ -546,30 +546,48 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
-    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level" and "fine tuning"): an oscillator drives the FM the
+    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning" and "key tracking on a modulator"): an oscillator drives the FM the
        same wherever it is panned; the pulse begins with its low part, so beside a sine it takes away; the bitcrusher's
-       Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents */
+       Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents; a key curve
+       of the "highest" kind holds back what else moves an envelope's decay */
     {
         static float a[24000], b[24000], c[24000], other[24000];
-        if (play_equator1(1, -1, 0, 0.05, 0, 1, 0, a, other) && play_equator1(1, 0, 0, 0.05, 0, 1, 0, b, other)
-            && play_equator1(1, 0, 0, 0, 0, 1, 0, c, other)) {
+        static const char plain[] = "</MODMATRIX>\n";
+        if (play_equator1(1, -1, 0, 0.05, 0, 1, 0, plain, a, other) && play_equator1(1, 0, 0, 0.05, 0, 1, 0, plain, b, other)
+            && play_equator1(1, 0, 0, 0, 0, 1, 0, plain, c, other)) {
             double panned = 0, driven = 0;
             for (int i = 0; i < 24000; ++i) { panned = fmax(panned, fabs(a[i] - b[i])); driven = fmax(driven, fabs(a[i] - c[i])); }
             CHECK(driven > 0.01 && panned < 1e-5, "Equator 1: FM is as deep from the middle as from one side (apart %.2g, FM itself %.2g)", panned, driven);
         }
-        if (play_equator1(0, 0, 1, 0, 0, 1, 0, a, other)) {
+        if (play_equator1(0, 0, 1, 0, 0, 1, 0, plain, a, other)) {
             double together = 0, alone = 0;
             for (int i = 4800; i < 24000; ++i) { together += (double) (a[i] - c[i]) * c[i]; alone += (double) c[i] * c[i]; }
             CHECK(alone > 0 && together / alone < -0.5, "Equator 1: the pulse begins low, against a sine (%.2f of it)", together / alone);
         }
-        if (play_equator1(1, 0, 0, 0, 1, 1, 0, a, other) && play_equator1(1, 0, 0, 0, 1, 0.5, 0, b, other)) {
+        if (play_equator1(1, 0, 0, 0, 1, 1, 0, plain, a, other) && play_equator1(1, 0, 0, 0, 1, 0.5, 0, plain, b, other)) {
             double down = 20 * log10(rms(b + 4800, 19200) / rms(a + 4800, 19200));
             CHECK(down < -6, "Equator 1: the bitcrusher's Level turns the unmixed sound down too (%.1f dB at half)", down);
         }
-        if (play_equator1(1, 0, 1, 0, 0, 1, 0.25, a, other)) {
+        if (play_equator1(1, 0, 1, 0, 0, 1, 0.25, plain, a, other)) {
             for (int i = 0; i < 24000; ++i) a[i] -= c[i];   /* (oscillator 2 taken away) */
             double cents = 1200 * log2(pitch(a + 4800, 19200, 48000) / 220.0);
             CHECK(fabs(cents - 24.75) < 1.5, "Equator 1: a route of 0.25 to the fine tuning is 25 cents (%.1f)", cents);
+        }
+        for (int kind = 0; kind <= 2; kind += 2) {   /* 0 adds, 2 is the highest the rest may reach: here 0, so Strike lengthens nothing */
+            char more[1024];
+            snprintf(more, sizeof more,
+                "<CONNECTION source=\"Envelope 2:0\" dest=\"Oscillator Fine:0\" weight=\"1\" mapping=\"0\"/>\n"
+                "<CONNECTION source=\"Strike 1:0\" dest=\"Envelope 2:1\" weight=\"0.6\" mapping=\"0\"/>\n"
+                "<CONNECTION source=\"Keytracking 1:0\" dest=\"Envelope 2:1\" weight=\"0.5\" mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<KEYTRACKING mode=\"%d\">\n<NODE pitch=\"0\" amount=\"0\"/>\n<NODE pitch=\"1\" amount=\"0\"/>\n</KEYTRACKING>\n"
+                "<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n"
+                "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.1\"/>\n"
+                "<PARAM id=\"Envelope 2Sustain\" value=\"0\"/>\n<PARAM id=\"Envelope 2Level\" value=\"1\"/>\n", kind);
+            if (!play_equator1(1, 0, 1, 0, 0, 1, 0, more, a, other)) continue;
+            for (int i = 0; i < 24000; ++i) a[i] -= c[i];
+            double cents = 1200 * log2(pitch(a + 9600, 14400, 48000) / 220.0);
+            CHECK(kind ? fabs(cents) < 2 : cents > 30, "Equator 1: a key curve that %s an envelope's decay (%.1f cents still up)",
+                  kind ? "limits holds Strike back from" : "adds leaves Strike to", cents);
         }
     }
 

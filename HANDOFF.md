@@ -218,7 +218,7 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
    3,988 play; samples of the other six are missing.
    Effects, chains, touch curves and modulators of a library go into any Equator2 sound (Add-ons, beside Mine, in both
    apps); Equator 1 sounds take none. Not tried on a device yet.
-   Equator (1) presets, against 72 of the original's recordings: 44 close on every count, the tone 0.2 dB off in the median (it was 4 and 5.1 dB with
+   Equator (1) presets, against 72 of the original's recordings: 46 close on every count, the tone 0.2 dB off in the median (it was 4 and 5.1 dB with
    the player's own voices). Still off: how far Slide opens a sound, very short decays, the bitcrusher's Reduce near the top, combs fed back all the way.
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
 7. **A listening check.** All closeness so far is measured; nobody has compared by ear.
