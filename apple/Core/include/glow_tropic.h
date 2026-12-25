@@ -32,6 +32,13 @@ glow_sound *GLOW_NULLABLE glow_tropic_prepare(const glow_zip *z, const glow_psou
                                               const glow_scan *GLOW_NONNULL const *GLOW_NONNULL shelf, int n, float rate, double budget,
                                               glow_store *GLOW_NULLABLE store,
                                               glow_tropic_made *GLOW_NULLABLE made, char *GLOW_NULLABLE why, size_t why_size);
+/* The same with modules of a library put into it, one after another (glow_scan_module; tropic.h, tropic_with_module, says
+   what each does). One that does not go in is a reason not to make the sound, and why begins with its name. */
+glow_sound *GLOW_NULLABLE glow_tropic_prepare_with(const glow_zip *z, const glow_psound *s,
+                                                   const glow_scan *GLOW_NONNULL const *GLOW_NONNULL shelf, int n,
+                                                   const glow_module *GLOW_NONNULL const *GLOW_NULLABLE mods, int nmods, float rate, double budget,
+                                                   glow_store *GLOW_NULLABLE store,
+                                                   glow_tropic_made *GLOW_NULLABLE made, char *GLOW_NULLABLE why, size_t why_size);
 
 #if defined(__clang__)
 #pragma clang assume_nonnull end

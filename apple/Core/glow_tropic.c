@@ -209,6 +209,10 @@ static void macro_name(char out[12], const char *p, size_t n, int k)
 }
 glow_sound *glow_tropic_prepare(const glow_zip *z, const glow_psound *s, const glow_scan *const *shelf, int n, float rate, double budget,
                                 glow_store *store, glow_tropic_made *made, char *why, size_t why_size)
+{ return glow_tropic_prepare_with(z, s, shelf, n, 0, 0, rate, budget, store, made, why, why_size); }
+glow_sound *glow_tropic_prepare_with(const glow_zip *z, const glow_psound *s, const glow_scan *const *shelf, int n,
+                                     const glow_module *const *mods, int nmods, float rate, double budget,
+                                     glow_store *store, glow_tropic_made *made, char *why, size_t why_size)
 {
   size_t len = 0; void *own = 0; const char *w = 0; char said[256] = "";
   finder f;
@@ -217,6 +221,13 @@ glow_sound *glow_tropic_prepare(const glow_zip *z, const glow_psound *s, const g
   if (why && why_size) why[0] = 0;
   const uint8_t *text = s->preset < 0 ? 0 : glow_zip_bytes(z, s->preset, &len, &own, &w);
   if (!text) { if (why) snprintf(why, why_size, "%s", w ? w : "it is no sound for the Equator2 engine"); return 0; }
+  for (int m = 0; m < nmods; m++) {
+    size_t more = 0;
+    char *with = tropic_with_module((const char *)text, len, mods[m]->text, mods[m]->n, &more, said, sizeof said);
+    free(own);
+    if (!with) { if (why) snprintf(why, why_size, "%s: %s", mods[m]->name, said); return 0; }
+    own = with; text = (const uint8_t *)with; len = more;   /* (tropic_with_module's texts are malloc's, as the zip's are) */
+  }
   hosted *host = (hosted *)calloc(1, sizeof *host);
   if (!host) { free(own); if (why) snprintf(why, why_size, "no memory"); return 0; }
   f.shelf = shelf; f.n = n; f.budget = budget; f.store = store; f.h = host;

@@ -146,6 +146,18 @@ glow_sound *GLOW_NULLABLE glow_pack_prepare(const glow_zip *z, const glow_psound
                                             glow_decoder GLOW_NULLABLE decode, void *GLOW_NULLABLE ctx,
                                             glow_made *GLOW_NULLABLE made, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
 
+/* ---- effects, chains, touch curves and modulators of a library ----------------------------------------------------- */
+/* What a zip lists in glowmodules.txt (tools/openpacks/modules.py): each goes into an Equator2 sound (glow_tropic.h). */
+enum { GLOW_MOD_EFFECT = 0, GLOW_MOD_CHAIN = 1, GLOW_MOD_CURVE = 2, GLOW_MOD_MODULATOR = 3 };
+typedef struct glow_module {
+  const char *id, *name;               /* its own in the zip, and as it is called */
+  const char *group;                   /* "Chorus", "Big Reverb" ...: what an effect is; "Effect chains", "Touch curves", "Modulators" */
+  int32_t kind;                        /* GLOW_MOD_* */
+  const char *text; uint32_t n;        /* its lines, for tropic_with_module */
+} glow_module;
+int glow_scan_modules(const glow_scan *s);
+const glow_module *GLOW_NULLABLE glow_scan_module(const glow_scan *s, int i);
+
 /* ---- a sample set, whole, for an engine that plays one in its own way --------------------------------------------- */
 /* An Equator2 preset is more than its samples: its own engine asks for a set by the id the preset names it by, and
    plays every sample at its own rate and in full, taking turns where the set has several for one key. Nothing is cut,

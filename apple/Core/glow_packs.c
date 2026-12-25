@@ -217,6 +217,7 @@ typedef struct { idrow *v; int n, cap; } idlist;
 struct glow_scan {
   arena keep, pack, one;                /* what is handed out; a pack's texts while it is read; one sound's */
   idlist needs; const char **need; int nneed, cneed;   /* and what its presets need of another zip's (glowneeds.txt): its name */
+  glow_module *mods; int nmods, cmods;  /* its effects, curves and modulators (glowmodules.txt) */
   idlist sets, tables;                  /* what the zip lists by ids: its sample sets' .sfz (glowsets.txt), its wavetables (glowtables.txt) */
   jmp_buf out;
   const glow_zip *z;
@@ -849,6 +850,47 @@ static void list_needs(glow_scan *sc)               /* glowneeds.txt: ids that a
     *w = dup_s(&sc->keep, sub(l, 33, l.n));
   }
 }
+static str field(str l, int k)                      /* a line's k-th part, parted by tabs; nothing past the last */
+{
+  size_t at = 0;
+  while (k-- > 0) { size_t e = find(l, LIT("\t"), at); if (e == NPOS) return sub(l, l.n, l.n); at = e + 1; }
+  size_t e = find(l, LIT("\t"), at);
+  return sub(l, at, e == NPOS ? l.n : e);
+}
+static void list_modules(glow_scan *sc)             /* glowmodules.txt: "module", id, kind, name, and its lines up to the next */
+{
+  static const char *const KIND[4] = { "effect", "chain", "curve", "modulator" };
+  static const char *const EFFECT[17] = { "None", "Bitcrusher", "Simple Distortion", "EQ", "Chorus", "Simple Delay", "Model Delay", "Grain Delay", "Room Reverb", "Big Reverb", "Filter",
+    "Compressor", "Model Distortion", "Flanger", "Phaser", "Noise Gate", "Utility Gain" };
+  int f = glow_zip_find(sc->z, "glowmodules.txt");
+  if (f < 0) return;
+  str t = text_of(sc, &sc->keep, f);
+  glow_module *m = 0;
+  for (size_t at = 0; at < t.n;) {
+    size_t e = find(t, LIT("\n"), at);
+    if (e == NPOS) e = t.n;
+    str l = sub(t, at, e);
+    if (l.n && l.p[l.n - 1] == '\r') l.n--;
+    if (eqi(field(l, 0), LIT("module"))) {
+      int k = 0;
+      m = 0;
+      while (k < 4 && !eqi(field(l, 2), cstr(KIND[k]))) k++;
+      if (k < 4 && field(l, 1).n && field(l, 3).n) {
+        m = PUSH(&sc->keep, sc->mods, sc->nmods, sc->cmods);
+        m->id = dup_s(&sc->keep, field(l, 1)); m->name = dup_s(&sc->keep, field(l, 3)); m->kind = k;
+        m->group = k == GLOW_MOD_CHAIN ? "Effect chains" : k == GLOW_MOD_CURVE ? "Touch curves" : k == GLOW_MOD_MODULATOR ? "Modulators" : EFFECT[0];
+        m->text = t.p + at; m->n = 0;
+      }
+    } else if (m && m->kind == GLOW_MOD_EFFECT && m->group == EFFECT[0] && eqi(field(l, 0), LIT("slot"))) {
+      const char *s = dup_s(&sc->keep, field(l, 2)); int k = atoi(s);
+      if (k > 0 && k < 17) m->group = EFFECT[k];
+    }
+    at = e + 1;
+    if (m) m->n = (uint32_t)((at < t.n ? at : t.n) - (size_t)(m->text - t.p));
+  }
+}
+int glow_scan_modules(const glow_scan *s) { return s->nmods; }
+const glow_module *glow_scan_module(const glow_scan *s, int i) { return i >= 0 && i < s->nmods ? &s->mods[i] : 0; }
 static int by_id(const idlist *l, const char *id, size_t n)   /* the entry of an id written with or without its dashes, or -1 */
 {
   char h[32]; size_t k = 0;
@@ -1247,6 +1289,7 @@ glow_scan *glow_scan_zip(const glow_zip *z, const char *zip_name, const char **w
   int total = glow_zip_count(z), nloose = 0, nman = 0;
   list_by_id(sc, "glowsets.txt", &sc->sets); list_by_id(sc, "glowtables.txt", &sc->tables);
   list_needs(sc);
+  list_modules(sc);
   for (int i = 0; i < total; i++) if (endsi(name_of(sc, i), LIT(".manifest"))) { nman++; noise_pack(sc, i); }
   for (int i = 0; i < total; i++) if (eqi(base_of(name_of(sc, i)), LIT("renders.json"))) rendered_kits(sc, i, cstr(zip_name));
   int *loose = (int *)get(&sc->pack, (size_t)(total ? total : 1) * sizeof *loose);
