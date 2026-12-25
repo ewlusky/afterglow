@@ -4343,8 +4343,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     {
         if (event.value < 0 || event.value > 127)
             return annotated;
-        const auto press = oneOutput ? static_cast<float> (detail::expandMpeSlide (event.value)) / 16383.0F
-            : static_cast<float> (event.value) / 127.0F;   // tropic: 64 is the middle (fixes.py, "Equator 1's half way")
+        const auto press = detail::mpePlace (event.value);   // tropic: 64 is the middle (fixes.py, "touches read 64 as the middle")
         if (event.performanceSerial == 0)
             channelPress[static_cast<std::size_t> (event.channel - 1)] = press;
         for (auto& voice : noteModulation)
@@ -4461,8 +4460,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     selected->stream = event.stream;
     selected->serial = event.performanceSerial != 0 ? event.performanceSerial : ++nextModulationSerial;
     nextModulationSerial = std::max (nextModulationSerial, selected->serial);
-    selected->strike = oneOutput ? static_cast<float> (detail::expandMpeSlide (event.velocity)) / 16383.0F
-        : static_cast<float> (event.velocity) / 127.0F;   // tropic: as above
+    selected->strike = detail::mpePlace (event.velocity);   // tropic: 64 is the middle, as above
     selected->glide =
         channelGlide[static_cast<std::size_t> (event.channel - 1)];
     selected->slideOrigin =

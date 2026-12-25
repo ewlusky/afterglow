@@ -11,11 +11,18 @@ inline int expandMpeSlide (const int value) noexcept
         : 8192 + (value - 64) * 8191 / 63;
 }
 
+// tropic: every touch, and how hard a note is struck, is read in 14 bits: 64 is exactly the middle, 127 the top
+// (fixes.py, "touches read 64 as the middle")
+inline float mpePlace (const int value) noexcept
+{
+    return static_cast<float> (expandMpeSlide (value)) / 16383.0F;
+}
+
 inline float mpeSlidePosition (
     const bool relative, const int origin, const int value) noexcept
 {
     if (! relative)
-        return static_cast<float> (value) / 127.0F;
+        return mpePlace (value);
 
     const auto start = expandMpeSlide (origin);
     const auto position = expandMpeSlide (value);

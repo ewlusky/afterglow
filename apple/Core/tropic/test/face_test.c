@@ -748,6 +748,57 @@ int main(int argc, char **argv)
         }
     }
 
+    /* the delay's crossover sends the average of the two sides back to both, in each of its three models: of an echo that
+       came from the left alone, Crossover 0.5 brings back three quarters left and one quarter right. And the tape driven all
+       the way gives way at 1.33, not at 0.5 */
+    for (int way = 0; way < 4; ++way) {
+        char more[1024];
+        snprintf(more, sizeof more, "<PARAM id=\"Effect 1 Type\" value=\"6.0\"/><PARAM id=\"Effect 1 Model Delay Model\" value=\"%d.0\"/>"
+                 "<PARAM id=\"Effect 1 Model Delay Feedback\" value=\"%s\"/><PARAM id=\"Effect 1 Model Delay Dry / Wet\" value=\"1.0\"/>"
+                 "<PARAM id=\"Effect 1 Model Delay Crossover\" value=\"0.5\"/><PARAM id=\"Effect 1 Model Delay Slew\" value=\"0.0\"/>"
+                 "<PARAM id=\"Effect 1 Model Delay Drive\" value=\"%s\"/>"
+                 "<PARAM id=\"Effect 1 Delay Left Length\" value=\"0.25\"/><PARAM id=\"Effect 1 Delay Right Length\" value=\"0.25\"/>"
+                 "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"0.0\"/>", way < 3 ? way : 2, way < 3 ? "0.5" : "0.0", way < 3 ? "0.0" : "1.0");
+        float *l = NULL, *r = NULL;
+        t = open_changed_twice(laws, "fx moved/press on the chorus mix.equatorpreset", "<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>", more,
+                               "<PARAM id=\"Source 1 Pan\" value=\"0.0\"/>", way < 3 ? "<PARAM id=\"Source 1 Pan\" value=\"-1.0\"/>" : "<PARAM id=\"Source 1 Pan\" value=\"0.0\"/>",
+                               48000, NULL, why);
+        CHECK(t != NULL, "a made-up delay opens (%s)", t ? "" : why);
+        if (!t) break;
+        tropic_bend(t, 0, 2, 8192);
+        tropic_note_on(t, 96000, 2, 60, 127);
+        tropic_note_off(t, 105600, 2, 60, 64);
+        n = play(t, 48000, 4.0, 256, &l, &r);
+        tropic_close(t);
+        if (way < 3) {
+            const double left = rms(l + 144000, 14400), right = rms(r + 144000, 14400);
+            CHECK(right > 1e-4 && fabs(20 * log10(left / right) - 9.54) < 0.6, "model %d brings an echo back a quarter across (left over right %.3f)", way, left / right);
+        } else {
+            float top = 0;
+            for (int i = 120000; i < 134400; ++i) if (fabsf(l[i]) > top) top = fabsf(l[i]);
+            CHECK(top > 0.8f, "a tape driven all the way gives way late (top %.3f)", top);
+        }
+        free(l); free(r);
+    }
+
+    /* a touch and a strike of 64 are exactly half way: wired to Fine eight times over they raise the note by 396 cents, half
+       of what 127 does (they were read as 64 of 127, 3 cents more) */
+    for (int way = 0; way < 2; ++way) {
+        float *l = NULL, *r = NULL;
+        t = open_changed(laws, "fx moved/press on the chorus mix.equatorpreset", "<CONNECTION source=\"Press 1:0\" dest=\"Effect 1:16\" weight=\"1.0\">",
+                         way ? "<CONNECTION source=\"Strike 2:0\" dest=\"Source 1:2\" weight=\"8.0\">" : "<CONNECTION source=\"Press 1:0\" dest=\"Source 1:2\" weight=\"8.0\">", 48000, NULL, why);
+        CHECK(t != NULL, "a made-up %s on the pitch opens (%s)", way ? "strike" : "press", t ? "" : why);
+        if (!t) break;
+        tropic_bend(t, 0, 2, 8192);
+        tropic_note_on(t, 0, 2, 60, way ? 64 : 100);
+        tropic_press(t, 0, 2, way ? 0 : 64);
+        n = play(t, 48000, 2.0, 256, &l, &r);
+        tropic_close(t);
+        const double cents = 1200 * log2(pitch(l + 48000, 36000, 48000) / 261.6255653);
+        CHECK(fabs(cents - 396.0) < 0.6, "a %s of 64 is half way (%.2f cents)", way ? "strike" : "press", cents);
+        free(l); free(r);
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */
