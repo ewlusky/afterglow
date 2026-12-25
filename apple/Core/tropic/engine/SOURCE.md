@@ -70,6 +70,8 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - the tape delay's echo keeps its treble (EffectRack.cpp): The tape brightens the echo that comes round again as it does what comes in; an echo lost 6 dB more above 500 Hz each time.
 - the delay's crossover is the same in all its models (EffectRack.cpp): Full Crossover sends the average of the two sides back to both; models 1 and 2 swapped the sides.
 - how soon the tape saturates (EffectRack.cpp): The tape gives way as tanh(0.75 x) / 0.75 does, not at 2; a driven echo came out 6 dB too soft.
+- a wire's curve on a source that goes both ways (Modulation.cpp): On a slide, an LFO or a multi-mod that goes below nothing a wire's curve runs outward from the middle, and upside down below it; it was stretched from the bottom to the top, and a bent one moved its control with the slide at rest.
+- what is wired to the shaper's level (SourceProcessor.cpp): 0.446 of a wire's weight reaches the level of the shaper in a source's own filter, and all of it in the shared filters.
 - touches read 64 as the middle (MpeSlide.h, SourceProcessor.cpp, RuntimePreset.cpp): Strike, press and slide are read in 14 bits, 64 exactly half way, in both Equators; they were divided by 127, half a step too high in the middle, and a sample whose start is wired to the strike began milliseconds too late.
 - the amp envelope is only what is wired (SourceProcessor.cpp): With no wire to an output it only says how long the voice lives, in Equator 2 as in Equator 1; ours turned the output down by it all the same.
 - the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.

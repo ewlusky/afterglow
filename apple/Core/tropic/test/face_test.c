@@ -799,6 +799,65 @@ int main(int argc, char **argv)
         free(l); free(r);
     }
 
+    /* a wire's curve runs outward from a slide at rest, and upside down below it: one that is at 0.75 a quarter of the way
+       moves the pitch by nothing at 64, up 74 cents at 80 and down as far at 48 (it was up 66 at rest) */
+    for (int way = 0; way < 3; ++way) {
+        static const double want[3] = {0.0, 74.4, -74.25};
+        float *l = NULL, *r = NULL;
+        t = open_changed(laws, "fx moved/press on the chorus mix.equatorpreset", "<CONNECTION source=\"Press 1:0\" dest=\"Effect 1:16\" weight=\"1.0\">",
+                         "<CONNECTION source=\"Slide 1:0\" dest=\"Source 1:2\" weight=\"1.0\"><CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>"
+                         "<NODE x=\"0.25\" y=\"0.75\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>\n"
+                         "<CONNECTION source=\"Press 1:0\" dest=\"Effect 1:16\" weight=\"0.0\">", 48000, NULL, why);
+        CHECK(t != NULL, "a made-up bent slide opens (%s)", t ? "" : why);
+        if (!t) break;
+        tropic_bend(t, 0, 2, 8192);
+        tropic_cc(t, 0, 2, 74, 64);
+        tropic_note_on(t, 0, 2, 60, 100);
+        tropic_cc(t, 4800, 2, 74, way == 0 ? 64 : way == 1 ? 80 : 48);
+        n = play(t, 48000, 2.0, 256, &l, &r);
+        tropic_close(t);
+        const double cents = 1200 * log2(pitch(l + 48000, 36000, 48000) / 261.6255653);
+        CHECK(fabs(cents - want[way]) < 0.6, "a bent wire on the slide runs outward from rest (%.2f cents, %.2f wanted)", cents, want[way]);
+        free(l); free(r);
+    }
+
+    /* 0.446 of what is wired to the level of a source's own shaper reaches it */
+    {
+        double loud[2] = {0, 0};
+        for (int s = 0; s < 2; ++s) {
+            float *l = NULL, *r = NULL;
+            char knobs[512];
+            snprintf(knobs, sizeof knobs, "<PARAM id=\"Source 1 Filter Enabled\" value=\"1.0\"/><PARAM id=\"Source 1 Filter Type\" value=\"14.0\"/>"
+                     "<PARAM id=\"Source 1 Filter Cutoff\" value=\"0.6\"/><PARAM id=\"Source 1 Filter Resonance\" value=\"0.0\"/>"
+                     "<PARAM id=\"Source 1 Filter Drive\" value=\"0.0\"/><PARAM id=\"Source 1 Filter Waveshaper Bias\" value=\"0.0\"/>"
+                     "<PARAM id=\"Source 1 Filter Waveshaper Level\" value=\"%s\"/>", s ? "0.446" : "0.0");
+            t = open_changed_twice(laws, "fx moved/press on the chorus mix.equatorpreset",
+                                   "<PARAM id=\"Source 1 Filter Enabled\" value=\"0.0\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Type\" value=\"0.0\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Cutoff\" value=\"0.5973366498947144\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Resonance\" value=\"0.1000000014901161\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Drive\" value=\"0.0\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Comb Delay\" value=\"0.5\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Comb Mix\" value=\"0.0\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Comb Feedback\" value=\"0.0\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Waveshaper Bias\" value=\"0.0\"/>\r\n"
+                                   "  <PARAM id=\"Source 1 Filter Waveshaper Level\" value=\"1.0\"/>", knobs,
+                                   "<CONNECTION source=\"Press 1:0\" dest=\"Effect 1:16\" weight=\"1.0\">",
+                                   s ? "<CONNECTION source=\"Press 1:0\" dest=\"Effect 1:16\" weight=\"0.0\">"
+                                     : "<CONNECTION source=\"Press 1:0\" dest=\"Source 1 Filter:7\" weight=\"1.0\">", 48000, NULL, why);
+            CHECK(t != NULL, "a made-up shaper opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 0, 2, 60, 100);
+            tropic_press(t, 0, 2, 127);
+            n = play(t, 48000, 2.0, 256, &l, &r);
+            tropic_close(t);
+            loud[s] = rms(l + 48000, 36000);
+            free(l); free(r);
+        }
+        CHECK(loud[1] > 1e-4 && fabs(20 * log10(loud[0] / loud[1])) < 0.1, "0.446 of a wire reaches a shaper's level (%.5f, %.5f by the knob)", loud[0], loud[1]);
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */

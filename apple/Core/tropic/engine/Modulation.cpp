@@ -611,8 +611,9 @@ float evaluateBipolarModulationRoute (
     const ModulationCurve& curve, const float weight, const float value) noexcept
 {
     const auto input = detail::isFinite (value) ? std::clamp (value, -1.0F, 1.0F) : 0.0F;
-    const auto output = 2.0F * evaluateModulationCurve (
-        curve, 0.5F + 0.5F * input) - 1.0F;
+    // tropic: a wire's curve runs outward from rest, below it upside down (fixes.py, "a wire's curve on a source that goes
+    // both ways"); Solstice stretched it from the bottom to the top
+    const auto output = input < 0.0F ? -evaluateModulationCurve (curve, -input) : evaluateModulationCurve (curve, input);
     const auto result = weight * output;
     return detail::isFinite (result) ? result : 0.0F;
 }

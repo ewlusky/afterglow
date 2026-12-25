@@ -3774,8 +3774,10 @@ private:
             filter.modulateCombFeedback (voice.sourceFilterCombFeedback);
             filter.modulateWaveshaperBias (
                 voice.sourceFilterWaveshaperBias);
+            // tropic: 0.446 of what is wired to it reaches the shaper's level in a source's own filter, all of it in the
+            // shared ones (fixes.py, "what is wired to the shaper's level")
             filter.modulateWaveshaperLevel (
-                voice.sourceFilterWaveshaperLevel);
+                0.446F * voice.sourceFilterWaveshaperLevel);
             filter.modulateToneHighpass (voice.sourceFilterToneHpf);
             filter.modulateToneLowpass (voice.sourceFilterToneLpf);
             // tropic: Studio's source filter comes before the source's pan (3 dB down in the middle), which is taken
