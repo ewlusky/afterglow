@@ -726,6 +726,28 @@ int main(int argc, char **argv)
         for (int s = 0; s < 2; ++s) { free(far[s][0]); free(far[s][1]); }
     }
 
+    /* the tape delay brightens what comes round again as it does what comes in: at Feedback 0.5 each echo of a high note is
+       half as loud as the one before (it was a quarter) */
+    {
+        float *l = NULL, *r = NULL;
+        t = open_changed(laws, "fx moved/press on the chorus mix.equatorpreset", "<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>",
+                         "<PARAM id=\"Effect 1 Type\" value=\"6.0\"/><PARAM id=\"Effect 1 Model Delay Model\" value=\"2.0\"/>"
+                         "<PARAM id=\"Effect 1 Model Delay Feedback\" value=\"0.5\"/><PARAM id=\"Effect 1 Model Delay Dry / Wet\" value=\"1.0\"/><PARAM id=\"Effect 1 Model Delay Slew\" value=\"0.0\"/>"
+                         "<PARAM id=\"Effect 1 Delay Left Length\" value=\"0.25\"/><PARAM id=\"Effect 1 Delay Right Length\" value=\"0.25\"/>"
+                         "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"0.0\"/>", 48000, NULL, why);
+        CHECK(t != NULL, "a made-up tape delay opens (%s)", t ? "" : why);
+        if (t) {
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 96000, 2, 96, 100);   /* once its time has settled */
+            tropic_note_off(t, 105600, 2, 96, 64);
+            n = play(t, 48000, 5.0, 256, &l, &r);
+            tropic_close(t);
+            const double second = pitch_level(l + 96000 + 48000, 14400, 2093.0045), third = pitch_level(l + 96000 + 72000, 14400, 2093.0045);
+            CHECK(second > 1e-4 && fabs(20 * log10(third / second) + 6.02) < 0.5, "a tape echo loses 6 dB each time round (%.6f, then %.6f)", second, third);
+            free(l); free(r);
+        }
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */

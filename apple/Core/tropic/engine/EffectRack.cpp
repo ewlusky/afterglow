@@ -2152,9 +2152,6 @@ struct DelayState
             const auto leftTap = delayed[0];
             if (modelType == 0)
                 blockSharedDc (next, modelInputDcState);
-            if (modelType == 2)
-                for (std::size_t ch = 0; ch < 2; ++ch)
-                    next[ch] = emphasis.process (next[ch], emphasisHistory[ch]);
             blockSharedDc (delayed, modelOutputDcState);
             const auto mono = 0.5 * (next[0] + next[1]);
             for (std::size_t ch = 0; ch < 2; ++ch)
@@ -2171,6 +2168,11 @@ struct DelayState
                 clockInput (next);
                 blockSharedDc (next, modelInputDcState);
             }
+            // tropic: the tape brightens all that is written to it, the echo that comes round again too. Only what came in was,
+            // so an echo lost 6 dB more above 500 Hz each time (fixes.py, "the tape delay's echo keeps its treble")
+            if (modelType == 2)
+                for (std::size_t ch = 0; ch < 2; ++ch)
+                    next[ch] = emphasis.process (next[ch], emphasisHistory[ch]);
             for (std::size_t ch = 0; ch < 2; ++ch)
                 next[ch] = modelType == 2 ? std::tanh (next[ch] * driveGain * 2.0) / 2.0
                                           : std::tanh (0.8 * next[ch]) / 0.8;
