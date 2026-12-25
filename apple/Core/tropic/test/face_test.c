@@ -385,6 +385,30 @@ int main(int argc, char **argv)
         }
     }
 
+    /* the bitcrusher's Level turns the whole sound down, the uncrushed part too (fixes.py, "the bitcrusher's level"): Studio
+       Player at mix 0 and Level 0.2 is 19.4 dB under Level 1 */
+    {
+        const char *with_fx = "fx chorus/dry  wet 0.5.equatorpreset";
+        const char *type_from = "id=\"Effect 1 Type\" value=\"4.0\"/>";
+        const char *type_to[2] = {
+            "id=\"Effect 1 Type\" value=\"1.0\"/><PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"0.0\"/><PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/>",
+            "id=\"Effect 1 Type\" value=\"1.0\"/><PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"0.0\"/><PARAM id=\"Effect 1 Bitcrusher Level\" value=\"0.2\"/>"};
+        double power[2] = {0, 0};
+        for (int m = 0; m < 2; ++m) {
+            t = open_changed(laws, with_fx, type_from, type_to[m], 48000, NULL, why);
+            CHECK(t != NULL, "the made-up bitcrusher opens at Level %s (%s)", m ? "0.2" : "1", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 48, 127);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            for (long i = 12000; i < n; ++i) power[m] += (double) l[i] * l[i] + (double) r[i] * r[i];
+            free(l); free(r);
+        }
+        const double down = power[0] > 0 && power[1] > 0 ? 10 * log10(power[1] / power[0]) : 0;
+        CHECK(fabs(down + 19.4) < 0.3, "the bitcrusher's Level at 0.2 turns the uncrushed sound down 19.4 dB (%.1f dB)", down);
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */
@@ -552,7 +576,7 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
-    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift", "half way", "envelope loop" and "three ways out"; "Studio's band-pass and notch"): an oscillator drives the FM the
+    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "the bitcrusher's level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift", "half way", "envelope loop" and "three ways out"; "Studio's band-pass and notch"): an oscillator drives the FM the
        same wherever it is panned; the pulse begins with its low part, so beside a sine it takes away; the bitcrusher's
        Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents; a key curve
        of the "highest" kind holds back what else moves an envelope's decay */

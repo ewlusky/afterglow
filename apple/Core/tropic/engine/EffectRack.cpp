@@ -114,15 +114,13 @@ float reductionRate (float reduce) noexcept
 struct BitcrusherState
 {
     explicit BitcrusherState (const BitcrusherConfig& config, double sampleRate)
-        : sampleRate (sampleRate), levelIsLast (config.levelIsLast)
+        : sampleRate (sampleRate)
     {
         constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
         const auto mix = static_cast<float> (unit (config.dryWet, 1.0));
-        dryGain = mix == 1.0F ? 0.0F : panGain (halfPi * mix);
-        if (levelIsLast)   // tropic: fixes.py, "Equator 1's bitcrusher level"
-            dryGain *= mixerGain (static_cast<float> (unit (config.level, 1.0)));
-        wetGain = mix == 0.0F ? 0.0F : panGain (halfPi * (1.0F - mix))
-            * mixerGain (static_cast<float> (unit (config.level, 1.0)));
+        const auto levelAfterMix = mixerGain (static_cast<float> (unit (config.level, 1.0)));   // tropic: fixes.py, "the bitcrusher's level"
+        dryGain = mix == 1.0F ? 0.0F : panGain (halfPi * mix) * levelAfterMix;
+        wetGain = mix == 0.0F ? 0.0F : panGain (halfPi * (1.0F - mix)) * levelAfterMix;
         rate = reductionRate (static_cast<float> (unit (config.reduce, 0.0)));
         resolution = std::exp2 (16.0 - 15.9 * unit (config.crush, 0.0));
         driveTarget = std::pow (10.0, 2.65 * unit (config.drive, 0.0));
@@ -139,12 +137,9 @@ struct BitcrusherState
     {
         constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
         const auto mix = static_cast<float> (unit (values[4], 1.0));
-        dryGain = mix == 1.0F ? 0.0F : panGain (halfPi * mix);
-        if (levelIsLast)
-            dryGain *= mixerGain (static_cast<float> (unit (values[5], 1.0)));
-        wetGain = mix == 0.0F ? 0.0F : panGain (
-            halfPi * (1.0F - mix))
-            * mixerGain (static_cast<float> (unit (values[5], 1.0)));
+        const auto levelAfterMix = mixerGain (static_cast<float> (unit (values[5], 1.0)));   // tropic: as above
+        dryGain = mix == 1.0F ? 0.0F : panGain (halfPi * mix) * levelAfterMix;
+        wetGain = mix == 0.0F ? 0.0F : panGain (halfPi * (1.0F - mix)) * levelAfterMix;
         rate = reductionRate (static_cast<float> (unit (values[2], 0.0)));
         resolution = std::exp2 (16.0 - 15.9 * unit (values[1], 0.0));
         drive = driveTarget = std::pow (
@@ -196,7 +191,6 @@ struct BitcrusherState
 
     static constexpr double initialDrive = 21.1348904; // 26.5 dB at the centre of the drive range.
     double sampleRate;
-    bool levelIsLast;
     int driveTicks, remaining;
     float phase, rate, wetGain, dryGain;
     double drive, driveStep, driveTarget, resolution, coefficient;

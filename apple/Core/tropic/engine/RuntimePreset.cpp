@@ -429,7 +429,6 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Effect 1 Bitcrusher Tone", "Bitcrusher Tone");
     copy ("Effect 1 Bitcrusher Dry / Wet", "Bitcrusher Blend");
     copy ("Effect 1 Bitcrusher Level", "Bitcrusher Level");
-    parameters["Effect 1 Bitcrusher Level Last"] = "1";   // tropic: fixes.py, "Equator 1's bitcrusher level"
     enable (2, 2, "DistortionEnabled");
     copy ("Effect 2 Simple Distortion Drive", "Distortion Drive");
     copy ("Effect 2 Simple Distortion Bass", "Distortion Bass");
@@ -2014,8 +2013,7 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
                 slot.bitcrusher = {
                     unit ("Bitcrusher Drive", 0.0), unit ("Bitcrusher Crush", 0.0),
                     unit ("Bitcrusher Reduce", 0.0), unit ("Bitcrusher Tone", 1.0),
-                    unit ("Bitcrusher Dry / Wet", 1.0), unit ("Bitcrusher Level", 1.0),
-                    raw ("Bitcrusher Level Last") > 0.5};   // tropic: as above
+                    unit ("Bitcrusher Dry / Wet", 1.0), unit ("Bitcrusher Level", 1.0)};
                 break;
             case EffectType::SimpleDistortion:
                 slot.simpleDistortion = {

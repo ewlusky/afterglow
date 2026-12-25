@@ -264,7 +264,7 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's levels (SourceProcessor.cpp): What is wired to a level adds up to how much of the knob is heard, an LFO multiplies, the key scales or limits, and the envelope is one of the routes.
 - Equator 1's FM (SourceProcessor.cpp): An oscillator drives the FM by its level, wherever it is panned: one panned hard to a side was half as deep as one in the middle.
 - Equator 1's pulse starts low (SourceProcessor.cpp, SourceProcessor.h, RuntimePreset.cpp): The pulse (waveform 0) and the square (2) begin each turn with their low part; alone they sound the same, beside another oscillator they add or cancel.
-- Equator 1's bitcrusher level (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): The bitcrusher's Level comes after its Blend and turns the whole sound down, not the crushed part alone.
+- the bitcrusher's level (EffectRack.cpp): The bitcrusher's Level comes after its mix and turns the whole sound down, not the crushed part alone, in Equator 1 and 2.
 - a pluck comes down again (SourceProcessor.cpp): A pluck at key-up rises to its top and falls back the same way: one hump.
 - Equator 1's bend (SourceProcessor.cpp): A bend wired to the coarse pitch is the whole bend: it was played twice.
 - Equator 1's fine tuning (SourceProcessor.cpp): What is wired to an oscillator's fine tuning adds its share of 99 cents to the knob's; it went through the knob's own curve, and a small vibrato was nearly gone. What is wired to a pan moves it as far as its own knob does, not 1.5 times that.
