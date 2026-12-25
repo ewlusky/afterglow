@@ -958,6 +958,42 @@ int main(int argc, char **argv)
         free(z[0]); free(z[1]);
     }
 
+    /* a note's random value: a voice walks its own list of numbers (0, 0.794, 0.157), only up with its switch at 0 and both
+       ways at 1; the flip flop, whose first note is the high one, the same; and what is wired to an output or to a filter's
+       output adds to the gain itself, not to the knob's place */
+    {
+        static const struct { const char *what, *source, *change_from, *change_to; double gain[3]; } kinds[4] = {
+            {"random, only up", "Note On Randomise 1:0", "id=\"Randomise 1\" value=\"0.0\"", "id=\"Randomise 1\" value=\"0.0\"", {0.2, 0.2 + 0.4 * 0.79439, 0.2 + 0.4 * 0.15689}},
+            {"random, both ways", "Note On Randomise 1:0", "id=\"Randomise 1\" value=\"0.0\"", "id=\"Randomise 1\" value=\"1.0\"", {0, 0.2 + 0.4 * 0.58878, 0}},
+            {"flip flop, only up", "Note On Flip Flop 1:0", "id=\"Flip Flop 1\" value=\"0.0\"", "id=\"Flip Flop 1\" value=\"0.0\"", {0.6, 0.2, 0.6}},
+            {"flip flop, both ways", "Note On Flip Flop 1:0", "id=\"Flip Flop 1\" value=\"0.0\"", "id=\"Flip Flop 1\" value=\"1.0\"", {0.6, 0, 0.6}}};
+        const char *wire = "<CONNECTION source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\">";
+        const char *curve = "<CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>";
+        double whole = 0;
+        for (int k = -1; k < 5; ++k) {   /* -1: the wave as it is, 4: through a filter's output */
+            char to[1024];
+            float *l = NULL, *r = NULL;
+            if (k < 0) snprintf(to, sizeof to, "%s", wire);
+            else if (k < 4) snprintf(to, sizeof to, "<CONNECTION source=\"%s\" dest=\"Output Mixer Gain:0\" weight=\"0.4\">%s<CONNECTION source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"0.2\">", kinds[k].source, curve);
+            else snprintf(to, sizeof to, "<CONNECTION source=\"Note On Flip Flop 1:0\" dest=\"Filter 1 Mixer Gain:0\" weight=\"0.4\">%s%s", curve, wire);
+            t = open_changed_twice(laws, "wave/sine.equatorpreset", wire, to,
+                                   k < 0 ? "id=\"Voice Count\"" : k < 4 ? kinds[k].change_from : "id=\"Input 1 to FX 1 Mixer Gain\" value=\"1.0\"",
+                                   k < 0 ? "id=\"Voice Count\"" : k < 4 ? kinds[k].change_to : "id=\"Input 1 to FX 1 Mixer Gain\" value=\"0.0\"",
+                                   48000, NULL, why);
+            CHECK(t != NULL, "a sine with a wire to its output opens (%s)", t ? "" : why);
+            if (!t) continue;
+            for (int i = 0; i < 3; ++i) { tropic_note_on(t, 48000 * i, 2, 60, 100); tropic_note_off(t, 48000 * i + 19200, 2, 60, 64); }
+            play(t, 48000, 3.0, 256, &l, &r);
+            tropic_close(t);
+            if (k < 0) whole = rms(l + 4800, 9600);
+            for (int i = 0; i < 3 && k >= 0; ++i) {
+                const double want = k < 4 ? kinds[k].gain[i] : i == 1 ? 0 : 0.4, got = rms(l + 48000 * i + 4800, 9600) / (whole > 0 ? whole : 1);
+                CHECK(fabs(got - want) < 0.004, "%s, note %d: %.4f of the whole (%.4f)", k < 4 ? kinds[k].what : "a wire to a filter's output", i + 1, got, want);
+            }
+            free(l); free(r);
+        }
+    }
+
     /* zones that take turns sound one after another, note after note: the first here is a sine, the second silent */
     {
         const tropic_assets turns = {find_hardest, NULL, NULL};

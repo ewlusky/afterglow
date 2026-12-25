@@ -637,6 +637,12 @@ std::uint32_t detail::nextNoteRandomise (
     return value;
 }
 
+float detail::nextVoiceRandom (std::uint64_t& state) noexcept
+{
+    state = (state * 0x5DEECE66DULL + 11U) & 0xFFFFFFFFFFFFULL;
+    return std::min (static_cast<float> (static_cast<double> (static_cast<std::uint32_t> (state >> 16)) / 4294967296.0), 0.99999994F);
+}
+
 float detail::noteRandomiseValue (
     const std::uint32_t state) noexcept
 {

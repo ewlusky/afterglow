@@ -38,6 +38,8 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - comb: the second filter's and the sources' as the first's (FilterProcessor.h)
 - comb: the second filter's as the first's, read (RuntimePreset.cpp)
 - comb: the sources' as the first's, read (RuntimePreset.cpp)
+- random per note (RuntimePreset.cpp, RuntimePreset.h, Modulation.cpp, Modulation.h): A note's four random values are the next four numbers of its voice's own list, the same list for every voice (a 48-bit linear congruential generator that starts at 1). The switch of the random values, and the flip flop's, at 1 goes both ways and at 0 only up; Solstice had them the other way round.
+- wires to a mixer add to its gain (RuntimePreset.cpp, SourceProcessor.cpp): What is wired to a filter's, the voice's or the ring's mixer adds to the gain that the knob's law gives, not to the knob's place.
 - grains read the whole file (SourceProcessor.cpp): A grain reads its zone's file from the first frame to the last and at its own level; the start, end and volume a set marks are the sampler's alone. Its tuning counts for both.
 - grains play the hardest layer (SourceProcessor.cpp): Grains play the hardest layer of the key held, however it is struck and wherever Coarse moves it, and the first of zones that take turns; ours went by the strike, as the sampler does.
 - grains: Studio's tilt (SourceProcessor.cpp)
