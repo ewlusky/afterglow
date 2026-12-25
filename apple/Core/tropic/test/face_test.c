@@ -520,6 +520,41 @@ int main(int argc, char **argv)
         CHECK(loud[0] > 0.001 && fabs(loud[1] - loud[0]) < 1e-6, "filter type %d takes no drive (%.4f and %.4f)", type, loud[0], loud[1]);
     }
 
+    /* the amp envelope shapes the outputs only where it is wired to them: with its three wires on Macro 1 instead and the
+       way to the effects open, a note is as loud with the envelope's Level at 0.1 as at 1 */
+    {
+        const tropic_assets one = {find_made, NULL, NULL};
+        double loud[2] = {0, 0};
+        for (int full = 0; full < 2; ++full) {
+            size_t size = 0;
+            char *text = slurp(laws, "sampler/key 66.equatorpreset", &size);
+            CHECK(text != NULL, "the made-up sampler preset is there");
+            if (!text) break;
+            char *whole = malloc(size + 1);
+            memcpy(whole, text, size);
+            whole[size] = 0;
+            free(text);
+            const char *wire = "\"Amp Envelope:0\" dest=\"Output Mixer", *other = "\"Macro:0\"        dest=\"Output Mixer";
+            int moved = 0;
+            for (char *at = whole; (at = strstr(at, wire)) != NULL; ++moved) memcpy(at, other, strlen(other));
+            char *way = strstr(whole, "id=\"Output to FX 1 Mixer Gain\" value=\"0.0"), *top = strstr(whole, "id=\"Amp Envelope Level\" value=\"1.0");
+            CHECK(moved == 3 && way && top && strlen(wire) == strlen(other), "its three wires, its way to the effects and its level are there");
+            if (way) way[strlen("id=\"Output to FX 1 Mixer Gain\" value=\"")] = '1';
+            if (top && !full) memcpy(top + strlen("id=\"Amp Envelope Level\" value=\""), "0.1", 3);
+            t = tropic_open(whole, size, 48000, &one, why, sizeof why);
+            free(whole);
+            CHECK(t != NULL, "a preset with the amp envelope unwired opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 69, 100);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            loud[full] = rms(l, n);
+            free(l); free(r);
+        }
+        CHECK(loud[1] > 0.001 && fabs(loud[0] - loud[1]) < 1e-6, "an unwired amp envelope turns nothing down (%.4f and %.4f)", loud[0], loud[1]);
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */

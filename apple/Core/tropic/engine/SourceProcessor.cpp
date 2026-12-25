@@ -1307,10 +1307,8 @@ public:
                             + voice.outputValues[bus]) + voice.keyShaped (bus, routedBase),   // tropic: as above
                         0.0F, 1.0F);
                 }
-                // tropic: Equator 1's level has the envelope in it already, where a route says so; without one the amp
-                // envelope only says how long the voice lives
-                if (! config.legacyLevel && ! hasRoutes)
-                    gain *= level;
+                // tropic: the amp envelope shapes an output only where a route says so; without one it only says how long
+                // the voice lives (fixes.py, "the amp envelope is only what is wired")
                 out.outputGains[bus] = velocity * gain;
             }
             out.ringModAmount = std::clamp (
