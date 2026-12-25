@@ -267,5 +267,7 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's lift (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): Lift comes with the key-up and moves the level an envelope keeps, but not the sustain it falls from, nor a source's own level.
 - Equator 1's half way (RuntimePreset.cpp): Strike and press read 64 as exactly the middle, as slide does.
 - Equator 1's three ways out (RuntimePreset.cpp): The way to the effects runs through all of them, the way to the reverb joins just before it, and the dry way passes them all by.
+- Studio's band-pass and notch (FilterProcessor.cpp): types 2 and 3 ring as hard as Studio's, in both Equators: the damping
+  falls in a straight line (2 - 2 resonance, 4 - 3.8 resonance) and the band's own memory saturates.
 - two more Equator 1 versions (Preset.cpp): 1.2.0 and 1.11.1 are written as the versions beside them.
 - very small numbers in curves (RuntimePreset.cpp, Preset.cpp): A curve's numbers may be written with an exponent (5.96e-8), as the settings' may.

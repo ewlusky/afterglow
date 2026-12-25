@@ -549,7 +549,7 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
-    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift", "half way", "envelope loop" and "three ways out"): an oscillator drives the FM the
+    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift", "half way", "envelope loop" and "three ways out"; "Studio's band-pass and notch"): an oscillator drives the FM the
        same wherever it is panned; the pulse begins with its low part, so beside a sine it takes away; the bitcrusher's
        Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents; a key curve
        of the "highest" kind holds back what else moves an envelope's decay */
@@ -646,6 +646,19 @@ int main(int argc, char **argv)
             for (int i = 4800; i < 24000; ++i) apart = fmax(apart, fabs(a[i] - b[i]));
             CHECK(apart < 1e-3, "Equator 1: the dry way passes the effects by (apart %.2g)", apart);
         }
+        /* two loud sines on the band-pass's peak: its own saturation holds full resonance down; and half an octave below
+           a notch at full resonance they pass nearly whole (0.96 of a quiet sound, less of a loud one) */
+        static const char filter[] = "</MODMATRIX>\n<PARAM id=\"Filter 1Enabled\" value=\"%d\"/>\n<PARAM id=\"Filter 1Type\" value=\"%d\"/>\n"
+            "<PARAM id=\"Filter 1CutOff\" value=\"%g\"/>\n<PARAM id=\"Filter 1Resonance\" value=\"%g\"/>\n";
+        static const struct { int on, type; double cutoff, resonance; } filters[4] = {{1, 2, 0.3622, 0.4}, {1, 2, 0.3622, 1}, {1, 3, 0.4145, 1}, {0, 3, 0.4145, 1}};
+        double loud[4] = {0, 0, 0, 0};
+        for (int i = 0; i < 4; ++i) {
+            char more[1024];
+            snprintf(more, sizeof more, filter, filters[i].on, filters[i].type, filters[i].cutoff, filters[i].resonance);
+            if (play_equator1(1, 0, 1, 0, 0, 1, 0, more, 127, a, other)) loud[i] = rms(a + 12000, 12000);
+        }
+        CHECK(loud[0] > 0 && loud[1] > 1.2 * loud[0] && loud[1] < 1.7 * loud[0], "a driven band-pass is held down at full resonance (%.2f times)", loud[1] / loud[0]);
+        CHECK(loud[3] > 0 && loud[2] > 0.8 * loud[3] && loud[2] < 1.05 * loud[3], "a notch at full resonance is narrow (%.2f of the sound passes)", loud[2] / loud[3]);
     }
 
     /* what eight held notes cost here, at 48 kHz in buffers of 256 (the apps' budget is 25 % of one core); the two
