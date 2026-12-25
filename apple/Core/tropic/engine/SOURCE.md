@@ -64,6 +64,8 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - grains: a sample by number (SourceProcessor.cpp): A number picks among the zones the hardest strike would reach, over every key, however hard the note is struck.
 - grains: the rate in step with the tempo (SourceProcessor.cpp): 22 stops, from a thirty-second note to four beats.
 - the band-pass and the notch take no drive (FilterProcessor.cpp): Their Drive knob does nothing; ours turned them up by as much as 24 dB.
+- the grain delay's time slides (EffectRack.cpp): A new time is reached along a straight line of 0.1 s, which bends the grains that sound meanwhile, and grains that start then go by the new time; ours jumped.
+- a delay has room for its routes (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): The memory of a delay is as long as its routes can turn its time; it was as long as the knob said, and an echo turned up past that was cut short.
 - the amp envelope is only what is wired (SourceProcessor.cpp): With no wire to an output it only says how long the voice lives, in Equator 2 as in Equator 1; ours turned the output down by it all the same.
 - the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.
 - state-variable: Studio's curves (FilterProcessor.cpp)

@@ -215,6 +215,48 @@ static int play_equator1(int wave1, double pan1, int heard, double depth, int cr
     return 1;
 }
 
+/* the made-up preset whose press moves the chorus, as a grain delay instead: `time` its knob, `weight` what a full press
+   adds to it; no dry sound, long grains, free of the tempo */
+static tropic *open_grain_delay(const char *laws, const char *time, const char *weight, char why[256])
+{
+    size_t size = 0;
+    char *text = slurp(laws, "fx moved/press on the chorus mix.equatorpreset", &size);
+    if (!text) return NULL;
+    char *whole = malloc(size + 4096), more[1024];
+    memcpy(whole, text, size);
+    whole[size] = 0;
+    free(text);
+    snprintf(more, sizeof more, "<PARAM id=\"Effect 1 Type\" value=\"7.0\"/><PARAM id=\"Effect 1 Grain Delay Time\" value=\"%s\"/>"
+             "<PARAM id=\"Effect 1 Grain Delay Rate\" value=\"0.6\"/><PARAM id=\"Effect 1 Grain Delay Density\" value=\"0.8\"/>"
+             "<PARAM id=\"Effect 1 Grain Delay Pitch\" value=\"0.5\"/><PARAM id=\"Effect 1 Grain Delay Dry\" value=\"0.0\"/>"
+             "<PARAM id=\"Effect 1 Grain Delay Wet\" value=\"1.0\"/><PARAM id=\"Effect 1 Grain Delay Feedback\" value=\"0.0\"/>"
+             "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"0.0\"/>", time);
+    const char *from[2] = {"<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>", "dest=\"Effect 1:16\" weight=\"1.0\""};
+    char route[64];
+    snprintf(route, sizeof route, "dest=\"Effect 1:33\" weight=\"%s\"", weight);
+    const char *to[2] = {more, route};
+    for (int i = 0; i < 2; ++i) {
+        char *at = strstr(whole, from[i]);
+        if (!at) { free(whole); snprintf(why, 256, "no %s", from[i]); return NULL; }
+        memmove(at + strlen(to[i]), at + strlen(from[i]), strlen(at + strlen(from[i])) + 1);
+        memcpy(at, to[i], strlen(to[i]));
+    }
+    tropic *t = tropic_open(whole, strlen(whole), 48000, NULL, why, 256);
+    free(whole);
+    return t;
+}
+
+/* how loud one pitch is in a stretch of sound */
+static double pitch_level(const float *x, long n, double hz)
+{
+    double re = 0, im = 0;
+    for (long i = 0; i < n; ++i) {
+        const double w = 0.5 - 0.5 * cos(2 * 3.141592653589793 * i / n), a = 2 * 3.141592653589793 * hz * i / 48000;
+        re += w * x[i] * cos(a); im += w * x[i] * sin(a);
+    }
+    return 4 * sqrt(re * re + im * im) / n;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) { fprintf(stderr, "face_test LAWS (the folder eq2laws.py wrote)\n"); return 2; }
@@ -553,6 +595,50 @@ int main(int argc, char **argv)
             free(l); free(r);
         }
         CHECK(loud[1] > 0.001 && fabs(loud[0] - loud[1]) < 1e-6, "an unwired amp envelope turns nothing down (%.4f and %.4f)", loud[0], loud[1]);
+    }
+
+    /* the grain delay's time: a press that turns it down by 0.05 s gets there along a line of 0.1 s, so the grains, which
+       read backwards, read at half their speed meanwhile and sound an octave down; and one turned all the way up by a
+       press sounds as one whose knob stands there, for the delay has room for its routes */
+    {
+        float *l = NULL, *r = NULL;
+        t = open_grain_delay(laws, "0.5", "-0.02631579", why);
+        CHECK(t != NULL, "the made-up grain delay opens (%s)", t ? "" : why);
+        if (t) {
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 0, 2, 60, 100);
+            tropic_press(t, 0, 2, 0);
+            tropic_press(t, 144000, 2, 127);
+            n = play(t, 48000, 4.0, 256, &l, &r);
+            tropic_close(t);
+            const double before = pitch_level(l + 139200, 4800, 130.8128), during = pitch_level(l + 144000, 4800, 130.8128),
+                         after = pitch_level(l + 156000, 4800, 130.8128), note = pitch_level(l + 139200, 4800, 261.6256);
+            CHECK(note > 0.001 && during > 0.2 * note && during > 5 * before && during > 5 * after,
+                  "a grain delay's time slides for 0.1 s (an octave down: %.4f before, %.4f during, %.4f after; the note %.4f)",
+                  before, during, after, note);
+            free(l); free(r);
+        }
+        float *far[2][2] = {{NULL, NULL}, {NULL, NULL}};
+        for (int s = 0; s < 2; ++s) {
+            t = s ? open_grain_delay(laws, "1.0", "0.0", why) : open_grain_delay(laws, "0.0", "1.0", why);
+            CHECK(t != NULL, "the made-up grain delay opens with its time %s (%s)", s ? "up" : "turned up", t ? "" : why);
+            if (!t) break;
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 0, 2, 60, 100);
+            tropic_press(t, 0, 2, 127);
+            n = play(t, 48000, 6.0, 256, &far[s][0], &far[s][1]);
+            tropic_close(t);
+        }
+        if (far[0][0] && far[1][0]) {
+            double rest = 0, whole = 0;
+            for (long i = 24000; i < n; ++i) {
+                const double d = far[0][0][i] - far[1][0][i];
+                rest += d * d; whole += (double) far[1][0][i] * far[1][0][i];
+            }
+            const double db = whole > 0 ? 10 * log10((rest + 1e-30) / whole) : 0;
+            CHECK(whole > 0 && db < -60, "a time turned up by a press has the room of one set there (rest at %.1f dB)", db);
+        }
+        for (int s = 0; s < 2; ++s) { free(far[s][0]); free(far[s][1]); }
     }
 
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870

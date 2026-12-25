@@ -5240,10 +5240,34 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     lastTempoBpm = previous.lastTempoBpm;
 }
 
+namespace
+{
+// tropic: each delay with the furthest its routes can turn its time (fixes.py, "a delay has room for its routes")
+RuntimeEffectChain withDelayReach (const RuntimePreset& preset, double sampleRate)
+{
+    auto chain = preset.effects;
+    for (std::size_t i = 0; i < preset.modulationRouteCount; ++i)
+    {
+        const auto& route = preset.modulationRoutes[i];
+        const auto grain = route.destination == RuntimeModulationDestination::GrainDelayTime;
+        const auto right = route.destination == RuntimeModulationDestination::SimpleDelayTimeRight;
+        if (route.target >= chain.slots.size()
+            || ! (grain || right || route.destination == RuntimeModulationDestination::SimpleDelayTimeLeft))
+            continue;
+        auto& slot = chain.slots[route.target];
+        if (slot.delayReach == 0.0)
+            slot.delayReach = grain ? slot.grainDelay.time : std::max (slot.delay.length[0], slot.delay.length[1]);
+        slot.delayReach = std::min (1.0, slot.delayReach + std::abs (static_cast<double> (route.weight)));
+    }
+    return planSimpleDelayStorage (chain, sampleRate).valid ? chain : preset.effects;
+}
+}
+
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
     : presetIdentity (preset.presetIdentity),
       effectsIdentity (preset.effectsIdentity),
-      effects (std::make_unique<EffectRack> (preset.effects, sampleRate)), filterSends (preset.filterSends),
+      effects (std::make_unique<EffectRack> (withDelayReach (preset, sampleRate), sampleRate)),   // tropic: as above
+      filterSends (preset.filterSends),
       filterSendValues (preset.filterSendValues),
       filterInputGains (preset.filterInputGains),
       oneOutput (preset.oneOutput),
