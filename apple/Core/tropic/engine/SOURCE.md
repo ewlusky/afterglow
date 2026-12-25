@@ -251,7 +251,7 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's first of two rows (RuntimePreset.cpp): Where two rows wire the same pair Equator 1 keeps the first.
 - key tracking above 1 goes anywhere (RuntimePreset.cpp): A key tracking curve that goes a hair above 1 was taken for an oscillator's level only.
 - how long an Equator 1 voice lives (RuntimePreset.cpp, SourceProcessor.cpp, SourceProcessor.h): A voice whose level follows other envelopes sounds until the last of them has let go; it used to end with the amp envelope, or at key-up where no amp route was.
-- Equator 1's key-up (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): The press goes with the key, and an envelope keeps the level it had when the key let go.
+- Equator 1's key-up (Modulation.h, RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): The press stays where it was on everything but an oscillator's, noise's or sample's own level, which lets go of strike, slide and press with the key; an envelope keeps the level it had when the key let go.
 - Equator 1's filters ring on (RuntimePreset.cpp, RuntimePreset.h): A voice's filters go on ringing after its envelopes are done, until they are below -80 dB for 50 ms.
 - Equator 1's note starts (SourceProcessor.cpp): An Equator 1 note works its level out every 100 samples and draws a line between, the first four steps growing from a quarter; an attack shorter than a step starts at the top. The last step rings out after the release.
 - Equator 1's levels (SourceProcessor.cpp): What is wired to a level adds up to how much of the knob is heard, an LFO multiplies, the key scales or limits, and the envelope is one of the routes.
@@ -260,9 +260,11 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's bitcrusher level (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): The bitcrusher's Level comes after its Blend and turns the whole sound down, not the crushed part alone.
 - a pluck comes down again (SourceProcessor.cpp): A pluck at key-up rises to its top and falls back the same way: one hump.
 - Equator 1's bend (SourceProcessor.cpp): A bend wired to the coarse pitch is the whole bend: it was played twice.
-- Equator 1's fine tuning (SourceProcessor.cpp): What is wired to an oscillator's fine tuning adds its share of 99 cents to the knob's; it went through the knob's own curve, and a small vibrato was nearly gone.
+- Equator 1's fine tuning (SourceProcessor.cpp): What is wired to an oscillator's fine tuning adds its share of 99 cents to the knob's; it went through the knob's own curve, and a small vibrato was nearly gone. What is wired to a pan moves it as far as its own knob does, not 1.5 times that.
 - Equator 1's key tracking on a modulator (RuntimePreset.cpp): On an envelope's or an LFO's own settings a key tracking curve scales or limits what else moves them, as it does on levels and filters; it was added whatever its kind.
 - Equator 1's strike is only what is wired (SourceProcessor.cpp): How hard a key is struck turns a sound down only where the preset wires Strike to a level; samples and noise were turned down by it always.
 - Equator 1's pink noise (SourceProcessor.cpp): Its left and right are made apart; Equator 2's share their bass, which made it 1.3 dB louder and narrower.
+- Equator 1's lift (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): Lift comes with the key-up and moves the level an envelope keeps, but not the sustain it falls from, nor a source's own level.
+- Equator 1's half way (RuntimePreset.cpp): Strike and press read 64 as exactly the middle, as slide does.
 - two more Equator 1 versions (Preset.cpp): 1.2.0 and 1.11.1 are written as the versions beside them.
 - very small numbers in curves (RuntimePreset.cpp, Preset.cpp): A curve's numbers may be written with an exponent (5.96e-8), as the settings' may.

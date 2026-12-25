@@ -161,6 +161,7 @@ static int find_wave(void *context, const char *id, tropic_table *out)
 
 /* a made-up Equator 1 preset (another way of writing than Equator2's): oscillator 1 drives oscillator 2 when asked to, and
    is itself heard only where `heard` is 1; its envelope moves its own fine tuning by `fine`; `more` goes in as it is, the key goes down with `strike`. Plays key 57 for half a second into l and r (24000 frames) */
+static int finger_press = 0, finger_up = 0;   /* for play_equator1: pressed this hard, let go (lift 127) at this frame */
 static int play_equator1(int wave1, double pan1, int heard, double depth, int crusher, double level, double fine, const char *more, int strike, float *l, float *r)
 {
     char text[4096], why[256];
@@ -184,6 +185,8 @@ static int play_equator1(int wave1, double pan1, int heard, double depth, int cr
     CHECK(t != NULL, "a made-up Equator 1 preset opens (%s)", t ? "" : why);
     if (!t) return 0;
     tropic_note_on(t, 0, 2, 57, strike);
+    if (finger_press) tropic_press(t, 0, 2, finger_press);
+    if (finger_up) tropic_note_off(t, finger_up, 2, 57, 127);
     tropic_render(t, l, r, 24000);
     tropic_close(t);
     return 1;
@@ -546,7 +549,7 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
-    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired" and "pink noise"): an oscillator drives the FM the
+    /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "bitcrusher level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift" and "half way"): an oscillator drives the FM the
        same wherever it is panned; the pulse begins with its low part, so beside a sine it takes away; the bitcrusher's
        Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents; a key curve
        of the "highest" kind holds back what else moves an envelope's decay */
@@ -602,6 +605,30 @@ int main(int argc, char **argv)
             CHECK(ll > 0 && apart < 1e-6, "Equator 1: noise is as loud from a soft strike as from a hard one (apart %.2g)", apart);
             CHECK(ll > 0 && fabs(lr / sqrt(ll * rr)) < 0.25, "Equator 1: wide pink noise shares nothing between left and right (%.2f of it)", lr / sqrt(ll * rr));
         }
+        static const char to_pan[] = "<CONNECTION source=\"Strike 1:0\" dest=\"Oscillator Pan:0\" weight=\"0.5\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n";
+        if (play_equator1(1, 0, 1, 0, 0, 1, 0, to_pan, 127, a, other) && play_equator1(1, 0.5, 1, 0, 0, 1, 0, plain, 127, b, other)) {
+            double apart = 0;
+            for (int i = 4800; i < 24000; ++i) apart = fmax(apart, fabs(a[i] - b[i]));
+            CHECK(apart < 1e-3, "Equator 1: a route of 0.5 to the pan is the pan at 0.5 (apart %.2g)", apart);
+        }
+        static const char held[] = "<CONNECTION source=\"Press 1:0\" dest=\"Oscillator Fine:0\" weight=\"1\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<PRESS0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</PRESS0>\n<PARAM id=\"Amp EnvelopeRelease\" value=\"0.6\"/>\n";
+        static const char lifted[] = "<CONNECTION source=\"Envelope 2:0\" dest=\"Oscillator Fine:0\" weight=\"1\" mapping=\"0\"/>\n"
+            "<CONNECTION source=\"Lift 1:0\" dest=\"Envelope 2:4\" weight=\"1\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<LIFT0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</LIFT0>\n<PARAM id=\"Amp EnvelopeRelease\" value=\"0.6\"/>\n"
+            "<PARAM id=\"Envelope 2Level\" value=\"0\"/>\n<PARAM id=\"Envelope 2Sustain\" value=\"1\"/>\n<PARAM id=\"Envelope 2Release\" value=\"1\"/>\n";
+        finger_up = 9600;
+        for (int kind = 0; kind < 3; ++kind) {   /* pressed all the way, half way, and let go fast */
+            const char *more = kind < 2 ? held : lifted;
+            finger_press = kind == 0 ? 127 : kind == 1 ? 64 : 0;
+            if (!play_equator1(1, 0, 1, 0, 0, 1, 0, more, 127, a, other) || !play_equator1(1, 0, 0, 0, 0, 1, 0, more, 127, b, other)) continue;
+            for (int i = 0; i < 24000; ++i) a[i] -= b[i];
+            double cents = 1200 * log2(pitch(a + 10800, 9600, 48000) / 220.0);
+            if (kind < 2) CHECK(fabs(cents - (kind ? 49.5 : 99)) < 0.4, "Equator 1: the pitch pressed %s stays after the key-up (%.2f cents)", kind ? "half way" : "up", cents);
+            else CHECK(cents > 80, "Equator 1: the lift sets an envelope's level at the key-up (%.1f cents)", cents);
+        }
+        finger_press = finger_up = 0;
     }
 
     /* what eight held notes cost here, at 48 kHz in buffers of 256 (the apps' budget is 25 % of one core); the two

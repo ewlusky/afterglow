@@ -451,6 +451,7 @@ public:
         float granularSamplerIndex = 0.0F;
         float granularDirection = 1.0F;
         float ampEnvelopeOffset = 0.0F;
+        float ampLiftOffset = 0.0F;   // tropic: how much of it is Lift's (fixes.py, "Equator 1's lift")
         double ampAttackSeconds = 0.0;
         double ampReleaseSeconds = 0.0;
         double ampDecaySeconds = 0.0;
@@ -2495,7 +2496,9 @@ private:
         for (std::size_t position = first; position < last; ++position)
         {
             const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
-            if (route.destination != destination)
+            if (route.destination != destination
+                || (share && values.released && route.source >= RuntimeModulationSource::Strike   // tropic: a level lets go of the
+                    && route.source <= RuntimeModulationSource::Lift))   // finger with the key; nothing else does (fixes.py, "Equator 1's key-up")
                 continue;
             if (route.weight != 0.0F
                 && route.target == (sourceSpecific (destination) ? config.noteModulationTarget : target)
@@ -2553,7 +2556,7 @@ private:
                 : evaluateModulationRoute (route.curve, route.weight, source);
             if (destination == RuntimeModulationDestination::SourceFine
                 || destination == RuntimeModulationDestination::SourcePan)
-                value *= config.legacyLevel && destination == RuntimeModulationDestination::SourceFine ? 1.0F   // tropic: 99 cents (fixes.py, "Equator 1's fine tuning")
+                value *= config.legacyLevel ? 1.0F   // tropic: 99 cents, and the pan as far as its own control (fixes.py, "Equator 1's fine tuning")
                     : route.macro.active ? route.macro.scale : 1.5F;
             if (destination == RuntimeModulationDestination::SourceCoarse && route.macro.active)
                 value *= route.macro.scale * config.mpePitchBendRange;
@@ -2625,6 +2628,22 @@ private:
             *cached = {generation, 0, 0, base, existingOffset, limited, 0.0F};
         }
         return limited;
+    }
+
+    // tropic: what Lift alone adds to the amp envelope's level (fixes.py, "Equator 1's lift")
+    float ampLiftLevel (const VoiceModulationFrame& values) const noexcept
+    {
+        constexpr auto destination = RuntimeModulationDestination::AmpEnvelopeLevel;
+        float offset = 0.0F;
+        for (auto position = routeGroups.begin (destination); position < routeGroups.end (destination); ++position)
+        {
+            const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
+            bool bipolar = false;
+            if (route.destination == destination && route.source == RuntimeModulationSource::Lift
+                && route.target == (sourceSpecific (destination) ? config.noteModulationTarget : 0))
+                offset += evaluateModulationRoute (route.curve, route.weight, noteSourceValue (route, values, 0.0F, bipolar));
+        }
+        return offset;
     }
 
     void updateAmpEnvelopeTargets (
@@ -2834,6 +2853,10 @@ private:
         voice.normalizedLevelOffset = 0.0F;
         if (! values.active)
             return;
+        if (config.legacyLevel && values.released)   // tropic: fixes.py, "how long an Equator 1 voice lives"
+            for (std::size_t lane = 0; lane < config.legacyTailLanes.size(); ++lane)
+                if (config.legacyTailLanes[lane] && values.envelopes[lane] > 0.0F)
+                    voice.legacyTail = std::max (voice.legacyTail, 0.02 * sampleRate);
 
         voice.fineValue = std::clamp (
             routedValue (RuntimeModulationDestination::SourceFine, 0, 0,
@@ -2867,6 +2890,13 @@ private:
                                      0, 0, values, config.envelopeLevel, strikeLevel),
                         0.0F, 1.0F)
             - config.envelopeLevel - strikeLevel;
+        if (config.legacyLevel)   // tropic: Lift comes with the key-up and moves the level held there (fixes.py, "Equator 1's lift")
+        {
+            const auto lift = ampLiftLevel (values);
+            if (holdsAmpLevel)
+                voice.ampEnvelopeOffset += lift - voice.ampLiftOffset;
+            voice.ampLiftOffset = lift;
+        }
         voice.cutoffOffset =
             routedValue (RuntimeModulationDestination::Filter1Cutoff,
                          0, 0, values, 0.0F);

@@ -399,6 +399,7 @@ private:
         std::array<MultiModPlayhead, 2> multiMod;
         std::array<VoiceEnvelope, 4> envelopes;
         std::array<float, 4> heldLevels {};   // tropic: as above
+        std::array<float, 4> heldSustains {};   // tropic: fixes.py, "Equator 1's lift"
         std::array<LfoPlayhead, 5> lfos;
         std::array<MathState, 4> maths;
     };
