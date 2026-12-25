@@ -583,7 +583,14 @@ float evaluateMultiModCurve (
         return 0.0F;
     const auto value = detail::isFinite (requested) ? requested : curve.points[0].x;
     if (value <= curve.points[0].x)
-        return curve.points[0].y;
+    {
+        // tropic: of points drawn on top of each other at the left edge the last one is where the shape starts
+        // (fixes.py, "a multi-mod starts at its last point on the edge")
+        std::size_t start = 0;
+        while (start + 1 < curve.pointCount && curve.points[start + 1].x == curve.points[0].x)
+            ++start;
+        return curve.points[start].y;
+    }
     for (std::size_t index = 1; index < curve.pointCount; ++index)
     {
         const auto& first = curve.points[index - 1];

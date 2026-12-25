@@ -308,3 +308,5 @@ pluck, which now comes down again as the original's does, and the longest delays
   falls in a straight line (2 - 2 resonance, 4 - 3.8 resonance) and the band's own memory saturates.
 - two more Equator 1 versions (Preset.cpp): 1.2.0 and 1.11.1 are written as the versions beside them.
 - very small numbers in curves (RuntimePreset.cpp, Preset.cpp): A curve's numbers may be written with an exponent (5.96e-8), as the settings' may.
+- a multi-mod starts at its last point on the edge (Modulation.cpp): Of points drawn on top of each other at the left edge of
+  the shape the last one is where it starts, which counts for what is read once, as a note begins.
