@@ -39,7 +39,8 @@ typedef struct tropic_audio {
 
 /* One key zone of a set, as the set's key map gives it. end may lie past the audio's last frame (the engine takes
    the smaller); end 0 means to the last frame. volume_db in decibels, pan -100..100, tune in cents, transpose in
-   semitones. */
+   semitones. seq_length: how many zones take turns, note after note (a round robin), 0 for none; seq_position: this
+   one's place among them, from 1. */
 typedef struct tropic_region {
     int audio;                      /* index into tropic_set.audio */
     int root, low_key, high_key, low_velocity, high_velocity;
@@ -47,6 +48,7 @@ typedef struct tropic_region {
     int loop;
     long loop_start, loop_end;
     float tune, transpose, volume_db, pan;
+    int seq_length, seq_position;
 } tropic_region;
 
 typedef struct tropic_set {

@@ -105,10 +105,10 @@ static int find_set(void *ctx, const char *id, tropic_set *out)
   int nr = 0;
   for (int i = 0; i < g->nz; i++) {
     const glow_szone *z = &g->zones[i];
-    if (z->seq != 1) continue;                        /* (the engine takes no turns: the first of them) */
     double root = floor(z->root + 0.5);
     f->regions[nr++] = (tropic_region){ z->sample, (int)root, z->lokey, z->hikey, z->lovel, z->hivel, (long)z->start, (long)z->end,
-      z->loop, (long)z->ls, (long)z->le, (float)z->tune, (float)(root - z->root), (float)z->vol, (float)z->pan };
+      z->loop, (long)z->ls, (long)z->le, (float)z->tune, (float)(root - z->root), (float)z->vol, (float)z->pan,
+      z->seq_of > 1 ? z->seq_of : 0, z->seq };
   }
   *out = (tropic_set){ f->audio, g->ns, f->regions, nr };
   return 1;

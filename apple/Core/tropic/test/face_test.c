@@ -154,6 +154,28 @@ static int find_noise(void *context, const char *id, tropic_set *out)
     return 1;
 }
 
+/* a layered set, silent but for the hardest layer of the keys below 72, first of two zones that take turns: a 440 Hz sine */
+static int made_marked;       /* the sounding zone has a volume, a start and an end marked */
+static int find_hardest(void *context, const char *id, tropic_set *out)
+{
+    static tropic_audio audio[2];
+    static tropic_region region[4];
+    if (!find_made(context, id, out)) return 0;
+    memset(audio, 0, sizeof audio); memset(region, 0, sizeof region);
+    for (int k = 0; k < 2; ++k) {
+        audio[k].channels = k ? made_channels : made_silent; audio[k].channel_count = 1; audio[k].frames = 44100; audio[k].rate = 44100;
+    }
+    for (int k = 0; k < 4; ++k) {
+        region[k].audio = k == 1; region[k].root = 69; region[k].end = 44100;
+        region[k].low_key = k == 3 ? 72 : 0; region[k].high_key = k == 3 ? 127 : 71;
+        region[k].low_velocity = k == 1 || k == 2 ? 101 : 0; region[k].high_velocity = k ? 127 : 100;
+        if (k == 1 || k == 2) { region[k].seq_length = 2; region[k].seq_position = k; }
+        if (k == 1 && made_marked) { region[k].start = 10025; region[k].end = 30050; region[k].volume_db = -12; }
+    }
+    out->audio = audio; out->audio_count = 2; out->regions = region; out->region_count = 4;
+    return 1;
+}
+
 /* a collection: two samples, each on a key of its own, that sound a 660 Hz sine (key 60) and a 440 Hz one (key 90) */
 static float made_fifth[44100];
 static const float *made_fifths[1] = {made_fifth};
@@ -893,6 +915,64 @@ int main(int argc, char **argv)
             CHECK(whole > 0 && db < -60, "a time turned up by a press has the room of one set there (rest at %.1f dB)", db);
         }
         for (int s = 0; s < 2; ++s) { free(far[s][0]); free(far[s][1]); }
+    }
+
+    /* grains play the hardest layer of the key held, however it is struck and wherever Coarse moves it, and the first of the
+       zones that take turns, note after note (they went by the strike) */
+    for (int way = 0; way < 3; ++way) {
+        const tropic_assets layers = {find_hardest, NULL, NULL};
+        float *l = NULL, *r = NULL;
+        t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", "<PARAM id=\"Source 4 Type\" value=\"3.0\"/>",
+                               "<PARAM id=\"Source 4 Coarse\" value=\"0.0\"/>", way == 1 ? "<PARAM id=\"Source 4 Coarse\" value=\"0.25\"/>" : "<PARAM id=\"Source 4 Coarse\" value=\"0.0\"/>",
+                               48000, &layers, why);
+        CHECK(t != NULL, "a made-up layered grain source opens (%s)", t ? "" : why);
+        if (!t) break;
+        tropic_note_on(t, 0, 2, 66, way == 0 ? 20 : 127);
+        tropic_note_off(t, 24000, 2, 66, 64);
+        tropic_note_on(t, 96000, 2, 66, way == 0 ? 20 : 127);
+        n = play(t, 48000, 3.0, 256, &l, &r);
+        tropic_close(t);
+        const double first = rms(l + 4800, 14400), second = rms(l + 100800, 14400);
+        CHECK(first > 1e-3 && second > 1e-3, "grains play the hardest layer %s (%.5f, then %.5f)",
+              way == 0 ? "struck softly" : way == 1 ? "an octave up" : "struck hard", first, second);
+        free(l); free(r);
+    }
+
+    /* grains read a zone's whole file at its own level: a start, an end and a volume marked in the set change nothing */
+    {
+        const tropic_assets layers = {find_hardest, NULL, NULL};
+        float *z[2] = {NULL, NULL}, *r = NULL;
+        long nz[2] = {0, 0};
+        for (made_marked = 0; made_marked < 2; ++made_marked) {
+            t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Position\" value=\"0.3\"/>",
+                                   "<PARAM id=\"Source 4 Coarse\" value=\"0.0\"/>", "<PARAM id=\"Source 4 Coarse\" value=\"0.0\"/>", 48000, &layers, why);
+            CHECK(t != NULL, "a made-up marked grain source opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 66, 127);
+            nz[made_marked] = play(t, 48000, 1.0, 256, &z[made_marked], &r);
+            tropic_close(t);
+            free(r);
+        }
+        made_marked = 0;
+        if (z[0] && z[1]) CHECK(rms(z[0], nz[0]) > 1e-3 && nz[0] == nz[1] && memcmp(z[0], z[1], sizeof *z[0] * (size_t) nz[0]) == 0, "grains read the whole file (%.5f and %.5f)", rms(z[0], nz[0]), rms(z[1], nz[1]));
+        free(z[0]); free(z[1]);
+    }
+
+    /* zones that take turns sound one after another, note after note: the first here is a sine, the second silent */
+    {
+        const tropic_assets turns = {find_hardest, NULL, NULL};
+        float *l = NULL, *r = NULL;
+        t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", 48000, &turns, why);
+        CHECK(t != NULL, "made-up zones that take turns open (%s)", t ? "" : why);
+        if (t) {
+            double loud[4];
+            for (int k = 0; k < 4; ++k) { tropic_note_on(t, 48000 * k, 2, 66, 127); tropic_note_off(t, 48000 * k + 19200, 2, 66, 64); }
+            n = play(t, 48000, 4.0, 256, &l, &r);
+            tropic_close(t);
+            for (int k = 0; k < 4; ++k) loud[k] = rms(l + 48000 * k + 4800, 9600);
+            CHECK(loud[0] > 1e-3 && loud[1] < 1e-5 && loud[2] > 1e-3 && loud[3] < 1e-5, "zones take turns (%.5f, %.5f, %.5f, %.5f)", loud[0], loud[1], loud[2], loud[3]);
+            free(l); free(r);
+        }
     }
 
     /* the tape delay brightens what comes round again as it does what comes in: at Feedback 0.5 each echo of a high note is
