@@ -251,6 +251,7 @@ typedef struct {
   float ffm[2];                        /* how far oscillator 3 moves each filter's cutoff (0: not at all) */
   /* what moves it */
   tr_env env[3]; tr_lfo lfo[2]; tr_ramp ramp[2]; tr_maths maths[4];
+  double px, py, pvx, pvy;             /* the pad's point and its speed, a second (LAW pad) */
   float curve[8]; int curve_set;
   float pg, cin[8], cy[8]; int cblk;  /* LAW press glide: the voice's pressure; LAW curve slew: each curve's input and
                                          target when last worked out, blocks since the key */
@@ -271,6 +272,7 @@ struct trio {
   double now; unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel; double mbend, mbendu; int named, takeover, top;   /* top: the last voice worked out (LAW busy) */   /* mbend: the bend on channel 1 as it has moved; named: fx_voice */   /* phase: frames into a block of blen; nheld: keys down */
   struct { int ch, key; float strike; unsigned order; } hk[TR_KEYS]; int nhk; unsigned keyclock;   /* every key down */
   long song;                                        /* frames since the load: the song's clock ticks on it */
+  int pad_on;                                       /* something listens to the pad (LAW pad) */
   int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
   tr_dec dec[4]; double hpa[2];
   float *bus[4]; int cap;
@@ -313,10 +315,11 @@ static void retempo(trio *t) {
 }
 static void what_is_missing(trio *t) {
   const tr_patch *pt = &t->patch; const tr_val *b = pt->base;
-  t->ntodo = 0;
+  t->ntodo = 0; t->pad_on = 0;
   for (int i = 0; i < TR_SLOTS + TR_AUX; i++) {
     int id = i < TR_SLOTS ? pt->src[i].id : pt->aux[i - TR_SLOTS].id;
-    if (id >= S_EUCLIDX && id <= S_EUCLIDA) todo(t, "pad sources");
+    int by = i < TR_SLOTS ? pt->scale[i].id : id;
+    if ((id >= S_EUCLIDX && id <= S_EUCLIDA) || (by >= S_EUCLIDX && by <= S_EUCLIDA)) t->pad_on = 1;
     if (id >= S_DLOWEST && id <= S_ISNEWEST) todo(t, "sources about the other keys");
     if (id >= S_OSC1 && id <= S_BEAT32) todo(t, "oscillators as sources");
     if (id >= S_MNTRIG && id <= S_PHASE2) todo(t, "clock sources");
@@ -403,6 +406,38 @@ void trio_reset(trio *t) {
   t->seq.nnotes = 0; t->seq.nkeys = 0; t->seq.ndown = 0; t->seq.pending = 0;
 }
 static void voice_look(trio *t, tr_voice *v, double dt, int mods);
+/* LAW pad (lab group `pad`, 56 takes, 25 Dec): each voice has a point of its own on the pad, 0..1 both ways, that starts
+ * in the middle and follows (Base X + Mod X / 2, Base Y + Mod Y / 2) as a weight on a spring:
+ *   W = 100^Rate a second (1 to 100); the pull is (1.01 W)^2 (1 - 0.98 Slew) times the way left, times the straight
+ *   distance over the sum of the two ways (so a point that has to go both ways is pulled up to 0.71 as hard);
+ *   the brake is W Damp^2, and 1.76 more in a direction whose speed is over 0.1 W.
+ * Its X and Y are given as they stand, past the edges too when it swings over; Radius is the distance from the middle,
+ * 1 in a corner; Angle is atan2 over pi, -1..1, the middle itself a hair below on both ways (at rest there it gives
+ * -0.75, straight left of it -1). On a 12 semitone slot 50 of the takes come to 0.17 semitones or less, half of them to
+ * 0.02; an undamped pad at Rate 100 % swings as fast and as wide, but not in step. */
+static void pad_out(tr_voice *v) {
+  double x = 2 * v->px - 1, y = 2 * v->py - 1; float *sv = v->sv;
+  sv[S_EUCLIDX] = (float)v->px; sv[S_EUCLIDY] = (float)v->py;
+  sv[S_EUCLIDR] = (float)sqrt((x * x + y * y) / 2); sv[S_EUCLIDA] = (float)(atan2(y - 1e-6, x - 1e-6) / TR_PI);
+}
+static void pad_look(const trio *t, tr_voice *v, double dt) {
+  const double *V = v->val;
+  double W = pow(100, tr_clamp(V[P_EuclidRate], 0, 1)), D = tr_clamp(V[P_EuclidDamp], 0, 1), c = W * D * D;
+  double k = 1.0201 * W * W * (1 - 0.98 * tr_clamp(V[P_EuclidSlew], 0, 1)), h;
+  double tx = tr_clamp(t->macro[3] + 0.5 * V[P_EuclidAdjustX], 0, 1), ty = tr_clamp(t->macro[4] + 0.5 * V[P_EuclidAdjustY], 0, 1);
+  int n = (int)ceil(dt * W / 0.05);              /* steps short beside the swing, whatever the block */
+  if (dt <= 0) return;
+  if (n < 1) n = 1;
+  if (n > 64) n = 64;
+  h = dt / n;
+  for (int i = 0; i < n; i++) {
+    double dx = tx - v->px, dy = ty - v->py, s = fabs(dx) + fabs(dy), f = s > 1e-9 ? k * sqrt(dx * dx + dy * dy) / s : 0;
+    v->pvx = (v->pvx + h * f * dx) / (1 + h * (c + (fabs(v->pvx) > 0.1 * W ? 1.76 : 0)));
+    v->pvy = (v->pvy + h * f * dy) / (1 + h * (c + (fabs(v->pvy) > 0.1 * W ? 1.76 : 0)));
+    v->px += h * v->pvx; v->py += h * v->pvy;
+  }
+  pad_out(v);
+}
 int trio_load(trio *t, const char *xml, size_t len) {
   tr_patch *pt = malloc(sizeof *pt); int r;
   if (!pt) return -1;
@@ -421,6 +456,7 @@ int trio_load(trio *t, const char *xml, size_t len) {
       double at[3]; for (int k = 0; k < 3; k++) at[k] = t->v[i].osc[k].p;
       voice_dice_load(&t->v[i]); memset(t->v[i].osc, 0, sizeof t->v[i].osc);
       for (int k = 0; k < 3; k++) t->v[i].osc[k].p = at[k];
+      t->v[i].px = t->v[i].py = 0.5; t->v[i].pvx = t->v[i].pvy = 0; pad_out(&t->v[i]);
     }
     /* LAW dice (statement 10): every LFO's counter is set when the engine loads, and never again; voice 1's LFOs run
        from here on, key or no key (statement 9) */
@@ -670,6 +706,8 @@ static void voice_look(trio *t, tr_voice *v, double dt, int mods) {
   }
   /* LAW busy: a voice never played keeps its LFOs at their start until its first note (voice 1's run, statement 9) */
   lfo_look(t, v, !LAW_BUSY || v->played || v == &t->v[0] ? dt : 0);
+  /* LAW pad: the same for its point (a second voice's first note finds it at rest in the middle, voice 1's on its way) */
+  if (t->pad_on) pad_look(t, v, !LAW_BUSY || v->played || v == &t->v[0] ? dt : 0);
   /* the eight curves: what feeds each (AuxModSource 8..15), through its line, times its gain, lagging by its slew */
   for (int c = 0; c < 8; c++) {
     double cv[SP_N], x, y, sl = N[t->cslew[c]]; int bi = t->cbi[c] >= 0 && N[t->cbi[c]] != 0;
@@ -1229,6 +1267,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
       /* LAW order: its settings are worked out afresh in every block, its slots from its sources as they stand */
       if (LAW_ORDER) voice_look(t, &t->v[0], 0, 0);
       lfo_look(t, &t->v[0], dt);
+      if (t->pad_on) pad_look(t, &t->v[0], dt);
     }
 #if LAW_BUSY
     for (int i = 0; i <= t->top; i++) {

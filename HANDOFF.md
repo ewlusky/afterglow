@@ -11,7 +11,7 @@ differ, the code is right; where it and an older note differ, this page is newer
   instruments at once.
 - **ATELIER Synth** is a synthesizer of its own, app and plug-in. It is built and tested, and waits for its entry in App Store Connect.
 - **Three engines that play a person's own Strobe2, Cypher2 and Equator2 preset files** are built, tested and merged. TROPIC (Equator2) plays in the
-  slots of both apps; SOLO and TRIO play in the same slots, not tried on a device yet.
+  slots of both apps; SOLO and TRIO play in the same slots, not tried on a device yet. TRIO's Euclid pad (`LAW pad` in `trio.c`) is measured and built.
 - **AFTERGLOW for the FM-1** is at 0.10, not released.
 - Nothing is running. Everything is merged, or saved in [parked/](parked/README.md) with what it waits for.
 - **Nobody has confirmed either app on a real iPhone or iPad yet.** That comes before everything else.
