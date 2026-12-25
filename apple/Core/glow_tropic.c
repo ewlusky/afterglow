@@ -148,7 +148,8 @@ static int find_table(void *ctx, const char *name, tropic_table *out)
 /* ---- made ready ------------------------------------------------------------------------------------------------------ */
 /* Middle C with a firm touch that goes on pressing, for so many seconds: its loudest 400 ms, as a sample is measured
    (glow_packs.c voice_loudness does the same with a voice of our own). -200: nothing was heard. A second and a half says
-   it for most; one that is still faint then may only be slow, and is heard for longer. */
+   it for most; one that is still faint then may only be slow, or closed until or unless it is pressed: it is heard for
+   longer, pressed after a second, and as hard as can be at the end. */
 #define HEAR 1.5
 #define HEAR_ON 6.0
 #define FAINT (-30.0)
@@ -158,7 +159,7 @@ static double spent(void)                             /* this thread's time on t
   struct timespec t;
   return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) ? 0 : (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
-static double loudness(tropic *t, float rate, double secs, float *load)
+static double loudness(tropic *t, float rate, double secs, int faint, float *load)
 {
   enum { N = 256 };
   float l[N], r[N], top = 0;
@@ -168,8 +169,11 @@ static double loudness(tropic *t, float rate, double secs, float *load)
   double lu = -200;
   if (x && d) {
     double c0 = spent();
-    tropic_note_on(t, 0, 2, 60, 100); tropic_press(t, 0, 2, 64);
+    int on = 0;
+    tropic_note_on(t, 0, 2, 60, 100);
     for (uint32_t at = 0; at < frames; at += N) {
+      if (on < 1 && at >= (faint ? 1.0 : 0.0) * rate) { tropic_press(t, 0, 2, 64); on = 1; }
+      if (on < 2 && faint && at >= 3.5 * rate) { tropic_press(t, 0, 2, 127); on = 2; }
       tropic_render(t, l, r, N);
       for (int i = 0; i < N; i++) {
         x[2 * (at + (uint32_t)i)] = l[i]; x[2 * (at + (uint32_t)i) + 1] = r[i];
@@ -186,17 +190,21 @@ static double loudness(tropic *t, float rate, double secs, float *load)
   free(x); free(d);
   return lu;
 }
-/* what a macro is called (<MacroDescription:0 Value="...">), or MACRO 1 .. */
+/* what a macro is called (<MacroDescription:0 Value="...">, or <MacroDescripton:0 as the first presets of Equator 1 have
+   it), or MACRO 1 .. */
 static void macro_name(char out[12], const char *p, size_t n, int k)
 {
-  char key[32];
-  int kn = snprintf(key, sizeof key, "<MacroDescription:%d Value=\"", k), i = 0;
   snprintf(out, 12, "MACRO %d", k + 1);
-  for (const char *q = p, *e = p + n; q + kn < e && (q = (const char *)memchr(q, '<', (size_t)(e - q))) != 0; q++) {
-    if (q + kn >= e || memcmp(q, key, (size_t)kn)) continue;
-    for (q += kn; q < e && *q != '"' && *q != '&' && i < 11; q++) if (*q >= 32 && *q < 127) out[i++] = *q;
-    if (i) out[i] = 0;
-    return;
+  for (int how = 0; how < 2; how++) {
+    char key[40];
+    size_t kn = (size_t)snprintf(key, sizeof key, "<MacroDescript%son:%d Value=\"", how ? "" : "i", k);
+    for (const char *q = p, *e = p + n; (size_t)(e - q) > kn && (q = (const char *)memchr(q, '<', (size_t)(e - q) - kn)) != 0; q++) {
+      int i = 0;
+      if (memcmp(q, key, kn)) continue;
+      for (q += kn; q < e && *q != '"' && *q != '&' && i < 11; q++) if (*q >= 32 && *q < 127) out[i++] = *q;
+      if (i) out[i] = 0;
+      return;
+    }
   }
 }
 glow_sound *glow_tropic_prepare(const glow_zip *z, const glow_psound *s, const glow_scan *const *shelf, int n, float rate, double budget,
@@ -223,8 +231,8 @@ glow_sound *glow_tropic_prepare(const glow_zip *z, const glow_psound *s, const g
   if (!t) { if (why) snprintf(why, why_size, "%s", f.lost[0] ? f.lost : said[0] ? said : "it does not open"); gone(host); return 0; }
   /* The level of the others: a sample of -11 LUFS, played the same way, comes to this before the volume knob. */
   float load = 0;
-  double lu = loudness(t, rate, HEAR, &load);
-  if (lu < FAINT && tropic_restart(t, rate)) lu = loudness(t, rate, HEAR_ON, &load);
+  double lu = loudness(t, rate, HEAR, 0, &load);
+  if (lu < FAINT && tropic_restart(t, rate)) lu = loudness(t, rate, HEAR_ON, 1, &load);
   double gain = lu > -100 ? pow(10, (GLOW_TROPIC_LEVEL - lu) / 20) : 1;
   if (!(gain <= 16)) gain = 16;                       /* (floats all the way: nothing coarse is brought up) */
   if (gain < 0.02) gain = 0.02;

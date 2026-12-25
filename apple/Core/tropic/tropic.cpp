@@ -70,8 +70,20 @@ public:
         }
     }
 
-    const synth::DecodedWavetable* resolveWavetable (std::string_view id) const override
+    /* An Equator 1 preset calls the synth's waves by number: the plain ones, then the ones Equator2 calls digital_1 and
+       on (the harmonics of 40 of them, measured on both, agree to four places). */
+    static std::string named (std::string_view id)
     {
+        static const char* const plain[] = {"pulse", "sine", "square", "triangle", "sawtooth"};
+        if (id.empty() || id.size() > 2 || ! std::all_of (id.begin(), id.end(), [] (char c) { return c >= '0' && c <= '9'; }))
+            return std::string (id);
+        const int n = std::stoi (std::string (id));
+        return n < 5 ? plain[n] : "digital_" + std::to_string (n - 4);
+    }
+
+    const synth::DecodedWavetable* resolveWavetable (std::string_view asked) const override
+    {
+        const auto id = named (asked);
         auto found = tables.find (std::string (id));
         if (found == tables.end())
             found = tables.find (plainId (id));
@@ -253,7 +265,8 @@ std::string withoutRoutes (const std::string& text, const preset::PresetDocument
         if (s.end <= s.start || s.end > text.size()) return {};
         const auto it = text.substr (s.start, s.end - s.start);
         const auto one = it.find ("<CONNECTION");
-        if (one == std::string::npos || it.find ("<CONNECTION", one + 1) != std::string::npos || it.find ("</CONNECTION>") == std::string::npos)
+        if (one == std::string::npos || it.find ("<CONNECTION", one + 1) != std::string::npos
+            || (it.find ("</CONNECTION>") == std::string::npos && it.find ("/>") == std::string::npos))   // (Equator 1's close themselves)
             return {};
         spans[s.start] = s.end;
     }
@@ -261,6 +274,28 @@ std::string withoutRoutes (const std::string& text, const preset::PresetDocument
     for (auto s = spans.rbegin(); s != spans.rend(); ++s) out.erase (s->first, s->second - s->first);
     left += static_cast<int> (spans.size());
     return out;
+}
+/* The first presets of Equator 1 call the player's gestures by older names: the same ones under today's. */
+void todaysNames (std::string& text)
+{
+    static const char* const names[][2] = {{"Bend 1:0", "Glide 1:0"}, {"Pitch Bend:0", "Glide 1:0"}, {"Pressure:0", "Press 1:0"},
+        {"Note On Velocity:0", "Strike 1:0"}, {"Strike On:0", "Strike 1:0"}, {"Initial Pitch:0", "Keytracking 1:0"}};
+    const auto head = text.find ("<EQUATOR_PRESET");
+    if (head == std::string::npos || text.find (" version=\"1.", head) >= text.find ('>', head)) return;
+    for (const auto& n : names)
+    {
+        const std::string from = std::string ("<CONNECTION source=\"") + n[0] + '"', to = std::string ("<CONNECTION source=\"") + n[1] + '"';
+        for (auto at = text.find (from); at != std::string::npos; at = text.find (from, at + to.size()))
+            text.replace (at, from.size(), to);
+    }
+    // a macro written with two points is read up to the second, as a number read from text is
+    for (auto at = text.find ("<Macro:"); at != std::string::npos; at = text.find ("<Macro:", at + 1))
+    {
+        const auto from = text.find ("Value=\"", at), to = from == std::string::npos ? from : text.find ('"', from + 7);
+        const auto point = to == std::string::npos ? to : text.find ('.', from);
+        const auto second = point < to ? text.find ('.', point + 1) : std::string::npos;
+        if (second < to && to < text.find ('>', at)) text.erase (second, to - second);
+    }
 }
 } // namespace
 
@@ -271,6 +306,7 @@ extern "C" tropic* tropic_open (const char* text, size_t length, double rate, co
         if (text == nullptr || length == 0) { say (why, whySize, "no preset text"); return nullptr; }
         if (! (rate >= 8000.0 && rate <= 384000.0)) { say (why, whySize, "a rate the engine does not play"); return nullptr; }
         std::string own (text, length);
+        todaysNames (own);
         auto parsed = preset::parse (own);
         if (! parsed.document) { say (why, whySize, "not an Equator2 preset"); return nullptr; }
         auto t = std::make_unique<tropic>();

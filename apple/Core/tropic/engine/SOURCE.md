@@ -236,3 +236,25 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - control: the grid's length from the rate (SourceProcessor.cpp)
 
 Those marked speed or portable keep every sample the same; those marked control put the modulation on Studio's grid.
+
+And for Equator 1 presets (24 December 2026). An Equator2 preset plays as it did before them to the last bit, but for a
+pluck, which now comes down again as the original's does, and the longest delays, which used to be refused:
+
+- Equator 1's chorus starts settled (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): A chorus begins with an empty line and sweeps up to its place, as Equator2's does in the takes; Equator 1's is in place from the first note.
+- Equator 1's delay (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): Equator 1's delay has its own time, feedback and level for each side unless they are linked; synced it takes 29 note lengths from nothing to 16 beats. Room for the longest time beside the pads'.
+- Equator 1's synced LFO (Modulation.h, RuntimePreset.cpp): An LFO in time with the song has 29 stops in Equator 1, not 35, a half going to the even one.
+- Equator 1's envelopes (Modulation.h, RuntimePreset.cpp, SourceProcessor.cpp): Its longest stage is 5 s, not 32.
+- odd key tracking curves (RuntimePreset.cpp, Preset.cpp): Equator 1 writes a very small number with an exponent, leaves a scaling curve empty, and has values a hair below 0 or above 1.
+- Equator 1's ring (RuntimePreset.cpp): Its ring modulator is oscillator 1 times oscillator 2, with sends of its own.
+- Equator 1's one chain (RuntimePreset.cpp, RuntimePreset.h): Equator 1 sums its three ways out and its effects follow one another on that sum: chorus, delay, reverb. Its filters' combs add.
+- Equator 1's envelope loop (RuntimePreset.cpp, SourceProcessor.cpp): An envelope that loops falls to nothing each time round and starts from there; its sustain plays no part, and there is no wait at the top.
+- Equator 1's first of two rows (RuntimePreset.cpp): Where two rows wire the same pair Equator 1 keeps the first.
+- key tracking above 1 goes anywhere (RuntimePreset.cpp): A key tracking curve that goes a hair above 1 was taken for an oscillator's level only.
+- how long an Equator 1 voice lives (RuntimePreset.cpp, SourceProcessor.cpp, SourceProcessor.h): A voice whose level follows other envelopes sounds until the last of them has let go; it used to end with the amp envelope, or at key-up where no amp route was.
+- Equator 1's key-up (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): The press goes with the key, and an envelope keeps the level it had when the key let go.
+- Equator 1's filters ring on (RuntimePreset.cpp, RuntimePreset.h): A voice's filters go on ringing after its envelopes are done, until they are below -80 dB for 50 ms.
+- Equator 1's note starts (SourceProcessor.cpp): An Equator 1 note works its level out every 100 samples and draws a line between, the first four steps growing from a quarter; an attack shorter than a step starts at the top. The last step rings out after the release.
+- Equator 1's levels (SourceProcessor.cpp): What is wired to a level adds up to how much of the knob is heard, an LFO multiplies, the key scales or limits, and the envelope is one of the routes; FM is twice as deep.
+- a pluck comes down again (SourceProcessor.cpp): A pluck at key-up rises to its top and falls back the same way: one hump.
+- Equator 1's bend (SourceProcessor.cpp): A bend wired to the coarse pitch is the whole bend: it was played twice.
+- two more Equator 1 versions (Preset.cpp): 1.2.0 and 1.11.1 are written as the versions beside them.

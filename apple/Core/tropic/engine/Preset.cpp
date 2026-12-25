@@ -850,8 +850,9 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         [&point](const KeytrackingCurve& item) { return item.curve == point.curve; });
                     if (matchingCurve != data->keytrackingCurves.end())
                         matchingCurve->points.push_back(point);
-                    validateAttributeNumber(*data, *pitch, "Keytracking pitch");
-                    validateAttributeNumber(*data, *amount, "Keytracking amount");
+                    // tropic: fixes.py, "odd key tracking curves": small numbers are written with an exponent
+                    validateStoredNumber(*data, *pitch, "Keytracking pitch");
+                    validateStoredNumber(*data, *amount, "Keytracking amount");
                 }
             }
             if (expressionCurveIndex && tag.selfClosing && stack.size() == 3
@@ -1071,9 +1072,10 @@ ParseResult parse(std::string bytes)
 
 bool isEquator1Version(std::string_view version) noexcept
 {
-    static constexpr std::array<std::string_view, 9> supported {
+    static constexpr std::array<std::string_view, 11> supported {
         "1.9.0", "1.9.1", "1.9.3", "1.9.4", "1.9.6",
-        "1.9.7", "1.10.2", "1.11.0", "1.12.1"};
+        "1.9.7", "1.10.2", "1.11.0", "1.12.1",
+        "1.2.0", "1.11.1"};   // tropic: fixes.py, "two more Equator 1 versions"
     return std::find(supported.begin(), supported.end(), version) != supported.end();
 }
 

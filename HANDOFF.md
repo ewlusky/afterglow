@@ -88,7 +88,7 @@ private folder.
 |---|---|---|---|---|
 | SOLO | `.Strobe2` | [apple/Core/solo](apple/Core/solo/README.md) | `sh apple/Core/test/run.sh plain` | more than nine checks in ten pass on the sounds judged |
 | TRIO | `.Cypher2` | [apple/Core/trio](apple/Core/trio/README.md) | `sh apple/Core/trio/test/run.sh` | the same, with the effects and the arpeggiator still to be judged |
-| TROPIC | `.equatorpreset` | [apple/Core/tropic](apple/Core/tropic/README.md) | `sh apple/Core/tropic/test/run.sh` | about eight in ten on the few sounds that need no sample files; sampled sounds have only begun to be judged |
+| TROPIC | `.equatorpreset` (Equator 1 and 2) | [apple/Core/tropic](apple/Core/tropic/README.md) | `sh apple/Core/tropic/test/run.sh` | about eight in ten on the few sounds that need no sample files; sampled sounds have only begun to be judged |
 | RACK | the 29 effects behind SOLO and TRIO | [apple/Core/rack](apple/Core/rack/README.md) | `sh apple/Core/test/run.sh plain` | done and tested |
 
 `apple/Core/band` has SOLO's arpeggiator (`band_arp.c`) and TRIO's step page (`band_seq.c`, whose list of step lengths SOLO uses too).
@@ -214,10 +214,12 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
    loading them empties the other places.** So the format has to learn the twelve places first; then GlowCore has to offer it to the apps, and
    `Song` in `apple/App/Song.swift` to keep it.
 4. **ATELIER Synth on TestFlight,** then the test in Logic before its first release.
-5. **TROPIC on a real iPad.** It plays Equator2 presets in both apps' slots; the load on a device is not known yet (ATELIER's own sounds page
+5. **TROPIC on a real iPad.** It plays Equator and Equator2 presets in both apps' slots; the load on a device is not known yet (ATELIER's own sounds page
    shows it). Its sample sets of 16 MB and more are read from the storage (`apple/Core/glow_store.c`).
    A modulation route the engine does not have is left out and the rest plays (`tropic_left_out`). Still refused: delays longer than its
    storage limit, a loop of routes, a few files with numbers written oddly or a setting given twice.
+   Equator (1) presets, against 72 of the original's recordings: 30 close on every count, the tone 1.1 dB off in the median (it was 4 and 5.1 dB with
+   the player's own voices). Still off: how far Slide opens a sound, very short decays, the bitcrusher's Blend and Reduce, combs fed back all the way.
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
 7. **A listening check.** All closeness so far is measured; nobody has compared by ear.
 8. **Large sampled sounds from the disk for the player's own engine too** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)): TROPIC

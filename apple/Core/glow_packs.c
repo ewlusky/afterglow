@@ -978,10 +978,16 @@ static void noise_pack(glow_scan *sc, int man)
           glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
                                  ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, 0, 0);
           v->file = p;
-          s->voice = v;
+          s->voice = v; s->preset = p;                     /* (TROPIC plays it; the voice is there where it does not) */
           continue;
         }
-        skipped(sc, &m, name, set.n ? join(oa, LIT("its samples ("), set, LIT(") are not in this pack")) : LIT("a synth sound (no samples)"));
+        str why = set.n ? join(oa, LIT("its samples ("), set, LIT(") are not in this pack")) : LIT("a synth sound (no samples)");
+        /* (one that names no set and has no oscillator heard is silent there too, and one torn off does not read) */
+        if (!set.n || find(pre, LIT("</EQUATOR_PRESET>"), 0) == NPOS) { skipped(sc, &m, name, why); continue; }
+        /* a page leaves it out, TROPIC plays it once another zip has the set */
+        glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
+                               ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, 0, 0);
+        s->preset = p; s->page = dup_s(&sc->keep, why);
         continue;
       }
       int nz = 0, has_release = 0; double release = 0;
@@ -990,7 +996,7 @@ static void noise_pack(glow_scan *sc, int man)
       glow_psound *s = sound(sc, &m, name, 0, guess_cat(oa, name, tags), tags, desc, ncols > 0 ? cols[0] : 0xff8a3du,
                              ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, z, nz);
       s->has_release = has_release; s->release = release;
-      if (is_equator2(head)) s->preset = p;
+      s->preset = p;
     } else if (startsi(engine, LIT("multisynth")) && p >= 0) {
       str res_dir = join(oa, name_of(sc, p), LIT(".resources/"), LIT(""));
       kfile *files = 0; int nf = 0, cf = 0, nres = 0, total = glow_zip_count(sc->z);

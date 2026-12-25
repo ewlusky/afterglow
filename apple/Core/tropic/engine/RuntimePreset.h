@@ -105,6 +105,7 @@ struct RuntimePreset
     std::array<std::array<float, 3>, 2> filterSends {};
     std::array<std::array<float, 3>, 2> filterSendValues {};
     std::array<float, 2> filterInputGains {};
+    bool oneOutput = false;   // tropic: fixes.py, "Equator 1's one chain"
     int keyShift = 0;   // tropic: semitones that Octave Shift and Transpose move each key (fixes.py, "Octave Shift and Transpose move the key")
     std::array<float, 5> ringModSends {};
     std::array<float, 5> ringModSendValues {};
@@ -397,6 +398,7 @@ private:
         bool flipFlop = false;
         std::array<MultiModPlayhead, 2> multiMod;
         std::array<VoiceEnvelope, 4> envelopes;
+        std::array<float, 4> heldLevels {};   // tropic: as above
         std::array<LfoPlayhead, 5> lfos;
         std::array<MathState, 4> maths;
     };
@@ -425,6 +427,15 @@ private:
     std::unique_ptr<EffectRack> effects;
     std::array<std::array<std::unique_ptr<FilterProcessor>, 2>, mpeVoiceCount> filters;
     std::array<std::uint64_t, mpeVoiceCount> filterVoiceSerials {};
+    struct FilterRing   // tropic: fixes.py, "Equator 1's filters ring on"
+    {
+        int left = 0, note = 60;   // samples still to go once it is quiet
+        std::array<float, 3> gains {};
+        std::array<float, 2> cutoffOffsets {};
+        std::array<std::array<float, 10>, 2> filterOffsets {};
+        std::array<std::array<float, 3>, 2> filterSendOffsets {};
+    };
+    std::array<FilterRing, mpeVoiceCount> filterRings {};
     std::array<StereoBlock, 3> outputBuses;
     std::array<std::array<float, 5>, 6> sourceSends {};
     std::array<std::array<float, 5>, 6> sourceSendValues {};
@@ -442,6 +453,7 @@ private:
     std::array<std::array<float, 3>, 2> filterSends;
     std::array<std::array<float, 3>, 2> filterSendValues;
     std::array<float, 2> filterInputGains;
+    bool oneOutput = false;   // tropic: as above
     FilterRouting filterRouting;
     int keyShift = 0;   // tropic: fixes.py, "Octave Shift and Transpose move the key"
     float routingFeedbackBase = 0.0F;

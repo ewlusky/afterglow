@@ -36,7 +36,7 @@ public struct GlowPackSound: Identifiable {
   /// A synth voice read from a preset of oscillators, not samples: no zones, and no memory to speak of.
   public let isSynth: Bool
 
-  /// An Equator2 preset, which TROPIC plays (Core/include/glow_tropic.h). Its samples may lie in another zip of the folder.
+  /// An Equator preset, which TROPIC plays (Core/include/glow_tropic.h). Its samples may lie in another zip of the folder.
   public let isTropic: Bool
   /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there.
   let zip: GlowZip
@@ -511,14 +511,14 @@ public final class GlowLibrary {
   /// A synth voice has nothing to decode: it is played for a moment, unheard, for its level (GlowCore opens a second
   /// engine for that and closes it again: the app runs one, so one is free, and GlowEngine.spare keeps it so).
   ///
-  /// An Equator2 preset is made for TROPIC, with its samples from whichever zip has them. One that is nothing but
-  /// samples falls back on those when TROPIC does not take it. `load` of what comes back says how much of one core's
+  /// An Equator preset (1 or 2) is made for TROPIC, with its samples from whichever zip has them. One that has samples of
+  /// its own, or that could be read as a synth voice, falls back on that when TROPIC does not take it. `load` of what comes back says how much of one core's
   /// time a held note took here.
   public static func prepare(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) throws -> GlowReady {
     if sound.isTropic {
       do {
         return try tropic(sound, budget: budget == GlowLibrary.budget ? tropicBudget : budget)
-      } catch where sound.zones > 0 {}
+      } catch where sound.zones > 0 || sound.isSynth {}
     }
     var made = glow_made()
     var why: UnsafePointer<CChar>?

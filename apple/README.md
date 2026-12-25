@@ -297,7 +297,7 @@ left out of the device's backups: a pack can be added again.
 A zip is somebody's file and may be damaged, so nothing a file says is believed before it is checked: no size is asked
 of memory that the file's own bytes could not fill.
 
-### Equator2 presets
+### Equator and Equator2 presets
 
 `glow_tropic.c` (`include/glow_tropic.h`) makes a slot's sound of TROPIC with one preset in it. The engine asks such a slot's
 instrument for its frames instead of playing voices of its own (`app/ag_engine.h`, `ag_host`, in native builds only): every note
@@ -307,11 +307,15 @@ every zip of the folder; a library's zips say in `glowneeds.txt` which one has w
 third of the slots' room, and one that is larger is not played yet. It is played once unheard for its level. ATELIER's own sounds page says how
 much of its time the engine takes.
 
+Equator (1) presets go the same way since 24 December 2026: `tropic/engine/SOURCE.md` lists what the engine does differently for them, each measured
+on the original. Their first versions' names for a finger's bend, press and strike are read as today's (`tropic.cpp`). One that TROPIC does not take falls
+back on its samples, or on a voice of the player's own engine, below.
+
 ### A pack's synth sounds
 
 Some sounds of a NOISE pack have no samples: each is a preset of ROLI's Equator synthesizer (three oscillators with FM
 between them, noise, two filters, five envelopes, two LFOs and a list of connections from touch, macros, envelopes and
-LFOs to almost any number). The pages leave these out. The native reader plays them, as a translation
+LFOs to almost any number). The pages leave these out. TROPIC plays them (above); where it does not, the native reader has a translation
 (`glow_preset.c`): the engine here is smaller (two oscillators with FM, a sub, a unison pair, noise, one filter, two
 envelopes, one LFO, eight routes, three macros), so a preset is not run as it is. It is worked out as numbers at a
 state of touch, by laws measured on the original (what a level, a time, a cutoff, a curve and a connection's weight

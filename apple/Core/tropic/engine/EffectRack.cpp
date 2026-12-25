@@ -1312,6 +1312,17 @@ struct ChorusState
         setDepth (config.depth);
         setSpeed (config.speed);
         setWidth (config.stereoWidth);
+        settled = config.settled;
+        settle();
+    }
+
+    // tropic: fixes.py, "Equator 1's chorus starts settled": it has run since the preset came, so no note hears its line fill
+    bool settled = false;
+    void settle() noexcept
+    {
+        center = settled ? centerFrames : 0.0;
+        sine = settled ? std::sin (phase) : 0.0;
+        cosine = settled ? std::cos (phase) : 0.0;
     }
 
     void processBlock (float* left, float* right, std::size_t frames) noexcept
@@ -1340,7 +1351,7 @@ struct ChorusState
         std::fill (delay.begin(), delay.end(), std::array<float, 2> {});
         write = 0;
         phase = 0.0;
-        center = sine = cosine = 0.0;
+        settle();
         previousInput = {};
         histories = {};
     }
@@ -1404,6 +1415,16 @@ struct ChorusState
 };
 
 constexpr double minimumTempo = 30.0;
+// tropic: fixes.py, "Equator 1's delay": 29 note lengths from nothing to 16 beats, a half going to the even one, and a
+// time for each side unless they are linked
+double legacyDelayBeats (double raw) noexcept
+{
+    const auto step = static_cast<int> (std::nearbyint (28.0 * raw));
+    constexpr double third[] {1.0, 4.0 / 3.0, 1.5};
+    const auto stop = 28 - step;   // counted from the longest, as the synced LFO's are
+    return step == 0 ? 0.0 : 16.0 * std::exp2 (-std::ceil (stop / 3.0)) * third[(3 - stop % 3) % 3];
+}
+
 constexpr std::array<double, 17> delayBeats {
     0.0, 1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 3.0 / 16.0, 1.0 / 4.0,
     3.0 / 8.0, 2.0 / 3.0, 1.0, 1.5, 2.0, 3.0, 16.0 / 3.0, 8.0, 12.0, 16.0};
@@ -1465,8 +1486,8 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noe
     for (std::size_t channel = 0; channel < 2; ++channel)
     {
         const auto raw = unit (config.delay.length[
-            config.type == EffectType::SimpleDelay || config.delay.link ? 1 : channel], 0.25);
-        const auto beats = delayBeats[static_cast<std::size_t> (
+            (config.type == EffectType::SimpleDelay && ! config.delay.legacy) || config.delay.link ? 1 : channel], 0.25);
+        const auto beats = config.delay.legacy ? legacyDelayBeats (raw) : delayBeats[static_cast<std::size_t> (
             std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
         auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
         if (config.type == EffectType::ModelDelay)
@@ -1948,8 +1969,9 @@ struct DelayState
             for (std::size_t ch = 0; ch < 2; ++ch)
             {
                 dry[ch] = 1.0;
-                wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
-                feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
+                const auto side = timing.legacy && ! timing.link ? ch : 1;   // tropic: Equator 1 has one for each side
+                wet[ch] = unit (config.simpleDelay.wet[side], 0.6);
+                feedback[ch] = unit (config.simpleDelay.feedback[side], 0.1);
             }
         else if (kind == EffectType::ModelDelay)
         {
@@ -2011,8 +2033,8 @@ struct DelayState
         for (std::size_t ch = 0; ch < 2; ++ch)
         {
             const auto raw = unit (
-                timing.length[kind == EffectType::SimpleDelay || timing.link ? 1 : ch], 0.25);
-            const auto beats = delayBeats[static_cast<std::size_t> (
+                timing.length[(kind == EffectType::SimpleDelay && ! timing.legacy) || timing.link ? 1 : ch], 0.25);
+            const auto beats = timing.legacy ? legacyDelayBeats (raw) : delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto seconds = timing.sync ? beats * 60.0 / bpm : 2.0 * raw;
             if (kind == EffectType::ModelDelay)

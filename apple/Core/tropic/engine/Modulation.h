@@ -426,6 +426,7 @@ struct RuntimeLfo
     float frequency = 0.5F;
     float level = 1.0F;
     float fadeSeconds = 0.0001F;
+    int syncSteps = 34;   // tropic: fixes.py, "Equator 1's synced LFO": its knob has 29 stops
 };
 
 /**
@@ -570,6 +571,7 @@ struct EnvelopeSettings
     float normalizedRelease = 0.0F;
     float normalizedPluckWidth = 0.1F;
     float holdSeconds = 0.0F;   // tropic: fixes.py, "a mod envelope's shortest attack" (last, for positional init)
+    float longestSeconds = 32.0F;   // tropic: fixes.py, "Equator 1's envelopes" (5 there)
 };
 
 /**

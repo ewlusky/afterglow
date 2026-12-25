@@ -119,6 +119,7 @@ struct ChorusConfig
     float speed = 0.3F;
     float stereoWidth = 0.5F;
     float dryWet = 0.25F;
+    bool settled = false;   // tropic: fixes.py, "Equator 1's chorus starts settled"
 };
 
 /** Copied Compressor settings in preset units. Any thread can copy them without failure. */
@@ -223,13 +224,14 @@ struct EffectFilterConfig
 struct DelayTimingConfig
 {
     std::array<double, 2> length {0.25, 0.25};
+    bool legacy = false;   // tropic: fixes.py, "Equator 1's delay"
     bool sync = false;
     bool link = true;
 };
 
 inline constexpr double maximumEffectSampleRate = 384000.0;
 inline constexpr std::size_t maximumSimpleDelayRingFrames = 12'288'003;
-inline constexpr std::size_t maximumSimpleDelayRackFrames = maximumSimpleDelayRingFrames;
+inline constexpr std::size_t maximumSimpleDelayRackFrames = 3 * maximumSimpleDelayRingFrames;   // tropic: fixes.py, "room for the longest delay beside the pads'"
 
 /** Simple Delay channel settings. The settings own no state and copy without failure on any thread. */
 struct SimpleDelayConfig

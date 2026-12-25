@@ -25,17 +25,19 @@ constexpr std::size_t performanceControlCount = 5;
 // synced times and Solstice's own synced effects run). An LFO has 35 stops, a multi-mod 29; the stop is the nearest,
 // a half going to the longer. The last stop (the knob at 0) stands still, on an LFO and a multi-mod alike. Returns
 // beats, 0 for still.
-inline double studioSyncBeats (const float frequency, const int steps) noexcept
+inline double studioSyncBeats (const float frequency, const int steps, const bool halfToEven = false) noexcept
 {
-    const auto stop = static_cast<int> (std::floor (
-        static_cast<double> (steps) * (1.0 - static_cast<double> (std::clamp (frequency, 0.0F, 1.0F))) + 0.5));
+    const auto place = static_cast<double> (steps) * static_cast<double> (std::clamp (frequency, 0.0F, 1.0F));
+    // (Equator 1's LFO, 28 steps of a full knob: a half goes to the even stop, read at 1/8, 3/8, 5/8 and 7/8)
+    const auto stop = halfToEven ? steps - static_cast<int> (std::nearbyint (place))
+                                 : static_cast<int> (std::floor (static_cast<double> (steps) - place + 0.5));
     if (stop == steps)
         return 0.0;
     constexpr double third[] {1.0, 4.0 / 3.0, 1.5};
     return std::exp2 (std::floor (stop / 3.0) - 5.0) * third[stop % 3];
 }
 constexpr double legacyModeOneKeytrackingMaximum =
-    1.0116279125213623047;
+    1.125;   // tropic: fixes.py, "odd key tracking curves" (was the highest of the author's own)
 
 using Parameters = std::unordered_map<std::string, std::string>;
 
@@ -247,6 +249,15 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Slide Absolute To Relative Mode Enabled",
           "Slide Absolute To Relative Mode Enabled", "1");
     parameters["Effects Bypass"] = "0";
+    parameters["Legacy Envelope Times"] = "1";
+    // tropic: fixes.py, "Equator 1's ring": oscillator 1 times oscillator 2, with sends of its own
+    copy ("Source 1 Ring Mod Amount", "RingModEnabled", "0");
+    parameters["Source 1 Ring Mod Source"] = "1";
+    copy ("Ring Mod to Filter 1 Mixer Gain", "RingModFilter 1", "0");
+    copy ("Ring Mod to Filter 2 Mixer Gain", "RingModFilter 2", "0");
+    copy ("Ring Mod to FX 1 Mixer Gain", "RingModFX", "0");
+    copy ("Ring Mod to FX 2 Mixer Gain", "RingModReverb", "0");
+    copy ("Ring Mod to Dry Mixer Gain", "RingModDry", "0");
     parameters["Effect Routing Type"] = "1";
     parameters["Effect Routing Feedback"] = "0";
 
@@ -333,13 +344,12 @@ Parameters legacyParameters (const preset::PresetDocument& document)
               "Input " + numberText + " to FX", "0");
         copy ("Input " + numberText + " to FX 2 Mixer Gain",
               "Input " + numberText + " to Reverb", "0");
-        copy ("Input " + numberText + " to Dry Mixer Gain",
-              "Input " + numberText + " to Dry", "0");
-        copy ("Input " + numberText + " to Output",
+        copy ("Input " + numberText + " to Dry Mixer Gain",   // tropic: "to Output" is its name for the dry way
               "Input " + numberText + " to Output", "0");
+        parameters["Input " + numberText + " to Output"] = "0";
     }
-    copy ("Output to FX 1 Mixer Gain", "Output gain to FX", "0");
-    copy ("Output to FX 2 Mixer Gain", "Output gain to Reverb", "0");
+    copy ("Output to FX 1 Mixer Gain", "Output gain to FX", "1");
+    copy ("Output to FX 2 Mixer Gain", "Output gain to Reverb", "1");
     copy ("Output to Dry Mixer Gain", "Output gain to Dry", "1");
 
     constexpr std::array<std::string_view, 3> sourceFilters {
@@ -458,11 +468,11 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Effect 5 Simple Delay Left Wet", "LevelLeft");
     copy ("Effect 5 Simple Delay Right Wet", "LevelRight");
     parameters["Effect 5 Legacy Stereo Channels"] = "1";
-    enable (7, 8, "ReverbEnabled");
-    copy ("Effect 7 Room Reverb Dry / Wet", "Reverb Wet");
-    copy ("Effect 7 Room Reverb Delay", "Reverb Pre Delay");
-    copy ("Effect 7 Room Reverb Damping", "Reverb Damping");
-    copy ("Effect 7 Room Reverb Size", "Reverb Size");
+    enable (6, 8, "ReverbEnabled");   // tropic: after the delay, on the same sum
+    copy ("Effect 6 Room Reverb Dry / Wet", "Reverb Wet");
+    copy ("Effect 6 Room Reverb Delay", "Reverb Pre Delay");
+    copy ("Effect 6 Room Reverb Damping", "Reverb Damping");
+    copy ("Effect 6 Room Reverb Size", "Reverb Size");
     return parameters;
 }
 
@@ -591,7 +601,7 @@ std::string legacyRouteDestination (std::string_view destination, double fmConfi
         {"Reverb Size", 60}}};
     for (const auto& [oldName, parameter] : reverb)
         if (name == oldName)
-            return "Effect 7:" + std::to_string (parameter);
+            return "Effect 6:" + std::to_string (parameter);
     return {};
 }
 
@@ -1520,14 +1530,14 @@ bool compileKeytrackingLane (
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     if (curve->points.empty()
         && preset::isEquator1Version (document.version().value)
-        && *mode == 0.0)
+        && *mode <= 1.0)   // tropic: fixes.py, "odd key tracking curves"
     {
         points = {{
             {0.0F, 0.0F, 0.0F},
             {1.0F, 1.0F, 0.0F},
         }};
         const auto compiled = compileModulationCurve (points.data(), 2);
-        runtime = {KeytrackingMode::Add, compiled.curve};
+        runtime = {*mode == 1.0 ? KeytrackingMode::Scale : KeytrackingMode::Add, compiled.curve};
         return compiled.valid();
     }
     const bool legacyModeOne =
@@ -1555,7 +1565,9 @@ bool compileKeytrackingLane (
             || (aboveUnity && *y > legacyModeOneKeytrackingMaximum))
             return false;
         points[index] = {
-            static_cast<float> (*x), static_cast<float> (*y), 0.0F};
+            static_cast<float> (*x),
+            // tropic: (Equator 1 has them a hair below 0, and above 1 where 1 is no limit already)
+            std::clamp (static_cast<float> (*y), 0.0F, aboveUnity ? 2.0F : 1.0F), 0.0F};
     }
     const auto compiled = compileModulationCurve (
         points.data(), curve->points.size(), 0.0F,
@@ -1711,6 +1723,8 @@ bool compileLfoLane (
         static_cast<RuntimeLfo::Shape> (static_cast<int> (*shape)),
         *trigger > 0.5F, *sync > 0.5F, *polarity > 0.5F, *frequency, *level,
         0.0001F + 4.9999F * *fade};
+    if (parameters.find ("Legacy Envelope Times") != parameters.end())   // tropic: as above
+        runtime.syncSteps = 28;
     return true;
 }
 
@@ -1769,6 +1783,9 @@ std::optional<EnvelopeSettings> compileEnvelope (
     const Parameters& parameters, const std::string& prefix,
     const bool ampEnvelope, std::string& rejected)
 {
+    // tropic: fixes.py, "Equator 1's envelopes": its longest stage is 5 s, not 32 (legacyParameters says which it is)
+    const auto older = parameters.find ("Legacy Envelope Times");
+    const double longest = older != parameters.end() && older->second == "1" ? 5.0 : 32.0;
     static_cast<void> (ampEnvelope);
     const auto value = [&] (const char* field, const double fallback = 0.0)
     {
@@ -1833,10 +1850,10 @@ std::optional<EnvelopeSettings> compileEnvelope (
     };
     EnvelopeSettings result {
         static_cast<float> (*level),
-        seconds (*attack, 0.0001, 32.0),
-        seconds (*decay, 0.0001, 32.0),
+        seconds (*attack, 0.0001, longest),
+        seconds (*decay, 0.0001, longest),
         static_cast<float> (*sustain),
-        seconds (*release, 0.005, 32.0),
+        seconds (*release, 0.005, longest),
         EnvelopeCurve (*decaySlope),
         EnvelopeCurve (*releaseSlope),
         static_cast<float> (*attack),
@@ -1849,6 +1866,7 @@ std::optional<EnvelopeSettings> compileEnvelope (
         static_cast<float> (*release),
         static_cast<float> (*pluckWidth),
     };
+    result.longestSeconds = static_cast<float> (longest);
     if (result.sync)
     {
         result.attackSeconds = static_cast<float> (
@@ -1975,6 +1993,7 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
             const auto left = raw ("Legacy Stereo Channels") > 0.5
                 ? setting ("Delay Left Length", right) : right;
             slot.delay.length = {left, right};
+            slot.delay.legacy = raw ("Legacy Stereo Channels") > 0.5;   // tropic: as above
             slot.delay.link = toggle ("LR Delay Link Enabled", true);
         }
         else if (slot.type == EffectType::ModelDelay)
@@ -2081,6 +2100,7 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
                     unit ("Chorus Speed", slot.chorus.speed),
                     unit ("Chorus Stereo Width", slot.chorus.stereoWidth),
                     unit ("Chorus Dry / Wet", slot.chorus.dryWet)};
+                slot.chorus.settled = parameters.find ("Legacy Envelope Times") != parameters.end();   // tropic: Equator 1's
                 break;
             case EffectType::RoomReverb:
                 slot.roomReverb = {
@@ -2572,7 +2592,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     for (std::size_t i = 0; i < runtime.filterSends.size(); ++i)
     {
         runtime.filters[i] = compileFilter (
-            parameters, "Filter " + std::to_string (i + 1) + " ", ! legacy);   // tropic: every filter's comb adds
+            parameters, "Filter " + std::to_string (i + 1) + " ", true);   // tropic: every filter's comb adds, Equator 1's too
         for (std::size_t output = 0; output < runtime.filterSends[i].size(); ++output)
         {
             runtime.filterSendValues[i][output] = static_cast<float> (std::clamp (
@@ -2603,8 +2623,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         if (! compileSource (runtime.sources[i], parameters, i, presetSemitones, runtime.keyShift))
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
         runtime.sources[i].config.filter = compileFilter (
-            parameters, "Source " + std::to_string (i + 1) + " Filter ", ! legacy);   // tropic: its comb adds too
+            parameters, "Source " + std::to_string (i + 1) + " Filter ", true);   // tropic: its comb adds too
     }
+    runtime.oneOutput = legacy;
     if (legacy
         && number (parameters, "Legacy FM Enabled") > 0.5
         && ! legacyFmPaths (number (parameters, "Legacy FM Configuration"))
@@ -2674,6 +2695,12 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.pluckWidthSeconds = runtime.ampEnvelope.pluckWidthSeconds;
             source.config.envelopeSync = runtime.ampEnvelope.sync;
             source.config.normalizedAttack = runtime.ampEnvelope.normalizedAttack;
+            source.config.longestEnvelopeSeconds = runtime.ampEnvelope.longestSeconds;
+            source.config.legacyLevel = legacy;
+            if (legacy && runtime.ampEnvelope.repeat == EnvelopeRepeat::AdAdr)
+                source.config.sustainLevel = 0.0F;   // tropic: fixes.py, "Equator 1's envelope loop"
+            if (legacy)   // tropic: whole semitones with a route on it too (fixes.py, "Equator 1's coarse tuning")
+                source.config.coarseValue = std::round (48.0F * source.config.coarseValue) / 48.0F;
             source.config.normalizedDecay = runtime.ampEnvelope.normalizedDecay;
             source.config.normalizedRelease = runtime.ampEnvelope.normalizedRelease;
             source.config.normalizedPluckWidth = runtime.ampEnvelope.normalizedPluckWidth;
@@ -2737,6 +2764,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             connection.destination = legacyRouteDestination (
                 connection.destination,
                 number (parameters, "Legacy FM Configuration"));
+            // tropic: Equator 1 keeps the first of two rows that wire the same pair
+            if (routes.count ({connection.source, connection.destination}) != 0)
+                continue;
             if (connection.destination.empty())
             {
                 result.diagnostics.push_back ({
@@ -3630,9 +3660,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             ? preset::parseStoredNumber (connection.mapping->value)
             : std::optional<double> {0.0};
         const bool extendedKeytrackingRoute =
-            aboveUnityKeytracking
-            && destination == RuntimeModulationDestination::SourceLevel
-            && target < 3
+            aboveUnityKeytracking           // tropic: to any destination (fixes.py, "key tracking above 1 goes anywhere")
             && connection.nodes.empty()
             && mapping && *mapping == 0.0;
         if (aboveUnityKeytracking && ! extendedKeytrackingRoute)
@@ -3851,6 +3879,16 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
                 continue;
             }
+        }
+        // tropic: fixes.py, "how long an Equator 1 voice lives": till every envelope on its level has let go
+        if (legacy && destination == RuntimeModulationDestination::SourceLevel && target < runtime.sources.size()
+            && static_cast<float> (*weight) != 0.0F && runtime.noteSources
+            && (source == RuntimeModulationSource::Envelope2 || source == RuntimeModulationSource::Envelope))
+        {
+            const std::size_t lane = source == RuntimeModulationSource::Envelope2 ? 0 : sourceTarget;
+            auto& tail = runtime.sources[target].config.legacyTailSeconds;
+            if (lane < runtime.noteSources->envelopes.size())
+                tail = std::max (tail, runtime.noteSources->envelopes[lane].releaseSeconds);
         }
         const auto multiTarget =
             source == RuntimeModulationSource::MultiMod
@@ -4339,6 +4377,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
                 || (event.performanceSerial != 0 && voice.serial != event.performanceSerial))
                 continue;
             voice.release = true;
+            if (oneOutput)   // tropic: Equator 1 lets the press go with the key (fixes.py, "Equator 1's key-up")
+                voice.touch[2].start (voice.press, 0.0F, rate);
             // tropic: Studio reads a key-up's velocity as JUCE's MPE does, 0 to 64 to 127 onto 0, 8192, 16383 of 16383 (64 is
             // 0.50003, not 0.50394), as Solstice already reads the strike in SourceProcessor
             voice.lift = static_cast<float> (event.velocity == 127 ? 16383
@@ -4711,6 +4751,8 @@ PresetProcessor::modulationFrames (
                     settings.sustainLevel + routeSum (
                         RuntimeModulationDestination::EnvelopeSustain, lane),
                     0.0F, 1.0F);
+                if (oneOutput && settings.repeat == EnvelopeRepeat::AdAdr)
+                    settings.sustainLevel = 0.0F;   // tropic: its loop falls all the way (fixes.py, "Equator 1's envelope loop")
                 settings.level = std::clamp (
                     settings.level + routeSum (
                         RuntimeModulationDestination::EnvelopeLevel, lane),
@@ -4726,7 +4768,7 @@ PresetProcessor::modulationFrames (
                     settings.normalizedPluckWidth + routeSum (
                         RuntimeModulationDestination::EnvelopePluckWidth, lane), 0.0F, 1.0F);
                 settings.attackSeconds = 0.0001F
-                    + 31.9999F * settings.normalizedAttack * settings.normalizedAttack;
+                    + (settings.longestSeconds - 0.0001F) * settings.normalizedAttack * settings.normalizedAttack;
                 // tropic: fixes.py, "a mod envelope's shortest attack": Studio's mod envelopes rise over 2.25 ms at
                 // the least and stay at the top 1.8 ms more before they fall (read unsynced; a synced attack is set below)
                 if (! settings.sync && settings.attackSeconds < 0.00225F)
@@ -4735,7 +4777,7 @@ PresetProcessor::modulationFrames (
                     settings.holdSeconds = 0.0018F;
                 }
                 settings.releaseSeconds = 0.005F
-                    + 31.995F * settings.normalizedRelease * settings.normalizedRelease;
+                    + (settings.longestSeconds - 0.005F) * settings.normalizedRelease * settings.normalizedRelease;
                 settings.pluckWidthSeconds = 0.0001F
                     + 1.9999F * settings.normalizedPluckWidth * settings.normalizedPluckWidth;
                 if (settings.sync)
@@ -4749,8 +4791,14 @@ PresetProcessor::modulationFrames (
                 }
                 else
                     settings.decaySeconds = 0.0001F
-                        + (32.0F - 0.0001F)
+                        + (settings.longestSeconds - 0.0001F)
                             * settings.normalizedDecay * settings.normalizedDecay;
+                if (oneOutput)   // tropic: a key-up holds the level where it is (fixes.py, "Equator 1's key-up")
+                {
+                    if (! voice.release)
+                        voice.heldLevels[lane] = settings.level;
+                    settings.level = voice.heldLevels[lane];
+                }
                 frame.envelopes[lane] = settings.level
                     * voice.envelopes[lane].next (
                         settings, rate, voice.release);
@@ -4892,7 +4940,7 @@ void PresetProcessor::advanceModulation (
         const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
         const auto half = std::floor (2.0 * playhead.phase);   // tropic: which half of its cycle the LFO was in
         playhead.age += 1.0 / rate;
-        const auto syncBeats = config.sync ? studioSyncBeats (frequency, 34) : 0.0;   // tropic: as above
+        const auto syncBeats = config.sync ? studioSyncBeats (frequency, config.syncSteps, config.syncSteps == 28) : 0.0;   // tropic: as above
         playhead.phase += config.sync
             ? (syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0)
             : 40.0 * static_cast<double> (frequency) / rate;
@@ -5112,6 +5160,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       effects (std::make_unique<EffectRack> (preset.effects, sampleRate)), filterSends (preset.filterSends),
       filterSendValues (preset.filterSendValues),
       filterInputGains (preset.filterInputGains),
+      oneOutput (preset.oneOutput),
       ringModSends (preset.ringModSends),
       ringModSendValues (preset.ringModSendValues),
       filterRouting (preset.filterRouting),
@@ -6628,6 +6677,17 @@ void PresetProcessor::processBlock (
         for (std::size_t voice = 0; voice < voices.size(); ++voice)
         {
             auto& mix = voices[voice];
+            // tropic: Equator 1's filters ring on after the note (fixes.py, "Equator 1's filters ring on")
+            const auto rings = mix.serial == 0 && oneOutput && filterRings[voice].left > 0;
+            if (rings)
+            {
+                mix.serial = filterVoiceSerials[voice];
+                mix.note = filterRings[voice].note;
+                mix.gains = filterRings[voice].gains;
+                mix.cutoffOffsets = filterRings[voice].cutoffOffsets;
+                mix.filterOffsets = filterRings[voice].filterOffsets;
+                mix.filterSendOffsets = filterRings[voice].filterSendOffsets;
+            }
             if (mix.serial == 0)
                 continue;
             const std::array<float, 2> filterInputsLeft {
@@ -6678,6 +6738,22 @@ void PresetProcessor::processBlock (
                 mix.right[0] += mix.right[1];
             }
             filterVoiceSerials[voice] = mix.serial;
+            if (oneOutput)
+            {
+                auto& ring = filterRings[voice];
+                if (! rings)
+                {
+                    ring.note = mix.note;
+                    ring.gains = mix.gains;
+                    ring.cutoffOffsets = mix.cutoffOffsets;
+                    ring.filterOffsets = mix.filterOffsets;
+                    ring.filterSendOffsets = mix.filterSendOffsets;
+                }
+                const auto loudest = std::max ({std::abs (mix.left[0]), std::abs (mix.right[0]),
+                    std::abs (mix.left[1]), std::abs (mix.right[1])});
+                ring.left = ! rings || loudest > 1.0e-4F
+                    ? static_cast<int> (0.05 * rate) : ring.left - 1;
+            }
             const auto outputs = filterRouting == FilterRouting::Serial || filterRouting == FilterRouting::Summed
                 ? 1 : filterSends.size();
             for (std::size_t filter = 0;
@@ -6701,8 +6777,10 @@ void PresetProcessor::processBlock (
                     mix.left[outputStart + bus] += mix.left[filter] * gain;
                     mix.right[outputStart + bus] += mix.right[filter] * gain;
                 }
-                outputBuses[bus].left[frame] += mix.left[outputStart + bus] * mix.gains[bus];
-                outputBuses[bus].right[frame] += mix.right[outputStart + bus] * mix.gains[bus];
+                // tropic: Equator 1 sums its three ways out, and its effects follow one another on the sum
+                auto& way = outputBuses[oneOutput ? 0 : bus];
+                way.left[frame] += mix.left[outputStart + bus] * mix.gains[bus];
+                way.right[frame] += mix.right[outputStart + bus] * mix.gains[bus];
             }
         }
         advanceModulation (performance, noteValues, globalMacroOffsets);

@@ -65,6 +65,59 @@ static void hear(glow *g, int frames, float rate)     /* what it plays from here
 }
 static void m3(glow *g, int st, int a, int b) { glow_midi(g, GLOW_PORT_SCREEN, 0, 1, st, a, b); }
 
+/* Equator 1's presets: a sine made up here, written as its first versions write (a finger's bend is "Bend 1", a route
+   closes itself, key tracking goes a hair above 1, a macro's number has two points), and one of a version nobody plays. */
+static void equator1(void)
+{
+  static const char *const VERSION[2] = { "1.9.1", "1.1" };
+  static zipper zc;
+  char *t = (char *)malloc(1 << 14), why[200];
+  add(&zc, "C/Equator/Presets/x.txt", "x", 1);
+  for (int k = 0; k < 2; k++) {
+    int n = snprintf(t, 1 << 14, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<EQUATOR_PRESET version=\"%s\" uuid=\"0123456789abcdef0123456789abcdef\" tags=\"Lead\" description=\"made up\">\n  <MODMATRIX>\n"
+      "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0\"/>\n"
+      "    <CONNECTION source=\"Bend 1:0\" dest=\"Oscillator Coarse:0\" weight=\"1\" mapping=\"0\"/>\n"
+      "    <CONNECTION source=\"Keytracking 1:0\" dest=\"Amp Envelope:4\" weight=\"0.25\" mapping=\"0\"/>\n"
+      "    <CONNECTION source=\"Nobody 1:0\" dest=\"Filter 1 Cutoff:0\" weight=\"1\" mapping=\"0\"/>\n  </MODMATRIX>\n"
+      "  <KEYTRACKING mode=\"1\">\n    <NODE pitch=\"0\" amount=\"1.0125\"/>\n    <NODE pitch=\"9.99e-05\" amount=\"1\"/>\n    <NODE pitch=\"1\" amount=\"1\"/>\n  </KEYTRACKING>\n", VERSION[k]);
+    static const char *const P[][2] = { { "OSC 1Enabled", "1" }, { "OSC 1Level", "1" }, { "OSC 1Waveform", "1" }, { "OSC 1Filter 1", "1" }, { "Filter 1Enabled", "1" }, { "Filter 1CutOff", "1" }, { "Input 1 to Output", "1" }, { "OSC 2Enabled", "0" }, { "OSC 3Enabled", "0" },
+      { "Sampler 1Enabled", "0" }, { "Sampler 2Enabled", "0" }, { "NoiseEnabled", "0" }, { "Amp EnvelopeAttack", "0" }, { "Amp EnvelopeDecay", "0.3" }, { "Amp EnvelopeSustain", "1" }, { "Amp EnvelopeRelease", "0.1" }, { "Amp EnvelopeLevel", "0.5" } };
+    for (size_t i = 0; i < sizeof P / sizeof *P; i++) n += snprintf(t + n, (size_t)((1 << 14) - n), "  <PARAM id=\"%s\" value=\"%s\"/>\n", P[i][0], P[i][1]);
+    n += snprintf(t + n, (size_t)((1 << 14) - n), "  <MacroValues>\n    <Macro:0 Value=\"0.0.5\"/>\n  </MacroValues>\n  <MacroDescriptions>\n    <MacroDescripton:0 Value=\"Glow\"/>\n  </MacroDescriptions>\n</EQUATOR_PRESET>\n");
+    add(&zc, k ? "C/Equator/Presets/p2.equatorpreset" : "C/Equator/Presets/p1.equatorpreset", t, (size_t)n);
+  }
+  free(t);
+  const char *man = "<SoundPack name=\"C\">\n<Preset name=\"First\" engine=\"Equator\" path=\"Equator/Presets/p1.equatorpreset\"/>\n<Preset name=\"Old\" engine=\"Equator\" path=\"Equator/Presets/p2.equatorpreset\"/>\n</SoundPack>\n";
+  add(&zc, "C/C.manifest", man, strlen(man));
+  glow_zip *c = shut(&zc);
+  glow_scan *sc = c ? glow_scan_zip(c, "Pack C", 0) : 0;
+  const glow_ppack *p = sc && glow_scan_packs(sc) ? glow_scan_pack(sc, 0) : 0;
+  OK(p && p->nsounds == 2 && p->sounds[0].preset >= 0 && p->sounds[0].voice && p->sounds[1].preset >= 0, "an Equator 1 preset is for TROPIC too, with a voice of the engine's own to fall back on (%s)", p && p->nskipped ? p->skipped[0].why : "none left out");
+  if (!p || p->nsounds != 2) return;
+  const glow_scan *shelf[1] = { sc };
+  glow_tropic_made made;
+  glow_sound *one = glow_tropic_prepare(c, &p->sounds[0], shelf, 1, 48000, 1e9, NO_STORE, &made, why, sizeof why);
+  OK(one != 0, "it is made: %.1f LUFS brought up by %.2f %s", made.lufs, made.gain, one ? "" : why);
+  glow_sound *old = glow_tropic_prepare(c, &p->sounds[1], shelf, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
+  OK(!old && *why, "one of a version nobody plays is not: %s", why);
+  old = glow_pack_prepare(c, &p->sounds[1], 1e9, 0, 0, 0, 0);
+  OK(old != 0, "and has its voice");
+  glow_scan_free(sc); glow_zip_close(c);
+  glow_config cfg = { 48000, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g || !one || !old) { OK(0, "all is there to be played"); return; }
+  const int B = glow_names_of(g)->g_builtin_count();
+  OK(glow_put(g, 0, one) && glow_put(g, 1, old), "both go into slots");
+  glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_SOUND, 0, (float)B); hear(g, 4736, 48000);
+  m3(g, 0x91, 69, 100); hear(g, 24064, 48000);
+  OK(fabs(hz - 440) < 1 && loud > 0.01, "it plays: %.2f Hz, rms %.3f", hz, loud);
+  m3(g, 0xE1, 0, 64 + 16); hear(g, 24064, 48000);
+  OK(fabs(hz - 880) < 3, "and follows the finger by its old name: %.2f Hz", hz);
+  m3(g, 0x81, 69, 0); hear(g, 96000 / 128 * 128, 48000); hear(g, 48000, 48000);
+  OK(loud < 1e-4, "let go it ends (rms %.6f)", loud);
+  glow_close(g);
+}
+
 int main(int argc, char **argv)
 {
   if (argc < 3) { printf("tropicslot MADE FOLDER (an empty one, for the store)\n"); return 2; }
@@ -204,6 +257,7 @@ int main(int argc, char **argv)
   glow_clear(g, 1); hear(g, 4736, 44100); hear(g, 48000, 44100);
   OK(loud < 1e-4 && glow_slot(g, 1) == GLOW_SLOT_EMPTY, "a slot emptied under a held note is silent (rms %.6f)", loud);
   glow_close(g); glow_store_close(st);
+  equator1();
   if (fails) printf("tropicslot: %d FAILED\n", fails); else printf("tropicslot: all passed\n");
   return fails != 0;
 }
