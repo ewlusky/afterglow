@@ -217,7 +217,8 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
 5. **TROPIC on a real iPad.** It plays Equator and Equator2 presets in both apps' slots; the load on a device is not known yet (ATELIER's own sounds page
    shows it). Its sample sets of 16 MB and more are read from the storage (`apple/Core/glow_store.c`).
    A modulation route the engine does not have is left out and the rest plays (`tropic_left_out`), as is
-   the weakest link where modulators move each other in a ring. Of a library of 3,994 presets one is refused: samples of it are missing.
+   the weakest link where modulators move each other in a ring. Of a library of 3,994 presets
+   3,988 play; samples of the other six are missing.
    Equator (1) presets, against 72 of the original's recordings: 30 close on every count, the tone 1.1 dB off in the median (it was 4 and 5.1 dB with
    the player's own voices). Still off: how far Slide opens a sound, very short decays, the bitcrusher's Blend and Reduce, combs fed back all the way.
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
