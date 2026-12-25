@@ -4443,6 +4443,9 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         std::min<int> (event.stream, static_cast<int> (streams.size() - 1)));
     auto& stream = streams[streamIndex];
     *selected = {};
+    auto& played = modulationPlayed[static_cast<std::size_t> (selected - noteModulation.begin())];   // tropic: fixes.py, "Equator 1's note starts"
+    selected->firstNote = oneOutput && ! played ? 0 : -1;
+    played = true;
     selected->active = true;
     selected->channel = event.channel;
     selected->note = event.note;
@@ -4819,6 +4822,11 @@ PresetProcessor::modulationFrames (
                 {
                     settings.attackSeconds = 0.00225F;
                     settings.holdSeconds = 0.0018F;
+                    if (oneOutput)   // tropic: at the top at once, and there for a step (fixes.py, "Equator 1's note starts")
+                    {
+                        settings.attackSeconds = 0.0F;
+                        settings.holdSeconds = 100.0F / 44100.0F;
+                    }
                 }
                 settings.releaseSeconds = 0.005F
                     + (settings.longestSeconds - 0.005F) * settings.normalizedRelease * settings.normalizedRelease;
@@ -4846,7 +4854,10 @@ PresetProcessor::modulationFrames (
                         voice.heldLevels[lane] = wholeLevel - lift;
                         voice.heldSustains[lane] = settings.sustainLevel;
                     }
-                    settings.level = std::clamp (voice.heldLevels[lane] + lift, 0.0F, 1.0F);
+                    // tropic: the first note a voice ever plays brings the Level knob in over four steps (fixes.py, "Equator 1's note starts")
+                    const auto step = voice.firstNote < 0 ? 4 : static_cast<int> (std::min (3.0, voice.firstNote * 441.0 / rate + 1.0e-6)) + 1;
+                    settings.level = std::clamp (voice.heldLevels[lane] + lift
+                        - modulationEnvelopes[lane].level * 0.25F * static_cast<float> (4 - step), 0.0F, 1.0F);
                     settings.sustainLevel = voice.heldSustains[lane];
                 }
                 frame.envelopes[lane] = settings.level
@@ -4971,6 +4982,8 @@ PresetProcessor::modulationFrames (
                 0.0F, 1.0F);
             frame.multiMod[lane] = level * value;
         }
+        if (voice.firstNote >= 0 && ++voice.firstNote > rate)   // tropic: well past its four steps
+            voice.firstNote = -1;
     }
     return frames;
 }
@@ -5189,6 +5202,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     channelGlide = previous.channelGlide;
     channelPress = previous.channelPress;
     noteModulation = previous.noteModulation;
+    modulationPlayed = previous.modulationPlayed;   // tropic: as above
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
@@ -5739,6 +5753,7 @@ void PresetProcessor::reset() noexcept
     feedbackHolds = {};
     effects->reset();
     noteModulation = {};
+    modulationPlayed = {};   // tropic: as above
     stagedDestination = {};
     liveSourceCutoffReads_ = 0;
     liveSourceResonanceReads_ = 0;

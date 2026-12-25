@@ -399,6 +399,7 @@ private:
         std::array<MultiModPlayhead, 2> multiMod;
         std::array<VoiceEnvelope, 4> envelopes;
         std::array<float, 4> heldLevels {};   // tropic: as above
+        int firstNote = -1;   // tropic: how far into its first note ever this voice is (fixes.py, "Equator 1's note starts")
         std::array<float, 4> heldSustains {};   // tropic: fixes.py, "Equator 1's lift"
         std::array<LfoPlayhead, 5> lfos;
         std::array<MathState, 4> maths;
@@ -524,6 +525,7 @@ private:
     std::array<bool, 16> channelQuarterTone {};
     TuningSettings tuning;
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
+    std::array<bool, mpeVoiceCount> modulationPlayed {};   // tropic: which voices have had a note (as above)
     std::unique_ptr<std::array<MpeCache, mpeVoiceCount>> mpeCache;
     std::array<MultiModPlayhead, 2> freeMultiMod;
     std::array<LfoPlayhead, 5> freeLfos;
