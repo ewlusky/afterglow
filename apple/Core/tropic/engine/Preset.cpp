@@ -708,10 +708,10 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         ModMatrixNode node{*x, *y, coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
                             lineSpan(*data->bytes, tag.start, tag.end)};
                         data->connections[*connection->connectionIndex].nodes.push_back(std::move(node));
-                        validateAttributeNumber(*data, *x, "MODMATRIX node x");
-                        validateAttributeNumber(*data, *y, "MODMATRIX node y");
+                        validateStoredNumber(*data, *x, "MODMATRIX node x");
+                        validateStoredNumber(*data, *y, "MODMATRIX node y");
                         if (coef)
-                            validateAttributeNumber(*data, *coef, "MODMATRIX node coef");
+                            validateStoredNumber(*data, *coef, "MODMATRIX node coef");
                     }
                 }
             }
@@ -872,10 +872,10 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
                         lineSpan(*data->bytes, tag.start, tag.end),
                     });
-                    validateAttributeNumber(*data, *x, "Expression node x");
-                    validateAttributeNumber(*data, *y, "Expression node y");
+                    validateStoredNumber(*data, *x, "Expression node x");
+                    validateStoredNumber(*data, *y, "Expression node y");
                     if (coef)
-                        validateAttributeNumber(*data, *coef, "Expression node coef");
+                        validateStoredNumber(*data, *coef, "Expression node coef");
                 }
             }
             if (multiModCurveIndex && tag.selfClosing && stack.size() == 3
@@ -895,10 +895,10 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
                         lineSpan(*data->bytes, tag.start, tag.end),
                     });
-                    validateAttributeNumber(*data, *x, "Multi-mod node x");
-                    validateAttributeNumber(*data, *y, "Multi-mod node y");
+                    validateStoredNumber(*data, *x, "Multi-mod node x");
+                    validateStoredNumber(*data, *y, "Multi-mod node y");
                     if (coef)
-                        validateAttributeNumber(*data, *coef, "Multi-mod node coef");
+                        validateStoredNumber(*data, *coef, "Multi-mod node coef");
                 }
             }
         }

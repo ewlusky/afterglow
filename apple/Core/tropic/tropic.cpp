@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <set>
 #include <memory>
 #include <new>
 #include <string>
@@ -248,11 +249,52 @@ struct tropic
 
 namespace
 {
+/* Modulators that move each other in a ring: the routes of the weakest link in it, numbered from 1 as diagnostics are.
+   Studio goes round such a ring; the engine works them out one after another and cannot. */
+std::vector<std::size_t> weakestLink (const preset::PresetDocument& document)
+{
+    const auto unit = [] (const std::string& port) { return port.substr (0, port.rfind (':')); };
+    struct Link { double weight = 0.0; std::vector<std::size_t> routes; };
+    std::map<std::string, std::map<std::string, Link>> links;
+    for (std::size_t i = 0; i < document.connections().size(); ++i)
+    {
+        const auto& c = document.connections()[i];
+        if (unit (c.source) == unit (c.destination)) continue;
+        auto& l = links[unit (c.source)][unit (c.destination)];
+        l.weight += std::abs (preset::parseStoredNumber (c.weight.value).value_or (0.0));
+        l.routes.push_back (i + 1);
+    }
+    const Link* weakest = nullptr;
+    for (const auto& from : links)
+        for (const auto& to : from.second)
+        {
+            std::vector<std::string> open {to.first};   // does it come back from there?
+            std::set<std::string> seen {to.first};
+            while (! open.empty() && seen.count (from.first) == 0)
+            {
+                const auto next = links.find (open.back());
+                open.pop_back();
+                if (next != links.end())
+                    for (const auto& l : next->second)
+                        if (seen.insert (l.first).second) open.push_back (l.first);
+            }
+            if (seen.count (from.first) != 0 && (weakest == nullptr || to.second.weight < weakest->weight)) weakest = &to.second;
+        }
+    return weakest == nullptr ? std::vector<std::size_t> {} : weakest->routes;
+}
+
 /* The text without the routes the engine will not take, so that the rest of the preset plays; how many there were
    in left. Empty when something else stands in the way too, or a route is not where it says. */
 std::string withoutRoutes (const std::string& text, const preset::PresetDocument& document,
-                           const std::vector<synth::RuntimePresetResult::Diagnostic>& all, int& left)
+                           std::vector<synth::RuntimePresetResult::Diagnostic> all, int& left)
 {
+    if (all.size() == 1 && all[0].route == 0 && all[0].error == synth::RuntimePresetError::UnsupportedRoute)
+    {
+        const auto ring = all[0];
+        all.clear();
+        for (const auto route : weakestLink (document)) { all.push_back (ring); all.back().route = route; }
+        if (all.empty()) return {};
+    }
     std::map<std::size_t, std::size_t> spans;   // (by where they start: they are changed from the last to the first)
     for (const auto& d : all)
     {
@@ -297,6 +339,20 @@ void todaysNames (std::string& text)
         if (second < to && to < text.find ('>', at)) text.erase (second, to - second);
     }
 }
+
+/* A setting without a value says nothing, and is taken out: one that stands there again with a value, and any other
+   but the curve numbers ("... Mapping Coef ...") that a preset of format 2.0.11 has to name. */
+void emptySettings (std::string& text)
+{
+    for (auto at = text.find ("<PARAM id=\""); at != std::string::npos; at = text.find ("<PARAM id=\"", at + 1))
+    {
+        const auto end = text.find ('"', at + 11);
+        if (end == std::string::npos) return;
+        if (text.compare (end, 3, "\"/>") != 0) continue;
+        if (text.substr (at, end - at).find (" Mapping Coef") == std::string::npos
+            || text.find (text.substr (at, end + 1 - at) + " value=\"") != std::string::npos) text.erase (at--, end + 3 - at);
+    }
+}
 } // namespace
 
 extern "C" tropic* tropic_open (const char* text, size_t length, double rate, const tropic_assets* assets, char* why, size_t whySize)
@@ -307,6 +363,7 @@ extern "C" tropic* tropic_open (const char* text, size_t length, double rate, co
         if (! (rate >= 8000.0 && rate <= 384000.0)) { say (why, whySize, "a rate the engine does not play"); return nullptr; }
         std::string own (text, length);
         todaysNames (own);
+        emptySettings (own);
         auto parsed = preset::parse (own);
         if (! parsed.document) { say (why, whySize, "not an Equator2 preset"); return nullptr; }
         auto t = std::make_unique<tropic>();

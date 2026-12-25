@@ -145,7 +145,7 @@ ModulationCurveResult compileStoredCurve (
         const auto coefficient = node.coef
             ? (storedNumbers
                 ? preset::parseStoredNumber (node.coef->value)
-                : parsedNumber (node.coef->value))
+                : preset::parseStoredNumber (node.coef->value))   // tropic: fixes.py, "very small numbers in curves"
             : std::optional<double> {0.0};
         if (! x || ! y || ! coefficient)
             return {{}, ModulationCurveError::InvalidCoordinate};
@@ -1622,10 +1622,11 @@ bool compileMultiModLane (
     std::array<ModulationCurveInput, maxMultiModCurvePoints> points {};
     for (std::size_t point = 0; point < source->points.size(); ++point)
     {
-        const auto x = parsedNumber (source->points[point].x.value);
-        const auto y = parsedNumber (source->points[point].y.value);
+        // tropic: fixes.py, "very small numbers in curves": 5.96e-8 is a number too
+        const auto x = preset::parseStoredNumber (source->points[point].x.value);
+        const auto y = preset::parseStoredNumber (source->points[point].y.value);
         const auto coefficient = source->points[point].coef
-            ? parsedNumber (source->points[point].coef->value)
+            ? preset::parseStoredNumber (source->points[point].coef->value)
             : std::optional<double> {0.0};
         if (! x || ! y || ! coefficient)
             return false;

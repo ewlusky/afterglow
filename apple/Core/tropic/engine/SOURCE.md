@@ -258,3 +258,4 @@ pluck, which now comes down again as the original's does, and the longest delays
 - a pluck comes down again (SourceProcessor.cpp): A pluck at key-up rises to its top and falls back the same way: one hump.
 - Equator 1's bend (SourceProcessor.cpp): A bend wired to the coarse pitch is the whole bend: it was played twice.
 - two more Equator 1 versions (Preset.cpp): 1.2.0 and 1.11.1 are written as the versions beside them.
+- very small numbers in curves (RuntimePreset.cpp, Preset.cpp): A curve's numbers may be written with an exponent (5.96e-8), as the settings' may.

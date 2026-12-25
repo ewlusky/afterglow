@@ -425,6 +425,24 @@ int main(int argc, char **argv)
         free(text);
     }
 
+    /* what real presets hold here and there: a setting that stands there twice, the first time without a value; a tiny
+       number with an exponent; two modulators that move each other, where the weaker way round is left out */
+    {
+        static const char *const odd[3][3] = {
+            {"  <PARAM id=\"Transpose\" value=\"0.0\"/>", "  <PARAM id=\"Transpose\"/>\n  <PARAM id=\"Transpose\" value=\"0.0\"/>", "a setting twice, once empty"},
+            {"<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>", "<NODE x=\"0.0\" y=\"0.0\" coef=\"-2.98e-8\"/>", "a tiny number in a curve"},
+            {"  <MODMATRIX>",
+             "  <MODMATRIX>\n    <CONNECTION source=\"Envelope 2:0\" dest=\"Envelope 3:1\" weight=\"0.1\"><CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>\n"
+             "    <CONNECTION source=\"Envelope 3:0\" dest=\"Envelope 2:1\" weight=\"0.2\"><CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>", "two envelopes that move each other"}};
+        for (int k = 0; k < 3; ++k) {
+            t = open_changed(laws, "wave/sine.equatorpreset", odd[k][0], odd[k][1], 48000, NULL, why);
+            float *a = calloc(24000, sizeof(float)), *b = calloc(24000, sizeof(float));
+            if (t) { tropic_note_on(t, 0, 1, 60, 100); for (long i = 0; i < 24000; i += 480) tropic_render(t, a + i, b + i, 480); }
+            CHECK(t && tropic_left_out(t) == (k == 2) && rms(a, 24000) > 1e-4, "%s: it plays (%d left out) %s", odd[k][2], t ? tropic_left_out(t) : -1, t ? "" : why);
+            tropic_close(t); free(a); free(b);
+        }
+    }
+
     /* a sampler: the host hands over a made-up set by its id */
     t = open_made(laws, "sampler/key 66.equatorpreset", 44100, NULL, why);
     CHECK(t == NULL && strstr(why, "a11ce000-0000-4000-8000-000000000003") != NULL, "a set the host does not hand over is refused, by its id (%s)", why);
