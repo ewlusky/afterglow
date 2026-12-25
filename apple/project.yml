@@ -24,6 +24,7 @@ settings:
       - $(SRCROOT)/Core
       - $(SRCROOT)/Core/include
       - $(SRCROOT)/AU/include
+      - $(SRCROOT)/Core/tropic/engine
       - $(SRCROOT)/../app
       - $(SRCROOT)/../ipad/core
     SWIFT_INCLUDE_PATHS:
@@ -82,6 +83,13 @@ targets:
       - path: Core/glow_packs.c
       - path: Core/glow_preset.c
       - path: Core/glow_picture.c
+      # TROPIC, the engine for Equator2 presets, and what puts it in a slot (EffectRackModulation.cpp has EffectRack.cpp in it)
+      - path: Core/glow_tropic.c
+      - path: Core/glow_store.c
+      - path: Core/tropic/tropic.cpp
+      - path: Core/tropic/engine
+        includes: ["*.cpp"]
+        excludes: ["EffectRack.cpp"]
       - path: Core/touch
         excludes: ["*.md"]
       - path: Core/copies
@@ -90,6 +98,8 @@ targets:
     settings:
       base:
         GCC_C_LANGUAGE_STANDARD: c11
+        CLANG_CXX_LANGUAGE_STANDARD: c++17
+        CLANG_CXX_LIBRARY: libc++
         # -ffp-contract=off: with fused multiply-adds (clang's default on arm64) the sound is no longer the page's
         # and the FM-1's to the last bit. -O2 in every configuration: a debug build must still play.
         OTHER_CFLAGS: ["-ffp-contract=off", "-fno-common", "-D_FORTIFY_SOURCE=0"]
@@ -109,6 +119,7 @@ targets:
     dependencies:
       - target: GlowCore
         link: true          # (XcodeGen links a static library into an app by itself, into a framework only when told)
+      - sdk: libc++.tbd     # (TROPIC is C++)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.GlowKit

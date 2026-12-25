@@ -1,10 +1,12 @@
 // GlowCore for Swift: the whole public face is glowcore.h (and through it ipad/core/glue.h's numbers), glow_roli.h
-// (a Lightpad and a LUMI keyboard), glow_packs.h (a person's own sounds, read from the zips they come in), glow_play.h
+// (a Lightpad and a LUMI keyboard), glow_packs.h (a person's own sounds, read from the zips they come in), glow_tropic.h (their Equator2 presets), glow_play.h
 // (touch layouts and tunings; through it glow_layout.h and glow_tune.h) and glow_picture.h (what a sound looks like).
 module GlowCore {
   header "glowcore.h"
   header "glow_roli.h"
   header "glow_packs.h"
+  header "glow_store.h"
+  header "glow_tropic.h"
   header "glow_layout.h"
   header "glow_tune.h"
   header "glow_play.h"

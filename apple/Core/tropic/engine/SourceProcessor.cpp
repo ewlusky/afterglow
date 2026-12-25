@@ -37,6 +37,7 @@ inline constexpr double routedMinimumAttackSeconds = 0.00225;
 inline constexpr double routedReleaseStepSeconds = 109.0 / 48000.0;
 inline constexpr double routedAttackThresholdSeconds = 0.0023;
 inline constexpr double routedAttackHoldSeconds = 0.0025;
+inline constexpr double legacyStepSeconds = 100.0 / 44100.0;   // tropic: fixes.py, "Equator 1's note starts"
 // tropic: fixes.py, "the volume envelope holds at the top": after the shortest attack, 2 ms at full before the decay
 inline constexpr double routedMinimumAttackTopSeconds = 0.002;
 inline constexpr double pi = 3.14159265358979323846;
@@ -496,6 +497,10 @@ public:
         double controlPhaseFrom = 0.0, controlPhaseTo = 0.0, controlSampleFrom = 0.0, controlSampleTo = 0.0;
         bool controlStarted = false;
         std::size_t samplesSinceNote = 0;
+        float legacyFrom = 0.0F, legacyTo = 0.0F;   // tropic: as below
+        int legacyStep = -1;
+        double legacyTail = 0.0;   // tropic: samples another envelope on its level still sounds after the key
+        double legacySeconds = 0.0;   // tropic: how long an Equator 1 note has sounded (fixes.py, "Equator 1's note starts")
         double portamento = 0.0, portamentoStep = 0.0;   // tropic: semitones still to glide, and by how many a sample (fixes.py, "mono and the voice cap")
         bool local = false;
         int slideOrigin = detail::defaultMpeSlide;
@@ -1029,11 +1034,11 @@ public:
                     ? routedValue (destination, target, parameter, values, base, 0.0F, level)
                     : current;
             };
-            if (ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::SourceLevel)])
-                voice.normalizedLevelOffset = std::clamp (
+            if (config.legacyLevel || ampRoutes[static_cast<std::size_t> (RuntimeModulationDestination::SourceLevel)])
+                voice.normalizedLevelOffset = legacyOnset (voice, std::clamp (
                     routedValue (RuntimeModulationDestination::SourceLevel, 0, 0, values,
                                  config.performance.normalizedLevel, 0.0F, level),
-                    0.0F, 1.0F) - config.performance.normalizedLevel;
+                    0.0F, 1.0F)) - config.performance.normalizedLevel;
             voice.cutoffOffset = ampRouted (
                 RuntimeModulationDestination::Filter1Cutoff, 0, 0,
                 0.0F, voice.cutoffOffset);
@@ -1223,7 +1228,7 @@ public:
                 voice.controlStarted = true;
                 voice.sourceOffset += continuousSourceOffset;
             }
-            const auto audible = envelope > 0.0
+            const auto audible = envelope > 0.0 || legacyRings (voice)
                 || (voice.attackPosition <= 0.0 && routedAttackHold (
                     static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
             float phaseModulation = 0.0F;
@@ -1234,7 +1239,7 @@ public:
                 const auto& input = (*fmSources[source])[i];
                 if (input.serial == voice.serial)
                 {
-                    phaseModulation += voice.fmAmounts[source]
+                    phaseModulation += (config.legacyLevel ? 2.0F : 1.0F) * voice.fmAmounts[source]   // tropic: fixes.py, "Equator 1's FM"
                         * 0.5F * (input.fmLeft + input.fmRight);
                 }
             }
@@ -1296,7 +1301,9 @@ public:
                             + voice.outputValues[bus]) + voice.keyShaped (bus, routedBase),   // tropic: as above
                         0.0F, 1.0F);
                 }
-                if (! hasRoutes)
+                // tropic: Equator 1's level has the envelope in it already, where a route says so; without one the amp
+                // envelope only says how long the voice lives
+                if (! config.legacyLevel && ! hasRoutes)
                     gain *= level;
                 out.outputGains[bus] = velocity * gain;
             }
@@ -1307,6 +1314,7 @@ public:
                 0.0F, 1.0F);
             out.sourceSendOffsets = voice.sourceSendValues;
             out.filterSendOffsets = voice.filterSendValues;
+            voice.legacySeconds += 1.0 / sampleRate;   // tropic: as above
         }
         return output;
     }
@@ -1691,7 +1699,7 @@ private:
     bool usesRoutedMinimumAttack (const Voice& voice) const noexcept
     {
         return voice.routedEnvelope && voice.ampAttackSeconds > 0.0
-            && voice.ampAttackSeconds < routedMinimumAttackSeconds;
+            && voice.ampAttackSeconds < routedMinimumAttackSeconds && ! config.legacyLevel;
     }
 
     double attackDuration (const Voice& voice) const noexcept
@@ -1738,9 +1746,8 @@ private:
         const auto fraction = rising ? 2.0 * progress : 2.0 * (1.0 - progress);
         const auto peak = voice.pluckStartEnvelope
             + (1.0 - voice.pluckStartEnvelope) * voice.ampPluckLevel;
-        const auto end = rising ? peak : voice.pluckStartEnvelope;
-        const auto start = rising ? voice.pluckStartEnvelope : peak;
-        return start + (end - start) * fraction;
+        // tropic: fixes.py, "a pluck comes down again": the second half is the first one turned round
+        return voice.pluckStartEnvelope + (peak - voice.pluckStartEnvelope) * fraction;
     }
 
     double releaseDuration (const Voice& voice) const noexcept
@@ -1752,6 +1759,33 @@ private:
             return samples;
         return samples < routedEnvelopeStep ? samples
             : std::floor (samples / routedEnvelopeStep) * routedEnvelopeStep;
+    }
+
+    bool legacyRings (const Voice& voice) const noexcept
+    {
+        return config.legacyLevel && voice.legacyStep >= 0 && (voice.legacyFrom > 0.0F || voice.legacyTo > 0.0F);
+    }
+
+    // tropic: fixes.py, "Equator 1's note starts": it works a level out every 100 samples at 44.1 kHz and gets there in a
+    // straight line by the next time; the first four count a quarter, a half, three quarters and all of it, and a note
+    // begins at the first
+    float legacyOnset (Voice& voice, const float value) const noexcept
+    {
+        if (! config.legacyLevel)
+            return value;
+        const auto place = voice.legacySeconds * 441.0 + 1.0e-6;
+        const auto step = static_cast<int> (std::min (place, 1.0e9));
+        if (step != voice.legacyStep)
+        {
+            // once its release is over the last step goes to nothing, whatever else would hold the level up
+            const auto over = voice.envelopeStage == EnvelopeStage::Release
+                && voice.releasePosition >= voice.releaseSamples && voice.legacyTail <= 0.0;
+            const auto next = over ? 0.0F : value * 0.25F * static_cast<float> (std::min (step + 1, 4));
+            voice.legacyFrom = voice.legacyStep < 0 ? next : voice.legacyTo;
+            voice.legacyTo = next;
+            voice.legacyStep = step;
+        }
+        return voice.legacyFrom + (voice.legacyTo - voice.legacyFrom) * static_cast<float> (place - step);
     }
 
     double pluckDuration (const Voice& voice) const noexcept
@@ -1788,6 +1822,8 @@ private:
         }
         if (voice.envelopeStage == EnvelopeStage::Release)
         {
+            if (config.legacyLevel && voice.releasePosition >= voice.releaseSamples)
+                return;   // tropic: its own release is over, the rest is the tail
             const double progress =
                 voice.releaseSamples > 0.0
                     ? voice.releasePosition / voice.releaseSamples
@@ -2132,6 +2168,15 @@ private:
                 ? EnvelopeStage::Decay : afterDecayStage (*selected);
         selected->envelope = selected->attackSamples > 0.0 ? 0.0
             : selected->decaySamples > 0.0 ? 1.0 : selected->sustainLevel;
+        // tropic: fixes.py, "Equator 1's note starts": an attack shorter than one of its steps is at the top at once and
+        // stays there for a step
+        if (config.legacyLevel && selected->ampAttackSeconds < legacyStepSeconds)
+        {
+            selected->envelopeStage = EnvelopeStage::Decay;
+            selected->envelope = 1.0;
+            selected->decaySamples = std::max (1.0, selected->decaySamples);
+            selected->decayPosition = -legacyStepSeconds * sampleRate;
+        }
         if (selected->envelopeStage == EnvelopeStage::Release)
             beginRelease (*selected);
         selected->noiseState =
@@ -2185,6 +2230,7 @@ private:
         voice.mpe.lift = static_cast<float> (velocity == 127 ? 16383
             : 128 * velocity + 2 * std::max (0, velocity - 64)) / 16383.0F;   // tropic: as above
         voice.gate = false;
+        voice.legacyTail = config.legacyLevel ? config.legacyTailSeconds * sampleRate : 0.0;
         if (config.source != SourceType::WavetableAsset
             && config.source != SourceType::Sampler
             && config.pitchKeytracking && config.mpe.strikeAmpEnvelopeRouted
@@ -2213,6 +2259,13 @@ private:
         if (voice.releaseSamples <= 0.0
             || voice.envelope <= 0.0)
         {
+            if (config.legacyLevel && voice.legacyTail > 0.0)
+            {
+                voice.envelopeStage = EnvelopeStage::Release;
+                voice.releaseSamples = voice.releasePosition = 1.0;
+                voice.releaseStartEnvelope = voice.envelope = 0.0;
+                return;
+            }
             voice.active = false;
             return;
         }
@@ -2426,6 +2479,11 @@ private:
         // tropic: Studio's key tracking kinds (fixes.py, "key tracking's four kinds"): Scale and the limits work on the
         // depth of the other sources wired to this control, and with no other source they add as Add does
         bool keyOthers = existingOffset != 0.0F, keyShaping = false;
+        // tropic: fixes.py, "Equator 1's levels": what is wired to a level adds up to how much of the level there is
+        // (nothing wired: all of it), an LFO multiplies, the key scales or limits
+        const bool share = config.legacyLevel && destination == RuntimeModulationDestination::SourceLevel;
+        double shareSum = 0.0, shareScale = 1.0;
+        bool shared = false;
         double keyAlone = 0.0, keyDepthMax = std::numeric_limits<double>::infinity(),
                keyDepthMin = -std::numeric_limits<double>::infinity();
         for (std::size_t position = first; position < last; ++position)
@@ -2473,7 +2531,8 @@ private:
                 continue;
             if (destination == RuntimeModulationDestination::SourceCoarse
                 && route.source == RuntimeModulationSource::Glide
-                && route.sourceTarget == 4 && config.mpe.glidePitchRouted)
+                && (route.sourceTarget == 4 || config.legacyLevel)   // tropic: fixes.py, "Equator 1's bend"
+                && config.mpe.glidePitchRouted)
                 continue;
             if (route.target != (sourceSpecific (destination)
                     ? config.noteModulationTarget : target)
@@ -2491,6 +2550,18 @@ private:
                 value *= route.macro.active ? route.macro.scale : 1.5F;
             if (destination == RuntimeModulationDestination::SourceCoarse && route.macro.active)
                 value *= route.macro.scale * config.mpePitchBendRange;
+            if (share && (route.source != RuntimeModulationSource::Keytracking || config.keytracking == nullptr
+                          || route.sourceTarget >= 4 || config.keytracking[route.sourceTarget].mode == KeytrackingMode::Add))
+            {
+                if (route.source == RuntimeModulationSource::Lfo)
+                    shareScale *= std::max (0.0, static_cast<double> (route.weight > 0.0F ? value : 1.0F + value));
+                else
+                {
+                    shareSum += value;
+                    shared = true;
+                }
+                continue;
+            }
             if (route.source == RuntimeModulationSource::Keytracking
                 && config.keytracking != nullptr && route.sourceTarget < 4)
             {
@@ -2519,7 +2590,13 @@ private:
             else
                 additive += value;
         }
-        if (keyShaping && ! keyOthers)   // tropic: as above
+        if (share)
+        {
+            const auto part = std::max (std::min (shared ? shareSum : 1.0, keyDepthMax), std::max (keyDepthMin, 0.0));
+            additive = static_cast<double> (base) * (part * shareScale * scale - 1.0);
+            scale = 1.0F;
+        }
+        else if (keyShaping && ! keyOthers)   // tropic: as above
         {
             additive += keyAlone;
             scale = 1.0F;
@@ -2553,7 +2630,7 @@ private:
         const auto attackSeconds = config.envelopeSync
             ? static_cast<float> (syncedEnvelopeSeconds (
                 normalizedAttack, currentTempoBpm))
-            : static_cast<float> (0.0001 + 31.9999
+            : static_cast<float> (0.0001 + (config.longestEnvelopeSeconds - 0.0001)
                 * normalizedAttack * normalizedAttack);
         if (voice.ampAttackSeconds != attackSeconds
             && voice.envelopeStage == EnvelopeStage::Attack)
@@ -2577,7 +2654,7 @@ private:
         const auto decaySeconds = ! config.ampDecayRouted ? config.decaySeconds
             : config.envelopeSync
             ? syncedEnvelopeSeconds (normalizedDecay, currentTempoBpm)
-            : 0.0001 + 31.9999 * static_cast<double> (normalizedDecay) * normalizedDecay;
+            : 0.0001 + (config.longestEnvelopeSeconds - 0.0001) * static_cast<double> (normalizedDecay) * normalizedDecay;
         if (voice.ampDecaySeconds != decaySeconds && voice.envelopeStage == EnvelopeStage::Decay)
         {
             const auto progress = voice.decaySamples > 0.0
@@ -2614,11 +2691,12 @@ private:
             routedValue (RuntimeModulationDestination::AmpEnvelopeRelease, 0, 0,
                          values, config.normalizedRelease),
             0.0F, 1.0F);
-        const auto releaseSeconds = 0.005 + 31.995
+        const auto releaseSeconds = 0.005 + (config.longestEnvelopeSeconds - 0.005)
             * static_cast<double> (normalizedRelease)
             * static_cast<double> (normalizedRelease);
         if (voice.ampReleaseSeconds != releaseSeconds
-            && voice.envelopeStage == EnvelopeStage::Release)
+            && voice.envelopeStage == EnvelopeStage::Release
+            && ! (config.legacyLevel && voice.releasePosition >= voice.releaseSamples))
         {
             const auto progress = voice.releaseSamples > 0.0
                 ? std::max (0.0, voice.releasePosition) / voice.releaseSamples
@@ -2658,7 +2736,8 @@ private:
         if (voice.gate && voice.envelopeStage != EnvelopeStage::Release
             && voice.envelopeStage != EnvelopeStage::Pluck)
         {
-            voice.sustainLevel = std::clamp (
+            voice.sustainLevel = config.legacyLevel && voice.envelopeRepeat == EnvelopeRepeat::AdAdr ? 0.0   // tropic: as above
+                : std::clamp (
                 routedValue (RuntimeModulationDestination::AmpEnvelopeSustain, 0, 0,
                              values, config.sustainLevel),
                 0.0F, 1.0F);
@@ -2742,7 +2821,9 @@ private:
         voice.granularSamplerIndex = config.granularSamplerIndex;
         voice.granularDirection = 1.0F - config.grainReverseChance;
         voice.sampleStartOffset = config.sampleStartOffset;
-        voice.ampEnvelopeOffset = 0.0F;
+        const auto holdsAmpLevel = config.legacyLevel && ! voice.gate;   // tropic: a key-up holds it where it is (fixes.py, "Equator 1's key-up")
+        if (! holdsAmpLevel)
+            voice.ampEnvelopeOffset = 0.0F;
         voice.normalizedLevelOffset = 0.0F;
         if (! values.active)
             return;
@@ -2773,7 +2854,8 @@ private:
                 config.mpe.strikeAmpEnvelope, voice.strikeValue)
                 * config.mpe.strikeAmpEnvelopeWeight
             : 0.0F;
-        voice.ampEnvelopeOffset =
+        if (! holdsAmpLevel)
+            voice.ampEnvelopeOffset =
             std::clamp (routedValue (RuntimeModulationDestination::AmpEnvelopeLevel,
                                      0, 0, values, config.envelopeLevel, strikeLevel),
                         0.0F, 1.0F)
@@ -2977,7 +3059,11 @@ private:
         else if (voice.envelopeStage == EnvelopeStage::Release)
         {
             voice.releasePosition += 1.0;
-            if (voice.releasePosition >= voice.releaseSamples)
+            voice.legacyTail -= 1.0;
+            if (voice.releasePosition >= voice.releaseSamples
+                && (voice.legacyTail > 0.0 || legacyRings (voice)))   // tropic: its tail, and its last step runs out
+                voice.envelope = 0.0;
+            else if (voice.releasePosition >= voice.releaseSamples)
             {
                 voice.active = false;
                 voice.envelope = 0.0;
@@ -2996,7 +3082,9 @@ private:
                 voice.envelopeStage = voice.decaySamples > 0.0
                     ? EnvelopeStage::Decay : afterDecayStage (voice);
                 voice.attackPosition = 0.0;
-                voice.decayPosition = usesRoutedMinimumAttack (voice)   // tropic: fixes.py, "the volume envelope holds at the top"
+                voice.decayPosition = config.legacyLevel   // tropic: Equator 1's steps; its loop has no such wait
+                    ? (voice.envelopeRepeat == EnvelopeRepeat::AdAdr ? 0.0 : -legacyStepSeconds * sampleRate)
+                    : usesRoutedMinimumAttack (voice)   // tropic: fixes.py, "the volume envelope holds at the top"
                     ? -routedMinimumAttackTopSeconds * sampleRate : 0.0;
                 if (voice.envelopeStage == EnvelopeStage::Attack)
                     restartAttack (voice);

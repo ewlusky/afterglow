@@ -84,13 +84,13 @@ final class LibraryTests: XCTestCase {
 
     let pack = try XCTUnwrap(library.packs.first { $0.name == "Test Pack" })
     XCTAssertEqual(pack.file, "Test Pack.zip")
-    XCTAssertEqual(pack.sounds.map { $0.name }, ["Sine Keys", "Test Kit"])
-    XCTAssertEqual(pack.sounds.map { $0.isKit }, [false, true])
+    XCTAssertEqual(pack.sounds.map { $0.name }, ["Sine Keys", "Missing Set", "Test Kit"], "a preset whose samples are not in its zip is listed: another zip may have them")
+    XCTAssertEqual(pack.sounds.map { $0.isKit }, [false, false, true])
     XCTAssertEqual(pack.sounds[0].colours, [0x22AAFF, 0xFF2288], "a sound's own colours")
     XCTAssertEqual(pack.sounds[0].tags, "Synth Keys, Soft")
     XCTAssertEqual(pack.sounds[0].zones, 3)
     XCTAssertEqual(pack.sounds[0].id, "Test Pack.zip/Test Pack/Sine Keys")
-    XCTAssertEqual(pack.skipped.count, 4, "what the pack lists that does not play here")
+    XCTAssertEqual(pack.skipped.count, 3, "what the pack lists that does not play here")
     XCTAssertTrue(pack.skipped.allSatisfy { !$0.name.isEmpty && !$0.why.isEmpty }, "each with its name and why")
     XCTAssertEqual(library.packs.filter { $0.file == "Odd.zip" }.count, 3, "one zip may hold several packs")
 
@@ -254,13 +254,36 @@ final class LibraryTests: XCTestCase {
   func testPacksThatShareTheirSampleSetsLieInOneZip() throws {
     let library = try self.library(["Open Packs.zip"])
     XCTAssertEqual(library.packs.map { $0.name }, ["First Pack", "Second Pack"])
-    XCTAssertEqual(library.packs.map { $0.sounds.count }, [5, 3])
+    XCTAssertEqual(library.packs.map { $0.sounds.filter { $0.zones > 0 }.count }, [5, 3])
     let own = try GlowLibrary.prepare(try sound(library, "First Pack", "Plain"))
     let next = try GlowLibrary.prepare(try sound(library, "Second Pack", "From Next Door"))
     XCTAssertEqual(next.bytes, own.bytes, "a set of the first pack, played by a preset of the second")
     XCTAssertEqual(next.samples, 4)
-    let why = library.packs[0].skipped.first { $0.name == "Grain" }?.why
-    XCTAssertEqual(why, "a sound for the Equator2 engine")
+    XCTAssertTrue(try sound(library, "First Pack", "Grain").isTropic, "what is not only samples is a sound for TROPIC")
+  }
+
+  /// An Equator2 preset on its own engine in a slot, its samples in another zip of the folder.
+  func testAnEquator2PresetPlaysWithTheSamplesOfAnotherZip() throws {
+    let library = try self.library(["Tropic.zip"])
+    let alone = try sound(library, "Tropic", "Far")
+    XCTAssertTrue(alone.isTropic)
+    XCTAssertEqual(alone.zones, 0)
+    XCTAssertThrowsError(try GlowLibrary.prepare(alone)) { error in
+      XCTAssertEqual(error.localizedDescription, "it needs the zip \"Tropic Samples\"")
+    }
+    try library.add(try madeUp().appendingPathComponent("Tropic Samples.zip"))
+    let far = try GlowLibrary.prepare(try sound(library, "Tropic", "Far"))
+    XCTAssertGreaterThan(far.bytes, 80_000)
+    XCTAssertTrue(far.measured)
+    XCTAssertGreaterThan(far.load, 0)
+    let rig = try Rig(quantum: 0)
+    let slots = GlowSlots(engine: rig.unit.engine)
+    let wave = try slots.hold(try GlowLibrary.prepare(try sound(library, "Tropic", "Wave")))
+    let there = try slots.hold(far)
+    try library.remove(file: "Tropic Samples.zip")
+    var position = 0
+    XCTAssertGreaterThan(loudest(rig, at: &position, sound: there, note: 69), 0.01)
+    XCTAssertGreaterThan(loudest(rig, at: &position, sound: wave, note: 60), 0.01)
   }
 
   func testASoundTheReaderDoesNotDecodeGoesThroughIOS() throws {

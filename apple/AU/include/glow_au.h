@@ -36,6 +36,10 @@ uint64_t glow_au_ns(uint64_t host_time);
 OSStatus glow_au_render(const glow_au *k, const AudioTimeStamp *ts, uint32_t frames, AudioBufferList *out,
                         const AURenderEvent *GLOW_NULLABLE events);
 
+/* The screens' thread: how much of the time the audio thread has the engine takes, 0..1 (above 1: it comes too late),
+   evened out, and the worst single render since this was last asked. All of a program's units together: an app has one. */
+float glow_au_load(float *GLOW_NULLABLE worst);
+
 /* Core MIDI's thread: what an input port received goes to the engine's port with the time Core MIDI gave it.
    pad: 1 when the source is a pad (every channel a finger), 0 for a keyboard. -> the messages queued. */
 int glow_au_midi_in(glow *g, int port, int pad, const MIDIEventList *list);

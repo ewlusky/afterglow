@@ -26,13 +26,15 @@ typedef struct tropic tropic;
 
 /* One decoded audio file of a set: channel_count (1 or 2) pointers to frames samples each, at rate: floats in
    channels, or 16-bit samples in channels16 (read as value / 32768, and kept so: half the memory; channels is then
-   NULL). The engine copies what it needs at open; the host may free its own copy as soon as tropic_open returns. */
+   NULL). The engine copies what it needs at open; the host may free its own copy as soon as tropic_open returns, but
+   for 16-bit samples that `stay`: those are read where they lie, until tropic_close. */
 typedef struct tropic_audio {
     const float *const *channels;
     int channel_count;
     long frames;
     double rate;
     const short *const *channels16;
+    int stay;
 } tropic_audio;
 
 /* One key zone of a set, as the set's key map gives it. end may lie past the audio's last frame (the engine takes
@@ -72,9 +74,16 @@ typedef struct tropic_assets {
 
 /* Opens a preset. text need not end in a zero. rate is the output rate (44100, 48000 ...). assets may be NULL when
    the preset plays no samples. Returns NULL when the preset cannot be played, with the reason in why (when why is
-   not NULL; always ends in a zero). */
+   not NULL; always ends in a zero). A modulation route the engine does not have is left out and the rest plays:
+   tropic_left_out says how many were. */
 tropic *tropic_open(const char *text, size_t length, double rate, const tropic_assets *assets, char *why, size_t why_size);
 void tropic_close(tropic *t);
+
+/* The same preset from the start, at another rate: nothing plays, nothing is queued, the macros and the tempo stay.
+   As tropic_open, never while the handle is rendering. 1, or 0: it is as it was. */
+int tropic_restart(tropic *t, double rate);
+int tropic_left_out(const tropic *t);
+size_t tropic_bytes(const tropic *t);               /* what its samples and wavetables take in memory */
 
 /* Events, played at frame (0 = the first frame of the next tropic_render; a frame past that call's end is kept for
    a later one). Values are MIDI's, as the engine reads them: key and velocity 0..127, lift 0..127, press 0..127,
@@ -86,6 +95,7 @@ int tropic_press(tropic *t, long frame, int channel, int value);
 int tropic_bend(tropic *t, long frame, int channel, int value);
 int tropic_cc(tropic *t, long frame, int channel, int number, int value);
 int tropic_all_notes_off(tropic *t, long frame);
+int tropic_all_sound_off(tropic *t, long frame);    /* and no release: every channel (the effects ring out) */
 
 /* Macros 1..5 at 0..1 (they start where the preset stores them) and the tempo in beats a minute (120 at open). They
    hold from the next tropic_render on. */

@@ -708,10 +708,10 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         ModMatrixNode node{*x, *y, coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
                             lineSpan(*data->bytes, tag.start, tag.end)};
                         data->connections[*connection->connectionIndex].nodes.push_back(std::move(node));
-                        validateAttributeNumber(*data, *x, "MODMATRIX node x");
-                        validateAttributeNumber(*data, *y, "MODMATRIX node y");
+                        validateStoredNumber(*data, *x, "MODMATRIX node x");
+                        validateStoredNumber(*data, *y, "MODMATRIX node y");
                         if (coef)
-                            validateAttributeNumber(*data, *coef, "MODMATRIX node coef");
+                            validateStoredNumber(*data, *coef, "MODMATRIX node coef");
                     }
                 }
             }
@@ -850,8 +850,9 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         [&point](const KeytrackingCurve& item) { return item.curve == point.curve; });
                     if (matchingCurve != data->keytrackingCurves.end())
                         matchingCurve->points.push_back(point);
-                    validateAttributeNumber(*data, *pitch, "Keytracking pitch");
-                    validateAttributeNumber(*data, *amount, "Keytracking amount");
+                    // tropic: fixes.py, "odd key tracking curves": small numbers are written with an exponent
+                    validateStoredNumber(*data, *pitch, "Keytracking pitch");
+                    validateStoredNumber(*data, *amount, "Keytracking amount");
                 }
             }
             if (expressionCurveIndex && tag.selfClosing && stack.size() == 3
@@ -871,10 +872,10 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
                         lineSpan(*data->bytes, tag.start, tag.end),
                     });
-                    validateAttributeNumber(*data, *x, "Expression node x");
-                    validateAttributeNumber(*data, *y, "Expression node y");
+                    validateStoredNumber(*data, *x, "Expression node x");
+                    validateStoredNumber(*data, *y, "Expression node y");
                     if (coef)
-                        validateAttributeNumber(*data, *coef, "Expression node coef");
+                        validateStoredNumber(*data, *coef, "Expression node coef");
                 }
             }
             if (multiModCurveIndex && tag.selfClosing && stack.size() == 3
@@ -894,10 +895,10 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
                         coef ? std::optional<AttributeValue>(*coef) : std::nullopt,
                         lineSpan(*data->bytes, tag.start, tag.end),
                     });
-                    validateAttributeNumber(*data, *x, "Multi-mod node x");
-                    validateAttributeNumber(*data, *y, "Multi-mod node y");
+                    validateStoredNumber(*data, *x, "Multi-mod node x");
+                    validateStoredNumber(*data, *y, "Multi-mod node y");
                     if (coef)
-                        validateAttributeNumber(*data, *coef, "Multi-mod node coef");
+                        validateStoredNumber(*data, *coef, "Multi-mod node coef");
                 }
             }
         }
@@ -1071,9 +1072,10 @@ ParseResult parse(std::string bytes)
 
 bool isEquator1Version(std::string_view version) noexcept
 {
-    static constexpr std::array<std::string_view, 9> supported {
+    static constexpr std::array<std::string_view, 11> supported {
         "1.9.0", "1.9.1", "1.9.3", "1.9.4", "1.9.6",
-        "1.9.7", "1.10.2", "1.11.0", "1.12.1"};
+        "1.9.7", "1.10.2", "1.11.0", "1.12.1",
+        "1.2.0", "1.11.1"};   // tropic: fixes.py, "two more Equator 1 versions"
     return std::find(supported.begin(), supported.end(), version) != supported.end();
 }
 

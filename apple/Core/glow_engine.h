@@ -5,7 +5,7 @@
 #include "glow_build.h"
 #include <stdint.h>
 #include <stddef.h>
-#include "ag_bank.h"
+#include "ag_engine.h"
 #include "include/glowcore.h"                 /* (glue.h's lists and numbers, and glow_names: the table's first part) */
 
 #if defined(__clang__)
@@ -22,6 +22,8 @@ typedef struct glow_engine {
   int (*pcm_slot)(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *GLOW_NULLABLE sm, int ns);
   /* and a synth voice into one (ag_engine.h ag_pcm_slot_synth) */
   int (*pcm_synth)(int slot, const agb_sound *b, const agb_synth *o);
+  /* and an instrument of the host's (ag_engine.h ag_pcm_slot_host) */
+  int (*pcm_host)(int slot, const agb_sound *b, const ag_host *GLOW_NULLABLE h);
   /* everything the copy may change: what starts at zero [bss, bss_end) and what starts with a value [data, data_end).
      glowcore.c puts a copy back as the program found it before it is opened again. */
   unsigned char *bss, *bss_end, *data, *data_end;
@@ -30,6 +32,12 @@ typedef struct glow_engine {
 #pragma clang diagnostic pop
 #pragma clang assume_nonnull end
 #endif
+
+/* A sound that is an instrument of its own (ag_engine.h ag_host), for the layer's own files (glow_tropic.c): bytes is what
+   it holds; rate says at which rate it will be asked to play (before it is put, and when the engine is opened again: never
+   while it plays; 0: it cannot); gone frees it. From here on the sound's: gone is called when it is freed, on the screens' thread. */
+glow_sound *GLOW_NULLABLE glow_sound_host(const uint8_t *GLOW_NONNULL sound, const ag_host *GLOW_NONNULL h, size_t bytes,
+                                          int (*GLOW_NULLABLE rate)(void *GLOW_NULLABLE ctx, float sr), void (*GLOW_NULLABLE gone)(void *GLOW_NULLABLE ctx));
 
 extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
 extern const int glow_copies_n;                  /* (two for each engine of one view: 2 * glow_engines()) */

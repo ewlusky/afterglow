@@ -33,6 +33,7 @@ def original(path):
     p = path[:-5] if path.lower().endswith('.json') else path
     return p if p.lower().endswith('.equatorpreset') else p + '.equatorpreset'
 
+OWN = 'Built-in Waves'
 def one_set(folder, pack, name, sfz, i):
     """a sound as openpacks has a set; its samples lie in one folder, and are named from there"""
     s = dict(pack=pack, name=name, id=i, zones=[], wavs={}, bad=None, sfz=os.path.join(folder, *sfz.replace('\\', '/').split('/')))
@@ -53,7 +54,8 @@ def same(a, b):
     md = lambda s, w: hashlib.md5(op.pcm_of(os.path.join(os.path.dirname(s['sfz']), w), s['wavs'][w])).digest()
     return all(md(a, w) == md(b, w) for w in a['wavs'])
 
-def read(lib, lists):
+
+def read(lib, lists, own=None):
     """[{id, name, folder, presets, sets, tables, modules}] and {id: set}, {id: table}, what is missing"""
     packs, byid, tabs, lost = [], {}, {}, []
     sid = {(r['pack_id'], r['sfz']): r['id'].lower() for r in rows(lists, 'set_ids.csv')}; tid = collections.defaultdict(list)
@@ -80,6 +82,11 @@ def read(lib, lists):
             if not os.path.exists(f): lost.append((x, 'preset ' + p['name'], 'its original is not there')); continue
             text = open(f, encoding='utf-8-sig', errors='replace').read(); ver, want = op.asks(text)
             k['presets'].append(dict(pid=p['id'], name=p['name'], file=f, two=ver.startswith('2'), asks=want, waves=op.waves(text)))
+    if own:                                          # the synth's own waves, which presets call by name
+        ts = []
+        for f in sorted(os.listdir(own)):
+            if f.lower().endswith('.wav'): p = os.path.join(own, f); ts.append(dict(id='own-' + f[:-4], ids=[op.spelled(f[:-4])], pack=OWN, name=f[:-4], path=p, head=op.wav_head(p), bad=None))
+        packs.append(dict(id='OWN', name=OWN, folder=own, zip=OWN, presets=[], sets=[], tables=ts, j={}))
     return packs, lost
 
 def share(packs, lost):
@@ -122,6 +129,11 @@ def share(packs, lost):
             if h not in md: md[h] = (k, t); k['wave'].append(t)
             for i in t['ids']:
                 if i not in tab: tab[i] = md[h]; md[h][0]['tids'][i] = md[h][1]
+    want = {i for k in packs for p in k['presets'] for i in p['waves']}
+    for k in packs:                                  # (an old preset calls a wavetable by its name)
+        for t in k['tables']:
+            i = op.spelled(t['name'])
+            if not t['bad'] and i in want and i not in tab: tab[i] = md[hashlib.md5(op.pcm_of(t['path'], t['head'])).digest()]; tab[i][0]['tids'][i] = tab[i][1]
     for k in packs:
         k['needs'] = {}
         for p in k['presets']:
@@ -172,11 +184,11 @@ def write(path, k, made, waves):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('library'); ap.add_argument('lists'); ap.add_argument('out', nargs='?'); ap.add_argument('--check', action='store_true'); ap.add_argument('--noise', action='append', default=[])
+    ap.add_argument('library'); ap.add_argument('lists'); ap.add_argument('out', nargs='?'); ap.add_argument('--check', action='store_true'); ap.add_argument('--noise', action='append', default=[]); ap.add_argument('--waves', help='a folder of .wav files, waves of 2048 samples: those the synth has by itself, by their names')
     ap.add_argument('--only', action='append'); ap.add_argument('--ffmpeg', default=shutil.which('ffmpeg') or 'ffmpeg'); ap.add_argument('--jobs', type=int, default=4)
     a = ap.parse_args()
     if not a.check and not a.out: ap.error('where to? (or --check)')
-    packs, lost = read(a.library, a.lists); op.test_sound([s for k in packs for s in k['sets']], max(8, a.jobs)); share(packs, lost)
+    packs, lost = read(a.library, a.lists, a.waves); op.test_sound([s for k in packs for s in k['sets']], max(8, a.jobs)); share(packs, lost)
     todo = [k for k in packs if not a.only or k['id'] in a.only]; P = [p for k in packs for p in k['presets']]
     print('%d packs; %d presets, %d with all they play; %d sounds, %d to pack; %d wavetables, %d to pack' % (len(packs), len(P), sum('lacks' not in p for p in P), sum(len(k['sets']) for k in packs), sum(len(k['ship']) for k in packs), sum(len(k['tables']) for k in packs), sum(len(k['wave']) for k in packs)))
     print('%.1f GB of samples as PCM' % (sum(h['frames'] * h['ch'] * 2 for k in packs for s in k['ship'] for h in s['wavs'].values()) / 1e9))

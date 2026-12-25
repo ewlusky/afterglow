@@ -171,13 +171,19 @@ def asks(text):
         got.append((re.sub(r'[^0-9a-f]', '', i[1].lower()) if i else '', unescape(n[1], {'&quot;': '"', '&apos;': "'"}) if n else ''))
     return ver, got
 
+PLAIN = ('sine', 'sawtooth', 'square', 'triangle', 'pulse')
+def spelled(name):
+    """the id that a wave known by its name alone goes by in our zips: its first 16 letters and digits as hex"""
+    return ''.join('%02x' % ord(c) for c in re.sub('[^0-9a-z]', '', name.lower())[:16]).ljust(32, '0')
+
 def waves(text):
     """the wavetables an Equator2 preset plays, by their ids (a slot may name a plain shape in place of one: that is the
-    engine's own)"""
+    engine's own; or another wave the synth has by itself: `spelled`)"""
     P = dict(re.findall(r'<PARAM\s+id="([^"]*)"\s+value="([^"]*)"', text)); block = re.search(r'<WAVETABLE>(.*?)</WAVETABLE>', text, re.S | re.I); out = []
     num = lambda k: float(P.get(k) or 0)
     for n, i in re.findall(r'<SLOT(\d+)\s[^>]*?\bid="([^"]*)"', block[1] if block else '', re.I):
-        i = i.lower().replace('-', ''); k = int(n) + 1      # (SLOTn belongs to source n + 1, which plays a table as type 0)
+        if not i or i.lower() in PLAIN: continue
+        i = i.lower().replace('-', '') if re.fullmatch('[0-9a-fA-F-]{32,36}', i) else spelled(unescape(i)); k = int(n) + 1      # (SLOTn belongs to source n + 1, which plays a table as type 0)
         if re.fullmatch('[0-9a-f]{32}', i) and num('Source %d Enabled' % k) > 0 and int(num('Source %d Type' % k)) == 0 and i not in out: out.append(i)
     return out
 

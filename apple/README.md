@@ -29,7 +29,7 @@ output latency iOS reports added. The counting is tested; what the numbers are o
 | `Core/` | **GlowCore**: plain C between the engine in `app/` and a native host, what drives ROLI's instruments (`glow_roli.c`), and what reads a zip of sounds into the engine (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`, and `glow_preset.c` for a pack's synth sounds). No Apple header: built and tested on Linux too. |
 | `Core/solo/`, `Core/rack/` | **SOLO**, our own engine for presets of the ".Strobe2" kind, and **RACK**, the 29 effects that presets of the ".Strobe2" and ".Cypher2" kinds put behind their voices. Plain C, rebuilt from the makers' public manuals and from measurements of a licensed copy (each guessed constant is marked `LAW`); tested on the bench by `test/solotest.c` with a made-up preset. Not built into an app yet. Their own READMEs say how they are judged. |
 | `Core/trio/` | **TRIO**, an engine of our own for presets of the Cypher2 kind, measured against the original (its own README). Not in an app yet. |
-| `Core/tropic/` | **TROPIC**, the engine for presets of the Equator2 kind: Solstice (MIT) with our fixes measured against the original, C++17 under a plain C face (`tropic.h`) that takes sample sets and wavetables from GlowCore's pack reader by id (its own README). Not in an app yet. |
+| `Core/tropic/` | **TROPIC**, the engine for presets of the Equator2 kind: Solstice (MIT) with our fixes measured against the original, C++17 under a plain C face (`tropic.h`) that takes sample sets and wavetables from GlowCore's pack reader by id (its own README). In both apps: `glow_tropic.c` puts it in a slot. |
 | `Core/touch/` | A touch layout for every kind of sound, and tunings from Scala's files (see "Touch layouts" below). The layouts are on ATELIER's screen; the tunings are on no screen yet. |
 | `Core/synth/`, `Synth/` | **ATELIER Synth**, a synthesizer of its own beside the two apps, with a plug-in for other hosts. It shares no code with them, has its own workflows (`synth.yml`, and `synth-testflight.yml` to a device). [Its own README](Synth/README.md). |
 | `AU/` | **GlowAU**: the few C functions where Apple's audio and MIDI types meet the engine. They are all that runs on the audio thread and on Core MIDI's thread: no Swift runs there. |
@@ -297,11 +297,25 @@ left out of the device's backups: a pack can be added again.
 A zip is somebody's file and may be damaged, so nothing a file says is believed before it is checked: no size is asked
 of memory that the file's own bytes could not fill.
 
+### Equator and Equator2 presets
+
+`glow_tropic.c` (`include/glow_tropic.h`) makes a slot's sound of TROPIC with one preset in it. The engine asks such a slot's
+instrument for its frames instead of playing voices of its own (`app/ag_engine.h`, `ag_host`, in native builds only): every note
+of a track, an arp or a loop goes to it on a channel of its own, with its own bend, press and slide, and the track's level, pan, mute and
+knobs (the preset's first three macros) and the FX pad are over it. A preset names its sample sets and wavetables by id, and they are looked for in
+every zip of the folder; a library's zips say in `glowneeds.txt` which one has what is missing. A preset is never cut to fit: it may take a
+third of the slots' room, and one that is larger is not played yet. It is played once unheard for its level. ATELIER's own sounds page says how
+much of its time the engine takes.
+
+Equator (1) presets go the same way since 24 December 2026: `tropic/engine/SOURCE.md` lists what the engine does differently for them, each measured
+on the original. Their first versions' names for a finger's bend, press and strike are read as today's (`tropic.cpp`). One that TROPIC does not take falls
+back on its samples, or on a voice of the player's own engine, below.
+
 ### A pack's synth sounds
 
 Some sounds of a NOISE pack have no samples: each is a preset of ROLI's Equator synthesizer (three oscillators with FM
 between them, noise, two filters, five envelopes, two LFOs and a list of connections from touch, macros, envelopes and
-LFOs to almost any number). The pages leave these out. The native reader plays them, as a translation
+LFOs to almost any number). The pages leave these out. TROPIC plays them (above); where it does not, the native reader has a translation
 (`glow_preset.c`): the engine here is smaller (two oscillators with FM, a sub, a unison pair, noise, one filter, two
 envelopes, one LFO, eight routes, three macros), so a preset is not run as it is. It is worked out as numbers at a
 state of touch, by laws measured on the original (what a level, a time, a cutoff, a curve and a connection's weight
@@ -404,7 +418,8 @@ sh apple/tools/privacy.sh           # every required-reason API the app calls is
 
 `App/PrivacyInfo.xcprivacy` says the app tracks nobody and collects nothing, and gives Apple's reason for each
 "required reason" API it calls: UserDefaults (a LUMI's own settings, CA92.1), file timestamps (when a zip in Documents
-changed, C617.1) and the boot-time clock (CLOCK_MONOTONIC for the instruments, 35F9.1). App Store Connect refuses an
+changed, C617.1), the boot-time clock (CLOCK_MONOTONIC for the instruments, 35F9.1) and free disk space (before big sample
+sets are kept there, E174.1). App Store Connect refuses an
 upload (ITMS-91053) that calls one not listed there, even for TestFlight. `tools/privacy.sh` (CI, `core`) fails when the
 code calls a kind the manifest does not name, and `mac-app` checks that each app's device build carries the file.
 

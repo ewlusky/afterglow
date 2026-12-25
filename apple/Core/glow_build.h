@@ -18,6 +18,8 @@
 #define AG_GLIDE_REF 128
 /* a slot may hold a synth voice instead of samples (ag_engine.h ag_pcm_slot_synth): a pack's synthesis preset */
 #define AG_SYNTH_SLOTS
+/* or an instrument of the host's own (ag_engine.h ag_pcm_slot_host): TROPIC, the Equator2 engine (glow_tropic.c) */
+#define AG_HOST_SLOTS
 /* each track keeps 12 loops and plays one at a time, switched on a bar line (app/ag_play.h PE_QUEUE); the loops'
    memory twice the FM-1's: 256 pieces of 64 events, 128 KB */
 #define AG_LOOP_SLOTS

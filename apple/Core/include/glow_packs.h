@@ -94,6 +94,9 @@ typedef struct glow_psound {
   int32_t has_release; double release; /* a melodic sound's release in seconds, where its .sfz gives one */
   int32_t nz; const glow_pzone *zones; /* (a synth voice: none) */
   const glow_pvoice *GLOW_NULLABLE voice;   /* a synth voice, not samples (a page leaves such a sound out) */
+  int32_t preset;                      /* an Equator sound's preset (1 or 2), the zip's entry, for TROPIC (glow_tropic.h), or
+                                          GLOW_NONE. With zones it is nothing but samples and a slot plays those too */
+  const char *GLOW_NULLABLE page;      /* a sound for TROPIC alone (no zones): what a page says of it, which leaves it out */
   const char *given;                   /* its name as the pack has it (name: no two of a pack alike) */
   int32_t at;                          /* its place in the pack's own list, the sounds left out counted too */
 } glow_psound;
@@ -113,6 +116,11 @@ glow_scan *GLOW_NULLABLE glow_scan_zip(const glow_zip *z, const char *zip_name, 
 int glow_scan_packs(const glow_scan *s);
 const glow_ppack *glow_scan_pack(const glow_scan *s, int i);
 void glow_scan_free(glow_scan *GLOW_NULLABLE s);
+/* A library's zips share what they hold (tools/openpacks/README.md, "A library"): the name (without ".zip") of the zip
+   that has the sample set or the wavetable of this id, as this zip says it, or 0. */
+const char *GLOW_NULLABLE glow_scan_need(const glow_scan *s, const char *id);
+/* 1 when this zip has the sample set (table: the wavetable) of this id */
+int glow_scan_has(const glow_scan *s, const char *id, int table);
 
 /* ---- a sound of it, made ready for the engine ------------------------------------------------------------------ */
 /* How a sound goes into a slot: a slot holds 512 zones (past that: its firm layer only), and its samples as 16-bit
@@ -171,6 +179,9 @@ glow_samples *GLOW_NULLABLE glow_samples_open(const glow_scan *s, const char *uu
    decoded stays as it is. A file that holds fewer frames than it says is silent from there on. The zip must still be
    open; the scan need not. */
 int glow_samples_decode(glow_samples *set, int sample, const char *GLOW_NULLABLE *GLOW_NULLABLE why);
+/* Its decoded samples let go again (one thread at a time per sample); and the size of the sample's file in the zip. */
+void glow_samples_undo(glow_samples *set, int sample);
+uint64_t glow_samples_size(const glow_samples *set, int sample);
 void glow_samples_free(glow_samples *GLOW_NULLABLE set);
 
 /* ---- a wavetable, for the same engine ----------------------------------------------------------------------------- */

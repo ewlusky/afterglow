@@ -220,7 +220,7 @@ struct SoundsPage: View {
               }
               .buttonStyle(Dims())
               .id(s.id)
-              .onAppear { desk.pictures.want(s) }
+              .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)
             }
           } header: { title(p.name) }
         }

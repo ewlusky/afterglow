@@ -127,6 +127,13 @@ struct SoundsPanel: View {
         .padding(.horizontal, 22)
       }
       if !model.note.isEmpty { small(model.note, ink) }
+      if all.contains(where: { $0.sounds.contains { $0.isTropic } }) {
+        // (what the biggest sounds ask of this iPad, for as long as that is being found out)
+        TimelineView(.periodic(from: .now, by: 2)) { _ in
+          let load = GlowAudioUnit.engineLoad()
+          small("The sound engine uses \(Int((load.now * 100).rounded())) % of its time, at worst \(Int((load.worst * 100).rounded())) %", ink)
+        }
+      }
       if all.isEmpty {
         Text("Your own sounds go here. Add takes zips from Files, or put them into Atelier’s folder in the Files app, or bring them over from a computer with a cable. NOISE packs, our own packs, and folders of WAV, FLAC or AIFF recordings all play.")
           .font(.look(17, .medium)).lineSpacing(4).foregroundColor(ink.say.color).frame(maxWidth: 640, alignment: .leading).padding(.horizontal, 24).padding(.top, 8)
@@ -138,7 +145,7 @@ struct SoundsPanel: View {
               Button { desk.choose(s) } label: { SoundTile(name: s.name, key: .mine(s.id), ink: ink, kit: s.isKit, chosen: on == s.id, loading: model.loading == s.id) }
                 .buttonStyle(Dims())
                 .id(s.id)
-                .onAppear { desk.pictures.want(s) }
+                .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)
             }
           } header: { title(p.name) }
         }

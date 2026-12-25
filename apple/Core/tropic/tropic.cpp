@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <set>
 #include <memory>
 #include <new>
 #include <string>
@@ -70,8 +71,20 @@ public:
         }
     }
 
-    const synth::DecodedWavetable* resolveWavetable (std::string_view id) const override
+    /* An Equator 1 preset calls the synth's waves by number: the plain ones, then the ones Equator2 calls digital_1 and
+       on (the harmonics of 40 of them, measured on both, agree to four places). */
+    static std::string named (std::string_view id)
     {
+        static const char* const plain[] = {"pulse", "sine", "square", "triangle", "sawtooth"};
+        if (id.empty() || id.size() > 2 || ! std::all_of (id.begin(), id.end(), [] (char c) { return c >= '0' && c <= '9'; }))
+            return std::string (id);
+        const int n = std::stoi (std::string (id));
+        return n < 5 ? plain[n] : "digital_" + std::to_string (n - 4);
+    }
+
+    const synth::DecodedWavetable* resolveWavetable (std::string_view asked) const override
+    {
+        const auto id = named (asked);
         auto found = tables.find (std::string (id));
         if (found == tables.end())
             found = tables.find (plainId (id));
@@ -122,6 +135,21 @@ public:
         return {s.regions.front().audio, s.regions.data(), s.regions.size()};
     }
 
+    std::size_t bytes() const noexcept
+    {
+        std::size_t n = 0;
+        for (const auto& t : tables)
+            n += t.second.samples.size() * sizeof (float);
+        for (const auto& s : sets)
+            if (s.second)
+                for (const auto& a : s.second->audio)
+                {
+                    for (const auto& c : a->channels) n += c.size() * sizeof (c[0]);
+                    for (const auto& c : a->channels16) n += c.owned() * sizeof (std::int16_t);
+                }
+        return n;
+    }
+
     mutable std::vector<std::string> missing;
     mutable std::string refused;
 
@@ -155,6 +183,8 @@ private:
             for (int c = 0; c < g.channel_count; ++c)
                 if (g.channels != nullptr)
                     d->channels.emplace_back (g.channels[c], g.channels[c] + g.frames);
+                else if (g.stay != 0)
+                    d->channels16.emplace_back (g.channels16[c], static_cast<std::size_t> (g.frames));
                 else
                     d->channels16.emplace_back (g.channels16[c], g.channels16[c] + g.frames);
             set->audio.push_back (std::move (d));
@@ -213,8 +243,117 @@ struct tropic
     std::array<float, 5> stored {};
     double tempo = 120.0;
     bool failed = false;
+    int leftOut = 0;
     synth::StereoBlock block;
 };
+
+namespace
+{
+/* Modulators that move each other in a ring: the routes of the weakest link in it, numbered from 1 as diagnostics are.
+   Studio goes round such a ring; the engine works them out one after another and cannot. */
+std::vector<std::size_t> weakestLink (const preset::PresetDocument& document)
+{
+    const auto unit = [] (const std::string& port) { return port.substr (0, port.rfind (':')); };
+    struct Link { double weight = 0.0; std::vector<std::size_t> routes; };
+    std::map<std::string, std::map<std::string, Link>> links;
+    for (std::size_t i = 0; i < document.connections().size(); ++i)
+    {
+        const auto& c = document.connections()[i];
+        if (unit (c.source) == unit (c.destination)) continue;
+        auto& l = links[unit (c.source)][unit (c.destination)];
+        l.weight += std::abs (preset::parseStoredNumber (c.weight.value).value_or (0.0));
+        l.routes.push_back (i + 1);
+    }
+    const Link* weakest = nullptr;
+    for (const auto& from : links)
+        for (const auto& to : from.second)
+        {
+            std::vector<std::string> open {to.first};   // does it come back from there?
+            std::set<std::string> seen {to.first};
+            while (! open.empty() && seen.count (from.first) == 0)
+            {
+                const auto next = links.find (open.back());
+                open.pop_back();
+                if (next != links.end())
+                    for (const auto& l : next->second)
+                        if (seen.insert (l.first).second) open.push_back (l.first);
+            }
+            if (seen.count (from.first) != 0 && (weakest == nullptr || to.second.weight < weakest->weight)) weakest = &to.second;
+        }
+    return weakest == nullptr ? std::vector<std::size_t> {} : weakest->routes;
+}
+
+/* The text without the routes the engine will not take, so that the rest of the preset plays; how many there were
+   in left. Empty when something else stands in the way too, or a route is not where it says. */
+std::string withoutRoutes (const std::string& text, const preset::PresetDocument& document,
+                           std::vector<synth::RuntimePresetResult::Diagnostic> all, int& left)
+{
+    if (all.size() == 1 && all[0].route == 0 && all[0].error == synth::RuntimePresetError::UnsupportedRoute)
+    {
+        const auto ring = all[0];
+        all.clear();
+        for (const auto route : weakestLink (document)) { all.push_back (ring); all.back().route = route; }
+        if (all.empty()) return {};
+    }
+    std::map<std::size_t, std::size_t> spans;   // (by where they start: they are changed from the last to the first)
+    for (const auto& d : all)
+    {
+        if (d.route == 0 || d.route > document.connections().size()
+            || (d.error != synth::RuntimePresetError::UnsupportedRoute && d.error != synth::RuntimePresetError::DuplicateRoute
+                && d.error != synth::RuntimePresetError::UnsupportedCurveShape && d.error != synth::RuntimePresetError::UnsupportedModulationRule))
+            return {};
+        const auto& c = document.connections()[d.route - 1];
+        const auto s = c.span;                  // (its lines, from the opening tag's to the closing tag's)
+        if (s.end <= s.start || s.end > text.size()) return {};
+        const auto it = text.substr (s.start, s.end - s.start);
+        const auto one = it.find ("<CONNECTION");
+        if (one == std::string::npos || it.find ("<CONNECTION", one + 1) != std::string::npos
+            || (it.find ("</CONNECTION>") == std::string::npos && it.find ("/>") == std::string::npos))   // (Equator 1's close themselves)
+            return {};
+        spans[s.start] = s.end;
+    }
+    std::string out = text;
+    for (auto s = spans.rbegin(); s != spans.rend(); ++s) out.erase (s->first, s->second - s->first);
+    left += static_cast<int> (spans.size());
+    return out;
+}
+/* The first presets of Equator 1 call the player's gestures by older names: the same ones under today's. */
+void todaysNames (std::string& text)
+{
+    static const char* const names[][2] = {{"Bend 1:0", "Glide 1:0"}, {"Pitch Bend:0", "Glide 1:0"}, {"Pressure:0", "Press 1:0"},
+        {"Note On Velocity:0", "Strike 1:0"}, {"Strike On:0", "Strike 1:0"}, {"Initial Pitch:0", "Keytracking 1:0"}};
+    const auto head = text.find ("<EQUATOR_PRESET");
+    if (head == std::string::npos || text.find (" version=\"1.", head) >= text.find ('>', head)) return;
+    for (const auto& n : names)
+    {
+        const std::string from = std::string ("<CONNECTION source=\"") + n[0] + '"', to = std::string ("<CONNECTION source=\"") + n[1] + '"';
+        for (auto at = text.find (from); at != std::string::npos; at = text.find (from, at + to.size()))
+            text.replace (at, from.size(), to);
+    }
+    // a macro written with two points is read up to the second, as a number read from text is
+    for (auto at = text.find ("<Macro:"); at != std::string::npos; at = text.find ("<Macro:", at + 1))
+    {
+        const auto from = text.find ("Value=\"", at), to = from == std::string::npos ? from : text.find ('"', from + 7);
+        const auto point = to == std::string::npos ? to : text.find ('.', from);
+        const auto second = point < to ? text.find ('.', point + 1) : std::string::npos;
+        if (second < to && to < text.find ('>', at)) text.erase (second, to - second);
+    }
+}
+
+/* A setting without a value says nothing, and is taken out: one that stands there again with a value, and any other
+   but the curve numbers ("... Mapping Coef ...") that a preset of format 2.0.11 has to name. */
+void emptySettings (std::string& text)
+{
+    for (auto at = text.find ("<PARAM id=\""); at != std::string::npos; at = text.find ("<PARAM id=\"", at + 1))
+    {
+        const auto end = text.find ('"', at + 11);
+        if (end == std::string::npos) return;
+        if (text.compare (end, 3, "\"/>") != 0) continue;
+        if (text.substr (at, end - at).find (" Mapping Coef") == std::string::npos
+            || text.find (text.substr (at, end + 1 - at) + " value=\"") != std::string::npos) { text.erase (at, end + 3 - at); if (at > 0) --at; }
+    }
+}
+} // namespace
 
 extern "C" tropic* tropic_open (const char* text, size_t length, double rate, const tropic_assets* assets, char* why, size_t whySize)
 {
@@ -222,11 +361,24 @@ extern "C" tropic* tropic_open (const char* text, size_t length, double rate, co
     {
         if (text == nullptr || length == 0) { say (why, whySize, "no preset text"); return nullptr; }
         if (! (rate >= 8000.0 && rate <= 384000.0)) { say (why, whySize, "a rate the engine does not play"); return nullptr; }
-        const auto parsed = preset::parse (std::string (text, length));
+        std::string own (text, length);
+        todaysNames (own);
+        emptySettings (own);
+        auto parsed = preset::parse (own);
         if (! parsed.document) { say (why, whySize, "not an Equator2 preset"); return nullptr; }
         auto t = std::make_unique<tropic>();
         t->assets = std::make_unique<Assets> (assets);
         auto compiled = synth::compileRuntimePreset (*parsed.document, *t->assets);
+        for (int tries = 0; ! compiled.preset && tries < 4; ++tries)
+        {
+            auto less = withoutRoutes (own, *parsed.document, compiled.diagnostics, t->leftOut);
+            if (less.empty()) break;
+            auto again = preset::parse (less);
+            if (! again.document) break;
+            own = std::move (less);
+            parsed = std::move (again);
+            compiled = synth::compileRuntimePreset (*parsed.document, *t->assets);
+        }
         if (! compiled.preset)
         {
             std::string reason = compiled.errorMessage (*parsed.document);
@@ -253,11 +405,32 @@ extern "C" void tropic_close (tropic* t)
     try { delete t; } catch (...) {}
 }
 
+extern "C" int tropic_restart (tropic* t, double rate)
+{
+    if (t == nullptr || ! (rate >= 8000.0 && rate <= 384000.0))
+        return 0;
+    try
+    {
+        auto fresh = std::make_unique<synth::PresetProcessor> (*t->preset, rate);
+        t->engine = std::move (fresh);
+        t->queued = 0;
+        t->failed = false;
+        return 1;
+    }
+    catch (...) {}
+    return 0;
+}
+extern "C" int tropic_left_out (const tropic* t) { return t == nullptr ? 0 : t->leftOut; }
+extern "C" size_t tropic_bytes (const tropic* t) { return t == nullptr ? 0 : t->assets->bytes(); }
+
 namespace
 {
 int put (tropic* t, long frame, synth::MidiEvent e) noexcept
 {
-    if (t == nullptr || t->queued >= queueSize)
+    // (what moves a note never takes the last places: a note must always end)
+    const bool ends = e.type == synth::MidiEvent::Type::NoteOff || e.type == synth::MidiEvent::Type::AllNotesOff
+        || e.type == synth::MidiEvent::Type::AllSoundOff;
+    if (t == nullptr || t->queued >= (ends ? queueSize : queueSize - 64))
         return 0;
     // kept in order of frame, events of one frame in the order they came
     std::size_t at = t->queued;
@@ -318,6 +491,14 @@ extern "C" int tropic_cc (tropic* t, long frame, int channel, int number, int va
 extern "C" int tropic_all_notes_off (tropic* t, long frame)
 {
     return put (t, frame, midi (synth::MidiEvent::Type::AllNotesOff, 1));
+}
+
+extern "C" int tropic_all_sound_off (tropic* t, long frame)
+{
+    int all = 1;
+    for (int c = 1; c <= 16; ++c)
+        all &= put (t, frame, midi (synth::MidiEvent::Type::AllSoundOff, c));
+    return all;
 }
 
 extern "C" void tropic_macro (tropic* t, int number, float value)

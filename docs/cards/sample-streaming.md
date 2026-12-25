@@ -55,7 +55,16 @@ So with these packs neither memory nor loading asks for streaming: do not build 
 - a device shows a sound loading slowly. Then first decode a sound's files on several threads, or keep the decoded
   sound as a plain file in Caches and read that (the first half of the design above, without its disk thread).
 
-## When it is built
+## Built for TROPIC (24 Dec 2026)
+`apple/Core/glow_store.c`: a set of 16 MB or more is decoded once into a plain file in Caches and mapped. The first quarter second of each zone
+is read and locked in memory at load; a thread, woken by each note, reads the rest of that key's zones ahead. It differs from the design above on purpose:
+the engine reads any place of a sample at any time (grains, moved starts, loops), which two buffers a voice cannot follow and a mapping can.
+- What it costs: if the thread is late, or iOS has let go of a page, the audio thread waits for the storage; it does not fade. Not yet
+  measured on a device. If it is heard there, lengthen the held part first (`HELD_SECONDS`).
+- Tried on a PC with the largest real presets (740 MB to 1.7 GB of samples each): all play, with 21 to 64 MB held in memory.
+- The player's own engine (kits, SFZ, NOISE packs) still keeps whole samples.
+
+## When it is built for the rest
 Zips made by `tools/openpacks` are ready for it: FLAC with blocks of one size and a seek point for each, stored and not deflated, so a sample can be read from any
 block without decoding what comes before. That replaces "decode once into a plain file in Caches" above for those packs: decode ahead on the background thread.
 Keeping only the first 8192 frames of each sample brings a sound of 50 MB down to about 2 MB. Start with whole sets where they fit 128 MB, then this design for the rest.

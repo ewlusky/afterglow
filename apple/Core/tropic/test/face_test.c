@@ -190,7 +190,8 @@ int main(int argc, char **argv)
     /* the queue: a full queue drops what comes after, and rendering goes on */
     int taken = 0;
     for (int i = 0; i < 1100; ++i) taken += tropic_press(t, i, 2, i % 128);
-    CHECK(taken == 1024, "the queue holds 1,024 events and drops the rest (%d taken)", taken);
+    CHECK(taken == 960, "the queue takes 960 events and drops the rest (%d taken)", taken);
+    CHECK(tropic_note_off(t, 1100, 2, 69, 64) == 1, "and still takes a note's end");
     tropic_render(t, l, r, 2048);
     CHECK(!tropic_failed(t), "a full queue renders");
 
@@ -393,6 +394,53 @@ int main(int argc, char **argv)
             CHECK(whole > 0 && db < -60, "a chorus at mix 0 runs on: pressed up to mix 1 it plays as one at 1 all along (%.1f dB apart)", db);
         }
         for (int s = 0; s < 2; ++s) { free(pressed[s][0]); free(pressed[s][1]); }
+    }
+
+    /* a route to a place the engine does not have is left out, and the rest plays as it does with that route led nowhere */
+    {
+        size_t len = 0;
+        char *text = slurp(laws, "wave/sine.equatorpreset", &len), *made[2] = {NULL, NULL};
+        const char *to[2] = {"Multi-mod 1:0", "No Modulation:0"};
+        float *heard[2][2] = {{NULL, NULL}, {NULL, NULL}};
+        int left[2] = {-1, -1};
+        const long n = 24000;
+        for (int k = 0; text && k < 2; ++k) {
+            const char *at = NULL;
+            for (size_t i = 0; !at && i + 17 < len; ++i) if (!memcmp(text + i, "dest=\"Source 1:1\"", 17)) at = text + i + 6;
+            if (!at) break;
+            const size_t before = (size_t) (at - text), after = len - before - 10, word = strlen(to[k]);
+            made[k] = malloc(before + word + after);
+            memcpy(made[k], text, before); memcpy(made[k] + before, to[k], word); memcpy(made[k] + before + word, at + 10, after);
+            t = tropic_open(made[k], before + word + after, 48000, NULL, why, sizeof why);
+            if (!t) break;
+            left[k] = tropic_left_out(t);
+            for (int c = 0; c < 2; ++c) heard[k][c] = calloc((size_t) n, sizeof(float));
+            tropic_note_on(t, 0, 1, 60, 100);
+            for (long i = 0; i < n; i += 480) tropic_render(t, heard[k][0] + i, heard[k][1] + i, 480);
+            tropic_close(t);
+        }
+        CHECK(left[0] == 1 && left[1] == 0, "a route the engine does not have is left out, and counted (%d, %d) %s", left[0], left[1], why);
+        CHECK(heard[0][0] && heard[1][0] && rms(heard[1][0], n) > 1e-4 && !memcmp(heard[0][0], heard[1][0], (size_t) n * sizeof(float)), "and the rest plays as it does without it");
+        for (int k = 0; k < 2; ++k) { free(made[k]); free(heard[k][0]); free(heard[k][1]); }
+        free(text);
+    }
+
+    /* what real presets hold here and there: a setting that stands there twice, the first time without a value; a tiny
+       number with an exponent; two modulators that move each other, where the weaker way round is left out */
+    {
+        static const char *const odd[3][3] = {
+            {"  <PARAM id=\"Transpose\" value=\"0.0\"/>", "  <PARAM id=\"Transpose\"/>\n  <PARAM id=\"Transpose\" value=\"0.0\"/>", "a setting twice, once empty"},
+            {"<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>", "<NODE x=\"0.0\" y=\"0.0\" coef=\"-2.98e-8\"/>", "a tiny number in a curve"},
+            {"  <MODMATRIX>",
+             "  <MODMATRIX>\n    <CONNECTION source=\"Envelope 2:0\" dest=\"Envelope 3:1\" weight=\"0.1\"><CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>\n"
+             "    <CONNECTION source=\"Envelope 3:0\" dest=\"Envelope 2:1\" weight=\"0.2\"><CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>", "two envelopes that move each other"}};
+        for (int k = 0; k < 3; ++k) {
+            t = open_changed(laws, "wave/sine.equatorpreset", odd[k][0], odd[k][1], 48000, NULL, why);
+            float *a = calloc(24000, sizeof(float)), *b = calloc(24000, sizeof(float));
+            if (t) { tropic_note_on(t, 0, 1, 60, 100); for (long i = 0; i < 24000; i += 480) tropic_render(t, a + i, b + i, 480); }
+            CHECK(t && tropic_left_out(t) == (k == 2) && rms(a, 24000) > 1e-4, "%s: it plays (%d left out) %s", odd[k][2], t ? tropic_left_out(t) : -1, t ? "" : why);
+            tropic_close(t); free(a); free(b);
+        }
     }
 
     /* a sampler: the host hands over a made-up set by its id */

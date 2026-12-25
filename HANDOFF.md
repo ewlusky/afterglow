@@ -10,7 +10,8 @@ differ, the code is right; where it and an older note differ, this page is newer
   touch grid, 31 built-in sounds (three of them kits), twelve loops a track, chords, an arpeggiator, effects and a reader for sound packs. Atelier has the stage for three
   instruments at once.
 - **ATELIER Synth** is a synthesizer of its own, app and plug-in. It is built and tested, and waits for its entry in App Store Connect.
-- **Three engines that play a person's own Strobe2, Cypher2 and Equator2 preset files** are built, tested and merged, but in no app yet.
+- **Three engines that play a person's own Strobe2, Cypher2 and Equator2 preset files** are built, tested and merged. TROPIC (Equator2) plays in the
+  slots of both apps; SOLO and TRIO are in no app yet.
 - **AFTERGLOW for the FM-1** is at 0.10, not released.
 - Nothing is running. Everything is merged, or saved in [parked/](parked/README.md) with what it waits for.
 - **Nobody has confirmed either app on a real iPhone or iPad yet.** That comes before everything else.
@@ -41,7 +42,7 @@ these two apps, so no newer build was sent.
 **What works,** shown by tests on GitHub's Macs, in simulators and with pretend instruments: the screens in the look the owner approved;
 all five dimensions of touch; 19 scales; seven touch layouts, on Atelier's screen; four tracks with twelve loops each that switch on the
 bar, and "Keep that", which makes a loop of what was just played; mixer, chords, arpeggiator, effects; packs as zips (NOISE packs, kits, SFZ, and Equator
-packs with open samples, made into zips by `tools/openpacks`; of Equator2 packs only the sounds that are nothing but samples, the rest wait for TROPIC); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound.
+packs with open samples, made into zips by `tools/openpacks`; Equator2 presets on TROPIC, with samples and wavetables from any zip in the folder); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound.
 The instruments' drivers have also run on real ones, by cable from a Windows PC.
 
 **What is not proven:** anything on a real iPhone or iPad (sound delay, load, Bluetooth, the real instruments on iOS); two real
@@ -87,7 +88,7 @@ private folder.
 |---|---|---|---|---|
 | SOLO | `.Strobe2` | [apple/Core/solo](apple/Core/solo/README.md) | `sh apple/Core/test/run.sh plain` | more than nine checks in ten pass on the sounds judged |
 | TRIO | `.Cypher2` | [apple/Core/trio](apple/Core/trio/README.md) | `sh apple/Core/trio/test/run.sh` | the same, with the effects and the arpeggiator still to be judged |
-| TROPIC | `.equatorpreset` | [apple/Core/tropic](apple/Core/tropic/README.md) | `sh apple/Core/tropic/test/run.sh` | about eight in ten on the few sounds that need no sample files; sampled sounds have only begun to be judged |
+| TROPIC | `.equatorpreset` (Equator 1 and 2) | [apple/Core/tropic](apple/Core/tropic/README.md) | `sh apple/Core/tropic/test/run.sh` | about eight in ten on the few sounds that need no sample files; sampled sounds have only begun to be judged |
 | RACK | the 29 effects behind SOLO and TRIO | [apple/Core/rack](apple/Core/rack/README.md) | `sh apple/Core/test/run.sh plain` | done and tested |
 
 `apple/Core/band` has SOLO's arpeggiator (`band_arp.c`) and TRIO's step page (`band_seq.c`, whose list of step lengths SOLO uses too).
@@ -213,11 +214,17 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
    loading them empties the other places.** So the format has to learn the twelve places first; then GlowCore has to offer it to the apps, and
    `Song` in `apple/App/Song.swift` to keep it.
 4. **ATELIER Synth on TestFlight,** then the test in Logic before its first release.
-5. **TROPIC into the apps,** which look up what a preset asks for in every open zip (`glowneeds.txt`, [Sound packs](#sound-packs)): until then a
-   preset whose samples lie in another zip does not play.
+5. **TROPIC on a real iPad.** It plays Equator and Equator2 presets in both apps' slots; the load on a device is not known yet (ATELIER's own sounds page
+   shows it). Its sample sets of 16 MB and more are read from the storage (`apple/Core/glow_store.c`).
+   A modulation route the engine does not have is left out and the rest plays (`tropic_left_out`), as is
+   the weakest link where modulators move each other in a ring. Of a library of 3,994 presets
+   3,988 play; samples of the other six are missing.
+   Equator (1) presets, against 72 of the original's recordings: 30 close on every count, the tone 1.1 dB off in the median (it was 4 and 5.1 dB with
+   the player's own voices). Still off: how far Slide opens a sound, very short decays, the bitcrusher's Blend and Reduce, combs fed back all the way.
 6. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
 7. **A listening check.** All closeness so far is measured; nobody has compared by ear.
-8. **Large sampled sounds from the disk** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)).
+8. **Large sampled sounds from the disk for the player's own engine too** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)): TROPIC
+   has it; not yet heard or measured on a device.
 9. **The two apps as plug-ins** ([docs/cards/ios-auv3.md](docs/cards/ios-auv3.md) says what is owed), and the rest of what a player would miss.
 10. Small ones in the code: what `parked/` holds, and "Not known" at the end of [docs/synth-notes.md](docs/synth-notes.md).
 

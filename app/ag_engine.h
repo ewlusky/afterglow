@@ -62,6 +62,27 @@ int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const a
 /* a synth voice in a slot: b as above (its zones are not read), o the oscillators. 1, or 0 (the slot is then empty) */
 int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o);
 #endif
+#ifdef AG_HOST_SLOTS                            /* (the native apps' build) */
+/* An instrument of the host's own in a slot: the player's notes (a finger's, an arp's, a loop's) go to it, each on a
+   channel of its own (2 .. 16) for as long as it is held, and what it plays goes into its track's level, pan and mute
+   and through the FX pad like any other sound. One of it plays: on two tracks at once it is heard on the one that played
+   it last. say and render are called by whoever makes the block, never two at once.
+   say: `at` frames into the block that is rendered next;
+     AGH_ON     note, v the strike 0..1            AGH_OFF    note, v the lift 0..1
+     AGH_BEND   v semitones from the note          AGH_PRESS  v 0..1          AGH_SLIDE  v -1..1 from where it landed
+     AGH_QUIET  every voice silent at once         AGH_MACRO  note the macro 0..2, v -1..1 (0: as it was made)
+     AGH_TEMPO  v beats a minute
+   render: n frames (32 .. AG_BLOCK, by 32) into l and r. */
+enum { AGH_ON, AGH_OFF, AGH_BEND, AGH_PRESS, AGH_SLIDE, AGH_QUIET, AGH_MACRO, AGH_TEMPO };
+typedef struct {
+  void *ctx;
+  void (*say)(void *ctx, int what, int at, int ch, int note, float v);
+  void (*render)(void *ctx, float *l, float *r, int n);
+} ag_host;
+/* b as above (its name, kind, colours, macros' names and gain are read). h = 0: the sound's name and colours only, for a
+   copy of the engine that never plays. 1, or 0 (the slot is then empty) */
+int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);
+#endif
 void ag_pcm_clear(int slot);
 #endif
 #ifdef AG_PARTS

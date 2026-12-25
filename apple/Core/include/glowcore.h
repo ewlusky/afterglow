@@ -88,6 +88,7 @@ int glow_reopen(glow *g, const glow_config *cfg);
 void glow_close(glow *GLOW_NULLABLE g);   /* the audio thread has stopped calling glow_render before this */
 float glow_sample_rate(const glow *g);
 int glow_quantum(const glow *g);
+float glow_rate(const glow *g);          /* the rate it was opened at (any thread, while it is open) */
 
 /* ---- settings: the screens' thread ----------------------------------------------------------------------------
    glue.h's GS_*. The screens' copy has the value at once; the copy that plays gets it before its next 32 frames, in
@@ -167,6 +168,7 @@ glow_sound *GLOW_NULLABLE glow_sound_new(const uint8_t *sound, const uint8_t *zo
 #define GLOW_SYNTH_BYTES 152
 glow_sound *GLOW_NULLABLE glow_sound_synth(const uint8_t *sound, const uint8_t *synth);
 int glow_sound_is_synth(const glow_sound *s);
+int glow_sound_is_host(const glow_sound *s);    /* an instrument of its own in the slot (glow_tropic.h) */
 /* sample i: memory for frames x ch values, the sound's own (freed with it), to fill before glow_put. rate in Hz;
    the loop is frames [ls, le), le = 0: none (a one-shot). 0: out of range, no memory, or the sample is given already */
 int16_t *GLOW_NULLABLE glow_sound_sample(glow_sound *s, int i, uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le);

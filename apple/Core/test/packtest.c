@@ -23,6 +23,8 @@ enum { PE_SELECT = 3 };                              /* (app/ag_play.h: the trac
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* a sound this reader has of its own (a synth voice, or one for TROPIC): a page leaves it out */
+#define OWN(s) ((s)->voice != 0 || (s)->page != 0)
 #define PT_PI 3.14159265358979323846
 #ifdef _WIN32
 #include <windows.h>
@@ -226,11 +228,11 @@ static void do_zip(const char *dir, const char *name, int real)
     const glow_ppack *p = glow_scan_pack(scan, pi);
     /* a synth voice is this reader's own: a page leaves the sound out, so here it is said as the page says it */
     int voices = 0;
-    for (int si = 0; si < p->nsounds; si++) voices += p->sounds[si].voice != 0;
+    for (int si = 0; si < p->nsounds; si++) voices += OWN(&p->sounds[si]);
     say("pack"); quoted(p->id); quoted(p->name); say(" %s %d %d", KIND[p->kind], p->nsounds - voices, p->nskipped + voices); end();
     for (int si = 0; si < p->nsounds; si++) {
       const glow_psound *s = &p->sounds[si];
-      if (s->voice) continue;
+      if (OWN(s)) continue;
       say("sound"); quoted(s->id); quoted(s->pack); quoted(s->name); say(" %d %d %06x %06x", s->kit, s->cat, s->col[0], s->col[1]);
       quoted(s->tags); quoted(s->desc); opt(s->has_release, s->release); say(" %d", s->nz); end();
       for (int k = 0; k < s->nz; k++) {
@@ -244,8 +246,8 @@ static void do_zip(const char *dir, const char *name, int real)
       }
     }
     for (int k = 0, si = 0; k < p->nskipped || si < p->nsounds;) {   /* (in the pack's order, as a page lists them) */
-      while (si < p->nsounds && !p->sounds[si].voice) si++;
-      if (si < p->nsounds && (k >= p->nskipped || p->sounds[si].at < p->skipped[k].at)) { say("skip"); quoted(p->sounds[si].given); quoted("a synth sound (no samples)"); end(); si++; }
+      while (si < p->nsounds && !OWN(&p->sounds[si])) si++;
+      if (si < p->nsounds && (k >= p->nskipped || p->sounds[si].at < p->skipped[k].at)) { say("skip"); quoted(p->sounds[si].given); quoted(p->sounds[si].page ? p->sounds[si].page : "a synth sound (no samples)"); end(); si++; }
       else if (k < p->nskipped) { say("skip"); quoted(p->skipped[k].name); quoted(p->skipped[k].why); end(); k++; }
     }
   }
@@ -254,7 +256,7 @@ static const glow_psound *sound_at(int pi, int si)      /* a pack's sound as a p
 {
   if (!scan || pi < 0 || pi >= glow_scan_packs(scan)) return 0;
   const glow_ppack *p = glow_scan_pack(scan, pi);
-  for (int i = 0; si >= 0 && i < p->nsounds; i++) if (!p->sounds[i].voice && !si--) return &p->sounds[i];
+  for (int i = 0; si >= 0 && i < p->nsounds; i++) if (!OWN(&p->sounds[i]) && !si--) return &p->sounds[i];
   return 0;
 }
 static void do_prepare(int pi, int si, double budget)
