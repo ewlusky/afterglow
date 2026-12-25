@@ -151,6 +151,7 @@ struct SourceProcessorConfig
     float normalizedAttack = 0.0F;
     float longestEnvelopeSeconds = 32.0F;   // tropic: fixes.py, "Equator 1's envelopes"
     bool legacyLevel = false;               // tropic: fixes.py, "Equator 1's levels"
+    bool legacySquare = false;              // tropic: fixes.py, "Equator 1's pulse starts low"
     float legacyTailSeconds = 0.0F;         // tropic: the longest release among the other envelopes on its level (fixes.py, "how long an Equator 1 voice lives")
     float normalizedDecay = 0.0F;
     float normalizedRelease = 0.0F;

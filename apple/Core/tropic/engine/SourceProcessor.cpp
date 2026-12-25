@@ -1084,7 +1084,7 @@ public:
             voice.fineValue = std::clamp (
                 ampRouted (RuntimeModulationDestination::SourceFine,
                              0, 0, config.fineValue, voice.fineValue),
-                -1.0F, 1.0F);
+                -fineLimit(), fineLimit());
             voice.pan = std::clamp (
                 ampRouted (RuntimeModulationDestination::SourcePan,
                              0, 0, config.pan, voice.pan),
@@ -1239,8 +1239,9 @@ public:
                 const auto& input = (*fmSources[source])[i];
                 if (input.serial == voice.serial)
                 {
-                    phaseModulation += (config.legacyLevel ? 2.0F : 1.0F) * voice.fmAmounts[source]   // tropic: fixes.py, "Equator 1's FM"
-                        * 0.5F * (input.fmLeft + input.fmRight);
+                    phaseModulation += voice.fmAmounts[source]
+                        * (config.legacyLevel ? input.fmLeft != 0.0F ? input.fmLeft : input.fmRight   // tropic: before its pan (fixes.py, "Equator 1's FM")
+                                              : 0.5F * (input.fmLeft + input.fmRight));
                 }
             }
             const auto frame = renderFilteredVoice (
@@ -1625,6 +1626,8 @@ private:
         rightBaseGain = level * sourcePanGain (config.pan);
     }
 
+    float fineLimit() const noexcept { return config.legacyLevel ? 8.0F : 1.0F; }   // tropic: fixes.py, "Equator 1's fine tuning"
+
     void updateVoicePitch (Voice& voice) const noexcept
     {
         double pitchBend = 0.0;
@@ -1649,10 +1652,12 @@ private:
         }
         if (config.pitchKeytracking)   // tropic: a legato key's glide, where the pitch follows the key (fixes.py, "mono and the voice cap")
             pitchBend += voice.portamento;
-        const auto fineCents = 99.0 * static_cast<double> (voice.fineValue)
-            * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
         const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)
             * static_cast<double> (config.fineValue) * static_cast<double> (config.fineValue);
+        const auto fineCents = config.legacyLevel   // tropic: a route adds cents (fixes.py, "Equator 1's fine tuning")
+            ? baseFineCents + 99.0 * (static_cast<double> (voice.fineValue) - static_cast<double> (config.fineValue))
+            : 99.0 * static_cast<double> (voice.fineValue)
+                * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
         const auto coarse = 48.0 * static_cast<double> (voice.coarseValue)
             - static_cast<double> (std::round (
                 48.0 * static_cast<double> (config.coarseValue)));
@@ -2547,7 +2552,8 @@ private:
                 : evaluateModulationRoute (route.curve, route.weight, source);
             if (destination == RuntimeModulationDestination::SourceFine
                 || destination == RuntimeModulationDestination::SourcePan)
-                value *= route.macro.active ? route.macro.scale : 1.5F;
+                value *= config.legacyLevel && destination == RuntimeModulationDestination::SourceFine ? 1.0F   // tropic: 99 cents (fixes.py, "Equator 1's fine tuning")
+                    : route.macro.active ? route.macro.scale : 1.5F;
             if (destination == RuntimeModulationDestination::SourceCoarse && route.macro.active)
                 value *= route.macro.scale * config.mpePitchBendRange;
             if (share && (route.source != RuntimeModulationSource::Keytracking || config.keytracking == nullptr
@@ -2831,7 +2837,7 @@ private:
         voice.fineValue = std::clamp (
             routedValue (RuntimeModulationDestination::SourceFine, 0, 0,
                          values, config.fineValue),
-            -1.0F, 1.0F);
+            -fineLimit(), fineLimit());
         voice.pan = std::clamp (
             routedValue (RuntimeModulationDestination::SourcePan, 0, 0,
                          values, config.pan),
@@ -3548,6 +3554,12 @@ private:
                         warped += 1.0;
                 }
                 const auto width = studioPulseDuty (voice.wavetablePulseWidth);   // tropic: as Studio's
+                if (config.legacyLevel && (config.wavetablePulse || config.legacySquare))   // tropic: the turn starts low (fixes.py, "Equator 1's pulse starts low")
+                {
+                    warped += config.wavetablePulse ? static_cast<double> (width) : 0.5;
+                    if (warped >= 1.0)
+                        warped -= 1.0;
+                }
                 if (config.wavetablePulse)
                 {
                     const auto baseWidth = studioPulseDuty (config.wavetablePulseWidth);
