@@ -67,6 +67,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - the band-pass and the notch take no drive (FilterProcessor.cpp): Their Drive knob does nothing; ours turned them up by as much as 24 dB.
 - the grain delay's time slides (EffectRack.cpp): A new time is reached along a straight line of 0.1 s, which bends the grains that sound meanwhile, and grains that start then go by the new time; ours jumped.
 - a delay has room for its routes (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): The memory of a delay is as long as its routes can turn its time; it was as long as the knob said, and an echo turned up past that was cut short.
+- the tape delay's echo keeps its treble (EffectRack.cpp): The tape brightens the echo that comes round again as it does what comes in; an echo lost 6 dB more above 500 Hz each time.
 - the amp envelope is only what is wired (SourceProcessor.cpp): With no wire to an output it only says how long the voice lives, in Equator 2 as in Equator 1; ours turned the output down by it all the same.
 - the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.
 - state-variable: Studio's curves (FilterProcessor.cpp)
@@ -277,6 +278,7 @@ pluck, which now comes down again as the original's does, and the longest delays
 - a pluck comes down again (SourceProcessor.cpp): A pluck at key-up rises to its top and falls back the same way: one hump.
 - Equator 1's bend (SourceProcessor.cpp): A bend wired to the coarse pitch is the whole bend: it was played twice.
 - Equator 1's fine tuning (SourceProcessor.cpp): What is wired to an oscillator's fine tuning adds its share of 99 cents to the knob's; it went through the knob's own curve, and a small vibrato was nearly gone. What is wired to a pan moves it as far as its own knob does, not 1.5 times that.
+- what is wired to the fine tuning (SourceProcessor.cpp, Modulation.cpp): What is wired to a source's fine tuning adds its share of 99 cents to the knob's, past the knob's own end too, and what is wired to its pan moves it as far as its own knob does, in Equator 2 as in Equator 1; Solstice took 1.5 times either and put the fine tuning's sum through the knob's curve, so that a small vibrato or detune was nearly gone.
 - Equator 1's key tracking on a modulator (RuntimePreset.cpp): On an envelope's or an LFO's own settings a key tracking curve scales or limits what else moves them, as it does on levels and filters; it was added whatever its kind.
 - Equator 1's pink noise (SourceProcessor.cpp): Its left and right are made apart; Equator 2's share their bass, which made it 1.3 dB louder and narrower.
 - Equator 1's lift (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): Lift comes with the key-up and moves the level an envelope keeps, but not the sustain it falls from, nor a source's own level.

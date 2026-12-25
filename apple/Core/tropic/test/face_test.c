@@ -551,6 +551,30 @@ int main(int argc, char **argv)
             CHECK(all > 0.001 && there > 0.5 * all, "a collection's sample sounds at %.0f Hz (%.4f of %.4f)", hz, there, all);
             free(l); free(r);
         }
+        /* what is wired to a source's fine tuning adds 99 cents by its weight, past the knob's own end too, and to its pan as
+           far as the pan's own knob: a macro at the top through a quarter, through two, and through 0.4 on the pan */
+        for (int way = 0; way < 3; ++way) {
+            const tropic_assets made = {find_made, NULL, NULL};
+            t = open_changed(laws, "sampler/key 66.equatorpreset", "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">",
+                             way == 0 ? "<CONNECTION source=\"Macro:0\" dest=\"Source 4:2\" weight=\"0.25\">"
+                             : way == 1 ? "<CONNECTION source=\"Macro:0\" dest=\"Source 4:2\" weight=\"2.0\">"
+                             : "<CONNECTION source=\"Macro:0\" dest=\"Source 4:3\" weight=\"0.4\">", 48000, &made, why);
+            CHECK(t != NULL, "a macro wired to the fine tuning opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_macro(t, 1, 1.0f);
+            tropic_note_on(t, 0, 2, 69, 127);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            if (way < 2) {
+                const double cents = way ? 198 : 24.75, there = pitch_level(l, n, 440 * pow(2, cents / 1200)), all = rms(l, n);
+                CHECK(all > 0.001 && there > 1.2 * all, "a macro moves the fine tuning by %.0f cents (%.4f of %.4f)", cents, there, all);
+            } else {
+                const double side = rms(r, n) / rms(l, n);
+                CHECK(fabs(20 * log10(side / tan(1.4 * 3.141592653589793 / 4))) < 0.2, "a macro moves the pan by 0.4 (right over left %.3f)", side);
+            }
+            free(l); free(r);
+        }
         /* with nothing wired to Strike a sample, grains and noise are as loud struck soft as struck hard */
         for (int type = 1; type < 4; ++type) {
         const tropic_assets made = {find_made, NULL, NULL};
@@ -700,6 +724,28 @@ int main(int argc, char **argv)
             CHECK(whole > 0 && db < -60, "a time turned up by a press has the room of one set there (rest at %.1f dB)", db);
         }
         for (int s = 0; s < 2; ++s) { free(far[s][0]); free(far[s][1]); }
+    }
+
+    /* the tape delay brightens what comes round again as it does what comes in: at Feedback 0.5 each echo of a high note is
+       half as loud as the one before (it was a quarter) */
+    {
+        float *l = NULL, *r = NULL;
+        t = open_changed(laws, "fx moved/press on the chorus mix.equatorpreset", "<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>",
+                         "<PARAM id=\"Effect 1 Type\" value=\"6.0\"/><PARAM id=\"Effect 1 Model Delay Model\" value=\"2.0\"/>"
+                         "<PARAM id=\"Effect 1 Model Delay Feedback\" value=\"0.5\"/><PARAM id=\"Effect 1 Model Delay Dry / Wet\" value=\"1.0\"/><PARAM id=\"Effect 1 Model Delay Slew\" value=\"0.0\"/>"
+                         "<PARAM id=\"Effect 1 Delay Left Length\" value=\"0.25\"/><PARAM id=\"Effect 1 Delay Right Length\" value=\"0.25\"/>"
+                         "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"0.0\"/>", 48000, NULL, why);
+        CHECK(t != NULL, "a made-up tape delay opens (%s)", t ? "" : why);
+        if (t) {
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 96000, 2, 96, 100);   /* once its time has settled */
+            tropic_note_off(t, 105600, 2, 96, 64);
+            n = play(t, 48000, 5.0, 256, &l, &r);
+            tropic_close(t);
+            const double second = pitch_level(l + 96000 + 48000, 14400, 2093.0045), third = pitch_level(l + 96000 + 72000, 14400, 2093.0045);
+            CHECK(second > 1e-4 && fabs(20 * log10(third / second) + 6.02) < 0.5, "a tape echo loses 6 dB each time round (%.6f, then %.6f)", second, third);
+            free(l); free(r);
+        }
     }
 
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
