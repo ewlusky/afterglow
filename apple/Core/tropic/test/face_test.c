@@ -162,6 +162,7 @@ static int find_wave(void *context, const char *id, tropic_table *out)
 /* a made-up Equator 1 preset (another way of writing than Equator2's): oscillator 1 drives oscillator 2 when asked to, and
    is itself heard only where `heard` is 1; its envelope moves its own fine tuning by `fine`; `more` goes in as it is, the key goes down with `strike`. Plays key 57 for half a second into l and r (24000 frames) */
 static int finger_press = 0, finger_up = 0;   /* for play_equator1: pressed this hard, let go (lift 127) at this frame */
+static int key_again = 0;   /* and let go 6000 frames before this one, to go down again at it */
 static int play_equator1(int wave1, double pan1, int heard, double depth, int crusher, double level, double fine, const char *more, int strike, float *l, float *r)
 {
     char text[4096], why[256];
@@ -187,6 +188,7 @@ static int play_equator1(int wave1, double pan1, int heard, double depth, int cr
     tropic_note_on(t, 0, 2, 57, strike);
     if (finger_press) tropic_press(t, 0, 2, finger_press);
     if (finger_up) tropic_note_off(t, finger_up, 2, 57, 127);
+    if (key_again) { tropic_note_off(t, key_again - 6000, 2, 57, 64); tropic_note_on(t, key_again, 2, 57, strike); }
     tropic_render(t, l, r, 24000);
     tropic_close(t);
     return 1;
@@ -646,6 +648,44 @@ int main(int argc, char **argv)
             for (int i = 4800; i < 24000; ++i) apart = fmax(apart, fabs(a[i] - b[i]));
             CHECK(apart < 1e-3, "Equator 1: the dry way passes the effects by (apart %.2g)", apart);
         }
+        /* the first note a voice plays brings the envelope's Level knob in over four steps of 1/441 s, the second is there
+           at once, and so is what Strike adds; Strike wired to an attack of nothing makes it longer; and an envelope
+           wired to the noise's level begins with the note */
+        static const char struck[] = "<CONNECTION source=\"Strike 1:0\" dest=\"Amp Envelope:%d\" weight=\"%g\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n";
+        static const char bed[] = "<CONNECTION source=\"Envelope 2:0\" dest=\"Noise Level:0\" weight=\"1\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<PARAM id=\"NoiseEnabled\" value=\"%d\"/>\n<PARAM id=\"NoiseWaveform\" value=\"0\"/>\n<PARAM id=\"NoiseLevel\" value=\"1\"/>\n<PARAM id=\"NoiseFilter 1\" value=\"1\"/>\n"
+            "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Sustain\" value=\"1\"/>\n<PARAM id=\"Envelope 2Level\" value=\"1\"/>\n";
+        char wired[1024];
+        key_again = 12000;
+        if (play_equator1(1, 0, 1, 0, 0, 1, 0, plain, 127, a, other))
+            CHECK(rms(a, 96) > 0 && rms(a + 12000, 96) > 2 * rms(a, 96), "Equator 1: only a voice's first note comes in softly (the second %.1f times as loud)", rms(a + 12000, 96) / rms(a, 96));
+        snprintf(wired, sizeof wired, struck, 4, 1.0);
+        if (play_equator1(1, 0, 1, 0, 0, 1, 0, wired, 127, a, other))
+            CHECK(rms(a, 96) > 0.9 * rms(a + 12000, 96), "Equator 1: what Strike adds to the level is there at once (%.2f of the second note)", rms(a, 96) / rms(a + 12000, 96));
+        if (play_equator1(1, 0, 0, 0, 0, 1, 0, (snprintf(wired, sizeof wired, bed, 1), wired), 127, a, other)
+            && play_equator1(1, 0, 0, 0, 0, 1, 0, (snprintf(wired, sizeof wired, bed, 0), wired), 127, b, other)) {
+            for (int i = 0; i < 24000; ++i) a[i] -= b[i];
+            CHECK(rms(a + 12000, 48) > 0.6 * rms(a + 14400, 9600), "Equator 1: an envelope with no attack begins at its top (%.2f of it in the first ms)", rms(a + 12000, 48) / rms(a + 14400, 9600));
+        }
+        key_again = 0;
+        snprintf(wired, sizeof wired, struck, 0, 0.3);
+        if (play_equator1(1, 0, 1, 0, 0, 1, 0, wired, 127, a, other))
+            CHECK(rms(a + 1200, 1200) < 0.3 * rms(a + 21600, 2400), "Equator 1: Strike lengthens an attack of nothing (%.2f of the level after 50 ms)", rms(a + 1200, 1200) / rms(a + 21600, 2400));
+        /* a stepped random LFO on the pitch, 10 Hz: the first note begins at the bottom of its swing (-24), the next anywhere, no two notes step
+           to the same value, and it steps every half turn */
+        static const char stepped[] = "<CONNECTION source=\"LFO 1:0\" dest=\"Oscillator Coarse:1\" weight=\"0.5\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<PARAM id=\"LFO 1WaveShape\" value=\"6\"/>\n<PARAM id=\"LFO 1Polarity\" value=\"1\"/>\n<PARAM id=\"LFO 1Level\" value=\"1\"/>\n"
+            "<PARAM id=\"LFO 1Trigger\" value=\"1\"/>\n<PARAM id=\"LFO 1Frequency\" value=\"0.25\"/>\n";   /* 10 Hz: a step every 2400 frames */
+        key_again = 12000;
+        if (play_equator1(0, 0, 0, 0, 0, 1, 0, stepped, 127, a, other)) {
+            double at[6]; const int from[6] = {600, 3000, 5400, 12600, 15000, 17400};
+            for (int i = 0; i < 6; ++i) at[i] = 12 * log2(pitch(a + from[i], 1500, 48000) / 220.0);
+            CHECK(fabs(at[0] + 24) < 0.1 && at[3] > -23.5, "Equator 1: only a voice's first note finds a random LFO at its lowest (%.1f, then %.1f semitones)", at[0], at[3]);
+            CHECK(fabs(at[1] - at[0]) > 0.5 && fabs(at[2] - at[1]) > 0.5, "Equator 1: a stepped random LFO steps every half turn (%.1f, %.1f, %.1f)", at[0], at[1], at[2]);
+            CHECK(fabs(at[4] - at[1]) > 0.5, "a random LFO is not the same on every note (%.1f, %.1f)", at[1], at[4]);
+        }
+        key_again = 0;
         /* two loud sines on the band-pass's peak: its own saturation holds full resonance down; and half an octave below
            a notch at full resonance they pass nearly whole (0.96 of a quiet sound, less of a loud one) */
         static const char filter[] = "</MODMATRIX>\n<PARAM id=\"Filter 1Enabled\" value=\"%d\"/>\n<PARAM id=\"Filter 1Type\" value=\"%d\"/>\n"

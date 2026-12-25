@@ -81,7 +81,7 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
             }
             double value = settings.sustainLevel;
             if (decayTime < 0.0)
-                value = std::min (1.0, elapsed / settings.attackSeconds);
+                value = settings.attackSeconds > 0.0F ? std::min (1.0, elapsed / settings.attackSeconds) : 1.0;   // tropic: as above, with only the hold
             else if (decayTime < settings.decaySeconds)
             {
                 value = 1.0 + (settings.sustainLevel - 1.0)
@@ -156,7 +156,7 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
         {
             value = 1.0;
             stage = Stage::Decay;
-            elapsed = 0.0;
+            elapsed = -static_cast<double> (settings.holdSeconds);   // tropic: as below
             break;
         }
         const auto fraction = std::clamp (

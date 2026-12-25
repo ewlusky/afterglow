@@ -500,6 +500,7 @@ public:
         std::size_t samplesSinceNote = 0;
         float legacyFrom = 0.0F, legacyTo = 0.0F;   // tropic: as below
         int legacyStep = -1;
+        bool legacyFirst = false;   // tropic: the first note of this voice (fixes.py, "Equator 1's note starts")
         double legacyTail = 0.0;   // tropic: samples another envelope on its level still sounds after the key
         double legacySeconds = 0.0;   // tropic: how long an Equator 1 note has sounded (fixes.py, "Equator 1's note starts")
         double portamento = 0.0, portamentoStep = 0.0;   // tropic: semitones still to glide, and by how many a sample (fixes.py, "mono and the voice cap")
@@ -743,6 +744,7 @@ public:
     void reset() noexcept
     {
         voices = {};
+        legacyPlayed = {};
         invalidateRoutes();
         clearRouteCache();
         channelSlide.fill (detail::defaultMpeSlide);
@@ -1773,8 +1775,7 @@ private:
     }
 
     // tropic: fixes.py, "Equator 1's note starts": it works a level out every 100 samples at 44.1 kHz and gets there in a
-    // straight line by the next time; the first four count a quarter, a half, three quarters and all of it, and a note
-    // begins at the first
+    // straight line by the next time; a note begins at the first
     float legacyOnset (Voice& voice, const float value) const noexcept
     {
         if (! config.legacyLevel)
@@ -1786,7 +1787,7 @@ private:
             // once its release is over the last step goes to nothing, whatever else would hold the level up
             const auto over = voice.envelopeStage == EnvelopeStage::Release
                 && voice.releasePosition >= voice.releaseSamples && voice.legacyTail <= 0.0;
-            const auto next = over ? 0.0F : value * 0.25F * static_cast<float> (std::min (step + 1, 4));
+            const auto next = over ? 0.0F : value;
             voice.legacyFrom = voice.legacyStep < 0 ? next : voice.legacyTo;
             voice.legacyTo = next;
             voice.legacyStep = step;
@@ -2092,6 +2093,9 @@ private:
     {
         auto* selected = &voice;
         *selected = {};
+        auto& played = legacyPlayed[static_cast<std::size_t> (selected - voices.data())];   // tropic: as above
+        selected->legacyFirst = ! played;
+        played = true;
         if (filters)
             (*filters)[static_cast<std::size_t> (selected - voices.data())]->startNote (note);
         selected->active = true;
@@ -2673,6 +2677,27 @@ private:
         }
         else
             voice.ampAttackSeconds = attackSeconds;
+        // tropic: whether an attack is shorter than a step counts what is wired to it, not the knob alone (fixes.py,
+        // "Equator 1's note starts")
+        if (config.legacyLevel && config.ampAttackRouted && ! voice.ampDecayInitialized)
+        {
+            const bool atTop = voice.envelopeStage == EnvelopeStage::Decay && voice.decayPosition < 0.0;
+            if (atTop && attackSeconds >= legacyStepSeconds)
+            {
+                voice.envelopeStage = EnvelopeStage::Attack;
+                voice.attackPosition = 0.0;
+                voice.attackSamples = attackDuration (voice);
+                voice.decayPosition = 0.0;
+                voice.envelope = attackLevel (voice);
+            }
+            else if (voice.envelopeStage == EnvelopeStage::Attack && attackSeconds < legacyStepSeconds)
+            {
+                voice.envelopeStage = EnvelopeStage::Decay;
+                voice.envelope = 1.0;
+                voice.decaySamples = std::max (1.0, voice.decaySamples);
+                voice.decayPosition = -legacyStepSeconds * sampleRate;
+            }
+        }
 
         const auto normalizedDecay = std::clamp (
             routedValue (RuntimeModulationDestination::AmpEnvelopeDecay, 0, 0,
@@ -2884,12 +2909,17 @@ private:
                 config.mpe.strikeAmpEnvelope, voice.strikeValue)
                 * config.mpe.strikeAmpEnvelopeWeight
             : 0.0F;
+        const auto ampTop = config.envelopeLevel + strikeLevel;
         if (! holdsAmpLevel)
-            voice.ampEnvelopeOffset =
-            std::clamp (routedValue (RuntimeModulationDestination::AmpEnvelopeLevel,
-                                     0, 0, values, config.envelopeLevel, strikeLevel),
-                        0.0F, 1.0F)
-            - config.envelopeLevel - strikeLevel;
+        {
+            const auto routed = routedValue (RuntimeModulationDestination::AmpEnvelopeLevel,
+                                             0, 0, values, config.envelopeLevel, strikeLevel);
+            // tropic: while its Level knob comes in, Equator 1 stops at the top only after adding (fixes.py, "Equator 1's note starts")
+            voice.ampEnvelopeOffset = (config.legacyLevel ? routed : std::clamp (routed, 0.0F, 1.0F))
+                - config.envelopeLevel - strikeLevel;
+        }
+        else if (voice.ampLiftOffset == 0.0F)
+            voice.ampEnvelopeOffset = std::clamp (ampTop + voice.ampEnvelopeOffset, 0.0F, 1.0F) - ampTop;
         if (config.legacyLevel)   // tropic: Lift comes with the key-up and moves the level held there (fixes.py, "Equator 1's lift")
         {
             const auto lift = ampLiftLevel (values);
@@ -3066,7 +3096,11 @@ private:
 
     [[nodiscard]] float ampEnvelopeLevel (const Voice& voice) const noexcept
     {
+        // tropic: the first note a voice ever plays brings Equator 1's Level knob in over four steps; what is wired to it is
+        // there at once, and so is everything when the voice has played before (fixes.py, "Equator 1's note starts")
         auto level = config.envelopeLevel;
+        if (config.legacyLevel && voice.legacyFirst && voice.legacySeconds < 3.0 * legacyStepSeconds)
+            level *= 0.25F * static_cast<float> (1 + static_cast<int> (voice.legacySeconds * 441.0 + 1.0e-6));
         if (config.mpe.strikeAmpEnvelopeRouted)
             level += evaluateModulationCurve (
                 config.mpe.strikeAmpEnvelope, voice.strikeValue)
@@ -3844,6 +3878,7 @@ private:
     std::array<float, wavetableSize> sineTable {};
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
+    std::array<bool, voiceCount> legacyPlayed {};   // tropic: which voices have had a note (fixes.py, "Equator 1's note starts")
     std::array<int, 16> channelSlide {};
     std::array<float, 16> channelGlide {};
     std::array<float, 16> channelPress {};

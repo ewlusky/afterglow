@@ -4443,6 +4443,10 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         std::min<int> (event.stream, static_cast<int> (streams.size() - 1)));
     auto& stream = streams[streamIndex];
     *selected = {};
+    auto& played = modulationPlayed[static_cast<std::size_t> (selected - noteModulation.begin())];   // tropic: fixes.py, "Equator 1's note starts"
+    const bool firstOfVoice = ! played;
+    selected->firstNote = oneOutput && firstOfVoice ? 0 : -1;
+    played = true;
     selected->active = true;
     selected->channel = event.channel;
     selected->note = event.note;
@@ -4464,8 +4468,16 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     for (std::size_t lane = 0; lane < selected->lfos.size(); ++lane)
     {
         selected->lfos[lane].random =
-            0x6D2B79F5U ^ static_cast<std::uint32_t> (selected->serial * (lane + 1));
-        selected->lfos[lane].sample = 0.0F;   // tropic: Studio's random shapes start each key at 0 (fixes.py, "random LFO shapes")
+            detail::noteRandomiseSeed (static_cast<std::size_t> (selected->serial), lane);   // tropic: neighbouring keys drew nearly the same first value (fixes.py, "random LFOs, note after note")
+        selected->lfos[lane].sample = 0.0F;   // tropic: Studio's random shapes start a voice's first note at 0 (fixes.py, "random LFO shapes")
+        if (! firstOfVoice)   // tropic: and every later one anywhere (fixes.py, "random LFOs, note after note")
+        {
+            auto& playhead = selected->lfos[lane];
+            playhead.random = detail::nextNoteRandomise (playhead.random);
+            playhead.sample = detail::noteRandomiseValue (playhead.random);
+            playhead.random = detail::nextNoteRandomise (playhead.random);
+            playhead.target = detail::noteRandomiseValue (playhead.random);
+        }
     }
     for (std::size_t lane = 0; lane < stream.randomise.size(); ++lane)
     {
@@ -4819,6 +4831,11 @@ PresetProcessor::modulationFrames (
                 {
                     settings.attackSeconds = 0.00225F;
                     settings.holdSeconds = 0.0018F;
+                    if (oneOutput)   // tropic: at the top at once, and there for a step (fixes.py, "Equator 1's note starts")
+                    {
+                        settings.attackSeconds = 0.0F;
+                        settings.holdSeconds = 100.0F / 44100.0F;
+                    }
                 }
                 settings.releaseSeconds = 0.005F
                     + (settings.longestSeconds - 0.005F) * settings.normalizedRelease * settings.normalizedRelease;
@@ -4846,7 +4863,10 @@ PresetProcessor::modulationFrames (
                         voice.heldLevels[lane] = wholeLevel - lift;
                         voice.heldSustains[lane] = settings.sustainLevel;
                     }
-                    settings.level = std::clamp (voice.heldLevels[lane] + lift, 0.0F, 1.0F);
+                    // tropic: the first note a voice ever plays brings the Level knob in over four steps (fixes.py, "Equator 1's note starts")
+                    const auto step = voice.firstNote < 0 ? 4 : static_cast<int> (std::min (3.0, voice.firstNote * 441.0 / rate + 1.0e-6)) + 1;
+                    settings.level = std::clamp (voice.heldLevels[lane] + lift
+                        - modulationEnvelopes[lane].level * 0.25F * static_cast<float> (4 - step), 0.0F, 1.0F);
                     settings.sustainLevel = voice.heldSustains[lane];
                 }
                 frame.envelopes[lane] = settings.level
@@ -4971,6 +4991,8 @@ PresetProcessor::modulationFrames (
                 0.0F, 1.0F);
             frame.multiMod[lane] = level * value;
         }
+        if (voice.firstNote >= 0 && ++voice.firstNote > rate)   // tropic: well past its four steps
+            voice.firstNote = -1;
     }
     return frames;
 }
@@ -4999,7 +5021,7 @@ void PresetProcessor::advanceModulation (
         playhead.phase -= std::floor (playhead.phase);
         // tropic: Studio's Random shape goes in a straight line to a new value every half cycle; its Sample and Hold
         // takes a new value every cycle (fixes.py, "random LFO shapes")
-        if (config.shape == RuntimeLfo::Shape::Random ? halfway : wrapped)
+        if (config.shape == RuntimeLfo::Shape::Random || oneOutput ? halfway : wrapped)   // tropic: Equator 1's Sample and Hold every half cycle too (fixes.py, "Equator 1's random LFOs")
         {
             playhead.random =
                 detail::nextNoteRandomise (playhead.random);
@@ -5189,6 +5211,7 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     channelGlide = previous.channelGlide;
     channelPress = previous.channelPress;
     noteModulation = previous.noteModulation;
+    modulationPlayed = previous.modulationPlayed;   // tropic: as above
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
@@ -5739,6 +5762,7 @@ void PresetProcessor::reset() noexcept
     feedbackHolds = {};
     effects->reset();
     noteModulation = {};
+    modulationPlayed = {};   // tropic: as above
     stagedDestination = {};
     liveSourceCutoffReads_ = 0;
     liveSourceResonanceReads_ = 0;
