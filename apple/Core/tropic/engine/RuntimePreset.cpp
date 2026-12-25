@@ -1726,7 +1726,11 @@ bool compileLfoLane (
         *trigger > 0.5F, *sync > 0.5F, *polarity > 0.5F, *frequency, *level,
         0.0001F + 4.9999F * *fade};
     if (parameters.find ("Legacy Envelope Times") != parameters.end())   // tropic: as above
+    {
         runtime.syncSteps = 28;
+        if (runtime.sync)   // tropic: its knob goes to its stop before a route adds to it (fixes.py, "Equator 1's moved envelopes")
+            runtime.frequency = static_cast<float> (std::nearbyint (28.0 * static_cast<double> (runtime.frequency)) / 28.0);
+    }
     return true;
 }
 

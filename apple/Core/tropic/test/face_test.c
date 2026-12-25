@@ -658,6 +658,16 @@ int main(int argc, char **argv)
             else if (k == 1) CHECK(kept < 0.01, "Equator 1: a synced knob goes to its step before a route adds to it (%.2f left)", kept);
             else CHECK(kept > 0.7 && kept < 1.0, "Equator 1: a loop made shorter keeps its place in the whole turn (%.2f of before)", kept);
         }
+        /* a synced LFO's knob too: 13.4 steps and 2.3 more is the 15th, whose first half lasts 167 ms and not the 16th's 125 */
+        if (play_equator1(0, 0, 1, 0, 0, 1, 0, "<CONNECTION source=\"LFO 1:0\" dest=\"Oscillator Pan:0\" weight=\"0.3\" mapping=\"0\"/>\n"
+                "<CONNECTION source=\"Strike 1:0\" dest=\"LFO 1:0\" weight=\"0.082143\" mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n"
+                "<PARAM id=\"LFO 1BPM Sync Enabled\" value=\"1\"/>\n<PARAM id=\"LFO 1Trigger\" value=\"1\"/>\n<PARAM id=\"LFO 1WaveShape\" value=\"0\"/>\n"
+                "<PARAM id=\"LFO 1Level\" value=\"1\"/>\n<PARAM id=\"LFO 1Fade\" value=\"0\"/>\n<PARAM id=\"LFO 1Frequency\" value=\"0.478571\"/>\n", 127, a, b)) {
+            double early = 0, late = 0;
+            for (int i = 0; i < 24; ++i) { early = fmax(early, fabs(a[7000 + i] - b[7000 + i])); late = fmax(late, fabs(a[10000 + i] - b[10000 + i])); }
+            CHECK(late > 0.05 && early < 0.1 * late, "Equator 1: a synced LFO's knob goes to its stop before a route adds to it (%.3f, %.3f)", early, late);
+        }
         /* a comb whose delay is moved does not click: no step of the wave is much larger than in the still sound */
         if (play_equator1(1, 0, 0, 0, 0, 1, 0, "<CONNECTION source=\"Press 1:0\" dest=\"Filter 1 Comb Delay:0\" weight=\"0.8\" mapping=\"0\"/>\n</MODMATRIX>\n"
                 "<PRESS0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</PRESS0>\n"
