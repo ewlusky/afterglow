@@ -505,6 +505,7 @@ private:
 struct VoiceModulationFrame
 {
     bool active = false;
+    bool released = false;   // tropic: the key is up (fixes.py, "Equator 1's key-up")
     int note = 60;
     std::array<float, 5> performance {};
     std::array<float, 4> strike {};

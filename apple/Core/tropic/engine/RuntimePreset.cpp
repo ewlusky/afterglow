@@ -3892,7 +3892,10 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             const std::size_t lane = source == RuntimeModulationSource::Envelope2 ? 0 : sourceTarget;
             auto& tail = runtime.sources[target].config.legacyTailSeconds;
             if (lane < runtime.noteSources->envelopes.size())
+            {
                 tail = std::max (tail, runtime.noteSources->envelopes[lane].releaseSeconds);
+                runtime.sources[target].config.legacyTailLanes[lane] = true;
+            }
         }
         const auto multiTarget =
             source == RuntimeModulationSource::MultiMod
@@ -4333,7 +4336,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     {
         if (event.value < 0 || event.value > 127)
             return annotated;
-        const auto press = static_cast<float> (event.value) / 127.0F;
+        const auto press = oneOutput ? static_cast<float> (detail::expandMpeSlide (event.value)) / 16383.0F
+            : static_cast<float> (event.value) / 127.0F;   // tropic: 64 is the middle (fixes.py, "Equator 1's half way")
         if (event.performanceSerial == 0)
             channelPress[static_cast<std::size_t> (event.channel - 1)] = press;
         for (auto& voice : noteModulation)
@@ -4381,8 +4385,6 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
                 || (event.performanceSerial != 0 && voice.serial != event.performanceSerial))
                 continue;
             voice.release = true;
-            if (oneOutput)   // tropic: Equator 1 lets the press go with the key (fixes.py, "Equator 1's key-up")
-                voice.touch[2].start (voice.press, 0.0F, rate);
             // tropic: Studio reads a key-up's velocity as JUCE's MPE does, 0 to 64 to 127 onto 0, 8192, 16383 of 16383 (64 is
             // 0.50003, not 0.50394), as Solstice already reads the strike in SourceProcessor
             voice.lift = static_cast<float> (event.velocity == 127 ? 16383
@@ -4448,7 +4450,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     selected->stream = event.stream;
     selected->serial = event.performanceSerial != 0 ? event.performanceSerial : ++nextModulationSerial;
     nextModulationSerial = std::max (nextModulationSerial, selected->serial);
-    selected->strike = static_cast<float> (event.velocity) / 127.0F;
+    selected->strike = oneOutput ? static_cast<float> (detail::expandMpeSlide (event.velocity)) / 16383.0F
+        : static_cast<float> (event.velocity) / 127.0F;   // tropic: as above
     selected->glide =
         channelGlide[static_cast<std::size_t> (event.channel - 1)];
     selected->slideOrigin =
@@ -4678,6 +4681,7 @@ PresetProcessor::modulationFrames (
         auto& voice = noteModulation[voiceIndex];
         auto& frame = frames[voiceIndex];
         frame.active = voice.active;
+        frame.released = voice.release;   // tropic: fixes.py, "Equator 1's key-up"
         frame.note = voice.note;
         frame.performance = performanceValues;
         frame.slideBipolar = mpeSlideRelative;
@@ -4756,6 +4760,21 @@ PresetProcessor::modulationFrames (
                 return others ? std::min (std::max (offset, keyLeast), std::max (keyMost, keyLeast)) * keyScale : keyAlone;
             return offset;
         };
+        // tropic: what Lift alone adds (fixes.py, "Equator 1's lift")
+        const auto liftSum = [&] (const RuntimeModulationDestination destination, const std::size_t lane)
+        {
+            float offset = 0.0F;
+            for (auto position = routeGroups.begin (destination); position < routeGroups.end (destination); ++position)
+            {
+                const auto& route = (*modulationRoutes)[routeGroups.route (position)];
+                bool bipolar = false;
+                if (route.destination == destination && route.target == lane
+                    && route.source == RuntimeModulationSource::Lift)
+                    offset += evaluateModulationRoute (route.curve, route.weight,
+                        modulationSourceValue (route, &voice, frame, performance, bipolar));
+            }
+            return offset;
+        };
 
         for (std::size_t module = 0; module < modulationOrderCount; ++module)
         {
@@ -4778,10 +4797,9 @@ PresetProcessor::modulationFrames (
                     0.0F, 1.0F);
                 if (oneOutput && settings.repeat == EnvelopeRepeat::AdAdr)
                     settings.sustainLevel = 0.0F;   // tropic: its loop falls all the way (fixes.py, "Equator 1's envelope loop")
-                settings.level = std::clamp (
-                    settings.level + routeSum (
-                        RuntimeModulationDestination::EnvelopeLevel, lane),
-                    0.0F, 1.0F);
+                const auto wholeLevel = settings.level + routeSum (
+                    RuntimeModulationDestination::EnvelopeLevel, lane);
+                settings.level = std::clamp (wholeLevel, 0.0F, 1.0F);
                 settings.normalizedDecay = std::clamp (
                     settings.normalizedDecay + routeSum (
                         RuntimeModulationDestination::EnvelopeDecay, lane),
@@ -4820,9 +4838,15 @@ PresetProcessor::modulationFrames (
                             * settings.normalizedDecay * settings.normalizedDecay;
                 if (oneOutput)   // tropic: a key-up holds the level where it is (fixes.py, "Equator 1's key-up")
                 {
+                    // tropic: and Lift, which comes with it, moves that level but no longer the sustain ("Equator 1's lift")
+                    const auto lift = liftSum (RuntimeModulationDestination::EnvelopeLevel, lane);
                     if (! voice.release)
-                        voice.heldLevels[lane] = settings.level;
-                    settings.level = voice.heldLevels[lane];
+                    {
+                        voice.heldLevels[lane] = wholeLevel - lift;
+                        voice.heldSustains[lane] = settings.sustainLevel;
+                    }
+                    settings.level = std::clamp (voice.heldLevels[lane] + lift, 0.0F, 1.0F);
+                    settings.sustainLevel = voice.heldSustains[lane];
                 }
                 frame.envelopes[lane] = settings.level
                     * voice.envelopes[lane].next (
