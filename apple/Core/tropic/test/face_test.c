@@ -672,6 +672,20 @@ int main(int argc, char **argv)
         snprintf(wired, sizeof wired, struck, 0, 0.3);
         if (play_equator1(1, 0, 1, 0, 0, 1, 0, wired, 127, a, other))
             CHECK(rms(a + 1200, 1200) < 0.3 * rms(a + 21600, 2400), "Equator 1: Strike lengthens an attack of nothing (%.2f of the level after 50 ms)", rms(a + 1200, 1200) / rms(a + 21600, 2400));
+        /* a stepped random LFO on the pitch, 10 Hz: the first note begins at the bottom of its swing (-24), the next anywhere, no two notes step
+           to the same value, and it steps every half turn */
+        static const char stepped[] = "<CONNECTION source=\"LFO 1:0\" dest=\"Oscillator Coarse:1\" weight=\"0.5\" mapping=\"0\"/>\n</MODMATRIX>\n"
+            "<PARAM id=\"LFO 1WaveShape\" value=\"6\"/>\n<PARAM id=\"LFO 1Polarity\" value=\"1\"/>\n<PARAM id=\"LFO 1Level\" value=\"1\"/>\n"
+            "<PARAM id=\"LFO 1Trigger\" value=\"1\"/>\n<PARAM id=\"LFO 1Frequency\" value=\"0.25\"/>\n";   /* 10 Hz: a step every 2400 frames */
+        key_again = 12000;
+        if (play_equator1(0, 0, 0, 0, 0, 1, 0, stepped, 127, a, other)) {
+            double at[6]; const int from[6] = {600, 3000, 5400, 12600, 15000, 17400};
+            for (int i = 0; i < 6; ++i) at[i] = 12 * log2(pitch(a + from[i], 1500, 48000) / 220.0);
+            CHECK(fabs(at[0] + 24) < 0.1 && at[3] > -23.5, "Equator 1: only a voice's first note finds a random LFO at its lowest (%.1f, then %.1f semitones)", at[0], at[3]);
+            CHECK(fabs(at[1] - at[0]) > 0.5 && fabs(at[2] - at[1]) > 0.5, "Equator 1: a stepped random LFO steps every half turn (%.1f, %.1f, %.1f)", at[0], at[1], at[2]);
+            CHECK(fabs(at[4] - at[1]) > 0.5, "a random LFO is not the same on every note (%.1f, %.1f)", at[1], at[4]);
+        }
+        key_again = 0;
         /* two loud sines on the band-pass's peak: its own saturation holds full resonance down; and half an octave below
            a notch at full resonance they pass nearly whole (0.96 of a quiet sound, less of a loud one) */
         static const char filter[] = "</MODMATRIX>\n<PARAM id=\"Filter 1Enabled\" value=\"%d\"/>\n<PARAM id=\"Filter 1Type\" value=\"%d\"/>\n"

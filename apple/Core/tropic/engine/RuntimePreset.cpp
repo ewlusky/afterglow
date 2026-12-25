@@ -4444,7 +4444,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     auto& stream = streams[streamIndex];
     *selected = {};
     auto& played = modulationPlayed[static_cast<std::size_t> (selected - noteModulation.begin())];   // tropic: fixes.py, "Equator 1's note starts"
-    selected->firstNote = oneOutput && ! played ? 0 : -1;
+    const bool firstOfVoice = ! played;
+    selected->firstNote = oneOutput && firstOfVoice ? 0 : -1;
     played = true;
     selected->active = true;
     selected->channel = event.channel;
@@ -4467,8 +4468,16 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
     for (std::size_t lane = 0; lane < selected->lfos.size(); ++lane)
     {
         selected->lfos[lane].random =
-            0x6D2B79F5U ^ static_cast<std::uint32_t> (selected->serial * (lane + 1));
-        selected->lfos[lane].sample = 0.0F;   // tropic: Studio's random shapes start each key at 0 (fixes.py, "random LFO shapes")
+            detail::noteRandomiseSeed (static_cast<std::size_t> (selected->serial), lane);   // tropic: neighbouring keys drew nearly the same first value (fixes.py, "random LFOs, note after note")
+        selected->lfos[lane].sample = 0.0F;   // tropic: Studio's random shapes start a voice's first note at 0 (fixes.py, "random LFO shapes")
+        if (! firstOfVoice)   // tropic: and every later one anywhere (fixes.py, "random LFOs, note after note")
+        {
+            auto& playhead = selected->lfos[lane];
+            playhead.random = detail::nextNoteRandomise (playhead.random);
+            playhead.sample = detail::noteRandomiseValue (playhead.random);
+            playhead.random = detail::nextNoteRandomise (playhead.random);
+            playhead.target = detail::noteRandomiseValue (playhead.random);
+        }
     }
     for (std::size_t lane = 0; lane < stream.randomise.size(); ++lane)
     {
@@ -5012,7 +5021,7 @@ void PresetProcessor::advanceModulation (
         playhead.phase -= std::floor (playhead.phase);
         // tropic: Studio's Random shape goes in a straight line to a new value every half cycle; its Sample and Hold
         // takes a new value every cycle (fixes.py, "random LFO shapes")
-        if (config.shape == RuntimeLfo::Shape::Random ? halfway : wrapped)
+        if (config.shape == RuntimeLfo::Shape::Random || oneOutput ? halfway : wrapped)   // tropic: Equator 1's Sample and Hold every half cycle too (fixes.py, "Equator 1's random LFOs")
         {
             playhead.random =
                 detail::nextNoteRandomise (playhead.random);
