@@ -84,13 +84,13 @@ final class LibraryTests: XCTestCase {
 
     let pack = try XCTUnwrap(library.packs.first { $0.name == "Test Pack" })
     XCTAssertEqual(pack.file, "Test Pack.zip")
-    XCTAssertEqual(pack.sounds.map { $0.name }, ["Sine Keys", "Test Kit"])
-    XCTAssertEqual(pack.sounds.map { $0.isKit }, [false, true])
+    XCTAssertEqual(pack.sounds.map { $0.name }, ["Sine Keys", "Missing Set", "Test Kit"], "a preset whose samples are not in its zip is listed: another zip may have them")
+    XCTAssertEqual(pack.sounds.map { $0.isKit }, [false, false, true])
     XCTAssertEqual(pack.sounds[0].colours, [0x22AAFF, 0xFF2288], "a sound's own colours")
     XCTAssertEqual(pack.sounds[0].tags, "Synth Keys, Soft")
     XCTAssertEqual(pack.sounds[0].zones, 3)
     XCTAssertEqual(pack.sounds[0].id, "Test Pack.zip/Test Pack/Sine Keys")
-    XCTAssertEqual(pack.skipped.count, 4, "what the pack lists that does not play here")
+    XCTAssertEqual(pack.skipped.count, 3, "what the pack lists that does not play here")
     XCTAssertTrue(pack.skipped.allSatisfy { !$0.name.isEmpty && !$0.why.isEmpty }, "each with its name and why")
     XCTAssertEqual(library.packs.filter { $0.file == "Odd.zip" }.count, 3, "one zip may hold several packs")
 
