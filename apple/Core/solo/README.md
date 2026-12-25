@@ -36,6 +36,6 @@ starts it clean.
 
 ## Not done yet
 
-SOLO is not built into an app. The arpeggiator, the step sequencer and the effects are in (`../band`, `../rack`). The
+Both apps play SOLO in a slot (`../glow_synth.c`). The arpeggiator, the step sequencer and the effects are in (`../band`, `../rack`). The
 laws still marked open, and the sounds that are still off, are listed in the private folder (`HANDOFF-PRIVATE.md`,
 "Strobe2 (SOLO)").

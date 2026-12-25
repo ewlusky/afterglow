@@ -7,8 +7,7 @@ made-up presets; the specification and every statement it rests on are in the ow
 (`engines/cypher2-spec.md` there; [HANDOFF.md](../../../HANDOFF.md#the-private-folder) says what that folder is). No code,
 preset or recording of anyone's is in here.
 
-Not in an app yet: `apple/project.yml` does not build it, and the TestFlight workflow leaves this folder out of "what
-changed in the apps" until it does (`.github/workflows/testflight.yml`; take that line out when an app compiles TRIO).
+Both apps build it and play it in a slot (`../glow_synth.c`).
 
 | File | What |
 |---|---|

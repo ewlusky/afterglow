@@ -94,9 +94,9 @@ typedef struct glow_psound {
   int32_t has_release; double release; /* a melodic sound's release in seconds, where its .sfz gives one */
   int32_t nz; const glow_pzone *zones; /* (a synth voice: none) */
   const glow_pvoice *GLOW_NULLABLE voice;   /* a synth voice, not samples (a page leaves such a sound out) */
-  int32_t preset;                      /* an Equator sound's preset (1 or 2), the zip's entry, for TROPIC (glow_tropic.h), or
-                                          GLOW_NONE. With zones it is nothing but samples and a slot plays those too */
-  const char *GLOW_NULLABLE page;      /* a sound for TROPIC alone (no zones): what a page says of it, which leaves it out */
+  int32_t preset;                      /* the preset of an engine of its own (Equator 1 or 2, Strobe2, Cypher2), the zip's entry,
+                                          for glow_tropic.h, or GLOW_NONE. With zones it is nothing but samples and a slot plays those too */
+  const char *GLOW_NULLABLE page;      /* a sound for such an engine alone (no zones): what a page says of it, which leaves it out */
   const char *given;                   /* its name as the pack has it (name: no two of a pack alike) */
   int32_t at;                          /* its place in the pack's own list, the sounds left out counted too */
 } glow_psound;

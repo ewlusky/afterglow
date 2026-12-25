@@ -11,12 +11,11 @@ differ, the code is right; where it and an older note differ, this page is newer
   instruments at once.
 - **ATELIER Synth** is a synthesizer of its own, app and plug-in. It is built and tested, and waits for its entry in App Store Connect.
 - **Three engines that play a person's own Strobe2, Cypher2 and Equator2 preset files** are built, tested and merged. TROPIC (Equator2) plays in the
-  slots of both apps; SOLO and TRIO are in no app yet.
+  slots of both apps; SOLO and TRIO play in the same slots, not tried on a device yet.
 - **AFTERGLOW for the FM-1** is at 0.10, not released.
 - Nothing is running. Everything is merged, or saved in [parked/](parked/README.md) with what it waits for.
 - **Nobody has confirmed either app on a real iPhone or iPad yet.** That comes before everything else.
-- **The best next piece of work for a developer** is to put SOLO and TRIO (Strobe2 and Cypher2) into the two apps. It waits for nothing and brings
-  the most sounds.
+- **The best next piece of work for a developer** is to measure what the three engines cost on an iPad, then to make the loops outlive the app.
 
 ## Contents
 
@@ -93,11 +92,9 @@ private folder.
 
 `apple/Core/band` has SOLO's arpeggiator (`band_arp.c`) and TRIO's step page (`band_seq.c`, whose list of step lengths SOLO uses too).
 
-**Next, with this repo alone:** put SOLO and TRIO into the apps. Build `solo`, `trio`, `band` and `rack` in `apple/project.yml`; let a
-track of GlowCore play a preset through them; list the presets a person has; measure the load on an iPad, which is not known. When an app
-builds an engine, take that engine's own entry (such as `':(exclude)apple/Core/trio'`, and those of `rack` and `band` with it) out of the list
-`in_app` in `.github/workflows/testflight.yml`, or a change to it sends no build. Not the whole line: `docs` and `parked` stand on the same one.
-Not settled yet: where a person puts preset files, and how the app finds them.
+**In the apps:** a preset of any of the three kinds is a sound like any other (`apple/Core/glow_tropic.c`, and `glow_synth.c` for SOLO and
+TRIO). It comes in a zip: in a pack's manifest, or, for Strobe2 and Cypher2, simply lying in the zip. SOLO's and TRIO's first three macros
+are the sound's three knobs. The load on an iPad is not known.
 
 **Changing how an engine sounds cannot be done with this repo alone.** Its laws, the judge, the recordings and the list of what is still
 off, with the next step for each engine, are in [the private folder](#the-private-folder) and on the owner's PC. Without them there
@@ -208,7 +205,7 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
 ## Open points, in order of value
 
 1. **Hear and touch both apps on real devices.** Everything else is worth more once this is known.
-2. **Put SOLO and TRIO into the apps** ([The preset engines](#the-preset-engines)).
+2. **Measure SOLO, TRIO and TROPIC on an iPad** ([The preset engines](#the-preset-engines)): Atelier's page of your own sounds shows the load.
 3. **Save recorded loops when the app closes,** and allow more than one song. It is the first thing a player loses. The engine can write
    loops as bytes (`agp_keep_*` in `app/ag_play.h`; the FM-1 and the iPad page use it), **but only the one loop that plays on each track, and
    loading them empties the other places.** So the format has to learn the twelve places first; then GlowCore has to offer it to the apps, and

@@ -9,8 +9,7 @@ the owner's private folder (`engines/equator2.md` and `research/roli/tools/tropi
 [HANDOFF.md](../../../HANDOFF.md#the-private-folder) says what that folder is). No preset, sample, wavetable or recording
 of anyone's is in here. (Equator2 is ROLI's instrument; this project is not ROLI's and is not endorsed by ROLI.)
 
-Not in an app yet: `apple/project.yml` does not build it, and the TestFlight workflow leaves this folder out of "what
-changed in the apps" until it does (`.github/workflows/testflight.yml`; take that line out when an app compiles TROPIC).
+Both apps build it and play it in a slot (`../glow_tropic.c`).
 
 | File | What |
 |---|---|

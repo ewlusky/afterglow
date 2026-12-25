@@ -6,6 +6,8 @@
  * press and slide, and its track's level, pan and mute and the FX pad are over it as over every sound. The track's three
  * knobs move its first three macros, from where the preset has them (the middle) to either end.
  *
+ * A Strobe2 or Cypher2 preset (SOLO, TRIO: glow_synth.c) is made by the same calls, and needs no other file.
+ *
  * A preset names its sample sets and wavetables by id, and they may lie in another zip (a library's zips share theirs):
  * so it is made with every zip that is open to look in. Any thread may call it, two at once for two sounds. */
 #ifndef GLOW_TROPIC_H
