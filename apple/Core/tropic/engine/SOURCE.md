@@ -237,7 +237,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 
 Those marked speed or portable keep every sample the same; those marked control put the modulation on Studio's grid.
 
-And for Equator 1 presets (24 December 2026). An Equator2 preset plays as it did before them to the last bit, but for a
+And for Equator 1 presets (24 and 25 December 2026). An Equator2 preset plays as it did before them to the last bit, but for a
 pluck, which now comes down again as the original's does, and the longest delays, which used to be refused:
 
 - Equator 1's chorus starts settled (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): A chorus begins with an empty line and sweeps up to its place, as Equator2's does in the takes; Equator 1's is in place from the first note.
@@ -254,7 +254,10 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's key-up (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): The press goes with the key, and an envelope keeps the level it had when the key let go.
 - Equator 1's filters ring on (RuntimePreset.cpp, RuntimePreset.h): A voice's filters go on ringing after its envelopes are done, until they are below -80 dB for 50 ms.
 - Equator 1's note starts (SourceProcessor.cpp): An Equator 1 note works its level out every 100 samples and draws a line between, the first four steps growing from a quarter; an attack shorter than a step starts at the top. The last step rings out after the release.
-- Equator 1's levels (SourceProcessor.cpp): What is wired to a level adds up to how much of the knob is heard, an LFO multiplies, the key scales or limits, and the envelope is one of the routes; FM is twice as deep.
+- Equator 1's levels (SourceProcessor.cpp): What is wired to a level adds up to how much of the knob is heard, an LFO multiplies, the key scales or limits, and the envelope is one of the routes.
+- Equator 1's FM (SourceProcessor.cpp): An oscillator drives the FM by its level, wherever it is panned: one panned hard to a side was half as deep as one in the middle.
+- Equator 1's pulse starts low (SourceProcessor.cpp, SourceProcessor.h, RuntimePreset.cpp): The pulse (waveform 0) and the square (2) begin each turn with their low part; alone they sound the same, beside another oscillator they add or cancel.
+- Equator 1's bitcrusher level (EffectRack.cpp, EffectRack.h, RuntimePreset.cpp): The bitcrusher's Level comes after its Blend and turns the whole sound down, not the crushed part alone.
 - a pluck comes down again (SourceProcessor.cpp): A pluck at key-up rises to its top and falls back the same way: one hump.
 - Equator 1's bend (SourceProcessor.cpp): A bend wired to the coarse pitch is the whole bend: it was played twice.
 - two more Equator 1 versions (Preset.cpp): 1.2.0 and 1.11.1 are written as the versions beside them.

@@ -1239,8 +1239,9 @@ public:
                 const auto& input = (*fmSources[source])[i];
                 if (input.serial == voice.serial)
                 {
-                    phaseModulation += (config.legacyLevel ? 2.0F : 1.0F) * voice.fmAmounts[source]   // tropic: fixes.py, "Equator 1's FM"
-                        * 0.5F * (input.fmLeft + input.fmRight);
+                    phaseModulation += voice.fmAmounts[source]
+                        * (config.legacyLevel ? input.fmLeft != 0.0F ? input.fmLeft : input.fmRight   // tropic: before its pan (fixes.py, "Equator 1's FM")
+                                              : 0.5F * (input.fmLeft + input.fmRight));
                 }
             }
             const auto frame = renderFilteredVoice (
@@ -3548,6 +3549,12 @@ private:
                         warped += 1.0;
                 }
                 const auto width = studioPulseDuty (voice.wavetablePulseWidth);   // tropic: as Studio's
+                if (config.legacyLevel && (config.wavetablePulse || config.legacySquare))   // tropic: the turn starts low (fixes.py, "Equator 1's pulse starts low")
+                {
+                    warped += config.wavetablePulse ? static_cast<double> (width) : 0.5;
+                    if (warped >= 1.0)
+                        warped -= 1.0;
+                }
                 if (config.wavetablePulse)
                 {
                     const auto baseWidth = studioPulseDuty (config.wavetablePulseWidth);

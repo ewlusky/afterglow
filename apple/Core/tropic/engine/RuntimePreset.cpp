@@ -429,6 +429,7 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Effect 1 Bitcrusher Tone", "Bitcrusher Tone");
     copy ("Effect 1 Bitcrusher Dry / Wet", "Bitcrusher Blend");
     copy ("Effect 1 Bitcrusher Level", "Bitcrusher Level");
+    parameters["Effect 1 Bitcrusher Level Last"] = "1";   // tropic: fixes.py, "Equator 1's bitcrusher level"
     enable (2, 2, "DistortionEnabled");
     copy ("Effect 2 Simple Distortion Drive", "Distortion Drive");
     copy ("Effect 2 Simple Distortion Bass", "Distortion Bass");
@@ -2009,7 +2010,8 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
                 slot.bitcrusher = {
                     unit ("Bitcrusher Drive", 0.0), unit ("Bitcrusher Crush", 0.0),
                     unit ("Bitcrusher Reduce", 0.0), unit ("Bitcrusher Tone", 1.0),
-                    unit ("Bitcrusher Dry / Wet", 1.0), unit ("Bitcrusher Level", 1.0)};
+                    unit ("Bitcrusher Dry / Wet", 1.0), unit ("Bitcrusher Level", 1.0),
+                    raw ("Bitcrusher Level Last") > 0.5};   // tropic: as above
                 break;
             case EffectType::SimpleDistortion:
                 slot.simpleDistortion = {
@@ -2698,6 +2700,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.normalizedAttack = runtime.ampEnvelope.normalizedAttack;
             source.config.longestEnvelopeSeconds = runtime.ampEnvelope.longestSeconds;
             source.config.legacyLevel = legacy;
+            source.config.legacySquare = legacy && source.wavetableId == "2";
             if (legacy && runtime.ampEnvelope.repeat == EnvelopeRepeat::AdAdr)
                 source.config.sustainLevel = 0.0F;   // tropic: fixes.py, "Equator 1's envelope loop"
             if (legacy)   // tropic: whole semitones with a route on it too (fixes.py, "Equator 1's coarse tuning")

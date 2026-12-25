@@ -114,11 +114,13 @@ float reductionRate (float reduce) noexcept
 struct BitcrusherState
 {
     explicit BitcrusherState (const BitcrusherConfig& config, double sampleRate)
-        : sampleRate (sampleRate)
+        : sampleRate (sampleRate), levelIsLast (config.levelIsLast)
     {
         constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
         const auto mix = static_cast<float> (unit (config.dryWet, 1.0));
         dryGain = mix == 1.0F ? 0.0F : panGain (halfPi * mix);
+        if (levelIsLast)   // tropic: fixes.py, "Equator 1's bitcrusher level"
+            dryGain *= mixerGain (static_cast<float> (unit (config.level, 1.0)));
         wetGain = mix == 0.0F ? 0.0F : panGain (halfPi * (1.0F - mix))
             * mixerGain (static_cast<float> (unit (config.level, 1.0)));
         rate = reductionRate (static_cast<float> (unit (config.reduce, 0.0)));
@@ -138,6 +140,8 @@ struct BitcrusherState
         constexpr auto halfPi = static_cast<float> (detail::pi / 2.0);
         const auto mix = static_cast<float> (unit (values[4], 1.0));
         dryGain = mix == 1.0F ? 0.0F : panGain (halfPi * mix);
+        if (levelIsLast)
+            dryGain *= mixerGain (static_cast<float> (unit (values[5], 1.0)));
         wetGain = mix == 0.0F ? 0.0F : panGain (
             halfPi * (1.0F - mix))
             * mixerGain (static_cast<float> (unit (values[5], 1.0)));
@@ -192,6 +196,7 @@ struct BitcrusherState
 
     static constexpr double initialDrive = 21.1348904; // 26.5 dB at the centre of the drive range.
     double sampleRate;
+    bool levelIsLast;
     int driveTicks, remaining;
     float phase, rate, wetGain, dryGain;
     double drive, driveStep, driveTarget, resolution, coefficient;
