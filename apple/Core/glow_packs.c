@@ -469,6 +469,15 @@ static int guess_cat(arena *a, str name, str tags)   /* a NOISE preset's first t
   if (holds(t, "<fx>|riser|noise|impact|sweep")) return GLOW_CAT_FX;
   return GLOW_CAT_KEYS;
 }
+/* the ".Strobe2" and ".Cypher2" presets' own habit: two letters say what a sound is ("BA Name") */
+static int letters_cat(arena *a, str name)
+{
+  static const char TWO[][3] = { "BA", "PD", "ST", "TX", "CH", "VO", "LD", "SQ", "BR", "WI", "AR", "PL", "MT", "PS", "DR", "FX", "KB", "OR", "SY" };
+  static const uint8_t CAT[] = { GLOW_CAT_BASS, GLOW_CAT_PAD, GLOW_CAT_PAD, GLOW_CAT_PAD, GLOW_CAT_PAD, GLOW_CAT_PAD, GLOW_CAT_LEAD, GLOW_CAT_LEAD, GLOW_CAT_LEAD, GLOW_CAT_LEAD,
+    GLOW_CAT_PLUCK, GLOW_CAT_PLUCK, GLOW_CAT_PLUCK, GLOW_CAT_PLUCK, GLOW_CAT_FX, GLOW_CAT_FX, GLOW_CAT_KEYS, GLOW_CAT_KEYS, GLOW_CAT_KEYS };
+  if (name.n > 3 && name.p[2] == ' ') for (size_t i = 0; i < sizeof CAT; i++) if (!memcmp(name.p, TWO[i], 2)) return CAT[i];
+  return guess_cat(a, name, LIT(""));
+}
 /* text.toUpperCase(), a byte for each of JavaScript's letters: A-Z, 0-9 and the rest of ASCII as they are, any other
    letter 0x7F (which no name keeps). The few that a page turns into ASCII are turned here too. */
 static size_t upper_units(str s, char *o, size_t cap)
@@ -612,6 +621,7 @@ static glow_psound *sound(glow_scan *sc, making *m, str name, int kit, int cat, 
   s->zones = z; s->nz = nz; s->preset = GLOW_NONE;
   return s;
 }
+#define OWN_SYNTH(n) (endsi(n, LIT(".strobe2")) || endsi(n, LIT(".cypher2")))
 #define OWN(s) ((s)->voice != 0 || (s)->page != 0)          /* (a sound of this reader's own: a page leaves it out) */
 static void pack_done(glow_scan *sc, making *m, str id, int kind)
 {
@@ -1039,6 +1049,10 @@ static void noise_pack(glow_scan *sc, int man)
                              ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, z, nz);
       s->has_release = has_release; s->release = release;
       s->preset = p;
+    } else if (p >= 0 && OWN_SYNTH(name_of(sc, p))) {          /* SOLO's or TRIO's (glow_synth.c): a page leaves it out */
+      glow_psound *s = sound(sc, &m, name, 0, letters_cat(oa, name), LIT(""), LIT(""), ncols > 0 ? cols[0] : 0xff8a3du,
+                             ncols > 1 ? cols[1] : ncols > 0 ? cols[0] : 0xff3d9au, 0, 0);
+      s->preset = p; s->page = dup_s(&sc->keep, join(oa, engine.n ? engine : LIT("this"), LIT(" sounds are not played here"), LIT("")));
     } else if (startsi(engine, LIT("multisynth")) && p >= 0) {
       str res_dir = join(oa, name_of(sc, p), LIT(".resources/"), LIT(""));
       kfile *files = 0; int nf = 0, cf = 0, nres = 0, total = glow_zip_count(sc->z);
@@ -1302,6 +1316,24 @@ glow_scan *glow_scan_zip(const glow_zip *z, const char *zip_name, const char **w
     if (k == nman) loose[nloose++] = i;
   }
   if (nloose) sfz_sounds(sc, loose, nloose, cstr(zip_name));
+  /* presets of SOLO's and TRIO's that no pack lists: a pack of the zip's name, each by its file's */
+  making pre;
+  memset(&pre, 0, sizeof pre);
+  for (int i = 0; i < total; i++) {
+    str n = name_of(sc, i); int k;
+    if (!OWN_SYNTH(n) || starts(base_of(n), LIT("._"))) continue;
+    for (k = 0; k < nman; k++) if (starts(n, mdir[k])) break;
+    if (k < nman) continue;
+    str name = base_of(n);
+    name.n -= 8;
+    glow_psound *s = sound(sc, &pre, name, 0, letters_cat(&sc->one, name), LIT(""), dir_of(n), 0xff8a3du, 0xff3d9au, 0, 0);
+    s->preset = i; s->page = "a preset that no pack lists";
+  }
+  if (pre.n) {                                               /* (two packs of one id would hide each other's sounds) */
+    str id = cstr(zip_name); int k;
+    for (k = 0; k < sc->npacks && !eqi(cstr(sc->packs[k].id), id); k++) {}
+    pack_done(sc, &pre, k < sc->npacks ? join(&sc->keep, id, LIT(" "), LIT("presets")) : id, GLOW_PACK_NOISE);
+  }
   drop(&sc->pack); drop(&sc->one);
   return sc;
 }

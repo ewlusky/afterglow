@@ -6,6 +6,7 @@
 #endif
 #include "glow_engine.h"
 #include "glow_tropic.h"
+#include "glow_synth.h"
 #include "tropic/tropic.h"
 #include <math.h>
 #include <stdio.h>
@@ -153,13 +154,12 @@ static int find_table(void *ctx, const char *name, tropic_table *out)
 #define HEAR 1.5
 #define HEAR_ON 6.0
 #define FAINT (-30.0)
-#define GLOW_TROPIC_LEVEL (-13.8)
 static double spent(void)                             /* this thread's time on the processor, seconds */
 {
   struct timespec t;
   return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) ? 0 : (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
 }
-static double loudness(tropic *t, float rate, double secs, int faint, float *load)
+double glow_host_loudness(const ag_host *h, float rate, double secs, int faint, float *load)
 {
   enum { N = 256 };
   float l[N], r[N], top = 0;
@@ -170,11 +170,11 @@ static double loudness(tropic *t, float rate, double secs, int faint, float *loa
   if (x && d) {
     double c0 = spent();
     int on = 0;
-    tropic_note_on(t, 0, 2, 60, 100);
+    h->say(h->ctx, AGH_ON, 0, 2, 60, 100 / 127.0f);
     for (uint32_t at = 0; at < frames; at += N) {
-      if (on < 1 && at >= (faint ? 1.0 : 0.0) * rate) { tropic_press(t, 0, 2, 64); on = 1; }
-      if (on < 2 && faint && at >= 3.5 * rate) { tropic_press(t, 0, 2, 127); on = 2; }
-      tropic_render(t, l, r, N);
+      if (on < 1 && at >= (faint ? 1.0 : 0.0) * rate) { h->say(h->ctx, AGH_PRESS, 0, 2, 0, 64 / 127.0f); on = 1; }
+      if (on < 2 && faint && at >= 3.5 * rate) { h->say(h->ctx, AGH_PRESS, 0, 2, 0, 1); on = 2; }
+      h->render(h->ctx, l, r, N);
       for (int i = 0; i < N; i++) {
         x[2 * (at + (uint32_t)i)] = l[i]; x[2 * (at + (uint32_t)i) + 1] = r[i];
         if (fabsf(l[i]) > top) top = fabsf(l[i]);
@@ -221,6 +221,14 @@ glow_sound *glow_tropic_prepare_with(const glow_zip *z, const glow_psound *s, co
   if (why && why_size) why[0] = 0;
   const uint8_t *text = s->preset < 0 ? 0 : glow_zip_bytes(z, s->preset, &len, &own, &w);
   if (!text) { if (why) snprintf(why, why_size, "%s", w ? w : "it is no sound for the Equator2 engine"); return 0; }
+  int own_synth = glow_synth_kind(glow_zip_name(z, s->preset));
+  if (own_synth) {
+    glow_sound *snd = 0;
+    if (nmods) { if (why) snprintf(why, why_size, "%s: only an Equator2 sound takes it", mods[0]->name); }
+    else snd = glow_synth_prepare(own_synth, (const char *)text, len, s, rate, made, why, why_size);
+    free(own);
+    return snd;
+  }
   for (int m = 0; m < nmods; m++) {
     size_t more = 0;
     char *with = tropic_with_module((const char *)text, len, mods[m]->text, mods[m]->n, &more, said, sizeof said);
@@ -242,9 +250,10 @@ glow_sound *glow_tropic_prepare_with(const glow_zip *z, const glow_psound *s, co
   if (!t) { if (why) snprintf(why, why_size, "%s", f.lost[0] ? f.lost : said[0] ? said : "it does not open"); gone(host); return 0; }
   /* The level of the others: a sample of -11 LUFS, played the same way, comes to this before the volume knob. */
   float load = 0;
-  double lu = loudness(t, rate, HEAR, 0, &load);
-  if (lu < FAINT && tropic_restart(t, rate)) lu = loudness(t, rate, HEAR_ON, 1, &load);
-  double gain = lu > -100 ? pow(10, (GLOW_TROPIC_LEVEL - lu) / 20) : 1;
+  ag_host h = { host, say, render };
+  double lu = glow_host_loudness(&h, rate, HEAR, 0, &load);
+  if (lu < FAINT && tropic_restart(t, rate)) lu = glow_host_loudness(&h, rate, HEAR_ON, 1, &load);
+  double gain = lu > -100 ? pow(10, (GLOW_HOST_LEVEL - lu) / 20) : 1;
   if (!(gain <= 16)) gain = 16;                       /* (floats all the way: nothing coarse is brought up) */
   if (gain < 0.02) gain = 0.02;
   size_t bytes = tropic_bytes(t);
@@ -253,7 +262,6 @@ glow_sound *glow_tropic_prepare_with(const glow_zip *z, const glow_psound *s, co
   for (int i = 0; i < 15 && s->name[i]; i++) b.name[i] = s->name[i] >= 32 && s->name[i] < 127 ? s->name[i] : ' ';
   b.cat = (uint8_t)s->cat; b.col[0] = s->col[0] & 0xffffffu; b.col[1] = s->col[1] & 0xffffffu;
   b.cut = 132; b.a = b.a2 = 0.002f; b.d = b.s = 1; b.r = 0.3f; b.d2 = 0.5f; b.r2 = 0.3f; b.gain = (float)gain;
-  ag_host h = { host, say, render };
   glow_sound *snd = glow_sound_host((const uint8_t *)&b, &h, bytes, rate_of, gone);
   if (!snd) { gone(host); if (why) snprintf(why, why_size, "no memory"); return 0; }
   if (made) { made->bytes = bytes; made->stored = f.stored; made->lufs = lu; made->gain = gain; made->load = load; }

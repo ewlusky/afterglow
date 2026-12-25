@@ -16,7 +16,7 @@ struct AddOns: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      if let s = sound, s.isTropic {
+      if let s = sound, s.takesModules {
         if s.modules.isEmpty {
           words("Tap one and it goes into \(s.name). Tap it again and it is out.")
         } else {

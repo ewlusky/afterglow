@@ -121,6 +121,58 @@ static void equator1(const glow_scan *mods)
   glow_close(g);
 }
 
+/* SOLO's and TRIO's presets (glow_synth.c): one that a manifest lists, one that lies in the zip by itself */
+static void synths(void)
+{
+  static zipper zd;
+  static const char SOLO[] = "<SynthPreset version=\"2.0.0.0\" name=\"made up\">\n<VObjectArray>\n<SynthParamTuple name=\"Saw\" val=\"100 %\" />\n<SynthParamTuple name=\"AmpR\" val=\"50 ms\" />\n"
+    "<SynthParamTuple name=\"ModSource0\" val=\"PlBend+\" />\n<SynthParamTuple name=\"PitchMod1\" val=\"48 st\" />\n<VString name=\"PerfName1\" string=\"Darken\" />\n<VString name=\"PerfName2\" string=\"\" />\n</VObjectArray>\n</SynthPreset>\n";
+  static const char *const T[][2] = { { "VoiceCount", "1" }, { "UnisonCount", "1" }, { "Amp", "-12 dB" }, { "Level", "0 dB" }, { "AmpA", "2.5 ms" }, { "AmpD", "1 s" }, { "AmpS", "100 %" }, { "AmpR", "50 ms" },
+    { "GlobalFxPower", "0" }, { "Osc1Scale", "1 hm" }, { "Osc1Wave", "50 %" }, { "Osc1Level", "100 %" }, { "Osc1Key", "100 %" }, { "Osc2Level", "0 %" }, { "Osc3Level", "0 %" }, { "Filt1Pwr", "off" }, { "Filt2Pwr", "off" },
+    { "Mix1Wet", "100 %" }, { "Mix2Wet", "100 %" }, { "ModSource0", "PlBend+" }, { "OscPitchMod1", "48 st" } };
+  char trio[4096], why[200];
+  int n = snprintf(trio, sizeof trio, "<SynthPreset version=\"2.0.0.0\"><SynthStringState name=\"synth_state\"><Cypher2>\n");
+  for (size_t i = 0; i < sizeof T / sizeof *T; i++) n += snprintf(trio + n, sizeof trio - (size_t)n, "<SynthParamTuple name=\"%s\" val=\"%s\" />\n", T[i][0], T[i][1]);
+  n += snprintf(trio + n, sizeof trio - (size_t)n, "</Cypher2></SynthStringState></SynthPreset>\n");
+  const char *man = "<SoundPack name=\"D\">\n<Preset name=\"LD One\" engine=\"Strobe2\" path=\"Strobe2/Presets/one.Strobe2\"/>\n</SoundPack>\n";
+  add(&zd, "D/D.manifest", man, strlen(man));
+  add(&zd, "D/Strobe2/Presets/one.Strobe2", SOLO, sizeof SOLO - 1);
+  add(&zd, "Mine/BA Two.cypher2", trio, (size_t)n);
+  add(&zd, "Mine/Torn.cypher2", "<SynthPreset", 12);
+  glow_zip *z = shut(&zd);
+  glow_scan *sc = z ? glow_scan_zip(z, "Loose", 0) : 0;
+  const glow_ppack *p = sc && glow_scan_packs(sc) == 2 ? glow_scan_pack(sc, 0) : 0, *q = p ? glow_scan_pack(sc, 1) : 0;
+  OK(q && p->nsounds == 1 && p->sounds[0].cat == GLOW_CAT_LEAD && p->sounds[0].preset >= 0 && p->sounds[0].page && !strcmp(q->name, "Loose") && q->nsounds == 2 && !strcmp(q->sounds[0].name, "BA Two") && q->sounds[0].cat == GLOW_CAT_BASS,
+     "Strobe2 and Cypher2 presets are found, listed in a pack or lying loose");
+  if (!q || q->nsounds != 2) return;
+  glow_scan *same = glow_scan_zip(z, "D", 0);
+  OK(same && glow_scan_packs(same) == 2 && !strcmp(glow_scan_pack(same, 1)->id, "D presets") && !strcmp(glow_scan_pack(same, 1)->sounds[0].id, "D presets/BA Two"), "beside a pack of the zip's name the loose ones have a name of their own");
+  if (same) glow_scan_free(same);
+  const glow_scan *shelf[1] = { sc };
+  glow_sound *none = glow_tropic_prepare(z, &q->sounds[1], shelf, 1, 48000, 1e9, NO_STORE, 0, why, sizeof why);
+  OK(!none && *why, "one that is torn off is not made: %s", why);
+  glow_config cfg = { 48000, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (!g) { OK(0, "an engine opens"); return; }
+  const int B = glow_names_of(g)->g_builtin_count();
+  for (int k = 0; k < 2; k++) {
+    const char *who = k ? "TRIO" : "SOLO";
+    glow_tropic_made made;
+    glow_sound *s = glow_tropic_prepare(z, k ? &q->sounds[0] : &p->sounds[0], shelf, 1, 44100, 1e9, NO_STORE, &made, why, sizeof why);
+    OK(s && made.lufs > -60 && glow_put(g, k, s), "%s: made and put in a slot, %.1f LUFS brought up by %.2f %s", who, s ? made.lufs : 0, s ? made.gain : 0, s ? "" : why);
+    if (!s) continue;
+    if (!k) OK(!strcmp(glow_names_of(g)->g_sound_macro(B, 0), "DARKEN") && !strcmp(glow_names_of(g)->g_sound_macro(B, 1), "MACRO 2"), "its knobs have the preset's names (%s, %s)", glow_names_of(g)->g_sound_macro(B, 0), glow_names_of(g)->g_sound_macro(B, 1));
+    glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_SOUND, 0, (float)(B + k)); hear(g, 4736, 48000);
+    m3(g, 0x91, 69, 100); hear(g, 24064, 48000);
+    OK(fabs(hz - 440) < 2 && loud > 0.01, "%s plays, at another rate than it was made for: %.2f Hz, rms %.3f", who, hz, loud);
+    m3(g, 0xE1, 0, 64 + 16); hear(g, 24064, 48000);
+    OK(fabs(hz - 880) < 5, "%s follows the finger: %.2f Hz", who, hz);
+    m3(g, 0xE1, 0, 64); m3(g, 0x81, 69, 0); hear(g, 48000, 48000); hear(g, 48000, 48000);
+    OK(loud < 1e-4, "%s ends when it is let go (rms %.6f)", who, loud);
+  }
+  glow_close(g); glow_scan_free(sc); glow_zip_close(z);
+}
+
 int main(int argc, char **argv)
 {
   if (argc < 3) { printf("tropicslot MADE FOLDER (an empty one, for the store)\n"); return 2; }
@@ -293,6 +345,7 @@ int main(int argc, char **argv)
   glow_clear(g, 1); hear(g, 4736, 44100); hear(g, 48000, 44100);
   OK(loud < 1e-4 && glow_slot(g, 1) == GLOW_SLOT_EMPTY, "a slot emptied under a held note is silent (rms %.6f)", loud);
   glow_close(g); glow_store_close(st);
+  synths();
   equator1(sm); glow_scan_free(sm); glow_zip_close(zmod);
   if (fails) printf("tropicslot: %d FAILED\n", fails); else printf("tropicslot: all passed\n");
   return fails != 0;

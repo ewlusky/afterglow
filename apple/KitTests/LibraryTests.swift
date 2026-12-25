@@ -267,6 +267,7 @@ final class LibraryTests: XCTestCase {
     let library = try self.library(["Tropic.zip"])
     let alone = try sound(library, "Tropic", "Far")
     XCTAssertTrue(alone.isTropic)
+    XCTAssertTrue(alone.takesModules)
     XCTAssertEqual(alone.zones, 0)
     XCTAssertThrowsError(try GlowLibrary.prepare(alone)) { error in
       XCTAssertEqual(error.localizedDescription, "it needs the zip \"Tropic Samples\"")

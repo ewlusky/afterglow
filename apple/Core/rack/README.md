@@ -176,4 +176,4 @@ PhaseArray, Comp Chan, Comp Bus, the Flanger, RingModAnalog, EnvShaper and Dirty
 turn and TinCanVerb's first answer to the frame. `test/solotest.c` plays RACK behind SOLO: a made-up preset's
 effects read whole, Gain at -6.02 dB halving the sound, and every cut of the file read or refused. A setting past its
 control's way is read as the way's end. Known: switching a place's power acts at once, and a place switched off keeps
-its echoes for when it comes back. SOLO and TRIO play RACK since 22 Dec. Not built into an app yet.
+its echoes for when it comes back. SOLO and TRIO play RACK since 22 Dec, and the apps play both.

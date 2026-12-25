@@ -51,8 +51,15 @@ public struct GlowPackSound: Identifiable {
   /// A synth voice read from a preset of oscillators, not samples: no zones, and no memory to speak of.
   public let isSynth: Bool
 
-  /// An Equator preset, which TROPIC plays (Core/include/glow_tropic.h). Its samples may lie in another zip of the folder.
+  /// A preset that an engine of its own plays (Core/include/glow_tropic.h): TROPIC an Equator one, whose samples may lie in
+  /// another zip of the folder, SOLO a Strobe2 one, TRIO a Cypher2 one.
   public let isTropic: Bool
+  /// A library's effects, curves and modulators go into it: TROPIC's sounds (an Equator 1 preset still says no when asked).
+  public var takesModules: Bool {
+    guard isTropic else { return false }
+    let file = GlowLibrary.text(glow_zip_name(zip.zip, raw.pointee.preset)).lowercased()
+    return !file.hasSuffix(".strobe2") && !file.hasSuffix(".cypher2")
+  }
   /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there.
   let zip: GlowZip
   let raw: UnsafePointer<glow_psound>
