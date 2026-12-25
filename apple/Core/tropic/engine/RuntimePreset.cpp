@@ -3822,7 +3822,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 continue;
             }
             runtime.noteSources->randomiseBipolar[sourceTarget] =
-                *polarity == 0.0F;
+                *polarity == 1.0F;   // tropic: 1 goes both ways, 0 only up (fixes.py, "random per note")
         }
         else if (source == RuntimeModulationSource::FlipFlop)
         {
@@ -3833,7 +3833,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
                 continue;
             }
-            runtime.noteSources->flipFlopBipolar = *polarity == 0.0F;
+            runtime.noteSources->flipFlopBipolar = *polarity == 1.0F;   // tropic: 1 goes both ways, 0 only up (fixes.py, "random per note")
         }
         else if (source == RuntimeModulationSource::Envelope)
         {
@@ -4297,12 +4297,9 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
             freeLfos[lane] = {
                 0.0, 0.0, 0.0F,
                 0x9E3779B9U ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU};
-        for (std::size_t stream = 0; stream < streams.size(); ++stream)
-            for (std::size_t lane = 0; lane < streams[stream].randomise.size(); ++lane)
-                streams[stream].randomise[lane] =
-                    detail::noteRandomiseSeed (stream, lane);
+        voiceRandom = freshVoiceRandom();   // tropic: (fixes.py, "random per note")
         for (auto& stream : streams)
-            stream.nextFlipFlop = false;
+            stream.nextFlipFlop = true;   // tropic: as in RuntimePreset.h
         nextModulationSerial = 0;
         lastTempoBpm = 120.0;
         return annotated;
@@ -4484,13 +4481,10 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
             playhead.target = detail::noteRandomiseValue (playhead.random);
         }
     }
-    for (std::size_t lane = 0; lane < stream.randomise.size(); ++lane)
-    {
-        stream.randomise[lane] =
-            detail::nextNoteRandomise (stream.randomise[lane]);
-        selected->randomise[lane] =
-            detail::noteRandomiseValue (stream.randomise[lane]);
-    }
+    // tropic: a voice draws the next four numbers of its own list, one for each lane; the list is the same for every voice
+    // (fixes.py, "random per note")
+    for (auto& value : selected->randomise)
+        value = detail::nextVoiceRandom (voiceRandom[static_cast<std::size_t> (selected - noteModulation.begin())]);
     selected->flipFlop = stream.nextFlipFlop;
     stream.nextFlipFlop = ! stream.nextFlipFlop;
     annotated.presetVoice = static_cast<std::int8_t> (selected - noteModulation.begin());
@@ -5811,12 +5805,9 @@ void PresetProcessor::reset() noexcept
         freeLfos[lane] = {
             0.0, 0.0, 0.0F,
             0x9E3779B9U ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU};
-    for (std::size_t stream = 0; stream < streams.size(); ++stream)
-        for (std::size_t lane = 0; lane < streams[stream].randomise.size(); ++lane)
-            streams[stream].randomise[lane] =
-                detail::noteRandomiseSeed (stream, lane);
+    voiceRandom = freshVoiceRandom();   // tropic: (fixes.py, "random per note")
     for (auto& stream : streams)
-        stream.nextFlipFlop = false;
+        stream.nextFlipFlop = true;   // tropic: as in RuntimePreset.h
     nextModulationSerial = 0;
     lastTempoBpm = 120.0;
 }
@@ -6772,7 +6763,7 @@ void PresetProcessor::processBlock (
                                               : evaluateModulationRoute (route.curve, route.weight, value);
                         }
                         if (routed)
-                            send = mixerGain (std::clamp (ringModSendValues[bus] + offset, 0.0F, 1.0F));
+                            send = std::clamp (mixerGain (ringModSendValues[bus]) + offset, 0.0F, 1.0F);   // tropic: (fixes.py, "wires to a mixer add to its gain")
                     }
                     voices[voice].left[bus] += left * send;
                     voices[voice].right[bus] += right * send;
@@ -6873,12 +6864,8 @@ void PresetProcessor::processBlock (
             {
                 for (std::size_t filter = 0; filter < outputs; ++filter)
                 {
-                    const auto gain = mix.filterSendOffsets[filter][bus] != 0.0F
-                        ? mixerGain (std::clamp (
-                            filterSendValues[filter][bus]
-                                + mix.filterSendOffsets[filter][bus],
-                            0.0F, 1.0F))
-                        : filterSends[filter][bus];
+                    // tropic: a wire adds to the gain itself, past the knob's law (fixes.py, "wires to a mixer add to its gain")
+                    const auto gain = std::clamp (filterSends[filter][bus] + mix.filterSendOffsets[filter][bus], 0.0F, 1.0F);
                     mix.left[outputStart + bus] += mix.left[filter] * gain;
                     mix.right[outputStart + bus] += mix.right[filter] * gain;
                 }

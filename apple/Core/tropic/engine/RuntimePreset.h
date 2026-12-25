@@ -347,10 +347,16 @@ public:
 
 private:
     bool sourceActive (std::size_t source) const noexcept;
+    // tropic: every voice starts from the same seed (fixes.py, "random per note")
+    static std::array<std::uint64_t, mpeVoiceCount> freshVoiceRandom() noexcept
+    {
+        std::array<std::uint64_t, mpeVoiceCount> seeds;
+        seeds.fill (1);
+        return seeds;
+    }
     struct StreamModulationState
     {
-        std::array<std::uint32_t, 4> randomise {};
-        bool nextFlipFlop = false;
+        bool nextFlipFlop = true;   // tropic: the first note is the high one (fixes.py, "random per note")
     };
     struct MultiModPlayhead
     {
@@ -525,6 +531,7 @@ private:
     std::array<bool, 16> channelQuarterTone {};
     TuningSettings tuning;
     std::array<NoteModulationState, mpeVoiceCount> noteModulation;
+    std::array<std::uint64_t, mpeVoiceCount> voiceRandom = freshVoiceRandom();   // tropic: each voice's own list of random numbers (fixes.py, "random per note")
     std::array<bool, mpeVoiceCount> modulationPlayed {};   // tropic: which voices have had a note (as above)
     std::unique_ptr<std::array<MpeCache, mpeVoiceCount>> mpeCache;
     std::array<MultiModPlayhead, 2> freeMultiMod;

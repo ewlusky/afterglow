@@ -729,6 +729,9 @@ namespace detail
  * Maps the high 24 bits of one xorshift state to [0,1).
  * Any thread can call it without allocation or failure.
  */
+// tropic: the next of a voice's random numbers, 0 to 1: the 48-bit linear congruential generator that Studio's own
+// values follow (fixes.py, "random per note")
+[[nodiscard]] float nextVoiceRandom (std::uint64_t& state) noexcept;
 [[nodiscard]] float noteRandomiseValue (
     std::uint32_t state) noexcept;
 }

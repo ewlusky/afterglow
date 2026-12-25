@@ -1318,11 +1318,10 @@ public:
                 }
                 if (voice.outputValues[bus] != 0.0F)
                 {
-                    const auto routedBase = voice.outputMemo[bus];
-                    gain = std::clamp (
-                        mixerGain (modulation.normalizedBases[bus]
-                            + voice.outputValues[bus]) + voice.keyShaped (bus, routedBase),   // tropic: as above
-                        0.0F, 1.0F);
+                    // tropic: every wire adds to the gain itself, past the knob's law (fixes.py, "wires to a mixer add to its
+                    // gain"); the key tracking as above
+                    gain = std::clamp (modulation.bases[bus] + voice.outputValues[bus]
+                        + (modulation.routed[bus] ? voice.keyShaped (bus, voice.outputMemo[bus]) : 0.0F), 0.0F, 1.0F);
                 }
                 // tropic: the amp envelope shapes an output only where a route says so; without one it only says how long
                 // the voice lives (fixes.py, "the amp envelope is only what is wired")
