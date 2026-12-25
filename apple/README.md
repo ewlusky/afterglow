@@ -280,6 +280,8 @@ difference: names are compared without case for ASCII letters only. A zip made b
 `glowsets.txt` where each sample set lies by its id, so packs share sets; an engine with a sampler of its own takes a set
 whole and untouched (`glow_samples_open`, `glow_samples_decode`: every zone, 16 bits, each sample at its own rate), and
 its wavetables the same way (`glowtables.txt`, `glow_table_open`: waves of 2048 samples).
+A library's effects, chains, touch curves and modulators are in `glowmodules.txt` (`glow_scan_module`); `glow_tropic_prepare_with` puts them into an
+Equator2 preset before it is opened, and both apps list them under Add-ons (`Look/AddOns.swift`). A sound with add-ons has an id of its own.
 A sound file C does not decode here (Ogg, MP3) is asked of the host through a hook (`glow_decoder`): the app will hand it
 to Apple's decoders.
 

@@ -250,7 +250,7 @@ final class StageDesk: ObservableObject {
     model?.setLayout(n, seat: seat)
   }
   private func layoutKey(_ t: Int) -> String {
-    if let id = model?.packSound(track: t) { return "mine: " + id }
+    if let id = model?.packSound(track: t) { return "mine: " + GlowPackSound.base(of: id) }
     return "own: " + (strip(t)?.name ?? "")
   }
   /// A layout stays with the sound it was picked for: another sound on the pad brings its own.
@@ -274,7 +274,7 @@ final class StageDesk: ObservableObject {
   }
 
   /// A person's own sound by its id.
-  func mine(_ id: String) -> GlowPackSound? { model?.packs.lazy.flatMap { $0.sounds }.first { $0.id == id } }
+  func mine(_ id: String) -> GlowPackSound? { model.flatMap { GlowLibrary.sound(id, of: $0.packs, $0.modules) } }
   func key(_ t: Int) -> SoundKey {
     if let id = model?.packSound(track: t) { return .mine(id) }
     return .builtIn(strip(t)?.sound ?? 0)
@@ -306,6 +306,13 @@ final class StageDesk: ObservableObject {
     letGo()
     model.choose(track: front)
     model.play(sound) { [weak self] t in self?.fresh(t) }
+  }
+  /// Its sound with something put into it or taken out: the knobs stay where they are.
+  func change(to sound: GlowPackSound) {
+    guard let model = model, model.loading == nil else { return }
+    letGo()
+    model.choose(track: front)
+    model.play(sound)
   }
   private func fresh(_ t: Int) {
     if t == front { shown = "" }

@@ -256,7 +256,7 @@ struct SoundTitle: View {
   /// Round the sounds of the same kind; a person's own: round their pack.
   private func go(_ by: Int) {
     guard let engine = model.engine, let s = desk.strip(desk.front) else { return }
-    if let id = model.packSound(track: desk.front), let pack = model.packs.first(where: { $0.sounds.contains { $0.id == id } }) {
+    if let id = model.packSound(track: desk.front).map({ GlowPackSound.base(of: $0) }), let pack = model.packs.first(where: { $0.sounds.contains { $0.id == id } }) {
       let all = pack.sounds.sorted { $0.name < $1.name }
       if let i = all.firstIndex(where: { $0.id == id }) { desk.choose(all[(i + by + all.count) % all.count]) }
       return

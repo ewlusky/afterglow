@@ -10,7 +10,7 @@ struct SoundsPanel: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   /// What is on view: everything, a person's own, or one of the engine's kinds.
-  private enum Kind: Hashable { case all, mine, category(Int) }
+  private enum Kind: Hashable { case all, mine, addOns, category(Int) }
   @State private var kind = Kind.all
   @State private var pack = ""
   @State private var search = ""
@@ -23,10 +23,10 @@ struct SoundsPanel: View {
       PanelTitle(words: desk.names[desk.front], note: "on \(Seats.the(desk.front))").padding(.horizontal, 24)
       kinds(ink)
       ScrollViewReader { reader in
-        ScrollView { if kind == .mine { mine(ink) } else { library(ink) } }
+        ScrollView { if kind == .mine { mine(ink) } else if kind == .addOns { addOns(ink) } else { library(ink) } }
           .scrollIndicators(.hidden)
           .onAppear {
-            if let id = model.packSound(track: desk.front) {
+            if let id = model.packSound(track: desk.front).map({ GlowPackSound.base(of: $0) }) {
               kind = .mine
               DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
             } else if let s = desk.strip(desk.front) {
@@ -71,6 +71,7 @@ struct SoundsPanel: View {
       HStack(spacing: 8) {
         chip("All", .all, ink)
         chip("Mine", .mine, ink)
+        if !model.modules.isEmpty { chip("Add-ons", .addOns, ink) }
         ForEach(used, id: \.self) { c in chip(word(c), .category(c), ink) }
       }
       .padding(.horizontal, 22)
@@ -111,8 +112,16 @@ struct SoundsPanel: View {
 
   private var packs: [GlowPack] { model.packs.filter { !$0.sounds.isEmpty }.sorted { $0.name < $1.name } }
 
+  /// The library's effects, curves and modulators, for the sound of the player in front.
+  private func addOns(_ ink: Ink) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if !model.note.isEmpty { small(model.note, ink) }
+      AddOns(sound: desk.mineOn(desk.front), all: model.modules, ink: ink, busy: model.loading != nil) { desk.change(to: $0) }
+    }
+  }
+
   private func mine(_ ink: Ink) -> some View {
-    let all = packs, one = all.first { $0.id == pack }, on = model.packSound(track: desk.front)
+    let all = packs, one = all.first { $0.id == pack }, on = model.packSound(track: desk.front).map { GlowPackSound.base(of: $0) }
     return VStack(alignment: .leading, spacing: 8) {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
@@ -142,7 +151,7 @@ struct SoundsPanel: View {
         ForEach(one.map { [$0] } ?? all) { p in
           Section {
             ForEach(p.sounds.sorted { $0.name < $1.name }) { s in
-              Button { desk.choose(s) } label: { SoundTile(name: s.name, key: .mine(s.id), ink: ink, kit: s.isKit, chosen: on == s.id, loading: model.loading == s.id) }
+              Button { desk.choose(s) } label: { SoundTile(name: s.name, key: .mine(s.id), ink: ink, kit: s.isKit, chosen: on == s.id, loading: model.loading.map { GlowPackSound.base(of: $0) == s.id } ?? false) }
                 .buttonStyle(Dims())
                 .id(s.id)
                 .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)
@@ -164,8 +173,8 @@ struct SoundsPanel: View {
 
   /// Any other sound of what is on view.
   private func surprise() {
-    if kind == .mine {
-      let on = model.packSound(track: desk.front), from = (packs.first { $0.id == pack }.map { [$0] } ?? packs).flatMap { $0.sounds }.filter { $0.id != on }
+    if kind == .mine || kind == .addOns {
+      let on = model.packSound(track: desk.front).map { GlowPackSound.base(of: $0) }, from = (packs.first { $0.id == pack }.map { [$0] } ?? packs).flatMap { $0.sounds }.filter { $0.id != on }
       if let s = from.randomElement() { desk.choose(s) }
       return
     }

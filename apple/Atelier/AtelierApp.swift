@@ -102,6 +102,8 @@ final class AtelierModel: ObservableObject {
   @Published var sources: [GlowMIDI.Source] = []
   @Published var packs: [GlowPack] = []
   @Published var unread: [GlowLibrary.Unread] = []
+  /// The library's effects, curves and modulators.
+  @Published var modules: [GlowModule] = []
   /// The ids of the pack sounds the engine holds.
   @Published var held: Set<String> = []
   /// The id of the pack sound that is being decoded, its name, and the track it is for (-1: none).
@@ -427,6 +429,7 @@ final class AtelierModel: ObservableObject {
   private func readLibrary() {
     packs = library.packs
     unread = library.unread
+    modules = library.modules
     restore()
   }
 
@@ -435,10 +438,9 @@ final class AtelierModel: ObservableObject {
   /// the zip does.
   private func restore() {
     guard let slots = slots, let stage = stage, !owed.isEmpty else { return }
-    let all = packs.flatMap { $0.sounds }
     var gone = 0
     for (track, id) in owed.sorted(by: { $0.key < $1.key }) {
-      guard let sound = all.first(where: { $0.id == id }) else {
+      guard let sound = library.sound(id) else {
         gone += 1
         continue
       }

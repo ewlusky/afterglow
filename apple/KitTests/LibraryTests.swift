@@ -278,7 +278,20 @@ final class LibraryTests: XCTestCase {
     XCTAssertGreaterThan(far.load, 0)
     let rig = try Rig(quantum: 0)
     let slots = GlowSlots(engine: rig.unit.engine)
-    let wave = try slots.hold(try GlowLibrary.prepare(try sound(library, "Tropic", "Wave")))
+    let plain = try sound(library, "Tropic", "Wave"), asItWas = try GlowLibrary.prepare(plain), lufs = asItWas.lufs
+    let wave = try slots.hold(asItWas)
+    // what the zip has to put into it: each makes it another sound, which its id finds again
+    let quiet = try XCTUnwrap(library.modules.first { $0.name == "Quiet" }), chain = try XCTUnwrap(library.modules.first { $0.kind == .chain })
+    XCTAssertEqual(library.modules.map { $0.group }, ["Utility Gain", "Effect chains", "Modulators"])
+    let one = plain.with(quiet)
+    XCTAssertLessThan(try GlowLibrary.prepare(one).lufs, lufs - 1)
+    XCTAssertEqual(one.base, plain.id)
+    XCTAssertNotEqual(one.id, plain.id)
+    XCTAssertEqual(library.sound(one.id)?.modules.map { $0.id }, [quiet.id])
+    XCTAssertEqual(one.without(quiet).id, plain.id)
+    XCTAssertEqual(one.with(chain).modules.map { $0.id }, [chain.id], "a chain takes the place of the effects")
+    XCTAssertEqual(one.with(chain).with(quiet).modules.count, 2)
+    XCTAssertThrowsError(try GlowLibrary.prepare(plain.with(try XCTUnwrap(library.modules.first { $0.kind == .modulator })))) { XCTAssertTrue($0.localizedDescription.hasPrefix("Steps: ")) }
     let there = try slots.hold(far)
     try library.remove(file: "Tropic Samples.zip")
     var position = 0
