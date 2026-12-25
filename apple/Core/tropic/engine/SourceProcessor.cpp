@@ -1608,7 +1608,10 @@ private:
     {
         if (! sync)
             return 1.0 + 99.0 * std::clamp (normalizedRate, 0.0, 1.0);
-        const auto beats = envelopeBeats (1.0 - normalizedRate);
+        // tropic: a synced grain rate has 22 stops, a thirty-second note at the top and four beats at the bottom, and never
+        // stands still (fixes.py, "grains: the rate in step with the tempo")
+        const auto stop = std::round (21.0 * (1.0 - std::clamp (normalizedRate, 0.0, 1.0)));
+        const auto beats = envelopeBeats ((stop + 1.0) / 28.0);
         if (beats <= 0.0)
             return 0.0;
         return tempoBpm / (60.0 * beats);
@@ -2132,11 +2135,9 @@ private:
         selected->local = local;
         selected->tuningCents = tuningCents;
         selected->velocity = static_cast<float> (velocity) / 127.0F;
-        selected->velocityGain =
-            config.source == SourceType::Sine
-            || config.source == SourceType::WavetableAsset
-            || config.legacyLevel   // tropic: fixes.py, "Equator 1's strike is only what is wired"
-                ? 1.0F : selected->velocity;
+        // tropic: how hard a note is struck turns nothing down but what Strike is wired to, whatever the source
+        // (fixes.py, "the strike is only what is wired")
+        selected->velocityGain = 1.0F;
         // Preserve the MIDI midpoint when expanding to the Strike curve's 14-bit range.
         const auto strike = velocity == 127 ? 16383 : 128 * velocity + 2 * std::max (0, velocity - 64);
         selected->strikeInput = static_cast<float> (strike) / 16383.0F;

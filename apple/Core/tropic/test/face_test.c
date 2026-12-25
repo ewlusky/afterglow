@@ -448,6 +448,46 @@ int main(int argc, char **argv)
             CHECK(rms(r, n) < 0.001 * rms(l, n), "a sample on the left alone stays there at Stereo Width 1 (%.4f on the right)", rms(r, n));
             free(l); free(r);
         }
+        /* with nothing wired to Strike a sample, grains and noise are as loud struck soft as struck hard */
+        for (int type = 1; type < 4; ++type) {
+        const tropic_assets made = {find_made, NULL, NULL};
+            char to[128];
+            double loud[2] = {0, 0};
+            snprintf(to, sizeof to, "<PARAM id=\"Source 4 Type\" value=\"%d.0\"/>", type);
+            for (int hard = 0; hard < 2; ++hard) {
+                t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", to, 48000, &made, why);
+                CHECK(t != NULL, "the made-up source of kind %d opens (%s)", type, t ? "" : why);
+                if (!t) break;
+                float *l = NULL, *r = NULL;
+                tropic_note_on(t, 0, 2, 69, hard ? 127 : 40);
+                n = play(t, 48000, 1.0, 256, &l, &r);
+                tropic_close(t);
+                loud[hard] = rms(l, n);
+                free(l); free(r);
+            }
+            CHECK(loud[0] > 0.001 && fabs(20 * log10(loud[0] / loud[1])) < 0.3, "kind %d is as loud struck soft (%.4f and %.4f)", type, loud[0], loud[1]);
+        }
+        /* grains in step with the tempo: at 120 beats a minute a rate of 0 starts one every four beats, 2 s apart, and a
+           rate of 1 one every thirty-second of a beat, 750 frames apart; neither stands still */
+        for (int top = 0; top < 2; ++top) {
+            char to[512];
+            snprintf(to, sizeof to, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular BPM Sync Enabled\" value=\"1.0\"/>"
+                     "<PARAM id=\"Source 4 Granular Rate\" value=\"%d.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"0.0\"/>", top);
+            t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", to, 48000, &two, why);
+            CHECK(t != NULL, "the made-up synced grains open (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 69, 127);
+            n = play(t, 48000, 2.5, 256, &l, &r);
+            tropic_close(t);
+            int starts = 0;
+            long quiet = 9999;
+            for (long i = 0; i < n; ++i) {
+                if (fabsf(l[i]) > 1e-6f) { if (quiet > 300) ++starts; quiet = 0; } else ++quiet;
+            }
+            CHECK(top ? starts >= 158 && starts <= 162 : starts == 2, "synced grains start %d times in 2.5 s at rate %d", starts, top);
+            free(l); free(r);
+        }
     }
 
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
