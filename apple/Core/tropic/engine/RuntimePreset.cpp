@@ -5680,10 +5680,6 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                  ++route)
             {
                 const auto& modulation = preset.modulationRoutes[route];
-                if (modulation.target == i
-                    && modulation.destination
-                        == RuntimeModulationDestination::GranularSamplerIndex)
-                    config.grainIndexRouted = true;
                 if (modulation.source == RuntimeModulationSource::Strike
                     && modulation.destination
                         == RuntimeModulationDestination::AmpEnvelopeLevel)

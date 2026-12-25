@@ -134,6 +134,25 @@ static int find_two(void *context, const char *id, tropic_set *out)
     return 1;
 }
 
+/* a collection: two samples, each on a key of its own, that sound a 660 Hz sine (key 60) and a 440 Hz one (key 90) */
+static float made_fifth[44100];
+static const float *made_fifths[1] = {made_fifth};
+static int find_collection(void *context, const char *id, tropic_set *out)
+{
+    static tropic_audio audio[2];
+    static tropic_region region[2];
+    if (!find_made(context, id, out)) return 0;
+    for (int i = 0; i < 44100; ++i) made_fifth[i] = (float) (0.5 * sin(2 * 3.141592653589793 * 660.0 * i / 44100.0));
+    memset(audio, 0, sizeof audio); memset(region, 0, sizeof region);
+    for (int k = 0; k < 2; ++k) {
+        audio[k].channels = k ? made_channels : made_fifths; audio[k].channel_count = 1; audio[k].frames = 44100; audio[k].rate = 44100;
+        region[k].audio = k; region[k].root = region[k].low_key = region[k].high_key = k ? 90 : 60;
+        region[k].high_velocity = 127; region[k].end = 44100;
+    }
+    out->audio = audio; out->audio_count = 2; out->regions = region; out->region_count = 2;
+    return 1;
+}
+
 /* a made-up wavetable of two waves, a sine at half level and then a square, under an id of its own */
 static short made_table[2 * 2048];
 static int find_table(void *context, const char *id, tropic_table *out)
@@ -163,6 +182,29 @@ static tropic *open_changed(const char *laws, const char *name, const char *from
     memcpy(changed, text, head); memcpy(changed + head, to, strlen(to)); memcpy(changed + head + strlen(to), at + strlen(from), tail);
     tropic *t = tropic_open(changed, head + strlen(to) + tail, rate, assets, why, 256);
     free(text); free(changed);
+    return t;
+}
+
+/* the same with a second change, made before the first */
+static tropic *open_changed_twice(const char *laws, const char *name, const char *from, const char *to, const char *from2,
+                                  const char *to2, double rate, const tropic_assets *assets, char *why)
+{
+    size_t n = 0;
+    char *text = slurp(laws, name, &n);
+    if (!text) { snprintf(why, 256, "no file %s", name); return NULL; }
+    char *whole = malloc(n + strlen(to) + strlen(to2) + 1);
+    memcpy(whole, text, n);
+    whole[n] = 0;
+    free(text);
+    const char *froms[2] = {from2, from}, *tos[2] = {to2, to};
+    for (int i = 0; i < 2; ++i) {
+        char *at = strstr(whole, froms[i]);
+        if (!at) { snprintf(why, 256, "no '%s' in %s", froms[i], name); free(whole); return NULL; }
+        memmove(at + strlen(tos[i]), at + strlen(froms[i]), strlen(at + strlen(froms[i])) + 1);
+        memcpy(at, tos[i], strlen(tos[i]));
+    }
+    tropic *t = tropic_open(whole, strlen(whole), rate, assets, why, 256);
+    free(whole);
     return t;
 }
 
@@ -488,6 +530,25 @@ int main(int argc, char **argv)
             tropic_close(t);
             CHECK(rms(l, n) > 0.001, "a soft note's grains read the hardest note's sample by number (%.4f)", rms(l, n));
             CHECK(rms(r, n) < 0.001 * rms(l, n), "a sample on the left alone stays there at Stereo Width 1 (%.4f on the right)", rms(r, n));
+            free(l); free(r);
+        }
+        /* a collection (fixes.py, "grains: a collection by number"): picked by number, the sample on key 90 plays as recorded
+           under key 60 and an octave up under key 72; with the switch off the key picks, though something is wired to the number */
+        for (int way = 0; way < 3; ++way) {
+            const tropic_assets collection = {find_collection, NULL, NULL};
+            char to[640];
+            snprintf(to, sizeof to, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"%d.0\"/>"
+                     "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"1.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>", way < 2);
+            t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", to,
+                                   "dest=\"Source 5:1\"", "dest=\"Source 4:23\"", 48000, &collection, why);
+            CHECK(t != NULL, "the made-up collection opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, way == 1 ? 72 : 60, 127);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            const double hz = way == 0 ? 440 : way == 1 ? 880 : 660, there = pitch_level(l, n, hz), all = rms(l, n);
+            CHECK(all > 0.001 && there > 0.5 * all, "a collection's sample sounds at %.0f Hz (%.4f of %.4f)", hz, there, all);
             free(l); free(r);
         }
         /* with nothing wired to Strike a sample, grains and noise are as loud struck soft as struck hard */

@@ -642,6 +642,13 @@ public:
     void configure (const SourceProcessorConfig& requested)
     {
         auto newRegions = prepareRegions (requested);
+        // tropic: a set with every sample on a key of its own is a collection, not an instrument: picked by number, each plays
+        // as it was recorded on middle C, and the key moves it from there (fixes.py, "grains: a collection by number")
+        if (requested.source == SourceType::Granular && requested.grainUseIndex && newRegions.size() > 1
+            && std::all_of (newRegions.begin(), newRegions.end(), [] (const PreparedRegion& region)
+                            { return region.lowNote == region.rootNote && region.highNote == region.rootNote; }))
+            for (auto& region : newRegions)
+                region.rootNote = middleC;
         auto newFilters = prepareFilters (requested.filter, sampleRate);
         std::vector<RuntimeModulationRoute> newRoutes;
         std::array<bool, runtimeDestinationCount> newAmpRoutes {};
@@ -3256,7 +3263,9 @@ private:
     {
         if (voice.sample == nullptr || regions.empty())
             return voice.sample;
-        if (config.grainUseIndex || config.grainIndexRouted)
+        // tropic: only the switch says number; a route to the number leaves the key to pick (fixes.py, "grains: a collection by
+        // number")
+        if (config.grainUseIndex)
             return indexedRegion (voice.granularSamplerIndex);
         std::size_t matches = 0;
         for (const auto& region : regions)
