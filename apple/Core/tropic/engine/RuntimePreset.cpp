@@ -258,7 +258,7 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Ring Mod to FX 1 Mixer Gain", "RingModFX", "0");
     copy ("Ring Mod to FX 2 Mixer Gain", "RingModReverb", "0");
     copy ("Ring Mod to Dry Mixer Gain", "RingModDry", "0");
-    parameters["Effect Routing Type"] = "1";
+    parameters["Effect Routing Type"] = "0";   // tropic: the first chain runs into the second (fixes.py, "Equator 1's three ways out")
     parameters["Effect Routing Feedback"] = "0";
 
     for (std::size_t macro = 0; macro < 5; ++macro)
@@ -469,11 +469,11 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Effect 5 Simple Delay Left Wet", "LevelLeft");
     copy ("Effect 5 Simple Delay Right Wet", "LevelRight");
     parameters["Effect 5 Legacy Stereo Channels"] = "1";
-    enable (6, 8, "ReverbEnabled");   // tropic: after the delay, on the same sum
-    copy ("Effect 6 Room Reverb Dry / Wet", "Reverb Wet");
-    copy ("Effect 6 Room Reverb Delay", "Reverb Pre Delay");
-    copy ("Effect 6 Room Reverb Damping", "Reverb Damping");
-    copy ("Effect 6 Room Reverb Size", "Reverb Size");
+    enable (7, 8, "ReverbEnabled");   // tropic: after the delay, where the way to the reverb joins (fixes.py, "Equator 1's three ways out")
+    copy ("Effect 7 Room Reverb Dry / Wet", "Reverb Wet");
+    copy ("Effect 7 Room Reverb Delay", "Reverb Pre Delay");
+    copy ("Effect 7 Room Reverb Damping", "Reverb Damping");
+    copy ("Effect 7 Room Reverb Size", "Reverb Size");
     return parameters;
 }
 
@@ -602,7 +602,7 @@ std::string legacyRouteDestination (std::string_view destination, double fmConfi
         {"Reverb Size", 60}}};
     for (const auto& [oldName, parameter] : reverb)
         if (name == oldName)
-            return "Effect 6:" + std::to_string (parameter);
+            return "Effect 7:" + std::to_string (parameter);   // tropic: "Equator 1's three ways out"
     return {};
 }
 
@@ -4814,7 +4814,8 @@ PresetProcessor::modulationFrames (
                     + (settings.longestSeconds - 0.0001F) * settings.normalizedAttack * settings.normalizedAttack;
                 // tropic: fixes.py, "a mod envelope's shortest attack": Studio's mod envelopes rise over 2.25 ms at
                 // the least and stay at the top 1.8 ms more before they fall (read unsynced; a synced attack is set below)
-                if (! settings.sync && settings.attackSeconds < 0.00225F)
+                const auto loops = oneOutput && settings.repeat == EnvelopeRepeat::AdAdr;   // tropic: "Equator 1's envelope loop"
+                if (! loops && ! settings.sync && settings.attackSeconds < 0.00225F)
                 {
                     settings.attackSeconds = 0.00225F;
                     settings.holdSeconds = 0.0018F;
@@ -4849,8 +4850,8 @@ PresetProcessor::modulationFrames (
                     settings.sustainLevel = voice.heldSustains[lane];
                 }
                 frame.envelopes[lane] = settings.level
-                    * voice.envelopes[lane].next (
-                        settings, rate, voice.release);
+                    * (loops && ! voice.release ? voice.envelopes[lane].loop (settings, rate)
+                        : voice.envelopes[lane].next (settings, rate, voice.release));
                 continue;
             }
             if (stage.kind == RuntimeModulationModuleKind::Lfo)
@@ -6826,10 +6827,8 @@ void PresetProcessor::processBlock (
                     mix.left[outputStart + bus] += mix.left[filter] * gain;
                     mix.right[outputStart + bus] += mix.right[filter] * gain;
                 }
-                // tropic: Equator 1 sums its three ways out, and its effects follow one another on the sum
-                auto& way = outputBuses[oneOutput ? 0 : bus];
-                way.left[frame] += mix.left[outputStart + bus] * mix.gains[bus];
-                way.right[frame] += mix.right[outputStart + bus] * mix.gains[bus];
+                outputBuses[bus].left[frame] += mix.left[outputStart + bus] * mix.gains[bus];
+                outputBuses[bus].right[frame] += mix.right[outputStart + bus] * mix.gains[bus];
             }
         }
         advanceModulation (performance, noteValues, globalMacroOffsets);

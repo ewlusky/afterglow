@@ -246,8 +246,8 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's envelopes (Modulation.h, RuntimePreset.cpp, SourceProcessor.cpp): Its longest stage is 5 s, not 32.
 - odd key tracking curves (RuntimePreset.cpp, Preset.cpp): Equator 1 writes a very small number with an exponent, leaves a scaling curve empty, and has values a hair below 0 or above 1.
 - Equator 1's ring (RuntimePreset.cpp): Its ring modulator is oscillator 1 times oscillator 2, with sends of its own.
-- Equator 1's one chain (RuntimePreset.cpp, RuntimePreset.h): Equator 1 sums its three ways out and its effects follow one another on that sum: chorus, delay, reverb. Its filters' combs add.
-- Equator 1's envelope loop (RuntimePreset.cpp, SourceProcessor.cpp): An envelope that loops falls to nothing each time round and starts from there; its sustain plays no part, and there is no wait at the top.
+- Equator 1's one chain (RuntimePreset.cpp, RuntimePreset.h): Equator 1's effects follow one another, chorus, delay, reverb. Its filters' combs add.
+- Equator 1's envelope loop (Modulation.cpp, Modulation.h, RuntimePreset.cpp, SourceProcessor.cpp): An envelope that loops falls to nothing each time round and starts from there; its sustain plays no part, and there is no wait at the top. A mod envelope's loop is worked out every 100 samples of 44.1 kHz with a line between; the time left over goes into the next turn, and no turn is shorter than two of those steps.
 - Equator 1's first of two rows (RuntimePreset.cpp): Where two rows wire the same pair Equator 1 keeps the first.
 - key tracking above 1 goes anywhere (RuntimePreset.cpp): A key tracking curve that goes a hair above 1 was taken for an oscillator's level only.
 - how long an Equator 1 voice lives (RuntimePreset.cpp, SourceProcessor.cpp, SourceProcessor.h): A voice whose level follows other envelopes sounds until the last of them has let go; it used to end with the amp envelope, or at key-up where no amp route was.
@@ -266,5 +266,6 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's pink noise (SourceProcessor.cpp): Its left and right are made apart; Equator 2's share their bass, which made it 1.3 dB louder and narrower.
 - Equator 1's lift (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): Lift comes with the key-up and moves the level an envelope keeps, but not the sustain it falls from, nor a source's own level.
 - Equator 1's half way (RuntimePreset.cpp): Strike and press read 64 as exactly the middle, as slide does.
+- Equator 1's three ways out (RuntimePreset.cpp): The way to the effects runs through all of them, the way to the reverb joins just before it, and the dry way passes them all by.
 - two more Equator 1 versions (Preset.cpp): 1.2.0 and 1.11.1 are written as the versions beside them.
 - very small numbers in curves (RuntimePreset.cpp, Preset.cpp): A curve's numbers may be written with an exponent (5.96e-8), as the settings' may.
