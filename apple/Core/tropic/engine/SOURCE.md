@@ -60,6 +60,8 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - grains: later ones start a little later (SourceProcessor.cpp)
 - grains: later ones start a little later, the draw (SourceProcessor.cpp)
 - grains: later ones start a little later, seeded (SourceProcessor.cpp)
+- grains: a stereo sample's sides (SourceProcessor.cpp)
+- grains: a sample by number (SourceProcessor.cpp)
 - state-variable: Studio's curves (FilterProcessor.cpp)
 - state-variable: Studio's curves, used (FilterProcessor.cpp)
 - state-variable: the cascades' resonance (FilterProcessor.cpp)

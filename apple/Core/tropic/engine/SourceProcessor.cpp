@@ -50,7 +50,9 @@ inline constexpr float fmInputGain = 0.9774F;  // tropic: Studio's FM index is 0
 // tropic: Studio's grains 1.6 dB louder than Solstice had them, read on grains that sound one at a time (fixes.py,
 // "grains: Studio's level")
 inline constexpr float granularLevelGain = 3.3F * 1.2014F;
-inline constexpr float granularSideGain = 2.8F;
+// tropic: the two sides of a stereo sample as they are at Stereo Width 1, where Solstice had them 2.8 times as loud
+// (fixes.py, "grains: a stereo sample's sides")
+inline constexpr float granularSideGain = 1.0F;
 inline constexpr float crackleGain = 0.433F;
 inline constexpr std::size_t crackleStartupFrames = 192;
 
@@ -2042,6 +2044,20 @@ private:
                     routedEnvelope, routedAttack, sample, tuningCents);
     }
 
+    // tropic: the sample a grain source picks by number: the zones the hardest strike would reach, over every key and in the
+    // set's own order, are what the number counts, however hard the note is struck (fixes.py, "grains: a sample by number")
+    [[nodiscard]] const PreparedRegion* indexedRegion (const float index) const noexcept
+    {
+        const auto counts = [] (const PreparedRegion& region) { return region.highVelocity >= 127; };
+        const auto matches = std::count_if (regions.begin(), regions.end(), counts);
+        const auto last = static_cast<double> ((matches > 0 ? matches : static_cast<std::ptrdiff_t> (regions.size())) - 1);
+        auto left = static_cast<std::ptrdiff_t> (std::round (index * last));
+        for (const auto& region : regions)
+            if ((matches == 0 || counts (region)) && left-- == 0)
+                return &region;
+        return &regions.back();
+    }
+
     bool matchRegion (const int heldNote, const int velocity, const bool inPreset,
                       const PreparedRegion*& sample, const bool advance = false) const noexcept
     {
@@ -2054,8 +2070,7 @@ private:
         const auto note = std::clamp (heldNote + static_cast<int> (std::lround (48.0F * config.coarseValue)), 0, 127);
         if (config.source == SourceType::Granular && config.grainUseIndex && ! regions.empty())
         {
-            const auto last = static_cast<double> (regions.size() - 1);
-            sample = &regions[static_cast<std::size_t> (std::round (config.grainSamplerIndex * last))];
+            sample = indexedRegion (config.grainSamplerIndex);
             return true;
         }
         const auto match = std::find_if (regions.begin(), regions.end(),
@@ -3243,11 +3258,7 @@ private:
         if (voice.sample == nullptr || regions.empty())
             return voice.sample;
         if (config.grainUseIndex || config.grainIndexRouted)
-        {
-            const auto last = static_cast<double> (regions.size() - 1);
-            return &regions[static_cast<std::size_t> (
-                std::round (voice.granularSamplerIndex * last))];
-        }
+            return indexedRegion (voice.granularSamplerIndex);
         std::size_t matches = 0;
         for (const auto& region : regions)
             if (voice.note >= region.lowNote && voice.note <= region.highNote

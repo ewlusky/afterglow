@@ -114,6 +114,26 @@ static int find_made_as(const char *id, tropic_set *out, int sixteen)
 static int find_made16(void *context, const char *id, tropic_set *out) { (void) context; return find_made_as(id, out, 1); }
 static int find_made_rounded(void *context, const char *id, tropic_set *out) { (void) context; return find_made_as(id, out, 0); }
 
+/* a set of two samples over every key: a silent one for soft notes only, and one for the hardest that sounds in the left
+   ear alone */
+static float made_nothing[44100];
+static const float *made_silent[2] = {made_nothing, made_nothing};
+static const float *made_left[2] = {made_sine, made_nothing};
+static int find_two(void *context, const char *id, tropic_set *out)
+{
+    static tropic_audio audio[2];
+    static tropic_region region[2];
+    if (!find_made(context, id, out)) return 0;
+    memset(audio, 0, sizeof audio); memset(region, 0, sizeof region);
+    for (int k = 0; k < 2; ++k) {
+        audio[k].channels = k ? made_left : made_silent; audio[k].channel_count = 2; audio[k].frames = 44100; audio[k].rate = 44100;
+        region[k].audio = k; region[k].root = 69; region[k].high_key = 127; region[k].end = 44100;
+        region[k].low_velocity = k ? 101 : 0; region[k].high_velocity = k ? 127 : 100;
+    }
+    out->audio = audio; out->audio_count = 2; out->regions = region; out->region_count = 2;
+    return 1;
+}
+
 /* a made-up wavetable of two waves, a sine at half level and then a square, under an id of its own */
 static short made_table[2 * 2048];
 static int find_table(void *context, const char *id, tropic_table *out)
@@ -407,6 +427,27 @@ int main(int argc, char **argv)
         }
         const double down = power[0] > 0 && power[1] > 0 ? 10 * log10(power[1] / power[0]) : 0;
         CHECK(fabs(down + 19.4) < 0.3, "the bitcrusher's Level at 0.2 turns the uncrushed sound down 19.4 dB (%.1f dB)", down);
+    }
+
+    /* grains that pick their sample by number (fixes.py, "grains: a sample by number" and "grains: a stereo sample's
+       sides"): the number counts the samples the hardest note reaches, so 0 is the second of these two even for a soft
+       note; and at Stereo Width 1 a sample that sounds on the left alone is heard on the left alone */
+    {
+        const tropic_assets two = {find_two, NULL, NULL};
+        t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                         "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"1.0\"/>"
+                         "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Stereo Width\" value=\"1.0\"/>",
+                         48000, &two, why);
+        CHECK(t != NULL, "the made-up grains open (%s)", t ? "" : why);
+        if (t) {
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 69, 60);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            CHECK(rms(l, n) > 0.001, "a soft note's grains read the hardest note's sample by number (%.4f)", rms(l, n));
+            CHECK(rms(r, n) < 0.001 * rms(l, n), "a sample on the left alone stays there at Stereo Width 1 (%.4f on the right)", rms(r, n));
+            free(l); free(r);
+        }
     }
 
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
