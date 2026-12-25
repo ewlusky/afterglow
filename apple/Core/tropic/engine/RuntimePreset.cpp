@@ -4312,7 +4312,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         for (auto& voice : noteModulation)
             if (voice.active && ! voice.release && voice.channel == event.channel
                 && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
-                voice.touch[0].start (voice.glide, glide, rate);   // tropic: glides there (fixes.py, "touch glide")
+                voice.touch[0].start (voice.glide, glide, rate, oneOutput);   // tropic: glides there (fixes.py, "touch glide")
         return annotated;
     }
     if (event.type == MidiEvent::Type::ControlChange)
@@ -4328,7 +4328,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
                 if (voice.slideOriginPending)
                     voice.slideOrigin = event.value;
                 voice.touch[1].start (voice.slide, detail::mpeSlidePosition (   // tropic: glides there (fixes.py, "touch glide")
-                    mpeSlideRelative, voice.slideOrigin, event.value), rate);
+                    mpeSlideRelative, voice.slideOrigin, event.value), rate, oneOutput);
             }
         return annotated;
     }
@@ -4343,7 +4343,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         for (auto& voice : noteModulation)
             if (voice.active && ! voice.release && voice.channel == event.channel
                 && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
-                voice.touch[2].start (voice.press, press, rate);   // tropic: glides there (fixes.py, "touch glide")
+                voice.touch[2].start (voice.press, press, rate, oneOutput);   // tropic: glides there (fixes.py, "touch glide")
         return annotated;
     }
     if (event.type == MidiEvent::Type::AllNotesOff)
@@ -5919,7 +5919,7 @@ void PresetProcessor::processBlock (
             voice.note = note;
             voice.channel = channel;
             voice.local = local;
-            voice.touch[0].start (voice.glide, channelGlide[static_cast<std::size_t> (channel - 1)], rate);
+            voice.touch[0].start (voice.glide, channelGlide[static_cast<std::size_t> (channel - 1)], rate, oneOutput);
             const auto seconds = portamento > 0.0F
                 ? studioPortamentoScale * std::pow (static_cast<double> (portamento), studioPortamentoPower) : 0.0;
             const auto from = voice.serial;

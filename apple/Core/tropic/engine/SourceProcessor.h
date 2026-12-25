@@ -248,17 +248,26 @@ struct MpeVoiceValues
 
 /**
  * tropic: how a touch (bend, slide or press) reaches a new value, as Studio Player plays it: on a straight line of
- * touchGlideSeconds, started afresh from where it is at each new value (fixes.py, "touch glide").
+ * touchGlideSeconds, started afresh from where it is at each new value (fixes.py, "touch glide"). Equator 1's closes the
+ * gap by the same share all the time instead, fast at first (fixes.py, "Equator 1's touches settle").
  */
-inline constexpr double touchGlideSeconds = 0.0182;
+inline constexpr double touchGlideSeconds = 0.0182, legacyTouchSeconds = 0.010;
 struct TouchGlide
 {
-    float to = 0.0F, step = 0.0F;
+    float to = 0.0F, step = 0.0F, share = 0.0F;
     std::uint32_t left = 0;
-    void start (float& value, const float target, const double sampleRate) noexcept
+    void start (float& value, const float target, const double sampleRate, const bool legacy) noexcept
     {
         if (left != 0 ? target == to : target == value)
             return;
+        if (legacy)
+        {
+            to = target;
+            left = 1;
+            share = static_cast<float> (1.0 - std::exp (-1.0 / (legacyTouchSeconds * sampleRate)));
+            return;
+        }
+        share = 0.0F;
         const auto frames = static_cast<std::uint32_t> (touchGlideSeconds * sampleRate + 0.5);
         to = target;
         left = frames;
@@ -271,6 +280,16 @@ struct TouchGlide
     {
         if (left == 0)
             return false;
+        if (share != 0.0F)
+        {
+            value += (to - value) * share;
+            if (std::abs (to - value) < 1.0e-3F)   // a tenth of a percent: seven times the time constant after a full move
+            {
+                value = to;
+                left = 0;
+            }
+            return true;
+        }
         value = --left == 0 ? to : value + step;
         return true;
     }
