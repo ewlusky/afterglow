@@ -63,6 +63,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - grains: a stereo sample's sides (SourceProcessor.cpp): At Stereo Width 1 a grain has the two sides of a stereo sample as they are; they were 2.8 times as loud.
 - grains: a sample by number (SourceProcessor.cpp): A number picks among the zones the hardest strike would reach, over every key, however hard the note is struck.
 - grains: the rate in step with the tempo (SourceProcessor.cpp): 22 stops, from a thirty-second note to four beats.
+- the band-pass and the notch take no drive (FilterProcessor.cpp): Their Drive knob does nothing; ours turned them up by as much as 24 dB.
 - the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.
 - state-variable: Studio's curves (FilterProcessor.cpp)
 - state-variable: Studio's curves, used (FilterProcessor.cpp)

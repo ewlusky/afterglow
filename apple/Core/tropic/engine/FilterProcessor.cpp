@@ -710,7 +710,8 @@ private:
             ladder.backDrive = 0.04 * (1.0 + 29.0 * drive * drive) + 0.96;
             ladder.backGain = 0.6103 * std::pow (ladder.backDrive, -2.642) + 0.3903;
         }
-        else if (type >= FilterType::SvLP12 && type <= FilterType::SvHP24)
+        // tropic: nor do the band-pass and the notch (fixes.py, "the band-pass and the notch take no drive")
+        else if ((type >= FilterType::SvLP12 && type <= FilterType::SvHP24) || type == FilterType::BP || type == FilterType::Notch)
             driveGain = 1.0;
         else
             driveGain = std::exp2 (4.0 * drive);

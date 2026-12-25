@@ -490,6 +490,36 @@ int main(int argc, char **argv)
         }
     }
 
+    /* the band-pass and the notch take no drive: as loud with the knob at the top as at 0 */
+    for (int type = 2; type < 4; ++type) {
+        double loud[2] = {0, 0};
+        for (int top = 0; top < 2; ++top) {
+            size_t size = 0;
+            char *text = slurp(laws, "filter/type 7 res 0.7.equatorpreset", &size);
+            CHECK(text != NULL, "the made-up filter preset is there");
+            if (!text) break;
+            char *whole = malloc(size + 1);
+            memcpy(whole, text, size);
+            whole[size] = 0;
+            free(text);
+            char *kind = strstr(whole, "id=\"Filter 1 Type\" value=\"7"), *drive = strstr(whole, "id=\"Filter 1 Drive\" value=\"0");
+            CHECK(kind && drive, "it names its filter's type and drive");
+            if (kind) kind[strlen("id=\"Filter 1 Type\" value=\"")] = (char) ('0' + type);
+            if (drive && top) drive[strlen("id=\"Filter 1 Drive\" value=\"")] = '1';
+            t = tropic_open(whole, size, 48000, NULL, why, sizeof why);
+            free(whole);
+            CHECK(t != NULL, "a filter of type %d opens (%s)", type, t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 48, 100);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            loud[top] = rms(l, n);
+            free(l); free(r);
+        }
+        CHECK(loud[0] > 0.001 && fabs(loud[1] - loud[0]) < 1e-6, "filter type %d takes no drive (%.4f and %.4f)", type, loud[0], loud[1]);
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */
