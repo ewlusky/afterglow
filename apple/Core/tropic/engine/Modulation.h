@@ -573,6 +573,7 @@ struct EnvelopeSettings
     float normalizedPluckWidth = 0.1F;
     float holdSeconds = 0.0F;   // tropic: fixes.py, "a mod envelope's shortest attack" (last, for positional init)
     float longestSeconds = 32.0F;   // tropic: fixes.py, "Equator 1's envelopes" (5 there)
+    bool keepsTime = false;   // tropic: a new length leaves the time already spent alone (fixes.py, "Equator 1's moved envelopes")
 };
 
 /**
@@ -587,6 +588,9 @@ struct EnvelopeSettings
  * division. A nonfinite or nonpositive tempo selects 120 BPM. It cannot fail.
  */
 [[nodiscard]] double syncedEnvelopeSeconds (double raw, double tempoBpm) noexcept;
+
+// tropic: a synced knob on its nearest step, where Equator 1 puts it before a route adds to it (fixes.py, "Equator 1's moved envelopes")
+[[nodiscard]] float envelopeStep (float raw) noexcept;
 
 /**
  * Returns the measured 17-step musical division for one normalized control.
@@ -615,8 +619,7 @@ private:
     double previousDecay = -1.0;
     double previousRelease = -1.0;
     double previousPluckWidth = -1.0;
-    bool loopFalls = false;     // tropic: for loop: where it is, and the line it is on
-    double loopFraction = 0.0;
+    double loopPlace = 0.0;     // tropic: for loop: where it is in the whole turn, and the line it is on
     double loopAlong = -1.0;
     double loopFrom = 0.0;
     double loopTo = 0.0;

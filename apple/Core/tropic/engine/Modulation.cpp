@@ -47,6 +47,11 @@ double syncedEnvelopeSeconds (const double raw, const double requestedTempo) noe
     return envelopeBeats (raw) * 60.0 / tempo;
 }
 
+float envelopeStep (const float raw) noexcept   // tropic: 28 steps, as in envelopeBeats
+{
+    return std::round (std::clamp (raw, 0.0F, 1.0F) * 28.0F) / 28.0F;
+}
+
 double modulationSyncBeats (const double raw) noexcept
 {
     const auto value = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
@@ -66,14 +71,14 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
             if (previousAttack >= 0.0 && previousAttack != settings.attackSeconds)
             {
                 if (elapsed < previousAttack)
-                    elapsed *= static_cast<double> (settings.attackSeconds)
+                    elapsed *= settings.keepsTime ? 1.0 : static_cast<double> (settings.attackSeconds)   // tropic: as in the header
                         / previousAttack;
                 else if (elapsed > 0.0)
                     elapsed = elapsed - previousAttack + settings.attackSeconds;
             }
             previousAttack = settings.attackSeconds;
             double decayTime = elapsed - settings.attackSeconds - settings.holdSeconds;   // tropic: fixes.py, "a mod envelope's shortest attack"
-            if (decayTime > 0.0 && previousDecay > 0.0
+            if (! settings.keepsTime && decayTime > 0.0 && previousDecay > 0.0   // tropic: as above
                 && previousDecay != settings.decaySeconds)
             {
                 decayTime *= static_cast<double> (settings.decaySeconds) / previousDecay;
@@ -109,13 +114,13 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
         return static_cast<float> (value);
     }
     if (previousAttack >= 0.0 && previousAttack != settings.attackSeconds
-        && stage == Stage::Attack)
+        && stage == Stage::Attack && ! settings.keepsTime)   // tropic: as above
     {
         elapsed *= previousAttack > 0.0
             ? static_cast<double> (settings.attackSeconds) / previousAttack : 1.0;
     }
     if (previousDecay > 0.0 && previousDecay != settings.decaySeconds
-        && stage == Stage::Decay && elapsed > 0.0)   // tropic: a moved decay leaves the hold before it alone
+        && stage == Stage::Decay && elapsed > 0.0 && ! settings.keepsTime)   // tropic: a moved decay leaves the hold before it alone
         elapsed *= static_cast<double> (settings.decaySeconds) / previousDecay;
     if (previousRelease > 0.0 && previousRelease != settings.releaseSeconds
         && stage == Stage::Release)
@@ -261,24 +266,17 @@ float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexce
     {
         const auto rise = std::max (0.0, static_cast<double> (settings.attackSeconds));
         const auto fall = std::max (static_cast<double> (settings.decaySeconds), 2.0 * step - rise);
-        auto remaining = loopAlong < 0.0 ? 0.92 * step : step;   // the first step falls a little short
+        const auto remaining = loopAlong < 0.0 ? 0.92 * step : step;   // the first step falls a little short
         loopFrom = loopAlong < 0.0 ? 0.0 : loopTo;
         loopAlong = loopAlong < 0.0 ? 0.0 : loopAlong - 1.0;
-        for (int part = 0; part < 4; ++part)   // a step is at most half a turn
-        {
-            const auto length = loopFalls ? std::max (0.0, fall) : rise;
-            const auto left = (1.0 - loopFraction) * length;
-            if (left > remaining)
-            {
-                loopFraction += remaining / length;
-                break;
-            }
-            remaining -= left;
-            loopFraction = 0.0;
-            loopFalls = ! loopFalls;
-        }
-        loopTo = loopFalls ? 1.0 - settings.decayCurve.progress (loopFraction)
-            : settings.attackCurve.progress (loopFraction);
+        // tropic: a new length keeps the place in the whole turn, not in its rise or its fall ("Equator 1's moved envelopes")
+        const auto turn = rise + std::max (0.0, fall);
+        const auto top = rise / turn;
+        loopPlace += remaining / turn;
+        if (loopPlace > 1.0 - 1.0e-9)
+            loopPlace = std::max (0.0, loopPlace - 1.0);
+        loopTo = loopPlace < top ? settings.attackCurve.progress (loopPlace / top)
+            : 1.0 - settings.decayCurve.progress ((loopPlace - top) / (1.0 - top));
     }
     current = loopFrom + (loopTo - loopFrom) * loopAlong;
     loopAlong += 1.0 / (rate * step);

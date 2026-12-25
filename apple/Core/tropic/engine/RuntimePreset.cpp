@@ -1726,7 +1726,11 @@ bool compileLfoLane (
         *trigger > 0.5F, *sync > 0.5F, *polarity > 0.5F, *frequency, *level,
         0.0001F + 4.9999F * *fade};
     if (parameters.find ("Legacy Envelope Times") != parameters.end())   // tropic: as above
+    {
         runtime.syncSteps = 28;
+        if (runtime.sync)   // tropic: its knob goes to its stop before a route adds to it (fixes.py, "Equator 1's moved envelopes")
+            runtime.frequency = static_cast<float> (std::nearbyint (28.0 * static_cast<double> (runtime.frequency)) / 28.0);
+    }
     return true;
 }
 
@@ -2706,6 +2710,11 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             if (legacy)   // tropic: whole semitones with a route on it too (fixes.py, "Equator 1's coarse tuning")
                 source.config.coarseValue = std::round (48.0F * source.config.coarseValue) / 48.0F;
             source.config.normalizedDecay = runtime.ampEnvelope.normalizedDecay;
+            if (legacy && runtime.ampEnvelope.sync)   // tropic: fixes.py, "Equator 1's moved envelopes"
+            {
+                source.config.normalizedAttack = envelopeStep (source.config.normalizedAttack);
+                source.config.normalizedDecay = envelopeStep (source.config.normalizedDecay);
+            }
             source.config.normalizedRelease = runtime.ampEnvelope.normalizedRelease;
             source.config.normalizedPluckWidth = runtime.ampEnvelope.normalizedPluckWidth;
         }
@@ -4312,7 +4321,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         for (auto& voice : noteModulation)
             if (voice.active && ! voice.release && voice.channel == event.channel
                 && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
-                voice.touch[0].start (voice.glide, glide, rate);   // tropic: glides there (fixes.py, "touch glide")
+                voice.touch[0].start (voice.glide, glide, rate, oneOutput);   // tropic: glides there (fixes.py, "touch glide")
         return annotated;
     }
     if (event.type == MidiEvent::Type::ControlChange)
@@ -4328,7 +4337,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
                 if (voice.slideOriginPending)
                     voice.slideOrigin = event.value;
                 voice.touch[1].start (voice.slide, detail::mpeSlidePosition (   // tropic: glides there (fixes.py, "touch glide")
-                    mpeSlideRelative, voice.slideOrigin, event.value), rate);
+                    mpeSlideRelative, voice.slideOrigin, event.value), rate, oneOutput);
             }
         return annotated;
     }
@@ -4343,7 +4352,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         for (auto& voice : noteModulation)
             if (voice.active && ! voice.release && voice.channel == event.channel
                 && (event.performanceSerial == 0 ? true : voice.serial == event.performanceSerial))
-                voice.touch[2].start (voice.press, press, rate);   // tropic: glides there (fixes.py, "touch glide")
+                voice.touch[2].start (voice.press, press, rate, oneOutput);   // tropic: glides there (fixes.py, "touch glide")
         return annotated;
     }
     if (event.type == MidiEvent::Type::AllNotesOff)
@@ -4797,6 +4806,12 @@ PresetProcessor::modulationFrames (
                 if (lane >= envelopeCompiled.size() || ! envelopeCompiled[lane])
                     continue;
                 auto settings = modulationEnvelopes[lane];
+                settings.keepsTime = oneOutput;   // tropic: fixes.py, "Equator 1's moved envelopes"
+                if (oneOutput && settings.sync)
+                {
+                    settings.normalizedAttack = envelopeStep (settings.normalizedAttack);
+                    settings.normalizedDecay = envelopeStep (settings.normalizedDecay);
+                }
                 settings.normalizedAttack = std::clamp (
                     settings.normalizedAttack + routeSum (
                         RuntimeModulationDestination::EnvelopeAttack, lane), 0.0F, 1.0F);
@@ -5919,7 +5934,7 @@ void PresetProcessor::processBlock (
             voice.note = note;
             voice.channel = channel;
             voice.local = local;
-            voice.touch[0].start (voice.glide, channelGlide[static_cast<std::size_t> (channel - 1)], rate);
+            voice.touch[0].start (voice.glide, channelGlide[static_cast<std::size_t> (channel - 1)], rate, oneOutput);
             const auto seconds = portamento > 0.0F
                 ? studioPortamentoScale * std::pow (static_cast<double> (portamento), studioPortamentoPower) : 0.0;
             const auto from = voice.serial;

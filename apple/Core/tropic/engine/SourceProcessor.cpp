@@ -881,7 +881,7 @@ public:
         voice.tuningCents = tuningCents;
         voice.portamento = seconds > 0.0 ? from - static_cast<double> (note) : 0.0;
         voice.portamentoStep = seconds > 0.0 ? std::abs (voice.portamento) / (seconds * sampleRate) : 0.0;
-        voice.touch[0].start (voice.mpe.glide, channelGlide[static_cast<std::size_t> (channel - 1)], sampleRate);
+        voice.touch[0].start (voice.mpe.glide, channelGlide[static_cast<std::size_t> (channel - 1)], sampleRate, config.legacyLevel);
         voice.pitchValid = false;
         updateVoicePitch (voice);
         invalidateRoutes();   // what follows the key reads the new one
@@ -1083,7 +1083,7 @@ public:
             voice.coarseValue = std::clamp (
                 ampRouted (RuntimeModulationDestination::SourceCoarse,
                              0, 0, config.coarseValue, voice.coarseValue),
-                -1.0F, 1.0F);
+                -coarseLimit(), coarseLimit());
             voice.fineValue = std::clamp (
                 ampRouted (RuntimeModulationDestination::SourceFine,
                              0, 0, config.fineValue, voice.fineValue),
@@ -1629,6 +1629,13 @@ private:
         rightBaseGain = level * sourcePanGain (config.pan);
     }
 
+    // tropic: Equator 1 lets a route push an oscillator's pitch past 48 semitones (fixes.py, "Equator 1's highest pitch");
+    // samples are not measured and keep the old limit
+    float coarseLimit() const noexcept
+    {
+        return config.legacyLevel && config.source != SourceType::Sampler ? 3.0F : 1.0F;
+    }
+
     float fineLimit() const noexcept { return config.legacyLevel ? 8.0F : 1.0F; }   // tropic: fixes.py, "Equator 1's fine tuning"
 
     void updateVoicePitch (Voice& voice) const noexcept
@@ -1681,6 +1688,8 @@ private:
         if (config.pitchKeytracking && voice.tuningCents)
             voice.phaseStep *= std::exp2 (
                 static_cast<double> (voice.tuningCents) / 1200.0);
+        if (config.legacyLevel)   // tropic: as high as Equator 1's oscillators go (fixes.py, "Equator 1's highest pitch")
+            voice.phaseStep = std::min (voice.phaseStep, 12600.0 / sampleRate);
         if (! wavetableBands.empty())
         {
             for (int i = 0; i < voice.unison; ++i)
@@ -2296,7 +2305,7 @@ private:
         for (auto& voice : voices)
             if (voice.active && voice.gate && voice.channel == channel && (serial == 0 || voice.serial == serial))
             {
-                voice.touch[0].start (voice.mpe.glide, bend, sampleRate);   // tropic: glides there (fixes.py, "touch glide")
+                voice.touch[0].start (voice.mpe.glide, bend, sampleRate, config.legacyLevel);   // tropic: glides there (fixes.py, "touch glide")
                 updateVoicePitch (voice);
             }
     }
@@ -2311,7 +2320,7 @@ private:
                 if (voice.slideOriginPending)
                     voice.slideOrigin = value;
                 voice.touch[1].start (voice.mpe.slide, detail::mpeSlidePosition (   // tropic: glides there (fixes.py, "touch glide")
-                    config.mpeSlideRelative, voice.slideOrigin, value), sampleRate);
+                    config.mpeSlideRelative, voice.slideOrigin, value), sampleRate, config.legacyLevel);
                 voice.slideValue = transferCurveValue (config.mpe.curves.slide[0], voice.mpe.slide);
             }
     }
@@ -2671,7 +2680,8 @@ private:
             voice.ampAttackSeconds = attackSeconds;
             voice.attackSamples = attackDuration (voice);
             if (voice.attackPosition >= 0.0)
-                voice.attackPosition = std::clamp (progress, 0.0, 1.0)
+                voice.attackPosition = config.legacyLevel ? std::min (voice.attackPosition, voice.attackSamples)
+                    : std::clamp (progress, 0.0, 1.0)   // tropic: the time spent stays (fixes.py, "Equator 1's moved envelopes")
                     * voice.attackSamples;
             voice.envelope = attackLevel (voice);
         }
@@ -2715,7 +2725,8 @@ private:
             if (config.envelopeSync && voice.decaySamples <= 0.0)
                 voice.decaySamples = 1.0;
             if (voice.decayPosition >= 0.0)
-                voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
+                voice.decayPosition = config.legacyLevel ? std::min (voice.decayPosition, voice.decaySamples)   // tropic: as above
+                    : std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
             voice.envelope = voice.decaySamples > 0.0 ? decayLevel (voice) : voice.sustainLevel;
         }
         else
@@ -2894,7 +2905,7 @@ private:
         voice.coarseValue = std::clamp (
             routedValue (RuntimeModulationDestination::SourceCoarse, 0, 0,
                          values, config.coarseValue),
-            -1.0F, 1.0F);
+            -coarseLimit(), coarseLimit());
         if (config.source == SourceType::WavetableAsset && movingUnison)
             updateWavetableModulation (voice, values);
         updateVoicePitch (voice);

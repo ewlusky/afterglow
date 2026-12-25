@@ -444,6 +444,7 @@ struct FilterProcessor::State
         combDelayOffset = bounded (offset, -1.0, 1.0, 0.0);
         const auto value = std::clamp (baseCombDelay + combDelayOffset, 0.0, 1.0);
         setCombDelay (additiveComb ? 0.0002 + 0.0198 * value : 0.0005 * std::pow (100.0, value));
+        combMoving = combMovingFrames;   // tropic: fixes.py, "Equator 1's moving comb"
         if (! additiveComb)
             validFrames = std::min (validFrames, delayFrames);
     }
@@ -512,7 +513,17 @@ struct FilterProcessor::State
             if (additiveComb)
             {
                 double delayed = past;
-                if (delayFraction == 0.0)
+                if (combMoving != 0)   // tropic: an allpass on the move clicks: read on a straight line until it has
+                {                      // stood still, then fade over (fixes.py, "Equator 1's moving comb")
+                    const auto older = tap == 0 ? delay.size() - 1 : tap - 1;
+                    const double earlier = validFrames > delayFrames ? delay[older][index] : 0.0;
+                    const double line = past + delayFraction * (earlier - past);
+                    const double still = combMoving == combMovingFrames ? line
+                        : delayFraction == 0.0 ? past : combAllpass * past + channel.combPrevious;
+                    channel.combPrevious = delayFraction == 0.0 ? 0.0 : past - combAllpass * still;
+                    delayed = still + static_cast<double> (combMoving) / combMovingFrames * (line - still);
+                }
+                else if (delayFraction == 0.0)
                     channel.combPrevious = 0.0; // A unity allpass would alternate the old state forever.
                 else
                 {
@@ -578,6 +589,8 @@ struct FilterProcessor::State
             --startupFrames;
         if (delay.empty())
             return;
+        if (combMoving != 0)
+            --combMoving;
         if (additiveComb ? validFrames < delay.size() : validFrames <= delayFrames)
             ++validFrames;
         if (++write == delay.size())
@@ -727,6 +740,8 @@ private:
     double driveGain = 1.0, bias = 0.0, sizeStep = 0.0, level = 1.0;
     double ceiling = 1.0;   // tropic: fixes.py, "the ladders' drive clips lower as it rises"
     bool additiveComb = false;
+    static constexpr int combMovingFrames = 100;
+    int combMoving = 0;   // tropic: samples until a moved comb is read as a still one (fixes.py, "Equator 1's moving comb")
     double delayFraction = 0.0, combAllpass = 0.0, combMix = 0.0, feedback = 0.0;
     std::size_t delayFrames = 0, write = 0, validFrames = 0;
     std::size_t startupFrames = 0;

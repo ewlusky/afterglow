@@ -162,6 +162,7 @@ static int find_wave(void *context, const char *id, tropic_table *out)
 /* a made-up Equator 1 preset (another way of writing than Equator2's): oscillator 1 drives oscillator 2 when asked to, and
    is itself heard only where `heard` is 1; its envelope moves its own fine tuning by `fine`; `more` goes in as it is, the key goes down with `strike`. Plays key 57 for half a second into l and r (24000 frames) */
 static int finger_press = 0, finger_up = 0;   /* for play_equator1: pressed this hard, let go (lift 127) at this frame */
+static int press_frame = 0;   /* and pressed at this frame */
 static int key_again = 0;   /* and let go 6000 frames before this one, to go down again at it */
 static int play_equator1(int wave1, double pan1, int heard, double depth, int crusher, double level, double fine, const char *more, int strike, float *l, float *r)
 {
@@ -186,7 +187,7 @@ static int play_equator1(int wave1, double pan1, int heard, double depth, int cr
     CHECK(t != NULL, "a made-up Equator 1 preset opens (%s)", t ? "" : why);
     if (!t) return 0;
     tropic_note_on(t, 0, 2, 57, strike);
-    if (finger_press) tropic_press(t, 0, 2, finger_press);
+    if (finger_press) tropic_press(t, press_frame, 2, finger_press);
     if (finger_up) tropic_note_off(t, finger_up, 2, 57, 127);
     if (key_again) { tropic_note_off(t, key_again - 6000, 2, 57, 64); tropic_note_on(t, key_again, 2, 57, strike); }
     tropic_render(t, l, r, 24000);
@@ -615,6 +616,71 @@ int main(int argc, char **argv)
             if (i < 3) CHECK(apart < 1e-6, "Equator 1: a blank key curve (%s) is a straight line of kind %s (apart %.2g)", blank[i][0], blank[i][1], apart);
             else CHECK(apart > 0.01, "Equator 1: a blank key curve with no kind does not add (apart %.2g)", apart);
         }
+        /* a pitch pushed up goes on past 48 semitones, as far as 12,600 Hz */
+        if (play_equator1(1, 0, 1, 0, 0, 1, 0, "<CONNECTION source=\"Strike 1:0\" dest=\"Oscillator Coarse:0\" weight=\"1\" mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n"
+                "<PARAM id=\"OSC 1Coarse\" value=\"0.7\"/>\n", 127, a, other)) {
+            double at[2] = {0, 0};
+            for (int k = 0; k < 2; ++k) {
+                double w = 2 * 3.141592653589793 * (k ? 3520.0 : 12600.0) / 48000, c = 0, s = 0;
+                for (int i = 12000; i < 21600; ++i) { c += a[i] * cos(w * i); s += a[i] * sin(w * i); }
+                at[k] = hypot(c, s) / 4800;
+            }
+            CHECK(at[0] > 0.02 && at[1] < 0.1 * at[0], "Equator 1: a pitch pushed far up stops at 12,600 Hz (%.4f there, %.4f at 3,520 Hz)", at[0], at[1]);
+        }
+        /* a touch closes the gap by the same share all the time (10 ms); the pan of a square shows it, the sine in the middle cancels */
+        finger_press = 127; press_frame = 12000;
+        if (play_equator1(0, 0, 1, 0, 0, 1, 0, "<CONNECTION source=\"Press 1:0\" dest=\"Oscillator Pan:0\" weight=\"0.3\" mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<PRESS0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</PRESS0>\n", 127, a, b)) {
+            double way[3];
+            static const int when[3] = {12000 + 288, 12000 + 1008, 22000};
+            for (int k = 0; k < 3; ++k) { way[k] = 0; for (int i = 0; i < 24; ++i) way[k] = fmax(way[k], fabs(a[when[k] + i] - b[when[k] + i])); }
+            CHECK(way[0] > 0.30 * way[2] && way[0] < 0.55 * way[2] && way[1] > 0.78 * way[2] && way[1] < 0.93 * way[2],
+                  "Equator 1: a press is under half way after 6 ms and not there after 21 (%.2f, %.2f)", way[0] / way[2], way[1] / way[2]);
+        }
+        /* envelopes a route changes, read as the pan of a square: once through they keep the time spent (a longer fall jumps up),
+           a synced knob goes to its step before the route adds to it, and a loop keeps its place in the whole turn */
+        for (int k = 0; k < 3; ++k) {
+            static const char *moved[3][2] = {
+                {"Press 1:0\" dest=\"Envelope 2:1\" weight=\"0.1\"", "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.3\"/>\n"},
+                {"Strike 1:0\" dest=\"Envelope 2:1\" weight=\"0.04643\"", "<PARAM id=\"Envelope 2Attack\" value=\"0\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.40714\"/>\n<PARAM id=\"Envelope 2BPM Sync Enabled\" value=\"1\"/>\n"},
+                {"Press 1:0\" dest=\"Envelope 2:1\" weight=\"-0.2\"", "<PARAM id=\"Envelope 2Attack\" value=\"0.2\"/>\n<PARAM id=\"Envelope 2Decay\" value=\"0.3\"/>\n<PARAM id=\"Envelope 2RepeatType\" value=\"2\"/>\n"}};
+            static const int when[3][2] = {{11900, 14400}, {4800, 10080}, {11900, 15120}};
+            char more[2048];
+            double pan[2];
+            snprintf(more, sizeof more, "<CONNECTION source=\"Envelope 2:0\" dest=\"Oscillator Pan:0\" weight=\"0.3\" mapping=\"0\"/>\n<CONNECTION source=\"%s mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<PRESS0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</PRESS0>\n<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n"
+                "<PARAM id=\"Envelope 2Level\" value=\"1\"/>\n<PARAM id=\"Envelope 2Sustain\" value=\"0\"/>\n%s", moved[k][0], moved[k][1]);
+            if (!play_equator1(0, 0, 1, 0, 0, 1, 0, more, 127, a, b)) continue;
+            for (int j = 0; j < 2; ++j) { pan[j] = 0; for (int i = 0; i < 24; ++i) pan[j] = fmax(pan[j], fabs(a[when[k][j] + i] - b[when[k][j] + i])); }
+            double kept = pan[1] / pan[0];
+            if (k == 0) CHECK(kept > 1.3, "Equator 1: a fall made longer keeps the time spent, and so jumps up (%.2f of before)", kept);
+            else if (k == 1) CHECK(kept < 0.01, "Equator 1: a synced knob goes to its step before a route adds to it (%.2f left)", kept);
+            else CHECK(kept > 0.7 && kept < 1.0, "Equator 1: a loop made shorter keeps its place in the whole turn (%.2f of before)", kept);
+        }
+        /* a synced LFO's knob too: 13.4 steps and 2.3 more is the 15th, whose first half lasts 167 ms and not the 16th's 125 */
+        if (play_equator1(0, 0, 1, 0, 0, 1, 0, "<CONNECTION source=\"LFO 1:0\" dest=\"Oscillator Pan:0\" weight=\"0.3\" mapping=\"0\"/>\n"
+                "<CONNECTION source=\"Strike 1:0\" dest=\"LFO 1:0\" weight=\"0.082143\" mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<STRIKE0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</STRIKE0>\n"
+                "<PARAM id=\"LFO 1BPM Sync Enabled\" value=\"1\"/>\n<PARAM id=\"LFO 1Trigger\" value=\"1\"/>\n<PARAM id=\"LFO 1WaveShape\" value=\"0\"/>\n"
+                "<PARAM id=\"LFO 1Level\" value=\"1\"/>\n<PARAM id=\"LFO 1Fade\" value=\"0\"/>\n<PARAM id=\"LFO 1Frequency\" value=\"0.478571\"/>\n", 127, a, b)) {
+            double early = 0, late = 0;
+            for (int i = 0; i < 24; ++i) { early = fmax(early, fabs(a[7000 + i] - b[7000 + i])); late = fmax(late, fabs(a[10000 + i] - b[10000 + i])); }
+            CHECK(late > 0.05 && early < 0.1 * late, "Equator 1: a synced LFO's knob goes to its stop before a route adds to it (%.3f, %.3f)", early, late);
+        }
+        /* a comb whose delay is moved does not click: no step of the wave is much larger than in the still sound */
+        if (play_equator1(1, 0, 0, 0, 0, 1, 0, "<CONNECTION source=\"Press 1:0\" dest=\"Filter 1 Comb Delay:0\" weight=\"0.8\" mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<PRESS0>\n<Point X=\"0\" Y=\"0\" Coefficient=\"0\"/>\n<Point X=\"1\" Y=\"1\"/>\n</PRESS0>\n"
+                "<PARAM id=\"Filter 1Enabled\" value=\"1\"/>\n<PARAM id=\"Filter 1Type\" value=\"6\"/>\n<PARAM id=\"Filter 1CutOff\" value=\"1\"/>\n"
+                "<PARAM id=\"Filter 1CombDelay\" value=\"0.1\"/>\n<PARAM id=\"Filter 1CombMix\" value=\"1\"/>\n", 127, a, b)) {
+            double still = 0, moved = 0;
+            for (int i = 6000; i < 23000; ++i) {
+                double step = fabs(a[i + 1] - 2.0 * a[i] + a[i - 1]);
+                if (i < 11900 || i > 18000) still = fmax(still, step); else moved = fmax(moved, step);
+            }
+            CHECK(still > 0 && moved < 40 * still, "Equator 1: a comb moved by a press does not click (%.2g against %.2g)", moved, still);
+        }
+        finger_press = press_frame = 0;
         static float d[24000];
         static const char pink[] = "<CONNECTION source=\"Amp Envelope:0\" dest=\"Noise Level:0\" weight=\"1\" mapping=\"0\"/>\n</MODMATRIX>\n"
             "<PARAM id=\"NoiseEnabled\" value=\"1\"/>\n<PARAM id=\"NoiseWaveform\" value=\"1\"/>\n<PARAM id=\"NoiseWidth\" value=\"1\"/>\n"
