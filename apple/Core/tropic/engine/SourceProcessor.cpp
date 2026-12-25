@@ -2158,7 +2158,7 @@ private:
         selected->granularStereoWidth = config.grainWidth;
         selected->granularSamplerIndex = config.granularSamplerIndex;
         selected->granularDirection = 1.0F - config.grainReverseChance;
-        selected->mpe.strike = selected->velocity;
+        selected->mpe.strike = detail::mpePlace (velocity);   // tropic: 64 is the middle, as above
         selected->mpe.glide =
             channelGlide[static_cast<std::size_t> (channel - 1)];
         selected->slideOrigin = channelSlide[static_cast<std::size_t> (channel - 1)];
@@ -2359,7 +2359,7 @@ private:
 
     void pressure (const int channel, const int value, const std::uint64_t serial = 0) noexcept
     {
-        const auto amount = static_cast<float> (value) / 127.0F;
+        const auto amount = detail::mpePlace (value);   // tropic: 64 is the middle (fixes.py, "touches read 64 as the middle")
         if (serial == 0)
             channelPress[static_cast<std::size_t> (channel - 1)] = amount;
         for (auto& voice : voices)

@@ -70,6 +70,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - the tape delay's echo keeps its treble (EffectRack.cpp): The tape brightens the echo that comes round again as it does what comes in; an echo lost 6 dB more above 500 Hz each time.
 - the delay's crossover is the same in all its models (EffectRack.cpp): Full Crossover sends the average of the two sides back to both; models 1 and 2 swapped the sides.
 - how soon the tape saturates (EffectRack.cpp): The tape gives way as tanh(0.75 x) / 0.75 does, not at 2; a driven echo came out 6 dB too soft.
+- touches read 64 as the middle (MpeSlide.h, SourceProcessor.cpp, RuntimePreset.cpp): Strike, press and slide are read in 14 bits, 64 exactly half way, in both Equators; they were divided by 127, half a step too high in the middle, and a sample whose start is wired to the strike began milliseconds too late.
 - the amp envelope is only what is wired (SourceProcessor.cpp): With no wire to an output it only says how long the voice lives, in Equator 2 as in Equator 1; ours turned the output down by it all the same.
 - the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.
 - state-variable: Studio's curves (FilterProcessor.cpp)
@@ -284,7 +285,6 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's key tracking on a modulator (RuntimePreset.cpp): On an envelope's or an LFO's own settings a key tracking curve scales or limits what else moves them, as it does on levels and filters; it was added whatever its kind.
 - Equator 1's pink noise (SourceProcessor.cpp): Its left and right are made apart; Equator 2's share their bass, which made it 1.3 dB louder and narrower.
 - Equator 1's lift (RuntimePreset.cpp, RuntimePreset.h, SourceProcessor.cpp): Lift comes with the key-up and moves the level an envelope keeps, but not the sustain it falls from, nor a source's own level.
-- Equator 1's half way (RuntimePreset.cpp): Strike and press read 64 as exactly the middle, as slide does.
 - Equator 1's three ways out (RuntimePreset.cpp): The way to the effects runs through all of them, the way to the reverb joins just before it, and the dry way passes them all by.
 - Studio's band-pass and notch (FilterProcessor.cpp): types 2 and 3 ring as hard as Studio's, in both Equators: the damping
   falls in a straight line (2 - 2 resonance, 4 - 3.8 resonance) and the band's own memory saturates.

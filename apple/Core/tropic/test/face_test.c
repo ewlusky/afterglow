@@ -781,6 +781,24 @@ int main(int argc, char **argv)
         free(l); free(r);
     }
 
+    /* a touch and a strike of 64 are exactly half way: wired to Fine eight times over they raise the note by 396 cents, half
+       of what 127 does (they were read as 64 of 127, 3 cents more) */
+    for (int way = 0; way < 2; ++way) {
+        float *l = NULL, *r = NULL;
+        t = open_changed(laws, "fx moved/press on the chorus mix.equatorpreset", "<CONNECTION source=\"Press 1:0\" dest=\"Effect 1:16\" weight=\"1.0\">",
+                         way ? "<CONNECTION source=\"Strike 2:0\" dest=\"Source 1:2\" weight=\"8.0\">" : "<CONNECTION source=\"Press 1:0\" dest=\"Source 1:2\" weight=\"8.0\">", 48000, NULL, why);
+        CHECK(t != NULL, "a made-up %s on the pitch opens (%s)", way ? "strike" : "press", t ? "" : why);
+        if (!t) break;
+        tropic_bend(t, 0, 2, 8192);
+        tropic_note_on(t, 0, 2, 60, way ? 64 : 100);
+        tropic_press(t, 0, 2, way ? 0 : 64);
+        n = play(t, 48000, 2.0, 256, &l, &r);
+        tropic_close(t);
+        const double cents = 1200 * log2(pitch(l + 48000, 36000, 48000) / 261.6255653);
+        CHECK(fabs(cents - 396.0) < 0.6, "a %s of 64 is half way (%.2f cents)", way ? "strike" : "press", cents);
+        free(l); free(r);
+    }
+
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870
        of the wet one (the sound at mix 1), to the last rounding; and with its mix at 0 the chorus runs on, so a press
        that turns the mix up to 1 later finds it as a chorus that sat at 1 all along */
