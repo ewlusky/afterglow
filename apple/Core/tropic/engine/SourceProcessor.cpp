@@ -1646,7 +1646,7 @@ private:
         return config.legacyLevel && config.source != SourceType::Sampler ? 3.0F : 1.0F;
     }
 
-    float fineLimit() const noexcept { return config.legacyLevel ? 8.0F : 1.0F; }   // tropic: fixes.py, "Equator 1's fine tuning"
+    float fineLimit() const noexcept { return 8.0F; }   // tropic: routes go past the knob's own end (fixes.py, "what is wired to the fine tuning")
 
     void updateVoicePitch (Voice& voice) const noexcept
     {
@@ -1674,10 +1674,8 @@ private:
             pitchBend += voice.portamento;
         const auto baseFineCents = 99.0 * static_cast<double> (config.fineValue)
             * static_cast<double> (config.fineValue) * static_cast<double> (config.fineValue);
-        const auto fineCents = config.legacyLevel   // tropic: a route adds cents (fixes.py, "Equator 1's fine tuning")
-            ? baseFineCents + 99.0 * (static_cast<double> (voice.fineValue) - static_cast<double> (config.fineValue))
-            : 99.0 * static_cast<double> (voice.fineValue)
-                * static_cast<double> (voice.fineValue) * static_cast<double> (voice.fineValue);
+        const auto fineCents = baseFineCents   // tropic: a route adds cents (fixes.py, "what is wired to the fine tuning")
+            + 99.0 * (static_cast<double> (voice.fineValue) - static_cast<double> (config.fineValue));
         const auto coarse = 48.0 * static_cast<double> (voice.coarseValue)
             - static_cast<double> (std::round (
                 48.0 * static_cast<double> (config.coarseValue)));
@@ -2588,10 +2586,6 @@ private:
                 : bipolar
                 ? evaluateBipolarModulationRoute (route.curve, route.weight, source)
                 : evaluateModulationRoute (route.curve, route.weight, source);
-            if (destination == RuntimeModulationDestination::SourceFine
-                || destination == RuntimeModulationDestination::SourcePan)
-                value *= config.legacyLevel ? 1.0F   // tropic: 99 cents, and the pan as far as its own control (fixes.py, "Equator 1's fine tuning")
-                    : route.macro.active ? route.macro.scale : 1.5F;
             if (destination == RuntimeModulationDestination::SourceCoarse && route.macro.active)
                 value *= route.macro.scale * config.mpePitchBendRange;
             if (share && (route.source != RuntimeModulationSource::Keytracking || config.keytracking == nullptr

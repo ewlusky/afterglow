@@ -551,6 +551,30 @@ int main(int argc, char **argv)
             CHECK(all > 0.001 && there > 0.5 * all, "a collection's sample sounds at %.0f Hz (%.4f of %.4f)", hz, there, all);
             free(l); free(r);
         }
+        /* what is wired to a source's fine tuning adds 99 cents by its weight, past the knob's own end too, and to its pan as
+           far as the pan's own knob: a macro at the top through a quarter, through two, and through 0.4 on the pan */
+        for (int way = 0; way < 3; ++way) {
+            const tropic_assets made = {find_made, NULL, NULL};
+            t = open_changed(laws, "sampler/key 66.equatorpreset", "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">",
+                             way == 0 ? "<CONNECTION source=\"Macro:0\" dest=\"Source 4:2\" weight=\"0.25\">"
+                             : way == 1 ? "<CONNECTION source=\"Macro:0\" dest=\"Source 4:2\" weight=\"2.0\">"
+                             : "<CONNECTION source=\"Macro:0\" dest=\"Source 4:3\" weight=\"0.4\">", 48000, &made, why);
+            CHECK(t != NULL, "a macro wired to the fine tuning opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_macro(t, 1, 1.0f);
+            tropic_note_on(t, 0, 2, 69, 127);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            if (way < 2) {
+                const double cents = way ? 198 : 24.75, there = pitch_level(l, n, 440 * pow(2, cents / 1200)), all = rms(l, n);
+                CHECK(all > 0.001 && there > 1.2 * all, "a macro moves the fine tuning by %.0f cents (%.4f of %.4f)", cents, there, all);
+            } else {
+                const double side = rms(r, n) / rms(l, n);
+                CHECK(fabs(20 * log10(side / tan(1.4 * 3.141592653589793 / 4))) < 0.2, "a macro moves the pan by 0.4 (right over left %.3f)", side);
+            }
+            free(l); free(r);
+        }
         /* with nothing wired to Strike a sample, grains and noise are as loud struck soft as struck hard */
         for (int type = 1; type < 4; ++type) {
         const tropic_assets made = {find_made, NULL, NULL};

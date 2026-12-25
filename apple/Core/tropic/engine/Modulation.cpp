@@ -478,8 +478,7 @@ MacroRoute compileMacroRoute (
         break;
     case RuntimeModulationDestination::SourceFine:
     case RuntimeModulationDestination::SourcePan:
-        result.minimum = -1.0F;
-        result.scale = 1.5F;
+        result.minimum = -1.0F;   // tropic: 99 cents, and the pan as far as its own control (fixes.py, "what is wired to the fine tuning")
         break;
     case RuntimeModulationDestination::WavetableSymmetry:
     case RuntimeModulationDestination::Filter1CombMix:
