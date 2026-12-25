@@ -801,7 +801,7 @@ bool routeCanRaiseZero (const RuntimePreset& preset, const std::size_t target,
         for (std::size_t point = 0; point < route.curve.pointCount; ++point)
         {
             const auto y = route.curve.points[point].y;
-            if (route.weight * (bipolar ? 2.0F * y - 1.0F : y) > 0.0F)
+            if (bipolar ? y != 0.0F : route.weight * y > 0.0F)   // tropic: its curve runs both ways from rest
                 return true;
         }
     }
