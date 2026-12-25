@@ -60,6 +60,8 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - grains: later ones start a little later (SourceProcessor.cpp)
 - grains: later ones start a little later, the draw (SourceProcessor.cpp)
 - grains: later ones start a little later, seeded (SourceProcessor.cpp)
+- grains: a pair at a time (SourceProcessor.cpp): Every launch is two grains, one for each ear, with their own random start, pitch and direction, the first on the sample's left side and the second on its right; Stereo Width mixes their sound, so at 0 both are heard at half strength in both ears. It mixed the chances instead, and one grain sounded at full strength.
+- grains: a random start only goes forward (SourceProcessor.cpp): A grain starts at the position or later, by up to the depth's share of what is left after it, any place as likely as another; it went as far back as forward.
 - grains: a stereo sample's sides (SourceProcessor.cpp): At Stereo Width 1 a grain has the two sides of a stereo sample as they are; they were 2.8 times as loud.
 - grains: a sample by number (SourceProcessor.cpp): A number picks among the zones the hardest strike would reach, over every key, however hard the note is struck.
 - grains: a collection by number (SourceProcessor.cpp): In a set with every sample on a key of its own, a sample picked by number plays as recorded on middle C, not shifted down from the key it lies on; and with the switch off the key picks, whatever is wired to the number.

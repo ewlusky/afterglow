@@ -138,6 +138,22 @@ static int find_two(void *context, const char *id, tropic_set *out)
     return 1;
 }
 
+/* one sample of noise in both ears, whole or with silence from 0.45 of it on */
+static float made_noise[44100];
+static const float *made_noises[1] = {made_noise};
+static int made_noise_to = 44100;
+static int find_noise(void *context, const char *id, tropic_set *out)
+{
+    static tropic_audio audio;
+    unsigned x = 1;
+    if (!find_made(context, id, out)) return 0;
+    for (int i = 0; i < 44100; ++i) { x = x * 1664525u + 1013904223u; made_noise[i] = i < made_noise_to ? (float) ((x >> 8) / 16777216.0 - 0.5) : 0; }
+    memset(&audio, 0, sizeof audio);
+    audio.channels = made_noises; audio.channel_count = 1; audio.frames = 44100; audio.rate = 44100;
+    out->audio = &audio;
+    return 1;
+}
+
 /* a collection: two samples, each on a key of its own, that sound a 660 Hz sine (key 60) and a 440 Hz one (key 90) */
 static float made_fifth[44100];
 static const float *made_fifths[1] = {made_fifth};
@@ -597,6 +613,52 @@ int main(int argc, char **argv)
                 free(l); free(r);
             }
             CHECK(loud[0] > 0.001 && fabs(20 * log10(loud[0] / loud[1])) < 0.3, "kind %d is as loud struck soft (%.4f and %.4f)", type, loud[0], loud[1]);
+        }
+        /* a grain's random start (fixes.py, "grains: a random start only goes forward"): never before the position, and as
+           far as the depth's share of what is left. The sample is silent from 0.45 on: from 0.5 nothing sounds, from 0.3
+           some grains do */
+        {
+            const tropic_assets noise = {find_noise, NULL, NULL};
+            double loud[2] = {0, 0}, level[2] = {0, 0}, apart[2] = {0, 0}, alike[2] = {0, 0};
+            made_noise_to = 44100 * 45 / 100;
+            for (int s = 0; s < 2; ++s) {
+                char to[640];
+                snprintf(to, sizeof to, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Position\" value=\"%s\"/>"
+                         "<PARAM id=\"Source 4 Granular Start Position Random Depth\" value=\"1.0\"/><PARAM id=\"Source 4 Granular Rate\" value=\"0.3\"/>"
+                         "<PARAM id=\"Source 4 Granular Grain Size\" value=\"0.05\"/>", s ? "0.3" : "0.5");
+                t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", to, 48000, &noise, why);
+                CHECK(t != NULL, "the made-up scattered grains open (%s)", t ? "" : why);
+                if (!t) break;
+                float *l = NULL, *r = NULL;
+                tropic_note_on(t, 0, 2, 69, 127);
+                n = play(t, 48000, 3.0, 256, &l, &r);
+                tropic_close(t);
+                loud[s] = rms(l, n) + rms(r, n);
+                free(l); free(r);
+            }
+            CHECK(loud[0] < 1e-6 && loud[1] > 0.001, "a grain's random start is never before its position (%.6f, %.4f from an earlier one)", loud[0], loud[1]);
+            /* a pair at a time (fixes.py, "grains: a pair at a time"): one grain for each ear, from a place of its own. At
+               Stereo Width 1 each is heard in its ear, at 0 both in both at half strength, which noise adds up to 3 dB less */
+            made_noise_to = 44100;
+            for (int s = 0; s < 2; ++s) {
+                char to[640];
+                snprintf(to, sizeof to, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Stereo Width\" value=\"%d.0\"/>"
+                         "<PARAM id=\"Source 4 Granular Start Position Random Depth\" value=\"1.0\"/><PARAM id=\"Source 4 Granular Rate\" value=\"0.3\"/>"
+                         "<PARAM id=\"Source 4 Granular Grain Size\" value=\"0.05\"/>", s);
+                t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", to, 48000, &noise, why);
+                CHECK(t != NULL, "the made-up pairs of grains open (%s)", t ? "" : why);
+                if (!t) break;
+                float *l = NULL, *r = NULL;
+                tropic_note_on(t, 0, 2, 69, 127);
+                n = play(t, 48000, 3.0, 256, &l, &r);
+                tropic_close(t);
+                double ll = 0, rr = 0, lr = 0;
+                for (long i = 0; i < n; ++i) { ll += (double) l[i] * l[i]; rr += (double) r[i] * r[i]; lr += (double) l[i] * r[i]; }
+                level[s] = sqrt((ll + rr) / 2 / n); apart[s] = fabs(10 * log10(ll / rr)); alike[s] = lr / sqrt(ll * rr);
+                free(l); free(r);
+            }
+            CHECK(alike[0] > 0.9999 && fabs(alike[1]) < 0.1 && apart[1] < 1, "a pair of grains is alike in both ears at Stereo Width 0 and apart at 1 (%.4f, %.4f)", alike[0], alike[1]);
+            CHECK(level[1] > 1e-3 && fabs(20 * log10(level[0] / level[1]) + 3) < 0.4, "a pair of grains mixed is 3 dB down (%.2f dB)", 20 * log10(level[0] / level[1]));
         }
         /* grains in step with the tempo: at 120 beats a minute a rate of 0 starts one every four beats, 2 s apart, and a
            rate of 1 one every thirty-second of a beat, 750 frames apart; neither stands still */

@@ -3293,14 +3293,14 @@ private:
             return;
 
         const auto pitchRandom = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
-        const auto width = voice.inPreset ? voice.granularStereoWidth : config.grainWidth;
-        const auto pitchRandomRight = interpolate (
-            pitchRandom, noiseSample (voice.noiseState) + noiseBinWidth * 0.5F, width);
+        // tropic: every launch is a pair of grains, one for each ear, with its own chances; Stereo Width mixes their sound,
+        // not their chances (fixes.py, "grains: a pair at a time")
+        const auto pitchRandomRight = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
         const auto reverseChance = 1.0F - voice.granularDirection;
         const bool drawsDirection = voice.inPreset && reverseChance > 0.0F && reverseChance < 1.0F;
         const auto reverseDraw = drawsDirection ? noiseSample (voice.noiseState) : 0.0F;
         const auto reverseDrawRight = drawsDirection
-            ? interpolate (reverseDraw, noiseSample (voice.noiseState), width) : 0.0F;
+            ? noiseSample (voice.noiseState) : 0.0F;
         const bool reverse = voice.inPreset
             ? reverseChance >= 1.0F
                 || (reverseChance > 0.0F
@@ -3353,13 +3353,13 @@ private:
             ? voice.granularStartRandom : config.grainStartRandomDepth;
         if (startRandom > 0.0F)
         {
-            const auto lower = std::max (0.0F, start - startRandom);
-            const auto upper = std::min (1.0F, start + startRandom);
+            // tropic: only ever later than the position, by up to that share of what is left after it (fixes.py, "grains: a
+            // random start only goes forward")
+            const auto reach = startRandom * std::max (0.0F, 1.0F - start);
             const auto drawn = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
-            const auto drawnRight = interpolate (
-                drawn, 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F), width);
-            start = interpolate (lower, upper, drawn);
-            startRight = interpolate (lower, upper, drawnRight);
+            const auto drawnRight = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
+            startRight = start + reach * drawnRight;
+            start += reach * drawn;
         }
         const auto offsetOf = [&] (float from, double along, bool backwards)
         {
@@ -3500,23 +3500,20 @@ private:
                 ? voice.granularStereoWidth : config.grainWidth;
             const auto window = grainWindow (grain, 0.001 * sampleRate) * gain;
             const auto frame = readFrames (region, position, false);
-            const auto mid = (frame.left + frame.right) * 0.5F;
-            const auto side = (frame.left - frame.right)
-                * (0.5F * grainWidth * granularSideGain);
-            output.left += granularLevelGain * (mid + side) * window;
-            if (grain.startRight == grain.start && grain.pitchRight == grain.pitch)
-                output.right += granularLevelGain * (mid - side) * window;
-            else
+            // tropic: the first of the pair plays the sample's left side and the second its right (fixes.py, "grains: a pair
+            // at a time")
+            auto other = frame.right;
+            if (! (grain.startRight == grain.start && grain.pitchRight == grain.pitch))
             {
                 const auto positionRight = grain.startRight + grain.age * (step * grain.pitchRight);
-                if (positionRight >= static_cast<double> (region.start)
-                    && positionRight < static_cast<double> (region.end))
-                {
-                    const auto right = readFrames (region, positionRight, false);
-                    output.right += granularLevelGain * ((right.left + right.right) * 0.5F
-                        - (right.left - right.right) * (0.5F * grainWidth * granularSideGain)) * window;
-                }
+                other = positionRight >= static_cast<double> (region.start)
+                        && positionRight < static_cast<double> (region.end)
+                    ? readFrames (region, positionRight, false).right : 0.0F;
             }
+            const auto mid = (frame.left + other) * 0.5F;
+            const auto side = (frame.left - other) * (0.5F * grainWidth * granularSideGain);
+            output.left += granularLevelGain * (mid + side) * window;
+            output.right += granularLevelGain * (mid - side) * window;
 
             grain.age += 1.0;
         }
