@@ -172,6 +172,39 @@ struct StateVariable
     bool midpoint = false;
 };
 
+// tropic: Studio's band-pass and notch (types 2 and 3), read from its takes of a low saw at six resonances and of a sine
+// on the peak at seven levels (fixes.py, "the band-pass and the notch ring"): one state-variable stage whose damping falls
+// in a straight line, 2 - 2 resonance and 4 - 3.8 resonance, and whose band integrator saturates, flat from 2.5 up. At full
+// resonance only that saturation holds the band-pass down. The band-pass is twice the band; the notch is what the
+// damping leaves of the input.
+struct BandStage
+{
+    void tune (double w) noexcept
+    {
+        g = std::tan (0.5 * w);
+        a1 = 1.0 / (1.0 + g * (g + damping));
+    }
+
+    double process (bool notch, double input, StateVariable::History& history) const noexcept
+    {
+        const double band = a1 * (history.band + g * (input - history.low));
+        const double low = history.low + g * band;
+        history.band = clean (saturate (2.0 * band - history.band));
+        history.low = clean (2.0 * low - history.low);
+        return notch ? input - damping * band : 2.0 * band;
+    }
+
+    static double saturate (double value) noexcept
+    {
+        constexpr double top = 2.5;
+        const double x = std::clamp (value, -top, top);
+        const double square = x * x / (top * top);
+        return x * (1.0 + square * (-1.0 + square * (0.6 - square / 7.0)));
+    }
+
+    double damping = 0.0, g = 0.0, a1 = 0.0;
+};
+
 double fold (double input) noexcept
 {
     const double phase = std::fmod (input + 1.0, 4.0);
@@ -521,8 +554,8 @@ struct FilterProcessor::State
                 if (cascade)
                     value = sv.process (response, value, channel.sv[1]);
             }
-            else
-                value = biquad.process (value, channel.biquad);
+            else        // tropic: fixes.py, "the band-pass and the notch ring"
+                value = bandStage.process (type == FilterType::Notch, value, channel.sv[0]);
             value *= responseGain;
         }
         if (toneEnabled && tonePost)
@@ -554,7 +587,6 @@ struct FilterProcessor::State
 private:
     struct Channel
     {
-        Biquad::History biquad;
         std::array<StateVariable::History, 2> sv;
         Ladder::History ladder {};
         double combPrevious = 0.0;
@@ -588,8 +620,8 @@ private:
         }
         else if (stateVariable)
             sv = StateVariable (w, q, cascade);
-        else
-            biquad = Biquad (response, w, q);
+        else            // tropic: fixes.py, "the band-pass and the notch ring"
+            bandStage.tune (w);
     }
 
     double shape (double input) const noexcept
@@ -615,14 +647,13 @@ private:
         appliedResonance = resonance;
         responseGain = 1.0;
         ladder.feedback = 0.0;
-        if (type == FilterType::Notch)
-            q = 0.28 * (butterworth + resonance * (4.0 - butterworth))
-                / (butterworth + 0.1 * (4.0 - butterworth));
-        else if (stateVariable || type == FilterType::BP)
+        if (type == FilterType::Notch || type == FilterType::BP)     // tropic: fixes.py, "the band-pass and the notch ring"
+            bandStage.damping = type == FilterType::Notch ? 4.0 - 3.8 * resonance : 2.0 - 2.0 * resonance;
+        else if (stateVariable)
         {
             // The band output grows with resonance. A unity-peak bandpass loses this gain.
             const double scale = std::exp2 ((cascade ? 0.9 : 2.125) * (resonance - 0.1));
-            const double nominalQ = cascade ? 0.726 : type == FilterType::BP ? 0.53
+            const double nominalQ = cascade ? 0.726
                 : type == FilterType::SvHP12 ? 0.524 : type == FilterType::SvBP12 ? 0.515 : 0.5;
             q = nominalQ * scale;
             // tropic: Studio's cascaded low-pass (type 10) fits Q 0.721 at resonance 0.1 and 1.227 at 0.7 (Solstice's
@@ -701,7 +732,7 @@ private:
     std::size_t startupFrames = 0;
     std::vector<std::array<double, 2>> delay;
     std::array<Channel, 2> channels {};
-    Biquad biquad;
+    BandStage bandStage;
     StateVariable sv;
     Ladder ladder;
     Biquad toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
