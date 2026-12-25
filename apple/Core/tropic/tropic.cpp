@@ -350,7 +350,7 @@ void emptySettings (std::string& text)
         if (end == std::string::npos) return;
         if (text.compare (end, 3, "\"/>") != 0) continue;
         if (text.substr (at, end - at).find (" Mapping Coef") == std::string::npos
-            || text.find (text.substr (at, end + 1 - at) + " value=\"") != std::string::npos) text.erase (at--, end + 3 - at);
+            || text.find (text.substr (at, end + 1 - at) + " value=\"") != std::string::npos) { text.erase (at, end + 3 - at); if (at > 0) --at; }
     }
 }
 } // namespace
