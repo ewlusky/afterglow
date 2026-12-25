@@ -853,6 +853,26 @@ int main(void) {
     }
     check(fabs(db(a[0], a[1])) < 0.1, "the filter's Key follows the bend on channel 1 as it does the key", "LAW bend on channel 1", db(a[0], a[1]));
   }
+  /* the Euclid pad (lab group `pad`) through a slot of 12 st: where it rests, and how its spring swings */
+  {
+#define PADS "Osc1Sin=on;Osc1Wave=0 %;OscPitchMod1=+12.0000 st;EuclidRate=100 %;EuclidDamp=100 %;"
+#define ST(at) (12 * log2(freq(x, at, 0.05) / LAW_C4_HZ))
+    x = play(PADS "ModSource0=EuclidX;PerfX=25 %;EuclidAdjustX=100 %", 60, 0.5, 1.5, 1.6, &unknown);
+    check(unknown == 0 && fabs(ST(1.0) - 9) < 0.02, "the pad's X is Base X and half of Mod X", "LAW pad", ST(1.0));
+    x = play(PADS "ModSource0=EuclidRadius;PerfX=50 %;PerfY=0 %", 60, 0.5, 1.5, 1.6, 0);
+    check(fabs(ST(1.0) - 12 * sqrt(0.5)) < 0.02, "its Radius is the way from the middle, 1 in a corner", "LAW pad", ST(1.0));
+    x = play(PADS "ModSource0=EuclidAngle;PerfX=100 %;PerfY=100 %", 60, 0.5, 1.5, 1.6, 0);
+    check(fabs(ST(1.0) - 3) < 0.02, "its Angle is a quarter toward the top right corner", "LAW pad", ST(1.0));
+    x = play(PADS "ModSource0=EuclidAngle;PerfX=50 %;PerfY=50 %", 60, 0.5, 1.5, 1.6, 0);
+    check(fabs(ST(1.0) + 9) < 0.02, "and -0.75 at rest in the middle", "LAW pad", ST(1.0));
+    /* Rate 50 %, no Damp: from the middle toward X 0 the point swings over as far as the brake lets it, half a turn of
+       10.1 a second (0.311 s) after the load, and is back after a whole one. The brake alone takes e^(-1.76 / 2 t) */
+    x = play("Osc1Sin=on;Osc1Wave=0 %;OscPitchMod1=+12.0000 st;EuclidRate=50 %;EuclidDamp=0 %;ModSource0=EuclidX;PerfX=0 %;PerfY=50 %", 60, 0.05, 1.5, 1.6, 0);
+    check(fabs(ST(0.312) + 6 * exp(-0.88 * 0.311)) < 0.25, "an undamped pad swings past where it goes", "LAW pad", ST(0.312));
+    check(fabs(ST(0.623) - 6 * exp(-0.88 * 0.622)) < 0.25, "and back", "LAW pad", ST(0.623));
+#undef ST
+#undef PADS
+  }
   /* other rates play the same note */
   {
     trio *t = trio_new(48000); const char *xml = preset(""); static float l[48000], r[48000]; double re = 0, im = 0;
