@@ -138,16 +138,16 @@ static int find_two(void *context, const char *id, tropic_set *out)
     return 1;
 }
 
-/* one sample of noise in both ears, whole or with silence from 0.45 of it on */
+/* one sample of noise in both ears, whole or sounding only from one frame of it to another */
 static float made_noise[44100];
 static const float *made_noises[1] = {made_noise};
-static int made_noise_to = 44100;
+static int made_noise_from = 0, made_noise_to = 44100;
 static int find_noise(void *context, const char *id, tropic_set *out)
 {
     static tropic_audio audio;
     unsigned x = 1;
     if (!find_made(context, id, out)) return 0;
-    for (int i = 0; i < 44100; ++i) { x = x * 1664525u + 1013904223u; made_noise[i] = i < made_noise_to ? (float) ((x >> 8) / 16777216.0 - 0.5) : 0; }
+    for (int i = 0; i < 44100; ++i) { x = x * 1664525u + 1013904223u; made_noise[i] = i >= made_noise_from && i < made_noise_to ? (float) ((x >> 8) / 16777216.0 - 0.5) : 0; }
     memset(&audio, 0, sizeof audio);
     audio.channels = made_noises; audio.channel_count = 1; audio.frames = 44100; audio.rate = 44100;
     out->audio = &audio;
@@ -317,6 +317,29 @@ static double pitch_level(const float *x, long n, double hz)
         re += w * x[i] * cos(a); im += w * x[i] * sin(a);
     }
     return 4 * sqrt(re * re + im * im) / n;
+}
+
+/* grains of the made-up noise that sounds from one share of its second to another, at its own speed on key 69: the left ear,
+   to be freed */
+static float *grains_of(const char *laws, double from, double to, const char *coarse, const char *settings, const char *version,
+                        double seconds, long *n)
+{
+    const tropic_assets noise = {find_noise, NULL, NULL};
+    char why[256] = "", type[900], file[64];
+    float *l = NULL, *r = NULL;
+    made_noise_from = (int) (44100 * from); made_noise_to = (int) (44100 * to);
+    snprintf(type, sizeof type, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/>%s", settings);
+    snprintf(file, sizeof file, version ? "version=\"%s\"" : "<PARAM id=\"Source 4 Coarse\" value=\"%s\"/>", version ? version : coarse);
+    tropic *t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", type,
+                                   version ? "version=\"2.0.11\"" : "<PARAM id=\"Source 4 Coarse\" value=\"0.0\"/>", file, 48000, &noise, why);
+    made_noise_from = 0; made_noise_to = 44100;
+    CHECK(t != NULL, "the made-up grains open (%s)", t ? "" : why);
+    if (!t) { *n = 0; return NULL; }
+    tropic_note_on(t, 0, 2, 69, 127);
+    *n = play(t, 48000, seconds, 256, &l, &r);
+    tropic_close(t);
+    free(r);
+    return l;
 }
 
 int main(int argc, char **argv)
@@ -659,6 +682,86 @@ int main(int argc, char **argv)
             }
             CHECK(alike[0] > 0.9999 && fabs(alike[1]) < 0.1 && apart[1] < 1, "a pair of grains is alike in both ears at Stereo Width 0 and apart at 1 (%.4f, %.4f)", alike[0], alike[1]);
             CHECK(level[1] > 1e-3 && fabs(20 * log10(level[0] / level[1]) + 3) < 0.4, "a pair of grains mixed is 3 dB down (%.2f dB)", 20 * log10(level[0] / level[1]));
+        }
+        /* where a grain lies (fixes.py, "grains: placed at natural speed"). One grain a second, 0.418 s long: at Position 1 it
+           starts at 0.582 of the sample an octave up too, and a backward one at Position 0 starts at 0.418 an octave down */
+        {
+#define GRAIN(at, size, rate, way, scan) "<PARAM id=\"Source 4 Granular Position\" value=\"" at "\"/>" \
+    "<PARAM id=\"Source 4 Granular Start Position Random Depth\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Tilt\" value=\"0.0\"/>" \
+    "<PARAM id=\"Source 4 Granular Grain Shape\" value=\"0.5\"/><PARAM id=\"Source 4 Granular Pitch Random Depth\" value=\"0.0\"/>" \
+    "<PARAM id=\"Source 4 Granular Grain Size\" value=\"" size "\"/><PARAM id=\"Source 4 Granular Rate\" value=\"" rate "\"/>" \
+    "<PARAM id=\"Source 4 Granular Grain Direction\" value=\"" way "\"/><PARAM id=\"Source 4 Granular Scan Rate\" value=\"" scan "\"/>"
+            long n1 = 0, n2 = 0;
+            float *x = grains_of(laws, 0, .5, "0.25", GRAIN("1.0", "0.02", "0.0", "1.0", "0.5"), NULL, .5, &n1);
+            float *y = grains_of(laws, .5, 1, "0.25", GRAIN("1.0", "0.02", "0.0", "1.0", "0.5"), NULL, .5, &n2);
+            if (x && y) CHECK(rms(x, n1) < 1e-6 && rms(y, n2) > .001, "a grain an octave up starts where one at its own speed does (%.6f, %.4f)", rms(x, n1), rms(y, n2));
+            free(x); free(y);
+            x = grains_of(laws, .25, 1, "-0.25", GRAIN("0.0", "0.02", "0.0", "0.0", "0.5"), NULL, .5, &n1);
+            if (x) CHECK(rms(x + 2400, 9600) > .001, "a backward grain an octave down starts a whole grain on (%.4f)", rms(x + 2400, 9600));
+            free(x);
+            /* no longer than the sample: at a size of 16 s the ramp still falls to nothing within the sample's one second */
+            x = grains_of(laws, 0, 1, "0.0", GRAIN("0.0", "1.0", "0.0", "1.0", "0.5"), NULL, 1, &n1);
+            if (x) CHECK(rms(x + 4800, 2400) > .001 && rms(x + 43200, 2400) < .2 * rms(x + 4800, 2400), "a grain is no longer than its sample (%.4f, then %.4f)", rms(x + 4800, 2400), rms(x + 43200, 2400));
+            free(x);
+            /* a grain that comes to the sample's end stops there, its window as long as ever (fixes.py, "grains: Scan and the
+               sample's end"): two octaves up it gets there a quarter of the way down the ramp */
+            x = grains_of(laws, 0, 1, "0.5", GRAIN("1.0", "0.02", "0.0", "1.0", "0.5"), NULL, .4, &n1);
+            if (x) CHECK(rms(x + 4080, 720) > .6 * rms(x + 480, 720) && rms(x + 5520, 4800) < 1e-6, "a grain stops at the sample's end at the strength it had (%.4f, %.4f, then %.6f)", rms(x + 480, 720), rms(x + 4080, 720), rms(x + 5520, 4800));
+            free(x);
+            /* Scan goes round in the room a grain has to start in: with grains half the sample long none starts in the second
+               half, so its last twentieth is heard only at the foot of the ramp */
+            x = grains_of(laws, .95, 1, "0.0", GRAIN("0.0", "0.305", "0.09", "1.0", "1.0"), NULL, 2, &n1);
+            y = grains_of(laws, 0, 1, "0.0", GRAIN("0.0", "0.305", "0.09", "1.0", "1.0"), NULL, 2, &n2);
+            if (x && y) {
+                double most = 0;
+                for (long i = 0; i + 480 <= n1; i += 480) if (rms(x + i, 480) > most) most = rms(x + i, 480);
+                CHECK(most < .15 * rms(y, n2), "Scan goes round in the room a grain has (%.4f of %.4f)", most, rms(y, n2));
+            }
+            free(x); free(y);
+            /* before 2.0.10 the position counts double, up to the end (fixes.py, "the older presets' grain position") */
+            const char *const older[4] = {"2.0.6", "2.0.7", "2.0.8", "2.0.9"};
+            y = grains_of(laws, 0, 1, "0.0", GRAIN("0.6", "0.02", "0.0", "1.0", "0.5"), NULL, .5, &n2);
+            for (int v = 0; v < 4; ++v) {
+                x = grains_of(laws, 0, 1, "0.0", GRAIN("0.3", "0.02", "0.0", "1.0", "0.5"), older[v], .5, &n1);
+                if (x && y) CHECK(rms(y, n2) > .001 && n1 == n2 && memcmp(x, y, sizeof *x * (size_t) n1) == 0, "a preset of %s has its grains at twice the position", older[v]);
+                free(x);
+            }
+            free(y);
+            x = grains_of(laws, 0, 1, "0.0", GRAIN("0.7", "0.02", "0.0", "1.0", "0.5"), "2.0.9", .5, &n1);
+            y = grains_of(laws, 0, 1, "0.0", GRAIN("1.0", "0.02", "0.0", "1.0", "0.5"), "2.0.10", .5, &n2);
+            if (x && y) CHECK(rms(y, n2) > .001 && n1 == n2 && memcmp(x, y, sizeof *x * (size_t) n1) == 0, "an older preset's position ends at the sample's end, and one of 2.0.10 counts it once");
+            free(x); free(y);
+            /* and what is wired to it twice as far: the strike at full by 0.3 is by 0.6, all of it by 0.8 */
+            for (int w = 0; w < 2; ++w) {
+                const char *const weight[2][2] = {{"0.3", "0.6"}, {"0.8", "1.6"}};
+                float *z[2] = {NULL, NULL};
+                long nz[2] = {0, 0};
+                for (int now = 0; now < 2; ++now) {
+                    char wired[700];
+                    snprintf(wired, sizeof wired, "version=\"%s\" uuid=\"f1251e812ab75488ad52dc98da199ba3\" tags=\"Uncategorized,5D\"\n"
+                             "                description=\"\">\n  <MODMATRIX>\n    <CONNECTION source=\"Strike 1:0\" dest=\"Source 4:16\" weight=\"%s\">\n"
+                             "      <CURVE_STATE>\n        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\n"
+                             "      </CURVE_STATE>\n    </CONNECTION>\n", now ? "2.0.11" : "2.0.9", weight[w][now]);
+                    t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                                           "<PARAM id=\"Source 4 Type\" value=\"3.0\"/>" GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"),
+                                           "version=\"2.0.11\" uuid=\"f1251e812ab75488ad52dc98da199ba3\" tags=\"Uncategorized,5D\"\n"
+                                           "                description=\"\">\n  <MODMATRIX>\n", wired, 48000, &(tropic_assets) {find_noise, NULL, NULL}, why);
+                    CHECK(t != NULL, "the made-up grains with a wired position open (%s)", t ? "" : why);
+                    if (!t) break;
+                    float *right = NULL;
+                    tropic_note_on(t, 0, 2, 69, 127);
+                    nz[now] = play(t, 48000, .5, 256, &z[now], &right);
+                    tropic_close(t);
+                    free(right);
+                }
+                x = grains_of(laws, 0, 1, "0.0", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), NULL, .5, &n1);
+                if (x && z[0] && z[1]) {
+                    CHECK(memcmp(x, z[0], sizeof *x * (size_t) n1) != 0, "the wire moves an older preset's grains");
+                    CHECK(nz[0] == nz[1] && memcmp(z[0], z[1], sizeof *x * (size_t) nz[0]) == 0, "an older preset's wire of %s to the position goes twice as far", weight[w][0]);
+                }
+                free(x); free(z[0]); free(z[1]);
+            }
+#undef GRAIN
         }
         /* grains in step with the tempo: at 120 beats a minute a rate of 0 starts one every four beats, 2 s apart, and a
            rate of 1 one every thirty-second of a beat, 750 frames apart; neither stands still */

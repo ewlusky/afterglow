@@ -3333,7 +3333,6 @@ private:
         const auto pitchRight = std::exp2 (octaves + (pitchRandomRight - pitchRandom) * depth) * retune;
         const bool reverseRight = drawsDirection ? reverseDrawRight < 2.0F * reverseChance - 1.0F : reverse;
         const auto last = static_cast<double> (region.end - region.start - 1);
-        const auto step = voice.sampleStep * pitch;
         const auto routedGrainRate = config.grainBpmSync
             ? granularRateHz (voice.granularRate, currentTempoBpm, true)
             : 1.0 + 99.0 * static_cast<double> (voice.granularRate);
@@ -3343,10 +3342,12 @@ private:
                 : (0.1 + 15.9 * static_cast<double> (voice.granularSize))
                     / routedGrainRate)
                 * sampleRate) + 1.0);   // tropic: Studio's grain is two samples longer (fixes.py, "grains: Studio's length")
-        const auto voiceSpan = voice.inPreset ? routedGrainSpan : grainSpan;
-        const auto travel = std::min (last, step * voiceSpan);
-        const auto stepRight = voice.sampleStep * pitchRight;
-        const auto travelRight = std::min (last, stepRight * voiceSpan);
+        // tropic: no longer than the sample is at its own speed (fixes.py, "grains: placed at natural speed")
+        const auto voiceSpan = std::min (voice.inPreset ? routedGrainSpan : grainSpan,
+                                         std::max (2.0, std::floor ((last + 1.0) * sampleRate / region.sampleRate)));
+        // tropic: a grain is placed as if it played at the sample's own speed, whatever its pitch (fixes.py, "grains: placed at
+        // natural speed")
+        const auto travel = std::min (last, voiceSpan * region.sampleRate / sampleRate);
         auto start = voice.inPreset ? voice.granularPosition : config.grainPosition;
         auto startRight = start;
         const auto startRandom = voice.inPreset
@@ -3363,20 +3364,15 @@ private:
         }
         const auto offsetOf = [&] (float from, double along, bool backwards)
         {
-            auto offset = from * (last - along) + (backwards ? along : 0.0) + voice.grainScanOffset;
-            if (offset < 0.0)
-                offset += last + 1.0;
-            else if (offset >= last + 1.0)
-                offset -= last + 1.0;
-            return offset;
-        };
-        const auto spanOf = [&] (double offset, double stepOf, bool backwards)
-        {
-            const auto available = backwards ? offset : last - offset;
-            return available >= stepOf * voiceSpan ? voiceSpan : std::floor (available / stepOf);
+            // tropic: Scan goes round in the room a grain has to start in (fixes.py, "grains: Scan and the sample's end")
+            const auto free = last - along;
+            auto offset = from * free + voice.grainScanOffset;
+            if (offset < 0.0 || offset > free)
+                offset = free >= 1.0 ? offset - free * std::floor (offset / free) : 0.0;
+            return offset + (backwards ? along : 0.0);
         };
         auto offset = offsetOf (start, travel, reverse);
-        auto offsetRight = offsetOf (startRight, travelRight, reverseRight);
+        auto offsetRight = offsetOf (startRight, travel, reverseRight);
         // tropic: each grain after a note's first starts a few samples further on, by one whole number in both ears, up to a
         // thousandth of the room it has to start in (fixes.py, "grains: later ones start a little later")
         if (! voice.firstGrain)
@@ -3387,9 +3383,9 @@ private:
             offsetRight = std::min (last, offsetRight + jump);
         }
         const auto position = static_cast<double> (region.start) + offset;
-        const auto span = std::min (spanOf (offset, step, reverse), spanOf (offsetRight, stepRight, reverseRight));
-        if (span < 2.0)
-            return;
+        // tropic: a grain that comes to the sample's end stops there; its window keeps its length (fixes.py, "grains: Scan and
+        // the sample's end")
+        const auto span = voiceSpan;
         // tropic: a grain launched on the clock sounds from that very sample, a note's first (launched after it) from the
         // next; the window's first sample is silent either way (fixes.py, "grains: Studio's window")
         const auto age = sampleRate >= 40000.0 && ! voice.firstGrain ? 0.0 : 1.0;
@@ -3408,11 +3404,11 @@ private:
         {
             // ending at its peak, it fades out over one more millisecond, which must fit in the sample too: where less is
             // left, the grain ends that much sooner, faded all the same
-            const auto roomOf = [&] (double from, double stepOf, bool backwards)
+            const auto roomOf = [&] (double from, bool backwards)
             {
-                return std::floor ((backwards ? from : last - from) / stepOf);
+                return std::floor ((backwards ? from : last - from) * sampleRate / region.sampleRate);
             };
-            const auto room = std::min (roomOf (offset, step, reverse), roomOf (offsetRight, stepRight, reverseRight));
+            const auto room = std::min (roomOf (offset, reverse), roomOf (offsetRight, reverseRight));
             const auto tail = std::ceil (fade);
             if (room < span + tail)
                 grain->length = grain->rise = std::max (1.0, room - tail);
@@ -3488,8 +3484,12 @@ private:
             const auto& region = *grain.sample;
             const auto step = config.updateGrainPitch ? voice.sampleStep : grain.launchStep;
             const auto position = grain.start + grain.age * (step * grain.pitch);
-            if (! (position >= static_cast<double> (region.start)
-                   && position < static_cast<double> (region.end)))
+            const auto positionRight = grain.startRight + grain.age * (step * grain.pitchRight);
+            const auto inside = [&region] (double at)
+            {
+                return at >= static_cast<double> (region.start) && at < static_cast<double> (region.end);
+            };
+            if (! inside (position) && ! inside (positionRight))
             {
                 grain.age = grain.span;
                 continue;
@@ -3499,17 +3499,12 @@ private:
             const auto grainWidth = voice.inPreset
                 ? voice.granularStereoWidth : config.grainWidth;
             const auto window = grainWindow (grain, 0.001 * sampleRate) * gain;
-            const auto frame = readFrames (region, position, false);
+            const auto frame = inside (position) ? readFrames (region, position, false) : StereoFrame {};
             // tropic: the first of the pair plays the sample's left side and the second its right (fixes.py, "grains: a pair
             // at a time")
             auto other = frame.right;
             if (! (grain.startRight == grain.start && grain.pitchRight == grain.pitch))
-            {
-                const auto positionRight = grain.startRight + grain.age * (step * grain.pitchRight);
-                other = positionRight >= static_cast<double> (region.start)
-                        && positionRight < static_cast<double> (region.end)
-                    ? readFrames (region, positionRight, false).right : 0.0F;
-            }
+                other = inside (positionRight) ? readFrames (region, positionRight, false).right : 0.0F;
             const auto mid = (frame.left + other) * 0.5F;
             const auto side = (frame.left - other) * (0.5F * grainWidth * granularSideGain);
             output.left += granularLevelGain * (mid + side) * window;
@@ -3539,10 +3534,6 @@ private:
                     + config.ampEnvelopeScan.offset (ampLevel),
                 0.0F, 1.0F);
             voice.grainScanOffset += 4.0 * (scan - 0.5);
-            const auto length = static_cast<double> (
-                voice.sample->end - voice.sample->start);
-            if (std::abs (voice.grainScanOffset) >= length)
-                voice.grainScanOffset = std::fmod (voice.grainScanOffset, length);
         }
         return output;
     }

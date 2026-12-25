@@ -776,6 +776,29 @@ UpgradeResult upgradeTo2011(const PresetDocument& document)
         tailInsertions += indent + "<PARAM id=\"" + id + "\" value=\""
             + token + "\"/>" + lineEnd;
     }
+    // tropic: before 2.0.10 a grain's position counted double; Studio makes it, up to the end, and the wires to it into
+    // today's as it opens the preset (fixes.py, "the older presets' grain position")
+    if (version != "2.0.10")
+    {
+        const auto twice = [&](const ByteSpan& span, const std::string& stored, double most, std::string name)
+        {
+            const auto number = parseStoredNumber(stored);
+            if (!number || *number == 0.0)
+                return;
+            char converted[64];
+            const auto result = std::to_chars(converted, converted + sizeof(converted),
+                std::clamp(2.0 * *number, -most, most), std::chars_format::fixed, 12);
+            edits.push_back({span.start, span.end, std::string(converted, result.ptr), std::move(name), stored});
+        };
+        for (const ParameterRecord& param : document.parameters())
+            if (const auto rest = numberedRest(param.id, "Source ", 1, 6);
+                rest && rest->second == " Granular Position")
+                twice(param.value.valueSpan, param.value.value, 1.0, "EQUATOR_PRESET.converted." + param.id);
+        for (const auto& route : document.connections())
+            if (const std::string_view to = route.destination;
+                to.size() == 11U && to.substr(0, 7) == "Source " && to.substr(8) == ":16")
+                twice(route.weight.valueSpan, route.weight.value, 2.0, "MODMATRIX.converted." + route.destination);
+    }
     for (std::size_t slot = 1; slot <= 12; ++slot)
     {
         const auto type = parameterNumber(document, "Effect " + std::to_string(slot) + " Type");
