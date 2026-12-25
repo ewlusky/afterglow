@@ -134,6 +134,25 @@ static int find_two(void *context, const char *id, tropic_set *out)
     return 1;
 }
 
+/* a collection: two samples, each on a key of its own, that sound a 660 Hz sine (key 60) and a 440 Hz one (key 90) */
+static float made_fifth[44100];
+static const float *made_fifths[1] = {made_fifth};
+static int find_collection(void *context, const char *id, tropic_set *out)
+{
+    static tropic_audio audio[2];
+    static tropic_region region[2];
+    if (!find_made(context, id, out)) return 0;
+    for (int i = 0; i < 44100; ++i) made_fifth[i] = (float) (0.5 * sin(2 * 3.141592653589793 * 660.0 * i / 44100.0));
+    memset(audio, 0, sizeof audio); memset(region, 0, sizeof region);
+    for (int k = 0; k < 2; ++k) {
+        audio[k].channels = k ? made_channels : made_fifths; audio[k].channel_count = 1; audio[k].frames = 44100; audio[k].rate = 44100;
+        region[k].audio = k; region[k].root = region[k].low_key = region[k].high_key = k ? 90 : 60;
+        region[k].high_velocity = 127; region[k].end = 44100;
+    }
+    out->audio = audio; out->audio_count = 2; out->regions = region; out->region_count = 2;
+    return 1;
+}
+
 /* a made-up wavetable of two waves, a sine at half level and then a square, under an id of its own */
 static short made_table[2 * 2048];
 static int find_table(void *context, const char *id, tropic_table *out)
@@ -163,6 +182,29 @@ static tropic *open_changed(const char *laws, const char *name, const char *from
     memcpy(changed, text, head); memcpy(changed + head, to, strlen(to)); memcpy(changed + head + strlen(to), at + strlen(from), tail);
     tropic *t = tropic_open(changed, head + strlen(to) + tail, rate, assets, why, 256);
     free(text); free(changed);
+    return t;
+}
+
+/* the same with a second change, made before the first */
+static tropic *open_changed_twice(const char *laws, const char *name, const char *from, const char *to, const char *from2,
+                                  const char *to2, double rate, const tropic_assets *assets, char *why)
+{
+    size_t n = 0;
+    char *text = slurp(laws, name, &n);
+    if (!text) { snprintf(why, 256, "no file %s", name); return NULL; }
+    char *whole = malloc(n + strlen(to) + strlen(to2) + 1);
+    memcpy(whole, text, n);
+    whole[n] = 0;
+    free(text);
+    const char *froms[2] = {from2, from}, *tos[2] = {to2, to};
+    for (int i = 0; i < 2; ++i) {
+        char *at = strstr(whole, froms[i]);
+        if (!at) { snprintf(why, 256, "no '%s' in %s", froms[i], name); free(whole); return NULL; }
+        memmove(at + strlen(tos[i]), at + strlen(froms[i]), strlen(at + strlen(froms[i])) + 1);
+        memcpy(at, tos[i], strlen(tos[i]));
+    }
+    tropic *t = tropic_open(whole, strlen(whole), rate, assets, why, 256);
+    free(whole);
     return t;
 }
 
@@ -213,6 +255,48 @@ static int play_equator1(int wave1, double pan1, int heard, double depth, int cr
     tropic_render(t, l, r, 24000);
     tropic_close(t);
     return 1;
+}
+
+/* the made-up preset whose press moves the chorus, as a grain delay instead: `time` its knob, `weight` what a full press
+   adds to it; no dry sound, long grains, free of the tempo */
+static tropic *open_grain_delay(const char *laws, const char *time, const char *weight, char why[256])
+{
+    size_t size = 0;
+    char *text = slurp(laws, "fx moved/press on the chorus mix.equatorpreset", &size);
+    if (!text) return NULL;
+    char *whole = malloc(size + 4096), more[1024];
+    memcpy(whole, text, size);
+    whole[size] = 0;
+    free(text);
+    snprintf(more, sizeof more, "<PARAM id=\"Effect 1 Type\" value=\"7.0\"/><PARAM id=\"Effect 1 Grain Delay Time\" value=\"%s\"/>"
+             "<PARAM id=\"Effect 1 Grain Delay Rate\" value=\"0.6\"/><PARAM id=\"Effect 1 Grain Delay Density\" value=\"0.8\"/>"
+             "<PARAM id=\"Effect 1 Grain Delay Pitch\" value=\"0.5\"/><PARAM id=\"Effect 1 Grain Delay Dry\" value=\"0.0\"/>"
+             "<PARAM id=\"Effect 1 Grain Delay Wet\" value=\"1.0\"/><PARAM id=\"Effect 1 Grain Delay Feedback\" value=\"0.0\"/>"
+             "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"0.0\"/>", time);
+    const char *from[2] = {"<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>", "dest=\"Effect 1:16\" weight=\"1.0\""};
+    char route[64];
+    snprintf(route, sizeof route, "dest=\"Effect 1:33\" weight=\"%s\"", weight);
+    const char *to[2] = {more, route};
+    for (int i = 0; i < 2; ++i) {
+        char *at = strstr(whole, from[i]);
+        if (!at) { free(whole); snprintf(why, 256, "no %s", from[i]); return NULL; }
+        memmove(at + strlen(to[i]), at + strlen(from[i]), strlen(at + strlen(from[i])) + 1);
+        memcpy(at, to[i], strlen(to[i]));
+    }
+    tropic *t = tropic_open(whole, strlen(whole), 48000, NULL, why, 256);
+    free(whole);
+    return t;
+}
+
+/* how loud one pitch is in a stretch of sound */
+static double pitch_level(const float *x, long n, double hz)
+{
+    double re = 0, im = 0;
+    for (long i = 0; i < n; ++i) {
+        const double w = 0.5 - 0.5 * cos(2 * 3.141592653589793 * i / n), a = 2 * 3.141592653589793 * hz * i / 48000;
+        re += w * x[i] * cos(a); im += w * x[i] * sin(a);
+    }
+    return 4 * sqrt(re * re + im * im) / n;
 }
 
 int main(int argc, char **argv)
@@ -448,6 +532,25 @@ int main(int argc, char **argv)
             CHECK(rms(r, n) < 0.001 * rms(l, n), "a sample on the left alone stays there at Stereo Width 1 (%.4f on the right)", rms(r, n));
             free(l); free(r);
         }
+        /* a collection (fixes.py, "grains: a collection by number"): picked by number, the sample on key 90 plays as recorded
+           under key 60 and an octave up under key 72; with the switch off the key picks, though something is wired to the number */
+        for (int way = 0; way < 3; ++way) {
+            const tropic_assets collection = {find_collection, NULL, NULL};
+            char to[640];
+            snprintf(to, sizeof to, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"%d.0\"/>"
+                     "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"1.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>", way < 2);
+            t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", to,
+                                   "dest=\"Source 5:1\"", "dest=\"Source 4:23\"", 48000, &collection, why);
+            CHECK(t != NULL, "the made-up collection opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, way == 1 ? 72 : 60, 127);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            const double hz = way == 0 ? 440 : way == 1 ? 880 : 660, there = pitch_level(l, n, hz), all = rms(l, n);
+            CHECK(all > 0.001 && there > 0.5 * all, "a collection's sample sounds at %.0f Hz (%.4f of %.4f)", hz, there, all);
+            free(l); free(r);
+        }
         /* with nothing wired to Strike a sample, grains and noise are as loud struck soft as struck hard */
         for (int type = 1; type < 4; ++type) {
         const tropic_assets made = {find_made, NULL, NULL};
@@ -488,6 +591,115 @@ int main(int argc, char **argv)
             CHECK(top ? starts >= 158 && starts <= 162 : starts == 2, "synced grains start %d times in 2.5 s at rate %d", starts, top);
             free(l); free(r);
         }
+    }
+
+    /* the band-pass and the notch take no drive: as loud with the knob at the top as at 0 */
+    for (int type = 2; type < 4; ++type) {
+        double loud[2] = {0, 0};
+        for (int top = 0; top < 2; ++top) {
+            size_t size = 0;
+            char *text = slurp(laws, "filter/type 7 res 0.7.equatorpreset", &size);
+            CHECK(text != NULL, "the made-up filter preset is there");
+            if (!text) break;
+            char *whole = malloc(size + 1);
+            memcpy(whole, text, size);
+            whole[size] = 0;
+            free(text);
+            char *kind = strstr(whole, "id=\"Filter 1 Type\" value=\"7"), *drive = strstr(whole, "id=\"Filter 1 Drive\" value=\"0");
+            CHECK(kind && drive, "it names its filter's type and drive");
+            if (kind) kind[strlen("id=\"Filter 1 Type\" value=\"")] = (char) ('0' + type);
+            if (drive && top) drive[strlen("id=\"Filter 1 Drive\" value=\"")] = '1';
+            t = tropic_open(whole, size, 48000, NULL, why, sizeof why);
+            free(whole);
+            CHECK(t != NULL, "a filter of type %d opens (%s)", type, t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 48, 100);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            loud[top] = rms(l, n);
+            free(l); free(r);
+        }
+        CHECK(loud[0] > 0.001 && fabs(loud[1] - loud[0]) < 1e-6, "filter type %d takes no drive (%.4f and %.4f)", type, loud[0], loud[1]);
+    }
+
+    /* the amp envelope shapes the outputs only where it is wired to them: with its three wires on Macro 1 instead and the
+       way to the effects open, a note is as loud with the envelope's Level at 0.1 as at 1 */
+    {
+        const tropic_assets one = {find_made, NULL, NULL};
+        double loud[2] = {0, 0};
+        for (int full = 0; full < 2; ++full) {
+            size_t size = 0;
+            char *text = slurp(laws, "sampler/key 66.equatorpreset", &size);
+            CHECK(text != NULL, "the made-up sampler preset is there");
+            if (!text) break;
+            char *whole = malloc(size + 1);
+            memcpy(whole, text, size);
+            whole[size] = 0;
+            free(text);
+            const char *wire = "\"Amp Envelope:0\" dest=\"Output Mixer", *other = "\"Macro:0\"        dest=\"Output Mixer";
+            int moved = 0;
+            for (char *at = whole; (at = strstr(at, wire)) != NULL; ++moved) memcpy(at, other, strlen(other));
+            char *way = strstr(whole, "id=\"Output to FX 1 Mixer Gain\" value=\"0.0"), *top = strstr(whole, "id=\"Amp Envelope Level\" value=\"1.0");
+            CHECK(moved == 3 && way && top && strlen(wire) == strlen(other), "its three wires, its way to the effects and its level are there");
+            if (way) way[strlen("id=\"Output to FX 1 Mixer Gain\" value=\"")] = '1';
+            if (top && !full) memcpy(top + strlen("id=\"Amp Envelope Level\" value=\""), "0.1", 3);
+            t = tropic_open(whole, size, 48000, &one, why, sizeof why);
+            free(whole);
+            CHECK(t != NULL, "a preset with the amp envelope unwired opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 69, 100);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            loud[full] = rms(l, n);
+            free(l); free(r);
+        }
+        CHECK(loud[1] > 0.001 && fabs(loud[0] - loud[1]) < 1e-6, "an unwired amp envelope turns nothing down (%.4f and %.4f)", loud[0], loud[1]);
+    }
+
+    /* the grain delay's time: a press that turns it down by 0.05 s gets there along a line of 0.1 s, so the grains, which
+       read backwards, read at half their speed meanwhile and sound an octave down; and one turned all the way up by a
+       press sounds as one whose knob stands there, for the delay has room for its routes */
+    {
+        float *l = NULL, *r = NULL;
+        t = open_grain_delay(laws, "0.5", "-0.02631579", why);
+        CHECK(t != NULL, "the made-up grain delay opens (%s)", t ? "" : why);
+        if (t) {
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 0, 2, 60, 100);
+            tropic_press(t, 0, 2, 0);
+            tropic_press(t, 144000, 2, 127);
+            n = play(t, 48000, 4.0, 256, &l, &r);
+            tropic_close(t);
+            const double before = pitch_level(l + 139200, 4800, 130.8128), during = pitch_level(l + 144000, 4800, 130.8128),
+                         after = pitch_level(l + 156000, 4800, 130.8128), note = pitch_level(l + 139200, 4800, 261.6256);
+            CHECK(note > 0.001 && during > 0.2 * note && during > 5 * before && during > 5 * after,
+                  "a grain delay's time slides for 0.1 s (an octave down: %.4f before, %.4f during, %.4f after; the note %.4f)",
+                  before, during, after, note);
+            free(l); free(r);
+        }
+        float *far[2][2] = {{NULL, NULL}, {NULL, NULL}};
+        for (int s = 0; s < 2; ++s) {
+            t = s ? open_grain_delay(laws, "1.0", "0.0", why) : open_grain_delay(laws, "0.0", "1.0", why);
+            CHECK(t != NULL, "the made-up grain delay opens with its time %s (%s)", s ? "up" : "turned up", t ? "" : why);
+            if (!t) break;
+            tropic_bend(t, 0, 2, 8192);
+            tropic_note_on(t, 0, 2, 60, 100);
+            tropic_press(t, 0, 2, 127);
+            n = play(t, 48000, 6.0, 256, &far[s][0], &far[s][1]);
+            tropic_close(t);
+        }
+        if (far[0][0] && far[1][0]) {
+            double rest = 0, whole = 0;
+            for (long i = 24000; i < n; ++i) {
+                const double d = far[0][0][i] - far[1][0][i];
+                rest += d * d; whole += (double) far[1][0][i] * far[1][0][i];
+            }
+            const double db = whole > 0 ? 10 * log10((rest + 1e-30) / whole) : 0;
+            CHECK(whole > 0 && db < -60, "a time turned up by a press has the room of one set there (rest at %.1f dB)", db);
+        }
+        for (int s = 0; s < 2; ++s) { free(far[s][0]); free(far[s][1]); }
     }
 
     /* the chorus mixes by its table alone: with the mix at 0.5 the sound out is 0.621729 of the dry sound and 0.610870

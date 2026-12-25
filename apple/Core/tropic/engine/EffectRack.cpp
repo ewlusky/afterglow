@@ -1468,7 +1468,7 @@ GrainTiming grainTiming (const GrainDelayConfig& settings, bool sync, double bpm
     return {seconds, hz, intervals / std::max (1.0F, hz)};
 }
 
-std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noexcept
+std::size_t delayFramesAt (const EffectSlotConfig& config, double rate) noexcept
 {
     if (config.type == EffectType::Flanger)
         return flangerRingFrames (rate);
@@ -1494,6 +1494,20 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noe
         frames = std::max (frames, rate * seconds);
     }
     return static_cast<std::size_t> (std::ceil (frames)) + 3;
+}
+
+// tropic: room for the time as set, and for as far as its routes turn it, up to a quarter of the longest delay there is
+// (fixes.py, "a delay has room for its routes")
+std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noexcept
+{
+    const auto set = delayFramesAt (config, rate);
+    if (config.delayReach <= 0.0 || config.type == EffectType::Flanger)
+        return set;
+    auto far = config;
+    far.grainDelay.time = std::max (unit (config.grainDelay.time, 0.1157894730567932), config.delayReach);
+    for (auto& length : far.delay.length)
+        length = std::max (unit (length, 0.25), config.delayReach);
+    return std::max (set, std::min (delayFramesAt (far, rate), maximumSimpleDelayRingFrames / 4));
 }
 } // namespace
 
@@ -1626,12 +1640,21 @@ struct GrainDelayState
             return;
         tempo = bpm;
         const auto [seconds, hz, length] = grainTiming (settings, sync, bpm);
-        delay = seconds * sampleRate;
+        // tropic: a new time is reached along a straight line of 0.1 s (fixes.py, "the grain delay's time slides")
+        const auto next = seconds * sampleRate;
+        if (target < 0.0F)
+            delay = next;
+        else if (next != target)
+        {
+            slideLeft = std::max (1, static_cast<int> (0.1F * sampleRate));
+            slideStep = (next - delay) / static_cast<float> (slideLeft);
+        }
+        target = next;
         period = hz > 0.0F ? std::max (1.0, std::floor (static_cast<double> (sampleRate / hz)) - 1.0)
                            : 0.0;
         countdown = std::min (countdown, period);
         gain = hz > 0.0F ? std::min (1.0F, (2.0F / hz) * (1.0F / length)) : 0.0F;
-        const auto frames = std::floor (delay);
+        const auto frames = std::floor (target);   // tropic: a new grain starts by the new time
         const auto duration = std::min (frames / sampleRate, length);
         const auto attack = std::max (0.001F, duration * tilt);
         peak = 1 + static_cast<int> (attack * sampleRate);
@@ -1707,6 +1730,8 @@ struct GrainDelayState
             else
                 ++i;
         }
+        if (slideLeft > 0)   // tropic: as above
+            delay = --slideLeft > 0 ? delay + slideStep : target;
         if (++blockOffset == grainBlockFrames)
         {
             blockOffset = 0;
@@ -1764,6 +1789,8 @@ struct GrainDelayState
     {
         line.reset();
         generator.seed (1);
+        slideLeft = 0;   // tropic: as above
+        delay = target;
         active = 0;
         countdown = 0.0;
         blockOffset = 0;
@@ -1776,7 +1803,9 @@ struct GrainDelayState
     float sampleRate, dcPole;
     double tempo = 0.0, period = 0.0, countdown = 0.0;
     float dry, wet, feedback, width, tilt, detune, pitch;
-    float delay, gain, start, range, spread;
+    float delay = 0.0F, gain, start, range, spread;
+    float target = -1.0F, slideStep = 0.0F;   // tropic: as above
+    int slideLeft = 0;
     int peak, end, blockOffset = 0;
     std::array<float, 2> previousInput {}, previousOutput {};
     std::linear_congruential_engine<std::uint64_t, 0x5deece66dULL, 11, 1ULL << 48> generator {1};

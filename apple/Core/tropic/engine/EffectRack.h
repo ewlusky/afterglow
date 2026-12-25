@@ -287,6 +287,7 @@ struct EffectSlotConfig
     ModelDistortionConfig modelDistortion;
     FlangerConfig flanger;
     PhaserConfig phaser;
+    double delayReach = 0.0;   // tropic: the furthest the routes can turn a delay's time (fixes.py, "a delay has room for its routes")
 };
 
 /**
