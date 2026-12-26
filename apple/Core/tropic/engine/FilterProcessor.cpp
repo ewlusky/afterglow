@@ -53,6 +53,15 @@ double ladderClipGain (double drive) noexcept
     return 0.6103 * std::pow (drive, -2.642) + 0.3903;
 }
 
+// tropic: 1 - exp (-x) at 64 places from 0 to pi (fixes.py, "the ladder's own table")
+const std::array<double, 64> ladderPoles = []
+{
+    std::array<double, 64> poles {};
+    for (std::size_t i = 0; i < poles.size(); ++i)
+        poles[i] = 1.0 - std::exp (-detail::pi * static_cast<double> (i) / 63.0);
+    return poles;
+}();
+
 struct Ladder
 {
     // tropic: Studio's ladder, fitted harmonic by harmonic to its takes of made-up presets (types 0, 1, 4, 5 at four
@@ -65,9 +74,11 @@ struct Ladder
 
     void tune (double w) noexcept
     {
-        // tropic: a hair under the polynomial up high, as Studio's takes at cutoff 0.8, 0.9 and 1 read
-        // (fixes.py, "Studio's ladder at the top")
-        pole = std::clamp (w * (0.9892 + w * (-0.4342 + w * (0.1381 - 0.0202 * w))) - 0.0085 * w * w, 0.0, 1.0);
+        // tropic: read on a straight line from the table above, at the angle bent by the bilinear tangent and held at pi: 26
+        // ringing filters agree to 0.12 cents, and the hold with noise at cutoff 1 (fixes.py, "the ladder's own table")
+        const double at = std::min (2.0 * std::tan (0.5 * w) / detail::pi, 1.0) * 63.0;
+        const auto place = std::min (static_cast<std::size_t> (at), std::size_t {62});
+        pole = ladderPoles[place] + (at - static_cast<double> (place)) * (ladderPoles[place + 1] - ladderPoles[place]);
     }
 
     double process (FilterType type, double input, History& history) const noexcept
@@ -635,9 +646,8 @@ private:
             keyFactor = std::exp2 (keytracking * (note - 60) / 12.0);
         }
         const double w = angle (frequency * keyFactor, sampleRate);
-        // tropic: Studio's ladder stops at 13.1 kHz, key tracking included (fixes.py, "Studio's ladder at the top")
         if (ladder.feedback != 0.0)
-            ladder.tune (angle (std::min (frequency * keyFactor, 13100.0), sampleRate));
+            ladder.tune (w);
         else if (cascade)   // tropic: fixes.py, "the state-variable filters are Studio's own"
         {
             sv = StateVariable::stage (w, 2.0 - 1.98 * appliedResonance);
@@ -678,9 +688,9 @@ private:
             responseGain = response != Response::Bandpass ? 1.0 : cascade ? 1.44 : 2.0;
         else
         {
-            // The feedback stays below the four-pole oscillation threshold of 4.
+            // tropic: four times, from how ringing filters fade; 3.96 let them die too soon (fixes.py, "the ladder's own table")
             const auto amount = 0.1 + 0.9 * resonance;
-            ladder.feedback = 3.96 * amount;
+            ladder.feedback = 4.0 * amount;
             // tropic: fixes.py, "the ladder's feedback saturates"
             ladder.saturation = ladderUnit * (type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount);
             responseGain = type == FilterType::HP12 || type == FilterType::HP24

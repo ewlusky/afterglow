@@ -298,7 +298,7 @@ float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexce
         };
         take (begins ? 0.0 : step);
         if (! settings.keepsTime)   // tropic: Equator 2's alone (fixes.py, "a note's envelopes fade in")
-            loopTo = fadedIn (loopTo, false);
+            loopTo = fadedIn (loopTo, false, settings);
         if (begins)
             loopFrom = loopTo;
     }
@@ -307,13 +307,17 @@ float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexce
     return static_cast<float> (current);
 }
 
-// tropic: a note's first two steps are silent, or at a quarter when the attack is shorter than a step and so at the top
-// at once; the third is at three quarters of its value (fixes.py, "a note's envelopes fade in")
-double VoiceEnvelope::fadedIn (double value, bool atOnce) noexcept
+// tropic: a note's first two steps are silent, or at the top when the attack is shorter than a step. Meanwhile the Level
+// knob comes in, a quarter of it for two steps, then three quarters, then all; what is wired to it is there at once.
+// The caller multiplies by the whole level, so this is a share of that (fixes.py, "a note's envelopes fade in")
+double VoiceEnvelope::fadedIn (double value, bool atOnce, const EnvelopeSettings& settings) noexcept
 {
     if (stepsTaken > 2)
         return value;
-    return ++stepsTaken > 2 ? 0.75 * value : atOnce ? 0.25 : 0.0;
+    const auto now = std::clamp (settings.levelKnob * knobShare (stepsTaken) + settings.levelWire, 0.0F, 1.0F);
+    if (++stepsTaken < 3)
+        value = atOnce ? 1.0 : 0.0;
+    return settings.level > 0.0F ? value * now / settings.level : 0.0;
 }
 
 float VoiceEnvelope::stepped (const EnvelopeSettings& settings, double rate, bool released) noexcept
@@ -336,8 +340,11 @@ float VoiceEnvelope::stepped (const EnvelopeSettings& settings, double rate, boo
         auto stepSettings = settings;
         stepSettings.attackSeconds = whole (settings.attackSeconds);
         stepSettings.decaySeconds = whole (settings.decaySeconds);
+        if (stepsTaken == 2)   // the Sustain knob comes in as the Level knob does
+            stepSettings.sustainLevel = std::clamp (settings.sustainKnob * knobShare (2)
+                + settings.sustainWire, 0.0F, 1.0F);
         loopFrom = begins ? 0.0 : loopTo;
-        loopTo = fadedIn (next (stepSettings, perSecond, released), settings.attackSeconds * perSecond < 1.0);
+        loopTo = fadedIn (next (stepSettings, perSecond, released), settings.attackSeconds * perSecond < 1.0, settings);
     }
     const auto value = loopFrom + (loopTo - loopFrom) * loopAlong;
     loopAlong += perSecond / rate;

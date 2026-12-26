@@ -33,13 +33,8 @@ inline float studioPulseDuty (const float width) noexcept
 inline constexpr std::size_t wavetableSize = 1024;
 inline constexpr std::size_t storedCycleSize = 2048;
 inline constexpr double defaultSampleRate = 48000.0;
-inline constexpr double routedMinimumAttackSeconds = 0.00225;
 inline constexpr double routedReleaseStepSeconds = 109.0 / 48000.0;
-inline constexpr double routedAttackThresholdSeconds = 0.0023;
-inline constexpr double routedAttackHoldSeconds = 0.0025;
 inline constexpr double legacyStepSeconds = 100.0 / 44100.0;   // tropic: fixes.py, "Equator 1's note starts"
-// tropic: fixes.py, "the volume envelope holds at the top": after the shortest attack, 2 ms at full before the decay
-inline constexpr double routedMinimumAttackTopSeconds = 0.002;
 inline constexpr double pi = 3.14159265358979323846;
 inline constexpr float inverseSqrt2 = 0.7071067811865475F;
 inline constexpr float wavetableDcStep = 0.001308068F;
@@ -71,11 +66,6 @@ struct StereoFrame
 float bounded (float value, float low, float high, float fallback = 0.0F) noexcept
 {
     return detail::isFinite (value) ? std::clamp (value, low, high) : fallback;
-}
-
-double routedAttackHold (float seconds, bool routed) noexcept
-{
-    return routed && seconds > routedAttackThresholdSeconds ? routedAttackHoldSeconds : 0.0;
 }
 
 bool usesSampleRegions (SourceType source) noexcept
@@ -550,12 +540,17 @@ public:
         double envelope = 0.0;
         bool routedEnvelope = false;
         double envelopeStepPosition = 0.0;
+        // tropic: the line an Equator 2 volume envelope is on, how far along its first rise the outputs are, and the steps
+        // taken, up to 3 (fixes.py, "the volume envelope goes in steps")
+        double envelopeFrom = 0.0, envelopeTo = 0.0, envelopeOut = 0.0;
+        float envelopeRise = 1.0F;
+        int envelopeSteps = 0;
         double attackStartEnvelope = 0.0;
         double attackSamples = 0.0;
         double attackPosition = 0.0;
         double decaySamples = 0.0;
         double decayPosition = 0.0;
-        double sustainLevel = 1.0;
+        double sustainLevel = 1.0, sustainWire = 0.0;   // tropic: and what is wired to it
         double releaseSamples = 0.0;
         double releasePosition = 0.0;
         double releaseStartEnvelope = 0.0;
@@ -930,7 +925,7 @@ public:
         if (index >= voices.size())
             return 0.0F;
         const auto& voice = voices[index];
-        return voice.active ? static_cast<float> (voice.envelope * ampEnvelopeLevel (voice)) : 0.0F;
+        return voice.active ? static_cast<float> (shownEnvelope (voice) * ampEnvelopeLevel (voice)) : 0.0F;
     }
 
     [[nodiscard]] std::optional<float> presetFilterCutoff (
@@ -1296,8 +1291,7 @@ public:
                 voice.sourceOffset += continuousSourceOffset;
             }
             const auto audible = envelope > 0.0 || legacyRings (voice)
-                || (voice.attackPosition <= 0.0 && routedAttackHold (
-                    static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
+                || (stepsEnvelope (voice) && (voice.envelopeSteps < 3 || voice.envelopeTo > 0.0));
             float phaseModulation = 0.0F;
             for (std::size_t source = 0; source < fmSources.size(); ++source)
             {
@@ -1356,12 +1350,13 @@ public:
             if (lead)
             {
             // tropic (speed): the routes from the amp envelope to the outputs, kept while the level stands
-            if (voice.outputMemoEpoch != configEpoch || std::memcmp (&voice.outputMemoLevel, &level, sizeof (float)) != 0)
+            const auto outputLevel = level * voice.envelopeRise;
+            if (voice.outputMemoEpoch != configEpoch || std::memcmp (&voice.outputMemoLevel, &outputLevel, sizeof (float)) != 0)
             {
                 for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
                     voice.outputMemo[bus] = modulation.routed[bus]
-                        ? evaluateModulationRoute (modulation.curves[bus], modulation.weights[bus], level) : 0.0F;
-                voice.outputMemoLevel = level;
+                        ? evaluateModulationRoute (modulation.curves[bus], modulation.weights[bus], outputLevel) : 0.0F;
+                voice.outputMemoLevel = outputLevel;
                 voice.outputMemoEpoch = configEpoch;
             }
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
@@ -1796,29 +1791,87 @@ private:
         }
     }
 
-    bool usesRoutedMinimumAttack (const Voice& voice) const noexcept
+    // tropic: Equator 2's volume envelope goes in steps of 100 samples of 44.1 kHz with a line between, as its others do
+    // (fixes.py, "the volume envelope goes in steps")
+    bool stepsEnvelope (const Voice& voice) const noexcept
     {
-        return voice.routedEnvelope && voice.ampAttackSeconds > 0.0
-            && voice.ampAttackSeconds < routedMinimumAttackSeconds && ! config.legacyLevel;
+        return voice.routedEnvelope && ! config.legacyLevel;
+    }
+
+    double wholeSteps (const double seconds) const noexcept
+    {
+        return std::max (1.0, std::floor (seconds / legacyStepSeconds + 1.0e-4)) * routedEnvelopeStep;
+    }
+
+    double decayDuration (const Voice& voice) const noexcept
+    {
+        if (stepsEnvelope (voice))
+            return wholeSteps (voice.ampDecaySeconds);
+        const auto samples = voice.ampDecaySeconds * sampleRate;
+        return config.envelopeSync && samples <= 0.0 ? 1.0 : samples;
+    }
+
+    bool attacksAtOnce (const Voice& voice) const noexcept
+    {
+        return stepsEnvelope (voice) && voice.ampAttackSeconds < legacyStepSeconds
+            && voice.envelopeRepeat != EnvelopeRepeat::AdAdr;
+    }
+
+    double shownEnvelope (const Voice& voice) const noexcept
+    {
+        return stepsEnvelope (voice) ? voice.envelopeOut : voice.envelope;
+    }
+
+    // tropic: where the step that begins now will end. A note's first two are silent, or at the top with an attack shorter
+    // than a step; the Level and Sustain knobs come in meanwhile (fixes.py, "a note's envelopes fade in")
+    double envelopeStepEnd (const Voice& voice) const noexcept
+    {
+        if (voice.envelopeSteps > 2)
+            return voice.envelope;
+        auto value = voice.envelopeSteps == 2 ? voice.envelope : attacksAtOnce (voice) ? 1.0 : 0.0;
+        if (voice.envelopeSteps == 2
+            && (voice.envelopeStage == EnvelopeStage::Decay || voice.envelopeStage == EnvelopeStage::Sustain))
+        {
+            const double fallen = voice.envelopeStage == EnvelopeStage::Sustain ? 1.0
+                : config.decayCurve.progress (voice.decayPosition / voice.decaySamples);
+            const auto sustain = std::max (0.0, std::min (1.0, knobShare (2) * config.sustainLevel + voice.sustainWire));
+            value = 1.0 + (sustain - 1.0) * fallen;
+        }
+        const auto level = ampEnvelopeLevel (voice);
+        return level > 0.0F ? value * ampEnvelopeLevel (voice, knobShare (voice.envelopeSteps)) / level : 0.0;
+    }
+
+    void stepEnvelope (Voice& voice) const noexcept
+    {
+        if (voice.envelopeStepPosition == 0.0)
+        {
+            voice.envelopeFrom = voice.envelopeTo;
+            voice.envelopeTo = envelopeStepEnd (voice);
+            voice.envelopeSteps = std::min (3, voice.envelopeSteps + 1);
+        }
+        const auto along = voice.envelopeStepPosition / routedEnvelopeStep;
+        voice.envelopeOut = voice.envelopeFrom + (voice.envelopeTo - voice.envelopeFrom) * along;
+        // an output that opens from nothing does so as the square
+        voice.envelopeRise = voice.routedAttack && voice.envelopeFrom == 0.0 ? static_cast<float> (along) : 1.0F;
     }
 
     double attackDuration (const Voice& voice) const noexcept
     {
-        const auto hold = routedAttackHold (
-            static_cast<float> (voice.ampAttackSeconds), voice.routedAttack);
+        if (stepsEnvelope (voice))
+            return wholeSteps (voice.ampAttackSeconds);
         if (config.envelopeSync && voice.ampAttackSeconds <= 0.0)
             return 1.0;
-        return (usesRoutedMinimumAttack (voice) ? routedMinimumAttackSeconds
-            : voice.ampAttackSeconds - hold * 0.5) * sampleRate;
+        return voice.ampAttackSeconds * sampleRate;
     }
 
     double attackLevel (const Voice& voice) const noexcept
     {
+        if (attacksAtOnce (voice))
+            return 1.0;
         const auto level = voice.attackSamples > 0.0
             ? std::max (0.0, voice.attackPosition) / voice.attackSamples : 1.0;
-        const auto input = usesRoutedMinimumAttack (voice) ? level * level : level;
         const auto progress = config.attackCurve.progress (
-            std::clamp (input, 0.0, 1.0));
+            std::clamp (level, 0.0, 1.0));
         return voice.attackStartEnvelope + (1.0 - voice.attackStartEnvelope) * progress;
     }
 
@@ -1941,15 +1994,12 @@ private:
 
         if (voice.envelopeStage == EnvelopeStage::Attack)
         {
-            const auto hold = routedAttackHold (
-                static_cast<float> (voice.ampAttackSeconds), voice.routedAttack);
             const double progress =
                 voice.attackSamples > 0.0
                     ? voice.attackPosition / voice.attackSamples
                     : 1.0;
             voice.attackSamples = attackDuration (voice);
-            if (voice.attackPosition >= 0.0 || hold == 0.0)
-                voice.attackPosition = std::clamp (progress, 0.0, 1.0) * voice.attackSamples;
+            voice.attackPosition = std::clamp (progress, 0.0, 1.0) * voice.attackSamples;
             voice.envelope = attackLevel (voice);
             return;
         }
@@ -1959,10 +2009,8 @@ private:
                 voice.decaySamples > 0.0
                     ? voice.decayPosition / voice.decaySamples
                     : 1.0;
-            voice.decaySamples = voice.ampDecaySeconds * sampleRate;
-            if (config.envelopeSync && voice.decaySamples <= 0.0)
-                voice.decaySamples = 1.0;
-            if (voice.decayPosition >= 0.0)   // tropic: fixes.py, "the volume envelope holds at the top"
+            voice.decaySamples = decayDuration (voice);
+            if (voice.decayPosition >= 0.0)   // tropic: before that Equator 1 waits at the top (fixes.py, "Equator 1's note starts")
                 voice.decayPosition = std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
             if (! config.ampSustainRouted)
                 voice.sustainLevel = config.sustainLevel;
@@ -2276,14 +2324,8 @@ private:
         selected->ampDecaySeconds = config.decaySeconds;
         selected->ampPluckWidthSeconds = config.pluckWidthSeconds;
         selected->ampPluckLevel = config.pluckLevel;
-        selected->attackPosition = -routedAttackHold (
-            static_cast<float> (selected->ampAttackSeconds), routedAttack) * sampleRate;
         selected->attackSamples = attackDuration (*selected);
-        selected->decaySamples =
-            selected->ampDecaySeconds
-            * sampleRate;
-        if (config.envelopeSync && selected->decaySamples <= 0.0)
-            selected->decaySamples = 1.0;
+        selected->decaySamples = decayDuration (*selected);
         selected->sustainLevel = config.sustainLevel;
         if (selected->envelopeRepeat == EnvelopeRepeat::AdAdr
             && selected->attackSamples <= 0.0 && selected->decaySamples <= 0.0)
@@ -2366,7 +2408,7 @@ private:
         {
             voice.pluckSamples = pluckDuration (voice);
             voice.pluckPosition = 0.0;
-            voice.pluckStartEnvelope = voice.envelope;
+            voice.pluckStartEnvelope = shownEnvelope (voice);
             voice.releaseSamples = releaseDuration (voice);
             voice.envelopeStage = EnvelopeStage::Pluck;
             return;
@@ -2380,7 +2422,7 @@ private:
     {
         voice.releaseSamples = releaseDuration (voice);
         if (voice.releaseSamples <= 0.0
-            || voice.envelope <= 0.0)
+            || (voice.envelope <= 0.0 && shownEnvelope (voice) <= 0.0))
         {
             if (config.legacyLevel && voice.legacyTail > 0.0)
             {
@@ -2828,9 +2870,7 @@ private:
             const auto progress = voice.decaySamples > 0.0
                 ? std::max (0.0, voice.decayPosition) / voice.decaySamples : 1.0;
             voice.ampDecaySeconds = decaySeconds;
-            voice.decaySamples = decaySeconds * sampleRate;
-            if (config.envelopeSync && voice.decaySamples <= 0.0)
-                voice.decaySamples = 1.0;
+            voice.decaySamples = decayDuration (voice);
             if (voice.decayPosition >= 0.0)
                 voice.decayPosition = config.legacyLevel ? std::min (voice.decayPosition, voice.decaySamples)   // tropic: as above
                     : std::clamp (progress, 0.0, 1.0) * voice.decaySamples;
@@ -2848,11 +2888,11 @@ private:
                     voice.decayPosition = 0.0;
                     voice.envelope = 1.0;
                 }
+                voice.ampDecaySeconds = decaySeconds;
                 if (voice.envelopeStage == EnvelopeStage::Attack
                     || voice.envelopeStage == EnvelopeStage::Decay)
-                    voice.decaySamples = decaySeconds * sampleRate;
+                    voice.decaySamples = decayDuration (voice);
             }
-            voice.ampDecaySeconds = decaySeconds;
         }
         voice.ampDecayInitialized = true;
 
@@ -2905,11 +2945,10 @@ private:
         if (voice.gate && voice.envelopeStage != EnvelopeStage::Release
             && voice.envelopeStage != EnvelopeStage::Pluck)
         {
+            const auto sustain = routedValue (RuntimeModulationDestination::AmpEnvelopeSustain, 0, 0, values, config.sustainLevel);
+            voice.sustainWire = sustain - config.sustainLevel;
             voice.sustainLevel = config.legacyLevel && voice.envelopeRepeat == EnvelopeRepeat::AdAdr ? 0.0   // tropic: as above
-                : std::clamp (
-                routedValue (RuntimeModulationDestination::AmpEnvelopeSustain, 0, 0,
-                             values, config.sustainLevel),
-                0.0F, 1.0F);
+                : std::clamp (sustain, 0.0F, 1.0F);
             if (voice.envelopeStage == EnvelopeStage::Decay)
                 voice.envelope = decayLevel (voice);
             else if (voice.envelopeStage == EnvelopeStage::Sustain)
@@ -3072,9 +3111,9 @@ private:
         {
             const auto routed = routedValue (RuntimeModulationDestination::AmpEnvelopeLevel,
                                              0, 0, values, config.envelopeLevel, strikeLevel);
-            // tropic: while its Level knob comes in, Equator 1 stops at the top only after adding (fixes.py, "Equator 1's note starts")
-            voice.ampEnvelopeOffset = (config.legacyLevel ? routed : std::clamp (routed, 0.0F, 1.0F))
-                - config.envelopeLevel - strikeLevel;
+            // tropic: while its Level knob comes in, it stops at the top only after adding (fixes.py, "a note's envelopes
+            // fade in", "Equator 1's note starts")
+            voice.ampEnvelopeOffset = routed - config.envelopeLevel - strikeLevel;
         }
         else if (voice.ampLiftOffset == 0.0F)
             voice.ampEnvelopeOffset = std::clamp (ampTop + voice.ampEnvelopeOffset, 0.0F, 1.0F) - ampTop;
@@ -3249,11 +3288,11 @@ private:
         }
     }
 
-    [[nodiscard]] float ampEnvelopeLevel (const Voice& voice) const noexcept
+    [[nodiscard]] float ampEnvelopeLevel (const Voice& voice, const float share = 1.0F) const noexcept
     {
         // tropic: the first note a voice ever plays brings Equator 1's Level knob in over four steps; what is wired to it is
         // there at once, and so is everything when the voice has played before (fixes.py, "Equator 1's note starts")
-        auto level = config.envelopeLevel;
+        auto level = share * config.envelopeLevel;
         if (config.legacyLevel && voice.legacyFirst && voice.legacySeconds < 3.0 * legacyStepSeconds)
             level *= 0.25F * static_cast<float> (1 + static_cast<int> (voice.legacySeconds * 441.0 + 1.0e-6));
         if (config.mpe.strikeAmpEnvelopeRouted)
@@ -3266,11 +3305,25 @@ private:
 
     [[nodiscard]] double advanceEnvelope (Voice& voice) const noexcept
     {
-        const double output = voice.envelope;
-        if (voice.routedEnvelope && voice.envelopeStage != EnvelopeStage::Pluck
-            && voice.envelopeStage != EnvelopeStage::Release
-            && ++voice.envelopeStepPosition >= routedEnvelopeStep)
-            voice.envelopeStepPosition = 0.0;
+        double output = voice.envelope;
+        // tropic: a key-up lets the line it is on run out, and the one after it, before the release
+        const bool runsOut = stepsEnvelope (voice) && voice.envelopeStage == EnvelopeStage::Release && voice.releasePosition < 0.0;
+        if (runsOut || (voice.routedEnvelope && voice.envelopeStage != EnvelopeStage::Pluck
+            && voice.envelopeStage != EnvelopeStage::Release))
+        {
+            if (! config.legacyLevel)
+            {
+                stepEnvelope (voice);
+                output = voice.envelopeOut;
+            }
+            if (++voice.envelopeStepPosition >= routedEnvelopeStep)
+                voice.envelopeStepPosition = 0.0;
+        }
+        else
+        {
+            voice.envelopeOut = output;
+            voice.envelopeRise = 1.0F;
+        }
         if (voice.envelopeStage == EnvelopeStage::Pluck)
         {
             voice.pluckPosition += 1.0;
@@ -3286,6 +3339,8 @@ private:
         {
             voice.releasePosition += 1.0;
             voice.legacyTail -= 1.0;
+            if (runsOut && voice.releasePosition >= 0.0)
+                voice.releaseStartEnvelope = voice.envelopeTo;
             if (voice.releasePosition >= voice.releaseSamples
                 && (voice.legacyTail > 0.0 || legacyRings (voice)))   // tropic: its tail, and its last step runs out
                 voice.envelope = 0.0;
@@ -3310,8 +3365,7 @@ private:
                 voice.attackPosition = 0.0;
                 voice.decayPosition = config.legacyLevel   // tropic: Equator 1's steps; its loop has no such wait
                     ? (voice.envelopeRepeat == EnvelopeRepeat::AdAdr ? 0.0 : -legacyStepSeconds * sampleRate)
-                    : usesRoutedMinimumAttack (voice)   // tropic: fixes.py, "the volume envelope holds at the top"
-                    ? -routedMinimumAttackTopSeconds * sampleRate : 0.0;
+                    : 0.0;
                 if (voice.envelopeStage == EnvelopeStage::Attack)
                     restartAttack (voice);
                 else if (voice.envelopeStage == EnvelopeStage::Release)

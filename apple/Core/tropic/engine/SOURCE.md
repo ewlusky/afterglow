@@ -123,8 +123,6 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - touch glide, worked out afresh (SourceProcessor.h)
 - touch glide, worked out afresh, inside (SourceProcessor.cpp)
 - touch glide, worked out afresh, the call (SourceProcessor.cpp)
-- Studio's ladder at the top (FilterProcessor.cpp)
-- Studio's ladder at the top, its ceiling (FilterProcessor.cpp)
 - wavetable bands as at 48 kHz (SourceProcessor.cpp)
 - math multiply scale (RuntimePreset.cpp)
 - random LFO shapes (RuntimePreset.cpp)
@@ -199,10 +197,6 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - a mod envelope's shortest attack, held at the top (Modulation.cpp)
 - a mod envelope's shortest attack, held in stages (Modulation.cpp)
 - a mod envelope's shortest attack, the hold kept (Modulation.cpp)
-- the volume envelope holds at the top (SourceProcessor.cpp)
-- the volume envelope holds at the top, the hold (SourceProcessor.cpp)
-- the volume envelope holds at the top, the level (SourceProcessor.cpp)
-- the volume envelope holds at the top, kept (SourceProcessor.cpp)
 - Octave Shift and Transpose move the key (RuntimePreset.cpp)
 - Octave Shift and Transpose move the key, the shift (RuntimePreset.h)
 - Octave Shift and Transpose move the key, kept (RuntimePreset.h)
@@ -327,7 +321,6 @@ pluck, which now comes down again as the original's does, and the longest delays
 - a square LFO's edges (RuntimePreset.cpp): The square of an LFO comes from the same 128 points as its other shapes: it climbs across the step after the half and falls across the last one.
 - a grain glides to its pitch (SourceProcessor.cpp): A grain reads its pitch with its other settings, every 100 samples, and starts on what was read last; with Update Grain Pitch on it then glides to each new one on a straight line of ten milliseconds.
 - an envelope's loop falls to nothing (RuntimePreset.cpp): An envelope that loops falls to nothing each time round, whatever its Sustain, in Equator 2 as in Equator 1.
-- a note's envelopes fade in (Modulation.cpp, Modulation.h): A modulation envelope is held at nothing for the first two steps of a note, or at a quarter when its attack is shorter than a step and so at the top at once; at the third step it has three quarters of its value, and all of it from the fourth. LFO and touch wires have no such wait.
 - envelopes go in steps (Modulation.cpp, Modulation.h, RuntimePreset.cpp): A modulation envelope is worked out every 100 samples of 44.1 kHz with a line between, as Equator 1's loop is, and what is left of a step when a stage ends goes to the next. This is what a shortest attack of 2.25 ms and a hold of 1.8 ms stood for, which are gone.
 - a new grain reads the end of a step (SourceProcessor.cpp, Modulation.h, RuntimePreset.cpp): A new grain reads a modulation envelope where the step it is on ends, as it does a Multi-mod; and its sample of the set with its other settings.
 - a note's Multi-mods fade in (RuntimePreset.cpp, RuntimePreset.h): A Multi-mod comes in over a note's first three steps: from a quarter of where it starts to a half of where it is a step on, there for a step, then up to its line. A new grain in the first two reads that half. One that runs on from note to note comes in the same way with each.
@@ -341,6 +334,9 @@ pluck, which now comes down again as the original's does, and the longest delays
 - a grain's own pitch stays as much (SourceProcessor.cpp): What chance adds to a grain's speed stays the same number of samples a step while its pitch moves; it does not grow with the pitch.
 - the longest grain leaves a thousandth (SourceProcessor.cpp): A grain asked to be longer than its sample is 99.9 % of it, so that the position still moves its start, by up to a thousandth of the sample.
 - the ladder's input saturates as its feedback does (FilterProcessor.cpp): A ladder's input goes through the same curve as its feedback, at a Drive of 0 too: loud input is softened, and one law of the drive serves both. Solstice's table of gains is gone.
+- the ladder's own table (FilterProcessor.cpp): A ladder's pole is 1 - exp (-x) read on a straight line between 64 places from 0 to pi, x twice the tangent of half the angle; its feedback is four times the resonance's share, not 3.96, so sharp filters ring as long as they should.
+- a note's envelopes fade in (Modulation.cpp, Modulation.h, RuntimePreset.cpp, SourceProcessor.cpp): A note's envelopes are at nothing for its first two steps, or at the top when the attack is shorter than a step. Meanwhile the Level and Sustain knobs come in, a quarter for two steps, then three quarters, then all of them, while what is wired to the two is there at once. LFO and touch wires have no such wait.
+- the volume envelope goes in steps (SourceProcessor.cpp): Equator 2's volume envelope is worked out every 100 samples of 44.1 kHz with a line between, as its others are: an attack and a decay last whole steps, at least one, a key-up lets two lines run out, and an output that opens from nothing does so as the square. This is what a shortest attack of 2.25 ms, a hold of 2.5 ms and 2 ms at the top stood for, which are gone.
 - grains: a new rate counts from now (SourceProcessor.cpp): When a grain source's rate rises, the new shorter gap to the next grain is counted from that moment; when it falls, the grain already due still comes on time. Ours took the time waited into account.
 - a wire bends as a touch does (Modulation.cpp): A bend c in a wire's curve turns the way f along its segment into f / (f + (1 - f) r) with r = (1 + c) / (1 - 0.9 c), and into the inverse below 0, whether the segment rises or falls; it was a power, which let through half as much of a light touch.
 - a Multi-mod goes in steps (RuntimePreset.cpp): A Multi-mod is worked out once every hundred samples, for a step further on, and goes there in a straight line until the next; a step that comes past a jump in the shape stops just before it, and every further point drawn on its left edge holds it there for one step.

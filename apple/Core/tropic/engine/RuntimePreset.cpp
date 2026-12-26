@@ -4977,14 +4977,14 @@ void PresetProcessor::modulationFrames (
                 settings.normalizedRelease = std::clamp (
                     settings.normalizedRelease + routeSum (
                         RuntimeModulationDestination::EnvelopeRelease, lane), 0.0F, 1.0F);
-                settings.sustainLevel = std::clamp (
-                    settings.sustainLevel + routeSum (
-                        RuntimeModulationDestination::EnvelopeSustain, lane),
-                    0.0F, 1.0F);
+                settings.levelKnob = settings.level;
+                settings.sustainKnob = settings.repeat == EnvelopeRepeat::AdAdr ? 0.0F : settings.sustainLevel;
+                settings.sustainWire = settings.repeat == EnvelopeRepeat::AdAdr ? 0.0F : routeSum (RuntimeModulationDestination::EnvelopeSustain, lane);
+                settings.sustainLevel = std::clamp (settings.sustainLevel + settings.sustainWire, 0.0F, 1.0F);
                 if (settings.repeat == EnvelopeRepeat::AdAdr)
                     settings.sustainLevel = 0.0F;   // tropic: a loop falls all the way (fixes.py, "an envelope's loop falls to nothing")
-                const auto wholeLevel = settings.level + routeSum (
-                    RuntimeModulationDestination::EnvelopeLevel, lane);
+                settings.levelWire = routeSum (RuntimeModulationDestination::EnvelopeLevel, lane);
+                const auto wholeLevel = settings.level + settings.levelWire;
                 settings.level = std::clamp (wholeLevel, 0.0F, 1.0F);
                 settings.normalizedDecay = std::clamp (
                     settings.normalizedDecay + routeSum (

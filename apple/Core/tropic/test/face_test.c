@@ -1251,6 +1251,25 @@ int main(int argc, char **argv)
         CHECK(plain > 2 && soft < 0.992 * plain && soft > 0.9 * plain && flat < 1.3, "a ladder softens a loud input (%.2f times as loud, %.2f, %.2f)", plain, soft, flat);
     }
 
+    /* a sharp ladder struck by a wave that stops after a few milliseconds rings on (fixes.py, "the ladder's own table") */
+    {
+        t = open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset", "id=\"Filter 1 Type\" value=\"7.0\"/>\n  <PARAM id=\"Filter 1 Enabled\" value=\"1.0\"/>\n"
+                               "  <PARAM id=\"Filter 1 Cutoff\" value=\"0.5\"/>\n  <PARAM id=\"Filter 1 Resonance\" value=\"0.7\"/>",
+                               "id=\"Filter 1 Type\" value=\"1.0\"/>\n  <PARAM id=\"Filter 1 Enabled\" value=\"1.0\"/>\n"
+                               "  <PARAM id=\"Filter 1 Cutoff\" value=\"0.5\"/>\n  <PARAM id=\"Filter 1 Resonance\" value=\"1.0\"/>",
+                               "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"", "source=\"Envelope 2:0\" dest=\"Source 1:0\" weight=\"-1.0\"", 48000, NULL, why);
+        CHECK(t != NULL, "a ringing ladder opens (%s)", t ? "" : why);
+        if (t) {
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 48, 100);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            const double first = rms(l + 2400, 2400), later = rms(l + 7200, 2400);
+            CHECK(first > 1e-4 && later > 0.4 * first, "it rings on (%.5f, %.3f of it a tenth of a second later)", first, later / first);
+            free(l); free(r);
+        }
+    }
+
     /* the band-pass and the notch take no drive: as loud with the knob at the top as at 0 */
     for (int type = 2; type < 4; ++type) {
         double loud[2] = {0, 0};
@@ -1502,8 +1521,8 @@ int main(int argc, char **argv)
     }
 
     /* a note's envelopes go in steps of 100 samples of 44.1 kHz (fixes.py, "envelopes go in steps", "a note's envelopes fade
-       in"): one that loops falls to nothing whatever its Sustain; one whose attack is nothing waits at a quarter for its first
-       two steps, and one with an attack of a step or more waits at nothing */
+       in"): one that loops falls to nothing whatever its Sustain; one whose attack is nothing waits at a quarter of its Level knob
+       for its first two steps, and one with an attack of a step or more waits at nothing */
     {
         static const char *const attacks[3] = {"\"Envelope 2 Attack\" value=\"0.0\"", "\"Envelope 2 Attack\" value=\"0.0\"", "\"Envelope 2 Attack\" value=\"0.01\""};
         double low = 1e9, high = 0, early[3] = {0, 0, 0}, late[3] = {0, 0, 0};
@@ -1528,6 +1547,28 @@ int main(int argc, char **argv)
         CHECK(high > .001 && low < .05 * high, "an envelope's loop falls to nothing (%.3f of the top)", low / high);
         CHECK(late[1] > .001 && early[1] > .02 * late[1] && early[1] < .5 * late[1], "an attack of nothing waits at a quarter (%.3f of what follows)", early[1] / late[1]);
         CHECK(late[2] > .001 && early[2] < .005 * late[2], "a longer attack waits at nothing (%.4f of what follows)", early[2] / late[2]);
+    }
+
+    /* the volume envelope starts the same way, its Level knob coming in over four steps; what is wired to its Level is there at once
+       (fixes.py, "a note's envelopes fade in", "the volume envelope goes in steps") */
+    {
+        static const double waits[3] = {0.25, 1.0, 0.0};
+        for (int k = 0; k < 3; ++k) {
+            float *l = NULL, *r = NULL;
+            t = open_changed_twice(laws, "wave/sine.equatorpreset",
+                                   k == 1 ? "\"Amp Envelope Level\" value=\"1.0\"" : "\"Amp Envelope Attack\" value=\"0.0\"",
+                                   k == 1 ? "\"Amp Envelope Level\" value=\"0.0\"" : k ? "\"Amp Envelope Attack\" value=\"0.02\"" : "\"Amp Envelope Attack\" value=\"0.0\"",
+                                   "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"",
+                                   k == 1 ? "source=\"Strike 1:0\" dest=\"Amp Envelope:4\" weight=\"1.0\"" : "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"", 48000, NULL, why);
+            CHECK(t != NULL, "a volume envelope opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 108, 100);
+            play(t, 48000, 0.2, 256, &l, &r);
+            tropic_close(t);
+            const double early = rms(l + 125, 70), late = rms(l + 4800, 240);
+            CHECK(late > .001 && fabs(early / late - waits[k]) < .03, "a note's second step is at %.2f of its level (%.3f)", waits[k], early / late);
+            free(l); free(r);
+        }
     }
 
     /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */
