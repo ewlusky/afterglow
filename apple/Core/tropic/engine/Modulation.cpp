@@ -430,7 +430,8 @@ float evaluateModulationCurve (
                 return static_cast<float> (preset::expressionSegment (
                     first.y, second.y, fraction, first.coefficient));
             if (first.coefficient != 0.0F)
-                fraction = std::pow (fraction, std::exp2 (2.0F * first.coefficient));
+                fraction = static_cast<float> (preset::expressionSegment (   // tropic: by the touches' law (fixes.py, "a wire bends as a touch does")
+                    0.0, 1.0, fraction, -static_cast<double> (first.coefficient)));
             return first.y + fraction * (second.y - first.y);
         }
     }
