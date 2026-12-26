@@ -90,6 +90,7 @@ final class LifecycleTests: XCTestCase {
       XCTAssertEqual(other.unit.engine.get(GS_SOUND, 1), 21, "as an engine starts")
       XCTAssertEqual(other.unit.engine.get(GS_VOICE_SPARE, 0), 0, "and no voice kept back: that is the app's to set")
       XCTAssertEqual(other.unit.engine.get(GS_PRESS, 0), 0, "and the built-in sounds answer to pressing as they were made")
+      XCTAssertEqual(other.unit.engine.get(GS_HEADROOM, 0), 0, "and the output is the engine's own")
     }
   }
 
@@ -116,6 +117,7 @@ final class LifecycleTests: XCTestCase {
       XCTAssertTrue(host.report.running)
       XCTAssertEqual(engine.get(GS_VOICE_SPARE, 0), GlowHost.voicesKeptBack, "an app's own sound keeps voices back")
       XCTAssertEqual(engine.get(GS_PRESS, 0), GlowHost.leansIn, "and its built-in sounds answer to a finger that leans in")
+      XCTAssertEqual(engine.get(GS_HEADROOM, 0), 1, "and a chord stays clean at the output")
       let raw = engine.raw
       let slots = GlowSlots(engine: engine)
       let keys = try slots.hold(try GlowLibrary.prepare(try sound(library, "Test Pack", "Sine Keys")))
