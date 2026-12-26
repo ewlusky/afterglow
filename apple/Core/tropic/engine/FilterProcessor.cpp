@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <vector>
 
@@ -286,6 +287,8 @@ struct FilterProcessor::State
     void reset (int note, bool noteStart) noexcept
     {
         channels = {};
+        together = true;
+        steady = false;
         write = 0;
         validFrames = 0;
         // tropic: Studio Player starts a note through these filters at once, as through the others: no silence and no
@@ -464,6 +467,7 @@ struct FilterProcessor::State
         if (previous.type != type)
             return;
         channels = previous.channels;
+        together = previous.together;
         startupFrames = previous.startupFrames;
         if (delay.size() == previous.delay.size())
         {
@@ -556,6 +560,43 @@ struct FilterProcessor::State
         return static_cast<float> (cleaned * faded / static_cast<double> (startupFadeFrames));
     }
 
+    // tropic (speed): one ear's work while both hear the same, to the bit; the other's history is copied when they part
+    void frame (float& left, float& right) noexcept
+    {
+        if (together)
+        {
+            if (std::memcmp (&left, &right, sizeof (float)) == 0)
+            {
+                left = right = process (left, 0);
+                if (type == FilterType::Comb)
+                    delay[write][1] = delay[write][0];
+                return;
+            }
+            together = false;
+            channels[1] = channels[0];
+        }
+        left = process (left, 0);
+        right = process (right, 1);
+    }
+
+    void modulate (const std::array<float, 10>& offsets) noexcept
+    {
+        modulateCutoff (offsets[0]);
+        if (steady && std::memcmp (offsets.data() + 1, lastOffsets.data() + 1, 9 * sizeof (float)) == 0)
+            return;
+        modulateResonance (offsets[1]);
+        modulateDrive (offsets[2]);
+        modulateCombDelay (offsets[3]);
+        modulateCombMix (offsets[4]);
+        modulateCombFeedback (offsets[5]);
+        modulateWaveshaperBias (offsets[6]);
+        modulateWaveshaperLevel (offsets[7]);
+        modulateToneHighpass (offsets[8]);
+        modulateToneLowpass (offsets[9]);
+        lastOffsets = offsets;
+        steady = std::all_of (offsets.begin() + 1, offsets.end(), [] (float offset) { return std::abs (offset) <= 1.0F; });
+    }
+
     void advance() noexcept
     {
         if (startupFrames != 0)
@@ -587,10 +628,15 @@ private:
         auto frequency = cutoff;
         if (cutoffOffset != 0.0)
             frequency = std::clamp (cutoff * std::pow (750.0, cutoffOffset), 20.0, 15000.0);
-        const double w = angle (frequency * std::exp2 (keytracking * (note - 60) / 12.0), sampleRate);
+        if (note != keyNote)   // tropic (speed): the key's share stays while the cutoff moves
+        {
+            keyNote = note;
+            keyFactor = std::exp2 (keytracking * (note - 60) / 12.0);
+        }
+        const double w = angle (frequency * keyFactor, sampleRate);
         // tropic: Studio's ladder stops at 13.1 kHz, key tracking included (fixes.py, "Studio's ladder at the top")
         if (ladder.feedback != 0.0)
-            ladder.tune (angle (std::min (frequency * std::exp2 (keytracking * (note - 60) / 12.0), 13100.0), sampleRate));
+            ladder.tune (angle (std::min (frequency * keyFactor, 13100.0), sampleRate));
         else if (cascade)   // tropic: fixes.py, "the state-variable filters are Studio's own"
         {
             sv = StateVariable::stage (w, 2.0 - 1.98 * appliedResonance);
@@ -699,6 +745,11 @@ private:
     std::size_t startupFrames = 0;
     std::vector<std::array<double, 2>> delay;
     std::array<Channel, 2> channels {};
+    bool together = true;   // tropic (speed): both ears have had the same all along, and only channels[0] is up to date
+    bool steady = false;    // tropic (speed): lastOffsets are in, each within reach
+    std::array<float, 10> lastOffsets {};
+    int keyNote = -1;       // tropic (speed): the note that keyFactor is for
+    double keyFactor = 1.0;
     BandStage bandStage;
     StateVariable sv, svSecond;
     Ladder ladder;
@@ -742,6 +793,12 @@ void FilterProcessor::modulateCutoff (float offset) noexcept
 std::optional<float> FilterProcessor::cutoffPosition() const noexcept
 {
     return state ? state->cutoffPosition() : std::nullopt;
+}
+
+void FilterProcessor::modulate (const std::array<float, 10>& offsets) noexcept
+{
+    if (state)
+        state->modulate (offsets);
 }
 
 void FilterProcessor::modulateResonance (float offset) noexcept
@@ -824,8 +881,7 @@ void FilterProcessor::processBlock (float* left, float* right, std::size_t frame
         return;
     for (std::size_t i = 0; i < frames; ++i)
     {
-        left[i] = state->process (left[i], 0);
-        right[i] = state->process (right[i], 1);
+        state->frame (left[i], right[i]);
         state->advance();
     }
 }
