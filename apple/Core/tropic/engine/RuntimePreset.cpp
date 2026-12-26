@@ -3914,12 +3914,27 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
                 continue;
             }
+            // tropic: a wire from one Multi-mod to another needs both, and a free-running one takes its speed from a macro, itself
+            // or another free-running one, not from one of a note's (fixes.py, "a modulator that drives itself")
+            const bool toMultiMod = destination == RuntimeModulationDestination::MultiModFrequency
+                || destination == RuntimeModulationDestination::MultiModLevel;
+            const auto driven = toMultiMod ? target : *multiTarget;
+            if (driven != *multiTarget && ! multiModCompiled[driven])
+                multiModCompiled[driven] = compileMultiModLane (
+                    document, parameters, driven, runtime.noteSources->multiMods[driven]);
+            if (! multiModCompiled[driven])
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
             if (destination == RuntimeModulationDestination::MultiModFrequency
-                && ! runtime.noteSources->multiMods[*multiTarget].trigger
+                && ! runtime.noteSources->multiMods[driven].trigger
                 && static_cast<float> (*weight) != 0.0F
                 && ! (source >= RuntimeModulationSource::Macro1
                       && source <= RuntimeModulationSource::Macro5)
-                && ! (source == RuntimeModulationSource::MultiMod && sourceTarget == *multiTarget))   // tropic: (fixes.py, "a modulator that drives itself")
+                && ! (source == RuntimeModulationSource::MultiMod
+                      && ! runtime.noteSources->multiMods[sourceTarget].trigger))   // tropic: as above
             {
                 if (! connection.inherited)
                     result.diagnostics.push_back ({
@@ -5120,15 +5135,23 @@ void PresetProcessor::advanceModulation (
             }
         }
     };
+    // tropic: what the free-running ones give now, for wires to themselves and to each other, as for the LFOs above
+    // (fixes.py, "a modulator that drives itself")
+    std::array<float, 2> freeMultiModValues {};
+    for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+        if (! multiMods[lane].trigger)
+        {
+            const auto own = evaluateMultiModCurve (
+                multiMods[lane].curve, static_cast<float> (freeMultiMod[lane].position));
+            freeMultiModValues[lane] = multiMods[lane].level * (multiMods[lane].bipolar ? 2.0F * own - 1.0F : own);
+        }
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
     {
         if (! multiMods[lane].trigger)
         {
             auto frequency = multiMods[lane].frequency;
             VoiceModulationFrame values;
-            const auto own = evaluateMultiModCurve (   // tropic: as for the LFOs above
-                multiMods[lane].curve, static_cast<float> (freeMultiMod[lane].position));
-            values.multiMod[lane] = multiMods[lane].level * (multiMods[lane].bipolar ? 2.0F * own - 1.0F : own);
+            values.multiMod = freeMultiModValues;
             constexpr auto destination = RuntimeModulationDestination::MultiModFrequency;
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)

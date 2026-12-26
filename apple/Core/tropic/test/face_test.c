@@ -599,6 +599,40 @@ int main(int argc, char **argv)
         CHECK(fabs(down + 19.4) < 0.3, "the bitcrusher's Level at 0.2 turns the uncrushed sound down 19.4 dB (%.1f dB)", down);
     }
 
+    /* the bitcrusher's Tone (fixes.py, "the bitcrusher's tone"): with nothing crushed, what comes out is what goes in put
+       through the loop written out here, whose step is ROLI's */
+    for (int way = 0; way < 3; ++way) {
+        static const char *const knob[3] = {"0.5", "0.8", "1.0"};
+        const double w = 2 * 3.141592653589793 * 200 * pow(75, atof(knob[way])) / 48000;
+        const double f = way == 2 ? 1.261367 : w * (0.94374872 + w * (0.06500696 + w * (-0.0909565 + w * (0.04596245 + w * (-0.02832556 + w * 0.00691689)))));
+        float *heard[2] = {NULL, NULL};
+        for (int wet = 0; wet < 2; ++wet) {
+            char to[512];
+            snprintf(to, sizeof to, "id=\"Effect 1 Type\" value=\"1.0\"/><PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"%d.0\"/>"
+                     "<PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/><PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>"
+                     "<PARAM id=\"Effect 1 Bitcrusher Crush\" value=\"0.0\"/><PARAM id=\"Effect 1 Bitcrusher Reduce\" value=\"0.0\"/>"
+                     "<PARAM id=\"Effect 1 Bitcrusher Tone\" value=\"%s\"/>", wet, knob[way]);
+            float *r = NULL;
+            t = open_changed(laws, "fx moved/press on the chorus mix.equatorpreset", "id=\"Effect 1 Type\" value=\"4.0\"/>", to, 48000, NULL, why);
+            CHECK(t != NULL, "the made-up bitcrusher opens at Tone %s (%s)", knob[way], t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 110, 40);
+            n = play(t, 48000, 1.0, 256, &heard[wet], &r);
+            tropic_close(t);
+            free(r);
+        }
+        if (heard[0] && heard[1]) {
+            double low = 0, band = 0, left = 0, all = 0;
+            for (long i = 0; i < n; ++i) {
+                low += f * band;
+                band += f * (heard[0][i] - low - 0.67 * band);
+                if (i >= 24000) { left += (heard[1][i] - low) * (heard[1][i] - low); all += low * low; }
+            }
+            CHECK(all > 0 && sqrt(left / all) < 0.02, "the bitcrusher's Tone at %s is Studio's (%.5f of it left over)", knob[way], sqrt(left / all));
+        }
+        free(heard[0]); free(heard[1]);
+    }
+
     /* grains that pick their sample by number (fixes.py, "grains: a sample by number" and "grains: a stereo sample's
        sides"): the number counts the samples the hardest note reaches, so 0 is the second of these two even for a soft
        note; and at Stereo Width 1 a sample that sounds on the left alone is heard on the left alone */
@@ -1091,6 +1125,35 @@ int main(int argc, char **argv)
         CHECK(level[1] > 0.001 && fabs(20 * log10(level[0] / level[1])) < 0.02, "it settles where it holds itself (%+.3f dB)", 20 * log10(level[0] / level[1]));
     }
 
+    /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */
+    {
+        float *heard[3] = {NULL, NULL, NULL};
+        int left[3] = {-1, -1, -1};
+        for (int k = 0; k < 3; ++k) {
+            float *r = NULL;
+            third_from = "\"Multi-mod 1 Trigger Enabled\" value=\"0.0\"";
+            third_to = k == 2 ? "\"Multi-mod 1 Trigger Enabled\" value=\"1.0\"" : third_from;
+            t = open_changed_twice(laws, "wave/sine.equatorpreset", "source=\"Glidetracking:0\" dest=\"Source 1:1\"", "source=\"Multi-mod 2:0\" dest=\"Source 1:1\"",
+                                   "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"",
+                                   k ? "source=\"Multi-mod 1:0\" dest=\"Multi-mod 2:0\" weight=\"-0.4\"" : "source=\"Multi-mod 1:0\" dest=\"Multi-mod 2:0\" weight=\"0.0\"", 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "two Multi-mods wired together open (%s)", t ? "" : why);
+            if (!t) break;
+            left[k] = tropic_left_out(t);
+            tropic_note_on(t, 0, 2, 60, 100);
+            n = play(t, 48000, 1.0, 256, &heard[k], &r);
+            tropic_close(t);
+            free(r);
+        }
+        if (heard[0] && heard[1] && heard[2]) {
+            double moved = 0, same = 0;
+            for (long i = 0; i < n; ++i) { moved = fmax(moved, fabs(heard[1][i] - heard[0][i])); same = fmax(same, fabs(heard[2][i] - heard[0][i])); }
+            CHECK(left[0] == 0 && left[1] == 0 && moved > 0.01, "a free Multi-mod moves another's speed (%.4f, left out %d)", moved, left[1]);
+            CHECK(left[2] == 1 && same < 1e-6, "one of a note's does not, and is counted as left out (%.4f, %d)", same, left[2]);
+        }
+        for (int k = 0; k < 3; ++k) free(heard[k]);
+    }
+
     /* a key curve is read a hair above the key (fixes.py, "key tracking reads a hair above the key"): one that jumps up between
        key 60 and that hair is up on key 60 already, and still down on key 59 */
     {
@@ -1250,20 +1313,21 @@ int main(int argc, char **argv)
     /* the model delay's time, Tone and ping pong. In step with the tempo it takes one of 29 note lengths: at 120 beats a
        minute 0.57254 is a beat and 0.54215 a dotted eighth (it was one of 17). Tone in model 1 is how long each value is
        held, 64 samples for each second of delay at Tone 0 (it was 32 at any length); in model 0 it is how many bits are kept,
-       so at Tone 0 the least sound is a square of 1/256. In ping pong the first echo stays on its own side */
-    for (int way = 0; way < 7; ++way) {
-        static const struct { const char *model, *length, *sync, *tone, *pong, *level; int key; double held; } is[7] = {
+       so at Tone 0 the least sound is a square of 1/256. In ping pong the first echo stays on its own side at Width 1, and at
+       Width 0 it comes from the middle (fixes.py, "the delay's width in ping pong") */
+    for (int way = 0; way < 8; ++way) {
+        static const struct { const char *model, *length, *sync, *tone, *pong, *level; int key; double held; } is[8] = {
             {"1.0", "0.57254", "1.0", "1.0", "0.0", "0.66", 72, 0.1}, {"1.0", "0.54215", "1.0", "1.0", "0.0", "0.66", 72, 0.1},
             {"1.0", "0.5", "0.0", "0.0", "0.0", "0.66", 60, 2.0}, {"1.0", "0.25", "0.0", "0.0", "0.0", "0.66", 60, 2.0},
             {"0.0", "0.1", "0.0", "0.0", "0.0", "0.0001", 60, 2.0}, {"0.0", "0.1", "0.0", "1.0", "0.0", "0.0001", 60, 2.0},
-            {"1.0", "0.25", "0.0", "1.0", "1.0", "0.66", 36, 0.3}};
+            {"1.0", "0.25", "0.0", "1.0", "1.0", "0.66", 36, 0.3}, {"1.0", "0.25", "0.0", "1.0", "1.0", "0.66", 36, 0.3}};
         char more[1024], level[80];
         snprintf(more, sizeof more, "<PARAM id=\"Effect 1 Type\" value=\"6.0\"/><PARAM id=\"Effect 1 Model Delay Model\" value=\"%s\"/>"
                  "<PARAM id=\"Effect 1 Model Delay Feedback\" value=\"0.0\"/><PARAM id=\"Effect 1 Model Delay Dry / Wet\" value=\"1.0\"/>"
                  "<PARAM id=\"Effect 1 Model Delay Slew\" value=\"0.0\"/><PARAM id=\"Effect 1 Model Delay Tone\" value=\"%s\"/>"
-                 "<PARAM id=\"Effect 1 Model Delay Ping Pong Enabled\" value=\"%s\"/>"
+                 "<PARAM id=\"Effect 1 Model Delay Ping Pong Enabled\" value=\"%s\"/><PARAM id=\"Effect 1 Model Delay Width\" value=\"%s\"/>"
                  "<PARAM id=\"Effect 1 Delay Left Length\" value=\"%s\"/><PARAM id=\"Effect 1 Delay Right Length\" value=\"%s\"/>"
-                 "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"%s\"/>", is[way].model, is[way].tone, is[way].pong, is[way].length, is[way].length, is[way].sync);
+                 "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"%s\"/>", is[way].model, is[way].tone, is[way].pong, way == 7 ? "0.0" : "1.0", is[way].length, is[way].length, is[way].sync);
         snprintf(level, sizeof level, "<PARAM id=\"Source 1 Level\" value=\"%s\"/>", is[way].level);
         float *l = NULL, *r = NULL;
         t = open_changed_twice(laws, "fx moved/press on the chorus mix.equatorpreset", "<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>", more,
@@ -1290,7 +1354,8 @@ int main(int argc, char **argv)
                   way == 4 ? "8 bits" : "them all", level, after);
         } else {
             const double left = rms(l + 120000, 14400), right = rms(r + 120000, 14400);
-            CHECK(left > 1e-3 && 20 * log10(left / right) > 15, "the first echo of ping pong stays left (%.1f dB)", 20 * log10(left / right));
+            CHECK(left > 1e-3 && (way == 6 ? 20 * log10(left / right) > 15 : fabs(20 * log10(left / right)) < 0.01), "the first echo of ping pong %s (%.1f dB)",
+                  way == 6 ? "stays left" : "is in the middle at Width 0", 20 * log10(left / right));
         }
         free(l); free(r);
     }

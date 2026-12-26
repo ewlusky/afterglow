@@ -113,6 +113,15 @@ float reductionRate (float reduce) noexcept
 
 struct BitcrusherState
 {
+    // tropic: Tone runs from 200 Hz to 15 kHz in even ratios, and its filter's step stops at 1.261367, as in the plain
+    // state-variable filters; it was up to a fifth too small near the top (fixes.py, "the bitcrusher's tone")
+    static double toneCoefficient (double tone, double rate) noexcept
+    {
+        const double w = std::min (1.42, 2.0 * detail::pi * 200.0 * std::pow (75.0, tone) / rate);
+        return std::min (1.261367, w * (0.94374872 + w * (0.06500696 + w * (-0.0909565
+            + w * (0.04596245 + w * (-0.02832556 + w * 0.00691689))))));
+    }
+
     explicit BitcrusherState (const BitcrusherConfig& config, double sampleRate)
         : sampleRate (sampleRate)
     {
@@ -126,10 +135,7 @@ struct BitcrusherState
         driveTarget = std::pow (10.0, 2.65 * unit (config.drive, 0.0));
         driveTicks = std::max (1, static_cast<int> (0.005 * sampleRate));
         driveStep = (driveTarget - initialDrive) / driveTicks;
-        const double tone = unit (config.tone, 1.0);
-        // Interpolate the measured tone coefficient in log space at 48 kHz.
-        const double cutoff = 0.0247461 * std::exp (tone * (4.74223 - 0.81095 * tone));
-        coefficient = std::min (1.4, cutoff * 48000.0 / sampleRate);
+        coefficient = toneCoefficient (unit (config.tone, 1.0), sampleRate);
         reset();
     }
 
@@ -148,10 +154,7 @@ struct BitcrusherState
             1, static_cast<int> (0.005 * sampleRate));
         driveStep = 0.0;
         remaining = 0;
-        const double tone = unit (values[3], 1.0);
-        const double cutoff =
-            0.0247461 * std::exp (tone * (4.74223 - 0.81095 * tone));
-        coefficient = std::min (1.4, cutoff * 48000.0 / sampleRate);
+        coefficient = toneCoefficient (unit (values[3], 1.0), sampleRate);
     }
 
     void process (float& left, float& right) noexcept
@@ -2202,7 +2205,8 @@ struct DelayState
                                           : std::tanh (0.8 * next[ch]) / 0.8;
         }
         line.write (next[0], next[1]);
-        if (kind == EffectType::ModelDelay && ! pingPong)
+        // tropic: Width brings the two sides together in ping pong too (fixes.py, "the delay's width in ping pong")
+        if (kind == EffectType::ModelDelay)
         {
             const auto mid = 0.5 * (delayed[0] + delayed[1]);
             const auto side = 0.5 * width * (delayed[0] - delayed[1]);
