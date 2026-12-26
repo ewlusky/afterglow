@@ -27,6 +27,7 @@ final class Desk: ObservableObject {
   @Published fileprivate(set) var book = ChordBook.kept(in: .standard) ?? ChordBook()
   @Published fileprivate(set) var chosen: Int?
   fileprivate var pressed: Set<Int> = []
+  let strings = StringsRinging()
   /// The line has nothing to say but what the chords are: the shapes may stand there.
   @Published private(set) var shapes = false
   /// The effect in front, those a finger is on, and what each makes of the instrument in front, measured.
@@ -341,6 +342,7 @@ extension Desk {
   /// The chord touched last gets another shape, for this instrument alone; while a finger holds it, it changes as it sounds.
   func give(_ shape: ChordShape) {
     guard let place = chosen, let app = app else { return }
+    strings.silence()
     book.give(shape, to: place, track: app.song.selected)
     book.keep(in: .standard)
     for s in wheel(app).spots where s.place == place && pressed.contains(s.id) { chord(s, on: true) }
@@ -353,6 +355,33 @@ extension Desk {
     book.inKey.toggle()
     book.keep(in: .standard)
     speak()
+  }
+
+  /// The chord the strings are tuned to: the one touched last, or the key's home.
+  func tuned(_ wheel: ChordWheel) -> ChordWheel.Spot? { wheel.spots.first { $0.place == chosen } ?? wheel.spots.first { $0.home } ?? wheel.spots.first }
+
+  /// Why the strings rest: a loop plays a note again through the player's chords, and an arp plays what is held in its own time.
+  var stringsRest: String? {
+    guard let app = app else { return nil }
+    let t = app.song.selected, laying = app.transport.recording == t
+    if extras.tracks[t].arp { return "Turn the arp off to strum" }
+    return laying && extras.tracks[t].chords ? "Turn chords off to record the strings" : nil
+  }
+
+  /// A string is plucked, that hard, or the finger has left it (nil).
+  func string(_ i: Int, _ velocity: Int?) {
+    guard let hard = velocity else { return strings.up(i) }
+    guard stringsRest == nil, let app = app, let engine = app.engine, let spot = tuned(wheel(app)) else { return }
+    let notes = ChordStrings.notes(spot)
+    guard notes.indices.contains(i) else { return }
+    if app.transport.phrase { app.phrase(false) }
+    let t = app.song.selected
+    strings.lift = { [weak self] in self?.lift(200 + $0) }
+    strings.down(i) {
+      ChordStrings.play(notes[i], on: engine, track: t, extras.tracks[t]) { notes in
+        struck.down(200 + i, notes, track: t, press: 45, velocity: hard) { a, b, c, _ in app.screen(a, b, c) }
+      }
+    }
   }
 
   /// How a chord of the wheel is played now.
@@ -370,7 +399,10 @@ extension Desk {
     }
     guard let app = app, let engine = app.engine else { return }
     pressed.insert(spot.id)
-    if page == .chords, chosen != spot.place { chosen = spot.place }
+    if page == .chords, chosen != spot.place {
+      strings.silence()
+      chosen = spot.place
+    }
     if app.transport.phrase { app.phrase(false) }
     let t = app.song.selected
     way(spot).play(spot, on: engine, track: t, extras.tracks[t]) { notes in
@@ -387,6 +419,7 @@ extension Desk {
   private func lift(_ finger: Int) { struck.up(finger) { [weak app] a, b, c, _ in app?.screen(a, b, c) } }
   fileprivate func letGo() {
     pressed = []
+    strings.silence()
     struck.allUp { [weak app] a, b, c, _ in app?.screen(a, b, c) }
   }
 

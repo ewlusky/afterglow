@@ -126,6 +126,7 @@ enum Shots {
           guard let s = desk.wheel(app).spots.first(where: { $0.fits && !$0.home && $0.kind == .major }) else { return }
           desk.chord(s, on: true)
           desk.give(.sus4)
+          if what == "inkey" { for i in 0..<5 { after(0.6 + 0.06 * Double(i)) { desk.string(i, 96) } } }
         }
       case "arp":
         app.select(3)
