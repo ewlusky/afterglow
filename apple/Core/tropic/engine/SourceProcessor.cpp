@@ -406,6 +406,7 @@ public:
         const PreparedRegion* sample = nullptr;
         // tropic: the grain's window, fixed at its launch (fixes.py, "grains: Studio's window")
         double length = 0.0, rise = 0.0, bend = 1.0, norm = 1.0;
+        float level = 1.0F;   // tropic: (fixes.py, "a grain keeps its loudness")
         double travel = 0.0;   // tropic: the steps taken so far, where the pitch keeps moving (fixes.py, "grains add up their steps")
         // tropic: its step now, the one it glides to, and how (fixes.py, "a grain glides to its pitch")
         double step = 0.0, stepTo = 0.0, stepBy = 0.0;
@@ -566,7 +567,7 @@ public:
         std::uint64_t grainChances = 1, grainWays = 0;
         // tropic: what a grain starts with, held for steps of a hundred samples, and how old the note is in samples
         // (fixes.py, "grains: settings in steps")
-        struct GrainSettings { float size = 0.0F, position = 0.0F, pitchRandom = 0.0F, startRandom = 0.0F, direction = 1.0F, samplerIndex = 0.0F; };
+        struct GrainSettings { float size = 0.0F, position = 0.0F, pitchRandom = 0.0F, startRandom = 0.0F, direction = 1.0F, samplerIndex = 0.0F, rate = 0.0F; };
         GrainSettings grainSettings;
         std::size_t grainAge = 0;
         NoiseChannel leftNoise;
@@ -581,6 +582,7 @@ public:
         bool looping = false;
         double grainClock = 0.0;
         double grainScanOffset = 0.0;
+        bool grainScansBack = false;   // tropic: (fixes.py, "grains: a random start goes with Scan")
         double lfoPhase = 0.0;
         float slideValue = 0.0F;
         bool firstGrain = true;
@@ -1686,7 +1688,7 @@ private:
             return 1.0 + 99.0 * std::clamp (normalizedRate, 0.0, 1.0);
         // tropic: a synced grain rate has 22 stops, a thirty-second note at the top and four beats at the bottom, and never
         // stands still (fixes.py, "grains: the rate in step with the tempo")
-        const auto stop = std::round (21.0 * (1.0 - std::clamp (normalizedRate, 0.0, 1.0)));
+        const auto stop = 21.0 - std::round (21.0 * std::clamp (normalizedRate, 0.0, 1.0));   // tropic: halfway is the faster
         const auto beats = envelopeBeats ((stop + 1.0) / 28.0);
         if (beats <= 0.0)
             return 0.0;
@@ -2968,7 +2970,8 @@ private:
                                read (Dest::GranularPitchRandom, config.grainRandomDepth),
                                read (Dest::GranularStartRandom, config.grainStartRandomDepth),
                                read (Dest::GranularDirection, 1.0F - config.grainReverseChance),
-                               read (Dest::GranularSamplerIndex, config.granularSamplerIndex)};
+                               read (Dest::GranularSamplerIndex, config.granularSamplerIndex),
+                               read (Dest::GranularRate, config.performance.normalizedRate)};   // tropic: (fixes.py, "the grain clock goes in steps")
         // tropic: as worked out at the last point of the grid, where the line is still going (fixes.py, "a grain glides to its
         // pitch")
         voice.grainStep = voice.controlSampleTo;
@@ -3423,8 +3426,8 @@ private:
         const auto pitchRight = std::exp2 (octaves) * retune * speedOf (chance[5]);
         const auto last = static_cast<double> (region.end - region.start - 1);
         const auto routedGrainRate = config.grainBpmSync
-            ? granularRateHz (voice.granularRate, currentTempoBpm, true)
-            : 1.0 + 99.0 * static_cast<double> (voice.granularRate);
+            ? granularRateHz (voice.grainSettings.rate, currentTempoBpm, true)
+            : 1.0 + 99.0 * static_cast<double> (voice.grainSettings.rate);
         const auto routedGrainSpan = std::max (
             2.0, std::round ((config.grainBpmSync
                 ? grainSpanSeconds (voice.grainSettings.size, routedGrainRate)
@@ -3443,7 +3446,9 @@ private:
         const auto startRandom = static_cast<double> (voice.inPreset ? voice.grainSettings.startRandom : config.grainStartRandomDepth);
         const auto startOf = [&] (float drawn)
         {
-            return placed + (1.0 - placed) * (0.001 * chance[0] + 0.999 * startRandom * drawn);
+            // tropic: earlier by as much when Scan goes back (fixes.py, "grains: a random start goes with Scan")
+            const auto moved = (1.0 - placed) * (0.001 * chance[0] + 0.999 * startRandom * drawn);
+            return voice.grainScansBack ? placed - moved : placed + moved;
         };
         const auto offsetOf = [&] (double from, double along, bool backwards)
         {
@@ -3499,6 +3504,11 @@ private:
         for (auto a = 0.0; grain->rise > fade && a < std::min (fade, grain->length); a += 1.0)
             lost += grainMain (*grain, a) * (1.0 - grainCurve (a / fade, grain->bend));
         grain->norm = std::min (0.5 * grain->length / std::max (grain->length * area - lost, 1.0e-9), grainLoudest);
+        // tropic: set by the Size it was born with, and kept (fixes.py, "a grain keeps its loudness")
+        grain->level = voice.inPreset
+            ? 1.0F / std::clamp (static_cast<float> (0.1 + 15.9 * static_cast<double> (voice.grainSettings.size)),
+                                 2.0F, static_cast<float> (grainsPerVoice))   // tropic: fixes.py, "grains: no louder than two at once"
+            : grainGain;
     }
 
     // tropic: Studio's grain window (fixes.py, "grains: Studio's window"): on each side of its peak a hyperbola
@@ -3539,14 +3549,9 @@ private:
             ? std::min (
                 sampleRate,
                 config.grainBpmSync
-                    ? granularRateHz (voice.granularRate, currentTempoBpm, true)
-                    : 1.0 + 99.0 * static_cast<double> (voice.granularRate))
+                    ? granularRateHz (voice.grainSettings.rate, currentTempoBpm, true)
+                    : 1.0 + 99.0 * static_cast<double> (voice.grainSettings.rate))   // tropic: (fixes.py, "the grain clock goes in steps")
             : grainRate;
-        const auto gain = voice.inPreset
-            ? 1.0F / std::clamp (static_cast<float> (
-                    0.1 + 15.9 * static_cast<double> (voice.granularSize)),
-                    2.0F, static_cast<float> (grainsPerVoice))   // tropic: fixes.py, "grains: no louder than two at once"
-            : grainGain;
         const bool running = voice.active && noteGrainRate > 0.0;
         // tropic: the clock counts samples to the next grain; a shorter gap counts from the moment the rate rises, a longer one
         // from the next grain (fixes.py, "grains: a new rate counts from now")
@@ -3567,6 +3572,7 @@ private:
                     + config.ampEnvelopeScan.offset (ampLevel),
                 0.0F, 1.0F);
             voice.grainScanOffset += 4.0 * (scan - 0.5);
+            voice.grainScansBack = scan < 0.5F;
         }
         if (launch && onTick)
             startGrain (voice, grainPeak);
@@ -3608,7 +3614,7 @@ private:
             // tropic: Studio's grain window, fixed at the grain's launch (fixes.py, "grains: Studio's window")
             const auto grainWidth = voice.inPreset
                 ? voice.granularStereoWidth : config.grainWidth;
-            const auto window = grainWindow (grain, 0.001 * sampleRate) * gain;
+            const auto window = grainWindow (grain, 0.001 * sampleRate) * grain.level;
             const auto frame = inside (position) ? readFrames (region, position, false) : StereoFrame {};
             // tropic: the first of the pair plays the sample's left side and the second its right (fixes.py, "grains: a pair
             // at a time")
