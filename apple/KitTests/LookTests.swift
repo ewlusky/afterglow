@@ -524,6 +524,40 @@ final class LookTests: XCTestCase {
     }
   }
 
+  /// A pad that plays is lit as a whole, more the harder it is pressed, a loop's less than a finger's, and goes out by
+  /// itself; what lies on it can still be told from it.
+  func testAPadIsLitWhileItPlays() {
+    XCTAssertGreaterThan(PadLamp.finger(press: 0.9, age: 1), PadLamp.finger(press: 0.1, age: 1) + 0.2)
+    XCTAssertGreaterThan(PadLamp.finger(press: 0.1, age: 0), PadLamp.finger(press: 0.1, age: 1) + 0.15, "it flashes as it lands")
+    XCTAssertEqual(PadLamp.finger(press: 0.1, age: 0, calm: true), PadLamp.finger(press: 0.1, age: 1), "and does not with Reduce Motion")
+    XCTAssertLessThan(PadLamp.other(sounds: 1), PadLamp.finger(press: 0.1, age: 1) + 0.0001)
+    var v = PadLamp.finger(press: 1, age: 0), t = 0.0
+    XCTAssertLessThanOrEqual(v, PadLamp.most)
+    while v > 0 && t < 2 { (v, t) = (PadLamp.next(v, to: 0, dt: 1.0 / 120), t + 1.0 / 120) }
+    XCTAssertGreaterThan(t, 0.1)
+    XCTAssertLessThan(t, 0.4)
+
+    var scene = PadScene(), dark = LightList(room: 5000), lit = LightList(room: 5000)
+    scene.tiles = Array(repeating: PadTile(kind: .scale, strength: 0.4), count: 25)
+    PadLight.draw(scene, touches: [], rings: [], at: (0, 0), in: &dark)
+    scene.lit = (0..<25).map { $0 == 12 ? PadLamp.most : 0 }
+    PadLight.draw(scene, touches: [], rings: [], at: (0, 0), in: &lit)
+    XCTAssertEqual(dark.shapes.count, lit.shapes.count, "it costs no shape")
+    XCTAssertEqual(zip(dark.shapes, lit.shapes).filter { $0.colour != $1.colour }.count, 1)
+    for ink in Ink.of { XCTAssertGreaterThan(ink.deep.mix(ink.main, PadLamp.most).contrast(ink.hot), 1.7) }
+  }
+
+  /// What a knob takes away is shown as well as what it adds.
+  func testAPictureShowsWhatIsTakenAway() {
+    let soft = made(band: 8, dies: 2).dots(rings: 13), other = made(band: 18, dies: 2).dots(rings: 13)
+    var list = LightList(room: 2 * 1400)
+    PictureLight.changed(soft, to: other, in: &list, x: 100, y: 100, radius: 90, ink: .sky, strength: 1, hollow: true)
+    XCTAssertGreaterThan(list.shapes.filter { $0.kind == LightShape.ring }.count, 10)
+    XCTAssertLessThan(list.shapes.count, list.room)
+    let half = soft[40].toward(other[40], 0.5)
+    XCTAssertEqual(half.r, (soft[40].r + other[40].r) / 2, accuracy: 1e-9)
+  }
+
   // MARK: a face, and the iPad's drawing
 
   /// A note starts the picture and ends it; a take that closes says so once; nothing moves when nothing sounds.

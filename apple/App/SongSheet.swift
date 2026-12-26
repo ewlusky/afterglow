@@ -57,9 +57,9 @@ struct SongSheet: View {
         heading("Whole mix")
         DotFader(label: "The whole mix", value: song.volume, ink: .bone, reset: 0.8, steps: 17) { app.setVolume($0) }.frame(height: 44)
 
-        heading("To try")
+        heading("Room")
         toggle("Smoother room", app.smoothRoom) { app.smoothRoom.toggle() }
-        Text("The echo of the room starts denser. Play a short sound with it on and off, and tell us which you like.")
+        Text("Off, as it comes: single echoes at first. On: the room’s echo starts denser.")
           .font(.look(14, .medium)).foregroundColor(Ink.dim.color)
       }
       .padding(.horizontal, 20)

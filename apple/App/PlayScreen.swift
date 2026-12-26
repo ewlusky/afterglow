@@ -395,11 +395,11 @@ struct PadsPage: View {
         Spacer(minLength: 0)
       case .effects:
         Spacer(minLength: 0)
-        EffectsMain().frame(width: l.pads, height: l.pads).padding(.vertical, 4)
+        EffectsMain().frame(width: l.pads, height: l.pads).padding(.vertical, 4).modifier(Arrives())
         Spacer(minLength: 0)
       case .chords, .arp:
         // (as large as the settings under it leave it)
-        HandsMain().frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 12).padding(.top, 4)
+        HandsMain().frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 12).padding(.top, 4).modifier(Arrives())
       }
       PageFoot(touch: $touch).padding(.horizontal, 16).padding(.vertical, l.gap)
     }
@@ -544,6 +544,7 @@ private struct KitNames: View {
         Text(Said.name(board.tiles[i].label))
           .font(.custom(Letters.strong.name, fixedSize: max(10, cell * 0.155)))
           .foregroundColor(Ink.cream.color)
+          .shadow(color: Ink.ground.color.opacity(0.9), radius: 1.5)      // (it is read on a pad that is lit, too)
           .lineLimit(1)
           .minimumScaleFactor(0.6)
           .frame(width: cell * 0.84)

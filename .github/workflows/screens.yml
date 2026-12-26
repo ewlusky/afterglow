@@ -13,13 +13,13 @@ on:
     inputs:
       ipad:
         description: ATELIER's states (apple/Atelier/StageDesk.swift, pose), or none
-        default: seated-turned stage-turned seated-sound-turned seated-chords-turned seated-effects-turned seated-loops-turned seated-rows-turned:20 seated-sounds-turned seated-layouts-turned seated-song-turned seated-instruments-turned stage seated seated-sound seated-effects seated-loops
+        default: seated-turned stage-turned seated-sound-turned seated-chords-turned seated-chords-key-turned seated-press-turned seated-effects-turned seated-loops-turned seated-rows-turned:20 seated-sounds-turned seated-layouts-turned seated-song-turned seated-instruments-turned stage seated seated-sound seated-effects seated-loops
       iphone:
         description: AFTERGLOW's states on a large iPhone (apple/App/Shots.swift), or none
-        default: grid take band loops rows:28 chords arp effects sounds touch song kit instruments
+        default: grid take band loops rows:28 chords inkey arp effects sounds touch song kit instruments
       small:
         description: The same on the smallest iPhone, or none
-        default: band loops chords arp effects touch
+        default: band loops chords inkey arp effects touch
 
 permissions:
   contents: read

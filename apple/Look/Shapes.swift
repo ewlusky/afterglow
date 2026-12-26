@@ -11,9 +11,10 @@ struct LightShape {
   /// A rectangle's corners.
   var radius: Float = 0
   var kind: Float = 0
-  /// A ring's width.
+  /// A ring's width; how light a rectangle's upper rim is, 0 ... 1.
   var line: Float = 0
-  var spare: Float = 0
+  /// How much lighter a rectangle's top is than its middle, and darker its foot, 0 ... 1.
+  var lift: Float = 0
 
   static let rectangle: Float = 0, glow: Float = 1, ring: Float = 2, dot: Float = 3
 }
@@ -33,11 +34,12 @@ struct LightList {
 
   private mutating func add(_ s: LightShape) { if shapes.count < room { shapes.append(s) } }
 
-  mutating func box(x: Double, y: Double, width: Double, height: Double, corner: Double, _ c: RGB, alpha: Double = 1) {
+  /// `lift` and `rim`: it stands a little off its ground, lighter at the top, with light along its upper edge (0: flat).
+  mutating func box(x: Double, y: Double, width: Double, height: Double, corner: Double, _ c: RGB, alpha: Double = 1, lift: Double = 0, rim: Double = 0) {
     var col = c.simd
     col.w = Float(alpha)
     add(LightShape(centre: SIMD2(Float(x + width / 2), Float(y + height / 2)), extent: SIMD2(Float(width / 2), Float(height / 2)),
-                   colour: col, radius: Float(corner), kind: LightShape.rectangle))
+                   colour: col, radius: Float(corner), kind: LightShape.rectangle, line: Float(rim), lift: Float(lift)))
   }
 
   mutating func dot(_ x: Double, _ y: Double, _ r: Double, _ c: RGB, alpha: Double = 1) {

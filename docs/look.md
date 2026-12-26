@@ -5,22 +5,27 @@ of shapes (tested on Linux), one shader (`Light.metal`) draws them. Who draws wh
 
 ## The rules
 
-1. At rest everything is matte ink. Only what sounds glows.
+1. At rest everything is matte ink, pads and keys a little lighter at the top so that they stand off the page. Only what sounds glows.
 2. Colour is the instrument, shape is the sound. Left pad sun, keys sky, right pad orchid, extra iris; on the iPhone the same four are the four
    instruments. Cream is the home note, a value, or the whole mix. Red is recording and nothing else.
 3. Every sound has a picture computed from its own recording by our engine: time runs from the top down both sides, the left side is the left
    ear, low tones sit in the middle, high ones at the rim, a bigger dot is stronger. What all sounds share is turned down (half of the
    library's mean is subtracted), or they look alike.
-4. White is what a touch, a knob or an effect ADDS: the measured difference between two recordings.
+4. White is what a touch, a knob or an effect ADDS: the measured difference between two recordings. On a sound's page an empty ring is what it
+   takes away, the picture goes with a knob while it is turned, and a line says what it did ("Grit here makes it louder and brighter").
 5. One plain line says what to do now. When something is happening it comes first and larger ("Recording, 3 bars left").
 6. Pads: a bigger dot is closer to home. A touch is halftone light, the notes a chord adds are rings, a lift is a ring that opens, a slide
-   leaves a short trail. The note map stays readable while playing.
+   leaves a short trail. The pad that plays is lit as a whole under that light, more the harder it is pressed (`PadLamp`), and one a loop plays
+   less. The note map stays readable while playing.
 7. Record has three shapes, not only three colours: a ring with a red dot, a number, a red disc with a square.
 8. The count-in lights the pads as digits without hiding the notes.
 9. On the stage, sideways is pan, closer and bigger is louder. Drag a player to mix it, hold it to mute.
 10. Loops: place on the ring is time, dot size is loudness, white is now.
 11. The sound picks its touch layout. The name beside the pad opens all seven; a layout picked by hand stays with that sound.
-12. "Show me" plays a sound's touches by itself, with one line for each.
+12. Chords stand on the circle of fifths or as the seven of the key, by their steps. The one touched last is outlined, and its shape can be changed
+    under them: for that chord alone, kept for each instrument (`ChordBook`).
+13. What is pressed gives way a little, a chord blooms, a page fades in. Nothing of it waits before a note, and with Reduce Motion nothing moves.
+14. "Show me" plays a sound's touches by itself, with one line for each.
 
 ## Values
 

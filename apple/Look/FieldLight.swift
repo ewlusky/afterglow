@@ -53,9 +53,10 @@ enum FieldLight {
 
 extension PictureLight {
   /// A sound (`before`) and what became of it (`after`): what is left of it in its colour, what was added in white, what
-  /// was taken away as its shadow. `strength`: 1 lit, less: it stands ready.
+  /// was taken away as its shadow, or (`hollow`) as an empty ring, which is seen on a dark page too. `strength`: 1 lit, less:
+  /// it stands ready.
   static func changed(_ before: [SoundPicture.Dot], to after: [SoundPicture.Dot], in list: inout LightList, x: Double, y: Double, radius: Double, ink: Ink,
-                      strength: Double, at: Double? = nil) {
+                      strength: Double, at: Double? = nil, hollow: Bool = false) {
     let dark = ink.deep.mix(Ink.ground, 0.45)
     func tone(_ c: RGB) -> RGB { strength >= 1 ? c : dark.mix(c, strength) }
     func here(_ time: Double) -> Bool { at.map { abs($0 - time) < 0.035 } ?? false }
@@ -66,7 +67,9 @@ extension PictureLight {
     for (a, b) in zip(before, after) {
       let px = x + a.x * radius, py = y + a.y * radius
       if b.r > a.r + 0.0045 && b.value > 0.08 { list.dot(px, py, b.r * radius, tone(.white)) }
-      if b.r < a.r - 0.0045 && a.value > 0.08 { list.dot(px, py, a.r * radius, dark) }
+      if b.r < a.r - 0.0045 && a.value > 0.08 {
+        if hollow { list.ring(px, py, max(1.6, a.r * radius), line: 1.1, ink.main.mix(ink.panel, 0.25)) } else { list.dot(px, py, a.r * radius, dark) }
+      }
       let c = !a.on ? ink.faint : here(a.time) ? ink.hot : ink.rest.mix(ink.main, a.ring)
       list.dot(px, py, min(a.r, b.r) * radius, tone(c))
     }

@@ -23,6 +23,10 @@ final class Desk: ObservableObject {
   @Published var page = DeskPage.pads { didSet { if page != oldValue { left(oldValue) } } }
   /// Every instrument's chords and arp, and the four effects, as the engine has them.
   @Published fileprivate(set) var extras = Extras()
+  /// The shapes a person gave the chords, and the place of the one that was touched last.
+  @Published fileprivate(set) var book = ChordBook.kept(in: .standard) ?? ChordBook()
+  @Published fileprivate(set) var chosen: Int?
+  fileprivate var pressed: Set<Int> = []
   /// The effect in front, those a finger is on, and what each makes of the instrument in front, measured.
   @Published var card = 2
   @Published fileprivate(set) var touched: Set<Int> = []
@@ -325,7 +329,25 @@ extension Desk {
 
   func wheel(_ app: Afterglow) -> ChordWheel {
     let key = app.song.key
-    return ChordWheel(key: key, scale: app.engine.map { engine in (0..<12).filter { engine.inScale(note: 60 + key + $0) } } ?? [])
+    return ChordWheel(key: key, scale: app.engine.map { engine in (0..<12).filter { engine.inScale(note: 60 + key + $0) } } ?? [],
+                      shapes: book.tracks[app.song.selected], inKey: book.inKey)
+  }
+
+  /// The chord touched last gets another shape, for this instrument alone; while a finger holds it, it changes as it sounds.
+  func give(_ shape: ChordShape) {
+    guard let place = chosen, let app = app else { return }
+    book.give(shape, to: place, track: app.song.selected)
+    book.keep(in: .standard)
+    for s in wheel(app).spots where s.place == place && pressed.contains(s.id) { chord(s, on: true) }
+  }
+
+  /// The circle, or the chords of the key.
+  func turnWheel() {
+    letGo()
+    pressed = []
+    chosen = nil
+    book.inKey.toggle()
+    book.keep(in: .standard)
   }
 
   /// How a chord of the wheel is played now.
@@ -337,8 +359,13 @@ extension Desk {
 
   /// A chord of the wheel goes down or comes up.
   func chord(_ spot: ChordWheel.Spot, on: Bool) {
-    guard on else { return lift(100 + spot.id) }
+    guard on else {
+      pressed.remove(spot.id)
+      return lift(100 + spot.id)
+    }
     guard let app = app, let engine = app.engine else { return }
+    pressed.insert(spot.id)
+    if page == .chords, chosen != spot.place { chosen = spot.place }
     if app.transport.phrase { app.phrase(false) }
     let t = app.song.selected
     way(spot).play(spot, on: engine, track: t, extras.tracks[t]) { notes in

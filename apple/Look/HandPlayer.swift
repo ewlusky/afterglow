@@ -41,8 +41,7 @@ extension SoundPictures.Hand {
   func says(_ a: SoundPictures.Answer?) -> String {
     if self == .glide { return "Sideways bends the note" }
     guard let a = a else { return " " }
-    if a.words.isEmpty { return how + (a.changes ? " changes its tone" : " hardly changes this sound") }
-    return how + " makes it " + (a.words.count == 1 ? a.words[0] : a.words.dropLast().joined(separator: ", ") + " and " + a.words.last!)
+    return how + a.says
   }
 
   /// What the white in its picture is.
@@ -58,6 +57,62 @@ extension SoundPictures.Hand {
 
   /// The ones a sound answers: a kit knows only how hard it is struck.
   static func of(kit: Bool) -> [SoundPictures.Hand] { kit ? [.strike] : [.strike, .press, .glide, .slide, .lift] }
+}
+
+extension SoundPictures.Answer {
+  /// What it did to the sound, after the name of what did it.
+  var says: String {
+    if words.isEmpty { return changes ? " changes its tone" : " hardly changes this sound" }
+    return " makes it " + (words.count == 1 ? words[0] : words.dropLast().joined(separator: ", ") + " and " + words.last!)
+  }
+
+  /// A knob and what it does where it stands, 0 ... 1. `a`: nil while it is not measured yet.
+  static func says(knob name: String, at v: Double, _ a: SoundPictures.Answer?) -> String {
+    if abs(v - 0.5) < 0.02 { return "\(name) is where this sound was made." }
+    return a.map { "\(name) here" + $0.says + "." } ?? "White is what \(name) adds here."
+  }
+}
+
+/// What the picture of a sound is, written round it: one note, from its start at the top to its end at the foot, down both
+/// sides at once; low tones in the middle, high ones at the rim. Under it, what the three kinds of dots are.
+struct PictureWords: View {
+  let ink: Ink
+  /// The picture's margin in its view (AnswerHost).
+  let margin: CGFloat
+
+  var body: some View {
+    GeometryReader { geo in
+      let r = min(geo.size.width, geo.size.height) / 2 - margin, x = geo.size.width / 2, y = geo.size.height / 2
+      Text("note starts").position(x: x, y: y - r - margin / 2)
+      Text("note ends").position(x: x, y: y + r + margin / 2)
+      Text("low").position(x: x, y: y)
+      Text("high").position(x: x + r * 0.71 + 24, y: y + r * 0.71 + 8)
+      Text("left ear").frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      Text("right ear").frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+    }
+    .lineLimit(1)
+    .font(.look(13.5, .medium))
+  }
+
+  /// The key to the dots.
+  static func key(_ ink: Ink) -> some View {
+    HStack(spacing: 16) {
+      one("this sound") { Circle().fill(ink.main.color) }
+      one("added") { Circle().fill(Color.white) }
+      one("taken away") { Circle().strokeBorder(ink.main.color, lineWidth: 1.5) }
+    }
+    .font(.look(13.5, .medium))
+    .foregroundColor(ink.say.color)
+    .lineLimit(1)
+    .accessibilityHidden(true)
+  }
+
+  private static func one<Dot: View>(_ words: String, @ViewBuilder _ dot: () -> Dot) -> some View {
+    HStack(spacing: 6) {
+      dot().frame(width: 10, height: 10)
+      Text(words)
+    }
+  }
 }
 
 /// Plays one touch on a sound as Core/glow_picture.c measured it: it grows over the first half second and lets go at 1.4.
@@ -107,7 +162,8 @@ final class HandPlayer {
   }
 }
 
-/// A sound and, in white, what a touch, a knob or an effect adds to it.
+/// A sound and what a touch, a knob or an effect does to it: white is what it adds, an empty ring is what it takes away.
+/// From one picture to the next the dots grow and shrink on their way.
 final class AnswerSurface: LightSurface {
   /// When what is shown began to play; nil: it rests. Read as it draws.
   var since: (() -> CFTimeInterval?)?
@@ -117,6 +173,11 @@ final class AnswerSurface: LightSurface {
   var margin = 20.0 { didSet { if margin != oldValue { wake() } } }
   private var before: [SoundPicture.Dot] = []
   private var after: [SoundPicture.Dot] = []
+  /// Where they are on their way there.
+  private var shownBefore: [SoundPicture.Dot] = []
+  private var shownAfter: [SoundPicture.Dot] = []
+  /// How long they take for two thirds of the way, seconds.
+  private static let glide = 0.05
 
   init() {
     super.init(room: 2 * 1400, rate: 60, ground: Ink.ground)
@@ -133,8 +194,28 @@ final class AnswerSurface: LightSurface {
 
   override func compose(now: CFTimeInterval, dt: Double) -> Bool {
     let r = Double(min(bounds.width, bounds.height)) / 2 - margin, at = since?().map { SoundPicture.place(seconds: now - $0) }
-    PictureLight.compare(before, with: after, in: &list, x: Double(bounds.width) / 2, y: Double(bounds.height) / 2, radius: r, ink: ink, at: at)
-    return (at ?? 9) > 1.05
+    let k = UIAccessibility.isReduceMotionEnabled ? 1 : 1 - exp(-dt / AnswerSurface.glide)
+    let a = AnswerSurface.step(&shownBefore, to: before, k), b = AnswerSurface.step(&shownAfter, to: after, k)
+    let x = Double(bounds.width) / 2, y = Double(bounds.height) / 2
+    if let at = at, at < 1.05 { list.glow(x, y, r * 1.4, ink.main, alpha: 0.3 * (1 - at * 0.7)) }
+    PictureLight.changed(shownBefore, to: shownAfter, in: &list, x: x, y: y, radius: r, ink: ink, strength: 1, at: at, hollow: true)
+    return (at ?? 9) > 1.05 && a && b
+  }
+
+  /// -> true: they are there.
+  private static func step(_ now: inout [SoundPicture.Dot], to want: [SoundPicture.Dot], _ k: Double) -> Bool {
+    guard k < 1, now.count == want.count else {
+      now = want
+      return true
+    }
+    var far = 0.0
+    for i in now.indices {
+      now[i] = now[i].toward(want[i], k)
+      far = max(far, abs(now[i].r - want[i].r))
+    }
+    guard far < 0.0004 else { return false }
+    now = want
+    return true
   }
 }
 

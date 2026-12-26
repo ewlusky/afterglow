@@ -82,10 +82,10 @@ enum KeyLight {
       if k.black {
         // (a rim of the ground, so that it stands off the white keys)
         list.box(x: x - 2, y: o.y, width: w + 4, height: k.h + 2, corner: 6, Ink.ground)
-        list.box(x: x, y: o.y, width: w, height: k.h, corner: 5, (inside ? ink.rest.darker(0.78) : RGB(0x26222D)).mix(ink.main, on))
+        list.box(x: x, y: o.y, width: w, height: k.h, corner: 5, (inside ? ink.rest.darker(0.78) : RGB(0x26222D)).mix(ink.main, on), lift: PadLamp.lift, rim: PadLamp.rim)
       } else {
         // (outside the scale a white key is grey, not dark: the keys still read as a piano's)
-        list.box(x: x, y: o.y, width: w, height: k.h, corner: 7, (inside ? face.fill : RGB(0x423C49)).mix(ink.main, on))
+        list.box(x: x, y: o.y, width: w, height: k.h, corner: 7, (inside ? face.fill : RGB(0x423C49)).mix(ink.main, on), lift: PadLamp.lift)
       }
       let cy = o.y + k.h - max(14, k.w * 0.62), q = k.black ? k.w * 1.1 : k.w
       if on < 0.5 { list.dot(o.x + k.middle, cy, max(1.4, q * face.radius), face.dot) }

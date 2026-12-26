@@ -142,12 +142,15 @@ private struct Wheel: View {
 
   var body: some View {
     if let engine = model.engine {
-      let look = NoteLook(engine: engine, track: desk.front), wheel = ChordWheel(key: look.key, scale: look.scale)
+      let wheel = desk.wheel(engine)
       // (into a loop go the chords that the player makes by itself: the others rest meanwhile)
       let laying = model.picture.recording == desk.front && desk.dials.tracks[desk.front].chords
-      WheelView(wheel: wheel, ink: ink, notes: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [],
-                closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
-                name: { engine.keyName($0) }) { [weak desk] s, on in desk?.chord(s, on: on) }
+      VStack(spacing: 8) {
+        WheelView(wheel: wheel, ink: ink, notes: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [],
+                  closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
+                  name: { engine.keyName($0) }, play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
+        ChordBar(wheel: wheel, ink: ink, chosen: desk.chosen, closed: laying, name: { engine.keyName($0) }, layout: { desk.turnWheel() }) { desk.give($0) }
+      }
     }
   }
 }
