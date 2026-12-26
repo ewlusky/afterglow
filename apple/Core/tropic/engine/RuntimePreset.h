@@ -430,8 +430,10 @@ private:
         const RuntimeModulationRoute& route, const NoteModulationState* voice,
         const VoiceModulationFrame& values,
         const PerformanceSnapshot& performance, bool& bipolar) const noexcept;
-    [[nodiscard]] std::array<VoiceModulationFrame, mpeVoiceCount>
-        modulationFrames (const PerformanceSnapshot& performance) noexcept;
+    // tropic (speed): fills frames, which the caller keeps from sample to sample; a voice that does not sound has only
+    // its first few fields written, so only one that did a sample ago is cleared
+    void modulationFrames (const PerformanceSnapshot& performance,
+                           std::array<VoiceModulationFrame, mpeVoiceCount>& frames) noexcept;
     void advanceModulation (
         const PerformanceSnapshot& performance,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& frames,
