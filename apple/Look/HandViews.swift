@@ -376,6 +376,184 @@ struct ChordBar: View {
   }
 }
 
+// MARK: the strings
+
+/// The strings that ring: when each stops, and which are lit.
+final class StringsRinging: ObservableObject {
+  @Published private(set) var lit: Set<Int> = []
+  /// Ends a string's note.
+  var lift: (Int) -> Void = { _ in }
+  private var ring = ChordStrings.Ring()
+  private var ends: [Int: DispatchWorkItem] = [:]
+
+  func down(_ i: Int, strike: () -> Void) {
+    ends.removeValue(forKey: i)?.cancel()
+    if let old = ring.pluck(i) { end(old) }
+    strike()
+    lit.insert(i)
+  }
+
+  /// The finger has left it.
+  func up(_ i: Int) {
+    guard ring.order.contains(i) else { return }
+    ends.removeValue(forKey: i)?.cancel()
+    let w = DispatchWorkItem { [weak self] in self?.end(i) }
+    ends[i] = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + ChordStrings.rings, execute: w)
+  }
+
+  private func end(_ i: Int) {
+    ends.removeValue(forKey: i)?.cancel()
+    ring.end(i)
+    lit.remove(i)
+    lift(i)
+  }
+  func silence() { for i in ring.order { end(i) } }
+}
+
+/// The strings under the seven chords, tuned to the one touched last.
+struct StringsView: View {
+  @ObservedObject var ringing: StringsRinging
+  let notes: [Int]
+  let ink: Ink
+  let root: Int
+  /// Why they cannot be played now; nil: they can.
+  let closed: String?
+  let name: (Int) -> String
+  /// A string is plucked, that hard, or the finger has left it (nil).
+  let play: (Int, Int?) -> Void
+  @Environment(\.accessibilityReduceMotion) private var calm
+
+  var body: some View {
+    GeometryReader { geo in
+      let step = geo.size.width / CGFloat(max(1, notes.count))
+      ZStack {
+        RoundedRectangle(cornerRadius: 20, style: .continuous).fill(ink.rest.mix(ink.panel, 0.8).color)
+        ForEach(notes.indices, id: \.self) { i in
+          let on = ringing.lit.contains(i), home = notes[i] % 12 == root, thick = 5 - CGFloat(i) * 0.4
+          VStack(spacing: 4) {
+            Capsule().fill((on ? ink.hot : home ? Ink.cream : ink.high.mix(ink.panel, 0.35)).color)
+              .frame(width: on ? thick + 3 : thick)
+              .shadow(color: ink.main.color.opacity(on ? 0.9 : 0), radius: 9)
+              .animation(calm ? nil : on ? .easeOut(duration: 0.04) : .easeOut(duration: 0.35), value: on)
+            Text(Said.key(name(notes[i] % 12))).font(.look(13.5, .medium)).foregroundColor((home ? Ink.cream : ink.say.mix(.white, 0.3)).color).lineLimit(1)
+          }
+          .padding(.top, 10)
+          .padding(.bottom, 6)
+          .position(x: step * (CGFloat(i) + 0.5), y: geo.size.height / 2)
+          .frame(height: geo.size.height)
+        }
+        .opacity(closed == nil ? 1 : 0.2)
+        if let why = closed {
+          Text(why).font(.look(15, .medium)).foregroundColor(Ink.cream.color).multilineTextAlignment(.center).padding(.horizontal, 12)
+        } else {
+          StrumTouch(count: notes.count, play: play)
+        }
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(closed ?? "Strings of the chord")
+    .accessibilityHint(closed == nil ? "Strums them" : "")
+    .accessibilityAddTraits(closed == nil ? .isButton : [])
+    .accessibilityAction {
+      guard closed == nil else { return }
+      for i in notes.indices {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 * Double(i)) {
+          play(i, ChordStrings.velocity(nil))
+          play(i, nil)
+        }
+      }
+    }
+  }
+}
+
+/// Fingers on the strings: each string a finger crosses is plucked, as hard as the finger is fast.
+private struct StrumTouch: UIViewRepresentable {
+  let count: Int
+  let play: (Int, Int?) -> Void
+
+  func makeUIView(context: Context) -> StrumView {
+    let v = StrumView()
+    v.isMultipleTouchEnabled = true
+    v.backgroundColor = .clear
+    v.isAccessibilityElement = false
+    return v
+  }
+  func updateUIView(_ v: StrumView, context: Context) {
+    v.count = count
+    v.play = play
+  }
+  static func dismantleUIView(_ v: StrumView, coordinator: ()) { v.releaseAll() }
+}
+
+private final class StrumView: UIView {
+  var count = ChordStrings.count
+  var play: (Int, Int?) -> Void = { _, _ in }
+  private var held: [ObjectIdentifier: (string: Int, x: CGFloat, at: TimeInterval)] = [:]
+
+  private func string(_ x: CGFloat) -> Int { min(count - 1, max(0, Int(x / max(1, bounds.width) * CGFloat(count)))) }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for t in touches {
+      let x = t.location(in: self).x, i = string(x)
+      held[ObjectIdentifier(t)] = (i, x, t.timestamp)
+      play(i, ChordStrings.velocity(nil))
+    }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+    for t in touches {
+      guard var h = held[ObjectIdentifier(t)] else { continue }
+      for c in event?.coalescedTouches(for: t) ?? [t] {
+        let x = c.location(in: self).x, i = string(x), dt = c.timestamp - h.at
+        guard dt > 0 else { continue }
+        let hard = ChordStrings.velocity(Double(abs(x - h.x)) / dt)
+        for s in ChordStrings.crossed(from: h.string, to: i) {
+          play(h.string, nil)
+          play(s, hard)
+          h.string = s
+        }
+        (h.x, h.at) = (x, c.timestamp)
+      }
+      held[ObjectIdentifier(t)] = h
+    }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { up(touches) }
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { up(touches) }
+  override func willMove(toWindow window: UIWindow?) {
+    if window == nil { releaseAll() }
+    super.willMove(toWindow: window)
+  }
+
+  private func up(_ touches: Set<UITouch>) { for t in touches { if let h = held.removeValue(forKey: ObjectIdentifier(t)) { play(h.string, nil) } } }
+  func releaseAll() {
+    let all = held.values
+    held = [:]
+    for h in all { play(h.string, nil) }
+  }
+}
+
+/// The seven chords with the strings under them, or the circle by itself.
+struct ChordsAndStrings<Chords: View, Strings: View>: View {
+  let strings: Bool
+  @ViewBuilder let chords: () -> Chords
+  @ViewBuilder let under: () -> Strings
+
+  var body: some View {
+    if strings {
+      GeometryReader { geo in
+        VStack(spacing: 8) {
+          chords().frame(maxHeight: .infinity)
+          under().frame(height: min(170, max(80, geo.size.height * 0.34)))
+        }
+      }
+    } else {
+      chords()
+    }
+  }
+}
+
 // MARK: the rings
 
 enum ArpRings {

@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -523,6 +524,16 @@ private:
     std::array<RuntimeKeytracking, 4> keytracking;
     std::array<RuntimeMultiMod, 2> multiMods;
     std::array<EnvelopeSettings, 4> modulationEnvelopes;
+    // tropic (speed): what an envelope that nothing is wired to comes to at a tempo, kept instead of worked out for every
+    // voice and sample
+    struct StillEnvelope
+    {
+        EnvelopeSettings settings;
+        float wholeLevel = 0.0F, sustainLevel = 0.0F;
+        double tempo = std::numeric_limits<double>::quiet_NaN();
+        bool moves = false;
+    };
+    std::array<StillEnvelope, 4> stillEnvelopes;
     std::array<RuntimeLfo, 5> lfos;
     std::array<RuntimeMath, 4> maths;
     std::array<bool, 4> envelopeCompiled {};

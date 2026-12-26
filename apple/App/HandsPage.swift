@@ -82,9 +82,16 @@ struct HandsMain: View {
 
   private func wheel(_ t: Int) -> some View {
     let wheel = desk.wheel(app), laying = app.transport.recording == t && app.song.tracks[t].chords
-    return WheelView(wheel: wheel, ink: Ink.track(t), notes: desk.notes,
-                     closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
-                     name: { app.keyNames[(($0 % 12) + 12) % 12] }, play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
+    let name = { (n: Int) in app.keyNames[((n % 12) + 12) % 12] }
+    return ChordsAndStrings(strings: wheel.inKey) {
+      WheelView(wheel: wheel, ink: Ink.track(t), notes: desk.notes,
+                closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
+                name: name, play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
+    } under: {
+      if let s = desk.tuned(wheel) {
+        StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: Ink.track(t), root: s.root, closed: desk.stringsRest, name: name) { [weak desk] in desk?.string($0, $1) }
+      }
+    }
   }
 
   /// The rings go round what is held on an instrument; a finger on them holds the key's home chord.

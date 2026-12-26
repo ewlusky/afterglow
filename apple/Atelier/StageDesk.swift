@@ -25,6 +25,7 @@ final class StageDesk: ObservableObject {
   @Published private(set) var book = ChordBook.kept(in: .standard) ?? ChordBook()
   @Published private(set) var chosen: Int?
   private var pressed: Set<Int> = []
+  let strings = StringsRinging()
   /// "Show me" is under way.
   @Published private(set) var shows = false
   /// The keys on the glass start from this C.
@@ -534,6 +535,7 @@ final class StageDesk: ObservableObject {
   private func letGo() {
     stopTrying()
     pressed = []
+    strings.silence()
     held.allUp { send($0, $1, $2, track: $3) }
   }
 
@@ -554,6 +556,7 @@ final class StageDesk: ObservableObject {
   /// The chord touched last gets another shape, for this player alone; while a finger holds it, it changes as it sounds.
   func give(_ shape: ChordShape) {
     guard let place = chosen, let engine = model?.engine else { return }
+    strings.silence()
     book.give(shape, to: place, track: front)
     book.keep(in: .standard)
     for s in wheel(engine).spots where s.place == place && pressed.contains(s.id) { chord(s, on: true) }
@@ -566,6 +569,28 @@ final class StageDesk: ObservableObject {
     book.inKey.toggle()
     book.keep(in: .standard)
     speak()
+  }
+
+  /// The chord the strings are tuned to: the one touched last, or the key's home.
+  func tuned(_ wheel: ChordWheel) -> ChordWheel.Spot? { wheel.spots.first { $0.place == chosen } ?? wheel.spots.first { $0.home } ?? wheel.spots.first }
+
+  /// Why the strings rest: a loop plays a note again through the player's chords, and an arp plays what is held in its own time.
+  var stringsRest: String? {
+    let laying = model?.picture.recording == front
+    if dials.tracks[front].arp { return "Turn the arp off to strum" }
+    return laying && dials.tracks[front].chords ? "Turn chords off to record the strings" : nil
+  }
+
+  /// A string is plucked, that hard, or the finger has left it (nil).
+  func string(_ i: Int, _ velocity: Int?) {
+    guard let hard = velocity else { return strings.up(i) }
+    guard stringsRest == nil, let engine = model?.engine, let spot = tuned(wheel(engine)) else { return }
+    let notes = ChordStrings.notes(spot)
+    guard notes.indices.contains(i) else { return }
+    strings.lift = { [weak self] in self?.lift(200 + $0) }
+    strings.down(i) {
+      ChordStrings.play(notes[i], on: engine, track: front, dials.tracks[front]) { strike(200 + i, $0, press: 45, velocity: hard) }
+    }
   }
 
   /// How a chord of the wheel is played by the player in front now.
@@ -582,7 +607,10 @@ final class StageDesk: ObservableObject {
       return lift(finger)
     }
     pressed.insert(spot.id)
-    if chosen != spot.place { chosen = spot.place }
+    if chosen != spot.place {
+      strings.silence()
+      chosen = spot.place
+    }
     guard let engine = model?.engine else { return }
     way(spot).play(spot, on: engine, track: front, dials.tracks[front]) { strike(finger, $0, press: 45, velocity: 88) }
   }
@@ -721,10 +749,14 @@ final class StageDesk: ObservableObject {
         }
         // (a chord is held, and given another shape under the finger; "key": the same on the chords of the key)
         after(4.6) {
-          if words.contains("key") { self.turnWheel() }
+          if words.contains("key") {
+            self.turnWheel()
+            self.turnTrack { $0.arp = false }
+          }
           guard let engine = self.model?.engine, let s = self.wheel(engine).spots.first(where: { $0.fits && !$0.home && $0.kind == .major }) else { return }
           self.chord(s, on: true)
           self.give(.sus4)
+          if words.contains("key") { for i in 0..<5 { after(0.6 + 0.06 * Double(i)) { self.string(i, 96) } } }
         }
       case "press":
         // (a finger leans on each of the three surfaces)

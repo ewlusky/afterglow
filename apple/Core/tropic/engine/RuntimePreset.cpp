@@ -4597,13 +4597,11 @@ float PresetProcessor::modulationSourceValue (
     case RuntimeModulationSource::Macro4:
     case RuntimeModulationSource::Macro5:
     {
-        const std::array<float, 5> controls {{
-            performance.macro1, performance.macro2, performance.macro3,
-            performance.x, performance.y}};
-        const auto index = static_cast<std::size_t> (route.source)
-            - static_cast<std::size_t> (RuntimeModulationSource::Macro1);
-        return detail::isFinite (controls[index])
-            ? std::clamp (controls[index], 0.0F, 1.0F) : 0.0F;
+        const auto control = route.source == RuntimeModulationSource::Macro1 ? performance.macro1   // tropic (speed): only the one
+            : route.source == RuntimeModulationSource::Macro2 ? performance.macro2
+            : route.source == RuntimeModulationSource::Macro3 ? performance.macro3
+            : route.source == RuntimeModulationSource::Macro4 ? performance.x : performance.y;
+        return detail::isFinite (control) ? std::clamp (control, 0.0F, 1.0F) : 0.0F;
     }
     case RuntimeModulationSource::Strike:
         return voice == nullptr || route.sourceTarget >= mpeCurves.strike.size()
@@ -4736,19 +4734,28 @@ void PresetProcessor::modulationFrames (
             voice.strike, voice.glide, voice.slide, voice.press, voice.lift};
         if (! mpe.valid || mpe.inputs != mpeInputs)
         {
-            for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+            // tropic (speed): only the touches that moved; while a finger glides, slides or leans in, one or two of the
+            // five change from sample to sample, and all twenty curves were worked out for it
+            const auto moved = [&mpe, &mpeInputs] (const std::size_t input)
             {
-                mpe.values[0][lane] = evaluateModulationCurve (
-                    mpeCurves.strike[lane], voice.strike);
-                mpe.values[1][lane] = evaluateModulationCurve (   // tropic: an octave of bend is the whole of it
-                    mpeCurves.glide[lane], std::clamp (4.0F * voice.glide, -1.0F, 1.0F));   // (fixes.py, "the bend as a mover, an octave")
-                mpe.values[2][lane] = evaluateModulationCurve (
-                    mpeCurves.slide[lane], voice.slide);
-                mpe.values[3][lane] = evaluateModulationCurve (
-                    mpeCurves.press[lane], voice.press);
-                mpe.values[4][lane] = evaluateModulationCurve (
-                    mpeCurves.lift[lane], voice.lift);
-            }
+                return ! mpe.valid || mpe.inputs[input] != mpeInputs[input];
+            };
+            if (moved (0))
+                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+                    mpe.values[0][lane] = evaluateModulationCurve (mpeCurves.strike[lane], voice.strike);
+            if (moved (1))
+                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+                    mpe.values[1][lane] = evaluateModulationCurve (   // tropic: an octave of bend is the whole of it
+                        mpeCurves.glide[lane], std::clamp (4.0F * voice.glide, -1.0F, 1.0F));   // (fixes.py, "the bend as a mover, an octave")
+            if (moved (2))
+                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+                    mpe.values[2][lane] = evaluateModulationCurve (mpeCurves.slide[lane], voice.slide);
+            if (moved (3))
+                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+                    mpe.values[3][lane] = evaluateModulationCurve (mpeCurves.press[lane], voice.press);
+            if (moved (4))
+                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
+                    mpe.values[4][lane] = evaluateModulationCurve (mpeCurves.lift[lane], voice.lift);
             mpe.inputs = mpeInputs;
             mpe.valid = true;
         }
@@ -4765,9 +4772,9 @@ void PresetProcessor::modulationFrames (
         frame.maths = voice.lastMaths;
         frame.multiMod = voice.lastMultiMods;
 
-        const auto routeSum = [&] (
+        const auto wiredSum = [&] (
             const RuntimeModulationDestination destination,
-            const std::size_t lane)
+            const std::size_t lane) __attribute__ ((noinline))   // tropic (speed): so that a control without a wire costs one test
         {
             float offset = 0.0F;
             // tropic: key tracking's kinds, as in SourceProcessor (fixes.py, "Equator 1's key tracking on a modulator")
@@ -4776,6 +4783,8 @@ void PresetProcessor::modulationFrames (
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
             {
+                if (! routeGroups.meets (position, lane))   // tropic (speed): it goes elsewhere
+                    continue;
                 const auto& route = (*modulationRoutes)[routeGroups.route (position)];
                 if (route.destination != destination || route.target != lane)
                     continue;
@@ -4808,9 +4817,15 @@ void PresetProcessor::modulationFrames (
                 return others ? std::min (std::max (offset, keyLeast), std::max (keyMost, keyLeast)) * keyScale : keyAlone;
             return offset;
         };
+        const auto routeSum = [&] (const RuntimeModulationDestination destination, const std::size_t lane)
+        {
+            return routeGroups.reaches (destination, lane) ? wiredSum (destination, lane) : 0.0F;   // tropic (speed): most have no wire
+        };
         // tropic: what Lift alone adds (fixes.py, "Equator 1's lift")
         const auto liftSum = [&] (const RuntimeModulationDestination destination, const std::size_t lane)
         {
+            if (! routeGroups.reaches (destination, lane))
+                return 0.0F;
             float offset = 0.0F;
             for (auto position = routeGroups.begin (destination); position < routeGroups.end (destination); ++position)
             {
@@ -4832,7 +4847,12 @@ void PresetProcessor::modulationFrames (
             {
                 if (lane >= envelopeCompiled.size() || ! envelopeCompiled[lane])
                     continue;
-                auto settings = modulationEnvelopes[lane];
+                auto& still = stillEnvelopes[lane];   // tropic (speed): worked out afresh only if a wire moves it or the tempo has
+                auto& settings = still.settings;
+                const auto loops = oneOutput && modulationEnvelopes[lane].repeat == EnvelopeRepeat::AdAdr;   // tropic: "Equator 1's envelope loop"
+                if (still.moves || still.tempo != performance.tempoBpm)
+                {
+                settings = modulationEnvelopes[lane];
                 settings.keepsTime = oneOutput;   // tropic: fixes.py, "Equator 1's moved envelopes"
                 if (oneOutput && settings.sync)
                 {
@@ -4868,7 +4888,6 @@ void PresetProcessor::modulationFrames (
                     + (settings.longestSeconds - 0.0001F) * settings.normalizedAttack * settings.normalizedAttack;
                 // tropic: fixes.py, "a mod envelope's shortest attack": Studio's mod envelopes rise over 2.25 ms at
                 // the least and stay at the top 1.8 ms more before they fall (read unsynced; a synced attack is set below)
-                const auto loops = oneOutput && settings.repeat == EnvelopeRepeat::AdAdr;   // tropic: "Equator 1's envelope loop"
                 if (! loops && ! settings.sync && settings.attackSeconds < 0.00225F)
                 {
                     settings.attackSeconds = 0.00225F;
@@ -4896,14 +4915,18 @@ void PresetProcessor::modulationFrames (
                     settings.decaySeconds = 0.0001F
                         + (settings.longestSeconds - 0.0001F)
                             * settings.normalizedDecay * settings.normalizedDecay;
+                still.wholeLevel = wholeLevel;
+                still.sustainLevel = settings.sustainLevel;
+                still.tempo = performance.tempoBpm;
+                }
                 if (oneOutput)   // tropic: a key-up holds the level where it is (fixes.py, "Equator 1's key-up")
                 {
                     // tropic: and Lift, which comes with it, moves that level but no longer the sustain ("Equator 1's lift")
                     const auto lift = liftSum (RuntimeModulationDestination::EnvelopeLevel, lane);
                     if (! voice.release)
                     {
-                        voice.heldLevels[lane] = wholeLevel - lift;
-                        voice.heldSustains[lane] = settings.sustainLevel;
+                        voice.heldLevels[lane] = still.wholeLevel - lift;
+                        voice.heldSustains[lane] = still.sustainLevel;
                     }
                     // tropic: the first note a voice ever plays brings the Level knob in over four steps (fixes.py, "Equator 1's note starts")
                     const auto step = voice.firstNote < 0 ? 4 : static_cast<int> (std::min (3.0, voice.firstNote * 441.0 / rate + 1.0e-6)) + 1;
@@ -5435,6 +5458,15 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         std::make_unique<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> (
             preset.modulationRoutes);
     routeGroups.build (modulationRoutes->data(), modulationRouteCount);
+    for (std::size_t lane = 0; lane < stillEnvelopes.size(); ++lane)
+    {
+        stillEnvelopes[lane] = {};
+        for (const auto destination : {RuntimeModulationDestination::EnvelopeAttack, RuntimeModulationDestination::EnvelopeRelease,
+                 RuntimeModulationDestination::EnvelopeSustain, RuntimeModulationDestination::EnvelopeLevel,
+                 RuntimeModulationDestination::EnvelopeDecay, RuntimeModulationDestination::EnvelopePluckLevel,
+                 RuntimeModulationDestination::EnvelopePluckWidth})
+            stillEnvelopes[lane].moves |= routeGroups.reaches (destination, lane);
+    }
     grainsReadMultiMods = std::any_of (modulationRoutes->begin(), modulationRoutes->begin() + static_cast<std::ptrdiff_t> (modulationRouteCount),
         [] (const RuntimeModulationRoute& route)
         {
@@ -6261,7 +6293,6 @@ void PresetProcessor::processBlock (
     {
         std::uint64_t serial = 0;
         int note = 60;
-        float cutoffOffset = 0.0F;
         std::array<std::array<float, 10>, 2> filterOffsets {};
         std::array<float, 2> cutoffOffsets {};
         std::array<float, 5> left {}, right {};
@@ -6810,7 +6841,19 @@ void PresetProcessor::processBlock (
         }
         for (auto& mix : voices)
             if (mix.serial != 0)
-                mix = {};
+            {
+                mix.serial = 0;   // tropic (speed): the rest is set with the serial
+                mix.left = mix.right = {};
+            }
+        // tropic (speed): a voice's shared filters and outputs go by the last source that sounds in it, so only that one
+        // works them out
+        std::array<std::uint32_t, 6> leads {};
+        for (std::size_t i = sourceRenderCount, taken = 0; i-- > 0;)
+        {
+            const auto sounding = sources[sourceRenderOrder[i]].activeVoices();
+            leads[i] = sounding & ~static_cast<std::uint32_t> (taken);
+            taken |= sounding;
+        }
         std::array<bool, 6> played {};       // tropic: FM in a loop
         for (std::size_t i = 0; i < sourceRenderCount; ++i)
         {
@@ -6832,7 +6875,7 @@ void PresetProcessor::processBlock (
             }
             auto& frames = sourceFrames[source];
             sources[source].renderPresetFrame (
-                outputModulation, hasRoutes, noteValues, fmSources, frames);
+                outputModulation, hasRoutes, noteValues, fmSources, leads[i], frames);
             played[source] = true;
             if (sourceFeedsBack[source])            // tropic: FM in a loop (only what FM reads is kept)
                 for (std::size_t voice = 0; voice < frames.size(); ++voice)
@@ -6848,13 +6891,15 @@ void PresetProcessor::processBlock (
                 if (input.serial == 0)
                     continue;
                 auto& mix = voices[voice];
-                mix.serial = input.serial;
-                mix.note = input.note;
-                mix.cutoffOffset = input.cutoffOffset;
-                mix.filterOffsets = input.filterOffsets;
-                mix.cutoffOffsets = input.cutoffOffsets;
-                mix.gains = input.outputGains;
-                mix.filterSendOffsets = input.filterSendOffsets;
+                if ((leads[i] >> voice & 1U) != 0)
+                {
+                    mix.serial = input.serial;
+                    mix.note = input.note;
+                    mix.filterOffsets = input.filterOffsets;
+                    mix.cutoffOffsets = input.cutoffOffsets;
+                    mix.gains = input.outputGains;
+                    mix.filterSendOffsets = input.filterSendOffsets;
+                }
                 for (std::size_t bus = 0; bus < mix.left.size(); ++bus)
                 {
                     const auto gain = input.sourceSendOffsets[bus] == 0.0F
@@ -6953,17 +6998,9 @@ void PresetProcessor::processBlock (
                 {
                     if (filterVoiceSerials[voice] != mix.serial)
                         lane->startNote (mix.note);
-                    lane->modulateCutoff (mix.cutoffOffsets[filter]);
-                    const auto& offsets = mix.filterOffsets[filter];
-                    lane->modulateResonance (offsets[1]);
-                    lane->modulateDrive (offsets[2]);
-                    lane->modulateCombDelay (offsets[3]);
-                    lane->modulateCombMix (offsets[4]);
-                    lane->modulateCombFeedback (offsets[5]);
-                    lane->modulateWaveshaperBias (offsets[6]);
-                    lane->modulateWaveshaperLevel (offsets[7]);
-                    lane->modulateToneHighpass (offsets[8]);
-                    lane->modulateToneLowpass (offsets[9]);
+                    auto& offsets = mix.filterOffsets[filter];
+                    offsets[0] = mix.cutoffOffsets[filter];
+                    lane->modulate (offsets);
                     lane->processBlock (&mix.left[filter], &mix.right[filter], 1);
                 }
             }
