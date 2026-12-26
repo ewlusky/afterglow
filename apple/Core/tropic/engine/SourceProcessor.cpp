@@ -682,6 +682,9 @@ public:
             if (route.source == RuntimeModulationSource::Envelope && route.sourceTarget == 0)
                 newSampleEnvelopeRoutes[static_cast<std::size_t> (route.destination)] = true;
             if (route.source == RuntimeModulationSource::AmpEnvelope
+                || route.source == RuntimeModulationSource::Glide   // tropic: a touch on its way moves its wires on the grid
+                || route.source == RuntimeModulationSource::Slide
+                || route.source == RuntimeModulationSource::Press
                 || route.source == RuntimeModulationSource::Lfo1
                 || route.source == RuntimeModulationSource::Lfo
                 || route.source == RuntimeModulationSource::Envelope
@@ -891,8 +894,6 @@ public:
         processEvent (event, true, hasRoutes, routedAttack);
     }
 
-    void touchMoved() noexcept { invalidateRoutes(); }   // tropic: (fixes.py, "touch glide")
-
     void legatoMove (const std::size_t index, const std::uint64_t serial, const std::uint64_t newSerial, const int channel,
                      const int note, const bool local, const int tuningCents, const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
     {
@@ -993,6 +994,16 @@ public:
         for (std::size_t i = 0; i < voices.size(); ++i)
             sounding |= (voices[i].active ? 1U : 0U) << i;
         return sounding;
+    }
+
+    std::uint32_t grainsDue() const noexcept
+    {
+        std::uint32_t due = 0;
+        if (config.source == SourceType::Granular)
+            for (std::size_t i = 0; i < voices.size(); ++i)
+                if (voices[i].active && voices[i].grainAge % (5 * controlInterval) == 0)
+                    due |= 1U << i;
+        return due;
     }
 
     std::array<bool, mpeVoiceCount> wroteFrame {};   // tropic (speed): the slots of the caller's frames that are not clear
@@ -1955,7 +1966,8 @@ private:
     void processEvent (const MidiEvent& event, bool inPreset = false,
                        bool routedEnvelope = false, bool routedAttack = false) noexcept
     {
-        invalidateRoutes();
+        if (! event.touch())
+            invalidateRoutes();
         if (event.type == MidiEvent::Type::MidiOverflow)
         {
             for (auto& voice : voices)
@@ -4013,11 +4025,6 @@ void SourceProcessor::processPresetEvent (
     impl->processPresetEvent (event, hasRoutes, routedAttack);
 }
 
-void SourceProcessor::touchMoved() noexcept   // tropic: (fixes.py, "touch glide")
-{
-    impl->touchMoved();
-}
-
 void SourceProcessor::legatoMove (const std::size_t voice, const std::uint64_t serial, const std::uint64_t newSerial,
                                   const int channel, const int note, const bool local, const int tuningCents,
                                   const double seconds) noexcept   // tropic: (fixes.py, "mono and the voice cap")
@@ -4034,6 +4041,11 @@ void SourceProcessor::renderPresetFrame (
     std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept
 {
     impl->renderPresetFrame (modulation, hasRoutes, noteValues, fmSources, leads, output);
+}
+
+std::uint32_t SourceProcessor::grainsDue() const noexcept
+{
+    return impl->grainsDue();
 }
 
 std::uint32_t SourceProcessor::activeVoices() const noexcept
