@@ -25,10 +25,10 @@ final class StageDesk: ObservableObject {
   private var pressed: Set<Int> = []
   let strings = StringsRinging()
   /// The sounds that are loved, and those a person stayed with.
-  @Published private(set) var shelf = SoundShelf.kept(in: .standard) ?? SoundShelf()
+  @Published private(set) var finds = SoundShelf.kept(in: .standard) ?? SoundShelf()
   func shelve(_ change: (inout SoundShelf) -> Void) {
-    change(&shelf)
-    shelf.keep(in: .standard)
+    change(&finds)
+    finds.keep(in: .standard)
   }
   private var scaleRun = 0
   /// "Show me" is under way.

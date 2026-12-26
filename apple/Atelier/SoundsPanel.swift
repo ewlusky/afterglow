@@ -22,7 +22,7 @@ struct SoundsPanel: View {
     VStack(spacing: 6) {
       PanelTitle(words: desk.names[desk.front], note: "on \(Seats.the(desk.front))").padding(.horizontal, 24)
       HStack(spacing: 8) {
-        HeartButton(on: desk.shelf.loved.contains(ref), name: desk.names[desk.front]) { desk.shelve { $0.love(ref) } }
+        HeartButton(on: desk.finds.loved.contains(ref), name: desk.names[desk.front]) { desk.shelve { $0.love(ref) } }
         SearchField(text: $search).frame(maxWidth: 420)
         Spacer(minLength: 0)
       }
@@ -96,7 +96,7 @@ struct SoundsPanel: View {
     let all = every
     if searching { return SoundFinder.find(search, in: all.map { ($0.name, $0.about) }).map { all[$0] } }
     let by = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-    return (kind == .loved ? desk.shelf.loved : desk.shelf.recent).compactMap { by[$0] }
+    return (kind == .loved ? desk.finds.loved : desk.finds.recent).compactMap { by[$0] }
   }
   private var nothing: String {
     searching ? "No sound of that name. A pack’s name or a kind, like bass, finds them too." : kind == .loved ? "Tap the heart, and the sound you hear stands here." : "The sounds you stay with stand here."

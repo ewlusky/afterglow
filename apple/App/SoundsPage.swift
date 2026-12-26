@@ -159,7 +159,7 @@ struct SoundsPage: View {
     let all = every
     if searching { return SoundFinder.find(search, in: all.map { ($0.name, $0.about) }).map { all[$0] } }
     let by = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-    return (kind == .loved ? desk.shelf.loved : desk.shelf.recent).compactMap { by[$0] }
+    return (kind == .loved ? desk.finds.loved : desk.finds.recent).compactMap { by[$0] }
   }
   private var nothing: String {
     searching ? "No sound of that name. A pack’s name or a kind, like bass, finds them too." : kind == .loved ? "Tap the heart beside a sound’s name, and it stands here." : "The sounds you stay with stand here."
@@ -303,7 +303,7 @@ struct SoundsPage: View {
             .font(.look(16, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.7)
         }
         Spacer(minLength: 0)
-        HeartButton(on: desk.shelf.loved.contains(ref(t)), name: Said.name(look.name)) { desk.shelve { $0.love(ref(t)) } }
+        HeartButton(on: desk.finds.loved.contains(ref(t)), name: Said.name(look.name)) { desk.shelve { $0.love(ref(t)) } }
         Button { desk.phrase() } label: { Text(app.transport.phrase ? "Stop" : "Hear it") }
           .buttonStyle(Chip(on: app.transport.phrase, fill: ink.button, lit: ink.high, height: 44, wide: false, round: 22, padding: 15))
           .fixedSize()
