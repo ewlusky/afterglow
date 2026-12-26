@@ -985,19 +985,28 @@ public:
         return (std::clamp (voices[index].symmetry, -1.0F, 1.0F) + 1.0F) * 0.5F;
     }
 
-    std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
+    std::array<bool, mpeVoiceCount> wroteFrame {};   // tropic (speed): the slots of the caller's frames that are not clear
+
+    void renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
         const std::array<
-            const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources) noexcept
+            const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources,
+        std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept
     {
-        std::array<SourceVoiceFrame, mpeVoiceCount> output {};
         for (std::size_t i = 0; i < voices.size(); ++i)
         {
             auto& voice = voices[i];
             voice.slideOriginPending = false;
             if (! voice.active)
+            {
+                if (wroteFrame[i])   // tropic (speed): it sounded a sample ago
+                    output[i] = {};
+                wroteFrame[i] = false;
                 continue;
+            }
+            output[i] = {};
+            wroteFrame[i] = true;
             voice.touch[0].next (voice.mpe.glide);   // tropic: the touches glide (fixes.py, "touch glide")
             if (voice.portamento != 0.0)   // tropic: a legato key's glide (fixes.py, "mono and the voice cap")
                 voice.portamento = voice.portamento > 0.0 ? std::max (0.0, voice.portamento - voice.portamentoStep)
@@ -1349,7 +1358,6 @@ public:
             out.filterSendOffsets = voice.filterSendValues;
             voice.legacySeconds += 1.0 / sampleRate;   // tropic: as above
         }
-        return output;
     }
 
     [[nodiscard]] bool voiceSnapshot (
@@ -4003,13 +4011,14 @@ void SourceProcessor::legatoMove (const std::size_t voice, const std::uint64_t s
     impl->legatoMove (voice, serial, newSerial, channel, note, local, tuningCents, seconds);
 }
 
-std::array<SourceVoiceFrame, mpeVoiceCount> SourceProcessor::renderPresetFrame (
+void SourceProcessor::renderPresetFrame (
     const SourceOutputModulation& modulation, bool hasRoutes,
     const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
     const std::array<
-        const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources) noexcept
+        const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources,
+    std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept
 {
-    return impl->renderPresetFrame (modulation, hasRoutes, noteValues, fmSources);
+    impl->renderPresetFrame (modulation, hasRoutes, noteValues, fmSources, output);
 }
 
 bool SourceProcessor::voiceSnapshot (

@@ -4706,11 +4706,10 @@ float PresetProcessor::modulationSourceValue (
     }
 }
 
-std::array<VoiceModulationFrame, mpeVoiceCount>
-PresetProcessor::modulationFrames (
-    const PerformanceSnapshot& performance) noexcept
+void PresetProcessor::modulationFrames (
+    const PerformanceSnapshot& performance,
+    std::array<VoiceModulationFrame, mpeVoiceCount>& frames) noexcept
 {
-    std::array<VoiceModulationFrame, mpeVoiceCount> frames {};
     const std::array<float, 5> performanceValues {{
         detail::isFinite (performance.macro1) ? std::clamp (performance.macro1, 0.0F, 1.0F) : 0.0F,
         detail::isFinite (performance.macro2) ? std::clamp (performance.macro2, 0.0F, 1.0F) : 0.0F,
@@ -4721,6 +4720,8 @@ PresetProcessor::modulationFrames (
     {
         auto& voice = noteModulation[voiceIndex];
         auto& frame = frames[voiceIndex];
+        if (voice.active || frame.active)
+            frame = {};
         frame.active = voice.active;
         frame.released = voice.release;   // tropic: fixes.py, "Equator 1's key-up"
         frame.note = voice.note;
@@ -5052,7 +5053,6 @@ PresetProcessor::modulationFrames (
         if (voice.firstNote >= 0 && ++voice.firstNote > rate)   // tropic: well past its four steps
             voice.firstNote = -1;
     }
-    return frames;
 }
 
 // tropic: a Multi-mod is worked out once every hundred samples, for a step further on, and goes there in a straight line
@@ -6464,6 +6464,11 @@ void PresetProcessor::processBlock (
     std::array<float, 12> lastFlangerMix {};
     std::array<std::array<float, 6>, 12> lastSimpleDelay {};
     std::size_t eventIndex = 0;
+    // tropic (speed): kept from sample to sample; clearing all of it every sample was a quarter of the whole engine's work
+    std::array<VoiceModulationFrame, mpeVoiceCount> noteValues {};
+    std::array<VoiceMix, mpeVoiceCount> voices {};
+    std::array<std::array<SourceVoiceFrame, mpeVoiceCount>, 6> sourceFrames {};
+    static const std::array<SourceVoiceFrame, mpeVoiceCount> noFrames {};
     for (std::size_t frame = 0; frame < frameCount; ++frame)
     {
         if (++globalRouteCache->generation == 0)
@@ -6495,7 +6500,7 @@ void PresetProcessor::processBlock (
                 if (sourceActive (i))
                     sources[i].touchMoved();
         }
-        const auto noteValues = modulationFrames (performance);
+        modulationFrames (performance, noteValues);
         const auto effectControl = controlEvent || frame == 0
             || (globalRouteCache->generation - 1) % 16 == 0;
         if (effectControl && routingFeedbackEnabled && routingFeedbackRouted)
@@ -6803,8 +6808,9 @@ void PresetProcessor::processBlock (
                 }
             }
         }
-        std::array<VoiceMix, mpeVoiceCount> voices {};
-        std::array<std::array<SourceVoiceFrame, mpeVoiceCount>, 6> sourceFrames {};
+        for (auto& mix : voices)
+            if (mix.serial != 0)
+                mix = {};
         std::array<bool, 6> played {};       // tropic: FM in a loop
         for (std::size_t i = 0; i < sourceRenderCount; ++i)
         {
@@ -6820,13 +6826,13 @@ void PresetProcessor::processBlock (
                 {
                     // tropic: one not played yet this sample (a loop, or the source itself) as it was a sample ago
                     const auto from = static_cast<std::size_t> (modulator - 1);
-                    fmSources[modulation] = sourceFeedsBack[from] && ! played[from]
-                        ? &lastSourceFrames[from] : &sourceFrames[from];
+                    fmSources[modulation] = played[from] ? &sourceFrames[from]
+                        : sourceFeedsBack[from] ? &lastSourceFrames[from] : &noFrames;
                 }
             }
-            const auto frames = sources[source].renderPresetFrame (
-                outputModulation, hasRoutes, noteValues, fmSources);
-            sourceFrames[source] = frames;
+            auto& frames = sourceFrames[source];
+            sources[source].renderPresetFrame (
+                outputModulation, hasRoutes, noteValues, fmSources, frames);
             played[source] = true;
             if (sourceFeedsBack[source])            // tropic: FM in a loop (only what FM reads is kept)
                 for (std::size_t voice = 0; voice < frames.size(); ++voice)

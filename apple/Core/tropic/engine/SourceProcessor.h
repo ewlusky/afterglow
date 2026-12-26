@@ -541,12 +541,14 @@ private:
 
     // Audio thread. Fills the fixed voice slots from the current note-owned modulation values.
     // Preset sources keep the same note slots even when a sample ends or has no region.
-    // The result owns its values. This call cannot allocate or fail.
-    [[nodiscard]] std::array<SourceVoiceFrame, mpeVoiceCount> renderPresetFrame (
+    // tropic (speed): it writes into output, which the caller keeps from sample to sample and gives back as this call
+    // left it: only the slots that sound, or did a sample ago, are cleared. This call cannot allocate or fail.
+    void renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
         const std::array<
-            const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources) noexcept;
+            const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources,
+        std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept;
 
     // Audio thread. Takes the held notes of a previous processor after a settings change.
     // same is the previous processor of this source, or null if it was silent. peers are the

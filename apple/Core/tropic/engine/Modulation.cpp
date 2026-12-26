@@ -256,7 +256,7 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
 }
 
 // tropic: worked out every 441st of a second with a line between, the time left over carried into the next turn,
-// and no turn shorter than two of those steps (fixes.py, "Equator 1's envelope loop")
+// and no turn shorter than a hair over two of those steps, so the shortest creeps back through its shape (fixes.py, "Equator 1's envelope loop")
 float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexcept
 {
     constexpr double step = 1.0 / 441.0;
@@ -265,10 +265,12 @@ float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexce
     if (loopAlong < 0.0 || loopAlong >= 1.0)
     {
         const auto rise = std::max (0.0, static_cast<double> (settings.attackSeconds));
-        const auto fall = std::max (static_cast<double> (settings.decaySeconds), 2.0 * step - rise);
-        const auto remaining = loopAlong < 0.0 ? 0.92 * step : step;   // the first step falls a little short
-        loopFrom = loopAlong < 0.0 ? 0.0 : loopTo;
-        loopAlong = loopAlong < 0.0 ? 0.0 : loopAlong - 1.0;
+        const auto fall = std::max (static_cast<double> (settings.decaySeconds), 2.00104 * step - rise);
+        // it stands at its beginning for the first step, and is read the 20 samples ahead that a pitch takes to follow
+        const bool begins = loopAlong < 0.0;
+        const auto remaining = begins ? 0.0 : step;
+        loopFrom = loopTo;
+        loopAlong = begins ? 0.2 : loopAlong - 1.0;
         // tropic: a new length keeps the place in the whole turn, not in its rise or its fall ("Equator 1's moved envelopes")
         const auto turn = rise + std::max (0.0, fall);
         const auto top = rise / turn;
@@ -277,6 +279,8 @@ float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexce
             loopPlace = std::max (0.0, loopPlace - 1.0);
         loopTo = loopPlace < top ? settings.attackCurve.progress (loopPlace / top)
             : 1.0 - settings.decayCurve.progress ((loopPlace - top) / (1.0 - top));
+        if (begins)
+            loopFrom = loopTo;
     }
     current = loopFrom + (loopTo - loopFrom) * loopAlong;
     loopAlong += 1.0 / (rate * step);
