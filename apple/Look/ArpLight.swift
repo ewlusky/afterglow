@@ -27,9 +27,9 @@ struct ArpRing: Equatable {
 }
 
 enum ArpLight {
-  /// Three rings of 32 steps, their light, and the hand.
+  /// Three rings of 32 steps, their light, and the line. (The outer one leaves room for the light of a note at the top.)
   static let room = 3 * 32 * 3 + 40
-  static let radii = [0.92, 0.63, 0.36]
+  static let radii = [0.86, 0.59, 0.34]
 
   static func colour(_ layer: Int, _ ink: Ink) -> RGB { layer == 0 ? ink.high : layer == 1 ? ink.main : ink.rest.mix(ink.main, 0.45) }
 
@@ -40,7 +40,7 @@ enum ArpLight {
     var way = (Double(step) - from).truncatingRemainder(dividingBy: n)
     if way > n / 2 { way -= n } else if way < -n / 2 { way += n }
     if abs(way) < 0.01 { return Double(step) }
-    return from + way * (1 - pow(0.62, dt * 60))
+    return from + way * (1 - pow(0.5, dt * 60))
   }
 
   /// `at`: the step each ring is at; empty: it does not play. `turn`: how far each is turned, in steps. `fresh`: how new each
