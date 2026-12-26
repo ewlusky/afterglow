@@ -1366,6 +1366,57 @@ int main(int argc, char **argv)
         CHECK(fabs(twice - floor(twice) - 0.334) < 0.012, "a second point on its edge holds it for a step (%.3f of a turn more)", twice - floor(twice));
     }
 
+    /* a bend c in a wire's curve turns the way f along its segment into f / (f + (1 - f) (1 + c) / (1 - 0.9 c)), whether the segment
+       rises or falls: a half-hard note's strike moves the pitch through a quarter, an octave */
+    {
+        static const struct { const char *from, *bend, *to; double c; } bent[4] = {{"0.0", "0.0", "1.0", 0}, {"0.0", "0.6", "1.0", 0.6}, {"0.0", "-0.6", "1.0", -0.6}, {"1.0", "0.6", "0.0", 0.6}};
+        const char *const spare = "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\">";
+        double half = 0;
+        for (int k = 0; k < 4; ++k) {
+            char wire[500];
+            snprintf(wire, sizeof wire, "<CONNECTION source=\"Strike 1:0\" dest=\"Source 1:1\" weight=\"0.25\"><CURVE_STATE><NODE x=\"0.0\" y=\"%s\" coef=\"%s\"/>"
+                     "<NODE x=\"1.0\" y=\"%s\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>%s", bent[k].from, bent[k].bend, bent[k].to, spare);
+            t = open_changed(laws, "wave/sine.equatorpreset", spare, wire, 48000, NULL, why);
+            CHECK(t != NULL, "a bent wire opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 57, 64);
+            play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            const double up = log2(pitch(l + 9600, 36000, 48000) / 220.0);
+            if (k == 0) half = up;
+            const double way = half / (half + (1 - half) * (1 + fabs(bent[k].c)) / (1 - 0.9 * fabs(bent[k].c))),
+                back = half / (half + (1 - half) * (1 - 0.9 * fabs(bent[k].c)) / (1 + fabs(bent[k].c)));
+            const double due = k == 0 ? half : k == 1 ? way : k == 2 ? back : 1 - way;
+            CHECK(half > 0.1 && half < 0.9 && fabs(up - due) < 0.004, "a bend of %.1f gives %.3f of an octave, not %.3f", bent[k].c, up, due);
+            free(l); free(r);
+        }
+    }
+
+    /* a grain source's rate rises half a second into the note, from 1 grain a second to 10.9: the next grain comes a whole new gap,
+       4403 frames, after the rate has risen, not at once */
+    {
+        const tropic_assets noise = {find_noise, NULL, NULL};
+        t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                               "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Rate\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"0.0\"/>",
+                               "source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\"", "source=\"Press 1:0\" dest=\"Source 4:15\" weight=\"0.1\"", 48000, &noise, why);
+        CHECK(t != NULL, "grains with a press on their rate open (%s)", t ? "" : why);
+        if (t) {
+            float *a = NULL, *b = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 69, 127);
+            const long before = play(t, 48000, 0.5, 256, &a, &r);
+            free(r);
+            tropic_press(t, 0, 2, 127);
+            const long after = play(t, 48000, 0.5, 256, &b, &r);
+            tropic_close(t);
+            long second = 0;
+            while (second < after && fabsf(b[second]) < 1e-6f) ++second;
+            CHECK(rms(a, before) > 0.0001 && rms(a + before - 4800, 4800) < 1e-6 && second > 4403 && second < 4403 + 1400,
+                  "a shorter gap between grains counts from the moment the rate rises (%ld frames after the press)", second);
+            free(a); free(b); free(r);
+        }
+    }
+
     /* a key curve is read a hair above the key (fixes.py, "key tracking reads a hair above the key"): one that jumps up between
        key 60 and that hair is up on key 60 already, and still down on key 59 */
     {
