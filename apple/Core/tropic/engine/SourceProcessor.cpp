@@ -2426,7 +2426,7 @@ private:
                 return 0.0F;
             return evaluateModulationCurve (
                 config.keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (values.note) / 127.0F, 1.0F));   // tropic: Studio's key place (fixes.py, "key tracking reads the key out of 127")
+                std::min ((static_cast<float> (values.note) + 0.0225F) / 127.0F, 1.0F));   // tropic: Studio's key place (fixes.py, "key tracking reads the key out of 127"), and a hair above it ("key tracking reads a hair above the key")
         case RuntimeModulationSource::Randomise:
             if (route.sourceTarget >= values.randomise.size())
                 return 0.0F;
@@ -3632,7 +3632,7 @@ private:
                         warped += 1.0;
                 }
                 const auto width = studioPulseDuty (voice.wavetablePulseWidth);   // tropic: as Studio's
-                if (config.legacyLevel && (config.wavetablePulse || config.legacySquare))   // tropic: the turn starts low (fixes.py, "Equator 1's pulse starts low")
+                if (config.wavetablePulse || config.squareWave)   // tropic: the turn starts low, in both Equators (fixes.py, "the pulse starts low")
                 {
                     warped += config.wavetablePulse ? static_cast<double> (width) : 0.5;
                     if (warped >= 1.0)

@@ -2702,7 +2702,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.normalizedAttack = runtime.ampEnvelope.normalizedAttack;
             source.config.longestEnvelopeSeconds = runtime.ampEnvelope.longestSeconds;
             source.config.legacyLevel = legacy;
-            source.config.legacySquare = legacy && source.wavetableId == "2";
+            source.config.squareWave = source.wavetableId == (legacy ? "2" : "square");
             if (legacy && runtime.ampEnvelope.repeat == EnvelopeRepeat::AdAdr)
                 source.config.sustainLevel = 0.0F;   // tropic: fixes.py, "Equator 1's envelope loop"
             if (legacy)   // tropic: whole semitones with a route on it too (fixes.py, "Equator 1's coarse tuning")
@@ -3713,16 +3713,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         if (! routes.emplace (connection.source, connection.destination).second)
             result.diagnostics.push_back ({
                 RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
-        const auto fromModule = sourceModule (source, sourceTarget);
-        const auto toModule = destinationModule (destination, target);
-        if (fromModule && toModule && *fromModule == *toModule
-            && static_cast<float> (*weight) != 0.0F)
-        {
-            if (! connection.inherited)
-                result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-            continue;
-        }
+        // tropic: a wire from a modulator to itself plays, see modulationFrames (fixes.py, "a modulator that drives itself")
         // Keep the stored setting when an older file routes a control outside the live graph.
         if (baseSetting)
             continue;
@@ -3923,27 +3914,33 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                     RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
                 continue;
             }
+            // tropic: a wire from one Multi-mod to another needs both, and a free-running one takes its speed from a macro, itself
+            // or another free-running one, not from one of a note's (fixes.py, "a modulator that drives itself")
+            const bool toMultiMod = destination == RuntimeModulationDestination::MultiModFrequency
+                || destination == RuntimeModulationDestination::MultiModLevel;
+            const auto driven = toMultiMod ? target : *multiTarget;
+            if (driven != *multiTarget && ! multiModCompiled[driven])
+                multiModCompiled[driven] = compileMultiModLane (
+                    document, parameters, driven, runtime.noteSources->multiMods[driven]);
+            if (! multiModCompiled[driven])
+            {
+                result.diagnostics.push_back ({
+                    RuntimePresetError::UnsupportedModulationRule, 0, {}, 0, route + 1});
+                continue;
+            }
             if (destination == RuntimeModulationDestination::MultiModFrequency
-                && ! runtime.noteSources->multiMods[*multiTarget].trigger
+                && ! runtime.noteSources->multiMods[driven].trigger
                 && static_cast<float> (*weight) != 0.0F
                 && ! (source >= RuntimeModulationSource::Macro1
-                      && source <= RuntimeModulationSource::Macro5))
+                      && source <= RuntimeModulationSource::Macro5)
+                && ! (source == RuntimeModulationSource::MultiMod
+                      && ! runtime.noteSources->multiMods[sourceTarget].trigger))   // tropic: as above
             {
                 if (! connection.inherited)
                     result.diagnostics.push_back ({
                         RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
                 continue;
             }
-        }
-        if (source == RuntimeModulationSource::MultiMod
-            && (destination == RuntimeModulationDestination::MultiModFrequency
-                || destination == RuntimeModulationDestination::MultiModLevel)
-            && static_cast<float> (*weight) != 0.0F)
-        {
-            if (! connection.inherited)
-                result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-            continue;
         }
         const bool sharedClock =
             destination == RuntimeModulationDestination::LfoFrequency
@@ -4293,10 +4290,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         channelGlide = {};
         channelPress = {};
         freeMultiMod = {};
-        for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
-            freeLfos[lane] = {
-                0.0, 0.0, 0.0F,
-                0x9E3779B9U ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU};
+        freeLfos = {};   // tropic: (fixes.py, "random LFOs move together")
+        freeLfoTicks = 0;
         voiceRandom = freshVoiceRandom();   // tropic: (fixes.py, "random per note")
         for (auto& stream : streams)
             stream.nextFlipFlop = true;   // tropic: as in RuntimePreset.h
@@ -4467,18 +4462,18 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         mpeSlideRelative, selected->slideOrigin, selected->slideOrigin);
     selected->press =
         channelPress[static_cast<std::size_t> (event.channel - 1)];
+    // tropic: a later note goes on from a place of its own, which voices with the same past share when they are struck
+    // together (fixes.py, "random LFOs move together")
+    auto& ticks = lfoTicks[static_cast<std::size_t> (selected - noteModulation.begin())];
+    if (! firstOfVoice)
+        ticks = ticks * 0x9E3779B1U + freeLfoTicks;
     for (std::size_t lane = 0; lane < selected->lfos.size(); ++lane)
     {
-        selected->lfos[lane].random =
-            detail::noteRandomiseSeed (static_cast<std::size_t> (selected->serial), lane);   // tropic: neighbouring keys drew nearly the same first value (fixes.py, "random LFOs, note after note")
         selected->lfos[lane].sample = 0.0F;   // tropic: Studio's random shapes start a voice's first note at 0 (fixes.py, "random LFO shapes")
         if (! firstOfVoice)   // tropic: and every later one anywhere (fixes.py, "random LFOs, note after note")
         {
-            auto& playhead = selected->lfos[lane];
-            playhead.random = detail::nextNoteRandomise (playhead.random);
-            playhead.sample = detail::noteRandomiseValue (playhead.random);
-            playhead.random = detail::nextNoteRandomise (playhead.random);
-            playhead.target = detail::noteRandomiseValue (playhead.random);
+            selected->lfos[lane].sample = detail::lfoRandomValue (ticks);
+            selected->lfos[lane].target = detail::lfoRandomValue (ticks + 0x80000000U);
         }
     }
     // tropic: a voice draws the next four numbers of its own list, one for each lane; the list is the same for every voice
@@ -4599,7 +4594,7 @@ float PresetProcessor::modulationSourceValue (
         return voice == nullptr ? 0.0F
             : evaluateModulationCurve (
                 keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (voice->note) / 127.0F, 1.0F));   // tropic: as in SourceProcessor (fixes.py, "key tracking reads the key out of 127")
+                std::min ((static_cast<float> (voice->note) + 0.0225F) / 127.0F, 1.0F));   // tropic: as in SourceProcessor (fixes.py, "key tracking reads the key out of 127"), and a hair above it ("key tracking reads a hair above the key")
     case RuntimeModulationSource::Randomise:
         if (voice == nullptr)
             return 0.0F;
@@ -4727,6 +4722,12 @@ PresetProcessor::modulationFrames (
         frame.press = mpe.values[3];
         frame.lift = mpe.values[4];
         frame.glideTracking = voice.glide;
+        // tropic: a wire from a modulator to itself reads what it gave last; the others are worked out before they are
+        // read (fixes.py, "a modulator that drives itself")
+        frame.envelopes = voice.lastEnvelopes;
+        frame.lfos = voice.lastLfos;
+        frame.maths = voice.lastMaths;
+        frame.multiMod = voice.lastMultiMods;
 
         const auto routeSum = [&] (
             const RuntimeModulationDestination destination,
@@ -4996,6 +4997,10 @@ PresetProcessor::modulationFrames (
                 0.0F, 1.0F);
             frame.multiMod[lane] = level * value;
         }
+        voice.lastEnvelopes = frame.envelopes;
+        voice.lastLfos = frame.lfos;
+        voice.lastMaths = frame.maths;
+        voice.lastMultiMods = frame.multiMod;
         if (voice.firstNote >= 0 && ++voice.firstNote > rate)   // tropic: well past its four steps
             voice.firstNote = -1;
     }
@@ -5011,7 +5016,7 @@ void PresetProcessor::advanceModulation (
         lastTempoBpm = performance.tempoBpm;
     const auto advanceLfo = [this] (
         const std::size_t lane, LfoPlayhead& playhead,
-        const float requestedFrequency)
+        const float requestedFrequency, const std::uint32_t ticks)
     {
         const auto& config = lfos[lane];
         const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
@@ -5028,13 +5033,17 @@ void PresetProcessor::advanceModulation (
         // takes a new value every cycle (fixes.py, "random LFO shapes")
         if (config.shape == RuntimeLfo::Shape::Random || oneOutput ? halfway : wrapped)   // tropic: Equator 1's Sample and Hold every half cycle too (fixes.py, "Equator 1's random LFOs")
         {
-            playhead.random =
-                detail::nextNoteRandomise (playhead.random);
-            playhead.sample = config.shape == RuntimeLfo::Shape::Random
-                ? playhead.target : detail::noteRandomiseValue (playhead.random);
-            playhead.target = detail::noteRandomiseValue (playhead.random);
+            // tropic: the value belongs to the moment, not to the LFO: all of a voice's draw the same one, and so do voices
+            // with the same past (fixes.py, "random LFOs move together")
+            const auto drawn = detail::lfoRandomValue (ticks);
+            playhead.sample = config.shape == RuntimeLfo::Shape::Random ? playhead.target : drawn;
+            playhead.target = drawn;
         }
     };
+    ++freeLfoTicks;   // tropic: (fixes.py, "random LFOs move together")
+    for (std::size_t voice = 0; voice < lfoTicks.size(); ++voice)
+        if (modulationPlayed[voice])
+            ++lfoTicks[voice];
     for (std::size_t lane = 0; lane < lfos.size(); ++lane)
     {
         if (! lfoCompiled[lane])
@@ -5042,7 +5051,12 @@ void PresetProcessor::advanceModulation (
         if (! lfos[lane].trigger)
         {
             auto frequency = lfos[lane].frequency;
-            const VoiceModulationFrame values;
+            VoiceModulationFrame values;
+            // tropic: its own value, for a wire to itself (fixes.py, "a modulator that drives itself")
+            const auto& own = freeLfos[lane];
+            const auto raw = lfos[lane].shape == RuntimeLfo::Shape::Random ? lfoRandomLine (own.sample, own.target, own.phase)
+                : lfos[lane].shape == RuntimeLfo::Shape::SampleHold ? own.sample : lfoWave (lfos[lane].shape, own.phase);
+            values.lfos[lane] = lfos[lane].level * (lfos[lane].bipolar ? 2.0F * raw - 1.0F : raw);
             constexpr auto destination = RuntimeModulationDestination::LfoFrequency;
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
@@ -5067,13 +5081,13 @@ void PresetProcessor::advanceModulation (
                     : evaluateModulationRoute (
                         route.curve, route.weight, source);
             }
-            advanceLfo (lane, freeLfos[lane], frequency);
+            advanceLfo (lane, freeLfos[lane], frequency, freeLfoTicks);
             continue;
         }
         for (std::size_t voice = 0; voice < noteModulation.size(); ++voice)
             if (noteModulation[voice].active)
                 advanceLfo (lane, noteModulation[voice].lfos[lane],
-                            frames[voice].lfoFrequencies[lane]);
+                            frames[voice].lfoFrequencies[lane], lfoTicks[voice]);
     }
     const auto advanceLane = [this] (
         const std::size_t lane, MultiModPlayhead& playhead,
@@ -5121,12 +5135,23 @@ void PresetProcessor::advanceModulation (
             }
         }
     };
+    // tropic: what the free-running ones give now, for wires to themselves and to each other, as for the LFOs above
+    // (fixes.py, "a modulator that drives itself")
+    std::array<float, 2> freeMultiModValues {};
+    for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+        if (! multiMods[lane].trigger)
+        {
+            const auto own = evaluateMultiModCurve (
+                multiMods[lane].curve, static_cast<float> (freeMultiMod[lane].position));
+            freeMultiModValues[lane] = multiMods[lane].level * (multiMods[lane].bipolar ? 2.0F * own - 1.0F : own);
+        }
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
     {
         if (! multiMods[lane].trigger)
         {
             auto frequency = multiMods[lane].frequency;
-            const VoiceModulationFrame values;
+            VoiceModulationFrame values;
+            values.multiMod = freeMultiModValues;
             constexpr auto destination = RuntimeModulationDestination::MultiModFrequency;
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
@@ -5217,6 +5242,9 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     channelPress = previous.channelPress;
     noteModulation = previous.noteModulation;
     modulationPlayed = previous.modulationPlayed;   // tropic: as above
+    voiceRandom = previous.voiceRandom;   // tropic: (fixes.py, "random per note")
+    lfoTicks = previous.lfoTicks;   // tropic: (fixes.py, "random LFOs move together")
+    freeLfoTicks = previous.freeLfoTicks;
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
@@ -5801,10 +5829,9 @@ void PresetProcessor::reset() noexcept
     channelPress = {};
     channelQuarterTone = {};
     freeMultiMod = {};
-    for (std::size_t lane = 0; lane < freeLfos.size(); ++lane)
-        freeLfos[lane] = {
-            0.0, 0.0, 0.0F,
-            0x9E3779B9U ^ static_cast<std::uint32_t> (lane + 1) * 0x85EBCA6BU};
+    freeLfos = {};   // tropic: (fixes.py, "random LFOs move together")
+    freeLfoTicks = 0;
+    lfoTicks = {};
     voiceRandom = freshVoiceRandom();   // tropic: (fixes.py, "random per note")
     for (auto& stream : streams)
         stream.nextFlipFlop = true;   // tropic: as in RuntimePreset.h

@@ -86,90 +86,63 @@ struct Ladder
     double saturation = 0.0, backDrive = 1.0, backGain = 1.0;   // tropic: fixes.py, "the ladder's feedback saturates"
 };
 
-// tropic: Studio's state-variable filters, read from its takes of type 7 (a saw at note 36; each take fits a one-sample
-// trapezoidal filter like the one below to 0.02 to 0.07 dB). Solstice's cutoff, 20 x 750^Cutoff Hz, is Studio's to 6 %
-// up to 0.5; above it Studio's runs higher (1.12 times at 0.7, 1.76 at 0.9) and stops near 13.1 kHz from 0.95 up. Its
-// resonance, read at Cutoff 0.5, takes Q from 0.5 to 10 (Solstice's: to 2), nearly 1 / (2 - 1.9 resonance); at the top
-// of the range resonance moves Q less and pulls the cutoff down more (read at 0.9 only, a straight line between).
-// The curve under the measured points is not known: the points are used as they are, joined in octaves.
-struct StudioStateVariable { double frequency, q; };
-
-StudioStateVariable studioStateVariable (double frequency, double resonance) noexcept
-{
-    static constexpr std::array<double, 8> at { 0.1, 0.3, 0.5, 0.7, 0.8, 0.9, 0.95, 1.0 };
-    static constexpr std::array<double, 8> hz { 36.7, 139.0, 538.7, 2299.0, 5430.0, 13640.0, 13092.0, 13092.0 };
-    static constexpr std::array<double, 8> qAt { 0.550, 0.547, 0.531, 0.497, 0.486, 0.767, 0.934, 0.934 };
-    // 1 / Q at Cutoff 0.5 as resonance goes 0, 0.1, 0.4, 0.7, 0.9, 1
-    static constexpr std::array<double, 6> by { 0.0, 0.1, 0.4, 0.7, 0.9, 1.0 };
-    static constexpr std::array<double, 6> damping { 2.004, 1.883, 1.2755, 0.6878, 0.2953, 0.1003 };
-    const auto position = std::log (std::max (frequency, 1.0) / 20.0) / std::log (750.0);
-    double logHz = 0.0, q = qAt.back();
-    if (position <= at.front())
-    {
-        logHz = std::log (frequency * hz.front() / (20.0 * std::pow (750.0, at.front())));
-        q = qAt.front();
-    }
-    else if (position >= at.back())
-        logHz = std::log (hz.back());
-    else
-    {
-        size_t i = 0;
-        while (position >= at[i + 1])
-            ++i;
-        const auto t = (position - at[i]) / (at[i + 1] - at[i]);
-        logHz = std::log (hz[i]) + t * (std::log (hz[i + 1]) - std::log (hz[i]));
-        q = qAt[i] + t * (qAt[i + 1] - qAt[i]);
-    }
-    const auto r = std::clamp (resonance, 0.0, 1.0);
-    size_t j = 0;
-    while (j + 2 < by.size() && r >= by[j + 1])
-        ++j;
-    const auto u = (r - by[j]) / (by[j + 1] - by[j]);
-    const auto rise = damping[1] / (damping[j] + u * (damping[j + 1] - damping[j]));
-    // At Cutoff 0.9, resonance 0.7 raised Q 1.43 times (2.74 at 0.5) and brought the cutoff to 0.82 of itself (0.98)
-    const auto top = std::clamp ((position - 0.5) / 0.4, 0.0, 1.0);
-    const auto weight = 1.0 + top * (0.356 - 1.0);
-    const auto pull = -0.036 + top * (-0.329 + 0.036);
-    return { std::exp (logHz + pull * (r - 0.1)), q * std::pow (rise, weight) };
-}
-
+// tropic: Studio's state-variable filters (fixes.py, "the state-variable filters are Studio's own"). Its noise is the same
+// in every take, so 61 takes of it through these filters were held against the noise without one, sample by sample.
+//
+// Types 7 to 9 are one plain digital loop: the low integrator takes the band as it was, the band integrator what is left
+// of the input. The low-pass is the low, the band-pass twice the band, the high-pass what is left. The damping is
+// 2 - 1.9 resonance, held at 2 - f where that is less. f comes from the cutoff's angle by the curve below (to 2e-6 at five
+// cutoffs from 0.5 to 0.9) and stops at 1.261367. What is left over is 1e-4 of the sound or less.
+//
+// Types 10 to 12 are two trapezoidal stages at the cutoff itself, one damped by 2 - 1.98 resonance and the other always by
+// 1 / 0.95; the band-pass is 1.44 times their bands. What is left over is 5e-5 of the sound or less.
 struct StateVariable
 {
     struct History { double band = 0.0, low = 0.0; };
 
-    StateVariable() = default;
-    StateVariable (double w, double q, bool cascade) noexcept
+    static StateVariable loop (double w, double resonance) noexcept
     {
-        const double g = std::tan (0.5 * w);
-        midpoint = cascade;
-        feedthrough = cascade ? 0.0 : g * g / (1.0 + g * g);
-        damping = 1.0 / q;
-        a1 = 1.0 / (1.0 + g * (g + damping));
-        a2 = g * a1;
-        a3 = g * a2;
+        StateVariable result;
+        result.plain = true;
+        result.g = std::min (w * (0.94390865 + w * (0.05672443 + w * (0.02333388 - 0.00159265 * w))), 1.261367);
+        if (w > 1.5)
+            result.g = 1.261367;    // past where the curve was read it has long stopped
+        result.damping = std::min (2.0 - 1.9 * resonance, 2.0 - result.g);
+        return result;
+    }
+
+    static StateVariable stage (double w, double damping) noexcept
+    {
+        StateVariable result;
+        result.damping = damping;
+        result.g = std::tan (0.5 * w);
+        result.a1 = 1.0 / (1.0 + result.g * (result.g + damping));
+        return result;
     }
 
     double process (Response response, double input, History& history) const noexcept
     {
-        // The trapezoidal integrators keep the feedback loop stable near Nyquist.
-        const double delta = input - history.low;
-        const double band = a1 * history.band + a2 * delta;
-        const double low = history.low + a2 * history.band + a3 * delta;
-        history.band = clean (2.0 * band - history.band);
-        history.low = clean (2.0 * low - history.low);
-        const double high = input - damping * band - low;
-        // A single stage reads the band integrator at the end of the sample.
-        // Cascaded stages use the midpoint and have no high-frequency feedthrough.
-        if (response == Response::Lowpass)
-            return low - feedthrough * high;
-        if (response == Response::Bandpass)
-            return damping * (midpoint ? band : history.band);
-        return high;
+        double band, low, high;
+        if (plain)
+        {
+            low = clean (history.low + g * history.band);
+            high = input - low - damping * history.band;
+            band = clean (history.band + g * high);
+            history = { band, low };
+        }
+        else
+        {
+            band = a1 * (history.band + g * (input - history.low));
+            low = history.low + g * band;
+            high = input - damping * band - low;
+            history.band = clean (2.0 * band - history.band);
+            history.low = clean (2.0 * low - history.low);
+        }
+        return response == Response::Lowpass ? low : response == Response::Bandpass ? band : high;
     }
 
-    double damping = 0.0, a1 = 0.0, a2 = 0.0, a3 = 0.0;
-    double feedthrough = 0.0;
-    bool midpoint = false;
+    double damping = 0.0, g = 0.0, a1 = 0.0;
+    bool plain = false;
 };
 
 // tropic: Studio's band-pass and notch (types 2 and 3), read from its takes of a low saw at six resonances and of a sine
@@ -563,7 +536,7 @@ struct FilterProcessor::State
             {
                 value = sv.process (response, value, channel.sv[0]);
                 if (cascade)
-                    value = sv.process (response, value, channel.sv[1]);
+                    value = svSecond.process (response, value, channel.sv[1]);
             }
             else        // tropic: fixes.py, "the band-pass and the notch ring"
                 value = bandStage.process (type == FilterType::Notch, value, channel.sv[0]);
@@ -618,21 +591,13 @@ private:
         // tropic: Studio's ladder stops at 13.1 kHz, key tracking included (fixes.py, "Studio's ladder at the top")
         if (ladder.feedback != 0.0)
             ladder.tune (angle (std::min (frequency * std::exp2 (keytracking * (note - 60) / 12.0), 13100.0), sampleRate));
-        else if (stateVariable && ! cascade)
+        else if (cascade)   // tropic: fixes.py, "the state-variable filters are Studio's own"
         {
-            // tropic: Studio's cutoff and resonance on the single state-variable types. The cascades stay Solstice's:
-            // with these curves type 10 went 0.07 to 1.67 dB off in tone at Cutoff 0.9. The outputs' level, read at
-            // Cutoff 0.5: the band-pass is the band itself, 2.06 Q; the high-pass 1.08 at resonance 0.1, 1.036 at 0.7.
-            const auto heard = studioStateVariable (frequency * std::exp2 (keytracking * (note - 60) / 12.0),
-                                                    appliedResonance);
-            sv = StateVariable (angle (heard.frequency, sampleRate), heard.q, cascade);
-            if (response == Response::Bandpass)
-                responseGain = 2.06 * heard.q;
-            else if (response == Response::Highpass)
-                responseGain = 1.08 - 0.074 * (appliedResonance - 0.1);
+            sv = StateVariable::stage (w, 2.0 - 1.98 * appliedResonance);
+            svSecond = StateVariable::stage (w, 1.0 / 0.95);
         }
         else if (stateVariable)
-            sv = StateVariable (w, q, cascade);
+            sv = StateVariable::loop (w, appliedResonance);
         else            // tropic: fixes.py, "the band-pass and the notch ring"
             bandStage.tune (w);
     }
@@ -662,22 +627,8 @@ private:
         ladder.feedback = 0.0;
         if (type == FilterType::Notch || type == FilterType::BP)     // tropic: fixes.py, "the band-pass and the notch ring"
             bandStage.damping = type == FilterType::Notch ? 4.0 - 3.8 * resonance : 2.0 - 2.0 * resonance;
-        else if (stateVariable)
-        {
-            // The band output grows with resonance. A unity-peak bandpass loses this gain.
-            const double scale = std::exp2 ((cascade ? 0.9 : 2.125) * (resonance - 0.1));
-            const double nominalQ = cascade ? 0.726
-                : type == FilterType::SvHP12 ? 0.524 : type == FilterType::SvBP12 ? 0.515 : 0.5;
-            q = nominalQ * scale;
-            // tropic: Studio's cascaded low-pass (type 10) fits Q 0.721 at resonance 0.1 and 1.227 at 0.7 (Solstice's
-            // 1.05 there); 1 / Q in a straight line through the two, as the single types' is
-            if (cascade)
-                q = 1.0 / (1.4823 - 0.9533 * resonance);
-            if (response == Response::Bandpass)
-                responseGain = cascade ? 1.43 * q * q : 1.055 * scale;   // tropic: the two bands themselves, read at 0.1 and 0.7
-            else if (type == FilterType::SvHP12)
-                responseGain = 1.0 + 0.2 * (resonance - 0.1);
-        }
+        else if (stateVariable)     // tropic: fixes.py, "the state-variable filters are Studio's own"
+            responseGain = response != Response::Bandpass ? 1.0 : cascade ? 1.44 : 2.0;
         else
         {
             // The feedback stays below the four-pole oscillation threshold of 4.
@@ -719,7 +670,7 @@ private:
 
     FilterType type;
     bool toneEnabled, tonePost;
-    double sampleRate, cutoff = 0.0, q = butterworth, keytracking = 0.0;
+    double sampleRate, cutoff = 0.0, keytracking = 0.0;
     double baseResonance = 0.1, resonanceOffset = 0.0;
     double baseDrive = 0.0, driveOffset = 0.0;
     double appliedResonance = 0.1, appliedDrive = 0.0;
@@ -749,7 +700,7 @@ private:
     std::vector<std::array<double, 2>> delay;
     std::array<Channel, 2> channels {};
     BandStage bandStage;
-    StateVariable sv;
+    StateVariable sv, svSecond;
     Ladder ladder;
     Biquad toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
 };

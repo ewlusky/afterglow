@@ -227,25 +227,46 @@ static tropic *open_changed(const char *laws, const char *name, const char *from
     return t;
 }
 
-/* the same with a second change, made before the first */
+/* the same with a second change, made before the first (and a third, where these two are set) */
+static const char *third_from = NULL, *third_to = NULL;
 static tropic *open_changed_twice(const char *laws, const char *name, const char *from, const char *to, const char *from2,
                                   const char *to2, double rate, const tropic_assets *assets, char *why)
 {
     size_t n = 0;
     char *text = slurp(laws, name, &n);
     if (!text) { snprintf(why, 256, "no file %s", name); return NULL; }
-    char *whole = malloc(n + strlen(to) + strlen(to2) + 1);
+    char *whole = malloc(n + strlen(to) + strlen(to2) + (third_to ? strlen(third_to) : 0) + 1);
     memcpy(whole, text, n);
     whole[n] = 0;
     free(text);
-    const char *froms[2] = {from2, from}, *tos[2] = {to2, to};
-    for (int i = 0; i < 2; ++i) {
+    const char *froms[3] = {from2, from, third_from}, *tos[3] = {to2, to, third_to};
+    for (int i = 0; i < (third_to ? 3 : 2); ++i) {
         char *at = strstr(whole, froms[i]);
         if (!at) { snprintf(why, 256, "no '%s' in %s", froms[i], name); free(whole); return NULL; }
         memmove(at + strlen(tos[i]), at + strlen(froms[i]), strlen(at + strlen(froms[i])) + 1);
         memcpy(at, tos[i], strlen(tos[i]));
     }
     tropic *t = tropic_open(whole, strlen(whole), rate, assets, why, 256);
+    free(whole);
+    return t;
+}
+
+/* the made-up sine with its first two LFOs stepped and random, and other wires in place of its first output's */
+static tropic *open_random_lfos(const char *laws, const char *wires, char *why)
+{
+    const char *wire = "<CONNECTION source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\">";
+    size_t n = 0;
+    char *text = slurp(laws, "wave/sine.equatorpreset", &n);
+    if (!text) { snprintf(why, 256, "no file"); return NULL; }
+    char *whole = calloc(n + strlen(wires) + 1, 1);
+    memcpy(whole, text, n);
+    free(text);
+    char *one = strstr(whole, "\"LFO 1 Wave Shape\" value=\"3"), *two = strstr(whole, "\"LFO 2 Wave Shape\" value=\"3"), *at = strstr(whole, wire);
+    if (!one || !two || !at) { snprintf(why, 256, "not the sine this test knows"); free(whole); return NULL; }
+    one[strlen("\"LFO 1 Wave Shape\" value=\"")] = two[strlen("\"LFO 2 Wave Shape\" value=\"")] = '6';
+    memmove(at + strlen(wires), at + strlen(wire), strlen(at + strlen(wire)) + 1);
+    memcpy(at, wires, strlen(wires));
+    tropic *t = tropic_open(whole, strlen(whole), 48000, NULL, why, 256);
     free(whole);
     return t;
 }
@@ -578,6 +599,40 @@ int main(int argc, char **argv)
         CHECK(fabs(down + 19.4) < 0.3, "the bitcrusher's Level at 0.2 turns the uncrushed sound down 19.4 dB (%.1f dB)", down);
     }
 
+    /* the bitcrusher's Tone (fixes.py, "the bitcrusher's tone"): with nothing crushed, what comes out is what goes in put
+       through the loop written out here, whose step is ROLI's */
+    for (int way = 0; way < 3; ++way) {
+        static const char *const knob[3] = {"0.5", "0.8", "1.0"};
+        const double w = 2 * 3.141592653589793 * 200 * pow(75, atof(knob[way])) / 48000;
+        const double f = way == 2 ? 1.261367 : w * (0.94374872 + w * (0.06500696 + w * (-0.0909565 + w * (0.04596245 + w * (-0.02832556 + w * 0.00691689)))));
+        float *heard[2] = {NULL, NULL};
+        for (int wet = 0; wet < 2; ++wet) {
+            char to[512];
+            snprintf(to, sizeof to, "id=\"Effect 1 Type\" value=\"1.0\"/><PARAM id=\"Effect 1 Bitcrusher Dry / Wet\" value=\"%d.0\"/>"
+                     "<PARAM id=\"Effect 1 Bitcrusher Level\" value=\"1.0\"/><PARAM id=\"Effect 1 Bitcrusher Drive\" value=\"0.0\"/>"
+                     "<PARAM id=\"Effect 1 Bitcrusher Crush\" value=\"0.0\"/><PARAM id=\"Effect 1 Bitcrusher Reduce\" value=\"0.0\"/>"
+                     "<PARAM id=\"Effect 1 Bitcrusher Tone\" value=\"%s\"/>", wet, knob[way]);
+            float *r = NULL;
+            t = open_changed(laws, "fx moved/press on the chorus mix.equatorpreset", "id=\"Effect 1 Type\" value=\"4.0\"/>", to, 48000, NULL, why);
+            CHECK(t != NULL, "the made-up bitcrusher opens at Tone %s (%s)", knob[way], t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 110, 40);
+            n = play(t, 48000, 1.0, 256, &heard[wet], &r);
+            tropic_close(t);
+            free(r);
+        }
+        if (heard[0] && heard[1]) {
+            double low = 0, band = 0, left = 0, all = 0;
+            for (long i = 0; i < n; ++i) {
+                low += f * band;
+                band += f * (heard[0][i] - low - 0.67 * band);
+                if (i >= 24000) { left += (heard[1][i] - low) * (heard[1][i] - low); all += low * low; }
+            }
+            CHECK(all > 0 && sqrt(left / all) < 0.02, "the bitcrusher's Tone at %s is Studio's (%.5f of it left over)", knob[way], sqrt(left / all));
+        }
+        free(heard[0]); free(heard[1]);
+    }
+
     /* grains that pick their sample by number (fixes.py, "grains: a sample by number" and "grains: a stereo sample's
        sides"): the number counts the samples the hardest note reaches, so 0 is the second of these two even for a soft
        note; and at Stereo Width 1 a sample that sounds on the left alone is heard on the left alone */
@@ -615,6 +670,28 @@ int main(int argc, char **argv)
             const double hz = way == 0 ? 440 : way == 1 ? 880 : 660, there = pitch_level(l, n, hz), all = rms(l, n);
             CHECK(all > 0.001 && there > 0.5 * all, "a collection's sample sounds at %.0f Hz (%.4f of %.4f)", hz, there, all);
             free(l); free(r);
+        }
+        /* a multi-mod's shape with two points on its left edge starts at the second (fixes.py, "a multi-mod starts at its last
+           point on the edge"): a grain that picks its sample as the note begins takes the one the second point asks for */
+        {
+            const tropic_assets collection = {find_collection, NULL, NULL};
+            third_from = "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n      <NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"0.0\"/>";
+            third_to = "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n      <NODE x=\"0.0\" y=\"1.0\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>";
+            t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                                   "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"1.0\"/>"
+                                   "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>",
+                                   "source=\"Glidetracking:0\" dest=\"Source 5:1\"", "source=\"Multi-mod 1:0\" dest=\"Source 4:23\"", 48000, &collection, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a shape with two points on its edge opens (%s)", t ? "" : why);
+            if (t) {
+                float *l = NULL, *r = NULL;
+                tropic_note_on(t, 0, 2, 60, 127);
+                play(t, 48000, 0.5, 256, &l, &r);
+                tropic_close(t);
+                const double second = pitch_level(l, 9600, 440), first = pitch_level(l, 9600, 660);
+                CHECK(second > 0.0001 && second > 10 * first, "a multi-mod starts at the last point on its edge (%.4f, and %.4f of the first one's)", second, first);
+                free(l); free(r);
+            }
         }
         /* what is wired to a source's fine tuning adds 99 cents by its weight, past the knob's own end too, and to its pan as
            far as the pan's own knob: a macro at the top through a quarter, through two, and through 0.4 on the pan */
@@ -994,6 +1071,206 @@ int main(int argc, char **argv)
         }
     }
 
+    /* random LFOs move together: two of one note, wired opposite ways, leave the level alone, and two voices struck together
+       for the first time are twice one; yet the values do change */
+    {
+        double step[3][8] = {{0}};
+        for (int k = 0; k < 3; ++k) {   /* 0: one LFO on the output, 1: a second against it, 2: one LFO, two voices */
+            char to[2048];
+            float *l = NULL, *r = NULL;
+            const char *curve = "<CURVE_STATE><NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/></CURVE_STATE></CONNECTION>";
+            snprintf(to, sizeof to, "<CONNECTION source=\"LFO 1:0\" dest=\"Output Mixer Gain:0\" weight=\"0.4\">%s<CONNECTION source=\"LFO 2:0\" dest=\"Output Mixer Gain:0\" weight=\"%s\">%s"
+                     "<CONNECTION source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"0.5\">", curve, k == 1 ? "-0.4" : "0.0", curve);
+            t = open_random_lfos(laws, to, why);
+            CHECK(t != NULL, "a sine with random LFOs opens (%s)", t ? "" : why);
+            if (!t) continue;
+            tropic_note_on(t, 0, 2, 60, 100);
+            if (k == 2) tropic_note_on(t, 0, 3, 60, 100);
+            play(t, 48000, 2.0, 256, &l, &r);
+            tropic_close(t);
+            for (int i = 0; i < 8; ++i) step[k][i] = rms(l + 12000 * i + 3000, 6000);
+            free(l); free(r);
+        }
+        double low = 1e9, high = 0, still = 0, twice = 0;
+        for (int i = 0; i < 8; ++i) {
+            low = fmin(low, step[0][i]); high = fmax(high, step[0][i]);
+            still = fmax(still, fabs(step[1][i] / step[1][0] - 1)); twice = fmax(twice, fabs(step[2][i] / step[0][i] - 2));
+        }
+        CHECK(high > 1.2 * low, "a random LFO moves the level (%.4f to %.4f)", low, high);
+        CHECK(still < 0.01, "a second one against it cancels it (%.5f left)", still);
+        CHECK(twice < 0.01, "two voices struck together move as one (%.5f apart)", twice);
+    }
+
+    /* a modulator wired to itself reads what it gave last (fixes.py, "a modulator that drives itself"): an envelope that
+       stands at 0.95 and takes half of itself off its own level comes to 0.95 / 1.475, as loud as with its Level there */
+    {
+        static const char *const wires[2] = {"source=\"Envelope 2:0\" dest=\"Envelope 2:4\" weight=\"-0.5\"", "source=\"Envelope 2:0\" dest=\"Envelope 2:4\" weight=\"0.0\""};
+        double level[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            float *l = NULL, *r = NULL;
+            third_from = "\"Envelope 2 Level\" value=\"1.0\"";
+            third_to = k ? "\"Envelope 2 Level\" value=\"0.677966\"" : third_from;
+            t = open_changed_twice(laws, "wave/sine.equatorpreset", "source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                   "source=\"Envelope 2:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                   "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"", wires[k], 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "an envelope wired to itself opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 60, 100);
+            play(t, 48000, 8.0, 256, &l, &r);
+            tropic_close(t);
+            level[k] = rms(l + 360000, 24000);
+            free(l); free(r);
+        }
+        CHECK(level[1] > 0.001 && fabs(20 * log10(level[0] / level[1])) < 0.02, "it settles where it holds itself (%+.3f dB)", 20 * log10(level[0] / level[1]));
+    }
+
+    /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */
+    {
+        float *heard[3] = {NULL, NULL, NULL};
+        int left[3] = {-1, -1, -1};
+        for (int k = 0; k < 3; ++k) {
+            float *r = NULL;
+            third_from = "\"Multi-mod 1 Trigger Enabled\" value=\"0.0\"";
+            third_to = k == 2 ? "\"Multi-mod 1 Trigger Enabled\" value=\"1.0\"" : third_from;
+            t = open_changed_twice(laws, "wave/sine.equatorpreset", "source=\"Glidetracking:0\" dest=\"Source 1:1\"", "source=\"Multi-mod 2:0\" dest=\"Source 1:1\"",
+                                   "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"",
+                                   k ? "source=\"Multi-mod 1:0\" dest=\"Multi-mod 2:0\" weight=\"-0.4\"" : "source=\"Multi-mod 1:0\" dest=\"Multi-mod 2:0\" weight=\"0.0\"", 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "two Multi-mods wired together open (%s)", t ? "" : why);
+            if (!t) break;
+            left[k] = tropic_left_out(t);
+            tropic_note_on(t, 0, 2, 60, 100);
+            n = play(t, 48000, 1.0, 256, &heard[k], &r);
+            tropic_close(t);
+            free(r);
+        }
+        if (heard[0] && heard[1] && heard[2]) {
+            double moved = 0, same = 0;
+            for (long i = 0; i < n; ++i) { moved = fmax(moved, fabs(heard[1][i] - heard[0][i])); same = fmax(same, fabs(heard[2][i] - heard[0][i])); }
+            CHECK(left[0] == 0 && left[1] == 0 && moved > 0.01, "a free Multi-mod moves another's speed (%.4f, left out %d)", moved, left[1]);
+            CHECK(left[2] == 1 && same < 1e-6, "one of a note's does not, and is counted as left out (%.4f, %d)", same, left[2]);
+        }
+        for (int k = 0; k < 3; ++k) free(heard[k]);
+    }
+
+    /* a key curve is read a hair above the key (fixes.py, "key tracking reads a hair above the key"): one that jumps up between
+       key 60 and that hair is up on key 60 already, and still down on key 59 */
+    {
+        double level[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            float *l = NULL, *r = NULL;
+            t = open_changed(laws, "keytrack/kind 0 on the level.equatorpreset", "dest=\"Source 1:0\" weight=\"0.6\">\n      <CURVE_STATE>\n        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n",
+                             "dest=\"Source 1:0\" weight=\"0.6\">\n      <CURVE_STATE>\n        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+                             "        <NODE x=\"0.47250\" y=\"0.0\" coef=\"0.0\"/>\n        <NODE x=\"0.47255\" y=\"1.0\" coef=\"0.0\"/>\n", 48000, NULL, why);
+            CHECK(t != NULL, "a key curve with a jump opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 59 + k, 127);
+            play(t, 48000, 0.5, 256, &l, &r);
+            tropic_close(t);
+            level[k] = rms(l + 12000, 12000);
+            free(l); free(r);
+        }
+        CHECK(level[1] > 1.2 * level[0], "a key curve is read a hair above the key (%.4f on 60, %.4f on 59)", level[1], level[0]);
+    }
+
+    /* the state-variable filters (fixes.py, "the state-variable filters are Studio's own"): what comes out of types 7 to 12 is
+       the open sound put through the two written out here, a plain loop and two trapezoidal stages, at Cutoff 0.8 and Resonance 0.95 */
+    {
+        float *open = NULL;
+        for (int type = 6; type < 13; ++type) {
+            size_t size = 0;
+            char *text = slurp(laws, "filter/type 7 res 0.7.equatorpreset", &size);
+            char *whole = text ? calloc(size + 128, 1) : NULL;
+            if (whole) memcpy(whole, text, size);
+            free(text);
+            static const char *const names[4] = {"Type", "Cutoff", "Resonance", "Enabled"};
+            char values[4][8] = {"", "0.8", "0.95", "1.0"};
+            snprintf(values[0], sizeof values[0], "%d.0", type == 6 ? 7 : type);
+            if (type == 6) strcpy(values[3], "0.0");
+            for (int k = 0; whole && k < 4; ++k) {
+                char name[48];
+                snprintf(name, sizeof name, "id=\"Filter 1 %s\" value=\"", names[k]);
+                char *at = strstr(whole, name);
+                CHECK(at != NULL, "the made-up filter preset has its filter's %s", names[k]);
+                if (!at) continue;
+                at += strlen(name);
+                char *end = strchr(at, '"');
+                memmove(at + strlen(values[k]), end, strlen(end) + 1);
+                memcpy(at, values[k], strlen(values[k]));
+            }
+            t = whole ? tropic_open(whole, strlen(whole), 48000, NULL, why, sizeof why) : NULL;
+            free(whole);
+            CHECK(t != NULL, "a filter of type %d opens (%s)", type, t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 36, 100);
+            n = play(t, 48000, 2.0, 256, &l, &r);
+            tropic_close(t);
+            free(r);
+            if (type == 6) { open = l; continue; }
+            const double w = 2 * 3.141592653589793 * 20 * pow(750, 0.8) / 48000;
+            const double f = w * (0.94390865 + w * (0.05672443 + w * (0.02333388 - 0.00159265 * w))), g = tan(w / 2);
+            double band[2] = {0, 0}, low[2] = {0, 0}, left = 0, all = 0;
+            for (int i = 0; i < n; ++i) {
+                double x = open[i];
+                if (type < 10) {
+                    low[0] += f * band[0];
+                    const double rest = x - low[0] - (2 - 1.9 * 0.95) * band[0];
+                    band[0] += f * rest;
+                    x = type == 7 ? low[0] : type == 8 ? 2 * band[0] : rest;
+                } else for (int k = 0; k < 2; ++k) {
+                    const double d = k ? 1 / 0.95 : 2 - 1.98 * 0.95, b = (band[k] + g * (x - low[k])) / (1 + g * (g + d)), lo = low[k] + g * b;
+                    band[k] = 2 * b - band[k]; low[k] = 2 * lo - low[k];
+                    x = type == 10 ? lo : type == 11 ? 1.2 * b : x - d * b - lo;
+                }
+                if (i >= 48000) { left += (l[i] - x) * (l[i] - x); all += x * x; }
+            }
+            CHECK(all > 0 && sqrt(left / all) < 0.01, "a filter of type %d is Studio's (%.5f of it left over)", type, sqrt(left / all));
+            free(l);
+        }
+        free(open);
+    }
+
+    /* the square and the pulse begin each turn with their low half (fixes.py, "the pulse starts low"), so held against the
+       sine, which begins going up, they run against it */
+    for (int way = 0; way < 2; ++way) {
+        static const char *const wave[2] = {"<SLOT%d id=\"square\" name=\"\"/>", "<SLOT%d id=\"pulse\" name=\"\"/>"};
+        float *l[2] = {NULL, NULL}, *r = NULL;
+        int opened = 1;
+        for (int k = 0; k < 2 && opened; ++k) {
+            size_t size = 0;
+            char *text = slurp(laws, "wave/sine.equatorpreset", &size);
+            char *whole = text ? calloc(size + 65, 1) : NULL;
+            if (whole) memcpy(whole, text, size);
+            free(text);
+            for (int slot = 0; whole && k && slot < 6; ++slot) {
+                char from[48], to[48];
+                snprintf(from, sizeof from, "<SLOT%d id=\"sine\" name=\"\"/>", slot);
+                snprintf(to, sizeof to, wave[way], slot);
+                char *at = strstr(whole, from);
+                if (!at) continue;
+                memmove(at + strlen(to), at + strlen(from), strlen(at + strlen(from)) + 1);
+                memcpy(at, to, strlen(to));
+            }
+            t = whole ? tropic_open(whole, strlen(whole), 48000, NULL, why, sizeof why) : NULL;
+            free(whole);
+            CHECK(t != NULL, "a %s opens (%s)", k == 0 ? "sine" : way ? "pulse" : "square", t ? "" : why);
+            opened = t != NULL;
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 60, 100);
+            play(t, 48000, 0.5, 256, &l[k], &r);
+            tropic_close(t);
+            free(r); r = NULL;
+        }
+        if (opened) {
+            double both = 0, alone = 0;
+            for (int i = 4800; i < 24000; ++i) { both += (double) l[0][i] * l[1][i]; alone += (double) l[0][i] * l[0][i]; }
+            CHECK(alone > 0 && both / alone < -0.5, "the %s begins low, against a sine (%.2f of it)", way ? "pulse" : "square", both / alone);
+        }
+        free(l[0]); free(l[1]);
+    }
+
     /* zones that take turns sound one after another, note after note: the first here is a sine, the second silent */
     {
         const tropic_assets turns = {find_hardest, NULL, NULL};
@@ -1036,20 +1313,21 @@ int main(int argc, char **argv)
     /* the model delay's time, Tone and ping pong. In step with the tempo it takes one of 29 note lengths: at 120 beats a
        minute 0.57254 is a beat and 0.54215 a dotted eighth (it was one of 17). Tone in model 1 is how long each value is
        held, 64 samples for each second of delay at Tone 0 (it was 32 at any length); in model 0 it is how many bits are kept,
-       so at Tone 0 the least sound is a square of 1/256. In ping pong the first echo stays on its own side */
-    for (int way = 0; way < 7; ++way) {
-        static const struct { const char *model, *length, *sync, *tone, *pong, *level; int key; double held; } is[7] = {
+       so at Tone 0 the least sound is a square of 1/256. In ping pong the first echo stays on its own side at Width 1, and at
+       Width 0 it comes from the middle (fixes.py, "the delay's width in ping pong") */
+    for (int way = 0; way < 8; ++way) {
+        static const struct { const char *model, *length, *sync, *tone, *pong, *level; int key; double held; } is[8] = {
             {"1.0", "0.57254", "1.0", "1.0", "0.0", "0.66", 72, 0.1}, {"1.0", "0.54215", "1.0", "1.0", "0.0", "0.66", 72, 0.1},
             {"1.0", "0.5", "0.0", "0.0", "0.0", "0.66", 60, 2.0}, {"1.0", "0.25", "0.0", "0.0", "0.0", "0.66", 60, 2.0},
             {"0.0", "0.1", "0.0", "0.0", "0.0", "0.0001", 60, 2.0}, {"0.0", "0.1", "0.0", "1.0", "0.0", "0.0001", 60, 2.0},
-            {"1.0", "0.25", "0.0", "1.0", "1.0", "0.66", 36, 0.3}};
+            {"1.0", "0.25", "0.0", "1.0", "1.0", "0.66", 36, 0.3}, {"1.0", "0.25", "0.0", "1.0", "1.0", "0.66", 36, 0.3}};
         char more[1024], level[80];
         snprintf(more, sizeof more, "<PARAM id=\"Effect 1 Type\" value=\"6.0\"/><PARAM id=\"Effect 1 Model Delay Model\" value=\"%s\"/>"
                  "<PARAM id=\"Effect 1 Model Delay Feedback\" value=\"0.0\"/><PARAM id=\"Effect 1 Model Delay Dry / Wet\" value=\"1.0\"/>"
                  "<PARAM id=\"Effect 1 Model Delay Slew\" value=\"0.0\"/><PARAM id=\"Effect 1 Model Delay Tone\" value=\"%s\"/>"
-                 "<PARAM id=\"Effect 1 Model Delay Ping Pong Enabled\" value=\"%s\"/>"
+                 "<PARAM id=\"Effect 1 Model Delay Ping Pong Enabled\" value=\"%s\"/><PARAM id=\"Effect 1 Model Delay Width\" value=\"%s\"/>"
                  "<PARAM id=\"Effect 1 Delay Left Length\" value=\"%s\"/><PARAM id=\"Effect 1 Delay Right Length\" value=\"%s\"/>"
-                 "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"%s\"/>", is[way].model, is[way].tone, is[way].pong, is[way].length, is[way].length, is[way].sync);
+                 "<PARAM id=\"Effect 1 Delay BPM Sync Enabled\" value=\"%s\"/>", is[way].model, is[way].tone, is[way].pong, way == 7 ? "0.0" : "1.0", is[way].length, is[way].length, is[way].sync);
         snprintf(level, sizeof level, "<PARAM id=\"Source 1 Level\" value=\"%s\"/>", is[way].level);
         float *l = NULL, *r = NULL;
         t = open_changed_twice(laws, "fx moved/press on the chorus mix.equatorpreset", "<PARAM id=\"Effect 1 Type\" value=\"4.0\"/>", more,
@@ -1076,7 +1354,8 @@ int main(int argc, char **argv)
                   way == 4 ? "8 bits" : "them all", level, after);
         } else {
             const double left = rms(l + 120000, 14400), right = rms(r + 120000, 14400);
-            CHECK(left > 1e-3 && 20 * log10(left / right) > 15, "the first echo of ping pong stays left (%.1f dB)", 20 * log10(left / right));
+            CHECK(left > 1e-3 && (way == 6 ? 20 * log10(left / right) > 15 : fabs(20 * log10(left / right)) < 0.01), "the first echo of ping pong %s (%.1f dB)",
+                  way == 6 ? "stays left" : "is in the middle at Width 0", 20 * log10(left / right));
         }
         free(l); free(r);
     }

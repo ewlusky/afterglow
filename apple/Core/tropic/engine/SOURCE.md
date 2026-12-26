@@ -38,6 +38,7 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - comb: the second filter's and the sources' as the first's (FilterProcessor.h)
 - comb: the second filter's as the first's, read (RuntimePreset.cpp)
 - comb: the sources' as the first's, read (RuntimePreset.cpp)
+- random LFOs move together (RuntimePreset.cpp, RuntimePreset.h, Modulation.cpp, Modulation.h): What a random LFO draws depends on the moment alone, counted from the voice's first note: all the random LFOs of a voice draw the same value at the same moment, and so do voices struck together that have the same past. Solstice gave each voice and each LFO values of its own.
 - random per note (RuntimePreset.cpp, RuntimePreset.h, Modulation.cpp, Modulation.h): A note's four random values are the next four numbers of its voice's own list, the same list for every voice (a 48-bit linear congruential generator that starts at 1). The switch of the random values, and the flip flop's, at 1 goes both ways and at 0 only up; Solstice had them the other way round.
 - wires to a mixer add to its gain (RuntimePreset.cpp, SourceProcessor.cpp): What is wired to a filter's, the voice's or the ring's mixer adds to the gain that the knob's law gives, not to the knob's place.
 - grains read the whole file (SourceProcessor.cpp): A grain reads its zone's file from the first frame to the last and at its own level; the start, end and volume a set marks are the sampler's alone. Its tuning counts for both.
@@ -90,10 +91,6 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - touches read 64 as the middle (MpeSlide.h, SourceProcessor.cpp, RuntimePreset.cpp): Strike, press and slide are read in 14 bits, 64 exactly half way, in both Equators; they were divided by 127, half a step too high in the middle, and a sample whose start is wired to the strike began milliseconds too late.
 - the amp envelope is only what is wired (SourceProcessor.cpp): With no wire to an output it only says how long the voice lives, in Equator 2 as in Equator 1; ours turned the output down by it all the same.
 - the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.
-- state-variable: Studio's curves (FilterProcessor.cpp)
-- state-variable: Studio's curves, used (FilterProcessor.cpp)
-- state-variable: the cascades' resonance (FilterProcessor.cpp)
-- state-variable: the cascades' resonance, the band-pass level (FilterProcessor.cpp)
 - grains: no ringing after them (SourceProcessor.cpp)
 - grains: no ringing after them, the switch (SourceProcessor.cpp)
 - a one-shot multi-mod starts with the key (RuntimePreset.cpp)
@@ -293,7 +290,9 @@ pluck, which now comes down again as the original's does, and the longest delays
 - Equator 1's note starts (SourceProcessor.cpp, RuntimePreset.cpp, RuntimePreset.h, Modulation.cpp): An Equator 1 note works its level out every 100 samples and draws a line between. The first note a voice ever plays brings the envelopes' Level knobs in over four steps, a quarter each; what is wired to the level is there at once, and every later note of that voice starts at the top. An attack shorter than a step, with what is wired to it counted, starts at the top and stays a step, for all five envelopes. The last step rings out after the release.
 - Equator 1's levels (SourceProcessor.cpp): What is wired to a level adds up to how much of the knob is heard, an LFO multiplies, the key scales or limits, and the envelope is one of the routes.
 - Equator 1's FM (SourceProcessor.cpp): An oscillator drives the FM by its level, wherever it is panned: one panned hard to a side was half as deep as one in the middle.
-- Equator 1's pulse starts low (SourceProcessor.cpp, SourceProcessor.h, RuntimePreset.cpp): The pulse (waveform 0) and the square (2) begin each turn with their low part; alone they sound the same, beside another oscillator they add or cancel.
+- the pulse starts low (SourceProcessor.cpp, SourceProcessor.h, RuntimePreset.cpp): In both Equators the pulse (Equator 1's waveform 0) and the square (2) begin each turn with their low part; alone they sound the same, beside another oscillator they add or cancel.
+- the bitcrusher's tone (EffectRack.cpp): Tone runs from 200 Hz to 15 kHz in even ratios, and its filter's step follows them to 1.261367. The curve read off before fell up to a fifth short near the top, which cost the brightest presets 4 to 8 dB of their upper treble.
+- the delay's width in ping pong (EffectRack.cpp): The model delay's Width brings its two sides together with Ping Pong on as well, in all three models; it was left out there, so a narrow echo came out up to 3 dB too loud.
 - the bitcrusher's level (EffectRack.cpp): The bitcrusher's Level comes after its mix and turns the whole sound down, not the crushed part alone, in Equator 1 and 2.
 - a pluck comes down again (SourceProcessor.cpp): A pluck at key-up rises to its top and falls back the same way: one hump.
 - Equator 1's bend (SourceProcessor.cpp): A bend wired to the coarse pitch is the whole bend: it was played twice.
@@ -307,3 +306,8 @@ pluck, which now comes down again as the original's does, and the longest delays
   falls in a straight line (2 - 2 resonance, 4 - 3.8 resonance) and the band's own memory saturates.
 - two more Equator 1 versions (Preset.cpp): 1.2.0 and 1.11.1 are written as the versions beside them.
 - very small numbers in curves (RuntimePreset.cpp, Preset.cpp): A curve's numbers may be written with an exponent (5.96e-8), as the settings' may.
+- a multi-mod starts at its last point on the edge (Modulation.cpp): Of points drawn on top of each other at the left edge of
+  the shape the last one is where it starts, which counts for what is read once, as a note begins.
+- a modulator that drives itself (RuntimePreset.cpp, RuntimePreset.h): A wire from an envelope, an LFO, a Multi-mod or a Math module to one of its own settings was refused, or left out of an older preset. Studio plays it: the setting reads what the modulator gave last, so an envelope wired to its own level by -0.5 stands at e / (1 + e / 2), and a Multi-mod wired to its own speed rushes through its high parts. A free-running Multi-mod moves another free-running one's speed too; one of a note's does not. The modulators keep their last value for that.
+- key tracking reads a hair above the key (RuntimePreset.cpp, SourceProcessor.cpp): On every key Studio reads its key curve 0.0225 of a key to the right of key / 127. It is heard where a curve is steep or a wire long: a tuning through a sharp comb filter.
+- the state-variable filters are Studio's own (FilterProcessor.cpp): Types 7 to 9 are one plain digital loop, damped by 2 - 1.9 resonance or by 2 - f where that is less, its f a curve of the cutoff that stops at 1.261367; the low-pass is the low, the band-pass twice the band, the high-pass what is left. Types 10 to 12 are two trapezoidal stages at the cutoff itself, damped by 2 - 1.98 resonance and by 1 / 0.95, the band-pass 1.44 times their bands. Read from takes of one noise through each, which these come back to within 1e-4 of the sound.

@@ -369,7 +369,6 @@ private:
         double phase = 0.0;
         double age = 0.0;
         float sample = 0.0F;
-        std::uint32_t random = 1;
         float target = 0.0F;   // tropic: where the Random shape is going (fixes.py, "random LFO shapes")
     };
     struct MathState
@@ -409,6 +408,11 @@ private:
         std::array<float, 4> heldSustains {};   // tropic: fixes.py, "Equator 1's lift"
         std::array<LfoPlayhead, 5> lfos;
         std::array<MathState, 4> maths;
+        // tropic: what each modulator gave last, for the wires from one to itself (fixes.py, "a modulator that drives itself")
+        std::array<float, 4> lastEnvelopes {};
+        std::array<float, 5> lastLfos {};
+        std::array<float, 4> lastMaths {};
+        std::array<float, 2> lastMultiMods {};
     };
 
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;
@@ -535,6 +539,8 @@ private:
     std::array<bool, mpeVoiceCount> modulationPlayed {};   // tropic: which voices have had a note (as above)
     std::unique_ptr<std::array<MpeCache, mpeVoiceCount>> mpeCache;
     std::array<MultiModPlayhead, 2> freeMultiMod;
+    std::array<std::uint32_t, mpeVoiceCount> lfoTicks {};   // tropic: steps since each voice's first note, and
+    std::uint32_t freeLfoTicks = 0;   // since the preset began: what a random LFO draws by (fixes.py, "random LFOs move together")
     std::array<LfoPlayhead, 5> freeLfos;
     std::uint64_t nextModulationSerial = 0;
     double lastTempoBpm = 120.0;

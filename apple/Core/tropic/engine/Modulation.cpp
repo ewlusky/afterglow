@@ -583,7 +583,14 @@ float evaluateMultiModCurve (
         return 0.0F;
     const auto value = detail::isFinite (requested) ? requested : curve.points[0].x;
     if (value <= curve.points[0].x)
-        return curve.points[0].y;
+    {
+        // tropic: of points drawn on top of each other at the left edge the last one is where the shape starts
+        // (fixes.py, "a multi-mod starts at its last point on the edge")
+        std::size_t start = 0;
+        while (start + 1 < curve.pointCount && curve.points[start + 1].x == curve.points[0].x)
+            ++start;
+        return curve.points[start].y;
+    }
     for (std::size_t index = 1; index < curve.pointCount; ++index)
     {
         const auto& first = curve.points[index - 1];
@@ -635,6 +642,14 @@ std::uint32_t detail::nextNoteRandomise (
     value ^= value >> 17;
     value ^= value << 5;
     return value;
+}
+
+float detail::lfoRandomValue (std::uint32_t ticks) noexcept
+{
+    ticks += 0x9E3779B9U;
+    ticks = (ticks ^ (ticks >> 16)) * 0x21F0AAADU;
+    ticks = (ticks ^ (ticks >> 15)) * 0x735A2D97U;
+    return static_cast<float> ((ticks ^ (ticks >> 15)) >> 8) / 16777216.0F;
 }
 
 float detail::nextVoiceRandom (std::uint64_t& state) noexcept
