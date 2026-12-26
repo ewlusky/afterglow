@@ -23,6 +23,7 @@ uint64_t glow_au_ns(uint64_t host_time)
 
 /* ---- how hard the engine works: the time a render took, as a part of the time its frames last -------------------- */
 static _Atomic float load_now, load_worst;
+static _Atomic uint32_t load_late;
 static void load_took(uint64_t from, uint32_t frames, double rate)
 {
   if (!timebase.denom || !frames || !(rate > 0)) return;
@@ -30,6 +31,7 @@ static void load_took(uint64_t from, uint32_t frames, double rate)
   const float n = atomic_load_explicit(&load_now, memory_order_relaxed);
   atomic_store_explicit(&load_now, n + (x - n) * 0.02f, memory_order_relaxed);
   if (x > atomic_load_explicit(&load_worst, memory_order_relaxed)) atomic_store_explicit(&load_worst, x, memory_order_relaxed);
+  if (x > 1) atomic_fetch_add_explicit(&load_late, 1, memory_order_relaxed);
 }
 float glow_au_load(float *worst)
 {
@@ -37,6 +39,7 @@ float glow_au_load(float *worst)
   if (worst) *worst = w;
   return atomic_load_explicit(&load_now, memory_order_relaxed);
 }
+uint32_t glow_au_late(void) { return atomic_load_explicit(&load_late, memory_order_relaxed); }
 
 /* ---- where a MIDI message goes: the host's own list for the next block, or a port's queue ---------------------- */
 typedef struct {

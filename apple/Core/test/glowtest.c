@@ -654,7 +654,7 @@ static double looped(int who, int *on_kit, int *on_keys, int *selected_after)
 /* The same judge over a long time: three players who never stop, each with four fingers of its own that glide, press
    and slide, and the keyboard's own keys on channel 1 beside them; a made-up score from one seed, so both ways get the
    same. how 0: every instrument a source with its track; 1: by hand, as stage(); 2: as 0, with four voices kept back
-   (GS_VOICE_SPARE) and sounds that answer to leaning in (GS_PRESS), which is how the apps start their engine. -> the
+   (GS_VOICE_SPARE), sounds that answer to leaning in (GS_PRESS) and chords kept clean (GS_HEADROOM), which is how the apps start their engine. -> the
    sound's hash (*peak: how loud it got; *st: what
    the engine counted; *sent: the events given; *hung: voices that still sound three seconds after every finger
    lifted) */
@@ -666,7 +666,7 @@ static uint32_t soak(int how, double secs, double *peak, glow_stats *st, long *s
   glow_config cfg = { 48000.0f, 0, 0 };
   glow *g = how == 1 ? glow_open(&cfg) : glow_open_views(&cfg, 3);
   if (!g) return 0;
-  if (how == 2) { glow_set(g, GS_VOICE_SPARE, 0, 4); glow_set(g, GS_PRESS, 0, GLOW_APPS_PRESS); }
+  if (how == 2) { glow_set(g, GS_VOICE_SPARE, 0, 4); glow_set(g, GS_PRESS, 0, GLOW_APPS_PRESS); glow_set(g, GS_HEADROOM, 0, 1); }
   int note[4][FING + 1];                              /* the note each finger holds, 0: none ([0]: the keyboard's key on channel 1) */
   uint32_t s = 20261222u; long sent = 0;
   memset(note, 0, sizeof note);

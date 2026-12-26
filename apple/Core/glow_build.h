@@ -34,4 +34,7 @@
 /* a dozen built-in sounds can answer to pressing more than they were first made to (ag_sounds.h LEAN, glue.h GS_PRESS):
    a switch, off until it is set */
 #define AG_PRESS
+/* a mix too loud for the output is turned down in time instead of being squared off (ag_engine.c headroom_sub, glue.h
+   GS_HEADROOM): a switch, off until it is set */
+#define AG_HEADROOM
 #endif
