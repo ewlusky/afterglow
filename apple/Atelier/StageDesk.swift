@@ -568,6 +568,7 @@ final class StageDesk: ObservableObject {
     chosen = nil
     book.inKey.toggle()
     book.keep(in: .standard)
+    speak()
   }
 
   /// How a chord of the wheel is played by the player in front now.
@@ -658,6 +659,7 @@ final class StageDesk: ObservableObject {
     m.front = front
     m.names = names
     m.key = keyWords()
+    m.inKey = book.inKey
     m.shown = shown
     if let model = model {
       m.picture = model.picture

@@ -27,6 +27,8 @@ final class Desk: ObservableObject {
   @Published fileprivate(set) var book = ChordBook.kept(in: .standard) ?? ChordBook()
   @Published fileprivate(set) var chosen: Int?
   fileprivate var pressed: Set<Int> = []
+  /// The line has nothing to say but what the chords are: the shapes may stand there.
+  @Published private(set) var shapes = false
   /// The effect in front, those a finger is on, and what each makes of the instrument in front, measured.
   @Published var card = 2
   @Published fileprivate(set) var touched: Set<Int> = []
@@ -129,6 +131,7 @@ final class Desk: ObservableObject {
     m.home = Said.key(app.keyNames[app.song.key])
     m.key = TopBar.key(app)
     m.chords = tr.chords
+    m.inKey = book.inKey
     m.arp = tr.arp
     m.single = single(app)
     m.connected = !app.sources.isEmpty
@@ -142,6 +145,8 @@ final class Desk: ObservableObject {
     if look.loading && m.note == nil { m.note = "\(m.names[m.selected]) is on its way." }
     let made = showLine ?? Guide.line(m)
     if made != line { line = made }
+    let free = m.page == .chords && !m.isKit && !m.single && made == Guide.chords(m)
+    if free != shapes { shapes = free }
   }
 
   // MARK: what the pads are told
@@ -347,6 +352,7 @@ extension Desk {
     chosen = nil
     book.inKey.toggle()
     book.keep(in: .standard)
+    speak()
   }
 
   /// How a chord of the wheel is played now.

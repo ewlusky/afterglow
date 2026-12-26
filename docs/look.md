@@ -23,7 +23,7 @@ of shapes (tested on Linux), one shader (`Light.metal`) draws them. Who draws wh
 10. Loops: place on the ring is time, dot size is loudness, white is now.
 11. The sound picks its touch layout. The name beside the pad opens all seven; a layout picked by hand stays with that sound.
 12. Chords stand on the circle of fifths or as the seven of the key, by their steps. The one touched last is outlined, and its shape can be changed
-    under them: for that chord alone, kept for each instrument (`ChordBook`).
+    beside them: for that chord alone, kept for each instrument (`ChordBook`).
 13. What is pressed gives way a little, a chord blooms, a page fades in. Nothing of it waits before a note, and with Reduce Motion nothing moves.
 14. "Show me" plays a sound's touches by itself, with one line for each.
 

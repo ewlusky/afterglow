@@ -227,11 +227,11 @@ struct WheelView: View {
       RoundedRectangle(cornerRadius: 20, style: .continuous)
         .fill(LinearGradient(colors: lit ? [ink.hot.color, ink.high.color] : [ground.mix(.white, 0.06).color, ground.darker(0.93).color], startPoint: .top, endPoint: .bottom))
         .shadow(color: ink.main.color.opacity(lit ? 0.6 : 0), radius: 16)
-      if s.home || chosen == s.place { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder((chosen == s.place ? Color.white : Ink.cream.color.opacity(0.7)), lineWidth: chosen == s.place ? 3 : 2) }
+      if chosen == s.place { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white, lineWidth: 3) }
       VStack(spacing: 3) {
         Text(ChordWheel.numeral(s)).font(.look(15)).foregroundColor(lit ? Ink.onLight.color : ink.say.mix(.white, 0.3).color)
         Text(words(s)).font(.look(26, .title)).foregroundColor(word.color)
-        Text(ChordWheel.stepName(s.step, of: wheel.spots.count)).font(.look(13, .medium)).foregroundColor(lit ? Ink.onLight.color : ink.say.mix(.white, 0.3).color)
+        Text(wheel.stepName(s)).font(.look(13, .medium)).foregroundColor(lit ? Ink.onLight.color : ink.say.mix(.white, 0.3).color)
       }
       .lineLimit(1)
       .minimumScaleFactor(0.5)
@@ -286,7 +286,7 @@ struct WheelView: View {
       if s.home { Circle().strokeBorder(Ink.cream.color, lineWidth: 2.5).frame(width: size + 1, height: size + 1) }
       Text(name).font(.look(s.fits ? 19 : 14.5, s.fits ? .title : .medium)).foregroundColor((lit ? Ink.onLight : s.fits ? Ink.cream : ink.say.mix(ink.panel, 0.25)).color)
         // (a small one's circle hardly shows: its name may be a little wider than it, so that it can be read on a small wheel)
-        .lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, s.fits ? 2 : 0).frame(width: s.fits ? size : size * 1.3)
+        .lineLimit(1).minimumScaleFactor(0.4).padding(.horizontal, s.fits ? 2 : 0).frame(width: s.fits ? size : size * 1.3)
     }
     // (it blooms: at once when it sounds, softly when it ends)
     .animation(calm ? nil : lit ? .spring(response: 0.18, dampingFraction: 0.6) : .easeOut(duration: 0.25), value: lit)
@@ -310,8 +310,31 @@ private struct Spoken: ViewModifier {
   }
 }
 
-/// Under the chords: which of the two layouts is up, the chord that was touched last, and the shapes it can have. A shape is
-/// that chord's alone; while a finger holds it, it changes as it sounds.
+/// Which of the two layouts the chords stand in; a tap changes to the other.
+struct ChordLayoutButton: View {
+  let inKey: Bool
+  let ink: Ink
+  /// Where there is no room for the word, the picture says it.
+  var words = true
+  let turn: () -> Void
+
+  var body: some View {
+    Button(action: turn) {
+      HStack(spacing: 6) {
+        Image(systemName: inKey ? "square.grid.2x2.fill" : "circle.dotted").font(.system(size: 15, weight: .bold))
+        if words { Text(inKey ? "In key" : "Circle") }
+      }
+    }
+    .buttonStyle(Chip(fill: ink.button, size: 16, wide: false, padding: 14))
+    .fixedSize()
+    .accessibilityLabel("Chords as")
+    .accessibilityValue(inKey ? "the seven of the key" : "the circle of fifths")
+    .accessibilityHint("Changes to the other")
+  }
+}
+
+/// The chord that was touched last, and the shapes it can have. A shape is that chord's alone; while a finger holds it, it
+/// changes as it sounds.
 struct ChordBar: View {
   let wheel: ChordWheel
   let ink: Ink
@@ -319,45 +342,37 @@ struct ChordBar: View {
   /// A loop is being laid that keeps only the chords the instrument makes by itself.
   var closed = false
   let name: (Int) -> String
-  let layout: () -> Void
   let give: (ChordShape) -> Void
 
   var body: some View {
-    let spot = wheel.spots.first { $0.place == chosen }
     HStack(spacing: 8) {
-      Button(action: layout) {
-        HStack(spacing: 6) {
-          Image(systemName: wheel.inKey ? "square.grid.2x2.fill" : "circle.dotted").font(.system(size: 15, weight: .bold))
-          Text(wheel.inKey ? "In key" : "Circle")
-        }
-      }
-      .buttonStyle(Chip(fill: ink.button, size: 15, wide: false))
-      .fixedSize()
-      .accessibilityLabel("Chords as")
-      .accessibilityValue(wheel.inKey ? "the seven of the key" : "the circle of fifths")
-      .accessibilityHint("Changes to the other")
-      if let s = spot {
-        Text(Said.key(name(s.root)) + s.kind.sign).font(.look(19, .title)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6).frame(width: 62)
+      if let s = wheel.spots.first(where: { $0.place == chosen }) {
+        Text(Said.key(name(s.root)) + s.kind.sign).font(.look(19, .title)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.5).frame(width: 58)
           .accessibilityLabel("Changing " + Said.key(name(s.root)) + s.kind.sign)
-        ScrollView(.horizontal) {
-          HStack(spacing: 6) {
-            ForEach(ChordShape.allCases, id: \.self) { c in
-              Button { give(c) } label: { Text(c.word) }
-                .buttonStyle(Chip(on: s.shape == c, fill: ink.button, lit: ink.high, size: 15, wide: false))
-                .fixedSize()
-                .accessibilityLabel(c.said)
-                .accessibilityAddTraits(s.shape == c ? .isSelected : [])
+        ScrollViewReader { shelf in
+          ScrollView(.horizontal) {
+            HStack(spacing: 5) {
+              ForEach(ChordShape.allCases, id: \.self) { c in
+                Button { give(c) } label: { Text(c.word) }
+                  .buttonStyle(Chip(on: s.shape == c, fill: ink.button, lit: ink.high, size: 15, wide: false, padding: 9))
+                  .fixedSize()
+                  .id(c)
+                  .accessibilityLabel(c.said)
+                  .accessibilityAddTraits(s.shape == c ? .isSelected : [])
+              }
             }
           }
+          .scrollIndicators(.hidden)
+          .onAppear { shelf.scrollTo(s.shape) }
+          .onChange(of: s) { _, now in shelf.scrollTo(now.shape) }
         }
-        .scrollIndicators(.hidden)
         .disabled(closed)
       } else {
         Text("Tap a chord, then change its shape here").font(.look(14, .medium)).foregroundColor(ink.say.color).lineLimit(2).minimumScaleFactor(0.8)
         Spacer(minLength: 0)
       }
     }
-    .frame(height: 44)
+    .frame(height: 46)
   }
 }
 

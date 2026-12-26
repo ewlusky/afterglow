@@ -28,9 +28,9 @@ enum ChordShape: String, Codable, CaseIterable {
   /// On its button; in full, for who does not see it.
   var word: String {
     switch self {
-    case .own: return "Its own"
-    case .major: return "Major"
-    case .minor: return "Minor"
+    case .own: return "Own"
+    case .major: return "Maj"
+    case .minor: return "Min"
     case .diminished: return "Dim"
     case .augmented: return "Aug"
     default: return kind?.sign ?? ""
@@ -39,6 +39,8 @@ enum ChordShape: String, Codable, CaseIterable {
   var said: String {
     switch self {
     case .own: return "Its own shape"
+    case .major: return "Major"
+    case .minor: return "Minor"
     case .sus2: return "Suspended second"
     case .sus4: return "Suspended fourth"
     case .seven: return "Seventh"
@@ -212,9 +214,11 @@ struct ChordWheel: Equatable {
     let low = s.kind.notes[1] == 3, end = s.kind == .diminished ? "°" : s.kind == .augmented ? "+" : ""
     return (low ? up[s.step].lowercased() : up[s.step]) + end
   }
-  static func stepName(_ d: Int, of n: Int) -> String {
+  func stepName(_ s: Spot) -> String {
     let names = ["Tonic", "Supertonic", "Mediant", "Subdominant", "Dominant", "Submediant", "Leading"]
-    return n == 7 && names.indices.contains(d) ? names[d] : d == 0 ? "Tonic" : ""
+    guard inKey, spots.count == 7, names.indices.contains(s.step) else { return s.step == 0 ? "Tonic" : "" }
+    // (a whole tone under the tonic it does not lead there)
+    return s.step == 6 && (s.root - spots[0].root + 12) % 12 != 11 ? "Subtonic" : names[s.step]
   }
 
   /// Where a chord of the key stands, in a box 1 wide and 1 high from its top left: two rows, the tonic at the lower left,
@@ -232,13 +236,15 @@ struct ChordWheel: Equatable {
     }.map { spots[$0].id }
   }
 
-  /// The chord that some notes make: one a finger holds (`down`) if it is all there, else the one all of whose tones sound,
+  /// The chord that some notes make: while a finger holds one (`down`), that one or none (an arp and a loop may make others
+  /// by the way); else the one all of whose tones sound,
   /// the lowest note's own first (C sus2 and G sus4 are the same notes). nil: none does.
   func heard(_ notes: [Int], down: Set<Int> = []) -> Spot? {
     guard let low = notes.min() else { return nil }
     let sound = Set(notes.map { (($0 % 12) + 12) % 12 }), bass = ((low % 12) + 12) % 12
     let all = spots.filter { $0.tones.isSubset(of: sound) }
-    return all.first { down.contains($0.id) } ?? all.first { $0.root == bass } ?? all.first { $0.fits } ?? all.first
+    if !down.isEmpty { return all.first { down.contains($0.id) } }
+    return all.first { $0.root == bass } ?? all.first { $0.fits } ?? all.first
   }
 
   /// The spot nearest to a place of the wheel, its own radius 1; nil: nothing is near.

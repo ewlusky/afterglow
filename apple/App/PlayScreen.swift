@@ -136,7 +136,7 @@ struct PlayScreen: View {
               LoopsPage(width: left)
             } else {
               PageHead().padding(.horizontal, 20)
-              LineView(plain: desk.page == .effects).frame(height: 84, alignment: .top).padding(.horizontal, 20)
+              HandsLine(height: 84).padding(.horizontal, 20)
               Spacer(minLength: 0)
               PageFoot(touch: $touch).padding(16)
             }
@@ -387,7 +387,7 @@ struct PadsPage: View {
     VStack(spacing: 0) {
       PageHead().padding(.leading, hands ? 16 : 20).padding(.trailing, hands ? 16 : 12).padding(.top, 8)
       // (over the pads' light, which reaches a little into it)
-      LineView(plain: desk.page == .effects).frame(height: l.line, alignment: .top).padding(.horizontal, 20).padding(.top, hands ? 5 : 0).zIndex(1)
+      HandsLine(height: l.line).padding(.horizontal, 20).padding(.top, hands ? 5 : 0).zIndex(1)
       switch desk.page {
       case .pads:
         Spacer(minLength: 0)

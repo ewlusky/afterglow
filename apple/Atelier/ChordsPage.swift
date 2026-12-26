@@ -101,7 +101,10 @@ private struct ChordHalf<Title: View>: View {
   var body: some View {
     let t = desk.front, ink = Ink.track(t)
     VStack(spacing: 8) {
-      title()
+      HStack(spacing: 8) {
+        title()
+        if !desk.isSingle(t) { ChordLayoutButton(inKey: desk.book.inKey, ink: ink) { desk.turnWheel() } }
+      }
       if desk.isSingle(t) {
         HandNote.single(desk.names[t], ink, arp: {
           desk.turnTrack {
@@ -149,7 +152,7 @@ private struct Wheel: View {
         WheelView(wheel: wheel, ink: ink, notes: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [],
                   closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
                   name: { engine.keyName($0) }, play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
-        ChordBar(wheel: wheel, ink: ink, chosen: desk.chosen, closed: laying, name: { engine.keyName($0) }, layout: { desk.turnWheel() }) { desk.give($0) }
+        ChordBar(wheel: wheel, ink: ink, chosen: desk.chosen, closed: laying, name: { engine.keyName($0) }) { desk.give($0) }
       }
     }
   }

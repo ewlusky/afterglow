@@ -454,7 +454,10 @@ final class DeskTests: XCTestCase {
     let major = [0, 2, 4, 5, 7, 9, 11], w = ChordWheel(key: 0, scale: major, inKey: true)
     XCTAssertEqual(w.spots.map { ChordWheel.numeral($0) }, ["I", "ii", "iii", "IV", "V", "vi", "vii°"])
     XCTAssertEqual(w.spots.map { $0.root }, major)
-    XCTAssertEqual(ChordWheel.stepName(1, of: 7), "Supertonic")
+    XCTAssertEqual(w.stepName(w.spots[1]), "Supertonic")
+    XCTAssertEqual(w.stepName(w.spots[6]), "Leading")
+    let minor = ChordWheel(key: 9, scale: [0, 2, 3, 5, 7, 8, 10], inKey: true)
+    XCTAssertEqual(minor.stepName(minor.spots[6]), "Subtonic")
     for n in 5...7 { for i in 0..<n {
       let t = ChordWheel.tile(i, of: n)
       XCTAssertGreaterThanOrEqual(t.x, 0)
@@ -479,6 +482,7 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(twins.heard([48, 50, 55])?.id, 0)
     XCTAssertEqual(twins.heard([48, 50, 55], down: [4])?.id, 4)
     XCTAssertEqual(twins.heard([43, 48, 50])?.id, 4)
+    XCTAssertNil(twins.heard([48, 50, 55], down: [3]), "an arp's notes light no chord beside the one that is held")
 
     let name = "book-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
     defer { store.removePersistentDomain(forName: name) }
