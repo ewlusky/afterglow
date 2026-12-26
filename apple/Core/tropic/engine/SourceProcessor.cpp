@@ -70,7 +70,7 @@ struct StereoFrame
 
 float bounded (float value, float low, float high, float fallback = 0.0F) noexcept
 {
-    return std::isfinite (value) ? std::clamp (value, low, high) : fallback;
+    return detail::isFinite (value) ? std::clamp (value, low, high) : fallback;
 }
 
 double routedAttackHold (float seconds, bool routed) noexcept
@@ -471,7 +471,6 @@ public:
         float ampPluckLevel = 1.0F;
         bool ampDecayInitialized = false;
         float normalizedLevelOffset = 0.0F;
-        float cutoffOffset = 0.0F;
         float sourceFilterOffset = 0.0F;
         float sourceFilterResonance = 0.0F;
         float sourceFilterDrive = 0.0F;
@@ -504,7 +503,7 @@ public:
         // tropic (control): the voice's modulation is worked out every controlInterval samples, as Studio's is, and
         // its results move in straight lines from the last working-out to this one in between
         struct ControlLine { std::uint16_t at; float from, delta; };   // a value that moves: where it is, its line
-        std::array<float, 68> controlTo {};
+        std::array<float, 67> controlTo {};
         std::array<ControlLine, 68> controlLines {};
         std::size_t controlLineCount = 0;
         double controlPhaseFrom = 0.0, controlPhaseTo = 0.0, controlSampleFrom = 0.0, controlSampleTo = 0.0;
@@ -650,6 +649,7 @@ public:
         sampleRate = nextRate;
         controlInterval = static_cast<std::size_t> (std::max (1.0, std::round (nextRate * 20.0 / 44100.0)));
         controlScale = 1.0F / static_cast<float> (controlInterval);
+        phaseFrame = ~std::uint64_t {0};
         prepareGranularLowFilters();
         prepareWavetableShapeFilters();
         updatePreparedState (true);
@@ -711,10 +711,12 @@ public:
         config.noteModulationRoutes = noteRoutes.data();
         config.noteModulationRouteCount = noteRoutes.size();
         routeGroups.build (config.noteModulationRoutes, config.noteModulationRouteCount);
-        for (std::size_t slot = 0; slot < routedDestinations.size(); ++slot)
+        routedTargets = {};
+        for (const auto& route : noteRoutes)
         {
-            const auto destination = static_cast<RuntimeModulationDestination> (slot);
-            routedDestinations[slot] = routeGroups.begin (destination) != routeGroups.end (destination);
+            const auto index = routeCacheIndex (route.destination, route.parameter);
+            if (index < routedTargets.size())
+                routedTargets[index] |= 1U << std::min<std::size_t> (route.target, 31);
         }
         config.sampleRegions = nullptr;
         config.sampleRegionCount = 0;
@@ -985,6 +987,14 @@ public:
         return (std::clamp (voices[index].symmetry, -1.0F, 1.0F) + 1.0F) * 0.5F;
     }
 
+    [[nodiscard]] std::uint32_t activeVoices() const noexcept   // tropic (speed): a bit for every slot that sounds
+    {
+        std::uint32_t sounding = 0;
+        for (std::size_t i = 0; i < voices.size(); ++i)
+            sounding |= (voices[i].active ? 1U : 0U) << i;
+        return sounding;
+    }
+
     std::array<bool, mpeVoiceCount> wroteFrame {};   // tropic (speed): the slots of the caller's frames that are not clear
 
     void renderPresetFrame (
@@ -992,8 +1002,11 @@ public:
         const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
         const std::array<
             const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources,
+        const std::uint32_t leads,
         std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept
     {
+        const std::size_t gridPhase = config.globalRouteCache != nullptr
+            ? static_cast<std::size_t> ((config.globalRouteCache->generation - 1) % controlInterval) : 0;
         for (std::size_t i = 0; i < voices.size(); ++i)
         {
             auto& voice = voices[i];
@@ -1005,8 +1018,7 @@ public:
                 wroteFrame[i] = false;
                 continue;
             }
-            output[i] = {};
-            wroteFrame[i] = true;
+            wroteFrame[i] = true;   // tropic (speed): every value of the slot that is read is set below
             voice.touch[0].next (voice.mpe.glide);   // tropic: the touches glide (fixes.py, "touch glide")
             if (voice.portamento != 0.0)   // tropic: a legato key's glide (fixes.py, "mono and the voice cap")
                 voice.portamento = voice.portamento > 0.0 ? std::max (0.0, voice.portamento - voice.portamentoStep)
@@ -1016,8 +1028,7 @@ public:
             routeVoice = &voice;
             // tropic (control): on Studio's grid (every controlInterval samples of the run) or at a note's first
             // sample the modulation is worked out afresh; in between its results follow a straight line
-            const std::size_t controlPhase = config.globalRouteCache != nullptr
-                ? static_cast<std::size_t> ((config.globalRouteCache->generation - 1) % controlInterval) : 0;
+            const std::size_t controlPhase = gridPhase;
             const bool controlTick = controlPhase == 0 || ! voice.controlStarted;
             if (controlTick)
             {
@@ -1076,9 +1087,6 @@ public:
                     routedValue (RuntimeModulationDestination::SourceLevel, 0, 0, values,
                                  config.performance.normalizedLevel, 0.0F, level),
                     0.0F, 1.0F)) - config.performance.normalizedLevel;
-            voice.cutoffOffset = ampRouted (
-                RuntimeModulationDestination::Filter1Cutoff, 0, 0,
-                0.0F, voice.cutoffOffset);
             voice.sourceFilterOffset = ampRouted (
                 RuntimeModulationDestination::SourceFilterCutoff, 0, 0,
                 0.0F, voice.sourceFilterOffset);
@@ -1300,6 +1308,9 @@ public:
                 || (voice.sample != nullptr && !voice.sampleEnded);
             out.note = voice.note;
             out.slide = voice.slideValue;
+            const bool lead = (leads >> i & 1U) != 0;   // tropic (speed): the others' are not read
+            if (lead)
+            {
             out.cutoffOffsets[0] = routedValue (
                 RuntimeModulationDestination::Filter1Cutoff, 0, 0, noteValues[i], 0.0F, 0.0F, level)
                 + modulation.filter1Cutoff.offset (voice.strikeValue, envelope2)
@@ -1307,9 +1318,10 @@ public:
                     ? evaluateBipolarModulationRoute (                                   // other slide route
                         modulation.slideCutoff.curve, modulation.slideCutoff.weight, out.slide)
                     : modulation.slideCutoff.offset (out.slide));
-            out.filterOffsets = voice.filterOffsets;
             out.cutoffOffsets[1] = routedValue (
                 RuntimeModulationDestination::Filter2Cutoff, 1, 0, noteValues[i], 0.0F, 0.0F, level);
+            }
+            out.filterOffsets = voice.filterOffsets;
             out.left = frame.left;
             out.right = frame.right;
             const auto leftPan = sourcePanGain (-voice.pan);
@@ -1319,6 +1331,8 @@ public:
             out.fmRight = audible && rightPan > 0.0F
                 ? fmInputGain * frame.right / rightPan : 0.0F;
             out.dry = leftPan > 0.0F ? frame.left / leftPan : rightPan > 0.0F ? frame.right / rightPan : 0.0F;   // tropic: (fixes.py, "the ring's product panned once")
+            if (lead)
+            {
             // tropic (speed): the routes from the amp envelope to the outputs, kept while the level stands
             if (voice.outputMemoEpoch != configEpoch || std::memcmp (&voice.outputMemoLevel, &level, sizeof (float)) != 0)
             {
@@ -1348,6 +1362,7 @@ public:
                 // tropic: the amp envelope shapes an output only where a route says so; without one it only says how long
                 // the voice lives (fixes.py, "the amp envelope is only what is wired")
                 out.outputGains[bus] = velocity * gain;
+            }
             }
             out.ringModAmount = std::clamp (
                 routedValue (
@@ -2496,9 +2511,9 @@ private:
         const float existingOffset = 0.0F,
         const float ampEnvelope = 0.0F) const noexcept
     {
-        const auto slot = static_cast<std::size_t> (destination);
-        if (slot < routedDestinations.size() ? ! routedDestinations[slot]
-                                             : routeGroups.begin (destination) == routeGroups.end (destination))
+        const auto index = routeCacheIndex (destination, parameter);
+        if (index < routedTargets.size() && (routedTargets[index]
+                >> std::min<std::size_t> (sourceSpecific (destination) ? config.noteModulationTarget : target, 31) & 1U) == 0)
             return base + existingOffset;
         return evaluateRoutedValue (
             destination, target, parameter, values, base, existingOffset, ampEnvelope);
@@ -2545,7 +2560,12 @@ private:
                     frame = config.globalRouteCache->generation;
                     change = config.globalRouteCache->change;
                     const std::size_t interval = sampleEnvelopeRoutes[slot] ? 1 : controlInterval;
-                    phase = static_cast<std::size_t> ((frame - 1) % interval);
+                    if (frame != phaseFrame)   // tropic (speed): the same for every value of a sample
+                    {
+                        phaseFrame = frame;
+                        framePhase = static_cast<std::size_t> ((frame - 1) % controlInterval);
+                    }
+                    phase = interval == 1 ? 0 : framePhase;
                     boundary = frame - phase;
                     if (cached->frame == boundary && cached->change == change
                         && cached->base == base && cached->existing == existingOffset)
@@ -2571,8 +2591,11 @@ private:
         bool shared = false;
         double keyAlone = 0.0, keyDepthMax = std::numeric_limits<double>::infinity(),
                keyDepthMin = -std::numeric_limits<double>::infinity();
+        const auto wanted = sourceSpecific (destination) ? config.noteModulationTarget : target;
         for (std::size_t position = first; position < last; ++position)
         {
+            if (! routeGroups.meets (position, wanted, parameter))   // tropic (speed): nothing below reads it
+                continue;
             const auto& route = config.noteModulationRoutes[routeGroups.route (position)];
             if (route.destination != destination
                 || (share && values.released && route.source >= RuntimeModulationSource::Strike   // tropic: a level lets go of the
@@ -2871,7 +2894,7 @@ private:
         }
     }
 
-    // tropic (control): every value the voice's modulation sets, in one fixed order (68 floats)
+    // tropic (control): every value the voice's modulation sets, in one fixed order (67 floats)
     template <typename Visit>
     static void controlFields (Voice& v, Visit&& visit) noexcept
     {
@@ -2880,7 +2903,7 @@ private:
         visit (v.granularRate); visit (v.granularSize); visit (v.granularPosition); visit (v.granularPitchRandom);
         visit (v.granularScanRate); visit (v.granularShape); visit (v.granularStartRandom);
         visit (v.granularStereoWidth); visit (v.granularSamplerIndex); visit (v.granularDirection);
-        visit (v.ampEnvelopeOffset); visit (v.normalizedLevelOffset); visit (v.cutoffOffset);
+        visit (v.ampEnvelopeOffset); visit (v.normalizedLevelOffset);
         visit (v.sourceFilterOffset); visit (v.sourceFilterResonance); visit (v.sourceFilterDrive);
         visit (v.sourceFilterCombDelay); visit (v.sourceFilterCombMix); visit (v.sourceFilterCombFeedback);
         visit (v.sourceFilterWaveshaperBias); visit (v.sourceFilterWaveshaperLevel);
@@ -2933,7 +2956,6 @@ private:
         const SourceOutputModulation& outputModulation) noexcept
     {
         voice.sourceOffset = 0.0F;
-        voice.cutoffOffset = 0.0F;
         voice.sourceFilterOffset = 0.0F;
         voice.sourceFilterResonance = 0.0F;
         voice.sourceFilterDrive = 0.0F;
@@ -3019,9 +3041,6 @@ private:
                 voice.ampEnvelopeOffset += lift - voice.ampLiftOffset;
             voice.ampLiftOffset = lift;
         }
-        voice.cutoffOffset =
-            routedValue (RuntimeModulationDestination::Filter1Cutoff,
-                         0, 0, values, 0.0F);
         voice.sourceFilterOffset =
             routedValue (RuntimeModulationDestination::SourceFilterCutoff,
                          0, 0, values, 0.0F);
@@ -3795,20 +3814,12 @@ private:
         {
             auto& filter =
                 *(*filters)[static_cast<std::size_t> (&voice - voices.data())];
-            filter.modulateCutoff (voice.sourceFilterOffset);
-            filter.modulateResonance (voice.sourceFilterResonance);
-            filter.modulateDrive (voice.sourceFilterDrive);
-            filter.modulateCombDelay (voice.sourceFilterCombDelay);
-            filter.modulateCombMix (voice.sourceFilterCombMix);
-            filter.modulateCombFeedback (voice.sourceFilterCombFeedback);
-            filter.modulateWaveshaperBias (
-                voice.sourceFilterWaveshaperBias);
             // tropic: 0.446 of what is wired to it reaches the shaper's level in a source's own filter, all of it in the
             // shared ones (fixes.py, "what is wired to the shaper's level")
-            filter.modulateWaveshaperLevel (
-                0.446F * voice.sourceFilterWaveshaperLevel);
-            filter.modulateToneHighpass (voice.sourceFilterToneHpf);
-            filter.modulateToneLowpass (voice.sourceFilterToneLpf);
+            filter.modulate ({voice.sourceFilterOffset, voice.sourceFilterResonance, voice.sourceFilterDrive,
+                voice.sourceFilterCombDelay, voice.sourceFilterCombMix, voice.sourceFilterCombFeedback,
+                voice.sourceFilterWaveshaperBias, 0.446F * voice.sourceFilterWaveshaperLevel,
+                voice.sourceFilterToneHpf, voice.sourceFilterToneLpf});
             // tropic: Studio's source filter comes before the source's pan (3 dB down in the middle), which is taken
             // off here and put back after (fixes.py, "a source's own filter before its pan")
             const auto panLeft = sourcePanGain (-voice.pan), panRight = sourcePanGain (voice.pan);
@@ -3899,8 +3910,9 @@ private:
     std::array<bool, runtimeDestinationCount> dynamicRoutes {};
     std::array<bool, runtimeDestinationCount> sampleEnvelopeRoutes {};
     RuntimeRouteGroups routeGroups;
-    // tropic (speed): whether a destination has any route, read once per configure instead of on every routed value
-    std::array<bool, runtimeDestinationCount> routedDestinations {};
+    // tropic (speed): which targets of a destination (and of its parameter, for the sends) have any route, read once per
+    // configure instead of on every routed value
+    std::array<std::uint32_t, runtimeDestinationCount + 8> routedTargets {};
     using RouteCache = std::array<std::array<RuntimeRouteCache::Entry,
         runtimeDestinationCount + 6>, voiceCount>;
     std::unique_ptr<RouteCache> routeCache;
@@ -3908,6 +3920,8 @@ private:
     std::size_t controlInterval = 20;   // tropic (control): Studio works modulation out every 20 samples at 44.1 kHz
     float controlScale = 1.0F / 20.0F;
     bool controlFresh = false;
+    mutable std::uint64_t phaseFrame = ~std::uint64_t {0};   // tropic (speed): the sample that framePhase, its place on the grid, is for
+    mutable std::size_t framePhase = 0;
     std::uint64_t configEpoch = 1;      // tropic (speed): moves on every configure, so a voice's kept results are redone
     Voice* routeVoice = nullptr;
     void clearRouteCache() noexcept
@@ -4016,9 +4030,15 @@ void SourceProcessor::renderPresetFrame (
     const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
     const std::array<
         const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources,
+    const std::uint32_t leads,
     std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept
 {
-    impl->renderPresetFrame (modulation, hasRoutes, noteValues, fmSources, output);
+    impl->renderPresetFrame (modulation, hasRoutes, noteValues, fmSources, leads, output);
+}
+
+std::uint32_t SourceProcessor::activeVoices() const noexcept
+{
+    return impl->activeVoices();
 }
 
 bool SourceProcessor::voiceSnapshot (

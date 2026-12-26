@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -41,6 +42,7 @@ struct ModulationCurve
     std::array<ModulationCurveInput, maxCurvePoints> points {};
     std::size_t pointCount = 0;
     bool expression = false;
+    bool straight = false;   // tropic (speed): one straight line from x 0 to x 1, as most wires are (compileModulationCurve sets it)
 };
 
 /** One copied Multi-mod shape. Its storage is independent from 16-point route curves. */
@@ -492,11 +494,30 @@ public:
     {
         return grouped ? order[position] : position;
     }
+    // tropic (speed): whether any route of a destination goes to a target, without opening one
+    [[nodiscard]] bool reaches (RuntimeModulationDestination destination, std::size_t target) const noexcept
+    {
+        const auto slot = static_cast<std::size_t> (destination);
+        return ! grouped || (slot < slots && (targets[slot] >> std::min<std::size_t> (target, 31) & 1U) != 0);
+    }
+    // tropic (speed): false where the route at a position goes to another target or parameter, without opening it
+    [[nodiscard]] bool meets (std::size_t position, std::size_t target) const noexcept
+    {
+        return ! grouped || places[position].target == std::min<std::size_t> (target, 255);
+    }
+    [[nodiscard]] bool meets (std::size_t position, std::size_t target, std::size_t parameter) const noexcept
+    {
+        return ! grouped || (places[position].target == std::min<std::size_t> (target, 255)
+            && places[position].parameter == std::min<std::size_t> (parameter, 255));
+    }
 
 private:
     static constexpr std::size_t slots = runtimeDestinationCount;
     std::array<std::uint16_t, slots + 1> starts {};
     std::array<std::uint16_t, maxRuntimeRoutes> order {};
+    struct Place { std::uint8_t target = 0, parameter = 0; };
+    std::array<Place, maxRuntimeRoutes> places {};   // tropic (speed): as order, each route's target and parameter
+    std::array<std::uint32_t, slots> targets {};   // tropic (speed): a bit for each target, the last for all from 31 up
     std::size_t count = 0;
     bool grouped = false;
 };
@@ -631,7 +652,8 @@ struct WeightedCurve
 {
     ModulationCurve curve;
     float weight = 0.0F;
-    [[nodiscard]] float offset (float value) const noexcept;
+    [[nodiscard]] float offset (float value) const noexcept { return weight == 0.0F ? 0.0F : weighted (value); }
+    [[nodiscard]] float weighted (float value) const noexcept;   // tropic (speed): offset's work where there is any
     // Audio thread. Adds the offset in preset units and limits the result to 0 through 1.
     [[nodiscard]] float apply (float base, float value) const noexcept;
     // Audio thread. Converts the adjusted Attack setting to seconds without allocation.
@@ -643,7 +665,10 @@ struct ContinuousModulation
 {
     WeightedCurve strike, envelope2;
     // Audio thread. Returns a normalized offset without allocation or failure.
-    [[nodiscard]] float offset (float strikeValue, float envelopeValue) const noexcept;
+    [[nodiscard]] float offset (float strikeValue, float envelopeValue) const noexcept
+    {
+        return strike.offset (strikeValue) + envelope2.offset (envelopeValue);
+    }
 };
 
 /**
@@ -690,8 +715,15 @@ struct MultiModCurveResult
  * At a step, the X value of the step gives the Y value before the step.
  * The curve must remain valid for this call. This function cannot fail or allocate.
  */
-[[nodiscard]] float evaluateModulationCurve (
-    const ModulationCurve& curve, float value) noexcept;
+[[nodiscard]] float evaluateBentCurve (const ModulationCurve& curve, float value) noexcept;
+[[nodiscard]] inline float evaluateModulationCurve (
+    const ModulationCurve& curve, const float value) noexcept
+{
+    // tropic (speed): what the walk in evaluateBentCurve comes to on such a line, without the walk and the division by one
+    if (curve.straight && value > 0.0F && value <= 1.0F)
+        return curve.points[0].y + value * (curve.points[1].y - curve.points[0].y);
+    return evaluateBentCurve (curve, value);
+}
 
 /** Evaluates one Multi-mod shape with the same bend rule as a route curve. */
 [[nodiscard]] float evaluateMultiModCurve (

@@ -287,9 +287,9 @@ float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexce
     return static_cast<float> (current);
 }
 
-float WeightedCurve::offset (float value) const noexcept
+float WeightedCurve::weighted (float value) const noexcept
 {
-    return weight == 0.0F ? 0.0F : evaluateModulationRoute (curve, weight, value);
+    return evaluateModulationRoute (curve, weight, value);
 }
 
 float WeightedCurve::apply (float base, float value) const noexcept
@@ -301,11 +301,6 @@ float WeightedCurve::attackSeconds (float base, float value) const noexcept
 {
     const auto attack = apply (base, value);
     return static_cast<float> (0.0001 + 31.9999 * attack * attack);
-}
-
-float ContinuousModulation::offset (float strikeValue, float envelopeValue) const noexcept
-{
-    return strike.offset (strikeValue) + envelope2.offset (envelopeValue);
 }
 
 bool ModulationCurveResult::valid() const noexcept
@@ -368,6 +363,8 @@ ModulationCurveResult compileModulationCurve (
         result.curve.points[index] = point;
     }
     result.curve.pointCount = pointCount;
+    result.curve.straight = pointCount == 2 && points[0].x == 0.0F && points[1].x == 1.0F
+        && points[0].coefficient == 0.0F;   // tropic (speed)
     return result;
 }
 
@@ -413,7 +410,7 @@ MultiModCurveResult compileMultiModCurve (
     return result;
 }
 
-float evaluateModulationCurve (
+float evaluateBentCurve (
     const ModulationCurve& curve, const float requested) noexcept
 {
     if (curve.pointCount == 0)
@@ -673,6 +670,7 @@ void RuntimeRouteGroups::build (
     const RuntimeModulationRoute* routes, const std::size_t routeCount) noexcept
 {
     starts = {};
+    targets = {};
     count = routes == nullptr ? 0 : routeCount;
     grouped = count <= order.size();
     if (! grouped)
@@ -687,13 +685,18 @@ void RuntimeRouteGroups::build (
             return;
         }
         ++next[slot + 1];
+        targets[slot] |= 1U << std::min<std::size_t> (routes[index].target, 31);
     }
     for (std::size_t slot = 0; slot < slots; ++slot)
         next[slot + 1] = static_cast<std::uint16_t> (next[slot + 1] + next[slot]);
     starts = next;
     for (std::size_t index = 0; index < count; ++index)
-        order[next[static_cast<std::size_t> (routes[index].destination)]++] =
-            static_cast<std::uint16_t> (index);
+    {
+        const auto position = next[static_cast<std::size_t> (routes[index].destination)]++;
+        order[position] = static_cast<std::uint16_t> (index);
+        places[position] = {static_cast<std::uint8_t> (std::min<std::size_t> (routes[index].target, 255)),
+                            static_cast<std::uint8_t> (std::min<std::size_t> (routes[index].parameter, 255))};
+    }
 }
 
 namespace
