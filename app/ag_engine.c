@@ -1764,6 +1764,53 @@ static inline void df_mix(float *d)                        /* eight channels, ea
 }
 #endif
 static float dc_x[2], dc_y[2];                            /* the output's DC blocker */
+#ifdef AG_HEADROOM
+/* (AG_HEADROOM, ag_prm.headroom: the native apps) The soft knee at the output is there for a stray peak, and one note
+   stays under it or a little in it. A chord does not: four notes struck together come to two to five times full scale,
+   and the knee squares them off, most of all where they start (apple/Core/test/knocktest.c: a tenth to more than a third
+   of what was heard was distortion). So the mix is turned down in time, to HR_TOP at most, before it reaches the knee.
+   The block is known before it is played, so the gain is there when the peak comes and nothing is later for it.
+   Two gains, the lower one counts: a quick one, held HR_HOLD past a peak (longer than half a turn of the lowest bass,
+   or the gain would ripple with the wave) and back in HR_BACK, so a struck chord does not push the rest down for long;
+   and a slow one that follows it, so a held chord stays where it is instead of pumping. Under HR_TOP nothing is touched.
+   And as nothing far over full scale comes to it any more, the knee can start later: up to HR_KNEE a straight line, where
+   the old one bends every note from the start. That gives most of the loudness back, and leaves a preset's own sound,
+   TROPIC's too, as its engine made it. */
+#define HR_TOP 1.0f
+#define HR_HOLD 0.02f
+#define HR_BACK 0.07f
+#define HR_IN 0.08f
+#define HR_OUT 0.4f
+#define HR_KNEE 0.7f
+static inline float hr_knee(float u)
+{
+  if (u > HR_KNEE) return HR_KNEE + (1.0f - HR_KNEE) * f_tanh((u - HR_KNEE) * (1.0f / (1.0f - HR_KNEE)));
+  if (u < -HR_KNEE) return -HR_KNEE - (1.0f - HR_KNEE) * f_tanh((-u - HR_KNEE) * (1.0f / (1.0f - HR_KNEE)));
+  return u;
+}
+static float hr_g = 1.0f, hr_q = 1.0f, hr_s = 1.0f; static int hr_hold;
+static void headroom_reset(void) { hr_g = hr_q = hr_s = 1.0f; hr_hold = 0; }
+static void headroom_sub(float *l, float *r)
+{
+  const float rate = SR * (1.0f / (float)AG_SUB);
+  float pk = 0;
+  for (int k = 0; k < AG_SUB; k++) { float a = f_abs(l[k]), b = f_abs(r[k]); if (b > a) a = b; if (a > pk) pk = a; }
+  const float want = pk > HR_TOP ? HR_TOP / pk : 1.0f;
+  if (hr_g == 1.0f && want == 1.0f && hr_q == 1.0f && hr_s == 1.0f) return;
+  if (want < hr_q * 1.1f && want < 1.0f) hr_hold = (int)(HR_HOLD * rate);   /* (the next turn of the same wave holds it too) */
+  else if (hr_hold > 0) hr_hold--;
+  else hr_q += (1.0f - hr_q) * (1.0f - f_coef(HR_BACK, rate));
+  if (want < hr_q) hr_q = want;
+  hr_s += (hr_q - hr_s) * (1.0f - f_coef(hr_q < hr_s ? HR_IN : HR_OUT, rate));
+  float to = hr_q < hr_s ? hr_q : hr_s;
+  if (to > 0.9999f) { to = 1.0f; if (hr_q > 0.9999f) hr_q = 1.0f; if (hr_s > 0.9999f) hr_s = 1.0f; }
+  int n = AG_SUB;                                          /* down before the first frame that is too loud (four frames at least); up over the whole block */
+  if (to < hr_g) { const float top = HR_TOP / hr_g; n = 0; while (n < AG_SUB && f_abs(l[n]) <= top && f_abs(r[n]) <= top) n++; if (n < 4) n = 4; }
+  float g = hr_g; const float dg = (to - g) * (1.0f / (float)n);
+  for (int k = 0; k < AG_SUB; k++) { if (k < n) g += dg; else g = to; l[k] *= g; r[k] *= g; }
+  hr_g = to;
+}
+#endif
 /* The built-in speaker (measured on Evan's FM-1, 12-10/11, RØDE NT1 at 15 cm): it plays the left channel only, nothing
    under about 280 Hz (-22 dB at 300 Hz, -8 dB at 400 Hz), and rings at 560-700 Hz (+9 dB at 576 Hz). With ag_prm.speaker
    the mix goes out as one channel through the speaker's voice that PIKOVIBE, FMLOOP and FINGERPAINT share (spk_voice.h:
@@ -1833,6 +1880,9 @@ void ag_engine_init(float sr)
   ap_len[0] = (int)(142 * sr * (0.5f / 48000.0f)); ap_len[1] = (int)(379 * sr * (0.5f / 48000.0f));
   for (int i = 0; i < 2; i++) { if (ap_len[i] > 250) ap_len[i] = 250; if (ap_len[i] < 4) ap_len[i] = 4; }
   cho_d1 = 0.012f * sr; cho_d2 = 0.016f * sr; cho_p1 = 0.0f; cho_p2 = 0.3f; cho_w = 0; cho_live = 0;
+#ifdef AG_HEADROOM
+  headroom_reset();
+#endif
   dc_x[0] = dc_x[1] = dc_y[0] = dc_y[1] = 0.0f;              /* (a second start, as the bench makes, begins where the first did) */
   memset(V, 0, sizeof V); memset(held_n, 0, sizeof held_n);
   static const int DEF[AG_TRACKS] = { 0, 21, 10, 28 };   /* AFTERGLOW, WARM PAD, SUB PRESS, GLOW 808 */
@@ -2388,6 +2438,9 @@ void ag_block_end(float *out_l, float *out_r)
       dc_y[0] = xl - dc_x[0] + 0.9995f * dc_y[0]; dc_x[0] = xl; dl[k] = dc_y[0] = snap0(dc_y[0]);
       dc_y[1] = xr - dc_x[1] + 0.9995f * dc_y[1]; dc_x[1] = xr; dr[k] = dc_y[1] = snap0(dc_y[1]);
     }
+#ifdef AG_HEADROOM
+    if (ag_prm.headroom && !spk) headroom_sub(dl, dr); else headroom_reset();
+#endif
     if (spk || spk_mix > 0.0005f) {
       float vx[AG_SUB], room = ag_prm.room < 1.0f ? 1.0f : ag_prm.room > 16.0f ? 16.0f : ag_prm.room, ir = 1.0f / room;
       if (!spk_run) { spk_voice_init(&spk_v); spk_run = 1; }
@@ -2412,7 +2465,11 @@ void ag_block_end(float *out_l, float *out_r)
     } else {
       spk_run = 0; spk_mix = 0;
       for (int k = 0; k < AG_SUB; k++) {
+#ifdef AG_HEADROOM
+        float yl = (ag_prm.headroom ? hr_knee(dl[k] * 1.1f) : f_tanh(dl[k] * 1.1f)) * og, yr = (ag_prm.headroom ? hr_knee(dr[k] * 1.1f) : f_tanh(dr[k] * 1.1f)) * og;
+#else
         float yl = f_tanh(dl[k] * 1.1f) * og, yr = f_tanh(dr[k] * 1.1f) * og;
+#endif
         if (yl > 1) yl = 1;
         if (yl < -1) yl = -1;
         if (yr > 1) yr = 1;

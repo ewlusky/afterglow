@@ -39,7 +39,7 @@ concurrency:
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40   # (it takes 20 to 30 minutes, 10 to 12 of them the arm64 build in qemu and 3 TROPIC; 23 Dec runs took 26, 29 and over 30)
+    timeout-minutes: 40   # (it takes 20 to 36 minutes, 8 to 14 of them the arm64 build in qemu)
     steps:
       - uses: actions/checkout@v4
       - name: Tools (clang with its sanitizers, wasm-ld, the arm64 C library, qemu)
@@ -72,6 +72,18 @@ jobs:
         run: sh apple/Core/tools/rolitap.sh build/rolitap
       - name: The tool that plays a pack's synth voices into files on a Windows PC still builds
         run: sh apple/Core/tools/voices.sh build/voices win
+
+  # (a Linux job of its own, beside the core: on a slow runner the two together ran into the core's 40 minutes)
+  engines:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20   # (it takes 3 to 6)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (clang with its sanitizers, libc++)
+        timeout-minutes: 5
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang libclang-rt-18-dev libc++-18-dev libc++abi-18-dev
       - name: TRIO, the engine for presets of the Cypher2 kind, on its made-up presets
         run: sh apple/Core/trio/test/run.sh
       - name: TROPIC, the engine for presets of the Equator2 kind, on its made-up presets (plain, then with the sanitizers)

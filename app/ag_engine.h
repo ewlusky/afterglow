@@ -131,6 +131,10 @@ typedef struct {
   int32_t press;                      /* 1: a dozen built-in sounds answer to pressing more than they were first made to
                                          (ag_sounds.h LEAN). A note keeps what it started with */
 #endif
+#ifdef AG_HEADROOM
+  int32_t headroom;                   /* 1: a mix too loud for the output's soft knee is turned down before it gets there
+                                         (ag_engine.c headroom_sub) */
+#endif
 } ag_params;
 extern ag_params ag_prm;
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */

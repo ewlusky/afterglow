@@ -206,6 +206,8 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
 
 1. **Hear and touch both apps on real devices.** Everything else is worth more once this is known.
 2. **Measure SOLO, TRIO and TROPIC on an iPad** ([The preset engines](#the-preset-engines)): Atelier's page of your own sounds shows the load.
+   It also counts the blocks that came too late since the app opened. Chords no longer break up at the output
+   ([docs/engine-notes.md](docs/engine-notes.md#chords-at-the-output)); measured, not yet heard on a device.
 3. **Save recorded loops when the app closes,** and allow more than one song. It is the first thing a player loses. The engine can write
    loops as bytes (`agp_keep_*` in `app/ag_play.h`; the FM-1 and the iPad page use it), **but only the one loop that plays on each track, and
    loading them empties the other places.** So the format has to learn the twelve places first; then GlowCore has to offer it to the apps, and

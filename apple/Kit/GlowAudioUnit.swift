@@ -42,6 +42,9 @@ public final class GlowAudioUnit: AUAudioUnit {
     return (Double(now), Double(worst))
   }
 
+  /// How many blocks came too late since the app started: each can be heard as a crack.
+  public static func engineLate() -> Int { Int(glow_au_late()) }
+
   private static let handOver = NSLock()
   private static var waiting: GlowEngine?
   /// The engine the next unit made is to play, in place of a fresh one of its own: the app's, when iOS's audio has to

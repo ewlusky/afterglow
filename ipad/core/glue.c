@@ -143,6 +143,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
 #ifdef AG_PRESS
   case GS_PRESS: ag_prm.press = iv != 0; break;
 #endif
+#ifdef AG_HEADROOM
+  case GS_HEADROOM: ag_prm.headroom = iv != 0; break;
+#endif
   case GS_CLICK: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
   case GS_KEY: agp_set.key = iv % 12; break;
   case GS_SCALE: agp_set.scale = iv % AGP_SCALES; break;
@@ -245,6 +248,9 @@ EXPORT("g_get") float g_get(int what, int a)
 #endif
 #ifdef AG_PRESS
   case GS_PRESS: return (float)ag_prm.press;
+#endif
+#ifdef AG_HEADROOM
+  case GS_HEADROOM: return (float)ag_prm.headroom;
 #endif
   case GS_N_VOICES: return (float)AG_VOICES;
   case GS_N_FX_SLOTS: return (float)AG_FX_SLOTS;

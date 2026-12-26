@@ -136,12 +136,11 @@ struct SoundsPanel: View {
         .padding(.horizontal, 22)
       }
       if !model.note.isEmpty { small(model.note, ink) }
-      if all.contains(where: { $0.sounds.contains { $0.isTropic } }) {
-        // (what the biggest sounds ask of this iPad, for as long as that is being found out)
-        TimelineView(.periodic(from: .now, by: 2)) { _ in
-          let load = GlowAudioUnit.engineLoad()
-          small("The sound engine uses \(Int((load.now * 100).rounded())) % of its time, at worst \(Int((load.worst * 100).rounded())) %", ink)
-        }
+      // (what the sounds ask of this iPad, for as long as that is being found out; a block that came too late is counted
+      // from the app's start, so that a crack heard while playing can be looked up afterwards)
+      TimelineView(.periodic(from: .now, by: 2)) { _ in
+        let load = GlowAudioUnit.engineLoad(), late = GlowAudioUnit.engineLate()
+        small("The sound engine uses \(Int((load.now * 100).rounded())) % of its time, at worst \(Int((load.worst * 100).rounded())) %. Too late since the app opened: \(late == 0 ? "never" : late == 1 ? "once" : "\(late) times")", ink)
       }
       if all.isEmpty {
         Text("Your own sounds go here. Add takes zips from Files, or put them into Atelier’s folder in the Files app, or bring them over from a computer with a cable. NOISE packs, our own packs, and folders of WAV, FLAC or AIFF recordings all play.")

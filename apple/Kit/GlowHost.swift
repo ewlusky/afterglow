@@ -213,6 +213,7 @@ public final class GlowHost {
         if self.engine == nil {                        // (the first start)
           unit.engine.set(GS_VOICE_SPARE, 0, GlowHost.voicesKeptBack)
           unit.engine.set(GS_PRESS, 0, GlowHost.leansIn)
+          unit.engine.set(GS_HEADROOM, 0, 1)           // (chords stay clean: ag_engine.c, headroom_sub)
         }
         if self.lostMeanwhile {                        // (what was just made is dead already: once more)
           self.lostMeanwhile = false
