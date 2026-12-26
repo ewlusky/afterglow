@@ -428,6 +428,50 @@ final class DeskTests: XCTestCase {
     }
   }
 
+  /// The strings are the held chord's notes, low to high; one is one note, whatever the player's chords are, and leaves the
+  /// player's settings as they were.
+  func testTheStringsAreTheChords() throws {
+    let engine = try XCTUnwrap(GlowEngine()), t = 1
+    engine.set(GS_CH_ON, t, 1)
+    engine.set(GS_CH_CPLX, t, 3)
+    engine.source(GlowStage.surface(.keys), track: t)
+    engine.set(GS_SOUND, t, Float(try XCTUnwrap((0..<engine.builtinCount).first { engine.soundName($0) == "CHIP PLUCK" })))
+    _ = render(engine)
+    let d = Dials(reading: engine).tracks[t]
+    for shape in ChordShape.allCases {
+      let wheel = ChordWheel(key: 9, scale: [0, 2, 3, 5, 7, 8, 10], shapes: Dictionary(uniqueKeysWithValues: (0..<7).map { (100 + $0, shape) }), inKey: true)
+      for s in wheel.spots {
+        let notes = ChordStrings.notes(s)
+        XCTAssertEqual(notes.count, ChordStrings.count)
+        XCTAssertEqual(notes, Array(Set(notes)).sorted())
+        XCTAssertEqual(Set(notes.map { $0 % 12 }), s.tones)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(notes.last), 96)
+        var held = Strikes()
+        func send(_ status: Int, _ a: Int, _ b: Int, _ t: Int) { engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, status, a, b) }
+        ChordStrings.play(notes[2], on: engine, track: t, d) { held.down(202, $0, track: t, press: 45, velocity: 90, send: send) }
+        XCTAssertEqual(tones(render(engine, 1200), track: t), [notes[2] % 12])
+        held.allUp(send: send)
+        _ = render(engine, 24000)
+        XCTAssertEqual(Dials(reading: engine).tracks[t], d)
+      }
+    }
+  }
+
+  /// A fast hand skips no string, a faster one plays harder, and only so many ring at once.
+  func testAStrum() {
+    XCTAssertEqual(ChordStrings.crossed(from: 1, to: 4), [2, 3, 4])
+    XCTAssertEqual(ChordStrings.crossed(from: 4, to: 1), [3, 2, 1])
+    XCTAssertEqual(ChordStrings.crossed(from: 3, to: 3), [])
+    XCTAssertLessThan(ChordStrings.velocity(100), ChordStrings.velocity(900))
+    XCTAssertLessThanOrEqual(ChordStrings.velocity(1e6), 127)
+    XCTAssertGreaterThan(ChordStrings.velocity(0), 0)
+    var ring = ChordStrings.Ring()
+    for i in 0..<ChordStrings.most { XCTAssertNil(ring.pluck(i)) }
+    XCTAssertNil(ring.pluck(2), "a string that rings takes its own place")
+    XCTAssertEqual(ring.pluck(7), 0)
+    XCTAssertEqual(ring.order.count, ChordStrings.most)
+  }
+
   /// The chords of the key are those the engine makes on its steps, in every scale it has.
   func testTheChordsOfTheKeyAreTheEngines() throws {
     let engine = try XCTUnwrap(GlowEngine()), names = glow_names_of(engine.raw).pointee

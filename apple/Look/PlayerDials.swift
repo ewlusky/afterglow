@@ -254,6 +254,15 @@ extension ChordWay {
   }
 }
 
+extension ChordStrings {
+  /// One string by itself: the player's chords rest for this one note.
+  static func play(_ note: Int, on engine: GlowEngine, track t: Int, _ now: PlayerDials, strike: ([Int]) -> Void) {
+    if now.chords { engine.set(GS_CH_ON, t, 0) }
+    strike([note])
+    if now.chords { engine.set(GS_CH_ON, t, 1) }
+  }
+}
+
 /// What fingers hold on the app's own small pads, on the wheel and on the rings: each note on a channel of its own, as MPE
 /// has it, and let go on the track it was struck on, whoever stands in front by then.
 struct Strikes {
