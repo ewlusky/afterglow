@@ -276,7 +276,7 @@ final class Afterglow: ObservableObject {
     switch what {
     case "play": phrase(true)
     case "mix": showMixer = true
-    case "sounds": sheet = .sounds
+    case "sounds", "found": sheet = .sounds
     case "instruments": sheet = .instruments
     case "kit":
       if let kit = builtIns.first(where: { $0.isKit }) {

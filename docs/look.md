@@ -27,6 +27,9 @@ of shapes (tested on Linux), one shader (`Light.metal`) draws them. Who draws wh
     (`ChordStrings`): the faster the finger, the harder they sound.
 13. What is pressed gives way a little, a chord blooms, a page fades in. Nothing of it waits before a note, and with Reduce Motion nothing moves.
 14. "Show me" plays a sound's touches by itself, with one line for each.
+15. A sound is found by typing (its name, its pack, its kind), by its heart, or among those last stayed with. What is heard when the page of
+    sounds closes is kept; on the iPhone "Put back" brings the one from before.
+16. Scales stand in three groups, and the one tapped is played up once while nothing else plays.
 
 ## Values
 
@@ -50,7 +53,7 @@ that it stays apart from sky and iris for colour-blind players. `apple/tools/ico
 
 ## Drawn once and not built
 
-How much each touch does, for each sound, as a setting; favourites and search; an arp ring's swing and note length (the engine has neither);
+How much each touch does, for each sound, as a setting; an arp ring's swing and note length (the engine has neither);
 modulation routes (the study of how others show them: [cards/mod-routing.md](cards/mod-routing.md)); a loop's length changed on the loop itself;
 recording how a finger moves an effect; four saved spots, A to D. Letting go of a key: only the slow sounds answer to it.
 

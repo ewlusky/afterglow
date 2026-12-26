@@ -110,6 +110,8 @@ final class AtelierModel: ObservableObject {
   @Published var loading: String?
   private(set) var loadingName = ""
   private(set) var loadingTrack = -1
+  /// The sounds that wait until the one being decoded is done, one a track at most.
+  private var asked: [Asked] = []
   /// The tracks whose sound of the last launch is on its way back (`restore`).
   @Published private(set) var returning: Set<Int> = []
   /// What the library last had to say: a zip that is no pack, a sound that could not be made ready.
@@ -403,27 +405,49 @@ final class AtelierModel: ObservableObject {
 
   /// A sound of a pack onto the track the sheet looks at: decoded if the engine does not hold it yet. `done` is told the
   /// track once the sound is on it (not when it could not be made ready, or another was picked meanwhile).
+  /// While another is being decoded it waits its turn: the last one asked for on a track is the one that track gets.
   func play(_ sound: GlowPackSound, done: ((Int) -> Void)? = nil) {
-    guard let slots = slots, loading == nil else { return }
-    let track = self.track
+    guard slots != nil, loading != sound.id || loadingTrack != track else { return }
     picks[track] += 1
-    let pick = picks[track]
-    loadingTrack = track
-    loadingName = sound.name
-    loading = sound.id
+    let next = Asked(sound: sound, track: track, pick: picks[track], done: done), busy = loading != nil
+    show(next)
+    guard busy else { return load(next) }
+    asked.removeAll { $0.track == next.track }
+    asked.append(next)
+  }
+  private struct Asked {
+    let sound: GlowPackSound
+    let track: Int
+    let pick: Int
+    let done: ((Int) -> Void)?
+  }
+  private func show(_ a: Asked) {
+    loadingTrack = a.track
+    loadingName = a.sound.name
+    loading = a.sound.id
     note = ""
+  }
+  private func load(_ a: Asked) {
+    guard let slots = slots else { return }
+    let sound = a.sound, track = a.track
     slots.load(sound) { [weak self] result in
       guard let self = self else { return }
-      self.loadingTrack = -1
-      self.loading = nil
+      // (one whose track was given something else meanwhile is not read at all)
+      self.asked.removeAll { self.picks[$0.track] != $0.pick }
+      let next = self.asked.isEmpty ? nil : self.asked.removeFirst()
+      if let next = next { self.show(next) } else {
+        self.loadingTrack = -1
+        self.loading = nil
+      }
+      defer { if let next = next { self.load(next) } }
       switch result {
       case .failure(let error):
         self.note = "\(sound.name): \(error.localizedDescription)"
       case .success(let number):
         self.readHeld()
-        guard self.picks[track] == pick else { return }
+        guard self.picks[track] == a.pick else { return }
         self.put(number, track: track)
-        done?(track)
+        a.done?(track)
       }
     }
   }

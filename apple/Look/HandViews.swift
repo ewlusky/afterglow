@@ -228,10 +228,18 @@ struct WheelView: View {
         .fill(LinearGradient(colors: lit ? [ink.hot.color, ink.high.color] : [ground.mix(.white, 0.06).color, ground.darker(0.93).color], startPoint: .top, endPoint: .bottom))
         .shadow(color: ink.main.color.opacity(lit ? 0.6 : 0), radius: 16)
       if chosen == s.place { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white, lineWidth: 3) }
-      VStack(spacing: 3) {
-        Text(ChordWheel.numeral(s)).font(.look(15)).foregroundColor(lit ? Ink.onLight.color : ink.say.mix(.white, 0.3).color)
-        Text(words(s)).font(.look(26, .title)).foregroundColor(word.color)
-        Text(wheel.stepName(s)).font(.look(13, .medium)).foregroundColor(lit ? Ink.onLight.color : ink.say.mix(.white, 0.3).color)
+      // (on a low tile the step's name gives way)
+      ViewThatFits(in: .vertical) {
+        VStack(spacing: 3) {
+          Text(ChordWheel.numeral(s)).font(.look(15)).foregroundColor(lit ? Ink.onLight.color : ink.say.mix(.white, 0.3).color)
+          Text(words(s)).font(.look(26, .title)).foregroundColor(word.color)
+          Text(wheel.stepName(s)).font(.look(13, .medium)).foregroundColor(lit ? Ink.onLight.color : ink.say.mix(.white, 0.3).color)
+        }
+        .padding(.vertical, 6)
+        VStack(spacing: 2) {
+          Text(ChordWheel.numeral(s)).font(.look(15)).foregroundColor(lit ? Ink.onLight.color : ink.say.mix(.white, 0.3).color)
+          Text(words(s)).font(.look(26, .title)).foregroundColor(word.color)
+        }
       }
       .lineLimit(1)
       .minimumScaleFactor(0.5)
