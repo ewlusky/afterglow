@@ -257,3 +257,45 @@ struct ChordWheel: Equatable {
   /// Where a chord's root is played: the octave from `base` up.
   static func note(_ root: Int, from base: Int) -> Int { base + (((root - base) % 12) + 12) % 12 }
 }
+
+/// Eight strings tuned to a chord: one hand holds it, the other strums. A string is one plain note, whatever the player's
+/// own chords are, and rings on for a moment after the finger has left it.
+enum ChordStrings {
+  static let count = 8
+  /// The strings that ring at once, and how long one rings after the finger, seconds. (Every one is a voice of the engine's.)
+  static let most = 6
+  static let rings = 0.7
+
+  /// The chord's own notes from middle C up, low to high: they stay in one place from chord to chord, so that a strum over a
+  /// change leads on.
+  static func notes(_ spot: ChordWheel.Spot) -> [Int] {
+    var out: [Int] = [], n = 60
+    while out.count < count {
+      if spot.tones.contains(n % 12) { out.append(n) }
+      n += 1
+    }
+    return out
+  }
+
+  /// How hard a string sounds under a finger that crosses it, points a second; a tap: nil.
+  static func velocity(_ speed: Double?) -> Int {
+    guard let v = speed else { return 84 }
+    return Int((50 + 66 * min(1, max(0, v) / 1800).squareRoot()).rounded())
+  }
+
+  /// The strings between two places, the one it came from left out: none is skipped by a fast hand.
+  static func crossed(from a: Int, to b: Int) -> [Int] { a == b ? [] : a < b ? Array(a + 1...b) : Array((b..<a).reversed()) }
+
+  /// Which strings ring, the one plucked longest ago first.
+  struct Ring {
+    private(set) var order: [Int] = []
+    /// -> the string that has to stop for it.
+    mutating func pluck(_ i: Int) -> Int? {
+      order.removeAll { $0 == i }
+      let old = order.count >= ChordStrings.most ? order.removeFirst() : nil
+      order.append(i)
+      return old
+    }
+    mutating func end(_ i: Int) { order.removeAll { $0 == i } }
+  }
+}

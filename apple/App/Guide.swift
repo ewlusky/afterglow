@@ -88,7 +88,7 @@ enum Guide {
 
   static func chords(_ m: Moment) -> Line {
     if m.isKit || m.single { return Line(small: "") }   // (the page itself says why there are none)
-    return Line(small: (m.inKey ? "Tap one of the seven chords of \(m.key).\n" : "Tap a chord to hear it. The big ones fit \(m.key).\n") + (m.chords ? "On the pads one finger plays a whole chord." : "Turn it on, and one pad plays a whole chord."))
+    return Line(small: (m.inKey ? "Hold a chord of \(m.key), strum the strings.\n" : "Tap a chord to hear it. The big ones fit \(m.key).\n") + (m.chords ? "On the pads one finger plays a whole chord." : "Turn it on, and one pad plays a whole chord."))
   }
 
   private static func arp(_ m: Moment) -> Line {
