@@ -5627,6 +5627,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     || route.destination == RuntimeModulationDestination::GranularPitchRandom
                     || route.destination == RuntimeModulationDestination::GranularStartRandom
                     || route.destination == RuntimeModulationDestination::GranularSamplerIndex
+                    || route.destination == RuntimeModulationDestination::GranularRate
                     || route.destination == RuntimeModulationDestination::GranularDirection);
         });   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
     for (auto& lanes : filters)
