@@ -2026,6 +2026,14 @@ int main(int argc, char **argv)
             else if (k == 1) CHECK(kept < 0.01, "Equator 1: a synced knob goes to its step before a route adds to it (%.2f left)", kept);
             else CHECK(kept > 0.7 && kept < 1.0, "Equator 1: a loop made shorter keeps its place in the whole turn (%.2f of before)", kept);
         }
+        /* a loop stands at its beginning for a step before it moves: 10 ms into a rise of 1.28 s it is 8.2 / 38.2 of where it is at 40 */
+        if (play_equator1(0, 0, 1, 0, 0, 1, 0, "<CONNECTION source=\"Envelope 2:0\" dest=\"Oscillator Pan:0\" weight=\"0.3\" mapping=\"0\"/>\n</MODMATRIX>\n"
+                "<PARAM id=\"Envelope 2Level\" value=\"1\"/>\n<PARAM id=\"Envelope 2Sustain\" value=\"0\"/>\n<PARAM id=\"Envelope 2Attack\" value=\"0.2\"/>\n"
+                "<PARAM id=\"Envelope 2Decay\" value=\"0.3\"/>\n<PARAM id=\"Envelope 2RepeatType\" value=\"2\"/>\n", 127, a, b)) {
+            double early = 0, late = 0;
+            for (int i = 0; i < 24; ++i) { early = fmax(early, fabs(a[480 + i] - b[480 + i])); late = fmax(late, fabs(a[1920 + i] - b[1920 + i])); }
+            CHECK(early / late > 0.19 && early / late < 0.235, "Equator 1: a loop waits a step before it moves (%.3f)", early / late);
+        }
         /* a synced LFO's knob too: 13.4 steps and 2.3 more is the 15th, whose first half lasts 167 ms and not the 16th's 125 */
         if (play_equator1(0, 0, 1, 0, 0, 1, 0, "<CONNECTION source=\"LFO 1:0\" dest=\"Oscillator Pan:0\" weight=\"0.3\" mapping=\"0\"/>\n"
                 "<CONNECTION source=\"Strike 1:0\" dest=\"LFO 1:0\" weight=\"0.082143\" mapping=\"0\"/>\n</MODMATRIX>\n"
@@ -2096,6 +2104,9 @@ int main(int argc, char **argv)
             for (int i = 0; i < 24000; ++i) a[i] -= b[i];
             double cents = 1200 * log2(pitch(a + 4800, 16800, 48000) / 220.0);
             CHECK(cents > 20 && cents < 40, "Equator 1: a looping envelope with no length ripples low%s (%.1f of 99 cents)", sync ? ", synced" : "", cents);
+            /* its turn is a hair longer than two of ROLI's steps, so it creeps back through its fall and the pitch with it */
+            const double crept = 1200 * log2(pitch(a + 19200, 4800, 48000) / pitch(a + 4800, 4800, 48000));
+            CHECK(crept > 1.5 && crept < 6, "Equator 1: and creeps through its shape (%.1f cents in 0.3 s)", crept);
         }
         static const char dry[] = "</MODMATRIX>\n<PARAM id=\"Input 1 to Output\" value=\"1\"/>\n<PARAM id=\"Output gain to Dry\" value=\"1\"/>\n";
         if (play_equator1(1, 0, 1, 0, 1, 0, 0, dry, 127, a, other) && play_equator1(1, 0, 1, 0, 0, 1, 0, plain, 127, b, other)) {
