@@ -643,6 +643,8 @@ void agp_block(int frames)
     else if (ev == PE_QUEUE_SET) lp_queue_set(a);
     else if (ev == PE_KEEP) kp_keep(a, b);
     else if (ev == PE_CLEAR_SLOT) lp_clear_slot(a, b);
+    else if (ev == PE_STEP) lp_step(a != 0);
+    else if (ev == PE_STAY) lp_stay();
 #endif
     else if (ev == PE_BTN_REC) lp_btn_rec(a != 0, b != 0);
     else if (ev == PE_BTN_PLAY) lp_btn_play(a != 0, b != 0);

@@ -159,8 +159,15 @@ struct ClickMenu: View {
 struct LineWords: View {
   @EnvironmentObject private var desk: StageDesk
   var body: some View {
+    HStack(spacing: 14) {
+      words
+      if let o = desk.offer { OfferButton(offer: o) { desk.take(o) } }
+    }
+  }
+
+  private var words: some View {
     let l = desk.line
-    VStack(spacing: 1) {
+    return VStack(spacing: 1) {
       if let big = l.big { Text(big).font(.look(17)).foregroundColor((l.tone == .records ? Ink.redWord : Ink.cream).color).lineLimit(1).minimumScaleFactor(0.7) }
       Text(l.small).font(.look(l.big == nil ? 16.5 : 14, l.big == nil ? .strong : .medium)).foregroundColor((l.big == nil ? Ink.cream : Ink.quiet).color)
         .lineLimit(l.big == nil ? 2 : 1).minimumScaleFactor(0.7).multilineTextAlignment(.center)
@@ -346,8 +353,15 @@ struct FooterBar: View {
     return HStack(alignment: .center, spacing: layout.footGap) {
       FootButton(icon: "arrow.uturn.backward", word: "Undo") { desk.undo() }
         .frame(width: side)
-        .disabled(desk.undoTrack == nil)
-        .accessibilityHint(desk.undoTrack.map { "Takes the last layer off \(desk.name($0))" } ?? "")
+        .contextMenu {
+          Button { desk.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.disabled(!desk.canUndo)
+          Button { model.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }.disabled(!p.canRedo)
+        }
+        // (while there is something to do again, a hold still tells)
+        .disabled(!desk.canUndo && !p.canRedo)
+        .opacity(desk.canUndo || !p.canRedo ? 1 : 0.42)
+        .accessibilityHint("Takes back the last change to the loops, or calls the recording off")
+        .accessibilityAction(named: "Redo") { model.redo() }
       FootButton(icon: "bookmark.fill", word: "Keep that") { desk.keep() }
         .frame(width: side)
         .disabled(lays && t == desk.keepTrack)

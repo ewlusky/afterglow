@@ -944,6 +944,68 @@ final class StageTests: XCTestCase {
     XCTAssertFalse(full.filled(12), "(there is no thirteenth)")
   }
 
+  /// "Keep that" with nothing running finds the speed it was played at: the engine sets the tempo, and the stage's own settings
+  /// follow; the tempo there was can be had back. Undo and Redo go over all of it, whichever track it was on.
+  func testAKeptPhraseSetsTheTempoAndUndoGoesOverEverything() {
+    guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
+    let stage = GlowStage(engine: engine, keep: nil)
+    var p = play(engine, stage)
+    let key = p.strips[1].notes[7]
+    stage.setTempo(100)
+    p = play(engine, stage)
+    XCTAssertFalse(p.canUndo || p.canRedo)
+    func eight() {                                       // (eight even beats at 88: 32 727 frames each)
+      for i in 0..<8 {
+        stage.touch(.keys, finger: 0, note: key + i % 3, on: true)
+        play(engine, stage, frames: 16_000)
+        stage.touch(.keys, finger: 0, note: key + i % 3, on: false)
+        play(engine, stage, frames: 16_727)
+      }
+    }
+    eight()
+    stage.keep(track: 1)
+    p = play(engine, stage)
+    XCTAssertEqual(p.tempo, 88, "the speed it was played at")
+    XCTAssertEqual(engine.get(GS_TEMPO), 88, "and the settings have it too")
+    XCTAssertEqual(p.tempoBefore, 100)
+    XCTAssertEqual(p.strips[1].loop.bars, 2)
+    XCTAssertEqual(p.said, "KEYS · KEPT IN SLOT 1 · 2 BARS")
+    XCTAssertTrue(p.canUndo)
+
+    stage.stay()
+    p = play(engine, stage)
+    XCTAssertEqual(p.tempo, 100, "rather as it was")
+    XCTAssertEqual(p.tempoBefore, 0)
+    XCTAssertEqual(p.strips[1].loop.bars, 4, "and the loop on that tempo's bars")
+
+    stage.undo()
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].loop.state, .empty)
+    XCTAssertTrue(p.canRedo)
+    XCTAssertEqual(p.said, "KEYS · UNDONE")
+    stage.redo()
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].loop.bars, 4)
+    XCTAssertFalse(p.canRedo)
+    XCTAssertEqual(p.said, "KEYS · DONE AGAIN")
+
+    // everything cleared, and back
+    stage.clearAll()
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].loop.state, .empty)
+    XCTAssertFalse(p.playing)
+    stage.undo()
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].loop.bars, 4)
+    XCTAssertTrue(p.playing, "the loops go round again")
+
+    // a new speed set by hand stays where it was put
+    stage.setTempo(140)
+    p = play(engine, stage)
+    p = play(engine, stage)
+    XCTAssertEqual(p.tempo, 140)
+  }
+
   func testATrackBetweenTheSpeakers() {
     guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
     let stage = GlowStage(engine: engine, keep: nil)

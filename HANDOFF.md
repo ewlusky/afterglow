@@ -40,7 +40,7 @@ these two apps, so no newer build was sent.
 
 **What works,** shown by tests on GitHub's Macs, in simulators and with pretend instruments: the screens in the look the owner approved;
 all five dimensions of touch; 19 scales; seven touch layouts, on Atelier's screen; four tracks with twelve loops each that switch on the
-bar, and "Keep that", which makes a loop of what was just played; mixer, chords, arpeggiator, effects; packs as zips (NOISE packs, kits, SFZ, and Equator
+bar, and "Keep that", which makes a loop of what was just played and, with nothing running, finds the speed it was played at; Undo and Redo for every change to the loops; mixer, chords, arpeggiator, effects; packs as zips (NOISE packs, kits, SFZ, and Equator
 packs with open samples, made into zips by `tools/openpacks`; Equator2 presets on TROPIC, with samples and wavetables from any zip in the folder); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound.
 The instruments' drivers have also run on real ones, by cable from a Windows PC.
 

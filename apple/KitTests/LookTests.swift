@@ -187,6 +187,53 @@ final class LookTests: XCTestCase {
     for code in 0..<40 { XCTAssertFalse(moment { $0.said = (code: code, arg: 0x21) }.small.isEmpty, "message \(code)") }
   }
 
+  /// A change to the loops says how it is taken back, and the button for that stands beside the words for as long.
+  func testTheWayBack() {
+    func way(_ code: Int, _ arg: Int, before: Int = 0, undo: Bool = true, redo: Bool = false, _ more: (inout Guide.Moment) -> Void = { _ in }) -> LineOffer? {
+      var m = Guide.Moment()
+      m.names = ["Dust Kit", "Afterglow", "Strings", "Reese"]
+      (m.transport.tempoBefore, m.transport.canUndo, m.transport.canRedo) = (before, undo, redo)
+      m.said = (code, arg)
+      more(&m)
+      return Guide.offer(m)
+    }
+    // two bars kept in the first place of the first one, at 88 where 100 was
+    let kept = 0 | 2 << 8 | 88 << 16
+    XCTAssertEqual(way(23, kept, before: 100), .stay(100))
+    XCTAssertEqual(LineOffer.stay(100).words, "Stay at 100")
+    let line = moment { $0.said = (code: 23, arg: kept) }
+    XCTAssertEqual(line.big, "Kept: 2 bars at 88")
+    XCTAssertEqual(line.small, "That is the speed you played.")
+    XCTAssertEqual(way(23, 0 | 2 << 8), .undo, "kept at the speed there was")
+    XCTAssertEqual(moment { $0.said = (code: 23, arg: 0 | 2 << 8) }.big, "Kept: 2 bars")
+    XCTAssertEqual(way(12, 1), .undo)
+    XCTAssertEqual(way(13, 0), .undo)
+    XCTAssertEqual(way(8, 0x21), .undo)
+    XCTAssertNil(way(12, 1, undo: false), "nothing can be taken back: no button says so")
+    XCTAssertNil(way(17, 0), "that the loops stopped is no change to them")
+    XCTAssertNil(way(12, 1) { $0.transport.recording = 0 }, "the line tells of the recording")
+    XCTAssertNil(way(12, 1) { $0.note = "Your pack is there." })
+    // Undo and Redo themselves: the second one's loop came back, went, came back again; its layer; all of them
+    XCTAssertEqual(moment { $0.said = (code: 25, arg: 1 | 1 << 9 | 1 << 10) }.big, "Afterglow’s loop is back.")
+    XCTAssertEqual(way(25, 1 | 1 << 9 | 1 << 10, redo: true), .redo)
+    XCTAssertEqual(moment { $0.said = (code: 25, arg: 1 | 1 << 10) }.big, "Afterglow’s loop is off.")
+    XCTAssertEqual(way(25, 1 | 1 << 8 | 1 << 9 | 1 << 10), .undo, "done again: Undo takes that back")
+    XCTAssertEqual(moment { $0.said = (code: 25, arg: 1) }.big, "Afterglow’s last layer is off.")
+    XCTAssertEqual(moment { $0.said = (code: 25, arg: 1 | 1 << 9) }.big, "Afterglow’s layer is back.")
+    XCTAssertEqual(moment { $0.said = (code: 25, arg: 1 | 1 << 9 | 1 << 10 | 1 << 11) }.big, "Your loops are back.")
+    XCTAssertEqual(moment { $0.said = (code: 25, arg: 1 | 3 << 4 | 1 << 9 | 1 << 10) }.small, "It waits in Loops as loop 4.")
+    XCTAssertNil(LoopTalk.offer(12, 1, before: 0, undo: true, redo: false, near: true), "the iPad has Undo at its foot")
+    XCTAssertEqual(LoopTalk.offer(25, 1, before: 0, undo: true, redo: true, near: true), .redo)
+  }
+
+  /// Who has played a while and has no loop hears of the button nobody knows from elsewhere.
+  func testKeepThatIsToldOnce() {
+    XCTAssertTrue(moment { $0.played = true }.small.contains("Tap Keep that"))
+    XCTAssertTrue(moment { ($0.played, $0.isKit) = (true, true) }.small.contains("Tap Keep that"))
+    XCTAssertFalse(moment { ($0.played, $0.transport.loops[2].state) = (true, .play) }.small.contains("Keep that"))
+    XCTAssertTrue(moment { ($0.played, $0.transport.sustain) = (true, true) }.small.contains("Hold again"), "notes that stay are told first")
+  }
+
   /// A pad's chord by its name: the key's own, and one that is the same on every note.
   func testChordNames() throws {
     let engine = try XCTUnwrap(GlowEngine())

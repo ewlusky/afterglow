@@ -318,7 +318,7 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #define SNAP_V 8                                /* per voice: track, note, pitch, press, slide, amp */
 #define SNAP_TAIL 52                            /* (glue's order below; engine.js readSnap reads it) */
 #ifdef AG_LOOP_SLOTS
-#define SNAP_SLOTS (AG_TRACKS * (2 + AGL_SLOTS) + 4)   /* (native) the loop slots, after the tail */
+#define SNAP_SLOTS (AG_TRACKS * (2 + AGL_SLOTS) + 9)   /* (native) the loop slots, after the tail */
 #else
 #define SNAP_SLOTS 0
 #endif
@@ -373,13 +373,17 @@ EXPORT("g_snap") float *g_snap(void)
   /* (native, past the tail, so that nothing that reads the places before moves) each track's slots: the one that
      plays, the one queued (-1: none), each one's bars (0: empty); then the beats to the bar line where what is queued
      comes in (-1: none), the first loop's bars (M), the bars the take being laid closes on (0: none), the track whose
-     take begins when that one closes (-1: none) */
+     take begins when that one closes (-1: none); a change to the loops can be undone, or done again (PE_STEP); the
+     tempo the player itself set last and how often it did (a screen takes it over: its own copy of the settings does
+     not know), and the tempo PE_STAY would go back to (0: that is not offered) */
   p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL;
   for (int t = 0; t < AG_TRACKS; t++) {
     *p++ = (float)agp_st.lp_slot[t]; *p++ = (float)agp_st.lp_queued[t];
     for (int s = 0; s < AGL_SLOTS; s++) *p++ = (float)agp_st.lp_sbars[t][s];
   }
   *p++ = agp_st.lp_switch; *p++ = (float)agp_st.lp_m; *p++ = (float)agp_st.lp_take; *p++ = (float)agp_st.lp_next;
+  *p++ = (float)agp_st.lp_undo; *p++ = (float)agp_st.lp_redo;
+  *p++ = agp_st.lp_bpm; *p++ = (float)(agp_st.lp_bpm_n & 0xFFFFFFu); *p++ = agp_st.lp_was;
 #endif
   return SNAP;
 }
@@ -390,7 +394,7 @@ EXPORT("g_snap") float *g_snap(void)
    + 8 an event of the 8192, 69 KB at 8 tracks); g_keep_load takes the n bytes the page put there (1: the loops are
    back, stopped; 0: refused, and no loop at all). */
 #ifdef AG_LOOP_SLOTS
-#define KEEP_MAX 139264                         /* (native: LP_CHUNKS 256, 16384 events, 130 KB at 4 tracks) */
+#define KEEP_MAX 532480                         /* (native: LP_CHUNKS 1024, 65536 events, 514 KB at 4 tracks) */
 #else
 #define KEEP_MAX 73728
 #endif

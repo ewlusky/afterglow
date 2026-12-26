@@ -60,6 +60,26 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(StageGuide.line(m).small, "Play any of them. Tap a name to change its sound.")
     m.live.playedLast = 0
     XCTAssertEqual(StageGuide.line(m).small, "Tap Record and play: it becomes a loop.")
+    m.played = true
+    XCTAssertEqual(StageGuide.line(m).small, "Like that? Tap Keep that and it goes round.")
+    m.played = false
+
+    // a change to the loops, and the way back beside it
+    m.picture.canUndo = true
+    (m.picture.saidCode, m.picture.saidArgument) = (13, 0)
+    XCTAssertEqual(StageGuide.line(m).big, "All loops are gone.")
+    XCTAssertNil(StageGuide.offer(m), "Undo stands at the foot")
+    (m.picture.saidCode, m.picture.saidArgument) = (25, 1 << 9 | 1 << 10 | 1 << 11)
+    m.picture.canRedo = true
+    XCTAssertEqual(StageGuide.offer(m), .redo)
+    (m.picture.saidCode, m.picture.saidArgument) = (23, 2 << 8 | 88 << 16)
+    m.picture.tempoBefore = 100
+    XCTAssertEqual(StageGuide.offer(m), .stay(100))
+    m.note = "A pack is there."
+    XCTAssertNil(StageGuide.offer(m), "the line tells of something else")
+    m.note = ""
+    m.picture.saidCode = 0
+    XCTAssertNil(StageGuide.offer(m))
 
     m.picture.recording = 0
     m.picture.strips[0].loop.state = .armed
@@ -147,7 +167,7 @@ final class DeskTests: XCTestCase {
   func testTheLineBeforeOtherLoopsComeIn() throws {
     var m = try stage()
     m.page = .loops
-    XCTAssertEqual(StageGuide.line(m).small, "Tap a row to record it, or to add a layer.")
+    XCTAssertEqual(StageGuide.line(m).small, "Tap a row to record it, or for what its loop can do.")
     for t in 0..<2 {
       m.picture.strips[t].slots.bars[0] = 2
       m.picture.strips[t].slots.bars[1] = 4

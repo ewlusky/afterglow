@@ -68,8 +68,7 @@ enum Shots {
       }
     }
     func press(_ t: Int) {
-      app.rec(true, track: t)
-      app.rec(false)
+      app.rec(track: t)
     }
     // (each step waits for the engine to say that the one before is done: a simulator is not always in time)
     func lay(_ t: Int, _ notes: [(Int, Int, Int, Int)], then: @escaping () -> Void) {

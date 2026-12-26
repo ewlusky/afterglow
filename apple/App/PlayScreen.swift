@@ -200,7 +200,7 @@ struct TopBar: View {
   static let clicks = ["While recording", "Always", "Only the count-in", "Never"]
 
   var body: some View {
-    let s = app.song
+    let s = app.song, undoes = app.transport.recording >= 0 || app.transport.canUndo
     HStack(spacing: 8) {
       Button { song = true } label: {
         ViewThatFits(in: .horizontal) {
@@ -236,9 +236,16 @@ struct TopBar: View {
           .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
       }
       .buttonStyle(Dims())
-      .disabled(app.transport.recording < 0 && app.transport.loops[s.selected].layers == 0)
+      .contextMenu {
+        Button { app.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.disabled(!undoes)
+        Button { app.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }.disabled(!app.transport.canRedo)
+      }
+      // (while there is something to do again, a hold still tells)
+      .disabled(!undoes && !app.transport.canRedo)
+      .opacity(undoes || !app.transport.canRedo ? 1 : 0.42)
       .accessibilityLabel("Undo")
-      .accessibilityHint("Takes back the last layer of the instrument in front, or what was kept last")
+      .accessibilityHint("Takes back the last change to your loops, or calls the recording off")
+      .accessibilityAction(named: "Redo") { app.redo() }
       Spacer(minLength: 0)
       Button { app.sheet = .instruments } label: { Connected(sources: app.sources.count, lit: app.sources.contains { $0.shows == .lit }) }
         .buttonStyle(Dims())
@@ -477,7 +484,19 @@ struct LineView: View {
     let big: RGB = l.tone == .records ? Ink.redWord : l.tone == .strong ? .white : Ink.cream
     let quiet = plain ? Ink.quiet : ink.say
     VStack(alignment: .leading, spacing: 2) {
-      if let s = l.big, l.tone == .teaches {
+      if let s = l.big, desk.offer != nil {
+        // (both rows beside the button)
+        HStack(spacing: 10) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(s).font(.look(20, .title).monospacedDigit()).foregroundColor(big.color)
+            Text(l.small).font(.look(16, .medium)).foregroundColor(quiet.color)
+          }
+          .lineLimit(1)
+          .minimumScaleFactor(0.65)
+          Spacer(minLength: 0)
+          readout(ink)
+        }
+      } else if let s = l.big, l.tone == .teaches {
         Text(s).font(.look(17)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
         Text(l.small).font(.look(17, .medium)).foregroundColor(quiet.color).lineLimit(1).minimumScaleFactor(0.7)
       } else if let s = l.big {
@@ -502,8 +521,17 @@ struct LineView: View {
     .accessibilityAddTraits(.updatesFrequently)
   }
 
+  /// What the hand holds; right after a change to the loops, the one thing a player may want next.
   @ViewBuilder private func readout(_ ink: Ink) -> some View {
-    if !desk.read.isEmpty && !plain {
+    if let o = desk.offer {
+      OfferButton(offer: o, fill: plain ? Ink.raised : ink.button) {
+        switch o {
+        case .stay: app.stay()
+        case .undo: app.undo()
+        case .redo: app.redo()
+        }
+      }
+    } else if !desk.read.isEmpty && !plain {
       Text(desk.read).font(.look(22, .title).monospacedDigit()).foregroundColor(ink.high.color).lineLimit(1).fixedSize()
     }
   }
@@ -641,7 +669,8 @@ struct FootBar: View {
       FootButton(icon: "bookmark.fill", word: "Keep that") { app.keep(app.song.selected) }
         .disabled(tp.recording == app.song.selected)
         .accessibilityHint("Makes a loop of what you just played")
-      HoldButton(changed: { app.rec($0) }) { down in
+      // (it counts from the moment the finger is down, however long it stays)
+      HoldButton(changed: { if $0 { app.rec() } }) { down in
         VStack(spacing: 4) {
           RecordFace(state: other && !next ? .ready : record(tp)).opacity(down ? 0.7 : 1)
           Text(next ? "Is next" : tp.recording < 0 || other ? "Record" : tp.recState == .armed ? "Not yet" : "Loop it").font(.look(13)).foregroundColor(Ink.cream.color)
@@ -652,10 +681,7 @@ struct FootBar: View {
       .accessibilityLabel(next ? "Records next. Call it off" : tp.recording < 0 || other ? "Record" : tp.recState == .armed ? "Call the recording off" : "Loop it now")
       .accessibilityHint(tp.recording < 0 ? "Records the instrument in front, and loops it" : "")
       .accessibilityAddTraits(.isButton)
-      .accessibilityAction {
-        app.rec(true)
-        app.rec(false)
-      }
+      .accessibilityAction { app.rec() }
       FootButton(icon: plays ? "stop.fill" : "play.fill", word: plays ? "Stop" : "Play") { app.play() }
         .accessibilityHint(plays ? "Stops the loops" : "Plays the loops, or this sound by itself when there is none")
       FootButton(icon: away ? "circle.grid.3x3.fill" : "wave", word: away ? "Pads" : "Effects") {

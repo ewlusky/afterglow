@@ -27,7 +27,7 @@ struct LoopsPage: View {
     .confirmationDialog("Clear all loops?", isPresented: $clearing, titleVisibility: .visible) {
       Button("Clear all loops", role: .destructive) { desk.clearLoops() }
     } message: {
-      Text("Every instrument’s loops go, in every row. This cannot be undone.")
+      Text("Every instrument’s loops go, in every row. Undo brings them back.")
     }
   }
 
@@ -96,23 +96,14 @@ private struct LoopPlace: View {
         if loop.bars > 0 && app.transport.recording != t {
           Menu {
             Section("\(LoopTalk.bars(loop.bars)), \(layers)") {
-              Button {
-                app.rec(true, track: t)
-                app.rec(false, track: t)
-              } label: { Label("Add a layer", systemImage: "plus") }
-              Button {
-                app.select(t)
-                app.undo()
-              } label: { Label("Take the last layer off", systemImage: "arrow.uturn.backward") }
+              Button { app.rec(track: t) } label: { Label("Add a layer", systemImage: "plus") }
+              Button { app.takeOff(t) } label: { Label("Take the last layer off", systemImage: "minus.circle") }
               Button(role: .destructive) { app.clear(t) } label: { Label("Clear this loop", systemImage: "trash") }
             }
           } label: { Color.clear.contentShape(Rectangle()) }
         } else {
           // (a button, not a pad: a finger that pushes the rows up records nothing)
-          Button {
-            app.rec(true, track: t)
-            app.rec(false, track: t)
-          } label: { Color.clear }
+          Button { app.rec(track: t) } label: { Color.clear }
             .buttonStyle(Pressed())
             .overlay {
               if loop.state == .armed && app.transport.count > 0 {
