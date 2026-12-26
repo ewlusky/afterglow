@@ -411,6 +411,7 @@ public:
         // tropic: its step now, the one it glides to, and how (fixes.py, "a grain glides to its pitch")
         double step = 0.0, stepTo = 0.0, stepBy = 0.0;
         int stepsLeft = 0;
+        double chance = 0.0, chanceRight = 0.0;   // tropic: what chance adds to each ear's (fixes.py, "a grain's own pitch stays as much")
     };
 
     struct NoiseChannel
@@ -511,7 +512,7 @@ public:
         std::array<float, 67> controlTo {};
         std::array<ControlLine, 68> controlLines {};
         std::size_t controlLineCount = 0;
-        double controlPhaseFrom = 0.0, controlPhaseTo = 0.0, controlSampleFrom = 0.0, controlSampleTo = 0.0;
+        double controlPhaseFrom = 0.0, controlPhaseTo = 0.0, controlSampleFrom = 0.0, controlSampleTo = 0.0, controlSampleKey = 0.0;
         bool controlStarted = false;
         std::size_t samplesSinceNote = 0;
         float legacyFrom = 0.0F, legacyTo = 0.0F;   // tropic: as below
@@ -1289,6 +1290,7 @@ public:
                 voice.phaseStep = voice.controlPhaseFrom;
                 voice.controlSampleFrom = started ? voice.controlSampleTo : voice.sampleStep;
                 voice.controlSampleTo = voice.sampleStep;
+                voice.controlSampleKey = voice.pitchKey;
                 voice.sampleStep = voice.controlSampleFrom;
                 voice.controlStarted = true;
                 voice.sourceOffset += continuousSourceOffset;
@@ -2975,6 +2977,21 @@ private:
         // tropic: as worked out at the last point of the grid, where the line is still going (fixes.py, "a grain glides to its
         // pitch")
         voice.grainStep = voice.controlSampleTo;
+        // tropic: with a Multi-mod on the pitch where its step goes (fixes.py, "a grain's pitch reads where a Multi-mod is going")
+        if (values.multiModNext != values.multiMod)
+        {
+            auto next = values;
+            next.multiMod = values.multiModNext;
+            const auto at = [&] (Dest destination, float base, float limit)
+            {
+                return static_cast<double> (std::clamp (routedValue (destination, 0, 0, next, base, 0.0F, ampLevel), -limit, limit));
+            };
+            const auto key = 48.0 * at (Dest::SourceCoarse, config.coarseValue, coarseLimit())
+                - static_cast<double> (std::round (48.0 * static_cast<double> (config.coarseValue)))
+                + 0.99 * (at (Dest::SourceFine, config.fineValue, fineLimit()) - static_cast<double> (config.fineValue));
+            if (key != voice.controlSampleKey)   // as updateVoicePitch had it
+                voice.grainStep *= std::exp2 ((key - voice.controlSampleKey) / 12.0);
+        }
         routeVoice = caching;
     }
 
@@ -3422,8 +3439,8 @@ private:
             : (region.sampleRate / voice.sample->sampleRate)
               * std::exp2 (((config.pitchKeytracking ? voice.sample->rootNote - region.rootNote : 0)
                             + region.pitchSemitones - voice.sample->pitchSemitones) / 12.0);
-        const auto pitch = std::exp2 (octaves) * retune * speedOf (chance[2]);
-        const auto pitchRight = std::exp2 (octaves) * retune * speedOf (chance[5]);
+        const auto pitch = std::exp2 (octaves) * retune;
+        const auto own = pitch * (speedOf (chance[2]) - 1.0), ownRight = pitch * (speedOf (chance[5]) - 1.0);
         const auto last = static_cast<double> (region.end - region.start - 1);
         const auto routedGrainRate = config.grainBpmSync
             ? granularRateHz (voice.grainSettings.rate, currentTempoBpm, true)
@@ -3434,12 +3451,15 @@ private:
                 : (0.1 + 15.9 * static_cast<double> (voice.grainSettings.size))
                     / routedGrainRate)
                 * sampleRate) + 1.0);   // tropic: Studio's grain is two samples longer (fixes.py, "grains: Studio's length")
-        // tropic: no longer than the sample is at its own speed (fixes.py, "grains: placed at natural speed")
+        // tropic: no longer than the sample is at its own speed (fixes.py, "grains: placed at natural speed"), less a thousandth,
+        // in which its position still counts (fixes.py, "the longest grain leaves a thousandth")
         const auto voiceSpan = std::min (voice.inPreset ? routedGrainSpan : grainSpan,
-                                         std::max (2.0, std::floor ((last + 1.0) * sampleRate / region.sampleRate)));
+                                         std::max (2.0, std::floor (0.999 * (last + 1.0) * sampleRate / region.sampleRate)));
         // tropic: a grain is placed as if it played at the sample's own speed, whatever its pitch (fixes.py, "grains: placed at
         // natural speed")
-        const auto travel = std::min (last, voiceSpan * region.sampleRate / sampleRate);
+        // tropic: the longest leaves exactly a thousandth of the whole recording, which Scan goes round (as above)
+        const auto travel = std::min (std::max (0.0, last - 0.001 * static_cast<double> (region.end)),
+                                      voiceSpan * region.sampleRate / sampleRate);
         // tropic: only ever later than the position, by up to the depth's share of what is left after it (fixes.py, "grains: a
         // random start only goes forward"), and both ears by up to a thousandth of it at any depth (as above)
         const auto placed = static_cast<double> (voice.inPreset ? voice.grainSettings.position : config.grainPosition);
@@ -3470,7 +3490,7 @@ private:
         const auto age = sampleRate >= 40000.0 && ! voice.firstGrain ? 0.0 : 1.0;
         voice.firstGrain = false;
         *grain = {age, span, position, reverse ? -pitch : pitch, voice.grainStep,
-                  static_cast<double> (region.start) + offsetRight, reverseRight ? -pitchRight : pitchRight,
+                  static_cast<double> (region.start) + offsetRight, reverseRight ? -pitch : pitch,
                   &region};
         const auto shape = static_cast<double> (std::clamp (
             voice.inPreset ? voice.granularShape : config.grainShape, 0.0F, 1.0F));
@@ -3479,6 +3499,8 @@ private:
         const auto sharp = (1.0 + bent) / (1.0 - 0.9 * bent);
         const auto fade = 0.001 * sampleRate;
         grain->travel = age * voice.grainStep;
+        grain->chance = reverse ? -own : own;
+        grain->chanceRight = reverseRight ? -ownRight : ownRight;
         grain->step = grain->stepTo = voice.grainStep;
         grain->length = span;
         grain->rise = std::max (grainPeak * span, std::min (fade, span));   // tropic: it falls once it has faded in (as above)
@@ -3585,13 +3607,15 @@ private:
             // tropic: a pitch that moves counts from now on; it does not move what the grain has played (fixes.py, "grains add up
             // their steps")
             const auto travelled = config.updateGrainPitch ? grain.travel : grain.age * grain.launchStep;
-            const auto position = grain.start + travelled * grain.pitch;
-            const auto positionRight = grain.startRight + travelled * grain.pitchRight;
+            // tropic: what chance gave it stays as many samples a step as at its launch (fixes.py, "a grain's own pitch stays as much")
+            const auto ownTravel = grain.age * grain.launchStep;
+            const auto position = grain.start + travelled * grain.pitch + ownTravel * grain.chance;
+            const auto positionRight = grain.startRight + travelled * grain.pitchRight + ownTravel * grain.chanceRight;
             if (config.updateGrainPitch)
             {
                 // tropic: a straight line of ten milliseconds to each new pitch, from where the grain is (fixes.py, "a grain
                 // glides to its pitch")
-                if (grain.stepTo != voice.grainStep)
+                if (std::abs (grain.stepTo - voice.grainStep) > 1.0e-9 * voice.grainStep)   // the same pitch worked out twice is no new one
                 {
                     grain.stepTo = voice.grainStep;
                     grain.stepsLeft = std::max (1, static_cast<int> (0.01 * sampleRate));
@@ -3619,7 +3643,7 @@ private:
             // tropic: the first of the pair plays the sample's left side and the second its right (fixes.py, "grains: a pair
             // at a time")
             auto other = frame.right;
-            if (! (grain.startRight == grain.start && grain.pitchRight == grain.pitch))
+            if (! (grain.startRight == grain.start && grain.pitchRight == grain.pitch && grain.chanceRight == grain.chance))
                 other = inside (positionRight) ? readFrames (region, positionRight, false).right : 0.0F;
             const auto mid = (frame.left + other) * 0.5F;
             const auto side = (frame.left - other) * (0.5F * grainWidth * granularSideGain);

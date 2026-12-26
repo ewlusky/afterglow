@@ -3,6 +3,7 @@
    allocation, so the checks can say that rendering allocates nothing. */
 #include "../tropic.h"
 
+#include <stdint.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -406,6 +407,20 @@ static long wired_grains(const char *laws, const char *settings, const char *sou
     const long n = play(t, 48000, seconds, 256, left, right);
     tropic_close(t);
     return n;
+}
+
+/* a grain a second of the made-up sample whose pitch may move, with one wire to it: the mean length of a half wave between two
+   frames, or 0 */
+static double half_wave(const float *x, long from, long to)
+{
+    double first = -1, last = -1;
+    int count = 0;
+    for (long i = from + 1; i < to; ++i) {
+        if (!((x[i - 1] < 0 && x[i] >= 0) || (x[i - 1] > 0 && x[i] <= 0)) || fabs(x[i] - x[i - 1]) < 1e-5) continue;
+        last = i - 1 + x[i - 1] / (double)(x[i - 1] - x[i]);
+        if (first < 0) first = last; else ++count;
+    }
+    return count ? (last - first) / count : 0;
 }
 
 /* what is left of one sound after another is taken from it, as a share of it, over n frames */
@@ -835,6 +850,12 @@ int main(int argc, char **argv)
             x = grains_of(laws, 0, 1, "0.0", GRAIN("0.0", "1.0", "0.0", "1.0", "0.5"), NULL, 1, &n1);
             if (x) CHECK(rms(x + 4800, 2400) > .001 && rms(x + 43200, 2400) < .2 * rms(x + 4800, 2400), "a grain is no longer than its sample (%.4f, then %.4f)", rms(x + 4800, 2400), rms(x + 43200, 2400));
             free(x);
+            /* but it leaves a thousandth of the sample, in which its position still counts (fixes.py, "the longest grain leaves a
+               thousandth"): at Position 1 it starts 0.001 s on, 48 frames here */
+            x = grains_of(laws, 0, 1, "0.0", GRAIN("0.0", "1.0", "0.0", "1.0", "0.5"), NULL, 1, &n1);
+            y = grains_of(laws, 0, 1, "0.0", GRAIN("1.0", "1.0", "0.0", "1.0", "0.5"), NULL, 1, &n2);
+            if (x && y) CHECK(left_over(y + 4800, x + 4848, 9600) < .1, "the longest grain leaves a thousandth of its sample (%.3f left over)", left_over(y + 4800, x + 4848, 9600));
+            free(x); free(y);
             /* a grain that comes to the sample's end stops there, its window as long as ever (fixes.py, "grains: Scan and the
                sample's end"): two octaves up it gets there a quarter of the way down the ramp */
             x = grains_of(laws, 0, 1, "0.5", GRAIN("1.0", "0.02", "0.0", "1.0", "0.5"), NULL, .4, &n1);
@@ -1145,6 +1166,39 @@ int main(int argc, char **argv)
                 free(l); free(r);
             }
         }
+        /* a Multi-mod that asks for an octave: a note's first grain has half of it for two steps of a hundred samples of
+           44.1 kHz and then glides to the whole (fixes.py, "a grain's pitch reads where a Multi-mod is going"). And what chance
+           adds to a grain's speed stays as much while the pitch moves (fixes.py, "a grain's own pitch stays as much") */
+        {
+            double early[4] = {0}, late[4] = {0};
+            for (int k = 0; k < 4; ++k) {
+                float *l = NULL, *r = NULL;
+                char type[700];
+                snprintf(type, sizeof type, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Update Grain Pitch\" value=\"1.0\"/>"
+                         "<PARAM id=\"Source 4 Granular Rate\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"0.02\"/>"
+                         "<PARAM id=\"Source 4 Granular Pitch Random Depth\" value=\"%s\"/>", k & 2 ? "1.0" : "0.0");
+                third_from = "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n      <NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"0.0\"/>\n    </CURVE_STATE>\n  </MM_INSTANCE1>";
+                third_to = "<NODE x=\"0.0\" y=\"0.25\" coef=\"0.0\"/>\n      <NODE x=\"0.5\" y=\"0.25\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"0.25\"/>\n    </CURVE_STATE>\n  </MM_INSTANCE1>";
+                t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", type,
+                                       "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">",
+                                       k & 1 ? "<CONNECTION source=\"Multi-mod 1:0\" dest=\"Source 4:1\" weight=\"1.0\">"
+                                             : "<CONNECTION source=\"Multi-mod 1:0\" dest=\"Source 4:1\" weight=\"0.0\">", 48000, &two, why);
+                third_from = third_to = NULL;
+                CHECK(t != NULL, "the made-up grain with a Multi-mod on its pitch opens (%s)", t ? "" : why);
+                if (!t) break;
+                tropic_note_on(t, 4800, 2, 69, 127);   /* the Multi-mod runs free: past its own start */
+                n = play(t, 48000, .2, 256, &l, &r);
+                tropic_close(t);
+                early[k] = half_wave(l, 4824, 5012);
+                late[k] = half_wave(l, 5560, 7800);
+                free(l); free(r);
+            }
+            CHECK(early[1] > 0 && late[1] > 0 && fabs(12 * log2(early[0] / early[1]) - 6) < .3 && fabs(12 * log2(late[0] / late[1]) - 12) < .1,
+                  "a grain starts at half of what a Multi-mod asks of its pitch and goes to the whole (%.2f, then %.2f semitones)",
+                  12 * log2(early[0] / early[1]), 12 * log2(late[0] / late[1]));
+            const double before = early[3] > 0 ? 1 / early[3] - 1 / early[1] : 0, after = late[3] > 0 ? 1 / late[3] - 1 / late[1] : 0;
+            CHECK(fabs(before) > .1 / late[0] && fabs(after / before - 1) < .1, "what chance adds to a grain's speed stays as much while its pitch moves (%.5f, then %.5f)", before, after);
+        }
         /* grains in step with the tempo: at 120 beats a minute a rate of 0 starts one every four beats, 2 s apart, and a
            rate of 1 one every thirty-second of a beat, 750 frames apart; neither stands still */
         for (int top = 0; top < 2; ++top) {
@@ -1380,6 +1434,16 @@ int main(int argc, char **argv)
             still = fmax(still, fabs(step[1][i] / step[1][0] - 1)); twice = fmax(twice, fabs(step[2][i] / step[0][i] - 2));
         }
         CHECK(high > 1.2 * low, "a random LFO moves the level (%.4f to %.4f)", low, high);
+        /* the values are Studio's: a 32-bit generator that starts at 0 and moves on once a step of 100 samples of 44.1 kHz, read
+           at the step a turn is seen at, here 4 Hz (fixes.py, "random LFOs draw from Studio's list") */
+        static const int seen[7] = {111, 221, 331, 442, 552, 662, 772};   /* (441 is an edge, where single precision falls short) */
+        double apart = 0;
+        for (int i = 0; i < 7; ++i) {
+            uint32_t state = 0;
+            for (int s = 0; s <= seen[i]; ++s) state = state * 1664525u + 1013904223u;
+            apart = fmax(apart, fabs(step[0][i + 1] / step[0][0] - (0.5 + 0.4 * state / 4294967296.0) / 0.5));
+        }
+        CHECK(apart < 0.01, "a random LFO draws Studio's own numbers (%.4f apart)", apart);
         CHECK(still < 0.01, "a second one against it cancels it (%.5f left)", still);
         CHECK(twice < 0.01, "two voices struck together move as one (%.5f apart)", twice);
     }

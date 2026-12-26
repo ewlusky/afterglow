@@ -539,6 +539,7 @@ struct VoiceModulationFrame
     bool flipFlop = false;
     std::array<float, 2> multiMod {};
     std::array<float, 2> multiModAhead {};   // tropic: as a new grain reads them (fixes.py, "grains read a Multi-mod a step ahead")
+    std::array<float, 2> multiModNext {};   // tropic: as its pitch does (fixes.py, "a grain's pitch reads where a Multi-mod is going")
     std::array<float, 4> envelopes {};
     std::array<float, 4> envelopesAhead {};   // tropic: as a new grain reads them (fixes.py, "a new grain reads the end of a step")
     std::array<float, 5> lfos {};
@@ -770,8 +771,10 @@ namespace detail
  * Maps the high 24 bits of one xorshift state to [0,1).
  * Any thread can call it without allocation or failure.
  */
-// tropic: the value, 0 to 1, that a random LFO draws at one moment (fixes.py, "random LFOs move together")
-[[nodiscard]] float lfoRandomValue (std::uint32_t ticks) noexcept;
+// tropic: a voice's list for its random LFOs: a 32-bit linear congruential generator that starts at 0 and moves on once a
+// step, and the value, 0 to 1, that a state of it stands for (fixes.py, "random LFOs draw from Studio's list")
+[[nodiscard]] constexpr std::uint32_t nextLfoRandom (std::uint32_t state) noexcept { return state * 1664525U + 1013904223U; }
+[[nodiscard]] float lfoRandomValue (std::uint32_t state) noexcept;
 // tropic: the next of a voice's random numbers, 0 to 1: the 48-bit linear congruential generator that Studio's own
 // values follow (fixes.py, "random per note")
 [[nodiscard]] float nextVoiceRandom (std::uint64_t& state) noexcept;
