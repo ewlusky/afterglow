@@ -1222,6 +1222,35 @@ int main(int argc, char **argv)
         }
     }
 
+    /* a ladder softens a loud input at a drive of 0 too, and at a drive of 1 all inputs come out alike: a made-up wave
+       through the 24 dB low-pass, its level at 0.4 and at 1, held against the state-variable low-pass, which is linear */
+    {
+        double loud[3][2] = {{0}};
+        for (int way = 0; way < 3; ++way) for (int full = 0; full < 2; ++full) {
+            char knobs[256];
+            snprintf(knobs, sizeof knobs, "id=\"Filter 1 Type\" value=\"%s\"/>\n  <PARAM id=\"Filter 1 Enabled\" value=\"1.0\"/>\n"
+                     "  <PARAM id=\"Filter 1 Cutoff\" value=\"0.7\"/>\n  <PARAM id=\"Filter 1 Resonance\" value=\"0.0\"/>", way ? "1.0" : "7.0");
+            third_from = "id=\"Filter 1 Drive\" value=\"0.0\"";
+            third_to = way == 2 ? "id=\"Filter 1 Drive\" value=\"1.0\"" : third_from;
+            t = open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset",
+                                   "id=\"Filter 1 Type\" value=\"7.0\"/>\n  <PARAM id=\"Filter 1 Enabled\" value=\"1.0\"/>\n"
+                                   "  <PARAM id=\"Filter 1 Cutoff\" value=\"0.5\"/>\n  <PARAM id=\"Filter 1 Resonance\" value=\"0.7\"/>", knobs,
+                                   "id=\"Source 1 Level\" value=\"0.6596946120262146\"", full ? "id=\"Source 1 Level\" value=\"1.0\""
+                                   : "id=\"Source 1 Level\" value=\"0.4\"", 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a made-up ladder opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 48, 100);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            loud[way][full] = rms(l + 24000, 24000);
+            free(l); free(r);
+        }
+        const double plain = loud[0][1] / loud[0][0], soft = loud[1][1] / loud[1][0], flat = loud[2][1] / loud[2][0];
+        CHECK(plain > 2 && soft < 0.992 * plain && soft > 0.9 * plain && flat < 1.3, "a ladder softens a loud input (%.2f times as loud, %.2f, %.2f)", plain, soft, flat);
+    }
+
     /* the band-pass and the notch take no drive: as loud with the knob at the top as at 0 */
     for (int type = 2; type < 4; ++type) {
         double loud[2] = {0, 0};

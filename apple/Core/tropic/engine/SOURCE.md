@@ -142,9 +142,6 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - the effects can stand still, the rack (EffectRack.h)
 - the effects can stand still, the rack, the work (EffectRack.cpp)
 - a source's own filter before its pan (SourceProcessor.cpp)
-- the ladders' drive clips lower as it rises (FilterProcessor.cpp)
-- the ladders' drive clips lower as it rises, the clipper (FilterProcessor.cpp)
-- the ladders' drive clips lower as it rises, its top (FilterProcessor.cpp)
 - the filter effect's ladder at the cutoff it shows (EffectRack.cpp)
 - the ladder's feedback saturates (FilterProcessor.cpp)
 - the ladder's feedback saturates, its numbers (FilterProcessor.cpp)
@@ -343,6 +340,7 @@ pluck, which now comes down again as the original's does, and the longest delays
 - a Multi-mod's level stops at one after the fade (RuntimePreset.cpp): A Multi-mod's level is held at one once a note's fade has been taken from it. So what is wired to it counts beyond one for the first three steps, and one wired to itself starts higher.
 - a grain's own pitch stays as much (SourceProcessor.cpp): What chance adds to a grain's speed stays the same number of samples a step while its pitch moves; it does not grow with the pitch.
 - the longest grain leaves a thousandth (SourceProcessor.cpp): A grain asked to be longer than its sample is 99.9 % of it, so that the position still moves its start, by up to a thousandth of the sample.
+- the ladder's input saturates as its feedback does (FilterProcessor.cpp): A ladder's input goes through the same curve as its feedback, at a Drive of 0 too: loud input is softened, and one law of the drive serves both. Solstice's table of gains is gone.
 - grains: a new rate counts from now (SourceProcessor.cpp): When a grain source's rate rises, the new shorter gap to the next grain is counted from that moment; when it falls, the grain already due still comes on time. Ours took the time waited into account.
 - a wire bends as a touch does (Modulation.cpp): A bend c in a wire's curve turns the way f along its segment into f / (f + (1 - f) r) with r = (1 + c) / (1 - 0.9 c), and into the inverse below 0, whether the segment rises or falls; it was a power, which let through half as much of a light touch.
 - a Multi-mod goes in steps (RuntimePreset.cpp): A Multi-mod is worked out once every hundred samples, for a step further on, and goes there in a straight line until the next; a step that comes past a jump in the shape stops just before it, and every further point drawn on its left edge holds it there for one step.

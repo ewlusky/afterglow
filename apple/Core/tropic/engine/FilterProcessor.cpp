@@ -40,6 +40,19 @@ double angle (double cutoffHz, double rate) noexcept
     return detail::frequencyAngle (cutoffHz, rate);
 }
 
+// tropic: a ladder's soft clip, its input's and its feedback's alike: a cubic that bends from the start and is flat at 1 from
+// 1.5 up (fixes.py, "the ladder's input saturates as its feedback does")
+double ladderClip (double value) noexcept
+{
+    value = std::clamp (value, -1.5, 1.5);
+    return value * (1.0 - (4.0 / 27.0) * value * value);
+}
+
+double ladderClipGain (double drive) noexcept
+{
+    return 0.6103 * std::pow (drive, -2.642) + 0.3903;
+}
+
 struct Ladder
 {
     // tropic: Studio's ladder, fitted harmonic by harmonic to its takes of made-up presets (types 0, 1, 4, 5 at four
@@ -61,7 +74,7 @@ struct Ladder
     {
         // tropic: the fed-back fourth stage saturates (fixes.py, "the ladder's feedback saturates")
         const double back = saturation > 0.0
-            ? backGain * std::tanh (backDrive * saturation * history[7]) / saturation : history[7];
+            ? backGain * ladderClip (backDrive * saturation * history[7]) / saturation : history[7];
         const double drive = input - feedback * back;
         const double hold = 1.0 - pole, take = pole / 1.3;
         const auto stage = [hold, take] (double value, double& last, double& out)
@@ -183,20 +196,6 @@ double fold (double input) noexcept
 {
     const double phase = std::fmod (input + 1.0, 4.0);
     return 1.0 - std::abs ((phase < 0.0 ? phase + 4.0 : phase) - 2.0);
-}
-
-double fourPoleDrive (double drive) noexcept
-{
-    // Small-signal gain from the HP24 and LP24 sweeps. Keep the full-drive endpoint.
-    static constexpr std::array positions {0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0};
-    static constexpr std::array gains {1.0, 0.995, 1.15, 1.47, 2.65, 5.8, 16.0};
-    for (std::size_t i = 1; i < positions.size(); ++i)
-        if (drive <= positions[i])
-        {
-            const auto fraction = (drive - positions[i - 1]) / (positions[i] - positions[i - 1]);
-            return gains[i - 1] + fraction * (gains[i] - gains[i - 1]);
-        }
-    return gains.back();
 }
 
 } // namespace
@@ -532,8 +531,10 @@ struct FilterProcessor::State
         }
         else
         {
-            if (driveGain != 1.0)
-                value = std::tanh (ceiling * driveGain * value) / ceiling;
+            // tropic: a ladder's input goes through the curve its feedback does, at a Drive of 0 too (fixes.py, "the ladder's
+            // input saturates as its feedback does")
+            if (ceiling > 0.0)
+                value = ceiling * ladderClip (driveGain * value);
             if (ladder.feedback != 0.0)
                 value = ladder.process (type, value, channel.ladder);
             else if (stateVariable)
@@ -681,10 +682,10 @@ private:
             const auto amount = 0.1 + 0.9 * resonance;
             ladder.feedback = 3.96 * amount;
             // tropic: fixes.py, "the ladder's feedback saturates"
-            ladder.saturation = 0.9 * (type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount);
+            ladder.saturation = ladderUnit * (type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount);
             responseGain = type == FilterType::HP12 || type == FilterType::HP24
-                ? 1.1                                   // tropic: Studio's high-pass, +0.82 dB at resonance 0.1 and 0.7
-                : 1.1 * (1.0 + 2.0 * amount);
+                ? 1.2 * ladderUnit                      // tropic: Studio's high-pass, +0.82 dB at resonance 0.1 and 0.7
+                : 1.2 * ladderUnit * (1.0 + 2.0 * amount);
         }
     }
 
@@ -699,13 +700,13 @@ private:
         else if (type == FilterType::HP24 || type == FilterType::LP24
                  || type == FilterType::HP12 || type == FilterType::LP12)
         {
-            driveGain = fourPoleDrive (drive);
-            // tropic: the ladders' clipper tops out lower as the drive rises, its gain below the top unchanged
-            // (fixes.py, "the ladders' drive clips lower as it rises")
-            ceiling = 2.33 * std::pow (std::max (drive, 1.0e-9), 0.18);
+            // tropic: fixes.py, "the ladder's input saturates as its feedback does"
+            // Read from a sine, alone and four high, through the high-pass at twelve drives: each within 0.4 %.
+            driveGain = 1.2035 * std::exp (3.28 * drive);
+            ceiling = ladderClipGain (driveGain) / ladderUnit;
             // tropic: fixes.py, "the ladder's feedback saturates"
-            ladder.backDrive = 0.04 * (1.0 + 29.0 * drive * drive) + 0.96;
-            ladder.backGain = 0.6103 * std::pow (ladder.backDrive, -2.642) + 0.3903;
+            ladder.backDrive = 0.04 * driveGain + 0.96;
+            ladder.backGain = ladderClipGain (ladder.backDrive);
         }
         // tropic: nor do the band-pass and the notch (fixes.py, "the band-pass and the notch take no drive")
         else if ((type >= FilterType::SvLP12 && type <= FilterType::SvHP24) || type == FilterType::BP || type == FilterType::Notch)
@@ -736,7 +737,8 @@ private:
     Response response = Response::Lowpass;
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, sizeStep = 0.0, level = 1.0;
-    double ceiling = 1.0;   // tropic: fixes.py, "the ladders' drive clips lower as it rises"
+    static constexpr double ladderUnit = 0.9203;    // tropic: what a ladder does to a small sound at a Drive of 0
+    double ceiling = 0.0;   // tropic: of a ladder's input (fixes.py, "the ladder's input saturates as its feedback does")
     bool additiveComb = false;
     static constexpr int combMovingFrames = 100;
     int combMoving = 0;   // tropic: samples until a moved comb is read as a still one (fixes.py, "Equator 1's moving comb")
