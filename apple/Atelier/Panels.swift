@@ -146,12 +146,9 @@ struct SongPanel: View {
         }
       }
       heading("Scale").padding(.top, 8)
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-        ForEach(engine.scaleMenu, id: \.self) { s in
-          Button { desk.turn { $0.scale = s } } label: { Text(Said.scale(engine.scaleName(s))) }
-            .buttonStyle(Chip(on: desk.dials.scale == s, size: 14.5, padding: 6))
-            .accessibilityAddTraits(desk.dials.scale == s ? .isSelected : [])
-        }
+      ScalePicker(menu: engine.scaleMenu, name: { engine.scaleName($0) }, now: desk.dials.scale, columns: 4) { s in
+        desk.turn { $0.scale = s }
+        desk.hearScale()
       }
     }
   }
@@ -214,7 +211,7 @@ struct InstrumentsPanel: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 10) {
           if model.sources.isEmpty {
-            Text("Nothing is connected yet: the stage plays on the glass. Plug in a Lightpad, a LUMI or any keyboard, or find one over Bluetooth. Lightpads take a place at either side and a LUMI the middle. Any other keyboard plays the extra one until you give it a place here.")
+            Text("Nothing is connected yet: the stage plays on the glass. Plug in a Lightpad, a LUMI or any keyboard, or find one over Bluetooth. Lightpads take a place at either side and a LUMI the middle. Any other keyboard plays the fourth player until you give it a place here.")
               .font(.look(17, .medium)).lineSpacing(4).foregroundColor(Ink.quiet.color).frame(maxWidth: 640, alignment: .leading).padding(.bottom, 6)
           }
           ForEach(model.sources) { s in row(s) }

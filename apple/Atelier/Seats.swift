@@ -174,7 +174,7 @@ struct SeatLabel: View {
         SeatMenu(seat: seat)
       } label: {
         HStack(spacing: 7) {
-          Text(seat == .keys && desk.keysTrack == 3 ? "Extra" : Seats.name(t)).font(.look(15, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).fixedSize()
+          Text(seat == .keys && desk.keysTrack == 3 ? "Fourth" : Seats.name(t)).font(.look(15, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).fixedSize()
           if let told = here.first(where: { $0.battery >= 0 }) { Battery(full: told.battery, charging: told.charging) } else if here.isEmpty {
             Image(systemName: "hand.point.up.left").font(.system(size: 13, weight: .semibold)).foregroundColor(Ink.dim.color)
           } else {

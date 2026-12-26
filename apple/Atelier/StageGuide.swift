@@ -38,9 +38,9 @@ enum StagePanel: Equatable {
 
 /// The seats as a person says them.
 enum Seats {
-  static func name(_ t: Int) -> String { ["Left pad", "Keys", "Right pad", "Extra"][min(3, max(0, t))] }
+  static func name(_ t: Int) -> String { ["Left pad", "Keys", "Right pad", "Fourth"][min(3, max(0, t))] }
   /// Inside a sentence: "the left pad".
-  static func the(_ t: Int) -> String { ["the left pad", "the keys", "the right pad", "the extra one"][min(3, max(0, t))] }
+  static func the(_ t: Int) -> String { ["the left pad", "the keys", "the right pad", "the fourth player"][min(3, max(0, t))] }
   static func short(_ t: Int) -> String { ["left pad", "keys", "right pad", "extra"][min(3, max(0, t))] }
 }
 
