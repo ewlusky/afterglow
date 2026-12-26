@@ -30,7 +30,7 @@ struct SoundsPage: View {
       ScrollViewReader { reader in
         ScrollView {
           if searching || kind == .loved || kind == .recent {
-            FoundSounds(sounds: found, columns: SoundsPage.columns, ink: ink, on: ref(t), loading: app.looks[t].loading, none: nothing).padding(.horizontal, 12).padding(.bottom, 12)
+            FoundSounds(sounds: found, columns: SoundsPage.columns, ink: ink, on: ref(t), loading: app.looks[t].loading ? ref(t) : nil, none: nothing).padding(.horizontal, 12).padding(.bottom, 12)
           } else if kind == .mine { mine } else if kind == .addOns { addOns } else { library }
         }
         .scrollIndicators(.hidden)

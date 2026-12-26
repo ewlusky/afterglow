@@ -314,7 +314,7 @@ final class StageDesk: ObservableObject {
     fresh(front)
   }
   func choose(_ sound: GlowPackSound) {
-    guard let model = model, model.loading == nil, key(front) != .mine(sound.id) else { return }
+    guard let model = model, key(front) != .mine(sound.id) || model.loadingTrack == front else { return }
     letGo()
     model.choose(track: front)
     model.play(sound) { [weak self] t in self?.fresh(t) }

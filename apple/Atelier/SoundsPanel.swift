@@ -31,7 +31,7 @@ struct SoundsPanel: View {
       ScrollViewReader { reader in
         ScrollView {
           if searching || kind == .loved || kind == .recent {
-            FoundSounds(sounds: found, columns: SoundsPanel.columns, ink: ink, on: ref, loading: model.loading != nil, none: nothing).padding(.horizontal, 16).padding(.bottom, 10)
+            FoundSounds(sounds: found, columns: SoundsPanel.columns, ink: ink, on: ref, loading: model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) }, none: nothing).padding(.horizontal, 16).padding(.bottom, 10)
           } else if kind == .mine { mine(ink) } else if kind == .addOns { addOns(ink) } else { library(ink) }
         }
           .scrollIndicators(.hidden)

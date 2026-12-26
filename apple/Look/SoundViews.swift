@@ -49,9 +49,9 @@ struct FoundSounds: View {
   let sounds: [FoundSound]
   let columns: [GridItem]
   let ink: Ink
-  /// The one that is on, and whether it is still on its way.
+  /// The one that is on, and the one that is on its way.
   let on: String
-  let loading: Bool
+  let loading: String?
   /// What is said when there are none.
   let none: String
 
@@ -61,7 +61,7 @@ struct FoundSounds: View {
     } else {
       LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
         ForEach(sounds) { s in
-          Button(action: s.choose) { SoundTile(name: s.name, key: s.key, ink: ink, kit: s.kit, chosen: s.id == on, loading: loading && s.id == on) }
+          Button(action: s.choose) { SoundTile(name: s.name, key: s.key, ink: ink, kit: s.kit, chosen: s.id == on, loading: s.id == loading) }
             .buttonStyle(Dims())
             .onAppear(perform: s.seen)
         }
