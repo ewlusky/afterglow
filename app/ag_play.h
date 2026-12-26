@@ -175,7 +175,12 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
                                          played on it, not laid by REC, becomes a loop in its next free slot (ag_loops.h
                                          kp_keep); UNDO takes it back */
        PE_CLEAR_SLOT,                 /* a = track, b = one of its slots: that slot's loop goes, whether it plays or waits */
-       PE_LAST = PE_CLEAR_SLOT };
+       PE_STEP,                       /* a = 0: the last change to the loops is undone, whatever it was and on whichever
+                                         track (a loop or a layer laid or kept goes, one cleared or taken off comes back);
+                                         what is being laid is called off first. a = 1: the last one undone is done again */
+       PE_STAY,                       /* right after a "Keep that" that set the tempo (lp_was): the tempo there was before
+                                         comes back, and the loop is fitted to its bars */
+       PE_LAST = PE_STAY };
 #else
        PE_LAST = PE_FILL };
 #endif
@@ -190,8 +195,12 @@ enum { SAY_NONE, SAY_SIDE, SAY_SUSTAIN,
        SAY_CLEARED, SAY_ALL_CLEARED, SAY_FULL, SAY_LAYERS_FULL, SAY_PLAY, SAY_STOP, SAY_EMPTY, SAY_NOTHING_LAID,
        SAY_CLEAR_ASK, SAY_PHRASE, SAY_NO_LOOPS,
 #ifdef AG_LOOP_SLOTS
-       SAY_KEPT,                      /* (native) "Keep that": the argument is the track | its slot << 4 | its bars << 8 */
+       SAY_KEPT,                      /* (native) "Keep that": the argument is the track | its slot << 4 | its bars << 8 | the
+                                         tempo it was played at << 16 (0: the tempo is as it was) */
        SAY_SLOTS_FULL,                /* (native) every slot of the track holds a loop: nothing kept */
+       SAY_STEP,                      /* (native) PE_STEP: the track | the slot << 4 | 1 << 8 done again (else undone) |
+                                         1 << 9 it came back (else it went) | 1 << 10 a whole loop (else a layer) |
+                                         1 << 11 several at once */
 #endif
        SAY_COUNT };
 typedef struct {
@@ -231,6 +240,12 @@ typedef struct {
   volatile int32_t lp_slot[AG_TRACKS], lp_queued[AG_TRACKS], lp_sbars[AG_TRACKS][AGL_SLOTS];
   volatile float lp_switch;
   volatile int32_t lp_m, lp_take, lp_next;
+  /* (native) there is something to undo, and to do again (PE_STEP); the tempo the player set by itself last ("Keep that",
+     or its undoing) and how often it has: the screens take it over; the tempo there was before the last keep, while
+     PE_STAY can bring it back (0: it cannot) */
+  volatile int32_t lp_undo, lp_redo;
+  volatile float lp_bpm, lp_was;
+  volatile uint32_t lp_bpm_n;
 #endif
 #ifdef AG_GROOVE
   volatile int32_t gv_run, gv_step, gv_bar, gv_fill;   /* the groove plays; its step (0..31, two bars of sixteenths),

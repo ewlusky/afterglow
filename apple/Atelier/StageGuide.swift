@@ -183,6 +183,8 @@ enum StageGuide {
     var single: Set<Int> = []
     /// The knob or the touch whose work the picture shows.
     var shown = ""
+    /// Some notes were played since there was a loop, or since the app was opened.
+    var played = false
     /// The player a new loop is recorded for as soon as it is at that empty place.
     var lays: Int?
   }
@@ -199,6 +201,13 @@ enum StageGuide {
        let l = LoopTalk.said(p.saidCode, p.saidArgument, names: m.names, selected: m.front, slots: p.strips.map { $0.slots.at }, free: p.strips.contains { $0.loop.state == .empty },
                              more: (next: "Now add another player to it.", mix: "All four are playing. Drag them to mix.")) { return l }
     return rest(m)
+  }
+
+  /// The way back that goes with the line, while that tells of a change to the loops. (Undo stands at the foot of every page.)
+  static func offer(_ m: Moment) -> LineOffer? {
+    let p = m.picture
+    guard p.recording < 0, p.next == nil, m.note.isEmpty, m.loading.isEmpty, p.saidCode != 0, coming(m) == nil else { return nil }
+    return LoopTalk.offer(p.saidCode, p.saidArgument, before: Int(p.tempoBefore.rounded()), undo: p.canUndo, redo: p.canRedo, near: true)
   }
 
   /// A loop is being laid.
@@ -257,6 +266,7 @@ enum StageGuide {
     switch m.page {
     case .stage:
       if m.picture.strips.contains(where: { $0.loop.state != .empty }) { return Line(small: "Drag a player to mix it. Hold it to mute it.") }
+      if m.played { return Line(small: LoopTalk.keepIt) }
       return Line(small: m.live.playedLast < 0 ? "Play any of them. Tap a name to change its sound." : "Tap Record and play: it becomes a loop.")
     case .sound: return Line(small: m.shown.isEmpty ? "White is what a touch or a knob adds." : m.shown)
     case .chords:
@@ -266,7 +276,8 @@ enum StageGuide {
     case .effects: return Line(small: "On the whole mix. White is what each one adds.")
     case .loops:
       if Parts.rows(m.picture.sets) > 2 { return Line(small: "Tap a loop to bring it in, or a number for the whole part.") }
-      return Line(small: "Tap a row to record it, or to add a layer.")
+      if m.picture.memory >= 60 { return Line(small: "The loops have used \(m.picture.memory) % of their room. Clear one you do not need.") }
+      return Line(small: "Tap a row to record it, or for what its loop can do.")
     }
   }
 

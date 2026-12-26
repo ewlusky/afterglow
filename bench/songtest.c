@@ -133,7 +133,13 @@ static const char *hands(uint32_t first, int moves)
     else if (what < 68) agp_post(PE_QUEUE, t, (int)rnd(4) ? (int)rnd(3) : (int)rnd(2) ? s : 128 + s);
     else if (what < 71) agp_post(PE_QUEUE_SET, (int)rnd(3), 0);
     else if (what < 79) agp_post(PE_KEEP, t, (int)rnd(3) ? 0 : 1 << rnd(4));
-    else if (what < 85) agp_post(PE_UNDO, t, 0);
+    else if (what < 85) {
+      int u = (int)rnd(8);
+      if (u < 2) agp_post(PE_UNDO, t, 0);
+      else if (u < 5) agp_post(PE_STEP, 0, 0);
+      else if (u < 7) agp_post(PE_STEP, 1, 0);
+      else { agp_post(PE_STAY, 0, 0); ag_prm.tr[t].mute = !ag_prm.tr[t].mute; }
+    }
     else if (what < 88) agp_post(PE_CLEAR, t, 0);
     else if (what < 90) agp_post(PE_CLEAR_SLOT, t, (int)rnd(3));
     else if (what < 91) agp_post(PE_CLEAR_ALL, 0, 0);
@@ -168,6 +174,9 @@ static const char *hands(uint32_t first, int moves)
       memcpy(img, im2, (size_t)m); n = m; rev = now;
     }
   }
+  /* no loop at all: every piece of the memory is free again, whatever was undone */
+  agp_song_load(0, 0); blocks(1);
+  if (agp_st.lp_mem || agp_st.lp_undo || agp_st.lp_redo) return "memory lost";
   /* the program ends here, wherever it is: another one starts and has the same song */
   fresh();
   uint32_t was = agp_song_rev();

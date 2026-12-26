@@ -280,6 +280,9 @@ final class AtelierModel: ObservableObject {
   /// track that is now, for the button's words: `live.now.recordTrack`.
   func record() { stage?.record() }
   func undo(track: Int) { stage?.undo(track: track) }
+  func undo() { stage?.undo() }
+  func redo() { stage?.redo() }
+  func stay() { stage?.stay() }
   func clear(track: Int) { stage?.clear(track: track) }
   /// One of a track's twelve loops goes, the one it plays or one that waits in another slot.
   func clear(track: Int, slot: Int) { stage?.clear(track: track, slot: slot) }

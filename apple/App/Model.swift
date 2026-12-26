@@ -17,7 +17,6 @@ enum PE {
   static let undo = 11
   static let clear = 12
   static let clearAll = 13
-  static let btnRec = 15
   static let btnPlay = 16
   static let panic = 17
   /// (the native engine's loop slots, AG_LOOP_SLOTS) a track's slot in on the next bar line; a set of them
@@ -27,6 +26,10 @@ enum PE {
   static let keep = 26
   /// a slot's loop goes, the one that plays or one that waits
   static let clearSlot = 27
+  /// the last change to the loops undone (0), or done again (1)
+  static let step = 28
+  /// right after a Keep that which set the speed: the one there was before
+  static let stay = 29
 }
 
 /// A built-in sound, as the browser lists it.
@@ -96,8 +99,6 @@ final class Live {
   var glowColour = RGB.white
   /// The tracks' meters, falling back slowly.
   var meters: [Float] = [0, 0, 0, 0]
-  /// The REC button (or a loop square) held since then: the white ring that fills to the second that undoes.
-  var recDownAt: [Double?] = [nil, nil, nil, nil]
   /// Called when the grid's light changed (the grid wakes to draw it).
   var onGlow: (() -> Void)?
 }
@@ -164,6 +165,7 @@ final class Afterglow: ObservableObject {
   private var ticker: CADisplayLink?
   private var watching: [NSObjectProtocol] = []
   private var sayCount = -1
+  private var foundCount = 0
   private var toastCount = 0
   private var toastHide: DispatchWorkItem?
   /// One's own sounds on the tracks: the one that plays (its library entry), and the one on its way.
@@ -336,8 +338,13 @@ final class Afterglow: ObservableObject {
     if l != loops { loops = l }
     for i in 0..<Afterglow.tracks { live.meters[i] = max(s.peak[i], live.meters[i] * 0.8) }
     if s.sayCount != sayCount {
-      if sayCount >= 0 { say(Say.text(code: s.say, arg: s.sayArg)) }
+      if sayCount >= 0 { say(Say.text(code: s.say, arg: s.sayArg), for: GlowStage.stays(s.say)) }
       sayCount = s.sayCount
+    }
+    // (the player set the speed itself: the settings, and what is kept of them, follow)
+    if s.foundCount != foundCount {
+      if s.foundCount > 0, s.foundTempo > 0 { setTempo(Int(s.foundTempo.rounded())) }
+      foundCount = s.foundCount
     }
     // the grid: the notes of the track on view light their pads (a loop's and the arp's too: follow the light)
     let g = grid, sel = song.selected
@@ -497,31 +504,26 @@ final class Afterglow: ObservableObject {
   /// PLAY: the loops stop, or play from the top; with no loop, the sound's own phrase plays (or stops).
   func play() { engine?.post(.screen, PE.btnPlay, 1, 0) }
 
-  /// REC down and up, for the track on view: tapped, a loop is laid (a bar of clicks first), closed, or a layer laid
-  /// over it; held a second, the last layer comes off.
-  func rec(_ down: Bool, track t: Int? = nil) {
+  /// REC, for the track on view: a loop is laid (a bar of clicks first), closed, or a layer laid over it. It counts from
+  /// the moment the finger is down, however long it stays. (The FM-1's one button also takes a layer off when it is held;
+  /// here Undo does that.) While another track's take is being laid, that one closes on its bar (a layer on the next bar
+  /// line) and this one's begins there; asked again, it is not handed over after all (a count-in is this track's instead).
+  func rec(track t: Int? = nil) {
     guard let engine = engine else { return }
     let t = t ?? song.selected
-    let laying = live.snap.recording
-    if down, laying >= 0, laying < Afterglow.tracks, laying != t {
-      // another track's take is being laid: it closes on its bar (a layer on the next bar line) and this one's begins
-      // there; asked again, it is not handed over after all (a count-in is this track's instead)
-      if t != song.selected { select(t) }
-      engine.post(.screen, PE.rec, t, 0)
-      return
-    }
-    if down {
-      if t != song.selected { select(t) }
-      live.recDownAt[t] = CACurrentMediaTime()
-    } else {
-      for i in 0..<Afterglow.tracks { live.recDownAt[i] = nil }
-    }
-    engine.post(.screen, PE.btnRec, down ? 1 : 0, 0)
+    if t != song.selected { select(t) }
+    engine.post(.screen, PE.rec, t, 0)
   }
 
-  /// Takes back what was laid last on the track on view: the layer being laid, the last layer, or (with the slots) the
-  /// last keep.
-  func undo() { engine?.post(.screen, PE.undo, song.selected, 0) }
+  /// The last change to the loops is taken back, whichever instrument's it was: one laid, kept, taken off or cleared (all
+  /// of them, too). What is being laid is called off.
+  func undo() { engine?.post(.screen, PE.step, 0, 0) }
+  /// What Undo took back last is done again.
+  func redo() { engine?.post(.screen, PE.step, 1, 0) }
+  /// Right after a Keep that which found the player's speed: the speed there was before, and the loop on its bars.
+  func stay() { engine?.post(.screen, PE.stay, 0, 0) }
+  /// The last layer of a track's loop comes off.
+  func takeOff(_ t: Int) { engine?.post(.screen, PE.undo, t, 0) }
   func clear(_ t: Int) { engine?.post(.screen, PE.clear, t, 0) }
   func clearAll() { engine?.post(.screen, PE.clearAll, 0, 0) }
 
@@ -781,14 +783,14 @@ final class Afterglow: ObservableObject {
 
   // MARK: messages
 
-  func say(_ text: String) {
+  func say(_ text: String, for seconds: Double = 3.5) {
     guard !text.isEmpty else { return }
     toastCount += 1
     toast = Toast(id: toastCount, text: text)
     toastHide?.cancel()
     let hide = DispatchWorkItem { [weak self] in self?.toast = nil }
     toastHide = hide
-    DispatchQueue.main.asyncAfter(deadline: .now() + 3.5, execute: hide)
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: hide)
   }
 
   func dismissToast() {

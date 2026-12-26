@@ -65,6 +65,21 @@ Twelve of the 28 pitched built-in sounds hardly answered to pressing. The law is
 - **"Keep that"** (`PE_KEEP`) makes a loop of what was just played. The phrase is everything since the last rest of a bar or more, from the bar
   line before its first touch; 1, 2, 4 or 8 bars, or as many as asked. It goes to the playing place if that is empty, otherwise the next empty
   one, never over a loop. Undo takes it back.
+  - It remembers 16,384 events a track (every small bend, press and slide is one). When that is full it thins the older movements out, and keeps the notes.
+  - With no loop and the clock stopped nobody hears a click, so the phrase has a speed of its own: `kp_speed` finds it from when the touches
+    began (40 to 240 bpm, touches within 70 ms are one), the tempo becomes that, and `PE_STAY` goes back to the one before with the loop fitted
+    to its bars. The player then sets the tempo itself, which the screens' copy of the settings does not know: `lp_bpm_n` counts it, and
+    `GlowStage` and the iPhone's model take it over. Known to be weak: swung eighths while the app stands at 120 (33 of 54 right; at 100
+    all rhythms of `bench/jamtest.c` together 639 of 648).
+- **Undo and Redo** (`PE_STEP`) are one line of changes for all tracks and places: a loop or layer laid, kept, taken off or cleared, all of them
+  cleared too. What is out of the loops waits with its memory in the history (`hist` in `app/ag_loops.h`, 64 entries); when memory is short the
+  oldest go first. Loading a song empties it. `PE_UNDO` is still a track's own "last layer off", and can itself be undone. Whoever adds a
+  way to change a loop also writes it into the history (`hi_open`, then `hi_came` or `hi_went`): `bench/jamtest.c` goes back and forth
+  over random changes and compares the songs byte for byte.
+- **A touch a little early** counts: up to a sixteenth before the count-in ends (or REC is handed over) it is beat one, as for "Keep that".
+- **A muted track** goes on silently (`LN.on == 2`), so a long note is there at once when it is let back in. A kit's hits are not brought back.
+- **A layer left open** folds its rounds together when it runs out of them (`laps_fold`); it closes by itself only when the memory is full.
+- The loops' memory in the apps is 1,024 pieces, 512 KB, for all 48 places and the history.
 - A place queued on the track that is being laid waits until the take has closed, and no beats are counted for it.
 - The engine's picture for a screen is read by fixed places. New numbers go at its END; `StageTests` catches a move.
 - **Loops through a restart.** The FM-1 and the pages keep the one loop that plays on each track (`agp_keep_*`). The apps keep all 48 places and

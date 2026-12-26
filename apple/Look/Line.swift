@@ -14,7 +14,33 @@ struct Line: Equatable {
   var tone = Tone.plain
 }
 
+/// What can be asked for right beside a message of the player's, for as long as that shows: the way back.
+enum LineOffer: Equatable {
+  /// The speed there was before Keep that found another.
+  case stay(Int)
+  case undo, redo
+
+  var words: String {
+    switch self {
+    case .stay(let bpm): return "Stay at \(bpm)"
+    case .undo: return "Undo"
+    case .redo: return "Redo"
+    }
+  }
+  var hint: String {
+    switch self {
+    case .stay: return "Puts the speed back as it was, and the loop on its bars"
+    case .undo: return "Takes the last change to your loops back"
+    case .redo: return "Does it again after all"
+    }
+  }
+}
+
 enum LoopTalk {
+  /// Once a player has played for a while and there is no loop: the one button nobody knows from elsewhere.
+  static let keepIt = "Like that? Tap Keep that and it goes round."
+  /// So many notes are "for a while".
+  static let someNotes = 10
   static func bars(_ n: Int) -> String { n == 1 ? "1 bar" : "\(n) bars" }
   static func beats(_ n: Int) -> String { n == 1 ? "1 beat" : "\(n) beats" }
 
@@ -51,6 +77,26 @@ enum LoopTalk {
     }
   }
 
+  /// What goes with the player's message. `before`: the speed there was before Keep that set another, 0: it can not be had
+  /// back; `undo`, `redo`: they would do something; `near`: Undo has its place and its name on this screen already.
+  static func offer(_ code: Int, _ arg: Int, before: Int, undo: Bool, redo: Bool, near: Bool) -> LineOffer? {
+    switch code {
+    case 23 where before > 0: return .stay(before)
+    case 25 where arg >> 8 & 1 == 0: return redo ? .redo : nil
+    case 6, 8, 9, 12, 13, 23, 25: return undo && !near ? .undo : nil
+    default: return nil
+    }
+  }
+
+  /// Undo or Redo, in words: what came back, or went.
+  private static func stepped(_ arg: Int, _ name: String, waits: Bool) -> Line {
+    let slot = arg >> 4 & 15, again = arg >> 8 & 1 != 0, back = arg >> 9 & 1 != 0, loop = arg >> 10 & 1 != 0, all = arg >> 11 & 1 != 0
+    let then = again ? "Undo takes that back." : "Redo does it again."
+    if all { return Line(big: back ? "Your loops are back." : "The loops are gone again.", small: then) }
+    if !loop { return Line(big: back ? "\(name)’s layer is back." : "\(name)’s last layer is off.", small: then) }
+    return Line(big: back ? "\(name)’s loop is back." : "\(name)’s loop is off.", small: back && waits ? "It waits in Loops as loop \(slot + 1)." : then)
+  }
+
   /// The player's message (app/ag_play.h SAY_*) in words. `names`: the instruments; `selected`: the one Record is for;
   /// `slots`: which of its loops each one is at; `free`: some of them have no loop yet; `more`: how another one is picked, and where the loops are mixed.
   static func said(_ code: Int, _ arg: Int, names: [String], selected: Int, slots: [Int] = [], free: Bool, more: (next: String, mix: String)) -> Line? {
@@ -63,10 +109,10 @@ enum LoopTalk {
       return strong("That’s a loop", free ? more.next : more.mix)
     case 8: return strong("Layer added", "Undo takes it off again.")
     case 9: return n > 0 ? plain("Took the last layer off.", "\(name) keeps \(n == 1 ? "one layer" : "\(n) layers").") : plain("Took the loop off.", "Tap Record to lay a new one.")
-    case 10: return plain("Nothing to undo yet.", "It takes back the last layer of \(name).")
+    case 10: return plain("Nothing to undo yet.", "It takes back the last change to your loops.")
     case 11: return plain("Not recording.", "Tap Record when you are ready.")
-    case 12: return plain("\(name)’s loop is gone.", "Tap Record to lay a new one.")
-    case 13: return plain("All loops are gone.", "Tap Record to lay the first one.")
+    case 12: return plain("\(name)’s loop is gone.", "Undo brings it back.")
+    case 13: return plain("All loops are gone.", "Undo brings them back.")
     case 14: return plain("The loops are full.", "Clear one to make room.")
     case 15: return plain("Eight layers is the most.", "Undo takes the last one off.")
     case 16: return plain("Your loops are running.", "Play along, or tap Record to add one.")
@@ -76,10 +122,12 @@ enum LoopTalk {
     case 21: return arg != 0 ? plain("\(names[selected]) by itself", "Tap Stop, then it is your turn.") : nil
     case 22: return plain("No loops yet.", "Tap Record to lay one.")
     case 23:
-      let slot = arg >> 4 & 15
+      let slot = arg >> 4 & 15, long = bars(arg >> 8 & 255), speed = arg >> 16
+      if speed > 0 { return strong("Kept: \(long) at \(speed)", "That is the speed you played.") }
       // (where the instrument had no loop it plays on at once; else it waits beside the one that plays)
-      return strong("Kept: \(bars(arg >> 8))", t < slots.count && slots[t] != slot ? "It waits in Loops as \(name)’s loop \(slot + 1)." : "\(name) goes round. Undo lets it go again.")
+      return strong("Kept: \(long)", t < slots.count && slots[t] != slot ? "It waits in Loops as \(name)’s loop \(slot + 1)." : "\(name) goes round. Undo lets it go again.")
     case 24: return plain("\(name) has twelve loops, and that is all.", "Clear one to keep another.")
+    case 25: return stepped(arg, name, waits: t < slots.count && slots[t] != arg >> 4 & 15)
     default: return nil
     }
   }

@@ -48,7 +48,8 @@ file of that old repo, means the same path in that folder (`lib/cards` and `lib/
   a made-up preset in "Synth Ways" and a check. `apple/Core/tools/voices.c` plays every synth voice of a folder of
   packs into files, to be held against the original where a person's packs are (`sh apple/Core/tools/voices.sh OUT
   win` builds it for a Windows PC; `voices read PRESET` says how the reader came to one voice). Swift is built and
-  tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift.
+  tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift
+  (swift.org's Linux toolchain, 0.9 GB unpacked outside the repo, runs `linux.sh` there; SwiftUI is still only CI's).
   The exception is what imports nothing of Apple's (`GlowEngine`, `GlowSources`, `GlowStage`: who plays which track;
   `GlowTouch`): `sh apple/KitTests/linux.sh` runs `StageTests.swift` and `TouchTests.swift` wherever a `swiftc` is,
   as CI's Linux job does; a test file of that kind joins the script's `TESTS`.

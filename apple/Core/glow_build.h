@@ -21,9 +21,9 @@
 /* or an instrument of the host's own (ag_engine.h ag_pcm_slot_host): TROPIC, the Equator2 engine (glow_tropic.c) */
 #define AG_HOST_SLOTS
 /* each track keeps 12 loops and plays one at a time, switched on a bar line (app/ag_play.h PE_QUEUE); the loops'
-   memory twice the FM-1's: 256 pieces of 64 events, 128 KB */
+   memory eight times the FM-1's: 1024 pieces of 64 events, 512 KB (ten fingers with vibrato for a minute) */
 #define AG_LOOP_SLOTS
-#define LP_CHUNKS 256
+#define LP_CHUNKS 1024
 /* the room can be dense from its first moment (ag_engine.c, glue.h GS_ROOM_DENSE): a switch, off until it is set */
 #define AG_ROOM_DENSE
 /* the picture for the screens tells where every track's arp is, not only the first one's (ipad/core/glue.c g_snap) */

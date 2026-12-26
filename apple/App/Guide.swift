@@ -47,6 +47,8 @@ enum Guide {
     var single = false
     /// An instrument is connected: there is something to hold a chord on, whatever the glass shows.
     var connected = false
+    /// Some notes were played since there was a loop, or since the app was opened: enough for a player to like what they hear.
+    var played = false
     /// The effect in front: left on, and the one it takes turns with.
     var left = false
     var twin: String?
@@ -70,6 +72,13 @@ enum Guide {
     case .arp: return arp(m)
     case .effects: return effects(m)
     }
+  }
+
+  /// The way back that goes with the line, while that tells of a change to the loops. (Undo has no name on this screen: it
+  /// stands here too.)
+  static func offer(_ m: Moment) -> LineOffer? {
+    guard m.transport.recording < 0, m.comes == nil, m.note == nil, let s = m.said else { return nil }
+    return LoopTalk.offer(s.code, s.arg, before: m.transport.tempoBefore, undo: m.transport.canUndo, redo: m.transport.canRedo, near: false)
   }
 
   private static func loops(_ m: Moment) -> Line {
@@ -134,6 +143,7 @@ enum Guide {
   /// Nothing is happening: how this is played.
   private static func rest(_ m: Moment) -> Line {
     if m.transport.phrase { return Line(big: "\(m.names[m.selected]) by itself", small: "Tap Stop, then it is your turn.") }
+    if m.played && !m.transport.sustain && m.transport.loops.allSatisfy({ $0.state == .empty }) { return Line(small: LoopTalk.keepIt + "\nOr tap Record and play it again.") }
     if m.isKit { return Line(small: "Tap the pads. Harder is louder.\nLay a beat first, then play over it.") }
     let home = "The big dots are \(m.home), your home note."
     if m.transport.sustain { return Line(small: "Notes stay when you let go.\nTap Hold again to release them.") }
