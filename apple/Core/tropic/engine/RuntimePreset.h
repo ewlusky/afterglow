@@ -408,6 +408,11 @@ private:
         std::array<float, 4> heldSustains {};   // tropic: fixes.py, "Equator 1's lift"
         std::array<LfoPlayhead, 5> lfos;
         std::array<MathState, 4> maths;
+        // tropic: what each modulator gave last, for the wires from one to itself (fixes.py, "a modulator that drives itself")
+        std::array<float, 4> lastEnvelopes {};
+        std::array<float, 5> lastLfos {};
+        std::array<float, 4> lastMaths {};
+        std::array<float, 2> lastMultiMods {};
     };
 
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;

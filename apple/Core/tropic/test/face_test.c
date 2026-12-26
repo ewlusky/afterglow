@@ -1067,6 +1067,50 @@ int main(int argc, char **argv)
         CHECK(twice < 0.01, "two voices struck together move as one (%.5f apart)", twice);
     }
 
+    /* a modulator wired to itself reads what it gave last (fixes.py, "a modulator that drives itself"): an envelope that
+       stands at 0.95 and takes half of itself off its own level comes to 0.95 / 1.475, as loud as with its Level there */
+    {
+        static const char *const wires[2] = {"source=\"Envelope 2:0\" dest=\"Envelope 2:4\" weight=\"-0.5\"", "source=\"Envelope 2:0\" dest=\"Envelope 2:4\" weight=\"0.0\""};
+        double level[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            float *l = NULL, *r = NULL;
+            third_from = "\"Envelope 2 Level\" value=\"1.0\"";
+            third_to = k ? "\"Envelope 2 Level\" value=\"0.677966\"" : third_from;
+            t = open_changed_twice(laws, "wave/sine.equatorpreset", "source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                   "source=\"Envelope 2:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                   "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"", wires[k], 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "an envelope wired to itself opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 60, 100);
+            play(t, 48000, 8.0, 256, &l, &r);
+            tropic_close(t);
+            level[k] = rms(l + 360000, 24000);
+            free(l); free(r);
+        }
+        CHECK(level[1] > 0.001 && fabs(20 * log10(level[0] / level[1])) < 0.02, "it settles where it holds itself (%+.3f dB)", 20 * log10(level[0] / level[1]));
+    }
+
+    /* a key curve is read a hair above the key (fixes.py, "key tracking reads a hair above the key"): one that jumps up between
+       key 60 and that hair is up on key 60 already, and still down on key 59 */
+    {
+        double level[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            float *l = NULL, *r = NULL;
+            t = open_changed(laws, "keytrack/kind 0 on the level.equatorpreset", "dest=\"Source 1:0\" weight=\"0.6\">\n      <CURVE_STATE>\n        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n",
+                             "dest=\"Source 1:0\" weight=\"0.6\">\n      <CURVE_STATE>\n        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n"
+                             "        <NODE x=\"0.47250\" y=\"0.0\" coef=\"0.0\"/>\n        <NODE x=\"0.47255\" y=\"1.0\" coef=\"0.0\"/>\n", 48000, NULL, why);
+            CHECK(t != NULL, "a key curve with a jump opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 59 + k, 127);
+            play(t, 48000, 0.5, 256, &l, &r);
+            tropic_close(t);
+            level[k] = rms(l + 12000, 12000);
+            free(l); free(r);
+        }
+        CHECK(level[1] > 1.2 * level[0], "a key curve is read a hair above the key (%.4f on 60, %.4f on 59)", level[1], level[0]);
+    }
+
     /* the square and the pulse begin each turn with their low half (fixes.py, "the pulse starts low"), so held against the
        sine, which begins going up, they run against it */
     for (int way = 0; way < 2; ++way) {

@@ -310,3 +310,5 @@ pluck, which now comes down again as the original's does, and the longest delays
 - very small numbers in curves (RuntimePreset.cpp, Preset.cpp): A curve's numbers may be written with an exponent (5.96e-8), as the settings' may.
 - a multi-mod starts at its last point on the edge (Modulation.cpp): Of points drawn on top of each other at the left edge of
   the shape the last one is where it starts, which counts for what is read once, as a note begins.
+- a modulator that drives itself (RuntimePreset.cpp, RuntimePreset.h): A wire from an envelope, an LFO, a Multi-mod or a Math module to one of its own settings was refused, or left out of an older preset. Studio plays it: the setting reads what the modulator gave last, so an envelope wired to its own level by -0.5 stands at e / (1 + e / 2), and a Multi-mod wired to its own speed rushes through its high parts. The modulators keep their last value for that.
+- key tracking reads a hair above the key (RuntimePreset.cpp, SourceProcessor.cpp): On every key Studio reads its key curve 0.0225 of a key to the right of key / 127. It is heard where a curve is steep or a wire long: a tuning through a sharp comb filter.

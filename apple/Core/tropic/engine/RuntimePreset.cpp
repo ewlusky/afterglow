@@ -3713,16 +3713,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         if (! routes.emplace (connection.source, connection.destination).second)
             result.diagnostics.push_back ({
                 RuntimePresetError::DuplicateRoute, 0, {}, 0, route + 1});
-        const auto fromModule = sourceModule (source, sourceTarget);
-        const auto toModule = destinationModule (destination, target);
-        if (fromModule && toModule && *fromModule == *toModule
-            && static_cast<float> (*weight) != 0.0F)
-        {
-            if (! connection.inherited)
-                result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-            continue;
-        }
+        // tropic: a wire from a modulator to itself plays, see modulationFrames (fixes.py, "a modulator that drives itself")
         // Keep the stored setting when an older file routes a control outside the live graph.
         if (baseSetting)
             continue;
@@ -3927,23 +3918,14 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 && ! runtime.noteSources->multiMods[*multiTarget].trigger
                 && static_cast<float> (*weight) != 0.0F
                 && ! (source >= RuntimeModulationSource::Macro1
-                      && source <= RuntimeModulationSource::Macro5))
+                      && source <= RuntimeModulationSource::Macro5)
+                && ! (source == RuntimeModulationSource::MultiMod && sourceTarget == *multiTarget))   // tropic: (fixes.py, "a modulator that drives itself")
             {
                 if (! connection.inherited)
                     result.diagnostics.push_back ({
                         RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
                 continue;
             }
-        }
-        if (source == RuntimeModulationSource::MultiMod
-            && (destination == RuntimeModulationDestination::MultiModFrequency
-                || destination == RuntimeModulationDestination::MultiModLevel)
-            && static_cast<float> (*weight) != 0.0F)
-        {
-            if (! connection.inherited)
-                result.diagnostics.push_back ({
-                    RuntimePresetError::UnsupportedRoute, 0, {}, 0, route + 1});
-            continue;
         }
         const bool sharedClock =
             destination == RuntimeModulationDestination::LfoFrequency
@@ -4597,7 +4579,7 @@ float PresetProcessor::modulationSourceValue (
         return voice == nullptr ? 0.0F
             : evaluateModulationCurve (
                 keytracking[route.sourceTarget].curve,
-                std::min (static_cast<float> (voice->note) / 127.0F, 1.0F));   // tropic: as in SourceProcessor (fixes.py, "key tracking reads the key out of 127")
+                std::min ((static_cast<float> (voice->note) + 0.0225F) / 127.0F, 1.0F));   // tropic: as in SourceProcessor (fixes.py, "key tracking reads the key out of 127"), and a hair above it ("key tracking reads a hair above the key")
     case RuntimeModulationSource::Randomise:
         if (voice == nullptr)
             return 0.0F;
@@ -4725,6 +4707,12 @@ PresetProcessor::modulationFrames (
         frame.press = mpe.values[3];
         frame.lift = mpe.values[4];
         frame.glideTracking = voice.glide;
+        // tropic: a wire from a modulator to itself reads what it gave last; the others are worked out before they are
+        // read (fixes.py, "a modulator that drives itself")
+        frame.envelopes = voice.lastEnvelopes;
+        frame.lfos = voice.lastLfos;
+        frame.maths = voice.lastMaths;
+        frame.multiMod = voice.lastMultiMods;
 
         const auto routeSum = [&] (
             const RuntimeModulationDestination destination,
@@ -4994,6 +4982,10 @@ PresetProcessor::modulationFrames (
                 0.0F, 1.0F);
             frame.multiMod[lane] = level * value;
         }
+        voice.lastEnvelopes = frame.envelopes;
+        voice.lastLfos = frame.lfos;
+        voice.lastMaths = frame.maths;
+        voice.lastMultiMods = frame.multiMod;
         if (voice.firstNote >= 0 && ++voice.firstNote > rate)   // tropic: well past its four steps
             voice.firstNote = -1;
     }
@@ -5044,7 +5036,12 @@ void PresetProcessor::advanceModulation (
         if (! lfos[lane].trigger)
         {
             auto frequency = lfos[lane].frequency;
-            const VoiceModulationFrame values;
+            VoiceModulationFrame values;
+            // tropic: its own value, for a wire to itself (fixes.py, "a modulator that drives itself")
+            const auto& own = freeLfos[lane];
+            const auto raw = lfos[lane].shape == RuntimeLfo::Shape::Random ? lfoRandomLine (own.sample, own.target, own.phase)
+                : lfos[lane].shape == RuntimeLfo::Shape::SampleHold ? own.sample : lfoWave (lfos[lane].shape, own.phase);
+            values.lfos[lane] = lfos[lane].level * (lfos[lane].bipolar ? 2.0F * raw - 1.0F : raw);
             constexpr auto destination = RuntimeModulationDestination::LfoFrequency;
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
@@ -5128,7 +5125,10 @@ void PresetProcessor::advanceModulation (
         if (! multiMods[lane].trigger)
         {
             auto frequency = multiMods[lane].frequency;
-            const VoiceModulationFrame values;
+            VoiceModulationFrame values;
+            const auto own = evaluateMultiModCurve (   // tropic: as for the LFOs above
+                multiMods[lane].curve, static_cast<float> (freeMultiMod[lane].position));
+            values.multiMod[lane] = multiMods[lane].level * (multiMods[lane].bipolar ? 2.0F * own - 1.0F : own);
             constexpr auto destination = RuntimeModulationDestination::MultiModFrequency;
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
