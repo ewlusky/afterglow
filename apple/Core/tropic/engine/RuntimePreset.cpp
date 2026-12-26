@@ -4328,7 +4328,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         channelPress = {};
         freeMultiMod = {};
         freeLfos = {};   // tropic: (fixes.py, "random LFOs move together")
-        freeLfoTicks = 0;
+        freeLfoDraws = 0;
+        freeLfoTicks = 0.0;
         voiceRandom = freshVoiceRandom();   // tropic: (fixes.py, "random per note")
         for (auto& stream : streams)
             stream.nextFlipFlop = true;   // tropic: as in RuntimePreset.h
@@ -4499,18 +4500,18 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         mpeSlideRelative, selected->slideOrigin, selected->slideOrigin);
     selected->press =
         channelPress[static_cast<std::size_t> (event.channel - 1)];
-    // tropic: a later note goes on from a place of its own, which voices with the same past share when they are struck
-    // together (fixes.py, "random LFOs move together")
-    auto& ticks = lfoTicks[static_cast<std::size_t> (selected - noteModulation.begin())];
-    if (! firstOfVoice)
-        ticks = ticks * 0x9E3779B1U + freeLfoTicks;
+    // tropic: a voice's first note starts its list, and a later one goes on with it (fixes.py, "random LFOs draw from
+    // Studio's list")
+    auto& draws = lfoDraws[static_cast<std::size_t> (selected - noteModulation.begin())];
+    if (firstOfVoice)
+        draws = detail::nextLfoRandom (0);
     for (std::size_t lane = 0; lane < selected->lfos.size(); ++lane)
     {
         selected->lfos[lane].sample = 0.0F;   // tropic: Studio's random shapes start a voice's first note at 0 (fixes.py, "random LFO shapes")
         if (! firstOfVoice)   // tropic: and every later one anywhere (fixes.py, "random LFOs, note after note")
         {
-            selected->lfos[lane].sample = detail::lfoRandomValue (ticks);
-            selected->lfos[lane].target = detail::lfoRandomValue (ticks + 0x80000000U);
+            selected->lfos[lane].sample = detail::lfoRandomValue (draws);
+            selected->lfos[lane].target = detail::lfoRandomValue (detail::nextLfoRandom (draws));
         }
     }
     // tropic: a voice draws the next four numbers of its own list, one for each lane; the list is the same for every voice
@@ -5053,10 +5054,11 @@ void PresetProcessor::modulationFrames (
                 const auto& config = lfos[lane];
                 const auto& playhead = config.trigger
                     ? voice.lfos[lane] : freeLfos[lane];
+                const auto& drawn = voice.lfos[lane];   // tropic: a free one's values are each voice's own (fixes.py, "random LFOs draw from Studio's list")
                 const auto raw = config.shape == RuntimeLfo::Shape::Random
-                        ? lfoRandomLine (playhead.sample, playhead.target, playhead.phase)   // tropic: as below
+                        ? lfoRandomLine (drawn.sample, drawn.target, playhead.phase)   // tropic: as below
                         : config.shape == RuntimeLfo::Shape::SampleHold
-                        ? playhead.sample : lfoWave (config.shape, playhead.phase, oneOutput);
+                        ? drawn.sample : lfoWave (config.shape, playhead.phase, oneOutput);
                 const auto fadeBase = (config.fadeSeconds - 0.0001F) / 4.9999F;
                 const auto fadeControl = std::clamp (
                     fadeBase + routeSum (RuntimeModulationDestination::LfoFade, lane),
@@ -5302,43 +5304,75 @@ void PresetProcessor::advanceModulation (
 {
     if (detail::isFinite (performance.tempoBpm) && performance.tempoBpm > 0.0)
         lastTempoBpm = performance.tempoBpm;
-    const auto advanceLfo = [this] (
+    // tropic: a list moves on once a step of 100 samples of 44.1 kHz (fixes.py, "random LFOs draw from Studio's list")
+    const auto newStep = [length = grainStepSeconds * rate] (const double ticks)
+    {
+        return std::floor (ticks / length) != std::floor ((ticks - 1.0) / length);
+    };
+    const auto advanceLfo = [this, newStep] (
         const std::size_t lane, LfoPlayhead& playhead,
-        const float requestedFrequency, const std::uint32_t ticks)
+        const float requestedFrequency, const std::uint32_t draws, const double ticks)
     {
         const auto& config = lfos[lane];
         const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
         const auto half = std::floor (2.0 * playhead.phase);   // tropic: which half of its cycle the LFO was in
         playhead.age += 1.0 / rate;
         const auto syncBeats = config.sync ? studioSyncBeats (frequency, config.syncSteps, config.syncSteps == 28) : 0.0;   // tropic: as above
-        playhead.phase += config.sync
+        const auto turn = config.sync
             ? (syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0)
             : 40.0 * static_cast<double> (frequency) / rate;
-        const bool wrapped = playhead.phase >= 1.0;
-        const bool halfway = std::floor (2.0 * playhead.phase) != half;
+        playhead.phase += turn;
+        bool wrapped = playhead.phase >= 1.0;
+        bool halfway = std::floor (2.0 * playhead.phase) != half;
         playhead.phase -= std::floor (playhead.phase);
+        // tropic: a random shape turns at a step, as Studio's does, whose single-precision sum of the steps says which when a
+        // turn falls on the edge of one (fixes.py, "random LFOs draw from Studio's list")
+        if (config.shape == RuntimeLfo::Shape::Random || config.shape == RuntimeLfo::Shape::SampleHold)
+        {
+            const auto length = grainStepSeconds * rate;
+            wrapped = halfway = false;
+            if (newStep (ticks))
+            {
+                const auto before = std::floor (2.0F * playhead.stepped);
+                playhead.stepped += static_cast<float> (turn * length);
+                wrapped = playhead.stepped >= 1.0F;
+                halfway = std::floor (2.0F * playhead.stepped) != before;
+                playhead.stepped -= std::floor (playhead.stepped);
+            }
+            const auto from = static_cast<double> (playhead.stepped);
+            playhead.phase = std::min (from + (ticks / length - std::floor (ticks / length)) * turn * length,
+                                       0.5 * std::floor (2.0 * from) + 0.4999999);
+        }
         // tropic: Studio's Random shape goes in a straight line to a new value every half cycle; its Sample and Hold
         // takes a new value every cycle (fixes.py, "random LFO shapes")
         if (config.shape == RuntimeLfo::Shape::Random || oneOutput ? halfway : wrapped)   // tropic: Equator 1's Sample and Hold every half cycle too (fixes.py, "Equator 1's random LFOs")
         {
             // tropic: the value belongs to the moment, not to the LFO: all of a voice's draw the same one, and so do voices
             // with the same past (fixes.py, "random LFOs move together")
-            const auto drawn = detail::lfoRandomValue (ticks);
-            playhead.sample = config.shape == RuntimeLfo::Shape::Random ? playhead.target : drawn;
-            playhead.target = drawn;
+            const auto draw = [&config] (LfoPlayhead& own, const float drawn)
+            {
+                own.sample = config.shape == RuntimeLfo::Shape::Random ? own.target : drawn;
+                own.target = drawn;
+            };
+            draw (playhead, detail::lfoRandomValue (draws));
+            if (&playhead == &freeLfos[lane])   // tropic: a free one turns for all voices at once, and each draws from its own list
+                for (std::size_t voice = 0; voice < noteModulation.size(); ++voice)
+                    if (noteModulation[voice].active)
+                        draw (noteModulation[voice].lfos[lane], detail::lfoRandomValue (lfoDraws[voice]));
         }
     };
-    ++freeLfoTicks;   // tropic: (fixes.py, "random LFOs move together")
-    for (std::size_t voice = 0; voice < lfoTicks.size(); ++voice)
-        if (modulationPlayed[voice])
-            ++lfoTicks[voice];
+    if (newStep (++freeLfoTicks))
+        freeLfoDraws = detail::nextLfoRandom (freeLfoDraws);
+    for (std::size_t voice = 0; voice < lfoDraws.size(); ++voice)
+        if (noteModulation[voice].active && newStep (noteModulation[voice].noteTicks))
+            lfoDraws[voice] = detail::nextLfoRandom (lfoDraws[voice]);
     for (std::size_t lane = 0; lane < lfos.size(); ++lane)
     {
         if (! lfoCompiled[lane])
             continue;
         if (! lfos[lane].trigger && ! routeGroups.reaches (RuntimeModulationDestination::LfoFrequency, lane))
         {
-            advanceLfo (lane, freeLfos[lane], lfos[lane].frequency, freeLfoTicks);   // tropic (speed): no wire to look for
+            advanceLfo (lane, freeLfos[lane], lfos[lane].frequency, freeLfoDraws, freeLfoTicks);   // tropic (speed): no wire to look for
             continue;
         }
         if (! lfos[lane].trigger)
@@ -5374,13 +5408,13 @@ void PresetProcessor::advanceModulation (
                     : evaluateModulationRoute (
                         route.curve, route.weight, source);
             }
-            advanceLfo (lane, freeLfos[lane], frequency, freeLfoTicks);
+            advanceLfo (lane, freeLfos[lane], frequency, freeLfoDraws, freeLfoTicks);
             continue;
         }
         for (std::size_t voice = 0; voice < noteModulation.size(); ++voice)
             if (noteModulation[voice].active)
                 advanceLfo (lane, noteModulation[voice].lfos[lane],
-                            frames[voice].lfoFrequencies[lane], lfoTicks[voice]);
+                            frames[voice].lfoFrequencies[lane], lfoDraws[voice], noteModulation[voice].noteTicks);
     }
     const auto advanceLane = [this] (const std::size_t lane, MultiModPlayhead& playhead, const float requestedFrequency)
     {
@@ -5498,7 +5532,8 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     noteModulation = previous.noteModulation;
     modulationPlayed = previous.modulationPlayed;   // tropic: as above
     voiceRandom = previous.voiceRandom;   // tropic: (fixes.py, "random per note")
-    lfoTicks = previous.lfoTicks;   // tropic: (fixes.py, "random LFOs move together")
+    lfoDraws = previous.lfoDraws;   // tropic: (fixes.py, "random LFOs draw from Studio's list")
+    freeLfoDraws = previous.freeLfoDraws;
     freeLfoTicks = previous.freeLfoTicks;
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
@@ -6128,8 +6163,9 @@ void PresetProcessor::reset() noexcept
     channelQuarterTone = {};
     freeMultiMod = {};
     freeLfos = {};   // tropic: (fixes.py, "random LFOs move together")
-    freeLfoTicks = 0;
-    lfoTicks = {};
+    freeLfoDraws = 0;
+    freeLfoTicks = 0.0;
+    lfoDraws = {};
     voiceRandom = freshVoiceRandom();   // tropic: (fixes.py, "random per note")
     for (auto& stream : streams)
         stream.nextFlipFlop = true;   // tropic: as in RuntimePreset.h

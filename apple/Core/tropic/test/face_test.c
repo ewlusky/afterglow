@@ -3,6 +3,7 @@
    allocation, so the checks can say that rendering allocates nothing. */
 #include "../tropic.h"
 
+#include <stdint.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1380,6 +1381,16 @@ int main(int argc, char **argv)
             still = fmax(still, fabs(step[1][i] / step[1][0] - 1)); twice = fmax(twice, fabs(step[2][i] / step[0][i] - 2));
         }
         CHECK(high > 1.2 * low, "a random LFO moves the level (%.4f to %.4f)", low, high);
+        /* the values are Studio's: a 32-bit generator that starts at 0 and moves on once a step of 100 samples of 44.1 kHz, read
+           at the step a turn is seen at, here 4 Hz (fixes.py, "random LFOs draw from Studio's list") */
+        static const int seen[7] = {111, 221, 331, 442, 552, 662, 772};   /* (441 is an edge, where single precision falls short) */
+        double apart = 0;
+        for (int i = 0; i < 7; ++i) {
+            uint32_t state = 0;
+            for (int s = 0; s <= seen[i]; ++s) state = state * 1664525u + 1013904223u;
+            apart = fmax(apart, fabs(step[0][i + 1] / step[0][0] - (0.5 + 0.4 * state / 4294967296.0) / 0.5));
+        }
+        CHECK(apart < 0.01, "a random LFO draws Studio's own numbers (%.4f apart)", apart);
         CHECK(still < 0.01, "a second one against it cancels it (%.5f left)", still);
         CHECK(twice < 0.01, "two voices struck together move as one (%.5f apart)", twice);
     }

@@ -377,6 +377,7 @@ private:
         double age = 0.0;
         float sample = 0.0F;
         float target = 0.0F;   // tropic: where the Random shape is going (fixes.py, "random LFO shapes")
+        float stepped = 0.0F;   // where a random shape stood at the last step (fixes.py, "random LFOs draw from Studio's list")
     };
     struct MathState
     {
@@ -580,8 +581,9 @@ private:
     std::array<bool, mpeVoiceCount> modulationPlayed {};   // tropic: which voices have had a note (as above)
     std::unique_ptr<std::array<MpeCache, mpeVoiceCount>> mpeCache;
     std::array<MultiModPlayhead, 2> freeMultiMod;
-    std::array<std::uint32_t, mpeVoiceCount> lfoTicks {};   // tropic: steps since each voice's first note, and
-    std::uint32_t freeLfoTicks = 0;   // since the preset began: what a random LFO draws by (fixes.py, "random LFOs move together")
+    std::array<std::uint32_t, mpeVoiceCount> lfoDraws {};   // tropic: where each voice's list for its random LFOs has come to, and
+    double freeLfoTicks = 0.0;   // samples since the preset began
+    std::uint32_t freeLfoDraws = 0;   // one that no voice owns (fixes.py, "random LFOs draw from Studio's list")
     std::array<LfoPlayhead, 5> freeLfos;
     std::uint64_t nextModulationSerial = 0;
     double lastTempoBpm = 120.0;
