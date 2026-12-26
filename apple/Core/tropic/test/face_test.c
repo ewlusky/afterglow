@@ -1111,6 +1111,64 @@ int main(int argc, char **argv)
         CHECK(level[1] > 1.2 * level[0], "a key curve is read a hair above the key (%.4f on 60, %.4f on 59)", level[1], level[0]);
     }
 
+    /* the state-variable filters (fixes.py, "the state-variable filters are Studio's own"): what comes out of types 7 to 12 is
+       the open sound put through the two written out here, a plain loop and two trapezoidal stages, at Cutoff 0.8 and Resonance 0.95 */
+    {
+        float *open = NULL;
+        for (int type = 6; type < 13; ++type) {
+            size_t size = 0;
+            char *text = slurp(laws, "filter/type 7 res 0.7.equatorpreset", &size);
+            char *whole = text ? calloc(size + 128, 1) : NULL;
+            if (whole) memcpy(whole, text, size);
+            free(text);
+            static const char *const names[4] = {"Type", "Cutoff", "Resonance", "Enabled"};
+            char values[4][8] = {"", "0.8", "0.95", "1.0"};
+            snprintf(values[0], sizeof values[0], "%d.0", type == 6 ? 7 : type);
+            if (type == 6) strcpy(values[3], "0.0");
+            for (int k = 0; whole && k < 4; ++k) {
+                char name[48];
+                snprintf(name, sizeof name, "id=\"Filter 1 %s\" value=\"", names[k]);
+                char *at = strstr(whole, name);
+                CHECK(at != NULL, "the made-up filter preset has its filter's %s", names[k]);
+                if (!at) continue;
+                at += strlen(name);
+                char *end = strchr(at, '"');
+                memmove(at + strlen(values[k]), end, strlen(end) + 1);
+                memcpy(at, values[k], strlen(values[k]));
+            }
+            t = whole ? tropic_open(whole, strlen(whole), 48000, NULL, why, sizeof why) : NULL;
+            free(whole);
+            CHECK(t != NULL, "a filter of type %d opens (%s)", type, t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 36, 100);
+            n = play(t, 48000, 2.0, 256, &l, &r);
+            tropic_close(t);
+            free(r);
+            if (type == 6) { open = l; continue; }
+            const double w = 2 * 3.141592653589793 * 20 * pow(750, 0.8) / 48000;
+            const double f = w * (0.94390865 + w * (0.05672443 + w * (0.02333388 - 0.00159265 * w))), g = tan(w / 2);
+            double band[2] = {0, 0}, low[2] = {0, 0}, left = 0, all = 0;
+            for (int i = 0; i < n; ++i) {
+                double x = open[i];
+                if (type < 10) {
+                    low[0] += f * band[0];
+                    const double rest = x - low[0] - (2 - 1.9 * 0.95) * band[0];
+                    band[0] += f * rest;
+                    x = type == 7 ? low[0] : type == 8 ? 2 * band[0] : rest;
+                } else for (int k = 0; k < 2; ++k) {
+                    const double d = k ? 1 / 0.95 : 2 - 1.98 * 0.95, b = (band[k] + g * (x - low[k])) / (1 + g * (g + d)), lo = low[k] + g * b;
+                    band[k] = 2 * b - band[k]; low[k] = 2 * lo - low[k];
+                    x = type == 10 ? lo : type == 11 ? 1.2 * b : x - d * b - lo;
+                }
+                if (i >= 48000) { left += (l[i] - x) * (l[i] - x); all += x * x; }
+            }
+            CHECK(all > 0 && sqrt(left / all) < 0.01, "a filter of type %d is Studio's (%.5f of it left over)", type, sqrt(left / all));
+            free(l);
+        }
+        free(open);
+    }
+
     /* the square and the pulse begin each turn with their low half (fixes.py, "the pulse starts low"), so held against the
        sine, which begins going up, they run against it */
     for (int way = 0; way < 2; ++way) {

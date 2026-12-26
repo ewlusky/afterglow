@@ -91,10 +91,6 @@ replaces (made from recordings of made-up presets in Studio Player; the lab that
 - touches read 64 as the middle (MpeSlide.h, SourceProcessor.cpp, RuntimePreset.cpp): Strike, press and slide are read in 14 bits, 64 exactly half way, in both Equators; they were divided by 127, half a step too high in the middle, and a sample whose start is wired to the strike began milliseconds too late.
 - the amp envelope is only what is wired (SourceProcessor.cpp): With no wire to an output it only says how long the voice lives, in Equator 2 as in Equator 1; ours turned the output down by it all the same.
 - the strike is only what is wired (SourceProcessor.cpp): The same in Equator 2 as in Equator 1: samples, grains and noise were turned down by the strike where nothing was wired to it.
-- state-variable: Studio's curves (FilterProcessor.cpp)
-- state-variable: Studio's curves, used (FilterProcessor.cpp)
-- state-variable: the cascades' resonance (FilterProcessor.cpp)
-- state-variable: the cascades' resonance, the band-pass level (FilterProcessor.cpp)
 - grains: no ringing after them (SourceProcessor.cpp)
 - grains: no ringing after them, the switch (SourceProcessor.cpp)
 - a one-shot multi-mod starts with the key (RuntimePreset.cpp)
@@ -312,3 +308,4 @@ pluck, which now comes down again as the original's does, and the longest delays
   the shape the last one is where it starts, which counts for what is read once, as a note begins.
 - a modulator that drives itself (RuntimePreset.cpp, RuntimePreset.h): A wire from an envelope, an LFO, a Multi-mod or a Math module to one of its own settings was refused, or left out of an older preset. Studio plays it: the setting reads what the modulator gave last, so an envelope wired to its own level by -0.5 stands at e / (1 + e / 2), and a Multi-mod wired to its own speed rushes through its high parts. The modulators keep their last value for that.
 - key tracking reads a hair above the key (RuntimePreset.cpp, SourceProcessor.cpp): On every key Studio reads its key curve 0.0225 of a key to the right of key / 127. It is heard where a curve is steep or a wire long: a tuning through a sharp comb filter.
+- the state-variable filters are Studio's own (FilterProcessor.cpp): Types 7 to 9 are one plain digital loop, damped by 2 - 1.9 resonance or by 2 - f where that is less, its f a curve of the cutoff that stops at 1.261367; the low-pass is the low, the band-pass twice the band, the high-pass what is left. Types 10 to 12 are two trapezoidal stages at the cutoff itself, damped by 2 - 1.98 resonance and by 1 / 0.95, the band-pass 1.44 times their bands. Read from takes of one noise through each, which these come back to within 1e-4 of the sound.
