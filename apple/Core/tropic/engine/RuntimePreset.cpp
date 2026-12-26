@@ -2702,7 +2702,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             source.config.normalizedAttack = runtime.ampEnvelope.normalizedAttack;
             source.config.longestEnvelopeSeconds = runtime.ampEnvelope.longestSeconds;
             source.config.legacyLevel = legacy;
-            source.config.legacySquare = legacy && source.wavetableId == "2";
+            source.config.squareWave = source.wavetableId == (legacy ? "2" : "square");
             if (legacy && runtime.ampEnvelope.repeat == EnvelopeRepeat::AdAdr)
                 source.config.sustainLevel = 0.0F;   // tropic: fixes.py, "Equator 1's envelope loop"
             if (legacy)   // tropic: whole semitones with a route on it too (fixes.py, "Equator 1's coarse tuning")

@@ -3632,7 +3632,7 @@ private:
                         warped += 1.0;
                 }
                 const auto width = studioPulseDuty (voice.wavetablePulseWidth);   // tropic: as Studio's
-                if (config.legacyLevel && (config.wavetablePulse || config.legacySquare))   // tropic: the turn starts low (fixes.py, "Equator 1's pulse starts low")
+                if (config.wavetablePulse || config.squareWave)   // tropic: the turn starts low, in both Equators (fixes.py, "the pulse starts low")
                 {
                     warped += config.wavetablePulse ? static_cast<double> (width) : 0.5;
                     if (warped >= 1.0)

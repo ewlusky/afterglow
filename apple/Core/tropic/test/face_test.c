@@ -227,19 +227,20 @@ static tropic *open_changed(const char *laws, const char *name, const char *from
     return t;
 }
 
-/* the same with a second change, made before the first */
+/* the same with a second change, made before the first (and a third, where these two are set) */
+static const char *third_from = NULL, *third_to = NULL;
 static tropic *open_changed_twice(const char *laws, const char *name, const char *from, const char *to, const char *from2,
                                   const char *to2, double rate, const tropic_assets *assets, char *why)
 {
     size_t n = 0;
     char *text = slurp(laws, name, &n);
     if (!text) { snprintf(why, 256, "no file %s", name); return NULL; }
-    char *whole = malloc(n + strlen(to) + strlen(to2) + 1);
+    char *whole = malloc(n + strlen(to) + strlen(to2) + (third_to ? strlen(third_to) : 0) + 1);
     memcpy(whole, text, n);
     whole[n] = 0;
     free(text);
-    const char *froms[2] = {from2, from}, *tos[2] = {to2, to};
-    for (int i = 0; i < 2; ++i) {
+    const char *froms[3] = {from2, from, third_from}, *tos[3] = {to2, to, third_to};
+    for (int i = 0; i < (third_to ? 3 : 2); ++i) {
         char *at = strstr(whole, froms[i]);
         if (!at) { snprintf(why, 256, "no '%s' in %s", froms[i], name); free(whole); return NULL; }
         memmove(at + strlen(tos[i]), at + strlen(froms[i]), strlen(at + strlen(froms[i])) + 1);
@@ -635,6 +636,28 @@ int main(int argc, char **argv)
             const double hz = way == 0 ? 440 : way == 1 ? 880 : 660, there = pitch_level(l, n, hz), all = rms(l, n);
             CHECK(all > 0.001 && there > 0.5 * all, "a collection's sample sounds at %.0f Hz (%.4f of %.4f)", hz, there, all);
             free(l); free(r);
+        }
+        /* a multi-mod's shape with two points on its left edge starts at the second (fixes.py, "a multi-mod starts at its last
+           point on the edge"): a grain that picks its sample as the note begins takes the one the second point asks for */
+        {
+            const tropic_assets collection = {find_collection, NULL, NULL};
+            third_from = "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n      <NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"0.0\"/>";
+            third_to = "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n      <NODE x=\"0.0\" y=\"1.0\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>";
+            t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                                   "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"1.0\"/>"
+                                   "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>",
+                                   "source=\"Glidetracking:0\" dest=\"Source 5:1\"", "source=\"Multi-mod 1:0\" dest=\"Source 4:23\"", 48000, &collection, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a shape with two points on its edge opens (%s)", t ? "" : why);
+            if (t) {
+                float *l = NULL, *r = NULL;
+                tropic_note_on(t, 0, 2, 60, 127);
+                play(t, 48000, 0.5, 256, &l, &r);
+                tropic_close(t);
+                const double second = pitch_level(l, 9600, 440), first = pitch_level(l, 9600, 660);
+                CHECK(second > 0.0001 && second > 10 * first, "a multi-mod starts at the last point on its edge (%.4f, and %.4f of the first one's)", second, first);
+                free(l); free(r);
+            }
         }
         /* what is wired to a source's fine tuning adds 99 cents by its weight, past the knob's own end too, and to its pan as
            far as the pan's own knob: a macro at the top through a quarter, through two, and through 0.4 on the pan */
@@ -1042,6 +1065,45 @@ int main(int argc, char **argv)
         CHECK(high > 1.2 * low, "a random LFO moves the level (%.4f to %.4f)", low, high);
         CHECK(still < 0.01, "a second one against it cancels it (%.5f left)", still);
         CHECK(twice < 0.01, "two voices struck together move as one (%.5f apart)", twice);
+    }
+
+    /* the square and the pulse begin each turn with their low half (fixes.py, "the pulse starts low"), so held against the
+       sine, which begins going up, they run against it */
+    for (int way = 0; way < 2; ++way) {
+        static const char *const wave[2] = {"<SLOT%d id=\"square\" name=\"\"/>", "<SLOT%d id=\"pulse\" name=\"\"/>"};
+        float *l[2] = {NULL, NULL}, *r = NULL;
+        int opened = 1;
+        for (int k = 0; k < 2 && opened; ++k) {
+            size_t size = 0;
+            char *text = slurp(laws, "wave/sine.equatorpreset", &size);
+            char *whole = text ? calloc(size + 65, 1) : NULL;
+            if (whole) memcpy(whole, text, size);
+            free(text);
+            for (int slot = 0; whole && k && slot < 6; ++slot) {
+                char from[48], to[48];
+                snprintf(from, sizeof from, "<SLOT%d id=\"sine\" name=\"\"/>", slot);
+                snprintf(to, sizeof to, wave[way], slot);
+                char *at = strstr(whole, from);
+                if (!at) continue;
+                memmove(at + strlen(to), at + strlen(from), strlen(at + strlen(from)) + 1);
+                memcpy(at, to, strlen(to));
+            }
+            t = whole ? tropic_open(whole, strlen(whole), 48000, NULL, why, sizeof why) : NULL;
+            free(whole);
+            CHECK(t != NULL, "a %s opens (%s)", k == 0 ? "sine" : way ? "pulse" : "square", t ? "" : why);
+            opened = t != NULL;
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 60, 100);
+            play(t, 48000, 0.5, 256, &l[k], &r);
+            tropic_close(t);
+            free(r); r = NULL;
+        }
+        if (opened) {
+            double both = 0, alone = 0;
+            for (int i = 4800; i < 24000; ++i) { both += (double) l[0][i] * l[1][i]; alone += (double) l[0][i] * l[0][i]; }
+            CHECK(alone > 0 && both / alone < -0.5, "the %s begins low, against a sine (%.2f of it)", way ? "pulse" : "square", both / alone);
+        }
+        free(l[0]); free(l[1]);
     }
 
     /* zones that take turns sound one after another, note after note: the first here is a sine, the second silent */
