@@ -556,8 +556,14 @@ public:
         double pluckPosition = 0.0;
         double pluckStartEnvelope = 0.0;
         std::uint32_t noiseState = 1;
-        std::uint32_t grainStartSeed = 1;
-        std::uint32_t grainJitterSeed = 1;   // tropic: fixes.py, "grains: later ones start a little later"
+        // tropic: a note's grains take their chances from two lists that begin again with every note, JUCE's from seed 1 and
+        // from seed 0 (fixes.py, "grains: Studio's own chances")
+        std::uint64_t grainChances = 1, grainWays = 0;
+        // tropic: what a grain starts with, held for steps of a hundred samples, and how old the note is in samples
+        // (fixes.py, "grains: settings in steps")
+        struct GrainSettings { float size = 0.0F, position = 0.0F, pitchRandom = 0.0F, startRandom = 0.0F, direction = 1.0F; };
+        GrainSettings grainSettings;
+        std::size_t grainAge = 0;
         NoiseChannel leftNoise;
         NoiseChannel rightNoise;
         float sharedBass = 0.0F;
@@ -1266,8 +1272,15 @@ public:
                                               : 0.5F * (input.fmLeft + input.fmRight));
                 }
             }
+            // tropic: a grain starts with its settings as they were at the last step before it, a note's first with those of its
+            // first sample (fixes.py, "grains: settings in steps")
+            const bool stepsGrains = config.source == SourceType::Granular && voice.inPreset;
+            if (stepsGrains && voice.grainAge == 0)
+                readGrainSettings (voice, noteValues[i], level);
             const auto frame = renderFilteredVoice (
                 voice, audible, level, phaseModulation);
+            if (stepsGrains && voice.grainAge++ != 0 && (voice.grainAge - 1) % (5 * controlInterval) == 0)
+                readGrainSettings (voice, noteValues[i], level);
             // The reference plays Noise at unity velocity when an output route sets its level.
             const auto velocity = config.mpe.strikeAmpEnvelopeRouted
                     || (hasRoutes && config.source == SourceType::Noise)
@@ -2246,10 +2259,8 @@ private:
         else if (config.source == SourceType::Granular)
         {
             selected->noiseState = mixSeed (selected->noiseState);
-            selected->grainStartSeed = mixSeed (selected->noiseState ^ 0xA0761D65U);
-            if (selected->grainStartSeed == 0)
-                selected->grainStartSeed = 1;
-            selected->grainJitterSeed = mixSeed (selected->noiseState ^ 0x8BB84B93U) | 1U;   // tropic: as above
+            selected->grainChances = 1;   // tropic: as above
+            selected->grainWays = 0;
         }
         if (selected->noiseState == 0)
             selected->noiseState = 1;
@@ -2881,6 +2892,26 @@ private:
             control (Dest::WavetableStereoSpread, config.wavetableStereoSpread));
     }
 
+    // tropic: worked out here and now, past the line between two points of the control grid, which is up to twenty samples late
+    // (fixes.py, "grains: settings in steps")
+    void readGrainSettings (Voice& voice, const VoiceModulationFrame& values, float ampLevel) noexcept
+    {
+        using Dest = RuntimeModulationDestination;
+        auto* const caching = std::exchange (routeVoice, nullptr);
+        auto ahead = values;
+        ahead.multiMod = values.multiModAhead;   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
+        const auto read = [&] (Dest destination, float base)
+        {
+            return std::clamp (routedValue (destination, 0, 0, ahead, base, 0.0F, ampLevel), 0.0F, 1.0F);
+        };
+        voice.grainSettings = {read (Dest::GranularSize, config.performance.normalizedSize),
+                               read (Dest::GranularPosition, config.grainPosition),
+                               read (Dest::GranularPitchRandom, config.grainRandomDepth),
+                               read (Dest::GranularStartRandom, config.grainStartRandomDepth),
+                               read (Dest::GranularDirection, 1.0F - config.grainReverseChance)};
+        routeVoice = caching;
+    }
+
     void updateNoteModulation (
         Voice& voice, const VoiceModulationFrame& values,
         const SourceOutputModulation& outputModulation) noexcept
@@ -3292,27 +3323,27 @@ private:
         if (grain == voice.grains.end())
             return;
 
-        const auto pitchRandom = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
         // tropic: every launch is a pair of grains, one for each ear, with its own chances; Stereo Width mixes their sound,
-        // not their chances (fixes.py, "grains: a pair at a time")
-        const auto pitchRandomRight = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
-        const auto reverseChance = 1.0F - voice.granularDirection;
-        const bool drawsDirection = voice.inPreset && reverseChance > 0.0F && reverseChance < 1.0F;
-        const auto reverseDraw = drawsDirection ? noiseSample (voice.noiseState) : 0.0F;
-        const auto reverseDrawRight = drawsDirection
-            ? noiseSample (voice.noiseState) : 0.0F;
-        const bool reverse = voice.inPreset
-            ? reverseChance >= 1.0F
-                || (reverseChance > 0.0F
-                    && reverseDraw
-                        < 2.0F * reverseChance - 1.0F)
-            : config.grainDirection == GrainDirection::Reverse
-                || (config.grainDirection == GrainDirection::Random
-                    && noiseSample (voice.noiseState)
-                        < 2.0F * config.grainReverseChance - 1.0F);
-        const auto depth = voice.inPreset
-            ? voice.granularPitchRandom : config.grainRandomDepth;
-        double octaves = pitchRandom * depth;
+        // not their chances (fixes.py, "grains: a pair at a time"). A launch takes seven numbers of the first list, one for
+        // both ears' shift, then place, pitch and one unused for the left and for the right, and two of the second, by which
+        // each goes backwards where its number is not under the direction (fixes.py, "grains: Studio's own chances")
+        std::array<float, 7> chance {};
+        for (auto& value : chance)
+            value = detail::nextVoiceRandom (voice.grainChances);
+        const auto way = detail::nextVoiceRandom (voice.grainWays), wayRight = detail::nextVoiceRandom (voice.grainWays);
+        const auto forward = voice.inPreset ? voice.grainSettings.direction
+            : config.grainDirection == GrainDirection::Reverse ? 0.0F
+            : config.grainDirection == GrainDirection::Random ? 1.0F - config.grainReverseChance : 1.0F;
+        const bool reverse = way >= forward, reverseRight = wayRight >= forward;
+        const auto depth = static_cast<double> (voice.inPreset
+            ? voice.grainSettings.pitchRandom : config.grainRandomDepth);
+        // tropic: the speed, not the pitch, is spread evenly, from 1 / (1 + depth) to 1 + depth (as above)
+        const auto speedOf = [depth] (float drawn)
+        {
+            const auto least = 1.0 / (1.0 + depth);
+            return least + static_cast<double> (drawn) * (1.0 + depth - least);
+        };
+        double octaves = 0.0;
         if (config.mpe.lfoPitch.weight != 0.0F)
         {
             // With Update Grain Pitch off, each launch keeps the current pitch through its window.
@@ -3329,17 +3360,16 @@ private:
             : (region.sampleRate / voice.sample->sampleRate)
               * std::exp2 (((config.pitchKeytracking ? voice.sample->rootNote - region.rootNote : 0)
                             + region.pitchSemitones - voice.sample->pitchSemitones) / 12.0);
-        const auto pitch = std::exp2 (octaves) * retune;
-        const auto pitchRight = std::exp2 (octaves + (pitchRandomRight - pitchRandom) * depth) * retune;
-        const bool reverseRight = drawsDirection ? reverseDrawRight < 2.0F * reverseChance - 1.0F : reverse;
+        const auto pitch = std::exp2 (octaves) * retune * speedOf (chance[2]);
+        const auto pitchRight = std::exp2 (octaves) * retune * speedOf (chance[5]);
         const auto last = static_cast<double> (region.end - region.start - 1);
         const auto routedGrainRate = config.grainBpmSync
             ? granularRateHz (voice.granularRate, currentTempoBpm, true)
             : 1.0 + 99.0 * static_cast<double> (voice.granularRate);
         const auto routedGrainSpan = std::max (
             2.0, std::round ((config.grainBpmSync
-                ? grainSpanSeconds (voice.granularSize, routedGrainRate)
-                : (0.1 + 15.9 * static_cast<double> (voice.granularSize))
+                ? grainSpanSeconds (voice.grainSettings.size, routedGrainRate)
+                : (0.1 + 15.9 * static_cast<double> (voice.grainSettings.size))
                     / routedGrainRate)
                 * sampleRate) + 1.0);   // tropic: Studio's grain is two samples longer (fixes.py, "grains: Studio's length")
         // tropic: no longer than the sample is at its own speed (fixes.py, "grains: placed at natural speed")
@@ -3348,21 +3378,15 @@ private:
         // tropic: a grain is placed as if it played at the sample's own speed, whatever its pitch (fixes.py, "grains: placed at
         // natural speed")
         const auto travel = std::min (last, voiceSpan * region.sampleRate / sampleRate);
-        auto start = voice.inPreset ? voice.granularPosition : config.grainPosition;
-        auto startRight = start;
-        const auto startRandom = voice.inPreset
-            ? voice.granularStartRandom : config.grainStartRandomDepth;
-        if (startRandom > 0.0F)
+        // tropic: only ever later than the position, by up to the depth's share of what is left after it (fixes.py, "grains: a
+        // random start only goes forward"), and both ears by up to a thousandth of it at any depth (as above)
+        const auto placed = static_cast<double> (voice.inPreset ? voice.grainSettings.position : config.grainPosition);
+        const auto startRandom = static_cast<double> (voice.inPreset ? voice.grainSettings.startRandom : config.grainStartRandomDepth);
+        const auto startOf = [&] (float drawn)
         {
-            // tropic: only ever later than the position, by up to that share of what is left after it (fixes.py, "grains: a
-            // random start only goes forward")
-            const auto reach = startRandom * std::max (0.0F, 1.0F - start);
-            const auto drawn = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
-            const auto drawnRight = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
-            startRight = start + reach * drawnRight;
-            start += reach * drawn;
-        }
-        const auto offsetOf = [&] (float from, double along, bool backwards)
+            return placed + (1.0 - placed) * (0.001 * chance[0] + 0.999 * startRandom * drawn);
+        };
+        const auto offsetOf = [&] (double from, double along, bool backwards)
         {
             // tropic: Scan goes round in the room a grain has to start in (fixes.py, "grains: Scan and the sample's end")
             const auto free = last - along;
@@ -3371,17 +3395,8 @@ private:
                 offset = free >= 1.0 ? offset - free * std::floor (offset / free) : 0.0;
             return offset + (backwards ? along : 0.0);
         };
-        auto offset = offsetOf (start, travel, reverse);
-        auto offsetRight = offsetOf (startRight, travel, reverseRight);
-        // tropic: each grain after a note's first starts a few samples further on, by one whole number in both ears, up to a
-        // thousandth of the room it has to start in (fixes.py, "grains: later ones start a little later")
-        if (! voice.firstGrain)
-        {
-            const auto jump = std::floor (0.5 * (static_cast<double> (noiseSample (voice.grainJitterSeed)) + 1.0)
-                                          * 0.001 * std::max (0.0, last - travel));
-            offset = std::min (last, offset + jump);
-            offsetRight = std::min (last, offsetRight + jump);
-        }
+        const auto offset = offsetOf (startOf (chance[1]), travel, reverse);
+        const auto offsetRight = offsetOf (startOf (chance[4]), travel, reverseRight);
         const auto position = static_cast<double> (region.start) + offset;
         // tropic: a grain that comes to the sample's end stops there; its window keeps its length (fixes.py, "grains: Scan and
         // the sample's end")
@@ -3474,6 +3489,16 @@ private:
         const bool launch = running && voice.grainClock <= 0.0;
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
         const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
+        if (running)
+        {
+            // tropic: Scan has moved before a grain starts, so with Scan going back and Position 0 even a note's first grain
+            // begins at the far end (fixes.py, "grains: Scan moves first")
+            const auto scan = std::clamp (
+                (voice.inPreset ? voice.granularScanRate : config.grainScanRate)
+                    + config.ampEnvelopeScan.offset (ampLevel),
+                0.0F, 1.0F);
+            voice.grainScanOffset += 4.0 * (scan - 0.5);
+        }
         if (launch && onTick)
             startGrain (voice, grainPeak);
         StereoFrame output;
@@ -3519,8 +3544,8 @@ private:
             {
                 if (! onTick)
                     startGrain (voice, grainPeak);
-                // tropic: Studio starts a grain every whole number of samples: the rate's period rounded, less one
-                voice.grainClock = (std::max (1.0, std::round (sampleRate / noteGrainRate) - 1.0) - 0.5) * noteGrainRate;
+                // tropic: Studio starts a grain every whole number of samples: the whole samples in the rate's period, less one
+                voice.grainClock = (std::max (1.0, std::floor (sampleRate / noteGrainRate + 1.0e-6) - 1.0) - 0.5) * noteGrainRate;
             }
             // Count in rate units. Adding 16 / 48000 to a fraction can miss frame 3000.
             voice.grainClock -= noteGrainRate;
@@ -3529,11 +3554,6 @@ private:
                 voice.lfoPhase += config.mpe.lfoHz / sampleRate;
                 voice.lfoPhase -= std::floor (voice.lfoPhase);
             }
-            const auto scan = std::clamp (
-                (voice.inPreset ? voice.granularScanRate : config.grainScanRate)
-                    + config.ampEnvelopeScan.offset (ampLevel),
-                0.0F, 1.0F);
-            voice.grainScanOffset += 4.0 * (scan - 0.5);
         }
         return output;
     }
