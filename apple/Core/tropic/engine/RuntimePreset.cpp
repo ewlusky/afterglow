@@ -1733,8 +1733,25 @@ bool compileLfoLane (
     return true;
 }
 
-float lfoWave (const RuntimeLfo::Shape shape, const double phase) noexcept
+// tropic: Studio reads an LFO's sine, saw and triangle from 128 points with straight lines between them. A saw's last point is
+// already at the top and a triangle's 64 up are followed by 64 down, so both climb a little faster than the phase, a triangle
+// rests a moment at each end and a saw falls back across the last step (fixes.py, "an LFO's shapes are tables")
+float lfoWave (const RuntimeLfo::Shape shape, const double phase, const bool exact) noexcept
 {
+    if (! exact && shape != RuntimeLfo::Shape::Square)
+    {
+        const auto place = 128.0 * std::clamp (phase, 0.0, 1.0);
+        const auto point = static_cast<int> (place);
+        const auto at = [shape] (int index)
+        {
+            index &= 127;
+            if (shape == RuntimeLfo::Shape::Sine)
+                return 0.5 + 0.5 * std::sin (3.141592653589793 / 64.0 * index);
+            return shape == RuntimeLfo::Shape::Triangle ? (index < 64 ? index : 127 - index) / 63.0 : index / 127.0;
+        };
+        const auto value = at (point) + (at (point + 1) - at (point)) * (place - point);
+        return static_cast<float> (shape == RuntimeLfo::Shape::SawFall ? 1.0 - value : value);
+    }
     switch (shape)
     {
     case RuntimeLfo::Shape::Square: return phase < 0.5 ? 0.0F : 1.0F;
@@ -2629,6 +2646,21 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ", true);   // tropic: its comb adds too
+        // tropic: wires to a source's level that all have no weight play it at full, whatever its knob says; one from the
+        // volume envelope alone does not (fixes.py, "a level wired to nothing is full")
+        bool idle = false, wired = false;
+        for (const auto& connection : document.connections())
+            if (! legacy && connection.destination == "Source " + std::to_string (i + 1) + ":0")
+            {
+                const auto weight = preset::parseStoredNumber (connection.weight.value);
+                wired = wired || ! weight || *weight != 0.0;
+                idle = idle || connection.source != "Amp Envelope:0";
+            }
+        if (idle && ! wired)
+        {
+            runtime.sources[i].config.performance.normalizedLevel = 1.0F;
+            runtime.sources[i].config.level = mixerGain (1.0F);
+        }
     }
     runtime.oneOutput = legacy;
     if (legacy
@@ -4268,6 +4300,8 @@ void PresetProcessor::releaseModulationChannel (
         detail::defaultMpeSlide;
 }
 
+static constexpr double grainStepSeconds = 100.0 / 44100.0;   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
+
 // tropic: a portamento's time, Studio's at Portamento Duration 0.3 and 0.5 (0.270 and 1.64 s): a line through two
 // points until more are read (fixes.py, "mono and the voice cap")
 static constexpr double studioPortamentoScale = 18.97, studioPortamentoPower = 3.532;
@@ -4627,7 +4661,7 @@ float PresetProcessor::modulationSourceValue (
             const auto raw = config.shape == RuntimeLfo::Shape::Random
                 ? lfoRandomLine (playhead.sample, playhead.target, playhead.phase)   // tropic: fixes.py, "random LFO shapes"
                 : config.shape == RuntimeLfo::Shape::SampleHold
-                ? playhead.sample : lfoWave (config.shape, playhead.phase);
+                ? playhead.sample : lfoWave (config.shape, playhead.phase, oneOutput);
             float fadeOffset = 0.0F;
             constexpr auto fadeDestination = RuntimeModulationDestination::LfoFade;
             for (auto position = routeGroups.begin (fadeDestination);
@@ -4890,12 +4924,13 @@ PresetProcessor::modulationFrames (
                 const auto raw = config.shape == RuntimeLfo::Shape::Random
                         ? lfoRandomLine (playhead.sample, playhead.target, playhead.phase)   // tropic: as below
                         : config.shape == RuntimeLfo::Shape::SampleHold
-                        ? playhead.sample : lfoWave (config.shape, playhead.phase);
+                        ? playhead.sample : lfoWave (config.shape, playhead.phase, oneOutput);
                 const auto fadeBase = (config.fadeSeconds - 0.0001F) / 4.9999F;
                 const auto fadeControl = std::clamp (
                     fadeBase + routeSum (RuntimeModulationDestination::LfoFade, lane),
                     0.0F, 1.0F);
-                const auto fade = std::clamp (
+                // tropic: with no Fade it is there from a note's very first sample, which a first grain reads
+                const auto fade = fadeControl <= 0.0F ? 1.0F : std::clamp (   // (fixes.py, "an LFO without Fade is there at once")
                     static_cast<float> (playhead.age / (0.0001F + 4.9999F * fadeControl)),
                     0.0F, 1.0F);
                 const auto value = config.bipolar ? 2.0F * raw - 1.0F : raw;
@@ -4996,6 +5031,16 @@ PresetProcessor::modulationFrames (
                     RuntimeModulationDestination::MultiModFrequency, lane),
                 0.0F, 1.0F);
             frame.multiMod[lane] = level * value;
+            // tropic: a new grain reads a note's Multi-mod where it will be a step on, half a step on as the note begins
+            // (fixes.py, "grains read a Multi-mod a step ahead")
+            frame.multiModAhead[lane] = frame.multiMod[lane];
+            if (grainsReadMultiMods && config.trigger)
+            {
+                auto later = playhead;
+                stepMultiMod (lane, later, frame.multiModFrequencies[lane], (playhead.begun ? 1.0 : 0.5) * grainStepSeconds * rate);
+                const auto ahead = evaluateMultiModCurve (config.curve, static_cast<float> (later.position));
+                frame.multiModAhead[lane] = level * (config.bipolar ? 2.0F * ahead - 1.0F : ahead);
+            }
         }
         voice.lastEnvelopes = frame.envelopes;
         voice.lastLfos = frame.lfos;
@@ -5005,6 +5050,55 @@ PresetProcessor::modulationFrames (
             voice.firstNote = -1;
     }
     return frames;
+}
+
+// tropic: moves a Multi-mod on by any number of samples (fixes.py, "grains read a Multi-mod a step ahead")
+void PresetProcessor::stepMultiMod (
+    const std::size_t lane, MultiModPlayhead& playhead, const float requestedFrequency, const double samples) const noexcept
+{
+    if (playhead.complete)
+        return;
+    const auto& config = multiMods[lane];
+    const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
+    playhead.begun = true;
+    double advance = 40.0 * static_cast<double> (frequency) / rate;
+    if (config.sync)
+    {
+        const auto syncBeats = studioSyncBeats (frequency, 28);   // tropic: as above
+        advance = syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0;
+    }
+    advance *= samples;
+    if (advance == 0.0)
+        return;
+    if (config.mode == MultiModMode::Sustain
+        && ! playhead.release)
+    {
+        playhead.position = std::min (
+            playhead.position + advance,
+            static_cast<double> (config.sustain));
+        return;
+    }
+    playhead.position += advance;
+    if (config.mode == MultiModMode::OneShot
+        || (config.mode == MultiModMode::Sustain && playhead.release)
+        || (config.mode == MultiModMode::Loop && playhead.release && config.release))
+    {
+        if (playhead.position >= 1.0)
+        {
+            playhead.position = 1.0;
+            playhead.complete = true;
+        }
+        return;
+    }
+    if (config.mode == MultiModMode::Loop)
+    {
+        if (playhead.position >= config.loopEnd)
+        {
+            const auto length = static_cast<double> (config.loopEnd - config.loopStart);
+            playhead.position = config.loopStart + std::fmod (
+                playhead.position - config.loopEnd, length);
+        }
+    }
 }
 
 void PresetProcessor::advanceModulation (
@@ -5055,7 +5149,7 @@ void PresetProcessor::advanceModulation (
             // tropic: its own value, for a wire to itself (fixes.py, "a modulator that drives itself")
             const auto& own = freeLfos[lane];
             const auto raw = lfos[lane].shape == RuntimeLfo::Shape::Random ? lfoRandomLine (own.sample, own.target, own.phase)
-                : lfos[lane].shape == RuntimeLfo::Shape::SampleHold ? own.sample : lfoWave (lfos[lane].shape, own.phase);
+                : lfos[lane].shape == RuntimeLfo::Shape::SampleHold ? own.sample : lfoWave (lfos[lane].shape, own.phase, oneOutput);
             values.lfos[lane] = lfos[lane].level * (lfos[lane].bipolar ? 2.0F * raw - 1.0F : raw);
             constexpr auto destination = RuntimeModulationDestination::LfoFrequency;
             for (auto position = routeGroups.begin (destination);
@@ -5089,51 +5183,9 @@ void PresetProcessor::advanceModulation (
                 advanceLfo (lane, noteModulation[voice].lfos[lane],
                             frames[voice].lfoFrequencies[lane], lfoTicks[voice]);
     }
-    const auto advanceLane = [this] (
-        const std::size_t lane, MultiModPlayhead& playhead,
-        const float requestedFrequency)
+    const auto advanceLane = [this] (const std::size_t lane, MultiModPlayhead& playhead, const float requestedFrequency)
     {
-        if (playhead.complete)
-            return;
-        const auto& config = multiMods[lane];
-        const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
-        double advance = 40.0 * static_cast<double> (frequency) / rate;
-        if (config.sync)
-        {
-            const auto syncBeats = studioSyncBeats (frequency, 28);   // tropic: as above
-            advance = syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0;
-        }
-        if (advance == 0.0)
-            return;
-        if (config.mode == MultiModMode::Sustain
-            && ! playhead.release)
-        {
-            playhead.position = std::min (
-                playhead.position + advance,
-                static_cast<double> (config.sustain));
-            return;
-        }
-        playhead.position += advance;
-        if (config.mode == MultiModMode::OneShot
-            || (config.mode == MultiModMode::Sustain && playhead.release)
-            || (config.mode == MultiModMode::Loop && playhead.release && config.release))
-        {
-            if (playhead.position >= 1.0)
-            {
-                playhead.position = 1.0;
-                playhead.complete = true;
-            }
-            return;
-        }
-        if (config.mode == MultiModMode::Loop)
-        {
-            if (playhead.position >= config.loopEnd)
-            {
-                const auto length = static_cast<double> (config.loopEnd - config.loopStart);
-                playhead.position = config.loopStart + std::fmod (
-                    playhead.position - config.loopEnd, length);
-            }
-        }
+        stepMultiMod (lane, playhead, requestedFrequency, 1.0);
     };
     // tropic: what the free-running ones give now, for wires to themselves and to each other, as for the LFOs above
     // (fixes.py, "a modulator that drives itself")
@@ -5337,6 +5389,16 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         std::make_unique<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> (
             preset.modulationRoutes);
     routeGroups.build (modulationRoutes->data(), modulationRouteCount);
+    grainsReadMultiMods = std::any_of (modulationRoutes->begin(), modulationRoutes->begin() + static_cast<std::ptrdiff_t> (modulationRouteCount),
+        [] (const RuntimeModulationRoute& route)
+        {
+            return route.source == RuntimeModulationSource::MultiMod
+                && (route.destination == RuntimeModulationDestination::GranularSize
+                    || route.destination == RuntimeModulationDestination::GranularPosition
+                    || route.destination == RuntimeModulationDestination::GranularPitchRandom
+                    || route.destination == RuntimeModulationDestination::GranularStartRandom
+                    || route.destination == RuntimeModulationDestination::GranularDirection);
+        });   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
     for (auto& lanes : filters)
         for (std::size_t filter = 0; filter < lanes.size(); ++filter)
             if (preset.filters[filter].enabled)
@@ -5736,7 +5798,10 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     }
                 }
                 else if (modulation.target == i
-                         && modulation.destination == RuntimeModulationDestination::GranularScanRate)
+                         && modulation.destination == RuntimeModulationDestination::GranularScanRate
+                         && modulation.source == RuntimeModulationSource::AmpEnvelope)
+                    // tropic: any other wire on Scan is read with the rest; taken here too it counted twice
+                    // (fixes.py, "grains: a wire on Scan counts once")
                     config.ampEnvelopeScan = {modulation.curve, modulation.weight};
                 else if (modulation.destination == RuntimeModulationDestination::Lfo1Level)
                     config.mpe.slideLfoLevel = {modulation.curve, modulation.weight};
