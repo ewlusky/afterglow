@@ -39,7 +39,7 @@ concurrency:
 jobs:
   core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40   # (it takes 20 to 36 minutes, 8 to 14 of them the arm64 build in qemu)
+    timeout-minutes: 60   # (it takes 25 to 40 minutes, 10 to 14 of them the arm64 build in qemu)
     steps:
       - uses: actions/checkout@v4
       - name: Tools (clang with its sanitizers, wasm-ld, the arm64 C library, qemu)

@@ -87,7 +87,7 @@ private folder.
 |---|---|---|---|---|
 | SOLO | `.Strobe2` | [apple/Core/solo](apple/Core/solo/README.md) | `sh apple/Core/test/run.sh plain` | more than nine checks in ten pass on the sounds judged |
 | TRIO | `.Cypher2` | [apple/Core/trio](apple/Core/trio/README.md) | `sh apple/Core/trio/test/run.sh` | the same, with the effects and the arpeggiator still to be judged |
-| TROPIC | `.equatorpreset` (Equator 1 and 2) | [apple/Core/tropic](apple/Core/tropic/README.md) | `sh apple/Core/tropic/test/run.sh` | about eight in ten on the few sounds that need no sample files; of 277 sampled library sounds 217 are within 1 dB of ROLI's own recordings, 251 within 2 and 266 within 3 (26 December, night) |
+| TROPIC | `.equatorpreset` (Equator 1 and 2) | [apple/Core/tropic](apple/Core/tropic/README.md) | `sh apple/Core/tropic/test/run.sh` | about eight in ten on the few sounds that need no sample files; of 277 sampled library sounds 228 are within 1 dB of ROLI's own recordings, 262 within 2 and 270 within 3 (26 December, morning) |
 | RACK | the 29 effects behind SOLO and TRIO | [apple/Core/rack](apple/Core/rack/README.md) | `sh apple/Core/test/run.sh plain` | done and tested |
 
 `apple/Core/band` has SOLO's arpeggiator (`band_arp.c`) and TRIO's step page (`band_seq.c`, whose list of step lengths SOLO uses too).
