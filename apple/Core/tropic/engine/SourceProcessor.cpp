@@ -3494,6 +3494,11 @@ private:
                     2.0F, static_cast<float> (grainsPerVoice))   // tropic: fixes.py, "grains: no louder than two at once"
             : grainGain;
         const bool running = voice.active && noteGrainRate > 0.0;
+        // tropic: the clock counts samples to the next grain; a shorter gap counts from the moment the rate rises, a longer one
+        // from the next grain (fixes.py, "grains: a new rate counts from now")
+        const auto grainGap = running ? std::max (1.0, std::floor (sampleRate / noteGrainRate + 1.0e-6) - 1.0) - 0.5 : 0.0;
+        if (running)
+            voice.grainClock = std::min (voice.grainClock, grainGap);
         const bool launch = running && voice.grainClock <= 0.0;
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
         const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
@@ -3553,10 +3558,10 @@ private:
                 if (! onTick)
                     startGrain (voice, grainPeak);
                 // tropic: Studio starts a grain every whole number of samples: the whole samples in the rate's period, less one
-                voice.grainClock = (std::max (1.0, std::floor (sampleRate / noteGrainRate + 1.0e-6) - 1.0) - 0.5) * noteGrainRate;
+                voice.grainClock = grainGap;
             }
             // Count in rate units. Adding 16 / 48000 to a fraction can miss frame 3000.
-            voice.grainClock -= noteGrainRate;
+            voice.grainClock -= 1.0;
             if (config.mpe.lfoPitch.weight != 0.0F)
             {
                 voice.lfoPhase += config.mpe.lfoHz / sampleRate;
