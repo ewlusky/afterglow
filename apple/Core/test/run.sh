@@ -224,6 +224,12 @@ if [ "$kind" != tsan ]; then
   # shellcheck disable=SC2086
   $RUN "$out/arp_check" || fails=$((fails + 1))
 fi
+if [ "$kind" = plain ] || [ "$kind" = asan ]; then
+  # A chord struck hard, on every built-in sound: clean at the output as the apps start their engine (GS_HEADROOM).
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/knocktest" "$here/knocktest.c" "$core/glowcore.c" "$core"/copies/*.c $LIBS
+  $RUN "$out/knocktest" || fails=$((fails + 1))
+fi
 if [ "$kind" != tsan ]; then
   # The loops' file (glow_keep.c): damaged, cut short, no room for it, and its writer ended at every step and at any moment.
   # shellcheck disable=SC2086

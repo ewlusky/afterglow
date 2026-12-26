@@ -72,6 +72,20 @@ Twelve of the 28 pitched built-in sounds hardly answered to pressing. The law is
   left out until it closes. `lp_rev` counts every change to a closed loop: whoever adds a way to change one adds `LP_CHANGED()`, or that change
   is not saved (`bench/songtest.c` finds a missing one).
 
+## Chords at the output
+
+The output ends in a soft knee. One note stays under it; four struck together came to two to five times full scale, and what was heard was up to
+45 % distortion, most of it where the chord starts ("like something exploded"). `headroom_sub` in `app/ag_engine.c` (`AG_HEADROOM`,
+`GS_HEADROOM`) turns the mix down before the peak arrives, in the block it is found in, so nothing is later for it, and the knee starts higher.
+Only the native apps have it, switched on by `GlowHost`; the pages, the FM-1 and the golden scripts are as they were.
+
+- The judge is `apple/Core/test/knocktest.c`: each sound far below full scale against itself at the apps' level. Whatever a slowly moving gain
+  does not explain is distortion. Four notes: 22 of 28 sounds above 6 % without it, 3.7 % at most with it.
+- The price is loudness: a struck chord is up to 6 dB softer than it was in its first half second (pads and basses 0 to 3), since it no longer is a square wave.
+- `HR_TOP` 0.9, 1.0 and 1.1 were measured. Higher is louder and rougher (1.5 dB and about twice the distortion from end to end).
+- A sound that breaks up can also be a block that came too late. Atelier's page of your own sounds counts those since the app opened: if it says
+  "never", the fault is in the sound.
+
 ## A cleaner sawtooth
 
 Built, measured and not merged: [parked/clean-saw](../parked/README.md#the-clean-sawtooth). Don't build it again.
