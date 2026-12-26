@@ -536,6 +536,7 @@ final class StageDesk: ObservableObject {
   /// Nothing the app's own pads, wheel or finger started sounds on.
   private func letGo() {
     stopTrying()
+    pressed = []
     held.allUp { send($0, $1, $2, track: $3) }
   }
 
@@ -564,7 +565,6 @@ final class StageDesk: ObservableObject {
   /// The circle, or the chords of the key.
   func turnWheel() {
     letGo()
-    pressed = []
     chosen = nil
     book.inKey.toggle()
     book.keep(in: .standard)

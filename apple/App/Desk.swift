@@ -344,7 +344,6 @@ extension Desk {
   /// The circle, or the chords of the key.
   func turnWheel() {
     letGo()
-    pressed = []
     chosen = nil
     book.inKey.toggle()
     book.keep(in: .standard)
@@ -380,7 +379,10 @@ extension Desk {
   }
 
   private func lift(_ finger: Int) { struck.up(finger) { [weak app] a, b, c, _ in app?.screen(a, b, c) } }
-  fileprivate func letGo() { struck.allUp { [weak app] a, b, c, _ in app?.screen(a, b, c) } }
+  fileprivate func letGo() {
+    pressed = []
+    struck.allUp { [weak app] a, b, c, _ in app?.screen(a, b, c) }
+  }
 
   // the effects
 
