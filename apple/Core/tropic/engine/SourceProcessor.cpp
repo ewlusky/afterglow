@@ -406,6 +406,10 @@ public:
         const PreparedRegion* sample = nullptr;
         // tropic: the grain's window, fixed at its launch (fixes.py, "grains: Studio's window")
         double length = 0.0, rise = 0.0, bend = 1.0, norm = 1.0;
+        double travel = 0.0;   // tropic: the steps taken so far, where the pitch keeps moving (fixes.py, "grains add up their steps")
+        // tropic: its step now, the one it glides to, and how (fixes.py, "a grain glides to its pitch")
+        double step = 0.0, stepTo = 0.0, stepBy = 0.0;
+        int stepsLeft = 0;
     };
 
     struct NoiseChannel
@@ -538,6 +542,8 @@ public:
         float outputMemoLevel = 0.0F;
         std::array<float, 3> outputMemo {};
         std::uint64_t outputMemoEpoch = 0;
+        float gainsPan = 2.0F, panLeft = 0.0F, panRight = 0.0F;   // tropic (speed): of `gainsPan` (panGains)
+        float gainLevel = -1.0F, levelGain = 0.0F;                // tropic (speed): of `gainLevel` (levelGain)
         int tuningCents = 0;
         double envelope = 0.0;
         bool routedEnvelope = false;
@@ -571,6 +577,7 @@ public:
         const PreparedRegion* sample = nullptr;
         double samplePosition = 0.0;
         double sampleStep = 0.0;
+        double grainStep = 0.0;   // tropic: as its grains read it, with their other settings (fixes.py, "a grain glides to its pitch")
         bool looping = false;
         double grainClock = 0.0;
         double grainScanOffset = 0.0;
@@ -1335,8 +1342,8 @@ public:
             out.filterOffsets = voice.filterOffsets;
             out.left = frame.left;
             out.right = frame.right;
-            const auto leftPan = sourcePanGain (-voice.pan);
-            const auto rightPan = sourcePanGain (voice.pan);
+            panGains (voice);
+            const auto leftPan = voice.panLeft, rightPan = voice.panRight;
             out.fmLeft = audible && leftPan > 0.0F
                 ? fmInputGain * frame.left / leftPan : 0.0F;
             out.fmRight = audible && rightPan > 0.0F
@@ -2960,6 +2967,9 @@ private:
                                read (Dest::GranularPitchRandom, config.grainRandomDepth),
                                read (Dest::GranularStartRandom, config.grainStartRandomDepth),
                                read (Dest::GranularDirection, 1.0F - config.grainReverseChance)};
+        // tropic: as worked out at the last point of the grid, where the line is still going (fixes.py, "a grain glides to its
+        // pitch")
+        voice.grainStep = voice.controlSampleTo;
         routeVoice = caching;
     }
 
@@ -3452,13 +3462,15 @@ private:
         // next; the window's first sample is silent either way (fixes.py, "grains: Studio's window")
         const auto age = sampleRate >= 40000.0 && ! voice.firstGrain ? 0.0 : 1.0;
         voice.firstGrain = false;
-        *grain = {age, span, position, reverse ? -pitch : pitch, voice.sampleStep,
+        *grain = {age, span, position, reverse ? -pitch : pitch, voice.grainStep,
                   static_cast<double> (region.start) + offsetRight, reverseRight ? -pitchRight : pitchRight,
                   &region};
         const auto shape = static_cast<double> (std::clamp (
             voice.inPreset ? voice.granularShape : config.grainShape, 0.0F, 1.0F));
         const auto curve = 15.0 / 16.0 * (2.0 * shape - 1.0);
         const auto fade = 0.001 * sampleRate;
+        grain->travel = age * voice.grainStep;
+        grain->step = grain->stepTo = voice.grainStep;
         grain->length = span;
         grain->rise = grainPeak * span;
         grain->bend = (1.0 + curve) / (1.0 - curve);
@@ -3539,6 +3551,8 @@ private:
         if (running)
             voice.grainClock = std::min (voice.grainClock, grainGap);
         const bool launch = running && voice.grainClock <= 0.0;
+        if (! voice.inPreset)
+            voice.grainStep = voice.sampleStep;
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
         const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
         if (running)
@@ -3559,9 +3573,25 @@ private:
             if (grain.age >= grain.span)
                 continue;
             const auto& region = *grain.sample;
-            const auto step = config.updateGrainPitch ? voice.sampleStep : grain.launchStep;
-            const auto position = grain.start + grain.age * (step * grain.pitch);
-            const auto positionRight = grain.startRight + grain.age * (step * grain.pitchRight);
+            // tropic: a pitch that moves counts from now on; it does not move what the grain has played (fixes.py, "grains add up
+            // their steps")
+            const auto travelled = config.updateGrainPitch ? grain.travel : grain.age * grain.launchStep;
+            const auto position = grain.start + travelled * grain.pitch;
+            const auto positionRight = grain.startRight + travelled * grain.pitchRight;
+            if (config.updateGrainPitch)
+            {
+                // tropic: a straight line of ten milliseconds to each new pitch, from where the grain is (fixes.py, "a grain
+                // glides to its pitch")
+                if (grain.stepTo != voice.grainStep)
+                {
+                    grain.stepTo = voice.grainStep;
+                    grain.stepsLeft = std::max (1, static_cast<int> (0.01 * sampleRate));
+                    grain.stepBy = (grain.stepTo - grain.step) / grain.stepsLeft;
+                }
+                if (grain.stepsLeft > 0)
+                    grain.step = --grain.stepsLeft == 0 ? grain.stepTo : grain.step + grain.stepBy;
+                grain.travel += grain.step;
+            }
             const auto inside = [&region] (double at)
             {
                 return at >= static_cast<double> (region.start) && at < static_cast<double> (region.end);
@@ -3772,6 +3802,27 @@ private:
         return result;
     }
 
+    // tropic (speed): the gains of a voice's pan and level, kept while what they come from stands
+    static void panGains (Voice& voice) noexcept
+    {
+        if (voice.gainsPan == voice.pan)
+            return;
+        voice.gainsPan = voice.pan;
+        voice.panLeft = sourcePanGain (-voice.pan);
+        voice.panRight = sourcePanGain (voice.pan);
+    }
+
+    float levelGain (Voice& voice) const noexcept
+    {
+        const auto value = std::clamp (normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F);
+        if (voice.gainLevel != value)
+        {
+            voice.gainLevel = value;
+            voice.levelGain = mixerGain (value);
+        }
+        return voice.levelGain;
+    }
+
     StereoFrame renderFilteredVoice (
         Voice& voice, bool audible, float ampLevel,
         float phaseModulation = 0.0F) noexcept
@@ -3779,12 +3830,12 @@ private:
         auto frame = renderVoice (voice, audible, ampLevel, phaseModulation);
         if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
         {
-            auto level = mixerGain (std::clamp (
-                normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F));
+            auto level = levelGain (voice);
             if (config.source == SourceType::Sampler)
                 level *= samplerLevelGain * (config.normalizeSample ? 3.9810717F : 1.0F);
-            frame.left *= level * sourcePanGain (-voice.pan);
-            frame.right *= level * sourcePanGain (voice.pan);
+            panGains (voice);
+            frame.left *= level * voice.panLeft;
+            frame.right *= level * voice.panRight;
         }
         else
         {
@@ -3834,7 +3885,8 @@ private:
                 voice.sourceFilterToneHpf, voice.sourceFilterToneLpf});
             // tropic: Studio's source filter comes before the source's pan (3 dB down in the middle), which is taken
             // off here and put back after (fixes.py, "a source's own filter before its pan")
-            const auto panLeft = sourcePanGain (-voice.pan), panRight = sourcePanGain (voice.pan);
+            panGains (voice);
+            const auto panLeft = voice.panLeft, panRight = voice.panRight;
             frame.left = panLeft > 0.0F ? frame.left / panLeft : 0.0F;
             frame.right = panRight > 0.0F ? frame.right / panRight : 0.0F;
             filter.processBlock (&frame.left, &frame.right, 1);

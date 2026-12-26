@@ -1738,13 +1738,15 @@ bool compileLfoLane (
 // rests a moment at each end and a saw falls back across the last step (fixes.py, "an LFO's shapes are tables")
 float lfoWave (const RuntimeLfo::Shape shape, const double phase, const bool exact) noexcept
 {
-    if (! exact && shape != RuntimeLfo::Shape::Square)
+    if (! exact)
     {
         const auto place = 128.0 * std::clamp (phase, 0.0, 1.0);
         const auto point = static_cast<int> (place);
         const auto at = [shape] (int index)
         {
             index &= 127;
+            if (shape == RuntimeLfo::Shape::Square)   // tropic: up a step after the half, down a step before the end (fixes.py, "a square LFO's edges")
+                return index > 64 ? 1.0 : 0.0;
             if (shape == RuntimeLfo::Shape::Sine)
                 return 0.5 + 0.5 * std::sin (3.141592653589793 / 64.0 * index);
             return shape == RuntimeLfo::Shape::Triangle ? (index < 64 ? index : 127 - index) / 63.0 : index / 127.0;

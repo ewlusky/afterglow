@@ -1010,6 +1010,62 @@ int main(int argc, char **argv)
             }
 #undef GRAIN
         }
+        /* a grain whose pitch may move while it plays goes on from where it is: a square LFO of some cents on the fine pitch of
+           a 440 Hz sine leaves every part of the wave as fast as without it, but for those cents */
+        {
+            const char *grain = "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Update Grain Pitch\" value=\"1.0\"/>"
+                "<PARAM id=\"Source 4 Granular Rate\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"0.02\"/>";
+            double steep[2] = {0, 0};
+            for (int wired = 0; wired < 2; ++wired) {
+                float *l = NULL, *r = NULL;
+                third_from = "<PARAM id=\"LFO 1 Wave Shape\" value=\"3.0\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"0.09999999403953552\"/>";
+                third_to = "<PARAM id=\"LFO 1 Wave Shape\" value=\"0.0\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"0.2\"/>";
+                t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", grain,
+                                       "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">",
+                                       wired ? "<CONNECTION source=\"LFO 1:0\" dest=\"Source 4:2\" weight=\"0.3\">"
+                                             : "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">", 48000, &two, why);
+                third_from = third_to = NULL;
+                CHECK(t != NULL, "the made-up moving grain opens (%s)", t ? "" : why);
+                if (!t) break;
+                tropic_note_on(t, 0, 2, 69, 127);
+                n = play(t, 48000, .4, 256, &l, &r);
+                tropic_close(t);
+                for (long i = 1; i < n; ++i) steep[wired] = fmax(steep[wired], fabs(l[i] - l[i - 1]));
+                free(l); free(r);
+            }
+            CHECK(steep[0] > .001 && steep[1] < 1.1 * steep[0], "a grain's moving pitch goes on from where it is (%.2f as steep)", steep[1] / steep[0]);
+        }
+        /* and it glides there: after a step of the same LFO on the coarse pitch, an octave wide, the sine's half waves pass
+           through the lengths between, for ten milliseconds */
+        {
+            float *l = NULL, *r = NULL;
+            third_from = "<PARAM id=\"LFO 1 Wave Shape\" value=\"3.0\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"0.09999999403953552\"/>";
+            third_to = "<PARAM id=\"LFO 1 Wave Shape\" value=\"0.0\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"0.2\"/>";
+            t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                                   "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Update Grain Pitch\" value=\"1.0\"/>"
+                                   "<PARAM id=\"Source 4 Granular Rate\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"0.02\"/>",
+                                   "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">",
+                                   "<CONNECTION source=\"LFO 1:0\" dest=\"Source 4:1\" weight=\"0.25\">", 48000, &two, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "the made-up gliding grain opens (%s)", t ? "" : why);
+            if (t) {
+                double lengths[2000], shortest = 1e9, longest = 0, last = -1;
+                int count = 0, between = 0;
+                tropic_note_on(t, 0, 2, 69, 127);
+                n = play(t, 48000, .4, 256, &l, &r);
+                tropic_close(t);
+                for (long i = 1; i < n; ++i) {
+                    if (!((l[i - 1] < 0 && l[i] >= 0) || (l[i - 1] > 0 && l[i] <= 0)) || fabs(l[i] - l[i - 1]) < 1e-5) continue;
+                    const double at = i - 1 + l[i - 1] / (double)(l[i - 1] - l[i]);
+                    if (last > 0 && count < 2000) lengths[count++] = at - last;
+                    last = at;
+                }
+                for (int i = 0; i < count; ++i) { shortest = fmin(shortest, lengths[i]); longest = fmax(longest, lengths[i]); }
+                for (int i = 0; i < count; ++i) between += lengths[i] > 1.15 * shortest && lengths[i] < .85 * longest;
+                CHECK(longest > 1.8 * shortest && between >= 12, "a grain glides to its new pitch (%.0f to %.0f samples a half wave, %d between)", shortest, longest, between);
+                free(l); free(r);
+            }
+        }
         /* grains in step with the tempo: at 120 beats a minute a rate of 0 starts one every four beats, 2 s apart, and a
            rate of 1 one every thirty-second of a beat, 750 frames apart; neither stands still */
         for (int top = 0; top < 2; ++top) {
