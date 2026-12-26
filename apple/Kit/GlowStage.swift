@@ -36,6 +36,10 @@ public final class GlowStage {
   }
 
   public static let tracks = 4
+  /// How loud each player starts, the left pad first. At one level for all, the keys were heard 3 dB over the kit note for
+  /// note and 5 dB with chords (BS.1770, a touch of medium strength), the fourth player's chords 4 dB over it. The level's
+  /// law is its square: the keys start 3.9 dB lower than the kit and the bass, the fourth 2.8 dB.
+  public static let start: [Float] = [0.8, 0.64, 0.8, 0.68]
   /// The track that has no seat: what the screens call it.
   public static let extra = "EXTRA"
 
@@ -364,7 +368,7 @@ public final class GlowStage {
     let keptMuted = (keep?.array(forKey: Keys.muted) ?? []).compactMap { GlowStage.number($0) }
     let keptSounds = (keep?.array(forKey: Keys.sounds) ?? []).compactMap { GlowStage.number($0) }
     let keptPacks = (keep?.array(forKey: Keys.packs) ?? []).compactMap { $0 as? String }
-    levels = (0..<n).map { $0 < keptLevels.count ? Float(max(0, min(1, keptLevels[$0]))) : 0.8 }
+    levels = (0..<n).map { $0 < keptLevels.count ? Float(max(0, min(1, keptLevels[$0]))) : GlowStage.start[$0] }
     pans = (0..<n).map { $0 < keptPans.count ? Float(max(-1, min(1, keptPans[$0]))) : 0 }
     layouts = Seat.allCases.map { $0.rawValue < keptLayouts.count && keptLayouts[$0.rawValue] < GlowTouch.count ? max(-1, keptLayouts[$0.rawValue]) : -1 }
     muted = (0..<n).map { $0 < keptMuted.count ? keptMuted[$0] != 0 : false }

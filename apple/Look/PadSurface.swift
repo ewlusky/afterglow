@@ -37,6 +37,8 @@ final class PadSurface: HandSurface {
   var chords = false
 
   private var ghosts: [Double] = Array(repeating: 0, count: 25)
+  /// How strongly each pad is lit (PadLamp).
+  private var lamps: [Double] = Array(repeating: 0, count: 25)
   private var dim = 0.0
 
   // where the pads are: a square as large as the view allows inside its margin, in its middle
@@ -134,11 +136,21 @@ final class PadSurface: HandSurface {
     let open = opened(now: now, from: corner)
     rings += open
 
+    // the pad under each finger lights as a whole (a drum: the one that was struck), and goes out when it is left
+    if lamps.count != n { lamps = Array(repeating: 0, count: n) }
+    var want = ghosts.map { $0 > 0 ? PadLamp.other(sounds: $0) : 0 }
+    for f in fingers.values {
+      let i = f.index < board.tiles.count && board.tiles[f.index].isDrum ? f.index : spot(at: CGPoint(x: f.x, y: f.y))?.index ?? f.index
+      if want.indices.contains(i) { want[i] = max(want[i], PadLamp.finger(press: pressure(f), age: now - f.started, calm: scene.calm)) }
+    }
+    for i in 0..<n { lamps[i] = PadLamp.next(lamps[i], to: want[i], dt: dt) }
+    scene.lit = lamps
+
     let target = held.isEmpty ? 0.0 : 0.42
     dim += (target - dim) * (1 - pow(0.82, frames))
     if abs(dim - target) < 0.004 { dim = target }
     scene.dim = dim
     PadLight.draw(scene, touches: touches, rings: rings, at: (x: Double(gx), y: Double(gy)), in: &list)
-    return fingers.isEmpty && !glows && open.isEmpty && dim == target && c.count == 0
+    return fingers.isEmpty && !glows && lamps.allSatisfy { $0 == 0 } && open.isEmpty && dim == target && c.count == 0
   }
 }

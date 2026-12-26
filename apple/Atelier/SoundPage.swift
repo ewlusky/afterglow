@@ -17,6 +17,8 @@ struct SoundPage: View {
   @State private var turning = -1
   /// Which measurement is awaited: an older one that comes late is not shown.
   @State private var asked = 0
+  /// Which sound and knob the picture is about: an answer for the one before is not shown.
+  @State private var about = 0
   @State private var later: DispatchWorkItem?
 
   /// All that the measurements depend on.
@@ -74,9 +76,10 @@ struct SoundPage: View {
         knob = nil
         shown = .hand(kit ? .strike : .press)
         turning = -1
+        about += 1
       }
       // (while a knob is turned its own picture follows it; what the hands do is measured once it rests)
-      measure(new, kit, after: turning >= 0 ? 0.06 : 0.12)
+      if turning >= 0, case .knob(let i) = shown { follow(new, i) } else { measure(new, kit, after: 0.12) }
       say()
     }
     .onDisappear {
@@ -94,23 +97,16 @@ struct SoundPage: View {
     case .hand(let h): answer = hands[h]
     case .knob: answer = knob
     }
-    return ZStack {
-      AnswerHost(answer: answer, ink: ink, ground: ink.panel, margin: 26, player: desk.player) {
-        desk.answer = $0
-        desk.shows($0)
+    return VStack(spacing: 4) {
+      ZStack {
+        AnswerHost(answer: answer, ink: ink, ground: ink.panel, margin: 26, player: desk.player) {
+          desk.answer = $0
+          desk.shows($0)
+        }
+        PictureWords(ink: ink, margin: 26)
       }
-      VStack {
-        Text("starts")
-        Spacer()
-        Text("fades")
-      }
-      HStack {
-        Text("left ear")
-        Spacer()
-        Text("right ear")
-      }
+      PictureWords.key(ink)
     }
-    .font(.look(13.5, .medium))
     .foregroundColor(ink.say.mix(ink.panel, 0.25).color)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .accessibilityElement(children: .ignore)
@@ -120,9 +116,7 @@ struct SoundPage: View {
   private func words() -> String {
     switch shown {
     case .hand(let h): return h.white
-    case .knob(let i):
-      let name = label(i), v = desk.dials.tracks[desk.front].knobs[i]
-      return abs(v - 0.5) < 0.02 ? "\(name) is where this sound was made." : "White is what \(name) adds here."
+    case .knob(let i): return SoundPictures.Answer.says(knob: label(i), at: desk.dials.tracks[desk.front].knobs[i], knob)
     }
   }
   private func say() { desk.shown = words() }
@@ -145,7 +139,8 @@ struct SoundPage: View {
         if on, shown != .knob(i) {
           shown = .knob(i)
           knob = nil
-          measure(Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs), kit)
+          about += 1
+          follow(Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs), i)
           say()
         }
         // (let go: now what the hands do is measured with the knob where it stands)
@@ -201,6 +196,20 @@ struct SoundPage: View {
 
   // MARK: measuring
 
+  /// A knob is on its way: its picture goes with it.
+  private func follow(_ of: Of, _ i: Int) {
+    later?.cancel()
+    asked += 1                                       // (what the hands did with the knob where it was comes too late)
+    let my = about
+    var plain = of.knobs
+    plain[i] = 0.5
+    desk.pictures.follow(of.key, mine: desk.mineOn(desk.front), from: plain, to: of.knobs) { got in
+      guard my == about, let got = got else { return }
+      knob = got
+      say()
+    }
+  }
+
   private func measure(_ of: Of, _ kit: Bool, after: Double) {
     later?.cancel()
     let w = DispatchWorkItem { measure(of, kit) }
@@ -214,7 +223,11 @@ struct SoundPage: View {
     if case .knob(let i) = shown {
       var plain = of.knobs
       plain[i] = 0.5
-      desk.pictures.turned(of.key, mine: mine, from: plain, to: of.knobs) { got in if my == asked, let got = got { knob = got } }
+      desk.pictures.turned(of.key, mine: mine, from: plain, to: of.knobs) { got in
+        guard my == asked, let got = got else { return }
+        knob = got
+        say()
+      }
       if turning >= 0 { return }
     }
     desk.pictures.answers(of.key, mine: mine, knobs: of.knobs, hands: SoundPictures.Hand.of(kit: kit)) { got in if my == asked { hands = got } }

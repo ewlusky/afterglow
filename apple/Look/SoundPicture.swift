@@ -78,6 +78,9 @@ struct SoundPicture: Equatable {
     let value: Double
     /// It sounds at all (else it only marks its place).
     var on: Bool { value > 0.06 }
+
+    /// This dot on its way to what it is in another picture, `t` of the way.
+    func toward(_ o: Dot, _ t: Double) -> Dot { Dot(x: o.x, y: o.y, r: r + (o.r - r) * t, ring: o.ring, time: o.time, value: value + (o.value - value) * t) }
   }
 
   func dots(rings: Int, gain: Double = 1.1) -> [Dot] {

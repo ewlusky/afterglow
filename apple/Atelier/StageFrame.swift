@@ -44,10 +44,10 @@ struct StageFrame: View {
     } else {
       switch desk.page {
       case .stage: StagePageView(layout: l)
-      case .sound: PanelFrame(layout: l, players: true) { SoundPage() }
-      case .chords: PanelFrame(layout: l, players: true) { ChordsPage() }
-      case .effects: EffectsPage(layout: l)
-      case .loops: LoopsPage(layout: l)
+      case .sound: PanelFrame(layout: l, players: true) { SoundPage().modifier(Arrives()) }
+      case .chords: PanelFrame(layout: l, players: true) { ChordsPage().modifier(Arrives()) }
+      case .effects: EffectsPage(layout: l).modifier(Arrives())
+      case .loops: LoopsPage(layout: l).modifier(Arrives())
       }
     }
   }

@@ -34,6 +34,8 @@ enum Guide {
     /// "A minor".
     var key = "C major"
     var chords = false
+    /// The chords stand by their steps in the key, not on the circle.
+    var inKey = false
     var arp = false
     /// Whose recording begins when the one being made closes (-1: nobody's).
     var next = -1
@@ -84,9 +86,9 @@ enum Guide {
     return Line(big: "Loop \(row + 1) in \(LoopTalk.beats(c.beats))", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
   }
 
-  private static func chords(_ m: Moment) -> Line {
+  static func chords(_ m: Moment) -> Line {
     if m.isKit || m.single { return Line(small: "") }   // (the page itself says why there are none)
-    return Line(small: "Tap a chord to hear it. The big ones fit \(m.key).\n" + (m.chords ? "On the pads one finger plays a whole chord." : "Turn it on, and one pad plays a whole chord."))
+    return Line(small: (m.inKey ? "Tap one of the seven chords of \(m.key).\n" : "Tap a chord to hear it. The big ones fit \(m.key).\n") + (m.chords ? "On the pads one finger plays a whole chord." : "Turn it on, and one pad plays a whole chord."))
   }
 
   private static func arp(_ m: Moment) -> Line {

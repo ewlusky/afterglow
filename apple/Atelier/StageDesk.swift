@@ -19,6 +19,10 @@ final class StageDesk: ObservableObject {
   /// What each player does, under its name.
   @Published private(set) var states = ["", "", "", ""]
   @Published private(set) var dials = Dials()
+  /// The shapes a person gave the chords, and the place of the one that was touched last.
+  @Published private(set) var book = ChordBook.kept(in: .standard) ?? ChordBook()
+  @Published private(set) var chosen: Int?
+  private var pressed: Set<Int> = []
   /// "Show me" is under way.
   @Published private(set) var shows = false
   /// The keys on the glass start from this C.
@@ -532,6 +536,7 @@ final class StageDesk: ObservableObject {
   /// Nothing the app's own pads, wheel or finger started sounds on.
   private func letGo() {
     stopTrying()
+    pressed = []
     held.allUp { send($0, $1, $2, track: $3) }
   }
 
@@ -544,6 +549,28 @@ final class StageDesk: ObservableObject {
 
   func stopTrying() { player.stop() }
 
+  func wheel(_ engine: GlowEngine) -> ChordWheel {
+    let look = NoteLook(engine: engine, track: front)
+    return ChordWheel(key: look.key, scale: look.scale, shapes: book.tracks[front], inKey: book.inKey)
+  }
+
+  /// The chord touched last gets another shape, for this player alone; while a finger holds it, it changes as it sounds.
+  func give(_ shape: ChordShape) {
+    guard let place = chosen, let engine = model?.engine else { return }
+    book.give(shape, to: place, track: front)
+    book.keep(in: .standard)
+    for s in wheel(engine).spots where s.place == place && pressed.contains(s.id) { chord(s, on: true) }
+  }
+
+  /// The circle, or the chords of the key.
+  func turnWheel() {
+    letGo()
+    chosen = nil
+    book.inKey.toggle()
+    book.keep(in: .standard)
+    speak()
+  }
+
   /// How a chord of the wheel is played by the player in front now.
   func way(_ spot: ChordWheel.Spot) -> ChordWay {
     guard let model = model, let engine = model.engine else { return .cannot }
@@ -553,7 +580,12 @@ final class StageDesk: ObservableObject {
   /// A chord of the wheel goes down or comes up.
   func chord(_ spot: ChordWheel.Spot, on: Bool) {
     let finger = 100 + spot.id
-    guard on else { return lift(finger) }
+    guard on else {
+      pressed.remove(spot.id)
+      return lift(finger)
+    }
+    pressed.insert(spot.id)
+    if chosen != spot.place { chosen = spot.place }
     guard let engine = model?.engine else { return }
     way(spot).play(spot, on: engine, track: front, dials.tracks[front]) { strike(finger, $0, press: 45, velocity: 88) }
   }
@@ -627,6 +659,7 @@ final class StageDesk: ObservableObject {
     m.front = front
     m.names = names
     m.key = keyWords()
+    m.inKey = book.inKey
     m.shown = shown
     if let model = model {
       m.picture = model.picture
@@ -686,6 +719,16 @@ final class StageDesk: ObservableObject {
             $0.arp = true
           }
         }
+        // (a chord is held, and given another shape under the finger; "key": the same on the chords of the key)
+        after(4.6) {
+          if words.contains("key") { self.turnWheel() }
+          guard let engine = self.model?.engine, let s = self.wheel(engine).spots.first(where: { $0.fits && !$0.home && $0.kind == .major }) else { return }
+          self.chord(s, on: true)
+          self.give(.sus4)
+        }
+      case "press":
+        // (a finger leans on each of the three surfaces)
+        after(4.2) { for s in self.seats.values { if let v = s.it as? FingerSurface, let at = v.home()?.at ?? v.drum(5) { v.show(point: at, press: 0.75) } } }
       case "effects":
         after(3.6) {
           self.page = .effects

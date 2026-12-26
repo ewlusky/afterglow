@@ -174,9 +174,9 @@ struct SongPanel: View {
       heading("Whole mix").padding(.top, 8)
       DotFader(label: "The whole mix", value: desk.dials.volume, ink: .bone, reset: 0.8, steps: 17) { v in desk.turn { $0.volume = v } }.frame(height: 44)
     }
-    heading("To try").padding(.top, 8)
+    heading("Room").padding(.top, 8)
     Toggle(isOn: $model.smoothRoom) { Text("Smoother room").font(.look(16, .medium)).foregroundColor(Ink.cream.color) }.tint(Ink.sun.main.color).frame(minHeight: 44)
-    Text("The echo of the room starts denser. Play a short sound with it on and off, and tell us which you like.").font(.look(14, .medium)).foregroundColor(Ink.dim.color)
+    Text("Off, as it comes: single echoes at first. On: the room’s echo starts denser.").font(.look(14, .medium)).foregroundColor(Ink.dim.color)
   }
 
   private func heading(_ s: String) -> some View { Text(s).font(.look(17)).foregroundColor(Ink.cream.color).accessibilityAddTraits(.isHeader) }

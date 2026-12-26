@@ -11,10 +11,19 @@ struct HandsHead: View {
 
   var body: some View {
     let t = app.song.selected, ink = Ink.track(t), arp = desk.page == .arp, on = arp ? app.song.tracks[t].arp : app.song.tracks[t].chords
+    ViewThatFits(in: .horizontal) {
+      row(t, ink, arp: arp, on: on, words: true)
+      row(t, ink, arp: arp, on: on, words: false)
+    }
+    .frame(height: 48)
+  }
+
+  private func row(_ t: Int, _ ink: Ink, arp: Bool, on: Bool, words: Bool) -> some View {
     HStack(spacing: 6) {
       name("Chords", .chords, ink)
       name("Arp", .arp, ink)
       Spacer(minLength: 8)
+      if !arp, !app.looks[t].isKit, !desk.single(app) { ChordLayoutButton(inKey: desk.book.inKey, ink: ink, words: words) { desk.turnWheel() } }
       Button { if arp { app.toggleArp() } else { app.toggleChords() } } label: { if on { Label("On", systemImage: "checkmark") } else { Text("Off") } }
         .buttonStyle(Chip(fill: ink.button, size: 16, wide: false, padding: 18))
         .fixedSize()
@@ -23,7 +32,6 @@ struct HandsHead: View {
         .accessibilityValue(on ? "on" : "off")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
-    .frame(height: 48)
   }
 
   private func name(_ words: String, _ page: DeskPage, _ ink: Ink) -> some View {
@@ -31,6 +39,23 @@ struct HandsHead: View {
       .buttonStyle(Chip(on: desk.page == page, fill: ink.button, lit: ink.high, size: 16, wide: false, padding: 18))
       .fixedSize()
       .accessibilityAddTraits(desk.page == page ? .isSelected : [])
+  }
+}
+
+/// What the line says; once a chord was touched and there is nothing else to say, the shapes it can have.
+struct HandsLine: View {
+  @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
+  let height: CGFloat
+
+  var body: some View {
+    let t = app.song.selected
+    if desk.page == .chords, desk.shapes, let place = desk.chosen {
+      ChordBar(wheel: desk.wheel(app), ink: Ink.track(t), chosen: place, name: { app.keyNames[(($0 % 12) + 12) % 12] }) { desk.give($0) }
+        .frame(height: height)
+    } else {
+      LineView(plain: desk.page == .effects).frame(height: height, alignment: .top)
+    }
   }
 }
 
@@ -59,7 +84,7 @@ struct HandsMain: View {
     let wheel = desk.wheel(app), laying = app.transport.recording == t && app.song.tracks[t].chords
     return WheelView(wheel: wheel, ink: Ink.track(t), notes: desk.notes,
                      closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
-                     name: { app.keyNames[(($0 % 12) + 12) % 12] }) { [weak desk] s, on in desk?.chord(s, on: on) }
+                     name: { app.keyNames[(($0 % 12) + 12) % 12] }, play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
   }
 
   /// The rings go round what is held on an instrument; a finger on them holds the key's home chord.

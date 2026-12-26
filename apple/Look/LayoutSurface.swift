@@ -11,6 +11,7 @@ final class LayoutSurface: FingerSurface {
   var layout = TouchLayout() {
     didSet {
       guard layout != oldValue else { return }
+      lamps = [:]
       wake()
     }
   }
@@ -28,6 +29,8 @@ final class LayoutSurface: FingerSurface {
   var sounding: (() -> [Int: Double])?
 
   private var ghosts: [Int: Double] = [:]
+  /// How strongly the pads under the fingers are lit, by their place in the layout (PadLamp).
+  private var lamps: [Int: Double] = [:]
   private var free = Array(0..<16)
   private var shownValues: [Double] = []
 
@@ -100,10 +103,21 @@ final class LayoutSurface: FingerSurface {
     let on = Set(fingers.values.filter { $0.index >= 0 }.map { $0.note }), all = lights(now: now, from: corner)
     let touches = all.filter { layout.pad($0.x / u, $0.y / u) != nil }
     let open = opened(now: now, from: corner), rings = open.filter { layout.pad($0.x / u, $0.y / u) != nil }
-    LayoutLight.draw(layout, values: v, touches: touches, rings: rings, lit: ghosts.filter { !on.contains($0.key) }, calm: UIAccessibility.isReduceMotionEnabled,
+    // the pad under each finger lights as a whole (a drum: the one that was struck), and goes out when it is left
+    let calm = UIAccessibility.isReduceMotionEnabled
+    var want: [Int: Double] = [:]
+    for f in fingers.values where f.index >= 0 && f.index < layout.pads.count {
+      let c = cells(CGPoint(x: f.x, y: f.y)), i = layout.pads[f.index].tile.isDrum ? f.index : layout.pad(c.x, c.y) ?? f.index
+      want[i] = max(want[i] ?? 0, PadLamp.finger(press: pressure(f), age: now - f.started, calm: calm))
+    }
+    for i in Set(lamps.keys).union(want.keys) {
+      let v = PadLamp.next(lamps[i] ?? 0, to: want[i] ?? 0, dt: dt)
+      lamps[i] = v > 0 ? v : nil
+    }
+    LayoutLight.draw(layout, values: v, touches: touches, rings: rings, lit: ghosts.filter { !on.contains($0.key) }, lamps: lamps, calm: calm,
                      size: Double(side), ink: ink, at: (x: Double(corner.x), y: Double(corner.y)), in: &list)
     let same = v == shownValues
     shownValues = v
-    return fingers.isEmpty && ghosts.isEmpty && open.isEmpty && same
+    return fingers.isEmpty && ghosts.isEmpty && lamps.isEmpty && open.isEmpty && same
   }
 }

@@ -232,7 +232,8 @@ final class StageTests: XCTestCase {
     XCTAssertFalse(p.strips[2].kit)
     XCTAssertEqual(Set(p.strips.map { $0.sound }).count, 4, "four different sounds on the four tracks")
     XCTAssertEqual(p.strips.map { $0.name.isEmpty }, [false, false, false, false])
-    XCTAssertEqual(p.strips.map { $0.level }, [0.8, 0.8, 0.8, 0.8])
+    XCTAssertEqual(p.strips.map { $0.level }, GlowStage.start, "the keys start softer than the kit")
+    XCTAssertLessThan(GlowStage.start[1], GlowStage.start[0])
 
     // each seat's surface plays its own track, whichever track is selected
     let drum = p.strips[0].notes[0], key = p.strips[1].notes[7], lead = p.strips[2].notes[12]

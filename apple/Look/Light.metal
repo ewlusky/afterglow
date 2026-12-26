@@ -15,8 +15,8 @@ struct Shape {
   float4 colour;
   float radius;       // a rectangle's corners, points
   float kind;         // 0 rounded rectangle, 1 light, 2 ring, 3 dot
-  float line;         // a ring's width, points
-  float spare;
+  float line;         // a ring's width, points; a rectangle: how light its upper rim is, 0 to 1
+  float lift;         // a rectangle: how much lighter its top is than its middle (and darker its foot), 0 to 1
 };
 
 struct Frame {
@@ -33,6 +33,7 @@ struct Out {
   float radius;
   float kind;
   float line;
+  float lift;
   float pixel;        // a pixel, in points
 };
 
@@ -53,17 +54,23 @@ vertex Out light_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
   o.radius = s.radius;
   o.kind = s.kind;
   o.line = s.line;
+  o.lift = s.lift;
   o.pixel = pixel;
   return o;
 }
 
 fragment float4 light_fragment(Out in [[stage_in]]) {
   float a;
+  float3 rgb = in.colour.rgb;
   if (in.kind < 0.5) {
     const float r = min(in.radius, min(in.extent.x, in.extent.y));
     const float2 q = abs(in.local) - in.extent + r;
     const float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
     a = clamp(0.5 - d / in.pixel, 0.0, 1.0);
+    const float down = clamp(in.local.y / max(in.extent.y, in.pixel), -1.0, 1.0);
+    rgb *= 1.0 - in.lift * down;
+    rgb = mix(rgb, float3(1.0), in.line * clamp(1.0 + d / 1.5, 0.0, 1.0) * max(-down, 0.0));
+    rgb = min(rgb, float3(1.0));
   } else if (in.kind < 1.5) {
     a = clamp(1.0 - length(in.local) / max(in.extent.x, in.pixel), 0.0, 1.0);
     a *= a;                                          // (it fades out without an edge the eye finds)
@@ -74,5 +81,5 @@ fragment float4 light_fragment(Out in [[stage_in]]) {
     a = clamp(0.5 - d / in.pixel, 0.0, 1.0);
   }
   const float alpha = in.colour.a * a;
-  return float4(in.colour.rgb * alpha, alpha);
+  return float4(rgb * alpha, alpha);
 }

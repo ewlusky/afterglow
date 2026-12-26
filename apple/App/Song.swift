@@ -46,6 +46,9 @@ struct TrackSettings: Codable, Equatable {
 /// The song: the key, the scale, the tempo and the tracks.
 struct Song: Codable, Equatable {
   static let tracks = 4
+  /// How loud each instrument starts: the keys, the pad sound, the bass, the kit. At one level for all, chords on the keys
+  /// were heard 5 dB over the drums (GlowStage.start has the same for the iPad's seats).
+  static let start = [0.64, 0.68, 0.8, 0.8]
 
   var selected = 0
   var key = 0
@@ -56,9 +59,15 @@ struct Song: Codable, Equatable {
   /// Only the scale's notes on the grid (NOISE's Hide Notes).
   var hide = false
   var tracks: [TrackSettings]
+  /// 0: kept by a version whose instruments all started at one level.
+  var mix = 1
 
   init(defaults: [Int]) {
-    tracks = (0..<Song.tracks).map { TrackSettings(sound: $0 < defaults.count ? defaults[$0] : 0) }
+    tracks = (0..<Song.tracks).map {
+      var t = TrackSettings(sound: $0 < defaults.count ? defaults[$0] : 0)
+      t.level = Song.start[$0]
+      return t
+    }
   }
 
   init(from decoder: Decoder) throws {
@@ -71,6 +80,7 @@ struct Song: Codable, Equatable {
     click = try c.decodeIfPresent(Int.self, forKey: .click) ?? 0
     hide = try c.decodeIfPresent(Bool.self, forKey: .hide) ?? false
     tracks = try c.decodeIfPresent([TrackSettings].self, forKey: .tracks) ?? []
+    mix = try c.decodeIfPresent(Int.self, forKey: .mix) ?? 0
   }
 
   mutating func tidy(sounds: Int, scales: Int, defaults: [Int]) {
@@ -82,6 +92,11 @@ struct Song: Codable, Equatable {
     if click < 0 || click > 3 { click = 0 }
     if tracks.count != Song.tracks { tracks = Song(defaults: defaults).tracks }
     for t in 0..<Song.tracks { tracks[t].tidy(sounds: sounds, fallback: t < defaults.count ? defaults[t] : 0) }
+    // (no fader was ever moved, and the sounds are those it came with: it gets the better start)
+    if mix < 1, tracks.allSatisfy({ $0.level == 0.8 && $0.mine == nil }), tracks.map({ $0.sound }) == Array(defaults.prefix(Song.tracks)) {
+      for t in 0..<Song.tracks { tracks[t].level = Song.start[t] }
+    }
+    mix = 1
   }
 }
 

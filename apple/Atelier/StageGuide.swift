@@ -171,6 +171,8 @@ enum StageGuide {
     var front = 1
     /// "A minor".
     var key = ""
+    /// The chords stand by their steps in the key, not on the circle.
+    var inKey = false
     /// What the library has to say, while it is new.
     var note = ""
     /// The sound that is being made ready; "": none is.
@@ -260,7 +262,7 @@ enum StageGuide {
     case .chords:
       if m.front < m.picture.strips.count, m.picture.strips[m.front].kit { return Line(small: "Drums play no chords. Pick another player.") }
       if m.single.contains(m.front) { return Line(small: "One note at a time: only the arp plays its chords.") }
-      return Line(small: "Tap a chord to hear it. The big ones fit \(m.key).")
+      return Line(small: m.inKey ? "Tap one of the seven chords of \(m.key)." : "Tap a chord to hear it. The big ones fit \(m.key).")
     case .effects: return Line(small: "On the whole mix. White is what each one adds.")
     case .loops:
       if Parts.rows(m.picture.sets) > 2 { return Line(small: "Tap a loop to bring it in, or a number for the whole part.") }

@@ -6,7 +6,8 @@
 // changes in perceived tonal organization in a spatial representation of musical keys", 1982): the profile of the minor
 // keys for a scale with the minor third, of the major keys for the others. A touch is halftone light: its size and
 // heat are how hard it presses. A slide leaves a short trail; a finger that lifts leaves a ring that opens; the notes a
-// chord adds are rings. The pads stay readable under all of it.
+// chord adds are rings. The pad that plays is lit as a whole under that light, and goes out after it (PadLamp). The pads
+// stay readable under all of it.
 
 import Foundation
 
@@ -89,12 +90,35 @@ struct PadRing {
   static let life = 0.55
 }
 
+/// How strongly a pad's own ground is lit while it plays, 0 ... 1: the halftone over it says where the finger is, this says
+/// which pad it is.
+enum PadLamp {
+  /// The tiles' matte shape at rest (LightList.box).
+  static let lift = 0.08, rim = 0.12
+  /// The most any pad is lit: white-hot dots still stand out from it.
+  static let most = 0.78
+
+  /// Under a finger: at once, a flash as it lands, and more the harder it presses.
+  static func finger(press: Double, age: Double, calm: Bool = false) -> Double {
+    min(most, 0.38 + 0.32 * min(1, max(0, press)) + (calm ? 0 : 0.22 * max(0, 1 - age / 0.08)))
+  }
+  /// Played by a loop, the arp, an instrument or a chord: the same light, weaker. `sounds`: how loud, 0 ... 1.
+  static func other(sounds: Double) -> Double { 0.12 + 0.28 * min(1, max(0, sounds)) }
+  /// Up at once, out within a third of a second.
+  static func next(_ was: Double, to now: Double, dt: Double) -> Double {
+    let v = max(now, was * exp(-dt / 0.09))
+    return v < 0.02 ? 0 : v
+  }
+}
+
 struct PadScene {
   var side = 5
   var tiles: [PadTile] = []          // [row * side + column], row 0 at the bottom
   var ink = Ink.sun
   /// The pads' square, points.
   var size = 408.0
+  /// How strongly each pad is lit, as `tiles` (PadLamp); a short list: the rest are not.
+  var lit: [Double] = []
   /// How far the pads have stepped back behind a touch, 0 ... 1.
   var dim = 0.0
   /// Beats to go before a loop is laid (0: none), and how far into this beat it is, 0 ... 1.
@@ -139,7 +163,8 @@ enum PadLight {
         list.dot(cx, cy, radius + (t.kind == .home ? 0 : 1), t.kind == .home ? .white : ink.deep)
         continue
       }
-      list.box(x: x, y: y, width: w, height: w, corner: corner, low(face.fill))
+      let on = i < s.lit.count ? s.lit[i] : 0
+      list.box(x: x, y: y, width: w, height: w, corner: corner, low(face.fill).mix(ink.main, on), lift: PadLamp.lift, rim: PadLamp.rim)
       // (a drum's dot stands under its name)
       list.dot(cx, t.isDrum ? y + w * 0.61 : cy, radius, s.dim > 0.01 && t.kind != .home ? face.dot.mix(ink.panel, s.dim * 0.35) : face.dot)
     }

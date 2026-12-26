@@ -152,7 +152,7 @@ private struct Strip: View {
   var body: some View {
     let tr = app.song.tracks[t], name = Said.name(app.looks[t].name)
     VStack(spacing: 8) {
-      DotFader(label: "\(name), how loud", value: tr.level, ink: Ink.track(t), reset: 0.8, upright: true, steps: high < 130 ? 7 : 11,
+      DotFader(label: "\(name), how loud", value: tr.level, ink: Ink.track(t), reset: Song.start[t], upright: true, steps: high < 130 ? 7 : 11,
                live: { min(1, sqrt(Double(app.live.meters[t]))) }, rests: !desk.sounds, quiet: tr.mute) { app.setLevel(t, $0) }
         .frame(height: high)
       Button { app.toggleMute(t) } label: { Text(tr.mute ? "Muted" : "Mute") }

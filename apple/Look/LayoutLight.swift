@@ -75,15 +75,18 @@ enum LayoutLight {
   static let lattice = 40
   static let room = lattice * lattice + 400
 
+  /// `lit`: the notes that sound without a finger, by how loud. `lamps`: how strongly a pad is lit by the finger on it
+  /// (PadLamp), by its place in `pads`.
   /// `values`: the four controls (three knobs of the sound, the hold pedal). `size`: the square, points.
-  static func draw(_ l: TouchLayout, values: [Double], touches: [PadTouch], rings: [PadRing], lit: [Int: Double] = [:], dim: Double = 0, calm: Bool = false,
+  static func draw(_ l: TouchLayout, values: [Double], touches: [PadTouch], rings: [PadRing], lit: [Int: Double] = [:], lamps: [Int: Double] = [:], dim: Double = 0, calm: Bool = false,
                    size: Double, ink: Ink, at o: (x: Double, y: Double), in list: inout LightList) {
     let u = size / TouchLayout.cells, gap = max(2, u * 0.22)
     func low(_ c: RGB) -> RGB { dim > 0.01 ? c.mix(ink.panel, min(1, dim * 1.15)) : c }
-    for p in l.pads {
+    for (i, p) in l.pads.enumerated() {
       let x = o.x + p.x * u + gap / 2, y = o.y + p.y * u + gap / 2, w = p.w * u - gap, h = p.h * u - gap, q = min(w, h)
       let face = p.tile.face(ink), sounds = p.note >= 0 ? lit[p.note] ?? 0 : 0
-      list.box(x: x, y: y, width: w, height: h, corner: min(9, q * 0.2), low(face.fill).mix(ink.main, 0.55 * sounds))
+      list.box(x: x, y: y, width: w, height: h, corner: min(9, q * 0.2), low(face.fill).mix(ink.main, max(0.55 * sounds, lamps[i] ?? 0)),
+               lift: PadLamp.lift, rim: PadLamp.rim)
       list.dot(x + w / 2, y + h * (p.tile.isDrum ? 0.61 : 0.5), q * face.radius, dim > 0.01 && p.tile.kind != .home ? face.dot.mix(ink.panel, dim * 0.35) : face.dot)
     }
     let bed = ink.deep.mix(Ink.ground, 0.35)

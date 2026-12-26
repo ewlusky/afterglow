@@ -71,6 +71,8 @@ final class SoundPictures: ObservableObject {
   private var raw: [SoundKey: SoundPicture] = [:]
   private var common: [Float]?
   private var wanted: Set<SoundKey> = []
+  /// What a knob's picture was held against last.
+  private var held: (key: SoundKey, knobs: [Double], db: [Float])?
   private let folder: URL?
 
   /// A new way of measuring gets a new number here: pictures kept from before are measured again.
@@ -155,11 +157,40 @@ final class SoundPictures: ObservableObject {
     queue.async { [weak self] in
       let out: Answer? = self?.with(mine) { engine, slot in
         let n = SoundPictures.number(key, slot), hand = SoundPictures.plainHand
-        guard let a = SoundPictures.measure(engine, n, hand, from.map { Float($0) }), let b = SoundPictures.measure(engine, n, hand, to.map { Float($0) }) else { return nil }
+        // (while one knob is turned, what it is held against stays the same)
+        let kept = self?.held.flatMap { $0.key == key && $0.knobs == from ? $0.db : nil }
+        guard let a = kept ?? SoundPictures.measure(engine, n, hand, from.map { Float($0) }), let b = SoundPictures.measure(engine, n, hand, to.map { Float($0) }) else { return nil }
+        self?.held = (key, from, a)
         return self?.answer(.press, a, b)
       }
       DispatchQueue.main.async { done(out) }
     }
+  }
+
+  /// The same while the knob is on its way: measured at once, one at a time, and only the newest place that was asked for
+  /// meanwhile comes next, at most `rate` times a second. The answers come in their order.
+  func follow(_ key: SoundKey, mine: GlowPackSound?, from: [Double], to: [Double], done: @escaping (Answer?) -> Void) {
+    let ask = { [weak self] in
+      guard let self = self else { return }
+      let began = DispatchTime.now()
+      self.turned(key, mine: mine, from: from, to: to) { [weak self] got in
+        done(got)
+        DispatchQueue.main.asyncAfter(deadline: max(.now(), began + 1 / SoundPictures.rate)) { self?.followed() }
+      }
+    }
+    if following { waiting = ask } else {
+      following = true
+      ask()
+    }
+  }
+  private static let rate = 15.0
+  // (these two belong to the main thread)
+  private var following = false
+  private var waiting: (() -> Void)?
+  private func followed() {
+    guard let next = waiting else { return following = false }
+    waiting = nil
+    next()
   }
 
   /// An effect on the whole mix: which, and its three knobs.

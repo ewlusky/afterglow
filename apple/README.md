@@ -146,7 +146,7 @@ stay in their slots, and whoever holds the engine holds it still.
   delays, turns and a mix of all channels), and the answer is as dense as noise after 12 ms, as long and as loud as
   before (`bench/roomtest.c`, in `sh build.sh check`). It is off until it is set, so the golden scripts and the pages'
   sound do not move. AFTERGLOW's song sheet has it as "Smoother room" (ATELIER's in the panel of the key and the speed), so
-  it can be judged by ear; nobody has yet.
+  it can be judged by ear: the owner liked it better off (25 December 2026), and off it stays.
 - **Voices kept back, so that a note which gives way to another fades instead of being cut off**
   (`glow_set(g, GS_VOICE_SPARE, 0, 4)`; native builds only: `AG_SPARE`). When every voice is in use the engine starts
   a new note in another's voice, and the note that was there is cut off in one frame: on a smooth sound a click (on

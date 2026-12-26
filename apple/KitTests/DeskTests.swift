@@ -391,6 +391,109 @@ final class DeskTests: XCTestCase {
     XCTAssertGreaterThan(shut, 50)
   }
 
+  /// Any chord can have any shape, on the circle and in the key, whatever the player's own chords are: what is written on it
+  /// is what is heard, and the player's settings stand as they were.
+  func testAChordPlaysTheShapeItWasGiven() throws {
+    for (key, scale) in [(0, 0), (9, 1), (4, 14), (2, 9)] {
+      for (type, shape, chords) in [(0, 1, true), (0, 2, true), (2, 1, false), (6, 2, true)] {
+        let engine = try XCTUnwrap(GlowEngine()), t = 1
+        engine.set(GS_KEY, 0, Float(key))
+        engine.set(GS_SCALE, 0, Float(scale))
+        engine.set(GS_CH_ON, t, chords ? 1 : 0)
+        engine.set(GS_CH_TYPE, t, Float(type))
+        engine.set(GS_CH_CPLX, t, Float(shape))
+        engine.source(GlowStage.surface(.keys), track: t)
+        engine.set(GS_SOUND, t, Float(try XCTUnwrap((0..<engine.builtinCount).first { engine.soundName($0) == "CHIP PLUCK" })))
+        _ = render(engine)
+        let d = Dials(reading: engine).tracks[t], semitones = NoteLook(engine: engine, track: t).scale
+        for inKey in [false, true] {
+          for given in ChordShape.allCases {
+            let bare = ChordWheel(key: key, scale: semitones, inKey: inKey)
+            let shapes = Dictionary(uniqueKeysWithValues: bare.spots.map { ($0.place, given) })
+            let wheel = ChordWheel(key: key, scale: semitones, shapes: shapes, inKey: inKey)
+            for s in wheel.spots where s.id % 6 == 0 || inKey {
+              let way = ChordWay.of(s.kind, root: s.root, track: t, d, laying: false, engine), at = "\(key) \(scale) \(type) \(shape) \(inKey) \(s.root) \(s.kind) \(way)"
+              var held = Strikes()
+              func send(_ status: Int, _ a: Int, _ b: Int, _ t: Int) { engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, status, a, b) }
+              way.play(s, on: engine, track: t, d) { held.down(1, $0, track: t, press: 45, velocity: 90, send: send) }
+              let heard = tones(render(engine, 1200), track: t)
+              if shape == 1 || s.kind.notes.count > 3 { XCTAssertEqual(heard, s.tones, at) } else { XCTAssertTrue(s.tones.isSubset(of: heard), at) }
+              held.allUp(send: send)
+              _ = render(engine, 24000)
+              XCTAssertEqual(Dials(reading: engine).tracks[t], d, at)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// The chords of the key are those the engine makes on its steps, in every scale it has.
+  func testTheChordsOfTheKeyAreTheEngines() throws {
+    let engine = try XCTUnwrap(GlowEngine()), names = glow_names_of(engine.raw).pointee
+    engine.set(GS_CH_TYPE, 0, 0)
+    for size in [1, 2] {
+      engine.set(GS_CH_CPLX, 0, Float(size))
+      for scale in 0..<engine.scaleCount {
+        engine.set(GS_SCALE, 0, Float(scale))
+        let mine = (0..<12).filter { engine.inScale(note: 60 + Int(engine.get(GS_KEY)) + $0) }, steps = ChordWheel.steps(mine)
+        if mine.count == 12 { continue }               // (chromatic: the engine makes major chords, the page shows the major key's)
+        for (d, s) in steps.enumerated() {
+          XCTAssertGreaterThan(Int(names.g_degree_chord(0, Int32(d))), 2, "\(scale) \(d)")
+          let ivs = Int(names.g_degree_ivs()), root = Int(names.g_degree_root())
+          XCTAssertEqual(root, (Int(engine.get(GS_KEY)) + s.over) % 12, "\(scale) \(d)")
+          XCTAssertEqual([ivs >> 5 & 31, ivs >> 10 & 31], Array(s.kind.notes.dropFirst()), "\(scale) \(d)")
+          if size == 2 { XCTAssertEqual(ivs >> 15 & 31, ChordWheel.seventh(mine, d)[3], "\(scale) \(d)") }
+        }
+      }
+    }
+  }
+
+  /// The seven chords of C major by name, a tile under every finger, and a shape that stays with its chord.
+  func testTheSevenChordsOfAKey() throws {
+    let major = [0, 2, 4, 5, 7, 9, 11], w = ChordWheel(key: 0, scale: major, inKey: true)
+    XCTAssertEqual(w.spots.map { ChordWheel.numeral($0) }, ["I", "ii", "iii", "IV", "V", "vi", "vii°"])
+    XCTAssertEqual(w.spots.map { $0.root }, major)
+    XCTAssertEqual(w.stepName(w.spots[1]), "Supertonic")
+    XCTAssertEqual(w.stepName(w.spots[6]), "Leading")
+    let minor = ChordWheel(key: 9, scale: [0, 2, 3, 5, 7, 8, 10], inKey: true)
+    XCTAssertEqual(minor.stepName(minor.spots[6]), "Subtonic")
+    for n in 5...7 { for i in 0..<n {
+      let t = ChordWheel.tile(i, of: n)
+      XCTAssertGreaterThanOrEqual(t.x, 0)
+      XCTAssertLessThanOrEqual(t.x + t.w, 1.0001)
+    } }
+    for (i, s) in w.spots.enumerated() {
+      let t = ChordWheel.tile(i, of: 7)
+      XCTAssertEqual(w.tile(at: t.x + t.w * 0.5, t.y + t.h * 0.5), s.id)
+    }
+    XCTAssertNil(w.tile(at: 1.2, 0.5))
+
+    var book = ChordBook()
+    book.give(.sus4, to: 104, track: 2)
+    book.give(.seven, to: 101, track: 2)
+    let g = ChordWheel(key: 0, scale: major, shapes: book.tracks[2], inKey: true)
+    XCTAssertEqual(g.spots[4].kind, .sus4)
+    XCTAssertEqual(g.spots[1].tones, [2, 6, 9, 0])
+    XCTAssertEqual(ChordWheel(key: 5, scale: major, shapes: book.tracks[2], inKey: true).spots[4].kind, .sus4, "it goes along into another key")
+    XCTAssertEqual(ChordWheel(key: 0, scale: major, shapes: book.tracks[1], inKey: true), w, "the other players' chords are theirs")
+    // (C sus2 and G sus4 are the same notes: the one under the finger is the one that is lit)
+    let twins = ChordWheel(key: 0, scale: major, shapes: [100: .sus2, 104: .sus4], inKey: true)
+    XCTAssertEqual(twins.heard([48, 50, 55])?.id, 0)
+    XCTAssertEqual(twins.heard([48, 50, 55], down: [4])?.id, 4)
+    XCTAssertEqual(twins.heard([43, 48, 50])?.id, 4)
+    XCTAssertNil(twins.heard([48, 50, 55], down: [3]), "an arp's notes light no chord beside the one that is held")
+
+    let name = "book-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    XCTAssertNil(ChordBook.kept(in: store))
+    book.inKey = true
+    book.keep(in: store)
+    XCTAssertEqual(ChordBook.kept(in: store), book)
+    book.give(.own, to: 104, track: 2)
+    XCTAssertNil(book.tracks[2][104])
+  }
+
   /// Of two effects of one family one is left on at most.
   func testNoEffectIsLeftOnInVain() {
     var d = Dials()

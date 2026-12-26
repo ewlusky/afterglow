@@ -86,6 +86,26 @@ struct Chip: ButtonStyle {
       .opacity(!enabled ? 0.42 : pressed ? 0.7 : 1)
       .contentShape(Rectangle())
       .animation(.easeOut(duration: 0.12), value: on)
+      .modifier(Sinks(pressed: pressed))
+  }
+}
+
+/// What is pressed gives way a little, and springs back.
+struct Sinks: ViewModifier {
+  let pressed: Bool
+  @Environment(\.accessibilityReduceMotion) private var calm
+  func body(content: Content) -> some View {
+    content.scaleEffect(pressed && !calm ? 0.97 : 1).animation(calm ? nil : pressed ? .easeOut(duration: 0.08) : .spring(response: 0.25, dampingFraction: 0.55), value: pressed)
+  }
+}
+
+/// A page comes up out of the dark, in an eighth of a second; a finger can play it from the first moment.
+struct Arrives: ViewModifier {
+  @State private var there = false
+  @Environment(\.accessibilityReduceMotion) private var calm
+  func body(content: Content) -> some View {
+    content.opacity(there ? 1 : 0.15).offset(y: there || calm ? 0 : 5)
+      .onAppear { withAnimation(.easeOut(duration: 0.12)) { there = true } }
   }
 }
 
@@ -170,7 +190,7 @@ struct PartNumber: View {
 struct Dims: ButtonStyle {
   @Environment(\.isEnabled) private var enabled
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.opacity(!enabled ? 0.42 : configuration.isPressed ? 0.55 : 1).contentShape(Rectangle())
+    configuration.label.opacity(!enabled ? 0.42 : configuration.isPressed ? 0.55 : 1).contentShape(Rectangle()).modifier(Sinks(pressed: configuration.isPressed))
   }
 }
 

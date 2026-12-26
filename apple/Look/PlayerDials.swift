@@ -146,7 +146,7 @@ enum ChordWay: Equatable {
   case own
   /// Its root, with the chords set to this kind (g_chord_type_name) and size for the one note.
   case set(type: Int, shape: Int)
-  /// Its three notes, each by itself.
+  /// Its notes, each by itself: the chords rest meanwhile (no strum, no voicing).
   case notes
   /// Not now: the loop would play another chord than the one that was heard.
   case cannot
@@ -154,10 +154,44 @@ enum ChordWay: Equatable {
   /// `laying`: a loop of this player is being laid, or counted in.
   static func of(_ kind: ChordWheel.Kind, root: Int, track: Int, _ d: PlayerDials, laying: Bool, _ engine: GlowEngine) -> ChordWay {
     if laying && !d.chords { return .notes }
-    let over = third(root, track: track, d, engine), same = over.map { ($0.third ?? kind.notes[1]) == kind.notes[1] && $0.fifth == kind.notes[2] } ?? false
+    let over = third(root, track: track, d, engine), four = kind.notes.count > 3
+    var same = over.map { ($0.third ?? kind.notes[1]) == kind.notes[1] && $0.fifth == kind.notes[2] } ?? false
+    // (one of four notes is that very chord: a player that makes three, or five, makes another)
+    if same && four { same = d.shape == 2 && seventh(root, track: track, d, engine) == kind.notes[3] }
     if laying { return same ? .own : .cannot }
     // (a player set to fifths still says which chord it is when the wheel is tapped)
-    return same && d.shape != 0 ? .own : .set(type: kind == .major ? 1 : kind == .minor ? 2 : 3, shape: max(1, d.shape))
+    if same && d.shape != 0 { return .own }
+    let size = max(1, d.shape), key = Int(engine.get(GS_KEY)), scale = (0..<12).filter { engine.inScale(note: 60 + key + $0) }
+    let from = ((root - key) % 12 + 12) % 12, chromatic = scale.count == 12
+    let step = chromatic ? nil : ChordWheel.parent(scale).firstIndex(of: from)
+    // (the key's own chord on this note: made as such, its seventh and what comes over it are the key's too)
+    if let i = step, i < 7, ChordWheel.steps(scale)[i].kind == kind { return .set(type: 0, shape: size) }
+    switch kind {
+    case .major: return .set(type: 1, shape: size)
+    case .minor: return .set(type: 2, shape: size)
+    case .diminished: return .set(type: 3, shape: size)
+    case .augmented: return .set(type: 5, shape: size)
+    case .sus2: return .set(type: 6, shape: size)
+    case .sus4: return .set(type: 7, shape: size)
+    case .majorSeven: return .set(type: 1, shape: 2)
+    case .minorSeven: return .set(type: 2, shape: 2)
+    case .seven:
+      // (no kind of the engine's is a dominant seventh: it makes one only on a note outside the key, and where the key has
+      // one itself)
+      if chromatic { return .notes }
+      guard let i = step else { return .set(type: 0, shape: 2) }
+      return i < 7 && ChordWheel.seventh(scale, i) == [0, 4, 7, 10] ? .set(type: 0, shape: 2) : .notes
+    case .other: return .notes
+    }
+  }
+
+  /// The seventh that a player set to sevenths puts over a root; nil: not known.
+  private static func seventh(_ root: Int, track: Int, _ d: PlayerDials, _ engine: GlowEngine) -> Int? {
+    if d.type > 0 { return d.type == 1 ? 11 : d.type == 3 ? 9 : 10 }
+    let key = Int(engine.get(GS_KEY)), scale = (0..<12).filter { engine.inScale(note: 60 + key + $0) }
+    if scale.count == 12 { return 11 }
+    guard let i = ChordWheel.parent(scale).firstIndex(of: ((root - key) % 12 + 12) % 12) else { return 10 }
+    return ChordWheel.seventh(scale, i)[3]
   }
 
   /// The third (nil: it plays none) and the fifth that a player's chords put over a root, in semitones; nil: not known.
@@ -187,7 +221,11 @@ extension ChordWay {
     let note = ChordWheel.note(spot.root, from: 48)
     switch self {
     case .cannot: return
-    case .notes: return strike(spot.kind.notes.map { note + $0 })
+    case .notes:
+      if now.chords { engine.set(GS_CH_ON, t, 0) }
+      strike((now.bass ? [note - 12] : []) + spot.kind.notes.map { note + $0 })
+      if now.chords { engine.set(GS_CH_ON, t, 1) }
+      return
     case .own: break
     case .set(let type, let shape):
       engine.set(GS_CH_TYPE, t, Float(type))

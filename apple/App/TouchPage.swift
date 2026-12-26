@@ -10,6 +10,11 @@ struct TouchPage: View {
   @Environment(\.dismiss) private var dismiss
   @State private var hand = SoundPictures.Hand.press
   @State private var answers: [SoundPictures.Hand: SoundPictures.Answer] = [:]
+  /// The knob that was turned last and what it does (-1: the picture shows what the hand does).
+  @State private var knob = -1
+  @State private var turned: SoundPictures.Answer?
+  /// Which sound and knob the picture is about: an answer for the one before is not shown.
+  @State private var about = 0
   /// Which measurement is awaited: an older one that comes late is not shown.
   @State private var asked = 0
   @State private var later: DispatchWorkItem?
@@ -33,7 +38,8 @@ struct TouchPage: View {
       ScrollView {
         VStack(spacing: 0) {
           picture(ink)
-          Text(hand.white).font(.look(17)).foregroundColor(.white).multilineTextAlignment(.center).padding(.horizontal, 20).padding(.bottom, 8)
+          PictureWords.key(ink).padding(.bottom, 8)
+          Text(words(look, tr)).font(.look(17)).foregroundColor(.white).multilineTextAlignment(.center).padding(.horizontal, 20).padding(.bottom, 8)
           ForEach(SoundPictures.Hand.of(kit: look.isKit), id: \.self) { h in row(h, ink) }
           HStack(alignment: .top, spacing: 14) {
             ForEach(0..<3, id: \.self) { i in
@@ -70,10 +76,13 @@ struct TouchPage: View {
       let kit = app.looks[app.song.selected].isKit
       if !SoundPictures.Hand.of(kit: kit).contains(hand) { hand = kit ? .strike : .press }
       answers = [:]
+      still()
       measure()
     }
-    .onChange(of: tr.macros) { _, _ in
-      // (while a knob moves it is not measured at every step, but a moment after it rests)
+    .onChange(of: tr.macros) { old, new in
+      // (one knob moves: its picture goes with it; what the hands do is measured a moment after it rests)
+      let moved = new.indices.filter { !old.indices.contains($0) || old[$0] != new[$0] }
+      if moved.count == 1 { follow(moved[0], new) } else { still() }
       later?.cancel()
       let w = DispatchWorkItem { measure() }
       later = w
@@ -82,23 +91,37 @@ struct TouchPage: View {
     .onDisappear { desk.stopTrying() }
   }
 
+  /// What the picture shows, in words.
+  private func words(_ look: TrackLook, _ tr: TrackSettings) -> String {
+    guard knob >= 0, knob < tr.macros.count else { return hand.white }
+    return SoundPictures.Answer.says(knob: Said.name(knob < look.macros.count ? look.macros[knob] : "Knob \(knob + 1)"), at: tr.macros[knob], turned)
+  }
+
+  /// The picture is about the hand again.
+  private func still() {
+    knob = -1
+    turned = nil
+    about += 1
+  }
+
+  private func follow(_ i: Int, _ knobs: [Double]) {
+    if knob != i {
+      still()
+      knob = i
+    }
+    let t = app.song.selected, my = about
+    var plain = knobs
+    plain[i] = 0.5
+    desk.pictures.follow(StripSurface.key(app, t), mine: app.song.tracks[t].mine.flatMap { app.mine($0) }, from: plain, to: knobs) { got in
+      if my == about, let got = got { turned = got }
+    }
+  }
+
   private func picture(_ ink: Ink) -> some View {
     ZStack {
-      AnswerHost(answer: answers[hand], ink: ink, player: desk.player) { desk.answer = $0 }
-      VStack {
-        Text("starts")
-        Spacer()
-        Text("fades")
-      }
-      .padding(.vertical, 2)
-      HStack {
-        Text("left ear")
-        Spacer()
-        Text("right ear")
-      }
-      .padding(.horizontal, 26)
+      AnswerHost(answer: knob >= 0 ? turned ?? answers[hand] : answers[hand], ink: ink, player: desk.player) { desk.answer = $0 }
+      PictureWords(ink: ink, margin: 20).padding(.horizontal, 14)
     }
-    .font(.look(13.5))
     .foregroundColor(Ink.quiet.color)
     .frame(height: 262)
     .accessibilityElement(children: .ignore)
@@ -106,9 +129,10 @@ struct TouchPage: View {
   }
 
   private func row(_ h: SoundPictures.Hand, _ ink: Ink) -> some View {
-    let on = hand == h
+    let on = hand == h && knob < 0
     return Button {
       hand = h
+      still()
       desk.play(h)
     } label: {
       HStack(spacing: 14) {
