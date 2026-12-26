@@ -716,6 +716,8 @@ int main(int argc, char **argv)
             CHECK(t != NULL, "a shape with two points on its edge opens (%s)", t ? "" : why);
             if (t) {
                 float *l = NULL, *r = NULL;
+                play(t, 48000, 0.1, 256, &l, &r);   /* it runs free: from before the note */
+                free(l); free(r);
                 tropic_note_on(t, 0, 2, 60, 127);
                 play(t, 48000, 0.5, 256, &l, &r);
                 tropic_close(t);
@@ -962,7 +964,7 @@ int main(int argc, char **argv)
             /* what is wired to a grain source against the same set by hand: a wire on Scan counts once; an LFO is there for the
                first grain; the second reads its settings at the last step before it, 47960 samples into the note, an LFO's shape
                from its 128 points and a Multi-mod a hundred samples of 44.1 kHz ahead (which nothing else hears); and a level whose one wire has no weight
-               is full */
+               is full in the legacy mode alone */
             {
                 const char *const lfo_from = "<PARAM id=\"LFO 1 Wave Shape\" value=\"3.0\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"0.09999999403953552\"/>";
 #define LFO(shape, speed) "<PARAM id=\"LFO 1 Wave Shape\" value=\"" shape "\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"" speed "\"/>"
@@ -975,13 +977,14 @@ int main(int argc, char **argv)
                     "  <PARAM id=\"Multi-mod 1 BPM Sync Enabled\" value=\"0.0\"/>\n  <PARAM id=\"Multi-mod 1 Polarity\" value=\"0.0\"/>\n"
                     "  <PARAM id=\"Multi-mod 1 Frequency\" value=\"0.01\"/>";
                 const char *const level_from = "<PARAM id=\"Source 4 Level\" value=\"0.6595880389213562\"/>", *const level_to = "<PARAM id=\"Source 4 Level\" value=\"1.0\"/>";
+                const char *const legacy_off = "<PARAM id=\"Modulation Legacy Mode\" value=\"0.0\"/>", *const legacy_on = "<PARAM id=\"Modulation Legacy Mode\" value=\"1.0\"/>";
                 const double saw = .8 * 47960 / 48000 * 128 / 127, slow = .4 * 47960 / 48000 * 128, part = slow - floor(slow);
                 const double sine = .5 + .5 * ((1 - part) * sin(3.141592653589793 / 64 * floor(slow)) + part * sin(3.141592653589793 / 64 * (floor(slow) + 1)));
                 char by_hand[6][700];
                 const char *const rest = strstr(GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "/>") + 2;
                 const double place[6] = {.5, saw, slow / 63, sine, 2 * .4 * (47960 / 48000.0 + 100 / 44100.0), 0};
                 for (int k = 0; k < 6; ++k) snprintf(by_hand[k], sizeof by_hand[k], "<PARAM id=\"Source 4 Granular Position\" value=\"%.9f\"/>%s", place[k], rest);
-                const struct { const char *what, *wired, *source, *dest, *weight, *from, *to, *still, *still_from, *still_to; long at; } c[8] = {
+                const struct { const char *what, *wired, *source, *dest, *weight, *from, *to, *still, *still_from, *still_to; long at; } c[9] = {
                     {"a wire on Scan counts once", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Strike 1:0", "Source 4:24", "0.1", NULL, NULL,
                      GRAIN("0.0", "0.02", "0.0", "1.0", "0.6"), NULL, NULL, 48010},
                     {"a first grain hears a sine LFO", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "LFO 1:0", "Source 4:16", "1.0", lfo_from, LFO("3.0", "0.01"), by_hand[0], NULL, NULL, 10},
@@ -989,11 +992,13 @@ int main(int argc, char **argv)
                     {"a triangle LFO moves the second grain", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "LFO 1:0", "Source 4:16", "1.0", lfo_from, LFO("4.0", "0.01"), by_hand[2], NULL, NULL, 48010},
                     {"a sine LFO moves the second grain", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "LFO 1:0", "Source 4:16", "1.0", lfo_from, LFO("3.0", "0.01"), by_hand[3], NULL, NULL, 48010},
                     {"a Multi-mod moves the second grain", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Multi-mod 1:0", "Source 4:16", "1.0", multi_from, multi_to, by_hand[4], NULL, NULL, 48010},
-                    {"a level with one wire of no weight is full", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Strike 1:0", "Source 4:0", "0.0", NULL, NULL,
+                    {"a level with one wire of no weight is full", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Strike 1:0", "Source 4:0", "0.0", legacy_off, legacy_on,
                      GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), level_from, level_to, 10},
+                    {"and as it is set out of the legacy mode", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Strike 1:0", "Source 4:0", "0.0", NULL, NULL,
+                     GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), NULL, NULL, 10},
                     {"a tuning with one wire of no weight stays", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Strike 1:0", "Source 4:2", "0.0", NULL, NULL,
                      GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), NULL, NULL, 10}};
-                for (int k = 0; k < 8; ++k) {
+                for (int k = 0; k < 9; ++k) {
                     float *right[2] = {NULL, NULL};
                     n1 = wired_grains(laws, c[k].wired, c[k].source, c[k].dest, c[k].weight, c[k].from, c[k].to, 1.45, &x, &right[0]);
                     n2 = wired_grains(laws, c[k].still, NULL, NULL, NULL, c[k].still_from, c[k].still_to, 1.45, &y, &right[1]);
@@ -1295,6 +1300,70 @@ int main(int argc, char **argv)
             CHECK(left[2] == 1 && same < 1e-6, "one of a note's does not, and is counted as left out (%.4f, %d)", same, left[2]);
         }
         for (int k = 0; k < 3; ++k) free(heard[k]);
+    }
+
+    /* unison goes out from the note: two voices are the note and one step above it, three have one a step below too; and once a
+       source's FM amount is above 0, though nothing modulates it, they all play in the middle */
+    for (int k = 0; k < 4; ++k) {
+        char from[400], to[400];
+        const char *const shape = "<PARAM id=\"Source 1 Wavetable Stereo Spread\" value=\"%s\"/>\n  <PARAM id=\"Source 1 Wavetable Unison\" value=\"%s\"/>";
+        const char *const fm = "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.0\"/>";
+        snprintf(from, sizeof from, shape, "0.0", "0.0");
+        snprintf(to, sizeof to, shape, k < 2 ? "0.0" : "1.0", k == 1 ? "0.5" : "0.15");
+        third_from = "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.1000000014901161\"/>";
+        third_to = "<PARAM id=\"Source 1 Wavetable Detune\" value=\"0.5\"/>";
+        t = open_changed_twice(laws, "wave/sine.equatorpreset", from, to, fm, k == 3 ? "<PARAM id=\"Source 1 FM Source Amount 1\" value=\"0.001\"/>" : fm, 48000, NULL, why);
+        third_from = third_to = NULL;
+        CHECK(t != NULL, "a sine with unison opens (%s)", t ? "" : why);
+        if (!t) break;
+        float *l = NULL, *r = NULL;
+        tropic_note_on(t, 0, 2, 69, 127);
+        n = play(t, 48000, 1.0, 256, &l, &r);
+        tropic_close(t);
+        if (k < 2) {
+            const double note = pitch_level(l + 9600, 24000, 440), above = pitch_level(l + 9600, 24000, 440 * 1.025),
+                below = pitch_level(l + 9600, 24000, 440 / 1.025), middle = pitch_level(l + 9600, 24000, 440 * sqrt(1.025));
+            CHECK(note > 0.001 && above > 0.8 * note && middle < 0.1 * note && (k ? below > 0.8 * note : below < 0.1 * note),
+                  "%d unison voices: %.4f on the note, %.4f a step above, %.4f a step below", k + 2, note, above, below);
+        }
+        else {
+            const double apart = left_over(l + 9600, r + 9600, 24000);
+            CHECK(rms(l + 9600, 24000) > 0.001 && (k == 3 ? apart < 1e-4 : apart > 0.5), "unison %s (%.4f between the ears)", k == 3 ? "closes with FM" : "spreads", apart);
+        }
+        free(l); free(r);
+    }
+
+    /* a note's Multi-mod goes in steps of a hundred samples of 44.1 kHz: five semitones up for its first half and back, which
+       leaves the note ahead by 7.33 turns; one more point on its left edge holds it for a step more, 0.33 of a turn */
+    {
+        double ahead[3] = {0, 0, 0};
+        const char *const multi = "<PARAM id=\"Multi-mod 1 Mode\" value=\"%d.0\"/>\n  <PARAM id=\"Multi-mod 1 Trigger Enabled\" value=\"%d.0\"/>\n"
+            "  <PARAM id=\"Multi-mod 1 Release Enabled\" value=\"0.0\"/>\n  <PARAM id=\"Multi-mod 1 Level\" value=\"1.0\"/>\n"
+            "  <PARAM id=\"Multi-mod 1 BPM Sync Enabled\" value=\"0.0\"/>\n  <PARAM id=\"Multi-mod 1 Polarity\" value=\"0.0\"/>\n"
+            "  <PARAM id=\"Multi-mod 1 Frequency\" value=\"%s\"/>";
+        for (int k = 0; k < 3; ++k) {
+            char from[700], to[700];
+            snprintf(from, sizeof from, multi, 2, 0, "0.4999999701976776"); snprintf(to, sizeof to, multi, 0, 1, "0.25");
+            third_from = "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n      <NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"0.0\"/>";
+            third_to = k < 2 ? "<NODE x=\"0.0\" y=\"1.0\" coef=\"0.0\"/><NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/><NODE x=\"0.5\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"0.0\"/>"
+                : "<NODE x=\"0.0\" y=\"1.0\" coef=\"0.0\"/><NODE x=\"0.0\" y=\"1.0\" coef=\"0.0\"/><NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/><NODE x=\"0.5\" y=\"0.0\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"0.0\"/>";
+            t = open_changed_twice(laws, "wave/sine.equatorpreset", from, to, "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"",
+                                   k ? "source=\"Multi-mod 1:0\" dest=\"Source 1:1\" weight=\"0.1041666667\"" : "source=\"Multi-mod 1:0\" dest=\"Source 1:1\" weight=\"0.0\"", 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a Multi-mod on a pitch opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 69, 127);
+            play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            double re = 0, im = 0;
+            for (long i = 12000; i < 36000; ++i) { const double a = 2 * 3.141592653589793 * 440 * i / 48000; re += l[i] * cos(a); im += l[i] * sin(a); }
+            ahead[k] = atan2(re, im) / (2 * 3.141592653589793);
+            free(l); free(r);
+        }
+        const double once = ahead[1] - ahead[0], twice = ahead[2] - ahead[1];
+        CHECK(fabs(once - floor(once) - 0.334) < 0.012, "a Multi-mod goes in steps (%.3f of a turn ahead)", once - floor(once));
+        CHECK(fabs(twice - floor(twice) - 0.334) < 0.012, "a second point on its edge holds it for a step (%.3f of a turn more)", twice - floor(twice));
     }
 
     /* a key curve is read a hair above the key (fixes.py, "key tracking reads a hair above the key"): one that jumps up between

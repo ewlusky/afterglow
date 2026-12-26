@@ -1599,6 +1599,13 @@ private:
         }
     }
 
+    // tropic: a wave with any FM on its knobs has its unison in the middle, however far the Stereo Spread is turned; an amount
+    // that only comes over a wire leaves it spread (fixes.py, "FM closes the unison")
+    float unisonSpread (const float spread) const noexcept
+    {
+        return config.fmAmounts[0] > 0.0F || config.fmAmounts[1] > 0.0F ? 0.0F : spread;
+    }
+
     static void tuneOscillators (Voice& voice, int oscillatorCount, float detune, float spread) noexcept
     {
         if (voice.unison == oscillatorCount && voice.detune == detune && voice.spread == spread)
@@ -1610,11 +1617,12 @@ private:
         {
             const auto offset = oscillatorCount == 1 ? 0.0F
                 : 2.0F * static_cast<float> (i) / static_cast<float> (oscillatorCount - 1) - 1.0F;
-            const auto voicePosition =
-                static_cast<float> (i) - 0.5F * static_cast<float> (oscillatorCount - 1);
+            // tropic: the first voice is the note itself, the next one step above it, one below, two above, two below, from left
+            // to right; a step is a twentieth of the Detune in ratio (fixes.py, "unison goes out from the note")
+            const auto stepAway = 1.0 + 0.05 * static_cast<double> (detune) * ((i + 1) / 2);
             const auto angle = (1.0 + offset * spread) * (pi / 4.0);
             voice.oscillators[static_cast<std::size_t> (i)] = {
-                std::exp2 (voicePosition * detune * (85.0 / 1200.0)),
+                i % 2 != 0 ? stepAway : 1.0 / stepAway,
                 singleWavetableGain
                     * static_cast<float> (std::cos (angle)) / inverseSqrt2,
                 singleWavetableGain
@@ -1850,7 +1858,7 @@ private:
         {
             voice.symmetry = config.wavetableSymmetry;
             voice.wavetablePulseWidth = config.wavetablePulseWidth;
-            tuneOscillators (voice, config.wavetableUnison, config.wavetableDetune, config.wavetableStereoSpread);
+            tuneOscillators (voice, config.wavetableUnison, config.wavetableDetune, unisonSpread (config.wavetableStereoSpread));
         }
         updateVoicePitch (voice);
         if (voice.envelopeStage == EnvelopeStage::Pluck)
@@ -2206,7 +2214,7 @@ private:
         if (config.source == SourceType::WavetableAsset)
         {
             voice.symmetry = config.wavetableSymmetry;
-            tuneOscillators (voice, config.wavetableUnison, config.wavetableDetune, config.wavetableStereoSpread);
+            tuneOscillators (voice, config.wavetableUnison, config.wavetableDetune, unisonSpread (config.wavetableStereoSpread));
         }
         updateVoicePitch (*selected);
         if (config.source == SourceType::Sampler && sample != nullptr)
@@ -2889,7 +2897,7 @@ private:
         voice.wavetableDetune = control (Dest::WavetableDetune, config.wavetableDetune);
         tuneOscillators (voice, 1 + static_cast<int> (std::round (4.0F * unison)),
             voice.wavetableDetune,
-            control (Dest::WavetableStereoSpread, config.wavetableStereoSpread));
+            unisonSpread (control (Dest::WavetableStereoSpread, config.wavetableStereoSpread)));
     }
 
     // tropic: worked out here and now, past the line between two points of the control grid, which is up to twenty samples late

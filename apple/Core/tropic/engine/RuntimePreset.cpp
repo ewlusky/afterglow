@@ -2647,7 +2647,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ", true);   // tropic: its comb adds too
         // tropic: wires to a source's level that all have no weight play it at full, whatever its knob says; one from the
-        // volume envelope alone does not (fixes.py, "a level wired to nothing is full")
+        // volume envelope alone does not, nor any in a preset whose Modulation Legacy Mode is off (fixes.py, "a level wired to nothing is full")
         bool idle = false, wired = false;
         for (const auto& connection : document.connections())
             if (! legacy && connection.destination == "Source " + std::to_string (i + 1) + ":0")
@@ -2656,7 +2656,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 wired = wired || ! weight || *weight != 0.0;
                 idle = idle || connection.source != "Amp Envelope:0";
             }
-        if (idle && ! wired)
+        if (idle && ! wired && number (parameters, "Modulation Legacy Mode", 1.0) > 0.5)
         {
             runtime.sources[i].config.performance.normalizedLevel = 1.0F;
             runtime.sources[i].config.level = mixerGain (1.0F);
@@ -4300,6 +4300,7 @@ void PresetProcessor::releaseModulationChannel (
         detail::defaultMpeSlide;
 }
 
+static constexpr double multiModReach = 20.0;   // tropic: samples until a source has glided to what it reads: its control interval
 static constexpr double grainStepSeconds = 100.0 / 44100.0;   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
 
 // tropic: a portamento's time, Studio's at Portamento Duration 0.3 and 0.5 (0.270 and 1.64 s): a line through two
@@ -5019,13 +5020,15 @@ PresetProcessor::modulationFrames (
             const auto& config = multiMods[lane];
             const auto& playhead = config.trigger
                 ? voice.multiMod[lane] : freeMultiMod[lane];
-            const auto y = evaluateMultiModCurve (
-                config.curve, static_cast<float> (playhead.position));
+            // tropic: read where it is on its way from one step to the next (fixes.py, "a Multi-mod goes in steps")
+            const auto along = (playhead.ticks + multiModReach) / (grainStepSeconds * rate) - playhead.step;
+            const auto y = playhead.from + (playhead.to - playhead.from)
+                * static_cast<float> (std::clamp (along, 0.0, 1.0));
             const auto level = std::clamp (
                 config.level + routeSum (
                     RuntimeModulationDestination::MultiModLevel, lane),
                 0.0F, 1.0F);
-            const auto value = config.bipolar ? 2.0F * y - 1.0F : y;
+            const auto value = y;   // tropic: two-sided already where it is worked out (fixes.py, "a Multi-mod goes in steps")
             frame.multiModFrequencies[lane] = std::clamp (
                 config.frequency + routeSum (
                     RuntimeModulationDestination::MultiModFrequency, lane),
@@ -5052,22 +5055,64 @@ PresetProcessor::modulationFrames (
     return frames;
 }
 
+// tropic: a Multi-mod is worked out once every hundred samples, for a step further on, and goes there in a straight line
+// until the next; it is at nothing until its first. A step that comes past a jump in the shape stops just before it, and
+// the jump is made in the next (fixes.py, "a Multi-mod goes in steps")
+void PresetProcessor::settleMultiMod (
+    const std::size_t lane, MultiModPlayhead& playhead, const float requestedFrequency) const noexcept
+{
+    const auto length = grainStepSeconds * rate;
+    const auto step = std::floor ((playhead.ticks + multiModReach) / length + 1.0e-6);
+    if (step == playhead.step)
+        return;
+    playhead.step = step;
+    playhead.from = playhead.to;
+    if (step <= 0.0)
+        return;
+    const auto& config = multiMods[lane];
+    auto later = playhead;
+    stepMultiMod (lane, later, requestedFrequency, multiModReach + length);
+    auto place = later.position;
+    if (place < playhead.seen)
+        place = config.loopEnd;
+    for (std::size_t point = 1; point < config.curve.pointCount; ++point)
+    {
+        const auto jump = static_cast<double> (config.curve.points[point].x);
+        if (config.curve.points[point].x == config.curve.points[point - 1].x
+            && config.curve.points[point].x > config.curve.points[0].x && jump > playhead.seen && jump <= place)
+        {
+            place = jump;
+            break;
+        }
+    }
+    playhead.seen = later.position;
+    const auto next = evaluateMultiModCurve (config.curve, static_cast<float> (place));
+    playhead.to = config.bipolar ? 2.0F * next - 1.0F : next;
+}
+
 // tropic: moves a Multi-mod on by any number of samples (fixes.py, "grains read a Multi-mod a step ahead")
 void PresetProcessor::stepMultiMod (
     const std::size_t lane, MultiModPlayhead& playhead, const float requestedFrequency, const double samples) const noexcept
 {
+    playhead.ticks += samples;
     if (playhead.complete)
         return;
     const auto& config = multiMods[lane];
     const auto frequency = std::clamp (requestedFrequency, 0.0F, 1.0F);
     playhead.begun = true;
+    // tropic: every further point drawn on the left edge holds a note's shape there for a step (fixes.py, "a Multi-mod goes in steps")
+    auto held = 0.0;
+    for (std::size_t point = 1; point < config.curve.pointCount && config.curve.points[point].x == config.curve.points[0].x; ++point)
+        held += grainStepSeconds * rate;
+    if (playhead.ticks <= held)
+        return;
     double advance = 40.0 * static_cast<double> (frequency) / rate;
     if (config.sync)
     {
         const auto syncBeats = studioSyncBeats (frequency, 28);   // tropic: as above
         advance = syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0;
     }
-    advance *= samples;
+    advance *= std::min (samples, playhead.ticks - held);
     if (advance == 0.0)
         return;
     if (config.mode == MultiModMode::Sustain
@@ -5186,6 +5231,7 @@ void PresetProcessor::advanceModulation (
     const auto advanceLane = [this] (const std::size_t lane, MultiModPlayhead& playhead, const float requestedFrequency)
     {
         stepMultiMod (lane, playhead, requestedFrequency, 1.0);
+        settleMultiMod (lane, playhead, requestedFrequency);
     };
     // tropic: what the free-running ones give now, for wires to themselves and to each other, as for the LFOs above
     // (fixes.py, "a modulator that drives itself")

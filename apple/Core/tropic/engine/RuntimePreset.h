@@ -364,6 +364,11 @@ private:
         bool release = false;
         bool complete = false;
         bool begun = false;   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
+        double ticks = 0.0;   // tropic: since the note began, and the step it is on, from where to where (fixes.py, "a Multi-mod goes in steps")
+        double step = -1.0;
+        double seen = 0.0;
+        float from = 0.0F;
+        float to = 0.0F;
     };
     struct LfoPlayhead
     {
@@ -417,6 +422,7 @@ private:
     };
 
     void stepMultiMod (std::size_t lane, MultiModPlayhead& playhead, float requestedFrequency, double samples) const noexcept;   // tropic: as above
+    void settleMultiMod (std::size_t lane, MultiModPlayhead& playhead, float requestedFrequency) const noexcept;   // tropic: (fixes.py, "a Multi-mod goes in steps")
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;
     [[nodiscard]] MidiEvent captureTuningCents (const MidiEvent& event) noexcept;
     void releaseModulationChannel (int channel, bool allSoundOff) noexcept;
