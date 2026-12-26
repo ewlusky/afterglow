@@ -1571,6 +1571,42 @@ int main(int argc, char **argv)
         }
     }
 
+    /* an LFO and a filter's cutoff go in the same steps, with a line between: the first starts from nothing, or from the knob
+       (fixes.py, "an LFO goes in steps", "a cutoff goes in straight lines of Hz"). Each against the same note without its wire */
+    {
+        static const char *const spare = "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"", *const straight = "<PRESS0>\n    <CURVE_STATE/>";
+        static const char *const bent = "<PRESS0>\n    <CURVE_STATE>\n      <NODE x=\"0.0\" y=\"0.0\" coef=\"-1.0\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>\n    </CURVE_STATE>";
+        static const char *const wires[3] = {"source=\"LFO 1:0\" dest=\"Source 1:0\" weight=\"-0.6\"", "source=\"Envelope 2:0\" dest=\"Filter 1:0\" weight=\"-1.0\"",
+                                             "source=\"Press 1:0\" dest=\"Source 1:0\" weight=\"-0.6\""};
+        for (int k = 0; k < 3; ++k) {
+            float *l[2] = {NULL, NULL}, *r = NULL;
+            for (int wired = 0; wired < 2; ++wired) {
+                if (k == 1) { third_from = "id=\"Filter 1 Cutoff\" value=\"0.5\""; third_to = "id=\"Filter 1 Cutoff\" value=\"0.9\""; }
+                t = k == 1 ? open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset", "id=\"Filter 1 Resonance\" value=\"0.7\"", "id=\"Filter 1 Resonance\" value=\"0.1\"",
+                                                spare, wired ? wires[k] : spare, 44100, NULL, why)
+                           : open_changed_twice(laws, "wave/sine.equatorpreset", straight, k == 2 && wired ? bent : straight,
+                                                spare, wired || k == 2 ? wires[k] : spare, 44100, NULL, why);
+                third_from = third_to = NULL;
+                CHECK(t != NULL, "a sound for the steps opens (%s)", t ? "" : why);
+                if (!t) break;
+                tropic_note_on(t, 0, 2, 108, 100);
+                if (k == 2) { play(t, 44100, 0.2, 256, &l[wired], &r); free(l[wired]); free(r); tropic_press(t, 0, 2, 127); }
+                play(t, 44100, 0.1, 256, &l[wired], &r);
+                tropic_close(t);
+                free(r);
+            }
+            if (l[0] && l[1]) {
+                const double first = rms(l[1], 42) / rms(l[0], 42), second = rms(l[1] + 130, 42) / rms(l[0] + 130, 42);
+                if (k == 0) CHECK(first > 1.5 * second, "an LFO comes from nothing in a note's first step (%.3f, then %.3f)", first, second);
+                if (k == 1) CHECK(rms(l[1] + 63, 21) / rms(l[0] + 63, 21) > 2.5 * second,   /* (on a line of the knob it is down far sooner) */
+                                  "a cutoff goes down on a straight line of Hz (%.3f, then %.3f)", rms(l[1] + 63, 21) / rms(l[0] + 63, 21), second);
+                /* a press goes to its new place in a straight line, whatever its curve (fixes.py, "a touch's curve bends where it goes, not its way") */
+                if (k == 2) CHECK(fabs(left_over(l[1], l[0], 1200)) < 0.01, "a bent press goes there as a straight one does (%.4f left over)", left_over(l[1], l[0], 1200));
+            }
+            free(l[0]); free(l[1]);
+        }
+    }
+
     /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */
     {
         float *heard[3] = {NULL, NULL, NULL};

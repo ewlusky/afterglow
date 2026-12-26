@@ -4714,6 +4714,7 @@ void PresetProcessor::findEverySample() noexcept
     using Destination = RuntimeModulationDestination;
     using Source = RuntimeModulationSource;
     everySample = {};
+    cutoffsMove = false;
     modulationInterval = static_cast<std::size_t> (std::max (1.0, std::round (rate * 20.0 / 44100.0)));
     const auto routes = [this] (const auto& each)
     {
@@ -4723,11 +4724,12 @@ void PresetProcessor::findEverySample() noexcept
     std::array<bool, 2> cutoffs {};
     routes ([&] (const RuntimeModulationRoute& route)
     {
+        cutoffsMove |= ! oneOutput && (route.destination == Destination::Filter1Cutoff || route.destination == Destination::Filter2Cutoff);   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
         if (route.source == Source::AmpEnvelope || route.source == Source::Envelope2
             || (route.source == Source::Envelope && route.sourceTarget == 0))
         {
-            cutoffs[0] |= route.destination == Destination::Filter1Cutoff;
-            cutoffs[1] |= route.destination == Destination::Filter2Cutoff;
+            cutoffs[0] |= oneOutput && route.destination == Destination::Filter1Cutoff;
+            cutoffs[1] |= oneOutput && route.destination == Destination::Filter2Cutoff;
         }
         everySample.effects |= route.destination == Destination::EffectRoutingFeedback || effectDestination (route.destination);
     });
@@ -4808,17 +4810,26 @@ void PresetProcessor::modulationFrames (
         detail::isFinite (performance.x) ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
         detail::isFinite (performance.y) ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F}};
     const auto moment = globalRouteCache->generation, change = globalRouteCache->change;
+    bool hearsGrains = false;
     std::uint32_t grains = 0;   // a grain source reads on a grid of each note's own
     for (std::size_t source = 0; source < sources.size() && ! oneOutput; ++source)
         if (sourceActive (source))
+        {
             grains |= sources[source].grainsDue();
+            hearsGrains |= sources[source].playsGrains();
+        }
     const bool onGrid = oneOutput || (moment - 1) % modulationInterval == 0 || (effectControl && everySample.effects);
     for (std::size_t voiceIndex = 0; voiceIndex < noteModulation.size(); ++voiceIndex)
     {
         auto& voice = noteModulation[voiceIndex];
         auto& frame = frames[voiceIndex];
         auto& held = heldModulation[voiceIndex];
-        const bool whole = onGrid || (grains >> voiceIndex & 1U) != 0 || ! frame.active || ! voice.active || held.change != change;
+        // tropic: a filter reads where its cutoff goes as a step of the note begins (fixes.py, "a cutoff goes in straight lines of Hz")
+        const auto length = grainStepSeconds * rate;
+        frame.stepBegins = ! oneOutput && voice.active && (voice.noteTicks <= 0.0
+            || std::floor (voice.noteTicks / length + 1.0e-6) != std::floor ((voice.noteTicks - 1.0) / length + 1.0e-6));
+        const auto stepBegins = frame.stepBegins;
+        const bool whole = onGrid || (grains >> voiceIndex & 1U) != 0 || (stepBegins && cutoffsMove) || ! frame.active || ! voice.active || held.change != change;
         const auto since = whole && frame.active && held.at != 0 ? moment - held.at : 1;   // samples since the last
         if (whole)
         {
@@ -4826,6 +4837,10 @@ void PresetProcessor::modulationFrames (
         held.at = moment;
         if (voice.active || frame.active)
             frame = {};
+        frame.stepBegins = stepBegins;
+        frame.lfosAhead = voice.lastLfos;
+        frame.mathsAhead = voice.lastMaths;
+        frame.multiModEnd = voice.lastMultiMods;
         frame.active = voice.active;
         frame.released = voice.release;   // tropic: fixes.py, "Equator 1's key-up"
         frame.note = voice.note;
@@ -4856,14 +4871,39 @@ void PresetProcessor::modulationFrames (
                     mpe.values[input][lane] = mpeTwins[input][lane] < lane ? mpe.values[input][mpeTwins[input][lane]]
                                                                          : evaluateModulationCurve (curves[lane], value);
             };
+            // tropic: a touch goes in a straight line from what its curves gave to what they give where it goes; ours bent the
+            // way there too, and worked the curves out at every step of it (fixes.py, "a touch's curve bends where it goes, not its way")
+            const auto along = [&] (const std::size_t input, const std::array<ModulationCurve, 4>& curves, const float value, const float target)
+            {
+                const auto touch = input - 1;
+                const auto left = voice.touch[touch].left;
+                if (oneOutput || left == 0 || ! mpe.valid)
+                {
+                    mpe.left[touch] = 0;
+                    work (input, curves, value);
+                    return;
+                }
+                if (left > mpe.left[touch] || mpe.target[touch] != target)
+                {
+                    mpe.from[touch] = mpe.values[input];
+                    mpe.target[touch] = target;
+                    work (input, curves, target);
+                    mpe.to[touch] = mpe.values[input];
+                }
+                mpe.left[touch] = left;
+                const auto share = static_cast<float> (left / std::max (touchGlideSeconds * rate, static_cast<double> (left)));
+                for (std::size_t lane = 0; lane < curves.size(); ++lane)
+                    mpe.values[input][lane] = mpe.to[touch][lane] + (mpe.from[touch][lane] - mpe.to[touch][lane]) * share;
+            };
+            const auto bent = [] (const float glide) { return std::clamp (4.0F * glide, -1.0F, 1.0F); };
             if (moved (0))
                 work (0, mpeCurves.strike, voice.strike);
             if (moved (1))
-                work (1, mpeCurves.glide, std::clamp (4.0F * voice.glide, -1.0F, 1.0F));   // tropic: an octave of bend is the whole of it (fixes.py, "the bend as a mover, an octave")
+                along (1, mpeCurves.glide, bent (voice.glide), bent (voice.touch[0].to));   // tropic: an octave of bend is the whole of it (fixes.py, "the bend as a mover, an octave")
             if (moved (2))
-                work (2, mpeCurves.slide, voice.slide);
+                along (2, mpeCurves.slide, voice.slide, voice.touch[1].to);
             if (moved (3))
-                work (3, mpeCurves.press, voice.press);
+                along (3, mpeCurves.press, voice.press, voice.touch[2].to);
             if (moved (4))
                 work (4, mpeCurves.lift, voice.lift);
             mpe.inputs = mpeInputs;
@@ -4875,6 +4915,19 @@ void PresetProcessor::modulationFrames (
         frame.press = mpe.values[3];
         frame.lift = mpe.values[4];
         frame.glideTracking = voice.glide;
+        if (stepBegins && cutoffsMove)   // tropic: and where they are as the step ends (fixes.py, "a cutoff goes in straight lines of Hz")
+            for (std::size_t touch = 0; touch < voice.touch.size(); ++touch)
+            {
+                const auto& way = voice.touch[touch];
+                const auto rest = static_cast<float> (std::max (0.0, way.left - length) / (touchGlideSeconds * rate));
+                frame.touchesAhead[touch] = mpe.values[touch + 1];
+                if (way.left != 0 && mpe.left[touch] != 0)
+                    for (std::size_t lane = 0; lane < mpe.to[touch].size(); ++lane)
+                        frame.touchesAhead[touch][lane] = mpe.to[touch][lane] + (mpe.from[touch][lane] - mpe.to[touch][lane]) * rest;
+                if (touch == 0)
+                    frame.glideAhead = way.left == 0 ? voice.glide
+                        : way.left <= length ? way.to : voice.glide + way.step * static_cast<float> (length);
+            }
         }
         // tropic: a wire from a modulator to itself reads what it gave last; the others are worked out before they are
         // read (fixes.py, "a modulator that drives itself")
@@ -5055,17 +5108,33 @@ void PresetProcessor::modulationFrames (
                 const auto& playhead = config.trigger
                     ? voice.lfos[lane] : freeLfos[lane];
                 const auto& drawn = voice.lfos[lane];   // tropic: a free one's values are each voice's own (fixes.py, "random LFOs draw from Studio's list")
-                const auto raw = config.shape == RuntimeLfo::Shape::Random
-                        ? lfoRandomLine (drawn.sample, drawn.target, playhead.phase)   // tropic: as below
+                // tropic: Equator 2's is worked out where a step of 100 samples begins and is there where it ends, with a line
+                // between; a note's first two steps give the same and the first comes from nothing. A free one is read a step
+                // further on, and a Random one that a key starts a fifth of a step behind (fixes.py, "an LFO goes in steps")
+                const auto length = grainStepSeconds * rate;
+                const auto at = (voice.noteTicks + multiModReach) / length;
+                const auto step = std::floor (at + 1.0e-6);
+                auto& line = voice.lfoLines[lane];
+                const bool steps = ! oneOutput, turns = steps && step != line.step;
+                const auto early = turns && step > 1.0 ? step * length - voice.noteTicks : 0.0;
+                const bool random = config.shape == RuntimeLfo::Shape::Random || config.shape == RuntimeLfo::Shape::SampleHold;
+                const auto on = steps && turns ? (config.trigger ? 0.0 : length) : 0.0;
+                const auto place = playhead.phase + (random ? 0.0 : early + on) * playhead.turn;
+                const auto half = 0.5 * std::floor (2.0 * playhead.stepped);
+                const auto along = random && steps ? std::clamp (playhead.phase + (config.trigger ? -multiModReach : on) * playhead.turn,
+                                                                 half, half + 0.4999999) : playhead.phase;
+                const auto raw = steps && (! turns || step == 1.0) ? line.shape
+                        : config.shape == RuntimeLfo::Shape::Random
+                        ? lfoRandomLine (drawn.sample, drawn.target, along)   // tropic: as below
                         : config.shape == RuntimeLfo::Shape::SampleHold
-                        ? drawn.sample : lfoWave (config.shape, playhead.phase, oneOutput);
+                        ? drawn.sample : lfoWave (config.shape, place - std::floor (place), oneOutput);
                 const auto fadeBase = (config.fadeSeconds - 0.0001F) / 4.9999F;
                 const auto fadeControl = std::clamp (
                     fadeBase + routeSum (RuntimeModulationDestination::LfoFade, lane),
                     0.0F, 1.0F);
                 // tropic: with no Fade it is there from a note's very first sample, which a first grain reads
                 const auto fade = fadeControl <= 0.0F ? 1.0F : std::clamp (   // (fixes.py, "an LFO without Fade is there at once")
-                    static_cast<float> (playhead.age / (0.0001F + 4.9999F * fadeControl)),
+                    static_cast<float> ((playhead.age + early / rate) / (0.0001F + 4.9999F * fadeControl)),
                     0.0F, 1.0F);
                 const auto value = config.bipolar ? 2.0F * raw - 1.0F : raw;
                 const auto level = std::clamp (
@@ -5076,6 +5145,30 @@ void PresetProcessor::modulationFrames (
                     config.frequency + routeSum (
                         RuntimeModulationDestination::LfoFrequency, lane),
                     0.0F, 1.0F);
+                if (steps)
+                {
+                    if (turns)
+                    {
+                        line.from = step > line.step && line.step >= 0.0 ? line.to : 0.0F;
+                        line.shape = raw;
+                        line.fade = step == 1.0 ? line.fade : fade;
+                        line.to = level * line.fade * value;
+                        line.step = step;
+                    }
+                    frame.lfosAhead[lane] = frame.lfosNow[lane] = line.to;
+                    if (hearsGrains)   // a grain source hears the LFO itself
+                    {
+                        const auto here = config.shape == RuntimeLfo::Shape::Random
+                                ? lfoRandomLine (drawn.sample, drawn.target, std::max (static_cast<double> (playhead.stepped), playhead.phase - (config.trigger ? multiModReach * playhead.turn : 0.0)))
+                                : config.shape == RuntimeLfo::Shape::SampleHold
+                                ? drawn.sample : lfoWave (config.shape, playhead.phase, false);
+                        const auto in = fadeControl <= 0.0F ? 1.0F : std::clamp (
+                            static_cast<float> (playhead.age / (0.0001F + 4.9999F * fadeControl)), 0.0F, 1.0F);
+                        frame.lfosNow[lane] = level * in * (config.bipolar ? 2.0F * here - 1.0F : here);
+                    }
+                    frame.lfos[lane] = line.from + (line.to - line.from) * static_cast<float> (std::clamp (at - step, 0.0, 1.0));
+                    continue;
+                }
                 frame.lfos[lane] = level * fade * value;
                 continue;
             }
@@ -5146,6 +5239,24 @@ void PresetProcessor::modulationFrames (
                 state.previous = value;
                 state.valid = true;
                 frame.maths[lane] = std::clamp (value, 0.0F, 1.0F);
+                frame.mathsAhead[lane] = frame.maths[lane];
+                if (stepBegins && cutoffsMove && (config.mode == RuntimeMath::Mode::Add || config.mode == RuntimeMath::Mode::Multiply))
+                {
+                    // tropic: and with what its own wires end the step with (fixes.py, "a cutoff goes in straight lines of Hz")
+                    const auto swapped = [&frame]
+                    {
+                        std::swap (frame.envelopes, frame.envelopesAhead);
+                        std::swap (frame.lfos, frame.lfosAhead);
+                        std::swap (frame.maths, frame.mathsAhead);
+                        std::swap (frame.multiMod, frame.multiModEnd);
+                    };
+                    swapped();
+                    const auto one = std::clamp (config.first + routeSum (RuntimeModulationDestination::MathSource1, lane), 0.0F, 1.0F);
+                    const auto two = std::clamp (config.second + routeSum (RuntimeModulationDestination::MathSource2, lane), 0.0F, 1.0F);
+                    const auto by = 2.0F * std::clamp (config.scale + routeSum (RuntimeModulationDestination::MathScale, lane), 0.0F, 1.0F);
+                    swapped();
+                    frame.mathsAhead[lane] = std::clamp ((config.mode == RuntimeMath::Mode::Add ? one + two : one * two) * by, 0.0F, 1.0F);
+                }
                 continue;
             }
             if (lane >= multiMods.size() || ! (whole || everySample.multiMods[lane]))
@@ -5178,6 +5289,8 @@ void PresetProcessor::modulationFrames (
                     RuntimeModulationDestination::MultiModFrequency, lane),
                 0.0F, 1.0F);
             frame.multiMod[lane] = level * value;
+            const auto came = config.trigger || into >= 2.0 ? 1.0F : 0.5F;   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
+            frame.multiModEnd[lane] = std::min (wired, 1.0F / came) * came * playhead.to;
             // tropic: a new grain reads a Multi-mod where it will be a step on, and half of that in a note's first two steps
             // (fixes.py, "grains read a Multi-mod a step ahead")
             frame.multiModAhead[lane] = frame.multiMod[lane];
@@ -5327,6 +5440,7 @@ void PresetProcessor::advanceModulation (
         const auto turn = config.sync
             ? (syncBeats > 0.0 ? lastTempoBpm / (60.0 * syncBeats * rate) : 0.0)
             : 40.0 * static_cast<double> (frequency) / rate;
+        playhead.turn = turn;
         playhead.phase += turn;
         bool wrapped = playhead.phase >= 1.0;
         bool halfway = std::floor (2.0 * playhead.phase) != half;
@@ -5367,10 +5481,12 @@ void PresetProcessor::advanceModulation (
                         draw (noteModulation[voice].lfos[lane], detail::lfoRandomValue (lfoDraws[voice]));
         }
     };
+    // tropic: a list moves on as much ahead of a step as the step is read (fixes.py, "an LFO goes in steps")
+    const auto reach = oneOutput ? 0.0 : multiModReach;
     if (newStep (++freeLfoTicks))
         freeLfoDraws = detail::nextLfoRandom (freeLfoDraws);
     for (std::size_t voice = 0; voice < lfoDraws.size(); ++voice)
-        if (noteModulation[voice].active && newStep (noteModulation[voice].noteTicks))
+        if (noteModulation[voice].active && newStep (noteModulation[voice].noteTicks + reach))
             lfoDraws[voice] = detail::nextLfoRandom (lfoDraws[voice]);
     for (std::size_t lane = 0; lane < lfos.size(); ++lane)
     {
@@ -5420,7 +5536,7 @@ void PresetProcessor::advanceModulation (
         for (std::size_t voice = 0; voice < noteModulation.size(); ++voice)
             if (noteModulation[voice].active)
                 advanceLfo (lane, noteModulation[voice].lfos[lane],
-                            frames[voice].lfoFrequencies[lane], lfoDraws[voice], noteModulation[voice].noteTicks);
+                            frames[voice].lfoFrequencies[lane], lfoDraws[voice], noteModulation[voice].noteTicks + reach);
     }
     const auto advanceLane = [this] (const std::size_t lane, MultiModPlayhead& playhead, const float requestedFrequency)
     {
@@ -6491,7 +6607,8 @@ void PresetProcessor::processBlock (
         std::uint64_t serial = 0;
         int note = 60;
         std::array<std::array<float, 10>, 2> filterOffsets {};
-        std::array<float, 2> cutoffOffsets {};
+        std::array<float, 2> cutoffOffsets {}, cutoffStarts {};
+        bool stepBegins = false;   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
         std::array<float, 5> left {}, right {};
         std::array<float, 3> gains {};
         std::array<std::array<float, 3>, 2> filterSendOffsets {};
@@ -7085,6 +7202,8 @@ void PresetProcessor::processBlock (
                     mix.note = input.note;
                     mix.filterOffsets = input.filterOffsets;
                     mix.cutoffOffsets = input.cutoffOffsets;
+                    mix.cutoffStarts = input.cutoffStarts;
+                    mix.stepBegins = input.stepBegins;
                     mix.gains = input.outputGains;
                     mix.filterSendOffsets = input.filterSendOffsets;
                 }
@@ -7184,10 +7303,13 @@ void PresetProcessor::processBlock (
                 }
                 if (auto& lane = filters[voice][filter])
                 {
-                    if (filterVoiceSerials[voice] != mix.serial)
+                    const bool begins = filterVoiceSerials[voice] != mix.serial;
+                    if (begins)
                         lane->startNote (mix.note);
                     auto& offsets = mix.filterOffsets[filter];
                     offsets[0] = mix.cutoffOffsets[filter];
+                    if (! oneOutput && (begins || mix.stepBegins))   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
+                        lane->leadCutoff (begins ? &mix.cutoffStarts[filter] : nullptr, offsets[0], grainStepSeconds * rate);
                     lane->modulate (offsets);
                     lane->processBlock (&mix.left[filter], &mix.right[filter], 1);
                 }

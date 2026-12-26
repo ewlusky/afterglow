@@ -544,6 +544,14 @@ struct VoiceModulationFrame
     std::array<float, 4> envelopesAhead {};   // tropic: as a new grain reads them (fixes.py, "a new grain reads the end of a step")
     std::array<float, 5> lfos {};
     std::array<float, 4> maths {};
+    // tropic: what the others end the note's step with, which a cutoff goes to (fixes.py, "a cutoff goes in straight lines of Hz")
+    std::array<float, 5> lfosAhead {};
+    std::array<float, 5> lfosNow {};   // and what a new grain reads (fixes.py, "an LFO goes in steps")
+    std::array<float, 4> mathsAhead {};
+    std::array<float, 2> multiModEnd {};
+    std::array<std::array<float, 4>, 3> touchesAhead {};   // glide, slide and press
+    float glideAhead = 0.0F;
+    bool stepBegins = false;
     std::array<float, 5> lfoFrequencies {};
     std::array<float, 2> multiModFrequencies {};
     bool slideBipolar = false;

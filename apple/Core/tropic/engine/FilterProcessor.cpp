@@ -8,6 +8,7 @@
 #include <cstring>
 #include <limits>
 #include <vector>
+#include <utility>
 
 namespace solstice::synth
 {
@@ -306,7 +307,9 @@ struct FilterProcessor::State
         startupFrames = 0;
         static_cast<void> (noteStart);
         const bool tunedResonance = resonanceOffset != 0.0;
-        if (cutoffOffset != 0.0 || tunedResonance
+        const bool wasLed = std::exchange (led, false);
+        ledFrames = 0;
+        if (cutoffOffset != 0.0 || tunedResonance || wasLed
             || (keytracking != 0.0 && note != tunedNote))
         {
             cutoffOffset = 0.0;
@@ -332,6 +335,36 @@ struct FilterProcessor::State
         if (std::abs (cutoffOffset - tunedCutoffOffset) >= controlEpsilon
             || cutoffOffset == 0.0)
             tune (tunedNote);
+    }
+
+    double offsetHz (const float offset) const noexcept
+    {
+        const auto by = bounded (offset, -1.0, 1.0, 0.0);
+        return by == 0.0 ? cutoff : std::clamp (cutoff * std::pow (750.0, by), 20.0, 15000.0);
+    }
+
+    void leadCutoff (const float* from, const float offset, const double samples) noexcept
+    {
+        if (cutoff == 0.0)
+            return;
+        if (from != nullptr || ! led)
+            ledHz = offsetHz (from != nullptr ? *from : offset);
+        const bool still = led && from == nullptr && offset == cutoffOffset && ledHz == ledTo;
+        led = true;
+        if (still)
+            return;
+        cutoffOffset = tunedCutoffOffset = offset;
+        ledTo = offsetHz (offset);
+        ledFrames = ledHz == ledTo ? 1 : static_cast<int> (std::ceil (samples)) + 1;
+        ledStep = (ledTo - ledHz) / samples;
+    }
+
+    void followCutoff() noexcept
+    {
+        if (ledFrames == 0)
+            return;
+        tune (tunedNote);
+        ledHz = --ledFrames <= 1 ? ledTo : ledHz + ledStep;
     }
 
     std::optional<float> cutoffPosition() const noexcept
@@ -593,7 +626,10 @@ struct FilterProcessor::State
 
     void modulate (const std::array<float, 10>& offsets) noexcept
     {
-        modulateCutoff (offsets[0]);
+        if (led)
+            followCutoff();
+        else
+            modulateCutoff (offsets[0]);
         if (steady && std::memcmp (offsets.data() + 1, lastOffsets.data() + 1, 9 * sizeof (float)) == 0)
             return;
         modulateResonance (offsets[1]);
@@ -638,7 +674,9 @@ private:
         tunedNote = note;
         tunedCutoffOffset = cutoffOffset;
         auto frequency = cutoff;
-        if (cutoffOffset != 0.0)
+        if (led)
+            frequency = ledHz;
+        else if (cutoffOffset != 0.0)
             frequency = std::clamp (cutoff * std::pow (750.0, cutoffOffset), 20.0, 15000.0);
         if (note != keyNote)   // tropic (speed): the key's share stays while the cutoff moves
         {
@@ -740,6 +778,9 @@ private:
     double baseWaveLevel = 1.0, waveLevelOffset = 0.0;
     std::optional<double> normalizedWaveLevel;
     double cutoffOffset = 0.0;
+    double ledHz = 0.0, ledTo = 0.0, ledStep = 0.0;   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
+    int ledFrames = 0;
+    bool led = false;
     double tunedCutoffOffset = 0.0, tunedResonanceOffset = 0.0;
     double tunedToneHighpassOffset = 0.0, tunedToneLowpassOffset = 0.0;
     double responseGain = 1.0;
@@ -794,6 +835,12 @@ void FilterProcessor::moveNote (int note) noexcept   // tropic: (fixes.py, "mono
 {
     if (state)
         state->moveNote (std::clamp (note, 0, 127));
+}
+
+void FilterProcessor::leadCutoff (const float* from, const float offset, const double samples) noexcept
+{
+    if (state)
+        state->leadCutoff (from, offset, samples);
 }
 
 void FilterProcessor::modulateCutoff (float offset) noexcept

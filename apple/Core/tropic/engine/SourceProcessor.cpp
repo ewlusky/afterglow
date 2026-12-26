@@ -504,6 +504,7 @@ public:
         std::size_t controlLineCount = 0;
         double controlPhaseFrom = 0.0, controlPhaseTo = 0.0, controlSampleFrom = 0.0, controlSampleTo = 0.0, controlSampleKey = 0.0;
         bool controlStarted = false;
+        bool cutoffsRead = false;   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
         std::size_t samplesSinceNote = 0;
         float legacyFrom = 0.0F, legacyTo = 0.0F;   // tropic: as below
         int legacyStep = -1;
@@ -1001,6 +1002,7 @@ public:
         return sounding;
     }
 
+    bool playsGrains() const noexcept { return config.source == SourceType::Granular; }
     std::uint32_t grainsDue() const noexcept
     {
         std::uint32_t due = 0;
@@ -1325,7 +1327,13 @@ public:
             out.note = voice.note;
             out.slide = voice.slideValue;
             const bool lead = (leads >> i & 1U) != 0;   // tropic (speed): the others' are not read
-            if (lead)
+            if (lead && ! config.legacyLevel)
+            {
+                out.stepBegins = noteValues[i].stepBegins || ! voice.cutoffsRead;   // (a held note goes on after a settings change)
+                if (out.stepBegins)
+                    readCutoffs (voice, noteValues[i], modulation, out);
+            }
+            else if (lead)
             {
             out.cutoffOffsets[0] = routedValue (
                 RuntimeModulationDestination::Filter1Cutoff, 0, 0, noteValues[i], 0.0F, 0.0F, level)
@@ -3002,6 +3010,8 @@ private:
         auto ahead = values;
         ahead.multiMod = values.multiModAhead;   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
         ahead.envelopes = values.envelopesAhead;   // tropic: (fixes.py, "a new grain reads the end of a step")
+        if (! config.legacyLevel)
+            ahead.lfos = values.lfosNow;   // tropic: (fixes.py, "an LFO goes in steps")
         const auto read = [&] (Dest destination, float base)
         {
             return std::clamp (routedValue (destination, 0, 0, ahead, base, 0.0F, ampLevel), 0.0F, 1.0F);
@@ -3017,10 +3027,13 @@ private:
         // pitch")
         voice.grainStep = voice.controlSampleTo;
         // tropic: with a Multi-mod on the pitch where its step goes (fixes.py, "a grain's pitch reads where a Multi-mod is going")
-        if (values.multiModNext != values.multiMod)
+        // and an LFO where it is, not on its line (fixes.py, "an LFO goes in steps")
+        if (values.multiModNext != values.multiMod || (! config.legacyLevel && values.lfosNow != values.lfos))
         {
             auto next = values;
             next.multiMod = values.multiModNext;
+            if (! config.legacyLevel)
+                next.lfos = values.lfosNow;
             const auto at = [&] (Dest destination, float base, float limit)
             {
                 return static_cast<double> (std::clamp (routedValue (destination, 0, 0, next, base, 0.0F, ampLevel), -limit, limit));
@@ -3031,6 +3044,50 @@ private:
             if (key != voice.controlSampleKey)   // as updateVoicePitch had it
                 voice.grainStep *= std::exp2 ((key - voice.controlSampleKey) / 12.0);
         }
+        routeVoice = caching;
+    }
+
+    // tropic: where each filter's cutoff goes in the step that begins, and where a note's first step comes from: without
+    // envelopes and LFOs, while what is wired to a touch is there at once (fixes.py, "a cutoff goes in straight lines of Hz")
+    void readCutoffs (Voice& voice, const VoiceModulationFrame& values, const SourceOutputModulation& modulation,
+                      SourceVoiceFrame& out) noexcept
+    {
+        auto* const caching = std::exchange (routeVoice, nullptr);
+        const auto touch = modulation.filter1Cutoff.offset (voice.strikeValue, 0.0F)
+            + (config.mpeSlideRelative && modulation.slideCutoff.weight != 0.0F   // both ways, as every other slide route
+                ? evaluateBipolarModulationRoute (modulation.slideCutoff.curve, modulation.slideCutoff.weight, out.slide)
+                : modulation.slideCutoff.offset (out.slide));
+        const auto read = [&] (const VoiceModulationFrame& frame, const float level)
+        {
+            return std::array<float, 2> {
+                routedValue (RuntimeModulationDestination::Filter1Cutoff, 0, 0, frame, 0.0F, 0.0F, level) + touch,
+                routedValue (RuntimeModulationDestination::Filter2Cutoff, 1, 0, frame, 0.0F, 0.0F, level)};
+        };
+        auto ahead = values;
+        ahead.envelopes = values.envelopesAhead;
+        ahead.lfos = values.lfosAhead;
+        ahead.maths = values.mathsAhead;
+        ahead.multiMod = values.multiModEnd;
+        ahead.glide = values.touchesAhead[0];
+        ahead.slide = values.touchesAhead[1];
+        ahead.press = values.touchesAhead[2];
+        ahead.glideTracking = values.glideAhead;
+        const bool first = ! std::exchange (voice.cutoffsRead, true);
+        out.cutoffOffsets = read (ahead, static_cast<float> ((stepsEnvelope (voice) ? voice.envelopeTo : voice.envelope)
+            * ampEnvelopeLevel (voice)));
+        if (first)
+        {
+            ahead.envelopes = {};
+            ahead.lfos = {};
+            ahead.multiMod = values.multiMod;
+            ahead.glide = values.glide;
+            ahead.slide = values.slide;
+            ahead.press = values.press;
+            ahead.glideTracking = values.glideTracking;
+            out.cutoffStarts = read (ahead, 0.0F);
+        }
+        else
+            out.cutoffStarts = out.cutoffOffsets;
         routeVoice = caching;
     }
 
@@ -3189,50 +3246,63 @@ private:
         }
         else if (config.source == SourceType::Granular)
         {
+            // tropic: a grain source hears an LFO where it is, not on its line (fixes.py, "an LFO goes in steps")
+            VoiceModulationFrame live;
+            const bool lines = ! config.legacyLevel && values.lfosNow != values.lfos;
+            if (lines)
+            {
+                live = values;
+                live.lfos = values.lfosNow;
+            }
+            const auto& heard = lines ? live : values;
+            auto* const cache = routeVoice;
+            if (lines)
+                routeVoice = nullptr;
             voice.sourceOffset = routedValue (
                 RuntimeModulationDestination::GranularTilt, 0, 0,
-                values, config.grainTilt) - config.grainTilt;
+                heard, config.grainTilt) - config.grainTilt;
             voice.granularRate = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularRate, 0, 0,
-                             values, config.performance.normalizedRate),
+                             heard, config.performance.normalizedRate),
                 0.0F, 1.0F);
             voice.granularSize = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularSize, 0, 0,
-                             values, config.performance.normalizedSize),
+                             heard, config.performance.normalizedSize),
                 0.0F, 1.0F);
             voice.granularPosition = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularPosition, 0, 0,
-                             values, config.grainPosition),
+                             heard, config.grainPosition),
                 0.0F, 1.0F);
             voice.granularPitchRandom = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularPitchRandom, 0, 0,
-                             values, config.grainRandomDepth),
+                             heard, config.grainRandomDepth),
                 0.0F, 1.0F);
             voice.granularScanRate = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularScanRate, 0, 0,
-                             values, config.grainScanRate),
+                             heard, config.grainScanRate),
                 0.0F, 1.0F);
             voice.granularShape = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularShape,
-                             0, 0, values, config.grainShape),
+                             0, 0, heard, config.grainShape),
                 0.0F, 1.0F);
             voice.granularStartRandom = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularStartRandom,
-                             0, 0, values, config.grainStartRandomDepth),
+                             0, 0, heard, config.grainStartRandomDepth),
                 0.0F, 1.0F);
             voice.granularStereoWidth = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularStereoWidth,
-                             0, 0, values, config.grainWidth),
+                             0, 0, heard, config.grainWidth),
                 0.0F, 1.0F);
             voice.granularSamplerIndex = std::clamp (
                 routedValue (RuntimeModulationDestination::GranularSamplerIndex,
-                             0, 0, values, config.granularSamplerIndex),
+                             0, 0, heard, config.granularSamplerIndex),
                 0.0F, 1.0F);
             voice.granularDirection = std::clamp (
                 routedValue (
                     RuntimeModulationDestination::GranularDirection,
-                    0, 0, values, 1.0F - config.grainReverseChance),
+                    0, 0, heard, 1.0F - config.grainReverseChance),
                 0.0F, 1.0F);
+            routeVoice = cache;
         }
 
         for (std::size_t send = 0; send < voice.sourceSendValues.size(); ++send)
@@ -4180,6 +4250,11 @@ void SourceProcessor::renderPresetFrame (
     std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept
 {
     impl->renderPresetFrame (modulation, hasRoutes, noteValues, fmSources, leads, output);
+}
+
+bool SourceProcessor::playsGrains() const noexcept   // tropic: (fixes.py, "an LFO goes in steps")
+{
+    return impl->playsGrains();
 }
 
 std::uint32_t SourceProcessor::grainsDue() const noexcept
