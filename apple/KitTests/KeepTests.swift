@@ -81,7 +81,7 @@ final class KeepTests: XCTestCase {
       play(4800)
     }
 
-    /// The engine's song, copied out as GlowLoops does it.
+    /// The engine's song, copied out as GlowLoops does it (and in its place: not to be asked again and again beside it).
     func song() -> Data {
       var n: Int32 = 0
       var change: UInt32 = 0
@@ -240,7 +240,7 @@ final class KeepTests: XCTestCase {
       XCTAssertTrue(written(life, 1))
       life.live(seconds: 1.5)
     }
-    let was = try Data(contentsOf: file)
+    let old = try Data(contentsOf: file)
     // (as iOS keeps files shut until a device is first unlocked)
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
     try autoreleasepool {
@@ -250,14 +250,14 @@ final class KeepTests: XCTestCase {
       life.live(seconds: 1.5)
       XCTAssertEqual(life.loops?.writes, 0, "a new loop, and it waits")
       try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-      XCTAssertEqual(try Data(contentsOf: file), was)
+      XCTAssertEqual(try Data(contentsOf: file), old)
       XCTAssertTrue(written(life, 1), "it can be read again: the new loop is kept")
       life.lay(track: 1, note: 60)
       XCTAssertTrue(written(life, 2), "and the next")
       XCTAssertEqual(life.count, 2)
       XCTAssertEqual(said.count, 2)
     }
-    XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: file.path + ".other1")), was, "and the old ones have a file that nothing is written over")
+    XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: file.path + ".other1")), old, "and the old ones have a file that nothing is written over")
     // shut, and nothing recorded until it can be read: then they are simply back
     said = []
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
@@ -265,7 +265,10 @@ final class KeepTests: XCTestCase {
     life.engine.post(.screen, 24, 0, 3)                // PE_QUEUE: an empty slot looked at
     life.live(seconds: 0.5)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-    XCTAssertTrue(life.live { life.count == 2 }, "back once the file can be read")
+    // (counted only afterwards: `count` takes the copy that GlowLoops waits for here)
+    let was = glow_song_changes(life.engine.raw)
+    XCTAssertTrue(life.live { glow_song_changes(life.engine.raw) != was })
+    XCTAssertEqual(life.count, 2, "back once the file can be read")
     XCTAssertEqual(said, ["Your saved loops cannot be read just now."])
   }
 
