@@ -5154,20 +5154,24 @@ void PresetProcessor::modulationFrames (
             auto& playhead = config.trigger
                 ? voice.multiMod[lane] : freeMultiMod[lane];
             if (playhead.step < 0.0)
+            {
                 settleMultiMod (lane, playhead, config.frequency);   // tropic: a note's first sample is on its line too
+                frame.multiMod[lane] = playhead.to;   // for one wired to itself (fixes.py, "a Multi-mod's level stops at one after the fade")
+            }
             // tropic: read where it is on its way from one step to the next (fixes.py, "a Multi-mod goes in steps")
             const auto along = (playhead.ticks + multiModReach) / (grainStepSeconds * rate) - playhead.step;
             // tropic: one that runs on from note to note comes in over three steps with each: from a quarter to a half, there
             // for a step, and up (fixes.py, "a note's Multi-mods fade in")
             const auto into = (voice.noteTicks + multiModReach) / (grainStepSeconds * rate);
-            const auto fade = config.trigger || into >= 3.0 ? 1.0F
-                : static_cast<float> (into < 1.0 ? 0.25 + 0.25 * into : into < 2.0 ? 0.5 : 0.5 * into - 0.5);
+            const auto coming = into >= 3.0 ? 1.0F : static_cast<float> (into < 1.0 ? 0.25 + 0.25 * into : into < 2.0 ? 0.5 : 0.5 * into - 0.5);
+            const auto fade = config.trigger ? 1.0F : coming;
             const auto y = fade * (playhead.from + (playhead.to - playhead.from)
                 * static_cast<float> (std::clamp (along, 0.0, 1.0)));
-            const auto level = std::clamp (
-                config.level + routeSum (
-                    RuntimeModulationDestination::MultiModLevel, lane),
-                0.0F, 1.0F);
+            // tropic: what a level is wired up to beyond one counts while the note's fade has it lower (fixes.py, "a Multi-mod's
+            // level stops at one after the fade")
+            const auto wired = std::max (0.0F, config.level + routeSum (RuntimeModulationDestination::MultiModLevel, lane));
+            const auto level = std::min (wired, 1.0F / coming);
+            const auto grainLevel = into < 2.0 ? 0.5F * std::min (wired, 2.0F) : std::min (wired, 1.0F);
             const auto value = y;   // tropic: two-sided already where it is worked out (fixes.py, "a Multi-mod goes in steps")
             frame.multiModFrequencies[lane] = std::clamp (
                 config.frequency + routeSum (
@@ -5177,12 +5181,14 @@ void PresetProcessor::modulationFrames (
             // tropic: a new grain reads a Multi-mod where it will be a step on, and half of that in a note's first two steps
             // (fixes.py, "grains read a Multi-mod a step ahead")
             frame.multiModAhead[lane] = frame.multiMod[lane];
+            // tropic: its pitch reads where the step it is in goes (fixes.py, "a grain's pitch reads where a Multi-mod is going")
+            frame.multiModNext[lane] = grainLevel * (config.trigger && into < 2.0 ? 2.0F : 1.0F) * playhead.to;
             if (grainsReadMultiMods)
             {
                 auto later = playhead;
                 stepMultiMod (lane, later, frame.multiModFrequencies[lane], grainStepSeconds * rate);
                 const auto ahead = evaluateMultiModCurve (config.curve, static_cast<float> (later.position));
-                frame.multiModAhead[lane] = level * (into < 2.0 ? 0.5F : 1.0F) * (config.bipolar ? 2.0F * ahead - 1.0F : ahead);
+                frame.multiModAhead[lane] = grainLevel * (config.bipolar ? 2.0F * ahead - 1.0F : ahead);
             }
         }
         voice.lastEnvelopes = frame.envelopes;

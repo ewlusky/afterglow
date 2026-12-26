@@ -539,6 +539,7 @@ struct VoiceModulationFrame
     bool flipFlop = false;
     std::array<float, 2> multiMod {};
     std::array<float, 2> multiModAhead {};   // tropic: as a new grain reads them (fixes.py, "grains read a Multi-mod a step ahead")
+    std::array<float, 2> multiModNext {};   // tropic: as its pitch does (fixes.py, "a grain's pitch reads where a Multi-mod is going")
     std::array<float, 4> envelopes {};
     std::array<float, 4> envelopesAhead {};   // tropic: as a new grain reads them (fixes.py, "a new grain reads the end of a step")
     std::array<float, 5> lfos {};
