@@ -5,6 +5,7 @@ import SwiftUI
 
 struct SongSheet: View {
   @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var desk: Desk
   @Environment(\.dismiss) private var dismiss
   @State private var taps: [Date] = []
 
@@ -30,12 +31,9 @@ struct SongSheet: View {
         }
 
         heading("Scale")
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-          ForEach(app.scaleMenu, id: \.self) { s in
-            Button { app.setScale(s) } label: { Text(Said.scale(app.scaleNames[s])) }
-              .buttonStyle(Chip(on: song.scale == s, size: 14.5, padding: 6))
-              .accessibilityAddTraits(song.scale == s ? .isSelected : [])
-          }
+        ScalePicker(menu: app.scaleMenu, name: { app.scaleNames[$0] }, now: song.scale, columns: 3) {
+          app.setScale($0)
+          desk.hearScale()
         }
         toggle("Only the scale’s notes on the pads", song.hide) { app.toggleHide() }
 
@@ -67,6 +65,7 @@ struct SongSheet: View {
       .padding(.bottom, 30)
     }
     .scrollIndicators(.hidden)
+    .onDisappear { desk.stopTrying() }
     .background(Ink.board.color.ignoresSafeArea())
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .preferredColorScheme(.dark)

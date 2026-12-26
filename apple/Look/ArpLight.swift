@@ -17,12 +17,12 @@ struct ArpRing: Equatable {
   var played: Int { hits.nonzeroBitCount }
   func hit(_ k: Int) -> Bool { k >= 0 && k < 32 && hits >> UInt32(k) & 1 != 0 }
 
-  /// "10 notes a bar"; where a round is no whole part of a bar, "3 of 7 steps".
+  /// "10 notes a bar"; where a round is no whole part of a bar, "about 7 notes a bar": every ring is counted the same way.
   var said: String {
-    guard on, played > 0 else { return "silent" }
     let round = steps * length, n = played * 384
-    if round > 0, n % round == 0 { return n / round == 1 ? "1 note a bar" : "\(n / round) notes a bar" }
-    return "\(played) of \(steps) steps"
+    guard on, played > 0, round > 0 else { return "silent" }
+    let bar = max(1, (n + round / 2) / round)
+    return (n % round == 0 ? "" : "about ") + (bar == 1 ? "1 note a bar" : "\(bar) notes a bar")
   }
 }
 

@@ -67,7 +67,7 @@ struct PlayScreen: View {
     }
     .sheet(isPresented: shown(.instruments)) { InstrumentsView().environmentObject(app) }
     .sheet(isPresented: $song) {
-      SongSheet().environmentObject(app).presentationDetents([.large]).presentationDragIndicator(.visible)
+      SongSheet().environmentObject(app).environmentObject(desk).presentationDetents([.large]).presentationDragIndicator(.visible)
     }
     .fullScreenCover(isPresented: $touch) {
       TouchPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)

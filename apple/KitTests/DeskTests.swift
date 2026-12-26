@@ -492,6 +492,48 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(ring.order.count, ChordStrings.most)
   }
 
+  /// A name that begins with what was typed comes first, then one that has it, then a sound whose pack or kind has it.
+  func testASoundIsFound() {
+    let all = [("Soft Bass", "Bass"), ("Bassoon", "Keys"), ("Rubber", "Bass Vault"), ("Été", "Pads"), ("Glass", "Keys")].map { (name: $0.0, about: $0.1) }
+    XCTAssertEqual(SoundFinder.find("bass", in: all), [1, 0, 2])
+    XCTAssertEqual(SoundFinder.find(" BASS soft ", in: all), [0])
+    XCTAssertEqual(SoundFinder.find("ete", in: all), [3])
+    XCTAssertEqual(SoundFinder.find("  ", in: all), [])
+    XCTAssertEqual(SoundFinder.find("tuba", in: all), [])
+    XCTAssertEqual(SoundFinder.find("a", in: Array(repeating: (name: "A", about: ""), count: 5000)).count, SoundFinder.most)
+  }
+
+  func testTheShelfKeepsWhatIsLoved() throws {
+    let name = "shelf-test", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    XCTAssertNil(SoundShelf.kept(in: store))
+    var s = SoundShelf()
+    for n in ["A", "B"] { s.love(SoundShelf.own(n)) }
+    s.love(SoundShelf.own("A"))
+    XCTAssertEqual(s.loved, ["own/B"])
+    for i in 0..<40 { s.stayed(with: SoundShelf.mine("\(i)")) }
+    s.stayed(with: SoundShelf.mine("30"))
+    XCTAssertEqual(s.recent.count, SoundShelf.remembers)
+    XCTAssertEqual(Array(s.recent.prefix(3)), ["mine/30", "mine/39", "mine/38"])
+    XCTAssertEqual(Set(s.recent).count, s.recent.count)
+    s.keep(in: store)
+    XCTAssertEqual(SoundShelf.kept(in: store), s)
+  }
+
+  /// Every scale of the engine's menu stands in one group, and the three groups are there.
+  func testTheScalesInGroups() throws {
+    let engine = try XCTUnwrap(GlowEngine()), menu = engine.scaleMenu, groups = ScaleGroups.of(menu) { engine.scaleName($0) }
+    XCTAssertEqual(groups.map { $0.scales.count }, [8, 6, 5])
+    XCTAssertEqual(groups.flatMap { $0.scales }.sorted(), menu.sorted())
+  }
+
+  func testEveryRingIsCountedTheSameWay() {
+    XCTAssertEqual(ArpRing(on: true, steps: 16, hits: 0b1111, length: 24).said, "4 notes a bar")
+    XCTAssertEqual(ArpRing(on: true, steps: 16, hits: 0xFF, length: 48).said, "4 notes a bar")
+    XCTAssertEqual(ArpRing(on: true, steps: 16, hits: 0xFF, length: 36).said, "about 5 notes a bar")
+    XCTAssertEqual(ArpRing(on: false, steps: 16, hits: 0xFF).said, "silent")
+  }
+
   /// The chords of the key are those the engine makes on its steps, in every scale it has.
   func testTheChordsOfTheKeyAreTheEngines() throws {
     let engine = try XCTUnwrap(GlowEngine()), names = glow_names_of(engine.raw).pointee
