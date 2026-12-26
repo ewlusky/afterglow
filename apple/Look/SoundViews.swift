@@ -150,7 +150,7 @@ struct ScalePicker: View {
       Text(g.title).font(.look(14, .medium)).foregroundColor(Ink.quiet.color).accessibilityAddTraits(.isHeader)
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
         ForEach(g.scales, id: \.self) { s in
-          Button { pick(s) } label: { Text(Said.scale(name(s))) }
+          Button { pick(s) } label: { Text(Said.scale(name(s))).minimumScaleFactor(0.6) }
             .buttonStyle(Chip(on: now == s, size: 14.5, padding: 6))
             .accessibilityAddTraits(now == s ? .isSelected : [])
         }

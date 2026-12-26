@@ -29,7 +29,8 @@ of shapes (tested on Linux), one shader (`Light.metal`) draws them. Who draws wh
 14. "Show me" plays a sound's touches by itself, with one line for each.
 15. A sound is found by typing (its name, its pack, its kind), by its heart, or among those last stayed with. What is heard when the page of
     sounds closes is kept; on the iPhone "Put back" brings the one from before.
-16. Scales stand in three groups, and the one tapped is played up once while nothing else plays.
+16. The arp's rings turn under one line that stands still, each by its own steps: a large dot is heard as it comes under it.
+17. Scales stand in three groups, and the one tapped is played up once while nothing else plays.
 
 ## Values
 
