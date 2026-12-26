@@ -538,6 +538,8 @@ public:
         float outputMemoLevel = 0.0F;
         std::array<float, 3> outputMemo {};
         std::uint64_t outputMemoEpoch = 0;
+        float gainsPan = 2.0F, panLeft = 0.0F, panRight = 0.0F;   // tropic (speed): of `gainsPan` (panGains)
+        float gainLevel = -1.0F, levelGain = 0.0F;                // tropic (speed): of `gainLevel` (levelGain)
         int tuningCents = 0;
         double envelope = 0.0;
         bool routedEnvelope = false;
@@ -1335,8 +1337,8 @@ public:
             out.filterOffsets = voice.filterOffsets;
             out.left = frame.left;
             out.right = frame.right;
-            const auto leftPan = sourcePanGain (-voice.pan);
-            const auto rightPan = sourcePanGain (voice.pan);
+            panGains (voice);
+            const auto leftPan = voice.panLeft, rightPan = voice.panRight;
             out.fmLeft = audible && leftPan > 0.0F
                 ? fmInputGain * frame.left / leftPan : 0.0F;
             out.fmRight = audible && rightPan > 0.0F
@@ -3772,6 +3774,27 @@ private:
         return result;
     }
 
+    // tropic (speed): the gains of a voice's pan and level, kept while what they come from stands
+    static void panGains (Voice& voice) noexcept
+    {
+        if (voice.gainsPan == voice.pan)
+            return;
+        voice.gainsPan = voice.pan;
+        voice.panLeft = sourcePanGain (-voice.pan);
+        voice.panRight = sourcePanGain (voice.pan);
+    }
+
+    float levelGain (Voice& voice) const noexcept
+    {
+        const auto value = std::clamp (normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F);
+        if (voice.gainLevel != value)
+        {
+            voice.gainLevel = value;
+            voice.levelGain = mixerGain (value);
+        }
+        return voice.levelGain;
+    }
+
     StereoFrame renderFilteredVoice (
         Voice& voice, bool audible, float ampLevel,
         float phaseModulation = 0.0F) noexcept
@@ -3779,12 +3802,12 @@ private:
         auto frame = renderVoice (voice, audible, ampLevel, phaseModulation);
         if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
         {
-            auto level = mixerGain (std::clamp (
-                normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F));
+            auto level = levelGain (voice);
             if (config.source == SourceType::Sampler)
                 level *= samplerLevelGain * (config.normalizeSample ? 3.9810717F : 1.0F);
-            frame.left *= level * sourcePanGain (-voice.pan);
-            frame.right *= level * sourcePanGain (voice.pan);
+            panGains (voice);
+            frame.left *= level * voice.panLeft;
+            frame.right *= level * voice.panRight;
         }
         else
         {
@@ -3834,7 +3857,8 @@ private:
                 voice.sourceFilterToneHpf, voice.sourceFilterToneLpf});
             // tropic: Studio's source filter comes before the source's pan (3 dB down in the middle), which is taken
             // off here and put back after (fixes.py, "a source's own filter before its pan")
-            const auto panLeft = sourcePanGain (-voice.pan), panRight = sourcePanGain (voice.pan);
+            panGains (voice);
+            const auto panLeft = voice.panLeft, panRight = voice.panRight;
             frame.left = panLeft > 0.0F ? frame.left / panLeft : 0.0F;
             frame.right = panRight > 0.0F ? frame.right / panRight : 0.0F;
             filter.processBlock (&frame.left, &frame.right, 1);
