@@ -28,6 +28,13 @@ final class Desk: ObservableObject {
   @Published fileprivate(set) var chosen: Int?
   fileprivate var pressed: Set<Int> = []
   let strings = StringsRinging()
+  /// The sounds that are loved, and those a person stayed with.
+  @Published fileprivate(set) var finds = SoundShelf.kept(in: .standard) ?? SoundShelf()
+  func shelve(_ change: (inout SoundShelf) -> Void) {
+    change(&finds)
+    finds.keep(in: .standard)
+  }
+  private var scaleRun = 0
   /// The line has nothing to say but what the chords are: the shapes may stand there.
   @Published private(set) var shapes = false
   /// The effect in front, those a finger is on, and what each makes of the instrument in front, measured.
@@ -647,6 +654,23 @@ extension Desk {
     }
   }
 
+  /// The scale that was picked, once up, while nothing else plays.
+  func hearScale() {
+    scaleRun += 1
+    let run = scaleRun
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.climb(0, run) }
+  }
+  private func climb(_ i: Int, _ run: Int) {
+    guard run == scaleRun, let app = app, !app.transport.running, app.transport.recording < 0, !app.grid.kit, !extras.tracks[app.song.selected].arp else { return }
+    let notes = tryNotes()
+    guard i < notes.count else { return }
+    tries(notes[i], finger: 13, on: true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+      self?.tries(notes[i], finger: 13, on: false)
+      self?.climb(i + 1, run)
+    }
+  }
+
   /// The sound's own phrase, on and off.
   func phrase() {
     guard let app = app else { return }
@@ -662,6 +686,7 @@ extension Desk {
 
   /// The page went: nothing it started plays on.
   func stopTrying() {
+    scaleRun += 1
     player.stop()
     if app?.transport.phrase ?? false { app?.phrase(false) }
   }

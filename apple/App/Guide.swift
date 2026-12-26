@@ -94,7 +94,7 @@ enum Guide {
   private static func arp(_ m: Moment) -> Line {
     if m.isKit { return Line(small: "") }
     if !m.arp { return Line(small: "Notes play as you hold them.\nTurn it on, and they play in turn.") }
-    return Line(small: m.connected ? "Hold a chord. Each ring plays it its own way." : "Hold the rings: a chord goes round.\nEach ring plays it its own way.")
+    return Line(small: m.connected ? "Hold a chord. Each ring plays it its own way." : "Hold the rings: a chord goes round. The outer one\nplays as you do, the middle lower, the inner higher.")
   }
 
   private static func effects(_ m: Moment) -> Line {

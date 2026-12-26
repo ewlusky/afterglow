@@ -24,6 +24,13 @@ final class StageDesk: ObservableObject {
   @Published private(set) var chosen: Int?
   private var pressed: Set<Int> = []
   let strings = StringsRinging()
+  /// The sounds that are loved, and those a person stayed with.
+  @Published private(set) var finds = SoundShelf.kept(in: .standard) ?? SoundShelf()
+  func shelve(_ change: (inout SoundShelf) -> Void) {
+    change(&finds)
+    finds.keep(in: .standard)
+  }
+  private var scaleRun = 0
   /// "Show me" is under way.
   @Published private(set) var shows = false
   /// The keys on the glass start from this C.
@@ -307,7 +314,7 @@ final class StageDesk: ObservableObject {
     fresh(front)
   }
   func choose(_ sound: GlowPackSound) {
-    guard let model = model, model.loading == nil, key(front) != .mine(sound.id) else { return }
+    guard let model = model, key(front) != .mine(sound.id) || model.loadingTrack == front else { return }
     letGo()
     model.choose(track: front)
     model.play(sound) { [weak self] t in self?.fresh(t) }
@@ -528,6 +535,23 @@ final class StageDesk: ObservableObject {
     strike(finger, [n.note], press: 50, velocity: 92)
   }
 
+  /// The scale that was picked, once up, while nothing else plays.
+  func hearScale() {
+    scaleRun += 1
+    let run = scaleRun
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.climb(0, run) }
+  }
+  private func climb(_ i: Int, _ run: Int) {
+    guard run == scaleRun, let p = model?.picture, !p.playing, p.recording < 0, !(strip(front)?.kit ?? true), !dials.tracks[front].arp else { return }
+    let notes = tryNotes()
+    guard i < notes.count else { return }
+    tries(notes[i], finger: 300, on: true)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+      self?.tries(notes[i], finger: 300, on: false)
+      self?.climb(i + 1, run)
+    }
+  }
+
   /// Notes for the player in front, held until the finger lifts.
   private func strike(_ finger: Int, _ notes: [Int], press: Int, velocity: Int) {
     held.down(finger, notes, track: front, press: press, velocity: velocity) { send($0, $1, $2, track: $3) }
@@ -549,7 +573,10 @@ final class StageDesk: ObservableObject {
     answer?.wake()
   }
 
-  func stopTrying() { player.stop() }
+  func stopTrying() {
+    scaleRun += 1
+    player.stop()
+  }
 
   func wheel(_ engine: GlowEngine) -> ChordWheel {
     let look = NoteLook(engine: engine, track: front)
@@ -787,7 +814,7 @@ final class StageDesk: ObservableObject {
           after(2.4) { round(1 - row) }
         }
         after(10) { round(1) }
-      case "sounds": after(3.6) { self.panel = .sounds }
+      case "sounds", "found": after(3.6) { self.panel = .sounds }
       case "layouts":
         after(3.6) {
           self.step(to: 2)
