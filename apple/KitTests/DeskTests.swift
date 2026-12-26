@@ -507,6 +507,22 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(groups.flatMap { $0.scales }.sorted(), menu.sorted())
   }
 
+  /// A ring turns to its step the short way, over the end of its round too, and stands there before a fast arp's next one.
+  func testARingTurnsToItsStep() {
+    for (from, to, steps) in [(0, 1, 16), (15, 0, 16), (6, 0, 7), (3, 2, 12), (0, 0, 5)] {
+      var t = Double(from)
+      for _ in 0..<12 {
+        t = ArpLight.turned(t, to: to, of: steps, dt: 1.0 / 120)
+        if t == Double(to) { break }
+      }
+      let left = abs((t - Double(to)).remainder(dividingBy: Double(steps)))
+      XCTAssertLessThan(left, 0.1, "\(from) to \(to) of \(steps)")
+    }
+    var t = 15.0
+    for _ in 0..<60 { t = ArpLight.turned(t, to: 0, of: 16, dt: 1.0 / 60) }
+    XCTAssertEqual(t, 0)
+  }
+
   func testEveryRingIsCountedTheSameWay() {
     XCTAssertEqual(ArpRing(on: true, steps: 16, hits: 0b1111, length: 24).said, "4 notes a bar")
     XCTAssertEqual(ArpRing(on: true, steps: 16, hits: 0xFF, length: 48).said, "4 notes a bar")

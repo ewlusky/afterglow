@@ -1,5 +1,5 @@
-// The look of both apps – an arp as rings: each of its three layers goes round in steps, the large dots are the notes it
-// plays, and a hand of light says where it is.
+// The look of both apps – an arp as rings: each of its three layers turns by its own steps under one line of light that stands
+// still. The large dots are the notes, and each is heard as it comes under the line.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // Nothing of Apple's here.
@@ -33,18 +33,27 @@ enum ArpLight {
 
   static func colour(_ layer: Int, _ ink: Ink) -> RGB { layer == 0 ? ink.high : layer == 1 ? ink.main : ink.rest.mix(ink.main, 0.45) }
 
-  /// `at`: the step each ring is at; empty: it does not play. `fresh`: how new each ring's step is, 1 ... 0.
-  static func draw(_ rings: [ArpRing], at: [Int], fresh: [Double], radius: Double, ink: Ink, x: Double, y: Double, in list: inout LightList) {
+  /// How far a ring is turned, in steps, a moment later: it goes on to its step the short way, and stands there well before the
+  /// next (the notes come in steps, swung ones too, so it does not turn evenly).
+  static func turned(_ from: Double, to step: Int, of steps: Int, dt: Double) -> Double {
+    let n = Double(max(1, steps))
+    var way = (Double(step) - from).truncatingRemainder(dividingBy: n)
+    if way > n / 2 { way -= n } else if way < -n / 2 { way += n }
+    if abs(way) < 0.01 { return Double(step) }
+    return from + way * (1 - pow(0.62, dt * 60))
+  }
+
+  /// `at`: the step each ring is at; empty: it does not play. `turn`: how far each is turned, in steps. `fresh`: how new each
+  /// ring's step is, 1 ... 0.
+  static func draw(_ rings: [ArpRing], at: [Int], turn: [Double], fresh: [Double], radius: Double, ink: Ink, x: Double, y: Double, in list: inout LightList) {
     func place(_ layer: Int, _ k: Int, _ steps: Int) -> (x: Double, y: Double) {
-      let turn = Double(k) / Double(max(1, steps)) * 2 * .pi, r = radius * radii[layer]
-      return (x + r * sin(turn), y - r * cos(turn))
+      let angle = (Double(k) - (layer < turn.count ? turn[layer] : 0)) / Double(max(1, steps)) * 2 * .pi, r = radius * radii[layer]
+      return (x + r * sin(angle), y - r * cos(angle))
     }
-    if let first = rings.first, first.on, let k = at.first, k >= 0, k < first.steps {
-      let end = place(0, k, first.steps)
-      for i in 0..<18 {
-        let u = Double(i) / 18
-        list.dot(x + (end.x - x) * u, y + (end.y - y) * u, 1.2, ink.high, alpha: 0.35 + 0.5 * u)
-      }
+    let plays = !at.isEmpty && rings.contains { $0.on }
+    for i in 0..<18 {
+      let u = Double(i) / 18
+      list.dot(x, y - radius * radii[0] * u, 1.2, plays ? ink.high : ink.main, alpha: (plays ? 1 : 0.4) * (0.35 + 0.5 * u))
     }
     for (l, ring) in rings.prefix(3).enumerated() {
       let big = radius * (l == 0 ? 0.062 : l == 1 ? 0.052 : 0.044)
