@@ -385,6 +385,37 @@ static float *grains_of(const char *laws, double from, double to, const char *co
     return l;
 }
 
+/* the same grains, whole noise, with a wire in place of one the preset can spare and one more change (either may be NULL): both
+   ears, to be freed */
+static long wired_grains(const char *laws, const char *settings, const char *source, const char *dest, const char *weight,
+                         const char *from, const char *to, double seconds, float **left, float **right)
+{
+    const tropic_assets noise = {find_noise, NULL, NULL};
+    char why[256] = "", type[900], wire[160];
+    const char *spare = "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">";
+    *left = *right = NULL;
+    snprintf(type, sizeof type, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/>%s", settings);
+    snprintf(wire, sizeof wire, "<CONNECTION source=\"%s\" dest=\"%s\" weight=\"%s\">", source ? source : "", dest ? dest : "", weight ? weight : "");
+    third_from = from; third_to = to;
+    tropic *t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", type,
+                                   spare, source ? wire : spare, 48000, &noise, why);
+    third_from = third_to = NULL;
+    CHECK(t != NULL, "the made-up wired grains open (%s)", t ? "" : why);
+    if (!t) return 0;
+    tropic_note_on(t, 0, 2, 69, 127);
+    const long n = play(t, 48000, seconds, 256, left, right);
+    tropic_close(t);
+    return n;
+}
+
+/* what is left of one sound after another is taken from it, as a share of it, over n frames */
+static double left_over(const float *x, const float *y, long n)
+{
+    double off = 0, all = 0;
+    for (long i = 0; i < n; ++i) { off += ((double) x[i] - y[i]) * ((double) x[i] - y[i]); all += (double) x[i] * x[i]; }
+    return all > 0 ? sqrt(off / all) : 99;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) { fprintf(stderr, "face_test LAWS (the folder eq2laws.py wrote)\n"); return 2; }
@@ -859,6 +890,118 @@ int main(int argc, char **argv)
                     CHECK(nz[0] == nz[1] && memcmp(z[0], z[1], sizeof *x * (size_t) nz[0]) == 0, "an older preset's wire of %s to the position goes twice as far", weight[w][0]);
                 }
                 free(x); free(z[0]); free(z[1]);
+            }
+            /* grains draw their chances from two lists that start over with every note (fixes.py, "grains: Studio's own chances"):
+               the same note played twice sounds the same, and a scattered grain of either ear lies where the first list says */
+            {
+                const tropic_assets noise = {find_noise, NULL, NULL};
+#define SCATTER(pitch, way) "<PARAM id=\"Source 4 Granular Position\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Start Position Random Depth\" value=\"1.0\"/>" \
+    "<PARAM id=\"Source 4 Granular Grain Tilt\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Shape\" value=\"0.5\"/>" \
+    "<PARAM id=\"Source 4 Granular Pitch Random Depth\" value=\"" pitch "\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"0.02\"/>" \
+    "<PARAM id=\"Source 4 Granular Rate\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Direction\" value=\"" way "\"/>" \
+    "<PARAM id=\"Source 4 Granular Scan Rate\" value=\"0.5\"/><PARAM id=\"Source 4 Granular Stereo Width\" value=\"1.0\"/>"
+                float *a[2] = {NULL, NULL}, *b[2] = {NULL, NULL};
+                t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                                 "<PARAM id=\"Source 4 Type\" value=\"3.0\"/>" SCATTER("0.2", "0.5"), 48000, &noise, why);
+                CHECK(t != NULL, "the made-up grains of every chance open (%s)", t ? "" : why);
+                if (t) {
+                    float *rest[2] = {NULL, NULL};
+                    tropic_note_on(t, 0, 2, 69, 127);
+                    n1 = play(t, 48000, 2.4, 256, &a[0], &a[1]);
+                    tropic_note_off(t, 0, 2, 69, 0);
+                    play(t, 48000, 3, 256, &rest[0], &rest[1]);
+                    tropic_note_on(t, 0, 2, 69, 127);
+                    n2 = play(t, 48000, 2.4, 256, &b[0], &b[1]);
+                    tropic_close(t);
+                    CHECK(n1 == n2 && rms(a[0], n1) > .001 && left_over(a[0], b[0], n1) < .001 && left_over(a[1], b[1], n1) < .001,
+                          "a note's grains draw the same chances every time (%.5f and %.5f left over)", left_over(a[0], b[0], n1), left_over(a[1], b[1], n1));
+                    free(rest[0]); free(rest[1]);
+                }
+                free(a[0]); free(a[1]); free(b[0]); free(b[1]);
+                n1 = wired_grains(laws, SCATTER("0.0", "1.0"), NULL, NULL, NULL, NULL, NULL, 1.45, &a[0], &a[1]);
+                unsigned long long state = 1;
+                for (int grain = 0; n1 && grain < 2; ++grain) {
+                    double chance[7];
+                    for (int k = 0; k < 7; ++k) {
+                        state = (state * 0x5DEECE66DULL + 11) & 0xFFFFFFFFFFFFULL; chance[k] = (double) (unsigned) (state >> 16) / 4294967296.0;
+                    }
+                    for (int ear = 0; ear < 2; ++ear) {
+                        char still[900];
+                        snprintf(still, sizeof still, "<PARAM id=\"Source 4 Granular Position\" value=\"%.9f\"/>%s",
+                                 .999 * chance[ear ? 4 : 1] / (1 - .001 * chance[0]),
+                                 strstr(GRAIN("0.0", "0.02", "0.0", "1.0", "0.5") "<PARAM id=\"Source 4 Granular Stereo Width\" value=\"1.0\"/>", "/>") + 2);
+                        n2 = wired_grains(laws, still, NULL, NULL, NULL, NULL, NULL, 1.45, &b[0], &b[1]);
+                        const long at = grain ? 48010 : 10;
+                        if (n2) CHECK(left_over(a[ear] + at, b[ear] + at, 19000) < .05, "grain %d of the %s ear lies where the list says (%.3f left over)",
+                                      grain + 1, ear ? "right" : "left", left_over(a[ear] + at, b[ear] + at, 19000));
+                        free(b[0]); free(b[1]);
+                    }
+                }
+                free(a[0]); free(a[1]);
+#undef SCATTER
+            }
+            /* Scan has moved before a grain starts (fixes.py, "grains: Scan moves first"): going back from Position 0 the first
+               one begins at the far end of its room, 0.582 of the sample */
+            x = grains_of(laws, .6, 1, "0.0", GRAIN("0.0", "0.02", "0.0", "1.0", "0.0"), NULL, .4, &n1);
+            if (x) CHECK(rms(x + 960, 9600) > .001, "Scan going back takes the first grain to the far end (%.4f)", rms(x + 960, 9600));
+            free(x);
+            /* a grain starts every whole number of samples, the whole samples in the rate's period less one: here 40066.8 */
+            {
+                float *right = NULL;
+                n1 = wired_grains(laws, GRAIN("0.2", "0.0", "0.002", "1.0", "0.5"), NULL, NULL, NULL, NULL, NULL, 2, &x, &right);
+                long starts[4] = {0, 0, 0, 0}, silent = 100000;
+                int found = 0;
+                for (long i = 0; i < n1 && found < 4; ++i) {
+                    if (x[i] == 0) { ++silent; continue; }
+                    if (silent > 9600) starts[found++] = i;
+                    silent = 0;
+                }
+                CHECK(found == 3 && starts[2] - starts[1] == 40065, "grains start 40065 samples apart (%ld, %d found)", starts[2] - starts[1], found);
+                free(x); free(right);
+            }
+            /* what is wired to a grain source against the same set by hand: a wire on Scan counts once; an LFO is there for the
+               first grain; the second reads its settings at the last step before it, 47960 samples into the note, an LFO's shape
+               from its 128 points and a Multi-mod a hundred samples of 44.1 kHz ahead (which nothing else hears); and a level whose one wire has no weight
+               is full */
+            {
+                const char *const lfo_from = "<PARAM id=\"LFO 1 Wave Shape\" value=\"3.0\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"0.09999999403953552\"/>";
+#define LFO(shape, speed) "<PARAM id=\"LFO 1 Wave Shape\" value=\"" shape "\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"" speed "\"/>"
+                const char *const multi_from = "<PARAM id=\"Multi-mod 1 Mode\" value=\"2.0\"/>\n  <PARAM id=\"Multi-mod 1 Trigger Enabled\" value=\"0.0\"/>\n"
+                    "  <PARAM id=\"Multi-mod 1 Release Enabled\" value=\"0.0\"/>\n  <PARAM id=\"Multi-mod 1 Level\" value=\"1.0\"/>\n"
+                    "  <PARAM id=\"Multi-mod 1 BPM Sync Enabled\" value=\"0.0\"/>\n  <PARAM id=\"Multi-mod 1 Polarity\" value=\"0.0\"/>\n"
+                    "  <PARAM id=\"Multi-mod 1 Frequency\" value=\"0.4999999701976776\"/>";
+                const char *const multi_to = "<PARAM id=\"Multi-mod 1 Mode\" value=\"0.0\"/>\n  <PARAM id=\"Multi-mod 1 Trigger Enabled\" value=\"1.0\"/>\n"
+                    "  <PARAM id=\"Multi-mod 1 Release Enabled\" value=\"0.0\"/>\n  <PARAM id=\"Multi-mod 1 Level\" value=\"1.0\"/>\n"
+                    "  <PARAM id=\"Multi-mod 1 BPM Sync Enabled\" value=\"0.0\"/>\n  <PARAM id=\"Multi-mod 1 Polarity\" value=\"0.0\"/>\n"
+                    "  <PARAM id=\"Multi-mod 1 Frequency\" value=\"0.01\"/>";
+                const char *const level_from = "<PARAM id=\"Source 4 Level\" value=\"0.6595880389213562\"/>", *const level_to = "<PARAM id=\"Source 4 Level\" value=\"1.0\"/>";
+                const double saw = .8 * 47960 / 48000 * 128 / 127, slow = .4 * 47960 / 48000 * 128, part = slow - floor(slow);
+                const double sine = .5 + .5 * ((1 - part) * sin(3.141592653589793 / 64 * floor(slow)) + part * sin(3.141592653589793 / 64 * (floor(slow) + 1)));
+                char by_hand[6][700];
+                const char *const rest = strstr(GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "/>") + 2;
+                const double place[6] = {.5, saw, slow / 63, sine, 2 * .4 * (47960 / 48000.0 + 100 / 44100.0), 0};
+                for (int k = 0; k < 6; ++k) snprintf(by_hand[k], sizeof by_hand[k], "<PARAM id=\"Source 4 Granular Position\" value=\"%.9f\"/>%s", place[k], rest);
+                const struct { const char *what, *wired, *source, *dest, *weight, *from, *to, *still, *still_from, *still_to; long at; } c[8] = {
+                    {"a wire on Scan counts once", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Strike 1:0", "Source 4:24", "0.1", NULL, NULL,
+                     GRAIN("0.0", "0.02", "0.0", "1.0", "0.6"), NULL, NULL, 48010},
+                    {"a first grain hears a sine LFO", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "LFO 1:0", "Source 4:16", "1.0", lfo_from, LFO("3.0", "0.01"), by_hand[0], NULL, NULL, 10},
+                    {"a saw LFO moves the second grain", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "LFO 1:0", "Source 4:16", "1.0", lfo_from, LFO("1.0", "0.02"), by_hand[1], NULL, NULL, 48010},
+                    {"a triangle LFO moves the second grain", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "LFO 1:0", "Source 4:16", "1.0", lfo_from, LFO("4.0", "0.01"), by_hand[2], NULL, NULL, 48010},
+                    {"a sine LFO moves the second grain", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "LFO 1:0", "Source 4:16", "1.0", lfo_from, LFO("3.0", "0.01"), by_hand[3], NULL, NULL, 48010},
+                    {"a Multi-mod moves the second grain", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Multi-mod 1:0", "Source 4:16", "1.0", multi_from, multi_to, by_hand[4], NULL, NULL, 48010},
+                    {"a level with one wire of no weight is full", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Strike 1:0", "Source 4:0", "0.0", NULL, NULL,
+                     GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), level_from, level_to, 10},
+                    {"a tuning with one wire of no weight stays", GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), "Strike 1:0", "Source 4:2", "0.0", NULL, NULL,
+                     GRAIN("0.0", "0.02", "0.0", "1.0", "0.5"), NULL, NULL, 10}};
+                for (int k = 0; k < 8; ++k) {
+                    float *right[2] = {NULL, NULL};
+                    n1 = wired_grains(laws, c[k].wired, c[k].source, c[k].dest, c[k].weight, c[k].from, c[k].to, 1.45, &x, &right[0]);
+                    n2 = wired_grains(laws, c[k].still, NULL, NULL, NULL, c[k].still_from, c[k].still_to, 1.45, &y, &right[1]);
+                    if (n1 && n2) CHECK(rms(x + c[k].at, 19000) > .001 && left_over(x + c[k].at, y + c[k].at, 19000) < .05, "%s (%.3f left over)",
+                                        c[k].what, left_over(x + c[k].at, y + c[k].at, 19000));
+                    free(x); free(y); free(right[0]); free(right[1]);
+                }
+#undef LFO
             }
 #undef GRAIN
         }

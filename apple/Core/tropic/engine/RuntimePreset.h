@@ -363,6 +363,7 @@ private:
         double position = 0.0;
         bool release = false;
         bool complete = false;
+        bool begun = false;   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
     };
     struct LfoPlayhead
     {
@@ -415,6 +416,7 @@ private:
         std::array<float, 2> lastMultiMods {};
     };
 
+    void stepMultiMod (std::size_t lane, MultiModPlayhead& playhead, float requestedFrequency, double samples) const noexcept;   // tropic: as above
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;
     [[nodiscard]] MidiEvent captureTuningCents (const MidiEvent& event) noexcept;
     void releaseModulationChannel (int channel, bool allSoundOff) noexcept;
@@ -519,6 +521,7 @@ private:
     std::array<bool, 5> lfoCompiled {};
     std::array<bool, 4> mathCompiled {};
     std::array<bool, 2> multiModBipolar {};
+    bool grainsReadMultiMods = false;   // tropic: as above
     std::array<RuntimeModulationModule, 15> modulationOrder {};
     std::size_t modulationOrderCount = 0;
     std::unique_ptr<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> modulationRoutes;
