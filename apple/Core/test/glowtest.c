@@ -1108,6 +1108,126 @@ static void leaning(void)
   OK(off == 3 && on == 3, "a held note that has died away and only waits for the finger to lean in gives its voice before a note that sounds (%d of 3 sound; %d with the switch off)", on, off);
 }
 
+/* ---- the song (glow_song_*): copied out as it plays, and into another engine ----------------------------------------- */
+enum { PE_TRANSPORT = 14, PE_CLEAR_ALL = 13, PE_QUEUE = 24, PE_CLEAR_SLOT = 27 };
+static void song_quiet(glow *g) { glow_set(g, GS_TEMPO, 0, 240.0f); glow_set(g, GS_CLICK, 0, 3.0f); }
+/* a bar with a finger that presses all the way through, into slot `slot` of a track */
+static void song_lay(glow *g, int track, int slot, int note, int moves)
+{
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, track, 0); glow_post(g, GLOW_PORT_SCREEN, 0, PE_QUEUE, track, slot); render(g, 48480);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, track, 0); render(g, 64);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, note, 90);
+  for (int i = 0; i < moves; i++) { glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0xD1, i & 1 ? 120 : 20, 0); render(g, 44000 / moves); }
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, note, 64);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, track, 0); render(g, 6000);
+}
+static uint8_t *song_copy(glow *g, int *n, uint32_t *of)   /* asked for, and played until it is there */
+{
+  uint8_t *p = 0;
+  *n = 0;
+  if (!glow_song_ask(g)) return 0;
+  for (int i = 0; i < 400 && !(p = glow_song_take(g, n, of)) && !*n; i++) render(g, 32);
+  return p;
+}
+static double secs_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
+/* the same playing, with a copy asked for all the time or never: what is heard */
+static uint32_t song_heard(int copies, int *made)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg);
+  int n; uint32_t of;
+  if (!g) return 0;
+  heard_reset(); *made = 0;
+  song_quiet(g);
+  for (int i = 0; i < 3000; i++) {
+    if (i == 20 || i == 700) glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, 0, 0);
+    if (i % 50 == 25) glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60 + i / 50 % 12, 90);
+    if (i % 50 == 45) glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60 + i / 50 % 12, 0);
+    if (i == 1500) glow_post(g, GLOW_PORT_SCREEN, 0, PE_CLEAR_ALL, 0, 0);
+    if (copies) { uint8_t *p = glow_song_take(g, &n, &of); if (p) { ++*made; free(p); } glow_song_ask(g); }
+    glow_render(g, BL, BR, 64, 0); heard(BL, BR, 64);
+  }
+  glow_close(g);
+  return h1 ^ h2;
+}
+static void song(void)
+{
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg), *o;
+  int n = 9, m, k; uint32_t of = 9, was; uint8_t *a, *b;
+  if (!g) { OK(0, "the engine opens"); return; }
+  a = glow_song_take(g, &n, &of);
+  OK(!a && n == 0 && glow_song_ask(g) == 1 && glow_song_ask(g) == 1 && !glow_song_take(g, &n, &of) && n == 0, "a song's copy: none before it is asked for, and none while nothing renders");
+  render(g, 32); a = glow_song_take(g, &n, &of);
+  OK(a && n == 24 && glow_song_loops(a, n) == 0 && of == glow_song_changes(g) && !glow_song_take(g, &m, &of) && m == 0, "with the next frames it is there, once: a song with no loop (%d bytes)", n);
+  free(a);
+  song_quiet(g);
+  was = glow_song_changes(g);
+  for (int t = 0; t < 4; t++) for (int s = 0; s < 12; s++) song_lay(g, t, s, 40 + t * 12 + s, 300);
+  a = song_copy(g, &n, &of);
+  OK(a && glow_song_loops(a, n) == 48 && glow_song_changes(g) != was && of == glow_song_changes(g), "48 loops of 300 moves each laid: all in the copy, %d bytes", n);
+  if (!a) return;
+  /* how long the audio thread is held for it */
+  double whole = 0, worst = 0, t0; int pieces = 0;
+  for (int turn = 0; turn < 8; turn++) {
+    glow_song_ask(g); b = 0; pieces = 0;
+    while (!b && pieces < 400) {
+      double x; for (int i = 0; i < 1; i++) { t0 = secs_now(); glow_render(g, BL, BR, 32, 0); x = secs_now() - t0; if (x > worst) worst = x; }
+      pieces++; b = glow_song_take(g, &m, &of);
+    }
+    free(b);
+  }
+  OK(pieces == (n + 1023) / 1024, "it is copied a piece with every 32 frames, never more: %d of them, %.0f ms of sound", pieces, pieces * 32 / 48.0);
+  /* a change in the middle of a copy */
+  glow_song_ask(g); render(g, 32 * (pieces / 2));
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_CLEAR_SLOT, 0, 3); render(g, 64);
+  b = 0; for (k = 0; k < 400 && !(b = glow_song_take(g, &m, &of)); k++) render(g, 32);
+  OK(b && glow_song_loops(b, m) == 47 && m < n && of == glow_song_changes(g) && k > pieces / 2, "a loop goes in the middle of a copy: it is begun again, and is of the song after it (%d loops)", b ? glow_song_loops(b, m) : -1);
+  free(b);
+  /* another engine, as when the app opens again */
+  o = glow_open(&cfg);
+  if (!o) { OK(0, "a second engine opens"); return; }
+  t0 = secs_now(); k = glow_song_put(o, a, n); whole = secs_now() - t0;
+  song_quiet(o); glow_post(o, GLOW_PORT_SCREEN, 0, PE_TRANSPORT, 1, 0);
+  OK(k == 1 && glow_song_waits(o) == 1 && !glow_song_ask(o) && !glow_song_put(o, a, n), "put into another engine: it waits for the audio thread, and until then no copy is made and no other song taken");
+  t0 = secs_now(); render(o, 32); worst = secs_now() - t0;
+  OK(!glow_song_waits(o), "the next frames take it (these were made in %.0f us, the check before them on the screens' thread took %.0f)", worst * 1e6, whole * 1e6);
+  b = song_copy(o, &m, &of);
+  OK(b && m == n && !memcmp(a, b, (size_t)n), "and its song is the same, byte for byte");
+  free(b);
+  static float snap[1024];
+  render(o, 9600); while (glow_snapshot(o, snap, 1024)) { }
+  const int tail = glow_snap_len(o) - 4 * 14 - 4; int bars = 0;
+  for (int t = 0; t < 4; t++) for (int s = 0; s < 12; s++) bars += snap[tail + t * 14 + 2 + s] == 1.0f;
+  int plays = 0;                                      /* (each track's loop has its finger somewhere in the bar) */
+  for (int i = 0; i < 12; i++) { for (int t = 0; t < 4; t++) if (voices_on(o, t) > 0) plays |= 1 << t; render(o, 4800); }
+  OK(bars == 48 && plays == 15, "the screens' picture has all 48 (%d), and PLAY sent right behind the song plays them (tracks heard: %x)", bars, plays);
+  /* damage: refused before it gets to the loops, or taken as it says; nothing breaks (the sanitizers watch) */
+  uint8_t *bad = (uint8_t *)malloc((size_t)n + 64); uint32_t s = 5; int refused = 0, took = 0, kept = 1;
+  uint8_t *now = song_copy(o, &m, &of);
+  for (int i = 0; i < 400; i++) {
+    int len = n;
+    memcpy(bad, a, (size_t)n);
+    for (int d = 0; d <= i % 3; d++) { s = s * 1664525u + 1013904223u; bad[(i & 1 ? s >> 4 : (s >> 8) % 600u) % (uint32_t)n] ^= (uint8_t)(1u << (s >> 29)); }
+    if (i % 7 == 0) len = (int)((s >> 6) % (uint32_t)n);
+    if (glow_song_put(o, bad, len) > 0) { took++; render(o, 320); glow_song_waits(o); }
+    else { refused++; if (refused == 1) { b = song_copy(o, &k, &of); kept = took || (b && k == m && !memcmp(b, now, (size_t)m)); free(b); } }
+  }
+  OK(refused > 150 && refused + took == 400 && kept, "damaged 400 ways: %d refused, %d taken with other values in range, the loops there untouched by a refusal", refused, took);
+  free(now);
+  OK(glow_song_put(o, a, 0) == -1 && glow_song_put(o, (const uint8_t *)"AGLK", 4) == -1 && glow_song_loops((const uint8_t *)"PK", 2) == -1, "nothing, or something else: refused");
+  /* an engine closed, or opened at another rate, with songs on their way */
+  glow_song_put(o, a, n); cfg.sample_rate = 44100.0f; k = glow_reopen(o, &cfg); render(o, 64);
+  b = song_copy(o, &m, &of);
+  OK(k && b && m == 24, "opened again at another rate with a song on its way: none of it, as for its loops");
+  free(b);
+  glow_song_put(o, a, n); glow_close(o); glow_song_ask(g); glow_close(g);
+  free(a); free(bad);
+  int made = 0, none = 0;
+  const uint32_t with = song_heard(1, &made), without = song_heard(0, &none);
+  OK(with && with == without && made > 1000, "%d copies made while it plays: what is heard is the same to the last bit as with none", made);
+}
+
 /* ---- threads: a screen and a MIDI thread play while the audio thread makes the sound ------------------------------- */
 static glow *TG; static _Atomic int stop_all; static _Atomic uint64_t sent_n;
 static void nap(long ns) { struct timespec t = { 0, ns }; nanosleep(&t, 0); }
@@ -1145,7 +1265,16 @@ static void threads(double secs, const char *golden_dir)
   glow_set(TG, GS_PRESS, 0, GLOW_APPS_PRESS); mine++;
   pthread_create(&a, 0, audio_main, 0); pthread_create(&m, 0, midi_main, 0);
   struct timespec t0, t1; clock_gettime(CLOCK_MONOTONIC, &t0);
+  int songs = 0, torn = 0, ahead = 0; uint32_t of = 0, last = 0;
   for (;;) {                                          /* this thread is the screen */
+    if (turn % 40 == 10) { glow_post(TG, GLOW_PORT_SCREEN, 0, PE_REC, turn / 40 % 4, 0); mine++; }   /* (loops come and go, and the song is kept) */
+    if (turn % 160 == 150) { glow_post(TG, GLOW_PORT_SCREEN, 0, PE_CLEAR_SLOT, turn / 160 % 4, 0); mine++; }
+    {
+      int sn; uint8_t *p = glow_song_take(TG, &sn, &of);
+      if (p) { songs++; if (of < last || of > glow_song_changes(TG)) ahead++; last = of; if (songs % 50 == 0) { while (glow_song_put(TG, p, sn) != 1) nap(10000); mine++; } free(p); }
+      if (sn < 0) torn++;
+      glow_song_ask(TG);
+    }
     s = s * 1664525u + 1013904223u;
     int ch = 1 + (int)((s >> 8) % 8u), n = 50 + (int)((s >> 12) % 20u);
     glow_set(TG, GS_MACRO, (int)((s >> 20) % 12u), (float)((s >> 8) & 255u) / 255.0f); mine++;
@@ -1170,6 +1299,7 @@ static void threads(double secs, const char *golden_dir)
   glow_stats st; glow_stats_read(TG, &st);
   OK(st.events + st.dropped == mine + atomic_load(&sent_n) + st.dropped && st.events == mine + atomic_load(&sent_n),
      "three threads for %.1f s: every event sent was played once (%llu), %llu dropped by a full queue", secs, (unsigned long long)st.events, (unsigned long long)st.dropped);
+  OK(songs > 20 && !torn && !ahead, "the song copied %d times while it changed: every copy whole and of one moment (%d torn, %d of no change there was)", songs, torn, ahead);
   OK(pictures > 10 && st.snaps >= (uint32_t)pictures, "the screen got %d pictures of %u", pictures, st.snaps);
   glow_pump(TG);
   int before = freed_n;
@@ -1278,7 +1408,8 @@ int main(int argc, char **argv)
     if (dump) fclose(dump);
     return good ? 0 : 1;
   }
-  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); played_last(); waits(); room(); kept_back(); leaning(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "unit")) { unit(argc > 2 ? argv[2] : "golden"); together(); staged(); played_last(); waits(); room(); kept_back(); leaning(); song(); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
+  if (argc >= 2 && !strcmp(argv[1], "song")) { song(); return fails != 0; }
   if (argc >= 2 && !strcmp(argv[1], "threads")) { threads(argc > 2 ? atof(argv[2]) : 3.0, argc > 3 ? argv[3] : 0); printf(fails ? "%d FAILED\n" : "all passed\n", fails); return fails ? 1 : 0; }
   if (argc >= 4 && !strcmp(argv[1], "diff")) return diff(argv[2], argv[3]);
   fprintf(stderr, "glowtest play <script> [quantum] [plain|chunks|stamp|host] [seed] [dump.f32] | unit [golden dir] | threads [seconds] [golden dir] | diff a b\n");

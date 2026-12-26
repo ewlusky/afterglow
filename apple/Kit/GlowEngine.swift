@@ -20,6 +20,8 @@ public final class GlowEngine {
   /// sources, an instrument's driver), also through `reopen`.
   public let raw: OpaquePointer
   public private(set) var sampleRate: Double
+  /// How often it started again at another rate (`reopen`), with no loops.
+  public private(set) var reopens = 0
   /// Frames the engine makes at a time (32 in the apps; a test asks for 128 to compare with a page's blocks).
   public let quantum: Int
   /// The views it was opened with: the screens' own, and one more for every Lightpad that is to show a track of its
@@ -53,6 +55,7 @@ public final class GlowEngine {
     var cfg = glow_config(sample_rate: Float(rate), quantum: Int32(quantum), snap_frames: 0)
     guard glow_reopen(raw, &cfg) != 0 else { return false }
     sampleRate = rate
+    reopens += 1
     return true
   }
 

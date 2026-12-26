@@ -239,6 +239,9 @@ final class Afterglow: ObservableObject {
     host.instrumentConnected = { [weak self] in !(self?.sources.isEmpty ?? true) }
     host.onChange = { [weak self] in self?.readFacts() }
 
+    // (the loops come back stopped: they play on the tracks' sounds and at the tempo that were just put back)
+    host.keepLoops { [weak self] in self?.say($0) }
+
     let center = NotificationCenter.default
     // (zips may have come into the folder while the app was away: through the Files app, or over a cable)
     watching.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -596,6 +599,7 @@ final class Afterglow: ObservableObject {
     mineWait[t] = nil
     change {
       $0.tracks[t].mine = nil
+      $0.tracks[t].missing = nil
       $0.tracks[t].sound = id
     }
     use(t, number: id, keepMacros: false)
@@ -642,7 +646,10 @@ final class Afterglow: ObservableObject {
     let t = t ?? song.selected
     loads[t] += 1
     let my = loads[t]
-    change { $0.tracks[t].mine = s.id }
+    change {
+      $0.tracks[t].mine = s.id
+      $0.tracks[t].missing = nil
+    }
     mineWait[t] = s
     readLook(t)
     slots.load(s) { [weak self] result in
@@ -661,7 +668,10 @@ final class Afterglow: ObservableObject {
           return
         }
         self.mineNow[t] = nil
-        self.change { $0.tracks[t].mine = nil }
+        self.change {
+          $0.tracks[t].mine = nil
+          if keepMacros { $0.tracks[t].missing = s.id }            // (it was on its way back: it is not forgotten)
+        }
         self.engine?.set(GS_SOUND, t, Float(self.song.tracks[t].sound))
         self.readLook(t)
         if t == self.song.selected { self.readGrid() }
@@ -715,17 +725,27 @@ final class Afterglow: ObservableObject {
     packs = library.packs
     unread = library.unread
     modules = library.modules
-    guard !libraryRead else { return }
-    libraryRead = true
-    // each track's own sound back, as it was left (with its macros)
+    // each track's own sound back, as it was left (with its macros): the first time, and once a pack that was missing
+    // is there again
+    var gone = 0
     for t in 0..<Afterglow.tracks {
-      guard let id = song.tracks[t].mine else { continue }
+      guard let id = (libraryRead ? nil : song.tracks[t].mine) ?? song.tracks[t].missing else { continue }
       if let s = mine(id) {
         choose(mine: s, track: t, quiet: true, keepMacros: true)
       } else {
-        change { $0.tracks[t].mine = nil }
+        gone += 1
+        if song.tracks[t].mine == id {
+          change {
+            $0.tracks[t].mine = nil
+            $0.tracks[t].missing = id
+          }
+        }
       }
     }
+    if gone > 0, !libraryRead {
+      say(gone == 1 ? "A sound’s pack is gone. A built-in one plays instead." : "The packs of \(gone) sounds are gone. Built-in ones play instead.")
+    }
+    libraryRead = true
   }
 
   // MARK: instruments and the device

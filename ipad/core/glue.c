@@ -393,6 +393,14 @@ EXPORT("g_keep_buf") uint8_t *g_keep_buf(void) { return keep_buf; }
 EXPORT("g_keep_cap") int g_keep_cap(void) { return KEEP_MAX; }
 EXPORT("g_keep_save") int g_keep_save(void) { return agp_keep_save(keep_buf, KEEP_MAX); }
 EXPORT("g_keep_load") int g_keep_load(int n) { return n > 0 && n <= KEEP_MAX ? agp_keep_load(keep_buf, n) : 0; }
+#ifdef AG_LOOP_SLOTS
+/* (native) and every slot's, in pieces of any length, to and from the host's own memory */
+unsigned g_song_rev(void) { return agp_song_rev(); }
+int g_song_cap(void) { return agp_song_cap(); }
+int g_song_size(void) { return agp_song_size(); }
+int g_song_read(unsigned off, uint8_t *out, int n) { return agp_song_read(off, out, n); }
+int g_song_load(const uint8_t *in, int n) { return agp_song_load(in, n); }
+#endif
 
 /* ---- a ROLI Lightpad, driven as the FM-1's AFTERGLOW drives it (the page's copy only: it never plays) -------------
  * ag_pad.c keeps the pad's own settings in step with the engine's (MPE, glide range, slide mode, its key, scale, octave

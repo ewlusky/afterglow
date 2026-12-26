@@ -299,5 +299,18 @@ int   agp_keep_load(const uint8_t *in, int n);            /* the loops from an i
 typedef int (*agp_keep_get)(void *ctx, uint32_t off, void *dst, uint32_t n);   /* the image's bytes: 0 = read */
 int   agp_keep_load_from(agp_keep_get get, void *ctx, uint32_t n);   /* the same, read through get (the FM-1's flash
                                                              keeps it in pieces) */
+#ifdef AG_LOOP_SLOTS
+/* (native) the song: every loop of every slot, and the slot each track is at, as bytes (version 2, ag_loops.h has its
+   layout). An app keeps it when it closes. Unlike agp_keep_* it can be asked for at any time: what is being laid is left
+   out until it closes. All of it runs where agp_block does, or while nothing does. */
+uint32_t agp_song_rev(void);                              /* goes up with every change to the song: the same number, the
+                                                             same bytes */
+int   agp_song_cap(void);                                 /* the most bytes a song can have */
+int   agp_song_size(void);                                /* the bytes this one has (never 0: no loop is a song too) */
+int   agp_song_read(uint32_t off, void *dst, int n);      /* its bytes from off: how many (fewer at its end, 0 past it) */
+int   agp_song_load(const uint8_t *in, int n);            /* the loops from a song, or from an image of agp_keep_* (its
+                                                             loops into the first slots), in place of any; stopped. 1
+                                                             done; 0 not one of ours, or damaged: then no loop at all */
+#endif
 
 #endif

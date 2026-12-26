@@ -23,9 +23,11 @@
 #define SLOT_SAMPLES (AGB_SAMPLES / AGB_SOUNDS)
 #define SYNTH_WAVES 11                  /* the waves a synth voice may name: none, four shapes, six wavetables
                                            (app/ag_sounds.h W_WT + app/ag_wt.h FPW_TABLES; the engine checks again) */
+#define SONG_PIECE 1024                 /* bytes of the song copied out with every 32 frames, at most (a whole one, 48
+                                           full loops, is 145 KB: a tenth of a second) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
-enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS };
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG };
 #define WAIT_BIN_US 125                 /* a note's wait is counted to this */
 #define WAIT_BINS 512                   /* (64 ms: what waited longer is in the last) */
 #define TRACKS 4                        /* (AG_TRACKS: as the engine has them) */
@@ -117,6 +119,15 @@ struct glow {
   _Alignas(CACHE) _Atomic uint32_t ack_head;
   ack_t ack[ACKS];
 
+  /* ---- both: the song on its way out (glow_song_*): the screens ask, the audio thread copies, the screens take ---- */
+  _Alignas(CACHE) _Atomic uint32_t song_rev;          /* the song's changes, by the audio thread */
+  _Atomic int song_st;                  /* SONG_NONE, SONG_ASKED (the audio thread's from here), SONG_READY (the screens') */
+  uint8_t *song; int song_cap;          /* where it goes: the screens' thread makes it, before it first asks */
+  int song_n, song_at; uint32_t song_of;   /* its bytes, how many are there, the change it is of (song_at < 0: not begun) */
+  /* ---- both: and on its way in: the screens' until it is sent, the audio thread's until it says it was taken ---- */
+  uint8_t *song_in; int song_in_n;
+  _Atomic int song_taken;
+
   /* ---- both: the pictures (three of them: the audio thread writes one, the screens hold one, one waits between) ---- */
   _Alignas(CACHE) _Atomic uint32_t snap_mid;          /* the one between | SNAP_NEW when the screens have not seen it */
   _Alignas(CACHE) float snap[3][SNAP_MAX];
@@ -135,6 +146,7 @@ struct glow {
 #define QUIET 1e-4f                     /* a frame under this (-80 dB of full scale) is not heard */
 #define PLAYED_MAX 0x3FFFFFFFu          /* the note-ons glow_played counts to before it starts again at 1 */
 #define SNAP_NEW 4u
+enum { SONG_NONE, SONG_ASKED, SONG_READY };
 
 /* ---- the copies of this build: who has each, and each copy as the program found it --------------------------- */
 #define COPIES_MAX 32
@@ -220,6 +232,7 @@ static int start(glow *g, const glow_config *cfg, int q)
   if (g->snap_len > SNAP_MAX) return 0;
   g->snap_every = cfg->snap_frames ? cfg->snap_frames : 384;
   g->snap_w = 0; g->snap_r = 2;
+  g->song_at = -1;
   atomic_store(&g->snap_mid, 1u);
   for (int p = 0; p < GLOW_PORTS; p++) { atomic_store(&g->port[p].head, 0u); atomic_store(&g->port[p].tail, 0u); }
   return 1;
@@ -277,6 +290,7 @@ int glow_reopen(glow *g, const glow_config *cfg)
   const int views = g->views;
   int copy[1 + GLOW_VIEWS];
   memcpy(copy, g->copy, sizeof copy);
+  free(g->song); free(g->song_in);
   glow_sound *const sounds = g->sounds;
   cmd_t *const wait = g->wait; const size_t wait_cap = g->wait_cap;
   memset(g, 0, (sizeof *g + CACHE - 1) / CACHE * CACHE);
@@ -300,7 +314,7 @@ void glow_close(glow *g)
   int copy[1 + GLOW_VIEWS];
   memcpy(copy, g->copy, sizeof copy);
   while (g->sounds) { glow_sound *s = g->sounds; g->sounds = s->next; s->next = s->prev = 0; sound_free(s); }
-  free(g->wait);
+  free(g->wait); free(g->song); free(g->song_in);
   free(g);
   copies_give(copy, n);
 }
@@ -614,6 +628,64 @@ size_t glow_sounds_bytes(glow *g)
   return n;
 }
 
+/* ---- the song ------------------------------------------------------------------------------------------------- */
+uint32_t glow_song_changes(const glow *g) { return atomic_load_explicit(&g->song_rev, memory_order_acquire); }
+int glow_song_waits(glow *g)
+{
+  if (g->song_in && atomic_load_explicit(&g->song_taken, memory_order_acquire)) { free(g->song_in); g->song_in = 0; }
+  return g->song_in != 0;
+}
+int glow_song_ask(glow *g)
+{
+  if (glow_song_waits(g)) return 0;
+  if (atomic_load_explicit(&g->song_st, memory_order_acquire) != SONG_NONE) return 1;
+  if (!g->song) {
+    g->song_cap = g->ui->g_song_cap();
+    if (!(g->song = (uint8_t *)malloc((size_t)g->song_cap))) return 0;
+  }
+  atomic_store_explicit(&g->song_st, SONG_ASKED, memory_order_release);
+  return 1;
+}
+/* would the copy that plays take it? The screens' copy is the same engine and plays nothing: it is asked first */
+static int song_sane(glow *g, const uint8_t *song, int n)
+{
+  static const uint8_t none[1];
+  const int ok = g->ui->g_song_load(song, n);
+  g->ui->g_song_load(none, 0);
+  return ok;
+}
+uint8_t *glow_song_take(glow *g, int *n, uint32_t *change)
+{
+  *n = 0;
+  if (atomic_load_explicit(&g->song_st, memory_order_acquire) != SONG_READY) return 0;
+  uint8_t *out = 0;
+  if (!song_sane(g, g->song, g->song_n)) *n = -1;
+  else if ((out = (uint8_t *)malloc((size_t)g->song_n)) != 0) { memcpy(out, g->song, (size_t)g->song_n); *n = g->song_n; }
+  *change = g->song_of;
+  atomic_store_explicit(&g->song_st, SONG_NONE, memory_order_release);
+  return out;
+}
+int glow_song_put(glow *g, const uint8_t *song, int n)
+{
+  if (glow_song_waits(g) || atomic_load_explicit(&g->song_st, memory_order_acquire) != SONG_NONE) return 0;
+  if (!song || n <= 0 || !song_sane(g, song, n)) return -1;
+  if (!(g->song_in = (uint8_t *)malloc((size_t)n))) return 0;
+  memcpy(g->song_in, song, (size_t)n); g->song_in_n = n;
+  atomic_store_explicit(&g->song_taken, 0, memory_order_relaxed);
+  cmd_t c = { 0, 0, 0, 0, 0.0f, CMD_SONG, 0, 0 };
+  if (screen_put(g, &c)) return 1;
+  free(g->song_in); g->song_in = 0;
+  return 0;
+}
+int glow_song_loops(const uint8_t *song, int n)
+{
+  if (!song || n < 16 || memcmp(song, "AGLK", 4)) return -1;
+  if (song[4] == 2) return song[5];
+  int k = 0;                                          /* (version 1: a bit a track) */
+  for (int t = 0; t < 8; t++) k += song[5] >> t & 1;
+  return song[4] == 1 ? k : -1;
+}
+
 int glow_idle(const glow *g)
 {
   if (g->wait_n) return 0;
@@ -772,8 +844,28 @@ static void play(glow *g, const cmd_t *c)
     g->ack[t & (ACKS - 1)].old = old; g->ack[t & (ACKS - 1)].bad = bad;   /* (room: glow_put sends no more than ACKS) */
     atomic_store_explicit(&g->ack_tail, t + 1u, memory_order_release);
     break; }
+  case CMD_SONG:                                      /* the loops of another program's end, in place of any */
+    e->g_song_load(g->song_in, g->song_in_n);
+    atomic_store_explicit(&g->song_rev, e->g_song_rev(), memory_order_release);
+    atomic_store_explicit(&g->song_taken, 1, memory_order_release);
+    break;
   default: break;
   }
+}
+
+/* The song's changes told, and its next piece copied when a copy is wanted. It is of one moment: when the song changed
+   since the first piece, it is begun again. */
+static void song_step(glow *g)
+{
+  const glow_engine *e = g->rt;
+  const uint32_t rev = e->g_song_rev();
+  if (rev != atomic_load_explicit(&g->song_rev, memory_order_relaxed)) atomic_store_explicit(&g->song_rev, rev, memory_order_release);
+  if (atomic_load_explicit(&g->song_st, memory_order_acquire) != SONG_ASKED) return;
+  if (g->song_at < 0 || g->song_of != rev) { g->song_at = 0; g->song_of = rev; g->song_n = e->g_song_size(); }
+  g->song_at += e->g_song_read((unsigned)g->song_at, g->song + g->song_at, g->song_n - g->song_at < SONG_PIECE ? g->song_n - g->song_at : SONG_PIECE);
+  if (g->song_at < g->song_n) return;
+  g->song_at = -1;
+  atomic_store_explicit(&g->song_st, SONG_READY, memory_order_release);
 }
 
 /* A note-on of a named source on its way to the engine: how long since its source put its time on it (`at`: when the
@@ -842,6 +934,7 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
     }
     const float *L = e->g_render(q), *R = e->g_out_r();
     g->focus = g->focus_next;                         /* (the engine took its events before it made these frames) */
+    song_step(g);
     int k = frames - done < q ? frames - done : q;
     memcpy(l + done, L, (size_t)k * sizeof(float)); memcpy(r + done, R, (size_t)k * sizeof(float));
     if (k < q) { g->left_l = L + k; g->left_r = R + k; g->left_n = q - k; }

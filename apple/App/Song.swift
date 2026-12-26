@@ -9,6 +9,9 @@ struct TrackSettings: Codable, Equatable {
   var sound: Int
   /// ... or one of the person's own (`GlowPackSound.id`), which wins when it can still be found.
   var mine: String?
+  /// One's own sound whose pack was not there when the app opened: it comes back when the pack does, unless the track
+  /// was given another sound meanwhile.
+  var missing: String?
   /// The sound's three macros, 0 ... 1 (0.5: as it was made).
   var macros: [Double] = [0.5, 0.5, 0.5]
   var level: Double = 0.8
@@ -25,6 +28,7 @@ struct TrackSettings: Codable, Equatable {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     sound = try c.decodeIfPresent(Int.self, forKey: .sound) ?? 0
     mine = try c.decodeIfPresent(String.self, forKey: .mine)
+    missing = try c.decodeIfPresent(String.self, forKey: .missing)
     macros = try c.decodeIfPresent([Double].self, forKey: .macros) ?? [0.5, 0.5, 0.5]
     level = try c.decodeIfPresent(Double.self, forKey: .level) ?? 0.8
     mute = try c.decodeIfPresent(Bool.self, forKey: .mute) ?? false

@@ -119,6 +119,15 @@ enum {
 #define GLUE_GROOVE(X) \
   X(const char *, g_groove_style_name, (int i))
 
+/* ---- (AG_LOOP_SLOTS: the native apps) every slot's loop as bytes (ag_play.h agp_song_*), where g_render runs or while
+   nothing does ---- */
+#define GLUE_SLOTS(X) \
+  X(unsigned, g_song_rev, (void)) \
+  X(int, g_song_cap, (void)) \
+  X(int, g_song_size, (void)) \
+  X(int, g_song_read, (unsigned off, uint8_t *out, int n)) \
+  X(int, g_song_load, (const uint8_t *in, int n))
+
 /* ---- a ROLI Lightpad, driven from the screens' copy (main thread only) --------------------------------------- */
 #define GLUE_PAD(X) \
   X(uint8_t *, g_pad_io, (void)) \
@@ -142,6 +151,9 @@ GLUE_PCM(GLUE_DECL)
 #endif
 #ifdef AG_GROOVE
 GLUE_GROOVE(GLUE_DECL)
+#endif
+#ifdef AG_LOOP_SLOTS
+GLUE_SLOTS(GLUE_DECL)
 #endif
 #if defined(__wasm__) && defined(AG_PCM)
 /* a page writes a sound's tables into the scratch (wasm32's sizes) and its samples past g_heap_base; a native host

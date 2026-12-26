@@ -181,6 +181,8 @@ final class AtelierModel: ObservableObject {
       self?.note = "Memory was short: the sounds no track plays were let go"
     }
     self.slots = slots
+    // (the loops come back stopped: they play on the sounds the stage has, at the tempo the desk sets)
+    host.keepLoops { [weak self] in self?.note = $0 }
     choose(track: 0)
     lookAtLibrary()
     let center = NotificationCenter.default

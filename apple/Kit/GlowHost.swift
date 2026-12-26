@@ -8,6 +8,7 @@
 // around it can be lost and is then made again around the same engine: after iOS resets its media services every
 // audio object an app holds is dead (`rebuild`). And the sound sleeps when nobody can want it: the app in the
 // background, nothing heard for a while and no instrument connected (`sleep`); it wakes when the app comes back.
+// The loops outlive the app too, once it says so (`keepLoops`, GlowLoops).
 // Main thread only.
 
 import AVFoundation
@@ -43,6 +44,8 @@ public final class GlowHost {
   public var sleepAfter = 3.0
   public var sleepAfterWithInstrument = 600.0
   public private(set) var asleep = false
+  /// The recorded loops' file, once an app keeps them (`keepLoops`).
+  public private(set) var loops: GlowLoops?
   /// How often the sound was built again around the engine.
   public private(set) var rebuilds = 0
   /// Over 0: the AVAudioEngine does not play to the hardware but makes sound when it is asked to, at most so many
@@ -143,6 +146,26 @@ public final class GlowHost {
       self.rebuilds += 1
       self.onChange?()
     }
+  }
+
+  /// The loops of the app's last life come back, stopped, and from now on they are kept: call it once the engine has its
+  /// settings. `tell`: what a person should know of it (GlowLoops). An app that never asks keeps none (a test).
+  public func keepLoops(in file: URL? = GlowLoops.file(), tell: @escaping (String) -> Void) {
+    guard loops == nil, let engine = engine, let file = file else { return }
+    loops = GlowLoops(engine: engine, file: file, tell: tell)
+  }
+
+  /// The app goes to the background: iOS lets it finish what is not in the file yet.
+  private func finishLoops() {
+    guard let loops = loops else { return }
+    var task = UIBackgroundTaskIdentifier.invalid
+    let end = {
+      guard task != .invalid else { return }
+      UIApplication.shared.endBackgroundTask(task)
+      task = .invalid
+    }
+    task = UIApplication.shared.beginBackgroundTask(withName: "loops", expirationHandler: end)
+    loops.flush(end)
   }
 
   public var report: Report {
@@ -263,6 +286,7 @@ public final class GlowHost {
       self.eventsAt = Date()
       self.idle?.invalidate()
       self.idle = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.considerSleep() }
+      self.finishLoops()
     })
     watching.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
       guard let self = self else { return }
@@ -277,7 +301,7 @@ public final class GlowHost {
 
   /// Once a second in the background: the sound sleeps when it has been quiet and untouched long enough.
   private func considerSleep() {
-    guard inBackground, !asleep, !building, let engine = engine else { return }
+    guard inBackground, !asleep, !building, !(loops?.flushing ?? false), let engine = engine else { return }
     let s = engine.stats
     if s.events != eventsSeen {
       eventsSeen = s.events
