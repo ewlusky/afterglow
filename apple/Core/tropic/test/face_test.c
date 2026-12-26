@@ -850,6 +850,20 @@ int main(int argc, char **argv)
                 CHECK(most < .15 * rms(y, n2), "Scan goes round in the room a grain has (%.4f of %.4f)", most, rms(y, n2));
             }
             free(x); free(y);
+            /* with Scan going back a random start goes back from the position (fixes.py, "grains: a random start goes with
+               Scan"): the first two lie at 0.08 and 0.06 of the sample then, and at 0.50 and 0.52 with Scan at rest */
+            for (int back = 0; back < 2; ++back) {
+                const char *const settings[2] = {
+                    GRAIN("0.5", "0.02", "0.0", "1.0", "0.5") "<PARAM id=\"Source 4 Granular Stereo Width\" value=\"1.0\"/>",
+                    GRAIN("0.5", "0.02", "0.0", "1.0", "0.4999") "<PARAM id=\"Source 4 Granular Stereo Width\" value=\"1.0\"/>"};
+                char scattered[900], *depth;
+                snprintf(scattered, sizeof scattered, "%s", settings[back]);
+                depth = strstr(scattered, "Random Depth\" value=\"0.0");
+                depth[strlen("Random Depth\" value=\"")] = '1';
+                x = grains_of(laws, 0, .45, "0.0", scattered, NULL, .4, &n1);
+                if (x) CHECK(back ? rms(x + 960, 9600) > .001 : rms(x + 960, 9600) < 1e-6, "a random start goes %s (%.6f)", back ? "back with Scan" : "forward with Scan at rest", rms(x + 960, 9600));
+                free(x);
+            }
             /* before 2.0.10 the position counts double, up to the end (fixes.py, "the older presets' grain position") */
             const char *const older[4] = {"2.0.6", "2.0.7", "2.0.8", "2.0.9"};
             y = grains_of(laws, 0, 1, "0.0", GRAIN("0.6", "0.02", "0.0", "1.0", "0.5"), NULL, .5, &n2);
@@ -1034,6 +1048,71 @@ int main(int argc, char **argv)
                 free(l); free(r);
             }
             CHECK(steep[0] > .001 && steep[1] < 1.1 * steep[0], "a grain's moving pitch goes on from where it is (%.2f as steep)", steep[1] / steep[0]);
+        }
+        /* a grain's Shape bends its window as a wire's curve bends, to 20 at most, and makes it no louder than half as loud
+           again (fixes.py, "a grain's shape bends as a wire does"); and a new grain reads an envelope where its step ends: a
+           full one stands at a quarter then, which is 0.01 of the Size here and makes a grain of 0.42 s one of 0.58 s
+           (fixes.py, "a new grain reads the end of a step") */
+        {
+            double loudest[3] = {0, 0, 0}, near_top[3] = {0, 0, 0};
+            long last[3] = {0, 0, 0};
+            for (int k = 0; k < 3; ++k) {
+                char grain[600];
+                float *l = NULL, *r = NULL;
+                snprintf(grain, sizeof grain, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Rate\" value=\"0.0\"/>"
+                    "<PARAM id=\"Source 4 Granular Grain Size\" value=\"0.02\"/><PARAM id=\"Source 4 Granular Grain Tilt\" value=\"0.5\"/>"
+                    "<PARAM id=\"Source 4 Granular Grain Shape\" value=\"%s\"/>", k == 1 ? "1.0" : "0.5");
+                t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", grain,
+                                       "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">",
+                                       k == 2 ? "<CONNECTION source=\"Envelope 2:0\" dest=\"Source 4:17\" weight=\"0.04\">"
+                                              : "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">", 48000, &two, why);
+                CHECK(t != NULL, "the made-up shaped grain opens (%s)", t ? "" : why);
+                if (!t) break;
+                tropic_note_on(t, 0, 2, 69, 127);
+                n = play(t, 48000, .95, 256, &l, &r);
+                tropic_close(t);
+                for (long i = 0; i < n; ++i) { loudest[k] = fmax(loudest[k], fabs(l[i])); if (fabs(l[i]) > 1e-6) last[k] = i; }
+                near_top[k] = rms(l + 9000, 480);
+                free(l); free(r);
+            }
+            CHECK(loudest[0] > .001 && fabs(loudest[1] / loudest[0] - 1.5) < .06, "a sharp grain is half as loud again (%.3f)", loudest[1] / loudest[0]);
+            CHECK(near_top[0] > .001 && fabs(near_top[1] / near_top[0] - .612) < .03, "and no sharper than 20 (%.3f of a straight one beside its top)", near_top[1] / near_top[0]);
+            CHECK(last[0] > 15000 && fabs((last[2] - last[0]) / 48000.0 - .159) < .01, "a new grain reads an envelope at a step's end (%.3f s longer)", (last[2] - last[0]) / 48000.0);
+        }
+        /* a grain keeps the loudness of the Size it was born with (fixes.py, "a grain keeps its loudness"): a wire that takes
+           the Size on from 0.12 to 0.42 leaves the first grain as one of 0.12. And the time to the next grain reads its wires
+           a step ahead (fixes.py, "the grain clock goes in steps"): an envelope that takes four grains off the five a second
+           stands at a quarter then, and the second comes after 0.252 s and not 0.202. A synced Rate halfway between two stops
+           is the faster one, a sixth of a second at 120 */
+        {
+            const char *const set[4][3] = {{"0.12", "0.0", "0.0"}, {"0.02", "0.0", "0.0"}, {"0.02", "0.04", "0.0"}, {"0.02", "0.5", "1.0"}};
+            const char *const wire[4] = {NULL, "<CONNECTION source=\"Envelope 2:0\" dest=\"Source 4:17\" weight=\"0.4\">",
+                                         "<CONNECTION source=\"Envelope 2:0\" dest=\"Source 4:15\" weight=\"-0.04\">", NULL};
+            double loud[4] = {0, 0, 0, 0};
+            long second[4] = {0, 0, 0, 0};
+            for (int k = 0; k < 4; ++k) {
+                char grain[700];
+                float *l = NULL, *r = NULL;
+                const char *const none = "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">";
+                snprintf(grain, sizeof grain, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"%s\"/>"
+                    "<PARAM id=\"Source 4 Granular Rate\" value=\"%s\"/><PARAM id=\"Source 4 Granular BPM Sync Enabled\" value=\"%s\"/>"
+                    "<PARAM id=\"Source 4 Granular Grain Tilt\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Shape\" value=\"0.5\"/>", set[k][0], set[k][1], set[k][2]);
+                t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", grain, none, wire[k] ? wire[k] : none, 48000, &two, why);
+                CHECK(t != NULL, "the made-up wired grain opens (%s)", t ? "" : why);
+                if (!t) break;
+                tropic_note_on(t, 0, 2, 69, 127);
+                n = play(t, 48000, .6, 256, &l, &r);
+                tropic_close(t);
+                loud[k] = rms(l + 4800, 9600);
+                for (long i = 1000, quiet = 0; i < n && !second[k]; ++i) {
+                    if (fabs(l[i]) > 1e-6) { if (quiet > 400) second[k] = i; quiet = 0; }
+                    else ++quiet;
+                }
+                free(l); free(r);
+            }
+            CHECK(loud[0] > .001 && fabs(loud[1] / loud[0] - 1) < .02, "a grain keeps the loudness it was born with (%.3f)", loud[1] / loud[0]);
+            CHECK(labs(second[2] - 12090) < 80, "the next grain's time is read a step ahead (%ld samples)", second[2]);
+            CHECK(labs(second[3] - 8000) < 60, "a synced Rate halfway is the faster stop (%ld samples)", second[3]);
         }
         /* and it glides there: after a step of the same LFO on the coarse pitch, an octave wide, the sine's half waves pass
            through the lengths between, for ten milliseconds */
@@ -1329,6 +1408,35 @@ int main(int argc, char **argv)
         CHECK(level[1] > 0.001 && fabs(20 * log10(level[0] / level[1])) < 0.02, "it settles where it holds itself (%+.3f dB)", 20 * log10(level[0] / level[1]));
     }
 
+    /* a note's envelopes go in steps of 100 samples of 44.1 kHz (fixes.py, "envelopes go in steps", "a note's envelopes fade
+       in"): one that loops falls to nothing whatever its Sustain; one whose attack is nothing waits at a quarter for its first
+       two steps, and one with an attack of a step or more waits at nothing */
+    {
+        static const char *const attacks[3] = {"\"Envelope 2 Attack\" value=\"0.0\"", "\"Envelope 2 Attack\" value=\"0.0\"", "\"Envelope 2 Attack\" value=\"0.01\""};
+        double low = 1e9, high = 0, early[3] = {0, 0, 0}, late[3] = {0, 0, 0};
+        for (int k = 0; k < 3; ++k) {
+            float *l = NULL, *r = NULL;
+            third_from = k ? "\"Envelope 2 Attack\" value=\"0.0\"" : "\"Envelope 2 Repeat Type\" value=\"0.0\"";
+            third_to = k ? attacks[k] : "\"Envelope 2 Repeat Type\" value=\"2.0\"";
+            t = open_changed_twice(laws, "wave/sine.equatorpreset", "source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                   "source=\"Envelope 2:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                   "\"Envelope 2 Decay\" value=\"0.3066279292106628\"", "\"Envelope 2 Decay\" value=\"0.1\"", 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "an envelope that loops or starts at once opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 108, 100);
+            play(t, 48000, 2.0, 256, &l, &r);
+            tropic_close(t);
+            if (k == 0)
+                for (long i = 24000; i + 240 <= 96000; i += 240) { low = fmin(low, rms(l + i, 240)); high = fmax(high, rms(l + i, 240)); }
+            early[k] = rms(l + 110, 70); late[k] = rms(l + 600, 240);
+            free(l); free(r);
+        }
+        CHECK(high > .001 && low < .05 * high, "an envelope's loop falls to nothing (%.3f of the top)", low / high);
+        CHECK(late[1] > .001 && early[1] > .02 * late[1] && early[1] < .5 * late[1], "an attack of nothing waits at a quarter (%.3f of what follows)", early[1] / late[1]);
+        CHECK(late[2] > .001 && early[2] < .005 * late[2], "a longer attack waits at nothing (%.4f of what follows)", early[2] / late[2]);
+    }
+
     /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */
     {
         float *heard[3] = {NULL, NULL, NULL};
@@ -1390,7 +1498,8 @@ int main(int argc, char **argv)
     }
 
     /* a note's Multi-mod goes in steps of a hundred samples of 44.1 kHz: five semitones up for its first half and back, which
-       leaves the note ahead by 7.33 turns; one more point on its left edge holds it for a step more, 0.33 of a turn */
+       leaves the note ahead by 7.36 turns, for it comes in at a quarter, a half and then in full (fixes.py, "a note's
+       Multi-mods fade in"); one more point on its left edge holds it for a step more, 0.33 of a turn */
     {
         double ahead[3] = {0, 0, 0};
         const char *const multi = "<PARAM id=\"Multi-mod 1 Mode\" value=\"%d.0\"/>\n  <PARAM id=\"Multi-mod 1 Trigger Enabled\" value=\"%d.0\"/>\n"
@@ -1418,7 +1527,7 @@ int main(int argc, char **argv)
             free(l); free(r);
         }
         const double once = ahead[1] - ahead[0], twice = ahead[2] - ahead[1];
-        CHECK(fabs(once - floor(once) - 0.334) < 0.012, "a Multi-mod goes in steps (%.3f of a turn ahead)", once - floor(once));
+        CHECK(fabs(once - floor(once) - 0.356) < 0.012, "a Multi-mod goes in steps (%.3f of a turn ahead)", once - floor(once));
         CHECK(fabs(twice - floor(twice) - 0.334) < 0.012, "a second point on its edge holds it for a step (%.3f of a turn more)", twice - floor(twice));
     }
 

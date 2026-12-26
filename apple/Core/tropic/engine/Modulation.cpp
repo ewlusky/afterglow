@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace solstice::synth
 {
@@ -150,6 +151,20 @@ float VoiceEnvelope::next (const EnvelopeSettings& settings, double rate, bool r
             elapsed = 0.0;
         }
     }
+    while (steps)   // tropic: fixes.py, "envelopes go in steps"
+    {
+        const auto length = stage == Stage::Attack ? settings.attackSeconds
+            : stage == Stage::Decay ? settings.decaySeconds
+            : stage == Stage::Pluck ? settings.pluckWidthSeconds : std::numeric_limits<float>::infinity();
+        if (elapsed < length)
+            break;
+        elapsed -= length;
+        const auto ended = stage;
+        stage = ended == Stage::Attack ? Stage::Decay
+            : ended == Stage::Pluck || settings.repeat == EnvelopeRepeat::Adr ? Stage::Release : Stage::Sustain;
+        if (ended == Stage::Decay)
+            releaseStart = settings.sustainLevel;
+    }
     const auto increment = 1.0 / rate;
     const auto startStage = stage;
     double value = current;
@@ -268,23 +283,65 @@ float VoiceEnvelope::loop (const EnvelopeSettings& settings, double rate) noexce
         const auto fall = std::max (static_cast<double> (settings.decaySeconds), 2.00104 * step - rise);
         // it stands at its beginning for the first step, and is read the 20 samples ahead that a pitch takes to follow
         const bool begins = loopAlong < 0.0;
-        const auto remaining = begins ? 0.0 : step;
-        loopFrom = loopTo;
         loopAlong = begins ? 0.2 : loopAlong - 1.0;
         // tropic: a new length keeps the place in the whole turn, not in its rise or its fall ("Equator 1's moved envelopes")
         const auto turn = rise + std::max (0.0, fall);
         const auto top = rise / turn;
-        loopPlace += remaining / turn;
-        if (loopPlace > 1.0 - 1.0e-9)
-            loopPlace = std::max (0.0, loopPlace - 1.0);
-        loopTo = loopPlace < top ? settings.attackCurve.progress (loopPlace / top)
-            : 1.0 - settings.decayCurve.progress ((loopPlace - top) / (1.0 - top));
+        const auto take = [&] (double remaining)
+        {
+            loopFrom = loopTo;
+            loopPlace += remaining / turn;
+            if (loopPlace > 1.0 - 1.0e-9)
+                loopPlace = std::max (0.0, loopPlace - 1.0);
+            loopTo = loopPlace < top ? settings.attackCurve.progress (loopPlace / top)
+                : 1.0 - settings.decayCurve.progress ((loopPlace - top) / (1.0 - top));
+        };
+        take (begins ? 0.0 : step);
+        if (! settings.keepsTime)   // tropic: Equator 2's alone (fixes.py, "a note's envelopes fade in")
+            loopTo = fadedIn (loopTo, false);
         if (begins)
             loopFrom = loopTo;
     }
     current = loopFrom + (loopTo - loopFrom) * loopAlong;
     loopAlong += 1.0 / (rate * step);
     return static_cast<float> (current);
+}
+
+// tropic: a note's first two steps are silent, or at a quarter when the attack is shorter than a step and so at the top
+// at once; the third is at three quarters of its value (fixes.py, "a note's envelopes fade in")
+double VoiceEnvelope::fadedIn (double value, bool atOnce) noexcept
+{
+    if (stepsTaken > 2)
+        return value;
+    return ++stepsTaken > 2 ? 0.75 * value : atOnce ? 0.25 : 0.0;
+}
+
+float VoiceEnvelope::stepped (const EnvelopeSettings& settings, double rate, bool released) noexcept
+{
+    constexpr double perSecond = 441.0;
+    if (! detail::isFinite (rate) || rate <= 0.0)
+        rate = 48000.0;
+    if (loopAlong < 0.0 || loopAlong >= 1.0)
+    {
+        // as a loop's, it is read 20 samples ahead
+        const bool begins = loopAlong < 0.0;
+        loopAlong = begins ? 0.2 : loopAlong - 1.0;
+        steps = true;
+        current = loopTo;
+        // a rise and a fall last whole steps, at least one (a hair less here, so that adding up steps cannot miss the end)
+        const auto whole = [] (float seconds)
+        {
+            return static_cast<float> (std::max (1.0, std::floor (seconds * perSecond + 1.0e-4)) / perSecond - 1.0e-6);
+        };
+        auto stepSettings = settings;
+        stepSettings.attackSeconds = whole (settings.attackSeconds);
+        stepSettings.decaySeconds = whole (settings.decaySeconds);
+        loopFrom = begins ? 0.0 : loopTo;
+        loopTo = fadedIn (next (stepSettings, perSecond, released), settings.attackSeconds * perSecond < 1.0);
+    }
+    const auto value = loopFrom + (loopTo - loopFrom) * loopAlong;
+    loopAlong += perSecond / rate;
+    return static_cast<float> (value);
 }
 
 float WeightedCurve::weighted (float value) const noexcept

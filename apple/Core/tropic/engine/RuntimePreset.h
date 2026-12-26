@@ -412,6 +412,7 @@ private:
         std::array<VoiceEnvelope, 4> envelopes;
         std::array<float, 4> heldLevels {};   // tropic: as above
         int firstNote = -1;   // tropic: how far into its first note ever this voice is (fixes.py, "Equator 1's note starts")
+        double noteTicks = 0.0;   // tropic: samples since the note began (fixes.py, "a note's Multi-mods fade in")
         std::array<float, 4> heldSustains {};   // tropic: fixes.py, "Equator 1's lift"
         std::array<LfoPlayhead, 5> lfos;
         std::array<MathState, 4> maths;

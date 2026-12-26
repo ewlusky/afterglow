@@ -540,6 +540,7 @@ struct VoiceModulationFrame
     std::array<float, 2> multiMod {};
     std::array<float, 2> multiModAhead {};   // tropic: as a new grain reads them (fixes.py, "grains read a Multi-mod a step ahead")
     std::array<float, 4> envelopes {};
+    std::array<float, 4> envelopesAhead {};   // tropic: as a new grain reads them (fixes.py, "a new grain reads the end of a step")
     std::array<float, 5> lfos {};
     std::array<float, 4> maths {};
     std::array<float, 5> lfoFrequencies {};
@@ -629,6 +630,10 @@ public:
     [[nodiscard]] float next (const EnvelopeSettings& settings, double rate, bool released) noexcept;
     // tropic: Equator 1's looping envelope while its key is down (fixes.py, "Equator 1's envelope loop"); next takes the release.
     [[nodiscard]] float loop (const EnvelopeSettings& settings, double rate) noexcept;
+    // tropic: worked out every 100 samples of 44.1 kHz, with a line between (fixes.py, "envelopes go in steps")
+    [[nodiscard]] float stepped (const EnvelopeSettings& settings, double rate, bool released) noexcept;
+    // tropic: where the step it is on ends (fixes.py, "a new grain reads the end of a step")
+    [[nodiscard]] float stepEnd() const noexcept { return static_cast<float> (loopTo); }
 
 private:
     enum class Stage { Attack, Decay, Sustain, Release, Pluck, Complete };
@@ -644,6 +649,9 @@ private:
     double loopPlace = 0.0;     // tropic: for loop: where it is in the whole turn, and the line it is on
     double loopAlong = -1.0;
     double loopFrom = 0.0;
+    int stepsTaken = 0;   // tropic: for "a note's envelopes fade in"
+    [[nodiscard]] double fadedIn (double value, bool atOnce) noexcept;
+    bool steps = false;   // tropic: what is left of a step when a stage ends goes to the next (fixes.py, "envelopes go in steps")
     double loopTo = 0.0;
 };
 
