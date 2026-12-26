@@ -315,6 +315,33 @@ static void undo_all(int runs)
   agp_post(PE_CLEAR, 1, 0); wait(5.37 * beat()); agp_post(PE_STEP, 0, 0); wait(4 * beat()); nev = 0; wait(4 * beat());
   int m0 = ons(0, 1e9, 0, x0, 4), m1 = ons(0, 1e9, 1, x1, 4);
   CHECK(n0 == 1 && n1 == 1 && m0 == 1 && m1 == 1 && fabs(fmod(x1[0] - x0[0] + 8, 2.0) - gap) < 0.002, "one of two loops cleared and brought back five beats later: as far from the other as it was (%.3f, %.3f s)", gap, fmod(x1[0] - x0[0] + 8, 2.0));
+  /* a keep taken back on its own track while another one is being laid: that take goes on */
+  fresh(120, AGL_CLICK_OFF);
+  lay(2, 4); wait(6 * beat());
+  agp_post(PE_SELECT, 0, 0); key(7, 100); wait(0.3); key(7, 0); wait(0.2); agp_post(PE_KEEP, 0, 0); block();
+  const int kept = agp_st.lp_sbars[0][0];
+  agp_post(PE_SELECT, 1, 0); agp_post(PE_REC, 1, 0); block(); key(9, 100); wait(0.2); key(9, 0);
+  agp_post(PE_UNDO, 0, 0); block();
+  CHECK(kept > 0 && agp_st.lp_sbars[0][0] == 0 && agp_st.lp_rec == 1 && agp_st.say == SAY_UNDONE, "a keep taken back while another track is recorded: the keep goes, the take goes on (%d bars, then %d; laid: %d)", kept, agp_st.lp_sbars[0][0], agp_st.lp_rec);
+  agp_post(PE_REC, 1, 0); wait(8 * beat());
+  CHECK(agp_st.lp_st[1] == AGL_PLAY, "and closes as a loop");
+  /* a long layer taken off while the memory is short, most of the rest held by what was cleared before */
+  fresh(120, AGL_CLICK_OFF);
+  static const int TEN[10] = { 48, 50, 52, 53, 55, 57, 59, 60, 62, 64 };
+  agp_post(PE_REC, 0, 0); block(); key(7, 100); wait(0.2); key(7, 0); wait(15.5); agp_post(PE_REC, 0, 0); wait(1);
+  agp_post(PE_REC, 0, 0); block(); chord(10, TEN, 10.5); agp_post(PE_REC, 0, 0); block();
+  for (int t = 1; t < 4; t++) {
+    agp_post(PE_SELECT, t, 0); agp_post(PE_REC, t, 0); block(); chord(10, TEN, 10.5); agp_post(PE_REC, t, 0);
+    for (int i = 0; i < 100000 && agp_st.lp_rec >= 0; i++) block();
+    if (t == 1) { agp_post(PE_CLEAR, 1, 0); block(); }
+  }
+  a = image(IM[0]);
+  const int layers = agp_st.lp_layers[0], mem = agp_st.lp_mem;
+  agp_post(PE_UNDO, 0, 0); block();
+  const int off = agp_st.lp_layers[0], can = agp_st.lp_undo;
+  agp_post(PE_STEP, 0, 0); block();
+  CHECK(layers == 2 && off == 1 && can && agp_st.lp_layers[0] == 2 && image(IM[1]) == a && !memcmp(IM[0], IM[1], (size_t)a),
+        "a long layer taken off while memory is short (%d %% in loops): older changes are forgotten for it, and it comes back (%d, %d, %d layers)", mem, layers, off, agp_st.lp_layers[0]);
   /* "Clear all loops" as the screens do it: everything goes, and each track goes back to its first place */
   fresh(160, AGL_CLICK_OFF);
   for (int t = 0; t < 2; t++) { agp_post(PE_QUEUE, t, 3); block(); }

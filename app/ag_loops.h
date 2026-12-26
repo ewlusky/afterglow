@@ -1058,6 +1058,18 @@ static hist *hi_push(int t, int sl, int whole, int came)
   e->grp = hi_grp; e->t = (uint8_t)t; e->s = (uint8_t)sl; e->whole = whole != 0; e->came = came != 0;
   return e;
 }
+static int hi_room(const hist *e, int want)          /* so many pieces free, for e: the oldest changes are forgotten for
+                                                        them, then what could be done again; never e's own group */
+{
+  if (nfree + hi_ch < want) return 0;
+  while (nfree < want) {
+    if (hi_at && HI[ho[0]].grp != e->grp) { hi_forget(); continue; }
+    if (hi_n <= hi_at || HI[ho[hi_n - 1]].grp == e->grp) return 0;
+    const uint32_t g = HI[ho[hi_n - 1]].grp;
+    while (hi_n > hi_at && HI[ho[hi_n - 1]].grp == g) hi_cut(hi_n - 1);
+  }
+  return 1;
+}
 static hist *hi_came(int t, int sl, int whole, int m) { hist *e = hi_push(t, sl, whole, 1); e->m = m; return e; }
 static ltrack *sl_at(int t, int s) { return s == lk_slot[t] ? &LK[t] : &LS[t][s]; }
 static int hi_out(hist *e)                           /* what e tells of leaves the loops, into e; 0: there was no room to
@@ -1076,7 +1088,7 @@ static int hi_out(hist *e)                           /* what e tells of leaves t
     const int first = k->ly0[k->nl - 1], from = k->lp[first].ev0, n = k->nev - from;
     ltrack *x = &e->k;
     memset(x, 0, sizeof *x);
-    kept = (n + LP_CH - 1) / LP_CH <= nfree;
+    kept = hi_room(e, (n + LP_CH - 1) / LP_CH);
     if (kept) {
       for (int i = 0; i < n; i++) {
         if (!(i & (LP_CH - 1))) x->ch[x->nch++] = lfree[--nfree];
@@ -1109,7 +1121,7 @@ static int hi_in(hist *e)                            /* and comes back; 0: it ca
     k->nl++;
     if (!(at & (LP_CH - 1))) for (int i = 0; i < x->nch; i++) k->ch[k->nch++] = x->ch[i];   /* (its pieces as they are) */
     else {                                           /* (a piece read is a piece free: at most one more is wanted) */
-      if (nfree < 1 && x->nev > LP_CH - (at & (LP_CH - 1))) {
+      if (x->nev > LP_CH - (at & (LP_CH - 1)) && !hi_room(e, 1)) {
         k->nl--; k->nlap = k->ly0[k->nl]; hi_ch += x->nch;
         return 0;
       }
@@ -1143,6 +1155,7 @@ static void tempo_set(float bpm)                     /* the player itself sets t
   ag_prm.tempo = bpm;
   agp_st.lp_bpm = bpm; agp_st.lp_bpm_n = agp_st.lp_bpm_n + 1u;
 }
+static void hi_step(int again);
 static void lp_step(int again)                       /* PE_STEP: the last change undone, or (again) the last one undone done */
 {
   if (rec_t >= 0) {
@@ -1151,6 +1164,10 @@ static void lp_step(int again)                       /* PE_STEP: the last change
     return;
   }
   if (again ? hi_at >= hi_n : hi_at <= 0) { say(SAY_NOTHING_OFF, sel); return; }
+  hi_step(again);
+}
+static void hi_step(int again)                       /* (there is one) */
+{
   const uint32_t g = HI[ho[again ? hi_at : hi_at - 1]].grp;
   int n = 0, ok = 1, in = 0, whole = 0, t = 0, s = 0;
   while (ok && (again ? hi_at < hi_n : hi_at > 0)) {
@@ -1161,7 +1178,7 @@ static void lp_step(int again)                       /* PE_STEP: the last change
     if (e->keep) { kr_from[t] = again ? e->kr1 : e->kr0; }
     kp_last[t] = -1;
     if (e->keep && again) { kp_last[t] = (int8_t)s; kp_prev[t] = e->kr0; }
-    if (e->bpm1 > 0.0f && ag_prm.tempo == (again ? e->bpm0 : e->bpm1)) tempo_set(again ? e->bpm1 : e->bpm0);
+    if (rec_t < 0 && e->bpm1 > 0.0f && ag_prm.tempo == (again ? e->bpm0 : e->bpm1)) tempo_set(again ? e->bpm1 : e->bpm0);
     hi_at += again ? 1 : -1; n++;
   }
   if (!ok) hi_none();
@@ -1499,7 +1516,7 @@ static int kp_undo(int t)                            /* UNDO after a keep: it go
   int s = kp_last[t];
   if (s < 0 || rec_t == t) return 0;
   hist *h = hi_at ? &HI[ho[hi_at - 1]] : 0;
-  if (h && h->keep && h->t == t && h->s == s) { lp_step(0); agp_st.say = SAY_UNDONE; agp_st.say_arg = t; return 1; }
+  if (h && h->keep && h->t == t && h->s == s) { hi_step(0); agp_st.say = SAY_UNDONE; agp_st.say_arg = t; return 1; }
   kp_last[t] = -1;
   if (!sl_at(t, s)->bars) return 0;
   LP_CHANGED();
