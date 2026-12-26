@@ -5043,6 +5043,7 @@ void PresetProcessor::modulationFrames (
                     * (loops && ! voice.release ? voice.envelopes[lane].loop (settings, rate)
                         : oneOutput ? voice.envelopes[lane].next (settings, rate, voice.release)
                         : voice.envelopes[lane].stepped (settings, rate, voice.release));
+                frame.envelopesAhead[lane] = oneOutput ? frame.envelopes[lane] : settings.level * voice.envelopes[lane].stepEnd();
                 continue;
             }
             if (stage.kind == RuntimeModulationModuleKind::Lfo)
@@ -5148,12 +5149,19 @@ void PresetProcessor::modulationFrames (
             if (lane >= multiMods.size() || ! (whole || everySample.multiMods[lane]))
                 continue;
             const auto& config = multiMods[lane];
-            const auto& playhead = config.trigger
+            auto& playhead = config.trigger
                 ? voice.multiMod[lane] : freeMultiMod[lane];
+            if (playhead.step < 0.0)
+                settleMultiMod (lane, playhead, config.frequency);   // tropic: a note's first sample is on its line too
             // tropic: read where it is on its way from one step to the next (fixes.py, "a Multi-mod goes in steps")
             const auto along = (playhead.ticks + multiModReach) / (grainStepSeconds * rate) - playhead.step;
-            const auto y = playhead.from + (playhead.to - playhead.from)
-                * static_cast<float> (std::clamp (along, 0.0, 1.0));
+            // tropic: one that runs on from note to note comes in over three steps with each: from a quarter to a half, there
+            // for a step, and up (fixes.py, "a note's Multi-mods fade in")
+            const auto into = (voice.noteTicks + multiModReach) / (grainStepSeconds * rate);
+            const auto fade = config.trigger || into >= 3.0 ? 1.0F
+                : static_cast<float> (into < 1.0 ? 0.25 + 0.25 * into : into < 2.0 ? 0.5 : 0.5 * into - 0.5);
+            const auto y = fade * (playhead.from + (playhead.to - playhead.from)
+                * static_cast<float> (std::clamp (along, 0.0, 1.0)));
             const auto level = std::clamp (
                 config.level + routeSum (
                     RuntimeModulationDestination::MultiModLevel, lane),
@@ -5164,29 +5172,31 @@ void PresetProcessor::modulationFrames (
                     RuntimeModulationDestination::MultiModFrequency, lane),
                 0.0F, 1.0F);
             frame.multiMod[lane] = level * value;
-            // tropic: a new grain reads a note's Multi-mod where it will be a step on, half a step on as the note begins
+            // tropic: a new grain reads a Multi-mod where it will be a step on, and half of that in a note's first two steps
             // (fixes.py, "grains read a Multi-mod a step ahead")
             frame.multiModAhead[lane] = frame.multiMod[lane];
-            if (grainsReadMultiMods && config.trigger)
+            if (grainsReadMultiMods)
             {
                 auto later = playhead;
-                stepMultiMod (lane, later, frame.multiModFrequencies[lane], (playhead.begun ? 1.0 : 0.5) * grainStepSeconds * rate);
+                stepMultiMod (lane, later, frame.multiModFrequencies[lane], grainStepSeconds * rate);
                 const auto ahead = evaluateMultiModCurve (config.curve, static_cast<float> (later.position));
-                frame.multiModAhead[lane] = level * (config.bipolar ? 2.0F * ahead - 1.0F : ahead);
+                frame.multiModAhead[lane] = level * (into < 2.0 ? 0.5F : 1.0F) * (config.bipolar ? 2.0F * ahead - 1.0F : ahead);
             }
         }
         voice.lastEnvelopes = frame.envelopes;
         voice.lastLfos = frame.lfos;
         voice.lastMaths = frame.maths;
         voice.lastMultiMods = frame.multiMod;
+        voice.noteTicks += 1.0;
         if (voice.firstNote >= 0 && ++voice.firstNote > rate)   // tropic: well past its four steps
             voice.firstNote = -1;
     }
 }
 
 // tropic: a Multi-mod is worked out once every hundred samples, for a step further on, and goes there in a straight line
-// until the next; it is at nothing until its first. A step that comes past a jump in the shape stops just before it, and
-// the jump is made in the next (fixes.py, "a Multi-mod goes in steps")
+// until the next. A step that comes past a jump in the shape stops just before it, and the jump is made in the next
+// (fixes.py, "a Multi-mod goes in steps"). A note's first step goes from a quarter of where it starts to a half of where it is
+// a step on, and the second stays there (fixes.py, "a note's Multi-mods fade in")
 void PresetProcessor::settleMultiMod (
     const std::size_t lane, MultiModPlayhead& playhead, const float requestedFrequency) const noexcept
 {
@@ -5196,10 +5206,20 @@ void PresetProcessor::settleMultiMod (
         return;
     playhead.step = step;
     playhead.from = playhead.to;
-    if (step <= 0.0)
-        return;
     const auto& config = multiMods[lane];
+    const auto valueAt = [&config] (const double position)
+    {
+        const auto value = evaluateMultiModCurve (config.curve, static_cast<float> (position));
+        return config.bipolar ? 2.0F * value - 1.0F : value;
+    };
     auto later = playhead;
+    if (step <= 0.0)
+    {
+        stepMultiMod (lane, later, requestedFrequency, length);
+        playhead.from = 0.25F * valueAt (playhead.position);
+        playhead.to = 0.5F * valueAt (later.position);
+        return;
+    }
     stepMultiMod (lane, later, requestedFrequency, multiModReach + length);
     auto place = later.position;
     if (place < playhead.seen)
@@ -5215,8 +5235,8 @@ void PresetProcessor::settleMultiMod (
         }
     }
     playhead.seen = later.position;
-    const auto next = evaluateMultiModCurve (config.curve, static_cast<float> (place));
-    playhead.to = config.bipolar ? 2.0F * next - 1.0F : next;
+    if (step > 1.0)
+        playhead.to = valueAt (place);
 }
 
 // tropic: moves a Multi-mod on by any number of samples (fixes.py, "grains read a Multi-mod a step ahead")
@@ -5606,6 +5626,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                     || route.destination == RuntimeModulationDestination::GranularPosition
                     || route.destination == RuntimeModulationDestination::GranularPitchRandom
                     || route.destination == RuntimeModulationDestination::GranularStartRandom
+                    || route.destination == RuntimeModulationDestination::GranularSamplerIndex
                     || route.destination == RuntimeModulationDestination::GranularDirection);
         });   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
     for (auto& lanes : filters)

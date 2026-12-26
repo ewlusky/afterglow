@@ -1035,6 +1035,36 @@ int main(int argc, char **argv)
             }
             CHECK(steep[0] > .001 && steep[1] < 1.1 * steep[0], "a grain's moving pitch goes on from where it is (%.2f as steep)", steep[1] / steep[0]);
         }
+        /* a grain's Shape bends its window as a wire's curve bends, to 20 at most, and makes it no louder than half as loud
+           again (fixes.py, "a grain's shape bends as a wire does"); and a new grain reads an envelope where its step ends: a
+           full one stands at a quarter then, which is 0.01 of the Size here and makes a grain of 0.42 s one of 0.58 s
+           (fixes.py, "a new grain reads the end of a step") */
+        {
+            double loudest[3] = {0, 0, 0}, near_top[3] = {0, 0, 0};
+            long last[3] = {0, 0, 0};
+            for (int k = 0; k < 3; ++k) {
+                char grain[600];
+                float *l = NULL, *r = NULL;
+                snprintf(grain, sizeof grain, "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Rate\" value=\"0.0\"/>"
+                    "<PARAM id=\"Source 4 Granular Grain Size\" value=\"0.02\"/><PARAM id=\"Source 4 Granular Grain Tilt\" value=\"0.5\"/>"
+                    "<PARAM id=\"Source 4 Granular Grain Shape\" value=\"%s\"/>", k == 1 ? "1.0" : "0.5");
+                t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", grain,
+                                       "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">",
+                                       k == 2 ? "<CONNECTION source=\"Envelope 2:0\" dest=\"Source 4:17\" weight=\"0.04\">"
+                                              : "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">", 48000, &two, why);
+                CHECK(t != NULL, "the made-up shaped grain opens (%s)", t ? "" : why);
+                if (!t) break;
+                tropic_note_on(t, 0, 2, 69, 127);
+                n = play(t, 48000, .95, 256, &l, &r);
+                tropic_close(t);
+                for (long i = 0; i < n; ++i) { loudest[k] = fmax(loudest[k], fabs(l[i])); if (fabs(l[i]) > 1e-6) last[k] = i; }
+                near_top[k] = rms(l + 9000, 480);
+                free(l); free(r);
+            }
+            CHECK(loudest[0] > .001 && fabs(loudest[1] / loudest[0] - 1.5) < .06, "a sharp grain is half as loud again (%.3f)", loudest[1] / loudest[0]);
+            CHECK(near_top[0] > .001 && fabs(near_top[1] / near_top[0] - .612) < .03, "and no sharper than 20 (%.3f of a straight one beside its top)", near_top[1] / near_top[0]);
+            CHECK(last[0] > 15000 && fabs((last[2] - last[0]) / 48000.0 - .159) < .01, "a new grain reads an envelope at a step's end (%.3f s longer)", (last[2] - last[0]) / 48000.0);
+        }
         /* and it glides there: after a step of the same LFO on the coarse pitch, an octave wide, the sine's half waves pass
            through the lengths between, for ten milliseconds */
         {
@@ -1419,7 +1449,8 @@ int main(int argc, char **argv)
     }
 
     /* a note's Multi-mod goes in steps of a hundred samples of 44.1 kHz: five semitones up for its first half and back, which
-       leaves the note ahead by 7.33 turns; one more point on its left edge holds it for a step more, 0.33 of a turn */
+       leaves the note ahead by 7.36 turns, for it comes in at a quarter, a half and then in full (fixes.py, "a note's
+       Multi-mods fade in"); one more point on its left edge holds it for a step more, 0.33 of a turn */
     {
         double ahead[3] = {0, 0, 0};
         const char *const multi = "<PARAM id=\"Multi-mod 1 Mode\" value=\"%d.0\"/>\n  <PARAM id=\"Multi-mod 1 Trigger Enabled\" value=\"%d.0\"/>\n"
@@ -1447,7 +1478,7 @@ int main(int argc, char **argv)
             free(l); free(r);
         }
         const double once = ahead[1] - ahead[0], twice = ahead[2] - ahead[1];
-        CHECK(fabs(once - floor(once) - 0.334) < 0.012, "a Multi-mod goes in steps (%.3f of a turn ahead)", once - floor(once));
+        CHECK(fabs(once - floor(once) - 0.356) < 0.012, "a Multi-mod goes in steps (%.3f of a turn ahead)", once - floor(once));
         CHECK(fabs(twice - floor(twice) - 0.334) < 0.012, "a second point on its edge holds it for a step (%.3f of a turn more)", twice - floor(twice));
     }
 

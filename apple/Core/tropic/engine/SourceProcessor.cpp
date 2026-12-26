@@ -566,7 +566,7 @@ public:
         std::uint64_t grainChances = 1, grainWays = 0;
         // tropic: what a grain starts with, held for steps of a hundred samples, and how old the note is in samples
         // (fixes.py, "grains: settings in steps")
-        struct GrainSettings { float size = 0.0F, position = 0.0F, pitchRandom = 0.0F, startRandom = 0.0F, direction = 1.0F; };
+        struct GrainSettings { float size = 0.0F, position = 0.0F, pitchRandom = 0.0F, startRandom = 0.0F, direction = 1.0F, samplerIndex = 0.0F; };
         GrainSettings grainSettings;
         std::size_t grainAge = 0;
         NoiseChannel leftNoise;
@@ -2958,6 +2958,7 @@ private:
         auto* const caching = std::exchange (routeVoice, nullptr);
         auto ahead = values;
         ahead.multiMod = values.multiModAhead;   // tropic: (fixes.py, "grains read a Multi-mod a step ahead")
+        ahead.envelopes = values.envelopesAhead;   // tropic: (fixes.py, "a new grain reads the end of a step")
         const auto read = [&] (Dest destination, float base)
         {
             return std::clamp (routedValue (destination, 0, 0, ahead, base, 0.0F, ampLevel), 0.0F, 1.0F);
@@ -2966,7 +2967,8 @@ private:
                                read (Dest::GranularPosition, config.grainPosition),
                                read (Dest::GranularPitchRandom, config.grainRandomDepth),
                                read (Dest::GranularStartRandom, config.grainStartRandomDepth),
-                               read (Dest::GranularDirection, 1.0F - config.grainReverseChance)};
+                               read (Dest::GranularDirection, 1.0F - config.grainReverseChance),
+                               read (Dest::GranularSamplerIndex, config.granularSamplerIndex)};
         // tropic: as worked out at the last point of the grid, where the line is still going (fixes.py, "a grain glides to its
         // pitch")
         voice.grainStep = voice.controlSampleTo;
@@ -3367,7 +3369,7 @@ private:
         // tropic: only the switch says number; a route to the number leaves the key to pick (fixes.py, "grains: a collection by
         // number")
         if (config.grainUseIndex)
-            return indexedRegion (voice.granularSamplerIndex);
+            return indexedRegion (voice.inPreset ? voice.grainSettings.samplerIndex : voice.granularSamplerIndex);
         // tropic: the sample its note began with (matchRegion, "grains play the hardest layer")
         return voice.sample;
     }
@@ -3467,13 +3469,15 @@ private:
                   &region};
         const auto shape = static_cast<double> (std::clamp (
             voice.inPreset ? voice.granularShape : config.grainShape, 0.0F, 1.0F));
-        const auto curve = 15.0 / 16.0 * (2.0 * shape - 1.0);
+        // tropic: as a wire's curve bends: 20 at a Shape of 1, 1/20 at 0 (fixes.py, "a grain's shape bends as a wire does")
+        const auto bent = std::abs (2.0 * shape - 1.0);
+        const auto sharp = (1.0 + bent) / (1.0 - 0.9 * bent);
         const auto fade = 0.001 * sampleRate;
         grain->travel = age * voice.grainStep;
         grain->step = grain->stepTo = voice.grainStep;
         grain->length = span;
-        grain->rise = grainPeak * span;
-        grain->bend = (1.0 + curve) / (1.0 - curve);
+        grain->rise = std::max (grainPeak * span, std::min (fade, span));   // tropic: it falls once it has faded in (as above)
+        grain->bend = shape < 0.5 ? 1.0 / sharp : sharp;
         if (grain->rise >= span)
         {
             // ending at its peak, it fades out over one more millisecond, which must fit in the sample too: where less is
@@ -3492,17 +3496,16 @@ private:
         const auto area = std::abs (m) < 1.0e-3 ? 0.5 - m / 6.0 + m * m / 12.0
             : -1.0 / m + grain->bend * std::log (grain->bend) / (m * m);
         auto lost = 0.0;
-        for (auto a = 0.0; a < std::min (fade, grain->length); a += 1.0)
+        for (auto a = 0.0; grain->rise > fade && a < std::min (fade, grain->length); a += 1.0)
             lost += grainMain (*grain, a) * (1.0 - grainCurve (a / fade, grain->bend));
-        grain->norm = std::min (0.5 * grain->length / std::max (grain->length * area - lost, 1.0e-9),
-                                grainSharpGain + grainSharpGainPerBend * grain->bend);
+        grain->norm = std::min (0.5 * grain->length / std::max (grain->length * area - lost, 1.0e-9), grainLoudest);
     }
 
     // tropic: Studio's grain window (fixes.py, "grains: Studio's window"): on each side of its peak a hyperbola
-    // u / (K - (K - 1) u), K from the Shape (1 at 50 %, 31 at 100 %, 1/31 at 0 %); faded in over its first millisecond and,
-    // where it ends at its peak (Tilt 1), out over one more, with the same bend; scaled to the area of a straight one, but
-    // past a Shape of about 75 % by no more than 1.472 + 0.029 K
-    static constexpr double grainSharpGain = 1.472, grainSharpGainPerBend = 0.029;
+    // u / (K - (K - 1) u), K from the Shape (1 at 50 %, 20 at 100 %, 1/20 at 0 %); faded in over its first millisecond, which
+    // is the rise itself at Tilt 0, and, where it ends at its peak (Tilt 1), out over one more, with the same bend; scaled to
+    // the area of a straight one, but by no more than 1.5
+    static constexpr double grainLoudest = 1.5;
 
     static double grainCurve (double u, double bend) noexcept
     {
@@ -3521,7 +3524,7 @@ private:
     static float grainWindow (const Grain& grain, double fade) noexcept
     {
         const auto age = grain.age;
-        const auto in = age < fade ? grainCurve (age / fade, grain.bend) : 1.0;
+        const auto in = age < fade && grain.rise > fade ? grainCurve (age / fade, grain.bend) : 1.0;
         const auto out = age < grain.length ? 1.0
             : grainCurve (std::max (0.0, grain.length + fade - age) / fade, grain.bend);
         return static_cast<float> (grain.norm * grainMain (grain, age) * in * out);
