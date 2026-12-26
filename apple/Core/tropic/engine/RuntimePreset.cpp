@@ -4704,8 +4704,98 @@ float PresetProcessor::modulationSourceValue (
     }
 }
 
+// tropic (speed): which modulators are read between the points of the grid: those wired to a cutoff that follows the volume
+// envelope or Envelope 1, or to the ring's sends, and those that move them. Equator 1's keep to every sample
+void PresetProcessor::findEverySample() noexcept
+{
+    using Destination = RuntimeModulationDestination;
+    using Source = RuntimeModulationSource;
+    everySample = {};
+    modulationInterval = static_cast<std::size_t> (std::max (1.0, std::round (rate * 20.0 / 44100.0)));
+    const auto routes = [this] (const auto& each)
+    {
+        for (std::size_t i = 0; i < modulationRouteCount; ++i)
+            each ((*modulationRoutes)[i]);
+    };
+    std::array<bool, 2> cutoffs {};
+    routes ([&] (const RuntimeModulationRoute& route)
+    {
+        if (route.source == Source::AmpEnvelope || route.source == Source::Envelope2
+            || (route.source == Source::Envelope && route.sourceTarget == 0))
+        {
+            cutoffs[0] |= route.destination == Destination::Filter1Cutoff;
+            cutoffs[1] |= route.destination == Destination::Filter2Cutoff;
+        }
+        everySample.effects |= route.destination == Destination::EffectRoutingFeedback || effectDestination (route.destination);
+    });
+    using Kind = RuntimeModulationModuleKind;
+    const auto mark = [this] (const Kind kind, const std::size_t lane) -> bool*
+    {
+        const auto in = [lane] (auto& marks) { return lane < marks.size() ? &marks[lane] : nullptr; };
+        return kind == Kind::Envelope ? in (everySample.envelopes) : kind == Kind::Lfo ? in (everySample.lfos)
+            : kind == Kind::Math ? in (everySample.maths) : in (everySample.multiMods);
+    };
+    // the modulator that a wire comes from and the one it goes to, if there is one
+    const auto from = [&] (const RuntimeModulationRoute& route) -> bool*
+    {
+        switch (route.source)
+        {
+        case Source::Envelope2: return mark (Kind::Envelope, 0);
+        case Source::Envelope: return mark (Kind::Envelope, route.sourceTarget);
+        case Source::Lfo1: return mark (Kind::Lfo, 0);
+        case Source::Lfo: return mark (Kind::Lfo, route.sourceTarget);
+        case Source::Math: return mark (Kind::Math, route.sourceTarget);
+        case Source::MultiMod: return mark (Kind::MultiMod, route.sourceTarget);
+        case Source::Strike: case Source::Glide: case Source::Slide: case Source::Press: case Source::Lift:
+            return &everySample.touches;
+        default: return nullptr;
+        }
+    };
+    const auto to = [&] (const RuntimeModulationRoute& route) -> bool*
+    {
+        switch (route.destination)
+        {
+        case Destination::EnvelopeAttack: case Destination::EnvelopeDecay: case Destination::EnvelopeSustain:
+        case Destination::EnvelopeRelease: case Destination::EnvelopeLevel: case Destination::EnvelopePluckLevel:
+        case Destination::EnvelopePluckWidth: return mark (Kind::Envelope, route.target);
+        case Destination::LfoFade: case Destination::LfoLevel: case Destination::LfoFrequency: return mark (Kind::Lfo, route.target);
+        case Destination::MathSource1: case Destination::MathSource2: case Destination::MathScale:
+        case Destination::MathQuantise: case Destination::MathLag: return mark (Kind::Math, route.target);
+        case Destination::MultiModFrequency: case Destination::MultiModLevel: return mark (Kind::MultiMod, route.target);
+        default: return nullptr;
+        }
+    };
+    for (std::size_t lane = 0; lane < maths.size(); ++lane)
+        everySample.maths[lane] = maths[lane].mode == RuntimeMath::Mode::RateOfChange;   // it is the change in one sample
+    const auto place = [&] (const bool* modulator)
+    {
+        std::size_t at = 0;
+        while (at < modulationOrderCount && mark (modulationOrder[at].kind, modulationOrder[at].target) != modulator)
+            ++at;
+        return at;
+    };
+    for (bool more = true; more;)
+    {
+        more = false;
+        routes ([&] (const RuntimeModulationRoute& route)
+        {
+            auto* const source = from (route);
+            if (source == nullptr || *source)
+                return;
+            const auto* const moved = to (route);
+            // one that moves itself, or one before it, hears what it gave a sample ago
+            const bool back = moved != nullptr && source != &everySample.touches && place (moved) <= place (source);
+            if ((moved != nullptr && *moved) || back
+                || (route.destination == Destination::Filter1Cutoff && cutoffs[0])
+                || (route.destination == Destination::Filter2Cutoff && cutoffs[1])
+                || route.destination == Destination::RingModSend)
+                *source = more = true;
+        });
+    }
+}
+
 void PresetProcessor::modulationFrames (
-    const PerformanceSnapshot& performance,
+    const PerformanceSnapshot& performance, const bool effectControl,
     std::array<VoiceModulationFrame, mpeVoiceCount>& frames) noexcept
 {
     const std::array<float, 5> performanceValues {{
@@ -4714,10 +4804,23 @@ void PresetProcessor::modulationFrames (
         detail::isFinite (performance.macro3) ? std::clamp (performance.macro3, 0.0F, 1.0F) : 0.0F,
         detail::isFinite (performance.x) ? std::clamp (performance.x, 0.0F, 1.0F) : 0.0F,
         detail::isFinite (performance.y) ? std::clamp (performance.y, 0.0F, 1.0F) : 0.0F}};
+    const auto moment = globalRouteCache->generation, change = globalRouteCache->change;
+    std::uint32_t grains = 0;   // a grain source reads on a grid of each note's own
+    for (std::size_t source = 0; source < sources.size() && ! oneOutput; ++source)
+        if (sourceActive (source))
+            grains |= sources[source].grainsDue();
+    const bool onGrid = oneOutput || (moment - 1) % modulationInterval == 0 || (effectControl && everySample.effects);
     for (std::size_t voiceIndex = 0; voiceIndex < noteModulation.size(); ++voiceIndex)
     {
         auto& voice = noteModulation[voiceIndex];
         auto& frame = frames[voiceIndex];
+        auto& held = heldModulation[voiceIndex];
+        const bool whole = onGrid || (grains >> voiceIndex & 1U) != 0 || ! frame.active || ! voice.active || held.change != change;
+        const auto since = whole && frame.active && held.at != 0 ? moment - held.at : 1;   // samples since the last
+        if (whole)
+        {
+        held.change = change;
+        held.at = moment;
         if (voice.active || frame.active)
             frame = {};
         frame.active = voice.active;
@@ -4729,6 +4832,9 @@ void PresetProcessor::modulationFrames (
         frame.flipFlop = voice.flipFlop;
         if (! voice.active)
             continue;
+        }
+        if (whole || everySample.touches)
+        {
         auto& mpe = (*mpeCache)[voiceIndex];
         const std::array<float, 5> mpeInputs {
             voice.strike, voice.glide, voice.slide, voice.press, voice.lift};
@@ -4766,6 +4872,7 @@ void PresetProcessor::modulationFrames (
         frame.press = mpe.values[3];
         frame.lift = mpe.values[4];
         frame.glideTracking = voice.glide;
+        }
         // tropic: a wire from a modulator to itself reads what it gave last; the others are worked out before they are
         // read (fixes.py, "a modulator that drives itself")
         frame.envelopes = voice.lastEnvelopes;
@@ -4849,9 +4956,10 @@ void PresetProcessor::modulationFrames (
                 if (lane >= envelopeCompiled.size() || ! envelopeCompiled[lane])
                     continue;
                 auto& still = stillEnvelopes[lane];   // tropic (speed): worked out afresh only if a wire moves it or the tempo has
-                auto& settings = still.settings;
+                auto& settings = still.moves ? held.envelopes[lane] : still.settings;
+                const bool fresh = still.moves && (whole || everySample.envelopes[lane]);
                 const auto loops = oneOutput && modulationEnvelopes[lane].repeat == EnvelopeRepeat::AdAdr;   // tropic: "Equator 1's envelope loop"
-                if (still.moves || still.tempo != performance.tempoBpm)
+                if (fresh || still.tempo != performance.tempoBpm)
                 {
                 settings = modulationEnvelopes[lane];
                 settings.keepsTime = oneOutput;   // tropic: fixes.py, "Equator 1's moved envelopes"
@@ -4942,7 +5050,7 @@ void PresetProcessor::modulationFrames (
             }
             if (stage.kind == RuntimeModulationModuleKind::Lfo)
             {
-                if (lane >= lfoCompiled.size() || ! lfoCompiled[lane])
+                if (lane >= lfoCompiled.size() || ! lfoCompiled[lane] || ! (whole || everySample.lfos[lane]))
                     continue;
                 const auto& config = lfos[lane];
                 const auto& playhead = config.trigger
@@ -4973,7 +5081,7 @@ void PresetProcessor::modulationFrames (
             }
             if (stage.kind == RuntimeModulationModuleKind::Math)
             {
-                if (lane >= mathCompiled.size() || ! mathCompiled[lane])
+                if (lane >= mathCompiled.size() || ! mathCompiled[lane] || ! (whole || everySample.maths[lane]))
                     continue;
                 const auto& config = maths[lane];
                 auto& state = voice.maths[lane];
@@ -5023,7 +5131,7 @@ void PresetProcessor::modulationFrames (
                     // tropic: Studio Player's lag runs to twice the Scale Factor times the input with a time
                     // constant of twice the Lag Amount in seconds; only what comes out is clamped to 0..1
                     const auto amount = std::clamp (
-                        1.0F - std::exp (-1.0F / std::max (
+                        1.0F - std::exp ((everySample.maths[lane] ? -1.0F : -static_cast<float> (since)) / std::max (
                             1.0F, 2.0F * lag * static_cast<float> (rate))),
                         0.0F, 1.0F);
                     state.previous += amount * (2.0F * scale * first - state.previous);
@@ -5040,7 +5148,7 @@ void PresetProcessor::modulationFrames (
                 frame.maths[lane] = std::clamp (value, 0.0F, 1.0F);
                 continue;
             }
-            if (lane >= multiMods.size())
+            if (lane >= multiMods.size() || ! (whole || everySample.multiMods[lane]))
                 continue;
             const auto& config = multiMods[lane];
             const auto& playhead = config.trigger
@@ -5211,6 +5319,11 @@ void PresetProcessor::advanceModulation (
     {
         if (! lfoCompiled[lane])
             continue;
+        if (! lfos[lane].trigger && ! routeGroups.reaches (RuntimeModulationDestination::LfoFrequency, lane))
+        {
+            advanceLfo (lane, freeLfos[lane], lfos[lane].frequency, freeLfoTicks);   // tropic (speed): no wire to look for
+            continue;
+        }
         if (! lfos[lane].trigger)
         {
             auto frequency = lfos[lane].frequency;
@@ -5261,7 +5374,8 @@ void PresetProcessor::advanceModulation (
     // (fixes.py, "a modulator that drives itself")
     std::array<float, 2> freeMultiModValues {};
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
-        if (! multiMods[lane].trigger)
+        if (! multiMods[lane].trigger && routeGroups.begin (RuntimeModulationDestination::MultiModFrequency)
+                != routeGroups.end (RuntimeModulationDestination::MultiModFrequency))
         {
             const auto own = evaluateMultiModCurve (
                 multiMods[lane].curve, static_cast<float> (freeMultiMod[lane].position));
@@ -5269,7 +5383,9 @@ void PresetProcessor::advanceModulation (
         }
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
     {
-        if (! multiMods[lane].trigger)
+        if (! multiMods[lane].trigger && ! routeGroups.reaches (RuntimeModulationDestination::MultiModFrequency, lane))
+            advanceLane (lane, freeMultiMod[lane], multiMods[lane].frequency);
+        else if (! multiMods[lane].trigger)
         {
             auto frequency = multiMods[lane].frequency;
             VoiceModulationFrame values;
@@ -5437,7 +5553,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
       modulationOrder (preset.modulationOrder),
       modulationOrderCount (preset.modulationOrderCount),
       globalRouteCache (std::make_unique<RuntimeRouteCache>()),
-      mpeCache (std::make_unique<std::array<MpeCache, mpeVoiceCount>>())
+      mpeCache (std::make_unique<std::array<MpeCache, mpeVoiceCount>>()),
+      heldFrames (std::make_unique<std::array<VoiceModulationFrame, mpeVoiceCount>>())
 {
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
@@ -5483,6 +5600,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                  RuntimeModulationDestination::EnvelopePluckWidth})
             stillEnvelopes[lane].moves |= routeGroups.reaches (destination, lane);
     }
+    findEverySample();
     grainsReadMultiMods = std::any_of (modulationRoutes->begin(), modulationRoutes->begin() + static_cast<std::ptrdiff_t> (modulationRouteCount),
         [] (const RuntimeModulationRoute& route)
         {
@@ -5965,6 +6083,8 @@ void PresetProcessor::reset() noexcept
     performanceFrame = 0;
     *globalRouteCache = {};
     *mpeCache = {};
+    *heldFrames = {};
+    heldModulation = {};
     for (auto& source : sources)
         source.reset();
     filterVoiceSerials = {};
@@ -6512,7 +6632,7 @@ void PresetProcessor::processBlock (
     std::array<std::array<float, 6>, 12> lastSimpleDelay {};
     std::size_t eventIndex = 0;
     // tropic (speed): kept from sample to sample; clearing all of it every sample was a quarter of the whole engine's work
-    std::array<VoiceModulationFrame, mpeVoiceCount> noteValues {};
+    auto& noteValues = *heldFrames;   // tropic (speed): kept from sample to sample, see modulationFrames
     std::array<VoiceMix, mpeVoiceCount> voices {};
     std::array<std::array<SourceVoiceFrame, mpeVoiceCount>, 6> sourceFrames {};
     static const std::array<SourceVoiceFrame, mpeVoiceCount> noFrames {};
@@ -6538,9 +6658,9 @@ void PresetProcessor::processBlock (
             voice.touch[1].next (voice.slide);
             voice.touch[2].next (voice.press);   // what they drive follows on the grid
         }
-        modulationFrames (performance, noteValues);
         const auto effectControl = controlEvent || frame == 0
             || (globalRouteCache->generation - 1) % 16 == 0;
+        modulationFrames (performance, effectControl, noteValues);
         if (effectControl && routingFeedbackEnabled && routingFeedbackRouted)
         {
             const auto feedback = effectValue (

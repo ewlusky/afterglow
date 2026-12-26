@@ -996,6 +996,16 @@ public:
         return sounding;
     }
 
+    std::uint32_t grainsDue() const noexcept
+    {
+        std::uint32_t due = 0;
+        if (config.source == SourceType::Granular)
+            for (std::size_t i = 0; i < voices.size(); ++i)
+                if (voices[i].active && voices[i].grainAge % (5 * controlInterval) == 0)
+                    due |= 1U << i;
+        return due;
+    }
+
     std::array<bool, mpeVoiceCount> wroteFrame {};   // tropic (speed): the slots of the caller's frames that are not clear
 
     void renderPresetFrame (
@@ -4031,6 +4041,11 @@ void SourceProcessor::renderPresetFrame (
     std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept
 {
     impl->renderPresetFrame (modulation, hasRoutes, noteValues, fmSources, leads, output);
+}
+
+std::uint32_t SourceProcessor::grainsDue() const noexcept
+{
+    return impl->grainsDue();
 }
 
 std::uint32_t SourceProcessor::activeVoices() const noexcept

@@ -558,6 +558,8 @@ private:
         std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept;
     // tropic (speed): audio thread. A bit for every voice slot that sounds.
     [[nodiscard]] std::uint32_t activeVoices() const noexcept;
+    // tropic (speed): audio thread. The voices whose grain settings are read again in this sample (readGrainSettings), as bits.
+    [[nodiscard]] std::uint32_t grainsDue() const noexcept;
 
     // Audio thread. Takes the held notes of a previous processor after a settings change.
     // same is the previous processor of this source, or null if it was silent. peers are the

@@ -433,7 +433,7 @@ private:
         const PerformanceSnapshot& performance, bool& bipolar) const noexcept;
     // tropic (speed): fills frames, which the caller keeps from sample to sample; a voice that does not sound has only
     // its first few fields written, so only one that did a sample ago is cleared
-    void modulationFrames (const PerformanceSnapshot& performance,
+    void modulationFrames (const PerformanceSnapshot& performance, bool effectControl,
                            std::array<VoiceModulationFrame, mpeVoiceCount>& frames) noexcept;
     void advanceModulation (
         const PerformanceSnapshot& performance,
@@ -534,6 +534,24 @@ private:
         bool moves = false;
     };
     std::array<StillEnvelope, 4> stillEnvelopes;
+    // tropic (speed): what a note's modulators gave at the last point of the grid. Nearly all that reads them looks there
+    // only, so in between a modulator rests, unless something reads it at every sample (`everySample`: findEverySample)
+    struct HeldModulation
+    {
+        std::array<EnvelopeSettings, 4> envelopes;   // of those that a wire moves
+        std::uint64_t change = 0, at = 0;            // the route cache's counts then
+    };
+    std::array<HeldModulation, mpeVoiceCount> heldModulation;
+    std::unique_ptr<std::array<VoiceModulationFrame, mpeVoiceCount>> heldFrames;
+    struct EverySample
+    {
+        std::array<bool, 4> envelopes {}, maths {};
+        std::array<bool, 5> lfos {};
+        std::array<bool, 2> multiMods {};
+        bool touches = false, effects = false;
+    } everySample;
+    std::size_t modulationInterval = 20;
+    void findEverySample() noexcept;
     std::array<RuntimeLfo, 5> lfos;
     std::array<RuntimeMath, 4> maths;
     std::array<bool, 4> envelopeCompiled {};
