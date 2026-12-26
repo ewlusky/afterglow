@@ -629,6 +629,8 @@ public:
     [[nodiscard]] float next (const EnvelopeSettings& settings, double rate, bool released) noexcept;
     // tropic: Equator 1's looping envelope while its key is down (fixes.py, "Equator 1's envelope loop"); next takes the release.
     [[nodiscard]] float loop (const EnvelopeSettings& settings, double rate) noexcept;
+    // tropic: worked out every 100 samples of 44.1 kHz, with a line between (fixes.py, "envelopes go in steps")
+    [[nodiscard]] float stepped (const EnvelopeSettings& settings, double rate, bool released) noexcept;
 
 private:
     enum class Stage { Attack, Decay, Sustain, Release, Pluck, Complete };
@@ -644,6 +646,9 @@ private:
     double loopPlace = 0.0;     // tropic: for loop: where it is in the whole turn, and the line it is on
     double loopAlong = -1.0;
     double loopFrom = 0.0;
+    int stepsTaken = 0;   // tropic: for "a note's envelopes fade in"
+    [[nodiscard]] double fadedIn (double value, bool atOnce) noexcept;
+    bool steps = false;   // tropic: what is left of a step when a stage ends goes to the next (fixes.py, "envelopes go in steps")
     double loopTo = 0.0;
 };
 

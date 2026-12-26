@@ -4960,7 +4960,7 @@ void PresetProcessor::modulationFrames (
                 auto& still = stillEnvelopes[lane];   // tropic (speed): worked out afresh only if a wire moves it or the tempo has
                 auto& settings = still.moves ? held.envelopes[lane] : still.settings;
                 const bool fresh = still.moves && (whole || everySample.envelopes[lane]);
-                const auto loops = oneOutput && modulationEnvelopes[lane].repeat == EnvelopeRepeat::AdAdr;   // tropic: "Equator 1's envelope loop"
+                const auto loops = modulationEnvelopes[lane].repeat == EnvelopeRepeat::AdAdr;   // tropic: "Equator 1's envelope loop"
                 if (fresh || still.tempo != performance.tempoBpm)
                 {
                 settings = modulationEnvelopes[lane];
@@ -4980,8 +4980,8 @@ void PresetProcessor::modulationFrames (
                     settings.sustainLevel + routeSum (
                         RuntimeModulationDestination::EnvelopeSustain, lane),
                     0.0F, 1.0F);
-                if (oneOutput && settings.repeat == EnvelopeRepeat::AdAdr)
-                    settings.sustainLevel = 0.0F;   // tropic: its loop falls all the way (fixes.py, "Equator 1's envelope loop")
+                if (settings.repeat == EnvelopeRepeat::AdAdr)
+                    settings.sustainLevel = 0.0F;   // tropic: a loop falls all the way (fixes.py, "an envelope's loop falls to nothing")
                 const auto wholeLevel = settings.level + routeSum (
                     RuntimeModulationDestination::EnvelopeLevel, lane);
                 settings.level = std::clamp (wholeLevel, 0.0F, 1.0F);
@@ -4997,17 +4997,11 @@ void PresetProcessor::modulationFrames (
                         RuntimeModulationDestination::EnvelopePluckWidth, lane), 0.0F, 1.0F);
                 settings.attackSeconds = 0.0001F
                     + (settings.longestSeconds - 0.0001F) * settings.normalizedAttack * settings.normalizedAttack;
-                // tropic: fixes.py, "a mod envelope's shortest attack": Studio's mod envelopes rise over 2.25 ms at
-                // the least and stay at the top 1.8 ms more before they fall (read unsynced; a synced attack is set below)
-                if (! loops && ! settings.sync && settings.attackSeconds < 0.00225F)
+                // tropic: Equator 1's are at the top at once, and there for a step (fixes.py, "Equator 1's note starts")
+                if (oneOutput && ! loops && ! settings.sync && settings.attackSeconds < 0.00225F)
                 {
-                    settings.attackSeconds = 0.00225F;
-                    settings.holdSeconds = 0.0018F;
-                    if (oneOutput)   // tropic: at the top at once, and there for a step (fixes.py, "Equator 1's note starts")
-                    {
-                        settings.attackSeconds = 0.0F;
-                        settings.holdSeconds = 100.0F / 44100.0F;
-                    }
+                    settings.attackSeconds = 0.0F;
+                    settings.holdSeconds = 100.0F / 44100.0F;
                 }
                 settings.releaseSeconds = 0.005F
                     + (settings.longestSeconds - 0.005F) * settings.normalizedRelease * settings.normalizedRelease;
@@ -5047,7 +5041,8 @@ void PresetProcessor::modulationFrames (
                 }
                 frame.envelopes[lane] = settings.level
                     * (loops && ! voice.release ? voice.envelopes[lane].loop (settings, rate)
-                        : voice.envelopes[lane].next (settings, rate, voice.release));
+                        : oneOutput ? voice.envelopes[lane].next (settings, rate, voice.release)
+                        : voice.envelopes[lane].stepped (settings, rate, voice.release));
                 continue;
             }
             if (stage.kind == RuntimeModulationModuleKind::Lfo)

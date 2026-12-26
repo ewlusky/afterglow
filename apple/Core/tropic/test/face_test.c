@@ -1329,6 +1329,35 @@ int main(int argc, char **argv)
         CHECK(level[1] > 0.001 && fabs(20 * log10(level[0] / level[1])) < 0.02, "it settles where it holds itself (%+.3f dB)", 20 * log10(level[0] / level[1]));
     }
 
+    /* a note's envelopes go in steps of 100 samples of 44.1 kHz (fixes.py, "envelopes go in steps", "a note's envelopes fade
+       in"): one that loops falls to nothing whatever its Sustain; one whose attack is nothing waits at a quarter for its first
+       two steps, and one with an attack of a step or more waits at nothing */
+    {
+        static const char *const attacks[3] = {"\"Envelope 2 Attack\" value=\"0.0\"", "\"Envelope 2 Attack\" value=\"0.0\"", "\"Envelope 2 Attack\" value=\"0.01\""};
+        double low = 1e9, high = 0, early[3] = {0, 0, 0}, late[3] = {0, 0, 0};
+        for (int k = 0; k < 3; ++k) {
+            float *l = NULL, *r = NULL;
+            third_from = k ? "\"Envelope 2 Attack\" value=\"0.0\"" : "\"Envelope 2 Repeat Type\" value=\"0.0\"";
+            third_to = k ? attacks[k] : "\"Envelope 2 Repeat Type\" value=\"2.0\"";
+            t = open_changed_twice(laws, "wave/sine.equatorpreset", "source=\"Amp Envelope:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                   "source=\"Envelope 2:0\" dest=\"Output Mixer Gain:0\" weight=\"1.0\"",
+                                   "\"Envelope 2 Decay\" value=\"0.3066279292106628\"", "\"Envelope 2 Decay\" value=\"0.1\"", 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "an envelope that loops or starts at once opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 108, 100);
+            play(t, 48000, 2.0, 256, &l, &r);
+            tropic_close(t);
+            if (k == 0)
+                for (long i = 24000; i + 240 <= 96000; i += 240) { low = fmin(low, rms(l + i, 240)); high = fmax(high, rms(l + i, 240)); }
+            early[k] = rms(l + 110, 70); late[k] = rms(l + 600, 240);
+            free(l); free(r);
+        }
+        CHECK(high > .001 && low < .05 * high, "an envelope's loop falls to nothing (%.3f of the top)", low / high);
+        CHECK(late[1] > .001 && early[1] > .02 * late[1] && early[1] < .5 * late[1], "an attack of nothing waits at a quarter (%.3f of what follows)", early[1] / late[1]);
+        CHECK(late[2] > .001 && early[2] < .005 * late[2], "a longer attack waits at nothing (%.4f of what follows)", early[2] / late[2]);
+    }
+
     /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */
     {
         float *heard[3] = {NULL, NULL, NULL};
