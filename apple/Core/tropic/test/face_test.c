@@ -1010,6 +1010,31 @@ int main(int argc, char **argv)
             }
 #undef GRAIN
         }
+        /* a grain whose pitch may move while it plays goes on from where it is: a square LFO of some cents on the fine pitch of
+           a 440 Hz sine leaves every part of the wave as fast as without it, but for those cents */
+        {
+            const char *grain = "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Update Grain Pitch\" value=\"1.0\"/>"
+                "<PARAM id=\"Source 4 Granular Rate\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"0.02\"/>";
+            double steep[2] = {0, 0};
+            for (int wired = 0; wired < 2; ++wired) {
+                float *l = NULL, *r = NULL;
+                third_from = "<PARAM id=\"LFO 1 Wave Shape\" value=\"3.0\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"0.09999999403953552\"/>";
+                third_to = "<PARAM id=\"LFO 1 Wave Shape\" value=\"0.0\"/>\n  <PARAM id=\"LFO 1 Level\" value=\"1.0\"/>\n  <PARAM id=\"LFO 1 Frequency\" value=\"0.2\"/>";
+                t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>", grain,
+                                       "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">",
+                                       wired ? "<CONNECTION source=\"LFO 1:0\" dest=\"Source 4:2\" weight=\"0.3\">"
+                                             : "<CONNECTION source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\">", 48000, &two, why);
+                third_from = third_to = NULL;
+                CHECK(t != NULL, "the made-up moving grain opens (%s)", t ? "" : why);
+                if (!t) break;
+                tropic_note_on(t, 0, 2, 69, 127);
+                n = play(t, 48000, .4, 256, &l, &r);
+                tropic_close(t);
+                for (long i = 1; i < n; ++i) steep[wired] = fmax(steep[wired], fabs(l[i] - l[i - 1]));
+                free(l); free(r);
+            }
+            CHECK(steep[0] > .001 && steep[1] < 1.1 * steep[0], "a grain's moving pitch goes on from where it is (%.2f as steep)", steep[1] / steep[0]);
+        }
         /* grains in step with the tempo: at 120 beats a minute a rate of 0 starts one every four beats, 2 s apart, and a
            rate of 1 one every thirty-second of a beat, 750 frames apart; neither stands still */
         for (int top = 0; top < 2; ++top) {
