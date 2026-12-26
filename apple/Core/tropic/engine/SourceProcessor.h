@@ -361,6 +361,7 @@ struct SourceVoiceFrame
     std::array<float, 2> cutoffOffsets {};
     // tropic: Equator 2's are set only where a step of the note begins, for its end (fixes.py, "a cutoff goes in straight lines of Hz")
     std::array<float, 2> cutoffStarts {};
+    std::array<float, 2> resonanceEnds {}, resonanceStarts {};   // tropic: (fixes.py, "a resonance goes in straight lines")
     bool stepBegins = false;
     bool sourceRendered = false;
     float slide = 0.0F;

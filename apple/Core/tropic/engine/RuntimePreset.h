@@ -468,6 +468,13 @@ private:
         std::array<std::array<float, 3>, 2> filterSendOffsets {};
     };
     std::array<FilterRing, mpeVoiceCount> filterRings {};
+    struct ResonanceLine   // tropic: (fixes.py, "a resonance goes in straight lines")
+    {
+        float at = 0.0F, to = 0.0F, step = 0.0F;
+        int left = 0;
+        bool led = false;
+    };
+    std::array<std::array<ResonanceLine, 2>, mpeVoiceCount> resonanceLines {};
     std::array<StereoBlock, 3> outputBuses;
     std::array<std::array<float, 5>, 6> sourceSends {};
     std::array<std::array<float, 5>, 6> sourceSendValues {};

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -3059,9 +3060,11 @@ private:
                 : modulation.slideCutoff.offset (out.slide));
         const auto read = [&] (const VoiceModulationFrame& frame, const float level)
         {
-            return std::array<float, 2> {
-                routedValue (RuntimeModulationDestination::Filter1Cutoff, 0, 0, frame, 0.0F, 0.0F, level) + touch,
-                routedValue (RuntimeModulationDestination::Filter2Cutoff, 1, 0, frame, 0.0F, 0.0F, level)};
+            return std::pair<std::array<float, 2>, std::array<float, 2>> {
+                {routedValue (RuntimeModulationDestination::Filter1Cutoff, 0, 0, frame, 0.0F, 0.0F, level) + touch,
+                 routedValue (RuntimeModulationDestination::Filter2Cutoff, 1, 0, frame, 0.0F, 0.0F, level)},
+                {routedValue (RuntimeModulationDestination::Filter1Resonance, 0, 0, frame, 0.0F, 0.0F, level),   // (fixes.py, "a resonance goes in straight lines")
+                 routedValue (RuntimeModulationDestination::Filter2Resonance, 1, 0, frame, 0.0F, 0.0F, level)}};
         };
         auto ahead = values;
         ahead.envelopes = values.envelopesAhead;
@@ -3073,7 +3076,7 @@ private:
         ahead.press = values.touchesAhead[2];
         ahead.glideTracking = values.glideAhead;
         const bool first = ! std::exchange (voice.cutoffsRead, true);
-        out.cutoffOffsets = read (ahead, static_cast<float> ((stepsEnvelope (voice) ? voice.envelopeTo : voice.envelope)
+        std::tie (out.cutoffOffsets, out.resonanceEnds) = read (ahead, static_cast<float> ((stepsEnvelope (voice) ? voice.envelopeTo : voice.envelope)
             * ampEnvelopeLevel (voice)));
         if (first)
         {
@@ -3084,10 +3087,10 @@ private:
             ahead.slide = values.slide;
             ahead.press = values.press;
             ahead.glideTracking = values.glideTracking;
-            out.cutoffStarts = read (ahead, 0.0F);
+            std::tie (out.cutoffStarts, out.resonanceStarts) = read (ahead, 0.0F);
         }
         else
-            out.cutoffStarts = out.cutoffOffsets;
+            std::tie (out.cutoffStarts, out.resonanceStarts) = std::tie (out.cutoffOffsets, out.resonanceEnds);
         routeVoice = caching;
     }
 

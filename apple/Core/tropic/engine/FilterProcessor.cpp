@@ -355,8 +355,11 @@ struct FilterProcessor::State
             return;
         cutoffOffset = tunedCutoffOffset = offset;
         ledTo = offsetHz (offset);
-        ledFrames = ledHz == ledTo ? 1 : static_cast<int> (std::ceil (samples)) + 1;
+        // tropic: and is a sample ahead of the sound all the way (fixes.py, "a filter's lines run ahead of its sound")
+        const auto ahead = samples / 100.0;
+        ledFrames = ledHz == ledTo ? 1 : static_cast<int> (std::ceil (samples - ahead)) + 1;
         ledStep = (ledTo - ledHz) / samples;
+        ledHz += ahead * ledStep;
     }
 
     void followCutoff() noexcept
@@ -580,7 +583,7 @@ struct FilterProcessor::State
             if (ceiling > 0.0)
                 value = ceiling * ladderClip (driveGain * value);
             if (ladder.feedback != 0.0)
-                value = ladder.process (type, value, channel.ladder);
+                value = ladder.process (type, ladderGain * value, channel.ladder);
             else if (stateVariable)
             {
                 value = sv.process (response, value, channel.sv[0]);
@@ -730,10 +733,11 @@ private:
             const auto amount = 0.1 + 0.9 * resonance;
             ladder.feedback = 4.0 * amount;
             // tropic: fixes.py, "the ladder's feedback saturates"
-            ladder.saturation = ladderUnit * (type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount);
-            responseGain = type == FilterType::HP12 || type == FilterType::HP24
-                ? 1.2 * ladderUnit                      // tropic: Studio's high-pass, +0.82 dB at resonance 0.1 and 0.7
-                : 1.2 * ladderUnit * (1.0 + 2.0 * amount);
+            ladder.saturation = ladderUnit;
+            // tropic: a low-pass is made louder at its input: the same while the resonance stands, another sound while it
+            // moves (fixes.py, "the ladder's gain is at its input")
+            ladderGain = type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount;
+            responseGain = 1.2 * ladderUnit;            // tropic: Studio's high-pass, +0.82 dB at resonance 0.1 and 0.7
         }
     }
 
@@ -789,6 +793,7 @@ private:
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, sizeStep = 0.0, level = 1.0;
     static constexpr double ladderUnit = 0.9203;    // tropic: what a ladder does to a small sound at a Drive of 0
+    double ladderGain = 1.0;   // tropic: (fixes.py, "the ladder's gain is at its input")
     double ceiling = 0.0;   // tropic: of a ladder's input (fixes.py, "the ladder's input saturates as its feedback does")
     bool additiveComb = false;
     static constexpr int combMovingFrames = 100;

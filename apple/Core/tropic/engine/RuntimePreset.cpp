@@ -4725,6 +4725,7 @@ void PresetProcessor::findEverySample() noexcept
     routes ([&] (const RuntimeModulationRoute& route)
     {
         cutoffsMove |= ! oneOutput && (route.destination == Destination::Filter1Cutoff || route.destination == Destination::Filter2Cutoff);   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
+        cutoffsMove |= ! oneOutput && (route.destination == Destination::Filter1Resonance || route.destination == Destination::Filter2Resonance);   // (fixes.py, "a resonance goes in straight lines")
         if (route.source == Source::AmpEnvelope || route.source == Source::Envelope2
             || (route.source == Source::Envelope && route.sourceTarget == 0))
         {
@@ -6608,6 +6609,7 @@ void PresetProcessor::processBlock (
         int note = 60;
         std::array<std::array<float, 10>, 2> filterOffsets {};
         std::array<float, 2> cutoffOffsets {}, cutoffStarts {};
+        std::array<float, 2> resonanceEnds {}, resonanceStarts {};   // tropic: (fixes.py, "a resonance goes in straight lines")
         bool stepBegins = false;   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
         std::array<float, 5> left {}, right {};
         std::array<float, 3> gains {};
@@ -7203,6 +7205,8 @@ void PresetProcessor::processBlock (
                     mix.filterOffsets = input.filterOffsets;
                     mix.cutoffOffsets = input.cutoffOffsets;
                     mix.cutoffStarts = input.cutoffStarts;
+                    mix.resonanceEnds = input.resonanceEnds;       // tropic: (fixes.py, "a resonance goes in straight lines")
+                    mix.resonanceStarts = input.resonanceStarts;
                     mix.stepBegins = input.stepBegins;
                     mix.gains = input.outputGains;
                     mix.filterSendOffsets = input.filterSendOffsets;
@@ -7310,6 +7314,26 @@ void PresetProcessor::processBlock (
                     offsets[0] = mix.cutoffOffsets[filter];
                     if (! oneOutput && (begins || mix.stepBegins))   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
                         lane->leadCutoff (begins ? &mix.cutoffStarts[filter] : nullptr, offsets[0], grainStepSeconds * rate);
+                    if (cutoffsMove)   // tropic: (fixes.py, "a resonance goes in straight lines")
+                    {
+                        auto& line = resonanceLines[voice][filter];
+                        if (begins || mix.stepBegins)
+                        {
+                            if (begins || ! line.led)
+                                line.at = begins ? mix.resonanceStarts[filter] : mix.resonanceEnds[filter];
+                            line.led = true;
+                            line.to = mix.resonanceEnds[filter];
+                            const auto samples = grainStepSeconds * rate;
+                            const auto ahead = samples / 50.0;   // two samples of 44.1 kHz (fixes.py, "a filter's lines run ahead of its sound")
+                            line.left = line.at == line.to ? 0 : static_cast<int> (std::ceil (samples - ahead));
+                            line.step = static_cast<float> ((line.to - line.at) / samples);
+                            if (line.left > 0)
+                                line.at += static_cast<float> (ahead) * line.step;
+                        }
+                        offsets[1] = line.at;
+                        line.at = line.left > 1 ? line.at + line.step : line.to;
+                        line.left -= line.left > 0 ? 1 : 0;
+                    }
                     lane->modulate (offsets);
                     lane->processBlock (&mix.left[filter], &mix.right[filter], 1);
                 }

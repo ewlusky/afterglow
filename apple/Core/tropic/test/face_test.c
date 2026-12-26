@@ -1607,6 +1607,30 @@ int main(int argc, char **argv)
         }
     }
 
+    /* a ladder is made louder with its resonance where the sound comes in: what its poles hold keeps the loudness it had
+       (fixes.py, "the ladder's gain is at its input", "a resonance goes in straight lines") */
+    {
+        static const char *const spare = "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"";
+        float *l[2] = {NULL, NULL}, *r = NULL;
+        for (int wired = 0; wired < 2; ++wired) {
+            third_from = "id=\"Filter 1 Cutoff\" value=\"0.5\""; third_to = "id=\"Filter 1 Cutoff\" value=\"0.25\"";
+            t = open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset", "id=\"Filter 1 Type\" value=\"7.0\"", "id=\"Filter 1 Type\" value=\"0.0\"",
+                                   spare, wired ? "source=\"Envelope 2:0\" dest=\"Filter 1:1\" weight=\"-0.9\"" : spare, 44100, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a ladder for the moving resonance opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 72, 100);
+            play(t, 44100, 0.1, 256, &l[wired], &r);
+            tropic_close(t);
+            free(r);
+        }
+        if (l[0] && l[1]) {
+            const double held = rms(l[1] + 252, 126) / rms(l[0] + 252, 126);
+            CHECK(held > 0.55, "a ladder keeps the loudness it was filled with while its resonance falls (%.3f)", held);
+        }
+        free(l[0]); free(l[1]);
+    }
+
     /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */
     {
         float *heard[3] = {NULL, NULL, NULL};
