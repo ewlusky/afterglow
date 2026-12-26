@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -73,6 +74,9 @@ public:
     // Audio thread. Adds a normalized offset to the stored cutoff without a history reset.
     // Nonfinite offsets restore the base cutoff. It cannot fail or allocate.
     void modulateCutoff (float offset) noexcept;
+    // tropic (speed): all ten at once, in the order cutoff, resonance, drive, comb delay, mix and feedback, shaper bias and
+    // level, tone high-pass and low-pass; what stands still since the last call costs one comparison
+    void modulate (const std::array<float, 10>& offsets) noexcept;
     // Audio thread. Returns the cutoff position from 0 to 1 that the filter last tuned: the base
     // control plus the applied offset, before keytracking. A lane without a cutoff returns no value.
     // It cannot fail or allocate.

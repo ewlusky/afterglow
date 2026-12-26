@@ -357,7 +357,6 @@ struct SourceVoiceFrame
     int note = 60;
     float left = 0.0F, right = 0.0F;
     float fmLeft = 0.0F, fmRight = 0.0F;
-    float cutoffOffset = 0.0F;
     std::array<std::array<float, 10>, 2> filterOffsets {};
     std::array<float, 2> cutoffOffsets {};
     bool sourceRendered = false;
@@ -543,12 +542,16 @@ private:
     // Preset sources keep the same note slots even when a sample ends or has no region.
     // tropic (speed): it writes into output, which the caller keeps from sample to sample and gives back as this call
     // left it: only the slots that sound, or did a sample ago, are cleared. This call cannot allocate or fail.
+    // leads has a bit for every slot whose cutoffOffsets and outputGains the caller reads; in the others they are left as they were.
     void renderPresetFrame (
         const SourceOutputModulation& modulation, bool hasRoutes,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& noteValues,
         const std::array<
             const std::array<SourceVoiceFrame, mpeVoiceCount>*, 2>& fmSources,
+        std::uint32_t leads,
         std::array<SourceVoiceFrame, mpeVoiceCount>& output) noexcept;
+    // tropic (speed): audio thread. A bit for every voice slot that sounds.
+    [[nodiscard]] std::uint32_t activeVoices() const noexcept;
 
     // Audio thread. Takes the held notes of a previous processor after a settings change.
     // same is the previous processor of this source, or null if it was silent. peers are the
