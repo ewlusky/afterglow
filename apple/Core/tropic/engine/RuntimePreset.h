@@ -567,6 +567,7 @@ private:
     std::uint64_t nextModulationSerial = 0;
     double lastTempoBpm = 120.0;
     MpeTransferCurves mpeCurves;
+    std::array<std::array<std::uint8_t, 4>, 5> mpeTwins {};   // tropic (speed): each touch curve's first equal, worked out in its place
     bool mpeSlideRelative = true;
     int voiceMode = 0, voiceCount = 16;   // tropic: as RuntimePreset's (fixes.py, "mono and the voice cap")
     float portamento = 0.0F;

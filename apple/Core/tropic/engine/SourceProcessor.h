@@ -397,6 +397,13 @@ struct MidiEvent
         MidiOverflow
     };
 
+    // tropic (speed): a touch only sets off on its way, and what it drives follows on the grid
+    [[nodiscard]] bool touch() const noexcept
+    {
+        return type == Type::PitchBend || type == Type::ChannelPressure
+            || (type == Type::ControlChange && controller == 74);
+    }
+
     Type type = Type::NoteOn;
     std::size_t sampleOffset = 0;
     int note = 60;
@@ -505,7 +512,6 @@ private:
                      int tuningCents, double seconds) noexcept;
 
     // tropic: audio thread. A note's touch moved along its line: what it drives is worked out afresh (fixes.py, "touch glide").
-    void touchMoved() noexcept;
 
     // Audio thread. Returns the last Amp Envelope output of a preset voice, or zero for an inactive voice.
     [[nodiscard]] float presetAmpEnvelope (std::size_t voice) const noexcept;

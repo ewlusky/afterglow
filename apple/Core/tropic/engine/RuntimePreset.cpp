@@ -4740,22 +4740,23 @@ void PresetProcessor::modulationFrames (
             {
                 return ! mpe.valid || mpe.inputs[input] != mpeInputs[input];
             };
+            // tropic (speed): the four curves of a touch are most often the same one, which is worked out once
+            const auto work = [&] (const std::size_t input, const std::array<ModulationCurve, 4>& curves, const float value)
+            {
+                for (std::size_t lane = 0; lane < curves.size(); ++lane)
+                    mpe.values[input][lane] = mpeTwins[input][lane] < lane ? mpe.values[input][mpeTwins[input][lane]]
+                                                                         : evaluateModulationCurve (curves[lane], value);
+            };
             if (moved (0))
-                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
-                    mpe.values[0][lane] = evaluateModulationCurve (mpeCurves.strike[lane], voice.strike);
+                work (0, mpeCurves.strike, voice.strike);
             if (moved (1))
-                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
-                    mpe.values[1][lane] = evaluateModulationCurve (   // tropic: an octave of bend is the whole of it
-                        mpeCurves.glide[lane], std::clamp (4.0F * voice.glide, -1.0F, 1.0F));   // (fixes.py, "the bend as a mover, an octave")
+                work (1, mpeCurves.glide, std::clamp (4.0F * voice.glide, -1.0F, 1.0F));   // tropic: an octave of bend is the whole of it (fixes.py, "the bend as a mover, an octave")
             if (moved (2))
-                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
-                    mpe.values[2][lane] = evaluateModulationCurve (mpeCurves.slide[lane], voice.slide);
+                work (2, mpeCurves.slide, voice.slide);
             if (moved (3))
-                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
-                    mpe.values[3][lane] = evaluateModulationCurve (mpeCurves.press[lane], voice.press);
+                work (3, mpeCurves.press, voice.press);
             if (moved (4))
-                for (std::size_t lane = 0; lane < frame.strike.size(); ++lane)
-                    mpe.values[4][lane] = evaluateModulationCurve (mpeCurves.lift[lane], voice.lift);
+                work (4, mpeCurves.lift, voice.lift);
             mpe.inputs = mpeInputs;
             mpe.valid = true;
         }
@@ -5404,6 +5405,14 @@ RuntimeEffectChain withDelayReach (const RuntimePreset& preset, double sampleRat
 }
 }
 
+static bool sameCurve (const ModulationCurve& a, const ModulationCurve& b) noexcept
+{
+    return a.pointCount == b.pointCount && a.expression == b.expression && a.straight == b.straight
+        && std::equal (a.points.begin(), a.points.end(), b.points.begin(),
+                       [] (const ModulationCurveInput& p, const ModulationCurveInput& q)
+                       { return p.x == q.x && p.y == q.y && p.coefficient == q.coefficient; });
+}
+
 PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate)
     : presetIdentity (preset.presetIdentity),
       effectsIdentity (preset.effectsIdentity),
@@ -5448,6 +5457,13 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         flipFlopBipolar = preset.noteSources->flipFlopBipolar;
     }
     mpeCurves = preset.mpeCurves;
+    const std::array<const std::array<ModulationCurve, 4>*, 5> touchCurves {
+        &mpeCurves.strike, &mpeCurves.glide, &mpeCurves.slide, &mpeCurves.press, &mpeCurves.lift};
+    for (std::size_t input = 0; input < mpeTwins.size(); ++input)
+        for (std::size_t lane = 0; lane < mpeTwins[input].size(); ++lane)
+            for (mpeTwins[input][lane] = 0; mpeTwins[input][lane] < lane
+                 && ! sameCurve ((*touchCurves[input])[mpeTwins[input][lane]], (*touchCurves[input])[lane]);)
+                ++mpeTwins[input][lane];
     mpeSlideRelative = preset.mpeSlideRelative;
     voiceMode = preset.voiceMode;   // tropic: (fixes.py, "mono and the voice cap")
     voiceCount = preset.voiceCount;
@@ -6048,7 +6064,7 @@ void PresetProcessor::processBlock (
     const auto deliverMidi = [&] (const MidiEvent& event)   // tropic: processMidi below decides first (fixes.py, "mono and the voice cap")
     {
         controlEvent = true;
-        if (++globalRouteCache->change == 0)
+        if (! event.touch() && ++globalRouteCache->change == 0)
             ++globalRouteCache->change;
         const auto annotated = annotateModulationEvent (event);
         if (annotated.type == MidiEvent::Type::Reset)
@@ -6515,21 +6531,12 @@ void PresetProcessor::processBlock (
             ++eventIndex;
         }
         midiTransformer.frame (performanceFrame + frame, processMidi);
-        bool touched = false;
         for (auto& voice : noteModulation)
         {
             voice.slideOriginPending = false;
-            touched |= voice.touch[0].next (voice.glide);   // tropic: the touches glide (fixes.py, "touch glide")
-            touched |= voice.touch[1].next (voice.slide);
-            touched |= voice.touch[2].next (voice.press);
-        }
-        if (touched)   // tropic: what a moving touch drives is worked out afresh, as after an event
-        {
-            if (++globalRouteCache->change == 0)
-                ++globalRouteCache->change;
-            for (std::size_t i = 0; i < sources.size(); ++i)
-                if (sourceActive (i))
-                    sources[i].touchMoved();
+            voice.touch[0].next (voice.glide);   // tropic: the touches glide (fixes.py, "touch glide")
+            voice.touch[1].next (voice.slide);
+            voice.touch[2].next (voice.press);   // what they drive follows on the grid
         }
         modulationFrames (performance, noteValues);
         const auto effectControl = controlEvent || frame == 0
