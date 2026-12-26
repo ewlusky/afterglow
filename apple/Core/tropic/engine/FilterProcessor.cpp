@@ -244,9 +244,9 @@ struct FilterProcessor::State
                 config.waveshaperLevel, 0.0, 1.0, 1.0);
             normalizedWaveLevel = config.normalizedWaveshaperLevel;
             // tropic: Studio's bias is a share of the wave's own size (fixes.py, "the shaper's bias follows the wave")
-            bias = 1.5 * std::pow (baseWaveBias, 0.9);
+            bias = biasShare * baseWaveBias;
             level = baseWaveLevel;
-            sizeStep = 1.0 - std::exp (-90.0 / rate);
+            sizeStep = 1.0 - std::exp (-36.0 / rate);   // tropic: one slope of 28 ms (fixes.py, "a bias rises on one slope")
             {
                 // tropic: Studio's saturation and fold end in a one-pole high-pass at 10 Hz, not two poles at 25
                 // (fixes.py, "the shapers' high-pass, one pole at 10 Hz"); bilinear, K = tan (pi fc / rate)
@@ -256,7 +256,19 @@ struct FilterProcessor::State
                 shaperHighpass.b1 = -shaperHighpass.b0;
                 shaperHighpass.a1 = (k - 1.0) / (k + 1.0);
             }
-            shaperLowpass = Biquad (Response::Lowpass, angle (0.22 * rate, rate), butterworth);
+            // tropic: Studio shapes at four times the rate and comes back through a filter that is the same both ways, so
+            // the sound is 25 of those steps late: a windowed sinc round 6.25 samples (fixes.py, "the shaper comes back late")
+            double sum = 0.0;
+            for (std::size_t tap = 0; tap < shaperTaps.size(); ++tap)
+            {
+                const double at = static_cast<double> (tap) + 1.0 - 6.25, turn = angle (0.27, 1.0) * at;
+                const double across = angle (0.5, 1.0) * at / 5.5;
+                shaperTaps[tap] = std::abs (at) < 5.5
+                    ? std::sin (turn) / turn * (0.42 + 0.5 * std::cos (across) + 0.08 * std::cos (2.0 * across)) : 0.0;
+                sum += shaperTaps[tap];
+            }
+            for (auto& tap : shaperTaps)
+                tap /= sum;
         }
         else
         {
@@ -493,8 +505,8 @@ struct FilterProcessor::State
         if (offset == waveBiasOffset)
             return;
         waveBiasOffset = bounded (offset, -1.0, 1.0, 0.0);
-        bias = 1.5 * std::pow (std::clamp (                  // tropic: Studio's bias (fixes.py, "the shaper's bias follows the wave")
-            baseWaveBias + waveBiasOffset, 0.0, 1.0), 0.9);
+        bias = biasShare * std::clamp (                  // tropic: Studio's bias (fixes.py, "the shaper's bias follows the wave")
+            baseWaveBias + waveBiasOffset, 0.0, 1.0);
     }
 
     void modulateWaveshaperLevel (float offset) noexcept
@@ -569,12 +581,18 @@ struct FilterProcessor::State
         else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
         {
             channel.waveSize += sizeStep * (std::abs (value) - channel.waveSize);
-            channel.waveSmooth += sizeStep * (channel.waveSize - channel.waveSmooth);
-            const double offset = bias * driveGain * channel.waveSmooth;     // tropic: fixes.py, "the shaper's bias follows the wave"
+            const double offset = bias * driveGain * channel.waveSize;     // tropic: fixes.py, "the shaper's bias follows the wave"
             value = shaperHighpass.process (
-                level * (shape (driveGain * value + offset) - (offset != 0.0 ? shape (offset) : 0.0)),
+                level * shape (driveGain * value + offset),   // tropic: only the high-pass takes the bias out (fixes.py, "a bias is heard as it comes")
                 channel.shaperHighpass);
-            value = shaperLowpass.process (value, channel.shaperLowpass);
+            // tropic: the last eleven, written twice so that they always lie in a row (fixes.py, "the shaper comes back late")
+            const auto place = channel.shapedPlace;
+            const double shaped = value;
+            value = 0.0;
+            for (std::size_t tap = 0; tap < shaperTaps.size(); ++tap)
+                value += shaperTaps[tap] * channel.shaped[place + tap];
+            channel.shapedPlace = place == 0 ? shaperTaps.size() - 1 : place - 1;
+            channel.shaped[channel.shapedPlace] = channel.shaped[channel.shapedPlace + shaperTaps.size()] = shaped;
         }
         else
         {
@@ -668,8 +686,10 @@ private:
         std::array<StateVariable::History, 2> sv;
         Ladder::History ladder {};
         double combPrevious = 0.0;
-        Biquad::History toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
-        double waveSize = 0.0, waveSmooth = 0.0;     // tropic: fixes.py, "the shaper's bias follows the wave"
+        Biquad::History toneHighpass, toneLowpass, shaperHighpass;
+        std::array<double, 22> shaped {};
+        std::size_t shapedPlace = 0;
+        double waveSize = 0.0;     // tropic: fixes.py, "the shaper's bias follows the wave"
     };
 
     void tune (int note) noexcept
@@ -811,7 +831,9 @@ private:
     BandStage bandStage;
     StateVariable sv, svSecond;
     Ladder ladder;
-    Biquad toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
+    Biquad toneHighpass, toneLowpass, shaperHighpass;
+    std::array<double, 11> shaperTaps {};
+    static constexpr double biasShare = 1.46;   // tropic: (fixes.py, "a bias rises on one slope")
 };
 
 FilterProcessor::FilterProcessor (const FilterConfig& config, double sampleRate)

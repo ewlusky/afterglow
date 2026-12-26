@@ -717,6 +717,24 @@ int main(int argc, char **argv)
             CHECK(all > 0.001 && there > 0.5 * all, "a collection's sample sounds at %.0f Hz (%.4f of %.4f)", hz, there, all);
             free(l); free(r);
         }
+        /* halfway between two samples it is the even one, the first of these two (fixes.py, "a sample halfway between two") */
+        {
+            const tropic_assets collection = {find_collection, NULL, NULL};
+            t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                             "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"1.0\"/>"
+                             "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.5\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>",
+                             48000, &collection, why);
+            CHECK(t != NULL, "a number halfway opens (%s)", t ? "" : why);
+            if (t) {
+                float *l = NULL, *r = NULL;
+                tropic_note_on(t, 0, 2, 60, 127);
+                play(t, 48000, 0.5, 256, &l, &r);
+                tropic_close(t);
+                const double second = pitch_level(l, 9600, 440), first = pitch_level(l, 9600, 660);
+                CHECK(first > 0.0001 && first > 10 * second, "halfway between two samples is the even one (%.4f, and %.4f of the other)", first, second);
+                free(l); free(r);
+            }
+        }
         /* a multi-mod's shape with two points on its left edge starts at the second (fixes.py, "a multi-mod starts at its last
            point on the edge"): a grain that picks its sample as the note begins takes the one the second point asks for */
         {
@@ -725,7 +743,7 @@ int main(int argc, char **argv)
             third_to = "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n      <NODE x=\"0.0\" y=\"1.0\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>";
             t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
                                    "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"1.0\"/>"
-                                   "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>",
+                                   "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.1\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>",
                                    "source=\"Glidetracking:0\" dest=\"Source 5:1\"", "source=\"Multi-mod 1:0\" dest=\"Source 4:23\"", 48000, &collection, why);
             third_from = third_to = NULL;
             CHECK(t != NULL, "a shape with two points on its edge opens (%s)", t ? "" : why);
@@ -1629,6 +1647,38 @@ int main(int argc, char **argv)
             CHECK(held > 0.55, "a ladder keeps the loudness it was filled with while its resonance falls (%.3f)", held);
         }
         free(l[0]); free(l[1]);
+    }
+
+    /* a shaper's bias is a soft push under the note's start, and what is shaped comes back 6.25 samples late
+       (fixes.py, "a bias is heard as it comes", "a bias rises on one slope", "the shaper comes back late") */
+    {
+        static const char *const spare = "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"";
+        float *l[3] = {NULL, NULL, NULL}, *r = NULL;
+        for (int k = 0; k < 3; ++k) {
+            third_from = k == 2 ? "id=\"Filter 1 Enabled\" value=\"1.0\"" : "id=\"Filter 1 Waveshaper Bias\" value=\"0.0\"";
+            third_to = k == 2 ? "id=\"Filter 1 Enabled\" value=\"0.0\"" : k ? "id=\"Filter 1 Waveshaper Bias\" value=\"1.0\"" : third_from;
+            t = open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset", "id=\"Filter 1 Type\" value=\"7.0\"", "id=\"Filter 1 Type\" value=\"14.0\"",
+                                   spare, spare, 44100, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a shaper opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 60, 100);
+            play(t, 44100, 0.2, 256, &l[k], &r);
+            tropic_close(t);
+            free(r);
+        }
+        if (l[0] && l[1] && l[2]) {
+            double push = 0, best = 0; int late = -1;
+            for (int i = 0; i < 1685; ++i) push += (l[1][i] - l[0][i]) / 1685;   /* ten turns of the note */
+            for (int by = 0; by < 20; ++by) {
+                double sum = 0;
+                for (int i = 4000; i < 8000; ++i) sum += l[0][i] * l[2][i - by];
+                if (sum > best) { best = sum; late = by; }
+            }
+            CHECK(push > 0.15 * rms(l[0], 1685), "a shaper's bias pushes as a note begins (%.4f of %.4f)", push, rms(l[0], 1685));
+            CHECK(late == 6, "what is shaped is 6 samples late (%d)", late);
+        }
+        for (int k = 0; k < 3; ++k) free(l[k]);
     }
 
     /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */

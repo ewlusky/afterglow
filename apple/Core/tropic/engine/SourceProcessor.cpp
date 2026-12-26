@@ -2190,7 +2190,7 @@ private:
         const auto counts = [] (const PreparedRegion& region) { return region.highVelocity >= 127; };
         const auto matches = std::count_if (regions.begin(), regions.end(), counts);
         const auto last = static_cast<double> ((matches > 0 ? matches : static_cast<std::ptrdiff_t> (regions.size())) - 1);
-        auto left = static_cast<std::ptrdiff_t> (std::round (index * last));
+        auto left = static_cast<std::ptrdiff_t> (std::nearbyint (index * last));   // tropic: a tie goes to the even one (fixes.py, "a sample halfway between two")
         for (const auto& region : regions)
             if ((matches == 0 || counts (region)) && left-- == 0)
                 return &region;
