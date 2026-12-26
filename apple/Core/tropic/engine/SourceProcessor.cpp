@@ -406,6 +406,7 @@ public:
         const PreparedRegion* sample = nullptr;
         // tropic: the grain's window, fixed at its launch (fixes.py, "grains: Studio's window")
         double length = 0.0, rise = 0.0, bend = 1.0, norm = 1.0;
+        double travel = 0.0;   // tropic: the steps taken so far, where the pitch keeps moving (fixes.py, "grains add up their steps")
     };
 
     struct NoiseChannel
@@ -3461,6 +3462,7 @@ private:
             voice.inPreset ? voice.granularShape : config.grainShape, 0.0F, 1.0F));
         const auto curve = 15.0 / 16.0 * (2.0 * shape - 1.0);
         const auto fade = 0.001 * sampleRate;
+        grain->travel = age * voice.sampleStep;
         grain->length = span;
         grain->rise = grainPeak * span;
         grain->bend = (1.0 + curve) / (1.0 - curve);
@@ -3561,9 +3563,12 @@ private:
             if (grain.age >= grain.span)
                 continue;
             const auto& region = *grain.sample;
-            const auto step = config.updateGrainPitch ? voice.sampleStep : grain.launchStep;
-            const auto position = grain.start + grain.age * (step * grain.pitch);
-            const auto positionRight = grain.startRight + grain.age * (step * grain.pitchRight);
+            // tropic: a pitch that moves counts from now on; it does not move what the grain has played (fixes.py, "grains add up
+            // their steps")
+            const auto travelled = config.updateGrainPitch ? grain.travel : grain.age * grain.launchStep;
+            const auto position = grain.start + travelled * grain.pitch;
+            const auto positionRight = grain.startRight + travelled * grain.pitchRight;
+            grain.travel += voice.sampleStep;
             const auto inside = [&region] (double at)
             {
                 return at >= static_cast<double> (region.start) && at < static_cast<double> (region.end);
