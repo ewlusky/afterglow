@@ -8,8 +8,8 @@
 #                                        beside a keyboard (and, on Linux, the Windows tool rolitap before them),
 #                                        threads, and the pack reader against the pages' own over made-up
 #                                        packs (whole, and damaged GLOW_FUZZ ways each: 60, on arm64 10), and the
-#                                        touch layouts and tunings, by themselves and on the engine, and the pictures
-#                                        of the sounds
+#                                        touch layouts and tunings, by themselves and on the engine, the pictures
+#                                        of the sounds, and the file the recorded loops are kept in
 #   sh apple/Core/test/run.sh asan       the same under AddressSanitizer and UndefinedBehaviorSanitizer
 #   sh apple/Core/test/run.sh tsan       the threads under ThreadSanitizer
 #   sh apple/Core/test/run.sh arm64      the golden scripts and the pack reader built for arm64 Linux and run in qemu
@@ -223,6 +223,14 @@ if [ "$kind" != tsan ]; then
   $CC $FLAGS -o "$out/arp_check" "$here/arp_check.c" "$core"/band/band_arp.c $LIBS
   # shellcheck disable=SC2086
   $RUN "$out/arp_check" || fails=$((fails + 1))
+fi
+if [ "$kind" != tsan ]; then
+  # The loops' file (glow_keep.c): damaged, cut short, no room for it, and its writer ended at every step and at any moment.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core/include" -o "$out/keeptest" "$here/keeptest.c" $LIBS
+  rm -rf "$out/kept"; mkdir -p "$out/kept"
+  # shellcheck disable=SC2086
+  $RUN "$out/keeptest" "$out/kept" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # The touch layouts (touch/): the layouts by themselves against their rules (touch/layouts.md), Scala's files against

@@ -59,6 +59,8 @@ check() {
     # shellcheck disable=SC2086
     $CC $F -DAG_LOOP_SLOTS -DAG_NOTE_HOOK=lt_note -I "$HERE/app" -o "$HERE/build/looptest-slots" "$HERE/bench/looptest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
+    $CC $F -DAG_LOOP_SLOTS -DLP_CHUNKS=64 -DAG_NOTE_HOOK=st_note -I "$HERE/app" -o "$HERE/build/songtest" "$HERE/bench/songtest.c" "$HERE/app/ag_play.c" "$HERE/app/ag_engine.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
     $CC $F -DAG_ROOM_DENSE -I "$HERE/app" -o "$HERE/build/roomtest" "$HERE/bench/roomtest.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -o "$HERE/build/roomtest-plain" "$HERE/bench/roomtest.c" "$HERE/app/ag_bank.c" -lm
@@ -82,6 +84,8 @@ check() {
     "$HERE/build/looptest"
     echo "== the native apps' loop slots: a slot in on a bar line, from its own top; a set; stopped; REC handed over; every slot cleared"
     "$HERE/build/looptest-slots"
+    echo "== the native apps' song: every slot's loop as bytes and back, what is being laid left out, older and damaged ones, hands that do anything"
+    "$HERE/build/songtest"
     echo "== the room: one click in, plain and dense (the native apps' switch)"
     "$HERE/build/roomtest"
     "$HERE/build/roomtest" raw > "$HERE/build/room-dense-off.f32"; "$HERE/build/roomtest-plain" raw > "$HERE/build/room-plain.f32"

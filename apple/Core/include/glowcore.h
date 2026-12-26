@@ -19,14 +19,14 @@
  *   the screens' thread  glow_open, glow_open_views, glow_reopen, glow_close, glow_set, glow_get, glow_view,
  *                        glow_view_at, glow_names_of, glow_snapshot, glow_idle, glow_pump, glow_put, glow_clear,
  *                        glow_slot, glow_slot_bytes, glow_sounds_bytes, glow_source, glow_source_track,
- *                        glow_source_channels, glow_source_link, glow_waits_reset, and glow_midi / glow_post on
- *                        GLOW_PORT_SCREEN
+ *                        glow_source_channels, glow_source_link, glow_waits_reset, glow_song_put, glow_song_ask,
+ *                        glow_song_take, glow_song_waits, and glow_midi / glow_post on GLOW_PORT_SCREEN
  *   any one thread       glow_sound_new .. glow_sound_free on a sound that no engine has yet (the thread that decodes)
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
  *   the audio thread     glow_render_midi and glow_render
  *   any thread           glow_stats_read, glow_waits_read, glow_played, glow_engines, glow_sample_rate, glow_quantum,
- *                        glow_snap_len */
+ *                        glow_snap_len, glow_song_changes, glow_song_loops */
 #ifndef GLOWCORE_H
 #define GLOWCORE_H
 #include <stdint.h>
@@ -81,7 +81,8 @@ glow *GLOW_NULLABLE glow_open(const glow_config *cfg);
 glow *GLOW_NULLABLE glow_open_views(const glow_config *cfg, int views);
 int glow_views(const glow *g);
 /* The same engine at another rate, where it is: everyone who holds g holds it still. It starts again as glow_open
-   gives it (its settings, its loops, its sources' tracks and what waited in its queues are gone), but each slot keeps
+   gives it (its settings, its loops, its sources' tracks and what waited in its queues are gone, a song on its way in
+   or out with them), but each slot keeps
    the sound last put there and it has the views it had. Only while nothing renders and no other thread sends: a host that changes an Audio Unit's rate before its
    render resources are allocated. 1; or 0 for a config that is not sane, and g is as it was. */
 int glow_reopen(glow *g, const glow_config *cfg);
@@ -199,6 +200,30 @@ size_t glow_slot_bytes(glow *g, int slot);   /* the samples' bytes of the sound 
 /* the samples' bytes of every sound the engine has and has not freed: what its slots hold, and what was taken out of
    one but the audio thread has not let go of yet (it does with its next frames; if it does not run, they stay) */
 size_t glow_sounds_bytes(glow *g);
+
+/* ---- the song: every loop of every slot, kept when an app closes ----------------------------------------------------
+   As bytes (app/ag_play.h agp_song_*): what each loop holds and the slot each track is at. The sounds, the tempo and the
+   key are settings and not in it: a loop keeps the touches, and plays them on whatever sound its track has.
+   The audio thread owns the loops, so it is the one that copies them out: a piece with every 32 frames, for as long as
+   nothing changes, and from the start again when something does. Nobody waits for anybody. What is being laid (a take, a
+   layer) is not in the song until it closes; what closed before it is. */
+/* how often the song has changed: another number than when a copy was made, another song than the copy's. It goes up
+   with the frames after the change. Any thread. */
+uint32_t glow_song_changes(const glow *g);
+/* A copy is wanted. 1: it is on its way, also when one was already; 0: no memory, or a song put in has not been taken
+   (a copy would be of the one before it). It comes only while something renders. */
+int glow_song_ask(glow *g);
+/* The copy that was asked for, once: its bytes, malloc'd and the caller's (free), and in *change the number it is of.
+   *n 0: it has not come yet, or none was asked for. *n < 0: it is no song that glow_song_put would take, and the bytes
+   are not given: whatever was kept before is better. (That cannot be; it is tried on the screens' copy each time.) */
+uint8_t *GLOW_NULLABLE glow_song_take(glow *g, int *n, uint32_t *change);
+/* A song into the engine in place of its loops, which come back stopped, in the order of the screen's settings and
+   notes. An image of the FM-1's or a page's (agp_keep_*) goes too, into the first slots. The bytes are copied. 1;
+   or nothing has changed. -1: not a song of ours, or a damaged one. 0: not now (another is on its way in or out, no
+   memory). */
+int glow_song_put(glow *g, const uint8_t *song, int n);
+int glow_song_waits(glow *g);            /* 1: the audio thread has not taken what was put yet */
+int glow_song_loops(const uint8_t *song, int n);   /* the loops in one, by its head alone: 0 .. 48, -1 not a song */
 
 /* ---- the audio thread --------------------------------------------------------------------------------------- */
 /* A MIDI message from the host's own event list (an Audio Unit's render events), offset frames into the block that

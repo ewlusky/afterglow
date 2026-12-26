@@ -67,7 +67,10 @@ Twelve of the 28 pitched built-in sounds hardly answered to pressing. The law is
   one, never over a loop. Undo takes it back.
 - A place queued on the track that is being laid waits until the take has closed, and no beats are counted for it.
 - The engine's picture for a screen is read by fixed places. New numbers go at its END; `StageTests` catches a move.
-- Owed: `agp_keep_*` (loops through a restart) holds only the places that play. The apps do not call it yet.
+- **Loops through a restart.** The FM-1 and the pages keep the one loop that plays on each track (`agp_keep_*`). The apps keep all 48 places and
+  which one each track is at (`agp_song_*`, version 2 of the same bytes; it reads version 1 too). A take or layer that is still being laid is
+  left out until it closes. `lp_rev` counts every change to a closed loop: whoever adds a way to change one adds `LP_CHANGED()`, or that change
+  is not saved (`bench/songtest.c` finds a missing one).
 
 ## A cleaner sawtooth
 

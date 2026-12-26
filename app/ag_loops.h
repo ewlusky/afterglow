@@ -106,6 +106,11 @@ static int32_t lk_in[AG_TRACKS];
 static int rec_nx = -1;
 static int sl_bars(int t, int s) { return s == lk_slot[t] ? LK[t].bars : LS[t][s].bars; }
 static void kr_init(void);
+/* what agp_song_* would write is another song now: a loop or a layer closed or went, a track is at another slot */
+static uint32_t lp_rev;
+#define LP_CHANGED() ((void)lp_rev++)
+#else
+#define LP_CHANGED() ((void)0)
 #endif
 static void lp_init(void)                            /* (power-on) no loop, the clock stopped */
 {
@@ -437,6 +442,7 @@ static void take_finalize(int t, int bars)
   int32_t now = p0 + k->rel - wraps;                 /* where the loop is now */
   while (now >= L) now -= L;
   k->bars = bars; k->ph = now; k->st = AGL_PLAY; k->target = 0; rec_t = -1;
+  LP_CHANGED();
   if (!M) {                                          /* the first loop: the clock's top is where it began */
     M = bars; tp_pos = k->rel;
     while (tp_pos >= 8 * M * U_BAR) tp_pos -= 8 * M * U_BAR;
@@ -472,6 +478,7 @@ static void dub_close(int t, int code)               /* a layer laid over a loop
     say(SAY_NOTHING_LAID, t);
     return;
   }
+  LP_CHANGED();
   say(code, t | k->nl << 4);
 }
 static void layer_drop(int t)                        /* the last layer goes (its notes let go) */
@@ -585,6 +592,7 @@ static void lp_undo(int t)
   if (rec_t == t) { lay_cancel(t); say(SAY_CANCELLED, t); return; }
   if (!k->nl) { say(SAY_NOTHING_OFF, t); return; }
   layer_drop(t);
+  LP_CHANGED();
   if (!k->nl) { k->bars = 0; k->st = AGL_EMPTY; k->nlap = 0; k->nev = 0; trk_trim(k); lp_none_left(); }
   say(SAY_UNDONE, t | k->nl << 4);
 }
@@ -598,6 +606,7 @@ static void lp_clear(int t, int quiet)
   if (kp_last[t] == lk_slot[t]) kp_last[t] = -1;
 #endif
   lp_notes_off(t, -1);
+  LP_CHANGED();
   k->bars = 0; k->nl = 0; k->nlap = 0; k->nev = 0; k->st = AGL_EMPTY; k->target = 0;
   trk_trim(k);
   lp_none_left();
@@ -609,7 +618,8 @@ static void sl_clear_all(void)                       /* every slot's loop goes (
   for (int t = 0; t < AG_TRACKS; t++) {
     for (int s = 0; s < AGL_SLOTS; s++) {
       ltrack *k = &LS[t][s];
-      if (s == lk_slot[t] || !k->nch) continue;
+      if (s == lk_slot[t] || (!k->nch && !k->bars)) continue;   /* (a take in which nothing was played has bars and
+                                                        no memory: it is a loop, and goes too) */
       k->nev = 0; trk_trim(k);
       memset(k, 0, sizeof *k);
     }
@@ -692,6 +702,7 @@ static void sl_swap(int t, int s)                    /* track t plays slot s, fr
   LK[t] = LS[t][s];
   memset(&LS[t][s], 0, sizeof LS[t][s]);
   lk_slot[t] = (int8_t)s;
+  LP_CHANGED();
   ltrack *k = &LK[t];
   k->ph = 0; k->rel = 0; k->target = 0; laps_top(k);
   k->st = k->bars ? AGL_PLAY : AGL_EMPTY;
@@ -713,6 +724,7 @@ static void lp_clear_slot(int t, int s)              /* PE_CLEAR_SLOT: a slot's 
   if (s == lk_slot[t]) { lp_clear(t, 0); return; }
   ltrack *k = &LS[t][s];
   if (!k->bars) { say(SAY_EMPTY, t); return; }
+  LP_CHANGED();
   k->nev = 0; trk_trim(k);
   memset(k, 0, sizeof *k);
   if (lk_q[t] == s) lk_q[t] = -1;
@@ -852,6 +864,7 @@ static int kp_keep(int t, int ask)
   nk.st = AGL_PLAY;
   kp_prev[t] = kr_from[t]; kr_from[t] = w; kp_last[t] = (int8_t)slot;
   if (!M) M = bars;
+  LP_CHANGED();
   if (slot != c) { LS[t][slot] = nk; say(SAY_KEPT, t | slot << 4 | bars << 8); return slot; }
   lp_notes_off(t, -1);
   LK[t].nev = 0; trk_trim(&LK[t]);
@@ -888,6 +901,7 @@ static int kp_undo(int t)                            /* UNDO after a keep: it go
   kp_last[t] = -1;
   ltrack *k = s == lk_slot[t] ? &LK[t] : &LS[t][s];
   if (s == lk_slot[t]) lp_notes_off(t, -1);
+  LP_CHANGED();
   k->nev = 0; trk_trim(k);
   memset(k, 0, sizeof *k);
   kr_from[t] = kr_w[t] - kp_prev[t] > KR_N ? kr_w[t] - KR_N : kp_prev[t];   /* (what the ring still holds of them) */
@@ -1134,16 +1148,27 @@ static void kp_clear(void)                           /* no loop at all, nothing 
   for (int t = 0; t < AG_TRACKS; t++) lp_clear(t, 1);
   M = 0; tp_run = 0; tp_cin = 0; tp_pos = 0; beat_u = 0; tp_beat = 0; tp_frac = 0;
 }
+#ifdef AG_LOOP_SLOTS
+static int kp_track(ltrack *k, uint32_t place, int m, agp_keep_get get, void *ctx, uint32_t n, uint32_t *at)   /* (native)
+                                                       the same for any slot's loop, which says whose it is (place); m 0:
+                                                       it may have any number of bars */
+{
+#else
 static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint32_t *at)   /* track t's loop from the
                                                        image at *at: 1 = laid in, 0 = refused */
 {
+  const uint32_t place = 0;
   ltrack *k = &LK[t];
+#endif
   uint32_t w[4]; uint8_t ly[AGL_LAYERS];
   if (*at + 16u + AGL_LAYERS > n || get(ctx, *at, w, 16) || get(ctx, *at + 16u, ly, AGL_LAYERS)) return 0;
   *at += 16u + AGL_LAYERS;
   int bars = (int)(w[0] & 255u), nl = (int)(w[0] >> 8 & 255u), nlap = (int)(w[0] >> 16 & 255u), nv = (int)w[1], ok = 0;
   for (int x = 1; x <= 8; x <<= 1) if (bars == m * x) ok = 1;   /* (M, 2M, 4M or 8M bars, as a loop gets them) */
-  if (!ok || w[0] >> 24 || w[1] > (uint32_t)(LP_CHUNKS * LP_CH) || w[2] || w[3] || nl < 1 || nl > AGL_LAYERS ||
+#ifdef AG_LOOP_SLOTS
+  if (!m && bars >= 1 && bars <= 8 * AGL_MAX_BARS) ok = 1;
+#endif
+  if (!ok || w[0] >> 24 || w[1] > (uint32_t)(LP_CHUNKS * LP_CH) || w[2] != place || w[3] || nl < 1 || nl > AGL_LAYERS ||
       nlap < nl || nlap > LP_LAPS || (uint32_t)(nlap + nv) * 8u > n - *at || ((nv + LP_CH - 1) >> 6) > nfree) return 0;
   if (ly[0] != 0) return 0;                          /* each layer's first lap: the first one's 0, then on up */
   for (int i = 1; i < AGL_LAYERS; i++)
@@ -1181,6 +1206,11 @@ static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint3
   k->ser = 0; k->full = 0;
   return 1;
 }
+#ifdef AG_LOOP_SLOTS
+#define KP_TRACK(t, ...) kp_track(&LK[t], 0, __VA_ARGS__)
+#else
+#define KP_TRACK kp_track
+#endif
 int agp_keep_load_from(agp_keep_get get, void *ctx, uint32_t n)
 {
   uint32_t w[4], at = 16, mask; int m, ok = 1;
@@ -1189,7 +1219,7 @@ int agp_keep_load_from(agp_keep_get get, void *ctx, uint32_t n)
   mask = w[1] >> 8 & 255u; m = (int)(w[1] >> 16 & 255u);
   if (w[0] != KP_MAGIC || (w[1] & 255u) != KP_VER || w[1] >> 24 || !mask || mask >> AG_TRACKS || m < 1 ||
       m > AGL_MAX_BARS || w[3]) return 0;
-  for (int t = 0; t < AG_TRACKS && ok; t++) if (mask >> t & 1u) ok = kp_track(t, m, get, ctx, n, &at);
+  for (int t = 0; t < AG_TRACKS && ok; t++) if (mask >> t & 1u) ok = KP_TRACK(t, m, get, ctx, n, &at);
   uint32_t all = 0;
   for (int t = 0; t < AG_TRACKS; t++) all += (uint32_t)LK[t].nev;
   if (!ok || at != n || all != w[2]) {               /* (a refusal: no loop at all, and the memory free again) */
@@ -1207,3 +1237,109 @@ static int kp_mem(void *ctx, uint32_t off, void *dst, uint32_t n)
   return 0;
 }
 int agp_keep_load(const uint8_t *in, int n) { return n > 0 && in ? agp_keep_load_from(kp_mem, (void *)in, (uint32_t)n) : (kp_clear(), 0); }
+
+#ifdef AG_LOOP_SLOTS
+/* ================================================================ the song (native) ============================== */
+/* Every loop of every slot as bytes (ag_play.h agp_song_*), to keep them when an app closes. Beside the image above, which
+   has the four loops that play and is the FM-1's and the pages', this one has all of them and where each track is:
+     the head  6 words: "AGLK"; the version (2) | the loops in it << 8 | M << 16; the events in all; the slot each
+               track is at, a byte a track; the image's bytes; 0
+     a loop    (track by track, slot by slot) as a track above, but its third word: its track | its slot << 8
+   It can be written at any time: what is being laid is left out until it closes, so the loop under a layer is in it as it
+   was before the layer. With no loop at all it is an image all the same, of the head alone: that they are gone is worth
+   keeping too. lp_rev counts whatever makes it another image. A loop of any number of bars is taken: one that was closing
+   on its third bar when "Keep that" made the first loop is no multiple of it. */
+#define KS_VER 2u
+#define KS_HEAD 24
+#define KS_LOOP (16 + AGL_LAYERS)
+uint32_t agp_song_rev(void) { return lp_rev; }
+int agp_song_cap(void) { return KS_HEAD + AG_TRACKS * AGL_SLOTS * (KS_LOOP + 8 * LP_LAPS) + LP_CHUNKS * LP_CH * (int)sizeof(lev); }
+/* slot s of track t: its loop, and how much of it is closed (0: none is) */
+static const ltrack *ks_at(int t, int s, int *nl, int *nlap, int *nev)
+{
+  const ltrack *k = s == lk_slot[t] ? &LK[t] : &LS[t][s];
+  if (!k->bars || !k->nl) return 0;
+  *nl = k->nl; *nlap = k->nlap; *nev = k->nev;
+  if (k->st == AGL_DUB) { --*nl; *nlap = k->ly0[*nl]; *nev = k->lp[*nlap].ev0; }   /* (the layer being laid is the last) */
+  return k;
+}
+static int ks_sum(int *loops, int *events)           /* the image's bytes */
+{
+  int n = KS_HEAD, nl, nlap, nev;
+  *loops = *events = 0;
+  for (int t = 0; t < AG_TRACKS; t++) for (int s = 0; s < AGL_SLOTS; s++) {
+    if (!ks_at(t, s, &nl, &nlap, &nev)) continue;
+    n += KS_LOOP + 8 * (nlap + nev); ++*loops; *events += nev;
+  }
+  return n;
+}
+int agp_song_size(void) { int a, b; return ks_sum(&a, &b); }
+int agp_song_read(uint32_t off, void *dst, int n)
+{
+  kp_cur c; uint32_t w[6]; uint8_t ly[AGL_LAYERS]; int loops, events, nl, nlap, nev;
+  if (n <= 0) return 0;
+  c.d = (uint8_t *)dst; c.off = off; c.at = 0; c.got = 0; c.n = n;
+  int size = ks_sum(&loops, &events);
+  w[0] = KP_MAGIC; w[1] = KS_VER | (uint32_t)loops << 8 | (uint32_t)(loops ? M : 0) << 16; w[2] = (uint32_t)events; w[3] = 0;
+  for (int t = 0; t < AG_TRACKS; t++) w[3] |= (uint32_t)lk_slot[t] << (8 * t);
+  w[4] = (uint32_t)size; w[5] = 0;
+  kp_put(&c, w, KS_HEAD);
+  for (int t = 0; t < AG_TRACKS; t++) for (int s = 0; s < AGL_SLOTS && c.got < n; s++) {
+    const ltrack *k = ks_at(t, s, &nl, &nlap, &nev);
+    if (!k) continue;
+    uint32_t len = (uint32_t)(KS_LOOP + 8 * (nlap + nev));
+    if (c.off >= c.at + len) { c.at += len; continue; }   /* (a read in pieces: the loops before this one) */
+    w[0] = (uint32_t)k->bars | (uint32_t)nl << 8 | (uint32_t)nlap << 16; w[1] = (uint32_t)nev; w[2] = (uint32_t)(t | s << 8); w[3] = 0;
+    kp_put(&c, w, 16);
+    for (int i = 0; i < AGL_LAYERS; i++) ly[i] = i < nl ? k->ly0[i] : 0;
+    kp_put(&c, ly, AGL_LAYERS);
+    for (int i = 0; i < nlap && c.got < n; i++) {
+      w[0] = (uint32_t)k->lp[i].ev0 | (uint32_t)k->lp[i].layer << 24; w[1] = (uint32_t)k->lp[i].n;
+      kp_put(&c, w, 8);
+    }
+    for (int i = 0; i * LP_CH < nev && c.got < n; i++) {
+      int m = nev - i * LP_CH;
+      kp_put(&c, LEV[k->ch[i]], (uint32_t)(m > LP_CH ? LP_CH : m) * (uint32_t)sizeof(lev));
+    }
+  }
+  return c.got;
+}
+static void ks_none(void)                            /* no loop in any slot, every track at its first */
+{
+  kp_clear();
+  for (int t = 0; t < AG_TRACKS; t++) lk_slot[t] = 0;
+}
+int agp_song_load(const uint8_t *in, int size)
+{
+  uint32_t w[6], at = KS_HEAD, n = (uint32_t)size, all = 0; int ok = 1, last = -1;
+  ks_none();
+  if (!in || size < 16) return 0;
+  void *ctx = (void *)in;
+  kp_mem(ctx, 0, w, 16);
+  if (w[0] == KP_MAGIC && (w[1] & 255u) == KP_VER) return agp_keep_load(in, size);   /* (the loops that played alone:
+                                                        each into its track's first slot) */
+  if (size < KS_HEAD) return 0;
+  kp_mem(ctx, 0, w, KS_HEAD);
+  int loops = (int)(w[1] >> 8 & 255u), m = (int)(w[1] >> 16 & 255u);
+  if (w[0] != KP_MAGIC || (w[1] & 255u) != KS_VER || w[1] >> 24 || w[4] != n || w[5] || loops > AG_TRACKS * AGL_SLOTS ||
+      (loops ? m < 1 || m > AGL_MAX_BARS : m != 0)) return 0;
+  for (int t = 0; t < AG_TRACKS; t++) if ((w[3] >> (8 * t) & 255u) >= AGL_SLOTS) return 0;
+  for (int t = 0; t < AG_TRACKS; t++) lk_slot[t] = (int8_t)(w[3] >> (8 * t) & 255u);
+  for (int i = 0; i < loops && ok; i++) {
+    uint32_t place = 0;
+    ok = at + KS_LOOP <= n;
+    if (!ok) break;
+    kp_mem(ctx, at + 8u, &place, 4);
+    int t = (int)(place & 255u), s = (int)(place >> 8);
+    ok = t < AG_TRACKS && place >> 8 < AGL_SLOTS && t * AGL_SLOTS + s > last;
+    if (!ok) break;
+    last = t * AGL_SLOTS + s;
+    ltrack *k = s == lk_slot[t] ? &LK[t] : &LS[t][s];
+    ok = kp_track(k, place, 0, kp_mem, ctx, n, &at);
+    all += (uint32_t)k->nev;
+  }
+  if (!ok || at != n || all != w[2]) { ks_none(); return 0; }
+  M = m;
+  return 1;
+}
+#endif
