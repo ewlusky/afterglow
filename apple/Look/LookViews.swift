@@ -121,6 +121,18 @@ struct Wave: Shape {
   }
 }
 
+/// The way back, beside the message it belongs to.
+struct OfferButton: View {
+  let offer: LineOffer
+  var fill = Ink.raised
+  let act: () -> Void
+  var body: some View {
+    Button(action: act) { Text(offer.words).monospacedDigit() }
+      .buttonStyle(Chip(fill: fill, wide: false, whole: true, round: 22, padding: 16))
+      .accessibilityHint(offer.hint)
+  }
+}
+
 /// A picture with a word under it: the bar at the foot of a screen.
 struct FootButton: View {
   /// A symbol of the system's; "wave" is our own (Wave).

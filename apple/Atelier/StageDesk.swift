@@ -16,6 +16,8 @@ final class StageDesk: ObservableObject {
   /// what the screens are about.
   @Published private(set) var front = 1
   @Published private(set) var line = Line(small: "")
+  /// The way back, while the line tells of a change to the loops.
+  @Published private(set) var offer: LineOffer?
   /// What each player does, under its name.
   @Published private(set) var states = ["", "", "", ""]
   @Published private(set) var dials = Dials()
@@ -59,12 +61,11 @@ final class StageDesk: ObservableObject {
   private var seats: [Int: Weak] = [:]
   // who played last, and when each was last heard to
   private var playedNotes = 0
+  /// The notes of a person since there was a loop.
+  private var played = 0
   private var playedAt = [Double](repeating: 0, count: GlowStage.tracks)
   private var take = TakeClock()
   private var countAt = (count: 0, at: 0.0)
-  /// The players in the order their loops were laid, the last one last.
-  private var laid: [Int] = []
-  private var said = (code: 0, argument: 0)
   private var note = (text: "", at: -99.0)
   private var showLine: Line?
   private var showTimer: CADisplayLink?
@@ -84,7 +85,6 @@ final class StageDesk: ObservableObject {
     self.model = model
     band.now = { [weak self] in self?.now() ?? [] }
     band.pictures = { [weak self] in self?.faces() ?? [] }
-    band.closed = { [weak self] t in self?.closed(t) }
     band.sets = { [weak model] in model?.picture.sets ?? [] }
     band.lay = { [weak self] t in self?.model?.record(track: t) }
     player.emit = { [weak self] status, d1, d2 in self?.send(status, d1, d2) }
@@ -127,10 +127,6 @@ final class StageDesk: ObservableObject {
   /// Something changed that a person or an instrument did.
   private func look() {
     guard ready else { return }
-    if let p = model?.picture, p.saidCode != said.code || p.saidArgument != said.argument {
-      said = (p.saidCode, p.saidArgument)
-      if said.code == 23 { closed(said.argument & 3) }     // (kept, beside the loop that plays perhaps: Undo takes that back)
-    }
     read()
     layoutsFollow()
     wantFaces()
@@ -143,7 +139,10 @@ final class StageDesk: ObservableObject {
     guard ready, let model = model else { return }
     band.step(CACurrentMediaTime())
     if let p = model.engine?.played, p.notes != playedNotes {
+      let new = max(0, p.notes - playedNotes)
       playedNotes = p.notes
+      // (the app's own finger's notes are not a person's)
+      if model.picture.strips.contains(where: { $0.loop.state != .empty }) { played = 0 } else if !shows { played += new }
       let now = CACurrentMediaTime()
       playedAt[p.track] = now
       // (with two people playing it stays with the one it is on, until that one rests)
@@ -364,17 +363,15 @@ final class StageDesk: ObservableObject {
     if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops { page = .stage }
   }
 
-  /// Whose last layer Undo takes: the one being laid, else the one laid last.
-  var undoTrack: Int? {
-    guard let p = model?.picture else { return nil }
-    if p.recording >= 0 { return p.recording }
-    return laid.last { t in p.strips[t].loop.layers > 0 } ?? p.strips.last { $0.loop.layers > 0 }?.track
-  }
-  func undo() { if let t = undoTrack { model?.undo(track: t) } }
-
-  private func closed(_ t: Int) {
-    laid.removeAll { $0 == t }
-    laid.append(t)
+  /// Undo takes back the last change to the loops, whoever's it was, or calls off what is being laid.
+  var canUndo: Bool { model.map { $0.picture.recording >= 0 || $0.picture.canUndo } ?? false }
+  func undo() { model?.undo() }
+  func take(_ o: LineOffer) {
+    switch o {
+    case .stay: model?.stay()
+    case .undo: model?.undo()
+    case .redo: model?.redo()
+    }
   }
 
   /// Whose playing "Keep that" makes a loop of: the player in front, when somebody has just played it, else the one that was
@@ -716,6 +713,7 @@ final class StageDesk: ObservableObject {
     m.key = keyWords()
     m.inKey = book.inKey
     m.shown = shown
+    m.played = played >= LoopTalk.someNotes
     if let model = model {
       m.picture = model.picture
       m.live = model.live.now
@@ -732,6 +730,8 @@ final class StageDesk: ObservableObject {
     guard ready else { return }
     let m = moment(), l = showLine ?? StageGuide.line(m)
     if l != line { line = l }
+    let back = showLine == nil ? StageGuide.offer(m) : nil
+    if back != offer { offer = back }
     let s = (0..<GlowStage.tracks).map { StageGuide.state($0, m, chords: dials.tracks[$0].chords, arp: dials.tracks[$0].arp) }
     if s != states { states = s }
   }

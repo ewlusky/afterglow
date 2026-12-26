@@ -60,6 +60,26 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(StageGuide.line(m).small, "Play any of them. Tap a name to change its sound.")
     m.live.playedLast = 0
     XCTAssertEqual(StageGuide.line(m).small, "Tap Record and play: it becomes a loop.")
+    m.played = true
+    XCTAssertEqual(StageGuide.line(m).small, "Like that? Tap Keep that and it goes round.")
+    m.played = false
+
+    // a change to the loops, and the way back beside it
+    m.picture.canUndo = true
+    (m.picture.saidCode, m.picture.saidArgument) = (13, 0)
+    XCTAssertEqual(StageGuide.line(m).big, "All loops are gone.")
+    XCTAssertNil(StageGuide.offer(m), "Undo stands at the foot")
+    (m.picture.saidCode, m.picture.saidArgument) = (25, 1 << 9 | 1 << 10 | 1 << 11)
+    m.picture.canRedo = true
+    XCTAssertEqual(StageGuide.offer(m), .redo)
+    (m.picture.saidCode, m.picture.saidArgument) = (23, 2 << 8 | 88 << 16)
+    m.picture.tempoBefore = 100
+    XCTAssertEqual(StageGuide.offer(m), .stay(100))
+    m.note = "A pack is there."
+    XCTAssertNil(StageGuide.offer(m), "the line tells of something else")
+    m.note = ""
+    m.picture.saidCode = 0
+    XCTAssertNil(StageGuide.offer(m))
 
     m.picture.recording = 0
     m.picture.strips[0].loop.state = .armed
@@ -147,7 +167,7 @@ final class DeskTests: XCTestCase {
   func testTheLineBeforeOtherLoopsComeIn() throws {
     var m = try stage()
     m.page = .loops
-    XCTAssertEqual(StageGuide.line(m).small, "Tap a row to record it, or to add a layer.")
+    XCTAssertEqual(StageGuide.line(m).small, "Tap a row to record it, or for what its loop can do.")
     for t in 0..<2 {
       m.picture.strips[t].slots.bars[0] = 2
       m.picture.strips[t].slots.bars[1] = 4
@@ -505,6 +525,22 @@ final class DeskTests: XCTestCase {
     let engine = try XCTUnwrap(GlowEngine()), menu = engine.scaleMenu, groups = ScaleGroups.of(menu) { engine.scaleName($0) }
     XCTAssertEqual(groups.map { $0.scales.count }, [8, 6, 5])
     XCTAssertEqual(groups.flatMap { $0.scales }.sorted(), menu.sorted())
+  }
+
+  /// A ring turns to its step the short way, over the end of its round too, and stands there before a fast arp's next one.
+  func testARingTurnsToItsStep() {
+    for (from, to, steps) in [(0, 1, 16), (15, 0, 16), (6, 0, 7), (3, 2, 12), (0, 0, 5)] {
+      var t = Double(from)
+      for _ in 0..<12 {
+        t = ArpLight.turned(t, to: to, of: steps, dt: 1.0 / 120)
+        if t == Double(to) { break }
+      }
+      let left = abs((t - Double(to)).remainder(dividingBy: Double(steps)))
+      XCTAssertLessThan(left, 0.1, "\(from) to \(to) of \(steps)")
+    }
+    var t = 15.0
+    for _ in 0..<60 { t = ArpLight.turned(t, to: 0, of: 16, dt: 1.0 / 60) }
+    XCTAssertEqual(t, 0)
   }
 
   func testEveryRingIsCountedTheSameWay() {

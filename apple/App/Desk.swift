@@ -10,6 +10,8 @@ import GlowCore
 
 final class Desk: ObservableObject {
   @Published private(set) var line = Line(small: "")
+  /// The way back, while the line tells of a change to the loops.
+  @Published private(set) var offer: LineOffer?
   /// What the hand holds: a note, a chord, a drum.
   @Published private(set) var read = ""
   /// What each tab says of its loop.
@@ -80,6 +82,9 @@ final class Desk: ObservableObject {
   // the count-in's beat: when the count last changed
   private var count = 0
   private var countAt = 0.0
+  // the notes heard of a person so far, and those of them since there was a loop
+  private var heard = 0
+  private var played = 0
   /// The player's message the toast on show stands for.
   private var said: (id: Int, code: Int, arg: Int)?
 
@@ -88,6 +93,7 @@ final class Desk: ObservableObject {
     self.app = app
     player.emit = { [weak app] status, d1, d2 in app?.screen(status, d1, d2) }
     app.live.onGlow = { [weak self] in
+      self?.listen()
       self?.pads?.wake()
       self?.strip?.wake()
     }
@@ -108,6 +114,15 @@ final class Desk: ObservableObject {
     }.store(in: &watching)
     pictures.start()
     speak()
+  }
+
+  /// The notes a person played while there was no loop (the app's own finger's are not theirs).
+  private func listen() {
+    guard let app = app, let all = app.engine?.played?.notes else { return }
+    let new = max(0, all - heard), had = played
+    heard = all
+    if app.transport.loops.contains(where: { $0.state != .empty }) { played = 0 } else if !shows { played += new }
+    if (had >= LoopTalk.someNotes) != (played >= LoopTalk.someNotes) { speak() }
   }
 
   func names(_ app: Afterglow) -> [String] { app.looks.map { Said.name($0.name) } }
@@ -145,6 +160,7 @@ final class Desk: ObservableObject {
     m.connected = !app.sources.isEmpty
     m.left = extras.cards[card].stays
     m.twin = twin(card).map { effect($0) }
+    m.played = played >= LoopTalk.someNotes
     if let toast = app.toast {
       let s = app.live.snap
       if said?.id != toast.id { said = toast.text == Say.text(code: s.say, arg: s.sayArg) ? (toast.id, s.say, s.sayArg) : nil }
@@ -153,6 +169,8 @@ final class Desk: ObservableObject {
     if look.loading && m.note == nil { m.note = "\(m.names[m.selected]) is on its way." }
     let made = showLine ?? Guide.line(m)
     if made != line { line = made }
+    let back = showLine == nil ? Guide.offer(m) : nil
+    if back != offer { offer = back }
     let free = m.page == .chords && !m.isKit && !m.single && made == Guide.chords(m)
     if free != shapes { shapes = free }
   }
@@ -608,8 +626,7 @@ extension Desk {
   fileprivate func follow(_ s: Snap) -> Bool {
     let sets = s.sets
     if let t = shelf.follow(sets, faces: &faces) {
-      app?.rec(true, track: t)
-      app?.rec(false, track: t)
+      app?.rec(track: t)
     }
     if shelf.at != at { at = shelf.at }
     let now = Parts.beats(sets, toGo: s.toSwitch)

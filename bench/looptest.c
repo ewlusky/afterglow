@@ -785,15 +785,15 @@ int main(void)
     agp_post(PE_SELECT, 3, 0); blocks(1);
     key(7, 100); wait_beats(0.3); key(7, 0); blocks(2);
     agp_post(PE_KEEP, 3, 0); blocks(1);
-    for (int i = 0; i < 600; i++) { key(7 + (i & 3), 100); blocks(1); key(7 + (i & 3), 0); blocks(1); }   /* (1,200 events) */
+    for (int i = 0; i < 9000; i++) { key(7 + (i & 3), 100); blocks(1); key(7 + (i & 3), 0); blocks(1); }   /* (18,000 events) */
     agp_post(PE_UNDO, 3, 0); blocks(1);
     int m0 = agp_st.lp_mem;
     agp_post(PE_KEEP, 3, 0); blocks(1);
     int bars3 = agp_st.lp_sbars[3][0], Lr = (int)(bars3 * 4 * beat_blocks() + 0.5);
     nev = 0; blocks(Lr);
-    int heard = ons(0, blk, 3, 0, 0, 2000);
-    CHECK(bars3 == 4 && agp_st.lp_mem - m0 <= 13 && abs(heard - 512) <= 2,
-          "UNDO, then 600 notes, more than the ring holds: kept again from what it still has, each once (%d bars, %d notes a time round, memory %d%% more)", bars3, heard, agp_st.lp_mem - m0);
+    int heard = ons(0, blk, 3, 0, 0, 5000);
+    CHECK(bars3 == 8 && agp_st.lp_mem - m0 <= 36 && heard <= Lr / 2 + 2 && heard >= Lr / 2 * 7 / 8,
+          "UNDO, then 9000 notes, more than the ring holds: the last bars of them kept, each once (%d bars, %d notes a time round of %d, memory %d%% more)", bars3, heard, Lr / 2, agp_st.lp_mem - m0);
     agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
     /* a chord held longer than the loop it goes into: what still sounds where the loop begins begins at its top, as it
        was there (pressed harder) */

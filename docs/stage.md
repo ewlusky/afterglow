@@ -25,7 +25,7 @@ published when it changes. `model.live.now` moves 30 times a second.
 | REC for a second track | the engine closes the first on its bar line and begins the second there. `picture.next` (closing, asked, was) while that waits |
 | a loop's place in time | `live.now.bars[t]`, `live.now.bar`, `strip.loop.bars`, `closesAt`, `barsLeft(in:)`, `closesNow` (the bars it would have if REC came now), `closesAlone`, `picture.firstBars` |
 | twelve loops a track | `strip.slots`: `at`, `queued`, `bars[12]` (0 is empty), `playing`, `free` (where "Keep that" would go) |
-| to switch, keep, clear | `queue(track:slot:again:)`, `queueSet(_:)` (the same place on every track that has a loop there), `keep(track:bars:)`, `clear(track:slot:)`. `live.now.beatsToSwitch` counts down |
+| to switch, keep, clear | `queue(track:slot:again:)`, `queueSet(_:)` (the same place on every track that has a loop there), `keep(track:bars:)`, `clear(track:slot:)`. `undo()` and `redo()` go over every change to the loops on any track (`picture.canUndo`, `canRedo`); `undo(track:)` is only that track's last layer. `stay()` right after a keep that set the tempo (`picture.tempoBefore`). `live.now.beatsToSwitch` counts down |
 | pan | `strip.pan` -1 to 1, `model.setPan(_:track:)` |
 | battery | `strip.instruments[i].battery` 0 to 100, -1 for not told; `.charging`. At most 30 s old |
 | a touch surface | `model.surface(of: seat)`: `finger(.down/.move/.up, id, x:y:z:)`, `picture()`. `model.setLayout(_:seat:)`, `strip.layout` |

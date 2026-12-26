@@ -214,6 +214,15 @@ public final class GlowStage {
     /// The same as the player said it (app/ag_play.h SAY_*): the message's number and its argument. 0: nothing new.
     public var saidCode = 0
     public var saidArgument = 0
+    /// The last change to the loops, on any track, can be undone (`GlowStage.undo()`); the last one undone can be done
+    /// again (`redo()`).
+    public var canUndo = false
+    public var canRedo = false
+    /// Right after a "Keep that" which found the player's own speed and set the tempo to it: the tempo there was before,
+    /// which `stay()` goes back to. 0: there is none to go back to.
+    public var tempoBefore = 0.0
+    /// How much of the loops' memory is used, 0 ... 100.
+    public var memory = 0
     /// The hold pedal is down.
     public var hold = false
 
@@ -328,6 +337,7 @@ public final class GlowStage {
   private var saidText = ""
   private var saidNow = (code: 0, argument: 0)
   private var saidAt = Date.distantPast
+  private var foundCount = 0
   /// The track being laid and every track's slots, as the newest picture had them.
   private var laying = -1
   private var slotsNow = [Slots](repeating: Slots(), count: GlowStage.tracks)
@@ -351,6 +361,8 @@ public final class GlowStage {
     /// (the loop slots: a track's slot in on the next bar line, one slot on every track, "Keep that", a slot's
     /// loop gone)
     static let queue = 24, queueSet = 25, keep = 26, clearSlot = 27
+    /// (the last change to the loops undone, 0, or done again, 1; the tempo there was before a keep set it)
+    static let step = 28, stay = 29
   }
 
   /// `keep`: where the seats, the mixer and the sounds are kept between launches; nil keeps nothing.
@@ -590,6 +602,15 @@ public final class GlowStage {
   /// What was laid last on the track is taken back: the layer being laid is called off, else the last layer goes,
   /// or, right after "Keep that", what was kept (its touches can then be kept again).
   public func undo(track: Int) { engine.post(.screen, Event.undo, track, 0) }
+  /// The last change to the loops is taken back, whichever track and slot it was in: a loop or a layer that was laid or
+  /// kept goes, one that was taken off or cleared comes back (all of them, after `clearAll`). What is being laid is
+  /// called off first. As many changes as the engine remembers, one after another (`Picture.canUndo`).
+  public func undo() { engine.post(.screen, Event.step, 0, 0) }
+  /// What `undo()` took back last is done again (`Picture.canRedo`). A new change to the loops forgets it.
+  public func redo() { engine.post(.screen, Event.step, 1, 0) }
+  /// Right after a "Keep that" which set the tempo to the player's own speed (`Picture.tempoBefore`): the tempo there was
+  /// before, and the loop on its bars.
+  public func stay() { engine.post(.screen, Event.stay, 0, 0) }
   /// The loop a track plays goes: the one in the slot it is at. Its other slots stay as they are.
   public func clear(track: Int) { engine.post(.screen, Event.clear, track, 0) }
   /// One of a track's loops goes, wherever it is: the one in the slot the track is at (as `clear(track:)`), or one
@@ -630,7 +651,8 @@ public final class GlowStage {
   /// as many bars as it takes, or as asked: 1, 2, 4 or 8, and with loops already the first loop's bars or 2, 4 or
   /// 8 times as many; a longer one keeps its last bars. It goes into the slot the track is at when that is empty,
   /// and plays on at once, in time (the clock starts if it stood); else into the next empty slot, where it waits
-  /// (`queue`). `undo` takes it back. A track that is being laid keeps nothing: REC has what is played on it.
+  /// (`queue`). With no loop at all and the clock standing, the tempo becomes the speed it was played at, when that can be
+  /// told (`Picture.tempoBefore`, `stay`). `undo` takes it back. A track that is being laid keeps nothing: REC has what is played on it.
   /// The slot it goes to, as the newest picture has the slots (`Slots.free`); nil: every slot is full, or the track
   /// is being laid. The engine says what came of it (`Picture.said`): kept in which slot and how many bars, every
   /// slot full, or nothing played.
@@ -707,6 +729,7 @@ public final class GlowStage {
       o += 14
       p.recording = Int(snap[o])
       let closesAt = Int(snap[o + 1])
+      p.memory = Int(snap[o + 2])
       let code = Int(snap[o + 4]), argument = Int(snap[o + 5]), count = Int(snap[o + 6])
       if count != saidCount {
         if saidCount >= 0 {
@@ -730,11 +753,24 @@ public final class GlowStage {
       }
       laying = p.recording
       // The loop slots' numbers, past that tail (glue.c, native). Fourteen a track: the slot it is at, the one
-      // queued (-1: none) and each slot's bars. Then four: the beats to the switch (-1: none waits), the first
-      // loop's bars, the bars the take being laid would close on, and the track REC was handed to.
+      // queued (-1: none) and each slot's bars. Then nine: the beats to the switch (-1: none waits), the first
+      // loop's bars, the bars the take being laid would close on, the track REC was handed to; Undo and Redo would
+      // do something; the tempo the player itself set last, how often it did, and the one before a keep set it.
       let each = 2 + GlowStage.slots
       let past = 16 + voices * 8 + effects * 2 + 52 + n * each
-      if snap.count >= past + 4 {
+      if snap.count >= past + 9 {
+        p.canUndo = snap[past + 4] != 0
+        p.canRedo = snap[past + 5] != 0
+        p.tempoBefore = Double(snap[past + 8])
+        // (the player set the tempo itself: the settings, which the screens read and keep, follow)
+        let found = Int(snap[past + 7])
+        if found != foundCount {
+          if found > 0, snap[past + 6] > 0 {
+            setTempo(Double(snap[past + 6]))
+            p.tempo = Double(engine.get(GS_TEMPO))
+          }
+          foundCount = found
+        }
         for t in 0..<n {
           let at = past - (n - t) * each
           let queued = Int(snap[at + 1])
@@ -763,13 +799,17 @@ public final class GlowStage {
     }
     for t in 0..<n { strips[t].sounding.sort() }
     p.strips = strips
-    if Date().timeIntervalSince(saidAt) < 3.5 {
+    if Date().timeIntervalSince(saidAt) < GlowStage.stays(saidNow.code) {
       p.said = saidText
       p.saidCode = saidNow.code
       p.saidArgument = saidNow.argument
     }
     return p
   }
+
+  /// How long a message of the player's is on the screen, in seconds: longer when a way back stands beside it (a loop
+  /// kept or gone, a step back).
+  public static func stays(_ code: Int) -> Double { [12, 13, 23, 25].contains(code) ? 8 : 3.5 }
 
   /// `Picture.next` in words, with the seats' names: what closes where, and whose take begins there.
   public static func said(_ next: Next) -> String {
@@ -804,9 +844,11 @@ public final class GlowStage {
     case 19: return who + "NOTHING PLAYED"
     case 21: return argument != 0 ? "THE PHRASE PLAYS" : "THE PHRASE STOPS"
     case 22: return "NO LOOPS"
-    // ("Keep that", which no screen of the stage asks for yet: the track, its slot times 16, its bars times 256)
-    case 23: return who + "KEPT IN SLOT \((argument >> 4 & 15) + 1) · " + bars(argument >> 8)
+    // ("Keep that", which no screen of the stage asks for yet: the track, its slot times 16, its bars times 256, and
+    // times 65536 the tempo when it set that)
+    case 23: return who + "KEPT IN SLOT \((argument >> 4 & 15) + 1) · " + bars(argument >> 8 & 255)
     case 24: return who + "EVERY SLOT FULL"
+    case 25: return who + (argument >> 8 & 1 != 0 ? "DONE AGAIN" : "UNDONE")
     default: return ""
     }
   }

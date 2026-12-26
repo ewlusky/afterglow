@@ -119,6 +119,7 @@ final class ArpSurface: LightSurface {
   var at: (() -> [Int])?
   private var last: [Int] = []
   private var fresh = [0.0, 0.0, 0.0]
+  private var turn = [0.0, 0.0, 0.0]
 
   init() {
     super.init(room: ArpLight.room, rate: 60, ground: nil)
@@ -128,16 +129,21 @@ final class ArpSurface: LightSurface {
   required init(coder: NSCoder) { fatalError("made in code") }
 
   override func compose(now: CFTimeInterval, dt: Double) -> Bool {
-    let steps = at?() ?? []
+    let steps = at?() ?? [], still = UIAccessibility.isReduceMotionEnabled
+    var rests = true
     for l in 0..<3 {
+      // (stopped, it stands as it starts: the first step under the line)
+      let to = l < steps.count ? max(0, steps[l]) : 0
+      turn[l] = still ? Double(to) : ArpLight.turned(turn[l], to: to, of: l < rings.count ? rings[l].steps : 16, dt: dt)
+      if turn[l] != Double(to) { rests = false }
       let moved = l < steps.count && (l >= last.count || last[l] != steps[l])
       fresh[l] = moved ? 1 : fresh[l] * pow(0.86, dt * 60)
       if fresh[l] < 0.01 { fresh[l] = 0 }
     }
     last = steps
-    ArpLight.draw(rings, at: steps, fresh: UIAccessibility.isReduceMotionEnabled ? [0, 0, 0] : fresh, radius: Double(min(bounds.width, bounds.height)) / 2, ink: ink,
+    ArpLight.draw(rings, at: steps, turn: turn, fresh: still ? [0, 0, 0] : fresh, radius: Double(min(bounds.width, bounds.height)) / 2, ink: ink,
                   x: Double(bounds.width) / 2, y: Double(bounds.height) / 2, in: &list)
-    return steps.isEmpty && fresh.allSatisfy { $0 == 0 }
+    return steps.isEmpty && rests && fresh.allSatisfy { $0 == 0 }
   }
 }
 

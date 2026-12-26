@@ -24,7 +24,7 @@
 #define SYNTH_WAVES 11                  /* the waves a synth voice may name: none, four shapes, six wavetables
                                            (app/ag_sounds.h W_WT + app/ag_wt.h FPW_TABLES; the engine checks again) */
 #define SONG_PIECE 1024                 /* bytes of the song copied out with every 32 frames, at most (a whole one, 48
-                                           full loops, is 145 KB: a tenth of a second) */
+                                           full loops, is 545 KB: a third of a second) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
 enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG };

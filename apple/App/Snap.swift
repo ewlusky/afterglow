@@ -61,6 +61,14 @@ struct Snap {
   var takeBars = 0
   /// The track whose take begins when the one being laid closes (REC handed over; -1: none).
   var next = -1
+  /// The last change to the loops, of any instrument, can be undone; the last one undone can be done again.
+  var canUndo = false
+  var canRedo = false
+  /// The speed the player itself set last (Keep that found it, or Undo put it back), and how often it did.
+  var foundTempo = 0.0
+  var foundCount = 0
+  /// Right after a Keep that which found the speed: the one there was before (0: there is nothing to go back to).
+  var tempoBefore = 0.0
 
   init() {}
 
@@ -96,9 +104,9 @@ struct Snap {
       o += 4
     }
     phrase = s[o + 1] != 0
-    // the slots, after glue.c's tail (SNAP_TAIL 52): 2 + 12 a track, then 4
+    // the slots, after glue.c's tail (SNAP_TAIL 52): 2 + 12 a track, then 9
     o = 16 + nv * 8 + fxSlots * 2 + 52
-    guard s.count >= o + 4 * 14 + 4 else { return }
+    guard s.count >= o + 4 * 14 + 9 else { return }
     for t in 0..<4 {
       slot[t] = i(o)
       queued[t] = i(o + 1)
@@ -109,6 +117,11 @@ struct Snap {
     firstBars = i(o + 1)
     takeBars = i(o + 2)
     next = i(o + 3)
+    canUndo = s[o + 4] != 0
+    canRedo = s[o + 5] != 0
+    foundTempo = Double(s[o + 6])
+    foundCount = i(o + 7)
+    tempoBefore = Double(s[o + 8])
   }
 }
 
@@ -124,6 +137,10 @@ struct Transport: Equatable {
   var target = 0
   var memory = 0
   var sustain = false
+  var canUndo = false
+  var canRedo = false
+  /// The speed there was before Keep that found another (0: nothing to go back to).
+  var tempoBefore = 0
   var loops: [Snap.Loop] = Array(repeating: Snap.Loop(), count: 4)
 
   init() {}
@@ -138,6 +155,9 @@ struct Transport: Equatable {
     target = s.target
     memory = s.memory
     sustain = s.sustain
+    canUndo = s.canUndo
+    canRedo = s.canRedo
+    tempoBefore = Int(s.tempoBefore.rounded())
     // (how far round a loop is changes every picture: the loop squares read it from the picture itself)
     loops = s.loops.map { Snap.Loop(state: $0.state, bars: $0.bars, layers: $0.layers, pos: 0) }
   }
@@ -193,8 +213,9 @@ enum Say {
     case 19: return tr + "NOTHING PLAYED"
     case 21: return arg != 0 ? "THE PHRASE PLAYS" : "THE PHRASE STOPS"
     case 22: return "NO LOOPS"
-    case 23: return tr + "KEPT IN SLOT \((arg >> 4 & 15) + 1) · " + bars(arg >> 8)
+    case 23: return tr + "KEPT IN SLOT \((arg >> 4 & 15) + 1) · " + bars(arg >> 8 & 255)
     case 24: return tr + "EVERY SLOT FULL"
+    case 25: return tr + (arg >> 8 & 1 != 0 ? "DONE AGAIN" : "UNDONE")
     default: return ""
     }
   }
