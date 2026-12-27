@@ -1950,7 +1950,7 @@ int agp_song_read(uint32_t off, void *dst, int n)
 static void ks_none(void)                            /* no loop in any slot, every track at its first */
 {
   kp_clear();
-  for (int t = 0; t < AG_TRACKS; t++) lk_slot[t] = 0;
+  for (int t = 0; t < AG_TRACKS; t++) { lk_slot[t] = 0; kr_from[t] = kr_id[t]; }   /* (what was played was the other song's) */
 }
 int agp_song_load(const uint8_t *in, int size)
 {

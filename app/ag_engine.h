@@ -160,6 +160,10 @@ void ag_note_delay(int frames);               /* (0.4) the notes started from no
                                                  frames into the block (to a control step: 32 frames); 0: at its start */
 void ag_click(int at, int accent);            /* (0.4) the loops' click, this many frames into the block (accent: a bar's
                                                  first beat) */
+#ifdef AG_CLICK_APART
+void ag_click_to(float *to);                  /* the click goes here, a block of it, and not into the mix (0: into the mix);
+                                                 only where it sounds is written */
+#endif
 void ag_track_off(int track);                 /* the notes of a track let go (its sound changed under them: they keep it) */
 
 /* ---- for the screen ------------------------------------------------------------------------------------------- */
