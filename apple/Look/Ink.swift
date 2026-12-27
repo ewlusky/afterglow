@@ -99,6 +99,13 @@ struct Ink: Equatable {
   static let of: [Ink] = [sun, sky, orchid, iris]
   static func track(_ t: Int) -> Ink { of[((t % of.count) + of.count) % of.count] }
 
+  /// The parts of a drum kit (DrumPart), from the darkest to the lightest: told apart by how light they are as well as by hue.
+  /// None is an instrument's own, and none is the red of recording.
+  static let parts = [Ink(0x3F1A10, 0x8A3F28, 0xE0714E, 0xFFB59B, 0xFFF0EA), Ink(0x281B52, 0x5B45A8, 0x9277F0, 0xC6B6FF, 0xF2EEFF),
+                      Ink(0x0B3A34, 0x1F7F70, 0x3FCDB4, 0x9DF2E2, 0xE9FFFA), Ink(0x1F3A12, 0x4E8030, 0x86CC58, 0xC4F2A4, 0xF4FFEC),
+                      Ink(0x40390C, 0x9A8A22, 0xE3CF45, 0xF7EDA0, 0xFFFDEB), Ink(0x2F3D47, 0x8CA6B5, 0xCFE3EE, 0xEAF5FB, 0xFFFFFF)]
+  static func part(_ p: DrumPart) -> Ink { parts[p.rawValue] }
+
   // the page and what stands on it
   /// The iPhone's page; the iPad's.
   static let ground = RGB(0x0B0A0D)

@@ -571,6 +571,25 @@ final class LookTests: XCTestCase {
     }
   }
 
+  /// Home is told by its edge as well as by its light, and a kit's parts by how light they are as well as by hue: a name
+  /// can be read on each.
+  func testRootsAndDrumsAreTold() {
+    func drawn(_ t: PadTile) -> LightList {
+      var list = LightList(room: 10)
+      PadLight.cap(t, x: 0, y: 0, width: 70, height: 70, corner: 12, ink: .sky, in: &list)
+      return list
+    }
+    XCTAssertEqual(drawn(PadTile(kind: .home, strength: 1)).shapes.count, drawn(PadTile(kind: .scale, strength: 1)).shapes.count + 1)
+    for (name, part) in [("KICK", DrumPart.kick), ("SNARE", .snare), ("CLAP", .snare), ("OPEN HAT", .hat), ("CLOSED HAT", .hat), ("LOW TOM", .tom), ("CRASH", .cymbal), ("COWBELL", .percussion),
+                         ("CONGA", .percussion), ("", .percussion)] { XCTAssertEqual(DrumPart.of(name), part, name) }
+    let light = Ink.parts.map { $0.rest.luminance }
+    XCTAssertEqual(light, light.sorted())
+    XCTAssertEqual(Ink.parts.count, DrumPart.allCases.count)
+    for (name, heavy) in [("KICK", 1.0), ("LOW TOM", 0.72), ("SNARE", 0.72), ("CONGA", 0.5), ("OPEN HAT", 0.45), ("CRASH", 0.8)] {
+      XCTAssertGreaterThan(PadTile(kind: .drum(heavy), label: name).face(.sun).fill.contrast(Ink.cream), 3.2, name)
+    }
+  }
+
   /// A pad that plays is lit as a whole, more the harder it is pressed, a loop's less than a finger's, and goes out by
   /// itself; what lies on it can still be told from it.
   func testAPadIsLitWhileItPlays() {
