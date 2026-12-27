@@ -404,7 +404,7 @@ final class CacophonyTaps: Taps {
     XCTAssertTrue(held.isEmpty, "a note is still held: \(held.map { $0.label })")
   }
 
-  /// S4: every chord can be read and hit, on the smallest iPhone too.
+  /// S4: every chord can be read and hit.
   func testChordsCanBeHit() throws {
     try open()
     try front(0)
