@@ -1,7 +1,7 @@
 # AFTERGLOW and ATELIER as native apps (apple/): tests the engine's native core and builds the app.
 #   core      Linux: the core against the page's engine (golden scripts, to the last bit), its Lightpad and LUMI
 #             drivers against pretend instruments, and its reader of sound packs against the pages' own over made-up
-#             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and built for arm64 and run in qemu;
+#             packs, whole and damaged; under AddressSanitizer and ThreadSanitizer, and on an arm64 machine;
 #             and the Swift that needs nothing of Apple's (the stage: who plays which track; the touch layouts), with
 #             the runner's swiftc
 #   mac-app   a Mac with Xcode. First the same C tests with Apple's compiler on Apple's chip; then the project made by
@@ -45,12 +45,15 @@ jobs:
       matrix:
         include:   # (each fetches only what it needs: the package server is slow at times)
           - part: plain
+            machine: ubuntu-24.04
             tools: clang lld gcc-mingw-w64-x86-64-win32
           - part: sanitizers
+            machine: ubuntu-24.04
             tools: clang libclang-rt-18-dev
           - part: arm64
-            tools: clang gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
-    runs-on: ubuntu-24.04
+            machine: ubuntu-24.04-arm   # (the iPhone's kind of chip; free for a public repository)
+            tools: clang
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +77,7 @@ jobs:
         if: matrix.part == 'plain'
         run: sh apple/tools/privacy.sh
       - name: The native core against the page's engine
-        if: matrix.part == 'plain'
+        if: matrix.part != 'sanitizers'
         run: sh apple/Core/test/run.sh plain
       - name: The same under AddressSanitizer and UndefinedBehaviorSanitizer (each made-up pack damaged 400 ways)
         if: matrix.part == 'sanitizers'
@@ -82,9 +85,6 @@ jobs:
       - name: The threads under ThreadSanitizer
         if: matrix.part == 'sanitizers'
         run: GLOW_THREAD_SECS=10 sh apple/Core/test/run.sh tsan
-      - name: Built for arm64 and run in qemu
-        if: matrix.part == 'arm64'
-        run: sh apple/Core/test/run.sh arm64
       - name: The Swift that needs nothing of Apple's (the stage, the touch layouts) against the core and pretend instruments, with the runner's own swiftc
         if: matrix.part == 'plain'
         run: GLOW_NEED_SWIFT=1 sh apple/KitTests/linux.sh
