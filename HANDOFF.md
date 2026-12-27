@@ -1,12 +1,12 @@
 # Handoff: where the project stands
 
-State of 24 December 2026, when the owner paused the project until some sound packs have arrived. This page is for whoever picks
+State of 24 December 2026, brought up to date on 26 December for the two apps (songs, recordings, builds). This page is for whoever picks
 the work up, a person or an AI, with no history here. "The owner" is the owner of this repo. Where this page and the code
 differ, the code is right; where it and an older note differ, this page is newer.
 
 ## The short version
 
-- **Cacophony** (iPhone) and **Atelier** (iPad) are native apps, both on TestFlight as build 58.3. They have their real screens, the
+- **Cacophony** (iPhone) and **Atelier** (iPad) are native apps, both on TestFlight (118.1 on 26 December; every merge that changes an app sends the next). They have their real screens, the
   touch grid, 31 built-in sounds (three of them kits), twelve loops a track, chords, an arpeggiator, effects and a reader for sound packs. Atelier has the stage for three
   instruments at once.
 - **ATELIER Synth** is a synthesizer of its own, app and plug-in. It is built and tested, and waits for its entry in App Store Connect.
@@ -15,7 +15,7 @@ differ, the code is right; where it and an older note differ, this page is newer
 - **AFTERGLOW for the FM-1** is at 0.10, not released.
 - Nothing is running. Everything is merged, or saved in [parked/](parked/README.md) with what it waits for.
 - **Nobody has confirmed either app on a real iPhone or iPad yet.** That comes before everything else.
-- **The best next piece of work for a developer** is to measure what the three engines cost on an iPad, then to make the loops outlive the app.
+- **The best next piece of work for a developer** is to measure what the three engines cost on an iPad, then to give Atelier the several songs and the sound files Cacophony has.
 
 ## Contents
 
@@ -31,12 +31,11 @@ Why things are as they are, and the traps: [docs/apps-notes.md](docs/apps-notes.
 
 | App | Device | Bundle id | State |
 |---|---|---|---|
-| Cacophony | iPhone (runs on an iPad too) | com.evanlusky.afterglow | TestFlight build 58.3 |
-| Atelier | iPad | com.evanlusky.atelier | TestFlight build 58.3 |
+| Cacophony | iPhone (runs on an iPad too) | com.evanlusky.afterglow | on TestFlight |
+| Atelier | iPad | com.evanlusky.atelier | on TestFlight |
 | ATELIER Synth | iPhone, iPad, Mac, plug-in (AUv3) | com.evanlusky.synth | built and tested, no entry in App Store Connect yet |
 
-In the code Cacophony has its old name, AFTERGLOW (its scheme in Xcode is Afterglow, the synth's is SynthApp). Build 58.3 was made from commit 55f714d; later merges changed nothing that is in
-these two apps, so no newer build was sent.
+In the code Cacophony has its old name, AFTERGLOW (its scheme in Xcode is Afterglow, the synth's is SynthApp).
 
 **What works,** shown by tests on GitHub's Macs, in simulators and with pretend instruments: the screens in the look the owner approved;
 all five dimensions of touch; 19 scales; seven touch layouts, on Atelier's screen; four tracks with twelve loops each that switch on the
@@ -50,12 +49,11 @@ Lightpads at once; how it sounds, since the glide, the "Smoother room" switch an
 
 **What a player would miss,** checked in the code:
 
-- **Both:** recorded loops are not saved when the app closes; one song only; no export; no favourites or search; no snap to the beat;
-  no groove kits; a real Lightpad shows only the grid (a kit: the drums); no touch sensitivity settings; no way to load a Scala tuning
+- **Both:** no snap to the beat; no drummer (it is in the engine, `app/ag_groove.h`, and no native screen asks it); a real Lightpad shows only the grid (a kit: the drums); no touch sensitivity settings; no way to load a Scala tuning
   (`apple/Kit/GlowTouch.swift` can, no screen asks it); the sounds of the preset engines; not yet plug-ins for other music apps; no
   Ableton Link.
 - **Cacophony:** the seven touch layouts.
-- **Atelier:** five controls named by each sound; pages on the Lightpad; one chord shape for each note of the scale; shaping each layer
+- **Atelier:** one song only, and no recording of its sound to a file (Cacophony has both: `apple/App/Songs.swift`, `apple/Kit/GlowTake.swift`); five controls named by each sound; pages on the Lightpad; one chord shape for each note of the scale; shaping each layer
   of the arpeggiator; chord and arpeggio lights on the LUMI keys.
 
 ## ATELIER Synth
@@ -199,7 +197,7 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
 | When | What | What to do |
 |---|---|---|
 | January 2027 | a dated task for the preset engines | see "Dates" in the private folder's `HANDOFF-PRIVATE.md`, soon |
-| **23 March 2027** | TestFlight build 58.3 stops opening (90 days) | send a new build. Nothing does this by itself |
+| 90 days after the last build | the newest TestFlight build stops opening | send a new build. Nothing does this by itself |
 | about December 2027 | the Apple Developer membership is due | the owner's Apple account has the date |
 
 ## Open points, in order of value
@@ -208,10 +206,8 @@ AI reads every pull request once when it opens (`ai-review.yml`) and leaves its 
 2. **Measure SOLO, TRIO and TROPIC on an iPad** ([The preset engines](#the-preset-engines)): Atelier's page of your own sounds shows the load.
    It also counts the blocks that came too late since the app opened. Chords no longer break up at the output
    ([docs/engine-notes.md](docs/engine-notes.md#chords-at-the-output)); measured, not yet heard on a device.
-3. **Save recorded loops when the app closes,** and allow more than one song. It is the first thing a player loses. The engine can write
-   loops as bytes (`agp_keep_*` in `app/ag_play.h`; the FM-1 and the iPad page use it), **but only the one loop that plays on each track, and
-   loading them empties the other places.** So the format has to learn the twelve places first; then GlowCore has to offer it to the apps, and
-   `Song` in `apple/App/Song.swift` to keep it.
+3. **Several songs, and the sound as a file, in Atelier too.** Cacophony has both; recorded loops outlive both apps. What Atelier needs is a
+   `SavedSong` of its own (its settings are not Cacophony's) and a screen; `GlowLoops.replace` and `GlowTake` are in GlowKit already.
 4. **ATELIER Synth on TestFlight,** then the test in Logic before its first release.
 5. **TROPIC on a real iPad.** It plays Equator and Equator2 presets in both apps' slots; the load on a device is not known yet (ATELIER's own sounds page
    shows it). Its sample sets of 16 MB and more are read from the storage (`apple/Core/glow_store.c`).
