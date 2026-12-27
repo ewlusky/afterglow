@@ -264,8 +264,7 @@ public final class GlowEngine {
   public func categoryName(_ category: Int) -> String { text(names.g_cat_name(Int32(category))) }
   /// The name of a sound's macro i (0, 1, 2): what its three knobs do.
   public func macroName(_ sound: Int, _ i: Int) -> String { text(names.g_sound_macro(Int32(sound), Int32(i))) }
-  /// A kit's pad (0 ..< 16, row 0 at the bottom): its colour (0xRRGGBB) and what it is (KICK, SNARE ...).
-  public func kitColour(_ sound: Int, pad: Int) -> UInt32 { UInt32(names.g_kit_col(Int32(sound), Int32(pad))) & 0xFF_FFFF }
+  /// What a kit's pad is (0 ..< 16, row 0 at the bottom): KICK, SNARE ...
   public func kitPadName(_ sound: Int, pad: Int) -> String { text(names.g_kit_pad(Int32(sound), Int32(pad))) }
   /// The twelve keys' names (0: C) and the scales'.
   public func keyName(_ key: Int) -> String { text(names.g_key_name(Int32(key))) }

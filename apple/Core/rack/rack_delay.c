@@ -248,6 +248,7 @@ static const rk_ctl pattern_ctl[P_N] = { WET,
  * between two frames. A tap reads its steps back counting the frame just written; the repeat line is read before its
  * write, a frame later than its steps.
  * Each tap's filter is a Chamberlin state-variable filter with a soft curve in its loop, on half of what the tap read:
+ * (Chamberlin's and not the trapezoid's: its band output leads the trapezoid's by half a frame, and a null hears that.)
  * Soft(v) = 4 (u - u^3), u = v / 4 held to -0.66..0.66; B = Soft(band), low += F B, high = Soft(Soft(t) - low - k B -
  * Soft(B)), band = B + F high. Its tuning: r = 1.41 C4 2^(Cutoff / 12) / 88200, at most 0.46 and folded at a quarter,
  * F0 = 4 s(r) with s = 2.6 (y - y^3), y = 2.32 r (sin 2 pi r as a cubic); k0 = 2 - 2 sqrt(R), R = 2.2 Res held to

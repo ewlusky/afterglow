@@ -25,7 +25,7 @@ root=$(cd "$core/../.." && pwd)
 kind="${1:-plain}"
 CC="${CC:-clang}"
 RUN="${RUN:-}"
-FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function"
+FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Werror=unused-function"
 LIBS="-lm -lpthread"
 case "$kind" in
   plain) ;;
@@ -38,15 +38,21 @@ case "$kind" in
 esac
 out="$root/build/glow-$kind"
 mkdir -p "$out"
+# The engine's copies and the layer over them are in most of the programs below: compiled once here, side by side.
+e="${out:?}/engine"; rm -rf "$e"; mkdir -p "$e"; pids=
+for f in "$core/glowcore.c" "$core"/copies/*.c; do
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -c "$f" -o "$e/$(basename "$f" .c).o" &
+  pids="$pids $!"
+done
+for pid in $pids; do wait "$pid"; done   # (one that did not compile stops the script; a bare wait would not)
 # shellcheck disable=SC2086
-$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/glowtest" \
-  "$here/glowtest.c" "$core/glowcore.c" "$core/glow_roli.c" "$core"/copies/*.c $LIBS
+$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/glowtest" "$here/glowtest.c" "$core/glow_roli.c" "$e"/*.o $LIBS
 # shellcheck disable=SC2086
-$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/rolitest" \
-  "$here/rolitest.c" "$core/glowcore.c" "$core/glow_roli.c" "$core"/copies/*.c $LIBS
+$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/rolitest" "$here/rolitest.c" "$core/glow_roli.c" "$e"/*.o $LIBS
 # shellcheck disable=SC2086
 $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/packtest" \
-  "$here/packtest.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$core"/copies/*.c $LIBS
+  "$here/packtest.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$e"/*.o $LIBS
 T="$RUN $out/glowtest"
 R="$RUN $out/rolitest"
 P="$RUN $out/packtest"
@@ -123,7 +129,7 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; 
     taps="$taps $out/tap_table$n.o"
   done
   # shellcheck disable=SC2086
-  $CC $FLAGS -Werror=array-bounds -I "$here/win" -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/tapsim" \
+  $CC $FLAGS -Wno-unused-function -Werror=array-bounds -I "$here/win" -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/tapsim" \
     "$here/tapsim.c" "$core/glowcore.c" $taps $LIBS
   while read -r want who args; do
     rc=0
@@ -187,8 +193,8 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # (its engine is C++: with the C++ compiler that goes with $CC, or with CXX)
   cxx="${CXX:-$(printf %s "$CC" | sed 's/clang/clang++/; s/^gcc/g++/')}"
   o="$out/tropicslot.o"; rm -rf "$o"; mkdir -p "$o"; te="$core/tropic/engine"
-  for f in "$here/tropicslot.c" "$core/glow_tropic.c" "$core/glow_store.c" "$core/glowcore.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" \
-           "$core/glow_synth.c" "$core"/solo/*.c "$core"/trio/*.c "$core"/rack/*.c "$core"/band/*.c "$core"/copies/*.c; do
+  for f in "$here/tropicslot.c" "$core/glow_tropic.c" "$core/glow_store.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" \
+           "$core/glow_synth.c" "$core"/solo/*.c "$core"/trio/*.c "$core"/rack/*.c "$core"/band/*.c; do
     # shellcheck disable=SC2086
     $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -c "$f" -o "$o/$(basename "$f" .c).o" &
   done
@@ -200,7 +206,7 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   done
   wait
   # shellcheck disable=SC2086
-  if $cxx $san "$o"/*.o -o "$out/tropicslot" $LIBS && rm -rf "$out/store" && mkdir -p "$out/store" && $RUN "$out/tropicslot" "$core/tropic/test/made" "$out/store"; then :; else echo "FAIL tropicslot"; fails=$((fails + 1)); fi
+  if $cxx $san "$o"/*.o "$e"/*.o -o "$out/tropicslot" $LIBS && rm -rf "$out/store" && mkdir -p "$out/store" && $RUN "$out/tropicslot" "$core/tropic/test/made" "$out/store"; then :; else echo "FAIL tropicslot"; fails=$((fails + 1)); fi
 fi
 if [ "$kind" != tsan ]; then
   # SOLO (the engine for ".Strobe2" presets, solo/) and RACK (the effects of ".Strobe2" and ".Cypher2" presets, rack/)
@@ -227,7 +233,7 @@ fi
 if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # A chord struck hard, on every built-in sound: clean at the output as the apps start their engine (GS_HEADROOM).
   # shellcheck disable=SC2086
-  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/knocktest" "$here/knocktest.c" "$core/glowcore.c" "$core"/copies/*.c $LIBS
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/knocktest" "$here/knocktest.c" "$e"/*.o $LIBS
   $RUN "$out/knocktest" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
@@ -247,7 +253,7 @@ if [ "$kind" != tsan ]; then
   $CC $FLAGS -Wno-misleading-indentation -I "$core" -I "$core/include" -o "$out/tune_check" "$here/tune_check.c" "$core/touch/glow_tune.c" $LIBS
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/playtest" \
-    "$here/playtest.c" "$core"/touch/*.c "$core/glowcore.c" "$core"/copies/*.c $LIBS
+    "$here/playtest.c" "$core"/touch/*.c "$e"/*.o $LIBS
   for t in layout_check tune_check playtest; do
     # shellcheck disable=SC2086
     if $RUN "$out/$t" > "$out/$t.log" 2>&1; then cat "$out/$t.log"; else echo "FAIL $t"; cat "$out/$t.log"; fails=$((fails + 1)); fi
@@ -255,7 +261,7 @@ if [ "$kind" != tsan ]; then
   # The pictures of the sounds, which the screens draw (glow_picture.c): every sound here, every sixth where it is slow.
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/pictest" \
-    "$here/pictest.c" "$core/glow_picture.c" "$core/glowcore.c" "$core"/copies/*.c $LIBS
+    "$here/pictest.c" "$core/glow_picture.c" "$e"/*.o $LIBS
   every=6; [ "$kind" = plain ] && every=1
   # shellcheck disable=SC2086
   $RUN "$out/pictest" $every || fails=$((fails + 1))

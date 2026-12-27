@@ -26,7 +26,7 @@ pretend instruments answer as the real ones did. Beyond that:
 Three short trials with `apple/Core/tools/rolitap.c`, on the PC, with the instruments on a cable. They make no sound. Each checks the
 tool first (`rolitap self`), refuses to start while a ROLI app is open, and writes its results beside itself: `.txt` (counts) and `.log`
 (every packet, with serial numbers: keep it private). The PowerShell scripts that start them, with the built tools, are on the owner's PC;
-the private folder says where ([HANDOFF.md](../HANDOFF.md#the-private-folder)).
+the private folder says where ([HANDOFF.md](../HANDOFF.md#the-private-folder)). A `rolitap` you build yourself does not look for ROLI's apps: close them first.
 
 | Trial | Takes | It decides | Then |
 |---|---|---|---|
