@@ -32,7 +32,6 @@ static const rk_fx *const kinds[RK_KINDS] = {
   &rk_fx_tincan, &rk_fx_eqfilter, &rk_fx_gain, &rk_fx_eq, &rk_fx_chorus, &rk_fx_compchan, &rk_fx_dirtydac, &rk_fx_bitcrusher,
   &rk_fx_freqshift, &rk_fx_enhancer, &rk_fx_ringmod, &rk_fx_flanger, &rk_fx_compbus, &rk_fx_filtermod, &rk_fx_compvca,
   &rk_fx_phasearray, &rk_fx_dirtydelay, &rk_fx_pitcheq, &rk_fx_noisegate, &rk_fx_ringanalog, &rk_fx_envshaper };   /* by how many presets use each */
-const rk_fx *rk_kind(int i) { return i >= 0 && i < RK_KINDS ? kinds[i] : NULL; }
 int rack_kinds(void) { return RK_KINDS; }
 const char *rack_kind_name(int k) { return k >= 0 && k < RK_KINDS ? kinds[k]->name : ""; }
 
@@ -291,9 +290,4 @@ void rk_bq_set(rk_bq *c, int kind, double hz, double q, double db, double rate) 
     default: b0 = 1; b1 = b2 = 0; a0 = 1; a1 = a2 = 0;
   }
   c->b0 = b0 / a0; c->b1 = b1 / a0; c->b2 = b2 / a0; c->a1 = a1 / a0; c->a2 = a2 / a0;
-}
-double rk_bq_gain(const rk_bq *c, double hz, double rate) {
-  double w = 2 * RK_PI * hz / rate, c1 = cos(w), s1 = sin(w), c2 = cos(2 * w), s2 = sin(2 * w);
-  double nr = c->b0 + c->b1 * c1 + c->b2 * c2, ni = -(c->b1 * s1 + c->b2 * s2), dr = 1 + c->a1 * c1 + c->a2 * c2, di = -(c->a1 * s1 + c->a2 * s2);
-  return sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
 }

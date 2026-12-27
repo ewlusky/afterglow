@@ -25,7 +25,7 @@ root=$(cd "$core/../.." && pwd)
 kind="${1:-plain}"
 CC="${CC:-clang}"
 RUN="${RUN:-}"
-FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function"
+FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Werror=unused-function"
 LIBS="-lm -lpthread"
 case "$kind" in
   plain) ;;
