@@ -1,89 +1,52 @@
 # Working in this repo
 
-One sound engine in three products, and beside it a synthesizer and preset engines with code of their own:
+One sound engine in plain C with the instruments built round it, a synthesizer of its own, and engines that play a person's own presets.
+**Read [HANDOFF.md](HANDOFF.md) first:** it says where the project stands and what comes next. `docs/` has what was learned and measured (its README says
+which page to read before which work), `parked/` the pieces that wait for a test.
 
-- `app/` + `pad/`: **AFTERGLOW on the Mvave FM-1** (fm1-base), played with a ROLI Lightpad; its manual is `app/README.md`. The engine itself is
-  `app/ag_engine.c` and `app/ag_play.c` (plain freestanding C, no libc), with the Lightpad driver in `app/ag_pad.c`
-  and `app/ag_grid.c`.
-- `ipad/`: **ATELIER** (after ROLI Studio) and **AFTERGLOW for iPad** (after NOISE), the same C compiled to
-  WebAssembly. Live test builds: evanlusky.com/atelier/ and /afterglow/ (site repo ewlusky/evanlusky.com, `public/`).
-- `apple/Core/synth` + `apple/Synth`: **ATELIER Synth**, app and plug-in. `apple/Core/solo`, `trio`, `tropic`, `rack`, `band`: engines that
-  play a person's own Strobe2, Cypher2 and Equator2 presets, in no app yet. Their tests: `apple/Core/test/run.sh plain`,
-  `apple/Core/trio/test/run.sh`, `apple/Core/tropic/test/run.sh`.
-- `apple/`: the **native iPhone and iPad apps**, on a device Cacophony (in the code AFTERGLOW) and Atelier (Swift, an AUAudioUnit around the same engine): GlowCore (`apple/Core`,
-  C, with the Lightpad and LUMI keyboard drivers in `glow_roli.c` and the reader of sound packs in `glow_zip.c`,
-  `glow_audio.c` and `glow_packs.c`, a port of `ipad/core/zip.js`, `flac.js`, `packs.js` and `library.js` that must
-  answer as they do; beyond the pages, `glow_preset.c` reads a pack's synth sounds, which have no samples, as voices
-  of the engine; `apple/Core/touch` has the touch layouts and the tunings), GlowKit (`apple/Kit`, Swift, with ATELIER's
-  stage of three instruments at once in `GlowStage.swift`), the look both apps share (`apple/Look`: what is drawn is
-  plain Swift, tested on Linux too) and their screens (`apple/App`, `apple/Atelier`). `apple/README.md` says what each
-  folder is.
-
-`HANDOFF.md` says where the project stands and what comes next: read it first, and bring it up to date before you stop.
-`docs/` has what was learned and measured, `parked/` the pieces that wait for a test. What is not public (the laws of the
-preset engines, their judge, the labs) is in one folder on the owner's PC, `afterglow-private`; "The private folder" in
-`HANDOFF.md` says what is in it and which work needs it. A comment that says `noisier-handoff` and a path, or names a
-file of that old repo, means the same path in that folder (`lib/cards` and `lib/judge` are `docs/cards` and `docs/cards/judge` here).
+| Folder | What | Its page |
+|---|---|---|
+| `app/`, `bench/` | the engine: `ag_engine.c`, `ag_play.c` and their headers (freestanding C, no libc), its bench, and the firmware for the Mvave FM-1 round it (`app.c`) | `app/README.md` |
+| `pad/` | the program that runs on a Lightpad | `docs/cards/littlefoot.md` |
+| `ipad/` | the web pages: the same engine as WebAssembly. Kept as what the native core is held against; no new work goes there | `ipad/README.md` |
+| `apple/Core` | GlowCore, the engine behind a native host: instruments (`glow_roli.c`), packs (`glow_zip.c`, `glow_audio.c`, `glow_packs.c`), synth presets as voices (`glow_preset.c`), kept loops, touch layouts | `apple/README.md` |
+| `apple/Core/solo`, `trio`, `rack`, `band`, `tropic` | the preset engines, which play in both apps' slots | a README in each |
+| `apple/Kit`, `apple/Look`, `apple/App`, `apple/Atelier` | GlowKit (Swift), the look both apps share, and the screens of Cacophony (in the code AFTERGLOW) and Atelier | `apple/README.md` |
+| `apple/Core/synth`, `apple/Synth` | ATELIER Synth, app and plug-in. It shares no code with GlowCore | `apple/Synth/README.md` |
 
 ## Build and test
 
-- `sh build.sh check`: engine, player, chords, arp and loops on the bench (C compiler + Node). `PAD=1` adds the pad
-  program in ROLI's LittleFoot VM. A change to the pad program that should change nothing it does (room made, a
-  function rewritten) is held against the build before it: `python3 pad/same.py OLD.bin NEW.bin`. A Lightpad has
-  7,200 bytes for program and heap; `sh pad/lfc/build.sh` says how many are taken.
-- `sh ipad/build.sh`, then the Node and browser tests listed in `ipad/README.md`. The page tests in WebKit on a Mac
-  (`.github/workflows/ipad.yml`, job `webkit`) run only when asked for by hand (Actions, "iPad apps", Run workflow):
-  the apps are native now and the owner needs no web versions, so the pages are what the native core is held against
-  and test builds, and a Mac is spent on how a page sits in Safari only when someone means to change that.
-- `sh apple/Core/test/run.sh plain` (also `asan`, `tsan`, `arm64`) and `sh apple/Core/tools/gen.sh --check` for the
-  native core (the golden scripts, a pretend Lightpad and LUMI keyboard in `test/rolitest.c`, on Linux the Windows
-  tool `tools/rolitap.c` before the same pretend ones in `test/tapsim.c`, and the pack reader against the pages' own
-  in `test/packtest.c`: `test/packgold.mjs` makes the made-up packs and the pages' answers afresh each run, so
-  `run.sh` needs Node); they need `sh ipad/build.sh` first only when the golden expectations are remade. A new way of
-  `rolitap` gets a line in `run.sh`'s list: the tool reaches a person's real instruments, and nothing else runs it.
-  A change to how the pages read a pack (`ipad/core`) is made in `apple/Core/glow_packs.c` too. A synth voice is
-  tested apart (`packtest.c` `voices` and `ways`, on the made-up "Synth Pack" and "Synth Ways"): a page leaves such
-  a sound out, and `packtest` prints it as the page's own line, so the comparison with the pages stays whole. What the
-  reader knows of the synthesizer those presets were made for was measured on it with made-up presets: a new law gets
-  a made-up preset in "Synth Ways" and a check. `apple/Core/tools/voices.c` plays every synth voice of a folder of
-  packs into files, to be held against the original where a person's packs are (`sh apple/Core/tools/voices.sh OUT
-  win` builds it for a Windows PC; `voices read PRESET` says how the reader came to one voice). Swift is built and
-  tested only in CI (`.github/workflows/apple.yml`, job `mac-app`, runner `xcode-27`): a cloud session has no Swift
-  (swift.org's Linux toolchain, 0.9 GB unpacked outside the repo, runs `linux.sh` there; SwiftUI is still only CI's).
-  The exception is what imports nothing of Apple's (`GlowEngine`, `GlowSources`, `GlowStage`: who plays which track;
-  `GlowTouch`): `sh apple/KitTests/linux.sh` runs `StageTests.swift` and `TouchTests.swift` wherever a `swiftc` is,
-  as CI's Linux job does; a test file of that kind joins the script's `TESTS`.
-  On a Mac, `node apple/Core/test/packgold.mjs apple/Made/Packs` before `xcodegen generate` gives the app's tests
-  their made-up packs. A person's own packs are judged only on their own machine: `sh apple/Core/test/real.sh FOLDER`
-  (both readers over every zip in the folder; what it writes stays outside the repo and is removed).
-- **ATELIER Synth** (`apple/Core/synth`, `apple/Synth`; its README is `apple/Synth/README.md`) shares no code with GlowCore:
-  `sh apple/Core/synth/test/run.sh` (also `asan`, `tsan`, `arm64`), and `synth.yml` on a Mac. Its parameters are one list,
-  `synth_params.json`; after a change run `node apple/Core/synth/tools/gen_params.mjs`. Numbers, keys and choices that a
-  person's projects hold never change.
-- `python3 tools/openpacks/test.py` (numpy, ffmpeg, Node): the tool that makes the owner's Equator and Equator2 packs
-  into zips for the apps, and a library of packs (`library.py`), on made-up packs. Both readers find a set by its id in a zip's `glowsets.txt` ("Open Packs"
-  in `packgold.mjs`); `packtest.c` `sets` checks a set handed over whole (`glow_samples_open`), `tables` a wavetable
-  (`glowtables.txt`, `glow_table_open`).
-- Both native apps reach the owner's devices only through `.github/workflows/testflight.yml`: a commit on `main` that
-  `apple.yml` passes, and that changes something in an app since the last build sent, is signed, sent to TestFlight
-  (internal testers only) and seen through Apple's processing. So merge to `main` only what runs, and give a pull
-  request a title in plain words: the titles since the build before are that build's notes, which the owner reads in
-  TestFlight. `apple/README.md` ("To a device, through TestFlight") has the setup, and how to ask Apple what became of
-  a build and what a tester sent back (`apple/tools/asc.mjs apps`, `feedback`). The synth goes the same way by a workflow
-  of its own, `synth-testflight.yml`, after `synth.yml`.
-- GitHub is short of Macs: a job that waits too long for one is given up ("was not acquired by Runner"), which turns a
-  run red though nothing failed. `.github/workflows/again.yml` starts such jobs again, twice at most; after that,
-  "Re-run failed jobs" by hand does the same. So ask for a Mac sparingly: one Mac job in a workflow, and none for what
-  a Linux job can show. On a branch a newer push stops the run before it; on `main` the next run of `apple.yml` waits
-  for the one before, so a merge never costs the build that was on its way. Pictures of both apps' screens in
-  simulators are taken by `.github/workflows/screens.yml`, by hand, on the branch to be looked at
-  (`apple/tools/shots.sh`; they come out of the job's log, JPEG in base64 between `@@SHOT` and `@@END`).
-- The FM-1 package is built only by `.github/workflows/fm1-build.yml` (it runs on every push to `main` and
-  `claude/**`). Do not fetch the JieLi toolchain or AC79 SDK into a cloud session, and do not route around the proxy
-  to get them. The package comes out of the job log (`@@FILE` base64 between markers, SHA-256 printed).
-- Engine changes keep the web build's `engine.wasm` and the FM-1 package unchanged unless the change means to alter
-  them; say so in the PR when they move. Native builds compile the engine with `-ffp-contract=off` (arm64 FMA
-  contraction changes the sound).
+- `sh tools/check.sh` runs the tests that need no Mac; `sh tools/check.sh engine core` only those two. `apple/Core/test/run.sh` and
+  `apple/Core/synth/test/run.sh` also take `asan`, `tsan` and `arm64`; CI runs those, and what only a Mac can.
+- **A change that should change nothing a player hears:** `python3 tools/same_code.py` says whether the code is still the same. For the pad's program
+  it is `python3 pad/same.py OLD.bin NEW.bin`; a Lightpad has 7,200 bytes for program and heap.
+- **A change to the engine** leaves `engine.wasm` and the FM-1 package as they were unless it means to alter them; say so in the pull request when
+  they move. Native builds need `-ffp-contract=off`: fused multiply-adds change the sound.
+- **Swift** is built and tested by CI (`apple.yml`, on a Mac). What imports nothing of Apple's is tested on Linux as well (`apple/KitTests/linux.sh`), so
+  keep logic out of files that import SwiftUI, UIKit, AVFoundation or CoreMIDI.
+
+What has to be changed in two places:
+
+- How a pack is read: `ipad/core` (`zip.js`, `flac.js`, `packs.js`, `library.js`) and `apple/Core/glow_*.c`. `packtest` holds one against the other.
+- A new way of the tool `rolitap` gets a line in the list of `apple/Core/test/run.sh`: it reaches a person's real instruments, and nothing else runs it.
+- A new law of the synth presets gets a made-up preset in "Synth Ways" (`packgold.mjs`) and a check in `packtest.c`.
+- The engine gained or lost a shared name: `sh apple/Core/tools/gen.sh`. The synth's `synth_params.json` changed:
+  `node apple/Core/synth/tools/gen_params.mjs`.
+
+What must not be changed by hand or at all:
+
+- `apple/Core/tropic/engine` is written by a script on the owner's PC: an edit there is lost with its next run.
+- Numbers, keys and choices of the synth's parameters: a person's projects hold them.
+
+## Branches, builds, Macs
+
+- Name a branch `claude/...`: only those and `main` get all the builds.
+- A merge to `main` that changes an app goes to the owner's phone through TestFlight, and the first lines of the commits are its notes: plain
+  words. Merge only when `apple` (or `synth`) is green.
+- GitHub is short of Macs: one Mac job in a workflow, and none for what Linux can show. A job "not acquired by Runner" failed nothing; `again.yml`
+  asks again. `screens.yml` takes pictures of the screens, by hand only. More: `docs/ci-and-builds.md`.
+- The FM-1 package is built only by `fm1-build.yml`. Do not fetch the JieLi toolchain or the AC79 SDK into a cloud session, and do not route
+  around the proxy to get them.
 
 ## Rules that never move
 
@@ -96,5 +59,7 @@ file of that old repo, means the same path in that folder (`lib/cards` and `lib/
 - No GPL or AGPL code in this MIT repo: from such projects (Surge, Vital, Cardinal, JUCE's AGPL edition ...) take
   ideas, measurements and algorithms in our own words, never code.
 - ROLI's names and logos are not used as product names; READMEs name the hardware with a disclaimer.
+- What is not public (the engines' laws, their judge, the labs) is in the folder `afterglow-private` on the owner's PC. A comment that names
+  `noisier-handoff` and a path means the same path there (`lib/cards` and `lib/judge` are `docs/cards` and `docs/cards/judge` here).
 - On the owner's PC: close everything you open, play nothing out loud unannounced, and do not install an old-pin
   FM-1 build straight after a new-pin one (fm1-base boot guard; all current builds are new-pin, a62027d).
