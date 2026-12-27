@@ -20,7 +20,7 @@ enum Shots {
       pick(app, 0, "BRASS SWELL")
       after(0.6, touch)
       after(4.9) { desk.play(.press) }
-    case "band", "loops", "rows", "take", "chords", "inkey", "arp", "effects":
+    case "band", "loops", "rows", "take", "chords", "inkey", "piano", "arp", "effects":
       band(app, desk, what)
     default: break
     }
@@ -116,15 +116,19 @@ enum Shots {
           after(0.3) { once({ !app.live.snap.queued.contains { $0 >= 0 } }, round) }
         }
         more([(1, [(0, 67, 5, 90), (6, 65, 3, 84), (10, 63, 6, 88)]), (2, [(0, 44, 7, 100), (8, 43, 7, 96)])])
-      case "chords", "inkey":
+      case "chords", "inkey", "piano":
         app.select(3)
         app.toggleChords()
         desk.page = .chords
         after(0.8) {
-          if what == "inkey" { desk.turnWheel() }
+          if what != "chords" { desk.turnWheel() }
           guard let s = desk.wheel(app).spots.first(where: { $0.fits && !$0.home && $0.kind == .major }) else { return }
           desk.chord(s, on: true)
-          desk.give(.sus4)
+          desk.edit(what == "piano" ? .shape(.minorSeven) : .shape(.sus4))
+          if what == "piano" {
+            desk.edit(.turn)
+            if !desk.book.piano { desk.turnPiano() }
+          }
           if what == "inkey" { for i in 0..<5 { after(0.6 + 0.06 * Double(i)) { desk.string(i, 96) } } }
         }
       case "arp":

@@ -10,6 +10,7 @@ import Foundation
 /// The shape a person gives one chord, whatever it is by itself.
 enum ChordShape: String, Codable, CaseIterable {
   case own, major, minor, sus2, sus4, seven, majorSeven, minorSeven, diminished, augmented
+  case six, minorSix, addNine, nine, majorNine, minorNine, sevenSus, halfDiminished, diminishedSeven
 
   var kind: ChordWheel.Kind? {
     switch self {
@@ -23,6 +24,7 @@ enum ChordShape: String, Codable, CaseIterable {
     case .minorSeven: return .minorSeven
     case .diminished: return .diminished
     case .augmented: return .augmented
+    default: return .more(self)
     }
   }
   /// On its button; in full, for who does not see it.
@@ -48,33 +50,69 @@ enum ChordShape: String, Codable, CaseIterable {
     case .minorSeven: return "Minor seventh"
     case .diminished: return "Diminished"
     case .augmented: return "Augmented"
-    default: return word
+    case .six: return "Sixth"
+    case .minorSix: return "Minor sixth"
+    case .addNine: return "Added ninth"
+    case .nine: return "Ninth"
+    case .majorNine: return "Major ninth"
+    case .minorNine: return "Minor ninth"
+    case .sevenSus: return "Seventh, suspended fourth"
+    case .halfDiminished: return "Half diminished"
+    case .diminishedSeven: return "Diminished seventh"
     }
   }
 }
 
 /// The shapes the chords were given, for each instrument, and which of the two layouts is up. Kept by itself: the engine
 /// knows nothing of it.
-struct ChordBook: Equatable, Codable {
+struct ChordBook: Equatable {
   static let count = 4
   /// By a chord's place (ChordWheel.Spot.place).
   var tracks = [[Int: ChordShape]](repeating: [:], count: ChordBook.count)
+  /// What was done to them by hand (ChordHand.swift).
+  var hands = [[Int: ChordHand]](repeating: [:], count: ChordBook.count)
   /// The seven chords of the key, not the circle.
   var inKey = false
+  /// The piano stands under the chords, not the strings.
+  var piano = false
 
   mutating func give(_ shape: ChordShape, to place: Int, track t: Int) {
     guard tracks.indices.contains(t) else { return }
     tracks[t][place] = shape == .own ? nil : shape
+    // (it keeps its inversion, if the new shape has so many; one that was built by hand goes)
+    guard hands.indices.contains(t), let h = hands[t][place] else { return }
+    let turn = h.notes == nil ? min(h.turn, (shape.kind?.notes.count ?? 3) - 1) : 0
+    hands[t][place] = turn > 0 ? ChordHand(turn: turn) : nil
   }
   func shape(_ place: Int, track t: Int) -> ChordShape { tracks.indices.contains(t) ? tracks[t][place] ?? .own : .own }
 
   private static let name = "chords.book.v1"
   static func kept(in store: UserDefaults) -> ChordBook? {
-    guard let data = store.data(forKey: name), let b = try? JSONDecoder().decode(ChordBook.self, from: data), b.tracks.count == count else { return nil }
+    guard let data = store.data(forKey: name), let b = try? JSONDecoder().decode(ChordBook.self, from: data), b.tracks.count == count, b.hands.count == count else { return nil }
     return b
   }
   func keep(in store: UserDefaults) {
     if let data = try? JSONEncoder().encode(self) { store.set(data, forKey: ChordBook.name) }
+  }
+}
+
+extension ChordBook: Codable {
+  private enum Keys: String, CodingKey { case tracks, hands, inKey, piano }
+  /// (one kept before a chord could be built by hand has only its shapes)
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: Keys.self)
+    self.init()
+    tracks = try c.decode([[Int: ChordShape]].self, forKey: .tracks)
+    inKey = try c.decode(Bool.self, forKey: .inKey)
+    hands = try c.decodeIfPresent([[Int: ChordHand]].self, forKey: .hands) ?? hands
+    piano = try c.decodeIfPresent(Bool.self, forKey: .piano) ?? false
+  }
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: Keys.self)
+    try c.encode(tracks, forKey: .tracks)
+    try c.encode(hands, forKey: .hands)
+    try c.encode(inKey, forKey: .inKey)
+    try c.encode(piano, forKey: .piano)
   }
 }
 
@@ -83,6 +121,8 @@ struct ChordWheel: Equatable {
     case major, minor, diminished, augmented, sus2, sus4, seven, majorSeven, minorSeven
     /// What a rare scale puts on one of its steps: its third and its fifth.
     case other(Int, Int)
+    /// A shape only a person gives; the notes of one built by hand, each once, within an octave.
+    case more(ChordShape), made([Int])
     /// Its notes over its root.
     var notes: [Int] {
       switch self {
@@ -96,11 +136,25 @@ struct ChordWheel: Equatable {
       case .majorSeven: return [0, 4, 7, 11]
       case .minorSeven: return [0, 3, 7, 10]
       case .other(let third, let fifth): return [0, third, fifth]
+      case .made(let all): return all
+      case .more(let shape):
+        switch shape {
+        case .six: return [0, 4, 7, 9]
+        case .minorSix: return [0, 3, 7, 9]
+        case .addNine: return [0, 4, 7, 14]
+        case .nine: return [0, 4, 7, 10, 14]
+        case .majorNine: return [0, 4, 7, 11, 14]
+        case .minorNine: return [0, 3, 7, 10, 14]
+        case .sevenSus: return [0, 5, 7, 10]
+        case .halfDiminished: return [0, 3, 6, 10]
+        case .diminishedSeven: return [0, 3, 6, 9]
+        default: return [0, 4, 7]
+        }
       }
     }
     var sign: String {
       switch self {
-      case .major, .other: return ""
+      case .major, .other, .made: return ""
       case .minor: return "m"
       case .diminished: return "°"
       case .augmented: return "+"
@@ -109,6 +163,19 @@ struct ChordWheel: Equatable {
       case .seven: return "7"
       case .majorSeven: return "maj7"
       case .minorSeven: return "m7"
+      case .more(let shape):
+        switch shape {
+        case .six: return "6"
+        case .minorSix: return "m6"
+        case .addNine: return "add9"
+        case .nine: return "9"
+        case .majorNine: return "maj9"
+        case .minorNine: return "m9"
+        case .sevenSus: return "7sus4"
+        case .halfDiminished: return "m7♭5"
+        case .diminishedSeven: return "°7"
+        default: return ""
+        }
       }
     }
     static func of(third: Int, fifth: Int) -> Kind {
@@ -121,7 +188,7 @@ struct ChordWheel: Equatable {
     let id: Int
     /// 0 C ... 11 B.
     let root: Int
-    let kind: Kind
+    var kind: Kind
     /// All its notes are in the scale; it is the key's own chord.
     let fits: Bool
     let home: Bool
@@ -136,6 +203,13 @@ struct ChordWheel: Equatable {
     var shape = ChordShape.own
     /// Its step in the key, 0 ..< 7 (-1: it is on the circle).
     var step = -1
+    /// What it is before anybody changes it; how many of its notes went from the bottom to the top; and the notes over its
+    /// root that it was built of by hand (ChordHand.swift).
+    var bare = Kind.major
+    var turn = 0
+    var made: [Int]?
+    /// Its notes as they are played, low to high.
+    var voiced: [Int] = []
 
     var tones: Set<Int> { Set(kind.notes.map { (root + $0) % 12 }) }
   }
@@ -144,22 +218,40 @@ struct ChordWheel: Equatable {
   static let outside = 0.79, inside = 0.47
   /// They are the chords of the key, by their steps (`tile` says where each stands).
   let inKey: Bool
+  /// The tones of the key, 0 C ... 11 B.
+  let own: Set<Int>
 
   /// `scale`: the semitones over the key that are in it. `shapes`: what the chords were given, by their places.
-  init(key: Int, scale: [Int], shapes: [Int: ChordShape] = [:], inKey: Bool = false) {
+  init(key: Int, scale: [Int], shapes: [Int: ChordShape] = [:], hands: [Int: ChordHand] = [:], inKey: Bool = false) {
     self.inKey = inKey
+    let own = Set(scale.map { ((key + $0) % 12 + 12) % 12 })
+    self.own = own
     func given(_ place: Int, _ own: Kind) -> (kind: Kind, shape: ChordShape) {
       let s = shapes[place] ?? .own
       return (s.kind ?? own, s)
     }
+    /// What a person did to it by hand comes over it.
+    func handled(_ spot: Spot, bare: Kind) -> Spot {
+      var s = spot
+      let base = ChordWheel.note(s.root, from: ChordWheel.base), h = hands[s.place] ?? ChordHand()
+      s.bare = bare
+      if let made = h.notes, !made.isEmpty {
+        s.made = made
+        s.voiced = ChordWheel.placed(made, base: base)
+        s.kind = .made(Set(made.map { (($0 % 12) + 12) % 12 }).sorted())
+      } else {
+        s.turn = min(h.turn, s.kind.notes.count - 1)
+        s.voiced = ChordWheel.voiced(s.kind.notes, turn: s.turn, base: base)
+      }
+      return s
+    }
     if inKey {
       spots = ChordWheel.steps(scale).enumerated().map { d, s in
         let place = 100 + d, g = given(place, s.kind)
-        return Spot(id: d, root: ((key + s.over) % 12 + 12) % 12, kind: g.kind, fits: true, home: d == 0, x: 0, y: 0, radius: 0, place: place, shape: g.shape, step: d)
+        return handled(Spot(id: d, root: ((key + s.over) % 12 + 12) % 12, kind: g.kind, fits: true, home: d == 0, x: 0, y: 0, radius: 0, place: place, shape: g.shape, step: d), bare: s.kind)
       }
       return
     }
-    let own = Set(scale.map { ((key + $0) % 12 + 12) % 12 })
     func fits(_ root: Int, _ kind: Kind) -> Bool { kind.notes.allSatisfy { own.contains((root + $0) % 12) } }
     let minor = !scale.contains(4) && scale.contains(3)
     // (at the top: the key's own major chord, or the major chord a minor key shares its notes with)
@@ -169,13 +261,13 @@ struct ChordWheel: Equatable {
       let turn = Double(k) / 12 * 2 * .pi, root = ((top + 7 * k) % 12 + 12) % 12, under = (root + 9) % 12
       let big = fits(root, .major)
       let outer = given(root, .major)
-      out.append(Spot(id: k, root: root, kind: outer.kind, fits: big, home: !minor && root == key % 12, x: ChordWheel.outside * sin(turn), y: -ChordWheel.outside * cos(turn),
-                      radius: big ? 0.142 : 0.105, place: root, shape: outer.shape))
+      out.append(handled(Spot(id: k, root: root, kind: outer.kind, fits: big, home: !minor && root == key % 12, x: ChordWheel.outside * sin(turn), y: -ChordWheel.outside * cos(turn),
+                      radius: big ? 0.142 : 0.105, place: root, shape: outer.shape), bare: .major))
       // (the minor chord with the same notes but one; where only its narrow brother is in the scale, that one)
       let kind: Kind = !fits(under, .minor) && fits(under, .diminished) ? .diminished : .minor, small = fits(under, kind)
       let inner = given(12 + under, kind)
-      out.append(Spot(id: 12 + k, root: under, kind: inner.kind, fits: small, home: minor && under == key % 12, x: ChordWheel.inside * sin(turn), y: -ChordWheel.inside * cos(turn),
-                      radius: small ? 0.118 : 0.092, place: 12 + under, shape: inner.shape))
+      out.append(handled(Spot(id: 12 + k, root: under, kind: inner.kind, fits: small, home: minor && under == key % 12, x: ChordWheel.inside * sin(turn), y: -ChordWheel.inside * cos(turn),
+                      radius: small ? 0.118 : 0.092, place: 12 + under, shape: inner.shape), bare: kind))
     }
     spots = out
   }
@@ -211,7 +303,7 @@ struct ChordWheel: Equatable {
   static func numeral(_ s: Spot) -> String {
     let up = ["I", "II", "III", "IV", "V", "VI", "VII"]
     guard up.indices.contains(s.step) else { return "" }
-    let low = s.kind.notes[1] == 3, end = s.kind == .diminished ? "°" : s.kind == .augmented ? "+" : ""
+    let kind = s.made == nil ? s.kind : s.bare, low = kind.notes[1] == 3, end = kind == .diminished ? "°" : kind == .augmented ? "+" : ""
     return (low ? up[s.step].lowercased() : up[s.step]) + end
   }
   func stepName(_ s: Spot) -> String {
@@ -267,10 +359,11 @@ enum ChordStrings {
   static let rings = 0.7
 
   /// The chord's own notes from middle C up, low to high: they stay in one place from chord to chord, so that a strum over a
-  /// change leads on.
+  /// change leads on. (One with another note at the bottom, or built by hand, has its own lowest note on the first string,
+  /// and may have fewer.)
   static func notes(_ spot: ChordWheel.Spot) -> [Int] {
-    var out: [Int] = [], n = 60
-    while out.count < count {
+    var out: [Int] = [], n = spot.byHand ? 60 + (spot.voiced.first ?? 0) % 12 : 60
+    while out.count < count, n <= 96 {
       if spot.tones.contains(n % 12) { out.append(n) }
       n += 1
     }

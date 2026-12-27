@@ -477,6 +477,150 @@ final class DeskTests: XCTestCase {
     }
   }
 
+  /// A chord is turned through its inversions in one place, built on the piano, and always called what it is.
+  func testAChordIsChangedByHand() throws {
+    let names = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"], name = { (n: Int) in names[n] }
+    var book = ChordBook()
+    func home() -> ChordWheel.Spot { ChordWheel(key: 0, scale: [0, 2, 3, 5, 7, 8, 10], shapes: book.tracks[1], hands: book.hands[1], inKey: true).spots[0] }
+    XCTAssertEqual(home().voiced, [48, 51, 55])
+    XCTAssertTrue(book.edit(.shape(.minorSeven), home(), track: 1))
+    XCTAssertEqual(home().words(name), "Cm7")
+    for (notes, words, i) in [([51, 55, 58, 60], "Cm7/E♭", 1), ([55, 58, 60, 63], "Cm7/G", 2), ([58, 60, 63, 67], "Cm7/B♭", 3), ([48, 51, 55, 58], "Cm7", 0)] {
+      XCTAssertTrue(book.edit(.turn, home(), track: 1))
+      XCTAssertEqual(home().voiced, notes)
+      XCTAssertEqual(home().words(name), words)
+      XCTAssertEqual(home().inversion, i)
+    }
+    // (a triad has no third inversion: one that was there is the last there is)
+    for _ in 0..<3 { _ = book.edit(.turn, home(), track: 1) }
+    XCTAssertTrue(book.edit(.shape(.sus4), home(), track: 1))
+    XCTAssertEqual(home().inversion, 2)
+    XCTAssertTrue(book.edit(.reset, home(), track: 1))
+    XCTAssertEqual(book, ChordBook())
+
+    // key by key: what has a shape is kept as that shape, and the engine makes it
+    XCTAssertTrue(book.edit(.key(51), home(), track: 1))
+    XCTAssertEqual(home().words(name), "C5")
+    XCTAssertTrue(book.edit(.key(53), home(), track: 1))
+    XCTAssertEqual(home().shape, .sus4)
+    XCTAssertFalse(home().byHand)
+    XCTAssertTrue(book.edit(.key(62), home(), track: 1))
+    XCTAssertTrue(home().byHand)
+    XCTAssertEqual(home().voiced, [48, 53, 55, 62])
+    XCTAssertEqual(home().said(name), "C F G D")
+    // (it is kept, it goes along into another key, and it stays on the piano's keys)
+    let name2 = "hand-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name2))
+    defer { store.removePersistentDomain(forName: name2) }
+    book.keep(in: store)
+    XCTAssertEqual(ChordBook.kept(in: store), book)
+    let there = ChordWheel(key: 11, scale: [0, 2, 3, 5, 7, 8, 10], hands: book.hands[1], inKey: true).spots[0]
+    XCTAssertEqual(there.voiced, [59, 64, 66, 73])
+    // (a chord never loses its last note, and never has more than its most)
+    for n in [53, 55, 62] { XCTAssertTrue(book.edit(.key(n), home(), track: 1)) }
+    XCTAssertFalse(book.edit(.key(48), home(), track: 1))
+    for n in 60..<67 { XCTAssertTrue(book.edit(.key(n), home(), track: 1)) }
+    XCTAssertFalse(book.edit(.key(70), home(), track: 1))
+
+    // a book from before has only shapes
+    let old = try JSONEncoder().encode(["tracks": book.tracks])
+    var was = try XCTUnwrap(JSONSerialization.jsonObject(with: old) as? [String: Any])
+    was["inKey"] = true
+    let read = try JSONDecoder().decode(ChordBook.self, from: JSONSerialization.data(withJSONObject: was))
+    XCTAssertTrue(read.inKey)
+    XCTAssertEqual(read.hands, ChordBook().hands)
+  }
+
+  func testWhatNotesAreCalled() {
+    func called(_ notes: [Int], _ root: Int) -> String? { ChordName.of(notes, root: root).map { "\($0.root)" + $0.sign } }
+    XCTAssertEqual(called([51, 55, 58, 60], 0), "0m7", "from the chord's own root")
+    XCTAssertEqual(called([51, 55, 58, 60], 3), "36")
+    XCTAssertEqual(called([48, 52, 55, 57], 0), "06")
+    XCTAssertEqual(called([48, 52, 55, 57], 9), "9m7")
+    XCTAssertEqual(called([48, 50, 55], 0), "0sus2")
+    XCTAssertEqual(called([48, 50, 55], 7), "7sus4")
+    XCTAssertEqual(called([53, 57, 60], 2), "5", "without its root it is another chord")
+    XCTAssertEqual(called([48, 52, 55, 58, 62], 0), "09")
+    XCTAssertEqual(called([48, 52], 0), "0(no 5)")
+    XCTAssertNil(called([48, 49, 50], 0))
+    // every shape has the name its button gives it
+    for c in ChordShape.allCases { if let k = c.kind { XCTAssertEqual(called(k.notes.map { 48 + $0 }, 0), "0" + k.sign, "\(c)") } }
+  }
+
+  /// Every shape is met once on the way up and down, and the chord's own is in it.
+  func testTheLadderHasEveryShape() {
+    let w = ChordWheel(key: 0, scale: [0, 2, 4, 5, 7, 9, 11], inKey: true)
+    for s in w.spots {
+      let l = w.ladder(s)
+      XCTAssertEqual(l.count, Set(l).count)
+      XCTAssertEqual(Set(l), Set(ChordShape.allCases.filter { $0 == .own || $0.kind != s.bare }), "\(s.root)")
+      XCTAssertEqual(l[(l.firstIndex(of: .own) ?? 0) - 1], .sus4)
+    }
+    XCTAssertEqual(w.ladder(w.spots[4]).drop { $0 != .own }.dropFirst().first, .seven, "the dominant has the small seventh")
+    XCTAssertEqual(w.ladder(w.spots[0]).drop { $0 != .own }.dropFirst().first, .majorSeven)
+  }
+
+  /// A held chord that is changed keeps the notes both have; one the engine made of a single note is struck anew.
+  func testAHeldChordChangesNoteByNote() {
+    var held = Strikes(), sent: [(Int, Int)] = []
+    let send: Strikes.Send = { status, a, _, _ in if status & 0xE0 == 0x80 { sent.append((status & 0xF0, a)) } }
+    held.down(1, [48, 51, 55], track: 0, press: 45, velocity: 90, bare: true, send: send)
+    sent = []
+    held.change(1, to: [48, 52, 55, 58], track: 0, press: 45, velocity: 90, send: send)
+    XCTAssertEqual(sent.map { $0.0 }, [0x80, 0x90, 0x90])
+    XCTAssertEqual(sent.map { $0.1 }, [51, 52, 58])
+    sent = []
+    held.up(1, send: send)
+    XCTAssertEqual(Set(sent.map { $0.1 }), [48, 52, 55, 58])
+    held.down(1, [48], track: 0, press: 45, velocity: 90, send: send)
+    sent = []
+    held.change(1, to: [48, 52], track: 0, press: 45, velocity: 90, send: send)
+    XCTAssertEqual(sent.map { $0.0 }, [0x80, 0x90, 0x90])
+    held.allUp(send: send)
+    XCTAssertTrue(held.isEmpty)
+    let down = Strikes.strummed([48, 55, 51], -50)
+    XCTAssertEqual(down.map { $0.note }, [55, 51, 48])
+    XCTAssertEqual(down[2].after, 0.12, accuracy: 1e-9)
+  }
+
+  /// The engine plays an inverted chord and one built by hand as they stand on the piano, whatever the player's chords are.
+  func testAChordMadeByHandIsHeard() throws {
+    let engine = try XCTUnwrap(GlowEngine()), t = 1
+    engine.set(GS_CH_ON, t, 1)
+    engine.set(GS_CH_CPLX, t, 3)
+    engine.source(GlowStage.surface(.keys), track: t)
+    engine.set(GS_SOUND, t, Float(try XCTUnwrap((0..<engine.builtinCount).first { engine.soundName($0) == "CHIP PLUCK" })))
+    _ = render(engine)
+    let d = Dials(reading: engine).tracks[t]
+    for hand in [ChordHand(turn: 1), ChordHand(turn: 2), ChordHand(notes: [0, 1, 7, 14]), ChordHand(notes: [4, 7, 12, 19])] {
+      let s = ChordWheel(key: 0, scale: [0, 2, 4, 5, 7, 9, 11], hands: [100: hand], inKey: true).spots[0]
+      XCTAssertEqual(ChordWay.of(s, track: t, d, laying: true, engine), .cannot, "a loop would play another chord")
+      let way = ChordWay.of(s, track: t, d, laying: false, engine)
+      XCTAssertEqual(way, .notes)
+      var held = Strikes()
+      func send(_ status: Int, _ a: Int, _ b: Int, _ t: Int) { engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, status, a, b) }
+      way.play(s, on: engine, track: t, d) { held.down(1, $0, track: t, press: 45, velocity: 90, bare: true, send: send) }
+      XCTAssertEqual(tones(render(engine, 1200), track: t), s.tones)
+      held.allUp(send: send)
+      _ = render(engine, 24000)
+      XCTAssertEqual(Dials(reading: engine).tracks[t], d)
+    }
+  }
+
+  /// The whole chord is on the piano, with keys a finger can hit.
+  func testThePianoShowsTheWholeChord() {
+    for width in [280.0, 343, 420, 700] {
+      for chord in [[48, 52, 55], [59, 62, 65, 69, 73], [58, 60, 63, 67], [48, 76]] {
+        for moved in [-30, 0] {
+          let b = ChordKeys.board(chord, width: width, moved: moved), keys = b.keys(width: width, height: 100).map { $0.note }
+          if moved == 0 { XCTAssertTrue(Set(chord).isSubset(of: Set(keys)), "\(width) \(chord)") }
+          XCTAssertTrue(KeyBoard.isWhite(b.low))
+          XCTAssertGreaterThanOrEqual(b.low, ChordKeys.low)
+          XCTAssertLessThanOrEqual(b.high, ChordKeys.high)
+        }
+      }
+    }
+  }
+
   /// A fast hand skips no string, a faster one plays harder, and only so many ring at once.
   func testAStrum() {
     XCTAssertEqual(ChordStrings.crossed(from: 1, to: 4), [2, 3, 4])

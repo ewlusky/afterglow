@@ -191,10 +191,10 @@ struct WheelView: View {
     if wheel.inKey { tiles.id(true) } else { circle.id(false) }
   }
 
-  private func words(_ s: ChordWheel.Spot) -> String { Said.key(name(s.root)) + s.kind.sign }
+  private func words(_ s: ChordWheel.Spot) -> String { s.words { Said.key(name($0)) } }
 
   private func says(_ s: ChordWheel.Spot) -> some ViewModifier {
-    Spoken(words: words(s) + (s.home ? ", home" : s.fits ? "" : ", outside the key") + (s.shape == .own ? "" : ", changed"), chosen: chosen == s.place) { play(s, $0) }
+    Spoken(words: words(s) + (s.home ? ", home" : s.fits ? "" : ", outside the key") + (s.shape == .own && !s.byHand ? "" : ", changed"), chosen: chosen == s.place) { play(s, $0) }
   }
 
   /// The chords of the key by their steps.
@@ -341,63 +341,23 @@ struct ChordLayoutButton: View {
   }
 }
 
-/// The chord that was touched last, and the shapes it can have. A shape is that chord's alone; while a finger holds it, it
-/// changes as it sounds.
-struct ChordBar: View {
-  let wheel: ChordWheel
-  let ink: Ink
-  let chosen: Int?
-  /// A loop is being laid that keeps only the chords the instrument makes by itself.
-  var closed = false
-  let name: (Int) -> String
-  let give: (ChordShape) -> Void
-
-  var body: some View {
-    HStack(spacing: 8) {
-      if let s = wheel.spots.first(where: { $0.place == chosen }) {
-        Text(Said.key(name(s.root)) + s.kind.sign).font(.look(19, .title)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.5).frame(width: 58)
-          .accessibilityLabel("Changing " + Said.key(name(s.root)) + s.kind.sign)
-        ScrollViewReader { shelf in
-          ScrollView(.horizontal) {
-            HStack(spacing: 5) {
-              ForEach(ChordShape.allCases, id: \.self) { c in
-                Button { give(c) } label: { Text(c.word) }
-                  .buttonStyle(Chip(on: s.shape == c, fill: ink.button, lit: ink.high, size: 15, wide: false, padding: 9))
-                  .fixedSize()
-                  .id(c)
-                  .accessibilityLabel(c.said)
-                  .accessibilityAddTraits(s.shape == c ? .isSelected : [])
-              }
-            }
-          }
-          .scrollIndicators(.hidden)
-          .onAppear { shelf.scrollTo(s.shape) }
-          .onChange(of: s) { _, now in shelf.scrollTo(now.shape) }
-        }
-        .disabled(closed)
-      } else {
-        Text("Tap a chord, then change its shape here").font(.look(14, .medium)).foregroundColor(ink.say.color).lineLimit(2).minimumScaleFactor(0.8)
-        Spacer(minLength: 0)
-      }
-    }
-    .frame(height: 46)
-  }
-}
-
 // MARK: the strings
 
 /// The strings that ring: when each stops, and which are lit.
 final class StringsRinging: ObservableObject {
   @Published private(set) var lit: Set<Int> = []
+  /// When each was plucked last, and how hard (0 ... 1).
+  private(set) var plucks: [Int: (at: Date, hard: Double)] = [:]
   /// Ends a string's note.
   var lift: (Int) -> Void = { _ in }
   private var ring = ChordStrings.Ring()
   private var ends: [Int: DispatchWorkItem] = [:]
 
-  func down(_ i: Int, strike: () -> Void) {
+  func down(_ i: Int, _ velocity: Int, strike: () -> Void) {
     ends.removeValue(forKey: i)?.cancel()
     if let old = ring.pluck(i) { end(old) }
     strike()
+    plucks[i] = (Date(), Double(velocity) / 127)
     lit.insert(i)
   }
 
@@ -440,10 +400,14 @@ struct StringsView: View {
         ForEach(notes.indices, id: \.self) { i in
           let on = ringing.lit.contains(i), home = notes[i] % 12 == root, thick = 5 - CGFloat(i) * 0.4
           VStack(spacing: 4) {
-            Capsule().fill((on ? ink.hot : home ? Ink.cream : ink.high.mix(ink.panel, 0.35)).color)
-              .frame(width: on ? thick + 3 : thick)
-              .shadow(color: ink.main.color.opacity(on ? 0.9 : 0), radius: 9)
-              .animation(calm ? nil : on ? .easeOut(duration: 0.04) : .easeOut(duration: 0.35), value: on)
+            // (it is drawn anew only while it swings)
+            TimelineView(.animation(paused: !on || calm)) { time in
+              let p = ringing.plucks[i]
+              GutString(bend: on && !calm ? p.map { GutString.bend(after: time.date.timeIntervalSince($0.at), hard: $0.hard, string: i) } ?? 0 : 0)
+                .stroke((on ? ink.hot : home ? Ink.cream : ink.high.mix(ink.panel, 0.35)).color, style: StrokeStyle(lineWidth: on ? thick + 1.5 : thick, lineCap: .round))
+                .shadow(color: ink.main.color.opacity(on ? 0.9 : 0), radius: 9)
+            }
+            .frame(width: min(step, 40))
             Text(Said.key(name(notes[i] % 12))).font(.look(13.5, .medium)).foregroundColor((home ? Ink.cream : ink.say.mix(.white, 0.3)).color).lineLimit(1)
           }
           .padding(.top, 10)
@@ -472,6 +436,24 @@ struct StringsView: View {
         }
       }
     }
+  }
+}
+
+/// One string, held at both ends: its middle swings out.
+struct GutString: Shape {
+  let bend: Double
+  func path(in r: CGRect) -> Path {
+    var p = Path()
+    p.move(to: CGPoint(x: r.midX, y: r.minY + 3))
+    // (a curve goes half as far out as its handle)
+    p.addQuadCurve(to: CGPoint(x: r.midX, y: r.maxY - 3), control: CGPoint(x: r.midX + 2 * CGFloat(bend), y: r.midY))
+    return p
+  }
+  /// How far out it is, points, so long after it was plucked: a high string swings quicker and less far. (Slower than it
+  /// sounds, so that it is seen.)
+  static func bend(after t: Double, hard: Double, string i: Int) -> Double {
+    guard t >= 0 else { return 0 }
+    return (11 - 0.8 * Double(i)) * (0.35 + 0.65 * hard) * exp(-t * 2.6) * cos(2 * .pi * (9 + 0.9 * Double(i)) * t)
   }
 }
 
