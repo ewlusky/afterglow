@@ -308,9 +308,8 @@ final class AtelierTaps: Taps {
     picture("recordings")
     let name = try XCTUnwrap(told.components(separatedBy: ", 0:").first)
     try tap("Share \(name)")
-    wait(5)
+    XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15), "no share sheet")
     picture("share")
-    note("the share sheet: \(app.otherElements["ActivityListView"].exists), " + look().map { $0.label }.filter { $0.contains("Files") || $0.contains("AirDrop") || $0.contains("Copy") }.prefix(5).joined(separator: ", "))
   }
 
   /// The app is closed while its sound goes into a file: what there is of it is kept, and can be deleted.
