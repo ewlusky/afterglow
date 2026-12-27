@@ -225,6 +225,13 @@ struct SongParts: View {
       Button("Save") { songs.rename(typed) }
       Button("Cancel", role: .cancel) {}
     }
+#if DEBUG
+    .onAppear {
+      guard Shots.asked == "songs" else { return }
+      songs.copy()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2) { list = true }
+    }
+#endif
     .sheet(isPresented: $list) { SongsList(opened: close).environmentObject(app).environmentObject(songs) }
   }
 }
