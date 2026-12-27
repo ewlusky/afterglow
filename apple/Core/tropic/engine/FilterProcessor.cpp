@@ -8,6 +8,7 @@
 #include <cstring>
 #include <limits>
 #include <vector>
+#include <utility>
 
 namespace solstice::synth
 {
@@ -40,6 +41,28 @@ double angle (double cutoffHz, double rate) noexcept
     return detail::frequencyAngle (cutoffHz, rate);
 }
 
+// tropic: a ladder's soft clip, its input's and its feedback's alike: a cubic that bends from the start and is flat at 1 from
+// 1.5 up (fixes.py, "the ladder's input saturates as its feedback does")
+double ladderClip (double value) noexcept
+{
+    value = std::clamp (value, -1.5, 1.5);
+    return value * (1.0 - (4.0 / 27.0) * value * value);
+}
+
+double ladderClipGain (double drive) noexcept
+{
+    return 0.6103 * std::pow (drive, -2.642) + 0.3903;
+}
+
+// tropic: 1 - exp (-x) at 64 places from 0 to pi (fixes.py, "the ladder's own table")
+const std::array<double, 64> ladderPoles = []
+{
+    std::array<double, 64> poles {};
+    for (std::size_t i = 0; i < poles.size(); ++i)
+        poles[i] = 1.0 - std::exp (-detail::pi * static_cast<double> (i) / 63.0);
+    return poles;
+}();
+
 struct Ladder
 {
     // tropic: Studio's ladder, fitted harmonic by harmonic to its takes of made-up presets (types 0, 1, 4, 5 at four
@@ -52,16 +75,18 @@ struct Ladder
 
     void tune (double w) noexcept
     {
-        // tropic: a hair under the polynomial up high, as Studio's takes at cutoff 0.8, 0.9 and 1 read
-        // (fixes.py, "Studio's ladder at the top")
-        pole = std::clamp (w * (0.9892 + w * (-0.4342 + w * (0.1381 - 0.0202 * w))) - 0.0085 * w * w, 0.0, 1.0);
+        // tropic: read on a straight line from the table above, at the angle bent by the bilinear tangent and held at pi: 26
+        // ringing filters agree to 0.12 cents, and the hold with noise at cutoff 1 (fixes.py, "the ladder's own table")
+        const double at = std::min (2.0 * std::tan (0.5 * w) / detail::pi, 1.0) * 63.0;
+        const auto place = std::min (static_cast<std::size_t> (at), std::size_t {62});
+        pole = ladderPoles[place] + (at - static_cast<double> (place)) * (ladderPoles[place + 1] - ladderPoles[place]);
     }
 
     double process (FilterType type, double input, History& history) const noexcept
     {
         // tropic: the fed-back fourth stage saturates (fixes.py, "the ladder's feedback saturates")
         const double back = saturation > 0.0
-            ? backGain * std::tanh (backDrive * saturation * history[7]) / saturation : history[7];
+            ? backGain * ladderClip (backDrive * saturation * history[7]) / saturation : history[7];
         const double drive = input - feedback * back;
         const double hold = 1.0 - pole, take = pole / 1.3;
         const auto stage = [hold, take] (double value, double& last, double& out)
@@ -185,20 +210,6 @@ double fold (double input) noexcept
     return 1.0 - std::abs ((phase < 0.0 ? phase + 4.0 : phase) - 2.0);
 }
 
-double fourPoleDrive (double drive) noexcept
-{
-    // Small-signal gain from the HP24 and LP24 sweeps. Keep the full-drive endpoint.
-    static constexpr std::array positions {0.0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0};
-    static constexpr std::array gains {1.0, 0.995, 1.15, 1.47, 2.65, 5.8, 16.0};
-    for (std::size_t i = 1; i < positions.size(); ++i)
-        if (drive <= positions[i])
-        {
-            const auto fraction = (drive - positions[i - 1]) / (positions[i] - positions[i - 1]);
-            return gains[i - 1] + fraction * (gains[i] - gains[i - 1]);
-        }
-    return gains.back();
-}
-
 } // namespace
 
 struct FilterProcessor::State
@@ -233,9 +244,9 @@ struct FilterProcessor::State
                 config.waveshaperLevel, 0.0, 1.0, 1.0);
             normalizedWaveLevel = config.normalizedWaveshaperLevel;
             // tropic: Studio's bias is a share of the wave's own size (fixes.py, "the shaper's bias follows the wave")
-            bias = 1.5 * std::pow (baseWaveBias, 0.9);
+            bias = biasShare * baseWaveBias;
             level = baseWaveLevel;
-            sizeStep = 1.0 - std::exp (-90.0 / rate);
+            sizeStep = 1.0 - std::exp (-36.0 / rate);   // tropic: one slope of 28 ms (fixes.py, "a bias rises on one slope")
             {
                 // tropic: Studio's saturation and fold end in a one-pole high-pass at 10 Hz, not two poles at 25
                 // (fixes.py, "the shapers' high-pass, one pole at 10 Hz"); bilinear, K = tan (pi fc / rate)
@@ -245,7 +256,19 @@ struct FilterProcessor::State
                 shaperHighpass.b1 = -shaperHighpass.b0;
                 shaperHighpass.a1 = (k - 1.0) / (k + 1.0);
             }
-            shaperLowpass = Biquad (Response::Lowpass, angle (0.22 * rate, rate), butterworth);
+            // tropic: Studio shapes at four times the rate and comes back through a filter that is the same both ways, so
+            // the sound is 25 of those steps late: a windowed sinc round 6.25 samples (fixes.py, "the shaper comes back late")
+            double sum = 0.0;
+            for (std::size_t tap = 0; tap < shaperTaps.size(); ++tap)
+            {
+                const double at = static_cast<double> (tap) + 1.0 - 6.25, turn = angle (0.27, 1.0) * at;
+                const double across = angle (0.5, 1.0) * at / 5.5;
+                shaperTaps[tap] = std::abs (at) < 5.5
+                    ? std::sin (turn) / turn * (0.42 + 0.5 * std::cos (across) + 0.08 * std::cos (2.0 * across)) : 0.0;
+                sum += shaperTaps[tap];
+            }
+            for (auto& tap : shaperTaps)
+                tap /= sum;
         }
         else
         {
@@ -296,7 +319,9 @@ struct FilterProcessor::State
         startupFrames = 0;
         static_cast<void> (noteStart);
         const bool tunedResonance = resonanceOffset != 0.0;
-        if (cutoffOffset != 0.0 || tunedResonance
+        const bool wasLed = std::exchange (led, false);
+        ledFrames = 0;
+        if (cutoffOffset != 0.0 || tunedResonance || wasLed
             || (keytracking != 0.0 && note != tunedNote))
         {
             cutoffOffset = 0.0;
@@ -322,6 +347,39 @@ struct FilterProcessor::State
         if (std::abs (cutoffOffset - tunedCutoffOffset) >= controlEpsilon
             || cutoffOffset == 0.0)
             tune (tunedNote);
+    }
+
+    double offsetHz (const float offset) const noexcept
+    {
+        const auto by = bounded (offset, -1.0, 1.0, 0.0);
+        return by == 0.0 ? cutoff : std::clamp (cutoff * std::pow (750.0, by), 20.0, 15000.0);
+    }
+
+    void leadCutoff (const float* from, const float offset, const double samples) noexcept
+    {
+        if (cutoff == 0.0)
+            return;
+        if (from != nullptr || ! led)
+            ledHz = offsetHz (from != nullptr ? *from : offset);
+        const bool still = led && from == nullptr && offset == cutoffOffset && ledHz == ledTo;
+        led = true;
+        if (still)
+            return;
+        cutoffOffset = tunedCutoffOffset = offset;
+        ledTo = offsetHz (offset);
+        // tropic: and is a sample ahead of the sound all the way (fixes.py, "a filter's lines run ahead of its sound")
+        const auto ahead = samples / 100.0;
+        ledFrames = ledHz == ledTo ? 1 : static_cast<int> (std::ceil (samples - ahead)) + 1;
+        ledStep = (ledTo - ledHz) / samples;
+        ledHz += ahead * ledStep;
+    }
+
+    void followCutoff() noexcept
+    {
+        if (ledFrames == 0)
+            return;
+        tune (tunedNote);
+        ledHz = --ledFrames <= 1 ? ledTo : ledHz + ledStep;
     }
 
     std::optional<float> cutoffPosition() const noexcept
@@ -447,8 +505,8 @@ struct FilterProcessor::State
         if (offset == waveBiasOffset)
             return;
         waveBiasOffset = bounded (offset, -1.0, 1.0, 0.0);
-        bias = 1.5 * std::pow (std::clamp (                  // tropic: Studio's bias (fixes.py, "the shaper's bias follows the wave")
-            baseWaveBias + waveBiasOffset, 0.0, 1.0), 0.9);
+        bias = biasShare * std::clamp (                  // tropic: Studio's bias (fixes.py, "the shaper's bias follows the wave")
+            baseWaveBias + waveBiasOffset, 0.0, 1.0);
     }
 
     void modulateWaveshaperLevel (float offset) noexcept
@@ -523,19 +581,27 @@ struct FilterProcessor::State
         else if (type == FilterType::Saturation || type == FilterType::Wavefolder)
         {
             channel.waveSize += sizeStep * (std::abs (value) - channel.waveSize);
-            channel.waveSmooth += sizeStep * (channel.waveSize - channel.waveSmooth);
-            const double offset = bias * driveGain * channel.waveSmooth;     // tropic: fixes.py, "the shaper's bias follows the wave"
+            const double offset = bias * driveGain * channel.waveSize;     // tropic: fixes.py, "the shaper's bias follows the wave"
             value = shaperHighpass.process (
-                level * (shape (driveGain * value + offset) - (offset != 0.0 ? shape (offset) : 0.0)),
+                level * shape (driveGain * value + offset),   // tropic: only the high-pass takes the bias out (fixes.py, "a bias is heard as it comes")
                 channel.shaperHighpass);
-            value = shaperLowpass.process (value, channel.shaperLowpass);
+            // tropic: the last eleven, written twice so that they always lie in a row (fixes.py, "the shaper comes back late")
+            const auto place = channel.shapedPlace;
+            const double shaped = value;
+            value = 0.0;
+            for (std::size_t tap = 0; tap < shaperTaps.size(); ++tap)
+                value += shaperTaps[tap] * channel.shaped[place + tap];
+            channel.shapedPlace = place == 0 ? shaperTaps.size() - 1 : place - 1;
+            channel.shaped[channel.shapedPlace] = channel.shaped[channel.shapedPlace + shaperTaps.size()] = shaped;
         }
         else
         {
-            if (driveGain != 1.0)
-                value = std::tanh (ceiling * driveGain * value) / ceiling;
+            // tropic: a ladder's input goes through the curve its feedback does, at a Drive of 0 too (fixes.py, "the ladder's
+            // input saturates as its feedback does")
+            if (ceiling > 0.0)
+                value = ceiling * ladderClip (driveGain * value);
             if (ladder.feedback != 0.0)
-                value = ladder.process (type, value, channel.ladder);
+                value = ladder.process (type, ladderGain * value, channel.ladder);
             else if (stateVariable)
             {
                 value = sv.process (response, value, channel.sv[0]);
@@ -581,7 +647,10 @@ struct FilterProcessor::State
 
     void modulate (const std::array<float, 10>& offsets) noexcept
     {
-        modulateCutoff (offsets[0]);
+        if (led)
+            followCutoff();
+        else
+            modulateCutoff (offsets[0]);
         if (steady && std::memcmp (offsets.data() + 1, lastOffsets.data() + 1, 9 * sizeof (float)) == 0)
             return;
         modulateResonance (offsets[1]);
@@ -617,8 +686,10 @@ private:
         std::array<StateVariable::History, 2> sv;
         Ladder::History ladder {};
         double combPrevious = 0.0;
-        Biquad::History toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
-        double waveSize = 0.0, waveSmooth = 0.0;     // tropic: fixes.py, "the shaper's bias follows the wave"
+        Biquad::History toneHighpass, toneLowpass, shaperHighpass;
+        std::array<double, 22> shaped {};
+        std::size_t shapedPlace = 0;
+        double waveSize = 0.0;     // tropic: fixes.py, "the shaper's bias follows the wave"
     };
 
     void tune (int note) noexcept
@@ -626,7 +697,9 @@ private:
         tunedNote = note;
         tunedCutoffOffset = cutoffOffset;
         auto frequency = cutoff;
-        if (cutoffOffset != 0.0)
+        if (led)
+            frequency = ledHz;
+        else if (cutoffOffset != 0.0)
             frequency = std::clamp (cutoff * std::pow (750.0, cutoffOffset), 20.0, 15000.0);
         if (note != keyNote)   // tropic (speed): the key's share stays while the cutoff moves
         {
@@ -634,9 +707,8 @@ private:
             keyFactor = std::exp2 (keytracking * (note - 60) / 12.0);
         }
         const double w = angle (frequency * keyFactor, sampleRate);
-        // tropic: Studio's ladder stops at 13.1 kHz, key tracking included (fixes.py, "Studio's ladder at the top")
         if (ladder.feedback != 0.0)
-            ladder.tune (angle (std::min (frequency * keyFactor, 13100.0), sampleRate));
+            ladder.tune (w);
         else if (cascade)   // tropic: fixes.py, "the state-variable filters are Studio's own"
         {
             sv = StateVariable::stage (w, 2.0 - 1.98 * appliedResonance);
@@ -677,14 +749,15 @@ private:
             responseGain = response != Response::Bandpass ? 1.0 : cascade ? 1.44 : 2.0;
         else
         {
-            // The feedback stays below the four-pole oscillation threshold of 4.
+            // tropic: four times, from how ringing filters fade; 3.96 let them die too soon (fixes.py, "the ladder's own table")
             const auto amount = 0.1 + 0.9 * resonance;
-            ladder.feedback = 3.96 * amount;
+            ladder.feedback = 4.0 * amount;
             // tropic: fixes.py, "the ladder's feedback saturates"
-            ladder.saturation = 0.9 * (type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount);
-            responseGain = type == FilterType::HP12 || type == FilterType::HP24
-                ? 1.1                                   // tropic: Studio's high-pass, +0.82 dB at resonance 0.1 and 0.7
-                : 1.1 * (1.0 + 2.0 * amount);
+            ladder.saturation = ladderUnit;
+            // tropic: a low-pass is made louder at its input: the same while the resonance stands, another sound while it
+            // moves (fixes.py, "the ladder's gain is at its input")
+            ladderGain = type == FilterType::HP12 || type == FilterType::HP24 ? 1.0 : 1.0 + 2.0 * amount;
+            responseGain = 1.2 * ladderUnit;            // tropic: Studio's high-pass, +0.82 dB at resonance 0.1 and 0.7
         }
     }
 
@@ -699,13 +772,13 @@ private:
         else if (type == FilterType::HP24 || type == FilterType::LP24
                  || type == FilterType::HP12 || type == FilterType::LP12)
         {
-            driveGain = fourPoleDrive (drive);
-            // tropic: the ladders' clipper tops out lower as the drive rises, its gain below the top unchanged
-            // (fixes.py, "the ladders' drive clips lower as it rises")
-            ceiling = 2.33 * std::pow (std::max (drive, 1.0e-9), 0.18);
+            // tropic: fixes.py, "the ladder's input saturates as its feedback does"
+            // Read from a sine, alone and four high, through the high-pass at twelve drives: each within 0.4 %.
+            driveGain = 1.2035 * std::exp (3.28 * drive);
+            ceiling = ladderClipGain (driveGain) / ladderUnit;
             // tropic: fixes.py, "the ladder's feedback saturates"
-            ladder.backDrive = 0.04 * (1.0 + 29.0 * drive * drive) + 0.96;
-            ladder.backGain = 0.6103 * std::pow (ladder.backDrive, -2.642) + 0.3903;
+            ladder.backDrive = 0.04 * driveGain + 0.96;
+            ladder.backGain = ladderClipGain (ladder.backDrive);
         }
         // tropic: nor do the band-pass and the notch (fixes.py, "the band-pass and the notch take no drive")
         else if ((type >= FilterType::SvLP12 && type <= FilterType::SvHP24) || type == FilterType::BP || type == FilterType::Notch)
@@ -729,6 +802,9 @@ private:
     double baseWaveLevel = 1.0, waveLevelOffset = 0.0;
     std::optional<double> normalizedWaveLevel;
     double cutoffOffset = 0.0;
+    double ledHz = 0.0, ledTo = 0.0, ledStep = 0.0;   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
+    int ledFrames = 0;
+    bool led = false;
     double tunedCutoffOffset = 0.0, tunedResonanceOffset = 0.0;
     double tunedToneHighpassOffset = 0.0, tunedToneLowpassOffset = 0.0;
     double responseGain = 1.0;
@@ -736,7 +812,9 @@ private:
     Response response = Response::Lowpass;
     bool stateVariable = false, cascade = false;
     double driveGain = 1.0, bias = 0.0, sizeStep = 0.0, level = 1.0;
-    double ceiling = 1.0;   // tropic: fixes.py, "the ladders' drive clips lower as it rises"
+    static constexpr double ladderUnit = 0.9203;    // tropic: what a ladder does to a small sound at a Drive of 0
+    double ladderGain = 1.0;   // tropic: (fixes.py, "the ladder's gain is at its input")
+    double ceiling = 0.0;   // tropic: of a ladder's input (fixes.py, "the ladder's input saturates as its feedback does")
     bool additiveComb = false;
     static constexpr int combMovingFrames = 100;
     int combMoving = 0;   // tropic: samples until a moved comb is read as a still one (fixes.py, "Equator 1's moving comb")
@@ -753,7 +831,9 @@ private:
     BandStage bandStage;
     StateVariable sv, svSecond;
     Ladder ladder;
-    Biquad toneHighpass, toneLowpass, shaperHighpass, shaperLowpass;
+    Biquad toneHighpass, toneLowpass, shaperHighpass;
+    std::array<double, 11> shaperTaps {};
+    static constexpr double biasShare = 1.46;   // tropic: (fixes.py, "a bias rises on one slope")
 };
 
 FilterProcessor::FilterProcessor (const FilterConfig& config, double sampleRate)
@@ -782,6 +862,12 @@ void FilterProcessor::moveNote (int note) noexcept   // tropic: (fixes.py, "mono
 {
     if (state)
         state->moveNote (std::clamp (note, 0, 127));
+}
+
+void FilterProcessor::leadCutoff (const float* from, const float offset, const double samples) noexcept
+{
+    if (state)
+        state->leadCutoff (from, offset, samples);
 }
 
 void FilterProcessor::modulateCutoff (float offset) noexcept
