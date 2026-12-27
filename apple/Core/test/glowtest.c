@@ -1109,7 +1109,7 @@ static void leaning(void)
 }
 
 /* ---- the song (glow_song_*): copied out as it plays, and into another engine ----------------------------------------- */
-enum { PE_TRANSPORT = 14, PE_CLEAR_ALL = 13, PE_QUEUE = 24, PE_CLEAR_SLOT = 27 };
+enum { PE_TRANSPORT = 14, PE_CLEAR_ALL = 13, PE_QUEUE = 24, PE_KEEP = 26, PE_CLEAR_SLOT = 27 };
 static void song_quiet(glow *g) { glow_set(g, GS_TEMPO, 0, 240.0f); glow_set(g, GS_CLICK, 0, 3.0f); }
 /* a bar with a finger that presses all the way through, into slot `slot` of a track */
 static void song_lay(glow *g, int track, int slot, int note, int moves)
@@ -1149,6 +1149,28 @@ static uint32_t song_heard(int copies, int *made)
   }
   glow_close(g);
   return h1 ^ h2;
+}
+/* "Keep that" after a song came: what was played before it was played in the other one */
+static int song_kept(glow *g, int note)              /* a note played (0: none), then keep that: the loops there are */
+{
+  int n; uint32_t of;
+  if (note) { glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, note, 90); render(g, 6000); glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, note, 0); render(g, 6000); }
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_KEEP, 0, 0); render(g, 320);
+  uint8_t *p = song_copy(g, &n, &of);
+  const int loops = p ? glow_song_loops(p, n) : -1;
+  free(p);
+  return loops;
+}
+static void song_begins_unplayed(glow *g)
+{
+  int n; uint32_t of;
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, 0, 0); glow_post(g, GLOW_PORT_SCREEN, 0, PE_CLEAR_ALL, 0, 0); render(g, 320);
+  uint8_t *none = song_copy(g, &n, &of);
+  glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91, 60, 90); render(g, 6000); glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81, 60, 0); render(g, 6000);
+  const int put = glow_song_put(g, none, n);
+  render(g, 320); glow_song_waits(g); free(none);
+  const int old = song_kept(g, 0), own = song_kept(g, 72);
+  OK(put == 1 && old == 0 && own == 1, "what was played before a song came is not kept into it (%d loops), what is played in it is (%d)", old, own);
 }
 static void song(void)
 {
@@ -1216,6 +1238,7 @@ static void song(void)
   OK(refused > 150 && refused + took == 400 && kept, "damaged 400 ways: %d refused, %d taken with other values in range, the loops there untouched by a refusal", refused, took);
   free(now);
   OK(glow_song_put(o, a, 0) == -1 && glow_song_put(o, (const uint8_t *)"AGLK", 4) == -1 && glow_song_loops((const uint8_t *)"PK", 2) == -1, "nothing, or something else: refused");
+  song_begins_unplayed(o);
   /* an engine closed, or opened at another rate, with songs on their way */
   glow_song_put(o, a, n); cfg.sample_rate = 44100.0f; k = glow_reopen(o, &cfg); render(o, 64);
   b = song_copy(o, &m, &of);

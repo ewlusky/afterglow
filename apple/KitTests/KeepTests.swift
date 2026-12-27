@@ -292,6 +292,11 @@ final class KeepTests: XCTestCase {
       XCTAssertEqual(glow_song_loops([UInt8](one), Int32(one.count)), 2)
       XCTAssertEqual(swap(Data([1, 2, 3])), false, "what is no song changes nothing")
       XCTAssertEqual(life.loops?.whole, one)
+      // (played and not kept, before the new song)
+      life.engine.midi(.screen, pad: true, 0x91, 67, 100)
+      life.play(6000)
+      life.engine.midi(.screen, pad: true, 0x81, 67, 0)
+      life.play(6000)
       XCTAssertEqual(swap(GlowLoops.empty, old: one), true)
       XCTAssertNil(life.loops?.whole, "the new song is owed to the file at once")
       XCTAssertTrue(life.live { life.loops?.whole != nil })
@@ -299,6 +304,9 @@ final class KeepTests: XCTestCase {
       life.engine.post(.screen, 28, 0, 0)              // PE_STEP: Undo
       life.live(seconds: 0.3)
       XCTAssertEqual(life.loops?.whole.map { glow_song_loops([UInt8]($0), Int32($0.count)) }, 0, "the old song does not come into the new one")
+      life.engine.post(.screen, 26, 2, 0)              // PE_KEEP on the track that was played
+      life.live(seconds: 0.3)
+      XCTAssertEqual(life.loops?.whole.map { glow_song_loops([UInt8]($0), Int32($0.count)) }, 0, "nor does what was played in it")
       life.lay(track: 1, note: 60)
       XCTAssertTrue(life.live { (life.loops?.whole.map { glow_song_loops([UInt8]($0), Int32($0.count)) } ?? 0) == 1 })
       two = try XCTUnwrap(life.loops?.whole)
