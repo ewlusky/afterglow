@@ -97,6 +97,25 @@ public final class GlowLoops {
     all.forEach { $0() }
   }
 
+  /// A song with no loop in it (app/ag_loops.h, "the song": its head alone, every track at its first slot).
+  public static let empty = Data([0x41, 0x47, 0x4C, 0x4B, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0])
+
+  /// The engine's song, when the file holds all of it; nil: something is still owed to the file, or it could not be read.
+  public var whole: Data? { opened && settled ? kept ?? GlowLoops.empty : nil }
+
+  /// Another song's loops in place of these, stopped, and nothing of these can be undone into them. Only when the file
+  /// holds what goes, and that is still `old` when it is given (what somebody put away a moment ago): else, or when the
+  /// engine does not know the new ones, `done(false)` and nothing has changed. The settings of the song that comes are sent from `done`: they reach the engine after its loops.
+  public func replace(with song: Data, old: Data? = nil, _ done: @escaping (Bool) -> Void) {
+    flush { [weak self] in
+      guard let self = self, let now = self.whole, old == nil || old == now, self.put(song) == 1 else { return done(false) }
+      // (what comes is owed to the file from this moment on, though the audio thread has not taken it yet)
+      self.seen = glow_song_changes(self.engine.raw) &- 1
+      self.notBefore = .distantPast
+      done(true)
+    }
+  }
+
   /// Nothing is owed to the file.
   private var settled: Bool { !writing && glow_song_changes(engine.raw) == seen }
 

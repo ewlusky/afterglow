@@ -130,6 +130,15 @@ final class Afterglow: ObservableObject {
     didSet { engine?.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0) }
   }
 
+  /// What is heard goes into a file, and the one that was finished last (App/Songs.swift).
+  @Published private(set) var taking = false
+  struct Taken: Identifiable, Equatable {
+    var id: String { file.path }
+    let file: URL
+    let seconds: Double
+  }
+  @Published var taken: Taken?
+
   // the library
   @Published private(set) var packs: [GlowPack] = []
   @Published private(set) var unread: [GlowLibrary.Unread] = []
@@ -308,12 +317,84 @@ final class Afterglow: ObservableObject {
     engine.set(GS_TEMPO, 0, Float(song.tempo))
     engine.set(GS_VOLUME, 0, Float(song.volume))
     engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
-    engine.set(GS_CLICK, 0, Float(song.click))
+    engine.set(GS_CLICK, 0, Float(taking ? 3 : song.click))
     engine.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0)
     engine.select(track: song.selected)
     for t in 0..<Afterglow.tracks { readLook(t) }
     readGrid()
   }
+
+  // MARK: another song (App/Songs.swift says when)
+
+  /// The loops as their file has them, once it has them all; nil when they could not all be kept.
+  func keepLoops(_ done: @escaping (Data?) -> Void) {
+    guard let loops = host.loops else { return done(nil) }
+    loops.flush { [weak loops] in done(loops?.whole) }
+  }
+  /// The same, if it is so now.
+  var loopsKept: Data? { host.loops?.whole }
+  func newSong() -> Song {
+    var new = Song(defaults: defaults)
+    // (how loud this device is, and when the click sounds, are the player's, not the song's)
+    (new.volume, new.click) = (song.volume, song.click)
+    return new
+  }
+
+  /// Another song in place of this one: its loops, stopped, then its settings and sounds. `done(false)`: its loops could
+  /// not be put in, or there are newer ones here than `old`, which were put away; nothing has changed.
+  func wear(_ next: Song, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void) {
+    guard let kept = host.loops else { return done(false) }
+    if transport.phrase { phrase(false) }
+    onRelease?()
+    kept.replace(with: loops, old: old) { [weak self] ok in
+      guard let self = self, ok, let engine = self.engine else { return done(false) }
+      self.sustain(false)
+      engine.letGo()
+      for t in 0..<Afterglow.tracks {
+        engine.post(.screen, PE.trackOff, t, 0)
+        self.loads[t] += 1                             // (a sound still on its way was the other song's)
+        self.mineNow[t] = nil
+        self.mineWait[t] = nil
+      }
+      var next = next
+      next.tidy(sounds: self.builtIns.count, scales: self.scaleNames.count, defaults: self.defaults)
+      self.song = next
+      self.store.flush(next)
+      self.applyAll()
+      if self.libraryRead { self.bringMine(all: true) }
+      done(true)
+    }
+  }
+
+  // MARK: what is heard, into a file
+
+  static let recordings = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Recordings", isDirectory: true)
+  var takeSeconds: Double { host.take?.seconds ?? 0 }
+
+  /// Everything that is heard, until `endTake`: loops, playing and effects. The click stays out of it.
+  func beginTake(named name: String) {
+    guard !taking, ready else { return }
+    let file = Afterglow.recordings.appendingPathComponent(SongShelf.soundFile(name, Date()))
+    taking = true
+    engine?.set(GS_CLICK, 0, 3)
+    let began = host.record(to: file) { [weak self] result in
+      guard let self = self else { return }
+      self.taking = false
+      self.engine?.set(GS_CLICK, 0, Float(self.song.click))
+      switch result {
+      case .success(let made):
+        self.taken = Taken(file: made.file, seconds: made.seconds)
+        if made.cut { self.say("The recording ended early: this device is full.") }
+      case .failure(let error): self.say(error.localizedDescription)
+      }
+    }
+    if !began {
+      taking = false
+      engine?.set(GS_CLICK, 0, Float(song.click))
+      say("There is no sound to record just now.")
+    }
+  }
+  func endTake() { host.endTake() }
 
   private func change(_ edit: (inout Song) -> Void) {
     edit(&song)
@@ -447,7 +528,7 @@ final class Afterglow: ObservableObject {
 
   func setClick(_ c: Int) {
     change { $0.click = min(3, max(0, c)) }
-    engine?.set(GS_CLICK, 0, Float(song.click))
+    engine?.set(GS_CLICK, 0, Float(taking ? 3 : song.click))
   }
 
   // MARK: the loop slots (12 a track; REC lays into the one that plays; keep comes next)
@@ -727,11 +808,16 @@ final class Afterglow: ObservableObject {
     packs = library.packs
     unread = library.unread
     modules = library.modules
-    // each track's own sound back, as it was left (with its macros): the first time, and once a pack that was missing
-    // is there again
+    bringMine(all: !libraryRead)
+    libraryRead = true
+  }
+
+  /// Each track's own sound back, as it was left (with its macros): all of them, when the app or a song opens, and once a
+  /// pack that was missing is there again.
+  private func bringMine(all: Bool) {
     var gone = 0
     for t in 0..<Afterglow.tracks {
-      guard let id = (libraryRead ? nil : song.tracks[t].mine) ?? song.tracks[t].missing else { continue }
+      guard let id = (all ? song.tracks[t].mine : nil) ?? song.tracks[t].missing else { continue }
       if let s = mine(id) {
         choose(mine: s, track: t, quiet: true, keepMacros: true)
       } else {
@@ -744,10 +830,9 @@ final class Afterglow: ObservableObject {
         }
       }
     }
-    if gone > 0, !libraryRead {
+    if gone > 0, all {
       say(gone == 1 ? "A sound’s pack is gone. A built-in one plays instead." : "The packs of \(gone) sounds are gone. Built-in ones play instead.")
     }
-    libraryRead = true
   }
 
   // MARK: instruments and the device

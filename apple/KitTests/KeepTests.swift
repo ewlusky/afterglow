@@ -272,6 +272,45 @@ final class KeepTests: XCTestCase {
     XCTAssertEqual(said, ["Your saved loops cannot be read just now."])
   }
 
+  /// Another song opened in place of one: its loops play, nothing of the old one comes back by Undo, and the file has it.
+  func testAnotherSongTakesTheOldOnesPlace() throws {
+    var one = Data(), two = Data()
+    try autoreleasepool {
+      let life = try open()
+      XCTAssertEqual(life.loops?.whole, GlowLoops.empty, "nothing was recorded yet")
+      life.lay(track: 0, note: 48)
+      life.lay(track: 2, note: 52)
+      XCTAssertNil(life.loops?.whole, "it is not in the file yet")
+      func swap(_ song: Data, old: Data? = nil) -> Bool? {
+        var ok: Bool?
+        life.loops?.replace(with: song, old: old) { ok = $0 }
+        XCTAssertTrue(life.live { ok != nil })
+        return ok
+      }
+      XCTAssertEqual(swap(GlowLoops.empty, old: GlowLoops.empty), false, "there are loops nobody put away")
+      one = try XCTUnwrap(life.loops?.whole)
+      XCTAssertEqual(glow_song_loops([UInt8](one), Int32(one.count)), 2)
+      XCTAssertEqual(swap(Data([1, 2, 3])), false, "what is no song changes nothing")
+      XCTAssertEqual(life.loops?.whole, one)
+      XCTAssertEqual(swap(GlowLoops.empty, old: one), true)
+      XCTAssertNil(life.loops?.whole, "the new song is owed to the file at once")
+      XCTAssertTrue(life.live { life.loops?.whole != nil })
+      XCTAssertEqual(life.loops?.whole.map { glow_song_loops([UInt8]($0), Int32($0.count)) }, 0)
+      life.engine.post(.screen, 28, 0, 0)              // PE_STEP: Undo
+      life.live(seconds: 0.3)
+      XCTAssertEqual(life.loops?.whole.map { glow_song_loops([UInt8]($0), Int32($0.count)) }, 0, "the old song does not come into the new one")
+      life.lay(track: 1, note: 60)
+      XCTAssertTrue(life.live { (life.loops?.whole.map { glow_song_loops([UInt8]($0), Int32($0.count)) } ?? 0) == 1 })
+      two = try XCTUnwrap(life.loops?.whole)
+      XCTAssertEqual(swap(one, old: two), true)
+      XCTAssertTrue(life.live { life.loops?.whole != nil })
+      XCTAssertEqual(life.loops?.whole, one, "the first song is back, byte for byte")
+    }
+    let life = try open()
+    XCTAssertEqual(life.loops?.whole, one, "and it is the one the app opens with")
+    XCTAssertEqual(said, [])
+  }
+
   func testAFileThatCannotBeWritten() throws {
     try XCTSkipIf(getuid() == 0, "root writes everywhere")
     let life = try open()

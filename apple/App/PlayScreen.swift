@@ -50,6 +50,7 @@ struct PlayLayout {
 struct PlayScreen: View {
   @EnvironmentObject private var app: Afterglow
   @StateObject private var desk = Desk()
+  @StateObject private var songs = Songs()
   @State private var song = false
   @State private var touch = false
 
@@ -67,8 +68,9 @@ struct PlayScreen: View {
     }
     .sheet(isPresented: shown(.instruments)) { InstrumentsView().environmentObject(app) }
     .sheet(isPresented: $song) {
-      SongSheet().environmentObject(app).environmentObject(desk).presentationDetents([.large]).presentationDragIndicator(.visible)
+      SongSheet().environmentObject(app).environmentObject(desk).environmentObject(songs).presentationDetents([.large]).presentationDragIndicator(.visible)
     }
+    .sheet(item: $app.taken) { TakenSheet(taken: $0) }
     .fullScreenCover(isPresented: $touch) {
       TouchPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)
     }
@@ -78,6 +80,7 @@ struct PlayScreen: View {
     .onChange(of: app.ready, initial: true) { _, ready in
       guard ready else { return }
       desk.follow(app)
+      songs.follow(app, desk)
 #if DEBUG
       Shots.pose(app, desk, song: { song = true }, touch: { touch = true })
 #endif
@@ -215,7 +218,7 @@ struct TopBar: View {
       .buttonStyle(Dims())
       .accessibilityLabel("Key \(TopBar.key(app)), speed \(s.tempo)")
       .accessibilityHint("Changes the key, the scale, the speed and the volume")
-      Menu {
+      if app.taking { TakeButton() } else { Menu {
         Picker("The click sounds", selection: Binding(get: { app.song.click }, set: { app.setClick($0) })) {
           ForEach(0..<TopBar.clicks.count, id: \.self) { i in Text(TopBar.clicks[i]).tag(i) }
         }
@@ -227,7 +230,7 @@ struct TopBar: View {
           .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill((s.click == 1 ? Ink.cream : Ink.raised).color))
       }
       .accessibilityLabel("The click")
-      .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))])
+      .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))]) }
       Button { app.undo() } label: {
         Image(systemName: "arrow.uturn.backward")
           .font(.system(size: 18, weight: .semibold))

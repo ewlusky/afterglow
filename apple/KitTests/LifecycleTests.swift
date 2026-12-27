@@ -94,6 +94,70 @@ final class LifecycleTests: XCTestCase {
     }
   }
 
+  /// What is heard, as a file: from the first sound on, at the level it had, through a reset of iOS's audio, to a faded end.
+  func testWhatIsHeardGoesIntoAFile() throws {
+    try autoreleasepool {
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("takes-\(UUID().uuidString)")
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let file = folder.appendingPathComponent("One.wav"), host = GlowHost()
+      host.manualFrames = 512
+      let started = expectation(description: "the sound starts")
+      host.start { _ in started.fulfill() }
+      wait(for: [started], timeout: 30)
+      let engine = try XCTUnwrap(host.engine)
+      var made: Result<GlowTake.Made, Error>?
+
+      // nothing heard: no file
+      XCTAssertTrue(host.record(to: file) { made = $0 })
+      XCTAssertFalse(host.record(to: file) { _ in XCTFail("one at a time") })
+      XCTAssertLessThan(try hear(host, frames: 24_000), 0.0001)
+      XCTAssertEqual(host.take?.seconds, 0)
+      host.endTake()
+      _ = try hear(host, frames: 12_000)
+      spin(1)
+      XCTAssertThrowsError(try XCTUnwrap(made).get())
+      XCTAssertNil(host.take)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+
+      // silence, then a note
+      made = nil
+      XCTAssertTrue(host.record(to: file) { made = $0 })
+      _ = try hear(host, frames: 48_000)
+      engine.set(GS_SOUND, 0, 0)
+      engine.midi(.screen, pad: true, 0x91, 60, 110)
+      let peak = try hear(host, frames: 48_000)
+      XCTAssertGreaterThan(peak, 0.02)
+      spin(0.3)
+      let before = host.take?.seconds ?? 0
+      XCTAssertGreaterThan(before, 0.5)
+      XCTAssertLessThan(before, 1.05, "the second of silence before it is not in the file")
+      host.rebuild()
+      spin(1)
+      XCTAssertNotNil(host.take, "a reset does not end it")
+      engine.midi(.screen, pad: true, 0x91, 64, 110)
+      _ = try hear(host, frames: 48_000)
+      spin(0.3)
+      XCTAssertGreaterThan(host.take?.seconds ?? 0, before + 0.5, "and it goes on through the new unit")
+      host.endTake()
+      _ = try hear(host, frames: 12_000)
+      spin(1)
+      let take = try XCTUnwrap(made).get()
+      XCTAssertEqual(take.file, file)
+      XCTAssertFalse(take.cut)
+
+      let sound = try AVAudioFile(forReading: file)
+      XCTAssertEqual(sound.fileFormat.sampleRate, 48_000)
+      XCTAssertEqual(sound.fileFormat.channelCount, 2)
+      XCTAssertEqual(sound.fileFormat.settings[AVLinearPCMBitDepthKey] as? Int, 24)
+      XCTAssertEqual(Double(sound.length) / 48_000, take.seconds, accuracy: 0.001)
+      let all = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: sound.processingFormat, frameCapacity: AVAudioFrameCount(sound.length)))
+      try sound.read(into: all)
+      let left = try XCTUnwrap(all.floatChannelData)[0], n = Int(all.frameLength)
+      XCTAssertLessThan(abs(left[n - 1]), 0.0001, "it ends in nothing")
+      XCTAssertGreaterThanOrEqual((0..<n).reduce(0.0) { max($0, Double(abs(left[$1]))) }, peak * 0.5, "as loud as it was heard")
+    }
+  }
+
   /// The app's own way of holding the unit, through a reset of iOS's media services, asleep and awake.
   func testTheHostBuildsTheSoundAgainAroundTheSameEngine() throws {
     try autoreleasepool {

@@ -46,6 +46,8 @@ public final class GlowHost {
   public private(set) var asleep = false
   /// The recorded loops' file, once an app keeps them (`keepLoops`).
   public private(set) var loops: GlowLoops?
+  /// What is heard goes into a file while there is one (`record`, GlowTake).
+  public private(set) var take: GlowTake?
   /// How often the sound was built again around the engine.
   public private(set) var rebuilds = 0
   /// Over 0: the AVAudioEngine does not play to the hardware but makes sound when it is asked to, at most so many
@@ -155,6 +157,30 @@ public final class GlowHost {
     loops = GlowLoops(engine: engine, file: file, tell: tell)
   }
 
+  /// All that is heard from now on goes into a sound file too, until `endTake`. False: one is being made already, or
+  /// there is no sound to take. `done`: the file, or why there is none, on the main thread; also when the file ends by
+  /// itself, because the device is full.
+  @discardableResult
+  public func record(to file: URL, _ done: @escaping (Result<GlowTake.Made, Error>) -> Void) -> Bool {
+    guard take == nil, let node = node, !asleep else { return false }
+    do {
+      let new = try GlowTake(file: file) { [weak self] result in
+        self?.take?.leave()
+        self?.take = nil
+        done(result)
+      }
+      take = new
+      new.listen(to: node)
+      return true
+    } catch {
+      done(.failure(error))
+      return true
+    }
+  }
+
+  /// The file closes with the next sound that comes, faded out, so that it does not end in a click.
+  public func endTake() { take?.end() }
+
   /// The app goes to the background: iOS lets it finish what is not in the file yet.
   private func finishLoops() {
     guard let loops = loops else { return }
@@ -226,6 +252,7 @@ public final class GlowHost {
         self.unit = unit
         self.engine = unit.engine
         self.av.attach(node)
+        self.take?.listen(to: node)
         self.watchEngine()
         do {
           if self.manualFrames > 0 {
@@ -248,6 +275,7 @@ public final class GlowHost {
   /// The AVAudioEngine and the unit let go of (the engine stays): they are dead, or about to be made again.
   private func drop() {
     engine?.letGo()
+    take?.leave()
     av.stop()
     if let w = watchingEngine { NotificationCenter.default.removeObserver(w) }
     watchingEngine = nil

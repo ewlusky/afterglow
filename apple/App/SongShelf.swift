@@ -1,0 +1,132 @@
+// AFTERGLOW for the iPhone – the songs a person has: each a file of its own, with everything that makes it that song.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+//
+// The song that is open is not read from here: it is kept as it is played (App/Song.swift, Extras.swift, Kit/GlowLoops.swift)
+// and is put on the shelf when another one opens (App/Songs.swift). Nothing of Apple's here: tested on Linux too
+// (KitTests/LookTests.swift).
+
+import Foundation
+import GlowCore
+
+struct SavedSong: Codable, Equatable {
+  /// What this build writes. A file with a larger number is a newer app's: it is left alone.
+  static let format = 1
+
+  let id: UUID
+  var name: String
+  var changed = Date()
+  var song: Song
+  var extras: Extras
+  var book: ChordBook
+  /// Every loop of every slot (glowcore.h glow_song_*).
+  var loops: Data
+
+  init(id: UUID, name: String, song: Song, extras: Extras, book: ChordBook, loops: Data) {
+    self.id = id
+    self.name = name
+    self.song = song
+    self.extras = extras
+    self.book = book
+    self.loops = loops
+  }
+
+  private enum Keys: String, CodingKey { case format, id, name, changed, song, extras, book, loops }
+
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: Keys.self)
+    try c.encode(SavedSong.format, forKey: .format)
+    try c.encode(id, forKey: .id)
+    try c.encode(name, forKey: .name)
+    try c.encode(changed, forKey: .changed)
+    try c.encode(song, forKey: .song)
+    try c.encode(extras, forKey: .extras)
+    try c.encode(book, forKey: .book)
+    try c.encode(loops, forKey: .loops)
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: Keys.self)
+    guard try c.decode(Int.self, forKey: .format) <= SavedSong.format else {
+      throw DecodingError.dataCorruptedError(forKey: .format, in: c, debugDescription: "a newer app's song")
+    }
+    id = try c.decode(UUID.self, forKey: .id)
+    name = try c.decode(String.self, forKey: .name)
+    changed = try c.decode(Date.self, forKey: .changed)
+    song = try c.decode(Song.self, forKey: .song)
+    loops = try c.decode(Data.self, forKey: .loops)
+    // (the loops and the sounds are the song: with dials that make no sense it still opens, with a new song's)
+    let e = try? c.decode(Extras.self, forKey: .extras), b = try? c.decode(ChordBook.self, forKey: .book)
+    extras = e.flatMap { $0.sane ? $0 : nil } ?? .new
+    book = b.flatMap { $0.tracks.count == ChordBook.count ? $0 : nil } ?? ChordBook()
+  }
+
+  /// How many loops it has.
+  var count: Int { max(0, Int(glow_song_loops([UInt8](loops), Int32(loops.count)))) }
+}
+
+struct SongShelf {
+  let folder: URL
+
+  /// Beside the loops' own file: iOS never empties it, and it goes into a backup.
+  static func home() -> URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Songs", isDirectory: true)
+  }
+
+  private func file(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".json") }
+
+  /// Every song that can be read, the last one played first.
+  func all() -> [SavedSong] {
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    return files.filter { $0.pathExtension == "json" }.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
+      .compactMap(read).sorted { $0.changed > $1.changed }
+  }
+
+  func read(_ id: UUID) -> SavedSong? {
+    guard let data = try? Data(contentsOf: file(id)), let s = try? JSONDecoder().decode(SavedSong.self, from: data), s.id == id else { return nil }
+    return s
+  }
+
+  /// Written whole or not at all: what was there before stays when it fails.
+  func write(_ s: SavedSong) throws {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try JSONEncoder().encode(s).write(to: file(s.id), options: .atomic)
+  }
+
+  func remove(_ id: UUID) throws { try FileManager.default.removeItem(at: file(id)) }
+
+  // MARK: names
+
+  /// "Song 3": the first number nobody has.
+  static func newName(beside names: [String]) -> String {
+    var n = 1
+    while names.contains("Song \(n)") { n += 1 }
+    return "Song \(n)"
+  }
+
+  /// "Rain copy", then "Rain copy 2".
+  static func copyName(of name: String, beside names: [String]) -> String {
+    var n = 1, new = name + " copy"
+    while names.contains(new) {
+      n += 1
+      new = "\(name) copy \(n)"
+    }
+    return new
+  }
+
+  /// What a person typed, as a name; nil: nothing is left of it.
+  static func tidy(_ typed: String) -> String? {
+    let s = typed.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    return s.isEmpty ? nil : String(s.prefix(60))
+  }
+
+  /// A recording's file: the song's name without what no file name may have, and the moment.
+  static func soundFile(_ name: String, _ now: Date, zone: TimeZone = .current) -> String {
+    let bad = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
+    let plain = name.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = zone
+    f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+    return (plain.isEmpty ? "Song" : plain) + " " + f.string(from: now) + ".wav"
+  }
+}

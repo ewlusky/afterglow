@@ -515,6 +515,70 @@ final class LookTests: XCTestCase {
     XCTAssertNil(Extras.kept(in: store), "what makes no sense is left")
   }
 
+  /// A new song after another one is as the first song was.
+  func testANewSongStartsAsTheFirstDid() throws {
+    let name = "look-tests-new-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    let first = Extras.begin(try XCTUnwrap(GlowEngine()), store)
+    let engine = try XCTUnwrap(GlowEngine())
+    var other = Extras.new
+    for t in 0..<4 { (other.tracks[t].shape, other.tracks[t].rhythm, other.tracks[t].stays, other.tracks[t].busy) = (3, 2, true, 90) }
+    other.cards = [5, 1, 9, 12].map { EffectDial(kind: $0, x: 0.1, y: 0.9, z: 0.2, stays: true) }
+    XCTAssertNotEqual(Extras.wear(other, engine).tracks, first.tracks)
+    XCTAssertEqual(Extras.wear(.new, engine), first)
+  }
+
+  /// The songs a person has: each comes back as it was put away, and one that cannot be read harms no other.
+  func testSongsAreKeptWhole() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let shelf = SongShelf(folder: folder)
+    XCTAssertEqual(shelf.all(), [])
+    var song = Song(defaults: [3, 1, 4, 2])
+    (song.key, song.tempo, song.tracks[2].mine, song.tracks[1].macros) = (7, 133, "a pack/a sound", [0.1, 0.2, 0.3])
+    var book = ChordBook()
+    book.give(.sus4, to: 5, track: 1)
+    var extras = Extras.new
+    extras.cards[1].stays = true
+    let loops = Data([0x41, 0x47, 0x4C, 0x4B, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    var one = SavedSong(id: UUID(), name: "Rain", song: song, extras: extras, book: book, loops: loops)
+    one.changed = Date(timeIntervalSinceReferenceDate: 1000)
+    var two = SavedSong(id: UUID(), name: "Sun", song: Song(defaults: [0, 1, 2, 3]), extras: .new, book: ChordBook(), loops: Data())
+    two.changed = Date(timeIntervalSinceReferenceDate: 2000)
+    try shelf.write(one)
+    try shelf.write(two)
+    XCTAssertEqual(shelf.all(), [two, one], "the last one played first, and nothing of either is lost")
+    XCTAssertEqual(one.count, 3)
+    XCTAssertEqual(two.count, 0)
+    func edit(_ s: SavedSong, _ change: (inout [String: Any]) -> Void) throws {
+      let file = folder.appendingPathComponent(s.id.uuidString + ".json")
+      var j = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+      change(&j)
+      try JSONSerialization.data(withJSONObject: j).write(to: file)
+    }
+    try edit(one) { $0["extras"] = ["tracks": [Int]()] }
+    XCTAssertEqual(shelf.read(one.id)?.extras, .new, "dials that make no sense do not cost the song")
+    XCTAssertEqual(shelf.read(one.id)?.loops, loops)
+    try edit(two) { $0["format"] = SavedSong.format + 1 }
+    XCTAssertNil(shelf.read(two.id), "a newer app's song is left alone")
+    try edit(one) { $0["loops"] = nil }
+    XCTAssertEqual(shelf.all(), [], "one whose loops are gone is not opened as if it had none")
+    try shelf.remove(one.id)
+    XCTAssertThrowsError(try shelf.remove(one.id))
+  }
+
+  func testSongsAndRecordingsHaveNames() throws {
+    XCTAssertEqual(SongShelf.newName(beside: []), "Song 1")
+    XCTAssertEqual(SongShelf.newName(beside: ["Song 1", "Song 3"]), "Song 2")
+    XCTAssertEqual(SongShelf.copyName(of: "Rain", beside: ["Rain"]), "Rain copy")
+    XCTAssertEqual(SongShelf.copyName(of: "Rain", beside: ["Rain", "Rain copy"]), "Rain copy 2")
+    XCTAssertEqual(SongShelf.tidy("  Late\nnight "), "Late night")
+    XCTAssertNil(SongShelf.tidy(" \n "))
+    let zone = try XCTUnwrap(TimeZone(identifier: "UTC")), then = Date(timeIntervalSince1970: 0)
+    XCTAssertEqual(SongShelf.soundFile("A/B: c", then, zone: zone), "A B  c 1970-01-01 00.00.00.wav")
+    XCTAssertEqual(SongShelf.soundFile("..", then, zone: zone), "Song 1970-01-01 00.00.00.wav")
+  }
+
   /// The rings know where the arp is only while it plays.
   func testTheRingsFollowTheArp() throws {
     let engine = try XCTUnwrap(GlowEngine())
