@@ -6,14 +6,14 @@ The Lightpad Block and the LUMI keys were made to be played with two apps, NOISE
 instruments to go on without them: one sound engine in plain C with the instruments built round it, a synthesizer of its own, and
 engines that play a person's own presets.
 
-| Product | For | Where | State, 24 December 2026 |
+| Product | For | Where | State, 27 December 2026 |
 |---|---|---|---|
 | **Cacophony** (in the code: AFTERGLOW) | iPhone, after NOISE (it runs on an iPad too) | [apple/](apple/README.md) | in private testing on TestFlight; not yet confirmed on a real device |
 | **Atelier** | iPad, after ROLI Studio: a Lightpad, LUMI keys and a second Lightpad at once | [apple/](apple/README.md) | the same |
 | **ATELIER Synth** | iPhone, iPad, Mac, and as a plug-in (AUv3): a synthesizer of its own, with MPE touch | [apple/Synth](apple/Synth/README.md) | built and tested; waits for its App Store Connect entry |
 | **AFTERGLOW for the FM-1** | the Mvave FM-1, played with a Lightpad | [the manual](app/README.md) | 0.10, in development. [Install page](https://evanlusky.com/fm1/native/#afterglow) |
 | The web pages | a browser on an iPad | [ipad/](ipad/README.md) | test builds, and what the native core is held against. No new work goes there |
-| **SOLO, TRIO, TROPIC** and RACK | engines that play preset files of the `.Strobe2`, `.Cypher2` and `.equatorpreset` kinds, and 29 effects | [solo](apple/Core/solo/README.md), [trio](apple/Core/trio/README.md), [tropic](apple/Core/tropic/README.md), [rack](apple/Core/rack/README.md) | tested, not in an app yet |
+| **SOLO, TRIO, TROPIC** and RACK | engines that play preset files of the `.Strobe2`, `.Cypher2` and `.equatorpreset` kinds, and 29 effects | [solo](apple/Core/solo/README.md), [trio](apple/Core/trio/README.md), [tropic](apple/Core/tropic/README.md), [rack](apple/Core/rack/README.md) | tested, and play in both apps |
 
 ## Start here
 
@@ -24,6 +24,7 @@ engines that play a person's own presets.
 - **You want to build it:** any Linux or Mac with clang and Node (more under [Building, testing, sending](HANDOFF.md#building-testing-sending)):
 
 ```sh
+sh tools/check.sh                      # every test that needs no Mac
 sh build.sh check                      # the sound engine, on the bench
 sh ipad/build.sh                       # the web pages, into ipad/dist (needs clang and lld for WebAssembly)
 sh apple/Core/test/run.sh plain        # the native apps' core

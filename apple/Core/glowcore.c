@@ -504,7 +504,6 @@ glow_sound *glow_sound_host(const uint8_t *sound, const ag_host *h, size_t bytes
   s->h = *h; s->rate = rate; s->gone = gone; s->bytes = bytes;
   return s;
 }
-int glow_sound_is_host(const glow_sound *s) { return s->h.render != 0; }
 static int sample_sane(uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le)
 {
   if ((ch != 1u && ch != 2u) || rate < 2000u || rate > 192000u || frames > 0x7FFFFFFFu / ch) return 0;

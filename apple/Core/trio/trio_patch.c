@@ -16,7 +16,6 @@ static const struct { const char *name; int kind; double lo, hi; } TAB[P_COUNT] 
 #undef P
 #undef INF
 int tr_kind(int p) { return TAB[p].kind; }
-const char *tr_name(int p) { return TAB[p].name; }
 double tr_lo(int p) { return TAB[p].lo; }
 double tr_hi(int p) { return TAB[p].hi; }
 

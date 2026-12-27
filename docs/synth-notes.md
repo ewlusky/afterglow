@@ -11,7 +11,7 @@ How it works and how it is tested is in [apple/Synth/README.md](../apple/Synth/R
 - A finger's press and slide freeze when it lifts.
 - The effects are the synth's own, not RACK's: RACK is made to play the effects that `.Strobe2` and `.Cypher2` presets name as the original does, oddities included, needs a C library's maths (not the
   same bits on every chip) and costs more than the synth's notes. Ours follow published work, named in `synth_fx.h`.
-- A bank of its own sounds: 23, each with a number it keeps for good (`FaceSound.number`).
+- A bank of its own sounds: 23 and a plain start, each with a number it keeps for good (`FaceSound.number`).
 - Before the first release: **find out in Logic whether adding a parameter moves recorded automation.** JUCE's authors say that Logic and GarageBand recall an AUv3's parameters by place. Then choose: a
   fixed list, spares, or only ever adding at the end.
 

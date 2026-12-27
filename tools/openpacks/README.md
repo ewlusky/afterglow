@@ -16,6 +16,21 @@ and put the zips in. The web apps take the same zips.
 What it reads is a person's own, and so is what it writes: neither ever goes into a repository, a build or a release.
 It opens no locked file (`.roliaudio`, `.equatorwavetable`), and of an original key map it reads the first 40 bytes.
 
+## When a pack arrives
+
+An Equator or Equator2 pack with open samples is a folder with its `.manifest`, its presets, and each sample set as `.wav` files with an `.sfz` and
+the original key map (`.roliinstrument`).
+
+1. Keep the pack as it came, and work on a copy.
+2. `openpacks.py FOLDER --check` reads every file, writes nothing, and names any set that is not sound. **"0 packs, 0 sample sets" means that it
+   tested nothing,** though it ends without an error: the pack's own files are missing.
+3. `openpacks.py FOLDER OUT` makes the zips; `putloops.py` finds missing loop points for `--loops`.
+4. `sh apple/Core/test/real.sh OUT` has the pages' reader and the apps' read them, on the owner's own machine.
+5. The zips go to a device by cable or through the Files app.
+
+Only WAV files with an SFZ, and none of a pack's own files: zip the folder as it is. The apps read loose SFZ instruments, and step 4 tests that zip too.
+What to check first, and which sounds each pack completes, is in the private folder's `HANDOFF-PRIVATE.md`.
+
 ## What it knows of the packs
 
 - **Sets are found by id, not by name.** A key map (`.roliinstrument`) begins with `ROLI`, four bytes and 32 hex
@@ -85,8 +100,8 @@ recordings as well.
 Packs of a library share sounds, and a copy in each zip would nearly triple it. So a sound that several packs hold lies
 in one zip, and the others say where: `glowneeds.txt`, a line for each set or wavetable that a preset of this zip plays
 and another zip has, the id, a space, that zip's name without its ending. Equator (1) presets are the exception: their
-zip has all they play. Whoever reads the zips has to look an id up in every zip that is open. **The apps do not do that
-yet**: until they do, a preset that needs another zip is one they cannot play.
+zip has all they play. Whoever reads the zips has to look an id up in every zip that is open: the native apps do for the
+presets that TROPIC plays (`glow_tropic.h`), the pages do not.
 
 ## Who reads it
 
