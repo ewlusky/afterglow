@@ -233,9 +233,11 @@ final class AtelierModel: ObservableObject {
   /// What the open song has of the stage. (A sound that was picked and is still on its way is the song's already.)
   var stageNow: GlowStage.Kept? {
     guard var now = stage?.kept else { return nil }
-    for a in [decoding].compactMap({ $0 }) + asked where picks[a.track] == a.pick { now.packs[a.track] = a.sound.id }
+    for a in coming { now.packs[a.track] = a.sound.id }
     return now
   }
+  /// The tracks whose knobs go back to where they were made once their new sound is there.
+  var freshSoon: [Int] { coming.filter { $0.done != nil }.map { $0.track } }
   var stageNew: GlowStage.Kept? { stage?.fresh }
 
   /// The loops as their file has them, once it has them all; nil when they could not all be kept.
@@ -246,14 +248,18 @@ final class AtelierModel: ObservableObject {
   /// The same, if it is so now.
   var loopsKept: Data? { host.loops?.whole }
 
-  /// Another song in place of this one: its loops, stopped, then its players. `done(false)`: its loops could not be put in, or
-  /// there are newer ones here than `old`, which were put away; nothing has changed.
-  func wear(_ next: GlowStage.Kept, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void) {
+  /// Another song in place of this one: its loops, stopped, then its players (`next`, asked for once the loops are in).
+  /// `done(false)`: its loops could not be put in, or there are newer ones here than `old`, which were put away; nothing has
+  /// changed.
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> GlowStage.Kept, _ done: @escaping (Bool) -> Void) {
     guard let kept = host.loops else { return done(false) }
     kept.replace(with: loops, old: old) { [weak self] ok in
       guard let self = self, ok, let stage = self.stage else { return done(false) }
+      let next = next()
       for t in self.picks.indices { self.picks[t] += 1 }        // (a sound still on its way was the other song's)
       self.asked = []
+      self.loadingTrack = -1
+      self.loading = nil
       self.returning = []
       stage.wear(next)
       self.owe()
@@ -456,14 +462,16 @@ final class AtelierModel: ObservableObject {
   /// track once the sound is on it (not when it could not be made ready, or another was picked meanwhile).
   /// While another is being decoded it waits its turn: the last one asked for on a track is the one that track gets.
   func play(_ sound: GlowPackSound, done: ((Int) -> Void)? = nil) {
-    guard slots != nil, loading != sound.id || loadingTrack != track else { return }
+    guard slots != nil, !coming.contains(where: { $0.track == track && $0.sound.id == sound.id }) else { return }
     picks[track] += 1
-    let next = Asked(sound: sound, track: track, pick: picks[track], done: done), busy = loading != nil
+    let next = Asked(sound: sound, track: track, pick: picks[track], done: done), busy = decoding != nil
     show(next)
     guard busy else { return load(next) }
     asked.removeAll { $0.track == next.track }
     asked.append(next)
   }
+  /// The sounds on their way that are still wanted, one a track at most.
+  private var coming: [Asked] { ([decoding].compactMap { $0 } + asked).filter { picks[$0.track] == $0.pick } }
   private struct Asked {
     let sound: GlowPackSound
     let track: Int

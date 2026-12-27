@@ -112,8 +112,8 @@ struct HeaderBar: View {
       Button { flip(.song) } label: {
         let on = desk.panel == .song || desk.panel == .songs
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-          // (a long name gives way: what stands beside it is played by)
-          if layout.width >= 1160 { Text(songs.name).font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color).frame(maxWidth: 120).fixedSize(horizontal: true, vertical: false) }
+          // (a long name is cut: what stands beside it is played by)
+          if layout.width >= 1160 { Text(short(songs.name)).font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
           Text(desk.keyWords()).font(.look(16.5)).foregroundColor((on ? Ink.onLight : Ink.cream).color)
           if layout.width >= 740 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
         }
@@ -133,6 +133,8 @@ struct HeaderBar: View {
       .accessibilityValue(model.sources.isEmpty ? "none connected" : "\(model.sources.count) connected")
     }
   }
+
+  private func short(_ name: String) -> String { name.count > 16 ? String(name.prefix(15)) + "…" : name }
 
   private func flip(_ p: StagePanel) {
     desk.stopShowing()

@@ -54,8 +54,8 @@ struct SavedSong: Codable, Equatable {
     body = try SongBody(from: decoder)
   }
 
-  /// How many loops it has.
-  var count: Int { max(0, Int(glow_song_loops([UInt8](loops), Int32(loops.count)))) }
+  /// How many loops it has (their file's head says it).
+  var count: Int { max(0, Int(glow_song_loops([UInt8](loops.prefix(16)), Int32(min(16, loops.count))))) }
 }
 
 struct SongShelf {
@@ -96,12 +96,13 @@ struct SongShelf {
     case all
     /// Its settings are here, and may have been changed since; the loops here are still the other song's.
     case loops
-    /// Nothing: its loops are here too, and may have been changed since.
+    /// Nothing: its loops are here too, and may have been changed since; or a loop was made in the song before it after that
+    /// was put away, and that one stays open.
     case nothing
   }
   /// `open`: whose the app's settings are. `kept`: the loops' file. `before`: the loops the other song was put away with.
   static func rest(open: UUID, coming: UUID, kept: Data, before: Data?) -> Rest {
-    if open != coming { return .all }
+    if open != coming { return before == nil || kept == before ? .all : .nothing }
     return kept == before ? .loops : .nothing
   }
 

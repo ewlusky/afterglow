@@ -22,7 +22,7 @@ struct SongBody: Codable, Equatable {
     stage = try c.decode(GlowStage.Kept.self, forKey: .stage)
     // (the loops and the sounds are the song: with dials that make no sense it still opens, with plain ones)
     let d = try? c.decode(Dials.self, forKey: .dials), b = try? c.decode(ChordBook.self, forKey: .book)
-    dials = d.flatMap { $0.sane ? $0 : nil } ?? Dials()
+    dials = d.flatMap { $0.sane ? $0 : nil } ?? .plain
     book = b.flatMap { $0.tracks.count == ChordBook.count ? $0 : nil } ?? ChordBook()
   }
 

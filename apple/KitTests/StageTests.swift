@@ -390,7 +390,7 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(stage.kept, song, "and the first one is back")
     XCTAssertEqual(p.strips.map { $0.sound }, song.sounds, "the pack's sound is still to come")
     XCTAssertEqual(p.strips.map { $0.muted }, [false, false, false, true])
-    XCTAssertEqual(GlowStage(engine: try XCTUnwrap(stageEngine()), keep: keep).kept, song, "also after a launch")
+    XCTAssertEqual(GlowStage(engine: engine, keep: keep).kept, song, "also after a launch")
 
     var odd = song
     (odd.sounds, odd.packs, odd.levels, odd.pans, odd.muted) = ([-3, 9999], [], [7, .nan, 0.5], [.infinity], [])
@@ -400,6 +400,9 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(stage.kept.levels, [1, fresh.levels[1], 0.5, fresh.levels[3]])
     XCTAssertEqual(stage.kept.pans, fresh.pans)
     XCTAssertEqual(stage.kept.muted, fresh.muted)
+    stage.wear(try JSONDecoder().decode(GlowStage.Kept.self, from: Data(#"{"sounds":[2,2,2,2]}"#.utf8)))
+    XCTAssertEqual(stage.kept.sounds, [2, 2, 2, 2], "a song of another build, that says no more than that")
+    XCTAssertEqual(stage.kept.levels, fresh.levels)
   }
 
   func testOneRecButtonForWhoeverPlayedLast() {

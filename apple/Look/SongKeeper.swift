@@ -24,9 +24,10 @@ protocol SongHome: AnyObject {
   func keepLoops(_ done: @escaping (Data?) -> Void)
   /// The same, if it is so now.
   var loopsKept: Data? { get }
-  /// Another song in place of this one: its loops, stopped, then its settings and sounds, kept at once. `done(false)`: its
-  /// loops could not be put in, or there are newer ones here than `old`, which were put away; nothing has changed.
-  func wear(_ next: SongBody, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void)
+  /// Another song in place of this one: its loops, stopped, then its settings and sounds, kept at once. `next` is asked for
+  /// them once the loops are in, while this song's own still stand. `done(false)`: its loops could not be put in, or there are
+  /// newer ones here than `old`, which were put away; nothing has changed.
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> SongBody, _ done: @escaping (Bool) -> Void)
   func say(_ words: String)
 }
 
@@ -91,7 +92,7 @@ final class SongKeeper {
       switch SongShelf.rest(open: self.id, coming: s.id, kept: kept, before: before) {
       case .all: self.land(s, over: kept) { [weak self] ok in if !ok { self?.astray() } }
       case .loops:
-        home.wear(home.songNow ?? s.body, loops: s.loops, old: kept) { [weak self] ok in
+        home.wear(loops: s.loops, old: kept, { [weak home] in home?.songNow ?? s.body }) { [weak self] ok in
           self?.busy = false
           if ok { self?.arrived(s.id) } else { self?.astray() }
         }
@@ -129,6 +130,11 @@ final class SongKeeper {
 
   func remove(_ s: SavedSong) {
     guard !busy, s.id != id else { return }
+    // (until the open one's loops are in their file, only the one before it says whose the loops there are)
+    guard store.string(forKey: SongKeeper.comingKey) == nil || store.string(forKey: SongKeeper.beforeKey) != s.id.uuidString else {
+      home?.say("Your loops are still being saved. Try again in a moment.")
+      return
+    }
     do { try shelf.remove(s.id) } catch { home?.say("“\(s.name)” could not be deleted: \(error.localizedDescription)") }
     look()
   }
@@ -165,7 +171,7 @@ final class SongKeeper {
           return home.say("A new song could not be made: \(error.localizedDescription)")
         }
       }
-      self.land(s, over: loops) { [weak self] ok in
+      self.land(s, over: loops, putAway: true) { [weak self] ok in
         guard !ok, let self = self else { return }
         if fresh { try? self.shelf.remove(s.id) }
         self.look()
@@ -193,12 +199,16 @@ final class SongKeeper {
     }
   }
 
-  /// A song that is on the shelf takes the open one's place.
-  private func land(_ s: SavedSong, over old: Data?, _ done: @escaping (Bool) -> Void) {
+  /// A song that is on the shelf takes the open one's place. `putAway`: that one went onto the shelf a moment ago, and what was
+  /// turned since then is its too. (Not after a launch: its settings may be half the other's by then.)
+  private func land(_ s: SavedSong, over old: Data?, putAway: Bool = false, _ done: @escaping (Bool) -> Void) {
     guard let home = home else { return done(false) }
     store.set(id.uuidString, forKey: SongKeeper.beforeKey)
     store.set(s.id.uuidString, forKey: SongKeeper.comingKey)
-    home.wear(s.body, loops: s.loops, old: old) { [weak self] ok in
+    home.wear(loops: s.loops, old: old, { [weak self] in
+      if putAway, let self = self, let loops = old, let now = self.home?.songNow { try? self.shelf.write(SavedSong(id: self.id, name: self.name, body: now, loops: loops)) }
+      return s.body
+    }) { [weak self] ok in
       guard let self = self else { return done(false) }
       self.busy = false
       guard ok else {
@@ -225,11 +235,11 @@ final class SongKeeper {
 
   /// Nobody knows whose the loops in the app are: they become a song of their own, so that they take no other's place.
   private func astray() {
-    store.removeObject(forKey: SongKeeper.comingKey)
     id = UUID()
     look()
     name = SongShelf.newName(beside: others.map { $0.name })
     note()
+    store.removeObject(forKey: SongKeeper.comingKey)
     home?.say("Your songs are safe. What was open is now “\(name)”.")
   }
 }

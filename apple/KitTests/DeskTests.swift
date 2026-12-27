@@ -748,7 +748,7 @@ final class DeskTests: XCTestCase {
 
     try Data(json.replacingOccurrences(of: "\"slots\"", with: "\"slats\"").utf8).write(to: file)
     let odd = try XCTUnwrap(shelf.read(s.id))
-    XCTAssertEqual(odd.body.dials, Dials())
+    XCTAssertEqual(odd.body.dials, .plain)
     XCTAssertEqual(odd.body.stage, s.body.stage)
     XCTAssertEqual(odd.loops, s.loops)
     try Data(json.replacingOccurrences(of: "\"stage\"", with: "\"state\"").utf8).write(to: file)

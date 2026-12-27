@@ -72,6 +72,13 @@ struct Dials: Equatable, Codable {
     return (new, kept(in: store).map { wear($0, engine) } ?? new)
   }
 
+  /// In place of what makes no sense: nothing turned, and the four effects.
+  static var plain: Dials {
+    var d = Dials()
+    d.slots = Effects.first.map { Card(kind: $0) }
+    return d
+  }
+
   var sane: Bool { tracks.count == GlowStage.tracks && slots.count == Dials.cards && tracks.allSatisfy { $0.knobs.count == 3 } }
 
   // MARK: kept between launches

@@ -845,7 +845,9 @@ final class StageDesk: ObservableObject {
 extension StageDesk: SongHome {
   var songNow: SongBody? {
     guard ready, let stage = model?.stageNow else { return nil }
-    return SongBody(stage: stage, dials: dials, book: book)
+    var d = dials
+    for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
+    return SongBody(stage: stage, dials: d, book: book)
   }
   func songNew() -> SongBody? {
     guard ready, let stage = model?.stageNew else { return nil }
@@ -861,10 +863,15 @@ extension StageDesk: SongHome {
   }
   func keepLoops(_ done: @escaping (Data?) -> Void) { if let model = model { model.keepLoops(done) } else { done(nil) } }
   var loopsKept: Data? { model?.loopsKept }
-  func wear(_ next: SongBody, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void) {
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> SongBody, _ done: @escaping (Bool) -> Void) {
     guard let model = model else { return done(false) }
-    model.wear(next.stage, loops: loops, old: old) { [weak self] ok in
-      if ok { self?.wear(next) }
+    var body: SongBody?
+    model.wear(loops: loops, old: old, {
+      let b = next()
+      body = b
+      return b.stage
+    }) { [weak self] ok in
+      if ok, let b = body { self?.wear(b) }
       done(ok)
     }
   }

@@ -19,10 +19,15 @@ final class AfterglowHome: SongHome {
   func songLeaves() { if app?.taking ?? false { app?.endTake() } }
   func keepLoops(_ done: @escaping (Data?) -> Void) { if let app = app { app.keepLoops(done) } else { done(nil) } }
   var loopsKept: Data? { app?.loopsKept }
-  func wear(_ next: SongBody, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void) {
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> SongBody, _ done: @escaping (Bool) -> Void) {
     guard let app = app else { return done(false) }
-    app.wear(next.song, loops: loops, old: old) { [weak self] ok in
-      if ok { self?.desk?.wear(next.extras, next.book) }
+    var body: SongBody?
+    app.wear(loops: loops, old: old, {
+      let b = next()
+      body = b
+      return b.song
+    }) { [weak self] ok in
+      if ok, let b = body { self?.desk?.wear(b.extras, b.book) }
       done(ok)
     }
   }

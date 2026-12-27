@@ -619,7 +619,7 @@ final class LookTests: XCTestCase {
   private final class PretendApp: SongHome, SongNotes {
     static let folders = FileManager.default.temporaryDirectory.appendingPathComponent("songs-\(getpid())")
     let folder = PretendApp.folders.appendingPathComponent(UUID().uuidString)
-    private(set) var left: Left
+    var left: Left
     private(set) var steps: [Left] = []
     /// The loops that are in the engine: in the file a moment later (`later`).
     var engine: Data
@@ -667,9 +667,10 @@ final class LookTests: XCTestCase {
       done(left.loops)
     }
     var loopsKept: Data? { left.loops == engine ? engine : nil }
-    func wear(_ next: SongBody, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void) {
+    func wear(loops: Data, old: Data?, _ next: @escaping () -> SongBody, _ done: @escaping (Bool) -> Void) {
       let go: () -> Void = { [unowned self] in
         guard self.engine == self.left.loops, old == nil || old == self.left.loops else { return done(false) }
+        let next = next()
         self.engine = loops
         self.left.body.song = next.song
         self.step("its song")
@@ -790,6 +791,47 @@ final class LookTests: XCTestCase {
     try openAgain(app.steps, [rain, sun, snow])
   }
 
+  /// While Sun's loops are on their way in, Rain is still what is played: what is turned in it is Rain's, and a loop that is
+  /// closed in it keeps it open, also when the app is ended just then.
+  func testWhatIsPlayedWhileASongOpensIsTheOldOnes() throws {
+    let rain = made("Rain", 1), sun = made("Sun", 2)
+    var played = rain
+    let app = try self.app([rain, sun])
+    app.slow = true
+    app.keeper.open(sun)
+    app.left.body.song.tempo = 99
+    played.body.song.tempo = 99
+    app.waiting?()
+    XCTAssertEqual(app.keeper.name, "Sun")
+    app.later()
+    turn(0.7)
+    same(app.all["Rain"], played, "after Sun was opened")
+    same(app.all["Sun"], sun, "after it was opened")
+
+    let cut = try self.app([rain, sun])
+    cut.slow = true
+    cut.keeper.open(sun)
+    cut.engine = Data([0x41, 0x47, 0x4C, 0x4B, 2, 9, 0, 0])
+    cut.later()
+    played = rain
+    played.loops = cut.engine
+    try openAgain([try XCTUnwrap(cut.steps.last)], [played, sun])
+  }
+
+  /// Until the loops' file has Sun's loops, only Rain on the shelf says whose the loops there are.
+  func testTheSongBeforeIsNotDeletedTooSoon() throws {
+    let rain = made("Rain", 1), sun = made("Sun", 2)
+    let app = try self.app([rain, sun])
+    app.keeper.open(sun)
+    app.keeper.remove(try XCTUnwrap(app.keeper.others.first))
+    XCTAssertEqual(app.keeper.others.map { $0.name }, ["Rain"])
+    XCTAssertEqual(app.said, ["Your loops are still being saved. Try again in a moment."])
+    app.later()
+    turn(0.7)
+    app.keeper.remove(try XCTUnwrap(app.keeper.others.first))
+    XCTAssertEqual(app.keeper.others.count, 0)
+  }
+
   func testASongThatCannotBePutAwayStaysOpen() throws {
     let rain = made("Rain", 1), sun = made("Sun", 2)
     let app = try self.app([rain, sun])
@@ -839,6 +881,8 @@ final class LookTests: XCTestCase {
   func testAnOpeningCutShortIsFinished() {
     let a = UUID(), b = UUID(), old = Data([1]), new = Data([2]), played = Data([3])
     XCTAssertEqual(SongShelf.rest(open: a, coming: b, kept: old, before: old), .all, "nothing had come yet")
+    XCTAssertEqual(SongShelf.rest(open: a, coming: b, kept: played, before: old), .nothing, "a loop was closed in the one before: it stays")
+    XCTAssertEqual(SongShelf.rest(open: a, coming: b, kept: old, before: nil), .all)
     XCTAssertEqual(SongShelf.rest(open: b, coming: b, kept: old, before: old), .loops, "its settings had, and stay as they are now")
     XCTAssertEqual(SongShelf.rest(open: b, coming: b, kept: new, before: old), .nothing)
     XCTAssertEqual(SongShelf.rest(open: b, coming: b, kept: played, before: old), .nothing, "what was played since is not lost")

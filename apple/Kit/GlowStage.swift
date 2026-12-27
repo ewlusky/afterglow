@@ -585,6 +585,22 @@ public final class GlowStage {
     public var levels: [Float]
     public var pans: [Float]
     public var muted: [Bool]
+
+    init(sounds: [Int], packs: [String], levels: [Float], pans: [Float], muted: [Bool]) {
+      (self.sounds, self.packs, self.levels, self.pans, self.muted) = (sounds, packs, levels, pans, muted)
+    }
+
+    /// (without its sounds it is none; anything else that is missing is as in a new song: `wear`)
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      sounds = try c.decode([Int].self, forKey: .sounds)
+      packs = try c.decodeIfPresent([String].self, forKey: .packs) ?? []
+      levels = try c.decodeIfPresent([Float].self, forKey: .levels) ?? []
+      pans = try c.decodeIfPresent([Float].self, forKey: .pans) ?? []
+      muted = try c.decodeIfPresent([Bool].self, forKey: .muted) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey { case sounds, packs, levels, pans, muted }
   }
 
   /// What a song has of this stage now.
