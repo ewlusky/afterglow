@@ -1026,21 +1026,26 @@ enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4, Y_FALL2 = 76, Y_GONE
 enum { Y_POS, Y_SEMI, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2PITCH, Y_E2FM, Y_E2POS, Y_LDELAY, Y_LAMP, Y_LPOS, Y_GLIDE, Y_PAN, Y_LZERO, Y_E2ZERO };
 
 /* ---- a preset becomes a voice ---------------------------------------------------------------------------------------------- */
-/* What is known of a preset as it is read, one step after another: glow_preset_voice, below, has them in their order. */
+/* What is known of a preset as it is read. Each part is filled by the step named above it, and means nothing before;
+   glow_preset_voice, below, has the steps in their order. */
 typedef struct {
-  patch P;
-  roles R;                             /* who is who */
-  state T, B;                          /* a typical touch; the base: that touch, the chosen envelope at nothing, the chosen LFO in its middle */
-  double lref[2], eref[5];             /* how far each LFO's and envelope's level ever comes */
-  double lr, er;                       /* the chosen ones' (0: none is chosen) */
-  vec base;                            /* the sound at the base, less what the kept routes bring */
-  double lvib, lcut, lamp, lpos;       /* what the chosen LFO moves */
-  double e2cut, e2pitch, e2fm, e2pos;  /* what the chosen envelope moves */
-  double lzero, e2zero;                /* how much of either is not there at rest */
-  double ka2, kd2;                     /* what the kept routes to ATK and DEC take off envelope 2's */
+  patch P;                             /* parse */
+  state T;                             /* typical: a typical touch */
+  roles R;                             /* who_is_who and movers: which parts of the preset are the engine's */
+  double lref[2], eref[5];             /* reaches: how far each LFO's and envelope's level ever comes */
+  /* the_base */
+  double lr, er;                       /* the reach of the chosen LFO and envelope (0: none is chosen) */
+  state B;                             /* the base: a typical touch, the chosen envelope at nothing, the chosen LFO in its middle */
+  vec base;                            /* the sound there; rest_in_the_middle and settle_base move it to where the voice rests */
+  double lvib, lcut, lamp, lpos;       /* what the chosen LFO moves (settle_base: as much of it as is written) */
+  double e2cut, e2pitch, e2fm, e2pos;  /* what the chosen envelope moves (the same) */
+  /* from_strike ... from_macros */
   cands cs;                            /* the routes offered */
-  cand *keep[8]; int nk;               /* the routes kept */
-  int mac[3];                          /* the macros that are the engine's three (-1: none) */
+  int mac[3];                          /* from_macros: the preset's macros that are the engine's three (-1: none) */
+  cand *keep[8]; int nk;               /* keep_eight: the routes kept */
+  /* settle_base */
+  double lzero, e2zero;                /* how much of the LFO's and the envelope's reach is not there at rest */
+  double ka2, kd2;                     /* what envelope 2's rise and fall are multiplied by, for the kept routes to ATK and DEC */
 } reading;
 static const double STRIKE = 0.75;
 
@@ -1400,7 +1405,7 @@ static void keep_eight(reading *V)
 
 /* An LFO that only goes one way (0 to 1) moves what it moves around the middle of its reach, and the engine's goes
    both ways around the sound's own: so the sound rests in that middle. With as much of the LFO as there is at
-   rest, not with all a touch can bring in (above: for its reach), or a filter would rest far too open. */
+   rest, not with all a touch can bring in (the_base: for its reach), or a filter would rest far too open. */
 static void rest_in_the_middle(reading *V)
 {
   const vec was = V->base; vec own = was;
@@ -1409,13 +1414,13 @@ static void rest_in_the_middle(reading *V)
   V->base.cut += own.cut - was.cut; V->base.pitch += own.pitch - was.pitch; V->base.pos += own.pos - was.pos;
 }
 
-/* the base gives up what the kept routes bring, and nothing opens the filter past where a second one stands */
-static void give_up(reading *V)
+/* The base as it is written: nothing opens the filter past where a second low-pass stands, and what the kept routes
+   bring, or what waits for a touch, is taken off. */
+static void settle_base(reading *V)
 {
   const roles *R = &V->R;
   int ldepth = 0, e2depth = 0;
-  rest_in_the_middle(V);
-  if (V->base.cut > R->cap) V->base.cut = R->cap;             /* (a second low-pass in the way: no further than that) */
+  if (V->base.cut > R->cap) V->base.cut = R->cap;     /* (a second low-pass in the way: no further than that) */
   if (V->base.cut + V->e2cut > R->cap) V->e2cut = R->cap - V->base.cut;
   if (V->base.cut + fabs(V->lcut) > R->cap) V->lcut = (V->lcut < 0 ? -1 : 1) * (R->cap - V->base.cut);
   /* the base gives up what a kept route of the strike already brings at the typical strike */
@@ -1558,7 +1563,7 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     ok = from_slide(V);
   }
   if (ok) { from_lift(V); ok = from_macros(V); }
-  if (ok) { keep_eight(V); give_up(V); written(V, sound, synth); }
+  if (ok) { keep_eight(V); rest_in_the_middle(V); settle_base(V); written(V, sound, synth); }
   free(V);
   return ok;
 }
