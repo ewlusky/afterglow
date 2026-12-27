@@ -151,30 +151,93 @@ final class CacophonyTaps: Taps {
     XCTAssertEqual(states, ["No loop", "No loop", "No loop", "No loop"])
   }
 
+  /// The open song's name, with its page up. (Songs of the tests before are still there: a new start forgets the settings
+  /// and the loops, not the shelf.)
+  private func called() throws -> String { try see("This song is called ").label.replacingOccurrences(of: "This song is called ", with: "") }
+
+  private func away() { XCTAssertTrue(until(15) { !sees("Home note") }, "the song's page stays up") }
+
   func testTwoSongsKeepTheirLoops() throws {
     try open()
     try lay(kit)
     try song()
+    let first = try called()
     try tap("New song")
+    away()
     XCTAssertTrue(until(15) { states == ["No loop", "No loop", "No loop", "No loop"] }, "a new song has loops: \(states)")
     try lay(0)
     try song()
-    try tap("Your songs (2)")
+    let second = try called()
+    note("the songs are \(first) and \(second)")
+    XCTAssertNotEqual(first, second)
+    try tap("Your songs (")
     try see("Open now")
     picture("songs")
-    try tap("Song 1, ")
+    try tap(first + ", ")
     XCTAssertTrue(until(20) { states.count == 4 && states[kit] != "No loop" && states[0] == "No loop" }, "the first song: \(states)")
     note("first song: \(states)")
     try song()
-    try tap("Your songs (2)")
-    try tap("Song 2, ")
+    try tap("Your songs (")
+    try tap(second + ", ")
     XCTAssertTrue(until(20) { states.count == 4 && states[0] != "No loop" && states[kit] == "No loop" }, "the second song: \(states)")
     wait(3)
     app.terminate()
     try open(fresh: false)
     XCTAssertTrue(until(20) { states.count == 4 && states[0] != "No loop" && states[kit] == "No loop" }, "the second song after the app was closed: \(states)")
     try song()
-    try see("This song is called Song 2")
+    XCTAssertEqual(try called(), second)
+  }
+
+  func testNamingCopyingAndDeletingASong() throws {
+    try open()
+    try lay(kit)
+    try song()
+    try tap("This song is called ")
+    try see("Name this song")
+    let field = app.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Rain")
+    try tap("Save")
+    XCTAssertTrue(until(5) { (try? called()) == "Rain" }, "not renamed: \((try? called()) ?? "?")")
+    try tap("Your songs")
+    try tap("More for Rain")
+    try tap("Make a copy")
+    let copy = until(10) { look().contains { $0.type == .button && $0.label.hasPrefix("Rain ") } }
+    let rows = look().filter { $0.type == .button && $0.label.contains(" bpm, ") }.map { $0.label }
+    note("after a copy: \(rows)")
+    picture("copied")
+    XCTAssertTrue(copy, "no copy of it: \(rows)")
+    let more = try XCTUnwrap(look().first { $0.label.hasPrefix("More for Rain ") })
+    spot(more.middle).tap()
+    try tap("Delete")
+    try tap("Delete the song")
+    XCTAssertTrue(until(10) { !look().contains { $0.type == .button && $0.label.hasPrefix("Rain ") } }, "the copy is still there")
+    XCTAssertTrue(sees("Open now"))
+    try tap("Close")
+    try tap("Close")
+    away()
+    XCTAssertTrue(state(kit, goes), "the open song lost its loop: \(states)")
+  }
+
+  /// The app is closed while its sound goes into a file: what there is of it is kept.
+  func testARecordingThatWasCutOffIsKept() throws {
+    try open()
+    try front(kit)
+    try song()
+    try tap("Record the sound to a file")
+    away()
+    try play(3)
+    wait(4)
+    app.terminate()
+    try open(fresh: false)
+    let told = sees("cut off", within: 5)
+    note("it says so: \(told)")
+    picture("cut-off")
+    try song()
+    try tap("Your songs")
+    XCTAssertTrue(sees("Recordings", within: 5), "no recording under Your songs")
+    picture("kept")
   }
 
   /// B13 of the third round: with the sound going into a file Record had no count-in. One drum, then nothing for bars while
@@ -348,7 +411,8 @@ final class CacophonyTaps: Taps {
     wait(1)
     for way in ["first", "second"] {
       let all = look(), screen = app.frame
-      let chords = all.filter { $0.type == .button && ($0.label.contains("major") || $0.label.contains("minor") || $0.label.contains("diminished")) && $0.frame.minY > 150 && !$0.label.hasPrefix("Key ") }
+      let chords = all.filter { $0.type == .button && $0.label.range(of: #"^[A-G][♭♯]?(m|°|\+)?(, .*)?$"#, options: .regularExpression) != nil && $0.frame.minY > 200 }
+      XCTAssertGreaterThan(chords.count, 6, "no chords to tap")
       let small = chords.filter { min($0.frame.width, $0.frame.height) < 40 }
       note("\(way) layout: \(chords.count) chords, sizes \(chords.map { "\($0.label) \(Int($0.frame.width))x\(Int($0.frame.height))" })")
       note("\(way) layout, under 40 points: \(small.map { $0.label })")
