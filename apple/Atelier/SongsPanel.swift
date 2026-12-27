@@ -1,5 +1,6 @@
 // ATELIER for the iPad – a person's songs (Look/SongKeeper.swift): the open one's name and a new one over the key and the
-// speed, and all of them in a panel of their own, each with the faces of its four sounds.
+// speed, and all of them in a panel of their own, each with the faces of its four sounds; under them the recordings
+// (Look/TakeViews.swift).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -34,6 +35,23 @@ private struct NewSongButton: View {
     } label: { Text("New song") }
       .buttonStyle(Chip(height: 48, size: 16, wide: false, whole: true, round: 24, padding: 22))
       .disabled(songs.busy || model.picture.recording >= 0)
+  }
+}
+
+/// The sound into a file, or the end of that: the panel goes, and what is played is in it.
+struct RecordSound: View {
+  @EnvironmentObject private var desk: StageDesk
+  @EnvironmentObject private var songs: Songs
+  @EnvironmentObject private var takes: Takes
+  var body: some View {
+    Button {
+      desk.panel = nil
+      guard !takes.going else { return takes.end() }
+      desk.say("Your recording begins with the first sound.")
+      takes.begin(named: songs.name)
+    } label: { Label(takes.going ? "Stop recording the sound" : "Record the sound to a file", systemImage: takes.going ? "stop.fill" : "waveform") }
+      .buttonStyle(Chip(on: takes.going, height: 56, size: 17, round: 18))
+      .disabled(songs.busy)
   }
 }
 
@@ -77,7 +95,7 @@ struct SongsPanel: View {
           .disabled(songs.busy || model.picture.recording >= 0)
         }
         .padding(.top, 6)
-        .padding(.bottom, 10)
+        TakeList().padding(.bottom, 10)
       }
       .scrollIndicators(.hidden)
     }

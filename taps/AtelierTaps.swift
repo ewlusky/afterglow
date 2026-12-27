@@ -280,6 +280,64 @@ final class AtelierTaps: Taps {
     XCTAssertTrue(state(0, goes), "the open song lost its loop: \(parts(0))")
   }
 
+  // MARK: the sound as a file
+
+  /// A loop goes round, all that is heard goes into a file, and the file can be sent on. (taps/wav.py looks into it.)
+  func testRecordingTheSound() throws {
+    try open()
+    try lay(0)
+    try song()
+    picture("song")
+    try tap("Record the sound to a file")
+    try see("Stop recording the sound")
+    XCTAssertTrue(until(10) { !sees("Home note") }, "the panel stays up")
+    wait(2)
+    picture("taking")
+    try play(1, 3)
+    wait(6)
+    try tap("Stop recording the sound")
+    try see("Your recording", within: 15)
+    picture("taken")
+    note("the sheet: " + (look().first { $0.label.contains(", 0:") }?.label ?? "no length"))
+    try tap("Done")
+    XCTAssertTrue(state(0, goes), "the loop goes on: \(parts(0))")
+    try song()
+    try tap("Your songs")
+    try see("Recordings")
+    let share = look().filter { $0.label.hasPrefix("Share ") }
+    XCTAssertGreaterThan(share.count, 0, "nothing to send on")
+    picture("recordings")
+    spot(try XCTUnwrap(share.first).middle).tap()
+    wait(5)
+    picture("share")
+    note("the share sheet: \(app.otherElements["ActivityListView"].exists), " + look().map { $0.label }.filter { $0.contains("Files") || $0.contains("AirDrop") || $0.contains("Copy") }.prefix(5).joined(separator: ", "))
+  }
+
+  /// The app is closed while its sound goes into a file: what there is of it is kept, and can be deleted.
+  func testARecordingThatWasCutOffIsKept() throws {
+    try open()
+    try song()
+    try tap("Record the sound to a file")
+    XCTAssertTrue(until(10) { !sees("Home note") })
+    try play(0)
+    wait(4)
+    let before = look().filter { $0.label == "Stop recording the sound" }.count
+    XCTAssertEqual(before, 1)
+    app.terminate()
+    try open(fresh: false)
+    note("it says so: \(sees("cut off", within: 6))")
+    try song()
+    try tap("Your songs")
+    try see("Recordings", within: 5)
+    let files = look().filter { $0.label.hasPrefix("Share ") }.count
+    picture("kept")
+    let one = try XCTUnwrap(look().first { $0.label.hasPrefix("Share ") }).label.replacingOccurrences(of: "Share ", with: "")
+    try tap("More for \(one)")
+    try tap("Delete")
+    try tap("Delete the recording")
+    XCTAssertTrue(until(10) { look().filter { $0.label.hasPrefix("Share ") }.count == files - 1 }, "it is still there")
+  }
+
   func testNoFingerLeavesANote() throws {
     try open()
     let pads = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Pads"))

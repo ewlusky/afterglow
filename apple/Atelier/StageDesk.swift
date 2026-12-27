@@ -860,6 +860,7 @@ extension StageDesk: SongHome {
   func songLeaves() {
     stopShowing()
     quiet()
+    if let takes = model?.takes, takes.going { takes.end() }
   }
   func keepLoops(_ done: @escaping (Data?) -> Void) { if let model = model { model.keepLoops(done) } else { done(nil) } }
   var loopsKept: Data? { model?.loopsKept }

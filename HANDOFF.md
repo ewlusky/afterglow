@@ -121,7 +121,8 @@ In order of value:
 1. **Hear and touch both apps on real devices.** Everything else is worth more once this is known.
 2. **Measure SOLO, TRIO and TROPIC on an iPad.** Atelier's page of your own sounds shows the load, and counts the blocks that came too late.
    Nobody has compared any engine by ear yet either.
-3. **The sound as a file in Atelier too.** `GlowTake` is in GlowKit already, and `CutTake` in Look; it needs a button and a list.
+3. **A sound file for each player, beside the whole one.** Both apps record all that is heard (`GlowTake`). The engine mixes its voices before
+   the effects, which the players share, so this needs a bus for each player in `app/ag_engine.c`, and the effects in a file of their own.
 4. **ATELIER Synth on TestFlight,** then the test in Logic.
 5. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
 6. **Large sampled sounds from the disk for the player's own engine** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)). TROPIC has
