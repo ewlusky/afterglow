@@ -30,9 +30,10 @@ ones, and so do two lines of `apple/Atelier/SoundsPanel.swift`. There will be no
 - **The library is the app's Documents folder,** full of zips: the Files app, a cable and "open with" all work, and there is no database. It is left out of device
   backups.
 - `glow_zip.c`, `glow_audio.c` and `glow_packs.c` are a port of `ipad/core`, number for number. Change both, or CI fails. Names are compared without case in ASCII only.
-- Up to 24 sounds are held, 128 MB each, and together 40 % of what iOS says is free (256 MB to 2 GB). Past that the sound asked for longest ago that no track plays
+- Up to 24 sounds are held, 128 MB each (an Equator2 preset may take a third of the room for all), and together 40 % of what iOS says is free (256 MB to 2 GB). Past that the sound asked for longest ago that no track plays
   makes way. A memory warning frees everything that no track plays.
-- A sound is held in memory whole. Large ones will have to come from the disk: [cards/sample-streaming.md](cards/sample-streaming.md).
+- The player's own engine holds a sound in memory whole; large ones will have to come from the disk: [cards/sample-streaming.md](cards/sample-streaming.md).
+  TROPIC reads sample sets of 16 MB and more from the storage (`Core/glow_store.c`).
 
 ## An app's life
 
