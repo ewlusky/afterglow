@@ -192,12 +192,13 @@ final class CacophonyTaps: Taps {
     try open()
     try lay(kit)
     try song()
+    let old = try called()
     try tap("This song is called ")
     try see("Name this song")
     let field = app.textFields.firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
-    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + "Rain")
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + "Rain")
     try tap("Save")
     XCTAssertTrue(until(5) { (try? called()) == "Rain" }, "not renamed: \((try? called()) ?? "?")")
     try tap("Your songs")
@@ -415,7 +416,7 @@ final class CacophonyTaps: Taps {
       XCTAssertGreaterThan(chords.count, 6, "no chords to tap")
       let small = chords.filter { min($0.frame.width, $0.frame.height) < 40 }
       note("\(way) layout: \(chords.count) chords, sizes \(chords.map { "\($0.label) \(Int($0.frame.width))x\(Int($0.frame.height))" })")
-      note("\(way) layout, under 40 points: \(small.map { $0.label })")
+      note("\(way) layout: \(small.count) under 40 points, the smallest \(Int(chords.map { min($0.frame.width, $0.frame.height) }.min() ?? 0))")
       picture("chords-\(way)")
       for c in chords { XCTAssertTrue(screen.contains(c.frame.insetBy(dx: 2, dy: 2)), "\(c.label) hangs over the edge") }
       if let c = chords.first { spot(c.middle).tap() }

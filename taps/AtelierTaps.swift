@@ -149,10 +149,11 @@ final class AtelierTaps: Taps {
     spot(try XCTUnwrap(player(0)).middle).tap()
     try tap("Recent")
     wait(1)
-    let all = tiles
+    // (the four players over the panel are as large as the sounds in it)
+    let all = tiles.filter { t in !AtelierTaps.seats.contains { t.contains(", \($0), ") } }
     note("stayed with \(stayed), Recent has \(all)")
     picture("recent")
-    XCTExpectFailure("S5: known, waits for the looper's fixes", strict: false) {
+    XCTExpectFailure("S5: Recent takes only the sound of the player in front when the page closes") {
       for s in stayed { XCTAssertTrue(all.contains { $0.hasPrefix(s) }, "\(s) is not in Recent: \(all)") }
     }
   }
