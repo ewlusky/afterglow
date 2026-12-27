@@ -26,6 +26,7 @@ if ! command -v swiftc > /dev/null 2>&1; then
 fi
 CC="${CC:-clang}"
 out="$root/build/kit-linux"
+rm -rf "$out/o"          # (a file that no longer compiles must not be linked from the last time)
 mkdir -p "$out/o"
 INC="-I $apple/Core -I $apple/Core/include -I $root/app -I $root/ipad/core"
 CFLAGS="-std=c11 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function"
