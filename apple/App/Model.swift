@@ -321,7 +321,7 @@ final class Afterglow: ObservableObject {
     engine.set(GS_TEMPO, 0, Float(song.tempo))
     engine.set(GS_VOLUME, 0, Float(song.volume))
     engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
-    engine.set(GS_CLICK, 0, Float(taking ? 3 : song.click))
+    engine.set(GS_CLICK, 0, Float(song.click))
     engine.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0)
     engine.select(track: song.selected)
     for t in 0..<Afterglow.tracks { readLook(t) }
@@ -377,16 +377,14 @@ final class Afterglow: ObservableObject {
   static let takes = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Takes", isDirectory: true)
   var takeSeconds: Double { host.take?.seconds ?? 0 }
 
-  /// Everything that is heard, until `endTake`: loops, playing and effects. The click stays out of it.
+  /// Everything that is heard, until `endTake`: loops, playing and effects. The click is heard as ever, and stays out of it.
   func beginTake(named name: String) {
     guard !taking, ready else { return }
     let file = SongShelf.soundFile(name, Date())
     taking = true
-    engine?.set(GS_CLICK, 0, 3)
     let began = host.record(to: Afterglow.recordings.appendingPathComponent(file), by: Afterglow.takes.appendingPathComponent(file)) { [weak self] result in
       guard let self = self else { return }
       self.taking = false
-      self.engine?.set(GS_CLICK, 0, Float(self.song.click))
       switch result {
       case .success(let made):
         self.taken = Taken(file: made.file, seconds: made.seconds)
@@ -396,7 +394,6 @@ final class Afterglow: ObservableObject {
     }
     if !began {
       taking = false
-      engine?.set(GS_CLICK, 0, Float(song.click))
       say("There is no sound to record just now.")
     }
   }
@@ -534,7 +531,7 @@ final class Afterglow: ObservableObject {
 
   func setClick(_ c: Int) {
     change { $0.click = min(3, max(0, c)) }
-    engine?.set(GS_CLICK, 0, Float(taking ? 3 : song.click))
+    engine?.set(GS_CLICK, 0, Float(song.click))
   }
 
   // MARK: the loop slots (12 a track; REC lays into the one that plays; keep comes next)

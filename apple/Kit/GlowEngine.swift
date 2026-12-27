@@ -205,6 +205,14 @@ public final class GlowEngine {
   /// still while the host asks for none).
   public var quietSeconds: Double { Double(stats.quiet) / sampleRate }
 
+  // MARK: all that is heard, for a sound file (GlowTake)
+
+  /// From the next frames on, what the host gets waits to be read, without the loops' click; or no more. False: no memory.
+  @discardableResult
+  func hear(_ on: Bool) -> Bool { glow_heard(raw, on ? 1 : 0) != 0 }
+  /// The next of it: how many frames were there.
+  func heard(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ cap: Int) -> Int { Int(glow_heard_read(raw, l, r, Int32(cap))) }
+
   // MARK: a person's own sounds (the engine's slots; Kit/GlowLibrary.swift makes the sounds, puts one into a slot
   // (`put`, there) and GlowSlots keeps count)
 

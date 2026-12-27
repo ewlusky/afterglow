@@ -29,6 +29,7 @@
 #define ag_block_voices GLOW_NS(ag_block_voices)
 #define ag_builtin_count GLOW_NS(ag_builtin_count)
 #define ag_click GLOW_NS(ag_click)
+#define ag_click_to GLOW_NS(ag_click_to)
 #define ag_engine_init GLOW_NS(ag_engine_init)
 #define ag_fx_col GLOW_NS(ag_fx_col)
 #define ag_fx_default GLOW_NS(ag_fx_default)

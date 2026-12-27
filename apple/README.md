@@ -399,8 +399,8 @@ What iOS does to an app that makes sound, and what the app does about it (`Kit/G
 - **Cacophony has as many songs as a person makes** (`App/Songs.swift`). The open one is kept as it is played; another opens only when this
   one is whole in `Application Support/Songs` (a file each: settings, chords, effects, loops), so no way of ending the app loses either. An
   opening that was cut short is finished at the next start, without undoing what was changed since (`SongShelf.rest`). Atelier has one song.
-- **What is heard goes into a file** (`Kit/GlowTake.swift`): WAV, 48 kHz, 24 bits, from the first sound on, faded at its end, without the
-  click. Finished ones are in `Documents/Recordings`, which the Files app shows. One that was cut off (the app was ended) is mended at the
+- **What is heard goes into a file** (`Kit/GlowTake.swift`): WAV, 48 kHz, 24 bits, from the first sound on, faded at its end. The
+  loops' click and count-in are heard as ever and are not in it (`glow_heard`). Finished ones are in `Documents/Recordings`, which the Files app shows. One that was cut off (the app was ended) is mended at the
   next start (`CutTake`).
 - **A call, another app's sound, a new output:** the held notes are let go when the sound is interrupted, so none
   hangs when it comes back, and the sound starts again when the interruption ends. An AVAudioEngine that does not

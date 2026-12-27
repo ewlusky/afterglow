@@ -360,8 +360,8 @@ struct SongsList: View {
   }
 }
 
-/// While the sound goes into a file: how long it is, and the way to end it. It stands where the click's button is, which has
-/// nothing to say then.
+/// While the sound goes into a file: how long it is, and the way to end it. It stands where the click's button is: a small
+/// iPhone has no room for both.
 struct TakeButton: View {
   @EnvironmentObject private var app: Afterglow
 
