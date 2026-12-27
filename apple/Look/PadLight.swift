@@ -52,8 +52,8 @@ extension PadTile {
     switch kind {
     case .home: return (ink.rest, Ink.cream, 0.275)
     case .scale: return (ink.deep.mix(ink.rest, 0.18 + 0.5 * strength), ink.main.mix(Ink.cream, 0.45), 0.075 + 0.2 * pow(strength, 1.15))
-    case .outside: return (RGB(0x211D27), RGB(0x6B6474), 0.036)
-    case .none: return (RGB(0x211D27), RGB(0x6B6474), 0)
+    case .outside: return (Ink.board.mix(Ink.raised, 0.5), RGB(0x6B6474), 0.036)
+    case .none: return (Ink.board.mix(Ink.raised, 0.5), RGB(0x6B6474), 0)
     case .drum(let heavy):
       return (ink.deep.mix(ink.rest, 0.2 + 0.8 * heavy * heavy), heavy >= 1 ? Ink.cream : ink.main.mix(Ink.cream, 0.45), 0.05 + 0.2 * heavy)
     }

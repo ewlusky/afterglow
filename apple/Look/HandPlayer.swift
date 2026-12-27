@@ -273,8 +273,18 @@ struct TryPads: View {
   }
 }
 
+/// The sounds in rows by their names, a small picture before each; else each by its picture.
+private struct SoundRowsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+  var soundRows: Bool {
+    get { self[SoundRowsKey.self] }
+    set { self[SoundRowsKey.self] = newValue }
+  }
+}
+
 /// A sound among others: its picture, its name, what it is like.
 struct SoundTile: View {
+  @Environment(\.soundRows) private var rows
   @EnvironmentObject private var pictures: SoundPictures
   let name: String
   let key: SoundKey
@@ -284,18 +294,38 @@ struct SoundTile: View {
   let loading: Bool
 
   var body: some View {
+    Group { if rows { row } else { tile } }
+      .frame(maxWidth: .infinity)
+      .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(chosen ? Ink.board.mix(ink.deep, 0.85).color : Color.clear))
+      .contentShape(Rectangle())
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+  }
+
+  private var tile: some View {
     VStack(spacing: 3) {
       SoundFace(picture: pictures.all[key], ink: ink, lit: chosen).frame(width: 92, height: 92)
         .overlay { if loading { ProgressView().tint(Ink.cream.color) } }
       Text(name).font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
-      Text(kit ? "drum kit" : pictures.characters[key] ?? " ").font(.look(13.5, .medium)).foregroundColor((chosen ? ink.say : Ink.dim).color).lineLimit(1).minimumScaleFactor(0.8)
+      like(13.5)
     }
     .padding(.vertical, 6)
     .padding(.horizontal, 4)
-    .frame(maxWidth: .infinity)
-    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(chosen ? Ink.board.mix(ink.deep, 0.85).color : Color.clear))
-    .contentShape(Rectangle())
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+  }
+
+  private var row: some View {
+    HStack(spacing: 10) {
+      SoundFace(picture: pictures.all[key], ink: ink, lit: chosen).frame(width: 40, height: 40)
+        .overlay { if loading { ProgressView().tint(Ink.cream.color) } }
+      Text(name).font(.look(16)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
+      Spacer(minLength: 4)
+      like(13.5)
+    }
+    .padding(.horizontal, 8)
+    .frame(minHeight: 48)
+  }
+
+  private func like(_ size: CGFloat) -> some View {
+    Text(kit ? "drum kit" : pictures.characters[key] ?? " ").font(.look(size, .medium)).foregroundColor((chosen ? ink.say : Ink.dim).color).lineLimit(1).minimumScaleFactor(0.8)
   }
 }

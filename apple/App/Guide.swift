@@ -6,6 +6,8 @@
 
 import Foundation
 
+extension Ink { static let worn = InkCase.matte }
+
 /// What stands where the pads are.
 enum DeskPage { case pads, chords, arp, effects }
 

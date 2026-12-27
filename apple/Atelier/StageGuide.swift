@@ -8,11 +8,12 @@ import Foundation
 import GlowKit
 
 enum StagePage: Int, CaseIterable {
-  case stage, sound, chords, effects, loops
+  case stage, bench, sound, chords, effects, loops
 
   var title: String {
     switch self {
     case .stage: return "Stage"
+    case .bench: return "Bench"
     case .sound: return "Sound"
     case .chords: return "Chords"
     case .effects: return "Effects"
@@ -187,6 +188,8 @@ enum StageGuide {
     var played = false
     /// The player a new loop is recorded for as soon as it is at that empty place.
     var lays: Int?
+    /// The bench's menus are put away.
+    var locked = false
   }
 
   static func line(_ m: Moment) -> Line {
@@ -268,6 +271,7 @@ enum StageGuide {
       if m.picture.strips.contains(where: { $0.loop.state != .empty }) { return Line(small: "Drag a player to mix it. Hold it to mute it.") }
       if m.played { return Line(small: LoopTalk.keepIt) }
       return Line(small: m.live.playedLast < 0 ? "Play any of them. Tap a name to change its sound." : "Tap Record and play: it becomes a loop.")
+    case .bench: return Line(small: m.locked ? "The lock lets you change what is here." : "Tap a module’s name to put another in its place.")
     case .sound: return Line(small: m.shown.isEmpty ? "White is what a touch or a knob adds." : m.shown)
     case .chords:
       if m.front < m.picture.strips.count, m.picture.strips[m.front].kit { return Line(small: "Drums play no chords. Pick another player.") }

@@ -242,7 +242,7 @@ struct SoundTitle: View {
   var body: some View {
     let ink = Ink.track(desk.front)
     HStack(spacing: 4) {
-      Button { desk.panel = .sounds } label: {
+      Button { desk.openSounds() } label: {
         HStack(spacing: 12) {
           Text(desk.names[desk.front]).font(.look(30, .title)).tracking(-0.5).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6)
           Image(systemName: "chevron.down").font(.system(size: 17, weight: .bold)).foregroundColor(ink.high.color)

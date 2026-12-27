@@ -9,6 +9,10 @@ import GlowKit
 struct SoundsPanel: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
+  /// It is a module of the bench: a narrow list with no title. Told when a person is done with it.
+  var module = false
+  var done: (() -> Void)?
+  @Environment(\.soundRows) private var rows
   /// What is on view: everything, a person's own, or one of the engine's kinds.
   private enum Kind: Hashable { case all, loved, recent, mine, addOns, category(Int) }
   @State private var kind = Kind.all
@@ -20,18 +24,18 @@ struct SoundsPanel: View {
   var body: some View {
     let ink = Ink.track(desk.front)
     VStack(spacing: 6) {
-      PanelTitle(words: desk.names[desk.front], note: "on \(Seats.the(desk.front))").padding(.horizontal, 24)
+      if !module { PanelTitle(words: desk.names[desk.front], note: "on \(Seats.the(desk.front))").padding(.horizontal, 24) }
       HStack(spacing: 8) {
         HeartButton(on: desk.finds.loved.contains(ref), name: desk.names[desk.front]) { desk.shelve { $0.love(ref) } }
         SearchField(text: $search).frame(maxWidth: 420)
         Spacer(minLength: 0)
       }
-      .padding(.horizontal, 22)
+      .padding(.horizontal, module ? 0 : 22)
       kinds(ink)
       ScrollViewReader { reader in
         ScrollView {
           if searching || kind == .loved || kind == .recent {
-            FoundSounds(sounds: found, columns: SoundsPanel.columns, ink: ink, on: ref, loading: model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) }, none: nothing).padding(.horizontal, 16).padding(.bottom, 10)
+            FoundSounds(sounds: found, columns: columns, ink: ink, on: ref, loading: model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) }, none: nothing).padding(.horizontal, 16).padding(.bottom, 10)
           } else if kind == .mine { mine(ink) } else if kind == .addOns { addOns(ink) } else { library(ink) }
         }
           .scrollIndicators(.hidden)
@@ -50,13 +54,15 @@ struct SoundsPanel: View {
       }
       HStack(spacing: 14) {
         TryPads(notes: desk.tryNotes(), ink: ink) { desk.tries($0, finger: $1, on: $2) }
-        Button(action: surprise) { Label("Surprise me", systemImage: "dice") }.buttonStyle(Chip(fill: ink.button, height: 60, size: 16, wide: false, round: 18, padding: 20)).fixedSize()
+        Button(action: surprise) { if module { Image(systemName: "dice") } else { Label("Surprise me", systemImage: "dice") } }
+          .buttonStyle(Chip(fill: ink.button, height: module ? 52 : 60, size: 16, wide: false, round: 18, padding: module ? 14 : 20)).fixedSize()
+          .accessibilityLabel("Surprise me")
       }
-      .frame(height: 60)
-      .padding(.horizontal, 24)
+      .frame(height: module ? 52 : 60)
+      .padding(.horizontal, module ? 0 : 24)
     }
-    .padding(.top, 10)
-    .padding(.bottom, 14)
+    .padding(.top, module ? 0 : 10)
+    .padding(.bottom, module ? 0 : 14)
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .fileImporter(isPresented: $adding, allowedContentTypes: [UTType.zip], allowsMultipleSelection: true) { result in if case .success(let urls) = result { model.add(urls) } }
     .confirmationDialog("Remove this pack?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
@@ -74,6 +80,13 @@ struct SoundsPanel: View {
     }
   }
 
+  /// A tap on a sound: it goes on. On the bench a tap on the one that is on, or every tap for who wants it so, says: done.
+  private func pick(_ id: String, _ put: () -> Void) {
+    if let done = done, id == ref, model.loading == nil { return done() }
+    put()
+    if desk.bench.quick { done?() }
+  }
+
   // MARK: what is found
 
   private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -86,9 +99,9 @@ struct SoundsPanel: View {
   private var every: [FoundSound] {
     guard let engine = model.engine else { return [] }
     return builtIns().map { s in
-      FoundSound(id: SoundShelf.own(engine.soundName(s)), name: Said.name(engine.soundName(s)), about: word(engine.soundCategory(s)), key: .builtIn(s), kit: engine.soundIsKit(s)) { desk.choose(s) }
+      FoundSound(id: SoundShelf.own(engine.soundName(s)), name: Said.name(engine.soundName(s)), about: word(engine.soundCategory(s)), key: .builtIn(s), kit: engine.soundIsKit(s)) { pick(SoundShelf.own(engine.soundName(s))) { desk.choose(s) } }
     } + packs.flatMap { $0.sounds }.map { s in
-      FoundSound(id: SoundShelf.mine(s.id), name: s.name, about: "\(s.pack) \(word(s.category)) \(s.tags)", key: .mine(s.id), kit: s.isKit, choose: { desk.choose(s) },
+      FoundSound(id: SoundShelf.mine(s.id), name: s.name, about: "\(s.pack) \(word(s.category)) \(s.tags)", key: .mine(s.id), kit: s.isKit, choose: { pick(SoundShelf.mine(s.id)) { desk.choose(s) } },
                  seen: { if !s.isTropic { desk.pictures.want(s) } })
     }
   }
@@ -136,17 +149,17 @@ struct SoundsPanel: View {
       .accessibilityAddTraits(kind == k ? .isSelected : [])
   }
 
-  private static let columns = [GridItem(.adaptive(minimum: 164), spacing: 8, alignment: .top)]
+  private var columns: [GridItem] { [GridItem(.adaptive(minimum: rows ? 280 : module ? 104 : 164), spacing: 8, alignment: .top)] }
 
   private func title(_ s: String) -> some View { Text(s).font(.look(17)).foregroundColor(Ink.cream.color).padding(.leading, 8).padding(.top, 8).accessibilityAddTraits(.isHeader) }
 
   private func library(_ ink: Ink) -> some View {
     let own = model.packSound(track: desk.front) == nil, now = desk.strip(desk.front)?.sound ?? -1
-    return LazyVGrid(columns: SoundsPanel.columns, alignment: .leading, spacing: 4) {
+    return LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
       ForEach(used.filter { kind == .all || kind == .category($0) }, id: \.self) { c in
         Section {
           ForEach(builtIns(c), id: \.self) { s in
-            Button { desk.choose(s) } label: {
+            Button { pick(SoundShelf.own(model.engine?.soundName(s) ?? "")) { desk.choose(s) } } label: {
               SoundTile(name: Said.name(model.engine?.soundName(s) ?? ""), key: .builtIn(s), ink: ink, kit: model.engine?.soundIsKit(s) ?? false, chosen: own && s == now, loading: false)
             }
             .buttonStyle(Dims())
@@ -197,11 +210,11 @@ struct SoundsPanel: View {
         NoPacks(app: "Atelier", ink: ink).padding(.horizontal, 24).padding(.top, 8)
       }
       UnreadPacks(files: model.unread.map { ($0.id, $0.why) }, ink: ink).padding(.horizontal, 24)
-      LazyVGrid(columns: SoundsPanel.columns, alignment: .leading, spacing: 4) {
+      LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
         ForEach(one.map { [$0] } ?? all) { p in
           Section {
             ForEach(p.sounds.sorted { $0.name < $1.name }) { s in
-              Button { desk.choose(s) } label: { SoundTile(name: s.name, key: .mine(s.id), ink: ink, kit: s.isKit, chosen: on == s.id, loading: model.loading.map { GlowPackSound.base(of: $0) == s.id } ?? false) }
+              Button { pick(SoundShelf.mine(s.id)) { desk.choose(s) } } label: { SoundTile(name: s.name, key: .mine(s.id), ink: ink, kit: s.isKit, chosen: on == s.id, loading: model.loading.map { GlowPackSound.base(of: $0) == s.id } ?? false) }
                 .buttonStyle(Dims())
                 .id(s.id)
                 .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)

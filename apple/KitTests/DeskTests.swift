@@ -42,6 +42,144 @@ final class DeskTests: XCTestCase {
     }
   }
 
+  // MARK: the bench
+
+  /// The room its modules have in a window.
+  private func bench(_ setup: BenchSetup, _ w: Double, _ h: Double, folded: Bool = false) -> (layout: BenchLayout, width: Double, room: Double) {
+    let l = StageLayout(width: w, height: h, touched: true), width = w - 2 * l.margin
+    let height = h - StageLayout.header - (l.lineBelow ? 44 : 0) - StageLayout.foot - 8, b = BenchLayout(setup, folded: folded, width: width, height: height)
+    return (b, width, height - BenchLayout.bar - 8 - (setup.keys ? b.keysHeight + BenchLayout.gap : 0))
+  }
+
+  /// Every setup that comes ready, with keys along the foot and without, in every window: each module once, none lower than
+  /// it can be, and nothing over the edge.
+  func testEverySetupFitsInEveryWindow() {
+    for (w, h) in DeskTests.windows {
+      for ready in BenchBook.ready {
+        for keys in [true, false] {
+          var setup = ready
+          setup.keys = keys
+          for folded in [false, true] {
+            let (l, width, room) = bench(setup, w, h, folded: folded), at = "\(ready.name) \(Int(w))x\(Int(h)) keys \(keys) folded \(folded)"
+            let cells = l.screens.flatMap { $0.flatMap { $0 } }
+            XCTAssertEqual(cells.map { $0.index }, Array(setup.slots.indices), at)
+            XCTAssertEqual(Set(cells.map { $0.module }).count, cells.count, "none is there twice \(at)")
+            for c in cells { XCTAssertGreaterThanOrEqual(c.height + 0.01, c.module.least(c.face), "\(c.module) \(at)") }
+            for s in l.screens {
+              let n = Double(s.count)
+              XCTAssertTrue(s.count == 1 || (width - (n - 1) * BenchLayout.gap) / n >= BenchLayout.column, at)
+              for c in s { XCTAssertLessThanOrEqual(c.reduce(0) { $0 + $1.height } + Double(c.count - 1) * BenchLayout.gap, room, at) }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// The sounds give their very place to what is behind them: nothing else moves under anybody's hand.
+  func testFoldingTheSoundsMovesNothingElse() {
+    for (w, h) in DeskTests.windows {
+      for setup in BenchBook.ready where setup.has(.sounds) {
+        let open = bench(setup, w, h).layout, away = bench(setup, w, h, folded: true).layout
+        let a = open.screens.map { $0.map { $0.map { $0.height } } }, b = away.screens.map { $0.map { $0.map { $0.height } } }
+        XCTAssertEqual(a, b, setup.name)
+        XCTAssertNil(away.screen(of: .sounds))
+        XCTAssertEqual(away.screen(of: setup.behind!.module), open.screen(of: .sounds))
+      }
+    }
+  }
+
+  /// On the smallest iPad on its side the first setup has the sounds, what alters one, the effects and the chords in sight at once.
+  func testTheFirstSetupOnASmallIPad() {
+    let l = bench(BenchBook.ready[0], 1133, 700).layout
+    XCTAssertEqual(l.modules(on: 0), [.sounds, .shape, .effects, .chords])
+    XCTAssertEqual(l.modules(on: 1), [.arp, .mixer])
+  }
+
+  func testModulesAreSwapped() {
+    var s = BenchBook.ready[0]
+    s.put(.chords, at: 0)
+    XCTAssertEqual(s.slots.map { $0.module }, [.chords, .shape, .effects, .sounds, .arp, .mixer], "two that are there change places")
+    XCTAssertTrue(s.slots[0].alone, "a place stays as wide as it was")
+    s.put(.leftPad, at: 1)
+    XCTAssertFalse(s.has(.shape))
+    XCTAssertEqual(s.behind?.module, .loops)
+    s.add(.loops)
+    XCTAssertEqual(s.behind?.module, .shape, "what is on the bench is not behind it as well")
+    s.setBehind(.sounds)
+    s.setBehind(.arp)
+    XCTAssertEqual(s.behind?.module, .shape)
+    s.look(.rings, at: 0)
+    XCTAssertEqual(s.slots[0].face, .settings, "a look that the module has not")
+    for m in BenchModule.allCases { s.add(m) }
+    XCTAssertNil(s.behind)
+    XCTAssertFalse(bench(s, 1133, 700, folded: true).layout.screens.isEmpty)
+    for _ in 0..<20 { s.remove(at: 0) }
+    XCTAssertEqual(s.slots.count, 1)
+  }
+
+  func testSetupsAreKept() throws {
+    let name = "bench-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    XCTAssertNil(BenchBook.kept(in: store))
+    var b = BenchBook()
+    b.change { $0.look(.field, at: 1) }
+    XCTAssertTrue(b.isChanged)
+    b.choose("loops")
+    XCTAssertFalse(b.isChanged)
+    b.choose("play")
+    XCTAssertEqual(b.now.slots[1].face, .field, "it keeps what was changed in it")
+    b.copy(as: "  Friday  ", id: "x")
+    XCTAssertEqual(b.now.name, "Friday")
+    XCTAssertEqual(b.now.slots[1].face, .field)
+    b.keep(in: store)
+    XCTAssertEqual(BenchBook.kept(in: store), b)
+    b.delete()
+    XCTAssertEqual(b.now, BenchBook.ready[0], "as it came")
+    b.delete()
+    XCTAssertEqual(b.all, BenchBook.ready)
+
+    // what a later version kept: a module, a look and a setup that this one does not know
+    let later = """
+    {"on":"y","own":[{"id":"y","name":"Y","slots":[{"module":"theremin","face":"plain"},{"module":"arp","face":"cogs","alone":true},{"module":"arp"}],"picked":"gong"},
+    {"id":"z","name":"Z","slots":[{"module":"theremin"}]}]}
+    """
+    store.set(Data(later.utf8), forKey: "desk.bench.v1")
+    let got = try XCTUnwrap(BenchBook.kept(in: store))
+    XCTAssertEqual(got.own.count, 1)
+    XCTAssertEqual(got.now.slots, [BenchSlot(.arp, alone: true)])
+  }
+
+  /// The arp's rows: all of the longest pattern fits the list, within its edges, and the step that plays is lit.
+  func testTheArpAsRowsOfSteps() {
+    let rings = [ArpRing(on: true, steps: 32, hits: .max), ArpRing(on: true, steps: 7, hits: 0b1010101), ArpRing(on: false, steps: 16, hits: 1)]
+    func drawn(_ at: [Int]) -> [LightShape] {
+      var list = LightList(room: ArpLight.room)
+      ArpLight.rows(rings, at: at, fresh: [1, 1, 1], width: 330, height: 80, ink: .sky, in: &list)
+      return list.shapes
+    }
+    let still = drawn([]), plays = drawn([3, 1, 0])
+    XCTAssertEqual(still.count, 32 + 7 + 16)
+    XCTAssertEqual(plays.count, still.count + 1, "a note that is played shines, a rest does not")
+    XCTAssertLessThan(plays.count, ArpLight.room)
+    for s in still {
+      XCTAssertTrue(s.centre.x - s.extent.x >= 0 && s.centre.x + s.extent.x <= 330 && s.centre.y - s.extent.y >= 0 && s.centre.y + s.extent.y <= 80)
+    }
+  }
+
+  /// What is read on ATELIER's dark glass can be read (as LookTests asks of the iPhone's page).
+  func testWordsCanBeReadOnTheGlass() {
+    for ink in Ink.of + Ink.effects + [Ink.bone] {
+      for ground in [Ink.table, Ink.board, Ink.raised, ink.panel, ink.button] { XCTAssertGreaterThan(Ink.cream.contrast(ground), 4.5) }
+      for ground in [Ink.table, ink.panel] {
+        XCTAssertGreaterThan(ink.say.contrast(ground), 4.5)
+        XCTAssertGreaterThan(Ink.quiet.contrast(ground), 4.5)
+        XCTAssertGreaterThan(Ink.dim.contrast(ground), 4.5)
+      }
+      XCTAssertGreaterThan(Ink.onLight.contrast(ink.high), 4.5)
+    }
+  }
+
   // MARK: the line
 
   private func stage() throws -> StageGuide.Moment {

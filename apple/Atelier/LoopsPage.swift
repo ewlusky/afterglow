@@ -9,7 +9,7 @@ import GlowKit
 struct LoopsPage: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
-  let layout: StageLayout
+  let margin: Double
   @State private var clearing = false
 
   var body: some View {
@@ -39,7 +39,7 @@ struct LoopsPage: View {
       }
     }
     .padding(.top, 8)
-    .padding(.horizontal, layout.margin)
+    .padding(.horizontal, margin)
     .confirmationDialog("Clear all loops?", isPresented: $clearing, titleVisibility: .visible) {
       Button("Clear all loops", role: .destructive) { desk.clearLoops() }
     } message: { Text("Every player’s loops go, in every part. Undo brings them back. The sounds and the mix stay as they are.") }

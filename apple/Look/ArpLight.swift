@@ -69,4 +69,23 @@ enum ArpLight {
       }
     }
   }
+
+  /// The same three layers as rows of steps, the first at the top: a large mark is a note, and the step that is played is lit.
+  /// (Each row has its own number of steps, so their notes drift against each other as the layers do.)
+  static func rows(_ rings: [ArpRing], at: [Int], fresh: [Double], width: Double, height: Double, ink: Ink, in list: inout LightList) {
+    let high = height / 3
+    for (l, ring) in rings.prefix(3).enumerated() {
+      let n = max(1, ring.steps), step = width / Double(n), y = high * (Double(l) + 0.5), w = max(3, step - min(5, step * 0.3)), h = max(6, min(high - 8, 34))
+      for k in 0..<min(32, n) {
+        let x = step * (Double(k) + 0.5), here = l < at.count && at[l] == k && ring.on
+        guard ring.hit(k), ring.on else {
+          list.dot(x, y, here ? 3.2 : 2, here ? ink.high : ink.panel.mix(ink.main, ring.on ? 0.42 : 0.2))
+          continue
+        }
+        let heat = here && l < fresh.count ? fresh[l] : 0
+        if heat > 0 { list.glow(x, y, h, ink.main, alpha: 0.6 * heat) }
+        list.box(x: x - w / 2, y: y - h / 2, width: w, height: h, corner: min(w, h) * 0.3, colour(l, ink).mix(ink.hot, here ? max(0.5, heat) : 0))
+      }
+    }
+  }
 }

@@ -19,6 +19,8 @@ struct StageFrame: View {
         FooterBar(layout: l).frame(height: StageLayout.foot).padding(.horizontal, l.margin)
       }
     }
+    // (on the bench what is typed in its list of sounds moves nothing)
+    .ignoresSafeArea(desk.page == .bench ? .keyboard : [], edges: .bottom)
     .background(Ink.table.color.ignoresSafeArea())
     .environmentObject(desk)
     .environmentObject(desk.pictures)
@@ -44,10 +46,11 @@ struct StageFrame: View {
     } else {
       switch desk.page {
       case .stage: StagePageView(layout: l)
+      case .bench: BenchPage(margin: l.margin).modifier(Arrives())
       case .sound: PanelFrame(layout: l, players: true) { SoundPage().modifier(Arrives()) }
       case .chords: PanelFrame(layout: l, players: true) { ChordsPage().modifier(Arrives()) }
-      case .effects: EffectsPage(layout: l).modifier(Arrives())
-      case .loops: LoopsPage(layout: l).modifier(Arrives())
+      case .effects: EffectsPage(wide: l.wide, margin: l.margin).modifier(Arrives())
+      case .loops: LoopsPage(margin: l.margin).modifier(Arrives())
       }
     }
   }
@@ -96,7 +99,7 @@ struct HeaderBar: View {
         .lineLimit(1).fixedSize()
         .overlay(alignment: .bottom) { Capsule().fill(on ? Ink.cream.color : Color.clear).frame(height: 3).offset(y: 9) }
         .frame(height: 44)
-        .padding(.trailing, layout.width < 760 ? 16 : 26)
+        .padding(.trailing, layout.width < 640 ? 9 : layout.width < 760 ? 14 : layout.width < 1160 ? 20 : 26)
     }
     .buttonStyle(Dims())
     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

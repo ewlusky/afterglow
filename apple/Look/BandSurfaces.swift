@@ -115,6 +115,8 @@ final class LoopPlaces: LightSurface {
 final class ArpSurface: LightSurface {
   var rings: [ArpRing] = [] { didSet { if rings != oldValue { wake() } } }
   var ink = Ink.sky { didSet { if ink != oldValue { wake() } } }
+  /// As rows of steps, not as rings.
+  var rows = false { didSet { if rows != oldValue { wake() } } }
   /// The step each ring is at; empty: it does not play. Read as it draws.
   var at: (() -> [Int])?
   private var last: [Int] = []
@@ -141,6 +143,10 @@ final class ArpSurface: LightSurface {
       if fresh[l] < 0.01 { fresh[l] = 0 }
     }
     last = steps
+    if rows {
+      ArpLight.rows(rings, at: steps, fresh: still ? [0, 0, 0] : fresh, width: Double(bounds.width), height: Double(bounds.height), ink: ink, in: &list)
+      return steps.isEmpty && fresh.allSatisfy { $0 == 0 }
+    }
     ArpLight.draw(rings, at: steps, turn: turn, fresh: still ? [0, 0, 0] : fresh, radius: Double(min(bounds.width, bounds.height)) / 2, ink: ink,
                   x: Double(bounds.width) / 2, y: Double(bounds.height) / 2, in: &list)
     return steps.isEmpty && rests && fresh.allSatisfy { $0 == 0 }
@@ -152,6 +158,7 @@ final class FieldSurface: LightSurface {
   /// Where its knobs stand, 0 ... 1, and whether it is on without a finger.
   var knobs = (x: 0.5, y: 0.5) { didSet { if knobs != oldValue { wake() } } }
   var stays = false { didSet { if stays != oldValue { wake() } } }
+  var ink = Ink.bone { didSet { if ink != oldValue { wake() } } }
   /// A sound without it and with it.
   var answer: SoundPictures.Answer? { didSet { if answer != oldValue { dress() } } }
   /// The finger is on the field at these knobs; nil: it left.
@@ -163,7 +170,7 @@ final class FieldSurface: LightSurface {
   private var on = 0.0
 
   init() {
-    super.init(room: FieldLight.room, rate: 60, ground: RGB(0x17141B))
+    super.init(room: FieldLight.room, rate: 60, ground: Ink.board)
     isMultipleTouchEnabled = false
     isAccessibilityElement = true
     accessibilityTraits = .allowsDirectInteraction
@@ -218,9 +225,10 @@ final class FieldSurface: LightSurface {
     s.x = knobs.x
     s.y = knobs.y
     s.on = on
+    s.ink = ink
     s.before = before
     s.after = after
-    list.box(x: 0, y: 0, width: s.width, height: s.height, corner: 0, RGB(0x17141B).mix(RGB(0x211D27), on))
+    list.box(x: 0, y: 0, width: s.width, height: s.height, corner: 0, Ink.board.mix(Ink.raised, 0.5 * on))
     FieldLight.draw(s, in: &list)
     return on == target
   }

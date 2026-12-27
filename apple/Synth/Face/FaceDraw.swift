@@ -6,6 +6,8 @@
 
 import Foundation
 
+extension Ink { static let worn = InkCase.matte }
+
 extension FaceScene {
   static func layer(_ t: FaceThing) -> FaceLayer {
     if t.card { return .card }

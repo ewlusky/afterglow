@@ -19,6 +19,7 @@ enum FieldLight {
     var y = 0.5
     /// How far it is on, 0 ... 1.
     var on = 0.0
+    var ink = Ink.bone
     var before: [SoundPicture.Dot] = []
     var after: [SoundPicture.Dot] = []
     /// Where the sound is while it is heard (SoundPicture.place); nil: silent.
@@ -38,16 +39,16 @@ enum FieldLight {
     for i in 0..<nx { for j in 0..<ny {
       let x = (Double(i) + 0.5) * s.width / Double(nx), y = (Double(j) + 0.5) * s.height / Double(ny)
       let near = s.on > 0.01 ? s.on * exp(-(pow(x - p.x, 2) + pow(y - p.y, 2)) / 2600) : 0
-      list.dot(x, y, 0.6 + 1.5 * near, RGB(0x4A4453).mix(Ink.cream, near))
+      list.dot(x, y, 0.6 + 1.5 * near, Ink.edge.mix(.white, 0.1).mix(Ink.cream, near))
     } }
     // (as large as the field lets it be, and out of the way of nothing: the finger's ring lies over it)
     let r = min(s.width, s.height) * 0.41, x = s.width / 2, y = s.height / 2 + r * 0.1
-    let ink = Ink.bone, k = 0.42 + 0.58 * s.on
+    let ink = s.ink, k = 0.42 + 0.58 * s.on
     PictureLight.changed(s.before, to: s.after, in: &list, x: x, y: y, radius: r, ink: ink, strength: k, at: s.at)
     if s.on > 0.02 { list.glow(p.x, p.y, 54, .white, alpha: 0.35 * s.on) }
     list.dot(p.x, p.y, 17, Ink.ground, alpha: 0.35 + 0.3 * s.on)
-    list.ring(p.x, p.y, 17, line: 3.4, Ink.cream.mix(RGB(0x8B847C), 1 - s.on))
-    list.dot(p.x, p.y, 5, Ink.cream.mix(RGB(0x8B847C), 1 - s.on))
+    list.ring(p.x, p.y, 17, line: 3.4, Ink.cream.mix(Ink.bone.rest, 1 - s.on))
+    list.dot(p.x, p.y, 5, Ink.cream.mix(Ink.bone.rest, 1 - s.on))
   }
 }
 
