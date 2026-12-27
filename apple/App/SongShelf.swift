@@ -94,6 +94,23 @@ struct SongShelf {
 
   func remove(_ id: UUID) throws { try FileManager.default.removeItem(at: file(id)) }
 
+  // MARK: a song that was being opened when the app was ended
+
+  /// What is still to do for the song that was `coming`.
+  enum Rest: Equatable {
+    /// All of it: the one before it was still open.
+    case all
+    /// Its settings are here, and may have been changed since; the loops here are still the other song's.
+    case loops
+    /// Nothing: its loops are here too, and may have been changed since.
+    case nothing
+  }
+  /// `open`: whose the app's settings are. `kept`: the loops' file. `before`: the loops the other song was put away with.
+  static func rest(open: UUID, coming: UUID, kept: Data, before: Data?) -> Rest {
+    if open != coming { return .all }
+    return kept == before ? .loops : .nothing
+  }
+
   // MARK: names
 
   /// "Song 3": the first number nobody has.
@@ -128,5 +145,58 @@ struct SongShelf {
     f.timeZone = zone
     f.dateFormat = "yyyy-MM-dd HH.mm.ss"
     return (plain.isEmpty ? "Song" : plain) + " " + f.string(from: now) + ".wav"
+  }
+}
+
+/// Recordings of the sound (Kit/GlowTake.swift) that were still being made when the app was ended.
+enum CutTake {
+  /// A frame: two channels of 24 bits.
+  static let frame: UInt64 = 6
+
+  /// Each is made a whole file and goes where the finished ones are. How many.
+  static func rescue(from: URL, to: URL) -> Int {
+    let files = FileManager.default
+    let left = ((try? files.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "wav" }
+    var n = 0
+    for f in left {
+      guard let whole = try? mend(f) else { continue }                    // (it cannot be read just now: next time)
+      guard whole else {
+        try? files.removeItem(at: f)                                      // (nothing was heard yet)
+        continue
+      }
+      try? files.createDirectory(at: to, withIntermediateDirectories: true)
+      if (try? files.moveItem(at: f, to: to.appendingPathComponent(f.lastPathComponent))) != nil { n += 1 }
+    }
+    return n
+  }
+
+  /// A WAV says at its head how long it is, and one that was never closed says it wrong: it gets the length it has.
+  /// False: there is no sound in it.
+  static func mend(_ file: URL) throws -> Bool {
+    let h = try FileHandle(forUpdating: file)
+    defer { try? h.close() }
+    let size = try h.seekToEnd()
+    try h.seek(toOffset: 0)
+    let head = [UInt8](try h.read(upToCount: 65_536) ?? Data())
+    func word(_ at: Int) -> String { String(decoding: head[at..<at + 4], as: UTF8.self) }
+    guard head.count >= 12, word(0) == "RIFF", word(8) == "WAVE" else { return false }
+    var at = 12
+    while at + 8 <= head.count, word(at) != "data" {
+      var n = 0
+      for i in 0..<4 { n |= Int(head[at + 4 + i]) << (8 * i) }
+      at += 8 + n + n % 2
+    }
+    guard at + 8 <= head.count else { return false }
+    let start = UInt64(at + 8), sound = (max(size, start) - start) / frame * frame
+    guard sound > 0, start + sound - 8 <= UInt64(UInt32.max) else { return false }
+    func put(_ n: UInt64, _ to: Int) throws {
+      try h.seek(toOffset: UInt64(to))
+      let four: [UInt8] = (0..<4).map { UInt8(truncatingIfNeeded: n >> (8 * $0)) }
+      try h.write(contentsOf: Data(four))
+    }
+    try put(sound, at + 4)
+    try put(start + sound - 8, 4)
+    try h.truncate(atOffset: start + sound)
+    return true
   }
 }

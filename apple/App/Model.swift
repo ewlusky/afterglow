@@ -250,6 +250,10 @@ final class Afterglow: ObservableObject {
     host.instrumentConnected = { [weak self] in !(self?.sources.isEmpty ?? true) }
     host.onChange = { [weak self] in self?.readFacts() }
 
+    // (the app was ended while one was being made)
+    let saved = CutTake.rescue(from: Afterglow.takes, to: Afterglow.recordings)
+    if saved > 0 { say(saved == 1 ? "A recording that was cut off is saved under Your songs." : "\(saved) recordings that were cut off are saved under Your songs.") }
+
     // (the loops come back stopped: they play on the tracks' sounds and at the tempo that were just put back)
     host.keepLoops { [weak self] in self?.say($0) }
 
@@ -369,15 +373,17 @@ final class Afterglow: ObservableObject {
   // MARK: what is heard, into a file
 
   static let recordings = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Recordings", isDirectory: true)
+  /// Where one is until it is finished.
+  static let takes = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Takes", isDirectory: true)
   var takeSeconds: Double { host.take?.seconds ?? 0 }
 
   /// Everything that is heard, until `endTake`: loops, playing and effects. The click stays out of it.
   func beginTake(named name: String) {
     guard !taking, ready else { return }
-    let file = Afterglow.recordings.appendingPathComponent(SongShelf.soundFile(name, Date()))
+    let file = SongShelf.soundFile(name, Date())
     taking = true
     engine?.set(GS_CLICK, 0, 3)
-    let began = host.record(to: file) { [weak self] result in
+    let began = host.record(to: Afterglow.recordings.appendingPathComponent(file), by: Afterglow.takes.appendingPathComponent(file)) { [weak self] result in
       guard let self = self else { return }
       self.taking = false
       self.engine?.set(GS_CLICK, 0, Float(self.song.click))

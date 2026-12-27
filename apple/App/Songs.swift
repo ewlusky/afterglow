@@ -4,7 +4,7 @@
 // No order of ending may lose a song. The open one is kept as it is played, in the app's settings and the loops' file. To
 // open another: the open one goes whole onto the shelf (App/SongShelf.swift), and when that fails nothing else happens;
 // then it is noted which song is coming; its loops and settings take their places; and when the loops' file has it, the
-// note goes. An app that was ended in between finds the note when it starts, and opens that song again from the shelf.
+// note goes. An app that was ended in between finds the note when it starts, and does what was still to do (SongShelf.rest).
 
 import SwiftUI
 import GlowKit
@@ -23,6 +23,7 @@ final class Songs: ObservableObject {
   private let shelf = SongShelf(folder: SongShelf.home() ?? FileManager.default.temporaryDirectory)
   private let store = UserDefaults.standard
   private static let idKey = "afterglow.song.id", nameKey = "afterglow.song.name", comingKey = "afterglow.song.coming"
+  private static let beforeKey = "afterglow.song.before"
 
   func follow(_ app: Afterglow, _ desk: Desk) {
     guard self.app == nil else { return }
@@ -39,10 +40,32 @@ final class Songs: ObservableObject {
     look()
     // (the app was ended while a song was being opened: it is on the shelf, and so is the one before it)
     guard let c = store.string(forKey: Songs.comingKey) else { return }
-    if let coming = UUID(uuidString: c), let song = shelf.read(coming) {
-      busy = true
-      land(song, over: nil) { [weak self] ok in if !ok { self?.astray() } }
-    } else { astray() }
+    guard let coming = UUID(uuidString: c), let song = shelf.read(coming) else { return astray() }
+    busy = true
+    finish(song)
+  }
+
+  /// The rest of an opening that was cut short. (While the loops' file cannot be read nobody knows what that is.)
+  private func finish(_ s: SavedSong) {
+    app?.keepLoops { [weak self] kept in
+      guard let self = self, let app = self.app else { return }
+      guard let kept = kept else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.finish(s) }
+        return
+      }
+      let before = self.store.string(forKey: Songs.beforeKey).flatMap { UUID(uuidString: $0) }.flatMap { self.shelf.read($0)?.loops }
+      switch SongShelf.rest(open: self.id, coming: s.id, kept: kept, before: before) {
+      case .all: self.land(s, over: kept) { [weak self] ok in if !ok { self?.astray() } }
+      case .loops:
+        app.wear(app.song, loops: s.loops, old: kept) { [weak self] ok in
+          self?.busy = false
+          if ok { self?.arrived(s.id) } else { self?.astray() }
+        }
+      case .nothing:
+        self.busy = false
+        self.store.removeObject(forKey: Songs.comingKey)
+      }
+    }
   }
 
   /// A new song, with the sounds the app comes with.
@@ -138,6 +161,7 @@ final class Songs: ObservableObject {
   /// A song that is on the shelf takes the open one's place.
   private func land(_ s: SavedSong, over old: Data?, _ done: @escaping (Bool) -> Void) {
     guard let app = app else { return done(false) }
+    store.set(id.uuidString, forKey: Songs.beforeKey)
     store.set(s.id.uuidString, forKey: Songs.comingKey)
     app.wear(s.song, loops: s.loops, old: old) { [weak self] ok in
       guard let self = self else { return done(false) }
@@ -212,8 +236,7 @@ struct SongParts: View {
       .disabled(songs.busy || app.transport.recording >= 0)
       Button {
         close()
-        // (what was recorded has a sheet of its own: when this one has gone)
-        if app.taking { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { app.endTake() } } else { app.beginTake(named: songs.name) }
+        if app.taking { app.endTake() } else { app.beginTake(named: songs.name) }
       } label: { Label(app.taking ? "Stop recording the sound" : "Record the sound to a file", systemImage: app.taking ? "stop.fill" : "waveform") }
         .buttonStyle(Chip(on: app.taking, padding: 6))
         .disabled(songs.busy)

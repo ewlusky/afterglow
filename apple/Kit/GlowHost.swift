@@ -159,12 +159,12 @@ public final class GlowHost {
 
   /// All that is heard from now on goes into a sound file too, until `endTake`. False: one is being made already, or
   /// there is no sound to take. `done`: the file, or why there is none, on the main thread; also when the file ends by
-  /// itself, because the device is full.
+  /// itself, because the device is full. Until it is finished it is at `part`.
   @discardableResult
-  public func record(to file: URL, _ done: @escaping (Result<GlowTake.Made, Error>) -> Void) -> Bool {
+  public func record(to file: URL, by part: URL, _ done: @escaping (Result<GlowTake.Made, Error>) -> Void) -> Bool {
     guard take == nil, let node = node, !asleep else { return false }
     do {
-      let new = try GlowTake(file: file) { [weak self] result in
+      let new = try GlowTake(file: file, part: part) { [weak self] result in
         self?.take?.leave()
         self?.take = nil
         done(result)

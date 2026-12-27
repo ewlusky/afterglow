@@ -567,6 +567,39 @@ final class LookTests: XCTestCase {
     XCTAssertThrowsError(try shelf.remove(one.id))
   }
 
+  func testAnOpeningCutShortIsFinished() {
+    let a = UUID(), b = UUID(), old = Data([1]), new = Data([2]), played = Data([3])
+    XCTAssertEqual(SongShelf.rest(open: a, coming: b, kept: old, before: old), .all, "nothing had come yet")
+    XCTAssertEqual(SongShelf.rest(open: b, coming: b, kept: old, before: old), .loops, "its settings had, and stay as they are now")
+    XCTAssertEqual(SongShelf.rest(open: b, coming: b, kept: new, before: old), .nothing)
+    XCTAssertEqual(SongShelf.rest(open: b, coming: b, kept: played, before: old), .nothing, "what was played since is not lost")
+    XCTAssertEqual(SongShelf.rest(open: b, coming: b, kept: new, before: nil), .nothing)
+  }
+
+  func testARecordingCutShortIsMended() throws {
+    let files = FileManager.default, folder = files.temporaryDirectory.appendingPathComponent("cut-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: folder) }
+    let from = folder.appendingPathComponent("from"), to = folder.appendingPathComponent("to")
+    XCTAssertEqual(CutTake.rescue(from: from, to: to), 0)
+    try files.createDirectory(at: from, withIntermediateDirectories: true)
+    func four(_ n: Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: n >> (8 * $0)) } }
+    func words(_ s: String) -> [UInt8] { [UInt8](s.utf8) }
+    // (a head whose lengths were never filled in, a piece of padding, two frames and half a one)
+    var head: [UInt8] = []
+    for piece in [words("RIFF"), four(0), words("WAVEfmt "), four(16), [UInt8](repeating: 7, count: 16), words("FLLR"), four(10), [UInt8](repeating: 0, count: 10), words("data")] { head += piece }
+    let sound: [UInt8] = (1...15).map { UInt8($0) }
+    try Data(head + four(0) + sound).write(to: from.appendingPathComponent("Rain.wav"))
+    try Data(head + four(0)).write(to: from.appendingPathComponent("Silence.wav"))
+    try Data([1, 2, 3]).write(to: from.appendingPathComponent("Nothing.wav"))
+    XCTAssertEqual(CutTake.rescue(from: from, to: to), 1)
+    XCTAssertEqual(try files.contentsOfDirectory(atPath: from.path), [])
+    XCTAssertEqual(try files.contentsOfDirectory(atPath: to.path), ["Rain.wav"])
+    var whole: [UInt8] = head + four(12)
+    whole += sound.prefix(12)
+    whole.replaceSubrange(4..<8, with: four(whole.count - 8))
+    XCTAssertEqual([UInt8](try Data(contentsOf: to.appendingPathComponent("Rain.wav"))), whole)
+  }
+
   func testSongsAndRecordingsHaveNames() throws {
     XCTAssertEqual(SongShelf.newName(beside: []), "Song 1")
     XCTAssertEqual(SongShelf.newName(beside: ["Song 1", "Song 3"]), "Song 2")

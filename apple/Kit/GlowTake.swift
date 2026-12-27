@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // It listens at the Audio Unit's own output: 48 kHz whatever the hardware runs at, and nothing of another app's. iOS
-// hands the sound over on a thread that may write files (not the audio thread). The file is a WAV of 24 bits, which every
-// music program opens. It begins with the first sound, not with the silence before it, and is made in a folder that iOS
-// empties: only a finished one goes to its place, so a file that is there is whole.
-// Everything here is for the main thread but `heard`.
+// hands it over on a thread of its own; it is copied there and written on a queue, so that a slow disk holds nobody up.
+// The file is a WAV of 24 bits, which every music program opens. It begins with the first sound, not with the silence
+// before it, and is made in another place (`part`): only a finished one goes to its own, so a file that is there is
+// whole. What an app that was ended leaves at `part` can still be mended (Cacophony does: App/SongShelf.swift).
+// Everything here is for the main thread but `heard` and what is on the queue.
 
 import AVFoundation
 
@@ -23,23 +24,30 @@ public final class GlowTake {
 
   /// Under this a sample is silence (-90 dB).
   static let silence: Float = 0.000_032
+  /// A WAV counts its bytes in 32 bits: it ends by itself before that (four hours).
+  static let longest: AVAudioFramePosition = 48_000 * 60 * 60 * 4
 
   private let file: URL
   private let part: URL
   private let done: (Result<Made, Error>) -> Void
   private var node: AVAudioNode?
-  private var told = false
 
-  // (both threads')
+  // (the main thread's and iOS's)
   private let lock = NSLock()
-  private var out: AVAudioFile?
   private var frames: AVAudioFramePosition = 0
   private var ending = false
+  private var ended = false
 
-  init(file: URL, _ done: @escaping (Result<Made, Error>) -> Void) throws {
+  // (the queue's)
+  private let files = DispatchQueue(label: "glow.take", qos: .userInitiated)
+  private var out: AVAudioFile?
+  private var written: AVAudioFramePosition = 0
+
+  init(file: URL, part: URL, _ done: @escaping (Result<Made, Error>) -> Void) throws {
     self.file = file
     self.done = done
-    part = FileManager.default.temporaryDirectory.appendingPathComponent("take-\(UUID().uuidString).wav")
+    self.part = part
+    try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
     let format = GlowAudioUnit.format
     out = try AVAudioFile(forWriting: part, settings: [
       AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.sampleRate, AVNumberOfChannelsKey: format.channelCount,
@@ -73,40 +81,47 @@ public final class GlowTake {
     ending = true
     lock.unlock()
     // (no more sound comes when it was stopped meanwhile: then the file ends where it is)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.close(nil) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+      guard let self = self else { return }
+      self.files.async { self.finish(nil) }
+    }
   }
 
-  /// The next piece of sound, on a thread of iOS's.
+  /// The next piece of sound, on a thread of iOS's (and iOS's own buffer: it is copied, and not written to).
   private func heard(_ buffer: AVAudioPCMBuffer) {
     lock.lock()
     defer { lock.unlock() }
-    guard let out = out else { return }
-    var piece: AVAudioPCMBuffer? = buffer
-    if frames == 0 { piece = GlowTake.first(buffer).flatMap { GlowTake.rest(of: buffer, from: $0) } }
-    var failed: Error?
-    if ending { piece = piece.flatMap { GlowTake.rest(of: $0, from: 0) } }   // (iOS's own buffer is not written to)
-    if let piece = piece {
-      if ending { GlowTake.fade(piece) }
+    guard !ended else { return }
+    let from = frames > 0 ? 0 : GlowTake.first(buffer)
+    let piece = from.flatMap { GlowTake.rest(of: buffer, from: $0) }
+    frames += AVAudioFramePosition(piece?.frameLength ?? 0)
+    ended = ending || frames >= GlowTake.longest
+    let last = ended
+    if last, let piece = piece { GlowTake.fade(piece) }
+    guard last || piece != nil else { return }
+    files.async { [weak self] in
+      guard let self = self else { return }
       do {
-        try out.write(from: piece)
-        frames += AVAudioFramePosition(piece.frameLength)
-      } catch { failed = error }
-    }
-    if ending || failed != nil {
-      self.out = nil                                   // (that closes it)
-      DispatchQueue.main.async { [weak self] in self?.close(failed) }
+        if let piece = piece, let out = self.out {
+          try out.write(from: piece)
+          self.written += AVAudioFramePosition(piece.frameLength)
+        }
+        if last { self.finish(nil) }
+      } catch { self.finish(error) }
     }
   }
 
-  /// The file is as long as it gets: to its place, and told, once.
-  private func close(_ error: Error?) {
-    guard !told else { return }
-    told = true
+  /// The file is as long as it gets (on the queue; only the first call counts).
+  private func finish(_ error: Error?) {
+    guard out != nil else { return }
+    out = nil                                          // (that closes it)
+    let n = written
+    DispatchQueue.main.async { self.close(error, n) }
+  }
+
+  /// To its place, and told.
+  private func close(_ error: Error?, _ n: AVAudioFramePosition) {
     leave()
-    lock.lock()
-    out = nil
-    let n = frames
-    lock.unlock()
     // (a device that is full still has what fitted)
     guard n > 0 else { return done(.failure(error ?? Failure.nothingHeard)) }
     do {

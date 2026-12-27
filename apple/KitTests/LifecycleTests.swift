@@ -12,6 +12,7 @@ import AudioToolbox
 import UIKit
 import GlowCore
 import GlowKit
+@testable import Afterglow
 
 final class LifecycleTests: XCTestCase {
   private static let mb = 1_048_576
@@ -100,6 +101,7 @@ final class LifecycleTests: XCTestCase {
       let folder = FileManager.default.temporaryDirectory.appendingPathComponent("takes-\(UUID().uuidString)")
       defer { try? FileManager.default.removeItem(at: folder) }
       let file = folder.appendingPathComponent("One.wav"), host = GlowHost()
+      let takes = folder.appendingPathComponent("Takes"), part = takes.appendingPathComponent("Part.wav")
       host.manualFrames = 512
       let started = expectation(description: "the sound starts")
       host.start { _ in started.fulfill() }
@@ -108,8 +110,8 @@ final class LifecycleTests: XCTestCase {
       var made: Result<GlowTake.Made, Error>?
 
       // nothing heard: no file
-      XCTAssertTrue(host.record(to: file) { made = $0 })
-      XCTAssertFalse(host.record(to: file) { _ in XCTFail("one at a time") })
+      XCTAssertTrue(host.record(to: file, by: part) { made = $0 })
+      XCTAssertFalse(host.record(to: file, by: part) { _ in XCTFail("one at a time") })
       XCTAssertLessThan(try hear(host, frames: 24_000), 0.0001)
       XCTAssertEqual(host.take?.seconds, 0)
       host.endTake()
@@ -121,7 +123,7 @@ final class LifecycleTests: XCTestCase {
 
       // silence, then a note
       made = nil
-      XCTAssertTrue(host.record(to: file) { made = $0 })
+      XCTAssertTrue(host.record(to: file, by: part) { made = $0 })
       _ = try hear(host, frames: 48_000)
       engine.set(GS_SOUND, 0, 0)
       engine.midi(.screen, pad: true, 0x91, 60, 110)
@@ -131,6 +133,19 @@ final class LifecycleTests: XCTestCase {
       let before = host.take?.seconds ?? 0
       XCTAssertGreaterThan(before, 0.5)
       XCTAssertLessThan(before, 1.05, "the second of silence before it is not in the file")
+
+      // the app is ended here: what the disk has by now is mended when it starts again
+      let dead = folder.appendingPathComponent("Dead"), back = folder.appendingPathComponent("Back")
+      try FileManager.default.createDirectory(at: dead, withIntermediateDirectories: true)
+      try FileManager.default.copyItem(at: part, to: dead.appendingPathComponent("Cut.wav"))
+      XCTAssertEqual(CutTake.rescue(from: dead, to: back), 1)
+      let cut = try AVAudioFile(forReading: back.appendingPathComponent("Cut.wav"))
+      XCTAssertEqual(Double(cut.length) / 48_000, before, accuracy: 0.2)
+      let some = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: cut.processingFormat, frameCapacity: AVAudioFrameCount(cut.length)))
+      try cut.read(into: some)
+      let heard = try XCTUnwrap(some.floatChannelData)[0]
+      XCTAssertGreaterThan((0..<Int(some.frameLength)).reduce(0.0) { max($0, Double(abs(heard[$1]))) }, peak * 0.5)
+
       host.rebuild()
       spin(1)
       XCTAssertNotNil(host.take, "a reset does not end it")
@@ -144,6 +159,7 @@ final class LifecycleTests: XCTestCase {
       let take = try XCTUnwrap(made).get()
       XCTAssertEqual(take.file, file)
       XCTAssertFalse(take.cut)
+      XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: takes.path), [], "nothing is left where it was made")
 
       let sound = try AVAudioFile(forReading: file)
       XCTAssertEqual(sound.fileFormat.sampleRate, 48_000)
