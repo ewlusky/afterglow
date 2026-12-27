@@ -359,6 +359,10 @@ struct SourceVoiceFrame
     float fmLeft = 0.0F, fmRight = 0.0F;
     std::array<std::array<float, 10>, 2> filterOffsets {};
     std::array<float, 2> cutoffOffsets {};
+    // tropic: Equator 2's are set only where a step of the note begins, for its end (fixes.py, "a cutoff goes in straight lines of Hz")
+    std::array<float, 2> cutoffStarts {};
+    std::array<float, 2> resonanceEnds {}, resonanceStarts {};   // tropic: (fixes.py, "a resonance goes in straight lines")
+    bool stepBegins = false;
     bool sourceRendered = false;
     float slide = 0.0F;
     std::array<float, 3> outputGains {};
@@ -560,6 +564,7 @@ private:
     [[nodiscard]] std::uint32_t activeVoices() const noexcept;
     // tropic (speed): audio thread. The voices whose grain settings are read again in this sample (readGrainSettings), as bits.
     [[nodiscard]] std::uint32_t grainsDue() const noexcept;
+    [[nodiscard]] bool playsGrains() const noexcept;   // tropic: (fixes.py, "an LFO goes in steps")
 
     // Audio thread. Takes the held notes of a previous processor after a settings change.
     // same is the previous processor of this source, or null if it was silent. peers are the
