@@ -25,7 +25,7 @@ root=$(cd "$core/../.." && pwd)
 kind="${1:-plain}"
 CC="${CC:-clang}"
 RUN="${RUN:-}"
-FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function"
+FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Werror=unused-function"
 LIBS="-lm -lpthread"
 case "$kind" in
   plain) ;;
@@ -123,7 +123,7 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; 
     taps="$taps $out/tap_table$n.o"
   done
   # shellcheck disable=SC2086
-  $CC $FLAGS -Werror=array-bounds -I "$here/win" -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/tapsim" \
+  $CC $FLAGS -Wno-unused-function -Werror=array-bounds -I "$here/win" -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/tapsim" \
     "$here/tapsim.c" "$core/glowcore.c" $taps $LIBS
   while read -r want who args; do
     rc=0

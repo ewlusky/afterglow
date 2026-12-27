@@ -11,7 +11,7 @@ out="$root/build/trio"
 band="$trio/../band/band_seq.c"
 rack="$trio/../rack"
 mkdir -p "$out"
-FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-missing-field-initializers"
+FLAGS="-std=c11 -O2 -g -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Werror=unused-function -Wno-missing-field-initializers"
 # shellcheck disable=SC2086
 $CC $FLAGS -o "$out/triotest" "$here/triotest.c" "$trio/trio.c" "$trio/trio_patch.c" "$band" "$rack"/*.c -lm
 # shellcheck disable=SC2086
