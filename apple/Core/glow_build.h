@@ -37,4 +37,7 @@
 /* a mix too loud for the output is turned down in time instead of being squared off (ag_engine.c headroom_sub, glue.h
    GS_HEADROOM): a switch, off until it is set */
 #define AG_HEADROOM
+/* the loops' click can be had apart from the mix (ag_engine.h ag_click_to): a player hears it, a sound file does not
+   (glowcore.c glow_heard) */
+#define AG_CLICK_APART
 #endif

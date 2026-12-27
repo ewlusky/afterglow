@@ -157,28 +157,22 @@ public final class GlowHost {
     loops = GlowLoops(engine: engine, file: file, tell: tell)
   }
 
-  /// All that is heard from now on goes into a sound file too, until `endTake`. False: one is being made already, or
+  /// All that is heard from now on, but the loops' click, goes into a sound file too, until `endTake`. False: one is being made already, or
   /// there is no sound to take. `done`: the file, or why there is none, on the main thread; also when the file ends by
   /// itself, because the device is full. Until it is finished it is at `part`.
   @discardableResult
   public func record(to file: URL, by part: URL, _ done: @escaping (Result<GlowTake.Made, Error>) -> Void) -> Bool {
-    guard take == nil, let node = node, !asleep else { return false }
+    guard take == nil, let engine = engine, node != nil, !asleep else { return false }
     do {
-      let new = try GlowTake(file: file, part: part) { [weak self] result in
-        self?.take?.leave()
+      take = try GlowTake(engine: engine, file: file, part: part) { [weak self] result in
         self?.take = nil
         done(result)
       }
-      take = new
-      new.listen(to: node)
-      return true
-    } catch {
-      done(.failure(error))
-      return true
-    }
+    } catch { done(.failure(error)) }
+    return true
   }
 
-  /// The file closes with the next sound that comes, faded out, so that it does not end in a click.
+  /// The file closes a moment later, faded out, so that it does not end in a click.
   public func endTake() { take?.end() }
 
   /// The app goes to the background: iOS lets it finish what is not in the file yet.
@@ -252,7 +246,6 @@ public final class GlowHost {
         self.unit = unit
         self.engine = unit.engine
         self.av.attach(node)
-        self.take?.listen(to: node)
         self.watchEngine()
         do {
           if self.manualFrames > 0 {
@@ -275,7 +268,6 @@ public final class GlowHost {
   /// The AVAudioEngine and the unit let go of (the engine stays): they are dead, or about to be made again.
   private func drop() {
     engine?.letGo()
-    take?.leave()
     av.stop()
     if let w = watchingEngine { NotificationCenter.default.removeObserver(w) }
     watchingEngine = nil

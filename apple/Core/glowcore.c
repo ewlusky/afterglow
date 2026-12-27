@@ -25,6 +25,7 @@
                                            (app/ag_sounds.h W_WT + app/ag_wt.h FPW_TABLES; the engine checks again) */
 #define SONG_PIECE 1024                 /* bytes of the song copied out with every 32 frames, at most (a whole one, 48
                                            full loops, is 545 KB: a third of a second) */
+#define HEARD (1u << 17)                /* frames of what is heard that wait for their reader (a power of two) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
 enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG };
@@ -131,6 +132,13 @@ struct glow {
   /* ---- both: the pictures (three of them: the audio thread writes one, the screens hold one, one waits between) ---- */
   _Alignas(CACHE) _Atomic uint32_t snap_mid;          /* the one between | SNAP_NEW when the screens have not seen it */
   _Alignas(CACHE) float snap[3][SNAP_MAX];
+
+  /* ---- both: all that is heard, for a sound file (glow_heard): the audio thread puts, one reader takes ---- */
+  float (*heard)[2];                    /* HEARD frames: made by the screens' thread when first asked for, kept until the end */
+  _Atomic int heard_on;
+  _Alignas(CACHE) _Atomic uint32_t heard_w;
+  _Alignas(CACHE) _Atomic uint32_t heard_r;
+  float click[Q_MAX];                   /* (the audio thread's) the click of the frames just made */
 
   /* ---- counted by the audio thread (dropped and waited: by the senders), read by anyone ---- */
   _Alignas(CACHE) _Atomic uint64_t n_frames, n_blocks, n_events;
@@ -293,9 +301,10 @@ int glow_reopen(glow *g, const glow_config *cfg)
   free(g->song); free(g->song_in);
   glow_sound *const sounds = g->sounds;
   cmd_t *const wait = g->wait; const size_t wait_cap = g->wait_cap;
+  float (*const heard)[2] = g->heard;
   memset(g, 0, (sizeof *g + CACHE - 1) / CACHE * CACHE);
   g->views = views; memcpy(g->copy, copy, sizeof copy);
-  g->sounds = sounds; g->wait = wait; g->wait_cap = wait_cap;
+  g->sounds = sounds; g->wait = wait; g->wait_cap = wait_cap; g->heard = heard;
   for (int i = 0; i <= views; i++) copy_fresh(copy[i]);   /* (all were opened before: nothing is asked of memory) */
   start(g, cfg, cfg->quantum ? cfg->quantum : Q_DEFAULT);
   for (int k = 0; k < SLOTS; k++) {
@@ -314,7 +323,7 @@ void glow_close(glow *g)
   int copy[1 + GLOW_VIEWS];
   memcpy(copy, g->copy, sizeof copy);
   while (g->sounds) { glow_sound *s = g->sounds; g->sounds = s->next; s->next = s->prev = 0; sound_free(s); }
-  free(g->wait); free(g->song); free(g->song_in);
+  free(g->wait); free(g->song); free(g->song_in); free(g->heard);
   free(g);
   copies_give(copy, n);
 }
@@ -901,6 +910,33 @@ static void snap_publish(glow *g)
   atomic_fetch_add_explicit(&g->n_snaps, 1u, memory_order_relaxed);
 }
 
+int glow_heard(glow *g, int on)
+{
+  if (on && !g->heard && !(g->heard = malloc(HEARD * sizeof *g->heard))) return 0;
+  if (on) atomic_store_explicit(&g->heard_r, atomic_load_explicit(&g->heard_w, memory_order_acquire), memory_order_release);
+  atomic_store_explicit(&g->heard_on, on != 0, memory_order_release);
+  return 1;
+}
+int glow_heard_read(glow *g, float *l, float *r, int cap)
+{
+  const uint32_t at = atomic_load_explicit(&g->heard_r, memory_order_relaxed), n = atomic_load_explicit(&g->heard_w, memory_order_acquire) - at;
+  const int k = n < (uint32_t)cap ? (int)n : cap;
+  for (int i = 0; i < k; i++) { const float *f = g->heard[(at + (uint32_t)i) & (HEARD - 1)]; l[i] = f[0]; r[i] = f[1]; }
+  atomic_store_explicit(&g->heard_r, at + (uint32_t)k, memory_order_release);
+  return k;
+}
+/* the frames just made to the reader, then the click into them; what the reader has left no room for is left out */
+static float to_full(float x) { return x > 1.0f ? 1.0f : x < -1.0f ? -1.0f : x; }
+static void heard_put(glow *g, float *l, float *r, int n)
+{
+  const uint32_t at = atomic_load_explicit(&g->heard_w, memory_order_relaxed);
+  if (at - atomic_load_explicit(&g->heard_r, memory_order_acquire) <= HEARD - (uint32_t)n) {
+    for (int i = 0; i < n; i++) { float *f = g->heard[(at + (uint32_t)i) & (HEARD - 1)]; f[0] = l[i]; f[1] = r[i]; }
+    atomic_store_explicit(&g->heard_w, at + (uint32_t)n, memory_order_release);
+  }
+  for (int i = 0; i < n; i++) { l[i] = to_full(l[i] + g->click[i]); r[i] = to_full(r[i] + g->click[i]); }
+}
+
 void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
 {
   const glow_engine *e = g->rt;
@@ -932,7 +968,11 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
         play(g, c); port_took(&g->port[p]); played++;
       }
     }
-    const float *L = e->g_render(q), *R = e->g_out_r();
+    const int apart = atomic_load_explicit(&g->heard_on, memory_order_acquire);
+    if (apart) memset(g->click, 0, sizeof g->click);
+    e->click_to(apart ? g->click : 0);
+    float *L = e->g_render(q), *R = e->g_out_r();
+    if (apart) heard_put(g, L, R, q);
     g->focus = g->focus_next;                         /* (the engine took its events before it made these frames) */
     song_step(g);
     int k = frames - done < q ? frames - done : q;

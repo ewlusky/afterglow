@@ -2132,6 +2132,10 @@ void ag_block_begin(int frames)
 static int ck_at = -1, ck_acc;
 static float ck_ph, ck_inc, ck_env, ck_dec = 0.998f;
 void ag_click(int at, int accent) { ck_at = at < 0 ? 0 : at; ck_acc = accent; }
+#ifdef AG_CLICK_APART
+static float *ck_to;
+void ag_click_to(float *to) { ck_to = to; }
+#endif
 #ifdef AG_SYNTH_SLOTS
 /* ================================================================ a preset's own effects, on its track ============= */
 /* A synth voice that brings its preset's effects (agb_pfx) has them on its track, after the voices and beside the shared
@@ -2285,6 +2289,9 @@ static void click_sub(float *dl, float *dr, int o)
     float x = fsin(ck_ph) * ck_env;
     ck_ph += ck_inc; if (ck_ph >= 1.0f) ck_ph -= 1.0f;
     ck_env *= ck_dec;
+#ifdef AG_CLICK_APART
+    if (ck_to) { ck_to[o + k] = x * 1.1f * f_clamp(ag_prm.volume, 0.0f, 1.0f); continue; }   /* (as loud as the output makes it) */
+#endif
     dl[k] += x; dr[k] += x;
   }
   if (ck_env < 1e-4f) ck_env = 0;
