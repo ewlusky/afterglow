@@ -34,7 +34,8 @@ struct BenchPage: View {
       }
     }
     .padding(.top, 8)
-    .onDisappear { desk.benchShown = [] }
+    // (under a panel the bench is still where the player is)
+    .onDisappear { if desk.page != .bench { desk.benchShown = [] } }
   }
 
   private func columns(_ all: [[BenchLayout.Cell]], width: Double) -> some View {

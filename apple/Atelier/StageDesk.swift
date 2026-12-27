@@ -374,7 +374,8 @@ final class StageDesk: ObservableObject {
     speak()
   }
   func fold(_ on: Bool) {
-    guard on != folded else { return }
+    // (with every module on the bench there is nothing to fold them for)
+    guard on != folded, !on || bench.now.behind != nil else { return }
     quiet()
     folded = on
   }
@@ -384,7 +385,9 @@ final class StageDesk: ObservableObject {
   /// The sounds: on the bench its own list, elsewhere a panel over the page.
   func openSounds() {
     guard page == .bench, bench.now.has(.sounds) else { return panel = .sounds }
-    fold(false)
+    // (they may stand on another screen of it: nothing that is held stays behind)
+    quiet()
+    folded = false
     benchSeek = .sounds
   }
 
