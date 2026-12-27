@@ -77,6 +77,9 @@ public:
     // tropic (speed): all ten at once, in the order cutoff, resonance, drive, comb delay, mix and feedback, shaper bias and
     // level, tone high-pass and low-pass; what stands still since the last call costs one comparison
     void modulate (const std::array<float, 10>& offsets) noexcept;
+    // tropic: from now on the cutoff goes in a straight line of Hz to where this offset puts it, and stays there; `from`
+    // is where it starts if not where it is (fixes.py, "a cutoff goes in straight lines of Hz")
+    void leadCutoff (const float* from, float offset, double samples) noexcept;
     // Audio thread. Returns the cutoff position from 0 to 1 that the filter last tuned: the base
     // control plus the applied offset, before keytracking. A lane without a cutoff returns no value.
     // It cannot fail or allocate.

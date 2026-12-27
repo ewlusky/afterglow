@@ -717,6 +717,24 @@ int main(int argc, char **argv)
             CHECK(all > 0.001 && there > 0.5 * all, "a collection's sample sounds at %.0f Hz (%.4f of %.4f)", hz, there, all);
             free(l); free(r);
         }
+        /* halfway between two samples it is the even one, the first of these two (fixes.py, "a sample halfway between two") */
+        {
+            const tropic_assets collection = {find_collection, NULL, NULL};
+            t = open_changed(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                             "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"1.0\"/>"
+                             "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.5\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>",
+                             48000, &collection, why);
+            CHECK(t != NULL, "a number halfway opens (%s)", t ? "" : why);
+            if (t) {
+                float *l = NULL, *r = NULL;
+                tropic_note_on(t, 0, 2, 60, 127);
+                play(t, 48000, 0.5, 256, &l, &r);
+                tropic_close(t);
+                const double second = pitch_level(l, 9600, 440), first = pitch_level(l, 9600, 660);
+                CHECK(first > 0.0001 && first > 10 * second, "halfway between two samples is the even one (%.4f, and %.4f of the other)", first, second);
+                free(l); free(r);
+            }
+        }
         /* a multi-mod's shape with two points on its left edge starts at the second (fixes.py, "a multi-mod starts at its last
            point on the edge"): a grain that picks its sample as the note begins takes the one the second point asks for */
         {
@@ -725,7 +743,7 @@ int main(int argc, char **argv)
             third_to = "<NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\n      <NODE x=\"0.0\" y=\"1.0\" coef=\"0.0\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>";
             t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
                                    "<PARAM id=\"Source 4 Type\" value=\"3.0\"/><PARAM id=\"Source 4 Granular Note or Index\" value=\"1.0\"/>"
-                                   "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.0\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>",
+                                   "<PARAM id=\"Source 4 Granular Sampler Index\" value=\"0.1\"/><PARAM id=\"Source 4 Granular Grain Size\" value=\"1.0\"/>",
                                    "source=\"Glidetracking:0\" dest=\"Source 5:1\"", "source=\"Multi-mod 1:0\" dest=\"Source 4:23\"", 48000, &collection, why);
             third_from = third_to = NULL;
             CHECK(t != NULL, "a shape with two points on its edge opens (%s)", t ? "" : why);
@@ -1222,6 +1240,54 @@ int main(int argc, char **argv)
         }
     }
 
+    /* a ladder softens a loud input at a drive of 0 too, and at a drive of 1 all inputs come out alike: a made-up wave
+       through the 24 dB low-pass, its level at 0.4 and at 1, held against the state-variable low-pass, which is linear */
+    {
+        double loud[3][2] = {{0}};
+        for (int way = 0; way < 3; ++way) for (int full = 0; full < 2; ++full) {
+            char knobs[256];
+            snprintf(knobs, sizeof knobs, "id=\"Filter 1 Type\" value=\"%s\"/>\n  <PARAM id=\"Filter 1 Enabled\" value=\"1.0\"/>\n"
+                     "  <PARAM id=\"Filter 1 Cutoff\" value=\"0.7\"/>\n  <PARAM id=\"Filter 1 Resonance\" value=\"0.0\"/>", way ? "1.0" : "7.0");
+            third_from = "id=\"Filter 1 Drive\" value=\"0.0\"";
+            third_to = way == 2 ? "id=\"Filter 1 Drive\" value=\"1.0\"" : third_from;
+            t = open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset",
+                                   "id=\"Filter 1 Type\" value=\"7.0\"/>\n  <PARAM id=\"Filter 1 Enabled\" value=\"1.0\"/>\n"
+                                   "  <PARAM id=\"Filter 1 Cutoff\" value=\"0.5\"/>\n  <PARAM id=\"Filter 1 Resonance\" value=\"0.7\"/>", knobs,
+                                   "id=\"Source 1 Level\" value=\"0.6596946120262146\"", full ? "id=\"Source 1 Level\" value=\"1.0\""
+                                   : "id=\"Source 1 Level\" value=\"0.4\"", 48000, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a made-up ladder opens (%s)", t ? "" : why);
+            if (!t) break;
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 48, 100);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            loud[way][full] = rms(l + 24000, 24000);
+            free(l); free(r);
+        }
+        const double plain = loud[0][1] / loud[0][0], soft = loud[1][1] / loud[1][0], flat = loud[2][1] / loud[2][0];
+        CHECK(plain > 2 && soft < 0.992 * plain && soft > 0.9 * plain && flat < 1.3, "a ladder softens a loud input (%.2f times as loud, %.2f, %.2f)", plain, soft, flat);
+    }
+
+    /* a sharp ladder struck by a wave that stops after a few milliseconds rings on (fixes.py, "the ladder's own table") */
+    {
+        t = open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset", "id=\"Filter 1 Type\" value=\"7.0\"/>\n  <PARAM id=\"Filter 1 Enabled\" value=\"1.0\"/>\n"
+                               "  <PARAM id=\"Filter 1 Cutoff\" value=\"0.5\"/>\n  <PARAM id=\"Filter 1 Resonance\" value=\"0.7\"/>",
+                               "id=\"Filter 1 Type\" value=\"1.0\"/>\n  <PARAM id=\"Filter 1 Enabled\" value=\"1.0\"/>\n"
+                               "  <PARAM id=\"Filter 1 Cutoff\" value=\"0.5\"/>\n  <PARAM id=\"Filter 1 Resonance\" value=\"1.0\"/>",
+                               "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"", "source=\"Envelope 2:0\" dest=\"Source 1:0\" weight=\"-1.0\"", 48000, NULL, why);
+        CHECK(t != NULL, "a ringing ladder opens (%s)", t ? "" : why);
+        if (t) {
+            float *l = NULL, *r = NULL;
+            tropic_note_on(t, 0, 2, 48, 100);
+            n = play(t, 48000, 1.0, 256, &l, &r);
+            tropic_close(t);
+            const double first = rms(l + 2400, 2400), later = rms(l + 7200, 2400);
+            CHECK(first > 1e-4 && later > 0.4 * first, "it rings on (%.5f, %.3f of it a tenth of a second later)", first, later / first);
+            free(l); free(r);
+        }
+    }
+
     /* the band-pass and the notch take no drive: as loud with the knob at the top as at 0 */
     for (int type = 2; type < 4; ++type) {
         double loud[2] = {0, 0};
@@ -1473,8 +1539,8 @@ int main(int argc, char **argv)
     }
 
     /* a note's envelopes go in steps of 100 samples of 44.1 kHz (fixes.py, "envelopes go in steps", "a note's envelopes fade
-       in"): one that loops falls to nothing whatever its Sustain; one whose attack is nothing waits at a quarter for its first
-       two steps, and one with an attack of a step or more waits at nothing */
+       in"): one that loops falls to nothing whatever its Sustain; one whose attack is nothing waits at a quarter of its Level knob
+       for its first two steps, and one with an attack of a step or more waits at nothing */
     {
         static const char *const attacks[3] = {"\"Envelope 2 Attack\" value=\"0.0\"", "\"Envelope 2 Attack\" value=\"0.0\"", "\"Envelope 2 Attack\" value=\"0.01\""};
         double low = 1e9, high = 0, early[3] = {0, 0, 0}, late[3] = {0, 0, 0};
@@ -1499,6 +1565,120 @@ int main(int argc, char **argv)
         CHECK(high > .001 && low < .05 * high, "an envelope's loop falls to nothing (%.3f of the top)", low / high);
         CHECK(late[1] > .001 && early[1] > .02 * late[1] && early[1] < .5 * late[1], "an attack of nothing waits at a quarter (%.3f of what follows)", early[1] / late[1]);
         CHECK(late[2] > .001 && early[2] < .005 * late[2], "a longer attack waits at nothing (%.4f of what follows)", early[2] / late[2]);
+    }
+
+    /* the volume envelope starts the same way, its Level knob coming in over four steps; what is wired to its Level is there at once
+       (fixes.py, "a note's envelopes fade in", "the volume envelope goes in steps") */
+    {
+        static const double waits[3] = {0.25, 1.0, 0.0};
+        for (int k = 0; k < 3; ++k) {
+            float *l = NULL, *r = NULL;
+            t = open_changed_twice(laws, "wave/sine.equatorpreset",
+                                   k == 1 ? "\"Amp Envelope Level\" value=\"1.0\"" : "\"Amp Envelope Attack\" value=\"0.0\"",
+                                   k == 1 ? "\"Amp Envelope Level\" value=\"0.0\"" : k ? "\"Amp Envelope Attack\" value=\"0.02\"" : "\"Amp Envelope Attack\" value=\"0.0\"",
+                                   "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"",
+                                   k == 1 ? "source=\"Strike 1:0\" dest=\"Amp Envelope:4\" weight=\"1.0\"" : "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"", 48000, NULL, why);
+            CHECK(t != NULL, "a volume envelope opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 108, 100);
+            play(t, 48000, 0.2, 256, &l, &r);
+            tropic_close(t);
+            const double early = rms(l + 125, 70), late = rms(l + 4800, 240);
+            CHECK(late > .001 && fabs(early / late - waits[k]) < .03, "a note's second step is at %.2f of its level (%.3f)", waits[k], early / late);
+            free(l); free(r);
+        }
+    }
+
+    /* an LFO and a filter's cutoff go in the same steps, with a line between: the first starts from nothing, or from the knob
+       (fixes.py, "an LFO goes in steps", "a cutoff goes in straight lines of Hz"). Each against the same note without its wire */
+    {
+        static const char *const spare = "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"", *const straight = "<PRESS0>\n    <CURVE_STATE/>";
+        static const char *const bent = "<PRESS0>\n    <CURVE_STATE>\n      <NODE x=\"0.0\" y=\"0.0\" coef=\"-1.0\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>\n    </CURVE_STATE>";
+        static const char *const wires[3] = {"source=\"LFO 1:0\" dest=\"Source 1:0\" weight=\"-0.6\"", "source=\"Envelope 2:0\" dest=\"Filter 1:0\" weight=\"-1.0\"",
+                                             "source=\"Press 1:0\" dest=\"Source 1:0\" weight=\"-0.6\""};
+        for (int k = 0; k < 3; ++k) {
+            float *l[2] = {NULL, NULL}, *r = NULL;
+            for (int wired = 0; wired < 2; ++wired) {
+                if (k == 1) { third_from = "id=\"Filter 1 Cutoff\" value=\"0.5\""; third_to = "id=\"Filter 1 Cutoff\" value=\"0.9\""; }
+                t = k == 1 ? open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset", "id=\"Filter 1 Resonance\" value=\"0.7\"", "id=\"Filter 1 Resonance\" value=\"0.1\"",
+                                                spare, wired ? wires[k] : spare, 44100, NULL, why)
+                           : open_changed_twice(laws, "wave/sine.equatorpreset", straight, k == 2 && wired ? bent : straight,
+                                                spare, wired || k == 2 ? wires[k] : spare, 44100, NULL, why);
+                third_from = third_to = NULL;
+                CHECK(t != NULL, "a sound for the steps opens (%s)", t ? "" : why);
+                if (!t) break;
+                tropic_note_on(t, 0, 2, 108, 100);
+                if (k == 2) { play(t, 44100, 0.2, 256, &l[wired], &r); free(l[wired]); free(r); tropic_press(t, 0, 2, 127); }
+                play(t, 44100, 0.1, 256, &l[wired], &r);
+                tropic_close(t);
+                free(r);
+            }
+            if (l[0] && l[1]) {
+                const double first = rms(l[1], 42) / rms(l[0], 42), second = rms(l[1] + 130, 42) / rms(l[0] + 130, 42);
+                if (k == 0) CHECK(first > 1.5 * second, "an LFO comes from nothing in a note's first step (%.3f, then %.3f)", first, second);
+                if (k == 1) CHECK(rms(l[1] + 63, 21) / rms(l[0] + 63, 21) > 2.5 * second,   /* (on a line of the knob it is down far sooner) */
+                                  "a cutoff goes down on a straight line of Hz (%.3f, then %.3f)", rms(l[1] + 63, 21) / rms(l[0] + 63, 21), second);
+                /* a press goes to its new place in a straight line, whatever its curve (fixes.py, "a touch's curve bends where it goes, not its way") */
+                if (k == 2) CHECK(fabs(left_over(l[1], l[0], 1200)) < 0.01, "a bent press goes there as a straight one does (%.4f left over)", left_over(l[1], l[0], 1200));
+            }
+            free(l[0]); free(l[1]);
+        }
+    }
+
+    /* a ladder is made louder with its resonance where the sound comes in: what its poles hold keeps the loudness it had
+       (fixes.py, "the ladder's gain is at its input", "a resonance goes in straight lines") */
+    {
+        static const char *const spare = "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"";
+        float *l[2] = {NULL, NULL}, *r = NULL;
+        for (int wired = 0; wired < 2; ++wired) {
+            third_from = "id=\"Filter 1 Cutoff\" value=\"0.5\""; third_to = "id=\"Filter 1 Cutoff\" value=\"0.25\"";
+            t = open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset", "id=\"Filter 1 Type\" value=\"7.0\"", "id=\"Filter 1 Type\" value=\"0.0\"",
+                                   spare, wired ? "source=\"Envelope 2:0\" dest=\"Filter 1:1\" weight=\"-0.9\"" : spare, 44100, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a ladder for the moving resonance opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 72, 100);
+            play(t, 44100, 0.1, 256, &l[wired], &r);
+            tropic_close(t);
+            free(r);
+        }
+        if (l[0] && l[1]) {
+            const double held = rms(l[1] + 252, 126) / rms(l[0] + 252, 126);
+            CHECK(held > 0.55, "a ladder keeps the loudness it was filled with while its resonance falls (%.3f)", held);
+        }
+        free(l[0]); free(l[1]);
+    }
+
+    /* a shaper's bias is a soft push under the note's start, and what is shaped comes back 6.25 samples late
+       (fixes.py, "a bias is heard as it comes", "a bias rises on one slope", "the shaper comes back late") */
+    {
+        static const char *const spare = "source=\"Glidetracking:0\" dest=\"Source 6:1\" weight=\"1.0\"";
+        float *l[3] = {NULL, NULL, NULL}, *r = NULL;
+        for (int k = 0; k < 3; ++k) {
+            third_from = k == 2 ? "id=\"Filter 1 Enabled\" value=\"1.0\"" : "id=\"Filter 1 Waveshaper Bias\" value=\"0.0\"";
+            third_to = k == 2 ? "id=\"Filter 1 Enabled\" value=\"0.0\"" : k ? "id=\"Filter 1 Waveshaper Bias\" value=\"1.0\"" : third_from;
+            t = open_changed_twice(laws, "filter/type 7 res 0.7.equatorpreset", "id=\"Filter 1 Type\" value=\"7.0\"", "id=\"Filter 1 Type\" value=\"14.0\"",
+                                   spare, spare, 44100, NULL, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "a shaper opens (%s)", t ? "" : why);
+            if (!t) break;
+            tropic_note_on(t, 0, 2, 60, 100);
+            play(t, 44100, 0.2, 256, &l[k], &r);
+            tropic_close(t);
+            free(r);
+        }
+        if (l[0] && l[1] && l[2]) {
+            double push = 0, best = 0; int late = -1;
+            for (int i = 0; i < 1685; ++i) push += (l[1][i] - l[0][i]) / 1685;   /* ten turns of the note */
+            for (int by = 0; by < 20; ++by) {
+                double sum = 0;
+                for (int i = 4000; i < 8000; ++i) sum += l[0][i] * l[2][i - by];
+                if (sum > best) { best = sum; late = by; }
+            }
+            CHECK(push > 0.15 * rms(l[0], 1685), "a shaper's bias pushes as a note begins (%.4f of %.4f)", push, rms(l[0], 1685));
+            CHECK(late == 6, "what is shaped is 6 samples late (%d)", late);
+        }
+        for (int k = 0; k < 3; ++k) free(l[k]);
     }
 
     /* a Multi-mod that runs free moves another one's speed; one of a note's cannot, so that wire is left out and counted */

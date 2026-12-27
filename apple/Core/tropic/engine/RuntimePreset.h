@@ -377,6 +377,7 @@ private:
         double age = 0.0;
         float sample = 0.0F;
         float target = 0.0F;   // tropic: where the Random shape is going (fixes.py, "random LFO shapes")
+        double turn = 0.0;   // tropic: what it moves on by in a sample (fixes.py, "an LFO goes in steps")
         float stepped = 0.0F;   // where a random shape stood at the last step (fixes.py, "random LFOs draw from Studio's list")
     };
     struct MathState
@@ -389,6 +390,10 @@ private:
         bool valid = false;
         std::array<float, 5> inputs {};
         std::array<std::array<float, 4>, 5> values {};
+        // tropic: a touch on its way: what its four curves gave and what they give where it goes (fixes.py, "a touch's curve bends where it goes, not its way")
+        std::array<std::array<float, 4>, 3> from {}, to {};
+        std::array<float, 3> target {};
+        std::array<std::uint32_t, 3> left {};
     };
     struct NoteModulationState
     {
@@ -416,6 +421,8 @@ private:
         double noteTicks = 0.0;   // tropic: samples since the note began (fixes.py, "a note's Multi-mods fade in")
         std::array<float, 4> heldSustains {};   // tropic: fixes.py, "Equator 1's lift"
         std::array<LfoPlayhead, 5> lfos;
+        struct LfoLine { double step = -1.0; float shape = 0.0F, fade = 1.0F, from = 0.0F, to = 0.0F; };
+        std::array<LfoLine, 5> lfoLines;   // tropic: (fixes.py, "an LFO goes in steps")
         std::array<MathState, 4> maths;
         // tropic: what each modulator gave last, for the wires from one to itself (fixes.py, "a modulator that drives itself")
         std::array<float, 4> lastEnvelopes {};
@@ -461,6 +468,13 @@ private:
         std::array<std::array<float, 3>, 2> filterSendOffsets {};
     };
     std::array<FilterRing, mpeVoiceCount> filterRings {};
+    struct ResonanceLine   // tropic: (fixes.py, "a resonance goes in straight lines")
+    {
+        float at = 0.0F, to = 0.0F, step = 0.0F;
+        int left = 0;
+        bool led = false;
+    };
+    std::array<std::array<ResonanceLine, 2>, mpeVoiceCount> resonanceLines {};
     std::array<StereoBlock, 3> outputBuses;
     std::array<std::array<float, 5>, 6> sourceSends {};
     std::array<std::array<float, 5>, 6> sourceSendValues {};
@@ -552,6 +566,7 @@ private:
         std::array<bool, 2> multiMods {};
         bool touches = false, effects = false;
     } everySample;
+    bool cutoffsMove = false;   // tropic: a modulator is wired to a filter's cutoff (fixes.py, "a cutoff goes in straight lines of Hz")
     std::size_t modulationInterval = 20;
     void findEverySample() noexcept;
     std::array<RuntimeLfo, 5> lfos;
