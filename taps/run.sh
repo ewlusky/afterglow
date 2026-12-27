@@ -2,7 +2,7 @@
 # The tap tests in a simulator, on a Mac with Xcode and XcodeGen (.github/workflows/taps.yml runs them on GitHub's).
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 #
-#   sh taps/run.sh CacophonyTaps "iPhone 18 Pro Max" [TEST...]
+#   sh taps/run.sh CacophonyTaps "iPhone 17 Pro Max" [TEST...]
 #   sh taps/run.sh AtelierTaps "iPad Pro 13-inch (M5)" testFirstLoop testKeepThat
 #
 # Builds the debug app and its tests, waits until a new simulator has calmed down (as apple/tools/shots.sh does), runs them
