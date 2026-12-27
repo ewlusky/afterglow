@@ -1480,7 +1480,9 @@ static void written(const reading *V, uint8_t sound[GLOW_SOUND_BYTES], uint8_t s
   const patch *P = &V->P; const roles *R = &V->R;
   memset(sound, 0, GLOW_SOUND_BYTES); memset(synth, 0, GLOW_SYNTH_BYTES);
   const wave_t *wa = R->A >= 0 ? wave_of(P->wave[R->A]) : 0, *wb = R->B >= 0 ? wave_of(P->wave[R->B]) : 0;
-  double pitch = R->A >= 0 ? V->base.pitch + wa->up : 0, oct = floor(pitch + 0.5);
+  /* (a damaged or a made-up preset may ask for a pitch out of all reach: held to a hundred octaves, or the octaves
+     below would be counted down for ever) */
+  double pitch = R->A >= 0 ? clampd(V->base.pitch + wa->up, -1200, 1200) : 0, oct = floor(pitch + 0.5);
   while (oct > 48) oct -= 12;
   while (oct < -48) oct += 12;
   double semi = 0, det = 0, spread = 0, sub = 0;
