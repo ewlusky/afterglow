@@ -10,6 +10,8 @@ final class Takes: ObservableObject {
     var id: String { file.path }
     let file: URL
     let seconds: Double
+    /// It ended by itself: no more could be written.
+    var cut = false
   }
 
   /// What the Files app shows.
@@ -45,9 +47,8 @@ final class Takes: ObservableObject {
       self.going = false
       switch result {
       case .success(let done):
-        self.made = Made(file: done.file, seconds: done.seconds)
+        self.made = Made(file: done.file, seconds: done.seconds, cut: done.cut)
         self.look()
-        if done.cut { self.say("The recording ended early: this device is full.") }
       case .failure(let error): self.say(error.localizedDescription)
       }
     }
@@ -120,7 +121,7 @@ struct TakenSheet: View {
       ShareLink(item: made.file) { Label("Share or save", systemImage: "square.and.arrow.up") }
         .buttonStyle(Chip(on: true, height: 50, size: 17))
       Button { dismiss() } label: { Text("Done") }.buttonStyle(Chip(height: 50, size: 17))
-      Text("It stays under Your songs, and in the Files app.").font(.look(14, .medium)).foregroundColor(Ink.dim.color)
+      Text(made.cut ? "It ended early: this device is full. It stays under Your songs, and in the Files app." : "It stays under Your songs, and in the Files app.").font(.look(14, .medium)).foregroundColor(Ink.dim.color)
       Spacer(minLength: 0)
     }
     .padding(20)

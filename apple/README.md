@@ -498,7 +498,7 @@ bit-identical to the page's.
 
 - The dense room by ear. It is measured (echo density, length, level), and a measure is not a listener.
 - Anything on a real iPhone or iPad: latency, load, Bluetooth.
-- Changing songs and recording to a file on a real iPhone: how long a song with many loops takes to open, and whether a recording has gaps
+- Changing songs and recording to a file on a real iPhone or iPad: how long a song with many loops takes to open, and whether a recording has gaps
   under load. In the simulator the sound is rendered when asked.
 - A real Lightpad or LUMI through Core MIDI. Both drivers have run on the real instruments, but from a Windows PC by
   cable (`tools/rolitap.c`, above). Not known: the names the instruments come with over Bluetooth on iOS.

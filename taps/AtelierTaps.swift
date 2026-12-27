@@ -298,16 +298,16 @@ final class AtelierTaps: Taps {
     try tap("Stop recording the sound")
     try see("Your recording", within: 15)
     picture("taken")
-    note("the sheet: " + (look().first { $0.label.contains(", 0:") }?.label ?? "no length"))
+    let told = try XCTUnwrap(look().first { $0.label.contains(", 0:") }, "the sheet does not say how long it is").label
+    note("the sheet: " + told)
     try tap("Done")
     XCTAssertTrue(state(0, goes), "the loop goes on: \(parts(0))")
     try song()
     try tap("Your songs")
     try see("Recordings")
-    let share = look().filter { $0.label.hasPrefix("Share ") }
-    XCTAssertGreaterThan(share.count, 0, "nothing to send on")
     picture("recordings")
-    spot(try XCTUnwrap(share.first).middle).tap()
+    let name = try XCTUnwrap(told.components(separatedBy: ", 0:").first)
+    try tap("Share \(name)")
     wait(5)
     picture("share")
     note("the share sheet: \(app.otherElements["ActivityListView"].exists), " + look().map { $0.label }.filter { $0.contains("Files") || $0.contains("AirDrop") || $0.contains("Copy") }.prefix(5).joined(separator: ", "))
@@ -315,27 +315,31 @@ final class AtelierTaps: Taps {
 
   /// The app is closed while its sound goes into a file: what there is of it is kept, and can be deleted.
   func testARecordingThatWasCutOffIsKept() throws {
+    var shares: [String] { look().map { $0.label }.filter { $0.hasPrefix("Share ") } }
     try open()
+    try song()
+    try tap("Your songs")
+    wait(1)
+    let old = shares
+    try tap("Close")
     try song()
     try tap("Record the sound to a file")
     XCTAssertTrue(until(10) { !sees("Home note") })
     try play(0)
     wait(4)
-    let before = look().filter { $0.label == "Stop recording the sound" }.count
-    XCTAssertEqual(before, 1)
+    try see("Stop recording the sound")
     app.terminate()
     try open(fresh: false)
     note("it says so: \(sees("cut off", within: 6))")
     try song()
     try tap("Your songs")
     try see("Recordings", within: 5)
-    let files = look().filter { $0.label.hasPrefix("Share ") }.count
     picture("kept")
-    let one = try XCTUnwrap(look().first { $0.label.hasPrefix("Share ") }).label.replacingOccurrences(of: "Share ", with: "")
-    try tap("More for \(one)")
+    let one = try XCTUnwrap(shares.first { !old.contains($0) }, "it is not in the list: \(shares)")
+    try tap("More for " + one.dropFirst("Share ".count))
     try tap("Delete")
     try tap("Delete the recording")
-    XCTAssertTrue(until(10) { look().filter { $0.label.hasPrefix("Share ") }.count == files - 1 }, "it is still there")
+    XCTAssertTrue(until(10) { !shares.contains(one) }, "it is still there")
   }
 
   func testNoFingerLeavesANote() throws {
