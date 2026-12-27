@@ -41,7 +41,8 @@ these two apps, so no newer build was sent.
 **What works,** shown by tests on GitHub's Macs, in simulators and with pretend instruments: the screens in the look the owner approved;
 all five dimensions of touch; 19 scales; seven touch layouts, on Atelier's screen; four tracks with twelve loops each that switch on the
 bar, and "Keep that", which makes a loop of what was just played and, with nothing running, finds the speed it was played at; Undo and Redo for every change to the loops; mixer, chords, arpeggiator, effects; packs as zips (NOISE packs, kits, SFZ, and Equator
-packs with open samples, made into zips by `tools/openpacks`; Equator2 presets on TROPIC, with samples and wavetables from any zip in the folder); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound.
+packs with open samples, made into zips by `tools/openpacks`; Equator2 presets on TROPIC, with samples and wavetables from any zip in the folder); Atelier's stage of Lightpad, LUMI keys and second Lightpad, each with its own sound. Atelier's
+bench: modules to swap, move and restyle, five ready setups and a person's own.
 The instruments' drivers have also run on real ones, by cable from a Windows PC.
 
 **What is not proven:** anything on a real iPhone or iPad (sound delay, load, Bluetooth, the real instruments on iOS); two real
@@ -55,6 +56,7 @@ Lightpads at once; how it sounds, since the glide, the "Smoother room" switch an
   (`apple/Kit/GlowTouch.swift` can, no screen asks it); the sounds of the preset engines; not yet plug-ins for other music apps; no
   Ableton Link.
 - **Cacophony:** the seven touch layouts.
+- **Atelier's bench** ([docs/bench.md](docs/bench.md)): modules are moved from their menus, not dragged; the arp's steps are shown, not edited.
 - **Atelier:** five controls named by each sound; pages on the Lightpad; one chord shape for each note of the scale; shaping each layer
   of the arpeggiator; chord and arpeggio lights on the LUMI keys.
 
