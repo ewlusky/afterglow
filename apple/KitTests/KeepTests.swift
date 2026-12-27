@@ -315,6 +315,7 @@ final class KeepTests: XCTestCase {
       XCTAssertEqual(life.loops?.whole, one, "the first song is back, byte for byte")
     }
     let life = try open()
+    XCTAssertTrue(life.live { life.loops?.whole != nil })
     XCTAssertEqual(life.loops?.whole, one, "and it is the one the app opens with")
     XCTAssertEqual(said, [])
   }
