@@ -1,13 +1,17 @@
-// AFTERGLOW for the iPhone – the songs a person has: each a file of its own, with everything that makes it that song.
+// The look of both apps – the songs a person has: each a file of its own, with everything that makes it that song.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// The song that is open is not read from here: it is kept as it is played (App/Song.swift, Extras.swift, Kit/GlowLoops.swift)
-// and is put on the shelf when another one opens (App/Songs.swift). Nothing of Apple's here: tested on Linux too
-// (KitTests/LookTests.swift).
+// The song that is open is not read from here: it is kept as it is played (its settings in the app's own, its loops in
+// Kit/GlowLoops.swift) and is put on the shelf when another one opens (SongKeeper.swift). What a song is but for its loops
+// each app says itself: its `SongBody` (App/SongBody.swift, Atelier/SongBody.swift). Nothing of Apple's here: tested on Linux
+// too (KitTests/LookTests.swift, KitTests/DeskTests.swift).
 
 import Foundation
 import GlowCore
 
+/// In its file the body's parts stand beside the name and the loops, each under a word of its own. A part that a later build
+/// adds (a module's settings) is one more word: a build that does not know it opens the song without it, and `SongBody` gives
+/// a song from before it what a new song has. The words here are taken.
 struct SavedSong: Codable, Equatable {
   /// What this build writes. A file with a larger number is a newer app's: it is left alone.
   static let format = 1
@@ -15,32 +19,26 @@ struct SavedSong: Codable, Equatable {
   let id: UUID
   var name: String
   var changed = Date()
-  var song: Song
-  var extras: Extras
-  var book: ChordBook
+  var body: SongBody
   /// Every loop of every slot (glowcore.h glow_song_*).
   var loops: Data
 
-  init(id: UUID, name: String, song: Song, extras: Extras, book: ChordBook, loops: Data) {
+  init(id: UUID, name: String, body: SongBody, loops: Data) {
     self.id = id
     self.name = name
-    self.song = song
-    self.extras = extras
-    self.book = book
+    self.body = body
     self.loops = loops
   }
 
-  private enum Keys: String, CodingKey { case format, id, name, changed, song, extras, book, loops }
+  private enum Keys: String, CodingKey { case format, id, name, changed, loops }
 
   func encode(to encoder: Encoder) throws {
+    try body.encode(to: encoder)
     var c = encoder.container(keyedBy: Keys.self)
     try c.encode(SavedSong.format, forKey: .format)
     try c.encode(id, forKey: .id)
     try c.encode(name, forKey: .name)
     try c.encode(changed, forKey: .changed)
-    try c.encode(song, forKey: .song)
-    try c.encode(extras, forKey: .extras)
-    try c.encode(book, forKey: .book)
     try c.encode(loops, forKey: .loops)
   }
 
@@ -52,12 +50,8 @@ struct SavedSong: Codable, Equatable {
     id = try c.decode(UUID.self, forKey: .id)
     name = try c.decode(String.self, forKey: .name)
     changed = try c.decode(Date.self, forKey: .changed)
-    song = try c.decode(Song.self, forKey: .song)
     loops = try c.decode(Data.self, forKey: .loops)
-    // (the loops and the sounds are the song: with dials that make no sense it still opens, with a new song's)
-    let e = try? c.decode(Extras.self, forKey: .extras), b = try? c.decode(ChordBook.self, forKey: .book)
-    extras = e.flatMap { $0.sane ? $0 : nil } ?? .new
-    book = b.flatMap { $0.tracks.count == ChordBook.count ? $0 : nil } ?? ChordBook()
+    body = try SongBody(from: decoder)
   }
 
   /// How many loops it has.
@@ -148,6 +142,58 @@ struct SongShelf {
   }
 }
 
+/// Recordings of the sound (Kit/GlowTake.swift) that were still being made when the app was ended.
+enum CutTake {
+  /// A frame: two channels of 24 bits.
+  static let frame: UInt64 = 6
+
+  /// Each is made a whole file and goes where the finished ones are. How many.
+  static func rescue(from: URL, to: URL) -> Int {
+    let files = FileManager.default
+    let left = ((try? files.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "wav" }
+    var n = 0
+    for f in left {
+      guard let whole = try? mend(f) else { continue }                    // (it cannot be read just now: next time)
+      guard whole else {
+        try? files.removeItem(at: f)                                      // (nothing was heard yet)
+        continue
+      }
+      try? files.createDirectory(at: to, withIntermediateDirectories: true)
+      if (try? files.moveItem(at: f, to: to.appendingPathComponent(f.lastPathComponent))) != nil { n += 1 }
+    }
+    return n
+  }
+
+  /// A WAV says at its head how long it is, and one that was never closed says it wrong: it gets the length it has.
+  /// False: there is no sound in it.
+  static func mend(_ file: URL) throws -> Bool {
+    let h = try FileHandle(forUpdating: file)
+    defer { try? h.close() }
+    let size = try h.seekToEnd()
+    try h.seek(toOffset: 0)
+    let head = [UInt8](try h.read(upToCount: 65_536) ?? Data())
+    func word(_ at: Int) -> String { String(decoding: head[at..<at + 4], as: UTF8.self) }
+    guard head.count >= 12, word(0) == "RIFF", word(8) == "WAVE" else { return false }
+    var at = 12
+    while at + 8 <= head.count, word(at) != "data" {
+      var n = 0
+      for i in 0..<4 { n |= Int(head[at + 4 + i]) << (8 * i) }
+      at += 8 + n + n % 2
+    }
+    guard at + 8 <= head.count else { return false }
+    let start = UInt64(at + 8), sound = (max(size, start) - start) / frame * frame
+    guard sound > 0, start + sound - 8 <= UInt64(UInt32.max) else { return false }
+    func put(_ n: UInt64, _ to: Int) throws {
+      try h.seek(toOffset: UInt64(to))
+      let four: [UInt8] = (0..<4).map { UInt8(truncatingIfNeeded: n >> (8 * $0)) }
+      try h.write(contentsOf: Data(four))
+    }
+    try put(sound, at + 4)
+    try put(start + sound - 8, 4)
+    try h.truncate(atOffset: start + sound)
+    return true
+  }
+}
 /// Recordings of the sound (Kit/GlowTake.swift) that were still being made when the app was ended.
 enum CutTake {
   /// A frame: two channels of 24 bits.

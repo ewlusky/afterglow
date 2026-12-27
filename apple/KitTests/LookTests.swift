@@ -1,4 +1,5 @@
-// The look's own tests (apple/Look, apple/App/Guide.swift and Extras.swift): what is drawn, said and kept, without a screen.
+// The look's own tests (apple/Look, apple/App/Guide.swift and Extras.swift): what is drawn, said and kept, without a screen,
+// and one song opened in place of another.
 // Nothing of Apple's here: the same tests run on Linux.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
@@ -541,9 +542,9 @@ final class LookTests: XCTestCase {
     var extras = Extras.new
     extras.cards[1].stays = true
     let loops = Data([0x41, 0x47, 0x4C, 0x4B, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-    var one = SavedSong(id: UUID(), name: "Rain", song: song, extras: extras, book: book, loops: loops)
+    var one = SavedSong(id: UUID(), name: "Rain", body: SongBody(song: song, extras: extras, book: book), loops: loops)
     one.changed = Date(timeIntervalSinceReferenceDate: 1000)
-    var two = SavedSong(id: UUID(), name: "Sun", song: Song(defaults: [0, 1, 2, 3]), extras: .new, book: ChordBook(), loops: Data())
+    var two = SavedSong(id: UUID(), name: "Sun", body: SongBody(song: Song(defaults: [0, 1, 2, 3]), extras: .new, book: ChordBook()), loops: Data())
     two.changed = Date(timeIntervalSinceReferenceDate: 2000)
     try shelf.write(one)
     try shelf.write(two)
@@ -557,7 +558,7 @@ final class LookTests: XCTestCase {
       try JSONSerialization.data(withJSONObject: j).write(to: file)
     }
     try edit(one) { $0["extras"] = ["tracks": [Int]()] }
-    XCTAssertEqual(shelf.read(one.id)?.extras, .new, "dials that make no sense do not cost the song")
+    XCTAssertEqual(shelf.read(one.id)?.body.extras, .new, "dials that make no sense do not cost the song")
     XCTAssertEqual(shelf.read(one.id)?.loops, loops)
     try edit(two) { $0["format"] = SavedSong.format + 1 }
     XCTAssertNil(shelf.read(two.id), "a newer app's song is left alone")
@@ -565,6 +566,274 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(shelf.all(), [], "one whose loops are gone is not opened as if it had none")
     try shelf.remove(one.id)
     XCTAssertThrowsError(try shelf.remove(one.id))
+  }
+
+  /// A song kept by the first build that had songs (120.1), letter for letter: every later one opens it with all it has.
+  func testASongOfTheFirstBuildOpensWhole() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("first-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let id = "6F1D3C52-0B1E-4B0E-9C55-3A0D5B7E2A11"
+    let track = #"{"sound":3,"mine":"a pack/a sound","macros":[0.25,0.5,0.75],"level":0.5,"mute":true,"octave":-1,"chords":true,"arp":false}"#
+    let plain = #"{"sound":1,"macros":[0.5,0.5,0.5],"level":0.75,"mute":false,"octave":0,"chords":false,"arp":false}"#
+    let dials = #"{"knobs":[0.25,0.5,0.75],"chords":true,"type":2,"shape":3,"strum":30,"bass":true,"voicing":2,"slide":40,"arp":false,"rhythm":4,"order":1,"busy":70,"octaves":2,"stays":true}"#
+    let card = #"{"kind":10,"x":0.25,"y":0.75,"z":0.5,"stays":true}"#
+    let json = """
+      {"format":1,"id":"\(id)","name":"Rain","changed":800000000.5,"loops":"QUdMSwIDAAAAAAAAAAAAAA==",
+       "song":{"selected":2,"key":7,"scale":3,"tempo":133,"volume":0.5,"click":1,"hide":true,"mix":1,"tracks":[\(plain),\(track),\(plain),\(plain)]},
+       "extras":{"tracks":[\(dials),\(dials),\(dials),\(dials)],"cards":[\(card),\(card),\(card),\(card)]},
+       "book":{"tracks":[{},{"5":"sus4"},{},{}],"inKey":true},"a word of a later build":{"on":true}}
+      """
+    try Data(json.utf8).write(to: folder.appendingPathComponent(id + ".json"))
+    let s = try XCTUnwrap(SongShelf(folder: folder).all().first, "it is not opened at all")
+    XCTAssertEqual(s.name, "Rain")
+    XCTAssertEqual(s.changed, Date(timeIntervalSinceReferenceDate: 800_000_000.5))
+    XCTAssertEqual(s.count, 3)
+    let song = s.body.song, t = song.tracks[1], d = s.body.extras.tracks[3]
+    XCTAssertEqual([song.selected, song.key, song.scale, song.tempo, song.click], [2, 7, 3, 133, 1])
+    XCTAssertTrue(song.hide && t.mute && t.chords)
+    XCTAssertEqual(t.mine, "a pack/a sound")
+    XCTAssertEqual([t.sound, t.octave], [3, -1])
+    XCTAssertEqual(t.macros, [0.25, 0.5, 0.75])
+    XCTAssertEqual([d.type, d.shape, d.strum, d.voicing, d.slide, d.rhythm, d.order, d.busy, d.octaves], [2, 3, 30, 2, 40, 4, 1, 70, 2])
+    XCTAssertTrue(d.bass && d.stays)
+    XCTAssertEqual(s.body.extras.cards[2], EffectDial(kind: 10, x: 0.25, y: 0.75, z: 0.5, stays: true))
+    XCTAssertEqual(s.body.book.shape(5, track: 1), .sus4)
+    XCTAssertTrue(s.body.book.inKey)
+  }
+
+  // MARK: one song in place of another, ended after every step
+
+  /// All that is left when an app is ended: its words, its settings, the loops' file and the shelf.
+  private struct Left {
+    var words: [String: String] = [:]
+    var body: SongBody
+    var loops: Data
+    var songs: [String: Data] = [:]
+    /// What had just been done.
+    var after = "the start"
+  }
+
+  /// An app as its songs see it. Everything it puts where it outlives the app is a step, and what was left after each is
+  /// noted down.
+  private final class PretendApp: SongHome, SongNotes {
+    static let folders = FileManager.default.temporaryDirectory.appendingPathComponent("songs-\(getpid())")
+    let folder = PretendApp.folders.appendingPathComponent(UUID().uuidString)
+    private(set) var left: Left
+    private(set) var steps: [Left] = []
+    /// The loops that are in the engine: in the file a moment later (`later`).
+    var engine: Data
+    var recordsLoop = false
+    var said: [String] = []
+    /// Another song's loops take their time to go in.
+    var slow = false
+    private(set) var waiting: (() -> Void)?
+    lazy var keeper = SongKeeper(shelf: SongShelf(folder: folder), store: self)
+
+    init(_ left: Left) throws {
+      (self.left, engine) = (left, left.loops)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      for (name, data) in left.songs { try data.write(to: folder.appendingPathComponent(name)) }
+    }
+
+    func step(_ what: String) {
+      left.after = what
+      left.songs = [:]
+      for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] { left.songs[f.lastPathComponent] = try? Data(contentsOf: f) }
+      steps.append(left)
+    }
+
+    func string(forKey name: String) -> String? { left.words[name] }
+    func set(_ value: Any?, forKey name: String) {
+      step("before \(name)")                             // (a song may have come onto the shelf since the last one)
+      left.words[name] = value as? String
+      step(name)
+    }
+    func removeObject(forKey name: String) {
+      left.words[name] = nil
+      step("no \(name)")
+    }
+
+    var songNow: SongBody? { left.body }
+    func songNew() -> SongBody? { SongBody(song: Song(defaults: [0, 1, 2, 3]), extras: .new, book: ChordBook()) }
+    func songLeaves() {}
+    func later() {
+      guard left.loops != engine else { return }
+      left.loops = engine
+      step("the loops")
+    }
+    func keepLoops(_ done: @escaping (Data?) -> Void) {
+      later()
+      done(left.loops)
+    }
+    var loopsKept: Data? { left.loops == engine ? engine : nil }
+    func wear(_ next: SongBody, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void) {
+      let go: () -> Void = { [unowned self] in
+        guard self.engine == self.left.loops, old == nil || old == self.left.loops else { return done(false) }
+        self.engine = loops
+        self.left.body.song = next.song
+        self.step("its song")
+        self.left.body.extras = next.extras
+        self.step("its extras")
+        self.left.body.book = next.book
+        self.step("its book")
+        done(true)
+      }
+      if slow { waiting = go } else { go() }
+    }
+    func say(_ words: String) { said.append(words) }
+
+    /// Every song there is, whole: the open one, and those on the shelf.
+    var all: [String: SavedSong] {
+      var all = Dictionary(keeper.others.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+      all[keeper.name] = SavedSong(id: keeper.id, name: keeper.name, body: left.body, loops: engine)
+      return all
+    }
+  }
+
+  override class func tearDown() {
+    try? FileManager.default.removeItem(at: PretendApp.folders)
+    super.tearDown()
+  }
+
+  private func made(_ name: String, _ n: Int) -> SavedSong {
+    var song = Song(defaults: [n, n, n, n]), extras = Extras.new, book = ChordBook()
+    song.tempo = 60 + n
+    extras.cards[0].x = Double(n) / 16
+    book.give(.sus4, to: n, track: 0)
+    return SavedSong(id: UUID(), name: name, body: SongBody(song: song, extras: extras, book: book), loops: Data([0x41, 0x47, 0x4C, 0x4B, 2, UInt8(n), 0, 0]))
+  }
+
+  /// An app with the first of these open and the others on the shelf.
+  private func app(_ songs: [SavedSong]) throws -> PretendApp {
+    var left = Left(body: songs[0].body, loops: songs[0].loops)
+    left.words = ["afterglow.song.id": songs[0].id.uuidString, "afterglow.song.name": songs[0].name]
+    for s in songs.dropFirst() { left.songs[s.id.uuidString + ".json"] = try JSONEncoder().encode(s) }
+    let app = try PretendApp(left)
+    app.keeper.follow(app)
+    return app
+  }
+
+  private func turn(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
+  private func same(_ a: SavedSong?, _ b: SavedSong, _ at: String) {
+    XCTAssertEqual(a?.body, b.body, "\(b.name) has another's settings, \(at)")
+    XCTAssertEqual(a?.loops, b.loops, "\(b.name) has another's loops, \(at)")
+  }
+
+  /// Each of what was left opened again: every song is there, once and whole, and nothing is still to be done. `extra`: a
+  /// song that may be there or not.
+  private func openAgain(_ steps: [Left], _ songs: [SavedSong], extra: String? = nil) throws {
+    let again = try steps.map { try PretendApp($0) }
+    again.forEach { $0.keeper.follow($0) }
+    turn(0.1)
+    again.forEach { $0.later() }
+    turn(0.7)
+    for (app, left) in zip(again, steps) {
+      let at = "ended after \(left.after)", all = app.all
+      XCTAssertFalse(app.keeper.busy, at)
+      XCTAssertNil(app.string(forKey: "afterglow.song.coming"), at)
+      XCTAssertEqual(app.said, [], at)
+      XCTAssertEqual(app.keeper.others.count + 1, all.count, "two songs of one name, \(at)")
+      XCTAssertEqual(Set(all.keys).subtracting([extra].compactMap { $0 }), Set(songs.map { $0.name }), at)
+      for s in songs { same(all[s.name], s, at) }
+    }
+  }
+
+  func testNoWayOfEndingLosesASong() throws {
+    let rain = made("Rain", 1), sun = made("Sun", 2), snow = made("Snow", 3)
+    let app = try self.app([rain, sun, snow])
+    app.keeper.open(sun)
+    app.later()
+    turn(0.7)
+    XCTAssertEqual(app.keeper.name, "Sun")
+    XCTAssertGreaterThan(app.steps.count, 10)
+    XCTAssertTrue(app.steps.contains { $0.words["afterglow.song.coming"] != nil && $0.loops == rain.loops && $0.body == sun.body }, "ended with the settings of one and the loops of the other")
+    try openAgain(app.steps, [rain, sun, snow])
+
+    // a new one: it is there or not, and the others always are
+    let fresh = try self.app([rain, sun])
+    fresh.keeper.new()
+    fresh.later()
+    turn(0.7)
+    XCTAssertEqual(fresh.keeper.name, "Song 1")
+    XCTAssertEqual(fresh.engine, GlowLoops.empty)
+    try openAgain(fresh.steps, [rain, sun], extra: "Song 1")
+  }
+
+  /// What is played after an opening that was cut short, before the app is ended once more, is that song's.
+  func testWhatIsPlayedSinceStays() throws {
+    let rain = made("Rain", 1), sun = made("Sun", 2)
+    let app = try self.app([rain, sun])
+    app.keeper.open(sun)
+    app.engine = Data([0x41, 0x47, 0x4C, 0x4B, 2, 9, 0, 0])
+    app.later()
+    XCTAssertNotNil(app.string(forKey: "afterglow.song.coming"), "nobody looked yet")
+    let left = try XCTUnwrap(app.steps.last)
+    var played = sun
+    played.loops = app.engine
+    try openAgain([left], [rain, played])
+  }
+
+  /// A third song opened while the second one's note still stands: the note is the third one's, and stays until that is there.
+  func testTwoOpenedOneRightAfterTheOther() throws {
+    let rain = made("Rain", 1), sun = made("Sun", 2), snow = made("Snow", 3)
+    let app = try self.app([rain, sun, snow])
+    app.keeper.open(sun)
+    app.slow = true
+    app.keeper.open(snow)
+    XCTAssertTrue(app.keeper.busy)
+    turn(0.7)
+    XCTAssertEqual(app.string(forKey: "afterglow.song.coming"), snow.id.uuidString, "Sun has come, and took Snow's note with it")
+    app.waiting?()
+    XCTAssertEqual(app.keeper.name, "Snow")
+    try openAgain(app.steps, [rain, sun, snow])
+  }
+
+  func testASongThatCannotBePutAwayStaysOpen() throws {
+    let rain = made("Rain", 1), sun = made("Sun", 2)
+    let app = try self.app([rain, sun])
+    app.recordsLoop = true
+    app.keeper.open(sun)
+    XCTAssertEqual(app.said, ["Close the loop you are recording first."])
+    app.recordsLoop = false
+    // (loops that came meanwhile: they are nobody's yet, and nothing takes their place)
+    app.slow = true
+    app.keeper.open(sun)
+    app.engine = Data([0x41, 0x47, 0x4C, 0x4B, 2, 9, 0, 0])
+    app.waiting?()
+    XCTAssertEqual(app.keeper.name, "Rain")
+    XCTAssertFalse(app.keeper.busy)
+    XCTAssertNil(app.string(forKey: "afterglow.song.coming"))
+    XCTAssertEqual(app.said.last, "“Sun” could not be opened. Your song is as it was.")
+    // (a file lies where the folder should be)
+    app.slow = false
+    try FileManager.default.removeItem(at: app.folder)
+    try Data().write(to: app.folder)
+    app.keeper.open(sun)
+    XCTAssertEqual(app.keeper.name, "Rain")
+    XCTAssertFalse(app.keeper.busy)
+    XCTAssertEqual(app.left.body, rain.body)
+    XCTAssertTrue(app.said.last?.hasPrefix("This song could not be put away") ?? false, "\(app.said)")
+  }
+
+  func testNamingCopyingAndDeleting() throws {
+    let rain = made("Rain", 1), sun = made("Sun", 2)
+    let app = try self.app([rain, sun])
+    app.keeper.copy()
+    XCTAssertEqual(app.keeper.name, "Rain", "the copy goes onto the shelf, this one stays open")
+    XCTAssertEqual(Set(app.keeper.others.map { $0.name }), ["Sun", "Rain copy"])
+    same(app.all["Rain copy"], SavedSong(id: UUID(), name: "Rain copy", body: rain.body, loops: rain.loops), "copied")
+    app.keeper.rename("  Storm ")
+    XCTAssertEqual(app.string(forKey: "afterglow.song.name"), "Storm")
+    app.keeper.remove(sun)
+    XCTAssertEqual(app.keeper.others.map { $0.name }, ["Rain copy"])
+    // (a launch of a build that had one song: that one is the first)
+    let old = try PretendApp(Left(body: rain.body, loops: rain.loops))
+    old.keeper.follow(old)
+    XCTAssertEqual(old.keeper.name, "Song 1")
+    same(old.all["Song 1"], SavedSong(id: UUID(), name: "Song 1", body: rain.body, loops: rain.loops), "at the first launch")
+    XCTAssertEqual(old.said, [])
   }
 
   func testAnOpeningCutShortIsFinished() {

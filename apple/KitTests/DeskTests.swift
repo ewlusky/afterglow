@@ -291,7 +291,7 @@ final class DeskTests: XCTestCase {
   /// Whatever the state, there is something to read, and it has room: about 60 letters fit beside the tabs of the smallest
   /// iPad on its side.
   func testEveryPageAndPanelHasItsLine() throws {
-    let panels: [StagePanel?] = [nil, .sounds, .layouts(.left), .layouts(.right), .song, .instruments]
+    let panels: [StagePanel?] = [nil, .sounds, .layouts(.left), .layouts(.right), .song, .songs, .instruments]
     for page in StagePage.allCases {
       for panel in panels {
         for front in 0..<4 {
@@ -694,6 +694,65 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(Dials.kept(in: store), d)
     store.set(Data("{\"tracks\":[]}".utf8), forKey: "desk.dials.v1")
     XCTAssertNil(Dials.kept(in: store), "what makes no sense is left")
+  }
+
+  /// A new song after another one is as the first song was, with the effects' knobs where each effect has them.
+  func testANewSongStartsAsTheFirstDid() throws {
+    let name = "desk-tests-new-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    let first = Dials.begin(try XCTUnwrap(GlowEngine()), store)
+    XCTAssertEqual(first.new, first.now, "nothing was kept")
+    XCTAssertEqual(first.new.slots.map { $0.kind }, Effects.first)
+    XCTAssertFalse(first.new.slots.contains { $0.stays })
+    let d = turned()
+    d.keep(in: store)
+    let engine = try XCTUnwrap(GlowEngine()), second = Dials.begin(engine, store)
+    XCTAssertEqual(second.new, first.new)
+    XCTAssertEqual(second.now, d)
+    XCTAssertEqual(Dials.wear(second.new, engine), first.new)
+    XCTAssertEqual(Dials.wear(d, engine), d, "and back")
+  }
+
+  /// A song as the first build with songs writes it, letter for letter: every later one has to open it with all it has. A word
+  /// that a later build adds does no harm, and dials that make no sense do not cost the song.
+  func testASongOpensWithAllItHas() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("desk-songs-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let shelf = SongShelf(folder: folder)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let id = "6F1D3C52-0B1E-4B0E-9C55-3A0D5B7E2A11", file = folder.appendingPathComponent(id + ".json")
+    let track = #"{"knobs":[0.25,0.5,0.75],"chords":true,"type":2,"shape":3,"strum":30,"bass":true,"voicing":2,"slide":40,"arp":false,"rhythm":4,"order":1,"busy":70,"octaves":2,"stays":true}"#
+    let card = #"{"kind":10,"x":0.25,"y":0.75,"z":0.5,"stays":true}"#
+    let json = """
+      {"format":1,"id":"\(id)","name":"Rain","changed":800000000.5,"loops":"QUdMSwIDAAAAAAAAAAAAAA==",
+       "stage":{"sounds":[28,0,10,21],"packs":["","a pack/a sound","",""],"levels":[0.5,0.25,0.75,1],"pans":[-0.5,0,0.5,0],"muted":[false,true,false,false]},
+       "dials":{"tracks":[\(track),\(track),\(track),\(track)],"slots":[\(card),\(card),\(card),\(card)],"key":7,"scale":3,"volume":0.5,"tone":0.25,"space":0.75,"tempo":133,"click":1},
+       "book":{"tracks":[{},{"5":"sus4"},{},{}],"inKey":true},"modules":{"punch":{"on":true}}}
+      """
+    try Data(json.utf8).write(to: file)
+    let s = try XCTUnwrap(shelf.all().first, "it is not opened at all"), d = s.body.dials, t = d.tracks[3]
+    XCTAssertEqual(s.name, "Rain")
+    XCTAssertEqual(s.count, 3)
+    XCTAssertEqual(s.body.stage.sounds, [28, 0, 10, 21])
+    XCTAssertEqual(s.body.stage.packs[1], "a pack/a sound")
+    XCTAssertEqual(s.body.stage.levels, [0.5, 0.25, 0.75, 1])
+    XCTAssertEqual(s.body.stage.pans, [-0.5, 0, 0.5, 0])
+    XCTAssertEqual(s.body.stage.muted, [false, true, false, false])
+    XCTAssertEqual([d.key, d.scale, d.click], [7, 3, 1])
+    XCTAssertEqual([d.volume, d.tone, d.space, d.tempo], [0.5, 0.25, 0.75, 133])
+    XCTAssertEqual([t.type, t.shape, t.strum, t.voicing, t.slide, t.rhythm, t.order, t.busy, t.octaves], [2, 3, 30, 2, 40, 4, 1, 70, 2])
+    XCTAssertEqual(d.slots[2], Dials.Card(kind: 10, x: 0.25, y: 0.75, z: 0.5, stays: true))
+    XCTAssertEqual(s.body.book.shape(5, track: 1), .sus4)
+    try shelf.write(s)
+    XCTAssertEqual(shelf.read(s.id), s, "written and read again")
+
+    try Data(json.replacingOccurrences(of: "\"slots\"", with: "\"slats\"").utf8).write(to: file)
+    let odd = try XCTUnwrap(shelf.read(s.id))
+    XCTAssertEqual(odd.body.dials, Dials())
+    XCTAssertEqual(odd.body.stage, s.body.stage)
+    XCTAssertEqual(odd.loops, s.loops)
+    try Data(json.replacingOccurrences(of: "\"stage\"", with: "\"state\"").utf8).write(to: file)
+    XCTAssertNil(shelf.read(s.id), "without its sounds it is no song")
   }
 
   /// The four effects a new stage starts with can all be heard at once.

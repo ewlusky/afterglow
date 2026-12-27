@@ -6,7 +6,7 @@
 // queue, so that a slow disk holds nobody up.
 // The file is a WAV of 24 bits, which every music program opens. It begins with the first sound, not with the silence
 // before it, and is made in another place (`part`): only a finished one goes to its own, so a file that is there is
-// whole. What an app that was ended leaves at `part` can still be mended (Cacophony does: App/SongShelf.swift).
+// whole. What an app that was ended leaves at `part` can still be mended (Cacophony does: Look/SongShelf.swift).
 // Everything here is for the main thread but what is on the queue.
 
 import AVFoundation

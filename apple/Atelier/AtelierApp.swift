@@ -112,6 +112,8 @@ final class AtelierModel: ObservableObject {
   private(set) var loadingTrack = -1
   /// The sounds that wait until the one being decoded is done, one a track at most.
   private var asked: [Asked] = []
+  /// The one being decoded.
+  private var decoding: Asked?
   /// The tracks whose sound of the last launch is on its way back (`restore`).
   @Published private(set) var returning: Set<Int> = []
   /// What the library last had to say: a zip that is no pack, a sound that could not be made ready.
@@ -139,6 +141,7 @@ final class AtelierModel: ObservableObject {
   /// The pack sounds the tracks had when the app was last open, by track: still to be decoded and put back.
   private var owed: [Int: String] = [:]
   private var owedTold = false
+  private var libraryRead = false
   /// How often a person gave each track a sound: one that was decoded meanwhile learns whether it is still wanted.
   private var picks = [Int](repeating: 0, count: AtelierModel.tracks)
 
@@ -175,7 +178,7 @@ final class AtelierModel: ObservableObject {
     sounds = builtIn
     let stage = GlowStage(engine: engine)
     self.stage = stage
-    for track in 0..<AtelierModel.tracks where !stage.packSounds[track].isEmpty { owed[track] = stage.packSounds[track] }
+    owe()
     let slots = GlowSlots(engine: engine)
     slots.tracks = AtelierModel.tracks
     slots.onChange = { [weak self] in                   // (iOS was short of memory: sounds no track plays have left)
@@ -216,6 +219,49 @@ final class AtelierModel: ObservableObject {
 #if DEBUG
     shot()
 #endif
+  }
+
+  /// The tracks' pack sounds have to come back, once the library is read.
+  private func owe() {
+    owed = [:]
+    owedTold = false
+    for (track, id) in (stage?.packSounds ?? []).enumerated() where !id.isEmpty { owed[track] = id }
+  }
+
+  // MARK: another song (Look/SongKeeper.swift says when)
+
+  /// What the open song has of the stage. (A sound that was picked and is still on its way is the song's already.)
+  var stageNow: GlowStage.Kept? {
+    guard var now = stage?.kept else { return nil }
+    for a in [decoding].compactMap({ $0 }) + asked where picks[a.track] == a.pick { now.packs[a.track] = a.sound.id }
+    return now
+  }
+  var stageNew: GlowStage.Kept? { stage?.fresh }
+
+  /// The loops as their file has them, once it has them all; nil when they could not all be kept.
+  func keepLoops(_ done: @escaping (Data?) -> Void) {
+    guard let loops = host.loops else { return done(nil) }
+    loops.flush { [weak loops] in done(loops?.whole) }
+  }
+  /// The same, if it is so now.
+  var loopsKept: Data? { host.loops?.whole }
+
+  /// Another song in place of this one: its loops, stopped, then its players. `done(false)`: its loops could not be put in, or
+  /// there are newer ones here than `old`, which were put away; nothing has changed.
+  func wear(_ next: GlowStage.Kept, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void) {
+    guard let kept = host.loops else { return done(false) }
+    kept.replace(with: loops, old: old) { [weak self] ok in
+      guard let self = self, ok, let stage = self.stage else { return done(false) }
+      for t in self.picks.indices { self.picks[t] += 1 }        // (a sound still on its way was the other song's)
+      self.asked = []
+      self.returning = []
+      stage.wear(next)
+      self.owe()
+      self.choose(track: self.track)
+      if self.libraryRead { self.restore() }
+      self.frame()
+      done(true)
+    }
   }
 
   // MARK: the stage
@@ -433,8 +479,10 @@ final class AtelierModel: ObservableObject {
   private func load(_ a: Asked) {
     guard let slots = slots else { return }
     let sound = a.sound, track = a.track
+    decoding = a
     slots.load(sound) { [weak self] result in
       guard let self = self else { return }
+      self.decoding = nil
       // (one whose track was given something else meanwhile is not read at all)
       self.asked.removeAll { self.picks[$0.track] != $0.pick }
       let next = self.asked.isEmpty ? nil : self.asked.removeFirst()
@@ -459,6 +507,7 @@ final class AtelierModel: ObservableObject {
     packs = library.packs
     unread = library.unread
     modules = library.modules
+    libraryRead = true
     restore()
   }
 

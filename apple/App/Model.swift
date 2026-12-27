@@ -328,7 +328,7 @@ final class Afterglow: ObservableObject {
     readGrid()
   }
 
-  // MARK: another song (App/Songs.swift says when)
+  // MARK: another song (Look/SongKeeper.swift says when)
 
   /// The loops as their file has them, once it has them all; nil when they could not all be kept.
   func keepLoops(_ done: @escaping (Data?) -> Void) {
