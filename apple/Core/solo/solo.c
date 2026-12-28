@@ -224,7 +224,7 @@ typedef struct {
   so_env aenv, menv; so_lfo lfo; so_ramp ramp;
   float hq[2]; int hang;        /* its own far low cut, after the amp; output frames it runs on once its sound is over (LAW_VOICE_HANG) */
   double lastinc;               /* the pitch it last started a note at, turns a step (LAW sub late) */
-  double ar, mr;                /* the release times read from the current slots */
+  double ar, mr;                /* the release times the last look read */
   float lc, lca, fca;
   float tc[TC_N], cv[2], rand1, rand2, alt1, alt2, drift, driftto, drift0, vpos, eux, euy; int driftk, first; unsigned driftx;      /* first: voice 1 of the pool (kept in any copy of the voice) */
   int tcset;
@@ -278,8 +278,8 @@ struct solo {
 #define LAW_MAIN 1.0f           /* LAW level (q2 statement 3): a main wave is (2p - 1) x Saw^3, as tall as a sub wave */
 #define LAW_LOWCUT 29.6         /* LAW low cut (q2 statement 2): one pole after the sum, 2.47 Hz as the filter's own, 12 times that (29.6 Hz) while PhaseReset is on */
 #define LAW_FILT_CUT 2.47       /* LAW filter: three alike one-pole low cuts at 2.47 Hz: before the filter (after the drive), after the mix, after the output curve (read from the code: three alike; the corner fitted to group thump, 2.2 to 2.6 tried) */
-/* Settled: a voice's far low cut runs for 4096 output frames after its release. */
-#define LAW_VOICE_HANG 4096
+#define LAW_VOICE_HANG 4096     /* LAW voice end (real presets: the release's end, then 92 to 95 ms, then the voice is cut, its far low
+                                   cut's tail with it; 3 sounds, R 3 to 21 ms, 4 notes each): output frames a voice runs on */
 #define LAW_LOWCUT2 2.5         /* LAW low cut: a second, far lower one, seen only in how early low notes run (2 to 4 degrees at 65 and 33 Hz) */
 #define LAW_FILT_K 4.03f        /* LAW filter: the way back at Res 100 % (read: k = 4.03 Res, held to 0..32; measured before: peaks at Res 50 to 95 % fit 4.035 to 0.3 dB) */
 #define LAW_RAMP_TIME (8.0 / 9.0) /* LAW ramp: its wait and rise run 8/9 of the time set, in ms and in beats alike (rise 0.3, 0.5, 2 s, wait 0.2 s: 0.889 to 0.894) */
@@ -403,7 +403,6 @@ static int sub_rate_step(double x, double base);
 /* LAW pitchlfo (group pitchlfo, 10 takes): the LFO-to-pitch control is written in semitones on a cubed knob: what it does
  * is 12 (v / 12)^3 semitones (+1 st: 0.007, +4: 0.44, +12: 12, -4 like +4 the other way), and a slot moves the written
  * value v in a straight line before the cube (a slot to +4 st at a quarter, half, three quarters: 1, 2, 3 st written) */
-/* Settled: the filter's own LFO only opens the cutoff. */
 #ifndef LAW_CUTLFO_R
 #define LAW_CUTLFO_R 0           /* and it is not cubed (24, 48, 96 all worse) */
 #endif
@@ -459,7 +458,8 @@ static void voice_look(solo *s, so_voice *v, double dt) {
   if (dt > 0) { if (v->late > 0) v->late--; if (v->latl > 0) v->latl--; if (v->moff > 0 && --v->moff == 0) env_gate(&v->menv, 0); }
   double mult = clampd(V[P_RampMultiplier], 0, 4) * LAW_RAMP_TIME;
   ramp_run(&v->ramp, dt, exp(V[P_RampDelay]) * mult * (pt->base[P_RampDelay] == 0 ? 0 : 1), exp(V[P_RampRise]) * mult, pt->base[P_RampLoop] != 0);
-  /* Settled: release times follow their slots after key-up, lift and key-up speed included. */
+  /* LAW release: in Strobe2 a release follows its slots after key-up too, lift and key-up speed included (three real
+   * presets with AmpR slots fed by them: 3 dB off so, 20 dB with the time held). Cypher2 keeps the time it began with */
   v->ar = exp(V[P_AmpR]);
   v->mr = exp(V[P_ModR]);
   env_run(&v->aenv, dt, exp(V[P_AmpA]), exp(V[P_AmpD]), V[P_AmpS], v->ar, pt->base[P_AmpLinear] != 0, pt->base[P_AmpLoop] != 0);
@@ -592,6 +592,7 @@ static void voice_set(solo *s, so_voice *v, int n, int jump) {
   /* the filter */
   v->filt_on = pt->base[P_FiltPwr] != 0;
   v->lca = (float)(1 - exp(-2 * PI * (pt->base[P_PhaseReset] != 0 ? LAW_LOWCUT : LAW_FILT_CUT) / osr)); v->fca = (float)(1 - exp(-2 * PI * LAW_FILT_CUT / osr));
+  /* LAW depths: the filter's own LFO control only opens it: cutoff + v (lfo + 1) / 2 (4 takes, spec 2-10 -> 0.2-1.1 dB) */
   double cst = V[P_Cutoff] + V[P_CutoffKey] * (v->keynow - LAW_CUT_REF) + so_cube(V[P_CutoffLfo], LAW_CUTLFO_R) * ((lfo + 1) / 2) + so_cube(V[P_CutoffEnv], LAW_CUTENV_R) * env;
   double fc = V[P_Tune] * pow(2, (LAW_CUT_REF - 69 + cst) / 12);
   if (fc < 5) fc = 5;
@@ -877,7 +878,10 @@ static void play_off(solo *s, int ch, int key, double lift) {
 
 /* what the synth tells its effects: its own effect controls and the slots of its newest voice (none sounding: the
    preset's own settings, every slot at 0) */
-/* Settled: the arp names the effects' voice; without it, the newest active voice is used. */
+/* LAW fx voice (the code reader, rack-q8, and the lab's take fxvoice): the effects follow ONE voice, whether it sounds or
+ * not, and a free voice keeps its last values. While GlobalArpPower is on (196 of 200 presets) that is voice 1 of the pool,
+ * from the load until an arpeggio note on the first held key names its own; with the power off it is the newest note that
+ * still has a voice (ringing ones too), else voice 1. */
 static const so_voice *fx_voice(solo *s) {
   const so_voice *nv = 0; const so_patch *pt = &s->patch;
   if (pt->base[P_GlobalArpPower] < 0.5) s->named = -1;
