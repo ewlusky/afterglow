@@ -7,6 +7,7 @@ import GlowKit
 
 struct StageFrame: View {
   @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var takes: Takes
   @StateObject private var desk = StageDesk()
   @StateObject private var songs = Songs()
   @Environment(\.scenePhase) private var phase
@@ -25,6 +26,7 @@ struct StageFrame: View {
     .environmentObject(desk.pictures)
     .environmentObject(songs)
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    .sheet(item: $takes.made) { TakenSheet(made: $0) }
     .overlay { if !desk.ready { Starting(words: model.status) } }
     .onAppear { desk.follow(model) }
     .onChange(of: desk.ready, initial: true) { _, ready in if ready { songs.follow(desk) } }
@@ -76,6 +78,7 @@ struct HeaderBar: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   @EnvironmentObject private var songs: Songs
+  @EnvironmentObject private var takes: Takes
   let layout: StageLayout
 
   var body: some View {
@@ -124,7 +127,8 @@ struct HeaderBar: View {
       .layoutPriority(-1)
       .accessibilityLabel("Key and speed: \(desk.keyWords()), \(Int(desk.dials.tempo.rounded())) beats a minute")
       .accessibilityHint("Your songs are here too. \(songs.name) is open.")
-      ClickMenu()
+      if takes.going { TakeButton() }
+      if !takes.going || layout.width >= 1160 { ClickMenu() }
       Button { flip(.instruments) } label: {
         Image(systemName: "pianokeys").font(.system(size: 18, weight: .semibold)).frame(width: 20)
       }

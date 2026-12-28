@@ -168,6 +168,9 @@ struct SongPanel: View {
       RepeatButton(once: { change(1) }, again: { change(5) }) { stepper("plus") }.accessibilityLabel("Faster")
     }
     Button(action: tap) { Text("Tap the beat") }.buttonStyle(Chip(height: 56, size: 17, round: 18))
+    heading("The whole performance").padding(.top, 8)
+    RecordSound()
+    Text(Takes.about).font(.look(14, .medium)).foregroundColor(Ink.dim.color)
     if mix {
       heading("Whole mix").padding(.top, 8)
       DotFader(label: "The whole mix", value: desk.dials.volume, ink: .bone, reset: 0.8, steps: 17) { v in desk.turn { $0.volume = v } }.frame(height: 44)

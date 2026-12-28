@@ -280,6 +280,67 @@ final class AtelierTaps: Taps {
     XCTAssertTrue(state(0, goes), "the open song lost its loop: \(parts(0))")
   }
 
+  // MARK: the sound as a file
+
+  /// A loop goes round, all that is heard goes into a file, and the file can be sent on. (taps/wav.py looks into it.)
+  func testRecordingTheSound() throws {
+    try open()
+    try lay(0)
+    try song()
+    picture("song")
+    try tap("Record the sound to a file")
+    try see("Stop recording the sound")
+    XCTAssertTrue(until(10) { !sees("Home note") }, "the panel stays up")
+    wait(2)
+    picture("taking")
+    try play(1, 3)
+    wait(6)
+    try tap("Stop recording the sound")
+    try see("Your recording", within: 15)
+    picture("taken")
+    let told = try XCTUnwrap(look().first { $0.label.contains(", 0:") }, "the sheet does not say how long it is").label
+    note("the sheet: " + told)
+    try tap("Done")
+    XCTAssertTrue(state(0, goes), "the loop goes on: \(parts(0))")
+    try song()
+    try tap("Your songs")
+    try see("Recordings")
+    picture("recordings")
+    let name = try XCTUnwrap(told.components(separatedBy: ", 0:").first)
+    try tap("Share \(name)")
+    XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15), "no share sheet")
+    picture("share")
+  }
+
+  /// The app is closed while its sound goes into a file: what there is of it is kept, and can be deleted.
+  func testARecordingThatWasCutOffIsKept() throws {
+    var shares: [String] { look().map { $0.label }.filter { $0.hasPrefix("Share ") } }
+    try open()
+    try song()
+    try tap("Your songs")
+    wait(1)
+    let old = shares
+    try tap("Close")
+    try song()
+    try tap("Record the sound to a file")
+    XCTAssertTrue(until(10) { !sees("Home note") })
+    try play(0)
+    wait(4)
+    try see("Stop recording the sound")
+    app.terminate()
+    try open(fresh: false)
+    note("it says so: \(sees("cut off", within: 6))")
+    try song()
+    try tap("Your songs")
+    try see("Recordings", within: 5)
+    picture("kept")
+    let one = try XCTUnwrap(shares.first { !old.contains($0) }, "it is not in the list: \(shares)")
+    try tap("More for " + one.dropFirst("Share ".count))
+    try tap("Delete")
+    try tap("Delete the recording")
+    XCTAssertTrue(until(10) { !shares.contains(one) }, "it is still there")
+  }
+
   func testNoFingerLeavesANote() throws {
     try open()
     let pads = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Pads"))

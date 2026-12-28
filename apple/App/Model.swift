@@ -130,14 +130,8 @@ final class Afterglow: ObservableObject {
     didSet { engine?.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0) }
   }
 
-  /// What is heard goes into a file, and the one that was finished last (App/Songs.swift).
-  @Published private(set) var taking = false
-  struct Taken: Identifiable, Equatable {
-    var id: String { file.path }
-    let file: URL
-    let seconds: Double
-  }
-  @Published var taken: Taken?
+  /// What is heard, as a sound file (Look/TakeViews.swift).
+  private(set) lazy var takes = Takes(host) { [weak self] in self?.say($0) }
 
   // the library
   @Published private(set) var packs: [GlowPack] = []
@@ -251,8 +245,7 @@ final class Afterglow: ObservableObject {
     host.onChange = { [weak self] in self?.readFacts() }
 
     // (the app was ended while one was being made)
-    let saved = CutTake.rescue(from: Afterglow.takes, to: Afterglow.recordings)
-    if saved > 0 { say(saved == 1 ? "A recording that was cut off is saved under Your songs." : "\(saved) recordings that were cut off are saved under Your songs.") }
+    takes.rescue()
 
     // (the loops come back stopped: they play on the tracks' sounds and at the tempo that were just put back)
     host.keepLoops { [weak self] in self?.say($0) }
@@ -370,35 +363,6 @@ final class Afterglow: ObservableObject {
       done(true)
     }
   }
-
-  // MARK: what is heard, into a file
-
-  static let recordings = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Recordings", isDirectory: true)
-  /// Where one is until it is finished.
-  static let takes = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Takes", isDirectory: true)
-  var takeSeconds: Double { host.take?.seconds ?? 0 }
-
-  /// Everything that is heard, until `endTake`: loops, playing and effects. The click is heard as ever, and stays out of it.
-  func beginTake(named name: String) {
-    guard !taking, ready else { return }
-    let file = SongShelf.soundFile(name, Date())
-    taking = true
-    let began = host.record(to: Afterglow.recordings.appendingPathComponent(file), by: Afterglow.takes.appendingPathComponent(file)) { [weak self] result in
-      guard let self = self else { return }
-      self.taking = false
-      switch result {
-      case .success(let made):
-        self.taken = Taken(file: made.file, seconds: made.seconds)
-        if made.cut { self.say("The recording ended early: this device is full.") }
-      case .failure(let error): self.say(error.localizedDescription)
-      }
-    }
-    if !began {
-      taking = false
-      say("There is no sound to record just now.")
-    }
-  }
-  func endTake() { host.endTake() }
 
   private func change(_ edit: (inout Song) -> Void) {
     edit(&song)

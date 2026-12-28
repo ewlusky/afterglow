@@ -25,6 +25,7 @@ struct AtelierApp: App {
       Root()
         .environmentObject(model)
         .environmentObject(model.live)
+        .environmentObject(model.takes)
         .preferredColorScheme(.dark)
         .onOpenURL { model.add([$0]) }             // (a zip opened with ATELIER from Files or another app)
     }
@@ -125,6 +126,8 @@ final class AtelierModel: ObservableObject {
   }
 
   private let host = GlowHost()
+  /// What is heard, as a sound file (Look/TakeViews.swift).
+  private(set) lazy var takes = Takes(host) { [weak self] in self?.note = $0 }
   private let library = GlowLibrary()
   private var slots: GlowSlots?
   private var builtIn: [Choice] = []
@@ -186,6 +189,8 @@ final class AtelierModel: ObservableObject {
       self?.note = "Memory was short: the sounds no track plays were let go"
     }
     self.slots = slots
+    // (the app was ended while one was being made. What the loops have to say comes after it, and stays)
+    takes.rescue()
     // (the loops come back stopped: they play on the sounds the stage has, at the tempo the desk sets)
     host.keepLoops { [weak self] in self?.note = $0 }
     choose(track: 0)
