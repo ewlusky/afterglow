@@ -21,6 +21,8 @@ final class StageDesk: ObservableObject {
   /// What each player does, under its name.
   @Published private(set) var states = ["", "", "", ""]
   @Published private(set) var dials = Dials()
+  /// What a new song has of them.
+  private var new = Dials()
   /// The shapes a person gave the chords, and the place of the one that was touched last.
   @Published private(set) var book = ChordBook.kept(in: .standard) ?? ChordBook()
   @Published private(set) var chosen: Int?
@@ -108,13 +110,7 @@ final class StageDesk: ObservableObject {
   /// The stage stands for the first time: what was kept is put back.
   private func begin(_ p: GlowStage.Picture) {
     guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
-    if var was = Dials.kept(in: .standard) {
-      for i in 0..<Dials.cards where was.slots[i].stays { was.slots.leave(i, on: true) { Effects.shares($0, $1, engine) } }
-      was.put(on: engine)
-    } else {
-      for (i, kind) in Effects.first.enumerated() { engine.set(GS_FX_KIND, i, Float(kind)) }
-    }
-    dials = Dials(reading: engine)
+    (new, dials) = Dials.begin(engine, .standard)
     front = 1
     model?.choose(track: front)
     ready = true
@@ -179,6 +175,22 @@ final class StageDesk: ObservableObject {
     if ready { dials.keep(in: .standard) }
     quiet()
     for s in surfaces { (s.it as? FingerSurface)?.releaseAll() }
+  }
+
+  // MARK: another song (Look/SongKeeper.swift says when)
+
+  /// Its settings and the shapes of its chords; its players are on the stage already. All of it is kept at once.
+  private func wear(_ song: SongBody) {
+    guard let engine = model?.engine else { return }
+    kept?.cancel()
+    dials = Dials.wear(song.dials, engine)
+    dials.keep(in: .standard)
+    book = song.book
+    book.keep(in: .standard)
+    chosen = nil
+    shown = ""
+    band.shelf = LoopShelf(tracks: GlowStage.tracks)
+    look()
   }
 
   // MARK: settings
@@ -821,12 +833,49 @@ final class StageDesk: ObservableObject {
           self.panel = .layouts(.right)
         }
       case "song": after(3.6) { self.panel = .song }
+      case "songs": after(3.6) { self.panel = .songs }
       case "instruments": after(3.6) { self.panel = .instruments }
       default: break
       }
     }
   }
 #endif
+}
+
+extension StageDesk: SongHome {
+  var songNow: SongBody? {
+    guard ready, let stage = model?.stageNow else { return nil }
+    var d = dials
+    for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
+    return SongBody(stage: stage, dials: d, book: book)
+  }
+  func songNew() -> SongBody? {
+    guard ready, let stage = model?.stageNew else { return nil }
+    var d = new
+    // (how loud this iPad is, and when the click sounds, are the player's, not the song's)
+    (d.volume, d.click) = (dials.volume, dials.click)
+    return SongBody(stage: stage, dials: d, book: ChordBook())
+  }
+  var recordsLoop: Bool { (model?.picture.recording ?? -1) >= 0 }
+  func songLeaves() {
+    stopShowing()
+    quiet()
+  }
+  func keepLoops(_ done: @escaping (Data?) -> Void) { if let model = model { model.keepLoops(done) } else { done(nil) } }
+  var loopsKept: Data? { model?.loopsKept }
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> SongBody, _ done: @escaping (Bool) -> Void) {
+    guard let model = model else { return done(false) }
+    var body: SongBody?
+    model.wear(loops: loops, old: old, {
+      let b = next()
+      body = b
+      return b.stage
+    }) { [weak self] ok in
+      if ok, let b = body { self?.wear(b) }
+      done(ok)
+    }
+  }
+  func say(_ words: String) { model?.note = words }
 }
 
 private extension Array where Element == Int {

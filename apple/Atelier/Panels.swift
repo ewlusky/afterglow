@@ -112,6 +112,7 @@ struct SongPanel: View {
   var body: some View {
     VStack(spacing: 4) {
       PanelTitle(words: desk.keyWords(), note: "\(Int(desk.dials.tempo.rounded())) beats a minute")
+      SongBar().padding(.bottom, 8)
       GeometryReader { geo in
         ScrollView {
           if geo.size.width > 760 {

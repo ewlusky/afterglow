@@ -8,6 +8,7 @@ import GlowKit
 struct StageFrame: View {
   @EnvironmentObject private var model: AtelierModel
   @StateObject private var desk = StageDesk()
+  @StateObject private var songs = Songs()
   @Environment(\.scenePhase) private var phase
 
   var body: some View {
@@ -22,9 +23,11 @@ struct StageFrame: View {
     .background(Ink.table.color.ignoresSafeArea())
     .environmentObject(desk)
     .environmentObject(desk.pictures)
+    .environmentObject(songs)
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .overlay { if !desk.ready { Starting(words: model.status) } }
     .onAppear { desk.follow(model) }
+    .onChange(of: desk.ready, initial: true) { _, ready in if ready { songs.follow(desk) } }
     .onChange(of: phase) { _, now in if now != .active { desk.rest() } }
   }
 
@@ -38,6 +41,7 @@ struct StageFrame: View {
         case .sounds: SoundsPanel()
         case .layouts(let seat): LayoutsPanel(seat: seat)
         case .song: SongPanel(mix: l.width < 900)
+        case .songs: SongsPanel()
         case .instruments: InstrumentsPanel()
         }
       }
@@ -71,6 +75,7 @@ private struct Starting: View {
 struct HeaderBar: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
+  @EnvironmentObject private var songs: Songs
   let layout: StageLayout
 
   var body: some View {
@@ -105,16 +110,20 @@ struct HeaderBar: View {
   private var buttons: some View {
     HStack(spacing: 8) {
       Button { flip(.song) } label: {
+        let on = desk.panel == .song || desk.panel == .songs
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(desk.keyWords()).font(.look(16.5)).foregroundColor((desk.panel == .song ? Ink.onLight : Ink.cream).color)
-          if layout.width >= 740 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((desk.panel == .song ? Ink.onLight : Ink.quiet).color) }
+          // (a long name is cut: what stands beside it is played by)
+          if layout.width >= 1160 { Text(short(songs.name)).font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
+          Text(desk.keyWords()).font(.look(16.5)).foregroundColor((on ? Ink.onLight : Ink.cream).color)
+          if layout.width >= 740 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
       }
-      .buttonStyle(Chip(on: desk.panel == .song, wide: false, padding: 14))
+      .buttonStyle(Chip(on: desk.panel == .song || desk.panel == .songs, wide: false, padding: 14))
       .layoutPriority(-1)
       .accessibilityLabel("Key and speed: \(desk.keyWords()), \(Int(desk.dials.tempo.rounded())) beats a minute")
+      .accessibilityHint("Your songs are here too. \(songs.name) is open.")
       ClickMenu()
       Button { flip(.instruments) } label: {
         Image(systemName: "pianokeys").font(.system(size: 18, weight: .semibold)).frame(width: 20)
@@ -124,6 +133,8 @@ struct HeaderBar: View {
       .accessibilityValue(model.sources.isEmpty ? "none connected" : "\(model.sources.count) connected")
     }
   }
+
+  private func short(_ name: String) -> String { name.count > 16 ? String(name.prefix(15)) + "…" : name }
 
   private func flip(_ p: StagePanel) {
     desk.stopShowing()

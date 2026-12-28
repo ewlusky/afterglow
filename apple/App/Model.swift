@@ -328,7 +328,7 @@ final class Afterglow: ObservableObject {
     readGrid()
   }
 
-  // MARK: another song (App/Songs.swift says when)
+  // MARK: another song (Look/SongKeeper.swift says when)
 
   /// The loops as their file has them, once it has them all; nil when they could not all be kept.
   func keepLoops(_ done: @escaping (Data?) -> Void) {
@@ -344,14 +344,16 @@ final class Afterglow: ObservableObject {
     return new
   }
 
-  /// Another song in place of this one: its loops, stopped, then its settings and sounds. `done(false)`: its loops could
-  /// not be put in, or there are newer ones here than `old`, which were put away; nothing has changed.
-  func wear(_ next: Song, loops: Data, old: Data?, _ done: @escaping (Bool) -> Void) {
+  /// Another song in place of this one: its loops, stopped, then its settings and sounds (`next`, asked for once the loops are
+  /// in). `done(false)`: its loops could not be put in, or there are newer ones here than `old`, which were put away; nothing
+  /// has changed.
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> Song, _ done: @escaping (Bool) -> Void) {
     guard let kept = host.loops else { return done(false) }
     if transport.phrase { phrase(false) }
     onRelease?()
     kept.replace(with: loops, old: old) { [weak self] ok in
       guard let self = self, ok, let engine = self.engine else { return done(false) }
+      var next = next()
       self.sustain(false)
       engine.letGo()
       for t in 0..<Afterglow.tracks {
@@ -360,7 +362,6 @@ final class Afterglow: ObservableObject {
         self.mineNow[t] = nil
         self.mineWait[t] = nil
       }
-      var next = next
       next.tidy(sounds: self.builtIns.count, scales: self.scaleNames.count, defaults: self.defaults)
       self.song = next
       self.store.flush(next)

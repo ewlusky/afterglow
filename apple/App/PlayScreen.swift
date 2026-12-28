@@ -87,7 +87,7 @@ struct PlayScreen: View {
     .onChange(of: app.ready, initial: true) { _, ready in
       guard ready else { return }
       desk.follow(app)
-      songs.follow(app, desk)
+      songs.follow(AfterglowHome(app, desk))
 #if DEBUG
       Shots.pose(app, desk, song: { song = true }, touch: { touch = true })
 #endif

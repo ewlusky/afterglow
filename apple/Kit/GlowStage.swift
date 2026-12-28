@@ -330,6 +330,8 @@ public final class GlowStage {
   private var chosen: [String: Int]
   private var found: [String: Int]
   private var builtIn: [Int]
+  /// The sounds a stage comes with.
+  private let first: [Int]
   private let voices: Int
   private let effects: Int
   private var snap: [Float] = []
@@ -357,7 +359,7 @@ public final class GlowStage {
 
   /// The player's events (app/ag_play.h PE_*).
   private enum Event {
-    static let trackOff = 7, record = 10, undo = 11, clear = 12, clearAll = 13, transport = 14
+    static let sustain = 6, trackOff = 7, record = 10, undo = 11, clear = 12, clearAll = 13, transport = 14
     /// (the loop slots: a track's slot in on the next bar line, one slot on every track, "Keep that", a slot's
     /// loop gone)
     static let queue = 24, queueSet = 25, keep = 26, clearSlot = 27
@@ -389,6 +391,7 @@ public final class GlowStage {
     // the keys are the keys', the bass the right pad's, and the pad sound is on the fourth.
     let own = (0..<n).map { Int(engine.get(GS_SOUND, $0)) }
     let seated = [own[3], own[0], own[2], own[1]]
+    first = seated
     let count = engine.builtinCount
     builtIn = (0..<n).map { $0 < keptSounds.count && keptSounds[$0] >= 0 && keptSounds[$0] < count ? keptSounds[$0] : seated[$0] }
     for track in 0..<n {
@@ -569,6 +572,66 @@ public final class GlowStage {
     } else {
       packSounds[track] = pack
     }
+    keepSounds()
+  }
+
+  // MARK: a song's players
+
+  /// What a song keeps of a stage: each track's sound and its place in the mixer. (Who sits where is not the song's.)
+  public struct Kept: Codable, Equatable {
+    /// The built-in sounds by the engine's numbers, and the pack sounds' ids over them, "" for none (`packSounds`).
+    public var sounds: [Int]
+    public var packs: [String]
+    public var levels: [Float]
+    public var pans: [Float]
+    public var muted: [Bool]
+
+    init(sounds: [Int], packs: [String], levels: [Float], pans: [Float], muted: [Bool]) {
+      (self.sounds, self.packs, self.levels, self.pans, self.muted) = (sounds, packs, levels, pans, muted)
+    }
+
+    /// (without its sounds it is none; anything else that is missing is as in a new song: `wear`)
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      sounds = try c.decode([Int].self, forKey: .sounds)
+      packs = try c.decodeIfPresent([String].self, forKey: .packs) ?? []
+      levels = try c.decodeIfPresent([Float].self, forKey: .levels) ?? []
+      pans = try c.decodeIfPresent([Float].self, forKey: .pans) ?? []
+      muted = try c.decodeIfPresent([Bool].self, forKey: .muted) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey { case sounds, packs, levels, pans, muted }
+  }
+
+  /// What a song has of this stage now.
+  public var kept: Kept { Kept(sounds: builtIn, packs: packSounds, levels: levels, pans: pans, muted: muted) }
+
+  /// What a new song has: a stage as it comes.
+  public var fresh: Kept {
+    let n = GlowStage.tracks
+    return Kept(sounds: first, packs: [String](repeating: "", count: n), levels: GlowStage.start, pans: [Float](repeating: 0, count: n), muted: [Bool](repeating: false, count: n))
+  }
+
+  /// Another song's players in place of these: every note lets go, and what makes no sense is as in a new song. A track whose
+  /// sound is a pack's plays its built-in one until the app gives it to `setSound`, as after a launch.
+  public func wear(_ song: Kept) {
+    let new = fresh, n = GlowStage.tracks, count = engine.builtinCount
+    func each<T>(_ all: [T], _ other: [T], _ fits: (T) -> Bool = { _ in true }) -> [T] { (0..<n).map { $0 < all.count && fits(all[$0]) ? all[$0] : other[$0] } }
+    builtIn = each(song.sounds, new.sounds) { $0 >= 0 && $0 < count }
+    packSounds = each(song.packs, new.packs)
+    engine.post(.screen, Event.sustain, 0, 0)
+    engine.letGo()
+    for track in 0..<n {
+      engine.set(GS_SOUND, track, Float(builtIn[track]))
+      engine.post(.screen, Event.trackOff, track, 0)
+    }
+    keepSounds()
+    for (track, level) in each(song.levels, new.levels, { $0.isFinite }).enumerated() { setLevel(level, track: track) }
+    for (track, pan) in each(song.pans, new.pans, { $0.isFinite }).enumerated() { setPan(pan, track: track) }
+    for (track, on) in each(song.muted, new.muted).enumerated() { setMuted(on, track: track) }
+  }
+
+  private func keepSounds() {
     keep?.set(builtIn, forKey: Keys.sounds)
     keep?.set(packSounds, forKey: Keys.packs)
   }

@@ -1,202 +1,37 @@
-// AFTERGLOW for the iPhone – more than one song: which is open, and one opened in place of another.
+// AFTERGLOW for the iPhone – its songs (Look/SongKeeper.swift opens one in place of another): what one is, and their screens.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
-//
-// No order of ending may lose a song. The open one is kept as it is played, in the app's settings and the loops' file. To
-// open another: the open one goes whole onto the shelf (App/SongShelf.swift), and when that fails nothing else happens;
-// then it is noted which song is coming; its loops and settings take their places; and when the loops' file has it, the
-// note goes. An app that was ended in between finds the note when it starts, and does what was still to do (SongShelf.rest).
 
 import SwiftUI
 import GlowKit
 
-final class Songs: ObservableObject {
-  /// The open song's name.
-  @Published private(set) var name = "Song 1"
-  /// The others, the last one played first.
-  @Published private(set) var others: [SavedSong] = []
-  /// One is being put away or opened.
-  @Published private(set) var busy = false
-
-  private var id = UUID()
+/// The app as its songs see it: the model has the settings, the desk the chords, the arp and the effects.
+final class AfterglowHome: SongHome {
   private weak var app: Afterglow?
   private weak var desk: Desk?
-  private let shelf = SongShelf(folder: SongShelf.home() ?? FileManager.default.temporaryDirectory)
-  private let store = UserDefaults.standard
-  private static let idKey = "afterglow.song.id", nameKey = "afterglow.song.name", comingKey = "afterglow.song.coming"
-  private static let beforeKey = "afterglow.song.before"
+  init(_ app: Afterglow, _ desk: Desk) { (self.app, self.desk) = (app, desk) }
 
-  func follow(_ app: Afterglow, _ desk: Desk) {
-    guard self.app == nil else { return }
-    self.app = app
-    self.desk = desk
-    if let s = store.string(forKey: Songs.idKey), let was = UUID(uuidString: s) {
-      id = was
-      name = store.string(forKey: Songs.nameKey) ?? name
-    } else {
-      look()
-      name = SongShelf.newName(beside: others.map { $0.name })
-      note()
-    }
-    look()
-    // (the app was ended while a song was being opened: it is on the shelf, and so is the one before it)
-    guard let c = store.string(forKey: Songs.comingKey) else { return }
-    guard let coming = UUID(uuidString: c), let song = shelf.read(coming) else { return astray() }
-    busy = true
-    finish(song)
+  var songNow: SongBody? {
+    guard let app = app, let desk = desk else { return nil }
+    return SongBody(song: app.song, extras: desk.extras, book: desk.book)
   }
-
-  /// The rest of an opening that was cut short. (While the loops' file cannot be read nobody knows what that is.)
-  private func finish(_ s: SavedSong) {
-    app?.keepLoops { [weak self] kept in
-      guard let self = self, let app = self.app else { return }
-      guard let kept = kept else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.finish(s) }
-        return
-      }
-      let before = self.store.string(forKey: Songs.beforeKey).flatMap { UUID(uuidString: $0) }.flatMap { self.shelf.read($0)?.loops }
-      switch SongShelf.rest(open: self.id, coming: s.id, kept: kept, before: before) {
-      case .all: self.land(s, over: kept) { [weak self] ok in if !ok { self?.astray() } }
-      case .loops:
-        app.wear(app.song, loops: s.loops, old: kept) { [weak self] ok in
-          self?.busy = false
-          if ok { self?.arrived(s.id) } else { self?.astray() }
-        }
-      case .nothing:
-        self.busy = false
-        self.store.removeObject(forKey: Songs.comingKey)
-      }
-    }
-  }
-
-  /// A new song, with the sounds the app comes with.
-  func new() {
-    guard let app = app, !busy else { return }
-    let s = SavedSong(id: UUID(), name: SongShelf.newName(beside: names), song: app.newSong(), extras: .new, book: ChordBook(), loops: GlowLoops.empty)
-    open(s, fresh: true)
-  }
-
-  func open(_ s: SavedSong) { open(s, fresh: false) }
-
-  /// The open song once more on the shelf, as it is now; this one stays open.
-  func copy() {
-    guard !busy else { return }
-    busy = true
-    let name = SongShelf.copyName(of: self.name, beside: names)
-    putAway(as: UUID(), name) { [weak self] loops in
-      self?.busy = false
-      self?.look()
-      if loops != nil { self?.app?.say("“\(name)” is in your songs.") }
-    }
-  }
-
-  func rename(_ typed: String) {
-    guard !busy, let new = SongShelf.tidy(typed) else { return }
-    name = new
-    note()
-  }
-
-  func remove(_ s: SavedSong) {
-    guard !busy, s.id != id else { return }
-    do { try shelf.remove(s.id) } catch { app?.say("“\(s.name)” could not be deleted: \(error.localizedDescription)") }
-    look()
-  }
-
-  // MARK: one in place of another
-
-  private var names: [String] { [name] + others.map { $0.name } }
-
-  private func look() {
-    let mine = id
-    others = shelf.all().filter { $0.id != mine }
-  }
-
-  private func note() {
-    store.set(id.uuidString, forKey: Songs.idKey)
-    store.set(name, forKey: Songs.nameKey)
-  }
-
-  private func open(_ s: SavedSong, fresh: Bool) {
-    guard let app = app, !busy, s.id != id else { return }
-    guard app.transport.recording < 0 else { return app.say("Close the loop you are recording first.") }
-    busy = true
-    if app.taking { app.endTake() }
-    putAway(as: id, name) { [weak self] loops in
-      guard let self = self else { return }
-      guard let loops = loops else {
-        self.busy = false
-        return
-      }
-      if fresh {
-        do { try self.shelf.write(s) } catch {
-          self.busy = false
-          return app.say("A new song could not be made: \(error.localizedDescription)")
-        }
-      }
-      self.land(s, over: loops) { [weak self] ok in
-        guard !ok else { return }
-        self?.look()
-        app.say("“\(s.name)” could not be opened. Your song is as it was.")
-      }
-    }
-  }
-
-  /// The open song onto the shelf, with every loop: those that went. nil: it could not all be kept, a person was told, and
-  /// it stays open.
-  private func putAway(as id: UUID, _ name: String, _ done: @escaping (Data?) -> Void) {
-    app?.keepLoops { [weak self] loops in
-      guard let self = self, let app = self.app, let desk = self.desk, let loops = loops else {
-        self?.app?.say("Your loops are not all saved yet, so this song stays open. Try again in a moment.")
-        return done(nil)
-      }
-      do {
-        try self.shelf.write(SavedSong(id: id, name: name, song: app.song, extras: desk.extras, book: desk.book, loops: loops))
-        done(loops)
-      } catch {
-        app.say("This song could not be put away, so it stays open: \(error.localizedDescription)")
-        done(nil)
-      }
-    }
-  }
-
-  /// A song that is on the shelf takes the open one's place.
-  private func land(_ s: SavedSong, over old: Data?, _ done: @escaping (Bool) -> Void) {
+  func songNew() -> SongBody? { app.map { SongBody(song: $0.newSong(), extras: .new, book: ChordBook()) } }
+  var recordsLoop: Bool { (app?.transport.recording ?? -1) >= 0 }
+  func songLeaves() { if app?.taking ?? false { app?.endTake() } }
+  func keepLoops(_ done: @escaping (Data?) -> Void) { if let app = app { app.keepLoops(done) } else { done(nil) } }
+  var loopsKept: Data? { app?.loopsKept }
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> SongBody, _ done: @escaping (Bool) -> Void) {
     guard let app = app else { return done(false) }
-    store.set(id.uuidString, forKey: Songs.beforeKey)
-    store.set(s.id.uuidString, forKey: Songs.comingKey)
-    app.wear(s.song, loops: s.loops, old: old) { [weak self] ok in
-      guard let self = self else { return done(false) }
-      self.busy = false
-      guard ok else {
-        self.store.removeObject(forKey: Songs.comingKey)
-        return done(false)
-      }
-      self.desk?.wear(s.extras, s.book)
-      self.id = s.id
-      self.name = s.name
-      self.note()
-      self.look()
-      self.arrived(s.id)
-      done(true)
+    var body: SongBody?
+    app.wear(loops: loops, old: old, {
+      let b = next()
+      body = b
+      return b.song
+    }) { [weak self] ok in
+      if ok, let b = body { self?.desk?.wear(b.extras, b.book) }
+      done(ok)
     }
   }
-
-  /// The note goes once the loops' file has the song that came (another look every half second: the device may be full).
-  private func arrived(_ came: UUID) {
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-      guard let self = self, self.id == came, let app = self.app else { return }
-      if app.loopsKept == nil { self.arrived(came) } else { self.store.removeObject(forKey: Songs.comingKey) }
-    }
-  }
-
-  /// Nobody knows whose the loops in the app are: they become a song of their own, so that they take no other's place.
-  private func astray() {
-    store.removeObject(forKey: Songs.comingKey)
-    id = UUID()
-    look()
-    name = SongShelf.newName(beside: others.map { $0.name })
-    note()
-    app?.say("Your songs are safe. What was open is now “\(name)”.")
-  }
+  func say(_ words: String) { app?.say(words) }
 }
 
 // MARK: the screens
@@ -207,25 +42,11 @@ struct SongParts: View {
   @EnvironmentObject private var songs: Songs
   /// The sheet closes: what comes next is played.
   let close: () -> Void
-  @State private var naming = false
-  @State private var typed = ""
   @State private var list = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Button {
-        typed = songs.name
-        naming = true
-      } label: {
-        HStack(spacing: 8) {
-          Text(songs.name).font(.look(20)).foregroundColor(Ink.cream.color).lineLimit(1)
-          Image(systemName: "pencil").font(.system(size: 15, weight: .semibold)).foregroundColor(Ink.quiet.color)
-        }
-        .frame(minHeight: 44)
-      }
-      .buttonStyle(Dims())
-      .accessibilityLabel("This song is called \(songs.name)")
-      .accessibilityHint("Gives it another name")
+      SongName()
       HStack(spacing: 6) {
         Button {
           songs.new()
@@ -242,11 +63,6 @@ struct SongParts: View {
         .disabled(songs.busy)
       Text("All you hear, from the first note until you stop: loops, playing and effects, without the click.")
         .font(.look(14, .medium)).foregroundColor(Ink.dim.color)
-    }
-    .alert("Name this song", isPresented: $naming) {
-      TextField("Name", text: $typed)
-      Button("Save") { songs.rename(typed) }
-      Button("Cancel", role: .cancel) {}
     }
 #if DEBUG
     .onAppear {
@@ -342,10 +158,9 @@ struct SongsList: View {
   }
 
   private func about(_ s: SavedSong) -> String {
-    let key = app.keyNames.indices.contains(s.song.key) ? Said.key(app.keyNames[s.song.key]) : ""
-    let scale = app.scaleNames.indices.contains(s.song.scale) ? Said.scale(app.scaleNames[s.song.scale]).lowercased() : ""
-    let loops = s.count == 0 ? "no loops" : s.count == 1 ? "1 loop" : "\(s.count) loops"
-    return "\(key) \(scale), \(s.song.tempo) bpm, \(loops)"
+    let song = s.body.song
+    return Songs.says(key: app.keyNames.indices.contains(song.key) ? app.keyNames[song.key] : "",
+                      scale: app.scaleNames.indices.contains(song.scale) ? app.scaleNames[song.scale] : "", tempo: song.tempo, loops: s.count)
   }
 
   private func look() {
