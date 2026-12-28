@@ -104,15 +104,15 @@ static inline float dec_run(tr_dec *d, float first, float second) {
  * spectrum 5.0 -> 3.5 dB). The numbers fitted together on `osc/same 1`, `osc/triangle wave 0` and `amp/amp sine 0`:
  * what is left after the first 4 ms is 42, 53 and 48 dB under the original. Both sit before the amp: once a note's
  * release is over the output is exactly zero, with no tail of either. */
-/* Settled: a gate rise resets the phase and slow cuts, the latter to their fresh-voice value. */
+/* LAW reset (cypher2-q11-answer.md statements 1 and 2): when a voice's gate rises and an oscillator's Reset is on, its
+ * phase goes to Phase and its two slow cuts are set, by the wave's place W: the one the FM hears to LAW_RF g g, g = W
+ * from 0.5 up and below that x/2 - 1 + 1/x with x = 2 - 2 W (0.5 at 0, 0.41667 at 0.25), the one the sound goes through
+ * to what a fresh voice holds (nothing). How long the voice stood free plays no part; the 2.5 Hz cuts after the paths
+ * are never set back. A gate rises on a voice that was free or in its release, and when a key is struck again while it
+ * is down; not on a voice taken over by another key while its own is held (the wave and the cuts run on) */
 #ifndef LAW_RF
 #define LAW_RF 2.0
 #endif
-/* Settled: slow cuts do not fade while a voice stands free. */
-#ifndef LAW_FREE_TAU
-#define LAW_FREE_TAU 2.0
-#endif
-/* Settled: the oscillator offset and slow cut follow Blend and its noise. */
 #ifndef LAW_OSC_SHIFT           /* each LAW can be set from outside (-DLAW_...=x) so that the lab can fit it */
 #define LAW_OSC_SHIFT (-1.0)
 #endif
@@ -143,17 +143,10 @@ static inline float dec_run(tr_dec *d, float first, float second) {
  * on. A voice beyond them stands altogether still. A note's speed goes in a straight line over its first block from the
  * speed its voice last had: nothing on a voice never played or stopped, its last note's on a voice that stood still,
  * the old note's on one still sounding; the cut in front of the FM follows the new speed at once */
-/* Settled: voices use the busy-value lifecycle. */
 #ifndef LAW_BUSY_T
 #define LAW_BUSY_T 3e-6
 #endif
 #define LAW_BUSY_FREE 1e-6
-#ifndef LAW_WAIT
-#define LAW_WAIT (8.9 / 44100)
-#endif
-#ifndef LAW_WAIT_FIRST
-#define LAW_WAIT_FIRST (16.7 / 44100)
-#endif
 #ifndef LAW_RING_G
 #define LAW_RING_G 1.2732395     /* 4/pi */
 #endif
@@ -206,9 +199,7 @@ typedef struct {
   double lv[3], dlv[3]; float mx[3];   /* LAW level line: each oscillator's Level as it moves, its step a sample, its Filter Mix */
   double cut[3][2];             /* each oscillator's own slow low cut (LAW start; [k][1]), at rest only before the voice's first note */
   double pcut[2];               /* the 2.5 Hz cut after each path (LAW cut after) */
-  double freed;                 /* when the voice last fell free, in seconds since the load (LAW cuts at rest) */
   tr_shp shp[2];                /* each path's shaper (LAW shapers) */
-  double wait;                  /* voice-rate samples the waves still stand at their start (LAW wait) */
   double B, mt[4]; int mtn, stopped, rung, dirtwait;   /* dirtwait: fallen free before its amp's release ended (LAW dirt tail counts from that end) */   /* rung: its key is up and its amp's release is over, so nothing of it is heard */  /* LAW busy: the busy value, its meters' sums over the block and their samples; whether its oscillators were stopped */
   float fm12, fm13, fm23, wm32, sync2, sync3;
   float wb[3];                  /* each oscillator as it goes to the mixer, a frame ago, before LAW dirt's noise: what
@@ -241,11 +232,10 @@ struct trio {
   int cp[8][SP_N], cslew[8], cgain[8], cbi[8];      /* where each curve's numbers are among the controls */
   tr_chan ch[16]; float macro[5], wheel, breath, expr;
   tr_voice v[TR_MAXV];
-  double now; unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel; double mbend, mbendu; int named, takeover, top;   /* top: the last voice worked out (LAW busy) */   /* mbend: the bend on channel 1 as it has moved; named: fx_voice */   /* phase: frames into a block of blen; nheld: keys down */
+  unsigned clock, rng, altn; int lastkey, nheld, phase, blen; float lastvel; double mbend, mbendu; int named, takeover, top;   /* top: the last voice worked out (LAW busy) */   /* mbend: the bend on channel 1 as it has moved; named: fx_voice */   /* phase: frames into a block of blen; nheld: keys down */
   struct { int ch, key; float strike; unsigned order; } hk[TR_KEYS]; int nhk; unsigned keyclock;   /* every key down */
   long song;                                        /* frames since the load: the song's clock ticks on it */
   int pad_on;                                       /* something listens to the pad (LAW pad) */
-  int fresh;                                        /* no note yet since the preset was loaded (LAW wait) */
   tr_dec dec[4]; double hpa[2];
   float *bus[4]; int cap;
   int ntodo; const char *todo[TR_TODO];
@@ -343,7 +333,7 @@ trio *trio_new(double rate) {
   trio *t = calloc(1, sizeof *t);
   if (!t) return 0;
   tables();
-  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60; t->lastvel = 0.5f; t->fresh = 1;
+  t->rate = rate > 8000 ? rate : 44100; t->os = TR_OS; t->bpm = 120; t->rng = 0x1234567; t->lastkey = 60; t->lastvel = 0.5f;
   /* LAW free oscillators (q10 statement 15): when the engine is made each voice draws a place for each oscillator, and
      nothing sets them after that but Reset. The original's draws differ run to run; these are the same every run */
   { unsigned s = 0x9E3779B9u;
@@ -419,7 +409,7 @@ int trio_load(trio *t, const char *xml, size_t len) {
     /* the step page counts its steps and its dice from the load (q6 statements 4 and 5) */
     band_seq_read(&t->page, xml, len); band_seq_init(&t->seq, t->rate);
     for (int k = 0; k < 4; k++) t->lane[k] = (float)band_seq_lane(&t->seq, k);
-    t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t); t->fresh = 1;
+    t->patch = *pt; retempo(t); what_is_missing(t); trio_reset(t);
     t->fxon = rack_load(t->fx, xml, len) == 0; rack_tempo(t->fx, t->bpm);
     for (int i = 0; i < 5; i++) t->macro[i] = (float)tr_clamp(t->nat0[M[i]], 0, 1);
     /* LAW free oscillators (cypher2-q10-answer.md statement 15): a load sets no oscillator's place; with Reset off a note
@@ -506,7 +496,7 @@ static void gate_all(trio *t, tr_voice *v, int first_key) {
     if (N[l ? P_Lfo2Mono : P_Lfo1Mono] == 0) tr_lfo_restart(&v->lfo[l]);
     else if (g == G_MONO || v == &t->v[0]) tr_lfo_restart(&t->v[0].lfo[l]);
   }
-  { int g = (int)N[P_RampGate]; if (g != G_MONO || first_key) for (int r = 0; r < 2; r++) { v->ramp[r].on = 1; v->ramp[r].t = 0; v->ramp[r].w = 0; v->ramp[r].y = 0; } }
+  { int g = (int)N[P_RampGate]; if (g != G_MONO || first_key) for (int r = 0; r < 2; r++) { v->ramp[r].on = 1; v->ramp[r].w = 0; v->ramp[r].y = 0; } }
 }
 
 /* LAW slot sum (statement 3 guessed the sum held inside the control's range): each slot's depth is held inside the
@@ -842,7 +832,6 @@ static void voice_sound(trio *t, tr_voice *v, int at, int n, int heard) {
     i1 = v->inc[0]; i2 = v->inc[1]; i3 = v->inc[2];
     /* LAW dirt pitch (statement 7): all three oscillators move by 3528 m L Hz, whatever the key, and only by L */
     if (m != 0) { double d = dhz * mL; i1 += d; i2 += d; i3 += d; }
-    if (v->wait > 0) { double go = v->wait >= 1 ? 0 : 1 - v->wait; i1 *= go; i2 *= go; i3 *= go; v->wait -= 1; }
     /* LAW fm (q10 statements 11 to 13): the push is added to the pitch, in full from a note's first frame (not part of
      * its climb), and the sum held to -0.5..0.5 cycles a frame, through zero and backwards; it hears the pushing wave
      * LAW_FM_LAG frames old, through that oscillator's second cut. FM2 and FM3 add up */
@@ -1017,7 +1006,7 @@ static void key_start(trio *t, int g, int ch, int key, float strike, unsigned or
      glides: the key-zone takes jump from key to key with the wave exact. Under 1 ms counts as none, as in SOLO */
   group_start(t, g, key, ch, strike, first_key, t->nat0[P_PitchGlide] >= LAW_GLIDE_LEAST && (t->nat0[P_Legato] == 0 || !first_key));
   for (int u = 0; u < U; u++) t->v[g * U + u].korder = order;
-  t->lastkey = key; t->lastvel = strike; t->fresh = 0;
+  t->lastkey = key; t->lastvel = strike;
 }
 static void voice_off(trio *t, int ch, int key, double lift);
 static int voice_on(trio *t, int ch, int key, double strike) {
@@ -1143,7 +1132,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
       }
       t->phase = 0;
     }
-    dt = t->blen / t->rate; t->now += dt;
+    dt = t->blen / t->rate;
     /* LAW order: the bend's pole moves with the modules, so the pitch hears where it stood a block before */
     t->mbendu = t->mbend;
     t->mbend += (t->ch[0].bend - t->mbend) * (1 - exp(-dt / LAW_MBEND_TAU));
@@ -1158,7 +1147,7 @@ static int run(trio *t, float *const out[4], int room, int cut, int fx) {
         memset(v->mt, 0, sizeof v->mt); v->mtn = 0;
         v->B *= 0.9;
         if (!v->held && v->B < LAW_BUSY_FREE) {
-          v->active = 0; v->damp = 0; v->freed = t->now;
+          v->active = 0; v->damp = 0;
           if (!v->rung) { v->rung = 1; v->dirtwait = 1; v->dleft = 0; }
         } else hb = i;
       }

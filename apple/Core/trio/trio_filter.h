@@ -9,7 +9,6 @@
 #define TRIO_FILTER_H
 #include "trio_int.h"
 
-/* Settled: Mgf and MgX use the code reading's ladder. */
 #ifndef LAW_TAP_S                /* LAW ladder modes' levels: see TR_TAPN */
 #define LAW_TAP_S -0.29
 #endif
