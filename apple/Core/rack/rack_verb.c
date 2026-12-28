@@ -52,15 +52,9 @@ static const double x_m[4] = { 5.5, 8, 6, 7.5 };
 #define X_SWING 0.02
 #endif
 #define X_BLOCK 64
-#ifndef X_BQF
-#define X_BQF 4                /* the shelves: 4 = in 32 bits rounding down (rack-q10); 3 = 64-bit work on 32-bit numbers */
-#endif
-#ifndef X_HOST
-#define X_HOST 1               /* and at each of the host's buffers (rk_block_end) */
-#endif
-#ifndef X_TICKS
-#define X_TICKS 1              /* blocks also end at the song's ticks, 96 a beat (the original's voices' blocks): 4.5 dB of null */
-#endif
+/* Settled: FXverb shelves use 32-bit round-down arithmetic. */
+/* Settled: FXverb blocks end at host buffers. */
+/* Settled: FXverb blocks also end at song ticks. */
 static inline double x_gain(double pct) { double u = 1.5835 * rk_clamp(pct, 0, 100) / 100.0; return 2 * u * u * u; }
 static inline double x_sat(double u) { double u3; if (u > 2) u = 2; else if (u < -2) u = -2; u3 = u * u * u; return u - u3 / 4 + fabs(u) * u3 / 16; }
 /* one step of the sine's counter: a 32-bit float that rounds down */
@@ -73,7 +67,7 @@ static inline float x_count(float ph, float inc) {
 typedef struct { rk_dl d; int len; double at, step; } x_ap;
 typedef struct { x_ap a[2]; rk_dl d; int len; } x_line;
 typedef struct {
-  rk_dl e[2]; x_line ring[4]; rk_bq hs, ls; rk_bqz zh[2], zl[2]; rk_bqd dh, dh_to, dlo; rk_bqdz qh[2], ql[2]; int shelved;
+  rk_dl e[2]; x_line ring[4]; rk_bqd dh, dh_to, dlo; rk_bqdz qh[2], ql[2]; int shelved;
   int et[2][X_NP], block; float eg[X_NP], ph, inc;
   double gin, gout, early, late, dens, g, decay, d2, eo[2], dt4;
   long pos, next; int placed, moving;
@@ -101,14 +95,9 @@ static void fxverb_set(rk_place *p) {
     if (ln->len > ln->d.n - 2) ln->len = ln->d.n - 2;
     if (ln->len < 1) ln->len = 1;
   }
-  rk_bq_set(&s->hs, BQ_HISHELF, 500 + 19500 * F * F, 0.7072, -24 + 22 * G, p->rate);
-  rk_bq_set(&s->ls, BQ_LOSHELF, 30, 0.7072, -2, p->rate);
-  if (X_BQF & 3) { rk_bq *c[2] = { &s->hs, &s->ls }; for (int k = 0; k < 2; k++) { if (!(X_BQF & (1 << k))) continue;
-    c[k]->b0 = (float)c[k]->b0; c[k]->b1 = (float)c[k]->b1; c[k]->b2 = (float)c[k]->b2; c[k]->a1 = (float)c[k]->a1; c[k]->a2 = (float)c[k]->a2; } }
-  if (X_BQF & 4) {   /* a new high shelf is glided to (x_glide) */
-    rk_shelf32(&s->dh_to, 1, 500 + 19500 * F * F, -24 + 22 * G, p->rate); rk_shelf32(&s->dlo, 0, 30, -2, p->rate);
-    if (!s->shelved) { s->dh = s->dh_to; s->shelved = 1; }
-  }
+  /* a new high shelf is glided to (x_glide) */
+  rk_shelf32(&s->dh_to, 1, 500 + 19500 * F * F, -24 + 22 * G, p->rate); rk_shelf32(&s->dlo, 0, 30, -2, p->rate);
+  if (!s->shelved) { s->dh = s->dh_to; s->shelved = 1; }
   s->inc = (float)(X_MOD_HZ / p->rate); s->block = (int)lround(X_BLOCK * k); if (s->block < 1) s->block = 1;
 }
 static void fxverb_start(rk_place *p) {
@@ -135,8 +124,7 @@ static void fxverb_aim(fxverb_st *s, int m) {
 static inline void x_glide1(float *c, float to) { float d = (to - *c) / 32.0f; if (fabsf(d) >= 1e-5f) *c += d; }
 static inline void x_glide(rk_bqd *c, const rk_bqd *to) { x_glide1(&c->b0, to->b0); x_glide1(&c->b1, to->b1); x_glide1(&c->b2, to->b2); x_glide1(&c->a1, to->a1); x_glide1(&c->a2, to->a2); }
 static inline double x_damp(fxverb_st *s, int k, double x) {
-  if (X_BQF & 4) return rk_bqd_run(&s->dlo, &s->ql[k], rk_bqd_run(&s->dh, &s->qh[k], (float)x));
-  return rk_bq_run(&s->ls, &s->zl[k], rk_bq_run(&s->hs, &s->zh[k], x));
+  return rk_bqd_run(&s->dlo, &s->ql[k], rk_bqd_run(&s->dh, &s->qh[k], (float)x));
 }
 static inline double x_ap_run(x_ap *a, double g, double x) {
   double y = rk_dl_lin(&a->d, a->at) - g * x;
@@ -157,9 +145,9 @@ static void fxverb_run(rk_place *p, float *l, float *r, int n) {
     double xl, xr, dl, dr, mid, el = 0, er = 0, EL, ER, u, t[4];
     if (s->pos == s->next) {       /* a new block: to its end at most X_BLOCK on, sooner at a tick of the song (96 a beat) */
       long e = s->pos + s->block;
-      if (X_TICKS && p->bpm > 0) { double k = p->rate / 44100.0, T = 44100.0 * 60.0 / (p->bpm * 96.0), h = s->pos / k;
+      if (p->bpm > 0) { double k = p->rate / 44100.0, T = 44100.0 * 60.0 / (p->bpm * 96.0), h = s->pos / k;
         long tick = (long)lround(k * floor((floor(h / T + 1e-9) + 1) * T)); if (tick > s->pos && tick < e) e = tick; }
-      if (X_HOST) { long hb = (long)lround(512 * p->rate / 44100.0), h = p->host + i, b = s->pos + (hb - h % hb); if (hb > 0 && b < e) e = b;
+      { long hb = (long)lround(512 * p->rate / 44100.0), h = p->host + i, b = s->pos + (hb - h % hb); if (hb > 0 && b < e) e = b;
         if (p->call > 0) { b = s->pos + (p->call - h); if (b > s->pos && b < e) e = b; } }
       for (long q = s->pos; q < e; q++) s->ph = x_count(s->ph, s->inc);
       fxverb_aim(s, (int)(e - s->pos)); s->next = e;
@@ -182,7 +170,7 @@ static void fxverb_run(rk_place *p, float *l, float *r, int n) {
       rk_dl_put(&ln->d, (float)(u + RK_TINY));
     }
     s->dt4 = x_damp(s, 1, t[3]);
-    if (X_BQF & 4) x_glide(&s->dh, &s->dh_to);
+    x_glide(&s->dh, &s->dh_to);
     l[i] = (float)x_sat(s->gout * (s->early * EL + s->late * (t[0] + t[1] + t[2] + dl)));
     r[i] = (float)x_sat(s->gout * (s->early * ER + s->late * (t[0] + t[2] + t[3] + dr)));
   }
