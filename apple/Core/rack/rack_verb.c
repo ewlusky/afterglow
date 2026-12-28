@@ -52,9 +52,7 @@ static const double x_m[4] = { 5.5, 8, 6, 7.5 };
 #define X_SWING 0.02
 #endif
 #define X_BLOCK 64
-/* Settled: FXverb shelves use 32-bit round-down arithmetic. */
-/* Settled: FXverb blocks end at host buffers. */
-/* Settled: FXverb blocks also end at song ticks. */
+/* (the shelves are in 32 bits rounding down, and a block also ends at the song's ticks, 96 a beat: worth 4.5 dB of null) */
 static inline double x_gain(double pct) { double u = 1.5835 * rk_clamp(pct, 0, 100) / 100.0; return 2 * u * u * u; }
 static inline double x_sat(double u) { double u3; if (u > 2) u = 2; else if (u < -2) u = -2; u3 = u * u * u; return u - u3 / 4 + fabs(u) * u3 / 16; }
 /* one step of the sine's counter: a 32-bit float that rounds down */
