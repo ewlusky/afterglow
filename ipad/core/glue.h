@@ -132,12 +132,10 @@ enum {
   X(const char *, g_groove_style_name, (int i))
 
 /* ---- (AG_HUB, ADR-001) the groove's notes for a write (screens' copy); one written loop staged for the next block
-   (play copy) --------------------------------------------------------------------------------------------------- */
-#ifdef AG_HUB
+   (play copy); the table and its users guard these with AG_HUB ------------------------------------------------ */
 #define GLUE_HUB(X) \
   X(int, g_groove_notes, (int bars, glow_note *out, int cap)) \
   X(int, g_loop_stage, (const glow_note *notes, int n, int track, int slot, int bars, int flags))
-#endif
 
 /* ---- (AG_LOOP_SLOTS: the native apps) every slot's loop as bytes (ag_play.h agp_song_*), where g_render runs or while
    nothing does ---- */
