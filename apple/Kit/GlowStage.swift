@@ -357,14 +357,15 @@ public final class GlowStage {
     static let packs = "stage.packs.v1"
   }
 
-  /// The player's events (app/ag_play.h PE_*).
+  /// The player's events (app/ag_play.h PE_*): the numbers are generated (apple/tools/hubgen.py -> GlowHub.gen.swift).
   private enum Event {
-    static let sustain = 6, trackOff = 7, record = 10, undo = 11, clear = 12, clearAll = 13, transport = 14
+    static let sustain = HubPE.sustain, trackOff = HubPE.trackOff, record = HubPE.rec, undo = HubPE.undo
+    static let clear = HubPE.clear, clearAll = HubPE.clearAll, transport = HubPE.transport
     /// (the loop slots: a track's slot in on the next bar line, one slot on every track, "Keep that", a slot's
     /// loop gone)
-    static let queue = 24, queueSet = 25, keep = 26, clearSlot = 27
+    static let queue = HubPE.queue, queueSet = HubPE.queueSet, keep = HubPE.keep, clearSlot = HubPE.clearSlot
     /// (the last change to the loops undone, 0, or done again, 1; the tempo there was before a keep set it)
-    static let step = 28, stay = 29
+    static let step = HubPE.step, stay = HubPE.stay
   }
 
   /// `keep`: where the seats, the mixer and the sounds are kept between launches; nil keeps nothing.

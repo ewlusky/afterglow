@@ -241,10 +241,10 @@ final class StageDesk: ObservableObject {
       }
       if !touched.contains(card) {
         touched.insert(card)
-        engine.post(.screen, 9, card, 1)
+        engine.post(.screen, HubPE.fx, card, 1)
       }
     } else if touched.remove(card) != nil {
-      engine.post(.screen, 9, card, 0)
+      engine.post(.screen, HubPE.fx, card, 0)
     }
   }
   @Published private(set) var touched: Set<Int> = []

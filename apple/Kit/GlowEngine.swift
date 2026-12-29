@@ -67,7 +67,7 @@ public final class GlowEngine {
   public func view(track: Int) { glow_view(raw, Int32(track)) }
   /// Another track is played from now on, and shown (the player's PE_SELECT, app/ag_play.h).
   public func select(track: Int) {
-    glow_post(raw, GlowPort.screen.rawValue, 0, 3, Int32(track), 0)
+    glow_post(raw, GlowPort.screen.rawValue, 0, Int32(HubPE.select), Int32(track), 0)
     glow_view(raw, Int32(track))
   }
 
@@ -169,7 +169,7 @@ public final class GlowEngine {
 
   /// Every note held on an instrument or on the screen lets go (the player's PE_LINK_LOST); the loops play on. For
   /// when the sound is about to stop for a while: nothing hangs when it comes back.
-  public func letGo() { glow_post(raw, GlowPort.screen.rawValue, 0, 4, 0, 0) }
+  public func letGo() { glow_post(raw, GlowPort.screen.rawValue, 0, Int32(HubPE.linkLost), 0, 0) }
 
   /// What waited for room in the screen's queue goes on its way.
   public func pump() { glow_pump(raw) }
