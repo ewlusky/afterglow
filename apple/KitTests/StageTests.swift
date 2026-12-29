@@ -1438,8 +1438,8 @@ final class StageTests: XCTestCase {
     let src = GlowSource(id: 777, name: "control", kind: .lightpad, shows: .lit, detail: "", port: 7)
     GlowSource.drive(src, x: HubAGM.macro, y: HubAGM.level, z: HubAGM.pan, engine: engine.raw)
     _ = render(engine, frames: 480)
-    glow_midi_from(engine.raw, GLOW_PORT_MIDI, 7, 0, 1, 0x91, 60, 100)
-    glow_midi_from(engine.raw, GLOW_PORT_MIDI, 7, 0, 1, 0xE1, 127, 127)
+    glow_midi_from(engine.raw, GlowPort.midi.rawValue, 7, 0, 1, 0x91, 60, 100)
+    glow_midi_from(engine.raw, GlowPort.midi.rawValue, 7, 0, 1, 0xE1, 127, 127)
     _ = render(engine, frames: 480)
     let snap = try XCTUnwrap(engine.snapshot())
     let hub = snap.count - HubSnap.hubN
@@ -1448,6 +1448,6 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(snap[1], 0, "the driving source's note does not play")
     glow_source_drive(engine.raw, 7, -1, -1, -1)
     _ = render(engine, frames: 480)
-    glow_midi_from(engine.raw, GLOW_PORT_MIDI, 7, 0, 1, 0x81, 60, 0)
+    glow_midi_from(engine.raw, GlowPort.midi.rawValue, 7, 0, 1, 0x81, 60, 0)
   }
 }
