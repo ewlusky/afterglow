@@ -38,6 +38,25 @@ static float bend_learned = 48.0f;
 
 static float f_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void say(int code, int arg) { agp_st.say_arg = arg; agp_st.say = code; agp_st.say_n = agp_st.say_n + 1u; }
+#ifdef AG_HUB
+/* (AG_HUB, ADR-001 D3) live modulation: PE_MOD sets one destination's offset, -1..1 around its stored setting (0 is
+   rest); FX Z is the existing press on top of z (ag_fx.h). PE_MOD_REST a rests one destination, 255 all. */
+static void mod_set(int dest, int b)
+{
+  if (dest < 0 || dest >= AGM_N) return;
+  if (b < 0) b = 0; else if (b > 65535) b = 65535;
+  float off = (float)(b - 32768) * (1.0f / 32767.0f);
+  if (off < -1.0f) off = -1.0f; else if (off > 1.0f) off = 1.0f;
+  ag_mod[dest] = off;
+  if (dest >= AGM_FX_Z && dest < AGM_FX_Z + AG_FX_SLOTS) ag_prm.fx[dest - AGM_FX_Z].press = off > 0.0f ? off : 0.0f;
+  ag_mod_n++;
+}
+static void mod_rest(int a)
+{
+  if (a == 255) { for (int i = 0; i < AGM_N; i++) mod_set(i, 32768); }
+  else mod_set(a, 32768);
+}
+#endif
 
 /* ================================================================ the panel's events (main loop -> here) ========= */
 #define PQN 128
@@ -46,7 +65,11 @@ static volatile uint32_t pqw, pqr;
 void agp_post(int ev, int a, int b)
 {
   uint32_t w = pqw, used = w - pqr;
+#ifdef AG_HUB
+  if (used >= PQN || ((ev == PE_KPRESS || ev == PE_MOD) && used >= PQN / 2)) return;   /* (nearly full: a lean or a modulation may be lost, a key and a rest never) */
+#else
   if (used >= PQN || (ev == PE_KPRESS && used >= PQN / 2)) return;   /* (nearly full: a lean may be lost, a key never) */
+#endif
   pq[w % PQN] = (uint32_t)(ev & 255) | (uint32_t)(a & 255) << 8 | (uint32_t)(b & 0xFFFF) << 16;
   pqw = w + 1u;
 }
@@ -679,10 +702,17 @@ void agp_block(int frames)
 #ifdef AG_GROOVE
       gv_halt(); gv_fill_set(0); gv_crash = 0;
 #endif
+#ifdef AG_HUB
+      mod_rest(255);
+#endif
     }
 #ifdef AG_GROOVE
     else if (ev == PE_GROOVE) gv_transport(a != 0);
     else if (ev == PE_FILL) gv_fill_set(a != 0);
+#endif
+#ifdef AG_HUB
+    else if (ev == PE_MOD) mod_set(a, b);
+    else if (ev == PE_MOD_REST) mod_rest(a);
 #endif
     else if (ev == PE_REC) lp_rec(a);
     else if (ev == PE_UNDO) lp_undo(a);

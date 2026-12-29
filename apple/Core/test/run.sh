@@ -248,6 +248,12 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_groove" "$here/hub_groove.c" "$eh"/*.o $LIBS
   # shellcheck disable=SC2086
   $RUN "$out/hub_groove" || fails=$((fails + 1))
+  # The hub's live modulation (PE_MOD / PE_MOD_REST) and hardware source drive (AG_HUB, ADR-001 Slice 2): the offsets in
+  # the picture and in the sound, last finger up rest, and a second thread's port.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_control" "$here/hub_control.c" "$e"/*.o $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/hub_control" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # The loops' file (glow_keep.c): damaged, cut short, no room for it, and its writer ended at every step and at any moment.

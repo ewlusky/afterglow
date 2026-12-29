@@ -28,7 +28,7 @@
 #define HEARD (1u << 17)                /* frames of what is heard that wait for their reader (a power of two) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
-enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG, CMD_LOOP };
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG, CMD_LOOP, CMD_DRIVE };
 #define WAIT_BIN_US 125                 /* a note's wait is counted to this */
 #define WAIT_BINS 512                   /* (64 ms: what waited longer is in the last) */
 #define TRACKS 4                        /* (AG_TRACKS: as the engine has them) */
@@ -103,6 +103,9 @@ struct glow {
   struct { glow_note notes[GLOW_LOOP_MAX_NOTES]; int n, track, slot, bars, flags; } lq[4];
   _Atomic uint32_t lq_tail, lq_head;
   uint32_t lq_done, lq_acked;
+  /* (AG_HUB, ADR-001 D7) a source as a hardware control: the AGM_* destination of its bend, CC 74 and pressure (-1:
+     that axis is not used); only the audio thread reads and writes it */
+  int16_t drive[GLOW_SOURCES][3];
 #endif
 
   /* ---- the audio thread ---- */
@@ -253,6 +256,7 @@ static int start(glow *g, const glow_config *cfg, int q)
   g->lq_done = g->lq_acked = 0;
   atomic_store_explicit(&g->lq_tail, 0u, memory_order_relaxed);
   atomic_store_explicit(&g->lq_head, 0u, memory_order_relaxed);
+  for (int s = 0; s < GLOW_SOURCES; s++) for (int a = 0; a < 3; a++) g->drive[s][a] = -1;
 #endif
   atomic_store(&g->snap_mid, 1u);
   for (int p = 0; p < GLOW_PORTS; p++) { atomic_store(&g->port[p].head, 0u); atomic_store(&g->port[p].tail, 0u); }
@@ -444,6 +448,12 @@ int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
 }
 
 #ifdef AG_HUB
+void glow_source_drive(glow *g, int src, int ax, int ay, int az)
+{
+  if (!g || src <= 0 || src >= GLOW_SOURCES) return;
+  cmd_t c = { 0, ax, ay, az, 0.0f, CMD_DRIVE, (uint16_t)src, 0 };
+  screen_put(g, &c);
+}
 int glow_groove_notes(const glow *g, int bars, glow_note *out, int cap)
 {
   if (!g || !g->ui || !g->ui->g_groove_notes) return -1;
@@ -773,8 +783,57 @@ static int finger_channel(const glow *g, int src, int pad, int ch)   /* the engi
   for (int c = 1; c < 16; c++) if (!g->busy[c] && (best < 0 || g->let_go[c] < g->let_go[best])) best = c;
   return best < 0 ? ch : best;                        /* (fifteen fingers down already: two share, as they would have) */
 }
+#ifdef AG_HUB
+static int driving(const glow *g, int src) { return src > 0 && src < GLOW_SOURCES && (g->drive[src][0] >= 0 || g->drive[src][1] >= 0 || g->drive[src][2] >= 0); }
+static int drive_fingers(const glow *g, int src) { int n = 0; for (int ch = 0; ch < 16; ch++) n += g->finger[src][ch].n; return n; }
+static void drive_clear(glow *g, int src) { memset(g->finger[src], 0, sizeof g->finger[src]); }
+static void drive_rest(glow *g, int src)              /* rest the destinations this source drives (the last finger up) */
+{
+  for (int a = 0; a < 3; a++) if (g->drive[src][a] >= 0) g->rt->g_post(PE_MOD_REST, g->drive[src][a], 0);
+}
+static void drive_emit(glow *g, int src, int axis, int b)
+{
+  const int dest = g->drive[src][axis];
+  if (dest < 0) return;
+  if (b < 0) b = 0; else if (b > 65535) b = 65535;
+  g->rt->g_post(PE_MOD, dest, b);
+}
+static void drive_midi(glow *g, int src, int status, int d1, int d2)
+{
+  const int st = status & 0xF0, ch = status & 15;
+  finger_t *f = &g->finger[src][ch];
+  if (st == 0x90 && d2) {                             /* a finger down: counted, not played */
+    const uint32_t bit = 1u << (d1 & 31);
+    if (!(f->held[d1 >> 5] & bit)) { f->held[d1 >> 5] |= bit; f->n++; }
+    return;
+  }
+  if (st == 0x80 || st == 0x90) {                     /* a finger up: the last one rests all three */
+    const uint32_t bit = 1u << (d1 & 31);
+    if (!(f->held[d1 >> 5] & bit)) return;
+    f->held[d1 >> 5] &= ~bit;
+    if (f->n && !--f->n && drive_fingers(g, src) == 0) drive_rest(g, src);
+    return;
+  }
+  if (st == 0xE0) {                                   /* pitch bend: 14 bits, centre 8192: -1..1 */
+    const int v = ((d2 & 127) << 7) | (d1 & 127);
+    drive_emit(g, src, 0, v >= 8192 ? 32768 + (v - 8192) * 32767 / 8191 : 32768 - (8192 - v) * 32767 / 8192);
+  } else if (st == 0xB0 && (d1 & 127) == 74) {        /* CC 74: 0..127, centre 64: -1..1 */
+    const int v = d2 & 127;
+    drive_emit(g, src, 1, v >= 64 ? 32768 + (v - 64) * 32767 / 63 : 32768 - (64 - v) * 32767 / 64);
+  } else if (st == 0xD0) {                            /* channel pressure: 0..127: 0..1 */
+    drive_emit(g, src, 2, 32768 + (d1 & 127) * 32767 / 127);
+  } else if (st == 0xA0) {                            /* poly pressure on a held note: 0..1 */
+    if (f->held[(d1 & 127) >> 5] >> (d1 & 31) & 1u) drive_emit(g, src, 2, 32768 + (d2 & 127) * 32767 / 127);
+  } else if (st == 0xB0 && ((d1 & 127) == 120 || (d1 & 127) == 123)) {   /* all notes off */
+    drive_clear(g, src); drive_rest(g, src);
+  }
+}
+#endif
 static void source_off(glow *g, int src)              /* every note it holds lets go */
 {
+#ifdef AG_HUB
+  if (driving(g, src)) { drive_clear(g, src); drive_rest(g, src); return; }
+#endif
   for (int ch = 0; ch < 16; ch++) {
     finger_t *f = &g->finger[src][ch];
     if (f->n) {
@@ -795,6 +854,9 @@ static void midi_in(glow *g, int src, int pad, int status, int d1, int d2)
   const int st = status & 0xF0, ch = status & 15;
   finger_t *f = &g->finger[src][ch];
   if (g->gone[src]) return;
+#ifdef AG_HUB
+  if (driving(g, src)) { drive_midi(g, src, status, d1, d2); return; }
+#endif
   g->cur = g->seat[src][ch];                          /* (the track this channel of the source plays: midi_out) */
   if (st == 0x80 || st == 0x90) {
     const uint32_t bit = 1u << (d1 & 31);
@@ -876,7 +938,12 @@ static void play(glow *g, const cmd_t *c)
     /* (the track it will have selected, as ag_play.c agp_block reads these two: nothing else of the engine's changes it) */
     if (c->x == PE_SELECT) g->focus_next = (uint8_t)((c->y & 255) >= TRACKS ? TRACKS - 1 : c->y & 255);
     else if (c->x == PE_SIDE) g->focus_next = (uint8_t)((g->focus_next + 1) & (TRACKS - 1));
-    if (c->x == PE_LINK_LOST) for (int s = 0; s < GLOW_SOURCES; s++) for (int ch = 0; ch < 16; ch++) { if (g->finger[s][ch].n) finger_left(g, &g->finger[s][ch]); g->finger[s][ch].said = 0; }
+    if (c->x == PE_LINK_LOST) {
+#ifdef AG_HUB
+      for (int s = 1; s < GLOW_SOURCES; s++) if (driving(g, s)) { drive_clear(g, s); drive_rest(g, s); }
+#endif
+      for (int s = 0; s < GLOW_SOURCES; s++) for (int ch = 0; ch < 16; ch++) { if (g->finger[s][ch].n) finger_left(g, &g->finger[s][ch]); g->finger[s][ch].said = 0; }
+    }
     break;
   case CMD_SET: e->g_set(c->x, c->y, c->v); break;
   case CMD_SLOT: {                                    /* a sound into a slot, or the slot empty: what it held, and a
@@ -898,6 +965,14 @@ static void play(glow *g, const cmd_t *c)
     int idx = c->x & 3;
     g->lq_done++;
     if (e->g_loop_stage) e->g_loop_stage(g->lq[idx].notes, g->lq[idx].n, g->lq[idx].track, g->lq[idx].slot, g->lq[idx].bars, g->lq[idx].flags);
+    break; }
+  case CMD_DRIVE: {                                   /* a source as a control: the destinations of its three axes */
+    const int src = c->src;
+    if (src <= 0 || src >= GLOW_SOURCES) break;
+    source_off(g, src);                               /* (its notes let go, or its old destinations rest) */
+    g->drive[src][0] = c->x >= 0 && c->x < AGM_N ? (int16_t)c->x : -1;
+    g->drive[src][1] = c->y >= 0 && c->y < AGM_N ? (int16_t)c->y : -1;
+    g->drive[src][2] = c->z >= 0 && c->z < AGM_N ? (int16_t)c->z : -1;
     break; }
 #endif
   default: break;

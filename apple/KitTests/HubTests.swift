@@ -62,6 +62,13 @@ final class HubTests: XCTestCase {
     XCTAssertEqual(HubSnap.loops, 29)
     XCTAssertEqual(HubSnap.demo, 46)
     XCTAssertEqual(HubSnap.slotsTail, 9)
+    XCTAssertEqual(HubSnap.hubBase, 117)
+    XCTAssertEqual(HubSnap.hubMacro, 0)
+    XCTAssertEqual(HubSnap.hubLevel, 12)
+    XCTAssertEqual(HubSnap.hubPan, 16)
+    XCTAssertEqual(HubSnap.hubFXZ, 20)
+    XCTAssertEqual(HubSnap.hubCounter, 27)
+    XCTAssertEqual(HubSnap.hubN, 28)
   }
 
   // MARK: the book decodes, round-trips and resolves

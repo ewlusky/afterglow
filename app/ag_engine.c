@@ -19,6 +19,10 @@ void *memset(void *, int, size_t);
 void *memcpy(void *, const void *, size_t);
 
 ag_params ag_prm;
+#ifdef AG_HUB
+float ag_mod[AGM_N];                                  /* the hub's live offsets, 0 is rest (ADR-001 D3) */
+uint32_t ag_mod_n;
+#endif
 ag_state_t ag_st;
 volatile int32_t ag_voice_limit = AG_VOICES;
 const char *const AG_CAT_NAME[CAT_N] = { "KEYS", "PLUCK", "BASS", "LEAD", "PAD", "FX", "DRUMS" };
@@ -1898,6 +1902,9 @@ void ag_engine_init(float sr)
 #ifdef AG_PARTS
   for (int t = 0; t < AG_TRACKS; t++) { parts_reset(t); PT_ON[t] = 0; }
 #endif
+#ifdef AG_HUB
+  memset(ag_mod, 0, sizeof ag_mod); ag_mod_n = 0;
+#endif
   fx_init();
 }
 
@@ -2111,11 +2118,24 @@ void ag_block_begin(int frames)
   for (int t = 0; t < AG_TRACKS; t++) {                    /* the knobs glide: no step where a block begins */
     const ag_track_prm *p = &ag_prm.tr[t];
     trk_t *q = &TR[t];
+#ifdef AG_HUB
+    for (int m = 0; m < 3; m++) {
+      float want = f_clamp(p->m[m] + ag_mod[AGM_MACRO + (t | (m << 2))], 0.0f, 1.0f);
+      want = (want - 0.5f) * 2.0f;
+      q->mb[m] += (want - q->mb[m]) * BLK_GLIDE; q->mb[m] = snap0(q->mb[m]);
+    }
+    float lv = p->mute ? 0.0f : f_clamp(p->level + ag_mod[AGM_LEVEL + t], 0.0f, 1.0f);
+#else
     for (int m = 0; m < 3; m++) { float want = (f_clamp(p->m[m], 0.0f, 1.0f) - 0.5f) * 2.0f; q->mb[m] += (want - q->mb[m]) * BLK_GLIDE; q->mb[m] = snap0(q->mb[m]); }
     float lv = p->mute ? 0.0f : f_clamp(p->level, 0.0f, 1.0f);
+#endif
     q->lvl += (lv - q->lvl) * BLK_GLIDE; q->lvl = snap0(q->lvl);
     q->gain = q->lvl * q->lvl * 1.5625f;                   /* (0.8, the default, is unity) */
+#ifdef AG_HUB
+    q->pan += (f_clamp(p->pan + ag_mod[AGM_PAN + t], -1.0f, 1.0f) - q->pan) * BLK_GLIDE;
+#else
     q->pan += (f_clamp(p->pan, -1.0f, 1.0f) - q->pan) * BLK_GLIDE;
+#endif
   }
   int lim = ag_voice_limit; if (lim < 1) lim = 1; if (lim > AG_VOICES) lim = AG_VOICES;
   for (int i = lim; i < AG_VOICES; i++)                    /* over the limit: let go, quickly */

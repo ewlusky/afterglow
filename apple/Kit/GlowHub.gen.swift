@@ -84,4 +84,11 @@ public enum HubSnap {
   public static let bpm: Int = 6
   public static let bpmN: Int = 7
   public static let was: Int = 8
+  public static let hubBase: Int = 117
+  public static let hubMacro: Int = 0
+  public static let hubLevel: Int = 12
+  public static let hubPan: Int = 16
+  public static let hubFXZ: Int = 20
+  public static let hubCounter: Int = 27
+  public static let hubN: Int = 28
 }

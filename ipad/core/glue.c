@@ -326,7 +326,12 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #else
 #define SNAP_SLOTS 0
 #endif
-static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS];
+#ifdef AG_HUB
+#define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, after the slots */
+#else
+#define SNAP_HUB 0
+#endif
+static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_HUB];
 EXPORT("g_snap_len") int g_snap_len(void) { return (int)(sizeof SNAP / sizeof SNAP[0]); }
 EXPORT("g_snap") float *g_snap(void)
 {
@@ -388,6 +393,16 @@ EXPORT("g_snap") float *g_snap(void)
   *p++ = agp_st.lp_switch; *p++ = (float)agp_st.lp_m; *p++ = (float)agp_st.lp_take; *p++ = (float)agp_st.lp_next;
   *p++ = (float)agp_st.lp_undo; *p++ = (float)agp_st.lp_redo;
   *p++ = agp_st.lp_bpm; *p++ = (float)(agp_st.lp_bpm_n & 0xFFFFFFu); *p++ = agp_st.lp_was;
+#endif
+#ifdef AG_HUB
+  /* (AG_HUB, ADR-001 D3) the live modulation offsets: 12 macros, 4 levels, 4 pans, 7 FX Z, and how many modulation
+     events were applied */
+  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS;
+  for (int i = 0; i < 12; i++) *p++ = ag_mod[AGM_MACRO + i];
+  for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_LEVEL + i];
+  for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_PAN + i];
+  for (int i = 0; i < AG_FX_SLOTS; i++) *p++ = ag_mod[AGM_FX_Z + i];
+  *p++ = (float)(ag_mod_n & 0xFFFFFFu);
 #endif
   return SNAP;
 }

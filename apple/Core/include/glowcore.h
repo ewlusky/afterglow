@@ -19,8 +19,9 @@
  *   the screens' thread  glow_open, glow_open_views, glow_reopen, glow_close, glow_set, glow_get, glow_view,
  *                        glow_view_at, glow_names_of, glow_snapshot, glow_idle, glow_pump, glow_put, glow_clear,
  *                        glow_slot, glow_slot_bytes, glow_sounds_bytes, glow_source, glow_source_track,
- *                        glow_source_channels, glow_source_link, glow_waits_reset, glow_song_put, glow_song_ask,
- *                        glow_song_take, glow_song_waits, glow_heard, and glow_midi / glow_post on GLOW_PORT_SCREEN
+ *                        glow_source_channels, glow_source_drive, glow_source_link, glow_waits_reset, glow_song_put,
+ *                        glow_song_ask, glow_song_take, glow_song_waits, glow_heard, and glow_midi / glow_post on
+ *                        GLOW_PORT_SCREEN
  *   any one thread       glow_sound_new .. glow_sound_free on a sound that no engine has yet (the thread that decodes)
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
@@ -157,6 +158,12 @@ void glow_source_track(glow *g, int src, int track);
 /* the same for some of its channels only, lo .. hi (1 .. 16): blocks that are snapped together come in as one source and
    are told apart by the channels each of them is given */
 void glow_source_channels(glow *g, int src, int lo, int hi, int track);
+/* The screens' thread (AG_HUB, ADR-001 D7): a source is a control for hardware. Its notes do not play; its bend, CC 74
+   and pressure become the offsets of three destinations among AGM_* (app/glow_hub.gen.h: ax, ay, az; -1: that axis is
+   not used; all three -1: the source plays its notes again). Ordered like glow_source_track. The offsets are 0 at
+   rest (bend centre, CC 74 at 64, pressure 0); when the source lets go of its last finger, or goes (glow_source 0),
+   all three rest. Offset 0 leaves the sound as it was. */
+void glow_source_drive(glow *g, int src, int ax, int ay, int az);
 /* one of the player's events (app/ag_play.h PE_*: a 0..255, b 0..65535) */
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b);
 void glow_pump(glow *g);                 /* the screens' thread: what waited goes to the queue */
