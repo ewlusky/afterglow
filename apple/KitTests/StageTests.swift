@@ -1432,4 +1432,22 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(p.strips[kit].slots.bars[slot], 0, "undo takes the written loop back")
     stage.stopGroove()
   }
+
+  func testHardwareDriveThroughGlowSource() throws {
+    let engine = try XCTUnwrap(stageEngine())
+    let src = GlowSource(id: 777, name: "control", kind: .lightpad, shows: .lit, detail: "", port: 7)
+    GlowSource.drive(src, x: HubAGM.macro, y: HubAGM.level, z: HubAGM.pan, engine: engine.raw)
+    _ = render(engine, frames: 480)
+    glow_midi_from(engine.raw, GLOW_PORT_MIDI, 7, 0, 1, 0x91, 60, 100)
+    glow_midi_from(engine.raw, GLOW_PORT_MIDI, 7, 0, 1, 0xE1, 127, 127)
+    _ = render(engine, frames: 480)
+    let snap = try XCTUnwrap(engine.snapshot())
+    let hub = snap.count - HubSnap.hubN
+    XCTAssertEqual(hub, 16 + Int(engine.get(GS_N_VOICES)) * 8 + Int(engine.get(GS_N_FX_SLOTS)) * 2 + 52 + 4 * 14 + 9)
+    XCTAssertEqual(snap[hub + HubSnap.hubMacro], 1.0, accuracy: 0.002)
+    XCTAssertEqual(snap[1], 0, "the driving source's note does not play")
+    glow_source_drive(engine.raw, 7, -1, -1, -1)
+    _ = render(engine, frames: 480)
+    glow_midi_from(engine.raw, GLOW_PORT_MIDI, 7, 0, 1, 0x81, 60, 0)
+  }
 }
