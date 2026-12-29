@@ -40,4 +40,9 @@
 /* the loops' click can be had apart from the mix (ag_engine.h ag_click_to): a player hears it, a sound file does not
    (glowcore.c glow_heard) */
 #define AG_CLICK_APART
+/* the module hub's native additions (ADR-001): written loops from a note list, the groove's twin for them. Native only:
+   the pages build passes its own -D flags (ipad/build.sh) and never includes this file. */
+#ifdef AG_LOOP_SLOTS
+#define AG_HUB
+#endif
 #endif

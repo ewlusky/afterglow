@@ -108,8 +108,29 @@ static void gv_step_offs(void)                       /* a step has gone by: the 
 {
   for (int i = 0; i < GV_OFFS; i++) if (GVO[i].id && --GVO[i].left <= 0) { ag_note_off(GVO[i].id, 0.5f); GVO[i].id = 0; }
 }
+#ifdef AG_HUB
+/* (AG_HUB, ADR-001) the twin: with gv_cap on, gv_play records the note it would play in glow_note form (the unit
+   from the loop's top, in gv_cap_unit) and plays nothing; the screens' copy runs it, never the audio thread. */
+static int gv_cap;
+static glow_note *gv_cap_out;
+static int gv_cap_n, gv_cap_max;
+static uint32_t gv_cap_unit;
+#endif
 static void gv_play(int t, int pad, float vel, int steps, int at)
 {
+#ifdef AG_HUB
+  if (gv_cap) {
+    if (gv_cap_n < gv_cap_max) {
+      float v = vel < 0.05f ? 0.05f : vel > 1.0f ? 1.0f : vel;
+      int v8 = (int)(v * 255.0f + 0.5f);
+      glow_note *e = &gv_cap_out[gv_cap_n];
+      e->on = gv_cap_unit; e->len = (uint32_t)steps * (uint32_t)U_STEP;
+      e->note = (uint8_t)(36 + pad); e->vel = (uint8_t)(v8 > 255 ? 255 : v8); e->pad = (uint8_t)pad; e->flags = 0;
+    }
+    gv_cap_n++; gv_n++;
+    return;
+  }
+#endif
   int k = -1;
   for (int i = 0; i < GV_OFFS && k < 0; i++) if (!GVO[i].id) k = i;
   if (k < 0) { k = 0; ag_note_off(GVO[0].id, 0.5f); }
@@ -211,8 +232,15 @@ static void gv_block(int32_t du, float fpu)
     int32_t h0 = (gv_st & 1) ? (int32_t)(sw * 0.5f * (float)U_STEP) : 0;   /* the step's hit: an odd one swung */
     int32_t h1 = h0 + ((U_STEP - h0) >> 1);                            /* its double, halfway to the next step */
     int32_t end = gv_su + (du - done);
+#ifdef AG_HUB
+    const uint32_t cap_base = ((uint32_t)gv_bar * 16u + (uint32_t)(gv_st & 15)) * (uint32_t)U_STEP;
+    gv_cap_unit = cap_base + (uint32_t)h0;
+#endif
     if (!(gv_fired & 1) && h0 >= gv_su && h0 < end) { gv_hit((int)((float)(done + h0 - gv_su) * fpu)); gv_fired |= 1; }
     if (!(gv_fired & 2) && gv_dpad >= 0 && h1 >= gv_su && h1 < end) {
+#ifdef AG_HUB
+      gv_cap_unit = cap_base + (uint32_t)h1;
+#endif
       gv_play(agp_set.gv.track & 3, gv_dpad, gv_dvel, 1, (int)((float)(done + h1 - gv_su) * fpu));
       gv_fired |= 2;
     }

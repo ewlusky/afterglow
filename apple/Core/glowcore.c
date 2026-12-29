@@ -28,7 +28,7 @@
 #define HEARD (1u << 17)                /* frames of what is heard that wait for their reader (a power of two) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
-enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG };
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG, CMD_LOOP };
 #define WAIT_BIN_US 125                 /* a note's wait is counted to this */
 #define WAIT_BINS 512                   /* (64 ms: what waited longer is in the last) */
 #define TRACKS 4                        /* (AG_TRACKS: as the engine has them) */
@@ -96,6 +96,14 @@ struct glow {
   glow_sound *ui_slot[SLOTS];           /* the sound last put in each slot */
   uint8_t out_slot[ACKS]; uint32_t out_head, out_n;   /* the slots of what is on its way, in the order sent */
   uint16_t coming[SLOTS];               /* and how many of them are each slot's */
+
+#ifdef AG_HUB
+  /* (AG_HUB, ADR-001) a written loop on its way to the audio thread: four fixed slots, screens write tail, the audio
+     thread acks head after the block that took it. lq_busy is the audio thread's (-1: none). */
+  struct { glow_note notes[GLOW_LOOP_MAX_NOTES]; int n, track, slot, bars, flags; } lq[4];
+  _Atomic uint32_t lq_tail, lq_head;
+  uint32_t lq_done, lq_acked;
+#endif
 
   /* ---- the audio thread ---- */
   _Alignas(CACHE) const float *left_l;  /* what the last 32 frames made and the host has not taken yet */
@@ -241,6 +249,11 @@ static int start(glow *g, const glow_config *cfg, int q)
   g->snap_every = cfg->snap_frames ? cfg->snap_frames : 384;
   g->snap_w = 0; g->snap_r = 2;
   g->song_at = -1;
+#ifdef AG_HUB
+  g->lq_done = g->lq_acked = 0;
+  atomic_store_explicit(&g->lq_tail, 0u, memory_order_relaxed);
+  atomic_store_explicit(&g->lq_head, 0u, memory_order_relaxed);
+#endif
   atomic_store(&g->snap_mid, 1u);
   for (int p = 0; p < GLOW_PORTS; p++) { atomic_store(&g->port[p].head, 0u); atomic_store(&g->port[p].tail, 0u); }
   return 1;
@@ -429,6 +442,29 @@ int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
   cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST, 0, 0 };
   return put(g, port, &c);
 }
+
+#ifdef AG_HUB
+int glow_groove_notes(const glow *g, int bars, glow_note *out, int cap)
+{
+  if (!g || !g->ui || !g->ui->g_groove_notes) return -1;
+  return g->ui->g_groove_notes(bars, out, cap);
+}
+int glow_loop_put(glow *g, int track, int slot, int bars, const glow_note *notes, int n, int flags)
+{
+  if (!g || !notes || track < 0 || track >= TRACKS || slot < 0 || slot >= AGL_SLOTS || bars < 1 || bars > 8 * AGL_MAX_BARS ||
+      n < 1 || n > GLOW_LOOP_MAX_NOTES) return -1;
+  uint32_t tail = atomic_load_explicit(&g->lq_tail, memory_order_relaxed);
+  uint32_t head = atomic_load_explicit(&g->lq_head, memory_order_acquire);
+  if (tail - head >= 4) return 0;
+  int idx = (int)(tail & 3u);
+  memcpy(g->lq[idx].notes, notes, (size_t)n * sizeof *notes);
+  g->lq[idx].n = n; g->lq[idx].track = track; g->lq[idx].slot = slot; g->lq[idx].bars = bars; g->lq[idx].flags = flags;
+  cmd_t c = { 0, idx, 0, 0, 0.0f, CMD_LOOP, 0, 0 };
+  atomic_store_explicit(&g->lq_tail, tail + 1u, memory_order_release);
+  if (!screen_put(g, &c)) { atomic_store_explicit(&g->lq_tail, tail, memory_order_release); return 0; }
+  return 1;
+}
+#endif
 void glow_set(glow *g, int what, int a, float v)
 {
   cmd_t c = { 0, what, a, 0, v, CMD_SET, 0, 0 };
@@ -857,6 +893,13 @@ static void play(glow *g, const cmd_t *c)
     atomic_store_explicit(&g->song_rev, e->g_song_rev(), memory_order_release);
     atomic_store_explicit(&g->song_taken, 1, memory_order_release);
     break;
+#ifdef AG_HUB
+  case CMD_LOOP: {                                    /* a written loop: staged for the block that starts now */
+    int idx = c->x & 3;
+    g->lq_done++;
+    if (e->g_loop_stage) e->g_loop_stage(g->lq[idx].notes, g->lq[idx].n, g->lq[idx].track, g->lq[idx].slot, g->lq[idx].bars, g->lq[idx].flags);
+    break; }
+#endif
   default: break;
   }
 }
@@ -971,6 +1014,12 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
     if (apart) memset(g->click, 0, sizeof g->click);
     e->click_to(apart ? g->click : 0);
     float *L = e->g_render(q), *R = e->g_out_r();
+#ifdef AG_HUB
+    if (g->lq_done != g->lq_acked) {
+      atomic_store_explicit(&g->lq_head, g->lq_done, memory_order_release);
+      g->lq_acked = g->lq_done;
+    }
+#endif
     if (apart) heard_put(g, L, R, q);
     g->focus = g->focus_next;                         /* (the engine took its events before it made these frames) */
     song_step(g);

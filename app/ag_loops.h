@@ -1511,6 +1511,74 @@ static void lp_stay(void)                            /* PE_STAY */
   if (tp_run) clock_start();                         /* (from its top) */
   say(SAY_KEPT, t | h->s << 4 | bars << 8);
 }
+#ifdef AG_HUB
+/* (AG_HUB, ADR-001) a written loop from a note list: one closed loop in slot s of track t, as one PE_STEP undo group.
+   notes: on and len in units from the loop's top (len inside the loop), note 0..127, vel the 8-bit strike (0..255).
+   1 written; 0 refused (SAY_SLOTS_FULL / SAY_FULL). Nothing of memory or history is touched before every note and the
+   memory need are checked. */
+static lev LWT[2 * GLOW_LOOP_MAX_NOTES];
+static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *notes, int n)
+{
+  if (t < 0 || t >= AG_TRACKS || s < 0 || s >= AGL_SLOTS || bars < 1 || n < 1 || n > GLOW_LOOP_MAX_NOTES) return 0;
+  int okb = 0;
+  for (int x = 1; x <= 8; x <<= 1) if (bars == M * x) okb = 1;
+  if (!M && bars >= 1 && bars <= 8 * AGL_MAX_BARS) okb = 1;
+  if (!okb) return 0;
+  const int32_t L = bars * U_BAR;
+  if (rec_t == t || sl_bars(t, s) != 0) { say(SAY_SLOTS_FULL, t | s << 4); return 0; }
+  int ne = 0;
+  for (int i = 0; i < n; i++) {
+    const glow_note *q = &notes[i];
+    uint32_t on = q->on, len = q->len;
+    if (q->note > 127 || q->vel == 0 || on >= (uint32_t)L) return 0;
+    if (len == 0) len = 1;
+    if (len > (uint32_t)L - on) len = (uint32_t)L - on;       /* (a note held past the loop's end ends at it) */
+    const uint32_t ser = (uint32_t)(i + 1);
+    lev a, b;
+    a.w0 = on | (uint32_t)LE_ON << 24;
+    a.w1 = ser << 16 | ((uint32_t)q->note & 127u) | ((uint32_t)q->vel << 7);
+    b.w0 = (on + len) | (uint32_t)LE_OFF << 24;
+    b.w1 = ser << 16 | 32768u;
+    LWT[ne++] = a; LWT[ne++] = b;
+  }
+  for (int i = 1; i < ne; i++) {                              /* in time order; at one time an OFF before an ON */
+    lev v = LWT[i]; int j = i - 1;
+    while (j >= 0 && (LEV_T(&LWT[j]) > LEV_T(&v) ||
+                      (LEV_T(&LWT[j]) == LEV_T(&v) && LEV_K(&LWT[j]) == LE_ON && LEV_K(&v) == LE_OFF))) { LWT[j + 1] = LWT[j]; j--; }
+    LWT[j + 1] = v;
+  }
+  const int need = (ne + LP_CH - 1) >> 6;
+  if (need > LP_CHUNKS) { say(SAY_FULL, t); return 0; }
+  if (nfree < 0) pool_init();
+  if (nfree + hi_ch < need) { say(SAY_FULL, t); return 0; }   /* (no history consumed on a refusal) */
+  while (nfree < need && hi_forget()) {}
+  if (nfree < need) { say(SAY_FULL, t); return 0; }
+  static ltrack nk; memset(&nk, 0, sizeof nk);
+  for (int i = 0; i < need; i++) nk.ch[nk.nch++] = lfree[--nfree];
+  nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0;
+  nk.lp[0].ev0 = 0; nk.lp[0].n = ne; nk.lp[0].cur = 0; nk.lp[0].layer = 0; nk.lp[0].open = 0;
+  nk.st = AGL_PLAY; nk.nev = ne;
+  for (int i = 0; i < ne; i++) *lev_at(&nk, i) = LWT[i];
+  if (s == lk_slot[t]) {                                      /* the live slot (it is empty: checked above) */
+    lp_notes_off(t, -1);
+    if (LK[t].nev) { LK[t].nev = 0; trk_trim(&LK[t]); }
+    LK[t] = nk;
+    ltrack *k = &LK[t];
+    if (tp_run && tp_cin <= 0) { k->ph = tp_pos % L; laps_seek(k, 0, k->ph); }
+    else { k->ph = 0; laps_top(k); }
+    if ((flags & 1) && gv_run) gv_halt();                     /* GLOW_LOOP_HANDOVER: the groove gives this block to the loop */
+  } else {
+    LS[t][s] = nk;                                            /* a waiting slot */
+  }
+  if (kp_last[t] == s) kp_last[t] = -1;                       /* (no longer "Keep that"'s to take back) */
+  if (!M) M = bars;
+  LP_CHANGED();
+  hi_open();
+  hi_came(t, s, 1, M);
+  say(SAY_WRITTEN, t | s << 4 | bars << 8);
+  return 1;
+}
+#endif
 static int kp_undo(int t)                            /* UNDO after a keep: it goes, its touches can be kept again */
 {
   int s = kp_last[t];

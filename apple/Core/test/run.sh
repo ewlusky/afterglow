@@ -235,6 +235,19 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/knocktest" "$here/knocktest.c" "$e"/*.o $LIBS
   $RUN "$out/knocktest" || fails=$((fails + 1))
+  # The module hub's first path (AG_HUB, ADR-001 Slice 1a): the groove's twin and a written loop from its notes. The
+  # engine's copies are built again with the note hook (AG_NOTE_HOOK) so every note-on and note-off played is seen.
+  eh="$out/hub"; rm -rf "$eh"; mkdir -p "$eh"; pids=
+  for f in "$core/glowcore.c" "$core"/copies/*.c; do
+    # shellcheck disable=SC2086
+    $CC $FLAGS -DAG_NOTE_HOOK=hub_note_hook -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -c "$f" -o "$eh/$(basename "$f" .c).o" &
+    pids="$pids $!"
+  done
+  for pid in $pids; do wait "$pid"; done
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_groove" "$here/hub_groove.c" "$eh"/*.o $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/hub_groove" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # The loops' file (glow_keep.c): damaged, cut short, no room for it, and its writer ended at every step and at any moment.

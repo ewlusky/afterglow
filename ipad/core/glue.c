@@ -286,6 +286,10 @@ EXPORT("g_fx_family") int g_fx_family(int k) { return ag_fx_family(k); }
 #ifdef AG_GROOVE
 EXPORT("g_groove_style_name") const char *g_groove_style_name(int i) { return i >= 0 && i < AGG_STYLES ? AGG_STYLE_NAME[i] : ""; }
 #endif
+#ifdef AG_HUB
+EXPORT("g_groove_notes") int g_groove_notes(int bars, glow_note *out, int cap) { return agp_groove_notes(bars, out, cap); }
+EXPORT("g_loop_stage") int g_loop_stage(const glow_note *notes, int n, int track, int slot, int bars, int flags) { return agp_loop_stage(notes, n, track, slot, bars, flags); }
+#endif
 
 /* ---- the grid, chords and the arp, for the screens -------------------------------------------------------------- */
 EXPORT("g_grid_n") int g_grid_n(void) { return agp_grid_n(); }

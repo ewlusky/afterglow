@@ -116,6 +116,18 @@ typedef struct glow_names {
 #endif
 const glow_names *glow_names_of(const glow *g);
 
+/* ---- the module hub (AG_HUB, ADR-001): written loops and the groove's twin -------------------------------------
+   glow_note (glue.h): on and len in the loops' clock units (U_BEAT; a sixteenth is U_BEAT/4), note 0..127, vel the
+   8-bit strike (0..255), pad the groove pad (0..15). */
+#define GLOW_LOOP_HANDOVER 1            /* flags: the groove on that track gives the block to the loop (live slot, clock on) */
+/* What the groove on the screens' copy would play over `bars` bars from its top, as that copy's settings make it.
+   n notes (at most cap), or -1 bad arguments, -2 cap too small (call again with out = 0 to ask how many). */
+int glow_groove_notes(const glow *g, int bars, glow_note *GLOW_NULLABLE out, int cap);
+/* The screens' thread: a written loop into slot `slot` of `track` at the next 32 frames, as one PE_STEP undo group.
+   1 sent; 0 busy (four in flight) or no room; -1 bad arguments. What became of it is the player's message (SAY_WRITTEN,
+   SAY_SLOTS_FULL, SAY_FULL). */
+int glow_loop_put(glow *g, int track, int slot, int bars, const glow_note *GLOW_NULLABLE notes, int n, int flags);
+
 /* ---- notes and the player's events ------------------------------------------------------------------------------
    A port is one source: each has a queue of its own to the audio thread, and one thread at a time may send on it.
    when_ns: 0 plays at once (before the next 32 frames); else the time it should play, in nanoseconds on the clock

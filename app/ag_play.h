@@ -187,6 +187,25 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
 void agp_post(int ev, int a, int b);  /* the app's 1 kHz tick, or the main loop with the tick locked out (a: 0..255,
                                          b: 0..65535) */
 
+#ifdef AG_HUB
+/* (AG_HUB, ADR-001) the module hub's native additions. The generated numbers (PE_HUB 224, PE_MOD, PE_MOD_REST,
+   PE_WRITE, AGM_*) live in app/glow_hub.gen.h, made by apple/tools/hubgen.py. */
+#include "glow_hub.gen.h"
+_Static_assert(PE_LAST < PE_HUB, "hub events are past the player's");
+#ifndef GLOW_NOTE_T
+#define GLOW_NOTE_T
+#ifndef GLOW_LOOP_MAX_NOTES
+#define GLOW_LOOP_MAX_NOTES 256
+#endif
+typedef struct glow_note { uint32_t on, len; uint8_t note, vel, pad, flags; } glow_note;
+#endif
+/* the groove's notes for `bars` bars from its top, as this copy's settings make them (the screens' copy); n notes,
+   or -1 bars out of range, -2 cap too small (the count wanted is the return of a call with out = 0) */
+int  agp_groove_notes(int bars, glow_note *out, int cap);
+/* stage one written loop for the next block (the play copy, audio thread, before agp_block); 1 taken, 0 no room */
+int  agp_loop_stage(const glow_note *notes, int n, int track, int slot, int bars, int flags);
+#endif
+
 /* ---- for the screen (the player writes) ------------------------------------------------------------------------- */
 enum { TM_STRIKE, TM_PRESS, TM_GLIDE, TM_SLIDE, TM_LIFT, TM_COUNT };
 enum { SAY_NONE, SAY_SIDE, SAY_SUSTAIN,
@@ -201,6 +220,9 @@ enum { SAY_NONE, SAY_SIDE, SAY_SUSTAIN,
        SAY_STEP,                      /* (native) PE_STEP: the track | the slot << 4 | 1 << 8 done again (else undone) |
                                          1 << 9 it came back (else it went) | 1 << 10 a whole loop (else a layer) |
                                          1 << 11 several at once */
+#ifdef AG_HUB
+       SAY_WRITTEN,                   /* (AG_HUB) a written loop: the argument is the track | its slot << 4 | its bars << 8 */
+#endif
 #endif
        SAY_COUNT };
 typedef struct {
