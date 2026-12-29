@@ -77,7 +77,6 @@ void tr_patch_init(tr_patch *pt);
 int tr_parse(tr_patch *pt, const char *xml, size_t len);        /* 0, or -1 when the text holds no such preset */
 int tr_kind(int p);
 int tr_param(const char *name);                   /* a control's place by its name in the file, or -1 */
-const char *tr_name(int p);
 double tr_lo(int p), tr_hi(int p);
 /* the scale a slot moves a control on, and back (LAW moving scale: see trio_patch.c) */
 double tr_dom(int p, tr_val v, double bpm);

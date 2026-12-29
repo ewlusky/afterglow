@@ -129,7 +129,6 @@ static void fft(double *re, double *im, int n)
 }
 #define NBANDS 28                                         /* thirds of an octave from 40 Hz */
 typedef struct { double band[NBANDS]; double cent, cent_sd, lev_sd, lufs, pitch_sd; int frames; } spec_t;
-static double band_lo(int b) { return 40.0 * pow(2.0, b / 3.0); }
 static spec_t spectrum(int from, int to)                   /* frames from..to of the last play */
 {
   static double re[FN], im[FN], win[FN]; static int wset;

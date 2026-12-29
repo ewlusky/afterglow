@@ -26,6 +26,7 @@ if ! command -v swiftc > /dev/null 2>&1; then
 fi
 CC="${CC:-clang}"
 out="$root/build/kit-linux"
+rm -rf "$out/o"          # (a file that no longer compiles must not be linked from the last time)
 mkdir -p "$out/o"
 INC="-I $apple/Core -I $apple/Core/include -I $root/app -I $root/ipad/core"
 CFLAGS="-std=c11 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function"
@@ -53,7 +54,7 @@ plain() {
 }
 LOOK="Look/Ink.swift Look/Shapes.swift Look/SoundPicture.swift Look/LoopRing.swift Look/PadLight.swift Look/FaceLife.swift Look/LayoutLight.swift
   Look/KeyLight.swift Look/StageLight.swift Look/ShowMe.swift Look/Line.swift Look/Band.swift Look/ChordWheel.swift Look/ArpLight.swift Look/FieldLight.swift
-  Look/PlayerDials.swift Look/LoopParts.swift Look/FingerSize.swift Look/SoundFinder.swift"
+  Look/PlayerDials.swift Look/LoopParts.swift Look/FingerSize.swift Look/SoundFinder.swift Look/SongShelf.swift Look/SongKeeper.swift"
 # run <name> <module, or none> <test files>: every test the files have (Linux's XCTest is told of each by name; a class
 # is named as its file), and all of them passed
 run() {
@@ -93,8 +94,8 @@ TESTS="StageTests TouchTests KeepTests"
 # shellcheck disable=SC2086
 run kit none $TESTS
 # shellcheck disable=SC2086
-plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Extras.swift
+plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Extras.swift App/Song.swift App/SongBody.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
-plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Layouts.swift Atelier/Bench.swift
+plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/SongBody.swift
 run desk Atelier DeskTests

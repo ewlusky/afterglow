@@ -205,6 +205,14 @@ public final class GlowEngine {
   /// still while the host asks for none).
   public var quietSeconds: Double { Double(stats.quiet) / sampleRate }
 
+  // MARK: all that is heard, for a sound file (GlowTake)
+
+  /// From the next frames on, what the host gets waits to be read, without the loops' click; or no more. False: no memory.
+  @discardableResult
+  func hear(_ on: Bool) -> Bool { glow_heard(raw, on ? 1 : 0) != 0 }
+  /// The next of it: how many frames were there.
+  func heard(_ l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, _ cap: Int) -> Int { Int(glow_heard_read(raw, l, r, Int32(cap))) }
+
   // MARK: a person's own sounds (the engine's slots; Kit/GlowLibrary.swift makes the sounds, puts one into a slot
   // (`put`, there) and GlowSlots keeps count)
 
@@ -256,8 +264,7 @@ public final class GlowEngine {
   public func categoryName(_ category: Int) -> String { text(names.g_cat_name(Int32(category))) }
   /// The name of a sound's macro i (0, 1, 2): what its three knobs do.
   public func macroName(_ sound: Int, _ i: Int) -> String { text(names.g_sound_macro(Int32(sound), Int32(i))) }
-  /// A kit's pad (0 ..< 16, row 0 at the bottom): its colour (0xRRGGBB) and what it is (KICK, SNARE ...).
-  public func kitColour(_ sound: Int, pad: Int) -> UInt32 { UInt32(names.g_kit_col(Int32(sound), Int32(pad))) & 0xFF_FFFF }
+  /// What a kit's pad is (0 ..< 16, row 0 at the bottom): KICK, SNARE ...
   public func kitPadName(_ sound: Int, pad: Int) -> String { text(names.g_kit_pad(Int32(sound), Int32(pad))) }
   /// The twelve keys' names (0: C) and the scales'.
   public func keyName(_ key: Int) -> String { text(names.g_key_name(Int32(key))) }

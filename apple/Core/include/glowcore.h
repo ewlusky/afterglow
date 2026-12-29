@@ -20,11 +20,12 @@
  *                        glow_view_at, glow_names_of, glow_snapshot, glow_idle, glow_pump, glow_put, glow_clear,
  *                        glow_slot, glow_slot_bytes, glow_sounds_bytes, glow_source, glow_source_track,
  *                        glow_source_channels, glow_source_link, glow_waits_reset, glow_song_put, glow_song_ask,
- *                        glow_song_take, glow_song_waits, and glow_midi / glow_post on GLOW_PORT_SCREEN
+ *                        glow_song_take, glow_song_waits, glow_heard, and glow_midi / glow_post on GLOW_PORT_SCREEN
  *   any one thread       glow_sound_new .. glow_sound_free on a sound that no engine has yet (the thread that decodes)
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
  *   the audio thread     glow_render_midi and glow_render
+ *   a sound file's       glow_heard_read
  *   any thread           glow_stats_read, glow_waits_read, glow_played, glow_engines, glow_sample_rate, glow_quantum,
  *                        glow_snap_len, glow_song_changes, glow_song_loops */
 #ifndef GLOWCORE_H
@@ -169,7 +170,6 @@ glow_sound *GLOW_NULLABLE glow_sound_new(const uint8_t *sound, const uint8_t *zo
 #define GLOW_SYNTH_BYTES 152
 glow_sound *GLOW_NULLABLE glow_sound_synth(const uint8_t *sound, const uint8_t *synth);
 int glow_sound_is_synth(const glow_sound *s);
-int glow_sound_is_host(const glow_sound *s);    /* an instrument of its own in the slot (glow_tropic.h) */
 /* sample i: memory for frames x ch values, the sound's own (freed with it), to fill before glow_put. rate in Hz;
    the loop is frames [ls, le), le = 0: none (a one-shot). 0: out of range, no memory, or the sample is given already */
 int16_t *GLOW_NULLABLE glow_sound_sample(glow_sound *s, int i, uint32_t frames, uint32_t ch, uint32_t rate, uint32_t ls, uint32_t le);
@@ -224,6 +224,14 @@ uint8_t *GLOW_NULLABLE glow_song_take(glow *g, int *n, uint32_t *change);
 int glow_song_put(glow *g, const uint8_t *song, int n);
 int glow_song_waits(glow *g);            /* 1: the audio thread has not taken what was put yet */
 int glow_song_loops(const uint8_t *song, int n);   /* the loops in one, by its head alone: 0 .. 48, -1 not a song */
+
+/* ---- all that is heard, for a sound file ------------------------------------------------------------------------------
+   What glow_render gives the host, but for the loops' click: the player goes on hearing it, the file has none. While it is
+   on, the frames wait for one reader, 2.7 seconds of them; what comes when there is no room is left out. */
+/* on 1: from the next frames on (what an earlier turn left unread is gone); 0: no more. Screens' thread. 0: no memory. */
+int glow_heard(glow *g, int on);
+/* the next of them, as many as there are and cap allows. One thread at a time, after glow_heard was asked for them. */
+int glow_heard_read(glow *g, float *l, float *r, int cap);
 
 /* ---- the audio thread --------------------------------------------------------------------------------------- */
 /* A MIDI message from the host's own event list (an Audio Unit's render events), offset frames into the block that

@@ -353,6 +353,58 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(stage.packSounds, ["", "Made Up.zip/7", "", ""], "and the pack sound's id is there for the app to find it by")
   }
 
+  /// Another song's players in place of these, and back; what a song says that makes no sense; and a new song's.
+  func testAnotherSongsPlayers() throws {
+    let name = "stage.test.\(UUID().uuidString)"
+    let keep = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { keep.removePersistentDomain(forName: name) }
+    let engine = try XCTUnwrap(stageEngine()), stage = GlowStage(engine: engine, keep: keep), fresh = stage.fresh
+    XCTAssertEqual(stage.kept, fresh, "a stage starts as a new song has it")
+    let pad = source(1, .lightpad, port: 2, serial: "LPMTESTPAD00000A")
+    stage.update([pad])
+    stage.move(pad, to: .right)
+    stage.setLayout(3, seat: .right)
+    stage.setSound(fresh.sounds[1], track: 2)
+    stage.setSound(engine.builtinCount + 1, track: 1, pack: "Made Up.zip/7")
+    stage.setLevel(0.25, track: 2)
+    stage.setPan(-0.5, track: 0)
+    stage.setMuted(true, track: 3)
+    let song = stage.kept, saved = try JSONEncoder().encode(song)
+    stage.touch(.left, finger: 1, note: 40, on: true)
+    XCTAssertFalse(play(engine, stage).strips[0].sounding.isEmpty)
+
+    stage.wear(fresh)
+    var p = play(engine, stage)
+    XCTAssertEqual(stage.kept, fresh)
+    XCTAssertEqual(p.strips.map { $0.sound }, fresh.sounds)
+    XCTAssertEqual(p.strips.map { $0.level }, GlowStage.start)
+    XCTAssertEqual(p.strips.map { $0.pan }, [0, 0, 0, 0])
+    XCTAssertFalse(p.strips.contains { $0.muted })
+    XCTAssertEqual(stage.seats[pad.id], .right, "who sits where is not the song's")
+    XCTAssertEqual(stage.layouts[2], 3)
+    for _ in 0..<40 { p = play(engine, stage) }
+    XCTAssertTrue(p.strips[0].sounding.isEmpty, "a note of the old song sounds on")
+
+    stage.wear(try JSONDecoder().decode(GlowStage.Kept.self, from: saved))
+    p = play(engine, stage)
+    XCTAssertEqual(stage.kept, song, "and the first one is back")
+    XCTAssertEqual(p.strips.map { $0.sound }, song.sounds, "the pack's sound is still to come")
+    XCTAssertEqual(p.strips.map { $0.muted }, [false, false, false, true])
+    XCTAssertEqual(GlowStage(engine: engine, keep: keep).kept, song, "also after a launch")
+
+    var odd = song
+    (odd.sounds, odd.packs, odd.levels, odd.pans, odd.muted) = ([-3, 9999], [], [7, .nan, 0.5], [.infinity], [])
+    stage.wear(odd)
+    XCTAssertEqual(stage.kept.sounds, fresh.sounds)
+    XCTAssertEqual(stage.kept.packs, fresh.packs)
+    XCTAssertEqual(stage.kept.levels, [1, fresh.levels[1], 0.5, fresh.levels[3]])
+    XCTAssertEqual(stage.kept.pans, fresh.pans)
+    XCTAssertEqual(stage.kept.muted, fresh.muted)
+    stage.wear(try JSONDecoder().decode(GlowStage.Kept.self, from: Data(#"{"sounds":[2,2,2,2]}"#.utf8)))
+    XCTAssertEqual(stage.kept.sounds, [2, 2, 2, 2], "a song of another build, that says no more than that")
+    XCTAssertEqual(stage.kept.levels, fresh.levels)
+  }
+
   func testOneRecButtonForWhoeverPlayedLast() {
     guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
     let stage = GlowStage(engine: engine, keep: nil)

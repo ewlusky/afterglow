@@ -28,16 +28,29 @@ struct Extras: Equatable, Codable {
   /// A launch: what was kept goes back onto the engine, but for what the song has put there already (the knobs, and
   /// whether chords and arp are on). With nothing kept, the four effects a new song comes with.
   static func begin(_ engine: GlowEngine, _ store: UserDefaults) -> Extras {
-    let now = Extras(reading: engine)
-    if var was = kept(in: store) {
-      for t in was.tracks.indices { was.tracks[t].song(from: now.tracks[t]) }
-      for i in was.cards.indices where was.cards[i].stays { was.cards.leave(i, on: true) { Effects.shares($0, $1, engine) } }
-      was.put(on: engine, over: now)
-    } else {
-      for (i, kind) in Effects.first.enumerated() { EffectDial(kind: kind).put(on: engine, card: i) }
-    }
+    if let was = kept(in: store) { return wear(was, engine) }
+    for (i, kind) in Effects.first.enumerated() { EffectDial(kind: kind).put(on: engine, card: i) }
     return Extras(reading: engine)
   }
+
+  /// A song's onto the engine, after the song's own settings, which win.
+  static func wear(_ song: Extras, _ engine: GlowEngine) -> Extras {
+    let now = Extras(reading: engine)
+    var was = song
+    for t in was.tracks.indices { was.tracks[t].song(from: now.tracks[t]) }
+    for i in was.cards.indices where was.cards[i].stays { was.cards.leave(i, on: true) { Effects.shares($0, $1, engine) } }
+    was.put(on: engine, over: now)
+    return Extras(reading: engine)
+  }
+
+  /// A new song's: chords and arp as the engine has them at first, and the four effects.
+  static var new: Extras {
+    var e = Extras()
+    e.cards = Effects.first.map { EffectDial(kind: $0) }
+    return e
+  }
+
+  var sane: Bool { tracks.count == Extras.tracks && cards.count == Extras.cards && tracks.allSatisfy { $0.knobs.count == 3 } }
 
   // MARK: kept between launches
 
@@ -46,8 +59,7 @@ struct Extras: Equatable, Codable {
   /// What was kept; nil: nothing was, or it is not sane.
   static func kept(in store: UserDefaults) -> Extras? {
     guard let data = store.data(forKey: name), let e = try? JSONDecoder().decode(Extras.self, from: data) else { return nil }
-    guard e.tracks.count == tracks, e.cards.count == cards, e.tracks.allSatisfy({ $0.knobs.count == 3 }) else { return nil }
-    return e
+    return e.sane ? e : nil
   }
 
   func keep(in store: UserDefaults) {

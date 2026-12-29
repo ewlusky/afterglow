@@ -25,6 +25,7 @@ struct AtelierApp: App {
       Root()
         .environmentObject(model)
         .environmentObject(model.live)
+        .environmentObject(model.takes)
         .preferredColorScheme(.dark)
         .onOpenURL { model.add([$0]) }             // (a zip opened with ATELIER from Files or another app)
     }
@@ -112,6 +113,8 @@ final class AtelierModel: ObservableObject {
   private(set) var loadingTrack = -1
   /// The sounds that wait until the one being decoded is done, one a track at most.
   private var asked: [Asked] = []
+  /// The one being decoded.
+  private var decoding: Asked?
   /// The tracks whose sound of the last launch is on its way back (`restore`).
   @Published private(set) var returning: Set<Int> = []
   /// What the library last had to say: a zip that is no pack, a sound that could not be made ready.
@@ -123,6 +126,8 @@ final class AtelierModel: ObservableObject {
   }
 
   private let host = GlowHost()
+  /// What is heard, as a sound file (Look/TakeViews.swift).
+  private(set) lazy var takes = Takes(host) { [weak self] in self?.note = $0 }
   private let library = GlowLibrary()
   private var slots: GlowSlots?
   private var builtIn: [Choice] = []
@@ -139,6 +144,7 @@ final class AtelierModel: ObservableObject {
   /// The pack sounds the tracks had when the app was last open, by track: still to be decoded and put back.
   private var owed: [Int: String] = [:]
   private var owedTold = false
+  private var libraryRead = false
   /// How often a person gave each track a sound: one that was decoded meanwhile learns whether it is still wanted.
   private var picks = [Int](repeating: 0, count: AtelierModel.tracks)
 
@@ -175,7 +181,7 @@ final class AtelierModel: ObservableObject {
     sounds = builtIn
     let stage = GlowStage(engine: engine)
     self.stage = stage
-    for track in 0..<AtelierModel.tracks where !stage.packSounds[track].isEmpty { owed[track] = stage.packSounds[track] }
+    owe()
     let slots = GlowSlots(engine: engine)
     slots.tracks = AtelierModel.tracks
     slots.onChange = { [weak self] in                   // (iOS was short of memory: sounds no track plays have left)
@@ -183,6 +189,8 @@ final class AtelierModel: ObservableObject {
       self?.note = "Memory was short: the sounds no track plays were let go"
     }
     self.slots = slots
+    // (the app was ended while one was being made. What the loops have to say comes after it, and stays)
+    takes.rescue()
     // (the loops come back stopped: they play on the sounds the stage has, at the tempo the desk sets)
     host.keepLoops { [weak self] in self?.note = $0 }
     choose(track: 0)
@@ -216,6 +224,55 @@ final class AtelierModel: ObservableObject {
 #if DEBUG
     shot()
 #endif
+  }
+
+  /// The tracks' pack sounds have to come back, once the library is read.
+  private func owe() {
+    owed = [:]
+    owedTold = false
+    for (track, id) in (stage?.packSounds ?? []).enumerated() where !id.isEmpty { owed[track] = id }
+  }
+
+  // MARK: another song (Look/SongKeeper.swift says when)
+
+  /// What the open song has of the stage. (A sound that was picked and is still on its way is the song's already.)
+  var stageNow: GlowStage.Kept? {
+    guard var now = stage?.kept else { return nil }
+    for a in coming { now.packs[a.track] = a.sound.id }
+    return now
+  }
+  /// The tracks whose knobs go back to where they were made once their new sound is there.
+  var freshSoon: [Int] { coming.filter { $0.done != nil }.map { $0.track } }
+  var stageNew: GlowStage.Kept? { stage?.fresh }
+
+  /// The loops as their file has them, once it has them all; nil when they could not all be kept.
+  func keepLoops(_ done: @escaping (Data?) -> Void) {
+    guard let loops = host.loops else { return done(nil) }
+    loops.flush { [weak loops] in done(loops?.whole) }
+  }
+  /// The same, if it is so now.
+  var loopsKept: Data? { host.loops?.whole }
+
+  /// Another song in place of this one: its loops, stopped, then its players (`next`, asked for once the loops are in).
+  /// `done(false)`: its loops could not be put in, or there are newer ones here than `old`, which were put away; nothing has
+  /// changed.
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> GlowStage.Kept, _ done: @escaping (Bool) -> Void) {
+    guard let kept = host.loops else { return done(false) }
+    kept.replace(with: loops, old: old) { [weak self] ok in
+      guard let self = self, ok, let stage = self.stage else { return done(false) }
+      let next = next()
+      for t in self.picks.indices { self.picks[t] += 1 }        // (a sound still on its way was the other song's)
+      self.asked = []
+      self.loadingTrack = -1
+      self.loading = nil
+      self.returning = []
+      stage.wear(next)
+      self.owe()
+      self.choose(track: self.track)
+      if self.libraryRead { self.restore() }
+      self.frame()
+      done(true)
+    }
   }
 
   // MARK: the stage
@@ -410,14 +467,16 @@ final class AtelierModel: ObservableObject {
   /// track once the sound is on it (not when it could not be made ready, or another was picked meanwhile).
   /// While another is being decoded it waits its turn: the last one asked for on a track is the one that track gets.
   func play(_ sound: GlowPackSound, done: ((Int) -> Void)? = nil) {
-    guard slots != nil, loading != sound.id || loadingTrack != track else { return }
+    guard slots != nil, !coming.contains(where: { $0.track == track && $0.sound.id == sound.id }) else { return }
     picks[track] += 1
-    let next = Asked(sound: sound, track: track, pick: picks[track], done: done), busy = loading != nil
+    let next = Asked(sound: sound, track: track, pick: picks[track], done: done), busy = decoding != nil
     show(next)
     guard busy else { return load(next) }
     asked.removeAll { $0.track == next.track }
     asked.append(next)
   }
+  /// The sounds on their way that are still wanted, one a track at most.
+  private var coming: [Asked] { ([decoding].compactMap { $0 } + asked).filter { picks[$0.track] == $0.pick } }
   private struct Asked {
     let sound: GlowPackSound
     let track: Int
@@ -433,8 +492,10 @@ final class AtelierModel: ObservableObject {
   private func load(_ a: Asked) {
     guard let slots = slots else { return }
     let sound = a.sound, track = a.track
+    decoding = a
     slots.load(sound) { [weak self] result in
       guard let self = self else { return }
+      self.decoding = nil
       // (one whose track was given something else meanwhile is not read at all)
       self.asked.removeAll { self.picks[$0.track] != $0.pick }
       let next = self.asked.isEmpty ? nil : self.asked.removeFirst()
@@ -459,6 +520,7 @@ final class AtelierModel: ObservableObject {
     packs = library.packs
     unread = library.unread
     modules = library.modules
+    libraryRead = true
     restore()
   }
 

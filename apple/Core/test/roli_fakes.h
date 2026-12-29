@@ -192,7 +192,6 @@ static int fp_events(const fpad *p, uint32_t name, uint32_t *last_b, uint32_t *l
   for (int i = 0; i < p->ev_n; i++) if (p->ev[i].a == name) { n++; if (last_b) *last_b = p->ev[i].b; if (last_c) *last_c = p->ev[i].c; }
   return n;
 }
-static int fp_set_of(const fpad *p, int id) { int n = 0; for (int i = 0; i < p->sets_n; i++) n += p->sets[i].id == id; return n; }
 
 /* ---- a pretend LUMI keyboard --------------------------------------------------------------------------------------- */
 typedef struct {
