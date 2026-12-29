@@ -220,6 +220,13 @@ public final class GlowEngine {
   public var builtinCount: Int { Int(names.g_builtin_count()) }
   public var slotCount: Int { Int(names.g_slots()) }
 
+  /// The punch-ins as a track's sound (app/ag_engine.h AG_SOUND_PUNCH): a kit of sixteen that do something to all that plays.
+  /// It has a number of its own, past every other one, and `soundCount` does not count it.
+  public static let punchIns = 1000
+  /// The engine's own sounds, which a stage and a song name by their numbers: the built-in ones, and the punch-ins.
+  public var ownSounds: [Int] { Array(0..<builtinCount) + [GlowEngine.punchIns] }
+  public func isOwn(sound: Int) -> Bool { sound == GlowEngine.punchIns || (sound >= 0 && sound < builtinCount) }
+
   public enum SlotState: Int32 {
     case empty = 0
     /// The audio thread has not taken its sound yet.

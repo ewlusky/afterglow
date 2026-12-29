@@ -316,6 +316,9 @@ final class AtelierModel: ObservableObject {
     return id
   }
 
+  /// A finger of the screen's own on a punch-in leans in so far, 0 ... 1; nil: it left (GlowStage.punch).
+  func punch(_ pad: Int, _ lean: Double?) { stage?.punch(pad, lean: lean) }
+
   /// A person gives a track a sound: the engine's number of a built-in one, or of a pack's that the engine holds.
   func setSound(_ number: Int, track: Int) {
     if picks.indices.contains(track) { picks[track] += 1 }

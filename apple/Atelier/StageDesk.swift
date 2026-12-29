@@ -243,6 +243,58 @@ final class StageDesk: ObservableObject {
   }
   @Published private(set) var touched: Set<Int> = []
 
+  // MARK: the punch-ins
+
+  /// The Effects page shows them in place of its four cards.
+  @Published var punching = false {
+    didSet {
+      guard punching != oldValue else { return }
+      for card in touched { touch(card: card, nil) }
+      speak()
+    }
+  }
+  private var punches = PunchHands()
+
+  /// The player whose sound they are, when its loop would record them. (The extra one is played from the screen only while it
+  /// stands in front.)
+  var punchTrack: Int? { model?.picture.strips.first { $0.sound == GlowEngine.punchIns && !$0.muted && ($0.track < 3 || front == 3) }?.track }
+
+  /// A finger on one of them leans in so far, 0 ... 1; nil: it left.
+  func punch(_ pad: Int, _ lean: Double?, track: Int? = nil) {
+    let t = track ?? punchTrack
+    // (whose they are steps to the front, as whoever is played does on the stage: Record is then for them)
+    if lean != nil, !punches.holds(pad), let t = t, t != front, model?.picture.recording ?? -1 < 0 { step(to: t) }
+    punches.touch(pad, lean, track: t, own: { [weak self] in self?.model?.punch($0, $1) }) { [weak self] in self?.send($0, $1, $2, track: $3) }
+  }
+
+  func givePunches(to t: Int) {
+    guard let model = model else { return }
+    step(to: t)
+    letGo()
+    model.setSound(GlowEngine.punchIns, track: t)
+    fresh(t)
+  }
+
+  /// Which of the dice's sixteen patterns they play: the player's own, else the screen's.
+  func punchDeal(_ track: Int?) -> Int {
+    let v = (track ?? punchTrack).map { dials.tracks[$0].knobs[0] } ?? Double(model?.engine?.get(GS_PUNCH, 0) ?? 0.5)
+    return min(15, max(0, Int(v * 16)))
+  }
+  func dealPunches() {
+    let next = (Double((punchDeal(nil) + 1) % 16) + 0.5) / 16
+    if let t = punchTrack { turn { $0.tracks[t].knobs[0] = next } } else {
+      model?.engine?.set(GS_PUNCH, 0, Float(next))
+      objectWillChange.send()
+    }
+  }
+
+  /// The sixteen by name; the last four are the effects on the page's cards.
+  func punchNames() -> [String] {
+    let own = Punch.pads.prefix(Punch.effects).map { Said.name($0.name) }
+    guard let engine = model?.engine else { return own + Punch.pads.suffix(Dials.cards).map { $0.name } }
+    return own + dials.slots.map { Said.name(Effects.name($0.kind, engine)) }
+  }
+
   // MARK: the players
 
   /// A player steps to the front.
@@ -372,7 +424,7 @@ final class StageDesk: ObservableObject {
     guard let model = model, model.picture.recording < 0, strip(t)?.instruments.isEmpty ?? true else { return }
     if panel != nil, panel != .sounds { panel = nil }
     // (the extra one has no seat of its own: while a keyboard lies at the keys its sound's page has pads to play it)
-    if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops { page = .stage }
+    if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if (page == .effects && !(punching && punchTrack == t)) || page == .loops { page = .stage }
   }
 
   /// Undo takes back the last change to the loops, whoever's it was, or calls off what is being laid.
@@ -725,6 +777,13 @@ final class StageDesk: ObservableObject {
     m.key = keyWords()
     m.inKey = book.inKey
     m.shown = shown
+    if page == .effects, punching {
+      m.punching = true
+      if let now = model?.live.now.punches, let on = Punch.spoken(now) {
+        let effect = on.pad - Punch.effects
+        m.punch = (name: punchNames()[on.pad], does: effect < 0 ? Punch.pads[on.pad].steps[on.step] : Effects.says(dials.slots[effect].kind).lowercased(), all: on.step == 3)
+      }
+    }
     m.played = played >= LoopTalk.someNotes
     if let model = model {
       m.picture = model.picture
@@ -808,6 +867,20 @@ final class StageDesk: ObservableObject {
             $0.slots[2].stays = true
           }
         }
+      case "punch":
+        // (two of them are held: one that plays, and an effect on top of it)
+        after(3.6) {
+          self.page = .effects
+          self.punching = true
+        }
+        after(4.6) {
+          self.punch(9, 0.6)
+          self.punch(13, 0.3)
+        }
+      case "punchpad":
+        // (they are the right pad's; on the glass when nobody sits there)
+        after(3.6) { self.givePunches(to: 2) }
+        after(4.6) { self.punch(6, 0.6, track: 2) }
       case "loops": after(3.6) { self.page = .loops }
       case "rows":
         // (more loops, kept of what is played, and always one of them on its way)

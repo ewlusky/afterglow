@@ -86,7 +86,7 @@ struct SoundsPanel: View {
   private var every: [FoundSound] {
     guard let engine = model.engine else { return [] }
     return builtIns().map { s in
-      FoundSound(id: SoundShelf.own(engine.soundName(s)), name: Said.name(engine.soundName(s)), about: word(engine.soundCategory(s)), key: .builtIn(s), kit: engine.soundIsKit(s)) { desk.choose(s) }
+      FoundSound(id: SoundShelf.own(engine.soundName(s)), name: Said.name(engine.soundName(s)), about: word(engine.soundCategory(s)), key: .builtIn(s), kit: engine.soundIsKit(s) && s != GlowEngine.punchIns) { desk.choose(s) }
     } + packs.flatMap { $0.sounds }.map { s in
       FoundSound(id: SoundShelf.mine(s.id), name: s.name, about: "\(s.pack) \(word(s.category)) \(s.tags)", key: .mine(s.id), kit: s.isKit, choose: { desk.choose(s) },
                  seen: { if !s.isTropic { desk.pictures.want(s) } })
@@ -108,7 +108,7 @@ struct SoundsPanel: View {
   private func word(_ c: Int) -> String { model.engine.map { let n = $0.categoryName(c); return SoundsPanel.words[n] ?? Said.name(n) } ?? "" }
   private func builtIns(_ c: Int? = nil) -> [Int] {
     guard let engine = model.engine else { return [] }
-    return (0..<engine.builtinCount).filter { c == nil || engine.soundCategory($0) == c }
+    return engine.ownSounds.filter { c == nil || engine.soundCategory($0) == c }
   }
   private var used: [Int] { (0..<GlowEngine.categoryCount).filter { !builtIns($0).isEmpty } }
 
@@ -147,7 +147,7 @@ struct SoundsPanel: View {
         Section {
           ForEach(builtIns(c), id: \.self) { s in
             Button { desk.choose(s) } label: {
-              SoundTile(name: Said.name(model.engine?.soundName(s) ?? ""), key: .builtIn(s), ink: ink, kit: model.engine?.soundIsKit(s) ?? false, chosen: own && s == now, loading: false)
+              SoundTile(name: Said.name(model.engine?.soundName(s) ?? ""), key: .builtIn(s), ink: ink, kit: s != GlowEngine.punchIns && model.engine?.soundIsKit(s) ?? false, chosen: own && s == now, loading: false)
             }
             .buttonStyle(Dims())
             .id(s)
@@ -233,6 +233,7 @@ struct SoundsPanel: View {
     }
     var from = builtIns()
     if case .category(let c) = kind { from = builtIns(c) }
-    if let s = from.filter({ $0 != desk.strip(desk.front)?.sound }).randomElement() { desk.choose(s) }
+    // (not the punch-ins: where a sound was, there would be silence)
+    if let s = from.filter({ $0 != desk.strip(desk.front)?.sound && $0 != GlowEngine.punchIns }).randomElement() { desk.choose(s) }
   }
 }
