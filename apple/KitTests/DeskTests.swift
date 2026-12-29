@@ -847,6 +847,7 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual([0, 0.22, 0.3, 0.6, 1].map { Punch.step($0) }, [0, 0, 1, 2, 3])
     XCTAssertNil(Punch.spoken(GlowStage.Punches()).map { $0.pad })
     XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << 2 | 1 << 13, now: 2, step: 1)).map { [$0.pad, $0.step] }, [2, 1])
+    XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << Punch.gate, now: -1, step: 3)).map { [$0.pad, $0.step] }, [Punch.gate, 3])
     XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << 13, now: -1, step: 0)).map { $0.pad }, 13)
   }
 
@@ -923,19 +924,23 @@ final class DeskTests: XCTestCase {
         engine.midi(.screen, from: GlowStage.surface(GlowStage.Seat(rawValue: t) ?? .left), pad: true, s, a, b)
       }
     }
+    // (not `render`: that takes the engine's newest picture for itself)
+    func later() -> GlowStage.Punches {
+      var l = [Float](repeating: 0, count: 9600), r = l
+      engine.pump()
+      glow_render(engine.raw, &l, &r, 9600, 0)
+      return stage.picture().punches
+    }
+    XCTAssertEqual(later().down, 0)
     touch(10, 0)
-    _ = render(engine, 9600)
-    XCTAssertEqual(stage.picture().punches.down, 1 << 10)
+    XCTAssertEqual(later().down, 1 << 10)
     touch(10, nil)
     touch(4, 0)
-    _ = render(engine, 9600)
-    XCTAssertEqual(stage.picture().punches, GlowStage.Punches(down: 1 << 4, now: 4, step: 0))
+    XCTAssertEqual(later(), GlowStage.Punches(down: 1 << 4, now: 4, step: 0))
     touch(4, 1)
-    _ = render(engine, 9600)
-    XCTAssertEqual(stage.picture().punches.step, 3)
+    XCTAssertEqual(later().step, 3)
     touch(4, nil)
-    _ = render(engine, 9600)
-    XCTAssertEqual(stage.picture().punches.down, 0)
+    XCTAssertEqual(later().down, 0)
   }
 
   // MARK: the keys

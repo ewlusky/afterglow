@@ -61,7 +61,7 @@ final class AtelierTaps: Taps {
     try tap("Right pad, in place of")
     try see("Right pad has them")
     try tap("Record the ")
-    try see("Recording Punch", within: 20)
+    try see("Recording Punch-ins, bar", within: 20)
     for x in [0.12, 0.37, 0.62] { place(pads, x, 0.6).press(forDuration: 0.4) }
     try tap("Loop it")
     XCTAssertFalse(surfaces("Punch-ins").isEmpty, "Record left the page")

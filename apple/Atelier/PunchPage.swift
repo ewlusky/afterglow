@@ -41,8 +41,8 @@ private struct PunchHost: UIViewRepresentable {
     v.holds = { [weak desk] in desk?.model?.live.now.punches ?? GlowStage.Punches() }
     v.loud = { [weak desk] in Double(desk?.model?.live.now.peaks.max() ?? 0) }
     v.onHeld = { [weak desk, weak v] held, _ in if !held.isEmpty, v?.played ?? false { desk?.stopShowing() } }
-    // (at a seat "Show me" plays on them)
-    if let t = t { desk.seat(t, v) } else { desk.shows(v) }
+    // (at a seat "Show me" plays on them; the extra one is played at the keys)
+    if let t = t { desk.seat(t == 3 ? 1 : t, v) } else { desk.shows(v) }
     return v
   }
 

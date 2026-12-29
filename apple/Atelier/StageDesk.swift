@@ -253,18 +253,22 @@ final class StageDesk: ObservableObject {
       speak()
     }
   }
-  private var punches = PunchHands()
+  /// The fingers on them, at each player's place and on the page.
+  private var punches = [PunchHands](repeating: PunchHands(), count: GlowStage.tracks + 1)
 
   /// The player whose sound they are, when its loop would record them. (The extra one is played from the screen only while it
   /// stands in front.)
-  var punchTrack: Int? { model?.picture.strips.first { $0.sound == GlowEngine.punchIns && !$0.muted && ($0.track < 3 || front == 3) }?.track }
+  var punchTrack: Int? {
+    let all = (model?.picture.strips ?? []).filter { $0.sound == GlowEngine.punchIns && !$0.muted && ($0.track < 3 || front == 3) }.map { $0.track }
+    return all.contains(front) ? front : all.first
+  }
 
   /// A finger on one of them leans in so far, 0 ... 1; nil: it left.
   func punch(_ pad: Int, _ lean: Double?, track: Int? = nil) {
-    let t = track ?? punchTrack
+    let t = track ?? punchTrack, place = track ?? GlowStage.tracks
     // (whose they are steps to the front, as whoever is played does on the stage: Record is then for them)
-    if lean != nil, !punches.holds(pad), let t = t, t != front, model?.picture.recording ?? -1 < 0 { step(to: t) }
-    punches.touch(pad, lean, track: t, own: { [weak self] in self?.model?.punch($0, $1) }) { [weak self] in self?.send($0, $1, $2, track: $3) }
+    if lean != nil, !punches[place].holds(pad), let t = t, t != front, model?.picture.recording ?? -1 < 0 { step(to: t) }
+    punches[place].touch(pad, lean, track: t, own: { [weak self] in self?.model?.punch($0, $1) }) { [weak self] in self?.send($0, $1, $2, track: $3) }
   }
 
   func givePunches(to t: Int) {
@@ -272,6 +276,7 @@ final class StageDesk: ObservableObject {
     step(to: t)
     letGo()
     model.setSound(GlowEngine.punchIns, track: t)
+    model.setMuted(false, track: t)
     fresh(t)
   }
 
@@ -391,7 +396,15 @@ final class StageDesk: ObservableObject {
   }
   private func fresh(_ t: Int) {
     if t == front { shown = "" }
-    turn { $0.tracks[t].knobs = [0.5, 0.5, 0.5] }
+    // (an arp would hold the punch-ins after the finger, and a kit's page has no switch for it)
+    let punches = model?.engine.map { Int($0.get(GS_SOUND, t)) == GlowEngine.punchIns } ?? false
+    turn {
+      $0.tracks[t].knobs = [0.5, 0.5, 0.5]
+      if punches {
+        $0.tracks[t].arp = false
+        $0.tracks[t].stays = false
+      }
+    }
   }
 
   /// Its sound is on its way: decoded now, or on its way back after a launch.
@@ -423,8 +436,9 @@ final class StageDesk: ObservableObject {
   private func within(reach t: Int) {
     guard let model = model, model.picture.recording < 0, strip(t)?.instruments.isEmpty ?? true else { return }
     if panel != nil, panel != .sounds { panel = nil }
+    if page == .effects, punching, punchTrack == t { return }
     // (the extra one has no seat of its own: while a keyboard lies at the keys its sound's page has pads to play it)
-    if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if (page == .effects && !(punching && punchTrack == t)) || page == .loops { page = .stage }
+    if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops { page = .stage }
   }
 
   /// Undo takes back the last change to the loops, whoever's it was, or calls off what is being laid.
@@ -752,13 +766,14 @@ final class StageDesk: ObservableObject {
       }
     }
     if strip(front)?.kit ?? false {
-      guard let k = ShowMe.kit(t) else { return stopShowing() }
+      let punches = strip(front)?.sound == GlowEngine.punchIns
+      guard let k = punches ? ShowMe.punches(t) : ShowMe.kit(t) else { return stopShowing() }
       tell(k.big, k.small)
       if hit != k.hit {
         v.show(point: nil, press: 0)
         hit = k.hit
       }
-      v.show(point: k.down ? v.drum(k.pad) : nil, press: 0.55)
+      v.show(point: k.down ? v.drum(k.pad) : nil, press: punches ? 0.3 : 0.55)
       return
     }
     guard let home = v.home(), let s = ShowMe.note(t, right: true) else { return stopShowing() }

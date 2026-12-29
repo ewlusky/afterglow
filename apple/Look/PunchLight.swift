@@ -11,7 +11,7 @@ import GlowKit
 enum Punch {
   static let side = 4, count = 16
   /// The last four are the Effects page's four cards.
-  static let effects = 12
+  static let effects = 12, gate = 10
   /// The first of them as a kit's note.
   static let note = 36
 
@@ -51,7 +51,8 @@ enum Punch {
   /// The pad that the words on the screen are about: the one that plays, else the highest that is held; nil: none is.
   static func spoken(_ p: GlowStage.Punches) -> (pad: Int, step: Int)? {
     if p.now >= 0, p.now < effects, p.held(p.now) { return (p.now, min(3, max(0, p.step))) }
-    return (0..<count).last { p.held($0) }.map { ($0, 0) }
+    // (GATE goes on top of the others: its step is told while none of them plays)
+    return (0..<count).last { p.held($0) }.map { ($0, $0 == gate && p.now < 0 ? min(3, max(0, p.step)) : 0) }
   }
 
   // MARK: where they stand
@@ -116,7 +117,9 @@ enum Punch {
       let long = [1, 0.7, 0.45, 0.25][z], m = max(0, 1 - x / long)
       return m * (0.5 + 0.5 * sin(38 * (1 - m * m * m) * long))
     case 5: return hit(1 - saw(x * [1, 2, 4, 8][z]))
-    case 6: return 0.5 + 0.5 * sin(16 * sin(2 * Double.pi * x * [1, 1.5, 2, 3][z]))
+    case 6:
+      let turns: Double = [1, 1.5, 2, 3][z], hand: Double = sin(2 * Double.pi * x * turns)
+      return 0.5 + 0.5 * sin(16 * hand)
     case 7:
       let y = saw(x * [1, 1, 2, 4][z])
       return exp(-1.6 * y) * (0.55 + 0.45 * cos(9 * y))

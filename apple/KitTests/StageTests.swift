@@ -1211,6 +1211,8 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(play(engine, stage).strips[2].sound, stage.fresh.sounds[2])
     stage.wear(song)
     XCTAssertEqual(play(engine, stage).strips[2].sound, punches)
+    stage.setSound(engine.builtinCount + 1, track: 2, pack: "Made Up.zip/7")
+    XCTAssertEqual(stage.kept.sounds[2], stage.fresh.sounds[2], "while a pack's sound is on its way back, one that can be heard plays")
   }
 
   // MARK: before pretend instruments

@@ -105,7 +105,12 @@ struct KeySeat: View {
     let t = desk.keysTrack
     if let engine = model.engine, desk.strip(t) != nil {
       let look = NoteLook(engine: engine, track: t), ink = Ink.track(t)
-      KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t)
+      Group {
+        // (which player's they are is settled when they come up)
+        if look.sound == GlowEngine.punchIns { PunchPads(track: t).padding(6).id(t) } else {
+          KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t)
+        }
+      }
         .background(ink.panel.color)
         .overlay { CountOver(track: t, ink: ink) }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))

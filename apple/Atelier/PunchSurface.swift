@@ -57,9 +57,10 @@ final class PunchSurface: FingerSurface {
     var s = Punch.Scene(), mine = [Int: Double]()
     for f in fingers.values { mine[f.index] = max(mine[f.index] ?? 0, lean(f)) }
     for p in 0..<Punch.count {
-      let own = mine[p], held = own != nil || engine.held(p), plays = p == engine.now || p == 10 || p >= Punch.effects
+      let own = mine[p], held = own != nil || engine.held(p), plays = p == engine.now || p == Punch.gate || p >= Punch.effects
       if held { s.held |= 1 << p }
-      s.step[p] = p == engine.now ? engine.step : own.map { Punch.step($0) } ?? 0
+      let told = p == engine.now || (p == Punch.gate && engine.now < 0 && engine.held(p))
+      s.step[p] = told ? engine.step : own.map { Punch.step($0) } ?? 0
       let to = held ? (plays || engine.now < 0 ? 1.0 : 0.55) : 0
       lit[p] += (to - lit[p]) * (1 - pow(held ? 0.4 : 0.86, dt * 60))
       if abs(lit[p] - to) < 0.01 { lit[p] = to }

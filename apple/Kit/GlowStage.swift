@@ -598,6 +598,8 @@ public final class GlowStage {
       packSounds[track] = ""
     } else {
       packSounds[track] = pack
+      // (what plays until the library has the pack's again has to be a sound)
+      if builtIn[track] == GlowEngine.punchIns { builtIn[track] = first[track] }
     }
     keepSounds()
   }

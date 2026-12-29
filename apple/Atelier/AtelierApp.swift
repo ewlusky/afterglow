@@ -312,7 +312,7 @@ final class AtelierModel: ObservableObject {
   /// A track's sound when it is a person's own (GlowPackSound.id); nil: a built-in one, also while the person's own is
   /// still on its way back after a launch.
   func packSound(track: Int) -> String? {
-    guard let id = stage?.packSounds[track], !id.isEmpty, let engine = engine, Int(engine.get(GS_SOUND, track)) >= engine.builtinCount else { return nil }
+    guard let id = stage?.packSounds[track], !id.isEmpty, let engine = engine, !engine.isOwn(sound: Int(engine.get(GS_SOUND, track))) else { return nil }
     return id
   }
 
