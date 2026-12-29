@@ -17,7 +17,8 @@ which page to read before which work), `parked/` the pieces that wait for a test
 ## Build and test
 
 - `sh tools/check.sh` runs the tests that need no Mac; `sh tools/check.sh engine core` only those two. `apple/Core/test/run.sh` and
-  `apple/Core/synth/test/run.sh` also take `asan`, `tsan` and `arm64`; CI runs those, and what only a Mac can.
+  `apple/Core/synth/test/run.sh` also take `asan`, `tsan` and `arm64`; CI runs those (the first one's `plain` on an arm64 machine
+  instead), and what only a Mac can.
 - **A change that should change nothing a player hears:** `python3 tools/same_code.py` says whether the code is still the same. For the pad's program
   it is `python3 pad/same.py OLD.bin NEW.bin`; a Lightpad has 7,200 bytes for program and heap.
 - **A change to the engine** leaves `engine.wasm` and the FM-1 package as they were unless it means to alter them; say so in the pull request when
