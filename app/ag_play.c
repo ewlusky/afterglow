@@ -646,9 +646,16 @@ void agp_block(int frames)
     else if (ev == PE_STEP) lp_step(a != 0);
     else if (ev == PE_STAY) lp_stay();
 #endif
+#ifdef AG_PUNCH
+    else if (ev == PE_PUNCH) ag_punch(a, b > 0, (float)(b - 1) * 0.001f);
+#endif
     else if (ev == PE_BTN_REC) lp_btn_rec(a != 0, b != 0);
     else if (ev == PE_BTN_PLAY) lp_btn_play(a != 0, b != 0);
+#ifdef AG_PUNCH
+    else if (ev == PE_FX) ag_punch_fx(a, b != 0);
+#else
     else if (ev == PE_FX) ag_fx_touch(a, b != 0, 0.0f);
+#endif
     else if (ev == PE_SCR_ON) scr_on(a & 15, (a >> 4) & 7, b & 127, (float)((b >> 7) & 255) * (1.0f / 255.0f));
     else if (ev == PE_SCR_EXPR) scr_expr(a & 15, (float)(b & 255) * (1.0f / 255.0f), (float)(((b >> 8) & 255) - 128) * (1.0f / 127.0f));
     else if (ev == PE_SCR_OFF) scr_off(a & 15, (float)(b & 255) * (1.0f / 255.0f));
@@ -663,5 +670,11 @@ void agp_block(int frames)
   lp_hold_tick();
   lp_block(frames);                                  /* the loops: the clicks and their events in this block */
   demo_block(frames);
+#ifdef AG_PUNCH
+  /* the punch-ins' grid: the loops' bar, or a beat an arp keeps by itself */
+  if (tp_cin > 0) ag_punch_clock(1, 0, (float)(U_BAR - tp_cin));
+  else if (tp_run) ag_punch_clock(1, (int)(tp_pos / U_BAR), (float)(tp_beat * U_BEAT + beat_u));
+  else ag_punch_clock(0, 0, agp_st.arp_run ? ((float)(ar_ph % AR_PPQ) + ar_frac) * (float)U_TICK : 0.0f);
+#endif
   mods_block(frames);
 }
