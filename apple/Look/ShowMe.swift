@@ -29,6 +29,13 @@ enum ShowMe {
   /// A kit's bar: when, which pad of its first row up.
   private static let beat: [(at: Double, pad: Int)] = [(0, 0), (0.35, 6), (0.7, 2), (1.05, 6), (1.4, 0), (1.6, 0), (1.75, 6), (2.1, 2), (2.45, 10)]
 
+  /// The same for the punch-ins, each held for a while.
+  static func punches(_ t: Double) -> (big: String, small: String, hit: Int, pad: Int, down: Bool)? {
+    guard t <= 4.6 else { return nil }
+    let all = [0, 4, 9], k = min(all.count - 1, max(0, Int(t / 1.5)))
+    return ("Watch", "Hold one, and what plays goes through it.", k, all[k], t - 1.5 * Double(k) <= 1.1)
+  }
+
   /// The same for a kit: which hit it is at, on which of the sixteen pads, and whether the finger is down on it.
   static func kit(_ t: Double) -> (big: String, small: String, hit: Int, pad: Int, down: Bool)? {
     guard t <= 3.1 else { return nil }

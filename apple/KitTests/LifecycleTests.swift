@@ -171,6 +171,20 @@ final class LifecycleTests: XCTestCase {
       let left = try XCTUnwrap(all.floatChannelData)[0], n = Int(all.frameLength)
       XCTAssertLessThan(abs(left[n - 1]), 0.0001, "it ends in nothing")
       XCTAssertGreaterThanOrEqual((0..<n).reduce(0.0) { max($0, Double(abs(left[$1]))) }, peak * 0.5, "as loud as it was heard")
+
+      // it is finished and cannot go to its place (a file is there already): it stays where it was made, to be mended
+      made = nil
+      XCTAssertTrue(host.record(to: file, by: part) { made = $0 })
+      engine.midi(.screen, pad: true, 0x91, 67, 110)
+      _ = try hear(host, frames: 48_000)
+      host.endTake()
+      _ = try hear(host, frames: 12_000)
+      spin(1)
+      XCTAssertThrowsError(try XCTUnwrap(made).get())
+      XCTAssertNil(host.take)
+      let again = folder.appendingPathComponent("Again")
+      XCTAssertEqual(CutTake.rescue(from: takes, to: again), 1, "a recording is lost")
+      XCTAssertGreaterThan(try AVAudioFile(forReading: again.appendingPathComponent(part.lastPathComponent)).length, 24_000)
     }
   }
 

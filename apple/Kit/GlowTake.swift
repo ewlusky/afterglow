@@ -6,7 +6,7 @@
 // queue, so that a slow disk holds nobody up.
 // The file is a WAV of 24 bits, which every music program opens. It begins with the first sound, not with the silence
 // before it, and is made in another place (`part`): only a finished one goes to its own, so a file that is there is
-// whole. What an app that was ended leaves at `part` can still be mended (Cacophony does: App/SongShelf.swift).
+// whole. What an app that was ended leaves at `part` can still be mended (both apps do: Look/SongShelf.swift).
 // Everything here is for the main thread but what is on the queue.
 
 import AVFoundation
@@ -39,6 +39,8 @@ public final class GlowTake {
   // (both threads')
   private let lock = NSLock()
   private var written: AVAudioFramePosition = 0
+  /// It is finished, and could not go to its place: it stays at `part`, to be mended there.
+  private var stays = false
 
   // (the queue's)
   private let files = DispatchQueue(label: "glow.take", qos: .userInitiated)
@@ -51,7 +53,8 @@ public final class GlowTake {
     self.file = file
     self.part = part
     self.done = done
-    try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
+    // (both places now: when the file is finished the device may be full)
+    for place in [part, file] { try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true) }
     let format = GlowAudioUnit.format
     out = try AVAudioFile(forWriting: part, settings: [
       AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.sampleRate, AVNumberOfChannelsKey: format.channelCount,
@@ -66,7 +69,7 @@ public final class GlowTake {
 
   deinit {
     clock.cancel()
-    try? FileManager.default.removeItem(at: part)
+    if !stays { try? FileManager.default.removeItem(at: part) }
   }
 
   /// How long the file is so far (0: nothing was heard yet).
@@ -113,7 +116,10 @@ public final class GlowTake {
       try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
       try FileManager.default.moveItem(at: part, to: file)
       done(.success(Made(file: file, seconds: Double(n) / GlowAudioUnit.format.sampleRate, cut: error != nil)))
-    } catch { done(.failure(error)) }
+    } catch {
+      stays = true
+      done(.failure(error))
+    }
   }
 
   /// All that waits to be read, into `piece`; at the start of the file without the silence before the first sound.

@@ -139,6 +139,19 @@ public final class GlowStage {
     }
   }
 
+  /// The punch-ins (app/ag_punch.h), whoever holds them: a finger on the screen, an instrument, or a loop.
+  public struct Punches: Equatable {
+    /// Bit p: pad p is held (0 ... 15, the lowest row first).
+    public var down = 0
+    /// Of the first twelve, the one that plays; -1: none.
+    public var now = -1
+    /// How far that one is leaned into, 0 ... 3.
+    public var step = 0
+
+    public init(down: Int = 0, now: Int = -1, step: Int = 0) { (self.down, self.now, self.step) = (down, now, step) }
+    public func held(_ pad: Int) -> Bool { down >> pad & 1 == 1 }
+  }
+
   /// A track as the stage shows it.
   public struct Strip: Equatable, Identifiable {
     public var id: Int { track }
@@ -225,6 +238,8 @@ public final class GlowStage {
     public var memory = 0
     /// The hold pedal is down.
     public var hold = false
+    /// The punch-ins that are held. They change with every finger: `Live.punches`.
+    public var punches = Punches()
 
     public init() {}
 
@@ -236,14 +251,14 @@ public final class GlowStage {
     public var live: Live {
       Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, loud: strips.map { $0.loud }, arps: strips.map { $0.arp }, positions: strips.map { $0.loop.position },
            bars: strips.map { $0.loop.bar }, beat: beat, countIn: countIn, bar: bar, playedLast: playedLast, recordTrack: recordTrack,
-           beatsToSwitch: beatsToSwitch)
+           beatsToSwitch: beatsToSwitch, punches: punches)
     }
 
     /// The same picture without what moves all the time: it changes when a person or an instrument did something,
     /// so a screen made from it is not made again thirty times a second. (Who played last is left out of it too,
     /// and with it the track one REC button means: with three people playing they change at every note. The bars
     /// the loops are in are left out as well; `Loop.barsLeft(in:)` takes the live one. So are the beats to a switch
-    /// of slots: that one is queued is in each strip's `slots`.)
+    /// of slots: that one is queued is in each strip's `slots`. And so are the punch-ins.)
     public var still: Picture {
       var p = self
       p.beat = 0
@@ -251,6 +266,7 @@ public final class GlowStage {
       p.bar = 0
       p.beatsToSwitch = nil
       p.playedLast = -1
+      p.punches = Punches()
       for i in p.strips.indices {
         p.strips[i].peak = 0
         p.strips[i].sounding = []
@@ -285,10 +301,11 @@ public final class GlowStage {
     public var recordTrack = -1
     /// Beats until the slots that are queued come in (Picture.beatsToSwitch); nil: none is, or the clock stands.
     public var beatsToSwitch: Double?
+    public var punches = Punches()
 
     public init() {}
     init(peaks: [Float], sounding: [[Int]], loud: [[Int: Float]], arps: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int, recordTrack: Int,
-         beatsToSwitch: Double?) {
+         beatsToSwitch: Double?, punches: Punches) {
       self.peaks = peaks
       self.sounding = sounding
       self.loud = loud
@@ -301,6 +318,7 @@ public final class GlowStage {
       self.playedLast = playedLast
       self.recordTrack = recordTrack
       self.beatsToSwitch = beatsToSwitch
+      self.punches = punches
     }
   }
 
@@ -330,6 +348,8 @@ public final class GlowStage {
   private var chosen: [String: Int]
   private var found: [String: Int]
   private var builtIn: [Int]
+  /// The sounds a stage comes with.
+  private let first: [Int]
   private let voices: Int
   private let effects: Int
   private var snap: [Float] = []
@@ -357,12 +377,14 @@ public final class GlowStage {
 
   /// The player's events (app/ag_play.h PE_*).
   private enum Event {
-    static let trackOff = 7, record = 10, undo = 11, clear = 12, clearAll = 13, transport = 14
+    static let sustain = 6, trackOff = 7, record = 10, undo = 11, clear = 12, clearAll = 13, transport = 14
     /// (the loop slots: a track's slot in on the next bar line, one slot on every track, "Keep that", a slot's
     /// loop gone)
     static let queue = 24, queueSet = 25, keep = 26, clearSlot = 27
     /// (the last change to the loops undone, 0, or done again, 1; the tempo there was before a keep set it)
     static let step = 28, stay = 29
+    /// (a finger of the screen's own on a punch-in)
+    static let punch = 30
   }
 
   /// `keep`: where the seats, the mixer and the sounds are kept between launches; nil keeps nothing.
@@ -389,8 +411,8 @@ public final class GlowStage {
     // the keys are the keys', the bass the right pad's, and the pad sound is on the fourth.
     let own = (0..<n).map { Int(engine.get(GS_SOUND, $0)) }
     let seated = [own[3], own[0], own[2], own[1]]
-    let count = engine.builtinCount
-    builtIn = (0..<n).map { $0 < keptSounds.count && keptSounds[$0] >= 0 && keptSounds[$0] < count ? keptSounds[$0] : seated[$0] }
+    first = seated
+    builtIn = (0..<n).map { $0 < keptSounds.count && engine.isOwn(sound: keptSounds[$0]) ? keptSounds[$0] : seated[$0] }
     for track in 0..<n {
       engine.set(GS_SOUND, track, Float(builtIn[track]))
       engine.set(GS_LEVEL, track, levels[track])
@@ -533,6 +555,14 @@ public final class GlowStage {
     keep?.set(layouts, forKey: Keys.layouts)
   }
 
+  /// A finger of the screen's own on a punch-in (0 ... 15, the lowest row first) leans in so far, 0 ... 1; nil: it left. It
+  /// works on all that plays and is no player's, so no loop records it: the notes of a player whose sound is
+  /// `GlowEngine.punchIns` are for that.
+  public func punch(_ pad: Int, lean: Double?) {
+    guard pad >= 0 && pad < 16 else { return }
+    engine.post(.screen, Event.punch, pad, lean.map { 1 + Int((max(0, min(1, $0)) * 1000).rounded()) } ?? 0)
+  }
+
   // MARK: the mixer and the sounds
 
   public func setLevel(_ level: Float, track: Int) {
@@ -563,12 +593,74 @@ public final class GlowStage {
     guard track >= 0 && track < GlowStage.tracks else { return }
     engine.set(GS_SOUND, track, Float(sound))
     engine.post(.screen, Event.trackOff, track, 0)
-    if sound >= 0 && sound < engine.builtinCount {
+    if engine.isOwn(sound: sound) {
       builtIn[track] = sound
       packSounds[track] = ""
     } else {
       packSounds[track] = pack
+      // (what plays until the library has the pack's again has to be a sound)
+      if builtIn[track] == GlowEngine.punchIns { builtIn[track] = first[track] }
     }
+    keepSounds()
+  }
+
+  // MARK: a song's players
+
+  /// What a song keeps of a stage: each track's sound and its place in the mixer. (Who sits where is not the song's.)
+  public struct Kept: Codable, Equatable {
+    /// The built-in sounds by the engine's numbers, and the pack sounds' ids over them, "" for none (`packSounds`).
+    public var sounds: [Int]
+    public var packs: [String]
+    public var levels: [Float]
+    public var pans: [Float]
+    public var muted: [Bool]
+
+    init(sounds: [Int], packs: [String], levels: [Float], pans: [Float], muted: [Bool]) {
+      (self.sounds, self.packs, self.levels, self.pans, self.muted) = (sounds, packs, levels, pans, muted)
+    }
+
+    /// (without its sounds it is none; anything else that is missing is as in a new song: `wear`)
+    public init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      sounds = try c.decode([Int].self, forKey: .sounds)
+      packs = try c.decodeIfPresent([String].self, forKey: .packs) ?? []
+      levels = try c.decodeIfPresent([Float].self, forKey: .levels) ?? []
+      pans = try c.decodeIfPresent([Float].self, forKey: .pans) ?? []
+      muted = try c.decodeIfPresent([Bool].self, forKey: .muted) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey { case sounds, packs, levels, pans, muted }
+  }
+
+  /// What a song has of this stage now.
+  public var kept: Kept { Kept(sounds: builtIn, packs: packSounds, levels: levels, pans: pans, muted: muted) }
+
+  /// What a new song has: a stage as it comes.
+  public var fresh: Kept {
+    let n = GlowStage.tracks
+    return Kept(sounds: first, packs: [String](repeating: "", count: n), levels: GlowStage.start, pans: [Float](repeating: 0, count: n), muted: [Bool](repeating: false, count: n))
+  }
+
+  /// Another song's players in place of these: every note lets go, and what makes no sense is as in a new song. A track whose
+  /// sound is a pack's plays its built-in one until the app gives it to `setSound`, as after a launch.
+  public func wear(_ song: Kept) {
+    let new = fresh, n = GlowStage.tracks
+    func each<T>(_ all: [T], _ other: [T], _ fits: (T) -> Bool = { _ in true }) -> [T] { (0..<n).map { $0 < all.count && fits(all[$0]) ? all[$0] : other[$0] } }
+    builtIn = each(song.sounds, new.sounds) { engine.isOwn(sound: $0) }
+    packSounds = each(song.packs, new.packs)
+    engine.post(.screen, Event.sustain, 0, 0)
+    engine.letGo()
+    for track in 0..<n {
+      engine.set(GS_SOUND, track, Float(builtIn[track]))
+      engine.post(.screen, Event.trackOff, track, 0)
+    }
+    keepSounds()
+    for (track, level) in each(song.levels, new.levels, { $0.isFinite }).enumerated() { setLevel(level, track: track) }
+    for (track, pan) in each(song.pans, new.pans, { $0.isFinite }).enumerated() { setPan(pan, track: track) }
+    for (track, on) in each(song.muted, new.muted).enumerated() { setMuted(on, track: track) }
+  }
+
+  private func keepSounds() {
     keep?.set(builtIn, forKey: Keys.sounds)
     keep?.set(packSounds, forKey: Keys.packs)
   }
@@ -780,6 +872,8 @@ public final class GlowStage {
         }
         // (the engine counts no beats for a slot queued on the track being laid: it does not go on that line)
         p.beatsToSwitch = snap[past] >= 0 ? Double(snap[past]) : nil
+        // (the punch-ins stand after those nine: the pads that are held, the one that plays, how far it is leaned into)
+        if snap.count >= past + 12 { p.punches = Punches(down: Int(snap[past + 9]), now: Int(snap[past + 10]), step: Int(snap[past + 11])) }
         let first = Int(snap[past + 1]), take = Int(snap[past + 2]), to = Int(snap[past + 3])
         p.firstBars = first
         if p.recording >= 0 && p.recording < n {

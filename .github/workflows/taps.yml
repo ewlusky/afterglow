@@ -2,8 +2,9 @@
 # and Apple's accessibility audit of every page. Debug builds with the built-in sounds, nothing signed, no sound pack.
 #
 # By hand (Actions, "taps", Run workflow, on the branch to be tried), and on a pull request that changes the tests
-# themselves: GitHub is short of Macs. The iPhone is the 18 Pro Max, the only one the app has to be right on; Xcode 27 is
-# the first that knows it. The iPad's run with Xcode 26 on macOS 26, for the reason screens.yml gives.
+# themselves: GitHub is short of Macs. With Xcode 26 on macOS 26, for the reason screens.yml gives: on the runner xcode-27
+# a simulator never comes to rest. So the iPhone is the 17 Pro Max: the 18 Pro Max, the one the app has to be right on,
+# is known to Xcode 27 alone.
 name: taps
 
 on:
@@ -24,11 +25,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {scheme: CacophonyTaps, simulator: iPhone 18 Pro Max, runner: xcode-27}
-          - {scheme: AtelierTaps, simulator: iPad Pro 13-inch (M5), runner: macos-26}
+          - {scheme: CacophonyTaps, simulator: iPhone 17 Pro Max}
+          - {scheme: AtelierTaps, simulator: iPad Pro 13-inch (M5)}
     name: ${{ matrix.scheme }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 100
+    runs-on: macos-26
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Tools

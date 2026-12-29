@@ -47,6 +47,30 @@ final class AtelierTaps: Taps {
     picture("two")
   }
 
+  /// The punch-ins on the Effects page, given to a player, and laid into its loop without leaving the page.
+  func testPunchIns() throws {
+    try open()
+    try lay(0)
+    try tap("Effects")
+    try tap("Punch-ins")
+    XCTAssertTrue(until(10) { !surfaces("Punch-ins").isEmpty }, "no pads")
+    let pads = try XCTUnwrap(surfaces("Punch-ins").first)
+    place(pads, 0.12, 0.9).press(forDuration: 1.2)
+    picture("punches")
+    try tap("Give them to a player")
+    try tap("Right pad, in place of")
+    try see("Right pad has them")
+    try tap("Record the ")
+    try see("Recording Punch-ins, bar", within: 20)
+    for x in [0.12, 0.37, 0.62] { place(pads, x, 0.6).press(forDuration: 0.4) }
+    try tap("Loop it")
+    XCTAssertFalse(surfaces("Punch-ins").isEmpty, "Record left the page")
+    try tap("Stage")
+    XCTAssertTrue(state(2, within: 25, goes), "no loop goes round: \(parts(2))")
+    XCTAssertEqual(surfaces("Punch-ins").count, 1, "they are at the right pad's place too")
+    picture("seat")
+  }
+
   func testUndoAndRedo() throws {
     try open()
     try lay(0)
@@ -143,6 +167,12 @@ final class AtelierTaps: Taps {
     wait(0.5)
     try tap("Surprise me")
     wait(1)
+    // (chance may give both the same sound, and one tile is then both of them)
+    func given(_ seat: String) -> String? { look().last { $0.label.contains(", \(seat), ") }?.label.components(separatedBy: ", ").first }
+    for _ in 0..<5 where given("Keys") == given("Left pad") {
+      try tap("Surprise me")
+      wait(1)
+    }
     try tap("Close")
     try see("Keep that")
     let stayed = [parts(0).name, parts(1).name]
@@ -154,6 +184,189 @@ final class AtelierTaps: Taps {
     note("stayed with \(stayed), Recent has \(all)")
     picture("recent")
     for s in stayed { XCTAssertTrue(all.contains { $0.hasPrefix(s) }, "\(s) is not in Recent: \(all)") }
+  }
+
+  // MARK: songs
+
+  private func song() throws {
+    try tap("Key and speed")
+    try see("Home note")
+  }
+
+  /// The open song's name, with its panel up. (Songs of the tests before are still there: a new start forgets the settings
+  /// and the loops, not the shelf.)
+  private func called() throws -> String { try see("This song is called ").label.replacingOccurrences(of: "This song is called ", with: "") }
+
+  /// Which of the first three players have a loop.
+  private var loops: [Bool] { (0..<3).map { !["No loop", ""].contains(parts($0).state) } }
+
+  func testTwoSongsKeepTheirLoopsAndSounds() throws {
+    try open()
+    try lay(0)
+    try song()
+    let first = try called()
+    try tap("Slower")
+    try tap("Close")
+    let kit = parts(0).name
+    try song()
+    try tap("New song")
+    XCTAssertTrue(until(20) { loops == [false, false, false] && !sees("Home note") }, "a new song has loops: \(loops)")
+    try tap("Keep that")
+    XCTAssertTrue(sees("Nothing was played", within: 5), "it kept something of the old song")
+    spot(try XCTUnwrap(player(0)).middle).tap()          // (another sound on the left pad)
+    try tap("Surprise me")
+    wait(1)
+    try tap("Close")
+    try see("Keep that")
+    let other = parts(0).name
+    try lay(1)
+    try song()
+    let second = try called()
+    note("the songs are \(first) (\(kit)) and \(second) (\(other))")
+    XCTAssertNotEqual(first, second)
+    picture("song")
+    try tap("Your songs (")
+    try see("Open now")
+    picture("songs")
+    let card = try see(first + ", ").label
+    XCTAssertTrue(card.contains("99 bpm") && card.contains("1 loop"), card)
+    try tap(first + ", ")
+    XCTAssertTrue(until(20) { loops == [true, false, false] }, "the first song: \(loops)")
+    XCTAssertEqual(parts(0).name, kit)
+    XCTAssertTrue(sees("99 beats a minute"), "its speed")
+    try song()
+    try tap("Your songs (")
+    try tap(second + ", ")
+    XCTAssertTrue(until(20) { loops == [false, true, false] }, "the second song: \(loops)")
+    XCTAssertEqual(parts(0).name, other)
+    XCTAssertTrue(sees("100 beats a minute"), "its speed")
+    wait(3)
+    app.terminate()
+    try open(fresh: false)
+    XCTAssertTrue(until(20) { loops == [false, true, false] }, "the second song after the app was closed: \(loops)")
+    XCTAssertEqual(parts(0).name, other)
+    try song()
+    XCTAssertEqual(try called(), second)
+  }
+
+  /// The app is ended while one song takes another's place, sooner or later: both are whole.
+  func testEndedWhileASongOpens() throws {
+    try open()
+    try lay(0)
+    try song()
+    let first = try called()
+    try tap("New song")
+    XCTAssertTrue(until(20) { loops == [false, false, false] && !sees("Home note") })
+    try lay(1)
+    try song()
+    let second = try called(), has = [first: [true, false, false], second: [false, true, false]]
+    try tap("Close")
+    wait(2)
+    for seconds in [0.0, 0.3, 0.6, 1.0] {
+      try song()
+      let open = try called(), other = open == first ? second : first
+      try tap("Your songs (")
+      try tap(other + ", ")
+      if seconds > 0 { wait(seconds) }
+      app.terminate()
+      try self.open(fresh: false)
+      wait(2)
+      try song()
+      let now = try called()
+      try tap("Your songs (")
+      let card = try see((now == first ? second : first) + ", ").label
+      try tap("Close")
+      note("ended \(seconds) s after \(other) was tapped: \(now) is open with \(loops), and there is \(card)")
+      XCTAssertEqual(loops, has[now], "\(now)")
+      XCTAssertTrue(card.contains("1 loop"), card)
+    }
+  }
+
+  func testNamingCopyingAndDeletingASong() throws {
+    try open()
+    try lay(0)
+    try song()
+    let old = try called()
+    try tap("This song is called ")
+    try see("Name this song")
+    let field = app.textFields.firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + "Rain")
+    try tap("Save")
+    XCTAssertTrue(until(5) { (try? called()) == "Rain" }, "not renamed: \((try? called()) ?? "?")")
+    try tap("Your songs")
+    try tap("Copy this one")
+    XCTAssertTrue(sees("More for Rain copy", within: 10), "no copy of it")
+    picture("copied")
+    try tap("More for Rain copy")
+    try tap("Delete")
+    try tap("Delete the song")
+    XCTAssertTrue(until(10) { !sees("More for Rain copy") }, "the copy is still there")
+    XCTAssertTrue(sees("Open now"))
+    try tap("Close")
+    XCTAssertTrue(state(0, goes), "the open song lost its loop: \(parts(0))")
+  }
+
+  // MARK: the sound as a file
+
+  /// A loop goes round, all that is heard goes into a file, and the file can be sent on. (taps/wav.py looks into it.)
+  func testRecordingTheSound() throws {
+    try open()
+    try lay(0)
+    try song()
+    picture("song")
+    try tap("Record the sound to a file")
+    try see("Stop recording the sound")
+    XCTAssertTrue(until(10) { !sees("Home note") }, "the panel stays up")
+    wait(2)
+    picture("taking")
+    try play(1, 3)
+    wait(6)
+    try tap("Stop recording the sound")
+    try see("Your recording", within: 15)
+    picture("taken")
+    let told = try XCTUnwrap(look().first { $0.label.contains(", 0:") }, "the sheet does not say how long it is").label
+    note("the sheet: " + told)
+    try tap("Done")
+    XCTAssertTrue(state(0, goes), "the loop goes on: \(parts(0))")
+    try song()
+    try tap("Your songs")
+    try see("Recordings")
+    picture("recordings")
+    let name = try XCTUnwrap(told.components(separatedBy: ", 0:").first)
+    try tap("Share \(name)")
+    XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 15), "no share sheet")
+    picture("share")
+  }
+
+  /// The app is closed while its sound goes into a file: what there is of it is kept, and can be deleted.
+  func testARecordingThatWasCutOffIsKept() throws {
+    var shares: [String] { look().map { $0.label }.filter { $0.hasPrefix("Share ") } }
+    try open()
+    try song()
+    try tap("Your songs")
+    wait(1)
+    let old = shares
+    try tap("Close")
+    try song()
+    try tap("Record the sound to a file")
+    XCTAssertTrue(until(10) { !sees("Home note") })
+    try play(0)
+    wait(4)
+    try see("Stop recording the sound")
+    app.terminate()
+    try open(fresh: false)
+    note("it says so: \(sees("cut off", within: 6))")
+    try song()
+    try tap("Your songs")
+    try see("Recordings", within: 5)
+    picture("kept")
+    let one = try XCTUnwrap(shares.first { !old.contains($0) }, "it is not in the list: \(shares)")
+    try tap("More for " + one.dropFirst("Share ".count))
+    try tap("Delete")
+    try tap("Delete the recording")
+    XCTAssertTrue(until(10) { !shares.contains(one) }, "it is still there")
   }
 
   func testNoFingerLeavesANote() throws {
@@ -181,6 +394,7 @@ final class AtelierTaps: Taps {
       picture(page)
     }
     try tap("Key and speed"); wait(1); audit("song"); picture("song")
+    try tap("Your songs"); wait(1); audit("songs")
     try tap("Close")
     try tap("Instruments"); wait(1); audit("instruments"); picture("instruments")
   }

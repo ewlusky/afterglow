@@ -56,6 +56,31 @@ struct Dials: Equatable, Codable {
     set(GS_CLICK, 0, click, old?.click, Float(click))
   }
 
+  /// A song's onto the engine, all of them; as the engine then has them.
+  static func wear(_ song: Dials, _ engine: GlowEngine) -> Dials {
+    var d = song
+    for i in d.slots.indices where d.slots[i].stays { d.slots.leave(i, on: true) { Effects.shares($0, $1, engine) } }
+    d.put(on: engine)
+    return Dials(reading: engine)
+  }
+
+  /// A launch: what a new song has (an engine as it starts, with the four effects and their knobs as they come), and what is
+  /// on the engine from now on, which is what was kept, if anything was.
+  static func begin(_ engine: GlowEngine, _ store: UserDefaults) -> (new: Dials, now: Dials) {
+    for (i, kind) in Effects.first.enumerated() { engine.set(GS_FX_KIND, i, Float(kind)) }
+    let new = Dials(reading: engine)
+    return (new, kept(in: store).map { wear($0, engine) } ?? new)
+  }
+
+  /// In place of what makes no sense: nothing turned, and the four effects.
+  static var plain: Dials {
+    var d = Dials()
+    d.slots = Effects.first.map { Card(kind: $0) }
+    return d
+  }
+
+  var sane: Bool { tracks.count == GlowStage.tracks && slots.count == Dials.cards && tracks.allSatisfy { $0.knobs.count == 3 } }
+
   // MARK: kept between launches
 
   private static let name = "desk.dials.v1"
@@ -63,8 +88,7 @@ struct Dials: Equatable, Codable {
   /// What was kept; nil: nothing was, or it is not sane.
   static func kept(in store: UserDefaults) -> Dials? {
     guard let data = store.data(forKey: name), let d = try? JSONDecoder().decode(Dials.self, from: data) else { return nil }
-    guard d.tracks.count == GlowStage.tracks, d.slots.count == cards, d.tracks.allSatisfy({ $0.knobs.count == 3 }) else { return nil }
-    return d
+    return d.sane ? d : nil
   }
 
   func keep(in store: UserDefaults) {

@@ -25,13 +25,13 @@ enum StagePage: Int, CaseIterable {
 
 /// What lies over a page until it is put away.
 enum StagePanel: Equatable {
-  case sounds, layouts(GlowStage.Seat), song, instruments
+  case sounds, layouts(GlowStage.Seat), song, songs, instruments
 
   /// It is one player's.
   var isPlayers: Bool {
     switch self {
     case .sounds, .layouts: return true
-    case .song, .instruments: return false
+    case .song, .songs, .instruments: return false
     }
   }
 }
@@ -183,6 +183,9 @@ enum StageGuide {
     var single: Set<Int> = []
     /// The knob or the touch whose work the picture shows.
     var shown = ""
+    /// The Effects page shows the punch-ins; the one that is held, what it does, and whether there is no more of it.
+    var punching = false
+    var punch: (name: String, does: String, all: Bool)?
     /// Some notes were played since there was a loop, or since the app was opened.
     var played = false
     /// The player a new loop is recorded for as soon as it is at that empty place.
@@ -260,6 +263,7 @@ enum StageGuide {
       case .sounds: return Line(small: "Tap a sound and play it on \(Seats.the(m.front)) at once.")
       case .layouts: return Line(small: "Tap one and the pad changes at once.")
       case .song: return Line(small: "One key and one speed for the whole stage.")
+      case .songs: return Line(small: "Each song is kept as you play. Tap one to carry on.")
       case .instruments: return Line(small: "Every instrument plays the seat you give it.")
       }
     }
@@ -273,7 +277,9 @@ enum StageGuide {
       if m.front < m.picture.strips.count, m.picture.strips[m.front].kit { return Line(small: "Drums play no chords. Pick another player.") }
       if m.single.contains(m.front) { return Line(small: "One note at a time: only the arp plays its chords.") }
       return Line(small: m.inKey ? "Hold a chord of \(m.key), strum the strings." : "Tap a chord to hear it. The big ones fit \(m.key).")
-    case .effects: return Line(small: "On the whole mix. White is what each one adds.")
+    case .effects:
+      if let p = m.punch { return Line(big: "\(p.name): \(p.does)", small: p.all ? "Let go and the music is where it would have been." : "Slide up, or press a Pencil harder, for more of it.", tone: .strong) }
+      return Line(small: m.punching ? "Hold one: it works on all that plays. Slide up for more." : "On the whole mix. White is what each one adds.")
     case .loops:
       if Parts.rows(m.picture.sets) > 2 { return Line(small: "Tap a loop to bring it in, or a number for the whole part.") }
       if m.picture.memory >= 60 { return Line(small: "The loops have used \(m.picture.memory) % of their room. Clear one you do not need.") }

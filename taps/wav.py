@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What is in a recording the iPhone's app made: how loud each stretch of 100 ms is, and where something starts.
+"""What is in a recording one of the apps made: how loud each stretch of 100 ms is, and where something starts.
 
 python3 -I taps/wav.py FILE.wav      (24-bit stereo at 48 kHz, as the app writes them)
 

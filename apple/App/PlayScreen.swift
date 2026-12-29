@@ -51,6 +51,7 @@ struct PlayScreen: View {
   @EnvironmentObject private var app: Afterglow
   @StateObject private var desk = Desk()
   @StateObject private var songs = Songs()
+  @EnvironmentObject private var takes: Takes
   @State private var song = false
   @State private var touch = false
   /// A page or a sheet is over this one, or still on its way out.
@@ -70,10 +71,10 @@ struct PlayScreen: View {
     }
     .sheet(isPresented: shown(.instruments), onDismiss: uncover) { InstrumentsView().environmentObject(app) }
     .sheet(isPresented: $song, onDismiss: uncover) {
-      SongSheet().environmentObject(app).environmentObject(desk).environmentObject(songs).presentationDetents([.large]).presentationDragIndicator(.visible)
+      SongSheet().environmentObject(app).environmentObject(desk).environmentObject(songs).environmentObject(takes).presentationDetents([.large]).presentationDragIndicator(.visible)
     }
     // (a recording can end by itself at any time: its sheet waits for the others, or iOS would never show it)
-    .sheet(item: Binding(get: { covered ? nil : app.taken }, set: { app.taken = $0 })) { TakenSheet(taken: $0) }
+    .sheet(item: Binding(get: { covered ? nil : takes.made }, set: { takes.made = $0 })) { TakenSheet(made: $0) }
     .fullScreenCover(isPresented: $touch, onDismiss: uncover) {
       TouchPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)
     }
@@ -87,7 +88,7 @@ struct PlayScreen: View {
     .onChange(of: app.ready, initial: true) { _, ready in
       guard ready else { return }
       desk.follow(app)
-      songs.follow(app, desk)
+      songs.follow(AfterglowHome(app, desk))
 #if DEBUG
       Shots.pose(app, desk, song: { song = true }, touch: { touch = true })
 #endif
@@ -208,6 +209,7 @@ struct PanelShape: Shape {
 /// The song on the left; what is connected, on the right.
 struct TopBar: View {
   @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var takes: Takes
   @Binding var song: Bool
   /// When the click sounds, as a player says it (GS_CLICK).
   static let clicks = ["While recording", "Always", "Only the count-in", "Never"]
@@ -228,7 +230,7 @@ struct TopBar: View {
       .buttonStyle(Dims())
       .accessibilityLabel("Key \(TopBar.key(app)), speed \(s.tempo)")
       .accessibilityHint("Changes the key, the scale, the speed and the volume")
-      if app.taking { TakeButton() } else { Menu {
+      if takes.going { TakeButton() } else { Menu {
         Picker("The click sounds", selection: Binding(get: { app.song.click }, set: { app.setClick($0) })) {
           ForEach(0..<TopBar.clicks.count, id: \.self) { i in Text(TopBar.clicks[i]).tag(i) }
         }
