@@ -26,8 +26,8 @@ In the code Cacophony has its old name, AFTERGLOW (its scheme in Xcode is Afterg
 **What works,** shown by tests, in simulators and with pretend instruments: the touch grid with all five dimensions of touch, 31 built-in
 sounds (three of them kits), 19 scales, four tracks with twelve loops each that are kept when the app closes, "Keep that" (a loop of what was
 just played), many songs, Undo and Redo, mixer, chords, arpeggiator, effects, packs as zips, search and favourites for sounds. Atelier has the stage for a
-Lightpad, LUMI keys and a second Lightpad, each with its own sound, and seven touch layouts. Cacophony records what is heard to a
-sound file. The instruments' drivers have run on real ones, by cable from a Windows PC.
+Lightpad, LUMI keys and a second Lightpad, each with its own sound, and seven touch layouts. Both record what is heard to a sound
+file. The instruments' drivers have run on real ones, by cable from a Windows PC.
 
 **What a player would miss,** checked in the code:
 
@@ -35,7 +35,7 @@ sound file. The instruments' drivers have run on real ones, by cable from a Wind
   Lightpad (a kit shows its drums); settings for the touch's sensitivity; a way to load a Scala tuning (`apple/Kit/GlowTouch.swift` can);
   the apps as plug-ins; Ableton Link.
 - **Cacophony:** the seven touch layouts.
-- **Atelier:** its sound as a file; pages on the Lightpad; five controls named by each sound; a chord's own shape when it is
+- **Atelier:** pages on the Lightpad; five controls named by each sound; a chord's own shape when it is
   played from pads or keys (the wheel has it); shaping each layer of the arpeggiator; chord and arpeggio lights on the LUMI keys.
 
 **Nobody has listened yet** to the glide and to how built-in sounds answer to pressure: they were measured.
