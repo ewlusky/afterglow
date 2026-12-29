@@ -274,6 +274,34 @@ public final class GlowEngine {
   public static let clickCount = 4
   public func clickName(_ i: Int) -> String { text(names.g_click_name(Int32(i))) }
 
+  // MARK: the Drums generator (AG_HUB, ADR-001 Slice 1)
+
+  /// The groove's styles (GS_N_GROOVE_STYLES of them).
+  public var grooveStyleCount: Int { Int(get(GS_N_GROOVE_STYLES)) }
+  public func grooveStyleName(_ i: Int) -> String { text(names.g_groove_style_name(Int32(i))) }
+
+  /// The notes the groove would play over `bars` bars from its top, as the screens' copy has its settings
+  /// (glow_groove_notes): nil when there are none, more than `HubDrums.maxNotes`, or for bad bars.
+  public func grooveNotes(bars: Int) -> [glow_note]? {
+    let count = Int(glow_groove_notes(raw, Int32(bars), nil, 0))
+    guard count > 0, count <= HubDrums.maxNotes else { return nil }
+    var notes = [glow_note](repeating: glow_note(on: 0, len: 0, note: 0, vel: 0, pad: 0, flags: 0), count: count)
+    let got = notes.withUnsafeMutableBufferPointer { buf in
+      glow_groove_notes(raw, Int32(bars), buf.baseAddress, Int32(buf.count))
+    }
+    return Int(got) == count ? notes : nil
+  }
+
+  /// A written loop into a track's slot for the audio thread's next 32 frames (glow_loop_put): 1 sent, 0 busy (four
+  /// in flight) or no room, -1 bad arguments. `flags` 1 (GLOW_LOOP_HANDOVER): the groove on that track stops in the
+  /// block the loop starts.
+  @discardableResult
+  public func putLoop(track: Int, slot: Int, bars: Int, notes: [glow_note], flags: Int32) -> Int32 {
+    notes.withUnsafeBufferPointer { buf in
+      glow_loop_put(raw, Int32(track), Int32(slot), Int32(bars), buf.baseAddress, Int32(buf.count), flags)
+    }
+  }
+
   /// The grid of the track on view as the screens paint it and a Lightpad shows it (Core/include/glow_roli.h
   /// glow_grid): `side` pads a side, `fills[row * side + column]` with row 0 at the bottom, each 0xRRGGBB.
   public func grid() -> (side: Int, kit: Bool, fills: [UInt32]) {

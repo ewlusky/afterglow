@@ -10,7 +10,7 @@ import Foundation
 extension Ink { static let worn = InkCase.glass }
 
 enum BenchModule: String, Codable, CaseIterable {
-  case sounds, shape, chords, arp, effects, loops, mixer, leftPad, rightPad
+  case sounds, shape, chords, arp, drums, effects, loops, mixer, leftPad, rightPad
 
   var title: String {
     switch self {
@@ -18,6 +18,7 @@ enum BenchModule: String, Codable, CaseIterable {
     case .shape: return "Shape"
     case .chords: return "Chords"
     case .arp: return "Arp"
+    case .drums: return "Drums"
     case .effects: return "Effects"
     case .loops: return "Loops"
     case .mixer: return "Mixer"
@@ -32,6 +33,7 @@ enum BenchModule: String, Codable, CaseIterable {
     case .shape: return "the sound’s three knobs"
     case .chords: return "one finger plays them"
     case .arp: return "held notes, one by one"
+    case .drums: return "a drummer on a kit"
     case .effects: return "four on the whole mix"
     case .loops: return "record, layer, bring in"
     case .mixer: return "how loud each player is"
@@ -39,7 +41,7 @@ enum BenchModule: String, Codable, CaseIterable {
     }
   }
   /// It is about the player in front.
-  var isPlayers: Bool { [.sounds, .shape, .chords, .arp].contains(self) }
+  var isPlayers: Bool { [.sounds, .shape, .chords, .arp, .drums].contains(self) }
   /// How it can look and play; the first is how it comes.
   var faces: [BenchFace] {
     switch self {
@@ -48,7 +50,7 @@ enum BenchModule: String, Codable, CaseIterable {
     case .chords: return [.settings, .large]
     case .arp: return [.steps, .rings]
     case .effects: return [.faders, .fields]
-    case .loops, .mixer, .leftPad, .rightPad: return [.plain]
+    case .drums, .loops, .mixer, .leftPad, .rightPad: return [.plain]
     }
   }
   /// How high it has to be at least, with its name and its edge.
@@ -58,6 +60,7 @@ enum BenchModule: String, Codable, CaseIterable {
     case .shape: return face == .field ? 320 : 224
     case .chords: return face == .settings ? 420 : 300
     case .arp: return face == .rings ? 320 : 250
+    case .drums: return 370
     case .effects: return face == .fields ? 470 : 250
     case .loops: return 330
     case .mixer: return 246

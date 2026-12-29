@@ -338,6 +338,7 @@ private struct BenchContent<Header: View>: View {
     case .chords, .arp: HandNote.drums(Ink.track(desk.front), other: "Pick another player at the top.") { desk.openSounds() }
     case .sounds: SoundsPanel(module: true, done: { desk.fold(true) }).environment(\.soundRows, cell.face == .names)
     case .shape: BenchShape(field: cell.face == .field)
+    case .drums: BenchDrums()
     case .effects: if cell.face == .fields { EffectsPage(wide: false, margin: 0, module: true) } else { BenchEffects() }
     case .loops: LoopsPage(margin: 0)
     case .mixer: BenchMixer()
@@ -483,6 +484,160 @@ private struct BenchMixer: View {
         .frame(width: 64)
         .accessibilityAddTraits(muted ? .isSelected : [])
     }
+  }
+}
+
+/// The Drums generator (ADR-001 Slice 1b): the groove's style, four faders, swing, vary and pads, and writing it as a
+/// loop of the front player's kit track.
+private struct BenchDrums: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  @State private var drums = HubDrums()
+  @State private var held = false
+  @State private var status = ""
+  private static let groups = ["KICK", "SNARE", "HATS", "PERC"]
+
+  var body: some View {
+    let t = desk.front, ink = Ink.track(t), strip = desk.strip(t), kit = strip?.kit ?? false
+    let p = model.picture, busy = p.recording >= 0
+    let bars = GenLength.bars(firstBars: p.firstBars, phrase: HubDrums.phraseBars)
+    VStack(spacing: 5) {
+      HStack(spacing: 8) {
+        Menu {
+          ForEach(0..<max(1, model.engine?.grooveStyleCount ?? 1), id: \.self) { s in
+            Way(words: styleName(s), on: drums.style == s) { change { $0.style = s } }
+          }
+        } label: {
+          HStack(spacing: 6) {
+            Text(styleName(drums.style)).font(.look(15.5)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundColor(Ink.dim.color)
+          }
+          .frame(height: 44)
+          .contentShape(Rectangle())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .disabled(!kit || busy)
+        Button {
+          if p.grooveOn { model.stopGroove() } else { model.startGroove(track: t) }
+        } label: { Text(p.grooveOn ? "Stop" : "Try") }
+          .buttonStyle(Chip(on: p.grooveOn, fill: ink.button, lit: ink.high, size: 15, wide: false))
+          .frame(width: 74)
+          .disabled(!kit || busy)
+      }
+      HStack(spacing: 2) {
+        ForEach(0..<HubDrums.groups, id: \.self) { g in
+          fader(Self.groups[g], drums.density[g], ink) { v in change { $0.density[g] = v } }
+        }
+      }
+      .frame(maxHeight: .infinity)
+      HStack(spacing: 2) {
+        fader("SWING", drums.swing, ink) { v in change { $0.swing = v } }
+        fader("VARY", drums.vary, ink) { v in change { $0.vary = v } }
+      }
+      .frame(height: 58)
+      lanes(sound: strip?.sound ?? 0, ink: ink, kit: kit, busy: busy)
+      HStack(spacing: 8) {
+        Text("Fill")
+          .font(.look(15.5))
+          .foregroundColor((held || p.grooveFill ? ink.high : Ink.cream).color)
+          .frame(maxWidth: .infinity, minHeight: 44)
+          .background((held || p.grooveFill ? ink.button : Ink.raised).color)
+          .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+          .contentShape(Rectangle())
+          .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+              if !held, !busy, kit { held = true; model.grooveFill(true) }
+            }
+            .onEnded { _ in
+              if held { held = false; model.grooveFill(false) }
+            })
+          .opacity(!kit || busy ? 0.42 : 1)
+          .allowsHitTesting(kit && !busy)
+          .accessibilityLabel("Fill while held")
+        Button {
+          let slot = model.writeGroove(track: t, bars: bars)
+          status = slot.map { "Written to slot \($0 + 1) · \(bars) bar\(bars == 1 ? "" : "s")" } ?? "Not written"
+        } label: { Text("Write") }
+          .buttonStyle(Chip(on: false, fill: ink.button, lit: ink.high, size: 15, wide: true))
+          .frame(maxWidth: .infinity)
+          .disabled(!kit || busy)
+          .accessibilityLabel("Write the groove as a loop of \(bars) bars")
+      }
+      .frame(height: 44)
+      Text(line(kit: kit, picture: p, bars: bars))
+        .font(.look(12.5, .medium))
+        .foregroundColor(Ink.quiet.color)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .onAppear { load() }
+    .onChange(of: desk.front) { _, _ in
+      if model.picture.grooveOn { model.stopGroove() }
+      status = ""
+      load()
+    }
+    .onChange(of: model.picture.saidCode) { _, code in
+      if [26, 24, 14, 19].contains(code) { status = model.picture.said }
+    }
+  }
+
+  private func fader(_ word: String, _ value: Double, _ ink: Ink, _ set: @escaping (Double) -> Void) -> some View {
+    DotFader(label: word, value: value, ink: ink, steps: 9, set: set)
+      .frame(minHeight: 44)
+      .overlay(alignment: .bottom) {
+        Text(word).font(.look(11.5, .medium)).foregroundColor(Ink.dim.color).lineLimit(1).minimumScaleFactor(0.7)
+          .allowsHitTesting(false).accessibilityHidden(true)
+      }
+  }
+
+  @ViewBuilder private func lanes(sound: Int, ink: Ink, kit: Bool, busy: Bool) -> some View {
+    let names = (0..<HubDrums.pads).map { model.engine?.kitPadName(sound, pad: $0) ?? "PAD \($0 + 1)" }
+    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 8), spacing: 3) {
+      ForEach(0..<HubDrums.pads, id: \.self) { pad in
+        let on = drums.lanes >> UInt32(pad) & 1 != 0
+        Button {
+          change { $0.lanes ^= UInt32(1) << UInt32(pad) }
+        } label: {
+          Text(names[pad])
+            .font(.look(10, .medium))
+            .foregroundColor((on ? Ink.cream : Ink.dim).color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(maxWidth: .infinity, minHeight: 24)
+            .background((on ? ink.button : Ink.raised).color)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        }
+        .buttonStyle(Pressed())
+        .disabled(!kit || busy)
+        .opacity(kit ? 1 : 0.42)
+        .accessibilityLabel("\(names[pad]) in the groove")
+        .accessibilityValue(on ? "on" : "off")
+      }
+    }
+  }
+
+  private func styleName(_ s: Int) -> String { model.engine?.grooveStyleName(s) ?? "" }
+
+  private func load() {
+    var d = model.groove() ?? HubDrums()
+    d.track = desk.front
+    drums = d
+  }
+
+  private func change(_ how: (inout HubDrums) -> Void) {
+    var d = drums
+    how(&d)
+    drums = d
+    model.setGroove(d)
+  }
+
+  private func line(kit: Bool, picture: GlowStage.Picture, bars: Int) -> String {
+    if !kit { return "Pick a kit player at the top." }
+    if picture.recording >= 0 { return "Not while a loop is being recorded." }
+    if !status.isEmpty { return status }
+    return "Writes the groove from its first bar as a loop of \(bars) bars."
   }
 }
 

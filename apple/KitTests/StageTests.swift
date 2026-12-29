@@ -1406,4 +1406,30 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(engine.waits(.cable).notes, 0)
     XCTAssertEqual(engine.waits(.bluetooth).worstMs, 0)
   }
+
+  func testTheDrumsGeneratorWritesALoop() throws {
+    let engine = try XCTUnwrap(stageEngine())
+    let stage = GlowStage(engine: engine, keep: nil)
+    let kit = try XCTUnwrap(stage.picture().strips.first { $0.kit }?.track, "a kit on the stage")
+    _ = render(engine, frames: 4800)
+    _ = stage.picture()
+    XCTAssertTrue(stage.startGroove(track: kit), "the kit's parts are made ready and the groove starts")
+    _ = render(engine, frames: 4800)
+    var p = stage.picture()
+    XCTAssertTrue(p.grooveOn, "the groove plays")
+    let bars = GenLength.bars(firstBars: p.firstBars, phrase: HubDrums.phraseBars)
+    XCTAssertEqual(bars, 4, "no loop yet: four bars")
+    let slot = try XCTUnwrap(stage.write(track: kit, bars: bars), "the groove's notes written")
+    _ = render(engine, frames: 4800)
+    p = stage.picture()
+    XCTAssertEqual(p.saidCode, 26, "SAY_WRITTEN: \(p.said)")
+    XCTAssertEqual(p.saidArgument, kit | (slot << 4) | (bars << 8))
+    XCTAssertEqual(p.strips[kit].slots.bars[slot], bars, "the slot holds the written loop")
+    XCTAssertTrue(p.canUndo, "a write is one undo step")
+    stage.undo()
+    _ = render(engine, frames: 4800)
+    p = stage.picture()
+    XCTAssertEqual(p.strips[kit].slots.bars[slot], 0, "undo takes the written loop back")
+    stage.stopGroove()
+  }
 }
