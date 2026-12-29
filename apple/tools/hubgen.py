@@ -175,12 +175,11 @@ def read_gs():
     open_ = raw.find("{", open_)
     end = raw.find("};", start)
     vals = enum_values(raw[open_ + 1:end], set())
-    expected = {"GS_FX_LATCH": 54, "GS_GV_TRACK": 80, "GS_GV_LANES": 85, "GS_N_GROOVE_STYLES": 92, "GS_PE_LAST": 93}
+    expected = {"GS_FX_LATCH": 54, "GS_FX_MASK": 55, "GS_GV_TRACK": 80, "GS_GV_LANES": 85, "GS_N_GROOVE_STYLES": 92,
+                "GS_PE_LAST": 93}
     for name, want in expected.items():
         if vals.get(name) != want:
             raise SystemExit("hubgen: ipad/core/glue.h %s = %r, expected %r" % (name, vals.get(name), want))
-    if 55 in vals.values():
-        raise SystemExit("hubgen: GS number 55 is taken; GS_FX_MASK was to live there (ADR-001 D8)")
     return vals
 
 
