@@ -312,9 +312,12 @@ final class AtelierModel: ObservableObject {
   /// A track's sound when it is a person's own (GlowPackSound.id); nil: a built-in one, also while the person's own is
   /// still on its way back after a launch.
   func packSound(track: Int) -> String? {
-    guard let id = stage?.packSounds[track], !id.isEmpty, let engine = engine, Int(engine.get(GS_SOUND, track)) >= engine.builtinCount else { return nil }
+    guard let id = stage?.packSounds[track], !id.isEmpty, let engine = engine, !engine.isOwn(sound: Int(engine.get(GS_SOUND, track))) else { return nil }
     return id
   }
+
+  /// A finger of the screen's own on a punch-in leans in so far, 0 ... 1; nil: it left (GlowStage.punch).
+  func punch(_ pad: Int, _ lean: Double?) { stage?.punch(pad, lean: lean) }
 
   /// A person gives a track a sound: the engine's number of a built-in one, or of a pack's that the engine holds.
   func setSound(_ number: Int, track: Int) {

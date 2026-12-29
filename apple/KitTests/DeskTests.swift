@@ -816,6 +816,133 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(Set(drawn.pads.map { $0.tile.label }).count, 16, "sixteen drums, each by its name")
   }
 
+  // MARK: the punch-ins
+
+  func testThePunchInsAreTheEngines() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    XCTAssertEqual(Punch.pads.count, Punch.count)
+    for p in 0..<Punch.count {
+      if p < Punch.effects { XCTAssertEqual(Punch.pads[p].name, engine.kitPadName(GlowEngine.punchIns, pad: p)) }
+      XCTAssertEqual(Punch.pads[p].steps.count, 4)
+      for z in 0..<4 {
+        for i in 0...200 {
+          for deal in [0, 7, 15] {
+            let v = Punch.shape(p, Double(i) / 200, step: z, deal: deal, time: 3.3)
+            XCTAssertTrue(v >= 0 && v <= 1.01, "\(Punch.pads[p].name) \(z) at \(i): \(v)")
+          }
+        }
+        // (what is said of it fits the line)
+        var m = try stage()
+        m.page = .effects
+        m.punching = true
+        m.punch = (name: "Triplet", does: Punch.pads[p].steps[z], all: z == 3)
+        let l = StageGuide.line(m)
+        XCTAssertLessThan((l.big ?? "").count, 48)
+        XCTAssertLessThan(l.small.count, 62)
+      }
+    }
+    // an effect's pad is the card's: another effect there, another name
+    engine.set(GS_FX_KIND, 0, 13)
+    XCTAssertEqual(engine.kitPadName(GlowEngine.punchIns, pad: Punch.effects), Effects.name(13, engine))
+    XCTAssertEqual([0, 0.22, 0.3, 0.6, 1].map { Punch.step($0) }, [0, 0, 1, 2, 3])
+    XCTAssertNil(Punch.spoken(GlowStage.Punches()).map { $0.pad })
+    XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << 2 | 1 << 13, now: 2, step: 1)).map { [$0.pad, $0.step] }, [2, 1])
+    XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << Punch.gate, now: -1, step: 3)).map { [$0.pad, $0.step] }, [Punch.gate, 3])
+    XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << 13, now: -1, step: 0)).map { $0.pad }, 13)
+  }
+
+  func testEveryPunchInIsUnderItsFinger() {
+    for (w, h) in [(1093.0, 420.0), (704.0, 800.0), (388.0, 388.0), (258.0, 258.0), (188.0, 188.0)] {
+      let b = Punch.Board(width: w, height: h)
+      XCTAssertEqual(4 * b.cell.w + 3 * b.gap, w, accuracy: 0.01)
+      XCTAssertEqual(4 * b.cell.h + 3 * b.gap, h, accuracy: 0.01)
+      for p in 0..<Punch.count {
+        XCTAssertEqual(b.pad(b.middle(p).x, b.middle(p).y), p)
+        XCTAssertEqual(b.pad(b.corner(p).x + 1, b.corner(p).y + 1), p)
+        XCTAssertEqual(b.pad(b.corner(p).x + b.cell.w - 1, b.corner(p).y + b.cell.h - 1), p)
+      }
+      XCTAssertEqual(b.pad(1, h - 1), 0, "the first is at the foot on the left")
+      XCTAssertEqual(b.pad(w - 1, 1), 15)
+      XCTAssertNil(b.pad(-1, 5))
+      XCTAssertEqual(b.lean(up: 0, force: 0), 0, "a light touch is the effect as it is meant to be")
+      XCTAssertEqual(b.lean(up: -80, force: 0), 0)
+      XCTAssertEqual(b.lean(up: 160, force: 0), 1, "a thumb's way is all of it")
+      XCTAssertEqual(b.lean(up: 0, force: 1), 1)
+      XCTAssertGreaterThan(b.lean(up: 60, force: 0), b.lean(up: 30, force: 0))
+
+      // what is drawn stays on its pad, and in the room the GPU has for it
+      var s = Punch.Scene(), strings = Punch.Strings(), list = LightList(room: Punch.room + 1)
+      (s.width, s.height, s.loud, s.time) = (w, h, 1, 12.3)
+      s.held = 0xFFFF
+      s.lit = [Double](repeating: 1, count: Punch.count)
+      s.step = [Int](repeating: 3, count: Punch.count)
+      Punch.draw(s, &strings, in: &list)
+      XCTAssertLessThanOrEqual(list.shapes.count, Punch.room)
+      XCTAssertEqual(list.shapes.filter { $0.kind == LightShape.tile }.count, Punch.count)
+      for q in list.shapes {
+        XCTAssertGreaterThan(Double(q.centre.x - q.extent.x), -1)
+        XCTAssertGreaterThan(Double(q.centre.y - q.extent.y), -1)
+        XCTAssertLessThan(Double(q.centre.x + q.extent.x), w + 1)
+        XCTAssertLessThan(Double(q.centre.y + q.extent.y), h + 1)
+      }
+    }
+  }
+
+  /// A finger on a punch-in is the screen's own, or a note of the player whose sound they are, for as long as it is down.
+  func testAPunchInIsHeldAsItCameDown() {
+    var hands = PunchHands(), own: [String] = [], sent: [[Int]] = []
+    func touch(_ pad: Int, _ lean: Double?, _ track: Int?) {
+      hands.touch(pad, lean, track: track, own: { own.append("\($0) " + ($1.map { String(format: "%.2f", $0) } ?? "up")) }) { sent.append([$0, $1, $2, $3]) }
+    }
+    touch(3, 0, nil)
+    touch(3, 0.001, nil)                                // (nothing that is heard)
+    touch(3, 0.5, 2)                                   // (the player came to have them meanwhile)
+    touch(3, nil, 2)
+    XCTAssertEqual(own, ["3 0.00", "3 0.50", "3 up"])
+    XCTAssertTrue(sent.isEmpty)
+    touch(0, 0, 2)
+    touch(15, 1, 2)
+    XCTAssertTrue(hands.holds(0) && hands.holds(15))
+    XCTAssertEqual(sent, [[0xE1, 0, 64, 2], [0xB1, 74, 64, 2], [0xD1, 0, 0, 2], [0x91, 36, 100, 2], [0xE2, 0, 64, 2], [0xB2, 74, 64, 2], [0xD2, 127, 0, 2], [0x92, 51, 100, 2]])
+    sent = []
+    touch(0, 1, nil)
+    touch(0, nil, nil)
+    touch(15, nil, nil)
+    touch(15, nil, nil)
+    touch(16, 1, nil)
+    XCTAssertEqual(sent, [[0xD1, 127, 0, 2], [0x81, 36, 64, 2], [0x82, 51, 64, 2]])
+    XCTAssertEqual(own.count, 3)
+  }
+
+  /// And the engine takes those notes as they are meant: a pad, leaned into.
+  func testAPlayersPunchInsLeanIn() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil)
+    stage.setSound(GlowEngine.punchIns, track: 2)
+    var hands = PunchHands()
+    func touch(_ pad: Int, _ lean: Double?) {
+      hands.touch(pad, lean, track: 2, own: { _, _ in XCTFail("the screen's own") }) { s, a, b, t in
+        engine.midi(.screen, from: GlowStage.surface(GlowStage.Seat(rawValue: t) ?? .left), pad: true, s, a, b)
+      }
+    }
+    // (not `render`: that takes the engine's newest picture for itself)
+    func later() -> GlowStage.Punches {
+      var l = [Float](repeating: 0, count: 9600), r = l
+      engine.pump()
+      glow_render(engine.raw, &l, &r, 9600, 0)
+      return stage.picture().punches
+    }
+    XCTAssertEqual(later().down, 0)
+    touch(10, 0)
+    XCTAssertEqual(later().down, 1 << 10)
+    touch(10, nil)
+    touch(4, 0)
+    XCTAssertEqual(later(), GlowStage.Punches(down: 1 << 4, now: 4, step: 0))
+    touch(4, 1)
+    XCTAssertEqual(later().step, 3)
+    touch(4, nil)
+    XCTAssertEqual(later().down, 0)
+  }
+
   // MARK: the keys
 
   func testTheKeysFollowTheHand() {

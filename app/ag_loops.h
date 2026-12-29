@@ -672,6 +672,11 @@ static void take_finalize(int t, int bars)
   for (int i = a->ev0; i < i1; i++) {
     lev *e = lev_at(k, i);
     int32_t ph = p0 + LEV_T(e) - wraps;
+#ifdef AG_PUNCH
+    /* a punch-in held up to the end: the take closes some frames past its last line, and there its finger is let go. Taken
+       round, that would let the pad go right after the loop's first line, as it begins */
+    if (ph >= L && ph < L + U_BEAT / 8 && LEV_K(e) == LE_OFF && ag_prm.tr[t].sound == AG_SOUND_PUNCH) ph = L - 1;
+#endif
     if (ph >= L) {
       while (ph >= L) { ph -= L; wraps += L; }
       if (k->nlap >= LP_LAPS) { k->nev = i; break; }   /* (no lap left: the rest goes) */

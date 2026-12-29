@@ -1,11 +1,36 @@
-// ATELIER for the iPad – four effects on the whole mix, each a field to touch: across is one knob, up another, and it is on
-// while a finger is there, or for as long as it is left on. White is what it adds to the player in front, measured.
+// ATELIER for the iPad – what works on the whole mix. Four effects, each a field to touch: across is one knob, up another, and
+// it is on while a finger is there, or for as long as it is left on. White is what it adds to the player in front, measured.
+// Or the punch-ins (PunchPage.swift).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
 import GlowKit
 
 struct EffectsPage: View {
+  @EnvironmentObject private var desk: StageDesk
+  let layout: StageLayout
+
+  var body: some View {
+    VStack(spacing: 10) {
+      HStack(spacing: 8) {
+        way("Four effects", punches: false)
+        way("Punch-ins", punches: true)
+      }
+      .frame(maxWidth: 420)
+      if desk.punching { PunchPage() } else { EffectCards(layout: layout) }
+    }
+    .padding(.top, 8)
+    .padding(.horizontal, layout.margin)
+  }
+
+  private func way(_ words: String, punches: Bool) -> some View {
+    Button { desk.punching = punches } label: { Text(words) }
+      .buttonStyle(Chip(on: desk.punching == punches, height: 44, size: 15.5, round: 22))
+      .accessibilityAddTraits(desk.punching == punches ? .isSelected : [])
+  }
+}
+
+private struct EffectCards: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   let layout: StageLayout
@@ -43,8 +68,6 @@ struct EffectsPage: View {
       }
       whole
     }
-    .padding(.top, 8)
-    .padding(.horizontal, layout.margin)
     .onChange(of: of, initial: true) { _, new in
       later?.cancel()
       let w = DispatchWorkItem { measure(new) }
