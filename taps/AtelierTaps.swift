@@ -167,6 +167,12 @@ final class AtelierTaps: Taps {
     wait(0.5)
     try tap("Surprise me")
     wait(1)
+    // (chance may give both the same sound, and one tile is then both of them)
+    func given(_ seat: String) -> String? { look().last { $0.label.contains(", \(seat), ") }?.label.components(separatedBy: ", ").first }
+    for _ in 0..<5 where given("Keys") == given("Left pad") {
+      try tap("Surprise me")
+      wait(1)
+    }
     try tap("Close")
     try see("Keep that")
     let stayed = [parts(0).name, parts(1).name]
