@@ -1450,4 +1450,23 @@ final class StageTests: XCTestCase {
     _ = render(engine, frames: 480)
     glow_midi_from(engine.raw, GlowPort.midi.rawValue, 7, 0, 1, 0x81, 60, 0)
   }
+
+  /// The FX mask (GS_FX_MASK, AG_HUB, ADR-001 D8): one bit a track; 0xF as it comes; only four bits kept.
+  func testTheFxMaskThroughTheEngineAndStage() throws {
+    let engine = try XCTUnwrap(stageEngine())
+    let stage = GlowStage(engine: engine, keep: nil)
+    XCTAssertEqual(stage.fxMask, 15, "0xF as it comes: every track through the shared effects and the FX pad")
+    XCTAssertEqual(engine.fxMask, 15)
+    stage.fxMask = 0xE
+    XCTAssertEqual(stage.fxMask, 14, "a bit a track: track 0 clear, the other three through")
+    XCTAssertEqual(engine.get(GS_FX_MASK), 14, "the engine's screens' copy has it")
+    stage.fxMask = 31
+    XCTAssertEqual(engine.fxMask, 15, "only the four tracks' bits are kept")
+    stage.fxMask = -1
+    XCTAssertEqual(stage.fxMask, 0, "a negative mask is none through the effects")
+    engine.fxMask = 5
+    XCTAssertEqual(stage.fxMask, 5, "the stage reads the engine's mask")
+    engine.fxMask = 15
+    XCTAssertEqual(stage.fxMask, 15)
+  }
 }

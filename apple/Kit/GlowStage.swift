@@ -735,6 +735,13 @@ public final class GlowStage {
   /// When the loops' click sounds (GS_CLICK: recording, always, the count-in only, off).
   public func setClick(_ mode: Int) { engine.set(GS_CLICK, 0, Float(mode)) }
 
+  /// The FX pad's whole-pad mask (GS_FX_MASK, AG_HUB, ADR-001 D8): one bit a track, 1 = that track's dry goes through the
+  /// shared effects and the FX pad, 0 = its dry after them. 15 (all through) as it comes; only the four tracks' bits are kept.
+  public var fxMask: Int {
+    get { engine.fxMask }
+    set { engine.fxMask = newValue }
+  }
+
   // MARK: the Drums generator (the groove; AG_HUB, ADR-001 Slice 1)
 
   /// The groove's settings as the engine has them (GS_GV_*).

@@ -63,6 +63,16 @@ public final class GlowEngine {
 
   public func set<W: BinaryInteger>(_ what: W, _ a: Int = 0, _ v: Float) { glow_set(raw, Int32(what), Int32(a), v) }
   public func get<W: BinaryInteger>(_ what: W, _ a: Int = 0) -> Float { glow_get(raw, Int32(what), Int32(a)) }
+
+  // MARK: the FX mask (AG_HUB, ADR-001 Slice 3)
+
+  /// The FX pad's whole-pad mask (GS_FX_MASK, 55): one bit a track, 1 = that track's dry goes through the shared effects
+  /// and the FX pad, 0 = its dry after them. 15 (all through) as it comes; only the four tracks' bits are kept.
+  public var fxMask: Int {
+    get { Int(self.get(GS_FX_MASK)) & 0xF }
+    set { self.set(GS_FX_MASK, 0, Float(max(0, min(0xF, newValue)))) }
+  }
+
   /// The track the screens' grid shows.
   public func view(track: Int) { glow_view(raw, Int32(track)) }
   /// Another track is played from now on, and shown (the player's PE_SELECT, app/ag_play.h).
