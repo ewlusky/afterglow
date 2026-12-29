@@ -41,6 +41,7 @@ enum {
   GS_ARP_ON = 40, GS_ARP_PRESET = 41, GS_ARP_PATTERN = 42, GS_ARP_DENSITY = 43, GS_ARP_OCTAVES = 44, GS_ARP_LATCH = 45,
   /* an FX slot: a = the slot */
   GS_FX_KIND = 50, GS_FX_X = 51, GS_FX_Y = 52, GS_FX_Z = 53, GS_FX_LATCH = 54,
+  GS_FX_MASK = 55,             /* (AG_HUB) the FX pad's whole-pad mask: a bit a track, 1 through the effects, 0 dry after them */
   GS_VOICE_LIMIT = 60,
   GS_VOICE_SPARE = 61,         /* (AG_SPARE: the native apps) voices kept back, so that a note which gives way to another
                                   fades out in its own voice instead of being cut off: 0 none, as ever; at most 8 */

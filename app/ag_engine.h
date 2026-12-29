@@ -123,6 +123,10 @@ typedef struct {
   float room;                         /* how far past 1 the output may go before the app's output clips: 1 at MASTER's
                                          top, more below it (at most 16). The speaker's voice limits to it */
   ag_fx_slot fx[AG_FX_SLOTS];         /* the FX pad's seven slots (ag_fx.h) */
+#ifdef AG_HUB
+  int32_t fx_mask;                    /* (AG_HUB, GS_FX_MASK) a bit a track: 1 = its dry goes through the shared effects and
+                                         the FX pad; 0 = its dry, summed after the FX pad and before the click. 15 as it comes */
+#endif
 #ifdef AG_ROOM_DENSE
   int32_t dense;                      /* 1: the room is dense from its first moment (a diffuser on its way in) */
 #endif

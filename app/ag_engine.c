@@ -1177,7 +1177,18 @@ void ag_track_off(int track)
 }
 
 /* ================================================================ rendering ====================================== */
-enum { B_L, B_R, B_CHO, B_DLY, B_REV, B_N };
+enum { B_L, B_R, B_CHO, B_DLY, B_REV, B_L2, B_R2, B_N };
+#ifdef AG_HUB
+/* (AG_HUB, T10) the FX pad's whole-pad mask: a bit a track. 1: its dry goes through the shared effects and the FX pad
+   (B_L/B_R), as before; 0: its dry goes to the second pair (B_L2/B_R2), summed after the FX pad and before the click.
+   0xF (all through) as it comes. */
+static int fx_through(int track) { return (ag_prm.fx_mask >> (track & 3)) & 1; }
+#define FX_L(track) (fx_through(track) ? B_L : B_L2)
+#define FX_R(track) (fx_through(track) ? B_R : B_R2)
+#else
+#define FX_L(track) B_L
+#define FX_R(track) B_R
+#endif
 typedef struct {
   float x[B_N][AG_BLOCK]; float pk[AG_TRACKS]; int used[B_N];
 #ifdef AG_SYNTH_SLOTS
@@ -1492,7 +1503,7 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   float i1 = v->f1, i2 = v->f2, i3 = v->f3, i4 = v->f4, v1, v2, k = v->ck, A1 = v->ca1, A2 = v->ca2, A3 = v->ca3;
   float dk = 0, dA1 = 0, dA2 = 0, dA3 = 0;
   if (ft != F_OFF) { float in = 1.0f / (float)n; dk = (c.k - k) * in; dA1 = (c.a1 - A1) * in; dA2 = (c.a2 - A2) * in; dA3 = (c.a3 - A3) * in; }
-  float *L = b->x[B_L] + o, *R = b->x[B_R] + o, y[AG_SUB];
+  float *L = b->x[FX_L(v->track)] + o, *R = b->x[FX_R(v->track)] + o, y[AG_SUB];
 #ifdef AG_PCM
   float j1 = v->j1, j2 = v->j2, j3 = v->j3, j4 = v->j4;
 #endif
@@ -1661,7 +1672,7 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
   v->d_t += dts;
   float pan = f_clamp(t->pan + (float)((v->drum & 3) - 1.5f) * 0.12f, -1.0f, 1.0f);
   float gl = fsin((pan + 1.0f) * 0.125f + 0.25f) * 1.41421f, gr = fsin((pan + 1.0f) * 0.125f) * 1.41421f;
-  float *L = b->x[B_L] + o, *R = b->x[B_R] + o, sd = s->dly * space_g, sr = s->rev * space_g;
+  float *L = b->x[FX_L(v->track)] + o, *R = b->x[FX_R(v->track)] + o, sd = s->dly * space_g, sr = s->rev * space_g;
   for (int i = 0; i < n; i++) { L[i] += y[i] * gl; R[i] += y[i] * gr; }
   if (sd > 0.001f) { float *E = b->x[B_DLY] + o; for (int i = 0; i < n; i++) E[i] += y[i] * sd; b->used[B_DLY] = 1; }
   if (sr > 0.001f) { float *Q = b->x[B_REV] + o; for (int i = 0; i < n; i++) Q[i] += y[i] * sr; b->used[B_REV] = 1; }
@@ -1688,7 +1699,7 @@ static void host_render(bus_t *b, int nf)
     if (q->gl < 0) { q->gl = gl; q->gr = gr; }             /* (it starts, or on another track) */
     q->h.render(q->h.ctx, l, r, nf); q->at = 0;
     float al = q->gl, ar = q->gr, dl = (gl - al) * (1.0f / (float)nf), dr = (gr - ar) * (1.0f / (float)nf), raw = 0;
-    float *L = b->x[B_L], *R = b->x[B_R];
+    float *L = b->x[FX_L(q->track)], *R = b->x[FX_R(q->track)];
     for (int i = 0; i < nf; i++) {
       float x = l[i], y = r[i], m = f_abs(x) > f_abs(y) ? f_abs(x) : f_abs(y);
       if (m > raw) raw = m;
@@ -1903,7 +1914,7 @@ void ag_engine_init(float sr)
   for (int t = 0; t < AG_TRACKS; t++) { parts_reset(t); PT_ON[t] = 0; }
 #endif
 #ifdef AG_HUB
-  memset(ag_mod, 0, sizeof ag_mod); ag_mod_n = 0;
+  memset(ag_mod, 0, sizeof ag_mod); ag_mod_n = 0; ag_prm.fx_mask = 15;
 #endif
   fx_init();
 }
@@ -2454,6 +2465,13 @@ void ag_block_end(float *out_l, float *out_r)
     pfx_sub(b0, b1, o, dl, dr);                            /* the presets' own effects, each on its track */
 #endif
     fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */
+#ifdef AG_HUB
+    if (ag_prm.fx_mask != 15) {                            /* (AG_HUB, T10) the masked-out tracks' dry pair, after the FX pad;
+                                                              (all through, 0xF: not even a +0, so the sound is today's, bit for bit) */
+      const float *l0 = b0->x[B_L2] + o, *l1 = b1->x[B_L2] + o, *r0 = b0->x[B_R2] + o, *r1 = b1->x[B_R2] + o;
+      for (int k = 0; k < AG_SUB; k++) { dl[k] += l0[k] + l1[k]; dr[k] += r0[k] + r1[k]; }
+    }
+#endif
     click_sub(dl, dr, o);                                  /* (0.4) the loops' click */
 
     /* the output: no DC (a blocker at 3.5 Hz); with headphones a soft knee, never past the ends; on the speaker its voice,

@@ -254,6 +254,12 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_control" "$here/hub_control.c" "$e"/*.o $LIBS
   # shellcheck disable=SC2086
   $RUN "$out/hub_control" || fails=$((fails + 1))
+  # The hub's FX mask (AG_HUB, ADR-001 Slice 3 / D8): GS_FX_MASK, a bit a track; 0xF is the default and today's sound,
+  # a track's bit clear is the dry voice summed after the FX pad.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_fx_mask" "$here/hub_fx_mask.c" "$e"/*.o $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/hub_fx_mask" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # The loops' file (glow_keep.c): damaged, cut short, no room for it, and its writer ended at every step and at any moment.

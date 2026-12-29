@@ -177,6 +177,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_FX_Y: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].y = v; break;
   case GS_FX_Z: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].z = v; break;
   case GS_FX_LATCH: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].latch = iv; break;
+#ifdef AG_HUB
+  case GS_FX_MASK: ag_prm.fx_mask = iv & 15; break;              /* (AG_HUB) a bit a track: 1 through the effects, 0 dry after them */
+#endif
   case GS_VOICE_LIMIT: ag_voice_limit = iv; break;
 #ifdef AG_SPARE
   case GS_VOICE_SPARE: ag_prm.spare = iv < 0 ? 0 : iv > 8 ? 8 : iv; break;
@@ -230,6 +233,9 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_FX_Y: return ag_prm.fx[a % AG_FX_SLOTS].y;
   case GS_FX_Z: return ag_prm.fx[a % AG_FX_SLOTS].z;
   case GS_FX_LATCH: return (float)ag_prm.fx[a % AG_FX_SLOTS].latch;
+#ifdef AG_HUB
+  case GS_FX_MASK: return (float)ag_prm.fx_mask;
+#endif
 #ifdef AG_PARTS
   case GS_PARTS_ON: return (float)ag_parts_are_on(t);
   case GS_PART_SOUND: case GS_PART_PAD: case GS_PART_PITCH: case GS_PART_DECAY: case GS_PART_TONE: case GS_PART_LEVEL: case GS_PART_ROLE: return ag_part_get(t, (a >> 2) & 15, what - GS_PART_SOUND);
