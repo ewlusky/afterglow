@@ -152,7 +152,7 @@ firmware is at 0.10. Names such as `rack-q8` or `cypher2-q6` in comments are que
 ## Waiting on the owner
 
 - **Both apps on the real iPhone and iPad:** play them, and say what is right and what is wrong. In Atelier the punch-ins too: Effects, then the pads.
-- **Steer:** may it be built, and may a tap on the Lightpad's side button flip the pad between its two slots? Today a tap records. Proposed: tap flips, hold records.
+- **Steer:** may it be built? (That a tap on the Lightpad's side button flips the slot, and holding it records, is settled.)
 - **The work on the PC that is not pushed:** the looper's fixes, the Lightpad as key caps, and the edit of `SourceProcessor.cpp`.
 - **The App Store Connect entry for ATELIER Synth,** then which of its 23 sounds to keep.
 - **Three hardware trials** with a Lightpad and LUMI keys on a cable, a few minutes each ([docs/hardware-trials.md](docs/hardware-trials.md)).

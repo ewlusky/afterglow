@@ -42,9 +42,9 @@ A rack of framed modules. The owner called it "the perfect blend of styles". The
 | A tapped letter comes in on the next bar; held, it waits for the present one to end | The first is quick, the second keeps long phrases whole |
 | When the key changes the loops move too, except drums | The owner's word (27 December). Not built |
 | Backing by rules and a bank of patterns, not by a live AI model | See [Backing](#backing) |
+| A tap on the Lightpad's side button flips the slot. Holding it starts a recording, and a tap ends the take | The owner's word (29 December): one flips more often than one records. Today a tap records |
 
-**Open for the owner:** whether to build Steer now, and whether a tap on the Lightpad's side button may flip the slot. Today a tap records. Proposed: tap
-flips, hold starts a recording, a tap ends the take.
+**Open for the owner:** whether to build Steer now.
 
 ## What every module promises
 
@@ -69,7 +69,8 @@ Rules: it never steers another Steer. The first touch changes nothing; from ther
    native app uses it. It has to come out through `apple/Core/glow_roli.c` (names in `glow_rename.h`) and `GlowMIDI.swift`. The FM-1 firmware has an example: `gw_ps_fx` in `app/app.c`.
 3. **`Steer.swift`, new: an offset over a base.** Only the base may be read back and saved. `StageDesk.read()` and `keepSoon()` (line 157 on) store any knob 0.6 s after it moves, so a steered knob would
    be saved as if it had been set.
-4. **A slot for each Lightpad,** in a file of its own, saved with the song as an added field in `SongBody.swift`. `GlowStage.sideButton` (line 522) records today.
+4. **A slot for each Lightpad,** in a file of its own, saved with the song as an added field in `SongBody.swift`. `GlowStage.sideButton` (line 522) records today; it becomes tap to flip, hold to
+   record.
 5. **The effect.** `PE_FX` passes no pressure (`app/ag_play.c`, line 657), so it is on or off at a threshold.
 
 **Traps.** Touches of the picture mode are read by a 10 ms timer on the main thread from a queue of 32 that drops lifts when it is full. No lift comes when a pad is unplugged, and the mode is not
@@ -149,4 +150,4 @@ own FM-1 projects hold more that would suit: an improviser, song forms, bass lin
 
 - Lightpads snapped together arrive as one device. Two pads and the keys each get a cable, into a powered hub.
 - Bluetooth adds delay, about 30 ms with Blocks in one review: fine for steering, not for drums.
-- The iPad mini with the A17 Pro takes the Pencil Pro and the USB-C Pencil, and only the Pro feels pressure. A palm on the glass can cancel touches of fingers, so Pencil and fingers get separate areas.
+- The iPad mini with the A17 Pro takes the Pencil Pro and the USB-C Pencil, and only the Pro feels pressure. The owner has the Pro. A palm on the glass can cancel touches of fingers, so Pencil and fingers get separate areas.
