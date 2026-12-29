@@ -274,25 +274,12 @@ static inline void tr_lfo_block(tr_lfo *l, int live, double adv, double ratio, d
 
 /* ---- ramp: at a trigger it drops to 0, waits, then rises to 1; with loop on it rises again and again, the wait only once.
  * LAW ramp clock (group `ramp`, ten takes): every time the ramp keeps is 8/9 of the one written, the wait and the rise
- * alike, in seconds and in beats, at every multiplier (2 s rises in 1.778 s, 400 ms waits 357 ms). Its clock runs 9/8. */
-#define LAW_RAMP_CLOCK 1.125
-typedef struct { double t, w; float y; int on; } tr_ramp;     /* w: how far the wait has gone (LAW_RAMP_BLOCK) */
-static inline float tr_ramp_run(tr_ramp *r, double dt, double delay, double rise, int loop) {
-  double x;
-  if (!r->on) return r->y = 1;
-  r->t += dt * LAW_RAMP_CLOCK; x = r->t - delay;
-  if (x <= 0) return r->y = 0;
-  if (rise < 1e-5) rise = 1e-5;
-  if (x >= rise) { if (loop) { r->t = delay + fmod(x, rise); return r->y = (float)((r->t - delay) / rise); } return r->y = 1; }
-  return r->y = (float)(x / rise);
-}
+ * alike, in seconds and in beats, at every multiplier (2 s rises in 1.778 s, 400 ms waits 357 ms). It comes from the blocks (LAW ramp) */
+typedef struct { double w; float y; int on; } tr_ramp;     /* w: how far the wait has gone */
 /* LAW ramp (cypher2-q11-answer.md statement 8): a gate sets the wait and the ramp to 0. Each block the wait moves by
  * 64 voice frames over Delay, and in the block where it is full the ramp begins to move by 64 frames over Rise, held to
  * 1 (with Loop on it starts again from below). Always 64 frames, however short the block: that is the 8/9 above, as the
  * song's clock cuts blocks short. A time of a few frames counts as none */
-#ifndef LAW_RAMP_BLOCK
-#define LAW_RAMP_BLOCK 1
-#endif
 #define LAW_RAMP_NONE 16.0                              /* voice frames: under this a time is none */
 static inline void tr_ramp_block(tr_ramp *r, double fs, double delay, double rise, int loop) {
   double D = delay * fs, R = rise * fs;
