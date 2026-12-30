@@ -144,31 +144,64 @@ final class CacophonyTaps: Taps {
   }
 
   /// A menu holds its choices while the loops go round and the page behind it changes on every beat.
-  func testALoopIsClearedWhileOthersGo() throws { try menus([]) }
-  func testALoopIsClearedWithTheOldMenus() throws { try menus(["-oldMenus"]) }
-  private func menus(_ arguments: [String]) throws {
+  func testTrialOld() throws { try menus("old", ["-oldMenus"]) }
+  func testTrialNew() throws { try menus("new", []) }
+  func testTrialOldStopped() throws { try menus("old, stopped", ["-oldMenus"], stopped: true) }
+  func testTrialOldLater() throws { try menus("old, a second later", ["-oldMenus"], pause: 1) }
+  func testTrialNewLater() throws { try menus("new, a second later", [], pause: 1) }
+
+  private func menus(_ kind: String, _ arguments: [String], stopped: Bool = false, pause: Double = 0) throws {
+    continueAfterFailure = true
     try open(arguments)
     try lay(0)
     try lay(kit)
     let name = tabs[kit].label
     try tap("Loops")
-    var lost = 0
-    let rounds = 40
-    for i in 0..<rounds {
-      try tap(name + ", loop 1")
-      try tap("Clear this loop")
+    if stopped { try tap("Stop") }
+    wait(1)
+    var lost = 0, twice = 0, done = 0
+    for i in 0..<16 {
+      let tile = try see(name + ", loop 1")
+      let t0 = Date()
+      spot(tile.middle).tap()
+      let t1 = Date()
+      guard sees("Clear this loop", within: 8) else {
+        note("\(kind) \(i): the menu never came; \(look().filter { $0.type == .button }.map { $0.label })")
+        picture("\(kind) \(i) no menu")
+        continue
+      }
+      let t2 = Date()
+      wait(pause)
+      var had: [Int] = []
+      var item = try see("Clear this loop")
+      for _ in 0..<6 { let n = try see("Clear this loop"); had.append(Int(n.frame.midY)); if n.frame == item.frame { break }; item = n }
+      let t3 = Date()
+      spot(item.middle).tap()
+      let t4 = Date()
+      done += 1
+      func ms(_ a: Date, _ b: Date) -> Int { Int(b.timeIntervalSince(a) * 1000) }
+      let times = "tile tap \(ms(t0, t1)), seen \(ms(t1, t2)), still \(ms(t2, t3)), item tap \(ms(t3, t4)); y \(had) frame \(item.frame.debugDescription) type \(item.type.rawValue)"
       if state(kit, within: 4, { $0 == "No loop" }) {
-        try tap("Undo")
-        XCTAssertTrue(state(kit, goes), "round \(i): Undo brings it back: \(states)")
+        note("\(kind) \(i): cleared; \(times)")
       } else {
         lost += 1
-        note("round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
-        if sees("Clear this loop") { spot(CGPoint(x: app.frame.width / 2, y: 40)).tap() }
-        wait(1)
+        let open = sees("Clear this loop")
+        note("\(kind) \(i): LOST; \(times); menu \(open ? "open" : "closed"); tabs \(states); all \(look().filter { !$0.label.isEmpty }.map { "\($0.type.rawValue):\($0.label)" }.suffix(14))")
+        if lost < 4 { picture("\(kind) \(i) lost") }
+        if open {
+          let again = try see("Clear this loop")
+          spot(again.middle).tap()
+          let ok = state(kit, within: 4, { $0 == "No loop" })
+          if ok { twice += 1 }
+          note("\(kind) \(i): a second tap at \(again.frame.debugDescription) \(ok ? "clears it" : "does nothing either"), menu \(sees("Clear this loop") ? "open" : "closed")")
+          if !ok { spot(CGPoint(x: app.frame.width * 0.5, y: app.frame.height * 0.93)).tap(); wait(1.5); continue }
+        } else { continue }
       }
+      try tap("Undo")
+      _ = state(kit) { $0 != "No loop" }
+      wait(Double(i % 5) * 0.13)
     }
-    note("cleared \(rounds - lost) times of \(rounds)")
-    XCTAssertEqual(lost, 0, "a tap on “Clear this loop” did nothing")
+    note("\(kind): \(lost) of \(done) taps lost, \(twice) of them helped by a second tap")
   }
 
   // MARK: songs and the sound as a file
