@@ -21,8 +21,8 @@ tempo-synced. Five presets, pink-panel look, face/emblem art and a scope view.
 
 | key | index | name | unit | range | curve | default | source mapping / meaning |
 |---|---|---|---|---|---|---|---|
-| `time` | 0 | Time | `s` | 0.1..2 | lin | 0.32 | Source normalized `(time-0.1)/1.9`; free `seconds=0.1+1.9*v` (0.1..2 s). In sync mode the same normalized value selects the time beat grid. |
-| `rate` | 1 | Rate | `hz` | 0..50 | lin | 10 | Source normalized `rate/50`; free `hz=50*v`. In sync mode normalized value selects the reversed beat grid. |
+| `time` | 0 | Time | `s` | 0.1..2 | lin | 0.32 | Source normalized `(time-0.1)/1.9`; free `seconds=0.1+1.9*v` (0.1..2 s). In sync mode the beat step nearest to this time (within 2 s) is used (review fix); measured at 120 bpm, knob 0.30/0.64/0.98/1.32/2.00 s arrives at 0.30/0.63/0.96/1.31/1.97 s. |
+| `rate` | 1 | Rate | `hz` | 0..50 | lin | 10 | Source normalized `rate/50`; free `hz=50*v`. In sync mode the beat step nearest to `1/hz` is used (result Hz = 1/step, at most 50; default 10 Hz at 120 bpm snaps to 10.667 Hz, one pair per 0.09375 s). |
 | `density` | 2 | Density | `percent` | 0..100 | lin | 60 | `density=pct/100`; `intervals=0.1+3.9*density`; grain length `duration=intervals/max(1,hz)`. |
 | `tilt` | 3 | Tilt | `percent` | 0..100 | lin | 50 | `tilt=pct/100`; `attack=max(0.001, duration*tilt)`. |
 | `spread` | 4 | Spread | `percent` | 0..100 | lin | 50 | `spread=pct/100`; grain start scatter factor `0.5*seconds/(frames/sr)*spread`. |
@@ -32,7 +32,7 @@ tempo-synced. Five presets, pink-panel look, face/emblem art and a scope view.
 | `dry` | 8 | Dry | `norm` | 0..1 | lin | 1 | Dry gain through the source `mixerGain` 128-point table (1 -> 1.0). |
 | `wet` | 9 | Wet | `norm` | 0..1 | lin | 0.4 | Wet gain through `mixerGain` (0.4 -> 0.247501). |
 | `feedback` | 10 | Feedback | `norm` | 0..1 | lin | 0.15 | Loop feedback; module cap `min(0.8, v)` (source 1 never fades; only values above 0.8 change; presets max 0.25). |
-| `sync` | 11 | Sync | `bool` | 0..1 | lin | 0 | 0 free timing; 1 tempo-synced `grainTiming` grid at host tempo (floor 30 bpm, fallback 120). |
+| `sync` | 11 | Sync | `bool` | 0..1 | lin | 0 | 0 free timing; 1 tempo-synced: takes the beat step nearest to the Time knob within 2 s and the step nearest to 1/Rate, at host tempo (floor 30 bpm, fallback 120). Free mode output is unchanged bit for bit. |
 
 `mixerGain(v)` is the source table: 128 points `(10^(-0.6*(1-t)) - 10^-0.6)/(1 - 10^-0.6)`
 linearly interpolated at `v*127`.
@@ -41,8 +41,9 @@ linearly interpolated at `v*127`.
 
 - `grainTiming` (source): free `seconds=0.1+1.9*time`, `hz=50*rate`; sync uses
   `division(index) = (240/bpm) * ldexp({1,4/3,1.5}[index%3], index/3 - 7)`:
-  `timeIndex=nearbyint(28*time)`, `seconds = timeIndex==0 ? 0.1 : max(0.1, division(timeIndex-1))`;
-  `rateIndex=nearbyint(28*rate)`, `hz = rateIndex==0 ? 0 : min(50, 1/division(28-rateIndex))`.
+  review fix: sync picks `seconds = max(0.1, nearest(bpm, seconds_free, 2.0))` and
+  `hz = min(50, 1/nearest(bpm, 1/hz_free, 1e9))` where `nearest` scans the 28 `division(bpm,i)`
+  steps and takes the one minimizing `|log(step/wanted)|`, not longer than the cap.
   `intervals=0.1+3.9*density`; `duration=intervals/max(1,hz)`.
 - Prepare timing: tempo valid positive finite else 120, floored at 30 bpm; skipped when tempo
   unchanged or free mode already prepared. `next=seconds*sr`; first time sets `delay=next`,
@@ -84,13 +85,11 @@ linearly interpolated at `v*127`.
 
 ## Memory and module additions
 
-- `sizeof(gd_state)` = 6264 bytes; ring capacity:
-  `ceil(sr*32 + 6*(sr*4.002+2)) + 512 + 3` frames (full source storage reserve), capped so the
-  copy stays under the 32 MB kit limit (`((32<<20)-1024-sizeof(state))/8` frames).
-  44.1 kHz: 19,771,520 bytes (19.3 MB); 48 kHz: 2,689,103 frames, copy 21,519,088 bytes
-  (21,014.7 KB); 96 kHz: 4,193,393 frames, copy 33,553,408 bytes (32,767.0 KB). At 96 kHz the
-  cap is below the 5,377,679-frame source reserve (32 s sync at 30 bpm plus reverse span), so
-  reads clamp at `cap-2` for the longest synced tails; 44.1/48 kHz hold the full reserve.
+- `sizeof(gd_state)` = 6264 bytes; ring capacity after the sync review fix:
+  `ceil(sr*2 + 6*(sr*2.002+2)) + 512 + 3` frames (longest Time 2 s, longest grain 2.002 s;
+  still capped under 32 MB as a guard). 44.1 kHz: 618,457 frames, copy 4,953,920 bytes (about
+  4.7 MB); 48 kHz: 673,103 frames, copy 5,391,088 bytes (5,264.7 KB); 96 kHz: 1,345,679 frames,
+  copy 10,771,696 bytes (about 10.3 MB). No 96 kHz clamping: full capacity at all three rates.
 - Module additions: real-unit rows; 20 ms row smoothing per 32-frame block (snap on open, first
   render, `AGM_QUIET`); timing recomputed while rows settle (setting tempo=0 forces the source's
   `set` behaviour); new-grain position clamp to `[0,delay]` during time slides; feedback cap
@@ -107,13 +106,13 @@ linearly interpolated at `v*127`.
 
 Built with MSVC (`cl /O2`) against `module.c`:
 
-- State 6264 bytes; size 19,771,520 bytes at 44.1 kHz, 21,519,088 at 48 kHz (21,014.7 KB),
-  33,553,408 at 96 kHz; cap 2,689,103 frames at 48 kHz, 4,193,393 at 96 kHz.
+- State 6264 bytes; copy 4,953,920 bytes at 44.1 kHz, 5,391,088 at 48 kHz (5,264.7 KB),
+  10,771,696 at 96 kHz; cap 618,457 / 673,103 / 1,345,679 frames at 44.1/48/96 kHz.
 - Defaults: target/delay 15360 frames (0.32 s), period 4799, gain 0.819672, start 11712, range
   3647, peak 5857, end 11714, dry 1.0, wet 0.247501, feedback 0.15, pitch 880.005962 Hz
   (approx +12 semis), detune 1, dcPole 0.993476387.
-- Sync default at bpm 120: normalized time 0.115789 / rate 0.2 -> target 4800 frames (0.1 s min
-  grid), period 127999, gain 1.0.
+- Sync default at bpm 120: nearest step to 0.32 s is 0.3333 s -> target 16000 frames; nearest
+  step to 1/10 s is 0.09375 s -> period 4499, gain 0.819672.
 - `dry=1, wet=0`: 4096 frames bit-exact (exact=1) incl ±15.999, +0/-0, 1e-38, -1e-42; NaN/Inf ->
   0; ±20 -> ±15.999.
 - Extreme all rows max (feedback cap .8, ±4.0 sine + NaN/Inf): finite peak 4.0000; post-QUIET
@@ -128,12 +127,11 @@ Run `python modules/kit/check.py modules/atelier.eff.grain-delay` with Python 3.
 
 ```
 == atelier.eff.grain-delay
-      one copy: 21014.7 KB
-      load: 0.58 % of one core of THIS computer with eight notes, in "Reverse Wash" (loadQ8 2 here; not the iPad's number)
+      one copy: 5264.7 KB
+      load: 0.70 % of one core of THIS computer with eight notes, in "Low Drone" (loadQ8 2 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-An earlier run on the same commit reported 0.65 % in "Low Drone" (loadQ8 2 here). Timing noise may
-change the named sound and percent slightly between runs. `test/check_files.py`: 5 sounds,
-0 problem(s). Module-factory checker: 13 modules, 0 problems.
+Timing noise may change the named sound and percent slightly between runs. `test/check_files.py`:
+5 sounds, 0 problem(s). Module-factory checker: 13 modules, 0 problems.

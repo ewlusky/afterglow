@@ -121,7 +121,7 @@ static double gd_rate_or_default(float rate)
 
 static size_t gd_cap_frames(double rate)
 {
-    double seconds = 32.0, span = 4.002;
+    double seconds = 2.0, span = 2.002;   /* the longest Time, and the longest grain */
     double frames = ceil(rate * seconds + 6.0 * (rate * span + 2.0)) + GD_BLOCK + 3.0;
     size_t limit = ((size_t)32 << 20) - 1024 - sizeof(gd_state);
     size_t max_frames = limit / (2 * sizeof(float));
@@ -174,6 +174,20 @@ static double gd_division(double bpm, int index)
     return (240.0 / bpm) * ldexp(factors[index % 3], index / 3 - 7);
 }
 
+/* The step of the beat nearest to what the knob says, in seconds, no longer than `most`. */
+static double gd_nearest(double bpm, double wanted, double most)
+{
+    double best = 0.0, off = 0.0;
+    for (int i = 0; i < 28; ++i) {
+        double s = gd_division(bpm, i), d = fabs(log(s / wanted));
+        if (s <= most && (best == 0.0 || d < off)) {
+            best = s;
+            off = d;
+        }
+    }
+    return best > 0.0 ? best : wanted;
+}
+
 static void gd_prepare_timing(gd_state *st)
 {
     double bpm = (st->bpm > 0.0 && fabs(st->bpm) <= 1.7976931348623157e308)
@@ -184,10 +198,8 @@ static void gd_prepare_timing(gd_state *st)
     seconds = 0.1 + 1.9 * st->time_norm;
     hz = 50.0 * st->rate_norm;
     if (st->sync >= 0.5) {
-        int time_index = (int)nearbyint(28.0 * st->time_norm);
-        int rate_index = (int)nearbyint(28.0 * st->rate_norm);
-        seconds = time_index == 0 ? 0.1 : fmax(0.1, gd_division(bpm, time_index - 1));
-        hz = rate_index == 0 ? 0.0 : fmin(50.0, 1.0 / gd_division(bpm, 28 - rate_index));
+        seconds = fmax(0.1, gd_nearest(bpm, seconds, 2.0));
+        if (hz > 0.0) hz = fmin(50.0, 1.0 / gd_nearest(bpm, 1.0 / hz, 1e9));
     }
     intervals = 0.1 + 3.9 * st->density_norm;
     duration = intervals / fmax(1.0, hz);
