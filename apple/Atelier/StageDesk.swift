@@ -21,6 +21,8 @@ final class StageDesk: ObservableObject {
   /// What each player does, under its name.
   @Published private(set) var states = ["", "", "", ""]
   @Published private(set) var dials = Dials()
+  /// The knobs of modules' sounds that a person turned.
+  @Published private(set) var synthKnobs = SynthKnobs.kept(in: .standard) ?? SynthKnobs()
   /// What a new song has of them.
   private var new = Dials()
   /// The shapes a person gave the chords, and the place of the one that was touched last.
@@ -93,6 +95,7 @@ final class StageDesk: ObservableObject {
   func follow(_ model: AtelierModel) {
     guard self.model == nil else { return }
     self.model = model
+    model.synthKnobs = { [weak self] id in self?.synthKnobs.of[id] ?? [:] }
     band.now = { [weak self] in self?.now() ?? [] }
     band.pictures = { [weak self] in self?.faces() ?? [] }
     band.sets = { [weak model] in model?.picture.sets ?? [] }
@@ -121,6 +124,7 @@ final class StageDesk: ObservableObject {
     guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
     (new, dials) = Dials.begin(engine, .standard)
     model?.loopsFollowKey()
+    model?.wearSynthKnobs()
     front = 1
     model?.choose(track: front)
     ready = true
@@ -175,7 +179,10 @@ final class StageDesk: ObservableObject {
 
   private func keepSoon() {
     kept?.cancel()
-    let w = DispatchWorkItem { [weak self] in self?.dials.keep(in: .standard) }
+    let w = DispatchWorkItem { [weak self] in
+      self?.dials.keep(in: .standard)
+      self?.synthKnobs.keep(in: .standard)
+    }
     kept = w
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
   }
@@ -183,7 +190,10 @@ final class StageDesk: ObservableObject {
   /// The app is about to leave the screen: what was turned a moment ago is kept now, and no finger stays down.
   func rest() {
     kept?.cancel()
-    if ready { dials.keep(in: .standard) }
+    if ready {
+      dials.keep(in: .standard)
+      synthKnobs.keep(in: .standard)
+    }
     quiet()
     for s in surfaces { (s.it as? FingerSurface)?.releaseAll() }
   }
@@ -196,6 +206,9 @@ final class StageDesk: ObservableObject {
     kept?.cancel()
     dials = Dials.wear(song.dials, engine)
     dials.keep(in: .standard)
+    synthKnobs = song.turned
+    synthKnobs.keep(in: .standard)
+    model?.wearSynthKnobs()
     book = song.book
     book.keep(in: .standard)
     chosen = nil
@@ -219,6 +232,24 @@ final class StageDesk: ObservableObject {
   }
 
   func turnTrack(_ change: (inout Dials.Track) -> Void) { let t = front; turn { change(&$0.tracks[t]) } }
+
+  /// The synth that a player plays, when its sound is a module's.
+  func synth(_ t: Int) -> (id: String, of: GlowInstrument, sound: Int)? { mineOn(t).flatMap { s in s.instrument.map { (id: s.id, of: $0.of, sound: $0.sound) } } }
+  /// Where one of its knobs stands. (The player's own three move it from there.)
+  func knob(_ s: (id: String, of: GlowInstrument, sound: Int), _ row: Int) -> Double { synthKnobs.of[s.id]?[s.of.rows[row].key] ?? s.of.sounds[s.sound].knobs[row] }
+  func turn(_ s: (id: String, of: GlowInstrument, sound: Int), _ row: Int, to v: Double) {
+    let r = s.of.rows[row], v = r.held(v), own = r.held(s.of.sounds[s.sound].knobs[row])
+    guard v != knob(s, row) else { return }
+    synthKnobs.set(s.id, r.key, v == own ? nil : v)
+    model?.turn(s.id, row: row, to: v)
+    keepSoon()
+  }
+  /// Every knob as the sound came.
+  func reset(_ s: (id: String, of: GlowInstrument, sound: Int)) {
+    synthKnobs.reset(s.id)
+    model?.wearSynthKnobs()
+    keepSoon()
+  }
 
   /// Another effect onto a card, with the knobs it comes with.
   func change(card: Int, to kind: Int) {
@@ -1089,6 +1120,18 @@ final class StageDesk: ObservableObject {
         }
         after(10) { round(1) }
       case "sounds", "found": after(3.6) { self.panel = .sounds }
+      case "module":
+        // (a sound of a module that is built in: a debug build has the example)
+        after(3.6) { if let s = GlowLibrary.instruments.first?.sounds.first { self.choose(s) } }
+        after(5) { self.panel = .sounds }
+      case "synth":
+        // (its knobs on the bench)
+        after(3.6) {
+          self.page = .bench
+          self.setBench { $0.change { $0.put(.synth, at: 1) } }
+          if let s = GlowLibrary.instruments.first?.sounds.first { self.choose(s) }
+        }
+        after(5) { if let s = self.synth(self.front) { self.turn(s, 0, to: s.of.rows[0].max) } }
       case "layouts":
         after(3.6) {
           self.step(to: 2)
@@ -1109,7 +1152,7 @@ extension StageDesk: SongHome {
     guard ready, let stage = model?.stageNow else { return nil }
     var d = dials
     for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
-    return SongBody(stage: stage, dials: d, book: book)
+    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs)
   }
   func songNew() -> SongBody? {
     guard ready, let stage = model?.stageNew else { return nil }

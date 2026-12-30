@@ -116,7 +116,7 @@ glow_sound *glow_synth_prepare(int kind, const char *text, size_t len, const glo
   memcpy(y->text, text, len);
   y->len = len; y->kind = kind;
   if (!rate_of(y, rate)) { gone(y); if (why) snprintf(why, why_size, "it does not open"); return 0; }
-  ag_host h = { y, say, render };
+  ag_host h = { y, say, render, 0 };
   float load = 0;
   double lu = glow_host_loudness(&h, rate, 1.5, 0, &load);
   if (lu < -30 && rate_of(y, rate)) lu = glow_host_loudness(&h, rate, 6, 1, &load);

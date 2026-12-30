@@ -1,0 +1,228 @@
+/* GlowCore's tests – modules in the player's slots (glow_agm.c). Built twice:
+ *   as it is, round a module made up here that writes down what it is told (and one that goes wrong)
+ *   with -DTHE_MODULE, round one of modules/ (gen.h is what modules/kit/check.py --header writes of its JSON): every sound of it
+ * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky). */
+#include "glow_agm.h"
+#include "ag_play.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int fails;
+#define OK(c, ...) do { int ok_ = (c) != 0; if (!ok_ || !quiet_ok) { printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); } fails += !ok_; } while (0)
+static int quiet_ok;
+static float L[96000], R[96000];
+static double loud, peak, hz;
+static void listen(glow *g, int frames)
+{
+  double s = 0, first = -1, last = -1; int n = 0;
+  peak = 0;
+  for (int at = 0; at < frames; at += 128) glow_render(g, L + at, R + at, 128, 0);
+  for (int i = 0; i < frames; i++) { s += (double)L[i] * L[i]; if (fabs(L[i]) > peak) peak = fabs(L[i]); if (!isfinite(L[i])) peak = 1e9; }
+  loud = sqrt(s / frames);
+  for (int i = frames / 2; i < frames; i++) if (L[i - 1] < 0 && L[i] >= 0) {
+    double at = i - 1 + L[i - 1] / (double)(L[i - 1] - L[i]);
+    if (first < 0) first = at; else { last = at; n++; }
+  }
+  hz = n ? n * 48000.0 / (last - first) : 0;
+}
+static void say3(glow *g, int st, int a, int b) { glow_midi(g, GLOW_PORT_SCREEN, 0, 1, st, a, b); }
+static glow *player(void)
+{
+  glow_config cfg = { 48000, 0, 0 };
+  glow *g = glow_open(&cfg);
+  if (g) glow_set(g, GS_SPACE, 0, 0);
+  return g;
+}
+static void choose(glow *g, int slot) { glow_set(g, GS_SOUND, 0, (float)(glow_names_of(g)->g_builtin_count() + slot)); listen(g, 4736); }
+
+#ifndef THE_MODULE
+/* ---- a module that plays a sine for its newest note and writes down what it hears ---- */
+enum { K_LEVEL, K_HZ, K_KIND, K_N };
+typedef struct { float rate, knob[K_N], ph, bend, env; int id, key, held, max_held, on, off, stray, early, rendered, unfit; float tempo, press, slide; int quiet, name, plays, stops, beats, blocks, root, scale, croot, chord; float beat; } probe;
+static probe *newest; static int opened, closed;
+static size_t p_size(float rate, const agm_files *f) { (void)rate; (void)f; return sizeof(probe); }
+static int p_open(void *me, float rate, const agm_files *f)
+{
+  probe *p = (probe *)me; size_t n = 1;
+  p->rate = rate; newest = p; opened++;
+  if (f->get(f->ctx, "none", &n) || n) p->unfit++;
+  if ((uintptr_t)me & 63) p->unfit++;
+  return 1;
+}
+static int p_sound(void *me, const char *name) { ((probe *)me)->name = !strcmp(name, "Probe"); return strcmp(name, "Nobody") != 0; }
+static void p_say(void *me, const agm_event *e)
+{
+  probe *p = (probe *)me;
+  if (e->at) p->unfit++;
+  switch (e->what) {
+  case AGM_NOTE_ON: p->on++; p->held++; if (p->held > p->max_held) p->max_held = p->held; p->id = e->id; p->key = e->index; p->bend = p->press = p->slide = 0; p->env = 1; break;
+  case AGM_NOTE_OFF: p->off++; p->held--; if (e->id == p->id) { p->id = 0; p->env = 0; } break;
+  case AGM_BEND: if (e->id == p->id) p->bend = e->v; else p->stray++; break;
+  case AGM_PRESS: if (e->id == p->id) p->press = e->v; else p->stray++; break;
+  case AGM_SLIDE: if (e->id == p->id) p->slide = e->v; else p->stray++; break;
+  case AGM_KNOB: p->knob[e->index] = e->v; if (!p->rendered) p->early |= 1 << e->index; break;
+  case AGM_TEMPO: p->tempo = e->v; break;
+  case AGM_PLAY: p->plays++; p->blocks = p->beats = 0; break;
+  case AGM_STOP: p->stops++; break;
+  case AGM_BEAT: p->beats++; p->beat = e->v; break;
+  case AGM_KEY: p->root = e->index; p->scale = e->id; break;
+  case AGM_CHORD: p->croot = e->index; p->chord = e->id; break;
+  case AGM_QUIET: p->quiet++; p->env = 0; break;
+  default: break;
+  }
+}
+static void p_render(void *me, const agm_io *io)
+{
+  probe *p = (probe *)me;
+  if (!p->rendered && p->early != (1 << K_N) - 1) p->unfit++;                       /* (every knob before the first block) */
+  if (io->frames % AGM_STEP || io->frames < AGM_STEP || io->frames > AGM_BLOCK || io->in[1][io->frames - 1] != 0) p->unfit++;
+  p->rendered++; p->blocks++;
+  float w = 440 * powf(2, ((float)p->key + p->bend - 69) / 12) / p->rate;
+  for (int i = 0; i < io->frames; i++) {
+    io->out[0][i] = io->out[1][i] = p->env * p->knob[K_LEVEL] * 0.2f * sinf(6.2831853f * p->ph); p->ph += w; p->ph -= floorf(p->ph);
+    io->out[2][i] = io->out[3][i] = 9;                                              /* (a second output: heard by nobody) */
+  }
+  if (p->knob[K_KIND] == 2) io->out[0][3] = NAN;
+  io->control[0] = 1;
+  if (io->light) io->light[24] = p->env;
+  if (io->view) io->view[127] = 0.5f;
+}
+static void p_close(void *me) { (void)me; closed++; }
+static const agm_module PROBE = { sizeof(agm_module), AGM_ABI, "test.probe", p_size, p_open, p_sound, p_say, p_render, p_close, 0, 0 };
+static const glow_agm_row ROWS[K_N] = { { 0.5f, 0, 1, 0, 0 }, { 1000, 10, 100000, 1, 0 }, { 0, 0, 2, 0, 1 } };
+static const glow_agm_kind KIND = { &PROBE, ROWS, K_N, 1, 2, 1 };
+
+int main(void)
+{
+  char why[200]; glow_tropic_made made; glow_agm *h1 = 0, *h2 = 0;
+  glow_agm_sound s = { "Probe", 0, { K_LEVEL, K_HZ, K_KIND }, { "Loudness of it", 0, 0 }, 1, { 0xff0000, 0x00ff00 } };
+  glow *g = player();
+  glow_sound *a = glow_agm_prepare(&KIND, &s, 0, 48000, &h1, &made, why, sizeof why);
+  OK(g && a && h1, "a module is made into a sound: %.1f LUFS brought up by %.2f %s", made.lufs, made.gain, a ? "" : why);
+  if (!g || !a) return 1;
+  probe *p1 = newest;
+  const float LOW[K_N] = { 0.25f, 1000, 0 };
+  s.knobs = LOW;
+  glow_sound *b = glow_agm_prepare(&KIND, &s, 0, 48000, &h2, 0, why, sizeof why);
+  probe *p2 = newest;
+  OK(b && p1 != p2 && glow_put(g, 0, a) && glow_put(g, 1, b), "the same module goes into two slots");
+  p1 = p2 = 0; choose(g, 0);
+  say3(g, 0x91, 69, 100); listen(g, 24064);
+  OK(fabs(hz - 440) < 1 && loud > 0.001, "a note plays it: %.1f Hz", hz);
+  double was = loud;
+  say3(g, 0xE1, 0, 64 + 16); listen(g, 24064);
+  OK(fabs(hz - 440 * pow(2, 12 / 12.0)) < 2, "a finger bends it an octave: %.1f Hz", hz);
+  say3(g, 0xE1, 0, 64); listen(g, 24064);
+  glow_agm_knob(h1, K_LEVEL, 1); listen(g, 24064);
+  OK(loud / was > 1.7 && loud / was < 2.05, "a knob turned while it plays: %.2f times as loud", loud / was);
+  OK(glow_agm_knob_at(h1, K_LEVEL) == 1 && glow_agm_knob_at(h2, K_LEVEL) == 0.25f, "and the other slot's knob stays");
+  glow_agm_knob(h1, K_LEVEL, 7); glow_agm_knob(h1, K_KIND, 0.7f); glow_agm_knob(h1, 99, 1); glow_agm_knob(h1, -1, 1);
+  OK(glow_agm_knob_at(h1, K_LEVEL) == 1 && glow_agm_knob_at(h1, K_KIND) == 1 && glow_agm_knob_at(h1, 99) == 0, "a knob stays in its range and on its steps");
+  float light[AGM_SQUARES], view[AGM_VIEW];
+  glow_agm_light(h1, light); OK(light[24] == 0, "nobody looks: nothing is drawn");
+  glow_agm_watch(h1, 1, 1); listen(g, 1280); glow_agm_light(h1, light); glow_agm_view(h1, view);
+  OK(light[24] == 1 && view[127] == 0.5f, "its light and its picture arrive when someone looks");
+  say3(g, 0x81, 69, 0); listen(g, 48000); listen(g, 24064);
+  OK(loud < 1e-4, "let go it ends");
+  choose(g, 1); say3(g, 0x91, 69, 100); listen(g, 24064);
+  OK(fabs(hz - 440) < 1 && loud > 0.001, "the second slot plays by itself");
+  say3(g, 0x81, 69, 0); listen(g, 24064);
+  choose(g, 0);
+  for (int i = 0; i < 40; i++) { say3(g, 0x91 + i % 15, 40 + i, 90); listen(g, 128); }
+  for (int i = 0; i < 40; i++) say3(g, 0x81 + i % 15, 40 + i, 0);
+  listen(g, 24064);
+  /* a sound that breaks while it plays */
+  glow_agm_knob(h1, K_KIND, 2); say3(g, 0x91, 69, 100); listen(g, 24064);
+  OK(peak < 1e-4 && glow_agm_failed(h1) && !glow_agm_failed(h2), "one that makes what is no number falls silent");
+  say3(g, 0x81, 69, 0); listen(g, 24064); choose(g, 1); say3(g, 0x91, 69, 100); listen(g, 24064);
+  OK(loud > 0.001, "and the others play on");
+  glow_close(g);
+  OK(opened - closed == 2, "the hands keep their copies (%d)", opened - closed);
+  glow_agm_drop(h1); glow_agm_drop(h2);
+  OK(opened == closed, "every copy that was opened is closed (%d)", opened);
+
+  /* what the module heard, without a player between */
+  s.knobs = 0;
+  a = glow_agm_prepare(&KIND, &s, 0, 44100, &h1, 0, why, sizeof why);
+  probe *p = newest;
+  g = player(); OK(a && glow_put(g, 0, a), "again, to look inside"); p = newest;
+  choose(g, 0);
+  for (int i = 0; i < 40; i++) { say3(g, 0x91 + i % 15, 40 + i, 90); say3(g, 0xD1 + i % 15, 50, 0); say3(g, 0xB1 + i % 15, 74, 90); listen(g, 128); }
+  OK(p->max_held > 8 && p->max_held <= AGM_NOTES && p->press > 0, "it holds many notes (%d), pressed", p->max_held);
+  for (int i = 0; i < 40; i++) say3(g, 0x81 + i % 15, 40 + i, 0);
+  listen(g, 24064);
+  OK(p->on == 40 && p->off == 40 && p->held == 0 && !p->stray, "each note begins and ends once (%d, %d), and no word is for a note that is not", p->on, p->off);
+  OK(!p->unfit && p->name && p->tempo > 0, "its blocks, memory, files, knobs and name are as the contract says");
+  glow_set(g, GS_MACRO, 0, 0); say3(g, 0x91, 69, 100); listen(g, 24064);
+  OK(p->knob[K_LEVEL] < 0.001f, "the track's knob takes its first knob to the end: %.2f", p->knob[K_LEVEL]);
+  glow_set(g, GS_MACRO, 0, 1); listen(g, 24064); OK(p->knob[K_LEVEL] > 0.999f, "and to the other");
+  glow_set(g, GS_MACRO, 0, 0.5f); glow_set(g, GS_MACRO, 1 << 2, 0.75f); listen(g, 24064);
+  OK(fabsf(p->knob[K_LEVEL] - 0.5f) < 0.001f && fabsf(p->knob[K_HZ] / 10000 - 1) < 0.01f, "in the middle it is as made, and halfway up is halfway in ratios: %.0f", p->knob[K_HZ]);
+  /* the song: its key, its chord, its place */
+  glow_set(g, GS_MACRO, 1 << 2, 0.5f); glow_set(g, GS_KEY, 0, 2); listen(g, 1280);
+  OK(p->root == 2 && (p->scale & 1) && p->scale < 4096 && p->chord == 0, "it knows the key (%d, %x) and that there is no chord", p->root, p->scale);
+  OK(!p->plays && !p->stops && !p->beats, "and that the song stands");
+  say3(g, 0x81, 69, 0); listen(g, 1280);
+  glow_set(g, GS_CH_ON, 0, 1); say3(g, 0x91, 62, 100); listen(g, 1280);
+  OK(p->croot == 2 && (p->chord & 1) && (p->chord & 0x80) && __builtin_popcount((unsigned)p->chord) >= 3, "a chord that is held: on %d, %x", p->croot, p->chord);
+  say3(g, 0x81, 62, 0); listen(g, 1280);
+  OK(p->chord == 0, "and let go");
+  glow_set(g, GS_CH_ON, 0, 0); glow_set(g, GS_CLICK, 0, AGL_CLICK_OFF);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, 0, 0); listen(g, 1280);
+  say3(g, 0x91, 69, 100); listen(g, 48000);
+  float b0 = p->beat; listen(g, 48000);
+  OK(p->plays == 1 && p->beats == p->blocks && fabsf(p->beat - b0 - p->tempo / 60) < 0.01f, "it runs: %.3f beats in a second at %.0f, told before each of %d blocks", p->beat - b0, p->tempo, p->blocks);
+  say3(g, 0x81, 69, 0); glow_post(g, GLOW_PORT_SCREEN, 0, PE_TRANSPORT, 0, 0); listen(g, 1280);
+  int n = p->beats; listen(g, 1280);
+  OK(p->stops == 1 && p->beats == n && !p->unfit, "and stops");
+  glow_close(g); glow_agm_drop(h1);
+  OK(opened == closed, "all closed");
+
+  /* refused, with a reason */
+  s.name = "Nobody"; OK(!glow_agm_prepare(&KIND, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "a sound it does not know: %s", why);
+  s.name = "Probe"; const float BAD[K_N] = { 0.5f, 1000, 2 }; s.knobs = BAD;
+  OK(!glow_agm_prepare(&KIND, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "a sound that is no sound: %s", why);
+  agm_module old = PROBE; old.abi = 99; glow_agm_kind k = KIND; k.code = &old; s.knobs = 0;
+  OK(!glow_agm_prepare(&k, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "another version's: %s", why);
+  k = KIND; k.sound_out = 0; OK(!glow_agm_prepare(&k, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "one without a sound: %s", why);
+  OK(opened == closed, "and nothing is left behind");
+  printf(fails ? "agmtest: %d FAILED\n" : "agmtest: all fine\n", fails);
+  return fails != 0;
+}
+#else
+#include "gen.h"
+int main(void)
+{
+  static glow_agm_row row[N_ROWS + 1];
+  for (int i = 0; i < N_ROWS; i++) row[i] = (glow_agm_row){ ROWS[i].def, ROWS[i].min, ROWS[i].max, ROWS[i].log, ROWS[i].steps };
+  const glow_agm_kind k = { &M, row, N_ROWS, N_SOUND_IN, N_SOUND_OUT, N_CONTROL_OUT };
+  char why[200]; double low = 1e9, high = -1e9;
+  quiet_ok = 1;
+  if (!N_NOTES_IN) { printf("     %s is no instrument: not played here yet\n", MODULE_ID); return 0; }
+  glow *g = player(); if (!g) return 1;
+  for (int i = 0; i < N_SOUNDS; i++) {
+    glow_agm_sound s = { SOUND_NAME[i], SOUND_KNOBS[i], { 0, 1, 2 }, { 0, 0, 0 }, 0, { 0, 0 } };
+    glow_tropic_made made; glow_agm *h = 0;
+    glow_sound *a = glow_agm_prepare(&k, &s, 0, 48000, &h, &made, why, sizeof why), *b = glow_agm_prepare(&k, &s, 0, 48000, 0, 0, why, sizeof why);
+    OK(a && b && glow_put(g, 0, a) && glow_put(g, 1, b), "%s, \"%s\": goes into two slots %s", MODULE_ID, SOUND_NAME[i], a ? "" : why);
+    if (!a || !b) continue;
+    choose(g, 0);
+    for (int n = 0; n < 4; n++) say3(g, 0x91 + n, 48 + 5 * n, 100);
+    listen(g, 48000); 
+    OK(loud > 0.003 && peak <= 1.01, "%s, \"%s\": a chord is heard (%.3f, top %.2f)", MODULE_ID, SOUND_NAME[i], loud, peak);
+    for (int n = 0; n < 4; n++) { say3(g, 0xE1 + n, 0, 80); say3(g, 0xD1 + n, 127, 0); say3(g, 0xB1 + n, 74, 127); }
+    listen(g, 24064); OK(peak <= 1.01, "%s, \"%s\": and moved by the fingers (top %.2f)", MODULE_ID, SOUND_NAME[i], peak);
+    for (int n = 0; n < 4; n++) say3(g, 0x81 + n, 48 + 5 * n, 0);
+    for (int n = 0; n < 32; n++) { listen(g, 48000); if (loud < 1e-4) break; }
+    OK(loud < 1e-3, "%s, \"%s\": let go it ends (%.4f)", MODULE_ID, SOUND_NAME[i], loud);
+    OK(!glow_agm_failed(h), "%s, \"%s\": and nothing went wrong", MODULE_ID, SOUND_NAME[i]);
+    glow_agm_drop(h);
+    double lu = made.lufs; if (lu < low) low = lu; if (lu > high) high = lu;
+  }
+  glow_close(g);
+  printf(fails ? "%s: %d FAILED\n" : "ok   %s plays in the slots, %d sounds, %.1f to %.1f LUFS by themselves\n", MODULE_ID, fails ? fails : N_SOUNDS, low, high);
+  return fails != 0;
+}
+#endif
