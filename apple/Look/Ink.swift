@@ -111,6 +111,21 @@ struct Ink: Equatable {
   /// What belongs to the whole mix.
   static let bone = Ink(worn.bone.0, worn.bone.1, worn.bone.2, worn.bone.3, worn.bone.4)
 
+  /// The instruments' colours, in the order of the tracks.
+  static let of: [Ink] = [sun, sky, orchid, iris]
+  static func track(_ t: Int) -> Ink { of[((t % of.count) + of.count) % of.count] }
+
+  /// Its neighbour among the colours, for what lies far behind (TerrainLight): a picture of one sound has more than one.
+  var far: RGB {
+    switch self {
+    case .sun: return RGB(0xD8456B)
+    case .sky: return RGB(0x6A5CFF)
+    case .orchid: return RGB(0xFF7A4D)
+    case .iris: return RGB(0x2FB4DC)
+    default: return main
+    }
+  }
+
   /// The effects', none of them an instrument's: a filter, what bites, what sways, what repeats, a room.
   static let effects = [Ink(0x0C3B2A, 0x1F8A63, 0x3FD69C, 0x9DF5CE, 0xE9FFF6), Ink(0x4A1A12, 0xA8432F, 0xF27A5E, 0xFFB8A3, 0xFFF0EB),
                         Ink(0x3C3A0C, 0x8C871F, 0xD9D145, 0xF5F0A0, 0xFFFEEB), Ink(0x122B55, 0x2E62B8, 0x5C9BF5, 0xB3D2FF, 0xEEF5FF),
@@ -118,9 +133,11 @@ struct Ink: Equatable {
   /// By an effect's number in the engine (Effects).
   static func effect(_ kind: Int) -> Ink { effects[kind < 4 ? 0 : kind < 8 ? 1 : kind < 10 ? 2 : kind < 13 ? 3 : 4] }
 
-  /// The instruments' colours, in the order of the tracks.
-  static let of: [Ink] = [sun, sky, orchid, iris]
-  static func track(_ t: Int) -> Ink { of[((t % of.count) + of.count) % of.count] }
+  /// The parts of a drum kit (DrumPart), from the darkest to the lightest: told apart by how light they are as well as by hue.
+  /// None is an instrument's own, and none is the red of recording.
+  static let parts = [Ink(0x3F1A10, 0x9E4428, 0xE0714E, 0xFFB59B, 0xFFF0EA), Ink(0x281B52, 0x6D53CB, 0x9277F0, 0xC6B6FF, 0xF2EEFF),
+                      Ink(0x0B3A34, 0x1C8C7A, 0x3FCDB4, 0x9DF2E2, 0xE9FFFA), Ink(0x1F3A12, 0x579033, 0x86CC58, 0xC4F2A4, 0xF4FFEC),
+                      Ink(0x40390C, 0xA08A18, 0xE3CF45, 0xF7EDA0, 0xFFFDEB), Ink(0x2F3D47, 0x7799AD, 0xCFE3EE, 0xEAF5FB, 0xFFFFFF)]
 
   // the page and what stands on it
   /// The iPhone's page; the iPad's.

@@ -924,9 +924,15 @@ typedef struct {
   float gl, gr, mac[3], tempo, pk;                         /* the last step's gains; what it was told; how loud it is */
   uint32_t left[17];                                       /* when each channel was last let go, by count */
   int at;                                                  /* the frame of the block that the last thing said to it was for */
+  int run, key, scale, root, chord;                        /* the song, as it was told */
 } hslot;
 typedef struct { uint32_t id, age; int slot, ch, note, track; float bend, press, slide; } hnote;   /* (id 0: none) */
 static hslot HS[AGB_SOUNDS];
+static struct { int run; float beat; int key, scale, root, chord; } song_now;   /* where the song is as this block begins */
+void ag_host_song(int run, float beat, int key, int scale, int root, int chord)
+{
+  song_now.run = run; song_now.beat = beat; song_now.key = key; song_now.scale = scale; song_now.root = root; song_now.chord = chord;
+}
 static hnote HN[AG_VOICES];
 static uint32_t hs_count;
 static int host_at(const ag_sound *s)                      /* the slot whose instrument plays s, or -1 */
@@ -1736,6 +1742,11 @@ static void host_render(bus_t *b, int nf)
     for (int m = 0; m < 3; m++) if (q->mac[m] != t->mb[m]) { q->mac[m] = t->mb[m]; q->h.say(q->h.ctx, AGH_MACRO, 0, 0, m, t->mb[m]); }
     float tempo = f_clamp(ag_prm.tempo, 40.0f, 240.0f), pan = f_clamp(t->pan, -1.0f, 1.0f), pk = 0;
     if (q->tempo != tempo) { q->tempo = tempo; q->h.say(q->h.ctx, AGH_TEMPO, 0, 0, 0, tempo); }
+    if (q->h.song && song_now.scale) {                     /* (0: no player has said anything yet) */
+      if (q->key != song_now.key || q->scale != song_now.scale) { q->key = song_now.key; q->scale = song_now.scale; q->h.say(q->h.ctx, AGH_KEY, 0, q->scale, q->key, 0); }
+      if (q->root != song_now.root || q->chord != song_now.chord) { q->root = song_now.root; q->chord = song_now.chord; q->h.say(q->h.ctx, AGH_CHORD, 0, q->chord, q->root, 0); }
+      if (song_now.run || q->run) { q->run = song_now.run; q->h.say(q->h.ctx, AGH_SONG, 0, 0, q->run, song_now.beat); }
+    }
     float g = BANK_SND[k].gain * t->gain;                  /* (as a voice: its middle is unity on both sides) */
     float gl = g * fsin((pan + 1.0f) * 0.125f + 0.25f) * 1.41421f, gr = g * fsin((pan + 1.0f) * 0.125f) * 1.41421f;
     if (q->gl < 0) { q->gl = gl; q->gr = gr; }             /* (it starts, or on another track) */
@@ -2101,7 +2112,7 @@ int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h)
   ag_sound *q = &BANK_SND[slot];
   q->gain = b->gain > 0 && b->gain <= 16 ? b->gain : 1;    /* (an instrument may be fainter than any set of samples: bk_make stops at 8) */
   q->kit = 0; q->mono = 0; q->oct = 0; q->zone0 = (uint16_t)(slot * PCM_ZPS); q->nzones = 0;
-  if (h) { HS[slot].h = *h; HS[slot].gl = HS[slot].gr = -1.0f; HS[slot].on = 1; }
+  if (h) { HS[slot].h = *h; HS[slot].gl = HS[slot].gr = -1.0f; HS[slot].on = 1; HS[slot].scale = -1; }
   if (slot + 1 > bank_n) bank_n = slot + 1;
   return 1;
 }

@@ -158,7 +158,12 @@ final class FieldSurface: LightSurface {
   /// Where its knobs stand, 0 ... 1, and whether it is on without a finger.
   var knobs = (x: 0.5, y: 0.5) { didSet { if knobs != oldValue { wake() } } }
   var stays = false { didSet { if stays != oldValue { wake() } } }
+  /// The effect's number in the engine (below 0: none, it is a sound's own two knobs), its third knob, and its colour.
+  var kind = 0 { didSet { if kind != oldValue { wake() } } }
+  var third = 0.5 { didSet { if third != oldValue { wake() } } }
   var ink = Ink.bone { didSet { if ink != oldValue { wake() } } }
+  /// How loud the sound is now, 0 ... 1. Read as it draws.
+  var level: (() -> Double)?
   /// A sound without it and with it.
   var answer: SoundPictures.Answer? { didSet { if answer != oldValue { dress() } } }
   /// The finger is on the field at these knobs; nil: it left.
@@ -168,6 +173,9 @@ final class FieldSurface: LightSurface {
   private var after: [SoundPicture.Dot] = []
   private var finger: UITouch?
   private var on = 0.0
+  private var time = 0.0
+  private var called = 60.0
+  private var ear = 0.0
 
   init() {
     super.init(room: FieldLight.room, rate: 60, ground: Ink.board)
@@ -179,8 +187,8 @@ final class FieldSurface: LightSurface {
   required init(coder: NSCoder) { fatalError("made in code") }
 
   private func dress() {
-    before = answer?.before.dots(rings: 12) ?? []
-    after = answer?.after.dots(rings: 12) ?? []
+    before = answer?.before.dots(rings: 7) ?? []
+    after = answer?.after.dots(rings: 7) ?? []
     wake()
   }
 
@@ -219,17 +227,23 @@ final class FieldSurface: LightSurface {
     let target = finger != nil || stays ? 1.0 : 0.0
     on += (target - on) * (1 - pow(0.75, dt * 60))
     if abs(on - target) < 0.01 { on = target }
+    // (its life: it hears a note begin, and answers at most twice a second)
+    let still = UIAccessibility.isReduceMotionEnabled, loud = min(1, level?() ?? 0)
+    called = min(60, called + dt)
+    if on > 0.5, !still {
+      time += dt
+      if loud > 0.02, loud > ear * 1.35 + 0.01, called > 0.55 { called = 0 }
+    }
+    ear = max(loud, ear * pow(0.93, dt * 60))
     var s = FieldLight.Scene()
     s.width = Double(bounds.width)
     s.height = Double(bounds.height)
-    s.x = knobs.x
-    s.y = knobs.y
-    s.on = on
-    s.ink = ink
+    s.now = EffectScene.Now(kind: kind, x: knobs.x, y: knobs.y, z: third, on: on, time: time, called: still ? 60 : called, ink: ink)
     s.before = before
     s.after = after
-    list.box(x: 0, y: 0, width: s.width, height: s.height, corner: 0, Ink.board.mix(Ink.raised, 0.5 * on))
+    list.box(x: 0, y: 0, width: s.width, height: s.height, corner: 0, Ink.board.mix(Ink.raised, 0.35 * on))
     FieldLight.draw(s, in: &list)
-    return on == target
+    // (one that is left on goes on living; one that is off stands still)
+    return on == target && (on == 0 || still)
   }
 }

@@ -43,7 +43,7 @@ ar rcs "$out/libglowcore.a" "$out"/o/*.o
 SWIFT="-swift-version 5 -Onone -I $apple/Core/include -Xcc -I$root/ipad/core -Xcc -I$root/app -Xcc -I$apple/Core"
 # shellcheck disable=SC2086
 (cd "$out" && swiftc $SWIFT -module-name GlowKit -emit-module -emit-module-path GlowKit.swiftmodule -emit-object -parse-as-library -wmo \
-  "$apple/Kit/GlowEngine.swift" "$apple/Kit/GlowSources.swift" "$apple/Kit/GlowStage.swift" "$apple/Kit/GlowTouch.swift" "$apple/Kit/GlowQuads.swift" "$apple/Kit/GlowPicture.swift" "$apple/Kit/GlowLoops.swift" "$apple/Kit/GlowHub.swift" "$apple/Kit/GlowHub.gen.swift" "$apple/Kit/HubDrums.swift" "$apple/Kit/HubControl.swift" -o GlowKit.o)
+  "$apple/Kit/GlowEngine.swift" "$apple/Kit/GlowSources.swift" "$apple/Kit/GlowStage.swift" "$apple/Kit/GlowTouch.swift" "$apple/Kit/GlowQuads.swift" "$apple/Kit/GlowPicture.swift" "$apple/Kit/GlowLoops.swift" "$apple/Kit/GlowInstrument.swift" "$apple/Kit/GlowHub.swift" "$apple/Kit/GlowHub.gen.swift" "$apple/Kit/HubDrums.swift" "$apple/Kit/HubControl.swift" -o GlowKit.o)
 # plain <module> <files under apple/>: an app's files that import nothing of Apple's, as the module its tests import
 plain() {
   module="$1"; shift
@@ -53,7 +53,7 @@ plain() {
     -emit-object -parse-as-library -wmo "$@" -o "$out/$module/$module.o")
 }
 LOOK="Look/Ink.swift Look/Shapes.swift Look/SoundPicture.swift Look/LoopRing.swift Look/PadLight.swift Look/FaceLife.swift Look/LayoutLight.swift
-  Look/KeyLight.swift Look/StageLight.swift Look/ShowMe.swift Look/Line.swift Look/Band.swift Look/ChordWheel.swift Look/ArpLight.swift Look/FieldLight.swift
+  Look/KeyLight.swift Look/StageLight.swift Look/ShowMe.swift Look/Line.swift Look/Band.swift Look/ChordWheel.swift Look/ChordHand.swift Look/ArpLight.swift Look/EffectScene.swift Look/TerrainLight.swift Look/FieldLight.swift
   Look/PlayerDials.swift Look/LoopParts.swift Look/FingerSize.swift Look/SoundFinder.swift Look/SongShelf.swift Look/SongKeeper.swift
   Look/PunchLight.swift Look/QuadLight.swift"
 # run <name> <module, or none> <test files>: every test the files have (Linux's XCTest is told of each by name; a class
@@ -91,12 +91,12 @@ run() {
     echo "linux.sh: FAILED"; tail -n 30 "$out/$name/tests.log"; exit 1
   fi
 }
-TESTS="StageTests TouchTests KeepTests HubTests HubDrumsTests HubControlTests"
+TESTS="StageTests TouchTests KeepTests HubTests HubDrumsTests HubControlTests InstrumentTests"
 # shellcheck disable=SC2086
 run kit none $TESTS
 # shellcheck disable=SC2086
 plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Extras.swift App/Song.swift App/SongBody.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
-plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/SongBody.swift
+plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/SynthPages.swift Atelier/SongBody.swift
 run desk Atelier DeskTests

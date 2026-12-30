@@ -72,7 +72,7 @@ jobs:
           # Anything else counts as the app's, so a folder nobody thought of here sends a build rather than none.
           in_app=(. ':(exclude).github' ':(exclude)apple/KitTests' ':(exclude)apple/Core/test' ':(exclude)apple/Core/tools'
                   ':(exclude)apple/tools' ':(exclude)ipad/test' ':(exclude)ipad/build.sh' ':(exclude,glob)ipad/core/*.js'
-                  ':(exclude,glob)**/*.md' ':(exclude)docs' ':(exclude)parked' ':(exclude)apple/Core/trio/test' ':(exclude)apple/Core/trio/tools' ':(exclude)apple/Core/solo/tools' ':(exclude)apple/Core/rack/tools' ':(exclude)apple/Core/tropic/test'
+                  ':(exclude,glob)**/*.md' ':(exclude)docs' ':(exclude)parked' ':(exclude)modules/kit' ':(exclude,glob)modules/*/test/**' ':(exclude)apple/Core/trio/test' ':(exclude)apple/Core/trio/tools' ':(exclude)apple/Core/solo/tools' ':(exclude)apple/Core/rack/tools' ':(exclude)apple/Core/tropic/test'
                   # the synth is an app of its own, which this workflow does not send
                   ':(exclude)apple/Core/synth' ':(exclude)apple/Synth')
           # The commit of the last build that was sent: the newest run of this workflow that ended well and in which

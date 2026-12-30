@@ -79,7 +79,8 @@ struct EffectsMain: View {
 
   var body: some View {
     let i = desk.card, dial = desk.extras.cards[i], of = desk.of(app)
-    FieldHost(dial: dial, answer: i < desk.answers.count ? desk.answers[i] : nil, on: dial.stays || desk.touched.contains(i)) { [weak desk] at in desk?.touch(card: i, at) }
+    FieldHost(dial: dial, answer: i < desk.answers.count ? desk.answers[i] : nil, on: dial.stays || desk.touched.contains(i), ink: Ink.effect(dial.kind),
+              level: { [weak app] in Double(app?.live.snap.peak.max() ?? 0) }) { [weak desk] at in desk?.touch(card: i, at) }
       .id(i)
       .accessibilityLabel("\(desk.effect(i)): touch to hear it")
       .overlay(alignment: .topLeading) { knob(1, dial.kind, "arrow.up", first: true) }
@@ -111,7 +112,7 @@ struct EffectsFoot: View {
     let i = desk.card, dial = desk.extras.cards[i], third = app.engine.map { Said.name(Effects.knob(dial.kind, 2, $0)) } ?? ""
     HStack(spacing: 12) {
       Text(third).font(.look(15.5)).foregroundColor(Ink.cream.color).lineLimit(1).fixedSize()
-      DotFader(label: third, value: dial.z, ink: .bone, steps: 14) { desk.turn(card: i, third: $0) }
+      DotFader(label: third, value: dial.z, ink: Ink.effect(dial.kind), steps: 14) { desk.turn(card: i, third: $0) }
       Button { desk.leave(card: i, on: !dial.stays) } label: { Text(dial.stays ? "Left on" : "Leave on") }
         .buttonStyle(Chip(on: dial.stays, fill: Mix.button, size: 15.5, padding: 6))
         .frame(width: 107)

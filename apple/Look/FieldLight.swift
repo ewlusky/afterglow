@@ -1,5 +1,6 @@
-// The look of both apps – an effect as a field to touch: across is one of its knobs, up is another, and behind the finger
-// is what it does to a sound, measured (white: what it adds; dark: what it takes away).
+// The look of both apps – an effect as a field to touch: across is one of its knobs, up is another. The field is a drawing of
+// what the effect does (EffectScene.swift), which the finger moves; small in its corner is what it does to a sound, measured
+// (white: what it adds; dark: what it takes away).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // Nothing of Apple's here.
@@ -7,27 +8,21 @@
 import Foundation
 
 enum FieldLight {
-  /// The lattice and two pictures.
-  static let room = 24 * 24 + 2900
+  /// The drawing, two pictures, the finger.
+  static let room = max(EffectScene.room, 30 * 30) + 2900 + 20
   static let margin = 26.0
 
   struct Scene {
     var width = 264.0
     var height = 264.0
-    /// Where the finger stands, 0 ... 1 across and up.
-    var x = 0.5
-    var y = 0.5
-    /// How far it is on, 0 ... 1.
-    var on = 0.0
-    var ink = Ink.bone
+    /// The effect, its knobs (the finger stands at x and y, 0 ... 1 across and up), and how it lives.
+    var now = EffectScene.Now()
     var before: [SoundPicture.Dot] = []
     var after: [SoundPicture.Dot] = []
-    /// Where the sound is while it is heard (SoundPicture.place); nil: silent.
-    var at: Double?
   }
 
   static func spot(_ s: Scene) -> (x: Double, y: Double) {
-    (margin + min(1, max(0, s.x)) * (s.width - 2 * margin), margin + (1 - min(1, max(0, s.y))) * (s.height - 2 * margin))
+    (margin + min(1, max(0, s.now.x)) * (s.width - 2 * margin), margin + (1 - min(1, max(0, s.now.y))) * (s.height - 2 * margin))
   }
   /// The knobs under a place, points from the field's top left.
   static func knobs(_ x: Double, _ y: Double, width: Double, height: Double) -> (x: Double, y: Double) {
@@ -35,20 +30,39 @@ enum FieldLight {
   }
 
   static func draw(_ s: Scene, in list: inout LightList) {
-    let step = 12.0, nx = Int(s.width / step), ny = Int(s.height / step), p = spot(s)
+    if s.now.kind < 0 { return sound(s, in: &list) }
+    let p = spot(s), on = s.now.on, ink = s.now.ink
+    if on > 0.02 { list.glow(p.x, p.y, 70, ink.main, alpha: 0.4 * on) }
+    EffectScene.draw(s.now, width: s.width, height: s.height, margin: margin, in: &list)
+    // (the picture has its corner to itself: the knobs' names have the two others)
+    let r = min(34, min(s.width, s.height) * 0.13)
+    if !s.before.isEmpty {
+      list.dot(s.width - 14 - r, 14 + r, r * 1.12, Ink.board, alpha: 0.8)
+      PictureLight.changed(s.before, to: s.after, in: &list, x: s.width - 14 - r, y: 14 + r, radius: r, ink: ink, strength: 0.55 + 0.45 * on)
+    }
+    // where the two knobs stand, along the edges, and a light under the finger
+    let mark = ink.rest.mix(ink.high, on)
+    list.box(x: margin, y: s.height - 6, width: s.width - 2 * margin, height: 2, corner: 1, ink.deep)
+    list.box(x: 4, y: margin, width: 2, height: s.height - 2 * margin, corner: 1, ink.deep)
+    list.box(x: p.x - 12, y: s.height - 7, width: 24, height: 4, corner: 2, mark)
+    list.box(x: 3, y: p.y - 12, width: 4, height: 24, corner: 2, mark)
+    list.glow(p.x, p.y, 26, ink.hot, alpha: 0.06 + 0.26 * on)
+  }
+
+  /// No effect (a kind below 0): two knobs of a sound, and the sound itself behind the finger, as large as the field lets it be.
+  private static func sound(_ s: Scene, in list: inout LightList) {
+    let step = max(12, max(s.width, s.height) / 30), nx = Int(s.width / step), ny = Int(s.height / step), p = spot(s), on = s.now.on
     for i in 0..<nx { for j in 0..<ny {
       let x = (Double(i) + 0.5) * s.width / Double(nx), y = (Double(j) + 0.5) * s.height / Double(ny)
-      let near = s.on > 0.01 ? s.on * exp(-(pow(x - p.x, 2) + pow(y - p.y, 2)) / 2600) : 0
+      let near = on > 0.01 ? on * exp(-(pow(x - p.x, 2) + pow(y - p.y, 2)) / 2600) : 0
       list.dot(x, y, 0.6 + 1.5 * near, Ink.edge.mix(.white, 0.1).mix(Ink.cream, near))
     } }
-    // (as large as the field lets it be, and out of the way of nothing: the finger's ring lies over it)
-    let r = min(s.width, s.height) * 0.41, x = s.width / 2, y = s.height / 2 + r * 0.1
-    let ink = s.ink, k = 0.42 + 0.58 * s.on
-    PictureLight.changed(s.before, to: s.after, in: &list, x: x, y: y, radius: r, ink: ink, strength: k, at: s.at)
-    if s.on > 0.02 { list.glow(p.x, p.y, 54, .white, alpha: 0.35 * s.on) }
-    list.dot(p.x, p.y, 17, Ink.ground, alpha: 0.35 + 0.3 * s.on)
-    list.ring(p.x, p.y, 17, line: 3.4, Ink.cream.mix(Ink.bone.rest, 1 - s.on))
-    list.dot(p.x, p.y, 5, Ink.cream.mix(Ink.bone.rest, 1 - s.on))
+    let r = min(s.width, s.height) * 0.41
+    PictureLight.changed(s.before, to: s.after, in: &list, x: s.width / 2, y: s.height / 2 + r * 0.1, radius: r, ink: s.now.ink, strength: 0.42 + 0.58 * on)
+    if on > 0.02 { list.glow(p.x, p.y, 54, .white, alpha: 0.35 * on) }
+    list.dot(p.x, p.y, 17, Ink.ground, alpha: 0.35 + 0.3 * on)
+    list.ring(p.x, p.y, 17, line: 3.4, Ink.cream.mix(Ink.bone.rest, 1 - on))
+    list.dot(p.x, p.y, 5, Ink.cream.mix(Ink.bone.rest, 1 - on))
   }
 }
 

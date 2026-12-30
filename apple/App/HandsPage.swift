@@ -42,7 +42,7 @@ struct HandsHead: View {
   }
 }
 
-/// What the line says; once a chord was touched and there is nothing else to say, the shapes it can have.
+/// What the line says; once a chord was touched and there is nothing else to say, that chord, to be changed.
 struct HandsLine: View {
   @EnvironmentObject private var app: Afterglow
   @EnvironmentObject private var desk: Desk
@@ -50,8 +50,10 @@ struct HandsLine: View {
 
   var body: some View {
     let t = app.song.selected
-    if desk.page == .chords, desk.shapes, let place = desk.chosen {
-      ChordBar(wheel: desk.wheel(app), ink: Ink.track(t), chosen: place, name: { app.keyNames[(($0 % 12) + 12) % 12] }) { desk.give($0) }
+    let wheel = desk.wheel(app), ink = Ink.track(t), laying = app.transport.recording == t && app.song.tracks[t].chords
+    if desk.page == .chords, desk.shapes, desk.chosen != nil || desk.book.piano, let s = desk.tuned(wheel) {
+      ChordHead(wheel: wheel, spot: s, ink: ink, closed: laying, piano: desk.book.piano,
+                  edit: { [weak desk] in desk?.edit($0) }, turnPiano: { [weak desk] in desk?.turnPiano() })
         .frame(height: height)
     } else {
       LineView(plain: desk.page == .effects).frame(height: height, alignment: .top)
@@ -82,14 +84,17 @@ struct HandsMain: View {
 
   private func wheel(_ t: Int) -> some View {
     let wheel = desk.wheel(app), laying = app.transport.recording == t && app.song.tracks[t].chords
-    let name = { (n: Int) in app.keyNames[((n % 12) + 12) % 12] }
-    return ChordsAndStrings(strings: wheel.inKey) {
-      WheelView(wheel: wheel, ink: Ink.track(t), notes: desk.notes,
+    return ChordsAndStrings(strings: wheel.inKey || desk.book.piano) {
+      WheelView(wheel: wheel, ink: Ink.track(t), notes: desk.notes, arp: app.song.tracks[t].arp,
                 closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
-                name: name, play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
+                play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
     } under: {
       if let s = desk.tuned(wheel) {
-        StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: Ink.track(t), root: s.root, closed: desk.stringsRest, name: name) { [weak desk] in desk?.string($0, $1) }
+        if desk.book.piano {
+          ChordPiano(chord: s.voiced, sounding: desk.notes, ink: Ink.track(t), root: s.root, closed: laying, name: wheel.says(s)) { [weak desk] in desk?.edit(.key($0)) }
+        } else {
+          StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: Ink.track(t), root: s.root, closed: desk.stringsRest, name: wheel.says(s)) { [weak desk] in desk?.string($0, $1) }
+        }
       }
     }
   }
