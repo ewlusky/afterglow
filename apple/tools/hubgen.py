@@ -163,7 +163,7 @@ def read_pe():
     expected = {"PE_KEY": 1, "PE_SELECT": 3, "PE_LINK_LOST": 4, "PE_SUSTAIN": 6, "PE_TRACK_OFF": 7, "PE_DEMO": 8,
                 "PE_FX": 9, "PE_REC": 10, "PE_UNDO": 11, "PE_CLEAR": 12, "PE_CLEAR_ALL": 13, "PE_TRANSPORT": 14,
                 "PE_BTN_REC": 15, "PE_BTN_PLAY": 16, "PE_PANIC": 17, "PE_GROOVE": 22, "PE_FILL": 23, "PE_QUEUE": 24,
-                "PE_QUEUE_SET": 25, "PE_KEEP": 26, "PE_CLEAR_SLOT": 27, "PE_STEP": 28, "PE_STAY": 29, "PE_PUNCH": 30, "PE_LAST": 30}
+                "PE_QUEUE_SET": 25, "PE_KEEP": 26, "PE_CLEAR_SLOT": 27, "PE_STEP": 28, "PE_STAY": 29, "PE_PUNCH": 30, "PE_LAST": 33}
     for name, want in expected.items():
         if vals.get(name) != want:
             raise SystemExit("hubgen: app/ag_play.h %s = %r, expected %r (numbers moved: ADR-001)" % (name, vals.get(name), want))
