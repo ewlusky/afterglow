@@ -2,8 +2,9 @@
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
  * Stereo multimode filter effect: 15 types (ladder LP/HP 12/24, biquad BP/Notch, SVF 12/24,
  * comb, saturation, wavefolder) with cutoff, resonance, drive, comb, waveshaper and tone stages.
- * Laws follow RackFilter in EffectRack.cpp and FilterProcessor.cpp in TROPIC, part of Solstice
- * (MIT, Copyright (c) 2026 Ahmed Sabbour), with our fixes and own ladder maths (no JUCE code). */
+ * Laws follow RackFilter in EffectRack.cpp and the TROPIC stand-in for the ladder in juce_dsp.h
+ * (TROPIC's own published-maths code, not JUCE code), part of Solstice (MIT, Copyright (c) 2026
+ * Ahmed Sabbour), with our fixes. */
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -23,7 +24,6 @@ enum {
 
 typedef struct { double b0, b1, b2, a1, a2; } fl_bq;
 typedef struct { double z1, z2; } fl_hist;
-typedef struct { double s1, s2, s3, s4; } fl_ladder;
 
 typedef struct {
     double sr;
@@ -40,8 +40,14 @@ typedef struct {
     double sv_step, sv_damp, low[2], band[2];
     double previous[2], envelope[2], dc[2], shaper[2][13];
     double env_step, dc_pole;
-    fl_ladder ladder[2];
-    double ladder_g, ladder_k, ladder_drive;
+    float ladder_s[2][5];
+    float ladder_pole, ladder_pole_target, ladder_pole_delta;
+    int ladder_pole_left;
+    float ladder_reso, ladder_reso_target, ladder_reso_delta;
+    int ladder_reso_left;
+    float ladder_drive, ladder_drive2, ladder_gain, ladder_gain2;
+    float ladder_mix[5], ladder_comp;
+    float ladder_table[128];
     float scope_x[FL_SCOPE_KEPT];
     int scope_at;
 } fl_state;
@@ -171,9 +177,9 @@ static double fl_run(const fl_bq *f, double input, fl_hist *h)
     return output;
 }
 
-static float *fl_ring(fl_state *st)
+static double *fl_ring(fl_state *st)
 {
-    return (float *)((unsigned char *)st + sizeof(fl_state));
+    return (double *)((unsigned char *)st + sizeof(fl_state));
 }
 
 static double fl_fold(double input)
@@ -181,6 +187,109 @@ static double fl_fold(double input)
     double phase = fmod(input + 1.0, 4.0);
     if (phase < 0.0) phase += 4.0;
     return 1.0 - fabs(phase - 2.0);
+}
+
+static float fl_ladder_saturate(const fl_state *st, float x)
+{
+    const float pos = (fminf(fmaxf(x, -5.0f), 5.0f) + 5.0f) * (float)((128 - 1) / 10.0);
+    size_t i = (size_t)pos;
+    float f;
+    if (i >= 128 - 1) i = 128 - 2;
+    f = pos - (float)i;
+    return st->ladder_table[i] + f * (st->ladder_table[i + 1] - st->ladder_table[i]);
+}
+
+static float fl_ladder_sample(fl_state *st, float input, int ch)
+{
+    float *s = st->ladder_s[ch];
+    const float p = st->ladder_pole;
+    const float g = 1.0f - p;
+    const float direct = g * (float)(1.0 / 1.3);
+    const float delayed = g * (float)(0.3 / 1.3);
+    const float in = st->ladder_gain * fl_ladder_saturate(st, st->ladder_drive * input);
+    const float a = in - 4.0f * st->ladder_reso
+        * (st->ladder_gain2 * fl_ladder_saturate(st, st->ladder_drive2 * s[4])
+           - st->ladder_comp * in);
+    const float b = delayed * s[0] + p * s[1] + direct * a;
+    const float c = delayed * s[1] + p * s[2] + direct * b;
+    const float d = delayed * s[2] + p * s[3] + direct * c;
+    const float e = delayed * s[3] + p * s[4] + direct * d;
+    s[0] = a; s[1] = b; s[2] = c; s[3] = d; s[4] = e;
+    return a * st->ladder_mix[0] + b * st->ladder_mix[1] + c * st->ladder_mix[2]
+         + d * st->ladder_mix[3] + e * st->ladder_mix[4];
+}
+
+static void fl_ladder_update(fl_state *st)
+{
+    if (st->ladder_pole_left > 0) {
+        if (--st->ladder_pole_left == 0) st->ladder_pole = st->ladder_pole_target;
+        else st->ladder_pole += st->ladder_pole_delta;
+    }
+    if (st->ladder_reso_left > 0) {
+        if (--st->ladder_reso_left == 0) st->ladder_reso = st->ladder_reso_target;
+        else st->ladder_reso += st->ladder_reso_delta;
+    }
+}
+
+static void fl_ladder_ramp_start(float *now, float target, float *delta, int *left,
+                                 int frames)
+{
+    if (frames <= 0 || *now == target) {
+        *now = target;
+        *left = 0;
+        return;
+    }
+    *left = frames;
+    *delta = (target - *now) / (float)frames;
+}
+
+static void fl_ladder_snap(fl_state *st)
+{
+    st->ladder_pole = st->ladder_pole_target;
+    st->ladder_pole_left = 0;
+    st->ladder_reso = st->ladder_reso_target;
+    st->ladder_reso_left = 0;
+}
+
+static void fl_ladder_configure(fl_state *st, double cutoff, double resonance,
+                                double drive_norm, int type)
+{
+    const int ramp_frames = (int)floor(0.05 * st->sr);
+    const float new_pole = (float)exp(-6.283185307179586 * (double)(float)cutoff / st->sr);
+    const float new_reso = 0.1f + 0.9f * (float)resonance;
+    float m[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+    const float amount = (float)(1.2 + 8.8 * drive_norm);
+    if (st->ladder_pole_target != new_pole) {
+        st->ladder_pole_target = new_pole;
+        fl_ladder_ramp_start(&st->ladder_pole, new_pole, &st->ladder_pole_delta,
+                             &st->ladder_pole_left, ramp_frames);
+    }
+    if (st->ladder_reso_target != new_reso) {
+        st->ladder_reso_target = new_reso;
+        fl_ladder_ramp_start(&st->ladder_reso, new_reso, &st->ladder_reso_delta,
+                             &st->ladder_reso_left, ramp_frames);
+    }
+    st->ladder_drive = amount;
+    st->ladder_drive2 = 0.96f + 0.04f * amount;
+    st->ladder_gain = (float)(0.3903 + 0.6103 * pow((double)amount, -2.642));
+    st->ladder_gain2 = (float)(0.3903 + 0.6103 * pow((double)st->ladder_drive2, -2.642));
+    if (type == 0) {
+        m[2] = 1.0f;
+        st->ladder_comp = 0.5f;
+    } else if (type == 1) {
+        m[4] = 1.0f;
+        st->ladder_comp = 0.5f;
+    } else if (type == 4) {
+        m[0] = 1.0f; m[1] = -2.0f; m[2] = 1.0f;
+        st->ladder_comp = 0.0f;
+    } else if (type == 5) {
+        m[0] = 1.0f; m[1] = -4.0f; m[2] = 6.0f; m[3] = -4.0f; m[4] = 1.0f;
+        st->ladder_comp = 0.0f;
+    } else {
+        m[4] = 1.0f;
+        st->ladder_comp = 0.5f;
+    }
+    for (int i = 0; i < 5; ++i) st->ladder_mix[i] = m[i] * 1.2f;
 }
 
 static void fl_recompute(fl_state *st)
@@ -232,9 +341,7 @@ static void fl_recompute(fl_state *st)
             0.00247096 * exp(6.629075 * norm) * 48000.0 / st->sr);
         st->sv_damp = fmin(2.0 - st->sv_step, 2.0 - 1.9 * resonance);
     }
-    st->ladder_g = 1.0 - exp(-0.5 * angle);
-    st->ladder_k = 4.0 * fmin(0.98, resonance);
-    st->ladder_drive = 1.2 + 8.8 * drive_norm;
+    fl_ladder_configure(st, cutoff, resonance, drive_norm, type);
     st->tone_hp = fl_make(1, fl_angle(tone_hp, st->sr), 1.0 / 1.4);
     st->tone_lp = fl_make(0, fl_angle(tone_lp, st->sr), 1.0 / 1.4);
     st->shape_drive = exp2(4.0 * drive_norm);
@@ -268,25 +375,11 @@ static double fl_shape(fl_state *st, double input, int ch)
     return st->shape_level * high;
 }
 
-static double fl_process_one(fl_state *st, float *ring, double input, int ch)
+static double fl_process_one(fl_state *st, double *ring, double input, int ch)
 {
     switch (st->type) {
-    case 0: case 1: case 4: case 5: { /* ladder LP/HP 12/24 */
-        double out = input;
-        for (int sub = 0; sub < 2; ++sub) {
-            fl_ladder *l = &st->ladder[ch];
-            double v = tanh(input * st->ladder_drive - st->ladder_k * l->s4);
-            l->s1 += st->ladder_g * (v - l->s1);
-            l->s2 += st->ladder_g * (l->s1 - l->s2);
-            l->s3 += st->ladder_g * (l->s2 - l->s3);
-            l->s4 += st->ladder_g * (l->s3 - l->s4);
-        }
-        if (st->type == 0) out = st->ladder[ch].s2;
-        else if (st->type == 1) out = st->ladder[ch].s4;
-        else if (st->type == 4) out = input - st->ladder[ch].s2;
-        else out = input - st->ladder[ch].s4;
-        return out;
-    }
+    case 0: case 1: case 4: case 5:
+        return (double)fl_ladder_sample(st, (float)input, ch);
     case 2:
         return fl_run(&st->first, input, &st->first_h[ch]);
     case 3:
@@ -304,7 +397,7 @@ static double fl_process_one(fl_state *st, float *ring, double input, int ch)
         double out = fl_run(&st->second, a, &st->second_h[ch]);
         return st->type == 11 ? out * 0.684 : out;
     }
-    case 6: { /* comb, linear fractional read so the delay can glide */
+    case 6: { /* comb, linear fractional read so the delay can glide (source allpass clicks) */
         size_t cap = st->comb_cap;
         double frames, frac, tap;
         size_t len, at0, at1;
@@ -313,15 +406,16 @@ static double fl_process_one(fl_state *st, float *ring, double input, int ch)
             st->comb_delay_cur = st->comb_delay_target;
         frames = st->comb_delay_cur;
         if (frames < 1.0) frames = 1.0;
-        if (frames > (double)(cap - 1)) frames = (double)(cap - 1);
-        len = (size_t)floor(frames);
+        if (frames > (double)cap) frames = (double)cap;
+        len = (size_t)frames;
         if (len < 1) len = 1;
-        frac = frames - (double)len;
+        if (len > cap) len = cap;
+        frac = frames - floor(frames);
         at0 = (st->comb_write + cap - len) % cap;
         at1 = at0 == 0 ? cap - 1 : at0 - 1;
-        tap = (double)ring[at0 * 2 + (size_t)ch];
-        tap += frac * ((double)ring[at1 * 2 + (size_t)ch] - tap);
-        ring[st->comb_write * 2 + (size_t)ch] = fl_finite_sample(input + st->comb_feedback * tap);
+        tap = ring[at0 * 2 + (size_t)ch];
+        tap += frac * (ring[at1 * 2 + (size_t)ch] - tap);
+        ring[st->comb_write * 2 + (size_t)ch] = fl_finite_value(input + st->comb_feedback * tap);
         return input + st->comb_mix * tap;
     }
     case 13: case 14:
@@ -333,9 +427,9 @@ static double fl_process_one(fl_state *st, float *ring, double input, int ch)
 
 static void fl_reset_state(fl_state *st)
 {
-    float *ring = fl_ring(st);
-    size_t floats = st->comb_cap * 2;
-    memset(ring, 0, floats * sizeof(float));
+    double *ring = fl_ring(st);
+    size_t values = st->comb_cap * 2;
+    memset(ring, 0, values * sizeof(double));
     st->comb_write = 0;
     st->comb_delay_cur = st->comb_delay_target;
     st->first_h[0] = st->first_h[1] = (fl_hist){ 0.0, 0.0 };
@@ -349,8 +443,8 @@ static void fl_reset_state(fl_state *st)
     st->dc[0] = st->dc[1] = 0.0;
     st->shaper[0][0] = st->shaper[1][0] = 0.0;
     memset(st->shaper, 0, sizeof(st->shaper));
-    st->ladder[0] = (fl_ladder){ 0.0, 0.0, 0.0, 0.0 };
-    st->ladder[1] = (fl_ladder){ 0.0, 0.0, 0.0, 0.0 };
+    memset(st->ladder_s, 0, sizeof(st->ladder_s));
+    fl_ladder_snap(st);
     st->scope_at = 0;
     memset(st->scope_x, 0, sizeof(st->scope_x));
 }
@@ -361,7 +455,7 @@ static size_t fl_size(float rate, const agm_files *files)
     size_t cap = (size_t)(1.0 + r * 0.02);
     if (cap < 1) cap = 1;
     (void)files;
-    return sizeof(fl_state) + cap * 2 * sizeof(float);
+    return sizeof(fl_state) + cap * 2 * sizeof(double);
 }
 
 static int fl_open(void *me, float rate, const agm_files *files)
@@ -372,16 +466,15 @@ static int fl_open(void *me, float rate, const agm_files *files)
     if (!st) return 0;
     memset(st, 0, sizeof(*st));
     st->sr = r;
+    for (int i = 0; i < 128; ++i)
+        st->ladder_table[i] = (float)tanh(-5.0 + 10.0 * (double)i / (double)(128 - 1));
     for (int i = 0; i < FL_ROWS; ++i) {
         st->rows[i] = fl_defaults[i];
         st->rows_s[i] = (double)fl_defaults[i];
     }
     st->comb_smooth = 1.0 - exp(-1.0 / (0.080 * r));
     fl_recompute(st);
-    st->comb_cap = (size_t)(1.0 + r * 0.02);
-    if (st->comb_cap < 1) st->comb_cap = 1;
-    st->comb_delay_cur = st->comb_delay_target;
-    /* Host memory arrives zeroed; comb ring and histories start at zero. */
+    fl_reset_state(st);
     return 1;
 }
 
@@ -435,7 +528,7 @@ static void fl_scope(fl_state *st, const float *l, const float *r, int frames, f
 static void fl_render(void *me, const agm_io *io)
 {
     fl_state *st = (fl_state *)me;
-    float *ring;
+    double *ring;
     const float *in_l, *in_r;
     float *out_l, *out_r;
     int done = 0, frames;
@@ -477,8 +570,11 @@ static void fl_render(void *me, const agm_io *io)
             int i = done + sy;
             double dry_l = fl_finite_value((double)in_l[i]);
             double dry_r = fl_finite_value((double)in_r[i]);
-            double wet_l = st->tone_on && !st->tone_post ? fl_tone(st, dry_l, 0) : dry_l;
-            double wet_r = st->tone_on && !st->tone_post ? fl_tone(st, dry_r, 1) : dry_r;
+            double wet_l, wet_r;
+            if (st->type == 0 || st->type == 1 || st->type == 4 || st->type == 5)
+                fl_ladder_update(st);
+            wet_l = st->tone_on && !st->tone_post ? fl_tone(st, dry_l, 0) : dry_l;
+            wet_r = st->tone_on && !st->tone_post ? fl_tone(st, dry_r, 1) : dry_r;
             wet_l = fl_process_one(st, ring, wet_l, 0);
             wet_r = fl_process_one(st, ring, wet_r, 1);
             if (st->comb_cap) {
