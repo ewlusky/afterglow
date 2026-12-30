@@ -96,7 +96,7 @@ struct SynthFace: View {
       SynthSteps(names: all.map { $0.of.name }, says: all.map { $0.of.says($0.value) }, values: all.map { $0.of.travel($0.value) }, ink: ink) { n, p in desk.turn(s, i.rows[n], to: all[n].of.value(at: p)) }
     case .pad:
       ZStack {
-        if i.style != "none" { plate(i.text, i, k, lit: false) }
+        if i.style != "none" { plate(i.text, i, k, lit: false, under: nil) }
         PadHost(down: { desk.facePad(i.note, strike: $0) }, lean: { desk.facePad(i.note, up: $0, press: $1) }, up: { desk.facePad(up: i.note) })
       }
       .accessibilityElement()
@@ -182,7 +182,8 @@ struct SynthFace: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).fill((lit ? ink.main : ink.button).color))
           .overlay(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).stroke(ink.main.color, lineWidth: max(1, 2 * k)))
-        Text(under ?? " ").font(font(16 * k)).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: .infinity).frame(height: min(24, i.h / 2) * k)
+        // (a pad has its name on it, and all its place)
+        if i.what != .pad { Text(under ?? " ").font(font(16 * k)).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: .infinity).frame(height: min(24, i.h / 2) * k) }
       }
       .contentShape(Rectangle())
     }

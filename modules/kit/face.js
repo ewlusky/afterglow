@@ -55,7 +55,7 @@
       }
       g.append(words(cx, i.y + i.h - 13, held === i ? says(k) : M.rows[k].name, 18))
     } else if (i.as === 'knob' && held === i && !M.face.items.some(o => o.as === 'value' && o.row === k)) g.append(words(i.x + i.w / 2, i.y + i.h - 13, says(k), 18))
-    else if (i.as === 'switch' && s !== 'none') g.append(plate(i, M.rows[k].name, at[k] > .5))
+    else if (i.as === 'switch' && s !== 'none') g.append(plate(i, M.rows[k].name, at[k] > .5, i.h - 24))
     else if (i.as === 'choice' && s !== 'none') g.append(plate(i, says(k), false, i.h - 24), words(i.x + i.w / 2, i.y + i.h - 12, M.rows[k].name, 16))
     else if (i.as === 'pad' && s !== 'none') g.append(plate(i, i.name, held === i))
     else if (i.as === 'field') g.append(el('rect', { x: i.x, y: i.y, width: i.w, height: i.h, rx: 14, fill: C.panel, stroke: C.accent, 'stroke-width': 2, 'fill-opacity': .85 }), words(i.x + i.w / 2, i.y + i.h - 16, `${M.rows[i.x_row].name} / ${M.rows[i.y_row].name}`, 18), el('circle', { cx: i.x + travel(i.x_row) * i.w, cy: i.y + (1 - travel(i.y_row)) * i.h, r: 17, fill: C.glow }))
