@@ -981,6 +981,86 @@ final class LookTests: XCTestCase {
     }
   }
 
+  /// A sound's landscape: louder is higher, low tones lie in front, white is what is added, and it stays inside its view.
+  func testASoundIsALandscape() throws {
+    let nb = SoundPicture.bands, nt = SoundPicture.times
+    func made(_ loud: (Int, Int) -> Double) throws -> SoundPicture {
+      try XCTUnwrap(SoundPicture((0..<2 * nb * nt).map { Float(loud(($0 / nt) % nb, $0 % nt)) }))
+    }
+    let low = TerrainLight.heights(try made { b, _ in b < 3 ? 0.9 : 0 }), all = TerrainLight.heights(try made { _, _ in 1.12 }), none = TerrainLight.heights(try made { _, _ in 0 })
+    XCTAssertGreaterThan(low[10], 0.6)
+    XCTAssertEqual(low[(TerrainLight.layers - 1) * TerrainLight.columns + 10], 0)
+    func drawn(_ a: TerrainLight.Heights, _ b: TerrainLight.Heights) -> [LightShape] {
+      var s = TerrainLight.Scene(), list = LightList(room: 9000)
+      (s.before, s.after, s.at) = (a, b, 0.5)
+      TerrainLight.draw(s, in: &list)
+      return list.shapes
+    }
+    let most = drawn(none, all)
+    XCTAssertLessThanOrEqual(most.count, TerrainLight.room)
+    for q in most where q.kind != LightShape.glow {
+      XCTAssertGreaterThan(q.centre.y - q.extent.y, 0)
+      XCTAssertLessThan(q.centre.y + q.extent.y, 262)
+      XCTAssertGreaterThan(q.centre.x - q.extent.x, 0)
+      XCTAssertLessThan(q.centre.x + q.extent.x, 340)
+    }
+    func white(_ all: [LightShape]) -> Int { all.filter { $0.kind == LightShape.string && $0.colour == TerrainLight.white(.sun).simd }.count }
+    XCTAssertGreaterThan(white(drawn(low, all)), 100)
+    XCTAssertEqual(white(drawn(all, low)), 0)
+    XCTAssertEqual(white(drawn(low, low)), 0)
+  }
+
+  /// Every knob of every effect moves its drawing, which fits, stays on its field and stands still while the effect is off.
+  func testAnEffectIsDrawn() {
+    func drawn(_ s: EffectScene.Now) -> LightList {
+      var list = LightList(room: 5000)
+      EffectScene.draw(s, width: 340, height: 300, margin: 26, in: &list)
+      return list
+    }
+    func same(_ a: LightList, _ b: LightList) -> Bool {
+      a.shapes.count == b.shapes.count && zip(a.shapes, b.shapes).allSatisfy { $0.centre == $1.centre && $0.extent == $1.extent && $0.colour == $1.colour }
+    }
+    for kind in 0..<Effects.count {
+      let s = EffectScene.Now(kind: kind, x: 0.4, y: 0.45, z: 0.4, on: 1, time: 1.3, ink: Ink.effect(kind))
+      for knob in [\EffectScene.Now.x, \.y, \.z] {
+        var other = s
+        other[keyPath: knob] = 0.8
+        XCTAssertFalse(same(drawn(s), drawn(other)), "effect \(kind)")
+      }
+      var spoken = s
+      spoken.called = 0.2
+      XCTAssertFalse(same(drawn(s), drawn(spoken)), "effect \(kind) hears a note")
+      for x in [0.0, 0.3, 1] { for y in [0.0, 1] { for z in [0.0, 1] { for t in [0.0, 2.2, 97] {
+        let all = drawn(EffectScene.Now(kind: kind, x: x, y: y, z: z, on: 1, time: t, called: 0.25, ink: s.ink)).shapes
+        XCTAssertLessThan(all.count, EffectScene.room, "effect \(kind)")
+        XCTAssertGreaterThan(all.count, 40, "effect \(kind)")
+        for q in all where q.kind != LightShape.glow {
+          XCTAssertTrue(q.centre.x.isFinite && q.centre.y.isFinite && q.extent.x.isFinite, "effect \(kind)")
+          XCTAssertTrue(q.centre.x > 0 && q.centre.x < 340 && q.centre.y > 0 && q.centre.y < 300, "effect \(kind) at \(x) \(y) \(z): \(q.centre)")
+        }
+      } } } }
+    }
+  }
+
+  /// Home is told by its edge as well as by its light, and a kit's parts by how light they are as well as by hue: a name
+  /// can be read on each.
+  func testRootsAndDrumsAreTold() {
+    func drawn(_ t: PadTile) -> LightList {
+      var list = LightList(room: 10)
+      PadLight.cap(t, x: 0, y: 0, width: 70, height: 70, corner: 12, ink: .sky, in: &list)
+      return list
+    }
+    XCTAssertEqual(drawn(PadTile(kind: .home, strength: 1)).shapes.count, drawn(PadTile(kind: .scale, strength: 1)).shapes.count + 1)
+    for (name, part) in [("KICK", DrumPart.kick), ("SNARE", .snare), ("CLAP", .snare), ("OPEN HAT", .hat), ("CLOSED HAT", .hat), ("LOW TOM", .tom), ("CRASH", .cymbal), ("COWBELL", .percussion),
+                         ("CONGA", .percussion), ("", .percussion)] { XCTAssertEqual(DrumPart.of(name), part, name) }
+    let light = Ink.parts.map { $0.rest.luminance }
+    XCTAssertEqual(light, light.sorted())
+    XCTAssertEqual(Ink.parts.count, DrumPart.allCases.count)
+    for (name, heavy) in [("KICK", 1.0), ("LOW TOM", 0.72), ("SNARE", 0.72), ("CONGA", 0.5), ("OPEN HAT", 0.45), ("CRASH", 0.8)] {
+      XCTAssertGreaterThan(PadTile(kind: .drum(heavy), label: name).face(.sun).fill.contrast(Ink.cream), 3.2, name)
+    }
+  }
+
   /// A pad that plays is lit as a whole, more the harder it is pressed, a loop's less than a finger's, and goes out by
   /// itself; what lies on it can still be told from it.
   func testAPadIsLitWhileItPlays() {

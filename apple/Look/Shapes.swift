@@ -16,9 +16,11 @@ struct LightShape {
   /// How much lighter a rectangle's top is than its middle, and darker its foot, 0 ... 1.
   var lift: Float = 0
 
+  /// (paper: a strip with upright sides whose upper edge goes from `radius` under its box's top at the left to `line` at the
+  /// right, as much darker at its foot as `lift` says)
   /// (a string: a line from one end of its box to the other, `radius` half as thick as it is, `lift` 1 falling to the
   /// right, -1 rising. A tile: a rectangle of two colours, the second in `line` as 0xRRGGBB, which a Float holds exactly)
-  static let rectangle: Float = 0, glow: Float = 1, ring: Float = 2, dot: Float = 3, string: Float = 4, tile: Float = 5
+  static let rectangle: Float = 0, glow: Float = 1, ring: Float = 2, dot: Float = 3, string: Float = 4, tile: Float = 5, paper: Float = 6
 }
 
 /// The shapes of one picture, in the order they are drawn.
@@ -60,10 +62,21 @@ struct LightList {
   }
 
   /// A straight piece of a string, round at both ends.
-  mutating func string(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, line: Double, _ c: RGB) {
+  mutating func string(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, line: Double, _ c: RGB, alpha: Double = 1) {
     let r = line / 2
+    var col = c.simd
+    col.w = Float(min(1, max(0, alpha)))
     add(LightShape(centre: SIMD2(Float((x0 + x1) / 2), Float((y0 + y1) / 2)), extent: SIMD2(Float(abs(x1 - x0) / 2 + r), Float(abs(y1 - y0) / 2 + r)),
-                   colour: c.simd, radius: Float(r), kind: LightShape.string, lift: (x1 - x0) * (y1 - y0) < 0 ? -1 : 1))
+                   colour: col, radius: Float(r), kind: LightShape.string, lift: (x1 - x0) * (y1 - y0) < 0 ? -1 : 1))
+  }
+
+  /// A strip of cut paper: its upper edge from one point to the next, straight down to `foot`. Strips side by side join
+  /// without a seam.
+  mutating func paper(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, foot: Double, _ c: RGB, shade: Double) {
+    let top = min(y0, y1)
+    guard x1 > x0, foot > top else { return }
+    add(LightShape(centre: SIMD2(Float((x0 + x1) / 2), Float((top + foot) / 2)), extent: SIMD2(Float((x1 - x0) / 2), Float((foot - top) / 2)),
+                   colour: c.simd, radius: Float(y0 - top), kind: LightShape.paper, line: Float(y1 - top), lift: Float(shade)))
   }
 
   /// Light that falls off to nothing at its rim.
