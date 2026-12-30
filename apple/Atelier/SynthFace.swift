@@ -62,7 +62,8 @@ struct SynthFace: View {
       moving { v in
         Canvas { gc, size in
           let y = (0..<i.count).map { n in v.indices.contains(i.from + n) ? Double(min(1, max(0, v[i.from + n]))) : 0 }
-          guard y.count > 1 else { return }
+          // (all at 0: the module has not run yet)
+          guard y.count > 1, y.contains(where: { $0 > 0 }) else { return }
           var p = Path()
           for (n, v) in y.enumerated() {
             let at = CGPoint(x: Double(size.width) * Double(n) / Double(y.count - 1), y: Double(size.height) * (1 - v))
