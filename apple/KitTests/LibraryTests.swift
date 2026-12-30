@@ -262,6 +262,23 @@ final class LibraryTests: XCTestCase {
     XCTAssertTrue(try sound(library, "First Pack", "Grain").isTropic, "what is not only samples is a sound for TROPIC")
   }
 
+  /// A module that is built in (modules/; a debug build has the example): its files read, each of its sounds in a slot and played.
+  func testAModulesSoundsPlayInTheSlots() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
+    let all = GlowLibrary.instruments(in: folder)
+    let example = try XCTUnwrap(all.first { $0.id == "/module/atelier.syn.example" })
+    XCTAssertEqual(example.sounds.count, 4)
+    let engine = try XCTUnwrap(GlowEngine(sampleRate: 48_000))
+    for (n, s) in all.flatMap({ $0.sounds }).enumerated() {
+      XCTAssertTrue(GlowPackSound.isInstrument(s.id))
+      XCTAssertEqual(GlowLibrary.plannedBytes(s), 0)
+      let ready = try GlowLibrary.prepare(s)
+      XCTAssertEqual(ready.name, s.name)
+      XCTAssertTrue(ready.measured, s.name)
+      XCTAssertTrue(engine.put(ready, slot: n % engine.slotCount), s.name)
+    }
+  }
+
   /// An Equator2 preset on its own engine in a slot, its samples in another zip of the folder.
   func testAnEquator2PresetPlaysWithTheSamplesOfAnotherZip() throws {
     let library = try self.library(["Tropic.zip"])

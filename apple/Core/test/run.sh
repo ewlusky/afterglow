@@ -19,6 +19,7 @@
 # golden.mjs: the page's engine made golden/*.expect, and `node apple/Core/test/golden.mjs` checks that it still does.
 # The judge of the pack reader is packgold.mjs: Node makes the made-up packs and the pages' answers afresh each run.
 set -e
+python3 "$(dirname "$0")/../../tools/modules.py" --check
 here=$(cd "$(dirname "$0")" && pwd)
 core=$(cd "$here/.." && pwd)
 root=$(cd "$core/../.." && pwd)

@@ -14,5 +14,5 @@ For whoever takes a module into the app. Its maker may be a person or an AI from
 5. **Listen and look:** `--wav` and `kit/face.py`. Compare the sounds: do they differ, does the touch do something in each?
 6. **Measure the load** on the iPad mini with eight notes in calls of 32 frames, and write it into `caps`.
 7. **Answer** with the three lists of README.md: must change, we changed, ideas. Fix small things yourself.
-8. **Merge, and it is in the next build.** Tell Evan which module it is and what to try first.
+8. **Build it in:** `python3 apple/tools/modules.py`, and commit what it writes. **Merge, and it is in the next build.** Tell Evan which module it is and what to try first.
 9. If its maker got stuck somewhere, the page that should have helped gets better in the same week.

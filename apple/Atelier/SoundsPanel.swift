@@ -14,7 +14,7 @@ struct SoundsPanel: View {
   var done: (() -> Void)?
   @Environment(\.soundRows) private var rows
   /// What is on view: everything, a person's own, or one of the engine's kinds.
-  private enum Kind: Hashable { case all, loved, recent, mine, addOns, category(Int) }
+  private enum Kind: Hashable { case all, loved, recent, instruments, mine, addOns, category(Int) }
   @State private var kind = Kind.all
   @State private var pack = ""
   @State private var search = ""
@@ -38,7 +38,7 @@ struct SoundsPanel: View {
         ScrollView {
           if searching || kind == .loved || kind == .recent {
             FoundSounds(sounds: found, columns: columns, ink: ink, on: ref, loading: model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) }, none: nothing).padding(.horizontal, module ? 0 : 16).padding(.bottom, 10)
-          } else if kind == .mine { mine(ink) } else if kind == .addOns { addOns(ink) } else { library(ink) }
+          } else if kind == .instruments { instruments(ink) } else if kind == .mine { mine(ink) } else if kind == .addOns { addOns(ink) } else { library(ink) }
         }
           .scrollIndicators(.hidden)
           .scrollDismissesKeyboard(.immediately)
@@ -47,7 +47,7 @@ struct SoundsPanel: View {
             if ProcessInfo.processInfo.environment["ATELIER_SHOT"]?.hasSuffix("found") ?? false { search = "bass" }
             #endif
             if let id = model.packSound(track: desk.front).map({ GlowPackSound.base(of: $0) }) {
-              kind = .mine
+              kind = GlowPackSound.isInstrument(id) ? .instruments : .mine
               DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
             } else if let s = desk.strip(desk.front) {
               reader.scrollTo(s.sound, anchor: .center)
@@ -114,7 +114,7 @@ struct SoundsPanel: View {
     guard let engine = model.engine else { return [] }
     return builtIns().map { s in
       FoundSound(id: SoundShelf.own(engine.soundName(s)), name: Said.name(engine.soundName(s)), about: word(engine.soundCategory(s)), key: .builtIn(s), kit: engine.soundIsKit(s) && s != GlowEngine.punchIns) { pick(SoundShelf.own(engine.soundName(s))) { desk.choose(s) } }
-    } + packs.flatMap { $0.sounds }.map { s in
+    } + (GlowLibrary.instruments + packs).flatMap { $0.sounds }.map { s in
       FoundSound(id: SoundShelf.mine(s.id), name: s.name, about: "\(s.pack) \(word(s.category)) \(s.tags)", key: .mine(s.id), kit: s.isKit, choose: { pick(SoundShelf.mine(s.id)) { desk.choose(s) } },
                  seen: { if !s.isTropic { desk.pictures.want(s) } })
     }
@@ -145,6 +145,7 @@ struct SoundsPanel: View {
         chip("All", .all, ink)
         chip("Loved", .loved, ink)
         chip("Recent", .recent, ink)
+        if !GlowLibrary.instruments.isEmpty { chip("Instruments", .instruments, ink) }
         chip("Mine", .mine, ink)
         if !model.modules.isEmpty { chip("Add-ons", .addOns, ink) }
         ForEach(used, id: \.self) { c in chip(word(c), .category(c), ink) }
@@ -186,6 +187,32 @@ struct SoundsPanel: View {
     .padding(.bottom, 10)
   }
 
+  /// The instruments that are modules: each with what it is good for, and its sounds.
+  private func instruments(_ ink: Ink) -> some View {
+    LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
+      ForEach(GlowLibrary.instruments) { p in
+        Section {
+          ForEach(p.sounds) { s in tile(s, ink) }
+        } header: {
+          VStack(alignment: .leading, spacing: 2) {
+            title(p.name)
+            if let about = p.sounds.first?.about { small(about, ink).padding(.leading, module ? 0 : -16) }
+          }
+        }
+      }
+    }
+    .padding(.horizontal, module ? 0 : 16)
+    .padding(.bottom, 10)
+  }
+  private func tile(_ s: GlowPackSound, _ ink: Ink) -> some View {
+    Button { pick(SoundShelf.mine(s.id)) { desk.choose(s) } } label: {
+      SoundTile(name: s.name, key: .mine(s.id), ink: ink, kit: s.isKit, chosen: ref == SoundShelf.mine(s.id), loading: model.loading.map { GlowPackSound.base(of: $0) == s.id } ?? false)
+    }
+    .buttonStyle(Dims())
+    .id(s.id)
+    .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)
+  }
+
   // MARK: a person's own
 
   private var packs: [GlowPack] { model.packs.filter { !$0.sounds.isEmpty }.sorted { $0.name < $1.name } }
@@ -199,7 +226,7 @@ struct SoundsPanel: View {
   }
 
   private func mine(_ ink: Ink) -> some View {
-    let all = packs, one = all.first { $0.id == pack }, on = model.packSound(track: desk.front).map { GlowPackSound.base(of: $0) }
+    let all = packs, one = all.first { $0.id == pack }
     return VStack(alignment: .leading, spacing: 8) {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
@@ -228,10 +255,7 @@ struct SoundsPanel: View {
         ForEach(one.map { [$0] } ?? all) { p in
           Section {
             ForEach(p.sounds.sorted { $0.name < $1.name }) { s in
-              Button { pick(SoundShelf.mine(s.id)) { desk.choose(s) } } label: { SoundTile(name: s.name, key: .mine(s.id), ink: ink, kit: s.isKit, chosen: on == s.id, loading: model.loading.map { GlowPackSound.base(of: $0) == s.id } ?? false) }
-                .buttonStyle(Dims())
-                .id(s.id)
-                .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)
+              tile(s, ink)
             }
           } header: { title(p.name) }
         }
@@ -251,6 +275,10 @@ struct SoundsPanel: View {
   private func surprise() {
     if searching || kind == .loved || kind == .recent {
       found.filter { $0.id != ref }.randomElement()?.choose()
+      return
+    }
+    if kind == .instruments {
+      if let s = GlowLibrary.instruments.flatMap({ $0.sounds }).filter({ SoundShelf.mine($0.id) != ref }).randomElement() { desk.choose(s) }
       return
     }
     if kind == .mine || kind == .addOns {

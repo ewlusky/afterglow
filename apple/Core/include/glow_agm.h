@@ -54,6 +54,9 @@ float glow_agm_knob_at(const glow_agm *a, int row);      /* where the hand left 
 void glow_agm_light(const glow_agm *a, float *GLOW_NONNULL light);
 void glow_agm_view(const glow_agm *a, float *GLOW_NONNULL view);
 void glow_agm_watch(glow_agm *a, int light, int view);   /* which of the two anyone looks at (at first neither) */
+/* the modules built into this program (Core/modules, written by apple/tools/modules.py) */
+int glow_agm_count(void);
+const agm_module *GLOW_NULLABLE glow_agm_at(int i);
 int glow_agm_failed(const glow_agm *a);                  /* it made something that is no sound, and is silent from then on */
 
 #if defined(__clang__)

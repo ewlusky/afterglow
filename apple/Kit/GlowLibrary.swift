@@ -60,9 +60,11 @@ public struct GlowPackSound: Identifiable {
     let file = GlowLibrary.text(glow_zip_name(zip.zip, raw.pointee.preset)).lowercased()
     return !file.hasSuffix(".strobe2") && !file.hasSuffix(".cypher2")
   }
-  /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there.
-  let zip: GlowZip
-  let raw: UnsafePointer<glow_psound>
+  /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there. Nil for a sound of an instrument.
+  let zip: GlowZip!
+  let raw: UnsafePointer<glow_psound>!
+  /// The instrument that is built into the app and plays it, and which of its sounds it is.
+  var instrument: (of: GlowInstrument, sound: Int)?
 
   /// What was put into it, in that order. `id` names them too, so a sound with them is another sound than the one without.
   public let modules: [GlowModule]
@@ -80,8 +82,21 @@ public struct GlowPackSound: Identifiable {
   public func without(_ m: GlowModule) -> GlowPackSound { having(modules.filter { $0.id != m.id }) }
   func having(_ some: [GlowModule]) -> GlowPackSound {
     GlowPackSound(id: ([base] + some.map { $0.id }).joined(separator: String(GlowPackSound.and)), name: name, pack: pack, isKit: isKit, category: category,
-                  colours: colours, tags: tags, about: about, zones: zones, isSynth: isSynth, isTropic: isTropic, zip: zip, raw: raw, modules: some)
+                  colours: colours, tags: tags, about: about, zones: zones, isSynth: isSynth, isTropic: isTropic, zip: zip, raw: raw, instrument: instrument, modules: some)
   }
+}
+
+extension GlowPackSound {
+  /// A sound of an instrument that is built into the app.
+  init(_ i: GlowInstrument, _ n: Int) {
+    let s = i.sounds[n]
+    self.init(id: GlowPackSound.ofModule + i.id + "/" + s.name, name: s.name, pack: i.name, isKit: false, category: GlowInstrument.category(of: s.family),
+              colours: i.colours, tags: (s.tags + [s.family]).joined(separator: " "), about: i.about, zones: 0, isSynth: false, isTropic: false,
+              zip: nil, raw: nil, instrument: (of: i, sound: n), modules: [])
+  }
+  /// How the ids of the instruments' sounds begin. (A pack's begin with its file's name, which has no slash.)
+  static let ofModule = "/module/"
+  public static func isInstrument(_ id: String) -> Bool { id.hasPrefix(ofModule) }
 }
 
 /// A pack of the library: what one zip holds under one name.
@@ -93,6 +108,8 @@ public struct GlowPack: Identifiable {
     case kits
     /// .sfz instruments.
     case sfz
+    /// An instrument that is built into the app, with its sounds.
+    case instrument
   }
 
   /// A sound it lists that does not play here, and why (a sample that is missing, a preset of which nothing is heard).
@@ -156,6 +173,7 @@ public final class GlowReady {
     self.raw = raw
   }
 
+  /// (an instrument's too: it tells the same)
   init(sound: GlowPackSound, raw: OpaquePointer, tropic made: glow_tropic_made) {
     id = sound.id
     name = sound.name
@@ -401,7 +419,7 @@ public final class GlowLibrary {
   public func sound(_ id: String) -> GlowPackSound? { GlowLibrary.sound(id, of: packs, modules) }
   public static func sound(_ id: String, of packs: [GlowPack], _ modules: [GlowModule]) -> GlowPackSound? {
     let parts = id.split(separator: GlowPackSound.and).map(String.init)
-    guard let base = parts.first, let s = packs.lazy.flatMap({ $0.sounds }).first(where: { $0.id == base }) else { return nil }
+    guard let base = parts.first, let s = (GlowPackSound.isInstrument(base) ? instruments : packs).lazy.flatMap({ $0.sounds }).first(where: { $0.id == base }) else { return nil }
     return parts.count == 1 ? s : s.having(parts.dropFirst().compactMap { p in modules.first { $0.id == p } })
   }
 
@@ -593,6 +611,7 @@ public final class GlowLibrary {
   /// its own, or that could be read as a synth voice, falls back on that when TROPIC does not take it. `load` of what comes back says how much of one core's
   /// time a held note took here.
   public static func prepare(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) throws -> GlowReady {
+    if let i = sound.instrument { return try play(i.of, i.sound, as: sound) }
     if sound.isTropic {
       do {
         return try tropic(sound, budget: budget == GlowLibrary.budget ? tropicBudget : budget)
@@ -622,6 +641,45 @@ public final class GlowLibrary {
     return folder.path.withCString { glow_store_open($0, UInt64(most), 16 * 1_048_576) }
   }()
 
+  /// The instruments built into this app, each with its sounds as a pack has them. (Cacophony has none.)
+  public static let instruments: [GlowPack] = Bundle.main.resourceURL.map { instruments(in: $0.appendingPathComponent("modules", isDirectory: true)) } ?? []
+  /// The ones whose files are in that folder.
+  public static func instruments(in folder: URL) -> [GlowPack] {
+    (0..<glow_agm_count()).compactMap { n -> GlowPack? in
+      guard let code = glow_agm_at(n) else { return nil }
+      let at = folder.appendingPathComponent(String(cString: code.pointee.id), isDirectory: true)
+      guard let m = try? Data(contentsOf: at.appendingPathComponent("module.json")), let s = try? Data(contentsOf: at.appendingPathComponent("sounds.json")),
+            let i = GlowInstrument(module: m, sounds: s) else { return nil }
+      return GlowPack(id: GlowPackSound.ofModule + i.id, name: i.name, kind: .instrument, file: "", sounds: i.sounds.indices.map { GlowPackSound(i, $0) }, skipped: [])
+    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
+  /// A copy of an instrument with one of its sounds, for a slot.
+  private static func play(_ i: GlowInstrument, _ n: Int, as sound: GlowPackSound) throws -> GlowReady {
+    guard let code = (0..<glow_agm_count()).lazy.compactMap({ glow_agm_at($0) }).first(where: { String(cString: $0.pointee.id) == i.id }) else {
+      throw Failure("this version of the app does not have \(i.name)")
+    }
+    let rows = i.rows.map { glow_agm_row(def: Float($0.def), min: Float($0.min), max: Float($0.max), log: $0.isLog ? 1 : 0, steps: $0.steps ? 1 : 0) }
+    let knobs = i.sounds[n].knobs.map { Float($0) }, macros = i.macros
+    // (what C is given to read, in memory of its own until it has read it)
+    let words = ([i.sounds[n].name] + macros.map { $0 < 0 ? "" : i.rows[$0].name.uppercased() }).map { strdup($0) }
+    defer { for w in words { free(w) } }
+    guard let named = words[0] else { throw Failure("no memory") }
+    var made = glow_tropic_made()
+    var why = [CChar](repeating: 0, count: 256)
+    let raw = rows.withUnsafeBufferPointer { r in
+      knobs.withUnsafeBufferPointer { k -> OpaquePointer? in
+        var kind = glow_agm_kind(code: code, rows: r.baseAddress, nrows: Int32(r.count), sound_in: Int32(i.soundIn), sound_out: Int32(i.soundOut), control_out: Int32(i.controlOut))
+        var one = glow_agm_sound(name: UnsafePointer(named), knobs: k.baseAddress, macro: (Int32(macros[0]), Int32(macros[1]), Int32(macros[2])),
+                                 macro_name: (UnsafePointer(words[1]), UnsafePointer(words[2]), UnsafePointer(words[3])),
+                                 cat: Int32(sound.category), col: (i.colours[0], i.colours[1]))
+        return glow_agm_prepare(&kind, &one, nil, 48_000, nil, &made, &why, why.count)
+      }
+    }
+    guard let raw = raw else { throw Failure(String(cString: why)) }
+    return GlowReady(sound: sound, raw: raw, tropic: made)
+  }
+
   private static func tropic(_ sound: GlowPackSound, budget: Double) throws -> GlowReady {
     let zips = sound.zip.shelf
     var scans: [OpaquePointer] = zips.map { $0.scan }
@@ -643,6 +701,7 @@ public final class GlowLibrary {
   /// The samples' bytes a sound will take once made ready, known from its files' first bytes: nothing is decoded.
   /// 0 for a sound that will not fit even cut down, and for a synth voice, which has none.
   public static func plannedBytes(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) -> Int {
+    guard sound.instrument == nil else { return 0 }
     var plan = glow_plan()
     guard glow_pack_plan(sound.zip.zip, sound.raw, budget, &plan) != 0 else { return 0 }
     free(plan.zones)

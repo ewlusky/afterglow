@@ -1045,6 +1045,10 @@ final class StageDesk: ObservableObject {
         }
         after(10) { round(1) }
       case "sounds", "found": after(3.6) { self.panel = .sounds }
+      case "module":
+        // (a sound of a module that is built in: a debug build has the example)
+        after(3.6) { if let s = GlowLibrary.instruments.first?.sounds.first { self.choose(s) } }
+        after(5) { self.panel = .sounds }
       case "layouts":
         after(3.6) {
           self.step(to: 2)
