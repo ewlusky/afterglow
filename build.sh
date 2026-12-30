@@ -93,12 +93,14 @@ check() {
     echo "== the room: one click in, plain and dense (the native apps' switch)"
     "$HERE/build/roomtest"
     "$HERE/build/roomtest" raw > "$HERE/build/room-dense-off.f32"; "$HERE/build/roomtest-plain" raw > "$HERE/build/room-plain.f32"
-    cmp "$HERE/build/room-dense-off.f32" "$HERE/build/room-plain.f32" && echo "ok   with the switch off it is the room of a build without it, to the last bit"
+    cmp "$HERE/build/room-dense-off.f32" "$HERE/build/room-plain.f32"   # (alone on its line: set -e stops at it)
+    echo "ok   with the switch off it is the room of a build without it, to the last bit"
     echo "== a note that gives way to another, with voices kept back (the native apps' setting): as the apps build the engine, then with ten voices"
     "$HERE/build/stealtest"
     "$HERE/build/stealtest-ten"
     "$HERE/build/stealtest" raw > "$HERE/build/steal-spare-off.f32"; "$HERE/build/stealtest-plain" raw > "$HERE/build/steal-plain.f32"
-    cmp "$HERE/build/steal-spare-off.f32" "$HERE/build/steal-plain.f32" && echo "ok   with none kept back it is the engine of a build without the setting, to the last bit"
+    cmp "$HERE/build/steal-spare-off.f32" "$HERE/build/steal-plain.f32"   # (alone on its line: set -e stops at it)
+    echo "ok   with none kept back it is the engine of a build without the setting, to the last bit"
     echo "== every sound: loudness, DC, ending, NaN"
     "$HERE/build/bench" sounds
     echo "== every macro and touch, heard"

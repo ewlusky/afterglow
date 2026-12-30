@@ -1,0 +1,50 @@
+# The tap tests' own targets, beside the two apps' (apple/project.yml, which knows nothing of them). XcodeGen reads paths
+# from the folder a file lies in, so taps/run.sh puts a copy of this one in apple/ for as long as it runs.
+# SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+include: [{path: project.yml, relativePaths: false}]
+
+targetTemplates:
+  Taps:
+    type: bundle.ui-testing
+    platform: iOS
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
+targets:
+  CacophonyTaps:
+    templates: [Taps]
+    sources: [../taps/Taps.swift, ../taps/CacophonyTaps.swift]
+    dependencies: [{target: Afterglow}]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.CacophonyTaps
+        TEST_TARGET_NAME: Afterglow
+        TARGETED_DEVICE_FAMILY: "1,2"
+  AtelierTaps:
+    templates: [Taps]
+    sources: [../taps/Taps.swift, ../taps/AtelierTaps.swift]
+    dependencies: [{target: Atelier}]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.AtelierTaps
+        TEST_TARGET_NAME: Atelier
+        TARGETED_DEVICE_FAMILY: "2"
+
+schemes:
+  CacophonyTaps:
+    build:
+      targets:
+        Afterglow: [test]
+        CacophonyTaps: [test]
+    test:
+      config: Debug
+      targets: [CacophonyTaps]
+  AtelierTaps:
+    build:
+      targets:
+        Atelier: [test]
+        AtelierTaps: [test]
+    test:
+      config: Debug
+      targets: [AtelierTaps]

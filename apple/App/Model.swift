@@ -130,6 +130,9 @@ final class Afterglow: ObservableObject {
     didSet { engine?.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0) }
   }
 
+  /// What is heard, as a sound file (Look/TakeViews.swift).
+  private(set) lazy var takes = Takes(host) { [weak self] in self?.say($0) }
+
   // the library
   @Published private(set) var packs: [GlowPack] = []
   @Published private(set) var unread: [GlowLibrary.Unread] = []
@@ -241,6 +244,9 @@ final class Afterglow: ObservableObject {
     host.instrumentConnected = { [weak self] in !(self?.sources.isEmpty ?? true) }
     host.onChange = { [weak self] in self?.readFacts() }
 
+    // (the app was ended while one was being made)
+    takes.rescue()
+
     // (the loops come back stopped: they play on the tracks' sounds and at the tempo that were just put back)
     host.keepLoops { [weak self] in self?.say($0) }
 
@@ -313,6 +319,49 @@ final class Afterglow: ObservableObject {
     engine.select(track: song.selected)
     for t in 0..<Afterglow.tracks { readLook(t) }
     readGrid()
+  }
+
+  // MARK: another song (Look/SongKeeper.swift says when)
+
+  /// The loops as their file has them, once it has them all; nil when they could not all be kept.
+  func keepLoops(_ done: @escaping (Data?) -> Void) {
+    guard let loops = host.loops else { return done(nil) }
+    loops.flush { [weak loops] in done(loops?.whole) }
+  }
+  /// The same, if it is so now.
+  var loopsKept: Data? { host.loops?.whole }
+  func newSong() -> Song {
+    var new = Song(defaults: defaults)
+    // (how loud this device is, and when the click sounds, are the player's, not the song's)
+    (new.volume, new.click) = (song.volume, song.click)
+    return new
+  }
+
+  /// Another song in place of this one: its loops, stopped, then its settings and sounds (`next`, asked for once the loops are
+  /// in). `done(false)`: its loops could not be put in, or there are newer ones here than `old`, which were put away; nothing
+  /// has changed.
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> Song, _ done: @escaping (Bool) -> Void) {
+    guard let kept = host.loops else { return done(false) }
+    if transport.phrase { phrase(false) }
+    onRelease?()
+    kept.replace(with: loops, old: old) { [weak self] ok in
+      guard let self = self, ok, let engine = self.engine else { return done(false) }
+      var next = next()
+      self.sustain(false)
+      engine.letGo()
+      for t in 0..<Afterglow.tracks {
+        engine.post(.screen, PE.trackOff, t, 0)
+        self.loads[t] += 1                             // (a sound still on its way was the other song's)
+        self.mineNow[t] = nil
+        self.mineWait[t] = nil
+      }
+      next.tidy(sounds: self.builtIns.count, scales: self.scaleNames.count, defaults: self.defaults)
+      self.song = next
+      self.store.flush(next)
+      self.applyAll()
+      if self.libraryRead { self.bringMine(all: true) }
+      done(true)
+    }
   }
 
   private func change(_ edit: (inout Song) -> Void) {
@@ -727,11 +776,16 @@ final class Afterglow: ObservableObject {
     packs = library.packs
     unread = library.unread
     modules = library.modules
-    // each track's own sound back, as it was left (with its macros): the first time, and once a pack that was missing
-    // is there again
+    bringMine(all: !libraryRead)
+    libraryRead = true
+  }
+
+  /// Each track's own sound back, as it was left (with its macros): all of them, when the app or a song opens, and once a
+  /// pack that was missing is there again.
+  private func bringMine(all: Bool) {
     var gone = 0
     for t in 0..<Afterglow.tracks {
-      guard let id = (libraryRead ? nil : song.tracks[t].mine) ?? song.tracks[t].missing else { continue }
+      guard let id = (all ? song.tracks[t].mine : nil) ?? song.tracks[t].missing else { continue }
       if let s = mine(id) {
         choose(mine: s, track: t, quiet: true, keepMacros: true)
       } else {
@@ -744,10 +798,9 @@ final class Afterglow: ObservableObject {
         }
       }
     }
-    if gone > 0, !libraryRead {
+    if gone > 0, all {
       say(gone == 1 ? "A sound’s pack is gone. A built-in one plays instead." : "The packs of \(gone) sounds are gone. Built-in ones play instead.")
     }
-    libraryRead = true
   }
 
   // MARK: instruments and the device

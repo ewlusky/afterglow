@@ -21,6 +21,8 @@ final class StageDesk: ObservableObject {
   /// What each player does, under its name.
   @Published private(set) var states = ["", "", "", ""]
   @Published private(set) var dials = Dials()
+  /// What a new song has of them.
+  private var new = Dials()
   /// The shapes a person gave the chords, and the place of the one that was touched last.
   @Published private(set) var book = ChordBook.kept(in: .standard) ?? ChordBook()
   @Published private(set) var chosen: Int?
@@ -110,13 +112,7 @@ final class StageDesk: ObservableObject {
   /// The stage stands for the first time: what was kept is put back.
   private func begin(_ p: GlowStage.Picture) {
     guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
-    if var was = Dials.kept(in: .standard) {
-      for i in 0..<Dials.cards where was.slots[i].stays { was.slots.leave(i, on: true) { Effects.shares($0, $1, engine) } }
-      was.put(on: engine)
-    } else {
-      for (i, kind) in Effects.first.enumerated() { engine.set(GS_FX_KIND, i, Float(kind)) }
-    }
-    dials = Dials(reading: engine)
+    (new, dials) = Dials.begin(engine, .standard)
     front = 1
     model?.choose(track: front)
     ready = true
@@ -183,6 +179,22 @@ final class StageDesk: ObservableObject {
     for s in surfaces { (s.it as? FingerSurface)?.releaseAll() }
   }
 
+  // MARK: another song (Look/SongKeeper.swift says when)
+
+  /// Its settings and the shapes of its chords; its players are on the stage already. All of it is kept at once.
+  private func wear(_ song: SongBody) {
+    guard let engine = model?.engine else { return }
+    kept?.cancel()
+    dials = Dials.wear(song.dials, engine)
+    dials.keep(in: .standard)
+    book = song.book
+    book.keep(in: .standard)
+    chosen = nil
+    shown = ""
+    band.shelf = LoopShelf(tracks: GlowStage.tracks)
+    look()
+  }
+
   // MARK: settings
 
   /// Settings changed by a person: onto the engine at once.
@@ -232,6 +244,63 @@ final class StageDesk: ObservableObject {
     }
   }
   @Published private(set) var touched: Set<Int> = []
+
+  // MARK: the punch-ins
+
+  /// The Effects page shows them in place of its four cards.
+  @Published var punching = false {
+    didSet {
+      guard punching != oldValue else { return }
+      for card in touched { touch(card: card, nil) }
+      speak()
+    }
+  }
+  /// The fingers on them, at each player's place and on the page.
+  private var punches = [PunchHands](repeating: PunchHands(), count: GlowStage.tracks + 1)
+
+  /// The player whose sound they are, when its loop would record them. (The extra one is played from the screen only while it
+  /// stands in front.)
+  var punchTrack: Int? {
+    let all = (model?.picture.strips ?? []).filter { $0.sound == GlowEngine.punchIns && !$0.muted && ($0.track < 3 || front == 3) }.map { $0.track }
+    return all.contains(front) ? front : all.first
+  }
+
+  /// A finger on one of them leans in so far, 0 ... 1; nil: it left.
+  func punch(_ pad: Int, _ lean: Double?, track: Int? = nil) {
+    let t = track ?? punchTrack, place = track ?? GlowStage.tracks
+    // (whose they are steps to the front, as whoever is played does on the stage: Record is then for them)
+    if lean != nil, !punches[place].holds(pad), let t = t, t != front, model?.picture.recording ?? -1 < 0 { step(to: t) }
+    punches[place].touch(pad, lean, track: t, own: { [weak self] in self?.model?.punch($0, $1) }) { [weak self] in self?.send($0, $1, $2, track: $3) }
+  }
+
+  func givePunches(to t: Int) {
+    guard let model = model else { return }
+    step(to: t)
+    letGo()
+    model.setSound(GlowEngine.punchIns, track: t)
+    model.setMuted(false, track: t)
+    fresh(t)
+  }
+
+  /// Which of the dice's sixteen patterns they play: the player's own, else the screen's.
+  func punchDeal(_ track: Int?) -> Int {
+    let v = (track ?? punchTrack).map { dials.tracks[$0].knobs[0] } ?? Double(model?.engine?.get(GS_PUNCH, 0) ?? 0.5)
+    return min(15, max(0, Int(v * 16)))
+  }
+  func dealPunches() {
+    let next = (Double((punchDeal(nil) + 1) % 16) + 0.5) / 16
+    if let t = punchTrack { turn { $0.tracks[t].knobs[0] = next } } else {
+      model?.engine?.set(GS_PUNCH, 0, Float(next))
+      objectWillChange.send()
+    }
+  }
+
+  /// The sixteen by name; the last four are the effects on the page's cards.
+  func punchNames() -> [String] {
+    let own = Punch.pads.prefix(Punch.effects).map { Said.name($0.name) }
+    guard let engine = model?.engine else { return own + Punch.pads.suffix(Dials.cards).map { $0.name } }
+    return own + dials.slots.map { Said.name(Effects.name($0.kind, engine)) }
+  }
 
   // MARK: the players
 
@@ -329,7 +398,15 @@ final class StageDesk: ObservableObject {
   }
   private func fresh(_ t: Int) {
     if t == front { shown = "" }
-    turn { $0.tracks[t].knobs = [0.5, 0.5, 0.5] }
+    // (an arp would hold the punch-ins after the finger, and a kit's page has no switch for it)
+    let punches = model?.engine.map { Int($0.get(GS_SOUND, t)) == GlowEngine.punchIns } ?? false
+    turn {
+      $0.tracks[t].knobs = [0.5, 0.5, 0.5]
+      if punches {
+        $0.tracks[t].arp = false
+        $0.tracks[t].stays = false
+      }
+    }
   }
 
   /// Its sound is on its way: decoded now, or on its way back after a launch.
@@ -361,6 +438,7 @@ final class StageDesk: ObservableObject {
   private func within(reach t: Int) {
     guard let model = model, model.picture.recording < 0, strip(t)?.instruments.isEmpty ?? true else { return }
     if panel != nil, panel != .sounds { panel = nil }
+    if page == .effects, punching, punchTrack == t { return }
     // (the extra one has no seat of its own: while a keyboard lies at the keys its sound's page has pads to play it)
     if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops { page = .stage }
   }
@@ -729,13 +807,14 @@ final class StageDesk: ObservableObject {
       }
     }
     if strip(front)?.kit ?? false {
-      guard let k = ShowMe.kit(t) else { return stopShowing() }
+      let punches = strip(front)?.sound == GlowEngine.punchIns
+      guard let k = punches ? ShowMe.punches(t) : ShowMe.kit(t) else { return stopShowing() }
       tell(k.big, k.small)
       if hit != k.hit {
         v.show(point: nil, press: 0)
         hit = k.hit
       }
-      v.show(point: k.down ? v.drum(k.pad) : nil, press: 0.55)
+      v.show(point: k.down ? v.drum(k.pad) : nil, press: punches ? 0.3 : 0.55)
       return
     }
     guard let home = v.home(), let s = ShowMe.note(t, right: true) else { return stopShowing() }
@@ -754,6 +833,13 @@ final class StageDesk: ObservableObject {
     m.key = keyWords()
     m.inKey = book.inKey
     m.shown = shown
+    if page == .effects, punching {
+      m.punching = true
+      if let now = model?.live.now.punches, let on = Punch.spoken(now) {
+        let effect = on.pad - Punch.effects
+        m.punch = (name: punchNames()[on.pad], does: effect < 0 ? Punch.pads[on.pad].steps[on.step] : Effects.says(dials.slots[effect].kind).lowercased(), all: on.step == 3)
+      }
+    }
     m.played = played >= LoopTalk.someNotes
     if let model = model {
       m.picture = model.picture
@@ -840,6 +926,20 @@ final class StageDesk: ObservableObject {
             $0.slots[2].stays = true
           }
         }
+      case "punch":
+        // (two of them are held: one that plays, and an effect on top of it)
+        after(3.6) {
+          self.page = .effects
+          self.punching = true
+        }
+        after(4.6) {
+          self.punch(9, 0.6)
+          self.punch(13, 0.3)
+        }
+      case "punchpad":
+        // (they are the right pad's; on the glass when nobody sits there)
+        after(3.6) { self.givePunches(to: 2) }
+        after(4.6) { self.punch(6, 0.6, track: 2) }
       case "loops": after(3.6) { self.page = .loops }
       case "rows":
         // (more loops, kept of what is played, and always one of them on its way)
@@ -865,12 +965,50 @@ final class StageDesk: ObservableObject {
           self.panel = .layouts(.right)
         }
       case "song": after(3.6) { self.panel = .song }
+      case "songs": after(3.6) { self.panel = .songs }
       case "instruments": after(3.6) { self.panel = .instruments }
       default: break
       }
     }
   }
 #endif
+}
+
+extension StageDesk: SongHome {
+  var songNow: SongBody? {
+    guard ready, let stage = model?.stageNow else { return nil }
+    var d = dials
+    for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
+    return SongBody(stage: stage, dials: d, book: book)
+  }
+  func songNew() -> SongBody? {
+    guard ready, let stage = model?.stageNew else { return nil }
+    var d = new
+    // (how loud this iPad is, and when the click sounds, are the player's, not the song's)
+    (d.volume, d.click) = (dials.volume, dials.click)
+    return SongBody(stage: stage, dials: d, book: ChordBook())
+  }
+  var recordsLoop: Bool { (model?.picture.recording ?? -1) >= 0 }
+  func songLeaves() {
+    stopShowing()
+    quiet()
+    if let takes = model?.takes, takes.going { takes.end() }
+  }
+  func keepLoops(_ done: @escaping (Data?) -> Void) { if let model = model { model.keepLoops(done) } else { done(nil) } }
+  var loopsKept: Data? { model?.loopsKept }
+  func wear(loops: Data, old: Data?, _ next: @escaping () -> SongBody, _ done: @escaping (Bool) -> Void) {
+    guard let model = model else { return done(false) }
+    var body: SongBody?
+    model.wear(loops: loops, old: old, {
+      let b = next()
+      body = b
+      return b.stage
+    }) { [weak self] ok in
+      if ok, let b = body { self?.wear(b) }
+      done(ok)
+    }
+  }
+  func say(_ words: String) { model?.note = words }
 }
 
 private extension Array where Element == Int {

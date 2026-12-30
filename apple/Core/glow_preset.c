@@ -1025,291 +1025,352 @@ enum { F_CUT, F_RES, F_KTRK, F_DRIVE, F_A, F_D, F_S, F_R, F_A2, F_D2, F_S2, F_R2
 enum { Y_WA = 0, Y_WB = 1, Y_FALL = 2, Y_GONE = 3, Y_F = 4, Y_FALL2 = 76, Y_GONE2 = 77, Y_PFX = 80 };
 enum { Y_POS, Y_SEMI, Y_DET, Y_MIX, Y_FM, Y_SPREAD, Y_SUB, Y_NOISE, Y_E2PITCH, Y_E2FM, Y_E2POS, Y_LDELAY, Y_LAMP, Y_LPOS, Y_GLIDE, Y_PAN, Y_LZERO, Y_E2ZERO };
 
-int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES], uint8_t synth[GLOW_SYNTH_BYTES])
-{
-  patch *P = (patch *)calloc(1, sizeof *P);
-  cands *cs = (cands *)calloc(1, sizeof *cs);
-  int ok = 0;
-  if (!P || !cs || !text) goto out;
-  parse(P, (str){ text, n });
+/* ---- a preset becomes a voice ---------------------------------------------------------------------------------------------- */
+/* What is known of a preset as it is read. Each part is filled by the step named above it, and means nothing before;
+   glow_preset_voice, below, has the steps in their order. */
+typedef struct {
+  patch P;                             /* parse */
+  state T;                             /* typical: a typical touch */
+  roles R;                             /* who_is_who and movers: which parts of the preset are the engine's */
+  double lref[2], eref[5];             /* reaches: how far each LFO's and envelope's level ever comes */
+  /* the_base */
+  double lr, er;                       /* the reach of the chosen LFO and envelope (0: none is chosen) */
+  state B;                             /* the base: a typical touch, the chosen envelope at nothing, the chosen LFO in its middle */
+  vec base;                            /* the sound there; rest_in_the_middle and settle_base move it to where the voice rests */
+  double lvib, lcut, lamp, lpos;       /* what the chosen LFO moves (settle_base: as much of it as is written) */
+  double e2cut, e2pitch, e2fm, e2pos;  /* what the chosen envelope moves (the same) */
+  /* from_strike ... from_macros */
+  cands cs;                            /* the routes offered */
+  int mac[3];                          /* from_macros: the preset's macros that are the engine's three (-1: none) */
+  cand *keep[8]; int nk;               /* keep_eight: the routes kept */
+  /* settle_base */
+  double lzero, e2zero;                /* how much of the LFO's and the envelope's reach is not there at rest */
+  double ka2, kd2;                     /* what envelope 2's rise and fall are multiplied by, for the kept routes to ATK and DEC */
+} reading;
+static const double STRIKE = 0.75;
 
-  /* a typical touch: a firm strike, no pressure, the finger where it came down and lifted neither fast nor slowly,
-     the macros as the preset has them */
-  const double STRIKE = 0.75, slide0 = on(P->relative) ? 0 : 0.5;
-  state T; out O;
+/* a typical touch: a firm strike, no pressure, the finger where it came down and lifted neither fast nor slowly,
+   the macros as the preset has them */
+static state typical(const patch *P)
+{
+  state T;
   memset(&T, 0, sizeof T);
-  T.s = STRIKE; T.y = slide0; T.note = 60; T.lgo = LIFT;
+  T.s = STRIKE; T.y = on(P->relative) ? 0 : 0.5; T.note = 60; T.lgo = LIFT;
   for (int m = 0; m < 5; m++) T.m[m] = P->macro[m];
   for (int l = 0; l < 2; l++) T.lf[l] = on(P->l_pol[l]) ? 0 : 0.5;
+  return T;
+}
 
-  /* ---- who is who ---- */
-  roles R = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 200 };
-  {
-    state S = T;
-    eval(P, &S, &O);                                 /* (every envelope where it is in the body of a note) */
-    S.pin = 31; for (int k = 0; k < 5; k++) S.e[k] = body_of(P, &O, k);
-    eval(P, &S, &O);
-    int loud = -1, order[4] = { 0, 1, 2, 3 };
-    for (int o = 0; o < 4; o++) if (O.amp[o] > 0.002 && (loud < 0 || O.amp[o] > O.amp[loud])) loud = o;
-    if (loud < 0 && !(O.namp > 0.002)) goto out;     /* nothing of it is heard */
-    for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) if (O.amp[order[j]] > O.amp[order[i]]) { int q = order[i]; order[i] = order[j]; order[j] = q; }
-    if (loud >= 0) {
-      /* FM, if a pair of them has it and its carrier is one of the loud ones: as far as a touch or a macro takes it */
-      double best = 0.08;
-      int cfg = (int)clampd(floor(P->fm_cfg + 0.5), 0, 3);
-      for (int i = 0; i < 2 && on(P->fm_on); i++) {
-        int mo = FM_PAIR[cfg][i][0], ca = FM_PAIR[cfg][i][1];
-        if (!(O.amp[ca] > 0.002)) continue;
-        double reach = 50 * O.fmd[i] * heard(O.lv[mo]);
-        for (int q = 0; q < 7; q++) {
-          state X = S; out Q;
-          if (q == 0) X.p = 1; else if (q == 1) X.y = 1; else X.m[q - 2] = 1;
-          eval(P, &X, &Q);
-          double r = 50 * Q.fmd[i] * heard(Q.lv[mo]);
-          if (r > reach) reach = r;
-        }
-        /* (a louder oscillator is given up for it only where there is much of it, and never one twice as loud) */
-        if (O.amp[ca] < (reach > 1 ? 0.5 : 0.9) * O.amp[loud]) continue;
-        if (reach > best) { best = reach; R.fm = i; R.A = ca; R.B = mo; }
-      }
-      if (R.fm >= 0) { for (int o = 0; o < 4; o++) if (o != R.A && o != R.B && O.amp[o] > 0.002 && (R.C < 0 || O.amp[o] > O.amp[R.C])) R.C = o; }
-      else {
-        R.A = order[0];
-        if (O.amp[order[1]] > 0.03 * O.amp[R.A]) R.B = order[1];
-        if (R.B >= 0 && O.amp[order[2]] > 0.03 * O.amp[R.A]) R.C = order[2];
-        /* Three of them, two of which are a unison pair (the same wave a few cents apart): the pair is the engine's A
-           with its partner, the other one its B. (Two as A and B with a third an octave under A, the engine's sub,
-           stay that.) */
-        if (R.C >= 0 && R.A < 3 && R.B < 3 && R.C < 3) {
-          int t[3] = { R.A, R.B, R.C };
-          double up[3], d01, d02, d12;
-          for (int i = 0; i < 3; i++) up[i] = O.semi[t[i]] + wave_of(P->wave[t[i]])->up;
-          d01 = fabs(up[1] - up[0]); d02 = fabs(up[2] - up[0]); d12 = fabs(up[2] - up[1]);
+/* FM, if a pair of them has it and its carrier is one of the loud ones: as far as a touch or a macro takes it */
+static void fm_pair(const patch *P, const state *S, const out *O, int loud, roles *R)
+{
+  double best = 0.08;
+  int cfg = (int)clampd(floor(P->fm_cfg + 0.5), 0, 3);
+  for (int i = 0; i < 2 && on(P->fm_on); i++) {
+    int mo = FM_PAIR[cfg][i][0], ca = FM_PAIR[cfg][i][1];
+    if (!(O->amp[ca] > 0.002)) continue;
+    double reach = 50 * O->fmd[i] * heard(O->lv[mo]);
+    for (int q = 0; q < 7; q++) {
+      state X = *S; out Q;
+      if (q == 0) X.p = 1; else if (q == 1) X.y = 1; else X.m[q - 2] = 1;
+      eval(P, &X, &Q);
+      double r = 50 * Q.fmd[i] * heard(Q.lv[mo]);
+      if (r > reach) reach = r;
+    }
+    /* (a louder oscillator is given up for it only where there is much of it, and never one twice as loud) */
+    if (O->amp[ca] < (reach > 1 ? 0.5 : 0.9) * O->amp[loud]) continue;
+    if (reach > best) { best = reach; R->fm = i; R->A = ca; R->B = mo; }
+  }
+}
+
+/* Three of them, two of which are a unison pair (the same wave a few cents apart): the pair is the engine's A
+   with its partner, the other one its B. (Two as A and B with a third an octave under A, the engine's sub,
+   stay that.) */
+static void pair_of_three(const patch *P, const out *O, roles *R)
+{
+  if (R->C < 0 || R->A >= 3 || R->B >= 3 || R->C >= 3) return;
+  int t[3] = { R->A, R->B, R->C };
+  double up[3], d01, d02, d12;
+  for (int i = 0; i < 3; i++) up[i] = O->semi[t[i]] + wave_of(P->wave[t[i]])->up;
+  d01 = fabs(up[1] - up[0]); d02 = fabs(up[2] - up[0]); d12 = fabs(up[2] - up[1]);
 #define SAME(i, j) (wave_of(P->wave[t[i]])->w == wave_of(P->wave[t[j]])->w)
 #define PAIR(i, j, d) (SAME(i, j) && (d) > 0.005 && (d) < 0.6)
-          if (PAIR(0, 2, d02)) { R.U = t[2]; R.C = -1; }
-          else if (PAIR(0, 1, d01) && !(SAME(0, 2) && d02 < 0.6) && fabs(up[2] - up[0] + 12) >= 0.6) { R.U = t[1]; R.B = t[2]; R.C = -1; }
-          else if (PAIR(1, 2, d12) && d01 >= 0.6 && d02 >= 0.6) { R.A = t[1]; R.U = t[2]; R.B = t[0]; R.C = -1; }
+  if (PAIR(0, 2, d02)) { R->U = t[2]; R->C = -1; }
+  else if (PAIR(0, 1, d01) && !(SAME(0, 2) && d02 < 0.6) && fabs(up[2] - up[0] + 12) >= 0.6) { R->U = t[1]; R->B = t[2]; R->C = -1; }
+  else if (PAIR(1, 2, d12) && d01 >= 0.6 && d02 >= 0.6) { R->A = t[1]; R->U = t[2]; R->B = t[0]; R->C = -1; }
 #undef PAIR
 #undef SAME
-        }
-      }
-    }
-    /* the envelope that most of the level follows: the one without which the most of it is gone */
-    {
-      state Q = S; double e[5], all, most = 0;
-      memcpy(e, S.e, sizeof e);
-      all = level_at(P, &R, &Q, e);
-      for (int k = 0; k < 5; k++) {
-        double was = e[k], d;
-        e[k] = 0; d = all - level_at(P, &R, &Q, e); e[k] = was;
-        if (d > 0.05 * all && d > most) { most = d; R.lev = k; }
-      }
-    }
-    /* The filter. The engine has one: of those in the way of the sound's loudest part, the one that takes the most
-       away where the sound rests (one that a touch or an envelope moves counts for more: that is its character). A
-       second low-pass in the same way is then the highest the engine's ever opens. Side by side, the way is the one
-       more of the sound takes, and if nearly as much goes round a filter that takes nothing, there is none. The
-       noise has a filter of its own before these: the engine's, when noise is all there is. */
-    {
-      state Q = T; out U;
-      eval(P, &Q, &U);
-      for (int k = 0; k < 5; k++) Q.e[k] = stay_of(P, &U, k);
-      Q.pin = 31; eval(P, &Q, &U);
-      const int serial = P->block < 0.5;
-      double r[2] = { R.A >= 0 ? U.route[R.A][0] : U.nroute[0], R.A >= 0 ? U.route[R.A][1] : U.nroute[1] };
-      double low = 60 + (R.A >= 0 ? U.semi[R.A] : 0), score[3] = { 0, 0, 0 }, note[3];
-      int in[3], moved[3] = { 0, 0, 0 }, kind[3], main = serial || r[0] >= r[1] ? 0 : 1;
-      in[0] = serial ? r[0] > 0.05 : main == 0 && r[0] > 0.05;
-      in[1] = serial ? r[0] > 0.05 : main == 1 && r[1] > 0.05;
-      in[2] = R.A < 0;
-      for (int i = 0; i < P->nc; i++) if (P->c[i].dk == T_CUT && P->c[i].di < 3) moved[P->c[i].di] = 1;
-      for (int f = 0; f < 3; f++) {
-        kind[f] = kind_of(P, f); note[f] = note_of(U.cut[f]);
-        if (!in[f] || kind[f] == F_OFF) continue;
-        score[f] = takes(kind[f], note[f], low);
-        if (moved[f]) score[f] = (score[f] > 0.5 ? score[f] : 0.5) + 1;
-      }
-      int best = -1;
-      for (int f = 0; f < 3; f++) if (score[f] > 0.25 && (best < 0 || score[f] > score[best])) best = f;
-      if (!serial && best >= 0 && best < 2 && r[1 - main] > 0.7 * r[main] && takes(kind_of(P, 1 - main), note[1 - main], low) < 0.25) best = -1;
-      R.filt = best; R.cap = 200;
-      if (best >= 0 && (kind[best] == F_LP || kind[best] == F_LP24))
-        for (int f = 0; f < 3; f++)
-          if (f != best && in[f] && !moved[f] && (kind[f] == F_LP || kind[f] == F_LP24) && note[f] < R.cap) R.cap = note[f];
-    }
-    R.place = R.A >= 0 && (wave_of(P->wave[R.A])->w >= W_PULSE) ? R.A : R.B >= 0 && (wave_of(P->wave[R.B])->w >= W_PULSE) ? R.B : -1;
-    SAY("in the body: amp %.4f %.4f %.4f ring %.4f noise %.4f, semi %.2f %.2f %.2f, levels %.3f %.3f %.3f\n", O.amp[0], O.amp[1], O.amp[2], O.amp[3], O.namp,
-        O.semi[0], O.semi[1], O.semi[2], O.lv[0], O.lv[1], O.lv[2]);
+}
+
+/* the envelope that most of the level follows: the one without which the most of it is gone */
+static void level_envelope(const patch *P, const state *S, roles *R)
+{
+  state Q = *S; double e[5], all, most = 0;
+  memcpy(e, S->e, sizeof e);
+  all = level_at(P, R, &Q, e);
+  for (int k = 0; k < 5; k++) {
+    double was = e[k], d;
+    e[k] = 0; d = all - level_at(P, R, &Q, e); e[k] = was;
+    if (d > 0.05 * all && d > most) { most = d; R->lev = k; }
   }
+}
+
+/* The filter. The engine has one: of those in the way of the sound's loudest part, the one that takes the most
+   away where the sound rests (one that a touch or an envelope moves counts for more: that is its character). A
+   second low-pass in the same way is then the highest the engine's ever opens. Side by side, the way is the one
+   more of the sound takes, and if nearly as much goes round a filter that takes nothing, there is none. The
+   noise has a filter of its own before these: the engine's, when noise is all there is. */
+static void one_filter(const patch *P, const state *T, roles *R)
+{
+  state Q = *T; out U;
+  eval(P, &Q, &U);
+  for (int k = 0; k < 5; k++) Q.e[k] = stay_of(P, &U, k);
+  Q.pin = 31; eval(P, &Q, &U);
+  const int serial = P->block < 0.5;
+  double r[2] = { R->A >= 0 ? U.route[R->A][0] : U.nroute[0], R->A >= 0 ? U.route[R->A][1] : U.nroute[1] };
+  double low = 60 + (R->A >= 0 ? U.semi[R->A] : 0), score[3] = { 0, 0, 0 }, note[3];
+  int in[3], moved[3] = { 0, 0, 0 }, kind[3], main = serial || r[0] >= r[1] ? 0 : 1;
+  in[0] = serial ? r[0] > 0.05 : main == 0 && r[0] > 0.05;
+  in[1] = serial ? r[0] > 0.05 : main == 1 && r[1] > 0.05;
+  in[2] = R->A < 0;
+  for (int i = 0; i < P->nc; i++) if (P->c[i].dk == T_CUT && P->c[i].di < 3) moved[P->c[i].di] = 1;
+  for (int f = 0; f < 3; f++) {
+    kind[f] = kind_of(P, f); note[f] = note_of(U.cut[f]);
+    if (!in[f] || kind[f] == F_OFF) continue;
+    score[f] = takes(kind[f], note[f], low);
+    if (moved[f]) score[f] = (score[f] > 0.5 ? score[f] : 0.5) + 1;
+  }
+  int best = -1;
+  for (int f = 0; f < 3; f++) if (score[f] > 0.25 && (best < 0 || score[f] > score[best])) best = f;
+  if (!serial && best >= 0 && best < 2 && r[1 - main] > 0.7 * r[main] && takes(kind_of(P, 1 - main), note[1 - main], low) < 0.25) best = -1;
+  R->filt = best; R->cap = 200;
+  if (best >= 0 && (kind[best] == F_LP || kind[best] == F_LP24))
+    for (int f = 0; f < 3; f++)
+      if (f != best && in[f] && !moved[f] && (kind[f] == F_LP || kind[f] == F_LP24) && note[f] < R->cap) R->cap = note[f];
+}
+
+/* Who is who: which parts of the preset become the engine's few. 0: none, nothing of it is heard. */
+static int who_is_who(const patch *P, const state *T, roles *R)
+{
+  state S = *T; out O; shape h;
+  *R = (roles){ -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 200 };
+  eval(P, &S, &O);                                 /* (every envelope where it is in the body of a note) */
+  S.pin = 31; for (int k = 0; k < 5; k++) S.e[k] = body_of(P, &O, k);
+  eval(P, &S, &O);
+  int loud = -1, order[4] = { 0, 1, 2, 3 };
+  for (int o = 0; o < 4; o++) if (O.amp[o] > 0.002 && (loud < 0 || O.amp[o] > O.amp[loud])) loud = o;
+  if (loud < 0 && !(O.namp > 0.002)) return 0;     /* nothing of it is heard */
+  for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) if (O.amp[order[j]] > O.amp[order[i]]) { int q = order[i]; order[i] = order[j]; order[j] = q; }
+  if (loud >= 0) fm_pair(P, &S, &O, loud, R);
+  if (R->fm >= 0) { for (int o = 0; o < 4; o++) if (o != R->A && o != R->B && O.amp[o] > 0.002 && (R->C < 0 || O.amp[o] > O.amp[R->C])) R->C = o; }
+  else if (loud >= 0) {
+    R->A = order[0];
+    if (O.amp[order[1]] > 0.03 * O.amp[R->A]) R->B = order[1];
+    if (R->B >= 0 && O.amp[order[2]] > 0.03 * O.amp[R->A]) R->C = order[2];
+    pair_of_three(P, &O, R);
+  }
+  level_envelope(P, &S, R);
+  one_filter(P, T, R);
+  R->place = R->A >= 0 && (wave_of(P->wave[R->A])->w >= W_PULSE) ? R->A : R->B >= 0 && (wave_of(P->wave[R->B])->w >= W_PULSE) ? R->B : -1;
+  SAY("in the body: amp %.4f %.4f %.4f ring %.4f noise %.4f, semi %.2f %.2f %.2f, levels %.3f %.3f %.3f\n", O.amp[0], O.amp[1], O.amp[2], O.amp[3], O.namp,
+      O.semi[0], O.semi[1], O.semi[2], O.lv[0], O.lv[1], O.lv[2]);
   /* does it die away under a held key, at its typical touch? */
-  {
-    state S = T; shape h;
-    eval(P, &S, &O); shape_of(P, &R, &S, &O, &h); R.tap = h.tap; R.fall = h.fall; R.gone = h.gone;
-    SAY("typical touch: top %.4f stays %.4f attack %.4f fall %.4f release %.4f\n", h.top, h.sus, h.atk, h.dec, h.rel);
-    SAY("roles: A %d B %d C %d pair %d fm %d filter %d level's envelope %d dies away %d falls %d lets go %d\n", R.A, R.B, R.C, R.U, R.fm, R.filt, R.lev, R.tap, R.fall, R.gone);
-  }
+  S = *T; eval(P, &S, &O); shape_of(P, R, &S, &O, &h); R->tap = h.tap; R->fall = h.fall; R->gone = h.gone;
+  SAY("typical touch: top %.4f stays %.4f attack %.4f fall %.4f release %.4f\n", h.top, h.sus, h.atk, h.dec, h.rel);
+  SAY("roles: A %d B %d C %d pair %d fm %d filter %d level's envelope %d dies away %d falls %d lets go %d\n", R->A, R->B, R->C, R->U, R->fm, R->filt, R->lev, R->tap, R->fall, R->gone);
+  return 1;
+}
 
-  /* how far each LFO's and envelope's level ever comes (a touch or a macro may bring one in from nothing) */
-  double lref[2], eref[5];
-  {
-    state S = T; eval(P, &S, &O);
-    memcpy(lref, O.llev, sizeof lref); memcpy(eref, O.el, sizeof eref);
-    for (int q = 0; q < 8; q++) {
-      state X = T; out Q;
-      if (q == 0) X.s = 1; else if (q == 1) X.p = 1; else if (q == 2) X.y = 1; else X.m[q - 3] = 1;
-      eval(P, &X, &Q);
-      for (int l = 0; l < 2; l++) if (Q.llev[l] > lref[l]) lref[l] = Q.llev[l];
-      for (int k = 0; k < 5; k++) if (Q.el[k] > eref[k]) eref[k] = Q.el[k];
-    }
+/* how far each LFO's and envelope's level ever comes (a touch or a macro may bring one in from nothing) */
+static void reaches(const patch *P, const state *T, double lref[2], double eref[5])
+{
+  out O;
+  eval(P, T, &O);
+  memcpy(lref, O.llev, sizeof O.llev); memcpy(eref, O.el, sizeof O.el);
+  for (int q = 0; q < 8; q++) {
+    state X = *T; out Q;
+    if (q == 0) X.s = 1; else if (q == 1) X.p = 1; else if (q == 2) X.y = 1; else X.m[q - 3] = 1;
+    eval(P, &X, &Q);
+    for (int l = 0; l < 2; l++) if (Q.llev[l] > lref[l]) lref[l] = Q.llev[l];
+    for (int k = 0; k < 5; k++) if (Q.el[k] > eref[k]) eref[k] = Q.el[k];
   }
-  /* the LFO and the envelope that move the most besides the level */
-  vec v0, v1, v2;
-  {
-    double best = 0.02;
-    for (int l = 0; l < 2; l++) {
-      roles Q = R; state S = T;
-      Q.lfo = l; S.force = 1 << l; S.f_llev[l] = lref[l];
-      vec_of(P, &Q, &S, &v0);
-      S.lf[l] = 1; vec_of(P, &Q, &S, &v1);
-      double sc = fabs(v1.cut - v0.cut) / 12 + fabs(v1.pitch - v0.pitch) * 2 + fabs(v1.pos - v0.pos) * 4 + fabs(v1.fm - v0.fm) + fabs(v1.mix - v0.mix) * 4
-                + fabs(log2((v1.amp + 1e-4) / (v0.amp + 1e-4)));
-      if (sc > best) { best = sc; R.lfo = l; }
-    }
-    best = 0.05;
-    for (int k = 0; k < 5; k++) {
-      roles Q = R; state S = T;
-      Q.env2 = k; S.pin = 1 << k; S.e[k] = 0; S.force = 1 << (8 + k); S.f_el[k] = eref[k];
-      vec_of(P, &Q, &S, &v0);
-      S.e[k] = 1; vec_of(P, &Q, &S, &v1);
-      double sc = fabs(v1.cut - v0.cut) / 12 + fabs(v1.pitch - v0.pitch) * 2 + fabs(v1.pos - v0.pos) * 4 + fabs(v1.fm - v0.fm);
-      if (k == R.lev) { state X = T; eval(P, &X, &O); sc *= 1 - 0.8 * stay_of(P, &O, k); }   /* (the level's own: as far as it falls while a note is held) */
-      if (sc > best) { best = sc; R.env2 = k; }
-    }
-  }
+}
 
-  SAY("roles: lfo %d envelope 2 %d\n", R.lfo, R.env2);
-  /* ---- the base: the typical touch, the chosen envelope at nothing, the chosen LFO in its middle ---- */
-  state B = T;
-  if (R.lfo >= 0) { B.force |= 1 << R.lfo; B.f_llev[R.lfo] = lref[R.lfo]; }
-  if (R.env2 >= 0) { B.pin |= 1 << R.env2; B.e[R.env2] = 0; B.force |= 1 << (8 + R.env2); B.f_el[R.env2] = eref[R.env2]; }
-  vec base; vec_of(P, &R, &B, &base);
-  double e2cut = 0, e2pitch = 0, e2fm = 0, e2pos = 0, lvib = 0, lcut = 0, lamp = 0, lpos = 0;
-  /* An LFO that only goes one way (0 to 1) moves what it moves around the middle of its reach, and the engine's goes
-     both ways around the sound's own: so the sound rests in that middle. With as much of the LFO as there is at
-     rest, not with all a touch can bring in (above: for its reach), or a filter would rest far too open. */
-  double rest_cut = 0, rest_pitch = 0, rest_pos = 0;
-  if (R.lfo >= 0) {
-    state S = B; vec own;
-    S.force &= ~(1 << R.lfo); vec_of(P, &R, &S, &own);
-    rest_cut = own.cut - base.cut; rest_pitch = own.pitch - base.pitch; rest_pos = own.pos - base.pos;
+/* the LFO and the envelope that move the most besides the level */
+static void movers(const patch *P, const state *T, const double lref[2], const double eref[5], roles *R)
+{
+  vec v0, v1;
+  double best = 0.02;
+  for (int l = 0; l < 2; l++) {
+    roles Q = *R; state S = *T;
+    Q.lfo = l; S.force = 1 << l; S.f_llev[l] = lref[l];
+    vec_of(P, &Q, &S, &v0);
+    S.lf[l] = 1; vec_of(P, &Q, &S, &v1);
+    double sc = fabs(v1.cut - v0.cut) / 12 + fabs(v1.pitch - v0.pitch) * 2 + fabs(v1.pos - v0.pos) * 4 + fabs(v1.fm - v0.fm) + fabs(v1.mix - v0.mix) * 4
+              + fabs(log2((v1.amp + 1e-4) / (v0.amp + 1e-4)));
+    if (sc > best) { best = sc; R->lfo = l; }
   }
-  if (R.env2 >= 0) {
-    state S = B; S.e[R.env2] = 1; vec_of(P, &R, &S, &v1);
-    e2cut = v1.cut - base.cut; e2pitch = v1.pitch - base.pitch; e2fm = v1.fm - base.fm; e2pos = v1.pos - base.pos;
+  best = 0.05;
+  for (int k = 0; k < 5; k++) {
+    roles Q = *R; state S = *T;
+    Q.env2 = k; S.pin = 1 << k; S.e[k] = 0; S.force = 1 << (8 + k); S.f_el[k] = eref[k];
+    vec_of(P, &Q, &S, &v0);
+    S.e[k] = 1; vec_of(P, &Q, &S, &v1);
+    double sc = fabs(v1.cut - v0.cut) / 12 + fabs(v1.pitch - v0.pitch) * 2 + fabs(v1.pos - v0.pos) * 4 + fabs(v1.fm - v0.fm);
+    if (k == R->lev) { out O; eval(P, T, &O); sc *= 1 - 0.8 * stay_of(P, &O, k); }   /* (the level's own: as far as it falls while a note is held) */
+    if (sc > best) { best = sc; R->env2 = k; }
   }
-  if (R.lfo >= 0) {
-    int l = R.lfo, shape = (int)floor(P->l_shape[l] + 0.5);
+  SAY("roles: lfo %d envelope 2 %d\n", R->lfo, R->env2);
+}
+
+/* the base, and what the chosen envelope and the chosen LFO move from there */
+static void the_base(reading *V)
+{
+  const patch *P = &V->P; const roles *R = &V->R;
+  vec v1, v2;
+  V->lr = R->lfo >= 0 ? V->lref[R->lfo] : 0; V->er = R->env2 >= 0 ? V->eref[R->env2] : 0;
+  V->B = V->T;
+  if (R->lfo >= 0) { V->B.force |= 1 << R->lfo; V->B.f_llev[R->lfo] = V->lref[R->lfo]; }
+  if (R->env2 >= 0) { V->B.pin |= 1 << R->env2; V->B.e[R->env2] = 0; V->B.force |= 1 << (8 + R->env2); V->B.f_el[R->env2] = V->eref[R->env2]; }
+  vec_of(P, R, &V->B, &V->base);
+  if (R->env2 >= 0) {
+    state S = V->B; S.e[R->env2] = 1; vec_of(P, R, &S, &v1);
+    V->e2cut = v1.cut - V->base.cut; V->e2pitch = v1.pitch - V->base.pitch; V->e2fm = v1.fm - V->base.fm; V->e2pos = v1.pos - V->base.pos;
+  }
+  if (R->lfo >= 0) {
+    int l = R->lfo, shape = (int)floor(P->l_shape[l] + 0.5);
     double flip = shape == 0 || shape == 1 ? -1 : 1;  /* (the engine's square starts high and its sawtooth falls) */
-    state S = B; S.lf[l] = 1; vec_of(P, &R, &S, &v1);
-    S.lf[l] = on(P->l_pol[l]) ? -1 : 0; vec_of(P, &R, &S, &v2);
-    lvib = flip * (v1.pitch - base.pitch); lcut = flip * (v1.cut - base.cut); lpos = flip * (v1.pos - base.pos);
+    state S = V->B; S.lf[l] = 1; vec_of(P, R, &S, &v1);
+    S.lf[l] = on(P->l_pol[l]) ? -1 : 0; vec_of(P, R, &S, &v2);
+    V->lvib = flip * (v1.pitch - V->base.pitch); V->lcut = flip * (v1.cut - V->base.cut); V->lpos = flip * (v1.pos - V->base.pos);
     double hi = v1.amp > v2.amp ? v1.amp : v2.amp, lo = v1.amp > v2.amp ? v2.amp : v1.amp;
-    lamp = hi > 1e-9 ? clamp01(1 - lo / hi) : 0;
-    if (lamp < 0.03) lamp = 0;
+    V->lamp = hi > 1e-9 ? clamp01(1 - lo / hi) : 0;
+    if (V->lamp < 0.03) V->lamp = 0;
   }
-  /* the sources: the strike (both ways from where the base stands), the pressure, the slide, the lift, each macro */
-  {
-    state S = B; vec lo, hi, half;
-    S.s = 0; vec_of(P, &R, &S, &lo); S.s = 1; vec_of(P, &R, &S, &hi); S.s = 0.5; vec_of(P, &R, &S, &half);
-    changes(cs, &R, S_STRIKE, &lo, &hi, STRIKE, 0, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
-    /* how much louder a hard strike is: the engine's own strike gives 0.667 at half (FEEL as it starts), the rest a route */
-    if (hi.amp > 1e-9) {
-      double q = (half.amp / hi.amp) / 0.667, a = q <= 1 ? 2 * (1 - q) : (1 - q) / (q - 0.5);
-      a = clampd(a, -0.6, 1);
-      if (fabs(a) >= 0.08) offer(cs, S_STRIKE, D_LEVEL, a * 100, 1 + fabs(a) * 2, 0);
-    }
-    vec part[PARTS];
-    {
-      int before = cs->n;
-      S = B; S.p = 1; vec_of(P, &R, &S, &hi);
-      changes(cs, &R, S_PRESS, &base, &hi, 0, 0, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
-      if (cs->n > before) {
-        for (int q = 0; q < PARTS; q++) { S.p = PART[q]; vec_of(P, &R, &S, &part[q]); }
-        gentle(cs, before, &base, part, &hi);
-      }
-    }
-    /* The slide, up and down from where the finger rests. A preset draws its own curve for it: down the other way
-       of up (as the engine's own slide is), the same either way, or one way only. Which, is told for each thing it
-       moves by what each end does to it. */
-    {
-      const double ends[2] = { 1, on(P->relative) ? -1 : 0 };
-      const double lr = R.lfo >= 0 ? lref[R.lfo] : 0, er = R.env2 >= 0 ? eref[R.env2] : 0;
-      cands *sl = (cands *)calloc(4, sizeof *sl);
-      vec end[2];
-      if (!sl) goto out;
-      for (int d = 0; d < 2; d++) {                   /* each way alone: from nothing to all of it */
-        S = B; S.y = ends[d]; vec_of(P, &R, &S, &end[d]);
-        changes(&sl[d], &R, S_SLIDE, &base, &end[d], 0, 0, lr, er);
-        if (!sl[d].n) continue;
-        for (int q = 0; q < PARTS; q++) { S.y = B.y + PART[q] * (ends[d] - B.y); vec_of(P, &R, &S, &part[q]); }
-        gentle(&sl[d], 0, &base, part, &end[d]);
-      }
-      changes(&sl[2], &R, S_SLIDE, &base, &end[0], 0, 1, lr, er);   /* (both ways around the middle: a level's amount is another then) */
-      changes(&sl[3], &R, S_SLIDE, &end[1], &base, 0, 1, lr, er);
-      for (int dst = 1; dst <= D_SUS; dst++) {
-        const cand *way[4] = { 0, 0, 0, 0 };
-        for (int d = 0; d < 4; d++) for (int k = sl[d].n - 1; k >= 0; k--) if (sl[d].c[k].dst == dst) way[d] = &sl[d].c[k];
-        if (!way[0] && !way[1]) continue;
-        double au = way[0] ? way[0]->amt : 0, ad = way[1] ? way[1]->amt : 0;
-        int up = fabs(au) >= fabs(ad);
-        double big = up ? fabs(au) : fabs(ad), small = up ? fabs(ad) : fabs(au);
-        cand c = *way[up ? 0 : 1];
-        if (small >= 0.3 * big && au * ad < 0) {
-          if (dst != D_LEVEL) c.amt = 0.5 * (au - ad);
-          else c.amt = way[2] && way[3] ? 0.5 * (way[2]->amt + way[3]->amt) : way[2] ? way[2]->amt : way[3] ? way[3]->amt : c.amt;
-        }
-        else if (small >= 0.3 * big) { c.amt = 0.5 * (au + ad); c.sq |= 16; }
-        else c.sq |= up ? 32 : 48;
-        if (cs->n < CANDS) cs->c[cs->n++] = c;
-      }
-      free(sl);
-    }
-    S = B; S.lgo = 0; vec_of(P, &R, &S, &lo);
-    S = B; S.l = 1; S.lgo = 1; vec_of(P, &R, &S, &hi);
-    {
-      int before = cs->n;
-      changes(cs, &R, S_LIFT, &lo, &hi, 0, 0, 0, 0);
-      for (int i = before; i < cs->n; i++) if (cs->c[i].dst != D_REL && cs->c[i].dst != D_CUT && cs->c[i].dst != D_PITCH && cs->c[i].dst != D_FINE) cs->c[i].weight = -1;
-    }
+}
+
+/* what the strike brings, both ways from where the base stands */
+static void from_strike(reading *V)
+{
+  const patch *P = &V->P; const roles *R = &V->R;
+  cands *cs = &V->cs;
+  state S = V->B; vec lo, hi, half;
+  S.s = 0; vec_of(P, R, &S, &lo); S.s = 1; vec_of(P, R, &S, &hi); S.s = 0.5; vec_of(P, R, &S, &half);
+  changes(cs, R, S_STRIKE, &lo, &hi, STRIKE, 0, V->lr, V->er);
+  /* how much louder a hard strike is: the engine's own strike gives 0.667 at half (FEEL as it starts), the rest a route */
+  if (hi.amp > 1e-9) {
+    double q = (half.amp / hi.amp) / 0.667, a = q <= 1 ? 2 * (1 - q) : (1 - q) / (q - 0.5);
+    a = clampd(a, -0.6, 1);
+    if (fabs(a) >= 0.08) offer(cs, S_STRIKE, D_LEVEL, a * 100, 1 + fabs(a) * 2, 0);
   }
-  int mac[3] = { -1, -1, -1 };
-  {
-    double tot[5]; cands *ms = (cands *)calloc(5, sizeof *ms);
-    if (!ms) goto out;
-    for (int m = 0; m < 5; m++) {
-      state S = B; vec far;
-      int up = P->macro[m] < 0.999;
-      S.m[m] = up ? 1 : 0; vec_of(P, &R, &S, &far);
-      if (up) changes(&ms[m], &R, S_M1, &base, &far, 0, 1, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
-      else changes(&ms[m], &R, S_M1, &far, &base, 0, 1, R.lfo >= 0 ? lref[R.lfo] : 0, R.env2 >= 0 ? eref[R.env2] : 0);
-      tot[m] = 0;
-      for (int i = 0; i < ms[m].n; i++) tot[m] += ms[m].c[i].weight;
-    }
-    for (int k = 0; k < 3; k++) {                     /* the three that do the most, then in their own order */
-      int best = -1;
-      for (int m = 0; m < 5; m++) if (tot[m] > 0.05 && m != mac[0] && m != mac[1] && (best < 0 || tot[m] > tot[best])) best = m;
-      mac[k] = best;
-    }
-    for (int i = 0; i < 3; i++) for (int j = i + 1; j < 3; j++) if (mac[j] >= 0 && (mac[i] < 0 || mac[j] < mac[i])) { int q = mac[i]; mac[i] = mac[j]; mac[j] = q; }
-    for (int k = 0; k < 3; k++) if (mac[k] >= 0)
-      for (int i = 0; i < ms[mac[k]].n && cs->n < CANDS; i++) { cs->c[cs->n] = ms[mac[k]].c[i]; cs->c[cs->n++].src = S_M1 + k; }
-    free(ms);
+}
+
+/* the pressure */
+static void from_press(reading *V)
+{
+  const patch *P = &V->P; const roles *R = &V->R;
+  cands *cs = &V->cs;
+  vec hi, part[PARTS]; state S = V->B;
+  int before = cs->n;
+  S.p = 1; vec_of(P, R, &S, &hi);
+  changes(cs, R, S_PRESS, &V->base, &hi, 0, 0, V->lr, V->er);
+  if (cs->n > before) {
+    for (int q = 0; q < PARTS; q++) { S.p = PART[q]; vec_of(P, R, &S, &part[q]); }
+    gentle(cs, before, &V->base, part, &hi);
   }
-  /* Eight routes. What the playing hand does comes first: the strongest of the pressure, of the slide and of the
-     strike; then each macro's strongest; then the second of the pressure and of the slide, if it is no small thing;
-     then whatever moves the most (a macro's further routes counting for less, and the lift among them). */
-  cand *keep[8]; int nk = 0;
+}
+
+/* The slide, up and down from where the finger rests. A preset draws its own curve for it: down the other way
+   of up (as the engine's own slide is), the same either way, or one way only. Which, is told for each thing it
+   moves by what each end does to it. */
+static int from_slide(reading *V)            /* 0: no memory */
+{
+  const patch *P = &V->P; const roles *R = &V->R;
+  cands *cs = &V->cs;
+  state S; vec part[PARTS];
+  const double ends[2] = { 1, on(P->relative) ? -1 : 0 };
+  cands *sl = (cands *)calloc(4, sizeof *sl);
+  vec end[2];
+  if (!sl) return 0;
+  for (int d = 0; d < 2; d++) {                   /* each way alone: from nothing to all of it */
+    S = V->B; S.y = ends[d]; vec_of(P, R, &S, &end[d]);
+    changes(&sl[d], R, S_SLIDE, &V->base, &end[d], 0, 0, V->lr, V->er);
+    if (!sl[d].n) continue;
+    for (int q = 0; q < PARTS; q++) { S.y = V->B.y + PART[q] * (ends[d] - V->B.y); vec_of(P, R, &S, &part[q]); }
+    gentle(&sl[d], 0, &V->base, part, &end[d]);
+  }
+  changes(&sl[2], R, S_SLIDE, &V->base, &end[0], 0, 1, V->lr, V->er);   /* (both ways around the middle: a level's amount is another then) */
+  changes(&sl[3], R, S_SLIDE, &end[1], &V->base, 0, 1, V->lr, V->er);
+  for (int dst = 1; dst <= D_SUS; dst++) {
+    const cand *way[4] = { 0, 0, 0, 0 };
+    for (int d = 0; d < 4; d++) for (int k = sl[d].n - 1; k >= 0; k--) if (sl[d].c[k].dst == dst) way[d] = &sl[d].c[k];
+    if (!way[0] && !way[1]) continue;
+    double au = way[0] ? way[0]->amt : 0, ad = way[1] ? way[1]->amt : 0;
+    int up = fabs(au) >= fabs(ad);
+    double big = up ? fabs(au) : fabs(ad), small = up ? fabs(ad) : fabs(au);
+    cand c = *way[up ? 0 : 1];
+    if (small >= 0.3 * big && au * ad < 0) {
+      if (dst != D_LEVEL) c.amt = 0.5 * (au - ad);
+      else c.amt = way[2] && way[3] ? 0.5 * (way[2]->amt + way[3]->amt) : way[2] ? way[2]->amt : way[3] ? way[3]->amt : c.amt;
+    }
+    else if (small >= 0.3 * big) { c.amt = 0.5 * (au + ad); c.sq |= 16; }
+    else c.sq |= up ? 32 : 48;
+    if (cs->n < CANDS) cs->c[cs->n++] = c;
+  }
+  free(sl);
+  return 1;
+}
+
+/* the lift */
+static void from_lift(reading *V)
+{
+  const patch *P = &V->P; const roles *R = &V->R;
+  cands *cs = &V->cs;
+  state S; vec lo, hi;
+  S = V->B; S.lgo = 0; vec_of(P, R, &S, &lo);
+  S = V->B; S.l = 1; S.lgo = 1; vec_of(P, R, &S, &hi);
+  int before = cs->n;
+  changes(cs, R, S_LIFT, &lo, &hi, 0, 0, 0, 0);
+  for (int i = before; i < cs->n; i++) if (cs->c[i].dst != D_REL && cs->c[i].dst != D_CUT && cs->c[i].dst != D_PITCH && cs->c[i].dst != D_FINE) cs->c[i].weight = -1;
+}
+
+/* each macro: the three that do the most are the engine's */
+static int from_macros(reading *V)           /* 0: no memory */
+{
+  const patch *P = &V->P; const roles *R = &V->R;
+  cands *cs = &V->cs;
+  int *mac = V->mac;
+  mac[0] = mac[1] = mac[2] = -1;
+  double tot[5]; cands *ms = (cands *)calloc(5, sizeof *ms);
+  if (!ms) return 0;
+  for (int m = 0; m < 5; m++) {
+    state S = V->B; vec far;
+    int up = P->macro[m] < 0.999;
+    S.m[m] = up ? 1 : 0; vec_of(P, R, &S, &far);
+    if (up) changes(&ms[m], R, S_M1, &V->base, &far, 0, 1, V->lr, V->er);
+    else changes(&ms[m], R, S_M1, &far, &V->base, 0, 1, V->lr, V->er);
+    tot[m] = 0;
+    for (int i = 0; i < ms[m].n; i++) tot[m] += ms[m].c[i].weight;
+  }
+  for (int k = 0; k < 3; k++) {                     /* the three that do the most, then in their own order */
+    int best = -1;
+    for (int m = 0; m < 5; m++) if (tot[m] > 0.05 && m != mac[0] && m != mac[1] && (best < 0 || tot[m] > tot[best])) best = m;
+    mac[k] = best;
+  }
+  for (int i = 0; i < 3; i++) for (int j = i + 1; j < 3; j++) if (mac[j] >= 0 && (mac[i] < 0 || mac[j] < mac[i])) { int q = mac[i]; mac[i] = mac[j]; mac[j] = q; }
+  for (int k = 0; k < 3; k++) if (mac[k] >= 0)
+    for (int i = 0; i < ms[mac[k]].n && cs->n < CANDS; i++) { cs->c[cs->n] = ms[mac[k]].c[i]; cs->c[cs->n++].src = S_M1 + k; }
+  free(ms);
+  return 1;
+}
+
+/* Eight routes. What the playing hand does comes first: the strongest of the pressure, of the slide and of the
+   strike; then each macro's strongest; then the second of the pressure and of the slide, if it is no small thing;
+   then whatever moves the most (a macro's further routes counting for less, and the lift among them). */
+static void keep_eight(reading *V)
+{
+  cands *cs = &V->cs;
+  cand **keep = V->keep; int nk = 0;
   for (int round = 0; round < 4 && nk < 8; round++)
     for (;;) {
       int best = -1; double bw = 0;
@@ -1339,125 +1400,172 @@ int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES
     SAY("%s %s>%d %.0f sq %d weight %.2f\n", kept ? "kept   " : "offered", SRC[c->src], c->dst, c->amt, c->sq, c->weight);
   }
 #endif
-  base.cut += rest_cut; base.pitch += rest_pitch; base.pos += rest_pos;
-  if (base.cut > R.cap) base.cut = R.cap;             /* (a second low-pass in the way: no further than that) */
-  if (base.cut + e2cut > R.cap) e2cut = R.cap - base.cut;
-  if (base.cut + fabs(lcut) > R.cap) lcut = (lcut < 0 ? -1 : 1) * (R.cap - base.cut);
-  /* the base gives up what a kept route of the strike already brings at the typical strike */
-  double lzero = 0, e2zero = 0, ka2 = 1, kd2 = 1;      /* (the engine's routes to ATK and DEC are envelope 2's too) */
+  V->nk = nk;
+}
+
+/* An LFO that only goes one way (0 to 1) moves what it moves around the middle of its reach, and the engine's goes
+   both ways around the sound's own: so the sound rests in that middle. With as much of the LFO as there is at
+   rest, not with all a touch can bring in (the_base: for its reach), or a filter would rest far too open. */
+static void rest_in_the_middle(reading *V)
+{
+  const vec was = V->base; vec own = was;
+  state S = V->B;
+  if (V->R.lfo >= 0) { S.force &= ~(1 << V->R.lfo); vec_of(&V->P, &V->R, &S, &own); }
+  V->base.cut += own.cut - was.cut; V->base.pitch += own.pitch - was.pitch; V->base.pos += own.pos - was.pos;
+}
+
+/* The base as it is written: nothing opens the filter past where a second low-pass stands, and what the kept routes
+   bring, or what waits for a touch, is taken off. */
+static void settle_base(reading *V)
+{
+  const roles *R = &V->R;
   int ldepth = 0, e2depth = 0;
-  for (int k = 0; k < nk; k++) {
-    cand *c = keep[k];
+  if (V->base.cut > R->cap) V->base.cut = R->cap;     /* (a second low-pass in the way: no further than that) */
+  if (V->base.cut + V->e2cut > R->cap) V->e2cut = R->cap - V->base.cut;
+  if (V->base.cut + fabs(V->lcut) > R->cap) V->lcut = (V->lcut < 0 ? -1 : 1) * (R->cap - V->base.cut);
+  /* the base gives up what a kept route of the strike already brings at the typical strike */
+  V->ka2 = V->kd2 = 1;                               /* (the engine's routes to ATK and DEC are envelope 2's too) */
+  for (int k = 0; k < V->nk; k++) {
+    cand *c = V->keep[k];
     ldepth |= c->dst == D_LDEPTH; e2depth |= c->dst == D_E2;
     switch (c->dst) {
-    case D_CUT: base.cut -= c->fix; break;
-    case D_RES: base.res -= c->fix; break;
-    case D_PITCH: case D_FINE: base.pitch -= c->fix; break;
-    case D_DET: base.det -= c->fix; break;
-    case D_MIX: base.mix -= c->fix; break;
-    case D_FM: base.fm -= c->fix; break;
-    case D_POS: base.pos -= c->fix; break;
-    case D_NOISE: base.noise -= c->fix; break;
-    case D_DRIVE: base.drive -= c->fix; break;
-    case D_SUS: base.sus -= c->fix; break;
-    case D_ATK: base.atk *= pow(2, -c->fix); ka2 *= pow(2, -c->fix); break;
-    case D_DEC: base.dec *= pow(2, -c->fix); kd2 *= pow(2, -c->fix); break;
-    case D_REL: base.rel *= pow(2, -c->fix); break;
+    case D_CUT: V->base.cut -= c->fix; break;
+    case D_RES: V->base.res -= c->fix; break;
+    case D_PITCH: case D_FINE: V->base.pitch -= c->fix; break;
+    case D_DET: V->base.det -= c->fix; break;
+    case D_MIX: V->base.mix -= c->fix; break;
+    case D_FM: V->base.fm -= c->fix; break;
+    case D_POS: V->base.pos -= c->fix; break;
+    case D_NOISE: V->base.noise -= c->fix; break;
+    case D_DRIVE: V->base.drive -= c->fix; break;
+    case D_SUS: V->base.sus -= c->fix; break;
+    case D_ATK: V->base.atk *= pow(2, -c->fix); V->ka2 *= pow(2, -c->fix); break;
+    case D_DEC: V->base.dec *= pow(2, -c->fix); V->kd2 *= pow(2, -c->fix); break;
+    case D_REL: V->base.rel *= pow(2, -c->fix); break;
     default: break;
     }
   }
   /* an LFO or an envelope whose reach waits for a touch: all of its reach is written, and how much of it is not
      there at rest; if no kept route brings the rest in, only what is there at rest is written */
-  if (R.lfo >= 0) {
-    double there = lref[R.lfo] > 1e-6 ? clamp01(base.llev / lref[R.lfo]) : 0;
-    if (ldepth) lzero = 1 - there; else { lvib *= there; lcut *= there; lpos *= there; lamp *= there; }
+  if (R->lfo >= 0) {
+    double there = V->lref[R->lfo] > 1e-6 ? clamp01(V->base.llev / V->lref[R->lfo]) : 0;
+    if (ldepth) V->lzero = 1 - there; else { V->lvib *= there; V->lcut *= there; V->lpos *= there; V->lamp *= there; }
   }
-  if (R.env2 >= 0) {
-    double there = eref[R.env2] > 1e-6 ? clamp01(base.el2 / eref[R.env2]) : 0;
-    if (e2depth) e2zero = 1 - there; else { e2cut *= there; e2pitch *= there; e2fm *= there; e2pos *= there; }
+  if (R->env2 >= 0) {
+    double there = V->eref[R->env2] > 1e-6 ? clamp01(V->base.el2 / V->eref[R->env2]) : 0;
+    if (e2depth) V->e2zero = 1 - there; else { V->e2cut *= there; V->e2pitch *= there; V->e2fm *= there; V->e2pos *= there; }
   }
+}
 
-  /* ---- written ---- */
+/* a third oscillator: a unison pair, a sub, or left out */
+static void third_of(const reading *V, const wave_t *wa, double *spread, double *sub)
+{
+  const patch *P = &V->P; const roles *R = &V->R;
+  out O;
+  if (R->A < 0 || (R->C < 0 && R->U < 0)) return;
+  state S = V->B;
+  eval(P, &S, &O);
+  S.pin = 31; S.force &= 3; for (int k = 0; k < 5; k++) S.e[k] = body_of(P, &O, k);
+  eval(P, &S, &O);
+  int c = R->U >= 0 ? R->U : R->C;
+  const wave_t *wc = wave_of(P->wave[c]);
+  double d = (O.semi[c] + wc->up) - (O.semi[R->A] + wa->up), all = O.amp[R->A] + (R->B >= 0 ? O.amp[R->B] : 0);
+  if (R->U >= 0 || (wc->w == wa->w && fabs(d) < 0.6 && fabs(d) > 0.005)) *spread = clampd(fabs(d) * 100, 3, 100);
+  else if (fabs(d + 12) < 0.6 && all > 1e-9) *sub = clamp01(O.amp[c] / all);   /* (whatever its wave: the engine's is a sine; beside all of A and B) */
+}
+
+/* the voice as the engine's record: its sound, and the oscillators' side of it */
+static void written(const reading *V, uint8_t sound[GLOW_SOUND_BYTES], uint8_t synth[GLOW_SYNTH_BYTES])
+{
+  const patch *P = &V->P; const roles *R = &V->R;
   memset(sound, 0, GLOW_SOUND_BYTES); memset(synth, 0, GLOW_SYNTH_BYTES);
-  const wave_t *wa = R.A >= 0 ? wave_of(P->wave[R.A]) : 0, *wb = R.B >= 0 ? wave_of(P->wave[R.B]) : 0;
-  double pitch = R.A >= 0 ? base.pitch + wa->up : 0, oct = floor(pitch + 0.5);
+  const wave_t *wa = R->A >= 0 ? wave_of(P->wave[R->A]) : 0, *wb = R->B >= 0 ? wave_of(P->wave[R->B]) : 0;
+  /* (a damaged or a made-up preset may ask for a pitch out of all reach: held to a hundred octaves, or the octaves
+     below would be counted down for ever) */
+  double pitch = R->A >= 0 ? clampd(V->base.pitch + wa->up, -1200, 1200) : 0, oct = floor(pitch + 0.5);
   while (oct > 48) oct -= 12;
   while (oct < -48) oct += 12;
   double semi = 0, det = 0, spread = 0, sub = 0;
-  if (R.B >= 0) {
-    double d = base.det / 100 + wb->up - wa->up;
+  if (R->B >= 0) {
+    double d = V->base.det / 100 + wb->up - wa->up;
     semi = clampd(floor(d + 0.5), -60, 60); det = clampd((d - semi) * 100, -100, 100);
   }
-  if ((R.C >= 0 || R.U >= 0) && R.A >= 0) {           /* a third oscillator: a unison pair, a sub, or left out */
-    state S = B;
-    eval(P, &S, &O);
-    S.pin = 31; S.force &= 3; for (int k = 0; k < 5; k++) S.e[k] = body_of(P, &O, k);
-    eval(P, &S, &O);
-    int c = R.U >= 0 ? R.U : R.C;
-    const wave_t *wc = wave_of(P->wave[c]);
-    double d = (O.semi[c] + wc->up) - (O.semi[R.A] + wa->up), all = O.amp[R.A] + (R.B >= 0 ? O.amp[R.B] : 0);
-    if (R.U >= 0 || (wc->w == wa->w && fabs(d) < 0.6 && fabs(d) > 0.005)) spread = clampd(fabs(d) * 100, 3, 100);
-    else if (fabs(d + 12) < 0.6 && all > 1e-9) sub = clamp01(O.amp[c] / all);   /* (whatever its wave: the engine's is a sine; beside all of A and B) */
-  }
-  int e = R.env2 >= 0 ? R.env2 : 1, l = R.lfo;
+  third_of(V, wa, &spread, &sub);
+  int e = R->env2 >= 0 ? R->env2 : 1, l = R->lfo;
   static const uint8_t SHAPE[7] = { L_SQR, L_SAW, L_SAW, L_SINE, L_TRI, L_SH, L_SH };
   int lshape = l >= 0 ? (int)clampd(floor(P->l_shape[l] + 0.5), 0, 6) : 3;
   double ktrk = 0;
-  if (R.filt >= 0) {
-    state S = B; S.note = 84; vec_of(P, &R, &S, &v1); S.note = 36; vec_of(P, &R, &S, &v2);
+  if (R->filt >= 0) {
+    state S = V->B; vec v1, v2; S.note = 84; vec_of(P, R, &S, &v1); S.note = 36; vec_of(P, R, &S, &v2);
     ktrk = clampd((v1.cut - v2.cut) / 48, -1, 2);
   }
   sound[R_MONO] = (uint8_t)(P->mono > 0.5); sound[R_OCT] = (uint8_t)(int8_t)oct;
-  sound[R_FTYPE] = (uint8_t)(R.filt >= 0 ? plays_as(P, R.filt) : F_OFF);
+  sound[R_FTYPE] = (uint8_t)(R->filt >= 0 ? plays_as(P, R->filt) : F_OFF);
   sound[R_LSHAPE] = (uint8_t)(l >= 0 ? SHAPE[lshape] : L_SINE);
   for (int k = 0; k < 3; k++) {
     char nm[12];
-    if (mac[k] >= 0 && P->mname[mac[k]][0]) snprintf(nm, sizeof nm, "%s", P->mname[mac[k]]);
-    else if (mac[k] >= 0) snprintf(nm, sizeof nm, "MACRO %d", mac[k] + 1);
+    if (V->mac[k] >= 0 && P->mname[V->mac[k]][0]) snprintf(nm, sizeof nm, "%s", P->mname[V->mac[k]]);
+    else if (V->mac[k] >= 0) snprintf(nm, sizeof nm, "MACRO %d", V->mac[k] + 1);
     else nm[0] = 0;
     memcpy(sound + R_MAC + 12 * k, nm, strlen(nm));
   }
 #define RF(i, v) put_f(sound + R_F + 4 * (i), (v))
 #define YF(i, v) put_f(synth + Y_F + 4 * (i), (v))
-  RF(F_CUT, R.filt >= 0 ? clampd(base.cut, 0, 136) : 132); RF(F_RES, clamp01(base.res)); RF(F_KTRK, ktrk); RF(F_DRIVE, clamp01(base.drive));
+  RF(F_CUT, R->filt >= 0 ? clampd(V->base.cut, 0, 136) : 132); RF(F_RES, clamp01(V->base.res)); RF(F_KTRK, ktrk); RF(F_DRIVE, clamp01(V->base.drive));
   /* the level's envelope, as the level was followed through a note (shape_of) */
-  RF(F_A, clampd(base.atk, 0.001, 20)); RF(F_D, clampd(base.dec, 0.005, 30));
-  RF(F_S, clamp01(base.sus)); RF(F_R, clampd(base.rel, 0.01, 20));
+  RF(F_A, clampd(V->base.atk, 0.001, 20)); RF(F_D, clampd(V->base.dec, 0.005, 30));
+  RF(F_S, clamp01(V->base.sus)); RF(F_R, clampd(V->base.rel, 0.01, 20));
   {
-    state S = B; eval(P, &S, &O);                     /* (envelope 2's own times at the base) */
-    { state X = B; out Q; X.l = B.lgo; eval(P, &X, &Q); memcpy(O.er, Q.er, sizeof O.er); }   /* (let go of with the typical lift) */
+    state S = V->B; out O; eval(P, &S, &O);              /* (envelope 2's own times at the base) */
+    { state X = V->B; out Q; X.l = V->B.lgo; eval(P, &X, &Q); memcpy(O.er, Q.er, sizeof O.er); }   /* (let go of with the typical lift) */
     /* (what it moves, it moves by its value: its fall and release are over on time, straight or bent as the preset
        bends them; one that goes round has the engine's own) */
     int timed = kind_env(P, e) != 2;
-    RF(F_A2, clampd(rise_all(P, &O, e) * ka2, 0.001, 20));
-    RF(F_D2, clampd((timed ? fall_all(P, &O, e) : 1.8 * fall_of(P, &O, e)) * kd2, 0.005, 30));
+    RF(F_A2, clampd(rise_all(P, &O, e) * V->ka2, 0.001, 20));
+    RF(F_D2, clampd((timed ? fall_all(P, &O, e) : 1.8 * fall_of(P, &O, e)) * V->kd2, 0.005, 30));
     RF(F_S2, stay_of(P, &O, e)); RF(F_R2, clampd(timed ? gone_all(&O, e) : 1.8 * gone_of(P, &O, e), 0.01, 20));
     if (timed) { synth[Y_FALL2] = bend_n(P->e_ds[e]); synth[Y_GONE2] = bend_n(P->e_rs[e]); }
   }
-  RF(F_E2CUT, clampd(e2cut, -96, 96));
-  RF(F_LRATE, l >= 0 ? base.lrate : 0); RF(F_LVIB, clampd(lvib, -12, 12)); RF(F_LCUT, clampd(lcut, -60, 60));
+  RF(F_E2CUT, clampd(V->e2cut, -96, 96));
+  RF(F_LRATE, l >= 0 ? V->base.lrate : 0); RF(F_LVIB, clampd(V->lvib, -12, 12)); RF(F_LCUT, clampd(V->lcut, -60, 60));
   RF(F_GAIN, 1);
   {
-    state S = B; eval(P, &S, &O);
+    state S = V->B; out O; eval(P, &S, &O);
     if (!P->pfx_on) { RF(F_CHO, clampd(0.7 * O.fx[FX_CHO], 0, 0.8)); RF(F_DLY, clampd(0.35 * (O.fx[FX_DLYL] + O.fx[FX_DLYR]), 0, 0.8)); RF(F_REV, clampd(0.9 * O.fx[FX_REV], 0, 0.9)); }
   }
-  for (int k = 0; k < nk; k++) {
+  for (int k = 0; k < V->nk; k++) {
     uint8_t *o = sound + R_RT + 4 * k;
-    o[0] = (uint8_t)keep[k]->src; o[1] = (uint8_t)keep[k]->dst; o[2] = (uint8_t)keep[k]->sq; o[3] = (uint8_t)(int8_t)floor(keep[k]->amt + 0.5);
+    o[0] = (uint8_t)V->keep[k]->src; o[1] = (uint8_t)V->keep[k]->dst; o[2] = (uint8_t)V->keep[k]->sq; o[3] = (uint8_t)(int8_t)floor(V->keep[k]->amt + 0.5);
   }
   synth[Y_WA] = (uint8_t)(wa ? wa->w : W_NONE); synth[Y_WB] = (uint8_t)(wb ? wb->w : W_NONE);
   synth[Y_PFX] = (uint8_t)P->pfx_on;                  /* its own effects (the engine's shared ones are then not sent to) */
   if (P->pfx_on) for (int i = 0; i < 17; i++) put_f(synth + Y_PFX + 4 + 4 * i, P->pfx[i]);
-  synth[Y_FALL] = (uint8_t)(R.fall > 0 ? R.fall : 0); synth[Y_GONE] = (uint8_t)(R.gone > 0 ? R.gone : 0);
-  YF(Y_POS, clamp01(base.pos)); YF(Y_SEMI, semi); YF(Y_DET, det); YF(Y_MIX, clamp01(base.mix)); YF(Y_FM, clampd(base.fm, 0, 40));
-  YF(Y_SPREAD, spread); YF(Y_SUB, sub); YF(Y_NOISE, clampd(base.noise, 0, 2));
-  YF(Y_E2PITCH, clampd(e2pitch, -48, 48)); YF(Y_E2FM, clampd(e2fm, -40, 40)); YF(Y_E2POS, clampd(e2pos, -1, 1));
-  YF(Y_LDELAY, l >= 0 ? clampd(seconds(P->l_fade[l]) / 3, 0, 20) : 0); YF(Y_LAMP, lamp); YF(Y_LPOS, clampd(lpos, -1, 1));
-  YF(Y_GLIDE, P->mono > 0.5 ? 0.06 : 0); YF(Y_PAN, 0); YF(Y_LZERO, lzero); YF(Y_E2ZERO, e2zero);
+  synth[Y_FALL] = (uint8_t)(R->fall > 0 ? R->fall : 0); synth[Y_GONE] = (uint8_t)(R->gone > 0 ? R->gone : 0);
+  YF(Y_POS, clamp01(V->base.pos)); YF(Y_SEMI, semi); YF(Y_DET, det); YF(Y_MIX, clamp01(V->base.mix)); YF(Y_FM, clampd(V->base.fm, 0, 40));
+  YF(Y_SPREAD, spread); YF(Y_SUB, sub); YF(Y_NOISE, clampd(V->base.noise, 0, 2));
+  YF(Y_E2PITCH, clampd(V->e2pitch, -48, 48)); YF(Y_E2FM, clampd(V->e2fm, -40, 40)); YF(Y_E2POS, clampd(V->e2pos, -1, 1));
+  YF(Y_LDELAY, l >= 0 ? clampd(seconds(P->l_fade[l]) / 3, 0, 20) : 0); YF(Y_LAMP, V->lamp); YF(Y_LPOS, clampd(V->lpos, -1, 1));
+  YF(Y_GLIDE, P->mono > 0.5 ? 0.06 : 0); YF(Y_PAN, 0); YF(Y_LZERO, V->lzero); YF(Y_E2ZERO, V->e2zero);
 #undef RF
 #undef YF
-  ok = 1;
-out:
-  free(P); free(cs);
+}
+
+int glow_preset_voice(const char *text, size_t n, uint8_t sound[GLOW_SOUND_BYTES], uint8_t synth[GLOW_SYNTH_BYTES])
+{
+  reading *V = text ? (reading *)calloc(1, sizeof *V) : 0;
+  if (!V) return 0;
+  parse(&V->P, (str){ text, n });
+  V->T = typical(&V->P);
+  int ok = who_is_who(&V->P, &V->T, &V->R);
+  if (ok) {
+    reaches(&V->P, &V->T, V->lref, V->eref);
+    movers(&V->P, &V->T, V->lref, V->eref, &V->R);
+    the_base(V);
+    from_strike(V); from_press(V);                    /* (the order matters: of two routes that weigh the same, the first is kept) */
+    ok = from_slide(V);
+  }
+  if (ok) { from_lift(V); ok = from_macros(V); }
+  if (ok) { keep_eight(V); rest_in_the_middle(V); settle_base(V); written(V, sound, synth); }
+  free(V);
   return ok;
 }

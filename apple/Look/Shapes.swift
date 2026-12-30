@@ -16,7 +16,9 @@ struct LightShape {
   /// How much lighter a rectangle's top is than its middle, and darker its foot, 0 ... 1.
   var lift: Float = 0
 
-  static let rectangle: Float = 0, glow: Float = 1, ring: Float = 2, dot: Float = 3
+  /// (a string: a line from one end of its box to the other, `radius` half as thick as it is, `lift` 1 falling to the
+  /// right, -1 rising. A tile: a rectangle of two colours, the second in `line` as 0xRRGGBB, which a Float holds exactly)
+  static let rectangle: Float = 0, glow: Float = 1, ring: Float = 2, dot: Float = 3, string: Float = 4, tile: Float = 5
 }
 
 /// The shapes of one picture, in the order they are drawn.
@@ -47,6 +49,21 @@ struct LightList {
     var col = c.simd
     col.w = Float(alpha)
     add(LightShape(centre: SIMD2(Float(x), Float(y)), extent: SIMD2(repeating: Float(r)), colour: col, kind: LightShape.dot))
+  }
+
+  /// A rectangle that goes from one colour at its foot on the left to another at its head on the right.
+  mutating func tile(x: Double, y: Double, width: Double, height: Double, corner: Double, foot: RGB, head: RGB) {
+    func part(_ v: Double) -> UInt32 { UInt32(min(255, max(0, (v * 255).rounded()))) }
+    let packed = part(head.r) << 16 | part(head.g) << 8 | part(head.b)
+    add(LightShape(centre: SIMD2(Float(x + width / 2), Float(y + height / 2)), extent: SIMD2(Float(width / 2), Float(height / 2)),
+                   colour: foot.simd, radius: Float(corner), kind: LightShape.tile, line: Float(packed)))
+  }
+
+  /// A straight piece of a string, round at both ends.
+  mutating func string(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, line: Double, _ c: RGB) {
+    let r = line / 2
+    add(LightShape(centre: SIMD2(Float((x0 + x1) / 2), Float((y0 + y1) / 2)), extent: SIMD2(Float(abs(x1 - x0) / 2 + r), Float(abs(y1 - y0) / 2 + r)),
+                   colour: c.simd, radius: Float(r), kind: LightShape.string, lift: (x1 - x0) * (y1 - y0) < 0 ? -1 : 1))
   }
 
   /// Light that falls off to nothing at its rim.

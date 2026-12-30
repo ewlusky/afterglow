@@ -15,7 +15,7 @@ enum Shots {
   static func pose(_ app: Afterglow, _ desk: Desk, song: @escaping () -> Void, touch: @escaping () -> Void) {
     guard let what = asked else { return }
     switch what {
-    case "song": after(0.6, song)
+    case "song", "songs": after(0.6, song)             // (`songs`: its list over it, App/Songs.swift)
     case "touch":
       pick(app, 0, "BRASS SWELL")
       after(0.6, touch)

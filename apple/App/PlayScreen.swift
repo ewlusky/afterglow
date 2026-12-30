@@ -50,8 +50,12 @@ struct PlayLayout {
 struct PlayScreen: View {
   @EnvironmentObject private var app: Afterglow
   @StateObject private var desk = Desk()
+  @StateObject private var songs = Songs()
+  @EnvironmentObject private var takes: Takes
   @State private var song = false
   @State private var touch = false
+  /// A page or a sheet is over this one, or still on its way out.
+  @State private var covered = false
 
   var body: some View {
     GeometryReader { geo in
@@ -62,27 +66,37 @@ struct PlayScreen: View {
     .environmentObject(desk)
     .environmentObject(desk.pictures)
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
-    .fullScreenCover(isPresented: shown(.sounds)) {
+    .fullScreenCover(isPresented: shown(.sounds), onDismiss: uncover) {
       SoundsPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)
     }
-    .sheet(isPresented: shown(.instruments)) { InstrumentsView().environmentObject(app) }
-    .sheet(isPresented: $song) {
-      SongSheet().environmentObject(app).environmentObject(desk).presentationDetents([.large]).presentationDragIndicator(.visible)
+    .sheet(isPresented: shown(.instruments), onDismiss: uncover) { InstrumentsView().environmentObject(app) }
+    .sheet(isPresented: $song, onDismiss: uncover) {
+      SongSheet().environmentObject(app).environmentObject(desk).environmentObject(songs).environmentObject(takes).presentationDetents([.large]).presentationDragIndicator(.visible)
     }
-    .fullScreenCover(isPresented: $touch) {
+    // (a recording can end by itself at any time: its sheet waits for the others, or iOS would never show it)
+    .sheet(item: Binding(get: { covered ? nil : takes.made }, set: { takes.made = $0 })) { TakenSheet(made: $0) }
+    .fullScreenCover(isPresented: $touch, onDismiss: uncover) {
       TouchPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)
     }
     .overlay { if !app.ready { StartingView() } }
     // (nothing plays on behind a page)
-    .onChange(of: app.sheet != nil || song || touch) { _, open in if open { desk.stopShowing() } }
+    .onChange(of: open) { _, open in
+      guard open else { return }
+      covered = true
+      desk.stopShowing()
+    }
     .onChange(of: app.ready, initial: true) { _, ready in
       guard ready else { return }
       desk.follow(app)
+      songs.follow(AfterglowHome(app, desk))
 #if DEBUG
       Shots.pose(app, desk, song: { song = true }, touch: { touch = true })
 #endif
     }
   }
+
+  private var open: Bool { app.sheet != nil || song || touch }
+  private func uncover() { covered = open }
 
   private func shown(_ s: Afterglow.Sheet) -> Binding<Bool> {
     Binding(get: { app.sheet == s }, set: { if !$0 && app.sheet == s { app.sheet = nil } })
@@ -195,6 +209,7 @@ struct PanelShape: Shape {
 /// The song on the left; what is connected, on the right.
 struct TopBar: View {
   @EnvironmentObject private var app: Afterglow
+  @EnvironmentObject private var takes: Takes
   @Binding var song: Bool
   /// When the click sounds, as a player says it (GS_CLICK).
   static let clicks = ["While recording", "Always", "Only the count-in", "Never"]
@@ -215,7 +230,7 @@ struct TopBar: View {
       .buttonStyle(Dims())
       .accessibilityLabel("Key \(TopBar.key(app)), speed \(s.tempo)")
       .accessibilityHint("Changes the key, the scale, the speed and the volume")
-      Menu {
+      if takes.going { TakeButton() } else { Menu {
         Picker("The click sounds", selection: Binding(get: { app.song.click }, set: { app.setClick($0) })) {
           ForEach(0..<TopBar.clicks.count, id: \.self) { i in Text(TopBar.clicks[i]).tag(i) }
         }
@@ -227,7 +242,7 @@ struct TopBar: View {
           .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill((s.click == 1 ? Ink.cream : Ink.raised).color))
       }
       .accessibilityLabel("The click")
-      .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))])
+      .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))]) }
       Button { app.undo() } label: {
         Image(systemName: "arrow.uturn.backward")
           .font(.system(size: 18, weight: .semibold))
