@@ -57,7 +57,7 @@ struct ChordsPage: View {
   }
 }
 
-private enum Half { case chords, arp }
+enum Half { case chords, arp }
 
 /// A half's name and its switch.
 private struct HalfTitle: View {
@@ -72,7 +72,7 @@ private struct HalfTitle: View {
   }
 }
 
-private struct HalfSwitch: View {
+struct HalfSwitch: View {
   @EnvironmentObject private var desk: StageDesk
   let words: String
   let what: Half
@@ -91,11 +91,15 @@ private struct HalfSwitch: View {
 
 // MARK: the chords
 
-private struct ChordHalf<Title: View>: View {
+struct ChordHalf<Title: View>: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   /// The settings stand beside the wheel, not under it: it has more width than height.
   let beside: Bool
+  /// The chords alone, as large as they can be.
+  var settings = true
+  /// There is little room beside the title.
+  var tight = false
   @ViewBuilder let title: () -> Title
 
   var body: some View {
@@ -103,7 +107,7 @@ private struct ChordHalf<Title: View>: View {
     VStack(spacing: 8) {
       HStack(spacing: 8) {
         title()
-        if !desk.isSingle(t) { ChordLayoutButton(inKey: desk.book.inKey, ink: ink) { desk.turnWheel() } }
+        if !desk.isSingle(t) { ChordLayoutButton(inKey: desk.book.inKey, ink: ink, words: !tight) { desk.turnWheel() } }
       }
       if desk.isSingle(t) {
         HandNote.single(desk.names[t], ink, arp: {
@@ -111,7 +115,7 @@ private struct ChordHalf<Title: View>: View {
             $0.arp = true
             $0.chords = true
           }
-        }) { desk.panel = .sounds }
+        }) { desk.openSounds() }
       } else if beside {
         HStack(spacing: 16) {
           Wheel(live: model.live, ink: ink).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -126,8 +130,10 @@ private struct ChordHalf<Title: View>: View {
         }
       } else {
         Wheel(live: model.live, ink: ink).frame(maxWidth: .infinity, maxHeight: .infinity)
-        HStack(spacing: 6) { pill(.shape); pill(.finger); pill(.strum) }
-        HStack(spacing: 6) { pill(.voicing); pill(.slide); pill(.bass) }
+        if settings {
+          HStack(spacing: 6) { pill(.shape); pill(.finger); pill(.strum) }
+          HStack(spacing: 6) { pill(.voicing); pill(.slide); pill(.bass) }
+        }
       }
     }
   }
@@ -149,16 +155,24 @@ private struct Wheel: View {
       // (into a loop go the chords that the player makes by itself: the others rest meanwhile)
       let laying = model.picture.recording == desk.front && desk.dials.tracks[desk.front].chords
       VStack(spacing: 8) {
-        ChordsAndStrings(strings: wheel.inKey) {
-          WheelView(wheel: wheel, ink: ink, notes: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [],
+        ChordsAndStrings(strings: wheel.inKey || desk.book.piano) {
+          WheelView(wheel: wheel, ink: ink, notes: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [], arp: desk.dials.tracks[desk.front].arp,
                   closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
-                  name: { engine.keyName($0) }, play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
+                  play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
         } under: {
           if let s = desk.tuned(wheel) {
-            StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: ink, root: s.root, closed: desk.stringsRest, name: { engine.keyName($0) }) { [weak desk] in desk?.string($0, $1) }
+            if desk.book.piano {
+              ChordPiano(chord: s.voiced, sounding: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [], ink: ink, root: s.root, closed: laying,
+                         name: wheel.says(s)) { [weak desk] in desk?.edit(.key($0)) }
+            } else {
+              StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: ink, root: s.root, closed: desk.stringsRest, name: wheel.says(s)) { [weak desk] in desk?.string($0, $1) }
+            }
           }
         }
-        ChordBar(wheel: wheel, ink: ink, chosen: desk.chosen, closed: laying, name: { engine.keyName($0) }) { desk.give($0) }
+        if let s = desk.tuned(wheel) {
+          ChordHead(wheel: wheel, spot: s, ink: ink, closed: laying, piano: desk.book.piano,
+                  edit: { [weak desk] in desk?.edit($0) }, turnPiano: { [weak desk] in desk?.turnPiano() })
+        }
       }
     }
   }
@@ -166,28 +180,39 @@ private struct Wheel: View {
 
 // MARK: the arp
 
-private struct ArpHalf<Title: View>: View {
+struct ArpHalf<Title: View>: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
+  /// Rows of steps, not rings.
+  var steps = false
   @ViewBuilder let title: () -> Title
 
   var body: some View {
     let t = desk.front, ink = Ink.track(t), a = desk.dials.tracks[t], rings = ArpRings.now(model.engine, t)
     VStack(spacing: 8) {
       title()
-      GeometryReader { geo in
-        HStack(spacing: 10) {
-          ArpHost(rings: rings, ink: ink, at: { [weak desk] in desk?.arpAt() ?? [] }) { desk.shows($0) }.frame(maxWidth: .infinity, maxHeight: .infinity).opacity(a.arp ? 1 : 0.55)
-            .accessibilityLabel("The arp’s three rings")
-          VStack(alignment: .leading, spacing: 6) {
-            ring(0, "Outer ring", rings, "as you play it", ink)
-            ring(1, "Middle ring", rings, "an octave down", ink)
-            ring(2, "Inner ring", rings, "an octave up", ink)
-          }
-          .frame(width: min(150, geo.size.width * 0.34))
-        }
+      if steps {
+        ArpHost(rings: rings, ink: ink, rows: true, at: { [weak desk] in desk?.arpAt() ?? [] }) { desk.shows($0) }.frame(maxWidth: .infinity, maxHeight: .infinity).opacity(a.arp ? 1 : 0.55)
+          .accessibilityLabel("The arp’s three layers, step by step")
+      } else {
+        lit(rings, ink, a.arp)
       }
       ArpSettings(now: a, ink: ink) { desk.turnTrack($0) }
+    }
+  }
+
+  private func lit(_ rings: [ArpRing], _ ink: Ink, _ on: Bool) -> some View {
+    GeometryReader { geo in
+      HStack(spacing: 10) {
+        ArpHost(rings: rings, ink: ink, at: { [weak desk] in desk?.arpAt() ?? [] }) { desk.shows($0) }.frame(maxWidth: .infinity, maxHeight: .infinity).opacity(on ? 1 : 0.55)
+          .accessibilityLabel("The arp’s three rings")
+        VStack(alignment: .leading, spacing: 6) {
+          ring(0, "Outer ring", rings, "as you play it", ink)
+          ring(1, "Middle ring", rings, "an octave down", ink)
+          ring(2, "Inner ring", rings, "an octave up", ink)
+        }
+        .frame(width: min(150, geo.size.width * 0.34))
+      }
     }
   }
 

@@ -28,6 +28,7 @@
 #ifndef GLOW_ROLI_H
 #define GLOW_ROLI_H
 #include "glowcore.h"
+#include "glow_quads.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -66,7 +67,8 @@ int glow_grid_of(glow *g, int track, uint32_t *fill, int32_t *GLOW_NULLABLE note
 /* (ag_grid.h's AGRID_*: the pad plays in every one of them; from GLOW_PAD_ON it shows the screen's grid) */
 enum { GLOW_PAD_OFF, GLOW_PAD_WAIT, GLOW_PAD_API, GLOW_PAD_LOAD, GLOW_PAD_HELLO, GLOW_PAD_ON, GLOW_PAD_FAIL };
 enum { GLOW_PAD_SIDE = 1,                /* glow_pad_tick: its side button was tapped (the app's next track) */
-       GLOW_PAD_CHANGED = 2 };           /* and: what glow_pad_state or glow_pad_shows says changed */
+       GLOW_PAD_CHANGED = 2,             /* and: what glow_pad_state or glow_pad_shows says changed */
+       GLOW_PAD_HELD = 4 };              /* and: its side button was held (only where glow_pad_quads offers a chord pad) */
 enum { GLOW_SHOWS_NOTHING,               /* glow_pad_shows, glow_keys_shows: no instrument */
        GLOW_SHOWS_WAIT,                  /* being set up (it plays meanwhile) */
        GLOW_SHOWS_LIT,                   /* set up: its lights are AFTERGLOW's */
@@ -88,6 +90,13 @@ int glow_pad_next(glow_pad *p, uint32_t ms, uint8_t *out, int cap);
    side; tracks: how many there are), its side button and its state are read -> GLOW_PAD_SIDE | GLOW_PAD_CHANGED.
    A host that was away for three seconds finds the pad running its own program again: it is linked afresh. */
 int glow_pad_tick(glow_pad *p, uint32_t ms, int tracks);
+/* The chord pad (glow_quads.h) offered on it: glow_pad_turn puts it there instead of its grid, and its fingers then play
+   that, none of its own track's notes. With one offered the side button is told apart: tapped, GLOW_PAD_SIDE as it comes
+   up; held for half a second, GLOW_PAD_HELD while it is still down, and no tap after it (the app makes them "the other
+   face" and "record"). 0: the grid alone, and the button as ever. The chord pad is the caller's, and outlives this. */
+void glow_pad_quads(glow_pad *p, glow_quads *GLOW_NULLABLE q);
+void glow_pad_turn(glow_pad *p, int on);              /* the chord pad on it, or its grid */
+int glow_pad_turned(const glow_pad *p);
 int glow_pad_state(const glow_pad *p);                /* GLOW_PAD_* */
 int glow_pad_shows(const glow_pad *p);                /* GLOW_SHOWS_* */
 int glow_pad_info(const glow_pad *p, int i);          /* glue.h's GPAD_*, and past them: */
@@ -184,7 +193,7 @@ void glow_cable_attach(glow_cable *c, uint32_t ms);
 void glow_cable_detach(glow_cable *c, uint32_t ms);
 void glow_cable_rx(glow_cable *c, const uint8_t *msg, int n, uint32_t ms);
 int glow_cable_next(glow_cable *c, uint32_t ms, uint8_t *out, int cap);  /* as glow_pad_next */
-int glow_cable_tick(glow_cable *c, uint32_t ms, int tracks);             /* -> GLOW_PAD_SIDE | GLOW_PAD_CHANGED */
+int glow_cable_tick(glow_cable *c, uint32_t ms, int tracks);             /* -> GLOW_PAD_SIDE | GLOW_PAD_CHANGED | GLOW_PAD_HELD */
 glow_pad *GLOW_NULLABLE glow_cable_pad(const glow_cable *c);             /* a Lightpad's driver (its first), while this cable has one */
 /* the Lightpads it drives: place i, 0 .. GLOW_CABLE_PADS - 1, has a driver or none (a place stays a Lightpad's while it
    is there), the serial of the Lightpad it drives ("" until the cable told), and, after a glow_cable_tick that said
@@ -192,6 +201,7 @@ glow_pad *GLOW_NULLABLE glow_cable_pad(const glow_cable *c);             /* a Li
 glow_pad *GLOW_NULLABLE glow_cable_pad_at(const glow_cable *c, int i);
 const char *glow_cable_pad_serial(const glow_cable *c, int i);
 int glow_cable_sided(const glow_cable *c);
+int glow_cable_held(const glow_cable *c);                                /* and the same for GLOW_PAD_HELD */
 glow_keys *GLOW_NULLABLE glow_cable_keys(const glow_cable *c);           /* the LUMI's, while there is one */
 void glow_cable_keys_track(glow_cable *c, int track);                    /* glow_keys_track for the LUMI it has or will have */
 int glow_cable_blocks(const glow_cable *c);                              /* how many blocks it told of, 0 until it told */

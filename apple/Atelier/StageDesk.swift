@@ -28,12 +28,20 @@ final class StageDesk: ObservableObject {
   @Published private(set) var chosen: Int?
   private var pressed: Set<Int> = []
   let strings = StringsRinging()
+  private let strum = ChordStrum()
+  private var heard: DispatchWorkItem?
   /// The sounds that are loved, and those a person stayed with.
   @Published private(set) var finds = SoundShelf.kept(in: .standard) ?? SoundShelf()
   func shelve(_ change: (inout SoundShelf) -> Void) {
     change(&finds)
     finds.keep(in: .standard)
   }
+  /// The bench: its setups; whether its sounds are folded away; what is on the screen of it (told by the page); the module
+  /// that is to be brought into sight.
+  @Published private(set) var bench = BenchBook.kept(in: .standard) ?? BenchBook()
+  @Published private(set) var folded = false
+  var benchShown: Set<BenchModule> = []
+  @Published var benchSeek: BenchModule?
   private var scaleRun = 0
   /// "Show me" is under way.
   @Published private(set) var shows = false
@@ -103,6 +111,7 @@ final class StageDesk: ObservableObject {
     model.$loading.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.speak() }.store(in: &watching)
     model.$returning.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.look() }.store(in: &watching)
     model.$packs.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.wantFaces() }.store(in: &watching)
+    model.$turned.removeDuplicates().sink { [weak self] now in self?.turned(from: model.turned, to: now) }.store(in: &watching)
     pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.wake() }.store(in: &watching)
     pictures.start()
   }
@@ -116,6 +125,7 @@ final class StageDesk: ObservableObject {
     model?.choose(track: front)
     ready = true
     wantFaces()
+    model?.quads?.onChange = { [weak self] in self?.quadsChanged() }
 #if DEBUG
     pose()
 #endif
@@ -236,10 +246,10 @@ final class StageDesk: ObservableObject {
       }
       if !touched.contains(card) {
         touched.insert(card)
-        engine.post(.screen, 9, card, 1)
+        engine.post(.screen, HubPE.fx, card, 1)
       }
     } else if touched.remove(card) != nil {
-      engine.post(.screen, 9, card, 0)
+      engine.post(.screen, HubPE.fx, card, 0)
     }
   }
   @Published private(set) var touched: Set<Int> = []
@@ -300,6 +310,50 @@ final class StageDesk: ObservableObject {
     guard let engine = model?.engine else { return own + Punch.pads.suffix(Dials.cards).map { $0.name } }
     return own + dials.slots.map { Said.name(Effects.name($0.kind, engine)) }
   }
+
+  // MARK: the chord pad (AtelierModel.quads, QuadPad.swift)
+
+  private static let chordTrack = GlowStage.Seat.keys.rawValue
+
+  private func quadsChanged() {
+    guard let model = model, let q = model.quads else { return }
+    let was = (model.quadWords.turn, model.quadWords.wide), now = q.state
+    model.quadWords.read(now)
+    if was != (now.turn, now.wide) { keepQuadsSoon() }
+    wake()
+  }
+  private var quadsKept: DispatchWorkItem?
+  private func keepQuadsSoon() {
+    quadsKept?.cancel()
+    let w = DispatchWorkItem { [weak self] in self?.model?.keepQuads() }
+    quadsKept = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+  }
+
+  /// It came up somewhere, on the glass or on a Lightpad: the keys play chords from now on, or there would be nothing to alter.
+  private func turned(from old: Set<Int>, to new: Set<Int>) {
+    guard ready, new.count > old.count else { return }
+    let t = StageDesk.chordTrack
+    if strip(t)?.kit ?? false {
+      model?.note = "The chord pad alters the keys’ chords: give the keys a sound with notes"
+    } else {
+      turn { $0.tracks[t].chords = true }
+      if isSingle(t) { model?.note = "The keys’ sound plays one note at a time: pick another to hear chords" }
+    }
+  }
+
+  var chordPadSlot: Int { model?.quads?.slot ?? 0 }
+  func giveChordPad(slot: Int) {
+    model?.quads?.slot = slot
+    model?.keepQuads()
+    objectWillChange.send()
+  }
+  func straighten() {
+    model?.quads?.turn = 0
+    model?.quads?.wide = 0
+  }
+  var keysChords: PlayerDials { dials.tracks[StageDesk.chordTrack] }
+  func turnKeys(_ change: (inout PlayerDials) -> Void) { turn { change(&$0.tracks[StageDesk.chordTrack]) } }
 
   // MARK: the players
 
@@ -432,11 +486,53 @@ final class StageDesk: ObservableObject {
     model?.record(track: t)
   }
 
+  // MARK: the bench
+
+  /// The bench is changed by a person. What a module that goes away held is let go.
+  func setBench(_ how: (inout BenchBook) -> Void) {
+    var b = bench
+    how(&b)
+    guard b != bench else { return }
+    quiet()
+    if b.on != bench.on { folded = false }
+    bench = b
+    bench.keep(in: .standard)
+    speak()
+  }
+  func fold(_ on: Bool) {
+    // (with every module on the bench there is nothing to fold them for)
+    guard on != folded, !on || bench.now.behind != nil else { return }
+    quiet()
+    folded = on
+  }
+  /// Another screen of it: nothing the last one started plays on.
+  func turnBench() { quiet() }
+
+  /// The sounds: on the bench its own list, elsewhere a panel over the page.
+  func openSounds() {
+    guard page == .bench, bench.now.has(.sounds) else { return panel = .sounds }
+    // (they may stand on another screen of it: nothing that is held stays behind)
+    quiet()
+    folded = false
+    benchSeek = .sounds
+  }
+
+  /// There is something on the bench to play a player with.
+  private func benchPlays(_ t: Int) -> Bool {
+    if bench.now.keys, keysTrack == t { return true }
+    if t == 0 && benchShown.contains(.leftPad) || t == 2 && benchShown.contains(.rightPad) || benchShown.contains(.sounds) { return true }
+    return benchShown.contains(.chords) && !(strip(t)?.kit ?? true)
+  }
+
   /// A take needs something to play on: where nobody sits at the player's seat and the page has nothing to play, the pads
   /// come up.
   private func within(reach t: Int) {
     guard let model = model, model.picture.recording < 0, strip(t)?.instruments.isEmpty ?? true else { return }
     if panel != nil, panel != .sounds { panel = nil }
+    if page == .bench {
+      if benchPlays(t) { return }
+      if t != 3 || glassKeys { page = .stage }
+    }
     if page == .effects, punching, punchTrack == t { return }
     // (the extra one has no seat of its own: while a keyboard lies at the keys its sound's page has pads to play it)
     if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops { page = .stage }
@@ -632,13 +728,17 @@ final class StageDesk: ObservableObject {
   private func strike(_ finger: Int, _ notes: [Int], press: Int, velocity: Int) {
     held.down(finger, notes, track: front, press: press, velocity: velocity) { send($0, $1, $2, track: $3) }
   }
-  private func lift(_ finger: Int) { held.up(finger) { send($0, $1, $2, track: $3) } }
+  private func lift(_ finger: Int) {
+    strum.stop(finger)
+    held.up(finger) { send($0, $1, $2, track: $3) }
+  }
 
   /// Nothing the app's own pads, wheel or finger started sounds on.
   private func letGo() {
     stopTrying()
     pressed = []
     strings.silence()
+    strum.stopAll()
     held.allUp { send($0, $1, $2, track: $3) }
   }
 
@@ -656,16 +756,41 @@ final class StageDesk: ObservableObject {
 
   func wheel(_ engine: GlowEngine) -> ChordWheel {
     let look = NoteLook(engine: engine, track: front)
-    return ChordWheel(key: look.key, scale: look.scale, shapes: book.tracks[front], inKey: book.inKey)
+    return ChordWheel(key: look.key, scale: look.scale, shapes: book.tracks[front], hands: book.hands[front], inKey: book.inKey)
   }
 
-  /// The chord touched last gets another shape, for this player alone; while a finger holds it, it changes as it sounds.
-  func give(_ shape: ChordShape) {
-    guard let place = chosen, let engine = model?.engine else { return }
+  /// The chord touched last is changed, for this player alone. While a finger holds it, it changes as it sounds; else it is
+  /// heard for a moment.
+  func edit(_ e: ChordEdit) {
+    guard let engine = model?.engine, let spot = tuned(wheel(engine)) else { return }
     strings.silence()
-    book.give(shape, to: place, track: front)
+    guard book.edit(e, spot, track: front) else { return }
+    chosen = spot.place
     book.keep(in: .standard)
-    for s in wheel(engine).spots where s.place == place && pressed.contains(s.id) { chord(s, on: true) }
+    if let now = tuned(wheel(engine)) { hear(now) }
+  }
+
+  private func hear(_ spot: ChordWheel.Spot) {
+    guard let model = model, let engine = model.engine, way(spot) != .cannot else { return }
+    let t = front, d = dials.tracks[t], down = pressed.contains(spot.id), finger = down ? 100 + spot.id : 99
+    // (nothing goes into a loop that nobody holds)
+    if !down && model.picture.recording == t { return }
+    strum.stop(finger)
+    ChordWay.bare(on: engine, track: t, d) {
+      held.change(finger, to: ChordWay.notes(spot, d), track: t, press: 45, velocity: 88) { send($0, $1, $2, track: $3) }
+    }
+    guard !down else { return }
+    heard?.cancel()
+    let w = DispatchWorkItem { [weak self] in self?.lift(99) }
+    heard = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
+  }
+
+  /// The piano under the chords, or what else stands there.
+  func turnPiano() {
+    strings.silence()
+    book.piano.toggle()
+    book.keep(in: .standard)
   }
 
   /// The circle, or the chords of the key.
@@ -694,7 +819,7 @@ final class StageDesk: ObservableObject {
     let notes = ChordStrings.notes(spot)
     guard notes.indices.contains(i) else { return }
     strings.lift = { [weak self] in self?.lift(200 + $0) }
-    strings.down(i) {
+    strings.down(i, hard) {
       ChordStrings.play(notes[i], on: engine, track: front, dials.tracks[front]) { strike(200 + i, $0, press: 45, velocity: hard) }
     }
   }
@@ -702,7 +827,7 @@ final class StageDesk: ObservableObject {
   /// How a chord of the wheel is played by the player in front now.
   func way(_ spot: ChordWheel.Spot) -> ChordWay {
     guard let model = model, let engine = model.engine else { return .cannot }
-    return ChordWay.of(spot.kind, root: spot.root, track: front, dials.tracks[front], laying: model.picture.recording == front, engine)
+    return ChordWay.of(spot, track: front, dials.tracks[front], laying: model.picture.recording == front, engine)
   }
 
   /// A chord of the wheel goes down or comes up.
@@ -718,7 +843,17 @@ final class StageDesk: ObservableObject {
       chosen = spot.place
     }
     guard let engine = model?.engine else { return }
-    way(spot).play(spot, on: engine, track: front, dials.tracks[front]) { strike(finger, $0, press: 45, velocity: 88) }
+    lift(99)
+    let way = self.way(spot), t = front, d = dials.tracks[t]
+    way.play(spot, on: engine, track: t, d) { notes in
+      let now = way == .notes && !d.arp ? strum.start(finger, notes, strum: d.strum) { [weak self] n in
+        ChordStrings.play(n, on: engine, track: t, d) { more in
+          guard let self = self else { return }
+          self.held.add(finger, more, press: 45, velocity: 88) { self.send($0, $1, $2, track: $3) }
+        }
+      } : notes
+      held.down(finger, now, track: t, press: 45, velocity: 88, bare: way == .notes) { send($0, $1, $2, track: $3) }
+    }
   }
 
   /// The steps the arp of the player in front is at.
@@ -736,6 +871,7 @@ final class StageDesk: ObservableObject {
     panel = nil
     page = .stage
     letGo()
+    if model.turned.contains(front) { model.turnOver(front) }      // (it shows the sound on the pad's own pads)
     shows = true
     hit = -1
     showLine = nil
@@ -792,6 +928,7 @@ final class StageDesk: ObservableObject {
     m.names = names
     m.key = keyWords()
     m.inKey = book.inKey
+    m.locked = bench.locked
     m.shown = shown
     if page == .effects, punching {
       m.punching = true
@@ -869,12 +1006,27 @@ final class StageDesk: ObservableObject {
           }
           guard let engine = self.model?.engine, let s = self.wheel(engine).spots.first(where: { $0.fits && !$0.home && $0.kind == .major }) else { return }
           self.chord(s, on: true)
-          self.give(.sus4)
-          if words.contains("key") { for i in 0..<5 { after(0.6 + 0.06 * Double(i)) { self.string(i, 96) } } }
+          self.edit(words.contains("piano") ? .shape(.minorSeven) : .shape(.sus4))
+          if words.contains("piano") {
+            self.edit(.turn)
+            if !self.book.piano { self.turnPiano() }
+          } else if words.contains("key") { for i in 0..<5 { after(0.6 + 0.06 * Double(i)) { self.string(i, 96) } } }
         }
       case "press":
         // (a finger leans on each of the three surfaces)
         after(4.2) { for s in self.seats.values { if let v = s.it as? FingerSurface, let at = v.home()?.at ?? v.drum(5) { v.show(point: at, press: 0.75) } } }
+      case "chordpad":
+        // (it is on the left; a chord on the keys is altered, one string plucked, and HOLD is on)
+        after(3.6) { self.model?.turnOver(0) }
+        after(4.4) {
+          guard let q = self.model?.quads else { return }
+          self.send(0x91, 60, 100, track: 1)
+          q.finger(.down, 1, x: 400, y: 400, z: 0.5)
+          q.finger(.moved, 1, x: 400, y: 700, z: 0.5)
+          q.finger(.down, 2, x: 1550, y: 1500, z: 0.5)
+          q.finger(.down, 3, x: 1000, y: 1000, z: 0.5)
+          q.turn = 1
+        }
       case "effects":
         after(3.6) {
           self.page = .effects
@@ -898,6 +1050,27 @@ final class StageDesk: ObservableObject {
         after(3.6) { self.givePunches(to: 2) }
         after(4.6) { self.punch(6, 0.6, track: 2) }
       case "loops": after(3.6) { self.page = .loops }
+      case "bench", "benchchords", "benchloops", "benchshape", "benchfingers":
+        after(3.6) {
+          self.page = .bench
+          if w != "bench" { self.setBench { $0.choose(String(w.dropFirst(5))) } }
+          self.turnTrack {
+            $0.chords = true
+            $0.arp = true
+          }
+          self.turn { $0.slots[2].stays = true }
+        }
+        after(5) {
+          guard let engine = self.model?.engine, let s = self.wheel(engine).spots.first(where: { $0.home }) else { return }
+          self.chord(s, on: true)
+        }
+      case "drums", "loopbox", "effectbox":
+        // (a module that no ready setup begins with, first on the bench; the drums need a kit in front)
+        after(4.4) {
+          if w == "drums" { self.step(to: 0) }
+          self.setBench { $0.change { $0.put(w == "drums" ? .drums : w == "loopbox" ? .loops : .effects, at: 0) } }
+        }
+      case "fold": after(4.4) { self.fold(true) }
       case "rows":
         // (more loops, kept of what is played, and always one of them on its way)
         after(3.6) { self.page = .loops }

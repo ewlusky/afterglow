@@ -37,7 +37,7 @@ final class LayoutSurface: FingerSurface {
   init() {
     super.init(room: LayoutLight.room, rate: 120, ground: Ink.sun.panel)
     accessibilityLabel = "Pads"
-    accessibilityHint = "The cream dots are the home note. Press, hold, slide and let go."
+    accessibilityHint = "The pads with a cream edge are the home note. Press, hold, slide and let go."
   }
 
   required init(coder: NSCoder) { fatalError("made in code") }

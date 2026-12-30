@@ -6,6 +6,8 @@
 
 import Foundation
 
+extension Ink { static let worn = InkCase.matte }
+
 /// What stands where the pads are.
 enum DeskPage { case pads, chords, arp, effects, beat }
 
@@ -146,7 +148,7 @@ enum Guide {
     if m.transport.phrase { return Line(big: "\(m.names[m.selected]) by itself", small: "Tap Stop, then it is your turn.") }
     if m.played && !m.transport.sustain && m.transport.loops.allSatisfy({ $0.state == .empty }) { return Line(small: LoopTalk.keepIt + "\nOr tap Record and play it again.") }
     if m.isKit { return Line(small: "Tap the pads. Harder is louder.\nLay a beat first, then play over it.") }
-    let home = "The big dots are \(m.home), your home note."
+    let home = "The pads with a bright edge are \(m.home), your home note."
     if m.transport.sustain { return Line(small: "Notes stay when you let go.\nTap Hold again to release them.") }
     if m.arp { return Line(small: (m.chords ? "Hold a pad: its chord plays in turn." : "Hold some pads: they play in turn.") + "\n" + home) }
     if m.chords && m.single { return Line(small: "This sound plays one note at a time.\nWith the arp on it plays a chord in turn.") }

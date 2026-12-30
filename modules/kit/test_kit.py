@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Does the check catch bad modules? Breaks the example in one way at a time, and each must be refused for the right reason.
+SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky)."""
+import concurrent.futures, os, shutil, subprocess, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__)); EX = os.path.join(os.path.dirname(HERE), 'atelier.syn.example')
+C, J, S = 'src/module.c', 'module.json', 'sounds.json'
+OUT = 'io->control[0] = m->loud;'
+BAD = [  # file, old, new, what the check must say
+    (C, OUT, OUT + ' io->out[0][3] = 0.0f / (io->frames - io->frames);', 'broken number'),
+    (C, 'f < io->frames; f += AGM_STEP', 'f < 32; f += AGM_STEP', 'did not write'),
+    (C, '* 0.12f *', '* 0.9f *', 'too loud'),
+    (C, '* 0.12f *', '* 0.0f *', 'silent'),
+    (C, 'v->held = 0; break;', 'v->held = 1; break;', 'still sounding'),
+    (C, 'm->quiet = 1; for (int i = 0; i < VOICES; i++) m->v[i].held = 0; break;', 'break;', 'AGM_QUIET'),
+    (C, 'm->level += (k[K_LEVEL] - m->level) * slow;', 'm->level = level0 = k[K_LEVEL];', 'clicks'),
+    (C, OUT, OUT + ' static float g; g += 0.001f; io->out[0][0] += g * 0.001f;', 'global that changes'),
+    (C, OUT, OUT + ' extern void *malloc(size_t); *(void *volatile *)&io->light[0] = malloc(4);', 'it calls malloc'),
+    (C, 'static float walk', 'float walk', 'visible outside'),
+    (C, OUT, OUT + ' m->v[VOICES + 3].key = 1; ((char *)(m + 1))[5] = 1;', 'past the end'),
+    (C, OUT, OUT + ' if (io->frames > 32) io->out[0][0] += 0.02f;', 'sound different'),
+    (C, OUT, 'io->control[0] = 3;', 'control output'),
+    (C, 'case AGM_BEND:     if ((v = find(m, e->id))) v->bend', 'case AGM_BEND:     v = find(m, e->id); v->bend', 'crashed'),
+    (C, '#include <math.h>', '#include <math.h>\n#include <stdio.h>', 'not on the list'),
+    (C, '#include "agm.h"', '#include "agm.h"\n#include "../../kit/gen.h"', 'not in src'),
+    (C, '#include <math.h>', '#include <math.h>\n/**/#include <stdio.h>', 'not on the list'),
+    (C, '#include "agm.h"', '#include "agm.h"\n#/* a */include "../../kit/gen.h"', 'not in src'),
+    (C, '"atelier.syn.example", size', '"atelier.syn.other", size', 'id in the code'),
+    (J, '"index": 3', '"index": 4', 'index must be 3'),
+    (J, '"row": "width" }', '"row": "wide" }', "no row 'wide'"),
+    (J, '"ink": "#f3ecff"', '"ink": "#554466"', 'contrast'),
+    (J, '"x": 230', '"x": 100', 'lies over'),
+    (J, '"file": "art/sun.svg"', '"file": "art/../../x.svg"', 'no picture'),
+    (S, '"ratio": 3.5', '"ratio": 35', 'outside'),
+    (S, '"Small Bell"', '"Glass Organ"', 'name of its own'),
+    ('art/sun.svg', '<circle', '<image href="http://x/y.png"/><circle', 'plain drawing'),
+]
+
+
+def one(case):
+    f, old, new, want = case
+    with tempfile.TemporaryDirectory() as t:
+        d = os.path.join(t, 'atelier.syn.example'); shutil.copytree(EX, d); p = os.path.join(d, f)
+        with open(p, encoding='utf-8') as h: s = h.read()
+        if s.count(old) < 1: return f'the example no longer has: {old}'
+        with open(p, 'w', encoding='utf-8') as h: h.write(s.replace(old, new, 1))
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'check.py'), d] + sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+    if r.returncode == 0: return f'NOT CAUGHT: {new[:70]}'
+    return None if want in r.stdout else f'caught for another reason ({want!r} not said): {new[:60]}\n{r.stdout[-900:]}'
+
+
+with concurrent.futures.ThreadPoolExecutor(max(1, min(4, os.cpu_count() or 1))) as ex: res = list(ex.map(one, BAD))
+for r in res:
+    if r: print(r)
+n = sum(bool(r) for r in res); print(f'{len(BAD) - n} of {len(BAD)} broken modules behaved as they should'); sys.exit(1 if n else 0)

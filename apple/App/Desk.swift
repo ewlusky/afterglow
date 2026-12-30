@@ -30,6 +30,8 @@ final class Desk: ObservableObject {
   @Published fileprivate(set) var chosen: Int?
   fileprivate var pressed: Set<Int> = []
   let strings = StringsRinging()
+  private let strum = ChordStrum()
+  private var trying: DispatchWorkItem?
   /// The sounds that are loved, and those a person stayed with.
   @Published fileprivate(set) var finds = SoundShelf.kept(in: .standard) ?? SoundShelf()
   func shelve(_ change: (inout SoundShelf) -> Void) {
@@ -463,16 +465,41 @@ extension Desk {
   func wheel(_ app: Afterglow) -> ChordWheel {
     let key = app.song.key
     return ChordWheel(key: key, scale: app.engine.map { engine in (0..<12).filter { engine.inScale(note: 60 + key + $0) } } ?? [],
-                      shapes: book.tracks[app.song.selected], inKey: book.inKey)
+                      shapes: book.tracks[app.song.selected], hands: book.hands[app.song.selected], inKey: book.inKey)
   }
 
-  /// The chord touched last gets another shape, for this instrument alone; while a finger holds it, it changes as it sounds.
-  func give(_ shape: ChordShape) {
-    guard let place = chosen, let app = app else { return }
+  /// The chord touched last is changed, for this instrument alone. While a finger holds it, it changes as it sounds; else it
+  /// is heard for a moment.
+  func edit(_ e: ChordEdit) {
+    guard let app = app, let spot = tuned(wheel(app)) else { return }
     strings.silence()
-    book.give(shape, to: place, track: app.song.selected)
+    guard book.edit(e, spot, track: app.song.selected) else { return }
+    chosen = spot.place
     book.keep(in: .standard)
-    for s in wheel(app).spots where s.place == place && pressed.contains(s.id) { chord(s, on: true) }
+    if let now = tuned(wheel(app)) { hear(now) }
+  }
+
+  private func hear(_ spot: ChordWheel.Spot) {
+    guard let app = app, let engine = app.engine, way(spot) != .cannot else { return }
+    let t = app.song.selected, d = extras.tracks[t], held = pressed.contains(spot.id), finger = held ? 100 + spot.id : 99
+    // (nothing goes into a loop that nobody holds)
+    if !held && app.transport.recording == t { return }
+    strum.stop(finger)
+    ChordWay.bare(on: engine, track: t, d) {
+      struck.change(finger, to: ChordWay.notes(spot, d), track: t, press: 45, velocity: 88) { a, b, c, _ in app.screen(a, b, c) }
+    }
+    guard !held else { return }
+    trying?.cancel()
+    let w = DispatchWorkItem { [weak self] in self?.lift(99) }
+    trying = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
+  }
+
+  /// The piano under the chords, or what else stands there.
+  func turnPiano() {
+    strings.silence()
+    book.piano.toggle()
+    book.keep(in: .standard)
   }
 
   /// The circle, or the chords of the key.
@@ -504,7 +531,7 @@ extension Desk {
     if app.transport.phrase { app.phrase(false) }
     let t = app.song.selected
     strings.lift = { [weak self] in self?.lift(200 + $0) }
-    strings.down(i) {
+    strings.down(i, hard) {
       ChordStrings.play(notes[i], on: engine, track: t, extras.tracks[t]) { notes in
         struck.down(200 + i, notes, track: t, press: 45, velocity: hard) { a, b, c, _ in app.screen(a, b, c) }
       }
@@ -515,7 +542,7 @@ extension Desk {
   func way(_ spot: ChordWheel.Spot) -> ChordWay {
     guard let app = app, let engine = app.engine else { return .cannot }
     let t = app.song.selected
-    return ChordWay.of(spot.kind, root: spot.root, track: t, extras.tracks[t], laying: app.transport.recording == t, engine)
+    return ChordWay.of(spot, track: t, extras.tracks[t], laying: app.transport.recording == t, engine)
   }
 
   /// A chord of the wheel goes down or comes up.
@@ -532,8 +559,13 @@ extension Desk {
     }
     if app.transport.phrase { app.phrase(false) }
     let t = app.song.selected
-    way(spot).play(spot, on: engine, track: t, extras.tracks[t]) { notes in
-      struck.down(100 + spot.id, notes, track: t, press: 45, velocity: 88) { a, b, c, _ in app.screen(a, b, c) }
+    lift(99)
+    let way = self.way(spot), d = extras.tracks[t], finger = 100 + spot.id
+    way.play(spot, on: engine, track: t, d) { notes in
+      let now = way == .notes && !d.arp ? strum.start(finger, notes, strum: d.strum) { [weak self] n in
+        ChordStrings.play(n, on: engine, track: t, d) { self?.struck.add(finger, $0, press: 45, velocity: 88) { a, b, c, _ in app.screen(a, b, c) } }
+      } : notes
+      struck.down(finger, now, track: t, press: 45, velocity: 88, bare: way == .notes) { a, b, c, _ in app.screen(a, b, c) }
     }
   }
 
@@ -543,10 +575,14 @@ extension Desk {
     chord(home, on: on)
   }
 
-  private func lift(_ finger: Int) { struck.up(finger) { [weak app] a, b, c, _ in app?.screen(a, b, c) } }
+  private func lift(_ finger: Int) {
+    strum.stop(finger)
+    struck.up(finger) { [weak app] a, b, c, _ in app?.screen(a, b, c) }
+  }
   fileprivate func letGo() {
     pressed = []
     strings.silence()
+    strum.stopAll()
     struck.allUp { [weak app] a, b, c, _ in app?.screen(a, b, c) }
   }
 
@@ -611,11 +647,11 @@ extension Desk {
       }
       if !touched.contains(i) {
         touched.insert(i)
-        engine.post(.screen, 9, i, 1)
+        engine.post(.screen, HubPE.fx, i, 1)
         something()
       }
     } else if touched.remove(i) != nil {
-      engine.post(.screen, 9, i, 0)
+      engine.post(.screen, HubPE.fx, i, 0)
     }
     strip?.wake()
   }

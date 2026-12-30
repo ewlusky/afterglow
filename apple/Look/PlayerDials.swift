@@ -23,6 +23,8 @@ struct PlayerDials: Equatable, Codable {
   var voicing = 1
   /// How far a chord slides into the next, 0 ... 100.
   var slide = 0
+  /// Pressing into a chord adds its seventh, harder its ninth. (nil: a song from before there was this)
+  var lean: Bool? = false
   var arp = false
   var rhythm = 9
   /// 0: the rhythm's own; else up, down ... (g_arp_pat_name).
@@ -47,6 +49,7 @@ extension PlayerDials {
     bass = number(GS_CH_BASS) != 0
     voicing = number(GS_CH_INVERT)
     slide = number(GS_CH_SLIDE)
+    lean = number(GS_CH_LEAN) != 0
     arp = number(GS_ARP_ON) != 0
     rhythm = number(GS_ARP_PRESET)
     order = number(GS_ARP_PATTERN)
@@ -67,6 +70,7 @@ extension PlayerDials {
     set(GS_CH_BASS, bass, o?.bass, flag(bass))
     set(GS_CH_INVERT, voicing, o?.voicing, Float(voicing))
     set(GS_CH_SLIDE, slide, o?.slide, Float(slide))
+    set(GS_CH_LEAN, lean ?? false, o.map { $0.lean ?? false }, flag(lean ?? false))
     set(GS_ARP_ON, arp, o?.arp, flag(arp))
     set(GS_ARP_PRESET, rhythm, o?.rhythm, Float(rhythm))
     set(GS_ARP_PATTERN, order, o?.order, Float(order))
@@ -124,6 +128,7 @@ enum Effects {
   static func shares(_ a: Int, _ b: Int, _ engine: GlowEngine) -> Bool { family(a, engine) == family(b, engine) }
   static func family(_ kind: Int, _ engine: GlowEngine) -> Int { Int(glow_names_of(engine.raw).pointee.g_fx_family(Int32(kind))) }
   static func name(_ kind: Int, _ engine: GlowEngine) -> String { said(glow_names_of(engine.raw).pointee.g_fx_name(Int32(kind))) }
+  static func colour(_ kind: Int, _ engine: GlowEngine) -> RGB { RGB(glow_names_of(engine.raw).pointee.g_fx_col(Int32(kind), 0) & 0xFFFFFF) }
   /// The word for across, for up, and for its third knob.
   static func knob(_ kind: Int, _ i: Int, _ engine: GlowEngine) -> String {
     let s = said(glow_names_of(engine.raw).pointee.g_fx_macro(Int32(kind), Int32(i)))
@@ -151,9 +156,19 @@ enum ChordWay: Equatable {
   /// Not now: the loop would play another chord than the one that was heard.
   case cannot
 
+  /// The chord as it stands on the wheel: one turned or built by hand is no chord of the engine's.
+  static func of(_ spot: ChordWheel.Spot, track: Int, _ d: PlayerDials, laying: Bool, _ engine: GlowEngine) -> ChordWay {
+    guard spot.byHand else { return of(spot.kind, root: spot.root, track: track, d, laying: laying, engine) }
+    return laying && d.chords ? .cannot : .notes
+  }
+
   /// `laying`: a loop of this player is being laid, or counted in.
   static func of(_ kind: ChordWheel.Kind, root: Int, track: Int, _ d: PlayerDials, laying: Bool, _ engine: GlowEngine) -> ChordWay {
     if laying && !d.chords { return .notes }
+    switch kind {
+    case .more, .made: return laying ? .cannot : .notes
+    default: break
+    }
     let over = third(root, track: track, d, engine), four = kind.notes.count > 3
     var same = over.map { ($0.third ?? kind.notes[1]) == kind.notes[1] && $0.fifth == kind.notes[2] } ?? false
     // (one of four notes is that very chord: a player that makes three, or five, makes another)
@@ -181,7 +196,7 @@ enum ChordWay: Equatable {
       if chromatic { return .notes }
       guard let i = step else { return .set(type: 0, shape: 2) }
       return i < 7 && ChordWheel.seventh(scale, i) == [0, 4, 7, 10] ? .set(type: 0, shape: 2) : .notes
-    case .other: return .notes
+    case .other, .more, .made: return .notes
     }
   }
 
@@ -215,16 +230,19 @@ enum ChordWay: Equatable {
 }
 
 extension ChordWay {
+  /// The notes of a chord that is played note by note: the low note is an octave under its lowest.
+  static func notes(_ spot: ChordWheel.Spot, _ now: PlayerDials) -> [Int] {
+    (now.bass ? spot.voiced.prefix(1).map { $0 - 12 } : []) + spot.voiced
+  }
+
   /// A chord of the wheel onto a track: the engine is set so that `strike` with these notes makes it, and back. (What is
   /// set and the notes reach the sound in the order they are given.) `now`: the track's settings as they stay.
   func play(_ spot: ChordWheel.Spot, on engine: GlowEngine, track t: Int, _ now: PlayerDials, strike: ([Int]) -> Void) {
-    let note = ChordWheel.note(spot.root, from: 48)
+    let note = ChordWheel.note(spot.root, from: ChordWheel.base)
     switch self {
     case .cannot: return
     case .notes:
-      if now.chords { engine.set(GS_CH_ON, t, 0) }
-      strike((now.bass ? [note - 12] : []) + spot.kind.notes.map { note + $0 })
-      if now.chords { engine.set(GS_CH_ON, t, 1) }
+      ChordWay.bare(on: engine, track: t, now) { strike(ChordWay.notes(spot, now)) }
       return
     case .own: break
     case .set(let type, let shape):
@@ -238,6 +256,13 @@ extension ChordWay {
       engine.set(GS_CH_TYPE, t, Float(now.type))
       engine.set(GS_CH_CPLX, t, Float(now.shape))
     }
+  }
+
+  /// What is struck meanwhile is played as it is: the player's own chords rest.
+  static func bare(on engine: GlowEngine, track t: Int, _ now: PlayerDials, strike: () -> Void) {
+    if now.chords { engine.set(GS_CH_ON, t, 0) }
+    strike()
+    if now.chords { engine.set(GS_CH_ON, t, 1) }
   }
 
   /// What a chord over a root is called after the root's name: "m", "°", "+", "sus4" ... (ChordWay.third's answer).
@@ -257,9 +282,7 @@ extension ChordWay {
 extension ChordStrings {
   /// One string by itself: the player's chords rest for this one note.
   static func play(_ note: Int, on engine: GlowEngine, track t: Int, _ now: PlayerDials, strike: ([Int]) -> Void) {
-    if now.chords { engine.set(GS_CH_ON, t, 0) }
-    strike([note])
-    if now.chords { engine.set(GS_CH_ON, t, 1) }
+    ChordWay.bare(on: engine, track: t, now) { strike([note]) }
   }
 }
 
@@ -270,14 +293,24 @@ struct Strikes {
   typealias Send = (Int, Int, Int, Int) -> Void
   private struct Held {
     let track: Int
+    /// They are all that sounds: the engine made no chord of them.
+    let bare: Bool
     var notes: [(channel: Int, note: Int)] = []
   }
   private var held: [Int: Held] = [:]
   var isEmpty: Bool { held.isEmpty }
 
-  mutating func down(_ finger: Int, _ notes: [Int], track t: Int, press: Int, velocity: Int, send: Send) {
+  mutating func down(_ finger: Int, _ notes: [Int], track t: Int, press: Int, velocity: Int, bare: Bool = false, send: Send) {
     up(finger, send: send)
-    var h = Held(track: t), free = Set(1...14)
+    held[finger] = Held(track: t, bare: bare)
+    add(finger, notes, press: press, velocity: velocity, send: send)
+  }
+
+  /// More notes under a finger that is down.
+  mutating func add(_ finger: Int, _ notes: [Int], press: Int, velocity: Int, send: Send) {
+    guard var h = held[finger] else { return }
+    let t = h.track
+    var free = Set(1...14)
     for o in held.values where o.track == t { for n in o.notes { free.remove(n.channel) } }
     for n in notes where n >= 0 && n < 128 {
       guard let ch = free.min() else { break }
@@ -289,6 +322,22 @@ struct Strikes {
       send(0x90 | ch, n, velocity, t)
     }
     held[finger] = h
+  }
+
+  /// A finger's chord becomes another: what is in both sounds on, and only the rest ends or begins.
+  mutating func change(_ finger: Int, to notes: [Int], track t: Int, press: Int, velocity: Int, send: Send) {
+    guard var h = held[finger], h.track == t, h.bare else { return down(finger, notes, track: t, press: press, velocity: velocity, bare: true, send: send) }
+    for n in h.notes where !notes.contains(n.note) { send(0x80 | n.channel, n.note, 64, t) }
+    h.notes.removeAll { !notes.contains($0.note) }
+    held[finger] = h
+    add(finger, notes.filter { n in !h.notes.contains { $0.note == n } }, press: press, velocity: velocity, send: send)
+  }
+
+  /// When each note of a strummed chord comes, seconds after the first: as the engine strums its own (app/ag_play.h
+  /// AGC_STRUM_MS: 120 at the most from one to the next).
+  static func strummed(_ notes: [Int], _ strum: Int) -> [(note: Int, after: Double)] {
+    let gap = Double(min(100, abs(strum))) / 100 * 0.12
+    return (strum >= 0 ? notes.sorted() : notes.sorted().reversed()).enumerated().map { ($1, gap * Double($0)) }
   }
 
   mutating func up(_ finger: Int, send: Send) {

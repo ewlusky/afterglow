@@ -1,7 +1,7 @@
 // The look of both apps – keys to play on the glass, and what lights on them: the notes a LUMI, a loop or an arp plays.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// Nothing of Apple's here. The keys of the scale are lit as the pads are: a bigger dot is closer to home. Points, from
+// Nothing of Apple's here. The keys of the scale are lit as the pads are, and home has a cream bar at its foot. Points, from
 // the keyboard's top left.
 
 import Foundation
@@ -82,13 +82,16 @@ enum KeyLight {
       if k.black {
         // (a rim of the ground, so that it stands off the white keys)
         list.box(x: x - 2, y: o.y, width: w + 4, height: k.h + 2, corner: 6, Ink.ground)
-        list.box(x: x, y: o.y, width: w, height: k.h, corner: 5, (inside ? ink.rest.darker(0.78) : RGB(0x26222D)).mix(ink.main, on), lift: PadLamp.lift, rim: PadLamp.rim)
+        list.box(x: x, y: o.y, width: w, height: k.h, corner: 5, (inside ? ink.rest.darker(0.78) : Ink.raised.darker(0.9)).mix(ink.main, on), lift: PadLamp.lift, rim: PadLamp.rim)
       } else {
         // (outside the scale a white key is grey, not dark: the keys still read as a piano's)
-        list.box(x: x, y: o.y, width: w, height: k.h, corner: 7, (inside ? face.fill : RGB(0x423C49)).mix(ink.main, on), lift: PadLamp.lift)
+        list.box(x: x, y: o.y, width: w, height: k.h, corner: 7, (inside ? face.fill : Ink.edge.mix(.white, 0.06)).mix(ink.main, on), lift: PadLamp.lift)
       }
       let cy = o.y + k.h - max(14, k.w * 0.62), q = k.black ? k.w * 1.1 : k.w
-      if on < 0.5 { list.dot(o.x + k.middle, cy, max(1.4, q * face.radius), face.dot) }
+      if on < 0.5 {
+        list.glow(o.x + k.middle, cy, q * 0.46, face.light, alpha: face.glow)
+        if t.kind == .home { list.box(x: x + w * 0.2, y: o.y + k.h - (k.black ? 8 : 9), width: w * 0.6, height: 4, corner: 2, Ink.cream) }
+      }
       // what sounds without a finger here: a column of light that stands as high as it is loud
       if on > 0.03, !held.contains(k.note) {
         for s in 0..<4 {

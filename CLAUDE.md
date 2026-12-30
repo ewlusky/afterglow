@@ -13,6 +13,7 @@ which page to read before which work), `parked/` the pieces that wait for a test
 | `apple/Core/solo`, `trio`, `rack`, `band`, `tropic` | the preset engines, which play in both apps' slots | a README in each |
 | `apple/Kit`, `apple/Look`, `apple/App`, `apple/Atelier` | GlowKit (Swift), the look both apps share, and the screens of Cacophony (in the code AFTERGLOW) and Atelier | `apple/README.md` |
 | `apple/Core/synth`, `apple/Synth` | ATELIER Synth, app and plug-in. It shares no code with GlowCore | `apple/Synth/README.md` |
+| `modules` | the kit for making Atelier modules, and the modules. One folder each, checked by `modules/kit/check.py`; when one arrives from outside, follow `modules/INTAKE.md` | `modules/README.md` |
 
 ## Build and test
 
@@ -44,6 +45,9 @@ What must not be changed by hand or at all:
 - Name a branch `claude/...`: only those and `main` get all the builds.
 - A merge to `main` that changes an app goes to the owner's phone through TestFlight, and the first lines of the commits are its notes: plain
   words. Merge only when `apple` (or `synth`) is green.
+- **The owner's MacBook counts in place of GitHub's Mac job** (the owner, 30 December 2026), when it passed that very commit and what that job
+  tests: both apps built and the app tests for `apple`, the plug-in's tests and its app for `synth`. GitHub's other jobs still have to pass. Say in
+  the pull request which commit passed there, and what was not run. A commit pushed after it needs its own pass.
 - GitHub is short of Macs: one Mac job in a workflow, and none for what Linux can show. A job "not acquired by Runner" failed nothing; `again.yml`
   asks again. `screens.yml` takes pictures of the screens, by hand only. More: `docs/ci-and-builds.md`.
 - The FM-1 package is built only by `fm1-build.yml`. Do not fetch the JieLi toolchain or the AC79 SDK into a cloud session, and do not route

@@ -201,7 +201,7 @@ enum TileLight {
   /// The tile's own ground.
   static func ground(_ state: State, ink: Ink) -> RGB {
     switch state {
-    case .empty: return Ink.ground.mix(.white, 0.115)
+    case .empty: return Ink.raised
     case .plays, .adds: return ink.rest
     case .records: return RGB(0x5E1410)
     case .stopped, .muted, .waits: return Ink.board.mix(ink.deep, 0.75)
@@ -221,7 +221,7 @@ enum TileLight {
       if lays { return list.dot(x + w / 2, y + h / 2, 5, .white) }
     }
     if case .empty(let selected) = state {
-      let c = selected ? ink.main : RGB(0x77707F), cx = x + w / 2, cy = y + h / 2
+      let c = selected ? ink.main : Ink.dim.mix(Ink.raised, 0.4), cx = x + w / 2, cy = y + h / 2
       if selected {
         list.box(x: cx - 9, y: cy - 1.5, width: 18, height: 3, corner: 1.5, c)
         list.box(x: cx - 1.5, y: cy - 9, width: 3, height: 18, corner: 1.5, c)
