@@ -1,0 +1,99 @@
+{
+  "id": "atelier.eff.grain-delay",
+  "kind": "effect",
+  "family": "echo",
+  "name": "Grain Delay",
+  "version": 1,
+  "about": "A stereo granular delay with backwards pitched grain clouds, spread, detune, feedback and sync.",
+  "tags": ["grain", "delay", "granular", "echo", "texture"],
+  "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
+  "rows": [
+    { "key": "time", "index": 0, "name": "Time", "def": 0.32, "min": 0.1, "max": 2, "unit": "s", "curve": "lin", "main": true },
+    { "key": "rate", "index": 1, "name": "Rate", "def": 10, "min": 0, "max": 50, "unit": "hz", "curve": "lin", "main": true },
+    { "key": "density", "index": 2, "name": "Density", "def": 60, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "tilt", "index": 3, "name": "Tilt", "def": 50, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "spread", "index": 4, "name": "Spread", "def": 50, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "detune", "index": 5, "name": "Detune", "def": 1, "min": 1, "max": 2, "unit": "ratio", "curve": "lin", "main": false },
+    { "key": "pitch", "index": 6, "name": "Pitch", "def": 12, "min": -12, "max": 12, "unit": "semis", "curve": "lin", "main": true },
+    { "key": "width", "index": 7, "name": "Width", "def": 40, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
+    { "key": "dry", "index": 8, "name": "Dry", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "wet", "index": 9, "name": "Wet", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "feedback", "index": 10, "name": "Feedback", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "sync", "index": 11, "name": "Sync", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Grain Delay",
+        "sections": [
+          { "name": "Cloud", "items": [
+            { "as": "knob", "row": "time" },
+            { "as": "knob", "row": "rate" },
+            { "as": "knob", "row": "density" },
+            { "as": "knob", "row": "tilt" },
+            { "as": "knob", "row": "spread" }
+          ] },
+          { "name": "Pitch", "items": [
+            { "as": "knob", "row": "detune" },
+            { "as": "knob", "row": "pitch" },
+            { "as": "knob", "row": "width" }
+          ] },
+          { "name": "Mix", "items": [
+            { "as": "knob", "row": "dry" },
+            { "as": "knob", "row": "wet" },
+            { "as": "knob", "row": "feedback" },
+            { "as": "switch", "row": "sync" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "time", "y": "pitch" }
+  },
+  "look": {
+    "colors": {
+      "back": "#0b0f14",
+      "panel": "#142029",
+      "ink": "#f5f7fa",
+      "accent": "#ff8fb3",
+      "glow": "#ffd1de"
+    },
+    "knob": "dot",
+    "letters": "plain",
+    "face": {
+      "height": 560,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 170, "color": "#ffd1de", "line": 5 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 750, "y": 20, "w": 190, "h": 170, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "text", "text": "Time", "x": 45, "y": 224, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Rate", "x": 205, "y": 224, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Density", "x": 365, "y": 224, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Tilt", "x": 525, "y": 224, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Spread", "x": 685, "y": 224, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Detune", "x": 845, "y": 224, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Pitch", "x": 45, "y": 374, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Width", "x": 205, "y": 374, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Dry", "x": 365, "y": 374, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Wet", "x": 525, "y": 374, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Feedback", "x": 685, "y": 374, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "text", "text": "Sync", "x": 845, "y": 374, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd1de" },
+        { "as": "knob", "row": "time", "x": 45, "y": 250, "w": 96, "h": 96 },
+        { "as": "knob", "row": "rate", "x": 205, "y": 250, "w": 96, "h": 96 },
+        { "as": "knob", "row": "density", "x": 365, "y": 250, "w": 96, "h": 96 },
+        { "as": "knob", "row": "tilt", "x": 525, "y": 250, "w": 96, "h": 96 },
+        { "as": "knob", "row": "spread", "x": 685, "y": 250, "w": 96, "h": 96 },
+        { "as": "knob", "row": "detune", "x": 845, "y": 250, "w": 96, "h": 96 },
+        { "as": "knob", "row": "pitch", "x": 45, "y": 400, "w": 96, "h": 96 },
+        { "as": "knob", "row": "width", "x": 205, "y": 400, "w": 96, "h": 96 },
+        { "as": "knob", "row": "dry", "x": 365, "y": 400, "w": 96, "h": 96 },
+        { "as": "knob", "row": "wet", "x": 525, "y": 400, "w": 96, "h": 96 },
+        { "as": "knob", "row": "feedback", "x": 685, "y": 400, "w": 96, "h": 96 },
+        { "as": "switch", "row": "sync", "x": 845, "y": 400, "w": 96, "h": 96 }
+      ]
+    }
+  }
+}
