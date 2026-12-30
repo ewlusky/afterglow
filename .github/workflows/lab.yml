@@ -6,4 +6,4 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - run: GLOW_NEED_SWIFT=1 LOOKDUMP=/tmp/d.txt sh apple/KitTests/linux.sh; r=$?; [ -f /tmp/d.txt ] && { echo @@DUMP; gzip -9c /tmp/d.txt | base64 -w 400; echo @@END; }; exit $r
+      - run: GLOW_NEED_SWIFT=1 LOOKDUMP=/tmp/d.txt sh apple/KitTests/linux.sh || r=$?; [ -f /tmp/d.txt ] && { echo @@DUMP; gzip -9c /tmp/d.txt | base64 -w 400; echo @@END; }; exit ${r:-0}
