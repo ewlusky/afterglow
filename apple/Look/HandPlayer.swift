@@ -161,8 +161,8 @@ final class HandPlayer {
   }
 }
 
-/// A sound and what a touch or a knob does to it, as a landscape of paper (TerrainLight): white is what it adds, a dark cut
-/// what it takes away. From one picture to the next the hills grow and shrink on their way.
+/// A sound and what a touch or a knob does to it, as a landscape of paper (TerrainLight): a white rim is what it adds, a
+/// thin line where it was before. From one picture to the next the hills grow and shrink on their way.
 final class AnswerSurface: LightSurface {
   /// When what is shown began to play; nil: it rests. Read as it draws.
   var since: (() -> CFTimeInterval?)?
