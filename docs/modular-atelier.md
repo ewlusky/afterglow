@@ -102,7 +102,7 @@ Each is something to play, with a check that is not an opinion.
 - **2:** a track number is cut with `& 3` in about 60 places, there are the macros' addresses too, and a loop's file packs four positions into one word (`ag_loops.h`, `agp_song_read`). `GlowStage.update()`
   sends every instrument back to its seat's track on any change of the list, even a battery reading. The fourth track is not spare: instruments without a seat and saved songs use it.
 - **3:** a loop is 8 bars at most, its length is tied to the first loop's, a track that records does not switch loops, and all loops share 512 KB: two of 32 bars played with five
-  moving fingers fill it. The bug with a loop's first beat ([HANDOFF.md](../HANDOFF.md#what-comes-next)) goes first. "The same audio" cannot be tested between two rounds of a
+  moving fingers fill it. "The same audio" cannot be tested between two rounds of a
   loop, because voices carry random state: compare notes and times.
 - **5:** the engine adds the players' voices up before the effects they share. The four steps to a bus for each player are [below](#punch-ins-on-one-instrument). An imported sound exists once, so the
   same one cannot be on two instruments. RACK's 29 effects can be made many times and are the way to effects of one instrument.

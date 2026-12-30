@@ -224,6 +224,7 @@ final class Afterglow: ObservableObject {
 
     // (the loops come back stopped: they play on the tracks' sounds and at the tempo that were just put back)
     host.keepLoops { [weak self] in self?.say($0) }
+    host.loopsFollowKey()
 
     let center = NotificationCenter.default
     // (zips may have come into the folder while the app was away: through the Files app, or over a cable)
