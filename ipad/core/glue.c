@@ -266,7 +266,7 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_JAM: if (a < 0) agp_jam_take((int)v); else agp_jam_word(a, (int32_t)v); return;
   case GS_JAM_AT: if (!jam_plays && agp_set.lp_letters && v >= 0 && v < AGL_SLOTS && jam_at[t] != (int)v) jam_in(t, (int)v); return;
   case GS_JAM_PART: {
-    if (a == -1) { memset(jam_has, 0, sizeof jam_has); return; }
+    if (a == -1) { memset(jam_has, 0, sizeof jam_has); for (int i = 0; i < AG_TRACKS; i++) jam_in(i, jam_at[i]); return; }
     if (a < 0) { if (-2 - a < AGL_SLOTS) memset(jam_has[-2 - a], 0, sizeof jam_has[0]); return; }
     const int k = a & 31, tr = a >> 5 & 3, s = a >> 7;
     if (k >= GJ_N || s >= AGL_SLOTS) return;

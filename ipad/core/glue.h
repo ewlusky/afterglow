@@ -58,7 +58,7 @@ enum {
   GS_JAM = 65,                 /* a = a word's place, v = the word (24 bits); a = -1: all are written, v blocks of them. Not told back */
   GS_JAM_PART = 66,            /* what a track has in a letter (each letter has its own sounds, levels, chords and arps; a plain setting
                                   above changes the letter the track is at): a = GJ_* | the track << 5 | the letter << 7 (g_get: -1000 when it has none of its own yet); a = -1: every letter
-                                  forgets its own and takes what it finds when a track first goes there; a = -2 - a letter: that one does */
+                                  forgets its own (the one a track is at has what the track has now) and takes what it finds when a track first goes there; a = -2 - a letter: that one does */
   GS_JAM_AT = 67,              /* a track (a) is at letter v now: for the screens' copies. The copy that plays knows by itself */
   GS_RIDE_X = 68, GS_RIDE_Y = 69,   /* the bend under a finger: from dark, -1, to thin, 1 (over 1: it left); the throw into the echo, 0..1 */
   /* (AG_PARTS, ATELIER Drums) a kit track's parts: GS_PARTS_ON a = the track; the others a = track | pad << 2, in
