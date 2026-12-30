@@ -83,13 +83,13 @@ struct SynthFace: View {
       FaceKnob(style: i.style, name: r.of.name, value: r.of.travel(r.value), says: face.items.contains { $0.what == .value && $0.rows == i.rows } && i.style == "none" ? "" : r.of.says(r.value), spoken: r.of.says(r.value), reset: r.of.travel(s.of.sounds[s.sound].knobs[i.rows[0]]), k: k, ink: ink, words: words, font: font(18 * k)) { p in desk.turn(s, i.rows[0], to: r.of.value(at: p)) }
     case .toggle:
       let r = row(i, 0), on = r.value > 0.5
-      Button { desk.turn(s, i.rows[0], to: on ? 0 : 1) } label: { plate(r.of.name, i, k, lit: on) }
+      Button { desk.turn(s, i.rows[0], to: on ? 0 : 1) } label: { plate(r.of.name, i, k, lit: on, under: nil) }
         .buttonStyle(Pressed()).accessibilityLabel(r.of.name).accessibilityValue(r.of.says(r.value))
     case .choice:
       let r = row(i, 0)
       Menu {
         ForEach(Int(r.of.min)...max(Int(r.of.min), Int(r.of.max)), id: \.self) { n in Way(words: r.of.says(Double(n)), on: n == Int(r.value)) { desk.turn(s, i.rows[0], to: Double(n)) } }
-      } label: { plate(r.of.says(r.value), i, k, lit: false) }
+      } label: { plate(r.of.says(r.value), i, k, lit: false, under: r.of.name) }
         .accessibilityLabel(r.of.name).accessibilityValue(r.of.says(r.value))
     case .envelope, .steps:
       let all = i.rows.indices.map { row(i, $0) }
@@ -173,14 +173,18 @@ struct SynthFace: View {
       .accessibilityHidden(true)
   }
 
-  @ViewBuilder private func plate(_ says: String, _ i: GlowInstrument.Item, _ k: Double, lit: Bool) -> some View {
+  /// A box with a word in it, over `under`. (The box leaves 24 of the item's height to the name, as the kit's face.py draws it.)
+  @ViewBuilder private func plate(_ says: String, _ i: GlowInstrument.Item, _ k: Double, lit: Bool, under: String?) -> some View {
     if i.style == "none" { Color.clear.contentShape(Rectangle()) } else {
-      Text(says).font(font(18 * k)).foregroundColor((lit ? (ink.main.light ? RGB.black : .white) : words).color).lineLimit(1).minimumScaleFactor(0.5)
-        .padding(.horizontal, 6 * k)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).fill((lit ? ink.main : ink.button).color))
-        .overlay(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).stroke(ink.main.color, lineWidth: max(1, 2 * k)))
-        .contentShape(Rectangle())
+      VStack(spacing: 0) {
+        Text(says).font(font(18 * k)).foregroundColor((lit ? (ink.main.light ? RGB.black : .white) : words).color).lineLimit(1).minimumScaleFactor(0.5)
+          .padding(.horizontal, 6 * k)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).fill((lit ? ink.main : ink.button).color))
+          .overlay(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).stroke(ink.main.color, lineWidth: max(1, 2 * k)))
+        Text(under ?? " ").font(font(16 * k)).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: .infinity).frame(height: min(24, i.h / 2) * k)
+      }
+      .contentShape(Rectangle())
     }
   }
 }
