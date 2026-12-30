@@ -2449,7 +2449,8 @@ static void ins_tracks(void)
 #endif
     for (int i = 0; i < nf; i++) { dl[i] = L[i]; dr[i] = R[i]; ed += 0.5f * (L[i] * L[i] + R[i] * R[i]); }
     ins_run(t, L, R, nf);
-    const int same = !memcmp(dl, L, (size_t)nf * sizeof *L) && !memcmp(dr, R, (size_t)nf * sizeof *R);
+    int same = 1;
+    for (int i = 0; i < nf; i++) same &= (dl[i] == L[i]) & (dr[i] == R[i]);
     const float w0 = INT[t].w, w1 = same ? 0.0f : 1.0f, dw = (w1 - w0) / (float)nf, loud = ed > 1e-9f * (float)nf;
     for (int j = 0; j < 3; j++) {
       const float *x = b0->x[at + B_CHO + j]; float r0 = INT[t].r[j], r1 = r0;
