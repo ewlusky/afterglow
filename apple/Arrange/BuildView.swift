@@ -73,7 +73,7 @@ private struct JamShelf: View {
       Button { jam.add(letter) } label: {
         ZStack(alignment: .topLeading) {
           Lamp(letter: letter)
-          Strings(lines: jam.lines(letter), lead: letter).padding(.top, 20).padding(.bottom, 4)
+          Strings(lines: jam.lines(letter), lead: letter).padding(.top, 28).padding(.bottom, 2)
           HStack(alignment: .firstTextBaseline) {
             Text(name).font(.look(21, .title)).foregroundColor(.white)
             Spacer()
@@ -217,7 +217,7 @@ private struct BlockFace: View {
       ZStack(alignment: .topLeading) {
         Lamp(letter: block.lead, lit: plays ? 1 : 0)
         Group { if plays { LiveStrings(live: model.live, lines: lines, lead: block.lead) } else { Strings(lines: lines, lead: block.lead) } }
-          .padding(.top, 28).padding(.bottom, 20)
+          .padding(.top, 32).padding(.bottom, 18)
         VStack(spacing: 0) {
           HStack(alignment: .firstTextBaseline) {
             Text(block.lead.map(GlowLetters.name) ?? "–").font(.look(24, .title)).foregroundColor(.white)
@@ -323,8 +323,10 @@ private struct JamLookIn: View {
       letters { l in LetterLamp(letter: l, on: b.from == jams.players(l), says: "Make it jam \(GlowLetters.name(l))") { jam.change { $0.set(b.id, jam: l, jams) } } }
       HStack(spacing: 8) {
         Button { jam.change { $0.lengthen(b.id, by: -1) } } label: { Image(systemName: "minus") }.buttonStyle(Chip(wide: false)).disabled(b.beats <= 4).accessibilityLabel("A bar shorter")
-        Text(JamBlock.long(b.beats)).font(.look(15.5)).foregroundColor(Ink.cream.color).frame(minWidth: 62)
+        Text(JamBlock.long(b.beats)).font(.look(15.5)).foregroundColor(Ink.cream.color).frame(maxWidth: .infinity)
         Button { jam.change { $0.lengthen(b.id, by: 1) } } label: { Image(systemName: "plus") }.buttonStyle(Chip(wide: false)).disabled(b.beats >= GlowLetters.blockBeats).accessibilityLabel("A bar longer")
+      }
+      HStack(spacing: 8) {
         Button { jam.change { if let n = $0.copy(b.id) { jam.picked = .block(n) } } } label: { Text("Copy") }.buttonStyle(Chip())
         Button { jam.change { $0.remove(b.id) } } label: { Text("Take out") }.buttonStyle(Chip())
       }

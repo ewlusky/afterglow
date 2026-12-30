@@ -27,7 +27,7 @@ struct Lamp: View {
   var lit = 0.0
   var cut: CGFloat = 12
   var body: some View {
-    let c = JamInk.hue(letter), k = 0.32 + 0.5 * lit
+    let c = JamInk.hue(letter), k = 0.46 + 0.4 * lit
     Cut(by: cut)
       .fill(LinearGradient(colors: [Ink.board.mix(c, k + 0.12).color, Ink.board.mix(c, k * 0.5).color], startPoint: .top, endPoint: .bottom))
       .overlay {

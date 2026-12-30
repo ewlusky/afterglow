@@ -2418,7 +2418,6 @@ static void lt_block(int32_t du, float fpu)
   if (lt_song) { lt_song_block(du, fpu); return; }
   const int32_t R = lt_len(), bu = tp_beat * U_BEAT + beat_u, bar = bu ? U_BAR - bu : 0, end = R ? R - tp_pos : bar;
   int32_t late, line = lt_line(&late);
-  const int fresh = lt_fresh;
   lt_fresh = 0;
   if (lt_home_to >= 0 && rec_t < 0 && bar <= du) {   /* back to the song */
     const int i = lt_home_to < lt_n ? lt_home_to : 0;
@@ -2464,7 +2463,6 @@ static void lt_block(int32_t du, float fpu)
     }
     lp_go(t, k->ph, du, 0, fpu);
   }
-  (void)fresh;
 }
 static ltrack *lt_closed(int t, int *nl, int *nlap, int *nev)   /* what track t plays now, without a layer being laid; 0: nothing */
 {
