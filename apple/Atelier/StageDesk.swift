@@ -23,6 +23,8 @@ final class StageDesk: ObservableObject {
   @Published private(set) var dials = Dials()
   /// The knobs of modules' sounds that a person turned.
   @Published private(set) var synthKnobs = SynthKnobs.kept(in: .standard) ?? SynthKnobs()
+  /// The loops by letter: the song that is built of them, and playing them by hand (Arrange/).
+  let jam = JamDesk()
   /// The synth's own face lies over all.
   @Published var synthFace = false
   /// What a new song has of them.
@@ -128,6 +130,7 @@ final class StageDesk: ObservableObject {
     model?.loopsFollowKey()
     model?.stage?.useLetters()
     model?.wearSynthKnobs()
+    if let model = model { jam.begin(model, self) }
     front = 1
     model?.choose(track: front)
     ready = true
@@ -163,6 +166,7 @@ final class StageDesk: ObservableObject {
       if page == .stage, panel == nil, p.track != front, now - playedAt[front] > 1.6, model.picture.recording < 0 { step(to: p.track) }
     }
     followKeys()
+    jam.follow()
     let live = model.live.now, some = live.peaks.contains { $0 > 0.0004 }
     if live.countIn != count { count = live.countIn }
     if some != sounds { sounds = some }
@@ -196,6 +200,7 @@ final class StageDesk: ObservableObject {
     if ready {
       dials.keep(in: .standard)
       synthKnobs.keep(in: .standard)
+      jam.keep()
     }
     quiet()
     for s in surfaces { (s.it as? FingerSurface)?.releaseAll() }
@@ -217,6 +222,7 @@ final class StageDesk: ObservableObject {
     chosen = nil
     shown = ""
     band.shelf = LoopShelf(tracks: GlowStage.tracks)
+    jam.wear(song.jams)
     look()
   }
 
@@ -316,6 +322,7 @@ final class StageDesk: ObservableObject {
   /// A finger on one of them leans in so far, 0 ... 1; nil: it left.
   func punch(_ pad: Int, _ lean: Double?, track: Int? = nil) {
     let t = track ?? punchTrack, place = track ?? GlowStage.tracks
+    jam.padded(pad, lean)
     // (whose they are steps to the front, as whoever is played does on the stage: Record is then for them)
     if lean != nil, !punches[place].holds(pad), let t = t, t != front, model?.picture.recording ?? -1 < 0 { step(to: t) }
     punches[place].touch(pad, lean, track: t, own: { [weak self] in self?.model?.punch($0, $1) }) { [weak self] in self?.send($0, $1, $2, track: $3) }
@@ -977,6 +984,7 @@ final class StageDesk: ObservableObject {
     m.key = keyWords()
     m.inKey = book.inKey
     m.locked = bench.locked
+    if page == .loops, jam.mode != .loops { m.jams = (jam.mode, jam.jams, jam.song.blocks.count) }
     m.shown = shown
     if page == .effects, punching {
       m.punching = true
@@ -1170,7 +1178,7 @@ extension StageDesk: SongHome {
     guard ready, let stage = model?.stageNow else { return nil }
     var d = dials
     for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
-    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs)
+    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: jam.book)
   }
   func songNew() -> SongBody? {
     guard ready, let stage = model?.stageNew else { return nil }

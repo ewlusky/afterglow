@@ -199,6 +199,8 @@ enum StageGuide {
     var lays: Int?
     /// The bench's menus are put away.
     var locked = false
+    /// The loops' page is turned to building a song or to playing by hand; nil: it shows the loops.
+    var jams: (mode: JamMode, jams: Jams, blocks: Int)?
   }
 
   static func line(_ m: Moment) -> Line {
@@ -258,8 +260,8 @@ enum StageGuide {
   private static func coming(_ m: Moment) -> Line? {
     let l = m.live.letters
     if let next = l.next, l.asked != .no, let go = l.beatsToGo {
-      let name = GlowLetters.name(next), n = max(1, Int(go.rounded(.up)))
-      return Line(big: n > 4 ? "\(name) when \(GlowLetters.name(l.now)) ends" : "\(name) in \(LoopTalk.beats(n))", small: "Tap it again and \(GlowLetters.name(l.now)) goes on.", tone: .strong)
+      let name = GlowLetters.name(next), n = max(1, Int(go.rounded(.up))), now = l.now.map(GlowLetters.name) ?? "what plays"
+      return Line(big: l.asked == .end && n > 4 ? "\(name) when \(now == "what plays" ? "this" : now) ends" : "\(name) in \(LoopTalk.beats(n))", small: "Tap it again and \(now) goes on.", tone: .strong)
     }
     let sets = m.picture.sets, turning = Parts.turning(sets), n = Parts.beats(sets, toGo: m.live.beatsToSwitch)
     guard n > 0, let t = turning.first, let row = sets[t].queued, t < m.names.count else { return nil }
@@ -296,6 +298,10 @@ enum StageGuide {
       if let p = m.punch { return Line(big: "\(p.name): \(p.does)", small: p.all ? "Let go and the music is where it would have been." : "Slide up, or press a Pencil harder, for more of it.", tone: .strong) }
       return Line(small: m.punching ? "Hold one: it works on all that plays. Slide up for more." : "On the whole mix. White is what each one adds.")
     case .loops:
+      if let j = m.jams {
+        let l = Arranging.line(j.mode, j.jams, blocks: j.blocks)
+        return Line(big: l.big, small: l.small)
+      }
       if Parts.rows(m.picture.sets) > 2 { return Line(small: "Tap a loop to bring it in, or a letter for the whole part.") }
       if m.picture.memory >= 60 { return Line(small: "The loops have used \(m.picture.memory) % of their room. Clear one you do not need.") }
       return Line(small: "Tap a row to record it, or for what its loop can do.")

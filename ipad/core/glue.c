@@ -266,7 +266,8 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_JAM: if (a < 0) agp_jam_take((int)v); else agp_jam_word(a, (int32_t)v); return;
   case GS_JAM_AT: if (!jam_plays && agp_set.lp_letters && v >= 0 && v < AGL_SLOTS && jam_at[t] != (int)v) jam_in(t, (int)v); return;
   case GS_JAM_PART: {
-    if (a < 0) { memset(jam_has, 0, sizeof jam_has); return; }
+    if (a == -1) { memset(jam_has, 0, sizeof jam_has); return; }
+    if (a < 0) { if (-2 - a < AGL_SLOTS) memset(jam_has[-2 - a], 0, sizeof jam_has[0]); return; }
     const int k = a & 31, tr = a >> 5 & 3, s = a >> 7;
     if (k >= GJ_N || s >= AGL_SLOTS) return;
     jam_v[s][tr][k] = v; jam_has[s][tr] |= 1u << k;
@@ -354,6 +355,7 @@ EXPORT("g_get") float g_get(int what, int a)
 #ifdef AG_LOOP_SLOTS
   case GS_LOOPS_FULL: return (float)agp_set.lp_full;
   case GS_LOOPS_LETTERS: return (float)agp_set.lp_letters;
+  case GS_JAM_PART: return a >= 0 && (a & 31) < GJ_N && a >> 7 < AGL_SLOTS && jam_has[a >> 7][a >> 5 & 3] >> (a & 31) & 1u ? jam_v[a >> 7][a >> 5 & 3][a & 31] : -1000.0f;   /* (it has none of its own) */
 #endif
   case GS_N_VOICES: return (float)AG_VOICES;
   case GS_N_FX_SLOTS: return (float)AG_FX_SLOTS;

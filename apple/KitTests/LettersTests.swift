@@ -47,24 +47,26 @@ final class LettersTests: XCTestCase {
     play(engine, stage, 0.05)
   }
 
-  func testLettersAndTheArrangement() throws {
+  private let keys = GlowStage.Seat.keys.rawValue, right = GlowStage.Seat.right.rawValue
+
+  func testLettersComeInAndGo() throws {
     guard let (engine, stage) = made() else { return XCTFail("no engine of three views opened") }
     play(engine, stage, 0.1)
     lay(engine, stage, .keys, bars: 3)
     lay(engine, stage, .right, bars: 2)
     var p = play(engine, stage, 0.1)
-    let keys = GlowStage.Seat.keys.rawValue, right = GlowStage.Seat.right.rawValue
     XCTAssertEqual(p.strips[keys].loop.bars, 3)
     XCTAssertEqual(p.strips[right].loop.bars, 2, "each loop has its own length")
     XCTAssertEqual(p.letters.now, 0)
-    XCTAssertEqual(p.letters.bars, 3, "the letter is as long as its longest")
+    XCTAssertEqual(p.letters.beats, 12, "the letter is as long as its longest")
     XCTAssertNil(p.letters.next)
+    XCTAssertEqual(p.letters.line, 4)
 
     // a new letter: a copy, on the next bar line
-    stage.newLetter()
+    stage.newLetter(1)
     p = play(engine, stage, 0.05)
     XCTAssertEqual(p.letters.next, 1)
-    XCTAssertEqual(p.letters.asked, .bar)
+    XCTAssertEqual(p.letters.asked, .line)
     XCTAssertGreaterThan(p.letters.beatsToGo ?? 0, 0)
     XCTAssertEqual(p.live.letters, p.letters)
     XCTAssertNil(p.still.letters.beatsToGo)
@@ -78,7 +80,7 @@ final class LettersTests: XCTestCase {
     // one loop less in it; A asked for its end, and called off
     stage.clear(track: keys)
     p = play(engine, stage, 0.1)
-    XCTAssertEqual(p.letters.bars, 2)
+    XCTAssertEqual(p.letters.beats, 8)
     stage.bring(letter: 0, atEnd: true)
     p = play(engine, stage, 0.02)
     XCTAssertEqual(p.letters.asked, .end)
@@ -86,58 +88,125 @@ final class LettersTests: XCTestCase {
     p = play(engine, stage, 0.02)
     XCTAssertNil(p.letters.next)
 
-    // the arrangement
-    for l in [0, 0, 1] { stage.arrange(l) }
-    stage.arrange(1, at: 1)
-    stage.rearrange(0, to: 1)
-    p = play(engine, stage, 0.05)
-    XCTAssertEqual(p.letters.order, [1, 1, 0, 1])
-    stage.unarrange(0)
-    p = play(engine, stage, 0.05)
-    XCTAssertEqual(p.letters.order, [1, 0, 1])
-    XCTAssertEqual(p.letters.song, .off)
-    stage.playArrangement(true)
-    p = play(engine, stage, 0.05)
-    XCTAssertEqual(p.letters.song, .on)
-    XCTAssertEqual(p.letters.step, 0, "it plays its first letter already")
-    XCTAssertEqual(p.letters.next, 0)
-    p = play(engine, stage, 2.1)
-    XCTAssertEqual(p.letters.step, 1)
-    XCTAssertEqual(p.letters.now, 0)
-    p = play(engine, stage, 3)
-    XCTAssertEqual(p.letters.step, 2, "each letter once round")
-    stage.bring(letter: 0)
-    p = play(engine, stage, 1)
-    XCTAssertEqual(p.letters.now, 0)
-    XCTAssertEqual(p.letters.song, .paused)
-    stage.playArrangement(true)
-    stage.stay(inLetter: true)
-    p = play(engine, stage, 0.05)
-    XCTAssertEqual(p.letters.song, .on)
-    XCTAssertTrue(p.letters.stays)
-    stage.stay(inLetter: false)
+    // one player to A on the beat, and out, and how loud
+    stage.line(1)
+    stage.bring(track: keys, letter: 0)
+    p = play(engine, stage, 0.3)
+    XCTAssertEqual(p.strips[keys].slots.at, 0)
+    XCTAssertEqual(p.strips[right].slots.at, 1)
+    XCTAssertNil(p.letters.now, "they are at different ones")
+    XCTAssertEqual(p.letters.line, 1)
+    stage.out(track: keys)
+    stage.loud(0.5, track: right)
+    p = play(engine, stage, 0.3)
+    XCTAssertEqual(p.letters.out, [keys])
+    XCTAssertEqual(p.letters.levels[right], 0.5, accuracy: 0.001)
     stage.transport(play: false)
-    stage.playArrangement(from: 1)
     p = play(engine, stage, 0.05)
-    XCTAssertEqual(p.letters.step, 1)
-    XCTAssertEqual(p.letters.now, 0)
+    XCTAssertEqual(p.letters.out, [])
+    XCTAssertEqual(p.letters.levels, [1, 1, 1, 1])
+    stage.bend((x: -0.5, y: 0.2))
+    stage.bend(nil)
+  }
 
-    // it is kept with the loops
-    XCTAssertEqual(glow_song_ask(engine.raw), 1)
-    play(engine, stage, 0.5)
-    var n: Int32 = 0, change: UInt32 = 0
-    let bytes = try XCTUnwrap(glow_song_take(engine.raw, &n, &change))
-    defer { free(bytes) }
-    XCTAssertEqual(glow_song_loops(bytes, n), 3)
-    stage.wipeArrangement()
-    stage.clear(letter: 0)
+  func testTheArrangementPlays() throws {
+    guard let (engine, stage) = made() else { return XCTFail("no engine of three views opened") }
+    play(engine, stage, 0.1)
+    lay(engine, stage, .keys, bars: 2)
+    lay(engine, stage, .right, bars: 1)
+    stage.newLetter(1)
+    play(engine, stage, 1.2)
+    let song = GlowArrangement(engine: engine)
+    func block(_ id: Int, _ letter: Int, _ beats: Int) -> GlowBlock { GlowBlock(id: id, beats: beats, from: [letter, letter, letter, letter], start: [0, 0, 0, 0], level: [100, 100, 100, 100]) }
+    var b = [block(5, 0, 4), block(6, 1, 8), block(9, 0, 6)]
+    b[1].from[keys] = nil
+    b[1].level[right] = 60
+    b[2].blend = 6
+    b[2].moves = [GlowBlock.move(at: 0, what: 16, to: 1), GlowBlock.move(at: 64, what: 16, to: 0)]
+    song.write(b)
+    stage.play(block: 0)
+    var p = play(engine, stage, 0.1)
+    XCTAssertTrue(p.letters.song)
+    XCTAssertTrue(p.playing)
+    XCTAssertEqual(p.letters.block, 5)
+    XCTAssertEqual(p.letters.nextBlock, 6)
+    XCTAssertEqual(p.letters.beats, 4)
+    p = play(engine, stage, 1)
+    XCTAssertEqual(p.letters.block, 6)
+    XCTAssertEqual(p.letters.out, [keys])
+    XCTAssertEqual(p.letters.levels[right], 0.6, accuracy: 0.001)
+    XCTAssertEqual(p.strips[right].slots.at, 1)
+    // changed while it plays: heard at once, and known by its number wherever it stands
+    b[1].from[keys] = 1
+    song.write([b[2], b[1]])
+    p = play(engine, stage, 0.1)
+    XCTAssertEqual(p.letters.block, 6)
+    XCTAssertEqual(p.letters.out, [])
+    stage.jump(to: 1)
     p = play(engine, stage, 0.05)
-    XCTAssertEqual(p.letters.order, [])
-    XCTAssertEqual(p.strips[keys].slots.bars[0], 0)
-    XCTAssertEqual(glow_song_put(engine.raw, bytes, n), 1)
+    XCTAssertEqual(p.letters.jump, 6)
+    stage.jump(to: 1)
+    p = play(engine, stage, 2)
+    XCTAssertEqual(p.letters.block, 9)
+    // the hands take over, and give it back on the bar
+    stage.takeOver()
     p = play(engine, stage, 0.05)
-    XCTAssertEqual(p.letters.order, [1, 0, 1])
-    XCTAssertEqual(p.strips[keys].slots.bars[0], 3)
+    XCTAssertFalse(p.letters.song)
+    XCTAssertTrue(p.playing)
+    stage.back(to: 0)
+    p = play(engine, stage, 0.02)
+    XCTAssertTrue(p.letters.back || p.letters.song)
+    p = play(engine, stage, 1)
+    XCTAssertTrue(p.letters.song)
+    // it stops at its end when it does not go round
+    stage.round(false)
+    p = play(engine, stage, 5)
+    XCTAssertFalse(p.playing)
+    XCTAssertFalse(p.letters.song)
+  }
+
+  /// A letter's sounds and levels are its own: a player that goes to another one has what it had there.
+  func testEveryLetterHasItsOwnSounds() throws {
+    guard let (engine, stage) = made() else { return XCTFail("no engine of three views opened") }
+    play(engine, stage, 0.1)
+    let first = Int(engine.get(GS_SOUND, keys))
+    lay(engine, stage, .keys, bars: 1)
+    stage.newLetter(1)
+    var p = play(engine, stage, 1.3)
+    XCTAssertEqual(p.letters.now, 1)
+    XCTAssertEqual(p.strips[keys].sound, first, "a copy begins with the same sound")
+    stage.setSound(4, track: keys)
+    stage.setLevel(0.3, track: keys)
+    engine.set(GS_CH_ON, keys, 1)
+    p = play(engine, stage, 0.1)
+    stage.bring(letter: 0)
+    p = play(engine, stage, 1.2)
+    XCTAssertEqual(p.letters.now, 0)
+    XCTAssertEqual(p.strips[keys].sound, first)
+    XCTAssertEqual(p.strips[keys].level, GlowStage.start[keys], accuracy: 0.001)
+    XCTAssertEqual(stage.levels[keys], GlowStage.start[keys], accuracy: 0.001)
+    XCTAssertEqual(engine.get(GS_CH_ON, keys), 0)
+    XCTAssertEqual(stage.jams.sound(keys, in: 1, stage)?.number, 4)
+    stage.jams.set(level: 0.4, keys, in: 1, stage)
+
+    // a song keeps them all, and another one brings its own
+    let kept = stage.jams.kept(stage)
+    XCTAssertEqual(kept[1][keys]?.sound, 4)
+    XCTAssertNil(kept[2][keys])
+    let back = try JSONDecoder().decode(GlowJams.Kept.self, from: JSONEncoder().encode(kept))
+    XCTAssertEqual(back, kept)
+    stage.jams.wear(nil, stage)
+    p = play(engine, stage, 0.1)
+    XCTAssertEqual(stage.jams.kept(stage)[1][keys]?.sound, first, "a song from before: every letter has what the song has")
+    stage.jams.wear(kept, stage)
+    p = play(engine, stage, 0.1)
+    XCTAssertEqual(stage.jams.kept(stage), kept)
+    stage.bring(letter: 1)
+    p = play(engine, stage, 1.2)
+    XCTAssertEqual(p.strips[keys].sound, 4)
+    XCTAssertEqual(p.strips[keys].level, 0.4, accuracy: 0.001)
+    XCTAssertEqual(engine.get(GS_CH_ON, keys), 1)
+    XCTAssertEqual(stage.jams.packs(stage), [])
   }
 
   func testWithoutLettersNothingIsOneByItself() {

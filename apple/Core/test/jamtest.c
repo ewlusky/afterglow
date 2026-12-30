@@ -34,6 +34,8 @@ int main(void)
   ask(AGLT_LETTER, 1); run(3200); OK(is(0, 9, 1.0f, 1), "until the player is there");
   g_set(GS_JAM_AT, 0, 0); OK(is(0, 9, 1.0f, 1), "the copy that plays is not told where it is");
   g_set(GS_JAM_PART, -1, 0); ask(AGLT_LETTER, 0); run(3200); OK(is(0, 9, 1.0f, 1), "all forgotten: A takes what it finds");
+  OK(g_get(GS_JAM_PART, GJ_SOUND | 0 << 5 | 0 << 7) == 9 && g_get(GS_JAM_PART, GJ_SOUND | 0 << 5 | 5 << 7) == -1000, "it can be asked for; what is not there says so");
+  g_set(GS_JAM_PART, GJ_SOUND | 0 << 5 | 5 << 7, 4); g_set(GS_JAM_PART, -2 - 5, 0); OK(g_get(GS_JAM_PART, GJ_SOUND | 0 << 5 | 5 << 7) == -1000 && g_get(GS_JAM_PART, GJ_SOUND) == 9, "one letter forgets");
   /* the blocks go into B from A: the loop's own chord and arp are heard from its first note */
   g_set(GS_JAM_PART, GJ_SOUND | 0 << 5 | 1 << 7, 12);
   const int32_t w[AGL_BLOCK_WORDS] = { 1, 0xFFF1 | 4 << 16, 0, 0, 100 | 100 << 8, 100 | 100 << 8, 0, 0, 0 };

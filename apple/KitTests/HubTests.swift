@@ -66,7 +66,7 @@ final class HubTests: XCTestCase {
     XCTAssertEqual(HubSnap.loops, 29)
     XCTAssertEqual(HubSnap.demo, 46)
     XCTAssertEqual(HubSnap.slotsTail, 9)
-    XCTAssertEqual(HubSnap.hubBase, 149)
+    XCTAssertEqual(HubSnap.hubBase, 145)
     XCTAssertEqual(HubSnap.hubMacro, 0)
     XCTAssertEqual(HubSnap.hubLevel, 12)
     XCTAssertEqual(HubSnap.hubPan, 16)

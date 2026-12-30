@@ -1,37 +1,84 @@
-// ATELIER for the iPad – the loops. A row is a player: the loop it is at with its notes as they were played (a tap records it
-// or lays another layer over it), its other loops small beside that, how loud it is and whether it is heard. A column of
-// the small ones is a letter: a tap brings one loop in on the next bar line, the letter at the foot all of them. Over the rows
-// stands the arrangement, letters in the order they play in (Arrange/).
+// ATELIER for the iPad – the loops. Three words turn the page: Loops, where jams are recorded; Build, where a song is made of
+// them; Perform, where they are played by hand (Arrange/). On the first a row is a player: the loop it is at with its notes as
+// they were played (a tap records it or lays another layer over it), its other loops small beside that, how loud it is and
+// whether it is heard. A column of the small ones is a letter, a jam: a tap brings one loop in on the next bar line, the letter
+// at the foot all of them.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
 import GlowKit
 
 struct LoopsPage: View {
-  @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   let margin: Double
-  @State private var clearing = false
-  /// The arrangement is being written: the letters at the feet go into it.
-  @State private var writes = false
+  var body: some View { JamPages(jam: desk.jam, margin: margin).environmentObject(desk.jam) }
+}
+
+private struct JamPages: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  @ObservedObject var jam: JamDesk
+  let margin: Double
 
   var body: some View {
-    let sets = model.picture.sets, parts = Parts.rows(sets), any = (0..<Parts.most).contains { Parts.any(sets, in: $0) }
     GeometryReader { geo in
-      let over = Arranging.room(Double(geo.size.height))
+      let over = Arranging.room(Double(geo.size.height)), mode = over > 0 ? jam.mode : .loops
       VStack(spacing: CGFloat(Arranging.over)) {
-        if over > 0 { ArrangeStrip(writes: $writes, wide: geo.size.width > 690) }
-        rows(LoopsLayout(width: Double(geo.size.width), height: Double(geo.size.height) - over, parts: parts), sets, parts, any, writes: writes && over > 0)
+        if over > 0 { bar(mode, wide: geo.size.width > 760).frame(height: CGFloat(Arranging.bar)) }
+        switch mode {
+        case .loops: LoopRowsPage(height: Double(geo.size.height) - over)
+        case .build: BuildView()
+        case .perform: PerformView()
+        }
       }
     }
     .padding(.top, 8)
     .padding(.horizontal, margin)
+    .sheet(isPresented: Binding(get: { jam.opened != nil }, set: { if !$0 { jam.opened = nil } })) {
+      if let l = jam.opened { JamSheet(letter: l).environmentObject(jam).environmentObject(model).environmentObject(desk) }
+    }
+  }
+
+  /// The three words, and beside them what the page is about.
+  private func bar(_ mode: JamMode, wide: Bool) -> some View {
+    let l = model.letters
+    return HStack(spacing: 8) {
+      Choices(all: JamMode.allCases.map { ($0, $0.title) }, on: mode) { jam.mode = $0 }.frame(width: wide ? 300 : 250)
+      Text(jam.said.isEmpty && mode == .build && !jam.song.blocks.isEmpty ? Arranging.length(jam.song.beats, tempo: desk.dials.tempo) : jam.said)
+        .font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).lineLimit(2).minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 6)
+      if mode == .build {
+        Button { jam.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+          .buttonStyle(Chip(wide: false)).disabled(!jam.canUndo).accessibilityLabel("Undo in the song")
+        Button { jam.change { $0.round.toggle() } } label: { if wide { Text("Goes round") } else { Image(systemName: "repeat") } }
+          .buttonStyle(Chip(on: jam.song.round, wide: false)).accessibilityLabel("Goes round").accessibilityAddTraits(jam.song.round ? .isSelected : [])
+      }
+      if mode != .loops {
+        Button { if l.song { jam.stop() } else { jam.play() } } label: { Label(l.song ? "Stop" : "Play the song", systemImage: l.song ? "stop.fill" : "play.fill") }
+          .buttonStyle(Chip(on: l.song, wide: false, whole: true)).disabled(jam.song.blocks.isEmpty)
+      }
+    }
+  }
+}
+
+/// The players' rows.
+private struct LoopRowsPage: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let height: Double
+  @State private var clearing = false
+
+  var body: some View {
+    let sets = model.picture.sets, parts = Parts.rows(sets), any = (0..<Parts.most).contains { Parts.any(sets, in: $0) }
+    GeometryReader { geo in
+      rows(LoopsLayout(width: Double(geo.size.width), height: height, parts: parts), sets, parts, any)
+    }
     .confirmationDialog("Clear all loops?", isPresented: $clearing, titleVisibility: .visible) {
       Button("Clear all loops", role: .destructive) { desk.clearLoops() }
     } message: { Text("Every player’s loops go, in every letter. Undo brings them back. The sounds and the mix stay as they are.") }
   }
 
-  private func rows(_ l: LoopsLayout, _ sets: [LoopSet], _ parts: Int, _ any: Bool, writes: Bool) -> some View {
+  private func rows(_ l: LoopsLayout, _ sets: [LoopSet], _ parts: Int, _ any: Bool) -> some View {
     HStack(alignment: .top, spacing: LoopsLayout.between) {
       VStack(alignment: .leading, spacing: LoopsLayout.over) {
         ZStack(alignment: .topLeading) {
@@ -41,18 +88,18 @@ struct LoopsPage: View {
         .frame(height: l.rows)
         if !l.tiles && any {
           ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: LoopsLayout.column) { ForEach(0..<parts, id: \.self) { row in LetterFoot(row: row, writes: writes).frame(width: 48, height: LoopsLayout.foot) } }
+            HStack(spacing: LoopsLayout.column) { ForEach(0..<parts, id: \.self) { row in LetterFoot(row: row).frame(width: 48, height: LoopsLayout.foot) } }
           }
           .frame(height: LoopsLayout.foot)
         } else {
-          Text(Arranging.words(model.letters, any: any, parts: parts, writes: writes)).font(.look(14.5, .medium)).foregroundColor(Ink.dim.color)
+          Text(Arranging.words(any: any, parts: parts)).font(.look(14.5, .medium)).foregroundColor(Ink.dim.color)
             .lineLimit(1).minimumScaleFactor(0.7)
             .frame(height: LoopsLayout.foot)
         }
       }
       .frame(width: l.main)
       if l.tiles {
-        ScrollView(.horizontal, showsIndicators: false) { places(l, sets, parts, writes: writes) }
+        ScrollView(.horizontal, showsIndicators: false) { places(l, sets, parts) }
           .scrollDisabled(l.whole <= l.shown)
           .frame(width: l.shown)
       }
@@ -74,7 +121,7 @@ struct LoopsPage: View {
   }
 
   /// The players' twelve loops, and under each column its letter.
-  private func places(_ l: LoopsLayout, _ sets: [LoopSet], _ parts: Int, writes: Bool) -> some View {
+  private func places(_ l: LoopsLayout, _ sets: [LoopSet], _ parts: Int) -> some View {
     VStack(alignment: .leading, spacing: LoopsLayout.over) {
       ZStack(alignment: .topLeading) {
         PlacesHost(tile: l.tile).frame(width: l.whole, height: l.rows)
@@ -86,7 +133,7 @@ struct LoopsPage: View {
           }
         }
       }
-      HStack(spacing: LoopsLayout.column) { ForEach(0..<parts, id: \.self) { row in LetterFoot(row: row, writes: writes).frame(width: l.tile, height: LoopsLayout.foot) } }
+      HStack(spacing: LoopsLayout.column) { ForEach(0..<parts, id: \.self) { row in LetterFoot(row: row).frame(width: l.tile, height: LoopsLayout.foot) } }
     }
   }
 

@@ -351,6 +351,9 @@ public final class GlowStage {
   /// that has the library decodes these after a launch and gives each to `setSound` again.
   public private(set) var packSounds: [String]
 
+  /// What each player has in each letter of the loops (GlowLoops.swift).
+  public let jams = GlowJams()
+
   private let keep: UserDefaults?
   /// Where a person put an instrument (a seat's number, or -1 for none), and where one was put when it first came,
   /// each by `GlowSource.key`.
@@ -682,6 +685,16 @@ public final class GlowStage {
     for (track, on) in each(song.muted, new.muted).enumerated() { setMuted(on, track: track) }
   }
 
+  /// A player is at another letter of the loops: its sound and its place in the mixer are what it has there. (The engine has them
+  /// already: GlowJams.)
+  func wears(_ t: Int, sound: Int, pack: String, level: Float, pan: Float) {
+    (builtIn[t], packSounds[t], levels[t], pans[t]) = (sound, pack, level, pan)
+    keepSounds()
+    keep?.set(levels.map { Double($0) }, forKey: Keys.levels)
+    keep?.set(pans.map { Double($0) }, forKey: Keys.pans)
+  }
+  func has(_ t: Int) -> (sound: Int, pack: String) { (builtIn[t], packSounds[t]) }
+
   private func keepSounds() {
     keep?.set(builtIn, forKey: Keys.sounds)
     keep?.set(packSounds, forKey: Keys.packs)
@@ -1006,6 +1019,8 @@ public final class GlowStage {
         for t in 0..<n { strips[t].slots.bars[0] = strips[t].loop.bars }
       }
       slotsNow = strips.map { $0.slots }
+      // (a player that went to another letter has other sounds and levels there: the picture once more, with them)
+      if jams.follow(slotsNow, self) { return picture() }
     }
     for t in 0..<n { strips[t].sounding.sort() }
     p.strips = strips
