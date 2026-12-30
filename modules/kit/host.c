@@ -173,14 +173,14 @@ static void loud_and_ends(int s) {                             /* eight hard not
   if (c.nheld) FAIL("%d emitted notes never got their note off", c.nheld);
   done(&c);
 }
-static void quiet_works(int s) {
-  Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+static void quiet_works(int s, float rate) {
+  Copy c; if (!make(&c, s, rate, 0, 0)) return;
   if (N_NOTES_IN) for (int i = 0; i < 8; i++) on(&c, i, chord_key(i), 1);
   for (int b = 0; b < 200; b++) render(&c, 128);
   stop(&c); say(&c, AGM_QUIET, 0, 0, 0);
   for (int b = 0; b < 30; b++) render(&c, 32);                  /* 960 frames */
   float top = 0; for (int b = 0; b < 300; b++) { render(&c, 32); if (c.peak > top) top = c.peak; }
-  if (top > 0.001f) FAIL("not silent after AGM_QUIET: %.1f dB", 20 * log10(top));
+  if (top > 0.001f) FAIL("not silent 960 frames after AGM_QUIET at %g Hz: %.1f dB", rate, 20 * log10(top));
   if (c.nheld) FAIL("%d emitted notes were not ended by AGM_QUIET", c.nheld);
   done(&c);
 }
@@ -315,8 +315,8 @@ int main(int argc, char **argv) {
   done(&c);
   for (int s = 0; s < N_SOUNDS; s++) {
     where = SOUND_NAME[s];
-    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s); if (s < 24) { same_every_time(s); rough_handling(s, 48000); }
-    if (s < 3) { knobs_are_smooth(s); saves(s); rough_handling(s, 44100); rough_handling(s, 96000); }
+    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); }
+    if (s < 3) { saves(s); rough_handling(s, 44100); rough_handling(s, 96000); }
     float l = s < 64 ? load(s) : 0; if (l > worst) { worst = l; at = s; }
   }
   where = "all sounds"; knobs_do_something();

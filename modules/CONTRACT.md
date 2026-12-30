@@ -29,7 +29,7 @@ yet. Until the first module plays in the app, names may still change.
 - All modules end up in one program. So everything is `static` except the one thing made with `AGM_EXPORT`.
 - **No globals that change.** Everything that changes is in the copy's own memory. `const` tables are fine.
 - **No memory calls, files, locks, printing, threads or clocks**, anywhere.
-- Chance takes its seed from a knob or a constant. The same events give the same sound every time.
+- Chance takes its seed from a knob or a constant, and may go on from there with a count of the notes. The same events give the same sound every time.
 
 ## One copy, from start to end
 
@@ -39,7 +39,7 @@ A copy is one use of the module. The same module in two slots is two copies, whi
 |---|---|---|
 | `size` | first | Bytes one copy needs, up to 32 MB. 0: it can't run. Files of a pack don't count |
 | `open` | once | `me` is that much memory, all zero, aligned to 64 bytes. May take a while: this is where tables are filled. Return 1 |
-| `sound` | once, after `open`. May be 0 | The name of the sound, for whatever is not a knob, such as which recordings to use. Return 1 if you know the name, 0 if not |
+| `sound` | once, after `open`. May be 0 | The name of the sound, for whatever is not a knob, such as which recordings to use. If every sound is made of knobs, leave it 0. Return 1 if you know the name, 0 if not |
 | `restore` | once, if the song has a save | See [Saving](#saving) |
 | `say` | before any `render` | One event. It counts from the first frame of the next `render` |
 | `render` | again and again | The sound of the next 32 to 256 frames, always a multiple of 32 |
@@ -60,18 +60,23 @@ A copy is one use of the module. The same module in two slots is two copies, whi
   its note off, then it may be used again. After the note off the note rings out as you like, so keep a few voices more than 16.
 - Bend, press and slide start at 0 for each new note. If the finger landed with something else, those events follow at once,
   before the next `render`. They then come often: smooth them.
+- A note on never comes for an id that is still held.
+- **Bend** has no limit. Keep the pitch where you can still sound it (up to about 10,000 Hz is plenty), and make partials that would
+  go above half the rate quieter, so they don't come back as wrong notes.
 - An id you don't know, a row you don't have, an event you don't know: ignore it.
 - **Beat.** While the song plays, `AGM_BEAT` comes before every `render`. The song can jump, so take it as it comes. With
   `AGM_STOP` the beats stop, and held notes stay held.
 - **Key and chord** are a root and a set of notes. Bit 0 is the root, bit 7 the fifth: C major is `0xAB5`, a minor chord `0x89`.
-- `AGM_QUIET` stops everything, echoes too: silent within 960 frames, without a click.
-- When no note is held and the song has stopped, the sound ends within 30 seconds.
+- `AGM_QUIET` stops everything, echoes too: silent within 960 frames at any rate (10 ms at 96,000), without a click.
+- When no note is held and the song has stopped, the sound ends within 30 seconds. So a note off always lets a very long tail end,
+  even in an instrument that rings on. A held note may ring as long as it likes.
 
 ## Sound in and out
 
 - 32-bit float, stereo, in the order of the sound ports in `module.json`. No two buffers overlap.
 - `out` holds old data: write every frame. `in` without a cable is silence, never a null pointer.
-- **Level:** eight hard notes together stay at or under 1.0. One hard note peaks at about 0.12 to 0.3. Every sound of a module is about
+- **Level:** eight hard notes together stay at or under 1.0. One hard note peaks at about 0.1 to 0.2. If the two disagree, the first one counts.
+  The check plays the first eight different `note` squares of your Lightpad face, or a chord round middle C if there are none. Every sound of a module is about
   as loud as the others. The app has its own volume and its own limiter, so you need neither.
 - Every number you write is finite, whatever the knobs do.
 
@@ -100,9 +105,11 @@ The example's file shows every part. Unknown fields are ignored.
 - `unit`: `norm` (0 to 1), `pan` (-1 to 1), `gain`, `s`, `ms`, `hz`, `db`, `ratio`, `semis`, `deg`, `beats`, `percent`, `bool` (0 or 1),
   `enum` (0 to max in whole numbers, with `choices`, a name for each).
 - `curve`: `lin`, or `log` for times and frequencies (then `min` is above 0). It says how the knob's travel maps to its range.
-- `main`: at most eight, the best ones to play with first. They get the best places on the devices.
+- `main`: one to eight, the best ones to play with first. They get the best places on the devices.
 - A touch or a cable **moves a knob for a moment** and lets it spring back. You just get the sum as `AGM_KNOB`, often many times a
   second. So every knob except `bool` and `enum` has to move without clicks.
+- A knob normally changes the notes already sounding. Where that makes no sense, such as the material of a struck bar, it may count
+  from the next note on.
 
 An instrument's own modulation (envelopes, LFOs, what press does) is made of ordinary rows: an amount, a target as `enum`.
 
@@ -132,7 +139,7 @@ What every module has, so that it works on every device. The app draws these in 
 
 - **`panel`:** pages, each `{ "name", "sections": [ { "name", "items": [...] } ] }`. An item is
   `{ "as": "knob", "row": "cutoff" }`, or `switch` (a `bool`), `choice` (an `enum`), `envelope` with `"rows": [attack, decay, sustain, release]`, or `steps` with
-  2 to 32 `rows`. Put every row on some page.
+  2 to 32 `rows`. Put every row on some page (the check warns if one is missing).
 - **`lightpad`:** the pad has 25 squares, and feels position and pressure. Either the whole pad is one field,
   `{ "as": "field", "x": "cutoff", "y": "drive", "press": "warp" }` (`press` may be left out), or
   `{ "as": "squares", "squares": [ 25 of them ] }`, from top left to bottom right, row by row. A square is `null` or one of these:
@@ -144,7 +151,8 @@ What every module has, so that it works on every device. The app draws these in 
 | `{ "as": "knob", "row": "cutoff" }` | a slide of the finger turns it, and it stays |
 | `{ "as": "switch", "row": "sync" }`, `{ "as": "choice", "row": "wave", "value": 2 }` | sets it |
 
-  This is for modules played by squares. Any instrument can also be played with the app's own note grid.
+  Low notes go at the bottom, like on a keyboard stood on end: square 20 is bottom left. The notes are fixed numbers and don't follow the
+  song's key. This is for modules played by squares. Any instrument can also be played with the app's own note grid.
 - **`light`** in `agm_io` lets the module light its 25 squares, for example the slice that sounds now. The app picks the colour and shows the touch
   itself. It is 0 when no pad shows the module.
 
@@ -177,7 +185,7 @@ Optional, and wanted: every module may have an art style of its own.
 ### A phrase: `phrase`
 
 A few notes that show it off, played when someone presses "listen" and by the check: up to 64 of
-`{ "at": 0, "len": 1, "note": 60, "strike": 0.8, "press": 0.5, "slide": 0 }`, in beats, at 120 beats a minute.
+`{ "at": 0, "len": 1, "note": 60, "strike": 0.8, "press": 0.5, "slide": 0 }`, in beats, at 120 beats a minute. It ends within 32 beats.
 
 ## Sounds: `sounds.json`
 
@@ -214,7 +222,7 @@ A recording made by the player does not fit there. The first module that needs o
 
 `caps.loadQ8` is what one copy costs with eight notes held, in 1/256 of one core of an iPad mini (A17 Pro), at 48,000 in calls of 32 frames.
 **The ceiling is 38**, which is 15 %. The check measures on your computer. Until someone measured it on the iPad, write a guess on the high side and
-`"loadFrom": "guess"`. The cost should not jump: a note that starts costs no more than one that sounds.
+`"loadFrom": "guess"`; three times what the check measures on a fast computer is a fair one. The cost should not jump: a note that starts costs no more than one that sounds.
 
 ## Many modules
 
@@ -232,7 +240,8 @@ Atelier is meant to have dozens.
 
 It reads the json files, looks into the compiled code for forbidden calls and globals, then plays every sound: phrase, eight hard notes,
 silence after letting go and after `AGM_QUIET`, blocks of 32, 128 and 256, two copies at once, sixteen random fingers with every knob moving at three
-rates, each knob jumping from end to end, saving, and damaged saves. With hundreds of sounds, the longest tests run on the first ones only.
+rates, each knob jumping from end to end, saving, and damaged saves. With many sounds, the longest tests run on the first 24 only,
+and saving on the first three. The rules count for all of them.
 
 A warning is not a refusal: read it and decide. How it sounds is for people to judge.
 
