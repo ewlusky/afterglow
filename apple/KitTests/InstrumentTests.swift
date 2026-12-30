@@ -78,9 +78,9 @@ final class InstrumentTests: XCTestCase {
   }
 
   func testAFacesOwnParts() throws {
-    let module = #"{"id":"a.syn.b","kind":"sound","family":"keys","name":"B","about":"","rows":[{"key":"b","index":0,"name":"B","def":1,"min":0,"max":2,"unit":"enum","choices":["x","y","z"]}],"ports":[{"key":"n","name":"N","kind":"notes","dir":"in"},{"key":"o","name":"O","kind":"sound","dir":"out"}],"look":{"letters":"wide","face":{"height":300,"items":[{"as":"pad","note":36,"name":"Kick","x":0,"y":0,"w":90,"h":90},{"as":"picture","file":"art/l.svg","row":"b","at":2,"move":"show","to":1,"x":0,"y":0,"w":9,"h":9,"blend":"add"},{"as":"curve","view":[3,8],"draw":"ring","line":2,"glow":true,"x":0,"y":0,"w":9,"h":9},{"as":"value","row":"none","x":0,"y":0,"w":9,"h":9},{"as":"text","text":"T","letters":"mono","x":0,"y":0,"w":9,"h":9}]}}}"#
+    let module = #"{"id":"a.syn.b","kind":"sound","family":"keys","name":"B","about":"","rows":[{"key":"b","index":0,"name":"B","def":1,"min":0,"max":2,"unit":"enum","choices":["x","y","z"]}],"ports":[{"key":"n","name":"N","kind":"notes","dir":"in"},{"key":"o","name":"O","kind":"sound","dir":"out"}],"look":{"letters":"wide","face":{"height":300,"items":[{"as":"pad","note":36,"name":"Kick","x":0,"y":0,"w":90,"h":90},{"as":"picture","file":"art/l.svg","row":"b","at":2,"move":"show","to":2,"x":0,"y":0,"w":9,"h":9,"blend":"add"},{"as":"curve","view":[3,8],"draw":"ring","line":2,"glow":true,"x":0,"y":0,"w":9,"h":9},{"as":"value","row":"none","x":0,"y":0,"w":9,"h":9},{"as":"text","text":"T","letters":"mono","x":0,"y":0,"w":9,"h":9},{"as":"knob","row":"b","flip":true,"x":0,"y":200,"w":90,"h":90},{"as":"picture","file":"art/l.svg","row":"b","move":"fade","to":-1,"x":0,"y":0,"w":9,"h":9}]}}}"#
     let m = try XCTUnwrap(GlowInstrument(module: Data(module.utf8), sounds: Data(#"{"sounds":[{"name":"S"}]}"#.utf8))), f = try XCTUnwrap(m.face)
-    XCTAssertEqual(f.items.map { $0.what }, [.pad, .picture, .curve, .text], "a value of no knob is left out")
+    XCTAssertEqual(f.items.map { $0.what }, [.pad, .picture, .curve, .text, .knob, .picture], "a value of no knob is left out")
     XCTAssertEqual(f.items[0].note, 36)
     XCTAssertEqual(f.items[0].text, "Kick")
     XCTAssertEqual(f.least, 90, "a pad is touched as a knob is")
@@ -92,6 +92,10 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(m.letters, "wide")
     XCTAssertEqual(f.items[3].letters, "mono")
     XCTAssertEqual(f.items[0].letters, "wide")
+    XCTAssertEqual([0, 0.25, 0.5, 1].map { f.items[1].seen($0) }, [0, 0.5, 1, 1], "whole halfway, and it stays so")
+    XCTAssertEqual([0, 0.25, 0.5, 1].map { f.items[5].seen($0) }, [1, 0.5, 0, 0], "gone halfway, and it stays so")
+    XCTAssertTrue(f.items[4].flip)
+    XCTAssertFalse(f.items[0].flip)
   }
 
   func testAKnobsTravelAndWords() throws {

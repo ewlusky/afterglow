@@ -50,9 +50,9 @@ static const agm_files FILES = { sizeof(agm_files), 0, file_get, ahead };
 /* ---- one copy, and the song round it -------------------------------------------------------------------------------- */
 typedef struct {
   void *raw; unsigned char *me; size_t size; float rate;
-  long frame; int playing, input; double beat;
+  long frame; int playing, input, sine; double beat;
   int in_render, frames, held[4096], nheld;     /* notes it emitted and has not ended: socket * 65536 + id */
-  float peak, last[AGM_BLOCK][2];
+  float peak, top, last[AGM_BLOCK][2];
   int bad;                                       /* said already */
 } Copy;
 
@@ -84,7 +84,8 @@ static void on_emit(void *ctx, int socket, const agm_event *e) {
 /* the test signal for a sound input: a bright note with gaps, a little different on each side */
 static void test_in(Copy *c, float *l, float *r, int n) {
   for (int i = 0; i < n; i++) {
-    double t = (double)(c->frame + i) / c->rate, g = c->input && fmod(t, 0.75) < 0.5 ? TEST_IN : 0;
+    double t = (double)(c->frame + i) / c->rate; if (c->sine) { l[i] = r[i] = (float)(0.1 * sin(6.283185307179586 * 110 * t)); continue; }
+    double g = c->input && fmod(t, 0.75) < 0.5 ? TEST_IN : 0;
     l[i] = (float)(g * (2 * fmod(t * 110, 1) - 1)); r[i] = (float)(g * (2 * fmod(t * 165, 1) - 1));
   }
 }
@@ -232,8 +233,8 @@ static void same_every_time(int s) {
 }
 /* How rough the sound is: the largest jump in its slope. A knob that jumps must not add a jump of its own. */
 static float rough(Copy *c, float *h, int blocks) {
-  float m = 0;
-  for (int b = 0; b < blocks; b++) { render(c, 32); for (int k = 0; k < 32; k++) { float v = c->last[k][0], d = fabsf(v - 2 * h[0] + h[1]); if (d > m) m = d; h[1] = h[0]; h[0] = v; } }
+  float m = 0; c->top = 0;
+  for (int b = 0; b < blocks; b++) { render(c, 32); if (c->peak > c->top) c->top = c->peak; for (int k = 0; k < 32; k++) { float v = c->last[k][0], d = fabsf(v - 2 * h[0] + h[1]); if (d > m) m = d; h[1] = h[0]; h[0] = v; } }
   return m;
 }
 static void knobs_are_smooth(int s) {
@@ -246,6 +247,44 @@ static void knobs_are_smooth(int s) {
     say(&c, AGM_KNOB, 0, r, b); float jump = rough(&c, h, 75), after = rough(&c, h, 150), ref = before > after ? before : after;
     if (!ROWS[r].steps && jump > 4 * ref + 0.02f) FAIL("knob %s clicks when it jumps from %g to %g (%.3f, %.3f without)", ROWS[r].key, a, b, jump, ref);
     done(&c);
+  }
+}
+/* An effect on one plain low sine, which hides nothing: how it starts, whether it leans, and what a knob or the tempo adds while it moves. */
+static double sine_part(Copy *c, int blocks, double *lean) {
+  double e = 0, d = 0; for (int b = 0; b < blocks; b++) { render(c, 32); for (int k = 0; k < 32; k++) { double v = c->last[k][0]; e += v * v; d += v; } }
+  d /= blocks * 32.0; if (lean) *lean = d; return sqrt(fmax(0, e / (blocks * 32.0) - d * d));
+}
+static int sine_copy(Copy *c, int s) { if (!make(c, s, 48000, 0, 0)) return 0; c->sine = 1; return 1; }
+static void on_a_sine(int s) {
+  Copy c; if (!N_SOUND_IN || !N_SOUND_OUT || !sine_copy(&c, s)) return;
+  double lean, first = sine_part(&c, 75, 0); sine_part(&c, 3000, 0); double later = sine_part(&c, 1500, &lean); done(&c);
+  if (first > 0.02 && first > 3.1 * later) WARN("starts %.0f dB louder than it goes on, on a plain sine. Fine if it is meant", 20 * log10(first / (later + 1e-6)));
+  if (fabs(lean) > 0.02 && fabs(lean) > 0.5 * later) WARN("it leans to one side on a plain sine: %.3f of offset under %.3f of sound. That thumps when notes start and stop", lean, later);
+  for (int r = 0; r <= N_ROWS; r++) for (int way = 0; way < 3; way++) {      /* a jump up, a jump down, a slow turn; the last round is the tempo */
+    if (r < N_ROWS && ROWS[r].steps) continue;
+    if (!sine_copy(&c, s)) return;
+    float h[2] = { 0, 0 }, lo = r < N_ROWS ? ROWS[r].min : 120, hi = r < N_ROWS ? ROWS[r].max : 126, a = way == 1 ? hi : lo, b = way == 1 ? lo : hi;
+    int what = r < N_ROWS ? AGM_KNOB : AGM_TEMPO, i = r < N_ROWS ? r : 0;
+    say(&c, what, 0, i, a); rough(&c, h, 4500); float ref = rough(&c, h, 300), most = 0, top = c.top;
+    if (way < 2) { say(&c, what, 0, i, b); most = rough(&c, h, 75); rough(&c, h, 4500); }
+    else for (int k = 1; k <= 1500; k++) { say(&c, what, 0, i, a + (b - a) * k / 1500); float m = rough(&c, h, 1); if (m > most) most = m; }
+    float after = rough(&c, h, 300); if (after > ref) ref = after; if (c.top > top) top = c.top;
+    done(&c);
+    if (most > 0.004f && most > 4 * ref + (way < 2 ? 0.15f : 0.02f) * top) { WARN("%s%s may crackle: on a plain sine it adds an edge of %.4f when it %s (%.4f without). A place that is read from has to fade over, not jump", r < N_ROWS ? "knob " : "the tempo", r < N_ROWS ? ROWS[r].key : "", most, way < 2 ? "jumps" : "is turned slowly", ref); break; }
+  }
+}
+static double a_second(Copy *c) {                              /* how loud the next second is */
+  double sum = 0; for (int k = 0; k < 1500; k++) { render(c, 32); for (int i = 0; i < 32; i++) sum += c->last[i][0] * c->last[i][0] + c->last[i][1] * c->last[i][1]; }
+  return sqrt(sum / 96000);
+}
+static void fades_away(int s) {                                /* an effect whose sound stopped, with one knob at an end */
+  if (!N_SOUND_IN || !N_SOUND_OUT) return;
+  for (int r = 0; r < N_ROWS; r++) for (int end = 0; end < 2; end++) {
+    Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+    c.input = 1; say(&c, AGM_KNOB, 0, r, end ? ROWS[r].max : ROWS[r].min); a_second(&c); a_second(&c); double was = a_second(&c), is = was, soon = 0, late = 0;
+    stop(&c); for (int k = 0; k < 30 && is > 0.001 * was; k++) { is = a_second(&c); if (k >= 2 && k < 10) soon += is * is; if (k >= 22) late += is * is; }   /* eight seconds each: an echo may take long */
+    done(&c);
+    if (was > 1e-4 && is > 0.001 * was && late > 0.5 * soon) WARN("knob %s at its %s: 30 s after the sound stopped it still sounds and hardly gets quieter. A loop that feeds itself has to lose a little, or it goes on after the song", ROWS[r].key, end ? "top" : "bottom");
   }
 }
 static void knobs_do_something(void) {
@@ -384,7 +423,7 @@ int main(int argc, char **argv) {
   done(&c);
   for (int s = 0; s < N_SOUNDS; s++) {
     where = SOUND_NAME[s];
-    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); in_tune_and_struck(s); }
+    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); on_a_sine(s); if (s < 3) fades_away(s); in_tune_and_struck(s); }
     if (s < 3) { saves(s); rough_handling(s, 44100); rough_handling(s, 96000); }
     float l = s < 64 ? load(s) : 0; if (l > worst) { worst = l; at = s; }
   }
