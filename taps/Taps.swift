@@ -99,7 +99,13 @@ class Taps: XCTestCase {
 
   /// `for`: how long the finger stays, in seconds.
   func tap(_ words: String, for seconds: Double = 0, within: Double = 10, file: StaticString = #filePath, line: UInt = #line) throws {
-    let s = try see(words, within: within, file: file, line: line)
+    var s = try see(words, within: within, file: file, line: line)
+    // (a menu that is still opening: its words are there before they stand where they stay)
+    _ = until(1) {
+      guard let now = find(words, in: look()) else { return false }
+      defer { s = now }
+      return now.frame == s.frame
+    }
     XCTAssertTrue(s.enabled, "“\(words)” cannot be tapped", file: file, line: line)
     if seconds > 0 { spot(s.middle).press(forDuration: seconds) } else { spot(s.middle).tap() }
   }
