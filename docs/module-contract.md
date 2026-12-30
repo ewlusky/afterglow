@@ -21,6 +21,7 @@ same contract.
 - The code is the author's own, or MIT with its notice kept. This repository is public.
 - Recordings, wavetables taken from elsewhere and bought presets never go in the folder. They travel as a pack (a zip the
   player opens on the device), and the module asks for its files by name.
+  The pack has a `sounds.json` of its own, so that the app can list its sounds before it opens the module.
 - There is no list to add a line to. The build finds the folders.
 - iPadOS does not let an app download new code. So a new engine arrives with a new build of the app, and new sounds for it
   can arrive at any time as a pack.
@@ -34,14 +35,23 @@ typedef struct { int what, at, id, index; float v; } agm_event;   /* at: frame i
 typedef struct { void *ctx; const void *(*get)(void *ctx, const char *name, size_t *bytes); } agm_files;
 
 typedef struct {
-  int abi;                                                 /* 1 */
+  int bytes, frames;                                       /* bytes: of this struct, so that it can grow */
+  const float *const *in;  float *const *out;              /* two channels for each sound socket, in the order of ports */
+  float *control;                                          /* one value for each control output */
+  void *ctx; void (*emit)(void *ctx, int socket, const agm_event *e);      /* notes out */
+} agm_io;
+
+typedef struct {
+  int bytes, abi;                                          /* abi 1 */
   const char *id;
-  size_t (*size)(float rate);                              /* bytes of one copy */
+  size_t (*size)(float rate, const agm_files *f);          /* bytes of one copy */
   int  (*open)(void *me, float rate, const agm_files *f);  /* 0: could not */
-  int  (*sound)(void *me, const char *name);               /* a factory sound or one of a pack */
+  int  (*sound)(void *me, const char *name);               /* a factory sound, or pack/<pack>/<name> */
   void (*say)(void *me, const agm_event *e);
-  void (*render)(void *me, const float *const *in, float *const *out, int frames);
+  void (*render)(void *me, const agm_io *io);
   void (*close)(void *me);
+  size_t (*save)(void *me, void *to, size_t room);         /* these two may be 0: see Saving */
+  int  (*restore)(void *me, const void *from, size_t bytes);
 } agm_module;
 ```
 
@@ -54,25 +64,32 @@ typedef struct {
 | key, chord | the key's root and scale, the chord sounding now |
 | quiet | stop every note at once |
 
-- `render` gets 32 frames or a multiple of it, at most one engine block, in 32-bit float stereo.
+- At most 16 notes sound at once. The platform gives each an `id` that is its own until after the note off.
+- `render` gets 32 frames or a multiple of it, at most one engine block, in 32-bit float stereo. A socket with no cable
+  gets silence, never a null pointer.
 - `say` and `render` are never called at the same time for one copy. Neither may allocate, lock, read a file or wait.
 - `open` and `sound` run away from the audio. To change a sound, the platform prepares a second copy and swaps it in, so a
   playing copy never loads.
-- Everything a copy knows is inside its own `size` bytes. No changing globals: used twice, a module gives two separate copies.
+- Everything that changes in a copy is inside its own `size` bytes, and `open` allocates nothing. Files from `agm_files` are
+  shared by all copies, read-only, and stay in place while a copy is open. No changing globals: used twice, a module gives two separate copies.
+- A copy keeps the rate it was opened with. When the rate changes, the platform closes it and opens a new one.
 - With the same events a copy gives the same output every time. Chance takes its seed from a knob.
 
 ## Knobs
 
-`rows` in `module.json`, as the module factory writes them now: `key`, `index`, `def`, `min`, `max`, `unit`.
+`rows` in `module.json`, as the module factory writes them now: `key`, `index`, `def`, `min`, `max`, `unit`. One
+field is new: `curve`, `lin` or `log`, for how the knob's travel maps to its range.
 
 - A key is never renamed, moved or used again. New rows go at the end.
 - Mark at most eight rows `main`, the best ones to play with first. They get the Lightpad's and the panel's best places.
 - A touch on Steer, or a cable, is **added on top of** the knob. The saved knob does not move, and it springs back.
+  It moves along the knob's travel, so it follows `curve`, and it stops at `min` and `max`.
 
 ## Saving
 
-A module writes no save code. The platform stores its `id`, the name of its sound, the knobs that differ from that sound,
-its cables, and which slot it sits in. Knobs an older app does not know are kept as they are. If the module or its pack is
+Most modules write no save code. The platform stores its `id`, the name of its sound, the knobs that differ from that sound,
+its cables, and which slot it sits in. What is no knob, such
+as a drawn wave or a step pattern, goes through `save` and `restore`, starting with a version number of the author's. Knobs an older app does not know are kept as they are. If the module or its pack is
 missing, the slot stays with its name and the loops are kept.
 
 ## Faces
@@ -108,8 +125,8 @@ the colour of the instrument it sits on.
 
 ## Load
 
-`caps.loadQ8` says what one copy costs with eight notes held, in 1/256 of one core of the iPad mini (A17 Pro), at 48 kHz and
-128 frames. Everything that is on by default together stays under half a core. The proposed ceiling for one engine is 15 %
+`caps.loadQ8` says what one copy costs with eight notes held, in 1/256 of one core of the iPad mini (A17 Pro), at 48 kHz, in
+calls of 32 frames (the dearest case). Everything that is on by default together stays under half a core. The proposed ceiling for one engine is 15 %
 (`loadQ8` 38). A number that was not measured on the iPad is marked as a guess.
 
 ## The common test
@@ -121,7 +138,7 @@ One command on Windows, macOS or Linux, which writes files and plays nothing alo
 3. gives the same output in blocks of 32 and of 128;
 4. gives two copies that do not disturb each other;
 5. follows every knob from end to end without a click louder than a set limit;
-6. comes back the same after save and load;
+6. comes back the same after save and load, and refuses a damaged save;
 7. is silent after `quiet`, and allocates nothing while playing;
 8. has valid `module.json`, faces and ports.
 
