@@ -4,7 +4,8 @@ Every rule of a module. [README.md](README.md) shows the way through them, [agm.
 [kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
 
 **State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's place, key and chord, their knobs kept with
-the song, and their own faces. Not there yet: effects, cables, a module's light on a Lightpad, `faces.pencil`. Until the first module is in the app,
+the song, and their own faces. The engine plays effects too, on one player or on everything, but the app's screens can't choose one yet. Not there yet: cables,
+a module's light on a Lightpad, `faces.pencil`. Until the first module is in the app,
 names may still change.
 
 ## The folder
@@ -130,6 +131,15 @@ An instrument's own modulation (envelopes, LFOs, what press does) is made of ord
 - An instrument has at least one notes input and a sound output. An effect has a sound input and output. At most 8 of one kind each way,
   and one notes input.
 - Every knob is a control input by itself: don't list any.
+
+**An effect** stands on a place like an instrument and works on another player or on everything, as the player chooses. Its `render` is called
+all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is held, so:
+
+- What it is not asked to change it passes on **to the last bit** (copy it, don't filter it with a filter that is open). The app then keeps the
+  player's own echo and room as they were, and makes them from the effect's output as soon as that differs.
+- On one player it hears the dry sound, before echo and room. On everything it hears the whole mix, in blocks of 32 frames.
+- One that takes notes is played like an instrument: a held pad is a note, with press and slide, and loops play it again.
+- It adds no delay of its own to what it passes on. If it fails, the app lets the sound through as it came.
 - Useful extras: an envelope, an LFO, how loud it is, the notes of its own sequencer.
 - The order in this list is the order in `agm_io` and in `emit`, counted for each kind and direction by itself.
 - **Everything works without a cable.** The app makes the usual connections, and draws the back of the rack from this list.
