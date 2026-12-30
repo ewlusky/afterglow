@@ -2326,7 +2326,7 @@ static void lt_ask(int what, int b)
   else if (what == AGLT_STAY) lt_stay = b != 0;
   else if (what == AGLT_SONG) {
     const int was = lt_song;
-    if (!b || !lt_n) lt_song = AGL_SONG_OFF;
+    if (!b || !lt_n) lt_song = AGL_SONG_OFF, lt_stay = 0;
     else {
       lt_song = AGL_SONG_ON; lt_q = -1;
       if (b & 256) {

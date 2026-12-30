@@ -330,8 +330,9 @@ extension GlowStage {
     guard letter >= 0, letter < GlowLetters.most else { return }
     ask(.letter, letter | (atEnd ? 256 : 0))
   }
-  /// What plays now, copied into the next empty letter, which comes in on the next bar line; `empty`: with nothing in it.
-  public func newLetter(empty: Bool = false) { ask(.new, 255 | (empty ? 256 : 0)) }
+  /// What plays now, copied into an empty letter (nil: the next one there is), which comes in on the next bar line; `empty`: with
+  /// nothing in it.
+  public func newLetter(_ letter: Int? = nil, empty: Bool = false) { ask(.new, max(0, min(255, letter ?? 255)) | (empty ? 256 : 0)) }
   /// All loops of a letter go, as one change that `undo()` takes back.
   public func clear(letter: Int) {
     guard letter >= 0, letter < GlowLetters.most else { return }

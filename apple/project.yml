@@ -197,6 +197,7 @@ targets:
     templates: [GlowApp]
     sources:
       - path: Atelier
+      - path: Arrange         # (the letters and the arrangement on the loops' page)
       - path: Look            # (the same look as AFTERGLOW's, with its type)
       - path: App/PrivacyInfo.xcprivacy       # (one manifest: both apps are the same Kit and Core)
     info:

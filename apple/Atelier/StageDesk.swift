@@ -121,6 +121,7 @@ final class StageDesk: ObservableObject {
     guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
     (new, dials) = Dials.begin(engine, .standard)
     model?.loopsFollowKey()
+    model?.stage?.useLetters()
     front = 1
     model?.choose(track: front)
     ready = true
@@ -588,20 +589,6 @@ final class StageDesk: ObservableObject {
       model.queue(track: t, slot: row)
       step(to: t)
       within(reach: t)
-    }
-    wake()
-  }
-
-  /// A part of the song comes in, every player's loop of that number together; again, and it does not.
-  func bring(part row: Int) {
-    guard let model = model else { return }
-    let sets = model.picture.sets, comes = sets.indices.filter { sets[$0].queued == row }
-    band.shelf.drop()
-    if comes.isEmpty {
-      model.queueSet(row)
-      go()
-    } else {
-      for t in comes { model.queue(track: t, slot: row) }
     }
     wake()
   }

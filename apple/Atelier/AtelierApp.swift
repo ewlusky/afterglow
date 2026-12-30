@@ -142,7 +142,7 @@ final class AtelierModel: ObservableObject {
   private var countedOver = ""
   private var midi: GlowMIDI?
   private(set) var engine: GlowEngine?
-  private var stage: GlowStage?
+  private(set) var stage: GlowStage?
   private var frames: Timer?
   private var slow: Timer?
   private var seen = true

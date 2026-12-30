@@ -30,7 +30,7 @@ enum { AGLT_LETTER = 1,                 /* b = a letter: it comes in on the next
        AGLT_PUT,                        /* the same: in place of what is there */
        AGLT_REMOVE,                     /* b = the place: taken out */
        AGLT_WIPE,                       /* all of it goes */
-       AGLT_SONG,                       /* b = 0: it is off, and the letter goes round; 1: it plays, from where it is (paused: on from
+       AGLT_SONG,                       /* b = 0: it is off (AGLT_STAY too), and the letter goes round; 1: it plays, from where it is (paused: on from
                                           there; the clock stopped: PLAY begins there); 256 + a place: from there, at the present
                                           letter's end */
        AGLT_STAY };                     /* b = 1: the present letter goes round until b = 0 */
