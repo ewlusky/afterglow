@@ -118,7 +118,8 @@ brew install llvm lld                             # only for ipad/build.sh: Appl
 Homebrew's LLVM stays out of the way until it is asked for:
 `PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH" sh ipad/build.sh`. What CI's Mac job runs can be run here as
 it stands in `.github/workflows/apple.yml` (job `mac-app`), without waiting for one of GitHub's Macs.
-`KitTests/linux.sh` is for Linux only. Its tests are among the app's own on a Mac, all but `DeskTests.swift`.
+`KitTests/linux.sh` and `Core/test/run.sh` are run from a checkout with Unix line ends: on Windows, `git -c core.autocrlf=false archive` into WSL
+(`run.sh` needs clang and Node there, no Swift). `KitTests/linux.sh` is for Linux only. Its tests are among the app's own on a Mac, all but `DeskTests.swift`.
 
 The engine always runs at 48 kHz, as it does on the FM-1 and in the pages, so a sound is the same sound everywhere. In
 the app, AVAudioEngine converts when the hardware runs at another rate. A host that runs the Audio Unit at another rate
