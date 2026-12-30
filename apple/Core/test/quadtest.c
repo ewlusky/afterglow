@@ -310,6 +310,25 @@ static void arp(void)
     }
     OK(seen && !plain, "the arp switched on under a loop's coloured chord plays that one (%d looks with E flat, %d with E)", seen, plain); }
   done();
+  /* a chord sent note by note while the player's own chords rest (a chord made by hand), and the arp comes and goes */
+  begin();
+  { static const int by_hand[4] = { 54, 58, 61, 63 }; int other = 0, own = 0;
+    glow_set(g, GS_CH_CPLX, T, 1); glow_set(g, GS_SCALE, 0, 1);
+    glow_set(g, GS_CH_ON, T, 0);
+    for (int i = 0; i < 4; i++) glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91 + i, by_hand[i], 100);
+    glow_set(g, GS_CH_ON, T, 1); run_ms(500);
+    OK(is("54 58 61 63"), "a chord made by hand (%s)", now_is());
+    glow_set(g, GS_ARP_ON, T, 1); run_ms(1000);
+    for (int k = 0; k < 200; k++) {
+      int m[64], w[64]; run_ms(10); const int c = sounding(m, w);
+      for (int j = 0; j < c; j++) { const int n = m[j] % 12; if (n == 6 || n == 10 || n == 1 || n == 3) own++; else other++; }
+    }
+    OK(own && !other, "the arp switched on plays its notes and no others (%d looks, %d with another)", own, other);
+    glow_set(g, GS_ARP_ON, T, 0); run_ms(3000);
+    OK(is("54 58 61 63"), "switched off: the same chord (%s)", now_is());
+    for (int i = 0; i < 4; i++) glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81 + i, by_hand[i], 0);
+    run_ms(3000); OK(is(""), "let go: nothing stays (%s)", now_is()); }
+  done();
 }
 /* anything at all, for a while: nothing breaks, and nothing hangs when everything is let go */
 static void mess(void)

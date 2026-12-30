@@ -27,7 +27,7 @@ final class KeySurface: HandSurface {
   init() {
     super.init(room: KeyLight.room, rate: 120, ground: Ink.sky.panel)
     accessibilityLabel = "Keys"
-    accessibilityHint = "The cream dot is the home note. Press, hold, slide and let go."
+    accessibilityHint = "The key with a cream bar is the home note. Press, hold, slide and let go."
   }
 
   required init(coder: NSCoder) { fatalError("made in code") }

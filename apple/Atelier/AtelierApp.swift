@@ -725,6 +725,12 @@ final class AtelierModel: ObservableObject {
     after(3.4) {
       for (finger, pad) in [0, 7, 9].enumerated() { stage.touch(.keys, finger: 2 + finger, note: keys[pad], on: true) }
     }
+    // (the chords' page holds a chord of its own: what sounds there is that one and nothing else)
+    if what.split(separator: "-").contains("chords") {
+      after(3.5) {
+        for (finger, pad) in [0, 7, 9].enumerated() { stage.touch(.keys, finger: 2 + finger, note: keys[pad], on: false) }
+      }
+    }
   }
 #endif
 }

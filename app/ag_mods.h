@@ -377,6 +377,7 @@ typedef struct {
   float nv[CH_MAX];                                  /* how hard note j starts */
   int8_t pl[CH_MAX], pl_iv[6]; uint8_t pl_n, pl_m, pl_bass;   /* the chord as it was struck: its voices, its tones, a bass */
   uint16_t style; uint8_t lean, lean_to; uint32_t born, lean_at;
+  uint8_t alone;                                     /* it was struck as one note, the chords off: the arp's switch makes no chord of it */
 #endif
 } mtouch;
 #ifdef AG_QUADS
@@ -385,6 +386,7 @@ typedef struct {
 #define MT_FROM(m, j) ((m)->slide_in > 0 && !((m)->plain >> (j) & 1u))
 static void lr_style(int s, int style);              /* (ag_loops.h) */
 static void lr_lean(int s, float press);
+static int st_alone;                                 /* the touch about to begin again was one note (arp_switch) */
 static int st_in;                                    /* what a loop's touch about to begin was (ag_loops.h, arp_switch) */
 static int st_begin(int s, int src, int n, int *notes, int *iv, int *mm);
 static void st_tune(int s, const int *iv, int m);
@@ -695,6 +697,8 @@ static void tn_on(int s, int t, int note, float vel, int src, int cx)
   m->bend = m->press = m->slide = 0; m->n = 0; m->started = 0;
   notes[0] = note;
 #ifdef AG_QUADS
+  if (st_alone) chords = 0;
+  m->alone = (uint8_t)!chords;
   m->pl_n = 0; m->style = 0; m->hole = m->plain = 0;
   for (int j = 0; j < CH_MAX; j++) m->nv[j] = vel;
 #endif
@@ -767,11 +771,12 @@ static void arp_switch(int t, int on)
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ag_note_off(ch_id(s, j), 0.5f); }
     m->mode = MD_FREE;
 #ifdef AG_QUADS
+    st_alone = m->alone;                             /* (a chord sent note by note, while the chords rested, stays those notes) */
     st_in = m->style;                                /* (a loop's chord keeps its style: the loop tells it only when it changes) */
 #endif
     sl_not = 1; tn_on(s, t, root, vel, src, cx); sl_not = 0;
 #ifdef AG_QUADS
-    st_in = 0;
+    st_in = st_alone = 0;
 #endif
     m->bend = b; m->press = p; m->slide = sl;
     if (m->mode == MD_DIRECT) ex_all(id_of(s), m);
