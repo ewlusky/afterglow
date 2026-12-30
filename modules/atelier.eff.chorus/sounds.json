@@ -1,0 +1,9 @@
+{
+  "sounds": [
+    { "name": "Gentle Chorus" },
+    { "name": "Wide Slow", "knobs": { "depth": 3.5, "speed": 0.2, "width": 45, "mix": 0.35 } },
+    { "name": "Fast Shimmer", "knobs": { "depth": 1.5, "speed": 0.85, "width": 30, "mix": 0.3 } },
+    { "name": "Deep Swirl", "knobs": { "depth": 3.5, "speed": 0.5, "width": 55, "mix": 0.4 } },
+    { "name": "Subtle Width", "knobs": { "depth": 1.2, "speed": 0.25, "width": 50, "mix": 0.15 } }
+  ]
+}
