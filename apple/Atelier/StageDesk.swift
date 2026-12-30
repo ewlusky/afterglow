@@ -1155,6 +1155,17 @@ final class StageDesk: ObservableObject {
         after(3.6) { if let s = GlowLibrary.instruments.first?.sounds.first { self.choose(s) } }
         after(5) { self.panel = .sounds }
       case "face": synthFace = true
+      case "knellbell", "knellwood", "knellglass", "knellbow", "knellrest":
+        after(3.6) {
+          self.page = .bench
+          self.setBench { $0.change { $0.put(.synth, at: 1) } }
+          let name = ["knellwood": "Rosewood Mallet", "knellglass": "Glass Marimba", "knellbow": "Bowed Cymbal"][w] ?? "Temple Bell"
+          if let s = GlowLibrary.instruments.first(where: { $0.id.hasSuffix("knell") })?.sounds.first(where: { $0.name == name }) { self.choose(s) }
+        }
+        after(6) { self.synthFace = true }
+        if w != "knellrest" {
+          for n in 0..<40 { after(8 + 0.6 * Double(n)) { self.facePad(n % 2 == 0 ? 48 : 60, strike: 112) } }
+        }
       case "synth":
         // (its knobs on the bench)
         after(3.6) {
