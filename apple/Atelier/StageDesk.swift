@@ -1162,7 +1162,7 @@ final class StageDesk: ObservableObject {
             s.set(ids[1], blend: .echo, beats: 4)
             s.set(ids[3], blend: .riser, beats: 8)
             s.set(ids[6], blend: .hand)
-            s.set(ids[5], player: 1, from: 2)
+            s.set(ids[5], player: 2, from: 1)
             s.change(ids[2]) { $0.effect = .muffle }
             s.change(ids[4]) { ($0.effect, $0.slope) = (.gate, .rises) }
           }
