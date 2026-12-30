@@ -312,7 +312,7 @@ enum EffectScene {
       } else {
         // (it drifts off, slowly in and slowly out; more chaos, further apart)
         let go = 0.035 + 0.13 * s.y, u = (own(i, 5) + go * s.time).truncatingRemainder(dividingBy: 1), off = own(i, 6) - 0.5
-        let m = p.at(-0.3 + 1.2 * u, -0.12 + off * (0.5 + 1.1 * s.z) * pow(u, 0.7) * 1.1 - 0.1 * u + 0.04 * sin(2 * s.time * (0.4 + own(i, 7)) + Double(i)))
+        let m = p.at(-0.3 + 1.2 * u, -0.12 + off * (0.5 + 0.95 * s.z) * pow(u, 0.7) - 0.1 * u + 0.04 * sin(2 * s.time * (0.4 + own(i, 7)) + Double(i)))
         seed(m, -0.35 + (0.6 + 1.6 * s.z) * off + 0.2 * sin(s.time * 0.9 + Double(i)), long * 0.62, c, min(1, 5 * u, 4 * (1 - u)), light, &p)
       }
     }
