@@ -11,7 +11,7 @@ mkdir -p "$out/atelier" "$out/afterglow"
 # AG_PCM: a person's own sounds as 16-bit PCM in 24 slots of 512 zones each (no flash bank, no QOA); the memory grows
 # as the page puts them in (up to 2 GB). AG_PARTS + AG_GROOVE: ATELIER Drums (a kit's pads as parts of any kit, with
 # their own knobs; the groove on the loops' clock).
-clang --target=wasm32 -O2 -ffreestanding -nostdlib -std=c99 -Wall -Wno-unused-function \
+clang --target=wasm32 -O2 -ffreestanding -nostdlib -std=c99 -Wall -Werror=unused-function \
   -DAG_VOICES=24 -DAG_SPLIT=12 -DAG_PCM -DAG_PARTS -DAG_GROOVE -DAGB_SOUNDS=24 -DAGB_ZONES=12288 -DAGB_SAMPLES=12288 -I"$app" \
   -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all -Wl,-z,stack-size=65536 -Wl,--max-memory=2147483648 \
   -o "$out/engine.wasm" "$here/core/glue.c" "$app/ag_engine.c" "$app/ag_play.c" "$app/ag_bank.c" "$app/ag_pad.c" "$app/ag_grid.c"

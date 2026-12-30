@@ -171,6 +171,49 @@ final class LifecycleTests: XCTestCase {
       let left = try XCTUnwrap(all.floatChannelData)[0], n = Int(all.frameLength)
       XCTAssertLessThan(abs(left[n - 1]), 0.0001, "it ends in nothing")
       XCTAssertGreaterThanOrEqual((0..<n).reduce(0.0) { max($0, Double(abs(left[$1]))) }, peak * 0.5, "as loud as it was heard")
+
+      // it is finished and cannot go to its place (a file is there already): it stays where it was made, to be mended
+      made = nil
+      XCTAssertTrue(host.record(to: file, by: part) { made = $0 })
+      engine.midi(.screen, pad: true, 0x91, 67, 110)
+      _ = try hear(host, frames: 48_000)
+      host.endTake()
+      _ = try hear(host, frames: 12_000)
+      spin(1)
+      XCTAssertThrowsError(try XCTUnwrap(made).get())
+      XCTAssertNil(host.take)
+      let again = folder.appendingPathComponent("Again")
+      XCTAssertEqual(CutTake.rescue(from: takes, to: again), 1, "a recording is lost")
+      XCTAssertGreaterThan(try AVAudioFile(forReading: again.appendingPathComponent(part.lastPathComponent)).length, 24_000)
+    }
+  }
+
+  /// A loop recorded while the file is made: its count-in and its click are the player's.
+  func testTheClickIsHeardAndNotInTheFile() throws {
+    try autoreleasepool {
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("takes-\(UUID().uuidString)")
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let host = GlowHost()
+      host.manualFrames = 512
+      let started = expectation(description: "the sound starts")
+      host.start { _ in started.fulfill() }
+      wait(for: [started], timeout: 30)
+      let engine = try XCTUnwrap(host.engine)
+      engine.set(GS_CLICK, 0, 0)
+      engine.set(GS_TEMPO, 0, 120)
+      XCTAssertTrue(host.record(to: folder.appendingPathComponent("One.wav"), by: folder.appendingPathComponent("Part.wav")) { _ in })
+      engine.post(.screen, 10, 0, 0)                   // PE_REC: a bar of count-in, two seconds
+      XCTAssertGreaterThan(try hear(host, frames: 48_000), 0.05, "the count-in is heard while the file is made")
+      spin(0.3)
+      XCTAssertEqual(host.take?.seconds, 0, "and is not in it")
+      _ = try hear(host, frames: 72_000)
+      engine.midi(.screen, pad: true, 0x91, 60, 110)
+      _ = try hear(host, frames: 24_000)
+      spin(0.3)
+      XCTAssertEqual(host.take?.seconds ?? 0, 0.5, accuracy: 0.05, "the file begins with the note, not with the clicks before it")
+      host.endTake()
+      spin(0.5)
+      XCTAssertNil(host.take)
     }
   }
 

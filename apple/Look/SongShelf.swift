@@ -1,13 +1,17 @@
-// AFTERGLOW for the iPhone – the songs a person has: each a file of its own, with everything that makes it that song.
+// The look of both apps – the songs a person has: each a file of its own, with everything that makes it that song.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// The song that is open is not read from here: it is kept as it is played (App/Song.swift, Extras.swift, Kit/GlowLoops.swift)
-// and is put on the shelf when another one opens (App/Songs.swift). Nothing of Apple's here: tested on Linux too
-// (KitTests/LookTests.swift).
+// The song that is open is not read from here: it is kept as it is played (its settings in the app's own, its loops in
+// Kit/GlowLoops.swift) and is put on the shelf when another one opens (SongKeeper.swift). What a song is but for its loops
+// each app says itself: its `SongBody` (App/SongBody.swift, Atelier/SongBody.swift). Nothing of Apple's here: tested on Linux
+// too (KitTests/LookTests.swift, KitTests/DeskTests.swift).
 
 import Foundation
 import GlowCore
 
+/// In its file the body's parts stand beside the name and the loops, each under a word of its own. A part that a later build
+/// adds (a module's settings) is one more word: a build that does not know it opens the song without it, and `SongBody` gives
+/// a song from before it what a new song has. The words here are taken.
 struct SavedSong: Codable, Equatable {
   /// What this build writes. A file with a larger number is a newer app's: it is left alone.
   static let format = 1
@@ -15,32 +19,26 @@ struct SavedSong: Codable, Equatable {
   let id: UUID
   var name: String
   var changed = Date()
-  var song: Song
-  var extras: Extras
-  var book: ChordBook
+  var body: SongBody
   /// Every loop of every slot (glowcore.h glow_song_*).
   var loops: Data
 
-  init(id: UUID, name: String, song: Song, extras: Extras, book: ChordBook, loops: Data) {
+  init(id: UUID, name: String, body: SongBody, loops: Data) {
     self.id = id
     self.name = name
-    self.song = song
-    self.extras = extras
-    self.book = book
+    self.body = body
     self.loops = loops
   }
 
-  private enum Keys: String, CodingKey { case format, id, name, changed, song, extras, book, loops }
+  private enum Keys: String, CodingKey { case format, id, name, changed, loops }
 
   func encode(to encoder: Encoder) throws {
+    try body.encode(to: encoder)
     var c = encoder.container(keyedBy: Keys.self)
     try c.encode(SavedSong.format, forKey: .format)
     try c.encode(id, forKey: .id)
     try c.encode(name, forKey: .name)
     try c.encode(changed, forKey: .changed)
-    try c.encode(song, forKey: .song)
-    try c.encode(extras, forKey: .extras)
-    try c.encode(book, forKey: .book)
     try c.encode(loops, forKey: .loops)
   }
 
@@ -52,16 +50,12 @@ struct SavedSong: Codable, Equatable {
     id = try c.decode(UUID.self, forKey: .id)
     name = try c.decode(String.self, forKey: .name)
     changed = try c.decode(Date.self, forKey: .changed)
-    song = try c.decode(Song.self, forKey: .song)
     loops = try c.decode(Data.self, forKey: .loops)
-    // (the loops and the sounds are the song: with dials that make no sense it still opens, with a new song's)
-    let e = try? c.decode(Extras.self, forKey: .extras), b = try? c.decode(ChordBook.self, forKey: .book)
-    extras = e.flatMap { $0.sane ? $0 : nil } ?? .new
-    book = b.flatMap { $0.tracks.count == ChordBook.count ? $0 : nil } ?? ChordBook()
+    body = try SongBody(from: decoder)
   }
 
-  /// How many loops it has.
-  var count: Int { max(0, Int(glow_song_loops([UInt8](loops), Int32(loops.count)))) }
+  /// How many loops it has (their file's head says it).
+  var count: Int { max(0, Int(glow_song_loops([UInt8](loops.prefix(16)), Int32(min(16, loops.count))))) }
 }
 
 struct SongShelf {
@@ -102,12 +96,13 @@ struct SongShelf {
     case all
     /// Its settings are here, and may have been changed since; the loops here are still the other song's.
     case loops
-    /// Nothing: its loops are here too, and may have been changed since.
+    /// Nothing: its loops are here too, and may have been changed since; or a loop was made in the song before it after that
+    /// was put away, and that one stays open.
     case nothing
   }
   /// `open`: whose the app's settings are. `kept`: the loops' file. `before`: the loops the other song was put away with.
   static func rest(open: UUID, coming: UUID, kept: Data, before: Data?) -> Rest {
-    if open != coming { return .all }
+    if open != coming { return before == nil || kept == before ? .all : .nothing }
     return kept == before ? .loops : .nothing
   }
 

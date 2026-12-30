@@ -1,6 +1,6 @@
 /* rack_eq.c - RACK's level and tone kinds: Gain, EQ-Filter, EQ, EQ-6F, PitchEQ and Amber Formants.
- * The filter forms are Robert Bristow-Johnson's "Audio EQ Cookbook" and Zavalishin's state-variable filter; which form
- * and which numbers each kind takes is read from measurements of made-up presets (a constant still guessed says LAW).
+ * The filter forms are Robert Bristow-Johnson's "Audio EQ Cookbook"'s; which form and which numbers each kind takes is
+ * read from measurements of made-up presets (a constant still guessed says LAW).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "rack_int.h"
 

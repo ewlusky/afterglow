@@ -16,6 +16,7 @@
  *                           engine, and so builds for a Windows PC too).
  * No sound of anybody's is here: all of it is made up by packgold.mjs, and a person's own stay where they are. */
 #include "glow_packs.h"
+#include "glow_preset.h"
 enum { PE_SELECT = 3 };                              /* (app/ag_play.h: the track to select) */
 #include <complex.h>
 #include <math.h>
@@ -473,6 +474,22 @@ static double bright(glow *g, int sound, int pressure)
   for (int k = 0; k < 1500; k++) glow_render(g, L, R, 128, 0);
   return x2 > 0 ? d2 / x2 : 0;
 }
+
+/* A preset whose pitch is moved out of all reach (a damaged file) is still read to its end: its reader once never came back. */
+static void far_pitch(void)
+{
+  static const char *const FAR[4] = { "1e6", "1e18", "-1e18", "1e300" };
+  uint8_t r[GLOW_SOUND_BYTES], y[GLOW_SYNTH_BYTES];
+  int read = 0;
+  for (int i = 0; i < 4; i++) {
+    char text[512];
+    int n = snprintf(text, sizeof text, "<EQUATOR_PRESET><PARAM id=\"OSC 1Enabled\" value=\"1\"/><PARAM id=\"OSC 1Level\" value=\"1\"/><PARAM id=\"OSC 1Dry\" value=\"1\"/>"
+      "<CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"1\"/><Macro:0 Value=\"1\"/><CONNECTION source=\"Macro:0\" dest=\"Oscillator Coarse:0\" weight=\"%s\"/></EQUATOR_PRESET>", FAR[i]);
+    read += glow_preset_voice(text, (size_t)n, r, y) && y[0] == 1 && (int8_t)r[19] >= -48 && (int8_t)r[19] <= 48;
+  }
+  OK(read == 4, "a preset with a pitch out of all reach is read to its end (%d of 4), its octave one the engine has", read);
+}
+
 static void voices(const char *dir)
 {
   enum { W_SINE = 1, W_TRI, W_SAW, F_LAD24 = 6, S_STRIKE = 0, S_PRESS, S_SLIDE, S_LIFT, S_M1, D_CUT = 1, D_FM = 6, D_LEVEL = 8, D_LDEPTH = 15, D_REL = 18 };
@@ -1302,7 +1319,7 @@ int main(int argc, char **argv)
   if (argc < 2) { fprintf(stderr, "packtest DIR [fuzz N | real FOLDER]\n"); return 2; }
   if (argc >= 4 && !strcmp(argv[2], "fuzz")) fuzz(argv[1], atoi(argv[3]));
   else if (argc >= 4 && !strcmp(argv[2], "real")) { if (!compare(argv[1], argv[3], 1)) return 2; zip_shut(); }
-  else { if (!compare(argv[1], argv[1], 0)) return 2; plays(argv[1]); voices(argv[1]); ways(argv[1]); sets(argv[1]); tables(argv[1]); lame(argv[1]); }
+  else { if (!compare(argv[1], argv[1], 0)) return 2; plays(argv[1]); far_pitch(); voices(argv[1]); ways(argv[1]); sets(argv[1]); tables(argv[1]); lame(argv[1]); }
   free(linebuf); free(got.l);
   printf(fails ? "packtest: %d FAILED\n" : "packtest: all passed\n", fails);
   return fails ? 1 : 0;

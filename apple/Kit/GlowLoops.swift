@@ -105,10 +105,22 @@ public final class GlowLoops {
 
   /// Another song's loops in place of these, stopped, and nothing of these can be undone into them. Only when the file
   /// holds what goes, and that is still `old` when it is given (what somebody put away a moment ago): else, or when the
-  /// engine does not know the new ones, `done(false)` and nothing has changed. The settings of the song that comes are sent from `done`: they reach the engine after its loops.
+  /// engine does not know the new ones, `done(false)` and nothing has changed. (While the engine cannot take them, as when it
+  /// has made no sound yet, they wait up to five seconds.) The settings of the song that comes are sent from `done`: they
+  /// reach the engine after its loops.
   public func replace(with song: Data, old: Data? = nil, _ done: @escaping (Bool) -> Void) {
+    replace(with: song, old, until: Date().addingTimeInterval(5), done)
+  }
+
+  private func replace(with song: Data, _ old: Data?, until end: Date, _ done: @escaping (Bool) -> Void) {
     flush { [weak self] in
-      guard let self = self, let now = self.whole, old == nil || old == now, self.put(song) == 1 else { return done(false) }
+      guard let self = self, let now = self.whole, old == nil || old == now else { return done(false) }
+      let taken = self.put(song)
+      if taken == 0, Date() < end {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.replace(with: song, old, until: end, done) }
+        return
+      }
+      guard taken == 1 else { return done(false) }
       // (what comes is owed to the file from this moment on, though the audio thread has not taken it yet)
       self.seen = glow_song_changes(self.engine.raw) &- 1
       self.notBefore = .distantPast

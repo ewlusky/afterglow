@@ -41,7 +41,6 @@ static inline void blamp_add(float *ring, int n, double f, float a) {
 }
 
 /* ---- envelope ---- */
-static inline double so_bend(double q, double k) { if (k > 500) k = 500; if (k < -500) k = -500; return fabs(k) < 1e-6 ? q : (1 - exp(-k * q)) / (1 - exp(-k)); }
 /* LAW env (measured on a sine through the amp, attack 2.5 and 500 ms, decay 100 ms and 1 s, release 2.5 ms to 1 s):
    curved: the attack is a charge towards 1.5 that is cut off at 1, which it reaches at the attack time exactly
    (so its rate is ln 3 over the time); decay and release fall by 40 dB in their time (rate ln 100 over the time) and go

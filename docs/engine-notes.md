@@ -25,7 +25,7 @@ Bend and slide go to each new place over 20 ms (`FINGER_S`). Without it a glide 
 ## The room (PR 51)
 
 The plain reverb is grainy at its start: 148 ms until it is as dense as noise, where a good recipe needs 8 ms. `GS_ROOM_DENSE` puts four
-steps of diffusion before it: 12 ms. It is a switch, off until somebody has heard both ("Smoother room": on the iPhone's Song page, on the iPad in the panel of the key and the speed). At 96 kHz the
+steps of diffusion before it: 12 ms. It is a switch, and it stays off: the owner heard both on 25 December 2026 and liked it better off ("Smoother room": on the iPhone's Song page, on the iPad in the panel of the key and the speed). At 96 kHz the
 room's lines do not fit `AG_ROOM_N` and the room is half as long.
 
 ## A note that gives way to another (PR 76)
@@ -107,5 +107,5 @@ Built, measured and not merged: [parked/clean-saw](../parked/README.md#the-clean
 
 ## The preset engines
 
-SOLO, TRIO, TROPIC and RACK are apart from this engine and not in an app yet. What they are and what is needed:
+SOLO, TRIO, TROPIC and RACK are apart from this engine; both apps play them in their slots. What they are and what is needed:
 [HANDOFF.md](../HANDOFF.md#the-preset-engines).

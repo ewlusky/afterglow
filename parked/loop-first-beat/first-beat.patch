@@ -1,0 +1,15 @@
+--- a/app/ag_loops.h
++++ b/app/ag_loops.h
+@@ -693,7 +693,11 @@
+     M = bars; tp_pos = k->rel;
+     while (tp_pos >= 8 * M * U_BAR) tp_pos -= 8 * M * U_BAR;
+   }
+-  laps_seek(k, first, now + 1);                      /* (what was just laid was just heard: from the next time round) */
++  int32_t over = k->rel - bars * U_BAR;              /* a close on the line comes up to a block late */
++  if (over >= 0 && over < U_BEAT / 64 && now >= over) {
++    laps_seek(k, first, now - over);
++    lp_range(t, now - over, now, 0, 0);              /* what the line has and nobody heard: at once */
++  } else laps_seek(k, first, now + 1);
+   say(SAY_LOOP, t | bars << 4);
+ #ifdef AG_LOOP_SLOTS
+   if (rec_nx >= 0 && tp_run) { int n = rec_nx; rec_nx = -1; lp_early = 1; lp_rec(n); lp_early = 0; }   /* (the take
