@@ -103,6 +103,7 @@ final class StageDesk: ObservableObject {
     model.$loading.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.speak() }.store(in: &watching)
     model.$returning.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.look() }.store(in: &watching)
     model.$packs.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.wantFaces() }.store(in: &watching)
+    model.$turned.removeDuplicates().sink { [weak self] now in self?.turned(from: model.turned, to: now) }.store(in: &watching)
     pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.wake() }.store(in: &watching)
     pictures.start()
   }
@@ -116,6 +117,7 @@ final class StageDesk: ObservableObject {
     model?.choose(track: front)
     ready = true
     wantFaces()
+    model?.quads?.onChange = { [weak self] in self?.quadsChanged() }
 #if DEBUG
     pose()
 #endif
@@ -300,6 +302,50 @@ final class StageDesk: ObservableObject {
     guard let engine = model?.engine else { return own + Punch.pads.suffix(Dials.cards).map { $0.name } }
     return own + dials.slots.map { Said.name(Effects.name($0.kind, engine)) }
   }
+
+  // MARK: the chord pad (AtelierModel.quads, QuadPad.swift)
+
+  private static let chordTrack = GlowStage.Seat.keys.rawValue
+
+  private func quadsChanged() {
+    guard let model = model, let q = model.quads else { return }
+    let was = (model.quadWords.turn, model.quadWords.wide), now = q.state
+    model.quadWords.read(now)
+    if was != (now.turn, now.wide) { keepQuadsSoon() }
+    wake()
+  }
+  private var quadsKept: DispatchWorkItem?
+  private func keepQuadsSoon() {
+    quadsKept?.cancel()
+    let w = DispatchWorkItem { [weak self] in self?.model?.keepQuads() }
+    quadsKept = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+  }
+
+  /// It came up somewhere, on the glass or on a Lightpad: the keys play chords from now on, or there would be nothing to alter.
+  private func turned(from old: Set<Int>, to new: Set<Int>) {
+    guard ready, new.count > old.count else { return }
+    let t = StageDesk.chordTrack
+    if strip(t)?.kit ?? false {
+      model?.note = "The chord pad alters the keys’ chords: give the keys a sound with notes"
+    } else {
+      turn { $0.tracks[t].chords = true }
+      if isSingle(t) { model?.note = "The keys’ sound plays one note at a time: pick another to hear chords" }
+    }
+  }
+
+  var chordPadSlot: Int { model?.quads?.slot ?? 0 }
+  func giveChordPad(slot: Int) {
+    model?.quads?.slot = slot
+    model?.keepQuads()
+    objectWillChange.send()
+  }
+  func straighten() {
+    model?.quads?.turn = 0
+    model?.quads?.wide = 0
+  }
+  var keysChords: PlayerDials { dials.tracks[StageDesk.chordTrack] }
+  func turnKeys(_ change: (inout PlayerDials) -> Void) { turn { change(&$0.tracks[StageDesk.chordTrack]) } }
 
   // MARK: the players
 
@@ -736,6 +782,7 @@ final class StageDesk: ObservableObject {
     panel = nil
     page = .stage
     letGo()
+    if model.turned.contains(front) { model.turnOver(front) }      // (it shows the sound on the pad's own pads)
     shows = true
     hit = -1
     showLine = nil
@@ -875,6 +922,18 @@ final class StageDesk: ObservableObject {
       case "press":
         // (a finger leans on each of the three surfaces)
         after(4.2) { for s in self.seats.values { if let v = s.it as? FingerSurface, let at = v.home()?.at ?? v.drum(5) { v.show(point: at, press: 0.75) } } }
+      case "chordpad":
+        // (it is on the left; a chord on the keys is altered, one string plucked, and HOLD is on)
+        after(3.6) { self.model?.turnOver(0) }
+        after(4.4) {
+          guard let q = self.model?.quads else { return }
+          self.send(0x91, 60, 100, track: 1)
+          q.finger(.down, 1, x: 400, y: 400, z: 0.5)
+          q.finger(.moved, 1, x: 400, y: 700, z: 0.5)
+          q.finger(.down, 2, x: 1550, y: 1500, z: 0.5)
+          q.finger(.down, 3, x: 1000, y: 1000, z: 0.5)
+          q.turn = 1
+        }
       case "effects":
         after(3.6) {
           self.page = .effects

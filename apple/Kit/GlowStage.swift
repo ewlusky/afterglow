@@ -359,7 +359,7 @@ public final class GlowStage {
   private var saidAt = Date.distantPast
   private var foundCount = 0
   /// The track being laid and every track's slots, as the newest picture had them.
-  private var laying = -1
+  public private(set) var laying = -1
   private var slotsNow = [Slots](repeating: Slots(), count: GlowStage.tracks)
   /// The seats' surfaces on the screen as touch layouts, each made when it is first asked for.
   private var glass = [GlowTouch?](repeating: nil, count: Seat.allCases.count)
@@ -517,10 +517,18 @@ public final class GlowStage {
     for source in sources where seats[source.id] == nil { seat?(source, nil, selected) }
   }
 
-  /// A Lightpad's side button (GlowMIDI's `onSideOf`): REC for the loop of the track that pad plays, its seat's or,
-  /// in no seat, the selected one. (Without a stage the button is the next track; a stage has seats for that.)
-  public func sideButton(_ source: GlowSource) {
-    record(track: seats[source.id]?.rawValue ?? selected)
+  /// REC for the loop of the track that a Lightpad plays, its seat's or, in no seat, the selected one; of a pad that is
+  /// turned over to the chord pad, the loop of the keys, whose chords it alters.
+  public func sideButton(_ source: GlowSource, turned: Bool = false) { record(track: takes(source, turned)) }
+
+  private func takes(_ source: GlowSource, _ turned: Bool) -> Int { turned ? Seat.keys.rawValue : seats[source.id]?.rawValue ?? selected }
+
+  /// A tap on it, where holding it is REC: it ends the take of the track it plays or alters. True: there is none, and the
+  /// pad is to turn over.
+  public func sideTap(_ source: GlowSource, turned: Bool) -> Bool {
+    guard laying >= 0, laying == takes(source, turned) || laying == takes(source, false) else { return true }
+    record(track: laying)
+    return false
   }
 
   // MARK: the screen's own surfaces

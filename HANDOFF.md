@@ -145,6 +145,7 @@ firmware is at 0.10. Names such as `rack-q8` or `cypher2-q6` in comments are que
 ## Waiting on the owner
 
 - **Both apps on the real iPhone and iPad:** play them, and say what is right and what is wrong. In Atelier the punch-ins too: Effects, then the pads.
+- **The chord pad with a real Lightpad and LUMI keys:** a tap on the pad's side button turns it over. Do the colours come at the right moment, and do the four quadrants sit well under the fingers?
 - **Steer:** may it be built? (That a tap on the Lightpad's side button flips the slot, and holding it records, is settled.)
 - **The work on the PC that is not pushed:** the Lightpad as key caps, and the edit of `SourceProcessor.cpp`.
 - **The App Store Connect entry for ATELIER Synth,** then which of its 23 sounds to keep.

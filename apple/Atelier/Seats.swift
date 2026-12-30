@@ -17,8 +17,10 @@ struct PadSeat: View {
     if let strip = desk.strip(t), let engine = model.engine {
       let look = NoteLook(engine: engine, track: t), ink = Ink.track(t)
       Group {
-        // (a Lightpad's own pads; else the layout that suits the sound)
-        if strip.instruments.contains(where: { $0.kind == .lightpad }) {
+        // (turned over: the chord pad; else a Lightpad's own pads, or the layout that suits the sound)
+        if model.turned.contains(t), let quads = model.quads {
+          ChordPad(quads: quads).padding(6)
+        } else if strip.instruments.contains(where: { $0.kind == .lightpad }) {
           PadsHost(seat: seat, board: board(strip, look, ink))
         } else if strip.sound == GlowEngine.punchIns {
           PunchPads(track: t).padding(6)
@@ -40,6 +42,22 @@ struct PadSeat: View {
     b.tiles = s.notes.map { look.tile($0) }
     b.ink = ink
     return b
+  }
+}
+
+/// The chord pad with the effect it has under its fourth quadrant.
+private struct ChordPad: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let quads: GlowQuads
+
+  var body: some View {
+    let kind = desk.dials.slots[desk.chordPadSlot].kind
+    if let engine = model.engine {
+      QuadPad(quads: quads, words: model.quadWords, effect: Said.name(Effects.name(kind, engine)), ink: Effects.colour(kind, engine)) { [weak desk] v in
+        desk?.shows(v)
+      }
+    }
   }
 }
 
@@ -193,9 +211,23 @@ struct SeatLabel: View {
       }
       .accessibilityLabel("\(Seats.name(t)): \(here.isEmpty ? "played on the screen" : here.map { $0.name }.joined(separator: ", "))")
       Spacer(minLength: 0)
-      if seat == .keys { range } else if !here.contains(where: { $0.kind == .lightpad }) { layout(strip) }
+      if seat == .keys { range } else {
+        let turned = model.turned.contains(t)
+        if turned { ChordPadMenu(seat: seat) } else if !here.contains(where: { $0.kind == .lightpad }) { layout(strip) }
+        over(turned)
+      }
     }
     .frame(height: StageLayout.label)
+  }
+
+  /// The pad turned over, as a tap on a Lightpad's side button does.
+  private func over(_ turned: Bool) -> some View {
+    Button { model.turnOver(seat.rawValue) } label: {
+      Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 15, weight: .bold)).foregroundColor((turned ? Quad.warm : Ink.cream).color)
+        .frame(width: 36, height: StageLayout.label).contentShape(Rectangle())
+    }
+    .buttonStyle(Dims())
+    .accessibilityLabel(turned ? "\(Seats.name(seat.rawValue)): its own pads" : "\(Seats.name(seat.rawValue)): chord pad")
   }
 
   /// A pad's layout; a kit has only its drums.
@@ -236,6 +268,37 @@ struct SeatLabel: View {
     .buttonStyle(Dims())
     .disabled(by < 0 ? desk.low <= Keys.lowest : desk.low >= Keys.highest)
     .accessibilityLabel(words)
+  }
+}
+
+/// What the chord pad does besides its quadrants.
+private struct ChordPadMenu: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let seat: GlowStage.Seat
+
+  var body: some View {
+    let keys = desk.keysChords
+    Menu {
+      Section("The effect") {
+        ForEach(0..<Dials.cards, id: \.self) { i in
+          Way(words: model.engine.map { Said.name(Effects.name(desk.dials.slots[i].kind, $0)) } ?? "", on: desk.chordPadSlot == i) { desk.giveChordPad(slot: i) }
+        }
+      }
+      Section("The keys") {
+        Way(words: "Play chords", on: keys.chords) { desk.turnKeys { $0.chords.toggle() } }
+        Way(words: "Pressing adds notes", on: keys.lean ?? false) { desk.turnKeys { $0.lean = !($0.lean ?? false) } }
+      }
+      Button("Shape as played") { desk.straighten() }
+    } label: {
+      HStack(spacing: 5) {
+        Text("Chord pad").font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
+        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundColor(Ink.cream.color)
+      }
+      .frame(height: StageLayout.label)
+      .contentShape(Rectangle())
+    }
+    .accessibilityLabel("Chord pad settings")
   }
 }
 
