@@ -2332,11 +2332,11 @@ static void lt_ask(int what, int b)
       if (b & 256) {
         if (i >= lt_n) return;
         lt_i = i - 1; lt_from = i;
-        if (!tp_run) { lt_play(); lt_from = i; }     /* (seen at once; PLAY begins there) */
+        if (!tp_run && rec_t < 0) { lt_play(); lt_from = i; }   /* (seen at once; PLAY begins there) */
       } else if (was == AGL_SONG_OFF || lt_i < 0) {
         lt_i = -1;
         const int first = lt_after(lt_n - 1);
-        if (!tp_run) lt_play();
+        if (!tp_run) { if (rec_t < 0) lt_play(); }   /* (a take that is counted in stays where it is) */
         else if (first >= 0 && lt_of[first] == lt_now && !lt_apart()) lt_i = first;   /* (this is its first letter already) */
       }
     }

@@ -988,7 +988,7 @@ public final class GlowStage {
         p.beatsToSwitch = snap[past] >= 0 ? Double(snap[past]) : nil
         // (the punch-ins stand after those nine: the pads that are held, the one that plays, how far it is leaned into)
         if snap.count >= past + 12 { p.punches = Punches(down: Int(snap[past + 9]), now: Int(snap[past + 10]), step: Int(snap[past + 11])) }
-        p.letters = GlowLetters(snap) ?? GlowLetters()
+        p.letters = GlowLetters(snap, from: past + 13) ?? GlowLetters()
         let first = Int(snap[past + 1]), take = Int(snap[past + 2]), to = Int(snap[past + 3])
         p.firstBars = first
         firstNow = first
