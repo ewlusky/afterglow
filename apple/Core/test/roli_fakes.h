@@ -184,8 +184,8 @@ static void fp_press(fpad *p, int down)
   if (down) { static const int G[4] = { 1, 2, 4, 5 }; int g = p->cfg[20] ? p->cfg[20] : 5, i = 0; while (i < 3 && G[i] != g) i++; p->cfg[20] = G[(i + 1) % 4]; }
 }
 /* a finger on a screen of the host's own ('MODE' 1, pad/AfterglowGrid): the program tells of it instead of playing it */
-static int fp_mode(const fpad *p) { int m = 0; for (int i = 0; i < p->ev_n; i++) if (p->ev[i].a == FC('M', 'O', 'D', 'E')) m = (int)p->ev[i].b; return m; }
-static void fp_touch(fpad *p, int kind, int id, int x, int y, int z)   /* kind 1 down, 2 moved, 3 up; x, y 0..2000; z 0..1000 */
+static inline int fp_mode(const fpad *p) { int m = 0; for (int i = 0; i < p->ev_n; i++) if (p->ev[i].a == FC('M', 'O', 'D', 'E')) m = (int)p->ev[i].b; return m; }
+static inline void fp_touch(fpad *p, int kind, int id, int x, int y, int z)   /* kind 1 down, 2 moved, 3 up; x, y 0..2000; z 0..1000 */
 {
   wb_t w;
   if (!p->api || !p->running) return;
