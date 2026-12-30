@@ -1,0 +1,61 @@
+{
+  "id": "atelier.eff.room-reverb",
+  "kind": "effect",
+  "family": "space",
+  "name": "Room Reverb",
+  "version": 1,
+  "about": "A small stereo room reverb with pre-delay, size, damping and a wet mix that blooms.",
+  "tags": ["reverb", "space", "room", "stereo", "ambience"],
+  "caps": { "abi": 1, "loadQ8": 38, "loadFrom": "guess" },
+  "rows": [
+    { "key": "delay", "index": 0, "name": "Pre-delay", "def": 15, "min": 0, "max": 100, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "size", "index": 1, "name": "Size", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "damping", "index": 2, "name": "Damping", "def": 0.7, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "mix", "index": 3, "name": "Mix", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Room",
+        "sections": [
+          { "name": "Space", "items": [
+            { "as": "knob", "row": "delay" },
+            { "as": "knob", "row": "size" }
+          ] },
+          { "name": "Tail", "items": [
+            { "as": "knob", "row": "damping" },
+            { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "delay", "y": "size" }
+  },
+  "look": {
+    "colors": {
+      "back": "#120b10",
+      "panel": "#241820",
+      "ink": "#f7eef2",
+      "accent": "#e49778",
+      "glow": "#ffd9c4"
+    },
+    "knob": "arc",
+    "letters": "plain",
+    "face": {
+      "height": 440,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 40, "y": 35, "w": 540, "h": 175, "color": "#ffd9c4" },
+        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 25, "w": 210, "h": 210, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "knob", "row": "delay", "x": 90, "y": 290, "w": 120, "h": 120 },
+        { "as": "knob", "row": "size", "x": 330, "y": 290, "w": 120, "h": 120 },
+        { "as": "knob", "row": "damping", "x": 570, "y": 290, "w": 120, "h": 120 },
+        { "as": "knob", "row": "mix", "x": 810, "y": 290, "w": 120, "h": 120 }
+      ]
+    }
+  }
+}
