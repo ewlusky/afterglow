@@ -838,14 +838,35 @@ final class DeskTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(x, last)
         last = x
       }
-      // (a word is clear of the joystick and inside its quadrant)
-      for c in 1...8 {
-        let at = b.word(c)
-        XCTAssertTrue(at.x > 0 && at.x < b.cell.w && at.y > 0 && at.y < b.cell.h, "\(c)")
-      }
     }
     XCTAssertEqual(Quad.colours.count, 9)
     XCTAssertEqual([Quad.shape(turn: 0, wide: 0), Quad.shape(turn: 2, wide: 0), Quad.shape(turn: -1, wide: 2), Quad.shape(turn: 0, wide: 1)], ["As played", "Up 2", "Down 1, wide", "Low voice"])
+  }
+
+  /// The joystick's words touch neither each other nor its ring nor HOLD, on every iPad's pads.
+  func testTheChordPadsWordsHaveRoom() {
+    var seen = 0
+    for (w, h) in [(1133.0, 744.0), (744, 1133), (1194, 834), (834, 1194), (1376, 1032), (1032, 1376)] {
+      for touched in [true, false] {
+        let pad = StageLayout(width: w, height: h, touched: touched).pad - 12, b = Quad.Board(width: pad, height: pad)
+        guard b.words else { continue }
+        seen += 1
+        let high = b.small * 1.1, cx = b.cell.w / 2, cy = b.cell.h / 2
+        let boxes = (1...8).map { c -> (x0: Double, x1: Double, y0: Double, y1: Double) in
+          let at = b.word(c)
+          return (at.x - b.wide(c) / 2, at.x + b.wide(c) / 2, at.y - high / 2, at.y + high / 2)
+        }
+        func off(_ r: (x0: Double, x1: Double, y0: Double, y1: Double), _ x: Double, _ y: Double) -> Double { hypot(max(r.x0 - x, 0, x - r.x1), max(r.y0 - y, 0, y - r.y1)) }
+        for (i, r) in boxes.enumerated() {
+          let said = "\(Quad.colour(i + 1)) on \(w) x \(h)"
+          XCTAssertTrue(r.x0 >= 0 && r.x1 <= b.cell.w && r.y0 >= 0 && r.y1 <= b.cell.h, said)
+          XCTAssertGreaterThan(off(r, cx, cy), b.ring, said)
+          XCTAssertGreaterThan(off(r, b.width / 2, b.height / 2), b.middle, said)
+          for o in boxes[(i + 1)...] { XCTAssertTrue(r.x1 + 2 < o.x0 || o.x1 + 2 < r.x0 || r.y1 < o.y0 || o.y1 < r.y0, said) }
+        }
+      }
+    }
+    XCTAssertGreaterThanOrEqual(seen, 6, "every iPad has them where its glass is played")
   }
 
   func testTheChordPadsPictureFits() {

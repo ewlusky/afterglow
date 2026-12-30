@@ -323,8 +323,15 @@ final class AtelierModel: ObservableObject {
     turned.formSymmetricDifference([place])
     for s in sources where self.place(of: s) == place { midi?.turn(s, on: turned.contains(place)) }
     // (a chord that was held would ring on with nothing in sight to end it)
-    if turned.isEmpty { quads?.hold = false }
+    endHold()
     keepQuads()
+  }
+
+  /// HOLD is over when the chord pad is nowhere to be seen: not on the glass, and on no Lightpad (it was unplugged).
+  private func endHold() {
+    guard let q = quads, q.hold else { return }
+    let glass = turned.contains { $0 >= 0 && $0 != GlowStage.Seat.keys.rawValue }
+    if !glass, !sources.contains(where: { $0.kind == .lightpad && turned.contains(place(of: $0)) }) { q.hold = false }
   }
 
   // MARK: the stage
@@ -438,6 +445,7 @@ final class AtelierModel: ObservableObject {
   private func readSources() {
     sources = midi?.sources ?? []
     stage?.update(sources)
+    endHold()
     frame()
   }
 

@@ -36,9 +36,10 @@ struct QuadPad: View {
       ZStack(alignment: .topLeading) {
         QuadHost(quads: quads, ink: ink, said: said, shows: shows)
         Group {
-          ForEach(1..<Quad.colours.count, id: \.self) { c in
+          if !b.words { name(Quad.colour(words.colour), Quad.colour, b, size) }
+          ForEach(b.words ? 1..<Quad.colours.count : 0..<0, id: \.self) { c in
             let at = b.word(c)
-            Text(Quad.colour(c)).font(.look(size)).foregroundColor((c == words.colour ? RGB.white : Ink.quiet).color).fixedSize().position(x: CGFloat(at.x), y: CGFloat(at.y))
+            Text(Quad.colour(c)).font(.look(CGFloat(b.small))).foregroundColor((c == words.colour ? RGB.white : Ink.quiet).color).fixedSize().position(x: CGFloat(at.x), y: CGFloat(at.y))
           }
           name(Quad.shape(turn: words.turn, wide: words.wide), Quad.shape, b, size)
           name("Strum", Quad.strum, b, size)
@@ -46,6 +47,7 @@ struct QuadPad: View {
           Text("Hold").font(.look(size)).foregroundColor((words.hold ? Ink.onLight : Ink.cream).color).lineLimit(1).minimumScaleFactor(0.6)
             .frame(width: CGFloat(b.middle * 1.7)).position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
+        .dynamicTypeSize(.large)                       // (they stand where there is just room for them)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
       }
@@ -91,10 +93,15 @@ final class QuadSurface: FingerSurface {
   private var lit = [Double](repeating: 0, count: Quad.count)
   private var ring = [Double](repeating: 0, count: GlowQuads.strings)
   private var plucks: Int
+  /// Two of these may be there at once, and play the same chord pad: each has sixteen numbers for its fingers.
+  private static var made = 0
+  private let first: Int
 
   init(_ quads: GlowQuads) {
     self.quads = quads
     plucks = quads.state.plucks
+    first = QuadSurface.made % 16 * 16
+    QuadSurface.made += 1
     super.init(room: Quad.room, rate: 120, ground: nil)
     // (a colour changes when the finger lands, not when it is known how hard)
     waits = 0
@@ -114,13 +121,13 @@ final class QuadSurface: FingerSurface {
   private func tell(_ phase: GlowQuads.Phase, _ f: Finger, _ z: Double) {
     // (HOLD is a button: where on it the finger is does not matter)
     let at = f.index == Quad.hold ? (x: GlowQuads.side / 2, y: GlowQuads.side / 2) : board.pad(Double(f.x), Double(f.y))
-    quads.finger(phase, f.voice, x: at.x, y: at.y, z: z)
+    quads.finger(phase, first + f.voice, x: at.x, y: at.y, z: z)
   }
 
   override func begins(_ f: Finger) -> Bool {
     // (a number no other finger here has)
     let taken = Set(fingers.values.filter { $0 !== f && $0.sounding }.map { $0.voice })
-    guard let free = (1...16).first(where: { !taken.contains($0) }) else { return false }
+    guard let free = (1...15).first(where: { !taken.contains($0) }) else { return false }
     f.voice = free
     tell(.down, f, strike(f))
     return true

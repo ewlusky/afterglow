@@ -53,18 +53,25 @@ enum Quad {
     }
     func pad(_ x: Double, _ y: Double) -> (x: Int, y: Int) { (along(x, width), along(y, height)) }
 
-    /// How far the joystick is drawn from its middle, and where one of its words stands.
-    var stick: Double { min(cell.w, cell.h) * 0.2 }
+    /// How far the joystick is drawn from its middle; the ring round it has a dot for every way.
+    var stick: Double { min(cell.w, cell.h) * 0.16 }
+    var ring: Double { stick * 1.25 }
     static func way(_ c: Int) -> (x: Double, y: Double) {
       guard c > 0 else { return (0, 0) }
       let a = Double(c - 1) * Double.pi / 4
       return (sin(a), -cos(a))
     }
+    /// All eight words are there; on a smaller one (what is on the glass while a Lightpad is played) only the one that counts.
+    var words: Bool { min(cell.w, cell.h) >= 110 }
+    var small: Double { max(10, min(15, min(cell.w, cell.h) * 0.08)) }
+    /// How wide one of the joystick's words is, about, and where its middle stands: along the quadrant's edges, where there is
+    /// more room than on a circle, and the one towards HOLD above that.
+    func wide(_ c: Int) -> Double { Double(Quad.colour(c).count) * 0.6 * small }
     func word(_ c: Int) -> (x: Double, y: Double) {
-      let w = Board.way(c)
-      // (the words stand along the quadrant's edge, not on a circle: there is more room in its corners)
-      func out(_ v: Double) -> Double { abs(v) < 0.1 ? 0 : v < 0 ? -1 : 1 }
-      return (cell.w / 2 + out(w.x) * (cell.w / 2 - letters * 2.1), cell.h / 2 + out(w.y) * (cell.h / 2 - letters * 1.1))
+      let w = Board.way(c), left = wide(c) / 2 + small * 0.35, high = small * 0.95
+      let x = abs(w.x) < 0.1 ? cell.w / 2 : w.x < 0 ? left : cell.w - left
+      if c == 4 { return (x, cell.h - middle * 1.1 - small * 0.8) }
+      return (x, abs(w.y) < 0.1 ? cell.h / 2 : w.y < 0 ? high : cell.h - high)
     }
   }
 
@@ -97,10 +104,10 @@ enum Quad {
     }
     // COLOUR: a stick that leans the way the chord is altered
     let c = b.corner(colour), cx = c.x + w / 2, cy = c.y + h / 2, way = Board.way(st.colour), on = s.lit[colour]
-    list.ring(cx, cy, b.stick * 1.25, line: 2, night.mix(warm, 0.55))
+    list.ring(cx, cy, b.ring, line: 2, night.mix(warm, 0.55))
     for i in 1...8 {
       let d = Board.way(i), mine = i == st.colour
-      list.dot(cx + d.x * b.stick * 1.25, cy + d.y * b.stick * 1.25, mine ? small * 0.034 : small * 0.018, mine ? .white : night.mix(warm, 0.8))
+      list.dot(cx + d.x * b.ring, cy + d.y * b.ring, mine ? small * 0.034 : small * 0.018, mine ? .white : night.mix(warm, 0.8))
     }
     if st.colour > 0 { list.glow(cx + way.x * b.stick, cy + way.y * b.stick, b.stick * 1.7, warm, alpha: 0.5) }
     list.dot(cx + way.x * b.stick * 0.5, cy + way.y * b.stick * 0.5, b.stick * 0.82, night.mix(warm, 0.62 + 0.38 * on))
