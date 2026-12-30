@@ -84,9 +84,10 @@ Main kit `5ddd7b1` (PR 249 sine + PR 252 never-fades checks):
 ```
 == atelier.eff.model-delay
       one copy: 12001.9 KB
-      load: 0.82 % of one core of THIS computer with eight notes, in "Broken Radio" (loadQ8 3 here; not the iPad's number)
+      load: 0.76 % of one core of THIS computer with eight notes, in "Model 1 Digital" (loadQ8 2 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-`check_files.py`: 5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.
+An earlier run on the same commit reported load 0.82 % in "Broken Radio" (loadQ8 3 here), timing
+noise. `check_files.py`: 5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.
