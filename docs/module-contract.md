@@ -32,13 +32,14 @@ same contract.
 
 ```c
 typedef struct { int what, at, id, index; float v; } agm_event;   /* at: frame in this block; id: which note */
-typedef struct { void *ctx; const void *(*get)(void *ctx, const char *name, size_t *bytes); } agm_files;
+typedef struct { int bytes; void *ctx; const void *(*get)(void *ctx, const char *name, size_t *bytes); } agm_files;
 
 typedef struct {
   int bytes, frames;                                       /* bytes: of this struct, so that it can grow */
   const float *const *in;  float *const *out;              /* two channels for each sound socket, in the order of ports */
   float *control;                                          /* one value for each control output */
   void *ctx; void (*emit)(void *ctx, int socket, const agm_event *e);      /* notes out */
+  float *light;                                            /* the 25 squares, 0 to 1: see Faces */
 } agm_io;
 
 typedef struct {
@@ -89,7 +90,9 @@ field is new: `curve`, `lin` or `log`, for how the knob's travel maps to its ran
 
 Most modules write no save code. The platform stores its `id`, the name of its sound, the knobs that differ from that sound,
 its cables, and which slot it sits in. What is no knob, such
-as a drawn wave or a step pattern, goes through `save` and `restore`, starting with a version number of the author's. Knobs an older app does not know are kept as they are. If the module or its pack is
+as a drawn wave or a step pattern, goes through `save` and `restore`, starting with a version number of the author's.
+It holds at most 64 KB, because it travels inside the song. Sound a module records itself does not fit there: it needs a
+file of its own, which is an addition for the first module that records. Knobs an older app does not know are kept as they are. If the module or its pack is
 missing, the slot stays with its name and the loops are kept.
 
 ## Faces
@@ -99,7 +102,14 @@ new looks for free.
 
 1. **Panel:** `pages`, each with `sections`, each with items: a row's key and how to show it (knob, choice, switch,
    envelope, wave, step row).
-2. **Lightpad:** 25 squares. Each is a knob, a switch, a choice or nothing. Or the whole pad is one field with two knobs.
+2. **Lightpad:** 25 squares, or the whole pad as one field with two knobs. A square is one of these:
+   - `note`: strikes a note number of the module's choice, with strike, press, slide and lift like any other note. A drum or a
+     slice of a beat is a note.
+   - `hold`: moves a row while it is held, by how hard it is pressed, and springs back on release. The saved knob stays.
+   - `knob`, `switch`, `choice`, or nothing.
+
+   The module may light its squares through `light` in `agm_io`, for example the slice that is sounding. The platform picks
+   the colour, shows the newest value about 30 times a second, and draws a touch by itself.
 3. **Keys:** the scale and chord colours of the app, unless the module gives certain keys a job.
 
 Also: a name, one sentence that says what it is good for, a phrase that shows it off, and a small emblem. Its controls take
