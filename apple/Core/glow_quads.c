@@ -219,7 +219,11 @@ void glow_quads_set(glow_quads *q, int what, int v)
     q->track = v; q->sent = 0; q->rev++;
     send_style(q);
     break;
-  case GLOW_QUADS_SLOT: if (v >= 0 && v < AG_FX_SLOTS && v != q->slot) { fx_is(q, 0); q->slot = v; q->rev++; } break;
+  case GLOW_QUADS_SLOT: if (v >= 0 && v < AG_FX_SLOTS && v != q->slot) {
+    const qfinger *f = in_quad(q, GLOW_QUAD_FX);
+    fx_is(q, 0); q->slot = v; q->rev++;
+    if (f) { fx_at(q, f); fx_is(q, 1); }             /* (a finger that is there has the new one) */
+  } break;
   case GLOW_QUADS_TURN: q->turn = lim(v, -3, 3); send_style(q); break;
   case GLOW_QUADS_WIDE: q->wide = lim(v, 0, 2); send_style(q); break;
   case GLOW_QUADS_HOLD: hold_is(q, v != 0); break;

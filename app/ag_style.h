@@ -111,6 +111,7 @@ static int st_notes(const mtouch *m, int style, int lean, int *out, int *iv, int
   for (int j = 0; j < n; j++) out[j] = v[j];
   return n;
 }
+static int st_ok(int style) { return AGQ_COLOUR_OF(style) < AGQ_COLOURS && AGQ_WIDE_OF(style) <= 2 && AGQ_TURN_OF(style) <= 6; }
 /* a chord begins: what it was struck as is kept, and its notes become its style's -> how many */
 static int st_begin(int s, int src, int n, int *notes, int *iv, int *mm)
 {
@@ -119,7 +120,7 @@ static int st_begin(int s, int src, int n, int *notes, int *iv, int *mm)
   m->pl_n = (uint8_t)ch_prev_n[t]; m->pl_m = (uint8_t)*mm; m->pl_bass = agp_set.ch[t].bass != 0;
   for (int j = 0; j < m->pl_n; j++) m->pl[j] = (int8_t)ch_prev[t][j];
   for (int k = 0; k < *mm; k++) m->pl_iv[k] = (int8_t)iv[k];
-  m->style = (uint16_t)(src == SRC_LOOP ? st_in : st_live[t]);
+  m->style = (uint16_t)(src != SRC_LOOP ? st_live[t] : st_ok(st_in) ? st_in : 0);
   m->lean = m->lean_to = 0; m->born = now;
   return m->style ? st_notes(m, m->style, 0, notes, iv, mm) : n;
 }
@@ -181,7 +182,7 @@ static int st_is(const mtouch *m) { return m->pl_n > 0 && (m->mode == MD_CHORD |
 static void st_to(int s, int style)                  /* touch s's chord goes over to that style */
 {
   mtouch *m = &MT[s];
-  if (s < 0 || !st_is(m) || m->style == style) return;
+  if (s < 0 || !st_is(m) || m->style == style || !st_ok(style)) return;
   const int roll = AGQ_COLOUR_OF(style) == AGQ_COLOUR_OF(m->style);
   m->style = (uint16_t)style;
   lr_style(s, style);                                /* (into the loop being laid) */
@@ -190,7 +191,7 @@ static void st_to(int s, int style)                  /* touch s's chord goes ove
 static void st_set(int t, int style)                 /* PE_STYLE: every chord the hands hold on track t, and the ones to come */
 {
   t &= AG_TRACKS - 1;
-  if (AGQ_COLOUR_OF(style) >= AGQ_COLOURS || AGQ_WIDE_OF(style) > 2 || AGQ_TURN_OF(style) > 6) return;
+  if (!st_ok(style)) return;
   st_live[t] = (uint16_t)style;
   for (int s = 0; s < AG_TOUCH; s++) if (CT[s].on && CT[s].src != SRC_LOOP && CT[s].src != SRC_DEMO && MT[s].track == t) st_to(s, style);
 }
@@ -209,6 +210,7 @@ static void st_lean(void)
     if (to != m->lean_to) { m->lean_to = (uint8_t)to; m->lean_at = now; }
     if (to == m->lean || (float)(now - m->lean_at) < 0.025f * SR) continue;
     m->lean = (uint8_t)to;
+    lr_lean(s, m->press);
     st_apply(s, 1);
   }
 }

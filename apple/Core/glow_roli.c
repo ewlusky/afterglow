@@ -195,7 +195,7 @@ static void pad_link(glow_pad *p, uint32_t ms)
   pad_fingers_gone(p);
   p->e->g_pad_link(1, ms);
   p->have = 0; p->mode = 0; p->shown = -1; p->last = ms; p->painted_any = 0; p->t_link = ms; p->t_heard = ms;
-  p->up = p->e->g_pad_info(GPAD_UP_N); p->side = p->e->g_pad_info(GPAD_SIDE_N);
+  p->up = p->e->g_pad_info(GPAD_UP_N); p->side = p->e->g_pad_info(GPAD_SIDE_N); p->held = 0;
 }
 static void pad_awake(glow_pad *p, uint32_t ms)
 {
@@ -342,6 +342,7 @@ int glow_pad_tick(glow_pad *p, uint32_t ms, int tracks)
     const int ans = p->e->g_pad_info(GPAD_ANSWERS), set = ans == APAD_ASK_YES || ans == APAD_ASK_API;
     pad_engine(p, set, set && p->e->g_pad_info(GPAD_GOT_SLIDE_MODE) == 2);
   }
+  if (p->quads) glow_quads_tick(p->quads, ms);       /* (a colour is let go a moment after its finger) */
   const int shows = pad_shows_now(p, st);
   if (st != p->state || shows != p->shows) { p->state = st; p->shows = shows; flags |= GLOW_PAD_CHANGED; }
   return flags;

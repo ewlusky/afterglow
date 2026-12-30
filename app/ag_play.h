@@ -136,6 +136,13 @@ typedef struct {
   agp_chords_t ch[AG_TRACKS];         /* (0.3) each track's Smart Chords */
   agp_arp_t arp[AG_TRACKS];           /* (0.3) and its arp */
   volatile int32_t click;             /* (0.4) the loops' click: AGL_CLICK_* */
+#ifdef AG_LOOP_SLOTS
+  volatile int32_t lp_full;           /* (native) 1: the loops as the apps have them. A new loop's first beat is heard the first
+                                         time round, a touch held all the way round sounds all the way round, what is down
+                                         in a loop goes on when its sound changes, and the loops go with the key (not a
+                                         kit's). 2: the same, but a key that comes now moves nothing: it is that of the
+                                         song whose loops were just put in. 0: as the pages' loops do */
+#endif
 #ifdef AG_GROOVE
   agp_groove_t gv;                    /* (the iPad's ATELIER Drums) the groove */
 #endif
