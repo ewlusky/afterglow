@@ -2,6 +2,7 @@
 
 ## 30 December 2026, later
 
+- An effect's sound no longer fails for a peak over full scale. The check warns when it peaks more than 9 dB above what comes in.
 - A face can draw its own controls: pictures and lamps that follow a knob (`row`, `at`), `value`, six ways to draw a `curve`, `glow`, `blend`,
   two more kinds of `letters`, and a `pad` that plays a note. Everything that worked before still does. The page of `face.py` is live.
 - The check warns about an svg with filters, text, masks or style sheets, which iOS may not draw.

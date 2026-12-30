@@ -80,10 +80,11 @@ static void on_emit(void *ctx, int socket, const agm_event *e) {
   } else if (e->what == AGM_NOTE_OFF && i < c->nheld) c->held[i] = c->held[--c->nheld];
 }
 
+#define TEST_IN 0.35                                          /* its peak */
 /* the test signal for a sound input: a bright note with gaps, a little different on each side */
 static void test_in(Copy *c, float *l, float *r, int n) {
   for (int i = 0; i < n; i++) {
-    double t = (double)(c->frame + i) / c->rate, g = c->input && fmod(t, 0.75) < 0.5 ? 0.35 : 0;
+    double t = (double)(c->frame + i) / c->rate, g = c->input && fmod(t, 0.75) < 0.5 ? TEST_IN : 0;
     l[i] = (float)(g * (2 * fmod(t * 110, 1) - 1)); r[i] = (float)(g * (2 * fmod(t * 165, 1) - 1));
   }
 }
@@ -175,7 +176,8 @@ static void loud_and_ends(int s) {                             /* eight hard not
   float top = 0;
   if (N_NOTES_IN) for (int i = 0; i < 8; i++) { on(&c, i, chord_key(i), 1); say(&c, AGM_PRESS, i, 0, 1); }
   for (int b = 0; b < 1500 / 4; b++) { render(&c, 128); if (c.peak > top) top = c.peak; }
-  if (top > 1) FAIL("too loud: eight hard notes peak at %.2f, full scale is 1", top);
+  if (N_SOUND_IN && top > 1) WARN("peaks %.0f dB above what comes in: whoever switches it on gets that jump. Fine if it is meant", 20 * log10(top / TEST_IN));
+  else if (top > 1) FAIL("too loud: eight hard notes peak at %.2f, full scale is 1", top);
   for (int i = 0; i < 8 && N_NOTES_IN; i++) say(&c, AGM_NOTE_OFF, i, 0, 0.5f);
   stop(&c);
   float win = 0; int quiet = 0; long f = 0;
