@@ -261,6 +261,25 @@ def check_module_json(folder, p):
         else: p.fail('faces.lightpad: as is squares or field')
     except (KeyError, TypeError): p.fail('faces.lightpad: { as: "field", x, y } or { as: "squares", squares: [25] }')
 
+    pen = faces.get('pencil')
+    if pen is not None:
+        if not isinstance(pen, dict): p.fail('faces.pencil: { press, tilt, roll, squeeze, assign }'); pen = {}
+        for k, v in pen.items():
+            at = f'faces.pencil {k}'
+            if k == 'assign':
+                if not isinstance(v, bool): p.fail(f'{at}: true or false')
+                continue
+            if k not in ('press', 'tilt', 'roll', 'squeeze'): p.fail(f'{at}: only press, tilt, roll, squeeze and assign'); continue
+            r = v.get('row') if isinstance(v, dict) else None
+            if not isinstance(r, str) or r not in keys: p.fail(f'{at}: no row {r!r}'); continue
+            if r not in shown: p.fail(f'{at}: {r} is on no page of the panel, so it could be reached only with a Pencil')
+            unit = keys[r].get('unit')
+            if k == 'squeeze':
+                if unit not in ('bool', 'enum'): p.fail(f'{at}: {r} is not a switch or a choice')
+            else:
+                if unit in STEPS: p.fail(f'{at}: {r} goes in steps; it needs a knob that glides')
+                if not number(v.get('amount')) or not -1 <= v['amount'] <= 1 or v['amount'] == 0: p.fail(f'{at}: amount is -1 to 1, and not 0')
+
     check_look(folder, m.get('look'), keys, p)
 
     phrase = m.get('phrase', [])
@@ -295,7 +314,7 @@ def check_sounds(folder, d, p):
             if not r: p.fail(f'sound {x["name"]}: no row {k!r}')
             elif not number(val) or not r['min'] <= val <= r['max'] or (r['unit'] in STEPS and val != int(val)): p.fail(f'sound {x["name"]}: {k} {val!r} is outside {r["min"]} to {r["max"]}')
             else: v[r['index']] = float(val)
-        out.append((x['name'], v))
+        out.append((x['name'], v, x.get('family', d['m']['family']) not in ('drums', 'loops', 'texture')))
     return out
 
 
@@ -320,8 +339,9 @@ static const Row ROWS[] = {{
 {rows} }};
 enum {{ N_ROWS = {len(d["rows"])}, N_SOUNDS = {len(sounds)}, N_PHRASE = {len(ph)}, N_CHORD = {len(chord)}, N_NOTES_IN = {n["notes", "in"]}, N_NOTES_OUT = {n["notes", "out"]},
   N_SOUND_IN = {n["sound", "in"]}, N_SOUND_OUT = {n["sound", "out"]}, N_CONTROL_OUT = {n["control", "out"]} }};
-static const char *const SOUND_NAME[] = {{ {", ".join(s(a) for a, _ in sounds)} }};
-static const float SOUND_KNOBS[][{len(d["rows"])}] = {{ {", ".join("{ " + ", ".join(map(f, v)) + " }" for _, v in sounds)} }};
+static const char *const SOUND_NAME[] = {{ {", ".join(s(a) for a, _, _ in sounds)} }};
+static const int SOUND_PITCHED[] = {{ {', '.join(str(int(t)) for _, _, t in sounds)} }};   /* 0: drums, loops and textures */
+static const float SOUND_KNOBS[][{len(d["rows"])}] = {{ {", ".join("{ " + ", ".join(map(f, v)) + " }" for _, v, _ in sounds)} }};
 static const float CONTROL_MIN[] = {{ {", ".join(map(f, d["ctl"] + [0]))} }};
 static const int CHORD_KEYS[] = {{ {", ".join(map(str, chord))} }};
 static const struct {{ float at, len; int note; float strike, press, slide; }} PHRASE[] = {{ {", ".join(f"{{ {f(q['at'])}, {f(q['len'])}, {q['note']}, {f(q['strike'])}, {f(q.get('press', 0))}, {f(q.get('slide', 0))} }}" for q in ph + [dict(at=0, len=0, note=0, strike=0)])} }};

@@ -200,7 +200,7 @@ int main(void)
   const glow_agm_kind k = { &M, row, N_ROWS, N_SOUND_IN, N_SOUND_OUT, N_CONTROL_OUT };
   char why[200]; double low = 1e9, high = -1e9;
   quiet_ok = 1;
-  if (!N_NOTES_IN) { printf("     %s is no instrument: not played here yet\n", MODULE_ID); return 0; }
+  if (!N_NOTES_IN || N_SOUND_IN) { printf("     %s is no instrument: not played here yet\n", MODULE_ID); return 0; }
   glow *g = player(); if (!g) return 1;
   for (int i = 0; i < N_SOUNDS; i++) {
     glow_agm_sound s = { SOUND_NAME[i], SOUND_KNOBS[i], { 0, 1, 2 }, { 0, 0, 0 }, 0, { 0, 0 } };

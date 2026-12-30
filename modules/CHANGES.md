@@ -2,6 +2,9 @@
 
 ## 30 December 2026, later
 
+- The check measures tuning, strike, and whether a held note hears press, slide and the knobs. These are warnings, so nothing that passed fails now.
+- New, for modules to carry already: `faces.pencil`, what an Apple Pencil Pro does. The app does not read it yet.
+- Said more clearly: how to keep a face's drawing inside its frame and off the knobs' names, and how much sound a `curve` needs.
 - Atelier draws a module's own face (`look.face`): beside its pages where there is room, and over the whole screen.
 - Atelier shows a module's standard pages in its colours, as **Synth** on the bench. What a player turns is kept with the song by the rows' keys.
 - A copy hears the song: `AGM_PLAY`, `AGM_BEAT`, `AGM_STOP`, `AGM_KEY` and `AGM_CHORD` come from the player.

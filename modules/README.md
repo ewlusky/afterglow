@@ -59,6 +59,8 @@ computer, and the check finds it by itself.
 | a global that changes | a table filled at start-up, or `static` state. Tables: `const` with the numbers written out, or fill them in `open` inside your own memory |
 | it calls ... | memory, files, locks, printing and clocks are not allowed anywhere in a module |
 | still sounding 30 s after | a voice that never counts as finished. End it below about 0.0001 |
+| cents sharp or flat | a delay line that forgets the delay of the filter in its loop. The error grows with the key, so test high notes |
+| a held note does not hear these knobs | the value is read once, when the note begins. Read it once per 32 frames, and walk there |
 | a different sound the second time | memory you did not set, or chance without a fixed seed |
 
 ## Sending it in

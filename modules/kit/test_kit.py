@@ -20,11 +20,17 @@ BAD = [  # file, old, new, what the check must say
     (C, OUT, OUT + ' if (io->frames > 32) io->out[0][0] += 0.02f;', 'sound different'),
     (C, OUT, 'io->control[0] = 3;', 'control output'),
     (C, 'case AGM_BEND:     if ((v = find(m, e->id))) v->bend', 'case AGM_BEND:     v = find(m, e->id); v->bend', 'crashed'),
+    (C, 'hz = 440 * exp2f', 'hz = 455 * exp2f', 'cents sharp'),
+    (C, 'v->press = e->v; break;', 'break;', 'press changes nothing'),
+    (C, '0.35f + 0.65f * v->strike', '1', 'dB louder than a soft one'),
     (C, '#include <math.h>', '#include <math.h>\n#include <stdio.h>', 'not on the list'),
     (C, '#include "agm.h"', '#include "agm.h"\n#include "../../kit/gen.h"', 'not in src'),
     (C, '#include <math.h>', '#include <math.h>\n/**/#include <stdio.h>', 'not on the list'),
     (C, '#include "agm.h"', '#include "agm.h"\n#/* a */include "../../kit/gen.h"', 'not in src'),
     (C, '"atelier.syn.example", size', '"atelier.syn.other", size', 'id in the code'),
+    (J, '"faces": {', '"faces": { "pencil": { "tilt": { "row": "bend", "amount": 1 } },', "faces.pencil tilt: no row 'bend'"),
+    (J, '"faces": {', '"faces": { "pencil": { "squeeze": { "row": "bright" } },', 'is not a switch or a choice'),
+    (J, '"faces": {', '"faces": { "pencil": { "roll": { "row": "bright", "amount": 2 } },', 'amount is -1 to 1'),
     (J, '"index": 3', '"index": 4', 'index must be 3'),
     (J, '"row": "width" }', '"row": "wide" }', "no row 'wide'"),
     (J, '"ink": "#f3ecff"', '"ink": "#554466"', 'contrast'),
@@ -35,6 +41,8 @@ BAD = [  # file, old, new, what the check must say
     ('art/sun.svg', '<circle', '<image href="http://x/y.png"/><circle', 'plain drawing'),
 ]
 
+WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one')   # these pass, with a warning
+
 
 def one(case):
     f, old, new, want = case
@@ -44,7 +52,7 @@ def one(case):
         if s.count(old) < 1: return f'the example no longer has: {old}'
         with open(p, 'w', encoding='utf-8') as h: h.write(s.replace(old, new, 1))
         r = subprocess.run([sys.executable, os.path.join(HERE, 'check.py'), d] + sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
-    if r.returncode == 0: return f'NOT CAUGHT: {new[:70]}'
+    if r.returncode == 0 and want not in WARNS: return f'NOT CAUGHT: {new[:70]}'
     return None if want in r.stdout else f'caught for another reason ({want!r} not said): {new[:60]}\n{r.stdout[-900:]}'
 
 

@@ -159,6 +159,27 @@ What every module has, so that it works on every device. The app draws these in 
 - **`light`** in `agm_io` lets the module light its 25 squares, for example the slice that sounds now. The app picks the colour and shows the touch
   itself. It is 0 when no pad shows the module.
 
+### An Apple Pencil Pro: `faces.pencil`
+
+Optional. A Pencil on the screen plays like a finger, and its pressure is strike and press. Here a module says what else the Pencil does. Nothing new
+arrives in `say`: it is all notes and `AGM_KNOB`. The app does not read this part yet; the shape is settled so that a module can already carry it.
+
+    "pencil": {
+      "press":   { "row": "drive", "amount": 0.4 },
+      "tilt":    { "row": "cutoff", "amount": 0.5 },
+      "roll":    { "row": "warp", "amount": 1 },
+      "squeeze": { "row": "sync" },
+      "assign":  true
+    }
+
+- **`press`, `tilt`, `roll`** lean on a knob while the tip is down, and it springs back when the tip lifts. `amount` is -1 to 1: the share of the
+  knob's range. `press` comes on top of the note's own `AGM_PRESS`. They need a knob that glides, not a `bool`, `enum` or `count`.
+- **`squeeze`** steps a `bool` or `enum` row once. It only arrives while the tip is off the glass, so it can't be held during a note.
+- **`assign`:** true lets the player choose other knobs and amounts, which the app keeps with the scene.
+- What a module leaves out does what the app does everywhere: roll leans on the first `main` knob, squeeze flips the screen's slot, tilt does nothing.
+- Everything must work without a Pencil, so each knob named here is on a page of the panel too.
+- Loops keep strike, bend, press and slide. In the first version tilt, roll and squeeze are live only: a loop doesn't repeat them.
+
 ### Its own look: `look`
 
 Optional, and wanted: every module may have an art style of its own.
@@ -179,6 +200,10 @@ Optional, and wanted: every module may have an art style of its own.
 
 - `art` is the picture behind everything: `art/<name>.svg`, `.png` or `.jpg`. Make a png about 2000 pixels wide.
 - A control is at least 60 by 60, and no two overlap. Other things may lie anywhere, in the order you list them.
+- Keep the drawing inside its frame: a circle that reaches over the edge is cut off straight. Keep lines and edges away from the knobs and from
+  their names, which stand in the lowest 30 of each knob's place.
+- A `curve` of a wave needs about 10 ms of sound to look like one; one block is less than 1 ms. Keep the last samples in your own memory, and start
+  where the wave rises through the middle, so that a steady note stands still.
 - **`view`** in `agm_io` is 128 numbers from 0 to 1 that your `render` may write for `picture` and `curve`: a wave, a level, a playhead. The app shows
   the newest about 30 times a second. It is 0 when the face is not on screen.
 - **What the app keeps the same everywhere:** the thin frame round the face with the module's name, the sound's name with back and next, the way to the
@@ -243,7 +268,17 @@ Atelier is meant to have dozens.
 
 It reads the json files, looks into the compiled code for forbidden calls and globals, then plays every sound: phrase, eight hard notes,
 silence after letting go and after `AGM_QUIET`, blocks of 32, 128 and 256, two copies at once, sixteen random fingers with every knob moving at three
-rates, each knob jumping from end to end, saving, and damaged saves. With many sounds, the longest tests run on the first 24 only,
+rates, each knob jumping from end to end, saving, and damaged saves. It also measures how an instrument plays, and warns:
+
+- **in tune:** one note in every octave from key 36 to 96, and key 60 bent by 12. More than 30 cents off is a warning. It listens for the strongest
+  tone near the pitch, and says nothing where there is none.
+- **strike:** a hard strike should be at least 1 dB louder than a soft one.
+- **a held note:** press and slide should change a note that already sounds. The check also lists the knobs such a note doesn't hear. That's
+  right for an attack or a release; for a tone or a filter it's a mistake.
+
+Sounds of the families `drums`, `loops` and `texture` are measured for strike only, and effects not at all.
+
+With many sounds, the longest tests run on the first 24 only,
 and saving on the first three. The rules count for all of them.
 
 A warning is not a refusal: read it and decide. How it sounds is for people to judge.
