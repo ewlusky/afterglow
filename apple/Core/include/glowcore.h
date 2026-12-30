@@ -135,7 +135,7 @@ int glow_loop_put(glow *g, int track, int slot, int bars, const glow_note *GLOW_
    glow_render's now_ns is on (a time already past plays at once, and so does one more than two seconds ahead: no
    event waits longer than that). A port's events play in the order they were sent.
    -> 1 queued; 0 the port's queue is full and the event is dropped (GLOW_PORT_SCREEN never drops: what does not fit
-   waits on the screens' thread, and glow_pump or the next call sends it). */
+   waits on the screens' thread, and glow_pump or the next call sends it; a PE_MOD for no destination is refused with 0). */
 enum { GLOW_PORT_SCREEN, GLOW_PORT_MIDI, GLOW_PORT_PAD, GLOW_PORT_AUX, GLOW_PORTS };
 /* a MIDI message. pad 0: a keyboard (channel 1 keys, channels 2-16 fingers, as AFTERGLOW reads it); pad 1: a pad or
    the screen (every channel a finger) */

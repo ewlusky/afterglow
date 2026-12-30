@@ -107,6 +107,7 @@ struct glow {
      that axis is not used); only the audio thread reads and writes it */
   int16_t drive[GLOW_SOURCES][3];
   uint16_t drive_at[GLOW_SOURCES][3];   /* where each axis has it (32768: at rest) */
+  uint32_t drive_when[GLOW_SOURCES][3], drive_n;   /* and the turn it last moved in: the newest has a shared one */
 #endif
 
   /* ---- the audio thread ---- */
@@ -805,11 +806,14 @@ static void drive_rest(glow *g, int src)
 {
   for (int a = 0; a < 3; a++) {
     const int dest = g->drive[src][a];
-    int to = -1;
+    int to = -1; uint32_t age = 0;
     g->drive_at[src][a] = 32768;
     if (dest < 0) continue;
-    for (int s = 1; s < GLOW_SOURCES && to < 0; s++) if (s != src && driving(g, s) && drive_fingers(g, s))
-      for (int k = 0; k < 3; k++) if (g->drive[s][k] == dest) to = g->drive_at[s][k];
+    for (int s = 1; s < GLOW_SOURCES; s++) if (s != src && driving(g, s) && drive_fingers(g, s))
+      for (int k = 0; k < 3; k++) if (g->drive[s][k] == dest) {
+        const uint32_t ago = g->drive_n - g->drive_when[s][k];
+        if (to < 0 || ago < age) { to = g->drive_at[s][k]; age = ago; }
+      }
     if (to < 0) g->rt->g_post(PE_MOD_REST, dest, 0); else g->rt->g_post(PE_MOD, dest, to);
   }
 }
@@ -819,6 +823,7 @@ static void drive_emit(glow *g, int src, int axis, int b)
   if (dest < 0) return;
   if (b < 0) b = 0; else if (b > 65535) b = 65535;
   g->drive_at[src][axis] = (uint16_t)b;
+  g->drive_when[src][axis] = ++g->drive_n;
   g->rt->g_post(PE_MOD, dest, b);
 }
 /* how many of the player's events a command makes, at most: it is taken only when there is room for them all */

@@ -139,23 +139,17 @@ struct LoopsLayout: Equatable {
     tile = wide ? 68 : 60
     row = LoopsLayout.row(height - LoopsLayout.foot - LoopsLayout.over)
     whole = n * (tile + c) - c
-    tiles = width - side - 2 * LoopsLayout.between - tile - 112 > 130
-    guard tiles else {
-      faces = 84
-      shown = 0
-      main = width - side - LoopsLayout.between
-      return
-    }
-    faces = 112
-    let free = width - side - 2 * LoopsLayout.between, most = max(tile, free - faces - min(240, free * 0.3))
+    let large = 112.0, free = width - side - 2 * LoopsLayout.between, most = max(tile, free - large - min(240, free * 0.3))
     var room = min(whole, most)
     if room < whole {
       // (a column cut in its middle says that there are more)
       let k = ((room - tile * 0.4) / (tile + c)).rounded(.down)
       room = max(tile, min(room, k * (tile + c) + tile * 0.55))
     }
-    shown = room
-    main = free - room
+    tiles = free - room - large > 130
+    faces = tiles ? large : 84
+    shown = tiles ? room : 0
+    main = tiles ? free - room : width - side - LoopsLayout.between
   }
 
   /// A row's height when four of them fill so much.

@@ -160,6 +160,12 @@ static void shared(void)
   const float still = hub(g, 0);
   midi(g, SRC_B, 0x81, 60, 0); look(g);
   OK(fabsf(still - 1) < 2e-3f && fabsf(hub(g, 0)) < 1e-3f, "two instruments on one knob: it stays with the one that is held (%g), then rests (%g)", (double)still, (double)hub(g, 0));
+  /* three: the one that moved last has it */
+  glow_source_drive(g, 5, AGM_MACRO + 0, -1, -1);
+  midi(g, 5, 0x91, 60, 100); midi(g, 5, 0xE1, 0, 32); midi(g, SRC_A, 0x91, 60, 100); midi(g, SRC_A, 0xE1, 0, 64);
+  midi(g, SRC_B, 0x91, 60, 100); midi(g, SRC_B, 0xE1, 127, 127); look(g);
+  midi(g, SRC_A, 0x81, 60, 0); look(g);
+  OK(fabsf(hub(g, 0) - 1) < 2e-3f, "of three, the one that moved last keeps the knob (%g)", (double)hub(g, 0));
   glow_close(g);
 }
 

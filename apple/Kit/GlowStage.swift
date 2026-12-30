@@ -364,6 +364,8 @@ public final class GlowStage {
   /// The track being laid and every track's slots, as the newest picture had them.
   private var laying = -1
   private var slotsNow = [Slots](repeating: Slots(), count: GlowStage.tracks)
+  /// The first loop's bars in the last picture; 0: there is none.
+  private var firstNow = 0
   /// The seats' surfaces on the screen as touch layouts, each made when it is first asked for.
   private var glass = [GlowTouch?](repeating: nil, count: Seat.allCases.count)
 
@@ -837,6 +839,8 @@ public final class GlowStage {
   @discardableResult
   public func write(track: Int, bars: Int) -> Int? {
     guard track >= 0, track < GlowStage.tracks, bars >= 1, bars <= 64, laying != track else { return nil }
+    // (every loop is one, two, four or eight times as long as the first one: any other length is no loop here)
+    guard firstNow == 0 || [1, 2, 4, 8].contains(where: { bars == firstNow * $0 }) else { return nil }
     guard engine.soundIsKit(Int(engine.get(GS_SOUND, track))) else { return nil }
     prepareDrums(track: track)
     // (the notes are asked for this track; a groove that plays another player's kit goes on doing that)
@@ -972,6 +976,7 @@ public final class GlowStage {
         if snap.count >= past + 12 { p.punches = Punches(down: Int(snap[past + 9]), now: Int(snap[past + 10]), step: Int(snap[past + 11])) }
         let first = Int(snap[past + 1]), take = Int(snap[past + 2]), to = Int(snap[past + 3])
         p.firstBars = first
+        firstNow = first
         if p.recording >= 0 && p.recording < n {
           let was = strips[p.recording].loop.state
           if was == .recording {
