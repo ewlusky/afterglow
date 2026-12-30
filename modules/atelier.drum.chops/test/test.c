@@ -131,6 +131,10 @@ static void chance_(void)
   /* a flick of the finger chops the slice off; a soft lift lets it play out */
   { float *z[2]; for (int k = 0; k < 2; k++) { cue q[2] = { EV(0.5, AGM_NOTE_ON, 1, 36, 1), EV(0.56, AGM_NOTE_OFF, 1, 0, k ? 1.0f : 0.3f) }; c = make(SR, 0); z[k] = play(&c, 2, 96, q, 2, 0, &m); done(&c); }
     ok(peak(z[1], (int)(0.6 * SR), (int)(0.75 * SR)) < 0.3f * peak(z[0], (int)(0.6 * SR), (int)(0.75 * SR)), "a flick chops the slice off"); free(z[0]); free(z[1]); }
+  /* the song goes round while BUILD is held: it climbs on */
+  { cue q[1] = { EV(0.5, AGM_KNOB, 0, R_BUILD, 1) }; c = make(SR, 0); y = play_from(&c, 2.5, 120, q, 1, 1, 60, &m); free(y);
+    memset(hits, 0, sizeof hits); y = play_from(&c, 0.5, 120, 0, 0, 1, 0, &m); int k = 0; for (int i = 0; i < 128; i++) k += hits[i];
+    printf("  hits in half a second, late in BUILD and after the song went back: %d\n", k); ok(k >= 16, "BUILD climbs on when the song goes back"); free(y); done(&c); }
   /* the drums it tells others */
   memset(hits, 0, sizeof hits); c = make(SR, 0); y = play(&c, 4.99, 96, 0, 0, 1, &m); free(y); done(&c);
   printf("  told to others in two bars: %d kicks, %d snares, %d hats\n", hits[36], hits[38], hits[42]); int want[3] = { 0, 0, 0 }; static const int D[3] = { D_KICK, D_SNARE, D_HAT };

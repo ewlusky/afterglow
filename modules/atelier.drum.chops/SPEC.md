@@ -61,8 +61,8 @@ percussion), so the remix can play any other instrument; a pulse on each kick, t
 
 ## Where it comes from
 
-The idea is PIKOVIBE, firmware for the pikocore by the same owner (ewlusky/pikovibe, MIT). No code was copied, and none of its
-recordings: the breaks it plays are other people's records. `src/db_dice.h` is this repository's own `app/db_dice.h`, unchanged. Beats, kits,
+The idea is PIKOVIBE, firmware for the FM-1 and the VIBE FM by the same owner (ewlusky/pikovibe, MIT), made after the Erica Synths Pikocore XL. No code was copied, and none of its
+recordings: some of its kits were cut from other people's records. `src/db_dice.h` is this repository's own `app/db_dice.h`, unchanged. Beats, kits,
 sounds and drawings were made for this module. The mode ratios of a membrane are textbook physics.
 
 ## Known limits

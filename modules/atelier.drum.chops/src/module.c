@@ -347,20 +347,21 @@ static void locate(chops *c, double beats, int hard)
   double p = beats * 4 * TICKS, d = p - c->pos;
   if (!hard && fabs(d) < 0.02) return;                      /* (what rounding makes of it) */
   c->pos = p;
-  if (hard || fabs(d) > 0.6) { c->next = (int64_t)ceil(p - 1e-4); c->src_step = -1; if (c->hand) c->hbase = c->hskip = (c->next + TICKS - 1) / TICKS * TICKS; }
+  if (hard || fabs(d) > 0.6) { int64_t was = c->next; c->next = (int64_t)ceil(p - 1e-4); c->bbase += c->next - was; c->src_step = -1; if (c->hand) c->hbase = c->hskip = (c->next + TICKS - 1) / TICKS * TICKS; }
 }
+static void wake(chops *c) { c->hushed = 0; if (c->hush <= 0) c->hush = 1; }      /* (caught on its way down, it climbs back: see render) */
 static void act(chops *c, const agm_event *e)
 {
   touch_t *t;
   switch (e->what) {
-  case AGM_NOTE_ON: c->hushed = 0; c->hush = 1; if ((t = touch_of(c, e->id))) t->down = 0; hand_on(c, e); break;
+  case AGM_NOTE_ON: wake(c); if ((t = touch_of(c, e->id))) t->down = 0; hand_on(c, e); break;
   case AGM_NOTE_OFF: hand_off(c, e->id, e->v); break;
   case AGM_BEND: if ((t = touch_of(c, e->id))) t->bend = clampf(e->v, -48, 48); break;
   case AGM_PRESS: if ((t = touch_of(c, e->id))) t->press = clampf(e->v, 0, 1); break;
   case AGM_SLIDE: if ((t = touch_of(c, e->id))) t->slide = clampf(e->v, -1, 1); break;
   case AGM_KNOB: if (e->index >= 0 && e->index < ROWS && e->v == e->v) c->want[e->index] = clampf(e->v, ROW[e->index][0], ROW[e->index][1]); break;
   case AGM_TEMPO: if (e->v == e->v) c->tempo = clampf(e->v, 20, 400); break;
-  case AGM_PLAY: c->running = 1; c->hushed = 0; c->hush = 1; locate(c, 0, 1); c->lost = 1; break;       /* where, the first beat says */
+  case AGM_PLAY: c->running = 1; wake(c); locate(c, 0, 1); c->lost = 1; break;       /* where, the first beat says */
   case AGM_BEAT: if (!c->running) { c->running = 1; c->lost = 1; }                /* (put in while the song runs: the beat is all it hears of it) */
                  locate(c, e->v, c->lost); c->lost = 0; break;
   case AGM_STOP: c->running = 0; c->rolling = c->building = 0; if (!c->hand) front_set(c, 0); break;
@@ -496,6 +497,7 @@ static void render(void *me, const agm_io *io)
     float pk = 0, *ol = io->out && io->out[0] ? io->out[0] + at : 0, *or = ol && io->out[1] ? io->out[1] + at : 0;
     for (int i = 0; i < SUB; i++) {
       if (c->hushed) { c->hush -= c->irate / 0.008f; if (c->hush < 0) c->hush = 0; }
+      else if (c->hush < 1) { c->hush += c->irate / 0.002f; if (c->hush > 1) c->hush = 1; }
       float g = (g0 + (float)i * (1.0f / SUB) * (g1 - g0)) * c->hush, l = soft(L[i] * g), r = soft(R[i] * g), a = fabsf(l) > fabsf(r) ? fabsf(l) : fabsf(r);
       if (a > pk) pk = a;
       if (ol) ol[i] = l;
