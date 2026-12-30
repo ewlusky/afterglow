@@ -374,7 +374,7 @@ private struct BenchShape: View {
     VStack(spacing: 4) {
       SoundTitle()
       if field {
-        FieldHost(dial: EffectDial(x: k[0], y: k[1]), answer: answer, on: touched, ink: ink) { at in
+        FieldHost(dial: EffectDial(kind: -1, x: k[0], y: k[1]), answer: answer, on: touched, ink: ink) { at in
           touched = at != nil
           if let p = at {
             desk.turnTrack {

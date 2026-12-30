@@ -51,7 +51,7 @@ final class PadSurface: HandSurface {
     self.bare = bare
     super.init(room: PadLight.room, rate: 120, ground: bare ? nil : Ink.sun.panel)
     accessibilityLabel = "Pads"
-    accessibilityHint = "The big light dots are the home note. Press, hold, slide and let go."
+    accessibilityHint = "The pads with a bright edge are the home note. Press, hold, slide and let go."
   }
 
   required init(coder: NSCoder) { fatalError("made in code") }

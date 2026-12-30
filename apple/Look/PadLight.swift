@@ -1,8 +1,9 @@
 // The look of both apps – the pads you play: what each looks like at rest, and the light a finger makes on them.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// A pad's dot says how close to home its note is: the biggest, a cream one, is the home note; the next ones are the
-// notes that feel nearest to it. How near was measured with listeners (C. Krumhansl and E. Kessler, "Tracing the dynamic
+// A pad is a key cap: it stands on a dark foot and goes down as it is played. The home note has warm light in it and a
+// cream edge; the other notes of the scale are the brighter the nearer to home they feel. Drums have the colour of their
+// part of the kit. How near was measured with listeners (C. Krumhansl and E. Kessler, "Tracing the dynamic
 // changes in perceived tonal organization in a spatial representation of musical keys", 1982): the profile of the minor
 // keys for a scale with the minor third, of the major keys for the others. A touch is halftone light: its size and
 // heat are how hard it presses. A slide leaves a short trail; a finger that lifts leaves a ring that opens; the notes a
@@ -18,6 +19,22 @@ enum Home {
   static func strength(_ semitone: Int, minor isMinor: Bool) -> Double {
     let v = (isMinor ? minor : major)[((semitone % 12) + 12) % 12]
     return min(1, max(0, (v - 2.2) / 4.15))
+  }
+}
+
+/// The parts of a kit, in the order of Ink.parts.
+enum DrumPart: Int, CaseIterable {
+  case kick, tom, snare, percussion, hat, cymbal
+
+  /// By a drum's name, as the engine or a pack writes it.
+  static func of(_ name: String) -> DrumPart {
+    let words: [(String, DrumPart)] = [
+      ("COW", .percussion), ("KICK", .kick), ("BOOM", .kick), ("SUB", .kick), ("808", .kick), ("BASS DR", .kick), ("BD", .kick), ("TOM", .tom),
+      ("HAT", .hat), ("HH", .hat), ("OPEN", .hat), ("CLOSED", .hat), ("PEDAL", .hat), ("CRASH", .cymbal), ("CYM", .cymbal), ("RIDE", .cymbal),
+      ("SPLASH", .cymbal), ("CHINA", .cymbal), ("SNARE", .snare), ("CLAP", .snare), ("RIM", .snare), ("STICK", .snare), ("SNAP", .snare), ("SD", .snare)
+    ]
+    let n = name.uppercased()
+    return words.first { n.contains($0.0) }?.1 ?? .percussion
   }
 }
 
@@ -46,16 +63,17 @@ struct PadTile: Equatable {
   }
 }
 
-/// How a pad looks at rest: its ground, its dot, and how large the dot is (1: as wide as the pad).
+/// How a pad looks at rest: its cap, the light in the middle of it and how strong that is, and what it is lit with.
 extension PadTile {
-  func face(_ ink: Ink) -> (fill: RGB, dot: RGB, radius: Double) {
+  func face(_ ink: Ink) -> (fill: RGB, light: RGB, glow: Double, lit: RGB) {
     switch kind {
-    case .home: return (ink.rest, Ink.cream, 0.275)
-    case .scale: return (ink.deep.mix(ink.rest, 0.18 + 0.5 * strength), ink.main.mix(Ink.cream, 0.45), 0.075 + 0.2 * pow(strength, 1.15))
-    case .outside: return (Ink.board.mix(Ink.raised, 0.5), RGB(0x6B6474), 0.036)
-    case .none: return (Ink.board.mix(Ink.raised, 0.5), RGB(0x6B6474), 0)
+    case .home: return (ink.rest.mix(Ink.cream, 0.1), Ink.cream, 0.62, ink.main)
+    case .scale: return (ink.deep.mix(ink.rest, 0.2 + 0.5 * strength), ink.main, 0.1 + 0.3 * strength, ink.main)
+    case .outside: return (Ink.board.mix(Ink.raised, 0.5), Ink.edge, 0, ink.main)
+    case .none: return (Ink.board.mix(Ink.raised, 0.5), Ink.edge, 0, ink.main)
     case .drum(let heavy):
-      return (ink.deep.mix(ink.rest, 0.2 + 0.8 * heavy * heavy), heavy >= 1 ? Ink.cream : ink.main.mix(Ink.cream, 0.45), 0.05 + 0.2 * heavy)
+      let own = Ink.part(DrumPart.of(label))
+      return (own.deep.mix(own.rest, 0.62 + 0.18 * heavy), own.main, 0.14 + 0.16 * heavy, own.main)
     }
   }
   var isDrum: Bool { if case .drum = kind { return true } else { return false } }
@@ -140,33 +158,41 @@ enum PadLight {
   /// Lights a side of the pads' square: the dots of light stand on this lattice.
   static let lattice = 36
   /// The most shapes a scene comes to.
-  static let room = 2 * 25 + lattice * lattice + 96
+  static let room = 4 * 25 + lattice * lattice + 96
 
   /// 3 x 5 numbers for the count-in, on the pads' middle columns.
   private static let digit: [Int: [Character]] = [
     4: Array("101101111001001"), 3: Array("111001111001111"), 2: Array("111001111100111"), 1: Array("010110010010111")
   ]
 
+  /// A pad: its foot, its cap and the light in it. `on`: how strongly it is lit (PadLamp); it goes down as much. `back`: how
+  /// far it has stepped back behind a touch, 0 ... 1.
+  static func cap(_ t: PadTile, x: Double, y: Double, width w: Double, height h: Double, corner: Double, ink: Ink, on: Double = 0, back: Double = 0, in list: inout LightList) {
+    let face = t.face(ink), small = min(w, h), deep = min(5, max(1.5, small * 0.06)), fill = back > 0.01 ? face.fill.mix(ink.panel, min(1, back * 1.15)) : face.fill
+    list.box(x: x, y: y, width: w, height: h, corner: corner, fill.darker(0.42))
+    var (cx, cy, cw, ch) = (x, y + 0.8 * deep * min(1, on / PadLamp.most), w, h - deep)
+    if t.kind == .home {
+      let edge = min(2.5, max(1, small * 0.032))
+      list.box(x: cx, y: cy, width: cw, height: ch, corner: corner, Ink.cream.mix(ink.main, 0.18))
+      (cx, cy, cw, ch) = (cx + edge, cy + edge, cw - 2 * edge, ch - 2 * edge)
+    }
+    list.box(x: cx, y: cy, width: cw, height: ch, corner: corner * 0.92, fill.mix(face.lit, on), lift: PadLamp.lift + 0.05, rim: PadLamp.rim + 0.06)
+    list.glow(cx + cw / 2, cy + ch / 2, small * 0.47, face.light, alpha: face.glow * (t.kind == .home ? 1 : 1 - 0.6 * back))
+  }
+
   static func draw(_ s: PadScene, touches: [PadTouch], rings: [PadRing], at origin: (x: Double, y: Double), in list: inout LightList) {
     let ink = s.ink, cell = s.cell, n = s.side
     let gap = max(2, cell * 0.0725), w = cell - gap, z = cell / 82.8 * Double(n) / 5
-    func low(_ c: RGB) -> RGB { s.dim > 0.01 ? c.mix(ink.panel, min(1, s.dim * 1.15)) : c }
     let number = n == 5 ? digit[s.count] : nil
     for i in 0..<(n * n) {
       let t = i < s.tiles.count ? s.tiles[i] : PadTile(), c = i % n, r = i / n
       let x = origin.x + Double(c) * cell + gap / 2, y = origin.y + Double(n - 1 - r) * cell + gap / 2
-      let cx = x + w / 2, cy = y + w / 2, corner = w * 0.17
-      let face = t.face(ink), radius = w * face.radius
+      let corner = w * 0.17
       if let number = number, c > 0, c < 4, number[(n - 1 - r) * 3 + c - 1] == "1" {
         list.box(x: x, y: y, width: w, height: w, corner: corner, ink.main.mix(ink.hot, s.calm ? 0.5 : 0.9 - 0.75 * s.beat))
-        if t.kind == .home { list.dot(cx, cy, radius + 3, ink.deep) }
-        list.dot(cx, cy, radius + (t.kind == .home ? 0 : 1), t.kind == .home ? .white : ink.deep)
         continue
       }
-      let on = i < s.lit.count ? s.lit[i] : 0
-      list.box(x: x, y: y, width: w, height: w, corner: corner, low(face.fill).mix(ink.main, on), lift: PadLamp.lift, rim: PadLamp.rim)
-      // (a drum's dot stands under its name)
-      list.dot(cx, t.isDrum ? y + w * 0.61 : cy, radius, s.dim > 0.01 && t.kind != .home ? face.dot.mix(ink.panel, s.dim * 0.35) : face.dot)
+      cap(t, x: x, y: y, width: w, height: w, corner: corner, ink: ink, on: i < s.lit.count ? s.lit[i] : 0, back: s.dim, in: &list)
     }
     light(touches, rings, columns: lattice, rows: lattice, pitch: s.size / Double(lattice), z: z, ink: ink, calm: s.calm, at: origin, in: &list)
   }
