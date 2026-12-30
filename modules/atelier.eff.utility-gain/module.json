@@ -1,0 +1,67 @@
+{
+  "id": "atelier.eff.utility-gain",
+  "kind": "effect",
+  "family": "tone",
+  "name": "Utility Gain",
+  "version": 1,
+  "about": "A clean gain, pan, width and channel routing effect.",
+  "tags": ["gain", "pan", "width", "utility", "mix"],
+  "caps": { "abi": 1, "loadQ8": 2, "loadFrom": "guess" },
+  "rows": [
+    { "key": "gain", "index": 0, "name": "Gain", "def": 0, "min": -100, "max": 36, "unit": "db", "curve": "lin", "main": true },
+    { "key": "pan", "index": 1, "name": "Pan", "def": 0.0, "min": -1, "max": 1, "unit": "pan", "curve": "lin", "main": true },
+    { "key": "width", "index": 2, "name": "Width", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "phaseL", "index": 3, "name": "Phase L", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "phaseR", "index": 4, "name": "Phase R", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "output", "index": 5, "name": "Output", "def": 0, "min": 0, "max": 3, "unit": "enum", "choices": ["Stereo", "Left", "Right", "Swap"], "main": false }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Gain",
+        "sections": [
+          { "name": "Level", "items": [
+            { "as": "knob", "row": "gain" },
+            { "as": "knob", "row": "pan" },
+            { "as": "knob", "row": "width" }
+          ] },
+          { "name": "Routing", "items": [
+            { "as": "switch", "row": "phaseL" },
+            { "as": "switch", "row": "phaseR" },
+            { "as": "choice", "row": "output" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "width", "y": "pan" }
+  },
+  "look": {
+    "colors": {
+      "back": "#0a0f0c",
+      "panel": "#152019",
+      "ink": "#e7f2ea",
+      "accent": "#58d68d",
+      "glow": "#b6f5d1"
+    },
+    "knob": "bar",
+    "letters": "mono",
+    "face": {
+      "height": 430,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 50, "y": 40, "w": 540, "h": 170, "color": "#b6f5d1" },
+        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 30, "w": 210, "h": 210, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "knob", "row": "gain", "x": 60, "y": 280, "w": 110, "h": 110 },
+        { "as": "knob", "row": "pan", "x": 210, "y": 280, "w": 110, "h": 110 },
+        { "as": "knob", "row": "width", "x": 360, "y": 280, "w": 110, "h": 110 },
+        { "as": "switch", "row": "phaseL", "x": 510, "y": 280, "w": 110, "h": 110 },
+        { "as": "switch", "row": "phaseR", "x": 660, "y": 280, "w": 110, "h": 110 },
+        { "as": "choice", "row": "output", "x": 810, "y": 280, "w": 110, "h": 110 }
+      ]
+    }
+  }
+}
