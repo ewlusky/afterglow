@@ -34,7 +34,8 @@ typedef struct {
     float im[PR_PARTIALS];
     float mc[PR_PARTIALS];
     float ms[PR_PARTIALS];
-    float mg[PR_PARTIALS];
+    float mg[PR_PARTIALS];      /* how loud each partial is now, and its way through a sub-block */
+    float step[PR_PARTIALS];
     uint32_t rng;
 } prism_voice;
 
@@ -219,11 +220,12 @@ static void prism_note_on(void *mem, int id, int key, float strike)
         }
     }
     if (!v) {
-        float best = 2.0f;
+        float best = 4.0f;   /* a note still held goes last: one that began just now has no envelope yet */
         int best_i = 0;
         for (i = 0; i < PR_VOICES; ++i) {
-            if (st->voices[i].env < best) {
-                best = st->voices[i].env;
+            float e = st->voices[i].env + (st->voices[i].held ? 2.0f : 0.0f);
+            if (e < best) {
+                best = e;
                 best_i = i;
             }
         }
@@ -366,33 +368,29 @@ static void prism_setup_voice(struct prism_state *st, prism_voice *v, int vi, in
         wb *= roll;
     }
     if (wsum < 1.0e-6f) wsum = 1.0f;
+    a0 = 0.55f + 0.45f * v->strike;
 
     for (m = 0; m < PR_PARTIALS; ++m) {
         float w = tw[m] / wsum;
-        float f = tf[m];
-        if (w <= 0.0f || f > 0.45f * st->rate || f < 1.0f) {
-            v->mc[m] = 1.0f;
-            v->ms[m] = 0.0f;
-            v->mg[m] = 0.0f;
-        } else {
-            float ang = PR_TWO_PI * f / st->rate;
-            v->mc[m] = cosf(ang);
-            v->ms[m] = sinf(ang);
-            v->mg[m] = w;
-        }
-    }
-
-    if (v->fresh) {
-        a0 = 0.55f + 0.45f * v->strike;
-        for (m = 0; m < PR_PARTIALS; ++m) {
-            float boost = 1.0f + 0.45f * v->strike * ((float)m / (float)(PR_PARTIALS - 1));
-            float amp = v->mg[m] * a0 * boost;
+        float ang = PR_TWO_PI * pr_clamp(tf[m], 1.0f, 0.45f * st->rate) / st->rate;
+        float amp = w * a0 * (1.0f + 0.45f * v->strike * ((float)m / (float)(PR_PARTIALS - 1)));
+        v->mc[m] = cosf(ang);
+        v->ms[m] = sinf(ang);
+        if (v->fresh) {
             float ph = 2.39996323f * (float)m + 0.4f * (float)vi;
-            v->re[m] = amp * cosf(ph);
-            v->im[m] = amp * sinf(ph);
+            v->re[m] = cosf(ph);
+            v->im[m] = sinf(ph);
+            v->mg[m] = amp;
+        } else {
+            /* (rounding must not make a long note louder or softer) */
+            float keep = 1.5f - 0.5f * (v->re[m] * v->re[m] + v->im[m] * v->im[m]);
+            v->re[m] *= keep;
+            v->im[m] *= keep;
         }
-        v->fresh = 0;
+        /* a held note follows press, slide and the knobs */
+        v->step[m] = (amp - v->mg[m]) / (float)n;
     }
+    v->fresh = 0;
 }
 
 static void prism_render(void *mem, float *out_l, float *out_r, int frames)
@@ -456,8 +454,9 @@ static void prism_render(void *mem, float *out_l, float *out_r, int frames)
                     float ni = re * ms + im * mc;
                     v->re[m] = nr;
                     v->im[m] = ni;
-                    sum_l += nr * st->pan_l[m];
-                    sum_r += nr * st->pan_r[m];
+                    v->mg[m] += v->step[m];
+                    sum_l += nr * v->mg[m] * st->pan_l[m];
+                    sum_r += nr * v->mg[m] * st->pan_r[m];
                 }
                 air_sig = st->air_amt * v->air_z;
                 sum_l += air_sig;

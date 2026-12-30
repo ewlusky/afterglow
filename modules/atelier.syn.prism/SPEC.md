@@ -63,16 +63,17 @@ Main rows (7, limit 8): `stretch`, `formant`, `tilt`, `air`, `shimmer`, `drive`,
      Weight `w = roll^m * (0.22 + 0.78*(e1 + 0.35*e2))` with
      `e1 = exp(-0.5*((f-fc)/(0.55*fc))^2)`, `e2 = exp(-0.5*((f-2.6*fc)/(0.65*fc))^2)`; weight is 0
      when `f > 0.45*sr` or `f < 1`. Normalize weights so `sum(w) = 1`.
-     For each nonzero weight: `ang = 2*pi*f/sr`, `mc = cos(ang)`, `ms = sin(ang)`, `mg = w`.
-  4. Fresh note: `a0 = 0.55 + 0.45*strike`; per partial `amp = mg*a0*(1 + 0.45*strike*m/11)`;
-     phase `ph = 2.39996323*m + 0.4*voice_index`; `re = amp*cos(ph)`, `im = amp*sin(ph)`.
+     `ang = 2*pi*f/sr` (f clamped 1 .. 0.45*sr), `mc = cos(ang)`, `ms = sin(ang)`.
+  4. `a0 = 0.55 + 0.45*strike`; per partial `amp = w*a0*(1 + 0.45*strike*m/11)`; `mg` ramps to it over the
+     sub-block, so a held note follows press, slide and the knobs. Fresh note: `mg = amp`,
+     phase `ph = 2.39996323*m + 0.4*voice_index`; `re = cos(ph)`, `im = sin(ph)`.
 - **Per sample while active:**
   1. Gate env: held -> `env += attack_coeff*(1-env)`; after off -> `env += release_coeff*(0-env)`;
      deactivate below `1e-4`. Smooth bend/press/slide toward targets with `glide_coeff`.
   2. Noise `u` from LCG `state = state*1664525 + 1013904223`, `u = (state >> 8)/8388608 - 1`;
      `air_z += air_a*(u - air_z)`.
   3. For each partial: unit rotation `nr = re*mc - im*ms`, `ni = re*ms + im*mc`; store; accumulate
-     `sum_l += nr*pan_l[m]`, `sum_r += nr*pan_r[m]`. Add `air_sig = air_amt*air_z` equally to both.
+     `sum_l += nr*mg*pan_l[m]`, `sum_r += nr*mg*pan_r[m]`. Add `air_sig = air_amt*air_z` equally to both.
   4. Shape: `x = sum*(1 + 0.30*d_eff*|sum|)`; gain `g = env*out_gain*(0.65 + 0.75*press_cur)*sh_mod`;
      add `x*g` into left/right.
 - **Mix:** DC blocker per channel `y = x - x1 + 0.995*y1`; final soft limiter `y/(1+|y|)` bounds output
