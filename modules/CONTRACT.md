@@ -3,8 +3,8 @@
 Every rule of a module. [README.md](README.md) shows the way through them, [agm.h](agm.h) is the interface in C, and
 [kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
 
-**State on 30 December 2026: a draft.** The kit works. The app does not load modules yet, and it doesn't draw faces or cables
-yet. Until the first module plays in the app, names may still change.
+**State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's
+place, key and chord. Nothing saves a module's knobs, draws its face or connects cables yet. Until the first module is in the app, names may still change.
 
 ## The folder
 
@@ -38,7 +38,7 @@ A copy is one use of the module. The same module in two slots is two copies, whi
 | Call | When | Rule |
 |---|---|---|
 | `size` | first | Bytes one copy needs, up to 32 MB. 0: it can't run. Files of a pack don't count |
-| `open` | once | `me` is that much memory, all zero, aligned to 64 bytes. May take a while: this is where tables are filled. Return 1 |
+| `open` | once | `me` is that much memory, all zero, aligned to 64 bytes. This is where tables are filled. It never runs on the audio thread, but keep it under 0.1 s, because a song may open many copies. Return 1 |
 | `sound` | once, after `open`. May be 0 | The name of the sound, for whatever is not a knob, such as which recordings to use. If every sound is made of knobs, leave it 0. Return 1 if you know the name, 0 if not |
 | `restore` | once, if the song has a save | See [Saving](#saving) |
 | `say` | before any `render` | One event. It counts from the first frame of the next `render` |
@@ -67,6 +67,9 @@ A copy is one use of the module. The same module in two slots is two copies, whi
 - **Beat.** While the song plays, `AGM_BEAT` comes before every `render`. The song can jump, so take it as it comes. With
   `AGM_STOP` the beats stop, and held notes stay held.
 - **Key and chord** are a root and a set of notes. Bit 0 is the root, bit 7 the fifth: C major is `0xAB5`, a minor chord `0x89`.
+  The chord is the one that Atelier's chords make, on any instrument, for as long as it is held or an arp plays it.
+- **A copy made while the song plays** hears `AGM_PLAY` and then `AGM_BEAT` before its first `render`, with the song's place at that moment. So don't wait
+  for beat 0 to begin.
 - `AGM_QUIET` stops everything, echoes too: silent within 960 frames at any rate (10 ms at 96,000), without a click.
 - When no note is held and the song has stopped, the sound ends within 30 seconds. So a note off always lets a very long tail end,
   even in an instrument that rings on. A held note may ring as long as it likes.
@@ -103,11 +106,11 @@ The example's file shows every part. Unknown fields are ignored.
 - **A key is never renamed, moved or used again**, because songs hold it. New rows go at the end.
 - `name` is what the player reads, up to 16 characters.
 - `unit`: `norm` (0 to 1), `pan` (-1 to 1), `gain`, `s`, `ms`, `hz`, `db`, `ratio`, `semis`, `deg`, `beats`, `percent`, `bool` (0 or 1),
-  `enum` (0 to max in whole numbers, with `choices`, a name for each).
+  `enum` (0 to max in whole numbers, with `choices`, a name for each), `count` (whole numbers from `min` to `max`, shown as they are).
 - `curve`: `lin`, or `log` for times and frequencies (then `min` is above 0). It says how the knob's travel maps to its range.
 - `main`: one to eight, the best ones to play with first. They get the best places on the devices.
 - A touch or a cable **moves a knob for a moment** and lets it spring back. You just get the sum as `AGM_KNOB`, often many times a
-  second. So every knob except `bool` and `enum` has to move without clicks.
+  second. So every knob except `bool`, `enum` and `count` has to move without clicks.
 - A knob normally changes the notes already sounding. Where that makes no sense, such as the material of a struck bar, it may count
   from the next note on.
 
@@ -171,7 +174,7 @@ Optional, and wanted: every module may have an art style of its own.
 | `envelope`, `steps` | `rows` |
 | `field` | `x_row`, `y_row`: a surface on the screen for two knobs |
 | `text` | `text`, `size` (16 or more), `color` |
-| `picture` | `file`. With `by` (a number in `view`), `move` (`turn fade right up grow`) and `to` it moves with the sound: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size) |
+| `picture` | `file`. With `by` (a number in `view`), `move` (`turn fade right up grow`) and `to` it moves with the sound: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to` |
 | `curve` | `view`: `[first, count]`, a line through these numbers, and `color` |
 
 - `art` is the picture behind everything: `art/<name>.svg`, `.png` or `.jpg`. Make a png about 2000 pixels wide.

@@ -1055,6 +1055,38 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(Dials.wear(d, engine), d, "and back")
   }
 
+  func testWhatWasTurnedOnASynthIsKept() throws {
+    let name = "turned-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    XCTAssertNil(SynthKnobs.kept(in: store))
+    var t = SynthKnobs()
+    t.set("/module/a/One", "cutoff", 440)
+    t.set("/module/a/One", "drive", 0.25)
+    t.set("/module/a/Two", "cutoff", 100)
+    t.set("/module/a/Two", "cutoff", nil)
+    XCTAssertEqual(t.of, ["/module/a/One": ["cutoff": 440, "drive": 0.25]], "nothing is kept of a sound that is as it came")
+    t.keep(in: store)
+    XCTAssertEqual(SynthKnobs.kept(in: store), t)
+    t.reset("/module/a/One")
+    XCTAssertEqual(t, SynthKnobs())
+  }
+
+  /// Every knob of a synth is on one of its screens once, and nothing is wider than the room.
+  func testASynthsKnobsFitTheRoom() {
+    func c(_ i: Int, _ k: GlowInstrument.Control.Kind = .knob) -> GlowInstrument.Control { GlowInstrument.Control(kind: k, rows: [i], part: "") }
+    let pages = [GlowInstrument.Page(name: "Tone", controls: (0..<9).map { c($0) }), GlowInstrument.Page(name: "Steps", controls: [c(9), c(10, .steps), c(11)])]
+    for (w, h) in [(324.0, 240.0), (324, 290), (700, 500), (60, 60)] {
+      let s = SynthScreen.fit(pages, width: w, height: h), all = s.flatMap { $0.lines.flatMap { $0.flatMap { $0.rows } } }
+      XCTAssertEqual(all, Array(0..<12), "\(w)x\(h)")
+      for l in s.flatMap({ $0.lines }) {
+        XCTAssertLessThanOrEqual(l.count, max(1, Int(w / SynthScreen.cell.width)))
+        XCTAssertTrue(l.count == 1 || !l.contains { $0.kind == .steps })
+      }
+      XCTAssertEqual(Set(s.map { $0.title }).count, s.count)
+    }
+    XCTAssertEqual(SynthScreen.fit(pages, width: 324, height: 290).map { $0.title }, ["Tone", "Tone 2", "Steps", "Steps 2"])
+  }
+
   /// A song as the first build with songs writes it, letter for letter: every later one has to open it with all it has. A word
   /// that a later build adds does no harm, and dials that make no sense do not cost the song.
   func testASongOpensWithAllItHas() throws {
@@ -1076,6 +1108,7 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(s.name, "Rain")
     XCTAssertEqual(s.count, 3)
     XCTAssertEqual(s.body.stage.sounds, [28, 0, 10, 21])
+    XCTAssertEqual(s.body.turned, SynthKnobs())
     XCTAssertEqual(s.body.stage.packs[1], "a pack/a sound")
     XCTAssertEqual(s.body.stage.levels, [0.5, 0.25, 0.75, 1])
     XCTAssertEqual(s.body.stage.pans, [-0.5, 0, 0.5, 0])
