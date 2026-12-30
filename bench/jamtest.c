@@ -562,6 +562,20 @@ static void in_key(void)
     int h = image(IM[2]);
     CHECK(got && h == g && moved(IM[1], IM[2], g, w == 2 ? -5 : 0, &notes, &moves), "kept in G and opened again, %s: right", HOW[w]);
   }
+  /* a song opened as the apps do it: its loops first, then its sounds and its key, and a kit of a person's own long after. Nothing
+     of it moves, also when its file is from before files said their key; and the next key moves it */
+  for (int w = 0; w < 4; w++) {
+    memcpy(IM[3], IM[1], (size_t)g); if (w & 1) IM[3][20] = 0;
+    fresh(120, AGL_CLICK_OFF); agp_set.key = 2; const int kit = ag_prm.tr[3].sound; ag_prm.tr[3].sound = ag_prm.tr[0].sound; block();
+    lay(1, 4); agp_set.lp_full = 2; if (w & 2) block();
+    int got = agp_song_load(IM[3], g); if (w & 2) block();
+    agp_set.key = 7; if (w & 2) block();
+    agp_set.lp_full = 1; block(); block(); ag_prm.tr[3].sound = kit; block();
+    int h = image(IM[2]);
+    CHECK(got && h == g && !memcmp(IM[1], IM[2], (size_t)g), "a song in G opened over one in D, its key after its loops%s%s: byte for byte as it was kept", w & 1 ? ", from a file that says no key" : "", w & 2 ? ", with sound made in between" : "");
+    agp_set.key = 9; block(); block(); h = image(IM[2]);
+    CHECK(h == g && moved(IM[1], IM[2], g, 2, &notes, &moves), "and to A it moves by two");
+  }
   /* what sounds goes on at once in the new key */
   fresh(120, AGL_CLICK_OFF); agp_post(PE_REC, 0, 0); block(); wait(0.05); agp_midi_pad(0x91, 60, 100); wait(15.4 * beat()); agp_midi_pad(0x81, 60, 40); agp_post(PE_REC, 0, 0); wait(6 * beat());
   nev = 0; double t = sec(); agp_set.key = 2; wait(0.4); m = pitches(0, 1e9, 0, q, 8); ons(0, 1e9, 0, y, 8);

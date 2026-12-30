@@ -120,7 +120,8 @@ typedef struct {
   volatile int32_t lp_full;           /* (native) 1: the loops as the apps have them. A new loop's first beat is heard the first
                                          time round, a touch held all the way round sounds all the way round, what is down
                                          in a loop goes on when its sound changes, and the loops go with the key (not a
-                                         kit's). 0: as the pages' loops do */
+                                         kit's). 2: the same, but a key that comes now moves nothing: it is that of the
+                                         song whose loops were just put in. 0: as the pages' loops do */
 #endif
 #ifdef AG_GROOVE
   agp_groove_t gv;                    /* (the iPad's ATELIER Drums) the groove */

@@ -1792,16 +1792,16 @@ static void lp_advance(void)
 static void lp_rekey(void)                           /* the key moved: the loops with it, at once */
 {
   if (!agp_set.lp_full) { lp_home_here(); return; }
+  if (agp_set.lp_full == 2) return;                  /* (a song is being opened: the key that comes is its own) */
+  if (lp_home < 0) lp_home_here();
   const int to = lp_off + tr_near(agp_set.key - lp_home), by = to - lp_tr;
   if (!by) return;
-  int moved = 0;
   lp_tr = to;
   for (int t = 0; t < AG_TRACKS; t++) {
     const int kit = is_kit(t);
     for (int s = 0; s < AGL_SLOTS; s++) {
       ltrack *k = sl_at(t, s);
       if (kit) for (int i = 0; i < k->nl; i++) k->tr0[i] = (int16_t)(k->tr0[i] + by);   /* (drums stay as they are) */
-      else if (k->bars) moved = 1;
     }
     if (kit) { for (int i = 0; i < hi_n; i++) if (HI[ho[i]].t == t) for (int l = 0; l < AGL_LAYERS; l++) HI[ho[i]].k.tr0[l] = (int16_t)(HI[ho[i]].k.tr0[l] + by); continue; }
     for (int j = 0; j < LP_POLY; j++) {              /* (what sounds in them goes on in the new key; what is nearly over ends) */
@@ -1811,8 +1811,8 @@ static void lp_rekey(void)                           /* the key moved: the loops
       ct_off(s, 0.5f); LN[t][j].on = 2; lp_recut[t] = 1;
     }
   }
-  if (moved) LP_CHANGED();
-  if (!lp_any() && rec_t < 0) lp_home_here();
+  if (lp_any()) LP_CHANGED();                        /* (drums alone too: the key they are kept in is another) */
+  else if (rec_t < 0) lp_home_here();
 }
 #endif
 /* the clicks and the loops' events that fall in this block; the arps' ticks when the clock leads them */
@@ -2050,6 +2050,9 @@ static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint3
   for (int i = 0; i < AGL_LAYERS; i++) k->ly0[i] = ly[i];
   k->bars = bars; k->nl = nl; k->nlap = nlap; k->st = AGL_PLAY; k->ph = 0; k->rel = 0; k->ph0 = 0; k->target = 0;
   k->ser = 0; k->full = 0;
+#ifdef AG_LOOP_SLOTS
+  for (int i = 0; i < AGL_LAYERS; i++) k->tr0[i] = (int16_t)lp_tr;   /* (as it was kept, in the key it was kept in) */
+#endif
   return 1;
 }
 #ifdef AG_LOOP_SLOTS
@@ -2170,7 +2173,7 @@ int agp_song_read(uint32_t off, void *dst, int n)
 static void ks_none(void)                            /* no loop in any slot, every track at its first */
 {
   kp_clear();
-  lp_tr = lp_off = 0; lp_home = agp_set.key;
+  lp_tr = lp_off = 0; lp_home = -1;                  /* (in the key there is when lp_rekey asks next) */
   for (int t = 0; t < AG_TRACKS; t++) { lk_slot[t] = 0; kr_from[t] = kr_id[t]; }   /* (what was played was the other song's) */
 }
 int agp_song_load(const uint8_t *in, int size)
