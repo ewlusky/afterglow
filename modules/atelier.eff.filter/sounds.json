@@ -1,0 +1,17 @@
+{
+  "sounds": [
+    { "name": "Clean Lowpass" },
+    { "name": "Resonant Sweep", "knobs": {
+      "type": 1, "cutoff": 1200, "resonance": 70, "drive": 6, "mix": 1
+    } },
+    { "name": "Comb Chamber", "knobs": {
+      "type": 6, "combDelay": 6, "combMix": 0.6, "combFeedback": 0.5, "mix": 0.8
+    } },
+    { "name": "Saturated Fold", "knobs": {
+      "type": 14, "cutoff": 8000, "resonance": 20, "drive": 6, "shapeBias": 40, "shapeLevel": 0.7, "toneOn": 1, "tonePost": 1, "toneHP": 120, "toneLP": 6000, "mix": 0.9
+    } },
+    { "name": "Tone Plate", "knobs": {
+      "type": 7, "cutoff": 5000, "resonance": 30, "toneOn": 1, "tonePost": 0, "toneHP": 80, "toneLP": 3000, "mix": 0.9
+    } }
+  ]
+}
