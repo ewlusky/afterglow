@@ -23,13 +23,13 @@ Rows are in source config order: pitch, resonance, depth, rate, phase, mix, sync
 | key | index | name | unit | range | curve | default | source mapping / meaning |
 |---|---|---|---|---|---|---|---|
 | `pitch` | 0 | Pitch | `hz` | 20..20000 | log | 1000 | Center of the allpass sweep. Source normalized `norm = log(hz/20)/log(1000)`; source `pitchHz = 20*1000^norm` (default 1000 Hz = norm 0.56632334). |
-| `resonance` | 1 | Resonance | `percent` | 0..100 | lin | 30 | Feedback amount (`resonance = percent/100`). Source default 0.3. |
-| `depth` | 2 | Depth | `semis` | -288..288 | lin | 12 | Sweep span. Source `octave = triangle*(48*depth_norm - 24)`; `depth_norm = (semis+288)/576`, so the multiplier span is `semis/12` octaves (default 12 semis = 1 octave; 0 = no sweep; negative reverses). |
+| `resonance` | 1 | Resonance | `percent` | 0..100 | lin | 30 | Feedback amount: `resonance = min(0.98, percent/100)`. Source default 0.3. The 0.98 loop cap was added on review (source 100% never fades); only values above 98% change, no preset changes. |
+| `depth` | 2 | Depth | `semis` | -60..60 | lin | 12 | Sweep span. Source `octave = triangle*(48*depth_norm - 24)`; `depth_norm = (semis+288)/576`, so the multiplier span is `semis/12` octaves (default 12 semis = 1 octave; 0 = no sweep; negative reverses). Range narrowed to -60..60 semis (5 octaves each way) on review; source allows -288..288, too wide to set by hand. Presets use 6..36 semis. |
 | `rate` | 3 | Rate | `hz` | 0.03..64 | log | 0.416806 | LFO rate. Free mode uses this Hz directly (`phaseAdvanceHz = clamps the row to 0.03..64`). The source's approximate norm-to-Hz curve gives 0.416806 Hz at its default norm 0.4099999964; the real row replaces that approximation with the exact frequency. |
 | `phase` | 4 | Phase | `deg` | 0..359 | lin | 0 | Right channel LFO offset: source `phaseOffset = 2*pi*(deg/360)`. Max 359 deg because 360 deg equals 0 (source normalized 1 is equivalent to 0). |
 | `mix` | 5 | Mix | `norm` | 0..1 | lin | 0.5 | Dry/wet mix (`dryWet` in source). |
 | `sync` | 6 | Sync | `bool` | 0..1 | lin | 1 | 1: tempo-synced beat grid (source default true). 0: free rate in Hz. |
-| `feedback` | 7 | Feedback | `bool` | 0..1 | lin | 0 | Source `feedback` toggle: `feedbackSign = feedback ? -1 : +1` (sign of input and resonance feedback). Smoothed linearly as `1 - 2*v` so settled values are +/-1. |
+| `feedback` | 7 | Invert | `bool` | 0..1 | lin | 0 | Source `feedback` toggle: `feedbackSign = feedback ? -1 : +1` (sign of input and resonance feedback). Row key stays `feedback`; display name is Invert (review suggestion, like Flanger). Smoothed linearly as `1 - 2*v` so settled values are +/-1. |
 | `stages` | 8 | Stages | `enum` | 0..3 | lin | 2 | Choices `["4","6","8","12"]` -> 4, 6, 8 or 12 allpass stages per channel (source default 2 = 8). |
 
 ### Synced rate grid
@@ -67,19 +67,29 @@ as the source default norm 0.36). `AGM_TEMPO` updates the synced rate immediatel
     `((signal^2 + 27)*signal) / (9*signal^2 + 27)`;
   - for each stage: `delta = (((noise - signal) - input_hist) - delta) * coeff[ch] + delta`;
     `input_hist = signal`; `signal += delta`;
+  - Stages change fade (review fix): both the old and new stage counts run through the cascade;
+    `from` is the signal after `stage_from` stages and `to` after `stage_count` stages; output
+    `signal = from + stage_fade*(to - from)` with `stage_fade` rising by `1/(0.020*sr)` per
+    sample over 20 ms. One change at a time; a Stages move made during a fade is picked up when
+    the fade finishes (dirty flag). Settled stage_count uses the cascade unchanged.
   - `feedbackState[ch] = signal - low[ch]`; `low[ch] += 0.1 * coeff[ch] * feedbackState[ch]`;
   - wet = finiteSample(signal); output = `limit(finiteSample((1-mix)*dry + mix*wet))`.
 - Fix: wet right channel processes `dryRight` (`raw_r`); source line passes `dryLeft` to both
   channels. Left impulse with right silence and mix 1 gives right peak 0.
 - Startup fix: `open`, first render and `AGM_QUIET` initialize `coefficient` directly to the
   target at phase 0 (right with phase offset), remaining 0, instead of the source's 64 samples of
-  coefficient 0 followed by a ramp. No zero-coefficient startup.
+  coefficient 0 followed by a ramp. No zero-coefficient startup. They also set `stage_count` to
+  the Stages row, `stage_from = stage_count`, `stage_fade = 1`.
+- Resonance cap (review fix): effective `resonance = min(0.98, percent/100)`; source 100% loop
+  never fades (Claude measured -5 dB after 30 s at 8 stages). Only values above 98% change; no
+  preset changes.
 - `AGM_QUIET` clears phase, chunk counter, coefficients/targets/steps/remaining, low, feedback,
-  histories, random = 1 and scope.
+  histories, stage fade state, random = 1 and scope.
 - Module additions: 20 ms row smoothing per 32-frame block for continuous rows (snap on open,
-  first render and `AGM_QUIET`); `stages` snaps immediately. Inputs are sanitized with
-  `finiteValue` (NaN/Inf -> 0); output guarded to +/-15.999. With `mix = 0`, finite inputs within
-  +/-15.999 are copied bit for bit (including signed zero) while the allpass state still runs.
+  first render and `AGM_QUIET`); `stages` takes effect through the 20 ms two-cascade fade above.
+  Inputs are sanitized with `finiteValue` (NaN/Inf -> 0); output guarded to +/-15.999. With
+  `mix = 0`, finite inputs within +/-15.999 are copied bit for bit (including signed zero) while
+  the allpass state still runs.
 - **View:** scope: 256-entry x 4-frame history from the latest rising zero crossing (64 curve
   points) plus peak meter at 64.
 - **Look:** deep blue/cyan with pale ice accents, cap knobs, mono letters; own `art/face.svg`
@@ -93,7 +103,7 @@ as the source default norm 0.36). `AGM_TEMPO` updates the synced rate immediatel
 
 Built with MSVC (`cl /O2`) against `module.c`:
 
-- State 1736 bytes (one copy 1.7 KB); ramp frames 64 at 48 kHz.
+- State 1752 bytes (one copy 1.7 KB); ramp frames 64 at 48 kHz.
 - Defaults: pitch 1000 Hz, resonance 0.3, sweep 12 semis, rate 0.416806 Hz, phase 0, mix 0.5,
   sync 1, sign 1, stages 8; synced phase advance 1.0 Hz at 120 bpm; default target coefficient
   0.063355382 (fastPow2 approximation; exact exp form 0.063353979).
@@ -105,23 +115,30 @@ Built with MSVC (`cl /O2`) against `module.c`:
   NaN/Inf -> 0; +/-20 -> +/-15.999.
 - Left impulse only, mix 1, resonance 0: left peak 0.598625, right peak 0.000000 (wetRight uses
   right input fix).
-- Extreme: pitch 20000 Hz, resonance 100%, depth 288, rate 64, phase 359, sync 0, feedback 1,
-  stages 12, mix 1, +/-4.0 sine with NaN/Inf samples -> finite, peak 3.1830. After `AGM_QUIET`,
-  1000 frames peak 0.
+- Extreme: pitch 20000 Hz, resonance 100%, depth 288 (clamped to 60 semis), rate 64, phase 359,
+  sync 0, feedback 1, stages 12, mix 1, +/-4.0 sine with NaN/Inf samples -> finite, peak 3.1950.
+  After `AGM_QUIET`, 1000 frames peak 0.
+- Resonance cap / fade (review fix): Resonance row 100 -> `resonance = 0.980000`; 8 stages,
+  mix 0.5, sync 0, 1 s of 0.1 noise then 2 s silence: before -19.68 dB, after 2 s -197.25 dB
+  (drop 177.6 dB); 12 stages: before -19.99 dB, after 2 s -188.66 dB (drop 168.7 dB).
+- Depth clamp (review fix): Depth row 288 -> sweep 60.000 semis; row -288 -> -60.000 semis.
+- Stages fade (review fix): 110 Hz 0.1 sine, mix 1, resonance 0: 4 -> 12 stages bends 0.00018
+  (stage_from 4, stage_count 12, fade 1 after 20 ms); 12 -> 4 stages bends 0.00021 (stage_from
+  12, stage_count 4). Claude measured 0.030 and 0.071 without the fade, 0.0001 with it.
 
-## Common test result (module kit on main `4655855`, 30 Dec 2026)
+## Common test result (module kit on main `5ddd7b1`, 30 Dec 2026)
 
 Run `python modules/kit/check.py modules/atelier.eff.phaser` with Python 3.13 + `ziglang`
-0.17.1 (main includes PR #249 sine checks for loud starts, lean and knob edges):
+0.17.1 on main `5ddd7b1` (includes PR #249 sine checks and PR #252 never-fades test):
 
 ```
 == atelier.eff.phaser
       one copy: 1.7 KB
-      load: 0.70 % of one core of THIS computer with eight notes, in "Jet Phase" (loadQ8 2 here; not the iPad's number)
+      load: 0.64 % of one core of THIS computer with eight notes, in "Jet Phase" (loadQ8 2 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-An earlier run on the same commit reported 0.67 % in "Jet Phase" (loadQ8 2 here). Timing noise
-may change the named sound and percent slightly between runs. `test/check_files.py`: 5 sounds,
-0 problem(s). Module-factory checker: 11 modules, 0 problems.
+Earlier runs on main `4655855` before the review fixes reported 0.67 % and 0.70 % in "Jet Phase"
+(loadQ8 2 here). Timing noise may change the named sound and percent slightly between runs.
+`test/check_files.py`: 5 sounds, 0 problem(s). Module-factory checker: 11 modules, 0 problems.

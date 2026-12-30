@@ -33,6 +33,8 @@ typedef struct {
     double bpm;
     double pitch_hz, resonance, sweep_semis, rate_hz, phase_offset, mix;
     int sync, stage_count;
+    int stage_from;              /* a change of Stages fades over 20 ms: from this many */
+    double stage_fade;           /* 0 .. 1: how far it has gone over to stage_count */
     double feedback_sign;
     double phase, phase_advance_hz;
     int chunk_frame, ramp_frames;
@@ -49,10 +51,10 @@ static const float ph_defaults[PH_ROWS] = {
     1000.0f, 30.0f, 12.0f, 0.416806f, 0.0f, 0.5f, 1.0f, 0.0f, 2.0f
 };
 static const float ph_min[PH_ROWS] = {
-    20.0f, 0.0f, -288.0f, 0.03f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f
+    20.0f, 0.0f, -60.0f, 0.03f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f
 };
 static const float ph_max[PH_ROWS] = {
-    20000.0f, 100.0f, 288.0f, 64.0f, 359.0f, 1.0f, 1.0f, 1.0f, 3.0f
+    20000.0f, 100.0f, 60.0f, 64.0f, 359.0f, 1.0f, 1.0f, 1.0f, 3.0f
 };
 static const int ph_stage_counts[4] = { 4, 6, 8, 12 };
 static const double ph_divisions[3] = { 1.0, 4.0 / 3.0, 1.5 };
@@ -126,7 +128,7 @@ static void ph_recompute(ph_state *st)
 {
     double pitch_hz = (double)ph_clamp((float)st->rows_s[PH_PITCH], 20.0f, 20000.0f, 1000.0f);
     double resonance = (double)ph_clamp((float)st->rows_s[PH_RESONANCE], 0.0f, 100.0f, 30.0f) / 100.0;
-    double sweep_semis = (double)ph_clamp((float)st->rows_s[PH_DEPTH], -288.0f, 288.0f, 12.0f);
+    double sweep_semis = (double)ph_clamp((float)st->rows_s[PH_DEPTH], -60.0f, 60.0f, 12.0f);
     double rate_hz = (double)ph_clamp((float)st->rows_s[PH_RATE], 0.03f, 64.0f, 0.416806f);
     double phase_deg = (double)ph_clamp((float)st->rows_s[PH_PHASE], 0.0f, 359.0f, 0.0f);
     double mix = (double)ph_clamp((float)st->rows_s[PH_MIX], 0.0f, 1.0f, 0.5f);
@@ -137,14 +139,18 @@ static void ph_recompute(ph_state *st)
     if (stages < 0) stages = 0;
     if (stages > 3) stages = 3;
     st->pitch_hz = pitch_hz;
-    st->resonance = resonance;
+    st->resonance = fmin(0.98, resonance);   /* at 1 what is in the loop would never fade */
     st->sweep_semis = sweep_semis;
     st->rate_hz = rate_hz;
     st->phase_offset = phase_deg / 360.0;
     st->mix = mix;
     st->sync = sync_n >= 0.5;
     st->feedback_sign = 1.0 - 2.0 * fb_n;
-    st->stage_count = ph_stage_counts[stages];
+    if (ph_stage_counts[stages] != st->stage_count && st->stage_fade >= 1.0) {   /* one change at a time */
+        st->stage_from = st->stage_count;
+        st->stage_count = ph_stage_counts[stages];
+        st->stage_fade = 0.0;
+    }
 
     if (st->sync) {
         double norm = log(rate_hz / 0.03) / log(64.0 / 0.03);
@@ -169,6 +175,9 @@ static void ph_recompute(ph_state *st)
 
 static void ph_init_state(ph_state *st)
 {
+    st->stage_count = ph_stage_counts[(int)lrint((double)ph_clamp(st->rows[PH_STAGES], 0.0f, 3.0f, 2.0f))];
+    st->stage_from = st->stage_count;
+    st->stage_fade = 1.0;
     st->phase = 0.0;
     st->chunk_frame = 0;
     st->low[0] = st->low[1] = 0.0;
@@ -264,13 +273,18 @@ static double ph_process(ph_state *st, double input, int channel, double noise)
     if (signal < -3.0) signal = -1.0;
     else if (signal > 3.0) signal = 1.0;
     else signal = ((square + 27.0) * signal) / (9.0 * square + 27.0);
-    for (int stage = 0; stage < st->stage_count; ++stage) {
+    int most = st->stage_fade < 1.0 && st->stage_from > st->stage_count ? st->stage_from : st->stage_count;
+    double from = 0.0, to = 0.0;
+    for (int stage = 0; stage < most; ++stage) {
         ph_hist *h = &st->hist[channel][stage];
         h->delta = (((noise - signal) - h->input) - h->delta)
                  * st->coefficient[channel] + h->delta;
         h->input = signal;
         signal += h->delta;
+        if (stage + 1 == st->stage_from) from = signal;
+        if (stage + 1 == st->stage_count) to = signal;
     }
+    signal = st->stage_fade < 1.0 ? from + st->stage_fade * (to - from) : to;
     st->feedback_state[channel] = signal - st->low[channel];
     st->low[channel] += (0.1 * st->coefficient[channel]) * st->feedback_state[channel];
     return signal;
@@ -303,6 +317,10 @@ static void ph_process_frame(ph_state *st, float raw_l, float raw_r,
     dry_r = ph_finite_value((double)raw_r);
     wet_l = (double)ph_finite_sample(ph_process(st, dry_l, 0, noise));
     wet_r = (double)ph_finite_sample(ph_process(st, dry_r, 1, noise));   /* fix: source passes dryLeft to both */
+    if (st->stage_fade < 1.0) {
+        st->stage_fade = fmin(1.0, st->stage_fade + 1.0 / (0.020 * st->sr));
+        if (st->stage_fade >= 1.0) st->dirty = 1;   /* Stages may have moved on meanwhile */
+    }
     if (st->mix == 0.0) {
         *out_l = ph_dry_or_limit(raw_l, dry_l);
         *out_r = ph_dry_or_limit(raw_r, dry_r);
@@ -384,7 +402,7 @@ static void ph_render(void *me, const agm_io *io)
                     changed = 1;
                 }
             }
-            if (changed) {
+            if (changed || (st->stage_fade >= 1.0 && st->stage_count != ph_stage_counts[(int)lrint(st->rows_s[PH_STAGES])])) {
                 ph_recompute(st);
                 ph_update_coefficients(st);
             } else {
