@@ -57,7 +57,7 @@
 - **Memory:** state 2048 bytes; copy 9,112 bytes at 44.1 kHz, 9,736 bytes at 48 kHz (9.5 KB),
   17,416 bytes at 96 kHz. **View:** scope 256 x 4 history + peak. **Look:** indigo/peach, dot
   knobs, mono letters, face 1000x700 with 4x4 grid; panel Filter/Comb/Shape/Tone/Out; Lightpad
-  cutoff/resonance. Declared `loadQ8=16` guess; kit local 0.45 % (loadQ8 2 here).
+  cutoff/resonance. Declared `loadQ8=16` guess; kit local 0.45-0.52 % across runs (loadQ8 2 here).
 
 ## Probe and kit result (30 Dec 2026)
 
@@ -71,7 +71,7 @@ Main kit `5ddd7b1`:
 ```
 == atelier.eff.filter
       one copy: 9.5 KB
-      load: 0.45 % of one core of THIS computer with eight notes, in "Resonant Sweep" (loadQ8 2 here; not the iPad's number)
+      load: 0.52 % of one core of THIS computer with eight notes, in "Resonant Sweep" (loadQ8 2 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
