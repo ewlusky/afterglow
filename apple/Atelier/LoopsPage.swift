@@ -122,6 +122,16 @@ struct LoopsPage: View {
     .accessibilityHint(lays ? "Ends the recording" : next ? "Calls it off" : offers ? "What can be done with this loop" : model.picture.recording >= 0 ? "Records when the one being recorded loops" : "Records a loop")
   }
 
+  /// What a tap on a loop in the menu does, short enough for one line whatever the loop does: no line under it moves.
+  private func brief(_ p: Parts.Place) -> String {
+    switch p {
+    case .at: return "here now"
+    case .waits: return "next bar"
+    case .comes: return "call it off"
+    case .free: return "record"
+    }
+  }
+
   /// What can be done with the loop a player is at.
   @ViewBuilder private func can(_ t: Int, others: Bool) -> some View {
     let s = desk.strip(t), sets = model.picture.sets
@@ -130,7 +140,7 @@ struct LoopsPage: View {
       Section("Its loops") {
         ForEach(0..<Parts.rows(sets), id: \.self) { row in
           let p = Parts.place(sets, t, row)
-          Button("Loop \(row + 1): \(p == .at ? "it is here now" : LoopTalk.hint(p, bars: sets[t].bars[row]).lowercased())") { desk.bring(t, row) }.disabled(p == .at)
+          Button("Loop \(row + 1): \(brief(p))") { desk.bring(t, row) }.disabled(p == .at)
         }
       }
     }
